@@ -502,13 +502,14 @@ impl Wreck<'_> {
             if now.abs() > last.abs() { self.turn(bone, about, -step); step *= -0.5 } else { last = now }
         }
     }
-    /// Laid down on its left where it would stay, on a wheel, the end of its bar and what sticks out between them. What is `loose` holds nothing up.
+    /// Laid down on its left where it would stay, on its wheels, the end of its bar and what sticks out between them.
+    /// What is `loose` holds nothing up.
     fn rest(&mut self, loose: &dyn Fn(&str, M) -> bool) {
         let set = |a: [f64; 2]| Frame::HERE.turn(1, a[0]).turn(0, a[1]);
         let down = |a: [f64; 2]| { let f = set(a); [f.x[2], f.y[2], f.z[2]] };
         // Of each group only what lies lowest in some pose.
-        let kinds = |n: &str| if n == "wheel_rear" { 0 } else if n == "fork" { 1 } else { 2 };
-        let mut low: [Vec<P>; 3] = Default::default();
+        let kinds = |n: &str| match n { "wheel_rear" => 0, "fork" => 1, "wheel_front" => 3, _ => 2 };
+        let mut low: [Vec<P>; 4] = Default::default();
         for (g, l) in low.iter_mut().enumerate() {
             let v: Vec<P> = self.b.parts.iter().filter(|p| kinds(&p.0) == g && !loose(&p.0, p.1)).flat_map(|p| p.2.t.iter().flatten().map(|v| p.2.p[*v as usize])).collect();
             for i in 0..=8 { for k in -4..=4 {
@@ -516,9 +517,9 @@ impl Wreck<'_> {
                 if let Some(p) = v.iter().min_by(|a, b| dot(**a, d).total_cmp(&dot(**b, d))) { l.push(*p) }
             } }
         }
-        // It lies where a wheel, its bar and something of its middle touch the floor at once.
+        // It lies where both its wheels, its bar and something of its middle touch the floor at once.
         let foot = |a: [f64; 2]| { let d = down(a); low.each_ref().map(|l| l.iter().map(|p| dot(*p, d)).fold(f64::MAX, f64::min)) };
-        let gap = |a: [f64; 2]| { let f = foot(a); let d = f[0].min(f[1]).min(f[2]); f.iter().map(|x| x - d).sum::<f64>() + 0.0002 * a[1].abs() };
+        let gap = |a: [f64; 2]| { let f = foot(a); let d = f.iter().fold(f64::MAX, |a, x| a.min(*x)); f.iter().map(|x| x - d).sum::<f64>() + 0.0002 * a[1].abs() };
         let mut at = [66., 0.];
         let mut best = gap(at);
         for (r, step) in [(24i32, 1.), (8, 0.15), (8, 0.025)] {
@@ -641,7 +642,7 @@ pub fn wreck(b: &mut Rig, kind: &str, seed: u64) {
         }
         "motorbike" => {
             w.hit(&[Blow([0.16, -0.18, 0.86], 0.24, [-0.055, 0., -0.01]), Blow([-0.12, 0.85, 0.70], 0.32, [0.06, -0.06, -0.05])]);
-            w.hit(&[Blow([0.36, -0.42, 1.04], 0.26, [-0.13, 0.10, -0.05]), Blow([0.26, 0.11, 0.35], 0.14, [-0.115, 0.03, 0.05])]);
+            w.hit(&[Blow([0.36, -0.42, 1.04], 0.26, [-0.03, 0.07, -0.03]), Blow([0.26, 0.11, 0.35], 0.14, [-0.115, 0.03, 0.05])]);
             // Its front wheel ran into something: cast metal does not fold, so a piece of the rim is broken out with the arms that
             // held it, the rest a little out of true; the flat tyre hangs in over the gap.
             let hub = w.b.bones.iter().find(|k| k.name == "wheel_front").map_or([0.; 3], |k| k.at);
@@ -657,17 +658,17 @@ pub fn wreck(b: &mut Rig, kind: &str, seed: u64) {
             };
             w.shaped("wheel_front", Some(M::Metal), &bent);
             w.shaped("wheel_front", Some(M::Steel), &bent);
-            // Flat, it still sits on its rim, but for a stretch where the upper wall came off it: torn along a ragged line, its
+            // Flat, it still sits on its rim, but for a stretch where one wall came off it: torn along a ragged line, its
             // lip curled back, the inside of the tyre open under it.
             const TORN: f64 = 2.35;
             let mid = 0.262;
             for (n, m, s) in &mut w.b.parts {
                 if n != "wheel_front" || *m != M::Rubber { continue }
                 let off = |p: P| ease(1.02, 0.42, away(polar(p).1, TORN));
-                finer(s, 0.016, &|p| p[0] < 0.01 && away(polar(p).1, TORN) < 1.05);
+                finer(s, 0.016, &|p| p[0] > -0.01 && away(polar(p).1, TORN) < 1.05);
                 clip(s, 0., &|p| {
                     let (q, a) = polar(p);
-                    if p[0] > -0.006 { return 1. }
+                    if p[0] < 0.006 { return 1. }
                     let jag = 0.010 * fold(a * 3.7) + 0.007 * fold(a * 9.3 + 0.3) + 0.004 * fold(a * 23.1);
                     q - (0.150 + 0.158 * ease(0.86, 0.30, away(a, TORN)) + jag)
                 });
@@ -678,7 +679,7 @@ pub fn wreck(b: &mut Rig, kind: &str, seed: u64) {
                     let mut x = p[0] * flat;
                     let mut r = mid + (q - mid) * (1. - 0.05 * o);
                     // The lip stands up and out from the torn line.
-                    if p[0] < -0.01 { let k = ease(0.314, 0.262, q) * o; x -= 0.030 * k * (1. + 0.35 * fold(a * 2.3)); r += 0.012 * k }
+                    if p[0] > 0.01 { let k = ease(0.314, 0.262, q) * o; x += 0.030 * k * (1. + 0.35 * fold(a * 2.3)); r += 0.012 * k }
                     [x, hub[1] + r * a.cos(), hub[2] + r * a.sin()]
                 });
                 // Its inner face, seen where it is open.
@@ -713,7 +714,7 @@ pub fn wreck(b: &mut Rig, kind: &str, seed: u64) {
                 } else { p };
                 bent(p)
             });
-            w.swing("fork", 21.);
+            w.swing("fork", -21.);
             // The seat is gone: the pan under it with its bolts, a battery with its leads, a box of wires.
             w.gone("chassis", Some(M::Seat));
             let c = w.b.on("chassis", M::Steel);
