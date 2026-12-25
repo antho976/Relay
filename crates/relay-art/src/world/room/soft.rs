@@ -53,7 +53,7 @@ pub fn covers(p: &Piece) -> Vec<(&'static str, Shape)> {
         let t = t.max(thick);
         if thick > 0. { f.bend *= 3. }
         Shape::Solid(Box::new(Solid::Cloth(Box::new(Cloth {
-            fall: Fall { cut: Shaped::Rect { w: cw, h: cl, lay: None }, fabric: f, step, at: Some(Xf::at_rot([mid[0], y, z], [0., 0., turn])), on, floor: Some(0.), pin: Vec::new(), slack: 0., rumple, seed: seed + p.seed, friction: 0.5 + 1.2 * rumple, gravity: 1., wind: [0.; 3], time: 2.2, gap: t / 2. + 0.0012 + step * 0.05, least: t / 2. + 0.0008, layers: true },
+            fall: Fall { cut: Shaped::Rect { w: cw, h: cl, lay: None }, fabric: f, step, at: Some(Xf::at_rot([mid[0], y, z], [0., 0., turn])), on, floor: Some(0.), pin: Vec::new(), slack: 0., rumple, seed: seed + p.seed, friction: 0.9 + 1.2 * rumple, gravity: 1., wind: [0.; 3], time: 2.2, gap: t / 2. + 0.0012 + step * 0.05, least: t / 2. + 0.0008, layers: true },
             t, hem: 0.010, tris: 9000, cord: None, extra: None, trim: None, fine: None, under: None,
         }))))
     };
@@ -61,7 +61,7 @@ pub fn covers(p: &Piece) -> Vec<(&'static str, Shape)> {
     let mut v = Vec::new();
     // A bed with sides holds its covers in; one without lets them hang.
     let hangs = if p.kind == "bunk" { 0.10 } else { match p.style.as_str() { "modern" => 0.34, "worn" => 0.30, "medieval" => 0.22, _ => 0.02 } };
-    let mess = match p.style.as_str() { "worn" => 1.9, "scifi" => 0.25, "medieval" => 1.2, _ => 0.8 };
+    let mess = match p.style.as_str() { "worn" => 1.7, "scifi" => 0.25, "medieval" => 1.7, _ => 1.15 };
     let mut on = vec![bed(lo[2], hi[2] + 0.012, 0.01)];
     // What stands beside the mattress holds them too.
     let [w0, d0, _] = p.size;
@@ -78,8 +78,16 @@ pub fn covers(p: &Piece) -> Vec<(&'static str, Shape)> {
     // A board at the foot stops them there.
     let foot = match p.style.as_str() { _ if p.kind == "bunk" || p.kind == "pallet" => 0., "medieval" => 0.045, "worn" => 0.030, _ => -hangs * 0.6 };
     let main = if p.style == "medieval" { "wool" } else { "cotton" };
-    v.push(("Blanket", make(main, w + 2. * hangs, long - foot, lo[1] + (long + foot) / 2., top + 0.03, on.clone(), mess, 3, if p.style == "worn" { 7. } else { 0.8 }, 0.007, 0.030)));
+    v.push(("Blanket", make(main, w + 2. * hangs, long - foot, lo[1] + (long + foot) / 2., top + 0.03, on.clone(), mess, 3, match p.style.as_str() { "worn" => 7., "medieval" => 1.6, _ => -1.4 }, match p.style.as_str() { "modern" => 0.018, "medieval" => 0.011, _ => 0.008 }, 0.028)));
     v
+}
+
+/// Something turned whose bellies are round, as a ball is, whatever few places are told of it.
+fn ball(s: &mut Shop, mat: &'static str, prof: &[[f64; 2]]) {
+    if s.level() > 1 { s.turned(mat, prof, 16); return }
+    let line: Vec<D3> = prof.iter().map(|q| [q[0], 0., q[1]]).collect();
+    let round: Vec<[f64; 2]> = crate::model::curve::spline(&line, false, 4).into_iter().map(|q| [q[0].max(0.), q[2]]).collect();
+    s.turned(mat, &round, 34);
 }
 
 pub fn bed(s: &mut Shop, p: &Piece) {
@@ -95,7 +103,8 @@ pub fn bed(s: &mut Shop, p: &Piece) {
             s.pad("Sacking", [lo[0], lo[1], 0.142], hi, &Pad { folds: 0.014, sag: 0.03, r: 0.07, crown: 0.02, pipe: None, ..c });
             // Straw comes out of a seam.
             if s.level() == 0 { for k in 0..70 { let a = s.w.d.from(0., TAU); let q = [lo[0] - 0.01 + s.w.d.from(-0.10, 0.03), lo[1] + 0.35 + s.w.d.from(-0.22, 0.22), if k % 3 == 0 { 0.15 + s.w.d.from(0., 0.06) } else { 0.004 + s.w.d.from(0., 0.012) }]; let l = s.w.d.from(0.05, 0.14); let up = s.w.d.from(-0.1, 0.1); s.bar("Straw", &[q, [q[0] + l * a.cos() * 0.5, q[1] + l * a.sin() * 0.5, (q[2] + up * l).max(0.004)], [q[0] + l * a.cos(), q[1] + l * a.sin(), (q[2] + up * l * 0.6).max(0.003)]], 0.0014, 4) } }
-            pillow(s, 0.03, hi[2] - 0.01, 0.48, 0.8);
+            let tip = s.w.d.from(-14., 14.);
+            s.on(turned([0.03, hi[1] - 0.235, hi[2] + 0.035], [8., 0., tip]), |s| s.pillow("Sacking", 0.24, 0.19, 0.11));
         }
         ("bunk", st) => {
             let metal = st != "medieval";
@@ -119,9 +128,9 @@ pub fn bed(s: &mut Shop, p: &Piece) {
             let l = 0.085;
             for sx in [-1., 1.] {
                 turned_leg(s, "Wood", [sx * (x - l / 2.), -y + l / 2.], 0., 0.78, l);
-                s.on(at([sx * (x - l / 2.), -y + l / 2., 0.778]), |s| s.turned("Wood", &[[0.036, 0.], [0.042, 0.010], [0.026, 0.020], [0.040, 0.046], [0.034, 0.068], [0.016, 0.082], [0., 0.092]], 26));
+                s.on(at([sx * (x - l / 2.), -y + l / 2., 0.778]), |s| { s.turned("Wood", &[[0.036, 0.], [0.042, 0.004], [0.042, 0.010], [0.026, 0.016], [0.022, 0.020]], 34); ball(s, "Wood", &[[0.022, 0.018], [0.036, 0.034], [0.042, 0.054], [0.036, 0.075], [0.018, 0.090], [0., 0.095]]) });
                 turned_leg(s, "Wood", [sx * (x - l / 2.), y - l / 2.], 0., h - 0.12, l);
-                s.on(at([sx * (x - l / 2.), y - l / 2., h - 0.122]), |s| s.turned("Wood", &[[0.036, 0.], [0.042, 0.010], [0.026, 0.020], [0.040, 0.052], [0.034, 0.080], [0.016, 0.098], [0., 0.110]], 26));
+                s.on(at([sx * (x - l / 2.), y - l / 2., h - 0.122]), |s| { s.turned("Wood", &[[0.036, 0.], [0.042, 0.004], [0.042, 0.010], [0.026, 0.016], [0.022, 0.020]], 34); ball(s, "Wood", &[[0.022, 0.018], [0.038, 0.038], [0.044, 0.060], [0.037, 0.084], [0.018, 0.102], [0., 0.108]]) });
                 s.board("Wood", [sx * (x - 0.040) - 0.018, -y + l, 0.24], [sx * (x - 0.040) + 0.018, y - l, 0.42]);
             }
             let i = x - l + 0.001;
@@ -160,7 +169,7 @@ pub fn bed(s: &mut Shop, p: &Piece) {
                 let k0 = ((w / 0.13).round() as usize).max(4);
                 for k in 1..k0 { let u = -x + 0.02 + (w - 0.04) * k as f64 / k0 as f64; if k == 3 && yy < 0. { continue } s.bar("Iron", &[[u, yy, 0.40], [u, yy, (top + 0.2) / 2.], [u, yy, top - 0.20]], 0.0052, 8); for z in [0.40, top - 0.20] { s.on(at([u, yy, z - 0.011]), |s| s.turned("Iron", &[[0.006, 0.], [0.0135, 0.005], [0.0145, 0.011], [0.0135, 0.017], [0.006, 0.022]], 14)) } }
                 for sx in [-1., 1.] { s.on(at([sx * (x - 0.02), yy, 0.]), |s| { s.turned("Rubber", &[[0.017, 0.], [0.020, 0.004], [0.020, 0.018], [0.014, 0.026]], 14) }); }
-                s.on(at([0., yy, top + r - 0.004]), |s| s.turned("Brass", &[[0.010, 0.], [0.015, 0.004], [0.009, 0.010], [0.017, 0.022], [0.019, 0.030], [0.013, 0.042], [0., 0.048]], 20));
+                for sx in [-1., 1.] { s.on(turned([sx * (x - 0.02 - bend * 0.293), yy, top - bend * 0.293 + r * 0.6], [0., sx * 45., 0.]), |s| { s.turned("Iron", &[[0.010, 0.], [0.0155, 0.003], [0.0155, 0.007], [0.009, 0.010]], 20); ball(s, "Iron", &[[0.009, 0.009], [0.018, 0.019], [0.0205, 0.030], [0.016, 0.043], [0.007, 0.050], [0., 0.0515]]) }) }
             }
             for sx in [-1., 1.] { let u = sx * (x - 0.03); s.board("Iron", [u - 0.002, -y + 0.02, 0.335], [u + 0.002, y - 0.02, 0.372]); s.board("Iron", [(u - sx * 0.032).min(u), -y + 0.02, 0.335], [(u - sx * 0.032).max(u), y - 0.02, 0.339]) }
             for k in 0..14 { let v = -y + 0.10 + (d - 0.2) * k as f64 / 13.; let sag = 0.02; s.limb("Steel", &[[-x + 0.03, v, 0.345], [0., v, 0.345 - sag], [x - 0.03, v, 0.345]], &[[0.022, 0.0022]; 3], 0.1, [0., 0., 1.]) }
@@ -176,12 +185,12 @@ pub fn bed(s: &mut Shop, p: &Piece) {
             s.on(turned([0., y - 0.1245, h - 0.14], [90. + 7., 0., 0.]), |s| { s.plate("Dark", &cut8(w * 0.62, 0.11, 0.02), -0.004, 0.006, 0.002, 0.); s.plate("Glow", &rr(w * 0.5, 0.010, 0.004, 2), 0.006, 0.0075, 0., 0.) });
             for sx in [-1., 1.] { let o: Vec<[f64; 2]> = vec![[-y * 0.55, 0.34], [y - 0.12, 0.34], [y - 0.12, 0.60], [y - 0.22, 0.63], [-y * 0.30, 0.52]]; s.on(turned([sx * (x - 0.045) - 0.03, 0., 0.], [90., 0., 90.]), |s| s.plate("Panel", &o, 0., 0.06, 0.010, 0.010)); s.soft_box("Glow", [sx * x - 0.003, -y * 0.45, 0.245], [sx * x + 0.003, y * 0.60, 0.253], 0., 0.) }
             s.plate("Dark", &cut8(w - 0.14, d - 0.18, 0.09), 0.355, 0.366, 0., 0.);
-            s.pad("Cloth", lo, hi, &c);
+            s.pad("Linen", lo, hi, &c);
             // Quilted in channels, not laid loose.
             if p.fill > 0. {
-                let n = 9;
+                // One cover, stitched through in squares, bound round its rim.
                 let long = (hi[1] - lo[1]) * 0.70;
-                for k in 0..n { let (a, b) = (lo[1] + 0.02 + long * k as f64 / n as f64, lo[1] + 0.02 + long * (k + 1) as f64 / n as f64); s.pad("Blanket", [lo[0] - 0.012, a - 0.004, hi[2] - 0.055], [hi[0] + 0.012, b + 0.004, hi[2] + 0.040], &Pad { r: 0.036, crown: 0.012, bulge: 0.004, folds: 0.007, ..Pad::default() }) }
+                s.pad("Blanket", [lo[0] - 0.012, lo[1] - 0.006, hi[2] - 0.050], [hi[0] + 0.012, lo[1] + long, hi[2] + 0.034], &Pad { r: 0.030, crown: 0.006, bulge: 0.004, folds: 0.0045, quilt: 0.155, deep: 0.014, pipe: Some("Panel2"), ..Pad::default() });
                 s.pad("Linen", [lo[0] - 0.014, lo[1] + long + 0.010, hi[2] - 0.050], [hi[0] + 0.014, lo[1] + long + 0.17, hi[2] + 0.047], &Pad { r: 0.030, crown: 0.006, bulge: 0.003, folds: 0.006, ..Pad::default() });
             }
         }
@@ -202,7 +211,9 @@ pub fn rug(s: &mut Shop, p: &Piece) {
         let n = |f: f64, k: u32| noise::smooth([(q[0] * f) as f32, (q[1] * f) as f32, k as f32 * 7.3 + 0.5], seed ^ k, [0; 3]) as f64 - 0.5;
         let e = (x - q[0].abs()).min(y - q[1].abs()).max(0.);
         let a = (n(1.1, 1) - 0.12).max(0.) * 0.055 + (n(3.1, 2) - 0.2).max(0.) * 0.03 * (-e / 0.25).exp();
-        (a * flat).max(0.) * (1. - (-((x + 0.05 - q[0].abs()).hypot(y + 0.05 - q[1].abs())) / 0.2).exp() * 0.6)
+        // One corner of a flat weave has turned up; a hide lifts all round where it dried.
+        let turned = if p.kind == "plain" { 0.055 * (-((x - q[0]).hypot(y + q[1])) / 0.10).exp() } else { 0. };
+        turned + (a * flat).max(0.) * (1. - (-((x + 0.05 - q[0].abs()).hypot(y + 0.05 - q[1].abs())) / 0.2).exp() * 0.6)
     };
     // Its outline: straight, round or a beast's.
     let cell = 0.045 * f64::from(1u32 << s.level().min(3));
@@ -218,7 +229,9 @@ pub fn rug(s: &mut Shop, p: &Piece) {
         }
         _ => rr(w, d, 0.006, 1),
     };
-    let mat = if p.kind == "hide" { "Hide" } else { "Rug" };
+    let hide = p.kind == "hide";
+    let mat = if hide { "Hide" } else { "Rug" };
+    let t = if hide { t * 0.45 } else { t };
     let inside = |q: [f64; 2]| { let n = edge.len(); let mut c = false; for i in 0..n { let (a, b) = (edge[i], edge[(i + 1) % n]); if (a[1] > q[1]) != (b[1] > q[1]) && q[0] < (b[0] - a[0]) * (q[1] - a[1]) / (b[1] - a[1]) + a[0] { c = !c } } c };
     let near = |q: [f64; 2]| { let n = edge.len(); (0..n).map(|i| { let (a, b) = (edge[i], edge[(i + 1) % n]); let (ux, uy) = (b[0] - a[0], b[1] - a[1]); let t = (((q[0] - a[0]) * ux + (q[1] - a[1]) * uy) / (ux * ux + uy * uy).max(1e-12)).clamp(0., 1.); (q[0] - a[0] - ux * t).hypot(q[1] - a[1] - uy * t) }).fold(f64::MAX, f64::min) };
     // Its rim in even steps, then a grid of points within, cut into triangles together.
@@ -229,7 +242,32 @@ pub fn rug(s: &mut Shop, p: &Piece) {
     for j in 0..=ny { for i in 0..=nx { let q = [-x + w * (i as f64 + if j % 2 == 0 { 0.25 } else { 0.75 }) / nx as f64, -y + d * (j as f64 + 0.5) / ny as f64]; if inside(q) && near(q) > cell * 0.5 { pts.push(q) } } }
     let tri = delaunator::triangulate(&pts.iter().map(|q| delaunator::Point { x: q[0], y: q[1] }).collect::<Vec<_>>()).triangles;
     let faces: Vec<[usize; 3]> = tri.as_chunks::<3>().0.iter().copied().filter(|f| { let c = [0, 1].map(|k| f.iter().map(|i| pts[*i][k]).sum::<f64>() / 3.); inside(c) }).collect();
+    let lift = |q: [f64; 2]| if hide { 0.012 * (-near(q) / 0.045).exp() * (0.4 + noise::smooth([(q[0] * 3.) as f32, (q[1] * 3.) as f32, 0.9], seed ^ 21, [0; 3]) as f64 * 1.6) } else { 0. };
+    let wave = |q: [f64; 2]| wave(q) + lift(q);
     s.cloth_of(mat, &pts, &faces, count, t, &wave);
+    if hide && s.level() < 2 {
+        // Hair stands out over its rim, in tufts.
+        let n = rim.len();
+        for (i, a) in rim.iter().enumerate() {
+            let b = rim[(i + 1) % n];
+            let (ux, uy) = (b[0] - a[0], b[1] - a[1]);
+            let l = ux.hypot(uy).max(1e-9);
+            let out = if inside([a[0] + ux / 2. + uy / l * 0.004, a[1] + uy / 2. - ux / l * 0.004]) { [-uy / l, ux / l] } else { [uy / l, -ux / l] };
+            let m = (l / 0.0065).ceil() as usize >> s.level();
+            for k in 0..m {
+                let u = (k as f64 + s.w.cut.next()) / m as f64;
+                let (q, long, side) = ([a[0] + ux * u, a[1] + uy * u], s.w.cut.from(0.010, 0.026), s.w.cut.from(-0.9, 0.5));
+                let z = wave(q) + t * 0.6;
+                let way = [out[0] + ux / l * side, out[1] + uy / l * side];
+                s.taper(mat, &[[q[0] - out[0] * 0.012, q[1] - out[1] * 0.012, z + 0.002], [q[0] + way[0] * long * 0.4, q[1] + way[1] * long * 0.4, z + 0.001], [q[0] + way[0] * long, q[1] + way[1] * long, (z - 0.006).max(0.001)]], &|v| 0.0022 * (1. - v * 0.8), 3);
+            }
+        }
+    }
+    if p.kind == "round" {
+        // Bound round its edge with a cord.
+        let ring: Vec<D3> = rim.iter().map(|q| [q[0], q[1], wave([q[0], q[1]]) + t * 0.5]).collect();
+        s.hoop("Fringe", &ring, t * 0.62, 8);
+    }
     if p.kind == "woven" || p.kind == "plain" {
         // Its fringe: knotted ends of the warp at its two short sides.
         if s.level() < 2 { for sx in [-1., 1.] { let n = (d / 0.017) as usize; for k in 0..n {

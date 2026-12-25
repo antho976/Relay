@@ -489,7 +489,11 @@ station is plates on a column.
   inside. Every second row of stones and boards reaches into the next piece, where a neighbour's runs on. A wall with a hole stops a body with
   boxes round the hole. Doors and windows stand where their wall does.
 - **Whole rooms** (`plan.rs`). `room.whole("tavern")` lays out a tavern, bedroom, cell, laboratory or office on tiles of 2 m, lights it by its own
-  lamps, candles and windows and adds three pictures of it. A larger `size=` leaves more floor.
+  lamps, candles and windows and adds pictures of both its halves and of what is in it. A larger `size=` leaves more floor. Outside each window
+  stands a view (`scene.rs`: a garden, a street, hills at night, stars), painted in light; daylight is a sun high outside and an area lamp in the
+  window that looks at the floor, so that no ceiling is lit from below.
+- **Nothing floats.** A test takes each piece apart into its lumps and follows them from the floor, the wall or the ceiling to all they hold, and
+  another looks for books in other books.
 - **How many triangles.** `detail="mid"` or `"low"` makes a piece with fewer from the start; sparser versions for far away are grown again in
   the same way, with fewer steps round what is round and without nails, pages and laths. `recipes/rooms.star` has some of each.
 

@@ -389,7 +389,7 @@ pub fn rooms(builder: &mut GlobalsBuilder) {
         piece("rug", "rug", &soft::RUGS, "woven", &args, &kwargs, heap)
     }
 
-    /// Small things: banner curtain supper papers glassware bottles barrel bucket plant picture chains tank monitor straw.
+    /// Small things: banner curtain supper papers glassware bottles barrel bucket plant picture chains tank monitor straw casks menu slippers bedside view.
     fn things<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>, heap: Heap<'v>) -> anyhow::Result<PieceValue> {
         piece("things", "things", &small::KINDS, "supper", &args, &kwargs, heap)
     }

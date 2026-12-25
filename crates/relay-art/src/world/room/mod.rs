@@ -4,10 +4,13 @@
 //! with its origin on its hinge ([`shop::Mover`]).
 
 pub(crate) mod carpet;
+pub(crate) mod case;
 pub(crate) mod cook;
+pub(crate) mod finish;
 pub(crate) mod light;
 pub(crate) mod paint;
 pub(crate) mod plan;
+pub(crate) mod scene;
 pub(crate) mod seat;
 pub(crate) mod shell;
 pub(crate) mod shop;
@@ -139,4 +142,82 @@ pub fn make(p: &Piece, part: u8, level: u8) -> Result<Mesh, String> {
     // Each is asked for once; when it is again, it is made again.
     let one = all.get(part as usize).and_then(|m| m.lock().unwrap_or_else(|e| e.into_inner()).take());
     match one { Some(m) => Ok(m), None => { let s = build(p, level); if s.names().iter().any(|n| n.0 == part) { Ok(s.mesh(part)) } else { Ok(Mesh::from_triangles(Vec::new(), &[])) } } }
+}
+
+#[cfg(test)]
+mod sound {
+    use super::*;
+    use crate::star_room::plain;
+
+    /// The pieces of each part that hang together by their corners: their points.
+    fn lumps(s: &Shop) -> Vec<(&'static str, Vec<[f64; 3]>)> {
+        let mut out = Vec::new();
+        for (i, mat) in s.names() {
+            let part = &s.w.parts[i as usize];
+            let mut ids: std::collections::HashMap<[i64; 3], usize> = Default::default();
+            let mut of: Vec<usize> = Vec::new();
+            let at: Vec<usize> = part.p.iter().map(|p| *ids.entry(std::array::from_fn(|k| (f64::from(p[k]) * 2e4).round() as i64)).or_insert_with(|| { of.push(of.len()); of.len() - 1 })).collect();
+            fn root(of: &mut [usize], mut i: usize) -> usize { while of[i] != i { of[i] = of[of[i]]; i = of[i] } i }
+            for t in &part.tris { for k in 1..3 { let (a, b) = (root(&mut of, at[t[0] as usize]), root(&mut of, at[t[k] as usize])); of[a] = b } }
+            let mut by: std::collections::BTreeMap<usize, Vec<[f64; 3]>> = Default::default();
+            for (p, a) in part.p.iter().zip(&at) { let r = root(&mut of, *a); by.entry(r).or_default().push(p.map(f64::from)) }
+            out.extend(by.into_values().filter(|v| v.len() > 3).map(|v| (mat, v)));
+        }
+        out
+    }
+
+    fn reach(v: &[[f64; 3]]) -> [[f64; 3]; 2] { v.iter().fold([[f64::MAX; 3], [f64::MIN; 3]], |b, p| [std::array::from_fn(|k| b[0][k].min(p[k])), std::array::from_fn(|k| b[1][k].max(p[k]))]) }
+
+    #[test]
+    fn nothing_of_a_piece_hangs_in_the_air() {
+        let mut bad = Vec::new();
+        for style in STYLES {
+            for (what, kinds) in [("seat", &seat::KINDS[..]), ("table", &table::TABLES), ("desk", &table::DESKS), ("shelf", &store::SHELVES), ("cupboard", &store::CUPBOARDS), ("bed", &soft::BEDS), ("lamp", &light::KINDS), ("things", &small::KINDS)] {
+                for kind in kinds {
+                    if matches!(*kind, "straw" | "view") { continue }
+                    let p = plain(what, kind, style);
+                    let l: Vec<_> = lumps(&build(&p, 0)).into_iter().map(|(m, v)| (m, reach(&v))).collect();
+                    let touch = |a: &[[f64; 3]; 2], b: &[[f64; 3]; 2]| (0..3).all(|k| a[0][k] - 0.003 < b[1][k] && b[0][k] - 0.003 < a[1][k]);
+                    // From what stands on the floor, lies on the wall behind it or hangs from the ceiling, to all it holds.
+                    let mut held: Vec<bool> = l.iter().map(|(_, b)| b[0][2] < 0.006 || b[1][1] > -0.006 && p.size[1] < 0.5 || b[1][2] > p.size[2] - 0.006).collect();
+                    let mut next: Vec<usize> = (0..l.len()).filter(|i| held[*i]).collect();
+                    while let Some(i) = next.pop() { for j in 0..l.len() { if !held[j] && touch(&l[i].1, &l[j].1) { held[j] = true; next.push(j) } } }
+                    for (i, (m, b)) in l.iter().enumerate() { if !held[i] { bad.push(format!("{style} {what} {kind}: {m} at {:.3?}", std::array::from_fn::<f64, 3, _>(|k| (b[0][k] + b[1][k]) / 2.))) } }
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{} hang in the air:\n{}", bad.len(), bad[..bad.len().min(40)].join("\n"));
+    }
+
+    #[test]
+    fn no_book_is_in_another() {
+        // Seen from the front each is a shape without hollows: two are apart when a line parts them.
+        fn deep(a: &[[f64; 2]], b: &[[f64; 2]]) -> f64 {
+            let mut least = f64::MAX;
+            for k in 0..90 {
+                let (c, s) = (std::f64::consts::PI * f64::from(k) / 90.).sin_cos();
+                let along = |v: &[[f64; 2]]| v.iter().map(|q| q[0] * s + q[1] * c).fold([f64::MAX, f64::MIN], |r, x| [r[0].min(x), r[1].max(x)]);
+                let (p, q) = (along(a), along(b));
+                least = least.min((p[1] - q[0]).min(q[1] - p[0]));
+            }
+            least
+        }
+        let mut bad = Vec::new();
+        for style in STYLES {
+            for kind in store::SHELVES {
+                for seed in 1..9 {
+                    let p = Piece { seed, fill: 0.85, ..plain("shelf", kind, style) };
+                    let books: Vec<_> = lumps(&build(&p, 0)).into_iter().filter(|(m, v)| *m == "Books" && { let r = reach(v); r[1][2] - r[0][2] > 0.10 }).map(|(_, v)| v).collect();
+                    let flat: Vec<Vec<[f64; 2]>> = books.iter().map(|v| v.iter().map(|p| [p[0], p[2]]).collect()).collect();
+                    for i in 0..flat.len() { for j in 0..i {
+                        let (a, b) = (reach(&books[i]), reach(&books[j]));
+                        if !(0..3).all(|k| a[0][k] + 0.004 < b[1][k] && b[0][k] + 0.004 < a[1][k]) { continue }
+                        let d = deep(&flat[i], &flat[j]);
+                        if d > 0.004 { bad.push(format!("{style} {kind} seed {seed}: {:.1} mm at {:.2?}", d * 1e3, a[0])) }
+                    } }
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{} books are in others:\n{}", bad.len(), bad[..bad.len().min(30)].join("\n"));
+    }
 }
