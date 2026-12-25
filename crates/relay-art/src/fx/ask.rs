@@ -169,8 +169,7 @@ impl FxAsk {
         let kinds: Vec<&str> = KINDS.iter().map(|k| k.0).collect();
         let said = v.get("kind").and_then(Value::as_str).ok_or_else(|| format!("{what} needs its `kind`: {}", kinds.join(", ")))?;
         let kind = picked("effect", said, KINDS)?;
-        // An explosion lights what is near by how it burns: its `glow`.
-        let takes: Vec<&str> = ALL.iter().chain(own(kind)).copied().filter(|k| kind != Kind::Explosion || *k != "light").collect();
+        let takes: Vec<&str> = ALL.iter().chain(own(kind)).copied().collect();
         let o = Opts::of(v, &format!("{what} ({said})"), &takes)?;
         let makes: Vec<(&str, Like)> = LIKES.iter().map(|l| (l.name, *l)).collect();
         let like = picked("flame", o.text("like")?.unwrap_or("candle"), &makes).map_err(|e| format!("{what} `like`: {e}"))?;

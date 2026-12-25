@@ -468,6 +468,7 @@ pub fn tex(builder: &mut GlobalsBuilder) {
             shift: b.f64("shift", 0.5)?,
             fine: false,
             boards: 0.,
+            laid: crate::tex::field::Lie::Model,
         })))
     }
 

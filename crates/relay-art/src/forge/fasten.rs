@@ -196,7 +196,7 @@ pub fn make(f: &Fasten, a: &Mesh, b: &Mesh) -> Result<Mesh, String> {
     let inset = if f.inset > 0. { f.inset as f32 } else if line { (wide * 0.12).clamp(0.0018, 0.006) } else { (r * 2.6).max(wide * 0.16) };
     let every = if f.every > 0. { f.every as f32 } else if line { 0.0042 } else { (r * 15.).max(wide * 0.7) };
     let mut out = Skin::default();
-    let kind = match f.kind.as_str() { "nails" => "square", "screws" => "slot", "bolts" => "hex", "roses" => "rose", "studs" => "flat", _ => "dome" };
+    let kind = match f.kind.as_str() { "nails" => "beaten", "screws" => "slot", "bolts" => "hex", "roses" => "rose", "studs" => "flat", _ => "dome" };
     let mut put: Vec<V3> = Vec::new();
     let turned = |i: usize, x: V3, n: V3| -> V3 { let k = if kind == "slot" || kind == "square" { ((i as u32).wrapping_mul(2_654_435_769) >> 20) as f32 / 4096. * std::f32::consts::TAU } else { 0. }; let (s, c) = k.sin_cos(); add(mul(x, c), mul(cross(n, x), s)) };
     if !f.at.is_empty() {

@@ -1232,7 +1232,8 @@ impl Engine {
             if auto && lods.last().map_or(faces, |l: &(usize, Vec<u8>)| l.0) * 4 < mesh.faces() * 5 { continue }
             // The nearest one's pictures serve them all: only their material's name is here.
             let far = Finished { mesh, collision: Vec::new(), maps: None, ..finished.clone() };
-            lods.push((far.mesh.faces(), dressed(crate::gltf::write_glb(&far), &worn)));
+            let plain: Vec<_> = worn.iter().map(|s| crate::tex::stuff::Stuff { leaf: None, ..s.clone() }).collect();
+            lods.push((far.mesh.faces(), dressed(crate::gltf::write_glb(&far), &plain)));
         }
         let mut pieces = Vec::new();
         if let Some(s) = &done.shatter {

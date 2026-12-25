@@ -26,7 +26,7 @@ forge.hinge(kind)     strap (a long leaf with a spade end) butt leaf; long= wide
 forge.hasp(long)      its tongue from a hinge at z=long down over a staple at the origin; lock= padlock pin none; open=40 lifts it
 forge.handle(kind)    drop ring bail (stands up: a lantern, a pail) bar (fixed); wide= from eye to eye, bar= its radius, open= degrees
 forge.keyhole(wide)   (all fittings: Iron, and Brass for pins and trim) a shield with a raised rim and a hole a key goes through: put something dark behind it
-  head= of what holds them: dome rose square (a hammered nail) slot (a screw) hex flat
+  head= of what holds them: beaten (a round hammered nail) dome rose square slot (a screw) hex flat
 forge.dial(r, name, scale=(0, 100, 10), reads=63)   strokes and numbers behind glass, a needle (Case Face Ink Needle Glass); minor=5 strokes between, sweep=270
 forge.knob(kind, r, name, scale=(0, 10, 1), reads=3)   fluted knurled pointer wing; its scale and name printed on the panel, clear of it (Knob White)
 forge.switch(name, up=True)   a toggle (Steel White)      dials, knobs and switches look to -Y from a panel at y=0

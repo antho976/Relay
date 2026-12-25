@@ -61,6 +61,8 @@ world.water(land)          kit of Water, and for a stream Falls and Stone (river
 world.falls(height=40, width=6, seed, out=1.2)   kit of Falls: from the origin's height down to 0, thrown to -y
 world.falls(on=rock, face=20, top=.85, width=6)  down a rock you made: thrown off its ledges. face degrees round from -y, top how high up it starts,
   low= where it ends. An asset of its own, then p.put(falls, same=tower): where that stands, turned as it is, with its spray in the air
+world.falls(on=steps)      down world.stairs(), a sheet from step to step with foam at the foot of each and the stone wet beside it: kit of Water and Wet.
+  width= at= (how far along the steps) pool=.25 how deep it stands at their foot. p.put(falls, same=steps)
 world.terraces(width=24, drop=6, run=20, n=40, size=4, seed)   kit of Stone, Water, Falls: round pools with a brim, down to the origin from +y;
   Stone is travertine by itself
 tex.water("Water", like="turquoise")   how it looks; nothing said, streams are clear and falls white. like: stream turquoise milky sea dark swamp; falls

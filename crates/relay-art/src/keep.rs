@@ -114,6 +114,22 @@ pub fn within(most: usize, steps: &[u64]) -> usize {
     down(&stores(), &live, most, steps)
 }
 
+/// Where the calls before what is in hand began, and where that does, as of the last call ([`Calls::steps`]). Nobody said: nothing is known to be done with.
+static STEPS: Mutex<Vec<u64>> = Mutex::new(Vec::new());
+
+pub fn steps_are(steps: &[u64]) { *STEPS.lock().unwrap_or_else(|e| e.into_inner()) = steps.to_vec() }
+
+/// Lets go of about `short` bytes of what earlier calls left, longest ago first, and never of what is in hand: a call that
+/// has to wait has time, and what the next edit starts from would only be made once more. Answers how many things went.
+pub fn spare(short: usize) -> usize {
+    let steps = STEPS.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    spare_in(&stores(), &live, short, &steps)
+}
+
+fn spare_in(stores: &[Arc<dyn Store>], live: &dyn Fn() -> Option<usize>, short: usize, steps: &[u64]) -> usize {
+    live().map_or(0, |n| down(stores, live, n.saturating_sub(short), steps))
+}
+
 fn down(stores: &[Arc<dyn Store>], live: &dyn Fn() -> Option<usize>, most: usize, steps: &[u64]) -> usize {
     let mut gone = 0;
     for at in steps {
@@ -168,6 +184,21 @@ mod tests {
         // What is in hand, from the last step on, stays however little there may be.
         assert_eq!(down(&stores, &now, 5, &[1, 3, 6]), 3);
         assert_eq!((a.has(), b.has()), (vec![6], vec![]));
+    }
+
+    #[test]
+    fn a_call_that_waits_for_room_takes_nothing_that_is_in_hand() {
+        let live = Arc::new(AtomicUsize::new(0));
+        let a = Few::of(&live, &[(1, 1), (4, 4), (6, 6)]);
+        let stores: Vec<Arc<dyn Store>> = vec![a.clone()];
+        let now = { let l = live.clone(); move || Some(l.load(Relaxed)) };
+        // Nobody said what is done with, as where no daemon serves: all of it stays.
+        assert_eq!(spare_in(&stores, &now, 1000, &[]), 0);
+        // No more than is asked for, the oldest first; and what is in hand from 6 on not at all.
+        assert_eq!(spare_in(&stores, &now, 10, &[2, 5, 6]), 1);
+        assert_eq!(a.has(), vec![4, 6]);
+        assert_eq!(spare_in(&stores, &now, 1000, &[2, 5, 6]), 1);
+        assert_eq!(a.has(), vec![6]);
     }
 
     #[test]

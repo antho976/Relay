@@ -157,3 +157,54 @@ fn leaves_lie_on_the_ground_and_a_log_is_whole() {
     assert!((5.6..7.).contains(&(r.bbox_max[0] - r.bbox_min[0])) && r.bbox_min[2] > -0.4 && r.bbox_max[2] < 1.6, "{r:?}");
     assert!(log.glb == made("world.plant('log', height = .5, width = 6, seed = 2)").glb);
 }
+
+/// A wall in a street is dirty at its foot and under its sills, and clean where nothing made it so.
+#[test]
+fn a_house_shows_what_the_street_threw_at_it() {
+    let r = relay_art::eval("t", "a = Asset('SM_A')\na.add(world.house('plaster', storeys=2, width=6, seed=4, lit=0))\na.done()\n").unwrap();
+    let m = relay_art::build_asset(&r.assets[0]).mesh;
+    let color = m.rgba8s("color").expect("what is baked into it");
+    let (lo, hi) = m.bounds().unwrap();
+    let green = |z: [f32; 2]| {
+        let of: Vec<f32> = (0..m.corners()).filter_map(|c| { let p = m.positions[m.corner_verts[c] as usize]; (p[0] > lo[0] + 0.4 && p[0] < hi[0] - 0.4 && p[2] >= z[0] && p[2] < z[1] && m.rgba8s("color").is_some()).then(|| color[c][1] as f32 / 255.) }).collect();
+        (of.iter().filter(|x| **x > 0.35).count() as f32 / of.len().max(1) as f32, of.len())
+    };
+    let (foot, over) = (green([0., 0.12]), green([1.4, 2.0]));
+    assert!(foot.0 > 0.3 && foot.0 > over.0 * 2., "at the foot {foot:?}, between the windows {over:?}");
+}
+
+/// Setts have round heads: the light goes over one without a ridge from corner to corner.
+#[test]
+fn the_head_of_a_sett_has_no_ridge() {
+    use relay_art::tex::noise::head;
+    let at = |x: f32, y: f32| head([x, y], 1.22, 0., 3, 0);
+    // Across the diagonal of a corner, where the nearer of two joints used to change at once.
+    let h = 0.02;
+    for i in 3..20 {
+        let d = i as f32 / 50.;
+        let (a, b, c) = (at(d + h, d - h), at(d, d), at(d - h, d + h));
+        assert!((a + c - 2. * b).abs() < 0.05, "{d}: {a} {b} {c}");
+    }
+    assert!(at(0.61, 0.5) > 0.98 && at(0.003, 0.5) < 0.15);
+}
+
+/// A lamp by one word: it has glass, a light in it, and iron.
+#[test]
+fn a_street_lamp_is_there_by_one_word() {
+    let b = made("world.prop('lamp')");
+    let r = &b.report;
+    assert!((2.8..5.5).contains(&r.bbox_max[2]), "{:?}", r.bbox_max);
+    let of: Vec<&str> = b.finished.mats.iter().map(|m| m.as_ref()).collect();
+    for m in ["Iron", "Glass", "Lamp"] { assert!(of.contains(&m), "{m} in {of:?}"); }
+}
+
+/// A street has things standing by its walls, whatever hangs over it.
+#[test]
+fn a_street_is_lived_in_also_where_signs_hang() {
+    let src = "g = Asset('SM_G')\ng.box((160, 160, 1), at = (0, 0, -.5), mat = 'Land')\ng.done(collide = 'none')\ntex.cover('Land', 'cobbles')\nh = Asset('SM_H')\nh.add(world.house('plaster', storeys = 2, width = 6, seed = 4))\nh.done()\ns = Asset('SM_S')\ns.box((1.3, .07, .6), mat = 'Board')\ns.done()\np = world.place(g, eye = (1, -12), look = (0, 30, 2), up = 1.7)\np.row([h], [(0, -14), (0, 30)], wide = 9)\np.put(s, at = (-3.6, 1), z = 3.6)\np.put(s, at = (3.6, 6), z = 3.6)\n";
+    let e = Engine::default();
+    let (r, ..) = e.build("s.star", src, &[]).unwrap();
+    let l = e.level(None, &r).unwrap();
+    let n = l.placed.iter().filter(|p| p.mesh.contains("NearB") || p.mesh.contains("NearCr") || p.mesh.contains("NearGoods")).count();
+    assert!(n >= 5, "{n}: {:?}", l.placed.iter().map(|p| &p.mesh).collect::<Vec<_>>());
+}

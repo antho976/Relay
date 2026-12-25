@@ -24,11 +24,28 @@ fn repeat(kind: &str, half: f32, k: usize, dice: &mut Dice) -> Vec<Stroke> {
             vec![Stroke::taper(curl, half * 1.25, half * 0.7), Stroke::even(curve(10, &|t| [-0.18 + t * 0.78, 0.5 - 1.24 * (t * PI / 2.).sin()]), half * 1.1), Stroke::dot([0.6, 0.04], half * 1.7), Stroke::leaf([0.2, -0.4], [0.16, 0.8], 0.16, 0.1)]
         }
         "vine" => {
+            // Drawn by hand, no turn of it is the last one again: how far its curl winds and how wide, where its leaves sit, and now
+            // and then a flower stands where a curl would.
             let up = if k.is_multiple_of(2) { 1. } else { -1. };
-            let stem = curve(10, &|t| [t, -(t * PI).sin() * 0.62 * up]);
-            let curl = curve(20, &|t| { let a = -PI * 0.5 - t * PI * 2.1; let r = 0.6 * (1. - t * 0.78); [0.52 + a.cos() * r * 0.26, (0.16 - a.sin() * -r) * up] });
-            vec![Stroke::even(stem, half), Stroke::taper(curl, half, half * 0.7), Stroke::dot([0.52, 0.16 * up], half * 1.5),
-                Stroke::leaf([0.05, 0.], [0.24, 0.86 * up], 0.17, 0.12), Stroke::leaf([0.95, 0.], [0.86, 0.8 * up], 0.13, -0.12)]
+            let [swing, wind, wide, a, b, c] = std::array::from_fn(|_| dice.roll());
+            let flower = k % 5 == 3 || a > 0.86;
+            let stem = curve(10, &|t| [t, -(t * PI).sin() * (0.54 + 0.18 * swing) * up]);
+            let mid = [0.52 + 0.08 * (b - 0.5), 0.16 * up];
+            let mut out = vec![Stroke::even(stem, half)];
+            if flower {
+                let at = |t: f32, r: f32| [mid[0] + (t * TAU).cos() * r * 0.45, mid[1] + (t * TAU).sin() * r];
+                out.push(Stroke::taper(vec![[0.30, -0.44 * up], [0.44, -0.24 * up], mid], half, half * 0.8));
+                out.extend((0..5).map(|i| Stroke::leaf(at(i as f32 / 5. + c * 0.2, 0.14), at(i as f32 / 5. + c * 0.2, 0.60 + 0.1 * wide), 0.22, 0.03)));
+                out.push(Stroke::dot(mid, half * 1.9));
+            } else {
+                let (turns, r0) = (1.7 + 0.8 * wind, 0.50 + 0.15 * wide);
+                let curl = curve(22, &|t| { let a = -PI * 0.5 - t * PI * turns; let r = r0 * (1. - t * 0.78); [mid[0] + a.cos() * r * 0.26, mid[1] + a.sin() * r * up] });
+                out.extend([Stroke::taper(curl, half, half * 0.7), Stroke::dot(mid, half * 1.5)]);
+            }
+            out.push(Stroke::leaf([0.05, 0.], [0.20 + 0.09 * a, (0.70 + 0.20 * c) * up], 0.22 + 0.06 * wide, 0.12));
+            if b > 0.25 { out.push(Stroke::leaf([0.95, 0.], [0.83 + 0.07 * swing, (0.62 + 0.24 * wind) * up], 0.17 + 0.06 * c, -0.12)) }
+            if c > 0.45 { out.push(Stroke::leaf([0.52, -0.56 * up], [0.66 + 0.1 * a, -(0.80 + 0.1 * b) * up], 0.13, 0.05)) }
+            out
         }
         "leaves" => vec![Stroke::even([[0., 0.], [1., 0.]], half * 0.8), Stroke::leaf([0.05, 0.05], [0.95, 0.86], 0.3, 0.14), Stroke::leaf([0.05, -0.05], [0.95, -0.86], 0.3, -0.14)],
         "chevron" => vec![Stroke::even([[0., -0.8], [0.5, 0.8], [1., -0.8]], half * 1.2)],
@@ -89,7 +106,10 @@ pub fn band(kind: &str, line: &[P], shut: bool, wide: f32, half: f32, seed: u32)
         at.extend(s.at.last());
         Stroke { at, over: s.over }
     };
-    (0..count as usize).flat_map(|k| repeat(kind, thin, k, &mut dice).into_iter().map(cut).map(|s| s.mapped(|p| on((k as f32 + p[0]) / count, p[1]), r)).collect::<Vec<_>>()).collect()
+    // It draws together and out again as it goes, a little, and comes out even at both ends.
+    let (sway, waves) = (if matches!(kind, "vine" | "leaves" | "wave") && count > 3. { 0.13 } else { 0. }, (count / 6.).round().max(1.));
+    let along = |x: f32| x + sway * waves.recip() / TAU * (x * waves * TAU).sin();
+    (0..count as usize).flat_map(|k| repeat(kind, thin, k, &mut dice).into_iter().map(cut).map(|s| s.mapped(|p| on(along((k as f32 + p[0]) / count), p[1]), r)).collect::<Vec<_>>()).collect()
 }
 
 /// Three strands over and under each other.

@@ -686,6 +686,7 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
     let bounds = |of: &[V3]| of.iter().fold(([f32::MAX; 3], [f32::MIN; 3]), |a, p| (std::array::from_fn(|k| a.0[k].min(p[k])), std::array::from_fn(|k| a.1[k].max(p[k]))));
     let around = { let (lo, hi) = bounds(&points); Round { lo, hi, things: !points.is_empty() } };
     let (mut points, mut shapes) = (points, Vec::new());
+    let fx = &shaped::rooted(fx, given, &clips, &cells[0])[..];
     for c in cells.iter().filter(|_| !fx.is_empty()) {
         let here = shaped::here(fx, given, &clips, c, &around, 0.)?;
         shapes.push(fx.iter().zip(&here).flat_map(|(a, h)| shaped::reach(a, &h[0], given.is_empty())).collect::<Vec<V3>>());

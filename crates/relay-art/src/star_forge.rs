@@ -162,7 +162,7 @@ pub fn forges(builder: &mut GlobalsBuilder) {
         if across / f64::from(many) < 0.012 { anyhow::bail!("{} leaves boards of {:.0} mm: fewer of them", b.what("many"), across / f64::from(many) * 1000.) }
         Ok(kit(Thing::Wood(Box::new(Wood::Boards {
             wide, tall, thick: within(&b, "thick", (across / f64::from(many) * 0.2).clamp(0.006, 0.04), 0.003, 0.3)?, many, upright, gap: within(&b, "gap", 0.0015, 0., 0.1)?, worn: within(&b, "worn", 0.45, 0., 1.)?, broken: within(&b, "broken", 0., 0., 1.)?,
-            battens, head: one_of(&b, "head", "square", fit::HEADS)?, seed: b.uint("seed", 1, 0)?,
+            battens, head: one_of(&b, "head", "beaten", fit::HEADS)?, seed: b.uint("seed", 1, 0)?,
         }))))
     }
 
@@ -180,7 +180,7 @@ pub fn forges(builder: &mut GlobalsBuilder) {
         if rows > 12 { anyhow::bail!("{} is how many boards high its walls are, at most 12, not {rows}", b.what("boards")) }
         Ok(kit(Thing::Wood(Box::new(Wood::Chest {
             wide, deep, tall, thick, rows, rise: within(&b, "rise", deep * 0.30, deep * 0.12, deep * 0.5)?, lid, bands, lock: one_of(&b, "lock", "padlock", wood::LOCKS)?, handles: b.bool("handles", true)?, open: within(&b, "open", 0., 0., 180.)?,
-            only: one_of(&b, "only", "all", wood::PARTS)?, worn: within(&b, "worn", 0.45, 0., 1.)?, broken: within(&b, "broken", 0., 0., 1.)?, head: one_of(&b, "head", "square", fit::HEADS)?, seed: b.uint("seed", 1, 0)?,
+            only: one_of(&b, "only", "all", wood::PARTS)?, worn: within(&b, "worn", 0.45, 0., 1.)?, broken: within(&b, "broken", 0., 0., 1.)?, head: one_of(&b, "head", "beaten", fit::HEADS)?, seed: b.uint("seed", 1, 0)?,
         }))))
     }
 
@@ -227,7 +227,7 @@ pub fn forges(builder: &mut GlobalsBuilder) {
     fn keyhole<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>) -> anyhow::Result<KitValue> {
         let b = bind("keyhole", &["wide", "tall", "thick", "head"], 0, &args.items, &kwargs)?;
         let wide = within(&b, "wide", 0.055, 0.008, 1.)?;
-        Ok(kit(Thing::Fitting(Fitting::Keyhole { wide, tall: within(&b, "tall", wide * 1.5, 0.01, 1.5)?, thick: within(&b, "thick", (wide * 0.03).max(0.0008), 0.0003, 0.02)?, head: one_of(&b, "head", "square", fit::HEADS)? })))
+        Ok(kit(Thing::Fitting(Fitting::Keyhole { wide, tall: within(&b, "tall", wide * 1.5, 0.01, 1.5)?, thick: within(&b, "thick", (wide * 0.03).max(0.0008), 0.0003, 0.02)?, head: one_of(&b, "head", "beaten", fit::HEADS)? })))
     }
 
     /// A dial behind glass, a kit of Case, Face, Ink, Needle and Glass: strokes and numbers from `scale=(from, to, every)`, `minor` strokes between, the needle at `reads`, its `name` where nothing covers it. Looks to -Y from a panel at y=0.

@@ -165,7 +165,7 @@ pub fn strap(s: &Strap, hide: &mut Skin, metal: &mut Skin, thread: &mut Skin) {
     }
     if s.rivets {
         let r = (s.wide * 0.13).clamp(0.0014, 0.0032);
-        for i in [at((s.wide * 0.38 / long).min(0.2)), at(1. - (s.wide * 0.38 / long).min(0.2))] { rivet(metal, lift(i, t), up[i], r, true) }
+        for i in [at((s.wide * 0.38 / long).min(0.2)), at(1. - (s.wide * 0.38 / long).min(0.2))] { rivet(metal, lift(i, if hide.woven { t * 1.9 } else { t }), up[i], r, true) }
     }
 }
 

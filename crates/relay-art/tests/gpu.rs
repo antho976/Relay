@@ -517,7 +517,7 @@ fn covers_leaves_and_water_are_the_same() {
             cover::Coat { mean: [0.05, 0.12, 0.03, 0.8], share: 0.7, patch: 0.5, low: 0.6, bed: 1., dry: 0.8, ..cover::coat(0.4, [0.3, 0.7]) },
             cover::Coat { mean: [0.1, 0.06, 0.03, 0.9], height: Some([-0.2, -0.7]), path: 1., ..cover::coat(0.5, [-1., -0.9]) },
         ];
-        let of = cover::Cover { name: "c".into(), coats, along, bands: 0.5, band: 0.4, streaks: 0.6, stain: [0.05, 0.04, 0.03], uneven: 0.5, wear: 0.6, dirt: 0.7, wet: Some(-0.6), rain, seed: 3, span: Default::default() };
+        let of = cover::Cover { name: "c".into(), blocks: None, coats, along, bands: 0.5, band: 0.4, streaks: 0.6, stain: [0.05, 0.04, 0.03], uneven: 0.5, wear: 0.6, dirt: 0.7, wet: Some(-0.6), rain, seed: 3, span: Default::default() };
         Material { cover: Some(Cover::new(&of, vec![stone.clone(), moss.clone(), mud.clone()])), rough: 0.8, ..Default::default() }
     };
     let (ripples, foam, threads) = (tile([0.5; 3], 5., false), tile([0.9; 3], 3., false), tile([0.8, 0.9, 0.9], 9., true));

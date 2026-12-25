@@ -104,7 +104,7 @@ const FALLS = 128u;
 /// Clear, thin and flat: a light may be aimed for and found through it alike.
 const PANE = 256u;
 /// How much of it is there goes by the mesh's fourth channel too: a coat's layers.
-const LAYERED = 512u;
+const LAYERED = 2048u;
 
 @group(0) @binding(0) var<storage, read> S: Setup;
 @group(0) @binding(1) var tlas: acceleration_structure;

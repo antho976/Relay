@@ -206,6 +206,7 @@ pub fn finish(name: &str, asm: Assembled, done: &Done, boxes: &[HullBox]) -> Fin
     let q = |x: f32| (x.clamp(0., 1.) * 255. + 0.5) as u8;
     // How much wind moves it is in A, which is full on what no wind moves.
     let wind = tri.f32s(crate::model::WIND);
+    let grime = tri.f32s(crate::world::grime::LAYER).map(<[f32]>::to_vec);
     let own = OWN.map(|n| tri.f32s(n).map(<[f32]>::to_vec));
     let color: Vec<[u8; 4]> = (0..tri.corners()).map(|c| {
         let f = c / 3;
@@ -213,7 +214,7 @@ pub fn finish(name: &str, asm: Assembled, done: &Done, boxes: &[HullBox]) -> Fin
         let or = |k: usize, x: f32| q(own[k].as_ref().map_or(x, |o| o[v]));
         // The rock under an ivy and the wood under leaves stand still: only a land's own marks are 0 there and mean it.
         let still = |w: &[f32]| own[2].is_none() && (0..3).all(|k| w[tri.corner_verts[f * 3 + k] as usize] <= 0.);
-        [or(0, wear[f]), or(1, (dirt[v] * 1.5).min(1.)), or(2, rand[f]), wind.map_or(255, |w| if still(w) { 255 } else { q(w[v]) })]
+        [or(0, wear[f]), or(1, (dirt[v] * 1.5).min(1.).max(grime.as_ref().map_or(0., |g| g[v]))), or(2, rand[f]), wind.map_or(255, |w| if still(w) { 255 } else { q(w[v]) })]
     }).collect();
     let mut tri = tri;
     tri.layers.retain(|l| l.name != "soft");

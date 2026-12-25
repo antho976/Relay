@@ -36,6 +36,8 @@ pub const HEMS: &[&str] = &["straight", "points", "scallops"];
 const ROUND: usize = 160;
 /// The most points one may have: a number that asks for more is refused.
 const MOST: usize = 160_000;
+/// How often rows are put between those where a fold goes through the next one.
+const CLOSER: usize = 4;
 /// Points of a fold from one to the next.
 const PER: usize = 16;
 
@@ -816,7 +818,12 @@ pub fn sewn(f: &Fall, files: &Files) -> Result<Fallen, String> {
         let mut lift: Vec<(f64, f64)> = Vec::new();
         let base = out.at.len();
         let mut at_uv: Vec<[f64; 2]> = Vec::new();
-        for k in (0..s.tiers as usize).rev() {
+        // Of the tier that is being laid: rows it has besides its own, and how often it was laid again for them.
+        let (mut besides, mut again): (Vec<f64>, usize) = (Vec::new(), 0);
+        let mut left = s.tiers as usize;
+        while left > 0 {
+            let k = left - 1;
+            let before = (out.at.len(), out.tris.len(), out.faces.len(), out.lines.len(), out.held.len(), lift.len());
             let from = t.from[k];
             let seed = seed.wrapping_add(k as u64 * 131);
             let line = sheet.long(from);
@@ -836,6 +843,8 @@ pub fn sewn(f: &Fall, files: &Files) -> Result<Fallen, String> {
                 let half: Vec<f64> = v.iter().copied().filter(|x| *x < t.long * 0.5 - least).collect();
                 v = half.iter().copied().chain([t.long * 0.5]).chain(half.iter().rev().map(|x| t.long - x)).collect();
             }
+            v.extend(&besides);
+            v.sort_by(f64::total_cmp);
             // ---- how much cloth there is, and in how many folds
             let widest = v.iter().map(|d| sheet.long(from + d)).fold(0., f64::max);
             let mut cloth = line * s.full;
@@ -943,6 +952,30 @@ pub fn sewn(f: &Fall, files: &Files) -> Result<Fallen, String> {
             out.lines.push(("hem", line(v.len() - 1), closed));
             if s.head > 0. && k == 0 { out.lines.push(("seam", line(seam), closed)) }
             if k == 0 { out.held.extend(line(seam)) }
+            // No row's folds cross, but between two rows cloth is straight, and where folds run far to the side from one to the
+            // next, as past the end of a shoulder, one goes through its neighbour on the way: there the rows lie closer.
+            if !pressed && again <= CLOSER {
+                let x: Vec<[f32; 3]> = out.at[first as usize..].iter().map(|p| narrow(*p)).collect();
+                let own: Vec<[u32; 3]> = out.tris[before.1..].iter().map(|t| t.map(|v| v - first)).collect();
+                let rows: std::collections::BTreeSet<usize> = super::untangle::crossed(&x, &own).into_iter().enumerate().filter(|c| c.1).map(|c| c.0 / (2 * (m - 1))).collect();
+                if !rows.is_empty() {
+                    // Where that does not help a row crosses itself, and it is laid as it was.
+                    if again < CLOSER { besides.extend(rows.iter().map(|j| (v[*j] + v[j + 1]) / 2.)) } else { besides.clear() }
+                    again += 1;
+                    out.at.truncate(before.0);
+                    ride.on.truncate(before.0);
+                    at_uv.truncate(before.0 - base);
+                    out.tris.truncate(before.1);
+                    out.flat.truncate(before.1);
+                    out.faces.truncate(before.2);
+                    out.lines.truncate(before.3);
+                    out.held.truncate(before.4);
+                    lift.truncate(before.5);
+                    continue;
+                }
+            }
+            (besides, again) = (Vec::new(), 0);
+            left -= 1;
         }
         // ---- the band over its seam
         if s.band > 0. {

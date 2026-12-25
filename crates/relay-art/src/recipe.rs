@@ -72,6 +72,8 @@ pub enum Solid {
     Warp { of: Shape, how: String, amount: f64, axis: u8, from: Option<f64>, to: Option<f64> },
     /// Pushed in and out by up to `amount`, in lumps about `size` across.
     Rough { of: Shape, amount: f64, size: f64, seed: u64 },
+    /// Blown open from within ([`crate::burst`]).
+    Burst { of: Shape, torn: crate::burst::Torn },
     /// Worked over at millions of points: worn, chipped, pitted, dripped on ([`crate::sculpt`]).
     Sculpt(Box<Sculpt>),
     /// A model from the worktree; only the faces of one of its materials when `only` says so.

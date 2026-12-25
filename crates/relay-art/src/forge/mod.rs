@@ -17,6 +17,7 @@ pub mod gun_long;
 pub mod gun_paint;
 pub mod gun_parts;
 pub mod gun_short;
+pub mod gun_west;
 pub mod gun_told;
 pub mod helm;
 pub mod horned;
@@ -155,6 +156,11 @@ pub fn tied(s: &Shape) -> Option<&tie::Tie> {
     }
 }
 
+/// Whether it is a part of a strap, which comes with stuffs nobody asked for by name.
+pub fn strapped(s: &Shape) -> bool {
+    forged(s).is_some_and(|f| matches!(f.what, Thing::Strap(_))) || tied(s).is_some_and(|t| matches!(t.what, tie::Line::Strap(_)))
+}
+
 /// What a part of one is like when its recipe says nothing of its stuff.
 pub fn like(s: &Shape) -> Option<&'static str> {
     if let Shape::Solid(b) = s { if let Solid::Model(o) = &**b { if let crate::model::Op::Hat(h) = &**o { return match &h.with { Some((w, _)) => like(w), None => (h.part == 3).then_some("gem") } } } }
@@ -164,5 +170,5 @@ pub fn like(s: &Shape) -> Option<&'static str> {
         if let Thing::Robot(p) = &f.what { return Some(crate::mech::paint::plain(p.stuff())) }
     }
     let name = match forged(s) { Some(f) => f.what.mats().iter().find(|m| m.0 == f.part)?.1, None => { let t = tied(s)?; t.what.mats().get(t.part as usize)? } };
-    Some(match name { "Blade" | "Steel" => "steel", "Iron" => "iron", "Brass" | "Wire" => "brass", "Thread" => "linen", "Case" | "Knob" => "bakelite", "Face" | "White" => "enamel", "Ink" | "Needle" => "ink", "Glass" => "glass", "Wood" => "wood", "Metal" => "bronze", "Webbing" => "linen", "Gem" => "gem", "Bead" => "lacquer", "Feather" => "feather", _ => "leather" })
+    Some(match name { "Blade" | "Steel" => "steel", "Iron" => "iron", "Brass" | "Wire" => "brass", "Thread" => "linen", "Case" | "Knob" => "bakelite", "Face" | "White" => "enamel", "Ink" | "Needle" => "ink", "Glass" => "glass", "Wood" => "wood", "Metal" => "bronze", "Webbing" => "webbing", "Gem" => "gem", "Bead" => "lacquer", "Feather" => "feather", _ => "leather" })
 }

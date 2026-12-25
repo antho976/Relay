@@ -21,7 +21,7 @@ impl Fine {
         match detail {
             "low" => Fine { off: 0.22, seg: 1, loft: 14, turn: 34. },
             "high" => Fine { off: 0.022, seg: 3, loft: 48, turn: 10. },
-            _ => Fine { off: 0.09, seg: 1, loft: 24, turn: 20. },
+            _ => Fine { off: 0.125, seg: 1, loft: 24, turn: 28. },
         }
     }
 }

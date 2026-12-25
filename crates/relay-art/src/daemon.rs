@@ -240,7 +240,9 @@ pub fn serve(opts: Options) -> std::io::Result<()> {
                 if work {
                     let mut calls = calls.lock().unwrap_or_else(|e| e.into_inner());
                     let hand = calls.after(&on, from);
-                    let _ = done.send((others, calls.steps(hand)));
+                    let steps = calls.steps(hand);
+                    crate::keep::steps_are(&steps);
+                    let _ = done.send((others, steps));
                 }
                 if gone {
                     break;

@@ -34,6 +34,8 @@ struct Board {
     thick: f32,
     /// How much narrower it is at its back, each side: a barrel's stave.
     cant: f32,
+    /// Its face is of a round so large: a stave's, dressed after it was joined.
+    crown: Option<f32>,
     /// Its upper edge is of a round so large, whose middle is so far below its own.
     round: Option<[f32; 2]>,
     worn: f32,
@@ -43,7 +45,7 @@ struct Board {
 }
 
 impl Board {
-    fn new(at: V3, x: V3, y: V3, [long, wide, thick]: [f32; 3], worn: f32, seed: u32) -> Board { Board { at, x, y, long, wide, thick, cant: 0., round: None, worn, gone: None, seed } }
+    fn new(at: V3, x: V3, y: V3, [long, wide, thick]: [f32; 3], worn: f32, seed: u32) -> Board { Board { at, x, y, long, wide, thick, cant: 0., crown: None, round: None, worn, gone: None, seed } }
 
     fn out(&self) -> V3 { cross(self.x, self.y) }
 
@@ -60,7 +62,8 @@ impl Board {
         let s = self.seed;
         let far = share(hash(3, 1, 4, s)) - 0.5;
         let way = self.thick.min(0.03) * 0.03;
-        smooth([u / 0.11, y / 0.05, 7.], s, [0; 3]) * 0.00018 + (share(hash(1, 5, 9, s)) - 0.5) * way * (2. * y / self.wide).powi(2) + far * way * (2. * y / self.wide) * (2. * u / self.long)
+        let crown = self.crown.map_or(0., |r| { let h = self.wide / 2.; (r * r - y * y).max(0.).sqrt() - (r * r - h * h).max(0.).sqrt() });
+        crown + smooth([u / 0.11, y / 0.05, 7.], s, [0; 3]) * 0.00018 + (share(hash(1, 5, 9, s)) - 0.5) * way * (2. * y / self.wide).powi(2) + far * way * (2. * y / self.wide) * (2. * u / self.long)
     }
 
     /// Its outline there, turning from its upper edge to its face.
@@ -71,8 +74,10 @@ impl Board {
         let edge = |k: i32| -> f32 {
             let n = |per: f32, k2: i32| smooth([u / per, (k * 7 + k2) as f32 * 3.7, 1.5], s ^ 77, [0; 3]);
             // Rubbed round, more here than there; and a chip now and then.
-            let r = 0.0010 + 0.0030 * self.worn * (0.55 + 0.75 * n(0.07, 0) + 0.25 * n(0.014, 1)).max(0.);
-            (r + 0.030 * self.worn * (n(0.022, 2) - 0.50).max(0.)).clamp(0.0005, t * 0.8).min((hi - lo) * 0.4)
+            let r = 0.0010 + 0.0036 * self.worn * (0.55 + 0.95 * n(0.09, 0) + 0.30 * n(0.014, 1)).max(0.);
+            // More of them toward its ends, where a board is knocked and splits.
+            let end = 1. - ((self.long / 2. - u.abs()) / 0.05).clamp(0., 1.);
+            (r + self.worn * (0.034 * (n(0.022, 2) - 0.44).max(0.) + 0.0045 * end * (0.5 + n(0.017, 3)).max(0.))).clamp(0.0005, t * 0.8).min((hi - lo) * 0.4)
         };
         let mut p = Vec::with_capacity(44);
         let sway = [0i32, 1].map(|k| smooth([u / 0.19, k as f32 * 9., 4.], s ^ 5, [0; 3]) * 0.0005);
@@ -187,7 +192,7 @@ fn hurt(boards: &mut [Board], much: f32, seed: u32) {
 
 /// So many boards that fill a height, no two quite as wide: each its middle and its width.
 fn rows(tall: f32, many: usize, gap: f32, seed: u32) -> Vec<[f32; 2]> {
-    let w: Vec<f32> = (0..many).map(|i| 1. + 0.30 * (share(hash(i as i32, 2, 3, seed)) - 0.5)).collect();
+    let w: Vec<f32> = (0..many).map(|i| 1. + 0.62 * (share(hash(i as i32, 2, 3, seed)) - 0.5)).collect();
     let k = (tall - gap * (many - 1) as f32) / w.iter().sum::<f32>();
     w.iter().scan(0f32, |z, w| { let (lo, w) = (*z, w * k); *z += w + gap; Some([lo + w / 2., w]) }).collect()
 }
@@ -202,7 +207,7 @@ fn band(iron: &mut Skin, line: &[(V3, V3)], wide: f32, thick: f32, nails: &[(V3,
         let a = share(hash(i as i32, (p[0] * 1e3) as i32, (p[2] * 1e3) as i32, 3)) * 0.9;
         let x = unit(cross(side, *n));
         let x = add(mul(x, a.cos()), mul(cross(*n, x), a.sin()));
-        head(iron, add(*p, mul(*n, thick)), *n, x, (wide * 0.17).clamp(0.003, 0.009), kind);
+        head(iron, add(*p, mul(*n, thick)), *n, x, (wide * 0.17).clamp(0.003, 0.009) * (0.94 + 0.12 * share(hash((p[1] * 1e3) as i32, i as i32, 5, 8))), kind);
     }
 }
 
@@ -262,6 +267,10 @@ impl Wood {
         // Where the bands go: one near each end, the others evenly between.
         let at: Vec<f32> = match *bands { 0 => Vec::new(), 1 => vec![0.], n => (0..n).map(|i| (i as f32 / (n - 1) as f32 * 2. - 1.) * (w / 2. - strap * 0.75 - if n > 2 { 0. } else { w * 0.16 })).collect() };
         let rim = foot + h;
+        // What shuts it covers the band it hangs on, so that no nail of that band is under it.
+        let rail = (h * 0.19).clamp(0.03, 0.09);
+        let hung = if lid == "round" { rail * 1.25 } else { (h * 0.30).clamp(0.04, 0.14) * 0.92 };
+        let covered = |[x, y, z]: V3| lock != "none" && lock != "key" && *open <= 0. && y < 0. && x.abs() < hung * 0.3 && z > rim - hung * 1.05 && z < rim + hung * 1.02;
         if body {
             let mut walls = Vec::new();
             for (i, [m, b]) in list.iter().enumerate() {
@@ -269,7 +278,7 @@ impl Wood {
                 let (a, c) = if i % 2 == 0 { (w, d - 2. * t - 0.0008) } else { (w - 2. * t - 0.0008, d) };
                 for (k, side) in [-1f32, 1.].into_iter().enumerate() {
                     let k = k as i32;
-                    walls.push((k, Board::new([0., side * (d / 2. - t / 2.) + j(i as i32, k), foot + m], [-side, 0., 0.], [0., 0., 1.], [a, *b, t], worn, of(i as i32 * 4 + k))));
+                    walls.push((k, Board::new([0., side * (d / 2. - t / 2.) + j(i as i32, k), foot + m], [-side, 0., 0.], [0., 0., 1.], [a - 0.0022 * share(hash(i as i32, k, 31, s)), *b, t], worn, of(i as i32 * 4 + k))));
                     walls.push((k + 2, Board::new([side * (w / 2. - t / 2.) + j(i as i32, k + 2), 0., foot + m], [0., side, 0.], [0., 0., 1.], [c, *b, t], worn, of(i as i32 * 4 + k + 2))));
                 }
             }
@@ -289,7 +298,7 @@ impl Wood {
                 for side in [-1f32, 1.] {
                     let n: V3 = [0., side, 0.];
                     let p = |z: f32| ([*x, side * (d / 2. + out), z], n);
-                    let nails: Vec<(V3, V3)> = list.iter().map(|[m, _]| p(foot + m)).collect();
+                    let nails: Vec<(V3, V3)> = list.iter().map(|[m, _]| p(foot + m)).filter(|n| !covered(n.0)).collect();
                     band(&mut o.iron, &(0..=24).map(|i| p(foot + 0.003 + (h - 0.006) * i as f32 / 24.)).collect::<Vec<_>>(), strap, iron, &nails, nail);
                 }
             }
@@ -324,7 +333,6 @@ impl Wood {
         let low = rim + 0.0022;
         let out = 0.0009f32;
         // Under its round a lid has a rail all round, as high as what hangs and shuts it.
-        let rail = (h * 0.19).clamp(0.03, 0.09);
         let over = if lid == "round" {
             for side in [-1f32, 1.] {
                 let k = side as i32;
@@ -339,7 +347,7 @@ impl Wood {
             let r = (d * d / 4. + up * up) / (2. * up);
             let half = (d / 2. / r).asin();
             let half = if up > r { PI - half } else { half };
-            let n = ((2. * half * r / 0.085).round() as usize).clamp(5, 16);
+            let n = ((2. * half * r / 0.075).round() as usize).clamp(5, 18) | 1;
             let mid = low + up - r;
             let turn = 2. * half / n as f32;
             // Its line over the staves, front to back, flat on each.
@@ -351,12 +359,13 @@ impl Wood {
                 let (c, v): (V3, V3) = ([0., a.sin(), a.cos()], [0., a.cos(), -a.sin()]);
                 // The corners of its face lie on the round.
                 let (flat, w0) = (r * (turn / 2.).cos(), 2. * r * (turn / 2.).sin());
-                let mut b = Board::new(add([0., 0., mid], mul(c, flat - t / 2. + j(i as i32, 50))), [1., 0., 0.], mul(v, 1.), [w + 0.004 * share(hash(i as i32, 9, 9, s)), w0 - 0.0008, t], worn, of(400 + i as i32));
+                let mut b = Board::new(add([0., 0., mid], mul(c, flat - t / 2. + j(i as i32, 50))), [1., 0., 0.], mul(v, 1.), [w + 0.007 * share(hash(i as i32, 9, 9, s)), w0 - 0.0008, t], worn, of(400 + i as i32));
                 if dot(b.out(), c) < 0. { b.x = mul(b.x, -1.) }
                 b.cant = t * (turn / 2.).tan();
+                b.crown = Some(r);
                 l.boards.push(b);
-                line.extend([-0.46f32, -0.3, 0., 0.3, 0.46].map(|k| (add([0., 0., mid], add(mul(c, flat + out), mul(v, w0 * k))), c)));
-                nails.push((add([0., 0., mid], mul(c, flat + out)), c));
+                line.extend([-0.45f32, -0.3, -0.15, 0., 0.15, 0.3, 0.45].map(|k| { let (s, c) = (a + turn * k).sin_cos(); (add([0., 0., mid], mul([0., s, c], r + out)), [0., s, c]) }));
+                if i % 2 == 0 || n < 8 { nails.push((add([0., 0., mid], mul(c, r + out)), c)) }
             }
             line.extend([edge(1., low - 0.004), edge(1., low - rail * 0.5), edge(1., low - rail + 0.003)]);
             hurt(&mut l.boards[4..], *broken as f32 * 0.6, s ^ 4);
@@ -373,7 +382,7 @@ impl Wood {
                     l.boards.push(b);
                 }
             }
-            for x in &at { let to = |(p, n): &(V3, V3)| ([*x, p[1], p[2]], *n); band(&mut l.iron, &line.iter().map(to).collect::<Vec<_>>(), strap, iron, &nails.iter().map(to).collect::<Vec<_>>(), nail) }
+            for x in &at { let to = |(p, n): &(V3, V3)| ([*x, p[1], p[2]], *n); band(&mut l.iron, &line.iter().map(to).collect::<Vec<_>>(), strap, iron, &nails.iter().map(to).filter(|n| !covered(n.0)).collect::<Vec<_>>(), nail) }
             d / 2. + out
         } else {
             let n = ((d / 0.13).round() as usize).clamp(2, 10);
@@ -414,9 +423,9 @@ impl Wood {
                     o.iron.turned([0., -front + 0.0002, rim - size * 0.78], [0., -1., 0.], [1., 0., 0.], &[[k, 0.], [k, 0.0004]], 24, 1., Edge::Plain);
                 }
             } else if body && top && *open <= 0. {
-                let long = if lid == "round" { rail * 1.25 } else { size * 0.92 };
+                let long = hung;
                 let f = Fitting::Hasp { long: long as f64, wide: (long * 0.46) as f64, thick: 0.0026, open: 0., lock: lock.clone(), head: nail.clone() };
-                fitted(o, &f, |p| [p[0], p[1] - front.max(over + if lid == "flat" { iron } else { 0. }), p[2] + rim - long * 0.62]);
+                fitted(o, &f, |p| [p[0], p[1] - front.max(over) - if *bands % 2 == 1 || lid == "flat" { iron } else { 0. }, p[2] + rim - long * 0.62]);
             }
         }
         if body && top {

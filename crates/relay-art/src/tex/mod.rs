@@ -13,6 +13,7 @@ pub mod check;
 pub mod courses;
 pub mod field;
 pub mod grain;
+pub mod leafage;
 pub mod hide;
 pub mod mats;
 pub mod noise;
@@ -103,6 +104,8 @@ impl Layer {
 
     /// Rubbed where `by` says, as its stuff is ([`Field::used`]).
     pub fn used(&mut self, by: &Field) { self.fields_mut().for_each(|f| f.used(by)) }
+
+    fn beside(&mut self, metal: &[u32]) { self.fields_mut().for_each(|f| f.beside(metal)) }
 }
 
 fn nought(x: &f64) -> bool {
@@ -689,6 +692,10 @@ fn lay(f: &Finished, detail: &mut Option<Detail>, slot: &[u32], on: Vec<bool>, t
     let mut here = vec![detail.is_some(); names.len()];
     on.iter().zip(slot).filter(|x| *x.0).for_each(|(_, s)| if let Some(h) = here.get_mut(*s as usize) { *h = true });
     let painted: Vec<&(String, Mat)> = t.mats.iter().filter(|(n, _)| names.iter().zip(&here).any(|(x, h)| *h && x == n)).collect();
+    // Which of them are metal, for what lies beside it: wood goes dark round iron.
+    let metal: Vec<u32> = names.iter().enumerate().filter(|(i, n)| here[*i] && painted.iter().any(|(m, l)| m == *n && matches!(l.layers.first().and_then(|l| l.metal.as_ref()), Some(Field::Num(x)) if *x > 0.9))).map(|(i, _)| i as u32).collect();
+    let told: Vec<(String, Mat)> = painted.iter().map(|m| { let mut m = (*m).clone(); m.1.layers.iter_mut().for_each(|l| l.beside(&metal)); m }).collect();
+    let painted: Vec<&(String, Mat)> = told.iter().collect();
     let mat_of = |n: &str| painted.iter().find(|m| m.0 == n).map(|m| &m.1);
     let mut h = blake3::Hasher::new();
     // Nothing of it goes by what its materials are called, but how dense each is.
@@ -770,7 +777,7 @@ fn lay(f: &Finished, detail: &mut Option<Detail>, slot: &[u32], on: Vec<bool>, t
     let layers = painted.iter().flat_map(|m| &m.1.layers).chain(&t.over);
     for l in layers {
         for x in l.fields() {
-            x.each(&mut |x| if matches!(x, Field::Ao(_) | Field::Edge(_) | Field::Cavity(_) | Field::Thin(_) | Field::Proud(_)) && !wanted.contains(x) { wanted.push(x.clone()) });
+            x.each(&mut |x| if matches!(x, Field::Ao(_) | Field::Edge(_) | Field::Cavity(_) | Field::Thin(_) | Field::Proud(_) | Field::Beside { .. }) && !matches!(x, Field::Beside { of, .. } if of.is_empty()) && !wanted.contains(x) { wanted.push(x.clone()) });
         }
     }
     let at = Instant::now();

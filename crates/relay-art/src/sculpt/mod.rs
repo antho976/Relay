@@ -69,7 +69,7 @@ pub fn is_fine(s: &Shape) -> bool {
         Solid::Sculpt(_) => true,
         Solid::Model(o) => matches!(&**o, crate::model::Op::Grown(g) if g.fine()),
         Solid::Mix { of, with, .. } => is_fine(of) || with.iter().any(is_fine),
-        Solid::Moved { of, .. } | Solid::Bevel { of, .. } | Solid::Thicken { of, .. } | Solid::Smooth { of, .. } | Solid::Dense { of, .. } | Solid::Warp { of, .. } | Solid::Rough { of, .. } => is_fine(of),
+        Solid::Moved { of, .. } | Solid::Bevel { of, .. } | Solid::Thicken { of, .. } | Solid::Smooth { of, .. } | Solid::Dense { of, .. } | Solid::Warp { of, .. } | Solid::Burst { of, .. } | Solid::Rough { of, .. } => is_fine(of),
         _ => false,
     }
 }
@@ -115,7 +115,7 @@ pub fn shared(s: &mut Shape, by: u32) {
             shared(of, by);
             with.iter_mut().for_each(|w| shared(w, by));
         }
-        Solid::Moved { of, .. } | Solid::Bevel { of, .. } | Solid::Thicken { of, .. } | Solid::Smooth { of, .. } | Solid::Fewer { of, .. } | Solid::Dense { of, .. } | Solid::Warp { of, .. } | Solid::Rough { of, .. } => shared(of, by),
+        Solid::Moved { of, .. } | Solid::Bevel { of, .. } | Solid::Thicken { of, .. } | Solid::Smooth { of, .. } | Solid::Fewer { of, .. } | Solid::Dense { of, .. } | Solid::Warp { of, .. } | Solid::Burst { of, .. } | Solid::Rough { of, .. } => shared(of, by),
         _ => {}
     }
 }
@@ -469,7 +469,7 @@ pub(crate) fn numbers(net: &Net, normals: &[V3], fields: &[&Field], cell: f32) -
     let mut scene = Scene { frames: paint::frames(&body), marks: net.marks.clone(), ..Default::default() };
     paint::lay(&named, cell, || Bvh::of(&body), |_| None, &mut scene);
     // What takes rays is found first, and read back as if it were a mark.
-    let rays: Vec<Field> = named.iter().filter(|f| matches!(f, Field::Ao(_) | Field::Edge(_) | Field::Cavity(_) | Field::Thin(_) | Field::Proud(_))).map(|f| (*f).clone()).collect();
+    let rays: Vec<Field> = named.iter().filter(|f| matches!(f, Field::Ao(_) | Field::Edge(_) | Field::Cavity(_) | Field::Thin(_) | Field::Proud(_) | Field::Beside { .. })).map(|f| (*f).clone()).collect();
     if !rays.is_empty() {
         let n = rays.len();
         let round = bake::Round::new(&body, &rays);
@@ -524,7 +524,7 @@ fn ray_name(f: &Field) -> String {
 fn read_back(f: &Field) -> Field {
     let b = |f: &Field| Box::new(read_back(f));
     match f {
-        Field::Ao(_) | Field::Edge(_) | Field::Cavity(_) | Field::Thin(_) | Field::Proud(_) => Field::Mark(ray_name(f)),
+        Field::Ao(_) | Field::Edge(_) | Field::Cavity(_) | Field::Thin(_) | Field::Proud(_) | Field::Beside { .. } => Field::Mark(ray_name(f)),
         Field::Op { how, of } => Field::Op { how: *how, of: of.iter().map(read_back).collect() },
         Field::Step { of, a, b: to } => Field::Step { of: b(of), a: *a, b: *to },
         Field::Curve { of, points } => Field::Curve { of: b(of), points: points.clone() },

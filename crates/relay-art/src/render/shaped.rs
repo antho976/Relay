@@ -34,7 +34,7 @@ fn places(a: &FxAsk, given: &[Given], clips: Clips, cell: &Cell, all: &Round) ->
     }
     // A campfire burns among its logs and not on top of them, where they are no higher than it is.
     if a.kind == Kind::Flame && a.like.name == "campfire" {
-        let of = |n: &str| given.iter().zip(clips).filter(|(g, _)| g.figure.joint(n).is_none()).find_map(|(g, clip)| part_of(n, g, *clip, cell));
+        let of = |n: &str| given.iter().zip(clips).find_map(|(g, clip)| part_of(n, g, *clip, cell));
         let (lo, hi, off) = match &a.at {
             Some(Spot::Of(n, off)) => of(n).map_or(([0.; 3], [f32::MAX; 3], *off), |p| p.iter().fold(([f32::MAX; 3], [f32::MIN; 3], *off), |(lo, hi, off), q| (std::array::from_fn(|k| lo[k].min(q[k])), std::array::from_fn(|k| hi[k].max(q[k])), off))),
             None if all.things => (all.lo, all.hi, [0.; 3]),
@@ -83,6 +83,21 @@ fn places(a: &FxAsk, given: &[Given], clips: Clips, cell: &Cell, all: &Round) ->
     })
 }
 
+/// Each effect as what it is on makes it: a torch burns on all of its rag, as far down as that goes, and not on its top alone.
+pub(super) fn rooted(fx: &[FxAsk], given: &[Given], clips: Clips, cell: &Cell) -> Vec<FxAsk> {
+    fx.iter().map(|a| {
+        let mut a = a.clone();
+        let Some(Spot::Of(n, _)) = a.at.as_ref().filter(|_| a.kind == Kind::Flame && a.like.name == "torch") else { return a };
+        // Of a whole thing no one knows which part of it burns.
+        let part = given.iter().zip(clips).filter(|(g, _)| g.figure.name != *n && g.ask.of != *n).find_map(|(g, c)| part_of(n, g, *c, cell));
+        if let Some(p) = part {
+            let (lo, hi) = p.iter().fold((f32::MAX, f32::MIN), |(lo, hi), q| (lo.min(q[2]), hi.max(q[2])));
+            a.like.sunk = ((hi - lo) / a.size).clamp(a.like.sunk, 0.42);
+        }
+        a
+    }).collect()
+}
+
 /// Where each effect is at each moment of a picture whose lens is open for `open` seconds.
 pub(super) fn here(fx: &[FxAsk], given: &[Given], clips: Clips, cell: &Cell, all: &Round, open: f32) -> Result<Vec<Vec<Here>>, String> {
     let many = if open > 0. { 3 } else { 1 };
@@ -90,7 +105,7 @@ pub(super) fn here(fx: &[FxAsk], given: &[Given], clips: Clips, cell: &Cell, all
         let c = if k * 2 + 1 == many { *cell } else { cell.at(open * (k as f32 / (many - 1) as f32 - 0.5)) };
         let back = match a.kind { Kind::Trail => 28, Kind::Flame if clips.iter().any(Option::is_some) || given.iter().any(Given::goes) => 8, _ => 0 };
         let past = if back > 0 { (0..=back).map(|i| places(a, given, clips, &c.at(c.off() - a.seconds * i as f32 / back as f32), all)).collect::<Result<_, _>>()? } else { Vec::new() };
-        let bare = a.kind == Kind::Flame && a.like.sunk > 0.2 && match &a.at { Some(Spot::Of(n, _)) => given.iter().any(|g| g.figure.joint(n).is_some()), Some(Spot::At(_)) => true, None => !all.things };
+        let bare = a.kind == Kind::Flame && a.like.sunk > 0.2 && match &a.at { Some(Spot::Of(n, _)) => given.iter().any(|g| g.figure.joint(n).is_some() && g.figure.name != *n && g.ask.of != *n), Some(Spot::At(_)) => true, None => !all.things };
         Ok(Here { at: places(a, given, clips, &c, all)?, past, bare })
     }).collect::<Result<Vec<Here>, String>>().map(|mut here| {
         // Of the two ends of a thing, the one that goes farther is the far one: a sword is held by the other.

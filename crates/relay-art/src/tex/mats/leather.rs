@@ -14,10 +14,12 @@ pub(super) fn leather(o: &Of) -> Vec<Layer> {
     // What stands out broadly is what hands and other things touch. On a garment a sharp bend is a fold, and nothing wore it.
     let (edge, out) = ((Field::Edge(0.007) * sewn::loose()).max(Field::mark("edge") * 0.8), (Field::Edge(0.030) * sewn::handled()).max(Field::mark("use")));
     // Where it bends: soft valleys side by side, and small wrinkles between.
-    let line = |size: f64, st: [f64; 3], octaves: u32, k| Field::Noise(Pattern { octaves, rough: 0.45, warp: 0.45, stretch: st, ..o.pattern(Kind::Ridge, size, k) });
-    let bend = o.cloud(0.085, 0.45, 0.3, 84) + out.clone() * 0.10;
-    let crease = line(0.030, [3.5, 3.5, 0.8], 2, 93).step(0.55, 1.0) * bend.clone().step(0.58 - 0.10 * age, 0.84 - 0.10 * age);
-    let wrinkle = line(0.0058, [3., 3., 0.8], 3, 83).step(0.60, 1.0) * bend.step(0.62 - 0.14 * age, 0.84 - 0.14 * age);
+    let line = |size: f64, st: [f64; 3], octaves: u32, k| Field::Noise(Pattern { octaves, rough: 0.45, warp: 0.45, stretch: st, laid: Lie::Piece, ..o.pattern(Kind::Ridge, size, k) });
+    // It creases in the hollow of a bend and beside it, and hardly on an open face.
+    let bent = (Field::Cavity(0.030) * 0.9 + Field::Edge(0.045) * 0.35).most(1.);
+    let bend = o.cloud(0.085, 0.45, 0.3, 84) * 0.72 + bent * 0.34 + out.clone() * 0.06;
+    let crease = line(0.017, [3.2, 0.8, 1.], 3, 93).step(0.70, 1.0) * bend.clone().step(0.58 - 0.10 * age, 0.84 - 0.10 * age);
+    let wrinkle = line(0.0052, [2.6, 0.8, 1.], 3, 83).step(0.60, 1.0) * bend.step(0.62 - 0.14 * age, 0.84 - 0.14 * age);
     let ragged = (o.cloud(0.030, 0.7, 0.3, 71) + Field::Num(-0.5)) * 0.9 + (o.cloud(0.0036, 0.74, 0., 72) + Field::Num(-0.5)) * 0.7;
     let dye = o.cloud(0.12, 0.55, 0.5, 95) + out.clone() * -0.12 + low.clone() * 0.15 + (o.cloud(0.006, 0.72, 0., 12) + Field::Num(-0.5)) * 0.16;
     let mut v = vec![
@@ -25,7 +27,7 @@ pub(super) fn leather(o: &Of) -> Vec<Layer> {
             color: Some(Paint::Ramp(sum(vec![(o.cloud(0.16, 0.5, 0.5, 85), 0.7), (o.cloud(0.007, 0.72, 0., 90), 0.3), (grain.clone(), 0.12)]), vec![shade(c, 0.55, 0.), shade(c, 0.82, 0.), c, to(shade(c, 1.35, 0.), hide, 0.06)])),
             rough: Some(o.cloud(0.05, 0.55, 0.3, 86) * 0.20 + o.cloud(0.004, 0.7, 0., 88) * 0.10 + Field::Num(r - 0.15)),
             metal: Some(Field::Num(0.)),
-            height: Some(grain * 1.2e-4 + o.n(Kind::Smooth, 0.022, 87) * 5e-4 + crease.clone() * -5e-4 + wrinkle.clone() * -1.5e-4),
+            height: Some(grain * 1.2e-4 + o.n(Kind::Smooth, 0.022, 87) * 5e-4 + crease.clone() * -3.4e-4 + wrinkle.clone() * -1.5e-4),
             ..Default::default()
         }),
         // Dye and grease went in unevenly.
@@ -38,6 +40,9 @@ pub(super) fn leather(o: &Of) -> Vec<Layer> {
         // Edges are burnished dark first, and then rubbed through.
         Layer { color: one(shade(c, 0.38, 0.)), rough: Some(Field::Num(r - 0.16)), mask: Some(edge.clone().step(0.10, 0.5) * 0.65), ..Default::default() },
     ];
+    // Beside a crease its lip is pressed smooth and shines.
+    let lip = line(0.017, [3.2, 0.8, 1.], 3, 93).curve(&[[0.30, 0.], [0.52, 1.], [0.64, 1.], [0.76, 0.]]) * o.cloud(0.085, 0.45, 0.3, 84).step(0.40, 0.70);
+    v.push(Layer { color: one(shade(c, 0.86, 0.)), rough: Some(Field::Num(r - 0.14)), mask: Some(lip * (Field::Cavity(0.030) * 0.9 + Field::Edge(0.045) * 0.35).most(1.) * 0.7), ..Default::default() });
     if wear > 0. {
         let rub = edge * (0.62 + 0.45 * wear) + out.clone() * 0.20 + crease * 0.10 + ragged;
         let k = (wear * 3.).min(1.);
