@@ -504,7 +504,7 @@ Close up: each ready material lays a fine tile of its own over its pictures (scr
   tex.layer(grain="brushed" | ("oak", 1.5), larger | "none"). They are
   oak finewood pine weathered endgrain bark brushed polished matted forged cast tarnish rust verdigris mail leather suede
   linen cotton canvas twill denim wool felt satin velvet knit rope hair skin bone leaf moss limestone sandstone
-  granite marble slate concrete plaster brick earth clay snow paint (brushed on) sprayed (blown on) plastic rubber wax glaze dirt
+  granite marble slate concrete plaster brick earth clay snow paint (brushed on) sprayed (blown on) machined (fine, metal off a machine) plastic rubber wax glaze dirt
 Coats: tex.layer(color, rough, metal, height, mask, fill=0, glow, multiply=False, alpha, grain, level=0)   alpha: 0 cuts a hole
   glow is a colour too; in patches, hot coals: tex.layer(glow="#ff6a1a", mask=n("cells", .03, seed=2).step(.5, .8)), or a tex.ramp
   color "#hex" or tex.ramp(field, [colours]); the rest numbers or fields; height is metres (grain .00003, plank gap -.002);
@@ -747,7 +747,7 @@ Failures: budget, materials, name, uv, texel, color, degenerate, flipped, inside
 [defaults] for texture(): texels = [150, 40000]  # pixels a metre
 texture_max = 4096    # pixels a side
 texture_mb = 90       # on the graphics card, one asset
-close = true          # seen from arm's length (what is painted or sculpted is, unless false): coarse, untouched, unbaked, unfastened, loose_end
+close = true          # seen from arm's length (what is painted or sculpted is, unless false): coarse, untouched, unbaked, unfastened, loose_end, off_centre
 A failing check stops art_export. One that must stay so: accept=[{"check": "poke", "of": "Robe", "why": "only his back is seen, in the dark"}].
 of: the model, clip, garment or bone, when that check fails in several places. ue_film repeats what was accepted of the bodies it films.
 Bodies are looked at from ten sides, standing and in each clip: torn (skin or cloth in shards, a web between legs, a hole, an open

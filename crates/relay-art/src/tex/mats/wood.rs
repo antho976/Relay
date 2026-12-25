@@ -15,7 +15,7 @@ pub(super) fn wood(o: &Of) -> Vec<Layer> {
         "ash" => ("#ab9779", 0.0062, 1., 0.12, 0.8),
         "mahogany" => ("#643621", 0.0055, 0.45, 0.04, 0.7),
         "weathered" => ("#846a4c", 0.0068, 1.1, 0.35, 0.5),
-        _ => ("#8d6c48", 0.0050, 0.72, 0.2, 1.),
+        _ => ("#8d6c48", 0.0052, 0.8, 0.14, 1.),
     };
     let tree = match kind { "pine" => "pine", "walnut" | "mahogany" => "finewood", "weathered" => "weathered", _ => "oak" };
     // Left out in the open: grey thread by thread, and its soft wood gone from between its rings.
@@ -41,17 +41,21 @@ pub(super) fn wood(o: &Of) -> Vec<Layer> {
     let tone = o.cloud(0.28, 0.5, 0.3, 63);
     // Mahogany is furniture: varnished, and rubbed for years.
     let r = o.rough(if kind == "mahogany" { 0.46 } else { 0.62 });
+    let fibre_all = fibre.clone();
     let mut v = vec![
         o.on(tree, Layer {
-            color: Some(Paint::Ramp(year * (0.64 * line) + fibre.clone() * 0.42 + thin.clone() * 0.36 + broad.clone() * 0.22 + tone.clone() * 0.16 + Field::Num(-0.27), vec![shade(c, 1.5, 0.20), shade(c, 1.18, 0.12), shade(c, 0.92, 0.08), shade(c, 0.56, 0.10), shade(c, 0.24, 0.2)])),
+            color: Some(Paint::Ramp(year * (0.56 * line) + fibre.clone() * 0.36 + thin.clone() * 0.34 + broad.clone() * 0.16 + tone.clone() * 0.12 + Field::Num(-0.18), vec![shade(c, 1.5, 0.20), shade(c, 1.18, 0.12), shade(c, 0.92, 0.08), shade(c, 0.56, 0.10), shade(c, 0.24, 0.2)])),
             rough: Some(fibre.clone() * 0.16 + o.cloud(0.06, 0.62, 0.3, 64) * 0.16 + Field::Num(r - 0.16)),
             metal: Some(Field::Num(0.)),
             height: Some(rings.clone() * -(6e-5 + 6e-4 * grey) + fibre.clone() * -(1.6e-4 + 5e-4 * grey) + broad.clone() * 1.6e-4),
             ..Default::default()
         }),
         // Each board is of another tree, or another side of it: darker, and redder or not.
-        stain([0.254, 0.231, 0.202], board.clone() * 0.52),
-        stain([0.62, 0.46, 0.32], Field::Wave { of: Box::new(board), period: 0.14 } * 0.42),
+        stain([0.30, 0.27, 0.24], board.clone().step(0.35, 1.0) * 0.62),
+        stain([0.62, 0.46, 0.32], Field::Wave { of: Box::new(board.clone()), period: 0.14 } * 0.45),
+        // One lay in the light and is paler, another took up the damp and is grey.
+        Layer { color: one([1.45, 1.40, 1.30]), mask: Some(Field::Wave { of: Box::new(board.clone()), period: 0.23 }.step(0.62, 1.0) * 0.75), multiply: true, ..Default::default() },
+        Layer { color: one([0.70, 0.76, 0.82]), mask: Some(Field::Wave { of: Box::new(board), period: 0.31 }.step(0.55, 1.0) * (0.45 + 0.4 * age)), multiply: true, ..Default::default() },
         Layer { color: one(shade(to(c, h("#5a2f16"), 0.5), 0.42, 0.)), rough: Some(Field::Num(r - 0.06)), mask: Some(knot * 0.8), ..Default::default() },
         Layer { color: one(shade(c, 0.20, 0.2)), height: Some(Field::Num(-1.5e-4)), mask: Some(pores), ..Default::default() },
         // Oak's rays, cut through: small pale flakes that shine, a swarm on one side of a board and none on another.
@@ -90,6 +94,11 @@ pub(super) fn wood(o: &Of) -> Vec<Layer> {
     // Spilt, wet and dried again; and dirt in the corners, more of it along the grain.
     v.push(stain([0.20, 0.145, 0.095], hair(0.05, 7., 0.66, 0.1, 57).step(0.60 - 0.12 * dirt, 0.92 - 0.12 * dirt) * (0.45 * dirt)));
     v.push(o.on("dirt", coat(h("#17120d"), 0.86, 0., (low + (o.cloud(0.04, 0.68, 0.3, 72) + Field::Num(-0.5)) * 0.6 + (groove + Field::Num(-0.5)) * 0.35).step(0.25, 0.95) * ((0.25 + 0.85 * dirt) * (dirt * 8.).min(1.)).min(0.95))));
+    // Iron and the oak's own acid make ink: blue-black close round a strap or a nail, and grime that no brush reaches beside it.
+    let iron = Field::Beside { r: 0.030, of: Vec::new() };
+    let uneven = (o.cloud(0.018, 0.66, 0.3, 81) + Field::Num(-0.5)) * 0.8 + (fibre_all + Field::Num(-0.5)) * 0.5;
+    v.push(Layer { color: one([0.26, 0.24, 0.24]), rough: Some(Field::Num(r + 0.12)), mask: Some((iron.clone() + uneven.clone() * iron.clone().step(0., 0.3)).step(0.42, 1.05) * (0.60 + 0.35 * dirt.max(age))), multiply: true, ..Default::default() });
+    v.push(stain([0.52, 0.45, 0.38], (iron.clone() + uneven * iron.step(0., 0.2)).step(0.05, 0.80) * (0.25 + 0.45 * dirt)));
     if l.moss.unwrap_or(0.) > 0. {
         v.extend(stone::aged(&Of(&Look { age: 0., wear: 0., dirt: 0., ..l.clone() }), c, l.moss.unwrap_or(0.)));
     }

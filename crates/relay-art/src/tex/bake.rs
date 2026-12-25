@@ -483,6 +483,8 @@ const DOWN: usize = 14;
 /// The rays round a place that some fields ask for: what they meet, and how each field reads that.
 pub struct Round<'a> {
     wanted: &'a [Field],
+    /// For each that asks what metal is near: its faces.
+    metal: Vec<Option<Bvh>>,
     lift: f32,
     far: [f32; 2],
     whole: Option<Wide>,
@@ -500,7 +502,7 @@ pub const PRINT: &str = "mark:print";
 
 impl<'a> Round<'a> {
     fn reach(f: &Field) -> f32 {
-        match f { Field::Ao(r) | Field::Cavity(r) | Field::Edge(r) | Field::Thin(r) | Field::Proud(r) => *r as f32, _ => 0. }
+        match f { Field::Ao(r) | Field::Cavity(r) | Field::Edge(r) | Field::Thin(r) | Field::Proud(r) | Field::Beside { r, .. } => *r as f32, _ => 0. }
     }
 
     fn outer(f: &Field) -> bool {
@@ -509,9 +511,19 @@ impl<'a> Round<'a> {
 
     pub fn new(body: &Mesh, wanted: &'a [Field]) -> Round<'a> {
         let (lo, hi) = body.bounds().unwrap_or_default();
-        let far = [true, false].map(|o| wanted.iter().filter(|f| Self::outer(f) == o).map(Self::reach).fold(0., f32::max));
+        let far = [true, false].map(|o| wanted.iter().filter(|f| Self::outer(f) == o && !matches!(f, Field::Beside { .. })).map(Self::reach).fold(0., f32::max));
+        // Faces of the metals each of those asks for.
+        let slot = body.u32s("mat");
+        let metal = wanted.iter().map(|f| match f {
+            Field::Beside { of, .. } if !of.is_empty() => {
+                let t: Vec<[V3; 3]> = (0..body.faces()).filter(|f| slot.is_some_and(|s| of.contains(&s[*f]))).map(|f| { let v = body.face_verts(f); [0, 1, 2].map(|k| body.positions[v[k] as usize]) }).collect();
+                (!t.is_empty()).then(|| Bvh::new(t))
+            }
+            _ => None,
+        }).collect();
         Round {
             wanted,
+            metal,
             lift: len(sub(hi, lo)) * 3e-5 + 2e-5,
             far,
             whole: (far[0] > 0.).then(|| {
@@ -543,6 +555,9 @@ impl<'a> Round<'a> {
         let (t, b) = (add(mul(side_way, cos), mul(up, sin)), sub(mul(up, cos), mul(side_way, sin)));
         let way = |d: &V3| add(add(mul(t, d[0]), mul(b, d[1])), mul(s.n, d[2]));
         let [far_out, far_in] = self.far;
+        for ((g, f), m) in got.iter_mut().zip(wanted).zip(&self.metal) {
+            if let Some((d, ..)) = m.as_ref().and_then(|m| m.nearest(s.p, Self::reach(f))) { *g += (1. - d / Self::reach(f)).max(0.) }
+        }
         if let Some(w) = &self.whole {
             let from = add(s.p, mul(s.n, self.lift));
             let ways = self.outs.each_ref().map(way);
@@ -597,6 +612,9 @@ impl<'a> Round<'a> {
     }
 }
 
+/// From so wide on, rays are sent from every other pixel.
+const SPARSE: usize = 1024;
+
 /// Works out every field that asks for rays, on a square `side` wide.
 pub fn probes(model: &Model, high: Option<&High>, wanted: &[Field], side: usize) -> Probes {
     if wanted.is_empty() {
@@ -604,12 +622,19 @@ pub fn probes(model: &Model, high: Option<&High>, wanted: &[Field], side: usize)
     }
     let (faces, _) = raster(model.layout, side, 1);
     let round = Round::new(high.map_or(model.mesh, |h| &h.mesh), wanted);
+    // On a large picture the averaging below has rays enough from every other pixel, as on a chess board: each has four beside it
+    // that were worked out. One that is alone in its piece is worked out whichever it is.
+    let one = |x: usize, y: usize| match faces[y * side + x] { NONE => NONE, f => model.layout.piece[f as usize] };
+    let left_out = |x: usize, y: usize| side >= SPARSE && (x + y) % 2 == 1 && {
+        let own = one(x, y);
+        x > 0 && one(x - 1, y) == own || y > 0 && one(x, y - 1) == own || x + 1 < side && one(x + 1, y) == own || y + 1 < side && one(x, y + 1) == own
+    };
     let mut found = vec![0f32; side * side * wanted.len()];
     let n = wanted.len();
     found.par_chunks_mut(side * n).enumerate().for_each_init(Vec::new, |near, (y, row)| {
         for x in 0..side {
             let face = faces[y * side + x];
-            if face == NONE {
+            if face == NONE || left_out(x, y) {
                 continue;
             }
             let [dx, dy] = if high.is_some() { within(x, y) } else { [0.; 2] };
@@ -631,7 +656,7 @@ pub fn probes(model: &Model, high: Option<&High>, wanted: &[Field], side: usize)
                     for i in x.saturating_sub(1)..=(x + 1).min(side - 1) {
                         let g = faces[j * side + i];
                         // An empty pixel takes from any beside it, for what is read between two.
-                        if g != NONE && (face == NONE || model.layout.piece[g as usize] == model.layout.piece[face as usize]) {
+                        if g != NONE && !left_out(i, j) && (face == NONE || model.layout.piece[g as usize] == model.layout.piece[face as usize]) {
                             sum += found[(j * side + i) * n + k];
                             all += 1.;
                         }

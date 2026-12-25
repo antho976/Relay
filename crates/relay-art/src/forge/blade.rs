@@ -257,7 +257,10 @@ impl Sword {
                 };
                 let rings: Vec<Vec<V3>> = half.iter().skip(1).rev().map(|h| ring(-1., *h)).chain(half.iter().map(|h| ring(1., *h))).collect();
                 let n = rings.len();
-                steel.rings(&rings, true, false, Edge::Plain);
+                // Its two faces are each a panel by itself, for one who engraves it; what lies between them is not looked at.
+                let side = |from: usize, to: usize| -> Vec<Vec<V3>> { rings.iter().map(|r| (from..=to).map(|i| r[i % r.len()]).collect()).collect() };
+                let h = rings[0].len() / 2;
+                for (from, to, fits) in [(0, h - 1, true), (h - 1, h, false), (h, 2 * h - 1, true), (2 * h - 1, 2 * h, false)] { steel.rings(&side(from, to), false, fits, Edge::Plain) }
                 steel.cap(&rings[0], [-1., 0., 0.], Edge::Plain);
                 steel.cap(&rings[n - 1], [1., 0., 0.], Edge::Plain);
                 // Its ends: a ball on a collar, or no more than that.

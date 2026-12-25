@@ -80,7 +80,7 @@ renders, views, the .glb and the engine. The name is the one parts have in mat=.
 material("Veil", like="veil")              # a ready one; anything said besides goes over it
 material("Rune", glow="#ff9a30", power=8)  # power: 1 is white paper in full light, 6 to 20 shines in a dark hall
 like      cloth: veil gauze (seen through) silk satin velvet wool (a sheen) lace leaf (cut by the picture's alpha)
-          clear: glass frosted water ice gem   light in it: skin wax marble jade pearl   coat: lacquer varnish   light: ember neon lamp lava
+          clear: glass optic(a coated lens) frosted water ice gem   light in it: skin wax marble jade pearl   coat: lacquer varnish   light: ember neon lamp lava
 leaves: foliage ivy fern fallen needles petals straw cushion (moss) (light comes through them; each leaf its own shade)   through 0..1   other= the shade some of them have
   a crown is deeper and redder than its one leaf, most of all against a low sun: gold is "#ffe27a", not "#ffcf3f"
 plain, for a part with no picture of its own: steel iron brass leather linen hemp bakelite enamel ink wood feather; wet: a dark shine over stone that water runs on
@@ -113,7 +113,7 @@ material("Lace", like="lace")
 "##;
 
 /// Ready ones: what `like=` may be.
-pub const KINDS: &[&str] = &["veil", "gauze", "silk", "satin", "velvet", "wool", "lace", "leaf", "foliage", "cushion", "ivy", "fern", "fallen", "needles", "petals", "straw", "hemp", "glass", "frosted", "water", "ice", "gem", "skin", "wax", "marble", "jade", "lacquer", "varnish", "pearl", "ember", "neon", "lamp", "steel", "iron", "brass", "leather", "linen", "bakelite", "enamel", "ink", "wood", "feather", "lava", "wet"];
+pub const KINDS: &[&str] = &["veil", "gauze", "silk", "satin", "velvet", "wool", "lace", "leaf", "foliage", "cushion", "ivy", "fern", "fallen", "needles", "petals", "straw", "hemp", "glass", "optic", "frosted", "water", "ice", "gem", "skin", "wax", "marble", "jade", "lacquer", "varnish", "pearl", "ember", "neon", "lamp", "steel", "iron", "brass", "leather", "linen", "bakelite", "enamel", "ink", "wood", "feather", "lava", "wet"];
 
 impl Stuff {
     pub fn like(kind: &str) -> Option<Stuff> {
@@ -142,6 +142,8 @@ impl Stuff {
             // Heavy cloth with weather on it: a lamp behind it shows through.
             "tent cloth" => Stuff { color: c(0.36, 0.30, 0.20), rough: Some(0.92), through: 0.18, two_sided: Some(true), ..s },
             "glass" => Stuff { color: c(1., 1., 1.), rough: Some(0.), glass: 1., ior: Some(1.5), ..s },
+            // Glass with a coat on it: what goes through is warm, what comes back is stronger than from a bare pane.
+            "optic" => Stuff { color: c(0.86, 0.72, 0.58), rough: Some(0.), glass: 1., ior: Some(1.85), ..s },
             "frosted" => Stuff { color: c(1., 1., 1.), rough: Some(0.4), glass: 1., ior: Some(1.5), ..s },
             "water" => Stuff { color: c(0.55, 0.80, 0.82), rough: Some(0.), glass: 1., ior: Some(1.33), depth: Some(1.5), ..s },
             "ice" => Stuff { color: c(0.62, 0.84, 0.92), rough: Some(0.12), glass: 1., ior: Some(1.31), depth: Some(0.35), ..s },

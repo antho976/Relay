@@ -4,20 +4,30 @@ use super::gun::Gun;
 use super::gun_bench::*;
 use crate::recipe::Shape;
 
-/// A letter as an engraver cuts it: lines through places on a grid two wide and four high.
-fn strokes(c: char) -> &'static str {
-    match c {
-        '0' | 'O' => "01 03 14 23 21 10 01", '1' => "03 14 10", '2' => "03 14 23 00 20", '3' => "04 24 12 21 10 01", '4' => "20 24 01 21", '5' => "24 04 02 12 21 10 01",
-        '6' => "23 14 03 01 10 21 12 02", '7' => "04 24 10", '8' => "12 03 14 23 12 01 10 21 12", '9' => "01 10 21 23 14 03 12 22",
-        'A' => "00 03 14 23 20|02 22", 'B' => "00 04 14 23 12 21 10 00|02 12", 'C' => "23 14 03 01 10 21", 'D' => "00 04 14 23 21 10 00", 'E' => "24 04 00 20|02 12",
-        'F' => "24 04 00|02 12", 'H' => "00 04|24 20|02 22", 'I' => "10 14", 'K' => "00 04|24 02 20", 'L' => "04 00 20", 'M' => "00 04 12 24 20", 'N' => "00 04 20 24",
-        'P' => "00 04 14 23 12 02", 'R' => "00 04 14 23 12 02|12 20", 'S' => "23 14 03 21 10 01", 'T' => "04 24|14 10", 'U' => "04 01 10 21 24", 'V' => "04 10 24",
-        'X' => "04 20|00 24", 'Z' => "04 24 00 20", '-' => "02 22", _ => "",
+/// An outline without the points that are nearer than `near` to the line between their neighbours.
+fn plain(l: &[P], near: f64) -> Vec<P> {
+    let mut out: Vec<P> = Vec::new();
+    let mut from = 0;
+    for i in 1..l.len() {
+        let (a, b) = (l[from], l[(i + 1) % l.len()]);
+        let d = [b[0] - a[0], b[1] - a[1]];
+        let k = d[0].hypot(d[1]).max(1e-9);
+        if (from + 1..=i).any(|j| ((l[j][0] - a[0]) * d[1] - (l[j][1] - a[1]) * d[0]).abs() / k > near) { out.push(l[i]); from = i }
     }
+    out.push(l[0]);
+    if out.len() < 3 { l.to_vec() } else { out }
 }
 
 /// How a barrel looks from outside.
 pub struct Barrel { pub from: f64, pub to: f64, pub r: f64, pub bore: f64, pub y: f64, pub z: f64 }
+
+/// The round shield behind a cylinder, for a lathe: `r` wide, `deep` back from the plane it ends at. Fuller than a ball, and
+/// of enough steps that no light shows them.
+pub(super) fn dome(r: f64, deep: f64, end: f64) -> Vec<P> {
+    let mut out: Vec<P> = (0..=9).map(|i| { let (s, c) = (i as f64 * std::f64::consts::PI / 18.).sin_cos(); [r * s.powf(0.84), end - (deep + end) * c.max(0.).powf(0.84)] }).collect();
+    out.push([0., end]);
+    out
+}
 
 impl Bench {
     /// A barrel with a crowned mouth one sees some way into: plain, heavy, fluted, ribbed or octagon.
@@ -113,38 +123,23 @@ impl Bench {
         } }
     }
 
-    /// Letters and numbers struck into a side and filled, as a maker marks one. They stand a hair off it, so that no
-    /// picture's pixels show in them. `at`: where the first begins, as one reads it; `y`: the side, right ones below 0.
+    /// Letters and numbers cut into a side and filled, as a maker marks one, in the tool's own sans letters. They stand a hair
+    /// off it, so that no picture's pixels show in them. `at`: where the first begins, as one reads it, `y`: the side, right
+    /// ones below 0; `size`: how high a capital is.
     pub fn stamp(&mut self, bone: &'static str, mat: &'static str, words: &str, at: P, y: f64, size: f64) {
         if self.fine.loft < 20 { return }
-        let (k, w) = (size / 4., size * 0.075);
+        let Ok(letters) = crate::model::text::text(words, size, "sans", 1.6, 0., 0.) else { return };
         let ahead = if y > 0. { -1. } else { 1. };
-        let mut x = 0.;
-        let mut all: Vec<Shape> = Vec::new();
-        for c in words.chars() {
-            for l in strokes(c).split('|').filter(|l| !l.is_empty()) {
-                let p: Vec<P> = l.split(' ').map(|p| { let b = p.as_bytes(); [(b[0] - b'0') as f64 * k * 1.1, (b[1] - b'0') as f64 * k] }).collect();
-                let n = p.len();
-                let way = |a: P, b: P| { let d = [b[0] - a[0], b[1] - a[1]]; let l = d[0].hypot(d[1]).max(1e-9); [d[0] / l, d[1] / l] };
-                let side = |s: f64| -> Vec<P> {
-                    (0..n).map(|i| {
-                        let (u, v) = (if i > 0 { way(p[i - 1], p[i]) } else { way(p[0], p[1]) }, if i + 1 < n { way(p[i], p[i + 1]) } else { way(p[n - 2], p[n - 1]) });
-                        let m = [-(u[1] + v[1]), u[0] + v[0]];
-                        let q = (dot(m, m) / 2.).max(0.5);
-                        // A round end goes on by half its breadth.
-                        let e = if i == 0 { -w } else if i + 1 == n { w } else { 0. };
-                        [p[i][0] + s * w * m[0] / q + u[0] * e, p[i][1] + s * w * m[1] / q + u[1] * e]
-                    }).collect()
-                };
-                let mut o = side(1.);
-                o.extend(side(-1.).into_iter().rev());
-                let l: Vec<Q> = o.iter().map(|q| [at[0] + ahead * (x + q[0]), at[1] + q[1], 0.]).collect();
-                let l: Vec<Q> = if ahead > 0. { l.into_iter().rev().collect() } else { l };
-                all.push(self.mill(&l, &[], if y > 0. { [y - 0.3, y + 0.05] } else { [y - 0.05, y + 0.3] }, 0.));
-            }
-            x += k * 3.1;
+        let near = size * if self.fine.seg > 1 { 0.008 } else { 0.08 };
+        let put = |l: &Vec<P>| -> Vec<Q> {
+            let mut l: Vec<Q> = plain(l, near).iter().map(|q| [at[0] + ahead * q[0], at[1] + q[1], 0.]).collect();
+            if ahead < 0. { l.reverse() }
+            l
+        };
+        for (outer, holes) in &letters {
+            let s = self.mill(&put(outer), &holes.iter().map(put).collect::<Vec<_>>(), if y > 0. { [y - 0.3, y + 0.04] } else { [y - 0.04, y + 0.3] }, 0.);
+            self.add(bone, mat, s);
         }
-        for s in all { self.add(bone, mat, s) }
     }
 
     /// A trigger on its pin, `at`. `look`: "curved" for a finger; "hooked", far round it; "flat" with a foot; "bladed", with a
@@ -205,6 +200,22 @@ impl Bench {
         through(&l, if self.fine.seg > 1 { 5 } else { per })
     }
 
+    /// A grip of two panels let in between metal straps that show down its back, its front and round its foot. It begins at
+    /// `seam` (from its front to its back, x, z, r), the line its frame ends at too, so neither lies on the other. `half`: half as
+    /// broad as the straps.
+    #[allow(clippy::too_many_arguments)]
+    pub fn inlet(&mut self, bone: &'static str, wood: &'static str, strap: &'static str, used: f32, rings: &[Ring], seam: &[Q], half: f64) {
+        let (a, c) = (seam[0], seam[seam.len() - 1]);
+        // Drawn in as it comes out, a small round would turn inside out: its two ends are corners.
+        let line: Vec<Q> = seam.iter().map(|q| if q[2] < 6. { [q[0], q[1], 0.] } else { *q }).collect();
+        let below = [&line[..], &[[-160., c[1], 0.], [-160., -170., 0.], [40., -170., 0.], [40., a[1], 0.]]].concat();
+        let metal = keep(self.loft(rings, [0., 2.8]), self.mill(&below, &[], [-half, half], 0.));
+        self.rubbed(bone, strap, 0.6, metal);
+        let body = self.loft(&rings.iter().map(|r| r.out(0.35)).collect::<Vec<_>>(), [0., 2.8]);
+        let l = self.trace(&below);
+        for s in [1., -1.] { let tool = self.drafted(&l, [(half - 0.2) * s, 32. * s], 0.16); self.rubbed(bone, wood, used, keep(body.clone(), tool)) }
+    }
+
     /// Scales let onto the sides of a grip: what is inside `outline` of the grip stood out by `out`.
     pub fn scales(&mut self, bone: &'static str, g: &Gun, rings: &[Ring], out: f64, outline: &[Q]) {
         let mat = g.hand();
@@ -253,7 +264,7 @@ impl Bench {
                 let from = -long * 0.52;
                 let at = [top.at[0] - sn * d + c * from, y, top.at[2] + c * d + sn * from];
                 let prof = [[0., 0.], [r, 0.], [r * 0.99, long * 0.62], [r * 0.78, long * 0.69], [r * 0.70, long * 0.80], [r * 0.44, long * 0.93], [0., long]];
-                let s = swung(self.turned(&prof, at, To::Ahead), at, 1, -top.lean);
+                let s = swung(self.turned_by(&prof, at, To::Ahead, if self.fine.seg > 1 { 32 } else { 10 }), at, 1, -top.lean);
                 self.add("magazine", "Brass", s);
             }
         }

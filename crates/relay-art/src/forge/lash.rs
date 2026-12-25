@@ -94,12 +94,30 @@ impl Lash {
             }
         }
         strap(&Strap { line: &line, up: &up, wide, thick: t, buckle: self.buckle.map(|b| b as f32), rivets: self.ends == "rivets", sewn: self.sewn, on: [&on[0], &on[1]] }, &mut hide, &mut metal, &mut thread);
+        if self.web && !loops {
+            // Cut webbing frays: its ends are turned under and sewn down, two rows across and a cross between.
+            let long: f32 = line.windows(2).map(|w| len(sub(w[1], w[0]))).sum();
+            let deep = (wide * 0.8).min(long * 0.2);
+            for end in [false, true] {
+                let l: Vec<V3> = if end { line.iter().rev().copied().collect() } else { line.clone() };
+                let u: Vec<V3> = if end { up.iter().rev().copied().collect() } else { up.clone() };
+                let at = |x: f32| -> (V3, V3) { let mut left = x; for k in 1..l.len() { let d = len(sub(l[k], l[k - 1])); if left <= d || k + 1 == l.len() { let f = (left / d.max(1e-9)).min(1.); return (add(l[k - 1], mul(sub(l[k], l[k - 1]), f)), unit(add(mul(u[k - 1], 1. - f), mul(u[k], f)))) } left -= d } (l[0], u[0]) };
+                // On the side that is seen: an end that only got thicker underneath would look cut off.
+                let fold: Vec<(V3, V3)> = (0..=8).map(|i| { let (q, v) = at(deep * i as f32 / 8.); (add(q, mul(v, t * if i == 8 { 1.18 } else { 1.45 })), v) }).collect();
+                hide.band(&fold.iter().map(|x| x.0).collect::<Vec<_>>(), &fold.iter().map(|x| x.1).collect::<Vec<_>>(), |_| wide * 0.985, t * 0.9, true);
+                let on = |x: f32, y: f32| { let (q, v) = at(deep * x); let (q1, _) = at(deep * x + 0.002); add(add(q, mul(v, t * 1.9)), mul(unit(cross(v, sub(q1, q))), wide * y)) };
+                for [a, b] in [[[0.14f32, -0.42f32], [0.14, 0.42]], [[0.86, -0.42], [0.86, 0.42]], [[0.14, -0.42], [0.86, 0.42]], [[0.14, 0.42], [0.86, -0.42]], [[0.14, -0.42], [0.86, -0.42]], [[0.14, 0.42], [0.86, 0.42]]] {
+                    let m: Vec<(V3, V3)> = (0..=8).map(|i| { let k = i as f32 / 8.; let x = a[0] + (b[0] - a[0]) * k; (on(x, a[1] + (b[1] - a[1]) * k), at(deep * x).1) }).collect();
+                    stitches(&mut thread, &m.iter().map(|x| x.0).collect::<Vec<_>>(), &m.iter().map(|x| x.1).collect::<Vec<_>>(), (wide * 0.11).clamp(0.0022, 0.0040), 0.0004);
+                }
+            }
+        }
         if self.ends == "rivets" && self.buckle.is_none() && wide > 0.03 {
             // A broad one is held at both its corners.
             for (i, j) in [(0, 1), (line.len() - 1, line.len() - 2)] {
                 let w = unit(sub(line[j], line[i]));
                 let s = cross(up[i], w);
-                for k in [-1f32, 1.] { rivet(&mut metal, add(add(line[i], mul(w, wide * 0.38)), add(mul(s, k * wide * 0.3), mul(up[i], t))), up[i], (wide * 0.09).clamp(0.0014, 0.0032), true) }
+                for k in [-1f32, 1.] { rivet(&mut metal, add(add(line[i], mul(w, wide * 0.38)), add(mul(s, k * wide * 0.3), mul(up[i], if self.web { t * 1.9 } else { t }))), up[i], (wide * 0.09).clamp(0.0014, 0.0032), true) }
             }
         }
         vec![hide, metal, thread]

@@ -46,6 +46,7 @@ pub fn loose(m: &Mesh, parts: &[Part]) -> Vec<Look> {
     }).collect();
     let meets = |a: &One, b: &One, by: f32| (0..3).all(|k| a.lo[k] - by <= b.hi[k] && b.lo[k] - by <= a.hi[k]);
     let mut out = ends(m, parts, &faces);
+    out.extend(astray(parts, &faces, &all.iter().map(|a| a.as_ref().map(|a| [a.lo, a.hi])).collect::<Vec<_>>(), &corners));
     let (mut first, mut many) = (None, 0usize);
     for (i, p) in parts.iter().enumerate() {
         let Some(a) = &all[i] else { continue };
@@ -83,6 +84,44 @@ pub fn loose(m: &Mesh, parts: &[Part]) -> Vec<Look> {
     out
 }
 
+/// What is so thin and lies on a small flat face is a mark on it, and a mark sits in the middle. One alone may be meant where it
+/// is; three of them off by as much are a row of keys whose letters slid.
+fn astray(parts: &[Part], faces: &[Vec<usize>], all: &[Option<[V3; 2]>], corners: &dyn Fn(usize) -> [V3; 3]) -> Vec<Look> {
+    if parts.len() > 4000 { return Vec::new() }
+    let spread = |l: &[usize], [x, y, n]: [V3; 3]| -> [[f32; 2]; 3] { let mut out = [[f32::MAX, f32::MIN]; 3]; for f in l { for p in corners(*f) { for (o, a) in out.iter_mut().zip([x, y, n]) { let d = dot(p, a); *o = [o[0].min(d), o[1].max(d)] } } } out };
+    let (mut first, mut many): (Option<(usize, usize, f32)>, usize) = (None, 0);
+    for (i, p) in parts.iter().enumerate() {
+        let Some([lo, hi]) = all[i] else { continue };
+        if len(sub(hi, lo)) > 0.08 || faces[i].len() < 8 || super::of(&p.shape).is_some() { continue }
+        // Its own flat side: the way most of it looks.
+        let mut most = ([0.; 3], 0f32);
+        for f in &faces[i] { let [a, b, c] = corners(*f); let n = cross(sub(b, a), sub(c, a)); if len(n) > most.1 { most = (unit(n), len(n)) } }
+        let n = most.0;
+        let x = unit(cross(n, if n[2].abs() < 0.9 { [0., 0., 1.] } else { [1., 0., 0.] }));
+        let y = cross(n, x);
+        let a = spread(&faces[i], [x, y, n]);
+        let wide = |s: &[f32; 2]| s[1] - s[0];
+        if wide(&a[2]) > wide(&a[0]).max(wide(&a[1])) * 0.16 { continue }
+        // The smallest thing it lies on.
+        let on = (0..parts.len()).filter(|j| *j != i && parts[*j].mat != p.mat && all[*j].is_some_and(|b| (0..3).all(|k| lo[k] - 5e-4 <= b[1][k] && b[0][k] - 5e-4 <= hi[k])) && !faces[*j].is_empty())
+            .map(|j| (j, spread(&faces[j], [x, y, n])))
+            .filter(|(_, b)| ((a[2][0] - b[2][1]).abs().min((a[2][1] - b[2][0]).abs())) < 6e-4 || a[2][0] < b[2][1] && a[2][1] > b[2][1])
+            .min_by(|a, b| (wide(&a.1[0]) * wide(&a.1[1])).total_cmp(&(wide(&b.1[0]) * wide(&b.1[1]))));
+        let Some((j, b)) = on else { continue };
+        let size = wide(&b[0]).min(wide(&b[1]));
+        let tall = wide(&a[0]).max(wide(&a[1]));
+        // As large as a mark of it would be, on something about as broad as long.
+        if !(0.3..1.2).contains(&(tall / size)) || wide(&b[0]).max(wide(&b[1])) > size * 1.6 { continue }
+        let off = [0, 1].map(|k| (a[k][0] + a[k][1] - b[k][0] - b[k][1]) / 2.);
+        let off = off[0].hypot(off[1]);
+        if off < size * 0.15 { continue }
+        many += 1;
+        if first.is_none() { first = Some((i, j, off)) }
+    }
+    let Some((i, j, off)) = first.filter(|_| many > 2) else { return Vec::new() };
+    vec![Look { check: "off_centre", message: format!("the {} sits {:.1} mm off the middle of the {} it lies on ({many} such)", parts[i].mat, off * 1000., parts[j].mat), fix: "put both at the same place: solid.text(.., mid=True) has its middle at `at`, not its foot", face: faces[i].first().copied() }]
+}
+
 /// A line something was drawn along: its points, half its thickness at each end, and whether it is a flat band.
 struct Drawn { pts: Vec<V3>, half: [f32; 2], flat: bool }
 
@@ -104,6 +143,16 @@ fn drawn(s: &Shape, xf: &Xf, out: &mut Vec<Drawn>) {
             },
             _ => {}
         },
+        // A strip as thin as paper and long is a ribbon or a tape, though a box was asked for.
+        Shape::Box { size, .. } => {
+            let mut o = [0, 1, 2];
+            o.sort_by(|a, b| size[*b].total_cmp(&size[*a]));
+            let [l, w, t] = o.map(|i| size[i]);
+            if t < 0.0012 && l > w * 6. && w > t * 5. {
+                let end = |s: f64| -> [f64; 3] { std::array::from_fn(|i| if i == o[0] { s * l / 2. } else { 0. }) };
+                out.push(Drawn { pts: put(&[end(-1.), end(-0.5), end(0.), end(0.5), end(1.)]), half: [(t / 2.) as f32 * k; 2], flat: true });
+            }
+        }
         _ => {}
     }
 }
@@ -144,6 +193,12 @@ fn ends(m: &Mesh, parts: &[Part], faces: &[Vec<usize>]) -> Vec<Look> {
                     if best.is_none_or(|b| x < b.0) { best = Some((x, j)) }
                 }
                 if held { break }
+            }
+            // A ribbon that ends in the air, and does not hang there, leads nowhere.
+            if best.is_none() && d.flat && half < 6e-4 && { let w = sub(l[0], l[l.len() - 1]); w[2].abs() < len(w) * 0.5 } {
+                many += 1;
+                if first.is_none() { first = Some((*i, "ends in mid-air, at nothing".into(), l[0])) }
+                continue;
             }
             let Some((x, j)) = best.filter(|_| !held) else { continue };
             many += 1;

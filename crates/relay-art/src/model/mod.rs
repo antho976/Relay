@@ -29,7 +29,7 @@ Along a path. solid.sweep(section, path, size, scale, twist, closed)   section: 
 Parts. solid.bolt(r, l, head="hex"|"square"|"round"|"socket"|"eye") .nut(r) .thread(r, h) .spring(r, h, turns, wire) .rivet(r, how)
   solid.gear(teeth, module, t, hole, spokes, helix)   two of one module run together, (teeth1 + teeth2) * module / 2 apart
   solid.grille(w, h, cell, wall, t, how="hex"|"square"|"round"|"diamond"|"slots")
-  solid.text("Inn", size=.1, t=.01, font="serif"|"sans"|"runes")   raised if added, carved if cut; tube=.012: a neon tube along its outlines   solid.svg(d, size, t)
+  solid.text("Inn", size=.1, t=.01, font="serif"|"sans"|"runes")   raised if added, carved if cut; mid=True: its middle at `at`, as one letter's is, for a key; tube=.012: a neon tube along its outlines   solid.svg(d, size, t)
 Faces. s.inset(by, deep, side="top")  s.extrude(by, side, inset)   side: top bottom front back left right sides all, or a direction
   s.grooves(every | at=[..], axis="z", w, deep)   s.greeble(size, side, share, seed)   machine parts: only the parts
 Form. a.blend(b, c, r=.05)   melted together, edges kept elsewhere      s.offset(by)   s.follow(path)   bent along it

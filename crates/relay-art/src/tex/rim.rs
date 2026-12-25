@@ -8,8 +8,13 @@ use relay_mesh::math::{add, cross, dot, len, mul, sub, V3};
 use relay_mesh::Mesh;
 use std::collections::HashMap;
 
-/// A length of an edge: from where, how far, how sharp it is (0 to 1), and which way it stands out.
-struct Seg { a: V3, e: V3, by: f32, sharp: f32, n: V3 }
+/// A length of an edge: from where, how far, how sharp it is ([`keen`]), which way it stands out, and how far to its sides it
+/// is still on it: half a step of a round made of several, or each step would be an edge and a rod would be striped.
+struct Seg { a: V3, e: V3, by: f32, sharp: f32, n: V3, half: f32 }
+
+/// How sharp an edge is that is a part of such a round: 1 for a corner, a half at a millimetre. And back again.
+fn keen(round: f32) -> f32 { 1. / (1. + round * 1e3) }
+fn round(sharp: f32) -> f32 { (1. / sharp - 1.) * 1e-3 }
 
 /// The edges that stand out of a mesh and those that lie in it, each to be asked for by place.
 #[derive(Default)]
@@ -57,7 +62,7 @@ impl Lot {
             // The edge of another thing that lies near, or of the far side, is not this one's.
             if dot(s.n, n) < 0.25 { continue }
             let w = sub(p, s.a);
-            let d = len(sub(w, mul(s.e, (dot(w, s.e) * s.by).clamp(0., 1.))));
+            let d = (len(sub(w, mul(s.e, (dot(w, s.e) * s.by).clamp(0., 1.)))) - s.half).max(0.);
             // Of two as near as each other the sharper; a dull one farther off does not hide it.
             if d < reach && (1. - d / reach) * s.sharp > (1. - (best.0 / reach).min(1.)) * best.1 { best = (d, s.sharp) }
         }
@@ -97,9 +102,12 @@ impl Rims {
             let below = m.face(g).map(|c| dot(n, sub(m.positions[m.corner_verts[c] as usize], a))).fold(0f32, |s, x| if x.abs() > s.abs() { x } else { s });
             // The round it is a part of.
             let round = wide(f).min(wide(g)) / turn;
-            let sharp = if turn > 0.95 { 1. } else { ((2.2 - round / reach) / 0.8).clamp(0., 1.) };
-            if sharp <= 0. { continue }
-            let s = Seg { a, e, by: 1. / (l * l), sharp, n: { let s = add(n, o); let k = len(s); if k > 1e-6 { mul(s, 1. / k) } else { n } } };
+            if turn <= 0.95 && round > reach * 2.2 { continue }
+            let sharp = if turn > 0.95 { 1. } else { keen(round) };
+            // The last step has a side beside it, and that is no part of the round.
+            let (thin, broad) = (wide(f).min(wide(g)), wide(f).max(wide(g)));
+            let half = if turn < 0.6 && broad < thin * 3. { thin * 0.5 } else { 0. };
+            let s = Seg { a, e, by: 1. / (l * l), sharp, n: { let s = add(n, o); let k = len(s); if k > 1e-6 { mul(s, 1. / k) } else { n } }, half };
             if below < 0. { all.out.segs.push(s) } else { all.low.segs.push(s) }
         }
         let (cell, reach) = (all.cell, all.reach);
@@ -113,16 +121,18 @@ impl Rims {
     }
 }
 
-/// 1 on an edge, 0 from `r` off it.
+/// 1 on an edge, 0 from `r` off it. What bends more gently than `r` asks for is a round to it, however far others reach.
 pub fn run(r: f64, low: bool, near: &[Near], out: &mut [f32]) {
     let r = r as f32;
-    out.iter_mut().zip(near).for_each(|(o, n)| { let (d, sharp) = n[usize::from(low)]; *o = (1. - d / r).max(0.) * sharp });
+    out.iter_mut().zip(near).for_each(|(o, n)| { let (d, sharp) = n[usize::from(low)]; *o = if sharp > 0. { (1. - d / r).max(0.) * ((2.2 - round(sharp) / r) / 0.8).clamp(0., 1.) } else { 0. } });
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::recipe::Shape;
+
+    fn lo_z(p: V3) -> f32 { p[2] }
 
     #[test]
     fn an_edge_is_found_to_a_hair_and_a_round_is_none() {
@@ -135,5 +145,17 @@ mod tests {
         let round = Rims::new(&of(&Shape::Lathe { prof: vec![[0., 0.], [0.02, 0.], [0.02, 0.1], [0., 0.1]], seg: 32, rim: Vec::new(), inside: false }), 0.002);
         assert!(round.of(&[[0.02, 0., 0.05]], &[[1., 0., 0.]])[0][0].1 == 0., "the side of a rod is no edge");
         assert!(round.of(&[[0.02, 0., 0.1]], &[[0., 0., 1.]])[0][0].1 > 0.9, "its end is");
+        // A corner turned with 3 mm in five steps: rubbed alike all round, with no line at each step; and whatever else reaches far,
+        // no edge to who asks for one of a millimetre.
+        let l: Vec<[f64; 2]> = [[0., 0.], [0.04, 0.]].into_iter().chain((0..=5).map(|i| { let (s, c) = (i as f64 * 18f64).to_radians().sin_cos(); [0.037 + 0.003 * c, 0.037 + 0.003 * s] })).chain([[0., 0.04]]).collect();
+        let r = Rims::new(&of(&Shape::Sheet { outer: l, holes: Vec::new(), t: 0.04, bev: 0., seg: 1 }), 0.004);
+        let (p, n): (Vec<V3>, Vec<V3>) = (0..=40).map(|i| { let (s, c) = (5f32 + i as f32 * 2.).to_radians().sin_cos(); ([0.037 + 0.00298 * c, 0.037 + 0.00298 * s, 0.02], [c, s, 0.]) }).unzip();
+        let mid = |z: f32| p.iter().map(|q| [q[0], q[1], z]).collect::<Vec<V3>>();
+        let (lo, hi) = { let m = of(&Shape::Sheet { outer: vec![[0., 0.], [0.04, 0.], [0.04, 0.04], [0., 0.04]], holes: Vec::new(), t: 0.04, bev: 0., seg: 1 }).bounds().unwrap(); (lo_z(m.0), lo_z(m.1)) };
+        let near = r.of(&mid((lo + hi) / 2.), &n);
+        let at = |x: f64| { let mut o = vec![0.; near.len()]; run(x, false, &near, &mut o); (o.iter().fold(1f32, |a, b| a.min(*b)), o.iter().fold(0f32, |a, b| a.max(*b))) };
+        // Without `half` it is 0.88 between two steps.
+        assert!(at(0.004).0 > 0.94, "{:?}", at(0.004));
+        assert!(at(0.001).1 == 0., "{:?}", at(0.001));
     }
 }

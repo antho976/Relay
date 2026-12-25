@@ -177,6 +177,12 @@ fn runes(text: &str) -> Vec<Option<usize>> {
     out
 }
 
+/// About y = 0 by the height of its capitals, so that a full stop stays low and a Q's tail hangs out.
+pub fn middle(mut l: Vec<Letter>, size: f64) -> Vec<Letter> {
+    l.iter_mut().for_each(|(o, h)| o.iter_mut().chain(h.iter_mut().flatten()).for_each(|p| p[1] -= size / 2.));
+    l
+}
+
 /// An outline and the holes in it.
 pub type Letter = (Vec<P>, Vec<Vec<P>>);
 

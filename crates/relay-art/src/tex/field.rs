@@ -83,7 +83,24 @@ pub struct Pattern {
     /// Wood: how wide the boards are that it is joined of, in metres; 0 for what is not wood.
     #[serde(skip_serializing_if = "no")]
     pub boards: f64,
+    /// Which way it runs over the shape.
+    #[serde(skip_serializing_if = "Lie::plain")]
+    pub laid: Lie,
 }
+
+/// Which way a pattern runs: threads, brush strokes and pile go round a band and over a dome as wide as on a flat side.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+pub enum Lie {
+    /// Through the model's own x, y and z.
+    #[default]
+    Model,
+    /// Along x the way the piece's own grain runs ([`super::way::turns`]), as its threads do: it stops at the piece's seams.
+    Piece,
+    /// Along the part's grain through the solid, and on its ends across: no seam is seen, and nothing is pulled wide.
+    Combed,
+}
+
+impl Lie { fn plain(&self) -> bool { *self == Lie::Model } }
 
 fn no(x: &f64) -> bool {
     *x == 0.
@@ -123,6 +140,9 @@ pub enum Field {
     /// What a hand or a holster so large would meet first: 1 on a corner that stands out of the whole thing, 0 on a flat
     /// side, in a recess and at the lip of a slot narrower than that.
     Proud(f64),
+    /// How near another stuff of metal lies: 1 at it, 0 from `r` metres off. `of`: which of the model's materials those are,
+    /// filled in when it is painted.
+    Beside { r: f64, of: Vec<u32> },
     /// 1 on an edge of the shape that stands out, 0 from so many metres off it, measured to the edge itself ([`super::rim`]);
     /// and the same of one that lies in.
     Rim(f64),
@@ -209,7 +229,7 @@ impl std::ops::Mul<f64> for Field {
 
 impl Pattern {
     pub fn new(kind: Kind, size: f64) -> Pattern {
-        Pattern { kind, size, stretch: [1.; 3], octaves: 5, rough: 0.5, warp: 0., seed: 1, share: 0.5, wide: 0., shift: 0., fine: false, boards: 0. }
+        Pattern { kind, size, stretch: [1.; 3], octaves: 5, rough: 0.5, warp: 0., seed: 1, share: 0.5, wide: 0., shift: 0., fine: false, boards: 0., laid: Lie::Model }
     }
 }
 
@@ -264,6 +284,16 @@ impl Field {
             Field::Mark(n) if n == "use" => *self = Field::mark("use").max(by.clone()),
             Field::Op { of, .. } => of.iter_mut().for_each(|x| x.used(by)),
             Field::Step { of, .. } | Field::Curve { of, .. } | Field::Wave { of, .. } | Field::Pow { of, .. } => of.used(by),
+            _ => {}
+        }
+    }
+
+    /// Which of the model's materials are metal, told to every [`Field::Beside`] in it.
+    pub fn beside(&mut self, metal: &[u32]) {
+        match self {
+            Field::Beside { of, .. } => *of = metal.to_vec(),
+            Field::Op { of, .. } => of.iter_mut().for_each(|x| x.beside(metal)),
+            Field::Step { of, .. } | Field::Curve { of, .. } | Field::Wave { of, .. } | Field::Pow { of, .. } => of.beside(metal),
             _ => {}
         }
     }
@@ -377,6 +407,8 @@ pub struct Scene {
     pub marks: Vec<(String, Vec<f32>)>,
     /// Painted height over what is round it, by how wide that is.
     pub relief: Vec<(f64, Vec<f32>)>,
+    /// How the grain lies on each piece of the layout, when a pattern goes along it.
+    pub turns: Vec<[f32; 4]>,
     /// How a carpenter would have made each thing, when a coat is wood.
     pub planks: std::sync::Arc<super::planks::Planks>,
     /// How a mason would lay each part, when a coat has bricks.
@@ -397,6 +429,8 @@ pub struct Batch {
     pub px: f32,
     /// Of which material.
     pub mat: u32,
+    /// How the grain of the piece they are on is turned: [`super::way::turns`].
+    pub turn: Option<[f32; 4]>,
     pub p: Vec<V3>,
     pub n: Vec<V3>,
     pub flat: Vec<[f32; 2]>,
@@ -519,6 +553,28 @@ impl Pattern {
     }
 
     #[inline(always)]
+    /// Strokes along the part's long way, and on an end or a pole, which that way comes out of, along its next one: there the first
+    /// would leave dots. Each is a noise in the solid, so nothing is pulled wide and no seam of the layout is seen.
+    fn combed(&self, b: &Batch, s: &Scene, rich: noise::Rich, out: &mut [f32]) {
+        let (size, long) = (self.size as f32, self.stretch[0] as f32);
+        let (mut places, mut whose): (Vec<V3>, Vec<(u32, f32)>) = Default::default();
+        for (i, out) in out.iter_mut().enumerate() {
+            *out = 0.;
+            let f = s.frames.get(b.part[i] as usize).copied().unwrap_or(Frame { at: [0.; 3], axes: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]], seed: 0 });
+            let d = sub(b.p[i], f.at);
+            let p = f.axes.map(|a| dot(d, a) / size);
+            let end = smoothstep((dot(b.n[i], f.axes[0]).abs() - 0.72) / 0.22);
+            let all = end.hypot(1. - end);
+            let from = |k: i32| noise::unit(noise::hash(f.seed as i32, k, 17, self.seed)) * 61.;
+            if end < 0.98 { places.push([p[0] / long + from(1), p[1] + from(2), p[2] + from(3)]); whose.push((i as u32, (1. - end) / all)) }
+            if end > 0.02 { places.push([p[1] / long + from(4), p[0] + from(5), p[2] + from(6)]); whose.push((i as u32, end / all)) }
+        }
+        let mut got = vec![0f32; places.len()];
+        noise::rich(|i| places[i], rich, [0; 3], &mut got);
+        for ((i, w), x) in whose.iter().zip(&got) { out[*i as usize] += w * x }
+        out.iter_mut().for_each(|x| *x = (0.5 + 0.16 * *x).clamp(0., 1.));
+    }
+
     fn work(&self, b: &Batch, s: &Scene, out: &mut [f32]) {
         if self.fine {
             let over = self.octaves.max(1) as f32;
@@ -539,14 +595,17 @@ impl Pattern {
         let octaves = (0..self.octaves.max(1)).take_while(|i| size / (1 << i) as f32 > 2. * b.px).count() as u32;
         // Wood is joined of boards, and each has its own; bark goes along the piece it is on.
         let planed = if self.boards > 0. { b.planed(self.boards, s) } else { None };
-        let place = |i: usize| -> V3 { let p = match &planed { Some(w) if tile.is_none() => w[i].p, _ => b.p[i] }; std::array::from_fn(|k| p[k] * by[k]) };
+        // Along the grain of its piece and across it, each piece from another place of the noise.
+        let turn = if self.laid == Lie::Piece && tile.is_none() && planed.is_none() { Some(b.turn.unwrap_or([1., 0., 0., 0.])) } else { None };
+        let lies = |i: usize| -> Option<V3> { turn.map(|[c, s, x, y]| { let f = b.flat[i]; [f[0] * c + f[1] * s + x, f[1] * c - f[0] * s + y, 0.] }) };
+        let place = |i: usize| -> V3 { let p = match &planed { Some(w) if tile.is_none() => w[i].p, _ => lies(i).unwrap_or(b.p[i]) }; std::array::from_fn(|k| p[k] * by[k]) };
         // In the part's own ways, its long one first, and each part from another place of the noise.
         let own = |i: usize| -> (V3, u32) {
             let f = s.frames.get(b.part[i] as usize).copied().unwrap_or(Frame { at: [0.; 3], axes: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]], seed: 0 });
             let d = sub(b.p[i], f.at);
             (f.axes.map(|a| dot(d, a)), f.seed)
         };
-        let own = |i: usize| -> (V3, u32) { match &planed { Some(w) => (w[i].p, w[i].seed), None => own(i) } };
+        let own = |i: usize| -> (V3, u32) { match &planed { Some(w) => (w[i].p, w[i].seed), None => lies(i).map_or_else(|| own(i), |p| (p, 0)) } };
         let n = b.p.len();
         let rich = noise::Rich { octaves: if self.octaves == 0 { noise::MOST } else { self.octaves }, gain: self.rough as f32, warp: self.warp as f32, seed, px: b.px / size };
         // Half lies over .5, a sixth over .66, one in forty over .82.
@@ -555,6 +614,7 @@ impl Pattern {
         let bent: Option<Vec<V3>> = (self.warp > 0. && matches!(self.kind, Kind::Cells | Kind::Cracks | Kind::Spots | Kind::Grit | Kind::Crystals | Kind::Facets)).then(|| rich.places(place, n, wrap));
         let at = |i: usize| bent.as_ref().map_or_else(|| place(i), |b| b[i]);
         match self.kind {
+            Kind::Fbm if self.laid == Lie::Combed && tile.is_none() && planed.is_none() => self.combed(b, s, rich, out),
             Kind::Smooth | Kind::Fbm if self.rich() => {
                 noise::rich(place, if self.kind == Kind::Smooth { noise::Rich { octaves: 1, ..rich } } else { rich }, wrap, out);
                 out.iter_mut().for_each(|x| *x = even(*x));
@@ -720,7 +780,7 @@ impl Field {
                     b.had.borrow_mut().push((p.clone(), out.to_vec()));
                 }
             }
-            Field::Ao(_) | Field::Edge(_) | Field::Cavity(_) | Field::Thin(_) | Field::Proud(_) => match s.probes.iter().find(|(f, _)| f == self) {
+            Field::Ao(_) | Field::Edge(_) | Field::Cavity(_) | Field::Thin(_) | Field::Proud(_) | Field::Beside { .. } => match s.probes.iter().find(|(f, _)| f == self) {
                 Some((_, p)) => (0..n).for_each(|i| out[i] = p.at(b.uv[i][0], b.uv[i][1])),
                 None => out.fill(if matches!(self, Field::Ao(_)) { 1. } else { 0. }),
             },
@@ -986,5 +1046,31 @@ mod tests {
         assert!(one == two && (0..n).all(|i| one[i] == d[i] * smoothstep((b.p[i][0] - 0.3) / (0.5f64 - 0.3) as f32)), "{one:?}");
         // And where the cheap one is nothing the dear one is not worked out.
         assert_eq!(of(dear * Field::mark("broken")).1, 0);
+    }
+
+    /// Chips and pile are as wide on a ball as on a slab: on a ball a pattern through the model's own ways runs out in streaks.
+    #[test]
+    fn strokes_are_as_wide_round_a_ball() {
+        let f = Field::Noise(Pattern { octaves: 1, rough: 0.5, stretch: [6., 1., 1.], laid: Lie::Combed, ..Pattern::new(Kind::Fbm, 0.01) });
+        let s = Scene { frames: vec![Frame { at: [0.; 3], axes: [[0., 0., 1.], [1., 0., 0.], [0., 1., 0.]], seed: 3 }], ..Default::default() };
+        // How much it changes over a step of 2 mm, along the grain and across it, at every height of a ball of 0.1 m.
+        let change = |tilt: f32| -> [f32; 2] {
+            let (mut p, mut n): (Vec<V3>, Vec<V3>) = Default::default();
+            let at = |up: f32, round: f32| -> V3 { let ((s, c), (t, d)) = (up.sin_cos(), round.sin_cos()); [c * d, c * t, s] };
+            for i in 0..300 { let r = i as f32 * 0.021; for q in [at(tilt, r), at(tilt + 0.02, r), at(tilt, r + 0.02 / tilt.cos())] { p.push(q.map(|x| x * 0.1)); n.push(q) } }
+            let k = p.len();
+            let b = Batch { px: 1e-4, part: vec![0; k], uv: vec![[0.; 2]; k], flat: vec![[0.; 2]; k], p, n, ..Default::default() };
+            let mut out = vec![0f32; k];
+            f.run(&b, &s, &mut out);
+            [1, 2].map(|a| (out.chunks(3).map(|c| (c[a] - c[0]).powi(2)).sum::<f32>() / 300.).sqrt())
+        };
+        let (low, high, top) = (change(0.1), change(0.7), change(1.35));
+        // On a side that leans by a the way up it also goes sin a through the strands: at 0.7 that is 0.64 of a step across at the least, and
+        // so a stroke is at best half as long again as it is wide there. What must hold is that it is still one, and as wide.
+        for (what, [along, across], by) in [("its middle", low, 1.8), ("its shoulder", high, 1.15)] {
+            assert!(across > along * by, "at {what} it changes by {along} along the grain and {across} across it");
+        }
+        assert!((0.6..1.7).contains(&(high[1] / low[1])), "{low:?} at its middle, {high:?} on its shoulder");
+        assert!(top[0].max(top[1]) < low[1] * 1.3 && top[0].max(top[1]) > low[1] * 0.4, "{low:?} at its middle, {top:?} on its top");
     }
 }

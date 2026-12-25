@@ -8,6 +8,7 @@ pub const WEAVES: [&str; 9] = ["plain", "twill", "denim", "knit", "wool", "canva
 
 pub(super) fn cloth(o: &Of) -> Vec<Layer> {
     let l = o.0;
+    if l.weave == "velvet" { return velvet(o) }
     let (wear, dirt, age) = (l.wear.clamp(0., 1.), l.dirt.clamp(0., 1.), l.age.clamp(0., 1.));
     // However deep it is dyed, the light a thread turns back at its own surface is white: a dark cloth is never a pure colour.
     let c = shade(l.color.unwrap_or_else(|| h("#5d6147")), 1., 0.24).map(|x| x + 0.011);
@@ -23,9 +24,8 @@ pub(super) fn cloth(o: &Of) -> Vec<Layer> {
         "canvas" => ("canvas", two(0.0023, 1, 3.2e-4, shade(c, 0.9, 0.)), 1.5, 0.),
         "knit" => ("knit", (o.fine(Pattern { stretch: [1., 0.8, 1.], ..Pattern::new(Kind::Knit, 0.0042 * l.scale) }), Field::Num(1.), 9e-4, c), 1.6, 1.),
         "cotton" => ("cotton", two(0.0009, 1, 1.4e-4, shade(c, 0.94, 0.)), 0.8, 0.),
-        // Neither shows a thread: hairs pressed together, and hairs that stand.
+        // It shows no thread: hairs pressed together.
         "felt" => ("felt", (Field::Num(0.8), Field::Num(1.), 0., c), 1.2, 1.),
-        "velvet" => ("velvet", (Field::Num(0.8), Field::Num(1.), 0., c), 0.6, 0.),
         _ => ("linen", two(0.0011, 1, 1.8e-4, shade(c, 0.88, 0.)), 1., 0.),
     };
     // How it is sewn: denim in two rows of its yellow thread, heavy cloth with a heavier one.
@@ -33,9 +33,9 @@ pub(super) fn cloth(o: &Of) -> Vec<Layer> {
     let work = Work { thread: if denim { h("#b98544") } else { shade(c, 1.12, 0.) }, thick: if denim || heavy { 0.0011 } else { 0.0008 }, long: 0.0024, gap: 0.0008, wide: if denim || heavy { 0.0007 } else { 0.0005 }, seams: if denim { &[0.0025, 0.0085] } else { &[0.0025] }, second: denim.then_some(0.006), pucker: 0.0009, size: 0.014, pale: (shade(c, 1.6, 0.3), (0.25 + 0.75 * wear) * if denim { 1. } else { 0.5 }) };
     // Thick places in its threads, long and thin: how wide, how long, and how much is seen of those along it and across it. In both
     // ways alike they are a plaid. Hairy and close cloth has none that are seen, and denim's lie along it.
-    let (thick, long, seen) = match tile { "linen" => (0.0013, 26., [0.05, 0.13]), "canvas" => (0.0019, 12., [0.05, 0.08]), "denim" => (0.0014, 30., [0.14, 0.02]), "twill" => (0.0012, 9., [0.05, 0.03]), "cotton" => (0.0010, 7., [0.03, 0.03]), _ => (0.0036 * yarn, 1.7, [0.05, 0.07]) };
-    let slub = |x: f64, z: f64, k| Field::Noise(Pattern { octaves: 4, rough: 0.7, stretch: [x, x, z], ..o.pattern(Kind::Fbm, thick, k) });
-    let (along, over) = (slub(1., long, 92), slub(long, 1., 95));
+    let (thick, long, seen) = match tile { "linen" => (0.0015, 24., [0.13, 0.17]), "canvas" => (0.0021, 12., [0.08, 0.10]), "denim" => (0.0014, 30., [0.14, 0.02]), "twill" => (0.0012, 9., [0.05, 0.03]), "cotton" => (0.0010, 7., [0.03, 0.03]), _ => (0.0036 * yarn, 1.7, [0.05, 0.07]) };
+    let slub = |x: f64, y: f64, k| Field::Noise(Pattern { octaves: 4, rough: 0.7, stretch: [x, y, 1.], laid: Lie::Piece, ..o.pattern(Kind::Fbm, thick, k) });
+    let (along, over) = (slub(long, 1., 92), slub(1., long, 95));
     let (fuzz, dye) = (o.cloud(0.0022, 0.78, 0.2, 96), o.cloud(0.16, 0.55, 0.5, 93));
     let all = seen[0] + seen[1] + 0.10;
     let thread = along.clone() * (seen[0] / all) + over.clone() * (seen[1] / all) + fuzz.clone() * (0.10 / all);
@@ -62,13 +62,15 @@ pub(super) fn cloth(o: &Of) -> Vec<Layer> {
         // Dye and grease lie deeper where nothing rubs. A garment's folds move, and are dark by their shade: paint there is a blurry stripe.
         Layer { color: one(shade(c, 0.38, 0.05)), mask: Some((low.clone() * 1.1 + off(&thread, -0.9) + off(&dye, 0.4)).step(0.38, 1.05) * (0.24 + 0.45 * age.max(dirt)) * (sewn::loose() * 0.75 + Field::Num(0.25))), ..Default::default() },
     ];
-    // Velvet is dark where its pile leans to the eye, in broad strokes left by whatever passed over it.
-    if tile == "velvet" { v.push(stain([0.42, 0.38, 0.42], (o.cloud(0.11, 0.55, 0.6, 98) + o.cloud(0.03, 0.6, 0.4, 99) * 0.3).step(0.55, 0.85) * 0.75)) }
-    // Creased where a limb bends, always at the same places: sharp lines across it, dark in them and paler on their backs.
-    let line = Field::Noise(Pattern { octaves: 3, rough: 0.5, warp: 0.35, stretch: [2.4, 2.4, 0.9], ..o.pattern(Kind::Ridge, 0.024, 101) });
-    let set = Field::mark("bend") * (0.45 + 0.55 * wear.max(age));
-    v.push(Layer { height: Some(line.clone().step(0.55, 1.0) * set.clone() * -7e-4), ..Default::default() });
-    v.push(stain([0.62, 0.60, 0.58], line.step(0.66, 0.98) * set * 0.55));
+    v.extend(creased(o));
+    // Hand-spun flax: a thread swells where the fibres bunched and thins out again, no two alike.
+    if tile == "linen" || tile == "canvas" {
+        let bunch = |x: f64, y: f64, k| Field::Noise(Pattern { octaves: 2, rough: 0.6, stretch: [x, y, 1.], laid: Lie::Piece, ..o.pattern(Kind::Fbm, thick * 0.8, k) }).step(0.62, 0.80);
+        let (a, b) = (bunch(13., 1., 101), bunch(1., 17., 102));
+        v.push(Layer { color: one(shade(c, 1.20, 0.04)), height: Some(Field::Num(1.0e-4)), mask: Some(a.max(b) * 0.55), ..Default::default() });
+        let gap = |x: f64, y: f64, k| Field::Noise(Pattern { octaves: 2, rough: 0.6, stretch: [x, y, 1.], laid: Lie::Piece, ..o.pattern(Kind::Fbm, thick * 0.7, k) }).step(0.36, 0.20);
+        v.push(stain([0.66, 0.63, 0.58], gap(30., 1., 103).max(gap(1., 30., 104)) * 0.6));
+    }
     if wear > 0. {
         // Threadbare at elbow, knee and seat: the nap gone, the bare weave pale and a little shiny.
         let bare = Field::mark("use") + off(&o.cloud(0.022, 0.66, 0.3, 102), 0.9) + off(&thread, 0.8);
@@ -92,6 +94,51 @@ pub(super) fn cloth(o: &Of) -> Vec<Layer> {
     let ground = Field::Sewn { kind: sewn::Kind::Hem, is: sewn::Is::Cloth } * (dirt * 6.).min(1.);
     v.push(coat(h("#8a7a61"), 0.96, 0., up.clone().step(0.50, 0.06) * ground.clone() * (0.10 + 0.42 * dirt)));
     v.push(stain(h("#4a3d2e"), up.step(0.27, 0.08) * sewn::handled() * ground * (0.20 + 0.60 * dirt)));
+    v.extend(sewn::coats(&work, [0.42, 0.42, 0.44]));
+    v
+}
+
+/// Creased where a limb bends, always at the same places: sharp lines across it, dark in them and paler on their backs.
+fn creased(o: &Of) -> [Layer; 2] {
+    let line = Field::Noise(Pattern { octaves: 3, rough: 0.5, warp: 0.35, stretch: [2.4, 2.4, 0.9], ..o.pattern(Kind::Ridge, 0.024, 101) });
+    let set = Field::mark("bend") * (0.45 + 0.55 * o.0.wear.max(o.0.age).clamp(0., 1.));
+    [Layer { height: Some(line.clone().step(0.55, 1.0) * set.clone() * -7e-4), ..Default::default() }, stain([0.62, 0.60, 0.58], line.step(0.66, 0.98) * set * 0.55)]
+}
+
+/// Hairs that stand: where they lie toward the eye one looks into them and it is dark, where a hand or a chair pressed them
+/// over it is light, in long soft strokes with one sharper side. No thread shows. Its bright edge is not paint: it is the sheen
+/// of [`crate::tex::stuff`], which this word brings with it.
+fn velvet(o: &Of) -> Vec<Layer> {
+    let l = o.0;
+    let (wear, dirt, age) = (l.wear.clamp(0., 1.), l.dirt.clamp(0., 1.), l.age.clamp(0., 1.));
+    let c = l.color.unwrap_or_else(|| h("#5a1420"));
+    let r = o.rough(0.86);
+    let work = Work { thread: shade(c, 0.9, 0.), thick: 0.0008, long: 0.0024, gap: 0.0008, wide: 0.0005, seams: &[0.0025], second: None, pucker: 0.0009, size: 0.014, pale: (shade(c, 1.5, 0.2), 0.2 + 0.4 * wear) };
+    let low = Field::Ao(0.035).turned().step(0.08, 0.8) * 0.55 + Field::Cavity(0.012) * 0.6 + Field::mark("low") * 0.4;
+    // How it was stroked: broad, then as fingers leave it, then the tufts.
+    let lay = o.laid(0.050, 2.0, 0.40, 0.65, 98);
+    let finger = o.laid(0.012, 5., 0.42, 0.45, 99);
+    let tuft = o.laid(0.0009, 3.5, 0.75, 0., 105);
+    let over = sum(vec![(lay.clone(), 1.), (finger.clone(), 0.55)]);
+    let tone = sum(vec![(over.clone().step(0.32, 0.72), 0.55), (tuft.clone(), 0.16), (o.cloud(0.18, 0.5, 0.4, 106), 0.20)]) + Field::Num(-0.04);
+    let mut v = vec![
+        o.on("velvet", Layer {
+            color: Some(Paint::Ramp(tone, vec![shade(c, 0.42, 0.), shade(c, 0.62, 0.), shade(c, 0.84, 0.), shade(c, 1.10, 0.01), shade(c, 1.42, 0.04)])),
+            rough: Some(Field::Num(r + 0.06) - over.clone().step(0.50, 0.80) * 0.16),
+            metal: Some(Field::Num(0.)),
+            height: Some(over.clone().step(0.25, 0.80) * 3e-4 + tuft * 4e-5),
+            ..Default::default()
+        }),
+        Layer { color: one(shade(c, 0.30, 0.05)), mask: Some((low.clone() * 1.1 + Field::Num(-0.1)).step(0.1, 0.9) * 0.55), ..Default::default() },
+    ];
+    if wear > 0. {
+        // Worn it loses its hairs, on what stands out first: flat, pale and a little shiny.
+        let bald = (Field::Edge(0.016) * 0.7 * sewn::loose()).max(Field::mark("edge").max(Field::mark("use")) * 0.8) + (o.cloud(0.03, 0.66, 0.3, 107) + Field::Num(-0.5)) * 1.1;
+        v.push(Layer { color: one(shade(c, 1.45, 0.22)), rough: Some(Field::Num(r - 0.16)), mask: Some(bald.step(0.85 - 0.5 * wear, 1.35 - 0.5 * wear) * (0.75 * (wear * 3.).min(1.))), ..Default::default() });
+    }
+    v.push(stain(h("#8c7a60"), o.cloud(0.13, 0.62, 0.5, 108).step(0.62 - 0.1 * dirt, 1.0) * (0.6 * dirt.max(0.4 * age)) * sewn::handled()));
+    v.push(coat(h("#5d5447"), 0.95, 0., (low + (o.cloud(0.02, 0.7, 0.3, 109) + Field::Num(-0.5)) * 0.9).step(0.5, 1.1) * (0.55 * dirt)));
+    v.extend(creased(o));
     v.extend(sewn::coats(&work, [0.42, 0.42, 0.44]));
     v
 }
