@@ -281,6 +281,8 @@ pub fn paint(g: &Gun, has: &[&str]) -> Vec<(String, Mat)> {
             "Barrel" => o.finish(h("#3b3f46"), 0.25, 0.96, h("#a3a4a7")),
             // It has not been on it as long.
             "Gear" => Hand { wear: w * 0.6, ..o.clone() }.finish(h("#24262a"), 0.52, 0.25, h("#9c9da0")),
+            // What shows through the port of a slide is ground along, and duller than a polished trigger.
+            "Bright" if g.kind == "pistol" => o.bright(by(h(bare), 0.60), 0.40, 0.30),
             "Bright" => o.bright(by(h(bare), 0.84), 0.29, 0.14),
             // A chassis is milled of metal and painted: it chips to that.
             "Polymer" if g.kind == "sniper" && steel.2 == 0. => Hand { wear: (w + 0.30 * w.min(0.5)).min(1.), ..o.clone() }.finish(h(poly), 0.56, 0., h("#8d8f92")),
