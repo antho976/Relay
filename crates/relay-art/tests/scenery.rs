@@ -601,7 +601,7 @@ fn before_the_eye_the_ground_is_grown_over_by_itself() {
     for want in ["SM_NearSward1", "SM_NearStone1", "SM_NearBlock1_Wall", "SM_NearMoss"] { assert!(names.iter().any(|n| n == want), "no {want}: {names:?}") }
     // Grass, stones small and large, herbs, ferns, twigs and bushes; blocks, crumbs and moss at the ruin's foot; and about every stone the earth
     // heaped against it, with grass, small stones and herbs in it. Its bark and carving are painted as they are.
-    assert_eq!(n, 15, "one put, seven strewn before the eye, three by the wall, four about each stone");
+    assert_eq!(n, 16, "one put, eight strewn before the eye, three by the wall, four about each stone");
     assert!(r.covers.iter().any(|c| c.name == "Carved"), "what was carved has its stone by itself");
     let (names, n, ..) = lay(", wild = 0");
     assert!(n == 1 && !names.iter().any(|n| n.starts_with("SM_Near")), "wild=0 leaves the ground bare: {names:?}");
@@ -666,4 +666,31 @@ fn water_runs_over_steps() {
     assert!(w.bbox_max[2] > 1.6 && w.bbox_max[2] < 1.72 && w.bbox_min[2] > -0.2, "{w:?}");
     assert!(w.bbox_max[0] - w.bbox_min[0] < 2.8 && w.bbox_min[1] < -0.5, "{w:?}");
     assert!(fault("l = world.terrain(100, 4, 'hills', streams = [(0, 0)])\nworld.water(l, width = 2)\n").contains("width"));
+}
+
+#[test]
+fn a_brook_beside_steps_comes_down_over_them() {
+    let e = Engine::default();
+    let at = |x: i32| {
+        let r = e.recipe("p.star", &format!("l = Asset('SM_L')\nl.add(world.terrain(80, 2, 'hills', seed = 3, streams = [{{'at': [(6, 40), (6, -40)], 'width': 2}}]), 'Land')\nl.done()\ns = Asset('SM_S')\ns.add(world.stairs('stone', height = 1, width = 5, run = 2.6, steps = 6))\ns.done()\np = world.place(l, eye = (0, -12), look = (0, 0))\np.put(s, at = ({x}, 0))\n")).unwrap_or_else(|e| panic!("{e}"));
+        let l = e.level(None, &r).unwrap_or_else(|e| panic!("{e}"));
+        let one = |n: &str| l.placed.iter().find(|p| p.mesh == n).map(|p| p.at);
+        (one("SM_NearRun"), one("SM_S"))
+    };
+    let (run, steps) = at(0);
+    assert!(run.is_some() && run == steps, "{run:?} {steps:?}");
+    assert_eq!(at(-25).0, None);
+}
+
+#[test]
+fn a_hill_does_not_keep_a_low_sun_from_all_of_the_land() {
+    let e = Engine::default();
+    let sun = |sky: &str| {
+        let r = e.recipe("p.star", &format!("l = Asset('SM_L')\nl.add(world.terrain(400, 2, 'hills', seed = 3), 'Land')\nl.done()\nm = Asset('SM_M')\nm.add(world.terrain(500, 300, 'mountains', seed = 9), 'Peak')\nm.done()\np = world.place(l, eye = (0, -150), look = (0, 0), wild = 0)\np.put(m, at = (0, 420), z = -10)\np.sky('dawn', {sky})\n")).unwrap_or_else(|e| panic!("{e}"));
+        e.level(None, &r).unwrap_or_else(|e| panic!("{e}")).sun
+    };
+    let went = sun("sun = (0, 5)").expect("it stood behind the mountain");
+    assert!(went[0].abs() > 5. || went[1] > 5., "{went:?}");
+    assert_eq!(sun("sun = (0, 5), hold = True"), None);
+    assert_eq!(sun("sun = (180, 10)"), None);
 }

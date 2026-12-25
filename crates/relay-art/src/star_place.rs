@@ -181,9 +181,9 @@ fn place_methods(builder: &mut MethodsBuilder) {
     /// The sky over it, the light that gives and the air in between.
     fn sky<'v>(this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<NoneType> {
         let _ = this;
-        let b = bind("p.sky", &["kind", "sun", "clouds", "size", "high", "seed", "wind", "warm", "power", "stars", "hazy", "air"], 0, &args.items, &kwargs)?;
+        let b = bind("p.sky", &["kind", "sun", "clouds", "size", "high", "seed", "wind", "warm", "power", "stars", "hazy", "air", "hold"], 0, &args.items, &kwargs)?;
         let mut m = serde_json::Map::new();
-        for k in ["kind", "sun", "clouds", "size", "high", "seed", "wind", "warm", "power", "stars", "hazy", "air"] {
+        for k in ["kind", "sun", "clouds", "size", "high", "seed", "wind", "warm", "power", "stars", "hazy", "air", "hold"] {
             if let Some(v) = b.get(k) { m.insert(k.into(), v.to_json_value().map_err(|e| anyhow::anyhow!("p.sky() `{k}`: {e}"))?); }
         }
         let s = store(eval)?;

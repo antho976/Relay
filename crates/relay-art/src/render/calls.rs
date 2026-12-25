@@ -394,10 +394,11 @@ impl Service {
             }
         }
         said.extend(own);
+        let mut own_sky = false;
         // The place's own sky, unless other light is said; one that is said has its sun by the place's eye too.
         if let Some(p) = recipe.as_ref().and_then(|r| r.place.as_ref()) {
             if !said.keys().any(|k| matches!(k.as_str(), "light" | "env" | "sky" | "mood")) {
-                if let Some(s) = p.sky.as_ref().filter(|_| !said.contains_key("of")) { said.insert("sky".into(), s.clone()); }
+                if let Some(s) = p.sky.as_ref().filter(|_| !said.contains_key("of")) { said.insert("sky".into(), s.clone()); own_sky = true }
             } else if let (Some(s), Some(e)) = (said.get_mut("sky"), &p.eye) {
                 if let Value::String(k) = s { *s = json!({"kind": k}); }
                 if let Some(o) = s.as_object_mut() { o.entry("ahead").or_insert(json!(e.ahead())); }
@@ -469,6 +470,10 @@ impl Service {
                     things.extend(l.placed.iter().map(|p| (one(&p.mesh), Xf::at_rot(p.at, p.rot))));
                     crowds.extend(l.strewn.iter().map(|s| (one(&s.mesh), s.twins.clone())));
                     ask.spray.clone_from(&l.spray);
+                    if let (Some(sun), Some(sky)) = (l.sun.filter(|_| own_sky), ask.sky.as_mut()) {
+                        hidden.push(format!("a hill hid the sun from all that is before the eye: it stands at sun=({}, {}) and not at ({}, {}); p.sky(hold=True) leaves it", sun[0], sun[1], sky.sun[0], sky.sun[1]));
+                        sky.sun = sun;
+                    }
                     if free { hidden.extend(l.said.iter().filter(|s| s.get("put").is_some()).filter_map(|s| s["note"].as_str()).map(str::to_string)) }
                     if let Some((from, to, mm)) = l.eye.filter(|_| free) {
                         (ask.camera.from, ask.camera.to) = (Some(from.map(|x| x as f32)), Some(to.map(|x| x as f32)));

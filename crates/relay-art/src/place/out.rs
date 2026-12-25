@@ -71,7 +71,8 @@ pub fn written(name: &str, place: &Place, level: &Level, low: f32, had: Option<&
         }).collect();
     }
     if let Some(sky) = &place.sky {
-        let ask = SkyAsk::read(sky)?;
+        let mut ask = SkyAsk::read(sky)?;
+        ask.sun = level.sun.unwrap_or(ask.sun);
         // What a mist is does not change the picture of the sky.
         let key = blake3::hash(format!("{} {WIDE} {}", crate::cache::ENGINE_VERSION, serde_json::to_string(&SkyAsk { air: None, ..ask.clone() }).expect("a sky")).as_bytes()).to_hex()[..16].to_string();
         let w = Weather::new(&ask);

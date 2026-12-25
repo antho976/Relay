@@ -124,7 +124,7 @@ impl Grown {
         // A tower is seen from its foot too, and no picture is painted over all of it: it keeps what it is made of.
         if matches!(self.what, Kind::Massif(_)) { return Some(160_000) }
         let Kind::Rock(r) = &self.what else { return None };
-        Some(match r.kind.as_str() { "pebble" => 1200, "cliff" => 18000, "layered" => 8000, _ => 6000 })
+        Some(match r.kind.as_str() { "pebble" => 1200, "cliff" => 18000, "layered" => 8000, "boulder" => 12000, _ => 6000 })
     }
 
     /// Whether it is made far finer than a game wants, to be thinned and to have its pictures painted from.
@@ -139,8 +139,9 @@ pub fn leafy(s: &crate::recipe::Shape) -> Option<&'static str> {
     match &**s {
         crate::recipe::Solid::Model(o) => match &**o {
             crate::model::Op::Grown(Grown { what: Kind::Tree(t), part: 1, .. }) => Some(if t.needles() { "needles" } else { "foliage" }),
-            crate::model::Op::Grown(Grown { what: Kind::Plant(p), part, .. }) if matches!(p.kind.as_str(), "grass" | "reed" | "moss") || p.kind == "meadow" && *part == 0 || p.kind == "flowers" && *part == 0 || p.kind == "vines" && *part == 1 => Some("foliage"),
+            crate::model::Op::Grown(Grown { what: Kind::Plant(p), part, .. }) if matches!(p.kind.as_str(), "grass" | "reed") || p.kind == "meadow" && *part == 0 || p.kind == "flowers" && *part == 0 || p.kind == "vines" && *part == 1 => Some("foliage"),
             crate::model::Op::Grown(Grown { what: Kind::Plant(p), part, .. }) if p.kind == "fern" || p.kind == "ivy" && *part == 1 || p.kind == "litter" && *part == 0 => Some(if p.kind == "litter" { "fallen" } else if p.kind == "ivy" { "ivy" } else { "fern" }),
+            crate::model::Op::Grown(Grown { what: Kind::Plant(p), .. }) if p.kind == "moss" => Some("cushion"),
             crate::model::Op::Grown(Grown { what: Kind::Plant(p), part: 1, .. }) if p.kind == "flowers" => Some("petals"),
             crate::model::Op::Grown(Grown { what: Kind::Plant(p), part: 1, .. }) if p.kind == "meadow" => Some("straw"),
             crate::model::Op::Grown(Grown { what: Kind::Prop(p), .. }) if p.what == "sack" => Some("hemp"),

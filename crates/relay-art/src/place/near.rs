@@ -28,14 +28,16 @@ stones = [one("SM_NearStone%d" % k, world.rock(s, "pebble" if k < 3 else "boulde
 herbs = one("SM_NearHerbs", world.plant("flowers", height=.17, width=.55, n=30, seed=92), mats={"Leaves": "NearHerbs", "Petals": "NearPetals"})
 fern = one("SM_NearFern", world.plant("fern", height=.42, n=11, seed=93), mats={"Leaves": "NearFern"})
 twigs = one("SM_NearTwigs", world.plant("litter", height=.12, width=1.3, n=70, seed=94).solid("Bark"), "NearTwig")
-bush = one("SM_NearBush", world.tree("bush", height=1.05, seed=95, tris=30000), mats={"Leaves": "NearBush", "Bark": "NearTwig"})
+bush = [one("SM_NearBush%d" % k, world.tree("bush", height=h, width=w, seed=95 + k, gnarl=g, leaves=l, leaf=f, tris=120000), mats={"Leaves": "NearBush%d" % k, "Bark": "NearTwig"}) for k, h, w, g, l, f in [(1, 1.35, 2.1, 1.9, .5, "oval"), (2, .6, 1.5, 1.6, .5, "oval"), (3, 1.9, 1.8, 1.7, .55, "narrow")]]
+tall = one("SM_NearTussock", world.plant("meadow", height=.62, width=.5, n=230, seed=74))
 p.strew({sward[0]: 4, sward[1]: 3, sward[2]: 2}, per_m2=15, slope=(0, 47), far=(0, 150), thin=13, clump=.30, patch=2.4, scale=(.6, 1.4), tint=.30, tilt=.7, seed=71)
 p.strew({stones[0]: 7, stones[1]: 2}, per_m2=3, slope=(0, 50), far=(0, 40), thin=8, clump=.8, patch=2.8, scale=(.25, 1.1), sink=.04, tint=.3, tilt=1, seed=72)
 p.strew(stones[2], per_m2=.05, slope=(0, 48), far=(0, 90), clump=.6, patch=6, scale=(.4, 1.3), tint=.25, seed=74)
 p.strew(herbs, per_m2=.35, slope=(0, 40), far=(0, 40), thin=12, clump=.85, patch=3.5, scale=(.6, 1.2), tint=.25, tilt=.6, seed=75)
 p.strew(fern, per_m2=.22, slope=(0, 48), far=(0, 60), thin=16, clump=.92, patch=5, scale=(.5, 1.25), tint=.3, tilt=.4, seed=76)
 p.strew(twigs, per_m2=.16, slope=(0, 45), far=(0, 30), thin=9, clump=.8, patch=3, scale=(.3, .62), tint=.3, tilt=1, seed=77)
-p.strew(bush, per_m2=.03, slope=(0, 42), far=(4, 180), thin=40, clump=.85, patch=11, scale=(.4, 1.3), tint=.3, tilt=.2, seed=78)
+p.strew(tall, per_m2=.8, slope=(0, 42), far=(0, 55), thin=16, clump=.85, patch=4.5, scale=(.6, 1.3), tint=.3, tilt=.4, seed=89)
+p.strew({bush[0]: 2, bush[1]: 3, bush[2]: .5}, per_m2=.012, slope=(0, 42), far=(4, 180), thin=60, clump=.97, patch=9, scale=(.35, 1.35), tint=.35, tilt=.3, seed=78)
 "##;
 
 /// The floor of a wood: leaves that lie on one another, and what comes up through them.
@@ -65,12 +67,13 @@ p.strew(fallen, per_m2=1.1, slope=(0, 40), far=(0, 40), thin=10, clump=.5, patch
 
 /// The shore of its water: what a flood left there, stones of all sizes, and reeds in the wet behind them.
 const SHORE: &str = r##"
-pebbles = [world.rock((s, s * .74, s * .5), "pebble", seed=100 + i, fine=22).move(at=(x, y, -s * .14), rot=(0, 0, i * 67)) for i, (x, y, s) in enumerate([(0, 0, .13), (.16, .05, .09), (-.12, .13, .10), (.05, -.17, .11), (-.19, -.07, .07), (.24, -.13, .06), (-.04, .25, .08), (.2, .22, .07), (-.27, .06, .05), (-.2, -.24, .08)])]
+pebbles = [world.rock((s, s * (.62 + i % 3 * .12), s * (.38 + i % 4 * .07)), "pebble" if i % 3 else "boulder", seed=100 + i, fine=20).move(at=(x, y, -s * .14), rot=(0, 0, i * 67)) for i, (x, y, s) in enumerate([(0, 0, .21), (.17, .06, .10), (-.15, .10, .055), (.05, -.16, .075), (-.13, -.08, .04), (.25, -.08, .035), (-.02, .17, .03), (.13, .17, .05), (-.24, .02, .028), (-.07, -.19, .035), (.16, -.17, .025), (-.21, .17, .022), (.3, .1, .022), (.09, .25, .024)])]
 gravel = one("SM_NearGravel", pebbles[0].join(*pebbles[1:]), "NearStone")
 cobble = one("SM_NearCobble", world.rock((.42, .33, .24), "boulder", seed=121), "NearStone")
+cobble2 = one("SM_NearCobble2", world.rock((.85, .6, .42), "boulder", seed=127), "NearStone")
 reed = one("SM_NearReed", world.plant("reed", height=.8, width=.34, n=46, seed=122), mats={"Grass": "NearReed"})
-p.strew(gravel, per_m2=7, slope=(0, 55), far=(0, 40), thin=11, near={"water": 1}, clump=.45, patch=2.2, scale=(.5, 1.5), tint=.35, tilt=1, seed=81)
-p.strew(cobble, per_m2=.8, slope=(0, 55), far=(0, 70), thin=20, near={"water": 1}, clump=.6, patch=3, scale=(.35, 1.7), tint=.3, tilt=.6, seed=82)
+p.strew(gravel, per_m2=11, slope=(0, 55), far=(0, 40), thin=11, near={"water": 1}, clump=.88, patch=1.7, scale=(.25, 1.5), tint=.35, tilt=1, seed=81)
+p.strew({cobble: 3, cobble2: 1}, per_m2=.8, slope=(0, 55), far=(0, 70), thin=20, near={"water": 1}, clump=.88, patch=2.6, scale=(.25, 1.6), tint=.3, tilt=.6, seed=82)
 p.strew(reed, per_m2=.9, slope=(0, 45), far=(0, 70), thin=20, near={"water": 1}, clump=.92, patch=4, scale=(.55, 1.15), tint=.3, seed=83)
 "##;
 
@@ -255,7 +258,29 @@ fn footings(r: &mut Recipe) {
             let Ok(own) = crate::eval("near", &text) else { continue };
             for mut a in own.assets { a.span = put.span.clone(); a.parts.iter_mut().for_each(|p| p.span = put.span.clone()); r.assets.push(a) }
         }
-        if let Some(p) = &mut r.place { p.items.push(Item::Put(super::Put { mesh: name, at: [0.; 2], high: super::High::Same(put.mesh.clone()), rot: [0.; 3], ..put })) }
+        let same = |mesh: String| Item::Put(super::Put { mesh, at: [0.; 2], high: super::High::Same(put.mesh.clone()), rot: [0.; 3], ..put.clone() });
+        // A brook that comes by at their side comes down over that side of them, as it does over all that stands in its way.
+        let brook = r.assets.iter().find(|a| Some(&a.name) == r.place.as_ref().map(|p| &p.land)).and_then(|a| a.parts.iter().find_map(|p| match &world::grown(&p.shape)?.what { Kind::Land(l) => Some(l.marks.streams.clone()), _ => None })).unwrap_or_default();
+        let wet = r.assets.iter().any(|a| a.parts.iter().any(|p| matches!(world::grown(&p.shape), Some(world::Grown { what: Kind::Water(w), .. }) if matches!(**w, world::water::Water::Down(_)))));
+        let (sn, cs) = put.rot[2].to_radians().sin_cos();
+        let side = brook.iter().filter(|_| !wet).flat_map(|b| b.at.windows(2).flat_map(|w| (0..=40).map(|k| { let t = k as f64 / 40.; [w[0][0] + (w[1][0] - w[0][0]) * t, w[0][1] + (w[1][1] - w[0][1]) * t] })).map(|q| (q, b.width)).collect::<Vec<_>>()).filter_map(|(q, wide)| {
+            let d = [q[0] - put.at[0], q[1] - put.at[1]];
+            let own = [d[0] * cs + d[1] * sn, d[1] * cs - d[0] * sn];
+            let off = (own[0] - own[0].clamp(0., x)).hypot(own[1] - own[1].clamp(0., y));
+            (off < wide * 1.2).then_some((off, own[0], wide))
+        }).min_by(|a, b| a.0.total_cmp(&b.0));
+        let mut run = None;
+        if let Some((_, from, wide)) = side {
+            let w = wide.min(x * 0.6);
+            let at = from.clamp(w / 2. + 0.04, x - w / 2. - 0.04);
+            let n = r.assets.iter().find(|a| a.name == put.mesh).and_then(|a| a.parts.iter().find_map(|p| match &world::grown(&p.shape)?.what { Kind::Kit(k) => Some(k.n), _ => None })).unwrap_or(0);
+            let text = format!("a = Asset(\"SM_NearRun\")\na.add(world.water(world.stairs(\"stone\", height={z}, width={x}, run={y}, steps={n}), width={w}, at={at}, low={}, seed=5))\na.done(collide=\"none\")\n", deep * 0.8);
+            if let Ok(own) = crate::eval("near", &text) {
+                for mut a in own.assets { a.span = put.span.clone(); a.parts.iter_mut().for_each(|p| p.span = put.span.clone()); r.assets.push(a) }
+                run = Some("SM_NearRun".to_string());
+            }
+        }
+        if let Some(p) = &mut r.place { p.items.push(same(name)); p.items.extend(run.map(same)) }
     }
 }
 
@@ -286,6 +311,13 @@ pub fn grow(r: &mut Recipe) {
     };
     let one = |text: &str| words(&format!("{ONE}{text}"));
     let (mut made, mut said) = one(if wood { WOOD } else { WORDS });
+    // Shrubs grow in thickets: along water, and at the edge of its trees; few stand alone.
+    if let Some(alone) = said.iter().rfind(|s| s.things[0].0 == "SM_NearBush1").cloned() {
+        let woods: Vec<(String, f64)> = r.assets.iter().filter(|a| super::asks(p).any(|n| *n == a.name)).filter_map(|a| a.parts.iter().find_map(|p| match &world::grown(&p.shape)?.what { Kind::Tree(t) if t.high > 4. => Some((a.name.clone(), 3.5)), _ => None })).collect();
+        let by = |near: Vec<(String, f64)>, things: [f64; 3], seed: u32| Strew { near, things: (1..=3).map(|k| (format!("SM_NearBush{k}"), things[k - 1])).collect(), per: 0.16, clump: 0.9, patch: Some(5.), far: Some([6., 110.]), seed, ..alone.clone() };
+        if marks.wet() { said.push(by(vec![("water".into(), shore(&marks) * 3.)], [1., 1., 2.5], 90)) }
+        if !woods.is_empty() { said.push(by(woods, [2., 3., 0.2], 91)) }
+    }
     if !wood && !trees.is_empty() {
         let (a, mut s) = one(FALLEN);
         s[0].near.clone_from(&trees);
@@ -311,7 +343,7 @@ pub fn grow(r: &mut Recipe) {
     let mut stones: Vec<String> = super::asks(p).filter(|n| **n != p.land && stone(r, n).is_some()).cloned().collect();
     stones.dedup();
     stones.push("SM_NearStone3".into());
-    if marks.wet() { stones.push("SM_NearCobble".into()) }
+    if marks.wet() { stones.extend(["SM_NearCobble".into(), "SM_NearCobble2".into()]) }
     let (a, mut s) = one(&FEET.replace("LAND", &of));
     s[0].round.clone_from(&stones);
     made.extend(a);

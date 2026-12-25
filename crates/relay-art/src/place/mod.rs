@@ -297,6 +297,32 @@ pub struct Laid {
     pub said: Vec<Value>,
     /// Where water throws up spray, and mist that was put: the middle, how far round, how much.
     pub spray: Vec<(V3, f32, f32)>,
+    /// Where the sky's sun went so that it reaches the land before the eye, when a hill stood before it.
+    pub sun: Option<[f32; 2]>,
+}
+
+/// A low sun that a hill hides from all the eye looks at lights nothing: it goes to the nearest place from which it reaches some of that,
+/// for the picture, its mist and the engine alike. `hold=True` leaves it. Trees are not asked: they let some by.
+fn risen(place: &Place, recipe: &Recipe, there: &[Stood]) -> Option<[f32; 2]> {
+    let ask = crate::render::sky::SkyAsk::read(place.sky.as_ref()?).ok()?;
+    let e = place.eye.as_ref()?;
+    if ask.hold || !(0.5..=20.).contains(&ask.sun[1]) || ask.kind == "night" { return None }
+    let hills: Vec<&Stood> = there.iter().filter(|s| grown(recipe, &s.mesh).iter().any(|(_, k)| matches!(k, crate::world::Kind::Land(l) if l.high > 20.) || matches!(k, crate::world::Kind::Massif(_)))).collect();
+    if hills.is_empty() { return None }
+    let (f, side) = e.ways();
+    let points: Vec<V3> = [12f64, 25., 45., 75., 120., 190.].iter().flat_map(|d| [-0.45f64, -0.2, 0., 0.2, 0.45].map(|a| (*d, a))).filter_map(|(d, a)| {
+        let q = [e.at[0] + (f[0] + side[0] * a) * d, e.at[1] + (f[1] + side[1] * a) * d];
+        there[0].top(q[0], q[1]).map(|t| [q[0] as f32, q[1] as f32, t.0 + 1.5])
+    }).collect();
+    if points.len() < 6 { return None }
+    let lit = |sun: [f32; 2]| {
+        let way = crate::render::sky::SkyAsk { sun, ..ask.clone() }.way();
+        points.par_iter().filter(|p| !hills.iter().any(|h| h.first(**p, way, 2e4).is_some())).count() as f32 / points.len() as f32
+    };
+    if lit(ask.sun) >= 0.25 { return None }
+    let mut all: Vec<(f32, [f32; 2])> = (0..=5).flat_map(|h| (-18..=18).map(move |a| (h as f32 * 2., a as f32 * 5.))).map(|(h, a)| (a.abs() / 12. + h * 0.5, [ask.sun[0] + a, ask.sun[1] + h])).collect();
+    all.sort_by(|a, b| a.0.total_cmp(&b.0));
+    all.into_iter().map(|c| c.1).find(|s| lit(*s) >= 0.4)
 }
 
 /// The most copies one place holds.
@@ -637,6 +663,7 @@ pub fn lay(place: &Place, recipe: &Recipe, built: &dyn Fn(&str) -> Option<Arc<Bu
             out.said.push(json!({"put": place.land, "note": format!("{}:{}: eye=({x}, {y}) sees all that was put, from as high over the ground there", place.span.file, place.span.line)}));
         }
     }
+    out.sun = risen(place, recipe, &there);
     Ok(out)
 }
 
@@ -758,8 +785,11 @@ type Wrong = (String, String);
 /// What is kept off or near to: things that stand, or "water" and "path", and how far.
 type Near<'a> = (Vec<&'a Stood>, Option<&'a Many>, Option<String>, f64);
 
+/// The turf under a strewing, and of each of its things: whether it is of that turf, how high a stone it is, whether it is a skin of moss.
+type Lies<'a> = (Option<&'a crate::tex::cover::Cover>, &'a [bool], &'a [Option<f32>], &'a [bool]);
+
 #[allow(clippy::too_many_arguments)]
-fn strew(s: &Strew, place: &Place, there: &[Stood], copies: &HashMap<&str, Many>, waters: Option<&Waters>, sizes: &[(f32, f32)], (turf, lawn, beds, skins): (Option<&crate::tex::cover::Cover>, &[bool], &[Option<f32>], &[bool]), left: usize) -> Result<Vec<Vec<Twin>>, Wrong> {
+fn strew(s: &Strew, place: &Place, there: &[Stood], copies: &HashMap<&str, Many>, waters: Option<&Waters>, sizes: &[(f32, f32)], (turf, lawn, beds, skins): Lies, left: usize) -> Result<Vec<Vec<Twin>>, Wrong> {
     let mut on: Vec<&Stood> = there.iter().filter(|t| t.mesh == place.land && s.on.is_empty() || s.on.contains(&t.mesh)).collect();
     if let Some(n) = s.on.iter().find(|n| !copies.contains_key(n.as_str()) && !there.iter().any(|t| t.mesh == **n)) {
         return Err((format!("strew() on {n}, which is not there yet"), "put() or strew() it first: on= is an asset that is there before this".into()));
@@ -929,6 +959,8 @@ fn strew(s: &Strew, place: &Place, there: &[Stood], copies: &HashMap<&str, Many>
         }
         let [lo, hi] = s.scale.map(|x| x as f32);
         let mut size = lo + (hi - lo) * luck(i, 6, s.seed);
+        // A colony of moss: few large ones, many small about them.
+        if skins[kind] { size *= 0.35 + 0.85 * luck(i, 14, s.seed).powi(2) }
         // Smaller at the edge of a clump.
         size *= grow * (1. - 0.3 * clump * (1. - there_is));
         if let Some(e) = eye.filter(|_| !kept.is_empty()) {

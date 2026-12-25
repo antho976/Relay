@@ -97,12 +97,13 @@ fn flowers(s: &Plant, part: u8, level: u8) -> Leaves {
 /// A low cushion of short shoots, each standing off it.
 fn moss(s: &Plant, level: u8) -> Mesh {
     let mut d = Dice::new(s.seed, 0x3055);
+    let ragged = |x: f64, y: f64| 0.34 * noise::smooth([(x / s.wide * 5.) as f32, (y / s.wide * 5.) as f32, 0.9], s.seed as u32 ^ 5, [0; 3]) as f64 + 0.18 * noise::smooth([(x / s.wide * 13.) as f32, (y / s.wide * 13.) as f32, 0.2], s.seed as u32 ^ 6, [0; 3]) as f64;
     let mut l = Leaves::default();
     let (share, larger) = FEWER[level.min(3) as usize];
     let half = s.wide / 2.;
     // Several humps run into one.
-    let humps: Vec<(D3, f64)> = (0..5).map(|i| { let (a, r) = (d.from(0., TAU), if i == 0 { 0. } else { half * d.from(0.3, 0.62) }); ([a.cos() * r, a.sin() * r, 0.], half * if i == 0 { 0.72 } else { d.from(0.30, 0.48) }) }).collect();
-    let high = |x: f64, y: f64| humps.iter().map(|(c, r)| { let q = ((x - c[0]).powi(2) + (y - c[1]).powi(2)) / (r * r); (1. - q).max(-0.4) * r / half }).fold(-1f64, f64::max);
+    let humps: Vec<(D3, f64)> = (0..7).map(|i| { let (a, r) = (d.from(0., TAU), if i == 0 { 0. } else { half * d.from(0.3, 0.62) }); ([a.cos() * r, a.sin() * r, 0.], half * if i == 0 { 0.72 } else { d.from(0.30, 0.48) }) }).collect();
+    let high = |x: f64, y: f64| humps.iter().map(|(c, r)| { let q = ((x - c[0]).powi(2) + (y - c[1]).powi(2)) / (r * r); (1. - q).max(-0.4) * r / half }).fold(-1f64, f64::max) + ragged(x, y) * 0.6 * ((x * x + y * y) / (half * half)).min(1.);
     // It thins out to nothing at its edge, as a skin does, and has one that goes down into what it grows on.
     let rise = |x: f64, y: f64| s.high * high(x, y).max(0.).powf(0.85) * 1.05;
     // What it is all made of, under its shoots.
@@ -127,8 +128,9 @@ fn moss(s: &Plant, level: u8) -> Mesh {
         if b[4] > share { continue }
         let e = half * 0.05;
         let n = way([(high(x - e, y) - high(x + e, y)) * s.high, (high(x, y - e) - high(x, y + e)) * s.high, 2. * e]);
-        let dir = way(plus(n, times([b[0] - 0.5, b[1] - 0.5, 0.2 * b[2]], 1.5)));
-        let size = s.high * (0.13 + 0.12 * b[3]) * larger;
+        // Most lie nearly down: a stand of upright ones keeps the sky from itself, and is black in the shade.
+        let dir = way(plus(n, times([b[0] - 0.5, b[1] - 0.5, 0.1 * b[2]], 3.6)));
+        let size = s.high * (0.11 + 0.10 * b[3]) * larger;
         let size = size * (0.45 + 0.55 * z.min(0.4) / 0.4);
         l.leaf([x, y, rise(x, y) - size * 0.3], dir, upright(dir), [size, size * 0.45], 0.2, false, n, [0., 0.05], b[2] as f32, true);
     }
