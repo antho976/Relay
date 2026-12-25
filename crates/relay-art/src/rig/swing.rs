@@ -911,7 +911,7 @@ impl Run {
         let ([a, b], [c, d]) = (places(&self.at), places(&self.wall));
         let [lo, hi] = two(self.floor.unwrap_or(0.));
         vec![a, b, c, d, self.near.iter().flat_map(|x| two(*x)).collect(), self.counts.iter().map(|x| x.len() as u32).collect(), self.counts.iter().flatten().map(|x| x.to_bits()).collect(),
-            vec![self.floor.is_some() as u32, lo, hi, self.looped as u32, self.care as u32, self.gap.to_bits(), self.swings.to_bits()]]
+            vec![self.floor.is_some() as u32, lo, hi, self.looped as u32, self.care as u32, self.gap.to_bits(), self.swings.to_bits(), self.deep as u32]]
     }
 
     fn again(w: &[Vec<u32>], by: Vec<Vec<Xf>>) -> Option<Run> {
@@ -924,10 +924,10 @@ impl Run {
         };
         let mut left = &counts[..];
         let counts = many.iter().map(|n| { let (x, more) = left.split_at_checked(*n as usize)?; left = more; Some(x.iter().map(f).collect()) }).collect::<Option<Vec<Vec<f32>>>>()?;
-        let [has, lo, hi, looped, care, gap, swings] = rest[..] else { return None };
+        let [has, lo, hi, looped, care, gap, swings, deep] = rest[..] else { return None };
         let at = places(a, b)?;
         if at.len() != by.len() { return None }
-        Some(Run { at: Arc::new(at), by, wall: places(c, d)?, near: near.as_chunks::<2>().0.iter().map(|x| two(x[0], x[1])).collect(), counts, floor: (has > 0).then(|| two(lo, hi)), looped: looped > 0, care: care > 0, gap: f(&gap), swings: f(&swings) })
+        Some(Run { at: Arc::new(at), by, wall: places(c, d)?, near: near.as_chunks::<2>().0.iter().map(|x| two(x[0], x[1])).collect(), counts, floor: (has > 0).then(|| two(lo, hi)), looped: looped > 0, care: care > 0, deep: deep > 0, gap: f(&gap), swings: f(&swings) })
     }
 
     fn bytes(&self) -> usize {

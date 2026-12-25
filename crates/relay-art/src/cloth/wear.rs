@@ -438,7 +438,7 @@ pub fn shell(w: &Wear, files: &Files, wall: &Wall, step: f64, gap: f64, seed: u3
     let mut piece = vec![0u8; s.tris.len()];
     for (i, c) in seams.iter().enumerate() {
         // Of a body with no neck, or a cut of one's own, it may lie past what was cut off since: then as the garment is now.
-        let was = (Shell { at: s.at.clone(), tris: s.tris.clone(), rim: s.rim.clone(), tails: s.tails }, piece.clone());
+        let was = (Shell { at: s.at.clone(), tris: s.tris.clone(), rim: s.rim.clone(), tails: s.tails, torn: s.torn }, piece.clone());
         let past = match c.as_ref().map(|c| s.past(c, &mut piece)) {
             Some(Ok((past, _))) => past,
             _ => { (s, piece) = was; let c = s.shoulder(&plan.shoulders[i], plan.shoulders[i].past)?; s.past(&c, &mut piece)?.0 }
