@@ -153,6 +153,14 @@ const KNOTS: usize = 6;
 impl Path {
     /// `over`: which way is up from its line, anywhere along it; what is outward is then toward +x.
     pub fn new(nodes: &[Node], over: V3, ends: [f32; 2]) -> Path {
+        let mut p = Path::laid(nodes, &vec![over; nodes.len()], ends);
+        p.knots.iter_mut().filter(|k| k.out[0] < 0.).for_each(|k| k.out = mul(k.out, -1.));
+        p
+    }
+
+    /// The same where which way is up changes along it, a way for each node: a muscle that winds round a limb. What is outward
+    /// never turns over from one knot to the next, as it would where it goes from left to right: it is as wide to both sides.
+    pub fn laid(nodes: &[Node], over: &[V3], ends: [f32; 2]) -> Path {
         let n = nodes.len();
         let mut far = vec![0f32; n];
         for i in 1..n { far[i] = far[i - 1] + len(sub(nodes[i].at, nodes[i - 1].at)).max(1e-5) }
@@ -179,10 +187,12 @@ impl Path {
         let last = knots.len() - 1;
         for i in 0..=last {
             let along = unit(sub(knots[(i + 1).min(last)].at, knots[i.saturating_sub(1)].at));
+            let k = (i / KNOTS).min(n - 2);
+            let over = relay_mesh::math::lerp(over[k], over[k + 1], (i - k * KNOTS) as f32 / KNOTS as f32);
             let up = unit(sub(over, mul(along, dot(over, along))));
             let out = relay_mesh::math::cross(along, up);
             let k = &mut knots[i];
-            (k.along, k.over, k.out) = (along, up, if out[0] < 0. { mul(out, -1.) } else { out });
+            (k.along, k.over, k.out) = (along, up, out);
         }
         let most = knots.iter().map(|k| k.r.iter().copied().fold(0., f32::max)).fold(0., f32::max).max(ends[0]).max(ends[1]);
         Path { knots, ends, most }
@@ -384,7 +394,7 @@ impl Field {
         let n: [usize; 3] = std::array::from_fn(|k| ((hi[k] + block - lo[k]) / block).ceil() as usize);
         // One is felt as far off as the widest melt of those that come after it by its side: cut off nearer, the skin
         // has a step there.
-        let melts = |p: &Piece| match (&p.what, &p.shape) { (What::Join(k) | What::Take(k), Shape::Lump(_) | Shape::Limb(_)) => *k, _ => 0. };
+        let melts = |p: &Piece| match (&p.what, &p.shape) { (What::Join(k) | What::Take(k), Shape::Lump(_) | Shape::Limb(_) | Shape::Path(_)) => *k, _ => 0. };
         let felt: Vec<(V3, V3)> = pieces.par_iter().enumerate().map(|(i, p)| {
             if melts(p) <= 0. { return (p.lo, p.hi) }
             let more = pieces[i + 1..].iter().map(|q| (melts(q) - melts(p), q)).filter(|(k, q)| *k > 0. && (0..3).all(|x| p.lo[x] < q.hi[x] && p.hi[x] > q.lo[x])).fold(0f32, |a, (k, _)| a.max(k));
