@@ -5,7 +5,7 @@ use relay_art::engine::Engine;
 use relay_art::forge::arms::{arm, Arm, Make, DRESS, TABLES};
 use relay_art::rig::{globals, Figure};
 use relay_art::rig::math::Trs;
-use relay_mesh::math::{len, sub, V3};
+use relay_mesh::math::{cross, dot, len, sub, unit, V3};
 use relay_mesh::Mesh;
 use std::sync::Arc;
 
@@ -183,6 +183,8 @@ fn in_hand(calls: &[(&str, usize)]) {
         let f = figure(&format!("f.human(tris=9000)\nforge.hold(f, forge.{call})"));
         assert_eq!(f.holds.len(), *hands, "{call}");
         for h in &f.holds {
+            // A strap is held in a fist, that is found by no measuring.
+            if call.contains("'kite'") { assert!(h.on.is_none(), "{call}"); continue }
             let on = h.on.as_ref().unwrap_or_else(|| panic!("{call}: a hand holds nothing"));
             assert!(on.name.starts_with("grip_"), "{call}: it holds {}", on.name);
             for (i, d) in on.grip.off.iter().enumerate().take(4) { if let Some([off, deep]) = d { assert!(*off < 0.004 && *deep < 0.005, "{call}: digit {i} is {off} off, {deep} in") } }
@@ -209,6 +211,40 @@ fn an_armoured_hand_closes_on_the_weapon() {
             // The little finger is judged on a finer figure than this.
             for (i, d) in on.grip.off.iter().enumerate().take(4) { if let Some([off, _]) = d { assert!(*off < 0.006, "{call}: digit {i} is {off} off") } }
         }
+    }
+}
+
+/// A shield on straps lies along the arm that has it, bare or in plates: none of the arm comes through the boards when the
+/// elbow is bent.
+#[test]
+fn a_strapped_shield_lies_along_the_arm() {
+    for (kind, plates) in [("kite", false), ("kite", true), ("heater", false), ("heater", true)] {
+        let wear = if plates { "f.armor('full', 'Steel')\n" } else { "" };
+        let f = figure(&format!("f.human(tris=9000)\n{wear}forge.hold(f, forge.shield('{kind}'), mats={{'Strap': 'Hung'}})\nf.clip('Hold', seconds=1).key(0, 'lowerarm_l', rot=(-85, -4, -80))"));
+        let at = f.posed(&f.clips[0].frames[0], &[]);
+        let m = &f.mesh;
+        let mat = m.u32s("mat").unwrap();
+        let is = |t: usize, n: &str| f.mats[mat[t] as usize] == n;
+        // The boards, as their front is seen from before.
+        let boards: Vec<[V3; 4]> = (0..m.faces()).filter(|t| is(*t, "Face")).filter_map(|t| {
+            let [a, b, c] = [0, 1, 2].map(|k| at[m.face_verts(t)[k] as usize]);
+            let n = cross(sub(b, a), sub(c, a));
+            (len(n) > 1e-9).then(|| [a, b, c, unit(n)])
+        }).collect();
+        assert!(boards.len() > 500, "{kind}");
+        let mut worst = (0f32, [0f32; 3]);
+        for t in (0..m.faces()).filter(|t| !["Face", "Back", "Hung", "Iron"].iter().any(|n| is(*t, n))) {
+            for v in m.face_verts(t) {
+                let p = at[*v as usize];
+                for [a, b, c, n] in &boards {
+                    let d = dot(sub(p, *a), *n);
+                    if d < worst.0 || d > 0.05 || len(sub(p, *a)) > 0.08 { continue }
+                    let inside = [(a, b), (b, c), (c, a)].iter().all(|(q, r)| dot(cross(sub(**r, **q), sub(p, **q)), *n) >= 0.);
+                    if inside { worst = (d, p) }
+                }
+            }
+        }
+        assert!(worst.0 < 0.001, "{kind}, plates {plates}: {} m through the boards at {:?}", worst.0, worst.1);
     }
 }
 

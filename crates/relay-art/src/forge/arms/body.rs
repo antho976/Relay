@@ -353,11 +353,17 @@ pub struct Plate<'a> {
 }
 
 impl Plate<'_> {
-    pub fn draw(&self, o: &mut Body, to: &dyn Fn(V3) -> V3) {
+    pub fn draw(&self, o: &mut Body, to: &dyn Fn(V3) -> V3) { self.lay(o, false, to) }
+
+    /// The same laid out along its own length, so that what it is brushed with goes round its bends with it.
+    pub fn bent(&self, o: &mut Body, to: &dyn Fn(V3) -> V3) { self.lay(o, true, to) }
+
+    fn lay(&self, o: &mut Body, bent: bool, to: &dyn Fn(V3) -> V3) {
         let long = |v: f32| -> f32 { let p: Vec<V2> = (0..=16).map(|i| (self.at)(i as f32 / 16., v)).collect(); p.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum() };
         let high = |u: f32| -> f32 { let p: Vec<V2> = (0..=16).map(|i| (self.at)(u, i as f32 / 16.)).collect(); p.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum() };
         // A share of the way, by which side's bevel it is in.
-        let share = |s: &Option<Side>, l: f32| s.map_or(0., |s| (s.wide / l.max(1e-6)).min(0.46));
+        // Where it is narrow a bevel gives way little by little: a line with no corner in it from its root to its point.
+        let share = |s: &Option<Side>, l: f32| s.map_or(0., |s| { let r = s.wide / l.max(1e-6); r / (1. + (r / 0.47).powi(4)).powf(0.25) });
         // Stations: (segment, share within it).
         let line = |body: &[f32], a: bool, b: bool| -> Vec<Vec<(u8, f32)>> {
             let mut l = Vec::new();
@@ -379,7 +385,7 @@ impl Plate<'_> {
             for (k, side) in self.sides.iter().enumerate() {
                 let Some(side) = side else { continue };
                 let (l, d) = match k { 0 => (l, u * l), 1 => (l, (1. - u) * l), 2 => (h, v * h), _ => (h, (1. - v) * h) };
-                let w = side.wide.min(l * 0.46).max(1e-7);
+                let w = (share(&Some(*side), l) * l).max(1e-7);
                 let left = if side.left < 0. { (full - side.wide).max(full * 0.4) } else { side.left.min(full) };
                 t = t.min(mix(left, full, (d / w).clamp(0., 1.)));
             }
@@ -410,7 +416,7 @@ impl Plate<'_> {
                         let turn = |v: V3| sub(to(v), to([0.; 3]));
                         let o = if keen { &mut **o.keen.get_or_insert_default() } else { &mut *o };
                         let real = |(p, t): (V2, f32)| to([p[0], side * t, p[1]]);
-                        let mut lay = |rows: Vec<Vec<V3>>, fits: bool| o.patch(&rows, false, kind, if fits { Lay::Panel(turn(x), turn(up)) } else { Lay::Flat(turn(x), turn(up)) }, &|_| look);
+                        let mut lay = |rows: Vec<Vec<V3>>, fits: bool| o.patch(&rows, false, kind, if fits { Lay::Panel(turn(x), turn(up)) } else if bent { Lay::Strip } else { Lay::Flat(turn(x), turn(up)) }, &|_| look);
                         if *fits && self.leaf > 0. {
                             // The ends of its band are its points, and its rows there the neighbours' own.
                             let ends = [su[*a].1, su[*b].1];

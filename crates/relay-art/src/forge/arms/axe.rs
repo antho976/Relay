@@ -122,7 +122,7 @@ fn make(a: &Arm, o: &mut Make) {
             return if poll == "hammer" { full * mix(1., 0.94, ease(s / 0.5)) } else { (full * (1. - s * s).max(0.).powf(0.5)).max(0.0012) };
         }
         let q = ((x - rx * 0.3) / (reach - rx * 0.3)).clamp(0., 1.);
-        let cheek = if wedge { mix(full * 0.90, thin, q.powf(0.80)) } else { mix(ry * 0.62 + 0.0022, thin, 1. - (1. - q).powf(3.2)) };
+        let cheek = if wedge { mix(full * 0.92, thin, q.powf(0.56)) } else { mix(ry * 0.62 + 0.0022, thin, 1. - (1. - q).powf(3.2)) };
         let k = (x / (x0 * if wedge { 2.0 } else { 1.52 })).clamp(0., 1.);
         cheek + (full - cheek).max(0.) * (1. + (PI * k).cos()) / 2.
     };
@@ -160,7 +160,10 @@ fn make(a: &Arm, o: &mut Make) {
                 let m = o.of("Blade");
                 // On the head itself, whatever of the haft comes through it inside.
                 let z = (at + e * if double { 1.18 } else { 1.0 }).min(high - 0.002);
-                m.turned([c0, 0., z], [0., 0., 1.], [1., 0., 0.], &super::body::smooth(&[[rx * 1.16, -0.005], [rx * 1.24, -0.001], [rx * 1.20, 0.004], [rx * 0.98, 0.0075], [rx * 0.76, 0.0110], [rx * 0.60, 0.0125]], 3), n, h.ry / h.rx, Kind::Angle);
+                // A square shoulder forged on the socket, and the point out of the middle of it.
+                let rows = [(-0.008f32, 1.02f32), (0.0040, 1.02), (0.0056, 0.96), (0.0062, 0.80), (0.0105, 0.68)];
+                let l: Vec<V3> = rows.iter().map(|r| [c0, 0., z + r.0]).collect();
+                m.sweep(&l, [1., 0., 0.], &|k| { let x = rows[0].0 + k * (rows[4].0 - rows[0].0); let s = rows.iter().min_by(|a, b| (a.0 - x).abs().total_cmp(&(b.0 - x).abs())).map_or(1., |r| r.1); super::body::boxed(rx * 1.06 * s, ry * 1.10 * s, rx * 0.16) }, Kind::Angle, true);
                 spike(m, &super::body::line([c0, 0., z + 0.010], [c0, 0., z + 0.010 + edge * 0.44], 10), [1., 0., 0.], [rx * 0.62, ry * 0.66], 0.25);
             }
             "cap" => o.of(trim).turned([c0, 0., high - 0.001], [0., 0., 1.], [1., 0., 0.], &[[rx * 1.10, -0.004], [rx * 1.16, 0.001], [rx * 1.02, 0.006], [rx * 0.55, 0.012], [0., 0.014]], n, h.ry / h.rx, Kind::Angle),

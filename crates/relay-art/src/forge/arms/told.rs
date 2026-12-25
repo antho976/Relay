@@ -24,7 +24,8 @@ forge.arrow(kind)     bodkin broadhead barbed blunt fire bolt   long thick vane 
 forge.crossbow(kind)  hunting heavy (a windlass) hand   long span (tip to tip) cocked=1|0   bolt= bolt none   prod= steel wood
 forge.staff(kind)     gnarled crook orb crystal crescent quarter   long thick stone (its radius)   haft= wrap=
 forge.shield(kind)    round heater kite tower buckler   wide tall bow (how far its edge lies behind) thick boss   face= wood steel   rim= iron leather none
-                      its middle at the origin, its face to -Y, straps or a bar behind
+                      its middle at the origin, its face to -Y, a bar behind or straps; arm= is half the breadth of the arm those go round (bare .033, in
+                      plates .047), and hold() finds it by itself
 Materials, those it has any of: Blade (forged) Edge (ground bright) Steel Iron Wood Grip Brass Wire Thread String Feather Horn Gem Cloth Block (wood whose grain goes its
 own way: a mallet's head, a wooden prod); a shield: Face Back Wood Strap.
 
