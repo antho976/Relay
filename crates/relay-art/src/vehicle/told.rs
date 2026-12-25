@@ -10,7 +10,7 @@ f.vehicle(kind, state="clean", color=None, second=None, seed=1, tris=None, textu
   color: its paint; second: stripes, box, underwater body. seed: how it was wrecked, where the dirt lies
   tris: about how many triangles, 4000 to 400000 (55000 to 180000 unless said)
   texture: its pictures' size, or False for plain colours. f.texture(...) or material(...) after it say something else
-  clips=False leaves the ready clips out; a wreck has none. f.done(lods=[.5, .2, .06]) is what it does by itself
+  clips=False leaves the ready clips out; a wreck has none. f.done(lods=[.5, .25, .12]) is what it does by itself
 a.add(forge.vehicle("car", state="wrecked"))   the same standing still in an Asset, then a.done(collide="hull")
 It faces -y, stands on z = 0, its left is +x, in metres. All its names, bones and points: art_query(recipe, {"figure": "SK_Car"}).
 Bones, *_l and *_r for left and right:

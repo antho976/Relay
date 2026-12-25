@@ -615,7 +615,8 @@ pickup, truck, motorbike, armoured carrier, rowing boat, sailing ship, hovercraf
 
 - **Bodywork** (`shell.rs`). A body is one smooth surface (a cubic B-spline over a grid of points) unrolled to metres. Doors, bonnet, wings and glass
   are outlines on it, cut out with a gap of a few millimetres between them and a rim that is rolled in, so a panel line is geometry and catches light.
-  Every point keeps the surface's own way out, not its triangles', so a reflection runs over a gap unbroken.
+  Every point keeps the surface's own way out, not its triangles', so a reflection runs over a gap unbroken. The rim hangs under the
+  sheet on points of its own, so that a sparser version never pulls the sheet over its edge.
 - **What moves** (`rig.rs`). Each part that moves is on a bone that stands where it turns, and hangs on nothing else: `wheel_*` rolls on `hub_*`,
   which steers and springs. A ram, damper or cable is two bones, `ram_<what it moves>_*` on the body and `rod_*` on what moves, and a clip aims
   each at the other (`Clips::rams`), so nothing comes apart. Points (`seat_1_l`, `hand_l`, `muzzle`, `waterline`) are sockets for a driver, an effect, a sea.
@@ -627,9 +628,10 @@ pickup, truck, motorbike, armoured carrier, rowing boat, sailing ship, hovercraf
   built behind all that opens.
 - **Clips** (`moves.rs`): `drive`, `suspension`, `steer`, and one for all that opens. They are ordinary clips; `f.clip()` adds more, and a game may turn the bones itself.
 - **Paint** is a texture like any other (`f.texture()` after it replaces it), with a clear coat on what shines. Clean paint is `Paint`, any other `OldPaint`,
-  because a coat holds for a material wherever it is used. `texture=False` leaves plain colours, for a quick look.
+  because a coat holds for a material wherever it is used. The painted sheets, bright metal, tyres (or a ship's
+  timber and sails) and the rest each have a set of pictures: thousands of small pieces in one set would leave each no pixels. `texture=False` leaves plain colours, for a quick look.
 - **For a game.** 55,000 to 180,000 triangles by itself and `tris=` for any other number: points are then set wider everywhere, no part goes missing.
-  Sparser versions at a half, a fifth and a sixteenth. Collision is one convex body a bone, as for any figure, or `collide="hull"` for a parked one.
+  Sparser versions at a half, a quarter and an eighth. Collision is one convex body a bone, as for any figure, or `collide="hull"` for a parked one.
 
 ## Furniture and rooms
 

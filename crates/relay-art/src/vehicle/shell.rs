@@ -392,10 +392,11 @@ impl Shell {
         let turn = |t: [u32; 3]| if l.flip { [t[0], t[2], t[1]] } else { t };
         for t in &tris { self.tri(turn(*t).map(|v| v + first), true) }
         if l.deep <= 0. { return }
-        let mut k = 0;
         for r in rims(&loops) {
             let n = r.len() as u32;
-            let mut last: Vec<u32> = (0..n).map(|i| first + k + i).collect();
+            // The rim hangs a hair under the sheet on points of its own: were it sewn on, a sparser version would pull the
+            // sheet's triangles over the edge, and they would shine as the rim does.
+            let mut last: Vec<u32> = r.iter().map(|(p, w, _)| { let w = mul(*w, up); self.own(mad(*p, w, -2e-5), w) }).collect();
             let mut ring = |me: &mut Shell, make: Rolled| {
                 let next: Vec<u32> = r.iter().map(|x| { let (p, n) = make(x); me.own(p, n) }).collect();
                 for i in 0..n as usize { let j = (i + 1) % n as usize; let q = [last[i], next[i], next[j], last[j]]; me.quad(if l.flip { [q[0], q[3], q[2], q[1]] } else { q }, true) }
@@ -406,7 +407,6 @@ impl Shell {
                 ring(self, &|(p, w, o)| { let w = mul(*w, up); (mad(mad(*p, *o, l.r * sn), w, -l.r * (1. - c)), unit(add(mul(w, c), mul(unit(*o), sn)))) });
             } }
             ring(self, &|(p, w, o)| { let w = mul(*w, up); (mad(mad(*p, *o, l.r), w, -l.r - l.deep), unit(*o)) });
-            k += n;
         }
         if l.back {
             let first = self.p.len() as u32;
@@ -529,14 +529,21 @@ impl Shell {
         self.loft(&rings, true, [false; 2]);
         let l = if c > 0. { &thin } else { &o };
         let tris = relay_mesh::tri::polygon(l, &[]);
-        let top = first + ((rings.len() - 1) * n) as u32;
+        let mut top = first + ((rings.len() - 1) * n) as u32;
+        let mut foot = first;
+        // Large ones lie loose on their edges, as a panel does on its rim.
+        if c > 0. && area(l).abs() > 0.02 {
+            foot = self.p.len() as u32;
+            for (z, up) in [(z0 + 2e-5, -1.), (z1 - 2e-5, 1.)] { for q in l { self.own(f.of([q[0], q[1], z]), mul(f.z, up)); } }
+            top = foot + n as u32;
+        }
         for t in tris {
             let [a, b, d] = t.map(|v| l[v as usize]);
             let two = (b[0] - a[0]) * (d[1] - a[1]) - (b[1] - a[1]) * (d[0] - a[0]);
             if two.abs() < 1e-14 { continue }
             let t = if two < 0. { [t[0], t[2], t[1]] } else { t };
             self.tri(t.map(|v| v + top), false);
-            self.tri([t[0], t[2], t[1]].map(|v| v + first), false);
+            self.tri([t[0], t[2], t[1]].map(|v| v + foot), false);
         }
     }
     /// A plate with holes through it, in a frame's plane, its rims rolled.

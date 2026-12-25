@@ -160,6 +160,34 @@ fn rams_reach_what_they_push() {
     assert!(met >= 18, "{met} rams");
 }
 
+/// What opens lies over an opening: straight in behind the middle of a door, lid, hatch or ramp there is room.
+#[test]
+fn what_opens_is_open_behind() {
+    let mut seen = 0;
+    for (kind, ..) in KINDS {
+        let v = vehicle::built(&spec(kind, false, 1, vehicle::usual(kind)));
+        let lids = ["door_", "hatch_", "port_", "cargo_door_", "cabin_door_", "fore_door_", "canopy", "ramp"];
+        for lid in v.bones.iter().map(|b| b.name.as_str()).filter(|n| lids.iter().any(|l| n.starts_with(l))) {
+            let own: Vec<[f64; 3]> = v.parts.iter().filter(|p| p.0 == lid).flat_map(|p| p.2.t.iter().flatten().map(|i| p.2.p[*i as usize])).collect();
+            let (lo, hi) = own.iter().fold(([f64::MAX; 3], [f64::MIN; 3]), |(l, h), p| ([0, 1, 2].map(|k| l[k].min(p[k])), [0, 1, 2].map(|k| h[k].max(p[k]))));
+            let mid = [0, 1, 2].map(|k| (lo[k] + hi[k]) / 2.);
+            // In is the way it is thinnest, towards the middle of the whole; down for what lies on top.
+            let k = (0..3).min_by(|a, b| (hi[*a] - lo[*a]).total_cmp(&(hi[*b] - lo[*b]))).unwrap();
+            let way = if k == 2 || lid.starts_with("cabin") { 1. } else { mid[k].signum() } * if lid.starts_with("cabin") { 1. } else { -1. };
+            let way = if lid.starts_with("fore") { -1. } else { way };
+            let (a, b) = ((k + 1) % 3, (k + 2) % 3);
+            let near = v.parts.iter().filter(|p| p.0 != lid && !p.0.starts_with("ram_") && !p.0.starts_with("rod_")).flat_map(|p| p.2.t.iter().map(|t| t.map(|i| p.2.p[i as usize]))).filter_map(|[p, q, r]| {
+                let d = (q[a] - p[a]) * (r[b] - p[b]) - (q[b] - p[b]) * (r[a] - p[a]);
+                let (u, w) = (((mid[a] - p[a]) * (r[b] - p[b]) - (mid[b] - p[b]) * (r[a] - p[a])) / d, ((q[a] - p[a]) * (mid[b] - p[b]) - (q[b] - p[b]) * (mid[a] - p[a])) / d);
+                (u >= 0. && w >= 0. && u + w <= 1.).then(|| (p[k] + u * (q[k] - p[k]) + w * (r[k] - p[k]) - mid[k]) * way).filter(|d| *d > 0.)
+            }).fold(f64::MAX, f64::min);
+            assert!(near > 0.05, "{kind}: {near} m behind {lid} it is shut");
+            seen += 1;
+        }
+    }
+    assert!(seen > 35, "{seen} lids");
+}
+
 /// Pressed down on its springs, a car's wheels stay where they stand.
 #[test]
 fn springs_leave_the_wheels_on_the_ground() {

@@ -113,7 +113,7 @@ pub fn clips(rig: &Rig, kind: &str, span: Span) -> Vec<ClipRecipe> {
             k.clip("aim", 4., true);
             k.turn("turret", &[(0., 0.), (1.2, 48.), (2., 48.), (3.2, -35.), (4., 0.)], Ease::Smooth);
             k.turn("gun", &[(0., 0.), (1.2, -14.), (2., -14.), (3.2, 6.), (4., 0.)], Ease::Smooth);
-            k.opens("open_hatches", 1.6, &[("hatch_commander", 112.), ("hatch_driver", 112.), ("hatch_front", 112.), ("hatch_rear_l", 104.), ("hatch_rear_r", 104.)]);
+            k.opens("open_hatches", 1.6, &[("hatch_commander", -112.), ("hatch_driver", -112.), ("hatch_front", -112.), ("hatch_rear_l", 104.), ("hatch_rear_r", -104.)]);
             k.opens("lower_ramp", 2.6, &[("ramp", -135.)]);
         }
         "motorbike" => {
@@ -178,8 +178,8 @@ pub fn clips(rig: &Rig, kind: &str, span: Span) -> Vec<ClipRecipe> {
         "spaceship" => {
             k.opens("open_canopy", 1.8, &[("canopy", -58.)]);
             k.clip("raise_gear", 2.2, false);
-            for n in ["gear_l", "gear_r"] { k.turn(n, &[(0., 0.), (1.7, 88.)], Ease::Smooth) }
-            k.turn("gear_front", &[(0., 0.), (1.6, 88.)], Ease::Smooth);
+            // Each leg folds back and is drawn up, so that its foot lies inside the skin.
+            for n in ["gear_l", "gear_r", "gear_front"] { k.rock(n, &[(0., [0.; 3], [0.; 3]), (1.2, [80., 0., 0.], [0., 0., 0.14]), (1.6, [90., 0., 0.], [0., 0., 0.34])]) }
             for (n, d) in [("gear_door_l", 107.), ("gear_door_r", 107.), ("gear_front_door", 107.)] { k.turn(n, &[(0., 0.), (1.5, 0.), (2.2, d)], Ease::Smooth) }
             k.clip("steer", 4., true);
             for (n, a, c) in [("flap_l", 18., 14.), ("flap_r", -18., 14.)] { k.turn(n, &[(0., 0.), (0.8, a), (1.6, 0.), (2.4, c), (3.2, -c), (4., 0.)], Ease::Smooth) }
