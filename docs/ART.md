@@ -223,7 +223,8 @@ asks. The two-legged templates carry the names of Unreal's mannequin.
 
 - **People ready made.** `human()` gives skeleton and skin in one call: ten kinds (human, child, elf,
   dwarf, goblin, giant, orc, ogre, troll, toon; the three brutes have a skull, a stoop, arms and a hide of their own,
-  gums and a tongue that fills the maw, and great hands that hang half closed, `human/brute.rs`), sliders for frame, muscle, weight, age and 27 parts of the face, `hair()`
+  gums and a tongue that fills the maw, great hands that hang half closed, `human/brute.rs`, and a body laid muscle by muscle over its bones on a back that `hunch=`
+  bends, 0 to 1, `human/sinew.rs`), sliders for frame, muscle, weight, age and 27 parts of the face, `hair()`
   and `face("blink")`. The shape is a field of muscles, bones and creases (`human/field.rs`), meshed as
   the left half, evened to triangles sized by what they are for (fine at eyes, lips and fingers), cut
   open at the eye and the mouth and mirrored, so the two sides are the same to the bit. Eyes, teeth,

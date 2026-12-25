@@ -429,6 +429,19 @@ pub fn shell(w: &Wear, files: &Files, wall: &Wall, step: f64, gap: f64, seed: u3
         match c.name {
             SHOULDER => { let c = Ring { name: "cuff", ..s.shoulder(c, c.past)? }; s.cut(&c)? }
             NECK => { let c = s.neck(c, w.neck, wall, plan.broad, ease)?; s.cut(&c)? }
+            // A slit between two rags may close on itself where the shell's points happen to lie badly for it: other rags then.
+            "hem" | "cuff" if s.torn.0 > 0. => {
+                let was = (s.at.clone(), s.tris.clone(), s.rim.clone());
+                let mut done = s.cut(c);
+                for k in 1..8 {
+                    if done.is_ok() { break }
+                    (s.at, s.tris, s.rim) = was.clone();
+                    s.torn.1 = seed.wrapping_add(k * 7919);
+                    done = s.cut(c);
+                }
+                s.torn.1 = seed;
+                done?
+            }
             _ => s.cut(c)?,
         }
     }
