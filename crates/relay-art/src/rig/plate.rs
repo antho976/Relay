@@ -524,7 +524,7 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
             let way = unit(sub(axis.ray(face, 0., (t + wing).min(span[1])).0, axis.ray(face, 0., (t - wing).max(span[0])).0));
             let u = sub(at, o);
             let u = sub(u, mul(way, dot(u, way)));
-            if neck > len(u) * 0.85 || dot(d, unit(u)) * (r + far) < len(u) - 0.015 { continue }
+            if neck > len(u) * 0.6 || dot(d, unit(u)) * (r + far) < len(u) - 0.015 { continue }
             edges.ends[1][i] = edges.ends[1][i].min(t - wing);
             break;
         }
