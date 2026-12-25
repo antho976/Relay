@@ -439,7 +439,17 @@ pub fn body(r: &HumanRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
         Layer { color: Some(Paint::Ramp(n(Kind::Fbm, 0.006, 61), vec![ivory.map(|x| x * 0.82), ivory])), rough: Some(Field::Num(0.24)), metal: Some(Field::Num(0.)), height: Some(is(FaceIs::Teeth).step(0., 0.35) * 4e-4), ..Default::default() },
         Layer { color: one([0.30, 0.18, 0.13]), multiply: true, mask: Some(is(FaceIs::Teeth).step(0.16, 0.) * 0.85), ..Default::default() },
     ];
-    let wet = vec![Layer { color: Some(Paint::Ramp(n(Kind::Fbm, 0.008, 62), if brute { vec![h("#4a2220"), h("#7d4a40")] } else { vec![h("#5a1f1f"), h("#8a3a36")] })), rough: Some(Field::Num(0.28)), metal: Some(Field::Num(0.)), height: Some(n(Kind::Fbm, 0.003, 63) * 2e-4), ..Default::default() }];
+    // Nobody brushes a brute's: horn yellow, brown toward the gum, stained in streaks.
+    let teeth = if brute {
+        let old = h("#a08a5c");
+        let high = Field::Axis(2);
+        let (mid, tall) = (f.mouth[1][2] as f64, 0.62 * cm);
+        vec![
+            Layer { color: Some(Paint::Ramp(n(Kind::Fbm, 0.005 * coarse, 61) * 0.7 + n(Kind::Fbm, 0.0016 * coarse, 65) * 0.3, vec![old.map(|x| x * 0.42), old, to(old, h("#d8cba4"), 0.5)])), rough: Some(n(Kind::Fbm, 0.004 * coarse, 66) * 0.25 + Field::Num(0.22)), metal: Some(Field::Num(0.)), height: Some(n(Kind::Fbm, 0.003 * coarse, 67) * 5e-4), ..Default::default() },
+            Layer { color: one([0.30, 0.17, 0.09]), multiply: true, mask: Some((high.clone().step(mid + 0.15 * tall, mid + 0.75 * tall) + high.step(mid - 0.55 * tall, mid - 1.1 * tall)) * 0.85), ..Default::default() },
+        ]
+    } else { teeth };
+    let wet = vec![Layer { color: Some(Paint::Ramp(n(Kind::Fbm, 0.008, 62), if brute { vec![h("#4d322c"), h("#86625a"), h("#9a786c")] } else { vec![h("#5a1f1f"), h("#8a3a36")] })), rough: Some(Field::Num(0.28)), metal: Some(Field::Num(0.)), height: Some(n(Kind::Fbm, 0.003, 63) * 2e-4), ..Default::default() }];
     let wet = if caged { let mut wet = wet; wet.push(Layer { color: one(if red { [0.72, 0.38, 0.35] } else { blood }), rough: Some(Field::Num(0.18)), mask: Some(near(both(f.eye), 2.2 * cm).step(0., 0.02)), ..Default::default() }); wet } else { wet };
     // Each lock is a part of its own, so its strands run the way it lies.
     let strands = |size: f64, s: u32| Field::Noise(Pattern { stretch: [36., 1., 1.], octaves: 2, seed: k.seed + s, ..Pattern::new(Kind::Fibres, size) });

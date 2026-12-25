@@ -357,7 +357,10 @@ impl Body<'_> {
             "neck" => {
                 let c = self.face.cm;
                 let up = sub(j("head"), neck);
-                self.bar(add(neck, v(0.022, 0.018, -0.01)), add(neck, add(mul(up, 0.75), v(0.024, 0.020, 0.))), (0.056 + 0.022 * g) * s, (0.048 + 0.018 * g) * s, 0.05, if super::cast::caged(h) { Part::Trunk } else { Part::Head });
+                // A brute's jaw lies on its neck already: there it is laid behind, or its throat would stand out past the jaw as a collar.
+                let brute = super::brute::of(&h.kind).is_some();
+                let (back, g) = if brute { (0.040, 0.45 * g) } else { (0., g) };
+                self.bar(add(neck, v(0.022, 0.018 + back, -0.01)), add(neck, add(mul(up, 0.75), v(0.024, 0.020 + back, 0.))), (0.056 + 0.022 * g) * s, (0.048 + 0.018 * g) * s, 0.05, if super::cast::caged(h) { Part::Trunk } else { Part::Head });
                 if fold <= 0. || super::cast::caged(h) { return }
                 // Rolls at the nape, up under the skull.
                 let n = f.folds.unwrap_or(2).clamp(1, 4);
@@ -514,7 +517,7 @@ fn said(h: &HumanRecipe) -> Vec<Fat> {
 pub fn heavy(h: &HumanRecipe) -> super::chins::Heavy {
     let mut all = said(h);
     let mut of = |n: &str| all.iter().position(|f| f.at == n).map(|i| all.swap_remove(i));
-    super::chins::Heavy { chins: of("chins"), neck: of("neck"), jowls: of("jowls"), brow: of("brow") }
+    super::chins::Heavy { chins: of("chins"), neck: of("neck"), jowls: of("jowls"), brow: of("brow"), short: super::brute::of(&h.kind).is_some() }
 }
 
 /// The pieces of a body with its flesh laid on.

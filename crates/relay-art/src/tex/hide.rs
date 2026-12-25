@@ -452,7 +452,7 @@ pub fn body(r: &BeastRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
         // A wolf's cape lies on its back and shoulders alone and is even; it thins out down the ruff and the haunch.
         let cape = kind == "wolf";
         let [from, full, clouds] = if cape { [0.10, 1.05, 0.22] } else { [-0.05, 0.75, 0.45] };
-        let much = over.clone().step(from, full) * is(HideIs::Head).step(0.95, 0.35) * is(HideIs::Down).step(if cape { 0.05 } else { -0.35 }, if cape { -0.95 } else { -0.8 }) * (n(Kind::Fbm, 0.07 * size, 3).step(0.2, 0.7) * clouds + num(1. - clouds)) * c.saddle.abs();
+        let much = over.clone().step(from, full) * if cape { is(HideIs::Head).step(0.62, 0.05) } else { is(HideIs::Head).step(0.95, 0.35) } * is(HideIs::Down).step(if cape { 0.05 } else { -0.35 }, if cape { -0.95 } else { -0.8 }) * (n(Kind::Fbm, 0.07 * size, 3).step(0.2, 0.7) * clouds + num(1. - clouds)) * c.saddle.abs();
         // So many of them are dark at a place, in a picture of any size; which ones is seen where a pixel is as fine as a hair,
         // and where it is not they are that share of dark: a threshold on hairs it cannot show would leave hard blotches.
         let share = ((n(Kind::Fbm, 0.030 * size, 5) - num(0.5)) * if cape { 0.16 } else { 0.35 } + much.clone() * 1.75 - num(0.80)).step(-0.55, 0.95);
@@ -530,12 +530,13 @@ pub fn body(r: &BeastRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
     };
     // Pale hair fills an ear from its edge in, and thins out over the skin at its bottom; round the edge itself it is dark.
     let ear = is(HideIs::Ear);
+    let filled = ear.clone().step(0.03, 0.20) * 0.85;
     // A cat's is pale nearly to its bottom, under long thin hair.
     let catty = matches!(kind, "cat" | "lion");
     let mut ears = Vec::new();
     ears.push(plate(one(to(c.cheek, c.face, if kind == "bear" { 0.7 } else { 0.25 })), ear.clone().step(if catty { 0.30 } else if kind == "wolf" { 0.22 } else { 0.56 }, if catty { 0.62 } else if kind == "wolf" { 0.52 } else { 0.78 }) * if catty { 0.92 } else { 0.80 }));
     ears.push(plate(Some(Paint::Ramp(n(Kind::Fbm, 0.02 * size, 31), vec![to(c.cheek, h("#7c5146"), 0.55), to(c.cheek, h("#4a302a"), 0.6)])), ear.clone().step(if catty { 0.92 } else { 0.80 }, 1.0) * n(Kind::Fbm, 0.012 * size, 35).step(0.25, 0.65) * if kind == "bear" { 0.3 } else { 0.55 }));
-    if pawed { ears.push(plate(one(dark(c.face, 0.36)), ear.clone().step(0.02, 0.14) * ear.step(0.80, 0.54) * if catty { 0.30 } else if kind == "wolf" { 0.38 } else { 0.72 })) }
+    if pawed { ears.push(plate(one(dark(c.face, 0.36)), ear.clone().step(0.02, 0.14) * ear.step(0.80, 0.54) * if catty { 0.30 } else if kind == "wolf" { 0.20 } else { 0.72 })) }
     let mut skin = zones.clone();
     let mut head = [&zones[..], &ears[..]].concat();
     if scaled {
@@ -566,7 +567,7 @@ pub fn body(r: &BeastRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
     let rim = if matches!(kind, "cat" | "lion") { h("#1d1716") } else { leather };
     if scaled { head = skin.clone() }
     head.push(Layer { color: one(leather), rough: Some(num(0.34)), height: Some(Field::noise(Kind::Cracks, 0.0026 * size.min(1.4), k.seed + 32).step(0., 0.4) * (0.00026 * size.min(1.4))), mask: Some(is(HideIs::Nose)), fill: 1., ..Default::default() });
-    head.push(Layer { color: one(to(rim, c.face, if scaled { 0.4 } else { 0.05 })), rough: Some(num(0.40)), mask: Some((is(HideIs::Lips) + (n(Kind::Fbm, 0.005 * size, 36) - num(0.5)) * 0.8).step(0.40, 0.80) * 0.92), fill: 0.6, ..Default::default() });
+    head.push(Layer { color: one(to(rim, c.face, if scaled { 0.4 } else { 0.05 })), rough: Some(num(0.33)), height: Some(n(Kind::Cells, 0.0045 * size, 37) * (0.0007 * size.min(1.4))), mask: Some((is(HideIs::Lips) + (n(Kind::Fbm, 0.005 * size, 36) - num(0.5)) * 0.8).step(0.40, 0.80) * 0.92), fill: 0.6, ..Default::default() });
     let ball = of.hide.head.ball() as f64 * size;
     head.push(Layer { color: one(dark(rim, 0.8)), rough: Some(num(0.32)), mask: Some(is(HideIs::Lid).step(ball * if matches!(kind, "cat" | "lion") { 0.20 } else { 0.28 }, ball * 0.06)), ..Default::default() });
     skin.push(Layer { color: Some(Paint::Ramp(n(Kind::Fbm, 0.006 * size, 33), vec![h("#1d1917"), h("#3a302b")])), rough: Some(num(0.7)), height: Some(Field::noise(Kind::Cells, 0.004 * size, k.seed + 34) * (0.0007 * size)), mask: Some(is(HideIs::Pad)), fill: 1., ..Default::default() });
@@ -584,11 +585,13 @@ pub fn body(r: &BeastRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
     // ---- what is hard, and the mouth
     let ivory = h("#ebe2cb");
     let teeth = vec![
-        Layer { color: Some(Paint::Ramp(n(Kind::Fbm, 0.012 * size, 61), vec![dark(ivory, 0.80), ivory])), rough: Some(num(0.26)), metal: Some(num(0.)), height: Some(num(0.)), ..Default::default() },
+        Layer { color: Some(Paint::Ramp(n(Kind::Fbm, 0.012 * size, 61), vec![dark(ivory, 0.62), dark(ivory, 0.86), ivory])), rough: Some(num(0.26)), metal: Some(num(0.)), height: Some(num(0.)), ..Default::default() },
         Layer { color: one([0.62, 0.47, 0.32]), multiply: true, mask: Some(Field::Cavity(0.012 * size) * 0.75), ..Default::default() },
     ];
-    let wet = if matches!(kind, "wolf" | "bear" | "dragon" | "wyvern" | "raptor" | "dog" | "cat" | "lion" | "boar") { [h("#4a2326"), h("#8a4744"), h("#a85f58")] } else { [h("#7a3c3a"), h("#a86560"), h("#b87a72")] };
-    let mouth = vec![Layer { color: Some(Paint::Ramp(n(Kind::Fbm, 0.022 * size, 62), wet.to_vec())), rough: Some(num(0.26)), metal: Some(num(0.)), height: Some(n(Kind::Cells, 0.0035 * size, 63) * (3e-4 * size)), ..Default::default() },
+    let wet = if matches!(kind, "wolf" | "bear" | "dragon" | "wyvern" | "raptor" | "dog" | "cat" | "lion" | "boar") { [h("#74443f"), h("#b07c74"), h("#c99d93")] } else { [h("#7a3c3a"), h("#a86560"), h("#b87a72")] };
+    let mouth = vec![Layer { color: Some(Paint::Ramp(n(Kind::Fbm, 0.022 * size, 62), wet.to_vec())), rough: Some(num(0.26)), metal: Some(num(0.)), height: Some(n(Kind::Cells, 0.0035 * size, 63) * (3e-4 * size) + n(Kind::Fbm, 0.012 * size, 64) * (9e-4 * size)), ..Default::default() },
+        // Black patches in the pink, as nearly every hunting beast has them.
+        plate(one([0.022, 0.015, 0.016]), n(Kind::Fbm, 0.026 * size, 65).step(0.52, 0.60) * is(HideIs::Out).step(0.045, 0.075) * if matches!(kind, "wolf" | "bear" | "dog") { 0.80 } else { 0. }),
         // The lips' black turns in as far as the gum.
         plate(one(rim), if matches!(kind, "horse" | "deer" | "rat") || scaled { num(0.) } else { is(HideIs::Lips) * 0.94 }),
         // Dark toward the throat, and pale over the ridge of the tongue and the palate.
@@ -606,6 +609,8 @@ pub fn body(r: &BeastRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
     let horn = k.horn.unwrap_or(if scaled { to(h("#4b4038"), c.back, 0.25) } else if kind == "boar" { h("#d2c3a0") } else { h("#5d4732") });
     // ---- hair with a shape of its own: its strands run along each lock
     let mut fur = zones;
+    // What fills an ear is pale.
+    if pawed { fur.push(plate(one(to(c.cheek, c.face, if kind == "bear" { 0.7 } else { 0.25 })), filled)) }
     fur.extend(over_it(1., true));
     fur.push(shade([0.45, 0.41, 0.38], Field::Cavity(0.02 * size) * 0.45));
     // Hair that hangs is drawn from top to bottom.

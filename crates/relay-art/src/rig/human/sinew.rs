@@ -144,7 +144,7 @@ pub fn pieces(h: &HumanRecipe, b: &Bones, x: &Brute) -> Vec<Piece> {
     let bulk = 1. + (mus - 0.5) * 0.30;
     let bare = (1. - 0.20 * heavy) * (1. + 0.35 * lean);
     // Fat fills the furrows.
-    let soft = (0.017 + 0.010 * heavy) * s;
+    let soft = (0.0165 + 0.0080 * heavy) * s;
     let (sh, hip) = (h.shoulders as f32, h.hips as f32);
     let mut m = Make { pieces: Vec::new(), part: Part::Trunk };
     let v = |x: f32, y: f32, z: f32| -> V3 { [x * s, y * s, z * s] };
@@ -176,7 +176,7 @@ pub fn pieces(h: &HumanRecipe, b: &Bones, x: &Brute) -> Vec<Piece> {
     let masc = h.masc as f32;
     let up = sub(head, neck);
     let nk = len(up);
-    let thick = (0.047 + 0.012 * masc) * (0.8 + 0.2 * h.head.min(1.4) as f32) * (1. + (mus - 0.5) * 0.3 + 0.10 * heavy) * s * x.neck;
+    let thick = (0.047 + 0.012 * masc) * (0.8 + 0.2 * h.head.min(1.4) as f32) * (1. + (mus - 0.5) * 0.3 + 0.10 * heavy * (1.5 - x.neck).clamp(0., 0.5) * 2.) * s * x.neck;
     let rings = [(-0.10 * s, 0.85), (-0.05 * s, 1.12), (0., 1.10), (nk * 0.5, 1.0), (nk, 0.98), (nk + 0.05 * s, 0.98)].map(|(at, k)| ring(at, [thick * k, thick * k, thick * k * 1.02, thick * k * 1.04], [0.; 2]));
     m.put(Shape::Limb(Box::new(Limb::new(add(neck, v(0., -0.004, 0.)), add(up, v(0., 0.014, 0.)), [-1., 0., 0.], &rings, [0.04 * s, 0.03 * s]))), What::Join(0.045 * s), false);
     if x.slope > 0. {
@@ -264,9 +264,12 @@ pub fn pieces(h: &HumanRecipe, b: &Bones, x: &Brute) -> Vec<Piece> {
             over.push(way);
         }
         if nodes.len() < 3 { return }
+        // On a limb half as thick again the furrows are as much wider, and are filled as much more, or they are cracks.
+        let big = (rows.iter().map(|r| size(r.0, r.1) / s).sum::<f32>() / rows.len() as f32).clamp(1., 1.6);
+        let big = 1. + (big - 1.) * (1. - 0.8 * heavy);
         let ends = [nodes[0].r[0], nodes[nodes.len() - 1].r[0]].map(|x| 0.8 * x);
         m.part = part;
-        m.put(Shape::Path(Box::new(Path::laid(&nodes, &over, ends))), What::Join(soft), true);
+        m.put(Shape::Path(Box::new(Path::laid(&nodes, &over, ends))), What::Join(soft * big), true);
     };
     let mut made = Make { pieces: Vec::new(), part: Part::Trunk };
     for (table, on, part) in [(&ARM[..], A, Part::Arm), (&LEG[..], L, Part::Leg)] {
@@ -285,7 +288,7 @@ pub fn pieces(h: &HumanRecipe, b: &Bones, x: &Brute) -> Vec<Piece> {
     m.part = Part::Trunk;
     // On a heavy one the breast hangs, with a fold under it.
     if heavy > 0.1 {
-        if let Some((p, w)) = place(T, 0.158, 30.) { m.egg(add(p, mul(w, 0.030 * heavy * s)), v(0.066 * wide, 0.036 + 0.026 * heavy, 0.058 + 0.014 * heavy), [18., 0., -20.], 0.016 * s, true) }
+        if let Some((p, w)) = place(T, 0.158, 30.) { m.egg(add(p, mul(w, 0.008 * heavy * s)), v(0.082 * wide, 0.034 + 0.022 * heavy, 0.060 + 0.014 * heavy), [18., 0., -20.], 0.055 * s, true) }
     }
     // The spine's own points, down between the two blades.
     for i in 0..9 {

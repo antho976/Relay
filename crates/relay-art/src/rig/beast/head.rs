@@ -177,6 +177,17 @@ impl Head {
         ((r - x) / 0.5).min((1. - a) / 0.30).min(((a - 0.08) / 0.20).max(0.62)).clamp(0., 1.)
     }
 
+    /// Where the long pale hair stands that fills an ear: inside it, along both edges, most on the one toward the brow, and none by its tip.
+    pub fn ear_tuft(&self, p: V3) -> f32 {
+        let inside = self.in_ear(p);
+        if inside <= 0. { return 0. }
+        let [along, across, _] = self.ear_axes();
+        let d = sub([p[0].abs(), p[1], p[2]], self.ear_root());
+        let (a, x) = (dot(d, along) / self.ear_long(), dot(d, across));
+        let inner = if x * across[0] < 0. { 1. } else { 0.70 };
+        inside * inner * ease((0.50 - self.ear_deep(p)) / 0.16) * ease((0.86 - a) / 0.25) * ease((a - 0.10) / 0.10) * (1. - self.ear_rim(p).0)
+    }
+
     /// How near the edge of an ear a place is, 1 on it, and the way out over that edge, a little ahead.
     pub fn ear_rim(&self, p: V3) -> (f32, V3) {
         if self.ear_long() <= 0. { return (0., [0.; 3]) }

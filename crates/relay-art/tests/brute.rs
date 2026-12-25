@@ -253,3 +253,39 @@ fn an_ogre_wears_a_torn_kilt() {
     let f = made("f = Figure('SK_Ogre')\nf.human('ogre', height=2.6, masc=1, muscle=.8, weight=.8, age=45, face={'words': 'heavy brow, broken nose, square jaw', 'mouth_out': .5}, seed=4, neck=.8)\nf.fat(['belly', 'neck'], much=.6)\nf.egg('spine_05+0,.16,.08', (.26, .16, .2), melt=.1)\nf.add(cloth.wear('kilt', on=f, fabric='leather', torn=.7, leg=.5), 'Hide')\n");
     assert!(of(&f, "Hide").len() > 1000);
 }
+
+/// Looked at from all round, no neck of theirs shows the inside of its own skin, through a slit or on a flap, nor does a corner
+/// of it stand off the shoulder: however heavy, bent or fat it is.
+#[test]
+fn nobody_sees_into_a_heavy_neck() {
+    use relay_mesh::{bvh::Bvh, math::{add, cross, dot, mul, unit}};
+    let mut bad = Vec::new();
+    for x in ["'orc', weight=1.5, height=2.0, seed=2", "'orc', weight=1.2", "'ogre', weight=1.5, hunch=1", "'troll', weight=1.5", "'ogre', height=2.6, masc=1, muscle=.8, weight=.8, age=45, seed=4, neck=.8", "'ogre'", "'orc'", "'troll'"] {
+        let fat = if x.contains("neck=") { "f.fat(['belly', 'neck'], much=.6)\nf.egg('spine_05+0,.16,.08', (.26, .16, .2), melt=.1)\n" } else { "" };
+        let f = made(&format!("f = Figure('SK_A')\nf.human({x})\n{fat}"));
+        let tris: Vec<[V3; 3]> = f.mesh.tris().map(|t| t.map(|v| f.mesh.positions[v as usize])).collect();
+        let own: Vec<bool> = f.mesh.u32s("mat").unwrap().iter().map(|m| matches!(f.mats[*m as usize].as_str(), "Head" | "Skin")).collect();
+        let (neck, head) = (at(&f, "neck_01"), at(&f, "head"));
+        let far = len(sub(head, neck)).max(0.06 * head[2]);
+        let (mid, tree) = (mul(add(neck, head), 0.5), Bvh::new(tris.clone()));
+        let (mut seen, mut all, mut worst) = (0, 0, [0f32; 3]);
+        for i in 0..72 { for tilt in [-20f32, 0., 20., 45., 65.] {
+            let (sn, cs) = (i as f32 * 5f32.to_radians()).sin_cos();
+            let (st, ct) = tilt.to_radians().sin_cos();
+            let to = [sn * ct, -cs * ct, st];
+            let side = unit(cross([0., 0., 1.], to));
+            let up = cross(to, side);
+            for u in -30..=30 { for v in -30..=30 {
+                let on = add(mid, add(mul(side, 3.0 * far * u as f32 / 30.), mul(up, 1.8 * far * v as f32 / 30.)));
+                let from = add(on, mul(to, 3.));
+                let Some(h) = tree.ray(from, mul(to, -1.), 5.) else { continue };
+                all += 1;
+                let [a, b, c] = tris[h.tri as usize];
+                if own[h.tri as usize] && (a[2] < head[2] + 0.3 * far) && dot(cross(sub(b, a), sub(c, a)), to) < 0. { seen += 1; worst = add(from, mul(to, -h.t)); }
+            } }
+        } }
+        println!("{x}: {seen} of {all}, last at {worst:?}, neck {neck:?}, head {head:?}");
+        if seen * 20_000 > all { bad.push(format!("{x}: {seen} of {all} looks end on the inside of its skin, one at {worst:?}")) }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}

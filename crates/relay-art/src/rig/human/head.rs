@@ -684,7 +684,7 @@ pub fn brow_and_lash(f: &Face, field: &Field, masc: f32, rim: &[V3]) -> (Skin, S
 /// lower teeth stand up out of the lip and whose tongue fills it.
 pub fn teeth(f: &Face, fine: f32, maw: bool) -> (Skin, Skin, Skin) {
     let lower = if maw { -0.34 } else { -0.60 };
-    let row = |low: bool| arch(f, fine, low, if low { lower } else { 0.10 }, [0.42, 0.20], 0.);
+    let row = |low: bool| if maw { pegs(f, fine, low) } else { arch(f, fine, low, if low { lower } else { 0.10 }, [0.42, 0.20], 0.) };
     // The tongue: a flat half egg.
     let mut t = Skin::default();
     let (n, m) = if fine < 0.5 { (4u32, 4u32) } else { (6, 8) };
@@ -714,6 +714,46 @@ pub fn teeth(f: &Face, fine: f32, maw: bool) -> (Skin, Skin, Skin) {
         t.tris.iter_mut().for_each(|t| t.swap(1, 2));
     }
     (row(false), row(true), t)
+}
+
+/// The left half of a great mouth's row: each tooth by itself, blunt, worn and set as it came, on the arch [`arch`] goes round.
+fn pegs(f: &Face, fine: f32, low: bool) -> Skin {
+    let half = f.mouth[0][0] / f.cm * 0.92;
+    let on = |a: f32, deep: f32, z: f32| -> V3 { let (s, c) = a.sin_cos(); let mid = f.mouth[1]; [s * (half - deep) * f.cm, mid[1] + (if low { 1.1 } else { 0.95 } + 3.0 * (1. - c) + deep) * f.cm, mid[2] + z * f.cm] };
+    let (many, m) = (5usize, if fine < 0.5 { 6usize } else { 8 });
+    let wide = 1.42 / many as f32;
+    let mut s = Skin::default();
+    for i in 0..many {
+        let die = |k: u32| crate::hide::marks::chance(0x7e3 + k + low as u32 * 17, i as u32);
+        let (a, r) = ((i as f32 + 0.5 + 0.16 * (die(1) - 0.5)) * wide, wide * (0.50 - 0.07 * die(2)));
+        // From in the gum to its worn end; the broad ones are at the back.
+        let (root, tip) = if low { (-0.98, 0.02 - 0.26 * die(3)) } else { (0.62, -0.26 + 0.24 * die(3)) };
+        let lean = (die(4) - 0.5) * 0.10;
+        let base = s.at.len() as u32;
+        let rows = [(0., 0.80, 0.80), (0.42, 1.0, 1.0), (0.80, 0.94, 0.86), (0.97, 0.72, 0.52)];
+        for (t, w, d) in rows {
+            for j in 0..m {
+                let (sn, cs) = (j as f32 / m as f32 * std::f32::consts::TAU).sin_cos();
+                // Squarish across.
+                let sq = |x: f32| x.signum() * x.abs().powf(0.65);
+                s.at.push(on((a + lean * t + sq(cs) * r * w).max(0.012), 0.20 - sq(sn) * 0.30 * d, root + (tip - root) * t));
+            }
+        }
+        s.at.push(on(a + lean, 0.20, tip));
+        let end = s.at.len() as u32 - 1;
+        let m = m as u32;
+        for j in 0..m {
+            let k = (j + 1) % m;
+            for n in 0..rows.len() as u32 - 1 { let (a, b, c, d) = (base + n * m + j, base + n * m + k, base + (n + 1) * m + k, base + (n + 1) * m + j); s.tris.extend([[a, b, c], [a, c, d]]) }
+            let top = base + (rows.len() as u32 - 1) * m;
+            s.tris.push([top + j, top + k, end]);
+        }
+    }
+    // Faces out: its first tooth's first face looks away from the middle of that tooth.
+    let mid = on(0.5 * wide, 0.20, 0.);
+    let [a, b, c] = s.tris[0].map(|v| s.at[v as usize]);
+    if dot(cross(sub(b, a), sub(c, a)), { let o = sub(mul(add(add(a, b), c), 1. / 3.), mid); [o[0], o[1], 0.] }) < 0. { s.tris.iter_mut().for_each(|t| t.swap(1, 2)) }
+    s
 }
 
 /// The left halves of the gums over the upper teeth and under the lower ones of a great mouth.
