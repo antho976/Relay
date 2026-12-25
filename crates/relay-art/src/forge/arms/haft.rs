@@ -173,9 +173,11 @@ pub fn langets(o: &mut Make, s: &Stem, a: &Arm, from: f32, to: f32, wide: f32, u
             let z = from - long * x;
             let w = wide * mix(1.18, 0.84, x.min(1. - point) / (1. - point)) * if x > 1. - point { (1. - ((x - 1. + point) / point).powf(1.6)).max(0.) } else { 1. };
             (0..=k).map(|j| {
-                let q = [-1f32, -0.985, -0.80, -0.35, 0., 0.35, 0.80, 0.985, 1.][j];
+                // Its bevel is as broad all the way down, or light on it would jump where it narrows.
+                let edge = (0.0015f32).min(w * 0.4);
+                let q = [-w, -w + edge * 0.12, -w + edge, -w * 0.35, 0., w * 0.35, w - edge, w - edge * 0.12, w][j];
                 let [rx, _] = (s.half)(z);
-                let c = (q * w / rx).clamp(-0.98, 0.98);
+                let c = (q / rx).clamp(-0.98, 0.98);
                 let lift = if j == 0 || j == k { -0.0008 } else if j == 1 || j == k - 1 { t * 0.45 } else { t };
                 s.at(z, side * (PI / 2. + c.asin()), lift * if i == n { -0.4 } else { 1. })
             }).collect()
