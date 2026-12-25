@@ -555,7 +555,7 @@ pub fn arms(builder: &mut GlobalsBuilder) {
                     // Under a stock the palm is below, the thumb up one side and the finger ends up the other, slantwise as a man's are who shoots: straight
                     // across they are long enough to close over the groove, on the bolt and in the string's way. The slant goes down a little ahead,
                     // for by that it is told which way round the hand is: a level one is taken either way, this in one body and that in the next.
-                    let ((s, c), (down, on)) = ((-42. * side).to_radians().sin_cos(), 10f64.to_radians().sin_cos());
+                    let ((s, c), (down, on)) = ((-42. * side).to_radians().sin_cos(), 6f64.to_radians().sin_cos());
                     (how, roll, along) = (Kind::Hook, -154. * side, [(along[0] * c - along[1] * s) * on, (along[0] * s + along[1] * c) * on, along[2] * on - down]);
                 }
                 r.holds.push(HoldRecipe { roll, flip: stock, ..hold(second, Some(socket.into()), Some(put.point(p.at).map(f64::from)), Some(along), Some(how)) });
