@@ -141,9 +141,10 @@ pub fn revolver(g: &Gun, b: &mut Bench) -> Mounts {
         let rib = b.mill(&[[48., 5., 0.], [l - 1.5, 5., 0.], [l - 2.5, 12.4, 1.2], [48., 12.4, 0.]], if look == "ribbed" { &slots } else { &[] }, [-3.7, 3.7], 0.5);
         b.rubbed("gun", "Steel", 0.2, rib);
     }
-    let rod = (l - 14.).min(if full { 112. } else { 92. });
-    let end = if full { l - 3. } else { rod + 9. };
+    let rod = (l - 17.).min(if full { 112. } else { 92. });
+    let end = if full { l - 3. } else { rod + 14. };
     let lug = b.drawn(&[[-6., -4., 0.], [-6.4, -21.6, 6.], [6.4, -21.6, 6.], [6., -4., 0.]], &[], [50., end], 1.2);
+    // Slanted off ahead of the bed, so that the slant never opens it.
     let nose = b.mill(&[[end - 11., -23., 0.], [end + 6., -23., 0.], [end + 6., -6., 0.]], &[], [-20., 20.], 0.);
     let bed = b.loft(&[Ring { at: [48., 3., AXIS], long: 4.6, wide: 7.5, square: 4., lean: 90., egg: 0. }, Ring { at: [rod + 3., 3., AXIS], long: 4.6, wide: 7.5, square: 4., lean: 90., egg: 0. }], [0., 2.]);
     b.rubbed("gun", "Steel", 0.3, cut(lug, vec![nose, bed]));

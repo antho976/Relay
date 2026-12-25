@@ -1007,13 +1007,13 @@ A pattern alone reads as a pattern. Four things in the paint are there so that a
 A painted set has 1,000 to 4,000 pixels a metre, so from 0.3 m a pixel of it is as wide as three of the screen's: smooth paint, whatever is
 drawn on it. Games lay a second, repeating picture over the first for that, and so do these (`tex/grain.rs`, `tex/grain/tiles.rs`).
 
-- **52 fine tiles**, one for each stuff or state of it (`oak`, `endgrain`, `brushed`, `ground`, `forged`, `rust`, `leather`, `twill`, `skin`, `granite` ...), drawn by code
+- **52 fine tiles**, one for each stuff or state of it (`oak`, `endgrain`, `brushed`, `machined`, `forged`, `rust`, `leather`, `twill`, `skin`, `granite` ...), drawn by code
   when first asked for: 512 pixels over 3 to 12 cm at true size, seamless, leaning (red, green), tone (blue) and roughness (alpha) in one picture, each
   as much over its middle as under it. All models share them. All 52 take 1.0 s to draw on 16 threads; one is 1.4 MB in memory.
 - **The set's own small picture**, a quarter of its side, says at each place which two tiles lie there, how much of each, which way the grain
   runs and how dense the pixels are (byte by byte in `Laid`, which reads it). Every coat of a ready material brings its tile, so rust over iron has rust's grain, a rubbed edge is
   polished, and dirt is dull. The way is one for a whole UV piece, from the long way of its part, so grain does not shear and planks run along themselves
-  however they were packed; of machined metal (`brushed`, `ground`) from the long way of its own solid, for each was held in the vice by itself, and a small one lies as it was screwed in; ends sawn across get `endgrain`.
+  however they were packed; of machined metal (`brushed`, `machined`) from the long way of its own solid, for each was held in the vice by itself, and a small one lies as it was screwed in; ends sawn across get `endgrain`.
   Every piece begins its tiles anew: where a smooth side had to be cut, the long lines of wood and brushed metal fade out over one pixel of this
   picture, and what is painted goes on beneath; pores, cells and threads hide the cut by themselves.
 - **It fades** where a pixel is wider than 3 mm and is gone at 6 mm: some 3 to 6 m off at 1080p.

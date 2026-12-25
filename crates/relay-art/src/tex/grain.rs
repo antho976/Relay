@@ -28,7 +28,7 @@ use std::sync::OnceLock;
 pub const SIDE: usize = 512;
 /// Said in every file that uses the tiles. A tile keeps its number for ever; new ones go to the end. One
 /// more when any of them is drawn otherwise: a game with the older ones is given the new.
-pub const LIBRARY: u32 = 6;
+pub const LIBRARY: u32 = 7;
 /// A pixel wider than this, in metres, sees nothing of any tile.
 pub const LOST: f32 = 0.006;
 
@@ -111,7 +111,7 @@ pub const TILES: [Tile; 52] = [
     t("mail", [43.2, 41.6], Run::Piece, tiles::mail),
     t("matted", [20., 20.], Run::Any, tiles::matted),
     t("sprayed", [60., 60.], Run::Any, tiles::sprayed),
-    t("ground", [44., 22.], Run::Piece, tiles::ground),
+    t("machined", [44., 22.], Run::Piece, tiles::ground),
 ];
 
 /// The number of a tile by its name; "none" is 0.
@@ -590,7 +590,7 @@ fn streaks(t: u8) -> bool {
 }
 
 /// Metal gone over by a machine: each solid the way that went over it, however many are one part.
-fn machined(t: &Tile) -> bool { matches!(t.name, "brushed" | "ground") }
+fn machined(t: &Tile) -> bool { matches!(t.name, "brushed" | "machined") }
 
 /// What the coats leave at one looked-at pixel: up to two tiles, and how much of it is the first's.
 #[derive(Clone, Copy, Default)]

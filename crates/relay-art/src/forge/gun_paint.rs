@@ -95,10 +95,10 @@ impl Hand {
     }
 
     /// Steel under a skin made on it, blued or blackened: deep, even, the lines it was ground in so fine that only the light on
-    /// them tells which way they go (the tile "ground", each solid its own way).
+    /// them tells which way they go (the tile "machined", each solid its own way).
     fn skinned(&self, c: Rgb, rough: f64, bare: Rgb) -> Vec<Layer> {
         vec![
-            on("ground", self.coat(c, rough, 0.92, 10)),
+            on("machined", self.coat(c, rough, 0.92, 10)),
             // Gone thin where it is carried: brown first, then grey.
             Layer { color: Some(Paint::One(mixed(by(c, 2.3), h("#6b625a"), 0.45))), rough: Some(Field::Num((rough - 0.05).max(0.2))), mask: Some(self.smooth() * (0.25 + 0.6 * self.wear)), ..Layer::default() },
             Layer { color: Some(Paint::One(by(bare, 0.62))), rough: Some(Field::Num(rough + 0.06)), mask: Some(self.scratches(12) * 0.6), ..Layer::default() },
@@ -111,7 +111,7 @@ impl Hand {
     /// Bare steel that is oiled and slid on: ground along the gun, duller and browner where nothing touches it.
     fn bright(&self, c: Rgb, rough: f64) -> Vec<Layer> {
         vec![
-            on("ground", self.coat(c, rough, 1., 21)),
+            on("machined", self.coat(c, rough, 1., 21)),
             Layer { color: Some(Paint::One(mixed(by(c, 0.55), h("#5b4a38"), 0.35))), rough: Some(Field::Num(rough + 0.14)), mask: Some((Field::Ao(0.02).turned().step(0.10, 0.75) * 0.7 + Field::Crease(0.004) * 0.4 + self.stir(0.022, 23, 0.8)).step(0.25, 0.9) * (0.35 + 0.45 * self.wear)), ..Layer::default() },
             Layer { color: Some(Paint::One(by(c, 0.8))), rough: Some(Field::Num(rough + 0.16)), mask: Some(self.scratches(24) * 0.8), ..Layer::default() },
             self.grime("#1b1511", 1.1),

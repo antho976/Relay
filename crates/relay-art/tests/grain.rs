@@ -151,9 +151,10 @@ fn grain_runs_along_the_wood_on_every_piece() {
     assert!(seen >= 7 * 4, "{seen} faces looked at");
 }
 
-/// Which way the grain runs on each large face, in the model; and the tile that lies there.
-type Way = ([f32; 3], [f32; 3], [f32; 3], &'static str);
+/// The middle of a face, where it looks, which way the grain runs on it, and the tile that lies there.
+type Way = (V3, V3, V3, &'static str);
 
+/// The same of each large face, in the model.
 fn ways(b: &Built) -> Vec<Way> {
     let (maps, m) = (b.finished.maps.as_ref().unwrap(), &b.finished.mesh);
     let ((side, px), uv) = (grain::pixels(maps.get(Kind::Grain).unwrap()).unwrap(), m.v2s("uv").unwrap());
@@ -178,7 +179,7 @@ fn metal_is_ground_each_solid_its_own_way() {
     let mut seen = [0; 2];
     for (at, n, way, tile) in &all {
         // A stain in the blue has its own tile, and no direction.
-        if *tile != "ground" { continue }
+        if *tile != "machined" { continue }
         let (k, long) = if at[1] < 0.05 { (0, [1., 0., 0.]) } else if at[1] > 0.15 { (1, [0., 0., 1.]) } else { continue };
         if dot(*n, long).abs() > 0.5 { continue }
         assert!(dot(*way, long).abs() > 0.97, "at {at:?} it runs {way:?}, along {long:?}");
