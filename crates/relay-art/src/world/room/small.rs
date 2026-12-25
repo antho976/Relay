@@ -30,7 +30,11 @@ pub fn usual(kind: &str) -> D3 {
 
 /// A vessel of clay, wood or metal that can be looked into: how wide it is from its foot up, and its wall.
 pub fn pot(s: &mut Shop, mat: &'static str, p: D3, out: &[[f64; 2]], wall: f64, seg: usize) {
-    let mut prof = out.to_vec();
+    // What has a belly is round between the places told; its foot stays sharp.
+    let mut prof = if out.len() > 5 && s.level() < 2 {
+        let line: Vec<D3> = out[1..].iter().map(|q| [q[0], 0., q[1]]).collect();
+        std::iter::once(out[0]).chain(crate::model::curve::spline(&line, false, 4).into_iter().map(|q| [q[0].max(0.001), q[2]])).collect()
+    } else { out.to_vec() };
     let top = out[out.len() - 1];
     prof.push([top[0] - wall * 0.5, top[1] + wall * 0.3]);
     for q in out.iter().rev() { if q[0] > wall * 1.5 { prof.push([q[0] - wall, q[1].max(out[0][1] + wall)]) } }
@@ -393,6 +397,9 @@ pub fn things(s: &mut Shop, p: &Piece) {
                 s.on(turned([0., 0., 0.05], [-4., 0., 0.]), |s| {
                     s.front("Beige", [-mw / 2., 0.], [mw / 2., mh], -0.14, 0.10, 0.018, 0.010);
                     s.front("Beige", [-mw * 0.42, mh * 0.07], [mw * 0.42, mh * 0.92], -0.05, 0.24, 0.04, 0.03);
+                    // It breathes through slots in its back and its top.
+                    for i in 0..9 { let z = mh * 0.22 + 0.021 * i as f64; s.board("Dark", [-mw * 0.27, 0.186, z], [mw * 0.27, 0.1912, z + 0.008]) }
+                    s.board("Dark", [mw * 0.30, 0.186, mh * 0.22], [mw * 0.34, 0.1915, mh * 0.34]);
                     s.front("Screen", [-mw / 2. + 0.045, 0.065], [mw / 2. - 0.045, mh - 0.040], -0.143, 0.01, 0.03, 0.003);
                     s.front("Dark", [mw / 2. - 0.085, 0.022], [mw / 2. - 0.045, 0.036], -0.143, 0.01, 0.003, 0.001);
                 });

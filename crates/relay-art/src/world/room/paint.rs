@@ -30,7 +30,6 @@ pub fn stuff(name: &str, l: &Looks) -> Option<Stuff> {
         "Glass" => of(Stuff { color: Some([0.965, 0.985, 0.975]), rough: Some(0.02), glass: 1., ior: Some(1.5), depth: Some(0.), ..Default::default() }),
         "Liquid" => { let c = l.glow.unwrap_or([0.16, 0.85, 0.55]); of(Stuff { color: Some(c.map(|v| 0.25 + 0.75 * v)), rough: Some(0.02), glass: 1., ior: Some(1.33), depth: Some(if l.kind == "tank" { 0.9 } else { 0.05 }), ..Default::default() }) }
         "Straw" => of(Stuff { color: Some([0.40, 0.29, 0.12]), rough: Some(0.8), metal: Some(0.), ..Default::default() }),
-        "Crystal" => { let c = l.glow.unwrap_or([0.16, 0.85, 0.72]); of(Stuff { color: Some(c.map(|v| 0.10 + 0.75 * v)), rough: Some(0.12), soft: 0.05, coat: 0.6, coat_rough: Some(0.05), glow: Some(c), power: Some(1.3), ..Default::default() }) }
         "Bubble" => of(Stuff { color: Some([1.; 3]), rough: Some(0.), glass: 1., ior: Some(1.02), ..Default::default() }),
         "Bottle" => of(Stuff { color: Some([[0.30, 0.42, 0.18], [0.42, 0.25, 0.10], [0.24, 0.36, 0.30]][l.seed as usize % 3]), rough: Some(0.05), glass: 1., ior: Some(1.5), depth: Some(0.012), ..Default::default() }),
         "Water" => of(Stuff { color: Some([0.30, 0.34, 0.30]), rough: Some(0.03), metal: Some(0.), ..Default::default() }),
@@ -38,7 +37,7 @@ pub fn stuff(name: &str, l: &Looks) -> Option<Stuff> {
         "Flame" => of(Stuff { color: Some([0.; 3]), rough: Some(1.), glow: Some([1., 0.50, 0.16]), power: Some(3.5), ..Default::default() }),
         "Bulb" => of(Stuff { color: Some([1.; 3]), rough: Some(0.4), glow: Some([1., 0.72, 0.42]), power: Some(4.5), ..Default::default() }),
         "Frosted" => of(Stuff { color: Some([0.86, 0.88, 0.82]), rough: Some(0.38), glass: 1., ior: Some(1.45), depth: Some(0.), ..Default::default() }),
-        "Glow" => of(Stuff { color: Some([0.1; 3]), rough: Some(0.4), glow: Some(l.glow.unwrap_or(if sci { [0.30, 0.82, 1.] } else { [1., 0.78, 0.52] })), power: Some(4.5), ..Default::default() }),
+        "Glow" => of(Stuff { color: Some([0.1; 3]), rough: Some(0.4), glow: Some(l.glow.unwrap_or(if sci { [0.30, 0.82, 1.] } else { [1., 0.78, 0.52] })), power: Some(7.), ..Default::default() }),
         _ => None,
     }
 }
@@ -50,6 +49,9 @@ pub fn sheen(name: &str) -> Option<Stuff> {
         "Drape" => Stuff { through: 0.35, two_sided: Some(true), ..s },
         "Shade" => Stuff { through: 0.6, two_sided: Some(true), ..s },
         "Blanket" | "Rug" | "Hide" | "Accent" | "Banner" => Stuff { sheen: 0.35, ..s },
+        "Fire" => Stuff { power: Some(3.2), two_sided: Some(false), ..s },
+        "Ember" => Stuff { power: Some(2.4), two_sided: Some(false), ..s },
+        "Crystal" => Stuff { power: Some(2.), two_sided: Some(false), ..s },
         "Lacquer" => Stuff { coat: 0.25, coat_rough: Some(0.22), ..s },
         _ => return None,
     })
@@ -73,13 +75,13 @@ pub fn coats(name: &str, l: &Looks) -> Option<Mat> {
         "Wood" => match style {
             "medieval" => made("wood", &Look { kind: kind("oak"), color: tint("#5b4028"), rough: Some(0.60), ..look(0.45, 0.40, 0.25) }).map(|m| sawn(m, 0.8 + a * 0.4, l)),
             "modern" => made("wood", &Look { kind: kind("walnut"), color: tint("#6a4a34"), rough: Some(0.42), ..look(0.06, 0.03, 0.) }).map(|m| sawn(m, 0.85, l)),
-            "worn" => made("wood", &Look { kind: kind("mahogany"), color: tint("#5a3826"), rough: Some(0.50), ..look(0.45, 0.10, 0.25) }).map(|m| sawn(m, 1., l)),
+            "worn" => made("wood", &Look { kind: kind("mahogany"), color: tint("#5a3826"), rough: Some(0.50), wear: 0.14 + 0.16 * a, age: 0.05, ..look(0., 0.10, 0.) }).map(|m| sawn(m, 1., l)),
             _ => made("wood", &Look { kind: kind("ash"), color: tint("#8a7156"), ..look(0.1, 0.1, 0.) }).map(|m| sawn(m, 0.4, l)),
         },
         "Trim" => made("wood", &Look { kind: kind(if style == "modern" { "ash" } else { "pine" }), color: Some(h(if style == "medieval" { "#8a6238" } else { "#a88557" })), ..look(0.3, 0.3, 0.2) }).map(|m| sawn(m, 0.8, l)),
         "Painted" => made("paint", &Look { color: tint("#748a80"), under: "wood".into(), rough: Some(0.52), ..look(0.50, 0., 0.40) }).map(|m| flaked(m, a, l.seed)),
-        "Lacquer" => made("paint", &Look { color: tint(if style == "scifi" { "#b0521f" } else { "#2f3d37" }), under: "wood".into(), rough: Some(0.38), ..look(0.04, 0.03, 0.) }),
-        "Panel" => made("paint", &Look { color: tint("#b9bdc0"), under: "steel".into(), rough: Some(0.40), ..look(0.16, 0.14, 0.04) }),
+        "Lacquer" => made("paint", &Look { color: tint(if style == "scifi" { "#b0521f" } else { "#2f3d37" }), under: "wood".into(), rough: Some(0.38), ..look(0., 0.03, 0.) }),
+        "Panel" => made("paint", &Look { color: tint("#b9bdc0"), under: "steel".into(), rough: Some(0.40), ..look(0.12, 0.08, 0.02) }),
         "Tin" => made("paint", &Look { color: tint("#5c6f62"), under: "steel".into(), rough: Some(0.46), rust: Some(0.35), ..look(0.55, 0.45, 0.45) }),
         "Enamel" => made("paint", &Look { color: Some(h("#d8d2c2")), under: "iron".into(), rough: Some(0.22), rust: Some(0.35), ..look(0.30, 0., 0.10) }),
         "Dark" => made("plastic", &Look { color: Some(h("#1b1d20")), rough: Some(0.48), ..look(0.22, 0.20, 0.05) }),
@@ -157,7 +159,7 @@ pub fn coats(name: &str, l: &Looks) -> Option<Mat> {
         "Lead" => made("steel", &Look { color: Some(h("#4c4e50")), rough: Some(0.55), ..look(0.2, 0.5, 0.5) }),
         "Floor" => match style {
             "modern" => made("wood", &Look { kind: kind("oak"), color: Some(l.color.unwrap_or_else(|| h("#a98a66"))), rough: Some(0.42), ..look(0.05, 0.04, 0.) }).map(|m| sawn(m, 0.45, l)),
-            "worn" => made("wood", &Look { kind: kind("pine"), color: Some(l.color.unwrap_or_else(|| h("#6a4a2f"))), rough: Some(0.55), ..look(0.35, 0.40, 0.30) }).map(|m| sawn(m, 1.1, l)),
+            "worn" => made("wood", &Look { kind: kind("pine"), color: Some(l.color.unwrap_or_else(|| h("#6a4a2f"))), rough: Some(0.55), wear: 0.12 + 0.16 * a, age: 0.06, ..look(0., 0.40, 0.) }).map(|m| sawn(m, 1.1, l)),
             _ => made("wood", &Look { kind: kind("oak"), color: Some(l.color.unwrap_or_else(|| h("#5f452f"))), rough: Some(0.62), ..look(0.35, 0.40, 0.30) }).map(|m| sawn(m, 1.0, l)),
         },
         "Concrete" => made("concrete", &Look { rough: Some(0.6), ..look(0.3, 0.5, 0.3) }),
@@ -195,7 +197,19 @@ pub fn coats(name: &str, l: &Looks) -> Option<Mat> {
             let up = (Field::Axis(2) + Field::Num(-0.60)) * 2.5 + (streak + Field::Num(-0.5)) * 0.95;
             Some(Mat { layers: vec![
                 Layer { color: one([0.01, 0.004, 0.002]), rough: Some(Field::Num(1.)), metal: Some(Field::Num(0.)), height: Some(Field::Num(0.)), ..Default::default() },
-                Layer { glow: Some(Paint::Ramp(up.curve(&[[0., 0.], [1., 1.]]), vec![[1., 0.80, 0.36], [1., 0.62, 0.15], [1., 0.40, 0.05], [0.95, 0.22, 0.018], [0.66, 0.09, 0.006], [0.30, 0.03, 0.003]])), mask: Some(Field::Num(1.)), ..Default::default() },
+                Layer { glow: Some(Paint::Ramp(up.curve(&[[0., 0.], [1., 1.]]), vec![[1., 0.66, 0.22], [1., 0.48, 0.09], [1., 0.30, 0.03], [0.85, 0.16, 0.012], [0.66, 0.09, 0.006], [0.30, 0.03, 0.003]])), mask: Some(Field::Num(1.)), ..Default::default() },
+            ] })
+        }
+        // Light from within: strongest along its edges and in its veins, so that its faces are told apart.
+        "Crystal" => {
+            let c = l.glow.unwrap_or([0.16, 0.85, 0.72]);
+            let vein = Field::Noise(Pattern { stretch: [1., 1., 3.], rough: 0.6, warp: 0.6, ..pat(Kind::Ridge, 0.09, 85 + l.seed) });
+            let face = Field::Facing([0.55, -0.45, 0.70]).step(-0.4, 1.);
+            let edge = Field::Edge(0.010).step(0.2, 0.9);
+            Some(Mat { layers: vec![
+                Layer { color: one(c.map(|v| 0.05 + 0.25 * v)), rough: Some(Field::Num(0.10)), metal: Some(Field::Num(0.)), height: Some(Field::Num(0.)), ..Default::default() },
+                Layer { glow: Some(Paint::Ramp((face * 0.55 + vein.step(0.55, 0.95) * 0.40 + cloud(0.10, 0.6, 86) * 0.25).curve(&[[0.1, 0.], [1., 1.]]), vec![c.map(|v| v * 0.05), c.map(|v| v * 0.22), c.map(|v| v * 0.60), c.map(|v| (v * 1.15).min(1.))])), mask: Some(Field::Num(1.)), ..Default::default() },
+                Layer { glow: one(c.map(|v| (0.35 + 0.75 * v).min(1.))), mask: Some(edge * 0.85), ..Default::default() },
             ] })
         }
         "Ember" => {

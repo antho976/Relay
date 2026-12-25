@@ -309,7 +309,7 @@ pub fn whole(kind: &str, size: [f64; 2], seed: u64) -> Whole {
             let stool = p.piece("seat", "stool");
             p.put("Stool", stool, &[[w / 2. - 0.2, d / 2. - 1.15, 0., 10.], [w / 2. + 1.05, d / 2. + 0.42, 0., 190.]], 1024);
             p.lit(1., 0.50, 14);
-            let all = json!({"background": "env", "env": night, "tone": "agx", "exposure": 0.10, "bloom": 0.40, "size": [1600, 1000]});
+            let all = json!({"background": "env", "env": night, "tone": "agx", "exposure": 0.45, "bloom": 0.50, "size": [1600, 1000]});
             p.done(vec![
                 ("Laboratory", cam([0.50, 0.45, 1.62], [w * 0.66, d * 0.76, 1.05], 19.)),
                 ("Laboratory_Bench", cam([w / 2. - 1.3, d / 2. - 1.6, 1.50], [w / 2. + 0.35, d / 2. - 0.3, 0.98], 30.)),
@@ -328,11 +328,11 @@ pub fn whole(kind: &str, size: [f64; 2], seed: u64) -> Whole {
             let visit = p.piece("seat", "chair");
             p.put("Visitor", visit, &[[x - 0.5, y - 0.95, 0., 200.], [w - 1.9, 0.45, 0., 170.]], 1024);
             let papers = Piece { size: [0.80, 0.50, 0.12], ..p.piece("things", "papers") };
-            p.put("Papers", papers, &[[x - 0.05, y - 0.02, dh, 0.]], 1024);
+            p.put("Papers", papers, &[[x + 0.27, y + 0.04, dh, 176.]], 1024);
             let lamp = p.piece("lamp", "table");
-            p.put("DeskLamp", lamp, &[[x + 0.52, y + 0.12, dh, 200.]], 1024);
+            p.put("DeskLamp", lamp, &[[x + 0.60, y - 0.20, dh, 200.]], 1024);
             let screen = p.piece("things", "monitor");
-            p.put("Computer", screen, &[[x - 0.48, y + 0.05, dh, 205.]], 1024);
+            p.put("Computer", screen, &[[x - 0.31, y + 0.02, dh, 191.]], 1024);
             let case = p.piece("shelf", "bookcase");
             p.stand("Bookcase", case, Side::W, d - 0.75, 0.03, 2048);
             let files = p.piece("cupboard", "drawers");
@@ -352,7 +352,7 @@ pub fn whole(kind: &str, size: [f64; 2], seed: u64) -> Whole {
             let all = json!({"background": "env", "env": {"top": "#8f9bb0", "horizon": "#ffd9a8", "ground": "#6b5c4c", "power": 1.3}, "tone": "agx", "exposure": 0.5, "bloom": 0.30, "size": [1600, 1000], "haze": 0.03});
             p.done(vec![
                 ("Office", cam([w - 0.40, 0.35, 1.60], [w * 0.36, d * 0.78, 0.94], 20.)),
-                ("Office_Desk", cam([x - 1.35, y - 1.45, 1.40], [x + 0.1, y + 0.1, 0.78], 30.)),
+                ("Office_Desk", { let mut m = cam([x + 0.95, y + 1.35, 1.55], [x - 0.02, y - 0.05, 0.86], 27.); m["exposure"] = json!(-0.75); m }),
                 ("Office_Sofa", cam([3.1, 0.55, 1.35], [0.4, 1.55, 0.66], 26.)),
             ], all)
         }
