@@ -207,6 +207,8 @@ pub struct Material {
     pub water: Option<super::water::Water>,
     /// Strips that stand for hair: light meets them as it does the hairs that are painted on them.
     pub strips: Option<Strips>,
+    /// How much of it is there goes by the vertex colour's fourth channel too, as glTF has it: a coat's layers.
+    pub layered: bool,
 }
 
 /// What a groom's strips say of the hair they stand for, beside their pictures.
@@ -228,7 +230,7 @@ impl Default for Material {
         Material {
             name: String::new(), color: [0.6; 3], color_map: None, alpha: 1., holes: Holes::None, metal: 0., rough: 0.5, orm_map: None, normal_map: None, grain: None,
             emit: [0.; 3], emit_map: None, coat: 0., coat_rough: 0.04, glass: 0., ior: 1.5, shine: 1., thin: false, absorb: [0.; 3], dye: [1.; 3], soft: 0., soft_on: 0, over: 0., sheen: [0.; 3],
-            other: None, wear: None, dirt: None, tint: false, guessed: false, table: None, cover: None, water: None, strips: None,
+            other: None, wear: None, dirt: None, tint: false, guessed: false, table: None, cover: None, water: None, strips: None, layered: false,
         }
     }
 }
@@ -259,8 +261,12 @@ impl Material {
 
     /// How much of the surface is there.
     #[inline]
-    pub fn there(&self, uv: [f32; 2]) -> f32 {
-        let a = self.alpha * self.color_map.as_ref().map_or(1., |m| m.at(uv, true)[3]);
+    pub fn there(&self, uv: [f32; 2]) -> f32 { self.there_by(uv, 1.) }
+
+    /// The same, where the vertices say how much of the picture there is.
+    #[inline]
+    fn there_by(&self, uv: [f32; 2], vertex: f32) -> f32 {
+        let a = vertex * self.alpha * self.color_map.as_ref().map_or(1., |m| m.at(uv, true)[3]);
         match self.holes {
             Holes::None => 1.,
             Holes::Cut(at) => if a < at { 0. } else { 1. },
@@ -280,9 +286,10 @@ impl Material {
 
     /// The same where water falls: what the mesh's colour says and how much a look covers count too.
     #[inline]
-    pub fn there_on(&self, uv: [f32; 2], marks: impl FnOnce() -> V3, foot: f32, cos: impl FnOnce() -> f32) -> f32 {
+    pub fn there_on(&self, uv: [f32; 2], marks: impl FnOnce() -> [f32; 4], foot: f32, cos: impl FnOnce() -> f32) -> f32 {
         match &self.water {
-            Some(w) if w.falls => w.there(uv, marks(), foot),
+            Some(w) if w.falls => { let [x, y, z, _] = marks(); w.there(uv, [x, y, z], foot) }
+            _ if self.layered => self.there_by(uv, marks()[3]),
             _ => self.there_from(uv, cos),
         }
     }
@@ -436,7 +443,7 @@ pub fn of_look(look: &Look, names: &[String], notes: &mut Vec<String>) -> Vec<Ma
         };
         let (p, x) = (&m["pbrMetallicRoughness"], &m["extensions"]);
         // What a recipe says a material is, is its colour: the vertices of a body hold wear and dirt.
-        let mut o = Material { name: name.clone(), tint: !crate::tex::stuff::is_said(m), ..Default::default() };
+        let mut o = Material { name: name.clone(), tint: !crate::tex::stuff::is_said(m) || crate::groom::pelt::is_pelt(m), ..Default::default() };
         o.color = three(&p["baseColorFactor"], [1.; 3]);
         o.alpha = n(&p["baseColorFactor"][3], 1.);
         o.color_map = pic(&p["baseColorTexture"]);
@@ -484,6 +491,7 @@ pub fn of_look(look: &Look, names: &[String], notes: &mut Vec<String>) -> Vec<Ma
             // It has no edge to cut at: of finer hairs than a pixel so much is there as they cover.
             o.holes = Holes::Blend;
         }
+        o.layered = crate::groom::pelt::is_pelt(m);
         if m["extras"]["relay"]["other"].is_array() { o.other = Some(three(&m["extras"]["relay"]["other"], [1.; 3])) }
         out.push(o);
     }

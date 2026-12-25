@@ -383,7 +383,7 @@ pub fn read(bytes: &[u8], name: &str) -> Result<Figure, String> {
     let mut f = raw.figure(name)?;
     if let (Some(d), Some(h)) = (heels["degrees"].as_f64(), heels["lift"].as_f64()) { (f.pitch, f.high) = ((d as f32).clamp(0., 90.), h as f32) }
     // Which of its materials are strips of hair, said where they were made.
-    f.hairy = f.mats.iter().filter(|n| f.look.materials.iter().any(|m| m["name"].as_str() == Some(n.as_str()) && m["extras"]["relay"]["hair"].is_object())).cloned().collect();
+    f.hairy = f.mats.iter().filter(|n| f.look.materials.iter().any(|m| m["name"].as_str() == Some(n.as_str()) && (m["extras"]["relay"]["hair"].is_object() || crate::groom::pelt::is_pelt(m)))).cloned().collect();
     for (clip, told) in told { if let Some(c) = f.clips.iter_mut().find(|c| c.name == clip) { c.events = told } }
     Ok(f)
 }
@@ -458,7 +458,7 @@ pub fn write_with(f: &Figure, skinned: bool) -> Vec<u8> {
             }
             let mut attrs = attrs.clone();
             // As in an asset: the vertex colour would be multiplied into the picture.
-            if f.maps.as_ref().zip(f.mats.get(s as usize)).and_then(|(x, m)| x.of(m)).is_some_and(|x| x.out.within()) {
+            if f.maps.as_ref().zip(f.mats.get(s as usize)).and_then(|(x, m)| x.of(m)).is_some_and(|x| x.out.within()) && !f.look.materials.get(s as usize).is_some_and(crate::groom::pelt::is_pelt) {
                 attrs.as_object_mut().map(|a| a.remove("COLOR_0"));
             }
             if let Some(o) = open.filter(|_| f.look.materials.get(s as usize).is_some_and(|m| m["extras"]["relay"]["hair"]["open"] == true)) { attrs["TEXCOORD_1"] = json!(o) }

@@ -234,7 +234,8 @@ pub fn teeth(h: &Head, g: &Gums) -> (Skin, Skin, Skin) {
             join(&mut s, spike(root(t), down, mul(h.ahead, 0.10), fang * k + 0.018 * l, [0.0085 * l, 0.0075 * l], 3, 6));
         }
         let t = if low { 0.185 } else { 0.225 };
-        join(&mut s, spike(root(t), unit(add(down, mul(h.ahead, 0.22))), mul(h.ahead, -0.30), fang * if low { 0.88 } else { 1. } + 0.018 * l, [0.0155 * l, 0.019 * l], 5, 8));
+        // A boar's fangs are its tusks, which stand outside its lips.
+        if h.of.nose[3] < 0.9 * h.of.nose[2] { join(&mut s, spike(root(t), unit(add(down, mul(h.ahead, 0.22))), mul(h.ahead, -0.30), fang * if low { 0.88 } else { 1. } + 0.018 * l, [0.0155 * l, 0.019 * l], 5, 8)) }
         for i in 0..5 {
             let t = cheek(i, low);
             // The front ones stand apart and low, the one that shears is the largest, the last is a grinder.

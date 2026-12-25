@@ -125,6 +125,8 @@ pub fn hand(m: &mut Make, h: &HumanRecipe, b: &Bones, girth: f32) {
     let slim = (0.90 + 0.10 * masc) * (0.82 + 0.18 * girth) * (1. + 0.05 * young);
     // How much bone and cord show.
     let bony = ((0.22 + 0.30 * masc + 0.40 * lean + 0.35 * old + 0.20 * h.muscle as f32) * (1. - 0.75 * young) - 0.3 * fat.max(0.)).clamp(0.05, 1.4);
+    // The knuckles of one that goes about hitting things.
+    let bony = if super::brute::of(&h.kind).is_some() { bony.max(0.7) * 1.5 } else { bony };
     let at = |x: f32, y: f32, z: f32| f.at([x, y, z]);
     let ring = |t: f32, r: [f32; 4], o: [f32; 2], sq: f32| Ring { at: t * k, r: r.map(|x| x * k * slim), off: o.map(|x| x * k), square: sq };
     // The palm: back, inside, toward the little finger, toward the thumb.

@@ -37,7 +37,9 @@ pub struct Piece {
     /// How far its points go with a face shape: which shape, which point.
     pub stir: Vec<(u32, u32, V3)>,
     /// How much light from round about gets to each point through the hair before it, 0 to 1; empty where all of it does.
-    pub open: Vec<f32>,
+    #[serde(default)] pub open: Vec<f32>,
+    /// The vertex colour of each point, linear, and how much of its picture is there; none where all of it is, as it is.
+    #[serde(default)] pub tone: Vec<[f32; 4]>,
 }
 
 /// All the hair of one material: a piece for the model and one for each of its sparser versions, and its pictures.
@@ -55,8 +57,8 @@ const TILES: usize = 21;
 const TONED: usize = 32;
 /// Pictures of a coat's strips for each number of rows of locks on them.
 const PLAITED: usize = 14;
-/// Fur shorter than this, in its centimetres, is the skin's own picture in a game: strips of it are only where it is longer.
-const TALL: f32 = 2.4;
+/// Fur shorter than this, in its centimetres, is layers of the skin in a game ([`super::pelt`]): strips of it are only where it is longer.
+const TALL: f32 = 3.6;
 
 /// How wide a strip of fur is so far along, beside a plain one.
 fn point(v: f32) -> f32 { mix(0.80, 1.1, ease(v / 0.12)) * mix(1., 0.80, ease((v - 0.5) / 0.5)) }
@@ -763,9 +765,15 @@ impl Piece {
             let (e, g) = ((self.uv[b][0] - self.uv[a][0]) * (self.uv[c][1] - self.uv[a][1]), (self.uv[c][0] - self.uv[a][0]) * (self.uv[b][1] - self.uv[a][1]));
             [if e - g < 0. { -1. } else { 1. }; 3]
         }).collect())));
-        // A game asks each point of a strip how deep in the hair it lies: in the red of its colour, which nothing here reads of hair.
-        if !self.open.is_empty() && f.mesh.rgba8s("color").is_none() { let all = f.mesh.corners(); f.mesh.set_layer("color", Domain::Corner, Data::Rgba8(Arc::new(vec![[255; 4]; all]))) }
-        m.set_layer("color", Domain::Corner, Data::Rgba8(Arc::new(corners.iter().map(|c| [self.open.get(*c as usize).map_or(255, |o| (o * 255.).round() as u8), 255, 255, 255]).collect())));
+        // A coat's own tone; of other hair a game asks each point of a strip how deep in the hair it lies: in the red of its colour, which nothing here reads of hair.
+        let toned = |c: &u32| match (self.tone.get(*c as usize), self.open.get(*c as usize)) {
+            (Some(t), _) => t.map(|x| (x.clamp(0., 1.) * 255. + 0.5) as u8),
+            (None, Some(o)) => [(o * 255.).round() as u8, 255, 255, 255],
+            _ => [255; 4],
+        };
+        m.set_layer("color", Domain::Corner, Data::Rgba8(Arc::new(corners.iter().map(toned).collect())));
+        // A body that had no colour of its own is white, or the hair would lose its.
+        if !(self.tone.is_empty() && self.open.is_empty()) && f.mesh.rgba8s("color").is_none() { let c = f.mesh.corners(); f.mesh.set_layer("color", Domain::Corner, Data::Rgba8(Arc::new(vec![[255; 4]; c]))) }
         m.set_layer("mat", Domain::Face, same(slot(&mut f.mats)));
         if f.mesh.u32s("mat").is_none() { let all = f.mesh.faces(); f.mesh.set_layer("mat", Domain::Face, Data::U32(Arc::new(vec![0; all]))) }
         if f.mesh.u32s("named").is_some() { m.set_layer("named", Domain::Face, same(slot(&mut f.named))) }
@@ -805,7 +813,7 @@ pub(super) fn budget(g: &Groom) -> usize {
         "moustache" => 1_200,
         "goatee" => 2_000,
         "beard" => 12_000,
-        "fur" => 50_000,
+        "fur" => 30_000,
         "buzz" => 3_000,
         "stubble" => 3_200,
         _ if (s.curl[0] > 0. || s.wave[0] >= 0.4) && s.long > 20. => 46_000,
@@ -839,7 +847,7 @@ fn shared(grooms: &[&Groom], mat: &str, of: f64, lods: &[f64]) -> Cards {
             out.lods = shares.iter().map(|x| super::tress::shaved(g, &p, (all * x / 4.) as usize, Of::Short)).collect();
             for (d, s) in super::tress::shaven(g, (all / 4.) as usize, Of::Short) { out.drawn.push(d); out.sheets.push(s) }
         } else if strips && g.varied && g.kind == "fur" {
-            let all = g.tris.unwrap_or(budget(g) as u32) as f64;
+            let all = g.tris.map_or(budget(g) as f64, |t| t as f64 * (1. - super::pelt::LAYERED));
             out.coat = shares.iter().map(|x| super::lay::strips(g, &p, (all * x) as usize)).collect();
             // ---- pictures of them: for each number of rows some of every tone
             let mut picked: Vec<usize> = Vec::new();
@@ -851,7 +859,7 @@ fn shared(grooms: &[&Groom], mat: &str, of: f64, lods: &[f64]) -> Cards {
                 picked.extend(some);
             }
             out.tones = picked.iter().map(|k| out.coat[0][*k].tone).collect();
-            out.sheets = picked.par_iter().map(|k| { let s = &out.coat[0][*k]; super::lay::sheet(g, &s.hairs, s.rows, g.seed.wrapping_add(*k as u32), (64, 256), rough(g)) }).collect();
+            out.sheets = picked.par_iter().map(|k| { let s = &out.coat[0][*k]; super::lay::sheet(g, &s.hairs, s.rows, g.seed.wrapping_add(*k as u32), (128, 512), rough(g)) }).collect();
         } else if strips && super::tress::is_for(g) {
             let on = super::tress::Laying::new(g, g.baked());
             // What fills up under curls that strips go round with goes straight down.
@@ -1057,10 +1065,10 @@ fn shared(grooms: &[&Groom], mat: &str, of: f64, lods: &[f64]) -> Cards {
     let r = |x: f32| (x as f64 * 1e3).round() / 1e3;
     let mut said = serde_json::json!({"name": mat, "alphaMode": "MASK", "alphaCutoff": 0.36, "doubleSided": true, "extras": {"relay": {"hair": {"wet": r(look.wet), "shine": r(look.shine), "dense": r(hairs / shown.max(1e-9)), "thin": r(first.thin()), "rough": r(rough(first)), "open": !airs.is_empty(), "coils": first.baked(), "fair": r(look.color.into_iter().fold(0., f32::max))}}}});
     // A coat lies among short hair that is the skin's own picture: a game is to light both alike.
-    if grooms.iter().all(|g| g.varied && g.kind == "fur") { said["extras"]["relay"]["hair"]["coat"] = true.into() }
+    if grooms.iter().all(|g| g.varied && g.kind == "fur") { said["extras"]["relay"]["hair"]["coat"] = true.into(); said["extensions"] = serde_json::json!({"KHR_materials_specular": {"specularFactor": 0.2}}) }
     if let Some(p) = whole.power() {
         said["emissiveFactor"] = serde_json::json!([1., 1., 1.]);
-        said["extensions"] = serde_json::json!({"KHR_materials_emissive_strength": {"emissiveStrength": r(p)}});
+        said["extensions"]["KHR_materials_emissive_strength"] = serde_json::json!({"emissiveStrength": r(p)});
     }
     Cards { mat: mat.into(), lods, maps: Arc::new(maps), said }
 }
@@ -1290,7 +1298,11 @@ fn tile(g: &Groom, l: &Lock, s: &Strands, size: (usize, usize)) -> Sheet {
     out
 }
 
-pub(super) fn rough(g: &Groom) -> f32 { (0.62 / g.look.shine.max(0.1).powf(0.4) * (1. - 0.5 * g.look.wet)).clamp(0.15, 0.95) }
+pub(super) fn rough(g: &Groom) -> f32 {
+    // A coat over a whole body shines as strips all along a back would: rough enough for none to be a film of milk.
+    let own = if super::pelt::is_for(g) { 0.84 } else { 0.62 };
+    (own / g.look.shine.max(0.1).powf(0.4) * (1. - 0.5 * g.look.wet)).clamp(0.15, 0.95)
+}
 
 /// A rope's skin unrolled.
 fn unrolled(g: &Groom, r: &Rope, s: &Strands, size: (usize, usize)) -> Sheet {
@@ -1384,19 +1396,28 @@ impl Cards {
     }
 }
 
-/// The hair of a figure, a piece for each material of it. `most`: triangles it may have where nobody said how many (brows and lashes are always told), so that a
-/// figure that may have so many has some left for what it is and wears.
-pub fn all(figure: &str, grooms: &[Arc<Groom>], lods: &[f64], most: Option<usize>) -> Vec<Cards> {
+/// The hair of a figure, a piece for each material of it. `most`: triangles the whole figure may have. A coat nobody gave a number takes no
+/// more than half of them; other hair of which nobody said how many (brows and lashes are always told) two fifths, so that some are left for
+/// what it is and wears.
+pub fn all(figure: &str, on: &Figure, grooms: &[Arc<Groom>], lods: &[f64], most: Option<u32>) -> Vec<Cards> {
+    let within = |g: &Arc<Groom>| -> Arc<Groom> {
+        match most.map(|m| m / 2).filter(|m| super::pelt::is_for(g) && g.tris.is_none() && *m < super::pelt::USUAL) { Some(m) => Arc::new(Groom { tris: Some(m), ..(**g).clone() }), None => g.clone() }
+    };
+    let grooms: Vec<Arc<Groom>> = grooms.iter().map(within).collect();
     let mut mats: Vec<&str> = Vec::new();
-    for g in grooms { if !mats.contains(&g.mat.as_str()) { mats.push(&g.mat) } }
-    mats.into_iter().map(|m| {
+    for g in &grooms { if !mats.contains(&g.mat.as_str()) { mats.push(&g.mat) } }
+    mats.into_iter().flat_map(|m| {
         let own: Vec<&Groom> = grooms.iter().filter(|g| g.mat == m).map(|g| &**g).collect();
-        let mat = format!("M_{}_{m}", crate::tex::bare(figure));
-        let made = cards(&own, &mat, lods);
-        match most.filter(|_| own.iter().all(|g| g.tris.is_none() || matches!(g.kind.as_str(), "brows" | "lashes"))) {
-            Some(n) if made.lods[0].tris.len() > n => shared(&own, &mat, n as f64 / made.lods[0].tris.len() as f64, lods),
+        let name = format!("M_{}_{m}", crate::tex::bare(figure));
+        // Under the strips of a coat, and alone where it is short, the skin's own surface over itself.
+        let under = own.iter().find_map(|g| super::pelt::pelt(g, on, &format!("{name}_Pelt"), lods));
+        let made = cards(&own, &name, lods);
+        let free = own.iter().all(|g| !super::pelt::is_for(g) && (g.tris.is_none() || matches!(g.kind.as_str(), "brows" | "lashes")));
+        let made = match most.filter(|_| free).map(|m| m as usize * 2 / 5) {
+            Some(n) if made.lods[0].tris.len() > n => shared(&own, &name, n as f64 / made.lods[0].tris.len() as f64, lods),
             _ => made,
-        }
+        };
+        under.into_iter().chain([made]).collect::<Vec<_>>()
     }).filter(|c| !c.lods[0].tris.is_empty()).collect()
 }
 

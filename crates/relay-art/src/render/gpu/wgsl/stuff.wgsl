@@ -83,10 +83,11 @@ fn pic(at: u32, uv: vec2f, srgb: bool) -> vec4f {
 // ------------------------------------------------------------------ materials
 
 /// How much of the surface is there.
-fn there(m: u32, uv: vec2f) -> f32 {
+fn there(m: u32, uv: vec2f) -> f32 { return there_by(m, uv, 1.); }
+fn there_by(m: u32, uv: vec2f, vertex: f32) -> f32 {
     let flags = mats[m].flags;
     if (flags & HOLES) == 0u { return 1.; }
-    var a = mats[m].alpha;
+    var a = vertex * mats[m].alpha;
     if mats[m].pics.x != NONE { a *= pic(mats[m].pics.x, uv, false).w; }
     if (flags & HOLES_CUT) != 0u { return select(1., 0., a < mats[m].cut); }
     return a;
@@ -110,6 +111,7 @@ fn marks_at(m: Met) -> vec4f {
 /// The same where water falls: what the mesh's colour says and how much a look covers count too.
 fn there_on(m: Met, uv: vec2f, foot: f32, slant: f32) -> f32 {
     if (mats[m.mat].flags & FALLS) != 0u { return fall_there(mats[m.mat].water, uv, marks_at(m).xyz, foot); }
+    if (mats[m.mat].flags & LAYERED) != 0u { return there_by(m.mat, uv, marks_at(m).w); }
     return there_from(m.mat, uv, slant);
 }
 

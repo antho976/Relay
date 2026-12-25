@@ -495,7 +495,8 @@ pub fn is_said(m: &Value) -> bool {
 /// it goes as two more pairs of UVs, which no viewer lays on and no engine takes for a colour to bend: Unreal
 /// keeps a mesh's colours as sRGB. They are the same bytes, looked at by twos.
 pub fn uncoloured(doc: &mut Value, accessors: &mut Vec<Value>, views: &mut [Value]) {
-    let said: Vec<bool> = doc["materials"].as_array().into_iter().flatten().map(is_said).collect();
+    // A coat's layers are coloured by their points alone.
+    let said: Vec<bool> = doc["materials"].as_array().into_iter().flatten().map(|m| is_said(m) && !crate::groom::pelt::is_pelt(m)).collect();
     let read: Vec<bool> = doc["materials"].as_array().into_iter().flatten().map(|m| m["extras"]["relay"]["marks"] == true).collect();
     let mut twos: Vec<(u64, usize)> = Vec::new();
     for p in doc["meshes"].as_array_mut().into_iter().flatten().flat_map(|m| m["primitives"].as_array_mut().into_iter().flatten()) {
@@ -557,6 +558,10 @@ pub fn over(said: &Value, painted: Value) -> Value {
     }
     if there.as_f64().is_some_and(|a| a < 1.) {
         out["pbrMetallicRoughness"]["baseColorFactor"] = json!([1., 1., 1., there]);
+    }
+    if crate::groom::pelt::is_pelt(said) {
+        out["doubleSided"] = said["doubleSided"].clone();
+        out["pbrMetallicRoughness"]["baseColorFactor"] = said["pbrMetallicRoughness"]["baseColorFactor"].clone();
     }
     if hair { out["pbrMetallicRoughness"]["metallicFactor"] = json!(0.) }
     out

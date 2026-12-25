@@ -268,7 +268,13 @@ pub fn pieces(h: &Head, horns: &[Horn], much: f32, m: &mut Make) {
     if k.fang > 0.01 && k.fang <= 0.09 { m.put(Shape::Lump(Form::Egg { at: add([0., eye[1], eye[2]], mul(h.up, 0.75 * r)), r: [eye[0].abs() * 1.05, r * 2.6, r * 1.5], turn }), What::Raise(0.38 * r), false) }
     // ---- the nose
     let [nt, nu, nw, nh] = k.nose;
-    m.put(Shape::Lump(Form::Egg { at: h.p(0., nt, nu), r: [nw * l, 0.040 * l, nh * l], turn }), What::Join(0.012 * l), false);
+    if nh > 0.9 * nw && k.fang > 0. {
+        // A pig's is a disc of gristle, flat before, that stands out all round.
+        let node = |t: f32, r: f32, u: f32| Node { at: h.p(0., t, u), r: [nw * r * l, nw * r * l, nh * r * l, nh * r * l], square: 2.2 };
+        m.put(Shape::Path(Box::new(Path::new(&[node(nt - 0.055, 0.86, nu - 0.01), node(nt - 0.010, 1.10, nu), node(nt + 0.012, 1.08, nu)], h.up, [0.03 * l, 0.012 * l]))), What::Join(0.014 * l), false);
+    } else {
+        m.put(Shape::Lump(Form::Egg { at: h.p(0., nt, nu), r: [nw * l, 0.040 * l, nh * l], turn }), What::Join(0.012 * l), false);
+    }
     let [t, u, x, s] = k.nostril;
     if s > 0. {
         // A comma: the wing of the nose over it, a hole ahead, and its tail out, down and back round the side.
@@ -287,7 +293,7 @@ pub fn pieces(h: &Head, horns: &[Horn], much: f32, m: &mut Make) {
         let on = ease((q[1] - of.corner() + 0.05) / 0.06);
         let d = (q[2] - of.lips_at(q[1])) / 0.020;
         // The lower lip lies a little inside the upper.
-        on * of.long * (0.0035 * (-(d.abs() - 1.).powi(2) * 3.).exp() - 0.0060 * (-d * d * 2.5).exp() - 0.008 * ease(-d / 1.5) * ease(2.5 + d / 2.))
+        on * of.long * (0.0035 * (-(d.abs() - 1.).powi(2) * 3.).exp() - 0.0060 * (-d * d * 2.5).exp() - 0.008 * ease(-d / 1.5) * ease(1.3 + d / 4.5))
     }));
     // The lower jaw ends a little behind the upper, its chin round.
     let of = h.clone();
@@ -324,7 +330,8 @@ pub fn pieces(h: &Head, horns: &[Horn], much: f32, m: &mut Make) {
     m.put(Shape::Path(Box::new(Path::new(&leaf(-0.10, 0.985, 1., 0.30, 0.55, 3.), face, [0.02 * l, 0.012 * l]))), What::Join(0.03 * l), true);
     // A slender tip is whole.
     let top = 0.93 - 0.55 * (0.35 - k.ear_shape.last().map_or(0.35, |e| e[1])).max(0.);
-    m.put(Shape::Path(Box::new(Path::new(&leaf(0.14, top, 0.82, 0.9, 0.36, 2.4), face, [0.02 * l, 0.004 * l]))), What::Take(0.012 * l), true);
+    // It begins as softly as the ear is long: further down it would cut a short one off at its root.
+    m.put(Shape::Path(Box::new(Path::new(&leaf(0.14, top, 0.82, 0.9, 0.36, 2.4), face, [(0.27 * h.ear_long()).clamp(0.02 * l, 0.075 * l), 0.004 * l]))), What::Take(0.020 * l), true);
 }
 
 /// How a shape of the face moves a place. `lid`: for a point on a lid's edge, the place it goes with.

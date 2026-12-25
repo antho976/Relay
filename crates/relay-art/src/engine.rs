@@ -674,15 +674,14 @@ impl Engine {
         if !figure.grooms.is_empty() && !draft {
             // For a game: strips of it, on every version of the model.
             let shares = r.done.as_ref().map(|d| d.lods.clone()).unwrap_or_default();
-            // Two fifths of what all of it may have.
-            let most = r.done.as_ref().and_then(|d| d.tris).map(|n| n as usize * 2 / 5);
+            let most = r.done.as_ref().and_then(|d| d.tris);
             let key = hash(&serde_json::json!(["cards", r.name, shares, most]), &[], &hair);
             let kept = self.had(&self.cards, "cards", &key);
             cached &= kept.is_some();
             let cards = kept.unwrap_or_else(|| {
                 let from = Instant::now();
                 let _now = crate::now::doing(&r.span.file, format!("{}: strips of its hair for a game", r.name));
-                let c = Arc::new(crate::groom::cards::all(&r.name, &figure.grooms, &shares, most));
+                let c = Arc::new(crate::groom::cards::all(&r.name, &figure, &figure.grooms, &shares, most));
                 self.keep(&self.cards, "cards", key, &c, from);
                 c
             });
