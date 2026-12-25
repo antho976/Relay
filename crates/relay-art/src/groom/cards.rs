@@ -72,41 +72,43 @@ fn pointed(seed: u32, mid: u32, root: f32) -> (f32, f32) {
 /// What the hairs of a strip are: of the mass, some that go beside it, or short fine ones where it begins. Under the mass
 /// lie a few wide full ones, so that between its strips one sees hair and not what is behind the head.
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum Of { Mass, Under, Loose, Short }
+pub(super) enum Of { Mass, Under, Loose, Short }
 
 /// Hairs that go on one strip.
 #[derive(Clone)]
-struct Lock {
-    line: Vec<V3>,
-    side: Vec<V3>,
-    up: Vec<V3>,
-    wide: Vec<f32>,
+pub(super) struct Lock {
+    pub line: Vec<V3>,
+    pub side: Vec<V3>,
+    pub up: Vec<V3>,
+    pub wide: Vec<f32>,
     /// Up to what share of a guide's length it goes.
-    end: f32,
-    streak: bool,
+    pub end: f32,
+    pub streak: bool,
     /// How much of its width its hairs would cover side by side, but for how thick a usual one is.
-    dense: f32,
+    pub dense: f32,
     /// How much of it grows on the edge of the scalp, 0 to 1.
-    edge: f32,
+    pub edge: f32,
     /// The small lock in the middle of it.
-    mid: u32,
+    pub mid: u32,
     /// The colour of its hairs, where each has its own.
-    tone: V3,
-    of: Of,
+    pub tone: V3,
+    pub of: Of,
     /// Out of the head, across the way it goes: what light is reckoned by, for a flat strip stands for round hair.
-    out: Vec<V3>,
+    pub out: Vec<V3>,
     /// What share of it lies before the middle of its roots: they do not all begin at one line.
-    lead: f32,
+    pub lead: f32,
+    /// How much of its picture, from its beginning, it does not show: a curl is as wide on a shorter strip.
+    pub skip: f32,
 }
 
 impl Lock {
-    fn mean(&self) -> f32 { self.wide.iter().sum::<f32>() / self.wide.len() as f32 }
+    pub fn mean(&self) -> f32 { self.wide.iter().sum::<f32>() / self.wide.len() as f32 }
 
     /// By what a picture suits it: hairs drawn for a strip twice as wide would be twice as thick on it.
     fn like(&self) -> V3 { [self.mean().max(1e-6).ln(), 0.7 * self.dense.max(1e-6).ln(), if self.streak { 6. } else { 0. } + 0.5 * self.before() / 0.01] }
 
     /// How long it is, and what of that lies before the middle of its roots, metres.
-    fn long(&self) -> f32 { self.line.windows(2).map(|w| len(sub(w[1], w[0]))).sum() }
+    pub fn long(&self) -> f32 { self.line.windows(2).map(|w| len(sub(w[1], w[0]))).sum() }
 
     fn before(&self) -> f32 { self.lead * self.long() }
 }
@@ -154,7 +156,7 @@ impl Groom {
     fn whole(&self, i: u32) -> f32 { self.roots[i as usize].long.clamp(0.02, 1.) }
 
     /// Up to what share of its guides' length a hair is seen as itself: from its band on it is in a plait.
-    fn end(&self, i: u32) -> f32 {
+    pub(super) fn end(&self, i: u32) -> f32 {
         let r = &self.roots[i as usize];
         let own = self.whole(i);
         if self.style.rope > 0. && self.style.plait > 0. && matches!(self.style.comb, Comb::Knot(_)) {
@@ -167,10 +169,10 @@ impl Groom {
     fn roped(&self) -> bool { self.style.rope > 0. }
 
     /// Curls too close for a strip to follow: it goes along the middle of them, and they are on its picture.
-    fn baked(&self) -> bool { self.style.curl[0] > 0. && self.style.curl[1] < 3. }
+    pub(super) fn baked(&self) -> bool { self.style.curl[0] > 0. && self.style.curl[1] < 3. }
 
     /// How often a strip goes round with its curl.
-    fn turns(&self) -> f32 { if self.baked() { 0. } else { self.spins() } }
+    pub(super) fn turns(&self) -> f32 { if self.baked() { 0. } else { self.spins() } }
 
     fn spins(&self) -> f32 {
         let s = &self.style;
@@ -178,7 +180,7 @@ impl Groom {
     }
 
     /// How often a wave goes to and fro, where it is one that is seen.
-    fn waves(&self) -> f32 {
+    pub(super) fn waves(&self) -> f32 {
         let s = &self.style;
         if s.wave[0] >= 0.4 { s.long / s.wave[1] } else { 0. }
     }
@@ -441,7 +443,7 @@ impl Groom {
             let streak = own.iter().filter(|i| self.tint(few.which[**i as usize]).streaked()).count() * 2 > own.len();
             let mean = wide.iter().sum::<f32>() / wide.len() as f32;
             let tone = if self.tones.is_empty() { [0.; 3] } else { mul(own.iter().fold([0.; 3], |a, i| add(a, self.tones[few.which[*i as usize] as usize])), 1. / own.len() as f32) };
-            Lock { line, side, up, out: round, lead, wide, end, streak, tone, of: kind, dense: count[k] as f32 * fine / mean, edge, mid: mid[k].0 }
+            Lock { line, side, up, out: round, lead, wide, end, streak, tone, skip: 0., of: kind, dense: count[k] as f32 * fine / mean, edge, mid: mid[k].0 }
         }).collect()
     }
 
@@ -566,6 +568,12 @@ fn fewest<const K: usize>(at: &dyn Fn(usize) -> [V3; K], n: usize, off: f32, mos
 }
 
 impl Piece {
+    /// As it was when it had so many points, triangles and moves.
+    fn back(&mut self, [at, tris, stir]: [usize; 3]) {
+        (self.at.truncate(at), self.up.truncate(at), self.side.truncate(at), self.uv.truncate(at), self.hang.truncate(at));
+        (self.tris.truncate(tris), self.stir.truncate(stir));
+    }
+
     fn quad(&mut self, a: u32, b: u32, c: u32, d: u32) { self.tris.extend([[a, b, c], [a, c, d]]) }
 
     /// `span`: which part of the picture's width it shows.
@@ -585,6 +593,7 @@ impl Piece {
         for j in &on {
             let gone = (*j as f32 - mid as f32) / (n - 1 - mid) as f32;
             let v = if *j >= mid { lead[0] + (1. - lead[0]) * gone } else { lead[0] * (*j - start) as f32 / (mid - start) as f32 };
+            let v = l.skip + (1. - l.skip) * v;
             let hang = g.hold(&g.locks[1][l.mid as usize], gone.max(0.) * l.end);
             for (k, p) in edge(*j).into_iter().enumerate() {
                 // A coat's strip that lies along the edge of a foot goes no lower than the floor the beast stands on.
@@ -769,9 +778,9 @@ pub fn cards(grooms: &[&Groom], mat: &str, lods: &[f64]) -> Cards {
     let shares: Vec<f64> = std::iter::once(1.).chain(lods.iter().copied()).collect();
     let tall: Vec<Option<Groom>> = grooms.iter().map(|g| g.varied.then(|| g.tall(TALL))).collect();
     let grooms: Vec<&Groom> = grooms.iter().zip(&tall).map(|(g, t)| t.as_ref().unwrap_or(g)).collect();
-    struct Made { lods: Vec<Vec<Lock>>, coat: Vec<Vec<super::lay::Strip>>, rows: Vec<(u32, usize, usize)>, ropes: Vec<Vec<Rope>>, sheets: Vec<Sheet>, places: Vec<(usize, usize)>, sets: Vec<Set>, tones: Vec<V3>, rope_first: usize, cap: Option<usize> }
+    struct Made { drawn: Vec<super::tress::Drawn>, lods: Vec<Vec<Lock>>, coat: Vec<Vec<super::lay::Strip>>, rows: Vec<(u32, usize, usize)>, ropes: Vec<Vec<Rope>>, sheets: Vec<Sheet>, places: Vec<(usize, usize)>, sets: Vec<Set>, tones: Vec<V3>, rope_first: usize, cap: Option<usize> }
     let made: Vec<Made> = grooms.par_iter().map(|g| {
-        let mut out = Made { lods: Vec::new(), coat: Vec::new(), rows: Vec::new(), ropes: Vec::new(), sheets: Vec::new(), places: Vec::new(), sets: Vec::new(), tones: Vec::new(), rope_first: 0, cap: None };
+        let mut out = Made { drawn: Vec::new(), lods: Vec::new(), coat: Vec::new(), rows: Vec::new(), ropes: Vec::new(), sheets: Vec::new(), places: Vec::new(), sets: Vec::new(), tones: Vec::new(), rope_first: 0, cap: None };
         let s = &g.style;
         let p = g.posed(None, g.points());
         let scalp = s.is_scalp() && g.cap.is_some();
@@ -791,6 +800,35 @@ pub fn cards(grooms: &[&Groom], mat: &str, lods: &[f64]) -> Cards {
             }
             out.tones = picked.iter().map(|k| out.coat[0][*k].tone).collect();
             out.sheets = picked.par_iter().map(|k| { let s = &out.coat[0][*k]; super::lay::sheet(g, &s.hairs, s.rows, g.seed.wrapping_add(*k as u32), (64, 256), rough(g)) }).collect();
+        } else if strips && super::tress::is_for(g) {
+            let on = super::tress::Laying::new(g);
+            let all = g.tris.unwrap_or(budget(g) as u32) as f64;
+            // Steps a strip of each kind takes, about; how many there are of it follows from its share of the triangles.
+            let steps = (2. + s.long / 5. + 6. * g.turns() + 2.2 * g.waves()).min(60.) as f64;
+            let kinds = if scalp { [(Of::Mass, 0.60, steps), (Of::Under, 0.14, steps), (Of::Loose, 0.13, steps), (Of::Short, 0.13, 3.)] } else { [(Of::Mass, 0.56, steps), (Of::Under, 0.16, steps), (Of::Loose, 0.08, steps), (Of::Short, 0.20, 3.)] };
+            out.lods = shares.iter().map(|x| kinds.iter().flat_map(|(kind, part, steps)| {
+                let many = ((all * x * part / (2. * steps)) as usize).max(4);
+                if matches!(kind, Of::Loose | Of::Short) { return on.few(&p, many, *kind) }
+                if *kind == Of::Mass && g.baked() && g.locks[0].len() * 2 <= many {
+                    // Each curl there is, on two strips across each other, for it is round; and more between them, each by itself.
+                    let of: Vec<u32> = g.locks[1].iter().map(|r| r.lock[0]).collect();
+                    let mut all = on.many(&p, &of, g.locks[0].len(), *kind);
+                    let across: Vec<Lock> = all.iter().map(|l| Lock { side: l.up.clone(), up: l.side.iter().map(|s| mul(*s, -1.)).collect(), ..l.clone() }).collect();
+                    all.extend(across);
+                    all.extend(on.few(&p, many - g.locks[0].len() * 2, *kind));
+                    return all;
+                }
+                let of = g.sorted(&p, many.min(g.locks[1].len()), *kind);
+                let many = of.iter().filter(|m| **m != u32::MAX).max().map_or(0, |m| *m as usize + 1);
+                on.many(&p, &of, many, *kind)
+            }).collect()).collect();
+            let high = if scalp { if s.long > 14. || g.baked() && s.long > 7. { 1024 } else { 512 } } else { 256 };
+            let some = if scalp { [(Of::Mass, 14, (128, high)), (Of::Under, 3, (128, high / 2)), (Of::Loose, 6, (64, high)), (Of::Short, 8, (64, 128))] } else { [(Of::Mass, 9, (128, high)), (Of::Under, 2, (128, high)), (Of::Loose, 3, (64, high)), (Of::Short, 6, (64, 128))] };
+            for (kind, many, size) in some { for (d, s) in on.pictures(&out.lods[0], kind, many, size) { out.drawn.push(d); out.sheets.push(s) } }
+            for l in out.lods.iter_mut().flatten().filter(|_| g.baked()) {
+                // Curls keep their size: a shorter strip shows less of them.
+                if let Some(k) = super::tress::suits(l, &out.drawn, true, luck(g.seed, l.mid, 91)) { l.skip = (1. - l.long() / out.drawn[k].long).clamp(0., 0.8) }
+            }
         } else if strips {
             let segs = (s.long / 3.2 + 8. * g.turns() + 3. * g.waves()).clamp(if g.varied { 3. } else { 2. }, 60.);
             let kinds = if scalp { vec![(Of::Mass, 1., 26), (Of::Under, 0.2, 40), (Of::Loose, 0.35, 10), (Of::Short, 0.5, 14)] } else { vec![(Of::Mass, 1., 26)] };
@@ -862,6 +900,7 @@ pub fn cards(grooms: &[&Groom], mat: &str, lods: &[f64]) -> Cards {
     let mut whole = Sheet::new((side, side));
     made.iter().flat_map(|m| &m.sheets).zip(&spots).for_each(|(s, at)| whole.put(s, at));
     let files = whole.pictures();
+    if let Ok(d) = std::env::var("ZZ_SHEET") { for (k, f) in &files { let _ = std::fs::write(format!("{d}/{mat}_{k:?}.png"), &**f); } } // zz
     let maps = Maps { size: side as u32, material: mat.into(), green: Green::Unreal, out: Out::Glb, files, grain: None, said: Said { size: side as u32, pieces: sizes.len(), ..Default::default() }, others: Vec::new() };
     // ---- the mesh of each version
     let lods: Vec<Piece> = shares.iter().enumerate().map(|(lod, share)| {
@@ -873,7 +912,23 @@ pub fn cards(grooms: &[&Groom], mat: &str, lods: &[f64]) -> Cards {
             // Brows and lashes with fewer triangles than they usually have are of fewer strips, and each of those is plainer too.
             let plain = if matches!(g.kind.as_str(), "brows" | "lashes") { g.tris.map_or(1., |t| (budget(g) as f32 / t.max(1) as f32).max(1.)) } else { 1. };
             let off = 0.09 * g.cm * coarse * plain * if g.style.is_scalp() || g.varied { 1. } else { 0.35 };
-            if let Some(locks) = m.lods.get(lod) {
+            if let Some(locks) = m.lods.get(lod).filter(|_| !m.drawn.is_empty()) {
+                let most = (g.tris.unwrap_or(budget(g) as u32) as f64 * share * 1.04) as usize;
+                let mark = [piece.at.len(), piece.tris.len(), piece.stir.len()];
+                // As true to their lines as there are triangles for.
+                let mut off = 0.03 * g.cm * coarse;
+                for turn in 0..9 {
+                    for (i, l) in locks.iter().enumerate() {
+                        let i = i as u32;
+                        let Some(k) = super::tress::suits(l, &m.drawn, g.baked(), luck(g.seed, l.mid, 91)) else { continue };
+                        let span = if luck(g.seed, i, 92) < 0.5 { [1., 0.] } else { [0., 1.] };
+                        piece.strip(g, l, spot(k), span, [0., 0.], off, 60);
+                    }
+                    if piece.tris.len() - mark[1] <= most || turn == 8 { break }
+                    piece.back(mark);
+                    off *= 1.5;
+                }
+            } else if let Some(locks) = m.lods.get(lod) {
                 for (i, l) in locks.iter().enumerate() {
                     let i = i as u32;
                     let Some(set) = m.sets.iter().find(|s| s.of == l.of) else { continue };
@@ -1129,7 +1184,7 @@ fn tile(g: &Groom, l: &Lock, s: &Strands, size: (usize, usize)) -> Sheet {
     out
 }
 
-fn rough(g: &Groom) -> f32 { (0.62 / g.look.shine.max(0.1).powf(0.4) * (1. - 0.5 * g.look.wet)).clamp(0.15, 0.95) }
+pub(super) fn rough(g: &Groom) -> f32 { (0.62 / g.look.shine.max(0.1).powf(0.4) * (1. - 0.5 * g.look.wet)).clamp(0.15, 0.95) }
 
 /// A rope's skin unrolled.
 fn unrolled(g: &Groom, r: &Rope, s: &Strands, size: (usize, usize)) -> Sheet {

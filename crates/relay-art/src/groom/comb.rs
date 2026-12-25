@@ -250,6 +250,8 @@ impl<'a> Combing<'a> {
         } else if self.r.kind == "beard" {
             // Fuller at the chin, short up the cheeks.
             long *= 0.4 + 0.6 * ease((-2.5 - l[2]) / 5.) * (0.7 + 0.3 * ease((4.5 - l[0].abs()) / 3.));
+            // Shorter to its edge, or that is one of a thing that was put on.
+            long *= 0.22 + 0.78 * ease(seed.much * 1.5 - 0.1);
             // Over the mouth no longer than leaves it to be seen.
             if let Some(up) = self.head.over_lip(seed.at) { long = long.min((0.5 + 1.35 * up.max(0.)) * mix(1., 2.2, ease((l[0].abs() - 1.2) / 1.6))) }
         } else if s.comb == Comb::Brow {

@@ -17,6 +17,7 @@ pub mod make;
 pub mod sheet;
 pub mod style;
 pub mod sway;
+mod tress;
 pub mod words;
 
 use crate::rig::{Figure, Hang};
@@ -195,7 +196,8 @@ impl Default for Look {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Tint {
     streak: bool,
-    gray: bool,
+    /// How white it is, 0 to 1: of a few white hairs most are only on their way there.
+    gray: f32,
     bright: f32,
     /// Its own colour, where that is not its groom's.
     pub own: Option<V3>,
@@ -204,12 +206,18 @@ pub struct Tint {
 impl Tint {
     pub fn streaked(&self) -> bool { self.streak }
 
+    /// The same, of a streak or not.
+    pub fn striped(self, streak: bool) -> Tint { Tint { streak, ..self } }
+
     pub fn of(self, own: Option<V3>) -> Tint { Tint { own, ..self } }
 }
 
+/// A hair with no colour of its own any more: a little yellow, and no wire.
+pub const GRAY: V3 = [0.52, 0.50, 0.46];
+
 impl Tint {
-    /// Whether it is of a streak, whether it is white, and how bright it is.
-    pub fn parts(self) -> (bool, bool, f32) {
+    /// Whether it is of a streak, how white it is, and how bright it is.
+    pub fn parts(self) -> (bool, f32, f32) {
         (self.streak, self.gray, self.bright)
     }
 }
@@ -217,7 +225,7 @@ impl Tint {
 impl Look {
     pub fn tint(&self, seed: u32, strand: u32, lock: u32) -> Tint {
         let v = self.vary * (0.75 * chance(seed, strand, 80) + 0.75 * chance(seed, lock, 81));
-        Tint { streak: self.streak.is_some_and(|s| luck(seed, lock, 82) < s.1), gray: luck(seed, strand, 83) < self.gray, bright: v.exp(), own: None }
+        Tint { streak: self.streak.is_some_and(|s| luck(seed, lock, 82) < s.1), gray: if luck(seed, strand, 83) < self.gray { (mix(0.25 + 0.6 * luck(seed, strand, 84), 1., self.gray * self.gray) * 255.).round() / 255. } else { 0. }, bright: v.exp(), own: None }
     }
 
     /// A strand's colour a share of the way from root to tip, and the light it gives itself.
@@ -227,7 +235,7 @@ impl Look {
         if let Some(r) = self.root { c = blend(r, c, ease((u - 0.04) / 0.42)) }
         if let Some(t) = self.tip { c = blend(c, t, ease((u - 0.30) / 0.62)) }
         if let Some((s, _)) = self.streak.filter(|_| own.streak) { c = blend(c, s, 0.25 + 0.75 * ease(u / 0.3)) }
-        if own.gray { c = [0.62, 0.62, 0.63] }
+        if own.gray > 0. { c = blend(c, GRAY, own.gray) }
         // Water fills the gaps light would come back through.
         let k = own.bright * (1. - 0.55 * self.wet);
         let glow = self.glow.map_or([0.; 3], |(g, p)| mul(g, p * if own.streak || self.streak.is_none() { ease((u - 0.15) / 0.85) } else { 0.12 * ease((u - 0.5) / 0.5) }));

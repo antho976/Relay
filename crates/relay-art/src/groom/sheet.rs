@@ -57,17 +57,14 @@ impl Room {
         order.sort_by(|a, b| (sizes[*b].1, sizes[*b].0).cmp(&(sizes[*a].1, sizes[*a].0)).then(a.cmp(b)));
         let mut side = 256;
         loop {
-            // Rows of the tallest first, each filled before the next is begun.
-            let (mut rows, mut spots, mut top): (Vec<(usize, usize, usize)>, _, _) = (Vec::new(), vec![(0, 0); sizes.len()], 0);
+            // The tallest first, each in the highest corner that has room; what is left beside it and under it is room again.
+            let (mut free, mut spots) = (vec![(0, 0, side, side)], vec![(0, 0); sizes.len()]);
             let fits = order.iter().all(|i| {
                 let (w, h) = sizes[*i];
-                if w > side { return false }
-                let row = match rows.iter_mut().find(|r| r.1 >= h && side - r.2 >= w) {
-                    Some(r) => r,
-                    None => { if top + h > side { return false } rows.push((top, h, 0)); top += h; rows.last_mut().expect("just put") }
-                };
-                spots[*i] = (row.2, row.0);
-                row.2 += w;
+                let Some(k) = (0..free.len()).filter(|k| free[*k].2 >= w && free[*k].3 >= h).min_by_key(|k| (free[*k].3, free[*k].1, free[*k].0)) else { return false };
+                let (x, y, wide, high) = free.swap_remove(k);
+                spots[*i] = (x, y);
+                free.extend([(x + w, y, wide - w, h), (x, y + h, wide, high - h)].into_iter().filter(|r| r.2 > 0 && r.3 > 0));
                 true
             });
             if fits { return (side, spots.into_iter().zip(sizes).map(|(at, size)| Spot { at, size: *size, side }).collect()) }
