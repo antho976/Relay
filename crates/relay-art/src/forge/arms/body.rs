@@ -283,6 +283,13 @@ impl Body {
 pub fn ease(x: f32) -> f32 { let x = x.clamp(0., 1.); x * x * (3. - 2. * x) }
 pub fn mix(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
 pub fn mix2(a: V2, b: V2, t: f32) -> V2 { [mix(a[0], b[0], t), mix(a[1], b[1], t)] }
+/// A turned outline through these places without a corner, for what is seen against the sky: `per` steps from each to the next.
+pub fn smooth(p: &[V2], per: usize) -> Vec<V2> {
+    let l = crate::forge::loft::curve(&p.iter().map(|p| [p[0], p[1], 0.]).collect::<Vec<_>>(), per.max(1));
+    let mut l: Vec<V2> = l.iter().map(|q| [q[0].max(0.), q[1]]).collect();
+    if p[p.len() - 1][0] <= 0. { let e = l.len() - 1; l[e][0] = 0. }
+    l
+}
 /// From `a` to `b` in `n` steps.
 pub fn steps(a: f32, b: f32, n: usize) -> Vec<f32> { (0..=n.max(1)).map(|i| a + (b - a) * i as f32 / n.max(1) as f32).collect() }
 
@@ -497,7 +504,7 @@ impl Stem<'_> {
             let (p, q) = (self.at(z, a, 0.), self.at(z, a, 0.01));
             let out = sub(q, p);
             // Too small for any row that would not be seen.
-            o.turned(add(p, mul(unit(out), -r * 0.2)), out, [0., 0., 1.], &[[r, 0.], [r * 0.90, r * 0.74], [r * 0.48, r * 1.14], [0., r * 1.26]], 6, 1., Kind::Soft(0));
+            o.turned(add(p, mul(unit(out), -r * 0.2)), out, [0., 0., 1.], &[[r, 0.], [r * 0.80, r * 0.86], [0., r * 1.28]], 6, 1., Kind::Soft(0));
         }
     }
 
@@ -523,11 +530,25 @@ impl Stem<'_> {
         // A long hold is wound with thicker stuff, as it would be: no more than so many turns.
         let pitch = |usual: f32, most: f32| usual.max((span[1] - span[0]).abs() / most);
         match how {
-            "cord" => { let r = pitch(0.0030, 56.) / 2.; self.wound(o, span, r * 2., thin, &[[0., -0.0002], [0.24, r * 1.05], [0.76, r * 1.05], [1., -0.0002]], (0., 1.)) }
-            "wire" => { let r = pitch(0.0021, 64.) / 2.6; self.wound(o, span, r * 2.6, thin, &[[0.0, -0.0002], [0.20, r * 1.1], [0.46, r * 1.2], [0.64, r * 0.4], [0.84, r * 0.9], [1., -0.0002]], (0., 1.)) }
+            "cord" => { let r = pitch(0.0030, 42.) / 2.; self.wound(o, span, r * 2., thin, &[[0., -0.0002], [0.24, r * 1.05], [0.76, r * 1.05], [1., -0.0002]], (0., 1.)) }
+            "wire" => { let r = pitch(0.0021, 46.) / 2.6; self.wound(o, span, r * 2.6, thin, &[[0.0, -0.0002], [0.20, r * 1.1], [0.46, r * 1.2], [0.64, r * 0.4], [0.84, r * 0.9], [1., -0.0002]], (0., 1.)) }
             _ => { let t = 0.0017; self.wound(o, span, 0.0195, per, &[[0., t * 0.2], [0.03, t * 1.05], [0.10, t * 1.35], [0.5, t * 1.12], [0.95, t * 0.95], [1.06, t * 0.4]], (0.7, 1.)) }
         }
     }
+}
+
+/// A thing drawn up z through these: (height, half its breadth, half its depth, 1 round and 2 square on its corner), one skin from end to end.
+pub fn drawn(o: &mut Body, at: V3, p: &[[f32; 4]], per: usize, n: usize, kind: Kind) {
+    let zs: Vec<f32> = p.windows(2).flat_map(|w| (0..per).map(move |i| mix(w[0][0], w[1][0], i as f32 / per as f32))).chain([p[p.len() - 1][0]]).collect();
+    let (a, whole) = (zs[0], zs[zs.len() - 1] - zs[0]);
+    let line: Vec<V3> = zs.iter().map(|z| [at[0], at[1], at[2] + z]).collect();
+    o.sweep(&line, [1., 0., 0.], &|k| {
+        let z = a + k * whole;
+        let i = p.partition_point(|p| p[0] < z - 1e-6).clamp(1, p.len() - 1);
+        let t = ((z - p[i - 1][0]) / (p[i][0] - p[i - 1][0])).clamp(0., 1.);
+        let [x, y, s] = [1, 2, 3].map(|j| mix(p[i - 1][j], p[i][j], t));
+        oval(x, y, s, n)
+    }, kind, true);
 }
 
 /// A round outline of a section, squared by `round` less than 1.

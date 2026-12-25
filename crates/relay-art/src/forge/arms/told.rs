@@ -26,7 +26,7 @@ forge.staff(kind)     gnarled crook orb crystal crescent quarter   long thick st
 forge.shield(kind)    round heater kite tower buckler   wide tall bow (how far its edge lies behind) thick boss   face= wood steel   rim= iron leather none
                       its middle at the origin, its face to -Y, straps or a bar behind
 Materials, those it has any of: Blade (forged) Edge (ground bright) Steel Iron Wood Grip Brass Wire Thread String Feather Horn Gem Cloth Block (wood whose grain goes its
-own way: a mallet's head, a wooden prod, a pistol grip); a shield: Face Back Wood Strap.
+own way: a mallet's head, a wooden prod); a shield: Face Back Wood Strap.
 
 forge.paint(kit, wear=, dirt=, age=, trim=, wood=, leather=, ...)   all of them painted by its kind and dress: a dict for texture(), so | {"Grip": ...} goes over it.
   trim= brass gold silver bronze copper iron steel   wood= oak pine walnut ash mahogany weathered or "#hex"   leather="#hex"   seed=
@@ -47,4 +47,4 @@ forge.rig(f, bow)
 f.texture(forge.paint(bow, trim="silver"), size=2048)
 f.done(lods=[.4])
 ```
-In a game: 5,000 to 25,000 triangles as they come; done(lods=[.4, .12]) for sparser ones; collide="hull" (one simple body) is the usual."##;
+In a game: 5,000 to 25,000 triangles as they come, the richest poles 39,000; done(lods=[.4, .12]) for sparser ones; collide="hull" (one simple body) is the usual."##;

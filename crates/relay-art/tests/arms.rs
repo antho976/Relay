@@ -101,6 +101,24 @@ fn an_edge_is_thin_and_an_ornate_one_is_no_other_shape() {
     assert!(thick < 0.0012, "its edge is {thick} m thick");
 }
 
+/// A blade starts inside what holds it, all the way round, or there is a slot at its foot.
+#[test]
+fn a_blade_starts_inside_its_socket() {
+    let sorts = [("spear", vec!["leaf", "winged", "javelin"]), ("halberd", vec!["glaive", "partisan"]), ("dagger", vec!["rondel", "stiletto", "parrying", "kris", "bowie", "karambit"])];
+    for a in sorts.iter().flat_map(|(w, k)| all(w).into_iter().filter(move |a| k.contains(&a.kind.as_str()))) {
+        let of = |names: &[&str]| -> Vec<[V3; 3]> { a.mats().into_iter().filter(|m| names.contains(&m.1)).flat_map(|m| { let m = a.mesh(m.0).unwrap(); m.tris().map(|t| t.map(|v| m.positions[v as usize])).collect::<Vec<_>>() }).collect() };
+        let (blade, holds) = (of(&["Blade", "Edge"]), of(&["Steel", "Brass", "Iron"]));
+        let foot = blade.iter().flatten().map(|p| p[2]).fold(f32::MAX, f32::min);
+        // How far the one that holds it goes each way at that height.
+        let cut = foot + 0.0004;
+        let round: Vec<V3> = holds.iter().flat_map(|t| (0..3).filter_map(move |i| { let (p, q) = (t[i], t[(i + 1) % 3]); ((p[2] - cut) * (q[2] - cut) < 0.).then(|| relay_mesh::math::lerp(p, q, (cut - p[2]) / (q[2] - p[2]))) })).collect();
+        for k in 0..2 {
+            let (lo, hi) = (round.iter().map(|p| p[k]).fold(f32::MAX, f32::min), round.iter().map(|p| p[k]).fold(f32::MIN, f32::max));
+            for p in blade.iter().flatten().filter(|p| p[2] < cut) { assert!(p[k] > lo && p[k] < hi, "{} {} {}: its blade's foot is at {p:?}, outside {lo} to {hi}", a.weapon, a.kind, a.dress) }
+        }
+    }
+}
+
 /// The two halves of a string, frame by frame: how far apart their ends are, and where their middle is.
 fn string(f: &Figure, clip: &str, halves: [&str; 2], end: V3) -> Vec<(f32, V3)> {
     let rest = globals(&f.joints, &f.joints.iter().map(|j| j.rest).collect::<Vec<_>>());

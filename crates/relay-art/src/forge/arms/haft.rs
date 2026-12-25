@@ -26,11 +26,13 @@ pub struct Haft<'a> {
     pub head: f32,
     /// How much of its top is rounded over.
     pub dome: f32,
+    /// Where branches were: how high, on which side, how broad, how far it stands out there.
+    pub knots: Vec<[f32; 4]>,
 }
 
 impl<'a> Haft<'a> {
     pub fn new(a: &'a Arm, low: f32, high: f32, thick: f32) -> Haft<'a> {
-        Haft { low, high, rx: thick * 0.56, ry: thick * 0.46, mid: &|_| [0., 0.], swell: &|_| 1., stuff: a.w("haft"), wrap: a.w("wrap"), hold: Vec::new(), head: high, dome: 0. }
+        Haft { low, high, rx: thick * 0.56, ry: thick * 0.46, mid: &|_| [0., 0.], swell: &|_| 1., stuff: a.w("haft"), wrap: a.w("wrap"), hold: Vec::new(), head: high, dome: 0., knots: Vec::new() }
     }
 
     fn half(&self, z: f32) -> V2 {
@@ -45,7 +47,7 @@ impl<'a> Haft<'a> {
     pub fn draw(&self, a: &Arm, o: &mut Make) {
         let (fine, iron) = (a.fine(), self.stuff == "iron");
         let mat = if iron { "Iron" } else { "Wood" };
-        let n = a.many(if fine == 2 { 40 } else { 20 }, 8);
+        let n = a.many(if fine == 2 { 40 } else if self.knots.is_empty() { 20 } else { 36 }, 8);
         let trim: &'static str = if fine == 0 { "Iron" } else { "Brass" };
         // Between what is wound and what is under the head there is room to carve.
         let top = self.hold.iter().map(|h| h[1]).fold(self.low, f32::max);
@@ -55,11 +57,15 @@ impl<'a> Haft<'a> {
         let mut zs = steps(self.low, self.high, a.many(((self.high - self.low) / 0.035) as usize, 6));
         if self.dome > 0. { zs.retain(|z| *z < self.high - self.dome - 0.002); zs.extend((0..=8).map(|i| self.high - self.dome + self.dome * (PI / 2. * i as f32 / 8.).sin() * 0.9995)) }
         if carved { zs.retain(|z| *z < part[0] - 0.004 || *z > part[1] + 0.004); zs.extend(steps(part[0], part[1], a.many(((part[1] - part[0]) / 0.0062) as usize, 10))); zs.sort_by(f32::total_cmp) }
+        for k in &self.knots { let l = [k[0] - k[2] * 1.5, k[0] + k[2] * 1.5]; zs.retain(|z| *z < l[0] || *z > l[1]); zs.extend(steps(l[0], l[1], a.many(14, 5))); zs.sort_by(f32::total_cmp) }
         let turn = TAU / 0.085;
         self.with(|s| {
             let w = o.of(mat);
             w.held = 0.;
+            // A knot is a low swelling with a dip in its middle.
+            let knot = |z: f32, t: f32| -> f32 { self.knots.iter().map(|[h, side, r, out]| { let half = (s.half)(*h)[0]; let d = { let x = (t - side + PI).rem_euclid(TAU) - PI; (x * half).hypot((z - h) * 0.72) / r }; out * ((1. - d.min(1.).powi(2)).powi(2) - 0.42 * (1. - (d * 2.6).min(1.)).max(0.)) }).sum() };
             s.draw(w, &zs, n, &|z, t| {
+                if !self.knots.is_empty() { return knot(z, t) }
                 if !carved || z < part[0] || z > part[1] { return 0. }
                 let k = ease((z - part[0]) / 0.018) * ease((part[1] - z) / 0.018);
                 // Five rounded strands that go up round it, a groove between two.
@@ -119,8 +125,8 @@ impl<'a> Haft<'a> {
                         2 => vec![[1.02, 0.], [1.12, 0.03], [1.10, 0.10], [0.70, 0.18], [0.62, 0.28], [0.84, 0.42], [1.10, 0.64], [1.14, 0.84], [0.96, 1.06], [0.60, 1.22], [0.30, 1.36], [0.20, 1.52], [0.12, 1.62], [0., 1.64]],
                         _ => vec![[1.02, 0.], [1.12, 0.03], [1.10, 0.10], [0.82, 0.17], [0.80, 0.24], [1.10, 0.32], [1.34, 0.46], [1.38, 0.58], [1.30, 0.72], [1.02, 0.84], [0.70, 0.90], [0.62, 0.98], [0.36, 1.10], [0., 1.13]],
                     };
-                    let p: Vec<V2> = if own == 0 { p } else { p.iter().map(|[a, b]| [a * q, b * q]).collect() };
-                    m.turned(at(z), down, [1., 0., 0.], &p, n, 0.94, if own == 0 { Kind::Angle } else { Kind::Soft(0) });
+                    let p: Vec<V2> = super::body::smooth(&if own == 0 { p } else { p.iter().map(|[a, b]| [a * q, b * q]).collect() }, a.many(3, 1));
+                    m.turned(at(z), down, [1., 0., 0.], &p, n, 0.94, Kind::Soft(0));
                     if own == 0 { o.of("Gem").gem(add(at(z), [0., 0., -q * 1.80]), down, [q * 0.46; 2], q * 0.36, true) }
                 }
             }
@@ -144,12 +150,14 @@ pub fn set(o: &mut Make, a: &Arm, at: V3, out: V3, r: f32, deep: f32) {
 pub fn band(m: &mut Body, s: &Stem, z: f32, a: &Arm, fine: usize) {
     let n = a.many(40, 10);
     m.held = 0.4;
-    s.collar(m, z - 0.0055, &[[-0.0006, 0.], [0.0014, 0.0002], [0.0021, 0.0012], [0.0014, 0.0023], [0.0013, 0.0030], [0.0030, 0.0040], [0.0036, 0.0055], [0.0030, 0.0070], [0.0013, 0.0080], [0.0014, 0.0087], [0.0021, 0.0098], [0.0014, 0.0108], [-0.0006, 0.0110]], n, Kind::Soft(0));
+    // From far off its three rolls are one.
+    if a.detail < 0.5 { s.collar(m, z - 0.0055, &[[-0.0006, 0.], [0.0018, 0.0006], [0.0016, 0.0028], [0.0036, 0.0055], [0.0016, 0.0082], [0.0018, 0.0104], [-0.0006, 0.0110]], n, Kind::Soft(0)) } else { s.collar(m, z - 0.0055, &[[-0.0006, 0.], [0.0014, 0.0002], [0.0021, 0.0012], [0.0014, 0.0023], [0.0013, 0.0030], [0.0030, 0.0040], [0.0036, 0.0055], [0.0030, 0.0070], [0.0013, 0.0080], [0.0014, 0.0087], [0.0021, 0.0098], [0.0014, 0.0108], [-0.0006, 0.0110]], n, Kind::Soft(0)) }
     if fine == 2 { for q in [-1f32, 1.] { s.pearls(m, z + q * 0.0086, 0.0018, a.many(18, 8)) } }
 }
 
 /// A strap of steel down the side of a haft from a head, with a pointed end and its rivets, on both flats.
-pub fn langets(o: &mut Make, s: &Stem, a: &Arm, from: f32, to: f32, wide: f32) {
+/// Down to `under` something hangs over it, and no rivet is there.
+pub fn langets(o: &mut Make, s: &Stem, a: &Arm, from: f32, to: f32, wide: f32, under: f32) {
     let trim: &'static str = if a.fine() == 0 { "Iron" } else { "Brass" };
     let (long, t) = (from - to, 0.0019f32);
     for side in [-1f32, 1.] {
@@ -176,6 +184,7 @@ pub fn langets(o: &mut Make, s: &Stem, a: &Arm, from: f32, to: f32, wide: f32) {
         let many = ((long / 0.055) as usize).clamp(2, 5);
         for i in 0..many {
             let z = from - long * (0.12 + 0.70 * i as f32 / (many - 1) as f32);
+            if z > from - under { continue }
             let p = s.at(z, side * PI / 2., t);
             o.of(trim).dome(p, [0., side, 0.], 0.0034, 0.0022, a.many(12, 6));
         }
@@ -184,11 +193,15 @@ pub fn langets(o: &mut Make, s: &Stem, a: &Arm, from: f32, to: f32, wide: f32) {
 
 /// A tassel hung from a ring round the pole: threads that fall in locks, no two as long.
 pub fn tassel(o: &mut Make, s: &Stem, a: &Arm, z: f32, long: f32) {
-    let n = a.many(70, 16);
+    let n = a.many(58, 16);
     let top = s.at(z, 0., 0.);
     o.lies.push(("Cloth", [0., 0., top[2]], [0., 0., -1.]));
     let c = o.of("Cloth");
     s.collar(c, z, &[[-0.0004, 0.], [0.0034, 0.001], [0.0044, 0.006], [0.0034, 0.011], [-0.0004, 0.012]], a.many(28, 10), Kind::Soft(0));
+    // A thick skirt under the threads, so that nothing shows between them.
+    let round = a.many(30, 10);
+    let rows: Vec<Vec<V3>> = (0..=7).map(|k| { let x = k as f32 / 7.; (0..round).map(|i| { let t = i as f32 / round as f32 * TAU; let rough = ((i * 29) % 11) as f32 / 11.; let mut p = s.at(z + 0.004, t, 0.0008 + 0.0046 * (PI * (x * 1.2).min(1.)).sin() + 0.0050 * x + 0.0010 * (i % 2) as f32 * x); p[2] = z + 0.004 - long * (0.70 + 0.16 * rough) * x; p }).collect() }).collect();
+    c.patch(&rows, true, Kind::Soft(0), Lay::Strip, &|p| [p[0], p[1], 0.]);
     for i in 0..n {
         let t = i as f32 / n as f32 * TAU;
         let odd = |k: usize| ((i * k) % 97) as f32 / 97.;
@@ -199,6 +212,6 @@ pub fn tassel(o: &mut Make, s: &Stem, a: &Arm, z: f32, long: f32) {
         let side = [-out[1], out[0], 0.];
         let l = long * (0.66 + 0.36 * wild);
         let line: Vec<V3> = (0..=6).map(|k| { let x = k as f32 / 6.; let r = 0.0040 * (PI * (x * 1.3).min(1.)).sin() + 0.009 * x * part + 0.0022 * (x * 5. + 6. * wild).sin() * x; let w = 0.010 * lock * x * x + 0.004 * lean * x + 0.0018 * (x * 7. + 9. * part).sin() * x; add(add(add(p, mul(out, r)), mul(side, w)), [0., 0., -l * x]) }).collect();
-        c.bar(&line, &|k| 0.00135 * (1. - 0.55 * k), 4);
+        c.bar(&line, &|k| 0.00140 * (1. - 0.55 * k), 3);
     }
 }
