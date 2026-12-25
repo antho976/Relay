@@ -47,19 +47,22 @@ pub fn whiskers(f: &Field, h: &Head, seed: u32, rows: usize) -> (Skin, Vec<V3>) 
     let (mut s, mut roots) = (Skin::default(), Vec::new());
     let (l, whole) = (h.long, h.of.whisk * h.long);
     if whole <= 0. { return (s, roots) }
-    let (from, to) = (h.corner() + (h.front() - h.corner()) * 0.52, h.front() - 0.075);
+    // In the swollen pad of the upper lip, well over its edge: finer than a match by far, but never so fine that it is gone.
+    let (from, to) = (h.front() - 0.225, h.front() - 0.085);
+    let thick = (0.00055 * l).max(0.00016);
+    let few = h.of.whisk < 0.3;
     for row in 0..4 {
         // Short ones are few.
-        for k in 0..if h.of.whisk < 0.3 { 3 } else { 5 - row / 2 } {
+        for k in 0..if few { 4 } else { 5 - row / 2 } {
             let own = |i: u32| crate::hide::marks::chance(seed ^ 0x3157, (row * 8 + k) as u32 * 4 + i);
-            let on = (k as f32 + 0.35 * (row % 2) as f32) / if h.of.whisk < 0.3 { 2.4 } else { 4. };
+            let on = (k as f32 + 0.35 * (row % 2) as f32) / if few { 3.4 } else { 4. };
             let t = from + (to - from) * on.min(1.);
-            let u = h.lips_at(t) + (0.034 + 0.026 * row as f32) * (1. - 0.25 * on);
+            let u = h.lips_at(t) + (0.040 + 0.021 * row as f32) * (1. - 0.25 * on) + 0.006 * (own(4) - 0.5);
             let at = f.onto(h.p(h.side(t, u), t, u), 0.003, 0.05);
             let long = whole * (1. - 0.52 * on) * (0.80 + 0.35 * own(0)) * if row == 0 || row == 3 { 0.72 } else { 1. };
-            let way = unit(h.way(1., -0.34 - 0.30 * own(1), 0.10 * (row as f32 - 1.5) - 0.06 + 0.10 * (own(2) - 0.5)));
-            let bend = h.way(0.02, -0.16, -0.12 - 0.12 * own(3));
-            let one = spike(sub(at, mul(way, 0.012 * l)), way, bend, long + 0.012 * l, [0.0021 * l; 2], rows, 3);
+            let way = unit(h.way(1., -0.30 - 0.45 * own(1), 0.13 * (row as f32 - 1.5) - 0.04 + 0.20 * (own(2) - 0.5)));
+            let bend = h.way(-0.10, -0.34 - 0.10 * own(5), -0.14 - 0.20 * own(3));
+            let one = spike(sub(at, mul(way, 0.012 * l)), way, bend, long + 0.012 * l, [thick; 2], rows, 3);
             roots.extend(vec![at; one.at.len()]);
             join(&mut s, one);
         }

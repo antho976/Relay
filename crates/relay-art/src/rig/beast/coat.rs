@@ -177,12 +177,17 @@ impl Hide {
         // As high over the skin as the coat was meant to be, which the skin lies deeper in. No hair of a paw's owner lies flat on it.
         let high = 2. * self.thick(q) - self.plan.stuffed(q, self.head.of_place(q)) + (0.011 * ear + 0.030 * self.tuft(q)) * self.plan.fur.min(1.);
         let least = if matches!(self.plan.foot, Foot::Paw { .. }) { 0.0034 * self.plan.fur.min(1.) } else { 0. };
+        // A ruff stands out from the cheeks, or a head seen from before is a smooth disc before its neck.
+        let high = high * (1. + self.plan.ruff(self.head.of_place(q)));
         Hair { way: self.way(q, n), long: self.long(p), thick: high.max(least) * self.size }
     }
 
     /// Which way a hair goes from a place in heights whose skin faces `n`.
     pub fn way(&self, q: V3, n: V3) -> V3 {
         let own = self.lie(q, n).0;
+        // And hangs, more than what lies on the skull does.
+        let ruff = self.plan.ruff(self.head.of_place(q));
+        let own = if ruff > 0. { let w = add(own, mul(self.head.up, -0.55 * ruff)); unit(sub(w, mul(n, dot(w, n)))) } else { own };
         let ear = if matches!(self.plan.foot, Foot::Paw { .. }) { self.head.in_ear(q) } else { 0. };
         let (rim, over) = self.rim(q);
         let own = if rim > 0. { unit(add(mul(own, 1. - rim), mul(over, rim))) } else { own };
@@ -213,13 +218,13 @@ impl Hide {
     pub fn long(&self, p: V3) -> f32 {
         let q = mul(p, 1. / self.size);
         // Short on a paw, or it is a mitten; and an ear has its own, that fills it.
-        let paw = self.plan.foot.toes().map_or(1., |[_, toe, _]| 0.42 + 0.58 * ease((q[2] - 1.8 * toe) / (3. * toe)));
+        let paw = self.plan.foot.toes().map_or(1., |[_, toe, _]| 0.60 + 0.40 * ease((q[2] - 1.8 * toe) / (3. * toe)));
         let ear = if matches!(self.plan.foot, Foot::Paw { .. }) { 0.022 * self.head.in_ear(q) * self.plan.fur.min(1.) } else { 0. };
         let long = ((self.thick(q) * 1.9 + 0.012 * self.plan.fur.min(1.) + ear) * paw).max(0.004);
         // In the hollow of an ear it is no longer than what is baked: strips there would be holes with hair round them. What fills it
         // stands along its edges and reaches over.
         let hollow = ease((self.head.in_ear(q) - 0.03) / 0.15);
-        (long + (long.min(0.028) - long) * hollow).max(0.036 * self.rim(q).0).max(0.066 * self.tuft(q) * self.plan.fur.min(1.)) * self.size
+        (long + (long.min(0.028) - long) * hollow).max(0.036 * self.rim(q).0).max(0.080 * self.tuft(q) * self.plan.fur.min(1.)) * self.size
     }
 
     /// Between two toes of a paw: 1 in the furrow there, at a place in heights.
@@ -230,8 +235,8 @@ impl Hide {
         [(f[4], f[5], 1.), (h[3], h[4], 0.94)].iter().map(|(k, t, w)| {
             let (k, t) = (place(k[0], k[1], k[2]), place(t[0], t[1], t[2]));
             let on = (k[1] - q[1]) / (k[1] - t[1]).max(1e-4);
-            let x = (q[0].abs() - k[0] - (t[0] - k[0]) * on.clamp(0., 1.)) / (wide * w * super::body::apart(on));
-            ease(1. - (x - x.round().clamp(-1., 1.)).abs() / 0.20) * ease((on - if self.plan.skull.ear_size[0] > 0. { 0.50 } else { 0.28 }) / 0.25) * ease((1.35 - on) / 0.2)
+            let x = (q[0].abs() - k[0] - (t[0] - k[0]) * on.clamp(0., 1.)) / (wide * w * super::body::apart(on, self.plan.skull.ear_size[0] > 0.));
+            ease(1. - (x - x.round().clamp(-1., 1.)).abs() / 0.20) * ease((on - if self.plan.skull.ear_size[0] > 0. { 0.68 } else { 0.28 }) / 0.25) * ease((1.35 - on) / 0.2)
         }).fold(0f32, f32::max)
     }
 
@@ -259,7 +264,7 @@ impl Hide {
     pub fn bare(&self, p: V3) -> f32 {
         let q = mul(p, 1. / self.size);
         let (e, ball) = (self.head.at_eye(q), self.head.ball());
-        let lid = if e[2] < 0. || len(e) > 3. * ball { 0. } else { ease(1.4 + self.head.in_eye(q) / (ball * 0.16)) };
+        let lid = if e[2] < 0. || len(e) > 3. * ball { 0. } else { ease(1.4 + self.head.in_eye(q) / (ball * if self.head.of.ball < 0.045 { 0.09 } else { 0.16 })) };
         let [nose, lips] = self.leather(q);
         nose.max(lips).max(lid).max(ease((0.009 - q[2]) / 0.006))
     }
