@@ -158,6 +158,18 @@ pub fn finish(name: &str, asm: Assembled, done: &Done, boxes: &[HullBox]) -> Fin
             let o = own[mesh.corner_verts[c] as usize];
             if is_soft(edges.corner_face[c] as usize) && dot(o, o) > 0.5 { *n = o }
         });
+        // At an edge as thin as a line both sides end in one point, which looks one way: a face of the other side is lit from behind
+        // there. It takes the way of the faces round that point that look as it does.
+        let wrong: Vec<usize> = (0..corner_normal.len()).filter(|c| { let f = edges.corner_face[*c] as usize; is_soft(f) && dot(corner_normal[*c], face_n[f]) < 0. }).collect();
+        if !wrong.is_empty() {
+            let mut round: std::collections::HashMap<u32, Vec<u32>> = wrong.iter().map(|c| (mesh.corner_verts[*c], Vec::new())).collect();
+            (0..mesh.corners()).for_each(|c| if let Some(r) = round.get_mut(&mesh.corner_verts[c]) { r.push(edges.corner_face[c]) });
+            for c in wrong {
+                let n = unit(face_n[edges.corner_face[c] as usize]);
+                let sum = round[&mesh.corner_verts[c]].iter().map(|f| face_n[*f as usize]).filter(|k| dot(*k, n) > 0.6 * relay_mesh::math::len(*k)).fold([0f32; 3], add);
+                if dot(sum, sum) > 0. { corner_normal[c] = unit(sum) }
+            }
+        }
     }
     // A sliver a cut left has no direction of its own, and shares one with nobody: any that its point has.
     if corner_normal.iter().any(|n| dot(*n, *n) < 0.5) {

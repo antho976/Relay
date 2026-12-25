@@ -50,7 +50,8 @@ pub fn down(m: &Mesh, put: &Xf, rot: V3) -> Option<Xf> {
     let heart = heart(m, &at);
     let size = hull.iter().map(|p| len(sub(*p, heart))).fold(0f32, f32::max);
     // One that its weight is well inside of; of a thing that is nowhere so, a sword that balances at its guard, the best it has.
-    let (mut best, mut firm): (Option<(f32, V3)>, Option<(f32, V3)>) = (None, None);
+    let mut best: Option<(f32, V3)> = None;
+    let mut firm = best;
     for t in &tris {
         let [a, b, c] = t.map(|v| hull[v as usize]);
         let n = cross(sub(b, a), sub(c, a));
