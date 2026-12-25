@@ -18,6 +18,8 @@ pub const SEWN: &str = "sewn";
 pub const SHEET: f32 = 1.;
 /// A piece sewn on another along its edge: a pocket, a cuff, a placket.
 pub const PATCH: f32 = 2.;
+/// Cloth all round, with no edge to stitch: a covered button, the thread of its hole.
+pub const WHOLE: f32 = 3.;
 
 /// Sides of faces: the end of a cloth, where two pieces are joined, the edge of one sewn on another.
 const HEM: f32 = 1.;
@@ -108,12 +110,12 @@ impl Seams {
             }
         }
         let code: Vec<f32> = (0..n * 3).map(|c| match side_of[c / 3] {
-            k if k == 0. || twin(c, true).is_some() => 0.,
+            k if k == 0. || k == WHOLE || twin(c, true).is_some() => 0.,
             k => k.fract() + if twin(c, false).is_some() { SEAM } else if k >= PATCH { EDGE } else { HEM },
         }).collect();
         let of: Vec<u32> = (0..n as u32).map(|f| root(&mut whose, f)).collect();
         let sewn: std::collections::BTreeSet<u32> = (0..n * 3).filter(|c| code[*c] != 0.).map(|c| of[c / 3]).collect();
-        let piece: Vec<u32> = of.iter().map(|p| if sewn.contains(p) { *p } else { u32::MAX }).collect();
+        let piece: Vec<u32> = of.iter().zip(side_of).map(|(p, k)| if *k == WHOLE || sewn.contains(p) { *p } else { u32::MAX }).collect();
         // Along each line, from one side to the next; both pieces at a seam count it the same way.
         let marked: Vec<usize> = (0..n * 3).filter(|c| code[*c] != 0.).collect();
         let mut starts: HashMap<([i64; 3], u32, u8), Vec<usize>> = HashMap::new();

@@ -93,12 +93,26 @@ impl Limb {
         let first = found.iter().flatten().next().copied()?;
         found.iter_mut().fold(first, |was, f| *f.get_or_insert(was));
         let mut own: Vec<(V, f64)> = found.into_iter().flatten().collect();
+        let shod = own[STEPS].1;
+        // By the ankle it is the foot that is found, and its shoe: a leg as wide as that is long is a bell. It goes on as the shin does.
+        if apart.is_some() && to > 0.88 {
+            let last = (((0.86 - from) / (to - from)) * STEPS as f64) as usize;
+            let slim = own[..=last].iter().rev().take(4).map(|o| o.1).fold(f64::MAX, f64::min);
+            let mid = own[last].0;
+            own[last + 1..].iter_mut().for_each(|o| *o = (mid, o.1.min(slim)));
+        }
         for _ in 0..4 {
             let was = own.clone();
             for i in 1..STEPS { own[i] = (mul(add(add(was[i - 1].0, was[i + 1].0), mul(was[i].0, 2.)), 0.25), (was[i - 1].1 + was[i + 1].1 + was[i].1 * 2.) / 4.) }
         }
         let (top, foot) = (own[0].1, own[STEPS].1 + end);
-        let wide = own.iter().enumerate().map(|(i, o)| (foot + (top - foot) * (1. - i as f64 / STEPS as f64).powi(taper)).max(o.1)).collect();
+        let wide = own.iter().enumerate().map(|(i, o)| {
+            let u = i as f64 / STEPS as f64;
+            // Over the thigh there is cloth to step out in, however narrow it ends: with less it tears at the fork in a kneel.
+            let v = ((u - 0.5) / 0.4).clamp(0., 1.);
+            let foot = foot + (shod + end - foot).max(0.) * (1. - v * v * (3. - 2. * v));
+            (foot + (top - foot) * (1. - u).powi(taper)).max(o.1)
+        }).collect();
         Some(Limb { line, from, to, mid: own.into_iter().map(|o| o.0).collect(), wide, apart })
     }
 

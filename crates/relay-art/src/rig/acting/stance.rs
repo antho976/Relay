@@ -159,13 +159,14 @@ pub fn of(name: &str, d: &Doll, style: &str) -> Stance {
             // That leg is straight, the hips ahead over it.
             s.hips = [-0.080, -0.014, 0.010];
             s.pelvis = [-3., 8., 6.5];
-            s.chest = [1., -11., -11.];
-            s.head = [3., 3., 4.];
-            feet = [[1.60, 0.12, 24.], [1.02, -0.04, 9.]];
-            s.shoulder = [[0., 1.], [1.5, -1.]];
-            // The free leg stands out, so the hand by it does.
-            s.arm = [[d.beside[0] + 30., -79.5, 0.965, 9.], [26., -79., 0.952, 10.]];
-            s.wrist = [[11., 0., 20.], [8., 0., 10.]];
+            s.chest = [2., -14., -12.];
+            // It looks past where its chest goes, toward the free leg.
+            s.head = [2., 11., 5.];
+            feet = [[1.62, 0.15, 28.], [0.98, -0.05, 8.]];
+            s.shoulder = [[-2., 3.], [2.5, -3.]];
+            // The free leg stands out, so the hand by it does, its elbow bent; the other arm hangs long, a little behind.
+            s.arm = [[d.beside[0] + 10., -74.5, 0.925, 12.], [40., -82., 0.970, 6.]];
+            s.wrist = [[13., 0., 26.], [6., 0., 4.]];
         }
     }
     if d.two.is_some() && s.aim[1][4] <= 0. {
@@ -175,6 +176,14 @@ pub fn of(name: &str, d: &Doll, style: &str) -> Stance {
         s.arm[0] = [-6., -52., 0.70, 16.];
     }
     manner(&mut s, &mut feet, style);
+    if matches!(name, "relaxed" | "hips" | "crossed") && style != "old" {
+        // The back of who is old is bent and the shoulders are forward, the knees not quite straight, the weight more on both feet.
+        let old = d.f.stoop * if style == "proud" { 0.6 } else { 1. };
+        s.chest[0] += 15. * old; s.pelvis[0] += 3. * old; s.head[0] += 4. * old;
+        s.hips[2] -= 0.014 * old; s.hips[1] += 0.010 * old;
+        s.hips[0] *= 1. - 0.35 * old; s.pelvis[2] *= 1. - 0.4 * old; s.chest[2] *= 1. - 0.4 * old;
+        for k in 0..2 { s.shoulder[k][1] += 7. * old; if s.arm[k][1] < -70. { s.arm[k][2] -= 0.02 * old; s.arm[k][1] += 5. * old } }
+    }
     let aims = [0, 1].map(|k| s.aim[k][4] > 0. && name != "hips");
     // What hangs at its sides is off its hips, however wide they are; a blade there hangs down and away from the leg.
     for k in 0..2 {
@@ -230,8 +239,8 @@ pub fn manner(s: &mut Set, feet: &mut [[f32; 3]; 2], style: &str) {
         "wading" => { s.hips[0] *= 0.3; s.pelvis[2] *= 0.3; s.chest[2] *= 0.3; feet[0][0] *= 1.1; feet[1][0] *= 1.2 }
         // One foot before the other on one line.
         "balancing" => { s.hips = [0., 0., s.hips[2] - 0.01]; s.pelvis = [0.; 3]; s.chest = [3., 0., 0.]; feet[0] = [0.05, 0.17, 0.]; feet[1] = [0.05, -0.17, 3.] }
-        // Square on both feet, chest out, the hands a little behind it.
-        "proud" => { s.hips[0] *= 0.35; s.pelvis[2] *= 0.35; s.chest[2] *= 0.35; for k in 0..2 { if hangs[k] { s.arm[k][0] += 12. } } }
+        // Chest out and chin up, a foot set forward, the hands a little behind it.
+        "proud" => { s.hips[0] *= 0.80; s.pelvis[2] *= 0.75; s.chest[2] *= 0.70; s.chest[0] -= 3.; for k in 0..2 { if hangs[k] { s.arm[k][0] += 12. } } }
         "heavy" => { s.hips[0] *= 0.6; s.pelvis[2] *= 0.6; s.chest[2] *= 0.6 }
         // Its weight all on one leg, the hip right out, the chin up and the head on one side.
         "cocky" => { s.hips[0] *= 1.35; s.pelvis[2] *= 1.3; s.chest[2] *= 1.3; s.chest[1] -= 6.; s.head[2] += 5.; feet[0][1] += 0.05 }

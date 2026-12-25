@@ -124,7 +124,9 @@ fn grid(p: &mut Pattern, at: Vec<Vec<V>>, flat: &dyn Fn(usize, usize) -> [f64; 2
 /// `gather`: how much more cloth there is in it than the way round, a share.
 pub fn laid(w: &Wear, body: Option<&Figure>, wall: &super::hit::Wall, step: f64, gap: f64, seed: u32) -> Result<Pattern, String> {
     let s = Seen::new(body.ok_or_else(|| format!("{} is put on a Figure: on=f", w.kind))?)?;
-    let mut p = if w.kind == "shawl" { shawl(w, &s, step, gap, seed)? } else { apron(w, &s, step, gap, seed)? };
+    // Of a shawl's two ends the one that lies over the other stays so far over it, also where both are pushed out by what bulges under them.
+    let (mut p, over) = if w.kind == "shawl" { shawl(w, &s, step, gap, seed)? } else { (apron(w, &s, step, gap, seed)?, Vec::new()) };
+    let gap = |v: usize| gap + over.get(v).copied().unwrap_or(0.);
     p.woven = true;
     // Said here and not left to the flat cloth: there its pieces lie side by side, and one would be tied to the other's edge.
     if p.sides.is_none() { p.sides = Some((0..p.tris.len()).map(|t| p.sides(t)).collect()) }
@@ -134,7 +136,7 @@ pub fn laid(w: &Wear, body: Option<&Figure>, wall: &super::hit::Wall, step: f64,
     let mut near: Vec<Vec<u32>> = vec![Vec::new(); p.at.len()];
     p.tris.iter().for_each(|t| (0..3).for_each(|k| near[t[k] as usize].extend([t[(k + 1) % 3], t[(k + 2) % 3]])));
     for _ in 0..8 {
-        let mut push: Vec<V> = p.at.iter().map(|q| wall.look(*q, 0.12).filter(|l| l.0 < gap).map_or([0.; 3], |(d, _, n)| mul(n, (gap - d).min(0.012)))).collect();
+        let mut push: Vec<V> = p.at.iter().enumerate().map(|(v, q)| wall.look(*q, 0.12).filter(|l| l.0 < gap(v)).map_or([0.; 3], |(d, _, n)| mul(n, (gap(v) - d).min(0.012)))).collect();
         if push.iter().all(|d| *d == [0.; 3]) { break }
         for _ in 0..3 { push = (0..push.len()).map(|v| { let m = near[v].iter().fold([0.; 3], |s, x| add(s, push[*x as usize])); let m = mul(m, 1. / near[v].len().max(1) as f64); if len(m) > len(push[v]) { m } else { mul(add(m, push[v]), 0.5) } }).collect() }
         for (v, q) in p.at.iter_mut().enumerate() { if !held.contains(&(v as u32)) { *q = add(*q, push[v]) } }
@@ -188,7 +190,8 @@ fn apron(w: &Wear, s: &Seen, step: f64, gap: f64, seed: u32) -> Result<Pattern, 
     let rows = (((from - low) / step).round() as usize).max(4);
     let wide = about * (1. + more);
     let cols = ((wide / step).round() as usize).max(8);
-    let folds = (wide / (0.062 * s.k)).round().max(3.);
+    // What has little to gather, as leather, lies in a few broad ones.
+    let folds = (wide / ((0.062 + 0.09 * (1. - more / 0.3).clamp(0., 1.)) * s.k)).round().max(3.);
     let r = |k: u32| crate::groom::luck(seed, k, 911) as f64;
     let mut all: Vec<[f64; 2]> = Vec::new();
     let mut at: Vec<Vec<V>> = Vec::new();
@@ -213,10 +216,11 @@ fn apron(w: &Wear, s: &Seen, step: f64, gap: f64, seed: u32) -> Result<Pattern, 
     }
     let ids = grid(&mut p, at, &|j, i| [(i as f64 / cols as f64 - 0.5) * wide, -(from - low) * j as f64 / rows as f64], ["waist", "hem", "front"], true);
     p.held.extend(ids[0].iter().chain(&ids[1]));
+    p.slack = Some(Arc::new(super::slack::Slack::apron(waist, s.neck[2] - 0.05 * s.k, 1.)));
     Ok(p)
 }
 
-fn shawl(w: &Wear, s: &Seen, step: f64, gap: f64, seed: u32) -> Result<Pattern, String> {
+fn shawl(w: &Wear, s: &Seen, step: f64, gap: f64, seed: u32) -> Result<(Pattern, Vec<f64>), String> {
     let (k, off) = (s.k, gap + w.ease);
     let axis = [s.neck[0], s.neck[1]];
     // How far round from the back each side goes: past the middle in front, where the two cross.
@@ -291,13 +295,13 @@ fn shawl(w: &Wear, s: &Seen, step: f64, gap: f64, seed: u32) -> Result<Pattern, 
     let down = |q: [f64; 2]| { let b = turns(q).abs(); ((-q[1] - inner(b)) / (outer(b) - inner(b)).max(1e-6)).clamp(0., 1.) };
     // Where the two ends lie over each other neither has folds yet: they would start through one another.
     let loose = |q: [f64; 2]| more * (1. - ease((turns(q).abs() - 100.) / 35.));
+    // One end lies over the other where they cross.
+    let over = |q: [f64; 2]| { let a = turns(q); if a > 0. { 0.011 * ease((a - 140.) / 30.) } else { 0. } };
     p.at = flat.iter().map(|q| {
         let (a, v) = (turns(*q), down(*q));
         let u = a / end;
-        // One end lies over the other where they cross.
-        let cross = ease((a.abs() - 140.) / 30.) * if a > 0. { 0.011 } else { 0. };
         let fold = 0.010 * k * loose(*q).sqrt() * 2. * v.sqrt() * (1. + (TAU * (folds * u * 0.5 + 0.25 * (TAU * (1.3 * u + r(1))).sin() + 0.3 * v * (TAU * (0.8 * u + r(2))).sin())).cos());
-        place(a, -q[1], cross + fold)
+        place(a, -q[1], over(*q) + fold)
     }).collect();
     // As long each way as it lies, and more of it round toward its lower edge.
     p.sides = Some(p.tris.iter().map(|t| std::array::from_fn(|c| {
@@ -310,7 +314,8 @@ fn shawl(w: &Wear, s: &Seen, step: f64, gap: f64, seed: u32) -> Result<Pattern, 
     p.arms = (0..flat.len() as u32).collect();
     // It lies by its own weight but at the nape, and where it is pinned over itself.
     p.held = (0..flat.len()).filter(|v| { let (b, q) = (turns(flat[*v]).abs(), down(flat[*v])); let edge = -flat[*v][1] < inner(b) + 0.004 * k; edge && (b < 70. || (b - 180.).abs() < 9.) || q < 0.5 && (b - 180.).abs() < 5. }).map(|v| v as u32).collect();
-    Ok(p)
+    let over = flat.iter().map(|q| over(*q)).collect();
+    Ok((p, over))
 }
 
 // ------------------------------------------------------------------ what an apron is tied by
@@ -349,6 +354,36 @@ fn band(line: &[V], out: &[V], wide_: f64, t: f64, off: f64) -> Mesh {
     m
 }
 
+/// The line of an apron's band round the waist, over its own edge in front and on what is worn behind, and which way is out there.
+fn girdle(s: &Seen, p: &Pattern, t: f64) -> Result<(Round, Vec<V>, Vec<V>), String> {
+    let (k, tape, x, waist) = (s.k, t.clamp(0.0012, 0.003), s.middle(), s.waist());
+    let rows: Vec<&Vec<u32>> = p.lines.iter().filter(|l| l.0 == "waist").map(|l| &l.1).collect();
+    let mut all = s.round(waist, 0.02 * k);
+    let front: Vec<[f64; 2]> = rows.iter().flat_map(|r| r.iter()).map(|v| { let q = p.at[*v as usize]; [q[0], q[1]] }).collect();
+    all.extend(front);
+    let ring = Round::new(&hull(all), x, t / 2. + tape / 2. + 0.0035).ok_or("there is no waist to tie an apron round")?;
+    let n = 120;
+    let (line, way): (Vec<V>, Vec<V>) = (0..=n).map(|i| {
+        let a = ring.long * i as f64 / n as f64;
+        let (q, o) = ring.place(a);
+        // Behind it rises a little, as a thing tied there does.
+        let back = 0.5 - 0.5 * (TAU * i as f64 / n as f64).cos();
+        ([q[0], q[1], waist + 0.004 + 0.012 * k * back], [o[0], o[1], 0.])
+    }).unzip();
+    Ok((ring, line, way))
+}
+
+/// That band as a strip, for what is under it to be drawn in by.
+pub fn girt(w: &Wear, p: &Pattern, t: f64, files: &crate::solid::Files) -> Option<super::Strip> {
+    let s = Seen::new(super::wear::figure(&w.on, files).ok()??.as_ref()).ok()?;
+    let (_, line, _) = girdle(&s, p, t).ok()?;
+    let at = line.iter().flat_map(|q| [-0.015, 0.015].map(|z| narrow(add(*q, [0., 0., z * s.k])))).collect();
+    // Its line goes round from the front to the left: out is on the right of that way, seen from above.
+    let turn = { let (a, b) = (line[0], line[line.len() / 4]); a[0] * b[1] - a[1] * b[0] > 0. };
+    let tris = (0..line.len() as u32 - 1).flat_map(|i| { let q = [2 * i, 2 * i + 2, 2 * i + 3, 2 * i + 1]; [[q[0], q[1], q[2]], [q[0], q[2], q[3]]] }).map(|t| if turn { t } else { [t[0], t[2], t[1]] }).collect();
+    Some((at, tris))
+}
+
 /// An apron's waistband and the ties that go on from it round the back to a bow, and the strap of its bib round the neck.
 pub fn tied(w: &Wear, p: &Pattern, t: f64, files: &crate::solid::Files) -> Result<Mesh, String> {
     let f = super::wear::figure(&w.on, files)?.ok_or("an apron is put on a Figure: on=f")?;
@@ -367,21 +402,8 @@ pub fn tied(w: &Wear, p: &Pattern, t: f64, files: &crate::solid::Files) -> Resul
     let mut out: Option<Mesh> = None;
     let mut put = |line: &[V], way: &[V], wide_: f64, t: f64| { let m = band(line, way, wide_, t, off); off += 2. * (wide_ + t) + 0.02; match &mut out { Some(o) => o.append(&m), None => out = Some(m) } };
     let tape = t.clamp(0.0012, 0.003);
-    let (x, waist) = (s.middle(), s.waist());
-    let rows: Vec<&Vec<u32>> = p.lines.iter().filter(|l| l.0 == "waist").map(|l| &l.1).collect();
-    // ---- round the waist, over the apron's own edge in front and on the body behind
-    let mut all = s.round(waist, 0.02 * k);
-    let front: Vec<[f64; 2]> = rows.iter().flat_map(|r| r.iter()).map(|v| { let q = p.at[*v as usize]; [q[0], q[1]] }).collect();
-    all.extend(front);
-    let ring = Round::new(&hull(all), x, t / 2. + tape / 2. + 0.0035).ok_or("there is no waist to tie an apron round")?;
-    let n = 120;
-    let (line, way): (Vec<V>, Vec<V>) = (0..=n).map(|i| {
-        let a = ring.long * i as f64 / n as f64;
-        let (q, o) = ring.place(a);
-        // Behind it rises a little, as a thing tied there does.
-        let back = 0.5 - 0.5 * (TAU * i as f64 / n as f64).cos();
-        ([q[0], q[1], waist + 0.004 + 0.012 * k * back], [o[0], o[1], 0.])
-    }).unzip();
+    let waist = s.waist();
+    let (ring, line, way) = girdle(&s, p, t)?;
     put(&line, &way, 0.030 * k, tape);
     // ---- the bow behind: two loops, two ends and the knot
     let (q, o) = ring.place(ring.long / 2.);
@@ -402,7 +424,8 @@ pub fn tied(w: &Wear, p: &Pattern, t: f64, files: &crate::solid::Files) -> Resul
         }).collect();
         let way: Vec<V> = (0..=22).map(|i| { let a = i as f64 / 22. * TAU; unit(add(mul(o, 1.), [0., 0., 1.1 * a.sin()])) }).collect();
         put(&loop_, &way, 0.024 * k, tape);
-        let end: Vec<V> = (0..=16).map(|i| { let v = i as f64 / 16.; on(side * (0.006 + 0.032 * long * ease(v * 1.3)) * k, -0.23 * long * v * k, (0.004 + 0.004 * (v * 5. + side).sin()) * k) }).collect();
+        // Short, and the lower the further off: the skirt under it stands out over the seat more than what this was laid on, pressed flat.
+        let end: Vec<V> = (0..=16).map(|i| { let v = i as f64 / 16.; on(side * (0.006 + 0.032 * long * ease(v * 1.3)) * k, -0.085 * long * v * k, (0.004 + 0.016 * v + 0.004 * (v * 5. + side).sin()) * k) }).collect();
         let way: Vec<V> = (0..=16).map(|i| add(o, mul(left, 0.25 * (i as f64 * 0.45 + side).sin()))).collect();
         put(&end, &way, 0.024 * k, tape);
     }

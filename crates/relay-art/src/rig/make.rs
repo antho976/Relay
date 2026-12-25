@@ -434,8 +434,15 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
         f.arches = arches;
         // Trousers go into what is high also when it was on before them.
         fits.extend(pair.into_iter().map(|one| {
-            let next = |k: usize| r.parts.get(k).is_some_and(|w| crate::cloth::kind(&w.part.shape).is_some_and(|n| n == "trousers"));
-            let most = (one.after..r.parts.len()).find(|k| next(*k)).filter(|k| (one.after..*k).all(|i| !crate::cloth::worn(&r.parts[i].part.shape)));
+            let is = |k: usize, of: &[&str]| r.parts.get(k).is_some_and(|w| crate::cloth::kind(&w.part.shape).is_some_and(|n| of.contains(&n.as_str())));
+            // What ends far over a boot may be put on between them, and what goes down to it may not: it would go in too.
+            let most = (one.after..r.parts.len()).find(|k| is(*k, &["trousers"])).filter(|k| (one.after..*k).all(|i| !crate::cloth::worn(&r.parts[i].part.shape) || is(i, &["shirt", "tshirt", "jacket", "vest", "cowl", "shawl", "shorts"])));
+            // Asked for in words and not done: said, not passed over.
+            if s.tuck == Some(true) && one.name.ends_with("_l") && !(one.tucks && (most.is_some() || (0..one.after).any(|k| is(k, &["trousers"])))) {
+                f.notes.push(if !one.tucks { format!("shoes({:?}, tuck=True): these are too low to put trousers into; ask for a higher pair, as riding, or high=", s.kind) }
+                    else if (0..r.parts.len()).any(|k| is(k, &["trousers"])) { "shoes(tuck=True) did not take the trousers in: a coat or a dress was put on between the two; add the trousers before it".into() }
+                    else { "shoes(tuck=True) has nothing to take in: add cloth.wear(\"trousers\") to the figure".into() });
+            }
             super::fitted::Fitted { after: if one.tucks { most.map_or(one.after, |k| k + 1) } else { one.after }, ..one }
         }));
     }
@@ -552,7 +559,21 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
             let s = crate::cloth::sewn(&r.parts[*k].part.shape, files);
             super::press::Layer { from: swing_of[*k].map_or(f32::MIN, |_| super::swing::hips(&s, &f).0), at: s.points.iter().map(|p| p.0).collect(), arm: s.points.iter().map(|p| p.1).collect(), tris: s.tris, thick: s.t }
         }).collect() };
-        super::press::tucked(&mut all, &skin_under, &|i, at, under| falls(own[i]).filter(|_| !quick).and_then(|f| crate::cloth::tuck::loosened(f, files, at, under).ok().flatten()));
+        // What an apron is tied by draws in what is under it, all round.
+        let own_size: Vec<[usize; 2]> = all.iter().map(|l| [l.at.len(), l.tris.len()]).collect();
+        for (l, k) in all.iter_mut().zip(&own) {
+            let Some((at, tris)) = crate::cloth::girt(&r.parts[*k].part.shape, files) else { continue };
+            let n = l.at.len() as u32;
+            l.arm.extend(at.iter().map(|_| false));
+            l.at.extend(at);
+            l.tris.extend(tris.iter().map(|t| t.map(|v| v + n)));
+        }
+        super::press::tucked(&mut all, &skin_under, &|i, at, under| falls(own[i]).filter(|_| !quick).filter(|_| {
+            // Only what goes into a waistband comes out over it: a shirt into trousers, and no trousers under a vest.
+            let low = |k: usize| crate::cloth::kind(&r.parts[k].part.shape).is_some_and(|n| ["trousers", "shorts", "skirt", "kilt"].contains(&n.as_str()));
+            !low(own[i]) && own[i + 1..].iter().any(|k| low(*k))
+        }).and_then(|f| crate::cloth::tuck::loosened(f, files, at, under).ok().flatten()));
+        all.iter_mut().zip(own_size).for_each(|(l, [at, tris])| { l.at.truncate(at); l.arm.truncate(at); l.tris.truncate(tris) });
         own.into_iter().zip(all).collect()
     };
     clock.at("garments tucked in");
@@ -631,6 +652,10 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
         if swing_of[i].is_some() && crate::cloth::uv_of(&p.shape) == crate::recipe::Uv::Kept {
             let low = if crate::cloth::worn(&p.shape) { super::swing::hips(&crate::cloth::sewn(&p.shape, files), &f).0 } else { 1e6 };
             p.shape = crate::cloth::finer(&p.shape, 0.055, low as f64);
+        }
+        if !crate::cloth::is_cord(&p.shape) && crate::cloth::worn(&p.shape) {
+            let of = r.parts.iter().filter(|o| crate::cloth::fall_of(&o.part.shape).is_some_and(|f| falls(i) == Some(f))).find_map(|o| crate::cloth::buttons(&o.part.shape));
+            if let Some(b) = of { crate::cloth::holed(&mut p.shape, b) }
         }
         let mut made = crate::shapes::part_mesh(&p, &r.name, k, own, inner, files).map_err(say)?;
         let flesh = if f.mesh.faces() > 0 { Some(&f.mesh) } else { meshes.first().filter(|_| r.human.is_some() || r.grow.is_some()) };
@@ -712,7 +737,7 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
                     over.iter().for_each(|o| goes[0].within(o.clone()));
                     let with: Vec<u32> = (first..holders.len()).filter(|o| falls(o - first) == falls(*i)).map(|o| o as u32).collect();
                     for o in &with { super::press::pressed(&mut m, &part, *o, if *o as usize == k { l.thick } else { 0. }, &goes[0]) }
-                    if let Some(by) = super::press::faces_in(&m, &part, &side, k as u32, &over, &skin_under) {
+                    if let Some(by) = super::press::faces_in(&m, &part, &side, k as u32, l, &over, &skin_under) {
                         for o in &with { super::press::pressed(&mut m, &part, *o, 0., &by) }
                         goes.push(by);
                     }
@@ -854,6 +879,8 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
         let sewn_on = (first..worn.len()).any(|k| worn[k].is_some() && r.parts[k - first].hide).then(|| Faced::pair(&f.mesh, &m));
         // The inner side of a garment faces the body: what covers it is behind it.
         let sides: Vec<bool> = m.u32s("worn").map_or_else(|| vec![false; m.faces()], |w| w.iter().zip(&part).map(|(w, p)| *w == 1 && worn[*p as usize].is_some()).collect());
+        let arms = { let names: Vec<String> = f.joints.iter().map(|j| super::moved::plain(&j.name)).collect(); crate::cloth::wear::arm_bones(&f, &names) };
+        let arm = |h: &super::Hang| h.iter().filter(|(b, _)| arms[*b as usize]).map(|x| x.1).sum::<f32>() > 0.5;
         let turned = |t: usize| if sides[t] { -1f32 } else { 1. };
         for (i, _) in r.parts.iter().enumerate().filter(|(_, w)| w.hide) {
             let k = (first + i) as u32;
@@ -867,11 +894,14 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
                 let tree = relay_mesh::bvh::Bvh::new(of.iter().map(|t| t.map(|v| m.positions[v as usize])).collect());
                 let at = f.mesh.faces();
                 let [skin_n, worn_n] = sewn_on.as_ref().expect("a garment that hides");
-                cover::under(skin_n, &tree, &sewn.edges, &|_| Some(1.)).into_iter().for_each(|t| covered[t] |= !kept(&f.mesh, t));
-                cover::under(worn_n, &tree, &sewn.edges, &|t| (part[t] < k && !on_top(part[t] as usize, k as usize)).then(|| turned(t))).into_iter().for_each(|t| covered[at + t] |= !kept(&m, t));
+                // What has no sleeves covers no arm for good: beside its side now, it is seen as soon as it is lifted.
+                let armed = of.iter().flatten().filter(|v| arm(&skin[**v as usize])).count() * 50 > of.len() * 3;
+                let lifted = |v: &[u32], skin: &[super::Hang]| !armed && v.iter().any(|v| arm(&skin[*v as usize]));
+                cover::under(skin_n, &tree, &sewn.edges, &|t| (!lifted(f.mesh.face_verts(t), &f.skin)).then_some(1.)).into_iter().for_each(|t| covered[t] |= !kept(&f.mesh, t));
+                cover::under(worn_n, &tree, &sewn.edges, &|t| (part[t] < k && !on_top(part[t] as usize, k as usize) && !lifted(m.face_verts(t), &skin)).then(|| turned(t))).into_iter().for_each(|t| covered[at + t] |= !kept(&m, t));
                 // In an armpit two layers have no room and the inner one is squeezed out between sleeve and side: that is cloth nobody has seen come out of a coat.
                 let outer: Vec<[V3; 3]> = m.tris().enumerate().filter(|(t, _)| part[*t] == k && !sides[*t]).map(|(_, v)| v.map(|v| m.positions[v as usize])).collect();
-                cover::out(&m, &relay_mesh::bvh::Bvh::new(outer), &sewn.edges, &|t| part[t] < k && worn[part[t] as usize].is_some() && !on_top(part[t] as usize, k as usize)).into_iter().for_each(|t| covered[at + t] |= !kept(&m, t));
+                cover::out(&m, &relay_mesh::bvh::Bvh::new(outer), &sewn.edges, &|t| part[t] < k && worn[part[t] as usize].is_some() && !on_top(part[t] as usize, k as usize) && !lifted(m.face_verts(t), &skin)).into_iter().for_each(|t| covered[at + t] |= !kept(&m, t));
             }
         }
         // What a closed solid holds, the head in a helmet: skin and clothes, not what is laid on it.
@@ -1091,6 +1121,7 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
         }
         f.morphs.push(Morph { name: s.name.clone(), moves });
     }
+    if let Some(h) = &r.human { f.stoop = ((h.age - 50.) / 30.).clamp(0., 1.2) as f32 }
     if r.human.as_ref().is_some_and(|h| h.weight > 1. || !h.fat.is_empty()) { f.girth = super::girth::Girth::of(&f).map(Arc::new) }
     if let Some(m) = &r.eyes { super::face::add_eyes(&mut f, m).map_err(|e| fault(&r.span, e))? }
     super::holds::add_to(&mut f, &r.holds)?;

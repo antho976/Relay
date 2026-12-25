@@ -30,32 +30,36 @@ pub(super) fn cloth(o: &Of) -> Vec<Layer> {
     // How it is sewn: denim in two rows of its yellow thread, heavy cloth with a heavier one.
     let (denim, heavy) = (l.weave == "denim", matches!(l.weave.as_str(), "wool" | "canvas"));
     let work = Work { thread: if denim { h("#b98544") } else { shade(c, 1.12, 0.) }, thick: if denim || heavy { 0.0011 } else { 0.0008 }, long: 0.0024, gap: 0.0008, wide: if denim || heavy { 0.0007 } else { 0.0005 }, seams: if denim { &[0.0025, 0.0085] } else { &[0.0025] }, second: denim.then_some(0.006), pucker: 0.0009, size: 0.014, pale: (shade(c, 1.6, 0.3), (0.25 + 0.75 * wear) * if denim { 1. } else { 0.5 }) };
-    // A thick place in linen is one thread, long and thin: any wider and it reads as a plaid.
-    let (thick, long) = if tile == "linen" { (0.0015, 34.) } else { (0.0030 * yarn, 16.) };
+    // Thick places in its threads, long and thin: how wide, how long, and how much is seen of those along it and across it. In both
+    // ways alike they are a plaid. Hairy and close cloth has none that are seen, and denim's lie along it.
+    let (thick, long, seen) = match tile { "linen" => (0.0013, 26., [0.05, 0.13]), "canvas" => (0.0019, 12., [0.05, 0.08]), "denim" => (0.0014, 30., [0.14, 0.02]), "twill" => (0.0012, 9., [0.05, 0.03]), "cotton" => (0.0010, 7., [0.03, 0.03]), _ => (0.0036 * yarn, 1.7, [0.05, 0.07]) };
     let slub = |x: f64, z: f64, k| Field::Noise(Pattern { octaves: 4, rough: 0.7, stretch: [x, x, z], ..o.pattern(Kind::Fbm, thick, k) });
     let (along, over) = (slub(1., long, 92), slub(long, 1., 95));
-    let thread = along.clone() * 0.5 + over.clone() * 0.5;
     let (fuzz, dye) = (o.cloud(0.0022, 0.78, 0.2, 96), o.cloud(0.16, 0.55, 0.5, 93));
+    let all = seen[0] + seen[1] + 0.10;
+    let thread = along.clone() * (seen[0] / all) + over.clone() * (seen[1] / all) + fuzz.clone() * (0.10 / all);
     let off = |f: &Field, by: f64| (f.clone() + Field::Num(-0.5)) * by;
     let low = Field::Ao(0.035).turned().step(0.08, 0.8) * 0.55 + Field::Cavity(0.012) * 0.6 + Field::mark("low") * 0.4;
     // On a garment a sharp bend is a fold, and nothing wore it.
     let out = (Field::Edge(0.022) * 0.5 + Field::Edge(0.007) * 0.3) * sewn::loose() + Field::mark("edge").max(Field::mark("use")) * 0.45;
     let tones = |c: Rgb| vec![shade(c, 0.55, 0.), shade(c, 0.80, 0.), c, shade(c, 1.16, 0.03), shade(c, 1.42, 0.08)];
-    let tone = along * 0.36 + over * 0.36 + dye.clone() * 0.30 + fuzz.clone() * 0.15 + Field::Num(-0.085);
+    // From two metres one sees the cloth and no thread: those are a tint. On wool one sees the hairs, cloudy.
+    let hairy = if nap > 0. { 0.34 } else { 0.07 };
+    let tone = along * seen[0] + over * seen[1] + dye.clone() * 0.30 + fuzz.clone() * hairy + Field::Num(0.35 - (seen[0] + seen[1] + hairy) / 2.);
     let mut v = vec![
         o.on(tile, Layer {
             color: Some(Paint::Ramp(tone.clone(), tones(second))),
             // Pressed and handled smoother here than there.
             rough: Some(fuzz.clone() * 0.08 + dye.clone() * 0.09 + o.cloud(0.035, 0.5, 0.3, 91) * 0.08 + Field::Num(r - 0.125)),
             metal: Some(Field::Num(0.)),
-            height: Some(weave.clone() * deep + thread.clone() * 3.4e-4 + fuzz.clone() * (1.6e-4 * (1. + nap)) + o.cloud(0.035, 0.5, 0.3, 91) * 5e-4),
+            height: Some(weave.clone() * deep + thread.clone() * (1.0e-3 * all.min(0.24)) + fuzz.clone() * (0.7e-4 + 2.5e-4 * nap) + o.cloud(0.035, 0.5, 0.3, 91) * 5e-4),
             ..Default::default()
         }),
         Layer { color: Some(Paint::Ramp(tone, tones(c))), mask: Some(up), ..Default::default() },
         // Between the threads it is dark.
         stain([0.36, 0.36, 0.38], weave.step(0.62, 0.15) * 0.85),
-        // Dye and grease lie deeper where nothing rubs.
-        Layer { color: one(shade(c, 0.38, 0.05)), mask: Some((low.clone() * 1.1 + off(&thread, -0.9) + off(&dye, 0.4)).step(0.38, 1.05) * (0.24 + 0.45 * age.max(dirt))), ..Default::default() },
+        // Dye and grease lie deeper where nothing rubs. A garment's folds move, and are dark by their shade: paint there is a blurry stripe.
+        Layer { color: one(shade(c, 0.38, 0.05)), mask: Some((low.clone() * 1.1 + off(&thread, -0.9) + off(&dye, 0.4)).step(0.38, 1.05) * (0.24 + 0.45 * age.max(dirt)) * (sewn::loose() * 0.75 + Field::Num(0.25))), ..Default::default() },
     ];
     // Velvet is dark where its pile leans to the eye, in broad strokes left by whatever passed over it.
     if tile == "velvet" { v.push(stain([0.42, 0.38, 0.42], (o.cloud(0.11, 0.55, 0.6, 98) + o.cloud(0.03, 0.6, 0.4, 99) * 0.3).step(0.55, 0.85) * 0.75)) }
@@ -66,6 +70,11 @@ pub(super) fn cloth(o: &Of) -> Vec<Layer> {
     // Sweat and dust, and what gathers in the folds.
     v.push(stain(h("#8c7a60"), (o.cloud(0.13, 0.62, 0.5, 99) + low.clone() * 0.25 + off(&fuzz, 0.35)).step(0.70 - 0.22 * dirt, 1.08 - 0.2 * dirt) * (0.65 * dirt) * sewn::handled()));
     v.push(coat(h("#2c241a"), 0.95, 0., (low + off(&o.cloud(0.03, 0.68, 0.3, 72), 0.8) + off(&thread, -0.4)).step(0.45, 1.1) * ((0.15 + 0.6 * dirt) * (dirt * 8.).min(1.))));
+    // What is worn trails near the ground: road dust from its hem up, thick there and gone at the knee, in uneven tongues, and a dark damp edge.
+    let up = Field::Axis(2) + off(&o.cloud(0.05, 0.72, 0.4, 97), 0.22) + off(&fuzz, 0.10);
+    let ground = Field::Sewn { kind: sewn::Kind::Hem, is: sewn::Is::Cloth } * (dirt * 6.).min(1.);
+    v.push(coat(h("#8a7a61"), 0.96, 0., up.clone().step(0.50, 0.06) * ground.clone() * (0.10 + 0.42 * dirt)));
+    v.push(stain(h("#4a3d2e"), up.step(0.27, 0.08) * sewn::handled() * ground * (0.20 + 0.60 * dirt)));
     v.extend(sewn::coats(&work, [0.42, 0.42, 0.44]));
     v
 }
