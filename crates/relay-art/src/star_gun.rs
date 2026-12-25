@@ -89,9 +89,16 @@ pub(crate) fn held(g: &Gun, f: &FigureRecipe, h: &mut HoldRecipe) -> anyhow::Res
     Ok(())
 }
 
+/// The mesh of a figure with the space each gun of it was made in, as `own_space` lays it down.
+pub(crate) fn with_own(r: &FigureRecipe, f: &Figure) -> Mesh {
+    let mut m = f.mesh.clone();
+    own_space(r, f, &mut m);
+    m
+}
+
 /// A gun on a body is painted as it was made, wherever a hand has it: its marks, its engraving and its wear are told in its
 /// own space. Says for each point of it where it was there, and how its corners faced.
-pub(crate) fn own_space(r: &FigureRecipe, f: &Figure, m: &mut Mesh) {
+fn own_space(r: &FigureRecipe, f: &Figure, m: &mut Mesh) {
     let guns: Vec<(usize, &str)> = r.parts.iter().filter(|w| w.part.xf == Xf::IDENTITY && crate::forge::of(&w.part.shape).is_some_and(|t| matches!(t, Thing::Gun(g) if g.only.is_none())))
         .filter_map(|w| Some((f.joint(w.bone.as_ref()?)?, w.part.mat.as_str()))).collect();
     if guns.is_empty() { return }

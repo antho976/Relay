@@ -570,7 +570,7 @@ impl Engine {
     /// baked onto its light copy without asking.
     fn painted(&self, r: &FigureRecipe, t: &crate::tex::Texture, body: &Body, body_key: Key, files: &Files) -> Result<Body, RecipeError> {
         let wrong = |message: String| RecipeError { at: t.span.clone(), message, fix: None };
-        let of = |f: &Figure| Finished { name: f.name.clone(), mesh: f.mesh.clone(), mats: f.mats.clone(), collision: Vec::new(), timings: Default::default(), notes: Vec::new(), maps: None, worn: Vec::new() };
+        let of = |f: &Figure| Finished { name: f.name.clone(), mesh: crate::star_gun::with_own(r, f), mats: f.mats.clone(), collision: Vec::new(), timings: Default::default(), notes: Vec::new(), maps: None, worn: Vec::new() };
         let own = body.figure.mesh.u32s("part").and_then(|p| p.iter().max()).map_or(1, |x| x + 1);
         let sharp = r.done.as_ref().map_or(60., |d| d.sharp);
         let mut figure = body.figure.clone();
@@ -700,13 +700,13 @@ impl Engine {
         let t = lain.as_ref().unwrap_or(t);
         let mut f = of(&figure);
         crate::rig::close(&figure, &mut f.mesh);
-        crate::star_gun::own_space(r, &figure, &mut f.mesh);
         crate::tex::apply(&mut f, high, own, t, r.done.as_ref().map_or(0.1, |d| if d.ao > 0. { d.ao } else { 0.1 }), &self.baked).map_err(wrong)?;
-        f.mesh.layers.retain(|l| l.name != crate::tex::uv::CLOSE && !crate::tex::uv::OWN.contains(&l.name.as_str()));
+        f.mesh.layers.retain(|l| l.name != crate::tex::uv::CLOSE);
         let was = std::mem::take(&mut figure.look.materials);
         let plain = |m: &String| figure.mats.iter().position(|x| x == m).and_then(|i| was.get(i).cloned()).unwrap_or_else(|| crate::gltf::plain_material(m));
         let materials: Vec<serde_json::Value> = f.mats.iter().map(plain).collect();
         (figure.mesh, figure.mats, figure.maps) = (f.mesh, f.mats, f.maps);
+        figure.mesh.layers.retain(|l| !crate::tex::uv::OWN.contains(&l.name.as_str()));
         figure.look.materials = materials;
         // Sparser versions are made again from the laid out mesh, so that their UVs fit the pictures.
         let lods = r.done.iter().flat_map(|d| &d.lods).map(|s| figure.fewer(((figure.mesh.faces() as f64 * s) as usize).max(4)).map(|f| Figure { maps: None, clips: Vec::new(), mesh: untinted(f.mesh), ..f }).map_err(wrong)).collect::<Result<_, _>>()?;
