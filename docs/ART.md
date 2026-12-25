@@ -491,7 +491,8 @@ f.plate("Guard_l", "Plate", along=["lowerarm_l", "hand_l"], over="lowerarm_l", h
   hang: in every frame of every clip they fall plumb, then lift until they are clear of the thigh under them, with some weight to it (in
   the thigh is what has some of it further out from the bone: a place over the edge of its plate is not). A pouch or a scabbard is hung after them and lies on
   them as on the leg. A sabaton's lames each turn by what the foot under them does, for a foot bends in one place,
-  and gives outward by what comes up under it there. Two plates that hang side by side meet in the middle. All of this is
+  and gives outward by what comes up under it there. The lames above one that rises rise with it, up to the first: none is pressed into the shoe. In `go()` a foot
+  in lames is tipped 54 degrees on its toes, not 68. Two plates that hang side by side meet in the middle. All of this is
   written into the clips as they are made, so a game needs nothing but the bones. Skin and clothes well under a plate are left out. What still comes through in a clip is the finding `poke`, with the plate's name: each covered point is put where it is to
   its plate now and asked of the plate as it was made, so a suit of 60 plates costs one tree and not one for each pose.
 - **How many triangles** (`forge/light.rs`). A figure with a `texture()` has every sheet and kit made twice. The whole make, with its border's step,

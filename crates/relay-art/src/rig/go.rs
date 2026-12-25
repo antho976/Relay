@@ -116,6 +116,8 @@ struct Size {
     soles: [Sole; 2],
     /// How high its heels are ([`Figure::heels`]).
     heels: f32,
+    /// How far a foot that is up on bent toes is tipped.
+    tucked: f32,
 }
 
 impl Size {
@@ -177,6 +179,8 @@ impl<'a> Body<'a> {
             if (0.25..0.95).contains(&t) && s[0].1 > 0.4 && d[1] < 0. { over[usize::from(t > 0.6)].push(-d[1]) }
         }
         let lap = over.map(|mut d| { d.sort_unstable_by(f32::total_cmp); d.get(d.len() * 9 / 10).copied().unwrap_or(0.07 * whole).min(0.2 * whole) });
+        // Whether there are lames over the balls of its feet.
+        let plated = f.slides.iter().any(|s| legs.iter().zip(&toes).any(|(l, t)| Some(s.of[1]) == *t && s.of[0] == l[2]));
         let size = Size {
             whole,
             slow: (whole as f64).sqrt(),
@@ -194,6 +198,7 @@ impl<'a> Body<'a> {
             high: hip[2],
             pull: super::sense::weight_of(f, &rest, legs[0][0]) * rest[legs[0][0]].t[0].abs() / whole,
             heels: f.heels() as f32,
+            tucked: if plated { PLATED } else { TUCKED },
             soles: [0, 1].map(|k| Sole::new(f, &rest, legs[k][2], toes[k])),
         };
         let spine = (0..names.len()).filter(|j| names[*j].strip_prefix("spine_").is_some_and(|n| n.len() == 2)).collect();
@@ -300,10 +305,10 @@ impl Plan<'_> {
     /// The foot of a shin on the floor: on its toes, or laid back on its instep.
     fn behind(&self, k: usize, laid: bool) -> Foot {
         let s = self.b;
-        let up = if laid { s.instep(k) } else { s.rolled(k, TUCKED)[1] };
+        let up = if laid { s.instep(k) } else { s.rolled(k, s.tucked)[1] };
         let rise = (up - s.knee).clamp(-s.shin * 0.5, s.shin * 0.7);
         let p = self.knee[k];
-        [p[0], p[1] + (s.shin * s.shin - rise * rise).sqrt(), up, if laid { 150. } else { TUCKED }, if laid { 150. } else { 0. }]
+        [p[0], p[1] + (s.shin * s.shin - rise * rise).sqrt(), up, if laid { 150. } else { s.tucked }, if laid { 150. } else { 0. }]
     }
 
     /// Where the hips are with one knee down behind `front`'s foot, and where that knee is.
@@ -345,7 +350,7 @@ impl Plan<'_> {
                 self.free("foot", d, at(0.12));
                 let behind = self.behind(d, false);
                 let from = self.flat(d);
-                let [back, _] = s.rolled(d, TUCKED);
+                let [back, _] = s.rolled(d, s.tucked);
                 self.spot[d][1] = behind[1] - back;
                 let land = self.heel(d, 38.);
                 self.foot(d, at(0.12), from);
@@ -383,8 +388,8 @@ impl Plan<'_> {
                 self.foot(f, at(0.1), from);
                 self.foot(f, at(0.24), [up[0], up[1], up[2] + 0.01 * w, 34., 10.]);
                 self.foot(f, at(0.48), [from[0] + 0.02 * w * SIGN[f], from[1] + (end[1] - from[1]) * 0.52, end[2] + 0.07 * w, 72., 40.]);
-                self.foot(f, at(0.82), [end[0], end[1], end[2] + 0.004 * w, TUCKED, 0.]);
-                self.spot[f][1] = end[1] - s.rolled(f, TUCKED)[0];
+                self.foot(f, at(0.82), [end[0], end[1], end[2] + 0.004 * w, s.tucked, 0.]);
+                self.spot[f][1] = end[1] - s.rolled(f, s.tucked)[0];
                 self.hip(at(0.66), [over_d, back, self.on_knee(d, [over_d, back]) - 0.002 * w]);
                 self.hip(at(0.9), [stand[0], hip[1], hip[2]]);
                 self.put("knee", f, at(0.8));
@@ -915,6 +920,8 @@ impl Plan<'_> {
 
 /// How far a foot that is up on bent toes is tipped.
 const TUCKED: f32 = 68.;
+/// And of one in lames, which have only so far to slide over one another: as far as a person's toes bend by themselves.
+const PLATED: f32 = 54.;
 /// Which way its left and its right are.
 const SIGN: [f32; 2] = [1., -1.];
 

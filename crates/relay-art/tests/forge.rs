@@ -154,6 +154,15 @@ fn a_sabaton_bends_where_the_foot_does() {
     let shares: Vec<f32> = f.slides.iter().filter(|s| f.joints[s.joint].name.starts_with("sabaton") && f.joints[s.joint].name.ends_with("_l")).map(|s| s.share).collect();
     // Those before the joint stay with the foot, those past it go with the toes: no even row of steps.
     assert!(shares.len() > 3 && shares.windows(2).all(|w| w[1] > w[0] - 0.05) && shares[0] < 0.1 && shares[shares.len() - 2] > 0.9, "{shares:?}");
+    // No one of them takes much of the turn at once, and what they lack of room they give upward: none is pressed into the shoe.
+    let (rest, g) = (globals(&f.joints, &f.rest()), globals(&f.joints, f.clips[0].frames.last().unwrap()));
+    assert!(shares.windows(2).all(|w| w[1] - w[0] < 0.4), "{shares:?}");
+    let ball = bone(&f, "ball_r");
+    for s in f.slides.iter().filter(|s| f.joints[s.joint].name.starts_with("sabaton") && f.joints[s.joint].name.ends_with("_r")) {
+        let back = rest[s.joint].then(&relay_art::rig::math::Trs::HERE.from(&g[s.joint]));
+        let up = rest[ball].t[2] - back.point(g[ball].t)[2];
+        assert!((-0.001..0.025).contains(&up), "{} is {:.1} mm up", f.joints[s.joint].name, up * 1000.);
+    }
 }
 
 /// The faces of a part, or all that is not of it.
