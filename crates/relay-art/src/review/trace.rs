@@ -286,7 +286,7 @@ impl Service {
                 // Not far past its end, which on a body of another build would be elsewhere, nor at a slant, which finds the skin
                 // and what is worn over it in two places.
                 let near = |t: &str| t.split([':', '@']).nth(1).and_then(|x| x.parse::<f32>().ok()).is_some_and(|x| (-0.15..=1.15).contains(&x));
-                let same = kept.filter(|k| *k != j).and_then(&told).filter(|t| t.1 < SAME && near(&t.0) && t.2 > its.as_ref().map_or(0., |o| o.2).min(0.92) - 0.02);
+                let same = kept.filter(|k| *k != j).and_then(told).filter(|t| t.1 < SAME && near(&t.0) && t.2 > its.as_ref().map_or(0., |o| o.2).min(0.92) - 0.02);
                 let Some((text, off, _)) = same.or_else(|| { kept = Some(j); its }) else { lost += 1; continue };
                 if off < f32::MAX { far = far.max(off) }
                 places.push(if *corner { text + "!" } else { text });

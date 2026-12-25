@@ -2,7 +2,7 @@
 // Used by .github/workflows/relay-art.yml; needs `npm i gltf-validator` where it runs.
 //   node scripts/art/validate-glb.mjs <folder> [folder ...]
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve, sep } from "node:path";
 import { createRequire } from "node:module";
 
 const validator = createRequire(join(process.cwd(), "package.json"))("gltf-validator");
@@ -12,8 +12,12 @@ for (const dir of process.argv.slice(2)) {
     files++;
     const report = await validator.validateBytes(new Uint8Array(readFileSync(join(dir, name))), {
       maxIssues: 20,
-      // Pictures beside the model are not inside it: nothing outside the file is read.
-      externalResourceFunction: () => Promise.reject(new Error("no external files")),
+      // Godot's models name the pictures beside them: those must be there and be pictures. Nothing outside the folder is read.
+      externalResourceFunction: async (uri) => {
+        const file = resolve(dir, decodeURIComponent(uri));
+        if (!file.startsWith(resolve(dir) + sep)) throw new Error(`${uri} is outside the folder`);
+        return new Uint8Array(readFileSync(file));
+      },
     });
     const { numErrors, numWarnings, messages } = report.issues;
     if (numErrors > 0) {

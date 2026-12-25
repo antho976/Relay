@@ -888,7 +888,7 @@ impl Engine {
         let once = RefCell::new(None::<Rc<Detailed>>);
         let whole = || -> Result<Rc<Detailed>, String> {
             if let Some(d) = &*once.borrow() { return Ok(d.clone()) }
-            let d = Rc::new(detail().map_err(&blame)?);
+            let d = Rc::new(detail().map_err(blame)?);
             *once.borrow_mut() = Some(d.clone());
             Ok(d)
         };
