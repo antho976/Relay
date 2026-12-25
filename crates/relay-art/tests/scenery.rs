@@ -516,6 +516,17 @@ fn a_view_of_a_place_from_elsewhere_stands_on_its_ground_in_thick_grass() {
     let (on, _) = picture(&room, &s, src, json!({"camera": {"on": "SM_C", "near": 5, "tilt": 6}}));
     let (map, _) = picture(&room, &s, src, json!({"camera": {"from": [30., 48.], "to": [30., 60.], "up": 2.}}));
     assert!(red(&on) > 60 && red(&map) > 60, "{} {}", red(&on), red(&map));
+    // Each camera of a list has it, and one with a name alone is the place's own eye.
+    let all = s.handle(&json!({"op": "render", "root": &*room, "path": "p.star", "out": "v.png", "camera": [{"name": "own"}, {"name": "far", "from": [30., 48.], "to": [30., 60.], "up": 2.}]}));
+    assert!(all["ok"] == true, "{all}");
+    for v in ["own", "far"] {
+        let mut r = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(room.join(format!("v.{v}.png"))).unwrap())).read_info().unwrap();
+        let mut px = vec![0; r.output_buffer_size().unwrap()];
+        r.next_frame(&mut px).unwrap();
+        let each = r.info().color_type.samples();
+        let n = px.chunks(each).filter(|c| c[0] as i32 > c[1] as i32 * 2 && c[0] > 40).count();
+        assert!(n > 30, "{v}: {n} red pixels");
+    }
 }
 
 #[test]
@@ -588,8 +599,9 @@ fn before_the_eye_the_ground_is_grown_over_by_itself() {
     };
     let (names, n, _, r) = lay("");
     for want in ["SM_NearSward1", "SM_NearStone1", "SM_NearBlock1_Wall", "SM_NearMoss"] { assert!(names.iter().any(|n| n == want), "no {want}: {names:?}") }
-    // Grass and stones; blocks, crumbs and moss at the ruin's foot; its bark and carving are painted as they are.
-    assert_eq!(n, 6, "one put, two strewn before the eye, three by the wall");
+    // Grass, stones small and large, herbs, ferns, twigs and bushes; blocks, crumbs and moss at the ruin's foot; and about every stone the earth
+    // heaped against it, with grass, small stones and herbs in it. Its bark and carving are painted as they are.
+    assert_eq!(n, 15, "one put, seven strewn before the eye, three by the wall, four about each stone");
     assert!(r.covers.iter().any(|c| c.name == "Carved"), "what was carved has its stone by itself");
     let (names, n, ..) = lay(", wild = 0");
     assert!(n == 1 && !names.iter().any(|n| n.starts_with("SM_Near")), "wild=0 leaves the ground bare: {names:?}");
@@ -627,4 +639,31 @@ fn what_the_tool_built_itself_is_not_the_recipes_fault() {
         c.findings.iter().map(|f| format!("{}: {} {}", o.name, f.check, f.message)).collect::<Vec<_>>()
     }).collect();
     assert!(told.is_empty(), "{told:#?}");
+}
+
+#[test]
+fn a_stone_lies_in_the_ground_with_earth_about_it() {
+    let text = "tex.cover('Land', 'valley')\nl = Asset('SM_L')\nl.add(world.terrain(120, 4, 'hills', seed = 2, tris = 40000), 'Land')\nl.done()\nb = Asset('SM_Boulder')\nb.add(world.rock(2, 'boulder', seed = 4), 'Rock')\nb.done()\np = world.place(l, eye = (0, -20), look = (0, 20))\np.strew(b, n = 12, keep = 6, far = (4, 30))\n";
+    let e = Engine::default();
+    let (r, o, _) = e.build("p.star", text, &[]).unwrap_or_else(|e| panic!("{e}"));
+    let built = |name: &str| o.iter().find(|a| a.name == name).map(|a| a.built.clone());
+    let laid = relay_art::place::lay(r.place.as_ref().unwrap(), &r, &|n: &str| built(n)).unwrap();
+    let of = |n: &str| laid.strewn.iter().filter(|s| s.mesh == n).flat_map(|s| s.twins.iter()).collect::<Vec<_>>();
+    let land = built("SM_L").unwrap();
+    let ground = |x: f32, y: f32| land.finished.mesh.positions.iter().map(|p| ((p[0] - x).hypot(p[1] - y), p[2])).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap().1;
+    let stones = of("SM_Boulder");
+    assert!(stones.len() >= 6);
+    for s in &stones { assert!(s.xf[2][3] < ground(s.xf[0][3], s.xf[1][3]) - 0.15, "a boulder of two metres stands on the ground at {:?}", s.xf) }
+    let heaps = of("SM_NearHeap");
+    let bare = stones.iter().filter(|s| !heaps.iter().any(|h| (h.xf[0][3] - s.xf[0][3]).hypot(h.xf[1][3] - s.xf[1][3]) < 1.)).count();
+    assert!(bare * 4 <= stones.len(), "{bare} of {} have no earth about them", stones.len());
+}
+
+#[test]
+fn water_runs_over_steps() {
+    let (_, o, _) = Engine::default().build("p.star", "s = world.stairs('stone', height = 1.6, width = 4, run = 3.6, steps = 8)\na = Asset('SM_S')\na.add(s)\na.done()\nw = Asset('SM_W')\nw.add(world.water(s, width = 2.4))\nw.done(collide = 'none')\n", &[]).unwrap_or_else(|e| panic!("{e}"));
+    let w = &o[1].built.report;
+    assert!(w.bbox_max[2] > 1.6 && w.bbox_max[2] < 1.72 && w.bbox_min[2] > -0.2, "{w:?}");
+    assert!(w.bbox_max[0] - w.bbox_min[0] < 2.8 && w.bbox_min[1] < -0.5, "{w:?}");
+    assert!(fault("l = world.terrain(100, 4, 'hills', streams = [(0, 0)])\nworld.water(l, width = 2)\n").contains("width"));
 }

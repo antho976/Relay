@@ -31,6 +31,21 @@ pub fn floor(land: &Mesh, p: [f64; 2]) -> Option<f64> {
     best.map(f64::from)
 }
 
+/// What says where a camera stands.
+pub const PLACED: [&str; 8] = ["from", "to", "on", "near", "turn", "tilt", "across", "flat"];
+
+/// One of several cameras that only has a name, or a lens, stands where the place's own eye does.
+pub fn own_eye(said: &mut Map<String, Value>, e: &Eye) {
+    let Some(Value::Array(all)) = said.get_mut("camera") else { return };
+    for c in all.iter_mut().filter_map(Value::as_object_mut).filter(|c| !c.keys().any(|k| PLACED.contains(&k.as_str()))) {
+        c.insert("from".into(), e.z.map_or_else(|| json!(e.at), |z| json!([e.at[0], e.at[1], z])));
+        // As level as its own picture is, unless it says how high it looks.
+        c.insert("to".into(), e.look_z.map_or_else(|| json!([e.look[0], e.look[1], null]), |z| json!([e.look[0], e.look[1], z])));
+        if e.z.is_none() { c.insert("up".into(), json!(e.up)); }
+        c.entry("lens").or_insert(json!(e.lens));
+    }
+}
+
 /// `from` and `to` of a camera may be places on the map, (x, y): one stands `up` over the ground there, the other looks at it.
 pub fn on_ground(said: &mut Map<String, Value>, land: &Mesh, up: f64) {
     match said.get_mut("camera") {
@@ -62,6 +77,9 @@ fn one(c: &mut Map<String, Value>, land: &Mesh, up: f64) {
         let Some(p) = c.get(k).and_then(Value::as_array).filter(|a| a.len() == 2).and_then(|a| Some([a[0].as_f64()?, a[1].as_f64()?])) else { continue };
         if let Some(z) = floor(land, p) { c.insert(k.into(), json!([p[0], p[1], z + over])); }
     }
+    // Straight on, as high as it stands.
+    let level = c.get("from").and_then(|f| f.get(2)).cloned();
+    if let (Some(z), Some(to)) = (level, c.get_mut("to").and_then(Value::as_array_mut).filter(|a| a.len() == 3 && a[2].is_null())) { to[2] = z }
 }
 
 /// Whether the ground stands between an eye and what is so far round a place.
@@ -124,16 +142,18 @@ pub fn settle(v: &mut View, l: &Level, land: &Mesh, size: [u32; 2], box_of: &dyn
     (Some(Eye { at: p, up: 0., z: Some(up), look: [to[0] as f64, to[1] as f64], look_z: Some(to[2] as f64), lens: v.lens as f64 }), said)
 }
 
-/// The recipe with what is strewn by distance counted from that eye; nothing when that changes nothing.
-pub fn seen_from(r: &Recipe, e: Eye) -> Option<Recipe> {
+/// The recipe with what is strewn by distance counted from those eyes, of each place from the nearest; nothing when that changes nothing.
+pub fn seen_from(r: &Recipe, eyes: Vec<Eye>) -> Option<Recipe> {
     let p = r.place.as_ref()?;
     let own = p.eye.as_ref()?;
     if !p.items.iter().any(|i| matches!(i, crate::place::Item::Strew(s) if s.far.is_some() || s.thin.is_some())) { return None }
-    let d = [e.at[0] - own.at[0], e.at[1] - own.at[1]];
-    let turned = (e.ahead() - own.ahead() + 540.).rem_euclid(360.) - 180.;
-    if d[0].hypot(d[1]) < 0.5 && turned.abs() < 1. && e.lens >= own.lens * 0.98 { return None }
+    let same = |e: &Eye| {
+        let turned = (e.ahead() - own.ahead() + 540.).rem_euclid(360.) - 180.;
+        (e.at[0] - own.at[0]).hypot(e.at[1] - own.at[1]) < 0.5 && turned.abs() < 1. && e.lens >= own.lens * 0.98
+    };
+    if eyes.iter().all(same) { return None }
     let mut r = r.clone();
-    if let Some(p) = &mut r.place { p.seen = Some(e) }
+    if let Some(p) = &mut r.place { p.seen = eyes }
     Some(r)
 }
 

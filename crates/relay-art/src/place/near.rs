@@ -6,23 +6,78 @@ use super::{Item, Row, Strew};
 use crate::recipe::Recipe;
 use crate::world::{self, Kind};
 
-/// The same words a recipe would say, so that it is cached, drawn, exported and checked as those are.
-const WORDS: &str = r##"
+/// The same words a recipe would say, so that it is cached, drawn, exported and checked as those are. In layers, as ground is: what
+/// covers it all, low and thick; what stands over that in clumps; what lies about in it; and along water its stones and reeds.
+/// Each line's seed says what it is ([`grow`]).
+const ONE: &str = r##"
 g = Asset("SM_NearGround")
 g.add(solid.box((1, 1, 1)), "G")
-def one(name, what, mat=None):
+def one(name, what, mat=None, mats=None):
     a = Asset(name)
     if mat: a.add(what, mat)
+    elif mats: a.add(what, mats=mats)
     else: a.add(what)
     a.done(collide="none", lods="auto")
     return a
-sward = [one("SM_NearSward%d" % k, world.plant("meadow", height=h, width=w, n=n, seed=70 + k)) for k, h, w, n in [(1, .21, .95, 460), (2, .14, .80, 420), (3, .33, .90, 380)]]
-stones = [one("SM_NearStone%d" % k, world.rock(s, "pebble", seed=80 + k), "NearStone") for k, s in [(1, (.17, .12, .09)), (2, (.30, .24, .15))]]
-fallen = one("SM_NearFallen", world.plant("litter", seed=91))
 p = world.place(g, eye=(0, 0), look=(0, 1))
-p.strew({sward[0]: 4, sward[1]: 3, sward[2]: 2}, per_m2=15, slope=(0, 34), far=(0, 60), thin=11, clump=.34, patch=2.4, scale=(.6, 1.4), tint=.30, tilt=.8, seed=71)
-p.strew({stones[0]: 5, stones[1]: 1}, per_m2=3, slope=(0, 40), far=(0, 40), thin=8, clump=.8, patch=2.8, scale=(.25, 1.1), sink=.03, tint=.3, tilt=1, seed=72)
-p.strew(fallen, per_m2=1.1, slope=(0, 34), far=(0, 40), thin=10, clump=.5, patch=3, scale=(.6, 1.1), tint=.2, tilt=1, seed=73)
+"##;
+
+const WORDS: &str = r##"
+sward = [one("SM_NearSward%d" % k, world.plant("meadow", height=h, width=w, n=n, seed=70 + k)) for k, h, w, n in [(1, .21, .95, 460), (2, .14, .80, 420), (3, .33, .90, 380)]]
+stones = [one("SM_NearStone%d" % k, world.rock(s, "pebble" if k < 3 else "boulder", seed=80 + k), "NearStone") for k, s in [(1, (.17, .12, .09)), (2, (.30, .24, .15)), (3, (.62, .50, .40))]]
+herbs = one("SM_NearHerbs", world.plant("flowers", height=.17, width=.55, n=30, seed=92), mats={"Leaves": "NearHerbs", "Petals": "NearPetals"})
+fern = one("SM_NearFern", world.plant("fern", height=.42, n=11, seed=93), mats={"Leaves": "NearFern"})
+twigs = one("SM_NearTwigs", world.plant("litter", height=.12, width=1.3, n=70, seed=94).solid("Bark"), "NearTwig")
+bush = one("SM_NearBush", world.tree("bush", height=1.05, seed=95, tris=30000), mats={"Leaves": "NearBush", "Bark": "NearTwig"})
+p.strew({sward[0]: 4, sward[1]: 3, sward[2]: 2}, per_m2=15, slope=(0, 47), far=(0, 150), thin=13, clump=.30, patch=2.4, scale=(.6, 1.4), tint=.30, tilt=.7, seed=71)
+p.strew({stones[0]: 7, stones[1]: 2}, per_m2=3, slope=(0, 50), far=(0, 40), thin=8, clump=.8, patch=2.8, scale=(.25, 1.1), sink=.04, tint=.3, tilt=1, seed=72)
+p.strew(stones[2], per_m2=.05, slope=(0, 48), far=(0, 90), clump=.6, patch=6, scale=(.4, 1.3), tint=.25, seed=74)
+p.strew(herbs, per_m2=.35, slope=(0, 40), far=(0, 40), thin=12, clump=.85, patch=3.5, scale=(.6, 1.2), tint=.25, tilt=.6, seed=75)
+p.strew(fern, per_m2=.22, slope=(0, 48), far=(0, 60), thin=16, clump=.92, patch=5, scale=(.5, 1.25), tint=.3, tilt=.4, seed=76)
+p.strew(twigs, per_m2=.16, slope=(0, 45), far=(0, 30), thin=9, clump=.8, patch=3, scale=(.3, .62), tint=.3, tilt=1, seed=77)
+p.strew(bush, per_m2=.03, slope=(0, 42), far=(4, 180), thin=40, clump=.85, patch=11, scale=(.4, 1.3), tint=.3, tilt=.2, seed=78)
+"##;
+
+/// The floor of a wood: leaves that lie on one another, and what comes up through them.
+const WOOD: &str = r##"
+sward = one("SM_NearBlades", world.plant("meadow", height=.17, width=.7, n=110, seed=70))
+stones = [one("SM_NearStone%d" % k, world.rock(s, "pebble" if k < 3 else "boulder", seed=80 + k), "NearStone") for k, s in [(1, (.17, .12, .09)), (2, (.30, .24, .15)), (3, (.62, .50, .40))]]
+fallen = [one("SM_NearFallen%d" % k, world.plant("litter", height=h, width=1.05, n=150, seed=90 + k).solid("Leaves"), "NearFallen") for k, h in [(1, .085), (3, .07)]]
+twigs = one("SM_NearTwigs", world.plant("litter", height=.12, width=1.3, n=70, seed=94).solid("Bark"), "NearTwig")
+fern = one("SM_NearFern", world.plant("fern", height=.38, n=10, seed=93), mats={"Leaves": "NearFern"})
+moss = one("SM_NearMoss", world.plant("moss", height=.05, width=.42, seed=61))
+herbs = one("SM_NearHerbs", world.plant("flowers", height=.14, width=.5, n=26, seed=92).solid("Leaves"), "NearHerbs")
+p.strew(sward, per_m2=2.6, slope=(0, 45), far=(0, 45), thin=11, clump=.75, patch=2.6, scale=(.6, 1.3), tint=.3, tilt=.7, seed=71)
+p.strew({stones[0]: 7, stones[1]: 2}, per_m2=1.6, slope=(0, 50), far=(0, 40), thin=8, clump=.8, patch=2.8, scale=(.25, 1.1), sink=.04, tint=.3, tilt=1, seed=72)
+p.strew(stones[2], per_m2=.05, slope=(0, 48), far=(0, 80), clump=.6, patch=6, scale=(.4, 1.3), tint=.25, seed=74)
+p.strew({fallen[0]: 1, fallen[1]: 1}, per_m2=7, slope=(0, 46), far=(0, 45), thin=9, clump=.2, patch=2.6, scale=(.45, .85), tint=.45, tilt=1, seed=79)
+p.strew(twigs, per_m2=.4, slope=(0, 45), far=(0, 30), thin=9, clump=.6, patch=3, scale=(.3, .7), tint=.4, tilt=1, seed=78)
+p.strew(herbs, per_m2=.5, slope=(0, 42), far=(0, 35), thin=11, clump=.85, patch=2.2, scale=(.6, 1.2), tint=.25, tilt=.6, seed=75)
+p.strew(fern, per_m2=.2, slope=(0, 48), far=(0, 60), thin=16, clump=.92, patch=4, scale=(.45, 1.2), tint=.3, tilt=.4, seed=76)
+p.strew(moss, per_m2=.8, slope=(0, 50), far=(0, 35), thin=10, clump=.85, patch=2, scale=(.5, 1.4), tint=.2, tilt=1, seed=77)
+"##;
+
+/// Leaves under what throws some.
+const FALLEN: &str = r##"
+fallen = one("SM_NearFallen", world.plant("litter", seed=91), mats={"Leaves": "NearFallen", "Bark": "NearTwig"})
+p.strew(fallen, per_m2=1.1, slope=(0, 40), far=(0, 40), thin=10, clump=.5, patch=3, scale=(.6, 1.1), tint=.2, tilt=1, seed=73)
+"##;
+
+/// The shore of its water: what a flood left there, stones of all sizes, and reeds in the wet behind them.
+const SHORE: &str = r##"
+pebbles = [world.rock((s, s * .74, s * .5), "pebble", seed=100 + i, fine=22).move(at=(x, y, -s * .14), rot=(0, 0, i * 67)) for i, (x, y, s) in enumerate([(0, 0, .13), (.16, .05, .09), (-.12, .13, .10), (.05, -.17, .11), (-.19, -.07, .07), (.24, -.13, .06), (-.04, .25, .08), (.2, .22, .07), (-.27, .06, .05), (-.2, -.24, .08)])]
+gravel = one("SM_NearGravel", pebbles[0].join(*pebbles[1:]), "NearStone")
+cobble = one("SM_NearCobble", world.rock((.42, .33, .24), "boulder", seed=121), "NearStone")
+reed = one("SM_NearReed", world.plant("reed", height=.8, width=.34, n=46, seed=122), mats={"Grass": "NearReed"})
+p.strew(gravel, per_m2=7, slope=(0, 55), far=(0, 40), thin=11, near={"water": 1}, clump=.45, patch=2.2, scale=(.5, 1.5), tint=.35, tilt=1, seed=81)
+p.strew(cobble, per_m2=.8, slope=(0, 55), far=(0, 70), thin=20, near={"water": 1}, clump=.6, patch=3, scale=(.35, 1.7), tint=.3, tilt=.6, seed=82)
+p.strew(reed, per_m2=.9, slope=(0, 45), far=(0, 70), thin=20, near={"water": 1}, clump=.92, patch=4, scale=(.55, 1.15), tint=.3, seed=83)
+"##;
+
+/// Round the foot of every stone that lies on it: the ground heaped against it, and what grows where rain runs off it and no hoof goes.
+const FEET: &str = r##"
+heap = one("SM_NearHeap", solid.lathe([(1.12, -.12), (.97, -.03), (.84, .022), (.72, .062), (.6, .105), (.48, .145), (.34, .165), (0, .17)], seg=40).dense(.08).rough(.035, .3, seed=5), "LAND")
+p.strew(heap, n=1, slope=(0, 60), far=(0, 120), tint=0, seed=84)
 "##;
 
 /// What lies at the foot of a ruin: blocks of its own stone, crumbs of it, and moss over the line where it meets the ground.
@@ -147,17 +202,78 @@ fn street(r: &mut Recipe) {
     if let Some(p) = &mut r.place { p.items.extend(items) }
 }
 
+/// Metres from its water that a land's shore goes, by how wide its streams are.
+fn shore(m: &crate::world::course::Marks) -> f64 {
+    m.streams.iter().map(|s| s.width * 0.28).chain(m.pools.iter().map(|p| p.r * 0.2)).chain(m.lake.map(|_| 3.)).fold(0f64, f64::max).clamp(0.5, 4.)
+}
+
+/// Whether an asset is a stone that was made to lie on the ground, and how high it is.
+pub fn stone(r: &Recipe, name: &str) -> Option<f64> {
+    let a = r.assets.iter().find(|a| a.name == name)?;
+    let [p] = &a.parts[..] else { return None };
+    match &world::grown(&p.shape)?.what { Kind::Rock(k) if k.kind != "cliff" && k.kind != "pebble" => Some(k.size[2]), _ => None }
+}
+
+/// What lies round a small land whose hills go on: more of them, lower and coarse, with its trees, till the air has taken it all. Without it a
+/// land ends as a table does, and bare sky stands under its trees.
+fn round_about(r: &mut Recipe) {
+    let Some(p) = &r.place else { return };
+    if p.sky.is_none() { return }
+    let lands: Vec<(&String, &String, &crate::world::land::Land)> = r.assets.iter().filter(|a| super::asks(p).any(|n| *n == a.name)).flat_map(|a| a.parts.iter().filter_map(move |p| match &world::grown(&p.shape)?.what { Kind::Land(l) => Some((&a.name, &p.mat, l)), _ => None })).collect();
+    let [(name, mat, l)] = lands[..] else { return };
+    if *name != p.land || l.kind != "hills" || l.size > 500. || l.marks.lake.is_some() || l.plan.is_some() { return }
+    if !r.covers.iter().any(|c| c.name == *mat) { return }
+    let wide = (l.size * 6.).clamp(600., 1600.);
+    let trees: Vec<(String, f64)> = r.assets.iter().filter(|a| p.items.iter().any(|i| matches!(i, Item::Strew(s) if s.on.is_empty() && s.things.iter().any(|t| t.0 == a.name))))
+        .filter_map(|a| a.parts.iter().find_map(|p| match &world::grown(&p.shape)?.what { Kind::Tree(t) if t.high > 5. => Some((a.name.clone(), 1.)), _ => None })).collect();
+    // It lies a little under the land's own rim, so that nowhere it comes through.
+    let text = format!("a = Asset(\"SM_NearHorizon\")\na.add(world.terrain({wide}, {}, \"hills\", seed={}, res=257, tris=30000, pads=[(0, 0, {}, {})]), \"{mat}\")\na.done(collide=\"none\")\n", (wide * 0.045).max(l.high * 1.5), l.seed + 31, l.size * 0.75, wide * 0.12);
+    let (land, span) = (name.clone(), p.span.clone());
+    let Ok(own) = crate::eval("near", &text) else { return };
+    for mut a in own.assets { a.span = span.clone(); a.parts.iter_mut().for_each(|p| p.span = span.clone()); r.assets.push(a) }
+    let Some(p) = &mut r.place else { return };
+    p.items.push(Item::Put(super::Put { mesh: "SM_NearHorizon".into(), at: [0.; 2], high: super::High::Under(land.clone()), rot: [0.; 3], lean: 0., kind: String::new(), props: Default::default(), span: span.clone() }));
+    if !trees.is_empty() {
+        p.items.push(Item::Strew(Strew { things: trees, n: None, per: 0.010, on: vec!["SM_NearHorizon".into()], round: Vec::new(), slope: [0., 40.], height: None, near: Vec::new(), off: vec![(land, 14.)], far: Some([0., wide * 0.42]), thin: None, keep: Some(6.), clump: 0.6, patch: Some(50.), scale: [0.75, 1.2], tint: 0.2, tilt: 0., tumble: false, sink: 0.3, sight: Vec::new(), seed: 88, span }));
+    }
+}
+
+/// Steps of stone by a bank do not hang over it: what they stand on goes down into the ground, and is seen only where the ground falls away.
+fn footings(r: &mut Recipe) {
+    let Some(p) = &r.place else { return };
+    let steps: Vec<(super::Put, String, [f64; 3])> = p.items.iter().filter_map(|i| {
+        let Item::Put(q) = i else { return None };
+        if !matches!(&q.high, super::High::On { on, .. } if on.is_empty()) || q.lean != 0. || q.rot[0] != 0. || q.rot[1] != 0. { return None }
+        let a = r.assets.iter().find(|a| a.name == q.mesh)?;
+        a.parts.iter().find_map(|p| match &world::grown(&p.shape)?.what { Kind::Kit(k) if k.what == "stairs" && k.kind == "stone" => Some((q.clone(), p.mat.clone(), k.size)), _ => None })
+    }).take(4).collect();
+    for (put, mat, [x, y, z]) in steps {
+        let name = format!("SM_NearFooting_{}", put.mesh.trim_start_matches("SM_"));
+        let deep = (z * 1.2).clamp(1.2, 4.);
+        if !r.assets.iter().any(|a| a.name == name) {
+            let text = format!("a = Asset(\"{name}\")\na.add(world.wall(\"rubble\", length={}, height={deep}, thick={}, seed=7).solid(\"Stone\").move(at=(0.03, {}, {})), \"{mat}\")\na.done(lods=\"auto\")\n", x - 0.06, y - 0.06, y / 2., 0.01 - deep);
+            let Ok(own) = crate::eval("near", &text) else { continue };
+            for mut a in own.assets { a.span = put.span.clone(); a.parts.iter_mut().for_each(|p| p.span = put.span.clone()); r.assets.push(a) }
+        }
+        if let Some(p) = &mut r.place { p.items.push(Item::Put(super::Put { mesh: name, at: [0.; 2], high: super::High::Same(put.mesh.clone()), rot: [0.; 3], ..put })) }
+    }
+}
+
 pub fn grow(r: &mut Recipe) {
     let Some(p) = &r.place else { return };
     let (much, span) = (p.wild, p.span.clone());
     if much <= 0. || p.eye.is_none() { return }
     street(r);
+    footings(r);
+    round_about(r);
     let Some(p) = &r.place else { return };
     let Some(land) = r.assets.iter().find(|a| a.name == p.land) else { return };
     let Some(marks) = land.parts.iter().find_map(|p| match world::grown(&p.shape)?.what { Kind::Land(ref l) => Some(l.marks.clone()), _ => None }) else { return };
     let Some(cover) = r.covers.iter().find(|c| land.parts.iter().any(|p| p.mat == c.name)) else { return };
-    // Turf, not moss on a rock, and not paving.
-    if !cover.coats.iter().any(|c| c.dry >= 0.5) || cover.coats[0].dry <= 0. { return }
+    // Turf or the floor of a wood, not moss on a rock, and not paving.
+    let wood = cover.coats[0].tile.starts_with("T_Litter");
+    if !wood && (!cover.coats.iter().any(|c| c.dry >= 0.5) || cover.coats[0].dry <= 0.) { return }
+    let of = cover.name.clone();
     let trees: Vec<(String, f64)> = r.assets.iter().filter_map(|a| a.parts.iter().find_map(|p| match &world::grown(&p.shape)?.what { Kind::Tree(t) if BROAD.contains(&t.kind.as_str()) => Some((a.name.clone(), (t.high * 0.35).min(9.))), _ => None }))
         .filter(|(n, _)| super::asks(p).any(|a| a == n)).collect();
     // What is built of stone and broken, or carved, and stands on this land; its stone is its first part's.
@@ -168,9 +284,14 @@ pub fn grow(r: &mut Recipe) {
         let items = own.place.take().map(|p| p.items).unwrap_or_default();
         (own.assets, items.into_iter().filter_map(|i| match i { Item::Strew(s) => Some(s), _ => None }).collect())
     };
-    let (mut made, mut said) = words(WORDS);
-    // Leaves under what throws some.
-    if trees.is_empty() { said.truncate(2) } else { said[2].near = trees }
+    let one = |text: &str| words(&format!("{ONE}{text}"));
+    let (mut made, mut said) = one(if wood { WOOD } else { WORDS });
+    if !wood && !trees.is_empty() {
+        let (a, mut s) = one(FALLEN);
+        s[0].near.clone_from(&trees);
+        made.extend(a);
+        said.extend(s);
+    }
     for (name, stone) in &ruins {
         let (a, mut s) = words(&FOOT.replace("NAME", name.trim_start_matches("SM_")).replace("STONE", stone));
         // The crumbs reach farther than the blocks, and the moss lies in the corner itself.
@@ -178,11 +299,35 @@ pub fn grow(r: &mut Recipe) {
         made.extend(a);
         said.extend(s);
     }
-    for s in &mut said {
-        s.per *= much;
+    let dry = said.len();
+    if marks.wet() {
+        let (a, mut s) = one(SHORE);
+        let wide = shore(&marks);
+        for (s, k) in s.iter_mut().zip([1., 1.5, 2.2]) { s.near = vec![("water".into(), wide * k)] }
+        made.extend(a);
+        said.extend(s);
+    }
+    // At the foot of all stones there are, the recipe's and these.
+    let mut stones: Vec<String> = super::asks(p).filter(|n| **n != p.land && stone(r, n).is_some()).cloned().collect();
+    stones.dedup();
+    stones.push("SM_NearStone3".into());
+    if marks.wet() { stones.push("SM_NearCobble".into()) }
+    let (a, mut s) = one(&FEET.replace("LAND", &of));
+    s[0].round.clone_from(&stones);
+    made.extend(a);
+    // Of what grows here already: tufts, thick, and small stones that rolled there.
+    let tufts = said[0].things.clone();
+    let foot = |things: Vec<(String, f64)>, per: f64, scale: [f64; 2], far: f64, seed: u32, sink: f64| Strew { things, per, round: stones.clone(), scale, far: Some([0., far]), thin: Some(far * 0.4), seed, sink, clump: 0.25, patch: Some(1.2), n: None, ..said[0].clone() };
+    let mut feet = vec![foot(tufts, 5., [0.45, 1.05], 70., 85, 0.), foot(vec![("SM_NearStone1".into(), 3.), ("SM_NearStone2".into(), 1.)], 1.6, [0.25, 0.9], 45., 86, 0.04)];
+    if wood { feet.push(foot(vec![("SM_NearFallen1".into(), 1.)], 1.4, [0.5, 0.9], 45., 87, 0.)) } else { feet.push(foot(vec![("SM_NearHerbs".into(), 1.), ("SM_NearFern".into(), 0.5)], 0.5, [0.4, 0.9], 45., 87, 0.)) }
+    said.extend(s);
+    said.extend(feet);
+    for (i, s) in said.iter_mut().enumerate() {
+        if s.n.is_none() { s.per *= much }
         s.span = span.clone();
         if !marks.paths.is_empty() { s.off.push(("path".into(), 0.2)) }
-        if marks.wet() { s.off.push(("water".into(), 0.1)) }
+        // On the shore its own stones lie, and into the water; the turf stops short of it.
+        if marks.wet() && i < dry { s.off.push(("water".into(), shore(&marks) * if i == 0 { 0.5 } else { 0.25 })) }
     }
     let used: Vec<&String> = said.iter().flat_map(|s| s.things.iter().map(|t| &t.0)).collect();
     for mut a in made {
@@ -191,6 +336,8 @@ pub fn grow(r: &mut Recipe) {
         a.parts.iter_mut().for_each(|p| p.span = span.clone());
         r.assets.push(a);
     }
-    if !r.covers.iter().any(|c| c.name == "NearStone") { crate::star_cover::plain(r, "NearStone", "river rock", span) }
+    for (name, like) in [("NearStone", "river rock"), ("NearTwig", "bark")] {
+        if !r.covers.iter().any(|c| c.name == name) { crate::star_cover::plain(r, name, like, span.clone()) }
+    }
     if let Some(p) = &mut r.place { p.items.extend(said.into_iter().map(Item::Strew)) }
 }

@@ -223,7 +223,7 @@ fn place_methods(builder: &mut MethodsBuilder) {
         let above = |name: &str, what: &str| -> anyhow::Result<Option<f64>> { b.get(name).map(|v| within(num(v, &b.what(name))?, 0., 1e5, &b, name, what)).transpose() };
         let s = store(eval)?;
         let t = Strew {
-            things, n: n.map(|n| n as u32), per: above("per_m2", "how many on a square metre")?.unwrap_or(0.), on: one_or_more(&b, "on", heap)?, slope, height: span(&b, "height", heap, "metres")?,
+            things, n: n.map(|n| n as u32), per: above("per_m2", "how many on a square metre")?.unwrap_or(0.), on: one_or_more(&b, "on", heap)?, round: Vec::new(), slope, height: span(&b, "height", heap, "metres")?,
             near: reaches(&b, "near", heap, 3.)?, off: reaches(&b, "off", heap, 1.)?, sight: one_or_more(&b, "sight", heap)?, clump: within(b.f64("clump", 0.)?, 0., 1., &b, "clump", "how much they stand in groups")?, patch: above("patch", "how wide a group is, in metres")?.filter(|p| *p > 0.),
             keep: above("keep", "metres between two")?, scale, tilt: within(b.f64("tilt", 0.)?, 0., 1., &b, "tilt", "how much each leans as the ground does")?, sink: within(b.f64("sink", 0.)?, -1e3, 1e3, &b, "sink", "metres into the ground")?,
             tumble: b.bool("tumble", false)?, tint: within(b.f64("tint", 0.15)?, 0., 1., &b, "tint", "how much one differs from the next")?, far, thin: above("thin", "metres from the eye")?.filter(|t| *t > 0.), seed: b.uint("seed", 1, 0)?, span: here(eval, &s.file),
@@ -265,7 +265,7 @@ pub fn places(builder: &mut GlobalsBuilder) {
         let span = here(eval, &s.file);
         let mut r = s.recipe.borrow_mut();
         if let Some(p) = &r.place { anyhow::bail!("the recipe has a place already, at {}: one recipe makes one", p.span) }
-        r.place = Some(Box::new(Place { land, eye, seen: None, sky: None, wild, rain: None, items: Vec::new(), span }));
+        r.place = Some(Box::new(Place { land, eye, seen: Vec::new(), sky: None, wild, rain: None, items: Vec::new(), span }));
         Ok(PlaceValue)
     }
 }

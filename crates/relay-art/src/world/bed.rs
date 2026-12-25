@@ -103,13 +103,15 @@ fn moss(s: &Plant, level: u8) -> Mesh {
     // Several humps run into one.
     let humps: Vec<(D3, f64)> = (0..5).map(|i| { let (a, r) = (d.from(0., TAU), if i == 0 { 0. } else { half * d.from(0.3, 0.62) }); ([a.cos() * r, a.sin() * r, 0.], half * if i == 0 { 0.72 } else { d.from(0.30, 0.48) }) }).collect();
     let high = |x: f64, y: f64| humps.iter().map(|(c, r)| { let q = ((x - c[0]).powi(2) + (y - c[1]).powi(2)) / (r * r); (1. - q).max(-0.4) * r / half }).fold(-1f64, f64::max);
+    // It thins out to nothing at its edge, as a skin does, and has one that goes down into what it grows on.
+    let rise = |x: f64, y: f64| s.high * high(x, y).max(0.).powf(0.85) * 1.05;
     // What it is all made of, under its shoots.
     let mut k = Skin { soft: true, ..Default::default() };
     let (seg, rows) = ([36, 24, 14, 8][level.min(3) as usize], [9, 6, 4, 2][level.min(3) as usize]);
     let rim: Vec<f64> = (0..seg).map(|j| { let (y, x) = (TAU * j as f64 / seg as f64).sin_cos(); (1..=60).map(|i| half * i as f64 / 60.).take_while(|r| high(x * r, y * r) > 0.).last().unwrap_or(half * 0.1) }).collect();
     let bumpy = |x: f64, y: f64| 1. + 0.10 * noise::smooth([(x / half * 9.) as f32, (y / half * 9.) as f32, 0.3], s.seed as u32, [0; 3]) as f64;
-    let mut rings: Vec<Vec<V3>> = (0..rows).map(|i| { let t = 1. - i as f64 / rows as f64; (0..seg).map(|j| { let (y, x) = (TAU * j as f64 / seg as f64).sin_cos(); let r = rim[j] * t; let (x, y) = (x * r, y * r); small([x, y, if i == 0 { -s.high * 0.1 } else { s.high * high(x, y).max(0.).sqrt() * 0.82 * bumpy(x, y) }]) }).collect() }).collect();
-    rings.push(vec![small([0., 0., s.high * high(0., 0.).max(0.).sqrt() * 0.82])]);
+    let mut rings: Vec<Vec<V3>> = (0..rows).map(|i| { let t = if i == 0 { 0.96 } else { 1. - (i - 1) as f64 / (rows - 1) as f64 }; (0..seg).map(|j| { let (y, x) = (TAU * j as f64 / seg as f64).sin_cos(); let r = rim[j] * t; let (x, y) = (x * r, y * r); small([x, y, if i == 0 { -s.high * 0.65 } else { rise(x, y) * bumpy(x, y) }]) }).collect() }).collect();
+    rings.push(vec![small([0., 0., rise(0., 0.)])]);
     let us: Vec<f32> = (0..=rows).map(|i| (half * i as f64 / rows as f64) as f32).collect();
     let vs: Vec<f32> = (0..=seg).map(|j| (TAU * half * j as f64 / seg as f64) as f32).collect();
     k.rings(&rings, &us, &vs, false);
@@ -127,7 +129,8 @@ fn moss(s: &Plant, level: u8) -> Mesh {
         let n = way([(high(x - e, y) - high(x + e, y)) * s.high, (high(x, y - e) - high(x, y + e)) * s.high, 2. * e]);
         let dir = way(plus(n, times([b[0] - 0.5, b[1] - 0.5, 0.2 * b[2]], 1.5)));
         let size = s.high * (0.13 + 0.12 * b[3]) * larger;
-        l.leaf([x, y, s.high * z.sqrt() * 0.82 - size * 0.25], dir, upright(dir), [size, size * 0.45], 0.2, false, n, [0., 0.05], b[2] as f32, true);
+        let size = size * (0.45 + 0.55 * z.min(0.4) / 0.4);
+        l.leaf([x, y, rise(x, y) - size * 0.3], dir, upright(dir), [size, size * 0.45], 0.2, false, n, [0., 0.05], b[2] as f32, true);
     }
     let mut out = k.mesh();
     out.append(&l.mesh());

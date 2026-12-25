@@ -52,11 +52,22 @@ pub enum Water {
     Of(Land),
     Falls(Falls),
     Terraces(Terraces),
+    /// What comes down a flight of steps.
+    Down(Down),
+}
+
+/// A stream over steps that go up along +y from x = 0: `size` how wide, long and high they are, `wide` how much of that is wet.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Down {
+    pub size: D3,
+    pub n: u32,
+    pub wide: f64,
+    pub seed: u64,
 }
 
 impl Water {
     pub fn mats(&self) -> &'static [&'static str] {
-        match self { Water::Of(l) if l.marks.streams.is_empty() => &["Water"], Water::Of(_) => &["Water", "Falls", "Stone"], Water::Falls(_) => &["Falls"], Water::Terraces(_) => &["Stone", "Water", "Falls"] }
+        match self { Water::Of(l) if l.marks.streams.is_empty() => &["Water"], Water::Down(_) => &["Water"], Water::Of(_) => &["Water", "Falls", "Stone"], Water::Falls(_) => &["Falls"], Water::Terraces(_) => &["Stone", "Water", "Falls"] }
     }
 
     /// The stuff one of its parts is of, where a recipe says nothing.
@@ -557,5 +568,67 @@ pub fn water(w: &Water, part: u8, level: u8) -> Result<Mesh, String> {
         Water::Of(l) => of_land(l, part, level),
         Water::Falls(f) => falls(f, level),
         Water::Terraces(t) => terraces(t, part, level),
+        Water::Down(d) => Ok(down(d, level)),
     }
+}
+
+/// Water over steps: a film on each tread, drawn thin over its nose, thrown clear of the riser, white where it lands and for a hand's
+/// breadth after. It does not cover all: threads run where a tread lies low, and stone stands out between them.
+fn down(d: &Down, level: u8) -> Mesh {
+    let [lx, ly, lz] = d.size.map(|x| x as f32);
+    let n = d.n.max(1) as usize;
+    let (rise, run) = (lz / n as f32, ly / n as f32);
+    let less = 1.8f32.powi(level.min(4) as i32);
+    let wide = d.wide as f32;
+    let across = ((wide / 0.035 / less) as usize).clamp(9, 260);
+    let seed = d.seed as u32 ^ 0xd0;
+    let wave = |x: f32, y: f32, k: u32| noise::smooth([x, y, 0.4], seed ^ k, [0; 3]);
+    // Thrown as far as it goes while it falls so far.
+    let clear = (0.75 * (2. * rise / 9.81).sqrt()).min(run * 0.45);
+    let (flat, fall) = (((run / 0.05 / less) as usize).clamp(3, 24), ((rise / 0.03 / less) as usize).clamp(3, 14));
+    let mut s = Sheet::default();
+    let mut rows = 0;
+    let mut gone = 0f32;
+    for i in (0..=n).rev() {
+        // From the back of a tread, or where the water lands on it, to its nose; the last stretch is the ground before the steps.
+        let top = rise * i as f32;
+        let (from, to) = (if i == n { ly } else { run * i as f32 - 0.018 - clear }, if i == 0 { -clear - 0.9f32.max(run) } else { run * (i - 1) as f32 - 0.018 });
+        for r in 0..=flat {
+            let u = r as f32 / flat as f32;
+            let y = from + (to - from) * u;
+            let since = (from - y).max(0.);
+            for j in 0..across {
+                let e = 2. * j as f32 / (across - 1) as f32 - 1.;
+                let x = lx / 2. + e * wide / 2. + 0.05 * wide * wave(y * 1.3, e.signum() * 7., 1) * e.abs();
+                // Its threads keep their way from step to step, and wander a little.
+                let thread = wave(x * 5.5 + 0.25 * wave(y * 2.1, x, 2), y * 0.9, 3) + 0.5 * wave(x * 15., y * 2.2, 4);
+                let thick = 0.016 + 0.020 * thread - 0.045 * smoothstep(0.80, 1., e.abs()) - if i == 0 { 0.05 * smoothstep(0.35, 1., u) } else { 0. };
+                let foam = if i == n { 0. } else { (-since / 0.10).exp() * (0.75 + 0.5 * wave(x * 24., y * 24., 5)) };
+                let nose = if i == 0 { 0. } else { smoothstep(0.82, 1., u) };
+                let z = top + thick + 0.012 * foam * (0.6 + wave(x * 31., y * 31., 6)) - 0.006 * nose;
+                s.put([x, y, z], [x, gone + since], (foam * 0.95).max(0.12 * nose), 0.30 + 0.30 * nose + 0.25 * foam);
+            }
+            rows += 1;
+        }
+        gone += from - to;
+        if i == 0 { break }
+        for r in 1..fall {
+            let u = r as f32 / fall as f32;
+            for j in 0..across {
+                let e = 2. * j as f32 / (across - 1) as f32 - 1.;
+                let lip = lx / 2. + e * wide / 2. + 0.05 * wide * wave(to * 1.3, e.signum() * 7., 1) * e.abs();
+                let thread = wave(lip * 5.5 + 0.25 * wave(to * 2.1, lip, 2), to * 0.9, 3) + 0.5 * wave(lip * 15., to * 2.2, 4);
+                // Where there is little it clings to the stone; where there is much it is thrown.
+                let much = smoothstep(-0.55, 0.35, thread);
+                let y = to - clear * u.sqrt() * (0.25 + 0.75 * much + 0.25 * much * (u - u * u));
+                let y = y + (to - clear - y) * smoothstep(0.7, 1., u);
+                let streak = 0.5 + 0.5 * wave(lip * 38., gone + u * rise * 3., 7);
+                s.put([lip, y, top - rise * u + 0.010 * (1. - u)], [lip, gone + rise * u], (0.18 + 0.75 * u * streak) * (0.4 + 0.6 * much), 0.6 + 0.4 * u);
+            }
+            rows += 1;
+        }
+        gone += rise;
+    }
+    s.rows(0, rows, across);
+    s.mesh()
 }

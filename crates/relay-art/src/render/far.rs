@@ -114,8 +114,8 @@ impl Mist {
         let mut sum = 0.;
         for (c, r, much) in &self.spray {
             let d = sub(p, *c);
-            // It rises: higher than it goes down, and thinner there.
-            let e = [d[0], d[1], if d[2] > 0. { d[2] * 0.8 } else { d[2] * 1.6 }];
+            // Spray rises: higher than it goes down, and thinner there. A bank of mist as wide as a field lies on it.
+            let e = [d[0], d[1], d[2] * if d[2] > 0. { 0.8 + 3.2 * crate::sculpt::grid::smoothstep(8., 60., *r) } else { 1.6 }];
             let q = dot(e, e) / (r * r);
             if q >= 1. { continue }
             let k = 3.4 / r;
@@ -143,6 +143,14 @@ impl Mist {
         let edge = (self.ask.mist * 0.22).max(0.5);
         let level = crate::sculpt::grid::smoothstep(edge, -edge, up - top);
         let thick = soft + (level - soft) * self.ask.flat;
+        // Over it hang sheets of it, one above another, torn and thin: cold air lies in layers.
+        let l = self.stir.at([q[0] * 0.55 + 9.3, q[1] * 0.55, 2.7]);
+        let mut sheets = 0.;
+        for (j, high) in [1.8f32, 3.1, 4.6].into_iter().enumerate() {
+            let t = (up / self.ask.mist - high - 0.45 * l[(j + 1) % 3] - 0.10 * b[j]) / (0.10 + 0.03 * high);
+            sheets += (-t * t).exp() * crate::sculpt::grid::smoothstep(-0.10, 0.45, l[j] + 0.30 * a[j]);
+        }
+        let thick = thick + sheets * 0.8 * self.ask.uneven * (1. - self.ask.flat);
         // Two thirds are hidden in as far as one sees.
         thick * (1. + self.ask.uneven * (1. - self.ask.flat * 0.6) * (b[1] * 0.8 + c[0] * 0.4)).max(0.05) / self.ask.thick
     }
@@ -164,6 +172,8 @@ impl Far {
             let [edge, blue] = skies[c];
             // Mist throws most of what comes on ahead, and is seen by light from every side besides.
             let ahead = 0.55 * hg(0.72, cos) + 0.45 * hg(0.0, cos);
+            // What comes into the shade of a hill has been thrown about before: it has no way it goes, and none of the glow round the sun.
+            let round = hg(0.0, cos);
             let (mut a, mut b) = (Vec::with_capacity(n[2] + 1), Vec::with_capacity(n[2] + 1));
             let (mut la, mut ta, mut lb, mut tb) = ([0f32; 3], [1f32; 3], [0f32; 3], 1f32);
             a.push([0., 0., 0., 1.]);
@@ -199,9 +209,9 @@ impl Far {
                 let m = mist.at(p);
                 let deep = 1. - (-t * clean).exp();
                 // Near by it is blue, far off it is the sky's own edge.
-                let some: V3 = std::array::from_fn(|k| (blue[k] * (1. - deep) + edge[k] * deep) * (0.42 + 0.58 * sun) * (0.25 + 0.75 * sky));
+                let some: V3 = std::array::from_fn(|k| (blue[k] * (1. - deep * lit) + edge[k] * deep * lit) * (0.42 + 0.58 * sun) * (0.25 + 0.75 * sky));
                 // Under leaves it has what comes through them and off the ground.
-                let whole: V3 = std::array::from_fn(|k| (w.sun[k] * (sun * ahead * 0.92 + (1. - sky) * 0.012 * LEAF[k]) + w.shade[k] * (0.86 * sky + 0.17 * (1. - sky) * LEAF[k])) * tint[k]);
+                let whole: V3 = std::array::from_fn(|k| (w.sun[k] * ((lit * ahead + (sun - lit) * round) * 0.92 + (1. - sky) * 0.012 * LEAF[k]) + w.shade[k] * (0.86 * sky + 0.17 * (1. - sky) * LEAF[k])) * tint[k]);
                 const BY: V3 = [0.78, 1., 1.42];
                 for k in 0..3 {
                     let e = c0 * BY[k] + m;
