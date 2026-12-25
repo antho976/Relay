@@ -29,10 +29,14 @@ pub fn unfold(at: &[V3], tris: &[[u32; 3]], on: impl Fn(usize) -> bool, by: &mut
         bad.iter().for_each(|t| tris[*t].iter().for_each(|v| held[*v as usize] = true));
         let mut give = held.clone();
         for _ in 0..2 + i / 15 { give = (0..at.len()).map(|v| give[v] || beside[v].iter().any(|b| give[*b as usize])).collect() }
-        let was = by.to_vec();
-        for v in (0..at.len()).filter(|v| give[*v] && !beside[*v].is_empty()) {
-            let mean = mul(beside[v].iter().fold([0.; 3], |s, b| add(s, was[*b as usize])), 1. / beside[v].len() as f32);
-            by[v] = add(mul(was[v], 0.4), mul(mean, 0.6));
+        let give: Vec<usize> = (0..at.len()).filter(|v| give[*v] && !beside[*v].is_empty()).collect();
+        // A deep fold, under an ogre's chin, takes many times what a man's neck does.
+        for _ in 0..1 + i / 6 {
+            let was = by.to_vec();
+            for &v in &give {
+                let mean = mul(beside[v].iter().fold([0.; 3], |s, b| add(s, was[*b as usize])), 1. / beside[v].len() as f32);
+                by[v] = add(mul(was[v], 0.4), mul(mean, 0.6));
+            }
         }
         bad = over(by);
         if bad.is_empty() { return }
