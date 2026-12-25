@@ -856,6 +856,9 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
                 let [skin_n, worn_n] = sewn_on.as_ref().expect("a garment that hides");
                 cover::under(skin_n, &tree, &sewn.edges, &|_| Some(1.)).into_iter().for_each(|t| covered[t] |= !kept(&f.mesh, t));
                 cover::under(worn_n, &tree, &sewn.edges, &|t| (part[t] < k && !on_top(part[t] as usize, k as usize)).then(|| turned(t))).into_iter().for_each(|t| covered[at + t] |= !kept(&m, t));
+                // In an armpit two layers have no room and the inner one is squeezed out between sleeve and side: that is cloth nobody has seen come out of a coat.
+                let outer: Vec<[V3; 3]> = m.tris().enumerate().filter(|(t, _)| part[*t] == k && !sides[*t]).map(|(_, v)| v.map(|v| m.positions[v as usize])).collect();
+                cover::out(&m, &relay_mesh::bvh::Bvh::new(outer), &sewn.edges, &|t| part[t] < k && worn[part[t] as usize].is_some() && !on_top(part[t] as usize, k as usize)).into_iter().for_each(|t| covered[at + t] |= !kept(&m, t));
             }
         }
         // What a closed solid holds, the head in a helmet: skin and clothes, not what is laid on it.

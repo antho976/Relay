@@ -41,7 +41,7 @@ fn one(s: &Sheet, line: &[V3], w: f32, t: f32, off: f32) -> Result<Mesh, String>
         // The notch slants down from the neck, and the rows under it even out.
         let slant = 0.62 * (1. - x / 0.4).max(0.).powi(2);
         let way = unit(add(inward, mul(down(i), slant)));
-        let wide = w * (1. - x.powf(1.6)).max(0.05);
+        let wide = w * (1. - x.powf(1.6)).max(0.012);
         let half = out(edge[i]).map_or(t / 2., |o| o.1);
         // Full where it turns at the neck, flat at the button.
         let r = (half + t / 2. + 0.0006) / 2. + 0.0028 * (1. - x);

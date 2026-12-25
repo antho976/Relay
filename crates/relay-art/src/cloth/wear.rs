@@ -48,6 +48,9 @@ pub const KINDS: &[Kind] = &[
     Kind { name: "skirt", leg: 0.45, skirt: Some(0.35), wide: 1.05, long: 1., low: true, fit: None, ..TOP },
     Kind { name: "kilt", fabric: "leather", leg: 0.42, ease: 0.012, skirt: Some(0.2), wide: 1.05, long: 1., low: true, fit: None, ..TOP },
     Kind { name: "cowl", fabric: "wool", sleeve: 0.45, ease: 0.02, wide: 1.06, long: 1.02, over: true, fit: None, ..TOP },
+    // `skirt` of these two is how much more cloth there is in them than the way round.
+    Kind { name: "apron", fabric: "linen", leg: 0.42, ease: 0.001, wide: 1., long: 1., skirt: Some(0.3), sleeve: 0.2, fit: None, ..TOP },
+    Kind { name: "shawl", fabric: "wool", leg: 0.5, ease: 0.003, wide: 1., long: 1., skirt: Some(0.2), sleeve: 0.9, fit: None, ..TOP },
 ];
 
 /// The edges a garment may have; `front` where it is open.
@@ -1340,9 +1343,14 @@ impl Shell {
         // Drawn aside, less the further from the edge.
         let far = wide * 2.5 + 0.02;
         let side: Vec<f64> = { let mut s = vec![0.; self.at.len()]; self.tris.iter().zip(piece).filter(|(_, p)| of.contains(p)).for_each(|(t, p)| t.iter().for_each(|v| s[*v as usize] = if *p == of[1] { 1. } else { -1. })); s };
-        for (p, s) in self.at.iter_mut().zip(side) {
-            p[0] += s * wide / 2. * (1. - (p[0] - middle[0]).abs() / far).max(0.);
-        }
+        // And not at all where it is sewn to a sleeve or the back: it would be drawn over them.
+        let mut sewn = vec![[false; 2]; self.at.len()];
+        self.tris.iter().zip(piece).for_each(|(t, p)| t.iter().for_each(|v| sewn[*v as usize][usize::from(of.contains(p))] = true));
+        let sewn: Vec<V> = self.at.iter().zip(&sewn).filter(|(_, s)| **s == [true; 2]).map(|x| *x.0).collect();
+        self.at.par_iter_mut().zip(side).with_min_len(64).filter(|(_, s)| *s != 0.).for_each(|(p, s)| {
+            let (d, off) = ((p[0] - middle[0]).abs(), sewn.iter().map(|q| len(sub(*q, *p))).fold(f64::MAX, f64::min));
+            p[0] += s * wide / 2. * (1. - d / far).max(0.).min(off / (off + d).max(1e-9) * 1.2);
+        });
     }
 
     fn edges(&self) -> Vec<(&'static str, Vec<u32>, bool)> { borders(&self.tris, &self.rim) }
