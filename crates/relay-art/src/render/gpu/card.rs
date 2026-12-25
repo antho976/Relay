@@ -182,20 +182,51 @@ impl Drop for Hold {
     }
 }
 
+/// Whether there is a card to close at the end of the program.
+static USED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// Has the card closed before the program ends. The driver goes on with new shaders in threads of its own, and what one of
-/// them works with was taken from under it when a program ended soon after: it fell with all its work done. Asked for anew
-/// each time shaders were made, for what is asked for last is done first: the driver loads its compiler only when it needs
-/// one, and that would end before a card closed for shaders made earlier.
+/// them works with was taken from under it when a program ended soon after: it fell with all its work done.
+///
+/// What is asked for last is done first at an end, and the driver's compiler asks for things of its own whenever it comes to
+/// them, so to ask after all others is no use: [`FIRST`] comes before them all. This one is for an end by another thread than
+/// the main one, asked for anew each time shaders were made, which is mostly late enough.
 pub(super) fn close_at_end() {
     extern "C" {
         fn atexit(f: extern "C" fn()) -> i32;
     }
-    extern "C" fn close() {
-        // By another thread: what this one had of its own is gone by now.
-        let _ = std::panic::catch_unwind(|| std::thread::Builder::new().name("gpu-close".into()).spawn(crate::jobs::wind_up).map(|t| t.join()));
-    }
+    USED.store(true, std::sync::atomic::Ordering::SeqCst);
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    std::hint::black_box(&FIRST);
     unsafe { atexit(close) };
 }
+
+extern "C" fn close() {
+    if !USED.load(std::sync::atomic::Ordering::SeqCst) { return }
+    // By another thread: what this one had of its own is gone by now.
+    let _ = std::panic::catch_unwind(|| std::thread::Builder::new().name("gpu-close".into()).spawn(crate::jobs::wind_up).map(|t| t.join()));
+}
+
+/// Asked for by the main thread before `main`, as something of its own that wants to be closed: the C library sees to those of
+/// the thread that ends the program before it does anything else of the end (`exit`, "First, call the TLS destructors").
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+#[used]
+#[link_section = ".init_array"]
+static FIRST: extern "C" fn() = {
+    use std::ffi::c_void;
+    extern "C" {
+        fn __cxa_thread_atexit_impl(f: extern "C" fn(*mut c_void), of: *mut c_void, by: *mut c_void) -> i32;
+    }
+    extern "C" fn closes(_: *mut c_void) {
+        close();
+    }
+    extern "C" fn ask() {
+        // SAFETY: `closes` takes nothing. The last says whose code it is, by any place in it, so that it is not unloaded before; without
+        // one the library takes whose the last one was, and there was none yet.
+        unsafe { __cxa_thread_atexit_impl(closes, std::ptr::null_mut(), closes as *mut c_void) };
+    }
+    ask
+};
 
 /// One thread looks after the card's memory while there is any to look after.
 fn sweep() {
@@ -432,6 +463,27 @@ fn memory(adapter: &wgpu::Adapter) -> Option<(u64, u64)> {
 #[cfg(test)]
 mod tests {
     use super::Held;
+
+    /// The driver's compiler asks for things to be done at the end from threads of its own, whenever it comes to them: the card
+    /// is closed before any of that, though it was asked for first.
+    #[test]
+    fn the_card_is_closed_before_whatever_else_the_end_of_a_program_does() {
+        extern "C" {
+            fn atexit(f: extern "C" fn()) -> i32;
+        }
+        extern "C" fn later() {
+            println!("the card was {}", if crate::jobs::over() { "closed" } else { "open" });
+        }
+        const ME: &str = "render::gpu::card::tests::the_card_is_closed_before_whatever_else_the_end_of_a_program_does";
+        if std::env::var_os("RELAY_ART_ENDS").is_some() {
+            super::close_at_end();
+            unsafe { atexit(later) };
+            return;
+        }
+        let ends = std::process::Command::new(std::env::current_exe().unwrap()).args(["--exact", ME, "--nocapture"]).env("RELAY_ART_ENDS", "1").output().unwrap();
+        let said = String::from_utf8_lossy(&ends.stdout);
+        assert!(ends.status.success() && said.contains("the card was closed"), "{said}");
+    }
 
     #[test]
     fn a_piece_that_holds_the_card_makes_the_next_smaller_and_one_that_ever_does_ends_it() {
