@@ -8,7 +8,7 @@
 # looks the same in a cave and at noon.
 
 FX = "/Game/Relay/"
-FX_WIRED = "10"  # raised when how the nodes below are put together changes; the code in them is counted by itself
+FX_WIRED = "11"  # raised when how the nodes below are put together changes; the code in them is counted by itself
 
 # Before the code of each: colours by heat, as fx/glow.rs `heat`; a way folded onto a square, as fx/noise.rs `Skin`.
 FX_WORDS = """struct FFx {
@@ -376,7 +376,7 @@ float crust = X.S(-0.1, 0.35, fine.r + 0.3 * fine.g), own = X.S(0, 0.5, mid_.w) 
 float glow = saturate((crack * (0.65 + 0.35 * breath.r) + own * 0.8) * (0.25 + 0.85 * lit)), uneven = 0.5 + 0.5 * broad.y;
 float rho = length(q.xy) + 0.2 * (uneven - 0.5), up = q.z;
 float char_ = X.S(0.6, 0.36, rho) * X.S(1.75, 1.0, up + 0.5 * (uneven - 0.5)), soot = X.S(1, 0.725, rho) * X.S(0.85, 0.2, up + 0.6 * (uneven - 0.5)) * min(0.75 + 0.4 * uneven, 1);
-return float4(glow * char_ * X.S(0.575, 0.2, rho) * X.S(0.6, 0.08, up), char_, soot, X.S(-0.1, 0.55, 0.8 * fine.r - 0.6 * lit + 0.55) * (1 - min(crack, 1)));"""
+return float4(glow * char_ * X.S(0.575, 0.2, rho) * X.S(0.6, 0.08, up), char_, soot, X.S(-0.1, 0.55, 0.8 * fine.r - 0.6 * lit + 0.55) * (1 - min(crack, 1)) * X.S(0.6, 0.12, up));"""
 FX_COALS_GLOW = """float3 M = Paint.rgb, deep = M * M * float3(1, 0.7, 0.5), white = lerp(M, 1, 0.45) * max(M.r, max(M.g, M.b)); float h = 0.3 + 0.62 * Coals.x;
 return (h < 0.5 ? lerp(deep, M, h * 2) : lerp(M, white, h * 2 - 1)) * 6 * Coals.x * Coals.x;"""
 
