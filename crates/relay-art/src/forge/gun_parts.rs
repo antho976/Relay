@@ -153,8 +153,8 @@ impl Bench {
             };
             let mut t: Vec<Shape> = [1., -1.].iter().flat_map(|s| [line(0.36, 1.9, *s), line(-0.30, 1.9, *s)]).collect();
             // A moulded one has ribs to pull it by between them, low down.
-            if mat == "Polymer" { for i in 0..5 {
-                let (at, k) = ((n - 1) as f64 * (0.50 + 0.092 * i as f64), 0.);
+            if mat == "Polymer" { for i in 0..4 {
+                let (at, k) = ((n - 1) as f64 * (0.52 + 0.11 * i as f64), 0.);
                 let (a, f) = (rings[at as usize], at.fract());
                 let b = rings[(at as usize + 1).min(n - 1)];
                 let mid = |p: f64, q: f64| p + (q - p) * f;

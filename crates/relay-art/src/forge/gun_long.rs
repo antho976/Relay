@@ -83,7 +83,7 @@ impl Bench {
                 // A tube with a stock that slides on it.
                 let tube = self.turned(&[[0., x - long * 0.62], [13., x - long * 0.62], [14.4, x - long * 0.62 + 2.], [14.4, x - 10.], [17.2, x - 9.], [17.2, x - 1.], [14., x + 1.], [0., x + 1.]], [0., 0., z], To::Ahead);
                 self.rubbed("gun", "Steel", 0.4, tube);
-                let nut: Vec<Shape> = (0..6).map(|i| swung(self.block([x - 12., -2.4, z + 15.4], [x - 4., 2.4, z + 20.], 0.), [0., 0., z], 0, i as f64 * 60.)).collect();
+                let nut: Vec<Shape> = (0..4).map(|i| swung(self.block([x - 12., -2.4, z + 15.4], [x - 4., 2.4, z + 20.], 0.), [0., 0., z], 0, 45. + i as f64 * 90.)).collect();
                 let ring_ = cut(self.turned(&[[13., x - 9.6], [18.6, x - 9.6], [18.6, x - 2.4], [13., x - 2.4], [13., x - 9.6]], [0., 0., z], To::Ahead), nut);
                 self.add("gun", "Steel", ring_);
                 let a = x - long * 0.26;
@@ -97,8 +97,8 @@ impl Bench {
                     tools.push(self.mill(&[[a + 4., z - 19., 0.], [e - 4., z - 25., 0.], [e - 4., z - 140., 0.], [a + 4., z - 140., 0.]], &[], y(5.6), 0.));
                     tools.push(self.plain().mill(&[[a - 12., z + 8., 4.], [e + 46., z + 8., 4.], [e + 46., z - 6., 4.], [a - 12., z - 6., 4.]], &[], y(1.8), 0.));
                     // Ribs where a cheek and a shoulder have it, and a hole for a strap's pin.
-                    for i in 0..5 { let x = e + 12. + i as f64 * 6.; tools.push(self.mill(&[[x, z + 6.4, 0.], [x + 2.4, z + 6.4, 0.], [x + 2.4, z - 4.4, 0.], [x, z - 4.4, 0.]], &[], y(2.8), 0.)) }
-                    for i in 0..6 { let v = z - 38. - i as f64 * 9.; tools.push(self.mill(&[[e + 6., v, 0.], [e + 20., v, 0.], [e + 20., v - 2.6, 0.], [e + 6., v - 2.6, 0.]], &[], y(7.), 0.)) }
+                    for i in 0..4 { let x = e + 12. + i as f64 * 7.; tools.push(self.mill(&[[x, z + 6.4, 0.], [x + 2.4, z + 6.4, 0.], [x + 2.4, z - 4.4, 0.], [x, z - 4.4, 0.]], &[], y(2.8), 0.)) }
+                    for i in 0..4 { let v = z - 44. - i as f64 * 10.; tools.push(self.mill(&[[e + 6., v, 0.], [e + 20., v, 0.], [e + 20., v - 2.6, 0.], [e + 6., v - 2.6, 0.]], &[], y(7.), 0.)) }
                     tools.push(self.turned_by(&[[0., 0.], [4.6, 0.], [4.6, 20.], [0., 20.]], [e + 60., s * 12.6, z + 1.], if s > 0. { To::Left } else { To::Right }, if self.fine.seg > 1 { 32 } else { 14 }));
                     tools.push(self.flat(&[[e + 60., s * 20., 0.], [a + 4., s * 15.4, 0.], [a + 4., s * 40., 0.], [e + 60., s * 40., 0.]], &[], [z - 60., z + 60.], 0.));
                 }
@@ -121,8 +121,8 @@ impl Bench {
     /// Rubber for the shoulder, grooved.
     fn pad(&mut self, x: f64, low: f64, high: f64, half: f64) {
         let pad = self.plain().drawn(&rect(-half, low, half, high, half * 0.42), &[], [x - 13., x + 0.6], 3.);
-        let n = ((high - low - 16.) / 12.).floor() as usize;
-        let cuts = (0..n).map(|i| self.block([x - 20., -60., low + 10. + i as f64 * 12.], [x - 10.6, 60., low + 15. + i as f64 * 12.], 0.)).collect();
+        let n = ((high - low - 16.) / 17.).floor() as usize;
+        let cuts = (0..n).map(|i| self.block([x - 20., -60., low + 12. + i as f64 * 17.], [x - 10.6, 60., low + 18. + i as f64 * 17.], 0.)).collect();
         self.rubbed("gun", "Rubber", 0.5, cut(pad, cuts));
     }
 
@@ -155,8 +155,8 @@ impl Bench {
             e
         } else {
             let e = x + 44.;
-            let body = self.turned(&[[0., x], [r * 0.9, x], [r * 1.06, x + 1.4], [r * 1.06, x + 7.], [r, x + 8.], [r, e - 1.6], [r - 1.4, e], [bore + 1.6, e], [bore + 0.8, e - 1.2], [bore + 0.8, x + 6.], [0., x + 6.]], at, To::Ahead);
-            let t = (0..5).map(|i| swung(self.plain().flat(&[[x + 15.1, -1.5, 0.], [e - 7.1, -1.5, 0.], [e - 6.1, -0.6, 0.], [e - 6.1, 0.6, 0.], [e - 7.1, 1.5, 0.], [x + 15.1, 1.5, 0.], [x + 14.1, 0.6, 0.], [x + 14.1, -0.6, 0.]], &[], [z + bore * 0.4, z + r + 4.], 0.), at, 0, i as f64 * 60. - 120.)).collect();
+            let body = self.plain().turned(&[[0., x], [r * 0.9, x], [r * 1.06, x + 1.4], [r * 1.06, x + 7.], [r, x + 8.], [r, e - 1.6], [r - 1.4, e], [bore + 1.6, e], [bore + 0.8, e - 1.2], [bore + 0.8, x + 6.], [0., x + 6.]], at, To::Ahead);
+            let t = (0..5).map(|i| swung(self.plain().flat(&[[x + 15.4, -1.5, 0.], [e - 7.4, -1.5, 0.], [e - 6., 0., 0.], [e - 7.4, 1.5, 0.], [x + 15.4, 1.5, 0.], [x + 14., 0., 0.]], &[], [z + bore * 0.4, z + r + 4.], 0.), at, 0, i as f64 * 60. - 120.)).collect();
             self.rubbed(bone, "Barrel", 0.4, cut(body, t));
             e
         }
@@ -194,7 +194,7 @@ pub fn rifle(g: &Gun, b: &mut Bench) -> Mounts {
     // ---- the bolt, seen through the port, with its handle on the left
     b.joint("bolt", "gun", [130., 0., 0.]);
     let bolt = b.plain().turned(&[[0., 98.], [11.6, 98.], [12.4, 99.], [12.4, 164.], [0., 164.]], [0., 0., 1.], To::Ahead);
-    let bolt = cut(bolt, vec![b.block([112., -14., 9.5], [150., 14., 20.], 0.), b.turned(&[[0., 140.], [3.2, 140.], [3.2, 156.], [0., 156.]], [0., -12.6, 2.], To::Ahead), b.turned_by(&[[12.7, 104.], [11.6, 104.8], [11.6, 107.2], [12.7, 108.], [20., 108.], [20., 104.], [12.7, 104.]], [0., 0., 1.], To::Ahead, 20)]);
+    let bolt = cut(bolt, vec![b.block([112., -14., 9.5], [150., 14., 20.], 0.), b.turned_by(&[[0., 140.], [3.2, 140.], [3.2, 156.], [0., 156.]], [0., -12.6, 2.], To::Ahead, 8), b.turned_by(&[[12.7, 104.], [11.6, 104.8], [11.6, 107.2], [12.7, 108.], [20., 108.], [20., 104.], [12.7, 104.]], [0., 0., 1.], To::Ahead, 20)]);
     b.rubbed("bolt", "Barrel", 0.6, bolt);
     let knob = b.turned(&[[0., 0.], [3., 0.], [3., 14.], [6.6, 15.], [7., 17.], [5.8, 21.], [7., 25.], [7., 30.], [5.6, 32.], [0., 32.]], [168., 6., 5.], To::Left);
     b.rubbed("bolt", "Gear", 0.8, knob);
@@ -207,7 +207,7 @@ pub fn rifle(g: &Gun, b: &mut Bench) -> Mounts {
         let y = |d: f64| if s > 0. { [13.4 - d, 30.] } else { [-30., -13.4 + d] };
         // One long shield let into each side; grooves up the front edge for a hand.
         t.push(b.mill(&[[122., -30.6, 4.], [160., -28.2, 4.], [156.6, -53.4, 4.], [119.6, -56.2, 4.]], &[], y(1.2), 0.));
-        for i in 0..6 { let z = -28. - i as f64 * 4.8; t.push(b.mill(&[[166.4, z, 0.], [190., z + 1.6, 0.], [190., z - 0.8, 0.], [166.4, z - 2.4, 0.]], &[], y(1.1), 0.)) }
+        for i in 0..5 { let z = -28.6 - i as f64 * 5.6; t.push(b.mill(&[[166.4, z, 0.], [190., z + 1.6, 0.], [190., z - 0.8, 0.], [166.4, z - 2.4, 0.]], &[], y(1.1), 0.)) }
         // The mouth is drafted out a little all round.
         t.push(b.drawn(&[[s * 13.5, -70., 0.], [s * 30., -70., 0.], [s * 30., -57., 0.]], &[], [100., 190.], 0.));
     }
@@ -257,7 +257,7 @@ pub fn rifle(g: &Gun, b: &mut Bench) -> Mounts {
             t.push(b.plain().mill(&rect(x, -8., x + step - 9., 1.4, 4.7), &[], [-50., 50.], 0.));
             let e = x + step - 9.;
             // Seldom seen, so its ends are plain slants.
-            t.push(b.flat(&[[x + 3., -4.6, 0.], [e - 3., -4.6, 0.], [e, -1.8, 0.], [e, 1.8, 0.], [e - 3., 4.6, 0.], [x + 3., 4.6, 0.], [x, 1.8, 0.], [x, -1.8, 0.]], &[], [-60., -8.], 0.));
+            t.push(b.flat(&[[x + 4., -4.6, 0.], [e - 4., -4.6, 0.], [e, 0., 0.], [e - 4., 4.6, 0.], [x + 4., 4.6, 0.], [x, 0., 0.]], &[], [-60., -8.], 0.));
         }
         // Its nose cut back below.
         t.push(b.mill(&[[fore - 14., -24., 0.], [fore + 3., -24., 0.], [fore + 3., -6., 0.]], &[], [-50., 50.], 0.));
@@ -291,7 +291,7 @@ pub fn rifle(g: &Gun, b: &mut Bench) -> Mounts {
     }
     // ---- the magazine
     let long = if g.has("longmag") { 235. } else { 138. };
-    let n = if b.fine.seg > 1 { 11 } else { 7 };
+    let n = if b.fine.seg > 1 { 11 } else { 6 };
     let rings: Vec<Ring> = (0..=n).map(|i| path(4. + (long - 4.) * i as f64 / n as f64)).collect();
     b.magazine("gun", &rings, [4.9, 52.], [8., 2.4, 2.], if wood { "Steel" } else { "Polymer" }, true);
     let back = b.stock(g, 1., -1., 15., 258., 0.62);
@@ -305,7 +305,7 @@ pub fn rifle(g: &Gun, b: &mut Bench) -> Mounts {
     b.bump([fore, -11., -12.], [e, 11., 16.], 0.);
     b.bump([112., -12., -128.], [168., 12., -32.], 12.);
     b.bump([2., -14., -122.], [44., 14., -30.], -21.);
-    if g.stock != "none" { b.bump([-245., -18., -96.], [0., 18., 20.], 0.) }
+    if g.stock != "none" { b.bump([-265., -18., -116.], [0., 18., 20.], 0.) }
     Mounts { hold, sight: Some(("gun", [[8., 180.], [RAIL + 6.6, 0.]])), muzzle: ("gun", [l, 0.], 8.4), under: Some(("gun", [fore - 74., if wood { -24. } else { -21. }])), side: Some(("gun", [fore - 66., if wood { 18. } else { 18.6 }, -2.])), sling: Some([[fore - 14., 0., -22.], back]) }
 }
 
@@ -425,7 +425,7 @@ pub fn shotgun(g: &Gun, b: &mut Bench) -> Mounts {
     b.bump([-64., -25., -38.], [36., 25., 16.], 0.);
     b.bump([30., -25., -28.], [end, 25., 14.], 0.);
     b.bump([end, -24., -12.], [l, 24., 14.], 0.);
-    if g.stock != "none" { b.bump([-392., -20., -92.], [-64., 20., 4.], -5.) }
+    if g.stock != "none" { b.bump([-430., -20., -112.], [-64., 20., 4.], -6.) }
     Mounts { hold, sight: Some(("barrel", [[24., 110.], [13.2, 0.]])), muzzle: ("barrel", [l, 0.], 11.), under: None, side: None, sling: Some([[end + 60., 0., -11.], back]) }
 }
 
@@ -482,9 +482,9 @@ pub fn smg(g: &Gun, b: &mut Bench) -> Mounts {
     // ---- a jacket with holes round the barrel, a stop for the hand under it
     b.barrel("gun", &Barrel { from: 190., to: l, r: 7.2, bore: 4.6, y: 0., z: 0. }, if g.barrel == "heavy" { "heavy" } else { &g.barrel });
     let jacket = b.turned(&[[11., 195.], [14.6, 195.], [14.6, fore - 1.4], [13.4, fore], [9.6, fore], [9.6, fore - 5.], [11., fore - 5.], [11., 195.]], [0.; 3], To::Ahead);
-    let n = ((fore - 212.) / 16.).floor().max(1.) as usize;
+    let n = ((fore - 212.) / 20.).floor().max(1.) as usize;
     let mut t = Vec::new();
-    for i in 0..n { let x = 210. + (fore - 222.) * (i as f64 + 0.5) / n as f64; for a in 0..4 { t.push(swung(b.turned_by(&[[0., 0.], [4.6, 0.], [4.6, 30.], [0., 30.]], [x + if a % 2 == 1 { 5. } else { 0. }, 0., 0.], To::Up, 18), [0.; 3], 0, a as f64 * 45. - 67.5)) } }
+    for i in 0..n { let x = 210. + (fore - 222.) * (i as f64 + 0.5) / n as f64; for a in 0..4 { t.push(swung(b.turned_by(&[[0., 0.], [4.6, 0.], [4.6, 30.], [0., 30.]], [x + if a % 2 == 1 { 6. } else { 0. }, 0., 0.], To::Up, 14), [0.; 3], 0, a as f64 * 45. - 67.5)) } }
     b.rubbed("gun", "Steel", 0.5, cut(jacket, t));
     let nut = b.turned(&[[11.2, 194.], [18., 194.], [18.4, 195.], [18.4, 203.], [17.4, 204.], [11.2, 204.], [11.2, 194.]], [0.; 3], To::Ahead);
     let nut = cut(nut, (0..12).map(|i| swung(b.block([197., -1.6, 17.], [201.5, 1.6, 22.], 0.), [0.; 3], 0, 30. * i as f64)).collect());
@@ -492,9 +492,9 @@ pub fn smg(g: &Gun, b: &mut Bench) -> Mounts {
     // A moulded guard for the other hand: flat sides with ribs up them, and a stop at its front that keeps it off the mouth.
     let (x0, x1) = (192., fore - 9.);
     let guard = b.drawn(&[[-12.6, -9., 0.], [12.6, -9., 0.], [15.6, -15., 3.], [14.6, -30., 5.], [9., -35.4, 5.], [-9., -35.4, 5.], [-14.6, -30., 5.], [-15.6, -15., 3.]], &[], [x0, x1 - 8.], 1.4);
-    let n = ((x1 - x0 - 34.) / 8.4) as usize;
+    let n = ((x1 - x0 - 34.) / 10.4) as usize;
     let mut t: Vec<Shape> = vec![b.turned(&[[0., 180.], [14.5, 180.], [14.5, l], [0., l]], [0.; 3], To::Ahead)];
-    for i in 0..n { let x = x0 + 14. + i as f64 * 8.4; for s in [1., -1.] {
+    for i in 0..n { let x = x0 + 15. + i as f64 * 10.4; for s in [1., -1.] {
         t.push(b.mill(&[[x, -14.6, 1.], [x + 3.8, -14.6, 1.], [x + 1.6, -30.4, 1.], [x - 2.2, -30.4, 1.]], &[], if s > 0. { [13.4, 30.] } else { [-30., -13.4] }, 0.));
     } }
     b.rubbed("gun", "Polymer", 0.7, cut(guard, t));
@@ -516,7 +516,7 @@ pub fn smg(g: &Gun, b: &mut Bench) -> Mounts {
     b.bump([196., -18., -40.], [l, 18., 18.], 0.);
     b.bump([128., -11., -206.], [168., 11., -32.], 3.);
     b.bump([12., -14., -122.], [52., 14., -30.], -14.);
-    if g.stock != "none" { b.bump([-226., -17., -100.], [0., 17., 16.], 0.) }
+    if g.stock != "none" { b.bump([-240., -17., -140.], [0., 17., 6.], 0.) }
     Mounts { hold, sight: Some(("gun", [[8., 176.], [23.6, 0.]])), muzzle: ("gun", [l, 0.], 7.2), under: None, side: Some(("gun", [fore - 46., 14., 0.])), sling: Some([[190., 16., -6.], back]) }
 }
 
