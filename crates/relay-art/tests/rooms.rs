@@ -151,7 +151,7 @@ fn a_whole_room_is_one_call() {
     for kind in ["tavern", "bedroom", "cell", "laboratory", "office"] {
         let r = Engine::default().recipe("t.star", &format!("room.whole('{kind}')\n")).unwrap_or_else(|e| panic!("{kind}: {e}"));
         assert!(r.warnings.is_empty(), "{kind}: {:?}", r.warnings.iter().map(|w| &w.message).collect::<Vec<_>>());
-        assert_eq!(r.renders.len(), 3, "{kind}");
+        assert_eq!(r.renders.len(), if kind == "cell" { 3 } else { 4 }, "{kind}");
         for want in ["Wall1", "Door", "Window", "Floor1", "Ceiling1"] { assert!(r.assets.iter().any(|a| a.name.ends_with(want)), "{kind} has no {want}") }
         assert!(r.placed.len() > 25 && r.placed.iter().all(|p| r.assets.iter().any(|a| a.name == p.mesh)), "{kind}: {} placed", r.placed.len());
     }

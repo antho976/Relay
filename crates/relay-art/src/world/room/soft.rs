@@ -147,7 +147,13 @@ pub fn bed(s: &mut Shop, p: &Piece) {
         }
         (_, "modern") => {
             for sx in [-1., 1.] { for sy in [-1., 1.] { s.limb("Wood", &[[sx * (x - 0.10), sy * (y - 0.12), 0.], [sx * (x - 0.13), sy * (y - 0.15), 0.17]], &[[0.024, 0.024], [0.046, 0.046]], 1., [0., 1., 0.]) } }
-            s.soft_box("Wood", [-x, -y, 0.165], [x, y - 0.05, 0.295], 0.05, 0.010);
+            // A rail along each side, so that the grain runs round it.
+            let (z0, z1, t) = (0.165, 0.295, 0.030);
+            s.soft_box("Wood", [-x, -y, z0], [x, -y + t, z1], 0.004, 0.004);
+            s.soft_box("Wood", [-x, y - 0.05 - t, z0], [x, y - 0.05, z1], 0.004, 0.004);
+            for sx in [-1., 1.] { let a = sx * x; s.soft_box("Wood", [a.min(a - sx * t), -y + t + 0.0004, z0], [a.max(a - sx * t), y - 0.05 - t - 0.0004, z1], 0.004, 0.004) }
+            for k in 0..9 { let v = -y + 0.12 + (d - 0.29) * k as f64 / 8.; s.board("Trim", [-x + t, v - 0.045, 0.262], [x - t, v + 0.045, 0.282]) }
+            for sx in [-1., 1.] { for sy in [-1., 1.] { s.board("Trim", [sx * (x - 0.10) - 0.045, sy * (y - 0.12) - 0.045, 0.160], [sx * (x - 0.10) + 0.045, sy * (y - 0.12) + 0.045, 0.262]) } }
             // An upholstered head in channels.
             let n = ((w / 0.21).round() as usize).max(3);
             s.soft_box("Wood", [-x - 0.02, y - 0.050, 0.10], [x + 0.02, y - 0.022, h - 0.02], 0.004, 0.004);
