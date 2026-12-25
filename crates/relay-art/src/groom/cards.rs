@@ -137,7 +137,7 @@ fn at(s: &[V3], end: f32, u: f32) -> V3 {
 }
 
 /// The same round its points, not from one straight to the next.
-fn curve(s: &[V3], end: f32, u: f32) -> V3 {
+pub(super) fn curve(s: &[V3], end: f32, u: f32) -> V3 {
     let x = (u / end).clamp(0., 1.) * (s.len() - 1) as f32;
     let i = (x as usize).min(s.len() - 2);
     let t = x - i as f32;
@@ -167,6 +167,9 @@ impl Groom {
     }
 
     fn roped(&self) -> bool { self.style.rope > 0. }
+
+    /// Its plait hangs, and is large enough for each of its three to be a rope of its own.
+    fn woven(&self) -> bool { self.style.plait > 0. && self.style.rope > 0.8 && matches!(self.style.comb, Comb::Knot(_)) }
 
     /// Curls too close for a strip to follow: it goes along the middle of them, and they are on its picture.
     pub(super) fn baked(&self) -> bool { self.style.curl[0] > 0. && self.style.curl[1] < 3. }
@@ -459,11 +462,16 @@ impl Groom {
 
     /// What a place on a guide hangs on.
     fn hold(&self, r: &super::Root, u: f32) -> Hang {
-        let k = (u.clamp(0., 1.) * (self.n - 1) as f32).round() as usize;
+        // Between two points of it by both: by the nearer one alone a lock that swings is bent to and fro.
+        let at = u.clamp(0., 1.) * (self.n - 1) as f32;
+        let k = (at as usize).min(self.n - 2);
         let mut w: Vec<(u16, f32)> = Vec::new();
         for (g, x) in r.by.iter().zip(r.w).filter(|x| x.1 > 0.) {
-            for (j, y) in self.hang[*g as usize * self.n + k].iter().take_while(|y| y.1 > 0.) {
-                match w.iter_mut().find(|z| z.0 == *j) { Some(z) => z.1 += x * y, None => w.push((*j, x * y)) }
+            for (o, much) in [(0, 1. - (at - k as f32)), (1, at - k as f32)] {
+                for (j, y) in self.hang[*g as usize * self.n + k + o].iter().take_while(|y| y.1 > 0.) {
+                    let y = x * y * much;
+                    if y > 0. { match w.iter_mut().find(|z| z.0 == *j) { Some(z) => z.1 += y, None => w.push((*j, y)) } }
+                }
             }
         }
         hang_on(w, 4)
@@ -487,9 +495,11 @@ impl Groom {
             let r = &self.roots[*i as usize];
             if !r.loose { hairs.entry(of(r.by[0] as usize)).or_default().push(k as u32) }
         }
-        let made: Vec<(u32, usize)> = led.into_iter().collect();
-        made.par_iter().filter_map(|(id, guide)| {
-            let own = hairs.get(id)?;
+        // A plait that hangs is three ropes that go over and under each other, not one with a picture of that on it.
+        let thirds = self.woven();
+        let made: Vec<(u32, usize, Option<f32>)> = led.into_iter().flat_map(|(id, g)| if thirds { vec![(id, g, Some(0.)), (id, g, Some(1.)), (id, g, Some(2.))] } else { vec![(id, g, None)] }).collect();
+        made.par_iter().filter_map(|(id, guide, third)| {
+            let own: Vec<u32> = hairs.get(id)?.iter().copied().filter(|k| third.is_none_or(|t| (luck(self.seed, few.which[*k as usize], 43) * 3.).floor() == t)).collect();
             let guide = *guide;
             let [tie, row, all] = self.tie[guide];
             let from = if knot { tie } else { 0. };
@@ -507,6 +517,20 @@ impl Groom {
                 unit(flat(std::array::from_fn(|c| mix(a[c], b[c], x - i as f32)), ways[j]))
             }).collect();
             let side: Vec<V3> = (0..steps).map(|j| cross(up[j], ways[j])).collect();
+            let (line, up, side) = match third {
+                None => (line, up, side),
+                Some(t) => {
+                    let line: Vec<V3> = (0..steps).map(|j| {
+                        let u = from + (1. - from) * j as f32 / (steps - 1) as f32;
+                        let (x, y) = s.across(far(u) / self.cm, (1. - u) * all / self.cm, 0., 0., *t, [0.; 3]);
+                        add(line[j], add(mul(side[j], x * self.cm), mul(up[j], y * self.cm)))
+                    }).collect();
+                    let ways: Vec<V3> = (0..steps).map(|j| unit(sub(line[(j + 1).min(steps - 1)], line[j.max(1) - 1]))).collect();
+                    let up: Vec<V3> = (0..steps).map(|j| unit(flat(up[j], ways[j]))).collect();
+                    let side = (0..steps).map(|j| cross(up[j], ways[j])).collect();
+                    (line, up, side)
+                }
+            };
             let mut round = vec![vec![0f32; sides]; steps];
             let hairs: Vec<(u32, Vec<[f32; 3]>)> = own.iter().map(|k| {
                 let i = few.which[*k as usize];
@@ -534,7 +558,7 @@ impl Groom {
                 if *r < 2.2 * self.style.rope * self.cm { round[j][k] = round[j][k].max(*r) }
             }
             // Where few hairs were looked at, as its neighbours have it.
-            let usual = 0.8 * self.style.rope * self.cm;
+            let usual = if thirds { 0.36 } else { 0.8 } * self.style.rope * self.cm;
             for _ in 0..2 {
                 let was = round.clone();
                 for j in 0..steps { for k in 0..sides {
@@ -673,7 +697,7 @@ impl Piece {
             for k in 0..=sides {
                 let a = std::f32::consts::TAU * k as f32 / sides as f32;
                 let d = add(mul(r.side[*j], a.cos()), mul(r.up[*j], a.sin()));
-                let out = r.round[*j][k % sides] * if *j == n - 1 { 0.35 } else { 1. };
+                let out = r.round[*j][k % sides] * if *j == n - 1 || *j == 0 && r.span[0] > 0. { 0.35 } else { 1. };
                 self.at.push(add(r.line[*j], mul(d, out)));
                 self.up.push(d);
                 self.side.push(add(mul(r.side[*j], -a.sin()), mul(r.up[*j], a.cos())));
@@ -770,6 +794,7 @@ fn budget(g: &Groom) -> usize {
         "fur" => 50_000,
         "buzz" => 3_000,
         _ if (s.curl[0] > 0. || s.wave[0] >= 0.4) && s.long > 20. => 46_000,
+        _ if s.curl[0] > 0. && s.long > 8. => 40_000,
         _ if s.long > 20. => 36_000,
         _ => 24_000,
     }
@@ -806,17 +831,22 @@ pub fn cards(grooms: &[&Groom], mat: &str, lods: &[f64]) -> Cards {
             out.tones = picked.iter().map(|k| out.coat[0][*k].tone).collect();
             out.sheets = picked.par_iter().map(|k| { let s = &out.coat[0][*k]; super::lay::sheet(g, &s.hairs, s.rows, g.seed.wrapping_add(*k as u32), (64, 256), rough(g)) }).collect();
         } else if strips && super::tress::is_for(g) {
-            let on = super::tress::Laying::new(g);
+            let on = super::tress::Laying::new(g, g.baked());
+            // What fills up under curls that strips go round with goes straight down.
+            let filled = ((g.turns() > 0. || g.waves() > 0.) && !g.baked() && scalp).then(|| super::tress::Laying::under(g));
+            let on_of = |kind: Of| if kind == Of::Under { filled.as_ref().unwrap_or(&on) } else { &on };
+            let plain = (2. + s.long / 5.) as f64;
             let all = g.tris.unwrap_or(budget(g) as u32) as f64;
             // Steps a strip of each kind takes, about; how many there are of it follows from its share of the triangles.
-            let steps = (2. + s.long / 5. + 6. * g.turns() + 2.2 * g.waves()).min(60.) as f64;
+            let steps = (2. + s.long / 5. + 15. * g.turns() + 3.5 * g.waves()).min(60.) as f64;
             let brow = [(Of::Short, 1., 1.2)];
-            let kinds: &[(Of, f64, f64)] = if matches!(s.comb, Comb::Brow) { &brow } else if scalp { &[(Of::Mass, 0.60, steps), (Of::Under, 0.14, steps), (Of::Loose, 0.13, steps), (Of::Short, 0.13, 3.)] } else { &[(Of::Mass, 0.75, steps), (Of::Loose, 0.07, steps), (Of::Short, 0.18, 3.)] };
+            let kinds: &[(Of, f64, f64)] = if matches!(s.comb, Comb::Brow) { &brow } else if scalp { &[(Of::Mass, 0.60, steps), (Of::Under, 0.14, if filled.is_some() { plain } else { steps }), (Of::Loose, 0.13, 1.4 * steps), (Of::Short, 0.13, 2.5)] } else { &[(Of::Mass, 0.70, steps), (Of::Loose, 0.07, steps), (Of::Short, 0.23, 2.5)] };
             out.lods = shares.iter().map(|x| kinds.iter().flat_map(|(kind, part, steps)| {
                 let many = ((all * x * part / (2. * steps)) as usize).max(4);
+                let on = on_of(*kind);
                 if !scalp || matches!(kind, Of::Loose | Of::Short) { return on.few(&p, many, *kind) }
                 let sides = if g.baked() { 2 } else { 1 };
-                if *kind == Of::Mass && (g.baked() || g.turns() > 0.) && g.locks[0].len() * sides <= many {
+                if *kind == Of::Mass && g.baked() && g.locks[0].len() * sides <= many {
                     // Each curl there is, on two strips across each other, for it is round, or on one that goes round itself; and more between them, each by itself.
                     let of: Vec<u32> = g.locks[1].iter().map(|r| r.lock[0]).collect();
                     let mut all = on.many(&p, &of, g.locks[0].len(), *kind);
@@ -830,8 +860,8 @@ pub fn cards(grooms: &[&Groom], mat: &str, lods: &[f64]) -> Cards {
                 on.many(&p, &of, many, *kind)
             }).collect()).collect();
             let high = if scalp { if s.long > 14. || g.baked() && s.long > 7. { 1024 } else { 512 } } else { 256 };
-            let some: &[(Of, usize, (usize, usize))] = if brow.len() == kinds.len() { &[(Of::Short, 6, (64, 128))] } else if scalp { &[(Of::Mass, 14, (128, high)), (Of::Under, 3, (128, high / 2)), (Of::Loose, 6, (64, high)), (Of::Short, 8, (128, 256))] } else { &[(Of::Mass, 9, (128, high)), (Of::Loose, 3, (64, high)), (Of::Short, 6, (128, 128))] };
-            for (kind, many, size) in some { for (d, s) in on.pictures(&out.lods[0], *kind, *many, *size) { out.drawn.push(d); out.sheets.push(s) } }
+            let some: &[(Of, usize, (usize, usize))] = if brow.len() == kinds.len() { &[(Of::Short, 6, (64, 128))] } else if scalp { &[(Of::Mass, 14, (128, high)), (Of::Under, 3, (128, high / 2)), (Of::Loose, 6, (64, high)), (Of::Short, 10, (64, 256))] } else { &[(Of::Mass, 9, (128, high)), (Of::Loose, 3, (64, high)), (Of::Short, 10, (64, 128))] };
+            for (kind, many, size) in some { for (d, s) in on_of(*kind).pictures(&out.lods[0], *kind, *many, *size) { out.drawn.push(d); out.sheets.push(s) } }
             for l in out.lods.iter_mut().flatten().filter(|_| g.baked()) {
                 // Curls keep their size: a shorter strip shows less of them.
                 if let Some(k) = super::tress::suits(l, &out.drawn, true, luck(g.seed, l.mid, 91)) { l.skip = (1. - l.long() / out.drawn[k].long).clamp(0., 0.8) }
@@ -884,7 +914,7 @@ pub fn cards(grooms: &[&Groom], mat: &str, lods: &[f64]) -> Cards {
         }
         // ---- ropes
         if g.roped() {
-            let sides = if s.plait > 0. && s.rope > 0.8 { 10 } else { 6 };
+            let sides = if g.woven() { 8 } else { 6 };
             let few = g.strands(&p, (g.roots.len() / 60_000).max(1));
             let ropes = g.ropes(&p, &few, sides);
             out.rope_first = out.sheets.len();
@@ -928,7 +958,7 @@ pub fn cards(grooms: &[&Groom], mat: &str, lods: &[f64]) -> Cards {
                         let i = i as u32;
                         let Some(k) = super::tress::suits(l, &m.drawn, g.baked(), luck(g.seed, l.mid, 91)) else { continue };
                         let span = if luck(g.seed, i, 92) < 0.5 { [1., 0.] } else { [0., 1.] };
-                        piece.strip(g, l, spot(k), span, [0., 0.], if l.of == Of::Under { 2.5 * off } else { off }, 60);
+                        piece.strip(g, l, spot(k), span, [0., 0.], match l.of { Of::Under => 2.5 * off, Of::Loose => 0.5 * off, _ => off }, if l.of == Of::Short { 4 } else if g.turns() > 0. { 100 } else { 60 });
                     }
                     if piece.tris.len() - mark[1] <= most || turn == 8 { break }
                     piece.back(mark);

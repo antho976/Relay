@@ -369,7 +369,7 @@ f.groom("fur", "#6b5a48", on="Collar", length=.03)     # and brows, lashes, mous
   the same words give the same hair on any number of threads.
 - **Where long hair falls.** From a parting it rises before it falls; what grows in the front third comes down before the shoulders, the rest
   down the back, and drawn back it goes over the ears. The edge on the skin is of short fine hairs, and closer along a parting,
-  as one looks into it there.
+  as one looks into it there. Long hair waves from beside the face on, for above that its weight draws it straight, and neighbours wave nearly together.
 - **Grown by places of the face**, not by numbers of one skull: the hairline, the brow, the rims of the lids and the beard are asked of
   the face `human()` made. On another body the head is read off the skin its `head` bone holds; there brows and beards need `lines=`.
 - **Drawn** (`render/hair.rs`) as round lines in a tree of their own. Light off a hair, through it and back round its inside
@@ -377,9 +377,11 @@ f.groom("fur", "#6b5a48", on="Collar", length=.03)     # and brows, lashes, mous
   and not followed, which is where the speed and the quiet come from. `"exact": true` in the tests follows it. A strand thinner than a fifth
   of a pixel is drawn as fewer, thicker ones. Where a pixel is wider than 1.2 mm of a person, which is a whole figure in a picture of 1,000,
   the strips of a game are drawn instead: there they look the same and cost less.
-- **For a game** (`groom/cards.rs`, `sheet.rs`) small locks that lie together become one strip, a braid or a dread a tube; the most seen get
-  the most triangles. Under them lie a few wide full ones, so that between two one sees hair; loose hairs have strips of their own, and so have the
-  short ones at the hairline. Curls closer than 3 cm are on the picture, and the strip goes along their middle. One picture a material
+- **For a game** (`groom/cards.rs`, `sheet.rs`) small locks that lie together become one strip, a dread a tube, a hanging plait three of them that go over
+  and under each other; the most seen get the most triangles. Under them lie a few wide full ones, so that between two one sees hair; loose hairs have strips of their own, and so have the
+  short ones at the hairline. Curls closer than 3 cm are on the picture, and the strip goes along their middle;
+  round wider ones it winds like a ribbon, with its face outward, over full strips that hang straight. A point of a strip hangs on the bones of both places
+  of its guide that it lies between: by the nearer one alone, a lock that swings is bent into a zigzag. One picture a material
   (2048 or 4096 a side) holds real strands drawn flat, tuft by tuft with gaps between, for from a metre away tufts are what is seen: colour with
   alpha, normal, and (occlusion, roughness, how far across the picture the hair goes on its way down: a half is straight down). Each hair is a little
   rougher or smoother than `extras.relay.hair.rough`, which tells it from the next. A strip takes the picture drawn for one as wide and as dense, or a
