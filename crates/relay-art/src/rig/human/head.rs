@@ -37,6 +37,10 @@ pub struct Face {
     pub brow: Vec<V3>,
     /// Where the jaw turns.
     pub hinge: V3,
+    /// How far it turns with the mouth wide open.
+    pub jaw: f32,
+    /// How far round the ball the iris reaches, in radians.
+    pub iris: f32,
     /// Where its lids and lips really run, on a head made from the cage.
     pub lines: Option<std::sync::Arc<Lines>>,
 }
@@ -258,7 +262,7 @@ pub fn pieces(h: &HumanRecipe, b: &Bones, m: &mut Make) -> Face {
 
     let mut face = Face {
         at, cm, eye, ball: ball * cm, lid: lid * cm, open: wide, tilt, mouth: [corner, p(0., my, mz)], lips, nose: tip, nose_wide: nw,
-        cheek: p(4.5, -7.6, z(-3.6)), ear, ear_size: es, chin, brow: Vec::new(), hinge: p(5.6, -0.6, -1.8), lines: None,
+        cheek: p(4.5, -7.6, z(-3.6)), ear, ear_size: es, chin, brow: Vec::new(), hinge: p(5.6, -0.6, -1.8), jaw: 0.26, iris: IRIS, lines: None,
     };
 
     // ---- what is raised and dented
@@ -563,6 +567,11 @@ pub const IRIS: f32 = 0.50;
 pub fn eye(f: &Face, fine: f32) -> Skin {
     // The clear front of the eye is a smaller ball that stands out of the white.
     let out = |a: f32| 1. + 0.052 * (1. - (a / 0.60).powi(2)).max(0.).powf(1.35);
+    if f.iris < IRIS {
+        let k = f.iris / IRIS;
+        let rows: Vec<f32> = if fine < 0.5 { vec![0.16 * k, 0.34 * k, f.iris, 0.60, 1.10, 1.7] } else { vec![0.10 * k, 0.21 * k, 0.32 * k, 0.42 * k, f.iris, 0.45, 0.50, 0.62, 0.86, 1.20, 1.7] };
+        return rings(f.eye, f.ball, 12 + 2 * (6. * fine) as usize, &rows, &super::scan::round);
+    }
     let rows: &[f32] = if fine < 0.5 { &[0.16, 0.34, IRIS, 0.70, 1.10, 1.7] } else { &[0.10, 0.21, 0.32, 0.42, IRIS, 0.58, 0.70, 0.92, 1.25, 1.7] };
     rings(f.eye, f.ball, 12 + 2 * (6. * fine) as usize, rows, &out)
 }
@@ -873,7 +882,7 @@ pub fn moved(f: &Face, name: &str, p: V3, lip: i8, inside: Option<f32>, lid: Opt
         }
         "jaw_open" => {
             // Turned about the hinge by the ears, what is under the lips whole.
-            let turn = if f.lines.is_some() { super::bust::JAW } else { 0.26f32 };
+            let turn = f.jaw;
             let l = f.cm_of(q);
             let (h, c) = (f.cm_of(f.hinge), f.cm_of(corner));
             // The line from the hinge to the mouth, and on from there level.

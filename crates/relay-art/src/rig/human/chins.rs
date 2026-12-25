@@ -3,7 +3,7 @@
 //! round lobes hanging one over the other, so that each crease is a row of the net and nothing is cut or sewn.
 //! Said in the head's centimetres, round an upright line through the neck: `turn` 0 in front, pi at the nape.
 
-use super::bust::{base, ease, Base};
+use super::bust::{ease, Base};
 use super::fat::Fat;
 use super::field::Field;
 use relay_mesh::math::{add, len, lerp, mul, sub, V3};
@@ -46,11 +46,11 @@ impl Lobe {
 
 /// How far down each point of the cage is: 0 on the jaw's edge and under the skull, 1 on the last row; less than 0 above.
 /// Beside a nought: the first number of a point in the middle is held there.
-fn rows(b: &Base) -> Vec<[f32; 2]> {
-    let mut down: Vec<[f32; 2]> = b.names.iter().map(|n| [0., if n.starts_with("Ja") || n.starts_with("S14") || n.starts_with('A') { -0.25 } else { -0.6 }]).collect();
-    let mut line = |names: Vec<String>| {
-        let v: Vec<usize> = names.iter().filter_map(|n| b.names.iter().position(|m| m == n)).collect();
-        let far: Vec<f32> = v.windows(2).scan(0., |s, w| { *s += len(sub(b.on[w[0]], b.on[w[1]])); Some(*s) }).collect();
+pub fn rows(names: &[String], on: &[V3]) -> Vec<[f32; 2]> {
+    let mut down: Vec<[f32; 2]> = names.iter().map(|n| [0., if n.starts_with("Ja") || n.starts_with("S14") || n.starts_with('A') { -0.25 } else { -0.6 }]).collect();
+    let mut line = |of: Vec<String>| {
+        let v: Vec<usize> = of.iter().filter_map(|n| names.iter().position(|m| m == n)).collect();
+        let far: Vec<f32> = v.windows(2).scan(0., |s, w| { *s += len(sub(on[w[0]], on[w[1]])); Some(*s) }).collect();
         let Some(all) = far.last() else { return };
         down[v[0]] = [0.; 2];
         v[1..].iter().zip(&far).for_each(|(v, f)| down[*v] = [0., f / all]);
@@ -149,8 +149,7 @@ fn pull(q: V3, at: V3, r: V3, by: V3) -> V3 {
 }
 
 /// A head's finest points with its flesh laid on. `body`: what it is on, in the model; `from`: where the middle between its ears is, and a centimetre.
-pub fn fatten(at: &[V3], body: &Field, (from, cm): (V3, f32), heavy: &Heavy) -> Vec<V3> {
-    let b = base();
+pub fn fatten(b: &Base, at: &[V3], body: &Field, (from, cm): (V3, f32), heavy: &Heavy) -> Vec<V3> {
     let mut at: Vec<V3> = at.iter().map(|p| mul(sub(*p, from), 1. / cm)).collect();
     let lean = at.clone();
     let gs = |f: &Option<Fat>| f.as_ref().map_or((0., 0.), |f| (f.much as f32, f.sag as f32));
@@ -172,7 +171,7 @@ pub fn fatten(at: &[V3], body: &Field, (from, cm): (V3, f32), heavy: &Heavy) -> 
         *p = add(*p, [if q[0] == 0. { 0. } else { by[0] * free }, by[1] * free, by[2] * free]);
     }
     // ---- the lobes, and the lines round them
-    let down: Vec<f32> = b.nets.smooth(&rows(b)).into_iter().map(|x| x[1]).collect();
+    let down: Vec<f32> = b.nets.smooth(&b.down).into_iter().map(|x| x[1]).collect();
     let tris: Vec<[u32; 3]> = b.nets.tris(&at, &|_| super::bust::LEVELS).iter().map(|t| t.0).filter(|t| t.iter().all(|v| down[*v as usize] > -0.3)).collect();
     let off = |p: V3| body.at(add(from, mul(p, cm))) / cm;
     let place = |turn: f32, p: P2| -> V3 { [p[0] * turn.sin(), AXIS - p[0] * turn.cos(), p[1]] };

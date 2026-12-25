@@ -376,3 +376,30 @@ fn lashes_stay_at_their_own_eye() {
         assert!(hi - lo < 4. * b.cm, "{kind} {tris}: its brows are strewn over {} cm", (hi - lo) / b.cm);
     }
 }
+
+/// What `assets/scan/make.py` lays the scanned head by: the usual head of the cage, and how far each slider moves it.
+/// `CAGE_OUT=<file> cargo test --test heads -- --ignored the_cage_for_make_py`
+#[test]
+#[ignore]
+fn the_cage_for_make_py() {
+    use std::io::Write;
+    let b = bust::base();
+    let mut out = std::io::BufWriter::new(std::fs::File::create(std::env::var("CAGE_OUT").unwrap()).unwrap());
+    for (n, p) in b.names.iter().zip(&b.on) { writeln!(out, "v {n} {} {} {}", p[0], p[1], p[2]).unwrap() }
+    for (p, o) in b.still.iter().zip(&b.over) { writeln!(out, "s {} {} {} {} {} {}", p[0], p[1], p[2], o[0], o[1], o[2]).unwrap() }
+    let bag = |f: u32| b.nets.0[0].faces[f as usize].iter().any(|v| matches!(b.of[*v as usize], bust::Of::Bag(..)));
+    for (t, f) in b.nets.tris(&b.still, &|_| 2) { if !bag(f) { writeln!(out, "t {} {} {}", t[0], t[1], t[2]).unwrap() } }
+    for m in [0f32, 1.] { for i in 0..=8 { let p = relay_art::rig::human::growth::brow_at(i as f32 / 8., m); writeln!(out, "b {m} {} {} {}", p[0], p[1], p[2]).unwrap() } }
+    // Only what a triangle of the second net has.
+    let n = b.nets.0[2].points();
+    let of = |face: &dyn Fn(&str) -> f32, [masc, old, young, heavy, lean]: [f32; 5]| b.nets.smooth(&b.nets.through(&bust::head(b, &bust::Like { face, masc, old, young, heavy, lean }).on, 6));
+    let mut put = |name: &str, x: Vec<V3>, y: Vec<V3>, by: f32| {
+        write!(out, "d {name}").unwrap();
+        for (p, q) in x.iter().zip(&y).take(n) { let d = mul(sub(*p, *q), by); write!(out, " {:.4} {:.4} {:.4}", d[0], d[1], d[2]).unwrap() }
+        writeln!(out).unwrap();
+    };
+    for n in relay_art::rig::human::build::FACE { let to = |v: f32| of(&move |x: &str| if x == n { v } else { 0. }, [0.5, 0., 0., 0., 0.]); put(n, to(1.), to(-1.), 0.5) }
+    put("masc", of(&|_| 0., [1., 0., 0., 0., 0.]), of(&|_| 0., [0., 0., 0., 0., 0.]), 0.5);
+    let usual = || of(&|_| 0., [0.5, 0., 0., 0., 0.]);
+    for (n, l) in [("old", [0.5, 1., 0., 0., 0.]), ("young", [0.5, 0., 1., 0., 0.]), ("heavy", [0.5, 0., 0., 1., 0.]), ("lean", [0.5, 0., 0., 0., 1.])] { put(n, of(&|_| 0., l), usual(), 1.) }
+}

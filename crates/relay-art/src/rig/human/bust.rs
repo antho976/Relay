@@ -43,7 +43,16 @@ pub struct Base {
     pub still: Vec<V3>,
     /// How far each of those is over the lips, the lids and the ears: see [`crate::tex::visage`].
     pub over: Vec<V3>,
+    /// How far down the neck each point of the cage is, for what hangs there: 0 on the jaw's edge and under the skull, 1 on the last row;
+    /// less than 0 above. Beside a nought: the first number of a point in the middle is held there.
+    pub down: Vec<[f32; 2]>,
+    /// Lines along its loops, where its points have no names.
+    pub chains: Option<Chains>,
 }
+
+/// Lines of points: the lids' front rims and their edges on the ball, upper and lower, from the inner corner to the outer; where the lips
+/// meet and where their red ends, upper and lower, from the middle to the corner.
+pub struct Chains { pub lid: [Vec<u32>; 2], pub edge: [Vec<u32>; 2], pub line: [Vec<u32>; 2], pub red: [Vec<u32>; 2] }
 
 /// The same of a point of the cage: 0 where the lips meet and 1 where their red ends, 0 on the edge
 /// of a lid and 1 in its fold, 1 on an ear.
@@ -86,7 +95,8 @@ impl Base {
         let still = nets.smooth(&nets.through(&w.at, 12));
         let of: Vec<Of> = w.names.iter().map(|n| told(n)).collect();
         let over = nets.smooth(&of.iter().map(|o| { let [a, b, c] = over(o); [1., a, b, c] }).collect::<Vec<_>>()).into_iter().map(|x| [x[1], x[2], x[3]]).collect();
-        Ok(Base { of, names: w.names, on: w.at, nets, still, over })
+        let down = super::chins::rows(&w.names, &w.at);
+        Ok(Base { of, names: w.names, on: w.at, nets, still, over, down, chains: None })
     }
 
     pub fn point(&self, name: &str) -> usize {

@@ -97,7 +97,7 @@ impl FaceIs {
             FaceIs::Scalp => ease(f.above_hairline(q) / 0.9 + 0.35) * ease((f.cm_of(f.ear)[0] + 0.95 - l[0]) / 0.3 + if l[2] > 2.4 * f.ear_size || (l[1] - 1.6).abs() > 2.8 { 9. } else { 0. }),
             FaceIs::Threads => {
                 let d = mul(sub(q, f.eye), 1. / f.ball);
-                let (a, r) = (d[2].atan2(d[0]) + std::f32::consts::PI, d[0].hypot(d[2]) / crate::rig::human::head::IRIS.sin());
+                let (a, r) = (d[2].atan2(d[0]) + std::f32::consts::PI, d[0].hypot(d[2]) / f.iris.sin());
                 // Finer and finer threads round it, each wandering a little on its way in.
                 (0..3).map(|o| {
                     let many = [46, 97, 171][o as usize];
@@ -114,6 +114,8 @@ impl FaceIs {
                 1. - (1. - over) * (1. - below) * (1. - side)
             }
             FaceIs::Inner => { let e = f.at_eye(q); ease((-e[0] - f.open[2] * 0.66) / (f.open[2] * 0.26)) }
+            // Real ones stand each by itself.
+            FaceIs::Teeth if f.iris < crate::rig::human::head::IRIS => 1.,
             FaceIs::Teeth => {
                 let c = f.cm_of(f.mouth[1]);
                 let half = f.mouth[0][0] / f.cm * 0.92;
@@ -432,7 +434,7 @@ pub fn body(r: &HumanRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
     }
 
     // ---- eyes
-    let r0 = if caged { crate::rig::human::head::IRIS as f64 } else { 0.47 };
+    let r0 = if caged { f.iris as f64 } else { 0.47 };
     let ring = is(FaceIs::Iris) * (1. / r0);
     let rays = Field::Noise(Pattern { octaves: 3, seed: k.seed + 51, ..Pattern::new(Kind::Fbm, 0.0011 * cm / 0.0075) });
     let e = k.eyes;
