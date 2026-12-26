@@ -141,7 +141,8 @@ impl Of<'_> {
             // A wreck has sunk away from under its rails: there it comes out of the dark by and by.
             let start = if wreck && self.kind == "truck" { [-0.02, 0.60] } else { [-0.003, 0.003] };
             let out = Field::Axis(0).max(Field::Axis(0) * -1.);
-            for (i, (x, z, slope, long, much)) in tail_lips(self.kind).iter().enumerate() {
+            // A wreck's tail is bent away from where these are.
+            for (i, (x, z, slope, long, much)) in tail_lips(self.kind).iter().filter(|_| !wreck).enumerate() {
                 let down = (out.clone() + num(-x[0])) * *slope + num(*z) + Field::Axis(2) * -1.;
                 let here = out.clone().step(x[0] - 0.004, x[0] + 0.004) * out.clone().step(x[1], x[1] - 0.02) * Field::Axis(1).step(1.80, 1.84) * down.clone().step(-0.003, 0.003);
                 // A few come down, most of the edge stays dry: each its own length.
