@@ -601,13 +601,17 @@ fn wet(d: &Down, level: u8) -> Mesh {
     let (rise, run, off) = (lz / n as f32, ly / n as f32, 0.006);
     let seed = d.seed as u32 ^ 0x3e7;
     let (each, across) = if level > 1 { (1, 9) } else { (14, 33) };
+    // On a tread it is no wider than the sheet that lies there: what stands on a level beside water is a dark slab. Down a riser it spreads.
     let mut line = Vec::new();
+    let mut wider = Vec::new();
     for i in (1..=n).rev() {
         let (z, back, nose) = (rise * i as f32 + off, run * i as f32, run * (i - 1) as f32 - 0.012 - off);
+        wider.extend((0..=each).map(|k| if k == each || level > 1 { 1. } else { 0.12 + 0.3 * (k as f32 / each as f32).powi(6) }));
         line.extend((0..=each).map(|k| [back + (nose - back) * k as f32 / each as f32, z]));
         let foot = if i == 1 { -d.low as f32 } else { z - rise + 0.002 };
         line.extend((1..each).map(|k| [nose, z + (foot - z) * k as f32 / each as f32]));
         if i == 1 { line.push([nose, foot]) }
+        wider.resize(line.len(), 1f32);
     }
     let mut s = Sheet::default();
     let mut gone = 0f32;
@@ -616,7 +620,7 @@ fn wet(d: &Down, level: u8) -> Mesh {
         let edge = |side: f32| {
             let w = |x: f32, o: u32| noise::smooth([gone * x, side * 3.1, 0.7], seed ^ o, [0; 3]);
             // Wider the farther down, where more of it has been thrown about.
-            (d.at as f32 + side * (d.wide as f32 * 0.5 + 0.08 + (0.10 + 0.14 * k as f32 / line.len() as f32) * (0.8 + w(1.7, 1) + 0.7 * w(5.3, 2) + 0.55 * w(17., 3)).max(0.))).clamp(0.005, d.size[0] as f32 - 0.005)
+            (d.at as f32 + side * (d.wide as f32 * 0.5 + 0.08 * wider[k] + wider[k] * (0.10 + 0.14 * k as f32 / line.len() as f32) * (0.8 + w(1.7, 1) + 0.7 * w(5.3, 2) + 0.55 * w(17., 3)).max(0.))).clamp(0.005, d.size[0] as f32 - 0.005)
         };
         let (a, b) = (edge(-1.), edge(1.));
         for j in 0..across { let x = a + (b - a) * j as f32 / (across - 1) as f32; s.put([x, p[0], p[1]], [x, gone], 0., 0.); }
