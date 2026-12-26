@@ -266,7 +266,7 @@ mod tests {
         all
     }
 
-    /// A fire burns, its foot hides more than its top, nothing in it is outside what a picture holds, and it moves.
+    /// A fire burns, its foot is hotter than its top, nothing in it is outside what a picture holds, and it moves.
     #[test]
     fn a_fire_burns_from_its_foot_and_moves() {
         let all = film(&small());
@@ -276,9 +276,13 @@ mod tests {
             assert!(seen.iter().all(|s| s.c.iter().chain(&s.way).all(|v| v.is_finite()) && s.c.iter().all(|v| *v >= 0.) && s.c[3] <= 1.));
             assert!(seen.iter().any(|s| s.c[3] > 0.5), "nothing burns");
         }
-        let half = |rows: std::ops::Range<usize>| all[0][rows.start * 40..rows.end * 40].iter().map(|s| s.c[3]).sum::<f32>();
-        let (a, b) = (half(0..24), half(24..48));
-        assert!((a - b).abs() > 0.2 * (a + b), "as much above as below: {a} {b}");
+        // Its tongues are taller than its bed is wide and hide as much above as below; what is white hot is at its foot.
+        let half = |rows: std::ops::Range<usize>, k: usize| all[0][rows.start * 40..rows.end * 40].iter().map(|s| s.c[k]).sum::<f32>();
+        let (above, below) = (half(0..24, 0), half(24..48, 0));
+        assert!(below > 1.5 * above, "as hot above as below: {above} {below}");
+        // It gets thinner before its picture ends.
+        let (top, middle) = (half(0..6, 3), half(21..27, 3));
+        assert!(top < 0.8 * middle, "cut off above: {top} {middle}");
         let apart: f32 = all[0].iter().zip(&all[1]).map(|(a, b)| (a.c[3] - b.c[3]).abs()).sum();
         assert!(apart > 1., "two moments of it are the same: {apart}");
     }

@@ -130,6 +130,18 @@ pub(crate) fn mix(p: V3, [a, b, c]: [V3; 3], u: [[f32; 2]; 3]) -> [f32; 2] {
     std::array::from_fn(|k| u[0][k] + (u[1][k] - u[0][k]) * s + (u[2][k] - u[0][k]) * t)
 }
 
+/// What something wet lies on, as the engine thins it for the game: to the triangle, or that would cover what lies on it.
+fn bed(s: &Shape, files: &Files) -> Made {
+    let Shape::Solid(o) = s else { return shape_mesh(s, files) };
+    let Solid::Moved { of, xf } = &**o else { return shape_mesh(s, files) };
+    let Some((own, Some(tris))) = crate::sculpt::fine(of) else { return shape_mesh(s, files) };
+    let mut m = shape_mesh(&own, files)?;
+    m.layers.retain(|l| l.name != "inner");
+    let mut m = crate::sculpt::net::thin(&m, tris as usize, true);
+    m.transform(xf);
+    Ok(m)
+}
+
 /// One step of a solid's expression.
 pub fn work(s: &Solid, files: &Files) -> Made {
     match s {
@@ -177,7 +189,7 @@ pub fn work(s: &Solid, files: &Files) -> Made {
         Solid::Burst { of, torn } => { let m = crate::burst::burst(shape_mesh(of, files)?, torn)?; Ok(plain(&m)) }
         Solid::Spill { on, how } => {
             let mut all = Mesh::new();
-            for s in on { all.append(&shape_mesh(s, files)?.triangulate()) }
+            for s in on { all.append(&bed(s, files)?.triangulate()) }
             crate::spill::spill(&all, how)
         }
         Solid::Warp { of, how, amount, axis, from, to } => warp(shape_mesh(of, files)?, how, *amount, *axis as usize, *from, *to),

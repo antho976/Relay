@@ -286,9 +286,9 @@ if (apart) {
   k *= float4(open_ * open_, open_, sqrt(open_), open_); round_ *= open_;
 }
 // White where it is deepest. It is thin at its edges, and light on a bright sky there was a lilac: it hides as much of that as it shines.
-float3 fire = (X.C * k.r * 2.6 + lerp(X.C, dot(X.C, 0.4).xxx * float3(1.25, 1.05, 0.8), 0.7) * pow(saturate(k.r * 1.15), 3) * 7 + X.M * lerp(float3(1, 0.5, 0.3), 1, saturate(k.g * 1.1)) * k.g * (1.1 + 1.1 * k.g) + X.E * k.b * 1.2 + X.M * round_.x * round_.x * 0.12) * Glow;
+float3 fire = (X.C * k.r * 2.6 + lerp(X.C, dot(X.C, 0.4).xxx * float3(1.25, 1.05, 0.8), 0.7) * pow(saturate(k.r * 1.15), 3) * 7 + X.M * lerp(float3(1, 0.5, 0.3), 1, saturate(k.g * 1.1)) * k.g * (0.75 + 1.25 * k.g) + X.E * k.b * 1.2 + X.M * round_.x * round_.x * 0.12) * Glow;
 fire *= lerp(float3(1, 0.5, 0.2), 1, soft);
-return float4(fire * soft, max(saturate(k.a * 1.04), 1 - exp(-8 * max(fire.r, max(fire.g, fire.b)))) * soft * saturate(Main.a));
+return float4(fire * soft, max(saturate(k.a * 1.04), 1 - exp(-18 * max(fire.r, max(fire.g, fire.b)))) * soft * saturate(Main.a));
 #undef CELL"""
 
 # One of the eight balls of folded smoke the export brings: which, by chance, and which way round; as it grows old it is
@@ -317,9 +317,11 @@ FX_BOOM = """float at = pow(saturate(More.x), 1 / abs(More.y)) * 63, turned = Mo
 float2 c = clamp(near_, 0.01, 0.99), ga = (Texture2DSample(Way, WaySampler, (ka + c) / 8).rg - 0.50196) * float2(0.16, -0.16), gb = (Texture2DSample(Way, WaySampler, (kb + c) / 8).rg - 0.50196) * float2(0.16, -0.16);
 float2 one = (ka + clamp(near_ - ga * t, 0.003, 0.997)) / 8, two = (kb + clamp(near_ + gb * (1 - t), 0.003, 0.997)) / 8;
 float4 T = lerp(Texture2DSample(Film, FilmSampler, one), Texture2DSample(Film, FilmSampler, two), t);
-float3 fire = (X.C * T.g * T.g + X.M * T.b * T.b) * 2.5; fire *= fire * 1.3 / (fire + 0.35);  // red and dark where it cools
-// White where it is hottest, and all of it so in its first moment.
-fire = (fire + lerp(X.C, dot(X.C, 0.3333).xxx * 1.3, 0.55) * pow(T.g, 5) * (2.2 + 14 * exp(-More.x * 45))) * Glow;
+// From white in its first moment and deep in its folds over yellow and orange to a red that goes out: most of it is orange.
+// Its folds are cooler where they turn away, and have their round form by that.
+float first = exp(-More.x * 60), hot = T.g * T.g * lerp(lerp(0.30, 1.15, T.r), 1, first);
+float3 fire = (lerp(X.C, X.M, 0.35) * hot * T.g * (1.0 + 2 * first) + X.M * (T.b * T.b * 1.5 * lerp(0.6, 1.1, T.r) + hot * 1.1)) * 1.5; fire *= fire * 1.3 / (fire + 0.35);  // red and dark where it cools
+fire = (fire + lerp(X.C, dot(X.C, 0.3333).xxx * 1.3, 0.55) * (pow(T.g, 9) * 1.6 * T.r + pow(T.g, 5) * 11 * first)) * Glow;
 """
 FX_BLAST = FX_BOOM + """float glows = 1 - exp(-1.2 * max(fire.r, max(fire.g, fire.b)));
 float4 S = lerp(Texture2DSample(Sides, SidesSampler, one), Texture2DSample(Sides, SidesSampler, two), t);
@@ -428,15 +430,16 @@ return (h < 0.5 ? lerp(deep, M, h * 2) : lerp(M, white, h * 2 - 1)) * 6 * Coals.
 # where the flame sits. And the soot its smoke leaves on whatever stands over it, a wall or a roof. The four that FX_COALS gives.
 FX_RAG = """float R = max(Paint.a, 1); float3 q = P / R, w = pow(abs(normalize(cross(ddy(P), ddx(P)))), 3); w /= w.x + w.y + w.z;
 #define ON(f, o) (Texture2DSample(Flow, FlowSampler, q.xy * (f) + (o)) * w.z + Texture2DSample(Flow, FlowSampler, q.yz * (f) + (o) + 0.37) * w.x + Texture2DSample(Flow, FlowSampler, q.xz * (f) + (o) + 0.71) * w.y)
-float4 broad = ON(0.16, Clock * 0.003), fine = ON(0.9, 0.2);
+float4 broad = ON(0.16, Clock * 0.003), fine = ON(0.42, 0.2);
 float in_ = X.S(1.25, 0.75, length(q.xy)) * X.S(-1.9, -0.9, q.z + 0.35 * X.Of(broad.g)) * X.S(1.6, 1.2, q.z), hot = X.S(-1.5, 0.4, q.z + 0.4 * X.Of(broad.r));
 float line_ = X.S(0.20, 0.02, abs(X.Of(broad.b) + 0.35 * X.Of(fine.r) + 0.25 * sin(Clock * 0.35))), patch_ = X.S(0.05, 0.9, X.Of(fine.g) * 0.7 + X.Of(broad.a) * 0.6 + hot * 0.55 - 0.15);
-float glow = in_ * hot * (0.55 * line_ + 0.85 * patch_) * (0.85 + 0.15 * sin(Clock * 2.3 + 9 * broad.r));
+float glow = in_ * hot * (0.14 + 0.40 * line_ + 0.62 * patch_) * (0.85 + 0.15 * sin(Clock * 2.3 + 9 * broad.r));
 return float4(glow, in_, 0, lerp(0.010, 0.07, X.S(0.4, 1, X.Of(fine.b)) * (1 - glow)));"""
 FX_SOOT = """float H = max(Paint.a, 1); float3 q = P / H + float3(0, 0, 1.55);
 float4 broad = Texture2DSample(Flow, FlowSampler, float2(q.x + q.y, q.z * 0.45) * 0.17), fine = Texture2DSample(Flow, FlowSampler, float2(q.x + q.y, q.z * 0.35) * 0.8 + 0.3);
 float wide = 0.34 + 0.24 * q.z + 0.14 * X.Of(broad.r), far = length(q.xy) / max(wide, 0.05);
 float soot = exp(-far * far * 0.75) * X.S(0.35, 1.15, q.z + 0.2 * X.Of(broad.g)) * X.S(3.05, 1.5, q.z + 0.35 * X.Of(broad.b)) * saturate(0.85 + 0.35 * X.Of(fine.r));
+soot *= X.S(0.94, 0.55, max(abs(q.x), abs(q.y))) * X.S(3.08, 2.6, q.z);  // gone before its box ends, which would cut it on a line
 return float4(0, 0, saturate(soot * 1.5) * Paint.r, 0.012);"""
 
 # A lump of charcoal, or of what was blown to pieces: a ball of the engine's, whose skin is drawn in to the nearest of a few planes by

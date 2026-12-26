@@ -17,6 +17,7 @@
 # - a value of a renderer whose switch is off is refused: switches are said first, by themselves (Emitter.draw);
 # - a system cannot be made over one that is there. It is emptied and filled again, and keeps who refers to it.
 
+FX_CLEARS = 24  # after so many calls
 FX_TOOLS = "NiagaraToolsets.NiagaraToolset_System"
 FX_KINDS = {"float": ("Niagara.NiagaraFloat", ["value"]), "int": ("Niagara.NiagaraInt32", ["value"]), "bool": ("Niagara.NiagaraBool", ["value"]), "place": ("Niagara.NiagaraPosition", "xyz"),
             "two": ("CoreUObject.Vector2f", "xy"), "three": ("CoreUObject.Vector3f", "xyz"), "four": ("CoreUObject.Vector4f", "xyzw"), "quat": ("CoreUObject.Quat4f", "xyzw"), "color": ("CoreUObject.LinearColor", "rgba")}
@@ -87,6 +88,20 @@ def fx_parts(steps, wears):
             args = [(one["name"], one.get("type")) for one in args]
         shape.append((how, of, args))
     return {"shape": word(shape), "said": [word(step) for step in steps]}
+
+
+def fx_all(system, steps, names):
+    """All of them, one after another. This is one frame to the editor, which clears away between frames alone: what each call
+    left lying, a copy of the whole system, was kept until all were done, and a large blast's four hundred took 14 GB."""
+    for i, step in enumerate(steps):
+        fx_do(system, step, names)
+        if i % FX_CLEARS == FX_CLEARS - 1:
+            fx_clear()
+
+
+def fx_clear():
+    unreal.AutomationUtilsBlueprintLibrary.finish_all_asset_compilation()
+    unreal.SystemLibrary.execute_console_command(unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world(), "OBJ GC")
 
 
 class Emitter(object):
@@ -358,7 +373,7 @@ class Effect(object):
         e.stays = False
         e.draw("Mesh", Meshes=[{"Mesh": at_("/Engine/BasicShapes/Sphere.Sphere")}], bOverrideMaterials=True, OverrideMaterials=[{"ExplicitMat": at_("%s.%s" % (look, short(look)))}])
 
-    def fill(self, at, much, far, once=None, flicker="1"):
+    def fill(self, at, much, far, once=None, flicker="1", gives=0.13):
         """What the air and all that is lit give back: wide, faint, cooler than the fire, and no shadow of it, so that what is
         near and turned away is dark and not a hole. `far` (cm) is how near it grows no brighter."""
         e = self.emitter("Fill")
@@ -367,7 +382,7 @@ class Effect(object):
         else:
             e.all_at_once(1)
         e.frame(("Particles.Position", "place", at), ("Particles.LightRadius", "float", "7 * " + far))
-        e.frame(("Particles.Color", "color", "float4(lerp(float3(0.42, 0.62, 1.0), lerp(User.Color.rgb, User.Core.rgb, 0.4), 0.22) * User.Light * %s * 0.055 / (%s * %s) * (%s), 1)" % (much, far, far, flicker)))
+        e.frame(("Particles.Color", "color", "float4(lerp(float3(0.42, 0.62, 1.0), lerp(User.Color.rgb, User.Core.rgb, 0.4), 0.22) * User.Light * %s * %g / (%s * %s) * (%s), 1)" % (much, gives, far, far, flicker)))
         e.draw("Light", RadiusScale=1.0, bAffectsTranslucency=False, bAllowMegaLights=True, bMegaLightsCastShadows=False, bOverrideInverseExposureBlend=True, InverseExposureBlend=1.0, bUseInverseSquaredFalloff=False, DefaultExponent=4.0, SpecularScale=0.0)
 
     def star(self, name, where, across, streak, life=None, flicker="1"):
@@ -457,7 +472,7 @@ class Effect(object):
         much = self.lit("%s * %s" % (r, r), (self.cm / 2) ** 2)
         self.lamp("Lamp", [], [[("Particles.Up", "float", "(Particles.Stand + 0.5) / 3.0 - 1")], [("Particles.Position", "place", FX_OWNER + " + float3(cos(%s) * sqrt(1 - Particles.Up * Particles.Up), sin(%s) * sqrt(1 - Particles.Up * Particles.Up), Particles.Up) * %s * 0.8" % (round_, round_, r))]],
                   much, soft="(0.9 * %s)" % r, stands=6, flicker="1 + 0.12 * sin(Engine.Time * 9) * sin(Engine.Time * 5.3)")
-        self.fill(FX_OWNER + " + float3(0, 0, 2.5) * " + r, much, "(5 * %s)" % r)
+        self.fill(FX_OWNER + " + float3(0, 0, 2.5) * " + r, much, "(5 * %s)" % r, gives=0.9)
 
     def body(self, look, many, wide, more):
         """A ribbon along its way."""
@@ -797,7 +812,7 @@ class Effect(object):
             pall = self.emitter("Pall").at_once(34)
             pall.born(FX_LUCK, ("Particles.Arm", "float", "fmod(float(Particles.UniqueID), 34.0)"), ("Particles.Other", "float", "rand(1.0)"), ("Particles.Way", "three", FX_ANY))
             pall.born(("Particles.Late", "float", "(0.28 + 5.6 * pow(Particles.Arm / 34.0, 1.35)) * %g" % second))
-            pall.born(("Particles.Lifetime", "float", "Particles.Late + (4.4 + 1.8 * Particles.Other - 1.2 * Particles.Arm / 34.0) * %g" % second), ("Particles.Less", "float", "1 - 0.62 * Particles.Arm / 34.0"))
+            pall.born(("Particles.Lifetime", "float", "Particles.Late + (4.4 + 1.8 * Particles.Other - 1.2 * Particles.Arm / 34.0) * %g" % second), ("Particles.Less", "float", "1 - 0.40 * Particles.Arm / 34.0"))
             pall.frame(("Particles.Then", "float", "max(Particles.Age - Particles.Late, 0) / %g" % second), ("Particles.Old", "float", "saturate((Particles.Age - Particles.Late) / (Particles.Lifetime - Particles.Late))"))
             pall.frame(("Particles.Climbs", "float", "0.16 + (0.78 - 0.25 * Particles.Arm / 34.0) * (1 - exp(-0.75 * Particles.Then)) + 0.15 * Particles.Then"))
             pall.frame(("Particles.Position", "place", "%s + (float3(Particles.Way.xy, 0) * (0.10 + 0.24 * Particles.Climbs) * Particles.Less + float3(sin(Particles.Climbs * 2.3 + 1) * 0.10, cos(Particles.Climbs * 1.9) * 0.08, Particles.Climbs)) * %s + User.Wind * Particles.Then * %g" % (ground, size, second)),
@@ -931,7 +946,7 @@ class Effect(object):
 
 FX_WEARS = {"leaves": ["Leaf"], "petals": ["Leaf"], "feathers": ["Leaf"], "ash": ["Leaf"], "snow": ["Fleck"], "rain": ["Fleck"], "dust": ["Fleck"], "splash": ["Crown", "Drop", "Ripple"], "explosion": ["Blast", "Spark", "Puff", "Scorch", "Lump"], "water": ["Flow", "Drop"], "flame": ["Flame", "Smoke", "Spark", "Coals", "Rag", "Soot", "Lump"], "orb": ["Orb", "Spark", "Flow", "Drop"], "beam": ["Beam", "Star", "Spark"], "stream": ["Stream", "Star", "Spark"], "lightning": ["Bolt", "Star", "Spark"], "ring": ["Ring", "Curtain", "Spark"], "shield": ["Shield", "Spark"], "trail": ["Trail"], "aura": ["Aura", "Wisp", "Spark"]}
 FX_OWN = ("Bolts", "Signs", "Cells", "Film", "Way", "Sides", "Shapes", "Burns", "Drift")  # pictures of one effect alone; the rest are the same for all
-FX_VERSION = "17"  # raised when what a system is made of changes
+FX_VERSION = "19"  # raised when what a system is made of changes
 
 
 def fx_picture(file, own):
@@ -1056,16 +1071,13 @@ def effect(facts):
         parts = fx_parts(steps, worn)
         if before.get("shape") == parts["shape"]:
             names = parts["names"] = before["names"]
-            for step, was, now in zip(steps, before["said"], parts["said"]):
-                if was != now:
-                    fx_do(system, step, names)
+            fx_all(system, [step for step, was, now in zip(steps, before["said"], parts["said"]) if was != now], names)
         else:
             names = parts["names"] = []
             if not fresh:
                 for one in fx_call("GetSystemSummary", system=at_(system))["returnValue"]["emitters"]:
                     fx_call("RemoveEmitter", emitterRef={"system": at_(system), "emitterName": one["emitterName"]})
-            for step in steps:
-                fx_do(system, step, names)
+            fx_all(system, steps, names)
     except Exception:
         # Half of one is nobody's work: gone, or made anew next time.
         if fresh:

@@ -322,7 +322,9 @@ mod tests {
         assert!(far(&early) < far(&best) && seen(&best) > 200 && seen(&late) < 12, "{} {} {} {}", far(&early), far(&best), seen(&best), seen(&late));
         assert!(early.iter().chain(&best).chain(&late).all(|l| l.at.iter().flatten().chain(&l.r).all(|x| x.is_finite()) && l.r[0] > 0.));
         let pace = 30. * crate::effect::usual("explosion").pace;
-        assert!(smoke((0.3 * pace) as usize)[0] < 0.1 && smoke((1.3 * pace) as usize)[0] > 0.4);
+        // Soot, that greys as it thins out, and stays dark: what burns fuel smokes black, and paler was the dust of a wall.
+        let (young, old) = (smoke((0.3 * pace) as usize)[0], smoke((1.3 * pace) as usize)[0]);
+        assert!(young < 0.1 && old > 2. * young && old < 0.25, "{young} {old}");
         // Four times as large, it takes twice as long to be as far.
         let (a, b) = (far(&at(3., 0.3)) / 3., far(&at(12., 0.6)) / 12.);
         assert!((a - b).abs() < 0.01 && (lasts(12.) / lasts(3.) - 2.).abs() < 1e-3, "{a} {b}");

@@ -177,7 +177,8 @@ unreal.get_editor_subsystem = lambda kind: types.SimpleNamespace(get_editor_worl
 unreal.NiagaraFunctionLibrary = types.SimpleNamespace(spawn_system_at_location=spawn)
 unreal.EditorAssetLibrary = types.SimpleNamespace(save_asset=lambda p, only: True, duplicate_asset=duplicate, delete_asset=lambda p: (world.pop(p), asleep.discard(p)))
 engine = {"version": "5.9.0-1+++UE5+Release-5.9", "r.MegaLights.EnableForProject": 1, "r.RayTracing": 1}
-unreal.SystemLibrary = types.SimpleNamespace(get_engine_version=lambda: engine["version"], get_console_variable_int_value=lambda name: engine.get(name, 0))
+cleared = []
+unreal.SystemLibrary = types.SimpleNamespace(execute_console_command=lambda world, what: cleared.append((what, len(called))), get_engine_version=lambda: engine["version"], get_console_variable_int_value=lambda name: engine.get(name, 0))
 unreal.EditorLoadingAndSavingUtils = types.SimpleNamespace(reload_packages=reload_packages)
 unreal.load_package = lambda p: world[p]
 
@@ -393,9 +394,13 @@ for name in ("SM_Keg_Torn", "SM_Keg_Lid"):
     world["/Game/A/" + name].have["static_materials"] = [types.SimpleNamespace(get_editor_property=lambda key: own)]
     world["/Game/A/" + name].get_bounds = lambda: types.SimpleNamespace(box_extent=types.SimpleNamespace(x=30.0, y=30.0, z=45.0))
 burst = dict([one for one in FACTS if one["kind"] == "explosion"][0], effect="Keg", bursts=["SM_Keg_Torn", "SM_Keg_Lid"])
+del cleared[:], called[:]
 a = run(files([burst]))
 check(not a["failed"] and not a["wrong"] and "M_FX_Torn" in a["new"] and "MI_FX_Keg_MI_Keg" in a["new"], a)
 check(world["/Game/A/MI_FX_Keg_MI_Keg"].have["parent"] is world["/Game/Relay/M_FX_Torn"] and "used_with_niagara_mesh_particles" not in shared.have, "it wears its own")
+# All of it is one frame to the editor, which would keep what each call leaves until that is over: 14 GB for this one.
+gaps = [b[1] - a_[1] for a_, b in zip(cleared, cleared[1:])]
+check(len(cleared) > 8 and all(what == "OBJ GC" for what, _ in cleared) and max(gaps) <= 40, (len(cleared), max(gaps or [0])))
 check({"Shell", "Lid"} <= set(world["/Game/A/NS_Keg"].emitters), list(world["/Game/A/NS_Keg"].emitters))
 # 5.8 has the plugin and asks for other words: only the materials are made there.
 engine["version"] = "5.8.2-1+++UE5+Release-5.8"
