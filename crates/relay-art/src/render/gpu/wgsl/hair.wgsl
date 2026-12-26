@@ -95,7 +95,7 @@ fn look_at(strand: u32, u: f32) -> Shade {
     if tone != NONE { let t = vec3f(vec3u(tone, tone >> 10u, tone >> 20u) & vec3u(1023u)) / 1023.; c = t * t; }
     let banded = f(k + 26u);
     if banded > 0. {
-        let b = mix(1., mix(1.28, 1., ease((u - 0.10) / 0.40)) * mix(1., 0.52, ease((u - 0.58) / 0.30)), banded);
+        let b = mix(1., mix(1.28, 1., ease((u - 0.10) / 0.40)) * mix(1., 0.62, ease((u - 0.58) / 0.30)), banded);
         c = mix(c * b, vec3f(1.1, 1., 0.88) * lum(c) * b, 0.35 * banded * (1. - ease(u / 0.4)));
     }
     if (has_ & 1u) != 0u { c = mix(f3(k + 4u), c, ease((u - 0.04) / 0.42)); }

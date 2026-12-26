@@ -18,11 +18,10 @@ GROOM_PLUGINS = 'Unreal draws hair by the strand with its plugins "Groom" and "A
 GROOM_COLOR = """float3 C = Kept * Kept * Tint;
 float Most = max(max(C.r, C.g), max(C.b, 1e-4));
 return saturate(Bright * pow(Most, Deeper) * pow(C / Most, Richer) * (1 - Rooted * pow(1 - saturate(Along), 1.5)));"""
-A_GROOM = (("Bright", 0.65), ("Deeper", 1.0), ("Richer", 0.85), ("Rooted", 0.0))
+A_GROOM = (("Bright", 1.05), ("Deeper", 1.0), ("Richer", 0.95), ("Rooted", 0.0))
 
-# A coat of short hair has its layers under the strands, so three of ten strands will do, twice as wide, and the shade at their
-# roots is drawn in (`Rooted`) and not reckoned through a grid of its own for every frame. Near by that is 3 ms of a wolf's 12.
-COAT_SHARE, COAT_WIDER = 0.3, 1.8
+# A coat has its layers under the strands, and its file only as many as are wanted over them (groom/abc.rs, `thinned`). The shade
+# at their roots is drawn in (`Rooted`) and not reckoned through a grid of its own for every frame.
 
 
 def grow_groom(g):
@@ -57,9 +56,11 @@ def groom_look(said):
     """What the first groom, the head's or the coat, says of all."""
     first = said["groups"][0]
     shine, wet = first["shine"], first["wet"]
-    values = {"Rough": max(0.12, min(0.8, 0.35 / max(shine, 0.05) ** 0.6 * (1 - 0.45 * wet))), "Shine": min(1.0, 0.3 * shine + 0.5 * wet), "Strays": 0.3, "Bright": 0.65, "Richer": 0.85, "Rooted": 0.0}
+    # `Shine` is of the light that comes back with no colour: under a sky more of it is a grey film over all the hair, and what
+    # is under that was made half as light to look right. Judged against a daylight sky, not a studio's lamps.
+    values = {"Rough": max(0.12, min(0.8, 0.35 / max(shine, 0.05) ** 0.6 * (1 - 0.45 * wet))), "Shine": min(1.0, 0.09 * shine + 0.5 * wet), "Strays": 0.3, "Bright": 1.05, "Richer": 0.95, "Rooted": 0.0}
     if first["coat"]:
-        values.update(Rough=0.85, Shine=0.05, Strays=0.1, Bright=0.5, Richer=0.35, Rooted=0.9)  # a brown bear is a red one otherwise
+        values.update(Rough=0.85, Shine=0.05, Strays=0.1, Bright=1.05, Richer=0.35, Rooted=0.7)  # a brown bear is a red one otherwise
     return values
 
 
@@ -170,7 +171,7 @@ def as_far_as(groom, mesh_lods, mi, said):
         lods = []
         for at in range(mesh_lods):
             one = unreal.HairLODSettings()
-            for key, value in dict(curve_decimation=COAT_SHARE if coat else 1.0, vertex_decimation=1.0, angular_threshold=0.0, screen_size=[1.0, 0.5, 0.25, 0.125][min(at, 3)], thickness_scale=COAT_WIDER if coat else 1.0, visible=at == 0, geometry_type=unreal.GroomGeometryType.STRANDS).items():
+            for key, value in dict(curve_decimation=1.0, vertex_decimation=1.0, angular_threshold=0.0, screen_size=[1.0, 0.5, 0.25, 0.125][min(at, 3)], thickness_scale=1.0, visible=at == 0, geometry_type=unreal.GroomGeometryType.STRANDS).items():
                 one.set_editor_property(key, value)
             lods.append(one)
         of = unreal.HairGroupsLOD()

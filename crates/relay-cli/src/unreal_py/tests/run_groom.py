@@ -183,7 +183,7 @@ mesh.slots.append(("Ada_Pelt", "/Game/Ada/MI_Ada_Pelt"))
 facts["strands"].update(md5="three", groups=[group(coat=True), group()])
 g = bring()
 near = [of.have["lods"][0].have for of in groom.have["hair_groups_lod"]]
-check(near[0]["curve_decimation"] < 1 < near[0]["thickness_scale"] and near[1]["curve_decimation"] == near[1]["thickness_scale"] == 1.0, near)
+check(all(n["curve_decimation"] == n["thickness_scale"] == 1.0 for n in near), near)  # which of a coat's strands are left out is said in its file, by the place
 check([one.have["shadow_settings"].have["voxelize"] for one in groom.have["hair_groups_rendering"]] == [False, True], "a grid for the hair alone")
 out = dict(zip([s for s, _ in mesh.slots], body.have["override_materials"]))
 check(out["Ada_Pelt"] is None and out["Ada_Hair"] == "M_Art_Unseen", out)

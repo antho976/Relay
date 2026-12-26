@@ -235,7 +235,7 @@ impl Eye {
             // A great cat's stay round.
             "cat" | "lion" => Eye { pupil: Pupil::Round(0.20), ring: 0.92, color: "#b98a2c" },
             "dog" => Eye { pupil: Pupil::Round(0.27), ring: 0.88, color: "#6a3d18" },
-            "wolf" => Eye { pupil: Pupil::Round(0.27), ring: 0.92, color: "#7d6640" },
+            "wolf" => Eye { pupil: Pupil::Round(0.19), ring: 0.92, color: "#7d6640" },
             _ => Eye { pupil: Pupil::Round(0.25), ring: 0.82, color: "#6b3f1a" },
         }
     }
@@ -355,7 +355,9 @@ impl Coat {
             let up = ((light(x) - light(k.side)) / (0.92 - light(k.side)).max(0.05)).clamp(0., 1.);
             to(c, [0.80, 0.76, 0.69], 0.92 * up.powf(0.75))
         };
-        Coat { back: of(k.back), side: c, belly: of(k.belly), leg: of(k.leg), foot: of(k.foot), face: of(k.face), cheek: of(k.cheek), bridge: of(k.bridge), tip: of(k.tip), mane: of(k.mane), ink: of(k.ink), ..k }
+        // A wolf's legs and the back of its nose are tan, whatever grey it is.
+        let warm = |x: Rgb, t: f64| -> Rgb { if kind == "wolf" { let l = light(x); to(x, [1.26 * l, 0.955 * l, 0.62 * l], t) } else { x } };
+        Coat { back: of(k.back), side: c, belly: of(k.belly), leg: warm(of(k.leg), 0.70), foot: warm(of(k.foot), 0.40), face: of(k.face), cheek: of(k.cheek), bridge: warm(of(k.bridge), 0.55), tip: of(k.tip), mane: of(k.mane), ink: of(k.ink), ..k }
     }
 
     fn of(kind: &str, name: &str) -> Coat {
@@ -474,6 +476,11 @@ pub fn body(r: &BeastRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
         let pad = far.clone().step(0.80, 0.85) * far.clone().step(0.965, 0.93) * high.clone().step(-0.150, -0.125) * high.clone().step(0.015, -0.010);
         zones.push(plate(one(dark(c.face, 0.22)), (rows(&far, 0.032) * rows(&high, 0.030)).step(0.62, 0.86) * pad * 0.62));
     }
+    // Down the throat and the front of the chest it is pale as its cheeks are.
+    if kind == "wolf" {
+        let fore = is(HideIs::Along).step(0.95, 0.70) * is(HideIs::Head).step(0.95, 0.70);
+        zones.push(plate(one(to(c.cheek, c.belly, 0.35)), over.clone().step(0.05, -0.45) * fore * down.clone().step(0.10, -0.20) * 0.80));
+    }
     // A coat is of several hairs: pale wool under it, and longer ones over that whose bands are dark, or on a bear gold. Which one
     // a hair is, is its own; how many of each, goes by the place. A lock is a little darker or paler than the next.
     if let Some((wool, guard, shares)) = match kind {
@@ -575,7 +582,7 @@ pub fn body(r: &BeastRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
         let light = 1. + 0.12 * much;
         vec![
             // Baked, it lies under a game's layers of that coat and is all there is of it far away: as dark as hair is among hair.
-            Layer { color: one([0.80 * light, 0.75 * light, 0.67 * light]), multiply: true, mask: Some(nap.clone().step(1.0, 0.985) * on.clone()), ..Default::default() },
+            Layer { color: one([0.62 * light, 0.58 * light, 0.52 * light]), multiply: true, mask: Some(nap.clone().step(1.0, 0.985) * on.clone()), ..Default::default() },
             shade([0.46, 0.42, 0.39], nap.clone().step(0.46, 0.10) * num(0.62 * much) * on.clone()),
             shade([0.60, 0.56, 0.53], grown.clone().step(0.55, 0.05) * num(0.42 * much) * on.clone()),
             shade([0.62, 0.58, 0.55], hair.clone().step(0.60, 1.) * num(0.40 * much) * on.clone()),

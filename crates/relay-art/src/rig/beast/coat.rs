@@ -187,7 +187,7 @@ impl Hide {
         let high = 2. * self.thick(q) - self.plan.stuffed(q, self.head.of_place(q)) + (0.011 * ear + 0.030 * self.tuft(q)) * self.plan.fur.min(1.);
         let least = if matches!(self.plan.foot, Foot::Paw { .. }) { 0.0034 * self.plan.fur.min(1.) } else { 0. };
         // A ruff stands out from the cheeks, or a head seen from before is a smooth disc before its neck.
-        let high = high * (1. + self.plan.ruff(self.head.of_place(q)));
+        let high = high * (1. + self.plan.ruff(self.head.of_place(q))) * self.open(q);
         Hair { way: self.way(q, n), long: self.long(p), thick: high.max(least) * self.size }
     }
 
@@ -233,7 +233,38 @@ impl Hide {
         // In the hollow of an ear it is no longer than what is baked: strips there would be holes with hair round them. What fills it
         // stands along its edges and reaches over.
         let hollow = ease((self.head.in_ear(q) - 0.03) / 0.15);
-        (long + (long.min(0.028) - long) * hollow).max(0.036 * self.rim(q).0).max(0.080 * self.tuft(q) * self.plan.fur.min(1.)) * self.size
+        (long + (long.min(0.028) - long) * hollow).max(0.036 * self.rim(q).0).max(0.080 * self.tuft(q) * self.plan.fur.min(1.)) * self.open(q) * self.size
+    }
+
+    /// How near the bare edge of an eye or a nose hair is cropped, or it would hang over what it grows round: 1 away from them.
+    pub fn open(&self, q: V3) -> f32 {
+        if self.plan.skull.ear_size[0] <= 0. { return 1. }
+        let (e, ball) = (self.head.at_eye(q), self.head.ball());
+        let eye = if e[2] < 0. || len(e) > 3.6 * ball { 1. } else { 0.32 + 0.68 * ease(-self.head.in_eye(q) / (1.5 * ball)) };
+        let t = self.head.of_place(q);
+        let nose = if t[1] < 0.6 { 1. } else { 0.42 + 0.58 * ease((self.off_nose(t) - 1.) / 1.6) };
+        // The upper lip's hair is short to its edge, or the mouth is grown over.
+        let lips = if t[1] < self.head.corner() - 0.02 || t[1] > 1.05 || t[0].abs() > 0.3 { 1. } else {
+            let off = t[2] - self.head.lips_at(t[1].clamp(self.head.corner(), 1.));
+            0.34 + 0.66 * ease((off.abs() - 0.006) / if off > 0. { 0.055 } else { 0.035 })
+        };
+        eye.min(nose).min(lips)
+    }
+
+    /// How far off the nose's middle a place in the head's own shares is: 1 at the edge of its leather.
+    fn off_nose(&self, t: V3) -> f32 {
+        let [nt, nu, nw, nh] = self.head.of.nose;
+        ((t[0] / (nw * 1.18)).powi(2) + ((t[2] - nu) / (nh * 1.22)).powi(2) + ((t[1] - nt - 0.012) / 0.062).powi(2)).sqrt()
+    }
+
+    /// How much closer hair stands than on a flank, by how short it is and how near it is looked at: 1 on the body, more on a face,
+    /// most round what is bare there.
+    pub fn close(&self, q: V3) -> f32 {
+        if self.plan.skull.ear_size[0] <= 0. { return 1. }
+        let t = self.head.of_place(q);
+        if t[0].abs() > 0.6 || t[2].abs() > 1. { return 1. }
+        let ear = (self.head.in_ear(q) * 0.6).max(self.head.ear_rim(q).0);
+        1. + (2.6 * ease((t[1] - 0.12) / 0.25)).max(1.8 * ear) + 2.4 * (1. - self.open(q)) / 0.6
     }
 
     /// Between two toes of a paw: 1 in the furrow there, at a place in heights.
@@ -255,14 +286,14 @@ impl Hide {
         let t = head.of_place(q);
         if t[1] < 0.2 || t[0].abs() > 0.8 || t[2].abs() > 1. { return [0.; 2] }
         let nosed = self.plan.skull.ear_size[0] > 0. && !matches!(self.plan.foot, Foot::Hoof { .. });
-        let [nt, nu, nw, nh] = head.of.nose;
-        let e = ((t[0] / (nw * 1.18)).powi(2) + ((t[2] - nu) / (nh * 1.22)).powi(2) + ((t[1] - nt - 0.012) / 0.062).powi(2)).sqrt();
+        let [nt, nu, ..] = head.of.nose;
+        let e = self.off_nose(t);
         // Down from the nose to the lip runs its cleft.
         let cleft = if t[1] > nt - 0.03 && t[2] < nu && t[2] > head.lips_at(t[1]) { ease((0.012 - t[0].abs()) / 0.006) } else { 0. };
         let nose = if nosed { ease((1.06 - e) / 0.10).max(cleft) } else { 0. };
         // The black of the lips: more of it on a dog's lower one than on the upper, and most by the corner.
         let line = head.lips_at(t[1].clamp(head.corner(), 1.));
-        let own = if nosed { (if t[2] < line { 0.0045 } else { 0.0015 }) + 0.006 * ease((head.corner() + 0.16 - t[1]) / 0.16) } else { 0.008 };
+        let own = if nosed { (if t[2] < line { 0.0065 } else { 0.0025 }) + 0.006 * ease((head.corner() + 0.16 - t[1]) / 0.16) } else { 0.008 };
         // Behind the corner it runs out to a point.
         let own = if nosed { own * ease((t[1] - head.corner() + 0.010) / 0.050) } else { own };
         let lips = if t[1] > head.corner() - 0.022 { ease(1. - ((t[2] - line).abs() - own) / if nosed { 0.007 } else { 0.016 }) * ease((t[1] - head.corner() + 0.022) / 0.022) } else { 0. };

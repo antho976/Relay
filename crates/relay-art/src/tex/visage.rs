@@ -314,11 +314,11 @@ pub fn face(r: &HumanRecipe, k: &Looks, cm: f64, skin: Vec<Layer>) -> Vec<Layer>
         put(hair(drawn(What::Stubble, (0.10 * shaved + 1.25 * k.stubble).min(1.), 0.04 + 0.16 * k.stubble, 212) * (0.35 + 0.9 * k.stubble).min(0.95), to(k.hair, c, 0.12)));
     }
     if k.scalp > 0. {
-        put(shade(to([1.; 3], k.hair, 0.72), on(Visage::Scalp) * (0.70 * k.scalp)));
+        put(shade(to([1.; 3], k.hair, 0.86), on(Visage::Scalp) * (0.95 * k.scalp)));
         put(hair(drawn(What::Scalp, (0.35 + 0.65 * k.scalp).min(1.), 0.12 + 0.20 * k.scalp, 213) * (0.9 * k.scalp).min(0.9), k.hair));
     }
     let brown = k.brows.unwrap_or(k.hair);
-    put(shade(to([1.; 3], brown, 0.60), on(Visage::Brow(thick)) * if k.fine_brows { 0.30 } else { 0.40 } * growth::brow_full(r) as f64));
+    put(shade(to([1.; 3], brown, 0.60), on(Visage::Brow(thick)) * if k.fine_brows { 0.46 } else { 0.40 } * growth::brow_full(r) as f64));
     if !k.fine_brows { put(hair(drawn(What::Brow, growth::brow_full(r) as f64, 1., 214) * 0.94, brown.map(|x| x * 0.85))) }
 
     // ---- lips: a soft edge, a pale line over it, creases down them, dark between
