@@ -172,6 +172,8 @@ impl Service {
         if !f.morphs.is_empty() {
             v["face_shapes"] = json!(f.morphs.iter().map(|m| &m.name).collect::<Vec<_>>());
         }
+        let owed = super::taken::owed(f);
+        if !owed.is_empty() { v["credits"] = json!(owed) }
         let holds = super::holds::said(f);
         if !holds.is_empty() { v["holds"] = json!(holds); }
         if tree || f.joints.len() <= 90 {

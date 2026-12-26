@@ -453,7 +453,7 @@ hands in the body, hands, knees or a seat in, over or sliding on what they rest 
 art_film(path, figure, clip) and look: numbers do not see a stiff or odd pose. It is a strip in clay: frames or times, between=[a, b],
 views=["front", "side"], trails=["hand_r"], follow for clips that travel, paint="weights", out="x.png". Painted and lit: art_render, sheet or video.
 art_rig(path, figure, clip, bones, times) says where bones are; contacts=[{"a": "hand_r", "b": "handle", "within": .02,
-"from": .4, "to": 1}] whether a hand stays on something, `did` what was done, in numbers. ground_speed: how fast the game moves the body."#;
+"from": .4, "to": 1}] whether a hand stays on something, `did` what was done, in numbers; its `recorded`, and `credits` of the figure: whose recorded movement it is, to be named in the credits of the game (CC BY 4.0). ground_speed: how fast the game moves the body."#;
 
 /// Pictures on a model, by code.
 const TEXTURES: &str = r##"Textures by code. No UVs to lay, no picture to draw: say what each material is.

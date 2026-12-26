@@ -768,6 +768,16 @@ about the *model's* axes, never the bone's own, so the same numbers mean the sam
   under them; steps get shorter and quicker, knees give, feet stay low and wide, arms hang on to it. A load counts by the size of who carries it.
 - **Hands at rest** (`rig/loose.rs`, `rig/lap.rs`): a free hand has a relaxed curl, tighter the faster it runs, and its fingers follow the wrist
   a beat late. One that comes to lie on a thigh is brought down until its palm is on what is worn there, and each finger bent until it touches.
+- **Recorded movement** (`rig/taken.rs`, `assets/motion/`). On those planned feet, what a body does from its hips up and with the leg that swings is as people
+  were recorded to do it: an even cycle of 32 moments for each walk, run and walk back, the mean of a take's most usual strides, said in angles and leg lengths, so it
+  fits any body with a person's bones. The laws of `stride.rs` say how all of it grows with speed, load and hill; the recording is laid on as what it does
+  otherwise than they say at its own speed. With no `style` it goes between an easy walk and a hurried one; `sneak`, `limp`, `heavy`, `proud`, `drunk`, `old`, `cocky`, `angry`, `happy`
+  and `sad` have takes of their own, the other styles the plain ones under their words. Whoever stands sways as somebody stood, and `block()` with something long in the hand
+  goes as a sword was put in a blow's way (`acting/recorded.txt`). Not recorded, so still written by hand: cuts, thrusts, sideways steps, sitting, lying, creatures on four legs.
+- **Whose movement that is.** Both sets are [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) and changed here (`assets/motion/LICENSE`): *100STYLE* by Ian Mason, Sebastian Starke and
+  Taku Komura (2022, <https://doi.org/10.5281/zenodo.8127870>), and the recordings of *Touché: Data-Driven Interactive Sword Fighting in Virtual Reality* by Javier Dehesa, Andrew Vidler,
+  Christof Lutteroth and Julian Padget (CHI 2020, <https://researchdata.bath.ac.uk/754>). **A game that ships such clips names them in its credits.** So nobody misses it, a clip says it
+  under `did` (`recorded`), a figure and its entry in an export under `credits`, and the .glb in its own `asset.copyright`.
 - **Turning** (`rig/turning.rs`): `walk(turn=60)` goes round a curve, `walk(path=[...])` along a line,
   `start=` and `stop=` lead from and to a standing pose, `turn(90)` steps round on the spot. The way
   is planned first, each foot is put down on it as it goes at the middle of its stand, and the root's

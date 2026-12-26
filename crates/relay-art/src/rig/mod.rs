@@ -80,6 +80,7 @@ pub mod skeleton;
 pub mod rings;
 pub mod slip;
 pub mod stride;
+pub mod taken;
 pub mod turning;
 pub mod swing;
 pub mod watch;

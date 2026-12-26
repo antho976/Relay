@@ -341,9 +341,9 @@ pub fn go(f: &Figure, c: &mut Clip, plan: &Plan) -> Result<(), String> {
         let (stiff, damp) = (std::f64::consts::TAU / (0.66 * slow), 0.34);
         let (mut x, mut v) = (0f64, 0f64);
         (0..((whole - end + ramp) / dt).ceil() as usize + 1).map(|i| {
-            // It feels it a little before it does it.
+            // It feels it a little before it does it, and has the lean it went with to come out of.
             let t = end - ramp + i as f64 * dt;
-            let to = hold(end - t - 0.10 * slow, 1., 0.34);
+            let to = hold(end - t - 0.10 * slow, 1.12, 0.36);
             v += (stiff * stiff * (to - x) - 2. * damp * stiff * v) * dt;
             x += v * dt;
             x * ease(((whole - 0.05 * cycle - t) / (0.24 * slow)).clamp(0., 1.))

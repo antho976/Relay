@@ -1,0 +1,14 @@
+The files here that hold movement (motion.bin, and the poses in src/rig/acting/recorded.txt that blows.py writes) are made from two sets
+of recordings, both under the Creative Commons Attribution 4.0 International licence (CC BY 4.0,
+https://creativecommons.org/licenses/by/4.0/). Whoever ships a game with clips made from them names their authors.
+
+1. 100STYLE. Ian Mason, Sebastian Starke and Taku Komura. "Real-Time Style Modelling of Human Locomotion via Feature-Wise
+   Transformations and Local Motion Phases", Proceedings of the ACM on Computer Graphics and Interactive Techniques 5(1), 2022.
+   https://doi.org/10.5281/zenodo.8127870
+   Changed: some of the styles; played as angles of a body of any size; the mean of the most usual strides; led into loops; packed.
+
+2. Touché: Data-Driven Interactive Sword Fighting in Virtual Reality (the animation data). Javier Dehesa, Andrew Vidler,
+   Christof Lutteroth and Julian Padget. CHI 2020. https://researchdata.bath.ac.uk/754
+   Changed: a few moves cut out; mirrored for some; told as poses of a body of any size; their pace and their steps changed.
+
+No author of either endorses this tool or what is made with it. The files come as they are, without warranties of any kind.

@@ -1077,12 +1077,13 @@ impl Steps {
         // How much higher than plain it lifts its feet.
         let high = lift / (if run { 0.2 } else { 0.05 } * long);
         let mut airs = Vec::new();
+        let taken = super::stride::seen(w, run, long);
         // What it leans against or drags leaves its feet behind it, at a run no further than its legs go.
         let own = super::stride::behind(p, run);
         // In high heels a foot is put down nearer: there an ankle turned down already has the leg behind it to follow.
         let behind = (own + manner.behind + if run { 0. } else { 0.05 * f.heels().min(1.) }).min((0.85 * long / step.max(1e-6) - 0.5).max(own));
         let steps = Steps { behind: if ahead { behind } else { 0. }, heel, off: if !ahead { 0. } else if run { 1.6 } else { 1.63 }, tilt: super::roam::ground::tilt(w.slope.map(|x| x as f32)), legs, person, run, long, stand, lift, bob, sway, speed: w.speed, cycle, step, strike, push, way, gallop };
-        if ahead { airs.extend(steps.legs.iter().map(|l| super::stride::Air::new(&steps, l, high))) }
+        if ahead { airs.extend(steps.legs.iter().map(|l| super::stride::Air::new(&steps, l, high, taken.as_ref()))) }
         let mut steps = steps;
         steps.legs.iter_mut().zip(airs).for_each(|(l, a)| l.air = Some(a));
         Ok(steps)
@@ -1159,6 +1160,7 @@ pub(crate) fn walk(f: &Figure, c: &mut Clip, w: &Walk) -> Result<(), String> {
     let steps = Steps::new(f, &rest, w, cycle)?;
     // A body whose bones are a person's goes as one; two legs under anything else, simply.
     let one = if steps.person { super::stride::Stride::new(f, w, &steps) } else { None };
+    if one.as_ref().is_some_and(|o| o.recorded()) { super::taken::owe(c, 0) }
     let first = steps.legs.iter().find(|l| l.home[0] >= 0.).map_or(0., |l| l.phase);
     let suited = super::roam::ground::suits(super::gaits::suits(w, steps.long, f.heels(), steps.person), w, steps.long, one.is_some());
     let w = &suited;
