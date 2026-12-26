@@ -288,9 +288,9 @@ impl Doll<'_> {
         // How much too near the nearest point of it is, for an arm that is thinner on toward the hand.
         let most = of_it.iter().map(|p| {
             let u = (dot(sub(*p, elbow), v) / dot(v, v)).clamp(0., 1.);
-            (0.068 - 0.020 * u) * self.size - len(sub(*p, add(elbow, mul(v, u))))
+            (0.085 - 0.020 * u) * self.size - len(sub(*p, add(elbow, mul(v, u))))
         }).fold(0f32, f32::max);
-        (most / (0.012 * self.size)).powi(2)
+        (most / (0.008 * self.size)).powi(2)
     }
 
     /// How much of an arm from the elbow on is in the trunk, whose skin is where `trunk` says.
