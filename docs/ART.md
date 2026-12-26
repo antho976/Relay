@@ -494,7 +494,7 @@ along lines, with every corner of it laid out flat as it is drawn, so ornament a
   The index finger is solved to the point by least squares (joints in their reach). The others are closed from five bent poses each and the one that lies on
   the handle with most of its length is kept (`wrap`): from a straight one alone they stop at the first corner. The same words for the other hand take
   what is ahead: it lies across a fore end from below, 40 degrees off square and rolled 36 to its thumb, the fore end in its palm and not on its finger ends,
-  each finger spread to lie beside the next (`beside`). It is 25 mm ahead of its middle, 70 or more behind the muzzle, and right where the gun names its place
+  each finger spread to lie beside the next (`beside`). It is 25 mm ahead of its middle, 78 or more behind the muzzle, and right where the gun names its place
   on wood, a rest or by a bipod. Laid along the barrel its fingers stand apart like a claw. On a handle both hands share, it is 18 mm lower than the first, its
   first finger under the guard, and `Ask.thumb` lays both thumbs along the near side. Nothing else a hand holds goes this way: without a trigger the grip is what it was, byte for byte.
   It is painted as it was made: `star_gun::own_space` says where each of its points was before a hand had it, and `tex/paint.rs` asks its fields there.

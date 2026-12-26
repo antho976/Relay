@@ -28,6 +28,8 @@ struct Aim<'a> {
     /// And of the trunk, that arms stay out of.
     trunk: Vec<usize>,
     thing: Option<grip::Thing>,
+    /// Points of all of it, at rest, that the other arm stays out of.
+    of_it: Vec<V3>,
     /// Its own space to that of the hand at rest, from the wrist.
     own: V3,
 }
@@ -94,7 +96,7 @@ impl<'a> Aim<'a> {
         // One held by its front too is nearer the body than one in two hands together.
         let ahead = mesh.positions.iter().map(|p| dot(at(*p), back)).fold(f32::MIN, f32::max);
         let out = if d.two.is_some() && ahead > 0.30 * size { 0.50 } else { 0.90 };
-        Some(Aim { d, k, set, sight, butt, out, eye, hollow, face, trunk: body, thing: grip::Thing::new(&mesh), own: wrist })
+        Some(Aim { d, k, set, sight, butt, out, eye, hollow, face, trunk: body, thing: grip::Thing::new(&mesh), of_it: mesh.positions.iter().copied().step_by(mesh.positions.len().div_ceil(500).max(1)).collect(), own: wrist })
     }
 
     fn set_of(&self, w: &Way) -> Set {
@@ -208,7 +210,7 @@ impl<'a> Aim<'a> {
         let g = self.body(&s);
         let q = self.turned();
         // The arm to there, the hand turned just so, the elbow swung to where the wrist has it easiest.
-        let put = |k: usize, to: V3, q: Q, told_: f32, s: &mut Set| {
+        let put = |k: usize, to: V3, q: Q, told_: f32, near: &[V3], s: &mut Set| {
             let Some(a) = d.arms[k] else { return };
             let mut best = f32::MAX;
             // The shoulder of an arm that comes to it gives a little too; that of one with a stock in it is where it is.
@@ -229,17 +231,21 @@ impl<'a> Aim<'a> {
                 let c = strain(w) + ((d.elbow_out(k, az, el, elbow) - told_) / 40.).powi(2) + (give / 16.).powi(2);
                 if c >= best { continue }
                 let c = c + d.crowded(k, g[a[0]].t, [az, el, far, elbow], &trunk);
+                if c >= best { continue }
+                let c = c + d.beside_it(k, g[a[0]].t, [az, el, far, elbow], near);
                 if c < best { best = c; s.shoulder[k] = so.shoulder[k]; s.arm[k] = [az, el, far, elbow]; s.wrist[k] = w; s.aim[k][4] = 0. }
             }
             }
         };
-        put(k, wrist, q, 14., &mut s);
+        put(k, wrist, q, 14., &[], &mut s);
         // The other hand where it is on it.
         if let Some(h) = d.f.holds.iter().find(|h| h.hand.side != k && h.on.as_ref().is_some_and(|o| o.follows)) {
             if let Some(on) = &h.on {
                 let now = Trs { t: sub(wrist, turn(q, self.own)), r: q, s: [1.; 3] };
                 let to = grip::hand_at(&h.hand, &on.grip.held, &now);
-                put(1 - k, to.t, norm(qmul(to.r, inv(h.hand.rest.r))), if long { -25. } else { 10. }, &mut s);
+                // What of it is clear of the hand itself, like a magazine.
+                let near: Vec<V3> = if long { self.of_it.iter().map(|p| now.point(*p)).filter(|p| len(sub(*p, to.t)) > 0.12 * d.size).collect() } else { vec![] };
+                put(1 - k, to.t, norm(qmul(to.r, inv(h.hand.rest.r))), if long { -25. } else { 10. }, &near, &mut s);
             }
         }
         s
@@ -264,16 +270,33 @@ impl Doll<'_> {
         (dot(cross(d, down), out) * SIGN[k]).atan2(dot(down, out)).to_degrees()
     }
 
-    /// How much of an arm from the elbow on is in the trunk, whose skin is where `trunk` says.
-    fn crowded(&self, k: usize, from: V3, arm: [f32; 4], trunk: &[V3]) -> f32 {
-        let (Some(a), false) = (self.arms[k], trunk.is_empty()) else { return 0. };
+    /// Where an elbow and its hand are, for an arm told so.
+    fn elbow_at(&self, a: [usize; 3], k: usize, from: V3, arm: [f32; 4]) -> [V3; 2] {
         let d = way(k, arm[0], arm[1]);
         let (la, lb) = (len(sub(self.rest[a[1]].t, self.rest[a[0]].t)), len(sub(self.rest[a[2]].t, self.rest[a[1]].t)));
         let far = (la + lb) * arm[2];
         let along = (la * la - lb * lb + far * far) / (2. * far);
         let out = self.pole(k, d, arm[3], &super::super::math::STILL);
-        let elbow = add(from, add(mul(d, along), mul(out, (la * la - along * along).max(0.).sqrt())));
-        let hand = add(from, mul(d, far));
+        [add(from, add(mul(d, along), mul(out, (la * la - along * along).max(0.).sqrt()))), add(from, mul(d, far))]
+    }
+
+    /// How much of a forearm, sleeve and all, is in what hangs under a gun.
+    fn beside_it(&self, k: usize, from: V3, arm: [f32; 4], of_it: &[V3]) -> f32 {
+        let (Some(a), false) = (self.arms[k], of_it.is_empty()) else { return 0. };
+        let [elbow, hand] = self.elbow_at(a, k, from, arm);
+        let v = sub(hand, elbow);
+        // How much too near the nearest point of it is, for an arm that is thinner on toward the hand.
+        let most = of_it.iter().map(|p| {
+            let u = (dot(sub(*p, elbow), v) / dot(v, v)).clamp(0., 1.);
+            (0.068 - 0.020 * u) * self.size - len(sub(*p, add(elbow, mul(v, u))))
+        }).fold(0f32, f32::max);
+        (most / (0.012 * self.size)).powi(2)
+    }
+
+    /// How much of an arm from the elbow on is in the trunk, whose skin is where `trunk` says.
+    fn crowded(&self, k: usize, from: V3, arm: [f32; 4], trunk: &[V3]) -> f32 {
+        let (Some(a), false) = (self.arms[k], trunk.is_empty()) else { return 0. };
+        let [elbow, hand] = self.elbow_at(a, k, from, arm);
         let mid = mul(trunk.iter().fold([0.; 3], |s, p| add(s, *p)), 1. / trunk.len() as f32);
         [0f32, 0.2, 0.4, 0.6].iter().map(|u| {
             let p = add(elbow, mul(sub(hand, elbow), *u));

@@ -66,7 +66,7 @@ pub(crate) fn gun_of(v: Value) -> Option<Gun> {
 
 /// How far ahead of the middle of a long gun's front the other hand has it, and how far it stays behind the muzzle, metres.
 const AHEAD: f64 = 0.025;
-const BEHIND: f64 = 0.070;
+const BEHIND: f64 = 0.078;
 /// How far under its place on a short gun the other hand has the first one's, its own first finger under the guard.
 const LOWER: f64 = 0.018;
 
