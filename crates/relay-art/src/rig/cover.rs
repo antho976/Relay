@@ -75,6 +75,18 @@ pub fn under(on: &Faced, cloth: &Bvh, edges: &[V3], side: &(dyn Fn(usize) -> Opt
     if hits.is_empty() { return Vec::new() }
     let mut hit = vec![false; m.vertices()];
     hits.iter().for_each(|v| hit[*v as usize] = true);
+    // Between an arm and the side of the chest, both in one shirt, some ways end on what is covered itself: those are no way out either.
+    // Without this a scrap of an armpit stays in there by itself, with all round it gone.
+    let held = Bvh::new(m.tris().filter(|t| t.iter().all(|v| hit[*v as usize])).map(|t| t.map(|v| m.positions[v as usize])).collect());
+    let more: Vec<u32> = m.positions.par_iter().enumerate().with_min_len(2048).filter(|(v, p)| !hit[*v] && near(**p)).filter_map(|(v, p)| {
+        let s = on.round(v).iter().filter_map(|t| side(*t as usize)).reduce(f32::max)?;
+        let out = mul(on.normal[v], s);
+        if rim.nearest(*p, RIM).is_some() { return None }
+        let own: Vec<usize> = free(&held, *p, out, 1.).collect();
+        (own.len() < 26 && free(cloth, *p, out, 1.).filter(|i| own.contains(i)).nth(1).is_none()).then_some(v as u32)
+    }).collect();
+    more.iter().for_each(|v| hit[*v as usize] = true);
+    let hits: Vec<u32> = hits.into_iter().chain(more).collect();
     // One ring of points in from where it ends.
     let mut well = vec![false; m.vertices()];
     hits.iter().for_each(|v| well[*v as usize] = on.round(*v as usize).iter().all(|t| m.face_verts(*t as usize).iter().all(|v| hit[*v as usize])));
