@@ -112,6 +112,11 @@ impl Glb {
     /// much of a ball it is, 0 to 1. By how much it holds and how much face it has; None for what holds nothing, as a sheet.
     fn deep(&self, material: usize, stand: &[M4]) -> Option<(f64, f64)> {
         let (corners, faces) = self.of(material, stand)?;
+        // The panes of a house are sheets, each with an edge of its own: between them lies the house, and that is not glass.
+        let spot = |n: usize| corners.get(n).map(|p| p.map(|x| (x * 1e5).round() as i64));
+        let mut sides = std::collections::HashMap::<_, i32>::new();
+        for three in faces.as_chunks::<3>().0 { for k in 0..3 { let (a, b) = (spot(three[k]), spot(three[(k + 1) % 3])); if a < b { *sides.entry((a, b)).or_default() += 1 } else { *sides.entry((b, a)).or_default() -= 1 } } }
+        if sides.values().filter(|n| **n != 0).count() * 10 > sides.len() { return None }
         let mid: [f64; 3] = std::array::from_fn(|n| corners.iter().map(|p| p[n]).sum::<f64>() / corners.len().max(1) as f64);
         let (mut holds, mut face) = (0., 0.);
         for three in faces.as_chunks::<3>().0 {

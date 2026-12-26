@@ -1057,6 +1057,7 @@ fn strew(s: &Strew, place: &Place, there: &[Stood], copies: &HashMap<&str, Many>
         let turn = luck(i, 7, s.seed) * std::f32::consts::TAU;
         let (sn, cs) = turn.sin_cos();
         let mut r = [[cs, -sn, 0.], [sn, cs, 0.], [0., 0., 1.]];
+        let mut down = 0f32;
         if s.tumble {
             // Any way up, each as likely.
             let (z, a) = (luck(i, 10, s.seed) * 2. - 1., luck(i, 11, s.seed) * std::f32::consts::TAU);
@@ -1065,7 +1066,20 @@ fn strew(s: &Strew, place: &Place, there: &[Stood], copies: &HashMap<&str, Many>
         } else {
             // None stands quite straight.
             let (a, b) = (luck(i, 10, s.seed) - 0.5, luck(i, 11, s.seed) - 0.5);
-            let way = unit([n[0] * s.tilt as f32 + a * 0.12, n[1] * s.tilt as f32 + b * 0.12, 1. - s.tilt as f32 + n[2] * s.tilt as f32]);
+            let (wide, high) = (sizes[kind].0 * size, sizes[kind].1 * size);
+            let (mut n, mut loose) = (n, 0.12);
+            // A slab lies as the ground does under all of it, not as the one triangle at its middle; and not where that is so uneven that it would rock.
+            if s.tilt >= 0.5 && s.on.is_empty() && wide > 0.4 && wide > high * 4. {
+                let reach = wide * 0.6;
+                let round: Vec<([f32; 2], f32)> = (0..8).filter_map(|k| { let (sn, cs) = (k as f32 * std::f32::consts::TAU / 8.).sin_cos(); there[0].top((p[0] + cs * reach) as f64, (p[1] + sn * reach) as f64).map(|t| ([cs, sn], t.0)) }).collect();
+                if round.len() == 8 {
+                    let [a, b] = [0, 1].map(|i| round.iter().map(|(w, z)| z * w[i]).sum::<f32>() / 4.);
+                    down = (p[2] - round.iter().map(|x| x.1).sum::<f32>() / 8.).max(0.);
+                    if round.iter().any(|(w, z)| p[2] - down + a * w[0] + b * w[1] - z > 0.04 + high * 0.5) { return None }
+                    (n, loose) = (unit([-a / reach, -b / reach, 1.]), 0.48 * high / wide);
+                }
+            }
+            let way = unit([n[0] * s.tilt as f32 + a * loose, n[1] * s.tilt as f32 + b * loose, 1. - s.tilt as f32 + n[2] * s.tilt as f32]);
             r = times(leaned(way, 1.), r);
         }
         let v = s.tint as f32;
@@ -1078,6 +1092,7 @@ fn strew(s: &Strew, place: &Place, there: &[Stood], copies: &HashMap<&str, Many>
         }
         let tint = [light * (1. + warm), light, light * (1. - warm)].map(|x| (x.clamp(0., 1.) * 255.).round() as u8);
         let mut at = if s.sink != 0. { add(p, mul([0., 0., -1.], s.sink as f32 * size)) } else { p };
+        at[2] -= down;
         // A stone lies in the ground and not on it: a part of it under the lowest place it stands over.
         if let Some(high) = beds[kind].filter(|_| s.on.is_empty() && !s.tumble) {
             let (high, reach) = (high * size, sizes[kind].0 * size * 0.36);
