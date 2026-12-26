@@ -41,6 +41,8 @@ GRAIN = """struct FLaid
 """
 
 COVER = GRAIN + """    float3 P, X, Y, W;
+    // How light a large reading is there, of its whole: never its colour, or one red leaf reddens the ground for a pace.
+    float Light(float3 C, float3 Mean) { return clamp((C.x + 2.0 * C.y + C.z) / max(Mean.x + 2.0 * Mean.y + Mean.z, 0.04), 0.3, 2.2) - 1.0; }
     // One tile from one side, small and 7.3 times as large: the large one hides that the small one repeats.
     void Side(Texture2D C, Texture2D N, Texture2D O, SamplerState S, float2 At, float2 DX, float2 DY, float Much, float K, float Off, float Wide, float Soft, float Far, float3 Mean, inout float3 Color, inout float2 RO, inout float2 Lean, inout float3 Tone)
     {
@@ -50,11 +52,14 @@ COVER = GRAIN + """    float3 P, X, Y, W;
         // A blade of grass seven times as long is a stick: of what grows the large reading has the tufts alone.
         float Fine = max(max(length(DX), length(DY)) / 7.3, 1e-6);
         float2 GX = DX / 7.3 * max(Soft / Fine, 1.0), GY = DY / 7.3 * max(Soft / Fine, 1.0);
+        // Its relief is for what is far off, where the small one has gone flat: near, it makes a bank a crumpled cloth.
+        float Afar = Step(1.0 / 700.0, 1.0 / 90.0, Fine * 7.3);
         float3 Large = Texture2DSampleGrad(C, S, B, GX, GY).rgb;
-        Color += Much * Texture2DSampleGrad(C, S, A, DX, DY).rgb * (0.45 + 0.55 * clamp(Large / max(Mean, 0.01), 0.2, 2.5));
+        Color += Much * Texture2DSampleGrad(C, S, A, DX, DY).rgb * (1.0 + (0.18 + 0.37 * Afar) * Light(Large, Mean));
         float2 NA = Texture2DSampleGrad(N, S, A, DX, DY).rg, NB = Texture2DSampleGrad(N, S, B, GX, GY).rg;
-        Lean += Much * (float2(NA.x * 2.0 - 1.004, 0.996 - NA.y * 2.0) + 0.8 * float2(NB.x * 2.0 - 1.004, 0.996 - NB.y * 2.0));
+        Lean += Much * (float2(NA.x * 2.0 - 1.004, 0.996 - NA.y * 2.0) + 0.8 * Afar * float2(NB.x * 2.0 - 1.004, 0.996 - NB.y * 2.0));
         // A third time, fifty times as large: what tells a mountain's wall from a sheet.
+        Far *= Afar;
         BRANCH if (Far > 0)
         {
             float Third = 0.25 + Off / 0.31 * 0.23;
@@ -65,18 +70,21 @@ COVER = GRAIN + """    float3 P, X, Y, W;
             Tone += Much * clamp(Texture2DSampleGrad(C, S, E, DX / 53.29, DY / 53.29).rgb / max(Mean, 0.01), 0.35, 1.8);
         }
         float2 OA = Texture2DSampleGrad(O, S, A, DX, DY).rg;
-        RO += Much * float2(OA.g, OA.r * 0.55 + Texture2DSampleGrad(O, S, B, GX, GY).r * 0.45);
+        RO += Much * float2(OA.g, lerp(OA.r, Texture2DSampleGrad(O, S, B, GX, GY).r, 0.45 * Afar));
     }
-    // The rings that drops make on water that stands, one in each square: which way its face leans there.
+    // The rings that drops make on water that stands, one in some squares and elsewhere each time, and the breath of air over it: which way its face leans there.
     float3 Ringed(float3 Q, uint Dice, float Clock)
     {
-        float2 At = floor(Q.xy / 0.17);
+        float2 At = floor(Q.xy / 0.31);
         float3 G = float3(At.x * 0.731, At.y * 0.617, 0.5);
-        float Age = frac(Smooth(G, Dice + 73u) * 19.7 + Clock);
+        float Turn = Smooth(G, Dice + 73u) * 19.7 + Clock, Age = frac(Turn);
+        G.z += 0.377 * floor(Turn);
         float2 Own = frac(float2(Smooth(G + float3(3.1, -3.1, 0), Dice + 73u), Smooth(G + float3(7.7, -7.7, 0), Dice + 73u)) * 19.7);
-        float2 D = Q.xy - (At + 0.35 + 0.3 * Own) * 0.17;
+        float2 D = Q.xy - (At + 0.22 + 0.56 * Own) * 0.31;
         float Far = max(length(D), 0.0001), Off = (Far - Age * 0.055) / 0.0075;
-        return float3(D / Far * (0.34 * (1.0 - Age) * exp(-Off * Off * 0.5) * sin(Off * 2.2)), 0);
+        float There = frac(Smooth(G + float3(5.3, -5.3, 0), Dice + 73u) * 19.7) < 0.45 ? 0.30 : 0.0;
+        float3 Air = float3(Q.x / 0.19, Q.y / 0.13, 0.4 + 0.3 * Clock);
+        return float3(D / Far * (There * (1.0 - Age) * exp(-Off * Off * 0.5) * sin(Off * 2.2)) + 0.022 * float2(Smooth(Air, Dice + 74u), Smooth(Air + float3(9.7, 0, 0), Dice + 74u)), 0);
     }
     // What grows, gone over to straw or to deep green.
     float3 Aged(float3 C, float Much, float Age)
@@ -93,7 +101,7 @@ COVER = GRAIN + """    float3 P, X, Y, W;
         BRANCH if (W.x > 0) { Side(C, N, O, S, P.yz, X.yz, Y.yz, W.x, K, 0.0, 0.5, Soft, Far, Mean, Color, RO, Lean.yz, Tone); }
         BRANCH if (W.y > 0) { Side(C, N, O, S, P.xz, X.xz, Y.xz, W.y, K, 0.31, 0.67, Soft, Far, Mean, Color, RO, Lean.xz, Tone); }
         BRANCH if (W.z > 0) { Side(C, N, O, S, P.xy, X.xy, Y.xy, W.z, K, 0.62, 0.84, Soft, Far, Mean, Color, RO, Lean.xy, Tone); }
-        if (Far > 0) { Color *= 1.0 + 0.6 * Far * (Tone - 1.0); }
+        if (Far > 0) { Color *= 1.0 + 0.6 * Far * Step(1.0 / 700.0, 1.0 / 90.0, max(length(X), length(Y)) * K) * (Tone - 1.0); }
     }
 };
 FLaid R;
@@ -114,7 +122,7 @@ BRANCH if (Along > 0.5)
     float K = 1.0 / Wide;
     float2 U = float2(UV.x, 1.0 - UV.y) * K, DX = UVX * K, DY = UVY * K, V = U / 7.3 + float2(0.5, 0.3);
     U.y = -U.y; V.y = -V.y;
-    Color = Texture2DSampleGrad(BaseBC, S, U, DX, DY).rgb * (0.6 + 0.4 * clamp(Texture2DSampleGrad(BaseBC, S, V, DX / 7.3, DY / 7.3).rgb / max(BaseMean, 0.01), 0.2, 2.5));
+    Color = Texture2DSampleGrad(BaseBC, S, U, DX, DY).rgb * (1.0 + 0.4 * R.Light(Texture2DSampleGrad(BaseBC, S, V, DX / 7.3, DY / 7.3).rgb, BaseMean));
     float2 G = Texture2DSampleGrad(BaseN, S, U, DX, DY).rg;
     RO = Texture2DSampleGrad(BaseORM, S, U, DX, DY).gr;
     Lean = (Parameters.TangentToWorld[0] * (G.x * 2.0 - 1.004) + Parameters.TangentToWorld[1] * (G.y * 2.0 - 0.996)) * float3(1, -1, 1);
@@ -227,7 +235,7 @@ BRANCH if (Rain > 0)
     {
         // It stands in the joints first, then in the hollows, then wide.
         float Pool = 0.80 * R.Smooth(P / 2.7, Dice + 71u) + 0.35 * R.Smooth(P / 0.75, Dice + 72u), Deep = 0.5 - saturate((RO.y - 0.55) / 0.45);
-        float Water = R.Step(0.0, 0.055, Pool + 0.62 * Deep + 0.5 * Marks1.y + 1.5 * (Rain - 0.86)) * Level;
+        float Water = R.Step(0.0, 0.055, Pool + 0.62 * Deep + 0.5 * Marks1.y + 1.5 * (Rain - 0.93)) * Level;
         BRANCH if (Water > 0)
         {
             Color *= 1.0 - 0.45 * Water;
@@ -272,7 +280,7 @@ WATER = """struct FTop
 };
 FTop R;
 SamplerState S = WhiteSampler;
-float Fast = Marks2.x, Long = 1.0 / (1.6 + 2.4 * Fast), W = 1.0 / WhiteMetres, Drop = R.Step(0.55, 0.95, Fast);
+float Fast = Marks2.x, Long = 1.0 / (1.15 + 0.7 * Fast), W = 1.0 / WhiteMetres, Drop = R.Step(0.55, 0.95, Fast);
 float2 Phase = frac(Time / 2.6 + float2(0, 0.5));
 float3 Lean = 0, Color = 0; float All = 0;
 for (int I = 0; I < 2; I++)
@@ -282,9 +290,9 @@ for (int I = 0; I < 2; I++)
     Lean += Part * R.Lean(Ripples, S, U, UVX, UVY, 1.0 / RippleMetres, Long, Time);
     // Lines of it go with the current, far drawn out: they say which way it runs.
     float Lines = R.Step(0.52, 0.80, R.Read(White, S, float2(U.x * W * 0.9 + 0.31, U.y * W * 0.07 + 0.17), UVX * W * 0.9, UVY * W * 0.9)) * R.Step(0.06, 0.30, Fast);
-    float Much = min((Marks1.x + 0.30 * Lines) * Foam, 1.0);
-    float Net = R.Read(White, S, float2(U.x, U.y * Long) * W, UVX * W, UVY * W) * 0.65 + R.Read(White, S, float2(U.x * 0.31 * W + 0.2, U.y * 0.31 * W * Long + 0.7), UVX * W * 0.31, UVY * W * 0.31) * 0.35;
-    float Lies = R.Step(0.0, 0.50, Net * 0.95 + Much * 0.98 - 0.90) * R.Step(0.02, 0.2, Much);
+    float Much = min((Marks1.x + 0.10 * Lines) * Foam, 1.0);
+    float Net = R.Read(White, S, float2(U.x, U.y * Long) * W, UVX * W, UVY * W) * 0.6 + R.Read(White, S, float2(U.x * 2.7 * W + 0.2, U.y * 2.7 * W * Long + 0.7), UVX * W * 2.7, UVY * W * 2.7) * 0.4;
+    float Lies = R.Step(0.0, 0.20, Net * 0.95 + Much * 0.98 - 0.90) * R.Step(0.02, 0.2, Much);
     float3 Own = float3(0.84, 0.88, 0.90);
     BRANCH if (Drop > 0)
     {

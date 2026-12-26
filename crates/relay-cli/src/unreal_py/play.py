@@ -124,6 +124,9 @@ def shoot(args):
                     unreal.log_error("ue_play: no picture: %s" % e)
             handle = [unreal.register_slate_post_tick_callback(save)]
             return "the player's view, with UI"
+    # Its picture is put together over many frames: of the four it waits by itself every slanting edge comes out as dots.
+    if unreal.SystemLibrary.get_console_variable_int_value("r.HighResScreenshotDelay") < 32:
+        unreal.SystemLibrary.execute_console_command(world, "r.HighResScreenshotDelay 32")
     unreal.SystemLibrary.execute_console_command(world, "HighResShot %dx%d" % (int(args.get("width") or 1280), int(args.get("height") or 720)))
     return "the scene, without UI"
 

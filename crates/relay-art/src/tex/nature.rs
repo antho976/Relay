@@ -7,7 +7,7 @@ use super::mats::{hex, Look};
 use super::{Layer, Paint, Rgb};
 
 /// Ready ones: what `tex.like()` and a cover may be of.
-pub const NAMES: [&str; 10] = ["cobbles", "crag", "turf", "scree", "sand", "mud", "snowfield", "masonry", "dripstone", "litter"];
+pub const NAMES: [&str; 11] = ["cobbles", "crag", "turf", "scree", "shingle", "sand", "mud", "snowfield", "masonry", "dripstone", "litter"];
 
 fn h(c: &str) -> Rgb {
     hex(c).expect("a colour of this file")
@@ -91,10 +91,10 @@ pub fn layers(name: &str, l: &Look) -> Option<Vec<Layer>> {
             let top = some(blade(35, 0.12), blade(36, 0.14), blade(37, 0.10));
             let tone = |k: u32| sum(vec![(o.fbm(0.11, 0.7, 0., k), 0.9), (big.clone(), 0.5)]);
             vec![
-                Layer { color: ramp(sum(vec![(t1.clone(), 0.35), (t2.clone(), 0.45), (fine.clone(), 0.6), (big.clone(), 0.4)]), vec![by(deep, 0.7), deep, by(c, 0.42), by(c, 0.66)]), rough: Some(Field::Num(rough(0.88)) + t2.clone() * 0.10), metal: Some(Field::Num(0.)), height: Some(big.clone() * 0.03 + t1 * 0.022 + t2.clone() * 0.012 + low.clone() * 0.006 + mid.clone() * 0.010 + top.clone() * 0.015), ..Default::default() },
+                Layer { color: ramp(sum(vec![(t1.clone(), 0.35), (t2.clone(), 0.45), (fine.clone(), 0.6), (big.clone(), 0.4)]), vec![by(deep, 0.5), by(deep, 0.8), by(c, 0.34), by(c, 0.52)]), rough: Some(Field::Num(rough(0.88)) + t2.clone() * 0.10), metal: Some(Field::Num(0.)), height: Some(big.clone() * 0.03 + t1 * 0.020 + t2.clone() * 0.010 + low.clone() * 0.002 + mid.clone() * 0.0035 + top.clone() * 0.005), ..Default::default() },
                 Layer { color: ramp(tone(38), vec![by(c, 0.55), by(c, 0.8), by(to(c, dry, 0.2), 0.95)]), mask: Some(low * 0.95), ..Default::default() },
                 Layer { color: ramp(tone(39), vec![by(c, 0.75), c, by(to(c, dry, 0.45), 1.1)]), mask: Some(mid * 0.95), ..Default::default() },
-                Layer { color: ramp(tone(28), vec![by(c, 1.0), by(c, 1.28), by(to(c, dry, 0.6), 1.25), by(dry, 1.35)]), mask: Some(top * o.fbm(0.5, 0.64, 0.3, 29).step(0.25, 0.6)), ..Default::default() },
+                Layer { color: ramp(tone(28), vec![by(c, 1.1), by(c, 1.5), by(to(c, dry, 0.6), 1.5), by(dry, 1.7)]), mask: Some(top * o.fbm(0.5, 0.64, 0.3, 29).step(0.25, 0.6)), ..Default::default() },
                 Layer { color: ramp(o.fbm(0.04, 0.74, 0., 30), vec![h("#2b2115"), h("#4c3d28"), h("#6d5a3e")]), rough: Some(Field::Num(0.97)), mask: Some((o.fbm(0.6, 0.72, 0.4, 31) + t2.turned() * 0.12).step(0.82, 0.96) * 0.75), ..Default::default() },
             ]
         }
@@ -113,10 +113,10 @@ pub fn layers(name: &str, l: &Look) -> Option<Vec<Layer>> {
             };
             let (dark, pale, red) = (by(to(c, h("#2a1c10"), 0.6), 0.6), to(c, h("#c9a266"), 0.6), to(c, h("#a5431c"), 0.6));
             vec![
-                Layer { color: ramp(sum(vec![(big.clone(), 0.5), (fine.clone(), 0.8)]), vec![h("#120d08"), h("#241a10"), h("#3d2c1b")]), rough: Some(Field::Num(rough(0.93))), metal: Some(Field::Num(0.)), height: Some(big.clone() * 0.03 + fine.clone() * 0.010), ..Default::default() },
+                Layer { color: ramp(sum(vec![(big.clone(), 0.5), (fine.clone(), 0.8)]), vec![h("#20170e"), h("#3a2a1a"), h("#574027")]), rough: Some(Field::Num(rough(0.93))), metal: Some(Field::Num(0.)), height: Some(big.clone() * 0.03 + fine.clone() * 0.010), ..Default::default() },
                 Layer { color: ramp(o.fbm(0.05, 0.7, 0., 107), vec![h("#4a331d"), h("#7a5530"), h("#a07a4a")]), height: Some(needles.clone() * 0.004), mask: Some(needles * 0.9), ..Default::default() },
-                bed(108, 0.095, 0.85, vec![by(dark, 0.6), dark, by(dark, 1.7), by(c, 0.6)], 0.002),
-                bed(109, 0.105, 0.70, vec![by(dark, 1.1), by(c, 0.5), by(c, 0.8), by(pale, 0.7)], 0.006),
+                bed(108, 0.095, 0.97, vec![by(dark, 0.6), dark, by(dark, 1.7), by(c, 0.6)], 0.002),
+                bed(109, 0.105, 0.80, vec![by(dark, 1.1), by(c, 0.5), by(c, 0.8), by(pale, 0.7)], 0.006),
                 Layer { color: ramp(o.fbm(0.03, 0.74, 0., 110), vec![h("#2f2419"), h("#5d4a36"), h("#867258")]), height: Some(sticks.clone() * 0.012), mask: Some(sticks.step(0.02, 0.30)), ..Default::default() },
                 bed(111, 0.115, 0.42, vec![by(c, 0.6), by(red, 0.8), c, by(pale, 0.85), pale], 0.010),
                 stain(h("#3a2c1e"), Field::Sunk { wide: 0.045, by: 0.012 } * 0.95),
@@ -127,13 +127,39 @@ pub fn layers(name: &str, l: &Look) -> Option<Vec<Layer>> {
             let stones = |size: f64, k: u32| (o.n(Kind::Cracks, size, 0.5, 0.3, k), o.n(Kind::Crystals, size, 0.5, 0.3, k));
             let ((a, ta), (b, tb), (d, td)) = (stones(0.30, 41), stones(0.11, 42), stones(0.04, 43));
             let fine = o.fbm(0.03, 0.76, 0., 44);
-            let tone = |t: &Field| ramp(sum(vec![(t.clone(), 0.7), (fine.clone(), 0.6)]), vec![by(c, 0.42), by(c, 0.75), c, by(c, 1.3)]);
+            // Broken off many beds: grey beside brown beside pale, as each has it and not as the light falls.
+            let tone = |t: &Field| ramp(sum(vec![(t.clone(), 0.9), (fine.clone(), 0.5)]), vec![by(c, 0.36), by(to(c, h("#5f666c"), 0.5), 0.75), by(to(c, h("#8a6a48"), 0.4), 0.85), c, by(to(c, h("#b9b2a2"), 0.5), 1.25)]);
             let on = |cr: Field, t: Field, from: f64| (cr.step(0.03, 0.10) * t.step(from, from + 0.02)).step(0.3, 0.7);
             vec![
                 Layer { color: tone(&td), rough: Some(Field::Num(rough(0.92) - 0.06) + td.clone() * 0.12), metal: Some(Field::Num(0.)), height: Some(d.step(0., 0.4) * 0.010 + td * 0.006 + fine.clone() * 0.004), ..Default::default() },
                 Layer { color: tone(&tb), height: Some(b.clone().step(0., 0.4) * 0.028 + tb.clone() * 0.014 + fine.clone() * 0.003), mask: Some(on(b, tb, 0.35)), fill: 1., ..Default::default() },
-                Layer { color: tone(&ta), height: Some(a.clone().step(0., 0.35) * 0.06 + ta.clone() * 0.04 + o.n(Kind::Facets, 0.12, 0.5, 0., 45) * 0.03 + fine * 0.004), mask: Some(on(a, ta, 0.62)), fill: 1., ..Default::default() },
+                Layer { color: tone(&ta), height: Some(a.clone().step(0., 0.35) * 0.040 + ta.clone() * 0.022 + o.n(Kind::Facets, 0.12, 0.5, 0., 45) * 0.018 + fine * 0.004), mask: Some(on(a, ta, 0.62)), fill: 1., ..Default::default() },
                 stain(h("#4d453a"), Field::Sunk { wide: 0.05, by: 0.02 } * 0.95),
+            ]
+        }
+        "shingle" => {
+            // What a stream has rolled: round stones of a hand, an egg and a nut, each of the rock it came from, in grit and sand.
+            let c = own("#7d766a");
+            let fine = o.fbm(0.018, 0.76, 0., 144);
+            let speck = o.fbm(0.006, 0.8, 0., 145);
+            let tones = vec![by(c, 0.34), by(to(c, h("#4d565e"), 0.6), 0.62), by(to(c, h("#7d5a3e"), 0.55), 0.74), by(c, 0.92), by(to(c, h("#8f8265"), 0.5), 1.0), by(to(c, h("#b5ae9e"), 0.5), 0.96)];
+            // One bed: its stones stand `high`, and `some` of the places have one.
+            let bed = |size: f64, k: u32, high: f64, some: f64| {
+                let (mid, edge, id) = (o.n(Kind::Cells, size, 0.5, 0.12, k), o.n(Kind::Cracks, size, 0.5, 0.12, k), o.n(Kind::Crystals, size, 0.5, 0.12, k));
+                let dome = mid.step(0.74, 0.08) * edge.step(0.0, 0.34);
+                // Those that are there are of all tones, whatever their number.
+                let own = id.clone().step(1. - some, 1.);
+                Layer {
+                    color: ramp(sum(vec![(own, 0.95), (fine.clone(), 0.28), (speck.clone(), 0.30)]), tones.clone()), rough: Some(Field::Num(rough(0.74) - 0.08) + speck.clone() * 0.16),
+                    height: Some(dome.clone() * high + id.clone() * high * 0.35 + speck.clone() * 0.0006), mask: Some(dome.step(0.10, 0.17) * id.step(1. - some, 1.02 - some)), fill: 1., ..Default::default()
+                }
+            };
+            vec![
+                Layer { color: ramp(sum(vec![(fine.clone(), 0.7), (speck.clone(), 0.7)]), vec![h("#2c251b"), h("#54483a"), h("#7d6f5a"), h("#a29277")]), rough: Some(Field::Num(rough(0.94))), metal: Some(Field::Num(0.)), height: Some(fine.clone() * 0.005 + speck.clone() * 0.002), ..Default::default() },
+                bed(0.026, 141, 0.005, 0.88),
+                bed(0.062, 142, 0.013, 0.74),
+                bed(0.15, 143, 0.030, 0.50),
+                stain(h("#3b3226"), Field::Sunk { wide: 0.03, by: 0.010 } * 0.85),
             ]
         }
         "sand" => {
@@ -145,11 +171,18 @@ pub fn layers(name: &str, l: &Look) -> Option<Vec<Layer>> {
         }
         "mud" => {
             let c = own("#4c3e2b");
-            let big = o.fbm(0.8, 0.62, 0.6, 61);
-            let fine = o.fbm(0.04, 0.72, 0., 62);
+            // Earth: crumbs upon crumbs, dark where they lie deep, root hairs through them, and a stone here and there.
+            let big = o.fbm(0.8, 0.60, 0.2, 61);
+            let fine = o.fbm(0.02, 0.76, 0., 62);
+            let crumbs = |size: f64, k: u32| o.n(Kind::Cells, size, 0.5, 0.5, k).step(0.85, 0.15);
+            let (clod, crumb) = (crumbs(0.055, 65) * o.fbm(0.22, 0.6, 0.2, 66).step(0.36, 0.58), crumbs(0.017, 67));
+            let hair = |k: u32, size: f64| Field::Noise(super::field::Pattern { share: 0.7, wide: size * l.scale * 0.016, warp: 0.5, seed: l.seed.wrapping_mul(97).wrapping_add(k), ..super::field::Pattern::new(Kind::Scratches, size * l.scale) });
+            let hairs = hair(68, 0.16).max(hair(69, 0.11));
+            let (dome, id) = (o.n(Kind::Cells, 0.07, 0.5, 0.35, 64).step(0.55, 0.12), o.n(Kind::Crystals, 0.07, 0.5, 0.35, 64));
             vec![
-                Layer { color: ramp(sum(vec![(big.clone(), 0.7), (fine.clone(), 0.6)]), vec![by(c, 0.5), c, by(c, 1.5)]), rough: Some(big.clone().step(0.35, 0.65) * 0.35 + Field::Num(rough(0.75) - 0.25)), metal: Some(Field::Num(0.)), height: Some(big * 0.05 + fine * 0.012), ..Default::default() },
-                Layer { color: ramp(o.fbm(0.02, 0.7, 0., 63), vec![h("#6b6455"), h("#948c7b")]), rough: Some(Field::Num(0.85)), height: Some(Field::Num(0.006)), mask: Some(o.n(Kind::Spots, 0.05, 0.5, 0.4, 64).step(0.2, 0.5) * 0.9), ..Default::default() },
+                Layer { color: ramp(sum(vec![(big.clone(), 0.5), (fine.clone(), 0.5), (crumb.clone(), 0.35), (clod.clone(), 0.35)]), vec![by(c, 0.36), by(c, 0.72), c, by(to(c, h("#8a7452"), 0.35), 1.45)]), rough: Some(big.clone().step(0.35, 0.65) * 0.22 + Field::Num(rough(0.75) - 0.08)), metal: Some(Field::Num(0.)), height: Some(big * 0.025 + clod * 0.010 + crumb * 0.004 + fine.clone() * 0.004), ..Default::default() },
+                Layer { color: ramp(o.fbm(0.05, 0.7, 0., 70), vec![by(c, 0.8), h("#7a6244"), h("#a58d66")]), height: Some(hairs.clone() * 0.0015), mask: Some(hairs * 0.8), ..Default::default() },
+                Layer { color: ramp(sum(vec![(id.clone().step(0.8, 1.), 0.9), (fine, 0.4)]), vec![h("#36322c"), h("#5a5449"), h("#6e5d47"), h("#7d7669")]), rough: Some(Field::Num(0.85)), height: Some(dome.clone() * 0.012), mask: Some(dome.step(0.12, 0.25) * id.step(0.80, 0.82)), ..Default::default() },
             ]
         }
         "cobbles" => {

@@ -218,9 +218,11 @@ def night(sky):
 
 def haze(sky):
     """The fog's own colour. The recipe's is that of the open sky all round; under trees and walls the air is lit by a part of that alone, and
-    hung there it lay as milk before every shadow. By night it is the blue of what little light there is."""
+    hung there it lay as milk before every shadow. A low sun warms the air toward itself alone (`sunward` says that); all of it warm is a
+    sepia filter, and nothing far is cool beside what is lit. By night it is the blue of what little light there is."""
     fog, shade = sky["fog"]["light"], sky.get("shade") or sky["fog"]["light"]
-    return [f * c for f, c in zip(fog, (0.62, 0.92, 1.45))] if night(sky) else [0.45 * f + 0.55 * s for f, s in zip(fog, shade)]
+    own = 0.45 - 0.20 * max(0.0, 1.0 - abs(sky["sun"]["way"][2]) / 0.35)
+    return [f * c for f, c in zip(fog, (0.62, 0.92, 1.45))] if night(sky) else [own * f + (1.0 - own) * s for f, s in zip(fog, shade)]
 
 
 def light(ours, sky):

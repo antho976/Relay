@@ -78,6 +78,10 @@ struct Coat { color: vec3f, rough: f32, open: f32, lean: vec3f }
 const LARGER = 7.3;
 /// The least part of a tile the large reading of what grows tells apart.
 const SOFT = 1. / 64.;
+/// How much of the large reading's relief there is where one look covers so many turns of the tile.
+fn afar(foot: f32) -> f32 { return eased(1. / 700., 1. / 90., foot); }
+/// How light the large reading is there, of its whole.
+fn light_of(c: vec3f, mean: vec3f) -> f32 { return clamp((c.x + 2. * c.y + c.z) / max(mean.x + 2. * mean.y + mean.z, 0.04), 0.3, 2.2) - 1.; }
 const COAT = 24u;
 fn coat_of(cover: u32, i: u32) -> u32 { return cover + 16u + i * COAT; }
 
@@ -89,6 +93,7 @@ fn coat_sides(at: u32, p: vec3f, w: vec3f, foot: f32) -> Coat {
     let least = select(0., SOFT, f(at + 18u) > 0.);
     var o: Coat;
     var tone = vec3f(0.);
+    let wide = afar(foot * k);
     for (var side = 0u; side < 3u; side++) {
         if w[side] <= 0. { continue; }
         let a = select(0u, 1u, side == 0u);
@@ -98,24 +103,24 @@ fn coat_sides(at: u32, p: vec3f, w: vec3f, foot: f32) -> Coat {
         let s = 1. / LARGER;
         let off_ = c * 0.17 + 0.5;
         let far_ = lay_at(tile, p[a] * k * s + off_, p[b] * k * s + off_ * 1.7, max(foot * k * s, least));
-        let lean = (near_.lean + far_.lean * 0.8) * w[side];
+        let lean = (near_.lean + far_.lean * 0.8 * wide) * w[side];
         o.lean[a] += lean.x;
         o.lean[b] += lean.y;
         // The large one lightens and darkens the small one.
-        o.color += near_.color * (0.45 + 0.55 * clamp(far_.color / max(mean, vec3f(0.01)), vec3f(0.2), vec3f(2.5))) * w[side];
+        o.color += near_.color * (1. + (0.18 + 0.37 * wide) * light_of(far_.color, mean)) * w[side];
         let much = f(at + 19u);
         if much > 0. {
             let q = 1. / (LARGER * LARGER);
             let r = c * 0.23 + 0.25;
             let whole = lay_at(tile, p[a] * k * q + r, p[b] * k * q + r * 1.7, foot * k * q);
-            o.lean[a] += whole.lean.x * 0.9 * much * w[side];
-            o.lean[b] += whole.lean.y * 0.9 * much * w[side];
+            o.lean[a] += whole.lean.x * 0.9 * wide * much * w[side];
+            o.lean[b] += whole.lean.y * 0.9 * wide * much * w[side];
             tone += clamp(whole.color / max(mean, vec3f(0.01)), vec3f(0.35), vec3f(1.8)) * w[side];
         }
         o.rough += w[side] * near_.rough;
-        o.open += w[side] * (near_.open * 0.55 + far_.open * 0.45);
+        o.open += w[side] * mix(near_.open, far_.open, 0.45 * wide);
     }
-    if f(at + 19u) > 0. { o.color *= 1. + 0.6 * f(at + 19u) * (tone - 1.); }
+    if f(at + 19u) > 0. { o.color *= 1. + 0.6 * wide * f(at + 19u) * (tone - 1.); }
     return o;
 }
 
@@ -124,7 +129,7 @@ fn coat_along(at: u32, uv: vec2f, t: vec3f, b: vec3f, foot: f32) -> Coat {
     let k = 1. / f(at + 1u);
     let near_ = lay_at(heap[at], uv.x * k, uv.y * k, foot * k);
     let far_ = lay_at(heap[at], uv.x * k / LARGER + 0.5, uv.y * k / LARGER + 0.3, foot * k / LARGER);
-    return Coat(near_.color * (0.6 + 0.4 * clamp(far_.color / max(f3(at + 13u), vec3f(0.01)), vec3f(0.2), vec3f(2.5))), near_.rough, near_.open, t * near_.lean.x + b * near_.lean.y);
+    return Coat(near_.color * (1. + 0.4 * light_of(far_.color, f3(at + 13u))), near_.rough, near_.open, t * near_.lean.x + b * near_.lean.y);
 }
 
 struct Own { ok: bool, uv: vec2f, t: vec3f, b: vec3f }
@@ -265,7 +270,7 @@ fn lies_at(c: u32, p: vec3f, n: vec3f, marks: vec4f, piece: f32, foot: f32, far:
             // It stands in the joints first, then in the hollows, then wide.
             let pool = 0.80 * smooth_noise(p / 2.7, seed + 71u) + 0.35 * smooth_noise(p / 0.75, seed + 72u);
             let deep = 0.5 - clamp((open_ - 0.55) / 0.45, 0., 1.);
-            let water = eased(0., 0.055, pool + 0.62 * deep + 0.5 * marks.y + 1.5 * (rain - 0.86)) * level;
+            let water = eased(0., 0.055, pool + 0.62 * deep + 0.5 * marks.y + 1.5 * (rain - 0.93)) * level;
             if water > 0. {
                 color *= 1. - 0.45 * water;
                 rough += (0.035 - rough) * water;
@@ -276,18 +281,21 @@ fn lies_at(c: u32, p: vec3f, n: vec3f, marks: vec4f, piece: f32, foot: f32, far:
     }
     return Lies(clamp(color, vec3f(0.002), vec3f(0.92)), clamp(rough, least, 1.), select(unit(n + lean), n, far));
 }
-/// The rings that drops make on water that stands, one in each square: which way its face leans there.
+/// The rings that drops make on water that stands, one in some squares, and the breath of air over it: which way its face leans there.
 fn ringed(p: vec3f, seed: u32) -> vec3f {
-    let cell = 0.17;
+    let cell = 0.31;
     let at = floor(p.xy / cell);
-    let q = vec3f(at.x * 0.731, at.y * 0.617, 0.5);
-    let age = fract(smooth_noise(q, seed + 73u) * 19.7);
+    let turn = smooth_noise(vec3f(at.x * 0.731, at.y * 0.617, 0.5), seed + 73u) * 19.7;
+    let age = fract(turn);
+    let q = vec3f(at.x * 0.731, at.y * 0.617, 0.5 + 0.377 * floor(turn));
     let own = vec2f(fract(smooth_noise(q + vec3f(3.1, -3.1, 0.), seed + 73u) * 19.7), fract(smooth_noise(q + vec3f(7.7, -7.7, 0.), seed + 73u) * 19.7));
-    let d = p.xy - (at + 0.35 + 0.3 * own) * cell;
+    let d = p.xy - (at + 0.22 + 0.56 * own) * cell;
     let r = max(length(d), 1e-4);
     let off = (r - age * 0.055) / 0.0075;
-    let high = 0.34 * (1. - age) * exp(-off * off * 0.5) * sin(off * 2.2);
-    return vec3f(d / r * high, 0.);
+    let there = fract(smooth_noise(q + vec3f(5.3, -5.3, 0.), seed + 73u) * 19.7) < 0.45;
+    let high = select(0., 0.30 * (1. - age) * exp(-off * off * 0.5) * sin(off * 2.2), there);
+    let w = vec3f(p.x / 0.19, p.y / 0.13, 0.4);
+    return vec3f(d / r * high + 0.022 * vec2f(smooth_noise(w, seed + 74u), smooth_noise(w + vec3f(9.7, 0., 0.), seed + 74u)), 0.);
 }
 fn f2(i: u32) -> vec2f { return vec2f(f(i), f(i + 1u)); }
 fn streak(p: vec3f, a: f32, wide_: f32, seed: u32) -> f32 { return smooth_noise(vec3f(p.x / wide_ + a * 0.25, p.y / wide_, p.z / (wide_ * 16.)), seed); }
@@ -315,17 +323,17 @@ fn water_top(at: u32, uv: vec2f, marks: vec3f, foot: f32) -> Top {
     }
     let fast = marks.z;
     // Two trains of them, one across the other; long along the way it flows where it is fast.
-    let long = 1. / (1.6 + 2.4 * fast);
+    let long = 1. / (1.15 + 0.7 * fast);
     let a = lay_at(heap[at + 1u], uv.x * k, uv.y * k * long, foot * k);
     let b = lay_at(heap[at + 1u], uv.y * k * 2.3 * long + 0.37, uv.x * k * 2.3 + 0.61, foot * k * 2.3);
     let lean = (a.lean + 0.35 * b.lean.yx) * (ripple * (0.10 + 1.05 * fast));
     let near_ = lay_at(white_, uv.x * w, uv.y * w * long, foot * w).color.x;
-    let far_ = lay_at(white_, uv.x * w * 0.31 + 0.2, uv.y * w * 0.31 * long + 0.7, foot * w * 0.31).color.x;
+    let fine = lay_at(white_, uv.x * w * 2.7 + 0.2, uv.y * w * 2.7 * long + 0.7, foot * w * 2.7).color.x;
     // Lines of it go with the current, far drawn out: they say which way it runs.
     let lines = eased(0.52, 0.80, lay_at(white_, uv.x * w * 0.9 + 0.31, uv.y * w * 0.07 + 0.17, foot * w * 0.9).color.x) * eased(0.06, 0.30, fast);
-    let much = min((marks.x + 0.30 * lines) * f(at + 4u), 1.);
+    let much = min((marks.x + 0.10 * lines) * f(at + 4u), 1.);
     // Little of it is a net of threads, all of it is white.
-    let white = eased(0., 0.50, (near_ * 0.65 + far_ * 0.35) * 0.95 + much * 0.98 - 0.90) * eased(0.02, 0.2, much);
+    let white = eased(0., 0.20, (near_ * 0.6 + fine * 0.4) * 0.95 + much * 0.98 - 0.90) * eased(0.02, 0.2, much);
     let foam = vec3f(0.84, 0.88, 0.90);
     // Where it falls it is drawn out into threads, dark water between them.
     let falls = eased(0.55, 0.95, fast);

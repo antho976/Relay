@@ -110,19 +110,23 @@ fn smooth_at(p: V3, wide: f32, seed: u32, k: u32) -> f32 {
     noise::smooth(mul(p, 1. / wide), seed.wrapping_add(k), [0; 3])
 }
 
-/// The rings that drops make on water that stands, one in each square: which way its face leans there.
+/// The rings that drops make on water that stands, one in some squares and nowhere near the middle of each, and the breath of air over it: which way its face leans there.
 fn ringed(p: V3, seed: u32) -> V3 {
-    const CELL: f32 = 0.17;
+    const CELL: f32 = 0.31;
     let at = [(p[0] / CELL).floor(), (p[1] / CELL).floor()];
     // A number of each square's own, by the noise that all who draw this have.
-    let own = |k: f32| { let x = noise::smooth([at[0] * 0.731 + k, at[1] * 0.617 - k, 0.5], seed.wrapping_add(73), [0; 3]) * 19.7; x - x.floor() };
-    let age = own(0.);
-    let mid = [(at[0] + 0.35 + 0.3 * own(3.1)) * CELL, (at[1] + 0.35 + 0.3 * own(7.7)) * CELL];
+    let of = |k: f32, z: f32| noise::smooth([at[0] * 0.731 + k, at[1] * 0.617 - k, z], seed.wrapping_add(73), [0; 3]) * 19.7;
+    let part = |x: f32| x - x.floor();
+    let turn = of(0., 0.5);
+    // Each time another falls there, elsewhere.
+    let (age, z) = (part(turn), 0.5 + 0.377 * turn.floor());
+    let mid = [(at[0] + 0.22 + 0.56 * part(of(3.1, z))) * CELL, (at[1] + 0.22 + 0.56 * part(of(7.7, z))) * CELL];
     let d = [p[0] - mid[0], p[1] - mid[1]];
     let r = d[0].hypot(d[1]).max(1e-4);
     let off = (r - age * 0.055) / 0.0075;
-    let high = 0.34 * (1. - age) * (-off * off * 0.5).exp() * (off * 2.2).sin();
-    [d[0] / r * high, d[1] / r * high, 0.]
+    let high = if part(of(5.3, z)) < 0.45 { 0.30 * (1. - age) * (-off * off * 0.5).exp() * (off * 2.2).sin() } else { 0. };
+    let air = |k: f32| 0.022 * noise::smooth([p[0] / 0.19 + k, p[1] / 0.13, 0.4], seed.wrapping_add(74), [0; 3]);
+    [d[0] / r * high + air(0.), d[1] / r * high + air(9.7), 0.]
 }
 
 fn mix(a: V3, b: V3, t: f32) -> V3 {
@@ -155,6 +159,18 @@ const LARGEST: f32 = LARGER * LARGER;
 /// The least part of a tile the large reading of what grows tells apart.
 const SOFT: f32 = 1. / 64.;
 
+/// How much of the large reading's relief there is where one look covers so many turns of the tile. It is for what is far off, where
+/// the small one has gone flat. Near, stones and leaves seven times too large, drawn out and with no colour of their own, made every
+/// bank a crumpled cloth.
+#[inline]
+fn afar(foot: f32) -> f32 { step(1. / 700., 1. / 90., foot) }
+
+/// How light the large reading is there, of its whole: never its colour, or one red leaf reddens the ground for a pace.
+#[inline]
+fn light(c: [f32; 3], mean: &[f64; 4]) -> f32 {
+    ((c[0] + 2. * c[1] + c[2]) / (mean[0] + 2. * mean[1] + mean[2]).max(0.04) as f32).clamp(0.3, 2.2) - 1.
+}
+
 impl Cover {
     pub fn new(of: &said::Cover, tiles: Vec<Arc<Tile>>) -> Cover {
         let open = tiles.iter().map(|t| t.levels[t.levels.len() - 1].1[0][6] as f32 / 255.).collect();
@@ -172,6 +188,7 @@ impl Cover {
         // A blade of grass seven times as long is a stick: of what grows the large reading has the tufts alone.
         let least = if self.of.coats[i].dry > 0. { SOFT } else { 0. };
         let (mut color, mut rough, mut open, mut lean, mut tone) = ([0f32; 3], 0f32, 0f32, [0f32; 3], [0f32; 3]);
+        let wide = afar(foot * k);
         for (side, (a, b)) in [(1, 2), (0, 2), (0, 1)].into_iter().enumerate().filter(|s| w[s.0] > 0.) {
             let mut read = |scale: f32, off: f32, own: f32, by: f32| {
                 let t = self.tiles[i].at(p[a] * k * scale + off, p[b] * k * scale + off * 1.7, (foot * k * scale).max(if scale < 1. { least } else { 0. }));
@@ -181,23 +198,21 @@ impl Cover {
                 t
             };
             let near = read(1., side as f32 * 0.31, 1., 1.);
-            let far = read(1. / LARGER, side as f32 * 0.17 + 0.5, 1., 0.8);
+            let far = read(1. / LARGER, side as f32 * 0.17 + 0.5, 1., 0.8 * wide);
             let mean = &self.of.coats[i].mean;
-            for c in 0..3 {
-                // The large one lightens and darkens the small one.
-                let by = (far[c] / (mean[c] as f32).max(0.01)).clamp(0.2, 2.5);
-                color[c] += w[side] * near[c] * (0.45 + 0.55 * by);
-            }
+            // The large one lightens and darkens the small one.
+            let by = 1. + (0.18 + 0.37 * wide) * light([far[0], far[1], far[2]], mean);
+            for c in 0..3 { color[c] += w[side] * near[c] * by }
             let much = self.of.coats[i].far as f32;
             if much > 0. {
-                let whole = read(1. / LARGEST, side as f32 * 0.23 + 0.25, much, 0.9);
+                let whole = read(1. / LARGEST, side as f32 * 0.23 + 0.25, much, 0.9 * wide);
                 for c in 0..3 { tone[c] += w[side] * (whole[c] / (mean[c] as f32).max(0.01)).clamp(0.35, 1.8) }
             }
             rough += w[side] * near[5];
-            open += w[side] * (near[6] * 0.55 + far[6] * 0.45);
+            open += w[side] * (near[6] + (far[6] - near[6]) * 0.45 * wide);
         }
         let much = self.of.coats[i].far as f32;
-        if much > 0. { color = std::array::from_fn(|c| color[c] * (1. + 0.6 * much * (tone[c] - 1.))) }
+        if much > 0. { color = std::array::from_fn(|c| color[c] * (1. + 0.6 * much * wide * (tone[c] - 1.))) }
         (color, rough, open, lean)
     }
 
@@ -207,7 +222,8 @@ impl Cover {
         let near = self.tiles[0].at(u * k, v * k, foot * k);
         let far = self.tiles[0].at(u * k / LARGER + 0.5, v * k / LARGER + 0.3, foot * k / LARGER);
         let mean = &self.of.coats[0].mean;
-        let color = std::array::from_fn(|c| near[c] * (0.6 + 0.4 * (far[c] / (mean[c] as f32).max(0.01)).clamp(0.2, 2.5)));
+        let by = 1. + 0.4 * light([far[0], far[1], far[2]], mean);
+        let color = std::array::from_fn(|c| near[c] * by);
         (color, near[5], near[6], add(mul(t, near[3]), mul(b, near[4])))
     }
 
@@ -330,7 +346,7 @@ impl Cover {
                 // It stands in the joints first, then in the hollows, then wide.
                 let pool = 0.80 * smooth_at(p, 2.7, seed, 71) + 0.35 * smooth_at(p, 0.75, seed, 72);
                 let deep = 0.5 - ((open - 0.55) / 0.45).clamp(0., 1.);
-                let water = step(0., 0.055, pool + 0.62 * deep + 0.5 * marks[1] + 1.5 * (rain - 0.86)) * level;
+                let water = step(0., 0.055, pool + 0.62 * deep + 0.5 * marks[1] + 1.5 * (rain - 0.93)) * level;
                 if water > 0. {
                     color = mul(color, 1. - 0.45 * water);
                     rough += (0.035 - rough) * water;

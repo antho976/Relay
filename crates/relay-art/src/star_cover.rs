@@ -200,7 +200,9 @@ pub fn covers(builder: &mut GlobalsBuilder) {
         if stuffs.len() > cover::MOST {
             anyhow::bail!("tex.cover() lays {} stuffs over its rock; {} are the most: a game's material reads sixteen pictures, three to a stuff", stuffs.len() - 1, cover::MOST - 1);
         }
-        let size = b.uint("size", 1024, 256)?;
+        // What one walks on is seen from a metre and a half: twice as fine as a wall or a cliff.
+        let ground = like.unpack_str().is_some_and(|n| ["cobbles", "forest", "valley", "alpine"].contains(&n));
+        let size = b.uint("size", if ground { 2048 } else { 1024 }, 256)?;
         if ![256, 512, 1024, 2048, 4096].contains(&size) { anyhow::bail!("tex.cover() `size` is 256, 512, 1024, 2048 or 4096, not {size}") }
         let s = store(eval)?;
         let c = Cover {

@@ -52,7 +52,7 @@ herbs = one("SM_NearHerbs", world.plant("flowers", height=.14, width=.5, n=26, s
 p.strew(sward, per_m2=2.6, slope=(0, 45), far=(0, 45), thin=11, clump=.75, patch=2.6, scale=(.6, 1.3), tint=.3, tilt=.7, seed=71)
 p.strew({stones[0]: 7, stones[1]: 2}, per_m2=1.6, slope=(0, 50), far=(0, 40), thin=8, clump=.8, patch=2.8, scale=(.25, 1.1), sink=.04, tint=.3, tilt=1, seed=72)
 p.strew(stones[2], per_m2=.05, slope=(0, 48), far=(0, 80), clump=.6, patch=6, scale=(.4, 1.3), tint=.25, seed=74)
-p.strew({fallen[0]: 1, fallen[1]: 1}, per_m2=7, slope=(0, 46), far=(0, 45), thin=9, clump=.2, patch=2.6, scale=(.45, .85), tint=.45, tilt=1, seed=79)
+p.strew({fallen[0]: 1, fallen[1]: 1}, per_m2=3.6, slope=(0, 46), far=(0, 45), thin=9, clump=.2, patch=2.6, scale=(.75, 1.2), tint=.6, tilt=1, seed=79)
 p.strew(twigs, per_m2=.4, slope=(0, 45), far=(0, 30), thin=9, clump=.6, patch=3, scale=(.3, .7), tint=.4, tilt=1, seed=78)
 p.strew(herbs, per_m2=.5, slope=(0, 42), far=(0, 35), thin=11, clump=.85, patch=2.2, scale=(.6, 1.2), tint=.25, tilt=.6, seed=75)
 p.strew(fern, per_m2=.2, slope=(0, 48), far=(0, 60), thin=16, clump=.92, patch=4, scale=(.45, 1.2), tint=.3, tilt=.4, seed=76)
@@ -460,7 +460,9 @@ fn footings(r: &mut Recipe) {
         let same = |mesh: String| Item::Put(super::Put { mesh, at: [0.; 2], high: super::High::Same(put.mesh.clone()), rot: [0.; 3], ..put.clone() });
         // A brook that comes by at their side comes down over that side of them, as it does over all that stands in its way.
         let brook = r.assets.iter().find(|a| Some(&a.name) == r.place.as_ref().map(|p| &p.land)).and_then(|a| a.parts.iter().find_map(|p| match &world::grown(&p.shape)?.what { Kind::Land(l) => Some(l.marks.streams.clone()), _ => None })).unwrap_or_default();
-        let wet = r.assets.iter().any(|a| a.parts.iter().any(|p| matches!(world::grown(&p.shape), Some(world::Grown { what: Kind::Water(w), .. }) if matches!(**w, world::water::Water::Down(_)))));
+        let wet = r.assets.iter().any(|a| a.parts.iter().any(|p| matches!(world::grown(&p.shape), Some(world::Grown { what: Kind::Water(w), .. }) if matches!(**w, world::water::Water::Down(_)))))
+            // Or a sheet of the recipe's own that stands where they do: two of them came through each other as white shards.
+            || r.place.iter().flat_map(|p| &p.items).any(|i| matches!(i, Item::Put(q) if matches!(&q.high, super::High::Same(of) if *of == put.mesh) && r.assets.iter().any(|a| a.name == q.mesh && a.parts.iter().any(|p| r.waters.iter().any(|w| w.name == p.mat) || p.mat == "Falls"))));
         let (sn, cs) = put.rot[2].to_radians().sin_cos();
         let side = brook.iter().filter(|_| !wet).flat_map(|b| b.at.windows(2).flat_map(|w| (0..=40).map(|k| { let t = k as f64 / 40.; [w[0][0] + (w[1][0] - w[0][0]) * t, w[0][1] + (w[1][1] - w[0][1]) * t] })).map(|q| (q, b.width)).collect::<Vec<_>>()).filter_map(|(q, wide)| {
             let d = [q[0] - put.at[0], q[1] - put.at[1]];
@@ -672,7 +674,7 @@ pub fn grow(r: &mut Recipe) {
         s.span = span.clone();
         if !marks.paths.is_empty() { s.off.push(("path".into(), 0.2)) }
         // On the shore its own stones lie, and into the water; the turf stops short of it.
-        if marks.wet() && i < dry { s.off.push(("water".into(), shore(&marks) * if i == 0 { 0.5 } else { 0.25 })) }
+        if marks.wet() && i < dry { s.off.push(("water".into(), shore(&marks) * if i == 0 { 0.32 } else { 0.25 })) }
     }
     let used: Vec<&String> = said.iter().flat_map(|s| s.things.iter().map(|t| &t.0)).collect();
     for mut a in made {

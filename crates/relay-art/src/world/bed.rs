@@ -177,7 +177,7 @@ fn litter(s: &Plant, part: u8, level: u8) -> (Skin, Leaves) {
         let at = [a.cos() * r, a.sin() * r, s.high * (0.04 + 0.16 * b[2] * (1. - 2. * r / s.wide).max(0.))];
         if part == 0 && b[3] <= share {
             let e = TAU * b[4];
-            let up = way([0.55 * (b[5] - 0.5), 0.55 * (b[6] - 0.5), 1.]);
+            let up = way([0.34 * (b[5] - 0.5), 0.34 * (b[6] - 0.5), 1.]);
             let dir = way([e.cos(), e.sin(), 0.22 * (b[7] - 0.35)]);
             let size = s.high * (0.7 + 0.6 * b[8]) * larger;
             // Its two sides stand up, and its tip as often as it lies.

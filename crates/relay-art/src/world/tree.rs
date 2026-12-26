@@ -855,8 +855,9 @@ fn fir(s: &Tree, level: u8, part: u8) -> (Skin, Leaves) {
             let up = way(plus([0., 0., 1.], times(out_way, 0.25)));
             let lit = way(plus(times(out_way, 0.75), [0., 0., 0.75]));
             let luck = |k: f64| ((phase * 97.3 + k) * 0.618_034).fract();
-            // What makes it dark within: under the shoots hang the older ones, one picture to a bough.
-            if part == 1 && t < 0.93 {
+            // What makes it dark within: under the shoots hang the older ones, one picture to a bough. Near by that is a sheet as long as
+            // a man, seen from its edge as a grey streak: there each shoot has twigs of its own that hang.
+            if part == 1 && t < 0.93 && level > 0 {
                 let (from, to) = (between(p[0], p[1], 0.35), minus(p[m], p[0]));
                 let v = long(to) * if level > 1 { 0.86 } else { 0.74 };
                 let deep = way(plus(times(out_way, 0.25), [0., 0., 0.5]));
@@ -874,8 +875,9 @@ fn fir(s: &Tree, level: u8, part: u8) -> (Skin, Leaves) {
             if part == 1 && t > 0.10 && t < 0.97 && luck(11.) < 0.45 + 0.55 * t {
                 let near = high * 0.030 * (1.2 - 0.6 * t) * (0.8 + 0.5 * luck(12.));
                 for (s, k) in [(1., 13.), (-1., 14.)] {
-                    let dir = way(plus(plus(times(out_way, 0.9), times(side, 1.1 * s * luck(k))), [0., 0., s * 0.75 - 0.15]));
-                    out.spray(at0, dir, way(plus(out_way, times(side, 0.9 * (luck(k + 3.) - 0.5)))), [near * 1.5, near * 0.60], [0.10, 0.45], 1, SHOOTS[(luck(k + 5.) * 4.) as usize % 4], s < 0., lit, [0.05, 0.2], phase as f32);
+                    // They go out from it and lie as shoots do: turned to it they were a slatted board beside it.
+                    let dir = way(plus(plus(times(out_way, 1.1), times(side, 1.1 * s * luck(k))), [0., 0., s * 0.40 - 0.10]));
+                    out.spray(at0, dir, way(plus([0., 0., 1.], times(side, 0.7 * (luck(k + 3.) - 0.5)))), [near * 1.2, near * 0.48], [0.18, 0.45], 1, SHOOTS[(luck(k + 5.) * 3.) as usize % 3], s < 0., lit, [0.05, 0.2], phase as f32);
                 }
             }
             // Shoots both sides of it, longest a third of the way out, and one at its end. Deep in the crown, where no light
@@ -911,7 +913,7 @@ fn fir(s: &Tree, level: u8, part: u8) -> (Skin, Leaves) {
                     // It rolls about its own length: seen from the side some of them show their face.
                     let up = way(plus(up, times(outer(dir, up), 0.62 * roll)));
                     // A long shoot is several, each growing out of the one before it; no picture is stretched.
-                    let bits = if level == 0 { ((reach / (gap * 3.4)).round() as usize).clamp(1, 3) } else { 1 };
+                    let bits = if level == 0 { ((reach / (gap * 2.3)).round() as usize).clamp(1, 4) } else { 1 };
                     let v = reach / bits as f64;
                     for b in 0..bits {
                         let f = b as f64 / bits as f64;
@@ -920,7 +922,15 @@ fn fir(s: &Tree, level: u8, part: u8) -> (Skin, Leaves) {
                         let k = ((own * 64.) as usize + b) % 4;
                         // The old ones deep inside, those with young ends outside.
                         let tile = SHOOTS[if u + 0.3 * own < 0.45 { [0, 2, 3, 2][k] } else { [0, 1, 2, 1][k] }];
-                        out.spray(from, dir, up, [v * 1.32, (v * 1.32 * SHOOT * 1.12).max(gap * 0.9)], [0.10 + 0.14 * hang * (1. - t), 0.30 + 0.35 * own], if level == 0 { 2 } else { 1 }, tile, roll < 0., lit, [wind, (wind + 0.25).min(1.)], (0.55 * phase + 0.45 * own) as f32);
+                        out.spray(from, dir, up, [v * 1.32, (v * 1.32 * SHOOT * 1.12).max(gap * 0.9)], [0.10 + 0.14 * hang * (1. - t), 0.30 + 0.35 * own], 1, tile, roll < 0., lit, [wind, (wind + 0.25).min(1.)], (0.55 * phase + 0.45 * own) as f32);
+                        // The twigs that hang from it, older and darker, a hand or two long: no two from one height.
+                        if level == 0 && t < 0.93 && (b + (own * 8.) as usize) % 2 == 0 {
+                            let s = if (own * 16.) as usize % 2 == 0 { 1. } else { -1. };
+                            let k = ((own * 32. + b as f64) * 0.618).fract();
+                            let to = way(plus(plus(times(dir, 0.55 + 0.4 * k), times(outer(dir, up), s * (0.25 + 0.5 * roll.abs()))), [0., 0., -(0.55 + 0.75 * k)]));
+                            let l = (v * 1.15).min(gap * 2.6) * (0.75 + 0.45 * k);
+                            out.spray(plus(from, times(dir, v * 0.35)), to, way(plus(up, times(out_way, 0.8))), [l, l * SHOOT * 1.1], [0.12, 0.55], 1, SHOOTS[[0, 2, 3, 2][(k * 4.) as usize % 4]], s < 0., way(plus(lit, [0., 0., -0.6])), [wind * 0.8, (wind + 0.2).min(1.)], (0.45 * phase) as f32);
+                        }
                     }
                 }
             }

@@ -150,6 +150,27 @@ impl House {
         }).collect()
     }
 
+    /// The room behind a window that is lit, from side to side and how deep: a hand wider than the window, and never into the walls at
+    /// the house's sides, whose stones would stand in the light.
+    fn room(&self, f: &Front, [a, b]: [f64; 2]) -> ([f64; 2], f64) {
+        let most = self.size[0] / 2. - self.thick(f.floor) - 0.075;
+        ([(a - 0.22).max(-most), (b + 0.22).min(most)], (self.size[1] / 2. - 0.4).clamp(1.15, 2.5))
+    }
+
+    /// The lit rooms, each from its lowest corner to its highest: nothing of the house's walls belongs in one.
+    pub fn rooms(&self) -> Vec<[D3; 2]> {
+        let wide = self.size[0];
+        self.fronts().iter().flat_map(|f| f.holes.iter().filter(|h| h.lit && !h.door).map(move |h| {
+            let [x, ow, oh, z] = h.at;
+            let s = if f.back { -1. } else { 1. };
+            let x = (x - wide / 2.) * s;
+            let ([x0, x1], far) = self.room(f, [x - ow / 2., x + ow / 2.]);
+            let y = f.y + s * f.thick * 0.45;
+            let (p, q) = (y + s * (f.thick * 0.55 + 0.05), y + s * far);
+            [[x0, p.min(q), f.z + z], [x1, p.max(q), f.z + z + oh]]
+        })).collect()
+    }
+
     fn shutters(&self, h: &Hole) -> bool { h.open > 0.45 && h.at[1] < 1.3 && !self.shop }
 
     /// One of the parts made here ([`MATS`]).
@@ -202,7 +223,8 @@ impl House {
                 if h.lit {
                     // The room behind: its walls faintly lit, a lamp in it, and cloth that hangs before them or is drawn aside.
                     let none = Cut { bevel: 0., rough: 0., bulge: 0., grain: 0, knock: 0. };
-                    let (x0, x1, z0, z1, far) = (a - 0.22, b + 0.22, z - 0.16, z + oh + 0.16, (deep / 2. - 0.4).clamp(1.15, 2.5));
+                    let ([x0, x1], far) = self.room(f, [a, b]);
+                    let (z0, z1) = (z - 0.16, z + oh + 0.16);
                     let (n, m) = (f.thick * 0.55 + 0.01, far + 0.012);
                     let mut wall = |lo: D3, hi: D3| { let (p, q) = (y + s * lo[1], y + s * hi[1]); w.block(ROOM, [lo[0], p.min(q), lo[2]], [hi[0], p.max(q), hi[2]], &none, &flat) };
                     wall([x0, far, z0], [x1, m, z1]);
