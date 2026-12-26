@@ -250,3 +250,14 @@ fn a_running_knee_gives_as_it_lands_and_never_snaps() {
         assert!(snap < most, "{n}: its knee snaps by {snap} degrees a second");
     }
 }
+
+/// Its licence wants whoever was recorded named: a clip, the figure and its file say it, and one nobody was recorded for does not.
+#[test]
+fn what_goes_as_somebody_was_recorded_to_names_them() {
+    let f = one("f.clip('Walk', loop=True).walk(1.4)\nf.clip('Nod').gesture('nod')\nf.clip('Side', loop=True).walk(1, way=90)\n");
+    let says = |n: &str| clip(&f, n).did.iter().any(|d| d["recorded"].as_str().is_some_and(|s| s.contains("100STYLE") && s.contains("CC BY 4.0") && s.contains("zenodo")));
+    assert!(says("Walk") && !says("Nod") && !says("Side"));
+    assert_eq!(relay_art::rig::taken::owed(&f).len(), 1);
+    let file = relay_art::rig::glb::write(&f);
+    assert!(String::from_utf8_lossy(&file[..file.len().min(4_000_000)]).contains("Movement made from recordings: 100STYLE"), "its file does not say whose movement it is");
+}
