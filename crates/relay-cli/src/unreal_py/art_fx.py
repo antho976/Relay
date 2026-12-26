@@ -472,7 +472,7 @@ class Effect(object):
         much = self.lit("%s * %s" % (r, r), (self.cm / 2) ** 2)
         self.lamp("Lamp", [], [[("Particles.Up", "float", "(Particles.Stand + 0.5) / 3.0 - 1")], [("Particles.Position", "place", FX_OWNER + " + float3(cos(%s) * sqrt(1 - Particles.Up * Particles.Up), sin(%s) * sqrt(1 - Particles.Up * Particles.Up), Particles.Up) * %s * 0.8" % (round_, round_, r))]],
                   much, soft="(0.9 * %s)" % r, stands=6, flicker="1 + 0.12 * sin(Engine.Time * 9) * sin(Engine.Time * 5.3)")
-        self.fill(FX_OWNER + " + float3(0, 0, 2.5) * " + r, much, "(5 * %s)" % r, gives=0.9)
+        self.fill(FX_OWNER + " + float3(0, 0, 2.5) * " + r, much, "(5 * %s)" % r, gives=2.2)
 
     def body(self, look, many, wide, more):
         """A ribbon along its way."""
@@ -897,9 +897,9 @@ class Effect(object):
                 glow = "(0.10 * %s)" % size
                 e = self.emitter("Glows").at_once(fires).born(FX_LUCK, ("Particles.Lifetime", "float", stays), ("Particles.Other", "float", "0.5"), ("Particles.Third", "float", "0.5"), ("Particles.One", "float", "fmod(float(Particles.UniqueID), %d.0)" % fires))
                 e.born(*lies[0])
-                e.frame(("Particles.Position", "place", where + " + float3(0, 0, 0.09) * " + size), ("Particles.LightRadius", "float", "9 * " + glow))
+                e.frame(("Particles.Position", "place", where + " + float3(0, 0, 0.09) * " + size), ("Particles.LightRadius", "float", "15 * " + glow))
                 e.frame(("Particles.Color", "color", "float4(float3(1.0, 0.42, 0.10) * User.Light * %g * %s * (1 + 0.25 * sin(Engine.Time * 13 + Particles.Luck * 40) * sin(Engine.Time * 7.7 + Particles.Luck * 9)), 1)" % (self.f["lights_cd"] * 10000.0 * 0.012 / (0.10 * self.cm) ** 2, there)))
-                e.draw("Light", RadiusScale=1.0, bAffectsTranslucency=True, bAllowMegaLights=True, bMegaLightsCastShadows=True, bOverrideInverseExposureBlend=True, InverseExposureBlend=1.0, bUseInverseSquaredFalloff=False, DefaultExponent=8.0)
+                e.draw("Light", RadiusScale=1.0, bAffectsTranslucency=True, bAllowMegaLights=True, bMegaLightsCastShadows=True, bOverrideInverseExposureBlend=True, InverseExposureBlend=1.0, bUseInverseSquaredFalloff=False, DefaultExponent=14.0)
         for k, mesh in enumerate(self.shards):
             # What is left of the thing that went off, whose middle is where the effect is: the shell stays, the rest flies and lies about.
             box, stays = load(mesh[0]).get_bounds(), "%g" % (f["lasts_s"] + 24)
@@ -946,7 +946,7 @@ class Effect(object):
 
 FX_WEARS = {"leaves": ["Leaf"], "petals": ["Leaf"], "feathers": ["Leaf"], "ash": ["Leaf"], "snow": ["Fleck"], "rain": ["Fleck"], "dust": ["Fleck"], "splash": ["Crown", "Drop", "Ripple"], "explosion": ["Blast", "Spark", "Puff", "Scorch", "Lump"], "water": ["Flow", "Drop"], "flame": ["Flame", "Smoke", "Spark", "Coals", "Rag", "Soot", "Lump"], "orb": ["Orb", "Spark", "Flow", "Drop"], "beam": ["Beam", "Star", "Spark"], "stream": ["Stream", "Star", "Spark"], "lightning": ["Bolt", "Star", "Spark"], "ring": ["Ring", "Curtain", "Spark"], "shield": ["Shield", "Spark"], "trail": ["Trail"], "aura": ["Aura", "Wisp", "Spark"]}
 FX_OWN = ("Bolts", "Signs", "Cells", "Film", "Way", "Sides", "Shapes", "Burns", "Drift")  # pictures of one effect alone; the rest are the same for all
-FX_VERSION = "19"  # raised when what a system is made of changes
+FX_VERSION = "20"  # raised when what a system is made of changes
 
 
 def fx_picture(file, own):

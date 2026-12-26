@@ -319,8 +319,8 @@ float2 one = (ka + clamp(near_ - ga * t, 0.003, 0.997)) / 8, two = (kb + clamp(n
 float4 T = lerp(Texture2DSample(Film, FilmSampler, one), Texture2DSample(Film, FilmSampler, two), t);
 // From white in its first moment and deep in its folds over yellow and orange to a red that goes out: most of it is orange.
 // Its folds are cooler where they turn away, and have their round form by that.
-float first = exp(-More.x * 60), hot = T.g * T.g * lerp(lerp(0.30, 1.15, T.r), 1, first);
-float3 fire = (lerp(X.C, X.M, 0.35) * hot * T.g * (1.0 + 2 * first) + X.M * (T.b * T.b * 1.5 * lerp(0.6, 1.1, T.r) + hot * 1.1)) * 1.5; fire *= fire * 1.3 / (fire + 0.35);  // red and dark where it cools
+float first = exp(-More.x * 60), late = X.S(0.09, 0.22, More.x), form = lerp(lerp(0.30, 1.15, T.r), 1, max(first, late)), hot = T.g * T.g * form;
+float3 fire = (lerp(X.C, X.M, 0.35) * hot * T.g * (1.0 + 2 * first) + X.M * (T.b * T.b * (1.5 + 0.8 * late) * lerp(0.45, 1, form) + hot * 1.1)) * 1.5; fire *= fire * 1.3 / (fire + 0.35);  // red and dark where it cools
 fire = (fire + lerp(X.C, dot(X.C, 0.3333).xxx * 1.3, 0.55) * (pow(T.g, 9) * 1.6 * T.r + pow(T.g, 5) * 11 * first)) * Glow;
 """
 FX_BLAST = FX_BOOM + """float glows = 1 - exp(-1.2 * max(fire.r, max(fire.g, fire.b)));

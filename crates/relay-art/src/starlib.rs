@@ -857,7 +857,8 @@ fn settled(parts: &mut [crate::recipe::Part], tris: Option<u32>) {
     let open = |p: &crate::recipe::Part| fine(&p.shape).is_some() && !said(&p.shape);
     let many = parts.iter().filter(|p| open(p)).count() as u32;
     let taken: u32 = parts.iter().filter(|p| said(&p.shape)).filter_map(|p| fine(&p.shape)?.1).sum();
-    let each = (tris.unwrap_or(24_000 * many + taken).saturating_sub(taken) / many.max(1)).max(2000);
+    // What runs has its own, a sixth or so of all.
+    let each = (tris.map_or(24_000 * many + taken, |t| t - t / 5).saturating_sub(taken) / many.max(1)).max(2000);
     for p in parts.iter_mut().filter(|p| open(p)) {
         p.shape = Shape::Solid(Box::new(crate::recipe::Solid::Fewer { of: p.shape.clone(), tris: each, error: 0. }));
     }
