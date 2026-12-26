@@ -6,6 +6,7 @@
 //! for ([`Groom::strands`]), from the guides as they stand in a pose, so a clip moves a head of a
 //! hundred thousand strands by moving a thousand guides. All luck is from a strand's own number.
 
+pub mod abc;
 pub mod cards;
 pub mod coat;
 pub mod comb;

@@ -434,6 +434,7 @@ impl Grid {
             }
         });
         let open = opened(&at, n, cell);
+        past_nothing(&mut at, n);
         Grid { lo, cell, n, at, open }
     }
 
@@ -466,11 +467,31 @@ impl Grid {
                 sum += g[0] * (1. - s * s).max(0.).sqrt();
                 // Past this nothing is left of the light.
                 if sum * step > 40. { break }
-            }
-            t += step;
+                t += step;
+            } else { t += step * g[1].max(1.) }
         }
         sum * step
     }
+}
+
+/// Tells each cell with nothing in it, in the place of a way, how many cells off the nearest is that has something: no way
+/// leads to one in fewer steps, so a ray need not look at those between.
+fn past_nothing(at: &mut [[f32; 4]], n: [usize; 3]) {
+    let mut far: Vec<u8> = at.iter().map(|c| if c[0] > 0. { 0 } else { u8::MAX }).collect();
+    let (row, sheet) = (n[0] as isize, (n[0] * n[1]) as isize);
+    let before: Vec<([isize; 3], isize)> = (-1..=0).flat_map(|z| (-1..=1).flat_map(move |y| (-1..=1).map(move |x| [x, y, z]))).filter(|[x, y, z]| (*z, *y, *x) < (0, 0, 0)).map(|o| (o, o[2] * sheet + o[1] * row + o[0])).collect();
+    // Once from each end: every shortest way is made of steps to a cell's neighbours, those gone through before it first.
+    for sign in [1isize, -1] {
+        for k in 0..far.len() {
+            let i = if sign > 0 { k } else { far.len() - 1 - k };
+            if far[i] <= 1 { continue }
+            let p = [i % n[0], i / n[0] % n[1], i / (n[0] * n[1])];
+            let inner = (0..3).all(|k| p[k] > 0 && p[k] + 1 < n[k]);
+            let least = before.iter().filter(|(o, _)| inner || (0..3).all(|k| (p[k] as isize + sign * o[k]) >= 0 && (p[k] as isize + sign * o[k]) < n[k] as isize)).map(|(_, by)| far[(i as isize + sign * by) as usize]).min().unwrap_or(u8::MAX);
+            far[i] = far[i].min(least.saturating_add(1));
+        }
+    }
+    at.par_iter_mut().zip(far).filter(|x| x.1 > 0).for_each(|(c, f)| c[1] = f as f32);
 }
 
 /// Of each cell, how much light gets out along the axes, the mean of the six ways.
@@ -1001,6 +1022,24 @@ fn tree(parts: &mut [Part]) -> (Vec<Node>, Vec<Pack>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_empty_cell_says_how_far_the_next_full_one_is() {
+        let n = [9, 7, 11];
+        let mut at = vec![[0f32; 4]; n[0] * n[1] * n[2]];
+        for i in [5, 130, 131, 402, 640] { at[i] = [2., 0., 1., 0.] }
+        past_nothing(&mut at, n);
+        let place = |i: usize| [i % n[0], i / n[0] % n[1], i / (n[0] * n[1])];
+        let full: Vec<_> = (0..at.len()).filter(|i| at[*i][0] > 0.).map(place).collect();
+        assert_eq!(full.len(), 5);
+        for i in 0..at.len() {
+            let far = full.iter().map(|f| (0..3).map(|k| f[k].abs_diff(place(i)[k])).max().unwrap()).min().unwrap();
+            assert_eq!(at[i], if far == 0 { [2., 0., 1., 0.] } else { [0., far as f32, 0., 0.] }, "{i}");
+        }
+        let mut none = vec![[0f32; 4]; 8];
+        past_nothing(&mut none, [2; 3]);
+        assert!(none.iter().all(|c| c[1] == 255.));
+    }
     use crate::groom::luck;
     use crate::render::light::{Light, World};
     use crate::render::sample::Sampler;

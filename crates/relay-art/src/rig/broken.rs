@@ -49,6 +49,8 @@ pub struct Whole<'a> {
     pub leafy: Vec<bool>,
     /// The piece each face is of: what hangs together, or lies edge on edge.
     pub piece: Vec<u32>,
+    /// Faces on the inside of a garment, its lip with them; what is sewn on one has neither side, and is outside.
+    pub inside: Vec<bool>,
     /// Pieces of one thickness, whose back is seen at rest already: a cape, a flag.
     thin: Vec<u32>,
     /// Pieces of which anything is seen at rest.
@@ -143,7 +145,9 @@ impl<'a> Whole<'a> {
         let sliver: Vec<bool> = tris.iter().map(|t| { let n = len(normal(t, at)); (0..3).any(|i| { let e = sub(at[t[(i + 1) % 3] as usize], at[t[i] as usize]); n < 0.12 * dot(e, e) }) }).collect();
         let level = sides.windows(2).filter(|w| w[0].0 == w[1].0).map(|w| [w[0].1, w[1].1]).filter(|p| p.iter().all(|t| !sliver[*t as usize])).filter(|[a, b]| dot(unit(normal(&tris[*a as usize], at)), unit(normal(&tris[*b as usize], at))) > 0.5).collect();
         let Joined { piece, leafy, seams } = joined(&tris, &sides, at, k);
-        let mut w = Whole { f, k, px, tris, part, layer, over: Vec::new(), flat, level, leafy, piece, thin: Vec::new(), shown: Vec::new(), seams, garments: most, hem: Vec::new(), locks: Vec::new(), hows: advice::hows(f) };
+        let outer: std::collections::HashSet<u32> = (0..tris.len()).filter(|t| worn[*t] > 0 && worn[*t].is_multiple_of(2)).map(|t| piece[t]).collect();
+        let inside = (0..tris.len()).map(|t| worn[t] % 2 == 1 && outer.contains(&piece[t])).collect();
+        let mut w = Whole { f, k, px, tris, part, layer, over: Vec::new(), flat, level, leafy, piece, inside, thin: Vec::new(), shown: Vec::new(), seams, garments: most, hem: Vec::new(), locks: Vec::new(), hows: advice::hows(f) };
         (w.over, w.hem) = w.covered(&worn, &plate, most + plates.len() as u32);
         (w.shown, w.thin) = w.thin();
         // Within a lock of hair is hair.
@@ -332,6 +336,9 @@ impl Picture {
 /// How near behind a fold's inside its own outside lies when the two went through each other, in metres.
 const FOLD: f32 = 0.05;
 
+/// So much of the border of what came through a cloth is that cloth's outside, at the least.
+const OUTSIDE: f32 = 0.2;
+
 /// What is wrong with what is seen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Kind { Through, Drawn, Folded, Back, Crossed, Open, Loose, End, Limb }
@@ -378,7 +385,11 @@ pub fn seen(w: &Whole, at: &[V3], frame: usize) -> Vec<Spot> {
             // A plate that lies over another with its own edge goes through nothing.
             let own = |i: usize, j: usize| p.id[j] > 0 && w.layer[face(j)] == *l && !(*l > w.garments && w.hem[face(i)]);
             // What comes through is as near as what it comes through: what lies deeper is seen past an edge, as through a slit.
-            let through = |h: &Vec<usize>| h.len() > 3 && { let all = p.border(h, &own); all > 0.7 && p.border(h, &|i, j| own(i, j) && p.z[i] > p.z[j] - 1.25 * px) > 0.3 * all };
+            // And it has the outside of that beside it: a thigh under a lifted hem lies amid the inside of the skirt and its lip, all of it farther back.
+            let through = |h: &Vec<usize>| h.len() > 3 && {
+                let all = p.border(h, &own);
+                all > 0.7 && p.border(h, &|i, j| own(i, j) && p.z[i] > p.z[j] - 1.25 * px) > 0.3 * all && p.border(h, &|i, j| own(i, j) && !w.inside[face(j)]) > OUTSIDE
+            };
             // Skin well in from every edge of what covers it is seen past none of them: what shows of it amid clothes, of whichever of them,
             // shows through a slit or a gap, however deep in it lies.
             let swings = w.layer.iter().position(|x| x == l).is_some_and(|t| matches!(w.hows.get(w.part[t] as usize), Some(How::Skirt | How::Swings)));

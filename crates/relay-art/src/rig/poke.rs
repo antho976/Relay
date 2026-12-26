@@ -218,6 +218,27 @@ fn stiff(f: &Figure, c: &Clip) -> Vec<Poke> {
     let (covered, over): (Vec<Covered>, Vec<usize>) = under.into_iter().unzip();
     let beside: Vec<bool> = covered.iter().map(|c| hems.nearest(c.over, BESIDE * k).is_some()).collect();
     let frame = |p: [V3; 3]| { let x = unit(sub(p[1], p[0])); let z = unit(cross(x, sub(p[2], p[0]))); (p[0], x, cross(z, x), z) };
+    // How far a place is out of the plate that covers it, both as that stood at rest.
+    let past = |p: V3, over: usize| -> f32 {
+        let Some((d, q, t)) = tree.nearest(p, DEEP * k) else { return 0. };
+        let t = own[t as usize];
+        if d < thin(k) || plate[t] != plate[over] || tris[t].iter().any(|v| edge[*v as usize]) { return 0. }
+        let [a, b, e] = tris[t].map(|v| at[v as usize]);
+        if dot(sub(p, q), cross(sub(b, a), sub(e, a))) <= 0. { 0. } else { d }
+    };
+    // What came through went out by an outer side on its way from where it lay at rest. Deep under a plate that stands off the inner side of
+    // its rim may be the nearest, which looks to it: it is still under it.
+    let through = |from: V3, to: V3| -> bool {
+        let (way, far) = (unit(sub(to, from)), len(sub(to, from)));
+        let mut gone = 0.;
+        while gone < far {
+            let Some(h) = tree.ray(add(from, mul(way, gone)), way, far - gone) else { return false };
+            let [a, b, e] = tris[own[h.tri as usize]].map(|v| at[v as usize]);
+            if dot(way, cross(sub(b, a), sub(e, a))) > 0. { return true }
+            gone += h.t + 1e-5;
+        }
+        false
+    };
     let step = c.frames.len().div_ceil(TIMES).max(1);
     let deep: Vec<(usize, Vec<f32>)> = (0..c.frames.len()).step_by(step).collect::<Vec<_>>().into_par_iter().map(|i| {
         let now = f.posed(&c.frames[i], c.morphs.get(i).map_or(&[], |m| m));
@@ -227,11 +248,8 @@ fn stiff(f: &Figure, c: &Clip) -> Vec<Poke> {
             let ((o0, x0, y0, z0), (o1, x1, y1, z1)) = (frame(tris[*o].map(|v| at[v as usize])), frame(tris[*o].map(|v| now[v as usize])));
             let q = sub(p, o1);
             let p = add(o0, add(mul(x0, dot(q, x1)), add(mul(y0, dot(q, y1)), mul(z0, dot(q, z1)))));
-            let Some((d, q, t)) = tree.nearest(p, DEEP * k) else { return 0. };
-            let t = own[t as usize];
-            if d < thin(k) || plate[t] != plate[*o] || tris[t].iter().any(|v| edge[*v as usize]) { return 0. }
-            let [a, b, e] = tris[t].map(|v| at[v as usize]);
-            if dot(sub(p, q), cross(sub(b, a), sub(e, a))) <= 0. { 0. } else { d }
+            let d = past(p, *o);
+            if d > 0. && through(mul(c.v.iter().fold([0.; 3], |s, v| add(s, at[*v as usize])), 1. / 3.), p) { d } else { 0. }
         }).collect();
         if d.iter().any(|d| *d > 0.) { seen(&covered, &mut d, &now, &Bvh::new(tris.iter().map(|t| t.map(|v| now[v as usize])).collect()), k) }
         (i, d)

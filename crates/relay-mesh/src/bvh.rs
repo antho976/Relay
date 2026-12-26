@@ -601,19 +601,17 @@ impl Tri4 {
     /// the ray each one's plane is, and where on it.
     #[inline(always)]
     fn meet(&self, o: V3, d: V3) -> [[f32; 4]; 4] {
+        use four::{all, lanes, less, of, over, plus, times};
         let (a, [e, f]) = (&self.corner, &self.edges);
-        let (mut det, mut t, mut u, mut v) = ([0f32; 4], [0f32; 4], [0f32; 4], [0f32; 4]);
-        for l in 0..4 {
-            let p = [d[1] * f[2][l] - d[2] * f[1][l], d[2] * f[0][l] - d[0] * f[2][l], d[0] * f[1][l] - d[1] * f[0][l]];
-            det[l] = e[0][l] * p[0] + e[1][l] * p[1] + e[2][l] * p[2];
-            let inv = 1. / det[l];
-            let s = [o[0] - a[0][l], o[1] - a[1][l], o[2] - a[2][l]];
-            u[l] = (s[0] * p[0] + s[1] * p[1] + s[2] * p[2]) * inv;
-            let q = [s[1] * e[2][l] - s[2] * e[1][l], s[2] * e[0][l] - s[0] * e[2][l], s[0] * e[1][l] - s[1] * e[0][l]];
-            v[l] = (d[0] * q[0] + d[1] * q[1] + d[2] * q[2]) * inv;
-            t[l] = (f[0][l] * q[0] + f[1][l] * q[1] + f[2][l] * q[2]) * inv;
-        }
-        [det, t, u, v]
+        let (e, f, d) = (e.each_ref().map(of), f.each_ref().map(of), d.map(all));
+        let cross = |a: &[four::F4; 3], b: &[four::F4; 3]| [less(times(a[1], b[2]), times(a[2], b[1])), less(times(a[2], b[0]), times(a[0], b[2])), less(times(a[0], b[1]), times(a[1], b[0]))];
+        let dot = |a: &[four::F4; 3], b: &[four::F4; 3]| plus(plus(times(a[0], b[0]), times(a[1], b[1])), times(a[2], b[2]));
+        let p = cross(&d, &f);
+        let det = dot(&e, &p);
+        let inv = over(all(1.), det);
+        let s = [less(all(o[0]), of(&a[0])), less(all(o[1]), of(&a[1])), less(all(o[2]), of(&a[2]))];
+        let q = cross(&s, &e);
+        [lanes(det), lanes(times(dot(&f, &q), inv)), lanes(times(dot(&s, &p), inv)), lanes(times(dot(&d, &q), inv))]
     }
 }
 
@@ -641,6 +639,26 @@ mod four {
     #[inline(always)]
     pub fn all(x: f32) -> F4 {
         unsafe { _mm_set1_ps(x) }
+    }
+
+    #[inline(always)]
+    pub fn of(x: &[f32; 4]) -> F4 {
+        unsafe { _mm_setr_ps(x[0], x[1], x[2], x[3]) }
+    }
+
+    #[inline(always)]
+    pub fn plus(a: F4, b: F4) -> F4 {
+        unsafe { _mm_add_ps(a, b) }
+    }
+
+    #[inline(always)]
+    pub fn less(a: F4, b: F4) -> F4 {
+        unsafe { _mm_sub_ps(a, b) }
+    }
+
+    #[inline(always)]
+    pub fn over(a: F4, b: F4) -> F4 {
+        unsafe { _mm_div_ps(a, b) }
     }
 
     /// How far along a ray each plane at `x` is.
@@ -684,6 +702,26 @@ mod four {
     #[inline(always)]
     pub fn all(x: f32) -> F4 {
         [x; 4]
+    }
+
+    #[inline(always)]
+    pub fn of(x: &[f32; 4]) -> F4 {
+        *x
+    }
+
+    #[inline(always)]
+    pub fn plus(a: F4, b: F4) -> F4 {
+        std::array::from_fn(|l| a[l] + b[l])
+    }
+
+    #[inline(always)]
+    pub fn less(a: F4, b: F4) -> F4 {
+        std::array::from_fn(|l| a[l] - b[l])
+    }
+
+    #[inline(always)]
+    pub fn over(a: F4, b: F4) -> F4 {
+        std::array::from_fn(|l| a[l] / b[l])
     }
 
     #[inline(always)]
@@ -968,21 +1006,19 @@ impl Wide {
                 continue;
             }
             let node = &self.nodes[i as usize];
-            let mut t0 = [0f32; 4];
-            let mut t1 = [limit; 4];
+            let (mut t0, mut t1) = (four::all(0.), four::all(limit));
             for k in 0..3 {
-                for l in 0..4 {
-                    let a = node.lo[k][l] * inv[k] - oi[k];
-                    let b = node.hi[k][l] * inv[k] - oi[k];
-                    t0[l] = t0[l].max(a.min(b));
-                    t1[l] = t1[l].min(a.max(b));
-                }
+                let (per, from) = (four::all(inv[k]), four::all(oi[k]));
+                let (a, b) = (four::less(four::times(four::of(&node.lo[k]), per), from), four::less(four::times(four::of(&node.hi[k]), per), from));
+                t0 = four::most(four::least(a, b), t0);
+                t1 = four::least(four::most(a, b), t1);
             }
+            let (in_box, t0) = (four::up_to(t0, t1), four::lanes(t0));
             // The children the ray reaches, nearest first.
             let mut hits = [(0u32, 0f32); 4];
             let mut n = 0;
             for l in 0..4 {
-                if t0[l] <= t1[l] && node.child[l] != EMPTY {
+                if in_box >> l & 1 == 1 && node.child[l] != EMPTY {
                     let mut j = n;
                     while j > 0 && hits[j - 1].1 > t0[l] {
                         hits[j] = hits[j - 1];
@@ -1002,9 +1038,15 @@ impl Wide {
                 if c & LEAF_BIT != 0 {
                     let leaf = &self.leaves[(c & 0x0fff_ffff) as usize];
                     let [det, t, u, v] = leaf.meet(o, d);
+                    // Most are missed: asked all at once, without a guess at each.
+                    let mut on = 0u32;
                     for l in 0..4 {
-                        let on = det[l].abs() >= 1e-14 && (0. ..=1.).contains(&u[l]) && v[l] >= 0. && u[l] + v[l] <= 1.;
-                        if on && t[l] > 0. && t[l] < limit {
+                        on |= ((det[l].abs() >= 1e-14) as u32 & (u[l] >= 0.) as u32 & (v[l] >= 0.) as u32 & (u[l] + v[l] <= 1.) as u32 & (t[l] > 0.) as u32 & (t[l] < limit) as u32) << l;
+                    }
+                    while on != 0 {
+                        let l = on.trailing_zeros() as usize;
+                        on &= on - 1;
+                        if t[l] < limit {
                             limit = t[l];
                             best = Some(Hit { t: t[l], tri: leaf.ids[l] });
                         }

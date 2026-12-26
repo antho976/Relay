@@ -333,6 +333,7 @@ fn a_picture_shows_strands_where_it_is_near_enough() {
     let strands = |of: serde_json::Value, camera: serde_json::Value| {
         let v = s.handle(&serde_json::json!({"op": "render", "root": &*root, "path": "a.star", "of": of, "camera": camera, "size": 160, "samples": 1, "gpu": false}));
         assert_eq!(v["ok"], true, "{v}");
+        assert_eq!(v["hair"].as_str().is_some_and(|l| l.contains("cards=True")), v["strands"].is_u64(), "that a game has strips is said where strands are drawn, and there alone: {v}");
         v["strands"].as_u64()
     };
     let (near, front) = (serde_json::json!({"on": "head", "near": 0.08}), serde_json::json!("front"));
@@ -340,6 +341,24 @@ fn a_picture_shows_strands_where_it_is_near_enough() {
     assert_eq!(strands("H".into(), front.clone()), None);
     assert!(strands(serde_json::json!([{"of": "H", "cards": false}]), front).is_some());
     assert_eq!(strands(serde_json::json!([{"of": "H", "cards": true}]), near), None);
+}
+
+/// Beside a figure with hair its export has the strands, no more than a game can hold and wider for it, and none beside a bald one.
+#[test]
+fn an_export_has_the_strands_for_unreal() {
+    let s = relay_art::service::Service::new(Default::default());
+    let root = room::Room::new("strands-out");
+    std::fs::write(root.join("a.star"), "f = Figure(\"SK_H\")\nf.human(tris=9000)\nf.hair(\"short\", \"black\")\nf.done()\ng = Figure(\"SK_B\")\ng.beast(\"horse\", tris=8000)\ng.done()\n").unwrap();
+    let v = s.handle(&serde_json::json!({"op": "export", "root": &*root, "recipe": "a.star", "dir": "out"}));
+    assert_eq!(v["ok"], true, "{v}");
+    let m: serde_json::Value = serde_json::from_slice(&std::fs::read(root.join("out/manifest.json")).unwrap()).unwrap();
+    let of = |n: &str| m["figures"].as_array().unwrap().iter().find(|f| f["figure"] == n).unwrap()["strands"].clone();
+    let (h, file) = (of("SK_H"), std::fs::read(root.join("out/SK_H_Groom.abc")).unwrap());
+    assert!(file.starts_with(b"Ogawa\xff") && h["file"] == "SK_H_Groom.abc" && of("SK_B").is_null() && !root.join("out/SK_B_Groom.abc").exists(), "{h}");
+    let kinds: Vec<&str> = h["groups"].as_array().unwrap().iter().map(|g| g["kind"].as_str().unwrap()).collect();
+    let (hair, brows) = (&h["groups"][0], &h["groups"][1]);
+    assert!(kinds == ["short", "brows", "lashes"] && hair["strands"] == 50_000 && hair["of"].as_u64() > Some(60_000) && brows["strands"] == brows["of"], "{h}");
+    assert!((h["mb"].as_f64().unwrap() - file.len() as f64 / 1e6).abs() < 0.1 && file.len() < 30_000_000, "{} bytes", file.len());
 }
 
 /// What a game gets looks as the strands do from the same place: as light, of the same colour, over as much of the picture.

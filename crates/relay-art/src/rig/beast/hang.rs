@@ -123,7 +123,7 @@ pub fn hang(f: &Field, p: &Plan, h: &Head, b: &Bones, points: &[V3]) -> Vec<Vec<
         // ---- an ear, from its root on
         let ear = of(Part::Ear);
         if ear < 0.02 {
-            let w = ease((body - ear) / 0.012 + 0.3) * ease((up_ear(h, q) + 0.06) / 0.16);
+            let w = ease((body - ear) / 0.018 + 0.35) * ease((up_ear(h, q) + 0.06) / 0.16);
             give(b.ear[side], left * w);
             left *= 1. - w;
         }

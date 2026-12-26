@@ -247,6 +247,8 @@ pub struct Swung {
     #[serde(with = "crate::shelf::as_json")] pub said: Vec<Said>,
     /// Of the figure and each of its sparser versions, the faces that would only ever come through.
     pub gone: Vec<Vec<usize>>,
+    /// Of which sparser versions ([`super::mend::laid`]).
+    pub laid: [u8; 32],
 }
 
 // ------------------------------------------------------------------ before it moves

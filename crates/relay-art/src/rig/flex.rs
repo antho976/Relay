@@ -709,7 +709,9 @@ pub fn flexed(f: &Figure) -> (Vec<Morph>, Vec<Vec<Vec<f32>>>) {
     };
     // A cuff or a glove that hangs beside a hip does not bend with it.
     let arm = crate::cloth::wear::arm_bones(f, &f.joints.iter().map(|j| plain(&j.name)).collect::<Vec<_>>());
-    let on_arm: Vec<f32> = f.skin.iter().map(|h| h.iter().filter(|x| arm[x.0 as usize]).map(|x| x.1).sum()).collect();
+    // Nor what goes with a lame strapped over it: moved with the bend it would come up through that.
+    let lame = super::harness::lames(f);
+    let on_arm: Vec<f32> = f.skin.iter().map(|h| h.iter().map(|x| if arm[x.0 as usize] { x.1 } else if lame[x.0 as usize] { x.1 * 0.6 } else { 0. }).sum()).collect();
     let name = |n: usize| format!("{}{:02}", super::mend::NAME, n + 1);
     let mut shapes: Vec<(Set, Morph)> = Vec::new();
     // Those out to a side are what is left once the thighs' own are on, and those of both sides what is left of that.

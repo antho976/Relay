@@ -35,7 +35,7 @@ pub fn filed(f: &Figure, maps: Arc<Maps>, name: &str) -> Result<Figure, String> 
         // A file does not say which of its clips go round. What is round the body in them no file has either, and a
         // picture does: one who sits, sits on the bench.
         clips: f.clips.iter().filter(|c| !c.frames.is_empty()).map(|c| Clip { name: c.name.clone(), fps: c.fps, frames: c.frames.clone(), morphs: c.morphs.clone(), events: c.events.clone(), stage: c.stage.clone(), props: c.props.clone(), ..Default::default() }).collect(),
-        hairy: f.hairy.clone(), bald, pitch: f.pitch.clamp(0., 90.), high: f.high, ..Default::default()
+        hairy: f.hairy.clone(), bald, pitch: f.pitch.clamp(0., 90.), high: f.high, fluff: f.fluff, ..Default::default()
     })
 }
 
@@ -121,6 +121,9 @@ mod tests {
         // Under its strands it is what is left without the strips, where it lay before they were put on it.
         let (kept, cut) = (short.in_strands(), Figure { bald: None, ..short.clone() }.in_strands());
         assert!(Arc::ptr_eq(&kept.mesh.positions, &e.figures(None, &r, &[]).unwrap()[0].figure.in_strands().mesh.positions));
-        assert_eq!((faces(&kept), &kept.skin, &kept.morphs), (faces(&cut), &cut.skin, &cut.morphs));
+        assert!(faces(&kept) == faces(&cut), "its faces are others");
+        assert_eq!((kept.mesh.vertices(), kept.skin.len()), (cut.mesh.vertices(), cut.skin.len()));
+        assert!(kept.skin == cut.skin, "its weights are others, at {:?}", kept.skin.iter().zip(&cut.skin).position(|(a, b)| a != b));
+        assert_eq!(kept.morphs, cut.morphs);
     }
 }

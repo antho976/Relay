@@ -4,7 +4,7 @@
 
 use super::again::{Found, Painted, Sum, NOTHING};
 use super::bake::{High, Model, Under, NONE};
-use super::field::{Batch, Field, Frame, How, Pattern, Probes, Scene, Small, Worked};
+use super::field::{Batch, Field, Frame, How, Pattern, Probes, Relief, Scene, Small, Worked};
 use super::grain::{self, Mark};
 use super::orn::{self, Place};
 use super::way::{Ground, Laid, Way};
@@ -548,7 +548,7 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
             let r = ((*w as f32 / px / 2.) as usize).clamp(1, side / 4);
             let mut b = blurred(&height, ask.faces, side, r, ask.tile.is_some());
             b.par_iter_mut().zip(&height).for_each(|(b, h)| *b = h - *b);
-            (*w, b)
+            (*w, Relief::new(&b))
         }).collect();
     }
     // Water, wax and thick varnish lie level over what they cover, in the hollows first.
@@ -559,7 +559,7 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
                 for l in coats.iter().filter(|l| l.level > 0.) {
                     let Some((_, relief)) = scene.relief.iter().find(|(w, _)| *w == l.level).filter(|_| cover(l, b, &scene, m)) else { continue };
                     for ((h, at), m) in row[from..].iter_mut().zip(&b.at).zip(m.iter()) {
-                        *h -= m * relief[*at as usize];
+                        *h -= m * relief.at(*at as usize);
                     }
                 }
             });
@@ -568,7 +568,7 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
         under = scene.relief.first().map(|(w, _)| {
             let mut b = blurred(&height, ask.faces, side, ((*w as f32 / px / 2.) as usize).clamp(1, side / 4), ask.tile.is_some());
             b.par_iter_mut().zip(&height).for_each(|(b, h)| *b = h - *b);
-            (*w, b)
+            (*w, Relief::new(&b))
         });
     }
     let fine = under.as_ref().or(scene.relief.first()).map(|(w, r)| (*w as f32, r));
@@ -685,7 +685,7 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
                 if again.is_some() { continue }
                 kinds[from + i] = b.mat.min(NOTHING as u32) as u8;
                 // What the painted height itself hides from the sky.
-                let small = fine.map_or(1., |(w, r)| 1. - (-r[at] / w * 2.5).clamp(0., 0.7));
+                let small = fine.map_or(1., |(w, r)| 1. - (-r.at(at) / w * 2.5).clamp(0., 0.7));
                 orm[x] = byte(v[i] * small);
                 if clear {
                     there[from + i] = byte(on[i]);

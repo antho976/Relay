@@ -201,10 +201,12 @@ fn make(r: &BeastRecipe, more: &[More]) -> Result<Human, String> {
     let fine = (r.tris as f32 / 36_000.).sqrt().clamp(0.45, 1.5);
     let some = |n: f32, least: usize| ((n * fine).round() as usize).max(least);
     let hard = if p.horns > 0. { p.kind.horns.iter().map(|x| 280. * fine * fine * (1. + 0.4 * x.tines.len() as f32) * if x.root[2] < 1e-4 { 1. } else { 2. }).sum::<f32>() + p.kind.crest.map_or(0., |c| c.many as f32 * 60.) } else { 0. } + if p.wing.is_some() { 7300. * fine * fine } else { 0. };
-    let want = (r.tris as f32 * if hairy { 1. - FUR } else { 1. } - if matches!(p.foot, Foot::Paw { .. }) { 3600. } else { 2400. } - long - hard).max(0.3 * r.tris as f32).max(3000.) / 2.;
+    let want = (r.tris as f32 * if hairy { 1. - FUR } else { 1. } - if matches!(p.foot, Foot::Paw { .. }) { 3800. } else { 2850. } - long - hard).max(0.3 * r.tris as f32).max(3000.) / 2.;
     let by = (skin.count(&sizes) / want).sqrt();
     skin.even(&f, &|p| sizes(p) * by, 9, &Default::default(), false);
-    skin.score(&|p| if p[2] > c.low { c.at_neck(p) } else { f32::NAN }, 0.35 * sizes(c.neck) * by);
+    // What was moved to that line left the skin by a hair or more: back onto it, or a row of dents goes round the neck.
+    let (_, on) = skin.score(&|p| if p[2] > c.low { c.at_neck(p) } else { f32::NAN }, 0.35 * sizes(c.neck) * by);
+    skin.at.par_iter_mut().zip(&on).filter(|x| *x.1).for_each(|(p, _)| { let q = f.onto(*p, 0.0008, 0.02); *p = [if p[0] == 0. { 0. } else { q[0] }, q[1], q[2]] });
     // The horn of a hoof parts from the hair along an edge that falls to its heel.
     let rim = |q: V3| -> f32 {
         let fore = q[1] < 0.;
@@ -228,7 +230,9 @@ fn make(r: &BeastRecipe, more: &[More]) -> Result<Human, String> {
     let bones = hang::bones(&p, &names);
     let mut hang = hang::hang(&f, &p, &h, &bones, &skin.at);
     let knees = [p.fore[3][1], p.hind[2][1]];
-    hang::even(&mut hang, &skin.tris, &skin.at.iter().map(|q| if c.at_neck(*q) > -0.02 { 0. } else { ease((q[2] - knees[usize::from(q[1] > 0.)]) / 0.10 - 0.3) }).collect::<Vec<_>>());
+    // On the head only the flesh an ear turns in: from the ear to the skull, and to a neck that begins right behind it, in no step.
+    let round_ear = |q: V3| if h.ear_long() > 0. { 0.9 * ease(1.5 - len(sub([q[0].abs(), q[1], q[2]], h.ear_root())) / (0.42 * h.ear_long().min(0.40 * h.long) + 0.02)) } else { 0. };
+    hang::even(&mut hang, &skin.tris, &skin.at.iter().map(|q| if c.at_neck(*q) > -0.02 { round_ear(*q) } else { ease((q[2] - knees[usize::from(q[1] > 0.)]) / 0.10 - 0.3) }).collect::<Vec<_>>());
     let id = |n: &str| names.iter().position(|x| x == n).unwrap_or(0) as u16;
     let (skull, jaw) = (id("head"), id("jaw"));
     let part = |j: f32| vec![(skull, 1. - j), (jaw, j)];
@@ -287,7 +291,9 @@ fn make(r: &BeastRecipe, more: &[More]) -> Result<Human, String> {
         for (fore, bone) in [(true, if p.four() { "foretoe_l" } else { "middle_01_l" }), (false, "ball_l")] {
             let mut s = Skin::default();
             for x in claws.iter().filter(|x| x.fore == fore) {
-                let (way, long) = (unit(x.way), claw * p.claws * x.long);
+                let (way, long) = (unit(x.way), claw * p.claws * x.long + if p.skull.ear_size[0] > 0. { 0.32 * toe } else { 0. });
+                // One that digs has claws as thick as a finger.
+                let toe = if p.skull.ear_size[0] > 0. { toe.max(0.52 * claw) } else { toe };
                 // Up and over, its point just off the floor.
                 let fall = -(way[2] + (x.at[2] - 0.004) / long).max(0.05);
                 let bend = if fore && !p.four() { [0., 0.45, -0.25] } else { [0., 0., if x.long > 1.2 { fall * 0.62 } else { fall }] };

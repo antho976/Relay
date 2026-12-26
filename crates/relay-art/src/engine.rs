@@ -5,7 +5,7 @@ use crate::build::{join, slot_of, slots, Assembled};
 use crate::cache::{asset_key, hex, part_key, Cache, Key};
 use crate::finish::{finish, Finished};
 use crate::recipe::{Draft, Act, AssetRecipe, ClipRecipe, Collide, Done, FigureRecipe, Recipe, RecipeError};
-use crate::rig::{Clip, Figure};
+use crate::rig::{mend::laid, Clip, Figure};
 use crate::shapes::part_mesh;
 use crate::solid::Files;
 use crate::tex::stuff::{dressed, Stuff};
@@ -571,6 +571,12 @@ impl Engine {
         if !figure.sways.is_empty() && !still {
             // What swings depends on every clip, and on no colour.
             let key = hash(&serde_json::json!("swing"), &[], &[&[body_key], &keys[..]].concat());
+            let through = |s: &crate::rig::swing::Swung, f: &Figure| {
+                let with: Vec<Clip> = figure.clips.iter().zip(&s.clips).map(|(c, own)| Clip { frames: c.frames.iter().zip(own).map(|(f, o)| f.iter().chain(o).copied().collect()).collect(), ..c.clone() }).collect();
+                let mut f = Figure { clips: Vec::new(), ..f.clone() };
+                s.onto(&mut f);
+                crate::rig::poke::buried(&f, &with)
+            };
             let kept = self.had(&self.swung, "swung", &key);
             cached &= kept.is_some();
             let swung = kept.unwrap_or_else(|| {
@@ -578,12 +584,20 @@ impl Engine {
                 let _now = crate::now::doing(&r.span.file, format!("{}: what swings on it in its clips", r.name));
                 let bare = Figure { mesh: figure.mesh.clone(), skin: figure.skin.clone(), joints: figure.joints.clone(), ..Default::default() };
                 let mut s = crate::rig::swing::swung(&bare, &figure.sways, &figure.clips, &self.swings, draft);
-                let with: Vec<Clip> = figure.clips.iter().zip(&s.clips).map(|(c, own)| Clip { frames: c.frames.iter().zip(own).map(|(f, o)| f.iter().chain(o).copied().collect()).collect(), ..c.clone() }).collect();
-                s.gone = std::iter::once(&figure).chain(&lods).map(|f| { let mut f = Figure { clips: Vec::new(), ..f.clone() }; s.onto(&mut f); crate::rig::poke::buried(&f, &with) }).collect();
+                (s.gone, s.laid) = (std::iter::once(&figure).chain(&lods).map(|f| through(&s, f)).collect(), laid(&lods));
                 let s = Arc::new(s);
                 self.keep_if(&self.swung, "swung", key, &s, from, crate::rig::swing::Swung::whole_on_disk);
                 s
             });
+            // Sparser versions are made of the figure as it is laid out for its paint: with pictures of another size they are others.
+            let swung = if swung.laid == laid(&lods) { swung } else {
+                let gone = swung.gone.iter().take(1).cloned().chain(lods.par_iter().map(|f| through(&swung, f)).collect::<Vec<_>>()).collect();
+                let mut s = (*swung).clone();
+                (s.gone, s.laid) = (gone, laid(&lods));
+                let s = Arc::new(s);
+                self.swung.put(key, s.clone());
+                s
+            };
             for (f, gone) in std::iter::once(&mut figure).chain(&mut lods).zip(&swung.gone) {
                 swung.onto(f);
                 if !gone.is_empty() { *f = f.with_faces(|t| gone.binary_search(&t).is_err()); }
@@ -641,6 +655,11 @@ impl Engine {
             self.keep(&self.mended, "mended", key, &m, from);
             m
         });
+        let mended = if mended.laid == laid(&lods) { mended } else {
+            let m = Arc::new(mended.of(&figure, &lods));
+            self.mended.put(key, m.clone());
+            m
+        };
         mended.onto(&mut figure, &mut lods);
         // What was hung on it and not put on: whether an arm comes through it, by all its clips.
         let first = figure.parts.len().saturating_sub(r.parts.len());

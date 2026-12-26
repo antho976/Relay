@@ -90,6 +90,60 @@ fn lames_stay_under_one_another_as_an_arm_swings() {
     assert!(worst.0 < 0.0045, "{} stands {:.1} mm out of the one above", worst.1, worst.0 * 1000.);
 }
 
+/// A whole suit over mail walks and swings a sword as the export asks it: no mail comes out through a plate or is drawn to rags beside one, and
+/// no tasset stands up like a wing to be clear of the thigh.
+#[test]
+fn a_suit_over_mail_walks_and_swings_a_sword() {
+    let e = Engine::default();
+    let r = e.recipe("t.star", "f = Figure('SK_Knight')\nf.human(height=1.84, masc=.95, muscle=.7, age=38, seed=51)\nf.twist()\nf.wear('Mail', ['spine', 'pelvis', 'clavicle', 'upperarm', 'lowerarm', 'neck', 'thigh', 'calf'], out=.004)\nf.armor('full', 'Plate', trim='Brass', keel=.012)\nf.done(tris=120000)\nf.clip('Idle', loop=True).idle(5, stance='relaxed')\nf.clip('Walk', loop=True).walk(1.4)\nf.clip('Slash').strike('slash', power=1.2)").unwrap();
+    let f = e.figures(None, &r, &[]).unwrap().into_iter().next().unwrap().figure;
+    for c in &f.clips {
+        let bad: Vec<String> = relay_art::rig::motion::measure(&f, c).findings.into_iter().chain(relay_art::rig::broken::one(&f, c)).filter(|x| x.severity == relay_art::check::Severity::Error).map(|x| x.message).collect();
+        assert!(bad.is_empty(), "{}: {bad:#?}", c.name);
+    }
+    let (last, hips, rest) = (bone(&f, "tasset_04_l"), bone(&f, "pelvis"), globals(&f.joints, &f.rest()));
+    let turned = |g: &[relay_art::rig::math::Trs]| relay_art::rig::math::degrees(g[hips].from(&g[last]).r);
+    let was = relay_art::rig::math::norm(rest[hips].from(&rest[last]).r);
+    let walk = f.clips.iter().find(|c| c.name == "Walk").unwrap();
+    let most = walk.frames.iter().map(|p| { let r = relay_art::rig::math::norm(globals(&f.joints, p)[hips].from(&globals(&f.joints, p)[last]).r); 2. * (0..4).map(|k| r[k] * was[k]).sum::<f32>().abs().min(1.).acos().to_degrees() }).fold(0., f32::max);
+    assert!((5. ..65.).contains(&most), "a tasset stands {most:.0} degrees up in a walk, of {:.0}", turned(&rest));
+}
+
+/// How far the lames of the left shoulder have come out from under one another at their upper edges, metres: where one lay well under the
+/// next at rest one would see in between them. The worst, and which.
+fn parted(f: &Figure, pose: &[relay_art::rig::math::Trs]) -> (f32, String) {
+    let [w, h] = relay_art::rig::slip::OVER;
+    let (rest, g) = (globals(&f.joints, &f.rest()), globals(&f.joints, pose));
+    let mut worst = (f32::MIN, String::new());
+    for l in f.slides.iter().flat_map(|s| &s.laps).filter(|l| l.from.is_none() && f.joints[l.low].name.ends_with("_l")) {
+        let to = |j: usize, p: V3| g[j].then(&relay_art::rig::math::Trs::HERE.from(&rest[j])).point(p);
+        for p in &l.pts[..relay_art::rig::slip::UNDER[0]] {
+            let c = (0..w).min_by(|a, b| len(sub(l.over[(h - 1) * w + a], *p)).total_cmp(&len(sub(l.over[(h - 1) * w + b], *p)))).unwrap();
+            let (low, up) = (l.over[(h - 1) * w + c], l.over[(h - 2) * w + c]);
+            if dot(sub(low, *p), sub(low, up)) / len(sub(low, up)) < 0.006 { continue }
+            let (a, b, q) = (to(l.up, low), to(l.up, up), to(l.low, *p));
+            let out = -dot(sub(a, q), sub(a, b)) / len(sub(a, b));
+            if out > worst.0 { worst = (out, format!("{} under {}", f.joints[l.low].name, f.joints[l.up].name)) }
+        }
+    }
+    worst
+}
+
+/// Slipping under one another they do not slip out from under one another.
+#[test]
+fn no_gap_opens_between_the_lames_of_a_shoulder() {
+    let f = worn("f.armor(['pauldron'], 'Steel')\nf.done()\nf.clip('Idle', loop=True).idle(3, stance='relaxed', style='cocky')\nf.clip('Walk', loop=True).walk(1.4)\nf.clip('Kneel').go('kneel', knees=1)");
+    for c in &f.clips { for (i, p) in c.frames.iter().enumerate().step_by(5) {
+        let (out, which) = parted(&f, p);
+        assert!(out < 0.001, "{which} has come {:.1} mm out in {} at frame {i}", out * 1000., c.name);
+    } }
+    // Drawn down by the width of two thumbs it is told.
+    let mut p = f.clips[0].frames[0].clone();
+    p[bone(&f, "pauldron_05_l")].t[2] -= 0.04;
+    p[bone(&f, "pauldron_05_l")].t[0] += 0.04;
+    assert!(parted(&f, &p).0 > 0.005);
+}
+
 /// Its lames hang over the edge of the thigh's plate: that is not in it, and no reason to fly up.
 #[test]
 fn tassets_hang_when_their_wearer_stands() {
@@ -923,4 +977,52 @@ fn cloth_goes_in_under_a_strapped_plate() {
         if cloth.ray(at, [0., 1., 0.], 1.).is_some_and(|c| c.t < p.t) { seen += 1 }
     } }
     assert!(all > 500 && seen * 100 < all, "{seen} of {all} places show cloth through it");
+}
+
+/// What a mail coat does under a gorget is told from what it does through it: pushed out through the plate it is found, where it lies it is not.
+#[test]
+fn mail_pushed_out_through_a_gorget_is_found() {
+    let mut f = (*worn("f.wear('Mail', ['spine', 'clavicle', 'upperarm', 'neck'], out=.004)\nf.armor(['gorget'], 'Steel')\nf.done()\nf.clip('Ease', loop=True).idle(2, stance='relaxed')")).clone();
+    let plate = f.mesh.u32s("plate").unwrap().to_vec();
+    // The mail before the chest, under the middle of the front plate.
+    let mut under: Vec<u32> = f.mesh.tris().enumerate().filter(|(t, v)| plate[*t] == 0 && v.iter().all(|v| { let p = f.mesh.positions[*v as usize]; p[1] < -0.03 && p[0].abs() < 0.07 && (1.30..1.44).contains(&p[2]) })).flat_map(|(_, v)| v).collect();
+    under.sort_unstable();
+    under.dedup();
+    let n = f.morphs.len();
+    f.morphs.push(relay_art::rig::Morph { name: "Pushed".into(), moves: under.iter().map(|v| (*v, [0., -0.08, 0.])).collect() });
+    let mut c = f.clips[0].clone();
+    assert!(relay_art::rig::poke::pokes(&f, &c).iter().all(|p| p.mm < 5.));
+    let frames = c.frames.len();
+    c.morphs.resize(frames, Vec::new());
+    for a in &mut c.morphs { a.resize(n, 0.); a.push(1.) }
+    let out = relay_art::rig::poke::pokes(&f, &c);
+    assert!(out.iter().any(|p| p.garment.starts_with("gorget") && p.mm > 5.), "{} points pushed 80 mm out, and only {out:?} was found", under.len());
+}
+
+/// How far plates go through each other in a pose, in centimetres, by the bones that carry them.
+fn cuts(f: &Figure, at: &[V3], a: &str, b: &str) -> f32 {
+    let plate = f.mesh.u32s("plate").unwrap();
+    let of = |n: &str| relay_mesh::bvh::Bvh::new(f.mesh.tris().enumerate().filter(|(t, v)| {
+        let part = &f.parts[f.mesh.u32s("part").unwrap()[*t] as usize];
+        let on = &f.joints[f.skin[v[0] as usize].iter().max_by(|a, b| a.1.total_cmp(&b.1)).unwrap().0 as usize].name;
+        plate[*t] > 0 && plate[*t] != u32::MAX && (on.starts_with(n) || part.starts_with(n))
+    }).map(|(_, v)| v.map(|v| at[v as usize])).collect());
+    let (a, b) = (of(a), of(b));
+    assert!(!a.triangles().is_empty() && !b.triangles().is_empty());
+    a.triangles().iter().filter(|t| (0..3).any(|e| b.segment_hits(t[e], t[(e + 1) % 3]).is_some())).map(|t| { let (u, v) = (sub(t[1], t[0]), sub(t[2], t[0])); len(relay_mesh::math::cross(u, v)).sqrt() * 50. }).sum()
+}
+
+/// A shoulder's lames lie over the plate of the arm and beside the breastplate, and with the arms up no mail comes through them.
+#[test]
+fn a_pauldron_clears_the_plates_and_the_mail_round_it() {
+    let f = worn("f.wear('Mail', ['spine', 'clavicle', 'upperarm', 'neck'], out=.004)\nf.armor(['breastplate', 'backplate', 'gorget', 'pauldron', 'rerebrace'], 'Steel')\nf.done()\n\
+        f.clip('Idle', loop=True).idle(2, stance='relaxed')\nu = f.clip('Up', 1)\nu.key(0, 'upperarm_l', rot=(0, 0, 0))\nu.key(1, 'upperarm_l', rot=(0, -100, 0))\nu.key(0, 'upperarm_r', rot=(0, 0, 0))\nu.key(1, 'upperarm_r', rot=(0, 100, 0))");
+    let c = &f.clips[0];
+    let at = f.posed(&c.frames[0], c.morphs.first().map_or(&[], |m| m));
+    for (a, b) in [("pauldron_05_l", "rerebrace_l"), ("pauldron_05_r", "rerebrace_r"), ("breastplate", "pauldron")] {
+        let l = cuts(&f, &at, a, b);
+        assert!(l < 3., "{a} and {b} go through each other along {l:.1} cm");
+    }
+    let out = relay_art::rig::poke::pokes(&f, &f.clips[1]);
+    assert!(out.iter().filter(|p| p.garment.starts_with("pauldron")).all(|p| p.mm < 15. && p.cm2 < 2.), "{out:?}");
 }

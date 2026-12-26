@@ -330,7 +330,7 @@ pub fn mail(p: &mut Plot) {
         let n = super::SIDE;
         let (x, y) = (((i % n) as f32 + 0.5) / n as f32 * p.long, ((i / n) as f32 + 0.5) / n as f32 * p.wide);
         let (cx, cy) = ((x / px).floor() as i32, (y / py).floor() as i32);
-        let mut best = [-3.0 * MM, -0.30, 0.];
+        let mut best = [-3.0 * MM, -0.62, 0.];
         for row in cy - 2..=cy + 2 {
             for col in cx - 1..=cx + 1 {
                 let k = crate::tex::noise::hash(col.rem_euclid(nx), row.rem_euclid(ny), 3, seed);
@@ -347,7 +347,7 @@ pub fn mail(p: &mut Plot) {
                 if q.abs() >= 1. { continue }
                 let head = 0.42 * MM * ease(0.36 * MM * MM, 0.10 * MM * MM, lap);
                 let h = up * s * dy / c + wire * dome(q) + head + 0.12 * MM * r(4);
-                if h > best[0] { best = [h, 0.10 + 0.20 * dome(q) - 0.10 * (1. - ease(-1.6 * MM, 1.2 * MM, h)) - 0.25 * (1. - dome(q)).powf(1.5) + 0.10 * r(20), 0.05 * r(12)] }
+                if h > best[0] { best = [h, 0.10 + 0.20 * dome(q) - 0.10 * (1. - ease(-1.6 * MM, 1.2 * MM, h)) - 0.38 * (1. - dome(q)).powf(1.5) + 0.10 * r(20), 0.05 * r(12)] }
             }
         }
         best

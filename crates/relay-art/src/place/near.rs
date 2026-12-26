@@ -442,7 +442,10 @@ pub fn grow(r: &mut Recipe) {
         r.assets.push(a);
     }
     for (name, like) in [("NearStone", "river rock"), ("NearTwig", "bark"), ("NearDead", "dark bark")] {
-        if !r.covers.iter().any(|c| c.name == name) { crate::star_cover::plain(r, name, like, span.clone()) }
+        // Only what lies there is made of something: by a brook there is no dead wood.
+        let quoted = format!("{name:?}");
+        let there = r.assets.iter().any(|a| a.name.starts_with("SM_Near") && serde_json::to_string(a).is_ok_and(|t| t.contains(&quoted)));
+        if there && !r.covers.iter().any(|c| c.name == name) { crate::star_cover::plain(r, name, like, span.clone()) }
     }
     if let Some(p) = &mut r.place { p.items.extend(said.into_iter().map(Item::Strew)) }
 }

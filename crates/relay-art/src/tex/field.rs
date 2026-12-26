@@ -5,6 +5,7 @@
 use super::noise;
 use super::way::{Laid, Way};
 use relay_mesh::math::{add, dot, len, mul, sub, unit, V3};
+use rayon::prelude::*;
 use serde::Serialize;
 
 type P3 = [f64; 3];
@@ -406,7 +407,7 @@ pub struct Scene {
     /// The shape's marks: each point's number, by name.
     pub marks: Vec<(String, Vec<f32>)>,
     /// Painted height over what is round it, by how wide that is.
-    pub relief: Vec<(f64, Vec<f32>)>,
+    pub relief: Vec<(f64, Relief)>,
     /// How the grain lies on each piece of the layout, when a pattern goes along it.
     pub turns: Vec<[f32; 4]>,
     /// How a carpenter would have made each thing, when a coat is wood.
@@ -415,6 +416,22 @@ pub struct Scene {
     pub courses: Vec<super::courses::Courses>,
     /// A tile's side in metres, when the picture is to repeat.
     pub tile: Option<f32>,
+}
+
+/// Heights over what is round them, in steps of a 32,767th of the largest: a hair's breadth in half the room, so that a large
+/// picture's are kept for its next painting.
+#[derive(Default)]
+pub struct Relief { by: f32, v: Vec<i16> }
+
+impl Relief {
+    pub fn new(over: &[f32]) -> Relief {
+        let by = over.par_iter().map(|x| x.abs()).reduce(|| 0., f32::max) / i16::MAX as f32;
+        Relief { by, v: over.par_iter().map(|x| if by > 0. { (x / by).round() as i16 } else { 0 }).collect() }
+    }
+
+    pub fn at(&self, i: usize) -> f32 { self.v[i] as f32 * self.by }
+
+    pub fn bytes(&self) -> usize { self.v.len() * 2 }
 }
 
 /// What some marks say at each place of a batch, by which marks they are.
@@ -791,7 +808,7 @@ impl Field {
             Field::Raised { wide, by } | Field::Sunk { wide, by } => {
                 let up = if matches!(self, Field::Raised { .. }) { 1. } else { -1. };
                 match s.relief.iter().find(|(w, _)| w == wide) {
-                    Some((_, r)) => (0..n).for_each(|i| out[i] = (up * r[b.at[i] as usize] / *by as f32).clamp(0., 1.)),
+                    Some((_, r)) => (0..n).for_each(|i| out[i] = (up * r.at(b.at[i] as usize) / *by as f32).clamp(0., 1.)),
                     None => out.fill(0.),
                 }
             }

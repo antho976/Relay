@@ -712,10 +712,26 @@ fn out_of(b: &mut Body, walls: &[Wall], floor: Option<f64>, gap: f64, least: f64
             let wide = t.iter().map(|v| len(sub(x[*v as usize], mid))).fold(0., f64::max);
             *clear = walls.iter().map(|w| w.look(mid, FAR as f32).map_or(FAR, |l| l.0)).fold(FAR, f64::min) - wide - least;
             if *clear > 0. { return out }
-            for (g, w) in LOOKED.iter().flat_map(|g| walls.iter().map(move |w| (g, w))) {
-                if let Some((d, _, n)) = w.look(spot(x, t, g), FAR as f32).filter(|l| l.0 < least) {
-                    out.push((i as u32, *g, mul(n, least - d)));
+            for w in walls {
+                let from = out.len();
+                let mut deep: Vec<[f64; 3]> = Vec::new();
+                for g in &LOOKED {
+                    if let Some((d, _, n)) = w.look(spot(x, t, g), FAR as f32).filter(|l| l.0 < least) {
+                        if d < 0. { deep.push(*g) }
+                        out.push((i as u32, *g, mul(n, least - d)));
+                    }
                 }
+                // Across the crest of a thin fold its two sides push it two ways and it stays in: it goes off over the crest.
+                if deep.is_empty() || !out[from..].iter().any(|a| dot(a.2, out[from].2) < -0.3 * len(a.2) * len(out[from].2)) { continue }
+                let n = cross(sub(x[t[1] as usize], x[t[0] as usize]), sub(x[t[2] as usize], x[t[0] as usize]));
+                let n = mul(n, 1. / len(n).max(1e-12));
+                let over = |way: V| deep.iter().map(|g| (*g, w.ray(spot(x, t, g), way, FAR).map_or(FAR, |h| h.0))).collect::<Vec<_>>();
+                let far = |o: &[([f64; 3], f64)]| o.iter().map(|o| o.1).fold(0., f64::max);
+                let (up, down) = (over(n), over(mul(n, -1.)));
+                let (by, way) = if far(&up) <= far(&down) { (up, n) } else { (down, mul(n, -1.)) };
+                if far(&by) >= FAR { continue }
+                out.truncate(from);
+                out.extend(by.into_iter().map(|(g, d)| (i as u32, g, mul(way, d + least))));
             }
             out
         }).collect();

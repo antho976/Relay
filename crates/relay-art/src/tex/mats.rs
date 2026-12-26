@@ -419,12 +419,12 @@ pub fn made(name: &str, l: &Look) -> Option<Mat> {
         "steel" => steel(&o, kind_of(&o, "steel").unwrap_or("polished")),
         // Riveted rings, four through each: the fine tile has them one by one, the picture only how they lie.
         "mail" => {
-            let c = own("#8d9095");
-            let r = o.rough(0.40);
+            let c = own("#85837f");
+            let r = o.rough(0.34);
             let rows = o.fine(Pattern { stretch: [1., 0.8, 1.], ..Pattern::new(Kind::Knit, 0.0072 * l.scale) });
             vec![
-                o.on("mail", Layer { color: Some(Paint::Ramp(sum(vec![(o.cloud(0.12, 0.62, 0.3, 2), 0.6), (o.cloud(0.012, 0.7, 0., 8), 0.4)]), vec![shade(c, 0.62, 0.), shade(c, 0.85, 0.), c, shade(c, 1.12, 0.)])), rough: Some(sum(vec![(o.cloud(0.09, 0.6, 0.3, 3), 0.22)]) + Field::Num(r - 0.11)), metal: Some(Field::Num(1.)), height: Some(rows.clone() * 7e-4 + o.cloud(0.06, 0.5, 0.3, 9) * 9e-4), ..Default::default() }),
-                stain([0.30, 0.30, 0.31], rows.step(0.5, 0.1) * 0.8),
+                o.on("mail", Layer { color: Some(Paint::Ramp(sum(vec![(o.cloud(0.12, 0.62, 0.3, 2), 0.6), (o.cloud(0.012, 0.7, 0., 8), 0.4)]), vec![shade(c, 0.52, 0.), shade(c, 0.80, 0.), c, shade(c, 1.18, 0.)])), rough: Some(sum(vec![(o.cloud(0.09, 0.6, 0.3, 3), 0.22)]) + Field::Num(r - 0.11)), metal: Some(Field::Num(1.)), height: Some(rows.clone() * 7e-4 + o.cloud(0.06, 0.5, 0.3, 9) * 9e-4), ..Default::default() }),
+                stain([0.18, 0.18, 0.18], rows.step(0.5, 0.1) * 0.8),
                 // Oil and old rust where nothing rubs them off, bright where it hangs and slides.
                 Layer { color: one(h("#4a3222")), rough: Some(Field::Num(r + 0.3)), metal: Some(Field::Num(0.55)), mask: Some((o.cloud(0.05, 0.66, 0.5, 11) + Field::Cavity(0.02) * 0.4).step(0.74 - 0.3 * l.rust.unwrap_or(0.4 * age), 1.02 - 0.3 * l.rust.unwrap_or(0.4 * age)) * 0.6), ..Default::default() },
                 Layer { color: one(shade(c, 1.35, 0.)), rough: Some(Field::Num((r - 0.08).max(0.18))), mask: Some(o.worn(0.012, 0.03) * 0.7), ..Default::default() },

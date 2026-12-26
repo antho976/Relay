@@ -69,30 +69,30 @@ fn leg(m: &mut Make, joints: &[[f32; 3]], rings: &[[f32; 5]], first: f32, melt: 
 }
 
 /// How far apart its toes are, in widths of the paw, so far along from their knuckles (0) to their ends (1).
-pub fn apart(on: f32) -> f32 { 0.44 + 0.19 * on.clamp(0., 1.) }
+pub fn apart(on: f32, furred: bool) -> f32 { if furred { 0.45 + 0.08 * on.clamp(0., 1.) } else { 0.44 + 0.19 * on.clamp(0., 1.) } }
 
 /// Toes in a fan before the knuckle, their pads and the large pad behind them. `claws`: where each claw starts.
 /// `furred`: hair and skin hold the toes together, and only their ends stand apart; else they are fingers.
 fn paw(m: &mut Make, knuckle: V3, tip: V3, wide: f32, toe: f32, [fore, furred]: [bool; 2], claws: &mut Vec<Claw>) {
     let long = (knuckle[1] - tip[1]).max(0.01);
-    let (ahead, half, melt) = if furred { (-0.24, 0.48, [0.45, 0.14]) } else { (-0.22, 0.46, [0.40, 0.22]) };
-    m.egg(add(knuckle, [0., ahead * long, -knuckle[2] * 0.28]), [wide * if furred { 0.80 } else { 0.84 }, long * half, knuckle[2] * if furred { 0.60 } else { 0.64 }], [0.; 3], toe * if furred { 0.6 } else { 0.8 }, true);
+    let (ahead, half, melt) = if furred { (-0.38, 0.60, [0.85, 0.20]) } else { (-0.22, 0.46, [0.40, 0.22]) };
+    m.egg(add(knuckle, [0., ahead * long, -knuckle[2] * 0.28]), [wide * if furred { 0.80 } else { 0.84 }, long * half, knuckle[2] * if furred { 0.76 } else { 0.64 }], [0.; 3], toe * if furred { 0.6 } else { 0.8 }, true);
     for (k, x) in [-1.5f32, -0.5, 0.5, 1.5].into_iter().enumerate() {
         let inner = x.abs() < 1.;
-        let far = if inner { 1. } else { 0.76 };
+        let far = if inner { 1. } else if furred { 0.77 } else { 0.76 };
         let r = toe * if inner { 1. } else { 0.94 };
-        let from = add(knuckle, [x * wide * apart(0.), -0.05 * long, -0.12 * knuckle[2]]);
-        let to = [knuckle[0] + (tip[0] - knuckle[0]) + x * wide * apart(1.), knuckle[1] - long * far, r * 1.02];
+        let from = add(knuckle, [x * wide * apart(0., furred), -0.05 * long, -0.12 * knuckle[2]]);
+        let to = [knuckle[0] + (tip[0] - knuckle[0]) + x * wide * apart(1., furred), knuckle[1] - long * far, r * 1.02];
         // Up over the toe's middle joint, then down to its end.
-        let bend = [(from[0] + to[0]) / 2., from[1] + (to[1] - from[1]) * 0.52, r * 1.02 + (knuckle[2] - r) * if furred { 0.84 } else { 0.74 }];
+        let bend = [(from[0] + to[0]) / 2., from[1] + (to[1] - from[1]) * if furred { 0.62 } else { 0.52 }, r * 1.02 + (knuckle[2] - r) * if furred { 0.98 } else { 0.74 }];
         m.bar(from, bend, r * 0.92, r * 0.98, toe * melt[0], true);
         m.bar(bend, to, r * 0.98, r * if furred { 1.04 } else { 1.02 }, toe * melt[1], true);
         // Its pad.
         m.egg([to[0], to[1] + r * 0.35, r * 0.42], [r * 0.80, r * 1.25, r * 0.42], [0.; 3], toe * 0.15, true);
         let _ = k;
-        // The claw comes out of a sheath on the toe's end, over its pad.
+        // The claw comes out of a sheath on the toe's end, over its pad, and its root lies well inside.
         if furred { m.bar(add(to, [0., -r * 0.10, r * 0.48]), add(to, [x * r * 0.05, -r * 1.02, r * 0.34]), r * 0.50, r * 0.38, toe * 0.16, true) }
-        claws.push(Claw { at: add(to, if furred { [x * r * 0.05, -r * 0.62, r * 0.40] } else { [0., -r * 0.72, r * 0.10] }), way: [x * 0.05, -1., if furred { 0.02 } else { 0.12 }], long: if fore { 1. } else { 0.8 }, thick: if furred { 0.82 } else { 1. }, fore });
+        claws.push(Claw { at: add(to, if furred { [x * r * 0.05, -r * 0.30, r * 0.40] } else { [0., -r * 0.72, r * 0.10] }), way: [x * 0.05, -1., if furred { 0.02 } else { 0.12 }], long: if fore { 1. } else { 0.8 }, thick: if furred { 0.82 } else { 1. }, fore });
     }
     m.egg([knuckle[0], knuckle[1] - long * 0.26, toe * 0.45], [wide * 0.62, long * 0.27, toe * 0.46], [0.; 3], toe * 0.2, true);
 }
@@ -152,7 +152,11 @@ pub fn pieces(p: &Plan, h: &Head, m: &mut Make) -> Vec<Claw> {
     let nodes: Vec<Node> = p.trunk.iter().map(|t| Node { at: place(t[0], t[1], 0.), r: [t[4], t[4], t[2], t[3]], square: t[5] }).collect();
     put(m, &nodes, UP, [0.035, 0.03], 0.01, false);
     let nodes: Vec<Node> = p.neck.iter().map(|n| Node { at: neck_at(p, n[0]), r: [n[3], n[3], n[1], n[2]], square: 2. }).collect();
-    put(m, &nodes, [0., 0.6, 1.], [0.12, 0.05], 0.09, false);
+    // It ends inside the skull, thinner than that: one that stopped where the head begins would be a collar behind the ears.
+    let mut on = nodes.clone();
+    if let Some(last) = nodes.last().filter(|_| p.skull.fang > 0.01 && p.skull.ear_size[0] > 0.) { let way = unit(add(unit(sub(last.at, nodes[nodes.len() - 2].at)), h.ahead));
+        on.push(Node { at: add(last.at, relay_mesh::math::mul(way, 0.17 * h.long)), r: last.r.map(|r| r * 0.62), square: 2. }) }
+    put(m, &on, [0., 0.6, 1.], [0.12, 0.05], 0.09, false);
     // The throat, from under the jaw to the neck's front.
     let before = nodes[nodes.len() - 2];
     let under = |n: &Node, over: V3| add(n.at, relay_mesh::math::mul(over, -0.45 * n.r[3]));

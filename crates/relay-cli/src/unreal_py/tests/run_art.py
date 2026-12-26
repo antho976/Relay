@@ -874,7 +874,7 @@ for version in (8, 9):
     # Of hair the normal is which way it runs, tipped by which hair it is; wet, it shines more and lets less through.
     hair, runs = world["/Game/Relay/M_Art_Hair"], None
     runs = hair.pins["MP_NORMAL"][0] if version >= 9 else hair.pins["MP_MATERIAL_ATTRIBUTES"][0].fed["Normal"]
-    check((hair.shading_model, hair.two_sided, hair.dither_opacity_mask, sorted(runs.fed)) == ("MSM_HAIR", True, True, ["A", "B"]) and near([ours("Hair").values[k] for k in ("Shine", "Through", "Apart", "Cut")], [0.34, 0.35, 5.0, 0.36]), "hair is shaded as hair: %s" % ours("Hair").values)
+    check((hair.shading_model, hair.two_sided, hair.dither_opacity_mask, sorted(runs.fed)) == ("MSM_HAIR", True, True, ["A", "B"]) and near([ours("Hair").values[k] for k in ("Shine", "Through", "Apart", "Cut")], [0.29, 0.35, 5.0, 0.36]), "hair is shaded as hair: %s" % ours("Hair").values)
     check(hair.pins["MP_OPACITY_MASK"][0].cls.name == "MaterialExpressionShadowReplace" and sorted(hair.pins["MP_OPACITY_MASK"][0].fed) == ["Default", "Shadow"], "hair throws less shadow than a board")
     # 5.8 has no name for the pins of a coat: there they go in with all the others, as one bundle.
     coat = world["/Game/Relay/M_Art_Coat"].pins
