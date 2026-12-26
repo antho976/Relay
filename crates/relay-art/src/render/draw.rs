@@ -524,7 +524,7 @@ fn close(s: &Spot, near: Option<f32>, tall: f32, given: &[Given], clips: &[Optio
                 let r = near.unwrap_or(tall * 0.12);
                 let p = match own {
                     Some(own) => { let (lo, hi) = own.iter().fold(([f32::MAX; 3], [f32::MIN; 3]), |(a, b), p| (std::array::from_fn(|k| a[k].min(p[k])), std::array::from_fn(|k| b[k].max(p[k])))); mul(add(lo, hi), 0.5) }
-                    None => placed(s, given, clips, c)?.0,
+                    None => match s { Spot::Of(n, [0., 0., 0.]) => eyes(n, r, given, clips, c), _ => None }.map_or_else(|| placed(s, given, clips, c).map(|x| x.0), Ok)?,
                 };
                 let there: Vec<V3> = points.iter().filter(|q| len(sub(**q, p)) < r).copied().collect();
                 if there.len() < 12 {
@@ -535,6 +535,21 @@ fn close(s: &Spot, near: Option<f32>, tall: f32, given: &[Given], clips: &[Optio
         }
     }
     Ok(out)
+}
+
+/// What a camera on a head looks at: the height of its eyes, for its bone is at the neck and one looks up its nose from there. Close by
+/// it is the place between them, and as more is shown the middle of the skull behind.
+fn eyes(name: &str, r: f32, given: &[Given], clips: &[Option<&crate::rig::Clip>], cell: &Cell) -> Option<V3> {
+    let plain = crate::rig::moved::plain(name);
+    if plain != "head" { return None }
+    given.iter().zip(clips).find_map(|(g, clip)| {
+        let j = g.figure.joint(name)?;
+        let own = part_of("Eye", g, *clip, cell)?;
+        let (lo, hi) = own.iter().fold(([f32::MAX; 3], [f32::MIN; 3]), |(a, b), p| (std::array::from_fn(|k| a[k].min(p[k])), std::array::from_fn(|k| b[k].max(p[k]))));
+        let (between, bone) = (mul(add(lo, hi), 0.5), g.place(cell).point(crate::rig::globals(&g.figure.joints, &g.pose(*clip, cell).0)[j].t));
+        let back = sub([bone[0], bone[1], between[2]], between);
+        Some(add(between, mul(back, ((r - 0.06) / len(back).max(1e-6)).clamp(0., 1.))))
+    })
 }
 
 /// Where a named part of the picture is: the top of a thing or of what is made of a material, or a bone.
