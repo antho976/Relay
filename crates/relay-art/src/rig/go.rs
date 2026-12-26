@@ -1233,7 +1233,7 @@ pub fn go(f: &Figure, c: &mut Clip, moves: &[Go], fresh: bool, first: Vec<Trs>) 
     // Hands on their way, that hang or are on a thigh keep off a wide body; those on the floor are where they rest.
     let rests = [0, 1].map(|k| (0..n).map(|i| along(&p.hands[k], i as f64 / fps, None)[3].clamp(0., 1.)).collect::<Vec<f32>>());
     super::acting::clear::hands(f, &mut own.frames, own.fps, false, [false; 2], |k, i| ((1. - rests[k][i]) * 2.5).min(1.));
-    super::lap::on_thighs(f, &b.rest, &mut own.frames, &b.arms, &laid, false);
+    super::lap::on_thighs(f, &b.rest, &mut own.frames, &b.arms, &laid, false, c.fps);
     // One put down on the floor or a seat with its palm flat has its fingers flat there too.
     let down = [0, 1].map(|k| (0..n).map(|i| { let v = along(&p.hands[k], i as f64 / fps, None); v[3].clamp(0., 1.) * v[6].clamp(0., 1.) }).collect::<Vec<f32>>());
     super::lap::flat(f, &b.rest, &mut own.frames, &b.arms, down);
