@@ -581,8 +581,11 @@ impl Halved {
         // As far off in what is painted by as in height, each in its own measure.
         // A height is off by as far as the ground is aside, less the steeper it is; and where water runs or people go it is held closer, or the
         // ground between two far places would stand over the stream in it.
+        // So are the banks, where an eye stands: with a corner every seven metres they were flat boards laid to the water.
+        let bank: Vec<f32> = if m.wet.is_empty() { Vec::new() } else { super::course::off(&m.wet, n, m.step) };
         let held = |c: usize| {
             if !m.wet.is_empty() && m.wet[c] + m.way[c] > 0.01 { return 5. }
+            if bank.get(c).is_some_and(|d| *d < 16.) { return 4. }
             let (x, y) = (c % n, c / n);
             let s = ((m.h[y * n + (x + 1).min(side)] - m.h[y * n + x.saturating_sub(1)]).powi(2) + (m.h[(y + 1).min(side) * n + x] - m.h[y.saturating_sub(1) * n + x]).powi(2)) / (4. * m.step * m.step);
             1. / (1. + s).sqrt()
@@ -734,7 +737,7 @@ pub fn mesh(l: &Land, level: u8) -> Result<Mesh, String> {
     let high = l.high as f32;
     let seed = l.seed as u32 ^ (l.seed >> 32) as u32;
     let crag = if l.erode > 0. { way(l).crag } else { 0. };
-    let wide = (high * 0.10).clamp(m.step * 5., 46.);
+    let wide = (high * 0.10).max(m.step * 5.).min((m.step * 5.).max(46.));
     let reach = ((wide * 0.18 / m.step) as usize).clamp(2, 8);
     let count = (l.tris as usize >> (2 * level as usize)).max(200);
     let spot = |i: usize| -> Spot {

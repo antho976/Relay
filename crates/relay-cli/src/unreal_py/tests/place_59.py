@@ -84,6 +84,16 @@ def add(g):
     class LocalFogVolumeComponent(Part):
         have = ("radial_fog_extinction", "height_fog_extinction", "height_fog_falloff", "height_fog_offset", "fog_phase_g", "fog_albedo", "fog_emissive")
 
+    class LocalLightComponent(Part):
+        have = ("intensity_units", "attenuation_radius", "cast_shadows", "specular_scale")
+        set_intensity, set_light_color = says("candela"), says("color")
+
+    class PointLightComponent(LocalLightComponent):
+        have = LocalLightComponent.have + ("source_radius",)
+
+    class RectLightComponent(LocalLightComponent):
+        have = LocalLightComponent.have + ("source_width", "source_height")
+
     class CameraComponent(Part):
         have = ("field_of_view",)
 
@@ -131,8 +141,17 @@ def add(g):
 
     kinds = {}
     for name, parts in (("StaticMeshActor", (StaticMeshComponent,)), ("DirectionalLight", (DirectionalLightComponent,)), ("SkyLight", (SkyLightComponent,)), ("ExponentialHeightFog", (ExponentialHeightFogComponent,)),
-                        ("LocalFogVolume", (LocalFogVolumeComponent,)), ("CameraActor", (CameraComponent,)), ("SkyAtmosphere", ())):
+                        ("LocalFogVolume", (LocalFogVolumeComponent,)), ("CameraActor", (CameraComponent,)), ("SkyAtmosphere", ()), ("PointLight", (PointLightComponent,)), ("RectLight", (RectLightComponent,)), ("PostProcessVolume", ())):
         kinds[name] = type(name, (Actor, g["StaticMeshActor"]) if name == "StaticMeshActor" else (Actor,), {"of": parts})
+
+    # PostProcessVolume.h, Scene.h: each setting beside the one that says it counts.
+    set_ = ("auto_exposure_method", "auto_exposure_bias", "auto_exposure_bias_curve", "auto_exposure_min_brightness", "auto_exposure_max_brightness", "auto_exposure_low_percent", "auto_exposure_high_percent",
+            "local_exposure_highlight_contrast_scale", "local_exposure_shadow_contrast_scale", "bloom_intensity", "vignette_intensity")
+
+    def volume(self, at, turn):
+        Actor.__init__(self, at, turn)
+        self.unbound, self.settings = False, Obj(**plain(*(set_ + tuple("override_" + key for key in set_))))
+    kinds["PostProcessVolume"].__init__ = volume
 
     actors, state = g["actors"], g["state"]
 
@@ -181,7 +200,16 @@ def add(g):
         return turn
 
     fake.__dict__.update(kinds)
-    fake.__dict__.update((c.__name__, c) for c in (Actor, StaticMeshComponent, InstancedStaticMeshComponent, DirectionalLightComponent, SkyLightComponent, ExponentialHeightFogComponent, LocalFogVolumeComponent, CameraComponent))
+    fake.__dict__.update((c.__name__, c) for c in (Actor, StaticMeshComponent, InstancedStaticMeshComponent, DirectionalLightComponent, SkyLightComponent, ExponentialHeightFogComponent, LocalFogVolumeComponent, CameraComponent, LocalLightComponent, PointLightComponent, RectLightComponent))
+    fake.__dict__.update(LightUnits=names("CANDELAS", "LUMENS", "EV", "UNITLESS"), AutoExposureMethod=names("AEM_HISTOGRAM", "AEM_BASIC", "AEM_MANUAL"), CSVImportType=names("ECSV_CURVE_FLOAT"), RichCurveInterpMode=names("RCIM_LINEAR"),
+                         CSVImportSettings=lambda: Obj(import_type=None, import_curve_interp_mode=None), CSVImportFactory=lambda: Obj(automated_import_settings=None))
+    # The curve of the exposure comes in as a file of numbers by a factory of its own.
+    fake.__dict__["AssetImportTask"] = lambda: Obj(filename="", destination_path="", destination_name="", automated=False, replace_existing=False, save=False, options=None, factory=None)
+    tools, models = fake.AssetToolsHelpers.get_asset_tools(), fake.AssetToolsHelpers.get_asset_tools().import_asset_tasks
+    curves = lambda tasks: [g["keep"]("%s/%s" % (t.destination_path, t.destination_name), g["Asset"]()) for t in tasks if t.factory] or models(tasks)
+    fake.AssetToolsHelpers.__dict__["get_asset_tools"] = lambda: Obj(import_asset_tasks=curves, create_asset=tools.create_asset)
+    fake.Paths.__dict__["project_intermediate_dir"] = lambda: g["STEPS"]
+    fake.__dict__.setdefault("SystemLibrary", Obj()).__dict__["get_console_variable_int_value"] = lambda name: 1
     fake.__dict__.update(
         SubobjectDataSubsystem="subobjects", get_engine_subsystem={"subobjects": Obj(k2_gather_subobject_data_for_instance=gather, add_new_subobject=add_new)}.__getitem__,
         SubobjectDataBlueprintFunctionLibrary=Obj(is_handle_valid=lambda h: h.valid, get_data=lambda h: h, get_object=lambda d: d.of), AddNewSubobjectParams=lambda: Obj(parent_handle=None, new_class=None),
@@ -239,7 +267,7 @@ def look(g):
     # In a level of its own. A fern as small as ferns are stops no feet and is not drawn from afar.
     whole = run("vale", place="/Game/Maps/Vale")
     check(whole["ok"] and state["map"] == "/Game/Maps/Vale" and saved[-1] == "/Game/Maps/Vale" and state["dirty"] == set(), whole)
-    check(labels() == sorted(["SM_Rock", "SM_Pool", "Vale_SM_Fern", "Vale_Sun", "Vale_Sky", "Vale_SkyLight", "Vale_Fog", "Vale_Mist_1", "Vale_Eye"]), labels())
+    check(labels() == sorted(["SM_Rock", "SM_Pool", "Vale_SM_Fern", "Vale_Sun", "Vale_Sky", "Vale_SkyLight", "Vale_Fog", "Vale_Mist_1", "Vale_Eye", "Vale_Look"]), labels())
     many = called("Vale_SM_Fern")[0].parts[0]
     check(many.static_mesh is mesh and [round(t.translation.x, 1) for t in many.all] == [0.0, 100.0, 200.0] and near([many.all[1].scale3d.z, many.all[1].rotation.w], [1.1, 1.0]) and near([many.own[2, 0], many.own[2, 1]], [0.8, 1.05]) and many.said["collision"] == ("NO_COLLISION",) and many.said["cull"] == (22000, 30000), "its copies")
     stone = called("SM_Rock")[0]
@@ -254,7 +282,7 @@ def look(g):
     check(eye.parts[0].field_of_view == 65.0 and near([eye.turn.x.x, eye.turn.x.y], [1100, -7500]), "the eye")
 
     again = run("vale", place="/Game/Maps/Vale")
-    check(again["ok"] and "the place Vale" in again["unchanged"] and "new" not in again and len(actors) == 9, again)
+    check(again["ok"] and "the place Vale" in again["unchanged"] and "new" not in again and len(actors) == 10, again)
     # A rock somebody moved stays; what is gone from the recipe goes; new copies come.
     stone.at = newer.Vector(900, 0, 0)
     state["dirty"].clear()

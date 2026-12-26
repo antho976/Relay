@@ -208,3 +208,30 @@ fn a_street_is_lived_in_also_where_signs_hang() {
     let n = l.placed.iter().filter(|p| p.mesh.contains("NearB") || p.mesh.contains("NearCr") || p.mesh.contains("NearGoods")).count();
     assert!(n >= 5, "{n}: {:?}", l.placed.iter().map(|p| &p.mesh).collect::<Vec<_>>());
 }
+
+/// A long street bends and has a gate at its end; `bend = 0` keeps it straight, and everything stands along the line that is walked.
+#[test]
+fn a_long_street_bends_to_a_gate() {
+    let src = |bend: &str| format!("tex.cover('Land', 'cobbles')\nl = Asset('SM_L')\nl.add(world.terrain(260, 1, 'hills', plan = lambda u, v: 0), 'Land')\nl.done(tris = 20000)\nh = Asset('SM_H')\nh.add(world.house('brick', width = 6))\nh.done()\nm = Asset('SM_M')\nm.add(solid.box((.2, .2, 3)), 'Iron')\nm.done()\np = world.place(l, eye = (1, -12), look = (0, 40, 2))\np.row([h], [(0, -14), (0, 60)], wide = 9{bend})\np.row([m], [(0, -4), (0, 56)], wide = 5.6, every = 13)\n");
+    let laid = |bend: &str| {
+        let e = Engine::default();
+        let (r, _, _) = e.build("p.star", &src(bend), &[]).unwrap_or_else(|e| panic!("{e}"));
+        e.level(None, &r).unwrap()
+    };
+    let far = |bend: &str| laid(bend).placed.iter().filter(|p| p.mesh == "SM_M").map(|p| p.at[0].abs()).fold(0., f64::max);
+    assert!(far(", bend = 0") < 3. && far("") > 7., "{} {}", far(", bend = 0"), far(""));
+    let l = laid("");
+    let gate = l.placed.iter().find(|p| p.mesh.starts_with("SM_NearTownGate")).expect("a gate at its end");
+    assert!(gate.at[0].hypot(gate.at[1]) > 45., "{:?}", gate.at);
+    // No lamp stands in a house, nor in the gate.
+    for m in l.placed.iter().filter(|p| p.mesh == "SM_M") { assert!((m.at[0] - gate.at[0]).hypot(m.at[1] - gate.at[1]) > 3., "{:?}", m.at) }
+}
+
+#[test]
+fn a_word_in_tubes_hangs_on_its_board() {
+    let b = made("world.sign('HOTEL', width = 2, seed = 5)");
+    let r = &b.report;
+    assert!((1.8..2.3).contains(&(r.bbox_max[0] - r.bbox_min[0])), "{:?} {:?}", r.bbox_min, r.bbox_max);
+    assert!(b.finished.mats.iter().any(|m| m == "Neon"), "{:?}", b.finished.mats);
+    assert!(fault("a = Asset('SM_X')\na.add(world.sign('h#t'))\na.done()\n").contains("world.sign"), "a letter it has not is said");
+}

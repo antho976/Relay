@@ -37,7 +37,7 @@ impl Weather {
     }
 
     /// What an engine has to know of it. `low`: the lowest ground, where mist lies when nobody said how high.
-    pub fn told(&self, low: f32) -> Value {
+    pub fn told(&self, low: f32, sunlit: [f32; 2]) -> Value {
         let hid = self.hid();
         // Over the disc, since a cloud's edge may cross it.
         let open = (0..16).map(|i| {
@@ -65,9 +65,11 @@ impl Weather {
         }
         let hg = |g: f32, cos: f32| { let d = 1. + g * g - 2. * g * cos; (1. - g * g) / (4. * PI * d * d.sqrt()) };
         let tint = a.color.unwrap_or([1.; 3]);
-        let mist: V3 = std::array::from_fn(|k| (self.sun[k] * 0.92 / (4. * PI) + self.shade[k] * 0.86) * tint[k]);
-        let toward: V3 = std::array::from_fn(|k| self.sun[k] * 0.92 * AHEAD * (hg(0.72, 0.93) - 1. / (4. * PI)).max(0.) * tint[k]);
-        let far: V3 = std::array::from_fn(|k| blue[k] * 0.35 + edge[k] * 0.65);
+        // What a hill shades is lit by the sky alone, as [`super::far`] has it.
+        let [lit, toward_it] = sunlit.map(|o| 1. - a.rays * (1. - o));
+        let mist: V3 = std::array::from_fn(|k| (self.sun[k] * lit * 0.92 / (4. * PI) + self.shade[k] * 0.86) * tint[k]);
+        let toward: V3 = std::array::from_fn(|k| self.sun[k] * toward_it * 0.92 * AHEAD * (hg(0.72, 0.93) - 1. / (4. * PI)).max(0.) * tint[k]);
+        let far: V3 = std::array::from_fn(|k| (blue[k] * (1. - 0.65 * lit) + edge[k] * 0.65 * lit) * (0.42 + 0.58 * lit));
         // Its fog halves by powers of two over thousandths of a centimetre: what a metre stops, and in how many
         // metres up it is e times thinner, in those.
         let (thick, falls) = (|stops: f32| 10. * stops / LN_2, |by: f32| 10. / (by * LN_2));
@@ -78,8 +80,11 @@ impl Weather {
             // One that lies flat has its top where the other is half gone.
             let (up, by, much) = if a.flat > 0.5 { (level + a.mist, a.mist * 0.12, 0.5) } else { (level, a.mist / (LN_2 * 1.6), 1.) };
             fog["mist"] = json!({"density": round(thick(much / a.thick)), "falloff": round(falls(by.max(0.2))), "offset": round((up - low) * 100.)});
-            fog["light"] = json!(three(std::array::from_fn(|k| far[k] * 0.4 + mist[k] * 0.6)));
-            fog["sunward"] = json!(three(toward));
+            // One colour has to do for both: each counts for as much of it as it is thick, and over the mist, where hills
+            // stand before the sun, nothing glows towards it.
+            let share = thick(much / a.thick) / (thick(much / a.thick) + haze);
+            fog["light"] = json!(three(std::array::from_fn(|k| far[k] * (1. - share) + mist[k] * share)));
+            fog["sunward"] = json!(three(mul(toward, share * share)));
             fog["narrow"] = json!(10.);
         }
         v["fog"] = fog;
@@ -95,7 +100,7 @@ mod tests {
     #[test]
     fn a_fog_told_to_the_engine_hides_as_much_as_here() {
         let w = Weather::new(&SkyAsk::read(&json!({"kind": "clear", "sun": [90, 30], "air": {"far": 1000, "mist": 40, "thick": 100}})).unwrap());
-        let v = w.told(5.);
+        let v = w.told(5., [1.; 2]);
         let f = |a: &Value| a.as_f64().unwrap();
         // The engine's own arithmetic (HeightFogCommon.ush): a way of 1000 m along the ground, at the fog's own height.
         let left = |density: f64, metres: f64| 2f64.powf(-(density / 1000.) * metres * 100.);

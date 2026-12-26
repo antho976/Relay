@@ -4,6 +4,7 @@
 
 pub mod near;
 pub mod out;
+mod sound;
 
 use crate::engine::Built;
 use crate::recipe::{Placed, Recipe, RecipeError, Span};
@@ -32,6 +33,7 @@ p.put(slab, x=.8, far=14)          where it is in the picture: x 0 left to 1 rig
   into=tower: in the room cut into it by world.rock(200, "tower", hollow=door), looking out ((tower, 1): its second)      p.put(water): a land's own water lies where the land does
 p.row([a, b, c], [(0, 0), (4, 40), (0, 80)], wide=7)   side by side along a line, fronts to it from both sides, `wide` apart: a street
   rows of world.house() have a kerb, gutters, a pavement, ropes, goods by the walls and houses across the far end by themselves (wild=0: none)
+  one of 60 metres or more bends on its way and has a gate at its end to walk to: bend=22 degrees to the left, -22, or 0 for a straight one
   gap= between two, or every= metres from one to the next   side="left"|"right"|"both"   wide=0: on the line itself: a fence, a wall, lamps
 p.rain(.8)                         it has rained: all covers wet (.4), water in joints and hollows (.7), puddles that mirror (1); drops in the air: art_spec("effects") rain
 p.mist((x, y), r=12, much=.6)      mist that hangs there; falls have their own spray
@@ -184,6 +186,9 @@ pub struct Row {
     pub sink: f64,
     pub seed: u32,
     pub kind: String,
+    /// By how many degrees a long street turns to its left on its way; by itself a little.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bend: Option<f64>,
     #[serde(skip)]
     pub span: Span,
 }
@@ -208,12 +213,26 @@ impl Row {
         last
     }
 
+    /// The line its fronts stand on, half its width to one side.
+    fn beside(&self, sign: f64) -> Vec<[f64; 2]> {
+        let n = self.line.len();
+        (0..n).map(|i| {
+            let (a, b) = (self.line[i.saturating_sub(1)], self.line[(i + 1).min(n - 1)]);
+            let l = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-9);
+            let p = self.line[i];
+            [p[0] - (b[1] - a[1]) / l * sign * self.wide / 2., p[1] + (b[0] - a[0]) / l * sign * self.wide / 2.]
+        }).collect()
+    }
+
     /// Each as it is put. `size`: from where to where an asset goes along x at its foot, and how far its front is before its middle.
     fn puts(&self, size: &dyn Fn(&str) -> Result<[f64; 3], RecipeError>) -> Result<Vec<Put>, RecipeError> {
         let mut out = Vec::new();
         let long = self.long();
         for side in 0..2usize {
             if !self.sides[side] { continue }
+            // Side by side along a line that bends: front corner to front corner along that side of it, so that no wall gapes there.
+            let curb = if self.every.is_none() && self.wide > 0. && self.line.len() > 2 { self.beside(if side == 0 { 1. } else { -1. }) } else { Vec::new() };
+            let long = if curb.is_empty() { long } else { Row { line: curb.clone(), ..self.clone() }.long() };
             let (mut s, mut last, mut i) = (0., usize::MAX, 0usize);
             loop {
                 // Never the same beside itself, where there are others.
@@ -232,6 +251,21 @@ impl Row {
                 let yaw = way[1].atan2(way[0]).to_degrees() + turn;
                 let (sn, cs) = yaw.to_radians().sin_cos();
                 let shift = -(lo + hi) / 2.;
+                if !curb.is_empty() {
+                    let on = Row { line: curb.clone(), ..self.clone() };
+                    let a = on.at(s).0;
+                    let mut t = w;
+                    for _ in 0..8 { let b = on.at(s + t).0; t += w - (b[0] - a[0]).hypot(b[1] - a[1]) }
+                    let b = on.at(s + t).0;
+                    let way = [(b[0] - a[0]) / w, (b[1] - a[1]) / w];
+                    let yaw = way[1].atan2(way[0]).to_degrees() + turn;
+                    let (sn, cs) = yaw.to_radians().sin_cos();
+                    let at = [(a[0] + b[0]) / 2. - way[1] * sign * front + cs * shift, (a[1] + b[1]) / 2. + way[0] * sign * front + sn * shift];
+                    out.push(Put { mesh: self.things[k].clone(), at, high: High::On { sink: self.sink, on: Vec::new() }, rot: [0., 0., yaw], lean: 0., kind: self.kind.clone(), props: Default::default(), span: self.span.clone() });
+                    s += t + self.gap;
+                    (last, i) = (k, i + 1);
+                    continue;
+                }
                 let at = [p[0] + left[0] * sign * off + cs * shift, p[1] + left[1] * sign * off + sn * shift];
                 out.push(Put { mesh: self.things[k].clone(), at, high: High::On { sink: self.sink, on: Vec::new() }, rot: [0., 0., yaw], lean: 0., kind: self.kind.clone(), props: Default::default(), span: self.span.clone() });
                 s += self.every.unwrap_or(w + self.gap).max(0.05);
@@ -299,6 +333,32 @@ pub struct Laid {
     pub spray: Vec<(V3, f32, f32)>,
     /// Where the sky's sun went so that it reaches the land before the eye, when a hill stood before it.
     pub sun: Option<[f32; 2]>,
+    /// What part of the air before the eye the sun reaches: on the whole, and towards the sun.
+    pub open: Option<[f32; 2]>,
+}
+
+/// How much of the low air the eye looks through the sun reaches: an engine's fog has one colour for all of it, and
+/// under a hill or between houses it is not a lit one.
+fn open(place: &Place, there: &[Stood], sun: Option<[f32; 2]>) -> Option<[f32; 2]> {
+    let ask = crate::render::sky::SkyAsk::read(place.sky.as_ref()?).ok()?;
+    let air = ask.air.clone()?;
+    let e = place.eye.as_ref()?;
+    let way = crate::render::sky::SkyAsk { sun: sun.unwrap_or(ask.sun), ..ask }.way();
+    if way[2] <= 0. { return None }
+    let flat = way[0].hypot(way[1]).max(1e-6);
+    let to_sun = [(way[0] / flat) as f64, (way[1] / flat) as f64];
+    let (f, side) = e.ways();
+    let share = |f: [f64; 2], side: [f64; 2], wide: f64| -> Option<f32> {
+        let points: Vec<V3> = (0..240).filter_map(|i| {
+            let (u, v, w) = ((i as f64 + 0.5) / 240., (i as f64 * 0.618_034).fract() * 2. - 1., (i as f64 * 0.754_878).fract());
+            let d = 8. * (air.far as f64 * 0.5 / 8.).max(2.).powf(u);
+            let q = [e.at[0] + (f[0] + side[0] * v * wide) * d, e.at[1] + (f[1] + side[1] * v * wide) * d];
+            there[0].top(q[0], q[1]).map(|t| [q[0] as f32, q[1] as f32, t.0 + 1.5 + w as f32 * (air.mist * 1.5).max(d as f32 * 0.1)])
+        }).collect();
+        if points.len() < 24 { return None }
+        Some(points.par_iter().filter(|p| !there.iter().any(|h| h.first(**p, way, 2e4).is_some())).count() as f32 / points.len() as f32)
+    };
+    Some([share(f, side, 0.6)?, share(to_sun, [-to_sun[1], to_sun[0]], 0.25).unwrap_or(1.)])
 }
 
 /// A low sun that a hill hides from all the eye looks at lights nothing: it goes to the nearest place from which it reaches some of that,
@@ -519,6 +579,9 @@ pub fn lay(place: &Place, recipe: &Recipe, built: &dyn Fn(&str) -> Option<Arc<Bu
                         // Where its water leaves it the rim is far lower: that is not what is seen of it.
                         let low = rim.get(rim.len() / 12).copied().unwrap_or(0.);
                         let mid = b.finished.mesh.positions.iter().min_by(|a, b| a[0].hypot(a[1]).total_cmp(&b[0].hypot(b[1]))).map_or(0., |q| q[2]);
+                        // In a land far deeper than its rim it would lie over the floor like a lid: there it goes under all of it.
+                        let least = o.own.tris.iter().flatten().fold(f32::MAX, |a, q| a.min(q[2]));
+                        let low = if least < low - 8. { least - 1. } else { low };
                         round((low - mid) as f64 - 0.25)
                     }
                     High::Same(of) => {
@@ -669,6 +732,8 @@ pub fn lay(place: &Place, recipe: &Recipe, built: &dyn Fn(&str) -> Option<Arc<Bu
         }
     }
     out.sun = risen(place, recipe, &there);
+    out.open = open(place, &there, out.sun);
+    out.said.extend(sound::told(place, recipe, &there[0], &out, built));
     Ok(out)
 }
 
@@ -914,7 +979,7 @@ fn strew(s: &Strew, place: &Place, there: &[Stood], copies: &HashMap<&str, Many>
     let wood = s.on.is_empty() && !trees.is_empty() && trees.iter().all(|t| *t);
     let field = |p: V3, k: u32| { let q = [p[0] / patch, p[1] / patch, p[2] / patch]; noise::smooth(q, s.seed ^ k, [0; 3]) + 0.45 * noise::smooth(mul(q, 2.7), s.seed ^ k ^ 77, [0; 3]) };
     let solid: Vec<&Stood> = there.iter().filter(|t| t.mesh != place.land).collect();
-    let skins: Vec<bool> = skins.iter().map(|m| *m && !s.on.is_empty() && !s.tumble).collect();
+    let skins: Vec<bool> = skins.iter().map(|m| *m && !s.tumble).collect();
     // Out of the clumps they stand far apart: as near as within one they would in the end fill the clearings too.
     let loose = |there_is: f32| 1. + if wood { 9. } else { 5. } * clump * (1. - there_is);
     let find = |i: usize| -> Option<(usize, Twin, f32, f32)> {
@@ -947,8 +1012,8 @@ fn strew(s: &Strew, place: &Place, there: &[Stood], copies: &HashMap<&str, Many>
         }
         // In clumps, and those thick in one part of the land and thin in another.
         let [from, to] = if wood { [-0.17 + 0.20 * clump, -0.02 + 0.20 * clump] } else { [-0.15 + 0.35 * clump, 0.15 + 0.35 * clump] };
-        let there_is = if clump > 0. { smoothstep(from, to, field(p, 5) + 0.75 * noise::smooth(mul(p, 1. / (patch * 7.)), s.seed ^ 6, [0; 3])) } else { 1. };
-        if luck(i, 4, s.seed) > (1. - clump) * if wood { 1. - 0.8 * clump * (1. - there_is) } else { 1. } + clump * there_is { return None }
+        let there_is = if clump > 0. { smoothstep(from, to, field(p, 5) + if wood { 1.05 } else { 0.75 } * noise::smooth(mul(p, 1. / (patch * 7.)), s.seed ^ 6, [0; 3])) } else { 1. };
+        if luck(i, 4, s.seed) > (1. - clump) * if wood { 1. - (1.4 * clump).min(0.97) * (1. - there_is) } else { 1. } + clump * there_is { return None }
         for (some, many, word, d) in &near {
             let ok = match word { Some(w) => waters.and_then(|x| x.off(w, p)).is_some_and(|o| o <= *d), None => some.iter().any(|t| within(t, p, *d as f32)) || many.is_some_and(|m| m.within(p, *d as f32)) };
             if !ok { return None }
@@ -1079,7 +1144,7 @@ fn strew(s: &Strew, place: &Place, there: &[Stood], copies: &HashMap<&str, Many>
 }
 
 /// How much of a stone's height is in the ground it lies on.
-pub const BEDDED: f32 = 0.24;
+pub const BEDDED: f32 = 0.33;
 
 /// Of the earth heaped about a stone (near.rs, `FEET`) how far out the stone's side comes through it, and how high it is there.
 const HEAP: [f32; 2] = [0.62, 0.10];
@@ -1116,18 +1181,35 @@ fn about(s: &Strew, place: &Place, land: &Stood, feet: &[Stood], waters: Option<
             }
             Some(([c[0] + cs * at?, c[1] + sn * at?, z], at?))
         };
-        if s.n.is_some() {
+        // The heap about it, if the ground there is even enough for one: where, how it leans, how wide, and how far it is let down so that
+        // no part of its rim stands over the ground. About a stone of metres on a bank it hung there like a tent.
+        let mound = || -> Option<(f32, V3, f32, f32)> {
             let some: Vec<f32> = (0..12).filter_map(|k| meets(k as f32 * std::f32::consts::TAU / 12.)).map(|m| m.1).collect();
-            if some.len() < 6 { return out }
+            if some.len() < 6 { return None }
             let wide = some.iter().sum::<f32>() / some.len() as f32;
-            let Some((z, n)) = up(c[0], c[1], wide) else { return out };
-            if n[2] < steep || wet([c[0], c[1], z]) { return out }
+            let (z, n) = up(c[0], c[1], wide)?;
+            if n[2] < 60f32.to_radians().cos() || wet([c[0], c[1], z]) { return None }
+            let size = wide / HEAP[0] * 1.05;
+            let xf = rows(leaned(n, 1.), [c[0], c[1], z], size);
+            let rim = -0.04 * (0.28 / (HEAP[1] * size)).min(1.);
+            let mut over = 0f32;
+            for k in 0..16 {
+                let (sn, cs) = (k as f32 * std::f32::consts::TAU / 16.).sin_cos();
+                let q: V3 = std::array::from_fn(|i| xf[i][0] * cs + xf[i][1] * sn + xf[i][2] * rim + xf[i][3]);
+                over = over.max(q[2] - land.top(q[0] as f64, q[1] as f64)?.0);
+            }
+            (over < 0.6 * (HEAP[1] * size).min(0.28)).then_some((z, n, wide, over))
+        };
+        let mound = mound();
+        if s.n.is_some() {
+            let Some((z, n, wide, over)) = mound else { return out };
+            if n[2] < steep { return out }
             let (sn, cs) = (luck(0, 1, seed) * std::f32::consts::TAU).sin_cos();
             let turned = times(leaned(n, 1.), [[cs, -sn, 0.], [sn, cs, 0.], [0., 0., 1.]]);
             // About a large one no higher than about a small one: earth and leaves, not a hill.
             let size = wide / HEAP[0] * (0.95 + 0.2 * luck(0, 2, seed));
             let low = (0.28 / (HEAP[1] * size)).min(1.);
-            let mut xf = rows(turned, [c[0], c[1], z], size);
+            let mut xf = rows(turned, [c[0], c[1], z - over], size);
             xf.iter_mut().for_each(|r| r[2] *= low);
             out.push((0, Twin { xf, tint: [255; 4] }));
             return out;
@@ -1151,7 +1233,7 @@ fn about(s: &Strew, place: &Place, land: &Stood, feet: &[Stood], waters: Option<
             let turned = times(leaned(n, s.tilt as f32), [[cs, -sn, 0.], [sn, cs, 0.], [0., 0., 1.]]);
             let v = s.tint as f32;
             // On the heap that lies there.
-            let heap = (HEAP[1] * by / HEAP[0]).min(0.28) * 0.8 * (1. - out_by / (by * (1. / HEAP[0] - 1.))).max(0.);
+            let heap = mound.map_or(0., |m| ((HEAP[1] * by / HEAP[0]).min(0.28) * 0.8 * (1. - out_by / (by * (1. / HEAP[0] - 1.))).max(0.) - m.3).max(0.));
             let p = [x, y, z + heap - s.sink as f32 * size];
             let (mut light, mut warm) = (1. - v * luck(k, 9, seed), v * 0.6 * (luck(k, 10, seed) - 0.5));
             if let Some(c) = turf.filter(|_| lawn[kind]) { let [dry, lush] = crate::render::cover::dry_at(c, p); light *= 1. - 0.26 * dry - 0.34 * lush; warm += 0.34 * dry - 0.22 * lush }

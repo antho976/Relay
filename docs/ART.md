@@ -1192,10 +1192,16 @@ materials, 5.9 (5.8.2 gives Python no way to either, and the import says so) get
   copy; small things have no collision and are not drawn from far. The sky is the render's own, a picture of 4,096 by 2,048 on a sphere, with the sun as a
   directional light in lux and the air as height fog with a second layer for mist, both worked out so that the same metres hide the same. Spray is
   local fog, the eye a camera. Tags hold what was set: what a person moved, or erased of the copies, stays theirs; what the recipe has no more goes.
+  How light it is shown is a post process volume over the whole level (`X_Look`, left out where the level has one): the engine's own metering with the
+  curve of `render/meter.rs`, so night stays night. What shines in the recipe is a light too, 32 at most and the first 6 with shadows: a sign, a window or
+  a lamp is measured from its glowing faces (`place/out.rs`, `lamps`), a flat one a rect light each way it faces, any other a point light, as strong as
+  its brightness times its face; one shut in a room is none. The fog has one colour for all of it, so hills and houses that stand before the sun are
+  counted in it (`open` in `place/mod.rs`).
 - **Covers, leaves, water and falls** get a parent each (`art_grown.py`: `M_Art_Cover`, `M_Art_Plant`, `M_Art_Water`, `M_Art_Falls`) with the same
   arithmetic as `render/cover.rs` and `render/water.rs`, so they lie there as they do here. A change to one is a change to the other:
   `cargo test -p relay-cli unreal_art` compiles the HLSL when `glslangValidator` is installed. Water is Unreal's single layer water, which flows
-  down its UVs; leaves move by the marks in their file. **Not yet seen in a real editor.**
+  down its UVs; leaves move by the marks in their file. Seen in 5.9.0 on 25 December 2026. Only there, since the render has it not: a cover has pits and
+  grains down to millimetres where a pixel is finer than its pictures, and leaves are darker where the mesh says they are shut in, and mirror little.
 - **Shoes and gloves** need nothing of their own there. The engine's own skinned man in boots and gloves, 24 moments a clip: his lowest
   point is 0 to 1 mm under the floor walking, creeping and standing, and 5.5 mm at most running, between flights of 43 mm.
   A woman in pumps walks there as here: her lowest point stays within 0.6 mm of the floor, her ankle 11.9 cm over the ball of the foot while the shoe is flat.

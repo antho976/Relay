@@ -108,9 +108,9 @@ fn moss(s: &Plant, level: u8) -> Mesh {
     let rise = |x: f64, y: f64| s.high * high(x, y).max(0.).powf(0.85) * 1.05;
     // What it is all made of, under its shoots.
     let mut k = Skin { soft: true, ..Default::default() };
-    let (seg, rows) = ([36, 24, 14, 8][level.min(3) as usize], [9, 6, 4, 2][level.min(3) as usize]);
+    let (seg, rows) = ([72, 36, 14, 8][level.min(3) as usize], [18, 8, 4, 2][level.min(3) as usize]);
     let rim: Vec<f64> = (0..seg).map(|j| { let (y, x) = (TAU * j as f64 / seg as f64).sin_cos(); (1..=60).map(|i| half * i as f64 / 60.).take_while(|r| high(x * r, y * r) > 0.).last().unwrap_or(half * 0.1) }).collect();
-    let bumpy = |x: f64, y: f64| 1. + 0.10 * noise::smooth([(x / half * 9.) as f32, (y / half * 9.) as f32, 0.3], s.seed as u32, [0; 3]) as f64;
+    let bumpy = |x: f64, y: f64| 0.86 + 0.30 * noise::smooth([(x / half * 7.) as f32, (y / half * 7.) as f32, 0.3], s.seed as u32, [0; 3]) as f64 + 0.34 * noise::smooth([(x / half * 17.) as f32, (y / half * 17.) as f32, 0.6], s.seed as u32 ^ 9, [0; 3]) as f64;
     let mut rings: Vec<Vec<V3>> = (0..rows).map(|i| { let t = if i == 0 { 0.96 } else { 1. - (i - 1) as f64 / (rows - 1) as f64 }; (0..seg).map(|j| { let (y, x) = (TAU * j as f64 / seg as f64).sin_cos(); let r = rim[j] * t; let (x, y) = (x * r, y * r); small([x, y, if i == 0 { -s.high * 0.65 } else { rise(x, y) * bumpy(x, y) }]) }).collect() }).collect();
     rings.push(vec![small([0., 0., rise(0., 0.)])]);
     let us: Vec<f32> = (0..=rows).map(|i| (half * i as f64 / rows as f64) as f32).collect();

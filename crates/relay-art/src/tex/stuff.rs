@@ -129,7 +129,7 @@ impl Stuff {
             "lace" => Stuff { rough: Some(0.8), cut: Some(0.5), ..s },
             "leaf" => Stuff { rough: Some(0.55), cut: Some(0.5), soft: 0.001, ..s },
             // Moss: as dark as a cover's, dull, with a little light through its tips.
-            "cushion" => Stuff { color: c(0.200, 0.270, 0.045), other: c(0.280, 0.330, 0.058), rough: Some(0.85), through: 0.35, ..s },
+            "cushion" => Stuff { color: c(0.082, 0.122, 0.026), other: c(0.150, 0.180, 0.040), rough: Some(0.85), through: 0.35, ..s },
             "foliage" => Stuff { color: c(0.150, 0.218, 0.028), other: c(0.240, 0.265, 0.038), rough: Some(0.5), through: 0.55, ..s },
             // Old leaves dark and with a shine, young ones light.
             "ivy" => Stuff { color: c(0.040, 0.088, 0.024), other: c(0.120, 0.190, 0.040), rough: Some(0.48), through: 0.40, ..s },

@@ -145,9 +145,15 @@ pub fn eval(file: &str, source: &str) -> Result<Recipe, RecipeError> {
     }
     result.map_err(|e| error(file, e))?;
     let mut recipe = store.recipe.into_inner();
+    recipe.assets.iter_mut().for_each(world::asked);
     place::near::grow(&mut recipe);
     // A file that lays no cover has it as one plain colour.
     let mut stuffs = store.stuffs.into_inner();
+    // What stands in a street by itself is of what it was made of there: a name alone is white to an engine.
+    let near: Vec<tex::stuff::Stuff> = recipe.assets.iter().filter(|a| a.name.starts_with(place::near::NAME)).flat_map(|a| a.stuffs.iter().cloned()).collect();
+    // But not what is made below where nothing is said of it: a plain stuff called Water would leave a brook of the recipe bare glass.
+    let made = |name: &str| recipe.assets.iter().any(|a| a.parts.iter().any(|p| p.mat == name && (world::watery(&p.shape).is_some() || world::stony(&p.shape).is_some() || world::bare(&p.shape, &p.mat).is_some())));
+    for s in near { if !made(&s.name) && !stuffs.iter().any(|h| h.name == s.name) && !recipe.covers.iter().any(|c| c.name == s.name) { stuffs.push(s) } }
     vehicle::coat::settle(&mut recipe, &mut stuffs);
     // The stones water brings with it are stones, whether or not a recipe says so.
     let bare: Vec<(String, &'static str, recipe::Span)> = recipe.assets.iter().flat_map(|a| a.parts.iter().filter_map(|p| world::stony(&p.shape).map(|l| (p.mat.clone(), l, p.span.clone())))).collect();

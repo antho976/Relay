@@ -86,6 +86,14 @@ def put_at(actor, at, quat):
     actor.set_actor_location_and_rotation(unreal.Vector(*at), unreal.Quat(*quat).rotator(), False, True)
 
 
+def shows_again(part, mesh):
+    """Gives a thing its mesh back. A level that was loaded while the asset was gone shows nothing there, also once it is back."""
+    lost = part is not None and part.get_editor_property("static_mesh") is None
+    if lost:
+        part.set_static_mesh(mesh)
+    return lost
+
+
 def put_all(ours, puts):
     """Each thing where the recipe has it."""
     nth = {}
@@ -99,6 +107,9 @@ def put_all(ours, puts):
         spawn = lambda: actor_subsystem().spawn_actor_from_object(mesh, unreal.Vector(*where[0]), unreal.Quat(*where[1]).rotator())
         actor, new = ours.one(key, spawn, put["asset"] if nth[put["asset"]] == 1 else key.replace("#", "_"))
         had = ours.said(actor)
+        if not new and shows_again(next(iter(actor.get_components_by_class(unreal.StaticMeshComponent)), None), mesh):
+            ours.count("renewed")
+            continue
         if not new and had.get("at") and not same_place(had["at"], stands_at(actor)) and not ARGS.get("all"):
             ours.count("kept")
             continue
@@ -150,7 +161,7 @@ def copies_all(ours, copies):
             ours.count("kept")
             continue
         if not new and many and had.get("md5") == one["md5"] and here == one["n"]:
-            ours.count("unchanged")
+            ours.count("renewed" if shows_again(many, mesh) else "unchanged")
             continue
         if many is None:
             many = add_component(actor, unreal.InstancedStaticMeshComponent)
@@ -197,6 +208,21 @@ def standing(cls, ours):
     return next((a for a in actor_subsystem().get_all_level_actors() if isinstance(a, cls) and a.get_path_name() not in mine), None)
 
 
+NIGHT = (2.6, (0.50, 0.72, 1.0, 1.0))
+CLEAR = 900.0  # cm: air so near is not seen
+
+
+def night(sky):
+    return max(sky["sun"]["lux"]) < 0.2
+
+
+def haze(sky):
+    """The fog's own colour. The recipe's is that of the open sky all round; under trees and walls the air is lit by a part of that alone, and
+    hung there it lay as milk before every shadow. By night it is the blue of what little light there is."""
+    fog, shade = sky["fog"]["light"], sky.get("shade") or sky["fog"]["light"]
+    return [f * c for f, c in zip(fog, (0.62, 0.92, 1.45))] if night(sky) else [0.45 * f + 0.55 * s for f, s in zip(fog, shade)]
+
+
 def light(ours, sky):
     """The sky's picture on a sphere, its sun, the light of the sky itself, and the fog far things go into."""
     owns = [("sky", (unreal.SkyAtmosphere, "SkyAtmosphere")), ("sun", (unreal.DirectionalLight, "sun")), ("skylight", (unreal.SkyLight, "sky light")), ("fog", (unreal.ExponentialHeightFog, "fog"))]
@@ -206,7 +232,7 @@ def light(ours, sky):
         say("notes", "%s: the level has its own %s, so the place's was left out. Delete it and call again for the recipe's" % (ours.scene, ", ".join(left)))
     spawn = lambda cls, at=(0, 0, 0): lambda: actor_subsystem().spawn_actor_from_class(cls, unreal.Vector(*at), unreal.Rotator())
     sun, wide = sky["sun"], 0
-    whole = hashlib.md5(json.dumps(sky, sort_keys=True).encode()).hexdigest()
+    whole = hashlib.md5(json.dumps([sky, GLARE, NIGHT, CLEAR], sort_keys=True).encode()).hexdigest()
 
     def fresh(key, cls, label, at=(0, 0, 0)):
         """The actor to set, or None where it is as we left it, or another does its work."""
@@ -244,12 +270,18 @@ def light(ours, sky):
         actor.set_actor_scale3d(unreal.Vector(*[AFAR / max(vec(ball.get_bounds().box_extent))] * 3))
         c.set_cast_shadow(False)
         c.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
+    elif others.get("sky") is None:
+        sky_material(ours.scene, sky)  # as it is, but for a picture it lost
     actor = fresh("skylight", unreal.SkyLight, ours.scene + "_SkyLight")
     if actor:
         c = component(actor, unreal.SkyLightComponent)
         c.set_mobility(unreal.ComponentMobility.MOVABLE)
         c.set_editor_property("real_time_capture", True)
         c.set_editor_property("lower_hemisphere_is_black", False)
+        if night(sky):
+            # What the sky's picture has of light by night is less than an eye used to the dark makes of it, and grey: shade is cool, and nothing in it black.
+            c.set_intensity(NIGHT[0])
+            c.set_light_color(unreal.LinearColor(*NIGHT[1]))
         c.recapture_sky()
     fog = sky.get("fog")
     actor = fresh("fog", unreal.ExponentialHeightFog, ours.scene + "_Fog", (0, 0, fog["height"])) if fog else None
@@ -257,8 +289,8 @@ def light(ours, sky):
         actor.set_actor_location(unreal.Vector(0, 0, fog["height"]), False, True)
         c = component(actor, unreal.ExponentialHeightFogComponent)
         lit = lambda rgb: unreal.LinearColor(*(rgb + [1.0]))
-        for key, value in (("fog_density", fog["density"]), ("fog_height_falloff", fog["falloff"]), ("fog_inscattering_luminance", lit(fog["light"])), ("directional_inscattering_luminance", lit(fog["sunward"])),
-                           ("directional_inscattering_exponent", fog["narrow"]), ("directional_inscattering_start_distance", 0.0), ("fog_max_opacity", 1.0), ("start_distance", 0.0),
+        for key, value in (("fog_density", fog["density"]), ("fog_height_falloff", fog["falloff"]), ("fog_inscattering_luminance", lit(haze(sky))), ("directional_inscattering_luminance", lit(fog["sunward"])),
+                           ("directional_inscattering_exponent", fog["narrow"]), ("directional_inscattering_start_distance", 0.0), ("fog_max_opacity", 1.0), ("start_distance", CLEAR),
                            # The sky's picture has its own haze.
                            ("fog_cutoff_distance", AFAR * 0.5), ("enable_volumetric_fog", fog["rays"] > 0), ("volumetric_fog_scattering_distribution", 0.6), ("volumetric_fog_distance", 20000.0)):
             c.set_editor_property(key, value)
@@ -267,21 +299,120 @@ def light(ours, sky):
         for key, value in (("fog_density", low["density"] if low else 0.0), ("fog_height_falloff", low["falloff"] if low else 0.2), ("fog_height_offset", low["offset"] if low else 0.0)):
             second.set_editor_property(key, value)
         c.set_editor_property("second_fog_data", second)
+    gets_used(ours, whole)
+
+
+# EV100 of what is seen, and by how many stops it is shown lighter than middle grey. The eye of the recipe's own picture
+# (relay-art/src/render/meter.rs) goes half the way there, three stops at most: night stays night and snow stays white.
+EYE = ((-16, -13.526), (-5.6, -3.126), (3.4, 1.374), (10, 7.974))
+
+
+def eye_curve():
+    """The curve the engine's own metering reads that from, beside our materials: one for all places."""
+    name = "C_Art_Eye"
+    path = "%s/%s" % (PARENT.rsplit("/", 1)[0], name)
+    if asset_exists(path):
+        return load(path, "curve")
+    rows = os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_intermediate_dir()), name + ".csv")
+    with open(rows, "w") as out:
+        out.write("".join("%g,%g\n" % row for row in EYE))
+    how = unreal.CSVImportSettings()
+    how.set_editor_property("import_type", unreal.CSVImportType.ECSV_CURVE_FLOAT)
+    how.set_editor_property("import_curve_interp_mode", unreal.RichCurveInterpMode.RCIM_LINEAR)
+    factory, task = unreal.CSVImportFactory(), unreal.AssetImportTask()
+    factory.set_editor_property("automated_import_settings", how)
+    for key, value in (("filename", rows), ("destination_path", path.rsplit("/", 1)[0]), ("destination_name", name), ("automated", True), ("save", False), ("factory", factory)):
+        task.set_editor_property(key, value)
+    tools.import_asset_tasks([task])
+    os.remove(rows)
+    curve = load(path, "curve") if asset_exists(path) else None
+    if curve is not None:
+        say("new", name)
+        touch(curve)
+    return curve
+
+
+def gets_used(ours, whole):
+    """How light the place is shown. The engine by itself makes every view as light as every other: night a grey day."""
+    theirs = next((a for a in actor_subsystem().get_all_level_actors() if isinstance(a, unreal.PostProcessVolume) and a.get_editor_property("unbound") and a.get_path_name() not in set(b.get_path_name() for b in ours.all.values())), None)
+    if theirs is not None:
+        say("notes", "%s: %s says how light the whole level is shown, so the place's own was left out" % (ours.scene, theirs.get_actor_label()))
+        return
+    said = {"look": whole, "eye": EYE, "as": LOOK}
+    said = hashlib.md5(json.dumps(said, sort_keys=True).encode()).hexdigest()
+    actor, new = ours.one("look", lambda: actor_subsystem().spawn_actor_from_class(unreal.PostProcessVolume, unreal.Vector(0, 0, 0), unreal.Rotator()), ours.scene + "_Look")
+    if not new and ours.said(actor).get("look") == said and not ARGS.get("all"):
+        ours.count("unchanged")
+        return
+    actor.set_editor_property("unbound", True)
+    s, curve = actor.get_editor_property("settings"), eye_curve()
+    # Its limits are luminances, or EV100 in a project that says so.
+    wide = unreal.SystemLibrary.get_console_variable_int_value("r.DefaultFeature.AutoExposure.ExtendDefaultLuminanceRange")
+    least, most = (-12.0, 16.0) if wide else (0.0001, 512.0)
+    for key, value in (("auto_exposure_method", unreal.AutoExposureMethod.AEM_HISTOGRAM), ("auto_exposure_bias", 0.5), ("auto_exposure_bias_curve", curve), ("auto_exposure_min_brightness", least), ("auto_exposure_max_brightness", most)) + LOOK:
+        if not has(s, "override_" + key):
+            continue
+        s.set_editor_property("override_" + key, True)
+        s.set_editor_property(key, unreal.Vector4(*value) if isinstance(value, tuple) else value)
+    actor.set_editor_property("settings", s)
+    ours.said(actor, {"look": said})
+    ours.count("new" if new else "renewed")
+
+
+# A dark foreground is opened and a bright sky held, as in the recipe's picture (render/local.rs), and only what shines glares.
+LOOK = (("auto_exposure_low_percent", 10.0), ("auto_exposure_high_percent", 85.0), ("local_exposure_highlight_contrast_scale", 0.75), ("local_exposure_shadow_contrast_scale", 0.68), ("bloom_intensity", 0.5), ("vignette_intensity", 0.25),
+        # Shade goes to the sky's colour and light to the sun's: warm against cool, in any place.
+        ("color_gain_shadows", (0.93, 1.0, 1.10, 1.0)), ("color_gain_highlights", (1.04, 1.0, 0.94, 1.0)), ("color_contrast", (1.0, 1.0, 1.0, 1.05)), ("color_saturation", (1.0, 1.0, 1.0, 0.94)))
 
 
 AFAR = 4000000.0  # cm: how far off the sky's picture stands
+
+
+# The render draws the glare round a clear sun itself, and holds its disc to what a file can. The engine's glare comes from how
+# bright the disc is, and at the file's hundreds a low sun is a white dot.
+GLARE = 20.0
 
 
 def sky_material(scene, sky):
     name = sky["file"][2:].rsplit(".", 1)[0]
     way = [-x for x in sky["sun"]["way"]]
     said = {"name": name, "bare": False, "color": [1, 1, 1, 1], "rough": 1.0, "metal": 0.0, "glows": [0, 0, 0], "pictures": {}, "dark": False, "two_sided": True, "alpha": "OPAQUE", "cutoff": 0.5,
-            "special": {"kind": "Sky", "Sun": way, "Disc": sky["sun"]["disc"], "Bright": 1.0, "maps": {"Sky": sky["file"].rsplit(".", 1)[0]}}}
+            "special": {"kind": "Sky", "Sun": way, "Disc": [GLARE * c if sky["sun"]["angle"] < 1.5 else c for c in sky["sun"]["disc"]], "Bright": 1.0, "maps": {"Sky": sky["file"].rsplit(".", 1)[0]}}}
     given, ARGS["material"] = ARGS.get("material"), None  # the project's parent is for things, not for a sky
     try:
         return instance(said, into, scene)
     finally:
         ARGS["material"] = given
+
+
+# A lamp in damp air has light round it, its shadows have no hard edge, and what it lights lights the rest of the street.
+SOFT = {"air": 2.5, "bounce": 1.6, "wide": 14.0}
+
+
+def lamps(ours, lights):
+    """What shines in the recipe lights the level: a glowing surface alone does so only faintly, and not the fog."""
+    for n, one in enumerate(lights):
+        flat = "way" in one
+        cls = unreal.RectLight if flat else unreal.PointLight
+        turn = unreal.MathLibrary.make_rot_from_x(unreal.Vector(*one["way"])) if flat else unreal.Rotator()
+        # Of its own kind each: a lamp that became a window is another actor.
+        actor, new = ours.one("%s#%d" % ("window" if flat else "lamp", n + 1), lambda: actor_subsystem().spawn_actor_from_class(cls, unreal.Vector(*one["location"]), turn), "%s_Light_%d" % (ours.scene, n + 1))
+        one = dict(one, soft=SOFT)
+        if not new and ours.said(actor).get("lamp") == one and not ARGS.get("all"):
+            ours.count("unchanged")
+            continue
+        actor.set_actor_location_and_rotation(unreal.Vector(*one["location"]), turn, False, True)
+        c = actor.get_components_by_class(unreal.LocalLightComponent)[0]
+        c.set_mobility(unreal.ComponentMobility.MOVABLE)
+        c.set_editor_property("intensity_units", unreal.LightUnits.CANDELAS)
+        c.set_intensity(one["candela"])
+        c.set_light_color(unreal.LinearColor(*(one["color"] + [1.0])), True)
+        # The shine of it in wet stone is there already, from the thing itself.
+        for key, value in [("attenuation_radius", one["reach"]), ("cast_shadows", bool(one.get("shadow"))), ("specular_scale", 0.35), ("volumetric_scattering_intensity", SOFT["air"]), ("indirect_lighting_intensity", SOFT["bounce"])] + ([("source_width", one["size"][0]), ("source_height", one["size"][1])] if flat else [("source_radius", one["size"][0]), ("soft_source_radius", max(one["size"][0], SOFT["wide"]))]):
+            if has(c, key):
+                c.set_editor_property(key, value)
+        ours.said(actor, {"lamp": one})
+        ours.count("new" if new else "renewed")
 
 
 def mists(ours, clouds):
@@ -319,26 +450,38 @@ def places():
     if ARGS.get("place") and not ARGS.get("scenes"):
         say("failed", "place: no world.place() is beside these files. Export the whole recipe, without assets")
     for facts in ARGS.get("scenes") or []:
-        name, many = facts["scene"], sum(one["n"] for one in facts.get("copies", []))
+        name, many = facts["scene"], sum(one["n"] for one in (facts.get("copies") or []))
         if not ARGS.get("place"):
             if not any(said.startswith("place: ") for said in answer["failed"]):
                 say("notes", "%s is a place: %d things, %d copies%s. place: \"/Game/Maps/%s\" makes a level of it, place: true stands it up in the open one" % (name, len(facts["puts"]), many, " and a sky" if facts.get("sky") else "", name))
             continue
         clean, ours = dirty_map_packages(), Ours(name)
         real = ARGS.get("landscape") and ARGS.get("lands")
+        # A Landscape of an earlier call and the land's mesh in one place show through each other.
+        # It is ours by its tag, called by the land or by the place; somebody may have sculpted on it, so it is put out of sight and not taken away.
+        called = set(["RelayLand " + name, "RelayLand " + facts["land"].split("_", 1)[-1]] + ["RelayLand " + one["name"] for one in ARGS.get("lands") or []])
+        stands = [a for a in actor_subsystem().get_all_level_actors() if called & set(str(t) for t in a.get_editor_property("tags"))]
+        for one in stands:
+            if one.root_component.get_editor_property("visible") != bool(real):
+                one.root_component.set_visibility(bool(real), True)
+                one.set_actor_hidden_in_game(not real)
+                one.set_actor_enable_collision(bool(real))
+                if not real:
+                    say("notes", "%s: the Landscape %s of an earlier call lay where the land's mesh lies, and is hidden now. landscape: true shows it again" % (name, one.get_actor_label()))
         try:
             put_all(ours, [put for put in facts["puts"] if not (real and put["asset"] == facts["land"])])
-            copies_all(ours, facts.get("copies", []))
+            copies_all(ours, facts.get("copies") or [])
             if facts.get("sky"):
                 light(ours, facts["sky"])
-            mists(ours, facts.get("mist", []))
+            mists(ours, facts.get("mist") or [])
+            lamps(ours, facts.get("lights") or [])
             if facts.get("eye"):
                 look(ours, facts["eye"])
         except RuntimeError as error:
             say("failed", "%s: %s" % (name, error))
         # What the recipe has no more goes, but not what somebody has moved.
         for key, actor in sorted(ours.all.items()):
-            if key in ours.seen or key in ("sun", "sky", "skylight", "fog"):
+            if key in ours.seen or key in ("sun", "sky", "skylight", "fog", "look"):
                 continue
             at = ours.said(actor).get("at")
             if at and not same_place(at, stands_at(actor)):
