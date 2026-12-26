@@ -637,13 +637,17 @@ impl Engine {
         // Clothes in deep poses, by all that the clips and what swings made of them. Paint divides a body otherwise and
         // may leave its bevels out, whatever its colours are.
         let key = hash(&serde_json::json!(["mend", r.texture.as_ref().map(|t| t.light)]), &[], &[&[body_key], &keys[..]].concat());
-        let kept = self.had(&self.mended, "mended", &key);
+        // What the last whole one of this body needed serves a quick look, by whatever clips that was found.
+        let any = hash(&serde_json::json!(["mend for a look", r.texture.as_ref().map(|t| t.light)]), &[], &[body_key]);
+        let quick = r.draft == Draft::May;
+        let kept = self.had(&self.mended, "mended", &key).or_else(|| self.had(&self.mended, "mended", &any).filter(|_| quick));
         // What comes through in some pose is not mended for a quick look: it takes as long as all else of it.
-        let mended = kept.or_else(|| draft.then(Default::default)).unwrap_or_else(|| {
+        let mended = kept.or_else(|| (draft || quick).then(Default::default)).unwrap_or_else(|| {
             let from = Instant::now();
             let _now = crate::now::doing(&r.span.file, format!("{}: its clothes in the deepest poses", r.name));
             let m = Arc::new(crate::rig::mend::mend(&figure, &lods));
             self.keep(&self.mended, "mended", key, &m, from);
+            self.keep(&self.mended, "mended", any, &m, from);
             m
         });
         let mended = if mended.laid == laid(&lods) { mended } else {
@@ -1101,7 +1105,16 @@ impl Engine {
             return Ok(Outcome { name: asset.name.clone(), built: b, cached: true, parts_built: 0, parts_cached: asset.parts.len(), ms: ms(t), at: None });
         }
         let _now = crate::now::doing(&asset.span.file, asset.name.clone());
+        // Which pictures its shape was laid out for, whatever is painted in them.
+        let laid = asset.texture.as_ref().map(|t| {
+            let bare = crate::tex::Texture { mats: Vec::new(), over: Vec::new(), quick: None, shown: None, ..t.clone() };
+            *blake3::Hasher::new().update(b"laid").update(&asset_key(&AssetRecipe { texture: Some(bare), stuffs: Vec::new(), ..asset.clone() }, &keys)).finalize().as_bytes()
+        });
         if let Some(small) = asset.texture.as_ref().and_then(|t| t.small()) {
+            // A quick look after the whole was made paints over the pictures there are, however large: laid out again on small ones it took
+            // ten times as long as another colour does.
+            let there = laid.and_then(|k| crate::shelf::thing::<u32>(self.cache.disk.as_deref()?, "size", &k)).is_some();
+            let small = if there { crate::tex::Texture { quick: None, shown: None, ..asset.texture.clone().expect("it has one") } } else { small };
             return self.asset(&AssetRecipe { texture: Some(small), ..asset.clone() }, files);
         }
         let worn = crate::tex::stuff::worn(&asset.name, asset.texture.as_ref(), &asset.stuffs);
@@ -1187,7 +1200,7 @@ impl Engine {
             let is: Vec<bool> = asset.parts.iter().zip(&whole_parts).map(|(p, w)| w.is_none() && crate::forge::light::thins(&p.shape)).collect();
             let lies: Vec<bool> = asset.parts.iter().zip(&is).map(|(p, is)| *is && crate::forge::light::lies(&p.shape)).collect();
             if is.contains(&true) {
-                let few: Vec<Arc<Mesh>> = parts.par_iter().zip(&is).map(|(p, is)| if *is { Arc::new(crate::forge::light::fewer(p, crate::forge::light::OFF)) } else { p.clone() }).collect();
+                let few: Vec<Arc<Mesh>> = parts.par_iter().zip(&is).zip(&asset.parts).map(|((p, is), of)| if *is { Arc::new(crate::forge::light::fewer(p, crate::forge::light::hair(&of.shape))) } else { p.clone() }).collect();
                 let of = |l: &[Arc<Mesh>]| -> Vec<Mesh> { l.iter().map(|m| Mesh::clone(m)).collect() };
                 let (all, less) = (of(&parts), of(&few));
                 let shown: Vec<bool> = asset.parts.iter().map(|p| asset.texture.as_ref().is_some_and(|t| t.mats.iter().any(|m| m.0 == p.mat))).collect();
@@ -1290,6 +1303,10 @@ impl Engine {
         let built = Arc::new(Built { lods, pieces, cloth, ..whole(key, finished, &worn) });
         self.cache.assets.lock().unwrap_or_else(|e| e.into_inner()).put(key, built.clone(), built.bytes());
         if let Some(d) = kept.filter(|_| crate::shelf::long(t)) { crate::shelf::put_built(d, &built) }
+        if let (Some(d), Some(k), Some(x)) = (self.cache.disk.clone(), laid, asset.texture.as_ref().filter(|_| crate::shelf::long(t))) {
+            let px = x.size;
+            crate::shelf::later(move || if crate::shelf::thing::<u32>(&d, "size", &k) != Some(px) { crate::shelf::put_thing(&d, "size", &k, &px) });
+        }
         self.was_slow(&asset.name, t);
         Ok(Outcome { name: asset.name.clone(), built, cached: false, parts_built: missing.len(), parts_cached: asset.parts.len() - missing.len(), ms: ms(t), at: None })
     }
