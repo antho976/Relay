@@ -258,6 +258,8 @@ pub enum Shape {
     Lump(Form),
     Limb(Box<Limb>),
     Cast(Cast),
+    /// A whole body's skin, both its sides.
+    Stand(std::sync::Arc<super::stand::Stand>),
     Roll(Box<Roll>),
     Path(Box<Path>),
     /// A muscle that lies on what is there: to be raised.
@@ -269,6 +271,8 @@ pub enum What {
     /// Melted into what there is, this far round where they meet; or out of it.
     Join(f32),
     Take(f32),
+    /// No flesh of its own: it only says whose the skin near it is.
+    Mark,
     /// A roll of flesh, joined as softly as it says at each place on it.
     Hang,
     /// The surface raised by so much in the middle of an egg, to nothing at its rim; less than 0 dents.
@@ -300,6 +304,8 @@ pub enum Part {
     Finger(u8),
     /// Something the recipe added: it hangs on this bone.
     Own(u16),
+    /// All of a body's skin in one: whose a place on it is, the [`What::Mark`]s say.
+    Whole,
     /// What a beast has and a person has not: its tail, an ear, a wing's arm.
     Tail,
     Ear,
@@ -322,6 +328,7 @@ impl Piece {
             Shape::Lump(f) => f.bounds(),
             Shape::Limb(l) => l.bounds(),
             Shape::Cast(c) => c.bounds(),
+            Shape::Stand(c) => c.bounds(),
             Shape::Roll(r) => r.bounds(),
             Shape::Path(l) => l.bounds(),
             Shape::Strand(r) => r.bounds(),
@@ -335,18 +342,22 @@ impl Piece {
             Shape::Lump(f) => f.far(p),
             Shape::Limb(l) => l.far(p),
             Shape::Cast(c) => c.far(p),
+            Shape::Stand(c) => c.far(p),
             Shape::Roll(r) => r.on(p).far,
             Shape::Path(l) => l.far(p),
             Shape::Strand(_) => 1.,
         }
     }
 
+    /// The same, only to say whose the skin near it is.
+    pub fn marking(self) -> Piece { Piece { what: What::Mark, ..self } }
+
     /// Whether it lies on the right alone.
     pub fn left_out(&self) -> bool { self.lo[0] + self.hi[0] < 0. }
 
     /// Whether it is flesh, not a dent or a fold in some.
     fn solid(&self) -> bool {
-        matches!(self.what, What::Join(_) | What::Hang)
+        matches!(self.what, What::Join(_) | What::Hang | What::Mark)
     }
 
     /// The same on the other side.
@@ -357,6 +368,7 @@ impl Piece {
             Shape::Lump(Form::Egg { at, r, turn }) => Shape::Lump(Form::Egg { at: m(*at), r: *r, turn: turn.map(m) }),
             Shape::Limb(l) => Shape::Limb(Box::new(Limb { a: m(l.a), dir: m(l.dir), out: m(l.out), front: m(l.front), ..(**l).clone() })),
             Shape::Cast(c) => Shape::Cast(c.clone()),
+            Shape::Stand(c) => Shape::Stand(c.clone()),
             Shape::Roll(r) => Shape::Roll(Box::new(r.across())),
             Shape::Path(l) => Shape::Path(Box::new(l.over(&m))),
             Shape::Strand(r) => Shape::Strand(Box::new(r.across())),
@@ -443,6 +455,7 @@ impl Field {
             d = match &q.what {
                 What::Join(k) => melt(d, q.far(p), *k),
                 What::Take(k) => -melt(-d, q.far(p), *k),
+                What::Mark => d,
                 What::Hang => {
                     let Shape::Roll(r) = &q.shape else { continue };
                     // Between two walls that face each other nothing is seen, and a slit narrower than the skin's

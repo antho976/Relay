@@ -77,6 +77,9 @@ fn press(f: &Figure, c: &mut Clip, rest: &[Trs], h: &Hand) {
     let n = c.frames.len();
     let near: Vec<bool> = c.frames.iter().map(|p| globals(&f.joints, p)[h.joint].t[2] < floor + 0.24 * h.k).collect();
     if !near.contains(&true) { return }
+    // Until a body falls it is all the clip's it falls out of: what eases in does so from there, and is whole by the first frame that needs it.
+    let fell = c.physics.from.map(|x| (x[0] * c.fps).round() as usize).filter(|i| *i > 0 && *i < n);
+    let from = |need: &[f32]| { let first = need.iter().position(|x| *x > 0.); move |i: usize| match (fell, first) { (Some(a), Some(b)) if i < b => if i < a { 0. } else { (i + 1 - a) as f32 / (b + 1 - a) as f32 }, _ => 1. } };
     let owner = |v: usize| f.skin[v][0].0 as usize;
     for (k, d) in h.digits.iter().enumerate() {
         let Some(d) = d else { continue };
@@ -91,6 +94,7 @@ fn press(f: &Figure, c: &mut Clip, rest: &[Trs], h: &Hand) {
         }).collect();
         let far = need.iter().copied().fold(0f32, f32::max);
         if far == 0. { continue }
+        let own = from(&need);
         // One bent right back takes longer to it than one that is only flat.
         let r = ((0.12 * far.max(1.) * c.fps).round() as i64).max(1);
         let at = |i: i64| if c.looped { i.rem_euclid(n as i64 - 1) as usize } else { i.clamp(0, n as i64 - 1) as usize };
@@ -98,7 +102,8 @@ fn press(f: &Figure, c: &mut Clip, rest: &[Trs], h: &Hand) {
         for (i, p) in c.frames.iter_mut().enumerate() {
             let (mut x, mut all) = (0f32, 0f32);
             for j in -r..=r { let w = (r + 1 - j.abs()) as f32; x += most[at(i as i64 + j)] * w; all += w }
-            lay(p, k, x / all);
+            let x = x / all * own(i);
+            if x > 0. { lay(p, k, x) }
         }
     }
     // What no bend takes out the arm does: the hand as much higher.
@@ -110,12 +115,14 @@ fn press(f: &Figure, c: &mut Clip, rest: &[Trs], h: &Hand) {
         (floor - 0.002 * h.k - skin.iter().map(|v| { let j = owner(*v); g[j].then(&Trs::HERE.from(&rest[j])).point(f.mesh.positions[*v])[2] }).fold(f32::MAX, f32::min)).max(0.)
     }).collect();
     if deep.iter().all(|x| *x < 0.004 * h.k) { return }
+    let own = from(&deep);
     let r = ((0.12 * c.fps).round() as i64).max(1);
     let at = |i: i64| if c.looped { i.rem_euclid(n as i64 - 1) as usize } else { i.clamp(0, n as i64 - 1) as usize };
     let most: Vec<f32> = (0..n as i64).map(|i| (-r..=r).map(|j| deep[at(i + j)]).fold(0., f32::max)).collect();
     for (i, p) in c.frames.iter_mut().enumerate() {
         let (mut x, mut all) = (0f32, 0f32);
         for j in -r..=r { let w = (r + 1 - j.abs()) as f32; x += most[at(i as i64 + j)] * w; all += w }
+        x *= own(i);
         if x < 1e-5 { continue }
         let g = globals(&f.joints, p)[h.joint];
         super::act::bend(f, p, [up, mid, h.joint], add(g.t, [0., 0., x / all]), None, 1., 0.);

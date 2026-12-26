@@ -483,14 +483,14 @@ fn figure_methods(builder: &mut MethodsBuilder) {
         Ok(this)
     }
 
-    /// Bones that keep arms and legs in shape as they bend, moved by the others in every clip: `count` in each forearm, upper arm and thigh share out its roll (lowerarm_twist_01_l, as Unreal's), and with `bend` one at each elbow, knee, wrist, shoulder and hip turns half of what it does.
+    /// Bones that keep arms and legs in shape as they bend, moved by the others in every clip: `count` in each forearm, upper arm and thigh share out its roll (lowerarm_twist_01_l, as Unreal's), and with `bend` one at each elbow, knee, wrist, shoulder and hip turns half of what it does; with `fingers` one at each knuckle too.
     fn twist<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
-        let b = bind("twist", &["count", "bend"], 0, &args.items, &kwargs)?;
-        let (count, bend) = (b.uint("count", 1, 1)?, b.bool("bend", true)?);
+        let b = bind("twist", &["count", "bend", "fingers"], 0, &args.items, &kwargs)?;
+        let (count, bend, fingers) = (b.uint("count", 1, 1)?, b.bool("bend", true)?, b.bool("fingers", false)?);
         if count > 3 {
             anyhow::bail!("twist() count is 1, 2 or 3 bones in each limb, got {count}");
         }
-        on(this, eval, |f, span| { f.twist = Some(TwistRecipe { count, bend, span }); Ok(()) })?;
+        on(this, eval, |f, span| { f.twist = Some(TwistRecipe { count, bend, fingers, span }); Ok(()) })?;
         Ok(this)
     }
 

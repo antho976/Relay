@@ -2,7 +2,7 @@
 //! raised on it. Numbers are metres on a body of 1.8 m; what a build changes, changes them.
 
 use super::build::HumanRecipe;
-use super::field::{Limb, Part, Piece, Ring, Shape, What};
+use super::field::{Field, Limb, Part, Piece, Ring, Shape, What};
 use crate::rig::grow::{rows, Form};
 use relay_mesh::math::{add, len, lerp, mul, sub, V3};
 
@@ -75,6 +75,58 @@ pub fn scale(b: &Bones) -> f32 {
 
 pub fn pieces(h: &HumanRecipe, b: &Bones) -> Vec<Piece> {
     if let Some(x) = super::brute::of(&h.kind) { return super::sinew::pieces(h, b, &x) }
+    if moulded(h) {
+        // One skin, and the simple shapes of a body to say which of it is whose.
+        let mut all: Vec<Piece> = drawn(h, b).into_iter().filter(|p| matches!(p.what, What::Join(_))).map(Piece::marking).collect();
+        all.push(Piece::new(Shape::Stand(super::mould::stand(h, b)), What::Join(0.), Part::Whole));
+        let mut m = Make { pieces: all, part: Part::Whole };
+        shows(&mut m, h, b);
+        return m.pieces;
+    }
+    drawn(h, b)
+}
+
+/// What stands out of a modelled skin the more for its build: the bones that lie right under it and its muscles' edges, which a
+/// mean of many people has lost.
+fn shows(m: &mut Make, h: &HumanRecipe, b: &Bones) {
+    let s = scale(b);
+    let (masc, mus, old, young) = (h.masc as f32, h.muscle as f32, h.old(), h.young());
+    let heavy = ((h.weight.min(1.) as f32 - 0.5) * 2.).max(0.);
+    let lean = ((0.5 - h.weight.min(1.) as f32) * 2.).max(0.);
+    let cut = ((0.35 + 1.3 * mus) * (0.75 + 0.5 * masc) * (1. - 0.55 * heavy) * (1. - 0.75 * young) * (1. - 0.35 * old)).max(0.05);
+    let v = |x: f32, y: f32, z: f32| -> V3 { [x * s, y * s, z * s] };
+    // Each lies on the skin there is.
+    let skin = Field::new(m.pieces.iter().filter(|p| p.part == Part::Whole).cloned().collect());
+    let on = |p: V3| skin.steps(p, 0.002 * s, 0.03 * s, 6);
+    if h.without.iter().all(|w| w != "trunk") && h.has("arms") {
+        // Collar bones, bent forward by the neck and back by the shoulder, and the pits over and between them.
+        let (neck, arm) = (b.at("neck_01"), b.at("upperarm_l"));
+        let (from, to) = (add(neck, v(0.020, -0.060, -0.052)), add(arm, v(-0.010, -0.020, 0.045)));
+        let bone = 0.0052 * (1. - 0.85 * heavy) * (1. - 0.5 * young) * (1. + 0.5 * lean + 0.2 * old);
+        let cv = |t: f32, up: f32| on(add(lerp(from, to, t), v(0., -0.016 * (t * std::f32::consts::PI * 1.25).sin(), up)));
+        m.ridge(&[cv(0., 0.), cv(0.2, 0.001), cv(0.4, 0.002), cv(0.6, 0.002), cv(0.8, 0.001), cv(0.98, 0.)], 0.012 * s, bone, true);
+        m.ridge(&[cv(0.14, 0.022), cv(0.4, 0.024), cv(0.70, 0.022)], 0.019 * s, -bone * 0.85, true);
+        m.raise(cv(0.72, -0.030), v(0.024, 0.03, 0.022), [0.; 3], -0.0032 * (1. - 0.8 * heavy), true);
+        m.raise(on(add(neck, v(0., -0.060, -0.040))), v(0.019, 0.03, 0.027), [0.; 3], -0.0030 * (1. - 0.6 * heavy), false);
+        m.raise(on(add(arm, v(-0.004, -0.002, 0.05))), v(0.020, 0.020, 0.018), [0., 20., 0.], bone * 0.6, true);
+    }
+    if h.has("arms") {
+        // The elbow's point, and its two sides.
+        let elbow = b.at("lowerarm_l");
+        let knob = (1. - 0.75 * heavy) * (1. - 0.4 * young) * (1. + 0.5 * lean);
+        m.raise(on(add(elbow, v(0.004, 0.045, 0.002))), v(0.020, 0.022, 0.026), [0., 45., 0.], 0.0026 * knob, true);
+        super::hand::shows(m, h, b, &on);
+    }
+    super::foot::shows(m, h, b, s, &on);
+    super::muscle::lay(m, h, b, &super::muscle::Build { s, cut: 0.58 * cut * (0.4 + 0.4 * mus) * (1.15 - 0.3 * h.weight.min(1.) as f32) * (1. - 0.35 * heavy), bone: 0.55, heavy, lean, young, breast: (1. - masc).powi(2) * (1. - young) });
+    m.pieces.iter_mut().filter(|p| matches!(p.what, What::Raise(_))).for_each(|p| p.part = Part::Whole);
+}
+
+/// Whether a body's skin is the one people were modelled with: all but those pressed out of another's shape, and a stylised one.
+pub fn moulded(h: &HumanRecipe) -> bool { super::brute::of(&h.kind).is_none() && h.kind != "toon" }
+
+/// A body put together of round shapes.
+fn drawn(h: &HumanRecipe, b: &Bones) -> Vec<Piece> {
     let s = scale(b);
     let (masc, mus, old, young) = (h.masc as f32, h.muscle as f32, h.old(), h.young());
     // From lean to heavy about the usual.
@@ -280,7 +332,7 @@ pub fn pieces(h: &HumanRecipe, b: &Bones) -> Vec<Piece> {
     m.raise(add(elbow, v(0.004, 0.034, 0.002)), v(0.017, 0.022, 0.024), [0., 45., 0.], 0.0085 * knob, true);
     m.raise(add(add(elbow, mul(inner, 0.034 * s)), v(-0.004, 0.012, 0.006)), v(0.022, 0.022, 0.030), [0.; 3], 0.0036 * knob, true);
     m.raise(add(add(elbow, mul(out, 0.032 * s)), v(-0.004, 0.010, 0.006)), v(0.022, 0.022, 0.030), [0.; 3], 0.0024 * knob, true);
-    super::muscle::lay(&mut m, h, b, &super::muscle::Build { s, cut: cut * (0.4 + 0.4 * mus) * (1.15 - 0.3 * h.weight.min(1.) as f32) * (1. - 0.35 * heavy), heavy, lean, young, breast });
+    super::muscle::lay(&mut m, h, b, &super::muscle::Build { s, cut: cut * (0.4 + 0.4 * mus) * (1.15 - 0.3 * h.weight.min(1.) as f32) * (1. - 0.35 * heavy), bone: 1., heavy, lean, young, breast });
     m.pieces
 }
 

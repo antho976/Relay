@@ -256,10 +256,10 @@ fn bone_grows_out_of_skin_in_stiff_plates() {
     assert!((0..out.len()).filter(|v| skin(*v) && f.mesh.positions[*v][0].abs() < 0.3).all(|v| out[v] < 0.004 && mark[v] == 0.), "the legs are as they were");
     assert!(f.mats.iter().any(|m| m == "Bone"), "it has spikes: {:?}", f.mats);
     assert!(!made(&format!("{body}f.crust('forearms', spikes=0)\nf.done()\n"))[0].mats.iter().any(|m| m == "Bone"));
-    // A plate stays as it is as the elbow bends, which skin there does not.
+    // A plate stays as it is as the elbow bends, which skin there does not. The ring at a spike's end is of edges under a millimetre: those as if of one.
     let p = f.posed(f.clips[0].frames.last().unwrap(), &[]);
     let worst = f.mesh.tris().flat_map(|t| (0..3).map(move |k| (t[k] as usize, t[(k + 1) % 3] as usize)))
-        .filter(|(a, b)| mark[*a] > 0.97 && mark[*b] > 0.97 && plate[*a] == plate[*b]).map(|(a, b)| (len(sub(p[a], p[b])) / len(sub(f.mesh.positions[a], f.mesh.positions[b])).max(1e-3) - 1.).abs()).fold(0f32, f32::max);
+        .filter(|(a, b)| mark[*a] > 0.97 && mark[*b] > 0.97 && plate[*a] == plate[*b]).map(|(a, b)| { let (now, was) = (len(sub(p[a], p[b])), len(sub(f.mesh.positions[a], f.mesh.positions[b]))); (now - was).abs() / was.max(1e-3) }).fold(0f32, f32::max);
     assert!(worst < 0.25, "a plate is stretched by {worst}");
     // Its paint is there with no word said of it.
     let pale = |more: &str| pictures(&made(&format!("{body}{more}f.texture(tex.body(f), size=512)\n"))[0])[0].iter().filter(|c| c[0] > 110 && c[0].abs_diff(c[1]) < 26 && c[2] < c[1]).count();

@@ -175,6 +175,11 @@ impl Coat {
     }
 }
 
+/// How much the hairs of a kind are banded, a pale root and a dark tip: a wolf's wholly, a bear's a little, a horse's not at all.
+pub fn banded(kind: &str) -> f32 {
+    match kind { "wolf" | "boar" => 0.8, "rat" | "deer" => 0.5, "bear" | "dog" | "cat" => 0.35, "lion" => 0.25, _ => 0. }
+}
+
 /// The lock of a coat a hair is of: where its middle is, how wide it is, how far from that toward its edge the hair stands, and how
 /// the whole of it is turned.
 struct Lock { at: V3, wide: f32, edge: f32, turn: V3 }

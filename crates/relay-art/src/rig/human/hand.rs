@@ -111,8 +111,9 @@ pub fn nails(h: &HumanRecipe, b: &Bones) -> Vec<Nail> {
         let way = unit(sub(d.at[3], d.at[2]));
         let up = off(d.nail, way);
         let t = len(sub(d.at[3], d.at[2]));
-        let (wide, long) = if i == 0 { (0.0066, 0.31) } else { (0.0057, 0.285) };
-        Nail { at: add(d.at[2], mul(way, t * 0.70)), way, up, wide: wide * d.thick, long: long * t }
+        // Where those are that its skin was modelled with.
+        let (at, wide, long) = if super::body::moulded(h) { [(0.76, 0.0062, 0.255), (0.68, 0.0058, 0.265), (0.68, 0.0057, 0.255), (0.73, 0.0056, 0.245), (0.77, 0.0056, 0.215)][i] } else if i == 0 { (0.70, 0.0066, 0.31) } else { (0.70, 0.0057, 0.285) };
+        Nail { at: add(d.at[2], mul(way, t * at)), way, up, wide: wide * d.thick, long: long * t }
     }).collect()
 }
 
@@ -120,11 +121,9 @@ pub fn nails(h: &HumanRecipe, b: &Bones) -> Vec<Nail> {
 pub fn hand(m: &mut Make, h: &HumanRecipe, b: &Bones, girth: f32) {
     let f = Frame::new(b);
     let k = f.k;
-    let (old, young, masc, fat) = (h.old(), h.young(), h.masc as f32, (h.weight.min(1.4) as f32 - 0.5) * 2.);
-    let lean = (1. - 2. * h.weight as f32).max(0.);
+    let (young, masc, fat) = (h.young(), h.masc as f32, (h.weight.min(1.4) as f32 - 0.5) * 2.);
     let slim = (0.90 + 0.10 * masc) * (0.82 + 0.18 * girth) * (1. + 0.05 * young);
-    // How much bone and cord show.
-    let bony = ((0.22 + 0.30 * masc + 0.40 * lean + 0.35 * old + 0.20 * h.muscle as f32) * (1. - 0.75 * young) - 0.3 * fat.max(0.)).clamp(0.05, 1.4);
+    let bony = bony(h);
     // The knuckles of one that goes about hitting things.
     let bony = if super::brute::of(&h.kind).is_some() { bony.max(0.7) * 1.5 } else { bony };
     let at = |x: f32, y: f32, z: f32| f.at([x, y, z]);
@@ -253,6 +252,49 @@ pub fn hand(m: &mut Make, h: &HumanRecipe, b: &Bones, girth: f32) {
     }
 }
 
+/// How much bone and cord show.
+fn bony(h: &HumanRecipe) -> f32 {
+    let lean = (1. - 2. * h.weight as f32).max(0.);
+    let fat = (h.weight.min(1.4) as f32 - 0.5) * 2.;
+    ((0.22 + 0.30 * h.masc as f32 + 0.40 * lean + 0.35 * h.old() + 0.20 * h.muscle as f32) * (1. - 0.75 * h.young()) - 0.3 * fat.max(0.)).clamp(0.05, 1.4)
+}
+
+/// What shows through a modelled hand's skin, the more the leaner or older it is: knuckles, cords, the bone at the wrist's
+/// outside.
+pub fn shows(m: &mut Make, h: &HumanRecipe, b: &Bones, on: &dyn Fn(V3) -> V3) {
+    let f = Frame::new(b);
+    let (k, bony) = (f.k, bony(h));
+    let turn = [0., 45., 0.];
+    let v = |x: f32, y: f32, z: f32| [x * k, y * k, z * k];
+    let at = |x: f32, y: f32, z: f32| f.at([x, y, z]);
+    for (i, d) in digits(h, b).iter().enumerate().skip(1) {
+        m.raise(on(add(d.at[0], mul(f.up, 0.012 * k))), v(0.0105, 0.0095, 0.010), turn, (0.0002 + 0.0017 * bony) * k, true);
+        let from = at(0.012, -0.004 + 0.0045 * (i as f32 - 2.), 0.018);
+        let to = add(d.at[0], mul(f.up, 0.012 * k));
+        m.ridge(&[on(lerp(from, to, 0.12)), on(lerp(from, to, 0.40)), on(lerp(from, to, 0.68)), on(lerp(from, to, 0.93))], 0.0046 * k, 0.0017 * bony * k, true);
+    }
+    m.raise(on(at(-0.014, 0.0190, 0.016)), v(0.0115, 0.0100, 0.010), turn, (0.0006 + 0.0020 * bony) * k, true);
+    // The three lines a palm folds along, where the skin's paint has them (`hide::lines`): round the thumb's ball, across under
+    // it, and across under the fingers.
+    let (wrist, i, p) = (b.at("hand_l"), b.at("index_01_l"), b.at("pinky_01_l"));
+    let (long, wide) = (sub(lerp(i, p, 0.5), wrist), sub(p, i));
+    for (line, deep) in [
+        (&[(0.80f32, 1.02f32), (0.79, 0.90), (0.80, 0.6), (0.90, 0.28), (1.00, 0.10)][..], 0.0011),
+        (&[(0.80, -0.16), (0.72, 0.15), (0.62, 0.55), (0.48, 0.90)], 0.0010),
+        (&[(0.80, -0.16), (0.66, 0.02), (0.42, 0.22), (0.18, 0.30), (0.04, 0.28)], 0.0014),
+    ] {
+        let mut line: Vec<V3> = line.iter().map(|(u, v)| add(add(wrist, add(mul(long, *u), mul(wide, v - 0.5))), mul(f.up, -0.016 * k))).collect();
+        // Its corners cut twice: a bow.
+        for _ in 0..2 {
+            let ends = (line[0], line[line.len() - 1]);
+            line = std::iter::once(ends.0).chain(line.windows(2).flat_map(|w| [lerp(w[0], w[1], 0.25), lerp(w[0], w[1], 0.75)])).chain(std::iter::once(ends.1)).collect();
+        }
+        let line: Vec<V3> = line.into_iter().map(on).collect();
+        // Wide and shallow: the skin has a point every 2 mm there, and a sharper groove than that is a row of nicks. The paint draws it fine.
+        m.ridge(&line, 0.0056 * k, -0.8 * deep * k, true);
+    }
+}
+
 fn ease(x: f32) -> f32 {
     let x = (x + 0.5).clamp(0., 1.);
     x * x * (3. - 2. * x)
@@ -267,11 +309,13 @@ fn to_line(p: V3, a: V3, b: V3) -> f32 {
 pub struct Holds {
     f: Frame,
     d: [Digit; 5],
+    /// A skin that knows its own fingers.
+    pub skin: Option<std::sync::Arc<super::stand::Stand>>,
 }
 
 impl Holds {
-    pub fn new(h: &HumanRecipe, b: &Bones) -> Holds {
-        Holds { f: Frame::new(b), d: digits(h, b) }
+    pub fn new(h: &HumanRecipe, b: &Bones, on: &super::field::Field) -> Holds {
+        Holds { f: Frame::new(b), d: digits(h, b), skin: on.pieces.iter().find_map(|p| match &p.shape { Shape::Stand(s) => Some(s.clone()), _ => None }) }
     }
 
     /// How much of each digit's three bones a place of the left hand goes with; the rest is the palm's.
@@ -291,6 +335,9 @@ impl Holds {
         let (b, c) = (past(t.at[1], add(bone(t, 0), bone(t, 1)), 0.018), past(t.at[2], add(bone(t, 1), bone(t, 2)), 0.014));
         // Past its knuckle only what is near it.
         let near = ease((theirs - mine) / (0.012 * k) + 0.2);
+        let whose = self.skin.as_ref().map_or([0.; 6], |s| s.whose(p));
+        let known: f32 = whose[..5].iter().sum::<f32>().min(1.);
+        let near = near + (whose[0] / known.max(1e-6) - near) * known;
         let (b, c) = (b * near, c * near);
         out[0] = [share * (1. - b), share * b * (1. - c), share * b * c];
         // ---- the fingers, each past its knuckle; between two at the web both have it
@@ -298,12 +345,14 @@ impl Holds {
         let left = 1. - share;
         for (i, d) in self.d.iter().enumerate().skip(1) {
             let of = (-fars[i - 1] / (0.0030 * k)).exp() / sum;
+            // Two that lie side by side are told apart by the skin itself, not by which bone is nearer.
+            let of = of + (whose[i] / (known - whose[0]).max(1e-6) - of) * (known - whose[0]).clamp(0., 1.);
             // On the palm's side the skin goes with the palm as far as the web.
             let inner = ease(-dot(sub(p, d.at[0]), self.f.up) / (0.016 * k));
-            let a = past(add(d.at[0], mul(bone(d, 0), (0.001 + 0.010 * inner) * k)), add(self.f.long, bone(d, 0)), 0.028);
+            let a = past(add(d.at[0], mul(bone(d, 0), (0.001 + 0.010 * inner) * k)), add(self.f.long, bone(d, 0)), if self.skin.is_some() { 0.036 } else { 0.028 });
             // Inside a bent joint the skin is short by as much as it is thick: over less than that it would fold back through itself.
             let short = |n: usize| ease(dot(sub(p, d.at[n]), mul(off(d.nail, bone(d, n)), -1.)) / (0.014 * k));
-            let (b, c) = (past(d.at[1], add(bone(d, 0), bone(d, 1)), 0.0150 + 0.010 * short(1)), past(d.at[2], add(bone(d, 1), bone(d, 2)), 0.0125 + 0.008 * short(2)));
+            let (b, c) = (past(d.at[1], add(bone(d, 0), bone(d, 1)), 0.0150 + (if self.skin.is_some() { 0.015 } else { 0.010 }) * short(1)), past(d.at[2], add(bone(d, 1), bone(d, 2)), 0.0125 + (if self.skin.is_some() { 0.012 } else { 0.008 }) * short(2)));
             let all = left * of * a;
             out[i] = [all * (1. - b), all * b * (1. - c), all * b * c];
         }

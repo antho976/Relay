@@ -600,6 +600,8 @@ pub struct TwistRecipe {
     pub count: u32,
     /// Bones that turn half of what each elbow, knee, wrist, shoulder and hip does.
     pub bend: bool,
+    /// Half bones at the knuckles of a person's fingers too.
+    pub fingers: bool,
     #[serde(skip)]
     pub span: Span,
 }

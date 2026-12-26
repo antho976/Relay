@@ -17,6 +17,7 @@ pub const ROWS: u32 = 4;
 /// Hairs looked at to know what is covered.
 const LOOKED: usize = 60_000;
 
+#[derive(Clone)]
 pub struct Strip {
     pub line: Vec<V3>,
     pub side: Vec<V3>,
@@ -51,11 +52,52 @@ impl Near {
 const IN: f32 = 0.40;
 const OUT: f32 = 0.82;
 
+/// What was last laid out, by all it was laid out from. A coat's shape is no matter of its colour: in another one it lies as it lay.
+pub(super) struct Kept<T>(std::sync::Mutex<Vec<([u8; 32], std::sync::Arc<T>)>>);
+
+impl<T> Kept<T> {
+    const MOST: usize = 12;
+    pub const fn new() -> Kept<T> { Kept(std::sync::Mutex::new(Vec::new())) }
+    pub fn or(&self, key: [u8; 32], make: impl FnOnce() -> T) -> std::sync::Arc<T> {
+        let had = { let all = self.0.lock().unwrap_or_else(|e| e.into_inner()); all.iter().find(|x| x.0 == key).map(|x| x.1.clone()) };
+        let one = had.unwrap_or_else(|| std::sync::Arc::new(make()));
+        let mut all = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        all.retain(|x| x.0 != key);
+        all.push((key, one.clone()));
+        if all.len() > Self::MOST { all.remove(0); }
+        one
+    }
+}
+
+/// Numbers into what such a thing is known by.
+pub(super) fn feed(h: &mut blake3::Hasher, x: impl Iterator<Item = u32>) {
+    let mut some = Vec::with_capacity(4096);
+    for x in x { some.extend(x.to_le_bytes()); if some.len() >= 4096 { h.update(&some); some.clear() } }
+    h.update(&some);
+}
+pub(super) fn bits(p: &V3) -> [u32; 3] { p.map(f32::to_bits) }
+
+static LAID: Kept<Vec<Strip>> = Kept::new();
+
 /// The strips of a coat at rest, of no more than so many triangles.
 pub fn strips(g: &Groom, p: &Posed, tris: usize) -> Vec<Strip> {
-    let (n, all) = (p.n, g.locks[1].len());
-    if all == 0 || g.roots.is_empty() { return Vec::new() }
+    if g.locks[1].is_empty() || g.roots.is_empty() { return Vec::new() }
     let lines = g.lines(p);
+    let mut h = blake3::Hasher::new();
+    feed(&mut h, [p.n as u32, g.locks[1].len() as u32, g.roots.len() as u32, g.seed, g.cm.to_bits(), tris as u32].into_iter());
+    feed(&mut h, lines.lie.iter().flat_map(bits));
+    feed(&mut h, g.locks[1].iter().flat_map(|r| p.ground[r.by[0] as usize * p.n].map(f32::to_bits)));
+    feed(&mut h, g.roots.iter().flat_map(|r| { let a = bits(&r.at); [a[0], a[1], a[2], r.lock[1], r.loose as u32] }));
+    let mut out = (*LAID.or(*h.finalize().as_bytes(), || shaped(g, p, &lines, tris))).clone();
+    if !g.tones.is_empty() {
+        for s in out.iter_mut().filter(|s| !s.hairs.is_empty()) { s.tone = mul(s.hairs.iter().fold([0.; 3], |a, i| add(a, g.tones[*i as usize])), 1. / s.hairs.len() as f32) }
+    }
+    out
+}
+
+/// Their shape: nothing here asks what colour a hair has.
+fn shaped(g: &Groom, p: &Posed, lines: &super::Lines, tris: usize) -> Vec<Strip> {
+    let (n, all) = (p.n, g.locks[1].len());
     let spot = |i: u32, u: f32| -> V3 {
         let x = u.clamp(0., 1.) * (n - 1) as f32;
         let k = (x as usize).min(n - 2);
@@ -180,7 +222,6 @@ pub fn strips(g: &Groom, p: &Posed, tris: usize) -> Vec<Strip> {
             // Never one row alone, however long the hair: ends that lie all in one line make a blade of it.
             s.rows = ((all / (0.40 * each)).round() as u32).clamp(2, ROWS);
             for k in locks { s.hairs.extend((first[k as usize]..first[k as usize + 1]).take(24)) }
-            if !g.tones.is_empty() && !s.hairs.is_empty() { s.tone = mul(s.hairs.iter().fold([0.; 3], |a, i| add(a, g.tones[*i as usize])), 1. / s.hairs.len() as f32) }
             // They come up out of the layers and lift off them toward the end.
             for (j, p) in s.line.iter_mut().enumerate() { let v = j as f32 / PIECES as f32; *p = add(*p, mul(ground[s.of[j].0 as usize], g.cm * (0.30 * v * v - 0.45 * (1. - v)))) }
             out.push(s);
@@ -283,4 +324,21 @@ pub fn sheet(g: &Groom, hairs: &[u32], rows: u32, seed: u32, size: (usize, usize
     out.lit(bare.get().0 / bare.get().1.max(1e-6));
     out.fill();
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_was_laid_out_is_not_laid_out_again() {
+        static K: Kept<u32> = Kept::new();
+        let made = std::cell::Cell::new(0);
+        let ask = |k: u8| *K.or([k; 32], || { made.set(made.get() + 1); k as u32 });
+        assert_eq!((ask(1), ask(2), ask(1), made.get()), (1, 2, 1, 2));
+        (3..14).for_each(|k| { ask(k); });
+        // The one longest unasked for goes first.
+        assert_eq!((ask(1), made.get()), (1, 13));
+        assert_eq!((ask(2), made.get()), (2, 14));
+    }
 }

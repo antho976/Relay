@@ -3,7 +3,7 @@
 //! round lobes hanging one over the other, so that each crease is a row of the net and nothing is cut or sewn.
 //! Said in the head's centimetres, round an upright line through the neck: `turn` 0 in front, pi at the nape.
 
-use super::bust::{base, ease, Base};
+use super::bust::{ease, Base};
 use super::fat::Fat;
 use super::field::Field;
 use relay_mesh::math::{add, len, lerp, mul, sub, V3};
@@ -46,11 +46,11 @@ impl Lobe {
 
 /// How far down each point of the cage is: 0 on the jaw's edge and under the skull, 1 on the last row; less than 0 above.
 /// Beside a nought: the first number of a point in the middle is held there.
-fn rows(b: &Base) -> Vec<[f32; 2]> {
-    let mut down: Vec<[f32; 2]> = b.names.iter().map(|n| [0., if n.starts_with("Ja") || n.starts_with("S14") || n.starts_with('A') { -0.25 } else { -0.6 }]).collect();
-    let mut line = |names: Vec<String>| {
-        let v: Vec<usize> = names.iter().filter_map(|n| b.names.iter().position(|m| m == n)).collect();
-        let far: Vec<f32> = v.windows(2).scan(0., |s, w| { *s += len(sub(b.on[w[0]], b.on[w[1]])); Some(*s) }).collect();
+pub fn rows(names: &[String], on: &[V3]) -> Vec<[f32; 2]> {
+    let mut down: Vec<[f32; 2]> = names.iter().map(|n| [0., if n.starts_with("Ja") || n.starts_with("S14") || n.starts_with('A') { -0.25 } else { -0.6 }]).collect();
+    let mut line = |of: Vec<String>| {
+        let v: Vec<usize> = of.iter().filter_map(|n| names.iter().position(|m| m == n)).collect();
+        let far: Vec<f32> = v.windows(2).scan(0., |s, w| { *s += len(sub(on[w[0]], on[w[1]])); Some(*s) }).collect();
         let Some(all) = far.last() else { return };
         down[v[0]] = [0.; 2];
         v[1..].iter().zip(&far).for_each(|(v, f)| down[*v] = [0., f / all]);
@@ -149,8 +149,7 @@ fn pull(q: V3, at: V3, r: V3, by: V3) -> V3 {
 }
 
 /// A head's finest points with its flesh laid on. `body`: what it is on, in the model; `from`: where the middle between its ears is, and a centimetre.
-pub fn fatten(at: &[V3], body: &Field, (from, cm): (V3, f32), heavy: &Heavy) -> Vec<V3> {
-    let b = base();
+pub fn fatten(b: &Base, at: &[V3], body: &Field, (from, cm): (V3, f32), heavy: &Heavy) -> Vec<V3> {
     let mut at: Vec<V3> = at.iter().map(|p| mul(sub(*p, from), 1. / cm)).collect();
     let lean = at.clone();
     let gs = |f: &Option<Fat>| f.as_ref().map_or((0., 0.), |f| (f.much as f32, f.sag as f32));
@@ -172,7 +171,7 @@ pub fn fatten(at: &[V3], body: &Field, (from, cm): (V3, f32), heavy: &Heavy) -> 
         *p = add(*p, [if q[0] == 0. { 0. } else { by[0] * free }, by[1] * free, by[2] * free]);
     }
     // ---- the lobes, and the lines round them
-    let down: Vec<f32> = b.nets.smooth(&rows(b)).into_iter().map(|x| x[1]).collect();
+    let down: Vec<f32> = b.nets.smooth(&b.down).into_iter().map(|x| x[1]).collect();
     let tris: Vec<[u32; 3]> = b.nets.tris(&at, &|_| super::bust::LEVELS).iter().map(|t| t.0).filter(|t| t.iter().all(|v| down[*v as usize] > -0.3)).collect();
     let off = |p: V3| body.at(add(from, mul(p, cm))) / cm;
     let place = |turn: f32, p: P2| -> V3 { [p[0] * turn.sin(), AXIS - p[0] * turn.cos(), p[1]] };
@@ -192,6 +191,8 @@ pub fn fatten(at: &[V3], body: &Field, (from, cm): (V3, f32), heavy: &Heavy) -> 
     // A roll at the nape needs a nape: one whose skull lies on its shoulders has no room for any, and what hangs there folds back over the seam.
     let room = |i: usize| ease((edge[i][1] - last[i][1] - 1.8) / 2.2);
     let share: Vec<f32> = (0..ROUND).map(|i| { let b = ease((deg(i) - 62.) / 50.); (if chin > 0. { (1. - b) * if heavy.short { room(i) } else { 1. } } else { 0. }) + if nape > 0. && !heavy.short { b * room(i) } else { 0. } }).collect();
+    // A scanned head has the full cheeks and throat of heavy people already: half as much is laid on it.
+    let share: Vec<f32> = share.iter().map(|x| if b.chains.is_some() { 0.5 * x } else { *x }).collect();
     let first: Vec<f32> = (0..ROUND).map(|i| 0.17 - 0.15 * ease((deg(i) - 18.) / 40.)).collect();
     let rows: Vec<Vec<P2>> = [0.02, 0.07, 0.12, 0.17].iter().map(|f| level(&at, &down, &tris, *f)).collect();
     let under: Vec<P2> = (0..ROUND).map(|i| { let x = (first[i] - 0.02) / 0.05; let a = (x as usize).min(2); [0, 1].map(|k| rows[a][i][k] + (rows[a + 1][i][k] - rows[a][i][k]) * (x - a as f32)) }).collect();

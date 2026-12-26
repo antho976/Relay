@@ -6,13 +6,14 @@
 use super::body::Bones;
 use super::build::HumanRecipe;
 use super::bust::{base, ease, feel, head, Base, Head, Like, Of, BALL};
+use super::scan::{self, base_of, scanned};
 use super::cage::normals;
 use super::field::{self, Field};
 use super::head::{Face, Lines};
 use super::skin::Skin;
 use rayon::prelude::*;
 use relay_mesh::bvh::Bvh;
-use relay_mesh::math::{add, dot, len, lerp, mul, sub, unit, V3};
+use relay_mesh::math::{add, cross, dot, len, lerp, mul, sub, unit, V3};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -21,23 +22,49 @@ pub fn caged(h: &HumanRecipe) -> bool {
     h.kind != "toon"
 }
 
-/// The cage of this person's head, still in its centimetres.
-pub fn blocked(h: &HumanRecipe) -> Head {
+/// What a head goes by, off what its person is told to be. `f` is given its sliders.
+fn like<T>(h: &HumanRecipe, f: impl FnOnce(&Like) -> T) -> T {
     // Weight past the usual hangs on it, laid by `fat`.
     let cheeks = h.fat.iter().filter(|f| matches!(f.at.as_str(), "cheeks" | "all")).map(|f| f.much).fold((h.weight - 1.).max(0.), f64::max) as f32;
     let heavy = (h.weight.min(1.) as f32 - 0.5) * 2. + 0.6 * cheeks.min(1.);
-    let mut made = head(base(), &Like { face: &|n| h.face(n) + h.born(n), masc: h.masc as f32, old: h.old(), young: h.young(), heavy: heavy.max(0.), lean: (-heavy).max(0.) });
+    f(&Like { face: &|n| h.face(n) + h.born(n), masc: h.masc as f32, old: h.old(), young: h.young(), heavy: heavy.max(0.), lean: (-heavy).max(0.) })
+}
+
+/// The cage of this person's head, still in its centimetres: a scan's points, or those of the cage a sculptor blocked.
+pub fn blocked(h: &HumanRecipe) -> Head {
+    if scanned(h) {
+        let mut made = like(h, |l| scan::head(h, l));
+        if super::brute::of(&h.kind).is_none() { rest(&mut made, h) } else { scan::at_ease(&mut made, h) }
+        let mut made = super::brute::pressed(h, made);
+        scan::lie(scan::scan(), &mut made);
+        return made;
+    }
+    let mut made = like(h, |l| head(base(), l));
     if super::brute::of(&h.kind).is_none() { rest(&mut made, h) }
     super::brute::pressed(h, made)
 }
 
+/// Its teeth, upper and lower, its upper gum, and its tongue in the lower one, on its body: left halves, as many triangles as a figure of `tris` gives them.
+pub fn mouth(h: &HumanRecipe, b: &Bones, tris: u32) -> [Skin; 4] {
+    let (at, cm) = place(h, b);
+    // A small one keeps what it has for its body.
+    let k = (tris / if tris < 10_000 { 80 } else { 55 }).clamp(60, 1800) as usize;
+    like(h, |l| scan::mouth(h, l, &|q| add(at, mul(q, cm)), [k, k * 3 / 5, k / 5, k * 2 / 5]))
+}
+
+/// How a head's points go in a shape.
+fn felt(h: &Head, of: &'static Base, name: &str) -> Vec<V3> { if of.chains.is_some() { scan::feel(h, name) } else { feel(of, h, name) } }
+
 /// A living face at rest is not a slack one: the corners of its mouth are held, its lower lids stand up to the eye, and
 /// the lids and the brow bear a little on what it looks at; one is a little merrier than the next.
 fn rest(h: &mut Head, who: &HumanRecipe) {
-    let (b, masc, old) = (base(), who.masc as f32, who.old());
+    let (b, masc, old) = (base_of(who), who.masc as f32, who.old());
     let die = |k: i32| crate::tex::noise::unit(crate::tex::noise::hash(k, 3, 29, who.own()));
-    let all = [("smile", 0.03 + 0.06 * die(1) - 0.02 * old), ("squint", 0.08 + 0.12 * die(2)), ("brow_down", 0.10 * die(3) + 0.08 * masc)].map(|(n, by)| (feel(b, h, n), by));
+    let scanned = b.chains.is_some();
+    // People sit for a scan with their brows a little up and their mouths let go: at ease neither is so.
+    let all = [("smile", 0.03 + 0.06 * die(1) + if scanned { 0.08 + 0.05 * old.min(1.) } else { -0.02 * old }), ("squint", if scanned { 0.04 * die(2) } else { 0.08 + 0.12 * die(2) }), ("brow_down", (0.10 * die(3) + 0.08 * masc + if scanned { 0.07 * (1. - 0.8 * old.min(1.)) } else { 0. }) * if scanned { 1. - who.young() } else { 1. })].map(|(n, by)| (felt(h, b, n), by));
     for (i, p) in h.on.iter_mut().enumerate() { all.iter().for_each(|(d, by)| *p = add(*p, mul(d[i], *by))) }
+    if scanned { scan::at_ease(h, who) }
 }
 
 /// Where a head's middle is on its body, and the length of its centimetre.
@@ -54,12 +81,16 @@ fn row(b: &Base, r: &str, k: impl Iterator<Item = usize>) -> Vec<u32> {
 
 /// Where the parts of such a head are.
 pub fn face(h: &HumanRecipe, b: &Bones) -> Face {
-    let (c, made) = (base(), blocked(h));
+    let (c, made) = (base_of(h), blocked(h));
     let (at, cm) = place(h, b);
     let p = |q: V3| add(at, mul(q, cm));
     let fine = c.nets.smooth(&c.nets.through(&made.on, 6));
-    let named = |n: &str| fine[c.point(n)];
+    // On a scan a name is where the usual head of the cage has it.
+    let named = |n: &str| if c.chains.is_some() { scan::there(&fine, base().on[base().point(n)]) } else { fine[c.point(n)] };
+    let plain = if c.chains.is_some() { c.nets.smooth(&c.nets.through(&c.on, 2)) } else { Vec::new() };
+    let usual = |n: &str| if c.chains.is_some() { scan::there(&plain, base().on[base().point(n)]) } else { c.on[c.point(n)] };
     let e = made.eye;
+    if let Some(l) = &c.chains { return seen(h, (c, l, &fine, e), (at, cm), &named, &usual) }
     let front = c.nets.chain(&row(c, "Eb", (0..16).chain([0]))).iter().map(|v| len(sub(fine[*v as usize], e.at))).sum::<f32>() / (16. * 8. + 1.);
     let (inner, outer) = (named("Ea0"), named("Ea8"));
     let mut f = Face {
@@ -70,7 +101,7 @@ pub fn face(h: &HumanRecipe, b: &Bones) -> Face {
         cheek: p(add([4.5, -7.6, -3.6], sub(named("Ee11"), c.on[c.point("Ee11")]))),
         ear: p(add([6.75, 1.15, -1.0], sub(named("A14"), c.on[c.point("A14")]))),
         ear_size: len(sub(named("H4"), named("H11"))) / len(sub(c.on[c.point("H4")], c.on[c.point("H11")])),
-        chin: p(named("Jb0")), brow: Vec::new(), hinge: p(add(super::bust::HINGE, sub(e.at, super::bust::EYE))), lines: None,
+        chin: p(named("Jb0")), brow: Vec::new(), hinge: p(add(super::bust::HINGE, sub(e.at, super::bust::EYE))), jaw: super::bust::JAW, iris: super::head::IRIS, lines: None,
     };
     // The brow lies on the edge of the bone: between the socket's rim and the loop over it.
     let over = |k: usize, t: f32| lerp(named(&format!("Ef{k}")), named(&format!("Eg{k}")), t);
@@ -89,6 +120,43 @@ pub fn face(h: &HumanRecipe, b: &Bones) -> Face {
     f.lines = Some(Arc::new(lines));
     f
 }
+
+/// The same of a head made from the scans.
+fn seen(h: &HumanRecipe, (c, l, fine, e): (&Base, &super::bust::Chains, &[V3], super::bust::Eye), (at, cm): (V3, f32), named: &dyn Fn(&str) -> V3, usual: &dyn Fn(&str) -> V3) -> Face {
+    let p = |q: V3| add(at, mul(q, cm));
+    let on = |v: &[u32]| -> Vec<V3> { c.nets.chain(v).iter().map(|v| fine[*v as usize]).collect() };
+    let [up, low] = [0, 1].map(|k| on(&l.lid[k]));
+    let front = up.iter().chain(&low).map(|q| len(sub(*q, e.at))).sum::<f32>() / (up.len() + low.len()) as f32;
+    let (inner, outer) = (up[0], up[up.len() - 1]);
+    let level = |mut l: Vec<[f32; 2]>| { l.sort_by(|a, b| a[0].total_cmp(&b[0])); l.dedup_by(|a, b| a[0] - b[0] < 1e-6); l };
+    let flat = |v: &[u32]| level(on(v).iter().map(|q| { let q = p(*q); [q[0], q[2]] }).collect());
+    let (upper, lower) = (flat(&l.line[0]), flat(&l.line[1]));
+    let [a, b] = [0, 1].map(|k| on(&l.line[k]));
+    let corner = lerp(a[a.len() - 1], b[b.len() - 1], 0.5);
+    let tip = fine.iter().zip(&c.still).filter(|(q, s)| q[0] == 0. && (-5.2..-2.).contains(&s[2])).map(|x| *x.0).fold([0.; 3], |a, q| if q[1] < a[1] { q } else { a });
+    let shift = |n: &str| sub(named(n), usual(n));
+    let far = |q: &dyn Fn(&str) -> V3| len(sub(q("H4"), q("H11")));
+    let mut f = Face {
+        at, cm, eye: p(e.at), ball: BALL * e.size * cm, lid: front * cm, open: [0.4, 0.4, 0.9],
+        tilt: ((outer[2] - inner[2]) / (outer[0] - inner[0])).atan(),
+        mouth: [p(corner), p(lerp(a[0], b[0], 0.5))], lips: [0.; 2], nose: p(tip), nose_wide: 1. + shift("N7w")[0] / 1.87,
+        cheek: p(named("Ee11")), ear: p(add(usual_ear(), shift("A14"))), ear_size: 0.94 * far(named) / far(usual),
+        chin: p(named("Jb0")), brow: Vec::new(), hinge: p([5.6, scan::scan().jaw[1], scan::scan().jaw[2]]), jaw: scan::scan().jaw[0], iris: scan::IRIS, lines: None,
+    };
+    f.cheek = p(add([4.5, -8.2, -3.6], shift("Ee11")));
+    f.brow = super::growth::brow_lies(super::growth::brow_of(h)).iter().map(|(k, t)| { let q = lerp(named(&format!("Ef{k}")), named(&format!("Eg{k}")), *t); p([q[0], q[1], q[2] - 0.12 * h.face("brow").max(0.)]) }).collect();
+    let rim = |v: &[V3]| level(v.iter().map(|q| { let e = f.at_eye(p(*q)); [e[0], e[1]] }).collect());
+    let mid = |x: f32| (read(&upper, x) + read(&lower, x)) / 2.;
+    let line: Vec<[f32; 2]> = upper.iter().map(|q| [q[0], mid(q[0])]).collect();
+    let lines = Lines { lids: [rim(&up), rim(&low)], red: [flat(&l.red[0]), flat(&l.red[1])], line };
+    f.open = [lines.lids[0].iter().map(|q| q[1]).fold(0., f32::max), -lines.lids[1].iter().map(|q| q[1]).fold(0., f32::min), lines.lids[0].iter().map(|q| q[0].abs()).fold(0., f32::max)];
+    f.lips = [(read(&lines.red[0], 0.5 * cm) - read(&lines.line, 0.5 * cm)) / cm, (read(&lines.line, 0.) - read(&lines.red[1], 0.)) / cm];
+    f.lines = Some(Arc::new(lines));
+    f
+}
+
+/// Where the middle of a scan's ear is grown on, on the usual one.
+fn usual_ear() -> V3 { [7.15, 0.9, -2.7] }
 
 /// The height of a line given by points in order, over a place across.
 pub fn read(l: &[[f32; 2]], x: f32) -> f32 {
@@ -109,6 +177,7 @@ pub struct Cast {
     pub still: &'static [V3],
     /// How much of a point is the neck's, how much the mouth's inside, and how far the jaw takes that.
     pub is: Vec<[f32; 4]>,
+    base: &'static Base,
     head: Head,
     cm: f32,
     far: field::Cast,
@@ -163,7 +232,7 @@ pub fn parting(b: &Bones, body: &Field, cm: f32) -> f32 {
 
 /// `heavy`: what hangs from it.
 pub fn cast(h: &HumanRecipe, b: &Bones, body: &Field, cut: Cut, heavy: &super::chins::Heavy) -> Cast {
-    let (c, mut made) = (base(), blocked(h));
+    let (c, mut made) = (base_of(h), blocked(h));
     let (at, cm) = place(h, b);
     let p = |q: V3| add(at, mul(q, cm));
     let axis = axis(b, cut);
@@ -185,7 +254,16 @@ pub fn cast(h: &HumanRecipe, b: &Bones, body: &Field, cut: Cut, heavy: &super::c
         let from = match &name[..1] { "J" => format!("Jd{}", &name[2..]), _ => format!("S14{}", &name[3..]) };
         p(made.on[c.point(&from)])
     };
-    let mut on: Vec<V3> = made.on.iter().zip(&c.of).zip(&c.names).map(|((q, of), name)| {
+    // The same on a scan, whose columns are not whole: neighbours hang from neighbouring places.
+    let mut from_jaw: Vec<V3> = if c.chains.is_some() && axis.is_some() { scan::scan().hung.iter().map(|v| made.on[*v as usize]).collect() } else { Vec::new() };
+    if !from_jaw.is_empty() {
+        let rows: Vec<usize> = (0..from_jaw.len()).filter(|i| matches!(c.of[*i], Of::Neck(_))).collect();
+        for _ in 0..24 {
+            let next: Vec<V3> = rows.iter().map(|i| { let v = &scan::scan().beside[*i]; mul(v.iter().fold([0.; 3], |a, x| add(a, from_jaw[*x as usize])), 1. / v.len() as f32) }).collect();
+            rows.iter().zip(next).for_each(|(i, q)| { let x = from_jaw[*i]; from_jaw[*i] = [if x[0] == 0. { 0. } else { q[0] }, q[1], q[2]] });
+        }
+    }
+    let mut on: Vec<V3> = made.on.iter().zip(&c.of).enumerate().map(|(i, (q, of))| {
         let mut m = p(*q);
         if let Of::Neck(t) = of {
             let low = -16.5 + 0.85 * ((q[1] + 3.9) / 10.).clamp(0., 1.);
@@ -193,7 +271,7 @@ pub fn cast(h: &HumanRecipe, b: &Bones, body: &Field, cut: Cut, heavy: &super::c
             let from = p([q[0], q[1], low]);
             if let Some(x) = axis {
                 let end = leaves(b, body, cut, [from[0], from[1] - p([0., mid, 0.])[1] + x[1], from[2]], cm);
-                m = lerp(hung(name), end, *t);
+                m = lerp(if c.chains.is_some() { p(from_jaw[i]) } else { hung(&c.names[i]) }, end, *t);
             } else {
                 let end = leaves(b, body, cut, from, cm);
                 m[2] += (end[2] - p([0., 0., low])[2]) * t;
@@ -240,18 +318,41 @@ pub fn cast(h: &HumanRecipe, b: &Bones, body: &Field, cut: Cut, heavy: &super::c
     std::mem::swap(&mut made.on, &mut on);
     // Kept in centimetres: what a face does is said in them.
     made.on.iter_mut().for_each(|q| *q = mul(sub(*q, at), 1. / cm));
-    if heavy.any() { fine = super::chins::fatten(&fine, body, (at, cm), heavy) }
+    if c.chains.is_some() { relax(c, &mut fine, &is, 14) }
+    if heavy.any() {
+        fine = super::chins::fatten(c, &fine, body, (at, cm), heavy);
+        if c.chains.is_some() { relax(c, &mut fine, &is, 8) }
+    }
     let all = c.nets.tris(&fine, &|_| super::bust::LEVELS);
     let tris: Vec<[u32; 3]> = all.iter().map(|t| t.0).collect();
     let mut up = normals(&fine, &tris);
     up.iter_mut().zip(&fine).filter(|(_, q)| q[0] == 0.).for_each(|(n, _)| *n = unit([0., n[1], n[2]]));
-    let far = off(&fine, &up, &is, cut, cm);
-    Cast { at: fine, up, still: &c.still, is, head: made, cm, far, borne: Vec::new() }
+    let far = off(c, &fine, &up, &is, cut, cm);
+    Cast { at: fine, up, still: &c.still, is, base: c, head: made, cm, far, borne: Vec::new() }
+}
+
+/// The neck's rows drawn even between jaw and rim: a scan has them as its shoulders were, close here and wide there, and laid on
+/// another body they would crease.
+fn relax(b: &Base, at: &mut [V3], is: &[[f32; 4]], rounds: usize) {
+    let Some(net) = b.nets.0.last() else { return };
+    let on: Vec<(usize, f32)> = (0..at.len()).filter(|i| is[*i][1] > 0.05 && is[*i][1] < 0.999).map(|i| (i, 0.6 * ease((is[i][1] - 0.05) / 0.3))).collect();
+    let mut near: Vec<Vec<u32>> = vec![Vec::new(); at.len()];
+    for (x, y) in net.edges() { near[x as usize].push(y); near[y as usize].push(x) }
+    for _ in 0..rounds {
+        let new: Vec<V3> = on.par_iter().map(|(i, w)| {
+            let n = &near[*i];
+            // Beside the middle what is off it is there twice, once on the other side.
+            let (mid, mut sum, mut all) = (at[*i][0] == 0., [0f32; 3], 0.);
+            for v in n { let q = at[*v as usize]; let k = if mid && q[0] != 0. { 2. } else { 1. }; sum = add(sum, mul([if mid { 0. } else { q[0] }, q[1], q[2]], k)); all += k }
+            lerp(at[*i], mul(sum, 1. / all), *w)
+        }).collect();
+        for ((i, _), q) in on.iter().zip(new) { at[*i] = q }
+    }
 }
 
 /// How far off a head a place is, its mouth shut and without its inside.
-fn off(at: &[V3], up: &[V3], is: &[[f32; 4]], cut: Cut, cm: f32) -> field::Cast {
-    let shut: Vec<[u32; 3]> = base().nets.tris(at, &|_| 2).into_iter().filter(|(t, _)| t.iter().all(|v| is[*v as usize][2] < 0.02)).map(|t| t.0).collect();
+fn off(b: &Base, at: &[V3], up: &[V3], is: &[[f32; 4]], cut: Cut, cm: f32) -> field::Cast {
+    let shut: Vec<[u32; 3]> = b.nets.tris(at, &|_| 2).into_iter().filter(|(t, _)| t.iter().all(|v| is[*v as usize][2] < 0.02)).map(|t| t.0).collect();
     let tree = Bvh::new(shut.iter().map(|t| t.map(|v| at[v as usize])).collect());
     let (lo, hi) = tree.bounds();
     let cell = 0.33 * cm;
@@ -292,7 +393,7 @@ impl Cast {
 
     /// Its skin sunk into what the recipe takes out of it, and closer where the recipe adds to it.
     pub fn sink(&mut self, f: &Field) {
-        let b = base();
+        let b = self.base;
         let on: Vec<bool> = self.at.par_iter().map(|p| f.from_part(*p, |x| matches!(x, field::Part::Own(_))) < 0.7 * self.cm).collect();
         self.borne = vec![false; b.nets.0[0].faces.len()];
         for (t, k) in b.nets.tris(&self.at, &|_| super::bust::LEVELS) {
@@ -300,7 +401,7 @@ impl Cast {
         }
         let Some(t) = super::lump::Taken::of(f, &|p| self.off(p), self.cm) else { return };
         self.at.par_iter_mut().zip(&self.is).filter(|(_, k)| k[2] < 0.02).for_each(|(p, _)| *p = t.on(f, *p));
-        let tris: Vec<[u32; 3]> = base().nets.tris(&self.at, &|_| super::bust::LEVELS).iter().map(|t| t.0).collect();
+        let tris: Vec<[u32; 3]> = self.base.nets.tris(&self.at, &|_| super::bust::LEVELS).iter().map(|t| t.0).collect();
         self.up = normals(&self.at, &tris);
         self.up.iter_mut().zip(&self.at).filter(|(_, q)| q[0] == 0.).for_each(|(n, _)| *n = unit([0., n[1], n[2]]));
     }
@@ -312,14 +413,14 @@ impl Cast {
 
     /// About `want` triangles, where the smooth surface is missed most. With each, whether it is the mouth's inside.
     pub fn tris(&self, want: usize) -> Vec<([u32; 3], bool)> {
-        let b = base();
+        let b = self.base;
         let miss = b.nets.misses(&self.at);
         // What is looked at counts for more than what is behind it or in the dark.
         let heed: Vec<f32> = b.nets.0[0].faces.iter().map(|f| {
             f.iter().map(|v| match b.of[*v as usize] { Of::Lid(0, _) => 1., Of::Lid(r, _) if r < 6 => 2.6, Of::Lip(..) => 2.2, Of::Bag(..) => 0.08, Of::Ear(..) => 1.5, _ => 1. }).fold(f32::MAX, f32::min)
         }).collect();
         // The nostrils' rims are thin, and seen from below.
-        let rims: HashSet<u32> = ["Nr", "Nh"].iter().flat_map(|r| row(b, r, 0..8)).collect();
+        let rims: HashSet<u32> = if b.names.is_empty() { &[][..] } else { &["Nr", "Nh"][..] }.iter().flat_map(|r| row(b, r, 0..8)).collect();
         let heed: Vec<f32> = heed.iter().zip(&b.nets.0[0].faces).map(|(h, f)| if f.iter().filter(|v| rims.contains(v)).count() > 1 { h * 2. } else { *h }).collect();
         let heed: Vec<f32> = heed.iter().enumerate().map(|(i, h)| if self.borne.get(i) == Some(&true) { h * 8. } else { *h }).collect();
         let level = |f: usize, may: f32| (0..miss.len()).find(|l| miss[*l][f] * heed[f] < may).unwrap_or(miss.len());
@@ -368,43 +469,126 @@ impl Cast {
         for (t, wet) in &all {
             for k in 0..3 { let (a, b) = (t[k], t[(k + 1) % 3]); sides.entry((a.min(b), a.max(b))).or_default()[*wet as usize] += 1 }
         }
+        // A small head made from a scan has no triangles to give to rims and to its mouth's inside: all of it thins as one.
+        let small = self.base.chains.is_some() && want < 1500;
         let mut stay = vec![false; of.len()];
         for ((a, b), n) in &sides {
             // The middle of a half head is open too, and may lose points along itself.
             let mid = self.at[*a as usize][0] == 0. && self.at[*b as usize][0] == 0.;
-            if n[0] + n[1] == 1 && !mid || n[0] > 0 && n[1] > 0 { [a, b].into_iter().for_each(|v| stay[to(*v)] = true) }
+            // A scan's rim is fine for a small figure, and may thin out with what is over it: the body is sewn to what is left.
+            let rim = self.base.chains.is_some() && [a, b].iter().all(|v| self.is[**v as usize][1] > 0.999 && self.at[**v as usize][0] > 0.);
+            if small { continue }
+            if n[0] + n[1] == 1 && !mid && !rim || n[0] > 0 && n[1] > 0 { [a, b].into_iter().for_each(|v| stay[to(*v)] = true) }
         }
-        for (t, _) in all.iter().filter(|t| t.0.iter().any(|v| [0., 0.5, 1.].iter().any(|m| super::growth::brow(self.still[*v as usize], *m) > 0.))) { t.iter().for_each(|v| stay[to(*v)] = true) }
+        // The rim thins evenly: from the middle in front to the middle behind some of its points stay, each as far along it from
+        // the last, and what lies between two of them may go. Left to itself it keeps a few short edges beside a long one.
+        if self.base.chains.is_some() && !small {
+            let rim = |v: u32| self.is[v as usize][1] > 0.999;
+            let mut next: HashMap<u32, Vec<u32>> = HashMap::new();
+            for ((a, b), _) in sides.iter().filter(|((a, b), n)| n[0] + n[1] == 1 && rim(*a) && rim(*b)) { next.entry(*a).or_default().push(*b); next.entry(*b).or_default().push(*a) }
+            let mut line: Vec<u32> = next.iter().filter(|n| n.1.len() == 1).map(|n| *n.0).min().into_iter().collect();
+            while let Some(on) = line.last().and_then(|v| next[v].iter().find(|n| line.len() < 2 || **n != line[line.len() - 2])).copied() {
+                if line.contains(&on) { break }
+                line.push(on);
+            }
+            let step = |i: usize| len(sub(self.at[line[i] as usize], self.at[line[i - 1] as usize]));
+            let long: f32 = (1..line.len()).map(step).sum();
+            // Two of its own steps, or three where few are to be had.
+            let parts = (line.len().saturating_sub(1) / if want < 3500 { 3 } else { 2 }).max(8);
+            let (mut gone, mut kept) = (0., 0);
+            for (i, v) in line.iter().enumerate() {
+                if i > 0 { gone += step(i) }
+                if gone >= long * (kept as f32 - 0.25) / parts as f32 || i + 1 == line.len() { stay[to(*v)] = true; kept += 1 }
+            }
+        }
+        // Lashes stand on the lids' front rims, and an eye is read by them.
+        for v in self.base.chains.iter().filter(|_| want > 1000).flat_map(|c| c.lid.iter().chain(if want > 2500 { &c.edge[..] } else { &[] })).flatten() { if let Ok(i) = of.binary_search(v) { stay[i] = true } }
+        // A scan has so many of them that a small head would be all brow.
+        let brows = !small;
+        for (t, _) in all.iter().filter(|t| brows && t.0.iter().any(|v| [0., 0.5, 1.].iter().any(|m| super::growth::brow(self.still[*v as usize], *m) > 0.))) { t.iter().for_each(|v| stay[to(*v)] = true) }
+        // A few of them on a small one, along the brow's lower edge and its upper: the paint of a brow needs triangles that lie in it.
+        if small && want > 400 {
+            for i in 0..12 {
+                let q = super::growth::brow_at(0.16 + 0.68 * (i / 2) as f32 / 5., 0.5);
+                let q = [q[0], q[1], q[2] + if i % 2 == 0 { -0.24 } else { 0.24 }];
+                let off = |v: u32| { let d = sub(self.still[v as usize], q); dot(d, d) };
+                if let Some(k) = (0..of.len()).filter(|k| self.at[of[*k] as usize][0] > 0.).min_by(|a, b| off(of[*a]).total_cmp(&off(of[*b]))) { stay[k] = true }
+            }
+        }
         let at: Vec<V3> = of.iter().map(|v| self.at[*v as usize]).collect();
         let up: Vec<f32> = of.iter().flat_map(|v| self.up[*v as usize]).collect();
         let bags = all.iter().filter(|t| t.1).count();
         // It is dark in there.
-        let few = bags * 2 / 5;
-        [false, true].into_iter().flat_map(|wet| {
-            let index: Vec<u32> = all.iter().filter(|t| t.1 == wet).flat_map(|t| t.0.map(|v| to(v) as u32)).collect();
-            let most = if wet { few } else { want.saturating_sub(few) };
+        let few = (bags * 2 / 5).min(want / 9);
+        let less = |stay: &[bool]| -> Vec<([u32; 3], bool)> { [false, true].into_iter().filter(|wet| !small || !wet).flat_map(|wet| {
+            let index: Vec<u32> = all.iter().filter(|t| small || t.1 == wet).flat_map(|t| t.0.map(|v| to(v) as u32)).collect();
+            let most = if small { want } else if wet { few } else { want.saturating_sub(few) };
             // How it is turned counts beside where it is: a face is read by its shading.
             let tilt = 0.35 * self.cm;
-            let kept = meshopt::simplify_with_attributes_and_locks_decoder(&index, &at, &up, &[tilt; 3], 3 * std::mem::size_of::<f32>(), &stay, (most * 3).min(index.len()), f32::MAX, meshopt::SimplifyOptions::ErrorAbsolute, None);
-            kept.as_chunks::<3>().0.iter().map(|t| (t.map(|v| of[v as usize]), wet)).collect::<Vec<_>>()
-        }).collect()
+            let kept = meshopt::simplify_with_attributes_and_locks_decoder(&index, &at, &up, &[tilt; 3], 3 * std::mem::size_of::<f32>(), stay, (most * 3).min(index.len()), f32::MAX, meshopt::SimplifyOptions::ErrorAbsolute, None);
+            kept.as_chunks::<3>().0.iter().map(|t| { let t = t.map(|v| of[v as usize]); (t, wet || small && t.iter().any(|v| self.is[*v as usize][2] > 0.5)) }).collect::<Vec<_>>()
+        }).collect() };
+        let mut made = less(&stay);
+        // The body is sewn to the neck's rim: a sliver folded over beside it breaks the seam open. Then what is beside the rim stays too.
+        let rim = |v: u32| self.is[v as usize][1] > 0.999;
+        let own: HashSet<(u32, u32)> = made.iter().flat_map(|t| (0..3).map(move |k| (t.0[k], t.0[(k + 1) % 3]))).filter(|e| rim(e.0) && rim(e.1)).collect();
+        let open: HashMap<u32, u32> = own.iter().filter(|e| !own.contains(&(e.1, e.0))).copied().collect();
+        let ends: HashSet<u32> = open.values().copied().collect();
+        let whole = open.keys().filter(|a| !ends.contains(a)).count() == 1 && ends.len() == open.len();
+        if !whole {
+            for (t, _) in all.iter().filter(|t| t.0.iter().any(|v| rim(*v))) { t.iter().for_each(|v| stay[to(*v)] = true) }
+            made = less(&stay);
+        }
+        if !small { self.turned(&mut made) }
+        made
+    }
+
+    /// Splinters are what is left where points of one line went: the edge along each is turned across the two triangles it parts.
+    fn turned(&self, tris: &mut [([u32; 3], bool)]) {
+        let p = |v: u32| self.at[v as usize];
+        let face = |t: [u32; 3]| cross(sub(p(t[1]), p(t[0])), sub(p(t[2]), p(t[0])));
+        let thin = |t: [u32; 3]| { let l = (0..3).map(|k| len(sub(p(t[k]), p(t[(k + 1) % 3])))).fold(0f32, f32::max); l * l / len(face(t)).max(1e-12) };
+        for _ in 0..4 {
+            let mut at: HashMap<(u32, u32), usize> = HashMap::new();
+            for (i, (t, _)) in tris.iter().enumerate() { for k in 0..3 { at.insert((t[k], t[(k + 1) % 3]), i); } }
+            let mut done = vec![false; tris.len()];
+            let mut any = false;
+            for i in 0..tris.len() {
+                let (t, wet) = tris[i];
+                let was = thin(t);
+                if done[i] || was < 16. { continue }
+                let long = |k: usize| len(sub(p(t[k]), p(t[(k + 1) % 3])));
+                let k = (0..3).max_by(|a, b| long(*a).total_cmp(&long(*b))).unwrap_or(0);
+                let (a, b, c) = (t[k], t[(k + 1) % 3], t[(k + 2) % 3]);
+                let Some(j) = at.get(&(b, a)).copied().filter(|j| !done[*j] && *j != i && tris[*j].1 == wet) else { continue };
+                let Some(d) = tris[j].0.into_iter().find(|v| *v != a && *v != b) else { continue };
+                if at.contains_key(&(c, d)) || at.contains_key(&(d, c)) { continue }
+                let (x, y) = ([c, a, d], [d, b, c]);
+                let way = add(face(t), face(tris[j].0));
+                if dot(face(x), way) <= 0. || dot(face(y), way) <= 0. || thin(x).max(thin(y)) >= was.max(thin(tris[j].0)) { continue }
+                (tris[i].0, tris[j].0) = (x, y);
+                (done[i], done[j], any) = (true, true, true);
+            }
+            if !any { break }
+        }
     }
 
     /// The rims of the upper and the lower lid, from the inner corner.
     pub fn lids(&self) -> [Vec<V3>; 2] {
-        let b = base();
+        let b = self.base;
+        if let Some(c) = &b.chains { return [0, 1].map(|k| b.nets.chain(&c.lid[k]).iter().map(|v| self.at[*v as usize]).collect()) }
         [row(b, "Eb", 0..9), row(b, "Eb", [0].into_iter().chain((8..16).rev()))].map(|r| b.nets.chain(&r).iter().map(|v| self.at[*v as usize]).collect())
     }
 
     /// Where the lids meet beside the nose.
     pub fn corner(&self) -> V3 {
-        self.at[base().point("Ea0")]
+        self.at[self.base.chains.as_ref().map_or_else(|| self.base.point("Ea0"), |c| c.lid[0][0] as usize)]
     }
 
     /// How far each point moves in a shape, whole, on the left side.
     pub fn feels(&self, name: &str) -> Vec<V3> {
-        let b = base();
-        let by = b.nets.smooth(&b.nets.through(&feel(b, &self.head, name), 6));
+        let b = self.base;
+        let by = b.nets.smooth(&b.nets.through(&felt(&self.head, b, name), 6));
         by.into_iter().map(|d| mul(d, self.cm)).collect()
     }
 }
@@ -433,7 +617,7 @@ pub struct Near<'a> {
 
 impl<'a> Near<'a> {
     pub fn new(cast: &'a Cast, names: &[String]) -> Near<'a> {
-        let tris: Vec<[u32; 3]> = base().nets.tris(&cast.at, &|_| 1).into_iter().filter(|(t, _)| t.iter().all(|v| cast.is[*v as usize][2] < 0.02)).map(|t| t.0).collect();
+        let tris: Vec<[u32; 3]> = cast.base.nets.tris(&cast.at, &|_| 1).into_iter().filter(|(t, _)| t.iter().all(|v| cast.is[*v as usize][2] < 0.02)).map(|t| t.0).collect();
         let mut ways: Vec<&str> = names.iter().map(|n| whole(n)).collect();
         ways.sort_unstable();
         ways.dedup();

@@ -102,9 +102,15 @@ pub fn brow_at(t: f32, masc: f32) -> V3 {
     lerp(her, his, masc.clamp(0., 1.))
 }
 
-/// Half as wide as the brow is there: blunt at the nose, thin at its end.
+/// Half as wide as the brow is there: narrow at the nose, full a third along it, thin at its end.
 pub fn brow_wide(t: f32, masc: f32) -> f32 {
-    (0.17 + 0.16 * ease(t / 0.22)) * (1. - (0.60 - 0.16 * masc) * ease((t - 0.50) / 0.55)) * (0.94 + 0.44 * masc)
+    (0.13 + 0.19 * ease(t / 0.28)) * (1. - (0.72 - 0.08 * masc) * ease((t - 0.36) / 0.60)) * (0.92 + 0.40 * masc)
+}
+
+/// How full somebody's brows are beside another's of their kind, 1 being usual.
+pub fn brow_full(h: &super::build::HumanRecipe) -> f32 {
+    let die = share(hash(11, 9, 53, h.own())) * 2. - 1.;
+    (if h.own() == 0 { 1. } else { 1. + 0.32 * die }) * (1. - 0.30 * h.old().min(1.))
 }
 
 /// Whose brows somebody has, 0 a woman's thin arch and 1 a man's: people differ in it by a good deal within either.
@@ -119,7 +125,7 @@ pub fn brow(q: V3, masc: f32) -> f32 {
     if q[1] > -5. || q[2] < 0.4 || q[2] > 4. { return 0. }
     let (off, at) = off_brow(q, masc);
     // Closest along its middle, thinning out to its edges and more so at the nose: no edge is drawn.
-    ease((1.25 - off / brow_wide(at, masc)) / 0.85) * (0.55 + 0.45 * ease(at / 0.16))
+    ease((1.25 - off / brow_wide(at, masc)) / 0.85) * (0.14 + 0.86 * ease(at / 0.30)) * (1. - 0.45 * ease((at - 0.72) / 0.28))
 }
 
 /// How far a place is from the brow's line, and where along it that is.
@@ -162,11 +168,11 @@ pub fn beard(q: V3, lip: f32, ear: f32) -> f32 {
     const TOP: [(f32, f32); 8] = [(0., -5.15), (1.2, -5.1), (2.1, -5.3), (3.2, -5.7), (4.3, -4.7), (5.3, -3.2), (6.2, -1.2), (6.8, 0.6)];
     let k = TOP.windows(2).find(|w| x < w[1].0).unwrap_or(&TOP[6..]);
     let top = k[0].1 + (k[1].1 - k[0].1) * ((x - k[0].0) / (k[1].0 - k[0].0)).clamp(0., 1.);
-    let low = -14.3 + (q[1] + 6.).max(0.) * 0.42;
+    let low = -15.4 + (q[1] + 6.).max(0.) * 0.42;
     let up = ease((top - q[2]) / 1.9 + 0.10);
     // Bare beside the tuft under the lower lip, thin beside the mouth's corners.
     let bare = |at: V3, r: f32, much: f32| 1. - much * ease(1.2 - len(sub([x, q[1], q[2]], at)) / r);
-    up * ease((q[2] - low) / 2.8) * ease((-0.4 - q[1]) / 0.9) * ease((lip - 1.12) / 0.3) * (1. - ease(ear / 0.2)) * bare([1.15, -9.6, -8.6], 0.8, 0.75) * bare([3.4, -8.8, -7.3], 0.7, 0.5) * bare([0., -10., -5.6], 0.3, 0.5)
+    up * ease((q[2] - low) / 3.4) * ease((-0.4 - q[1]) / 0.9) * ease((lip - 1.12) / 0.3) * (1. - ease(ear / 0.2)) * bare([1.15, -9.6, -8.6], 0.8, 0.75) * bare([3.4, -8.8, -7.3], 0.7, 0.5) * bare([0., -10., -5.6], 0.3, 0.5)
 }
 
 /// Which way a hair at a place lies, about: to be laid flat on the skin there.

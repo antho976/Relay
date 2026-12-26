@@ -229,6 +229,11 @@ impl<'a> Joints<'a> {
         Ok(Joints { f, pelvis, n: ease.len(), gives, lead, rest_moves, rest, size, driven: &f.driven, head: find("head"), ease, hands, need, flesh })
     }
 
+    /// Which of the numbers bend a finger.
+    pub fn fingers(&self) -> Vec<usize> {
+        self.gives.iter().filter(|g| self.hands.iter().any(|h| h.fingers.contains(&g.joint))).flat_map(|g| g.from..g.from + g.axes.len()).collect()
+    }
+
     /// The pose `x` makes of `from`.
     pub fn pose(&self, from: &[Trs], x: &[f32]) -> Vec<Trs> {
         let mut p = from.to_vec();

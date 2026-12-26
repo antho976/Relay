@@ -3,7 +3,7 @@
 
 use super::math::{axis, inv, norm, qmul, turn, Trs};
 use super::{globals, Clip, Figure};
-use relay_mesh::math::{add, len, sub, V3};
+use relay_mesh::math::{add, len, mul, sub, V3};
 
 /// The points of a foot that may touch the floor, from its ankle at rest, in the model's axes.
 pub struct Sole {
@@ -82,6 +82,14 @@ impl Sole {
             }
         }
         best
+    }
+
+    /// Where it stands once its heel is up, from the ankle: the middle of what of its toes is on the floor then.
+    pub fn stands(&self) -> V3 {
+        let on: Vec<V3> = self.points.iter().filter(|p| p.1).map(|p| p.0).collect();
+        let (low, k) = (on.iter().map(|p| p[2]).fold(f32::MAX, f32::min), len(self.toe) / 0.14);
+        let on: Vec<V3> = on.into_iter().filter(|p| p[2] < low + 0.0015 * k).collect();
+        if on.is_empty() { self.toe } else { mul(on.iter().fold([0.; 3], |a, p| add(a, *p)), 1. / on.len() as f32) }
     }
 
     pub fn pitch(&self) -> f32 { self.pitch }

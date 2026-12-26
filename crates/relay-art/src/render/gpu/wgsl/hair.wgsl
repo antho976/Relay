@@ -85,11 +85,19 @@ fn ease(x: f32) -> f32 { let t = clamp(x, 0., 1.); return t * t * (3. - 2. * t);
 
 /// A strand's colour a share of the way from root to tip, and the light it gives itself (groom, `Look::at`).
 fn look_at(strand: u32, u: f32) -> Shade {
-    let own = hair_at(1u) + strand * 2u;
+    let own = hair_at(1u) + strand * 3u;
     let marks = heap[own];
     let k = kind_of(strand);
     let has_ = heap[k + 3u];
     var c = f3(k);
+    // One of its own colour: the root of each part, in ten bits.
+    let tone = heap[own + 2u];
+    if tone != NONE { let t = vec3f(vec3u(tone, tone >> 10u, tone >> 20u) & vec3u(1023u)) / 1023.; c = t * t; }
+    let banded = f(k + 26u);
+    if banded > 0. {
+        let b = mix(1., mix(1.28, 1., ease((u - 0.10) / 0.40)) * mix(1., 0.52, ease((u - 0.58) / 0.30)), banded);
+        c = mix(c * b, vec3f(1.1, 1., 0.88) * lum(c) * b, 0.35 * banded * (1. - ease(u / 0.4)));
+    }
     if (has_ & 1u) != 0u { c = mix(f3(k + 4u), c, ease((u - 0.04) / 0.42)); }
     if (has_ & 2u) != 0u { c = mix(c, f3(k + 8u), ease((u - 0.30) / 0.62)); }
     let streak = (marks & 0x10000u) != 0u;
@@ -100,7 +108,7 @@ fn look_at(strand: u32, u: f32) -> Shade {
     return Shade(clamp(c * (f(own + 1u) * f(k + 7u)), vec3f(0.003), vec3f(0.95)), glow);
 }
 
-fn kind_of(strand: u32) -> u32 { return hair_at(2u) + (heap[hair_at(1u) + strand * 2u] & 0xffffu) * KIND; }
+fn kind_of(strand: u32) -> u32 { return hair_at(2u) + (heap[hair_at(1u) + strand * 3u] & 0xffffu) * KIND; }
 
 /// How much of a colour's strength one hair has of what a head of them is to have.
 const STAIN = 0.84;
@@ -305,12 +313,12 @@ fn lobes(cos_o: f32, sin_o: f32) -> Lobes {
     return Lobes(array<vec3f, 4>(vec3f(off), a1, a2, a2 * f_ * go / max(1. - go * f_, vec3f(1e-4))), asin(clamp(hs.h, -1., 1.)), asin(sin_gt));
 }
 
-/// The slant light comes out at for each part, by its scales: they stand off by two degrees, toward the tip.
+/// The slant light comes out at for each part, by its scales: they stand off by three degrees, toward the tip.
 fn slanted(p: u32, sin_o: f32, cos_o: f32) -> vec2f {
     var q = vec2f(sin_o, cos_o);
-    if p == 0u { q = vec2f(sin_o * 0.9975641 - cos_o * 0.06975647, cos_o * 0.9975641 + sin_o * 0.06975647); }
-    if p == 1u { q = vec2f(sin_o * 0.99939083 + cos_o * 0.034899497, cos_o * 0.99939083 - sin_o * 0.034899497); }
-    if p == 2u { q = vec2f(sin_o * 0.99026807 + cos_o * 0.13917310, cos_o * 0.99026807 - sin_o * 0.13917310); }
+    if p == 0u { q = vec2f(sin_o * 0.9945219 - cos_o * 0.10452846, cos_o * 0.9945219 + sin_o * 0.10452846); }
+    if p == 1u { q = vec2f(sin_o * 0.99862953 + cos_o * 0.05233596, cos_o * 0.99862953 - sin_o * 0.05233596); }
+    if p == 2u { q = vec2f(sin_o * 0.9781476 + cos_o * 0.20791169, cos_o * 0.9781476 - sin_o * 0.20791169); }
     return vec2f(q.x, abs(q.y));
 }
 
@@ -334,6 +342,14 @@ fn lobes_from(i: vec3f, more: f32) -> vec3f {
     return sum;
 }
 
+/// The scales' three degrees as an angle, and what light through others is reckoned by: hair.rs has the same.
+const HAIR_SCALES = 0.05235988;
+const HAIR_ROUND = 1.3;
+const HAIR_LEAN = 0.65;
+const HAIR_LOST = 0.045;
+const HAIR_BACK = 0.9;
+fn met_of(x: f32) -> f32 { return select(x / max(1. - exp(-x), 1e-6), 1., x < 1e-3); }
+
 /// What of the light from a way it sends to the eye, `n` other hairs before it on that way; `u` for what is left to luck.
 fn strand_answer(way: vec3f, n: f32, u: f32) -> vec3f {
     let i = vec3f(dot(way, hs.a), dot(way, hs.b), dot(way, hs.c));
@@ -341,26 +357,37 @@ fn strand_answer(way: vec3f, n: f32, u: f32) -> vec3f {
     let clear = exp(-n);
     var sum = vec3f(0.);
     if clear > 1e-3 { sum = lobes_from(i, 0.) * clear; }
-    // Each hair on its way sent on a part of the rest, a little aslant, from all over the half it came from.
+    // Each hair on its way sent on a part of the rest.
     let slant_ = sin((asin(clamp(i.x, -1., 1.)) - asin(clamp(hs.v.x, -1., 1.))) / 2.);
     let s0 = spread_at(hs.kind, hs.dark.x, slant_);
     let s1 = spread_at(hs.kind, hs.dark.y, slant_);
     let s2 = spread_at(hs.kind, hs.dark.z, slant_);
     let on_ = vec3f(s0.x, s1.x, s2.x);
+    let cos_i = sqrt(max(1. - i.x * i.x, 0.));
     // How many it met is luck: the mean over it, less what met none.
-    let scattered = max(exp(-n * (1. - on_)) - clear, vec3f(0.));
+    let scattered = max(exp(-n * (1. - on_) - HAIR_LOST * n * n / (n + 6.)) - clear, vec3f(0.));
     if most(scattered) > 1e-4 {
-        let turn = (u - 0.5) * PI;
-        let j = vec3f(i.x, i.y * cos(turn) - i.z * sin(turn), i.y * sin(turn) + i.z * cos(turn));
-        sum += scattered * lobes_from(j, min(n * s1.z, 2.)) * 1.15;
+        // Nearly straight on through each, or thrown anywhere by one of them (hair.rs, `answer`).
+        let many = met_of(n * s1.x);
+        let thrown = many * s1.z;
+        let some = 1. - exp(-thrown);
+        var wide = many * f(hs.kind + 21u);
+        var round_ = min(HAIR_ROUND * sqrt(many), PI);
+        var x = (u - some) / max(1. - some, 1e-6);
+        if u < some { wide += met_of(thrown) * s1.w; round_ = PI; x = u / some; }
+        let turn = (x - 0.5) * round_;
+        let lean = asin(clamp(i.x, -1., 1.)) + many * HAIR_SCALES * HAIR_LEAN;
+        let less = max(cos(lean), 0.) / max(cos_i, 1e-3);
+        let j = vec3f(sin(lean), (i.y * cos(turn) - i.z * sin(turn)) * less, (i.y * sin(turn) + i.z * cos(turn)) * less);
+        sum += scattered * lobes_from(j, min(wide, 2.)) * 1.1;
     }
     // And what goes from hair to hair until it finds the way out, by then from everywhere.
-    let cos_i = sqrt(max(1. - i.x * i.x, 0.));
     let all_ = min(on_ + vec3f(s0.y, s1.y, s2.y), vec3f(0.995));
     let deep = min(sqrt(2. * (1. - all_)) * n, vec3f(30.));
     let there = 1. / (cosh(deep) + 0.155 * n * select(vec3f(1.), sinh(deep) / max(deep, vec3f(1e-9)), deep > vec3f(1e-3)));
     let again = 1. / (1. - all_ * (1. - hs.open)) - 1.;
-    return sum + there * pow(all_, vec3f(2.6)) * again * (0.39 * cos_i / (PI * PI));
+    let back = 1. + HAIR_BACK * (i.y * hs.v.y + i.z * hs.v.z) / max(cos_i * sqrt(max(1. - hs.v.x * hs.v.x, 0.)), 1e-4);
+    return sum + there * all_ * all_ * all_ * again * (0.34 * back * cos_i / (PI * PI));
 }
 
 struct Onward { way: vec3f, keep: vec3f }

@@ -106,7 +106,16 @@ impl<'a> Doll<'a> {
             let Some(a) = arms[k] else { return 0. };
             let top = rest[a[0]].t;
             let long = far(a[0], a[1]) + far(a[1], a[2]);
-            let wide = f.skin.iter().zip(f.mesh.positions.iter()).filter(|(h, p)| !super::super::motion::under(f, h[0].0 as usize, a[0]) && (p[2] - top[2] + long * 0.95).abs() < long * 0.22 && p[0] * SIGN[k] > 0.).map(|(_, p)| p[0].abs()).fold(0f32, f32::max);
+            // Along the edges and not at the corners alone: what is made of few triangles is as wide as the same of many.
+            let own = |v: u32| !super::super::motion::under(f, f.skin[v as usize][0].0 as usize, a[0]);
+            let (low, high) = (top[2] - long * 1.17, top[2] - long * 0.73);
+            let wide = f.mesh.tris().flat_map(|t| [[t[0], t[1]], [t[1], t[2]], [t[2], t[0]]]).filter(|e| own(e[0]) && own(e[1])).filter_map(|e| {
+                let [p, q] = e.map(|v| f.mesh.positions[v as usize]);
+                let (p, q) = if p[2] <= q[2] { (p, q) } else { (q, p) };
+                if q[2] < low || p[2] > high { return None }
+                let at = |z: f32| if q[2] - p[2] < 1e-7 { q[0] } else { p[0] + (q[0] - p[0]) * ((z - p[2]) / (q[2] - p[2])).clamp(0., 1.) };
+                Some((at(low.max(p[2])) * SIGN[k]).max(at(high.min(q[2])) * SIGN[k]))
+            }).fold(0f32, f32::max);
             let out = wide + 0.035 * size - top[0].abs();
             // Out by so much and a little ahead, as an arm at -80 hangs.
             (out / (long * 0.174)).clamp(-0.4, 3.).atan().to_degrees().max(12.)
