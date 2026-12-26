@@ -228,12 +228,15 @@ pub fn add(f: &mut Figure, r: &TwistRecipe) -> Result<(), String> {
     let table: Vec<(usize, Vec<(bool, bool)>)> = halves.iter().map(|(j, h)| (*h, (0..f.joints.len()).map(|k| (under(*j, k), above(*j, k))).collect())).collect();
     // The same joint of the other side, hung on the same bone: a hip's.
     let rival: Vec<Option<usize>> = halves.iter().map(|(j, _)| halves.iter().position(|(o, _)| o != j && own[*o].parent == own[*j].parent)).collect();
-    let skin = f.skin.par_iter().zip(f.mesh.positions.par_iter()).zip(&stiff).map(|((h, p), stiff)| {
+    // Cloth keeps every share it is given, as what swings does; skin hangs on four.
+    let mut cloth = vec![false; f.skin.len()];
+    if let Some(w) = f.mesh.u32s("worn") { for t in (0..f.mesh.faces()).filter(|t| w[*t] > 0) { f.mesh.face_verts(t).iter().for_each(|v| cloth[*v as usize] = true) } }
+    let skin = f.skin.par_iter().zip(f.mesh.positions.par_iter()).zip(&stiff).zip(&cloth).map(|(((h, p), stiff), cloth)| {
         if *stiff {
             return *h;
         }
         let mut w: Vec<(u16, f32)> = h.iter().copied().filter(|x| x.1 > 0.).collect();
-        let most = w.len().max(4);
+        let most = if *cloth { super::HANGS } else { w.len().max(4) };
         for s in &shared {
             let Some(i) = w.iter().position(|x| x.0 as usize == s.bone) else { continue };
             let all = w.swap_remove(i).1;
@@ -259,11 +262,11 @@ pub fn add(f: &mut Figure, r: &TwistRecipe) -> Result<(), String> {
             }
             w.push((*half as u16, 2. * m));
         }
-        // At the fork it is split into six: a thigh's two go to the one by the hip there, the more the more of the other leg there is. Cut
+        // At the fork skin is split into six: a thigh's two go to the one by the hip there, the more the more of the other leg there is. Cut
         // to four, points beside each other would lose other ones of them, and it tears.
         let has = |w: &[(u16, f32)], j: usize| w.iter().find(|x| x.0 as usize == j).map_or(0., |x| x.1);
         let fork = halves.iter().zip(&rival).filter_map(|((_, h), o)| o.map(|o| has(&w, *h).min(has(&w, halves[o].1)))).fold(0f32, f32::max);
-        if fork > 0. {
+        if fork > 0. && !cloth {
             let part = (fork / 0.04).min(1.);
             for s in shared.iter().filter(|s| halves.iter().zip(&rival).any(|((j, _), o)| *j == s.bone && o.is_some())) {
                 let own: Vec<usize> = s.nodes.iter().filter_map(|n| w.iter().position(|x| x.0 as usize == n.1)).collect();

@@ -753,9 +753,43 @@ fn thinned(m: &Mesh, tris: usize, error: f32, loose: bool, poses: &[Vec<V3>]) ->
     if kept.is_empty() {
         return Err("nothing is left after taking triangles away".into());
     }
+    let kept = if poses.is_empty() { kept } else { unsplintered(kept, &at) };
     let mut o = pick(&t, &from, &kept);
     if loose { on_one_piece(&t, &from, &index, &kept, &mut o) }
     Ok(o)
+}
+
+/// Three points nearly on one line lie flat as it stands, and as it folds the middle one goes off the line: a splinter two millimetres wide
+/// is drawn out to thirty, its picture with it. Such a one and the triangle on its long side are parted the other way, from the middle one.
+fn unsplintered(mut kept: Vec<u32>, at: &[V3]) -> Vec<u32> {
+    /// How wide for its longest side one is that is no splinter.
+    const THIN: f32 = 0.14;
+    let p = |i: u32| at[i as usize];
+    let way = |t: [u32; 3]| cross(sub(p(t[1]), p(t[0])), sub(p(t[2]), p(t[0])));
+    let wide = |t: [u32; 3]| { let long = (0..3).map(|k| len(sub(p(t[(k + 1) % 3]), p(t[k])))).fold(1e-9, f32::max); len(way(t)) / (long * long) };
+    for _ in 0..4 {
+        let tris = kept.as_chunks_mut::<3>().0;
+        // Which triangle has each side, the way it goes round it.
+        let on: HashMap<[u32; 2], u32> = tris.iter().enumerate().flat_map(|(i, t)| (0..3).map(|k| ([t[k], t[(k + 1) % 3]], i as u32)).collect::<Vec<_>>()).collect();
+        let mut done = vec![false; tris.len()];
+        let mut any = false;
+        for i in 0..tris.len() {
+            let t = tris[i];
+            if done[i] || wide(t) >= THIN { continue }
+            let k = (0..3).max_by(|a, b| len(sub(p(t[(a + 1) % 3]), p(t[*a]))).total_cmp(&len(sub(p(t[(b + 1) % 3]), p(t[*b]))))).unwrap_or(0);
+            let (a, b, m) = (t[k], t[(k + 1) % 3], t[(k + 2) % 3]);
+            let Some(j) = on.get(&[b, a]).map(|j| *j as usize).filter(|j| *j != i && !done[*j]) else { continue };
+            let u = tris[j];
+            let Some(o) = u.into_iter().find(|x| *x != a && *x != b).filter(|o| *o != m && !on.contains_key(&[m, *o]) && !on.contains_key(&[*o, m])) else { continue };
+            let new = [[a, o, m], [o, b, m]];
+            let n = way(u);
+            if new.iter().any(|x| dot(way(*x), n) <= 0.5 * len(way(*x)) * len(n)) || wide(new[0]).min(wide(new[1])) <= wide(t).min(wide(u)) * 1.2 { continue }
+            (tris[i], tris[j]) = (new[0], new[1]);
+            (done[i], done[j], any) = (true, true, true);
+        }
+        if !any { break }
+    }
+    kept
 }
 
 /// Where a seam went, a triangle may have a corner on each of two pieces of the picture, and all that lies between them there is
