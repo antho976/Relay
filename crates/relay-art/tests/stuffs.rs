@@ -35,6 +35,10 @@ fn a_little_rust_is_a_breath_in_the_corners() {
     let open = |much: f64| rusty(&plate(&format!("tex.like('steel', wear=.25, rust={much})")));
     let (few, much) = (open(0.02), open(0.5));
     assert!(few < 0.002 && much > 0.05, "{few} of an open plate is rust at .02, {much} at .5");
+    // A knight's plate, worn and a little dirty, has a stain round its pits and no rust; one that nobody looked after has.
+    let round = |look: &str| { let of = |r: &str| rusty(&plate(&format!("tex.like('steel', {look}{r})"))); of("") - of(", rust=0") };
+    let (worn, left) = (round("wear=.45, dirt=.4"), round("wear=1, dirt=1, age=.6"));
+    assert!(worn < 0.002 && left > 0.02, "{worn} of a worn plate is rust round its pits, {left} of a neglected one");
     // Where water stays there is some of it.
     let step = built("a = Asset('SM_T')\na.box((.3, .3, .02), mat='A', bev=0)\na.box((.12, .12, .05), at=(0, 0, .03), mat='A', bev=0)\na.texture(mats={'A': tex.like('steel', wear=.25, rust=.02)}, size=512, grain=False).done()");
     assert!(rusty(&step) > few && rusty(&step) < 0.03, "{} of a plate with a corner", rusty(&step));

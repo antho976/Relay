@@ -77,11 +77,13 @@ pub(super) fn metal(o: &Of, m: &Kept) -> Vec<Layer> {
         // Brass and gold have none.
         if bleeds > 0. && !fine && (c[0] - c[2]).abs() < 0.12 {
             let round = (o.cloud(0.05, 0.72, 0.3, 15) + low() * 0.25 + (o.cloud(0.006, 0.72, 0.2, 68) + Field::Num(-0.5)) * 0.22).step(0.70 - 0.16 * age, 0.88 - 0.16 * age);
+            // Steel that is polished, as worn and dirty as it is with nothing said, has the stain and no more: rust with a body is on what nobody looked after.
+            let body = ((bleeds - 0.35) * 20.).clamp(0., 1.);
             // The stain is a breath on the metal; only close round the swarm has it a body, and that is no metal at all: half of each would be copper.
             v.push(Layer { color: one([0.50, 0.32, 0.20]), mask: Some(round.clone().step(0., 0.7) * (0.80 * bleeds)), multiply: true, ..Default::default() });
             // Dark before it is dull: steel's own colour with no metal in it is a pale line round every spot.
-            v.push(Layer { color: one(h("#2e1b13")), mask: Some(round.clone().step(0.99 - 0.54 * bleeds, 1.04 - 0.54 * bleeds) * (bleeds * 4.).min(1.)), ..Default::default() });
-            v.push(Layer { color: Some(Paint::Ramp(o.cloud(0.0045, 0.74, 0., 69), vec![h("#22140f"), h("#3b2218"), h("#573321")])), rough: Some(Field::Num(0.86)), metal: Some(Field::Num(0.)), mask: Some(round.step(1.04 - 0.54 * bleeds, 1.12 - 0.54 * bleeds) * (bleeds * 4.).min(1.)), ..Default::default() });
+            v.push(Layer { color: one(h("#2e1b13")), mask: Some(round.clone().step(0.99 - 0.54 * bleeds, 1.04 - 0.54 * bleeds) * body), ..Default::default() });
+            v.push(Layer { color: Some(Paint::Ramp(o.cloud(0.0045, 0.74, 0., 69), vec![h("#22140f"), h("#3b2218"), h("#573321")])), rough: Some(Field::Num(0.86)), metal: Some(Field::Num(0.)), mask: Some(round.step(1.04 - 0.54 * bleeds, 1.12 - 0.54 * bleeds) * body), ..Default::default() });
         }
         v.push(Layer { color: one([0.030, 0.021, 0.016]), mask: Some(swarm.clone() * spots.clone().step(0.54, 0.70) * 0.85), multiply: true, ..Default::default() });
         v.push(Layer { color: one(h("#2c201a")), rough: Some(Field::Num(0.88)), metal: Some(Field::Num(0.)), height: Some(Field::Num(-4e-5)), mask: Some(swarm.step(0.5, 0.8) * spots.step(0.62, 0.76)), ..Default::default() });
