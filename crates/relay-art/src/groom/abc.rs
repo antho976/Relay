@@ -16,9 +16,9 @@ const DATA: u64 = 1 << 63;
 /// How many strands of a groom go into a game: of a head some fifty thousand, and thicker so that they cover as much.
 fn most(g: &Groom) -> usize {
     match g.kind.as_str() {
-        "fur" | "mane" => 160_000,
+        "fur" | "mane" => 200_000,
         "brows" | "lashes" => usize::MAX,
-        "beard" | "moustache" | "goatee" | "stubble" => 18_000,
+        "beard" | "moustache" | "goatee" | "stubble" => 27_000,
         _ => 50_000,
     }
 }
@@ -30,7 +30,7 @@ const OFF: (f32, f32, f32) = (0.0022, 0.0001, 0.0007);
 /// How much darker a hair is made for lying alone on a skin, where the engine reckons it among others as pale as itself: brows
 /// and lashes wholly so (`render/hair.rs` does the same by `thin`), a beard half.
 fn alone(g: &Groom) -> f32 {
-    match g.kind.as_str() { "brows" | "lashes" => 1.67, "beard" | "moustache" | "goatee" | "stubble" => 1.3, _ => 1. }
+    match g.kind.as_str() { "brows" | "lashes" => 2.25, "beard" | "moustache" | "goatee" | "stubble" => 1.3, _ => 1. }
 }
 
 /// How open a strand lies where it is most so: hairs a square millimetre over it, on the way out from the middle of them all.
@@ -133,11 +133,22 @@ fn smooth(line: &[V3]) -> Vec<V3> {
     line
 }
 
+/// Of a coat's strands the share a game has, by how long each is, in the coat's centimetres: there are the skin's own layers under
+/// them, so where it is long a few tufts of thick ones do, and where it is short, on a face, nearly all are there and as fine as they are.
+fn thinned(g: &Groom, i: usize) -> f32 {
+    let r = &g.roots[i];
+    let long = g.tie[r.by[0] as usize][2] / g.cm;
+    super::mix(1., 0.32, ease((long - 1.3) / 3.2)) * super::mix(1., 0.75, ease(2. * r.wide - 1.))
+}
+
 fn bunch(g: &Groom) -> Bunch {
     let (all, want) = (g.roots.len(), g.roots.len().min(most(g)));
-    let picked: Vec<u32> = (0..want).map(|k| (k as u64 * all as u64 / want.max(1) as u64) as u32).collect();
+    let coat = super::pelt::is_for(g);
+    let shares: Vec<f32> = if coat { (0..all).map(|i| thinned(g, i)).collect() } else { Vec::new() };
+    let less = (want as f32 / shares.iter().sum::<f32>().max(1.)).min(1.);
+    let picked: Vec<u32> = if coat { (0..all as u32).filter(|i| super::luck(g.seed, *i, 171) < shares[*i as usize] * less).collect() } else { (0..want).map(|k| (k as u64 * all as u64 / want.max(1) as u64) as u32).collect() };
     let mut s = g.some(&g.posed(None, g.points()), &picked);
-    let more = all as f32 / want.max(1) as f32;
+    let more = if coat { 1. } else { all as f32 / want.max(1) as f32 };
     let head = g.style.is_scalp() && g.style.long > 12. && s.n > 4;
     // Two of three that nobody sees go, and the third is as much wider.
     let under = if head { deep(&s.at, &s.wide, s.n) } else { vec![false; s.which.len()] };
@@ -150,6 +161,7 @@ fn bunch(g: &Groom) -> Bunch {
     let (look, dark): (&Look, f32) = (&g.look, alone(g));
     let made: Vec<_> = s.at.par_chunks(s.n).zip(&s.wide).zip(&s.which).zip(&under).map(|(((line, w), i), under)| {
         let (more, slack) = if *under { (more * 1.9, 3.) } else { (more, 1.) };
+        let more = if coat { (shares[*i as usize] * less).powf(-0.5) } else { more };
         let line = &smooth(line);
         let long: f32 = line.windows(2).map(|p| relay_mesh::math::len(relay_mesh::math::sub(p[1], p[0]))).sum();
         // Hair that falls to the shoulders and past is seen from where all of it is in the picture.

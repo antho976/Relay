@@ -69,14 +69,14 @@ fn leg(m: &mut Make, joints: &[[f32; 3]], rings: &[[f32; 5]], first: f32, melt: 
 }
 
 /// How far apart its toes are, in widths of the paw, so far along from their knuckles (0) to their ends (1).
-pub fn apart(on: f32, furred: bool) -> f32 { if furred { 0.45 + 0.08 * on.clamp(0., 1.) } else { 0.44 + 0.19 * on.clamp(0., 1.) } }
+pub fn apart(on: f32, furred: bool) -> f32 { if furred { 0.45 + 0.04 * on.clamp(0., 1.) } else { 0.44 + 0.19 * on.clamp(0., 1.) } }
 
 /// Toes in a fan before the knuckle, their pads and the large pad behind them. `claws`: where each claw starts.
 /// `furred`: hair and skin hold the toes together, and only their ends stand apart; else they are fingers.
 fn paw(m: &mut Make, knuckle: V3, tip: V3, wide: f32, toe: f32, [fore, furred]: [bool; 2], claws: &mut Vec<Claw>) {
     let long = (knuckle[1] - tip[1]).max(0.01);
-    let (ahead, half, melt) = if furred { (-0.38, 0.60, [0.85, 0.20]) } else { (-0.22, 0.46, [0.40, 0.22]) };
-    m.egg(add(knuckle, [0., ahead * long, -knuckle[2] * 0.28]), [wide * if furred { 0.80 } else { 0.84 }, long * half, knuckle[2] * if furred { 0.76 } else { 0.64 }], [0.; 3], toe * if furred { 0.6 } else { 0.8 }, true);
+    let (ahead, half, melt) = if furred { (-0.24, 0.44, [0.42, 0.13]) } else { (-0.22, 0.46, [0.40, 0.22]) };
+    m.egg(add(knuckle, [0., ahead * long, -knuckle[2] * 0.28]), [wide * if furred { 0.74 } else { 0.84 }, long * half, knuckle[2] * if furred { 0.70 } else { 0.64 }], [0.; 3], toe * if furred { 0.6 } else { 0.8 }, true);
     for (k, x) in [-1.5f32, -0.5, 0.5, 1.5].into_iter().enumerate() {
         let inner = x.abs() < 1.;
         let far = if inner { 1. } else if furred { 0.77 } else { 0.76 };
@@ -84,7 +84,7 @@ fn paw(m: &mut Make, knuckle: V3, tip: V3, wide: f32, toe: f32, [fore, furred]: 
         let from = add(knuckle, [x * wide * apart(0., furred), -0.05 * long, -0.12 * knuckle[2]]);
         let to = [knuckle[0] + (tip[0] - knuckle[0]) + x * wide * apart(1., furred), knuckle[1] - long * far, r * 1.02];
         // Up over the toe's middle joint, then down to its end.
-        let bend = [(from[0] + to[0]) / 2., from[1] + (to[1] - from[1]) * if furred { 0.62 } else { 0.52 }, r * 1.02 + (knuckle[2] - r) * if furred { 0.98 } else { 0.74 }];
+        let bend = [(from[0] + to[0]) / 2., from[1] + (to[1] - from[1]) * if furred { 0.56 } else { 0.52 }, r * 1.02 + (knuckle[2] - r) * if furred { 0.72 } else { 0.74 }];
         m.bar(from, bend, r * 0.92, r * 0.98, toe * melt[0], true);
         m.bar(bend, to, r * 0.98, r * if furred { 1.04 } else { 1.02 }, toe * melt[1], true);
         // Its pad.

@@ -47,7 +47,7 @@ impl Coat {
             return Style { long: 24., points: 22, clump: [0.40, 0.62], from: 0.12, loose: 0.55, wave: [0.25, 11.], untidy: 0.8, frizz: 0.10, fly: 0.05, stray: 0.9, layers: 0.45, strands: if s.strands > 0 { s.strands } else { 60_000 }, wide: s.wide.max(56.), locks: [340, 8], ..s };
         }
         // As many on a bear as on a wolf, so thicker: they are to cover it.
-        Style { long: 2.6, points: 9, clump: [0.34, 0.62], from: 0.24, loose: 0.24, frizz: 0.04, fly: 0.06, stray: 0.42, layers: 0.50, strands: if s.strands > 0 { s.strands } else { 360_000 }, wide: s.wide * 1.55 * (self.hide.size / 0.8).clamp(0.6, 1.8), locks: [7000, 5], ..s }
+        Style { long: 2.6, points: 9, clump: [0.16, 0.50], from: 0.26, spike: 0.40, loose: 0.24, frizz: 0.05, fly: 0.05, stray: 0.26, layers: 0.50, strands: if s.strands > 0 { s.strands } else { 360_000 }, wide: s.wide * 1.55 * (self.hide.size / 0.8).clamp(0.6, 1.8), locks: [7000, 5], ..s }
     }
 
     /// How much grows at a place, 0 to 1: nothing on the nose, the lips, the rims of the eyes and the soles.
@@ -56,8 +56,16 @@ impl Coat {
         let bare = self.hide.bare(p);
         // Short hair stands closer, to cover what is under it; and a ruff is no thinner than a flank, or its skin is seen as a second outline.
         let long = self.hide.long(p) / self.hide.size;
-        (1. - bare) * (1. + 0.9 * self.hide.tuft(mul(p, 1. / self.hide.size))) * (0.030 / long.max(0.006)).clamp(0.85, 1.6).powf(0.7) / 1.4
+        (1. - bare) * self.close(p) * (1. + 0.9 * self.hide.tuft(mul(p, 1. / self.hide.size))) * (0.030 / long.max(0.006)).clamp(0.85, 1.6).powf(0.7) / 1.4
     }
+
+    /// The same, wherever a corner of the skin's triangles is bare: those are wider than the rim of an eye, and hair is to go right up to it.
+    pub fn about(&self, p: V3) -> f32 { if self.long { self.much(p) } else { self.close(p) / 1.4 } }
+
+    /// Whether a root may stand there, for a number of its own from 0 to 1.
+    pub fn stands(&self, p: V3, own: f32) -> bool { self.long || own * self.about(p) < self.much(p) * 0.63 }
+
+    pub fn close(&self, p: V3) -> f32 { if self.long { 1. } else { self.hide.close(mul(p, 1. / self.hide.size)) } }
 
     pub fn guide(&self, c: &Combing, seed: &Seed, i: u32) -> Guide {
         let path = if self.long { self.hung(c, seed, i) } else { self.laid(c, seed, i) };
@@ -78,14 +86,14 @@ impl Coat {
         // toward its middle line and to one point, and it lies over or under the next one.
         let much = ease((own.thick / self.hide.size - 0.012) / 0.022);
         let lock = if much > 0. { Some(Lock::of(seed.at, self.hide.size * if own.thick > 0.026 * self.hide.size { 0.058 } else { 0.030 }, c.r.seed)) } else { None };
-        let (over, side) = lock.as_ref().map_or((1., [0.; 3]), |l| (1. + much * (0.30 * l.turn[0] - 0.45 * l.edge * l.edge), mul(l.turn, 0.20 * much)));
+        let (over, side) = lock.as_ref().map_or((1., [0.; 3]), |l| (1. + much * (0.22 * l.turn[0] - 0.28 * l.edge * l.edge), mul(l.turn, 0.16 * much)));
         let (long, high) = (own.long * self.times * (1. + 0.18 * chance(c.r.seed, i, 7)), own.thick * self.times.sqrt() * over * (0.85 + (0.45 - 0.20 * much) * chance(c.r.seed, i, 8)).max(0.3));
         // Neighbours part from each other as the coat does where it is long.
         let stray = mul(drift(mul(seed.at, 1. / (4.5 * c.cm)), c.r.seed + 3), 0.12 + 0.40 * ease(own.thick / (0.05 * self.hide.size)));
         let stray = add(mul(stray, 1. - 0.4 * much), side);
         // A coat as long as a lion's about its neck is too heavy to lie: it stands out from the skin, then falls.
-        let heavy = ease((own.thick / self.hide.size - 0.050) / 0.045);
-        let long = long * (1. + 0.75 * heavy);
+        let heavy = ease((own.thick / self.hide.size - 0.074) / 0.034);
+        let long = long * (1. + 0.45 * heavy);
         let step = long / N as f32;
         let mut p = seed.at;
         let mut path = vec![p];
@@ -112,7 +120,7 @@ impl Coat {
                 let along = unit(way);
                 let off = sub(l.at, p);
                 let off = sub(off, mul(along, dot(off, along)));
-                add(way, mul(off, much * 1.5 * t.sqrt() / l.wide))
+                add(way, mul(off, much * 0.8 * t.sqrt() / l.wide))
             });
             let way = unit(sub(way, mul(u.up, dot(way, u.up))));
             p = add(p, mul(way, step));

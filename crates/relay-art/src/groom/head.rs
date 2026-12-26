@@ -150,7 +150,7 @@ impl Head {
             let off = 0.4 * super::drift(mul(u.at, 0.7), 51)[0] + 0.25 * super::drift(mul(u.at, 2.1), 52)[0];
             let at = [u.at[0], u.at[1], u.at[2] + off];
             // Behind its edge it is thin for a finger's width yet.
-            return growth::scalp(at, u.ear) * (0.40 + 0.60 * ease(growth::hairline(at) / 1.7));
+            return growth::scalp(at, u.ear) * (0.35 + 0.65 * ease(growth::hairline(at) / 2.4));
         }
         if self.rims { return 0. }
         if let Some((f, up)) = &self.face { return FaceIs::Scalp.at(f, sub(p, *up)) }
@@ -196,7 +196,7 @@ impl Head {
             "goatee" => beard() * ease((mouth[0] + 0.7 - l[0]) / 0.6),
             // Under the nose there is a bare groove.
             // Over the lip it grows closest, but for the bare groove.
-            _ => beard() * if l[2] > mouth[2] && l[0] < mouth[0] + 1. { 0.78 + 0.22 * ease(l[0] / 0.6) } else { 0.72 },
+            _ => beard() * if l[2] > mouth[2] && l[0] < mouth[0] + 1. { 1.15 + 0.20 * ease(l[0] / 0.6) } else { 0.66 },
         }
     }
 
