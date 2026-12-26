@@ -206,7 +206,7 @@ fn of_land(l: &Land, part: u8, level: u8) -> Result<Mesh, String> {
                         let lump = noise::smooth([p[0] / wide * 9., p[1] / wide * 9., since / wide * 3.], seed, [0; 3]);
                         p[2] += wide * 0.014 * foam * lump;
                         let pull = leap.as_ref().map_or(0., |l| l.wet[j] * (-(to[j] - at) / (wide * 0.16)).exp());
-                        let shore = 0.24 * smoothstep(0.70, 0.90, x.abs()) * (0.6 + 0.8 * noise::smooth([at / wide * 2.6, x.signum(), 0.7], seed ^ 3, [0; 3])).max(0.);
+                        let shore = 0.15 * smoothstep(0.70, 0.90, x.abs()) * (0.6 + 0.8 * noise::smooth([at / wide * 2.6, x.signum(), 0.7], seed ^ 3, [0; 3])).max(0.);
                         run[j] += if r == 0 { 0. } else { (to[j] - from[j]) / n as f32 };
                         let steep = if line.leaps.is_empty() { smoothstep(0.02, 0.25, (line.high(at) - line.high(at + ds)) / ds) } else { 0. };
                         let white = (foam * 0.95).max(shore).max(about(p, line.way(at), &near, wide)).max(steep * 0.35).max(pull * 0.10);

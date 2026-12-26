@@ -188,6 +188,8 @@ pub enum Field {
     Sewn { kind: super::sewn::Kind, is: super::sewn::Is },
     /// A number for each part, 0 to 1.
     Part,
+    /// How high a scanned ground stands, in metres, or how rough it is, so many times its true size ([`super::scan`]).
+    Scan { of: &'static str, is: super::scan::Is, scale: f64 },
     /// How far up its part a place is: 0 at the foot, 1 at the top.
     Tall,
     /// What the shape was marked with where it was worked (`broken`, `edge`, `low`, `run`): the
@@ -802,6 +804,10 @@ impl Field {
             Field::Ao(_) | Field::Edge(_) | Field::Cavity(_) | Field::Thin(_) | Field::Proud(_) | Field::Beside { .. } => match s.probes.iter().find(|(f, _)| f == self) {
                 Some((_, p)) => (0..n).for_each(|i| out[i] = p.at(b.uv[i][0], b.uv[i][1])),
                 None => out.fill(if matches!(self, Field::Ao(_)) { 1. } else { 0. }),
+            },
+            Field::Scan { of, is, scale } => match super::scan::Laid::new(of, *scale, s.tile, b.px) {
+                Some(l) => (0..n).for_each(|i| out[i] = l.read(*is, b.p[i], b.n[i])),
+                None => out.fill(0.),
             },
             Field::Rim(r) | Field::Crease(r) => match &s.rims {
                 Some(all) => super::rim::run(*r, matches!(self, Field::Crease(_)), b.rims.get_or_init(|| all.of(&b.p, &b.n)), out),

@@ -43,7 +43,8 @@ pub fn blade(l: &mut Leaves, foot: D3, a: f64, lean: f64, high: f64, wide: f64, 
         let lit = |s: f64| small(way(plus([0., 0., 1.], plus(times(out, 0.35), times(side, 0.4 * s)))));
         let wind = (t * t) as f32;
         let mut v = |s: f64, p: D3| { l.ways.push(lit(s)); l.k.blown(small(p), wind) };
-        let p = at(t);
+        // It comes out of the ground and does not stand on it: no two feet of ground are level.
+        let p = if i == 0 { plus(at(t), [0., 0., -0.008 - 0.05 * high.min(0.4)]) } else { at(t) };
         let (u0, u1) = ((i as f32 - 1.) / steps as f32, t as f32);
         if i == steps {
             let e = v(0., p);

@@ -27,7 +27,7 @@ pub fn meadow(s: &Plant, part: u8, level: u8) -> Leaves {
     };
     if part == 0 {
         for i in 0..s.n {
-            let ([x, y], tall) = spot(&mut d, 0.55);
+            let ([x, y], tall) = spot(&mut d, 0.84);
             let b: [f64; 6] = std::array::from_fn(|_| d.next());
             if b[5] > share { continue }
             let foot = [x, y, 0.];
@@ -38,18 +38,25 @@ pub fn meadow(s: &Plant, part: u8, level: u8) -> Leaves {
                 // A leaf or two lying almost flat.
                 3 => {
                     let size = s.high * (0.10 + 0.13 * b[2]) * larger.sqrt();
-                    let out = [face.cos(), face.sin(), 0.35 + 0.7 * b[1]];
-                    l.leaf(plus(foot, [0., 0., s.high * 0.03 * b[3]]), way(out), [0., 0., 1.], [size, size * 0.42], 0.35, false, [0., 0., 1.], [0., 0.25], b[4] as f32, level > 0);
+                    let out = [face.cos(), face.sin(), 0.10 + 0.32 * b[1]];
+                    l.leaf(plus(foot, [0., 0., -0.004]), way(out), [0., 0., 1.], [size, size * 0.42], 0.35, false, [0., 0., 1.], [0., 0.25], b[4] as f32, level > 0);
                 }
                 _ => blade(&mut l, foot, face, 0.10 + 0.5 * b[1], s.high * tall * (0.22 + 0.34 * b[2]), s.high * 0.020 * larger, 0.25 + 0.7 * b[3], steps, b[4] as f32),
             }
         }
         return l;
     }
+    // Last year's, laid flat between the living: what a tuft stands in, and why its foot is not seen.
+    for i in 0..s.n / 3 {
+        let ([x, y], _) = spot(&mut d, 0.92);
+        let b: [f64; 5] = std::array::from_fn(|_| d.next());
+        if b[4] > share && i > 1 { continue }
+        blade(&mut l, [x, y, 0.], b[0] * TAU, 1.1 + 0.9 * b[1], s.high * (0.24 + 0.26 * b[2]), s.high * 0.014 * larger, 1.2 + 0.9 * b[3], steps.min(2), (i as f32 * 0.618).fract());
+    }
     for i in 0..(s.n / 7).max(3) {
         let ([x, y], tall) = spot(&mut d, 0.7);
         let b: [f64; 6] = std::array::from_fn(|_| d.next());
-        if b[5] > (share * 1.5).min(1.) { continue }
+        if b[5] > (share * 1.5).min(1.) && i > 1 { continue }
         let (face, high) = (b[0] * TAU, s.high * tall * (0.72 + 0.36 * b[2]));
         let (lean, bow) = (0.05 + 0.22 * b[1], 0.10 + 0.35 * b[3]);
         let own = b[4] as f32;

@@ -245,3 +245,25 @@ fn the_tubes_of_a_sign_light_the_wall() {
     let l = relay_art::place::out::lamps(&b.finished.mesh, &glows);
     assert!(l.len() == 2 && l.iter().all(|l| l.cd[0] > 2. && l.at[1].abs() > 0.15 && l.at[1].abs() < 0.4) && l[0].at[1] * l[1].at[1] < 0., "{l:?}");
 }
+
+#[test]
+fn no_stone_of_its_walls_stands_in_a_lit_room() {
+    use relay_art::world::{house::House, kit::kit};
+    let mut rooms = 0;
+    for (n, kind) in ["stone", "timber", "brick", "plaster"].into_iter().cycle().take(16).enumerate() {
+        let h = House { kind: kind.into(), roof: "tiles".into(), front: if n % 3 == 0 { "gable" } else { "eaves" }.into(), size: [5.2 + 0.4 * (n % 5) as f64, 8., 2.8], storeys: 2, jetty: if kind == "timber" { 0.3 } else { 0. }, ridge: 3., lit: 1., shop: n % 2 == 0, age: 0.4, seed: n as u64 };
+        let boxes = h.rooms();
+        rooms += boxes.len();
+        for (k, names, xf) in h.pieces().iter().filter(|p| p.0.what == "wall" && p.0.kind != "planks") {
+            for part in 0..names.len() {
+                let m = kit(k, part as u8, 0).unwrap();
+                let at: Vec<[f64; 3]> = m.positions.iter().map(|p| { let q = xf.point(*p); q.map(f64::from) }).collect();
+                for [lo, hi] in &boxes {
+                    let n = at.iter().filter(|p| (0..3).all(|k| p[k] > lo[k] + 0.01 && p[k] < hi[k] - 0.01)).count();
+                    assert!(n == 0, "{kind} {n}: {n} corners of a {} wall stand in the room {lo:?} {hi:?}", k.kind);
+                }
+            }
+        }
+    }
+    assert!(rooms > 40, "{rooms}");
+}

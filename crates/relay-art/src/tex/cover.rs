@@ -77,7 +77,7 @@ pub struct Cover {
 }
 
 /// Stuffs that are a wall with its joints, and what one block of it is, with the colour that has where none is said.
-pub const LAID: [(&str, &str, &str); 3] = [("masonry", "limestone", "#9c9280"), ("brick", "clay", "#8a4a35"), ("cobbles", "granite", "#6f6a63")];
+pub const LAID: [(&str, &str, &str); 3] = [("masonry", "hewn", "#9c9280"), ("brick", "clay", "#8a4a35"), ("cobbles", "hewn", "#6f6a63")];
 
 /// The word of [`LAID`] a stuff is, if it is one.
 pub fn laid(word: &str) -> Option<&'static str> { LAID.iter().find(|l| l.0 == word).map(|l| l.0) }
@@ -130,7 +130,7 @@ pub fn coat(metres: f64, up: [f64; 2]) -> Coat {
 
 /// How much of that a stuff has by itself.
 pub fn dries(word: &str) -> f64 {
-    match word { "turf" => 0.8, "moss" => 0.3, _ => 0. }
+    match word { "turf" => 0.6, "moss" => 0.3, _ => 0. }
 }
 
 /// A ready one: its stuffs, by the names `tex.like()` has, and its numbers.
@@ -154,20 +154,20 @@ pub struct Over {
     pub path: f64,
 }
 
-const TURF: Over = Over { of: "turf", color: None, metres: 2.2, up: [0.62, 0.86], share: 1., patch: 7., low: 0., bed: 0., path: 0. };
+const TURF: Over = Over { of: "turf", color: None, metres: 2., up: [0.62, 0.86], share: 1., patch: 7., low: 0., bed: 0., path: 0. };
 const MOSS: Over = Over { of: "moss", color: Some("#4d5a22"), metres: 1.3, up: [0.10, 0.62], share: 0.6, patch: 5., low: 0.6, bed: 0., path: 0. };
-const SCREE: Over = Over { of: "scree", color: None, metres: 2.6, up: [0.92, 0.78], share: 1., patch: 9., low: 0., bed: 0., path: 0. };
+const SCREE: Over = Over { of: "scree", color: None, metres: 2.9, up: [0.92, 0.78], share: 1., patch: 9., low: 0., bed: 0., path: 0. };
 
-pub const KINDS: [&str; 30] = ["cobbles", "paving stone", "old plaster", "old brick", "old tiles", "old wood", "old beams", "forest", "travertine", "river rock", "field stone", "old zinc", "cliff", "mossy cliff", "karst", "red cliff", "snowy cliff", "dark cliff", "ruin", "mossy ruin", "carved", "dark carved", "masonry", "dark masonry", "mossy masonry", "valley", "alpine", "bark", "mossy bark", "dark bark"];
+pub const KINDS: [&str; 31] = ["pine bark", "cobbles", "paving stone", "old plaster", "old brick", "old tiles", "old wood", "old beams", "forest", "travertine", "river rock", "field stone", "old zinc", "cliff", "mossy cliff", "karst", "red cliff", "snowy cliff", "dark cliff", "ruin", "mossy ruin", "carved", "dark carved", "masonry", "dark masonry", "mossy masonry", "valley", "alpine", "bark", "mossy bark", "dark bark"];
 
 pub fn ready(kind: &str) -> Option<Ready> {
     const DARK: &str = "#4a453d";
     Some(match kind {
         // A street of an old town.
-        "cobbles" => Ready { base: ("cobbles", None, 2.4), over: &[Over { of: "mud", color: Some("#3d3327"), metres: 1.8, up: [0.90, 0.99], share: 0.26, patch: 2.6, low: 0.5, bed: 0., path: 0. }, Over { color: Some("#3b4322"), up: [0.90, 0.99], share: 0.20, patch: 3.4, low: 1., ..MOSS }], by: [0., 5., 0., 0.55, 0.35, 0.7], stain: DARK },
+        "cobbles" => Ready { base: ("cobbles", None, 1.6), over: &[Over { of: "mud", color: Some("#3d3327"), metres: 2.35, up: [0.90, 0.99], share: 0.26, patch: 2.6, low: 0.5, bed: 0., path: 0. }, Over { color: Some("#3b4322"), up: [0.90, 0.99], share: 0.20, patch: 3.4, low: 1., ..MOSS }], by: [0., 5., 0., 0.55, 0.35, 0.7], stain: DARK },
         // The floor of an old wood: what its trees dropped, moss in cushions over it, stones where it is steep.
         // Slabs and kerbs that many have walked on.
-        "paving stone" => Ready { base: ("limestone", Some("#837d73"), 1.7), over: &[Over { of: "mud", color: Some("#3d3327"), metres: 1.8, up: [0.90, 0.99], share: 0.22, patch: 1.7, low: 0.6, bed: 0., path: 0. }], by: [0., 5., 0.1, 0.55, 0.5, 0.8], stain: DARK },
+        "paving stone" => Ready { base: ("hewn", Some("#837d73"), 1.8), over: &[Over { of: "mud", color: Some("#3d3327"), metres: 2.35, up: [0.90, 0.99], share: 0.22, patch: 1.7, low: 0.6, bed: 0., path: 0. }], by: [0., 5., 0.1, 0.55, 0.5, 0.8], stain: DARK },
         // A house wall in the rains of a hundred years.
         "old plaster" => Ready { base: ("plaster", Some("#cdc3ae"), 2.6), over: &[], by: [0., 5., 0.55, 0.75, 0.25, 1.], stain: "#6d6353" },
         // Bricks and tiles that are there one by one: what each is of, and the years on it.
@@ -176,13 +176,13 @@ pub fn ready(kind: &str) -> Option<Ready> {
         // Along the boards.
         "old wood" => Ready { base: ("wood", Some("#6e4b30"), 1.2), over: &[], by: [0., 5., 0., 0.75, 0.5, 0.85], stain: DARK },
         "old beams" => Ready { base: ("wood", Some("#46311f"), 1.2), over: &[], by: [0., 5., 0., 0.60, 0.4, 0.85], stain: DARK },
-        "forest" => Ready { base: ("litter", None, 1.9), over: &[Over { of: "mud", color: Some("#3f3020"), metres: 2., up: [0.90, 0.80], share: 0.15, patch: 5., low: 0., bed: 0., path: 1. }, Over { up: [0.35, 0.95], share: 0.34, patch: 1.7, low: 0.35, color: Some("#4a5024"), ..MOSS }, Over { of: "scree", color: Some("#5b5346"), metres: 1.7, up: [0.76, 0.60], share: 1., patch: 8., low: 0., bed: 1., path: 0. }], by: [0., 5., 0., 0.55, 0.1, 0.6], stain: DARK },
+        "forest" => Ready { base: ("litter", None, 1.45), over: &[Over { of: "mud", color: Some("#3f3020"), metres: 2.35, up: [0.94, 0.80], share: 0.9, patch: 5., low: 0., bed: 0., path: 1. }, Over { up: [0.35, 0.95], share: 0.34, patch: 1.7, low: 0.35, color: Some("#4a5024"), ..MOSS }, Over { of: "shingle", color: Some("#5f584c"), metres: 2.16, up: [1.5, 1.6], share: 1., patch: 8., low: 0., bed: 1., path: 0. }], by: [0., 5., 0., 0.55, 0.1, 0.6], stain: DARK },
         // What hot springs leave: pale stone in drips and ripples, ochre where water runs over it.
         "travertine" => Ready { base: ("dripstone", None, 1.8), over: &[Over { of: "limestone", color: Some("#cdbd9d"), metres: 1.4, up: [0.62, 0.80], share: 1., patch: 1.5, low: 0., bed: 0., path: 0. }, Over { up: [0.55, 0.95], share: 0.22, patch: 3., low: 0.10, ..MOSS }], by: [0., 5., 0.8, 0.4, 0.8, 0.6], stain: "#8a6a3c" },
         // Stones that a stream carried and broke: dark where they are wet, moss on the tops that stay dry.
         "river rock" => Ready { base: ("crag", Some("#7a7468"), 2.6), over: &[Over { up: [0.45, 0.85], share: 0.50, patch: 1.6, low: 0.3, ..MOSS }], by: [0., 5., 0.25, 0.65, 0.5, 0.6], stain: DARK },
         // Small stones that lie in the earth: grey and brown as that is, no moss to cap them, dirt up their sides.
-        "field stone" => Ready { base: ("crag", Some("#5d564b"), 1.1), over: &[Over { of: "mud", color: Some("#3d3327"), metres: 1.2, up: [0.10, -0.40], share: 0.8, patch: 0.5, low: 0.6, bed: 0., path: 0. }], by: [0., 5., 0.2, 0.75, 0.4, 0.8], stain: DARK },
+        "field stone" => Ready { base: ("crag", Some("#5d564b"), 1.1), over: &[Over { of: "mud", color: Some("#3d3327"), metres: 2.35, up: [0.10, -0.40], share: 0.8, patch: 0.5, low: 0.6, bed: 0., path: 0. }], by: [0., 5., 0.2, 0.75, 0.4, 0.8], stain: DARK },
         // Sheet metal that stood out in the rain for years: dull, and rust from every seam down.
         "old zinc" => Ready { base: ("plaster", Some("#6a6f70"), 0.9), over: &[Over { of: "rust", color: Some("#5b3118"), metres: 0.5, up: [-1., -0.95], share: 0.30, patch: 0.28, low: 0.8, bed: 0., path: 0. }], by: [0., 5., 0.8, 0.5, 0.5, 1.], stain: "#3a2415" },
         "cliff" => Ready { base: ("crag", None, 3.2), over: &[Over { up: [0.80, 0.95], share: 0.75, ..SCREE }], by: [0.30, 5., 0.45, 0.6, 0.5, 0.6], stain: DARK },
@@ -191,18 +191,19 @@ pub fn ready(kind: &str) -> Option<Ready> {
         "red cliff" => Ready { base: ("crag", Some("#a4694a"), 3.2), over: &[Over { of: "sand", color: Some("#b98760"), metres: 2.4, up: [0.72, 0.92], share: 1., patch: 8., low: 0.2, bed: 0., path: 0. }], by: [0.75, 3.5, 0.35, 0.5, 0.45, 0.5], stain: "#4a2e22" },
         "snowy cliff" => Ready { base: ("crag", Some("#5f6165"), 3.2), over: &[Over { of: "snowfield", color: None, metres: 3., up: [0.42, 0.66], share: 1., patch: 6., low: 0.25, bed: 0., path: 0. }], by: [0.25, 6., 0.3, 0.6, 0.45, 0.6], stain: "#33363a" },
         "dark cliff" => Ready { base: ("crag", Some("#4f4d4b"), 3.2), over: &[Over { share: 0.5, ..MOSS }], by: [0.2, 6., 0.5, 0.6, 0.45, 0.6], stain: "#2c2a28" },
-        "ruin" => Ready { base: ("limestone", Some("#978d7c"), 2.0), over: &[Over { up: [0.55, 0.9], share: 0.55, patch: 2.5, ..MOSS }], by: [0., 5., 0.7, 0.5, 0.6, 0.85], stain: DARK },
-        "mossy ruin" => Ready { base: ("limestone", Some("#8b8272"), 2.0), over: &[Over { patch: 2.2, share: 0.62, low: 0.5, ..MOSS }, Over { up: [0.72, 0.92], share: 0.45, patch: 4., ..TURF }], by: [0., 5., 0.85, 0.55, 0.55, 0.9], stain: DARK },
-        "carved" => Ready { base: ("limestone", Some("#9c9280"), 1.6), over: &[Over { up: [0.72, 0.95], share: 0.4, patch: 3., low: 0.15, ..MOSS }], by: [0., 5., 0.75, 0.5, 0.6, 0.9], stain: DARK },
-        "dark carved" => Ready { base: ("limestone", Some("#736d64"), 1.6), over: &[Over { up: [0.62, 0.92], share: 0.5, patch: 3., low: 0.3, ..MOSS }], by: [0., 5., 0.75, 0.5, 0.7, 0.95], stain: "#2b2926" },
+        "ruin" => Ready { base: ("hewn", Some("#978d7c"), 1.8), over: &[Over { up: [0.55, 0.9], share: 0.55, patch: 2.5, ..MOSS }], by: [0., 5., 0.7, 0.5, 0.6, 0.85], stain: DARK },
+        "mossy ruin" => Ready { base: ("hewn", Some("#8b8272"), 1.8), over: &[Over { patch: 2.2, share: 0.62, low: 0.5, ..MOSS }, Over { up: [0.72, 0.92], share: 0.45, patch: 4., ..TURF }], by: [0., 5., 0.85, 0.55, 0.55, 0.9], stain: DARK },
+        "carved" => Ready { base: ("hewn", Some("#9c9280"), 1.8), over: &[Over { up: [0.72, 0.95], share: 0.4, patch: 3., low: 0.15, ..MOSS }], by: [0., 5., 0.75, 0.5, 0.6, 0.9], stain: DARK },
+        "dark carved" => Ready { base: ("hewn", Some("#736d64"), 1.8), over: &[Over { up: [0.62, 0.92], share: 0.5, patch: 3., low: 0.3, ..MOSS }], by: [0., 5., 0.75, 0.5, 0.7, 0.95], stain: "#2b2926" },
         "masonry" => Ready { base: ("masonry", None, 4.), over: &[Over { up: [0.72, 0.95], share: 0.4, patch: 4., low: 0.15, ..MOSS }], by: [0., 5., 0.75, 0.5, 0.45, 0.8], stain: DARK },
         "dark masonry" => Ready { base: ("masonry", Some("#736d64"), 4.), over: &[Over { up: [0.62, 0.92], share: 0.5, patch: 4., low: 0.3, ..MOSS }], by: [0., 5., 0.75, 0.5, 0.6, 0.85], stain: "#2b2926" },
         "mossy masonry" => Ready { base: ("masonry", Some("#847b6a"), 4.), over: &[Over { up: [0.35, 0.85], share: 0.62, patch: 3.5, low: 0.4, ..MOSS }, Over { up: [0.80, 0.95], patch: 4., ..TURF }], by: [0., 5., 0.9, 0.55, 0.5, 0.95], stain: DARK },
-        "valley" => Ready { base: ("turf", None, 2.2), over: &[Over { of: "mud", color: Some("#564730"), metres: 2., up: [0.90, 0.80], share: 0.4, patch: 6., low: 0., bed: 0., path: 1. }, Over { bed: 1., color: Some("#70675a"), up: [0.88, 0.74], share: 0.55, ..SCREE }, Over { of: "crag", color: Some("#7a7468"), metres: 3.2, up: [0.80, 0.64], share: 1., patch: 8., low: 0., bed: 0., path: 0. }], by: [0., 6., 0.2, 0.55, 0.1, 0.4], stain: DARK },
-        "alpine" => Ready { base: ("turf", Some("#4e6128"), 2.2), over: &[Over { up: [0.90, 0.76], share: 0.85, patch: 14., bed: 1., path: 0.9, ..SCREE }, Over { of: "crag", color: Some("#5d5a56"), metres: 3.2, up: [0.78, 0.62], share: 1., patch: 8., low: 0., bed: 0., path: 0. }, Over { of: "snowfield", color: None, metres: 3., up: [0.36, 0.60], share: 0.92, patch: 24., low: 0.5, bed: 0., path: 0. }], by: [0.5, 13., 0.65, 0.85, 0.2, 0.5], stain: DARK },
-        "bark" => Ready { base: ("bark", None, 1.), over: &[Over { up: [0.35, 0.85], share: 0.35, patch: 1.2, low: 0.35, ..MOSS }], by: [0., 5., 0., 0.35, 0.35, 0.8], stain: DARK },
-        "mossy bark" => Ready { base: ("bark", None, 1.), over: &[Over { up: [-0.16, 0.55], share: 0.62, patch: 1.5, low: 0.7, ..MOSS }], by: [0., 5., 0., 0.4, 0.3, 0.85], stain: DARK },
-        "dark bark" => Ready { base: ("bark", Some("#3f3833"), 1.), over: &[Over { up: [0.3, 0.9], share: 0.3, patch: 2., low: 0.3, ..MOSS }], by: [0., 5., 0., 0.4, 0.4, 0.8], stain: DARK },
+        "valley" => Ready { base: ("turf", None, 2.), over: &[Over { of: "mud", color: Some("#564730"), metres: 2.35, up: [0.90, 0.80], share: 0.4, patch: 6., low: 0., bed: 0., path: 1. }, Over { of: "shingle", bed: 1., color: Some("#70675a"), metres: 2.16, up: [0.88, 0.74], share: 0.55, ..SCREE }, Over { of: "crag", color: Some("#7a7468"), metres: 3.2, up: [0.80, 0.64], share: 1., patch: 8., low: 0., bed: 0., path: 0. }], by: [0., 6., 0.2, 0.55, 0.1, 0.4], stain: DARK },
+        "alpine" => Ready { base: ("turf", Some("#4e6128"), 2.), over: &[Over { of: "shingle", metres: 2.16, up: [0.90, 0.76], share: 0.85, patch: 14., bed: 1., path: 0.9, ..SCREE }, Over { of: "crag", color: Some("#5d5a56"), metres: 3.2, up: [0.78, 0.62], share: 1., patch: 8., low: 0., bed: 0., path: 0. }, Over { of: "snowfield", color: None, metres: 3., up: [0.36, 0.60], share: 0.92, patch: 24., low: 0.5, bed: 0., path: 0. }], by: [0.5, 13., 0.65, 0.85, 0.2, 0.5], stain: DARK },
+        "bark" => Ready { base: ("oak bark", None, 2.15), over: &[Over { up: [0.35, 0.85], share: 0.35, patch: 1.2, low: 0.35, ..MOSS }], by: [0., 5., 0., 0.35, 0.35, 0.8], stain: DARK },
+        "pine bark" => Ready { base: ("pine bark", None, 2.), over: &[Over { up: [0.35, 0.85], share: 0.25, patch: 1.2, low: 0.35, ..MOSS }], by: [0., 5., 0., 0.35, 0.25, 0.8], stain: DARK },
+        "mossy bark" => Ready { base: ("oak bark", None, 2.15), over: &[Over { up: [-0.16, 0.55], share: 0.62, patch: 1.5, low: 0.7, ..MOSS }], by: [0., 5., 0., 0.4, 0.3, 0.85], stain: DARK },
+        "dark bark" => Ready { base: ("oak bark", Some("#4a423b"), 2.15), over: &[Over { up: [0.3, 0.9], share: 0.3, patch: 2., low: 0.3, ..MOSS }], by: [0., 5., 0., 0.4, 0.4, 0.8], stain: DARK },
         _ => return None,
     })
 }
@@ -272,8 +273,8 @@ pub const SPEC: &str = r##"A material laid on by how a surface faces and where i
 of 300 m as on a stone, and the same across everything that has it. For cliffs, land, boulders, ruins: all that is large.
 tex.cover("Cliff", "mossy cliff")            # "Cliff" is the mat= of the parts; that line is all
   ready: cliff, mossy cliff, karst, red cliff, snowy cliff, dark cliff, river rock, field stone, ruin, mossy ruin; built of blocks: masonry, dark masonry, mossy masonry, and what is cut out of one: carved, dark carved; land: valley, alpine, forest; streets: cobbles, paving stone, old plaster, old brick, old tiles, old wood, old beams; sheet metal: old zinc; pools: travertine
-         bark, mossy bark, dark bark: these go along a trunk and its limbs, their moss on what faces up. along=True: any other so, by the mesh's UVs
-tex.cover(name, like, over=[..], color=, metres=3.2, bands=, band=6, streaks=, stain=, uneven=, wear=, dirt=, wet=, green=, along=, seed=1, size=1024)
+         bark, mossy bark, dark bark, pine bark: these go along a trunk and its limbs, their moss on what faces up. along=True: any other so, by the mesh's UVs
+tex.cover(name, like, over=[..], color=, metres=3.2, bands=, band=6, streaks=, stain=, uneven=, wear=, dirt=, wet=, green=, along=, seed=1, size=1024, or 2048 for a ground)
   like     a ready one, or a stuff of your own: tex.like("crag", color="#8a7f70"), a list of layers. color= colours its rock
   over     what lies on it by a rule, first the lowest; 3 at most; given, it takes the place of the ready one's:
            tex.over("turf", up=(.5, .8), height=(from, to), share=1, patch=7, ragged=.5, low=0, bed=0, path=0, metres=2.2, dry=)
