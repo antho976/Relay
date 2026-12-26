@@ -23,7 +23,7 @@ use relay_art::fluid::Cloud;
 use relay_art::tex::grain;
 use relay_art::render::volume::{Air, Haze, Layer, Puff};
 use relay_art::render::water::Water;
-use relay_mesh::math::{sub, unit, Xf, V3};
+use relay_mesh::math::{len, sub, unit, Xf, V3};
 use relay_mesh::{Data, Domain, Mesh};
 use std::sync::Arc;
 
@@ -127,7 +127,8 @@ fn beside(mut set: Set, also: Also) -> (Film, Film) {
     // Once more in small pieces, as a card that a game keeps busy gets it.
     let (card, again) = (drawn(1.), drawn(1. / 64.));
     let off = card.film.light.iter().zip(&again.film.light).filter(|(a, b)| a != b).count();
-    assert!(off == 0 && card.film.clear == again.film.clear, "the card drew {off} of {} pixels otherwise the second time", again.film.light.len());
+    assert!(off == 0 && card.film.clear == again.film.clear, "the card drew {off} of {} pixels otherwise the second time, by {} at most, {} rows apart, and {} as clear", again.film.light.len(),
+        card.film.light.iter().zip(&again.film.light).map(|(a, b)| len(sub(*a, *b))).fold(0., f32::max), card.film.light.chunks(set.shot.size[0] as usize).zip(again.film.light.chunks(set.shot.size[0] as usize)).filter(|(a, b)| a != b).count(), if card.film.clear == again.film.clear { "all" } else { "not all" });
     let mut scene = Scene::over(&moments, 1e-5, set.lights, world, set.catch);
     scene.comb(also.hair.map(|h| h.grown(false)));
     scene.glows = glows.map(Box::new);

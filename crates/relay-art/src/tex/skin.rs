@@ -242,6 +242,8 @@ pub struct Looks {
     /// The colour of the plain underwear, and whether it has a top or is shorts alone.
     pub under: Rgb,
     pub top: bool,
+    /// Whether it is an arming doublet, quilted linen, as is worn under mail and plates.
+    pub quilted: bool,
     pub seed: u32,
 }
 
@@ -378,8 +380,14 @@ pub fn body(r: &HumanRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
         let on = Field::Under { of: Box::new(worn) };
         let edge = 0.012 * hand;
         let u = k.under;
-        let (of, rough) = if brute { ("leather", 0.62) } else { ("cotton", 0.85) };
+        let (of, rough) = if brute { ("leather", 0.62) } else if k.quilted { ("linen", 0.9) } else { ("cotton", 0.85) };
         trunk.push(tiled(of, Layer { color: Some(Paint::Ramp(n(Kind::Fbm, 0.05, 81), vec![u.map(|x| x * if brute { 0.62 } else { 0.88 }), u])), rough: Some(Field::Num(rough)), metal: Some(Field::Num(0.)), height: Some(Field::Num(1.2e-3)), mask: Some(on.clone().step(0., 0.0015)), fill: 1., ..Default::default() }));
+        // Sewn down in channels, the padding round between two seams.
+        if k.quilted {
+            let across = Field::Wave { of: Box::new(Field::Axis(0)), period: 0.026 };
+            trunk.push(Layer { height: Some(across.clone().step(0., 0.7) * 2.6e-3), mask: Some(on.clone().step(0., 0.004)), ..Default::default() });
+            trunk.push(Layer { color: one([0.42, 0.36, 0.30]), multiply: true, mask: Some(across.step(0.22, 0.) * on.clone().step(0., 0.002) * 0.8), ..Default::default() });
+        }
         // Its hems and its waistband.
         let hem = on.clone().step(0., 0.001) * on.clone().step(edge + 0.001, edge);
         let band = Field::Axis(2).step(waist - wide, waist - wide + 0.001) * Field::Axis(2).step(waist + 0.001, waist) * on.step(0., 0.001);

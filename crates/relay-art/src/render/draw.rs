@@ -988,6 +988,8 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
     report["drawn_by"] = json!(drawn_by(&by_hand, cells.len()));
     if strands > 0 {
         report["strands"] = json!(strands);
+        // A game does not get this everywhere, and nobody is to learn that from the game.
+        report["hair"] = json!("drawn by the strand. Unreal draws it so too, near by, with its plugin Groom; any other game has the coarser strips of the .glb: cards=True in `of` shows those");
     }
     if !notes.is_empty() {
         report["notes"] = json!(notes);

@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, HashSet};
 #[path = "unreal_grown.rs"]
 mod grown;
 
-const PY_IMPORT_ART: &str = concat!(include_str!("unreal_py/art_body.py"), "\n", include_str!("unreal_py/art_land.py"), "\n", include_str!("unreal_py/art_grown.py"), "\n", include_str!("unreal_py/art_fur.py"), "\n", include_str!("unreal_py/art_place.py"), "\n", include_str!("unreal_py/art_grain.py"), "\n", include_str!("unreal_py/art_fx_looks.py"), "\n", include_str!("unreal_py/art_fx.py"), "\n", include_str!("unreal_py/import_art.py"));
+const PY_IMPORT_ART: &str = concat!(include_str!("unreal_py/art_body.py"), "\n", include_str!("unreal_py/art_land.py"), "\n", include_str!("unreal_py/art_grown.py"), "\n", include_str!("unreal_py/art_fur.py"), "\n", include_str!("unreal_py/art_groom.py"), "\n", include_str!("unreal_py/art_place.py"), "\n", include_str!("unreal_py/art_grain.py"), "\n", include_str!("unreal_py/art_fx_looks.py"), "\n", include_str!("unreal_py/art_fx.py"), "\n", include_str!("unreal_py/import_art.py"));
 /// The most bones of a clip whose place is held against the file, spread over the skeleton.
 const LOOKED_AT: usize = 64;
 /// Bringing a big character compiles its mesh, its clips and its textures.
@@ -268,9 +268,7 @@ fn special(material: &Value, deep: impl FnOnce() -> Option<(f64, f64)>, sways: i
         let open = own["hair"]["open"] == true;
         // Tight curls send light on every way: they are soft, and never dark within as hair that lies is.
         if own["hair"]["coils"] == true { return Some(json!({"kind": "Hair", "Shine": number(&json!((0.08 * shine + 0.4 * wet).clamp(0., 1.)), 0.08), "Through": number(&json!(0.5 - 0.3 * wet), 0.5), "Apart": apart, "Open": if open { 0.2 } else { 0. }, "Deep": 0.5, "Strays": 0.7})) }
-        // Fair hair goes grey in the engine's shading, more than dark.
-        let richer = 0.5 + 0.4 * ((number(&own["hair"]["fair"], 0.) - 0.1) / 0.3).clamp(0., 1.);
-        json!({"kind": "Hair", "Richer": number(&json!(richer), 0.5), "Shine": number(&json!((0.14 * shine + 0.4 * wet).clamp(0., 1.)), 0.14), "Through": number(&json!(0.5 - 0.3 * wet), 0.5), "Apart": apart, "Open": if open { 1. } else { 0. }})
+        json!({"kind": "Hair", "Richer": 0.5, "Shine": number(&json!((0.04 * shine + 0.5 * wet).clamp(0., 1.)), 0.04), "Through": number(&json!(0.5 - 0.3 * wet), 0.5), "Apart": apart, "Open": if open { 1. } else { 0. }})
     } else if number(&glass["transmissionFactor"], 0.) > 0. {
         // Only one with a depth bends what is behind it. How deep it says is a word for all: the thing itself has it.
         let inside = &more["KHR_materials_volume"];
@@ -328,6 +326,20 @@ fn ragdoll(file: &Path) -> Value {
     }
     for one in said.get_mut("pass").and_then(Value::as_array_mut).into_iter().flatten().filter_map(Value::as_array_mut).flatten() { *one = json!(bone(one.as_str().unwrap_or_default())); }
     said
+}
+
+/// The strands of its hair, which the export wrote beside a figure: the file, what is in it and its digest.
+fn strands(file: &Path) -> Result<Value> {
+    let folder = file.parent().unwrap_or(Path::new(""));
+    let own = file.file_name().unwrap_or_default().to_string_lossy();
+    let manifest = grown::beside(folder);
+    let Some(mut said) = manifest["figures"].as_array().into_iter().flatten().find(|figure| figure["file"] == *own).map(|figure| figure["strands"].clone()).filter(Value::is_object) else { return Ok(Value::Null) };
+    let at = folder.join(said["file"].as_str().unwrap_or_default());
+    let bytes = std::fs::read(&at).with_context(|| format!("reading {}, the strands of {own}'s hair; export it again", at.display()))?;
+    anyhow::ensure!(bytes.starts_with(b"Ogawa\xff"), "{} was not written to its end: export it again. Nothing was imported", at.display());
+    said["md5"] = json!(md5::Md5::new_with_prefix(&bytes).finalize().iter().map(|byte| format!("{byte:02x}")).collect::<String>());
+    said["file"] = json!(at);
+    Ok(said)
 }
 
 /// What a .glb holds, as `import_art.py` has to find it in the game afterwards.
@@ -444,6 +456,7 @@ fn facts(file: &Path, lods: &[PathBuf]) -> Result<Value> {
         "triangles": triangles, "slots": slots, "hulls": hulls, "morphs": morphs, "sockets": sockets, "part": hex(shape),
         "bones": bones, "looked": looked.iter().map(|joint| called(*joint)).collect::<Vec<_>>(), "clips": clips,
         "pictures": pictures, "materials": materials, "lods": lods, "ragdoll": if skinned { ragdoll(file) } else { Value::Null },
+        "strands": if skinned { strands(file)? } else { Value::Null },
     }))
 }
 

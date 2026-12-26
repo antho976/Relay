@@ -25,12 +25,15 @@ pub fn hows(f: &Figure) -> Vec<How> {
     let of = |n: &str| f.mesh.u32s(n);
     let (plate, worn, swing) = (of("plate"), of("worn"), of("swing"));
     let mut out = vec![How::Other; part.iter().max().map_or(0, |m| *m as usize + 1)];
-    // Lower than half way down the thighs trousers are two.
+    // Lower than half way down the thighs trousers are two: a leg of them may lie over the middle there, and is one piece with no other.
     let g = super::globals(&f.joints, &f.rest());
-    let at = |n: &str| f.joint(n).map(|j| g[j].t[2]);
-    let (low, step) = at("thigh_l").zip(at("calf_l")).map_or((f32::MIN, 1.), |(a, b)| ((a + b) / 2., (a - b).max(0.01) / 10.));
-    // Down there, height by height: how far each part is to the front and to the back, and where a face of it goes from one leg to the other.
-    let mut bands: std::collections::BTreeMap<(u32, i32), (f32, f32, Vec<f32>)> = Default::default();
+    let at = |n: &str| f.joint(n).map(|j| g[j].t);
+    let (low, wide) = at("thigh_l").zip(at("calf_l")).map_or((f32::MIN, 0.), |(a, b)| ((a[2] + b[2]) / 2., (a[0] + b[0]).abs() / 4.));
+    // The points down there by where they are, a seam's as one, and which hang together.
+    let mut spots: std::collections::HashMap<(u32, [u32; 3]), usize> = Default::default();
+    let mut up: Vec<usize> = Vec::new();
+    let mut xs: Vec<(u32, f32)> = Vec::new();
+    fn top(up: &mut [usize], mut i: usize) -> usize { while up[i] != i { up[i] = up[up[i]]; i = up[i] } i }
     for (t, v) in f.mesh.tris().enumerate() {
         let o = &mut out[part[t] as usize];
         if plate.is_some_and(|p| p[t] > 0) { *o = How::Plate; continue }
@@ -41,21 +44,18 @@ pub fn hows(f: &Figure) -> Vec<How> {
         *o = How::Cloth;
         let at = v.map(|v| f.mesh.positions[v as usize]);
         if at.iter().any(|p| p[2] >= low) { continue }
-        let [y, z] = [1, 2].map(|k| at.iter().map(|p| p[k]).sum::<f32>() / 3.);
-        let b = bands.entry((part[t], (z / step) as i32)).or_insert((f32::MAX, f32::MIN, Vec::new()));
-        (b.0, b.1) = (b.0.min(y), b.1.max(y));
-        let n = f.mesh.face_normal_raw(t);
-        if at.iter().any(|p| p[0] > 1e-4) && at.iter().any(|p| p[0] < -1e-4) && n[1].abs() > n[0].abs() { b.2.push(y) }
+        let ids = at.map(|p| *spots.entry((part[t], p.map(f32::to_bits))).or_insert_with(|| { up.push(up.len()); xs.push((part[t], p[0])); up.len() - 1 }));
+        for i in [1, 2] { let (a, b) = (top(&mut up, ids[0]), top(&mut up, ids[i])); up[a] = b }
     }
-    // A skirt goes across before them or behind them at most heights: two trouser legs that touch do so in between, and here and there.
-    let mut round = vec![[0u32; 2]; out.len()];
-    for ((p, _), (lo, hi, over)) in bands {
-        let r = &mut round[p as usize];
-        r[1] += 1;
-        r[0] += over.iter().any(|y| (y - lo).min(hi - y) < 0.2 * (hi - lo)) as u32;
+    // A skirt goes across before both legs or behind them: one piece of it is half as far out as the middle of a thigh to either side.
+    let mut reach: std::collections::BTreeMap<usize, (u32, f32, f32)> = Default::default();
+    for (i, (p, x)) in xs.iter().enumerate() {
+        let r = reach.entry(top(&mut up, i)).or_insert((*p, 0., 0.));
+        (r.1, r.2) = (r.1.min(*x), r.2.max(*x));
     }
-    for (o, [over, all]) in out.iter_mut().zip(round) {
-        if *o == How::Cloth && over * 2 > all { *o = How::Skirt }
+    for (p, lo, hi) in reach.into_values() {
+        let o = &mut out[p as usize];
+        if *o == How::Cloth && lo < -wide && hi > wide { *o = How::Skirt }
     }
     out
 }

@@ -467,7 +467,14 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
         // Taut over what is there: as stiff as asked.
         eased(&mut r, 2, None);
         let low = r.clone();
-        eased(&mut r, (p.stiff.clamp(0., 1.).powi(2) * 500.) as usize, Some(&low));
+        if ball && !closed {
+            // About a point what is flat gets farther off the more aslant it is looked at, and evened out by how far it is it would stand
+            // off its middle as a bowl does. One by that is even all over it.
+            let other = |r: &[f32]| r.iter().map(|x| -1. / x.max(1e-3)).collect::<Vec<f32>>();
+            let mut q = other(&r);
+            eased(&mut q, (p.stiff.clamp(0., 1.).powi(2) * 500.) as usize, Some(&other(&low)));
+            r = q.iter().map(|x| -1. / x.min(-1e-3)).collect();
+        } else { eased(&mut r, (p.stiff.clamp(0., 1.).powi(2) * 500.) as usize, Some(&low)) }
         eased(&mut r, 6, None);
         // What was evened away under the skin comes back as a broad swell, then what that leaves of it as smaller ones.
         for wide in [4, 2, 1, 1, 1] {
@@ -765,7 +772,7 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
             rows: (0..9).map(|i| { let v = i as f32 / 8.; let (m, t) = surface(0., v); [axis.ray(face, 0., t).0, on(-0.93, v), m, on(0.93, v)] }).collect(),
             over: { let [w, h] = super::slip::OVER; (0..w * h).map(|k| { let (q, t) = surface((k % w) as f32 / (w - 1) as f32 * 2. - 1., (k / w) as f32 / (h - 1) as f32); sub(q, mul(unit(sub(q, axis.ray(face, 0., t).0)), thick)) }).collect() },
             under: { let [w, h] = super::slip::UNDER; (0..w * h).map(|k| {
-                    let (q, t) = surface((k % w) as f32 / (w - 1) as f32 * 2. - 1., (k / w) as f32 / (h - 1) as f32 * 0.55);
+                    let (q, t) = surface((k % w) as f32 / (w - 1) as f32 * 2. - 1., (k / w) as f32 / (h - 1) as f32);
                     // Between two places a flute may stand higher than at either.
                     if p.flutes > 0 && l > 0 { add(q, mul(unit(sub(q, axis.ray(face, 0., t).0)), flute * 0.8)) } else { q }
                 })

@@ -267,7 +267,42 @@ impl Plan {
         let face = if self.skull.ear_size[0] > 0. { on((q[1] - 0.02).max(0.), 0.42) } else { 1. };
         let body = self.coat.iter().map(|(at, r, k)| (k * on(far(p, *at), *r)).powi(3)).sum::<f32>().cbrt() * face;
         let head = self.skull.coat.iter().map(|c| (c[4] * self.long * self.fur * on(far(q, [c[2], c[0], c[1]]), c[3])).powi(3)).sum::<f32>().cbrt();
-        (body.powi(3) + head.powi(3)).cbrt()
+        // Behind a ruff the neck's own coat is shorter, so that the ruff ends in an edge of its own and does not run on into a cape.
+        let ruff = self.skull.coat.iter().map(|c| c[4]).fold(0f32, f32::max);
+        let ruff = if self.skull.fang > 0.05 { on(0.17 - ruff, 0.12) * on(ruff - 0.17, 0.05) } else { 0. };
+        let ruff = ruff * 0.45 * on((q[1] + 0.21).abs(), 0.16) * on(0.30 - q[0].abs(), 0.20);
+        (body.powi(3) + head.powi(3)).cbrt() * (1. - 0.52 * self.parted(p)) * (1. - ruff)
+    }
+
+    /// Where the coat parts over a fold: 1 on its line. Behind the arm up along the shoulder, and before the thigh from the stifle up.
+    pub fn parted(&self, p: V3) -> f32 {
+        if !self.four() || self.coat.is_empty() || p[0].abs() < 0.02 { return 0. }
+        let (f, h) = (&self.fore, &self.hind);
+        let (elbow, blade, stifle, hip) = (f[2], f[0], h[1], h[0]);
+        let folds = [
+            [[elbow[0] - 0.050, elbow[1] - 0.01], [elbow[0] - 0.060, elbow[1] + 0.10], [blade[0] - 0.105, blade[1] - 0.20], [blade[0] - 0.110, blade[1] - 0.09]],
+            [[stifle[0] + 0.060, stifle[1] - 0.01], [stifle[0] + 0.080, stifle[1] + 0.09], [hip[0] + 0.155, hip[1] - 0.04], [hip[0] + 0.120, hip[1] + 0.05]],
+        ];
+        let q = [-p[1], p[2]];
+        folds.iter().map(|line| {
+            let mut best = (f32::MAX, 0f32);
+            for (i, w) in line.windows(2).enumerate() {
+                let (d, e) = ([w[1][0] - w[0][0], w[1][1] - w[0][1]], [q[0] - w[0][0], q[1] - w[0][1]]);
+                let t = ((e[0] * d[0] + e[1] * d[1]) / (d[0] * d[0] + d[1] * d[1]).max(1e-9)).clamp(0., 1.);
+                let o = (e[0] - d[0] * t).hypot(e[1] - d[1] * t);
+                if o < best.0 { best = (o, (i as f32 + t) / 3.) }
+            }
+            // It closes toward the back.
+            super::head::ease(1. - best.0 / 0.040) * super::head::ease((1.05 - best.1) / 0.5)
+        }).fold(0f32, f32::max) * super::head::ease((p[0].abs() - 0.02) / 0.05) * super::head::ease((self.coat.iter().map(|c| c.2).fold(0f32, f32::max) - 0.012) / 0.020)
+    }
+
+    /// The ruff at a head's sides, at a place in its own shares: 1 where its hair stands out from cheek and jaw.
+    pub fn ruff(&self, q: V3) -> f32 {
+        if self.skull.ear_size[0] <= 0. || self.skull.fang < 0.05 { return 0. }
+        let ease = super::head::ease;
+        let long = self.skull.coat.iter().map(|c| c[4]).fold(0f32, f32::max);
+        ease((long - 0.03) / 0.05) * ease((q[1] + 0.22) / 0.16) * ease((0.46 - q[1]) / 0.20) * ease((q[0].abs() - 0.10) / 0.10) * ease((0.16 - q[2]) / 0.16)
     }
 
     /// How far that coat pushes the skin out. Locks of mesh lie on the coat's upper side; under strands the skin is deep in

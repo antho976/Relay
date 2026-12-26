@@ -17,7 +17,7 @@ pub const OFF: [f32; 6] = [0., 0., -20., 3., 3., 0.];
 
 pub struct Whole {
     pub meshes: Vec<Mesh>,
-    human: Arc<Human>,
+    pub(in crate::rig) human: Arc<Human>,
     /// The figure's bone for each of the body's.
     bones: Vec<u16>,
     at: HashMap<[u32; 3], (u32, u32)>,

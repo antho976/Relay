@@ -29,7 +29,9 @@ fn closed(m: &relay_mesh::Mesh) -> Vec<(u32, f32)> {
     let mut parts: std::collections::BTreeMap<u32, Part> = Default::default();
     for (t, mat) in m.tris().zip(m.u32s("mat").unwrap()) {
         let p = parts.entry(top(&mut of, t[0])).or_insert((*mat, 0., Default::default()));
-        let [a, b, c] = t.map(|v| m.positions[v as usize]);
+        // From a place of its own: from the floor's middle, a metre off, what a whisker holds is less than the last digit.
+        let own = m.positions[top(&mut of, t[0]) as usize];
+        let [a, b, c] = t.map(|v| sub(m.positions[v as usize], own));
         p.1 += relay_mesh::math::dot(a, relay_mesh::math::cross(b, c)) / 6.;
         for k in 0..3 { let (a, b) = (t[k], t[(k + 1) % 3]); *p.2.entry((a.min(b), a.max(b))).or_default() += if a < b { 1 } else { -1 } }
     }
@@ -458,6 +460,9 @@ fn its_measures_are_a_real_ones() {
     assert!((0.50..0.82).contains(&tail), "a lion's tail of {tail} of its height");
     let of = [kg(&wolf), kg(&lion), kg(&horse)];
     println!("tail {tail:.2}, wolf, lion and horse {of:.0?} kg");
+    // Nor does it weigh more for its coat: the layers a game has of it are no flesh, nor is what hair takes up under them.
+    let furred = made("f = Figure('SK_A')\nf.beast('wolf', height=.82, bulk=.75, muscle=.55, tris=12000)\nf.groom('fur', length=.1, thick=.3)\nf.done()\n").remove(0);
+    assert!(furred.fluff > 0.005 && !furred.hairy.is_empty() && (35. ..65.).contains(&kg(&furred)), "a wolf in its winter coat weighs {} kg, {} m3 of it hair", kg(&furred), furred.fluff);
     assert!((30. ..80.).contains(&of[0]) && (130. ..260.).contains(&of[1]) && (350. ..750.).contains(&of[2]), "{of:?} kg");
 }
 
@@ -513,4 +518,23 @@ fn an_open_mouth_shows_its_right_side() {
 
         assert!(all > 300 && wrong * 6 < all, "{kind}: {wrong} of {all} rays into its mouth meet the wrong side of it");
     }
+}
+
+/// An animal that looks about is not torn at its ears or its neck, whatever it looks at.
+#[test]
+fn an_idle_animal_is_not_torn() {
+    let clips: String = (0..6).map(|i| format!("f.clip('Idle{i}', loop=True).idle(5, seed={i})\n")).collect();
+    for kind in ["wolf", "bear"] {
+        let f = made(&format!("f = Figure('SK_A')\nf.beast('{kind}')\n{clips}")).remove(0);
+        for (clip, found) in f.clips.iter().zip(relay_art::rig::broken::all(&f).1) {
+            let bad: Vec<_> = found.iter().filter(|x| x.severity == relay_art::check::Severity::Error).collect();
+            assert!(bad.is_empty(), "{kind} {}: {bad:?}", clip.name);
+        }
+    }
+}
+
+/// Lids lie on a ball: an opening wider than it has nothing behind its corners.
+#[test]
+fn no_eye_opens_wider_than_its_ball() {
+    for k in KINDS { assert!(k.skull.lids[0] <= 0.93, "{}: {:?}", k.name, k.skull.lids) }
 }

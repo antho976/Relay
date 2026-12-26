@@ -21,7 +21,7 @@ pub struct Frame {
     pub inner: Vec<V3>,
     /// Down it at even steps: the line it stands round, its one side, its middle and its other side.
     pub rows: Vec<[V3; 4]>,
-    /// More closely, its inner side, and the upper part of its outer one: see [`slip`].
+    /// More closely, its inner side and its outer one: see [`slip`].
     pub over: Vec<V3>,
     pub under: Vec<V3>,
     /// How far off what it lies on it was made.
@@ -97,10 +97,16 @@ const GAP: f32 = 0.002;
 const GIVE: u32 = 4;
 /// How far a lame may turn out from the one above it before that rises too.
 const STANDS: f32 = 0.35;
+/// How much further than the leg under it a plate that hangs is turned at most, all its lames together, radians.
+const OVER_LEG: f32 = 0.45;
+/// How far one that covers a single thigh swings on its two straps to the side that goes to, radians.
+const ASIDE: f32 = 0.22;
+/// Further than this from one frame to the next a lame leaps, degrees.
+const LEAP: f32 = 12.;
 /// Nearer than this it would show through.
 const IN: f32 = 0.0009;
 /// How far a lame is pushed round by the one under it, radians.
-const PUSHED: f32 = 0.03;
+const PUSHED: f32 = 0.10;
 
 /// Which joints were put in for lames: they go as their plate does, by no hand of the recipe's.
 pub fn lames(f: &Figure) -> Vec<bool> {
@@ -140,7 +146,7 @@ pub fn add_to(f: &mut Figure, name: &str, lames: &[Vec<(u16, f32)>], frames: &[F
         // Which lies under which, and a point behind both to look from.
         let laps = (1..many).filter(|l| !frames[l - 1].over.is_empty()).map(|l| {
             let rows = &frames[l].rows;
-            (slip::Lap { up: first + l - 1, low: first + l, over: frames[l - 1].over.clone(), pts: frames[l].under.clone(), give: [1., 0.] }, mul(rows.iter().fold([0.; 3], |s, r| add(s, r[0])), 1. / rows.len().max(1) as f32))
+            (slip::Lap { up: first + l - 1, low: first + l, over: frames[l - 1].over.clone(), pts: frames[l].under.clone(), give: [1., 0.], from: None }, mul(rows.iter().fold([0.; 3], |s, r| add(s, r[0])), 1. / rows.len().max(1) as f32))
         }).collect();
         f.hung.push(Hung { base, leaves, over: false, laps });
         return (0..many).map(|l| vec![((first + l) as u16, 1.)]).collect();
@@ -200,10 +206,23 @@ pub fn add_to(f: &mut Figure, name: &str, lames: &[Vec<(u16, f32)>], frames: &[F
     let held = slid.last() == Some(&false);
     let laps = (1..many).filter(|l| (slid[l - 1] || slid[*l]) && !frames[l - 1].over.is_empty()).map(|l| slip::Lap {
         up: out[l - 1][0].0 as usize, low: out[l][0].0 as usize, over: frames[l - 1].over.clone(), pts: frames[l].under.clone(),
-        give: if !slid[l] { [1., 0.] } else if held && slid[l - 1] { [0.5, 0.5] } else if foot { [1., 0.] } else { [0., 1.] },
+        give: if !slid[l] || foot { [1., 0.] } else if !slid[l - 1] { [0., 1.] } else if held || l > 1 { [0.5, 0.5] } else { [0.25, 0.75] },
+        from: None,
     }).collect();
     if let Some(s) = f.slides.get_mut(start) { s.laps = laps }
     out
+}
+
+/// A lame that lies over the edge of another plate, a couter's over the vambrace, stays over it as the two turn: it gives outward by what
+/// the other lacks. `outer`: the outer side of that one, which is all of one piece and hangs on `low`.
+pub fn over_edge(f: &mut Figure, joint: usize, frame: &Frame, low: usize, outer: &[[V3; 3]]) {
+    // With those of its own plate, where it has some: what the one takes the other is to know of.
+    let Some(own) = f.slides.iter().position(|s| s.joint == joint) else { return };
+    let own = f.slides.iter().position(|s| s.laps.iter().any(|l| l.low == joint || l.up == joint)).unwrap_or(own);
+    let s = &mut f.slides[own];
+    let from = mul(frame.rows.iter().fold([0.; 3], |s, r| add(s, r[0])), 1. / frame.rows.len().max(1) as f32);
+    let pts = slip::Under::beneath(&frame.over, from, outer.iter().map(|t| mul(add(add(t[0], t[1]), t[2]), 1. / 3.)));
+    if pts.len() > 3 { s.laps.push(slip::Lap { up: joint, low, over: frame.over.clone(), pts, give: [1., 0.], from: Some(from) }) }
 }
 
 /// What hangs plumb from a belt: it turns about the line it hangs along, as far out as the leg needs.
@@ -303,6 +322,27 @@ fn near(walls: &[Wall], count: &[bool], p: V3, to: impl Fn(usize, V3) -> V3) -> 
     walls.iter().enumerate().filter(|(i, _)| count[*i]).filter_map(|(i, w)| w.far(to(i, p))).fold(f32::MAX, f32::min)
 }
 
+/// A lame that finds another place to give to from one frame to the next goes there over some: it has weight.
+fn calm(c: &mut Clip, lames: &[usize]) {
+    let n = c.frames.len();
+    if n < 5 { return }
+    let at = |i: usize, d: i64| -> usize { let i = i as i64 + d; if c.looped { i.rem_euclid(n as i64 - 1) as usize } else { i.clamp(0, n as i64 - 1) as usize } };
+    for j in lames {
+        let was: Vec<Trs> = c.frames.iter().map(|p| p[*j]).collect();
+        let leaps: Vec<bool> = (0..n).map(|i| super::math::degrees(qmul(inv(was[at(i, 0)].r), was[at(i, 1)].r)) > LEAP).collect();
+        for i in (0..n).filter(|i| (-4..=3).any(|d| leaps[at(*i, d)])) {
+            let (mut t, mut r) = ([0f32; 3], [0f32; 4]);
+            for (d, w) in [(-3, 1.), (-2, 6.), (-1, 15.), (0, 20.), (1, 15.), (2, 6.), (3, 1.)] {
+                let x = was[at(i, d)];
+                let w = w / 64. * if (0..4).map(|k| x.r[k] * was[i].r[k]).sum::<f32>() < 0. { -1f32 } else { 1. };
+                t = add(t, mul(x.t, w.abs()));
+                (0..4).for_each(|k| r[k] += x.r[k] * w);
+            }
+            c.frames[i][*j] = Trs { t, r: norm(r), ..was[i] };
+        }
+    }
+}
+
 /// Puts the bones of the armour where the body has them in every frame.
 pub fn drive(f: &Figure, c: &mut Clip) {
     if f.slides.is_empty() && f.hung.is_empty() { return }
@@ -318,6 +358,7 @@ pub fn drive(f: &Figure, c: &mut Clip) {
         laps.iter().filter(|l| !l.is_empty()).for_each(|l| slip::Under::settle(l, &mut g, &rest));
         for s in &f.slides { p[s.joint] = Trs { s: f.joints[s.joint].rest.s, ..g[s.joint].from(&g[s.of[0]]) } }
     });
+    calm(c, &f.slides.iter().map(|s| s.joint).filter(|j| f.slides.iter().flat_map(|s| &s.laps).any(|l| l.low == *j || l.up == *j)).collect::<Vec<_>>());
     if f.hung.is_empty() || c.frames.is_empty() { return }
     let (mut walls, mut under) = (walls(f), Vec::new());
     let n = c.frames.len();
@@ -331,6 +372,36 @@ pub fn drive(f: &Figure, c: &mut Clip) {
         let (lo, hi) = own.iter().fold((f32::MAX, f32::MIN), |(l, h), x| (l.min(*x), h.max(*x)));
         let side = if lo > -0.02 { 1. } else if hi < 0.02 { -1. } else { 0. };
         let mine: Vec<bool> = walls.iter().map(|w| rest[w.joint].t[0] * side >= -1e-3).collect();
+        // How far the leg under it is turned against the hips. A plate lies on a thigh turned about as far as that is: one that goes further to
+        // be rid of the last corner stands up like a wing.
+        let hips = f.joints.iter().position(|j| moved::plain(&j.name) == "pelvis").unwrap_or(h.base);
+        let legs: Vec<[usize; 2]> = f.joints.iter().enumerate().filter(|(j, o)| matches!(moved::plain(&o.name).as_str(), "thigh_l" | "thigh_r") && rest[*j].t[0] * side >= -1e-3)
+            .filter_map(|(j, _)| Some([j, f.joints.iter().position(|c| c.parent == Some(j) && moved::plain(&c.name).starts_with("calf"))?])).collect();
+        let against = |i: usize, r: super::math::Q, was: super::math::Q| norm(qmul(inv(norm(qmul(all[i][hips].r, inv(rest[hips].r)))), norm(qmul(r, inv(was)))));
+        let lifted: Vec<f32> = (0..n).map(|i| {
+            if h.over || side == 0. || legs.is_empty() { return f32::MAX }
+            legs.iter().map(|[a, b]| {
+                let (was, now) = (unit(sub(rest[*b].t, rest[*a].t)), unit(sub(all[i][*b].t, all[i][*a].t)));
+                let now = turn(inv(norm(qmul(all[i][hips].r, inv(rest[hips].r)))), now);
+                dot(was, now).clamp(-1., 1.).acos()
+            }).fold(0., f32::max) + OVER_LEG
+        }).collect();
+        // One before a single thigh goes to the side with it: turned out alone it would have to stand off far to be clear of a leg set apart.
+        let aside: Vec<super::math::Q> = (0..n).map(|i| {
+            let ([[a, b]], false, Some(l)) = (&legs[..], h.over, h.leaves.first()) else { return STILL };
+            let o = unit(cross(l.axis, l.low));
+            let (was, now) = (sub(rest[*b].t, rest[*a].t), turn(inv(norm(qmul(all[i][hips].r, inv(rest[hips].r)))), sub(all[i][*b].t, all[i][*a].t)));
+            axis(o, angle(flat(was, o), flat(now, o), o).clamp(-ASIDE, ASIDE))
+        }).collect();
+        // It has weight: it neither leaps up nor drops at once, and is never lower than it may be.
+        let round = c.looped && n > 4;
+        let at = |v: &[f32], i: i64| if round { v[i.rem_euclid(n as i64 - 1) as usize] } else { v[i.clamp(0, n as i64 - 1) as usize] };
+        let r = ((c.fps * 0.07).round() as i64).max(1);
+        let even = |v: Vec<f32>| -> Vec<f32> {
+            let wide: Vec<f32> = (0..n as i64).map(|i| (-r..=r).map(|d| at(&v, i + d)).fold(f32::MIN, f32::max)).collect();
+            let one: Vec<f32> = (0..n as i64).map(|i| (-r..=r).map(|d| at(&wide, i + d)).sum::<f32>() / (2 * r + 1) as f32).collect();
+            (0..n as i64).map(|i| ((-1..=1).map(|d| at(&one, i + d)).sum::<f32>() / 3.).max(v[i as usize])).collect()
+        };
         // Where the lowest lame has to go over the lip of a knee's plate those above it rise with it: it does not stand up alone.
         let mut raised = vec![vec![f32::MIN; n]; h.leaves.len()];
         let laps: Vec<slip::Under> = h.laps.iter().filter_map(|(l, at)| slip::Under::new(l, *at)).collect();
@@ -340,6 +411,7 @@ pub fn drive(f: &Figure, c: &mut Clip) {
             let (mut turned, mut stood): (Vec<Vec<f32>>, Vec<Vec<Trs>>) = Default::default();
             for (k, leaf) in h.leaves.iter().enumerate() {
                 let own = f.joints[leaf.joint].rest;
+                let from = |i: usize| -> Trs { let g = above[i].then(&own); if k == 0 { Trs { r: norm(qmul(g.r, aside[i])), ..g } } else { g } };
                 let clear = |i: usize, at: &Trs| -> f32 { leaf.inner.iter().map(|p| near(&walls, &mine, at.point(*p), |w, p| back[i][w].point(p))).fold(f32::MAX, f32::min) };
                 // What it cannot help at rest is no reason to lift it.
                 let still = leaf.inner.iter().map(|p| near(&walls, &mine, rest[leaf.joint].point(*p), |_, p| p)).fold(f32::MAX, f32::min);
@@ -347,7 +419,7 @@ pub fn drive(f: &Figure, c: &mut Clip) {
                 // Swung in it turns on its straps, at its upper edge; swung out on the edge of the one above that lies on it, so that what is
                 // tucked in under that goes further in, not out through it.
                 let set = |i: usize, angle: f32, off: f32| -> Trs {
-                    let (g, by) = (above[i].then(&own), axis(leaf.axis, angle));
+                    let (g, by) = (from(i), axis(leaf.axis, angle));
                     let out = turn(g.r, unit(cross(leaf.axis, leaf.low)));
                     let on = if angle > 0. { turn(g.r, sub(leaf.lap, turn(by, leaf.lap))) } else { [0.; 3] };
                     Trs { t: add(add(g.t, on), mul(out, off)), r: norm(qmul(g.r, by)), ..g }
@@ -356,22 +428,26 @@ pub fn drive(f: &Figure, c: &mut Clip) {
                 let least = if k > 0 { -0.2f32 } else if f.hung.iter().any(|o| o.leaves.iter().any(|l| l.joint == h.base)) { -1.7 } else { -0.1 };
                 let want: Vec<(f32, f32, f32)> = (0..n).into_par_iter().map(|i| {
                     // Down, as it hung when it was made, however the body leans.
-                    let g = above[i].then(&own);
+                    let g = from(i);
                     let (ax, now) = (turn(g.r, leaf.axis), turn(g.r, leaf.low));
                     // It keeps the slope it had at rest from straight down.
                     let slope = { let r = rest[leaf.joint]; let l = turn(r.r, leaf.low); let a = turn(r.r, leaf.axis); let d = flat([0., 0., -1.], a); angle(d, flat(l, a), a) };
                     let down = flat([0., 0., -1.], ax);
                     let by = if len(down) < 0.2 { 0. } else { angle(flat(now, ax), down, ax) + slope };
-                    let by = by.clamp(least, leaf.most * 0.5).max(raised[k][i]);
+                    let up = { let q = against(i, above[i].r, rest[f.joints[leaf.joint].parent.unwrap_or(h.base)].r); 2. * q[3].abs().min(1.).acos() };
+                    let most = leaf.most.min((lifted[i] - up).max(0.));
+                    let by = by.clamp(least, leaf.most * 0.5).max(raised[k][i].min(most));
+                    // Lames that go round both thighs lie close under one another: further off one would go out through the one above.
+                    let offs: &[f32] = if side == 0. && h.laps.iter().any(|l| l.0.low == leaf.joint) { &[0., 0.003, 0.006] } else { &[0., 0.003, 0.006, 0.010] };
                     if clear(i, &set(i, by, 0.)) >= gap { return (by, 0., by) }
                     // The least it can do: turn, or give a little on its straps where a corner would need it to swing far out.
                     let step = 3f32.to_radians();
                     let mut best: Option<(f32, f32, f32)> = None;
-                    for off in [0f32, 0.003, 0.006, 0.010] {
+                    for off in offs.iter().copied() {
                         let dear = off * 22.;
                         let mut a = by;
-                        while a < leaf.most && best.is_none_or(|b| a - by + dear < b.0) && clear(i, &set(i, a, off)) < gap { a += step }
-                        if a >= leaf.most || best.is_some_and(|b| a - by + dear >= b.0) { continue }
+                        while a < most && best.is_none_or(|b| a - by + dear < b.0) && clear(i, &set(i, a, off)) < gap { a += step }
+                        if a >= most || best.is_some_and(|b| a - by + dear >= b.0) { continue }
                         if a > by {
                             let (mut lo, mut hi) = (a - step, a);
                             for _ in 0..5 { let m = (lo + hi) / 2.; if clear(i, &set(i, m, off)) < gap { lo = m } else { hi = m } }
@@ -382,21 +458,12 @@ pub fn drive(f: &Figure, c: &mut Clip) {
                     if let Some((_, a, off)) = best { return (a, off, by) }
                     // As far as it turns is not enough (its sides only slide along what they are near): the least turn that gives about as much
                     // as any. Closer than it likes is no matter; only when it would go in do its straps give.
-                    let all: Vec<(f32, f32)> = (0..=8).map(|q| by + (leaf.most - by) * q as f32 / 8.).map(|a| (clear(i, &set(i, a, 0.)), a)).collect();
+                    let all: Vec<(f32, f32)> = (0..=8).map(|q| by + (most - by).max(0.) * q as f32 / 8.).map(|a| (clear(i, &set(i, a, 0.)), a)).collect();
                     let top = all.iter().fold(f32::MIN, |m, x| m.max(x.0));
                     let best = all.iter().find(|x| x.0 >= top.min(IN) - 0.0006).map_or(by, |x| x.1);
                     let off = if clear(i, &set(i, best, 0.)) >= IN.min(gap) { 0. } else { (1..=GIVE).map(|q| q as f32 * 0.0025).find(|o| clear(i, &set(i, best, *o)) >= IN.min(gap)).unwrap_or(if clear(i, &set(i, best, GIVE as f32 * 0.0025)) > clear(i, &set(i, best, 0.)) + 0.002 { GIVE as f32 * 0.0025 } else { 0. }) };
                     (best, off, by)
                 }).collect();
-                // It has weight: it neither leaps up nor drops at once, and is never lower than it may be.
-                let round = c.looped && n > 4;
-                let at = |v: &[f32], i: i64| if round { v[i.rem_euclid(n as i64 - 1) as usize] } else { v[i.clamp(0, n as i64 - 1) as usize] };
-                let r = ((c.fps * 0.07).round() as i64).max(1);
-                let even = |v: Vec<f32>| -> Vec<f32> {
-                    let wide: Vec<f32> = (0..n as i64).map(|i| (-r..=r).map(|d| at(&v, i + d)).fold(f32::MIN, f32::max)).collect();
-                    let one: Vec<f32> = (0..n as i64).map(|i| (-r..=r).map(|d| at(&wide, i + d)).sum::<f32>() / (2 * r + 1) as f32).collect();
-                    (0..n as i64).map(|i| ((-1..=1).map(|d| at(&one, i + d)).sum::<f32>() / 3.).max(v[i as usize])).collect()
-                };
                 let angles = even(want.iter().map(|w| w.0).collect());
                 let offs = even(want.iter().map(|w| w.1).collect());
                 above = (0..n).map(|i| set(i, angles[i], offs[i])).collect();
@@ -416,11 +483,12 @@ pub fn drive(f: &Figure, c: &mut Clip) {
                     if by > 1e-3 && to > turned[k - 1][i] { raised[k][i] -= to - turned[k - 1][i]; raised[k - 1][i] = raised[k - 1][i].max(to); more = true }
                 }
             }
-            for k in 1..h.leaves.len() {
+            // From the last up, each hanging from the one it raises: what that rises it need not turn itself, or the angles of all of them add up.
+            for k in (1..h.leaves.len()).rev() {
                 for i in 0..n {
                     let past = turned[k][i] - STANDS;
                     let to = (turned[k - 1][i] + past * 0.5).min(h.leaves[k - 1].most * 0.7);
-                    if past > 0.02 && to > turned[k - 1][i] { raised[k - 1][i] = raised[k - 1][i].max(to); more = true }
+                    if past > 0.02 && to > turned[k - 1][i] { raised[k][i] -= to - turned[k - 1][i]; raised[k - 1][i] = raised[k - 1][i].max(to); more = true }
                 }
             }
             if !more || pass == 4 { break }

@@ -103,6 +103,60 @@ fn a_layer_that_shows_through_another_is_seen() {
     assert!(t.message.contains(", -0.1"), "{t:?}");
 }
 
+/// A skirt of cloth with two sides and a lip between them, from the waist to above the knees. Bone 3 lifts the front of its hem.
+fn skirt(m: &mut Made) {
+    let on = |p: V3| { let w = ((0.95 - p[2]) / 0.57 * (0.1 - p[1]) / 0.2).clamp(0., 1.); if w > 0.5 { vec![(3, w), (1, 1. - w)] } else { vec![(1, 1. - w), (3, w)] } };
+    let (lo, hi) = ([-0.22f32, -0.1], [0.22f32, 0.1]);
+    let ring = |by: f32| -> Vec<[f32; 2]> {
+        let (l, h) = (lo.map(|x| x + by), hi.map(|x| x - by));
+        let along = |a: [f32; 2], b: [f32; 2]| (0..24).map(move |i| { let t = i as f32 / 24.; [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t] });
+        [along(l, [h[0], l[1]]), along([h[0], l[1]], h), along(h, [l[0], h[1]]), along([l[0], h[1]], l)].into_iter().flatten().collect()
+    };
+    let (out, inn) = (ring(0.), ring(0.006));
+    let n = out.len();
+    let from = m.at.len() as u32;
+    for r in [&out, &inn] { for j in 0..=24 { for p in r {
+        let p = [p[0], p[1], 0.38 + 0.57 * j as f32 / 24.];
+        m.at.push(p);
+        let mut h = [(0, 0.); 8];
+        on(p).into_iter().zip(&mut h).for_each(|(w, h)| *h = w);
+        m.skin.push(h);
+    } } }
+    let id = |side: usize, j: usize, i: usize| from + (side * 25 * n + j * n + i % n) as u32;
+    let mut quad = |q: [u32; 4], worn: u32| { m.tris.extend([[q[0], q[1], q[2]], [q[0], q[2], q[3]]]); m.mat.extend([1; 2]); m.worn.extend([worn; 2]) };
+    for i in 0..n {
+        for j in 0..24 {
+            quad([id(0, j, i), id(0, j, i + 1), id(0, j + 1, i + 1), id(0, j + 1, i)], 2);
+            quad([id(1, j, i), id(1, j + 1, i), id(1, j + 1, i + 1), id(1, j, i + 1)], 3);
+        }
+        quad([id(0, 0, i), id(1, 0, i), id(1, 0, i + 1), id(0, 0, i + 1)], 3);
+        quad([id(0, 24, i), id(0, 24, i + 1), id(1, 24, i + 1), id(1, 24, i)], 3);
+    }
+}
+
+/// A thigh under a hem that is lifted has the skirt round it, and comes through nothing. Pushed out through the front of the
+/// same skirt it does, in the middle of it, close above the hem, and with the hem lifted and the thigh seen under it besides.
+#[test]
+fn a_thigh_under_a_lifted_hem_comes_through_nothing_and_one_through_its_front_does() {
+    let lift = (3, [0., -0.03, 0.27]);
+    let of = |bulge: Option<[f32; 2]>, lifted: bool| {
+        let mut m = body();
+        skirt(&mut m);
+        if let Some([lo, hi]) = bulge { m.block([0.06, -0.075, lo], [0.14, -0.06, hi], 8, 0, 0, &one(5)) }
+        let mut pose = vec![];
+        if lifted { pose.push(lift) }
+        if bulge.is_some() { pose.push((5, [0., -0.09, 0.])) }
+        told(&m.figure(&["Skin", "Skirt"], &pose))
+    };
+    let shows = |f: &[Finding]| f.iter().any(|f| f.check == "shows");
+    let (still, moving) = of(None, true);
+    assert!(!shows(&still) && !shows(&moving), "{still:?} {moving:?}");
+    for (at, lifted) in [([0.62, 0.72], false), ([0.44, 0.52], false), ([0.76, 0.84], true), ([0.70, 0.78], true)] {
+        let (still, moving) = of(Some(at), lifted);
+        assert!(!shows(&still) && shows(&moving), "{at:?} {lifted}: {still:?} {moving:?}");
+    }
+}
+
 /// A plate is a hand wide, and what comes through the middle of it is seen all the same.
 #[test]
 fn a_thigh_that_bulges_through_a_plate_is_seen() {

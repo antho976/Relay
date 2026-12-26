@@ -280,7 +280,8 @@ fn steps(dir: &Path) {
         ];
         let joints = [
             json!({"bone": "spine_01", "on": "pelvis", "frame": [0.0, 0.0, 0.0, 1.0], "bend": [-15.0, 40.0], "side": [-22.0, 22.0], "twist": [-28.0, 28.0]}),
-            json!({"bone": "hand_r", "on": "spine_01", "frame": [0.0, 0.6, 0.0, 0.8], "bend": [-3.0, 145.0], "side": [-3.0, 3.0], "twist": [-10.0, 10.0]}),
+            // Nearly straight up in Unreal, as the last of a level tail: where the engine's angles lose a turn that is not of unit length.
+            json!({"bone": "hand_r", "on": "spine_01", "frame": [0.99999, 0.0, 0.0, -0.00516], "bend": [-3.0, 145.0], "side": [-3.0, 3.0], "twist": [-10.0, 10.0]}),
         ];
         std::fs::create_dir_all(dir.join("dolls")).unwrap();
         let said = json!({"bodies": bodies.iter().map(|n| &all[*n]).collect::<Vec<_>>(), "constraints": bodies.iter().filter(|n| **n > 0).map(|n| &joints[n - 1]).collect::<Vec<_>>(), "pass": if bodies.len() > 2 { json!([["pelvis", "hand_r"]]) } else { json!([]) }});
@@ -546,6 +547,26 @@ fn a_file_comes_in_whole_and_again_without_losing_what_holds_it() {
     assert!(output.status.success(), "{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
 }
 
+/// Hair by the strand, against a stand-in for the editor's Groom.
+#[test]
+fn hair_comes_by_the_strand_and_its_strips_only_from_afar() {
+    let dir = tempfile::tempdir().unwrap();
+    let runner = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/unreal_py/tests/run_groom.py");
+    let done = std::process::Command::new("python3").arg("-B").arg(runner).arg(dir.path()).output().unwrap();
+    assert!(done.status.success(), "{}{}", String::from_utf8_lossy(&done.stdout), String::from_utf8_lossy(&done.stderr));
+    // What it is told comes from the manifest beside the figure, and half a file is no hair.
+    let (file, hair) = (dir.path().join("SK_Ada.glb"), dir.path().join("SK_Ada_Groom.abc"));
+    std::fs::write(&file, Draw::man(&[]).glb()).unwrap();
+    assert!(facts(&file, &[]).unwrap()["strands"].is_null(), "no manifest, no strands");
+    std::fs::write(dir.path().join("manifest.json"), json!({"figures": [{"figure": "SK_Ada", "file": "SK_Ada.glb", "strands": {"file": "SK_Ada_Groom.abc", "strands": 3, "groups": [{}]}}]}).to_string()).unwrap();
+    assert!(format!("{:#}", facts(&file, &[]).unwrap_err()).contains("export it again"));
+    std::fs::write(&hair, b"Ogawa\x00\x00\x01").unwrap();
+    assert!(format!("{:#}", facts(&file, &[]).unwrap_err()).contains("not written to its end"));
+    std::fs::write(&hair, b"Ogawa\xff\x00\x01").unwrap();
+    let said = facts(&file, &[]).unwrap();
+    assert!(said["strands"]["md5"].as_str().unwrap().len() == 32 && said["strands"]["file"] == json!(hair) && said["strands"]["strands"] == 3, "{said}");
+}
+
 /// Effects made with the editor's Niagara tools, against a stand-in that answers as those do.
 #[test]
 fn effects_become_systems_and_what_was_changed_stays() {
@@ -575,7 +596,7 @@ fn what_a_real_editor_makes_of_it() {
     if !real_steps(&steps_at) { eprintln!("no relay-art on the PATH: figures and land of its own are not tried"); }
     let python = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/unreal_py");
     let mut command = Command::new(crate::unreal_process::editor_binary(&engine));
-    command.arg(&uproject).arg(format!("-ExecutePythonScript={}", python.join("tests/real_import.py").display())).args(["-Unattended", "-NoSplash", "-NoSound", "-stdout"]);
+    command.arg(&uproject).arg(format!("-ExecutePythonScript={}", python.join("tests/real_import.py").display())).args(["-Unattended", "-NoSplash", "-NoSound", "-stdout"]).args(crate::unreal_process::NO_REPORTS);
     command.args(["-UseFixedTimeStep", "-FPS=60"]); // a fall is the same fall on a busy machine
     crate::unreal_process::no_window(&mut command);
     command.env("RELAY_ART_STEPS", &steps_at).env("RELAY_ART_PY", &python);

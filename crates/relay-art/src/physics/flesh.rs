@@ -95,6 +95,8 @@ fn pieces(m: &relay_mesh::Mesh) -> Vec<usize> {
 
 /// The bodies of a figure, the ones that others hang on first. `rest`: its bones at rest.
 pub fn limbs(f: &Figure) -> Vec<Limb> {
+    // Hair weighs next to nothing and holds nothing up: with the layers of its coat as flesh a wolf is three wolves.
+    let f = &*f.unhaired();
     let n = f.joints.len();
     let rest: Vec<Pose> = globals(&f.joints, &f.rest()).iter().map(|t| Pose::new(wide(t.t), qnorm(t.r.map(f64::from)))).collect();
     let names: Vec<String> = f.joints.iter().map(|j| plain(&j.name)).collect();
@@ -203,7 +205,7 @@ pub fn limbs(f: &Figure) -> Vec<Limb> {
         // What is small lies on it and holds nothing: a lock is a sheet, open under it.
         let small = pieces(&f.mesh);
         let holds: f64 = f.mesh.tris().zip(small).filter(|t| t.1 >= 64).map(|(t, _)| { let [a, b, c] = t.map(|v| wide(f.mesh.positions[v as usize])); dot(a, cross(b, c)) / 6. }).sum();
-        let by = (holds.abs() * 1000. / mass.iter().sum::<f64>().max(1e-9)).clamp(0.2, 1.);
+        let by = ((holds.abs() - f.fluff as f64).max(holds.abs() * 0.4) * 1000. / mass.iter().sum::<f64>().max(1e-9)).clamp(0.2, 1.);
         mass.iter_mut().for_each(|m| *m *= by);
     }
     for (l, m) in out.iter_mut().zip(mass) {
