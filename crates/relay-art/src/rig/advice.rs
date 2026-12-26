@@ -29,6 +29,11 @@ pub fn hows(f: &Figure) -> Vec<How> {
     let g = super::globals(&f.joints, &f.rest());
     let at = |n: &str| f.joint(n).map(|j| g[j].t);
     let (low, wide) = at("thigh_l").zip(at("calf_l")).map_or((f32::MIN, 0.), |(a, b)| ((a[2] + b[2]) / 2., (a[0] + b[0]).abs() / 4.));
+    // Of one that ends higher the part along its hem, as far as that is under the fork: a short skirt is one ring there, shorts are two.
+    let fork = at("thigh_l").zip(at("calf_l")).map_or(f32::MIN, |(a, b)| a[2] - (a[2] - b[2]) * 0.28);
+    let mut hem = vec![f32::MAX; out.len()];
+    if fork > low { for (t, v) in f.mesh.tris().enumerate() { for v in v { let h = &mut hem[part[t] as usize]; *h = h.min(f.mesh.positions[v as usize][2]) } } }
+    let lows: Vec<f32> = hem.iter().map(|h| if *h == f32::MAX { low } else { (h + (fork - low) * 0.5).clamp(low, fork) }).collect();
     // The points down there by where they are, a seam's as one, and which hang together.
     let mut spots: std::collections::HashMap<(u32, [u32; 3]), usize> = Default::default();
     let mut up: Vec<usize> = Vec::new();
@@ -43,7 +48,7 @@ pub fn hows(f: &Figure) -> Vec<How> {
         if swing.is_some_and(|s| s[t] > 0) { *o = How::Swings; continue }
         *o = How::Cloth;
         let at = v.map(|v| f.mesh.positions[v as usize]);
-        if at.iter().any(|p| p[2] >= low) { continue }
+        if at.iter().any(|p| p[2] >= lows[part[t] as usize]) { continue }
         let ids = at.map(|p| *spots.entry((part[t], p.map(f32::to_bits))).or_insert_with(|| { up.push(up.len()); xs.push((part[t], p[0])); up.len() - 1 }));
         for i in [1, 2] { let (a, b) = (top(&mut up, ids[0]), top(&mut up, ids[i])); up[a] = b }
     }

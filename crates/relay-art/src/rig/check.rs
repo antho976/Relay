@@ -95,7 +95,10 @@ pub fn check(f: &Figure) -> Vec<Finding> {
     if f.loose > 0 {
         say("weights", Error, format!("{} points hang on no bone; they stay behind when the body moves", f.loose), "add them again in a recipe with bone=\"auto\", or weights() of a body like it");
     }
-    let over = |n: usize| f.skin.iter().filter(|h| h.iter().filter(|(_, w)| *w > 0.001).count() > n).count();
+    // Not those of a garment: `cloth.wear` gives it up to eight itself, for it would tear at an elbow or a fork with four.
+    let mut own = vec![true; f.skin.len()];
+    if let Some(w) = f.mesh.u32s("worn") { for t in (0..f.mesh.faces()).filter(|t| w[*t] > 0) { f.mesh.face_verts(t).iter().for_each(|v| own[*v as usize] = false) } }
+    let over = |n: usize| f.skin.iter().zip(&own).filter(|(h, own)| **own && h.iter().filter(|(_, w)| *w > 0.001).count() > n).count();
     if over(4) > 0 {
         say("weights", Warning, format!("{} points hang on more than four bones", over(4)), "fine for UE5 on a PC; phones and Godot's usual skin take four");
     }
