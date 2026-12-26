@@ -221,8 +221,8 @@ pub fn shock(b: &mut Rig, parent: &str, moves: &str, tag: &str, from: P, to: P, 
     b.on(&foot, M::Metal).turned(&g, &[[r * 0.45, r * 0.3], [r * 0.45, r * 0.9], [r * 1.10, r * 1.1], [r * 1.10, r * 1.35], [r * 0.62, r * 1.5], [r * 0.62, l * 0.42], [r * 0.52, l * 0.425], [r * 0.32, l * 0.43]], n);
     for k in 0..3 { b.on(&foot, M::Steel).hoop(&g, &[[r * 0.62, r * (1.9 + 0.35 * k as f64)], [r * 0.95, r * (1.95 + 0.35 * k as f64)], [r * 0.95, r * (2.1 + 0.35 * k as f64)], [r * 0.62, r * (2.15 + 0.35 * k as f64)]], n) }
     let (z0, z1, turns) = (r * 3.0, l - r * 1.5, 8.5);
-    let m = b.sides(130, 40);
-    b.on(&foot, M::Second).tube(&(0..=m).map(|i| { let t = i as f64 / m as f64; let a = t * turns * TAU; g.of([r * 0.86 * a.cos(), r * 0.86 * a.sin(), mix(z0, z1, t)]) }).collect::<Vec<_>>(), &|_| r * 0.15, 7);
+    let m = b.sides(130, 20);
+    b.on(&foot, M::Second).tube(&(0..=m).map(|i| { let t = i as f64 / m as f64; let a = t * turns * TAU; g.of([r * 0.86 * a.cos(), r * 0.86 * a.sin(), mix(z0, z1, t)]) }).collect::<Vec<_>>(), &|_| r * 0.15, 5);
     for (bone, at) in [(&head, from), (&foot, to)] {
         let e = Frame::along(at, about, [0., 0.3, 1.]);
         b.on(bone, M::Metal).turned(&e, &[[r * 0.42, -r * 0.42], [r * 0.52, -r * 0.36], [r * 0.52, r * 0.36], [r * 0.42, r * 0.42]], n);
@@ -265,7 +265,7 @@ pub fn cushion(s: &mut Shell, f: &Frame, size: P, k: f64, n: usize) {
 
 /// A seat that looks to -y, its cushion's middle at a frame's origin.
 pub fn seat(b: &mut Rig, bone: &str, f: &Frame, w: f64, bucket: bool) {
-    let (n, k) = (b.sides(24, 8), b.sides(12, 8));
+    let (n, k) = (b.sides(24, 8), b.sides(12, 4));
     let s = b.on(bone, M::Seat);
     let low = f.move_([0., 0.02, 0.]).turn(0, -6.);
     cushion(s, &low, [w * 0.72, 0.50, 0.15], 4., n);
@@ -396,6 +396,25 @@ pub fn bowl(b: &mut Rig, bone: &str, f: &Frame, r: f64, lit: M) {
         b.on(bone, M::Glass).turned(f, &[[r * 0.44, -r * 0.22], [r * 0.40, -r * 0.08], [r * 0.28, r * 0.02], [r * 0.14, r * 0.07], [0., r * 0.085]], n);
     } else { b.on(bone, lit).turned(f, &[[r * 0.42, -r * 0.62], [r * 0.42, -r * 0.40], [r * 0.34, -r * 0.24], [r * 0.18, -r * 0.14], [0., -r * 0.11]], n / 2) }
     b.on(bone, M::Trim).hoop(f, &[[r * 0.97, -r * 0.30], [r * 1.07, -r * 0.30], [r * 1.10, -0.004], [r * 1.075, 0.005], [r * 1.02, 0.004], [r * 0.985, -0.006]], n);
+}
+
+/// A round headlamp behind a ribbed lens: a reflector in facets, a bulb with its cap, a ring of light, about a frame's z.
+pub fn lantern(b: &mut Rig, bone: &str, f: &Frame, r: f64) {
+    let n = b.sides(32, 4);
+    let m = b.sides(40, 4);
+    let rings: Vec<Vec<P>> = (0..=6).map(|i| { let t = 1. - i as f64 / 6.; (0..m).map(|j| { let a = TAU * j as f64 / m as f64; let q = mix(r * 0.16, r * 0.90, t) * if j % 2 == 0 { 1. } else { 0.965 }; f.of([q * a.cos(), q * a.sin(), r * (-0.62 + 0.58 * t * t)]) }).collect() }).collect();
+    b.on(bone, M::Metal).loft(&rings, true, [false; 2]);
+    // The bulb on its foot, its tip dipped in silver, held by a bridge.
+    b.on(bone, M::Trim).turned(f, &[[r * 0.18, -r * 0.66], [r * 0.18, -r * 0.54], [0., -r * 0.54]], n / 2);
+    b.on(bone, M::Lamp).turned(f, &[[r * 0.13, -r * 0.54], [r * 0.17, -r * 0.42], [r * 0.17, -r * 0.30], [0., -r * 0.30]], n / 2);
+    b.on(bone, M::Metal).turned(f, &[[r * 0.19, -r * 0.31], [r * 0.19, -r * 0.24], [r * 0.12, -r * 0.17], [0., -r * 0.15]], n / 2);
+    b.on(bone, M::Trim).block(&f.move_([0., 0., -r * 0.25]), [-r * 0.86, -r * 0.03, -r * 0.02], [r * 0.86, r * 0.03, r * 0.02], 0.001);
+    // Round it a ring of light in its black bezel.
+    b.on(bone, M::Trim).hoop(f, &[[r * 0.86, -r * 0.12], [r * 0.86, -r * 0.02], [r * 1.00, -r * 0.02], [r * 1.00, -r * 0.12]], n);
+    b.on(bone, M::Lamp).hoop(f, &[[r * 0.89, -r * 0.03], [r * 0.90, r * 0.02], [r * 0.95, r * 0.02], [r * 0.96, -r * 0.03]], n);
+    // The lens: domed, with upright ribs.
+    let lens = |u: f64, v: f64| { let (a, q) = (u * TAU, (1. - v) * r); let (x, y) = (q * a.cos(), q * a.sin()); let k = ease(0.96, 0.86, q / r); f.of([x, y, r * 0.04 + r * 0.24 * (1. - (q / r).powi(2)) + r * 0.012 * k * (x / r * 34.).cos()]) };
+    b.on(bone, M::Glass).grid(&lens, m, (n / 3).max(4), true);
 }
 
 /// A pipe's mouth: hollow, dark inside.

@@ -2,7 +2,7 @@
 
 use super::rig::Rig;
 use super::shell::{cross, dot, sub, Frame, P};
-use crate::recipe::{Act, ClipRecipe, Ease, KeyAt, NoSpan, Span};
+use crate::recipe::{Act, ClipRecipe, Ease, FaceShape, KeyAt, NoSpan, Span, Spot};
 
 struct Clips<'a> { rig: &'a Rig, out: Vec<ClipRecipe>, span: Span }
 
@@ -40,6 +40,10 @@ impl Clips<'_> {
     }
     fn shift(&mut self, bone: &str, at: &[(f64, P)]) { self.keys(bone, at.iter().map(|(t, p)| KeyAt { t: *t, rot: None, at: Some(*p), ease: Ease::Smooth }).collect()) }
     fn rock(&mut self, bone: &str, at: &[(f64, P, P)]) { self.keys(bone, at.iter().map(|(t, r, p)| KeyAt { t: *t, rot: Some(*r), at: Some(*p), ease: Ease::Smooth }).collect()) }
+    fn face(&mut self, name: &str, at: &[(f64, f64)]) {
+        if !self.rig.pulls.iter().any(|p| p.0 == name) { return }
+        self.out.last_mut().expect("a clip").acts.push((Act::Face { name: name.into(), keys: at.to_vec() }, NoSpan(self.span.clone())));
+    }
     fn wheels(&self) -> Vec<String> { self.rig.bones.iter().filter(|b| b.name.starts_with("wheel_")).map(|b| b.name.clone()).collect() }
     fn hubs(&self) -> Vec<String> { self.rig.bones.iter().filter(|b| b.name.starts_with("hub_")).map(|b| b.name.clone()).collect() }
 
@@ -125,8 +129,9 @@ pub fn clips(rig: &Rig, kind: &str, span: Span) -> Vec<ClipRecipe> {
             k.turn("stand", &[(0., -72.), (2., -72.)], Ease::Hold);
             // Both ends of it pressed down as far as they go, and up.
             k.clip("suspension", 2., true);
-            k.shift("slider", &[(0., [0., 0., 0.]), (0.5, [0., 0.032, 0.078]), (1., [0., 0., 0.]), (1.5, [0., -0.012, -0.030]), (2., [0., 0., 0.])]);
-            k.push("swingarm", &[(0., 0.), (0.5, 8.5), (1., 0.), (1.5, -4.), (2., 0.)]);
+            k.shift("slider", &[(0., [0., 0., 0.]), (0.5, [0., 0.029, 0.072]), (1., [0., 0., 0.]), (1.5, [0., -0.012, -0.030]), (2., [0., 0., 0.])]);
+            k.push("swingarm", &[(0., 0.), (0.5, 8.7), (1., 0.), (1.5, -3.6), (2., 0.)]);
+            k.turn("stand", &[(0., -72.), (2., -72.)], Ease::Hold);
             k.rock("chassis", &[(0., [0.; 3], [0.; 3]), (0.5, [0.; 3], [0., 0., -0.072]), (1., [0.; 3], [0.; 3]), (1.5, [0.; 3], [0., 0., 0.030]), (2., [0.; 3], [0.; 3])]);
             k.clip("steer", 3., true);
             k.turn("fork", &[(0., 0.), (0.8, 24.), (2.2, -24.), (3., 0.)], Ease::Smooth);
@@ -145,7 +150,11 @@ pub fn clips(rig: &Rig, kind: &str, span: Span) -> Vec<ClipRecipe> {
         }
         "ship" => {
             k.clip("sail", 6., true);
-            k.rock("hull", &[(0., [0., 3., 0.], [0., 0., 0.]), (1.5, [1.1, 4.4, 0.], [0., 0., 0.22]), (3., [0., 5.6, 0.], [0., 0., 0.]), (4.5, [-1.1, 4.2, 0.], [0., 0., -0.22]), (6., [0., 3., 0.], [0., 0., 0.])]);
+            // Over a swell: her bow up and down again, over and back; the cloth slackens as she rights herself, and fills.
+            k.rock("hull", &[(0., [0., 2., 0.], [0., 0., 0.]), (1.5, [2.8, 6.5, 0.], [0., 0., 0.45]), (3., [0., 10., 0.], [0., 0., 0.]), (4.5, [-2.8, 5.5, 0.], [0., 0., -0.45]), (6., [0., 2., 0.], [0., 0., 0.])]);
+            k.face("sails_slack", &[(0., 0.9), (0.8, 1.), (3., 0.), (3.6, 0.1), (5.2, 0.55), (6., 0.9)]);
+            for (n, o) in [("flags_1", 0.), ("flags_2", 0.25)] { k.face(n, &(0..=48).map(|i| { let t = i as f64 / 8.; (t, 0.5 + 0.5 * ((t + o) * std::f64::consts::TAU).sin()) }).collect::<Vec<_>>()) }
+            for (i, m) in ["fore", "main", "mizzen"].iter().enumerate() { for (j, y) in ["lower", "top", "topgallant"].iter().enumerate() { let d = 2. + 0.8 * j as f64; let late = 0.2 * i as f64; k.turn(&format!("yard_{m}_{y}"), &[(0., -d), (1.2 + late, 0.), (3. + late, d), (6., -d)], Ease::Smooth) } }
             for i in 1..=3 { let d = i as f64; k.turn(&format!("jib_{i}"), &[(0., 0.), (1.5, 2. + d), (3., 0.), (4.5, -2.), (6., 0.)], Ease::Smooth) }
             k.turn("spanker", &[(0., 6.), (3., 11.), (6., 6.)], Ease::Smooth);
             k.turn("helm", &[(0., 0.), (1.5, 25.), (3., 0.), (4.5, -25.), (6., 0.)], Ease::Smooth);
@@ -159,8 +168,13 @@ pub fn clips(rig: &Rig, kind: &str, span: Span) -> Vec<ClipRecipe> {
             k.clip("steer", 4., true);
             k.turn("helm", &[(0., 0.), (1., 200.), (2., 0.), (3., -200.), (4., 0.)], Ease::Linear);
             k.turn("rudder", &[(0., 0.), (1., 30.), (2., 0.), (3., -30.), (4., 0.)], Ease::Smooth);
-            k.clip("open_ports", 2., false);
-            for i in 1..=7 { let t = 0.12 * i as f64; k.both(&format!("port_{i}"), &[(0., 0.), (t, 0.), (t + 0.8, -96.), (2., -92.)], Ease::Smooth) }
+            // The lids go up one after another, and behind each its gun is run out.
+            k.clip("open_ports", 3.6, false);
+            for i in 1..=7 {
+                let t = 0.12 * i as f64;
+                k.both(&format!("port_{i}"), &[(0., 0.), (t, 0.), (t + 0.8, -96.), (2., -92.), (3.6, -92.)], Ease::Smooth);
+                for (s, m) in [("l", 1.), ("r", -1.)] { k.shift(&format!("gun_{i}_{s}"), &[(0., [0.; 3]), (t + 0.9, [0.; 3]), (t + 2.1, [0.82 * m, 0., 0.]), (t + 2.4, [0.78 * m, 0., 0.]), (3.6, [0.78 * m, 0., 0.])]) }
+            }
             k.opens("open_doors", 1.4, &[("cabin_door_l", 85.), ("cabin_door_r", 85.), ("fore_door_l", -85.), ("fore_door_r", -85.)]);
         }
         "hovercraft" => {
@@ -190,4 +204,14 @@ pub fn clips(rig: &Rig, kind: &str, span: Span) -> Vec<ClipRecipe> {
         _ => {}
     }
     k.out
+}
+
+/// The shapes its cloth takes in the wind.
+pub fn shapes(rig: &Rig, span: Span) -> Vec<FaceShape> {
+    let mut all: Vec<FaceShape> = Vec::new();
+    for (n, at, r, by) in &rig.pulls {
+        let i = all.iter().position(|s| s.name == *n).unwrap_or_else(|| { all.push(FaceShape { name: n.clone(), pulls: vec![], span: span.clone() }); all.len() - 1 });
+        all[i].pulls.push((Spot::At(*at), *r, *by));
+    }
+    all
 }

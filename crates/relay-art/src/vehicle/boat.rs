@@ -34,7 +34,7 @@ pub fn rowing(b: &mut Rig) {
             let (lo, hi) = (edge(i), edge(i + 1));
             let lap = if i == 0 { 0. } else { 0.024 };
             // The top one and what goes under water have colours of their own.
-            h.plank(&mut skin, Some(&mut inner), &|t| lo(t) - lap, &hi, [0.004, 0.999], n, [if i == 0 { 0. } else { THICK }, 0.], [2. * THICK, THICK], 0.0025);
+            h.plank(&mut skin, Some(&mut inner), &|t| lo(t) - lap * ease(0.01, 0.13, t), &hi, [0.004, 0.999], n, [if i == 0 { 0. } else { THICK }, 0.], [2. * THICK, THICK], 0.0025);
             b.on(c, if i + 1 == STRAKES { M::Second } else { M::Paint }).add(&skin);
             b.on(c, M::Wood).add(&inner);
             // Varnished inside down into every lap.
@@ -80,10 +80,12 @@ pub fn rowing(b: &mut Rig) {
     let z0 = l[l.len() - 1][2];
     let top = h.at(0., 1.)[2] + 0.075;
     l.extend((1..=10).map(|k| { let z = mix(z0, top, k as f64 / 10.); [0., through(&h.bow, z), z] }));
+    // The bend from the one into the other is a sweep.
+    for _ in 0..6 { let was = l.clone(); for i in n.saturating_sub(5)..(n + 5) { l[i] = lerp(was[i], lerp(was[i - 1], was[i + 1], 0.5), 0.6) } }
     let m = l.len();
     let way: Vec<(P, P)> = (0..m).map(|i| { let w = unit(sub(l[(i + 1).min(m - 1)], l[i.saturating_sub(1)])); (l[i], cross(w, [-1., 0., 0.])) }).collect();
     // Broad where the planks run into it, drawn in to its front, a band of metal round that from the ring to the heel.
-    ribbon(b.on(c, M::Wood), &way, &round(&[(-0.026, -0.032, 0.006), (0.026, -0.032, 0.006), (0.027, 0.006, 0.004), (0.011, 0.050, 0.004), (-0.011, 0.050, 0.004), (-0.027, 0.006, 0.004)], 3), false);
+    ribbon(b.on(c, M::Wood), &way, &round(&[(-0.030, -0.040, 0.006), (0.030, -0.040, 0.006), (0.031, 0.006, 0.004), (0.011, 0.050, 0.004), (-0.011, 0.050, 0.004), (-0.031, 0.006, 0.004)], 3), false);
     ribbon(b.on(c, M::Metal), &way[..m - 1], &[[-0.0105, 0.046], [0.0105, 0.046], [0.0085, 0.0525], [-0.0085, 0.0525]], false);
     for i in (2..m - 1).step_by(3) { b.on(c, M::Metal).stud(mad(way[i].0, unit(way[i].1), 0.0525), way[i].1, 0.0042, 8) }
     let r = (through(&h.stern, 1.) - through(&h.stern, 0.)) / 1.;
@@ -139,7 +141,7 @@ pub fn rowing(b: &mut Rig) {
     let p = f.of([0., 0.10, 0.075]);
     b.bone("rudder", c, p, f.y);
     let g = Frame { o: f.of([0., 0., 0.050]), x: f.z, y: f.y, z: [1., 0., 0.] };
-    let blade = round(&[(0., 0.02, 0.02), (0.20, 0.03, 0.06), (0.235, 0.20, 0.08), (0.10, 0.40, 0.10), (0.085, 0.64, 0.02), (0., 0.64, 0.01)], 4);
+    let blade = round(&[(0., 0.02, 0.02), (0.20, 0.03, 0.06), (0.235, 0.20, 0.08), (0.10, 0.40, 0.10), (0.092, 0.60, 0.10), (0.092, 0.795, 0.02), (0., 0.795, 0.01)], 4);
     b.on("rudder", M::Wood).plate(&g.move_([0.012, 0., 0.013]), &blade, &[], 0.026, 0.006);
     for y in [0.16, 0.46] {
         b.on("rudder", M::Metal).block(&g.move_([0.05, y, 0.]), [-0.062, -0.013, -0.0165], [0.13, 0.013, 0.0165], 0.003);
@@ -150,7 +152,8 @@ pub fn rowing(b: &mut Rig) {
         for x in [-0.075, -0.042, 0.042, 0.075] { b.on(c, M::Metal).stud(f.of([x, y - 0.030, 0.016]), f.z, 0.0050, 8) }
         b.on("rudder", M::Metal).rod(g.of([-0.004, y - 0.070, 0.]), g.of([-0.004, y + 0.022, 0.]), 0.0085, 12);
     }
-    let head = g.of([0.04, 0.605, 0.]);
+    // Its head stands over the board, so that the tiller swings clear above it.
+    let head = g.of([0.046, 0.755, 0.]);
     let up = [0., head[1] - 0.72, head[2] + 0.055];
     b.on("rudder", M::Wood).swept(&curve(&[add(head, [0., 0.045, -0.002]), head, add(head, [0., -0.30, 0.030]), up], 5), &|t| { let r = mix(0.021, 0.013, ease(0.1, 0.8, t)) + 0.005 * ease(0.93, 0.97, t); round(&[(-r, -r, r * 0.7), (r, -r, r * 0.7), (r, r, r * 0.7), (-r, r, r * 0.7)], 2) }, [0., 0., 1.], false);
     b.point("tiller", "rudder", up, [0.; 3]);
