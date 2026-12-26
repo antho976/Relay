@@ -271,13 +271,14 @@ asks. The two-legged templates carry the names of Unreal's mannequin.
     and from back to belly, so that a row is as fine as the body is narrow there; only where they lie over a wing, a thigh or the tail do some
     stand on it one by one. `breed.rs` says what makes an eagle, a gull, a robin and a parrot not a crow. It is made with its wings spread. `flight.rs` shuts them as a
     fan does and lays them on its flank for whatever it does on its feet, which is a beast's walk on two legs with a bird's head that stays
-    behind and is thrown ahead. `fly()` there also beats the wings of any body with `wing_01_l` and `wing_02_l` and no legs.
-  - `fish.rs`: fins are webs between rays that split, the mouth and the gill lids open. `swim.rs`: a wave that runs from the head to the tail and grows.
+    behind and is thrown ahead, its feet a tenth of its hips' height off the ground at every step: lower, a start or a stop reads as a slide.
+    The arm of a wing is a tube, not a melted skin, which tears where it is thinner than its faces are long. `fly()` there also beats the wings of any body with `wing_01_l` and `wing_02_l` and no legs.
+  - `fish.rs`: fins are webs between rays that split, the mouth and the gill lids open, the lids outward only. `swim.rs`: a wave that runs from the head to the tail and grows.
   - `spider.rs` is stiff lengths of leg on joints, so nothing bends that should not. `crawl.rs` walks on three legs or more, named or not: it plans
     the body's way first and then the one place each foot stands on until its next step, and only then bends the legs to them. So no foot
     slides on a curve, at a start, at a stop or in a turn on the spot. Neighbouring feet take turns.
   - `bones.rs` and `skull.rs` hang 24 vertebrae, 24 ribs, both hands and feet bone by bone on `human()`'s own joints, so every move a person has
-    is a skeleton's. The gristle between ribs and breastbone and between vertebrae gives; every bone is stiff.
+    is a skeleton's. The dome of the ankle bone is up in the joint, or a kneeling shin would hold the foot off the floor. The gristle between ribs and breastbone and between vertebrae gives; every bone is stiff.
 - **Bone that grows out of skin.** `crust()` strews plates in space and brings them down onto the skin
   (`src/rig/graft/crust.rs`), so a body of few triangles and the fine one its pictures are made of have the
   same. The skin itself is made finer there and moved out; each plate hangs on the bone that has most of it
