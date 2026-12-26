@@ -468,14 +468,43 @@ impl Show<'_> {
         // What comes from a side is met by a body put against it, and drives it to the other.
         let side = match kind { "right" => -1f32, "left" => 1., _ => 0. };
         b.hips[0] += 0.03 * side;
+        // With something long in its hand it goes as somebody was recorded to put a sword there.
+        let seen = if armed { blows::parry(kind) } else { None };
+        let edge = { let a = b.aim[1]; turn([a[0], a[1], a[2], a[3]], [0., -1., 0.]) };
+        if let Some(m) = seen.and_then(|s| s.iter().find(|m| m.at == 0.)) {
+            let had = b;
+            b = m.on(&g, 1.);
+            (b.arm[0], b.wrist[0]) = (had.arm[0], had.wrist[0]);
+            b.aim(1, m.blade, edge);
+        }
         for k in 0..2 { self.d.ease(k, &mut b) }
         let pace = self.d.slow * p.seconds.map_or(1., |s| s / self.d.slow / 0.85).max(0.2);
         let t = self.now;
         // It gives a little the other way before it goes up.
         let mut pre = g.before(&b, 0.10);
         pre.aim = g.aim;
-        self.key(t + 0.07 * pace, &pre, &TOGETHER, Ease::Smooth);
-        self.key(t + 0.24 * pace, &b, &Lag { hips: -0.05, pelvis: -0.04, chest: -0.02, ..TOGETHER }, Ease::Smooth);
+        if seen.is_none() { self.key(t + 0.07 * pace, &pre, &TOGETHER, Ease::Smooth) }
+        if let Some(seen) = seen {
+            self.did.push(serde_json::json!({"parry": "recorded"}));
+            let from = seen.first().map_or(-0.4, |m| m.at);
+            let mut way: Vec<(f64, f32, Set)> = seen.iter().filter(|m| m.at < -0.02 && m.at > from + 0.05).step_by(2).map(|m| {
+                let u = (1. - m.at / from) as f32;
+                let far = quick(u * 2.2);
+                let mut s = m.on(&g, far);
+                for i in 0..4 { s.arm[0][i] += (b.arm[0][i] - s.arm[0][i]) * quick(u) }
+                s.aim(1, m.blade, edge);
+                (0.05 + (0.33 - 0.05) * u as f64, far, s)
+            }).collect();
+            // The one it ends in was first; what is before it is near to that.
+            let mut near = b;
+            for (_, far, s) in way.iter_mut().rev() {
+                for k in 0..2 { self.d.ease_like(k, s, &near) }
+                near = *s;
+                for i in 0..3 { s.wrist[1][i] = g.wrist[1][i] + (s.wrist[1][i] - g.wrist[1][i]) * *far }
+                s.arm[1][3] = g.arm[1][3] + (s.arm[1][3] - g.arm[1][3]) * *far;
+            }
+            for (at, _, s) in &way { self.key(t + at * pace, s, &TOGETHER, Ease::Smooth) }
+        } else { self.key(t + 0.24 * pace, &b, &Lag { hips: -0.05, pelvis: -0.04, chest: -0.02, ..TOGETHER }, Ease::Smooth) }
         let struck = t + 0.33 * pace;
         self.event("block", struck, Some(0.12), self.d.arms[self.side(usize::from(kind != "shield"))].map(|a| a[2]));
         // It is struck: all of it gives, and holds.

@@ -493,6 +493,8 @@ pub fn write_with(f: &Figure, skinned: bool) -> Vec<u8> {
         (0..16).map(move |k| { let (c, r) = (k / 4, k % 4); if r == 3 { if c == 3 { 1. } else { 0. } } else { m.0[r][c] as f32 } })
     }).collect();
     let mut doc = json!({"asset": {"version": "2.0", "generator": "relay-art"}, "scene": 0});
+    let owed = super::taken::owed(f);
+    if !owed.is_empty() { doc["asset"]["copyright"] = json!(format!("Movement made from recordings: {}", owed.join("; "))) }
     // For whoever takes its clips: the feet are turned down and the body is up by its heels.
     if f.pitch != 0. { doc["asset"]["extras"] = json!({"heels": {"degrees": f.pitch, "lift": f.high}}) }
     if has_mesh {

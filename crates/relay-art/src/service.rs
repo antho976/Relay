@@ -946,6 +946,9 @@ impl Service {
                     if !told.is_empty() { v["events"] = json!(told); }
                     v
                 }).collect::<Vec<_>>()});
+                // Whom its movement is owed to: their licence wants them named where the game names anybody.
+                let owed = crate::rig::taken::owed(f);
+                if !owed.is_empty() { v["credits"] = json!(owed) }
                 if !m.lods.is_empty() {
                     v["lods"] = json!(m.lods.iter().enumerate().map(|(i, l)| json!({"file": format!("{}_LOD{}.glb", f.name, i + 1), "tris": l.mesh.faces()})).collect::<Vec<_>>());
                 }

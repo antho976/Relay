@@ -97,6 +97,46 @@ pub fn lay(s: &mut Set, says: &[(String, Vec<f32>)], two: bool) -> Result<(), St
     Ok(())
 }
 
+/// A moment of how a sword was put in a blow's way: seconds from when it was there, how far the trunk and the shoulders are from how they
+/// were before, the arm, and where the blade points.
+#[derive(Clone, Debug)]
+pub struct Parry { pub at: f64, off: Set, arm: [f32; 4], pub blade: [f32; 3] }
+
+impl Parry {
+    /// The same out of a guard, `far` of the way over to the recorded arm.
+    pub fn on(&self, g: &Set, far: f32) -> Set {
+        let mut s = *g;
+        let o = &self.off;
+        for i in 0..3 { s.hips[i] += o.hips[i]; s.pelvis[i] += o.pelvis[i]; s.chest[i] += o.chest[i]; s.head[i] += o.head[i] }
+        for k in 0..2 { for i in 0..2 { s.shoulder[k][i] += o.shoulder[k][i] } }
+        for i in 0..4 { s.arm[1][i] += (self.arm[i] - s.arm[1][i]) * far }
+        s
+    }
+}
+
+/// The recorded parry of a kind, for a hand that holds something long. None for a kind nobody was recorded in.
+pub fn parry(kind: &str) -> Option<&'static [Parry]> {
+    static ALL: OnceLock<BTreeMap<String, Vec<Parry>>> = OnceLock::new();
+    ALL.get_or_init(|| {
+        let mut out: BTreeMap<String, Vec<Parry>> = BTreeMap::new();
+        let mut now = String::new();
+        for l in include_str!("recorded.txt").lines().filter(|l| !l.starts_with('#') && !l.trim().is_empty()) {
+            let Some(rest) = l.strip_prefix("at=") else { now = l.trim().into(); continue };
+            let mut w = rest.split_whitespace();
+            let Some(at) = w.next().and_then(|x| x.parse::<f64>().ok()) else { continue };
+            let still = Set { hips: [0.; 3], pelvis: [0.; 3], chest: [0.; 3], head: [0.; 3], shoulder: [[0.; 2]; 2], ..super::doll::EASY };
+            let mut p = Parry { at: at / 30., off: still, arm: [0.; 4], blade: [0.; 3] };
+            let mut said = Vec::new();
+            for (k, v) in w.filter_map(|x| x.split_once('=')) {
+                let v: Vec<f32> = v.split(',').filter_map(|x| x.parse().ok()).collect();
+                match (k, v.len()) { ("arm1", 4) => p.arm.copy_from_slice(&v), ("blade", 3) => p.blade.copy_from_slice(&v), _ => said.push((k.to_string(), v)) }
+            }
+            if lay(&mut p.off, &said, false).is_ok() { out.entry(now.clone()).or_default().push(p) }
+        }
+        out
+    }).get(kind).map(|v| &v[..])
+}
+
 /// A blow by its name, from a guard; none of that name is the slash.
 pub fn of(kind: &str, guard: &Set, two: bool) -> Blow {
     let same = Blow { ups: Vec::new(), wind: *guard, top: *guard, mids: Vec::new(), hit: *guard, past: *guard, over: *guard, backs: Vec::new(), long: [0.3, 0.13, 0.13, 0.05, 0.5], lunge: 0., drive: false };
@@ -128,6 +168,15 @@ pub fn of(kind: &str, guard: &Set, two: bool) -> Blow {
 mod tests {
     use super::*;
     use super::super::doll::EASY;
+
+    #[test]
+    fn every_parry_is_whole() {
+        for k in ["high", "right", "left", "low"] {
+            let p = parry(k).unwrap_or_else(|| panic!("no {k}"));
+            assert!(p.len() == 34 && p.iter().any(|p| p.at == 0.) && p.windows(2).all(|w| w[1].at > w[0].at), "{k}: {} moments", p.len());
+            assert!(p.iter().all(|p| (p.blade[0].hypot(p.blade[1]).hypot(p.blade[2]) - 1.).abs() < 0.03 && (0.5..1.).contains(&p.arm[2])), "{k}");
+        }
+    }
 
     #[test]
     fn every_blow_is_written_down_and_whole() {

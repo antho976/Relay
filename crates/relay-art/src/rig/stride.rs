@@ -8,6 +8,7 @@ use super::acting::doll::{told, way as arm_way, Base, Doll, Set, EASY};
 use super::acting::stance::{self, Stance};
 use super::act::{along, ease, Leg, Steps};
 use super::manner::Manner;
+use super::taken::{self, Cycle};
 use super::math::{axis, Trs};
 use super::Figure;
 use crate::recipe::{Ease, Walk};
@@ -61,23 +62,44 @@ pub struct Air { at: Vec<[f32; 4]>, from: f32, far: f32 }
 
 const N: usize = 48;
 
+type Curve = Vec<(f64, [f32; 1], Ease)>;
+
+/// How a thigh goes ahead of hanging and its knee folds over a swing, in degrees.
+fn open_and_fold(p: f64, run: bool) -> (Curve, Curve) {
+    let k = |t: f64, v: f64| (t, [v as f32], Ease::Smooth);
+    if run {
+        let f = fast(p);
+        let (up, fold) = (mix(27., 69., f.powf(0.8)), mix(72., 128., f.powf(0.62)));
+        (vec![k(0., -22. - 4. * f), k(0.12, -21. - 5. * f), k(0.27, -10.), k(0.42, up * 0.30), k(0.57, up * 0.78), k(0.72, up), k(0.86, up * 0.80), k(1., mix(22., 27., f))],
+         vec![k(0., 18.), k(0.12, fold * 0.42), k(0.27, fold * 0.82), k(0.42, fold), k(0.57, fold * 0.90), k(0.72, fold * 0.60), k(0.86, fold * 0.36), k(0.95, 17.), k(1., 14.)])
+    } else {
+        let u = (p / 0.48).min(1.25);
+        let (up, fold) = (mix(13., 26., u.min(1.1)), mix(42., 62., u.min(1.1)));
+        (vec![k(0., -8.), k(0.26, up * 0.30), k(0.5, up * 0.80), k(0.75, up), k(1., up * 0.86)],
+         vec![k(0., fold * 0.62), k(0.24, fold), k(0.40, fold * 0.88), k(0.56, fold * 0.62), k(0.72, fold * 0.33), k(0.88, fold * 0.10), k(1., 4.)])
+    }
+}
+
 impl Air {
     /// Thigh and knee as they go in such a walk or run, led to where it leaves the ground and where it lands.
-    pub(crate) fn new(s: &Steps, l: &Leg, lift: f64) -> Air {
+    pub(crate) fn new(s: &Steps, l: &Leg, lift: f64, seen: Option<&Cycle>) -> Air {
         let p = pace(s.speed, s.long);
-        let k = |t: f64, v: f64| (t, [v as f32], Ease::Smooth);
-        // Degrees ahead of hanging, and folded.
-        let (thigh, knee) = if s.run {
-            let f = fast(p);
-            let (up, fold) = (mix(27., 69., f.powf(0.8)), mix(72., 128., f.powf(0.62)));
-            (vec![k(0., -22. - 4. * f), k(0.12, -21. - 5. * f), k(0.27, -10.), k(0.42, up * 0.30), k(0.57, up * 0.78), k(0.72, up), k(0.86, up * 0.80), k(1., mix(22., 27., f))],
-             vec![k(0., 18.), k(0.12, fold * 0.42), k(0.27, fold * 0.82), k(0.42, fold), k(0.57, fold * 0.90), k(0.72, fold * 0.60), k(0.86, fold * 0.36), k(0.95, 17.), k(1., 14.)])
-        } else {
-            let u = (p / 0.48).min(1.25);
-            let (up, fold) = (mix(13., 26., u.min(1.1)), mix(42., 62., u.min(1.1)));
-            (vec![k(0., -8.), k(0.26, up * 0.30), k(0.5, up * 0.80), k(0.75, up), k(1., up * 0.86)],
-             vec![k(0., fold * 0.62), k(0.24, fold), k(0.40, fold * 0.88), k(0.56, fold * 0.62), k(0.72, fold * 0.33), k(0.88, fold * 0.10), k(1., 4.)])
-        };
+        let (thigh, knee) = open_and_fold(p, s.run);
+        // And as people were seen to do it, where that is otherwise.
+        let seen: Vec<[f64; 2]> = seen.map_or(Vec::new(), |c| {
+            let (t, k) = open_and_fold(c.pace as f64, s.run);
+            let leg = taken::LEG + if l.hip[0] < 0. { 4 } else { 0 };
+            // Of a leg that was seen at a very different speed little is left.
+            let jog = if s.run { 0.3 * (1. - (fast(p) - fast(c.pace as f64))).clamp(0., 1.) } else { (1. - (p / c.pace as f64).ln().abs() / 1.2).clamp(0., 1.) };
+            let land = if l.hip[0] < 0. { 0.5 } else { 0. };
+            (0..=N).map(|i| {
+                let x = i as f64 / N as f64;
+                let got = c.get(land + c.stand as f64 + x * (1. - c.stand as f64));
+                let knee = got[leg + 1] as f64 - along(&k, x, None)[0] as f64;
+                // It comes down on a leg as open as the laws have it: how far that gives is the hips' to say.
+                [(got[leg] as f64 - along(&t, x, None)[0] as f64) * jog, if knee > 0. { knee * (1. - ease(((x - 0.62) / 0.25).clamp(0., 1.))) } else { knee } * jog]
+            }).collect()
+        });
         let (thigh_long, shin) = { let a = l.thigh as f64; (a, l.long as f64 - a) };
         // The ankle and the shin's own tip by those alone.
         let on = |tip: f64, y: f64| { let [back, up] = l.sole.roll(tip); [l.home[1] as f64 + (back * l.toes.cos()) as f64 + y, up as f64, tip] };
@@ -88,6 +110,8 @@ impl Air {
         let high = |x: f64| if s.run { l.hip[2] as f64 - 0.065 * s.long } else { lands.min(l.hip[2] as f64 - 0.004 * s.long) + 1.5 * s.bob * (std::f64::consts::PI * x).sin().max(0.).powf(1.6) };
         let own = |x: f64| -> [f64; 3] {
             let (a, b) = (along(&thigh, x, None)[0] as f64, along(&knee, x, None)[0] as f64);
+            let [m, n] = if seen.is_empty() { [0.; 2] } else { let t = x * N as f64; let i = (t as usize).min(N - 1); let u = t - i as f64; std::array::from_fn(|k| mix(seen[i][k], seen[i + 1][k], u)) };
+            let (a, b) = (a + m, (b + n).max(3.));
             let (t, c) = (a.to_radians(), (a - b).to_radians());
             [l.hip[1] as f64 - thigh_long * t.sin() - shin * c.sin(), high(x) - thigh_long * t.cos() - shin * c.cos(), b - a]
         };
@@ -151,10 +175,10 @@ impl Air {
     }
 }
 
-/// A person going along: what is above its feet.
-pub struct Stride<'a> {
-    pub d: Doll<'a>,
-    w: &'a Walk,
+/// What goes for a walk or a run at its speed: the size of all its curves.
+#[derive(Clone)]
+struct Law<'a> {
+    w: std::borrow::Cow<'a, Walk>,
     m: Manner,
     run: bool,
     fast: f64,
@@ -167,25 +191,41 @@ pub struct Stride<'a> {
     bob: f64,
     sway: f64,
     long: f64,
+    /// How far off hanging straight down each arm is, to be clear of the hips.
+    beside: [f64; 2],
+}
+
+/// A person going along: what is above its feet.
+pub struct Stride<'a> {
+    pub d: Doll<'a>,
+    law: Law<'a>,
+    /// What people do otherwise than the laws say, over its cycle.
+    more: Option<Vec<[f32; taken::WIDE]>>,
     stance: Option<Stance>,
     /// As it stands at its ease with what it holds.
     easy: Stance,
 }
 
-impl<'a> Stride<'a> {
-    /// None for a body the doll does not know: one of other names or none below the knee.
-    pub(crate) fn new(f: &'a Figure, w: &'a Walk, s: &Steps) -> Option<Stride<'a>> {
-        let d = Doll::new(f).ok()?;
-        let p = pace(w.speed, s.long);
-        let m = Manner::by(w, s.long);
-        let stance = w.stance.as_ref().map(|n| stance::of(n, &d, ""));
-        let easy = stance::of("relaxed", &d, "");
-        Some(Stride { hill: super::roam::ground::bent(w), heels: f.heels(), m, run: s.run, fast: fast(p), much: (p / 0.48).clamp(0., 1.35), stand: s.stand, bob: s.bob, sway: s.sway, long: s.long, stance, easy, d, w })
+/// The recorded cycle that goes for a walk, and the style that was asked for when it is of that.
+pub(crate) fn seen(w: &Walk, run: bool, long: f64) -> Option<Cycle> {
+    let way = super::gaits::Way::new(w.way);
+    if way.feet.abs() > 50. { return None }
+    let kind = if way.back { if run { return None } "back" } else if run { "run" } else { "walk" };
+    let style = w.style.as_deref().unwrap_or("");
+    let p = pace(w.speed, long);
+    // Arms that do something else than swing are nobody's but the style's own.
+    taken::at_pace(style, kind, p).or_else(|| if !style.is_empty() && Manner::of(Some(style)).arms.is_some() { None } else { taken::at_pace("", kind, p) })
+}
+
+impl<'a> Law<'a> {
+    fn new(w: std::borrow::Cow<'a, Walk>, m: Manner, run: bool, [stand, bob, sway, long]: [f64; 4], heels: f64, beside: [f64; 2]) -> Law<'a> {
+        let p = pace(w.speed, long);
+        Law { hill: super::roam::ground::bent(&w), heels, m, run, fast: fast(p), much: (p / 0.48).clamp(0., 1.35), stand, bob, sway, long, beside, w }
     }
 
     /// How it is from the hips up `at` of the way through its cycle, `through` the clip: a pose, and each arm by its joints.
     fn at(&self, at: f64, through: f64) -> (Set, [Option<Swing>; 2]) {
-        let (m, w) = (&self.m, self.w);
+        let (m, w) = (&self.m, &*self.w);
         let b = TAU * at;
         // One wave a step pair, highest at `peak` of the cycle; two waves.
         let one = |peak: f64| (b - TAU * peak).cos();
@@ -276,18 +316,125 @@ impl<'a> Stride<'a> {
             let fold = (fold + more * bent * swing.min(1.3) + m.fold * if self.run { 0.25 } else { 1. }).max(6.);
             // The hand comes in before the body and swings out behind it; it hangs after its wrist.
             let in_ = in_ + if self.run { 7. } else { 6. * slow } * bent;
-            let out = out + m.out + self.beside(k) + if self.run { 2.5 * (1. - x) } else { 0. };
+            let out = out + m.out + self.beside[k] + if self.run { 2.5 * (1. - x) } else { 0. };
             let drag = goes * swing * if self.run { 7. } else { 8. * slow };
             let wrist = if self.run { [7. - drag * 0.6 + m.wrist, 4. - drag, 22.] } else { [9. + drag * 0.55 + m.wrist, -2. - drag * 0.8, 20.] };
             s.shoulder[k] = [(m.up + if self.run { 2. + 1.5 * x } else { 0.5 * x }) as f32, (m.fore + if self.run { 4. + 8. * x } else { 1. + 3.2 * x * swing }) as f32];
             arms[k] = Some(Swing { ahead, out, fold, in_, wrist, round: chest_turn * 0.45 });
         }
-        self.hands(&mut s, &mut arms, b);
         (s, arms)
     }
 
-    /// How far off hanging straight down an arm is, to be clear of the hips.
-    fn beside(&self, k: usize) -> f64 { (0.174 * (self.d.beside[k] as f64).to_radians().tan()).atan().to_degrees() }
+    /// The same as a recorded cycle has it.
+    fn row(&self, at: f64) -> [f32; taken::WIDE] {
+        let (s, arms) = self.at(at, 0.);
+        let mut o = [0.; taken::WIDE];
+        o[taken::HIPS..][..3].copy_from_slice(&s.hips); o[taken::PELVIS..][..3].copy_from_slice(&s.pelvis);
+        o[taken::CHEST..][..3].copy_from_slice(&s.chest); o[taken::HEAD..][..3].copy_from_slice(&s.head);
+        for (k, a) in arms.iter().enumerate() {
+            o[taken::SHOULDER + 2 * k..][..2].copy_from_slice(&s.shoulder[k]);
+            if let Some(a) = a { for (i, v) in [a.ahead, a.out, a.fold, a.in_, a.wrist[0], a.wrist[1], a.wrist[2]].into_iter().enumerate() { o[taken::ARM + 7 * k + i] = v as f32 } }
+        }
+        o
+    }
+
+    /// What was done in a recorded cycle that the laws do not say of that speed, for this one: as much of it at any speed as it is of a
+    /// bearing, and its swing grown and shrunk with theirs. Where the hips are is left to the laws, which know where these feet are.
+    fn beyond(&self, c: &Cycle) -> Vec<[f32; taken::WIDE]> {
+        // As they went: no word, no load, on the level, in flat shoes, and slim.
+        let was = Walk { speed: c.pace as f64 * (9.81 * self.long).sqrt(), style: None, stance: None, load: None, slope: [0.; 2], twist: None, swing: None, lean: None, ..self.w.clone().into_owned() };
+        let n = plain(c.pace as f64, self.run);
+        let was = Law::new(std::borrow::Cow::Owned(was), super::manner::NONE, self.run, [n.stand, n.bob * self.long, n.sway * self.long, self.long], 0., [2.1; 2]);
+        let at = |i: usize| i as f64 / taken::N as f64;
+        let (got, then, now): (Vec<_>, Vec<_>, Vec<_>) = ((0..taken::N).map(|i| c.get(at(i))).collect(), (0..taken::N).map(|i| was.row(at(i))).collect(), (0..taken::N).map(|i| self.row(at(i))).collect());
+        let mut o = vec![[0.; taken::WIDE]; taken::N];
+        // Those recorded running jog: of a real run it is as they held themselves, and little of how they moved.
+        let jog = if self.run { (1. - (self.fast - was.fast).max(0.)) as f32 } else { 1. };
+        let grown = if self.run { jog } else { (self.much / was.much.max(0.1)).clamp(0.5, 1.3) as f32 };
+        let swing = self.w.swing.map_or(1., |x| (x / if self.run { 38. } else { 20. }).clamp(0., 1.5) as f32);
+        let mut above = 0.;
+        for k in taken::PELVIS..taken::LEG {
+            let of = |r: &[[f32; taken::WIDE]]| -> (f32, f32) {
+                let (lo, hi) = r.iter().fold((f32::MAX, f32::MIN), |s, r| (s.0.min(r[k]), s.1.max(r[k])));
+                (r.iter().map(|r| r[k]).sum::<f32>() / taken::N as f32, (hi - lo) / 2.)
+            };
+            let ((g, wide), (t, had), (n, has)) = (of(&got), of(&then), of(&now));
+            let arm = k.checked_sub(taken::ARM).map(|i| i % 7);
+            let bearing = match k {
+                // No one without a word goes askew.
+                _ if c.style.is_empty() && k < taken::SHOULDER && k % 3 > 0 => 0.,
+                taken::PELVIS | taken::CHEST if self.w.lean.is_some() => 0.,
+                // It leans above the hips what these would take their legs along with: at a run most of it.
+                taken::PELVIS => { let hips = if self.run { 0.25 } else { 0.7 }; above = (1. - hips) * (g - t); hips * (g - t) }
+                taken::CHEST => g - t + above,
+                taken::ARM.. => (g - t) * jog, _ => g - t };
+            // Hips, chest and arms go to and fro as recorded, by as much as the laws have for a speed and a word: an easy walk in a
+            // studio is a small one, and in a game nobody would see it. So little that it is as much the suit's as the actor's is the laws'
+            // for the rest. A style's own is as small as it was.
+            if (taken::PELVIS + 1..taken::PELVIS + 3).contains(&k) || (taken::CHEST + 1..taken::CHEST + 3).contains(&k) || arm == Some(0) {
+                let far = wide * has / had.max(0.5);
+                let (far, rest) = if c.style.is_empty() && far < has { let far = (2. * far).min(has); (far, 1. - far / has.max(0.1)) } else { (far, 0.) };
+                // At a run a foot lands under hips that are where the laws have them, or its knee has to give for that.
+                let jog = if self.run && k < taken::CHEST { if k == taken::PELVIS + 2 { 0. } else { 0.5 * jog } } else { jog };
+                for i in 0..taken::N { o[i][k] = bearing + ((got[i][k] - g) * far / wide.max(0.5) - (now[i][k] - n) * (1. - rest)) * jog }
+                continue;
+            }
+            let by = grown * if arm.is_some() { swing } else { 1. };
+            for i in 0..taken::N {
+                o[i][k] = bearing + ((got[i][k] - g) - (then[i][k] - t)) * by;
+                if let Some(3 | 6) = arm { o[i][k] = o[i][k].clamp(-60., 60.) }
+                if let Some(4 | 5) = arm { o[i][k] = o[i][k].clamp(-20., 20.) }
+            }
+        }
+        taken::smooth(&o)
+    }
+}
+
+impl<'a> Stride<'a> {
+    /// None for a body the doll does not know: one of other names or none below the knee.
+    pub(crate) fn new(f: &'a Figure, w: &'a Walk, s: &Steps) -> Option<Stride<'a>> {
+        let d = Doll::new(f).ok()?;
+        let mut m = Manner::by(w, s.long);
+        let stance = w.stance.as_ref().map(|n| stance::of(n, &d, ""));
+        let easy = stance::of("relaxed", &d, "");
+        let beside = [0, 1].map(|k| (0.174 * (d.beside[k] as f64).to_radians().tan()).atan().to_degrees());
+        let mut own = std::borrow::Cow::Borrowed(w);
+        let c = seen(w, s.run, s.long);
+        // One recorded in this very style holds itself so already: of the word only what no even cycle has is left, and what it carries.
+        if c.as_ref().is_some_and(|c| !c.style.is_empty()) {
+            let bare = Walk { style: None, ..w.clone() };
+            let word = m;
+            m = Manner { wander: word.wander, look: word.look, fist: word.fist, toes: word.toes, ..Manner::by(&bare, s.long) };
+            own = std::borrow::Cow::Owned(bare);
+        }
+        let law = Law::new(own, m, s.run, [s.stand, s.bob, s.sway, s.long], f.heels(), beside);
+        let more = c.map(|c| law.beyond(&c));
+        Some(Stride { law, more, stance, easy, d })
+    }
+
+    /// It goes as somebody was recorded to.
+    pub(crate) fn recorded(&self) -> bool { self.more.is_some() }
+
+    /// How it is from the hips up `at` of the way through its cycle, `through` the clip: a pose, and each arm by its joints.
+    fn at(&self, at: f64, through: f64) -> (Set, [Option<Swing>; 2]) {
+        let (mut s, mut arms) = self.law.at(at, through);
+        if let Some(more) = &self.more {
+            let x = taken::between(more, at);
+            for i in 0..3 {
+                s.pelvis[i] += x[taken::PELVIS + i]; s.chest[i] += x[taken::CHEST + i]; s.head[i] += x[taken::HEAD + i];
+            }
+            for (k, a) in arms.iter_mut().enumerate() {
+                for i in 0..2 { s.shoulder[k][i] += x[taken::SHOULDER + 2 * k + i] }
+                let Some(a) = a else { continue };
+                let v = &x[taken::ARM + 7 * k..][..7];
+                a.ahead += v[0] as f64; a.out = (a.out + v[1] as f64).max(1.5); a.fold = (a.fold + v[2] as f64).max(6.); a.in_ += v[3] as f64;
+                for i in 0..3 { a.wrist[i] += v[4 + i] as f64 }
+                a.round = 0.45 * (s.pelvis[1] + s.chest[1]) as f64;
+            }
+        }
+        self.hands(&mut s, &mut arms, TAU * at);
+        (s, arms)
+    }
 
     /// Arms that do something else than swing: they carry, guard, or hold what hurts.
     fn hands(&self, s: &mut Set, arms: &mut [Option<Swing>; 2], b: f64) {
@@ -298,33 +445,33 @@ impl<'a> Stride<'a> {
             let hips = s.pelvis;
             for i in 0..3 { s.chest[i] = g.pelvis[i] + g.chest[i] - hips[i] }
             // Under a load it leans the other way, or in under it, and each step shakes all of that.
-            let heavy = self.m.load as f32;
-            s.chest[0] += (self.m.lean + self.m.hunch) as f32 + 1.6 * heavy * two(1.1);
+            let heavy = self.law.m.load as f32;
+            s.chest[0] += (self.law.m.lean + self.law.m.hunch) as f32 + 1.6 * heavy * two(1.1);
             s.chest[2] += 1.8 * heavy * (b - 0.4).cos() as f32;
             s.chest[0] += 1.2 * two(0.9); s.chest[1] += 1.5 * b.cos() as f32;
-            s.head = g.head; s.head[0] += self.m.nod as f32 + 0.8 * two(1.6);
+            s.head = g.head; s.head[0] += self.law.m.nod as f32 + 0.8 * two(1.6);
             (s.arm, s.wrist, s.aim, s.shoulder) = (g.arm, g.wrist, g.aim, g.shoulder);
             // What it carries is heavy: it comes down after each step.
             for k in 0..2 {
-                s.shoulder[k][0] += self.m.up as f32 - 1.5 * heavy * two(1.2);
-                s.shoulder[k][1] += self.m.fore as f32;
-                s.arm[k][1] -= (1.8 + 1.6 * heavy) * two(1.3 + 0.3 * k as f64) + if self.m.before { 5. * heavy } else { 0. };
+                s.shoulder[k][0] += self.law.m.up as f32 - 1.5 * heavy * two(1.2);
+                s.shoulder[k][1] += self.law.m.fore as f32;
+                s.arm[k][1] -= (1.8 + 1.6 * heavy) * two(1.3 + 0.3 * k as f64) + if self.law.m.before { 5. * heavy } else { 0. };
                 arms[k] = None;
             }
             return;
         }
-        if let Some(a) = self.m.arms {
+        if let Some(a) = self.law.m.arms {
             // Out for its balance, or on what it pushes: they give with each step, and go against how it tips.
-            let tips = b.cos() as f32 * if self.m.palms { 0. } else { 1. };
+            let tips = b.cos() as f32 * if self.law.m.palms { 0. } else { 1. };
             for k in 0..2 {
                 let side = [1., -1.][k];
-                s.arm[k] = [a[k][0] + 2. * tips * side, a[k][1] - 5. * tips * side + 1.2 * two(1.0 + 0.4 * k as f64), a[k][2] - if self.m.palms { 0.012 * two(0.4) } else { 0. }, a[k][3]];
+                s.arm[k] = [a[k][0] + 2. * tips * side, a[k][1] - 5. * tips * side + 1.2 * two(1.0 + 0.4 * k as f64), a[k][2] - if self.law.m.palms { 0.012 * two(0.4) } else { 0. }, a[k][3]];
                 s.wrist[k] = [-6., 0., 30.];
-                if self.m.palms { s.aim(k, [0.95, 0., 0.3], [-0.2, -0.45, 0.88]) }
+                if self.law.m.palms { s.aim(k, [0.95, 0., 0.3], [-0.2, -0.45, 0.88]) }
                 arms[k] = None;
             }
         }
-        match self.w.style.as_deref() {
+        match self.law.w.style.as_deref() {
             Some("scared") => for k in 0..2 { s.arm[k] = [-14., -18. + 1.6 * two(1.2), 0.44, 6.]; s.wrist[k] = [10., 0., 20.]; arms[k] = None },
             Some("wounded") => {
                 // A hand on its side, under the ribs.
@@ -342,7 +489,7 @@ impl<'a> Stride<'a> {
             // What is long and heavy hardly swings, and pulls the arm down after each step.
             let _ = out;
             let x = (a.ahead + 3.5) * 0.45;
-            if self.run {
+            if self.law.run {
                 s.arm[k] = [30., -44. + 0.35 * x as f32 - 2. * two(1.0), 0.62, 16.];
                 s.aim(k, [-0.34, -0.30, 0.89], [0.12, -0.95, -0.28]);
             } else {
@@ -374,6 +521,7 @@ impl<'a> Stride<'a> {
 }
 
 /// An arm by its joints: ahead of hanging and out from it, folded, the forearm turned in; its wrist; and how far the chest has it round.
+#[derive(Clone, Copy)]
 struct Swing { ahead: f64, out: f64, fold: f64, in_: f64, wrist: [f64; 3], round: f64 }
 
 /// Swung about its left, ahead below zero.

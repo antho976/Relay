@@ -446,6 +446,8 @@ pub fn play(f: &Figure, c: &mut Clip, plays: &[Play], fresh: bool, long: bool, f
     }
     super::face::lives(f, c, plays, &show.did, begin as f64);
     c.did.push(json!({"acts": show.did}));
+    if show.stands() { super::taken::owe(c, 0) }
+    if show.did.iter().any(|d| d["parry"] == "recorded") { super::taken::owe(c, 1) }
     Ok(())
 }
 
@@ -490,6 +492,9 @@ impl Show<'_> {
         Ok(())
     }
 
+    /// All it does is stand.
+    fn stands(&self) -> bool { !self.did.is_empty() && self.did.iter().all(|d| d["act"] == "idle") }
+
     /// The poses of it all, each frame by itself.
     fn film(&mut self, f: &Figure, n: usize, fps: f64, first: Option<&[Trs]>) -> Result<Clip, String> {
         let long = ((n - 1) as f64 / fps).max(1e-3);
@@ -503,6 +508,8 @@ impl Show<'_> {
         // In over two fifths of it, out over the rest.
         let breath = |b: f64| -> f32 { let u = (b * whole).fract() as f32; if u < 0.4 { quick(u / 0.4) } else { 1. - quick((u - 0.4) / 0.6) } };
         let w: Vec<Waves> = (0..14).map(|_| Waves::new(&mut self.dice, long, 5.5, 1.3)).collect();
+        // Whoever only stands does it as somebody was seen to.
+        let sway = self.stands().then(|| super::taken::Sway::new(&self.style, self.dice.roll(), long, d.slow));
         let edge = 0.3 * d.slow;
         let (s, looped) = (&self.s, self.looped);
         let skin = lying::Floor::new(f, d);
@@ -522,9 +529,11 @@ impl Show<'_> {
                 set.hips[2] += 0.0012 * deep;
                 for k in 0..2 { let late = breath((beat[i] - 0.05).max(0.)) * calm * (0.75 + 2.1 * e); set.shoulder[k][0] += 1.0 * late; set.arm[k][1] += 0.35 * late; set.arm[k][0] += 0.5 * late }
                 let drift = |v: &mut f32, k: usize, a: f32| *v += w[k].at(u) * a * much;
-                for (i, a) in [(1, 0.9), (2, 0.45)] { drift(&mut set.pelvis[i], 1 + i, a) }
-                for (i, a) in [(0, 0.7), (1, 1.1), (2, 0.7)] { drift(&mut set.chest[i], 4 + i, a) }
-                for (i, a) in [(0, 1.0), (1, 1.6), (2, 0.9)] { drift(&mut set.head[i], 7 + i, a) }
+                if let Some(x) = sway.as_ref().map(|s| s.at(t)) { for i in 0..3 { set.pelvis[i] += x[super::taken::PELVIS + i] * much; set.chest[i] += x[super::taken::CHEST + i] * much; set.head[i] += 0.6 * x[super::taken::HEAD + i] * much } } else {
+                    for (i, a) in [(1, 0.9), (2, 0.45)] { drift(&mut set.pelvis[i], 1 + i, a) }
+                    for (i, a) in [(0, 0.7), (1, 1.1), (2, 0.7)] { drift(&mut set.chest[i], 4 + i, a) }
+                    for (i, a) in [(0, 1.0), (1, 1.6), (2, 0.9)] { drift(&mut set.head[i], 7 + i, a) }
+                }
                 for k in 0..2 { set.arm[k][0] += w[10 + k].at(u) * 1.3 * much; set.arm[k][1] += w[12 + k].at(u) * 0.9 * much; set.wrist[k][0] += w[11 - k].at(u) * 1.8 * much }
                 let mut base = base;
                 let sway = [w[0].at(u) * 0.0045 * much * d.leg, w[1].at(u) * 0.0045 * much * d.leg, 0.];
