@@ -87,7 +87,7 @@ fn base() -> &'static Base {
         i += n * 8;
         let at = (0..n + nj).map(|v| std::array::from_fn(|k| f32::from_bits(u(i + (v * 3 + k) * 4)))).collect();
         i += (n + nj) * 12;
-        let off = FILE[i..].chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
+        let off = FILE[i..].as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
         Base { faces, by, own, at, points: n, off, shapes: ns, step }
     })
 }
@@ -278,7 +278,8 @@ pub fn mould(h: &HumanRecipe, b: &Bones) -> Mould {
     // The big one has a joint fewer: half way along its first bone stands for it.
     let toe = |i: usize, n: usize| if i > 0 { of_toe(i, n) } else { [of_toe(0, 0), lerp(of_toe(0, 0), of_toe(0, 1), 0.5), of_toe(0, 1), of_toe(0, 2)][n] };
     let fine = base.by.iter().map(|w| w.iter().filter(|x| (part::HAND..part::THIGH).contains(&x.0) || x.0 >= part::FOOT).map(|x| x.1).sum::<f32>() > 0.3).collect();
-    let fingers = base.own.iter().map(|w| { let mut out = [0f32; 6]; for (k, w) in w { if (part::UPPER..part::THIGH).contains(k) { out[5] += w } if (part::FINGER..part::THIGH).contains(k) { out[((k - part::FINGER) / 3) as usize] += w } } out }).collect();
+    let fingers = base.own.iter().map(|w| { let mut out = [0f32; 6]; for (k, w) in w { if (part::UPPER..part::THIGH).contains(k) { out[5] += w }
+        if (part::FINGER..part::THIGH).contains(k) { out[((k - part::FINGER) / 3) as usize] += w } } out }).collect();
     Mould { at: laid, faces: base.faces.clone(), fine, fingers, toes: std::array::from_fn(|i| std::array::from_fn(|n| toe(i, n))) }
 }
 
