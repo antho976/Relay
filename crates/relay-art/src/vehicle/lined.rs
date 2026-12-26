@@ -69,17 +69,24 @@ pub fn turned(s: &Shell, open: &[u32], by: f64) -> Shell {
         let n = cross(sub(b, a), sub(c, a));
         if len(n) > 1e-12 { let n = unit(n); t.iter().for_each(|v| way[*v as usize] = add(way[*v as usize], n)) }
     }
+    // Where more than two sheets meet, two of those turned here could run the same way along one edge: as if one lay wrong.
+    let mut runs: HashMap<[[i64; 3]; 2], u32> = HashMap::new();
+    let run = |t: &[u32; 3], i: usize| [place(t[i]), place(t[(i + 1) % 3])];
+    s.t.iter().zip(&on).filter(|x| *x.1).for_each(|(t, _)| (0..3).for_each(|i| *runs.entry(run(t, i)).or_default() += 1));
     let mut out = Shell::default();
     let mut at = vec![u32::MAX; s.p.len()];
-    for ((t, soft), _) in s.t.iter().zip(&s.soft).zip(&on).filter(|x| *x.1) {
+    for (i, ((t, soft), _)) in s.t.iter().zip(&s.soft).zip(&on).enumerate().filter(|x| *x.1.1) {
         let [a, b, c] = t.map(|v| s.p[v as usize]);
         let n = cross(sub(b, a), sub(c, a));
-        let n = if len(n) > 1e-12 { unit(n) } else { [0.; 3] };
+        // What has no area has no other side.
+        if len(n) <= 1e-12 { continue }
+        let n = unit(n);
+        let alone = (0..3).any(|i| runs[&run(t, i)] > 1);
         let k = t.map(|v| {
-            let far = if ends.contains(&place(v)) { 0.25 * by } else { by };
+            let far = if ends.contains(&place(v)) { 0.25 * by } else { by } + if alone { (i % 7) as f64 * 5e-6 } else { 0. };
             let v = v as usize;
             // Where a thin sheet's two sides share a point there is no way out for both: each face goes its own.
-            if len(way[v]) < 0.2 || dot(unit(way[v]), n) < 0.3 { return out.own(sub(s.p[v], mul(n, far)), mul(s.n[v], -1.)) }
+            if alone || len(way[v]) < 0.2 || dot(unit(way[v]), n) < 0.3 { return out.own(sub(s.p[v], mul(n, far)), mul(s.n[v], -1.)) }
             if at[v] == u32::MAX { at[v] = out.own(sub(s.p[v], mul(unit(way[v]), far)), mul(s.n[v], -1.)) }
             at[v]
         });
@@ -135,9 +142,11 @@ fn long(b: &[Part]) -> f64 {
 fn open(b: &[Part], ways: usize) -> Vec<Vec<u32>> {
     let (dots, px) = seen(b, ways);
     let mut first = 0;
-    b.iter().map(|(_, m, s)| {
+    b.iter().map(|(n, m, s)| {
         let dots = &dots[first..first + s.t.len()];
         first += s.t.len();
+        // A second pane would make a window twice as dark. Only what lifts up whole is looked at from under it.
+        if matches!(m, M::Glass | M::Clear) && !n.contains("canopy") { return Vec::new() }
         // A dot by itself is where two edges meet; of a little face its neighbours are seen too, of a large one a good part or a patch.
         let mut round = vec![0; s.p.len()];
         s.t.iter().zip(dots).for_each(|(t, d)| t.iter().for_each(|v| round[*v as usize] += *d));

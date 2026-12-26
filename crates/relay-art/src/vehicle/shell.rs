@@ -584,7 +584,7 @@ fn hollow(o: &[P]) -> Option<Vec<[u32; 3]>> {
     let n = o.len();
     let way = (0..n).fold([0.; 3], |s, i| add(s, cross(sub(o[i], o[0]), sub(o[(i + 1) % n], o[0]))));
     let size = len(way);
-    if n < 4 || n > 64 || size < 1e-12 { return None }
+    if !(4..=64).contains(&n) || size < 1e-12 { return None }
     let way = unit(way);
     let bend = |a: usize, b: usize, c: usize| dot(cross(sub(o[b], o[a]), sub(o[c], o[b])), way);
     if (0..n).all(|i| bend(i, (i + 1) % n, (i + 2) % n) > -1e-3 * size) { return None }

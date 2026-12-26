@@ -199,7 +199,8 @@ fn thinned(heaps: &[(f64, Shell)], bone: &str, of: rig::M, off: f64) -> Shell {
 /// How far that has to be for all of it to have `want` triangles: the same everywhere, so they stay where there is shape; and how many are left.
 fn off(b: &Rig, want: f64) -> (f64, usize) {
     if b.tris() as f64 <= want { return (0., b.tris()) }
-    let all: Vec<(&str, rig::M, Vec<(f64, Shell)>)> = b.parts.iter().filter(|p| !p.2.t.is_empty()).map(|p| (p.0.as_str(), p.1, parted(&p.2))).collect();
+    type Heaps = Vec<(f64, Shell)>;
+    let all: Vec<(&str, rig::M, Heaps)> = b.parts.iter().filter(|p| !p.2.t.is_empty()).map(|p| (p.0.as_str(), p.1, parted(&p.2))).collect();
     // On threads of its own: `built` holds its lock meanwhile, and one of rayon's that waits here could take up another
     // part, ask for that lock and wait for itself.
     let few = |off: f64, i: usize| all.iter().skip(i).step_by(4).map(|(n, m, k)| thinned(k, n, *m, off).t.len()).sum::<usize>();
