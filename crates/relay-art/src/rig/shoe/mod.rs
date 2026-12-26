@@ -241,12 +241,17 @@ fn leg(f: &Figure, side: &str) -> ([Option<usize>; 3], Vec<bool>) {
     (b, on)
 }
 
+/// The most of a thigh boot that goes with the other thigh: what keeps its edge on the skin.
+const SHARED: f32 = 0.08;
+
 /// How high up a leg its skin is its own, 1 at the knee and 2 at the hip: over that the other thigh has some of it.
-fn parted(f: &Figure, g: &[Trs], side: &str) -> f32 {
+fn parted(f: &Figure, g: &[Trs], body: &Figure, side: &str) -> f32 {
     let at = |n: &str, s: &str| f.joints.iter().position(|j| super::moved::plain(&j.name) == format!("{n}_{s}"));
     let (Some(own), Some(other), Some(knee)) = (at("thigh", side), at("thigh", if side == "l" { "r" } else { "l" }), at("calf", side)) else { return f32::MAX };
     let of = |h: &super::Hang, t: usize| h.iter().filter(|x| super::motion::under(f, x.0 as usize, t)).map(|x| x.1).sum::<f32>();
-    let low = f.skin.iter().zip(f.mesh.positions.iter()).filter(|(h, _)| of(h, other) > 0.15 && of(h, own) >= of(h, other)).map(|(_, p)| p[2]).fold(f32::MAX, f32::min);
+    // From the lowest corner of a face that has any of it: all of that face goes along.
+    let shared: Vec<bool> = body.skin.iter().map(|h| of(h, other) > SHARED && of(h, own) >= of(h, other)).collect();
+    let low = body.mesh.tris().filter(|t| t.iter().any(|v| shared[*v as usize]) && t.iter().all(|v| of(&body.skin[*v as usize], own) >= of(&body.skin[*v as usize], other))).flatten().map(|v| body.mesh.positions[v as usize][2]).fold(f32::MAX, f32::min);
     if low == f32::MAX { return low }
     1. + (low - 0.01 * g[own].t[2] - g[knee].t[2]) / (g[own].t[2] - g[knee].t[2]).max(1e-3)
 }
@@ -257,7 +262,7 @@ pub fn make(r: &ShoesRecipe, f: &Figure, g: &[Trs], skins: &[&Figure], slot: &mu
     let w = kind(&r.kind).ok_or_else(|| format!("no kind of shoe named {}", r.kind))?;
     let mut feet: Vec<(&str, Foot, [Option<usize>; 3])> = Vec::new();
     // Of itself a boot ends under where two short thighs are one skin: higher up it would have to go with both of them.
-    let high = r.high.map_or_else(|| ["l", "r"].iter().fold(w.high, |h, s| h.min(parted(f, g, s).max(1.12))), |x| x as f32);
+    let high = r.high.map_or_else(|| ["l", "r"].iter().fold(w.high, |h, s| h.min(skins.first().map_or(f32::MAX, |b| parted(f, g, b, s)).max(1.12))), |x| x as f32);
     for side in ["l", "r"] {
         let (b, on) = leg(f, side);
         if b[0].is_none() || b[1].is_none() { return Err(format!("it goes by the bones calf_{side}, foot_{side} and ball_{side}, and there is no {}", if b[0].is_none() { "calf" } else { "foot" })) }
@@ -283,7 +288,7 @@ pub fn make(r: &ShoesRecipe, f: &Figure, g: &[Trs], skins: &[&Figure], slot: &mu
     let lift = ds.iter().filter_map(|d| d.stand.as_ref()).map(|s| s.floor).reduce(f32::max).unwrap_or(on);
     // A body that was grown by hand may stand a little over the floor, or in it: in its shoes it stands on it.
     let floor = feet.iter().map(|x| x.1.world([0.; 3])[2]).fold(f32::MAX, f32::min);
-    let up = if floor.abs() > 0.001 * k { lift - floor } else { lift };
+    let up = if floor.abs() > 0.0002 * k { lift - floor } else { lift };
     feet.iter_mut().for_each(|x| x.1.raise(on));
     let all: Vec<Foot> = feet.iter().map(|x| x.1.clone()).collect();
     let mut out = Vec::new();
@@ -523,7 +528,7 @@ fn weights(o: &Bits, top: Top, f: &Figure, foot: &Foot, [calf, ankle, ball]: [Op
         some.iter().zip(got).for_each(|(i, mut w)| {
             if let Some(t) = thigh {
                 let mut left = 0.;
-                for x in &mut w { let most = if own(x.0 as usize) || trunk(x.0 as usize) { 1. } else if other(x.0 as usize) { 0.08 } else { 0. }; left += (x.1 - most).max(0.); x.1 = x.1.min(most) }
+                for x in &mut w { let most = if own(x.0 as usize) || trunk(x.0 as usize) { 1. } else if other(x.0 as usize) { SHARED } else { 0. }; left += (x.1 - most).max(0.); x.1 = x.1.min(most) }
                 w.retain(|x| x.1 > 0.);
                 if left > 0. { match w.iter_mut().find(|x| x.0 as usize == t) { Some(x) => x.1 += left, None => w.push((t as u16, left)) } }
             }

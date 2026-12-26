@@ -102,8 +102,11 @@ pub fn clear(f: &Figure, c: &mut Clip) {
         let bones = ["upperarm", "lowerarm", "hand", "middle_01", "middle_03"].map(|b| at(&format!("{b}_{side}")));
         let [Some(arm), Some(elbow), Some(hand), ..] = bones else { continue };
         let ends: Vec<(usize, f32)> = [(Some(elbow), 0.10), (Some(hand), 0.06), (bones[3], 0.05), (bones[4], 0.03)].into_iter().filter_map(|(b, r)| b.map(|b| (b, r * girth.size))).collect();
+        // And its fingers to their ends, the first and the last of them too: a skirt stands widest where they are.
+        let tips: Vec<[usize; 2]> = ["index", "middle", "ring", "pinky"].iter().filter_map(|d| Some([at(&format!("{d}_02_{side}"))?, at(&format!("{d}_03_{side}"))?])).collect();
         let want: Vec<f32> = c.frames.iter().map(|p| {
             let g = globals(&f.joints, p);
+            let tips: Vec<V3> = tips.iter().map(|t| { let (a, b) = (g[t[0]].t, g[t[1]].t); add(b, sub(b, a)) }).collect();
             let ahead = turn(qmul(g[chest].r, inv(rest[chest].r)), [0., 1., 0.]);
             let o = g[arm].t;
             let clear = |deg: f32| {
@@ -115,7 +118,7 @@ pub fn clear(f: &Figure, c: &mut Clip) {
                     let first = last == o;
                     last = p;
                     !girth.holds(&rest, &g, p, *r) && (first || !girth.holds(&rest, &g, mid, *r))
-                })
+                }) && tips.iter().all(|t| !girth.holds(&rest, &g, add(o, turn(q, sub(*t, o))), 0.02 * girth.size))
             };
             (0..=35).map(|i| i as f32 * 2.).find(|d| clear(*d)).unwrap_or(0.)
         }).collect();
