@@ -1591,9 +1591,14 @@ Weak: only an orb and a flame hide what is behind them (of the rest light is add
 **What `art_export` brings of them** (`fx/maps.rs`): no film of an orb or a beam but small tiling pictures of what they are made of, by the
 hand that draws the render, four numbers in each (`T_FX_*.png`), for a material to move, bend and colour at any size and from every side; and in
 `manifest.json` under `effects` what each was asked for in metres and seconds, its colours, its way, and `lights_cd`, how much it lights. A flame is
-told by what the air does to it, which no small picture holds, so it has a film of 64 cells: core, main and edge of its colours and how blue it is, one loop.
+told by what the air does to it, which no small picture holds, so it has a film of 64 cells, one loop. A candle's and a lantern's holds core, main and edge of its
+colours and how blue it is. A fire that is torn (torch, campfire, brazier, fire) is let burn for it (`fluid/burn.rs`): hot air that rises through a bed of fuel, and
+on places twice as fine how much of what left the fuel is still to burn, which runs down by the clock, so that a tongue ends in an edge and not in a haze. Its film,
+512 pixels a cell, holds the three colours and how much it hides; `T_FX_<name>_Way`, a quarter as wide, how far what is seen goes until the next picture, how
+bright it is round there and how much of it there is. `beats` in the manifest is how its light goes up and down through that film. The film is made in two to four minutes and
+goes by the fire's shape alone (`like`, `wide`, `wild`, `seed`): another colour, size or brightness takes the one that is there.
 The cloud of an explosion has one too: how much light from the eye gets to it, its own light hot and warm, how much of it there is; quick at first and slower later.
-Beside it, half as large, how much light gets to it from the right, from above, from the left and from behind.
+Beside it, half as large, how much light gets to it from the right, from above, from the left and from behind, and a quarter as large its own `Way`.
 Pictures that are the same for every effect are made once; what was made stays in the disk cache (`fx/`).
 
 **In Unreal 5.9** (`crates/relay-cli/src/unreal_py/art_fx.py`, `art_fx_looks.py`) `ue_model` makes of each a Niagara system `NS_<name>`, emitter by
@@ -1608,11 +1613,17 @@ emitter, with materials that are the render's own formulas (`M_FX_*`, an instanc
 - Each system is started once before the answer. One that the engine would not start or left something out of is under `wrong`.
 - **Water** bends what is behind it by a lens of its own: the engine's refraction pass tears thin things apart. It is lit for each pixel, which costs:
   about 4,400 shader instructions, a leaf 2,700, a fleck 830, and 240 to 600 for flame, beam, shield and orb. Few and large, not many.
+- **Room**: a torn fire's two pictures take 24 MB of the graphics card's memory, an explosion's three 29; the ones they share 1 more.
 - **Snow, rain and dust** are never drawn thinner than 2.4 pixels; what would be thinner is dimmer instead, so that it does not flicker. Dust is seen
   where light falls through the dark, and hardly in the open, as in a render.
-- **An explosion** goes off once and is over. Its cloud is the film on one card: the game lights its smoke, which has a lit and a shaded
+- **A torn fire** is its film on upright cards that face the eye: a body, and three tufts round it, each at its own moment of the loop, turned round
+  or not, and smaller. Between two pictures what is seen goes on from where it was, by the picture of how it goes, so it does not show double and does not blink.
+  Its lamp flickers as its film does.
+- **An explosion** goes off once and is over. Its cloud is the film on one card, with the same way from picture to picture: the game lights its smoke, which has a lit and a shaded
   side by where the level's sun stands (the first atmosphere light), and what burns gives its own light. Sparks, pieces,
-  arms and dust are particles whose places are worked out from their age, so one of any size goes as the render's does. Start it again for another: the pieces fly another way.
+  arms and dust are particles whose places are worked out from their age, so one of any size goes as the render's does. One by the ground
+  leaves soot on it, a decal that goes twenty seconds after the cloud. Its light stands on four places on the outside of the cloud: from its middle it lit
+  only the inside of the drum it came from. What stands in the cloud is hidden by how much of it is before it, so a wall beside it does not cut it. Start it again for another: the pieces fly another way.
 - **A trail** shows only while what it is on moves: `From` and `To` are its two ends, in cm from the socket.
 - **Times** in the editor, PC busy: all 20 kinds at once 100 s, one kind 5 to 12 s, nothing changed 3 s.
 - **What it cannot do**: an aura is flame over the skin, and which mesh wears it is not known at the import: set `MI_FX_<name>` as the mesh's Overlay

@@ -36,7 +36,9 @@ pub fn lasts(size: f32) -> f32 {
 }
 
 /// For a game, its cloud as a film: pictures a side of it, and how wide each is.
-pub const FILM: (usize, usize) = (8, 256);
+pub const FILM: (usize, usize) = (8, 512);
+/// How far, in a picture's width and height, what is seen may have gone by the next picture.
+const GOES: f32 = 0.08;
 /// They go by quickly at first: how far along its time a picture is, to this power, is where in the film it is.
 const LATER: f32 = 1.4;
 
@@ -55,8 +57,8 @@ fn sheet(a: &FxAsk) -> crate::effect::Ask {
     crate::effect::Ask { seed: a.seed, thick: ask.thick * a.smoke.max(0.05), ..ask }
 }
 
-/// That film, and the light that gets to it from each side, half as large.
-pub fn film(a: &FxAsk) -> [Vec<u8>; 2] {
+/// That film, the light that gets to it from each side, half as large, and how it goes, a quarter.
+pub fn film(a: &FxAsk) -> [Vec<u8>; 3] {
     let ask = sheet(a);
     let n = FILM.0 * FILM.0;
     // One of the usual size: the game plays that of a larger one slower.
@@ -67,14 +69,14 @@ pub fn film(a: &FxAsk) -> [Vec<u8>; 2] {
         steps.push(s.max(steps.last().map_or(1, |l| l + 1)));
     }
     // Nothing of it is left in the last.
-    crate::effect::sheet::numbers(&ask, &steps, FILM.0, FILM.1, |i| step(0., 0.5, 1. - i as f32 / (n - 1) as f32))
+    crate::effect::sheet::numbers(&ask, &steps, FILM.0, FILM.1, GOES, |i| step(0., 0.5, 1. - i as f32 / (n - 1) as f32))
 }
 
 /// What a game needs to know to have one go alike: seconds, and the rest in parts of its size.
 pub fn told(a: &FxAsk) -> serde_json::Value {
     let r = |x: f32| ((x as f64) * 1e4).round() / 1e4;
     let all = lasts(a.size) / a.speed.max(0.05);
-    let mut v = serde_json::json!({"lasts_s": r(all), "second_s": r(slow(a)), "over": r(OVER), "falls": r(FALLS), "card": crate::effect::sheet::card(&sheet(a)).map(|x| r(x * high(a))), "film": [FILM.0, r(all), r(LATER)]});
+    let mut v = serde_json::json!({"lasts_s": r(all), "second_s": r(slow(a)), "over": r(OVER), "falls": r(FALLS), "card": crate::effect::sheet::card(&sheet(a)).map(|x| r(x * high(a))), "film": [FILM.0, r(all), r(LATER)], "way": r(GOES)});
     for (k, x) in [("many", a.many), ("smoke", a.smoke), ("dust", a.dust)] { v[k] = serde_json::json!(r(x)) }
     v["wind"] = serde_json::json!(a.wind.map(r));
     v

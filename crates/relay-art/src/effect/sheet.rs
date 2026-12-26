@@ -198,15 +198,18 @@ pub fn draw(ask: &Ask) -> Result<Made, String> {
 /// For a game's own shader, square pictures `one` wide at those steps of the air, `cols` beside each other: how much light
 /// from the eye gets to it, its own light hot and warm (the root of twice each), and how much of it is there; and the same
 /// half as large: how much light gets to it from the right, from above, from the left and from behind, so that it has a
-/// shaded side wherever the game's sun stands. `on`: how much of it is left in a picture.
-pub(crate) fn numbers(ask: &Ask, steps: &[usize], cols: usize, one: usize, on: impl Fn(usize) -> f32) -> [Vec<u8>; 2] {
+/// shaded side wherever the game's sun stands. And a quarter as large: how far what is seen goes until the next picture, to
+/// the right and up, `goes` of a picture at the most, how bright it burns round there, and how much of it there is. `on`: how
+/// much of it is left in a picture.
+pub(crate) fn numbers(ask: &Ask, steps: &[usize], cols: usize, one: usize, goes: f32, on: impl Fn(usize) -> f32) -> [Vec<u8>; 3] {
     let (win, _) = window(ask);
     let side = cols * one;
     let mut out = vec![0u8; side * steps.len().div_ceil(cols) * one * 4];
     let mut sides = vec![0u8; out.len() / 4];
+    let mut to = vec![0u8; out.len() / 16];
     let byte = |x: f32| (x.clamp(0., 1.) * 255. + 0.5) as u8;
     // A game shows it larger than it is: places finer than two of its pixels are not seen.
-    ask.plume((one * 2).div_ceil(3)).blow(steps, &[], |i, cloud, _| {
+    ask.plume((one * 2).div_ceil(3)).blow(steps, &[], |i, cloud, moved| {
         let px = look(&cloud, ask, on(i), win, [one; 2]);
         for (j, p) in px.iter().enumerate() {
             let light = if p.there < 1e-3 { 0.6 } else { p.six[5] / p.there };
@@ -220,8 +223,21 @@ pub(crate) fn numbers(ask: &Ask, steps: &[usize], cols: usize, one: usize, on: i
             let at = ((i / cols * half + j / half) * side / 2 + i % cols * half + j % half) * 4;
             sides[at..at + 4].copy_from_slice(&[0, 1, 3, 2].map(|k| byte(if there < 1e-3 { 0.5 } else { four.iter().map(|p| p.six[k]).sum::<f32>() / there })));
         }
+        let low = one / 4;
+        let way = ways(moved, win, [one / 2; 2], (steps.get(i + 1).map_or(1, |n| n - steps[i])) as f32);
+        for j in 0..low * low {
+            let (x, y) = (j % low, j / low);
+            // In its first moment a few points of it go far ahead of what is seen, and would draw it out into a ghost.
+            let w = way[y * 2 * half + x * 2];
+            let slows = (0.9 * goes / w[0].hypot(w[1]).max(1e-6)).min(1.);
+            let w = [w[0] * slows, w[1] * slows];
+            let (mut fire, mut there) = (0., 0.);
+            for k in 0..16 { let p = &px[(y * 4 + k / 4) * one + x * 4 + k % 4]; fire += (p.fire[0] + p.fire[1]) / 16.; there += p.there / 16. }
+            let at = ((i / cols * low + y) * side / 4 + i % cols * low + x) * 4;
+            to[at..at + 4].copy_from_slice(&[0.5 + 0.5 * w[0] / goes, 0.5 - 0.5 * w[1] / goes, (fire * 2.).sqrt(), there].map(byte));
+        }
     });
-    [out, sides]
+    [out, sides, to]
 }
 
 /// How wide a square picture of a kind is, how high, and how far it goes under its source, in the air's own measure.
@@ -428,7 +444,7 @@ mod tests {
     #[test]
     fn a_game_is_told_how_smoke_is_lit_from_each_side() {
         let ask = Ask::read(&serde_json::json!({"kind": "smoke"})).unwrap();
-        let [film, sides] = numbers(&ask, &[20, 90], 2, 48, |_| 1.);
+        let [film, sides, _] = numbers(&ask, &[20, 90], 2, 48, 0.16, |_| 1.);
         assert_eq!((film.len(), sides.len()), (96 * 48 * 4, 48 * 24 * 4));
         // Of the second picture, where there is smoke: how much light gets there from a side, by its left and its right half.
         let half = |k: usize, right: bool| {

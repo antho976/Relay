@@ -25,10 +25,13 @@ pub struct Map {
     pub what: &'static str,
     pub size: [usize; 2],
     pub data: Arc<Vec<u8>>,
+    /// Its file, when that was read back: then there are no numbers of it.
+    kept: Option<Arc<Vec<u8>>>,
 }
 
 impl Map {
     pub fn png(&self) -> Vec<u8> {
+        if let Some(k) = &self.kept { return k.to_vec() }
         crate::tex::paint::png(&self.data, self.size[0], png::ColorType::Rgba)
     }
 }
@@ -157,7 +160,7 @@ fn skin() -> Map {
             let [cloud, gap, net, parts] = orb::boil(&slow, &fast, q, 3., 0., 1.);
             [about(cloud), gap, light(net), parts.max(0.)]
         });
-        Map { name: "T_FX_Skin".into(), what: "Skin", size: [1024; 2], data: Arc::new(data) }
+        Map { name: "T_FX_Skin".into(), what: "Skin", size: [1024; 2], data: Arc::new(data), kept: None }
     }).clone()
 }
 
@@ -190,7 +193,7 @@ fn wisps() -> Map {
         for (i, p) in data.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             p[3] = byte(1. - (i / (4 * N) % N) as f32 / N as f32);
         }
-        Map { name: "T_FX_Wisps".into(), what: "Wisps", size: [4 * N, 2 * N], data: Arc::new(data) }
+        Map { name: "T_FX_Wisps".into(), what: "Wisps", size: [4 * N, 2 * N], data: Arc::new(data), kept: None }
     }).clone()
 }
 
@@ -233,7 +236,7 @@ fn threads() -> Map {
             let pulses = 1. + (u(0) * 2.99).floor();
             strand(3, &|_| (i as f32 + 0.5) / 26. - 1., (0.5 + 0.85 * u(1)) * h as f32 / 104., &|x| (0.12 + 0.88 * u(2).powi(3)) * (0.75 + 0.25 * (TAU * (pulses * x + u(3))).sin()) * 1.4);
         }
-        Map { name: "T_FX_Threads".into(), what: "Threads", size: [w, h], data: Arc::new(f.bytes()) }
+        Map { name: "T_FX_Threads".into(), what: "Threads", size: [w, h], data: Arc::new(f.bytes()), kept: None }
     }).clone()
 }
 
@@ -247,7 +250,7 @@ fn flow() -> Map {
             let p = [(i % N) as f32 / N as f32 * 16., (i / N) as f32 / N as f32 * 16., 0.5];
             [about(a.cloudy(p, 4)), about(b.cloudy(p, 4)), a.veins([p[0], p[1], 7.5], 3), about(b.at([p[0] * 4., p[1] * 4., 2.5]))].map(byte)
         }).collect();
-        Map { name: "T_FX_Flow".into(), what: "Flow", size: [N, N], data: Arc::new(data) }
+        Map { name: "T_FX_Flow".into(), what: "Flow", size: [N, N], data: Arc::new(data), kept: None }
     }).clone()
 }
 
@@ -364,8 +367,112 @@ fn puffs() -> Map {
                 data[at..at + 4].copy_from_slice(p);
             }
         }
-        Map { name: "T_FX_Puffs".into(), what: "Puffs", size: [4 * N, 2 * N], data: Arc::new(data) }
+        Map { name: "T_FX_Puffs".into(), what: "Puffs", size: [4 * N, 2 * N], data: Arc::new(data), kept: None }
     }).clone()
+}
+
+/// Of the film of a fire that is torn: pictures a side and how wide each is, and how wide each is of how it goes.
+const BLAZE: (usize, usize, usize) = (8, 512, 128);
+/// Steps of the air from one of its pictures to the next, and how far, in a picture's width and height, what is seen may
+/// have gone by then.
+const PACE: usize = 3;
+const GOES: f32 = 0.16;
+
+/// How long that film is: as fast as a fire so large burns, and a little slower, for an eye that sees it on a screen.
+fn blaze_s(a: &FxAsk) -> f32 {
+    (BLAZE.0 * BLAZE.0 * PACE) as f32 / crate::fluid::burn::CLIMB * flame::climbs(a.size) * 1.3
+}
+
+/// The film of a torn fire, by the air that carries it ([`crate::fluid::burn`]): how much there is of its core's colour, its
+/// own and its edge's, by [`FILM_FULL`], and how much it hides; and how far what is seen goes until the next picture. It goes by its shape and not
+/// by its size, its colours or how bright it is, so it is made once for all that differ in no more than those.
+fn blaze(a: &FxAsk, kept: Option<&Path>) -> [Map; 2] {
+    use crate::fluid::burn::{Burn, Seen};
+    let (side, px, small) = BLAZE;
+    let [w, h, low] = flame::card(&a.like, a.wide);
+    let like = &a.like;
+    // A torch's is of one tongue: thinner, or it is a ball.
+    let (one, base) = (like.base < 0.2, like.base * a.wide);
+    let own = Burn { base: if one { base * 0.8 } else { base }, slim: if one { like.slim * 0.62 } else { like.slim }, side: w / 2., high: h - low, low: low + 0.04, churn: like.churn * a.wild.sqrt(), cells: 77., burns: if one { 46. } else { 27. }, seed: a.seed };
+    let key = blake3::hash(format!("burn 2 {own:?} {BLAZE:?} {PACE} {GOES} {FILM_FULL:?}").as_bytes()).to_hex();
+    let file = |what: &str| kept.map(|d| d.join("fx").join(format!("burn-{}-{what}.png", &key[..40])));
+    let name = |what: &str| format!("T_FX_{}_{what}", crate::tex::bare(&a.name));
+    let map = |what: &'static str, px: usize, data: Vec<u8>, kept: Option<Vec<u8>>| Map { name: name(what), what, size: [side * px; 2], data: Arc::new(data), kept: kept.map(Arc::new) };
+    let read = |what: &str| file(what).and_then(|f| std::fs::read(f).ok());
+    if let (Some(film), Some(way)) = (read("Film"), read("Way")) { return [map("Film", px, Vec::new(), Some(film)), map("Way", small, Vec::new(), Some(way))] }
+    // Its last pictures give way to those before its first, so that it goes round.
+    let (n, over) = (side * side, side * side * 3 / 8);
+    let steps: Vec<usize> = (0..n + over).map(|i| 90 + i * PACE).collect();
+    let mut frames: Vec<Vec<Seen>> = Vec::with_capacity(n);
+    own.looks(&steps, [-w / 2., -low], [w, h], [px; 2], |i, now| {
+        if i < n { frames.push(now); return }
+        let t = (i - n + 1) as f32 / (over + 1) as f32;
+        frames[i - n].par_iter_mut().zip(now).for_each(|(a, b)| {
+            let (x, y) = (a.c[3] * t, b.c[3] * (1. - t));
+            a.way = std::array::from_fn(|k| if x + y > 0. { (a.way[k] * x + b.way[k] * y) / (x + y) } else { 0. });
+            a.c = std::array::from_fn(|k| a.c[k] * t + b.c[k] * (1. - t));
+        });
+    });
+    let sheet = |px: usize, each: &(dyn Fn(&[Seen], usize, usize) -> [u8; 4] + Sync)| -> Vec<u8> {
+        (0..(side * px).pow(2)).into_par_iter().with_min_len(4096).flat_map_iter(|i| {
+            let (x, y) = (i % (side * px), i / (side * px));
+            each(&frames[y / px * side + x / px], x % px, y % px)
+        }).collect()
+    };
+    let film = sheet(px, &|f, x, y| { let c = f[y * px + x].c; [byte((c[0] / FILM_FULL[0]).sqrt()), byte((c[1] / FILM_FULL[1]).sqrt()), byte((c[2] / FILM_FULL[2]).sqrt()), byte(c[3])] });
+    // How it goes is a smooth thing, and goes on a little past where there is any, where a game looks from the picture before.
+    // With it, as smooth, how bright it is round there and how much of it there is: the light it has round it.
+    let k = px / small;
+    let way = sheet(small, &|f, x, y| {
+        let (mut sum, mut all, mut near) = ([0f32; 2], 1e-6, [0f32; 3]);
+        for dy in -2i32..=2 { for dx in -2i32..=2 {
+            let (x, y) = (x as i32 + dx, y as i32 + dy);
+            if x < 0 || y < 0 || x >= small as i32 || y >= small as i32 { continue }
+            let s = &f[(y as usize * k + k / 2) * px + x as usize * k + k / 2];
+            let much = (s.c[3] + 1e-4) * (-0.35 * (dx * dx + dy * dy) as f32).exp();
+            sum = [sum[0] + s.way[0] * much, sum[1] + s.way[1] * much];
+            all += much;
+            let round = (-0.35 * (dx * dx + dy * dy) as f32).exp();
+            near = [near[0] + round * (s.c[0] / FILM_FULL[0] + s.c[1] / FILM_FULL[1]), near[1] + round * s.c[3], near[2] + round];
+        } }
+        let go = |v: f32, over: f32| byte(0.5 + 0.5 * v / all * PACE as f32 / over / GOES);
+        [go(sum[0], w), go(sum[1], h), byte((near[0] / near[2]).sqrt()), byte(near[1] / near[2])]
+    });
+    let out = [map("Film", px, film, None), map("Way", small, way, None)];
+    if let Some(d) = kept {
+        let _ = std::fs::create_dir_all(d.join("fx"));
+        for m in &out {
+            let Some(to) = file(m.what) else { continue };
+            let part = d.join("fx").join(format!(".burn.{}", crate::cache::unlike()));
+            let _ = std::fs::write(&part, m.png()).and_then(|_| std::fs::rename(&part, &to));
+        }
+    }
+    out
+}
+
+/// How a fire's light goes up and down through its film, by the picture that says how bright it is round each place: as waves
+/// that make that up, how many of each go into the film, how strong it is and where it begins.
+fn beats(way: &[u8]) -> Vec<[f32; 3]> {
+    let mut from = png::Decoder::new(std::io::Cursor::new(way));
+    from.set_transformations(png::Transformations::IDENTITY);
+    let Ok(mut from) = from.read_info() else { return Vec::new() };
+    let mut data = vec![0; from.output_buffer_size().unwrap_or(0)];
+    if from.next_frame(&mut data).is_err() { return Vec::new() }
+    let (side, px) = (BLAZE.0, BLAZE.2);
+    let n = side * side;
+    let mut much = vec![0f32; n];
+    for (i, p) in data.chunks_exact(4).enumerate() {
+        let (x, y) = (i % (side * px) / px, i / (side * px) / px);
+        much[y * side + x] += (p[2] as f32 / 255.).powi(2);
+    }
+    let mean = (much.iter().sum::<f32>() / n as f32).max(1e-6);
+    let mut all: Vec<[f32; 3]> = (1..=20).map(|k| {
+        let (s, c) = much.iter().enumerate().fold((0., 0.), |(s, c), (i, m)| { let (a, b) = (std::f32::consts::TAU * (k * i) as f32 / n as f32).sin_cos(); (s + m * a, c + m * b) });
+        [k as f32, s.hypot(c) * 2. / n as f32 / mean, s.atan2(c)]
+    }).collect();
+    all.sort_by(|a, b| b[1].total_cmp(&a[1]));
+    all.truncate(7);
+    all.iter().map(|w| w.map(|x| (x * 1e3).round() / 1e3)).collect()
 }
 
 /// How long a flame's film is: as many pictures as it has, quick for one that is torn.
@@ -384,8 +491,8 @@ fn film(a: &FxAsk) -> Vec<u8> {
 }
 
 /// The pictures an effect needs. Those that are the same for all have the same name and bytes in every recipe.
-fn maps(a: &FxAsk) -> Vec<Map> {
-    let own = |what: &'static str, size: [usize; 2], data: Vec<u8>| Map { name: format!("T_FX_{}_{what}", crate::tex::bare(&a.name)), what, size, data: Arc::new(data) };
+fn maps(a: &FxAsk, kept: Option<&Path>) -> Vec<Map> {
+    let own = |what: &'static str, size: [usize; 2], data: Vec<u8>| Map { name: format!("T_FX_{}_{what}", crate::tex::bare(&a.name)), what, size, data: Arc::new(data), kept: None };
     match a.kind {
         Kind::Orb => vec![skin(), wisps(), flow()],
         Kind::Beam | Kind::Stream | Kind::Trail => vec![threads(), flow()],
@@ -394,15 +501,16 @@ fn maps(a: &FxAsk) -> Vec<Map> {
         Kind::Shield => vec![own("Cells", [2048; 2], cells(a)), flow()],
         Kind::Aura => vec![wisps(), flow()],
         Kind::Flame => {
-            let mut all = vec![own("Film", [flame::FILM.0 * flame::FILM.1; 2], film(a)), flow()];
+            let mut all = if a.like.churn > 0. { blaze(a, kept).to_vec() } else { vec![own("Film", [flame::FILM.0 * flame::FILM.1; 2], film(a))] };
+            all.push(flow());
             if a.smoke > 0. { all.push(puffs()) }
             all
         }
         Kind::Leaves | Kind::Petals | Kind::Feathers | Kind::Ash => vec![own("Shapes", [1024; 2], flying::shapes(a, 1024))],
         Kind::Splash => vec![own("Film", [water::FILM.0 * water::FILM.1; 2], water::film(a))],
         Kind::Explosion => {
-            let ([film, sides], wide) = (blast::film(a), blast::FILM.0 * blast::FILM.1);
-            vec![own("Film", [wide; 2], film), own("Sides", [wide / 2; 2], sides), flow(), puffs()]
+            let ([film, sides, way], wide) = (blast::film(a), blast::FILM.0 * blast::FILM.1);
+            vec![own("Film", [wide; 2], film), own("Sides", [wide / 2; 2], sides), own("Way", [wide / 4; 2], way), flow(), puffs()]
         }
         Kind::Water => vec![flow()],
         // A round fleck needs no picture.
@@ -449,10 +557,12 @@ fn written_in(a: &FxAsk, kept: Option<&Path>) -> (Value, Vec<(String, Vec<u8>)>)
         }
     }
     let mut v = facts(a);
-    let all: Vec<(String, Vec<u8>)> = maps(a).iter().map(|m| {
+    let all: Vec<(String, Vec<u8>)> = maps(a, kept).iter().map(|m| {
         let name = format!("{}.png", m.name);
         v["pictures"][m.what] = json!(name);
-        (name, m.png())
+        let png = m.png();
+        if m.what == "Way" && a.kind == Kind::Flame { v["beats"] = json!(beats(&png)) }
+        (name, png)
     }).collect();
     // The numbers last: with them there, all is. A folder that cannot be written to only costs the time again.
     let keep = |end: &str, bytes: &[u8]| -> std::io::Result<()> {
@@ -538,7 +648,8 @@ fn facts(a: &FxAsk) -> Value {
             out["tongues"] = json!(a.like.tongues);
             out["wind"] = v(a.wind);
             out["fiery"] = json!(a.fiery);
-            out["film"] = json!([flame::FILM.0, film_s(a)]);
+            out["film"] = json!([flame::FILM.0, if a.like.churn > 0. { r(blaze_s(a)) } else { r(film_s(a)) }]);
+            if a.like.churn > 0. { out["way"] = json!(r(GOES)) }
             out["film_full"] = json!(FILM_FULL.map(r));
             out["card"] = json!(flame::card(&a.like, a.wide).map(r));
             out["climbs_s"] = json!(r(flame::climbs(a.size)));
@@ -610,7 +721,7 @@ mod tests {
     fn each_kind_has_pictures_with_something_in_every_channel_it_uses() {
         for (kind, _) in super::super::ask::KINDS {
             let a = ask(match *kind { "beam" | "lightning" | "stream" | "trail" | "water" => json!({"kind": kind, "at": [0, 0, 2], "to": [0, 0, 0]}), _ => json!({"kind": kind}) });
-            let made = maps(&a);
+            let made = maps(&a, None);
             assert_eq!(made.is_empty(), ["snow", "rain", "dust"].contains(kind), "{kind}");
             for m in &made {
                 assert_eq!(m.data.len(), m.size[0] * m.size[1] * 4, "{}", m.name);

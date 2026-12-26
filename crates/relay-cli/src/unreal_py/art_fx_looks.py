@@ -8,7 +8,7 @@
 # looks the same in a cave and at noon.
 
 FX = "/Game/Relay/"
-FX_WIRED = "13"  # raised when how the nodes below are put together changes; the code in them is counted by itself
+FX_WIRED = "14"  # raised when how the nodes below are put together changes; the code in them is counted by itself
 
 # Before the code of each: colours by heat, as fx/glow.rs `heat`; a way folded onto a square, as fx/noise.rs `Skin`.
 FX_WORDS = """struct FFx {
@@ -249,7 +249,9 @@ float up = 1 - UV.y, on = X.S(up - 0.35, up, age * 1.9 - 0.1) * X.S(up + 0.7, up
 return float4((X.C * c.r + X.M * c.g + X.E * c.b) * 1.2 * on * Glow * saturate((Behind - Ahead) / 6 + 0.3), 0);"""
 
 FX_SPARK = """float r = length(UV - 0.5) * 2;
-return float4(lerp(X.M, X.C, 0.55 * exp(-r * r * 9)) * 3 * exp(-r * r * 5) * (1 - X.S(0.8, 1, r)) * Glow, 0);"""
+// Half as wide as it is, in the world: so near to what is behind it, it is gone, and a large one is not cut on a line.
+float half_ = Ahead / (ResolvedView.ViewToClip[0][0] * ResolvedView.ViewSizeAndInvSize.x) / max(length(float2(ddx(UV.x), ddy(UV.x))), 1e-6), soft = saturate((Behind - Ahead) / max(half_, 0.05) + 0.02);
+return soft * float4(lerp(X.M, X.C, 0.55 * exp(-r * r * 9)) * 3 * exp(-r * r * 5) * (1 - X.S(0.8, 1, r)) * Glow, 0);"""
 
 # The film of a flame, its foot at More.z of the card's height. More: how far through its film it is, how much wider the
 # card is than a picture of it, and whether its foot is blue as fire's is. Lean: how far aside its tip is, in cm.
@@ -266,6 +268,29 @@ float4 k = lerp(a * a, b * b, at - one) * float4(5, 3, 0.6, 0.8);  // the film_f
 float3 blue = More.w > 0.5 ? float3(0.05, 0.2, 1) : X.E * 1.3;
 float soft = saturate((Behind - Ahead) / max(length(across) * 0.03, 0.2));
 return float4((X.C * k.r + X.M * k.g + X.E * k.b + blue * k.a) * Glow * soft, (1 - exp(-0.8 * (k.r * 0.3 + k.g + k.b))) * soft);"""
+
+# A torn fire, by a film of one that was let burn: between two of its pictures what is seen goes on from where it was, by the
+# picture of how it goes, and is not two at once. More: how far through its film it is, how many times as wide as high in steps of 1 a
+# picture is, how high its foot is in it, and whether it is turned round, by its sign, and how wild the air tears it finer yet.
+FX_BLAZE = """float2 q = UV; float v = 1 - UV.y, up = saturate((v - More.z) / (1 - More.z));
+float2 du = float2(ddx(UV.x), ddy(UV.x)), dv = float2(ddx(UV.y), ddy(UV.y));
+float3 across = (ddx(P) * dv.y - ddy(P) * dv.x) / max(abs(du.x * dv.y - du.y * dv.x), 1e-9) * sign(du.x * dv.y - du.y * dv.x);
+q.x = (q.x - 0.5 - dot(Lean.xyz, across) / max(dot(across, across), 1e-6) * pow(up, 1.3)) * More.y + 0.5;
+if (More.w < 0) q.x = 1 - q.x;
+if (q.x <= 0.002 || q.x >= 0.998) return 0;
+// Finer than its pictures are, for an eye that is close.
+q += (Texture2DSample(Flow, FlowSampler, float2(q.x, q.y + Clock * 0.45) * float2(0.55, 0.3) + Luck * 3.7).rg - 0.5) * 0.030 * abs(More.w) * X.S(0, 0.25, up);
+float at = frac(More.x) * 64, one = floor(at), two = fmod(one + 1, 64), t = at - one;
+float2 a = float2(fmod(one, 8), floor(one / 8)), b = float2(fmod(two, 8), floor(two / 8));
+#define CELL(p, c, e) ((clamp(p, e, 1 - e) + c) / 8)
+float2 ga = (Texture2DSample(Way, WaySampler, CELL(q, a, 0.01)).rg - 0.50196) * 0.32, gb = (Texture2DSample(Way, WaySampler, CELL(q, b, 0.01)).rg - 0.50196) * 0.32;  // twice the way of its facts
+ga.y = -ga.y; gb.y = -gb.y;
+float4 A = Texture2DSample(Film, FilmSampler, CELL(q - ga * t, a, 0.003)), B = Texture2DSample(Film, FilmSampler, CELL(q + gb * (1 - t), b, 0.003));
+float4 k = float4(lerp(A.rgb * A.rgb, B.rgb * B.rgb, t) * float3(5, 3, 0.6), lerp(A.a, B.a, t));  // the film_full of its facts
+float2 round_ = lerp(Texture2DSample(Way, WaySampler, CELL(q, a, 0.01)).ba, Texture2DSample(Way, WaySampler, CELL(q, b, 0.01)).ba, t);
+float soft = saturate((Behind - Ahead) / max(length(across) * 0.02, 0.2));
+return float4((X.C * k.r * 2.6 + X.M * k.g * (1.1 + 1.1 * k.g) + X.E * k.b * 1.2 + X.M * round_.x * round_.x * 0.12) * Glow * soft, saturate(k.a * 1.04) * soft * saturate(Main.a));
+#undef CELL"""
 
 # One of the eight balls of folded smoke the export brings: which, by chance, and which way round; as it grows old it is
 # bent by the air and eaten into from its thin places. R from above, G from below, B how deep a fold is, A how much.
@@ -286,22 +311,28 @@ FX_SMOKE_FIRE = FX_PUFFS + """return X.M * (0.5 * pow(1 - More.x, 6) + 0.02 * (1
 # own light hot and warm, and how much of it is there; and how much light gets to it from the right, from above, from the
 # left and from behind. The game lights its smoke, which shades itself by where the sun stands, and what burns in it gives
 # its own light. More: how far along it is, the power its pictures go by, and within how many cm of the ground it goes,
-# which would cut it on a line.
-FX_BOOM = """float at = pow(saturate(More.x), 1 / More.y) * 63, k = floor(at); float2 c = clamp(UV, 0.004, 0.996), one = (float2(fmod(k, 8), floor(k / 8)) + c) / 8, two = (float2(fmod(min(k + 1, 63), 8), floor(min(k + 1, 63) / 8)) + c) / 8;
-float4 T = lerp(Texture2DSample(Film, FilmSampler, one), Texture2DSample(Film, FilmSampler, two), at - k);
-float3 fire = (X.C * T.g * T.g + X.M * T.b * T.b) * 2.5; fire *= fire * 1.3 / (fire + 0.35) * Glow;  // red and dark where it cools
+# which would cut it on a line; and how thick it is from its card to the eye: what stands in it is in it, and a wall it goes off
+# beside does not cut it, for the card alone would be half in that.
+FX_BOOM = """float at = pow(saturate(More.x), 1 / More.y) * 63, k = floor(at), t = at - k; float2 near_ = UV + (Texture2DSample(Flow, FlowSampler, UV * 1.7 + Luck * 3 + Clock * 0.02).rg - 0.5) * 0.014, ka = float2(fmod(k, 8), floor(k / 8)), kb = float2(fmod(min(k + 1, 63), 8), floor(min(k + 1, 63) / 8));
+// Between two pictures what is seen goes on from where it was, by the picture of how it goes.
+float2 c = clamp(near_, 0.01, 0.99), ga = (Texture2DSample(Way, WaySampler, (ka + c) / 8).rg - 0.50196) * float2(0.16, -0.16), gb = (Texture2DSample(Way, WaySampler, (kb + c) / 8).rg - 0.50196) * float2(0.16, -0.16);
+float2 one = (ka + clamp(near_ - ga * t, 0.003, 0.997)) / 8, two = (kb + clamp(near_ + gb * (1 - t), 0.003, 0.997)) / 8;
+float4 T = lerp(Texture2DSample(Film, FilmSampler, one), Texture2DSample(Film, FilmSampler, two), t);
+float3 fire = (X.C * T.g * T.g + X.M * T.b * T.b) * 2.5; fire *= fire * 1.3 / (fire + 0.35);  // red and dark where it cools
+// White where it is hottest, and all of it so in its first moment.
+fire = (fire + lerp(X.C, dot(X.C, 0.3333).xxx * 1.3, 0.55) * pow(T.g, 5) * (2.2 + 14 * exp(-More.x * 45))) * Glow;
 """
 FX_BLAST = FX_BOOM + """float glows = 1 - exp(-1.2 * max(fire.r, max(fire.g, fire.b)));
-float4 S = lerp(Texture2DSample(Sides, SidesSampler, one), Texture2DSample(Sides, SidesSampler, two), at - k);
+float4 S = lerp(Texture2DSample(Sides, SidesSampler, one), Texture2DSample(Sides, SidesSampler, two), t);
 // The game's sun or moon as this card sees it: to the right, up, and away. With none, light comes from all round.
 float3 sun = mul(float4(ResolvedView.AtmosphereLightDirection[0].xyz, 0), ResolvedView.TranslatedWorldToView).xyz;
 float there = any(ResolvedView.AtmosphereLightIlluminanceOnGroundPostTransmittance[0].rgb > 0) ? 1 : 0;
 float3 to = sun * sun;
 float round_ = S.g * 0.45 + (S.r + S.b) * 0.18 + T.r * 0.14 + S.a * 0.05, straight = to.x * (sun.x > 0 ? S.r : S.b) + to.y * (sun.y > 0 ? S.g : S.r * 0.3) + to.z * (sun.z > 0 ? S.a : T.r);
 // Soot while it burns, and greyer as it thins out.
-float3 soot = lerp(float3(0.13, 0.11, 0.10), float3(0.50, 0.48, 0.46), X.S(0.11, 0.31, More.x));
-return float4(saturate(soot * 1.7 * lerp(round_, straight * 1.15 + round_ * 0.2, there * 0.8)), max(T.a, glows) * X.S(0, 1, (Behind - Ahead) / More.z));"""
-FX_BLAST_FIRE = FX_BOOM + "return fire;"
+float3 soot = lerp(float3(0.045, 0.037, 0.032), float3(0.42, 0.40, 0.385), X.S(0.13, 0.55, More.x));
+return float4(saturate(soot * 1.7 * lerp(round_, straight * 1.15 + round_ * 0.2, there * 0.8)), max(1 - pow(saturate(1 - T.a), lerp(3, 1.2, saturate(More.x * 2.5))), glows) * X.S(0, 1, (Behind - Ahead + More.w * T.a) / More.z));"""
+FX_BLAST_FIRE = FX_BOOM + "return fire * X.S(0, 1, (Behind - Ahead + More.w * T.a) / More.z);"
 # Smoke or dust that something draws behind it or throws up: a soft card, torn at its edge, that the game lights. More: how
 # old it is.
 FX_PUFF = FX_PUFFS + """return float4(Main.rgb * (0.45 + 0.75 * T.r) * (1 - 0.35 * T.b), there * Main.a * X.S(0, 1, (Behind - Ahead) / 14));"""
@@ -365,7 +396,7 @@ if (dot(face, Eye) < 0) face = -face;
 #define FLOW(v, f, o) X.Of(Texture2DSampleLevel(Flow, FlowSampler, ((v).xy + float2(0.5, 0.8) * (v).z) * (f) / 17 + (o), 0))
 float4 broad = FLOW(q / R, 1.6, 0.24), mid_ = FLOW(q / block, 0.55, 0.61), fine = FLOW(q / block, 2.6, 0.1);
 float uneven = broad.x, puff = mid_.x + 0.4 * fine.y, breath = 0.8 + 0.2 * sin(Clock * 1.1 + 3.1 * puff), wall[2], own = 0;
-float3 bent = q / block + float3(mid_.y, mid_.z, mid_.w) * 0.17;
+float3 bent = q / block * float3(1, 1, 0.62) + float3(mid_.y, mid_.z, mid_.w) * 0.30 + float3(fine.y, fine.z, fine.x) * 0.10;
 [loop] for (int k = 0; k < 2; k++) {
   float3 g = k ? bent * 2.7 : bent, c = floor(g), pa = 0, pb = 0; float a = 9, b = 9;
   [loop] for (int i = 0; i < 27; i++) {
@@ -377,26 +408,34 @@ float3 bent = q / block + float3(mid_.y, mid_.z, mid_.w) * 0.17;
 }
 float rho = length(q.xy) / R, z = q.z / H, faces = dot(face, normalize(float3(0, 0, 0.3 * H) - q)), near_ = X.S(0.8, 0.3, rho);
 float side = lerp(0.12 + 0.88 * X.S(-0.3, 0.5, faces), 1, near_);
-float burnt = X.S(-0.75, 0.05, q.z / R + 0.2 * uneven) * X.S(1.05, 0.6, z + 0.12 * uneven) * X.S(1.6, 0.9, rho + 0.15 * uneven);
+float burnt = X.S(-0.75, 0.05, q.z / R + 0.2 * uneven) * X.S(1.05, 0.6, z + 0.12 * uneven) * X.S(1.6, 1.1, rho + 0.15 * uneven);
 float hot = X.S(-0.1, 0.45, q.z / R) * X.S(0.62, 0.12, z + 0.1 * uneven) * X.S(1.2, 0.35, rho) * side;
-float black = X.S(0.1, 0.62, burnt + 0.14 * (own - 0.5) + 0.03 * puff), wide_ = 0.025 + 0.045 * saturate(0.5 + 0.5 * puff);
+float black = X.S(0.1, 0.62, burnt + 0.14 * (own - 0.5) + 0.03 * puff), wide_ = 0.012 + 0.034 * saturate(0.5 + 0.5 * puff);
 float crack = X.S(wide_, 0.25 * wide_, wall[0]), thin = X.S(0.10, 0.02, wall[1]);
-float deep = crack * X.S(0.27, 0.9, 0.85 * hot + 0.42 * puff + 0.12 * (own - 0.5)) * breath, g_ = max(deep, exp(-wall[0] / 0.09) * X.S(0.55, 1, hot + 0.2 * puff) * 0.22);
+float deep = 0.6 * crack * X.S(0.45, 1.15, 0.85 * hot + 0.62 * puff + 0.3 * broad.w + 0.12 * (own - 0.5)) * (0.25 + 0.75 * X.S(-0.25, 0.35, fine.w + 0.5 * broad.y)) * breath, g_ = max(deep, exp(-wall[0] / 0.09) * X.S(0.6, 1.1, hot + 0.45 * puff) * 0.10);
 // On the ground under it lie coals: the gaps between them glow, and some of them through and through.
-float low = X.S(0.6, 0.9, face.z) * X.S(0.5, 0.15, abs(q.z) / R) * X.S(1.25, 0.35, rho + 0.2 * uneven), alight = X.S(-0.5, 0.6, broad.z + 0.4 * puff);
-g_ = max(g_, low * alight * (X.S(0.2, 0.02, wall[0]) + 0.45 * X.S(0.55, 0.9, own) + 0.2 * thin) * breath);
+float low = X.S(0.6, 0.9, face.z) * X.S(0.5, 0.15, abs(q.z) / R) * X.S(1.25, 0.35, rho + 0.2 * uneven), alight = X.S(-0.8, 0.3, broad.z + 0.4 * puff);
+g_ = max(g_, low * alight * (0.8 * X.S(0.2, 0.02, wall[0]) + 0.75 * X.S(0.35, 0.8, own + 0.4 * fine.x) + 0.2 * thin) * breath);
 float ash = min(0.75 * X.S(0.3, 1, face.z + 0.4 * puff) * X.S(0.1, 0.6, burnt) * X.S(-0.35, 0.5, puff + 0.5 * fine.z) + 0.25 * X.S(0.17, 0.05, wall[0]) * X.S(0.35, 0.8, hot), 0.9) * (1 - crack);
 float soot = X.S(2.4, 0.9, rho + 0.35 * uneven) * X.S(-1.1, 0, q.z / R) * X.S(1.25, 0.7, z) * (0.3 + 0.7 * X.S(-0.35, 0.5, faces));
 return float4(g_ * black, black, soot, lerp((0.006 + 0.012 * own) * (1 - 0.75 * crack) * (1 - 0.4 * thin), 0.13, ash));"""
 FX_COALS_GLOW = """float3 M = Paint.rgb, deep = M * M * float3(1, 0.7, 0.5), white = lerp(M, 1, 0.45) * max(M.r, max(M.g, M.b)); float h = 0.16 + 0.5 * Coals.x;
 return (h < 0.5 ? lerp(deep, M, h * 2) : lerp(M, white, h * 2 - 1)) * 6 * Coals.x * sqrt(Coals.x);"""
 
+# What an explosion leaves on the ground: soot, thick in the middle and thrown out in rays, some of it still alight at first.
+# The four that FX_COALS gives.
+FX_SCORCH = """float3 face = normalize(cross(ddy(P), ddx(P))); float R = max(Paint.a, 1), flat_ = X.S(0.5, 0.8, abs(face.z)), rho = length(P.xy) / R, a = atan2(P.y, P.x) / 6.28318;
+float4 broad = Texture2DSampleLevel(Flow, FlowSampler, P.xy / R * 0.23, 0), fine = Texture2DSampleLevel(Flow, FlowSampler, P.xy / R * 1.3 + 0.4, 0), rays = Texture2DSampleLevel(Flow, FlowSampler, float2(a, 0.31 + rho * 0.02), 0);
+float reach = 0.55 + 0.40 * X.Of(rays.r) + 0.18 * X.Of(broad.g), soot = X.S(reach + 0.30, reach * 0.25, rho + 0.16 * X.Of(fine.g)) * X.S(0.98, 0.8, rho), grain = saturate(0.72 + 0.5 * X.Of(fine.r));
+float alight = X.S(0.62, 0.95, X.Of(fine.b) + 0.45 * X.Of(broad.r)) * X.S(0.55, 0.1, rho) * flat_;
+return float4(alight * 0.35, X.S(0.4, 0.05, rho + 0.2 * X.Of(broad.b)) * 0.7 * grain * flat_, soot * grain * lerp(0.45, 1, flat_), 0.012);"""
+
 FX_LOOKS = {"Leaf": ("sprite lit leaf", ["Shapes"], FX_LEAF), "Fleck": ("sprite lit fleck", [], FX_FLECK),
             "Flow": ("ribbon lit wet", ["Flow"], FX_FLOW), "Drop": ("sprite lit wet", [], FX_DROP), "Crown": ("sprite lit wet", ["Film"], FX_CROWN), "Ripple": ("sprite lit wet", [], FX_RIPPLE),
             "Orb": ("sprite over through", ["Skin", "Flow"], FX_ORB), "Shield": ("sprite through hit", ["Cells", "Flow"], FX_SHIELD), "Beam": ("ribbon", ["Threads", "Flow"], FX_BEAM), "Stream": ("ribbon", ["Threads", "Flow"], FX_STREAM),
             "Trail": ("ribbon", ["Threads"], FX_TRAIL), "Bolt": ("sprite", ["Bolts"], FX_BOLT), "Ring": ("sprite", ["Signs", "Flow"], FX_RING), "Curtain": ("ribbon", ["Flow"], FX_CURTAIN), "Star": ("sprite", ["Flow"], FX_STAR),
-            "Wisp": ("sprite", ["Wisps", "Flow"], FX_WISP), "Spark": ("sprite", [], FX_SPARK), "Flame": ("sprite over lean", ["Film"], FX_FLAME), "Smoke": ("sprite lit burns", ["Puffs", "Flow"], FX_SMOKE, FX_SMOKE_FIRE),
-            "Aura": ("mesh", ["Flow"], FX_AURA), "Blast": ("sprite lit burns", ["Film", "Sides"], FX_BLAST, FX_BLAST_FIRE), "Puff": ("sprite lit puff", ["Puffs", "Flow"], FX_PUFF), "Coals": ("decal", ["Flow"], FX_COALS, FX_COALS_GLOW)}
+            "Wisp": ("sprite", ["Wisps", "Flow"], FX_WISP), "Spark": ("sprite", [], FX_SPARK), "Flame": ("sprite over lean", ["Film"], FX_FLAME), "Blaze": ("sprite over lean", ["Film", "Way", "Flow"], FX_BLAZE), "Smoke": ("sprite lit burns", ["Puffs", "Flow"], FX_SMOKE, FX_SMOKE_FIRE),
+            "Aura": ("mesh", ["Flow"], FX_AURA), "Blast": ("sprite lit burns through", ["Film", "Sides", "Way", "Flow"], FX_BLAST, FX_BLAST_FIRE), "Puff": ("sprite lit puff", ["Puffs", "Flow"], FX_PUFF), "Coals": ("decal", ["Flow"], FX_COALS, FX_COALS_GLOW), "Scorch": ("decal", ["Flow"], FX_SCORCH, FX_COALS_GLOW)}
 
 
 # How far off a look of water takes what is behind it, in the height of its card.
