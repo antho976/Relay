@@ -797,10 +797,12 @@ fn close(h: &Hand, t: &Thing, s: &Shape, kind: Kind, held: &Held, open: &Digits,
         // Those of a hand that supports lie side by side round it: each spread from its neighbour by as much as leaves no gap.
         let more: Vec<&Side> = other.iter().collect();
         for (i, by) in [(3usize, 2usize), (4, 3), (1, 2)] { beside(&seen, i, by, &mut d, &palm, &more) }
-        // On another hand the middle one again, now that there is one on its other side, or it stands out over the gap between that hand's.
-        if !laid(kind, ask) { for (i, by) in [(2usize, 3usize), (1, 2)] { beside(&seen, i, by, &mut d, &palm, &more) } }
     }
     if h.digits[0].is_some() { thumb(&seen, s, kind, held, r, &mut d, other.as_ref(), ask) }
+    if ask.palm.is_some() && kind == Kind::Power && !h.together && !laid(kind, ask) {
+        // On another hand the middle one again, now that there is one on its other side, or it stands out over the gap between that hand's.
+        beside(&seen, 2, 3, &mut d, &palm, &other.iter().collect::<Vec<&Side>>());
+    }
     d
 }
 

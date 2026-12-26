@@ -428,7 +428,7 @@ pub fn shotgun(g: &Gun, b: &mut Bench) -> Mounts {
     // Without a wrist to hold it has a grip under it.
     if !wrist { b.handle(g, [-50., -30.], 17., 98.); }
     let at = if wrist { -80. } else { -52. };
-    let slide = b.block([at - 6., -4., if wrist { 0.6 } else { 5. }], [at + 6., 4., if wrist { 6.4 } else { 13. }], 1.);
+    let slide = b.block([at - 6., -4., if wrist { -4. } else { 5. }], [at + 6., 4., if wrist { 6.4 } else { 13. }], 1.);
     b.rubbed("gun", "Bright", 0.8, cut(slide, (0..3).map(|i| { let (x, z) = (at - 4. + i as f64 * 3.2, if wrist { 5.6 } else { 12.2 }); b.block([x, -6., z], [x + 1.4, 6., z + 3.], 0.) }).collect()));
     let bow: &[Q] = if wrist { &[[12., -35., 2.], [9., -58., 14.], [-9., -68., 16.], [-40., -66., 16.], [-55., -50., 8.], [-64., -35.4, 16.], [-77., -34.4, 60.], [-88., -41.6, 60.], [-96., -50., 1.], [-100., -46., 1.], [-78., -26., 4.], [-60., -25., 1.]] } else { &[[12., -35., 2.], [9., -58., 14.], [-9., -68., 16.], [-40., -66., 16.], [-56., -56., 4.], [-56., -30., 1.]] };
     b.guard("gun", "Steel", bow, &[[4., -40., 4.], [2.6, -55., 10.], [-11., -63., 13.], [-38., -61.4, 13.], [-52., -46., 6.], [-48., -40., 3.]], 5.);
