@@ -108,7 +108,7 @@ impl Sheet {
         self.p.len() as u32 - 1
     }
 
-    fn from_here(&mut self, small: f32) {
+    fn small_here(&mut self, small: f32) {
         self.small.push((self.p.len(), small));
     }
 
@@ -144,7 +144,7 @@ fn still(s: &mut Sheet, w: &Still, over: f32, cell: f32) {
     let [x, y, z] = w.at;
     let r = w.rim.iter().sum::<f32>() / w.rim.len() as f32;
     let (seg, rings) = (((r * std::f32::consts::TAU / cell) as usize).clamp(24, 160), ((r / cell / 2.) as usize).clamp(4, 40));
-    s.from_here(small_of(2. * r));
+    s.small_here(small_of(2. * r));
     let mid = s.put([x, y, z], [x, y], 0., 0.);
     let first = s.p.len() as u32;
     for i in 1..=rings {
@@ -196,7 +196,7 @@ fn of_land(l: &Land, part: u8, level: u8) -> Result<Mesh, String> {
         let mut from = vec![0f32; across];
         let mut run = vec![0f32; across];
         let mut fell = vec![0f32; across];
-        s.from_here(small_of(wide));
+        s.small_here(small_of(wide));
         let first = s.p.len() as u32;
         let mut rows = 0;
         for i in 0..=line.leaps.len() {
@@ -249,7 +249,7 @@ fn of_land(l: &Land, part: u8, level: u8) -> Result<Mesh, String> {
     if let (0, Some(z)) = (part, m.laid.lake) {
         let h = l.size as f32 / 2.;
         let n = 24usize;
-        s.from_here(0.);
+        s.small_here(0.);
         let first = s.p.len() as u32;
         for i in 0..n { for j in 0..n {
             let (x, y) = (2. * h * j as f32 / (n - 1) as f32 - h, h - 2. * h * i as f32 / (n - 1) as f32);
@@ -644,7 +644,7 @@ fn down(d: &Down, level: u8) -> Mesh {
     let clear = (0.75 * (2. * rise / 9.81).sqrt()).min(run * 0.45);
     let (flat, fall) = (((run / 0.05 / less) as usize).clamp(3, 24), ((rise / 0.03 / less) as usize).clamp(3, 14));
     let mut s = Sheet::default();
-    s.from_here(1.);
+    s.small_here(1.);
     let mut rows = 0;
     let mut gone = 0f32;
     for i in (0..=n).rev() {
@@ -695,7 +695,7 @@ fn down(d: &Down, level: u8) -> Mesh {
     }
     s.rows(0, rows, across);
     if let Some(z) = d.pool {
-        s.from_here(0.5);
+        s.small_here(0.5);
         // Where it goes into still water that is white all along, and what is white drifts off, thins and is gone.
         let (rows, cols) = (((26. / less) as usize).max(6), ((wide / 0.06 / less) as usize).clamp(9, 120));
         let far = (0.5 + 0.55 * wide).min(2.6 + rise * 2.);
