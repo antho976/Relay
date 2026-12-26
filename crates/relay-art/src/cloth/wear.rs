@@ -273,13 +273,16 @@ pub fn figure(s: &Shape, files: &Files) -> Result<Option<std::sync::Arc<Figure>>
     }
 }
 
+/// Whether it lies close on what is under it: what is cut to a body, and what is wound round a neck, over the shirt's collar drawn in.
+fn close(w: &Wear) -> bool { w.fit.is_some() || w.kind.starts_with("neck") }
+
 /// The figure a garment is cut on, with what it wears already pressed flat: see [`crate::rig::press`].
 pub fn laid(w: &Wear, files: &Files) -> Result<Option<std::sync::Arc<Figure>>, String> {
     let Some(f) = figure(&w.on, files)? else { return Ok(None) };
     let Shape::Solid(s) = &w.on else { return Ok(Some(f)) };
     let Solid::Body(r) = s.as_ref() else { return Ok(Some(f)) };
     let cloth = |s: &Shape| super::worn(s) || super::is_cord(s);
-    if w.fit.is_none() || !r.parts.iter().any(|p| cloth(&p.part.shape)) { return Ok(Some(f)) }
+    if !close(w) || !r.parts.iter().any(|p| cloth(&p.part.shape)) { return Ok(Some(f)) }
     let mut bare = r.as_ref().clone();
     bare.parts.retain(|p| !cloth(&p.part.shape));
     bare.plates.iter_mut().map(|p| &mut p.after).chain(bare.shoes.iter_mut().map(|p| &mut p.after)).chain(bare.gloves.iter_mut().map(|p| &mut p.after)).for_each(|a| *a = (*a).min(bare.parts.len()));
@@ -369,7 +372,7 @@ pub fn on(w: &Wear, files: &Files) -> Result<Mesh, String> {
     let known = KINDS.iter().find(|k| k.name == w.kind).filter(|_| w.skirt.is_some());
     let laid = laid(w, files)?;
     let Some((k, f)) = known.zip(laid.clone()) else {
-        return match laid.filter(|_| w.fit.is_some()) { Some(f) => Ok(f.mesh.clone()), None => crate::shapes::shape_mesh(&w.on, files) };
+        return match laid.filter(|_| close(w)) { Some(f) => Ok(f.mesh.clone()), None => crate::shapes::shape_mesh(&w.on, files) };
     };
     let names: Vec<String> = f.joints.iter().map(|j| plain(&j.name)).collect();
     let (arm, g) = (arm_bones(&f, &names), globals(&f.joints, &f.rest()));
@@ -425,8 +428,10 @@ pub fn shell(w: &Wear, files: &Files, wall: &Wall, step: f64, gap: f64, seed: u3
     for (i, l) in &plan.limbs {
         let c = &mut plan.cuts[*i];
         for r in wall.ends.iter().filter(|r| c.name == "cuff" && from_limb(l, middle(r)) < 0.15) {
-            let off = r.iter().map(|p| dot(sub(*p, c.at), c.way)).fold(f64::MAX, f64::min) - 0.004;
-            if off < 0. { c.at = add(c.at, mul(c.way, off)) }
+            let far = r.iter().map(|p| dot(sub(*p, c.at), c.way));
+            let (off, most) = (far.clone().fold(f64::MAX, f64::min) - 0.004, far.fold(f64::MIN, f64::max));
+            // Where the limb goes on past it, that is only the hem of something worn, or of the skin that is hidden under it.
+            if off < 0. && !wall.points().any(|p| dot(sub(p, c.at), c.way) > most + 0.03 && from_limb(l, p) < 0.1) { c.at = add(c.at, mul(c.way, off)) }
         }
     }
     if plan.cuts.is_empty() {
@@ -785,7 +790,8 @@ fn wrapped_anew(m: &Mesh, over: f64, within: Option<[V; 2]>, legs: Option<super:
         }
     }, &|_, d| d)?;
     // Back to the skin, but not onto it: a thin plate keeps two sides a cloth can tell apart.
-    let at = at.into_par_iter().map(|p| if legs.is_some_and(|l| l.slot(p) > -cell * 0.6) { p } else { wall.look(p, far as f32 * 2.).map_or(p, |(_, q, _)| add(q, mul(unit(sub(p, q)), 0.0025))) }).map(narrow).collect::<Vec<_>>();
+    // Nor back into what is kept free between two legs: thighs that touch have their skin there, and a point put on it was a thorn in the fork.
+    let at = at.into_par_iter().map(|p| if legs.is_some_and(|l| l.slot(p) > -cell * 0.6) { p } else { wall.look(p, far as f32 * 2.).map(|(_, q, _)| add(q, mul(unit(sub(p, q)), 0.0025))).filter(|q| legs.is_none_or(|l| l.slot(*q) <= 0.)).unwrap_or(p) }).map(narrow).collect::<Vec<_>>();
     Ok(Mesh::from_faces(at, &quads.iter().map(|q| q.as_slice()).collect::<Vec<_>>()).triangulate())
 }
 
@@ -793,6 +799,11 @@ fn wrapped_anew(m: &Mesh, over: f64, within: Option<[V; 2]>, legs: Option<super:
 pub fn legs_of(w: &Wear, files: &Files) -> Result<Option<super::fit::Between>, String> {
     if w.skirt.is_some() || !KINDS.iter().any(|k| k.name == w.kind && k.low) { return Ok(None) }
     let Some(f) = figure(&w.on, files)? else { return Ok(None) };
+    // Nor is mail or another skin worn over it: its hem between the thighs is not where they part.
+    let bare = match &w.on { Shape::Solid(s) => match s.as_ref() { Solid::Body(r) if !r.clothes.is_empty() => {
+        Some(crate::rig::make::stood(&crate::recipe::FigureRecipe { clothes: Vec::new(), panels: Vec::new(), parts: Vec::new(), plates: Vec::new(), shoes: Vec::new(), gloves: Vec::new(), ..r.as_ref().clone() }, files).map_err(|e| e.message)?)
+    } _ => None }, _ => None };
+    let f = bare.unwrap_or(f);
     let g = globals(&f.joints, &f.rest());
     let hip = |s: &str| f.joints.iter().position(|j| plain(&j.name) == s).map(|i| wide(g[i].t));
     // A shirt that hangs down there is not the body.

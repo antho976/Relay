@@ -597,7 +597,8 @@ pub fn tracked(b: &mut Body, r: &Rules, every: usize, way: &mut Vec<Vec<V>>) -> 
                 return Err(format!("the cloth came apart after {t:.2} s: {ROOM}"));
             }
             // A side much shorter than the rest may be pulled to nearly their length for a moment: that is no tear.
-            let torn = b.ties.iter().map(|t| (len(sub(x[t.v[0] as usize], x[t.v[1] as usize])) / t.rest.max(b.step * 0.4), t.v[0])).max_by(|a, b| a.0.total_cmp(&b.0));
+            // Nor is one between two points that are held, a neckcloth's: it is as it was laid.
+            let torn = b.ties.iter().filter(|t| !t.v.iter().all(|v| b.held[*v as usize])).map(|t| (len(sub(x[t.v[0] as usize], x[t.v[1] as usize])) / t.rest.max(b.step * 0.4), t.v[0])).max_by(|a, b| a.0.total_cmp(&b.0));
             if let Some((by, v)) = torn.filter(|t| t.0 > 4. && b.seams.is_empty()) {
                 let p = x[v as usize];
                 return Err(format!("the cloth came apart after {t:.2} s: stretched {by:.1} times its length at ({:.3}, {:.3}, {:.3}). {ROOM}", p[0], p[1], p[2]));

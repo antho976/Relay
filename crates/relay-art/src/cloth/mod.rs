@@ -36,7 +36,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 /// Bumped when the simulation would come out another way: what is on disk is then not used. Assets
 /// made with it are kept by `cache::ENGINE_VERSION`, which goes up with it.
-const VERSION: &str = "cloth 39";
+const VERSION: &str = "cloth 40";
 /// Half as wide a pocket behind the edge of a plate cloth lies across.
 const POCKET: f64 = 0.018;
 /// How many fallen cloths stay in memory.
@@ -1594,6 +1594,11 @@ pub fn uniform(s: &mut Shape, metal: &str) -> bool {
     t.faced = true;
     t.outfit = vec![("facing".into(), format!("*_laced_{metal}")), ("lace".into(), format!("Braid_{metal}")), ("cords".into(), format!("Braid_{metal}"))];
     c.extra.is_none() && c.cord.is_none()
+}
+
+/// Whether it is a coat's two epaulettes.
+pub fn epaulettes(s: &Shape) -> bool {
+    matches!(s, Shape::Solid(b) if matches!(b.as_ref(), crate::recipe::Solid::Cloth(c) if matches!(&c.extra, Some(crate::recipe::Extra::Dress { what, .. }) if what == "epaulettes")))
 }
 
 /// What goes on beside a garment as it was asked for, each with the stuff it is of; its buttons among them.

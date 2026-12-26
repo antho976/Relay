@@ -90,3 +90,28 @@ fn trousers_and_shorts_hold_together_at_the_fork_in_a_kneel() {
         assert!(torn < 6., "{wear}: one sees {torn} cm2 of cloth drawn out to three times its length");
     }
 }
+
+#[test]
+fn a_long_sleeve_is_long_whatever_the_garment_has_of_itself() {
+    let far = |more: &str| fell(&format!("cloth.wear('dress', on=f, step=.016{more})")).at.iter().map(|p| p[0]).fold(0., f64::max);
+    let (own, long, most) = (far(""), far(", sleeve='long'"), far(", sleeve=.95"));
+    assert!(long > own + 0.1 && (long - most).abs() < 0.02, "its own {own:.2}, long {long:.2}, .95 {most:.2} m out");
+}
+
+#[test]
+fn trousers_over_mail_on_the_hips_reach_the_boots_and_each_leg_keeps_its_own_bones() {
+    let f = made("f = Figure('SK_One')\nf.human(masc=1, height=1.84, tris=8000)\nf.wear('Mail', ['pelvis', 'spine'], out=.006)\nf.add(cloth.wear('trousers', on=f, fabric='canvas', step=.016), 'Canvas')\nf.armor(['poleyn_r'], 'Plate')\nf.done()");
+    let k = f.mats.iter().position(|m| m == "Canvas").expect("trousers") as u32;
+    let mat = f.mesh.u32s("mat").expect("mat");
+    let own: Vec<usize> = (0..mat.len()).filter(|t| mat[*t] == k).flat_map(|t| [0, 1, 2].map(|c| f.mesh.corner_verts[t * 3 + c] as usize)).collect();
+    let low = own.iter().map(|v| f.mesh.positions[*v][2]).fold(f32::MAX, f32::min);
+    assert!(low < 0.35, "shorts: they end {low:.2} m up");
+    let wrong = own.iter().filter(|v| f.mesh.positions[**v][2] < 0.6 && f.skin[**v].iter().any(|(j, w)| { let n = &f.joints[*j as usize].name; *w > 0.25 && (n.starts_with("calf") || n.starts_with("thigh")) && n.ends_with("_l") != (f.mesh.positions[**v][0] > 0.) && f.mesh.positions[**v][0].abs() > 0.05 })).count();
+    assert!(wrong == 0, "{wrong} corners hang on the other leg");
+}
+
+#[test]
+fn a_neckcloth_goes_on_over_a_shirt() {
+    let f = made(&format!("{BODY}f.add(cloth.wear('shirt', on=f, fabric='linen'), 'Linen')\nf.add(cloth.wear('neckcloth', on=f, fabric='linen'), 'Cravat')\nf.done()"));
+    assert!(f.mats.iter().any(|m| m == "Cravat"));
+}

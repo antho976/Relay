@@ -510,7 +510,7 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
             let Some(u) = &under else { return Err(say("a plate needs a body: human(), grown muscles or a base()".into())) };
             for (i, w) in r.parts.iter().enumerate().take(p.after) {
                 if worn[i].is_none() && crate::cloth::worn(&w.part.shape) && !crate::cloth::is_cord(&w.part.shape) {
-                    let m = crate::shapes::part_mesh(&w.part, &r.name, 0, 0, 0, files).map_err(say)?;
+                    let m = crate::shapes::part_mesh(&w.part, &r.name, 0, 0, 0, files).map_err(|e| fault(&w.part.span, format!("{}: {e}", w.part.mat)))?;
                     worn[i] = Some(on(&m.triangulate(), u));
                 }
             }
@@ -825,11 +825,13 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
                 over.extend(super::press::Over::of(&m, &part, &side, k as u32, l).map(Arc::new));
             }
             // Then each within the plates strapped over it.
+            let hip = |n: &str| f.joints.iter().position(|j| super::moved::plain(&j.name) == n).map(|i| g[i].t);
+            let fork = hip("thigh_l").zip(hip("thigh_r")).map(|(a, b)| [(a[0] + b[0]) / 2., a[2].min(b[2]) * 0.8]);
             for (i, l) in layers.iter().chain(&sheets) {
                 let on: Vec<[V3; 3]> = plates.iter().filter(|(k, _)| r.plates[*k].after > *i && !r.plates[*k].hang && r.plates[*k].helm.is_none()).flat_map(|(_, m)| m.outer.iter().copied()).collect();
                 if on.is_empty() { continue }
                 let thick = 0.0042 * crate::star_plate::size(r) as f32 + l.thick / 2.;
-                let Some(by) = super::press::strapped(l, &relay_mesh::bvh::Bvh::new(on), &skin_under, thick) else { continue };
+                let Some(by) = super::press::strapped(l, &relay_mesh::bvh::Bvh::new(on), &skin_under, thick, fork) else { continue };
                 for o in (first..holders.len()).filter(|o| falls(o - first) == falls(*i)) { super::press::pressed(&mut m, &part, o as u32, if o == first + i { l.thick } else { 0. }, &by) }
                 match pressed.iter_mut().find(|p| p.0 == *i) { Some(p) => p.1.push(by), None => pressed.push((*i, vec![by])) }
             }
@@ -979,6 +981,33 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
                 let Some(c) = m.face_verts(on[t as usize] as usize).iter().copied().min_by(|a, b| len(sub(m.positions[*a as usize], q)).total_cmp(&len(sub(m.positions[*b as usize], q)))) else { continue };
                 let with = skin[c as usize];
                 piece.iter().for_each(|i| skin[own[*i]] = with);
+            }
+        }
+        // The pad of an epaulette and its bullion are stiff and go as one with where the pad is sewn on; its strap bends from there to the collar.
+        for k in (first..holders.len()).filter(|k| worn[*k].is_some() && crate::cloth::epaulettes(&r.parts[*k - first].part.shape)) {
+            let on: Vec<u32> = (0..m.faces()).filter(|t| { let o = part[*t] as usize; o != k && o >= first && worn[o].is_some() && side[*t].is_multiple_of(2) && falls(o - first).is_some() && falls(o - first) == falls(k - first) && !crate::cloth::is_cord(&r.parts[o - first].part.shape) }).map(|t| t as u32).collect();
+            if on.is_empty() { continue }
+            let tree = relay_mesh::bvh::Bvh::new(on.iter().map(|t| { let v = m.face_verts(*t as usize); [0, 1, 2].map(|c| m.positions[v[c] as usize]) }).collect());
+            for left in [false, true] {
+                let own: Vec<usize> = (0..m.vertices()).filter(|v| of[*v] == k as u32 && (m.positions[*v][0] > 0.) == left).collect();
+                let near = super::dress::round(&one(&own, &own.iter().map(|v| m.positions[*v]).collect::<Vec<_>>()).tris().collect::<Vec<_>>(), own.len());
+                let (mut had, mut pieces) = (vec![false; own.len()], Vec::new());
+                for v in 0..own.len() {
+                    if std::mem::replace(&mut had[v], true) { continue }
+                    let (mut piece, mut i) = (vec![v], 0);
+                    while i < piece.len() { for n in &near[piece[i]] { if !std::mem::replace(&mut had[*n as usize], true) { piece.push(*n as usize) } } i += 1 }
+                    pieces.push(piece);
+                }
+                // The strap is what comes nearest the neck.
+                let inner = |p: &Vec<usize>| p.iter().map(|i| m.positions[own[*i]][0].abs()).fold(f32::MAX, f32::min);
+                pieces.sort_by(|a, b| inner(a).total_cmp(&inner(b)));
+                let pad: Vec<usize> = pieces.into_iter().skip(1).flatten().collect();
+                if pad.is_empty() { continue }
+                let mid = mul(pad.iter().fold([0.; 3], |s, i| add(s, m.positions[own[*i]])), 1. / pad.len() as f32);
+                let Some((_, q, t)) = tree.nearest(mid, 0.08) else { continue };
+                let Some(c) = m.face_verts(on[t as usize] as usize).iter().copied().min_by(|a, b| len(sub(m.positions[*a as usize], q)).total_cmp(&len(sub(m.positions[*b as usize], q)))) else { continue };
+                let with = skin[c as usize];
+                pad.iter().for_each(|i| skin[own[*i]] = with);
             }
         }
         // What is cut from the skin, mail or a suit, and what is sewn and does not swing lie pressed under a plate strapped over them and go with

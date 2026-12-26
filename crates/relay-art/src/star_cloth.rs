@@ -427,7 +427,7 @@ pub fn cloth_calls(builder: &mut GlobalsBuilder) {
         }).collect::<anyhow::Result<Vec<_>>>()?;
         let usual = if known.is_none() { "" } else if k.low { "waist" } else { "neck" };
         // sleeve="rolled": up over the elbow.
-        let sleeve = match b.get("sleeve").and_then(|v| v.unpack_str()) { Some("rolled") => 0.52, Some("long") => k.sleeve, Some("short") => 0.33, Some("none") => 0., Some(o) => anyhow::bail!("cloth.wear() `sleeve` is how far down the arm it goes, 0 to 1, or \"rolled\", \"long\", \"short\", \"none\", not {o:?}"), None => b.f64("sleeve", k.sleeve)? };
+        let sleeve = match b.get("sleeve").and_then(|v| v.unpack_str()) { Some("rolled") => 0.52, Some("long") => if k.sleeve > 0.8 { k.sleeve } else { 0.95 }, Some("short") => 0.33, Some("none") => 0., Some(o) => anyhow::bail!("cloth.wear() `sleeve` is how far down the arm it goes, 0 to 1, or \"rolled\", \"long\", \"short\", \"none\", not {o:?}"), None => b.f64("sleeve", k.sleeve)? };
         let ends = if k.low { b.f64("leg", k.leg)? } else { sleeve };
         let hold = match b.get("hold") {
             None if usual.is_empty() => Vec::new(),

@@ -126,6 +126,7 @@ pub fn laid(w: &Wear, body: Option<&Figure>, wall: &super::hit::Wall, step: f64,
     let s = Seen::new(body.ok_or_else(|| format!("{} is put on a Figure: on=f", w.kind))?)?;
     // Of a shawl's two ends the one that lies over the other stays so far over it, also where both are pushed out by what bulges under them.
     let (mut p, over) = if w.kind == "shawl" { shawl(w, &s, step, gap, seed)? } else if w.kind != "apron" { (wound(w, &s, gap)?, Vec::new()) } else { (apron(w, &s, step, gap, seed)?, Vec::new()) };
+    if w.kind.starts_with("neck") { shallow(&mut p, wall, gap) }
     let gap = |v: usize| gap + over.get(v).copied().unwrap_or(0.);
     p.woven = true;
     // Said here and not left to the flat cloth: there its pieces lie side by side, and one would be tied to the other's edge.
@@ -325,12 +326,29 @@ fn wound(w: &Wear, s: &Seen, gap: f64) -> Result<Pattern, String> {
     let (rows, cols) = (if high { 13 } else { 9 }, 56usize);
     let turns = if high { 3. } else { 1. };
     let mut p = Pattern::default();
+    // A neck leans forward: it is lower in front.
+    let lean = |y: f64| (y - s.neck[1]) * 0.42;
+    // How far out what is under it goes at each height, by the way it faces: a collar or a shoulder is there from one row to the
+    // next, and cloth wound over it goes out to that by and by, not in a step.
+    const WAYS: usize = 72;
+    let mut far: Vec<Vec<f64>> = (0..=rows).map(|j| {
+        let z = low + tall * (1. - j as f64 / rows as f64);
+        let l = hull(s.trunk.iter().filter(|p| (p[2] - lean(p[1]) - z).abs() < 0.010 * k && (p[0] - s.neck[0]).hypot(p[1] - s.neck[1]) < 0.105 * k).map(|p| [p[0] - s.neck[0], p[1] - s.neck[1]]).collect());
+        (0..WAYS).map(|a| { let (y, x) = (TAU * a as f64 / WAYS as f64).sin_cos(); (0..l.len()).filter_map(|i| {
+            let (p, q) = (l[i], l[(i + 1) % l.len()]);
+            let d = [q[0] - p[0], q[1] - p[1]];
+            let by = x * d[1] - y * d[0];
+            let (r, e) = ((p[0] * d[1] - p[1] * d[0]) / by, (p[0] * y - p[1] * x) / by);
+            (by.abs() > 1e-12 && r > 0. && (-1e-6..=1. + 1e-6).contains(&e)).then_some(r)
+        }).fold(0., f64::max) }).collect()
+    }).collect();
+    let step = tall / rows as f64 * 0.7;
+    for j in 1..=rows { for a in 0..WAYS { far[j][a] = far[j][a].max(far[j - 1][a] - step) } }
+    for j in (0..rows).rev() { for a in 0..WAYS { far[j][a] = far[j][a].max(far[j + 1][a] - step) } }
     let at: Vec<Vec<V>> = (0..=rows).map(|j| {
         let v = j as f64 / rows as f64;
         let z = low + tall * (1. - v);
-        // A neck leans forward: it is lower in front.
-        let lean = |y: f64| (y - s.neck[1]) * 0.42;
-        let l: Vec<[f64; 2]> = hull(s.trunk.iter().filter(|p| (p[2] - lean(p[1]) - z).abs() < 0.010 * k && (p[0] - s.neck[0]).hypot(p[1] - s.neck[1]) < 0.105 * k).map(|p| [p[0], p[1]]).collect());
+        let l = hull(far[j].iter().enumerate().filter(|(_, r)| **r > 0.).map(|(a, r)| { let (y, x) = (TAU * a as f64 / WAYS as f64).sin_cos(); [s.neck[0] + x * r, s.neck[1] + y * r] }).collect());
         let ring = Round::new(&l, s.neck[0], gap + w.ease)?;
         Some((0..=cols).map(|i| {
             let u = i as f64 / cols as f64;
@@ -345,6 +363,19 @@ fn wound(w: &Wear, s: &Seen, gap: f64) -> Result<Pattern, String> {
     grid(&mut p, at, &|j, i| [(i as f64 / cols as f64 - 0.5) * long, -tall * 1.3 * j as f64 / rows as f64], ["neck", "hem", "front"], true);
     p.held = (0..p.at.len() as u32).collect();
     Ok(p)
+}
+
+/// What is wound round a neck ends where the shoulders or a collar come up under it, sooner at the sides than before: each line down it is drawn
+/// up to where it is still outside.
+fn shallow(p: &mut Pattern, wall: &super::hit::Wall, gap: f64) {
+    let cols = p.lines[0].1.len();
+    let rows = p.at.len() / cols;
+    let at = |i: usize, v: f64, all: &[V]| { let x = v.clamp(0., 1.) * (rows - 1) as f64; let j = (x as usize).min(rows - 2); let k = x - j as f64; add(mul(all[j * cols + i], 1. - k), mul(all[(j + 1) * cols + i], k)) };
+    let all = p.at.clone();
+    let mut down: Vec<f64> = (0..cols).map(|i| (0..=50).map(|n| n as f64 / 50.).take_while(|v| *v < 0.3 || wall.look(at(i, *v, &all), 0.1).is_none_or(|l| l.0 > gap * 0.7)).last().unwrap_or(0.3)).collect();
+    // By and by from one line to the next, and both ends of it alike.
+    for _ in 0..2 { for i in 1..cols { down[i] = down[i].min(down[i - 1] + 0.05) } for i in (0..cols - 1).rev() { down[i] = down[i].min(down[i + 1] + 0.05) } let e = down[0].min(down[cols - 1]); (down[0], down[cols - 1]) = (e, e) }
+    for i in 0..cols { for j in 0..rows { p.at[j * cols + i] = at(i, j as f64 / (rows - 1) as f64 * down[i], &all) } }
 }
 
 /// How a neckcloth ends: a knot under the chin and its two ends, falling in folds on the breast, or short and pointed those of a kerchief.

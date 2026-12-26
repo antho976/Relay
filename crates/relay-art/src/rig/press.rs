@@ -102,12 +102,26 @@ pub fn drawn(at: &[V3], skin: &Bvh, flat: f32) -> Vec<V3> {
     at.par_iter().map(|p| match skin.nearest(*p, 0.25) { Some((d, q, _)) if d > flat => add(q, mul(sub(*p, q), (flat + (d - flat) * 0.1) / d)), _ => *p }).collect()
 }
 
+/// Which leg each point of a garment goes round, 1 the one on the +X side and -1 the other: of what is a tube round each under the fork. 0 for all else.
+fn legs(l: &Layer, [mid, high]: [f32; 2]) -> Vec<i8> {
+    let mut up: Vec<u32> = (0..l.at.len() as u32).collect();
+    fn root(p: &mut [u32], mut x: u32) -> u32 { while p[x as usize] != x { p[x as usize] = p[p[x as usize] as usize]; x = p[x as usize] } x }
+    for t in l.tris.iter().filter(|t| t.iter().all(|v| l.at[*v as usize][2] < high)) { for k in 1..3 { let (a, b) = (root(&mut up, t[0]), root(&mut up, t[k])); up[a.max(b) as usize] = a.min(b) } }
+    let mut sum: std::collections::HashMap<u32, (f32, u32)> = Default::default();
+    let of: Vec<u32> = (0..l.at.len() as u32).map(|v| root(&mut up, v)).collect();
+    for (v, r) in of.iter().enumerate() { let s = sum.entry(*r).or_default(); *s = (s.0 + l.at[v][0] - mid, s.1 + 1) }
+    of.iter().map(|r| { let (x, n) = sum[r]; if n < 20 || (x / n as f32).abs() < 0.03 { 0 } else if x > 0. { 1 } else { -1 } }).collect()
+}
+
 /// How a garment goes in under the plates strapped over it, `thick` they and it together; the cloth beside them gives as much as it has to.
-/// None when none is over it.
-pub fn strapped(l: &Layer, plates: &Bvh, skin: &Bvh, thick: f32) -> Option<Moves> {
+/// None when none is over it. `fork`: between what two legs, and under what height, each trouser leg goes in on its own.
+pub fn strapped(l: &Layer, plates: &Bvh, skin: &Bvh, thick: f32, fork: Option<[f32; 2]>) -> Option<Moves> {
+    let of = fork.map_or_else(|| vec![0i8; l.at.len()], |f| legs(l, f));
+    let mid = fork.map_or(0., |f| f[0]);
     // How far in a place has to go.
-    let lack = |p: V3| -> V3 {
-        let Some((d, q, _)) = skin.nearest(p, 0.25).filter(|x| x.0 > 1e-4) else { return [0.; 3] };
+    let lack = |p: V3, leg: i8| -> V3 {
+        // A wide leg is nearer the other's knee than its own: drawn in under the plate on that, the two were one web.
+        let Some((d, q, _)) = skin.nearest(p, 0.25).filter(|x| x.0 > 1e-4 && (leg == 0 || (x.1[0] - mid) * leg as f32 > 0.)) else { return [0.; 3] };
         let way = mul(sub(p, q), 1. / d);
         // Through the sheet from the skin out, or a little short of it.
         match plates.ray(q, way, d + thick) { Some(h) if h.t - thick < d => mul(way, (h.t - thick).max(d.min(0.0015)) - d), _ => [0.; 3] }
@@ -119,11 +133,11 @@ pub fn strapped(l: &Layer, plates: &Bvh, skin: &Bvh, thick: f32) -> Option<Moves
     // corners all miss the plate's edge can still lie across it.
     for round in 0..4 {
         let now: Vec<V3> = l.at.iter().zip(&by).map(|(a, b)| add(*a, *b)).collect();
-        let mut more: Vec<V3> = now.par_iter().map(|p| lack(*p)).collect();
+        let mut more: Vec<V3> = now.par_iter().zip(&of).map(|(p, o)| lack(*p, *o)).collect();
         let within: Vec<[V3; 4]> = l.tris.par_iter().map(|t| {
             let c = t.map(|i| now[i as usize]);
             let mid = |a: V3, b: V3| mul(add(a, b), 0.5);
-            [mid(c[0], c[1]), mid(c[1], c[2]), mid(c[2], c[0]), mul(add(add(c[0], c[1]), c[2]), 1. / 3.)].map(lack)
+            [mid(c[0], c[1]), mid(c[1], c[2]), mid(c[2], c[0]), mul(add(add(c[0], c[1]), c[2]), 1. / 3.)].map(|p| lack(p, of[t[0] as usize]))
         }).collect();
         for (t, w) in l.tris.iter().zip(&within) { for (k, m) in w.iter().enumerate() { for c in 0..3 {
             if k < 3 && c == (k + 2) % 3 { continue }
