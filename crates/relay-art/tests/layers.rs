@@ -62,10 +62,25 @@ fn hair_ends_in_the_hat_that_is_on_it() {
     let through = s.at.chunks(s.n).filter(|l| l.windows(2).filter(|w| hat.segment_hits(w[0], w[1]).is_some()).count() > 1 && hat.nearest(l[s.n - 1], 1.).is_some_and(|(_, q, t)| { let [a, b, c] = hat.triangles()[t as usize]; dot(sub(l[s.n - 1], q), cross(sub(b, a), sub(c, a))) > 0. })).count();
     let all = s.at.len() / s.n;
     assert!(all > 1000 && through * 200 <= all, "{through} of {all} hairs go through the hat");
-    // And there is hair below it still, as low as the neck.
-    let chin = f.joints.iter().position(|j| j.name == "head").map(|j| relay_art::rig::globals(&f.joints, &f.rest())[j].t[2]).unwrap();
+    // And there is hair below it still, as low as the chin: 2 cm over the joint the head turns on, by the measures hair is cut by.
+    let chin = f.joints.iter().position(|j| j.name == "head").map(|j| relay_art::rig::globals(&f.joints, &f.rest())[j].t[2] + 0.021).unwrap();
     let long = s.at.chunks(s.n).filter(|l| l[s.n - 1][2] < chin).count();
     assert!(long * 4 > all, "{long} of {all} hairs come out under it");
+}
+
+#[test]
+fn hair_is_as_long_as_it_was_cut() {
+    // Shortened by its locks' own lengths and layered over the cut as well, half of a neck's length ended over the chin.
+    let ends = |more: &str| {
+        let f = made(&format!("{BODY}f.hair('wavy', 'auburn', cut='neck'{more})\nf.done()"));
+        let s = f.grooms[0].strands(&f.grooms[0].posed(None, f.grooms[0].points()), 7);
+        let mut z: Vec<f32> = s.at.chunks(s.n).map(|l| l[s.n - 1][2]).collect();
+        z.sort_by(f32::total_cmp);
+        z
+    };
+    let (line, z) = (ends(", layers=0"), ends(""));
+    let (line, half, low) = (line[line.len() / 2], z[z.len() / 2], z[z.len() / 20]);
+    assert!(half - line < 0.025 && half > line && (low - line).abs() < 0.01, "cut at {line:.3} m, half of it ends over {half:.3} and a twentieth under {low:.3}");
 }
 
 #[test]

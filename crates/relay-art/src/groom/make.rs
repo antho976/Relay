@@ -192,10 +192,12 @@ pub fn grow(r: &GroomRecipe, f: &Figure, bare: &Figure, human: Option<&crate::ri
         o.loose = luck(r.seed, i, 60) < s.fly * mix(0.2, 1., face);
         // A lock is about as long as its hairs, and they thin out toward its point.
         let lock = if ropes { luck(r.seed, i, 61) } else { luck(r.seed, o.lock[1], 64) };
-        o.long = 1. - s.layers * (0.55 * lock.powf(1.4) + 0.45 * luck(r.seed, i, 61).powf(1.6));
-        if !blunt && !ropes { o.long *= 1. - 0.42 * s.spike * luck(r.seed, i, 65).powf(1.3) }
+        // Long hair that is cut has its guides end at the cut: `trim` layers it from there, and shortened here too a cut at the neck is one at the chin.
+        let hewn = s.cut < 50. && s.is_scalp() && s.long > 12. && !ropes;
+        o.long = if hewn { 1. } else { 1. - s.layers * (0.55 * lock.powf(1.4) + 0.45 * luck(r.seed, i, 61).powf(1.6)) };
+        if !blunt && !ropes && !hewn { o.long *= 1. - 0.42 * s.spike * luck(r.seed, i, 65).powf(1.3) }
         // Hairs of one long lock end one after another, or it is a brush that was chopped off.
-        if !blunt && !ropes && s.is_scalp() && s.long > 12. { o.long *= 1. - 0.46 * luck(r.seed, i, 72).powf(1.7) }
+        if !blunt && !ropes && !hewn && s.is_scalp() && s.long > 12. { o.long *= 1. - 0.46 * luck(r.seed, i, 72).powf(1.7) }
         if o.loose && !blunt { o.long *= 0.55 + 0.45 * luck(r.seed, i, 62) }
         // Where a coat is long it is two: dense wool, each hair for itself and half as high, and the long hairs in tufts over it.
         if furry && !lens.is_empty() && luck(r.seed, i, 70) < 0.55 * ease((lens[o.by[0] as usize] / cm - 2.4) / 2.6) {
@@ -393,12 +395,12 @@ fn hung(p: V3, bones: &[(u16, V3)]) -> Hang {
 
 impl Groom {
     /// Cut off at a height, each strand a little off it: how long each is says so from then on.
-    /// `layered`: how far over it the highest of its locks end.
+    /// `layered`: how far over it the highest of its locks end; most end by it.
     fn trim(&mut self, z: f32, rough: f32, layered: f32) {
         let all = self.strands(&self.posed(None, self.points()), 1);
         let n = all.n;
         let ends: Vec<f32> = all.at.par_chunks(n).enumerate().map(|(i, p)| {
-            let z = z + rough * chance(self.seed, i as u32, 50) + layered * (0.6 * luck(self.seed, self.roots[i].lock[1], 51).powf(1.3) + 0.4 * luck(self.seed, i as u32, 52).powi(2));
+            let z = z + rough * chance(self.seed, i as u32, 50) + layered * (0.6 * luck(self.seed, self.roots[i].lock[1], 51).powf(2.4) + 0.4 * luck(self.seed, i as u32, 52).powf(2.4));
             (3..n).find(|k| p[*k][2] < z && p[k - 1][2] >= z).map_or(1., |k| (k as f32 - ((z - p[k][2]) / (p[k - 1][2] - p[k][2]).max(1e-6)).clamp(0., 1.)) / (n - 1) as f32)
         }).collect();
         self.roots.iter_mut().zip(ends).for_each(|(r, e)| r.long *= e);
