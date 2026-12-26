@@ -501,7 +501,7 @@ SLOTS = {"color": "BaseColorMap", "normal": "NormalMap", "orm": "ORMMap", "glow"
 
 
 looked_over = set()  # the parents of ours that this run has held against DRAWN
-DRAWN = {"": "2", "Sheer": "2", "Glass": "2", "Leaf": "3", "Skin": "4", "Coat": "2", "Cloth": "3", "Hair": "8", "Fur": "6", "Cover": "3", "Plant": "2", "Water": "1", "Falls": "1", "Sky": "1", "Groom": "1", "Unseen": "1"}  # raised when a graph changes, so that a game with an older one gets the new
+DRAWN = {"": "2", "Sheer": "2", "Glass": "3", "Leaf": "3", "Skin": "4", "Coat": "2", "Cloth": "3", "Hair": "8", "Fur": "6", "Cover": "3", "Plant": "2", "Water": "1", "Falls": "1", "Sky": "1", "Groom": "1", "Unseen": "1"}  # raised when a graph changes, so that a game with an older one gets the new
 # What the first ones look like that nobody touched, from before they said which they are: plain, Skin, Coat, Leaf and
 # Cloth, as every version up to aae45cd94 drew them in 5.9.
 FIRST = {"b78f7309cbc012798fc3921196867ee3", "62f4e77df1035767755fd72f7ae70948", "bb4c1975c46e0fe340842ca53569ad60", "404018abf880d8020e7c3db484e6469a", "c7f6c5071cf2332a1d4e993df062ae72"}
@@ -745,10 +745,23 @@ def special_ways(m, way, new, number, link, product, face, orm, uv):
         # The node first: without it the engine says at once that this way of shading does not compile.
         out = new(unreal.MaterialExpressionThinTranslucentMaterialOutput, -300, 1700)
         m.set_editor_property("shading_model", M.MSM_THIN_TRANSLUCENT)
-        link(product(face, "", color("Tint", [1.0] * 3, 1700), "", 1700), "", out, "TransmittanceColor")
+        # Near its outline the eye looks along the wall and not through it: there a clear glass has the colour of its edge.
+        along = new(unreal.MaterialExpressionFresnel, -700, 1600, exponent=3.0, base_reflect_fraction=0.0)
+        edge = new(unreal.MaterialExpressionLinearInterpolate, -500, 1600, const_a=1.0)
+        link(color("Edge", [1.0] * 3, 1600), "", edge, "B")
+        link(along, "", edge, "Alpha")
+        link(product(product(face, "", color("Tint", [1.0] * 3, 1700), "", 1700), "", edge, "", 1650), "", out, "TransmittanceColor")
         solid = new(unreal.MaterialExpressionOneMinus, -500, 1900)
         link(number("Transmission", 1.0, 1900), "", solid, "")  # its only one: 5.8 has no name for it
-        edit.connect_material_property(solid, "", P.MP_OPACITY)
+        # What lies on it: a film of dust and old wipes, thicker towards the outline, too thin to see but where light falls on it.
+        film = new(unreal.MaterialExpressionNoise, -700, 2000, scale=0.3, levels=2, output_min=0.55, output_max=1.0, turbulence=False, quality=1)
+        link(new(unreal.MaterialExpressionLocalPosition, -900, 2000), "", film, "")  # its first: what it is called depends on what space it is told to be in
+        cover = new(unreal.MaterialExpressionAdd, -300, 1900)
+        more = new(unreal.MaterialExpressionAdd, -500, 2000, const_b=0.35)
+        link(along, "", more, "A")
+        link(solid, "", cover, "A")
+        link(product(product(film, "", number("Dust", 0.0, 2000), "", 2000), "", more, "", 2000), "", cover, "B")
+        edit.connect_material_property(cover, "", P.MP_OPACITY)
         m.set_editor_property("refraction_method", unreal.RefractionMode.RM_2D_OFFSET)
         pins = []
         for name in ("IOR", "Thick", "Round", "Behind"):
@@ -1324,6 +1337,7 @@ def model(facts, had):
     check_mesh(mesh, facts)
     ragdoll(mesh, facts, name in fresh_names)
     strands(mesh, facts, folder)
+    burning(mesh, facts, folder)
     for clip in facts["clips"]:
         at = clips.get(clip["name"])
         if at and asset_exists(at) and short(at) not in [f.split(":")[0] for f in answer["failed"]]:

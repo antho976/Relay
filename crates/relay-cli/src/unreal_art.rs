@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, HashSet};
 #[path = "unreal_grown.rs"]
 mod grown;
 
-const PY_IMPORT_ART: &str = concat!(include_str!("unreal_py/art_body.py"), "\n", include_str!("unreal_py/art_land.py"), "\n", include_str!("unreal_py/art_grown.py"), "\n", include_str!("unreal_py/art_fur.py"), "\n", include_str!("unreal_py/art_groom.py"), "\n", include_str!("unreal_py/art_place.py"), "\n", include_str!("unreal_py/art_grain.py"), "\n", include_str!("unreal_py/art_fx_looks.py"), "\n", include_str!("unreal_py/art_fx.py"), "\n", include_str!("unreal_py/import_art.py"));
+const PY_IMPORT_ART: &str = concat!(include_str!("unreal_py/art_body.py"), "\n", include_str!("unreal_py/art_land.py"), "\n", include_str!("unreal_py/art_grown.py"), "\n", include_str!("unreal_py/art_fur.py"), "\n", include_str!("unreal_py/art_groom.py"), "\n", include_str!("unreal_py/art_lit.py"), "\n", include_str!("unreal_py/art_place.py"), "\n", include_str!("unreal_py/art_grain.py"), "\n", include_str!("unreal_py/art_fx_looks.py"), "\n", include_str!("unreal_py/art_fx.py"), "\n", include_str!("unreal_py/import_art.py"));
 /// The most bones of a clip whose place is held against the file, spread over the skeleton.
 const LOOKED_AT: usize = 64;
 /// Bringing a big character compiles its mesh, its clips and its textures.
@@ -93,9 +93,8 @@ impl Glb {
         }).collect()).collect()
     }
 
-    /// How deep what is of one material is to look through, in cm: a ball its width, a pane how thick it is; and how
-    /// much of a ball it is, 0 to 1. By how much it holds and how much face it has; None for what holds nothing, as a sheet.
-    fn deep(&self, material: usize, stand: &[M4]) -> Option<(f64, f64)> {
+    /// What is of one material: its corners as they stand, and its triangles.
+    fn of(&self, material: usize, stand: &[M4]) -> Option<(Vec<[f64; 3]>, Vec<usize>)> {
         let (mut corners, mut faces) = (Vec::<[f64; 3]>::new(), Vec::<usize>::new());
         for (at, node) in self.list("nodes").iter().enumerate().filter(|(_, node)| !node["mesh"].is_null() && !self.hull(node)) {
             for part in self.at("meshes", &node["mesh"])["primitives"].as_array().into_iter().flatten().filter(|part| part["material"].as_u64() == Some(material as u64)) {
@@ -106,6 +105,13 @@ impl Glb {
                 match self.rows(&part["indices"]) { Some(order) => faces.extend(order.iter().map(|n| from + (n[0] * whole).round() as usize)), None => faces.extend(from..corners.len()) }
             }
         }
+        Some((corners, faces))
+    }
+
+    /// How deep what is of one material is to look through, in cm: a ball its width, a pane how thick it is; and how
+    /// much of a ball it is, 0 to 1. By how much it holds and how much face it has; None for what holds nothing, as a sheet.
+    fn deep(&self, material: usize, stand: &[M4]) -> Option<(f64, f64)> {
+        let (corners, faces) = self.of(material, stand)?;
         let mid: [f64; 3] = std::array::from_fn(|n| corners.iter().map(|p| p[n]).sum::<f64>() / corners.len().max(1) as f64);
         let (mut holds, mut face) = (0., 0.);
         for three in faces.as_chunks::<3>().0 {
@@ -274,10 +280,16 @@ fn special(material: &Value, deep: impl FnOnce() -> Option<(f64, f64)>, sways: i
         let inside = &more["KHR_materials_volume"];
         let said = number(&inside["thicknessFactor"], 0.) * 100.;
         let (thick, ball) = if said > 0. { deep().unwrap_or((said, 0.)) } else { (0., 0.) };
+        // A wall that is bent round, as a lamp's chimney, counts a tenth of a ball and is none: what is behind it would come out in steps.
+        let ball = ball * ((ball - 0.2) / 0.3).clamp(0., 1.);
+        // Plain window glass, blown or poured: green where it is looked along, and never quite clean. A lens, a gem and water are not.
+        let ior = number(&more["KHR_materials_ior"]["ior"], 1.5);
+        let plain = (ior - 1.5).abs() < 0.03 && ball < 0.5 && number(&glass["transmissionFactor"], 0.) >= 1. && said > 0.;
+        let (edge, dust) = if plain { ([0.50, 0.70, 0.62], 0.02) } else { ([1.; 3], 0.) };
         // Glass coloured by its depth: that colour after so far, more of it further in.
         let far = inside["attenuationDistance"].as_f64().map_or(0., |far| thick / 100. / far.max(1e-6));
         let tint: Vec<f64> = color(&inside["attenuationColor"], 1.).iter().map(|depth| number(&json!(depth.powf(far)), 0.)).collect();
-        json!({"kind": "Glass", "Transmission": number(&glass["transmissionFactor"], 0.), "IOR": number(&more["KHR_materials_ior"]["ior"], 1.5), "Thick": round(thick), "Round": round(ball), "Tint": tint})
+        json!({"kind": "Glass", "Transmission": number(&glass["transmissionFactor"], 0.), "IOR": number(&more["KHR_materials_ior"]["ior"], 1.5), "Thick": round(thick), "Round": round(ball), "Tint": tint, "Edge": edge, "Dust": dust})
     } else if seen == "BLEND" {
         // What this side throws back is the rest. But the engine lets lamps through from the far side and not the
         // sky: a quarter of `through` more here makes up for it, between too dark by day and too bright by a lamp.
@@ -435,6 +447,19 @@ fn facts(file: &Path, lods: &[PathBuf]) -> Result<Value> {
         if let Some(picture) = glb.picture(&json!({"index": grain["texture"]})) {
             one["grain"] = json!({"picture": picture, "metres": grain["metres"], "strength": grain["strength"], "library": grain["library"]});
             used.entry(picture).or_insert("grain");
+        }
+        if !skinned && glows.iter().any(|g| *g > 0.) && material["name"].as_str().unwrap_or_default().to_lowercase().contains("flame") {
+            // How strong a lamp stands for it. By its face alone it would be a hundredth of a candle: a flame is shown far darker than it burns.
+            if let Some((corners, faces)) = glb.of(at, &stand).filter(|(_, faces)| !faces.is_empty()) {
+                // All materials share one list of corners: only those its own triangles name are the flame's.
+                let corners: Vec<[f64; 3]> = faces.iter().filter_map(|n| corners.get(*n).copied()).collect();
+                let end = |low: bool| -> [f64; 3] { std::array::from_fn(|k| corners.iter().map(|p| p[k]).fold(if low { f64::MAX } else { f64::MIN }, |a, b| if low { a.min(b) } else { a.max(b) })) };
+                let (lo, hi) = (cm(end(true)), cm(end(false)));
+                let (wide, high) = ((hi[0] - lo[0]).max(hi[1] - lo[1]), hi[2] - lo[2]);
+                // White at 1 a hand's breadth or three away.
+                let candela = glows.iter().copied().fold(0., f64::max) * wide * high * 0.65 * 0.0032;
+                one["flame"] = json!({"slot": one["name"], "at": (0..3).map(|k| round((lo[k] + hi[k]) / 2.)).collect::<Vec<_>>(), "wide": round(wide), "high": round(high), "glows": if glow.is_some() { json!([1.0, 0.56, 0.24]) } else { json!(glows) }, "candela": (candela * 1e4).round() / 1e4});
+            }
         }
         materials.push(one);
     }
