@@ -143,7 +143,9 @@ pub fn lorry(b: &mut Rig) {
     b.on("cab", M::Rubber).block(&lid, [-0.335, -0.185, -0.03], [0.335, 0.185, 0.012], 0.010);
     b.on("cab", M::Paint).block(&lid, [-0.35, -0.20, 0.012], [0.35, 0.20, 0.036], 0.011);
     let wind = |u: f64, v: f64| { let x = (2. * u - 1.) * (0.96 - 0.05 * v); let bow = 1. - (2. * u - 1.).powi(6); [x, NOSE + 0.95 + 0.82 * v.powf(0.75) - 0.06 * bow, 2.86 + 0.56 * v.powf(1.25) * (0.80 + 0.20 * bow)] };
-    b.on("cab", M::Paint).grid(&wind, 16, 8, true);
+    // As thick as it is moulded, so that its edge stays whole with few triangles.
+    let row = |v: f64| -> Vec<P> { (0..=16).map(|i| wind(i as f64 / 16., v)).chain((0..=16).rev().map(|i| add(wind(i as f64 / 16., v), [0., 0.018, -0.018]))).collect() };
+    b.on("cab", M::Paint).loft(&(0..=8).map(|i| row(i as f64 / 8.)).collect::<Vec<_>>(), true, [true; 2]);
     for s in [-1., 1.] { let mut f = Shell::default(); let o: Vec<Q> = (0..=8).map(|i| { let p = wind(1., i as f64 / 8.); [p[1], p[2]] }).chain([[NOSE + 1.77, 2.86]]).collect(); f.slab(&Frame { o: [0.915, 0., 0.], x: [0., 1., 0.], y: [0., 0., 1.], z: [1., 0., 0.] }, &o, 0., 0.03, 0.008); b.on("cab", M::Paint).add(&f.put(&Frame::HERE, [s, 1., 1.])) }
     for x in [-0.62, 0., 0.62] { let p = k.at([k.w.col(0.0) + x * 0.9, k.w.row(10.9)]); let p = [x, p[1] + 0.05, 2.90]; b.on("cab", M::Amber).block(&Frame::at(p), [-0.05, -0.03, -0.02], [0.05, 0.03, 0.022], 0.012) }
     // A sun visor over the screen, wipers.

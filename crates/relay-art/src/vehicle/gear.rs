@@ -221,8 +221,8 @@ pub fn shock(b: &mut Rig, parent: &str, moves: &str, tag: &str, from: P, to: P, 
     b.on(&foot, M::Metal).turned(&g, &[[r * 0.45, r * 0.3], [r * 0.45, r * 0.9], [r * 1.10, r * 1.1], [r * 1.10, r * 1.35], [r * 0.62, r * 1.5], [r * 0.62, l * 0.42], [r * 0.52, l * 0.425], [r * 0.32, l * 0.43]], n);
     for k in 0..3 { b.on(&foot, M::Steel).hoop(&g, &[[r * 0.62, r * (1.9 + 0.35 * k as f64)], [r * 0.95, r * (1.95 + 0.35 * k as f64)], [r * 0.95, r * (2.1 + 0.35 * k as f64)], [r * 0.62, r * (2.15 + 0.35 * k as f64)]], n) }
     let (z0, z1, turns) = (r * 3.0, l - r * 1.5, 8.5);
-    let m = b.sides(130, 40);
-    b.on(&foot, M::Second).tube(&(0..=m).map(|i| { let t = i as f64 / m as f64; let a = t * turns * TAU; g.of([r * 0.86 * a.cos(), r * 0.86 * a.sin(), mix(z0, z1, t)]) }).collect::<Vec<_>>(), &|_| r * 0.15, 7);
+    let m = b.sides(130, 20);
+    b.on(&foot, M::Second).tube(&(0..=m).map(|i| { let t = i as f64 / m as f64; let a = t * turns * TAU; g.of([r * 0.86 * a.cos(), r * 0.86 * a.sin(), mix(z0, z1, t)]) }).collect::<Vec<_>>(), &|_| r * 0.15, 5);
     for (bone, at) in [(&head, from), (&foot, to)] {
         let e = Frame::along(at, about, [0., 0.3, 1.]);
         b.on(bone, M::Metal).turned(&e, &[[r * 0.42, -r * 0.42], [r * 0.52, -r * 0.36], [r * 0.52, r * 0.36], [r * 0.42, r * 0.42]], n);
@@ -265,7 +265,7 @@ pub fn cushion(s: &mut Shell, f: &Frame, size: P, k: f64, n: usize) {
 
 /// A seat that looks to -y, its cushion's middle at a frame's origin.
 pub fn seat(b: &mut Rig, bone: &str, f: &Frame, w: f64, bucket: bool) {
-    let (n, k) = (b.sides(24, 8), b.sides(12, 8));
+    let (n, k) = (b.sides(24, 8), b.sides(12, 4));
     let s = b.on(bone, M::Seat);
     let low = f.move_([0., 0.02, 0.]).turn(0, -6.);
     cushion(s, &low, [w * 0.72, 0.50, 0.15], 4., n);

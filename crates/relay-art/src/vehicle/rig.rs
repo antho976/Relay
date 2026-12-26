@@ -29,6 +29,8 @@ pub struct Fit {
     /// Of each part, the faces it has left whose back is seen, and how far behind them their other side lies; then the same
     /// of what that leaves.
     pub open: Vec<(f64, Vec<Vec<u32>>)>,
+    /// Of each part, its pieces in the heaps they are thinned by.
+    pub heaps: Vec<Vec<super::Heap>>,
 }
 
 #[derive(Clone)]
