@@ -165,7 +165,7 @@ impl Stuff {
             "ink" => Stuff { color: c(0.012, 0.011, 0.010), rough: Some(0.6), ..s },
             "wood" => Stuff { color: c(0.30, 0.17, 0.08), rough: Some(0.6), ..s },
             // Over stone that water runs on: darker, and it shines.
-            "wet" => Stuff { color: c(0.022, 0.021, 0.018), rough: Some(0.16), sheer: 0.42, ..s },
+            "wet" => Stuff { color: c(0.022, 0.021, 0.018), rough: Some(0.55), sheer: 0.74, ..s },
             "feather" => Stuff { color: c(0.55, 0.51, 0.44), rough: Some(0.8), through: 0.2, two_sided: Some(true), ..s },
             "ember" => Stuff { color: c(0.03, 0.02, 0.02), rough: Some(0.9), glow: c(1., 0.19, 0.02), power: Some(6.), ..s },
             "lava" => Stuff { color: c(0.03, 0.02, 0.02), rough: Some(0.9), glow: c(1., 0.24, 0.02), power: Some(7.), ..s },

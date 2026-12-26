@@ -1022,7 +1022,7 @@ pub fn frond(out: &mut Leaves, from: D3, a: f64, rise: f64, l: f64, falls: f64, 
             let lit = way(plus(plus(times(up, 1.), times(side, sd * 0.35)), [0., 0., 0.4]));
             // A fern's are leaves of leaves near by; a palm's are blades.
             let (wind, own) = ([wind(t), (wind(t) + 0.1).min(1.)], (phase * 0.8 + 0.2 * (v + 0.5)) as f32);
-            if lace > 0 { super::leaf::pinna(out, at, dir, up, [long_ * 1.06, w * 0.62], lace, lit, wind, own, u + 0.5) } else { out.leaf(at, dir, up, [long_, w], 0.38, false, lit, wind, own, true) }
+            if lace > 0 { super::leaf::pinna(out, at, dir, up, [long_ * 1.06, w * 0.64], ((lace as f64 * (0.35 + 0.65 * long_ / (l * reach))).round() as usize).max(3), lit, wind, own, u + 0.5) } else { out.leaf(at, dir, up, [long_, w], 0.38, false, lit, wind, own, true) }
         }
     }
 }

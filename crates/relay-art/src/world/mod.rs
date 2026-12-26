@@ -164,6 +164,7 @@ pub fn leafage(s: &crate::recipe::Shape) -> Option<crate::tex::leafage::Leafage>
     match &g.what {
         Kind::Tree(t) if g.part == 1 => t.leafage(),
         Kind::Plant(p) if matches!(p.kind.as_str(), "ivy" | "vines") && g.part == 1 => Some(Leafage::Ivy),
+        Kind::Plant(p) if p.kind == "fern" && g.part == 0 => Some(Leafage::Fern),
         Kind::Plant(p) if p.kind == "litter" && g.part == 0 => Some(Leafage::Fallen),
         _ => None,
     }
