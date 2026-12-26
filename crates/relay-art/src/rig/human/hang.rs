@@ -57,7 +57,7 @@ pub fn hang(f: &Field, h: &super::build::HumanRecipe, b: &Bones, names: &[String
     let kneel = gate(knee, add(along(thigh, knee), along(knee, ankle)), 0.100);
     let step = gate(add(ankle, [0., 0., 0.004 * s]), [0., -0.45, -0.89], 0.080);
     let toes = gate(add(ball, [0., 0.002 * s, 0.]), [0.40, -1., -0.1], 0.038);
-    let holds = super::hand::Holds::new(h, b);
+    let holds = super::hand::Holds::new(h, b, f);
     let own = |n: &str, side: &str| id(&format!("{n}_{side}"));
     struct Side { clavicle: u16, arm: [u16; 3], leg: [u16; 4], fingers: Vec<[u16; 3]> }
     let sides = ["l", "r"].map(|d| Side {

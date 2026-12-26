@@ -480,6 +480,27 @@ impl Cast {
             if small { continue }
             if n[0] + n[1] == 1 && !mid && !rim || n[0] > 0 && n[1] > 0 { [a, b].into_iter().for_each(|v| stay[to(*v)] = true) }
         }
+        // The rim thins evenly: from the middle in front to the middle behind some of its points stay, each as far along it from
+        // the last, and what lies between two of them may go. Left to itself it keeps a few short edges beside a long one.
+        if self.base.chains.is_some() && !small {
+            let rim = |v: u32| self.is[v as usize][1] > 0.999;
+            let mut next: HashMap<u32, Vec<u32>> = HashMap::new();
+            for ((a, b), _) in sides.iter().filter(|((a, b), n)| n[0] + n[1] == 1 && rim(*a) && rim(*b)) { next.entry(*a).or_default().push(*b); next.entry(*b).or_default().push(*a) }
+            let mut line: Vec<u32> = next.iter().filter(|n| n.1.len() == 1).map(|n| *n.0).min().into_iter().collect();
+            while let Some(on) = line.last().and_then(|v| next[v].iter().find(|n| line.len() < 2 || **n != line[line.len() - 2])).copied() {
+                if line.contains(&on) { break }
+                line.push(on);
+            }
+            let step = |i: usize| len(sub(self.at[line[i] as usize], self.at[line[i - 1] as usize]));
+            let long: f32 = (1..line.len()).map(step).sum();
+            // Two of its own steps, or three where few are to be had.
+            let parts = (line.len().saturating_sub(1) / if want < 3500 { 3 } else { 2 }).max(8);
+            let (mut gone, mut kept) = (0., 0);
+            for (i, v) in line.iter().enumerate() {
+                if i > 0 { gone += step(i) }
+                if gone >= long * (kept as f32 - 0.25) / parts as f32 || i + 1 == line.len() { stay[to(*v)] = true; kept += 1 }
+            }
+        }
         // Lashes stand on the lids' front rims, and an eye is read by them.
         for v in self.base.chains.iter().filter(|_| want > 1000).flat_map(|c| c.lid.iter().chain(if want > 2500 { &c.edge[..] } else { &[] })).flatten() { if let Ok(i) = of.binary_search(v) { stay[i] = true } }
         // A scan has so many of them that a small head would be all brow.

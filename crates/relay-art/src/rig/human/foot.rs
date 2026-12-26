@@ -24,12 +24,24 @@ const WIDE: [[f32; 4]; 5] = [[0.0142, 0.0127, 0.0146, 0.0136], [0.0094, 0.0091, 
 pub struct Frame {
     ankle: V3,
     k: f32,
+    toes: [[V3; 4]; 5],
+}
+
+/// How large a foot is beside one 26.5 cm long.
+pub fn size(h: &HumanRecipe, b: &Bones, s: f32) -> f32 {
+    h.feet as f32 * (s * 0.5 + 0.5 * len(sub(b.at("ball_l"), b.at("foot_l"))) / 0.145) * (0.93 + 0.1 * h.masc as f32)
 }
 
 impl Frame {
     pub fn new(h: &HumanRecipe, b: &Bones, s: f32) -> Frame {
-        let (ankle, ball) = (b.at("foot_l"), b.at("ball_l"));
-        Frame { ankle, k: h.feet as f32 * (s * 0.5 + 0.5 * len(sub(ball, ankle)) / 0.145) * (0.93 + 0.1 * h.masc as f32) }
+        let f = Frame::drawn(h, b, s);
+        if super::body::moulded(h) { Frame { toes: super::mould::mould(h, b).toes, ..f } } else { f }
+    }
+
+    /// The frame of a foot put together of round shapes.
+    fn drawn(h: &HumanRecipe, b: &Bones, s: f32) -> Frame {
+        let f = Frame { ankle: b.at("foot_l"), k: size(h, b, s), toes: [[[0.; 3]; 4]; 5] };
+        Frame { toes: TOES.map(|t| t.map(|p| f.at(p))), ..f }
     }
 
     pub fn at(&self, p: V3) -> V3 {
@@ -42,29 +54,58 @@ impl Frame {
 
     /// Where the toes' ends are, big one first, for how fine the skin is made there.
     pub fn toes(&self) -> impl Iterator<Item = [V3; 4]> + '_ {
-        TOES.iter().map(|t| t.map(|p| self.at(p)))
+        self.toes.iter().copied()
     }
 }
 
 pub fn nails(h: &HumanRecipe, b: &Bones) -> Vec<Nail> {
     let f = Frame::new(h, b, super::body::scale(b));
-    TOES.iter().enumerate().map(|(i, t)| {
+    let own = super::body::moulded(h);
+    f.toes.iter().enumerate().map(|(i, t)| {
         let way = unit(sub(t[3], t[2]));
         let up = [0., 0., 1.];
         let up = unit(sub(up, mul(way, dot(up, way))));
-        let (share, wide, long) = if i == 0 { (0.74, 0.0094, 0.0088) } else { (0.72, [0., 0.0052, 0.0049, 0.0046, 0.0041][i], [0., 0.0046, 0.0042, 0.0038, 0.0031][i]) };
-        Nail { at: f.at(lerp(t[2], t[3], share)), way, up, wide: wide * f.k, long: long * f.k }
+        let (share, wide, long) = if own { ([0.65, 0.64, 0.64, 0.64, 0.64][i], [0.0071, 0.0040, 0.0037, 0.0036, 0.0031][i], [0.0080, 0.0044, 0.0041, 0.0037, 0.0030][i]) }
+            else if i == 0 { (0.74, 0.0094, 0.0088) } else { (0.72, [0., 0.0052, 0.0049, 0.0046, 0.0041][i], [0., 0.0046, 0.0042, 0.0038, 0.0031][i]) };
+        Nail { at: lerp(t[2], t[3], share), way, up, wide: wide * f.k, long: long * f.k }
     }).collect()
 }
 
-pub fn foot(m: &mut Make, h: &HumanRecipe, b: &Bones, s: f32) {
+/// How much bone and cord show.
+fn bony(h: &HumanRecipe) -> f32 {
+    let fat = ((h.weight.min(1.6) as f32) - 0.5) * 2.;
+    let lean = (1. - 2. * h.weight as f32).max(0.);
+    ((0.30 + 0.25 * h.masc as f32 + 0.45 * lean + 0.35 * h.old() + 0.20 * h.muscle as f32) * (1. - 0.75 * h.young()) - 0.35 * fat.max(0.)).clamp(0.05, 1.4)
+}
+
+/// What shows through a modelled foot's skin: the ankle's two bones, the inner higher and further forward, broad under it, the
+/// hollows behind them, and the cords that lift the toes, which fan out of the ankle and fade before the knuckles.
+pub fn shows(m: &mut Make, h: &HumanRecipe, b: &Bones, s: f32, on: &dyn Fn(V3) -> V3) {
     let f = Frame::new(h, b, s);
+    let (k, bony) = (f.k, bony(h));
+    let v = |x: f32, y: f32, z: f32| [x * k, y * k, z * k];
+    m.raise(on(f.at([-0.045, 0.0200, 0.0840])), v(0.021, 0.022, 0.026), [0.; 3], (0.0014 + 0.0030 * bony) * k, true);
+    m.raise(on(f.at([0.045, 0.0350, 0.0700])), v(0.021, 0.020, 0.026), [0.; 3], (0.0020 + 0.0040 * bony) * k, true);
+    for (x, y, z) in [(-0.030, 0.0560, 0.0860), (0.030, 0.0610, 0.0780)] { m.raise(on(f.at([x, y, z])), v(0.017, 0.015, 0.036), [0.; 3], -(0.0010 + 0.0016 * bony) * k, true) }
+    for (i, t) in f.toes.iter().enumerate().take(4) {
+        let from = f.at([-0.0130 + 0.0068 * i as f32, -0.0260 + 0.0025 * i as f32, 0.085]);
+        let to = add(t[0], [0., 0.004 * k, 0.03 * k]);
+        let line: Vec<V3> = (0..=7).map(|n| on(lerp(from, to, n as f32 / 7.))).collect();
+        for (n, w) in line.windows(2).enumerate() {
+            let t = (n as f32 + 0.5) / 7.;
+            let up = ease((t - 0.05) / 0.4) * (1. - ease((t - 0.62) / 0.38));
+            m.ridge(w, if i == 0 { 0.0068 } else { 0.0056 } * k, [0.0026, 0.0014, 0.0012, 0.0008][i] * bony * up * k, true);
+        }
+    }
+}
+
+pub fn foot(m: &mut Make, h: &HumanRecipe, b: &Bones, s: f32) {
+    let f = Frame::drawn(h, b, s);
     let k = f.k;
     let at = |x: f32, y: f32, z: f32| f.at([x, y, z]);
     let v = |x: f32, y: f32, z: f32| [x * k, y * k, z * k];
     let fat = ((h.weight.min(1.6) as f32) - 0.5) * 2.;
-    let lean = (1. - 2. * h.weight as f32).max(0.);
-    let bony = ((0.30 + 0.25 * h.masc as f32 + 0.45 * lean + 0.35 * h.old() + 0.20 * h.muscle as f32) * (1. - 0.75 * h.young()) - 0.35 * fat.max(0.)).clamp(0.05, 1.4);
+    let bony = bony(h);
     let soft = 1. + 0.04 * fat.max(-0.5) + 0.05 * h.young();
     // The heel: a round pad that stands out behind the leg, and the tendon down into it.
     m.egg(at(0.001, 0.0520, 0.0310), v(0.0315, 0.0375, 0.0320), [0.; 3], 0.024 * k, true);
