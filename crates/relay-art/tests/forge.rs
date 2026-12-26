@@ -109,6 +109,44 @@ fn a_suit_over_mail_walks_and_swings_a_sword() {
     assert!((5. ..65.).contains(&most), "a tasset stands {most:.0} degrees up in a walk, of {:.0}", turned(&rest));
 }
 
+/// Steel hangs on its hinges: in a run and a deep lunge no plate at the hip goes further up than the thigh under it, none bends, and one
+/// that does is told with its name and the moment. The faulds once turned over to the chest and took the tassets with them.
+#[test]
+fn hip_plates_go_no_further_than_the_thigh_and_do_not_bend() {
+    use relay_art::rig::math::{axis, qmul};
+    let f = worn("f.armor('full', 'Steel')\nf.texture({'Steel': tex.like('steel'), 'Strap': tex.like('leather')}, size=256)\nf.done()\nf.clip('Run', loop=True).walk(4.2)\nf.clip('Guard', loop=True).idle(2, stance='sword')\nf.clip('Slash').strike('slash', start='Guard', power=1.2).overlap(.6)");
+    let said = |f: &Figure, c: &relay_art::rig::Clip| relay_art::rig::motion::measure(f, c).findings.into_iter().filter(|x| x.check == "plate").map(|x| x.message).collect::<Vec<_>>();
+    let rest = globals(&f.joints, &f.rest());
+    let hips = bone(&f, "pelvis");
+    for c in &f.clips {
+        assert!(said(&f, c).is_empty(), "{}: {:?}", c.name, said(&f, c));
+        // By plain measure, seen from the hips: 26 degrees past the leg where only that clears it, and 13 to the side with it.
+        for (i, p) in c.frames.iter().enumerate() {
+            let g = globals(&f.joints, p);
+            let turned = |j: usize| { let q = |a: [f32; 4], b: [f32; 4]| qmul(a, [-b[0], -b[1], -b[2], b[3]]); let (a, b) = (q(g[hips].r, rest[hips].r), q(g[j].r, rest[j].r)); 2. * (0..4).map(|k| a[k] * b[k]).sum::<f32>().abs().min(1.).acos().to_degrees() };
+            let leg = turned(bone(&f, "thigh_l")).max(turned(bone(&f, "thigh_r")));
+            for (j, o) in f.joints.iter().enumerate().filter(|(_, o)| o.name.starts_with("tasset") || o.name.starts_with("faulds")) {
+                assert!(turned(j) < leg + 40., "{} is turned {:.0} degrees at frame {i} of {}, the legs {leg:.0}", o.name, turned(j), c.name);
+            }
+        }
+    }
+    let mut own = f.clips[0].clone();
+    let j = bone(&f, "faulds_03");
+    let about = [-1f32, 0., 0.];
+    own.frames.iter_mut().for_each(|p| p[j].r = qmul(p[j].r, axis(about, 1.6)));
+    let up = said(&f, &own);
+    assert!(up.iter().any(|m| m.contains("stands up") && m.contains(" s")), "{up:?}");
+    // One corner of a lame left on the hips, as cloth would be.
+    let mut bent = (*f).clone();
+    let (part, plate) = (f.mesh.u32s("part").unwrap(), f.mesh.u32s("plate").unwrap());
+    let k = f.parts.iter().position(|p| p == "tasset_l").unwrap() as u32;
+    let v = f.mesh.tris().enumerate().find(|(t, _)| part[*t] == k && plate[*t] > 0 && plate[*t] != u32::MAX).unwrap().1[0] as usize;
+    bent.skin[v].fill((hips as u16, 0.));
+    bent.skin[v][0].1 = 1.;
+    let told = said(&bent, &f.clips[0]);
+    assert!(told.iter().any(|m| m.contains("tasset_l bends") && m.contains(" s:")), "{told:?}");
+}
+
 /// However few triangles a suit is left with, the two sides of a sheet of it do not go through each other: at 100,000 one saw 17 cm2 of the
 /// inside of a greave from the front, at 116,000 the plackart's.
 #[test]
