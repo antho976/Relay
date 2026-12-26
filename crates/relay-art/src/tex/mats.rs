@@ -522,7 +522,7 @@ pub fn made(name: &str, l: &Look) -> Option<Mat> {
             }
             // Red lead on what rusts.
             let rusts = matches!(l.under.as_str(), "paint" | "steel" | "iron" | "rust");
-            v.push(o.on("plaster", Layer { color: one(if rusts { to(shade(c, 0.7, 0.4), h("#6b4236"), 0.66) } else { to(shade(c, 0.9, 0.7), h("#8b7f74"), 0.6) }), rough: Some(Field::Num(0.8)), metal: Some(Field::Num(0.)), height: Some(Field::Num(6e-5)), mask: Some(if grown { (gone.clone() + o.cloud(0.022, 0.62, 0.3, 74).step(0.40, 0.78) * -0.30).step(cut + 0.030, cut + 0.005) } else { (gone.clone() + o.cloud(0.016, 0.62, 0.3, 74).step(0.56, 0.70) * -0.35).step(cut + 0.075, cut + 0.060) }), fill: 0.6, ..Default::default() }));
+            v.push(o.on("plaster", Layer { color: one(if rusts { to(shade(c, 0.7, 0.4), h("#6b4236"), 0.82) } else { to(shade(c, 0.9, 0.7), h("#8b7f74"), 0.6) }), rough: Some(Field::Num(0.8)), metal: Some(Field::Num(0.)), height: Some(Field::Num(6e-5)), mask: Some(if grown { (gone.clone() + o.cloud(0.022, 0.62, 0.3, 74).step(0.40, 0.78) * -0.30).step(cut + 0.030, cut + 0.005) } else { (gone.clone() + o.cloud(0.016, 0.62, 0.3, 74).step(0.44, 0.58) * -0.35).step(cut + 0.075 + 0.06 * wear, cut + 0.060 + 0.06 * wear) }), fill: 0.6, ..Default::default() }));
             // Metal and plastic are sprayed; wood and walls get a brush, whose hairs show.
             let sprayed = matches!(l.under.as_str(), "paint" | "steel" | "iron" | "rust" | "brass" | "bronze" | "copper" | "gold" | "plastic");
             v.push(o.on(if sprayed { "sprayed" } else { "paint" }, Layer {
