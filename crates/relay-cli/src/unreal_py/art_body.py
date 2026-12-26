@@ -22,6 +22,20 @@ def mirrored_turn(q):
     return (-q[0], q[1], -q[2], q[3])
 
 
+def whole_turn(q):
+    """Of length one: the file has a turn to five places, and what is a hair off in it is more after each product."""
+    long = math.sqrt(sum(x * x for x in q))
+    return tuple(x / long for x in q)
+
+
+def frame_of(at, turn):
+    """A joint's place on a bone. Its turn as it is, not by three angles, as unreal.Transform(rotation=) has it: near straight up
+    those are few places short, and the last bone of a wolf's tail lay a tenth of a degree from where its file has it."""
+    t = unreal.Transform()
+    t.translation, t.rotation = unreal.Vector(*at), unreal.Quat(*whole_turn(turn))
+    return t
+
+
 def turn_back(q):
     return (-q[0], -q[1], -q[2], q[3])
 
@@ -70,7 +84,7 @@ def joint_as_unreals(said, rest):
     same both ways, and a knee's are not: the middle of what the file allows is turned into the parent's axes."""
     child, parent = rest[said["bone"]], rest[said["on"]]
     back = turn_back(parent[1])
-    own = qmul(mirrored_turn(tuple(said["frame"])), AXES)
+    own = qmul(mirrored_turn(whole_turn(said["frame"])), AXES)
     spans = [said["twist"], said["bend"], said["side"]]
     middle = turned_by(tuple(math.radians((least + most) / 2) for least, most in spans))
     twist, bend, side = [(most - least) / 2 for least, most in spans]
@@ -147,7 +161,7 @@ class Bodies(object):
         for kind in self.kinds:
             for one in reversed(range(self.by.get_primitive_count(self.asset, at, kind))):
                 self.by.delete_primitive(self.asset, at, kind, one)
-        place, turn = unreal.Vector(*want["at"]), unreal.Quat(*want["turn"]).rotator()
+        place, turn = unreal.Vector(*want["at"]), unreal.Quat(*whole_turn(want["turn"])).rotator()
         if want["shape"] == BOX:
             # Its header calls these half sizes; they go as they are into FKBoxElem, whose sides are whole.
             self.by.add_box_to_body(self.asset, at, place, turn, unreal.Vector(*want["size"]))
@@ -180,8 +194,8 @@ class Bodies(object):
         if new:
             at = by.create_constraint(self.asset, bone, on)
         F, M, L = unreal.ConstraintFrame, unreal.AngularConstraintMotion, unreal.LinearConstraintMotion
-        by.set_constraint_ref_frame(self.asset, at, F.FRAME1, unreal.Transform(rotation=unreal.Quat(*want["own"]).rotator()))
-        by.set_constraint_ref_frame(self.asset, at, F.FRAME2, unreal.Transform(location=unreal.Vector(*want["at"]), rotation=unreal.Quat(*want["up"]).rotator()))
+        by.set_constraint_ref_frame(self.asset, at, F.FRAME1, frame_of((0.0, 0.0, 0.0), want["own"]))
+        by.set_constraint_ref_frame(self.asset, at, F.FRAME2, frame_of(want["at"], want["up"]))
         library = unreal.ConstraintInstanceBlueprintLibrary
         held = self.asset.get_constraint_by_bone_names(bone, on)
         spans = []

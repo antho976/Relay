@@ -271,7 +271,8 @@ fn steps(dir: &Path) {
     let robe = Draw { faces: vec!["blink", "fold_01", "fold_02"], tail: 60, socket: true, half: 0.32, ..Draw::man(&[about, take]) };
     steps("other_robe", "art", &[("SK_Robe.glb", &robe), ("SK_Robe_LOD1.glb", &robe)], json!({"into": "/Game/Robe"}));
     step("wider_door", "art", "SM_Door.glb", &Draw { half: 0.6, ..Draw::door() }, json!({"into": "/Game/Props"}));
-    // A figure whose manifest has its body as bodies: a box, a capsule that leans, a hinge that bends one way.
+    // A figure whose manifest has its body as bodies: a box, a capsule that leans, a hinge that bends one way and stands
+    // all but straight up, as the last joint of a wolf's tail does.
     let doll = |name: &str, kg: f64, bodies: &[usize]| {
         let all = [
             json!({"bone": "pelvis", "shape": "box", "at": [0.0, 0.02, 0.05], "half": [0.15, 0.1, 0.12], "mass_kg": 20.0}),
@@ -280,7 +281,7 @@ fn steps(dir: &Path) {
         ];
         let joints = [
             json!({"bone": "spine_01", "on": "pelvis", "frame": [0.0, 0.0, 0.0, 1.0], "bend": [-15.0, 40.0], "side": [-22.0, 22.0], "twist": [-28.0, 28.0]}),
-            json!({"bone": "hand_r", "on": "spine_01", "frame": [0.0, 0.6, 0.0, 0.8], "bend": [-3.0, 145.0], "side": [-3.0, 3.0], "twist": [-10.0, 10.0]}),
+            json!({"bone": "hand_r", "on": "spine_01", "frame": [0.99999, 0.0, 0.0, -0.00516], "bend": [-3.0, 145.0], "side": [-3.0, 3.0], "twist": [-10.0, 10.0]}),
         ];
         std::fs::create_dir_all(dir.join("dolls")).unwrap();
         let said = json!({"bodies": bodies.iter().map(|n| &all[*n]).collect::<Vec<_>>(), "constraints": bodies.iter().filter(|n| **n > 0).map(|n| &joints[n - 1]).collect::<Vec<_>>(), "pass": if bodies.len() > 2 { json!([["pelvis", "hand_r"]]) } else { json!([]) }});

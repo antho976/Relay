@@ -4,7 +4,8 @@
 #   the way in that does write it calls back when Python lets go of it                 PhysicsAsset.cpp:903, ConstraintInstance.h:1286
 #   a body's place in the list moves when one before it goes                           PhysicsAssetUtils.cpp, DestroyBody
 #   a Landscape takes certain numbers of points and no others                          LandscapeEditorSubsystem.cpp:625
-import struct, zlib
+#   a turn as three angles is single numbers, and near straight up they are too few       UnrealMath.cpp, FQuat::Rotator
+import math, struct, zlib
 
 
 class Quat(object):
@@ -18,9 +19,16 @@ class Quat(object):
 class Rotator(object):
     def __init__(self, q=None):
         self.q = q or Quat(0, 0, 0, 1)
+        x, y, z, w = self.q.x, self.q.y, self.q.z, self.q.w
+        up = 2 * (z * x - w * y)
+        yaw, straight = math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z)), abs(up) > 0.999999
+        pitch = math.copysign(math.pi / 2, up) if straight else math.asin(up)
+        roll = math.copysign(yaw, up) - 2 * math.atan2(x, w) if straight else math.atan2(-2 * (w * x + y * z), 1 - 2 * (x * x + y * y))
+        self.angles = pitch, yaw, roll
 
     def quaternion(self):
-        return self.q
+        (sp, cp), (sy, cy), (sr, cr) = [(math.sin(a / 2), math.cos(a / 2)) for a in self.angles]
+        return Quat(cr * sp * sy - sr * cp * cy, -cr * sp * cy - sr * cp * sy, cr * cp * sy - sr * sp * cy, cr * cp * cy + sr * sp * sy)
 
 
 class Vector(object):
@@ -36,7 +44,7 @@ class IntPoint(object):
 
 class Transform(object):
     def __init__(self, location=None, rotation=None):
-        self.translation, self.rotation, self.scale3d = location or Vector(), (rotation or Rotator()).q, Vector(1, 1, 1)
+        self.translation, self.rotation, self.scale3d = location or Vector(), (rotation or Rotator()).quaternion(), Vector(1, 1, 1)
 
 
 class Names(object):
