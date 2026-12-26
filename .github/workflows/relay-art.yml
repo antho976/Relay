@@ -34,7 +34,7 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  # The test files are shared out over four machines: on one they no longer end within half an hour. A new file under
+  # The test files are shared out over six machines: over four, a slow day at GitHub took a part past its hour. A new file under
   # tests/ is in one of the parts by itself.
   test:
     name: Tests, part ${{ matrix.part }}
@@ -43,7 +43,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [0, 1, 2, 3]
+        part: [0, 1, 2, 3, 4, 5]
     defaults:
       run:
         working-directory: crates/relay-art
@@ -58,7 +58,7 @@ jobs:
           save-if: ${{ matrix.part == 0 }}
       - name: Tests
         run: |
-          files=$(ls tests/*.rs | awk 'NR % 4 == ${{ matrix.part }} { sub("tests/", ""); sub("[.]rs$", ""); print "--test " $0 }')
+          files=$(ls tests/*.rs | awk 'NR % 6 == ${{ matrix.part }} { sub("tests/", ""); sub("[.]rs$", ""); print "--test " $0 }')
           if [ ${{ matrix.part }} = 0 ]; then files="--lib --bins $files"; fi
           echo $files
           # The library and the program are the same source: with their tests too, cargo compiles it twice at once and runs out of memory.
