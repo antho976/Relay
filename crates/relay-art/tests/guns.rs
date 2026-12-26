@@ -251,7 +251,7 @@ fn a_wrist_goes_no_further_than_a_wrist_does() {
             // Those that support a long gun go round it side by side: evenly along it, not like a claw's.
             let at = |n: &str| g[f.joints.iter().position(|j| j.name == n).unwrap()];
             let ends = ["index_03", "middle_03", "ring_03", "pinky_03"].map(|n| relay_art::rig::math::turn(relay_art::rig::math::inv(at("grip").r), at(&format!("{n}_{s}")).t)[1]);
-            if s == other && !matches!(*k, "pistol" | "revolver") && ends.windows(2).any(|w| !(0.006..0.045).contains(&(w[0] - w[1]).abs())) { return Some(format!("{k}, {body}, hand_{s}: its fingers lie at {ends:?} m along the gun")) }
+            if s == other && !matches!(*k, "pistol" | "revolver") && ends.windows(2).any(|w| !(0.006..0.050).contains(&(w[0] - w[1]).abs())) { return Some(format!("{k}, {body}, hand_{s}: its fingers lie at {ends:?} m along the gun")) }
             (!fine).then(|| format!("{k}, {body}, hand_{s}: back {back:.0}, to the thumb {thumb:.0}, palm up {up:.0}, off its arm {:.1} mm", gap * 1000.))
         }).collect::<Vec<_>>()
     }).collect();

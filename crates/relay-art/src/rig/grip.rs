@@ -758,6 +758,16 @@ fn close(h: &Hand, t: &Thing, s: &Shape, kind: Kind, held: &Held, open: &Digits,
         let more: Vec<&Side> = other.iter().collect();
         if ask.trigger.is_some() && kind == Kind::Pistol || ask.palm.is_some() && kind == Kind::Power { wrap(&seen, i, &mut d, &palm, &more); } else { bend(&seen, &[i], &mut d, kind, &palm, &more) }
     }
+    if let Some(a) = Aimed::of(t, s, kind, ask) {
+        // One that has not got to its trigger from where it was tries again with the others closed, as when its hand was found.
+        let at = held.point(a.at);
+        let miss = |d: &Digits| h.tip(1, &h.moves(d)).map_or(0., |x| len(sub(x.0, at)));
+        if miss(&d) > 0.005 * h.k {
+            let mut o = d;
+            pull(&seen, at, turn(held.r, a.on), &mut o, other.as_ref());
+            if miss(&o) < miss(&d) { d = o }
+        }
+    }
     if ask.palm.is_some() && kind == Kind::Power && !h.together {
         // Those of a hand that supports lie side by side round it: each spread from its neighbour by as much as leaves no gap.
         let more: Vec<&Side> = other.iter().collect();
