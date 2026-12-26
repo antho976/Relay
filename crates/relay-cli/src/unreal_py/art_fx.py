@@ -930,7 +930,7 @@ class Effect(object):
 
 FX_WEARS = {"leaves": ["Leaf"], "petals": ["Leaf"], "feathers": ["Leaf"], "ash": ["Leaf"], "snow": ["Fleck"], "rain": ["Fleck"], "dust": ["Fleck"], "splash": ["Crown", "Drop", "Ripple"], "explosion": ["Blast", "Spark", "Puff", "Scorch", "Lump"], "water": ["Flow", "Drop"], "flame": ["Flame", "Smoke", "Spark", "Coals", "Rag", "Soot", "Lump"], "orb": ["Orb", "Spark", "Flow", "Drop"], "beam": ["Beam", "Star", "Spark"], "stream": ["Stream", "Star", "Spark"], "lightning": ["Bolt", "Star", "Spark"], "ring": ["Ring", "Curtain", "Spark"], "shield": ["Shield", "Spark"], "trail": ["Trail"], "aura": ["Aura", "Wisp", "Spark"]}
 FX_OWN = ("Bolts", "Signs", "Cells", "Film", "Way", "Sides", "Shapes", "Burns", "Drift")  # pictures of one effect alone; the rest are the same for all
-FX_VERSION = "16"  # raised when what a system is made of changes
+FX_VERSION = "17"  # raised when what a system is made of changes
 
 
 def fx_picture(file, own):
@@ -1098,32 +1098,52 @@ def fx_shards(facts):
 
 
 def fx_worn(facts, m):
-    """A thing's material for a particle of it. The one it is drawn from is made anew by its side for that: told that particles wear it, the
-    game's own would be compiled again for all that wears it, which takes minutes and all the memory there is."""
-    base, copied = (m.get_base_material(), []) if m is not None else (None, [])
-    if base is None:
+    """A thing's material for a particle of it: M_FX_Torn with the thing's own pictures. Its own, told that particles wear it, would be compiled
+    again for all that wears it, and a copy of it has all its many forms compiled for a few pieces: that took the editor more memory than there was."""
+    if m is None:
         return None
-    for one, path, makes in ((base, FX + "M_FX_On_" + short(package(base)), "used"), (m, "%s/MI_FX_%s_%s" % (into, facts["effect"], short(package(m))), "worn")):
-        if one is base and makes == "worn":
-            break
-        said = "%s %s" % (package(one), tag(one, "RelayDrawn") if makes == "used" else hashlib.md5((tag(one, "RelaySays") + tag(one, "RelayLooks")).encode()).hexdigest())
-        if not asset_exists(path) or tag(load(path), "RelaySays") != said:
-            if asset_exists(path):
-                unreal.EditorAssetLibrary.delete_asset(path)
-            to = unreal.EditorAssetLibrary.duplicate_asset(package(one), path)
-            if makes == "used":
-                to.set_editor_property("used_with_niagara_mesh_particles", True)
-                edit.recompile_material(to)
-            tag(to, "RelaySays", said)
-            tag(to, "RelayBorn", os.urandom(6).hex())
-            say("new", short(path))
-            touch(to)
-        copied.append(load(path))
-        if makes == "worn" and copied[1].get_editor_property("parent") != copied[0]:
-            edit.set_material_instance_parent(copied[1], copied[0])
-            edit.update_material_instance(copied[1])
-            touch(copied[1])
-    return copied[-1]
+    if kind(m) != "MaterialInstanceConstant":
+        say("notes", "%s is no instance: a piece that flies wears it as it is, which takes `Used with Niagara Mesh Particles` ticked in it" % short(package(m)))
+        return m
+    pictures = dict((as_what, edit.get_material_instance_texture_parameter_value(m, SLOTS[as_what])) for as_what in ("color", "normal", "orm"))
+    parent = fx_torn()
+    return fx_instance(facts, "Torn", parent, dict((SLOTS[as_what], t) for as_what, t in pictures.items() if t is not None), "_" + short(package(m)))
+
+
+def fx_torn():
+    """M_FX_Torn: a painted piece as a particle, and no more than that takes."""
+    path = FX + "M_FX_Torn"
+    make = hashlib.md5(repr((FX_WIRED, "Torn 1")).encode()).hexdigest()[:12]
+    m = load(path, "material") if asset_exists(path) else None
+    if path in looked_over or m is not None and tag(m, "RelayDrawn").split(" ")[0] == make:
+        return m
+    looked_over.add(path)
+    if m is not None:
+        edit.delete_all_material_expressions(m)
+        answer["renewed"].append("M_FX_Torn")
+    else:
+        m = tools.create_asset("M_FX_Torn", FX.rstrip("/"), unreal.Material, unreal.MaterialFactoryNew())
+        tag(m, "RelayBorn", os.urandom(6).hex())
+        say("new", "M_FX_Torn")
+    P, S = unreal.MaterialProperty, unreal.MaterialSamplerType
+    for key, value in (("used_with_niagara_mesh_particles", True), ("used_with_static_lighting", False), ("two_sided", True)):
+        m.set_editor_property(key, value)
+
+    def picture(as_what, engines, sampler, y):
+        e = edit.create_material_expression(m, unreal.MaterialExpressionTextureSampleParameter2D, -500, y)
+        for key, value in (("parameter_name", SLOTS[as_what]), ("texture", load(engines, "engine texture")), ("sampler_type", sampler)):
+            e.set_editor_property(key, value)
+        return e
+    orm = picture("orm", "/Engine/EngineMaterials/DefaultDiffuse_TC_Masks", S.SAMPLERTYPE_MASKS, 500)
+    for node, pin, to in ((picture("color", "/Engine/EngineResources/WhiteSquareTexture", S.SAMPLERTYPE_COLOR, 0), "RGB", P.MP_BASE_COLOR), (picture("normal", "/Engine/EngineMaterials/FlatNormal", S.SAMPLERTYPE_NORMAL, 250), "RGB", P.MP_NORMAL),
+                          (orm, "R", P.MP_AMBIENT_OCCLUSION), (orm, "G", P.MP_ROUGHNESS), (orm, "B", P.MP_METALLIC)):
+        edit.connect_material_property(node, pin, to)
+    bad = edit.recompile_material(m)
+    if bad:
+        say("wrong", "M_FX_Torn does not compile: %s" % "; ".join(str(b) for b in bad)[:600])
+    tag(m, "RelayDrawn", "%s %s" % (make, drawing(m)))
+    touch(m)
+    return m
 
 
 def fx_shadows():

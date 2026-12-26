@@ -55,6 +55,7 @@ class Lib(object):
     def set_material_instance_parent(mi, parent): mi.have["parent"] = parent
     def set_material_instance_vector_parameter_value(mi, k, v): mi.have[k] = v
     set_material_instance_scalar_parameter_value = set_material_instance_texture_parameter_value = set_material_instance_vector_parameter_value
+    def get_material_instance_texture_parameter_value(mi, k): return mi.have.get(k)
     def update_material_instance(mi): pass
 
 
@@ -206,9 +207,10 @@ def run(effects, plugin=True, **more):
         return world[path]
 
     words = {"unreal": unreal, "json": json, "os": os, "re": re, "math": __import__("math"), "hashlib": hashlib, "ARGS": dict(more, effects=effects), "answer": answer, "into": "/Game/A", "looked_over": set(), "checked": {},
-             "short": lambda p: p.rsplit("/", 1)[-1], "package": lambda a: a.path, "kind": lambda a: a.cls, "asset_exists": lambda p: p in world, "load": lambda p, *a: world[p], "touch": lambda a: touched.__setitem__(a.path, a),
+             "short": lambda p: p.rsplit("/", 1)[-1], "package": lambda a: a.path, "kind": lambda a: a.cls, "asset_exists": lambda p: p in world, "load": lambda p, *a: Thing(p, "Texture2D") if p.startswith("/Engine/") else world[p], "touch": lambda a: touched.__setitem__(a.path, a),
              "say": lambda k, t: answer[k].append(t) if t not in answer[k] else None, "has": lambda m, k: True, "drawing": lambda m: hashlib.md5(repr([n.have.get("code") for n in m.nodes]).encode()).hexdigest(), "shown_by": lambda mi, v: "same",
-             "tools": types.SimpleNamespace(create_asset=create, import_asset_tasks=import_tasks), "edit": Lib}
+             "tools": types.SimpleNamespace(create_asset=create, import_asset_tasks=import_tasks), "edit": Lib,
+             "SLOTS": {"color": "BaseColorMap", "normal": "NormalMap", "orm": "ORMMap", "glow": "EmissiveMap"}}
 
     def tag(asset, name, value=None):
         if value is None:
@@ -382,6 +384,19 @@ a = run(files([one for one in FACTS if one.get("lights_cd")][:2]), all=True)
 check(sum("MegaLights" in n for n in a["notes"]) == 1, a["notes"])
 engine["r.MegaLights.EnableForProject"] = 1
 check(not any("MegaLights" in n for n in run(files([one for one in FACTS if one.get("lights_cd")][:2]), all=True)["notes"]), "and not where they are on")
+# What an explosion bursts flies in what is made for that, with its own pictures: the material a game's things share is not touched.
+shared, own = Thing("/Game/Relay/M_Art", "Material"), Thing("/Game/A/MI_Keg", "MaterialInstanceConstant")
+own.have.update(parent=shared, BaseColorMap=Thing("/Game/A/T_Keg_BC", "Texture2D"))
+world.update({"/Game/Relay/M_Art": shared, "/Game/A/MI_Keg": own})
+for name in ("SM_Keg_Torn", "SM_Keg_Lid"):
+    world["/Game/A/" + name] = Thing("/Game/A/" + name, "StaticMesh")
+    world["/Game/A/" + name].have["static_materials"] = [types.SimpleNamespace(get_editor_property=lambda key: own)]
+    world["/Game/A/" + name].get_bounds = lambda: types.SimpleNamespace(box_extent=types.SimpleNamespace(x=30.0, y=30.0, z=45.0))
+burst = dict([one for one in FACTS if one["kind"] == "explosion"][0], effect="Keg", bursts=["SM_Keg_Torn", "SM_Keg_Lid"])
+a = run(files([burst]))
+check(not a["failed"] and not a["wrong"] and "M_FX_Torn" in a["new"] and "MI_FX_Keg_MI_Keg" in a["new"], a)
+check(world["/Game/A/MI_FX_Keg_MI_Keg"].have["parent"] is world["/Game/Relay/M_FX_Torn"] and "used_with_niagara_mesh_particles" not in shared.have, "it wears its own")
+check({"Shell", "Lid"} <= set(world["/Game/A/NS_Keg"].emitters), list(world["/Game/A/NS_Keg"].emitters))
 # 5.8 has the plugin and asks for other words: only the materials are made there.
 engine["version"] = "5.8.2-1+++UE5+Release-5.8"
 a = run(files([one for one in FACTS if one.get("lights_cd")][:1]), all=True)
