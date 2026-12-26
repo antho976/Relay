@@ -573,7 +573,7 @@ fn hangs(care: bool, wall: &[Vec<[f32; 3]>], tris: &[[u32; 3]], gap: f64) -> f64
     let moments: Vec<sway::Moment> = wall.iter().map(|w| sway::Moment { stiff: at.to_vec(), wall: w.clone(), down: [0.; 3] }).collect();
     let mut x: Vec<solve::V> = at.iter().map(|p| p.map(|x| x as f64)).collect();
     let mut v = vec![[0.; 3]; 3];
-    let l = sway::Loose { body: &body, free: &[0., 0.15, 0.3], back: 0., spring: 40., gap: &[gap; 3], wall: tris, wind: [0.; 3], air: 1.5, blow: 1., floor: None, care, rate: 120., steps: 5 };
+    let l = sway::Loose { body: &body, free: &[0., 0.15, 0.3], over: &[None; 3], back: 0., spring: 40., gap: &[gap; 3], wall: tris, stands: &[], wind: [0.; 3], air: 1.5, blow: 1., floor: None, care, rate: 120., steps: 5 };
     let went = sway::sway(&l, &mut x, &mut v, &moments.iter().collect::<Vec<_>>());
     went.iter().flatten().zip(at.iter().cycle()).map(|(p, a)| solve::len(solve::sub(*p, a.map(|x| x as f64)))).fold(0., f64::max)
 }

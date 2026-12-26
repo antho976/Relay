@@ -235,8 +235,10 @@ fn nothing_of_an_arm_shows_through_the_sleeve_beside_a_vest() {
         let f = made(&format!("f = Figure('SK_One')\nf.human({body})\nf.add(cloth.wear('shirt', on=f, fabric='{fall}', sleeve=.7, cuffs=.05), 'Linen')\nf.add(cloth.wear('trousers', on=f, fabric='wool'), 'Wool')\nf.add(cloth.wear('vest', on=f, fabric='suede'), 'Suede')\nf.done()"));
         let g = relay_art::rig::globals(&f.joints, &f.rest());
         let bone = |n: &str| f.joints.iter().position(|j| j.name == n).unwrap();
-        let shirt = Bvh::new(corners(&f, &f.mesh.positions, "Linen"));
         let own = f.mesh.u32s("mat").unwrap();
+        // From the arm's inner side straight out one looks through the armhole at the chest, with the shirt round both: that is not bare. The
+        // vest is, and nothing at all.
+        let [shirt, rest] = [true, false].map(|of| Bvh::new(f.mesh.tris().zip(own).filter(|(_, m)| (f.mats[**m as usize] != "Suede") == of).map(|(t, _)| t.map(|v| f.mesh.positions[v as usize])).collect()));
         for side in ["l", "r"] {
             let (a, b) = (g[bone(&format!("upperarm_{side}"))].t, g[bone(&format!("lowerarm_{side}"))].t);
             let along = |p: V3| dot(sub(p, a), sub(b, a)) / dot(sub(b, a), sub(b, a));
@@ -244,7 +246,7 @@ fn nothing_of_an_arm_shows_through_the_sleeve_beside_a_vest() {
             let bare: f32 = f.mesh.tris().zip(own).filter(|(_, m)| !["Linen", "Suede"].contains(&f.mats[**m as usize].as_str())).map(|(t, _)| t.map(|v| f.mesh.positions[v as usize])).filter(|[p, q, r]| {
                 let c: V3 = std::array::from_fn(|k| (p[k] + q[k] + r[k]) / 3.);
                 let near: V3 = std::array::from_fn(|k| a[k] + (b[k] - a[k]) * along(c));
-                (0.32..0.9).contains(&along(c)) && relay_mesh::math::len(sub(c, near)) < 0.09 && shirt.ray(c, unit(cross(sub(*q, *p), sub(*r, *p))), 0.12).is_none()
+                (0.32..0.9).contains(&along(c)) && relay_mesh::math::len(sub(c, near)) < 0.09 && { let up = unit(cross(sub(*q, *p), sub(*r, *p))); let at = std::array::from_fn(|k| c[k] + up[k] * 2e-5); shirt.ray(at, up, 0.12).is_none_or(|h| rest.ray(at, up, 0.12).is_some_and(|v| v.t < h.t)) }
             }).map(|[p, q, r]| relay_mesh::math::len(cross(sub(q, p), sub(r, p))) / 2.).sum();
             assert!(bare < 2e-4, "{:.1} cm2 of the upper arm {side} are bare beside a vest", bare * 1e4);
         }

@@ -17,6 +17,7 @@ pub mod worn;
 pub mod slack;
 pub mod tuck;
 pub mod untangle;
+pub mod apart;
 mod vee;
 
 use crate::cache::Key;
@@ -35,7 +36,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 /// Bumped when the simulation would come out another way: what is on disk is then not used. Assets
 /// made with it are kept by `cache::ENGINE_VERSION`, which goes up with it.
-const VERSION: &str = "cloth 38";
+const VERSION: &str = "cloth 39";
 /// Half as wide a pocket behind the edge of a plate cloth lies across.
 const POCKET: f64 = 0.018;
 /// How many fallen cloths stay in memory.
@@ -322,7 +323,7 @@ fn settle(r: &mut Rules) {
 /// Where each point of a cloth comes to lie by a fall of the same cloth of half as many threads each
 /// way, an eighth of the work: it does the falling, the fine one only what is too small for it. None
 /// where it is not worth it or does not come out.
-fn coarse(f: &Fall, files: &Files, walls: &[Wall], fine: &Pattern) -> Option<Vec<V>> {
+fn coarse(f: &Fall, files: &Files, walls: &[Wall], fine: &Pattern) -> Option<Vec<Vec<V>>> {
     if fine.at.len() < 2500 || fine.air.is_some() { return None }
     let mut g = f.clone();
     g.step = f.step * 2.;
@@ -367,24 +368,25 @@ fn coarse(f: &Fall, files: &Files, walls: &[Wall], fine: &Pattern) -> Option<Vec
     let mut r = rules(&g, walls);
     // With room between its layers for what the fine one has there.
     r.apart = if f.layers { g.step * 0.3 } else { 0. };
+    if !freed(&mut b, &r) { return None }
+    // Where it was on the way, too: the finer one goes the same way down.
+    let mut way = Vec::new();
     if let Some(at) = coarse(&g, files, walls, &p) {
-        b.at.iter_mut().zip(&b.held).zip(at).filter(|((_, held), _)| !**held).for_each(|((p, _), q)| *p = q);
-        out_of(&mut b, walls, f.floor, f.gap, f.least);
-        settle(&mut r);
+        if taken(&mut b, at, &r, &mut way) { settle(&mut r) } else { way.clear() }
     }
     let was = flat(&p);
-    fall(&mut b, &r).ok()?;
-    // What passes through itself would go on doing so.
-    let through = crossings(&b.at, &b.tris, g.step);
-    if through > 0 && r.apart > 0. && untangle::untangle(&mut b, &r, through) > p.tris.len() / 200 || through > p.tris.len() / 200 && r.apart == 0. { return None }
+    let every = if way.is_empty() { 3 } else { 0 };
+    tracked(&mut b, &r, every, &mut way).ok()?;
+    way.push(b.at.clone());
+    if r.apart == 0. && crossings(&b.at, &b.tris, g.step) > p.tris.len() / 200 { return None }
     let tree = relay_mesh::bvh::Bvh::new(p.tris.iter().map(|t| t.map(|v| narrow(was[v as usize]))).collect());
     use rayon::prelude::*;
-    own.par_iter().with_min_len(256).map(|q| {
+    let of: Vec<([u32; 3], [f64; 3])> = own.par_iter().with_min_len(256).map(|q| {
         let (_, _, t) = tree.nearest(narrow(*q), 1.)?;
         let t = p.tris[t as usize];
-        let g = weights(*q, was[t[0] as usize], was[t[1] as usize], was[t[2] as usize]);
-        Some((0..3).fold([0.; 3], |s, k| add(s, mul(b.at[t[k] as usize], g[k]))))
-    }).collect()
+        Some((t, weights(*q, was[t[0] as usize], was[t[1] as usize], was[t[2] as usize])))
+    }).collect::<Option<_>>()?;
+    Some(way.iter().map(|at| of.iter().map(|(t, g)| (0..3).fold([0.; 3], |s, k| add(s, mul(at[t[k] as usize], g[k])))).collect()).collect())
 }
 
 /// A cloth of a quarter of the points, all of them points of `p` where they start.
@@ -472,7 +474,7 @@ fn land(f: &Fall, files: &Files, body: Option<&Figure>, all: &[Mesh], on: &[Mesh
     // A body is several skins, one in the other where the head comes out of the neck, and armour many thin
     // plates over each other, which cloth could get between: one skin round all of it.
     let between = if let Cut::Wear(w) = &f.cut { wear::legs_of(w, files)? } else { None };
-    let clear = |m: &Mesh| { let mut m = m.clone(); if let Some(b) = between { let of: Vec<bool> = m.tris().map(|t| !b.across(t.map(|v| m.positions[v as usize]))).collect(); if of.contains(&false) { m = m.select_faces(|t| of[t]) }  let mut at = m.positions.to_vec(); b.clear(&mut at); m.positions = at.into() } m };
+    let clear = |m: &Mesh| { let mut m = m.clone(); if let Some(b) = between { if let Some(w) = m.u32s("worn").filter(|w| w.iter().any(|w| *w > 0)) { m = b.slit(&m, w) } let of: Vec<bool> = m.tris().map(|t| !b.across(t.map(|v| m.positions[v as usize]))).collect(); if of.contains(&false) { m = m.select_faces(|t| of[t]) }  let mut at = m.positions.to_vec(); b.clear(&mut at); m.positions = at.into() } m };
     let on: Vec<Mesh> = on.iter().map(clear).collect();
     let mut on: Vec<Mesh> = f.on.iter().zip(&on).map(|(s, m)| armoured(s).map_or(Ok(m.clone()), |plates| wear::wrapped(m, if plates { POCKET } else { 0. }, within))).collect::<Result<_, _>>()?;
     let mut ends = Vec::new();
@@ -481,7 +483,7 @@ fn land(f: &Fall, files: &Files, body: Option<&Figure>, all: &[Mesh], on: &[Mesh
         if body.faces() == 0 {
             return Err("what it is worn on has no skin".into());
         }
-        on.push(wear::wrapped(&clear(&body), 0., None)?);
+        on.push(wear::parted(&clear(&body), between)?);
         ends = open;
     }
     let mut walls: Vec<Wall> = on.iter().enumerate().map(|(i, m)| match (all.get(i), f.on.get(i)) {
@@ -500,12 +502,36 @@ fn land(f: &Fall, files: &Files, body: Option<&Figure>, all: &[Mesh], on: &[Mesh
     if let Some((d, q)) = deep.filter(|d| d.0 < -0.03 && f.at.is_some()) {
         return Err(format!("the cloth starts {:.1} cm inside what it falls on, at ({:.3}, {:.3}, {:.3}): start it higher, or leave `at` out", -d * 100., q[0], q[1], q[2]));
     }
+    // What holds it lies on the body, not in it.
+    let onto = |p: &mut Pattern| if matches!(f.cut, Cut::Wear(_)) {
+        for v in &p.held { let q = &mut p.at[*v as usize]; for w in &walls { if let Some((d, _, n)) = w.look(*q, 0.03).filter(|l| l.0 < f.least) { *q = add(*q, mul(n, f.least - d)) } } }
+    };
+    onto(&mut p);
     let mut b = p.body(&f.fabric, f.step, 1.);
     let mut rules = rules(f, &walls);
-    if let Some(at) = coarse(f, files, &walls, &p) {
-        b.at.iter_mut().zip(&b.held).zip(at).filter(|((_, held), _)| !**held).for_each(|((p, _), q)| *p = q);
-        out_of(&mut b, &walls, f.floor, f.gap, f.least);
-        settle(&mut rules);
+    freed(&mut b, &rules);
+    let mut lies = coarse(f, files, &walls, &p);
+    // Cloth cut across its threads draws out as it hangs: a hem that comes lower than it was asked for is levelled, as a dressmaker
+    // does once the dress has hung.
+    if let (Cut::Wear(w), Some(at)) = (&f.cut, lies.as_ref().and_then(|l| l.last())) {
+        let mut low: Vec<f64> = p.lines.iter().filter(|l| l.0 == "hem").flat_map(|l| l.1.iter().map(|v| at[*v as usize][2])).collect();
+        low.sort_unstable_by(f64::total_cmp);
+        let ends = |leg: f64| { let mut w = w.clone(); w.leg = leg; w };
+        let rises = |leg: f64| wear::hem_of(&ends(leg), body);
+        if let (Some(low), Some(want), Some(more)) = (low.get(low.len() / 20), rises(w.leg), rises(w.leg - 0.05)) {
+            if want - low > 0.015 && more > want {
+                let up = ((want - low) / (more - want) * 0.05).min(w.leg * 0.3);
+                p = cut(&Fall { cut: Cut::Wear(ends(w.leg - up)), ..f.clone() }, files, body, &walls)?;
+                onto(&mut p);
+                b = p.body(&f.fabric, f.step, 1.);
+                freed(&mut b, &rules);
+                lies = coarse(f, files, &walls, &p);
+            }
+        }
+    }
+    if let Some(at) = lies {
+        let whole = taken(&mut b, at, &rules, &mut Vec::new());
+        if whole { settle(&mut rules) }
     }
     clock.at("falls as a coarser one");
     let fell = fall(&mut b, &rules)?;
@@ -514,38 +540,27 @@ fn land(f: &Fall, files: &Files, body: Option<&Figure>, all: &[Mesh], on: &[Mesh
     let mut long: Vec<f64> = b.ties.iter().filter(|t| t.k >= f.fabric.stretch * if p.woven { 0.8 } else { 0.4 }).map(|t| len(sub(b.at[t.v[0] as usize], b.at[t.v[1] as usize])) / t.rest - 1.).collect();
     long.sort_unstable_by(f64::total_cmp);
     let stretch = long.get(long.len() * 19 / 20).copied().unwrap_or(0.) * 100.;
-    // ---- a last touch: creases too narrow for its grid faired out, then clear of everything
+    // ---- a last touch: creases too narrow for its grid faired out, then clear of everything, and never through itself on the way
+    let mut own = (rules.apart > 0.).then(|| apart::Apart::new(b.at.len(), &b.tris, &b.seams, rules.apart, f.step));
     if p.air.is_some() || matches!(f.cut, Cut::Wear(_)) {
         let free: Vec<bool> = b.at.iter().map(|q| walls.iter().all(|w| w.look(*q, 0.03).is_none_or(|l| l.0 > f.gap * 2.)) && f.floor.is_none_or(|z| q[2] - z > f.gap * 2.)).collect();
+        let was = b.at.clone();
         b.at = even(&b, 0.35, &free);
         if let Some(s) = &p.slack { folded(&mut b, s, &p.arms, f.fabric.bend) }
-    } else {
-        let mut layers = (rules.apart > 0.).then(|| Layers::new(&b.at, &b.tris, rules.apart, f.step));
-        fair(&mut b.at, &p, &b.held, FAIR, layers.as_mut());
-        // What lies on a body is moved off it and what lies on that off that, by turns.
-        for _ in 0..4 {
-            out_of(&mut b, &walls, f.floor, f.gap - 0.0005, f.least - 0.0003);
-            if layers.as_mut().is_none_or(|l| l.part(&mut b.at, &b.tris, &b.held) == 0) { break }
-        }
-    }
-    out_of(&mut b, &walls, f.floor, f.gap - 0.0005, f.least - 0.0003);
-    // ---- through itself nowhere, whatever it fell from
-    if p.air.is_none() && f.layers {
-        for turn in 0..3 {
-            let through = crossings(&b.at, &b.tris, f.step);
-            if through == 0 { break }
-            let was = b.at.clone();
-            let left = untangle::untangle(&mut b, &rules, through);
-            if left < through / 4 && turn < 2 {
-                // Then it hangs a moment more, each layer on the side it is on now.
-                let mut r = self::rules(f, &walls);
-                (r.from, r.time) = (1., 1.4);
-                if fall(&mut b, &r).is_err() { b.at.clone_from(&was) }
-                let mut layers = Layers::new(&b.at, &b.tris, rules.apart, f.step);
-                fair(&mut b.at, &p, &b.held, FAIR / 2, Some(&mut layers));
-            }
-            out_of(&mut b, &walls, f.floor, f.gap - 0.0005, f.least - 0.0003);
-            if crossings(&b.at, &b.tris, f.step) >= through { b.at = was; break }
+        gone(&mut b.at, was, own.as_mut(), 40);
+    } else { fair(&mut b.at, &p, &b.held, FAIR, own.as_mut()) }
+    // What lies on a body is moved off it and what lies on that off that, by turns.
+    for _ in 0..4 {
+        let was = b.at.clone();
+        out_of(&mut b, &walls, f.floor, f.gap - 0.0005, f.least - 0.0003);
+        if b.at == was { break }
+        let to = b.at.clone();
+        gone(&mut b.at, was, own.as_mut(), 40);
+        if b.at == to { break }
+        // It is in the way of itself: that gives way too.
+        if let Some(own) = &mut own {
+            let light: Vec<f64> = b.held.iter().map(|h| if *h { 0. } else { 1. }).collect();
+            for _ in 0..6 { let was = b.at.clone(); own.start(&was); own.push(&was, &mut b.at, &light, 0.); own.stop(&was, &mut b.at); }
         }
     }
     clock.at("last touches");
@@ -553,7 +568,7 @@ fn land(f: &Fall, files: &Files, body: Option<&Figure>, all: &[Mesh], on: &[Mesh
     use rayon::prelude::*;
     let skin = |q: V| walls.iter().filter_map(|w| w.look(q, 0.1)).map(|l| l.0).chain(f.floor.map(|z| q[2] - z)).fold(f64::MAX, f64::min);
     let (inside, deep) = b.tris.par_iter().with_min_len(256).map(|t| LOOKED.iter().map(|g| spot(&x, t, g)).chain(t.iter().map(|v| x[*v as usize])).map(|q| (-skin(q), q)).fold((0., [0.; 3]), |a, b| if b.0 > a.0 { b } else { a })).reduce(|| (0., [0.; 3]), |a, b| if b.0 > a.0 { b } else { a });
-    let crossings = crossings(&x, &b.tris, f.step);
+    let crossings = apart::Apart::new(x.len(), &b.tris, &b.seams, 1e-3, f.step).through(&x).len();
     p.at = x;
     if matches!(&f.cut, Cut::Wear(w) if w.vee) { vee::vee(&mut p) }
     let r = |x: f64, k: f64| (x * k).round() / k;
@@ -577,6 +592,61 @@ fn land(f: &Fall, files: &Files, body: Option<&Figure>, all: &[Mesh], on: &[Mesh
     Ok(Fallen { pattern: p, said })
 }
 
+/// Takes a cloth that goes through itself apart, if it does: laid flat where it is folded over within a few threads, and drawn out
+/// of itself where that is not enough. Whether it is clear of itself then.
+fn freed(b: &mut Body, r: &Rules) -> bool {
+    if r.apart <= 0. { return true }
+    let own = apart::Apart::new(b.at.len(), &b.tris, &b.seams, r.apart, b.step);
+    let left = own.flat(&mut b.at, &b.held);
+    // Last of all what is held gives way too: it may be cut through itself where it is.
+    left == 0 || untangle::untangle(b, r, left) == 0 || own.flat(&mut b.at, &[]) == 0
+}
+
+/// Lays a cloth out as a coarser one fell: every point goes there from where it was cut, the way that one went, and none
+/// through the cloth. One that is caught on itself there is left as it was cut, and falls all the way. `way`: where it was in between.
+fn taken(b: &mut Body, mut to: Vec<Vec<V>>, r: &Rules, way: &mut Vec<Vec<V>>) -> bool {
+    let was = b.at.clone();
+    let on = |b: &mut Body, to: Vec<V>| b.at.iter_mut().zip(&b.held).zip(to).filter(|((_, held), _)| !**held).for_each(|((p, _), q)| *p = q);
+    let Some(last) = to.pop() else { return false };
+    if r.apart > 0. {
+        let mut own = apart::Apart::new(b.at.len(), &b.tris, &b.seams, r.apart, b.step);
+        for to in to { let from = b.at.clone(); on(b, to); gone(&mut b.at, from, Some(&mut own), 30); way.push(b.at.clone()) }
+    }
+    let from = b.at.clone();
+    on(b, last);
+    out_of(b, r.walls, r.floor, r.gap, r.least);
+    let Some(mut own) = (r.apart > 0.).then(|| apart::Apart::new(b.at.len(), &b.tris, &b.seams, r.apart, b.step)) else { return true };
+    gone(&mut b.at, from, Some(&mut own), 400);
+    // What was held up on the way is drawn after the rest by its threads, and the rest back to it.
+    let w: Vec<f64> = b.held.iter().zip(&b.mass).map(|(h, m)| if *h { 0. } else { 1. / m }).collect();
+    let long = |at: &[V]| b.ties.iter().map(|t| len(sub(at[t.v[0] as usize], at[t.v[1] as usize])) / t.rest.max(b.step * 0.4)).fold(0., f64::max);
+    for _ in 0..200 {
+        if long(&b.at) < 1.6 { return true }
+        let from = b.at.clone();
+        for t in &b.ties {
+            let [p, q] = t.v.map(|v| v as usize);
+            let (s, d) = (w[p] + w[q], sub(b.at[p], b.at[q]));
+            let l = len(d);
+            if s == 0. || l < t.rest * 1.2 { continue }
+            let by = mul(d, (t.rest * 1.2 - l) / (s * l));
+            b.at[p] = add(b.at[p], mul(by, w[p]));
+            b.at[q] = sub(b.at[q], mul(by, w[q]));
+        }
+        own.start(&from);
+        own.stop(&from, &mut b.at);
+    }
+    let whole = long(&b.at) < 3.;
+    if !whole { b.at = was }
+    whole
+}
+
+/// `at` as it was asked to be, gone to from where it `was` without a way through itself.
+fn gone(at: &mut Vec<V>, was: Vec<V>, own: Option<&mut apart::Apart>, times: usize) {
+    let Some(own) = own else { return };
+    let to = std::mem::replace(at, was);
+    own.go(at, &to, times);
+}
+
 /// Cloth already fine enough is not mended by more points, which only take longer.
 fn by_step(f: &Fall) -> String {
     if f.step > 0.006 { format!("step={} (how far its threads are apart; now {})", (f.step * 700.).round() / 1e3, f.step) } else { "lay it higher or with more room".into() }
@@ -588,7 +658,7 @@ const FAIR: usize = 8;
 /// A fold narrower than about four points of its grid is not one: it is the grid that shows, as a crumple or as teeth along a
 /// larger fold. Those go, and wider ones stay as deep as they are (Taubin's two steps, one in and one a little further out). Points are
 /// weighed by the flat cloth, so one that lies flat does not move at all, however uneven its grid, and none slides along it.
-fn fair(at: &mut [V], p: &Pattern, held: &[bool], times: usize, mut layers: Option<&mut Layers>) {
+fn fair(at: &mut Vec<V>, p: &Pattern, held: &[bool], times: usize, mut own: Option<&mut apart::Apart>) {
     use rayon::prelude::*;
     let n = at.len();
     let mut round: Vec<Vec<(u32, f64)>> = vec![Vec::new(); n];
@@ -636,7 +706,7 @@ fn fair(at: &mut [V], p: &Pattern, held: &[bool], times: usize, mut layers: Opti
             *q = add(from[i], mul(sub(mid, from[i]), by));
         });
         // Each layer is smoothed by itself: those that lie on each other go on doing so.
-        if let Some(l) = layers.as_mut().filter(|_| by < 0.) { l.part(at, &p.tris, held); }
+        if let Some(own) = own.as_mut() { let to = std::mem::replace(at, from.clone()); own.go(at, &to, 6) }
         from.copy_from_slice(at);
     }
 }

@@ -419,6 +419,17 @@ fn tried(sewn: &Sewn, mut w: Vec<Weights>, under: &Figure, f: &Figure, quick: bo
         on.dedup();
         on
     }).collect();
+    // How much longer than at rest each thread of it gets in the poses, at the most.
+    let threads: Vec<(u32, u32)> = near.iter().enumerate().flat_map(|(a, n)| n.iter().map(move |b| (a as u32, *b))).filter(|e| e.0 < e.1).collect();
+    let drawn = |w: &[Weights]| -> Vec<f32> {
+        let mut most = vec![0f32; threads.len()];
+        for p in &poses {
+            let at: Vec<V3> = pts.par_iter().zip(w).with_min_len(256).map(|(q, w)| placed(&p.by, w, *q)).collect();
+            most.par_iter_mut().zip(&threads).with_min_len(1024).for_each(|(m, (a, b))| *m = m.max(len(sub(at[*a as usize], at[*b as usize])) - len(sub(pts[*a as usize], pts[*b as usize]))));
+        }
+        most
+    };
+    let was = drawn(&w);
     // One trouser leg is not asked more than that: where it lies on the other it would take that one's bones, and be a web between them.
     let sleeved = !arms.is_empty();
     for turn in 0..if quick { 2 } else if sleeved { TURNS } else { 6 } {
@@ -460,8 +471,26 @@ fn tried(sewn: &Sewn, mut w: Vec<Weights>, under: &Figure, f: &Figure, quick: bo
         let keep: Vec<f32> = hot.iter().map(|h| own + 3. * (1. - h)).collect();
         w = held(&near, w, &keep, 20);
     }
+    // Two threads side by side may have found each its own way out, the one by the forearm and the other by the upper arm, and what is
+    // between them tears as the elbow bends. That is evened out, no farther round than it takes, though it lies nearer the skin for it.
+    let most = TORN * super::poke::size(f);
+    let round = |hot: &[bool]| -> Vec<bool> { (0..hot.len()).into_par_iter().with_min_len(1024).map(|v| hot[v] || near[v].iter().any(|i| hot[*i as usize])).collect() };
+    let mut hot = vec![false; pts.len()];
+    for turn in 0..16 {
+        let mut torn = vec![false; pts.len()];
+        for (((a, b), now), was) in threads.iter().zip(drawn(&w)).zip(&was) { if now > most.max(was * 1.1) { (torn[*a as usize], torn[*b as usize]) = (true, true) } }
+        if !torn.contains(&true) { break }
+        // Farther only where it still tears.
+        for _ in 0..2 + turn / 4 { torn = round(&torn) }
+        hot.iter_mut().zip(torn).for_each(|(h, t)| *h |= t);
+        let keep: Vec<f32> = hot.iter().map(|h| if *h { 0.1 } else { 1e4 }).collect();
+        w = held(&near, w, &keep, 4);
+    }
     w
 }
+
+/// A thread of a garment drawn out by more than this in a pose, metres on a grown body, is a tear.
+const TORN: f32 = 0.015;
 
 /// Less than this of a bone is what evening out left of it far from where it holds the cloth.
 const TRACE: f32 = 0.02;

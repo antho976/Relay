@@ -1014,8 +1014,8 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
                 // What has no sleeves covers no arm for good: beside its side now, it is seen as soon as it is lifted.
                 let armed = of.iter().flatten().filter(|v| arm(&skin[**v as usize])).count() * 50 > of.len() * 3;
                 let lifted = |v: &[u32], skin: &[super::Hang]| !armed && v.iter().any(|v| arm(&skin[*v as usize]));
-                cover::under(skin_n, &tree, &sewn.edges, &|t| (!lifted(f.mesh.face_verts(t), &f.skin)).then_some(1.)).into_iter().for_each(|t| covered[t] |= !kept(&f.mesh, t));
-                cover::under(worn_n, &tree, &sewn.edges, &|t| (part[t] < k && !on_top(part[t] as usize, k as usize) && !lifted(m.face_verts(t), &skin)).then(|| turned(t))).into_iter().for_each(|t| covered[at + t] |= !kept(&m, t));
+                cover::under(skin_n, &tree, &sewn.edges, &|_| cover::CAME, &|t| (!lifted(f.mesh.face_verts(t), &f.skin)).then_some(1.)).into_iter().for_each(|t| covered[t] |= !kept(&f.mesh, t));
+                cover::under(worn_n, &tree, &sewn.edges, &|t| if worn[part[t] as usize].is_none() && (part[t] as usize) < first { cover::CAME } else { 0. }, &|t| (part[t] < k && !on_top(part[t] as usize, k as usize) && !lifted(m.face_verts(t), &skin)).then(|| turned(t))).into_iter().for_each(|t| covered[at + t] |= !kept(&m, t));
                 // In an armpit two layers have no room and the inner one is squeezed out between sleeve and side: that is cloth nobody has seen come out of a coat.
                 let outer: Vec<[V3; 3]> = m.tris().enumerate().filter(|(t, _)| part[*t] == k && !sides[*t]).map(|(_, v)| v.map(|v| m.positions[v as usize])).collect();
                 cover::out(&m, &relay_mesh::bvh::Bvh::new(outer), &sewn.edges, &|t| part[t] < k && worn[part[t] as usize].is_some() && !on_top(part[t] as usize, k as usize) && !lifted(m.face_verts(t), &skin)).into_iter().for_each(|t| covered[at + t] |= !kept(&m, t));
@@ -1104,8 +1104,8 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
                 let own = own.next().flatten().filter(|s| own.all(|o| o == Some(*s)));
                 let other = |v: &[u32], skin: &[super::Hang]| own.is_some_and(|s| v.iter().any(|v| sides[skin[*v as usize][0].0 as usize] == Some(!s)));
                 let below = |p: usize| !(base..first).contains(&p) && fit(p).is_none() && (p < base || worn[p].is_some() && swings(p).is_none() && on_top(k, p));
-                let mut gone = cover::under(&skin_n, &tree, &made.rim, &|t| (!other(f.mesh.face_verts(t), &f.skin)).then_some(1.));
-                gone.extend(cover::under(&worn_n, &tree, &made.rim, &|t| (below(part[t] as usize) && !other(m.face_verts(t), &skin)).then(|| turned(t))).into_iter().map(|t| at + t));
+                let mut gone = cover::under(&skin_n, &tree, &made.rim, &|_| 0., &|t| (!other(f.mesh.face_verts(t), &f.skin)).then_some(1.));
+                gone.extend(cover::under(&worn_n, &tree, &made.rim, &|_| 0., &|t| (below(part[t] as usize) && !other(m.face_verts(t), &skin)).then(|| turned(t))).into_iter().map(|t| at + t));
                 gone
             }).collect();
             gone.into_iter().for_each(|t| covered[t] = true);

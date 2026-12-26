@@ -12,6 +12,10 @@ const RIM: f32 = 0.03;
 /// How far out of a garment what is worn under it is looked for.
 const OUT: f32 = 0.08;
 const BESIDE: f32 = 0.012;
+/// Skin that stands out of a garment by less than this, well in from its edges, came out of it as it fell: in an armpit, or where a body is of few faces.
+pub const CAME: f32 = 0.008;
+/// From so far in from its outer side, past its own thickness.
+const IN: f32 = 0.004;
 /// Under the edge of a plate that stands off the body one sees in further, the higher it stands: this many times as far.
 const SEEN: f32 = 1.8;
 /// Of 26 ways out of it so many may be free: down a wide sleeve, up a coat's skirt.
@@ -54,8 +58,8 @@ pub fn out(m: &Mesh, outer: &Bvh, edges: &[V3], of: &(dyn Fn(usize) -> bool + Sy
 
 /// The faces a garment covers for good: straight out from each of their points, and from those
 /// round them, there is cloth near, well in from its edges. `side` gives none for faces that
-/// are not under it, and which way out is from them: 1 the way they face, -1 behind the inner side of another garment.
-pub fn under(on: &Faced, cloth: &Bvh, edges: &[V3], side: &(dyn Fn(usize) -> Option<f32> + Sync)) -> Vec<usize> {
+/// are not under it, `came` how far one may have come out of it, and which way out is from them: 1 the way they face, -1 behind the inner side of another garment.
+pub fn under(on: &Faced, cloth: &Bvh, edges: &[V3], came: &(dyn Fn(usize) -> f32 + Sync), side: &(dyn Fn(usize) -> Option<f32> + Sync)) -> Vec<usize> {
     let m = on.m;
     let rim = Bvh::new(edges.iter().map(|p| [*p; 3]).collect());
     // From farther off than a tenth more than its own half width no cloth is all round a point: of the ways `closed` looks,
@@ -67,6 +71,17 @@ pub fn under(on: &Faced, cloth: &Bvh, edges: &[V3], side: &(dyn Fn(usize) -> Opt
         let s = on.round(v).iter().filter_map(|t| side(*t as usize)).reduce(f32::max)?;
         let n = on.normal[v];
         let out = mul(n, s);
+        let came = on.round(v).first().map_or(0., |t| came(*t as usize));
+        // What came out through its outer side by no more than `came` is asked from inside: it is under it as much as what lies round it. A skin
+        // thinned to few faces cuts the corner of an armpit by half of one, and the cloth fell on it as it was before.
+        let wide = || { let r = on.round(v); r.iter().map(|t| { let [a, b, c] = [0, 1, 2].map(|k| m.positions[m.face_verts(*t as usize)[k] as usize]); (len(sub(a, b)) + len(sub(b, c)) + len(sub(c, a))) / 3. }).sum::<f32>() / r.len().max(1) as f32 };
+        let back = if came > 0. { cloth.nearest(*p, came.max((wide() * 0.5).min(0.02))) } else { None }.and_then(|(_, q, t)| {
+            let [a, b, c] = cloth.triangles()[t as usize];
+            let up = relay_mesh::math::unit(cross(sub(b, a), sub(c, a)));
+            (dot(up, out) > 0. && dot(sub(*p, q), up) > 0.).then(|| sub(q, mul(up, IN)))
+        });
+        let from = back.unwrap_or(*p);
+        let p = &from;
         let straight = cloth.ray(sub(*p, mul(out, 0.001)), out, DEEP).is_some_and(|h| rim.nearest(*p, h.t * SEEN).is_none());
         // Down a collar that stands off the neck one sees the shoulder, with the shirt straight over it.
         let gone = rim.nearest(*p, RIM).is_none() && if straight { free(cloth, *p, out, 1.).nth(PEEK).is_none() } else { closed(cloth, *p, out, 1.) };
