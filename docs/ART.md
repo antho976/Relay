@@ -1586,6 +1586,8 @@ bones it is put on, moves by the picture's clock and is as it was after `loop` s
 - **What runs** (`spill.rs`): `asset.spill("Blood", at=(x, y, z), runs=5, wide=.025, long=1, pool=1)` lets something wet go on what the asset has so far: it
   fills the hollow it falls in to the brim, leaves where that is lowest, runs down the steepest way over edges and ledges, and stands in pools. `tex.like("blood")` is wet, dark and
   shining where it is deep and brown and dull at its edges; any material goes. `draws=[x, y, z]` on an orb draws a thread of it up from there.
+  Sculpted stone (`weather`) is made with fewer faces only at the end, after that was laid on it, and then covers thin runs: say `.fewer(tris=24000)` on it before it
+  is added, and what runs lies on the faces that are kept.
 - **Smoke, haze and motes go with the rest.** A thing that goes through smoke parts it, drags it along at its own speed and leaves an
   eddy; what smokes as it goes leaves its smoke behind it, in a still too (0.8 s before it are worked out). `shutter` draws out
   smoke and motes along their way; haze stands still, and only what the camera does blurs it.

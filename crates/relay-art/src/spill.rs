@@ -299,15 +299,15 @@ fn run(on: &On, from: V3, out: V3, wide: f32, long: f32, pools: f32, seed: u32, 
 
 /// What stands on a level place: round, but nowhere quite, and no further than the place goes.
 fn pool(on: &On, mid: V3, r: f32, seed: u32, skin: &mut Skin) {
-    const ROUND: usize = 40;
-    const RINGS: usize = 7;
+    // A drop is seen to be round with fewer.
+    let (around, deep) = if r > 0.03 { (40, 6) } else { (12, 3) };
     let u = |i: u32| hash(seed ^ hash(i + 991)) as f32 / u32::MAX as f32 * std::f32::consts::TAU;
     let high = (r * 0.05).clamp(0.0004, 0.0022);
     let tops = skin.put(add(mid, [0., 0., high]), 1.);
     let foot = skin.put(add(mid, [0., 0., -0.001]), 0.);
-    let mut rings = vec![Vec::with_capacity(ROUND); RINGS + 1];
-    for k in 0..ROUND {
-        let t = k as f32 / ROUND as f32 * std::f32::consts::TAU;
+    let mut rings = vec![Vec::with_capacity(around); deep + 1];
+    for k in 0..around {
+        let t = k as f32 / around as f32 * std::f32::consts::TAU;
         let (s, c) = t.sin_cos();
         let want = r * (1. + 0.20 * (2. * t + u(1)).sin() + 0.15 * (3. * t + u(2)).sin() + 0.09 * (5. * t + u(3)).sin() + 0.05 * (9. * t + u(4)).sin());
         // Up to where the ground is no more, or stands up.
@@ -315,14 +315,14 @@ fn pool(on: &On, mid: V3, r: f32, seed: u32, skin: &mut Skin) {
         let mut reach = 0.;
         for j in 1..=16 { let d = want * j as f32 / 16.; if ok(d).is_none() { break } reach = d }
         let reach = f32::max(reach, r * 0.02);
-        for (j, ring) in rings.iter_mut().take(RINGS).enumerate() {
-            let x = ((j + 1) as f32 / RINGS as f32).powf(0.7);
+        for (j, ring) in rings.iter_mut().take(deep).enumerate() {
+            let x = ((j + 1) as f32 / deep as f32).powf(0.7);
             let z = ok(reach * x).unwrap_or(mid[2]);
             // A skin that stands up at its edge as water does, and is dry there first.
             ring.push(skin.put([mid[0] + c * reach * x, mid[1] + s * reach * x, z + high * (1. - x.powi(6)).max(0.).sqrt() - 0.0001], if x > 0.999 { 0. } else { (1.25 * (1. - x.powi(4))).min(1.) }));
         }
         let z = ok(reach).unwrap_or(mid[2]);
-        rings[RINGS].push(skin.put([mid[0] + c * reach, mid[1] + s * reach, z - 0.001], 0.));
+        rings[deep].push(skin.put([mid[0] + c * reach, mid[1] + s * reach, z - 0.001], 0.));
     }
     let begins = skin.t.len();
     round(skin, tops, &rings, foot);
