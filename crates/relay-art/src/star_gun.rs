@@ -65,10 +65,10 @@ pub(crate) fn gun_of(v: Value) -> Option<Gun> {
 }
 
 /// How far ahead of the middle of a long gun's front the other hand has it, and how far it stays behind the muzzle, metres.
-const AHEAD: f64 = 0.060;
-const BEHIND: f64 = 0.065;
-/// And with a bipod under its front, whose legs the fingers keep out of.
-const CLEAR: f64 = 0.020;
+const AHEAD: f64 = 0.025;
+const BEHIND: f64 = 0.070;
+/// How far under its place on a short gun the other hand has the first one's, its own first finger under the guard.
+const LOWER: f64 = 0.018;
 
 /// How a hand has a gun: the first on a figure its grip and trigger, another what is ahead of that.
 pub(crate) fn held(g: &Gun, f: &FigureRecipe, h: &mut HoldRecipe) -> anyhow::Result<()> {
@@ -93,15 +93,17 @@ pub(crate) fn held(g: &Gun, f: &FigureRecipe, h: &mut HoldRecipe) -> anyhow::Res
     let handle = g.has("foregrip");
     let short = matches!(g.kind.as_str(), "pistol" | "revolver" | "flintlock");
     let room = at("grip_off").zip(at("muzzle")).map_or(AHEAD, |(g, m)| g[1] - m[1] - BEHIND);
-    let on = if handle || short { 0. } else if g.has("bipod") { CLEAR } else { AHEAD.min(room.max(0.)) };
-    h.at = h.at.or(at("grip_off").map(|[x, y, z]| [x, y - on, z]));
+    // What a hand has to stay on or clear of is right where the gun names its place.
+    let there = handle || short || g.has("bipod") || matches!(g.kind.as_str(), "shotgun" | "scifi");
+    let on = if there { 0. } else { AHEAD.min(room.max(0.)) };
+    h.at = h.at.or(at("grip_off").map(|[x, y, z]| if short { [x, y, z - LOWER] } else { [x, y - on, z] }));
     // The hand comes from behind and beside, so its fingers go round slantwise, and its palm looks a little back at the
     // elbow. On another hand's fingers it lies as that one does, its thumb ahead.
     let way = |deg: f64| deg.to_radians().sin_cos();
-    h.axis = h.axis.or(Some(if handle { [0., 0., 1.] } else if short { let (s, c) = way(8.); [0., -s, c] } else { let (s, c) = way(58.); [-side * s, -c, 0.] }));
+    h.axis = h.axis.or(Some(if handle { [0., 0., 1.] } else if short { let (s, c) = way(8.); [0., -s, c] } else { let (s, c) = way(40.); [-side * s, -c, 0.] }));
     // Both thumbs lie ahead on the side the second hand comes from, its own under the first's.
     if !handle { h.thumb = h.thumb.or(at("thumb_off").map(|[x, y, z]| [-x * side, y - on, z])) }
-    h.palm = h.palm.or(Some(if handle || short { [side, 0., 0.] } else { let (s, c) = way(25.); [-side * s, 0., c] }));
+    h.palm = h.palm.or(Some(if handle || short { [side, 0., 0.] } else { let (s, c) = way(36.); [-side * s, 0., c] }));
     Ok(())
 }
 

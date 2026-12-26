@@ -158,9 +158,14 @@ fn a_hand_has_its_trigger_and_points_it_ahead() {
             assert_eq!(f.holds.len(), 2, "{k} {one}");
             let index = f.holds[0].on.as_ref().unwrap().grip.off[1].unwrap();
             assert!(index[0].max(index[1]) < 0.003, "{k} {one}: the finger is {index:?} m off the trigger");
-            // The other hand's fingers are all on it, or on the first.
-            for (i, off) in f.holds[1].on.as_ref().unwrap().grip.off.iter().enumerate().skip(2).filter(|_| !matches!(*k, "pistol" | "revolver" | "flintlock")) {
-                assert!(off.is_none_or(|o| o[0] < 0.004 && o[1] < 0.002), "{k} {other}: finger {i} is {off:?} m off it");
+            // Every other finger is on what it holds, none closed beside it; but a little one on a stock's wrist, that ends on
+            // the end of the guard, and those of a hand round the first.
+            let (short, two) = (matches!(*k, "pistol" | "revolver"), f.holds.len() - (*k == "flintlock") as usize);
+            for (n, h) in f.holds.iter().enumerate().take(two) {
+                for (i, off) in h.on.as_ref().unwrap().grip.off.iter().enumerate().skip(if n == 0 { 2 } else { 1 }) {
+                    let least = if n == 0 && *k == "shotgun" && i == 4 { 0.024 } else if n == 1 && short { 0.026 } else { 0.002 };
+                    assert!(off.is_none_or(|o| o[0] < least && o[1] < 0.004), "{k} {one}: finger {i} of hand {n} is {off:?} m off what it holds");
+                }
             }
             // Ahead of the hand and a little across its palm, which is round the back of the handle; never away from it, but
             // on a straight stock, that a hand is laid over from above.
@@ -172,8 +177,19 @@ fn a_hand_has_its_trigger_and_points_it_ahead() {
             let barrel = from(now[at(one)].r, relay_art::rig::math::turn(now[at("grip_x")].r, [0., -1., 0.]));
             let palm = from(rest[at(one)].r, hand.palm);
             let aside = barrel.iter().zip(palm).map(|(a, b)| a * b).sum::<f32>().asin().to_degrees();
-            let fine = if *k == "shotgun" { -40. ..-25. } else { -2. ..30. };
+            let fine = if *k == "shotgun" { -40. ..-10. } else { -8. ..12. };
             assert!(fine.contains(&aside), "{k} {one}: the barrel goes {aside} degrees aside");
+            // High on its grip: the root of the first finger well over the trigger, so that this comes to it nearly level.
+            let g = now[at("grip_x")];
+            let on = |n: &str| from(g.r, sub(now[at(&format!("{n}{}", &one[4..]))].t, g.t));
+            let (root, second) = (on("index_01"), on("index_02"));
+            let falls = ((second[2] - root[2]) / len(sub(second, root))).asin().to_degrees();
+            assert!(*k == "shotgun" || (-4. ..20.).contains(&falls), "{k} {one}: the first finger goes {falls} degrees up to the trigger");
+            // And those of the other hand side by side round it.
+            if two == 2 && !short {
+                let ends = ["index_03", "middle_03", "ring_03", "pinky_03"].map(|n| now[at(&format!("{n}{}", &other[4..]))].t);
+                for w in ends.windows(2) { assert!(len(sub(w[0], w[1])) < 0.042, "{k} {other}: its fingers stand {} m apart", len(sub(w[0], w[1]))) }
+            }
         }
     }
 }

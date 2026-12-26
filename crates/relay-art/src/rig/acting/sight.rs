@@ -250,7 +250,7 @@ impl<'a> Aim<'a> {
 /// twenty as it closes on something, and never near where it would not go.
 fn strain([flex, dev, roll]: [f32; 3]) -> f32 {
     let over = |x: f32, lo: f32, hi: f32, by: f32| ((lo - x).max(x - hi).max(0.) / by).powi(2);
-    ((flex + 18.) / 25.).powi(2) + ((dev + 4.) / 13.).powi(2) + (roll / 70.).powi(2) + over(flex, -42., 25., 5.) + over(dev, -20., 12., 5.) + over(roll, -75., 65., 9.)
+    ((flex + 18.) / 25.).powi(2) + ((dev + 4.) / 13.).powi(2) + (roll / 70.).powi(2) + over(flex, -42., 25., 5.) + over(dev, -18., 12., 5.) + over(roll, -75., 65., 9.)
 }
 
 impl Doll<'_> {
