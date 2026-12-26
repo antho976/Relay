@@ -7,6 +7,7 @@
 use super::hand::{held_in, ready, Digits, Hand, Side, DIGITS, LEAST, MOST};
 use super::math::{axis, between, inv, norm, qmul, turn, Trs, Q, STILL};
 use crate::cloth::hit::Wall;
+use rayon::prelude::*;
 use relay_mesh::math::{add, cross, dot, len, lerp, mul, sub, unit, V3};
 use relay_mesh::bvh::Bvh;
 use relay_mesh::Mesh;
@@ -303,16 +304,16 @@ pub fn grip(h: &Hand, t: &Thing, ask: &Ask) -> Grip {
 /// How far a hand is tipped up behind a gun's handle: the forearm comes from below, and what the hand does not give the
 /// wrist has to; with a stock at the shoulder it folds and climbs, held out it comes nearly level. Much more would lay the
 /// handle slantwise in the hand, and the hand low on it.
-const TIPPED: [f32; 2] = [12., 14.];
+const TIPPED: [f32; 2] = [12., 16.];
 /// How far its fingers then go back down, at the knuckles, toward the little one.
 const DOWN: f32 = 10.;
 /// How slantwise a handle may lie across the palm for that.
-const SLANT: f32 = 60.;
+const SLANT: f32 = 71.;
 /// How far a hand may turn across the barrel for a handle to go into it, best first, and about a stock's wrist.
 const TURNED: [f32; 3] = [0., -5., 6.];
-const OVER: [f32; 3] = [-20., -25., -15.];
+const OVER: [f32; 3] = [-18., -23., -13.];
 /// How far a stock's wrist is rolled over in the hand: its palm under it, its thumb over it, and its elbow down.
-const ROLL: f32 = 18.;
+const ROLL: f32 = 21.;
 /// Where along the palm a handle lies, parts of its length, and a stock's wrist.
 const DEEP: [[f32; 3]; 2] = [[0.72, 0.64, 0.56], [0.80, 0.70, 0.60]];
 
@@ -384,31 +385,44 @@ impl Aimed {
         let palm = h.wall(&[Trs::HERE; 16], |s| s == 0);
         let laid = self.lean(s) > 60.;
         let mut found: Option<(f32, Held)> = None;
+        // The likeliest first, so that most of the others need not be tried.
+        let mut all: Vec<(f32, f32, f32, i32)> = Vec::new();
         for (n, turned) in (if laid { OVER } else { TURNED }).into_iter().enumerate() {
             for far in DEEP[laid as usize] {
-                for i in -6..5 {
-                    let least = n as f32 * 0.5 + (i + 6) as f32 * 0.35;
-                    if found.is_some_and(|f| least > f.0) { continue }
-                    let held = press(h, t, self.lie(h, s, (s.half[1] + s.half[2]) / 2., 0.003 * h.k * i as f32, turned, far), Kind::Pistol);
-                    let (held, deep) = self.clear(h, t, held, open);
-                    let least = least + (deep / h.k * 1e3 - 2.).max(0.) * 0.7;
-                    if found.is_some_and(|f| least > f.0) { continue }
-                    let mut d = *open;
-                    if !laid { slope(&mut d) }
-                    let seen = Seen { h, t, back: Trs::HERE.from(&held) };
-                    let short = wrap(&seen, 2, &mut d, &palm, &[]) + if laid { wrap(&seen, 3, &mut d, &palm, &[]) } else { 0. };
-                    let least = least + (short - 1.).max(0.) * 0.5;
-                    if found.is_some_and(|f| least > f.0) { continue }
-                    pull(&seen, held.point(self.at), turn(held.r, self.on), &mut d, None);
-                    let m = h.moves(&d);
-                    let Some((tip, _)) = h.tip(1, &m) else { return held };
-                    let off = len(sub(tip, held.point(self.at))) / h.k * 1e3;
-                    let from = h.digits[1].as_ref().map_or(tip, |f| f.at[0]);
-                    let climbs = dot(unit(sub(tip, from)), turn(held.r, self.up)).asin().to_degrees();
-                    let all = least + (off - 1.).max(0.) * 1.5 + (climbs.abs() - 4.).max(0.) * 0.15;
-                    if found.is_none_or(|f| all < f.0) { found = Some((all, held)) }
+                for i in if laid { -6..8 } else { -6..5 } {
+                    all.push((n as f32 * 0.5 + if laid { (i as f32 - 4.).abs() * 0.3 } else { (i + 6) as f32 * 0.35 }, turned, far, i));
                 }
             }
+        }
+        all.sort_by(|a, b| a.0.total_cmp(&b.0));
+        // Some at a time, each against the best of those before: the same one is found on any number of cores.
+        for some in all.chunks(8) {
+            if found.is_some_and(|f| some[0].0 > f.0) { break }
+            let over = |x: f32| found.is_some_and(|f| x > f.0);
+            let tried: Vec<Option<(f32, Held)>> = some.par_iter().map(|&(least, turned, far, i)| {
+                let held = press(h, t, self.lie(h, s, (s.half[1] + s.half[2]) / 2., 0.003 * h.k * i as f32, turned, far), Kind::Pistol);
+                let (held, deep) = self.clear(h, t, held, open);
+                let least = least + (deep / h.k * 1e3 - 2.).max(0.) * 0.7;
+                if over(least) { return None }
+                let mut d = *open;
+                if !laid { slope(&mut d) }
+                let seen = Seen { h, t, back: Trs::HERE.from(&held) };
+                let mut short = wrap(&seen, 2, HOLDS[0], &mut d, &palm, &[]);
+                if over(least + (short - 1.).max(0.) * 0.5) { return None }
+                if laid { short += wrap(&seen, 3, HOLDS[0], &mut d, &palm, &[]) }
+                let least = least + (short - 1.).max(0.) * 0.5;
+                if over(least) { return None }
+                pull(&seen, held.point(self.at), turn(held.r, self.on), &mut d, None);
+                // The skin between the two goes with either: what was round it may not be with the first where it now is.
+                let least = least + (wrap(&seen, 2, HOLDS[0], &mut d, &palm, &[]) - short - 1.).max(0.) * 0.5;
+                let m = h.moves(&d);
+                let Some((tip, _)) = h.tip(1, &m) else { return Some((least, held)) };
+                let off = len(sub(tip, held.point(self.at))) / h.k * 1e3;
+                let from = h.digits[1].as_ref().map_or(tip, |f| f.at[0]);
+                let climbs = dot(unit(sub(tip, from)), turn(held.r, self.up)).asin().to_degrees();
+                Some((least + (off - 1.).max(0.) * 1.5 + (climbs.abs() - 4.).max(0.) * 0.15 + if laid { (40. - d[1][2]).max(0.) * 0.5 } else { 0. }, held))
+            }).collect();
+            for one in tried.into_iter().flatten() { if found.is_none_or(|f| one.0 < f.0) { found = Some(one) } }
         }
         found.map_or(Trs::HERE, |f| f.1)
     }
@@ -437,10 +451,14 @@ impl Aimed {
     }
 }
 
+/// How far a finger is bent at its first two joints at least when it holds a handle, and what is held up from below: one that
+/// only lies against something is no hold.
+const HOLDS: [f32; 2] = [110., 80.];
+
 /// A finger round what a gun is held by: from its knuckle first or from its second joint, whichever lies on it with more of its
 /// length; one that straight out meets the guard or the magazine goes there bent. How far off it then still is, in millimetres
 /// of a middling hand: all of it, on the whole.
-fn wrap(seen: &Seen, i: usize, d: &mut Digits, palm: &Side, more: &[&Side]) -> f32 {
+fn wrap(seen: &Seen, i: usize, need: f32, d: &mut Digits, palm: &Side, more: &[&Side]) -> f32 {
     let h = seen.h;
     let Some(f) = &h.digits[i] else { return 0. };
     let few: Vec<Vec<usize>> = f.skin.iter().map(|s| s.iter().copied().step_by(s.len().div_ceil(40).max(1)).collect()).collect();
@@ -453,7 +471,7 @@ fn wrap(seen: &Seen, i: usize, d: &mut Digits, palm: &Side, more: &[&Side]) -> f
         let off: f32 = few.iter().zip([0.5f32, 1., 1.2]).map(|(s, w)| seen.least(s, &m, more).max(0.) * w).sum::<f32>() / h.k * 1e3 / 2.7;
         // Straight on is no hold, and all of it at one joint no finger.
         let round = o[i][0] + o[i][2];
-        let all = off + (80. - round).max(0.) * 0.25 + ((o[i][2] - 85.).max(0.) + (o[i][0] - 78.).max(0.)) * 0.05;
+        let all = off + (need - round).max(0.) * 0.25 + ((o[i][2] - 85.).max(0.) + (o[i][0] - 78.).max(0.)) * 0.05;
         if all < best.0 { best = (all, o) }
     }
     *d = best.1;
@@ -474,7 +492,7 @@ fn beside(seen: &Seen, i: usize, by: usize, d: &mut Digits, palm: &Side, more: &
     for step in 0..9 {
         let mut o = *d;
         o[i][1] = lo + (hi - lo) * step as f32 / 8.;
-        let off = wrap(seen, i, &mut o, palm, more);
+        let off = wrap(seen, i, HOLDS[1], &mut o, palm, more);
         let m = h.moves(&o);
         let far: f32 = (1..4).map(|k| {
             let p = m[i * 3 + k.min(3)].point(f.at[k]);
@@ -510,13 +528,13 @@ fn pull(seen: &Seen, at: V3, on: V3, d: &mut Digits, other: Option<&Side>) {
         out.extend(off.map(|o| o * 260. / k));
         // Its pad looks back at the front of the trigger, its end across it and not beside it.
         out.push((1. - dot(feels, mul(on, -1.))) * 2.6);
-        for (c, easy, want) in [(0, 60f32, 24f32), (1, 14., 0.), (2, 60., 52.), (3, 40., 28.)] {
+        for (c, easy, want) in [(0, 60f32, 24f32), (1, 14., 0.), (2, 60., 42.), (3, 40., 34.)] {
             out.push((x[c] - want) / easy * 0.2);
             out.push((LEAST[1][c] - x[c]).max(0.) * 0.6);
             out.push((x[c] - MOST[1][c]).max(0.) * 0.6);
         }
-        // The end joint goes with the one before it.
-        out.push((x[3] - 0.5 * x[2]) / 30. * 0.4);
+        // The end joint goes with the one before it, so that no one of them has all of the bend.
+        out.push((x[3] - 0.75 * x[2]) / 30.);
         out.push(x[4]);
     };
     let mut best = (f32::MAX, d[1]);
@@ -756,7 +774,11 @@ fn close(h: &Hand, t: &Thing, s: &Shape, kind: Kind, held: &Held, open: &Digits,
             continue;
         }
         let more: Vec<&Side> = other.iter().collect();
-        if ask.trigger.is_some() && kind == Kind::Pistol || ask.palm.is_some() && kind == Kind::Power { wrap(&seen, i, &mut d, &palm, &more); } else { bend(&seen, &[i], &mut d, kind, &palm, &more) }
+        if ask.trigger.is_some() && kind == Kind::Pistol || ask.palm.is_some() && kind == Kind::Power {
+            let off = wrap(&seen, i, HOLDS[ask.trigger.is_none() as usize], &mut d, &palm, &more);
+            // One that finds nothing there does not close to a fist by itself: it stays beside the one before it.
+            if off > 8. && i > 2 && ask.trigger.is_some() { (d[i][0], d[i][2], d[i][3]) = (d[i - 1][0], d[i - 1][2], d[i - 1][3]) }
+        } else { bend(&seen, &[i], &mut d, kind, &palm, &more) }
     }
     if let Some(a) = Aimed::of(t, s, kind, ask) {
         // One that has not got to its trigger from where it was tries again with the others closed, as when its hand was found.

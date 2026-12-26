@@ -64,8 +64,9 @@ pub(crate) fn gun_of(v: Value) -> Option<Gun> {
     k.parts.iter().find_map(|p| match crate::forge::of(&p.1)? { Thing::Gun(g) => Some((**g).clone()), _ => None })
 }
 
-/// How far ahead of the middle of a long gun's front the other hand has it, and how far it stays behind the muzzle, metres.
-const AHEAD: f64 = 0.025;
+/// How far ahead of where a long gun names it the other hand has its front, for its fingers to go round what is there and not
+/// over its end, and how far it stays behind the muzzle, metres.
+const AHEAD: [(&str, f64); 3] = [("smg", -0.006), ("rifle", -0.010), ("scifi", -0.012)];
 const BEHIND: f64 = 0.078;
 /// How far under its place on a short gun the other hand has the first one's, its own first finger under the guard.
 const LOWER: f64 = 0.018;
@@ -92,18 +93,20 @@ pub(crate) fn held(g: &Gun, f: &FigureRecipe, h: &mut HoldRecipe) -> anyhow::Res
     // further out it is, the less that wrist is bent back.
     let handle = g.has("foregrip");
     let short = matches!(g.kind.as_str(), "pistol" | "revolver" | "flintlock");
-    let room = at("grip_off").zip(at("muzzle")).map_or(AHEAD, |(g, m)| g[1] - m[1] - BEHIND);
+    let room = at("grip_off").zip(at("muzzle")).map_or(0., |(g, m)| (g[1] - m[1] - BEHIND).max(0.));
     // What a hand has to stay on or clear of is right where the gun names its place.
-    let there = handle || short || g.has("bipod") || matches!(g.kind.as_str(), "shotgun" | "scifi");
-    let on = if there { 0. } else { AHEAD.min(room.max(0.)) };
+    let kind = g.kind.as_str();
+    let on = if handle || short || g.has("bipod") { 0. } else { AHEAD.iter().find(|a| a.0 == kind).map_or(0., |a| a.1.min(room)) };
     h.at = h.at.or(at("grip_off").map(|[x, y, z]| if short { [x, y, z - LOWER] } else { [x, y - on, z] }));
     // The hand comes from behind and beside, so its fingers go round slantwise, and its palm looks a little back at the
     // elbow. On another hand's fingers it lies as that one does, its thumb ahead.
+    // Under what is flat below it lies flatter, or only an edge of that would be on the palm.
+    let flat = !g.has("bipod") && AHEAD.iter().any(|a| a.0 == kind);
     let way = |deg: f64| deg.to_radians().sin_cos();
-    h.axis = h.axis.or(Some(if handle { [0., 0., 1.] } else if short { let (s, c) = way(8.); [0., -s, c] } else { let (s, c) = way(40.); [-side * s, -c, 0.] }));
+    h.axis = h.axis.or(Some(if handle { [0., 0., 1.] } else if short { let (s, c) = way(8.); [0., -s, c] } else { let (s, c) = way(if flat { 32. } else { 40. }); [-side * s, -c, 0.] }));
     // Both thumbs lie ahead on the side the second hand comes from, its own under the first's.
     if !handle { h.thumb = h.thumb.or(at("thumb_off").map(|[x, y, z]| [-x * side, y - on, z])) }
-    h.palm = h.palm.or(Some(if handle || short { [side, 0., 0.] } else { let (s, c) = way(36.); [-side * s, 0., c] }));
+    h.palm = h.palm.or(Some(if handle || short { [side, 0., 0.] } else { let (s, c) = way(if flat { 28. } else { 36. }); [-side * s, 0., c] }));
     Ok(())
 }
 

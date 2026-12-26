@@ -487,22 +487,26 @@ along lines, with every corner of it laid out flat as it is drawn, so ornament a
   What is near the eye of one who aims gets half again the pixels, what lies inside another part half (`star_gun::looked_at`, `tex::uv::FINER`).
   Numbers and signs (`gun_mark.rs`) are letters told as a graver's strokes and traced to outlines, cut in last, on a named place of one material: made up by the seed.
 - **A hand on a gun** is `f.grip("hand_r", g)`: `Ask.trigger` gives `rig/grip.rs` a point to reach. The hand is
-  round the back of the handle with the barrel on ahead of it, and tipped up behind it by no more than 14 degrees (12 held out): more would lay the handle
+  round the back of the handle with the barrel on ahead of it, and tipped up behind it by no more than 16 degrees (12 held out): more would lay the handle
   slantwise in the hand, and the hand low on it. `Aimed::under` tries how far across, how deep in the palm and how high, and takes the best by the web's height,
-  room for the middle finger, the first finger level, and nothing of the gun in the root of the thumb. A straight stock's wrist lies slantwise along the palm,
-  rolled 18 degrees (`ROLL`) so that the thumb goes over it and the elbow comes down; its finger has the rear one of two triggers, clear of the bow with the rest.
-  The index finger is solved to the point by least squares (joints in their reach). The others are closed from five bent poses each and the one that lies on
+  the middle finger bent right round (`HOLDS`; closed again with the first on the trigger, whose skin moves its own), the first finger level, and nothing of the gun in the root of the thumb. A straight stock's wrist lies slantwise along the palm,
+  rolled 21 degrees (`ROLL`) so that the thumb goes over it and the elbow comes down; its finger has the rear one of two triggers, bent and not reaching, and a
+  little finger that finds no wood lies by the ring one.
+  The index finger is solved to the point by least squares (joints in their reach, the end one three quarters of the one before it). The others are closed from five bent poses each and the one that lies on
   the handle with most of its length is kept (`wrap`): from a straight one alone they stop at the first corner. The same words for the other hand take
-  what is ahead: it lies across a fore end from below, 40 degrees off square and rolled 36 to its thumb, the fore end in its palm and not on its finger ends,
-  each finger spread to lie beside the next (`beside`). It is 25 mm ahead of its middle, 78 or more behind the muzzle, and right where the gun names its place
-  on wood, a rest or by a bipod. Laid along the barrel its fingers stand apart like a claw. On a handle both hands share, it is 18 mm lower than the first, its
+  what is ahead: it lies across a fore end from below, 40 degrees off square and rolled 36 to its thumb, the fore end in its palm and not on its finger ends (32 and 28 under the
+  smg, rifle and scifi gun, flat below: rolled further only their edge would be on the palm),
+  each finger spread to lie beside the next (`beside`). `AHEAD` moves it back from the end
+  of what is short or open there; elsewhere it is right where the gun names its place. Laid along the barrel its fingers stand apart like a claw. On a handle both hands share, it is 18 mm lower than the first, its
   first finger under the guard, and `Ask.thumb` lays both thumbs along the near side. Nothing else a hand holds goes this way: without a trigger the grip is what it was, byte for byte.
   It is painted as it was made: `star_gun::own_space` says where each of its points was before a hand had it, and `tex/paint.rs` asks its fields there.
 - **Taking aim** (`rig/acting/sight.rs`): `stance("aim")` with a gun in a hand. The back, the shoulder and the neck go down hill from an easy stand until
   the `aim` point is at the eye on that side, the stock's end lies on the skin of the shoulder's hollow and the cheek is on it, not in it; one with no
   stock is held out on the same line. Then each arm goes to its hand, its elbow where `strain` is
   least: a wrist is held to be easy bent back some 18 degrees, and dear past 42 back, 18 to the little finger or 75 of roll; an elbow in the chest is dear too.
-  `tests/guns.rs` measures both wrists of four who shoot, from their bones: 56 back and 30 sideways is the most it lets by. Where a wrist cannot be had
+  A hand on a handle may lean 31 to the little finger: its elbow then hangs under it, and it bends back half as far as with the elbow out at the side.
+  `tests/guns.rs` measures both wrists of four who shoot, from their bones: 40 back on a trigger, 56 on a straight stock or in
+  front, and 38 sideways is the most it lets by, with the gun at game detail: on a coarser one the fingers may lie otherwise. Where a wrist cannot be had
   easy, the hand lies wrong on the gun: change that in `grip.rs`, not the limits. About 0.05 s a stance.
 - **Said when it is left out** (`loose.rs`): `unfastened` is a sheet of metal that lies on something larger with no nail, rivet, screw or small part near.
 - **Where it wears.** What a hand holds, a chape that drags and the lip of a hasp say so in a point layer (`mark:use`), which the ready materials wear

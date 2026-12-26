@@ -228,7 +228,7 @@ impl<'a> Aim<'a> {
             for i in 0..=88 {
                 let elbow = -60. + 2. * i as f32;
                 let Some(w) = d.held_so(k, [az, el, far, elbow], q) else { return };
-                let c = strain(w) + ((d.elbow_out(k, az, el, elbow) - told_) / 40.).powi(2) + (give / 16.).powi(2);
+                let c = strain(w, k == self.k || !long) + ((d.elbow_out(k, az, el, elbow) - told_) / 40.).powi(2) + (give / 16.).powi(2);
                 if c >= best { continue }
                 let c = c + d.crowded(k, g[a[0]].t, [az, el, far, elbow], &trunk);
                 if c >= best { continue }
@@ -237,7 +237,7 @@ impl<'a> Aim<'a> {
             }
             }
         };
-        put(k, wrist, q, 14., &[], &mut s);
+        put(k, wrist, q, 0., &[], &mut s);
         // The other hand where it is on it.
         if let Some(h) = d.f.holds.iter().find(|h| h.hand.side != k && h.on.as_ref().is_some_and(|o| o.follows)) {
             if let Some(on) = &h.on {
@@ -245,7 +245,7 @@ impl<'a> Aim<'a> {
                 let to = grip::hand_at(&h.hand, &on.grip.held, &now);
                 // What of it is clear of the hand itself, like a magazine.
                 let near: Vec<V3> = if long { self.of_it.iter().map(|p| now.point(*p)).filter(|p| len(sub(*p, to.t)) > 0.12 * d.size).collect() } else { vec![] };
-                put(1 - k, to.t, norm(qmul(to.r, inv(h.hand.rest.r))), if long { -25. } else { 10. }, &near, &mut s);
+                put(1 - k, to.t, norm(qmul(to.r, inv(h.hand.rest.r))), if long { -25. } else { 0. }, &near, &mut s);
             }
         }
         s
@@ -253,10 +253,12 @@ impl<'a> Aim<'a> {
 }
 
 /// How little a wrist likes to be bent to the palm, leant to the thumb and turned palm down so, all in degrees: bent back some
-/// twenty as it closes on something, and never near where it would not go.
-fn strain([flex, dev, roll]: [f32; 3]) -> f32 {
+/// twenty as it closes on something, and never near where it would not go. One that holds a handle leans to the little finger
+/// before it bends back: its elbow then hangs under it, near the body, and is not out at the side.
+fn strain([flex, dev, roll]: [f32; 3], handle: bool) -> f32 {
     let over = |x: f32, lo: f32, hi: f32, by: f32| ((lo - x).max(x - hi).max(0.) / by).powi(2);
-    ((flex + 18.) / 25.).powi(2) + ((dev + 4.) / 13.).powi(2) + (roll / 70.).powi(2) + over(flex, -42., 25., 5.) + over(dev, -18., 12., 5.) + over(roll, -75., 65., 9.)
+    let (bends, leans, least) = if handle { (16., 20., -31.) } else { (25., 13., -18.) };
+    ((flex + 18.) / bends).powi(2) + ((dev + 4.) / leans).powi(2) + (roll / 70.).powi(2) + over(flex, -42., 25., 5.) + over(dev, least, 12., 5.) + over(roll, -75., 65., 9.)
 }
 
 impl Doll<'_> {

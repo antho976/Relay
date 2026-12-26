@@ -8,7 +8,7 @@ use super::{Clip, Figure, Morph};
 use rayon::prelude::*;
 use relay_mesh::bvh::Bvh;
 use relay_mesh::math::{add, cross, dot, len, mul, sub, unit, V3};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 /// Most shapes a figure is given for this.
 const MOST: usize = 12;
@@ -22,8 +22,8 @@ const LEFT: f32 = 0.0025;
 /// What the shapes are named, a number after it.
 pub const NAME: &str = "fold_";
 
-/// The pushes of one frame, in the space of the figure at rest.
-type Push = HashMap<u32, V3>;
+/// The pushes of one frame, in the space of the figure at rest; in order, so that adding them up is always the same.
+type Push = BTreeMap<u32, V3>;
 
 /// The shapes, of the figure and of each sparser version, and how much of each every frame of every clip has.
 #[derive(Default)]
@@ -86,7 +86,7 @@ fn shaped(f: &Figure, lods: &[Figure]) -> Mended {
         // The worst frame's push, and those of the frames by it, as one: each point as far as any wants it.
         let (c, i) = all[at];
         let near = (f.clips[c].fps * 0.12) as usize;
-        let mut shape: Push = HashMap::new();
+        let mut shape = Push::new();
         for (p, (d, j)) in left.iter().zip(&all) {
             if *d != c || j.abs_diff(i) > near { continue }
             for (v, x) in p {
@@ -148,7 +148,7 @@ fn needed(f: &Figure, c: &Clip, i: usize, cloth: &[Outer], own: &[Vec<u32>], k: 
     let mut at = f.posed(pose, &[]);
     let rest = &f.mesh.positions;
     let tris: Vec<[u32; 3]> = f.mesh.tris().collect();
-    let mut out: HashMap<u32, V3> = HashMap::new();
+    let mut out = Push::new();
     let wide = WIDE * k;
     // The inner clothes first: what is over them then clears them where they went.
     for o in cloth {
