@@ -213,22 +213,35 @@ fn sheet(sewn: &Sewn, under: &Figure, f: &Figure, limbs: bool) -> Vec<Weights> {
     let pts: Vec<V3> = sewn.points.iter().map(|p| p.0).collect();
     let normal = super::smooth_normals(&Mesh::from_triangles(pts.clone(), &sewn.tris));
     let (all, trunk) = (Bvh::of(&under.mesh), Bvh::of(&rest.mesh));
+    let near = round(&sewn.tris, pts.len());
+    // A hand's width down from the armhole a sleeve lies on its arm alone, and the side on the trunk: where the two hang against each
+    // other each would take some of what the other is on, and be drawn out from arm to side as the arm goes up.
+    let apart = APART * super::poke::size(f);
+    let hung: Vec<bool> = if limbs && sewn.points.iter().any(|p| p.1) && sewn.points.iter().any(|p| !p.1) {
+        along(sewn, &near, (0..pts.len()).map(|v| near[v].iter().any(|i| sewn.points[*i as usize].1 != sewn.points[v].1)).collect(), apart).into_iter().map(|d| d >= apart).collect()
+    } else { vec![false; pts.len()] };
+    let limb = hung.iter().zip(&sewn.points).any(|(h, p)| *h && p.1).then(|| under.with_faces(|t| under.mesh.face_verts(t).iter().map(|v| of_arm(*v)).sum::<f32>() > 1.5)).filter(|l| l.mesh.faces() > 0);
     // Straight in from the cloth is what it lies on: the shirt's sleeve under a jacket's side at the
-    // armpit, but not a hand that hangs outside a coat. Where nothing is, the nearest there is.
-    let on: Vec<(V3, bool, f32)> = pts.par_iter().zip(&normal).zip(&sewn.points).with_min_len(256).map(|((p, n), s)| {
-        if let Some(h) = all.ray(add(*p, mul(*n, 0.002)), mul(*n, -1.), FAR) {
+    // armpit, but not a hand that hangs outside a coat. Where nothing is, the nearest there is; and where a fold looks down along
+    // the leg, what is in from it is a knee far below, and what it lies on is beside it.
+    let on: Vec<(V3, bool, f32)> = pts.par_iter().zip(&normal).zip(&sewn.points).zip(&hung).with_min_len(256).map(|(((p, n), s), hung)| {
+        if let Some(h) = if *hung && !s.1 { &trunk } else { &all }.ray(add(*p, mul(*n, 0.002)), mul(*n, -1.), FAR).filter(|h| all.nearest(*p, (h.t - 0.012) / 2.5).is_none()) {
             // An arm that hangs a hand's width off a coat's side is not what that side lies on.
-            return (add(*p, mul(*n, 0.002 - h.t)), s.1 || h.t < NEAR * 2., h.t);
+            return (add(*p, mul(*n, 0.002 - h.t)), s.1 || !hung && h.t < NEAR * 2., h.t);
         }
         let d = if s.1 { &all } else { &trunk }.nearest(*p, FAR * 2.).map_or(FAR * 2., |n| n.0);
         (*p, s.1, d)
     }).collect();
     let at: Vec<V3> = on.iter().map(|o| o.0).collect();
-    let (arms, body) = (super::grow::copied(&at, under, &to), super::grow::copied(&at, rest, &to));
+    let (mut arms, body) = (super::grow::copied(&at, under, &to), super::grow::copied(&at, rest, &to));
+    if let Some(limb) = &limb {
+        let far: Vec<usize> = (0..pts.len()).filter(|v| hung[*v] && sewn.points[*v].1).collect();
+        let got = super::grow::copied(&far.iter().map(|v| at[*v]).collect::<Vec<_>>(), limb, &to);
+        far.into_iter().zip(got).for_each(|(v, w)| arms[v] = w);
+    }
     let own: Vec<Weights> = arms.into_iter().zip(body).zip(&on).map(|((a, b), o)| if o.1 { a } else { b }).collect();
     // How far each point keeps to what is under it.
     // Round an armhole and a fork less: there the cloth passes from the arm to the side, and from leg to leg, over a hand's width, not from one thread to the next.
-    let near = round(&sewn.tris, pts.len());
     let fork = !sewn.points.iter().any(|p| p.1);
     let wide = if fork { HOLE[2] } else { HOLE[0] };
     let hole = if limbs { from_hole(sewn, &near, &own, wide) } else { vec![f32::MAX; pts.len()] };
@@ -280,6 +293,8 @@ fn sheet(sewn: &Sewn, under: &Figure, f: &Figure, limbs: bool) -> Vec<Weights> {
 /// As far along the cloth from an armhole, on the side of the body and on the arm, its points go less by what they lie on, and
 /// from a fork. A sleeve that stays behind has the arm come through it; the side has room to give.
 const HOLE: [f32; 3] = [0.12, 0.05, 0.13];
+/// So far from its armhole along the cloth a sleeve has nothing of the side in it, nor the side of the sleeve.
+const APART: f32 = 0.14;
 /// And so far down its own leg the cloth at a fork goes by the other as well.
 const FORK: f32 = 0.26;
 
@@ -387,6 +402,16 @@ fn tried(sewn: &Sewn, mut w: Vec<Weights>, under: &Figure, f: &Figure, quick: bo
     let gap: Vec<f32> = pts.par_iter().map(|p| rest.off(*p, 0.05).map_or(CLEAR, |o| o.0.clamp(0.0005, CLEAR))).collect();
     let mut hot = vec![0f32; pts.len()];
     let back = back(f);
+    // What it takes is of the bones that hold this bit of it to start with, and not by a trace: turn by turn a knee's would come up into the
+    // fork, from a thousandth to a half.
+    // A sleeve has no fork, and what is rolled up to the elbow needs the little it has of the forearm.
+    let trace = if arms.is_empty() { TRACE } else { 0. };
+    let on: Vec<Vec<u16>> = (0..pts.len()).into_par_iter().with_min_len(256).map(|v| {
+        let mut on: Vec<u16> = std::iter::once(&(v as u32)).chain(&near[v]).flat_map(|i| std::iter::once(i).chain(&near[*i as usize])).flat_map(|i| &w[*i as usize]).filter(|x| x.1 > trace).map(|x| x.0).collect();
+        on.sort_unstable();
+        on.dedup();
+        on
+    }).collect();
     // One trouser leg is not asked more than that: where it lies on the other it would take that one's bones, and be a web between them.
     let sleeved = !arms.is_empty();
     for turn in 0..if quick { 2 } else if sleeved { TURNS } else { 6 } {
@@ -403,12 +428,8 @@ fn tried(sewn: &Sewn, mut w: Vec<Weights>, under: &Figure, f: &Figure, quick: bo
             }).collect();
             if !goals.iter().any(|g| g.1) { return None }
             // Its own bones and those of the cloth round it.
-            let mut from = w[v].clone();
-            for i in near[v].iter().chain(near[v].iter().flat_map(|i| &near[*i as usize])) {
-                for x in &w[*i as usize] {
-                    if from.iter().all(|y| y.0 != x.0) { from.push((x.0, x.1 * 1e-3)) }
-                }
-            }
+            let mut from: Weights = w[v].iter().filter(|x| on[v].contains(&x.0)).copied().collect();
+            for b in &on[v] { if from.iter().all(|y| y.0 != *b) { from.push((*b, 1e-4)) } }
             let from = most(from, super::fit::MOST);
             let mut wish = super::fit::Wish::new(from.len());
             for (p, (goal, moved)) in poses.iter().zip(&goals) {
@@ -433,6 +454,9 @@ fn tried(sewn: &Sewn, mut w: Vec<Weights>, under: &Figure, f: &Figure, quick: bo
     }
     w
 }
+
+/// Less than this of a bone is what evening out left of it far from where it holds the cloth.
+const TRACE: f32 = 0.02;
 
 /// Two layers of cloth keep this far apart in every pose, unless they lay closer.
 const CLEAR: f32 = 0.004;

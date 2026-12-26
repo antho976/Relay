@@ -19,6 +19,10 @@ const GLIMPSE: f32 = 1.5e-4;
 /// Further in than this from every end of what covers it a face is never to be seen, whatever the pictures say: it came through,
 /// or the cloth over it was pushed aside. Not under what swings, which goes up.
 const BURIED: f32 = 0.10;
+/// Under a coat that swings, trousers show in one piece from where the coat ends. Less of it than this, square metres, with cloth all
+/// round it did not show: it is a hip that came out through the skirt for a moment.
+const SPOT: f32 = 0.0045;
+const ASIDE: f32 = 0.07;
 /// So far round what would be a scrap in the cloth nothing goes.
 const STAYS: f32 = 0.08;
 /// What swings is held this far over the hips' joints, and hangs free below.
@@ -49,6 +53,37 @@ pub fn never(f: &Figure, clips: &[Clip]) -> Vec<usize> {
         [right, cross(right, way), way]
     }).collect();
     let tris: Vec<[u32; 3]> = f.mesh.tris().collect();
+    let beside = w.beside();
+    let area: Vec<f32> = (0..n).into_par_iter().with_min_len(1024).map(|t| f.mesh.face_area(t)).collect();
+    // By the edge of a coat its skirt need go aside but a little, and one sees there.
+    let edge: Vec<Option<Bvh>> = (0..=worn.iter().max().map_or(0, |w| w / 2)).into_par_iter().map(|g| {
+        if g == 0 || !person || !w.swings(g) { return None }
+        let own: Vec<[u32; 3]> = (0..n).filter(|t| worn[*t] == g * 2).map(|t| tris[t]).collect();
+        let at = &f.mesh.positions;
+        let ends: Vec<[V3; 3]> = super::look::ends(at, &own, k).into_iter().map(|[a, b]| [a, b, b].map(|v| at[v as usize])).collect();
+        Some(Bvh::new(ends))
+    }).collect();
+    let under: Vec<bool> = (0..n).into_par_iter().with_min_len(256).map(|t| person && worn[t] > 0 && w.covered(t) && !inner(t) && edge.get(w.over(t) as usize).and_then(Option::as_ref).is_some_and(|e| {
+        let [a, b, c] = tris[t].map(|v| f.mesh.positions[v as usize]);
+        e.nearest(mul(add(add(a, b), c), 1. / 3.), ASIDE * k).is_none()
+    })).collect();
+    // What of `shown` is but spots goes over to what came through.
+    let spots = |came: &mut [f32], shown: &mut [f32]| {
+        let mut had = vec![false; n];
+        for t in 0..n {
+            if had[t] || shown[t] <= 0. || !under[t] { continue }
+            had[t] = true;
+            let (mut piece, mut i, mut open, mut much) = (vec![t], 0, false, 0f32);
+            while i < piece.len() {
+                much += area[piece[i]];
+                for b in beside[piece[i]].iter().map(|b| *b as usize).filter(|b| *b < n && shown[*b] > 0. && worn[*b] == worn[t]) {
+                    if !under[b] { open = true } else if !std::mem::replace(&mut had[b], true) { piece.push(b) }
+                }
+                i += 1;
+            }
+            if !open && much < SPOT * k * k { for t in piece { came[t] += shown[t]; shown[t] = 0. } }
+        }
+    };
     let seen = |(c, i): &(Option<usize>, usize)| -> (Vec<f32>, Vec<f32>) {
         let at = match c { Some(c) => f.posed(&clips[*c].frames[*i], clips[*c].morphs.get(*i).map_or(&[], |m| m)), None => f.posed(&bends[*i], &[]) };
         let (mut came, mut shown) = (vec![0f32; n], vec![0f32; n]);
@@ -60,9 +95,14 @@ pub fn never(f: &Figure, clips: &[Clip]) -> Vec<usize> {
             // Of an inner side only what one looks at from within: its back is seen where it came through its own cloth.
             got.shown.iter().filter(|(t, _)| !inner(*t as usize) || faces(*t as usize)).for_each(|(t, a)| shown[*t as usize] += a);
         }
+        spots(&mut came, &mut shown);
+        // Each look from below by itself: up a skirt one sees most of a leg, and what came out of it is no part of that.
         for s in &low {
             let faces = |t: usize| { let [a, b, c] = tris[t].map(|v| at[v as usize]); dot(cross(sub(b, a), sub(c, a)), s[2]) < 0. };
-            w.from(&at, s).shown.iter().filter(|(t, _)| (inner(*t as usize) || w.swings(w.over(*t as usize))) && faces(*t as usize)).for_each(|(t, a)| shown[*t as usize] += a);
+            let mut own = vec![0f32; n];
+            w.from(&at, s).shown.iter().filter(|(t, _)| (inner(*t as usize) || w.swings(w.over(*t as usize))) && faces(*t as usize)).for_each(|(t, a)| own[*t as usize] += a);
+            spots(&mut came, &mut own);
+            shown.iter_mut().zip(own).for_each(|(o, a)| *o += a);
         }
         (came, shown)
     };
@@ -75,7 +115,6 @@ pub fn never(f: &Figure, clips: &[Clip]) -> Vec<usize> {
     let came: Vec<bool> = all.0.iter().map(|a| *a > 0.).collect();
     let shown: Vec<bool> = all.0.iter().zip(&all.1).map(|(came, shown)| *shown > came * 0.25 && (*came == 0. || *shown > GLIMPSE * k * k)).collect();
     // With those round them: between two of the poses that were looked at a little more comes through.
-    let beside = w.beside();
     let mut all = came;
     for _ in 0..2 {
         let was = all.clone();

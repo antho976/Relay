@@ -644,13 +644,20 @@ pub(crate) fn noise(p: [f64; 3], seed: u64) -> f64 {
 /// are points there were, so what hangs on them stays true.
 pub fn fewer(m: &Mesh, tris: usize, error: f32) -> Made {
     // A count is what was asked: seams may go to reach it.
-    thinned(m, tris, error, error <= 0.)
+    thinned(m, tris, error, error <= 0., &[])
 }
 
 /// The same by a count, its seams kept: no triangle of a cloth has a corner on another of its pieces.
 pub fn fewer_sewn(m: &Mesh, tris: usize) -> Made {
-    thinned(m, tris, 0., false)
+    thinned(m, tris, 0., false, &[])
 }
+
+/// How many poses count at most: it takes 32 numbers a point.
+pub const MOST_POSES: usize = 10;
+
+/// The same of what moves, by where its points are in some of its poses too: what lies flat as it stands and folds as it runs keeps
+/// the triangles it folds with. `loose`: its seams may go to reach the count.
+pub fn fewer_posed(m: &Mesh, tris: usize, poses: &[Vec<V3>], loose: bool) -> Made { thinned(m, tris, 0., loose, poses) }
 
 /// A sheet that lies flat by its `uv`, thinned as it lies there by how far that moves and tilts it in the room: none of its
 /// triangles is turned over on the flat, as one across a tight fold would be. Where it is sewn it keeps every point.
@@ -731,7 +738,7 @@ fn own_points(t: &Mesh) -> (Vec<u32>, Vec<u32>) {
     (from, index)
 }
 
-fn thinned(m: &Mesh, tris: usize, error: f32, loose: bool) -> Made {
+fn thinned(m: &Mesh, tris: usize, error: f32, loose: bool, poses: &[Vec<V3>]) -> Made {
     let t = m.triangulate();
     let (from, index) = own_points(&t);
     let at: Vec<V3> = from.iter().map(|c| t.positions[t.corner_verts[*c as usize] as usize]).collect();
@@ -751,13 +758,55 @@ fn thinned(m: &Mesh, tris: usize, error: f32, loose: bool) -> Made {
         from.iter().map(|c| if has.get(&spot(*c)).is_some_and(|x| x.1) { meshopt::SimplifyVertex::Protect } else { meshopt::SimplifyVertex::empty() }).collect()
     };
     // Never more than there are: meshopt asserts on it (debug builds of its C stop the process).
-    let kept = meshopt::simplify_with_locks_decoder(&index, &at, &keep, (tris * 3).min(index.len()), if error > 0. { error } else { f32::MAX }, opts, None);
+    let (most, off) = ((tris * 3).min(index.len()), if error > 0. { error } else { f32::MAX });
+    let kept = if poses.is_empty() { meshopt::simplify_with_locks_decoder(&index, &at, &keep, most, off, opts, None) } else {
+        // All of them together count as much as how it stands. What is not a place counts in shares of how large the whole is.
+        let poses = &poses[..poses.len().min(MOST_POSES)];
+        let large = (0..3).map(|k| { let l = at.iter().map(|p| p[k]); l.clone().fold(f32::MIN, f32::max) - l.fold(f32::MAX, f32::min) }).fold(1e-6, f32::max);
+        let there: Vec<f32> = from.iter().flat_map(|c| { let v = t.corner_verts[*c as usize] as usize; poses.iter().flat_map(move |p| p[v]) }).collect();
+        let much = vec![(1. / poses.len() as f32).sqrt() / large; poses.len() * 3];
+        meshopt::simplify_with_attributes_and_locks_decoder(&index, &at, &there, &much, much.len() * std::mem::size_of::<f32>(), &keep, most, off, opts, None)
+    };
     if kept.is_empty() {
         return Err("nothing is left after taking triangles away".into());
     }
+    let kept = if poses.is_empty() { kept } else { unsplintered(kept, &at) };
     let mut o = pick(&t, &from, &kept);
     if loose { on_one_piece(&t, &from, &index, &kept, &mut o) }
     Ok(o)
+}
+
+/// Three points nearly on one line lie flat as it stands, and as it folds the middle one goes off the line: a splinter two millimetres wide
+/// is drawn out to thirty, its picture with it. Such a one and the triangle on its long side are parted the other way, from the middle one.
+fn unsplintered(mut kept: Vec<u32>, at: &[V3]) -> Vec<u32> {
+    /// How wide for its longest side one is that is no splinter.
+    const THIN: f32 = 0.14;
+    let p = |i: u32| at[i as usize];
+    let way = |t: [u32; 3]| cross(sub(p(t[1]), p(t[0])), sub(p(t[2]), p(t[0])));
+    let wide = |t: [u32; 3]| { let long = (0..3).map(|k| len(sub(p(t[(k + 1) % 3]), p(t[k])))).fold(1e-9, f32::max); len(way(t)) / (long * long) };
+    for _ in 0..4 {
+        let tris = kept.as_chunks_mut::<3>().0;
+        // Which triangle has each side, the way it goes round it.
+        let on: HashMap<[u32; 2], u32> = tris.iter().enumerate().flat_map(|(i, t)| (0..3).map(|k| ([t[k], t[(k + 1) % 3]], i as u32)).collect::<Vec<_>>()).collect();
+        let mut done = vec![false; tris.len()];
+        let mut any = false;
+        for i in 0..tris.len() {
+            let t = tris[i];
+            if done[i] || wide(t) >= THIN { continue }
+            let k = (0..3).max_by(|a, b| len(sub(p(t[(a + 1) % 3]), p(t[*a]))).total_cmp(&len(sub(p(t[(b + 1) % 3]), p(t[*b]))))).unwrap_or(0);
+            let (a, b, m) = (t[k], t[(k + 1) % 3], t[(k + 2) % 3]);
+            let Some(j) = on.get(&[b, a]).map(|j| *j as usize).filter(|j| *j != i && !done[*j]) else { continue };
+            let u = tris[j];
+            let Some(o) = u.into_iter().find(|x| *x != a && *x != b).filter(|o| *o != m && !on.contains_key(&[m, *o]) && !on.contains_key(&[*o, m])) else { continue };
+            let new = [[a, o, m], [o, b, m]];
+            let n = way(u);
+            if new.iter().any(|x| dot(way(*x), n) <= 0.5 * len(way(*x)) * len(n)) || wide(new[0]).min(wide(new[1])) <= wide(t).min(wide(u)) * 1.2 { continue }
+            (tris[i], tris[j]) = (new[0], new[1]);
+            (done[i], done[j], any) = (true, true, true);
+        }
+        if !any { break }
+    }
+    kept
 }
 
 /// Where a seam went, a triangle may have a corner on each of two pieces of the picture, and all that lies between them there is

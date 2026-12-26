@@ -20,6 +20,8 @@ const CINCH: f32 = 0.02;
 /// one that comes out of the armhole hangs beside the vest, however near, and goes round an arm.
 const SAME: f32 = 0.7;
 const PAST: f32 = 0.025;
+/// As much of a pocket stands out of a coat's skirt that hangs on it.
+const BARELY: f32 = 0.014;
 
 /// The points of a dressed figure with its clothes pressed towards `bare`, the same with none on.
 /// Each nearer than it was, and none past another: what was further out stays so.
@@ -221,10 +223,11 @@ pub fn faces_in(m: &Mesh, part: &[u32], side: &[u32], which: u32, l: &Layer, ove
                 let (x, y) = (i as f32 / cuts as f32, j as f32 / cuts as f32);
                 let p = add(add(mul(q[0], 1. - x - y), mul(q[1], x)), mul(q[2], y));
                 for o in over {
-                    if p[2] <= o.from { continue }
+                    // Where that swings it is another shape in every pose, and only what is barely out of it as it hangs goes in.
+                    let free = p[2] <= o.from;
                     let Some((way, out, past, same)) = o.look(p, 0.03).map(|l| (l.0, l.1, l.2, l.3 == *arm)) else { continue };
                     let deep = out + o.room - 0.0007;
-                    if past < 0.004 && dot(way, n) > if same { 0. } else { SAME } && (same || out < PAST) && deep > len(worst) { worst = mul(way, -deep) }
+                    if (!free || deep < BARELY) && past < 0.004 && dot(way, n) > if same { 0. } else { SAME } && (same || out < PAST) && deep > len(worst) { worst = mul(way, -deep) }
                 }
             } }
             (worst != [0.; 3]).then_some((*t, worst))

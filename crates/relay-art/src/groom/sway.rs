@@ -123,7 +123,7 @@ pub fn swayed(f: &Figure, kept: &Kept, quick: bool) -> Swayed {
         }
         _ => under,
     };
-    let wall = crate::rig::swing::wall(&under, f, false, &all);
+    let wall = crate::rig::veil::guarded(crate::rig::swing::wall(&under, f, false, &all, &[]), f);
     for (g, (lines, by)) in f.grooms.iter().zip(grooms) {
         let mut firsts = Vec::new();
         for l in lines {

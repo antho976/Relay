@@ -292,3 +292,28 @@ fn it_lowers_its_weight_onto_a_seat_and_gets_up_in_its_own_way() {
     let e = fault(&sit("solid.box((.4, .4, .45), at=(.9, .42, .225))"));
     assert!(e.contains("not behind it") && e.contains("log"), "{e}");
 }
+
+/// Hands on a lap lie on the coat as it fell open, and neither in the air where it hung nor thrown up by its lining.
+#[test]
+fn hands_lie_on_a_coat_as_it_fell() {
+    let e = Engine::default();
+    let r = e.recipe("t.star", "f = Figure('SK_C')\nf.human(height=1.74, masc=0, tris=9000)\nt = cloth.wear('trousers', on=f, fabric='wool', fit='slim')\nf.add(t, 'Breeches')\nco = cloth.wear(\"naval officer's coat\", on=f, leg=.62, fit='slim', belted=False, sash=False)\nf.add(co, 'Coat', swing=True)\ns = f.clip('Sit')\ns.scene({'bench': solid.box((1.3, .4, .46), at=(0, .42, .23))})\ns.go('sit', hold=1.2)\ns.go('stand')\n").unwrap();
+    let f = e.figures(None, &r, &[]).unwrap().remove(0).figure;
+    assert!(!f.chains.is_empty(), "nothing swings");
+    let c = f.clip("Sit").unwrap();
+    let j = |n: &str| f.joint(n).unwrap();
+    let low = c.frames.iter().map(|p| globals(&f.joints, p)[j("pelvis")].t[2]).fold(f32::MAX, f32::min);
+    let on: Vec<usize> = (0..c.frames.len()).filter(|i| globals(&f.joints, &c.frames[*i])[j("pelvis")].t[2] < low + 0.012).collect();
+    let i = on[on.len() * 6 / 10];
+    let g = globals(&f.joints, &c.frames[i]);
+    let at = f.posed(&c.frames[i], &[]);
+    let most = |v: usize| f.joints[f.skin[v].iter().max_by(|a, b| a.1.total_cmp(&b.1)).unwrap().0 as usize].name.clone();
+    for k in ["_l", "_r"] {
+        let hand: Vec<V3> = (0..at.len()).filter(|v| most(*v) == format!("hand{k}")).map(|v| at[v]).collect();
+        let arm = |n: &str| ["hand", "lowerarm", "upperarm", "clavicle", "index", "middle", "ring", "pinky", "thumb", "spine", "neck", "head"].iter().any(|a| n.starts_with(a));
+        let under = relay_mesh::bvh::Bvh::new(f.mesh.tris().filter(|t| t.iter().all(|v| !arm(&most(*v as usize)))).map(|t| t.map(|v| at[v as usize])).collect());
+        let gap = hand.iter().filter_map(|p| under.nearest(*p, 0.3)).map(|x| x.0).fold(9f32, f32::min);
+        let over = g[j(&format!("hand{k}"))].t[2] - g[j(&format!("thigh{k}"))].t[2];
+        assert!(gap < 0.015 && over < 0.22, "hand{k} is {gap} m off its lap, {over} m over the hip");
+    }
+}

@@ -73,10 +73,10 @@ impl Mended {
     }
 }
 
-/// The shapes the clothes have in its clips, and the faces of them and under them that go.
-pub fn mend(f: &Figure, lods: &[Figure]) -> Mended {
+/// The shapes the clothes have in its clips, and the faces of them and under them that go. `sims`: what swings, as it was simulated.
+pub fn mend(f: &Figure, sims: &[Option<super::follow::Sim>], lods: &[Figure]) -> Mended {
     if f.clips.is_empty() || f.mesh.u32s("worn").is_none_or(|w| w.iter().all(|w| *w == 0)) { return Mended::default() }
-    let (shapes, amounts) = super::flex::flexed(f);
+    let (shapes, amounts) = super::flex::flexed(f, sims);
     let mut m = Mended { shapes, lods: Vec::new(), amounts, gone: Vec::new(), laid: [0; 32] };
     let mut whole = f.clone();
     m.onto(&mut whole, &mut []);

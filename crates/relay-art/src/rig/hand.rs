@@ -320,6 +320,13 @@ impl Side {
         Side { tree, rim }
     }
 
+    /// How far `p` is from the first of it on the way `d` from `above` before it: below nothing in cloth that has fallen in folds and
+    /// flaps beside a point, whose nearest face may be the lining of one.
+    pub fn over(&self, p: V3, d: V3, above: f32, most: f32) -> Option<f32> {
+        if self.tree.triangles().is_empty() { return None }
+        self.tree.ray(add(p, mul(d, -above)), d, above + most).map(|h| h.t - above)
+    }
+
     pub fn far(&self, p: V3, most: f32) -> Option<f32> {
         if self.tree.triangles().is_empty() { return None }
         let (d, q, t) = self.tree.nearest(p, most)?;
@@ -344,7 +351,7 @@ pub fn ready(name: &str) -> Option<Digits> {
         std::array::from_fn(|d| if d == 0 { thumb } else { [c[d - 1], spread[d - 1], pip[d - 1], dip[d - 1], 0.] })
     };
     Some(match name {
-        "relaxed" => f([13., 19., 26., 33.], [1., 0., 0., 2.], [25., 30., 35., 39.], [11., 13., 15., 17.], [18., 8., 14., 11., 16.]),
+        "relaxed" => f([13., 19., 26., 33.], [-2., 0., -2.5, -5.], [25., 30., 35., 39.], [11., 13., 15., 17.], [18., 8., 14., 11., 16.]),
         "open" => f([-3., -4., -3., -1.], [6., 0., 5., 12.], [2., 0., 2., 6.], [0.; 4], [8., -14., 0., 0., -4.]),
         "fist" => f([86., 87., 88., 89.], [-4., 0., -4., -10.], [112., 109., 108., 107.], [75., 73., 72., 72.], [42., 26., 44., 40., 44.]),
         "point" => f([4., 80., 84., 87.], [0., 0., -4., -10.], [6., 102., 104., 102.], [2., 54., 58., 58.], [42., 20., 40., 34., 40.]),

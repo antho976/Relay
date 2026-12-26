@@ -215,7 +215,17 @@ impl Texture {
     }
 }
 
+/// Lace a centimetre wide sewn along the edge of a cuff or a lapel is ragged in the pixels a whole coat has: it gets so many times
+/// finer ones where nothing is said of it.
+const LACED: f64 = 2.2;
+
 impl Texture {
+    /// How many times finer than the rest a material is laid.
+    fn dense_of(&self, name: &str) -> f64 {
+        let laced = || { let p: Vec<&str> = name.split('_').collect(); p.len() > 2 && (p[p.len() - 2] == "laced" || p.len() == 3 && p[1..].iter().all(|c| c.len() == 6 && c.bytes().all(|b| b.is_ascii_hexdigit()))) };
+        self.dense.iter().find(|d| d.0 == name).map_or_else(|| if laced() { LACED } else { 1. }, |d| d.1)
+    }
+
     /// The same on the smallest pictures that hold a pixel for each of a picture `shown` long with all of `m` in it; none
     /// where that is no smaller. A pose may be more compact than it stands here, and a turn shows it from nearer: so a quarter more.
     pub fn enough(&self, m: &Mesh, names: &[String]) -> Option<Texture> {
@@ -225,7 +235,7 @@ impl Texture {
         // is laid coarser, if there is enough of it to be seen.
         let (close, seen, mat) = (m.u32s(uv::CLOSE), m.f32s(uv::SEEN), m.u32s("mat"));
         let (mut each, mut all) = (vec![0f64; names.len()], 0f64);
-        let times: Vec<f64> = names.iter().map(|n| self.dense.iter().find(|d| d.0 == *n).map_or(1., |d| d.1)).collect();
+        let times: Vec<f64> = names.iter().map(|n| self.dense_of(n)).collect();
         for f in 0..m.faces() {
             let (a, k) = (m.face_area(f) as f64, mat.map_or(0, |s| s[f] as usize));
             let t = times.get(k).copied().unwrap_or(1.) * close.map_or(1., |c| uv::FINER[(c[f] as usize).min(3)] as f64) * seen.map_or(1., |s| s[f] as f64);
@@ -701,7 +711,7 @@ fn lay(f: &Finished, detail: &mut Option<Detail>, slot: &[u32], on: Vec<bool>, t
     let mat_of = |n: &str| painted.iter().find(|m| m.0 == n).map(|m| &m.1);
     let mut h = blake3::Hasher::new();
     // Nothing of it goes by what its materials are called, but how dense each is.
-    let dense: Vec<f32> = names.iter().map(|n| t.dense.iter().find(|d| d.0 == *n).map_or(1., |d| d.1 as f32)).collect();
+    let dense: Vec<f32> = names.iter().map(|n| t.dense_of(n) as f32).collect();
     h.update(serde_json::to_string(&(&t.size, &t.margin, &t.cage, &dense, &t.keep)).unwrap_or_default().as_bytes());
     if t.rough { h.update(b"rough"); }
     h.update(&on.iter().map(|b| *b as u8).collect::<Vec<_>>());

@@ -35,7 +35,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 /// Bumped when the simulation would come out another way: what is on disk is then not used. Assets
 /// made with it are kept by `cache::ENGINE_VERSION`, which goes up with it.
-const VERSION: &str = "cloth 35";
+const VERSION: &str = "cloth 38";
 /// Half as wide a pocket behind the edge of a plate cloth lies across.
 const POCKET: f64 = 0.018;
 /// How many fallen cloths stay in memory.
@@ -1548,6 +1548,16 @@ pub fn holed(s: &mut Shape, of: (u32, f64)) {
         Solid::Cloth(c) if c.cord.is_none() && c.extra.is_none() => c.holes = Some(of),
         Solid::Smooth { of: s, .. } | Solid::Fewer { of: s, .. } => holed(s, of),
         _ => {}
+    }
+}
+
+/// How wide the belt is, when it is one that is worn round a garment's waist.
+pub fn belt_of(s: &Shape) -> Option<f64> {
+    let Shape::Solid(b) = s else { return None };
+    match b.as_ref() {
+        crate::recipe::Solid::Cloth(c) => match c.extra { Some(crate::recipe::Extra::Belt { w, .. }) => Some(w), _ => None },
+        crate::recipe::Solid::Moved { of, .. } | crate::recipe::Solid::Smooth { of, .. } | crate::recipe::Solid::Fewer { of, .. } => belt_of(of),
+        _ => None,
     }
 }
 

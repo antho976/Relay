@@ -101,6 +101,12 @@ impl Limb {
             let mid = own[last].0;
             own[last + 1..].iter_mut().for_each(|o| *o = (mid, o.1.min(slim)));
         }
+        // By the armpit it is the side of the chest that is found, and a sleeve as wide as that is a wing: no wider than an arm gets there.
+        if apart.is_none() && to > 0.45 && from < 0.4 {
+            let k = (((0.42 - from) / (to - from)) * STEPS as f64) as usize;
+            let (mid, r) = own[k];
+            own[..k].iter_mut().filter(|o| o.1 > r * 1.25).for_each(|o| *o = (mid, r * 1.25));
+        }
         for _ in 0..4 {
             let was = own.clone();
             for i in 1..STEPS { own[i] = (mul(add(add(was[i - 1].0, was[i + 1].0), mul(was[i].0, 2.)), 0.25), (was[i - 1].1 + was[i + 1].1 + was[i].1 * 2.) / 4.) }
@@ -111,7 +117,7 @@ impl Limb {
             // Over the thigh there is cloth to step out in, however narrow it ends: with less it tears at the fork in a kneel.
             let v = ((u - 0.5) / 0.4).clamp(0., 1.);
             let foot = foot + (shod + end - foot).max(0.) * (1. - v * v * (3. - 2. * v));
-            (foot + (top - foot) * (1. - u).powi(taper)).max(o.1)
+            (foot + (top - foot) * (1. - u).powi(taper)).max(o.1 + if apart.is_none() { end * 0.5 * (4. * u).min(1.) } else { 0. })
         }).collect();
         Some(Limb { line, from, to, mid: own.into_iter().map(|o| o.0).collect(), wide, apart })
     }
@@ -123,7 +129,9 @@ impl Limb {
         let x = ((t - self.from) / (self.to - self.from)).clamp(0., 1.) * STEPS as f64;
         let (i, k) = ((x as usize).min(STEPS - 1), x - (x as usize).min(STEPS - 1) as f64);
         let mid = add(mul(self.mid[i], 1. - k), mul(self.mid[i + 1], k));
-        len(sub(sub(p, q), mid)) - (self.wide[i] * (1. - k) + self.wide[i + 1] * k)
+        // A sleeve comes out of the shoulder: begun at once as wide as it is, it stands over it in a peak.
+        let head = if self.apart.is_none() { let x = ((t - self.from * 0.8) / 0.16).clamp(0., 1.); 0.3 * (1. - x * x * (3. - 2. * x)) } else { 0. };
+        len(sub(sub(p, q), mid)) - (self.wide[i] * (1. - k) + self.wide[i + 1] * k) * (1. - head)
     }
 }
 
@@ -258,7 +266,8 @@ impl Cutting {
     pub fn new(fit: Fit, m: &Measure, step: f64) -> Cutting {
         let long = |l: &[V; 3]| len(sub(l[1], l[0])) + len(sub(l[2], l[1]));
         let mut limbs = Vec::new();
-        for a in m.arms { limbs.extend(Limb::new(*a, 0.22, m.sleeve, fit.cuff * (1. + 1.5 * (1. - m.sleeve).max(0.)) * long(a) / 0.51, 1, m.skin, None)) }
+        // A sleeve is wide at its armhole and comes in to the elbow; of a loose shirt it goes down evenly to its cuff.
+        for a in m.arms { limbs.extend(Limb::new(*a, 0.22, m.sleeve, fit.cuff * (1. + 1.5 * (1. - m.sleeve).max(0.)) * long(a) / 0.51, if fit.straight < 1. { 2 } else { 1 }, m.skin, None)) }
         let x = m.legs.iter().map(|l| l[0][0]).sum::<f64>() / m.legs.len().max(1) as f64;
         // A trouser leg is in to the knee and goes down from there nearly as wide; of a loose one it stays wide.
         for l in m.legs { limbs.extend(Limb::new(*l, 0.14, m.leg, fit.hem * long(l) / 0.835, if fit.straight < 1. { 2 } else { 1 }, m.skin, Some(x))) }

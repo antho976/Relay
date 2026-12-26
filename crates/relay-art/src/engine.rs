@@ -107,6 +107,7 @@ pub struct Engine {
     cards: Kept<Vec<crate::groom::cards::Cards>>,
     swayed: Kept<crate::groom::sway::Swayed>,
     pends: Kept<crate::rig::pend::Swung>,
+    laps: Kept<crate::rig::lap::Laid>,
     /// What took long to make lately: when it was there, its name and its seconds.
     slow: Mutex<Vec<(Instant, String, f64)>>,
 }
@@ -179,7 +180,7 @@ impl Default for Engine {
 impl Engine {
     pub fn new(cache: Cache) -> Engine {
         let disk = cache.disk.clone();
-        Engine { cache, recipes: Mutex::new(Vec::new()), read: Kept::new(FILES_KEPT), bodies: Kept::new(BODIES_KEPT), clips: Kept::new(CLIPS_KEPT), swung: Kept::new(BODIES_KEPT), swings: crate::rig::swing::Kept::on(disk), whole: Mutex::new(Vec::new()), mended: Kept::new(BODIES_KEPT), baked: Default::default(), hides: Kept::new(BODIES_KEPT), tiles: Kept::new(TILES_KEPT), laid: Kept::new(crate::shelf::room(256 << 20, 24)), levels: Kept::new(LEVELS_KEPT), hanged: Kept::new(BODIES_KEPT), grooms: Kept::new(GROOMS_KEPT), cards: Kept::new(BODIES_KEPT), swayed: Kept::new(BODIES_KEPT), pends: Kept::new(BODIES_KEPT), grown: Kept::new(GROOMS_KEPT / 2), slow: Mutex::new(Vec::new()) }
+        Engine { cache, recipes: Mutex::new(Vec::new()), read: Kept::new(FILES_KEPT), bodies: Kept::new(BODIES_KEPT), clips: Kept::new(CLIPS_KEPT), swung: Kept::new(BODIES_KEPT), swings: crate::rig::swing::Kept::on(disk), whole: Mutex::new(Vec::new()), mended: Kept::new(BODIES_KEPT), baked: Default::default(), hides: Kept::new(BODIES_KEPT), tiles: Kept::new(TILES_KEPT), laid: Kept::new(crate::shelf::room(256 << 20, 24)), levels: Kept::new(LEVELS_KEPT), hanged: Kept::new(BODIES_KEPT), grooms: Kept::new(GROOMS_KEPT), cards: Kept::new(BODIES_KEPT), swayed: Kept::new(BODIES_KEPT), pends: Kept::new(BODIES_KEPT), laps: Kept::new(BODIES_KEPT), grown: Kept::new(GROOMS_KEPT / 2), slow: Mutex::new(Vec::new()) }
     }
 
     /// A recipe's text evaluated, or the recipe kept from the last time the same text was asked.
@@ -567,6 +568,7 @@ impl Engine {
         clock.at("clips");
         let still = *want == Want::Still && !unmade.is_empty();
         let mut lods = body.lods.clone();
+        let mut sims: Option<Arc<crate::rig::swing::Swung>> = None;
         if !figure.sways.is_empty() && !still {
             // What swings depends on every clip, and on no colour.
             let key = hash(&serde_json::json!("swing"), &[], &[&[body_key], &keys[..]].concat());
@@ -601,6 +603,15 @@ impl Engine {
                 swung.onto(f);
                 if !gone.is_empty() { *f = f.with_faces(|t| gone.binary_search(&t).is_err()); }
             }
+            sims = Some(swung);
+        }
+        // Hands on a lap lie on the coat as it fell, not as it would hang.
+        if !still && crate::rig::lap::lies(&figure) {
+            let key = hash(&serde_json::json!("lap"), &[], &[&[body_key], &keys[..]].concat());
+            let kept = self.laps.get(&key);
+            cached &= kept.is_some();
+            let laid = kept.unwrap_or_else(|| { let l = Arc::new(crate::rig::lap::swung(&figure)); self.laps.put(key, l.clone()); l });
+            laid.onto(&mut figure);
         }
         // What hangs from its belt swings outside of all that, however the cloth flies.
         if !figure.clips.is_empty() && figure.hung.iter().any(|h| h.swings()) {
@@ -642,7 +653,7 @@ impl Engine {
         let mended = kept.or_else(|| draft.then(Default::default)).unwrap_or_else(|| {
             let from = Instant::now();
             let _now = crate::now::doing(&r.span.file, format!("{}: its clothes in the deepest poses", r.name));
-            let m = Arc::new(crate::rig::mend::mend(&figure, &lods));
+            let m = Arc::new(crate::rig::mend::mend(&figure, sims.as_ref().map_or(&[], |s| &s.sims), &lods));
             self.keep(&self.mended, "mended", key, &m, from);
             m
         });
@@ -712,7 +723,8 @@ impl Engine {
         let hairs = strips.iter().flat_map(|c| c.iter()).filter_map(|c| c.lods.first()).map(|p| p.tris.len()).sum::<usize>();
         if let Some(most) = r.done.as_ref().and_then(|d| d.tris).map(|n| (n as usize).saturating_sub(hairs).max(100)).filter(|n| figure.mesh.faces() > *n) {
             let _now = crate::now::doing(&r.span.file, format!("{}: thinned to {} triangles", r.name, most + hairs));
-            let fewer = |f: &Figure, n: usize| f.fewer(n.max(4)).map_err(|message| RecipeError { at: r.span.clone(), message, fix: None });
+            let clips = figure.clips.clone();
+            let fewer = |f: &Figure, n: usize| f.fewer_in(&clips, n.max(4)).map_err(|message| RecipeError { at: r.span.clone(), message, fix: None });
             figure = fewer(&figure, most)?;
             for (l, s) in lods.iter_mut().zip(r.done.iter().flat_map(|d| &d.lods)) { *l = fewer(l, (most as f64 * s) as usize)? }
         }

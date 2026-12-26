@@ -612,8 +612,9 @@ impl Plan<'_> {
                         self.hang(d, at(0.20));
                         self.wave(d, at(0.40), [p[0] * 1.10, p[1] + 0.02 * w, p[2] + 0.13 * w]);
                         self.hand(d, at(0.55), p);
-                        self.hand(d, at(0.76), p);
-                        self.wave(d, at(0.84), [p[0] * 1.06, p[1] - 0.10 * w, p[2] + 0.11 * w]);
+                        self.hand(d, at(0.72), p);
+                        // Over the seat by more than fingers that hang from a wrist are long: they would drag over it.
+                        self.wave(d, at(0.85), [p[0] * 1.06, p[1] - 0.10 * w, p[2] + 0.16 * w]);
                         self.thigh(d, at(1.), 1., 0.66);
                     } else { for (t, much, along) in [(0.24, 0., 0.55), (0.46, 1., 0.80), (0.70, 1., 0.76), (1., 1., 0.66)] { self.thigh(d, at(t), much, along) } }
                     for (t, much, along) in [(0.26, 0., 0.55), (0.50, 1., 0.84), (0.72, 1., 0.90), (0.88, 1., 0.70), (1., 1., 0.76)] { self.thigh(f, at(t), much, along) }
@@ -657,11 +658,11 @@ impl Plan<'_> {
                 self.see(at(1.), 0.);
                 if self.help {
                     if let Some(p) = self.beside(f, h) {
-                        self.wave(f, at(0.16), [p[0] * 1.08, p[1] - 0.08 * w, p[2] + 0.10 * w]);
-                        self.hand(f, at(0.27), p);
-                        self.hand(f, at(0.46), p);
-                        self.wave(f, at(0.56), [p[0] * 1.08, p[1] - 0.10 * w, p[2] + 0.12 * w]);
-                        self.hang(f, at(0.74));
+                        self.wave(f, at(0.14), [p[0] * 1.08, p[1] - 0.08 * w, p[2] + 0.10 * w]);
+                        self.hand(f, at(0.29), p);
+                        self.hand(f, at(0.44), p);
+                        self.wave(f, at(0.58), [p[0] * 1.08, p[1] - 0.10 * w, p[2] + 0.12 * w]);
+                        self.hang(f, at(0.78));
                     } else { for (t, much, along) in [(0.30, 1., 0.62), (0.46, 1., 0.58), (0.72, 0., 0.40)] { self.thigh(f, at(t), much, along) } }
                     for (t, much, along) in [(0.30, 1., 0.90), (0.58, 1., 0.82), (0.70, 1., 0.66), (0.92, 0., 0.45)] { self.thigh(d, at(t), much, along) }
                 } else { self.hang(0, at(0.5)); self.hang(1, at(0.5)) }
@@ -894,17 +895,19 @@ impl Plan<'_> {
 
     /// One who stays on a seat does not stay as it landed: its weight goes over to one side and back, and it looks about.
     fn idles(&mut self, from: f64, long: f64) {
-        if self.at != At::Sit || long < 1.6 { return }
+        if self.at != At::Sit || long < 0.8 { return }
+        // In a short while less of it: nobody lands on a seat and is a picture of himself for a second.
+        let much = ((long - 0.4) / 1.6).clamp(0.35, 1.) as f32;
         let (h, t, l) = (self.hips.last().map_or([0.; 3], |x| x.1), self.trunk.last().map_or([0.; 5], |x| x.1), self.look.last().map_or([0.; 2], |x| x.1));
         let (d, w) = (self.down, self.b.whole);
         let n = (long / 3.4).round().max(1.) as usize;
         let one = long / n as f64;
         for i in 0..n {
             let (o, s) = (from + one * i as f64, if i % 2 == 0 { SIGN[1 - d] } else { SIGN[d] });
-            self.look.push((o + one * 0.30, [l[0] - 5., l[1] + 17. * s], ON));
-            self.hip(o + one * 0.46, [h[0] + 0.014 * w * s, h[1], h[2]]);
-            self.trunk.push((o + one * 0.50, [t[0] + 5., 0., t[2] - 2.5 * s, t[3] + 4., t[4] + 5. * s], ON));
-            self.look.push((o + one * 0.62, [l[0] + 2., l[1] + 14. * s], ON));
+            self.look.push((o + one * 0.30, [l[0] - 5. * much, l[1] + 17. * s * much], ON));
+            self.hip(o + one * 0.46, [h[0] + 0.014 * w * s * much, h[1], h[2]]);
+            self.trunk.push((o + one * 0.50, [t[0] + 5. * much, 0., t[2] - 2.5 * s * much, t[3] + 4. * much, t[4] + 5. * s * much], ON));
+            self.look.push((o + one * 0.62, [l[0] + 2. * much, l[1] + 14. * s * much], ON));
             self.hip(o + one, h);
             self.trunk.push((o + one, t, ON));
             self.look.push((o + one, l, ON));
@@ -1227,10 +1230,13 @@ pub fn go(f: &Figure, c: &mut Clip, moves: &[Go], fresh: bool, first: Vec<Trs>) 
     // Hands on their way, that hang or are on a thigh keep off a wide body; those on the floor are where they rest.
     let rests = [0, 1].map(|k| (0..n).map(|i| along(&p.hands[k], i as f64 / fps, None)[3].clamp(0., 1.)).collect::<Vec<f32>>());
     super::acting::clear::hands(f, &mut own.frames, own.fps, false, [false; 2], |k, i| ((1. - rests[k][i]) * 2.5).min(1.));
-    super::lap::on_thighs(f, &b.rest, &mut own.frames, &b.arms, laid);
+    super::lap::on_thighs(f, &b.rest, &mut own.frames, &b.arms, &laid, false);
     // One put down on the floor or a seat with its palm flat has its fingers flat there too.
     let down = [0, 1].map(|k| (0..n).map(|i| { let v = along(&p.hands[k], i as f64 / fps, None); v[3].clamp(0., 1.) * v[6].clamp(0., 1.) }).collect::<Vec<f32>>());
     super::lap::flat(f, &b.rest, &mut own.frames, &b.arms, down);
+    // On its way from a seat to a lap a hand turns over: in its own time, and no elbow springs round on the way.
+    let held = [0, 1].map(|k| (0..n).map(|i| laid[k][i].max(rests[k][i])).collect::<Vec<f32>>());
+    super::lap::calm(&mut own.frames, &b.arms, &held, 13. * 30. / (c.fps * b.size.slow as f32));
     if let Some([from, long]) = round {
         let (frames, goes) = rounded(f, &own.frames, b.pelvis, from * fps, long * fps);
         (own.frames, c.roam.goes) = (frames, goes);
@@ -1241,6 +1247,8 @@ pub fn go(f: &Figure, c: &mut Clip, moves: &[Go], fresh: bool, first: Vec<Trs>) 
     let n = own.frames.len();
     super::feet::helpers(f, &mut own);
     c.frames.append(&mut own.frames);
+    c.lap.resize(base, [0.; 2]);
+    c.lap.extend((0..n).map(|i| [0, 1].map(|k| if round.is_some() { 0. } else { laid[k].get(i).copied().unwrap_or(0.) })));
     if !c.morphs.is_empty() {
         let last = c.morphs.last().cloned().unwrap_or_default();
         c.morphs.resize(base + n, last);

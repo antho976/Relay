@@ -56,12 +56,16 @@ impl Figure {
 
     /// The same with about `tris` triangles. Points kept are points there were, so weights and
     /// face shapes stay with them.
-    pub fn fewer(&self, tris: usize) -> Result<Figure, String> {
+    pub fn fewer(&self, tris: usize) -> Result<Figure, String> { self.fewer_in(&self.clips, tris) }
+
+    /// The same, by how it goes in clips that may be another's of the same bones.
+    pub fn fewer_in(&self, clips: &[super::Clip], tris: usize) -> Result<Figure, String> {
+        let poses = self.unlike(clips);
         let mut m = self.mesh.clone();
         // Which point each was, carried through as a corner layer.
         m.set_layer("was", Domain::Corner, Data::U32(m.corner_verts.clone()));
         // Its seams kept as long as that will do: a triangle across two pieces of its paint shows a strip of all that lies between them there.
-        let m = crate::solid::fewer_sewn(&m, tris)?;
+        let m = crate::solid::fewer_posed(&m, tris, &poses, false)?;
         let m = if m.faces() > tris { crate::solid::fewer(&m, tris, 0.)? } else { m };
         let was = m.u32s("was").ok_or("lost its points")?.to_vec();
         let mut to = std::collections::HashMap::new();
@@ -80,6 +84,27 @@ impl Figure {
             x.moves.sort_by_key(|m| m.0);
         });
         Ok(f)
+    }
+
+    /// Where its points are at a few moments of these clips that are the least alike.
+    fn unlike(&self, clips: &[super::Clip]) -> Vec<Vec<V3>> {
+        let n = self.mesh.vertices();
+        let all: Vec<(&super::Clip, usize)> = clips.iter().filter(|c| c.frames.iter().all(|f| f.len() == self.joints.len())).flat_map(|c| (0..c.frames.len()).step_by(c.frames.len().div_ceil(8).max(1)).map(move |i| (c, i))).collect();
+        if n < 2 || all.is_empty() { return Vec::new() }
+        let at = |(c, i): (&super::Clip, usize)| self.posed(&c.frames[i], c.morphs.get(i).map_or(&[], |m| m));
+        // By how far points of it are from others of it: where all of it goes to is no difference.
+        let step = (n / 800).max(1);
+        let apart = |p: &[V3]| -> Vec<f32> { (0..n).step_by(step).map(|v| len(sub(p[v], p[(v + n / 3) % n]))).collect() };
+        let is: Vec<Vec<f32>> = all.par_iter().map(|m| apart(&at(*m))).collect();
+        let mut far = vec![f32::MAX; all.len()];
+        let (mut last, mut out) = (apart(&self.mesh.positions), Vec::new());
+        for _ in 0..crate::solid::MOST_POSES {
+            for (f, x) in far.iter_mut().zip(&is) { *f = f.min(x.iter().zip(&last).map(|(a, b)| (a - b) * (a - b)).sum::<f32>()) }
+            let Some(next) = (0..all.len()).max_by(|a, b| far[*a].total_cmp(&far[*b]).then(b.cmp(a))).filter(|i| far[*i] > 1e-6) else { break };
+            last = is[next].clone();
+            out.push(at(all[next]));
+        }
+        out
     }
 
     /// The lines each bone that skin may hang on runs along: to its children, or a little on for the last.
@@ -573,6 +598,23 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
     let bare = f.mesh.tris().map(|t| t.map(|v| f.mesh.positions[v as usize])).chain(meshes[..shod].iter().flat_map(|m| { let m = m.triangulate(); let t: Vec<_> = m.tris().map(|t| t.map(|v| m.positions[v as usize])).collect(); t })).collect();
     let skin_under = relay_mesh::bvh::Bvh::new(bare);
     type Sheets = Vec<(usize, super::press::Layer)>;
+    // A belt draws in the garment it is of, before that is laid within what is over it.
+    // So far under a waistband what is tucked in is kept, for a back that bends.
+    const TAIL: f32 = 0.11;
+    // A dress with a wide skirt is one gathered at its waist, by a tape within.
+    const TAPE: f32 = 0.018;
+    let gown = |k: usize| crate::cloth::kind(&r.parts[k].part.shape).is_some_and(|n| n == "dress") && matches!(falls(k).map(|f| &f.cut), Some(Cut::Wear(w)) if w.skirt.is_some_and(|s| s >= 0.4) && w.open.is_none() && w.fit.is_none_or(|f| f.straight < 1.));
+    let belt_on = |k: usize| r.parts.iter().find_map(|o| crate::cloth::belt_of(&o.part.shape).filter(|_| crate::cloth::fall_of(&o.part.shape).is_some_and(|f| falls(k) == Some(f)))).map(|w| w as f32).or_else(|| gown(k).then_some(TAPE))
+        .filter(|_| !crate::cloth::kind(&r.parts[k].part.shape).is_some_and(|n| ["trousers", "shorts", "skirt", "kilt"].contains(&n.as_str())));
+    let cinched = |l: &mut super::press::Layer, under: usize, w: f32, gown: bool| -> bool {
+        let at = |n: &str| f.joints.iter().position(|j| super::moved::plain(&j.name) == n).map(|j| g[j].t);
+        let (Some(spine), Some(neck), Some(foot)) = (at("spine_01"), at("neck_01"), at("foot_l")) else { return false };
+        // Where the belt itself goes (cloth::trim).
+        let size = ((neck[2] - foot[2]) / 1.4).clamp(0.2, 4.);
+        super::cinch::drawn(l, &skin_under, [spine[0], spine[1], spine[2] + 0.03 * size], w, size, 0.0038 * under as f32, gown)
+    };
+    let belted: Vec<usize>;
+    let mut only: Option<(usize, Arc<Vec<V3>>)> = None;
     let (layers, sheets): (Sheets, Sheets) = {
         let held = |w: &crate::recipe::Worn| w.on.is_none() && w.part.xf == Xf::IDENTITY && matches!(w.bone.as_deref(), None | Some("body" | "auto"));
         let own: Vec<usize> = (0..r.parts.len()).filter(|k| held(&r.parts[*k]) && matches!(falls(*k).map(|f| &f.cut), Some(Cut::Wear(_))) && crate::cloth::worn(&r.parts[*k].part.shape) && !crate::cloth::is_cord(&r.parts[*k].part.shape)
@@ -584,6 +626,7 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
         };
         // A single one has none over it, but plates may be strapped over that.
         let alone = if own.len() == 1 && r.plates.iter().any(|p| p.after > own[0]) { vec![(own[0], sheet(&own[0]))] } else { Vec::new() };
+        if let [k] = own[..] { if let Some(w) = belt_on(k) { let mut l = sheet(&k); if cinched(&mut l, 0, w, gown(k)) { only = Some((k, Arc::new(l.at))) } } }
         let mut all: Vec<super::press::Layer> = if own.len() < 2 { Vec::new() } else { own.iter().map(&sheet).collect() };
         // What an apron is tied by draws in what is under it, all round.
         let own_size: Vec<[usize; 2]> = all.iter().map(|l| [l.at.len(), l.tris.len()]).collect();
@@ -594,11 +637,15 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
             l.at.extend(at);
             l.tris.extend(tris.iter().map(|t| t.map(|v| v + n)));
         }
+        // And with it all that is under it: a shirt left loose in there comes out through the belt where the coat is open.
+        belted = own.iter().take(all.len()).enumerate().filter(|(n, k)| belt_on(**k).is_some_and(|w| { (0..*n).for_each(|m| { cinched(&mut all[m], m, w, false); }); cinched(&mut all[*n], *n, w, gown(**k)) })).map(|x| x.0).collect();
         super::press::tucked(&mut all, &skin_under, &|i, at, under| falls(own[i]).filter(|_| !quick).filter(|_| {
             // Only what goes into a waistband comes out over it: a shirt into trousers, and no trousers under a vest.
             let low = |k: usize| crate::cloth::kind(&r.parts[k].part.shape).is_some_and(|n| ["trousers", "shorts", "skirt", "kilt"].contains(&n.as_str()));
             !low(own[i]) && own[i + 1..].iter().any(|k| low(*k))
         }).and_then(|f| crate::cloth::tuck::loosened(f, files, at, under).ok().flatten()));
+        // A belt is tight over all that is under it, whatever was tucked in and blouses out over it.
+        for n in &belted { if let Some(w) = belt_on(own[*n]) { (0..*n).for_each(|m| { cinched(&mut all[m], m, w, false); }) } }
         all.iter_mut().zip(own_size).for_each(|(l, [at, tris])| { l.at.truncate(at); l.arm.truncate(at); l.tris.truncate(tris) });
         (own.into_iter().zip(all).collect(), alone)
     };
@@ -673,7 +720,8 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
             plumbs.push((f.joints.len() - 1, up, meshes.len(), stood.as_ref().map_or([0.; 3], |m| m.xf().point([0.; 3])), stood.as_ref().map_or([1., 0., 0.], |m| m.along())));
         }
         p_xf.push(mounted.as_ref().map_or(p.xf, |m| m.xf().then_after(&p.xf)));
-        if let Some(n) = (0..layers.len().saturating_sub(1)).find(|n| falls(layers[*n].0) == falls(i)) { crate::cloth::laid_under(&mut p.shape, &lies[n]) }
+        if let Some(n) = (0..layers.len()).filter(|n| n + 1 < layers.len() || belted.contains(n)).find(|n| falls(layers[*n].0) == falls(i)) { crate::cloth::laid_under(&mut p.shape, &lies[n]) }
+        if let Some((_, at)) = only.as_ref().filter(|o| falls(o.0) == falls(i)) { crate::cloth::laid_under(&mut p.shape, at) }
         let k = meshes.len() as u32;
         if swing_of[i].is_some() && crate::cloth::uv_of(&p.shape) == crate::recipe::Uv::Kept {
             let low = if crate::cloth::worn(&p.shape) { super::swing::hips(&crate::cloth::sewn(&p.shape, files), &f).0 } else { 1e6 };
@@ -803,7 +851,8 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
         let one = |own: &[usize], at: &[V3]| -> Mesh {
             let mut to = vec![u32::MAX; m.vertices()];
             own.iter().enumerate().for_each(|(i, v)| to[*v] = i as u32);
-            let tris: Vec<[u32; 3]> = m.tris().filter(|t| to[t[0] as usize] != u32::MAX).map(|t| t.map(|v| to[v as usize])).collect();
+            // A point that lies in one place with another part's is one with it, and that other's.
+            let tris: Vec<[u32; 3]> = m.tris().filter(|t| t.iter().all(|v| to[*v as usize] != u32::MAX)).map(|t| t.map(|v| to[v as usize])).collect();
             Mesh::from_triangles(at.to_vec(), &tris)
         };
         // Garments after the rest, inner ones first: each takes the weights of what is under it. Then
@@ -907,6 +956,26 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
             }
             hung[k] = true;
         }
+        // A button goes whole with the cloth it is seen to be on, a cuff turned back and no sleeve under that.
+        for k in (first..holders.len()).filter(|k| worn[*k].is_some() && crate::cloth::buttons(&r.parts[*k - first].part.shape).is_some()) {
+            let on: Vec<u32> = (0..m.faces()).filter(|t| { let o = part[*t] as usize; o != k && o >= first && worn[o].is_some() && side[*t].is_multiple_of(2) && falls(o - first).is_some() && falls(o - first) == falls(k - first) }).map(|t| t as u32).collect();
+            if on.is_empty() { continue }
+            let tree = relay_mesh::bvh::Bvh::new(on.iter().map(|t| { let v = m.face_verts(*t as usize); [0, 1, 2].map(|c| m.positions[v[c] as usize]) }).collect());
+            let own: Vec<usize> = (0..m.vertices()).filter(|v| of[*v] == k as u32).collect();
+            let near = super::dress::round(&one(&own, &own.iter().map(|v| m.positions[*v]).collect::<Vec<_>>()).tris().collect::<Vec<_>>(), own.len());
+            let mut had = vec![false; own.len()];
+            for v in 0..own.len() {
+                if std::mem::replace(&mut had[v], true) { continue }
+                let (mut piece, mut i) = (vec![v], 0);
+                while i < piece.len() { for n in &near[piece[i]] { if !std::mem::replace(&mut had[*n as usize], true) { piece.push(*n as usize) } } i += 1 }
+                let mid = mul(piece.iter().fold([0.; 3], |s, i| add(s, m.positions[own[*i]])), 1. / piece.len() as f32);
+                let Some((_, q, t)) = tree.nearest(mid, 0.03) else { continue };
+                // The nearest corner of the face it is over holds it.
+                let Some(c) = m.face_verts(on[t as usize] as usize).iter().copied().min_by(|a, b| len(sub(m.positions[*a as usize], q)).total_cmp(&len(sub(m.positions[*b as usize], q)))) else { continue };
+                let with = skin[c as usize];
+                piece.iter().for_each(|i| skin[own[*i]] = with);
+            }
+        }
         // What is cut from the skin, mail or a suit, and what is sewn and does not swing lie pressed under a plate strapped over them and go with
         // that, more the further in from its edge: by the skin's own weights a shoulder that swings would drag mail out through the backplate.
         let mut pressed = Vec::new();
@@ -965,6 +1034,17 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
             gone.extend(hidden(&m, &|t| part[t] != k && (matches!(holders[part[t] as usize], Holder::Body | Holder::Whole | Holder::Grown) || worn[part[t] as usize].is_some())));
             if !gone.contains(&true) { return Err(fault(&w.part.span, "hide= leaves out what is inside a closed solid, and nothing is inside this one")) }
             gone.into_iter().enumerate().filter(|x| x.1).for_each(|(t, _)| covered[t] = true);
+        }
+        // The tail of a shirt in trousers: nobody sees it, and between two legs it is what comes through them.
+        for (n, (i, l)) in layers.iter().enumerate() {
+            let low = |k: usize| crate::cloth::kind(&r.parts[k].part.shape).is_some_and(|n| n == "trousers" || n == "shorts");
+            let ends = |l: &super::press::Layer| l.at.iter().fold((f32::MAX, f32::MIN), |(a, b), p| (a.min(p[2]), b.max(p[2])));
+            let Some((_, o)) = layers[n + 1..].iter().find(|(j, o)| !low(*i) && low(*j) && r.parts[*j].hide && ends(o).0 < ends(l).0) else { continue };
+            let limb: Vec<bool> = f.joints.iter().map(|j| { let n = super::moved::plain(&j.name); ["pelvis", "spine", "thigh", "calf"].iter().any(|b| n.starts_with(b)) }).collect();
+            let to = ends(o).1 - TAIL * super::poke::size(&f);
+            let at = f.mesh.faces();
+            (0..m.faces()).filter(|t| part[*t] as usize >= first && falls(part[*t] as usize - first).is_some() && falls(part[*t] as usize - first) == falls(*i))
+                .filter(|t| m.face_verts(*t).iter().all(|v| m.positions[*v as usize][2] < to && limb[skin[*v as usize][0].0 as usize])).for_each(|t| covered[at + t] = true);
         }
         // Then shoes and gloves: trousers go into a boot or lie over a shoe, and what is in one is not seen.
         let mut m = m;
