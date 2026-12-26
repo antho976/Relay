@@ -446,7 +446,20 @@ impl Engine {
             }
         };
         let mut painted_key = Vec::new();
-        let body = match (&r.texture, texture) {
+        // For a draft what swings is worked out while it is painted: paint moves no point of it, and what comes of this is kept for when it is asked for.
+        let bare = body.clone();
+        let ahead = || {
+            let mut f = bare.figure.clone();
+            if f.lift != 0. { f.raised() }
+            let some: Vec<&ClipRecipe> = r.clips.iter().zip(want.clips(&r.clips)).filter(|c| c.1).map(|c| c.0).collect();
+            if some.is_empty() || !f.clips.is_empty() || some.iter().any(|c| c.acts.iter().any(|(a, _)| !needs(a).is_empty())) { return }
+            let Ok(clips) = some.par_iter().map(|c| crate::rig::act::clip(&f, c, &[], files).map(|mut c| { crate::mech::rams(&f, &mut c); c })).collect::<Result<Vec<Clip>, _>>() else { return };
+            let own = Figure { mesh: f.mesh.clone(), skin: f.skin.clone(), joints: f.joints.clone(), ..Default::default() };
+            crate::rig::swing::swung(&own, &f.sways, &clips, &self.swings, true);
+        };
+        let body = std::thread::scope(|by| -> Result<Arc<Body>, RecipeError> {
+            if draft && r.texture.is_some() && !bare.figure.sways.is_empty() { by.spawn(ahead); }
+            Ok(match (&r.texture, texture) {
             (Some(t), Some(_)) => {
                 let mut reads = Vec::new();
                 t.high.iter().for_each(|p| crate::solid::files_of(&p.shape, &mut reads));
@@ -493,7 +506,7 @@ impl Engine {
                 Arc::new(b)
             }
             _ => body,
-        };
+        })})?;
         clock.at("paint");
         // In its shoes it stands higher: only now, for all that was fitted and painted was so barefoot.
         let body = if body.figure.lift == 0. { body } else {

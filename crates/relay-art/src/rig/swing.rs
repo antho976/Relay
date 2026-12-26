@@ -801,6 +801,15 @@ pub(super) fn deep(f: &Figure, c: &Clip) -> bool {
     })
 }
 
+/// Whether a leg goes about in it, or is held well out from how the body stands: a knee comes up under a skirt then.
+fn strides(f: &Figure, c: &Clip) -> bool {
+    let legs: Vec<[usize; 2]> = ["_l", "_r"].iter().filter_map(|s| { let find = |n: &str| f.joints.iter().position(|j| super::moved::plain(&j.name) == format!("{n}{s}")); Some([find("thigh")?, find("calf")?]) }).collect();
+    let ways = |p: &[Trs]| -> Vec<V3> { let g = globals(&f.joints, p); legs.iter().map(|[a, b]| sub(g[*b].t, g[*a].t)).collect() };
+    let (rest, first) = (ways(&f.rest()), c.frames.first().map(|p| ways(p)).unwrap_or_default());
+    let off = |a: &[V3], b: &[V3], most: f32| a.iter().zip(b).any(|(a, b)| super::math::degrees(between(*a, *b)) > most);
+    c.frames.iter().step_by(3).any(|p| { let w = ways(p); off(&w, &first, 12.) || off(&w, &rest, 40.) })
+}
+
 /// Whether it goes round both legs to under the knees: a stride takes those as far through it as sitting down does.
 fn over_knees(f: &Figure, s: &Sway) -> bool {
     let Kind::Sheet { sheet, round: true, open: false, .. } = &s.kind else { return false };
@@ -842,7 +851,8 @@ fn swung_so(f: &Figure, sways: &[Sway], clips: &[Clip], k: f32, kept: &Kept, qui
     for s in &sways {
         let t = std::time::Instant::now();
         let own = s.key(&f.joints);
-        let care = care || over_knees(f, s);
+        // A draft of one who only stands needs none of it: no knee comes up under the cloth.
+        let care = care || over_knees(f, s) && (!quick || clips.iter().any(|c| strides(f, c)));
         let keys: Vec<Key> = (0..clips.len()).map(|c| {
             let mut h = blake3::Hasher::new();
             h.update(&own).update(&of_clip[c]).update(&k.to_le_bytes()).update(&[care as u8 + if quick { 2 } else { 0 }]);
@@ -1082,7 +1092,10 @@ impl Fit {
 /// Nothing of `f` but its joints may count here, or [`Kept`] would give what is no longer so.
 /// `k`: how many times larger than this the body is; `care`: it goes down in some clip.
 fn run(f: &Figure, s: &Sway, c: &Clip, over: &[Over], wind: V3, k: f32, [care, quick]: [bool; 2]) -> Run {
-    let per = (if quick { RATE / 2. } else { RATE } / c.fps).round().max(1.) as usize;
+    let mut clock = crate::now::clock("swing of a clip");
+    // For a draft a skirt on one who only stands goes from frame to frame.
+    let gentle = quick && !care && matches!(s.kind, Kind::Sheet { .. });
+    let per = (if gentle { RATE / 4. } else if quick { RATE / 2. } else { RATE } / c.fps).round().max(1.) as usize;
     let rate = c.fps * per as f32;
     let n = c.frames.len();
     let last = (n - 1) * per;
@@ -1115,9 +1128,12 @@ fn run(f: &Figure, s: &Sway, c: &Clip, over: &[Over], wind: V3, k: f32, [care, q
     // What stands round it in the clip, which does not move.
     let stands: Vec<[V3; 3]> = if care { c.stage.things.iter().flat_map(|t| t.mesh.tris().map(|v| v.map(|v| mul(t.mesh.positions[v as usize], 1. / k))).collect::<Vec<_>>()).collect() } else { Vec::new() };
     let own: Vec<sway::Moment> = (0..=last).into_par_iter().map(|i| { let mut m = moment(&c.at(i as f32 / rate)); under(&mut m, i as f32 / per as f32, None); m }).collect();
+    clock.at("poses");
     let still = f.rest();
+    // A long loop is gone through once for a draft: it hung quiet before it began.
+    let once = quick && looped && last as f32 > 2. * rate;
     // From how it hangs at rest into the first pose, and a while there.
-    let (into, wait) = ((rate * if care { 1.2 } else { 0.5 }) as usize, (rate * if looped { 0.1 } else if care { 1.4 } else { 0.8 }) as usize);
+    let (into, wait) = ((rate * if care { 1.2 } else { 0.5 }) as usize, (rate * if looped && !once { 0.1 } else if care { 1.4 } else { 0.8 }) as usize);
     let first = |into: usize| -> Vec<sway::Moment> { (0..=into).into_par_iter().map(|i| { let x = i as f32 / into as f32; let x = x * x * (3. - 2. * x); let mut m = moment(&still.iter().zip(&c.frames[0]).map(|(a, b)| a.mix(b, x)).collect::<Vec<_>>()); under(&mut m, 0., Some(x)); m }).collect() };
     let body = match &s.kind {
         Kind::Sheet { fabric, sheet, .. } => {
@@ -1166,7 +1182,8 @@ fn run(f: &Figure, s: &Sway, c: &Clip, over: &[Over], wind: V3, k: f32, [care, q
     let air = match &s.kind { Kind::Sheet { .. } => 4., Kind::Rope { thick, .. } => 1.5 + 30. * (thick.iter().sum::<f32>() / thick.len().max(1) as f32 - 0.02).clamp(0., 0.1) as f64 };
     // What is stiffer than its cloth is drawn back to how it was made.
     let (back, spring) = if rope { (0., 40. / amount) } else if amount < 1. { ((1. / amount - 1.) * 10., 0.) } else { (0., 0.) };
-    let loose = sway::Loose { body: &body, free: &free, over: &hung, back, spring, gap: &gap, wall: &tris, stands: &stands, wind: [(wind[0] / k) as f64, (wind[1] / k) as f64, 0.], floor: c.stage.floor.filter(|_| care).map(|z| (z / k) as f64), care, blow: k as f64, air, rate: rate as f64, steps: if quick { 8 } else { 5 } };
+    let loose = sway::Loose { body: &body, free: &free, over: &hung, back, spring, gap: &gap, wall: &tris, stands: &stands, wind: [(wind[0] / k) as f64, (wind[1] / k) as f64, 0.], floor: c.stage.floor.filter(|_| care).map(|z| (z / k) as f64), care, blow: k as f64, air, rate: rate as f64, steps: if gentle { 10 } else if quick { 8 } else { 5 } };
+    clock.at("what it lies on");
     let settled = |into: usize| -> (Vec<V>, Vec<V>) {
         let first = first(into);
         let mut x: Vec<V> = first[0].stiff.iter().map(|p| wide(*p)).collect();
@@ -1194,10 +1211,12 @@ fn run(f: &Figure, s: &Sway, c: &Clip, over: &[Over], wind: V3, k: f32, [care, q
             if up(&a) < least { least = up(&a); (x, v) = (a, b) }
         }
     }
+    clock.at("settles");
     let all: Vec<&sway::Moment> = own.iter().collect();
     let mut at = sway::sway(&loose, &mut x, &mut v, &all);
     let mut gap = 0f32;
-    if quick && looped && last > 0 {
+    if once {
+    } else if quick && looped && last > 0 {
         // The second time round, as it goes on from the first; its end does not quite meet its start.
         let gone = crate::cloth::solve::sub(wide(own[last].stiff[0]), wide(own[0].stiff[0]));
         if len64(gone) > 0.05 { x.iter_mut().for_each(|p| *p = [p[0] - gone[0], p[1] - gone[1], p[2]]) }
@@ -1239,6 +1258,7 @@ fn run(f: &Figure, s: &Sway, c: &Clip, over: &[Over], wind: V3, k: f32, [care, q
             next[i].iter().zip(&at[i]).map(|(a, b)| std::array::from_fn(|k| a[k] + (b[k] - a[k]) * s)).collect()
         }).collect();
     }
+    clock.at("goes");
     if looped && last > 0 {
         // What a collar puts out of its way in the one moment and not in the next is shown elsewhere in the last than in the first, though it swung
         // round: the last of the loop goes over to where the first is.
