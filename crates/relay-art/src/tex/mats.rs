@@ -17,6 +17,7 @@ mod leather;
 mod metal;
 mod skin;
 mod stone;
+mod wet;
 mod wood;
 
 pub use cloth::WEAVES;
@@ -171,6 +172,27 @@ impl Of<'_> {
         (edge * touched + (self.cloud(patch, 0.70, 0.3, 71) + Field::Num(-0.5)) * 1.2).step(0.74 - 0.52 * w, 1.30 - 0.52 * w) * (w * 3.).min(1.)
     }
 
+    /// Where a hand, a strap or the next thing in a crate can get at an edge: 1 on the outer corners of the whole thing, next to nothing in a
+    /// recess or on a ring that lies low on a panel.
+    fn proud(&self) -> Field {
+        (Field::Proud(0.020).step(0.10, 0.75) * 0.88 + Field::Num(0.12)).max(Field::mark("use")).max(Field::mark("edge") * 0.9)
+    }
+
+    /// Which lengths of an edge are touched: half of them at the usual wear, each a hand long and running out by degrees, and the rest as they were made.
+    fn lengths(&self, k: u32) -> Field {
+        let w = self.0.wear.clamp(0., 1.);
+        self.cloud(0.095, 0.48, 0.3, k).step(0.50 - 0.22 * w, 0.82 - 0.22 * w).max(Field::mark("use").step(0.3, 0.8))
+    }
+
+    /// Bright along the very edge where something slides over it: a hair wide with a sharp side, and nowhere else. 0 at wear 0.
+    fn rubbed(&self, wide: f64, k: u32) -> Field {
+        let w = self.0.wear.clamp(0., 1.);
+        let on = self.proud() * (self.lengths(k) * 0.80 + Field::Num(0.20));
+        // Broader here and to nothing there, as a hand slides: a line of one width with blunt ends is a stripe of paint.
+        let slides = (self.cloud(0.022, 0.55, 0.3, k + 2) + Field::Num(-0.5)) * 0.75;
+        (Field::Rim(wide * (0.5 + 1.1 * w)) * on * 1.05 + slides * Field::Rim(wide * (0.5 + 1.1 * w)).step(0., 0.3) + (self.cloud(0.0045, 0.66, 0.2, k + 1) + Field::Num(-0.5)) * 0.45).step(0.46 - 0.22 * w, 0.54 - 0.22 * w) * (w * 4.).min(1.)
+    }
+
     /// Where nothing rubs and no rain falls: corners, shade, pits and tool marks, 0 to 1.
     fn hidden(&self, reach: f64) -> Field {
         let shape = (Field::Ao(reach).turned().step(0.1, 0.75) * 0.9).max(Field::Cavity(reach * 0.35) * 0.9).max(Field::mark("low") * 0.85) + Field::Sunk { wide: reach * 0.12, by: reach * 0.012 } * 0.35;
@@ -205,27 +227,8 @@ impl Of<'_> {
 }
 
 impl Of<'_> {
-    /// Water. What soaks it up is darker and deeper in colour; what stands on it lies level whatever is
-    /// under it and shines as one skin, in the hollows and where rain lies first, then down the sides in runs and drops.
-    fn wet(&self, soaks: f64) -> Vec<Layer> {
-        let d = self.0.damp.clamp(0., 1.);
-        let low = up_down() + Field::Cavity(0.05) * 0.25 + Field::Sunk { wide: 0.012, by: 6e-4 } * 0.10 + Field::Sunk { wide: 0.045, by: 1.6e-3 } * 0.16;
-        let soaked = (self.cloud(0.4, 0.58, 0.5, 220) + low.clone()).step(0.84 - 0.80 * d, 1.0 - 0.78 * d);
-        // Between the runs of it the stone is only wet.
-        let runs = self.long(0.016, [1., 1., 7.], 0.55, 0.25, 221) * 0.45 + self.cloud(0.10, 0.60, 0.5, 222) * 0.55;
-        let cut = 0.80 - 0.33 * d;
-        // It thins out to nothing at its edge: no line is drawn round it.
-        let film = (runs + low + Field::Facing([0., 0., 1.]).step(0.55, 0.95) * 0.08).step(cut - 0.03, cut + 0.13);
-        let drops = Field::Noise(Pattern { share: 0.62 * d, warp: 0.10, ..self.pattern(Kind::Spots, 0.0058, 223) });
-        let bead = drops.clone().step(0.02, 0.12);
-        vec![
-            Layer { color: one(to([1.; 3], [0.40, 0.385, 0.37], soaks)), rough: Some(Field::Num(0.42)), mask: Some(soaked * 0.94), multiply: true, ..Default::default() },
-            self.on("none", Layer { rough: Some(Field::Num(0.055)), level: 0.014, mask: Some(film.clone()), ..Default::default() }),
-            self.on("none", Layer { rough: Some(Field::Num(0.05)), level: 0.014, mask: Some(bead.clone() * film.clone().turned()), ..Default::default() }),
-            // A drop stands up round, and one that stands in the film is a part of it.
-            Layer { height: Some(drops.pow(0.5) * 9e-4), mask: Some(bead * film.turned()), ..Default::default() },
-        ]
-    }
+    /// Water, soaked in and standing on it.
+    fn wet(&self, soaks: f64) -> Vec<Layer> { wet::wet(self, soaks) }
 }
 
 /// How much water a stuff takes in: 0 for metal and glaze, 1 for earth.
@@ -330,7 +333,7 @@ fn stone(o: &Of, kind: &str) -> Vec<Layer> {
             // It splits in sheets: flat ground, then a step down to the next.
             let sheet = o.long(0.16, [1.6, 1., 1.], 0.5, 0.35, 361);
             let steps = Field::Op { how: super::field::How::Add, of: [0.36, 0.46, 0.55, 0.66].map(|x| sheet.clone().step(x, x + 0.012)).to_vec() };
-            let grain = o.long(0.011, [3., 1., 1.], 0.7, 0.2, 362);
+            let grain = o.long(0.011, [3., 1., 1.], 0.56, 0.2, 362);
             let mut v = vec![
                 o.on("slate", Layer { color: Some(Paint::Ramp(sum(vec![(o.cloud(0.22, 0.6, 0.5, 363), 0.7), (grain.clone(), 0.6), (steps.clone() * 0.25, 0.5)]), vec![shade(c, 0.5, 0.), shade(c, 0.78, 0.), c, shade(c, 1.3, 0.1), shade(c, 1.7, 0.3)])), rough: Some(between(grain.clone(), o.rough(0.66) - 0.14, o.rough(0.66) + 0.14)), metal: Some(Field::Num(0.)), height: Some(steps.clone() * 7e-4 + grain.clone() * 4.5e-4), ..Default::default() }),
                 // Iron in it, coming out as rust.
@@ -476,7 +479,7 @@ pub fn made(name: &str, l: &Look) -> Option<Mat> {
                 o.on("polished", coat(shade(c, 1.35, 0.), r - 0.17, 1., (Field::Raised { wide: 0.009, by: 1.6e-4 } * o.cloud(0.02, 0.62, 0.2, 45).step(0.3, 0.6)) * (0.75 * wear))),
             ];
             v.extend(rust(&o, l.rust.unwrap_or(0.28 * age + 0.1)));
-            v.push(o.on("polished", coat(to(shade(c, 1.5, 0.), h("#9b9894"), 0.35), 0.36, 1., o.worn(0.005, 0.014) * 0.85)));
+            v.push(o.on("polished", coat(to(shade(c, 1.5, 0.), h("#9b9894"), 0.35), 0.36, 1., (o.rubbed(0.0018, 51) * 0.9).max(Field::mark("use").step(0.3, 0.9) * (0.7 * wear)))));
             v.push(o.on("dirt", coat(h("#17130f"), 0.88, 0.1, o.hidden(0.025) * 0.85)));
             v
         }
@@ -504,16 +507,27 @@ pub fn made(name: &str, l: &Look) -> Option<Mat> {
             let rag = if grown { (o.laid(0.0075, 9., 0.70, 0.12, 51) + Field::Num(-0.5)) * 1.7 } else { (o.cloud(0.02, 0.68, 0.4, 51) + Field::Num(-0.5)) * 1.3 };
             // In the open a chip is small, one of a swarm where something struck; the broad ones begin at an edge.
             let struck = o.cloud(0.10, 0.55, 0.3, 53).step(0.66 - 0.2 * wear, 0.76 - 0.2 * wear);
-            let near = (Field::Edge(0.035) * 1.6 + Field::mark("use") * 0.7).most(1.);
+            let near = (Field::Edge(0.035) * (o.proud() * 0.6 + Field::Num(0.4)) * (o.lengths(62) * 1.1 + Field::Num(0.5)) + Field::mark("use") * 0.7).most(1.);
             let chips = if grown {
                 (o.laid(0.013, 5., 0.62, 0.25, 52).step(0.52, 0.80) + (o.laid(0.0024, 12., 0.7, 0., 69) + Field::Num(-0.5)) * 0.9) * (struck * 0.62 + near * 0.80).most(1.)
             } else {
-                let torn = (o.cloud(0.006, 0.74, 0., 69) + Field::Num(-0.5)) * 1.3;
-                ((o.holes(0.0085, 0.30, 52) + torn.clone()).step(0.25, 0.95) * struck.clone()).max((o.holes(0.026, 0.40, 76) + torn).step(0.15, 0.95) * near * struck)
+                // Where it was struck: a few specks and a chip as large as a lentil, however large the thing is.
+                let torn = (o.cloud(0.0040, 0.70, 0., 69) + Field::Num(-0.5)) * 0.9;
+                (o.holes(0.0048, 0.22, 52) + torn).step(0.35, 0.90) * struck * (o.proud() * 0.4 + Field::Num(0.6))
             };
             // The coat goes first along the very edge, in a broken line a hair wide.
             let line = Field::Rim(0.0012 + 0.0024 * wear) * 0.9 + rag.clone() * 0.8 + Field::Num(0.02);
-            let gone = (Field::Edge(0.005 + 0.008 * wear).max(Field::mark("edge") * 0.9) + rag + Field::Num(0.02)).max(line).max(chips * (cut + 0.12)).max(Field::mark("broken") * 1.2);
+            let gone = if grown { (Field::Edge(0.005 + 0.008 * wear).max(Field::mark("edge") * 0.9) * (o.proud() * 0.5 + Field::Num(0.5)) * (o.lengths(62) * 0.6 + Field::Num(0.55)) + rag + Field::Num(0.02)).max(line).max(chips * (cut + 0.12)) } else {
+                // Off sprayed metal it breaks away from the outer edges in bites a few millimetres deep, along those lengths of them that are knocked;
+                // the others lose a line no wider than a hair, where they stand out at all. A rim that lies low on a panel keeps its paint.
+                let bitten = (o.cloud(0.0065, 0.66, 0.35, 51) + Field::Num(-0.5)) * 1.5 + (o.cloud(0.0014, 0.7, 0., 61) + Field::Num(-0.5)) * 0.35;
+                // A corner that is rounded over has no line of its own: there it is the round itself that is hit.
+                let bites = Field::Rim(0.0036).max(Field::Edge(0.010) * 0.95) * o.proud() * o.lengths(62) * 1.05 + bitten.clone() * Field::Rim(0.0036).max(Field::Edge(0.010)).step(0., 0.5);
+                let hair = Field::Rim(0.0008 + 0.0010 * wear) * o.proud() * 1.1 + bitten.clone() * 0.45;
+                // Under a hand it goes thin first, over a palm's breadth.
+                let palm = Field::mark("use") * (0.45 + 0.35 * wear) + bitten * 0.35;
+                bites.max(hair).max(palm).max(chips * (cut + 0.12))
+            }.max(Field::mark("broken") * 1.2);
             let r = o.rough(0.42);
             // Bare for long, it is dull and brown in its middle, and bright where it went last.
             if matches!(l.under.as_str(), "paint" | "steel" | "iron") {
@@ -521,7 +535,7 @@ pub fn made(name: &str, l: &Look) -> Option<Mat> {
             }
             // Red lead on what rusts.
             let rusts = matches!(l.under.as_str(), "paint" | "steel" | "iron" | "rust");
-            v.push(o.on("plaster", Layer { color: one(if rusts { to(shade(c, 0.7, 0.4), h("#7c4a35"), 0.75) } else { to(shade(c, 0.9, 0.7), h("#8b7f74"), 0.6) }), rough: Some(Field::Num(0.8)), metal: Some(Field::Num(0.)), height: Some(Field::Num(6e-5)), mask: Some((gone.clone() + o.cloud(0.022, 0.62, 0.3, 74).step(0.40, 0.78) * -0.30).step(cut + 0.030, cut + 0.005)), fill: 0.6, ..Default::default() }));
+            v.push(o.on("plaster", Layer { color: one(if rusts { to(shade(c, 0.7, 0.4), h("#6b4236"), 0.82) } else { to(shade(c, 0.9, 0.7), h("#8b7f74"), 0.6) }), rough: Some(Field::Num(0.8)), metal: Some(Field::Num(0.)), height: Some(Field::Num(6e-5)), mask: Some(if grown { (gone.clone() + o.cloud(0.022, 0.62, 0.3, 74).step(0.40, 0.78) * -0.30).step(cut + 0.030, cut + 0.005) } else { (gone.clone() + o.cloud(0.016, 0.62, 0.3, 74).step(0.44, 0.58) * -0.35).step(cut + 0.075 + 0.06 * wear, cut + 0.060 + 0.06 * wear) }), fill: 0.6, ..Default::default() }));
             // Metal and plastic are sprayed; wood and walls get a brush, whose hairs show.
             let sprayed = matches!(l.under.as_str(), "paint" | "steel" | "iron" | "rust" | "brass" | "bronze" | "copper" | "gold" | "plastic");
             v.push(o.on(if sprayed { "sprayed" } else { "paint" }, Layer {

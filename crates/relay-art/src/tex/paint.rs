@@ -11,7 +11,7 @@ use super::way::{Ground, Laid, Way};
 use super::{Kind, Layer, Paint, Rgb};
 use rayon::prelude::*;
 use relay_mesh::bvh::Bvh;
-use relay_mesh::math::{add, cross, len, mul, sub, unit, V3};
+use relay_mesh::math::{add, cross, dot, len, mul, sub, unit, V3};
 use relay_mesh::{Data, Domain, Mesh};
 use std::sync::Arc;
 
@@ -88,7 +88,7 @@ pub fn flat_layer(l: &Layer) -> Layer {
     }
     let paint = |p: &Option<Paint>| p.as_ref().map(|p| match p { Paint::Ramp(f, c) => Paint::Ramp(flat(f), c.clone()), p => p.clone() });
     let of = |f: &Option<Field>| f.as_ref().map(flat);
-    Layer { color: paint(&l.color), glow: paint(&l.glow), rough: of(&l.rough), metal: of(&l.metal), height: of(&l.height), mask: of(&l.mask), alpha: of(&l.alpha), ..l.clone() }
+    Layer { color: paint(&l.color), glow: paint(&l.glow), rough: of(&l.rough), metal: of(&l.metal), height: of(&l.height), mask: of(&l.mask), alpha: of(&l.alpha), lean: l.lean.as_ref().map(|l| Box::new(l.each_ref().map(flat))), ..l.clone() }
 }
 
 /// How each part of a mesh lies: its middle, and its three ways, the longest first.
@@ -96,10 +96,13 @@ pub(crate) fn frames(m: &Mesh) -> Vec<Frame> {
     let part = m.u32s("part");
     let count = part.and_then(|p| p.iter().max()).map_or(1, |x| *x as usize + 1);
     let mut sums = vec![(0f64, [0f64; 3], [0f64; 6]); count];
+    let mut ends = vec![[f32::MAX, f32::MIN]; count];
     for f in 0..m.faces() {
         let v = m.face_verts(f);
         let a = m.face_area(f) as f64 / 3.;
-        let s = &mut sums[part.map_or(0, |p| p[f] as usize)];
+        let of = part.map_or(0, |p| p[f] as usize);
+        for c in v { let z = m.positions[*c as usize][2]; ends[of] = [ends[of][0].min(z), ends[of][1].max(z)] }
+        let s = &mut sums[of];
         for k in 0..3 {
             // The middle of each edge: exact for a flat triangle.
             let (p, q) = (m.positions[v[k] as usize], m.positions[v[(k + 1) % 3] as usize]);
@@ -116,7 +119,7 @@ pub(crate) fn frames(m: &Mesh) -> Vec<Frame> {
         let at = p.map(|x| x / w);
         let cov = |k: usize, x: usize, y: usize| c[k] / w - at[x] * at[y];
         let m = [[cov(0, 0, 0), cov(3, 0, 1), cov(4, 0, 2)], [cov(3, 0, 1), cov(1, 1, 1), cov(5, 1, 2)], [cov(4, 0, 2), cov(5, 1, 2), cov(2, 2, 2)]];
-        Frame { at: at.map(|x| x as f32), axes: ways(m), seed: super::noise::hash(i as i32, 11, 5, 77) }
+        Frame { at: at.map(|x| x as f32), axes: ways(m), seed: super::noise::hash(i as i32, 11, 5, 77), ends: ends[i] }
     }).collect()
 }
 
@@ -630,8 +633,9 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
             let mut lies: Vec<(u8, Vec<f32>)> = if marks.is_empty() { Vec::new() } else { vec![(0, vec![1.; n])] };
             let (mut col, mut rough, mut metal, mut lit) = (vec![[0.21f32; 3]; n], vec![0.6f32; n], vec![0f32; n], vec![[0f32; 3]; n]);
             let mut on = vec![1f32; if clear { n } else { 0 }];
+            let mut lean: Vec<V3> = Vec::new();
             for l in coats {
-                if l.color.is_none() && l.rough.is_none() && l.metal.is_none() && l.glow.is_none() && l.alpha.is_none() && (l.grain.is_none() || lies.is_empty()) || !cover(l, b, &scene, m) {
+                if l.color.is_none() && l.rough.is_none() && l.metal.is_none() && l.glow.is_none() && l.alpha.is_none() && l.lean.is_none() && (l.grain.is_none() || lies.is_empty()) || !cover(l, b, &scene, m) {
                     continue;
                 }
                 if let Some((tile, _)) = l.grain.filter(|_| !lies.is_empty()) {
@@ -656,6 +660,18 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
                 if let Some(f) = &l.alpha {
                     run(f, b, &scene, v);
                     on.iter_mut().zip(v.iter()).zip(m.iter()).for_each(|((o, v), m)| *o += (v - *o) * m);
+                }
+                // A coat over a pile holds its hairs down.
+                if again.is_none() && !lean.is_empty() && l.lean.is_none() && l.grain.is_some() { lean.iter_mut().zip(m.iter()).for_each(|(o, m)| *o = mul(*o, 1. - m)) }
+                if let Some(ways) = l.lean.as_ref().filter(|_| again.is_none()) {
+                    lean.resize(n, [0.; 3]);
+                    for (k, f) in ways.iter().enumerate() {
+                        run(f, b, &scene, v);
+                        for i in 0..n {
+                            let axis = scene.frames.get(b.part[i] as usize).filter(|_| ask.tile.is_none()).map_or(std::array::from_fn(|j| f32::from(j == k)), |f| f.axes[k]);
+                            lean[i] = add(lean[i], mul(axis, v[i] * m[i]));
+                        }
+                    }
                 }
                 if let Some(p) = &l.glow {
                     colour(p, b, &scene, v, c);
@@ -695,7 +711,12 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
                 let base = ask.hits.get(at).map_or([0., 0.], |u| u.n);
                 let up = (1. - base[0] * base[0] - base[1] * base[1]).max(0.0025).sqrt();
                 let s = slope(at, ask.faces[at]);
-                let w = unit([base[0] / up - s[0], base[1] / up - s[1], 1.]);
+                let mut w = unit([base[0] / up - s[0], base[1] / up - s[1], 1.]);
+                if let Some(l) = lean.get(i).filter(|l| **l != [0.; 3]) {
+                    let [t, k, _] = ask.model.frame(ask.faces[at], side, (at % side) as f32 + 0.5, (at / side) as f32 + 0.5);
+                    let k = [dot(*l, t), dot(*l, k)];
+                    w = unit([w[0] + k[0] * w[2], w[1] + k[1] * w[2], w[2]]);
+                }
                 if ask.deep {
                     (0..3).for_each(|k| normal[(x + k) * 2..][..2].copy_from_slice(&(((w[k] * 0.5 + 0.5).clamp(0., 1.) * 65535. + 0.5) as u16).to_be_bytes()));
                 } else {

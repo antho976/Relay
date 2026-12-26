@@ -465,6 +465,11 @@ fn a_file_says_what_the_game_has_to_have_of_it() {
         said["materials"].as_array().unwrap().iter().find(|m| m["name"] == "Glass").unwrap()["special"].clone()
     };
     let (deep, sheet) = (glass(json!({})), glass(json!({"thicknessFactor": 0.})));
+    // A wall bent round is no ball; clear window glass is green along its edge and never quite clean, and water is neither.
+    let wall = json!({"extensions": {"KHR_materials_transmission": {"transmissionFactor": 1.}, "KHR_materials_volume": {"thicknessFactor": 0.01}}, "pbrMetallicRoughness": {}});
+    let wall = special(&wall, || Some((0.25, 0.11)), || 0.).unwrap();
+    assert_eq!((&wall["Round"], &wall["Edge"], &wall["Dust"]), (&json!(0.), &json!([0.5, 0.7, 0.62]), &json!(0.02)));
+    assert_eq!((&deep["Edge"], &deep["Dust"]), (&json!([1., 1., 1.]), &json!(0.)));
     let near = |value: &Value, want: f64| assert!((value.as_f64().unwrap() - want).abs() < 0.01 * want.abs().max(1.), "{value} is not {want}");
     near(&deep["Thick"], 68.05);
     near(&deep["Round"], 0.691);

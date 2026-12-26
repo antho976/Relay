@@ -78,6 +78,10 @@ pub struct Layer {
     /// The fine tile that is its last millimetre ([`grain::number`]), and how many times its true size.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub grain: Option<(u8, f64)>,
+    /// Which way the hairs of a pile lie, along the part's three ways, as how far they lean the surface with them (1 is half a right
+    /// angle): each stroke of a hand over velvet turns another shade from every side. No height says that: a slope ends somewhere.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lean: Option<Box<[Field; 3]>>,
     /// What the material is besides its paint, for one that is hardly a paint: glass, velvet ([`stuff::KINDS`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub like: Option<String>,
@@ -88,12 +92,12 @@ impl Layer {
         fn of(p: &Option<Paint>) -> Option<&Field> {
             match p { Some(Paint::Ramp(f, _)) => Some(f), _ => None }
         }
-        [self.rough.as_ref(), self.metal.as_ref(), self.height.as_ref(), self.mask.as_ref(), of(&self.color), of(&self.glow), self.alpha.as_ref()].into_iter().flatten()
+        [self.rough.as_ref(), self.metal.as_ref(), self.height.as_ref(), self.mask.as_ref(), of(&self.color), of(&self.glow), self.alpha.as_ref()].into_iter().flatten().chain(self.lean.iter().flat_map(|l| l.iter()))
     }
 
     fn fields_mut(&mut self) -> impl Iterator<Item = &mut Field> {
         let of = [&mut self.color, &mut self.glow].into_iter().filter_map(|p| match p { Some(Paint::Ramp(f, _)) => Some(f), _ => None });
-        [&mut self.rough, &mut self.metal, &mut self.height, &mut self.mask, &mut self.alpha].into_iter().flatten().chain(of)
+        [&mut self.rough, &mut self.metal, &mut self.height, &mut self.mask, &mut self.alpha].into_iter().flatten().chain(of).chain(self.lean.iter_mut().flat_map(|l| l.iter_mut()))
     }
 
     /// Painted whole, with no tile to draw its finest part.
@@ -735,6 +739,15 @@ fn lay(f: &Finished, detail: &mut Option<Detail>, slot: &[u32], on: Vec<bool>, t
                     kept.0.lock().unwrap_or_else(|e| e.into_inner()).put(key, b.clone(), b.bytes());
                     break 'baked b;
                 }
+            }
+            // A lock's keyhole on a chest is looked at from as near as any of it, and has a hundredth of the picture: what there is little of is
+            // laid finer, which costs the rest next to nothing. Where the recipe says how fine anything is, it said all of it.
+            let mut dense = dense;
+            if t.dense.is_empty() && !t.rough && names.len() > 1 {
+                let mut each = vec![0f32; names.len()];
+                for (i, s) in slot.iter().enumerate().filter(|(i, _)| on.get(*i) == Some(&true)) { if let Some(e) = each.get_mut(*s as usize) { *e += f.mesh.face_area(i) } }
+                let all: f32 = each.iter().sum();
+                dense.iter_mut().zip(&each).for_each(|(d, e)| *d *= if *e < all * 0.015 { 1.9 } else if *e < all * 0.05 { 1.5 } else { 1. });
             }
             let dense: Vec<f32> = slot.iter().map(|s| dense.get(*s as usize).copied().unwrap_or(1.)).collect();
             let mut layout = if t.keep { uv::kept(&f.mesh, &on, t.size)? } else if t.rough {

@@ -89,7 +89,10 @@ fn what_godot_does_not_read_is_written_beside_the_models() {
     let art = root.join("game/art");
     let text = |f: &str| std::fs::read_to_string(art.join(f)).unwrap_or_else(|e| panic!("{f}: {e}"));
     let has = |f: &str, all: &[&str]| all.iter().for_each(|w| assert!(text(f).contains(w), "{f} has no {w}:\n{}", text(f)));
-    has("glass.tres", &["StandardMaterial3D", "transparency = 1", "refraction_enabled = true", "refraction_scale = 0.05", "albedo_color = Color(1, 1, 1, 0.06)"]);
+    has("glass.tres", &["StandardMaterial3D", "transparency = 1", "refraction_enabled = true", "refraction_scale = 0.05"]);
+    // Clear glass takes a little more of the red than of the green, as a pane does along its edge.
+    let tint: Vec<f64> = text("glass.tres").split_once("albedo_color = Color(").unwrap().1.split(')').next().unwrap().split(", ").map(|x| x.parse().unwrap()).collect();
+    assert!(tint[3] < 0.08 && tint[0] < tint[2] && tint[2] < tint[1], "{tint:?}");
     has("lacquer.tres", &["clearcoat_enabled = true", "clearcoat = 1", "clearcoat_roughness = 0.03"]);
     has("velvet.tres", &["ShaderMaterial", "path=\"relay_art_cloth.gdshader\"", "shader_parameter/sheen"]);
     has("wax.tres", &["subsurf_scatter_enabled = true", "subsurf_scatter_transmittance_enabled = true"]);

@@ -960,6 +960,9 @@ with its joint, dirt and worn edge; year rings show only where a piece is sawn o
 `("velvet")` are what they are in the light as well, with no `material()`; one said goes before it. What `shoes()` and `gloves()` bring of
 themselves (thread, rubber, buckles) is painted with a figure's `texture()` unless the recipe names it.
 
+**A flame** that is modelled (a glowing `material()` with "flame" in its name, not painted by the recipe) gets a small set of its own: blue at the foot,
+white in the middle, orange at the tip. Unreal's importer makes a `BP_` of such a mesh beside the `SM_`, with a lamp where the flame is: place that one.
+
 A body from `human()` is painted by `tex.body(f, skin=..., eyes=...)` (`tex/skin.rs`): one material each for
 body, head, eyes, teeth, mouth and hair, whose lips, cheeks, brows, stubble, knuckles and nails are laid by the
 measures the body was made from, so they stay in place whatever its sliders say.
@@ -1040,6 +1043,10 @@ A pattern alone reads as a pattern. Four things in the paint are there so that a
 - **Level coats** (`tex.layer(level=.014)`). The painted height under such a coat is brought to the mean of what is so far round it, by its mask, and no
   shade is left in the hollows it fills. `damp=` uses it for water on any ready material: a soak that darkens what takes water in, a film that gathers in
   hollows, where rain lies and in runs down the sides, and drops between.
+- **A coat that leans** (`Layer.lean`, inside the tool): a normal said outright in the part's own axes, for a pile stroked one way here and another there.
+  Velvet is made of it.
+- **What there is little of is laid finer**: a material with under 1.5 % of a set's faces gets 1.9 times the density, under 5 % 1.5 times, unless the
+  recipe says any density itself.
 - **Threads follow the part**, not the way a piece was packed: the fine tile of cloth, leather and brushed metal runs along the part's long way on
   every piece, and along another of its ways on a cap that the long one comes out of.
 

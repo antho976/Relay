@@ -83,8 +83,12 @@ fn velvet_shows_no_thread_and_its_face_is_dark() {
     let red = mid(l.iter().map(|x| x.0[0]).collect(), 0.5);
     let asked = light(f64::from(0x6d) / 255.) as f32;
     assert!(red > asked * 0.4 && red < asked * 1.15, "{red} for {asked}");
-    let lean = mid(l.iter().map(|x| x.3).collect(), 0.5);
-    assert!(lean < 0.12, "it leans by {lean}, as threads do");
+    // Its pile lies over, a hand's breadth one way and the next another: that is a lean, and no thread. A thread leans otherwise a pixel or two on.
+    let b = built(&format!("a = Asset('SM_X')\na.add({SLAB}, 'A')\na.texture({{'A': tex.like('velvet', color='#6d0f1e', wear=0, dirt=0)}}, size=1024)\na.done(ao=0, collide='none')"));
+    let (side, n) = pixels(b.finished.maps.as_ref().unwrap().get(Kind::Normal).unwrap()).unwrap();
+    let on = (side / 4..side * 3 / 4).flat_map(|y| (side / 4..side * 3 / 4).map(move |x| y * side + x));
+    let step = mid(on.map(|k| { let d = |i: usize| (f32::from(n[k][i]) - f32::from(n[k + 2][i])) / 127.5; d(0).hypot(d(1)) }).collect(), 0.5);
+    assert!(step < 0.03, "it leans otherwise by {step} two pixels on, as threads do");
 }
 
 #[test]

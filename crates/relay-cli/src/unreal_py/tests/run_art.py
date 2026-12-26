@@ -690,7 +690,7 @@ fake.__dict__.update(
         get_texture_parameter_names=lambda m: ["Albedo Texture", "Normal"], get_vector_parameter_names=lambda m: ["Tint"], get_scalar_parameter_names=lambda m: ["Roughness Amount"]),
     **nodes(MaterialExpressionTextureCoordinate=("coordinate_index",), MaterialExpressionMultiply=("const_a", "const_b"), MaterialExpressionDivide=("const_a", "const_b"), MaterialExpressionMax=("const_a", "const_b"), MaterialExpressionPower=("const_exponent",),
             MaterialExpressionScalarParameter=("parameter_name", "default_value"), MaterialExpressionVectorParameter=("parameter_name", "default_value"), MaterialExpressionTextureSampleParameter2D=("parameter_name", "texture", "sampler_type", "mip_value_mode", "const_mip_value"),
-            MaterialExpressionLinearInterpolate=("const_a", "const_b", "const_alpha"), MaterialExpressionCustom=("code", "inputs", "output_type", "description"), MaterialExpressionSceneDepth=(), MaterialExpressionLandscapeLayerBlend=("layers",),
+            MaterialExpressionLinearInterpolate=("const_a", "const_b", "const_alpha"), MaterialExpressionCustom=("code", "inputs", "output_type", "description"), MaterialExpressionSceneDepth=(), MaterialExpressionLocalPosition=(), MaterialExpressionNoise=("scale", "levels", "output_min", "output_max", "turbulence", "quality"), MaterialExpressionLandscapeLayerBlend=("layers",),
             MaterialExpressionConstant=("r",), MaterialExpressionConstant2Vector=("r", "g"), MaterialExpressionSubtract=("const_a", "const_b"), MaterialExpressionAppendVector=(), MaterialExpressionMakeMaterialAttributes=(), MaterialExpressionFresnel=("exponent", "base_reflect_fraction"), MaterialExpressionOneMinus=(), MaterialExpressionSquareRoot=(), MaterialExpressionSaturate=(), MaterialExpressionThinTranslucentMaterialOutput=(), MaterialExpressionDDX=(), MaterialExpressionDDY=(), MaterialExpressionAdd=("const_a", "const_b"),
             MaterialExpressionTextureObjectParameter=("parameter_name", "texture", "sampler_type"), MaterialExpressionComponentMask=("r", "g", "b", "a"), MaterialExpressionStaticSwitchParameter=("parameter_name", "default_value"),
             MaterialExpressionShadowReplace=(),
@@ -889,7 +889,7 @@ for version in (8, 9):
     del tags["/Game/Relay/M_Art_Leaf"]["RelayDrawn"]
     was, leaf_was = (dict(veil.pins), len(veil.nodes)), len(world["/Game/Relay/M_Art_Leaf"].nodes)
     older = run("lamp")
-    check(older["ok"] and older["renewed"] == ["M_Art_Glass"] and drawn("Glass")[0] == "2" and world[pane.path] is pane and ours("Glass").parent is pane and "MP_REFRACTION" in pane.pins and saved == [pane.path], older)
+    check(older["ok"] and older["renewed"] == ["M_Art_Glass"] and drawn("Glass")[0] == "3" and world[pane.path] is pane and ours("Glass").parent is pane and "MP_REFRACTION" in pane.pins and saved == [pane.path], older)
     check((dict(veil.pins), len(veil.nodes)) == was and len(world["/Game/Relay/M_Art_Leaf"].nodes) == leaf_was and sum("is of an older make" in note for note in older["notes"]) == 2, older)
     # The last millimetre. Without relay-art it says so and all else comes in; with it the tiles come once a project, the
     # parent is drawn anew with them behind a switch, and the thing that has the picture turns it on.

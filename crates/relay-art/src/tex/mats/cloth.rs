@@ -115,18 +115,22 @@ fn velvet(o: &Of) -> Vec<Layer> {
     let r = o.rough(0.86);
     let work = Work { thread: shade(c, 0.9, 0.), thick: 0.0008, long: 0.0024, gap: 0.0008, wide: 0.0005, seams: &[0.0025], second: None, pucker: 0.0009, size: 0.014, pale: (shade(c, 1.5, 0.2), 0.2 + 0.4 * wear) };
     let low = Field::Ao(0.035).turned().step(0.08, 0.8) * 0.55 + Field::Cavity(0.012) * 0.6 + Field::mark("low") * 0.4;
-    // How it was stroked: broad, then as fingers leave it, then the tufts.
-    let lay = o.laid(0.050, 2.0, 0.40, 0.65, 98);
-    let finger = o.laid(0.012, 5., 0.42, 0.45, 99);
-    let tuft = o.laid(0.0009, 3.5, 0.75, 0., 105);
-    let over = sum(vec![(lay.clone(), 1.), (finger.clone(), 0.55)]);
-    let tone = sum(vec![(over.clone().step(0.32, 0.72), 0.55), (tuft.clone(), 0.16), (o.cloud(0.18, 0.5, 0.4, 106), 0.20)]) + Field::Num(-0.04);
+    // How it was stroked: each patch lies one way, with a clear border where the hand turned; inside it, streaks as fingers leave them. That
+    // is no paint but how the hairs lean: from another side the light patches are the dark ones.
+    let lay = |k| o.cloud(0.075, 0.30, 0.55, k).step(0.36, 0.64);
+    let (one_way, other) = (lay(98), lay(110));
+    let finger = o.laid(0.0075, 7., 0.40, 0.30, 99);
+    let tuft = o.laid(0.0016, 5., 0.75, 0., 105);
+    let off = |f: &Field, by: f64| (f.clone() + Field::Num(-0.5)) * by;
+    let tone = sum(vec![(one_way.clone(), 0.12), (finger.clone(), 0.16), (tuft.clone(), 0.10), (o.cloud(0.18, 0.5, 0.4, 106), 0.12)]);
+    let lean = [off(&one_way, 0.56) + Field::Num(0.16) + off(&tuft, 0.12), off(&other, 0.58) + off(&finger, 0.55), off(&one_way, -0.36) + off(&other, 0.30) + off(&finger, 0.24)];
     let mut v = vec![
         o.on("velvet", Layer {
-            color: Some(Paint::Ramp(tone, vec![shade(c, 0.42, 0.), shade(c, 0.62, 0.), shade(c, 0.84, 0.), shade(c, 1.10, 0.01), shade(c, 1.42, 0.04)])),
-            rough: Some(Field::Num(r + 0.06) - over.clone().step(0.50, 0.80) * 0.16),
+            color: Some(Paint::Ramp(tone, vec![shade(c, 0.26, 0.), shade(c, 0.44, 0.), shade(c, 0.62, 0.), shade(c, 0.82, 0.), shade(c, 1.04, 0.)])),
+            rough: Some(Field::Num(r + 0.06) - one_way * 0.06),
             metal: Some(Field::Num(0.)),
-            height: Some(over.clone().step(0.25, 0.80) * 3e-4 + tuft * 4e-5),
+            height: Some(finger * 6e-5 + tuft * 4e-5),
+            lean: Some(Box::new(lean)),
             ..Default::default()
         }),
         Layer { color: one(shade(c, 0.30, 0.05)), mask: Some((low.clone() * 1.1 + Field::Num(-0.1)).step(0.1, 0.9) * 0.55), ..Default::default() },
@@ -134,9 +138,9 @@ fn velvet(o: &Of) -> Vec<Layer> {
     if wear > 0. {
         // Worn it loses its hairs, on what stands out first: flat, pale and a little shiny.
         let bald = (Field::Edge(0.016) * 0.7 * sewn::loose()).max(Field::mark("edge").max(Field::mark("use")) * 0.8) + (o.cloud(0.03, 0.66, 0.3, 107) + Field::Num(-0.5)) * 1.1;
-        v.push(Layer { color: one(shade(c, 1.45, 0.22)), rough: Some(Field::Num(r - 0.16)), mask: Some(bald.step(0.85 - 0.5 * wear, 1.35 - 0.5 * wear) * (0.75 * (wear * 3.).min(1.))), ..Default::default() });
+        v.push(Layer { color: one(shade(c, 1.25, 0.12)), rough: Some(Field::Num(r - 0.16)), mask: Some(bald.step(0.95 - 0.5 * wear, 1.40 - 0.5 * wear) * (0.60 * (wear * 3.).min(1.))), ..Default::default() });
     }
-    v.push(stain(h("#8c7a60"), o.cloud(0.13, 0.62, 0.5, 108).step(0.62 - 0.1 * dirt, 1.0) * (0.6 * dirt.max(0.4 * age)) * sewn::handled()));
+    v.push(stain(h("#8c7a60"), o.cloud(0.13, 0.62, 0.5, 108).step(0.66 - 0.1 * dirt, 1.0) * (0.45 * dirt.max(0.4 * age)) * sewn::handled()));
     v.push(coat(h("#5d5447"), 0.95, 0., (low + (o.cloud(0.02, 0.7, 0.3, 109) + Field::Num(-0.5)) * 0.9).step(0.5, 1.1) * (0.55 * dirt)));
     v.extend(creased(o));
     v.extend(sewn::coats(&work, [0.42, 0.42, 0.44]));
