@@ -131,6 +131,8 @@ pub struct Build {
     pub s: f32,
     /// How far muscles stand out, 1 on an ordinary man.
     pub cut: f32,
+    /// And bones that lie under the skin.
+    pub bone: f32,
     pub heavy: f32,
     pub lean: f32,
     pub young: f32,
@@ -214,7 +216,7 @@ pub fn lay(m: &mut Make, h: &HumanRecipe, b: &Bones, k: &Build) {
         if knots.len() > 3 { laid.push((Strand::new(&knots, soft), part)) }
     };
     let muscle = |mm: f32| mm * 0.001 * s * k.cut;
-    let bone = |mm: f32| mm * 0.001 * s * (1. - 0.85 * k.heavy) * (1. - 0.45 * k.young) * (1. + 0.6 * k.lean);
+    let bone = |mm: f32| mm * 0.001 * s * k.bone * (1. - 0.85 * k.heavy) * (1. - 0.45 * k.young) * (1. + 0.6 * k.lean);
     if h.has("arms") {
         let ax = Axis::new(b.at("upperarm_l"), b.at("lowerarm_l"), b.at("hand_l"), [std::f32::consts::FRAC_1_SQRT_2, 0., std::f32::consts::FRAC_1_SQRT_2]);
         let size = [len(sub(ax.b, ax.a)) / 0.28 * 0.4 + s * 0.6, len(sub(ax.c, ax.b)) / 0.26 * 0.4 + s * 0.6];

@@ -20,11 +20,14 @@ pub mod hand;
 pub mod hang;
 pub mod head;
 pub mod lump;
+pub mod mould;
 pub mod roll;
+pub mod scan;
 pub mod sinew;
 pub mod strand;
 pub mod muscle;
 pub mod skin;
+pub mod stand;
 pub mod uneven;
 pub mod unfold;
 pub mod words;
@@ -216,7 +219,7 @@ impl Shares {
 fn plenty(tris: u32) -> f32 { ((tris as f32 - 5e3) / 9e3).clamp(0., 1.) }
 
 /// Triangles for the strips its brows are in a game, and as many for its lashes.
-pub fn fringe(tris: u32) -> u32 { 130 + (470. * plenty(tris)) as u32 }
+pub fn fringe(tris: u32) -> u32 { 130 + (470. * plenty(tris) + 430. * ((tris as f32 - 14e3) / 2e4).clamp(0., 1.)) as u32 }
 
 fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
     let bones = h.bones()?;
@@ -320,7 +323,7 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
     use rayon::prelude::*;
     let there = [true, headed && !caged, armed, true];
     let mut skins: Vec<Skin> = rooms.par_iter().zip(there).map(|(r, t)| if t { Skin::of(bare, r) } else { Skin::default() }).collect();
-    let arm = |p: V3| f.from_part(p, |x| matches!(x, Part::Arm | Part::Finger(_))) < f.from_part(p, |x| !matches!(x, Part::Arm | Part::Finger(_)));
+    let arm = |p: V3| f.from_part(p, |x| matches!(x, Part::Arm | Part::Finger(_))) < f.from_part(p, |x| !matches!(x, Part::Arm | Part::Finger(_) | Part::Whole));
     let at_hand = |p: V3| dot(sub(p, hand_at), long);
     let at_foot = |p: V3| foot_z - p[2];
     let (body_cut, others) = skins.split_at_mut(1);
@@ -406,8 +409,15 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
     // Eyes, teeth and lashes have their own triangles, fewer in a small figure, and the skin has what they leave.
     let fine = plenty(h.tris);
     let maw = brute.is_some();
-    let (eye, (upper, lower, tongue)) = (head::eye(&face, fine), head::teeth(&face, fine, maw));
-    let gums = if maw { let (a, b) = head::gums(&face, fine); [a, b] } else { Default::default() };
+    let scanned = caged && scan::scanned(h);
+    let eye = head::eye(&face, fine);
+    // A great mouth has teeth of its own.
+    let people = scanned && !maw;
+    let ((upper, lower, tongue), own_gum) = if people {
+        let [a, b, c, d] = cast::mouth(h, &b, h.tris);
+        ((a, b, d), c)
+    } else { (head::teeth(&face, fine, maw), Skin::default()) };
+    let gums = if people { [own_gum, Skin::default()] } else if maw { let (a, b) = head::gums(&face, fine); [a, b] } else { Default::default() };
     let grown = cast.as_ref().map(|c| {
         let [up, low] = c.lids();
         (growth::caruncle(c.corner(), face.eye, cm, fine), growth::lashes(&up, &low, face.eye, cm, h.masc as f32, h.seed + 5, fine))
@@ -541,12 +551,12 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
         }).collect(),
         None => moves(&on_head, &|v| marks.lip[of(v)], &|v| marks.inside[of(v)], &|v| marks.lid[of(v)].map(|l| mirrored(v, l))),
     };
-    skin_moves.iter_mut().filter(|m| m.0 == "jaw_open").for_each(|m| unfold::unfold(&skin.at, &skin.tris, |t| mats[t] != "Mouth", &mut m.1));
+    if !scanned { skin_moves.iter_mut().filter(|m| m.0 == "jaw_open").for_each(|m| unfold::unfold(&skin.at, &skin.tris, |t| mats[t] != "Mouth", &mut m.1)); }
     let up: Vec<V3> = (0..skin.at.len()).map(|v| { let u = up[of(v)]; if marks.lip[of(v)] != 0 || marks.inside[of(v)].is_some() || marks.lid[of(v)].is_some() { [0.; 3] } else { mirrored(v, u) } }).collect();
     mats.shrink_to_fit();
-    let on_ear = |v: usize| own.get(of(v)).copied().flatten().is_some_and(|k| bust::base().over[k as usize][2] > 0.5);
+    let on_ear = |v: usize| own.get(of(v)).copied().flatten().is_some_and(|k| scan::base_of(h).over[k as usize][2] > 0.5);
     let scalp = if h.hair.is_some() { let mut s = Skin { at: skin.at.clone(), tris: skin.tris.iter().zip(&mats).filter(|(t, m)| *m == "Head" && !t.iter().any(|v| on_ear(*v as usize))).map(|(t, _)| *t).collect() }; s.compact(); s } else { Skin::default() };
-    let usual = bust::base();
+    let usual = scan::base_of(h);
     let still: Vec<[f32; 6]> = match &cast {
         None => Vec::new(),
         Some(c) => (0..skin.at.len()).map(|v| {
@@ -605,9 +615,9 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
     aside(eye, "Eye", true, None, None);
     aside(upper, "Teeth", false, Some(0.), None);
     aside(lower, "Teeth", false, Some(1.), None);
-    aside(tongue, "Mouth", false, Some(0.85), None);
+    aside(tongue, "Mouth", false, Some(if people { 1. } else { 0.85 }), None);
     let [over, under] = gums;
-    if maw {
+    if maw || scanned {
         aside(over, "Mouth", false, Some(0.), None);
         aside(under, "Mouth", false, Some(1.), None);
     }

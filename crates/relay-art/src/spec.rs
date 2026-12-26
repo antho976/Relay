@@ -203,9 +203,10 @@ f.beast(kind, height, bulk=.5, muscle=.5, age=.4, legs, neck, head, muzzle, ears
   (mane, tail); tex.body(f) paints them all, and once painted its coat grows as strands coloured
   as the paint, strips along them in a game where it is long (at most 50000 triangles, tris= says fewer), in the skin's own picture where it is short: f.groom("fur", length=, thick=, tris=) says how; f.groom("mane") the mane and tail alone. hair="solid" keeps locks of mesh. f.face("snarl"): blink jaw_open snarl ears_back sniff, blink_l. cap() and egg() melt more into it.
 f.face("smile")     ready on it, no pulls: blink smile frown jaw_open pucker brow_up brow_down squint sneer; blink_l smile_r ...
-f.twist(count=1, bend=True)     on any body with arms or legs: bones that keep them in shape, moved by the others in each clip.
+f.twist(count=1, bend=True, fingers=False)     on any body with arms or legs: bones that keep them in shape, moved by the others in each clip.
   count in every forearm, upper arm and thigh share out its roll (lowerarm_twist_01_l); bend adds one at each elbow, knee,
-  wrist, shoulder and hip (calf_half_l). 16 bones, or 22 with count=2. Say it again on a base() that came with them.
+  wrist, shoulder and hip (calf_half_l). 16 bones, or 22 with count=2. fingers=True: 24 more, at the knuckles (index_02_half_l), and a fist
+  seen near is round. Say it again on a base() that came with them.
 ```
 p = Figure("SK_Ranger")
 p.human(masc=.2, muscle=.6, face={"nose_long": .3, "jaw_wide": -.2}, tris=16000)
@@ -578,7 +579,7 @@ lights    up to 16, watts as in Blender: {"area":at,"to":at,"size":m|[w,h],"roun
 env       a colour, "sky.hdr" or .exr, {"file","turn","power"}, or {"top","horizon","ground","fall","windows":[{"way","full","end","color","power"}]}.
           With lights or env there is no set, unless light is said too.
 camera    fitted to the subject. {turn=30, tilt=15, lens=85 mm, fill=.86, roll, fstop, focus:at} or {from:at, to:at}, or
-          {on:"head"} | {on:"Hood"} | {on:"spine_04:.5@0", near:.15}: close on a bone, a material, a thing or a place, near: metres round it; or
+          {on:"head"} | {on:"Hood"} | {on:"spine_04:.5@0", near:.15}: close on a bone (a head: level with its eyes), a material, a thing or a place, near: metres round it; or
           {flat:True, across: metres} with no perspective. "front" "side" "back" "top" are flat. turn 0 is the front (-Y).
           [{name:"whole", ..}, {name:"face", ..}]: a picture from each, <name>.face.png, of one scene built once.
 size      1024 | [w, h].   sizes=[256,64]: smaller copies of the same picture.   bits=16.   out="a/b.png"

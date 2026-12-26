@@ -390,6 +390,13 @@ fn tried(sewn: &Sewn, mut w: Vec<Weights>, under: &Figure, f: &Figure, quick: bo
     let names: Vec<String> = f.joints.iter().map(|j| super::moved::plain(&j.name)).collect();
     let arm = crate::cloth::wear::arm_bones(f, &names);
     let of_arm: Vec<bool> = under.skin.iter().map(|h| h.iter().filter(|(j, _)| arm[*j as usize]).map(|x| x.1).sum::<f32>() > 0.6).collect();
+    // Outside of one thigh's bone nothing goes by the other leg, however well a share of it would take a hem out of the hip:
+    // a shirt's end stood a quarter of the way to where the other one goes.
+    let g = super::globals(&f.joints, &f.rest());
+    let thigh = ["thigh_l", "thigh_r"].map(|n| names.iter().position(|x| x == n).map(|i| g[i].t[0]));
+    let mid = match thigh { [Some(l), Some(r)] => Some(((l + r) / 2., (l - r).abs() / 2.)), _ => None };
+    let leg: Vec<f32> = names.iter().map(|n| if !["thigh", "calf", "foot", "ball"].iter().any(|b| n.starts_with(b)) { 0. } else if n.contains("_l") && !n.contains("_r") { 1. } else { -1. }).collect();
+    let far_leg = |p: V3, b: u16| mid.is_some_and(|(m, wide)| leg[b as usize] * (p[0] - m) < -wide);
     let arms: Vec<[u32; 3]> = if sewn.points.iter().any(|p| p.1) { body.iter().filter(|t| t.iter().all(|v| of_arm[*v as usize])).copied().collect() } else { Vec::new() };
     let poses: Vec<Pose> = super::range::poses(&bones, true).iter().step_by(if quick { 3 } else { 1 }).map(|p| {
         let by = f.moves(p);
@@ -428,8 +435,9 @@ fn tried(sewn: &Sewn, mut w: Vec<Weights>, under: &Figure, f: &Figure, quick: bo
             }).collect();
             if !goals.iter().any(|g| g.1) { return None }
             // Its own bones and those of the cloth round it.
-            let mut from: Weights = w[v].iter().filter(|x| on[v].contains(&x.0)).copied().collect();
-            for b in &on[v] { if from.iter().all(|y| y.0 != *b) { from.push((*b, 1e-4)) } }
+            let mut from: Weights = w[v].iter().filter(|x| on[v].contains(&x.0) && !far_leg(pts[v], x.0)).copied().collect();
+            if from.is_empty() { from = w[v].clone() }
+            for b in on[v].iter().filter(|b| !far_leg(pts[v], **b)) { if from.iter().all(|y| y.0 != *b) { from.push((*b, 1e-4)) } }
             let from = most(from, super::fit::MOST);
             let mut wish = super::fit::Wish::new(from.len());
             for (p, (goal, moved)) in poses.iter().zip(&goals) {

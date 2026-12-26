@@ -503,7 +503,8 @@ impl Marks {
             let [a, b] = usual(g, f);
             let ([worn, fair, flush, wet], bends) = zones(g, f, thick);
             // Skin that is much bent lies in folds, and thick skin everywhere but where it is soft.
-            let folded = thick * (0.25 + 0.55 * worn + 0.45 * bends - 0.35 * fair) + (1. - thick) * 0.30 * bends * (0.3 + 0.7 * old);
+            // On a person's arm those folds, a centimetre apart, look like an elephant's.
+            let folded = thick * thick * (0.25 + 0.55 * worn + 0.45 * bends - 0.35 * fair) + (1. - thick) * 0.30 * bends * (0.3 + 0.7 * old);
             let netted = thick * (0.55 + 0.45 * worn) + (1. - thick) * (0.10 + 0.35 * bends + 0.25 * old);
             let way = g.on_face(f.at, f.up).map_or_else(|| g.across(f), |x| x.0);
             Here { is: [a, b, worn * thick, fair * thick, flush * thick, wet, folded.clamp(0., 1.), netted.clamp(0., 1.)], way }
@@ -530,7 +531,7 @@ fn zones(g: &Ground, f: &Foot, thick: f32) -> ([f32; 4], f32) {
     let worn = most(&[w("back"), w("shoulders"), w("nape"), 0.8 * w("scalp"), 0.7 * w("brow"), elbows, knees, knuckles, 0.75 * arms * arm, 0.6 * legs * leg, 0.6 * w("hands"), 0.6 * w("feet")]);
     let fair = most(&[w("belly"), 0.6 * w("chest"), w("palms"), w("soles"), 0.75 * arms * (1. - arm), 0.55 * legs * (1. - leg), 0.5 * w("neck") * (1. - w("nape"))]);
     let flush = most(&[0.8 * elbows, 0.8 * knees, knuckles, 0.8 * w("toes"), w("ears"), rosy * if thick > 0.9 { nose.powi(3) } else { 0.9 * nose }, 0.6 * w("cheeks"), lips, 0.7 * w("eyes"), 0.35 * w("belly")]);
-    let wet = most(&[lips * lips, 0.7 * rosy * nose * nose, 0.6 * w("eyes").powi(3), 0.35 * w("brow"), 0.25 * w("nape"), 0.2 * w("chest")]);
+    let wet = most(&[lips * lips, 0.7 * rosy * nose * nose, 0.6 * w("eyes").powi(3), 0.35 * w("brow"), 0.25 * w("nape"), 0.08 * w("chest")]);
     ([worn.min(1.), fair.min(1.), flush.min(1.), wet.min(1.)], bends.min(1.))
 }
 

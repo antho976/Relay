@@ -3,7 +3,7 @@
 
 use super::math::{axis, inv, norm, qmul, turn, Trs};
 use super::{globals, moved, Clip, Figure};
-use relay_mesh::math::{add, sub, V3};
+use relay_mesh::math::{add, len, lerp, sub, V3};
 
 const ROUND: usize = 24;
 
@@ -30,11 +30,27 @@ fn sector(x: f32, y: f32) -> f32 {
 }
 
 impl Girth {
-    pub fn of(f: &Figure) -> Option<Girth> {
+    /// Of a body that is wide, or of one whose skirt is: none where arms hang free as they are.
+    pub fn needed(f: &Figure, wide: bool) -> Option<Girth> {
+        let all = Girth::of(f, true)?;
+        if wide { return Some(all) }
+        let (skin, hips) = (Girth::of(f, false)?, &all.halves[0]);
+        let beside = |a: usize| [0, 1, ROUND / 2 - 1, ROUND / 2, ROUND / 2 + 1, ROUND - 1].contains(&a);
+        // Below the hips' joint, where hands hang.
+        let low = (0.9 * all.size / hips.step) as usize;
+        let out = hips.out.iter().zip(&skin.halves[0].out).take(low).any(|(o, s)| (0..ROUND).any(|a| beside(a) && o[a] > s[a] + 0.08 * all.size));
+        out.then_some(all)
+    }
+
+    fn of(f: &Figure, worn: bool) -> Option<Girth> {
         let at = |n: &str| f.joints.iter().position(|j| moved::plain(&j.name) == n);
         let g = globals(&f.joints, &f.rest());
         let (hips, chest, neck) = (at("pelvis")?, at("spine_03")?, at("neck_01")?);
-        let trunk: Vec<bool> = f.joints.iter().map(|j| { let n = moved::plain(&j.name); n == "pelvis" || n.starts_with("spine") || n.starts_with("thigh") }).collect();
+        let mut trunk: Vec<bool> = f.joints.iter().map(|j| { let n = moved::plain(&j.name); n == "pelvis" || n.starts_with("spine") || n.starts_with("thigh") }).collect();
+        // And what hangs from it: a skirt's own bones.
+        for j in 0..trunk.len() { trunk[j] |= f.joints[j].parent.is_some_and(|p| trunk[p]) && !["clavicle", "neck", "calf"].iter().any(|n| moved::plain(&f.joints[j].name).starts_with(n)) }
+        let cloth = f.mesh.u32s("worn");
+        let of_cloth = |v: usize| cloth.is_some_and(|w| w[v] > 0);
         let size = g[neck].t[2] - g[hips].t[2];
         let split = 0.5 * (g[hips].t[2] + g[chest].t[2]);
         let halves = [(hips, g[hips].t[2] - 0.9 * size, split), (chest, split, g[neck].t[2])].map(|(bone, low, high)| {
@@ -42,11 +58,22 @@ impl Girth {
             let n = ((high - low) / step).ceil() as usize + 1;
             let y = g[bone].t[1];
             let mut out = vec![[0f32; ROUND]; n];
-            for (p, h) in f.mesh.positions.iter().zip(&f.skin) {
-                if !trunk[h[0].0 as usize] || p[2] < low || p[2] > high { continue }
+            let mut on = |p: V3| {
+                if p[2] < low || p[2] > high { return }
                 let (z, a) = (((p[2] - low) / step) as usize, sector(p[0], p[1] - y));
                 // What a point covers of the round is as wide as the skin's triangles are.
                 for z in [z, z + 1] { for a in [a as usize, a as usize + 1] { let o = &mut out[z.min(n - 1)][a % ROUND]; *o = o.max(p[0].hypot(p[1] - y)) } }
+            };
+            let own = |v: usize| (worn || !of_cloth(v)) && trunk[f.skin[v][0].0 as usize];
+            (0..f.skin.len()).filter(|v| own(*v)).for_each(|v| on(f.mesh.positions[v]));
+            // And along its edges: a plate of few triangles is as wide as the same one of many.
+            for t in f.mesh.tris() {
+                for [v, w] in [[t[0], t[1]], [t[1], t[2]], [t[2], t[0]]] {
+                    let (p, q) = (f.mesh.positions[v as usize], f.mesh.positions[w as usize]);
+                    let parts = (len(sub(q, p)) / (0.5 * step)) as usize;
+                    if parts == 0 || !own(v as usize) || !own(w as usize) { continue }
+                    (1..=parts).for_each(|k| on(lerp(p, q, k as f32 / (parts + 1) as f32)));
+                }
             }
             Barrel { bone, low, step, y, out }
         });
@@ -71,12 +98,17 @@ pub fn clear(f: &Figure, c: &mut Clip) {
     let at = |n: &str| f.joints.iter().position(|j| moved::plain(&j.name) == n);
     let Some(chest) = at("spine_03") else { return };
     let n = c.frames.len();
+    // What hangs is not where it was at rest: a leg set forward or a hip let down brings it out by some centimetres.
+    let room = if f.sways.is_empty() { 0.02 } else { 0.09 };
     for (side, s) in [("l", 1f32), ("r", -1.)] {
         let bones = ["upperarm", "lowerarm", "hand", "middle_01", "middle_03"].map(|b| at(&format!("{b}_{side}")));
         let [Some(arm), Some(elbow), Some(hand), ..] = bones else { continue };
         let ends: Vec<(usize, f32)> = [(Some(elbow), 0.10), (Some(hand), 0.06), (bones[3], 0.05), (bones[4], 0.03)].into_iter().filter_map(|(b, r)| b.map(|b| (b, r * girth.size))).collect();
+        // And its fingers to their ends, the first and the last of them too: a skirt stands widest where they are.
+        let tips: Vec<[usize; 2]> = ["index", "middle", "ring", "pinky"].iter().filter_map(|d| Some([at(&format!("{d}_02_{side}"))?, at(&format!("{d}_03_{side}"))?])).collect();
         let want: Vec<f32> = c.frames.iter().map(|p| {
             let g = globals(&f.joints, p);
+            let tips: Vec<V3> = tips.iter().map(|t| { let (a, b) = (g[t[0]].t, g[t[1]].t); add(b, sub(b, a)) }).collect();
             let ahead = turn(qmul(g[chest].r, inv(rest[chest].r)), [0., 1., 0.]);
             let o = g[arm].t;
             let clear = |deg: f32| {
@@ -88,7 +120,7 @@ pub fn clear(f: &Figure, c: &mut Clip) {
                     let first = last == o;
                     last = p;
                     !girth.holds(&rest, &g, p, *r) && (first || !girth.holds(&rest, &g, mid, *r))
-                })
+                }) && tips.iter().all(|t| !girth.holds(&rest, &g, add(o, turn(q, sub(*t, o))), room * girth.size))
             };
             (0..=35).map(|i| i as f32 * 2.).find(|d| clear(*d)).unwrap_or(0.)
         }).collect();

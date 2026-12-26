@@ -121,7 +121,7 @@ impl Lines<'_> {
                 let j = chance(self.seed ^ 0x6e, i as u32) - 0.5;
                 let lean = unit(add(b.axis, [0.16 * j, 0., 0.]));
                 let l = self.arc(along(&b, t + 0.06 * j), lean, flat([0.5 * j, -1., 0.], lean), 96. + 40. * j, -5. * MM * self.g.s);
-                let deep = if i % 2 == 1 { 0.16 + 0.50 * o * o } else { 0.05 + 0.40 * o * o };
+                let deep = if i % 2 == 1 { 0.07 + 0.55 * o * o } else { 0.02 + 0.42 * o * o };
                 self.put(out, Line::Crease, l, 1.3 + 0.9 * o, deep);
             }
         }
@@ -328,7 +328,7 @@ impl Lines<'_> {
         let neck = of(&hang, &["neck"]);
         let bends = word(g, "joints", f, &hang).max(at_joint(g, f, "ball", 0.08) * 0.8);
         let limbs = of(&hang, &["lowerarm", "calf", "foot"]);
-        let strong = (0.05 + 0.55 * o) + hands * (0.35 + 0.6 * o) + bends * (0.45 + 0.5 * o) + neck * (0.15 + 0.7 * o) + limbs * 0.45 * o;
+        let strong = (0.05 + 0.55 * o) + hands * (0.35 + 0.6 * o) + bends * (0.45 + 0.5 * o) + neck * (0.02 + 0.8 * o) + limbs * 0.45 * o;
         let bare = 1. - 0.7 * word(g, "palms", f, &hang) - 0.7 * word(g, "soles", f, &hang);
         Some((g.across(f), here * strong.min(1.7) * bare.max(0.)))
     }

@@ -230,7 +230,10 @@ impl Hand {
         // Spread is away from the middle finger, on the thumb's side and on the other.
         let way = if digit == 1 || digit == 2 { 1. } else { -1. };
         // From ahead toward the thumb, about the palm's way out.
-        [qmul(deg(mul(self.palm, -s * -way), d[1]), deg(f.flex, d[0])), deg(f.flex, d[2]), deg(f.flex, d[3])]
+        // As they close they lean to the middle one, as fingers do that point to the root of the thumb: straight down they would stand apart.
+        let bent = ((d[0] - 30.) / 55.).clamp(0., 1.);
+        let lean = [0., 7., 0., 6., 12.][digit] * bent * bent * (3. - 2. * bent) * dot(cross(self.ahead, self.palm), mul(self.thumb, -way)).signum();
+        [qmul(deg(self.ahead, lean), qmul(deg(mul(self.palm, -s * -way), d[1]), deg(f.flex, d[0]))), deg(f.flex, d[2]), deg(f.flex, d[3])]
     }
 
     /// What moves each slot's points, from the wrist at rest to the wrist as it is.

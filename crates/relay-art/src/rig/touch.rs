@@ -492,6 +492,17 @@ pub fn settle(f: &Figure, c: &mut Clip, j: &Joints, parts: &[Part], stage: &Stag
             // Done once none moves by half a tenth of a millimetre or a hundredth of a degree.
             if last.iter().flatten().zip(x.iter().flatten()).all(|(a, b)| (a - b).abs() < 2e-4) { break }
         }
+        // A finger in the floor may come out of it straight or curled: from one frame that found the one to the next that found the other it goes
+        // over a few. What of it that leaves in there is laid flat with the other fingers of a clip, `loose::lay`.
+        let soft = even(&x);
+        for k in j.fingers() {
+            let leaps: Vec<usize> = (1..n).filter(|i| (x[*i][k] - x[i - 1][k]).abs() > 0.17).collect();
+            for i in 0..n {
+                let far = leaps.iter().map(|l| (i as f32 + 0.5 - *l as f32).abs()).fold(f32::MAX, f32::min) / wide as f32;
+                let much = ease(2. - far / 2.);
+                if much > 0. { x[i][k] += (soft[i][k] - x[i][k]) * much }
+            }
+        }
         if let Some(t) = turns { x[t] = x[0].clone() }
         c.frames.iter_mut().zip(from.iter().zip(&x)).for_each(|(p, (f, x))| *p = j.pose(f, x));
     }
@@ -519,6 +530,12 @@ pub fn wrong(f: &Figure, c: &Clip, say: &mut super::sense::Say) {
     runs.retain(|s| s.to > s.from);
     // A foot that goes by the side of a step does not stand on it.
     runs.retain(|s| parts[s.part].kind != Kind::Foot || s.on == 0 || { let l = &lies[wrap((s.from + s.to) / 2, lies.len())]; l.at[s.part].iter().filter_map(|p| c.stage.from(s.on, *p, 0.03 * j.size.max(0.4))).any(|o| o.out[2] > 0.5) });
+    // Nor does a knee by the side of a bench rest on it, once its body has got up from there.
+    for r in runs.iter_mut().filter(|r| parts[r.part].kind == Kind::Knee && r.on > 0) {
+        let by = |i: usize| lies[wrap(i, lies.len())].low[r.part].is_none_or(|l| l.3[2] < 0.5);
+        while r.from < r.to && by(r.from) { r.from += 1 }
+        while r.to > r.from && by(r.to) { r.to -= 1 }
+    }
     // Nor does one that comes down onto a step, or a hand onto a rail, rest there before it is on it.
     for r in runs.iter_mut().filter(|r| matches!(parts[r.part].kind, Kind::Foot | Kind::Hand) && r.on > 0) {
         let near = 0.012 * j.size;

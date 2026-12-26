@@ -57,7 +57,7 @@ pub fn hang(f: &Field, h: &super::build::HumanRecipe, b: &Bones, names: &[String
     let kneel = gate(knee, add(along(thigh, knee), along(knee, ankle)), 0.100);
     let step = gate(add(ankle, [0., 0., 0.004 * s]), [0., -0.45, -0.89], 0.080);
     let toes = gate(add(ball, [0., 0.002 * s, 0.]), [0.40, -1., -0.1], 0.038);
-    let holds = super::hand::Holds::new(h, b);
+    let holds = super::hand::Holds::new(h, b, f);
     let own = |n: &str, side: &str| id(&format!("{n}_{side}"));
     struct Side { clavicle: u16, arm: [u16; 3], leg: [u16; 4], fingers: Vec<[u16; 3]> }
     let sides = ["l", "r"].map(|d| Side {
@@ -90,7 +90,9 @@ pub fn hang(f: &Field, h: &super::build::HumanRecipe, b: &Bones, names: &[String
         let q = [q[0].abs(), q[1], q[2]];
         let limb = f.from_part(q, |x| matches!(x, Part::Arm | Part::Finger(_)));
         let body = f.from_part(q, |x| matches!(x, Part::Trunk | Part::Flesh | Part::Leg | Part::Head));
-        let of_arm = shoulder.past(q) * ease((body - limb) / (0.035 * s) + 0.12);
+        // A modelled skin says for itself what of it is the arm's; beside the neck none is, whose collar bone does not go along here.
+        // What flesh is laid on it says nothing: there it goes by what is nearer.
+        let of_arm = match &holds.skin { Some(skin) if !fat => skin.whose(at)[5].min(1.) * ease((q[0] / arm[0] - 0.57) / 0.38), _ => shoulder.past(q) * ease((body - limb) / (0.035 * s) + 0.12) };
         if of_arm > 0. {
             let (e, h) = (bend.past(q), hand.past(q));
             let a = left * of_arm;
@@ -130,13 +132,15 @@ pub fn hang(f: &Field, h: &super::build::HumanRecipe, b: &Bones, names: &[String
             left *= 1. - low;
         }
         // The shoulder's top goes with the collar bone.
-        let nape = neck_gate.past([q[0], q[1], q[2] - (q[0] - 0.045 * s).max(0.) * 0.9]);
+        // A modelled one's hood muscle stands higher: were it the neck's too, it would hang on five bones, and one is always lost.
+        let slope = if holds.skin.is_some() { 1.9 } else { 0.9 };
+        let nape = neck_gate.past([q[0], q[1], q[2] - (q[0] - 0.045 * s).max(0.) * slope]);
         let cl = 0.8 * ease((q[0] - 0.095 * s) / (0.12 * s)) * ease((q[2] - (arm[2] - 0.075 * s)) / (0.13 * s)) * (1. - nape);
         give(side.clavicle, left * cl);
         left *= 1. - cl;
         // Up the back: what is past each joint, less what is past the next.
         let mut past: Vec<f32> = std::iter::once(1.).chain(spine.iter().map(|x| x.1.past(q))).collect();
-        past.extend([nape, neck2_gate.past(q) * nape, head_gate.past(q)]);
+        past.extend([nape, neck2_gate.past(q) * nape, head_gate.past(q) * if holds.skin.is_some() { nape } else { 1. }]);
         for i in (0..past.len() - 1).rev() {
             past[i] = past[i].max(past[i + 1]);
         }

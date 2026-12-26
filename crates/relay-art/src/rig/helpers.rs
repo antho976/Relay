@@ -25,6 +25,8 @@ enum How {
     HalfHeld(V3),
     /// Half the turn.
     Half,
+    /// Half the turn of a finger's joint, which swells more as it folds: its flesh has nowhere else to go, and fills a fist.
+    Knuckle,
 }
 
 /// A bone moved by another, not by a clip's keys.
@@ -70,7 +72,7 @@ impl Driven {
             }
             // An elbow or a knee bends far enough that points between two of the three are still drawn
             // in, by the cosine of a quarter of the bend: it swells by most of that.
-            How::Half => Trs { t: p[self.of].t, r: norm(qmul(half(d), own.r)), s: own.s.map(|x| x * (1. + 0.6 * (1. - (degrees(d) / 4.).to_radians().cos()))) },
+            How::Half | How::Knuckle => Trs { t: p[self.of].t, r: norm(qmul(half(d), own.r)), s: own.s.map(|x| x * (1. + if self.how == How::Half { 0.6 } else { 1.3 } * (1. - (degrees(d) / 4.).to_radians().cos()))) },
         }
     }
 }
@@ -128,7 +130,9 @@ struct Shared {
 }
 
 /// The helpers `r` asks for, their bones after the figure's own, and its skin moved onto them.
-pub fn add(f: &mut Figure, r: &TwistRecipe) -> Result<(), String> {
+/// `lift`: how far a raised arm's half bone goes up with it, as a share of the upper arm: a modelled skin wants less.
+/// With `fingers` each knuckle gets a half bone as well, for a hand that is seen near when it closes: bent over 90 degrees twice, its skin goes flat there else.
+pub fn add(f: &mut Figure, r: &TwistRecipe, lift: f32) -> Result<(), String> {
     let names: Vec<String> = f.joints.iter().map(|j| moved::plain(&j.name)).collect();
     let own = f.joints.clone();
     let g = globals(&own, &f.rest());
@@ -138,13 +142,22 @@ pub fn add(f: &mut Figure, r: &TwistRecipe) -> Result<(), String> {
     let mut halves: Vec<(usize, usize)> = Vec::new();
     let mut adopted: Vec<Driven> = Vec::new();
     for side in ["_l", "_r"] {
+        for (digit, k) in ["index", "middle", "ring", "pinky"].iter().flat_map(|d| [3, 2, 1].map(|k| (d, k))).filter(|_| r.fingers) {
+            let Some((j, on)) = names.iter().position(|x| *x == format!("{digit}_0{k}{side}")).and_then(|j| own[j].parent.map(|p| (j, p))) else { continue };
+            let name = format!("{digit}_0{k}_half{side}");
+            let how = Driven { joint: 0, of: j, line: [1., 0., 0.], how: How::Knuckle };
+            if let Some(h) = own.iter().position(|j| j.name == name && j.parent == Some(on)) { adopted.push(Driven { joint: h, ..how }); continue }
+            f.joints.push(Joint { name, parent: Some(on), rest: own[j].rest });
+            f.driven.push(Driven { joint: f.joints.len() - 1, ..how });
+            halves.push((j, f.joints.len() - 1));
+        }
         for limb in [["upperarm", "lowerarm", "hand"], ["thigh", "calf", "foot"]] {
             let [Some(a), Some(b), Some(c)] = limb.map(|n| names.iter().position(|x| *x == format!("{n}{side}"))) else { continue };
             let Some(from) = own[a].parent.filter(|_| own[b].parent == Some(a) && own[c].parent == Some(b)) else { continue };
             let [up, mid, end] = limb;
             let arm = up == "upperarm";
             let (to, fore) = (sub(g[b].t, g[a].t), sub(g[c].t, g[b].t));
-            let held = How::HalfHeld(if arm { turn(inv(g[from].r), [0., 0., 0.38 * len(to)]) } else { [0.; 3] });
+            let held = How::HalfHeld(if arm { turn(inv(g[from].r), [0., 0., lift * len(to)]) } else { [0.; 3] });
             let (line, line_b) = (unit(turn(inv(g[from].r), to)), unit(turn(inv(g[b].r), fore)));
             // A body that came with them, as one made here before or Unreal's own does: they are moved
             // as these are, by where along the limb each is, and its skin stays as it was.
@@ -227,7 +240,7 @@ pub fn add(f: &mut Figure, r: &TwistRecipe) -> Result<(), String> {
     };
     let table: Vec<(usize, Vec<(bool, bool)>)> = halves.iter().map(|(j, h)| (*h, (0..f.joints.len()).map(|k| (under(*j, k), above(*j, k))).collect())).collect();
     // The same joint of the other side, hung on the same bone: a hip's.
-    let rival: Vec<Option<usize>> = halves.iter().map(|(j, _)| halves.iter().position(|(o, _)| o != j && own[*o].parent == own[*j].parent)).collect();
+    let rival: Vec<Option<usize>> = halves.iter().map(|(j, _)| halves.iter().position(|(o, _)| o != j && !names[*j].contains("_0") && own[*o].parent == own[*j].parent)).collect();
     // Cloth keeps every share it is given, as what swings does; skin hangs on four.
     let mut cloth = vec![false; f.skin.len()];
     if let Some(w) = f.mesh.u32s("worn") { for t in (0..f.mesh.faces()).filter(|t| w[*t] > 0) { f.mesh.face_verts(t).iter().for_each(|v| cloth[*v as usize] = true) } }

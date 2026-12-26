@@ -73,7 +73,7 @@ pub fn grow(r: &GroomRecipe, f: &Figure, bare: &Figure, human: Option<&crate::ri
     let full = if s.is_scalp() { 0.062 * (cm as f64 / 0.01).powi(2) } else { skin.area() };
     // Lashes stand in four lines, not on a piece of skin: about so much is round them.
     let area = if lash { 1.5 * (cm as f64).powi(2) } else { skin.area() };
-    let many = if s.strands > 0 { if lash { s.strands as f64 } else { s.strands as f64 * (area / full).min(1.3) * if matches!(s.comb, Comb::Brow) { 0.75 + 0.75 * head.brows as f64 } else { 1. } } } else { area * 1e4 * 95. / (s.wide as f64 / 40.) };
+    let many = if s.strands > 0 { if lash { s.strands as f64 } else { s.strands as f64 * (area / full).min(1.3) * if matches!(s.comb, Comb::Brow) { (0.42 + 0.68 * head.brows as f64) * head.full as f64 } else { 1. } } } else { area * 1e4 * 95. / (s.wide as f64 / 40.) };
     if many > MOST as f64 {
         return Err(format!("{:.0} strands is more than a figure is given ({MOST}): thick={:.2}, or on= a smaller part of it", many, MOST as f64 / many * 0.95));
     }
@@ -152,10 +152,12 @@ pub fn grow(r: &GroomRecipe, f: &Figure, bare: &Figure, human: Option<&crate::ri
         // Locks are not of straight-sided plots.
         let wobble = |p: V3| add(p, mul(super::drift(mul(p, 1. / (0.9 * cm)), r.seed + 31), 0.25 * near_cell(area, to.len())));
         let side: Vec<u32> = to.iter().map(|x| groups[x.by[0] as usize]).collect();
+        // Nor of one size: a large one takes from those round it.
+        let bulk = |i: u32| if s.is_scalp() || r.kind == "beard" { 0.62 + 1.05 * luck(r.seed, i, 92 + (to.len() % 7) as u32).powi(2) } else { 1. };
         from.par_iter().map(|(p, g)| {
             let q = wobble(*p);
-            let a = near.nearest::<1>(q, &pos, |i| g.is_none_or(|g| side[i as usize] == g));
-            a.first().or(near.nearest::<1>(q, &pos, |_| true).first()).map_or(0, |x| x.1)
+            let a = near.nearest::<5>(q, &pos, |i| g.is_none_or(|g| side[i as usize] == g));
+            a.iter().min_by(|a, b| (a.0 / bulk(a.1)).total_cmp(&(b.0 / bulk(b.1)))).or(near.nearest::<1>(q, &pos, |_| true).first()).map_or(0, |x| x.1)
         }).collect()
     };
     if !ropes {
@@ -179,11 +181,15 @@ pub fn grow(r: &GroomRecipe, f: &Figure, bare: &Figure, human: Option<&crate::ri
             Root { at: x.at, by: [g as u16; 3], w: [1., 0., 0.], lock: [g, g], ..Default::default() }
         } else { led(x.at, g) };
         if !ropes { o.lock = [little[of_small[i as usize] as usize].lock[0], of_small[i as usize]] }
-        o.loose = luck(r.seed, i, 60) < s.fly;
+        // Beside the face few are, or they are a net over the cheek.
+        let face = if s.is_scalp() && s.long > 12. { ease((head.l(x.at)[1] + 5.) / 5.) } else { 1. };
+        o.loose = luck(r.seed, i, 60) < s.fly * mix(0.2, 1., face);
         // A lock is about as long as its hairs, and they thin out toward its point.
         let lock = if ropes { luck(r.seed, i, 61) } else { luck(r.seed, o.lock[1], 64) };
         o.long = 1. - s.layers * (0.55 * lock.powf(1.4) + 0.45 * luck(r.seed, i, 61).powf(1.6));
         if !blunt && !ropes { o.long *= 1. - 0.42 * s.spike * luck(r.seed, i, 65).powf(1.3) }
+        // Hairs of one long lock end one after another, or it is a brush that was chopped off.
+        if !blunt && !ropes && s.is_scalp() && s.long > 12. { o.long *= 1. - 0.46 * luck(r.seed, i, 72).powf(1.7) }
         if o.loose && !blunt { o.long *= 0.55 + 0.45 * luck(r.seed, i, 62) }
         // Where a coat is long it is two: dense wool, each hair for itself and half as high, and the long hairs in tufts over it.
         if !lens.is_empty() && luck(r.seed, i, 70) < 0.55 * ease((lens[o.by[0] as usize] / cm - 2.4) / 2.6) {

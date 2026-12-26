@@ -1179,7 +1179,7 @@ pub(crate) fn walk(f: &Figure, c: &mut Clip, w: &Walk) -> Result<(), String> {
     let deg = |a: f64, v: V3| axis(v, (a as f32).to_radians());
     let (mut sink, mut worst) = (0f32, 0f32);
     let last = (c.frames.len() - 1) as f64;
-    let hill = super::roam::ground::grade(w);
+    let (hill, heels) = (super::roam::ground::grade(w), if person { f.heels() as f32 } else { 0. });
     // Twice: once to see how low the body must be for its feet to reach, once to do it.
     for pass in 0..2 {
         for i in 0..c.frames.len() {
@@ -1257,8 +1257,9 @@ pub(crate) fn walk(f: &Figure, c: &mut Clip, w: &Walk) -> Result<(), String> {
                     // One of four legs that is in the air reaches as far as it does, and no body comes down for it.
                     if !person && !down { continue }
                     let hip = g[l.limb[0]].t;
-                    // A walk goes over a leg that is all but straight; a run lands on a bent one.
-                    let far = l.long * if down && (one.is_none() || run || !steps.way.is_ahead()) { 0.985 } else { 0.9975 };
+                    // A walk goes over a leg that is all but straight; a run lands on a bent one. In high heels a knee is never let out so far: its foot is
+                    // tipped already and comes up late, and from straight the leg would fold in one frame.
+                    let far = l.long * if down && (one.is_none() || run || !steps.way.is_ahead()) { 0.985 } else { 0.9975 - 0.016 * heels };
                     let flat = (hip[0] - to[0]).hypot(hip[1] - to[1]);
                     if flat >= far {
                         return Err(format!("steps of {:.2} m are too long for legs of {:.2} m: walk slower, or in more cycles", step, l.long));

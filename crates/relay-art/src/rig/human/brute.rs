@@ -201,7 +201,7 @@ impl Brute {
                     }
                 }
                 // The neck is the body's.
-                Of::Neck(t) => q = lerp(q, *p, ease(*t / 0.5)),
+                Of::Neck(t) => q = lerp(q, *p, ease(*t / 0.85)),
                 _ => {}
             }
             if p[0] == 0. { q[0] = 0. }
@@ -221,6 +221,42 @@ impl Brute {
         h.eye.size *= self.small;
     }
 
+    /// The same of a head made from the scans: each point goes as far as its place on the usual head does.
+    pub fn onto_scan(&self, b: &Base, h: &mut Head) {
+        let (was, before) = (h.eye.at, h.on.clone());
+        let go = |p: V3| sub(self.press(p), p);
+        let mut to = add(was, go(super::bust::EYE));
+        to[1] = was[1] + 0.25;
+        to[0] -= self.eyes[0];
+        to[2] -= self.eyes[1];
+        let ear = go([7.0, 0.6, -2.4]);
+        let wide = b.chains.as_ref().and_then(|c| c.line[1].last()).map_or(2.6, |v| h.on[*v as usize][0]);
+        let x = self.tusk[2] * wide;
+        for (i, (p, of)) in h.on.iter_mut().zip(&b.of).enumerate() {
+            let mut q = add(*p, go(b.still[i]));
+            let e = sub(*p, was);
+            let near = if p[1] < -4. { 1. - ease(((e[0] * e[0] + e[2] * e[2]).sqrt() / h.eye.size - 1.5) / 2.0) } else { 0. };
+            q = lerp(q, add(to, mul(e, self.small)), near);
+            // An ear is no larger for a broader skull: it goes with its root.
+            q = lerp(q, add(*p, ear), ease(b.over[i][2] / 0.6));
+            let (r, up) = super::scan::over_lips(i);
+            if r < 3. && !matches!(of, Of::Neck(_)) {
+                let much = |v: [f32; 4]| { let k = (r as usize).min(2); mix(v[k], v[k + 1], r - k as f32) };
+                let gap = self.tusk[1] * (1. - ((p[0] - x) / 1.5).powi(2)).max(0.).powi(2) * much([1., 0.7, 0.4, 0.]);
+                if up { q[2] += 0.75 * gap; q[1] += 0.35 * gap } else {
+                    q[2] -= 0.80 * gap;
+                    q[1] -= 0.70 * gap + 0.55 * self.tusk[1] * (1. - ((p[0] - x) / 2.6).powi(2)).max(0.) * much([0.1, 0.8, 0.5, 0.]);
+                }
+            }
+            if let Of::Neck(t) = of { q = lerp(q, *p, ease(*t / 0.5)) }
+            if p[0] == 0. { q[0] = 0. }
+            *p = q;
+        }
+        super::scan::soften(&before, &mut h.on, 6);
+        h.eye.at = to;
+        h.eye.size *= self.small;
+    }
+
     /// The top of its skull over the middle of its head.
     fn top(&self) -> f32 { self.press([0., 0.5, 11.4])[2] }
 }
@@ -228,7 +264,7 @@ impl Brute {
 /// The cage of a head as its kind has it.
 pub fn pressed(h: &HumanRecipe, head: Head) -> Head {
     let mut head = head;
-    if let Some(b) = of(&h.kind) { b.onto(base(), &mut head) }
+    if let Some(b) = of(&h.kind) { if super::scan::scanned(h) { b.onto_scan(super::scan::base_of(h), &mut head) } else { b.onto(base(), &mut head) } }
     head
 }
 
@@ -329,11 +365,13 @@ pub fn tusk(h: &HumanRecipe, c: &Cast, cm: f32) -> Option<Skin> {
     if x[0] <= 0. { return None }
     let b = base();
     let row = |r: &str, k: &mut dyn Iterator<Item = usize>| -> Vec<V3> { b.nets.chain(&k.map(|k| b.point(&format!("{r}{k}")) as u32).collect::<Vec<_>>()).iter().map(|v| c.at[*v as usize]).collect() };
-    let bite = row("Lb", &mut (5..11));
+    let line = super::scan::base_of(h).chains.as_ref();
+    let along = |v: &[u32]| -> Vec<V3> { super::scan::base_of(h).nets.chain(v).iter().map(|v| c.at[*v as usize]).collect() };
+    let bite = line.map_or_else(|| row("Lb", &mut (5..11)), |l| along(&l.line[1]));
     let far = bite.iter().map(|p| p[0]).fold(0., f32::max) * x[2];
     let by = |l: &[V3]| *l.iter().min_by(|a, b| (a[0] - far).abs().total_cmp(&(b[0] - far).abs())).unwrap_or(&[0.; 3]);
     // Where the lips bite there, and the front of the upper one.
-    let (at, up) = (by(&bite), by(&row("Ld", &mut (0..6))));
+    let (at, up) = (by(&bite), by(&line.map_or_else(|| row("Ld", &mut (0..6)), |l| along(&l.red[0]))));
     let r = x[1] * cm;
     let front = up[1].min(at[1]);
     let line = [

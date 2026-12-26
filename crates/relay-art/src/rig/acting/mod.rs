@@ -230,10 +230,10 @@ impl Show<'_> {
         self.events.push(Event { name: "footstep".into(), t: at(1.) as f32, long: None, bone: Some(self.d.f.joints[self.d.legs[k][2]].name.clone()) });
     }
 
-    /// A foot turned about its ball, its heel `tip` degrees up.
+    /// A foot turned about what it stands on with its heel up, `tip` degrees: about the joint of its toes, these would sweep over the floor.
     pub fn pivot(&mut self, k: usize, t: f64, yaw: f32, tip: f32, e: Ease) {
         let d = &self.d;
-        let ball = d.toes[k].map_or([0.; 3], |j| sub(d.rest[j].t, d.rest[d.legs[k][2]].t));
+        let ball = d.toes[k].map_or([0.; 3], |_| d.soles[k].stands());
         let round = |yaw: f32| super::math::turn(super::math::axis([0., 0., 1.], yaw.to_radians()), [ball[0], ball[1], 0.]);
         let s = self.spot[k];
         let b = add([s[0], s[1], 0.], sub(round(s[2]), round(yaw)));

@@ -3,9 +3,9 @@
 /// As a head of it looks in daylight: a colour picked from a photograph has the lamp's in it, and hair is seldom as
 /// strong a yellow or a red as one thinks.
 pub const WORDS: [(&str, &str); 23] = [
-    ("black", "#17130f"), ("dark brown", "#2e211a"), ("brown", "#4b3627"), ("chestnut", "#54301f"), ("light brown", "#705540"), ("dark blonde", "#8c6c4c"),
-    ("blonde", "#b58f66"), ("light blonde", "#d0b38c"), ("platinum", "#ddd0b6"), ("strawberry", "#a87a55"), ("ginger", "#97532c"), ("red", "#7f3a1f"),
-    ("auburn", "#5b2c1e"), ("dark grey", "#55524f"), ("grey", "#83807c"), ("silver", "#b4b3b2"), ("white", "#dedbd5"), ("salt and pepper", "#625d58"),
+    ("black", "#191511"), ("dark brown", "#35261f"), ("brown", "#553e2d"), ("chestnut", "#5f3724"), ("light brown", "#7c5f48"), ("dark blonde", "#987653"),
+    ("blonde", "#bd956b"), ("light blonde", "#d0b38c"), ("platinum", "#ddd0b6"), ("strawberry", "#b3825b"), ("ginger", "#a75c32"), ("red", "#8f4224"),
+    ("auburn", "#673323"), ("dark grey", "#5b5855"), ("grey", "#83807c"), ("silver", "#b4b3b2"), ("white", "#dedbd5"), ("salt and pepper", "#625d58"),
     ("pink", "#c4788e"), ("purple", "#5b3f78"), ("blue", "#33538c"), ("teal", "#2f7f8c"), ("green", "#3f6b48"),
 ];
 

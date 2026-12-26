@@ -221,7 +221,7 @@ fn a_colour_said_of_it_is_what_it_has() {
     let e = Engine::default();
     let made = |text: &str| e.recipe("t.star", &format!("f = Figure(\"H\")\nf.human(tris=9000)\n{text}\nf.done()\n")).unwrap_or_else(|e| panic!("{text}: {e}")).figures[0].clone();
     let hex = |h: &str| relay_art::tex::mats::hex(h).unwrap().map(|x| x as f32);
-    for (word, is) in [("white", "#dedbd5"), ("#ffffff", "#ffffff"), ("ginger", "#97532c"), ("platinum", "#ddd0b6"), ("auburn", "#5b2c1e"), ("red", "#7f3a1f"), ("blue", "#33538c")] {
+    for (word, is) in [("white", "#dedbd5"), ("#ffffff", "#ffffff"), ("ginger", "#a75c32"), ("platinum", "#ddd0b6"), ("auburn", "#673323"), ("red", "#8f4224"), ("blue", "#33538c")] {
         for text in [format!("f.hair(\"long\", \"{word}\")\nf.texture(tex.body(f))"), format!("f.texture(tex.body(f))\nf.hair(\"long\", \"{word}\")"), format!("f.hair(\"long\", \"{word}\", beard=.5)")] {
             let r = made(&text);
             let all = relay_art::groom::all_of(&r);
@@ -358,6 +358,7 @@ fn an_export_has_the_strands_for_unreal() {
     let kinds: Vec<&str> = h["groups"].as_array().unwrap().iter().map(|g| g["kind"].as_str().unwrap()).collect();
     let (hair, brows) = (&h["groups"][0], &h["groups"][1]);
     assert!(kinds == ["short", "brows", "lashes"] && hair["strands"] == 50_000 && hair["of"].as_u64() > Some(60_000) && brows["strands"] == brows["of"], "{h}");
+    assert!(h["guides"].is_null() && !root.join("out/SK_H_Guides.glb").exists(), "a crop swings by nothing: {h}");
     assert!((h["mb"].as_f64().unwrap() - file.len() as f64 / 1e6).abs() < 0.1 && file.len() < 30_000_000, "{} bytes", file.len());
 }
 
@@ -393,7 +394,7 @@ fn strips_are_as_light_as_the_strands_they_stand_for() {
 #[test]
 fn a_colour_may_be_a_word_for_hair() {
     let color = |c: &str| head(&format!("f.groom(\"bob\", {c}, thick=.1)")).grooms.iter().find(|g| g.kind == "bob").unwrap().look.color;
-    assert_eq!(color("\"dark blonde\""), color("\"#8c6c4c\""));
+    assert_eq!(color("\"dark blonde\""), color("\"#987653\""));
     assert_eq!(color("\"Dark-Blond\""), color("\"dark blonde\""));
     assert!(color("\"platinum\"")[1] > color("\"brown\"")[1]);
     let said = fault("f = Figure(\"H\")\nf.human()\nf.groom(\"bob\", \"mustard\")\nf.done()\n");
@@ -444,4 +445,89 @@ fn hair_drawn_back_goes_over_the_ears() {
         let some: Vec<[V3; 2]> = through.iter().step_by((through.len() / 6).max(1)).map(|p| [on(&p[0]), on(p.iter().find(|p| within(p)).unwrap())]).collect();
         assert!((through.len() as f32) < 0.004 * s.which.len() as f32, "{cut}: {} of {} hairs go through an ear, some of them from and at {some:?}", through.len(), s.which.len());
     }
+}
+
+/// The hairline and a beard's edge thin out over a finger's width, and a beard goes up to the lower lip.
+#[test]
+fn hair_and_beard_thin_out_at_their_edges() {
+    let f = head("f.hair(\"short\", beard=.6)");
+    let up = |v: V3| len(v);
+    let g = f.grooms.iter().find(|g| g.kind == "short").unwrap();
+    // Down the middle of the forehead: roots a finger's width behind the first of them, and by them.
+    let near: Vec<f32> = g.roots.iter().filter(|r| r.at[0].abs() < 1.5 * g.cm && r.at[1] < f.rest()[f.joints.iter().position(|j| j.name.ends_with("head")).unwrap()].t[1]).map(|r| r.at[2]).collect();
+    let mut low = near.clone();
+    low.sort_by(f32::total_cmp);
+    let first = low[low.len() / 100];
+    let band = |a: f32| near.iter().filter(|z| (first + a * g.cm..first + (a + 0.5) * g.cm).contains(*z)).count() as f32;
+    assert!(band(0.) < 0.75 * band(1.8), "{} at the edge, {} behind it", band(0.), band(1.8));
+    let b = f.grooms.iter().find(|g| g.kind == "beard").unwrap();
+    let lens: Vec<f32> = b.guides.chunks_exact(b.n).map(|p| p.windows(2).map(|w| up(sub(w[1], w[0]))).sum::<f32>() / b.cm).collect();
+    let (least, most) = lens.iter().fold((f32::MAX, 0f32), |a, x| (a.0.min(*x), a.1.max(*x)));
+    assert!(least < 0.35 * most, "from {least} to {most} cm");
+}
+
+/// No comb leaves every lock as large as the next.
+#[test]
+fn locks_are_of_many_sizes() {
+    for cut in ["wavy", "short", "curly"] {
+        let f = head(&format!("f.hair(\"{cut}\")"));
+        let g = f.grooms.iter().find(|g| g.kind == cut).unwrap();
+        let mut n = vec![0f32; g.locks[0].len()];
+        g.roots.iter().for_each(|r| n[r.lock[0] as usize] += 1.);
+        n.retain(|x| *x > 0.);
+        n.sort_by(f32::total_cmp);
+        let (small, large) = (n[n.len() / 10], n[n.len() * 9 / 10]);
+        assert!(large > 2.5 * small, "{cut}: a tenth have under {small} hairs, a tenth over {large}");
+    }
+}
+
+/// A wild coat's hairs are pale at the root and dark at the tip, each in its own colour.
+#[test]
+fn a_coat_is_banded_in_its_own_colours() {
+    let f = figures("f = Figure(\"B\")\nf.beast(\"wolf\", tris=8000)\nf.texture(tex.body(f), size=256)\nf.done()\n").remove(0);
+    let g = f.grooms.iter().find(|g| g.kind == "fur").expect("fur");
+    let of = |c: V3| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    assert!(!g.tones.is_empty());
+    for i in (0..g.roots.len() as u32).step_by(g.roots.len() / 200) {
+        let (root, mid, tip) = (of(g.look.at(g.tint(i), 0.05).0), of(g.look.at(g.tint(i), 0.5).0), of(g.look.at(g.tint(i), 0.95).0));
+        assert!(root > mid * 1.03 && tip < mid * 0.85 || mid > 0.6 || mid < 0.006, "{root} {mid} {tip}");
+    }
+}
+
+/// Lines of bones side by side turn as one head of hair: what lies between two keeps its length in every moment of a clip.
+#[test]
+fn hair_between_two_lines_is_not_drawn_together() {
+    let f = head("f.hair(\"wavy\", thick=.2)\nf.clip(\"Cut\").strike(\"slash\")");
+    let g = &f.grooms[0];
+    let c = f.clips.iter().find(|c| c.name == "Cut").unwrap();
+    let long = |at: &[V3]| at.windows(2).map(|w| len(sub(w[1], w[0]))).sum::<f32>();
+    let (mut short, mut n) = (0, 0);
+    for pose in c.frames.iter().step_by(4) {
+        let by = f.moves(pose);
+        for (line, hang) in g.guides.chunks_exact(g.n).zip(g.hang.chunks_exact(g.n)) {
+            let at: Vec<V3> = line.iter().zip(hang).map(|(p, h)| h.iter().fold([0.; 3], |a, (j, w)| { let q = by[*j as usize].point(*p); std::array::from_fn(|k| a[k] + q[k] * w) })).collect();
+            n += 1;
+            if long(&at) < 0.75 * long(line) { short += 1 }
+        }
+    }
+    assert!((short as f32) < 0.04 * n as f32, "{short} of {n} guides are a quarter shorter than they were made");
+}
+
+/// Long hair goes to Unreal with its guides: among its strands, and as a mesh on the bones it swings by.
+#[test]
+fn what_swings_has_its_guides_in_the_export() {
+    let s = relay_art::service::Service::new(Default::default());
+    let root = room::Room::new("guides-out");
+    std::fs::write(root.join("a.star"), "f = Figure(\"SK_H\")\nf.human(tris=9000)\nf.hair(\"wavy\")\nf.done()\nf.clip(\"Walk\", loop=True).walk(1.4)\n").unwrap();
+    let v = s.handle(&serde_json::json!({"op": "export", "root": &*root, "recipe": "a.star", "dir": "out"}));
+    assert_eq!(v["ok"], true, "{v}");
+    let m: serde_json::Value = serde_json::from_slice(&std::fs::read(root.join("out/manifest.json")).unwrap()).unwrap();
+    let h = &m["figures"][0]["strands"];
+    let (n, of) = (h["groups"][0]["guides"].as_u64().unwrap(), Figure::read(&std::fs::read(root.join("out/SK_H_Guides.glb")).unwrap(), "G").unwrap());
+    let whole = Figure::read(&std::fs::read(root.join("out/SK_H.glb")).unwrap(), "H").unwrap();
+    assert!(n > 100 && h["groups"][1]["guides"] == 0 && h["guides"]["file"] == "SK_H_Guides.glb", "{h}");
+    assert_eq!(of.joints.iter().map(|j| &j.name).collect::<Vec<_>>(), whole.joints.iter().map(|j| &j.name).collect::<Vec<_>>(), "a weight says its bone by its place");
+    let swings = of.skin.iter().filter(|h| h.iter().any(|(j, w)| *w > 0.3 && of.joints[*j as usize].name.starts_with("wavy"))).count();
+    assert!(swings * 2 > of.skin.len(), "{swings} of {} points swing", of.skin.len());
+    assert!(h["mb"].as_f64().unwrap() < 42., "wavy hair to the chest was 55 MB: {h}");
 }

@@ -60,7 +60,13 @@ impl Plan<'_> {
             // What pushes holds where it was put; what does not goes ahead meanwhile.
             let place = |h: usize, i: f64| -> V3 { [hip[0] + SIGN[h] * s.wide * 1.18, gone(i) - s.trunk - 0.50 * s.arm, s.palm + 0.015 * s.whole] };
             if i == 0 {
-                self.step(arm, t0 + 0.02 * half, t0 + 0.30 * half, place(arm, 0.));
+                // From beside the chest to ahead of it is round the shoulder, not under it: there the arm would be folded to nothing and flip over.
+                let (from, to) = (self.last(arm), place(arm, 0.));
+                self.free("hand", arm, t0 + 0.02 * half);
+                self.hand(arm, t0 + 0.02 * half, [from[0], from[1], from[2]]);
+                self.hand(arm, t0 + 0.18 * half, [(from[0] + to[0]) / 2. + 0.17 * s.whole * SIGN[arm], from[1] * 0.5 + to[1] * 0.5, s.palm + 0.05 * s.whole]);
+                self.hand(arm, t0 + 0.36 * half, to);
+                self.put("hand", arm, t0 + 0.36 * half);
             }
             let last = i + 1 == n;
             let to = if last { [hip[0] + SIGN[other] * s.wide * 1.35, gone(n as f64) - s.trunk - 0.28 * s.arm, s.palm + 0.02 * s.whole] } else { place(other, i as f64 + 1.) };
