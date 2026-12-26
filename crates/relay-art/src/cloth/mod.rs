@@ -35,7 +35,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 /// Bumped when the simulation would come out another way: what is on disk is then not used. Assets
 /// made with it are kept by `cache::ENGINE_VERSION`, which goes up with it.
-const VERSION: &str = "cloth 36";
+const VERSION: &str = "cloth 37";
 /// Half as wide a pocket behind the edge of a plate cloth lies across.
 const POCKET: f64 = 0.018;
 /// How many fallen cloths stay in memory.

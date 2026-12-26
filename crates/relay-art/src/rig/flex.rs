@@ -181,8 +181,8 @@ struct Layer {
     /// Its lining and what is sewn on it, and the sides of those with how long they are.
     with: Vec<With>,
     seams: Vec<(u32, u32, f32)>,
-    /// Of one that swings, the points of what is under it and may give way to it, those round each, and the faces of them.
-    gives: (Vec<u32>, Vec<Vec<u32>>, Vec<[u32; 3]>),
+    /// Of one that swings, the points of what is under it and may give way to it, those round each, the faces of them, and how far each may: not at all in a boot.
+    gives: (Vec<u32>, Vec<Vec<u32>>, Vec<[u32; 3]>, Vec<f32>),
 }
 
 /// A point of a garment's other side: the face of the outer one it goes along with, where on it, and how far off it lies
@@ -409,7 +409,12 @@ fn layers(f: &Figure, k: f32) -> Vec<Layer> {
             v.dedup();
             let soft: Vec<[u32; 3]> = soft.iter().map(|t| t.map(|x| v.binary_search(&x).unwrap_or(0) as u32)).collect();
             let r = super::dress::round(&soft, v.len());
-            (v, r, soft)
+            let calf: Vec<bool> = names.iter().map(|n| ["calf", "foot", "ball"].iter().any(|b| n.starts_with(b))).collect();
+            // Nor what it does not hang over: a leg that steps out of a coat's front has nothing to go in for.
+            let hung = Bvh::new(own.iter().map(|t| face(&here, t)).collect());
+            let mut far: Vec<f32> = v.par_iter().with_min_len(256).map(|v| { if hung.ray(sub(at[*v as usize], mul(normal[*v as usize], 0.015 * k)), normal[*v as usize], 0.12 * k).is_none() { return 0. }  let low = f.skin[*v as usize].iter().filter(|(b, _)| calf[*b as usize]).map(|x| x.1).sum::<f32>(); (1. - low * 1.6).clamp(0., 1.) }).collect();
+            for _ in 0..3 { far = r.iter().zip(&far).map(|(n, l)| (l + n.iter().map(|i| far[*i as usize]).sum::<f32>()) / (n.len() + 1) as f32).collect() }
+            (v, r, soft, far)
         };
         let swings = loose.then(|| (low.iter().zip(&armed).filter(|x| !x.1).map(|x| *x.0).collect(), ends, free));
         Some(Layer { swings, points, tris: own, round, sides, thin, on, under, tucked, lid, with, seams, gives })
@@ -529,9 +534,9 @@ fn settled(f: &Figure, layers: &[Layer], swing: bool, at: &mut [V3], goes: &(dyn
 
 /// How far what is under what swings may be out of it and still give way to it, how far under it it goes, and how many times how
 /// far it goes is evened out over what is round it.
-const OUT: f32 = 0.06;
+const OUT: f32 = 0.035;
 const UNDER: f32 = 0.004;
-const EVENED: usize = 4;
+const EVENED: usize = 6;
 
 /// What is under a garment that swings, legs and trousers in a coat, gives way to it where the two still cross: the cloth over it is
 /// what one sees. Where each such point goes, by where all points stand.
@@ -545,7 +550,7 @@ fn give(layers: &[Layer], tris: &[[u32; 3]], at: &[V3], k: f32) -> Vec<(u32, V3)
         let Some((_, ends, _)) = &l.swings else { continue };
         let own: Vec<[V3; 3]> = l.tris.iter().map(|t| t.map(|v| at[l.points[v as usize] as usize])).collect();
         let tree = Bvh::new(own);
-        let (points, round, soft) = &l.gives;
+        let (points, round, soft, far) = &l.gives;
         let nth = |v: u32| points.binary_search(&v).ok();
         let mut patches: Vec<(u32, [usize; 3], [f32; 3])> = rides.iter().filter_map(|(v, (on, part))| { let [a, b, c] = on.map(nth); Some((*v, [a?, b?, c?], *part)) }).collect();
         patches.sort_unstable_by_key(|p| p.0);
@@ -579,7 +584,7 @@ fn give(layers: &[Layer], tris: &[[u32; 3]], at: &[V3], k: f32) -> Vec<(u32, V3)
                     if m > 0. && s < m { add(mean, mul(unit(need[i]), m - s)) } else { mean }
                 }).collect();
             }
-            d.iter_mut().zip(by).for_each(|(d, b)| *d = add(*d, b));
+            d.iter_mut().zip(by).zip(far).for_each(|((d, b), far)| { *d = add(*d, mul(b, *far)); let l = len(*d); if l > OUT * k { *d = mul(*d, OUT * k / l) } });
         }
         for (v, d) in points.iter().zip(d).filter(|x| len(x.1) > LEAST * k) { let e = out.entry(*v).or_insert([0.; 3]); if len(d) > len(*e) { *e = d } }
     }

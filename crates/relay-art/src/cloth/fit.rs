@@ -129,7 +129,9 @@ impl Limb {
         let x = ((t - self.from) / (self.to - self.from)).clamp(0., 1.) * STEPS as f64;
         let (i, k) = ((x as usize).min(STEPS - 1), x - (x as usize).min(STEPS - 1) as f64);
         let mid = add(mul(self.mid[i], 1. - k), mul(self.mid[i + 1], k));
-        len(sub(sub(p, q), mid)) - (self.wide[i] * (1. - k) + self.wide[i + 1] * k)
+        // A sleeve comes out of the shoulder: begun at once as wide as it is, it stands over it in a peak.
+        let head = if self.apart.is_none() { let x = ((t - self.from * 0.8) / 0.16).clamp(0., 1.); 0.3 * (1. - x * x * (3. - 2. * x)) } else { 0. };
+        len(sub(sub(p, q), mid)) - (self.wide[i] * (1. - k) + self.wide[i + 1] * k) * (1. - head)
     }
 }
 

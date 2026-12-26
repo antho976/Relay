@@ -16,7 +16,7 @@ const APART: f32 = 0.034;
 const POINTS: f32 = 3.5;
 const HIGH: f32 = 0.005;
 /// The folds a gown's skirt is gathered in: how deep, and how far down they are gone.
-const PLEAT: f32 = 0.012;
+const PLEAT: f32 = 0.018;
 const SKIRT: f32 = 0.55;
 /// What stands off the waist by more than this hangs beside it and is not under the belt.
 const FAR: f32 = 0.11;
