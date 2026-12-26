@@ -194,12 +194,14 @@ fn cabin(b: &mut Rig) {
         mirror(b, c, [1.24, -1.86, 1.95], 1.25, M::Trim);
     });
     // ---- in it: a floor, seats, a desk with a wheel, levers
-    b.on(c, M::Cabin).block(&Frame::HERE, [-1.24, -2.5, 1.066], [1.24, 0.85, 1.085], 0.);
+    // Cut off at the corners as the walls are, and so is the desk.
+    b.on(c, M::Cabin).slab(&Frame::HERE, &[[-0.80, -2.62], [0.80, -2.62], [1.21, -2.02], [1.21, 0.85], [-1.21, 0.85], [-1.21, -2.02]], 1.066, 1.085, 0.);
     for x in [-0.55, 0.55] { b.on(c, M::Cabin).block(&Frame::HERE, [x - 0.20, -1.45, 1.08], [x + 0.20, -1.05, 1.33], 0.02); seat(b, c, &Frame::at([x, -1.25, 1.52]), 0.66, false); let s = f64::signum(x); belt(b, c, [x + s * 0.40, -0.92, 2.10], [x + s * 0.40, -1.05, 1.20], [-s, 0., 0.], [x - s * 0.24, -1.10, 1.58]); for d in [-0.13, 0.13] { b.on(c, M::Metal).block(&Frame::HERE, [x + d - 0.016, -1.52, 1.085], [x + d + 0.016, -0.98, 1.105], 0.004) } }
     for x in [-0.62, 0., 0.62] { seat(b, c, &Frame::at([x, 0.30, 1.50]), 0.62, false) }
     b.on(c, M::Cabin).block(&Frame::HERE, [-0.95, 0.08, 1.08], [0.95, 0.52, 1.36], 0.03);
     let desk = round(&[(-2.62, 1.09, 0.), (-1.98, 1.09, 0.05), (-1.94, 1.60, 0.05), (-2.10, 1.74, 0.03), (-2.66, 1.66, 0.02)], 3);
-    b.on(c, M::Cabin).slab(&Frame { o: [0.; 3], x: [0., 1., 0.], y: [0., 0., 1.], z: [1., 0., 0.] }, &desk, -0.98, 0.98, 0.015);
+    let end = |x: f64| -> Vec<P> { let near = -2.70 + (x.abs() + 0.08 - 0.84) / 0.676; desk.iter().map(|q| [x, q[0].max(near), q[1]]).collect() };
+    b.on(c, M::Cabin).loft(&[end(-0.98), end(-0.80), end(0.80), end(0.98)], true, [true; 2]);
     let slope = Frame { o: [0., -2.02, 1.672], x: [-1., 0., 0.], y: unit([0., -0.75, 0.65]), z: unit([0., 0.65, 0.75]) };
     let face = facing([0., -1.972, 1.46], -3.);
     for (x, n) in [(-0.62, 5), (0.02, 4), (0.62, 5)] { buttons(b, c, &face.move_([-x, 0.055, 0.]), [n, 2], [0.034, 0.026]) }
