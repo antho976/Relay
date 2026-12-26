@@ -1236,6 +1236,9 @@ pub fn go(f: &Figure, c: &mut Clip, moves: &[Go], fresh: bool, first: Vec<Trs>) 
     super::lap::on_thighs(f, &b.rest, &mut own.frames, &b.arms, &laid, false, c.fps);
     // One put down on the floor or a seat with its palm flat has its fingers flat there too.
     let down = [0, 1].map(|k| (0..n).map(|i| { let v = along(&p.hands[k], i as f64 / fps, None); v[3].clamp(0., 1.) * v[6].clamp(0., 1.) }).collect::<Vec<f32>>());
+    // So they are a moment before it is there and after it has gone: curled as a hand hangs, their ends would come down through a seat's edge first.
+    let soon = (0.3 * b.size.slow * fps).ceil() as usize;
+    let down = [0, 1].map(|k| (0..n).map(|i| (i.saturating_sub(soon)..(i + soon + 1).min(n)).map(|j| down[k][j] * (2. * (1. - i.abs_diff(j) as f32 / soon as f32)).min(1.)).fold(0f32, f32::max).min(1. - laid[k][i]).max(down[k][i])).collect::<Vec<f32>>());
     super::lap::flat(f, &b.rest, &mut own.frames, &b.arms, down);
     // On its way from a seat to a lap a hand turns over: in its own time, and no elbow springs round on the way.
     let held = [0, 1].map(|k| (0..n).map(|i| laid[k][i].max(rests[k][i])).collect::<Vec<f32>>());

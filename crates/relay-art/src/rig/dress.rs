@@ -472,22 +472,25 @@ fn tried(sewn: &Sewn, mut w: Vec<Weights>, under: &Figure, f: &Figure, quick: bo
         w = held(&near, w, &keep, 20);
     }
     // Two threads side by side may have found each its own way out, the one by the forearm and the other by the upper arm, and what is
-    // between them tears as the elbow bends. That is evened out, a little farther round each time, though it lies nearer the skin for it.
+    // between them tears as the elbow bends. That is evened out, no farther round than it takes, though it lies nearer the skin for it.
     let most = TORN * super::poke::size(f);
+    let round = |hot: &[bool]| -> Vec<bool> { (0..hot.len()).into_par_iter().with_min_len(1024).map(|v| hot[v] || near[v].iter().any(|i| hot[*i as usize])).collect() };
     let mut hot = vec![false; pts.len()];
-    for _ in 0..24 {
-        let mut any = false;
-        for (((a, b), now), was) in threads.iter().zip(drawn(&w)).zip(&was) { if now > most.max(was * 1.1) { (hot[*a as usize], hot[*b as usize], any) = (true, true, true) } }
-        if !any { break }
-        hot = (0..hot.len()).into_par_iter().with_min_len(1024).map(|v| hot[v] || near[v].iter().any(|i| hot[*i as usize])).collect();
-        let keep: Vec<f32> = hot.iter().map(|h| if *h { 0.05 } else { 1e4 }).collect();
-        w = held(&near, w, &keep, 6);
+    for turn in 0..16 {
+        let mut torn = vec![false; pts.len()];
+        for (((a, b), now), was) in threads.iter().zip(drawn(&w)).zip(&was) { if now > most.max(was * 1.1) { (torn[*a as usize], torn[*b as usize]) = (true, true) } }
+        if !torn.contains(&true) { break }
+        // Farther only where it still tears.
+        for _ in 0..2 + turn / 4 { torn = round(&torn) }
+        hot.iter_mut().zip(torn).for_each(|(h, t)| *h |= t);
+        let keep: Vec<f32> = hot.iter().map(|h| if *h { 0.1 } else { 1e4 }).collect();
+        w = held(&near, w, &keep, 4);
     }
     w
 }
 
 /// A thread of a garment drawn out by more than this in a pose, metres on a grown body, is a tear.
-const TORN: f32 = 0.009;
+const TORN: f32 = 0.015;
 
 /// Less than this of a bone is what evening out left of it far from where it holds the cloth.
 const TRACE: f32 = 0.02;
