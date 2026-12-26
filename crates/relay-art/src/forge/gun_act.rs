@@ -32,6 +32,20 @@ impl Reel<'_> {
 
     fn pull(&mut self, t: f64, by: f64, back: f64) { self.turn("trigger", &[(0., [0.; 3]), (t, [0., by, 0.]), (back - 0.08, [0., by, 0.]), (back, [0.; 3])], HOLD) }
 
+    /// A pump drawn back and pushed home from `at` on, the bolt with it; the case that was fired thrown out to the right and
+    /// the next one taken in. Every place on a frame, so that the one is gone before the other is there.
+    fn rack(&mut self, at: f64, fired: bool) {
+        let from = (at * 60.).round() as i32;
+        let f = |n: i32| (from + n) as f64 / 60.;
+        let far = -super::gun_pump::STROKE;
+        let way = [(0., [0.; 3]), (f(0), [0.; 3]), (f(8), [far, 0., 0.]), (f(12), [far, 0., 0.]), (f(22), [0.; 3]), (f(32), [0.; 3])];
+        self.go("pump", &way, HOLD);
+        self.go("bolt", &way.map(|(t, [x, y, z])| (t, [x * 0.94, y, z])), HOLD);
+        if !fired { return }
+        self.go("shell", &[(0., [0.; 3]), (f(8), [0.; 3]), (f(10), [-6., -52., 16.]), (f(13), [-20., -190., 20.]), (f(17), [-60., -420., -190.]), (f(18), [0., 0., -14.]), (f(20), [0.; 3]), (f(32), [0.; 3])], Ease::Linear);
+        self.turn("shell", &[(0., [0.; 3]), (f(8), [0.; 3]), (f(10), [0., 0., -44.]), (f(13), [0., 30., -170.]), (f(17), [0., 60., -340.]), (f(18), [0., 0., -360.]), (f(32), [0., 0., -360.])], Ease::Linear);
+    }
+
     /// A magazine out along its own way, gone from sight, and the next one in, pressed home.
     fn swap(&mut self, t: [f64; 4], way: [f64; 2], tilt: f64) {
         let d = |k: f64| [way[0] * k, 0., way[1] * k];
@@ -55,6 +69,10 @@ fn fire(g: &Gun, r: &mut Reel) {
             r.turn("cylinder", &[(0., [0.; 3]), (0.03, [0.; 3]), (0.15, [60., 0., 0.]), (0.48, [60., 0., 0.])], HOLD);
         }
         "shotgun" => r.pull(0.05, 14., 0.34),
+        "pump" => {
+            r.pull(0.05, 15., 0.28);
+            r.rack(0.40, true);
+        }
         "sniper" => {
             r.pull(0.05, 14., 0.30);
             r.turn("bolt", &[(0., [0.; 3]), (0.42, [0.; 3]), (0.58, [-62., 0., 0.]), (1.06, [-62., 0., 0.]), (1.22, [0.; 3]), (1.3, [0.; 3])], HOLD);
@@ -106,6 +124,19 @@ fn reload(g: &Gun, r: &mut Reel) {
             r.turn("barrel", &[(0., [0.; 3]), (0.12, [0.; 3]), (0.42, [0., 33., 0.]), (0.50, [0., 30., 0.]), (1.72, [0., 30., 0.]), (2.0, [0.; 3])], HOLD);
             r.go("shells", &[(0., [0.; 3]), (0.52, [0.; 3]), (0.64, [-72., 0., 0.]), (0.84, [-190., 60., -60.]), (1.02, [-190., 60., -60.]), (1.30, [-74., 0., 0.]), (1.52, [0.; 3])], S);
         }
+        "pump" => {
+            // Three put in from below, each pressed home into the tube; then one drawn up into the barrel.
+            let f = |n: i32| n as f64 / 60.;
+            let (mut go, mut turn) = (vec![(0., [0.; 3]), (f(8), [0.; 3])], vec![(0., [0.; 3]), (f(8), [0.; 3])]);
+            for i in 0..3 {
+                let t = 9 + i * 40;
+                go.extend([(f(t), [-150., 30., -330.]), (f(t + 16), [-104., 4., -40.]), (f(t + 21), [-92., 0., -10.]), (f(t + 25), [-76., 0., -2.]), (f(t + 31), [0.; 3]), (f(t + 39), [0.; 3])]);
+                turn.extend([(f(t), [0., -46., 0.]), (f(t + 16), [0., -24., 0.]), (f(t + 21), [0., -9., 0.]), (f(t + 26), [0.; 3]), (f(t + 39), [0.; 3])]);
+            }
+            r.go("round", &go, S);
+            r.turn("round", &turn, S);
+            r.rack(f(138), false);
+        }
         "flintlock" => {
             let l = 230.;
             r.turn("hammer", &[(0., [0.; 3]), (0.10, [0., -10., 0.]), (2.9, [0., -10., 0.]), (3.1, [0.; 3]), (3.2, [0.; 3])], HOLD);
@@ -141,6 +172,7 @@ fn inspect(g: &Gun, r: &mut Reel) {
         "western" => { r.turn("gate", &go([78., 0., 0.]), HOLD); r.turn("cylinder", &[(0., [0.; 3]), (1.80, [0.; 3]), (2.45, [240., 0., 0.]), (3., [240., 0., 0.])], HOLD) }
         "revolver" => r.turn("cylinder", &[(0., [0.; 3]), (1.80, [0.; 3]), (2.45, [240., 0., 0.]), (3., [240., 0., 0.])], HOLD),
         "shotgun" => r.turn("barrel", &go([0., 12., 0.]), HOLD),
+        "pump" => { let by = [-38., 0., 0.]; r.go("pump", &go(by), HOLD); r.go("bolt", &go(by), HOLD) }
         "sniper" => r.turn("bolt", &go([-62., 0., 0.]), HOLD),
         "flintlock" => r.turn("frizzen", &go([0., 40., 0.]), HOLD),
         "scifi" => r.turn("vent", &go([0., -50., 0.]), HOLD),

@@ -22,8 +22,8 @@ use starlark_map::small_map::SmallMap;
 type Args<'v> = UnpackTuple<Value<'v>>;
 type Kw<'v> = SmallMap<String, Value<'v>>;
 
-const N: &[&str] = &["kind", "length", "barrel", "stock", "grip", "finish", "wear", "seed", "fit", "detail"];
-const F: &[&str] = &["kind", "length", "barrel", "stock", "grip", "finish", "wear", "seed", "fit", "detail", "clips", "size", "lods", "still"];
+const N: &[&str] = &["kind", "length", "barrel", "stock", "grip", "finish", "wear", "seed", "fit", "detail", "action"];
+const F: &[&str] = &["kind", "length", "barrel", "stock", "grip", "finish", "wear", "seed", "fit", "detail", "action", "clips", "size", "lods", "still"];
 
 fn wrong(what: &str, got: &str, all: &[&str]) -> anyhow::Error {
     anyhow::anyhow!("{what} is one of {}, not {got:?}{}", all.join(", "), nearest(got, all).map(|n| format!("; did you mean {n:?}?")).unwrap_or_default())
@@ -64,12 +64,18 @@ fn read<'v>(b: &Bound<'v>, heap: Heap<'v>) -> anyhow::Result<Gun> {
         return Ok(g);
     }
     let kind = match b.string("kind", "pistol")?.to_lowercase() { k if gun::CALLED.iter().any(|c| c.0 == k) => gun::CALLED.iter().find(|c| c.0 == k).expect("it is there").1.to_string(), _ => word(b, "kind", "pistol", gun::KINDS, None)? };
+    // A shotgun is one that breaks open or one with a pump, whichever name it is asked for by.
+    let kind = match b.get("action") {
+        None => kind,
+        Some(_) if !matches!(kind.as_str(), "shotgun" | "pump") => anyhow::bail!("{} is a shotgun's: \"break\" or \"pump\"; a {kind} has its own", b.what("action")),
+        Some(_) => if word(b, "action", "break", gun::ACTIONS, None)? == "pump" { "pump".to_string() } else { "shotgun".to_string() },
+    };
     let k = kind.as_str();
     // How each looks when nothing more is said.
     let (stock, grip, finish, fit): (_, _, _, &[&str]) = match k {
         "revolver" | "western" => ("none", "wood", "blued", &[]),
         "flintlock" => ("none", "wood", "steel", &[]),
-        "shotgun" => ("classic", "wood", "blued", &[]),
+        "shotgun" | "pump" => ("classic", "wood", "blued", &[]),
         "rifle" => ("fixed", "polymer", "black", &[]),
         "smg" => ("wire", "polymer", "black", &[]),
         "sniper" => ("skeleton", "polymer", "olive", &["scope", "bipod"]),
@@ -129,7 +135,7 @@ const SHARP: f64 = 50.;
 
 #[starlark_module]
 pub fn guns(builder: &mut GlobalsBuilder) {
-    /// A gun for a game, a kit for add(): "pistol", "revolver", "rifle", "shotgun", "smg", "sniper", "flintlock", "scifi" or "western" (an old single-action revolver); art_spec("guns") has the words that change it. Its origin is where the hand closes on the grip, the muzzle to -Y. figure.gun() makes one that moves.
+    /// A gun for a game, a kit for add(): "pistol", "revolver", "rifle", "shotgun", "smg", "sniper", "flintlock", "scifi", "western" (an old single-action revolver) or "pump" (a pump-action shotgun; "shotgun" breaks open); art_spec("guns") has the words that change it. Its origin is where the hand closes on the grip, the muzzle to -Y. figure.gun() makes one that moves.
     fn gun<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<KitValue> {
         let g = read(&bind("gun", N, 0, &args.items, &kwargs)?, eval.heap())?;
         Ok(kit(Thing::Gun(Box::new(g))))
