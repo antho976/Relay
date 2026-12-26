@@ -59,6 +59,8 @@ pub fn is_pelt(m: &serde_json::Value) -> bool { m["extras"]["relay"]["fur"].is_o
 /// Whether a groom is a coat that lies on a skin, not hair that hangs.
 pub fn is_for(g: &Groom) -> bool { g.varied && g.kind == "fur" && !g.roots.is_empty() }
 
+static FEWER: super::lay::Kept<Option<Figure>> = super::lay::Kept::new();
+
 /// The skin a coat grows on, as few triangles as a layer has, each corner once.
 fn skin(f: &Figure, tris: usize) -> Option<Figure> {
     let names = if f.named.is_empty() { &f.mats } else { &f.named };
@@ -69,12 +71,22 @@ fn skin(f: &Figure, tris: usize) -> Option<Figure> {
     // Where its own picture has seams is nothing to a layer.
     s.mesh.layers.clear();
     if s.mesh.faces() == 0 { return None }
-    if s.mesh.faces() > tris {
+    if s.mesh.faces() <= tris { return Some(s) }
+    // All of it that has a say in which triangles go: a coat in another colour lies on the same ones.
+    let mut h = blake3::Hasher::new();
+    super::lay::feed(&mut h, [tris as u32, s.mesh.faces() as u32, s.mesh.vertices() as u32, f.mats.len() as u32].into_iter());
+    super::lay::feed(&mut h, s.mesh.positions.iter().flat_map(super::lay::bits));
+    super::lay::feed(&mut h, s.mesh.corner_verts.iter().copied());
+    super::lay::feed(&mut h, s.skin.iter().flat_map(|w| w.iter().flat_map(|(j, x)| [*j as u32, x.to_bits()])));
+    for m in &s.morphs { h.update(m.name.as_bytes()); super::lay::feed(&mut h, m.moves.iter().flat_map(|(v, d)| { let d = super::lay::bits(d); [*v, d[0], d[1], d[2]] })); }
+    let few = FEWER.or(*h.finalize().as_bytes(), || {
         let whole = relay_mesh::bvh::Bvh::of(&s.mesh);
-        s = s.fewer(tris).ok()?;
+        let mut s = s.clone().fewer(tris).ok()?;
         above(&mut s, &whole);
-    }
-    Some(s)
+        // What a layer needs and no more: it is kept.
+        Some(Figure { mesh: s.mesh, skin: s.skin, morphs: s.morphs, ..Default::default() })
+    });
+    (*few).clone()
 }
 
 /// Fewer triangles cut through what is round: each corner goes out as far as the skin stands over the triangles at it, or that
@@ -145,6 +157,19 @@ impl Groom {
 /// The skin cut in pieces laid flat, on each of which the hair of the picture lies as the coat does: `at` whose corner each point
 /// of them is, and where on the picture.
 struct Flat { at: Vec<u32>, uv: Vec<[f32; 2]>, tris: Vec<[u32; 3]> }
+
+static CUT: super::lay::Kept<Flat> = super::lay::Kept::new();
+
+/// The same, kept: in another colour a coat is cut as it was.
+fn cut(at: &[V3], tris: &[[u32; 3]], way: &[V3], size: &[f32], cm: f32, seed: u32) -> Arc<Flat> {
+    use super::lay::{bits, feed};
+    let mut h = blake3::Hasher::new();
+    feed(&mut h, [at.len() as u32, tris.len() as u32, cm.to_bits(), seed].into_iter());
+    feed(&mut h, at.iter().chain(way).flat_map(bits));
+    feed(&mut h, size.iter().map(|x| x.to_bits()));
+    feed(&mut h, tris.iter().flatten().copied());
+    CUT.or(*h.finalize().as_bytes(), || flat(at, tris, way, size, cm, seed))
+}
 
 /// Laid flat piece by piece: down the picture along the hair, and as large as the hair there is long.
 fn flat(at: &[V3], tris: &[[u32; 3]], way: &[V3], size: &[f32], cm: f32, seed: u32) -> Flat {
@@ -308,10 +333,17 @@ fn picture(seed: u32) -> (Vec<u8>, Vec<u8>) {
 const MEAN: f32 = 0.55;
 
 fn pictures(mat: &str) -> Maps {
+    static ONE: std::sync::OnceLock<Vec<(Kind, Arc<Vec<u8>>)>> = std::sync::OnceLock::new();
+    let files = ONE.get_or_init(drawn).clone();
+    Maps { size: SIDE as u32, material: mat.into(), green: Green::Unreal, out: Out::Glb, files, grain: None, said: Said { size: SIDE as u32, pieces: 1, ..Default::default() }, others: Vec::new() }
+}
+
+/// The same for every coat there is, so it is drawn once.
+fn drawn() -> Vec<(Kind, Arc<Vec<u8>>)> {
     let (color, orm) = picture(5);
     let flat: Vec<u8> = [128, 128, 255].repeat(16);
     let png = |px: &[u8], side: usize, how| Arc::new(crate::tex::paint::png(px, side, how));
-    Maps { size: SIDE as u32, material: mat.into(), green: Green::Unreal, out: Out::Glb, files: vec![(Kind::Color, png(&color, SIDE, png::ColorType::Rgba)), (Kind::Normal, png(&flat, 4, png::ColorType::Rgb)), (Kind::Orm, png(&orm, SIDE, png::ColorType::Rgb))], grain: None, said: Said { size: SIDE as u32, pieces: 1, ..Default::default() }, others: Vec::new() }
+    vec![(Kind::Color, png(&color, SIDE, png::ColorType::Rgba)), (Kind::Normal, png(&flat, 4, png::ColorType::Rgb)), (Kind::Orm, png(&orm, SIDE, png::ColorType::Rgb))]
 }
 
 /// A colour as it is among hairs of it: light goes from one to the next, and has more of that colour each time. A pale one gains
@@ -351,7 +383,7 @@ pub fn pelt(g: &Groom, f: &Figure, mat: &str, lods: &[f64]) -> Option<Cards> {
         let way: Vec<V3> = here.iter().map(|h| h.map_or([0., 1e-3, 0.], |h| h.way)).collect();
         // As long as half of a hair is seen of it, the rest under the next.
         let size: Vec<f32> = here.iter().map(|h| TIMES * h.map_or(0.6 * g.cm, |h| 0.45 * h.long).clamp(0.60 * g.cm, 1.5 * g.cm)).collect();
-        let laid = flat(at, &tris, &way, &size, g.cm, g.seed);
+        let laid = cut(at, &tris, &way, &size, g.cm, g.seed);
         let mut p = Piece::default();
         for k in 0..layers {
             let t = (k as f32 + 0.35) / (layers as f32 - 0.35);
