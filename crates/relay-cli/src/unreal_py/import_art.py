@@ -493,7 +493,7 @@ SLOTS = {"color": "BaseColorMap", "normal": "NormalMap", "orm": "ORMMap", "glow"
 
 
 looked_over = set()  # the parents of ours that this run has held against DRAWN
-DRAWN = {"": "2", "Sheer": "2", "Glass": "2", "Leaf": "3", "Skin": "4", "Coat": "2", "Cloth": "3", "Hair": "8", "Fur": "6", "Cover": "3", "Plant": "1", "Water": "1", "Falls": "1", "Sky": "1", "Groom": "1", "Unseen": "1"}  # raised when a graph changes, so that a game with an older one gets the new
+DRAWN = {"": "2", "Sheer": "2", "Glass": "2", "Leaf": "3", "Skin": "4", "Coat": "2", "Cloth": "3", "Hair": "8", "Fur": "6", "Cover": "3", "Plant": "1", "Water": "1", "Falls": "1", "Sky": "1", "Groom": "2", "Unseen": "1"}  # raised when a graph changes, so that a game with an older one gets the new
 # What the first ones look like that nobody touched, from before they said which they are: plain, Skin, Coat, Leaf and
 # Cloth, as every version up to aae45cd94 drew them in 5.9.
 FIRST = {"b78f7309cbc012798fc3921196867ee3", "62f4e77df1035767755fd72f7ae70948", "bb4c1975c46e0fe340842ca53569ad60", "404018abf880d8020e7c3db484e6469a", "c7f6c5071cf2332a1d4e993df062ae72"}

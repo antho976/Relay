@@ -36,7 +36,7 @@ def import_asset_tasks(tasks):
         path = "%s/%s" % (t.have["destination_path"], t.have["destination_name"])
         groups = int(open(t.have["filename"]).read())
         had = world.get(path) or kept("GroomAsset", path)
-        had.have = {"hair_groups_info": [None] * groups, "hair_groups_lod": None, "lod_mode": None, "hair_groups_materials": []}
+        had.have = {"hair_groups_info": [None] * groups, "hair_groups_rendering": [Thing("Rendering", shadow_settings=Thing("Shadow", voxelize=True)) for _ in range(groups)], "hair_groups_lod": None, "lod_mode": None, "hair_groups_materials": []}
         said_of["read"] += 1
 
 
@@ -97,7 +97,7 @@ def tag(asset, key, value=None):
 
 
 def fresh():
-    g = {"unreal": fake, "json": json, "os": os, "time": __import__("time"), "tag": tag, "ARGS": {}, "checked": {}, "touched": {},
+    g = {"unreal": fake, "json": json, "os": os, "time": __import__("time"), "tag": tag, "ARGS": {}, "checked": {}, "touched": {}, "DRAWN": {"Groom": "2"},
          "answer": dict((name, []) for name in ("failed", "new", "renewed", "unchanged", "kept", "notes")),
          "tools": types.SimpleNamespace(import_asset_tasks=import_asset_tasks, create_asset=create_asset),
          "edit": types.SimpleNamespace(set_material_instance_parent=lambda mi, p: mi.set_editor_property("parent", p), update_material_instance=lambda mi: None,
@@ -123,7 +123,7 @@ open(file, "w").write("2")
 mesh = kept("SkeletalMesh", "/Game/Ada/SK_Ada")
 mesh.slots, mesh.lods = [("Ada", "/Game/Ada/MI_Ada"), ("Ada_Hair", "/Game/Ada/MI_Ada_Hair")], [[0, 1], [0, 1], [0, 1]]
 group = lambda coat=False, wet=0.0: {"shine": 1.0, "wet": wet, "coat": coat}
-facts = {"name": "SK_Ada", "part": "a", "materials": [{"name": "Ada"}, {"name": "Ada_Hair", "special": {"kind": "Hair"}}],
+facts = {"name": "SK_Ada", "part": "a", "materials": [{"name": "Ada"}, {"name": "Ada_Hair", "special": {"kind": "Hair"}}, {"name": "Ada_Pelt", "special": {"kind": "Fur", "Strips": 0.0}}],
          "strands": {"file": file, "md5": "one", "strands": 3, "points": 9, "mb": 0.1, "groups": [group(), group()]}}
 
 
@@ -166,7 +166,7 @@ check(bring()["answer"]["renewed"] == [], "once")
 # A coat has a number that plain hair has not: that is no change of somebody's.
 facts["strands"]["groups"][0] = group(coat=True)
 g = bring()
-check(g["answer"]["renewed"] == ["MI_Ada_Groom"] and not g["answer"]["kept"] and world["/Game/Ada/MI_Ada_Groom"].have["values"]["Richer"] == 0.7, g["answer"])
+check(g["answer"]["renewed"] == ["MI_Ada_Groom"] and world["/Game/Ada/MI_Ada_Groom"].have["values"]["Rooted"] > 0 and not g["answer"]["kept"] and world["/Game/Ada/MI_Ada_Groom"].have["values"]["Richer"] == 0.7, g["answer"])
 # Another body under the same hair: held anew. What somebody set in the look of it stays.
 facts["part"] = "b"
 world["/Game/Ada/MI_Ada_Groom"].have["values"]["Shine"] = 0.9
@@ -177,4 +177,14 @@ check(g["answer"]["renewed"] == ["GRB_Ada"] and "changed in Unreal" in g["answer
 open(file, "w").write("1")
 g = bring(all=True)
 check("read no strands" in g["answer"]["failed"][0], g["answer"])
+open(file, "w").write("2")
+# A coat: fewer strands and wider, no grid for their shade, and its layers stay under them. Its other hair is as ever.
+mesh.slots.append(("Ada_Pelt", "/Game/Ada/MI_Ada_Pelt"))
+facts["strands"].update(md5="three", groups=[group(coat=True), group()])
+g = bring()
+near = [of.have["lods"][0].have for of in groom.have["hair_groups_lod"]]
+check(near[0]["curve_decimation"] < 1 < near[0]["thickness_scale"] and near[1]["curve_decimation"] == near[1]["thickness_scale"] == 1.0, near)
+check([one.have["shadow_settings"].have["voxelize"] for one in groom.have["hair_groups_rendering"]] == [False, True], "a grid for the hair alone")
+out = dict(zip([s for s, _ in mesh.slots], body.have["override_materials"]))
+check(out["Ada_Pelt"] is None and out["Ada_Hair"] == "M_Art_Unseen", out)
 print("strands: all holds")

@@ -17,8 +17,12 @@ GROOM_PLUGINS = 'Unreal draws hair by the strand with its plugins "Groom" and "A
 # engine's many hairs scatter is reckoned lighter than relay-art draws it: `Richer` and `Bright` were measured against its pictures.
 GROOM_COLOR = """float3 C = Kept * Kept * Tint;
 float Most = max(max(C.r, C.g), max(C.b, 1e-4));
-return saturate(Bright * pow(Most, Deeper) * pow(C / Most, Richer));"""
-A_GROOM = (("Bright", 0.65), ("Deeper", 1.0), ("Richer", 0.85))
+return saturate(Bright * pow(Most, Deeper) * pow(C / Most, Richer) * (1 - Rooted * pow(1 - saturate(Along), 1.5)));"""
+A_GROOM = (("Bright", 0.65), ("Deeper", 1.0), ("Richer", 0.85), ("Rooted", 0.0))
+
+# A coat of short hair has its layers under the strands, so three of ten strands will do, twice as wide, and the shade at their
+# roots is drawn in (`Rooted`) and not reckoned through a grid of its own for every frame. Near by that is 3 ms of a wolf's 12.
+COAT_SHARE, COAT_WIDER = 0.3, 1.8
 
 
 def grow_groom(g):
@@ -28,7 +32,7 @@ def grow_groom(g):
     own = dict((name, (g.number(name, value), "")) for name, value in A_GROOM)
     hair = g.new(unreal.MaterialExpressionHairAttributes, -900, g.down())
     tint = g.color("Color", (1, 1, 1))
-    g.onto(g.hlsl(GROOM_COLOR, 3, "Each strand's own colour", Kept=(hair, "BaseColor"), Tint=(tint, ""), **own), "", P.MP_BASE_COLOR)
+    g.onto(g.hlsl(GROOM_COLOR, 3, "Each strand's own colour", Kept=(hair, "BaseColor"), Tint=(tint, ""), Along=(hair, "U"), **own), "", P.MP_BASE_COLOR)
     g.onto(g.number("Rough", 0.5), "", P.MP_ROUGHNESS)
     g.onto(g.number("Shine", 0.3), "", P.MP_SPECULAR)
     g.onto(g.number("Strays", 0.3), "", P.MP_METALLIC)
@@ -53,9 +57,9 @@ def groom_look(said):
     """What the first groom, the head's or the coat, says of all."""
     first = said["groups"][0]
     shine, wet = first["shine"], first["wet"]
-    values = {"Rough": max(0.12, min(0.8, 0.5 / max(shine, 0.05) ** 0.6 * (1 - 0.45 * wet))), "Shine": min(1.0, 0.3 * shine + 0.5 * wet), "Strays": 0.3, "Bright": 0.65, "Richer": 0.85}
+    values = {"Rough": max(0.12, min(0.8, 0.35 / max(shine, 0.05) ** 0.6 * (1 - 0.45 * wet))), "Shine": min(1.0, 0.3 * shine + 0.5 * wet), "Strays": 0.3, "Bright": 0.65, "Richer": 0.85, "Rooted": 0.0}
     if first["coat"]:
-        values.update(Rough=0.7, Shine=0.12, Bright=0.7, Richer=0.7)  # a brown bear is a red one otherwise
+        values.update(Rough=0.85, Shine=0.05, Strays=0.1, Bright=0.6, Richer=0.7, Rooted=0.9)  # a brown bear is a red one otherwise
     return values
 
 
@@ -158,14 +162,15 @@ def by_its_bones(mesh, groom, said, folder):
     return None
 
 
-def as_far_as(groom, mesh_lods, mi):
+def as_far_as(groom, mesh_lods, mi, said):
     """Its versions are the mesh's: whole at the first, and none where strips take over."""
     groups = []
-    for _ in groom.get_editor_property("hair_groups_info"):
+    for i, _ in enumerate(groom.get_editor_property("hair_groups_info")):
+        coat = bool(said["groups"][i]["coat"])
         lods = []
         for at in range(mesh_lods):
             one = unreal.HairLODSettings()
-            for key, value in dict(curve_decimation=1.0, vertex_decimation=1.0, angular_threshold=0.0, screen_size=[1.0, 0.5, 0.25, 0.125][min(at, 3)], thickness_scale=1.0, visible=at == 0, geometry_type=unreal.GroomGeometryType.STRANDS).items():
+            for key, value in dict(curve_decimation=COAT_SHARE if coat else 1.0, vertex_decimation=1.0, angular_threshold=0.0, screen_size=[1.0, 0.5, 0.25, 0.125][min(at, 3)], thickness_scale=COAT_WIDER if coat else 1.0, visible=at == 0, geometry_type=unreal.GroomGeometryType.STRANDS).items():
                 one.set_editor_property(key, value)
             lods.append(one)
         of = unreal.HairGroupsLOD()
@@ -173,6 +178,13 @@ def as_far_as(groom, mesh_lods, mi):
         groups.append(of)
     groom.set_editor_property("hair_groups_lod", groups)
     groom.set_editor_property("lod_mode", unreal.GroomLODMode.MANUAL)
+    drawn = list(groom.get_editor_property("hair_groups_rendering"))
+    for i, one in enumerate(drawn):
+        shade = one.get_editor_property("shadow_settings")
+        shade.set_editor_property("voxelize", not said["groups"][i]["coat"])
+        one.set_editor_property("shadow_settings", shade)
+        drawn[i] = one
+    groom.set_editor_property("hair_groups_rendering", drawn)
     slot = unreal.HairGroupsMaterial()
     slot.set_editor_property("material", mi)
     groom.set_editor_property("hair_groups_materials", [slot])  # one of no name: all groups are of it
@@ -205,7 +217,7 @@ def far_strips(mesh, hairy):
 def whole_figure(path, mesh, groom, binding, hairy, swings):
     """BP_X, once: afterwards it is the game's own, and only what it is of is looked after."""
     names = [slot for slot, _ in slots(mesh)]
-    order, by, lib_ = json.dumps(names), unreal.get_engine_subsystem(unreal.SubobjectDataSubsystem), unreal.SubobjectDataBlueprintFunctionLibrary
+    order, by, lib_ = json.dumps([names, hairy]), unreal.get_engine_subsystem(unreal.SubobjectDataSubsystem), unreal.SubobjectDataBlueprintFunctionLibrary
     leave_out = lambda part_: part_.set_editor_property("override_materials", [our_parent("Unseen") if name in hairy else None for name in names])
     if asset_exists(path):
         bp = load(path)
@@ -280,12 +292,14 @@ def strands(mesh, facts, folder):
     plain = facts["name"][3:] if facts["name"].startswith("SK_") else facts["name"]
     at = lambda front: "%s/%s_%s" % (folder, front, plain)
     began = time.time()
-    hairy = [m["name"] for m in facts["materials"] if (m.get("special") or {}).get("kind") in ("Hair", "Fur") and m["name"] in dict(slots(mesh))]
+    # The layers of a coat are not strips: they stay under the strands.
+    is_strips = lambda one: one.get("kind") == "Hair" or one.get("kind") == "Fur" and one.get("Strips", 1.0) > 0
+    hairy = [m["name"] for m in facts["materials"] if is_strips(m.get("special") or {}) and m["name"] in dict(slots(mesh))]
     many = far_strips(mesh, hairy)
     mi = groom_instance("%s/MI_%s_Groom" % (folder, plain), said)
     path = at("GR")
     had = unreal.load_asset(path) if asset_exists(path) else None
-    word = "%s %d" % (said["md5"], many)
+    word = "%s %d %s" % (said["md5"], many, DRAWN["Groom"])
     if had is not None and kind(had) != "GroomAsset":
         say("failed", "%s is there and is a %s: the strands were not brought" % (path, kind(had)))
         return
@@ -296,7 +310,7 @@ def strands(mesh, facts, folder):
         if groom is None:
             say("failed", "%s: the engine read no strands out of %s" % (short(path), os.path.basename(said["file"])))
             return
-        as_far_as(groom, many, mi)
+        as_far_as(groom, many, mi, said)
         why = by_its_bones(mesh, groom, said, folder) if said.get("guides") else None
         if why:
             say("notes", STIFF % (mesh.get_name(), why))
