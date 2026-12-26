@@ -61,6 +61,8 @@ jobs:
           files=$(ls tests/*.rs | awk 'NR % 4 == ${{ matrix.part }} { sub("tests/", ""); sub("[.]rs$", ""); print "--test " $0 }')
           if [ ${{ matrix.part }} = 0 ]; then files="--lib --bins $files"; fi
           echo $files
+          # The library and the program are the same source: with their tests too, cargo compiles it twice at once and runs out of memory.
+          if [ ${{ matrix.part }} = 0 ]; then cargo build --locked --bins; fi
           cargo test --locked --no-fail-fast $files
   lint:
     name: Lint and files

@@ -131,6 +131,10 @@ pub fn clear(f: &Figure, c: &mut Clip) {
         let near = |v: &[f32], i: usize, d: isize| v[if c.looped { (i as isize + d).rem_euclid(n as isize - 1).max(0) } else { (i as isize + d).clamp(0, n as isize - 1) } as usize];
         let most: Vec<f32> = (0..n).map(|i| (-k..=k).map(|d| near(&want, i, d)).fold(0., f32::max)).collect();
         let by: Vec<f32> = (0..n).map(|i| (-k..=k).map(|d| near(&most, i, d)).sum::<f32>() / (2 * k + 1) as f32).collect();
+        // One that lies on a thigh was put there by the flesh and the cloth as they are in that pose. How far out a trunk is as it stands, its
+        // skirt hanging down, says nothing there: leaning over to rise, that skirt is where the knees are, and the hand was sent off its lap.
+        let lies = |i: usize| c.lap.get(i).map_or(0., |l| l[usize::from(s < 0.)].clamp(0., 1.));
+        let by: Vec<f32> = by.into_iter().enumerate().map(|(i, d)| d * (1. - lies(i))).collect();
         for (p, d) in c.frames.iter_mut().zip(by) {
             if d < 0.01 { continue }
             let g = globals(&f.joints, p);

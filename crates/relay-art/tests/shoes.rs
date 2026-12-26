@@ -482,7 +482,8 @@ fn what_comes_through_is_told_by_the_size_of_the_body() {
     }
     // And what does is found on it as on a person: trousers that hang on the hips alone, with legs that walk out of them.
     for (tall, speed) in [(1.8, 1.4), (0.54, 0.4)] {
-        let mut f = (*body(&format!("height={tall}, masc=.1, "), "f.add(cloth.wear('trousers', on=f), 'Denim')", &format!("f.clip('Walk', loop=True).walk({speed})\n"))).clone();
+        // With the skin of its legs left on, which is cut away under trousers: of a shin that is not there nothing but a rim at the ankle comes out.
+        let mut f = (*body(&format!("height={tall}, masc=.1, "), "f.add(cloth.wear('trousers', on=f), 'Denim', hide=False)", &format!("f.clip('Walk', loop=True).walk({speed})\n"))).clone();
         let hips = bone(&f, "pelvis") as u16;
         let own: Vec<u32> = part(&f, "Denim").into_iter().flatten().collect();
         own.iter().for_each(|v| f.skin[*v as usize] = relay_art::rig::hang(vec![(hips, 1.)]));
@@ -493,7 +494,7 @@ fn what_comes_through_is_told_by_the_size_of_the_body() {
         let frames = (0..=30).map(swung).collect();
         f.clips[0].frames = frames;
         let (all, k) = (pokes(&f, &f.clips[0]), tall / 1.8);
-        assert!(all.first().is_some_and(|p| p.garment == "Denim" && p.mm > 20. * k && p.cm2 > 20. * k * k), "{tall}: {all:?}");
+        assert!(all.first().is_some_and(|p| p.garment == "Denim" && p.mm > 20. * k && p.cm2 > 200. * k * k), "{tall}: {all:?}");
         assert!(!told(&f, &["poke"]).is_empty(), "{tall}");
     }
 }

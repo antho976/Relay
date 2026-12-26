@@ -12,10 +12,10 @@ const RIM: f32 = 0.03;
 /// How far out of a garment what is worn under it is looked for.
 const OUT: f32 = 0.08;
 const BESIDE: f32 = 0.012;
-/// Skin that stands out of a garment by less than this, well in from its edges, came out of it as it fell: in an armpit, or where a body is of few faces.
+/// Skin that stands out of a garment by less than this on a grown body, well in from its edges, came out of it as it fell: in an armpit, or where a body is of few faces.
 pub const CAME: f32 = 0.008;
-/// From so far in from its outer side, past its own thickness.
-const IN: f32 = 0.004;
+/// From so far in from its outer side, past its own thickness: this share of what may have come out.
+const IN: f32 = 0.5;
 /// Under the edge of a plate that stands off the body one sees in further, the higher it stands: this many times as far.
 const SEEN: f32 = 1.8;
 /// Of 26 ways out of it so many may be free: down a wide sleeve, up a coat's skirt.
@@ -75,10 +75,10 @@ pub fn under(on: &Faced, cloth: &Bvh, edges: &[V3], came: &(dyn Fn(usize) -> f32
         // What came out through its outer side by no more than `came` is asked from inside: it is under it as much as what lies round it. A skin
         // thinned to few faces cuts the corner of an armpit by half of one, and the cloth fell on it as it was before.
         let wide = || { let r = on.round(v); r.iter().map(|t| { let [a, b, c] = [0, 1, 2].map(|k| m.positions[m.face_verts(*t as usize)[k] as usize]); (len(sub(a, b)) + len(sub(b, c)) + len(sub(c, a))) / 3. }).sum::<f32>() / r.len().max(1) as f32 };
-        let back = if came > 0. { cloth.nearest(*p, came.max((wide() * 0.5).min(0.02))) } else { None }.and_then(|(_, q, t)| {
+        let back = if came > 0. { cloth.nearest(*p, came.max((wide() * 0.5).min(came * 2.5))) } else { None }.and_then(|(_, q, t)| {
             let [a, b, c] = cloth.triangles()[t as usize];
             let up = relay_mesh::math::unit(cross(sub(b, a), sub(c, a)));
-            (dot(up, out) > 0. && dot(sub(*p, q), up) > 0.).then(|| sub(q, mul(up, IN)))
+            (dot(up, out) > 0. && dot(sub(*p, q), up) > 0.).then(|| sub(q, mul(up, came * IN)))
         });
         let from = back.unwrap_or(*p);
         let p = &from;

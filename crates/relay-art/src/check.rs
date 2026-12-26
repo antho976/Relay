@@ -494,7 +494,7 @@ pub fn check(built: &Built, recipe: Option<&AssetRecipe>, rules: &Rules) -> Asse
     if r.inside_out_shells > 0 {
         let (at, of, hidden) = inward(m);
         let fix = if hidden { "a cut ends inside the solid and leaves a hollow nobody sees: let the cutter reach out of its face, or leave that cut out" } else { "turn the part over (inside=False on a lathe)" };
-        push("inside_out", Severity::Error, format!("{} closed pieces face inward, the first at {:?}{}", r.inside_out_shells, at.map(round), if hidden { ", a hollow shut in a solid" } else { "" }), fix.into(), of.and_then(&part_span));
+        push("inside_out", Severity::Error, format!("{} closed pieces face inward, the first at {:?}{}", r.inside_out_shells, at.map(round), if hidden { ", a hollow shut in a solid" } else { "" }), fix.into(), of.and_then(part_span));
     }
     // Blocks of a house the tool built touch along an edge here and there: each is closed, and no line of a recipe could move one.
     let whole = recipe.is_some_and(|r| !r.parts.is_empty() && r.parts.iter().all(|p| crate::world::whole(&p.shape)));

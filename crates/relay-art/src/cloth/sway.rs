@@ -107,6 +107,8 @@ const CLEAR: f32 = 0.05;
 const FOLD: f32 = 0.09;
 /// And one part of a body goes this far into another.
 const BURIED: f32 = 0.25;
+/// A fold no deeper than the first, along the skin, is a crease; from the second on it is a lap.
+const LAP: [f64; 2] = [0.06, 0.09];
 /// Fewer points than this are looked at on one thread: to wake another takes longer.
 const ALONE: usize = 1024;
 /// How far past its own gap a point may be from the face it is near and still be pushed by it.
@@ -453,7 +455,12 @@ fn let_go(l: &Loose, buried: &[bool], wall: &[[f32; 3]]) -> Vec<f64> {
         let a = sides.iter().fold(false, |any, s| least(&mut deep, *s) | any);
         if !(sides.iter().rev().fold(false, |any, s| least(&mut deep, *s) | any) || a) { break }
     }
-    for (m, o) in more.iter_mut().zip(l.over) { if let Some(d) = o.map(|o| deep[o as usize]).filter(|d| *d > 0. && *d < BURIED as f64 * 2.) { *m = d + 0.01 } }
+    // Out of the crease of a leg that is lifted as it runs cloth finds its way by itself ([`out_of_fold`]): let go there with every step, a skirt
+    // let the thigh through. Only a lap is so deep that what is held to it cannot.
+    let far = |o: &Option<u32>| o.map(|o| deep[o as usize]).filter(|d| *d > 0. && *d < BURIED as f64 * 2.);
+    let most = ((l.over.iter().filter_map(far).fold(0., f64::max) - LAP[0]) / (LAP[1] - LAP[0])).clamp(0., 1.);
+    if most == 0. { return more }
+    for (m, o) in more.iter_mut().zip(l.over) { if let Some(d) = far(o) { *m = (d + 0.01) * most } }
     for _ in 0..12 {
         let mut any = false;
         for t in &l.body.ties {

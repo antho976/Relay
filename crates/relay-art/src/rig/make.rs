@@ -1014,8 +1014,9 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
                 // What has no sleeves covers no arm for good: beside its side now, it is seen as soon as it is lifted.
                 let armed = of.iter().flatten().filter(|v| arm(&skin[**v as usize])).count() * 50 > of.len() * 3;
                 let lifted = |v: &[u32], skin: &[super::Hang]| !armed && v.iter().any(|v| arm(&skin[*v as usize]));
-                cover::under(skin_n, &tree, &sewn.edges, &|_| cover::CAME, &|t| (!lifted(f.mesh.face_verts(t), &f.skin)).then_some(1.)).into_iter().for_each(|t| covered[t] |= !kept(&f.mesh, t));
-                cover::under(worn_n, &tree, &sewn.edges, &|t| if worn[part[t] as usize].is_none() && (part[t] as usize) < first { cover::CAME } else { 0. }, &|t| (part[t] < k && !on_top(part[t] as usize, k as usize) && !lifted(m.face_verts(t), &skin)).then(|| turned(t))).into_iter().for_each(|t| covered[at + t] |= !kept(&m, t));
+                let came = cover::CAME * super::poke::size(&f);
+                cover::under(skin_n, &tree, &sewn.edges, &|_| came, &|t| (!lifted(f.mesh.face_verts(t), &f.skin)).then_some(1.)).into_iter().for_each(|t| covered[t] |= !kept(&f.mesh, t));
+                cover::under(worn_n, &tree, &sewn.edges, &|t| if worn[part[t] as usize].is_none() && (part[t] as usize) < first { came } else { 0. }, &|t| (part[t] < k && !on_top(part[t] as usize, k as usize) && !lifted(m.face_verts(t), &skin)).then(|| turned(t))).into_iter().for_each(|t| covered[at + t] |= !kept(&m, t));
                 // In an armpit two layers have no room and the inner one is squeezed out between sleeve and side: that is cloth nobody has seen come out of a coat.
                 let outer: Vec<[V3; 3]> = m.tris().enumerate().filter(|(t, _)| part[*t] == k && !sides[*t]).map(|(_, v)| v.map(|v| m.positions[v as usize])).collect();
                 cover::out(&m, &relay_mesh::bvh::Bvh::new(outer), &sewn.edges, &|t| part[t] < k && worn[part[t] as usize].is_some() && !on_top(part[t] as usize, k as usize) && !lifted(m.face_verts(t), &skin)).into_iter().for_each(|t| covered[at + t] |= !kept(&m, t));

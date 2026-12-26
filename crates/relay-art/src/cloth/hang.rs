@@ -172,13 +172,22 @@ pub fn hung(h: &Hang, body: Option<&Figure>, walls: &[Wall], step: f64, gap: f64
         while line.len() <= ny { line.push(q(rows - 1)) }
         line
     }).collect();
+    let free = |p: V, way: V, far: f64| {
+        let clear = |k: f64| { let q = add(p, mul(way, k)); walls.iter().filter_map(|w| w.look(q, 0.25)).all(|l| l.0 >= gap) };
+        let n = (far / 0.001).ceil();
+        (1..=n as usize).map(|k| far * k as f64 / n).take_while(|k| clear(*k)).last().unwrap_or(0.)
+    };
     let at = |i: usize, j: usize| j * (nx + 1) + i;
     for i in 0..=nx {
         let wave = 0.5 - 0.5 * (i as f64 / nx as f64 * folds * std::f64::consts::TAU).cos();
         for j in 0..=ny {
             let down = 1. - j as f64 / ny as f64;
             let wide = w * (1. + h.flare * down);
-            p.at[at(i, j)] = add(threads[i][ny - j], mul(out[i], deep(wide) * wave * (0.25 + down * 3.).min(1.)));
+            let fold = deep(wide) * wave * (0.25 + down * 3.).min(1.);
+            // The line it is held by lies before a plate or a cape's own shoulder, not out past them as the rest does: a fold there goes out no
+            // further than to what is next, or its thread is held inside of that for good.
+            let fold = if j < ny { fold } else { free(threads[i][0], out[i], fold) };
+            p.at[at(i, j)] = add(threads[i][ny - j], mul(out[i], fold));
         }
     }
     for q in p.flat.iter_mut().flatten() { q[0] = (q[0] - w / 2.) * (1. + h.flare * (1. - q[1] / h.h)) }
