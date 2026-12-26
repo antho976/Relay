@@ -2,6 +2,7 @@
 //! carries a million points from what burns ([`plume`]), and how thick they lie is a [`Cloud`], which
 //! `render/` draws in a picture and `effect/` on a sheet of frames for a game.
 
+pub mod burn;
 pub mod flow;
 pub(crate) mod four;
 pub mod plume;
