@@ -522,7 +522,8 @@ fn cargo(b: &mut Rig) {
         let l = ribs(20, y1 - y0 - 0.16);
         let row = |z: f64| -> Vec<P> { let v: Vec<P> = l.iter().map(|q| [s * (x - 0.022 + q[1]), y0 + 0.08 + q[0], z]).collect(); if s > 0. { v } else { v.into_iter().rev().collect() } };
         b.on(c, m).loft(&[row(z0 + 0.08), row(z1 - 0.08)], false, [false; 2]);
-        for z in [z0 + 0.03, z1 - 0.04] { b.on(c, M::Metal).block(&Frame::HERE, [if s > 0. { x - 0.06 } else { -x - 0.014 }, y0 + 0.05, z - 0.055], [if s > 0. { x + 0.014 } else { -x + 0.06 }, y1 - 0.02, z + 0.055], 0.008) }
+        // The rails have sharp edges: from a bevel the lower levels keep only its slant, and a flat rail shines as if bent.
+        for z in [z0 + 0.03, z1 - 0.04] { b.on(c, M::Metal).block(&Frame::HERE, [if s > 0. { x - 0.06 } else { -x - 0.014 }, y0 + 0.05, z - 0.055], [if s > 0. { x + 0.014 } else { -x + 0.06 }, y1 - 0.02, z + 0.055], 0.) }
         // Rivets where the ribs meet its rails, and a rail at half its height inside each hollow.
         for i in 0..20 { for z in [z0 + 0.105, z1 - 0.115] { let y = y0 + 0.08 + (y1 - y0 - 0.16) * (i as f64 + 0.10) / 20.; b.on(c, M::Metal).stud([s * (x - 0.022), y, z], [s, 0., 0.], 0.009, 8) } for z in [z0 + 0.018, z1 - 0.012] { let y = y0 + 0.2 + (y1 - y0 - 0.4) * i as f64 / 19.; b.on(c, M::Metal).stud([s * (x + 0.012), y, z], [s, 0., 0.], 0.008, 8) } }
         // Reflectors along it.
@@ -531,14 +532,14 @@ fn cargo(b: &mut Rig) {
     let l = ribs(10, 2. * x - 0.16);
     let row = |z: f64| -> Vec<P> { l.iter().map(|q| [-x + 0.08 + q[0], y0 + 0.022 - q[1], z]).collect() };
     b.on(c, m).loft(&[row(z0 + 0.08), row(z1 - 0.08)], false, [false; 2]);
-    for z in [z0 + 0.03, z1 - 0.04] { b.on(c, M::Metal).block(&Frame::HERE, [-x + 0.05, y0 - 0.014, z - 0.060], [x - 0.05, y0 + 0.06, z + 0.060], 0.008) }
+    for z in [z0 + 0.03, z1 - 0.04] { b.on(c, M::Metal).block(&Frame::HERE, [-x + 0.05, y0 - 0.014, z - 0.060], [x - 0.05, y0 + 0.06, z + 0.060], 0.) }
     for (px, py) in [(-x + 0.04, y0 + 0.04), (x - 0.04, y0 + 0.04), (-x + 0.04, y1 - 0.04), (x - 0.04, y1 - 0.04)] {
         b.on(c, M::Metal).block(&Frame::HERE, [px - 0.055, py - 0.055, z0 - 0.03], [px + 0.055, py + 0.055, z1 + 0.02], 0.012);
         for z in [z0, z1 - 0.03] { b.on(c, M::Steel).block(&Frame::at([px, py, z]), [-0.064, -0.064, -0.05], [0.064, 0.064, 0.05], 0.012) }
     }
     b.on(c, m).block(&Frame::HERE, [-x + 0.01, y0 + 0.02, z1 - 0.02], [x - 0.01, y1 - 0.02, z1 + 0.012], 0.01);
     for i in 0..9 { let y = mix(y0 + 0.3, y1 - 0.3, i as f64 / 8.); b.on(c, m).block(&Frame::HERE, [-x + 0.1, y - 0.03, z1 + 0.005], [x - 0.1, y + 0.03, z1 + 0.024], 0.008) }
-    for z in [z0 + 0.03, z1 - 0.04] { b.on(c, M::Metal).block(&Frame::HERE, [-x + 0.09, y1 - 0.09, z - 0.06], [x - 0.09, y1, z + 0.06], 0.008) }
+    for z in [z0 + 0.03, z1 - 0.04] { b.on(c, M::Metal).block(&Frame::HERE, [-x + 0.09, y1 - 0.09, z - 0.06], [x - 0.09, y1, z + 0.06], 0.) }
     for px in [-x + 0.14, x - 0.14] { b.on(c, M::Red).block(&Frame::HERE, [px - 0.05, y1, z1 - 0.055], [px + 0.05, y1 + 0.014, z1 - 0.025], 0.003) }
     b.pair(|b| {
         let d = "cargo_door_l";
