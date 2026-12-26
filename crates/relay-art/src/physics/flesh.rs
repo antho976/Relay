@@ -158,7 +158,16 @@ pub fn limbs(f: &Figure) -> Vec<Limb> {
         // To the next body along it, or as far as its own skin goes.
         let next = (i + 1..out.len()).filter(|k| out[*k].parent == Some(i)).map(|k| rest[out[k].bone].x).max_by(|a, b| len(sub(*a, at.x)).total_cmp(&len(sub(*b, at.x))));
         let mut p: Vec<V> = out[i].bones.iter().flat_map(|b| skin[*b].iter().copied()).collect();
-        if matches!(kind, Some("upperarm" | "lowerarm" | "thigh" | "calf" | "neck")) {
+        // A neck as thick as it is long is no capsule: one that fits between its ends is so thin that the nape goes into the floor. It is as its skin is, without the shoulders.
+        let thick = kind == Some("neck") && next.is_some_and(|end| {
+            let d = sub(end, at.x);
+            let (own, mut far): (Vec<V>, Vec<f64>) = p.iter().filter_map(|q| { let t = dot(sub(*q, at.x), d) / dot(d, d).max(1e-12); (0.15..1.15).contains(&t).then(|| (*q, len(sub(*q, mad(at.x, d, t))))) }).unzip();
+            far.sort_by(f64::total_cmp);
+            let thick = own.len() >= 12 && far[far.len() * 3 / 5] > len(d) * 0.48;
+            if thick { p = own }
+            thick
+        });
+        if !thick && matches!(kind, Some("upperarm" | "lowerarm" | "thigh" | "calf" | "neck")) {
             // Its own bone alone: a shoulder's skin is no arm.
             let end = next.unwrap_or(add(at.x, [0., 0., -0.1 * tall]));
             let d = sub(end, at.x);
