@@ -77,8 +77,8 @@ fn found(f: &Field) -> bool {
 /// last ones: these differ then in no more than colour, gloss and what of metal they are.
 fn lies<L: std::borrow::Borrow<Layer>>(coats: &[L]) -> [Key; 2] {
     let leaves = |l: &Layer| -> Vec<Field> { let mut out = Vec::new(); l.fields().for_each(|f| f.each(&mut |x| if found(x) { out.push(x.clone()) })); out };
-    let shapes = |l: &Layer| l.height.is_some() || l.fill > 0. || l.level > 0. || l.alpha.is_some() || l.grain.is_some();
-    let how: Vec<_> = coats.iter().map(|l| l.borrow()).map(|l| (&l.height, l.level, l.fill, &l.alpha, l.grain, l.glow.is_some(), l.mask.is_some(), l.mask.as_ref().filter(|_| shapes(l)), leaves(l))).collect();
+    let shapes = |l: &Layer| l.height.is_some() || l.fill > 0. || l.level > 0. || l.alpha.is_some() || l.grain.is_some() || l.lean.is_some();
+    let how: Vec<_> = coats.iter().map(|l| l.borrow()).map(|l| (&l.height, l.level, l.fill, &l.alpha, l.grain, l.glow.is_some(), l.mask.is_some(), l.mask.as_ref().filter(|_| shapes(l)), (leaves(l), &l.lean))).collect();
     [said(&coats.iter().map(|l| l.borrow()).collect::<Vec<_>>()), said(&how)]
 }
 

@@ -15,7 +15,7 @@ pub(super) fn wood(o: &Of) -> Vec<Layer> {
         "ash" => ("#ab9779", 0.0062, 1., 0.12, 0.8),
         "mahogany" => ("#643621", 0.0055, 0.45, 0.04, 0.7),
         "weathered" => ("#846a4c", 0.0068, 1.1, 0.35, 0.5),
-        _ => ("#8d6c48", 0.0052, 0.8, 0.14, 1.),
+        _ => ("#8d6c48", 0.0058, 0.62, 0.14, 1.),
     };
     let tree = match kind { "pine" => "pine", "walnut" | "mahogany" => "finewood", "weathered" => "weathered", _ => "oak" };
     // Left out in the open: grey thread by thread, and its soft wood gone from between its rings.
@@ -30,7 +30,7 @@ pub(super) fn wood(o: &Of) -> Vec<Layer> {
     let (fibre, broad, thin) = (hair(0.0032, 34., 0.80, 0.05, 61), hair(0.024, 14., 0.62, 0.15, 67), hair(0.0012, 22., 0.65, 0., 70));
     // A year's line is sharp on one side; the open pores lie along it, short and dark.
     let year = rings.clone().step(0.30, 0.95);
-    let pores = hair(0.0014, 11., 0.5, 0., 62).step(0.62, 0.72) * (year.clone() * 0.9 + broad.clone() * 0.5).step(0.35, 0.75) * (0.75 * pore);
+    let pores = hair(0.0008, 11., 0.5, 0., 62).step(0.50, 0.62) * (rings.clone() * 0.9 + broad.clone() * 0.45).step(0.30, 0.66) * (0.72 * pore);
     let checks = Field::Noise(Pattern { octaves: 5, rough: 0.5, warp: 0.1, stretch: [26., 1., 1.], boards, ..o.pattern(Kind::Fibres, 0.011, 68) });
     let rays = if kind == "oak" { hair(0.0026, 5., 0.5, 0.35, 75).step(0.64, 0.78) * o.cloud(0.12, 0.5, 0.3, 76).step(0.48, 0.66) } else { Field::Num(0.) };
     // A crack is where that noise crosses its middle.
@@ -50,12 +50,10 @@ pub(super) fn wood(o: &Of) -> Vec<Layer> {
             height: Some(rings.clone() * -(6e-5 + 6e-4 * grey) + fibre.clone() * -(1.6e-4 + 5e-4 * grey) + broad.clone() * 1.6e-4),
             ..Default::default()
         }),
-        // Each board is of another tree, or another side of it: darker, and redder or not.
-        stain([0.30, 0.27, 0.24], board.clone().step(0.35, 1.0) * 0.62),
-        stain([0.62, 0.46, 0.32], Field::Wave { of: Box::new(board.clone()), period: 0.14 } * 0.45),
-        // One lay in the light and is paler, another took up the damp and is grey.
-        Layer { color: one([1.45, 1.40, 1.30]), mask: Some(Field::Wave { of: Box::new(board.clone()), period: 0.23 }.step(0.62, 1.0) * 0.75), multiply: true, ..Default::default() },
-        Layer { color: one([0.70, 0.76, 0.82]), mask: Some(Field::Wave { of: Box::new(board), period: 0.31 }.step(0.55, 1.0) * (0.45 + 0.4 * age)), multiply: true, ..Default::default() },
+        // Each board is of another tree, or another side of it: one half as dark again, one paler by a third, redder or greyer.
+        Layer { color: Some(Paint::Ramp(board.clone(), vec![[0.50, 0.46, 0.42], [0.72, 0.69, 0.66], [0.94, 0.92, 0.90], [1.10, 1.09, 1.06], [1.36, 1.35, 1.30]])), mask: Some(Field::Num(0.88)), multiply: true, ..Default::default() },
+        stain([0.74, 0.56, 0.42], Field::Wave { of: Box::new(board.clone()), period: 0.14 }.step(0.35, 1.0) * 0.55),
+        Layer { color: one([0.72, 0.78, 0.84]), mask: Some(Field::Wave { of: Box::new(board), period: 0.31 }.step(0.55, 1.0) * (0.45 + 0.4 * age)), multiply: true, ..Default::default() },
         Layer { color: one(shade(to(c, h("#5a2f16"), 0.5), 0.42, 0.)), rough: Some(Field::Num(r - 0.06)), mask: Some(knot * 0.8), ..Default::default() },
         Layer { color: one(shade(c, 0.20, 0.2)), height: Some(Field::Num(-1.5e-4)), mask: Some(pores), ..Default::default() },
         // Oak's rays, cut through: small pale flakes that shine, a swarm on one side of a board and none on another.
@@ -82,14 +80,14 @@ pub(super) fn wood(o: &Of) -> Vec<Layer> {
         let held = Field::mark("use") * (o.cloud(0.07, 0.5, 0.3, 60) * 0.5 + Field::Num(0.65)) * ((0.45 + 0.5 * wear) * (1. - 0.5 * grey));
         v.push(Layer { color: one([0.55, 0.46, 0.37]), rough: Some(Field::Num(r - 0.22)), mask: Some(((o.cloud(0.13, 0.5, 0.3, 59) + Field::Edge(0.03) * 0.25).step(0.55, 0.85) * ((0.1 + 0.5 * wear) * (1. - 0.8 * grey))).max(held)), multiply: true, ..Default::default() });
         let fibre_ = fibre.clone();
-        let chew = Field::Edge(0.007).max(Field::mark("edge") * 0.9).max(joint.curve(&[[0.20, 0.], [0.45, 0.62], [0.62, 0.62], [0.72, 0.]])) * (0.55 + 0.5 * wear) + (fibre.clone() + Field::Num(-0.5)) * 0.7 + (o.cloud(0.035, 0.66, 0.3, 73) + Field::Num(-0.5)) * 0.9;
+        let chew = (Field::Rim(0.0036) * (o.proud() * 0.7 + Field::Num(0.3)) * (o.lengths(83) * 0.75 + Field::Num(0.35))).max(Field::mark("edge") * 0.9).max(joint.curve(&[[0.20, 0.], [0.45, 0.62], [0.62, 0.62], [0.72, 0.]])) * (0.55 + 0.5 * wear) + (fibre.clone() + Field::Num(-0.5)) * 0.7 + (o.cloud(0.035, 0.66, 0.3, 73) + Field::Num(-0.5)) * 0.9;
         v.push(Layer { color: Some(Paint::Ramp(sum(vec![(fibre_, 0.7), (thin, 0.3)]), vec![to(shade(c, 1.9, 0.15), h("#c2ae8e"), 0.35), shade(c, 1.35, 0.12), shade(c, 0.8, 0.)])), rough: Some(Field::Num(r + 0.10)), mask: Some(chew.step(0.62 - 0.34 * wear, 0.98 - 0.34 * wear) * (0.8 * k)), ..Default::default() });
         // Knocks come where a thing is knocked: a swarm of nicks at an edge or where it was set down, clean wood elsewhere. A nick is
         // short and dark with old dirt; a scrape is long, faint and pale, its fibres torn and not yet soiled.
-        let struck = (o.cloud(0.13, 0.58, 0.3, 74).step(0.56, 0.72) + Field::Edge(0.025) * 0.5 + Field::mark("use") * 0.4).most(1.);
+        let struck = (o.cloud(0.13, 0.58, 0.3, 74).step(0.62, 0.74) + Field::Edge(0.025) * o.lengths(83) * 0.5 + Field::mark("use") * 0.4).most(1.);
         v.push(Layer { color: one([0.17, 0.13, 0.10]), height: Some(Field::Num(-2.2e-4)), mask: Some(o.scratches(0.034, 0.0008, 0.25 + 0.5 * wear, 65).step(0., 0.7) * struck.clone() * (0.5 * k)), multiply: true, ..Default::default() });
         v.push(Layer { color: one(shade(c, 1.45, 0.12)), rough: Some(Field::Num(r + 0.08)), height: Some(Field::Num(-8e-5)), mask: Some(o.scratches(0.15, 0.0009, 0.15 + 0.35 * wear, 78) * (fibre.clone().step(0.35, 0.65) * 0.6 + Field::Num(0.2)) * (0.42 * k)), ..Default::default() });
-        v.push(Layer { height: Some(Field::Num(-7e-4)), mask: Some(Field::Noise(Pattern { share: 0.12 + 0.3 * wear, warp: 0.6, ..o.pattern(Kind::Spots, 0.020, 66) }) * o.cloud(0.09, 0.6, 0.3, 58).step(0.45, 0.6) * k), ..Default::default() });
+        v.push(Layer { height: Some(Field::Num(-4.5e-4)), color: one([0.62, 0.56, 0.50]), multiply: true, mask: Some(Field::Noise(Pattern { share: 0.10 + 0.22 * wear, warp: 0.15, ..o.pattern(Kind::Spots, 0.014, 66) }) * o.cloud(0.09, 0.6, 0.3, 58).step(0.54, 0.66) * k), ..Default::default() });
     }
     // Spilt, wet and dried again; and dirt in the corners, more of it along the grain.
     v.push(stain([0.20, 0.145, 0.095], hair(0.05, 7., 0.66, 0.1, 57).step(0.60 - 0.12 * dirt, 0.92 - 0.12 * dirt) * (0.45 * dirt)));

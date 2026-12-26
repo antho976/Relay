@@ -35,15 +35,17 @@ pub(super) fn metal(o: &Of, m: &Kept) -> Vec<Layer> {
     let blow = Field::Noise(Pattern { warp: 0.18, ..o.pattern(Kind::Cells, 0.028, 1) }).pow(2.);
     let dent = o.n(Kind::Cells, 0.080, 4).step(0.42, 0.) * (o.cloud(0.30, 0.5, 0.3, 17) + Field::mark("struck") * 0.12).step(0.50, 0.64);
     let strokes = if fine { Field::Num(0.5) } else if brushed { o.hair(0.0011, 55., 0.72, 0., 1) } else { Field::Noise(Pattern { octaves: 0, rough: 0.6, ..o.pattern(Kind::Strokes, 0.085, 2) }) };
-    let film = sum(vec![(o.cloud(0.20, 0.47, 0.5, 7), 1.), (strokes.clone(), if brushed { 0.42 } else { 0.10 }), (o.cloud(0.006, 0.7, 0., 12), 0.08)]) + low() * 0.42 + Field::Edge(0.006) * (-0.4 * wear);
-    let film = film.step(0.60 - 0.22 * age, 0.86 - 0.22 * age);
+    // It dulls where no cloth gets, out from the corners; on the open face it is a stain with an edge, as a drop leaves, here and there. A cloud of
+    // it over all is a smear on the lens.
+    let film = sum(vec![(o.cloud(0.10, 0.55, 0.4, 7), 0.55), (strokes.clone(), if brushed { 0.42 } else { 0.05 }), (o.cloud(0.006, 0.7, 0., 12), 0.22)]) + low() * 0.62 + Field::Edge(0.006) * (-0.4 * wear);
+    let film = film.step(0.66 - 0.18 * age, 0.76 - 0.18 * age);
     let line = if brushed { 0.8 } else { 1.5 };
     let ground = o.hair(0.0010, 70., 0.74, 0., 47);
     let mut v = vec![
         o.on(m.tile, Layer {
-            color: Some(Paint::Ramp(sum(vec![(o.cloud(0.16, 0.5, 0.3, 3), 0.8), (strokes.clone(), 0.2)]), vec![shade(c, 0.72, 0.), shade(c, 0.90, 0.), c, shade(c, 1.08, 0.)])),
+            color: Some(Paint::Ramp(sum(vec![(o.cloud(0.16, 0.5, 0.3, 3), 0.8), (strokes.clone(), 0.2)]), vec![shade(c, 0.86, 0.), shade(c, 0.95, 0.), c, shade(c, 1.05, 0.)])),
             // No two pieces were polished alike.
-            rough: Some(o.cloud(0.15, 0.5, 0.3, 5) * 0.16 + strokes.clone() * 0.12 + Field::Part * 0.05 + blow.clone().turned() * beaten() * 0.03 + Field::Num(r - 0.17)),
+            rough: Some(o.cloud(0.15, 0.40, 0.3, 5) * 0.07 + strokes.clone() * if brushed { 0.12 } else { 0.05 } + o.cloud(0.0025, 0.7, 0., 19) * 0.05 + Field::Part * 0.05 + blow.clone().turned() * beaten() * 0.03 + Field::Num(r - 0.13)),
             metal: Some(Field::Num(1.)),
             height: Some((o.n(Kind::Smooth, 0.034, 6) * 1.05e-3 + o.n(Kind::Smooth, 0.016, 8) * 2.1e-4) * beaten() + dent * beaten() * (-8e-4 * wear) + o.n(Kind::Smooth, 0.06, 9) * 3e-4 + strokes.clone() * (line * 8e-6)),
             ..Default::default()
@@ -78,12 +80,13 @@ pub(super) fn metal(o: &Of, m: &Kept) -> Vec<Layer> {
         if bleeds > 0. && !fine && (c[0] - c[2]).abs() < 0.12 {
             let round = (o.cloud(0.05, 0.72, 0.3, 15) + low() * 0.25 + (o.cloud(0.006, 0.72, 0.2, 68) + Field::Num(-0.5)) * 0.22).step(0.70 - 0.16 * age, 0.88 - 0.16 * age);
             // Steel that is polished, as worn and dirty as it is with nothing said, has the stain and no more: rust with a body is on what nobody looked after.
-            let body = ((bleeds - 0.35) * 20.).clamp(0., 1.);
+            let body = f64::from(bleeds > 0.40);
             // The stain is a breath on the metal; only close round the swarm has it a body, and that is no metal at all: half of each would be copper.
             v.push(Layer { color: one([0.50, 0.32, 0.20]), mask: Some(round.clone().step(0., 0.7) * (0.80 * bleeds)), multiply: true, ..Default::default() });
             // Dark before it is dull: steel's own colour with no metal in it is a pale line round every spot.
-            v.push(Layer { color: one(h("#2e1b13")), mask: Some(round.clone().step(0.99 - 0.54 * bleeds, 1.04 - 0.54 * bleeds) * body), ..Default::default() });
-            v.push(Layer { color: Some(Paint::Ramp(o.cloud(0.0045, 0.74, 0., 69), vec![h("#22140f"), h("#3b2218"), h("#573321")])), rough: Some(Field::Num(0.86)), metal: Some(Field::Num(0.)), mask: Some(round.step(1.04 - 0.54 * bleeds, 1.12 - 0.54 * bleeds) * body), ..Default::default() });
+            // All of it or none: a seventh part of rust over steel was a pale flake stuck on.
+            if body > 0. { v.push(Layer { color: one(h("#2e1b13")), mask: Some(round.clone().step(0.99 - 0.54 * bleeds, 1.04 - 0.54 * bleeds)), ..Default::default() }); }
+            if body > 0. { v.push(Layer { color: Some(Paint::Ramp(o.cloud(0.0045, 0.74, 0., 69), vec![h("#22140f"), h("#3b2218"), h("#573321")])), rough: Some(Field::Num(0.86)), metal: Some(Field::Num(0.)), height: Some(Field::Num(-3e-5)), mask: Some(round.step(1.04 - 0.54 * bleeds, 1.09 - 0.54 * bleeds)), ..Default::default() }); }
         }
         v.push(Layer { color: one([0.030, 0.021, 0.016]), mask: Some(swarm.clone() * spots.clone().step(0.54, 0.70) * 0.85), multiply: true, ..Default::default() });
         v.push(Layer { color: one(h("#2c201a")), rough: Some(Field::Num(0.88)), metal: Some(Field::Num(0.)), height: Some(Field::Num(-4e-5)), mask: Some(swarm.step(0.5, 0.8) * spots.step(0.62, 0.76)), ..Default::default() });
@@ -107,12 +110,12 @@ pub(super) fn metal(o: &Of, m: &Kept) -> Vec<Layer> {
             // Another lot, shorter and finer, at places of its own: one alone is seen to come again.
             .max(o.scratches(0.039, 0.0004, 0.10 + 0.5 * wear, 31).step(0., 0.8) * o.cloud(0.08, 0.6, 0.3, 33).step(0.46, 0.80) * 0.8) * 0.9), ..Default::default() });
         v.push(Layer { color: one(shade(c, 1.06, 0.05)), rough: Some(Field::Num(r + 0.10)), height: Some(Field::Num(-1.5e-5)), mask: Some(o.scratches(0.022, 0.0003, 0.15 + 0.7 * wear, 22) * (struck * 0.6 + Field::Num(0.2))), ..Default::default() });
-        v.push(o.on("polished", coat(shade(c, 1.07, 0.02), (r - 0.13).max(0.12), 1., (o.worn(0.0035, 0.012) * 0.9)
-            // And bright in a hair's breadth along the very edge, here and there.
-            .max(Field::Rim(0.0006 + 0.0010 * wear).step(0.1, 0.8) * o.cloud(0.03, 0.62, 0.3, 34).step(0.62 - 0.35 * wear, 0.80 - 0.30 * wear) * (wear * 2.).min(0.9)))));
+        v.push(o.on("polished", coat(shade(c, 1.07, 0.02), (r - 0.13).max(0.12), 1., (o.rubbed(0.0011, 34) * 0.92)
+            // And where a hand lies all day: polished in the open too, without a border.
+            .max(Field::mark("use").step(0.25, 0.9) * (0.75 * wear)))));
     }
     // Oil and soot that stay where no rag gets.
-    v.push(o.on("dirt", coat(h("#231c13"), 0.66, 0.15, (low() + (o.cloud(0.03, 0.66, 0.3, 23) + Field::Num(-0.5)) * 0.7).step(0.30, 0.95) * ((0.35 + 0.9 * dirt) * (dirt * 8.).min(1.)).min(0.95))));
+    v.push(o.on("dirt", coat(h("#231c13"), 0.66, 0.15, (low() + (o.cloud(0.03, 0.66, 0.3, 23) + Field::Num(-0.5)) * 0.7).step(0.50, 0.84) * ((0.35 + 0.9 * dirt) * (dirt * 8.).min(1.)).min(0.95))));
     if l.heat > 0. {
         // Straw, bronze, purple, blue, then pale again, as the steel ran hotter.
         let hot = (o.cloud(0.16, 0.5, 0.5, 16) + Field::Num(l.heat - 0.72)).step(-0.05, 0.75);
@@ -138,7 +141,15 @@ pub(super) fn steel(o: &Of, kind: &str) -> Vec<Layer> {
     };
     if let Some((tones, dull)) = skin {
         let at = v.iter().rposition(|x| x.color == one([0.030, 0.021, 0.016])).map_or(v.len(), |i| i + 2);
-        let bare = Field::Edge(0.006).max(Field::mark("edge") * 0.8).max(Field::mark("use")) * (0.25 + 0.6 * l.wear) + (o.cloud(0.02, 0.7, 0.3, 27) + Field::Num(-0.5)) * 0.8 + (o.cloud(0.0035, 0.72, 0., 28) + Field::Num(-0.5)) * 0.35;
+        // It goes from the sharp edges first, down to white steel in a line; where a hand carries the thing it thins over a palm's breadth, brown
+        // and then grey; and where it was knocked, in a few small spots with a border. The open sides keep it whole.
+        let fine = (o.cloud(0.0030, 0.70, 0., 28) + Field::Num(-0.5)) * 0.30;
+        let held = Field::mark("use") * (0.35 + 0.75 * l.wear) + (o.cloud(0.028, 0.60, 0.3, 27) + Field::Num(-0.5)) * 0.55 + fine.clone();
+        let knocked = (o.holes(0.0030, 0.10 + 0.25 * l.wear, 37) + fine.clone()).step(0.42, 0.62) * o.cloud(0.045, 0.55, 0.3, 38).step(0.72 - 0.12 * l.wear, 0.78 - 0.12 * l.wear) * 0.85;
+        let bare = o.rubbed(0.0013, 35).max(held.clone().step(0.80, 1.05)).max(knocked);
+        // Hair by hair, where cloth and a holster drew over it.
+        let drawn = o.scratches(0.045, 0.00022, 0.15 + 0.5 * l.wear, 39).max(o.scratches(0.021, 0.00016, 0.10 + 0.4 * l.wear, 40)) * (o.cloud(0.07, 0.55, 0.3, 41).step(0.48, 0.62) * 0.7 + o.proud() * 0.3) * 0.8;
+        let thin = (Field::Rim(0.0035) * o.proud() * (o.lengths(35) * 0.7 + Field::Num(0.3)) * (0.35 + 0.6 * l.wear) + fine).step(0.15, 0.75).max(held.step(0.35, 0.85));
         // The colour that was asked for is the skin's, and it stays as dark from place to place as it would be.
         let tones: Vec<Rgb> = match l.color.filter(|_| kind != "black") { Some(c) => vec![shade(c, 0.75, 0.), c, shade(c, 1.3, 0.), to(shade(c, 1.9, 0.2), h("#8a7f74"), 0.25)], None => tones.iter().map(|t| h(t)).collect() };
         // The skin is as thin as light: what was ground under it is what one sees in it.
@@ -146,9 +157,11 @@ pub(super) fn steel(o: &Of, kind: &str) -> Vec<Layer> {
             color: Some(Paint::Ramp(sum(vec![(o.cloud(0.12, 0.55, 0.4, 24), 0.8), (o.cloud(0.012, 0.72, 0., 25), 0.35)]), tones)),
             rough: Some(o.cloud(0.08, 0.6, 0.3, 26) * 0.2 + Field::Num(o.rough(dull) - 0.1)),
             metal: Some(Field::Num(0.95)),
-            mask: Some(bare.step(0.62, 0.40)),
+            mask: Some((bare.max(drawn)).turned()),
             ..Default::default()
         }));
+        // The brown of old steel, between the two.
+        v.insert(at + 1, Layer { color: one([1.55, 1.36, 1.20]), rough: Some(Field::Num(o.rough(dull) + 0.04)), mask: Some(thin * (0.75 * (l.wear * 3.).min(1.))), multiply: true, ..Default::default() });
     }
     v.extend(rust(o, l.rust.unwrap_or(0.12 * l.age.clamp(0., 1.))));
     v
