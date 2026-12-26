@@ -102,10 +102,11 @@ def steps(I, P, step):
             e = np.flatnonzero(np.diff(np.r_[0, (on == (not val)).astype(int), 0]))
             for a, b in zip(e[::2], e[1::2]):
                 if b - a <= 4 and a > 0 and b < len(on): on[a:b] = val
-        # The heel is down before the foot is still: from when the ankle is as low as it is over a foot tipped up on its heel.
-        z = smooth(P[:, I[S + 'Ankle']], 5)[:, 2]; z = z - np.percentile(z[on], 20)
+        # The heel is down before the foot is still: from when the ankle is as low as it is over a foot tipped up on its heel, and is
+        # no quicker than the body: who shuffles has it as low all the way, but a foot on its way overtakes him.
+        p = smooth(P[:, I[S + 'Ankle']], 5); z = p[:, 2] - np.percentile(p[on, 2], 20); s = np.linalg.norm(np.gradient(p[:, :2], step, axis=0), axis=1); still = s < v
         for a in np.flatnonzero(np.diff(on.astype(int)) == 1) + 1:
-            while a > 1 and z[a - 1] < .02 and z[a - 2] > z[a - 1] - .002: a -= 1; on[a] = True
+            while a > 1 and z[a - 1] < .02 and still[a - 1] and z[a - 2] > z[a - 1] - .002: a -= 1; on[a] = True
         out.append(on)
     return out, v
 
