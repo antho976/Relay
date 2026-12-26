@@ -59,7 +59,7 @@ def groom_look(said):
     shine, wet = first["shine"], first["wet"]
     values = {"Rough": max(0.12, min(0.8, 0.35 / max(shine, 0.05) ** 0.6 * (1 - 0.45 * wet))), "Shine": min(1.0, 0.3 * shine + 0.5 * wet), "Strays": 0.3, "Bright": 0.65, "Richer": 0.85, "Rooted": 0.0}
     if first["coat"]:
-        values.update(Rough=0.85, Shine=0.05, Strays=0.1, Bright=0.6, Richer=0.7, Rooted=0.9)  # a brown bear is a red one otherwise
+        values.update(Rough=0.85, Shine=0.05, Strays=0.1, Bright=0.5, Richer=0.35, Rooted=0.9)  # a brown bear is a red one otherwise
     return values
 
 
