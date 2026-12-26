@@ -280,7 +280,8 @@ fn steps(dir: &Path) {
         ];
         let joints = [
             json!({"bone": "spine_01", "on": "pelvis", "frame": [0.0, 0.0, 0.0, 1.0], "bend": [-15.0, 40.0], "side": [-22.0, 22.0], "twist": [-28.0, 28.0]}),
-            json!({"bone": "hand_r", "on": "spine_01", "frame": [0.0, 0.6, 0.0, 0.8], "bend": [-3.0, 145.0], "side": [-3.0, 3.0], "twist": [-10.0, 10.0]}),
+            // Nearly straight up in Unreal, as the last of a level tail: where the engine's angles lose a turn that is not of unit length.
+            json!({"bone": "hand_r", "on": "spine_01", "frame": [0.99999, 0.0, 0.0, -0.00516], "bend": [-3.0, 145.0], "side": [-3.0, 3.0], "twist": [-10.0, 10.0]}),
         ];
         std::fs::create_dir_all(dir.join("dolls")).unwrap();
         let said = json!({"bodies": bodies.iter().map(|n| &all[*n]).collect::<Vec<_>>(), "constraints": bodies.iter().filter(|n| **n > 0).map(|n| &joints[n - 1]).collect::<Vec<_>>(), "pass": if bodies.len() > 2 { json!([["pelvis", "hand_r"]]) } else { json!([]) }});

@@ -40,6 +40,21 @@ def up_to(axis):
     return (1.0, 0.0, 0.0, 0.0) if long < 1e-6 else tuple(x / long for x in q)
 
 
+def rotator(q):
+    """A turn as the engine's three angles. Not by its own Quat.rotator(): that takes the turn for one of unit length,
+    and a few millionths off are a tenth of a degree where X points nearly straight up, as in the joints of a tail held
+    level; and within a twelfth of a degree of straight up it says straight up."""
+    long = math.sqrt(sum(c * c for c in q))
+    x, y, z, w = (c / long for c in q)
+    side, ahead, up = 2 * (w * z + x * y), 1 - 2 * (y * y + z * z), 2 * (z * x - w * y)
+    level = math.hypot(side, ahead)
+    if level < 1e-7:
+        yaw, roll = math.copysign(2, up) * math.atan2(x, w), 0.0
+    else:
+        yaw, roll = math.atan2(side, ahead), math.atan2(-2 * (w * x + y * z), 1 - 2 * (x * x + y * y))
+    return unreal.Rotator(roll=math.degrees(roll), pitch=math.degrees(math.atan2(up, level)), yaw=math.degrees(yaw))
+
+
 def apart_deg(a, b):
     """How many degrees one turn is from another. By what is between them, not by their product: that one is
     1 to eight places for a tenth of a degree."""
@@ -147,7 +162,7 @@ class Bodies(object):
         for kind in self.kinds:
             for one in reversed(range(self.by.get_primitive_count(self.asset, at, kind))):
                 self.by.delete_primitive(self.asset, at, kind, one)
-        place, turn = unreal.Vector(*want["at"]), unreal.Quat(*want["turn"]).rotator()
+        place, turn = unreal.Vector(*want["at"]), rotator(want["turn"])
         if want["shape"] == BOX:
             # Its header calls these half sizes; they go as they are into FKBoxElem, whose sides are whole.
             self.by.add_box_to_body(self.asset, at, place, turn, unreal.Vector(*want["size"]))
@@ -180,8 +195,8 @@ class Bodies(object):
         if new:
             at = by.create_constraint(self.asset, bone, on)
         F, M, L = unreal.ConstraintFrame, unreal.AngularConstraintMotion, unreal.LinearConstraintMotion
-        by.set_constraint_ref_frame(self.asset, at, F.FRAME1, unreal.Transform(rotation=unreal.Quat(*want["own"]).rotator()))
-        by.set_constraint_ref_frame(self.asset, at, F.FRAME2, unreal.Transform(location=unreal.Vector(*want["at"]), rotation=unreal.Quat(*want["up"]).rotator()))
+        by.set_constraint_ref_frame(self.asset, at, F.FRAME1, unreal.Transform(rotation=rotator(want["own"])))
+        by.set_constraint_ref_frame(self.asset, at, F.FRAME2, unreal.Transform(location=unreal.Vector(*want["at"]), rotation=rotator(want["up"])))
         library = unreal.ConstraintInstanceBlueprintLibrary
         held = self.asset.get_constraint_by_bone_names(bone, on)
         spans = []

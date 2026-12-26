@@ -4,7 +4,7 @@
 #   the way in that does write it calls back when Python lets go of it                 PhysicsAsset.cpp:903, ConstraintInstance.h:1286
 #   a body's place in the list moves when one before it goes                           PhysicsAssetUtils.cpp, DestroyBody
 #   a Landscape takes certain numbers of points and no others                          LandscapeEditorSubsystem.cpp:625
-import struct, zlib
+import math, struct, zlib
 
 
 class Quat(object):
@@ -12,12 +12,18 @@ class Quat(object):
         self.x, self.y, self.z, self.w = float(x), float(y), float(z), float(w)
 
     def rotator(self):
-        return Rotator(self)
+        """As FQuat::Rotator does it: no look at its length, and nearly straight up is straight up."""
+        x, y, z, w = self.x, self.y, self.z, self.w
+        up = z * x - w * y
+        if abs(up) > 0.4999995:
+            return Rotator(pitch=math.copysign(90, up), yaw=math.degrees(math.copysign(2, up) * math.atan2(x, w)))
+        return Rotator(math.degrees(math.atan2(-2 * (w * x + y * z), 1 - 2 * (x * x + y * y))), math.degrees(math.asin(2 * up)), math.degrees(math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z))))
 
 
 class Rotator(object):
-    def __init__(self, q=None):
-        self.q = q or Quat(0, 0, 0, 1)
+    def __init__(self, roll=0.0, pitch=0.0, yaw=0.0):
+        (sr, cr), (sp, cp), (sy, cy) = ((math.sin(math.radians(a) / 2), math.cos(math.radians(a) / 2)) for a in (roll, pitch, yaw))
+        self.q = Quat(cr * sp * sy - sr * cp * cy, -cr * sp * cy - sr * cp * sy, cr * cp * sy - sr * sp * cy, cr * cp * cy + sr * sp * sy)
 
     def quaternion(self):
         return self.q
