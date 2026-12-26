@@ -337,8 +337,15 @@ fn strands(file: &Path) -> Result<Value> {
     let at = folder.join(said["file"].as_str().unwrap_or_default());
     let bytes = std::fs::read(&at).with_context(|| format!("reading {}, the strands of {own}'s hair; export it again", at.display()))?;
     anyhow::ensure!(bytes.starts_with(b"Ogawa\xff"), "{} was not written to its end: export it again. Nothing was imported", at.display());
-    said["md5"] = json!(md5::Md5::new_with_prefix(&bytes).finalize().iter().map(|byte| format!("{byte:02x}")).collect::<String>());
+    let mut digest = md5::Md5::new_with_prefix(&bytes);
     said["file"] = json!(at);
+    // The guides of what swings, as a mesh: hair that hangs on other bones is other hair, though none of it lies elsewhere.
+    if let Some(own) = said["guides"]["file"].as_str() {
+        let at = folder.join(own);
+        digest.update(std::fs::read(&at).with_context(|| format!("reading {}, by which the hair swings; export it again", at.display()))?);
+        said["guides"]["file"] = json!(at);
+    }
+    said["md5"] = json!(digest.finalize().iter().map(|byte| format!("{byte:02x}")).collect::<String>());
     Ok(said)
 }
 
@@ -476,6 +483,8 @@ fn sort(files: &[PathBuf]) -> Result<Sorted> {
         let kind = file.extension().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
         let stem = file.file_stem().unwrap_or_default().to_string_lossy().into_owned();
         match kind.as_str() {
+            // The guides of a figure's strands go in with it, and are no model by themselves.
+            "glb" if stem.strip_suffix("_Guides").is_some_and(|of| files.contains(&file.with_file_name(format!("{of}.glb")))) => {}
             "glb" => match SPARSER.captures(&stem) {
                 Some(of) if files.contains(&file.with_file_name(format!("{}.glb", &of[1]))) => { sparser.insert(file.clone(), file.with_file_name(format!("{}.glb", &of[1]))); }
                 _ => { models.insert(file.clone(), Vec::new()); }

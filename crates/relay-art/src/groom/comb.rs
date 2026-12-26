@@ -203,11 +203,16 @@ impl<'a> Combing<'a> {
                     if let Some(up) = self.head.over_lip(root.at) {
                         // A moustache parts under the nose, and goes out and down round the mouth.
                         let t = ease(l[0].abs() / 1.6);
-                        return to([l[0].signum() * (1.1 - 0.35 * t), 0., -0.45 - 0.45 * t - 0.2 * ease(up / 1.2)]);
+                        // Under the nose itself it goes down: parted there at once it is two pads.
+                        let aside = 0.18 + 0.92 * ease(l[0].abs() / 1.3) - 0.35 * t;
+                        let own = mul(drift(mul(root.at, 1.4 / self.cm), self.r.seed + 13), 0.38);
+                        return to(add([l[0].signum() * aside, 0., -0.80 - 0.10 * t - 0.2 * ease(up / 1.2)], own));
                     }
                 }
                 let w = if own != [0.; 3] { own } else if self.r.on.is_some() { [l[0] * 0.02, 0.25, -1.] } else { [l[0] * 0.03, -0.35, -1.] };
-                to(add(w, mul(drift(mul(root.at, 0.3 / self.cm), self.r.seed + 3), 0.35)))
+                let w = add(w, mul(drift(mul(root.at, 0.3 / self.cm), self.r.seed + 3), 0.35));
+                // A beard's hairs go every way a little, forward under the jaw.
+                to(if self.r.kind == "beard" { add(w, add(mul(drift(mul(root.at, 1.1 / self.cm), self.r.seed + 13), 0.45), [0.22 * chance(self.r.seed, i, 26), -0.25, 0.])) } else { w })
             }
             Comb::Brow => {
                 let out = l[0].signum();
@@ -245,7 +250,7 @@ impl<'a> Combing<'a> {
         let s = &self.s;
         let mut long = s.long;
         if s.is_scalp() {
-            long *= mix(s.fade, 1., ease((l[2] - 2.) / 6.5));
+            long *= mix(s.fade, 1., ease((l[2] - 3.2) / 6.5));
             if s.comb == Comb::Up { long *= 0.55 + 0.45 * ease((l[2] - 4.) / 6.) }
             // The down along its edge.
             long *= 0.35 + 0.65 * ease(self.head.above(seed.at) / 1.3 + 0.25);
@@ -253,7 +258,9 @@ impl<'a> Combing<'a> {
             // Fuller at the chin, short up the cheeks.
             long *= 0.4 + 0.6 * ease((-2.5 - l[2]) / 5.) * (0.7 + 0.3 * ease((4.5 - l[0].abs()) / 3.));
             // Shorter to its edge, or that is one of a thing that was put on.
-            long *= 0.22 + 0.78 * ease(seed.much * 1.5 - 0.1);
+            long *= 0.10 + 0.90 * ease(seed.much * 1.45 - 0.05);
+            // Under the lip it is a short tuft.
+            long = mix(long, long.min(1.5), ease((-l[2] - 6.6) / 0.6) * ease((10.4 + l[2]) / 0.8) * ease((2.2 - l[0].abs()) / 0.9));
             // Over the mouth no longer than leaves it to be seen.
             if let Some(up) = self.head.over_lip(seed.at) { long = long.min((0.75 + 1.35 * up.max(0.)) * mix(1., 2.2, ease((l[0].abs() - 1.2) / 1.6))) }
         } else if s.comb == Comb::Brow {
@@ -268,7 +275,7 @@ impl<'a> Combing<'a> {
         let mut group = self.group(r);
         let mut long = self.long(r, seed);
         // One of the few at the front that hang in the face.
-        let wisp = s.wisps > 0. && s.is_scalp() && !matches!(s.comb, Comb::Rows | Comb::Up) && r[1] < -3.5 && r[0].abs() > 3. && self.head.above(seed.at) < 2.4 && luck(self.r.seed, i, 20) < s.wisps * 1.6;
+        let wisp = s.wisps > 0. && s.is_scalp() && !matches!(s.comb, Comb::Rows | Comb::Up) && r[1] < -3.5 && r[0].abs() > 3. && self.head.above(seed.at) < 2.4 && luck(self.r.seed, i, 20) < s.wisps;
         let fringe = s.fringe > 0. && r[0].abs() < 5.2 && self.head.above(seed.at) < 4.2 && r[1] < -4.;
         if let Comb::Lash = s.comb { return self.lash(seed, i, long) }
         let h = (long / (s.points as f32 * 2.)).clamp(0.02 * cm, 0.4 * cm);
@@ -277,7 +284,9 @@ impl<'a> Combing<'a> {
         let aside = r[0].signum() * (0.5 + 0.4 * luck(self.r.seed, i, 21));
         let hangs = |up: V3| unit(flat([aside, -0.55, -1.], up));
         let first = if wisp { hangs(seed.up) } else { self.combed(r, seed.up, seed, group, i) };
-        let lift = (s.lift + 0.12 * chance(self.r.seed, i, 8)).clamp(0.02, 1.);
+        // Cut short at the sides it lies there, or it is thatch.
+        let low = if s.is_scalp() && s.fade < 0.8 && s.lift < 0.65 { mix(0.45, 1., ease((r[2] - 3.) / 5.5)) } else { 1. };
+        let lift = (s.lift * low + 0.12 * chance(self.r.seed, i, 8)).clamp(0.02, 1.);
         let mut d = unit(add(mul(first, 1. - lift), mul(seed.up, lift)));
         if s.comb == Comb::Up || lift > 0.9 { d = unit(add(seed.up, add(mul(first, 0.15), mul(drift(mul(seed.at, 0.5 / cm), self.r.seed + 9), 0.25)))) }
         let mut path = vec![p];

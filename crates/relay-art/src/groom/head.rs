@@ -148,7 +148,9 @@ impl Head {
         if let Some(u) = self.usual(p) {
             // Its edge is no drawn line.
             let off = 0.4 * super::drift(mul(u.at, 0.7), 51)[0] + 0.25 * super::drift(mul(u.at, 2.1), 52)[0];
-            return growth::scalp([u.at[0], u.at[1], u.at[2] + off], u.ear);
+            let at = [u.at[0], u.at[1], u.at[2] + off];
+            // Behind its edge it is thin for a finger's width yet.
+            return growth::scalp(at, u.ear) * (0.40 + 0.60 * ease(growth::hairline(at) / 1.7));
         }
         if self.rims { return 0. }
         if let Some((f, up)) = &self.face { return FaceIs::Scalp.at(f, sub(p, *up)) }
@@ -178,14 +180,23 @@ impl Head {
         let p = sub(p, *up);
         let l = f.cm_of([p[0].abs(), p[1], p[2]]);
         let mouth = f.cm_of(f.mouth[0]);
-        let beard = || of.map_or_else(|| FaceIs::Beard.at(f, p), |u| growth::beard(u.at, u.lip, u.ear));
+        // It thins out over a finger's width, and goes on up to the lower lip in a tuft.
+        let beard = || of.map_or_else(|| FaceIs::Beard.at(f, p), |u| {
+            let b = growth::beard(u.at, u.lip, u.ear);
+            let edge = 0.5 * super::drift(mul(u.at, 0.9), 53)[0] + 0.5 * super::drift(mul(u.at, 2.6), 54)[0];
+            let [x, _, z] = u.at;
+            // Of a moustache, which has a thumb's width and no more, all but the edge is full.
+            let b = (b * (1. + 1.1 * ease((z + 7.7) / 0.5) * ease((3.9 - x.abs()) / 0.9))).min(1.);
+            let tuft = ease((1.55 - x.abs()) / 0.9) * ease((-7.2 - z) / 0.5) * ease((z + 10.6) / 0.8) * ease((u.lip - 1.05) / 0.2);
+            (b * (0.30 + 0.70 * ease(b * 1.1 + 0.25 * edge))).max(0.8 * tuft)
+        });
         match kind {
             "brows" => of.map_or_else(|| FaceIs::Brow.at(f, p), |u| growth::brow(u.at, self.brows)),
             "moustache" => beard() * (0.35 + 0.65 * ease(l[0] / 0.7)) * ease((l[2] - mouth[2]) / 0.3 + 0.5) * ease((mouth[0] + 1. - l[0]) / 0.5),
             "goatee" => beard() * ease((mouth[0] + 0.7 - l[0]) / 0.6),
             // Under the nose there is a bare groove.
             // Over the lip it grows closest, but for the bare groove.
-            _ => beard() * if l[2] > mouth[2] && l[0] < mouth[0] + 1. { 0.45 + 0.55 * ease(l[0] / 0.6) } else { 0.72 },
+            _ => beard() * if l[2] > mouth[2] && l[0] < mouth[0] + 1. { 0.78 + 0.22 * ease(l[0] / 0.6) } else { 0.72 },
         }
     }
 

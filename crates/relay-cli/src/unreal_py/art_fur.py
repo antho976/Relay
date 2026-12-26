@@ -28,7 +28,8 @@ return C * pow(C / Most, Richer) * lerp(1, Orm.r, Deep);"""
 FUR_CASTS = "return frac(sin(dot(floor(UV * 1024), float2(12.9898, 78.233))) * 43758.5453) < Casts ? Seen : 0;"
 
 # What the graph has of its own when nobody says otherwise: (name, value).
-A_FUR = (("Cut", 0.5), ("Strips", 0.0), ("Uneven", 0.5), ("Bright", 1.0), ("Richer", 0.0), ("Deep", 0.0), ("Casts", 0.5), ("Side", 1024.0))
+# A brown bear was a red one by its colours as they are: light that goes from hair to hair is in them already.
+A_FUR = (("Cut", 0.5), ("Strips", 0.0), ("Uneven", 0.5), ("Bright", 0.85), ("Richer", -0.35), ("Deep", 0.0), ("Casts", 0.5), ("Side", 1024.0))
 
 
 def grow_fur(g):

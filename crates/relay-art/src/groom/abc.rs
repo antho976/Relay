@@ -6,7 +6,7 @@
 //! highest bit set is data. An object is the group of its properties, its children, and what they are called. Checked
 //! against the library's own (1.8.9, the one in Unreal 5.9), which reads what this writes and writes the same tree.
 
-use super::{Groom, Look};
+use super::{ease, Groom, Look};
 use crate::rig::Figure;
 use relay_mesh::math::V3;
 use rayon::prelude::*;
@@ -33,12 +33,76 @@ fn alone(g: &Groom) -> f32 {
     match g.kind.as_str() { "brows" | "lashes" => 1.67, "beard" | "moustache" | "goatee" | "stubble" => 1.3, _ => 1. }
 }
 
+/// How open a strand lies where it is most so: hairs a square millimetre over it, on the way out from the middle of them all.
+/// What lies deeper than this is seen by nobody, and stands there so that no skin shows between the rest.
+const DEEP: f32 = 3.5;
+
+/// Which strands lie under so many others all along that a game may have fewer of them.
+fn deep(at: &[V3], wide: &[f32], n: usize) -> Vec<bool> {
+    use relay_mesh::math::{add, len, mul, sub, unit};
+    const CELL: f32 = 0.006;
+    let key = |p: V3| p.map(|x| (x / CELL).floor() as i32);
+    let mut much: std::collections::HashMap<[i32; 3], f32> = std::collections::HashMap::new();
+    // The middle of it at every height: out is away from there.
+    let (mut mid, mut top) = (std::collections::HashMap::<i32, ([f32; 2], f32)>::new(), f32::MIN);
+    for (line, w) in at.chunks_exact(n).zip(wide) {
+        for p in line.windows(2) {
+            let (l, m) = (len(sub(p[1], p[0])), mul(add(p[0], p[1]), 0.5));
+            *much.entry(key(m)).or_default() += l * 2. * w / CELL.powi(3);
+            let e = mid.entry((m[2] / 0.02).floor() as i32).or_default();
+            (e.0[0], e.0[1], e.1, top) = (e.0[0] + m[0] * l, e.0[1] + m[1] * l, e.1 + l, top.max(m[2]));
+        }
+    }
+    at.par_chunks_exact(n).map(|line| {
+        (1..6).filter(|k| {
+            let p = line[k * (n - 1) / 5];
+            let Some((s, all)) = mid.get(&((p[2] / 0.02).floor() as i32)) else { return false };
+            let out = unit([p[0] - s[0] / all.max(1e-9), p[1] - s[1] / all.max(1e-9), 0.12 * ease(1. - (top - p[2]) / 0.12)]);
+            (1..8).map(|i| much.get(&key(add(p, mul(out, CELL * (i as f32 + 0.5))))).copied().unwrap_or(0.) * CELL).sum::<f32>() > DEEP
+        }).count() >= 4
+    }).collect()
+}
+
 /// One groom's strands as a game has them, in Unreal's centimetres and axes.
 struct Bunch {
     counts: Vec<i32>,
     at: Vec<V3>,
     wide: Vec<f32>,
     color: Vec<V3>,
+    /// Lines that are not drawn: the engine moves those, and the strands go with the ones by them.
+    guides: usize,
+}
+
+/// Points of a guide a game has at most.
+const GUIDE: usize = 14;
+
+/// Which points of a guide a game has.
+fn few(n: usize) -> Vec<usize> { let m = n.min(GUIDE); (0..m).map(|k| (k * (n - 1) + (m - 1) / 2) / (m - 1).max(1)).collect() }
+
+/// The guides of what swings as slips of a mesh as narrow as a hair, on the bones they swing by. An engine whose groom takes
+/// the weights of its guides from the nearest place of a mesh has them exact by this one.
+pub fn guides(f: &Figure) -> Option<Vec<u8>> {
+    use relay_mesh::math::{add, cross, len, mul, sub, unit};
+    let (mut at, mut skin, mut tris) = (Vec::<V3>::new(), Vec::new(), Vec::<[u32; 3]>::new());
+    for g in f.grooms.iter().filter(|g| !g.roots.is_empty() && g.swings()) {
+        let few = few(g.n);
+        for (line, hang) in g.guides.chunks_exact(g.n).zip(g.hang.chunks_exact(g.n)) {
+            let from = at.len() as u32;
+            for (j, k) in few.iter().enumerate() {
+                let way = sub(line[(k + 1).min(g.n - 1)], line[k.max(&1) - 1]);
+                let side = cross(way, if way[2].abs() > 0.8 * len(way) { [0., 1., 0.] } else { [0., 0., 1.] });
+                let side = mul(if len(side) > 0. { unit(side) } else { [1., 0., 0.] }, 5e-5);
+                at.extend([sub(line[*k], side), add(line[*k], side)]);
+                skin.extend([hang[*k]; 2]);
+                if j > 0 { let v = from + 2 * j as u32; tris.extend([[v - 2, v - 1, v], [v - 1, v + 1, v]]) }
+            }
+        }
+    }
+    if tris.is_empty() { return None }
+    let mut mesh = relay_mesh::Mesh::from_triangles(at, &tris);
+    mesh.set_layer("mat", relay_mesh::Domain::Face, relay_mesh::Data::U32(std::sync::Arc::new(vec![0; tris.len()])));
+    let one = Figure { name: format!("{}_Guides", f.name), joints: f.joints.clone(), skin, mesh, mats: vec!["Guides".into()], ..Default::default() };
+    Some(crate::rig::glb::write(&one))
 }
 
 /// The points of a line that it cannot do without: what lies between two of them is no farther than `off` from straight.
@@ -72,13 +136,25 @@ fn smooth(line: &[V3]) -> Vec<V3> {
 fn bunch(g: &Groom) -> Bunch {
     let (all, want) = (g.roots.len(), g.roots.len().min(most(g)));
     let picked: Vec<u32> = (0..want).map(|k| (k as u64 * all as u64 / want.max(1) as u64) as u32).collect();
-    let s = g.some(&g.posed(None, g.points()), &picked);
+    let mut s = g.some(&g.posed(None, g.points()), &picked);
     let more = all as f32 / want.max(1) as f32;
+    let head = g.style.is_scalp() && g.style.long > 12. && s.n > 4;
+    // Two of three that nobody sees go, and the third is as much wider.
+    let under = if head { deep(&s.at, &s.wide, s.n) } else { vec![false; s.which.len()] };
+    let stays: Vec<bool> = under.iter().scan(0u32, |k, u| { *k += *u as u32; Some(!u || *k % 3 == 0) }).collect();
+    let n = s.n;
+    let under: Vec<bool> = under.into_iter().zip(&stays).filter(|x| *x.1).map(|x| x.0).collect();
+    s.at = s.at.chunks_exact(n).zip(&stays).filter(|x| *x.1).flat_map(|x| x.0.iter().copied()).collect();
+    s.wide = s.wide.iter().zip(&stays).filter(|x| *x.1).map(|x| *x.0).collect();
+    s.which = s.which.iter().zip(&stays).filter(|x| *x.1).map(|x| *x.0).collect();
     let (look, dark): (&Look, f32) = (&g.look, alone(g));
-    let made: Vec<_> = s.at.par_chunks(s.n).zip(&s.wide).zip(&s.which).map(|((line, w), i)| {
+    let made: Vec<_> = s.at.par_chunks(s.n).zip(&s.wide).zip(&s.which).zip(&under).map(|(((line, w), i), under)| {
+        let (more, slack) = if *under { (more * 1.9, 3.) } else { (more, 1.) };
         let line = &smooth(line);
         let long: f32 = line.windows(2).map(|p| relay_mesh::math::len(relay_mesh::math::sub(p[1], p[0]))).sum();
-        let keep = needed(line, (long * OFF.0).clamp(OFF.1, OFF.2));
+        // Hair that falls to the shoulders and past is seen from where all of it is in the picture.
+        let slack = slack * (1. + 0.5 * ease((long - 0.15) / 0.2));
+        let keep = needed(line, (long * OFF.0).clamp(OFF.1, OFF.2) * slack);
         let own = g.tint(*i);
         let u = |k: usize| k as f32 / (s.n - 1) as f32;
         let at: Vec<V3> = keep.iter().map(|k| { let p = line[*k]; [p[0] * 100., -p[1] * 100., p[2] * 100.] }).collect();
@@ -86,7 +162,17 @@ fn bunch(g: &Groom) -> Bunch {
         let color: Vec<V3> = keep.iter().map(|k| look.at(own, u(*k)).0.map(|c| c.max(0.).powf(dark))).collect();
         (at, wide, color)
     }).collect();
-    let mut b = Bunch { counts: Vec::with_capacity(want), at: Vec::new(), wide: Vec::new(), color: Vec::new() };
+    let mut b = Bunch { counts: Vec::with_capacity(want), at: Vec::new(), wide: Vec::new(), color: Vec::new(), guides: 0 };
+    if g.swings() {
+        let few = few(g.n);
+        b.guides = g.guides.len() / g.n;
+        for line in g.guides.chunks_exact(g.n) {
+            b.counts.push(few.len() as i32);
+            b.at.extend(few.iter().map(|k| { let p = line[*k]; [p[0] * 100., -p[1] * 100., p[2] * 100.] }));
+            b.wide.extend(few.iter().map(|_| 0.01));
+            b.color.extend(few.iter().map(|_| look.color));
+        }
+    }
     for (at, wide, color) in made { b.counts.push(at.len() as i32); b.at.extend(at); b.wide.extend(wide); b.color.extend(color) }
     b
 }
@@ -97,15 +183,16 @@ pub fn written(f: &Figure) -> Option<(Vec<u8>, serde_json::Value)> {
     if grooms.is_empty() { return None }
     let bunches: Vec<Bunch> = grooms.iter().map(|g| bunch(g)).collect();
     let said: Vec<_> = grooms.iter().zip(&bunches).map(|(g, b)| serde_json::json!({
-        "kind": g.kind, "mat": g.mat, "strands": b.counts.len(), "of": g.roots.len(), "points": b.at.len(),
+        "kind": g.kind, "mat": g.mat, "strands": b.counts.len() - b.guides, "guides": b.guides, "of": g.roots.len(), "points": b.at.len(),
         "wide_mm": (b.wide.iter().fold(0f32, |a, w| a.max(*w)) * 1000.).round() / 100., "shine": g.look.shine, "wet": g.look.wet, "gray": g.look.gray,
         "color": g.look.color, "coat": super::pelt::is_for(g), "thin": g.thin(), "glow": g.look.glow.map(|(c, p)| [c[0], c[1], c[2], p]),
     })).collect();
     let (counts, at) = (bunches.iter().flat_map(|b| b.counts.iter().copied()).collect::<Vec<i32>>(), bunches.iter().flat_map(|b| b.at.iter().copied()).collect::<Vec<V3>>());
     let (wide, color) = (bunches.iter().flat_map(|b| b.wide.iter().copied()).collect::<Vec<f32>>(), bunches.iter().flat_map(|b| b.color.iter().copied()).collect::<Vec<V3>>());
     let group: Vec<i32> = bunches.iter().enumerate().flat_map(|(i, b)| std::iter::repeat_n(i as i32, b.counts.len())).collect();
-    let file = curves(&counts, &at, &wide, &color, &group);
-    let said = serde_json::json!({"strands": counts.len(), "points": at.len(), "mb": (file.len() as f64 / 1e4).round() / 100., "groups": said});
+    let guide: Vec<i32> = bunches.iter().flat_map(|b| (0..b.counts.len()).map(|i| (i < b.guides) as i32)).collect();
+    let file = curves(&counts, &at, &wide, &color, &group, &guide);
+    let said = serde_json::json!({"strands": counts.len() - guide.iter().sum::<i32>() as usize, "points": at.len(), "mb": (file.len() as f64 / 1e4).round() / 100., "groups": said});
     Some((file, said))
 }
 
@@ -154,7 +241,7 @@ fn head(out: &mut Vec<u8>, name: &str, sort: u32, pod: u32, each: u32, words: u3
 }
 
 /// Bunches of straight lines through points, each as wide at each point, in the colour it has there, and of a group.
-fn curves(counts: &[i32], at: &[V3], wide: &[f32], color: &[V3], group: &[i32]) -> Vec<u8> {
+fn curves(counts: &[i32], at: &[V3], wide: &[f32], color: &[V3], group: &[i32], guide: &[i32]) -> Vec<u8> {
     let param = |scope: &str, vector: bool, each: u32, pod: &str| format!("arrayExtent=1;geoScope={scope};{}isGeomParam=true;podExtent={each};podName={pod}", if vector { "interpretation=vector;" } else { "" });
     let words = [
         param("uni", false, 1, "int32_t"), param("vtx", true, 3, "float32_t"), "interpretation=box".into(), "geoScope=vtx;interpretation=point".into(), param("vtx", false, 1, "float32_t"),
@@ -170,11 +257,13 @@ fn curves(counts: &[i32], at: &[V3], wide: &[f32], color: &[V3], group: &[i32]) 
 
     let of_group = t.many(&whole(group));
     let of_color = t.many(&floats(color.as_flattened()));
+    let of_guide = t.many(&whole(guide));
     let mut more = Vec::new();
     head(&mut more, "groom_group_id", 2, I32, 1, 1);
     head(&mut more, "groom_color", 2, F32, 3, 2);
+    head(&mut more, "groom_guide", 2, I32, 1, 1);
     let more = t.data(&[&more]);
-    let more = t.group(&[of_group, of_color, more]);
+    let more = t.group(&[of_group, of_color, of_guide, more]);
 
     let room = t.sample(&low.iter().chain(&high).flat_map(|x| (*x as f64).to_le_bytes()).collect::<Vec<_>>());
     let room = t.group(&[room]);
@@ -232,7 +321,7 @@ mod tests {
     /// The tree read back by its own rules: groups and data where they are said to be, to the last.
     #[test]
     fn a_file_is_a_tree_that_can_be_walked() {
-        let f = curves(&[2, 3], &[[0., 0., 0.], [0., 1., 0.], [1., 0., 0.], [1., 1., 0.], [1., 2., 0.]], &[0.1, 0.05, 0.1, 0.07, 0.02], &[[0.5, 0.25, 0.1]; 5], &[0, 1]);
+        let f = curves(&[2, 3], &[[0., 0., 0.], [0., 1., 0.], [1., 0., 0.], [1., 1., 0.], [1., 2., 0.]], &[0.1, 0.05, 0.1, 0.07, 0.02], &[[0.5, 0.25, 0.1]; 5], &[0, 1], &[1, 0]);
         assert_eq!(&f[..8], b"Ogawa\xff\x00\x01");
         let n = |at: usize| u64::from_le_bytes(f[at..at + 8].try_into().unwrap());
         let (mut left, mut data, mut held) = (vec![n(8)], 0, 0);
@@ -242,7 +331,7 @@ mod tests {
                 if at != 0 { let long = n(at) as usize; assert!(at + 8 + long <= f.len()); data += 1; held += 8 + long }
             } else if x != 0 { let k = n(x as usize) as usize; held += 8 + 8 * k; left.extend((0..k).map(|i| n(x as usize + 8 + 8 * i))) }
         }
-        assert_eq!((data, held + 16), (17, f.len()), "all that is written hangs on the tree, once");
+        assert_eq!((data, held + 16), (18, f.len()), "all that is written hangs on the tree, once");
         assert!(f.windows(60).any(|w| w == floats(&[0., 0., 0., 0., 1., 0., 1., 0., 0., 1., 1., 0., 1., 2., 0.])), "the points lie in it as they are");
     }
 
