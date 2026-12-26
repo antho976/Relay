@@ -80,7 +80,7 @@ impl Figure {
         })).collect();
         f.mesh = Mesh { corner_verts: Arc::new(corners), positions: Arc::new(at), ..m };
         f.mesh.layers.retain(|l| l.name != "was");
-        super::lining::under(&mut f.mesh, &self.mesh, &from, super::poke::size(self));
+        super::lining::under(&mut f.mesh, &self.mesh, &from, self.dress + self.cut..self.sewn, &poses, super::poke::size(self));
         f.morphs.iter_mut().for_each(|x| {
             x.moves = x.moves.iter().filter_map(|(v, d)| Some((*to.get(v)?, *d))).collect();
             x.moves.sort_by_key(|m| m.0);
@@ -586,6 +586,7 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
     }
     // Garments that fell, each with where its edges are: they move as the skin under them does.
     let first = meshes.len();
+    f.sewn = first as u32;
     let mut worn: Vec<Option<crate::cloth::Sewn>> = meshes.iter().map(|_| None).collect();
     let mut p_xf: Vec<Xf> = Vec::new();
     // All there is so far, for what is mounted on it; made again when more has come.

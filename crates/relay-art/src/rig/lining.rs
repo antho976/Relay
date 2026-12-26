@@ -57,11 +57,22 @@ pub fn posed(f: &Figure, pose: &[super::Trs], amounts: &[f32]) -> Mesh {
 const UNDER: f32 = 0.0004;
 const THROUGH: f32 = 0.006;
 
-/// The inner side of a figure's plates, face by face: where each comes out through the outer side of its own piece, and how far. `every`: at so
+/// Which side of something stiff each face is, a plate, a shoe or a glove: 1 its outer one, 2 its inner one, 0 of nothing such. `shod`: which parts are shoes and gloves.
+fn sides(m: &Mesh, shod: &std::ops::Range<u32>) -> Vec<u8> {
+    let (plate, worn, part) = (m.u32s("plate"), m.u32s("worn"), m.u32s("part"));
+    (0..m.faces()).map(|t| match (plate.map_or(0, |p| p[t]), worn.map_or(0, |w| w[t])) {
+        (u32::MAX, _) => 2,
+        (0, w) if w > 0 && part.is_some_and(|p| shod.contains(&p[t])) => 1 + (w % 2) as u8,
+        (0, _) => 0,
+        _ => 1,
+    }).collect()
+}
+
+/// The inner side of what is stiff on a figure, face by face: where each comes out through the outer side of its own piece, and how far. `every`: at so
 /// many places along a face's edge, 1 its middle alone.
-fn through(m: &Mesh, k: f32, every: impl Fn(&[V3; 3]) -> usize + Sync) -> Vec<(usize, f32)> {
-    let (Some(plate), Some(part)) = (m.u32s("plate"), m.u32s("part")) else { return Vec::new() };
-    let tris: Vec<(usize, [u32; 3])> = m.tris().enumerate().filter(|(t, _)| plate[*t] > 0).collect();
+fn through(m: &Mesh, side: &[u8], k: f32, every: impl Fn(&[V3; 3]) -> usize + Sync) -> Vec<(usize, f32)> {
+    let Some(part) = m.u32s("part") else { return Vec::new() };
+    let tris: Vec<(usize, [u32; 3])> = m.tris().enumerate().filter(|(t, _)| side[*t] > 0).collect();
     // What hangs together by its places: each lame is a piece, and lies over the next one as it may.
     let mut ids = std::collections::HashMap::new();
     let mut up: Vec<u32> = Vec::new();
@@ -75,10 +86,10 @@ fn through(m: &Mesh, k: f32, every: impl Fn(&[V3; 3]) -> usize + Sync) -> Vec<(u
     let piece: Vec<u32> = one.into_iter().map(|a| root(&mut up, a)).collect();
     let place = |v: &[u32; 3]| v.map(|v| m.positions[v as usize]);
     let mut outer: std::collections::BTreeMap<u32, Vec<[V3; 3]>> = Default::default();
-    tris.iter().zip(&piece).filter(|x| plate[x.0.0] != u32::MAX).for_each(|((_, v), p)| outer.entry(*p).or_default().push(place(v)));
+    tris.iter().zip(&piece).filter(|x| side[x.0.0] == 1).for_each(|((_, v), p)| outer.entry(*p).or_default().push(place(v)));
     let outer: std::collections::BTreeMap<u32, Bvh> = outer.into_iter().map(|(p, t)| (p, Bvh::new(t))).collect();
     let way = |t: &[V3; 3]| unit(cross(sub(t[1], t[0]), sub(t[2], t[0])));
-    tris.par_iter().zip(&piece).filter(|x| plate[x.0.0] == u32::MAX).filter_map(|((t, v), p)| {
+    tris.par_iter().zip(&piece).filter(|x| side[x.0.0] == 2).filter_map(|((t, v), p)| {
         let (tree, q) = (outer.get(p)?, place(v));
         let n = way(&q);
         if len(n) < 0.5 { return None }
@@ -93,19 +104,22 @@ fn through(m: &Mesh, k: f32, every: impl Fn(&[V3; 3]) -> usize + Sync) -> Vec<(u
     }).collect()
 }
 
-/// Lays the inner side of plates back under their outer one where thinning drew the two through each other: a plate is two millimetres thick, and
+/// Lays the inner side of plates, shoes and gloves back under their outer one where thinning drew the two through each other: a plate is two millimetres thick, and
 /// a triangle less moves either side by as much. The outer side stays, and so does every point the two share. `whole`: as it was before,
-/// where a bead that rolls back over its own plate looks at that too; `was`: which of its points each is.
-pub fn under(m: &mut Mesh, whole: &Mesh, was: &[u32], k: f32) {
-    let Some(plate) = m.u32s("plate").filter(|p| p.contains(&u32::MAX)).map(<[u32]>::to_vec) else { return };
+/// where a bead that rolls back over its own plate looks at that too; `was`: which of its points each is. `poses`: where those are as it moves,
+/// for a shoe bends, and its two sides not quite alike.
+pub fn under(m: &mut Mesh, whole: &Mesh, was: &[u32], shod: std::ops::Range<u32>, poses: &[Vec<V3>], k: f32) {
+    let side = sides(m, &shod);
+    if !side.contains(&2) { return }
     let tris: Vec<[u32; 3]> = m.tris().collect();
     let old: Vec<[u32; 3]> = whole.tris().collect();
-    let curled: std::collections::HashSet<u32> = through(whole, k, |_| 1).into_iter().flat_map(|(t, _)| old[t]).collect();
+    let curled: std::collections::HashSet<u32> = through(whole, &sides(whole, &shod), k, |_| 1).into_iter().flat_map(|(t, _)| old[t]).collect();
     let key = |p: V3| p.map(|x| (x + 0.).to_bits());
-    let fixed: std::collections::HashSet<[u32; 3]> = tris.iter().zip(&plate).filter(|(_, p)| **p != u32::MAX).flat_map(|(v, _)| v.map(|v| key(m.positions[v as usize]))).collect();
+    let fixed: std::collections::HashSet<[u32; 3]> = tris.iter().zip(&side).filter(|(_, s)| **s != 2).flat_map(|(v, _)| v.map(|v| key(m.positions[v as usize]))).collect();
     let still: Vec<bool> = (0..m.vertices()).map(|v| curled.contains(&was[v]) || fixed.contains(&key(m.positions[v]))).collect();
+    let fine = |q: &[V3; 3]| ((0..3).map(|i| len(sub(q[i], q[(i + 1) % 3]))).fold(0., f32::max) / (0.008 * k)).ceil().clamp(2., 12.) as usize;
     for _ in 0..8 {
-        let out = through(m, k, |q| ((0..3).map(|i| len(sub(q[i], q[(i + 1) % 3]))).fold(0., f32::max) / (0.008 * k)).ceil().clamp(2., 12.) as usize);
+        let out = through(m, &side, k, fine);
         // Points of one place go as one, by what the worst of its faces asks.
         let mut goes: std::collections::HashMap<[u32; 3], (f32, V3)> = Default::default();
         for (t, far) in out {
@@ -116,8 +130,37 @@ pub fn under(m: &mut Mesh, whole: &Mesh, was: &[u32], k: f32) {
                 *g = (g.0.max(far + UNDER * k), add(g.1, n));
             }
         }
-        if goes.is_empty() { return }
+        if goes.is_empty() { break }
         let at = (0..m.vertices()).map(|v| { let p = m.positions[v]; if still[v] { return p } goes.get(&key(p)).map_or(p, |(far, n)| add(p, mul(unit(*n), *far))) }).collect();
         m.positions = std::sync::Arc::new(at);
     }
+    // A plate is stiff: what bends is a shoe or a glove. As deep as each place of its inner side has to be in the worst of those poses.
+    let soft: Vec<u8> = side.iter().zip(m.u32s("part").unwrap_or_default()).map(|(s, p)| if shod.contains(p) { *s } else { 0 }).collect();
+    if poses.is_empty() || !soft.contains(&2) { return }
+    let at = m.positions.clone();
+    let inner: Vec<[u32; 3]> = tris.iter().zip(&soft).filter(|(_, s)| **s == 2).map(|(t, _)| *t).collect();
+    let mut deep: std::collections::HashMap<[u32; 3], f32> = Default::default();
+    let ways = |p: &[V3]| -> std::collections::HashMap<[u32; 3], V3> {
+        let mut all: std::collections::HashMap<[u32; 3], V3> = Default::default();
+        for t in &inner {
+            let q = t.map(|v| p[v as usize]);
+            let n = cross(sub(q[1], q[0]), sub(q[2], q[0]));
+            t.iter().for_each(|v| { let w = all.entry(key(at[*v as usize])).or_insert([0.; 3]); *w = add(*w, n) });
+        }
+        all.into_iter().map(|(p, n)| (p, unit(n))).collect()
+    };
+    let moved = |p: &[V3], ways: &std::collections::HashMap<[u32; 3], V3>, deep: &std::collections::HashMap<[u32; 3], f32>| -> Vec<V3> {
+        p.iter().enumerate().map(|(v, q)| { let k = key(at[v]); match (still[v], deep.get(&k), ways.get(&k)) { (false, Some(d), Some(w)) => add(*q, mul(*w, *d)), _ => *q } }).collect()
+    };
+    let posed: Vec<(Vec<V3>, _)> = poses.iter().map(|p| { let q: Vec<V3> = was.iter().map(|w| p[*w as usize]).collect(); let w = ways(&q); (q, w) }).collect();
+    for _ in 0..4 {
+        let mut more: std::collections::HashMap<[u32; 3], f32> = Default::default();
+        for (q, w) in &posed {
+            let there = Mesh { positions: std::sync::Arc::new(moved(q, w, &deep)), ..m.clone() };
+            for (t, far) in through(&there, &soft, k, fine) { for v in tris[t].iter().filter(|v| !still[**v as usize]) { let m = more.entry(key(at[*v as usize])).or_insert(0.); *m = m.max(far + UNDER * k) } }
+        }
+        if more.is_empty() { break }
+        for (p, d) in more { let x = deep.entry(p).or_insert(0.); *x = (*x + d).min(THROUGH * k) }
+    }
+    if !deep.is_empty() { m.positions = std::sync::Arc::new(moved(&at, &ways(&at), &deep)) }
 }

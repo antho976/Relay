@@ -302,6 +302,8 @@ pub struct Figure {
     pub dress: u32,
     /// How many there are of both: they are cut from the skin, and what comes after them is not.
     pub cut: u32,
+    /// The first part that is sewn cloth or laid on; of what is worn, shoes and gloves come between those cut from the skin and this.
+    pub sewn: u32,
     /// How wide its flesh is, for arms to hang beside (`fat()`).
     pub girth: Option<std::sync::Arc<girth::Girth>>,
     /// How far a person is bent by age, 0 until fifty, 1 at eighty: a stand of its own shows it.
