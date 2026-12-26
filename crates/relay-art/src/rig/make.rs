@@ -565,9 +565,9 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
     // A belt draws in the garment it is of, before that is laid within what is over it.
     // So far under a waistband what is tucked in is kept, for a back that bends.
     const TAIL: f32 = 0.11;
-    // A dress with a skirt to it is one gathered at its waist, by a tape within.
+    // A dress with a wide skirt is one gathered at its waist, by a tape within.
     const TAPE: f32 = 0.018;
-    let gown = |k: usize| crate::cloth::kind(&r.parts[k].part.shape).is_some_and(|n| n == "dress") && matches!(falls(k).map(|f| &f.cut), Some(Cut::Wear(w)) if w.skirt.is_some_and(|s| s >= 0.3) && w.open.is_none() && w.fit.is_none_or(|f| f.straight < 1.));
+    let gown = |k: usize| crate::cloth::kind(&r.parts[k].part.shape).is_some_and(|n| n == "dress") && matches!(falls(k).map(|f| &f.cut), Some(Cut::Wear(w)) if w.skirt.is_some_and(|s| s >= 0.4) && w.open.is_none() && w.fit.is_none_or(|f| f.straight < 1.));
     let belt_on = |k: usize| r.parts.iter().find_map(|o| crate::cloth::belt_of(&o.part.shape).filter(|_| crate::cloth::fall_of(&o.part.shape).is_some_and(|f| falls(k) == Some(f)))).map(|w| w as f32).or_else(|| gown(k).then_some(TAPE))
         .filter(|_| !crate::cloth::kind(&r.parts[k].part.shape).is_some_and(|n| ["trousers", "shorts", "skirt", "kilt"].contains(&n.as_str())));
     let cinched = |l: &mut super::press::Layer, under: usize, w: f32, gown: bool| -> bool {

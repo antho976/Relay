@@ -19,7 +19,7 @@ const GLIMPSE: f32 = 1.5e-4;
 /// Further in than this from every end of what covers it a face is never to be seen, whatever the pictures say: it came through,
 /// or the cloth over it was pushed aside. Not under what swings, which goes up.
 const BURIED: f32 = 0.10;
-/// Under a coat that swings, a leg shows in one piece from where the coat ends. Less of it than this, square metres, with cloth all
+/// Under a coat that swings, trousers show in one piece from where the coat ends. Less of it than this, square metres, with cloth all
 /// round it did not show: it is a hip that came out through the skirt for a moment.
 const SPOT: f32 = 0.0045;
 const ASIDE: f32 = 0.07;
@@ -63,7 +63,7 @@ pub fn never(f: &Figure, clips: &[Clip]) -> Vec<usize> {
         let ends: Vec<[V3; 3]> = super::look::ends(at, &own, k).into_iter().map(|[a, b]| [a, b, b].map(|v| at[v as usize])).collect();
         Some(Bvh::new(ends))
     }).collect();
-    let under: Vec<bool> = (0..n).into_par_iter().with_min_len(256).map(|t| person && w.covered(t) && !inner(t) && edge.get(w.over(t) as usize).and_then(Option::as_ref).is_some_and(|e| {
+    let under: Vec<bool> = (0..n).into_par_iter().with_min_len(256).map(|t| person && worn[t] > 0 && w.covered(t) && !inner(t) && edge.get(w.over(t) as usize).and_then(Option::as_ref).is_some_and(|e| {
         let [a, b, c] = tris[t].map(|v| f.mesh.positions[v as usize]);
         e.nearest(mul(add(add(a, b), c), 1. / 3.), ASIDE * k).is_none()
     })).collect();
