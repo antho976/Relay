@@ -257,6 +257,7 @@ fn together(joints: &[Joint], clips: &mut [Vec<Vec<Trs>>], firsts: &[First], fro
 fn outside(wall: &Figure, body: &[Clip], joints: &[Joint], clips: &mut [Vec<Vec<Trs>>], firsts: &[First], tips: &[V3], from: usize) {
     const HIGH: f32 = 0.03;
     const FAR: f32 = 0.09;
+    const DEEP: f32 = 0.20;
     if firsts.is_empty() { return }
     let home = globals(&wall.joints, &wall.rest());
     // Of each line: its first bone, how each bone stands in its holder's space at rest, and its end in its last bone's.
@@ -287,18 +288,19 @@ fn outside(wall: &Figure, body: &[Clip], joints: &[Joint], clips: &mut [Vec<Vec<
     // How high a place is over the few nearest, and which way is out.
     let high = |p: V3, at: &[V3], out: &[V3], near: &super::head::Near| -> Option<(f32, V3)> {
         let four = near.nearest::<4>(p, at, |_| true);
-        if four.first().is_none_or(|x| x.0 > FAR) { return None }
+        if four.first().is_none_or(|x| x.0 > DEEP) { return None }
         let (mut h, mut n, mut all) = (0., [0.; 3], 0.);
-        for (d, i) in four { let w = 1. / (d * d + 1e-5); h += w * dot(sub(p, at[i as usize]), out[i as usize]); n = add(n, mul(out[i as usize], w)); all += w }
-        Some((h / all, unit(n)))
+        for (d, i) in four.iter().copied() { let w = 1. / (d * d + 1e-5); h += w * dot(sub(p, at[i as usize]), out[i as usize]); n = add(n, mul(out[i as usize], w)); all += w }
+        // A shoulder that comes up under it may have it far inside: only what is out in the air is let be.
+        (h < 0. || four[0].0 < FAR).then(|| (h / all, unit(n)))
     };
     let still: Vec<V3> = bare.iter().map(|v| at[*v as usize]).collect();
     let cells = |at: &[V3]| { let mut c = super::head::Near::new(0.03); at.iter().enumerate().for_each(|(i, p)| c.put(*p, i as u32)); c };
     let first = cells(&still);
-    // Half way along each bone and at its end, as it was made.
+    // Half way along each bone and at its end, as it was made; what hung in the air then lies on what comes to it, not half in it.
     let made: Vec<Vec<[f32; 2]>> = lines.iter().map(|l| (0..l.2.len()).map(|k| {
         let b = home[l.1].then(&l.2[k]);
-        [0.5, 1.].map(|t| high(b.point(mul(end(l, k), t)), &still, &normal, &first).map_or(0., |x| x.0.clamp(0., HIGH)))
+        [0.5, 1.].map(|t| high(b.point(mul(end(l, k), t)), &still, &normal, &first).map_or(HIGH, |x| x.0.clamp(0., HIGH)))
     }).collect()).collect();
     for (clip, frames) in body.iter().zip(clips) {
         clip.frames.par_iter().zip(frames).for_each(|(body, pose)| {
@@ -313,10 +315,14 @@ fn outside(wall: &Figure, body: &[Clip], joints: &[Joint], clips: &mut [Vec<Vec<
             for (l, made) in lines.iter().zip(&made) {
                 // What hangs below one that is turned out is moved along and falls as it fell: turned with it, it would stand out in the air.
                 let (mut up, mut fell) = (now[l.1], now[l.1]);
+                // Which way it hung off the head: there it slides down from a shoulder that has come up right under it.
+                let hung = sub(l.2[0].then(&Trs::at(end(l, 0))).t, [0.; 3]);
+                let hung = turn(home[l.1].r, hung);
+                let away = turn(now[l.1].r, turn(inv(home[l.1].r), unit([hung[0], hung[1], 0.])));
                 for (k, made) in made.iter().enumerate() {
                     fell = fell.then(&pose[l.0 + k]);
                     let mut b = Trs { r: fell.r, ..up.then(&pose[l.0 + k]) };
-                    for _ in 0..3 {
+                    for _ in 0..8 {
                         let to = turn(b.r, end(l, k));
                         // The one that lies deeper for its place says how far the end goes.
                         let go = [0.5, 1.].iter().zip(made).filter_map(|(t, least)| {
@@ -324,7 +330,11 @@ fn outside(wall: &Figure, body: &[Clip], joints: &[Joint], clips: &mut [Vec<Vec<
                             (h < *least).then(|| ((least - h).min(FAR) / t, n))
                         }).max_by(|a, b| a.0.total_cmp(&b.0));
                         let Some((much, n)) = go else { break };
-                        b.r = norm(qmul(between(unit(to), unit(add(to, mul(n, much)))), b.r));
+                        // Pushed against its own length it would stay where it is: only what goes across it turns it.
+                        let (d, across) = (unit(to), |v: V3| sub(v, mul(unit(to), dot(v, unit(to)))));
+                        let out = across(n);
+                        let way = unit(add(out, mul(across(away), (1. - len(out) / 0.7).max(0.))));
+                        b.r = norm(qmul(between(d, unit(add(to, mul(way, much)))), b.r));
                     }
                     pose[l.0 + k].r = b.from(&up).r;
                     up = b;
