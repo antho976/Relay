@@ -224,12 +224,16 @@ fn panels(g: &Gun) -> Option<[Field; 2]> {
     let at = |n: &str| b.points.iter().find(|p| p.name == n).map(|p| place(p.at, from));
     let side = Field::Facing([1., 0., 0.]).max(Field::Facing([-1., 0., 0.])).step(0.50, 0.62);
     // How far along it from a hand's place, how low and how high.
-    let one = |c: [f64; 3], long: f64, z: [f64; 2]| {
-        let out = Field::Room([-0.1, c[1] - long, c[2] + z[0]], [0.1, c[1] + long, c[2] + z[1]]);
-        [out.clone().step(-0.0013, -0.0015) * side.clone(), out.clone().step(0.0001, -0.0001) * out.step(-0.0009, -0.0007) * side.clone()]
-    };
+    let cut = |out: Field| [out.clone().step(-0.0013, -0.0015) * side.clone(), out.clone().step(0.0001, -0.0001) * out.step(-0.0009, -0.0007) * side.clone()];
+    let one = |c: [f64; 3], long: f64, z: [f64; 2]| cut(Field::Room([-0.1, c[1] - long, c[2] + z[0]], [0.1, c[1] + long, c[2] + z[1]]));
     let fore = at("grip_off").filter(|_| matches!(g.kind.as_str(), "shotgun" | "sniper" | "rifle")).map(|c| one(c, 0.046, if g.kind == "shotgun" { [0.005, 0.0185] } else { [0.006, 0.026] }));
-    let wrist = at("grip_main").filter(|_| g.kind == "shotgun" && g.stock == "classic").map(|c| one(c, 0.026, [-0.010, 0.012]));
+    // A wrist's leans as its grip does.
+    let wrist = at("grip_main").filter(|_| g.kind == "shotgun" && g.stock == "classic").map(|c| {
+        let (s, k) = b.lean.to_radians().sin_cos();
+        let mid = [c[1] + s * 0.009, c[2] - k * 0.009];
+        let slab = |y: f64, z: f64, half: f64| { let v = Field::Axis(1) * y + Field::Axis(2) * z - Field::Num(mid[0] * y + mid[1] * z); v.clone().max(v * -1.) - Field::Num(half) };
+        cut(slab(s, -k, 0.027).max(slab(k, s, 0.0125)))
+    });
     match (fore, wrist) { (Some([a, c]), Some([b, d])) => Some([a.max(b), c.max(d)]), (a, b) => a.or(b) }
 }
 

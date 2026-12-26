@@ -66,7 +66,7 @@ pub(crate) fn gun_of(v: Value) -> Option<Gun> {
 
 /// How far ahead of where a long gun names it the other hand has its front, for its fingers to go round what is there and not
 /// over its end, and how far it stays behind the muzzle, metres.
-const AHEAD: [(&str, f64); 3] = [("smg", -0.006), ("rifle", -0.010), ("scifi", -0.012)];
+const AHEAD: [(&str, f64); 3] = [("smg", -0.006), ("rifle", -0.010), ("scifi", 0.020)];
 const BEHIND: f64 = 0.078;
 /// How far under its place on a short gun the other hand has the first one's, its own first finger under the guard.
 const LOWER: f64 = 0.018;
@@ -101,12 +101,12 @@ pub(crate) fn held(g: &Gun, f: &FigureRecipe, h: &mut HoldRecipe) -> anyhow::Res
     // The hand comes from behind and beside, so its fingers go round slantwise, and its palm looks a little back at the
     // elbow. On another hand's fingers it lies as that one does, its thumb ahead.
     // Under what is flat below it lies flatter, or only an edge of that would be on the palm.
-    let flat = !g.has("bipod") && AHEAD.iter().any(|a| a.0 == kind);
+    let (lies, looks) = match kind { "rifle" | "smg" if !g.has("bipod") => (32., 28.), "scifi" => (48., 36.), _ => (40., 36.) };
     let way = |deg: f64| deg.to_radians().sin_cos();
-    h.axis = h.axis.or(Some(if handle { [0., 0., 1.] } else if short { let (s, c) = way(8.); [0., -s, c] } else { let (s, c) = way(if flat { 32. } else { 40. }); [-side * s, -c, 0.] }));
+    h.axis = h.axis.or(Some(if handle { [0., 0., 1.] } else if short { let (s, c) = way(8.); [0., -s, c] } else { let (s, c) = way(lies); [-side * s, -c, 0.] }));
     // Both thumbs lie ahead on the side the second hand comes from, its own under the first's.
     if !handle { h.thumb = h.thumb.or(at("thumb_off").map(|[x, y, z]| [-x * side, y - on, z])) }
-    h.palm = h.palm.or(Some(if handle || short { [side, 0., 0.] } else { let (s, c) = way(if flat { 28. } else { 36. }); [-side * s, 0., c] }));
+    h.palm = h.palm.or(Some(if handle || short { [side, 0., 0.] } else { let (s, c) = way(looks); [-side * s, 0., c] }));
     Ok(())
 }
 

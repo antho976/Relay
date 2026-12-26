@@ -307,13 +307,13 @@ pub fn grip(h: &Hand, t: &Thing, ask: &Ask) -> Grip {
 const TIPPED: [f32; 2] = [12., 16.];
 /// How far its fingers then go back down, at the knuckles, toward the little one.
 const DOWN: f32 = 10.;
-/// How slantwise a handle may lie across the palm for that.
-const SLANT: f32 = 71.;
+/// How slantwise a handle may lie across the palm for that, and a stock's wrist: what lies along the fingers they cannot go round.
+const SLANT: [f32; 2] = [71., 45.];
 /// How far a hand may turn across the barrel for a handle to go into it, best first, and about a stock's wrist.
 const TURNED: [f32; 3] = [0., -5., 6.];
-const OVER: [f32; 3] = [-18., -23., -13.];
+const OVER: [f32; 3] = [-18., -24., -12.];
 /// How far a stock's wrist is rolled over in the hand: its palm under it, its thumb over it, and its elbow down.
-const ROLL: f32 = 21.;
+const ROLL: f32 = 15.;
 /// Where along the palm a handle lies, parts of its length, and a stock's wrist.
 const DEEP: [[f32; 3]; 2] = [[0.72, 0.64, 0.56], [0.80, 0.70, 0.60]];
 
@@ -326,7 +326,7 @@ fn slope(d: &mut Digits) {
 }
 
 /// A gun as a hand has it: its trigger, its own upright and which way it shoots.
-struct Aimed { at: V3, up: V3, on: V3, tipped: f32 }
+struct Aimed { at: V3, up: V3, on: V3, tipped: f32, near: bool }
 
 impl Aimed {
     fn of(t: &Thing, s: &Shape, kind: Kind, ask: &Ask) -> Option<Aimed> {
@@ -336,7 +336,7 @@ impl Aimed {
         // One that goes on past the hand far either way is held near the body.
         let ends = extent(t.dots.iter().copied(), s.at, on);
         let near = ends[0] < -0.13 || ends[1] > 0.33;
-        Some(Aimed { at, up, on, tipped: TIPPED[near as usize] })
+        Some(Aimed { at, up, on, tipped: TIPPED[near as usize], near })
     }
 
     /// The way of its handle, up.
@@ -344,6 +344,9 @@ impl Aimed {
 
     /// How far that leans ahead, in degrees: a stock's wrist lies nearly along the barrel.
     fn lean(&self, s: &Shape) -> f32 { let w = self.way(s); dot(w, self.on).atan2(dot(w, self.up)).to_degrees() }
+
+    /// Whether it is a stock's wrist, that a hand goes round with its thumb over it.
+    fn wrist(&self, s: &Shape) -> bool { self.near && self.lean(s) > 32. }
 
     /// It lies with its barrel on from the hand and a little across it, as high as the first finger has its trigger; what leans further than
     /// a hand can have it, a rifle's wrist, is tipped by the rest.
@@ -354,17 +357,17 @@ impl Aimed {
         let ahead = add(mul(h.ahead, turned.to_radians().cos()), mul(h.palm, turned.to_radians().sin()));
         let (on, side) = (turn(q, self.on), cross(h.thumb, ahead));
         let q = qmul(axis(h.thumb, (-dot(on, side)).atan2(dot(on, ahead))), q);
-        let slant = (lean + self.tipped).clamp(0., SLANT);
+        let slant = (lean + self.tipped).clamp(0., SLANT[self.wrist(s) as usize]);
         let q = norm(qmul(axis(side, (slant - lean).to_radians()), q));
         // A stock's wrist rolled over in the hand, whose palm then is more under it.
-        let q = if lean > 60. { norm(qmul(axis(turn(q, w), ROLL.to_radians() * -h.palm[0].signum()), q)) } else { q };
+        let q = if self.wrist(s) { norm(qmul(axis(turn(q, w), ROLL.to_radians() * -h.palm[0].signum()), q)) } else { q };
         let c = add(mul(h.ahead, h.long * far), mul(h.palm, r));
         let mut held = Trs { t: sub(c, turn(q, s.at)), r: q, s: [1.; 3] };
         let high = h.digits[1].as_ref().map_or(0.3 * h.wide, |f| dot(f.at[0], h.thumb));
         // Along its handle, so that the hand is on it still.
         let along = turn(q, w);
         let mut up = (high + drop - dot(held.point(self.at), h.thumb)) / dot(along, h.thumb).max(0.5);
-        if lean > 60. {
+        if self.wrist(s) {
             // What lies along the hand goes to where its finger has it easily, on ahead.
             let mut d = Digits::default();
             d[1] = [28., 0., 50., 26., 0.];
@@ -383,14 +386,14 @@ impl Aimed {
     /// in it as that lets, as high up the handle, and with the first finger level.
     fn under(&self, h: &Hand, t: &Thing, s: &Shape, open: &Digits) -> Held {
         let palm = h.wall(&[Trs::HERE; 16], |s| s == 0);
-        let laid = self.lean(s) > 60.;
+        let laid = self.wrist(s);
         let mut found: Option<(f32, Held)> = None;
         // The likeliest first, so that most of the others need not be tried.
         let mut all: Vec<(f32, f32, f32, i32)> = Vec::new();
         for (n, turned) in (if laid { OVER } else { TURNED }).into_iter().enumerate() {
             for far in DEEP[laid as usize] {
                 for i in if laid { -6..8 } else { -6..5 } {
-                    all.push((n as f32 * 0.5 + if laid { (i as f32 - 4.).abs() * 0.3 } else { (i + 6) as f32 * 0.35 }, turned, far, i));
+                    all.push((n as f32 * 0.5 + if laid { (i as f32 - 2.).abs() * 0.3 } else { (i + 6) as f32 * 0.35 }, turned, far, i));
                 }
             }
         }
@@ -742,7 +745,7 @@ fn close(h: &Hand, t: &Thing, s: &Shape, kind: Kind, held: &Held, open: &Digits,
     // The fingers lie side by side round a handle and spread over a ball: their planes turned to suit.
     if matches!(kind, Kind::Power | Kind::Hook | Kind::Pistol) {
         for i in [1, 3, 4] { d[i][1] = parallel(h, i) }
-        if Aimed::of(t, s, kind, ask).is_some_and(|a| a.lean(s) < 60.) { slope(&mut d) }
+        if Aimed::of(t, s, kind, ask).is_some_and(|a| !a.wrist(s)) { slope(&mut d) }
         // Loosely closed, their ends come together.
         if laid(kind, ask) { for (i, by) in [(1, 7.), (3, 4.), (4, 9.)] { d[i][1] = (d[i][1] - by).clamp(LEAST[i][1], MOST[i][1]) } }
     }
@@ -794,6 +797,8 @@ fn close(h: &Hand, t: &Thing, s: &Shape, kind: Kind, held: &Held, open: &Digits,
         // Those of a hand that supports lie side by side round it: each spread from its neighbour by as much as leaves no gap.
         let more: Vec<&Side> = other.iter().collect();
         for (i, by) in [(3usize, 2usize), (4, 3), (1, 2)] { beside(&seen, i, by, &mut d, &palm, &more) }
+        // On another hand the middle one again, now that there is one on its other side, or it stands out over the gap between that hand's.
+        if !laid(kind, ask) { for (i, by) in [(2usize, 3usize), (1, 2)] { beside(&seen, i, by, &mut d, &palm, &more) } }
     }
     if h.digits[0].is_some() { thumb(&seen, s, kind, held, r, &mut d, other.as_ref(), ask) }
     d
