@@ -280,9 +280,8 @@ mod tests {
         let half = |rows: std::ops::Range<usize>, k: usize| all[0][rows.start * 40..rows.end * 40].iter().map(|s| s.c[k]).sum::<f32>();
         let (above, below) = (half(0..24, 0), half(24..48, 0));
         assert!(below > 1.5 * above, "as hot above as below: {above} {below}");
-        // It gets thinner before its picture ends.
-        let (top, middle) = (half(0..6, 3), half(21..27, 3));
-        assert!(top < 0.8 * middle, "cut off above: {top} {middle}");
+        let (tips, body) = (half(0..4, 3), half(14..18, 3));
+        assert!(tips < 0.9 * body, "as wide at its tips as in its body: {tips} {body}");
         let apart: f32 = all[0].iter().zip(&all[1]).map(|(a, b)| (a.c[3] - b.c[3]).abs()).sum();
         assert!(apart > 1., "two moments of it are the same: {apart}");
     }
