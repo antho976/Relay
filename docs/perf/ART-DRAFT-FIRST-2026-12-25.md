@@ -25,6 +25,7 @@ stopped after 17 minutes to make room for the tests.
 | typewriter: nothing kept | after | 27.0 | 85.9 | 124.7 | 73 |
 | typewriter: a colour | after | - | 14.9 | 8.6 | 73 |
 | typewriter: a length, draft asked | after | 13.1 | - | 15.8 | 73 |
+| walk: nothing kept | before | - | 193.9 | 278.7 | 37 |
 | walk: nothing kept | after | none | 233.9 | 285.1 | 57 |
 | walk: a colour | after | - | 17.4 | 20.1 | 58 |
 | walk: a length, draft asked | after | 39.8 | - | 41.5 | 57 |
@@ -46,5 +47,5 @@ Hair, the face's three pictures (whole, two close-ups) at 1000 x 1300, milliseco
 What it waited for was work: some 4000 paths went out at a time, about a tenth of what fills this card (64 W of 200 at "97% busy"), because its pace was only learnt from pieces larger than it was ever given.
 Where others use the card too, a close-up still took 10 to 12 s, and one was stopped by its two minutes with 26 of 64 samples; pieces have four times the least size since, which was not measured again.
 
-Finished pictures before against after: the face's (with its colour changed) and the typewriter's three are the same to the byte; the knight's, before the hair's part, by 13 of 255 at most on single pixels of one. Of
+Finished pictures before against after: the face's (with its colour changed), the typewriter's three and the walk's sheet are the same to the pixel; the knight's, before the hair's part, by 13 of 255 at most on single pixels of one. Of
 the face with nothing kept, one of three differs: the one the clock stopped. The wolf's and the dress's were not compared.
