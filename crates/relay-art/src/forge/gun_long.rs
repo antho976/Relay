@@ -7,9 +7,21 @@ use super::gun_parts::Barrel;
 use crate::recipe::Shape;
 
 impl Bench {
+    /// The end of a wooden stock, whose last ring this is: a thin line of metal and a pad. Where a strap goes on it.
+    pub(super) fn butt(&mut self, last: Ring) -> Q {
+        let e = last.at[0];
+        let at = |d: f64, o: f64| Ring { at: [e - d, 0., last.at[2]], ..last.out(o) };
+        let line = self.loft(&[at(-0.4, 0.5), at(2.6, 0.5)], [0., 0.]);
+        self.add("gun", "Steel", line);
+        let pad = self.loft(&[at(2.6, 0.2), at(8., 0.4), at(15., -0.6)], [0., 4.]);
+        let pad = cut(pad, (0..7).map(|i| self.block([e - 30., -40., last.at[2] - last.long + 12. + i as f64 * last.long * 0.27], [e - 17.4, 40., last.at[2] - last.long + 14.6 + i as f64 * last.long * 0.27], 0.)).collect());
+        self.rubbed("gun", "Rubber", 0.5, pad);
+        [e + 60., 0., last.at[2] - last.long * 0.72]
+    }
+
     /// What goes to the shoulder. `x`, `z`: where it leaves the receiver, `h` half as high as that is there, `long` to its
     /// end; `drop`: how far a wooden one falls away from the barrel's line, 1 for a shotgun's.
-    fn stock(&mut self, g: &Gun, x: f64, z: f64, h: f64, long: f64, drop: f64) -> Q {
+    pub(super) fn stock(&mut self, g: &Gun, x: f64, z: f64, h: f64, long: f64, drop: f64) -> Q {
         let e = x - long;
         let hard = if g.grip == "wood" || g.grip == "ivory" { g.hand() } else { "Polymer" };
         match g.stock.as_str() {
@@ -45,13 +57,7 @@ impl Bench {
                 let rings = through(&k, if self.fine.seg > 1 { 6 } else { 3 });
                 let body = self.loft(&rings, [0., 0.]);
                 self.rubbed("gun", if g.grip == "polymer" { "Wood" } else { g.hand() }, 0.6, body);
-                let last = rings[rings.len() - 1];
-                let at = |d: f64, o: f64| Ring { at: [last.at[0] - d, 0., last.at[2]], ..last.out(o) };
-                let line = self.loft(&[at(-0.4, 0.5), at(2.6, 0.5)], [0., 0.]);
-                self.add("gun", "Steel", line);
-                let pad = self.loft(&[at(2.6, 0.2), at(8., 0.4), at(15., -0.6)], [0., 4.]);
-                let pad = cut(pad, (0..7).map(|i| self.block([e - 30., -40., last.at[2] - last.long + 12. + i as f64 * last.long * 0.27], [e - 17.4, 40., last.at[2] - last.long + 14.6 + i as f64 * last.long * 0.27], 0.)).collect());
-                self.rubbed("gun", "Rubber", 0.5, pad);
+                self.butt(rings[rings.len() - 1]);
             }
             "skeleton" => {
                 // Milled out of one plate, its cheek rest and its pad on it.
@@ -157,13 +163,17 @@ impl Bench {
     }
 
     /// A pistol grip under a receiver, its scales on it.
-    fn handle(&mut self, g: &Gun, top: P, lean: f64, long: f64) -> Vec<Ring> {
-        let rings = self.grip_rings(top, lean, long, [21., 13.6], 2.9, 2);
+    pub(super) fn handle(&mut self, g: &Gun, top: P, lean: f64, long: f64) -> Vec<Ring> {
+        // Behind its top a web runs up for the fork of the hand; its back swells into the palm, and its foot is flared so the hand stays on it.
+        let (s, c) = lean.to_radians().sin_cos();
+        let long = long * 0.93;
+        let at = |d: f64, k: f64, w: f64, l: f64, ahead: f64| ring([top[0] - s * d * long + ahead, top[1] - c * d * long], 20.4 * k, 13.6 * w, 2.7, -lean * l);
+        let k = [at(0., 1.52, 0.80, 0.25, -9.6), at(0.05, 1.32, 0.84, 0.4, -6.4), at(0.11, 1.05, 0.86, 0.65, -2.4), at(0.20, 0.93, 0.90, 0.9, -0.6), at(0.36, 0.96, 1.0, 1., -0.8), at(0.55, 1.03, 1.07, 1.05, -1.2), at(0.74, 0.97, 1.02, 1., -0.2), at(0.90, 1.01, 0.99, 0.9, 0.4), at(1., 1.13, 1.03, 0.8, 0.8)];
+        let rings = if self.fine.seg > 1 { through(&k, 5) } else { k.to_vec() };
         let body = self.loft(&rings, [0., 3.]);
         let mat = if g.grip == "rubber" { "Polymer" } else { g.hand() };
         self.rubbed("gun", mat, if g.grip == "wood" || g.grip == "ivory" { 0.8 } else { 0.5 }, body);
         if g.grip != "wood" && g.grip != "ivory" {
-            let (s, c) = lean.to_radians().sin_cos();
             let p = |d: f64, a: f64, r: f64| [top[0] - s * d + c * a, top[1] - c * d - s * a, r];
             self.scales("gun", g, &rings, 0.9, &[p(22., -12.5, 5.), p(22., 15., 6.), p(long - 12., 16., 6.), p(long - 12., -14., 6.), p(long * 0.5, -16., 14.)]);
         }
@@ -237,8 +247,12 @@ pub fn rifle(g: &Gun, b: &mut Bench) -> Mounts {
     let bolt = b.turned(&[[0., 98.], [11.6, 98.], [12.4, 99.], [12.4, 164.], [0., 164.]], [0., 0., 1.], To::Ahead);
     let bolt = cut(bolt, vec![b.block([112., -14., 9.5], [150., 14., 20.], 0.), b.turned(&[[0., 140.], [3.2, 140.], [3.2, 156.], [0., 156.]], [0., -12.6, 2.], To::Ahead)]);
     b.rubbed("bolt", "Bright", 0.6, bolt);
-    let knob = b.turned(&[[0., 0.], [3., 0.], [3., 14.], [6.6, 15.], [7., 17.], [5.8, 21.], [7., 25.], [7., 30.], [5.6, 32.], [0., 32.]], [168., 6., 5.], To::Left);
-    b.rubbed("bolt", "Steel", 0.8, knob);
+    let knob = b.turned(&[[0., 0.], [2.6, 0.], [2.6, 14.], [0., 14.]], [168., 6., 5.], To::Left);
+    b.rubbed("bolt", "Steel", 0.6, knob);
+    // A small hooked tab close to the side, with teeth for the finger across its face.
+    let tab = b.flat(&[[164.4, 17.2, 1.4], [172.4, 17.2, 2.], [173.4, 24., 3.], [170.6, 29.4, 2.4], [165.4, 29.4, 2.], [166.4, 23., 5.]], &[], [0.6, 9.4], 1.);
+    let teeth = (0..if b.fine.seg > 1 { 4 } else { 0 }).map(|i| b.block([172.2, 18., 1.7 + i as f64 * 1.9], [180., 40., 2.5 + i as f64 * 1.9], 0.)).collect::<Vec<_>>();
+    b.rubbed("bolt", "Steel", 0.8, if teeth.is_empty() { tab } else { cut(tab, teeth) });
     // What draws it: two ears behind, over the stock.
     let ears = b.flat(&[[-9., -21., 3.], [-10., 0., 0.], [-9., 21., 3.], [-3., 21., 2.], [0., 9., 4.], [6., 9., 0.], [6., -9., 0.], [0., -9., 4.], [-3., -21., 2.]], &[], [9.8, 15.], 1.1);
     let teeth = [1., -1.].iter().flat_map(|s| (0..2).map(move |i| (*s, i))).map(|(s, i)| { let y = s * (15.4 + i as f64 * 2.4); b.block([-12., y - 0.45, 5.], [-8.2, y + 0.45, 20.], 0.) }).collect();
@@ -346,7 +360,7 @@ pub fn rifle(g: &Gun, b: &mut Bench) -> Mounts {
         b.rubbed("gun", "Steel", 0.6, nut);
     }
     // ---- the magazine
-    let long = if g.has("longmag") { 215. } else { 152. };
+    let long = if g.has("longmag") { 215. } else { 141. };
     let n = if b.fine.seg > 1 { 16 } else { 8 };
     let rings: Vec<Ring> = (0..=n).map(|i| path(4. + (long - 4.) * i as f64 / n as f64)).collect();
     b.magazine("gun", &rings, [4.9, 52.], [8., 2.4, 2.], if wood { "Steel" } else { "Polymer" }, wood);

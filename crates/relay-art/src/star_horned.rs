@@ -56,7 +56,18 @@ pub fn horned(builder: &mut GlobalsBuilder) {
         }))))
     }
 
-    /// Blades of metal put together round a gem, a kit of Metal and Gem: "crest" (tall, spiked: a hat, a helm), "wings", "wing" (one side), "horns", "pauldron" (sweeps one way off a shoulder), "clasp" (broad, a long point down: a belt, a belly), "thorns", "flames", "star" or "crescent". `size` metres across; gem="oval", "round", "drop", "kite" or "none"; `many` blades a side; `lift` degrees its tips stand out more. f.add(it, "Bronze", at="spine_04@0"), both=True for the other side too.
+    /// Carving in relief for wood (or stone, or plaster), a kit of Wood: "panel" (a flower, scrolls and acanthus to both sides), "crest" (flat below, for the top of a thing), "rosette", "drop" (husks hung down a pilaster), "frieze" (a long band), "corner" or "leaf". `size` metres broad, `high` how far it stands out. It looks to -Y with its middle at the origin (a crest: the middle of its foot): .move(at=(x, y, z)) with y at the front of the board it is on. a.add(it, mats={"Wood": "Walnut"}) makes it of the board's own stuff.
+    fn carving<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>) -> anyhow::Result<KitValue> {
+        let b = bind("carving", &["kind", "size", "high", "back", "fine"], 0, &args.items, &kwargs)?;
+        let kind = one_of(&b, "kind", "panel", crate::forge::carve::KINDS)?;
+        let size = within(&b, "size", 0.14, 0.01, 6.)?;
+        let high = within(&b, "high", crate::forge::carve::Carving::usual(&kind, size), size * 0.005, size)?;
+        // One on the top of a thing is seen from behind too, and stands by its own thickness.
+        let back = within(&b, "back", if kind == "crest" { high * 0.8 } else { (high * 0.2).min(0.004) }, 0.0002, size)?;
+        Ok(kit(Thing::Carving(crate::forge::carve::Carving { size, high, back, fine: within(&b, "fine", 1., 0.3, 4.)?, kind })))
+    }
+
+    /// Blades of metal put together round a gem (carving in wood: forge.carving), a kit of Metal and Gem: "crest" (tall, spiked: a hat, a helm), "wings", "wing" (one side), "horns", "pauldron" (sweeps one way off a shoulder), "clasp" (broad, a long point down: a belt, a belly), "thorns", "flames", "star" or "crescent". `size` metres across; gem="oval", "round", "drop", "kite" or "none"; `many` blades a side; `lift` degrees its tips stand out more. f.add(it, "Bronze", at="spine_04@0"), both=True for the other side too.
     fn ornament<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>) -> anyhow::Result<KitValue> {
         let b = bind("ornament", &["kind", "size", "gem", "many", "lift", "high", "fine"], 0, &args.items, &kwargs)?;
         let kind = one_of(&b, "kind", "crest", horned::KINDS)?;

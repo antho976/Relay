@@ -122,6 +122,13 @@ impl Skin {
         }
     }
 
+    /// Triangles somebody else worked out, laid out as `on` says; each is one already, however small.
+    pub fn laid(&mut self, pts: &[V3], on: &[[f32; 2]], tris: &[[u32; 3]], edge: Edge) {
+        let (first, number) = (self.pts.len() as u32, self.next(false));
+        self.pts.extend(pts);
+        for t in tris { self.tri(t.map(|v| first + v), t.map(|v| [on[v as usize][0], on[v as usize][1], number]), edge) }
+    }
+
     /// Turned on a lathe about `up` from `at`: outline points (out, up) from the one end to the other, pressed flat by `flat` along `side`'s cross.
     #[allow(clippy::too_many_arguments)]
     pub fn turned(&mut self, at: V3, up: V3, side: V3, prof: &[[f32; 2]], n: usize, flat: f32, edge: Edge) {

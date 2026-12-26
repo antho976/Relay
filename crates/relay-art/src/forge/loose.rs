@@ -26,6 +26,55 @@ fn metal(name: &str) -> bool {
     ["iron", "steel", "brass", "bronze", "copper", "metal", "gilt"].iter().any(|w| n.contains(w))
 }
 
+/// A screw or a rivet that another part was put half over: nobody could have driven it there.
+fn buried(m: &Mesh, parts: &[Part], faces: &[Vec<usize>], corners: &dyn Fn(usize) -> [V3; 3]) -> Vec<Look> {
+    fn fastens(s: &Shape) -> bool {
+        let Shape::Solid(s) = s else { return false };
+        match s.as_ref() { Solid::Moved { of, .. } => fastens(of), Solid::Model(o) => matches!(o.as_ref(), Op::Fasten(f) if f.kind != "stitches" && f.kind != "weld"), _ => false }
+    }
+    let mine: Vec<usize> = (0..parts.len()).filter(|i| fastens(&parts[*i].shape) && !faces[*i].is_empty()).collect();
+    if mine.is_empty() { return Vec::new() }
+    let rest: Vec<usize> = (0..parts.len()).filter(|j| !mine.contains(j)).flat_map(|j| faces[j].iter().copied()).collect();
+    let part = m.u32s("part").unwrap_or(&[]);
+    let tree = Bvh::new(rest.iter().map(|f| corners(*f)).collect());
+    for i in mine {
+        // Its heads, each a piece by the places it has.
+        let key = |p: V3| p.map(|x| (x + 0.).to_bits());
+        let mut ids: std::collections::HashMap<[u32; 3], usize> = Default::default();
+        let mut up: Vec<usize> = Vec::new();
+        fn root(up: &mut [usize], mut a: usize) -> usize { while up[a] != a { up[a] = up[up[a]]; a = up[a] } a }
+        for f in &faces[i] {
+            let [a, b, c] = corners(*f).map(|p| { let n = ids.len(); let k = *ids.entry(key(p)).or_insert(n); if k == up.len() { up.push(k) } k });
+            for o in [b, c] { let (x, y) = (root(&mut up, a), root(&mut up, o)); up[x.max(y)] = x.min(y) }
+        }
+        // Of each: how large, where, and how much of it is inside of which part.
+        let mut heads: std::collections::BTreeMap<usize, (f32, V3, usize, std::collections::BTreeMap<u32, f32>)> = Default::default();
+        for f in &faces[i] {
+            let [a, b, c] = corners(*f);
+            let n = cross(sub(b, a), sub(c, a));
+            let (area, mid) = (len(n), mul(add(add(a, b), c), 1. / 3.));
+            if area < 1e-12 { continue }
+            let e = heads.entry(root(&mut up, ids[&key(a)])).or_insert((0., [0.; 3], *f, Default::default()));
+            e.0 += area;
+            e.1 = add(e.1, mul(mid, area));
+            let way = mul(n, 1. / area);
+            // Out from there the first thing met is met from within.
+            if let Some(h) = tree.ray(add(mid, mul(way, 1e-5)), way, 0.02) {
+                let [x, y, z] = tree.triangles()[h.tri as usize];
+                if dot(cross(sub(y, x), sub(z, x)), way) > 0. { *e.3.entry(part[rest[h.tri as usize]]).or_default() += area }
+            }
+        }
+        if heads.len() < 3 { continue }
+        // What nearly all of them stand in is what they hold.
+        let held = |j: u32| heads.values().filter(|h| h.3.get(&j).is_some_and(|a| *a > h.0 * 0.04)).count() * 5 > heads.len() * 3;
+        let under: Vec<(&(f32, V3, usize, _), u32)> = heads.values().filter_map(|h| h.3.iter().filter(|(j, a)| **a > h.0 * 0.08 && !held(**j)).max_by(|a, b| a.1.total_cmp(b.1)).map(|(j, _)| (h, *j))).collect();
+        let Some((h, j)) = under.first() else { continue };
+        let p = mul(h.1, 1. / h.0);
+        return vec![Look { check: "buried", message: format!("a fastening of {} at ({:.3}, {:.3}, {:.3}) is under the {} put over it: nobody could drive it there", parts[i].mat, p[0], p[1], p[2], parts.get(*j as usize).map_or("part", |p| p.mat.as_str())), fix: "move that part clear of it, or say where they go: forge.fasten(.., at=[(x, y, z), ..])", face: Some(h.2) }];
+    }
+    Vec::new()
+}
+
 pub fn loose(m: &Mesh, parts: &[Part]) -> Vec<Look> {
     let Some(of) = m.u32s("part") else { return Vec::new() };
     let mut faces: Vec<Vec<usize>> = vec![Vec::new(); parts.len()];
@@ -47,6 +96,7 @@ pub fn loose(m: &Mesh, parts: &[Part]) -> Vec<Look> {
     let meets = |a: &One, b: &One, by: f32| (0..3).all(|k| a.lo[k] - by <= b.hi[k] && b.lo[k] - by <= a.hi[k]);
     let mut out = ends(m, parts, &faces);
     out.extend(astray(parts, &faces, &all.iter().map(|a| a.as_ref().map(|a| [a.lo, a.hi])).collect::<Vec<_>>(), &corners));
+    out.extend(buried(m, parts, &faces, &corners));
     let (mut first, mut many) = (None, 0usize);
     for (i, p) in parts.iter().enumerate() {
         let Some(a) = &all[i] else { continue };
@@ -209,6 +259,8 @@ fn ends(m: &Mesh, parts: &[Part], faces: &[Vec<usize>]) -> Vec<Look> {
             }
         }
     }
+    // A row of a machine: bars, spokes, levers, drawn by a loop and held where they turn. Said of thirty it is said of none.
+    if many > 24 { return Vec::new() }
     let Some((i, said, p)) = first else { return Vec::new() };
     let more = if many > 1 { format!(" ({many} such)") } else { String::new() };
     vec![Look { check: "loose_end", message: format!("an end of the {} at ({:.3}, {:.3}, {:.3}) {said}{more}", parts[i].mat, p[0], p[1], p[2]), fix: "forge.wire(pts, on=a) makes the eye and the hook at each end, forge.strap(pts, on=a) a staple and the sewn loop; or draw the line on into what holds it", face: faces[i].first().copied() }]

@@ -146,7 +146,11 @@ fn one(f: &mut Figure, r: &HoldRecipe) -> Result<Hold, String> {
         (Some(a), _) => base.point(v3(a)),
         // Beside the hand that holds it, away from its long end.
         (None, Some(o)) if follows => beside(&thing, o, &hand, None),
-        _ => thing.handle.map_or(base.t, |h| h.place(base.t, hand.wide)),
+        // In plates it is broader by those on its first and its last finger, and keeps clear of a guard by as much.
+        _ => {
+            let plated = f.mesh.u32s("plate").is_some_and(|p| { let on = rigid(f, &(0..f.joints.len()).collect::<Vec<_>>()); p.iter().zip(&on).any(|(p, j)| *p > 0 && j.is_some_and(|j| j != joint && super::motion::under(f, j, joint))) });
+            thing.handle.map_or(base.t, |h| h.place(base.t, hand.wide + if plated { 0.024 * hand.k } else { 0. }))
+        }
     };
     let now = Trs::at(mul(hand.rest.t, -1.));
     let wall = |held: &Trs| -> super::hand::Side {

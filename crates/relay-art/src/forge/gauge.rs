@@ -27,6 +27,8 @@ pub struct Scale {
 #[serde(rename_all = "lowercase")]
 pub enum Gauge {
     Dial { r: f64, deep: f64, scale: Scale, name: String, font: String },
+    /// `hour` 0 to 12, with its minutes as a share of the next.
+    Clock { r: f64, deep: f64, hour: f64, roman: bool, name: String, font: String },
     Knob { r: f64, high: f64, kind: String, scale: Option<Scale>, name: String, font: String },
     Switch { r: f64, up: bool, name: String, font: String },
     Plate { wide: f64, tall: f64, size: f64, lines: Vec<String>, head: String, font: String },
@@ -118,7 +120,7 @@ fn fluted(w: &Way, r: f32, h: f32, n: usize, cut: f32, sharp: bool) -> Vec<V3> {
 
 impl Gauge {
     pub fn mats(&self) -> &'static [&'static str] {
-        match self { Gauge::Dial { .. } => &["Case", "Face", "Ink", "Needle", "Glass"], Gauge::Knob { .. } => &["Knob", "White"], Gauge::Switch { name, .. } => if name.is_empty() { &["Steel"] } else { &["Steel", "White"] }, Gauge::Plate { .. } => &["Brass", "Ink"] }
+        match self { Gauge::Dial { .. } => &["Case", "Face", "Ink", "Needle", "Glass"], Gauge::Clock { .. } => &["Brass", "Face", "Ink", "Needle", "Glass"], Gauge::Knob { .. } => &["Knob", "White"], Gauge::Switch { name, .. } => if name.is_empty() { &["Steel"] } else { &["Steel", "White"] }, Gauge::Plate { .. } => &["Brass", "Ink"] }
     }
 
     pub fn parts(&self) -> Vec<Skin> {
@@ -148,10 +150,67 @@ impl Gauge {
                 // A pane a little domed, seen from both sides.
                 let g = d * 0.82;
                 let t = (r * 0.02).clamp(0.0006, 0.003);
-                let dome = |k: f32| (1. - k * k) * r * 0.05;
-                let ks = [0f32, 0.25, 0.5, 0.7, 0.85, 1.];
+                let dome = |k: f32| (1. - k * k) * r * 0.13;
+                let ks = [0f32, 0.12, 0.25, 0.37, 0.5, 0.6, 0.7, 0.78, 0.86, 0.93, 1.];
                 let mut line: Vec<[f32; 2]> = ks.iter().map(|k| [k * inner * 1.004, g - t + dome(*k)]).collect();
                 line.extend(ks.iter().rev().map(|k| [k * inner * 1.004, g + dome(*k)]));
+                glass.turned([0.; 3], up, x, &line, n, 1., Edge::Plain);
+                vec![case, face, ink, needle, glass]
+            }
+            Gauge::Clock { r, deep, hour, roman, name, font } => {
+                let (r, d) = (*r as f32, *deep as f32);
+                let (mut case, mut face, mut ink, mut needle, mut glass): (Skin, Skin, Skin, Skin, Skin) = Default::default();
+                let n = steps(r).max(96);
+                // A bezel cast with a bead, a hollow and a round lip, that comes down inside to the dial.
+                let inner = r * 0.86;
+                let hollow = (0..=8).map(|i| { let a = PI / 2. * i as f32 / 8.; [r * (0.995 - 0.060 * a.sin()), d * (0.50 + 0.36 * (1. - a.cos()))] });
+                let l: Vec<[f32; 2]> = [[r * 1.04, -d * 0.1], [r * 1.04, d * 0.14], [r * 1.035, d * 0.24], [r * 1.018, d * 0.30], [r * 1.005, d * 0.32], [r * 1.005, d * 0.40], [r * 0.995, d * 0.50]].into_iter().chain(hollow)
+                    .chain((0..=8).map(|i| { let a = PI * i as f32 / 8.; [r * (0.910 + 0.022 * a.cos()), d * (0.88 + 0.12 * a.sin())] })).chain([[inner, d * 0.70], [inner, d * 0.05]]).collect();
+                case.turned([0.; 3], up, x, &l, n, 1., Edge::Plain);
+                // A dial with a sunk middle, and a ring for the hours that lies on it, a fine edge at both its sides.
+                let f = d * 0.16;
+                face.turned([0.; 3], up, x, &[[inner * 1.004, f - d * 0.12], [inner * 1.004, f], [r * 0.500, f], [r * 0.492, f - r * 0.004], [0., f - r * 0.004]], n, 1., Edge::Plain);
+                let hoop = |m: &mut Skin, a: f32, b: f32| for i in 0..n { let (s0, c0) = (i as f32 / n as f32 * TAU).sin_cos(); let (s1, c1) = ((i + 1) as f32 / n as f32 * TAU).sin_cos(); flat(m, &w, &[[c0 * a, s0 * a], [c0 * b, s0 * b], [c1 * b, s1 * b], [c1 * a, s1 * a]], &[], f + INK) };
+                for (a, b) in [(0.505, 0.512), (0.752, 0.757), (0.800, 0.805), (0.520, 0.523)] { hoop(&mut ink, r * a, r * b) }
+                for i in 0..60 {
+                    let (s, c) = (PI / 2. - i as f32 * TAU / 60.).sin_cos();
+                    let (a, t) = if i % 5 == 0 { (0.752, 0.0085) } else { (0.757, 0.0032) };
+                    let p = |k: f32, t: f32| [(c * k - s * t) * r, (s * k + c * t) * r];
+                    flat(&mut ink, &w, &[p(a, -t), p(0.803, -t), p(0.803, t), p(a, t)], &[], f + INK);
+                }
+                // Its numbers stand round it with their feet to the middle, as they do on a dial of its kind; plain ones stand upright.
+                const ROMAN: [&str; 12] = ["XII", "I", "II", "III", "IIII", "V", "VI", "VII", "VIII", "IX", "X", "XI"];
+                for i in 0..12 {
+                    let a = PI / 2. - i as f32 * TAU / 12.;
+                    let (s, c) = a.sin_cos();
+                    if *roman {
+                        let own = Way { at: [c * r * 0.632, 0., s * r * 0.632], x: [s, 0., -c], y: [c, 0., s] };
+                        print(&mut ink, &own, [0., 0.], f + INK, ROMAN[i], r * 0.150, r * 0.27, font);
+                    } else { print(&mut ink, &w, [c * r * 0.632, s * r * 0.632], f + INK, &if i == 0 { 12 } else { i }.to_string(), r * 0.150, r * 0.3, font) }
+                }
+                print(&mut ink, &w, [0., r * 0.25], f - r * 0.004 + INK, name, r * 0.060, r * 0.56, font);
+                // The hands: a spade each, the hour's the shorter and broader, blued, one over the other on a post with a brass cap.
+                let hand = |m: &mut Skin, turn: f32, long: f32, broad: f32, high: f32| {
+                    let a = PI / 2. - turn * TAU;
+                    let own = Way { at: mul(up, high), x: [a.sin(), 0., -a.cos()], y: [a.cos(), 0., a.sin()] };
+                    let (l, b) = (r * long, r * broad);
+                    let right = [[b * 0.32, -r * 0.030], [b * 0.28, l * 0.10], [b * 0.22, l * 0.56], [b * 0.34, l * 0.585], [b * 0.24, l * 0.61], [b * 0.62, l * 0.645], [b * 0.96, l * 0.690], [b, l * 0.725], [b * 0.84, l * 0.765], [b * 0.46, l * 0.81], [b * 0.20, l * 0.86], [b * 0.10, l * 0.94], [b * 0.03, l]];
+                    let outline: Vec<[f32; 2]> = right.iter().copied().chain(right.iter().rev().map(|p| [-p[0], p[1]])).collect();
+                    let t = (r * 0.009).max(0.0003);
+                    plate(m, &own, &outline, &[], t, t * 0.3, |_| 0.);
+                    plate(m, &own, &round([0., 0.], b.max(r * 0.045) * 0.95, 32), &[], t * 1.2, t * 0.3, |_| 0.);
+                };
+                let turn = (*hour as f32 / 12.).rem_euclid(1.);
+                hand(&mut needle, turn, 0.50, 0.050, f + d * 0.13);
+                hand(&mut needle, (*hour as f32).rem_euclid(1.), 0.74, 0.036, f + d * 0.25);
+                case.turned(mul(up, f), up, x, &[[r * 0.022, 0.], [r * 0.022, d * 0.33], [r * 0.034, d * 0.335], [r * 0.033, d * 0.38], [r * 0.022, d * 0.42], [0., d * 0.43]], 32, 1., Edge::Plain);
+                // Two holes to wind it by, each in a brass eye.
+                for s in [-1f32, 1.] { let at = w.put([s * r * 0.24, -r * 0.20], f - r * 0.004); case.turned(at, up, x, &[[r * 0.040, -r * 0.001], [r * 0.040, r * 0.022], [r * 0.033, r * 0.026], [r * 0.026, r * 0.021], [r * 0.026, -r * 0.002]], 32, 1., Edge::Plain); ink.turned(at, up, x, &[[r * 0.027, INK], [0., INK]], 24, 1., Edge::Plain) }
+                // The pane, domed, well over the hands.
+                let (g, t) = (d * 0.80, (r * 0.014).clamp(0.0006, 0.003));
+                let dome = |k: f32| (1. - k * k) * r * 0.13;
+                let ks: Vec<f32> = (0..=14).map(|i| (i as f32 / 14.).powf(0.8)).collect();
+                let line: Vec<[f32; 2]> = ks.iter().map(|k| [k * inner * 1.004, g - t + dome(*k)]).chain(ks.iter().rev().map(|k| [k * inner * 1.004, g + dome(*k)])).collect();
                 glass.turned([0.; 3], up, x, &line, n, 1., Edge::Plain);
                 vec![case, face, ink, needle, glass]
             }
@@ -166,10 +225,14 @@ impl Gauge {
                 match kind.as_str() {
                     "pointer" | "wing" => {
                         // A round foot with a bar over it, one end of it drawn to a point.
-                        knob.turned([0.; 3], up, x, &[[r, 0.0003], [r, h * 0.30], [r * 0.96, h * 0.38], [r * 0.4, h * 0.42]], sides, 1., Edge::Plain);
-                        let (b, tip) = (r * if kind == "wing" { 0.27 } else { 0.34 }, r * if kind == "wing" { 1.02 } else { 1.22 });
+                        // A skirt goes out under that, down on the panel, and carries the line one reads: a scale read against the bar's
+                        // top is another number from every side.
+                        // One piece with the foot: a thin ring by itself would be taken into the panel's own pictures.
+                        let foot: Vec<[f32; 2]> = if kind == "pointer" { vec![[r * 1.22, 0.0003], [r * 1.22, h * 0.05], [r * 1.18, h * 0.09], [r, h * 0.12]] } else { vec![[r, 0.0003]] };
+                        knob.turned([0.; 3], up, x, &foot.into_iter().chain([[r, h * 0.30], [r * 0.96, h * 0.38], [r * 0.4, h * 0.42]]).collect::<Vec<_>>(), sides, 1., Edge::Plain);
+                        let (b, tip) = (r * if kind == "wing" { 0.27 } else { 0.34 }, r * if kind == "wing" { 1.02 } else { 1.0 });
                         let mut l: Vec<[f32; 2]> = (0..=14).map(|i| { let t = PI + PI * i as f32 / 14.; [b * t.cos(), -(r * 0.80 - b) + b * t.sin()] }).collect();
-                        l.extend(if kind == "wing" { (0..=14).map(|i| { let t = PI * i as f32 / 14.; [b * t.cos(), r * 0.80 - b + b * t.sin()] }).collect::<Vec<_>>() } else { vec![[b, r * 0.5], [r * 0.05, tip], [-r * 0.05, tip], [-b, r * 0.5]] });
+                        l.extend(if kind == "wing" { (0..=14).map(|i| { let t = PI * i as f32 / 14.; [b * t.cos(), r * 0.80 - b + b * t.sin()] }).collect::<Vec<_>>() } else { vec![[b, r * 0.4], [r * 0.08, tip], [-r * 0.08, tip], [-b, r * 0.4]] });
                         plate(&mut knob, &own, &l, &[], h, (r * 0.09).min(h * 0.2), |_| 0.);
                     }
                     _ => {
@@ -193,11 +256,12 @@ impl Gauge {
                 // The white line one reads it by, over its top and down its side.
                 let t = (r * 0.045).max(0.0004);
                 let top = if matches!(kind.as_str(), "pointer" | "wing") { h + INK } else { h * 0.955 + INK };
-                let (y0, y1) = match kind.as_str() { "pointer" => (r * 0.30, r * 1.05), "wing" => (r * 0.20, r * 0.86), _ => (r * 0.24, r * 0.68) };
+                let (y0, y1) = match kind.as_str() { "pointer" => (r * 0.30, r * 0.92), "wing" => (r * 0.20, r * 0.86), _ => (r * 0.24, r * 0.68) };
                 flat(&mut mark, &own, &slab(t * 2., y1 - y0, t * 0.8).iter().map(|p| [p[0], p[1] + (y0 + y1) / 2.]).collect::<Vec<_>>(), &[], top);
                 if !matches!(kind.as_str(), "pointer" | "wing") {
                     flat(&mut mark, &own, &[[-t, r * 1.02], [t, r * 1.02], [t, r * 1.145], [-t, r * 1.145]], &[], foot * 1.02 + INK);
                 }
+                if kind == "pointer" { flat(&mut mark, &own, &[[-t, r * 1.02], [t, r * 1.02], [t, r * 1.175], [-t, r * 1.175]], &[], h * 0.12 + INK) }
                 // Its scale and its name on the panel, clear of all of it.
                 let out = r * match kind.as_str() { "pointer" => 1.30, "wing" => 1.12, _ => 1.24 };
                 let size = (r * 0.26).max(0.0021);

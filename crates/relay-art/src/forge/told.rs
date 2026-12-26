@@ -24,14 +24,20 @@ forge.medallion(size=.06, chains=3, drop=, crescent=True, gem)   a star in a dis
 forge.tassel(size=.08)   under its bead; hangs the same way, or f.hat(sides=forge.tassel()) (Thread Bead)
 forge.hinge(kind)     strap (a long leaf with a spade end) butt leaf; long= wide= thick= open=60 degrees knuckles=5. The pin along X at z=0.
 forge.hasp(long)      its tongue from a hinge at z=long down over a staple at the origin; lock= padlock pin none; open=40 lifts it
-forge.handle(kind)    drop ring bail (stands up: a lantern, a pail) bar (fixed); wide= from eye to eye, bar= its radius, open= degrees
+forge.handle(kind)    drop ring bail (stands up: a lantern, a pail) bar (fixed) leather (padded, sewn, on brackets: a case; Steel Leather Thread); wide= from eye to eye, bar= its radius, open= degrees
 forge.keyhole(wide)   (all fittings: Iron, and Brass for pins and trim) a shield with a raised rim and a hole a key goes through: put something dark behind it
   head= of what holds them: beaten (a round hammered nail) dome rose square slot (a screw) hex flat
 forge.dial(r, name, scale=(0, 100, 10), reads=63)   strokes and numbers behind glass, a needle (Case Face Ink Needle Glass); minor=5 strokes between, sweep=270
+forge.clock(r=.08, time=(10, 9))   a clock's face: bezel, ring of hours (numbers="roman"|"plain"), hands, domed glass (Brass Face Ink Needle Glass)
 forge.knob(kind, r, name, scale=(0, 10, 1), reads=3)   fluted knurled pointer wing; its scale and name printed on the panel, clear of it (Knob White)
 forge.switch(name, up=True)   a toggle (Steel White)      dials, knobs and switches look to -Y from a panel at y=0
 forge.chimney("onion", r=.055, high=.13)   a lamp's glass (tube globe), its lips beads, in a gallery at z=0 with springs that lean on it and a ring over it
   (Glass Brass)   prongs=4   cap=False without the ring   thick= m
+forge.burner(r=.03, flame=.03, knob=.06)   what that stands on: collar, cup, wick, flame, the rod and the small knob that turns the wick (-Y) (Brass Wick Flame)
+forge.cage(r=.075, high=.17, bars=4, rings=1, foot=, top=)   the guard round the glass: two hoops, bars riveted to them (Brass)
+forge.carving(kind, size=.14)   carved in wood, cut in relief: panel (scrolls and acanthus) crest (for a top) rosette drop frieze corner leaf; on a board that looks to -Y (Wood)
+forge.column(kind, high=.16, r=)   turned, on a square block and under one: round vase twist fluted (Wood)
+forge.typebars(r=.085, many=42)   a typewriter's basket: slotted half round, bars with type on their ends, a felt rest; fanned out to -Y (Steel Bright Felt)
 forge.nameplate(text, wide=.08)   a maker's plate, "\n" between its lines: printed clear of its rivets, no wear over what is to be read (Brass Ink)
 forge.strap(pts, wide=.03, ends="loops")   along a line of points (path.spline(..)): its ends folded round the rings whose middles the line ends in
   (ring=.0025 their thickness) and sewn, or ends="rivets" plain; buckle=.5 how far along; out=(0,0,1) where its flat side looks (Strap Brass Thread)
