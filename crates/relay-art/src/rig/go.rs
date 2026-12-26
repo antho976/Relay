@@ -613,7 +613,8 @@ impl Plan<'_> {
                         self.wave(d, at(0.40), [p[0] * 1.10, p[1] + 0.02 * w, p[2] + 0.13 * w]);
                         self.hand(d, at(0.55), p);
                         self.hand(d, at(0.72), p);
-                        self.wave(d, at(0.85), [p[0] * 1.06, p[1] - 0.10 * w, p[2] + 0.11 * w]);
+                        // Over the seat by more than fingers that hang from a wrist are long: they would drag over it.
+                        self.wave(d, at(0.85), [p[0] * 1.06, p[1] - 0.10 * w, p[2] + 0.16 * w]);
                         self.thigh(d, at(1.), 1., 0.66);
                     } else { for (t, much, along) in [(0.24, 0., 0.55), (0.46, 1., 0.80), (0.70, 1., 0.76), (1., 1., 0.66)] { self.thigh(d, at(t), much, along) } }
                     for (t, much, along) in [(0.26, 0., 0.55), (0.50, 1., 0.84), (0.72, 1., 0.90), (0.88, 1., 0.70), (1., 1., 0.76)] { self.thigh(f, at(t), much, along) }
