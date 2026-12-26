@@ -252,7 +252,9 @@ mod tests {
         for i in 0..24u32 { for k in 0..24u32 { let v = i * 25 + k; tris.push([v, v + 25, v + 26]); tris.push([v, v + 26, v + 1]) } }
         let s = Stand::new(&at, &tris, &vec![false; at.len()], 0.024);
         for p in [[0.1f32, 0., 0.], [0., 0.1, 0.], [0.02, 0., -0.09], [-0.06, 0.05, 0.02], [0., 0., 0.], [0.2, 0.1, 0.]] {
-            assert!((s.far(p) - (len(p) - 0.1)).abs() < 0.0015, "{p:?} {}", s.far(p));
+            // Exact by the skin. Further from it than a block there are the blocks' corners alone, and it is right to within one.
+            let far = len(p) - 0.1;
+            assert!((s.far(p) - far).abs() < if far.abs() < 0.024 { 0.0015 } else { 0.024 } && (s.far(p) < 0.) == (far < 0.) || far.abs() < 0.0015 && s.far(p).abs() < 0.0015, "{p:?} {}", s.far(p));
         }
     }
 }
