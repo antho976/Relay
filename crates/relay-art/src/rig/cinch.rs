@@ -10,13 +10,13 @@ use relay_mesh::math::{add, cross, dot, mul, sub, V3};
 const OVER: f32 = 0.060;
 const BELOW: f32 = 0.050;
 /// So far it hangs down over the belt at most.
-const SAG: f32 = 0.006;
+const SAG: f32 = 0.0035;
 /// Gathers are about so far apart, no nearer than so many points of the cloth, and stand off by so much at most.
 const APART: f32 = 0.034;
 const POINTS: f32 = 3.5;
-const HIGH: f32 = 0.005;
+const HIGH: f32 = 0.0045;
 /// The folds a gown's skirt is gathered in: how deep, and how far down they are gone.
-const PLEAT: f32 = 0.018;
+const PLEAT: f32 = 0.014;
 const SKIRT: f32 = 0.55;
 /// What stands off the waist by more than this hangs beside it and is not under the belt.
 const FAR: f32 = 0.11;

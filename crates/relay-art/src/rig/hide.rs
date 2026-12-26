@@ -22,6 +22,7 @@ const BURIED: f32 = 0.10;
 /// Under a coat that swings, a leg shows in one piece from where the coat ends. Less of it than this, square metres, with cloth all
 /// round it did not show: it is a hip that came out through the skirt for a moment.
 const SPOT: f32 = 0.0045;
+const ASIDE: f32 = 0.07;
 /// So far round what would be a scrap in the cloth nothing goes.
 const STAYS: f32 = 0.08;
 /// What swings is held this far over the hips' joints, and hangs free below.
@@ -54,7 +55,18 @@ pub fn never(f: &Figure, clips: &[Clip]) -> Vec<usize> {
     let tris: Vec<[u32; 3]> = f.mesh.tris().collect();
     let beside = w.beside();
     let area: Vec<f32> = (0..n).into_par_iter().with_min_len(1024).map(|t| f.mesh.face_area(t)).collect();
-    let under: Vec<bool> = (0..n).map(|t| person && w.covered(t) && w.swings(w.over(t)) && !inner(t)).collect();
+    // By the edge of a coat its skirt need go aside but a little, and one sees there.
+    let edge: Vec<Option<Bvh>> = (0..=worn.iter().max().map_or(0, |w| w / 2)).into_par_iter().map(|g| {
+        if g == 0 || !person || !w.swings(g) { return None }
+        let own: Vec<[u32; 3]> = (0..n).filter(|t| worn[*t] == g * 2).map(|t| tris[t]).collect();
+        let at = &f.mesh.positions;
+        let ends: Vec<[V3; 3]> = super::look::ends(at, &own, k).into_iter().map(|[a, b]| [a, b, b].map(|v| at[v as usize])).collect();
+        Some(Bvh::new(ends))
+    }).collect();
+    let under: Vec<bool> = (0..n).into_par_iter().with_min_len(256).map(|t| person && w.covered(t) && !inner(t) && edge.get(w.over(t) as usize).and_then(Option::as_ref).is_some_and(|e| {
+        let [a, b, c] = tris[t].map(|v| f.mesh.positions[v as usize]);
+        e.nearest(mul(add(add(a, b), c), 1. / 3.), ASIDE * k).is_none()
+    })).collect();
     // What of `shown` is but spots goes over to what came through.
     let spots = |came: &mut [f32], shown: &mut [f32]| {
         let mut had = vec![false; n];

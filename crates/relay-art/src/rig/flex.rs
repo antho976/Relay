@@ -182,8 +182,11 @@ struct Layer {
     with: Vec<With>,
     seams: Vec<(u32, u32, f32)>,
     /// Of one that swings, the points of what is under it and may give way to it, those round each, the faces of them, and how far each may: not at all in a boot.
-    gives: (Vec<u32>, Vec<Vec<u32>>, Vec<[u32; 3]>, Vec<f32>),
+    gives: Gives,
 }
+type Gives = (Vec<u32>, Vec<Vec<u32>>, Vec<[u32; 3]>, Vec<f32>);
+/// Where points go, and at which picture of a clip.
+type Then = (usize, Vec<(u32, V3)>);
 
 /// A point of a garment's other side: the face of the outer one it goes along with, where on it, and how far off it lies
 /// along that one's own way out (nothing for a button, which goes whole).
@@ -577,7 +580,7 @@ fn give(layers: &[Layer], tris: &[[u32; 3]], at: &[V3], k: f32) -> Vec<(u32, V3)
             if need.iter().all(|d| len(*d) < 5e-4 * k) { break }
             // Those round it go some of the way with it, and none less than it has to.
             let mut by = need.clone();
-            for _ in 0..if turn == 0 { EVENED } else { 1 } {
+            for _ in 0..if turn == 0 { EVENED } else { 3 } {
                 by = (0..by.len()).into_par_iter().with_min_len(512).map(|i| {
                     let mean = mul(round[i].iter().fold(by[i], |s, n| add(s, by[*n as usize])), 1. / (round[i].len() + 1) as f32);
                     let (m, s) = (len(need[i]), dot(mean, unit(need[i])));
@@ -799,7 +802,7 @@ pub fn flexed(f: &Figure) -> (Vec<Morph>, Vec<Vec<Vec<f32>>>) {
         let sum_of = |a: &mut Vec<(u32, V3)>, more: Vec<(u32, V3)>| { let mut m: HashMap<u32, V3> = a.iter().copied().collect(); for (v, d) in more { let e = m.entry(v).or_insert([0.; 3]); *e = add(*e, d) } *a = m.into_iter().collect(); a.sort_unstable_by_key(|x| x.0) };
         let more: Vec<Vec<(u32, V3)>> = moments.par_iter().zip(&new).map(|((c, i), m)| gives(*c, *i, &[(m, 1.)])).collect();
         new.iter_mut().zip(more).for_each(|(m, g)| sum_of(m, g));
-        let between: Vec<Option<(usize, Vec<(u32, V3)>)>> = (1..moments.len()).into_par_iter().map(|n| {
+        let between: Vec<Option<Then>> = (1..moments.len()).into_par_iter().map(|n| {
             let ((c, a), (o, z)) = (moments[n - 1], moments[n]);
             if c != o || z < a + 2 { return None }
             let i = (a + z) / 2;

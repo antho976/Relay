@@ -563,6 +563,8 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
     let skin_under = relay_mesh::bvh::Bvh::new(bare);
     type Sheets = Vec<(usize, super::press::Layer)>;
     // A belt draws in the garment it is of, before that is laid within what is over it.
+    // So far under a waistband what is tucked in is kept, for a back that bends.
+    const TAIL: f32 = 0.11;
     // A dress with a skirt to it is one gathered at its waist, by a tape within.
     const TAPE: f32 = 0.018;
     let gown = |k: usize| crate::cloth::kind(&r.parts[k].part.shape).is_some_and(|n| n == "dress") && matches!(falls(k).map(|f| &f.cut), Some(Cut::Wear(w)) if w.skirt.is_some_and(|s| s >= 0.3) && w.open.is_none() && w.fit.is_none_or(|f| f.straight < 1.));
@@ -573,7 +575,7 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
         let (Some(spine), Some(neck), Some(foot)) = (at("spine_01"), at("neck_01"), at("foot_l")) else { return false };
         // Where the belt itself goes (cloth::trim).
         let size = ((neck[2] - foot[2]) / 1.4).clamp(0.2, 4.);
-        super::cinch::drawn(l, &skin_under, [spine[0], spine[1], spine[2] + 0.03 * size], w, size, 0.0025 * under as f32, gown)
+        super::cinch::drawn(l, &skin_under, [spine[0], spine[1], spine[2] + 0.03 * size], w, size, 0.0038 * under as f32, gown)
     };
     let belted: Vec<usize>;
     let mut only: Option<(usize, Arc<Vec<V3>>)> = None;
@@ -964,6 +966,17 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
             gone.extend(hidden(&m, &|t| part[t] != k && (matches!(holders[part[t] as usize], Holder::Body | Holder::Whole | Holder::Grown) || worn[part[t] as usize].is_some())));
             if !gone.contains(&true) { return Err(fault(&w.part.span, "hide= leaves out what is inside a closed solid, and nothing is inside this one")) }
             gone.into_iter().enumerate().filter(|x| x.1).for_each(|(t, _)| covered[t] = true);
+        }
+        // The tail of a shirt in trousers: nobody sees it, and between two legs it is what comes through them.
+        for (n, (i, l)) in layers.iter().enumerate() {
+            let low = |k: usize| crate::cloth::kind(&r.parts[k].part.shape).is_some_and(|n| n == "trousers" || n == "shorts");
+            let ends = |l: &super::press::Layer| l.at.iter().fold((f32::MAX, f32::MIN), |(a, b), p| (a.min(p[2]), b.max(p[2])));
+            let Some((_, o)) = layers[n + 1..].iter().find(|(j, o)| !low(*i) && low(*j) && r.parts[*j].hide && ends(o).0 < ends(l).0) else { continue };
+            let limb: Vec<bool> = f.joints.iter().map(|j| { let n = super::moved::plain(&j.name); ["pelvis", "spine", "thigh", "calf"].iter().any(|b| n.starts_with(b)) }).collect();
+            let to = ends(o).1 - TAIL * super::poke::size(&f);
+            let at = f.mesh.faces();
+            (0..m.faces()).filter(|t| part[*t] as usize >= first && falls(part[*t] as usize - first).is_some() && falls(part[*t] as usize - first) == falls(*i))
+                .filter(|t| m.face_verts(*t).iter().all(|v| m.positions[*v as usize][2] < to && limb[skin[*v as usize][0].0 as usize])).for_each(|t| covered[at + t] = true);
         }
         // Then shoes and gloves: trousers go into a boot or lie over a shoe, and what is in one is not seen.
         let mut m = m;
