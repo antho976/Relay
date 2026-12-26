@@ -319,8 +319,10 @@ float there = any(ResolvedView.AtmosphereLightIlluminanceOnGroundPostTransmittan
 sun.x *= turned; float3 to = sun * sun;
 float round_ = S.g * 0.45 + (S.r + S.b) * 0.18 + T.r * 0.14 + S.a * 0.05, straight = to.x * (sun.x > 0 ? S.r : S.b) + to.y * (sun.y > 0 ? S.g : S.r * 0.3) + to.z * (sun.z > 0 ? S.a : T.r);
 // Soot, and hardly greyer as it thins out: what burns fuel in the open smokes black.
-float3 soot = lerp(float3(0.030, 0.026, 0.024), float3(0.085, 0.080, 0.077), X.S(0.2, 0.8, More.x));
-return float4(saturate(soot * 1.7 * lerp(round_, straight * 1.15 + round_ * 0.2, there * 0.8)), max(1 - pow(saturate(1 - T.a), lerp(3, 1.2, saturate(More.x * 2.5))), glows) * X.S(0, 1, (Behind - Ahead + More.w * T.a) / More.z));"""
+float3 soot = lerp(float3(0.030, 0.026, 0.024), float3(0.055, 0.051, 0.049), X.S(0.2, 0.8, More.x));
+// It outgrows its picture: it is torn away before that ends, and what climbs on is the pall.
+float2 rim = min(UV, 1 - UV); float within = X.S(0.02, 0.17, min(rim.x, min(UV.y, rim.y + 0.12)) + 0.10 * X.Of(Texture2DSample(Flow, FlowSampler, UV * 0.55 + Luck * 5).b));
+return float4(saturate(soot * 1.7 * lerp(round_, straight * 1.15 + round_ * 0.2, there * 0.8)), max(1 - pow(saturate(1 - T.a), lerp(3, 1.2, saturate(More.x * 2.5))), glows) * within * X.S(0, 1, (Behind - Ahead + More.w * T.a) / More.z));"""
 FX_BLAST_FIRE = FX_BOOM + "return fire * X.S(0, 1, (Behind - Ahead + More.w * T.a) / More.z);"
 # Smoke or dust that something draws behind it or throws up: a soft card, torn at its edge, that the game lights. More: how
 # old it is.

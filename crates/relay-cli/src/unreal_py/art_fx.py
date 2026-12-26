@@ -795,11 +795,12 @@ class Effect(object):
             # And the pall that stands over it when the fire is out: black, dense, let go from the burning place for a second and more, and still climbing long after.
             pall = self.emitter("Pall").at_once(34)
             pall.born(FX_LUCK, ("Particles.Arm", "float", "fmod(float(Particles.UniqueID), 34.0)"), ("Particles.Other", "float", "rand(1.0)"), ("Particles.Way", "three", FX_ANY))
-            pall.born(("Particles.Late", "float", "(0.28 + 2.6 * Particles.Arm / 34.0) * %g" % second), ("Particles.Lifetime", "float", "(5.2 + 2.6 * Particles.Arm / 34.0 + 1.6 * Particles.Other) * %g" % second))
+            pall.born(("Particles.Late", "float", "(0.28 + 5.6 * pow(Particles.Arm / 34.0, 1.35)) * %g" % second))
+            pall.born(("Particles.Lifetime", "float", "Particles.Late + (4.4 + 1.8 * Particles.Other - 1.2 * Particles.Arm / 34.0) * %g" % second), ("Particles.Less", "float", "1 - 0.62 * Particles.Arm / 34.0"))
             pall.frame(("Particles.Then", "float", "max(Particles.Age - Particles.Late, 0) / %g" % second), ("Particles.Old", "float", "saturate((Particles.Age - Particles.Late) / (Particles.Lifetime - Particles.Late))"))
             pall.frame(("Particles.Climbs", "float", "0.16 + (0.78 - 0.25 * Particles.Arm / 34.0) * (1 - exp(-0.75 * Particles.Then)) + 0.15 * Particles.Then"))
-            pall.frame(("Particles.Position", "place", "%s + (float3(Particles.Way.xy, 0) * (0.16 + 0.17 * Particles.Climbs) + float3(sin(Particles.Climbs * 2.3 + 1) * 0.10, cos(Particles.Climbs * 1.9) * 0.08, Particles.Climbs)) * %s + User.Wind * Particles.Then * %g" % (ground, size, second)),
-                       ("Particles.SpriteSize", "two", "float2(1, 1) * %s * (0.30 + 0.34 * Particles.Other + 0.17 * Particles.Then) * (0.75 + 0.35 * Particles.Climbs)" % size), ("Particles.SpriteRotation", "float", "Particles.Luck * 360 + (Particles.Other - 0.5) * 16 * Particles.Then"),
+            pall.frame(("Particles.Position", "place", "%s + (float3(Particles.Way.xy, 0) * (0.10 + 0.24 * Particles.Climbs) * Particles.Less + float3(sin(Particles.Climbs * 2.3 + 1) * 0.10, cos(Particles.Climbs * 1.9) * 0.08, Particles.Climbs)) * %s + User.Wind * Particles.Then * %g" % (ground, size, second)),
+                       ("Particles.SpriteSize", "two", "float2(1, 1) * %s * (0.24 + 0.30 * Particles.Other + 0.20 * Particles.Then) * (0.60 + 0.45 * Particles.Climbs) * Particles.Less" % size), ("Particles.SpriteRotation", "float", "Particles.Luck * 360 + (Particles.Other - 0.5) * 16 * Particles.Then"),
                        ("Particles.Color", "color", "float4(float3(0.082, 0.076, 0.072) * lerp(0.6, 1.5, Particles.Other), %g * %s * %s)" % (min(1.15 * f["smoke"], 1), fx_soft(0, 0.35, "Particles.Then"), fx_soft(1, 0.55, "Particles.Old"))), FX_COLORS[1], fx_edge(), fx_more("0.5 * Particles.Old", 0, 0, 0))
             pall.draw("Sprite", Material=self.looks["Puff"], FacingMode="FaceCameraPosition", Alignment="Unaligned", SortMode="ViewDistance")
         flash = self.emitter("Flash").at_once(1).born(FX_LUCK, ("Particles.Lifetime", "float", "%g" % min(0.09 * second, 0.12)))
