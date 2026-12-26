@@ -413,7 +413,8 @@ fn blaze(a: &FxAsk, kept: Option<&Path>) -> [Map; 2] {
             a.c = std::array::from_fn(|k| a.c[k] * t + b.c[k] * (1. - t));
         });
     });
-    let sheet = |px: usize, each: &(dyn Fn(&[Seen], usize, usize) -> [u8; 4] + Sync)| -> Vec<u8> {
+    type Four<'a> = &'a (dyn Fn(&[Seen], usize, usize) -> [u8; 4] + Sync);
+    let sheet = |px: usize, each: Four| -> Vec<u8> {
         (0..(side * px).pow(2)).into_par_iter().with_min_len(4096).flat_map_iter(|i| {
             let (x, y) = (i % (side * px), i / (side * px));
             each(&frames[y / px * side + x / px], x % px, y % px)
@@ -461,7 +462,7 @@ fn beats(way: &[u8]) -> Vec<[f32; 3]> {
     let (side, px) = (BLAZE.0, BLAZE.2);
     let n = side * side;
     let mut much = vec![0f32; n];
-    for (i, p) in data.chunks_exact(4).enumerate() {
+    for (i, p) in data.as_chunks::<4>().0.iter().enumerate() {
         let (x, y) = (i % (side * px) / px, i / (side * px) / px);
         much[y * side + x] += (p[2] as f32 / 255.).powi(2);
     }
