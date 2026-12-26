@@ -120,6 +120,15 @@ pub fn throat(bone: impl Fn(&str) -> Option<V>) -> Option<(V, V)> {
     Some((neck, head.unwrap_or(add(neck, [0., 0., broad * 0.3]))))
 }
 
+/// How low the hem of what hangs as a skirt does is meant to be; none for anything else.
+pub fn hem_of(w: &Wear, body: Option<&Figure>) -> Option<f64> {
+    let flare = w.skirt.filter(|_| !matches!(w.kind.as_str(), "apron" | "shawl"))?;
+    KINDS.iter().find(|k| k.name == w.kind && !k.over)?;
+    let p = plan(w, body).ok()?;
+    let (top, hem) = (p.skirt.as_ref()?.0, p.cuts.iter().find(|c| c.name == "hem")?.at[2]);
+    Some(top - (top - hem) * (1. + flare * flare).sqrt())
+}
+
 /// How far a point is from an arm or a leg, as a share of how long that is.
 fn from_limb(l: &[V; 3], p: V) -> f64 {
     let off = |a: V, b: V| { let d = sub(b, a); len(sub(p, add(a, mul(d, (dot(sub(p, a), d) / dot(d, d).max(1e-12)).clamp(0., 1.))))) };
@@ -730,22 +739,28 @@ fn outer(lo: V, hi: V, step: f64, cut: bool, shut: &dyn Fn(V, V) -> bool, far: &
 /// across what is narrower than twice `over`: the pocket behind a plate's edge, which cloth does not go down.
 ///
 /// `within`: only what is in that box, of a body that goes on past its sides.
-pub fn wrapped(m: &Mesh, over: f64, within: Option<[V; 2]>) -> Result<Mesh, String> {
+pub fn wrapped(m: &Mesh, over: f64, within: Option<[V; 2]>) -> Result<Mesh, String> { round_all(m, over, within, None) }
+
+/// The same with room between the legs for the seam of what has two.
+pub fn parted(m: &Mesh, legs: Option<super::fit::Between>) -> Result<Mesh, String> { round_all(m, 0., None, legs) }
+
+fn round_all(m: &Mesh, over: f64, within: Option<[V; 2]>, legs: Option<super::fit::Between>) -> Result<Mesh, String> {
     // The same body for each length a coat is tried at.
-    let Some(d) = crate::tex::shelf::disk() else { return wrapped_anew(m, over, within) };
+    let Some(d) = crate::tex::shelf::disk() else { return wrapped_anew(m, over, within, legs) };
     let mut h = blake3::Hasher::new();
     h.update(crate::cache::ENGINE_VERSION.as_bytes()).update(&over.to_le_bytes()).update(&[within.is_some() as u8]).update(&(m.positions.len() as u64).to_le_bytes());
     within.iter().flatten().flatten().for_each(|x| { h.update(&x.to_le_bytes()); });
+    legs.iter().for_each(|l| { h.update(b"parted").update(&l.x.to_le_bytes()).update(&l.top.to_le_bytes()); });
     crate::cache::put(&mut h, crate::cache::floats(&m.positions).chain(m.tris().flatten()));
     let key = *h.finalize().as_bytes();
     if let Some((at, tris)) = crate::shelf::thing::<(Vec<[f32; 3]>, Vec<[u32; 3]>)>(&d, "wrapped", &key) { return Ok(Mesh::from_triangles(at, &tris)) }
     let from = std::time::Instant::now();
-    let w = wrapped_anew(m, over, within)?;
+    let w = wrapped_anew(m, over, within, legs)?;
     if crate::shelf::long(from) { let w = w.clone(); crate::shelf::later(move || crate::shelf::put_thing(&d, "wrapped", &key, &(w.positions.to_vec(), w.tris().collect::<Vec<_>>()))) }
     Ok(w)
 }
 
-fn wrapped_anew(m: &Mesh, over: f64, within: Option<[V; 2]>) -> Result<Mesh, String> {
+fn wrapped_anew(m: &Mesh, over: f64, within: Option<[V; 2]>, legs: Option<super::fit::Between>) -> Result<Mesh, String> {
     const CELL: f64 = 0.008;
     let wall = Wall::new(m);
     let (lo, hi) = wall.bounds();
@@ -761,9 +776,16 @@ fn wrapped_anew(m: &Mesh, over: f64, within: Option<[V; 2]>) -> Result<Mesh, Str
             if b[k] < to[k] { (to[k], cut) = (b[k], true) }
         }
     }
-    let (at, quads) = outer(from, to, cell, cut, &|_, _| false, &|_, p| wall.look(p, far as f32).map_or(far, |l| l.0.abs()) - off, &|_, d| d)?;
+    let (at, quads) = outer(from, to, cell, cut, &|_, _| false, &|_, p| {
+        let d = wall.look(p, far as f32);
+        // Beside what is taken off between two legs it is flesh all through, or that would open into the hollow of them.
+        match legs.map(|l| l.slot(p)) {
+            Some(s) if s > -far => d.map_or(far, |l| l.0).max(s + off) - off,
+            _ => d.map_or(far, |l| l.0.abs()) - off,
+        }
+    }, &|_, d| d)?;
     // Back to the skin, but not onto it: a thin plate keeps two sides a cloth can tell apart.
-    let at = at.into_par_iter().map(|p| wall.look(p, far as f32 * 2.).map_or(p, |(_, q, _)| add(q, mul(unit(sub(p, q)), 0.0025)))).map(narrow).collect::<Vec<_>>();
+    let at = at.into_par_iter().map(|p| if legs.is_some_and(|l| l.slot(p) > -cell * 0.6) { p } else { wall.look(p, far as f32 * 2.).map_or(p, |(_, q, _)| add(q, mul(unit(sub(p, q)), 0.0025))) }).map(narrow).collect::<Vec<_>>();
     Ok(Mesh::from_faces(at, &quads.iter().map(|q| q.as_slice()).collect::<Vec<_>>()).triangulate())
 }
 

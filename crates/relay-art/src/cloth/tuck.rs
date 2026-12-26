@@ -47,9 +47,13 @@ pub fn loosened(f: &Fall, files: &Files, at: &[[f32; 3]], under: &[bool]) -> Res
         // Creases it was crushed into go first: a fold comes from the cloth there is, not from how it was pressed.
         fair(&mut b.at, &few, &b.held, 4, None);
         out_of(&mut b, &walls, f.floor, f.gap, f.least);
+        freed(&mut b, &r);
         let fell = fall(&mut b, &r)?;
-        fair(&mut b.at, &few, &b.held, FAIR, None);
+        let mut own = apart::Apart::new(b.at.len(), &b.tris, &b.seams, r.apart, b.step);
+        fair(&mut b.at, &few, &b.held, FAIR, Some(&mut own));
+        let was = b.at.clone();
         out_of(&mut b, &walls, f.floor, f.gap - 0.0005, f.least - 0.0003);
+        gone(&mut b.at, was, Some(&mut own), 40);
         let mut o = p.clone();
         o.at = at.iter().map(|q| wide(*q)).collect();
         from.iter().zip(&b.at).for_each(|(v, q)| o.at[*v] = *q);

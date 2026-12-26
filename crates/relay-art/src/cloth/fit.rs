@@ -5,6 +5,7 @@
 
 use super::solve::*;
 use super::wear::hull;
+use relay_mesh::Mesh;
 use serde::Serialize;
 
 /// What one word stands for, in metres on a person of 1.75.
@@ -167,7 +168,10 @@ impl Between {
 
     fn open(&self, p: V, d: f64, ease: f64, step: f64) -> f64 { d.max(self.within(p, ease * 0.6, step * 0.4)) }
 
-    /// A body its legs moved apart by a little, for cloth to go between.
+    /// How far a place is within what is taken off a body between its legs: thighs that press on each other have one skin round both.
+    pub fn slot(&self, p: V) -> f64 { self.within(p, 0., FREE) }
+
+    /// What lies on a body moved off the middle between its legs by a little, for cloth to go between.
     pub fn clear(&self, at: &mut [[f32; 3]]) {
         for p in at { let k = self.within(wide(*p), 0., FREE); if k > 0. { p[0] += (k * (p[0] as f64 - self.x).signum()) as f32 } }
     }
@@ -176,6 +180,28 @@ impl Between {
     pub fn across(&self, t: [[f32; 3]; 3]) -> bool {
         let side = t.map(|p| p[0] as f64 > self.x);
         (side[0] != side[1] || side[1] != side[2]) && t.iter().all(|p| (p[2] as f64) < self.top - 0.004)
+    }
+
+    /// Such a tail slit up to the body, as wide as the two legs of what goes over it take there with their seam: `worn` tells the
+    /// faces of it from the body's own.
+    pub fn slit(&self, m: &Mesh, worn: &[u32]) -> Mesh {
+        const WIDE: f64 = FREE * 1.6;
+        let mut at = m.positions.to_vec();
+        let mut tris = Vec::with_capacity(m.faces());
+        let mut left: Vec<[u32; 3]> = Vec::new();
+        for (t, v) in m.tris().enumerate() { if worn.get(t).is_some_and(|w| *w > 0) { left.push(v) } else { tris.push(v) } }
+        while let Some(v) = left.pop() {
+            let p = v.map(|v| wide(at[v as usize]));
+            let (lo, hi) = (0..3).fold(([f64::MAX; 3], [f64::MIN; 3]), |(l, h), i| (std::array::from_fn(|k| l[k].min(p[i][k])), std::array::from_fn(|k| h[k].max(p[i][k]))));
+            if lo[0] - self.x >= WIDE || hi[0] - self.x <= -WIDE || lo[2] >= self.top - 0.004 { tris.push(v); continue }
+            let k = (0..3).max_by(|a, b| len(sub(p[(a + 1) % 3], p[*a])).total_cmp(&len(sub(p[(b + 1) % 3], p[*b])))).unwrap_or(0);
+            if len(sub(p[(k + 1) % 3], p[k])) < 0.006 { continue }
+            // Cut in two until it is small enough to tell.
+            let mid = at.len() as u32;
+            at.push(narrow(mul(add(p[k], p[(k + 1) % 3]), 0.5)));
+            left.extend([[v[k], mid, v[(k + 2) % 3]], [mid, v[(k + 1) % 3], v[(k + 2) % 3]]]);
+        }
+        Mesh::from_triangles(at, &tris)
     }
 
     /// Kept on the side it is on.

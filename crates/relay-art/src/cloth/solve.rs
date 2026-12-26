@@ -361,7 +361,10 @@ fn grouped<T>(of: Vec<T>, n: usize, points: impl Fn(&T) -> &[u32]) -> Vec<T> {
 const ROOM: &str = "Lay it with more room (wider, higher, fewer folds), and leave step= to the tool";
 
 /// Lets the cloth fall and settle. An error says when and where it came apart.
-pub fn fall(b: &mut Body, r: &Rules) -> Result<Fell, String> {
+pub fn fall(b: &mut Body, r: &Rules) -> Result<Fell, String> { tracked(b, r, 0, &mut Vec::new()) }
+
+/// The same, and where it was on the way: `every` so many thirtieths of a second.
+pub fn tracked(b: &mut Body, r: &Rules, every: usize, way: &mut Vec<Vec<V>>) -> Result<Fell, String> {
     let n = b.at.len();
     let dt = 1. / r.rate;
     // One after another along the cloth, lengths that are all too long would push the whole of it
@@ -375,10 +378,7 @@ pub fn fall(b: &mut Body, r: &Rules) -> Result<Fell, String> {
     let mut was = x.clone();
     let mut near: Vec<Near> = vec![Near::NEW; n * r.walls.len()];
     let mut mid: Vec<Near> = vec![Near::NEW; b.ties.len() * r.walls.len() * 3];
-    // How far each point has gone since the start, step by step, and the furthest of each triangle's in each step.
-    let (mut went, mut swept, mut last, mut touch) = (vec![0f32; n], vec![0f32; b.tris.len()], x.clone(), Vec::<u32>::new());
-    let mut by = vec![0f32; n];
-    let mut close = (r.apart > 0.).then(|| Close::new(n, &b.tris, r.apart, b.step));
+    let mut own = (r.apart > 0.).then(|| super::apart::Apart::new(n, &b.tris, &b.seams, r.apart, b.step));
     // Never further in a step than half its distance to what it lies on: nothing is jumped through.
     let fastest = 0.45 * r.gap.min(if r.apart > 0. { r.apart } else { r.gap }) / dt;
     let per = (r.rate / 30.).ceil() as usize;
@@ -512,69 +512,9 @@ pub fn fall(b: &mut Body, r: &Rules) -> Result<Fell, String> {
             }
         }
         // ---- the cloth on itself
-        if let Some(close) = &mut close {
-            close.keep_up(&x, &b.tris);
-            for (i, by) in by.iter_mut().enumerate() { *by = len(sub(x[i], last[i])) as f32 * 1.000_001; went[i] += *by }
-            for (t, s) in b.tris.iter().zip(&mut swept) { *s += by[t[0] as usize].max(by[t[1] as usize]).max(by[t[2] as usize]) }
-            last.clone_from(&x);
-            // Which of them touch, all at once; then those are pushed apart one after another, always in
-            // one order, so it comes out the same on any number of threads.
-            let met = |p: &Pair, x: &[V]| {
-                let i = p.v as usize;
-                let f = b.tris[p.t as usize].map(|v| v as usize);
-                let [a, q, c] = f.map(|v| x[v]);
-                let g = weights(x[i], a, q, c);
-                let d = sub(x[i], add(add(mul(a, g[0]), mul(q, g[1])), mul(c, g[2])));
-                let up = cross(sub(q, a), sub(c, a));
-                (i, f, [a, q, c], g, d, len(d), up, if dot(d, up) < 0. { -1f32 } else { 1. })
-            };
-            const MANY: usize = 4096;
-            touch.clear();
-            touch.par_extend(close.pairs.par_chunks_mut(MANY).enumerate().flat_map_iter(|(from, pairs)| {
-                let mut out = Vec::new();
-                for (k, p) in pairs.iter_mut().enumerate() {
-                    let now = went[p.v as usize] + swept[p.t as usize];
-                    if now < p.safe { continue }
-
-                    let (.., g, _, l, _, side) = met(p, &x);
-                    if !(g[0] > 0. && g[1] > 0. && g[2] > 0.) || p.safe > 0. {
-                        // Past the triangle's edge, the point may go round to its other side; and two that
-                        // could not touch since they were last looked at cannot have gone through each other.
-                        p.side = side;
-                    }
-                    // Until they have gone the way between them; a hair less, for what the sums lose.
-                    let room = if side == p.side { (l - r.apart) as f32 - 2e-5 } else { 0. };
-                    p.safe = if room > 0. { now + room } else { 0. };
-                    if side != p.side || l < r.apart { out.push((from * MANY + k) as u32) }
-                }
-                out
-            }));
-            for p in &touch {
-                let p = &close.pairs[*p as usize];
-                let (i, f, [a, q, c], g, d, l, up, side) = met(p, &x);
-                // What was pushed before it may have taken it past the edge.
-                let through = side != p.side && g[0] > 0. && g[1] > 0. && g[2] > 0.;
-                if !through && l >= r.apart {
-                    continue;
-                }
-                let (way, deep) = if through { (mul(unit(up), p.side as f64), r.apart + l) } else if l > 1e-9 { (mul(d, 1. / l), r.apart - l) } else { (mul(unit(up), p.side as f64), r.apart) };
-                let s = w[i] + g[0] * g[0] * w[f[0]] + g[1] * g[1] * w[f[1]] + g[2] * g[2] * w[f[2]];
-                if s == 0. {
-                    continue;
-                }
-                // Not all at once: layers that press on each other share it out over a few steps.
-                let k = (deep * 0.5).min(r.apart * 0.25) / s;
-                // Rubbing: what slides past is slowed by a share of the push.
-                let slide = sub(sub(x[i], was[i]), add(add(mul(sub(a, was[f[0]]), g[0]), mul(sub(q, was[f[1]]), g[1])), mul(sub(c, was[f[2]]), g[2])));
-                let slide = sub(slide, mul(way, dot(slide, way)));
-                let sl = len(slide);
-                let rub = if sl > 1e-12 { mul(slide, -(0.3 * k * s / sl).min(1.) / s) } else { [0.; 3] };
-                let by = add(mul(way, k), rub);
-                x[i] = add(x[i], mul(by, w[i]));
-                for j in 0..3 {
-                    x[f[j]] = sub(x[f[j]], mul(by, g[j] * w[f[j]]));
-                }
-            }
+        if let Some(own) = &mut own {
+            own.start(&was);
+            own.push(&was, &mut x, &w, 0.3);
         }
         // ---- on what it lies on, last, so nothing pushes it back in
         let k = r.walls.len();
@@ -629,6 +569,8 @@ pub fn fall(b: &mut Body, r: &Rules) -> Result<Fell, String> {
                 }
             }
         }
+        // ---- and no further than until it touches itself
+        if let Some(own) = &mut own { own.stop(&was, &mut x); }
         // ---- how fast that was
         for i in 0..n {
             v[i] = if step < still { [0.; 3] } else { mul(sub(x[i], was[i]), 1. / dt) };
@@ -650,6 +592,7 @@ pub fn fall(b: &mut Body, r: &Rules) -> Result<Fell, String> {
             let over = per as f64 * dt;
             let mut speeds: Vec<f64> = x.iter().zip(&marked).map(|(a, b)| len(sub(*a, *b)) / over).collect();
             marked.clone_from(&x);
+            if every > 0 && (step + 1) % (per * every) == 0 { way.push(x.clone()) }
             if speeds.iter().any(|s| !s.is_finite()) {
                 return Err(format!("the cloth came apart after {t:.2} s: {ROOM}"));
             }
