@@ -117,7 +117,8 @@ impl Apart {
         }
         round.iter_mut().for_each(|r| { r.sort_unstable(); r.dedup() });
         let mut of = (vec![0; n], vec![0; edges.len()]);
-        for t in 0..tris.len() { for k in 0..3 { if points_of[t][k] != NONE { of.0[points_of[t][k] as usize] = t as u32 } if edges_of[t][k] != NONE { of.1[edges_of[t][k] as usize] = t as u32 } } }
+        for t in 0..tris.len() { for k in 0..3 { if points_of[t][k] != NONE { of.0[points_of[t][k] as usize] = t as u32 }
+        if edges_of[t][k] != NONE { of.1[edges_of[t][k] as usize] = t as u32 } } }
         Apart { of, edge_went: vec![0.; edges.len()], face_went: vec![0.; tris.len()], went: vec![0.; n], at: Vec::new(), pairs: Vec::new(), met: Vec::new(), soon: (Vec::new(), 0.), tris: tris.to_vec(), edges, points_of, edges_of, round, one, apart, reach: apart + step * 0.6 }
     }
 
