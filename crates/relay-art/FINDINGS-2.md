@@ -136,7 +136,7 @@ f.human()
 f.done()
 ```
 **Expected:** some way to a centaur, or a word that there is none. **Came out:** refused, as is `human(without=["legs"])`. So I grew one from
-bones, and its arms and neck hung 20 cm off its body (15). A mermaid from `human()` and `f.cap(.., mat="Tail")` has a web between the legs and patches of shorts over the tail,
+bones, and its arms and forelegs hung clear of its body (15). A mermaid from `human()` and `f.cap(.., mat="Tail")` has a web between the legs and patches of shorts over the tail,
 "drawn out to 76 times its length". In the same way there is no riding pose (`go("sit")` refuses a seat 1.2 m high), no figure at another's hand or back, and two people cannot be
 played against each other: my duel is two clips started together and hoped for. Five of my 60 subjects needed this.
 
@@ -217,7 +217,7 @@ f.clip("Walk", loop=True).walk(1.2)
 **Expected:** the crook over the shoulder, the foot at the ground. **Came out:** the crook drags at the ground and the foot is in the air. No finding. My lancer's lance points backwards in the gallop in the same way.
 
 ## 15. What floats is told on one figure and not on another
-My centaur (`recipes/a01`): two arms and a neck grown with `f.cap()` hang 20 cm off the chest, and the head is not there at all. **Expected:** the warning "a piece hangs in the air", which my
+My centaur (`recipes/a01`): both arms and both forelegs, grown with `f.cap()`, hang clear of the body, and the head is not there at all. **Expected:** the warning "a piece hangs in the air", which my
 locomotive did get for its axles. **Came out:** `ok: true`, no finding, exported. The scorpion's tail plates and a cage half a metre above an elephant's back pass in the same silence.
 And when a loose bit of skin is left out, the warning still says "see to it where the file was made" and does not name the part.
 Parts that go through each other are not told either: a rifle's muzzle out of the side of its case, masts through a bottle.
