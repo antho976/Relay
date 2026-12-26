@@ -21,6 +21,9 @@ pub struct Loose<'a> {
     pub body: &'a Body,
     /// How far each point may go from where it would be if it were stiff; 0 for what is held.
     pub free: &'a [f64],
+    /// The point of the wall each hangs over, none for what hangs over nothing: where that goes into a fold of the body, the lap of one
+    /// who sits, the cloth is let go to come out of it.
+    pub over: &'a [Option<u32>],
     /// How fast it is drawn back there, a second; 0 for what hangs by itself.
     pub back: f64,
     /// How it springs back there, a second squared; for hair, which was made as it hangs and has no other weight.
@@ -28,6 +31,8 @@ pub struct Loose<'a> {
     /// How near each point's middle comes to what it lies on.
     pub gap: &'a [f64],
     pub wall: &'a [[u32; 3]],
+    /// What stands round it and does not move, by its triangles' corners: a seat. It gives way to the body, as what sits there does.
+    pub stands: &'a [[[f32; 3]; 3]],
     /// How the air goes by, metres a second.
     pub wind: V,
     pub air: f64,
@@ -94,10 +99,14 @@ pub const REACH: f32 = 0.14;
 const SELF: f64 = 0.007;
 const EACH: f64 = 0.03;
 const LAST: f64 = 0.05;
+/// How near cloth comes to what stands there.
+const SEAT: f64 = 0.004;
 /// How near what is shown is looked at.
 const CLEAR: f32 = 0.05;
 /// A fold of a body is this deep at the most: past it what a way out of the skin meets is another limb.
 const FOLD: f32 = 0.09;
+/// And one part of a body goes this far into another.
+const BURIED: f32 = 0.25;
 /// Fewer points than this are looked at on one thread: to wake another takes longer.
 const ALONE: usize = 1024;
 /// How far past its own gap a point may be from the face it is near and still be pushed by it.
@@ -115,10 +124,18 @@ pub fn sway(l: &Loose, x: &mut [V], v: &mut [V], moments: &[&Moment]) -> Vec<Vec
     let b = l.body;
     let n = x.len();
     let dt = 1. / (l.rate * l.steps as f64);
-    let w: Vec<f64> = (0..n).map(|i| if l.free[i] <= 0. { 0. } else { 1. / b.mass[i] }).collect();
+    // A line of hair, a strap: a few points far apart, that go round a jaw's corner into it between two moments.
+    let line = b.tris.is_empty();
+    // Which of the body's skin is in the body itself at each moment, and how much further each point may go for it.
+    let within: Vec<Vec<bool>> = if l.care && !line { inside(l, moments) } else { Vec::new() };
+    let more: Vec<Vec<f64>> = within.par_iter().zip(moments).map(|(b, m)| let_go(l, b, &m.wall)).collect();
+    let may = |k: usize| -> Vec<f64> { l.free.iter().enumerate().map(|(i, f)| f + more.get(k).map_or(0., |m| m[i])).collect() };
+    let ever: Vec<bool> = (0..n).map(|i| l.free[i] > 0. || more.iter().any(|m| m[i] > 0.)).collect();
+    let mut w: Vec<f64> = (0..n).map(|i| if l.free[i] <= 0. { 0. } else { 1. / b.mass[i] }).collect();
     let tie_a: Vec<f64> = b.ties.iter().map(|t| 1. / (t.k * dt * dt)).collect();
     let bend_a: Vec<f64> = b.bends.iter().map(|t| 1. / (t.k * dt * dt)).collect();
-    let bend_w: Vec<f64> = b.bends.iter().map(|t| (0..4).map(|k| t.w[k] * t.w[k] * w[t.v[k] as usize]).sum()).collect();
+    let bends = |w: &[f64]| -> Vec<f64> { b.bends.iter().map(|t| (0..4).map(|k| t.w[k] * t.w[k] * w[t.v[k] as usize]).sum()).collect() };
+    let mut bend_w = bends(&w);
     // How much each edge is folded as it lies, the way its two triangles face.
     let up = |x: &[V], v: &[u32; 4]| { let p = v.map(|v| x[v as usize]); unit(add(cross(sub(p[1], p[0]), sub(p[2], p[0])), cross(sub(p[0], p[1]), sub(p[3], p[1])))) };
     let bent = |x: &[V], e: &Bend| (0..4).fold([0.; 3], |c, k| add(c, mul(x[e.v[k] as usize], e.w[k])));
@@ -128,27 +145,40 @@ pub fn sway(l: &Loose, x: &mut [V], v: &mut [V], moments: &[&Moment]) -> Vec<Vec
     let mut was = x.to_vec();
     let mut last: Vec<Option<u32>> = vec![None; n];
     let Some(first) = moments.first() else { return out };
-    // A line of hair, a strap: a few points far apart, that go round a jaw's corner into it between two moments.
-    let line = b.tris.is_empty();
     // One tree over the wall, which goes along with it: a moment's end is the next one's start.
     let mut wall = Bvh::new(l.wall.iter().map(|t| t.map(|v| first.wall[v as usize])).collect());
     let round = Round::new(l.wall, first.wall.len());
+    // With all of its skin, to tell which of that is in the body itself as it sits.
+    let mut skin = (l.care && !line).then(|| wall.clone());
+    if let Some(skin) = &skin { bared(&mut wall, skin, l.wall, &within[0]) }
     // Its own layers keep their sides, as it folds between two legs or is blown against itself. Only what is free of it: a sleeve
     // goes where its arm does, through a coat's skirt as the hand in it.
-    let loose: Vec<usize> = (0..n).filter(|i| w[*i] > 0.).collect();
-    let folded: Vec<[u32; 3]> = b.tris.iter().filter(|t| t.iter().all(|v| w[*v as usize] > 0.)).map(|t| t.map(|v| loose.partition_point(|i| *i < v as usize) as u32)).collect();
-    let mut free: Vec<V> = loose.iter().map(|i| x[*i]).collect();
-    let mut own = (!folded.is_empty()).then(|| super::untangle::Kept::new(&free, folded, SELF, EACH));
+    let loose: Vec<usize> = (0..n).filter(|i| ever[*i]).collect();
+    let folded: Vec<[u32; 3]> = b.tris.iter().filter(|t| t.iter().all(|v| ever[*v as usize])).map(|t| t.map(|v| loose.partition_point(|i| *i < v as usize) as u32)).collect();
+    let mut lies: Vec<V> = loose.iter().map(|i| x[*i]).collect();
+    let mut own = (!folded.is_empty()).then(|| super::untangle::Kept::new(&lies, folded, SELF, EACH));
+    // What stands there is looked at by itself: cloth between a seat and who sits on it is near both, and of the two together a point
+    // would be pushed off the one, then the other, and through.
+    let corners: Vec<[u32; 3]> = (0..l.stands.len() as u32).map(|t| [t * 3, t * 3 + 1, t * 3 + 2]).collect();
+    let stands: Vec<[f32; 3]> = l.stands.iter().flatten().copied().collect();
+    let (seat, seat_round) = (Bvh::new(l.stands.to_vec()), Round::new(&corners, stands.len()));
+    let mut pressed: Vec<V> = vec![[0.; 3]; n];
     // What each point is near as a moment starts, which is as the one before it ended.
-    let mut near = look(l, x, &wall, &round, &first.wall, &[]);
+    let mut near = look(l, &may(0), x, &wall, &round, &first.wall, &[]);
     out.push(settled(l, x, &near));
-    for pair in moments.windows(2) {
+    for (k, pair) in moments.windows(2).enumerate() {
         let (from, to) = (pair[0], pair[1]);
+        let free = [may(k), may(k + 1)];
+        if !more.is_empty() {
+            w = (0..n).map(|i| if free[0][i] <= 0. && free[1][i] <= 0. { 0. } else { 1. / b.mass[i] }).collect();
+            bend_w = bends(&w);
+        }
         // What each point is near, for the whole of this moment: it then goes along with that.
         let tree = &wall;
         let mut touches: Vec<Touch> = near.iter().flatten().map(|n| n.0).collect();
         // Half way along each thread the same; not of a line, whose few points are so far apart that what is between them lies in a neck at rest.
         let mut mids: Vec<Touch> = if !l.care || line { Vec::new() } else { b.ties.par_iter().enumerate().with_min_len(ALONE).filter(|(_, t)| w[t.v[0] as usize] + w[t.v[1] as usize] > 0.).filter_map(|(i, t)| touch(tree, &round, &from.wall, i as u32, mul(add(x[t.v[0] as usize], x[t.v[1] as usize]), 0.5), REACH / 2., near[t.v[0] as usize].map(|n| n.0.t)).map(|n| n.0)).collect() };
+        let mut seats: Vec<Touch> = if l.stands.is_empty() { Vec::new() } else { x.par_iter().enumerate().with_min_len(ALONE).filter(|(i, _)| w[*i] > 0.).filter_map(|(i, p)| touch(&seat, &seat_round, &stands, i as u32, *p, CLEAR, None)).map(|n| n.0).collect() };
         if l.care {
             // The side each point was last on: a limb that went past it is behind it, not in front.
             touches.iter_mut().for_each(|h| {
@@ -158,7 +188,7 @@ pub fn sway(l: &Loose, x: &mut [V], v: &mut [V], moments: &[&Moment]) -> Vec<Vec
                 let now = side(h.t);
                 match last[i] {
                     // Beside a face, off its corner, a lock is under its plane and yet outside.
-                    Some(t) if now.1 < -0.006 && !(line && h.way.is_some()) => {
+                    Some(t) if now.1 < -0.006 && !(line && h.way.is_some()) && tree.triangles()[t as usize][0][0].is_finite() => {
                         let was = side(t);
                         if was.2 < LAST {
                             if let Some(again) = share(tree, i as u32, t, was.0) { *h = again }
@@ -227,13 +257,14 @@ pub fn sway(l: &Loose, x: &mut [V], v: &mut [V], moments: &[&Moment]) -> Vec<Vec
                 let stiff = mix(from.stiff[i], to.stiff[i]);
                 let d = mul(sub(x[i], stiff), 1. - back);
                 let far = len(d);
-                x[i] = add(stiff, if far > l.free[i] { mul(d, l.free[i] / far) } else { d });
+                let most = free[0][i] + (free[1][i] - free[0][i]) * at;
+                x[i] = add(stiff, if far > most { mul(d, most / far) } else { d });
             }
             if let Some(own) = own.as_mut().filter(|_| s % 2 == 0) {
-                free.iter_mut().zip(&loose).for_each(|(p, i)| *p = x[*i]);
-                if own.hold(&mut free) {
+                lies.iter_mut().zip(&loose).for_each(|(p, i)| *p = x[*i]);
+                if own.hold(&mut lies) {
                     // Put there, not thrown there.
-                    for (p, i) in free.iter().zip(&loose) {
+                    for (p, i) in lies.iter().zip(&loose) {
                         let d = sub(*p, x[*i]);
                         let far = len(d);
                         x[*i] = *p;
@@ -247,6 +278,22 @@ pub fn sway(l: &Loose, x: &mut [V], v: &mut [V], moments: &[&Moment]) -> Vec<Vec
                 let part = |of: &dyn Fn(usize) -> V| (0..3).fold([0.; 3], |s, k| add(s, mul(of(k), h.by[k])));
                 face(h, [part(&|k| wide(a[k])), part(&|k| mix(a[k], b[k]))])
             };
+            // Off what stands there first: what lies on a body is never pushed into it by a seat.
+            if !seats.is_empty() { pressed.fill([0.; 3]) }
+            for h in &mut seats {
+                let (i, [a, b, c]) = (h.v as usize, l.stands[h.t as usize].map(wide));
+                let up = *h.up.get_or_insert_with(|| [seat_round.up(&stands, h.t); 2]);
+                let n = face(h, [(0..3).fold([0.; 3], |s, k| add(s, mul(wide(up[0][k]), h.by[k]))); 2]);
+                let d = sub(x[i], add(add(mul(a, h.by[0]), mul(b, h.by[1])), mul(c, h.by[2])));
+                let deep = SEAT - dot(d, n);
+                if deep <= 0. || len(d) > CLEAR as f64 { continue }
+                pressed[i] = n;
+                x[i] = add(x[i], mul(n, deep));
+                let slide = sub(x[i], was[i]);
+                let slide = sub(slide, mul(n, dot(slide, n)));
+                let far = len(slide);
+                if far > 1e-12 { x[i] = sub(x[i], mul(slide, (0.6 * deep / far).min(1.))) }
+            }
             for h in &mut mids {
                 let ([p, q], t, by) = (b.ties[h.v as usize].v.map(|v| v as usize), l.wall[h.t as usize], h.by);
                 let part = |of: &dyn Fn(usize) -> V| (0..3).fold([0.; 3], |s, k| add(s, mul(of(t[k] as usize), by[k])));
@@ -287,9 +334,9 @@ pub fn sway(l: &Loose, x: &mut [V], v: &mut [V], moments: &[&Moment]) -> Vec<Vec
                     let d = sub(sub(x[i], was[i]), went);
                     let slide = sub(d, mul(n, dot(d, n)));
                     let far = len(slide);
-                    if far > 1e-12 {
-                        x[i] = sub(x[i], mul(slide, (0.35 * deep / far).min(1.)));
-                    }
+                    // What is pressed between it and a seat is held fast.
+                    let rub = if dot(pressed[i], n) < -0.3 { 1. } else { (0.35 * deep / far).min(1.) };
+                    if far > 1e-12 { x[i] = sub(x[i], mul(slide, rub)) }
                 }
             }
             if let Some(z) = l.floor {
@@ -318,11 +365,14 @@ pub fn sway(l: &Loose, x: &mut [V], v: &mut [V], moments: &[&Moment]) -> Vec<Vec
         }
         // What went through itself all the same, pinched between two legs, is taken apart again.
         if let Some(own) = own.as_mut() {
-            free.iter_mut().zip(&loose).for_each(|(p, i)| *p = x[*i]);
-            if own.part(&mut free, 1) { free.iter().zip(&loose).for_each(|(p, i)| x[*i] = *p) }
+            lies.iter_mut().zip(&loose).for_each(|(p, i)| *p = x[*i]);
+            if own.part(&mut lies, 1) { lies.iter().zip(&loose).for_each(|(p, i)| x[*i] = *p) }
         }
-        wall.moved(|t| l.wall[t].map(|v| to.wall[v as usize]));
-        near = look(l, x, &wall, &round, &to.wall, &near);
+        match &mut skin {
+            Some(skin) => { skin.moved(|t| l.wall[t].map(|v| to.wall[v as usize])); bared(&mut wall, skin, l.wall, &within[k + 1]) }
+            None => wall.moved(|t| l.wall[t].map(|v| to.wall[v as usize])),
+        }
+        near = look(l, &free[1], x, &wall, &round, &to.wall, &near);
         out.push(settled(l, x, &near));
     }
     out
@@ -370,6 +420,55 @@ fn out_of_fold(tree: &Bvh, q: [f32; 3], t: u32) -> Option<([f32; 3], u32)> {
     (dot(way(hit.tri), n) > 0.1).then(|| (narrow(add(wide(q), mul(n, 0.0005 + hit.t as f64))), hit.tri))
 }
 
+/// Which points of a body are inside of it: where a thigh comes up into a belly both have skin in the other. Out from
+/// such a place the first there is to meet looks the same way.
+fn buried(tree: &Bvh, round: &Round, at: &[[f32; 3]]) -> Vec<bool> {
+    (0..at.len()).into_par_iter().with_min_len(256).map(|v| {
+        let own = &round.of[round.from[v] as usize..round.from[v + 1] as usize];
+        if own.is_empty() { return false }
+        let way = |t: u32| { let [a, b, c] = tree.triangles()[t as usize].map(wide); cross(sub(b, a), sub(c, a)) };
+        let n = unit(own.iter().fold([0.; 3], |s, t| add(s, way(*t))));
+        tree.ray(narrow(add(wide(at[v]), mul(n, 0.001))), narrow(n), BURIED).is_some_and(|h| dot(way(h.tri), n) > 0.)
+    }).collect()
+}
+
+/// The same at each moment.
+fn inside(l: &Loose, moments: &[&Moment]) -> Vec<Vec<bool>> {
+    let Some(first) = moments.first() else { return Vec::new() };
+    let corners = |m: &Moment, t: usize| l.wall[t].map(|v| m.wall[v as usize]);
+    let (tree, round) = (Bvh::new((0..l.wall.len()).map(|t| corners(first, t)).collect()), Round::new(l.wall, first.wall.len()));
+    moments.par_chunks(32).flat_map_iter(|some| { let mut tree = tree.clone(); let round = &round; some.iter().map(move |m| { tree.moved(|t| corners(m, t)); buried(&tree, round, &m.wall) }).collect::<Vec<_>>() }).collect()
+}
+
+/// How much further than usual each point may go at a moment: as far as it is from the skin it hangs over along that to where it
+/// comes out of the fold, and the cloth round it less and less.
+fn let_go(l: &Loose, buried: &[bool], wall: &[[f32; 3]]) -> Vec<f64> {
+    let mut more = vec![0f64; l.free.len()];
+    if !buried.contains(&true) { return more }
+    let mut deep: Vec<f64> = buried.iter().map(|b| if *b { f64::MAX } else { 0. }).collect();
+    let sides: Vec<(usize, usize, f64)> = l.wall.iter().flat_map(|t| (0..3).map(|k| (t[k] as usize, t[(k + 1) % 3] as usize))).filter(|(a, b)| buried[*a] || buried[*b]).map(|(a, b)| (a, b, len(sub(wide(wall[a]), wide(wall[b]))))).collect();
+    // Both ways through them by turns: a few times is enough.
+    let least = |of: &mut [f64], (a, b, d): (usize, usize, f64)| { let (x, y) = (of[a].min(of[b] + d), of[b].min(of[a] + d)); let new = x < of[a] || y < of[b]; (of[a], of[b]) = (x, y); new };
+    for _ in 0..24 {
+        let a = sides.iter().fold(false, |any, s| least(&mut deep, *s) | any);
+        if !(sides.iter().rev().fold(false, |any, s| least(&mut deep, *s) | any) || a) { break }
+    }
+    for (m, o) in more.iter_mut().zip(l.over) { if let Some(d) = o.map(|o| deep[o as usize]).filter(|d| *d > 0. && *d < BURIED as f64 * 2.) { *m = d + 0.01 } }
+    for _ in 0..12 {
+        let mut any = false;
+        for t in &l.body.ties {
+            let ([a, b], d) = (t.v.map(|v| v as usize), t.rest * 2.);
+            if more[a] < more[b] - d { more[a] = more[b] - d; any = true }
+            if more[b] < more[a] - d { more[b] = more[a] - d; any = true }
+        }
+        if !any { break }
+    }
+    more
+}
+
+/// The tree with only what of a wall is not buried in it: cloth never lies on the rest, and one held to it would be led in with it.
+fn bared(tree: &mut Bvh, skin: &Bvh, tris: &[[u32; 3]], buried: &[bool]) { tree.moved(|t| if tris[t].iter().all(|v| buried[*v as usize]) { [[f32::NAN; 3]; 3] } else { skin.triangles()[t] }) }
+
 /// A place on a wall's triangle by its corners' shares.
 fn share(tree: &Bvh, v: u32, t: u32, q: V) -> Option<Touch> {
     let [a, b, c] = tree.triangles()[t as usize].map(wide);
@@ -395,9 +494,9 @@ fn still_out((h, d, way): (Touch, f64, V), was: Option<f64>) -> (Touch, f64, V) 
 }
 
 /// What each point that is free is near. `was`: what it was near a moment ago, which is not far from that.
-fn look(l: &Loose, x: &[V], tree: &Bvh, round: &Round, wall: &[[f32; 3]], was: &[Near]) -> Vec<Near> {
+fn look(l: &Loose, free: &[f64], x: &[V], tree: &Bvh, round: &Round, wall: &[[f32; 3]], was: &[Near]) -> Vec<Near> {
     x.par_iter().enumerate().with_min_len(ALONE).map(|(i, p)| {
-        if l.free[i] <= 0. { return None }
+        if free[i] <= 0. { return None }
         let was = was.get(i).copied().flatten();
         let n = touch(tree, round, wall, i as u32, *p, REACH, was.map(|n| n.0.t))?;
         Some(if l.body.tris.is_empty() { still_out(n, was.map(|n| n.1)) } else { n })

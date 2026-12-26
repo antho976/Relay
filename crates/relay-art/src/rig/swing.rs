@@ -1113,8 +1113,7 @@ fn run(f: &Figure, s: &Sway, c: &Clip, over: &[Over], wind: V3, k: f32, [care, q
         m.wall.extend(o.outside(at));
     };
     // What stands round it in the clip, which does not move.
-    let round: Vec<V3> = if care { c.stage.things.iter().flat_map(|t| t.mesh.positions.iter().map(|p| mul(*p, 1. / k)).collect::<Vec<_>>()).collect() } else { Vec::new() };
-    let under = |m: &mut sway::Moment, frame: f32, from_rest: Option<f32>| { under(m, frame, from_rest); m.wall.extend(&round) };
+    let stands: Vec<[V3; 3]> = if care { c.stage.things.iter().flat_map(|t| t.mesh.tris().map(|v| v.map(|v| mul(t.mesh.positions[v as usize], 1. / k))).collect::<Vec<_>>()).collect() } else { Vec::new() };
     let own: Vec<sway::Moment> = (0..=last).into_par_iter().map(|i| { let mut m = moment(&c.at(i as f32 / rate)); under(&mut m, i as f32 / per as f32, None); m }).collect();
     let still = f.rest();
     // From how it hangs at rest into the first pose, and a while there.
@@ -1145,14 +1144,6 @@ fn run(f: &Figure, s: &Sway, c: &Clip, over: &[Over], wind: V3, k: f32, [care, q
         tris.extend(o.tris.iter().map(|t| t.map(|v| v + base)));
         made.extend(o.outside(o.rest.to_vec()));
     }
-    if care {
-        let mut base = made.len() as u32;
-        for t in &c.stage.things {
-            tris.extend(t.mesh.tris().map(|t| t.map(|v| v + base)));
-            base += t.mesh.vertices() as u32;
-        }
-        made.extend(&round);
-    }
     let tree = relay_mesh::bvh::Bvh::new(tris.iter().map(|t| t.map(|v| made[v as usize])).collect());
     let gap: Vec<f64> = rest.iter().enumerate().map(|(i, p)| {
         let own = match &s.kind { Kind::Sheet { .. } if care => 0.014, Kind::Sheet { .. } => 0.009, Kind::Rope { thick, .. } => thick[i] };
@@ -1170,11 +1161,12 @@ fn run(f: &Figure, s: &Sway, c: &Clip, over: &[Over], wind: V3, k: f32, [care, q
         let least = if care && !rope { 0.012 } else { 0.002 };
         if dot(sub(*p, q), cross(sub(b, a), sub(c, a))) > 0. { d.max(least) as f64 } else if rope { -d as f64 } else if care { least as f64 } else { 0.002 }
     }).collect();
+    let hung: Vec<Option<u32>> = rest.iter().map(|p| tree.nearest(*p, 0.12).filter(|_| care && !rope).and_then(|(_, q, t)| tris[t as usize].into_iter().min_by(|a, b| len(sub(made[*a as usize], q)).total_cmp(&len(sub(made[*b as usize], q)))))).collect();
     // A chain goes through the air for long; a broad thing on a line of bones (a tabard, a banner) is slowed by it as cloth is.
     let air = match &s.kind { Kind::Sheet { .. } => 4., Kind::Rope { thick, .. } => 1.5 + 30. * (thick.iter().sum::<f32>() / thick.len().max(1) as f32 - 0.02).clamp(0., 0.1) as f64 };
     // What is stiffer than its cloth is drawn back to how it was made.
     let (back, spring) = if rope { (0., 40. / amount) } else if amount < 1. { ((1. / amount - 1.) * 10., 0.) } else { (0., 0.) };
-    let loose = sway::Loose { body: &body, free: &free, back, spring, gap: &gap, wall: &tris, wind: [(wind[0] / k) as f64, (wind[1] / k) as f64, 0.], floor: c.stage.floor.filter(|_| care).map(|z| (z / k) as f64), care, blow: k as f64, air, rate: rate as f64, steps: if quick { 8 } else { 5 } };
+    let loose = sway::Loose { body: &body, free: &free, over: &hung, back, spring, gap: &gap, wall: &tris, stands: &stands, wind: [(wind[0] / k) as f64, (wind[1] / k) as f64, 0.], floor: c.stage.floor.filter(|_| care).map(|z| (z / k) as f64), care, blow: k as f64, air, rate: rate as f64, steps: if quick { 8 } else { 5 } };
     let settled = |into: usize| -> (Vec<V>, Vec<V>) {
         let first = first(into);
         let mut x: Vec<V> = first[0].stiff.iter().map(|p| wide(*p)).collect();
