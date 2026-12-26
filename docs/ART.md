@@ -1281,6 +1281,7 @@ shape is made anew, which takes a minute or so: `render` first writes a draft wh
 who wait are told where it is, what is rough in it and what is wrong already; the finished one takes its place by itself, and only that one says nothing is wrong. The
 answer has `draft_after_s`. An edit of colours alone needs none and has none, nor has a place, a film or a sheet. `draft=False` leaves it out. Where no
 cloth falls anew a draft is as coarse in all else (painted small, not mended, no strips of hair, not thinned).
+It is not true in all: a coat's coarser sleeve can hide the cuffs of the shirt under it, and a tear that only the finished cloth has is told of by the finished picture alone.
 A recipe's own `size` is made small for it, keeping its shape. A place under a sky has 8 samples a pixel and light that is thrown on twice: valleys,
 streets and woods of millions of triangles are looked at in seconds once their things are made.
 

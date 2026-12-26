@@ -430,7 +430,7 @@ impl Service {
         faults.dedup();
         let faults = if faults.is_empty() { String::new() } else { format!(" Wrong in it already: {}.", faults.join("; ")) };
         let secs = from.elapsed().as_secs_f64();
-        let said = format!("a DRAFT is at {}: its shape and colours as they will be. Rough in it: paint is coarse, cloth that fell anew has other folds, nothing is mended where one thing comes through another, hair hangs still.{faults} It says nothing is right: the finished one does, and takes its place by itself", at.join(", "));
+        let said = format!("a DRAFT is at {}: its shape and colours, roughly. Rough in it: paint is coarse and skin blotched, cloth that fell anew has other folds and may hide what will show from under it (a shirt's cuffs), nothing is mended where one thing comes through another, hair hangs still.{faults} It says nothing is right: the finished one does, and takes its place by itself", at.join(", "));
         Some((crate::now::shown(rel, said), (secs * 10.).round() / 10.))
     }
 
