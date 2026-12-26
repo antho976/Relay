@@ -61,7 +61,8 @@ pub struct Spec { pub kind: String, pub wrecked: bool, pub seed: u64, pub tris: 
 
 impl Spec { fn shape(&self) -> (&str, bool, u64, u32) { (&self.kind, self.wrecked, self.seed, self.tris) } }
 
-/// All of it that is on one bone and of one stuff.
+/// All of it that is on one bone and of one stuff; past the last of those, the inner side of each. Those are parts of their
+/// own, or the paint would take every bend of a sheet with one close behind it for an edge, and wear it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Piece { pub of: Spec, pub part: u16 }
 
@@ -223,10 +224,15 @@ pub fn built(s: &Spec) -> Arc<Rig> {
 
 pub fn make(p: &Piece) -> Result<Mesh, String> {
     let b = built(&p.of);
-    let part = b.parts.get(p.part as usize).ok_or("no such part")?;
+    let (n, inner) = (p.part as usize % b.parts.len().max(1), p.part as usize >= b.parts.len());
+    let part = b.parts.get(n).ok_or("no such part")?;
     if part.2.t.is_empty() { return Err("there is nothing of it in that stuff".into()) }
     let mut s = if b.off < 1e-6 { part.2.clone() } else { thinned(&parted(&part.2), &part.0, part.1, b.off) };
-    for (by, open) in &b.open { let back = lined::turned(&s, &open[p.part as usize], *by); s.add(&back) }
+    if inner {
+        let mut sides = Shell::default();
+        for (by, open) in &b.open { let back = lined::turned(&s, &open[n], *by); s.add(&back); sides.add(&back) }
+        s = sides;
+    }
     let mut m = s.mesh();
     // Points at one place are joined when a model is finished, and what is joined cannot move apart:
     // what hangs on each bone stands a few thousandths of a millimetre from the rest.

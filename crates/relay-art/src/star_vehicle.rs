@@ -55,11 +55,10 @@ pub fn figure_vehicle(builder: &mut MethodsBuilder) {
             f.bones.push(bone("root", None, Spot::At([0.; 3]), [0.; 3], false));
             f.bones.extend(rig.bones.iter().map(|x| bone(&x.name, Some(&x.parent), Spot::At(x.at), [0.; 3], false)));
             f.bones.extend(rig.points.iter().map(|x| bone(&x.name, Some(&x.bone), Spot::At(x.at), x.rot, true)));
-            for (i, (on, m, k)) in rig.parts.iter().enumerate() {
-                if k.t.is_empty() { continue }
+            for (i, on, m) in rig.pieces() {
                 let grain = u8::from(matches!(m, M::Wood | M::Deck));
-                let part = Part { shape: shape(&s, i), mat: vehicle::coat::given(&s, *m), inside: None, xf: Xf::IDENTITY, grain, uv: Uv::Box, uvscale: 1., wear_all: 0., offset: false, span: span.clone() };
-                f.parts.push(Worn { part, on: None, bone: Some(on.clone()), hide: false, swing: None, bend: false, sink: 0., with: false, plumb: None });
+                let part = Part { shape: shape(&s, i), mat: vehicle::coat::given(&s, m), inside: None, xf: Xf::IDENTITY, grain, uv: Uv::Box, uvscale: 1., wear_all: 0., offset: false, span: span.clone() };
+                f.parts.push(Worn { part, on: None, bone: Some(on.into()), hide: false, swing: None, bend: false, sink: 0., with: false, plumb: None });
             }
             if clips { f.faces.extend(vehicle::moves::shapes(&rig, span.clone())); f.clips.extend(vehicle::moves::clips(&rig, &s.kind, span)) }
             // Smoother from farther off, unless done() says how.
@@ -77,7 +76,7 @@ pub fn parked(builder: &mut GlobalsBuilder) {
         let b = bind("forge.vehicle", &WORDS[..7], 1, &args.items, &kwargs)?;
         let s = spec(&b, eval.heap())?;
         let rig = vehicle::built(&s);
-        let parts = rig.parts.iter().enumerate().filter(|p| !p.1.2.t.is_empty()).map(|(i, p)| (vehicle::coat::given(&s, p.1), shape(&s, i))).collect();
+        let parts = rig.pieces().into_iter().map(|(i, _, m)| (vehicle::coat::given(&s, m), shape(&s, i))).collect();
         Ok(KitValue { parts, plumb: None })
     }
 }

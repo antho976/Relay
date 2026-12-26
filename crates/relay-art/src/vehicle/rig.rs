@@ -44,6 +44,12 @@ fn right(n: &str) -> String { n.strip_suffix("_l").map_or_else(|| n.to_string(),
 impl Rig {
     pub fn new(coarse: f64) -> Rig { Rig { bones: Vec::new(), parts: Vec::new(), points: Vec::new(), coarse, off: 0., left: 0, open: Vec::new(), wipes: Vec::new(), pulls: Vec::new() } }
     pub fn bone(&mut self, name: &str, parent: &str, at: P, about: P) { self.bones.push(Bone { name: name.into(), parent: parent.into(), at, about }) }
+    /// Every piece there is something of, with its bone and its stuff: the parts, then the inner sides of those that have one.
+    pub fn pieces(&self) -> Vec<(usize, &str, M)> {
+        let n = self.parts.len();
+        let of = |i: usize| (i, self.parts[i % n].0.as_str(), self.parts[i % n].1);
+        (0..n).filter(|i| !self.parts[*i].2.t.is_empty()).chain((n..2 * n).filter(|i| self.open.iter().any(|o| !o.1[i - n].is_empty()))).map(of).collect()
+    }
     pub fn point(&mut self, name: &str, bone: &str, at: P, rot: P) { self.points.push(Point { name: name.into(), bone: bone.into(), at, rot }) }
     pub fn on(&mut self, bone: &str, m: M) -> &mut Shell {
         let i = self.parts.iter().position(|p| p.0 == bone && p.1 == m).unwrap_or_else(|| { self.parts.push((bone.into(), m, Shell::default())); self.parts.len() - 1 });
