@@ -295,8 +295,11 @@ fn trousers_and_an_open_coat_are_told_apart() {
 #[test]
 fn the_advice_is_of_the_thing_it_is_about() {
     use relay_art::rig::advice::{how, room, torn, How};
-    let f = figure("f = Figure('SK_A')\nf.human(tris=8000)\nf.wear('Mail', ['spine', 'upperarm'], out=.004)\nf.armor('breastplate', 'Plate')\nf.add(cloth.wear('skirt', on=f, step=.03), 'Wool', swing=False)\nf.add(cloth.wear('shorts', on=f, step=.03), 'Linen')\nf.done()\n");
-    assert_eq!(["Mail", "breastplate", "Wool", "Linen", "nothing"].map(|n| how(&f, n)), [How::Skin, How::Plate, How::Skirt, How::Cloth, How::Other]);
+    let f = figure("f = Figure('SK_A')\nf.human(tris=8000)\nf.wear('Mail', ['spine', 'upperarm'], out=.004)\nf.armor('breastplate', 'Plate')\nf.add(cloth.wear('shorts', on=f, step=.03), 'Linen')\nf.done()\n");
+    assert_eq!(["Mail", "breastplate", "Linen", "nothing"].map(|n| how(&f, n)), [How::Skin, How::Plate, How::Cloth, How::Other]);
+    // By itself: under the shorts put on over it nothing of it but its waist is ever seen, and the rest is cut away.
+    let g = figure("f = Figure('SK_A')\nf.human(tris=8000)\nf.add(cloth.wear('skirt', on=f, step=.03), 'Wool', swing=False)\nf.done()\n");
+    assert_eq!(how(&g, "Wool"), How::Skirt);
     let plate = room(How::Plate, "breastplate");
     assert!(plate.contains("out=") && plate.contains("breastplate") && !plate.contains("ease="), "{plate}");
     assert!(torn(How::Skirt, false).contains("swing=True") && !torn(How::Skirt, false).contains("ease="));

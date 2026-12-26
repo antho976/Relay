@@ -81,7 +81,7 @@ impl Rims {
             r.clone().map(move |c| { let d = if c + 1 == r.end { r.start } else { c + 1 }; let (a, b) = (key(m.corner_verts[c]), key(m.corner_verts[d])); ([a.min(b), a.max(b)], c as u32, f as u32) })
         }).collect();
         sides.par_sort_unstable();
-        let mut all = Rims { reach, cell: reach * 2.5, ..Rims::default() };
+        let mut all = Rims { reach, cell: reach, ..Rims::default() };
         let mut i = 0;
         while i < sides.len() {
             let mut j = i + 1;

@@ -631,6 +631,29 @@ fn asset_methods(builder: &mut MethodsBuilder) {
         Ok(this)
     }
 
+    /// Something wet let go on what the asset has so far, at `at`, a place over it: it fills the hollow it falls in to the brim, runs
+    /// down from there in `runs`, each about `wide` metres and up to `long`, over edges and ledges, and stands in pools (`pool`
+    /// times the usual). `mat` is what it is of: tex.like("blood") is wet where it is deep and dry at its edges.
+    fn spill<'v>(
+        #[starlark(this)] this: Value<'v>,
+        #[starlark(args)] args: UnpackTuple<Value<'v>>,
+        #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>,
+        eval: &mut Evaluator<'v, '_, '_>,
+    ) -> anyhow::Result<Value<'v>> {
+        const N: &[&str] = &["mat", "at", "runs", "wide", "long", "pool", "seed", "grain", "uv", "wear_all", "offset", "uvscale"];
+        let b = bind("spill", N, 2, &args.items, &kwargs)?;
+        let at = vecn::<3>(b.get("at").ok_or_else(|| anyhow::anyhow!("spill() needs `at`: a place over what it falls on"))?, eval.heap(), "spill() `at`")?;
+        let how = crate::spill::Spill { at, runs: b.uint("runs", 5, 0)?.min(60), wide: b.f64("wide", 0.025)?, long: b.f64("long", 1.)?, pool: b.f64("pool", 1.)?.clamp(0., 20.), seed: b.uint("seed", 1, 0)? };
+        if !(0.002..=2.).contains(&how.wide) || !(0. ..=50.).contains(&how.long) { anyhow::bail!("spill() `wide` is how wide a run is in metres, .002 to 2, and `long` how far it gets, 0 to 50, not {} and {}", how.wide, how.long) }
+        let handle = this.downcast_ref::<AssetHandle>().ok_or_else(|| anyhow::anyhow!("not an Asset"))?;
+        let on = beds(store(eval)?.recipe.borrow().assets[handle.index].parts.iter());
+        if on.is_empty() { anyhow::bail!("spill() lies on what the asset has already: add() that first") }
+        let shape = Shape::Solid(Box::new(crate::recipe::Solid::Spill { on, how }));
+        let uv = crate::model::uv_of(&shape);
+        add_part(this, &b, shape, b.string("mat", "Blood")?, Xf::IDENTITY, uv, eval)?;
+        Ok(this)
+    }
+
     /// kit.py's pressed plywood: a rounded square `t` thick bent by bend(x, y) -> z, its plies showing at the edge.
     fn ply<'v>(
         #[starlark(this)] this: Value<'v>,
@@ -796,6 +819,7 @@ fn asset_methods(builder: &mut MethodsBuilder) {
         if fine > 1 {
             parts.iter_mut().for_each(|p| crate::sculpt::shared(&mut p.shape, fine));
         }
+        settled(parts, d.tris);
         if d.tris.is_some() && fine == 0 {
             let grown = !parts.is_empty() && parts.iter().all(|p| crate::world::grown(&p.shape).is_some());
             let tree = parts.iter().any(|p| crate::world::leafy(&p.shape).is_some());
@@ -812,6 +836,35 @@ fn asset_methods(builder: &mut MethodsBuilder) {
         }
         asset.done = Some(d);
         Ok(this)
+    }
+}
+
+/// Whether something was let run on what else there is.
+fn spilt(p: &crate::recipe::Part) -> bool {
+    matches!(&p.shape, Shape::Solid(s) if matches!(**s, crate::recipe::Solid::Spill { .. }))
+}
+
+/// What an asset's parts are for something wet to lie on.
+fn beds<'a>(parts: impl Iterator<Item = &'a crate::recipe::Part>) -> Vec<Shape> {
+    parts.filter(|p| !spilt(p)).map(|p| Shape::Solid(Box::new(crate::recipe::Solid::Moved { of: p.shape.clone(), xf: p.xf }))).collect()
+}
+
+/// What runs over sculpted stone lies on it as the game gets it, thinned: on the fine one, the few faces that are left of that
+/// cover a thin run again. So each sculpted part's share of the triangles is said here, before it is laid.
+fn settled(parts: &mut [crate::recipe::Part], tris: Option<u32>) {
+    use crate::sculpt::{fine, said};
+    if !parts.iter().any(spilt) { return }
+    let open = |p: &crate::recipe::Part| fine(&p.shape).is_some() && !said(&p.shape);
+    let many = parts.iter().filter(|p| open(p)).count() as u32;
+    let taken: u32 = parts.iter().filter(|p| said(&p.shape)).filter_map(|p| fine(&p.shape)?.1).sum();
+    // What runs has its own, a sixth or so of all.
+    let each = (tris.map_or(24_000 * many + taken, |t| t - t / 5).saturating_sub(taken) / many.max(1)).max(2000);
+    for p in parts.iter_mut().filter(|p| open(p)) {
+        p.shape = Shape::Solid(Box::new(crate::recipe::Solid::Fewer { of: p.shape.clone(), tris: each, error: 0. }));
+    }
+    for i in 0..parts.len() {
+        let under = beds(parts[..i].iter());
+        if let Shape::Solid(s) = &mut parts[i].shape { if let crate::recipe::Solid::Spill { on, .. } = &mut **s { *on = under } }
     }
 }
 
@@ -1029,6 +1082,32 @@ pub fn globals(builder: &mut GlobalsBuilder) {
         let mut r = s.recipe.borrow_mut();
         if r.effects.iter().any(|x| x.name == name) || r.assets.iter().any(|x| x.name == name) || r.figures.iter().any(|x| x.name == name) {
             anyhow::bail!("two things are named {name:?}: an effect needs its own name");
+        }
+        // What is left of a thing it bursts, each an asset of its own: from the thing's body, its first part, as it is painted, and burnt.
+        if let Some(of) = map.get("bursts").and_then(|v| v.as_str()) {
+            let Some(whole) = r.assets.iter().find(|a| a.name == of && a.done.is_some()) else {
+                anyhow::bail!("effect({name:?}) `bursts` names an asset that is done before it, such as a drum, not {of:?}");
+            };
+            let made: Vec<_> = crate::fx::blast::shards(of).into_iter().enumerate().filter(|(_, n)| !r.assets.iter().any(|a| a.name == *n)).map(|(i, n)| {
+                let mut a = whole.clone();
+                a.name = n;
+                a.parts.truncate(1);
+                a.hulls.clear();
+                for p in &mut a.parts {
+                    let torn = crate::burst::Torn { open: 95., petals: 7, start: 0.30, seed: 3, piece: i as u32 };
+                    p.shape = Shape::Solid(Box::new(crate::recipe::Solid::Burst { of: p.shape.clone(), torn }));
+                }
+                if let Some(t) = &mut a.texture {
+                    let named: Vec<String> = a.parts.iter().map(|p| p.mat.clone()).collect();
+                    t.mats.retain(|(n, _)| named.contains(n));
+                    t.over.extend(crate::tex::mats::burnt(i as u32 * 31 + 5));
+                    if i > 0 { t.size = t.size.min(1024) }
+                }
+                if let Some(d) = &mut a.done { d.shatter = None; d.collide = crate::recipe::Collide::Hull }
+                a.span = span.clone();
+                a
+            }).collect();
+            r.assets.extend(made);
         }
         r.effects.push(crate::recipe::EffectRecipe { name: name.to_string(), ask: map, span });
         Ok(NoneType)

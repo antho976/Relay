@@ -794,6 +794,8 @@ impl Service {
         // Files that failed to be moved in are removed again, however the export ends.
         let mut staged = Staged(Vec::new());
         let mut stage = |name: &str, bytes: &[u8]| {
+            // What lies there already, to the byte, stays: nobody has to look at it again.
+            if std::fs::metadata(target.join(name)).is_ok_and(|m| m.len() == bytes.len() as u64) && std::fs::read(target.join(name)).is_ok_and(|b| b == bytes) { return Ok(()) }
             let tmp = target.join(format!(".{name}.{}.tmp", crate::cache::unlike()));
             std::fs::write(&tmp, bytes).map_err(|e| fail(format!("{}: {e}", tmp.display())))?;
             staged.0.push((tmp, target.join(name)));
@@ -888,7 +890,18 @@ impl Service {
             let mut had = std::collections::HashSet::new();
             for e in recipe.effects.iter().filter(|e| only.is_empty() || only.contains(&e.name)) {
                 let ask = crate::fx::FxAsk::read(&Value::Object(e.ask.clone()), &e.name).map_err(fail)?;
-                let (v, pictures) = crate::fx::maps::written(&ask);
+                let (mut v, pictures) = crate::fx::maps::written(&ask);
+                let cm = |x: f32| (x as f64 * 1e4).round() / 1e4;
+                let seats = crate::fx::seats::seats(&ask, out.iter().map(|o| {
+                    let (mesh, asset) = (&o.built.finished.mesh, recipe.assets.iter().find(|a| a.name == o.name));
+                    // Painted, it has one material; what each part of it was made of is in the recipe.
+                    let (mats, of) = match (asset, mesh.u32s("part")) {
+                        (Some(a), Some(part)) => { let mats = crate::build::slots(a); let of = part.iter().map(|p| a.parts.get(*p as usize).map_or(u32::MAX, |p| crate::build::slot_of(&mats, p)[0])).collect(); (mats, of) }
+                        _ => (o.built.finished.mats.clone(), mesh.u32s("mat").unwrap_or_default().to_vec()),
+                    };
+                    (o.name.as_str(), mesh, mats, of)
+                }));
+                if !seats.is_empty() { v["seats"] = json!(seats.iter().map(|s| s.map(|p| p.map(cm))).collect::<Vec<_>>()) }
                 for (file, bytes) in pictures { if had.insert(file.clone()) { stage(&file, &bytes)? } }
                 effects.push(v);
             }
@@ -981,7 +994,7 @@ impl Service {
             let low = out.iter().find(|o| o.name == place.land).map_or(0., |o| o.built.finished.mesh.positions.iter().map(|p| p[2]).fold(f32::MAX, f32::min));
             let before: Value = std::fs::read(target.join("manifest.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
             let had = before["scenes"].as_array().into_iter().flatten().find(|e| e["scene"] == *name && e["sky"]["file"].as_str().is_some_and(|f| target.join(f).is_file()));
-            let (files, said) = crate::place::out::written(&name, place, &level, low, had).map_err(fail)?;
+            let (files, said) = crate::place::out::written(&name, place, &level, low, &out.iter().map(|o| (o.name.clone(), crate::place::out::lamps(&o.built.finished.mesh, &crate::gltf::glows(&o.built.glb)))).collect(), had).map_err(fail)?;
             for (file, bytes) in files { stage(&file, &bytes)? }
             manifest["scenes"] = json!([said]);
         }

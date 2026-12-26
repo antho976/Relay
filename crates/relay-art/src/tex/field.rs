@@ -188,6 +188,8 @@ pub enum Field {
     Sewn { kind: super::sewn::Kind, is: super::sewn::Is },
     /// A number for each part, 0 to 1.
     Part,
+    /// How far up its part a place is: 0 at the foot, 1 at the top.
+    Tall,
     /// What the shape was marked with where it was worked (`broken`, `edge`, `low`, `run`): the
     /// mesh's own number at each point, layer `mark:<name>`, 0 to 1; 0 on a shape with no such mark.
     Mark(String),
@@ -316,6 +318,8 @@ pub struct Frame {
     pub at: V3,
     pub axes: [V3; 3],
     pub seed: u32,
+    /// How high its foot and its top are.
+    pub ends: [f32; 2],
 }
 
 /// A picture smaller than the one painted, for what changes slowly.
@@ -577,7 +581,7 @@ impl Pattern {
         let (mut places, mut whose): (Vec<V3>, Vec<(u32, f32)>) = Default::default();
         for (i, out) in out.iter_mut().enumerate() {
             *out = 0.;
-            let f = s.frames.get(b.part[i] as usize).copied().unwrap_or(Frame { at: [0.; 3], axes: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]], seed: 0 });
+            let f = s.frames.get(b.part[i] as usize).copied().unwrap_or(Frame { at: [0.; 3], axes: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]], seed: 0, ends: [0., 1.] });
             let d = sub(b.p[i], f.at);
             let p = f.axes.map(|a| dot(d, a) / size);
             let end = smoothstep((dot(b.n[i], f.axes[0]).abs() - 0.72) / 0.22);
@@ -618,7 +622,7 @@ impl Pattern {
         let place = |i: usize| -> V3 { let p = match &planed { Some(w) if tile.is_none() => w[i].p, _ => lies(i).unwrap_or(b.p[i]) }; std::array::from_fn(|k| p[k] * by[k]) };
         // In the part's own ways, its long one first, and each part from another place of the noise.
         let own = |i: usize| -> (V3, u32) {
-            let f = s.frames.get(b.part[i] as usize).copied().unwrap_or(Frame { at: [0.; 3], axes: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]], seed: 0 });
+            let f = s.frames.get(b.part[i] as usize).copied().unwrap_or(Frame { at: [0.; 3], axes: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]], seed: 0, ends: [0., 1.] });
             let d = sub(b.p[i], f.at);
             (f.axes.map(|a| dot(d, a)), f.seed)
         };
@@ -702,9 +706,7 @@ impl Pattern {
             Kind::End if !b.wood.is_empty() && !s.planks.all.is_empty() => (0..n).for_each(|i| out[i] = s.planks.all.get(b.wood[i] as usize).map_or(0., |w| w.end(b.p[i], b.n[i]))),
             Kind::End => (0..n).for_each(|i| out[i] = if tile.is_some() { 0. } else { s.frames.get(b.part[i] as usize).map_or(0., |f| smoothstep((dot(b.n[i], f.axes[0]).abs() - 0.6) / 0.25)) }),
             Kind::Scratches => {
-                let wide = (self.wide as f32).max(b.px * 1.2);
-                let dim = (self.wide as f32 / wide).sqrt();
-                (0..n).for_each(|i| out[i] = dim * noise::scratches([b.flat[i][0] * by[0], b.flat[i][1] * by[1]], wide * by[0], self.share as f32, seed, wrap));
+                (0..n).for_each(|i| out[i] = noise::scratches([b.flat[i][0] * by[0], b.flat[i][1] * by[1]], self.wide as f32 * by[0], b.px * by[0], self.share as f32, seed, wrap));
             }
             Kind::Strokes => {
                 // Each finer lot fades out as the pixels get too large for it.
@@ -942,6 +944,7 @@ impl Field {
                 Some(all) if !b.sewn.is_empty() => super::sewn::run(*kind, *is, b, b.seamed.get_or_init(|| all.of(b)), out),
                 _ => super::sewn::none(*is, out),
             },
+            Field::Tall => (0..n).for_each(|i| out[i] = s.frames.get(b.part[i] as usize).map_or(0.5, |f| ((b.p[i][2] - f.ends[0]) / (f.ends[1] - f.ends[0]).max(1e-6)).clamp(0., 1.))),
             Field::Part => (0..n).for_each(|i| out[i] = noise::unit(noise::hash(b.part[i] as i32, 3, 7, s.frames.get(b.part[i] as usize).map_or(0, |f| f.seed)))),
             Field::Mark(name) => {
                 out.fill(0.);
@@ -1036,7 +1039,7 @@ mod tests {
         let n = 61;
         let b = Batch { px: 0.001, p: (0..n).map(place).collect(), n: vec![[0., 0., 1.]; n], flat: (0..n).map(|i| [place(i)[0], place(i)[1]]).collect(), part: vec![0; n], at: (0..n as u32).collect(), ..Default::default() };
         for tile in [None, Some(1.)] {
-            let s = Scene { tile, frames: vec![Frame { at: [0.; 3], axes: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]], seed: 5 }], ..Default::default() };
+            let s = Scene { tile, frames: vec![Frame { at: [0.; 3], axes: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]], seed: 5, ends: [0., 1.] }], ..Default::default() };
             for kind in [Kind::Smooth, Kind::Fbm, Kind::Ridge, Kind::Cells, Kind::Cracks, Kind::Spots, Kind::Grit, Kind::Crystals, Kind::Facets, Kind::Fibres, Kind::Wood, Kind::Rings, Kind::Knots, Kind::Joint, Kind::Board, Kind::Scratches, Kind::Strokes] {
                 for (octaves, rough, warp) in [(5, 0.5, 0.), (0, 0.7, 0.5)] {
                     let p = Pattern { octaves, rough, warp, wide: 0.4, boards: 0.15, ..Pattern::new(kind, 0.05) };
@@ -1054,7 +1057,7 @@ mod tests {
     fn a_product_is_the_same_whichever_is_worked_out_first() {
         let n = 61;
         let b = Batch { px: 0.001, p: (0..n).map(|i| [i as f32 * 0.0137, i as f32 * 0.011, 0.]).collect(), n: vec![[0., 0., 1.]; n], part: vec![0; n], at: (0..n as u32).collect(), ..Default::default() };
-        let s = Scene { frames: vec![Frame { at: [0.; 3], axes: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]], seed: 5 }], ..Default::default() };
+        let s = Scene { frames: vec![Frame { at: [0.; 3], axes: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]], seed: 5, ends: [0., 1.] }], ..Default::default() };
         let (dear, cheap) = (Field::Noise(Pattern { octaves: 0, ..Pattern::new(Kind::Fbm, 0.05) }), Field::Axis(0).step(0.3, 0.5));
         assert!(cheap.dear(&s) < dear.dear(&s));
         let of = |f: Field| { b.had.borrow_mut().clear(); let mut out = vec![0.; n]; f.run(&b, &s, &mut out); (out, b.had.borrow().len()) };
@@ -1069,7 +1072,7 @@ mod tests {
     #[test]
     fn strokes_are_as_wide_round_a_ball() {
         let f = Field::Noise(Pattern { octaves: 1, rough: 0.5, stretch: [6., 1., 1.], laid: Lie::Combed, ..Pattern::new(Kind::Fbm, 0.01) });
-        let s = Scene { frames: vec![Frame { at: [0.; 3], axes: [[0., 0., 1.], [1., 0., 0.], [0., 1., 0.]], seed: 3 }], ..Default::default() };
+        let s = Scene { frames: vec![Frame { at: [0.; 3], axes: [[0., 0., 1.], [1., 0., 0.], [0., 1., 0.]], seed: 3, ends: [0., 1.] }], ..Default::default() };
         // How much it changes over a step of 2 mm, along the grain and across it, at every height of a ball of 0.1 m.
         let change = |tilt: f32| -> [f32; 2] {
             let (mut p, mut n): (Vec<V3>, Vec<V3>) = Default::default();

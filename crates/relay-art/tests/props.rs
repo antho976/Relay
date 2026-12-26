@@ -83,8 +83,12 @@ fn velvet_shows_no_thread_and_its_face_is_dark() {
     let red = mid(l.iter().map(|x| x.0[0]).collect(), 0.5);
     let asked = light(f64::from(0x6d) / 255.) as f32;
     assert!(red > asked * 0.4 && red < asked * 1.15, "{red} for {asked}");
-    let lean = mid(l.iter().map(|x| x.3).collect(), 0.5);
-    assert!(lean < 0.12, "it leans by {lean}, as threads do");
+    // Its pile lies over, a hand's breadth one way and the next another: that is a lean, and no thread. A thread leans otherwise a pixel or two on.
+    let b = built(&format!("a = Asset('SM_X')\na.add({SLAB}, 'A')\na.texture({{'A': tex.like('velvet', color='#6d0f1e', wear=0, dirt=0)}}, size=1024)\na.done(ao=0, collide='none')"));
+    let (side, n) = pixels(b.finished.maps.as_ref().unwrap().get(Kind::Normal).unwrap()).unwrap();
+    let on = (side / 4..side * 3 / 4).flat_map(|y| (side / 4..side * 3 / 4).map(move |x| y * side + x));
+    let step = mid(on.map(|k| { let d = |i: usize| (f32::from(n[k][i]) - f32::from(n[k + 2][i])) / 127.5; d(0).hypot(d(1)) }).collect(), 0.5);
+    assert!(step < 0.03, "it leans otherwise by {step} two pixels on, as threads do");
 }
 
 #[test]
@@ -144,4 +148,25 @@ fn no_two_planks_are_alike_and_nails_are_round() {
 fn no_head_comes_out_through_the_hasp() {
     let of = |open: u32| thing(&format!("a.add(forge.hasp(.12, open={open}, lock='none'))")).positions.len();
     assert!(of(90) > of(0) + 300, "{} points open, {} shut", of(90), of(0));
+}
+
+/// Blood let run over sculpted stone is seen: the stone the game gets has few faces, and none of them covers a thin run.
+#[test]
+fn what_runs_over_sculpted_stone_is_not_covered_by_it() {
+    let m = built("a = Asset('SM_X')\na.add(solid.box((.8, .5, .5), at=(0, 0, .25), bev=.01).cut(solid.cyl(.15, .1, at=(0, 0, .5), seg=64)).weather('stone', age=.6, seed=3), 'Stone')\na.spill('Blood', at=(0, 0, .6), runs=7, wide=.03, long=.9, seed=2)\na.done(ao=0, collide='none', tris=6000)").finished.mesh.clone();
+    let part = m.u32s("part").unwrap().to_vec();
+    let stone = relay_mesh::bvh::Bvh::of(&m.select_faces(|f| part[f] == 0));
+    let (mut all, mut under) = (0f32, 0f32);
+    for f in (0..m.faces()).filter(|f| part[*f] == 1) {
+        let v: Vec<V3> = m.face_verts(f).iter().map(|v| m.positions[*v as usize]).collect();
+        let n = relay_mesh::math::cross(sub(v[1], v[0]), sub(v[2], v[0]));
+        let l = len(n);
+        if l < 1e-12 { continue }
+        let n = n.map(|x| x / l);
+        let at: V3 = std::array::from_fn(|k| (v[0][k] + v[1][k] + v[2][k]) / 3. + n[k] * 2e-4);
+        all += l;
+        if stone.meets(at, n, 0.004) { under += l }
+    }
+    println!("{under} of {all}");
+    assert!(all > 1e-3 && under < 0.09 * all, "{under} of {all} is under the stone");
 }

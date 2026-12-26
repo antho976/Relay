@@ -400,6 +400,16 @@ pub fn import(bytes: &[u8], name: &str) -> Result<Finished, String> {
 }
 
 /// A material by its name alone; the game gives it its look.
+/// How brightly each material of a file shines by itself, and whether it is seen through, in the file's order.
+pub fn glows(glb: &[u8]) -> Vec<([f32; 3], bool)> {
+    let long = glb.get(12..16).map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize);
+    let doc: Value = glb.get(20..20 + long).and_then(|b| serde_json::from_slice(b).ok()).unwrap_or_default();
+    doc["materials"].as_array().into_iter().flatten().map(|m| {
+        let power = m["extensions"]["KHR_materials_emissive_strength"]["emissiveStrength"].as_f64().unwrap_or(1.);
+        (std::array::from_fn(|k| (m["emissiveFactor"][k].as_f64().unwrap_or(0.) * power) as f32), m["extensions"]["KHR_materials_transmission"].is_object() || m["alphaMode"] == "BLEND")
+    }).collect()
+}
+
 pub fn plain_material(name: &str) -> Value {
     // A leaf is one sheet, seen from both its sides.
     if ["leaves", "leaf", "grass", "fern", "reed"].iter().any(|w| name.to_lowercase().contains(w)) { return json!({"name": name, "doubleSided": true}) }

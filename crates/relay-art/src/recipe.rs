@@ -74,6 +74,8 @@ pub enum Solid {
     Rough { of: Shape, amount: f64, size: f64, seed: u64 },
     /// Blown open from within ([`crate::burst`]).
     Burst { of: Shape, torn: crate::burst::Torn },
+    /// Something wet on these ([`crate::spill`]): only that, where it lies.
+    Spill { on: Vec<Shape>, how: crate::spill::Spill },
     /// Worked over at millions of points: worn, chipped, pitted, dripped on ([`crate::sculpt`]).
     Sculpt(Box<Sculpt>),
     /// A model from the worktree; only the faces of one of its materials when `only` says so.

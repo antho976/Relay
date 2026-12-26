@@ -50,8 +50,9 @@ impl Water {
     pub fn there(&self, uv: [f32; 2], marks: V3, foot: f32) -> f32 {
         let k = 1. / self.metres[1];
         let a = self.white.at(uv[0] * k, uv[1] * k, foot * k)[6];
-        // What is thick there stays to the end; what is thin goes first.
-        smoothstep(0., 0.55, a * 1.75 + marks[0] * 0.80 * self.foam.min(1.5) - 1.50)
+        // What is thick there stays to the end; what is thin goes first. No two breadths of it are alike.
+        let some = self.white.at(uv[0] * k * 0.23 + 0.41, uv[1] * k * 0.11 + 0.67, foot * k * 0.23)[6];
+        smoothstep(0., 0.55, a * 1.75 + marks[0] * 0.80 * self.foam.min(1.5) - 1.94 + 0.62 * some)
     }
 
     pub fn top(&self, uv: [f32; 2], marks: V3, foot: f32) -> Top {
@@ -63,18 +64,20 @@ impl Water {
         }
         let fast = marks[2];
         // Two trains of them, one across the other; long along the way it flows where it is fast.
-        let long = 1. / (1. + 1.6 * fast);
+        let long = 1. / (1.6 + 2.4 * fast);
         let a = self.ripples.at(uv[0] * k, uv[1] * k * long, foot * k);
         let b = self.ripples.at(uv[1] * k * 2.3 * long + 0.37, uv[0] * k * 2.3 + 0.61, foot * k * 2.3);
-        let by = self.ripple * (0.32 + 1.5 * fast);
-        let lean = [(a[3] + 0.6 * b[4]) * by, (a[4] + 0.6 * b[3]) * by];
+        let by = self.ripple * (0.10 + 1.05 * fast);
+        let lean = [(a[3] + 0.35 * b[4]) * by, (a[4] + 0.35 * b[3]) * by];
         let w = 1. / self.metres[1];
         let near = self.white.at(uv[0] * w, uv[1] * w * long, foot * w)[0];
         let far = self.white.at(uv[0] * w * 0.31 + 0.2, uv[1] * w * 0.31 * long + 0.7, foot * w * 0.31)[0];
         let net = near * 0.65 + far * 0.35;
-        let much = (marks[0] * self.foam).min(1.);
+        // Lines of it go with the current, far drawn out: they say which way it runs.
+        let lines = smoothstep(0.52, 0.80, self.white.at(uv[0] * w * 0.9 + 0.31, uv[1] * w * 0.07 + 0.17, foot * w * 0.9)[0]) * smoothstep(0.06, 0.30, fast);
+        let much = ((marks[0] + 0.30 * lines) * self.foam).min(1.);
         // Little of it is a net of threads, all of it is white.
-        let white = smoothstep(0., 0.34, net * 0.9 + much * 1.25 - 0.92) * smoothstep(0.02, 0.2, much);
+        let white = smoothstep(0., 0.50, net * 0.95 + much * 0.98 - 0.90) * smoothstep(0.02, 0.2, much);
         // Where it falls it is drawn out into threads, dark water between them.
         let falls = smoothstep(0.55, 0.95, fast);
         if falls <= 0. { return Top { lean, white, color: FOAM } }

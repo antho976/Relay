@@ -38,7 +38,7 @@ pub const KINDS: [&str; 7] = ["stream", "turquoise", "milky", "sea", "dark", "sw
 /// Color, clear, murk, ripple, foam.
 pub fn ready(kind: &str) -> Option<([f64; 3], f64, f64, f64, f64)> {
     Some(match kind {
-        "stream" => ([0.50, 0.76, 0.70], 1.8, 0.10, 1., 1.),
+        "stream" => ([0.56, 0.72, 0.60], 2.4, 0.04, 1., 1.),
         "turquoise" => ([0.16, 0.74, 0.70], 1.5, 0.34, 0.5, 0.7),
         "milky" => ([0.30, 0.66, 0.66], 0.6, 0.75, 0.6, 0.8),
         "sea" => ([0.22, 0.58, 0.66], 3.0, 0.16, 1.7, 1.),

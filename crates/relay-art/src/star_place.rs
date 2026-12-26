@@ -146,7 +146,7 @@ fn place_methods(builder: &mut MethodsBuilder) {
     /// alike stand beside each other where there are several kinds.
     fn row<'v>(this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<NoneType> {
         let _ = this;
-        let b = bind("p.row", &["things", "line", "wide", "gap", "every", "side", "sink", "kind", "seed"], 2, &args.items, &kwargs)?;
+        let b = bind("p.row", &["things", "line", "wide", "gap", "every", "side", "sink", "kind", "seed", "bend"], 2, &args.items, &kwargs)?;
         let heap = eval.heap();
         let things: Vec<String> = match b.get("things") { Some(v) if v.get_type() == "list" => list(v, heap, "p.row() `things`")?.into_iter().map(|v| asset(v, "p.row() `things`")).collect::<anyhow::Result<_>>()?, v => vec![asset(v.unwrap_or(Value::new_none()), "p.row() `things`, an asset or a list of them,")?] };
         if things.is_empty() { anyhow::bail!("p.row() `things` is empty") }
@@ -161,7 +161,7 @@ fn place_methods(builder: &mut MethodsBuilder) {
             things, line, wide, sides: if wide <= 0. { [true, false] } else { sides },
             every: b.get("every").map(|v| within(num(v, "p.row() `every`")?, 0.05, 1e4, &b, "every", "metres from one to the next")).transpose()?,
             gap: within(b.f64("gap", 0.)?, -50., 1e4, &b, "gap", "metres between two")?, sink: within(b.f64("sink", 0.)?, -100., 100., &b, "sink", "metres into the ground")?,
-            seed: b.uint("seed", 1, 0)?, kind: b.string("kind", "Static")?, span,
+            seed: b.uint("seed", 1, 0)?, kind: b.string("kind", "Static")?, bend: b.get("bend").map(|v| within(num(v, "p.row() `bend`")?, -80., 80., &b, "bend", "degrees to the left")).transpose()?, span,
         };
         let mut r = s.recipe.borrow_mut();
         r.place.as_mut().expect("a place there is a value of").items.push(Item::Row(row));

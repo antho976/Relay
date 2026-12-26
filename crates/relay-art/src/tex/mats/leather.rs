@@ -10,6 +10,9 @@ pub(super) fn leather(o: &Of) -> Vec<Layer> {
     let r = o.rough(0.46);
     let work = Work { thread: to(shade(c, 1.7, 0.1), h("#b79c74"), 0.45), thick: 0.0011, long: 0.0036, gap: 0.0011, wide: 0.0008, seams: &[0.003], second: None, pucker: 0.0005, size: 0.022, pale: (to(shade(c, 2.0, 0.08), hide, 0.3), 0.7 * wear) };
     let grain = o.fine(Pattern { warp: 0.22, ..o.pattern(Kind::Cracks, 0.0015, 81) }).step(0.0, 0.42);
+    // Its own pebbles: cells of two to four millimetres with a fold round each, flat where the hide lay over a bone and deep on the belly.
+    let cell = o.fine(Pattern { warp: 0.30, ..o.pattern(Kind::Cracks, 0.0034, 79) }).step(0.0, 0.34);
+    let belly = o.cloud(0.10, 0.55, 0.4, 78).step(0.30, 0.66) * 0.8 + Field::Num(0.2);
     let low = Field::Ao(0.03).turned().step(0.1, 0.8) * 0.5 + Field::Cavity(0.008) * 0.7 + Field::mark("low") * 0.4;
     // What stands out broadly is what hands and other things touch. On a garment a sharp bend is a fold, and nothing wore it.
     let (edge, out) = ((Field::Edge(0.007) * sewn::loose()).max(Field::mark("edge") * 0.8), (Field::Edge(0.030) * sewn::handled()).max(Field::mark("use")));
@@ -27,9 +30,11 @@ pub(super) fn leather(o: &Of) -> Vec<Layer> {
             color: Some(Paint::Ramp(sum(vec![(o.cloud(0.16, 0.5, 0.5, 85), 0.7), (o.cloud(0.007, 0.72, 0., 90), 0.3), (grain.clone(), 0.12)]), vec![shade(c, 0.55, 0.), shade(c, 0.82, 0.), c, to(shade(c, 1.35, 0.), hide, 0.06)])),
             rough: Some(o.cloud(0.05, 0.55, 0.3, 86) * 0.20 + o.cloud(0.004, 0.7, 0., 88) * 0.10 + Field::Num(r - 0.15)),
             metal: Some(Field::Num(0.)),
-            height: Some(grain * 1.2e-4 + o.n(Kind::Smooth, 0.022, 87) * 5e-4 + crease.clone() * -3.4e-4 + wrinkle.clone() * -1.5e-4),
+            height: Some(grain * 1.2e-4 + cell.clone() * belly.clone() * 1.9e-4 + o.n(Kind::Smooth, 0.022, 87) * 5e-4 + crease.clone() * -3.4e-4 + wrinkle.clone() * -1.5e-4),
             ..Default::default()
         }),
+        // Wax and dirt stay in the folds between the pebbles.
+        Layer { color: one([0.60, 0.55, 0.50]), rough: Some(Field::Num(r + 0.16)), mask: Some(cell.turned() * belly * 0.8), multiply: true, ..Default::default() },
         // Dye and grease went in unevenly.
         Layer { color: one(shade(c, 0.36, 0.)), rough: Some(Field::Num(r - 0.08)), mask: Some(dye.step(0.44, 0.80) * (0.25 + 0.6 * age)), ..Default::default() },
         // Dry and pale with the years, but not where grease is.

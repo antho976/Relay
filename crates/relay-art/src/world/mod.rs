@@ -42,7 +42,7 @@ world.floor(kind="flagstone"|"cobble"|"planks", length, width)   world.fence(kin
 world.portal .window .temple .paving, and world.ruin(any kit or solid): art_spec("buildings")
 world.goods(width=2.4, height=1.6, seed)   barrels, crates, sacks, jars put down before a wall that is y = 0: Wood, Iron, Sack, Rope, Clay
 world.prop(kind, size, style, age, seed)   barrel crate chest bucket book ladder sack cart tent (pitched, its door to -y: Canvas, Rope, Wood); bottle style wine potion flask jug;
-  pot style jar amphora bowl vase urn;  lamp a cast-iron street lamp, 3.9 m, its flame lit behind six panes: Iron Glass Lamp
+  pot style jar amphora bowl vase urn;  world.sign("BAR", width=1.3, height=.62) a word in glass tubes on both sides of a box, its middle the origin: Board Iron Neon;  lamp a cast-iron street lamp, 3.9 m, its flame lit behind six panes: Iron Glass Lamp
 
 Materials come named for what they are: Bark Leaves Grass Stone Mortar Brick Plaster Wood Beams Shingle Slate Clay Iron Glass Cork Leather Paper (a lit house: Lamp Room Curtain). Paint
 small things with a.texture; for walls, trees and grass make tiles once: tex.tile("T_Bark", tex.like("bark", kind="oak")).
@@ -71,7 +71,7 @@ pub mod house;
 pub mod kit;
 pub mod land;
 mod last;
-mod leaf;
+pub(crate) mod leaf;
 pub mod massif;
 pub mod meadow;
 pub mod paving;
@@ -81,6 +81,7 @@ pub mod rock;
 pub mod room;
 pub mod ruin;
 mod sparse;
+pub mod sign;
 pub mod spill;
 pub mod tree;
 pub mod water;
@@ -261,6 +262,20 @@ pub fn grown(s: &crate::recipe::Shape) -> Option<&Grown> {
         crate::recipe::Solid::Moved { of, .. } => grown(of),
         _ => None,
     }
+}
+
+/// A land has as many triangles as its `done(tris=)` says: it is made with them, as a mesh once made is only ever thinned.
+pub fn asked(a: &mut crate::recipe::AssetRecipe) {
+    fn land(s: &mut crate::recipe::Shape) -> Option<&mut land::Land> {
+        let crate::recipe::Shape::Solid(s) = s else { return None };
+        match &mut **s {
+            crate::recipe::Solid::Moved { of, .. } => land(of),
+            crate::recipe::Solid::Model(o) => match &mut **o { crate::model::Op::Grown(Grown { what: Kind::Land(l), .. }) => Some(l), _ => None },
+            _ => None,
+        }
+    }
+    let Some(most) = a.done.as_ref().and_then(|d| d.tris) else { return };
+    for p in &mut a.parts { if let Some(l) = land(&mut p.shape) { l.tris = most.clamp(200, 1_000_000) } }
 }
 
 /// Whether the tool made all of it, a house of many pieces too.

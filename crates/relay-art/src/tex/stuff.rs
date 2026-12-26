@@ -129,7 +129,7 @@ impl Stuff {
             "lace" => Stuff { rough: Some(0.8), cut: Some(0.5), ..s },
             "leaf" => Stuff { rough: Some(0.55), cut: Some(0.5), soft: 0.001, ..s },
             // Moss: as dark as a cover's, dull, with a little light through its tips.
-            "cushion" => Stuff { color: c(0.200, 0.270, 0.045), other: c(0.280, 0.330, 0.058), rough: Some(0.85), through: 0.35, ..s },
+            "cushion" => Stuff { color: c(0.082, 0.122, 0.026), other: c(0.150, 0.180, 0.040), rough: Some(0.85), through: 0.35, ..s },
             "foliage" => Stuff { color: c(0.150, 0.218, 0.028), other: c(0.240, 0.265, 0.038), rough: Some(0.5), through: 0.55, ..s },
             // Old leaves dark and with a shine, young ones light.
             "ivy" => Stuff { color: c(0.040, 0.088, 0.024), other: c(0.120, 0.190, 0.040), rough: Some(0.48), through: 0.40, ..s },
@@ -173,6 +173,11 @@ impl Stuff {
             "lamp" => Stuff { color: c(0.8, 0.8, 0.8), rough: Some(0.6), glow: c(1., 0.72, 0.42), power: Some(10.), ..s },
             _ => return None,
         })
+    }
+
+    /// A thing that glows and is called a flame is one.
+    fn burns(&self) -> bool {
+        (self.glow.is_some() || self.power.is_some()) && self.name.to_lowercase().contains("flame")
     }
 
     /// Whether an engine needs it to be a material of its own: nothing a picture holds says this.
@@ -248,7 +253,9 @@ impl Stuff {
             } else if let Some(d) = self.depth {
                 ext.insert("KHR_materials_volume".into(), json!({"thicknessFactor": r(d.min(0.05)), "attenuationDistance": r(d), "attenuationColor": three(self.color.unwrap_or([1.; 3]))}));
             } else {
-                ext.insert("KHR_materials_volume".into(), json!({"thicknessFactor": 0.01}));
+                // Clear glass is green along its edge, where the eye goes through a hand's breadth of it.
+                let clear = self.ior.is_none_or(|i| i == 1.5) && self.color.is_none_or(|c| c == [1.; 3]) && self.rough.unwrap_or(0.) < 0.2;
+                ext.insert("KHR_materials_volume".into(), if clear { json!({"thicknessFactor": 0.01, "attenuationDistance": 0.08, "attenuationColor": [0.60, 0.80, 0.72]}) } else { json!({"thicknessFactor": 0.01}) });
             }
         }
         if let Some(i) = self.ior {
@@ -315,9 +322,9 @@ impl Stuff {
     }
 }
 
-/// How light a cloth's nap is, of its colour.
+/// How light a cloth's nap is, of its colour: lighter, and as deep a colour still. Light that comes back along the hairs went through dyed fibre.
 pub fn nap(x: f64) -> f64 {
-    0.8 * x.max(0.).sqrt() + 0.08
+    0.9 * x.max(0.).powf(0.65) + 0.02
 }
 
 /// How much of the light a sheer cloth stops goes on through it.
@@ -361,6 +368,9 @@ pub fn settle(r: &mut Recipe, all: Vec<Stuff>) -> Result<(), (Span, String)> {
             }
         }
         if let Some(t) = texture {
+            // The nap of a painted cloth is of its paint's colour: grey, it lay on velvet as a film of dust.
+            for s in own.iter_mut().filter(|s| s.sheen > 0. && s.color.is_none() && s.sheen_color.is_none()) { s.sheen_color = t.mats.iter().find(|m| m.0 == s.name).and_then(|m| m.1.tone()).map(|c| c.map(nap)) }
+            for s in &own { if s.burns() && !t.mats.iter().any(|m| m.0 == s.name) { alight(t, s) } }
             own.iter().try_for_each(|s| fit(t, s))?;
         }
         Ok(own)
@@ -427,7 +437,7 @@ fn usual(f: &Field) -> f64 {
     match f {
         Field::Num(x) => *x,
         Field::Noise(p) if matches!(p.kind, Kind::Spots | Kind::Scratches) => 0.,
-        Field::Noise(_) | Field::Part | Field::Wave { .. } => 0.5,
+        Field::Noise(_) | Field::Part | Field::Tall | Field::Wave { .. } => 0.5,
         Field::Ao(_) => 1.,
         Field::Op { how, of } => of.iter().map(usual).reduce(match how { How::Add => |a, b| a + b, How::Sub => |a, b| a - b, How::Mul => |a, b| a * b, How::Min => f64::min, How::Max => f64::max }).unwrap_or(0.),
         Field::Step { of, a, b } => { let t = ((usual(of) - a) / (b - a)).clamp(0., 1.); t * t * (3. - 2. * t) }
@@ -437,6 +447,18 @@ fn usual(f: &Field) -> f64 {
 }
 
 /// Makes room in how a model is painted for a material that is more than its pictures.
+/// Paints a flame nobody painted: nearly out and blue at its foot, dark round the wick, white hot above it and deep orange to its tip. Of one
+/// colour all over it is a drop of paint.
+fn alight(t: &mut Texture, s: &Stuff) {
+    let c = s.glow.or(s.color).unwrap_or([1., 0.72, 0.42]);
+    let of = |r: f64, g: f64, b: f64| [c[0] * r, c[1] * g, c[2] * b];
+    let up = Field::Tall.curve(&[[0., 0.], [0.07, 0.17], [0.17, 0.33], [0.36, 0.5], [0.62, 0.67], [0.84, 0.83], [1., 1.]]);
+    let glow = Paint::Ramp(up, vec![[0.003, 0.010, 0.060], [0.030, 0.022, 0.050], of(0.34, 0.24, 0.16), of(1., 1., 1.), of(1., 0.86, 0.66), of(0.66, 0.40, 0.18), of(0.16, 0.05, 0.02)]);
+    t.mats.push((s.name.clone(), super::Mat { layers: vec![Layer { color: Some(Paint::One([0.02; 3])), rough: Some(Field::Num(0.9)), metal: Some(Field::Num(0.)), glow: Some(glow), ..Default::default() }] }));
+    let name: String = bare(&s.name).chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
+    t.sets.push(Set { name, mats: vec![s.name.clone()], size: 256, margin: 2 });
+}
+
 fn fit(t: &mut Texture, s: &Stuff) -> Result<(), (Span, String)> {
     let Some(m) = t.mats.iter_mut().find(|m| m.0 == s.name) else { return Ok(()) };
     if let Some(g) = s.glow.filter(|_| !m.1.layers.iter().any(|l| l.glow.is_some())) {

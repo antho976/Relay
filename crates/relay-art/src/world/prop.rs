@@ -31,6 +31,7 @@ pub fn mats(what: &str) -> &'static [&'static str] {
         "sack" => &["Sack", "Rope"],
         "tent" => &["Canvas", "Rope", "Wood"],
         "lamp" => &["Iron", "Glass", "Lamp"],
+        "sign" => &["Board", "Iron", "Neon"],
         _ => &["Wood", "Iron"],
     }
 }
@@ -208,15 +209,8 @@ fn crate_(w: &mut Works, s: &Prop) {
         let (a, b) = if sy < 0. { (-y, -y + t) } else { (y - t, y) };
         for sx in [-1., 1.] { let (p, q) = if sx < 0. { (-x, -x + f) } else { (x - f, x) }; put(w, [p, a, -z], [q, b, z], 2) }
         for sz in [-1., 1.] { let (p, q) = if sz < 0. { (-z, -z + f) } else { (z - f, z) }; put(w, [-x + f + 0.001, a, p], [x - f - 0.001, b, q], 0) }
-        // A board from corner to corner.
-        let (dx, dz) = (2. * (x - f), 2. * (z - f));
-        let l = dx.hypot(dz);
-        let (ux, uz) = (dx / l, dz / l * sy);
-        let c = Cut { grain: 0, ..old };
-        // Its ends end at the frame.
-        let half = f * 0.40;
-        let short = half * (uz.abs() / ux).max(ux / uz.abs()).min(2.5);
-        w.block(0, [-l / 2. + short, a + t * 0.12, -half], [l / 2. - short, b - t * 0.12, half], &c, &move |p: D3| [ux * p[0] - uz * p[2], p[1], uz * p[0] + ux * p[2] + z]);
+        // A wide one has a board up its middle.
+        if x > 0.24 { put(w, [-f * 0.42, a + t * 0.1, -z + f + 0.001], [f * 0.42, b - t * 0.1, z - f - 0.001], 2) }
     }
     for sx in [-1., 1.] {
         let (a, b) = if sx < 0. { (-x, -x + t) } else { (x - t, x) };
@@ -480,6 +474,7 @@ pub fn prop(s: &Prop, part: u8, level: u8) -> Result<Mesh, String> {
         "cart" => super::yard::cart(&mut w, s),
         "tent" => super::tent::tent(&mut w, s),
         "lamp" => lamp(&mut w, s),
+        "sign" => super::sign::sign(&mut w, s),
         _ => ladder(&mut w, s),
     }
     Ok(w.mesh(part as usize))

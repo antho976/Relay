@@ -66,8 +66,9 @@ fn what_the_spec_shows_comes_out_as_said() {
     assert!(a["ok"] == true && a.get("warnings").is_none(), "{a}");
     let d = doc(&std::fs::read(r.0.join("out/SM_Shrine.glb")).unwrap());
     let of = |name: &str| d["materials"].as_array().unwrap().iter().find(|m| m["name"] == name).unwrap_or_else(|| panic!("no {name}: {}", d["materials"])).clone();
-    // Painted ones have a set each, with their pictures; what is not painted has its colour.
-    let (wax, lace, flame) = (of("M_Shrine_Candle"), of("M_Shrine_Lace"), of("Flame"));
+    // Painted ones have a set each, with their pictures; so has a flame nobody painted, which is no one colour from its foot to its tip.
+    let (wax, lace, flame) = (of("M_Shrine_Candle"), of("M_Shrine_Lace"), of("M_Shrine_Flame"));
+    assert!(flame["emissiveTexture"].is_object(), "{flame}");
     assert!(wax["extras"]["relay"]["soft"] == 0.014 && wax["pbrMetallicRoughness"]["baseColorTexture"].is_object(), "{wax}");
     assert!(lace["alphaMode"] == "MASK" && lace["doubleSided"] == true && lace["pbrMetallicRoughness"]["baseColorTexture"].is_object(), "{lace}");
     assert_eq!(flame["extensions"]["KHR_materials_emissive_strength"]["emissiveStrength"], json!(14.));
@@ -78,7 +79,7 @@ fn what_the_spec_shows_comes_out_as_said() {
     assert!(c["ok"] == true && !c.to_string().contains("no vertex colour"), "{c}");
     let m: Value = serde_json::from_slice(&std::fs::read(r.0.join("out/manifest.json")).unwrap()).unwrap();
     let needs = &m["assets"][0]["materials"];
-    assert_eq!((&needs["M_Shrine_Candle"]["shading"], &needs["M_Shrine_Candle"]["scatter_cm"], &needs["M_Shrine_Lace"]["blend"], &needs["Flame"]["emissive_strength"]), (&json!("subsurface"), &json!(1.4), &json!("masked"), &json!(14.)), "{m}");
+    assert_eq!((&needs["M_Shrine_Candle"]["shading"], &needs["M_Shrine_Candle"]["scatter_cm"], &needs["M_Shrine_Lace"]["blend"], &needs["M_Shrine_Flame"]["emissive_strength"]), (&json!("subsurface"), &json!(1.4), &json!("masked"), &json!(14.)), "{m}");
 }
 
 /// The same said of a body and of a thing that is not painted, and nothing changes where nothing is said.

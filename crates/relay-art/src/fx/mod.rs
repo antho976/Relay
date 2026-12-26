@@ -19,6 +19,7 @@ mod orb;
 mod ring;
 pub mod water;
 pub mod blast;
+pub mod seats;
 pub mod char;
 
 pub use ask::{Facing, FxAsk, Kind, Said};
@@ -35,6 +36,7 @@ render(..., effects=[{"kind": "orb", "at": "hand_r"}])     or said on the spot, 
 Quick looks, a second or two: art_view(asset="Orb"): four moments of its loop; art_film(figure="Orb"): eight, video=true: all of it.
 orb        a burning ball: white hot in its middle, threads wound round its skin, tongues that leave it, sparks, wisps.
            at= (else over the higher hand)  wisps= (0: no tongues either)  rings=3 (hoops off its rim)
+           draws=[x, y, z]: draws a thread and drops of blood up from there
 beam       from at= to to=: hot core, threads wound round it, veils, sparks  twist= many= bend= (hangs) strike= source=
 lightning  from at= to to=: forks, flickers; rate=2 strikes a second, no two alike  many= (arms) bend= strike= source=
 stream     along path=[p, q, ..] or at= to=: threads, drops and motes that flow; falls onto something: rings  twist= many= strike= source=
@@ -54,6 +56,7 @@ splash     a crown of water that rises, falls, a jet, drops, rings: at= (else at
 explosion  several bursts that turn to smoke, which rises, leans and falls apart, a flash, sparks, pieces that trail smoke, a
            ring of dust along the ground: at= (else on the ground)  size=3: how wide it gets  many= (pieces) sparks=
            dust= (0: in the air) smoke= wind=[x,y,z]  a still shows its best moment
+           bursts="SM_Drum": what goes off, round `at`; its torn shell, lid and scraps come as assets
 water      a ribbon of water along path=[p, q, ..] or at= to=: (else winds round what is there)  size=.07: how thick  twist= sparks= (drops)
 All: size= metres (orb, ring, shield: across; beam, stream: how wide; lightning: .04)   at=, to=: [x, y, z], a bone, "hand_r+0,0,.2", a
   material, a thing; off=[x, y, z] from there   mood= calm alive wild   speed= sparks= many= ..: times the usual   seed=

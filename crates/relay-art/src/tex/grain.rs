@@ -28,7 +28,7 @@ use std::sync::OnceLock;
 pub const SIDE: usize = 512;
 /// Said in every file that uses the tiles. A tile keeps its number for ever; new ones go to the end. One
 /// more when any of them is drawn otherwise: a game with the older ones is given the new.
-pub const LIBRARY: u32 = 8;
+pub const LIBRARY: u32 = 9;
 /// A pixel wider than this, in metres, sees nothing of any tile.
 pub const LOST: f32 = 0.006;
 
@@ -374,8 +374,8 @@ pub struct Runs {
     across: Vec<bool>,
     /// By piece: how much closer its pixels lie than in the whole set.
     close: Vec<f32>,
-    /// By face: whether the part's long way comes out of it there: wood sawn across.
-    end: Vec<bool>,
+    /// By face: how much the part's long way comes out of it there: 1 where wood was sawn across, and on a turned shoulder some of it.
+    end: Vec<f32>,
     /// Where a smooth side was cut to be laid out: that edge in the layout, and the face's third corner.
     cuts: Vec<[[f32; 2]; 3]>,
 }
@@ -388,7 +388,8 @@ pub fn runs(m: &Mesh, layout: &super::uv::Layout, frames: &[Frame], planks: &sup
     let mut lies = vec![Lie::default(); count];
     let (mut turn, mut close) = (vec![[[0f64; 2]; 3]; count], vec![(0f64, 0f64); count]);
     let mut box_ = vec![[f32::MAX, f32::MAX, f32::MIN, f32::MIN]; count];
-    let mut end = vec![false; m.faces()];
+    let mut end = vec![0f32; m.faces()];
+    let sawn = |x: f32| { let t = ((x.abs() - 0.62) / 0.30).clamp(0., 1.); t * t * (3. - 2. * t) };
     let mut ways: Vec<Option<[f64; 2]>> = vec![None; m.faces()];
     for f in (0..m.faces()).filter(|f| layout.piece[*f] != NONE) {
         let k = layout.piece[f] as usize;
@@ -403,14 +404,14 @@ pub fn runs(m: &Mesh, layout: &super::uv::Layout, frames: &[Frame], planks: &sup
         let v = [0, 1, 2].map(|k| m.positions[v[k] as usize]);
         let (e, g): (V3, V3) = (std::array::from_fn(|i| v[1][i] - v[0][i]), std::array::from_fn(|i| v[2][i] - v[0][i]));
         let n = relay_mesh::math::unit(relay_mesh::math::cross(e, g));
-        end[f] = dot(n, axes[0]).abs() > 0.8;
+        end[f] = sawn(dot(n, axes[0]));
         // Wood says itself which way it runs on each side, and where it was sawn across.
         let mut axes = axes;
         let wood = planks.get(f as u32).is_some();
         if let Some(p) = planks.get(f as u32) {
             axes = p.axes_at(std::array::from_fn(|i| (v[0][i] + v[1][i] + v[2][i]) / 3.));
             if p.along(n) == p.axes[1] { axes = [axes[1], axes[2], axes[0]] }
-            end[f] = p.cut && dot(n, axes[0]).abs() > 0.8;
+            end[f] = if p.cut { sawn(dot(n, axes[0])) } else { 0. };
         }
         // Where the axis, laid flat on the face, goes in the picture: its shares of two sides there.
         let (d, h) = ([uv[1][0] - uv[0][0], uv[1][1] - uv[0][1]], [uv[2][0] - uv[0][0], uv[2][1] - uv[0][1]]);
@@ -661,12 +662,16 @@ pub fn compose(marks: &[Mark], faces: &[u32], side: usize, runs: &Runs, piece: &
             let own_much = sums.iter().find(|s| s.1 > 0 && s.0 == base).map_or(0, |s| s.1);
             let other = sums.iter().filter(|s| s.1 > 0 && s.0 != base).max_by_key(|s| (s.1, s.0)).map_or(base, |s| s.0);
             let ends = runs.end[face as usize];
-            let sawn = |t: u8| if ends && (1..=4).contains(&t) { 5 } else { t };
+            let wood = |t: u8| (1..=4).contains(&t);
+            let sawn = |t: u8| if ends > 0.5 && wood(t) { 5 } else { t };
             let turn = runs.turn.get(own).copied().unwrap_or([0; 3]);
             let turn = match TILES.get((base as usize).wrapping_sub(1)) { Some(t) if machined(t) => turn[2], Some(t) if t.run == Run::Part => if runs.across[face as usize] { ((turn[0] as u16 + 127) % 254) as u8 } else { turn[0] }, _ => turn[1] };
             let step = (8. + 4. * (runs.close.get(own).copied().unwrap_or(1.) * large).max(1e-6).log2()).round().clamp(0., 15.) as u8;
-            let much = if all == 0 { 1. } else { own_much as f32 / all as f32 };
-            *o = [sawn(base) | step >> 2 << 6, sawn(other) | (step & 3) << 6, turn, (1. + 254. * much + 0.5) as u8];
+            let mut much = if all == 0 { 1. } else { own_much as f32 / all as f32 };
+            // Round a turned shoulder threads go over into dots by degrees: a line there is where two pictures meet.
+            let (mut base, mut other) = (base, other);
+            if wood(base) && ends > 0.02 && (much > 0.6 || wood(other)) { (other, much) = (5, 1. - ends) } else { (base, other) = (sawn(base), sawn(other)) }
+            *o = [base | step >> 2 << 6, other | (step & 3) << 6, turn, (1. + 254. * much + 0.5) as u8];
             *on = (y * n + x) as u32;
         }
     });

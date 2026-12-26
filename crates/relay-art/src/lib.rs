@@ -6,6 +6,7 @@ pub mod accept;
 mod asked;
 pub mod build;
 pub mod burst;
+pub mod spill;
 pub mod cache;
 pub mod check;
 pub mod cloth;
@@ -144,9 +145,15 @@ pub fn eval(file: &str, source: &str) -> Result<Recipe, RecipeError> {
     }
     result.map_err(|e| error(file, e))?;
     let mut recipe = store.recipe.into_inner();
+    recipe.assets.iter_mut().for_each(world::asked);
     place::near::grow(&mut recipe);
     // A file that lays no cover has it as one plain colour.
     let mut stuffs = store.stuffs.into_inner();
+    // What stands in a street by itself is of what it was made of there: a name alone is white to an engine.
+    let near: Vec<tex::stuff::Stuff> = recipe.assets.iter().filter(|a| a.name.starts_with(place::near::NAME)).flat_map(|a| a.stuffs.iter().cloned()).collect();
+    // But not what is made below where nothing is said of it: a plain stuff called Water would leave a brook of the recipe bare glass.
+    let made = |name: &str| recipe.assets.iter().any(|a| a.parts.iter().any(|p| p.mat == name && (world::watery(&p.shape).is_some() || world::stony(&p.shape).is_some() || world::bare(&p.shape, &p.mat).is_some())));
+    for s in near { if !made(&s.name) && !stuffs.iter().any(|h| h.name == s.name) && !recipe.covers.iter().any(|c| c.name == s.name) { stuffs.push(s) } }
     vehicle::coat::settle(&mut recipe, &mut stuffs);
     // The stones water brings with it are stones, whether or not a recipe says so.
     let bare: Vec<(String, &'static str, recipe::Span)> = recipe.assets.iter().flat_map(|a| a.parts.iter().filter_map(|p| world::stony(&p.shape).map(|l| (p.mat.clone(), l, p.span.clone())))).collect();
@@ -240,6 +247,24 @@ pub fn eval(file: &str, source: &str) -> Result<Recipe, RecipeError> {
         let plain = |name: &str| tex::stuff::Stuff { name: name.into(), span: at.clone(), ..Default::default() };
         if !stuffs.iter().any(|s| s.name == "Glass") { stuffs.push(tex::stuff::Stuff { color: Some([0.90, 0.96, 0.93]), rough: Some(0.), glass: 1., ior: Some(1.5), depth: Some(0.), ..plain("Glass") }) }
         if !stuffs.iter().any(|s| s.name == "Lamp") { stuffs.push(tex::stuff::Stuff { glow: Some([1., 0.50, 0.17]), power: Some(260.), ..plain("Lamp") }) }
+    }
+    // The word of a sign is bent of glass tubes, each a quarter as wide as the stroke of a painted letter: what is said of its light
+    // is said of the letters, so the tubes are brighter, and the sign lights its street as much. Bulbs of the same stuff stay as they are.
+    let tubes = |p: &recipe::Part| matches!(world::grown(&p.shape), Some(world::Grown { what: world::Kind::Prop(s), part: world::sign::TUBES, .. }) if s.what == "sign");
+    let lit: std::collections::BTreeMap<String, recipe::Span> = recipe.assets.iter().flat_map(|a| &a.parts).filter(|p| tubes(p)).map(|p| (p.mat.clone(), p.span.clone())).collect();
+    for (name, span) in lit {
+        if recipe.assets.iter().any(|a| a.texture.as_ref().is_some_and(|t| t.mats.iter().any(|m| m.0 == name))) { continue }
+        let said = stuffs.iter().find(|s| s.name == name).cloned().unwrap_or_else(|| tex::stuff::Stuff { name: name.clone(), span, glow: Some([1., 0.023, 0.045]), power: Some(16.), ..Default::default() });
+        if said.glow.is_none() { continue }
+        let bright = tex::stuff::Stuff { power: Some(said.power.unwrap_or(1.) * world::sign::BRIGHT), ..said };
+        if recipe.assets.iter().flat_map(|a| &a.parts).any(|p| p.mat == name && !tubes(p)) {
+            let new = format!("{name}Tube");
+            for p in recipe.assets.iter_mut().flat_map(|a| &mut a.parts).filter(|p| p.mat == name) { if tubes(p) { p.mat = new.clone() } }
+            stuffs.push(tex::stuff::Stuff { name: new, ..bright });
+        } else {
+            stuffs.retain(|s| s.name != name);
+            stuffs.push(bright);
+        }
     }
     // Lit windows of a tower, a castle or a portal, seen from afar, glow themselves; so does the gold in a split trunk.
     for (name, glow, power) in [("Light", [1., 0.62, 0.30], 5.), ("Heart", [1., 0.50, 0.10], 9.)] {

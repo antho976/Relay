@@ -57,6 +57,8 @@ pub struct Level {
     pub spray: Vec<([f32; 3], f32, f32)>,
     /// Where the sky's sun went, if it could not stay ([`crate::place::Laid`]).
     pub sun: Option<[f32; 2]>,
+    /// What part of the air before the eye the sun reaches, on the whole and towards the sun.
+    pub open: Option<[f32; 2]>,
 }
 
 struct Stood { p: Placed, built: Arc<Built>, level: bool }

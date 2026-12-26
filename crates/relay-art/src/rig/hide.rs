@@ -27,6 +27,8 @@ const ASIDE: f32 = 0.07;
 const STAYS: f32 = 0.08;
 /// What swings is held this far over the hips' joints, and hangs free below.
 const HELD: f32 = 0.11;
+/// A piece that stays with all round it gone, no larger than this, square metres, was seen by a chance of the pictures: it goes with the rest.
+const ISLE: f32 = 6e-4;
 /// The inside of a garment stays so far in from where one looks into it, and further where it swings.
 const IN: [f32; 2] = [0.07, 0.12];
 
@@ -169,6 +171,25 @@ pub fn never(f: &Figure, clips: &[Clip]) -> Vec<usize> {
         super::make::free(&over, mid, unit(cross(sub(b, a), sub(c, a))), k).take(FREE + 1).count() <= FREE
     }).collect();
     if gone.is_empty() { return gone }
+    let mut out = vec![false; n];
+    gone.iter().for_each(|t| out[*t] = true);
+    let mut had = out.clone();
+    for t in 0..n {
+        if had[t] { continue }
+        had[t] = true;
+        let (mut piece, mut i, mut much, mut alone) = (vec![t], 0, 0f32, true);
+        while i < piece.len() {
+            let t = piece[i];
+            much += area[t];
+            alone &= person && w.covered(t) && !of_hand(t) && !f.keeps.contains(&w.over(t));
+            for b in beside[t] {
+                match b as usize { b if b >= n => alone = false, b if !out[b] && !std::mem::replace(&mut had[b], true) => piece.push(b), _ => {} }
+            }
+            i += 1;
+        }
+        if alone && much < ISLE * k * k { piece.into_iter().for_each(|t| out[t] = true) }
+    }
+    let gone: Vec<usize> = (0..n).filter(|t| out[*t]).collect();
     // In a deep crease the far side of a leg is what tells that the near side is before the cloth and not through it. Where a pose has
     // something through that had nothing with all of it there, what went from round it stays.
     let left = f.with_faces(|t| gone.binary_search(&t).is_err());

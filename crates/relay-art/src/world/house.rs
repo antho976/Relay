@@ -182,6 +182,8 @@ impl House {
                 if h.door {
                     // Hinges across it, a ring to pull it by.
                     for q in [0.22, 0.78] { w.block(IRON, [a + t, f.y + f.thick * 0.42 - 0.055, z + oh * q - 0.022], [a + ow * 0.80, f.y + f.thick * 0.42 - 0.038, z + oh * q + 0.022], &bar, &flat) }
+                    // Battens and boards the other way behind it: between boards alone the lamps inside shine out.
+                    w.block(WOOD, [a + 0.01, f.y + f.thick * 0.42 + 0.082, z], [b - 0.01, f.y + f.thick * 0.42 + 0.112, z + oh], &old, &flat);
                     w.block(STONE, [a - 0.12, f.y - 0.38, 0.], [b + 0.12, f.y + f.thick, 0.05], &Cut { bevel: 0.012, rough: 0.006, bulge: 0.003, grain: 0, knock: 0.2 }, &flat);
                     continue;
                 }
@@ -200,11 +202,19 @@ impl House {
                 if h.lit {
                     // The room behind: its walls faintly lit, a lamp in it, and cloth that hangs before them or is drawn aside.
                     let none = Cut { bevel: 0., rough: 0., bulge: 0., grain: 0, knock: 0. };
-                    let (x0, x1, z0, z1, far) = (a - 0.22, b + 0.22, z - 0.16, z + oh + 0.16, 1.15);
+                    let (x0, x1, z0, z1, far) = (a - 0.22, b + 0.22, z - 0.16, z + oh + 0.16, (deep / 2. - 0.4).clamp(1.15, 2.5));
                     let (n, m) = (f.thick * 0.55 + 0.01, far + 0.012);
                     let mut wall = |lo: D3, hi: D3| { let (p, q) = (y + s * lo[1], y + s * hi[1]); w.block(ROOM, [lo[0], p.min(q), lo[2]], [hi[0], p.max(q), hi[2]], &none, &flat) };
                     wall([x0, far, z0], [x1, m, z1]);
                     for (lo, hi) in [([x0 - 0.012, n, z0], [x0, m, z1]), ([x1, n, z0], [x1 + 0.012, m, z1]), ([x0, n, z0 - 0.012], [x1, m, z0]), ([x0, n, z1], [x1, m, z1 + 0.012])] { wall(lo, hi) }
+                    // A table in it: a room has a depth by what stands there.
+                    if level < 2 {
+                        let mut k = Dice::new(self.seed ^ ((x * 97.) as i64 as u64) ^ ((z * 31.) as u64) << 9, 0x5E1F);
+                        let back = |w: &mut Works, m: usize, lo: D3, hi: D3| { let (p, q) = (y + s * lo[1], y + s * hi[1]); w.block(m, [lo[0], p.min(q), lo[2]], [hi[0], p.max(q), hi[2]], &Cut { bevel: 0.004, ..none }, &flat) };
+                        let (tx, tw) = (x + k.from(-0.2, 0.2) * ow, (ow * 0.35).clamp(0.28, 0.7));
+                        back(&mut w, WOOD, [tx - tw, far * 0.52, z + 0.02], [tx + tw, far * 0.52 + 0.5, z + 0.06]);
+                        if far > 1.8 { for e in [-1., 1.] { back(&mut w, WOOD, [tx + e * tw * 0.7 - 0.02, far * 0.50, z0], [tx + e * tw * 0.7 + 0.02, far * 0.50 + 0.03, z + 0.42]) } }
+                    }
                     let (lx, lz) = (w.d.from(a + ow * 0.2, b - ow * 0.2), z + oh * w.d.from(0.50, 0.85));
                     let map = move |p: D3| [lx + p[0], y + s * 0.56 + p[1], lz + p[2]];
                     w.turned(LIGHT, &[[0., 0.], [0.040, 0.018], [0.056, 0.06], [0.040, 0.10], [0., 0.12]], [12, 8, 6, 4][level.min(3) as usize], &|_, _| 1., &map);

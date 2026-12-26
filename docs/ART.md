@@ -960,6 +960,9 @@ with its joint, dirt and worn edge; year rings show only where a piece is sawn o
 `("velvet")` are what they are in the light as well, with no `material()`; one said goes before it. What `shoes()` and `gloves()` bring of
 themselves (thread, rubber, buckles) is painted with a figure's `texture()` unless the recipe names it.
 
+**A flame** that is modelled (a glowing `material()` with "flame" in its name, not painted by the recipe) gets a small set of its own: blue at the foot,
+white in the middle, orange at the tip. Unreal's importer makes a `BP_` of such a mesh beside the `SM_`, with a lamp where the flame is: place that one.
+
 A body from `human()` is painted by `tex.body(f, skin=..., eyes=...)` (`tex/skin.rs`): one material each for
 body, head, eyes, teeth, mouth and hair, whose lips, cheeks, brows, stubble, knuckles and nails are laid by the
 measures the body was made from, so they stay in place whatever its sliders say.
@@ -1040,6 +1043,10 @@ A pattern alone reads as a pattern. Four things in the paint are there so that a
 - **Level coats** (`tex.layer(level=.014)`). The painted height under such a coat is brought to the mean of what is so far round it, by its mask, and no
   shade is left in the hollows it fills. `damp=` uses it for water on any ready material: a soak that darkens what takes water in, a film that gathers in
   hollows, where rain lies and in runs down the sides, and drops between.
+- **A coat that leans** (`Layer.lean`, inside the tool): a normal said outright in the part's own axes, for a pile stroked one way here and another there.
+  Velvet is made of it.
+- **What there is little of is laid finer**: a material with under 1.5 % of a set's faces gets 1.9 times the density, under 5 % 1.5 times, unless the
+  recipe says any density itself.
 - **Threads follow the part**, not the way a piece was packed: the fine tile of cloth, leather and brushed metal runs along the part's long way on
   every piece, and along another of its ways on a cap that the long one comes out of.
 
@@ -1198,10 +1205,16 @@ materials, 5.9 (5.8.2 gives Python no way to either, and the import says so) get
   copy; small things have no collision and are not drawn from far. The sky is the render's own, a picture of 4,096 by 2,048 on a sphere, with the sun as a
   directional light in lux and the air as height fog with a second layer for mist, both worked out so that the same metres hide the same. Spray is
   local fog, the eye a camera. Tags hold what was set: what a person moved, or erased of the copies, stays theirs; what the recipe has no more goes.
+  How light it is shown is a post process volume over the whole level (`X_Look`, left out where the level has one): the engine's own metering with the
+  curve of `render/meter.rs`, so night stays night. What shines in the recipe is a light too, 32 at most and the first 6 with shadows: a sign, a window or
+  a lamp is measured from its glowing faces (`place/out.rs`, `lamps`), a flat one a rect light each way it faces, any other a point light, as strong as
+  its brightness times its face; one shut in a room is none. The fog has one colour for all of it, so hills and houses that stand before the sun are
+  counted in it (`open` in `place/mod.rs`).
 - **Covers, leaves, water and falls** get a parent each (`art_grown.py`: `M_Art_Cover`, `M_Art_Plant`, `M_Art_Water`, `M_Art_Falls`) with the same
   arithmetic as `render/cover.rs` and `render/water.rs`, so they lie there as they do here. A change to one is a change to the other:
   `cargo test -p relay-cli unreal_art` compiles the HLSL when `glslangValidator` is installed. Water is Unreal's single layer water, which flows
-  down its UVs; leaves move by the marks in their file. **Not yet seen in a real editor.**
+  down its UVs; leaves move by the marks in their file. Seen in 5.9.0 on 25 December 2026. Only there, since the render has it not: a cover has pits and
+  grains down to millimetres where a pixel is finer than its pictures, and leaves are darker where the mesh says they are shut in, and mirror little.
 - **Shoes and gloves** need nothing of their own there. The engine's own skinned man in boots and gloves, 24 moments a clip: his lowest
   point is 0 to 1 mm under the floor walking, creeping and standing, and 5.5 mm at most running, between flights of 43 mm.
   A woman in pumps walks there as here: her lowest point stays within 0.6 mm of the floor, her ankle 11.9 cm over the ball of the foot while the shoe is flat.
@@ -1586,7 +1599,14 @@ bones it is put on, moves by the picture's clock and is as it was after `loop` s
   (`billowed`), sooty on their tops and hot in their clefts, round a hot heart; the dust is one volume, lit by the fire. `light` says how brightly it
   lights what is near, `glow` how bright it is itself.
 - **What was blown up** is `.burst(open=95, petals=7, start=.35, seed=1)` on the drum's or can's solid: its lid gone, its side torn into strips from
-  that share of its height up, bent outward. Leave its lid and what sat on it out of the recipe.
+  that share of its height up, bent outward. Leave its lid and what sat on it out of the recipe. An explosion does it by itself:
+  `effect("Boom", "explosion", bursts="SM_Drum")` makes of that asset's first part `SM_Drum_Torn`, `_Lid` and `_Scrap1` to `3`, painted as it is and burnt. Put the
+  effect in the drum's middle; in the game the shell stands there after the flash and the rest flies, draws smoke, comes down and lies. Take the whole drum away as it goes off.
+- **What runs** (`spill.rs`): `asset.spill("Blood", at=(x, y, z), runs=5, wide=.025, long=1, pool=1)` lets something wet go on what the asset has so far: it
+  fills the hollow it falls in to the brim, leaves where that is lowest, runs down the steepest way over edges and ledges, and stands in pools. `tex.like("blood")` is wet, dark and
+  shining where it is deep and brown and dull at its edges; any material goes. `draws=[x, y, z]` on an orb draws a thread of it up from there.
+  Sculpted stone (`weather`) is made with fewer faces only at the end, after that was laid on it, and then covers thin runs: say `.fewer(tris=24000)` on it before it
+  is added, and what runs lies on the faces that are kept.
 - **Smoke, haze and motes go with the rest.** A thing that goes through smoke parts it, drags it along at its own speed and leaves an
   eddy; what smokes as it goes leaves its smoke behind it, in a still too (0.8 s before it are worked out). `shutter` draws out
   smoke and motes along their way; haze stands still, and only what the camera does blurs it.
@@ -1597,9 +1617,14 @@ Weak: only an orb and a flame hide what is behind them (of the rest light is add
 **What `art_export` brings of them** (`fx/maps.rs`): no film of an orb or a beam but small tiling pictures of what they are made of, by the
 hand that draws the render, four numbers in each (`T_FX_*.png`), for a material to move, bend and colour at any size and from every side; and in
 `manifest.json` under `effects` what each was asked for in metres and seconds, its colours, its way, and `lights_cd`, how much it lights. A flame is
-told by what the air does to it, which no small picture holds, so it has a film of 64 cells: core, main and edge of its colours and how blue it is, one loop.
+told by what the air does to it, which no small picture holds, so it has a film of 64 cells, one loop. A candle's and a lantern's holds core, main and edge of its
+colours and how blue it is. A fire that is torn (torch, campfire, brazier, fire) is let burn for it (`fluid/burn.rs`): hot air that rises through a bed of fuel, and
+on places twice as fine how much of what left the fuel is still to burn, which runs down by the clock, so that a tongue ends in an edge and not in a haze. Its film,
+512 pixels a cell, holds the three colours and how much it hides; `T_FX_<name>_Way`, a quarter as wide, how far what is seen goes until the next picture, how
+bright it is round there and how much of it there is. `beats` in the manifest is how its light goes up and down through that film. The film is made in two to four minutes and
+goes by the fire's shape alone (`like`, `wide`, `wild`, `seed`): another colour, size or brightness takes the one that is there.
 The cloud of an explosion has one too: how much light from the eye gets to it, its own light hot and warm, how much of it there is; quick at first and slower later.
-Beside it, half as large, how much light gets to it from the right, from above, from the left and from behind.
+Beside it, half as large, how much light gets to it from the right, from above, from the left and from behind, and a quarter as large its own `Way`.
 Pictures that are the same for every effect are made once; what was made stays in the disk cache (`fx/`).
 
 **In Unreal 5.9** (`crates/relay-cli/src/unreal_py/art_fx.py`, `art_fx_looks.py`) `ue_model` makes of each a Niagara system `NS_<name>`, emitter by
@@ -1614,11 +1639,20 @@ emitter, with materials that are the render's own formulas (`M_FX_*`, an instanc
 - Each system is started once before the answer. One that the engine would not start or left something out of is under `wrong`.
 - **Water** bends what is behind it by a lens of its own: the engine's refraction pass tears thin things apart. It is lit for each pixel, which costs:
   about 4,400 shader instructions, a leaf 2,700, a fleck 830, and 240 to 600 for flame, beam, shield and orb. Few and large, not many.
+- **Room**: a torn fire's two pictures take 24 MB of the graphics card's memory, an explosion's three 29; the ones they share 1 more.
 - **Snow, rain and dust** are never drawn thinner than 2.4 pixels; what would be thinner is dimmer instead, so that it does not flicker. Dust is seen
   where light falls through the dark, and hardly in the open, as in a render.
-- **An explosion** goes off once and is over. Its cloud is the film on one card: the game lights its smoke, which has a lit and a shaded
+- **A torn fire** is its film on upright cards that face the eye: a body, and tufts round it, each at its own moment of the loop, turned round
+  or not, and smaller; and where it is `at` a thing of the recipe, up to eighteen small licks off that thing's wood or cloth itself (`fx/seats.rs`: `seats` in the manifest).
+  A torch's rag glows and is a crust (`M_FX_Rag`), a campfire's coals are lumps, each of its own shape (`M_FX_Lump`), and smoke leaves soot on whatever stands over it (`M_FX_Soot`). Between two pictures what is seen goes on from where it was, by the picture of how it goes, so it does not show double and does not blink.
+  Its lamp flickers as its film does.
+- **An explosion** goes off once and is over. Its cloud is the film on six cards in depth, each its own size, moment and way round, with the same way from picture to picture: the game lights its smoke, which has a lit and a shaded
   side by where the level's sun stands (the first atmosphere light), and what burns gives its own light. Sparks, pieces,
-  arms and dust are particles whose places are worked out from their age, so one of any size goes as the render's does. Start it again for another: the pieces fly another way.
+  arms and dust are particles whose places are worked out from their age, so one of any size goes as the render's does. One by the ground
+  leaves soot on it, a decal that goes twenty seconds after the cloud, grit, and small fires that burn on and light what is near. A black pall climbs from it for twice as long
+  as the cloud lasts. Its light stands on six places on the outside of the cloud: from its middle it lit only the inside of the drum it came from. What stands in the cloud is hidden by how much of it is before it, so a wall beside it does not cut it. Start it again for another: the pieces fly another way.
+- **The light of a fire, an orb and an explosion** comes from six places in it, coloured by how high in the fire each is, that wander as it does: so a shadow's edge is as
+  soft as the fire is large. A seventh, faint, cool and without shadows, stands for what the air gives back: what is near and turned away is dark and no hole.
 - **A trail** shows only while what it is on moves: `From` and `To` are its two ends, in cm from the socket.
 - **Times** in the editor, PC busy: all 20 kinds at once 100 s, one kind 5 to 12 s, nothing changed 3 s.
 - **What it cannot do**: an aura is flame over the skin, and which mesh wears it is not known at the import: set `MI_FX_<name>` as the mesh's Overlay

@@ -7,7 +7,7 @@ import copy, hashlib, json, os, re, sys, types
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.dirname(HERE)
 FACTS = json.load(open(os.path.join(HERE, "fx_facts.json")))
-world, tags, asleep, asked = {}, {}, set(), []
+world, tags, asleep, asked, called = {}, {}, set(), [], []
 
 
 class Thing(object):
@@ -55,6 +55,7 @@ class Lib(object):
     def set_material_instance_parent(mi, parent): mi.have["parent"] = parent
     def set_material_instance_vector_parameter_value(mi, k, v): mi.have[k] = v
     set_material_instance_scalar_parameter_value = set_material_instance_texture_parameter_value = set_material_instance_vector_parameter_value
+    def get_material_instance_texture_parameter_value(mi, k): return mi.have.get(k)
     def update_material_instance(mi): pass
 
 
@@ -75,6 +76,7 @@ def tool(name, a):
     path = ref["refPath"].split(".")[0]
     s = world[path]
     asked.append(path)
+    called.append((name, json.dumps(a)))
     asleep.add(path)
     if name == "AddUserVariables":
         s.user += a["variablesToAdd"]
@@ -175,7 +177,8 @@ unreal.get_editor_subsystem = lambda kind: types.SimpleNamespace(get_editor_worl
 unreal.NiagaraFunctionLibrary = types.SimpleNamespace(spawn_system_at_location=spawn)
 unreal.EditorAssetLibrary = types.SimpleNamespace(save_asset=lambda p, only: True, duplicate_asset=duplicate, delete_asset=lambda p: (world.pop(p), asleep.discard(p)))
 engine = {"version": "5.9.0-1+++UE5+Release-5.9", "r.MegaLights.EnableForProject": 1, "r.RayTracing": 1}
-unreal.SystemLibrary = types.SimpleNamespace(get_engine_version=lambda: engine["version"], get_console_variable_int_value=lambda name: engine.get(name, 0))
+cleared = []
+unreal.SystemLibrary = types.SimpleNamespace(execute_console_command=lambda world, what: cleared.append((what, len(called))), get_engine_version=lambda: engine["version"], get_console_variable_int_value=lambda name: engine.get(name, 0))
 unreal.EditorLoadingAndSavingUtils = types.SimpleNamespace(reload_packages=reload_packages)
 unreal.load_package = lambda p: world[p]
 
@@ -205,9 +208,10 @@ def run(effects, plugin=True, **more):
         return world[path]
 
     words = {"unreal": unreal, "json": json, "os": os, "re": re, "math": __import__("math"), "hashlib": hashlib, "ARGS": dict(more, effects=effects), "answer": answer, "into": "/Game/A", "looked_over": set(), "checked": {},
-             "short": lambda p: p.rsplit("/", 1)[-1], "package": lambda a: a.path, "kind": lambda a: a.cls, "asset_exists": lambda p: p in world, "load": lambda p, *a: world[p], "touch": lambda a: touched.__setitem__(a.path, a),
+             "short": lambda p: p.rsplit("/", 1)[-1], "package": lambda a: a.path, "kind": lambda a: a.cls, "asset_exists": lambda p: p in world, "load": lambda p, *a: Thing(p, "Texture2D") if p.startswith("/Engine/") else world[p], "touch": lambda a: touched.__setitem__(a.path, a),
              "say": lambda k, t: answer[k].append(t) if t not in answer[k] else None, "has": lambda m, k: True, "drawing": lambda m: hashlib.md5(repr([n.have.get("code") for n in m.nodes]).encode()).hexdigest(), "shown_by": lambda mi, v: "same",
-             "tools": types.SimpleNamespace(create_asset=create, import_asset_tasks=import_tasks), "edit": Lib}
+             "tools": types.SimpleNamespace(create_asset=create, import_asset_tasks=import_tasks), "edit": Lib,
+             "SLOTS": {"color": "BaseColorMap", "normal": "NormalMap", "orm": "ORMMap", "glow": "EmissiveMap"}}
 
     def tag(asset, name, value=None):
         if value is None:
@@ -256,9 +260,9 @@ def declared(code):
 looks = {"hashlib": __import__("hashlib"), "unreal": unreal}
 exec(compile(open(os.path.join(SRC, "art_fx_looks.py")).read(), "art_fx_looks.py", "exec"), looks)
 for look, (on, reads, code, own) in [(look, (list(of) + [""])[:4]) for look, of in looks["FX_LOOKS"].items()]:
-    check(bool(own) == ("burns" in on or on == "decal"), "M_FX_%s: what burns in it is said by itself" % look)
+    check(bool(own) == ("burns" in on or on in ("decal", "solid")), "M_FX_%s: what burns in it is said by itself" % look)
     names = list(declared(code))
-    given = set("X Glow Luck Core Main Edge More UV Behind Ahead P Eye Clock Hit Lean Normal".split()) | set(reads)
+    given = set("X Glow Luck Core Main Edge More UV Behind Ahead P Eye Clock Hit Lean Normal Hot Ash N".split()) | set(reads)
     check(not given & set(names) and (on == "mesh" or names), "M_FX_%s says anew what %s is" % (look, given & set(names)))
     check("leaf" not in on or "Behind" not in code, look)
     check(".Sample(" not in code, "M_FX_%s: a ray that finds it has no pixel beside it; Texture2DSample knows" % look)
@@ -266,6 +270,9 @@ for look, (on, reads, code, own) in [(look, (list(of) + [""])[:4]) for look, of 
 for f in FACTS:
     if f["kind"] == "flame":
         check("float4(%s)" % ", ".join("%g" % x for x in f["film_full"]) in looks["FX_LOOKS"]["Flame"][2], "a flame's film is measured by %s" % f["film_full"])
+        check("float3(%s)" % ", ".join("%g" % x for x in f["film_full"][:3]) in looks["FX_LOOKS"]["Blaze"][2], "and so is a torn one's")
+    if "goes" in f and "Way" in f["pictures"]:
+        check("%g" % (2 * f["goes"]) in looks["FX_LOOKS"]["Blaze" if f["kind"] == "flame" else "Blast"][2], "how far a film's picture says it goes is %s" % f["goes"])
 
 all_ = files(FACTS)
 
@@ -298,8 +305,10 @@ for f in FACTS:
     for name, e in s.emitters.items():
         r = e["renderers"]
         check(len(r) == 1, "%s of %s has %d renderers" % (name, f["effect"], len(r)))
-        lights += r[0]["kind"] == "Light"
-        check(r[0]["kind"] == "Light" or r[0]["Material"]["refPath"].split(".")[0] in world, r[0])
+        # Beside its lamp a fire has the faint light all it lights gives back, and what goes off the small fires it leaves.
+        lights += r[0]["kind"] == "Light" and name not in ("Fill", "Glows")
+        wears = [r[0]["Material"]] if "Material" in r[0] else [m["ExplicitMat"] for m in r[0].get("OverrideMaterials", [])]
+        check(r[0]["kind"] == "Light" or wears and all(m["refPath"].split(".")[0] in world for m in wears), r[0])
         known = set(k.rsplit("/", 1)[-1] for k in e["in"])
         for key, value in e["in"].items():
             check(value is not None, "%s: %s of %s is never said" % (f["effect"], key, name))
@@ -323,8 +332,13 @@ check(not a["new"] and not a["renewed"] and not asked, (a, asked[:3]))
 other = files(FACTS)
 other[0]["color"] = [0.1, 0.2, 1.0]
 was = world["/Game/A/NS_" + FACTS[0]["effect"]]
+del called[:]
 a = run(other)
 check(a["renewed"] == ["NS_" + FACTS[0]["effect"]] and world["/Game/A/NS_" + FACTS[0]["effect"]] is was and not asleep, a)
+
+# And no more of it is said again than what is another: the engine compiles what it is told.
+check(not any(name.startswith("Add") and name != "AddUserVariables" and '"Spare"' not in told for name, told in called), sorted(set(name for name, _ in called)))
+check(json.dumps([0.1, 0.2, 1.0])[1:-1].split(", ")[0] in "".join(told for name, told in called if name == "AddUserVariables"), "its colour is told")
 
 # What somebody changed stays, and is not asked about: that would stop it in the editor.
 was.emitters[next(iter(was.emitters))]["renderers"][0]["SortOrder"] = 3
@@ -371,6 +385,23 @@ a = run(files([one for one in FACTS if one.get("lights_cd")][:2]), all=True)
 check(sum("MegaLights" in n for n in a["notes"]) == 1, a["notes"])
 engine["r.MegaLights.EnableForProject"] = 1
 check(not any("MegaLights" in n for n in run(files([one for one in FACTS if one.get("lights_cd")][:2]), all=True)["notes"]), "and not where they are on")
+# What an explosion bursts flies in what is made for that, with its own pictures: the material a game's things share is not touched.
+shared, own = Thing("/Game/Relay/M_Art", "Material"), Thing("/Game/A/MI_Keg", "MaterialInstanceConstant")
+own.have.update(parent=shared, BaseColorMap=Thing("/Game/A/T_Keg_BC", "Texture2D"))
+world.update({"/Game/Relay/M_Art": shared, "/Game/A/MI_Keg": own})
+for name in ("SM_Keg_Torn", "SM_Keg_Lid"):
+    world["/Game/A/" + name] = Thing("/Game/A/" + name, "StaticMesh")
+    world["/Game/A/" + name].have["static_materials"] = [types.SimpleNamespace(get_editor_property=lambda key: own)]
+    world["/Game/A/" + name].get_bounds = lambda: types.SimpleNamespace(box_extent=types.SimpleNamespace(x=30.0, y=30.0, z=45.0))
+burst = dict([one for one in FACTS if one["kind"] == "explosion"][0], effect="Keg", bursts=["SM_Keg_Torn", "SM_Keg_Lid"])
+del cleared[:], called[:]
+a = run(files([burst]))
+check(not a["failed"] and not a["wrong"] and "M_FX_Torn" in a["new"] and "MI_FX_Keg_MI_Keg" in a["new"], a)
+check(world["/Game/A/MI_FX_Keg_MI_Keg"].have["parent"] is world["/Game/Relay/M_FX_Torn"] and "used_with_niagara_mesh_particles" not in shared.have, "it wears its own")
+# All of it is one frame to the editor, which would keep what each call leaves until that is over: 14 GB for this one.
+gaps = [b[1] - a_[1] for a_, b in zip(cleared, cleared[1:])]
+check(len(cleared) > 8 and all(what == "OBJ GC" for what, _ in cleared) and max(gaps) <= 40, (len(cleared), max(gaps or [0])))
+check({"Shell", "Lid"} <= set(world["/Game/A/NS_Keg"].emitters), list(world["/Game/A/NS_Keg"].emitters))
 # 5.8 has the plugin and asks for other words: only the materials are made there.
 engine["version"] = "5.8.2-1+++UE5+Release-5.8"
 a = run(files([one for one in FACTS if one.get("lights_cd")][:1]), all=True)

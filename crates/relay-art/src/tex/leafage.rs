@@ -385,8 +385,9 @@ fn blade(color: V3, other: V3, ivy: bool) -> [Vec<u8>; 2] {
         }
     };
     if ivy {
-        let foot = [0.02, 0.5];
-        for tip in [[0.99f32, 0.5f32], [0.47, 0.99], [0.47, 0.01], [0.03, 0.92], [0.03, 0.08]] {
+        let along = |t: f32| (t + crate::world::leaf::BEHIND as f32) / (1. + crate::world::leaf::BEHIND as f32);
+        let foot = [along(0.), 0.5];
+        for tip in [[along(0.99), 0.5f32], [along(0.47), 0.99], [along(0.47), 0.01], [along(0.), 0.92], [along(0.), 0.08]] {
             veins.push((foot, tip, 0.0105, 0.0030));
             sprout(&mut veins, foot, tip, 6, 0.0036, 0.78, 0.36);
         }

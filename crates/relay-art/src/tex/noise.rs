@@ -472,9 +472,10 @@ pub fn spots(p: V3, share: f32, seed: u32, wrap: Wrap) -> f32 {
     most
 }
 
-/// Fine lines strewn over a flat piece, one or none a cell: 1 in the middle of one. `wide` is in cells.
+/// Fine lines strewn over a flat piece, one or none a cell: 1 in the middle of one. `wide` is in cells, and so is a pixel, `px`: a
+/// line thinner than that is as wide as it and so much fainter, all along; cut off at its true width it would come out in dots.
 #[inline]
-pub fn scratches(p: [f32; 2], wide: f32, share: f32, seed: u32, wrap: Wrap) -> f32 {
+pub fn scratches(p: [f32; 2], wide: f32, px: f32, share: f32, seed: u32, wrap: Wrap) -> f32 {
     let ((xi, x), (yi, y)) = (floor(p[0]), floor(p[1]));
     let mut most = 0f32;
     for j in -1..=1 {
@@ -494,7 +495,8 @@ pub fn scratches(p: [f32; 2], wide: f32, share: f32, seed: u32, wrap: Wrap) -> f
             if t < 1. {
                 let s = along / half * if r(8) < 0.5 { 1. } else { -1. };
                 let w = wide * (1. - t * t) * (1. - 0.65 * s) * (0.35 + 1.1 * r(6) * r(6));
-                most = most.max((1. - across.abs() / w.max(1e-6)).clamp(0., 1.) * (0.35 + 0.65 * r(7)));
+                let seen = w.max(px * 1.1).max(1e-6);
+                most = most.max((1. - across.abs() / seen).clamp(0., 1.) * (w / seen).sqrt() * (0.35 + 0.65 * r(7)));
             }
         }
     }
@@ -789,7 +791,8 @@ pub fn log(p: V3, ring: f32, wild: f32, knots: f32, seed: u32, tile: f32) -> (f3
         let (a, r) = (u(1, 2) * std::f32::consts::TAU, ring * (5. + 7. * u(4, 5)));
         let bend = |k: u32, s: f32| smooth([p[0] / (ring * 55. * s), p[1] / (ring * 13. * s), p[2] / (ring * 13. * s)], seed ^ k, [0; 3]);
         let (y, z) = (p[1] - a.cos() * r + bend(11, 1.) * ring * 3.2 * wild, p[2] - a.sin() * r + bend(29, 1.) * ring * 3.2 * wild);
-        t = y.hypot(z) / ring + (0.9 * bend(3, 0.35) + 0.25 * bend(5, 0.12)) * wild;
+        // A year's line runs calm: with much small wander in it it is a crack.
+        t = y.hypot(z) / ring + (0.75 * bend(3, 0.45) + 0.07 * bend(5, 0.12)) * wild;
         if knots > 0. {
             // A branch every so far up the log, straight out from its middle.
             let step = ring * 42.;
@@ -930,7 +933,7 @@ mod tests {
             let (y, w) = (i as f32 * 0.13, [4, 6, 0]);
             assert!((one([0.3, y, 0.], 3, 1, w) - one([4.3, y, 0.], 3, 1, w)).abs() < 1e-3);
             assert!((cells([0.2, y, 0.5], 1, w).0 - cells([4.2, y, 0.5], 1, w).0).abs() < 1e-3);
-            assert!((scratches([0.4, y], 0.05, 0.9, 2, w) - scratches([0.4, y + 6.], 0.05, 0.9, 2, w)).abs() < 1e-3);
+            assert!((scratches([0.4, y], 0.05, 0.01, 0.9, 2, w) - scratches([0.4, y + 6.], 0.05, 0.01, 0.9, 2, w)).abs() < 1e-3);
         }
     }
 }

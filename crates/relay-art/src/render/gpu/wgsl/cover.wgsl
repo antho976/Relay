@@ -298,8 +298,9 @@ fn streak(p: vec3f, a: f32, wide_: f32, seed: u32) -> f32 { return smooth_noise(
 fn fall_there(w: u32, uv: vec2f, marks: vec3f, foot: f32) -> f32 {
     let k = 1. / f(w + 6u);
     let a = lay_at(heap[w + 2u], uv.x * k, uv.y * k, foot * k).open;
-    // What is thick there stays to the end; what is thin goes first.
-    return eased(0., 0.55, a * 1.75 + marks.x * 0.80 * min(f(w + 4u), 1.5) - 1.50);
+    // What is thick there stays to the end; what is thin goes first. No two breadths of it are alike.
+    let some = lay_at(heap[w + 2u], uv.x * k * 0.23 + 0.41, uv.y * k * 0.11 + 0.67, foot * k * 0.23).open;
+    return eased(0., 0.55, a * 1.75 + marks.x * 0.80 * min(f(w + 4u), 1.5) - 1.94 + 0.62 * some);
 }
 
 struct Top { lean: vec2f, white: f32, color: vec3f }
@@ -314,15 +315,17 @@ fn water_top(at: u32, uv: vec2f, marks: vec3f, foot: f32) -> Top {
     }
     let fast = marks.z;
     // Two trains of them, one across the other; long along the way it flows where it is fast.
-    let long = 1. / (1. + 1.6 * fast);
+    let long = 1. / (1.6 + 2.4 * fast);
     let a = lay_at(heap[at + 1u], uv.x * k, uv.y * k * long, foot * k);
     let b = lay_at(heap[at + 1u], uv.y * k * 2.3 * long + 0.37, uv.x * k * 2.3 + 0.61, foot * k * 2.3);
-    let lean = (a.lean + 0.6 * b.lean.yx) * (ripple * (0.32 + 1.5 * fast));
+    let lean = (a.lean + 0.35 * b.lean.yx) * (ripple * (0.10 + 1.05 * fast));
     let near_ = lay_at(white_, uv.x * w, uv.y * w * long, foot * w).color.x;
     let far_ = lay_at(white_, uv.x * w * 0.31 + 0.2, uv.y * w * 0.31 * long + 0.7, foot * w * 0.31).color.x;
-    let much = min(marks.x * f(at + 4u), 1.);
+    // Lines of it go with the current, far drawn out: they say which way it runs.
+    let lines = eased(0.52, 0.80, lay_at(white_, uv.x * w * 0.9 + 0.31, uv.y * w * 0.07 + 0.17, foot * w * 0.9).color.x) * eased(0.06, 0.30, fast);
+    let much = min((marks.x + 0.30 * lines) * f(at + 4u), 1.);
     // Little of it is a net of threads, all of it is white.
-    let white = eased(0., 0.34, (near_ * 0.65 + far_ * 0.35) * 0.9 + much * 1.25 - 0.92) * eased(0.02, 0.2, much);
+    let white = eased(0., 0.50, (near_ * 0.65 + far_ * 0.35) * 0.95 + much * 0.98 - 0.90) * eased(0.02, 0.2, much);
     let foam = vec3f(0.84, 0.88, 0.90);
     // Where it falls it is drawn out into threads, dark water between them.
     let falls = eased(0.55, 0.95, fast);

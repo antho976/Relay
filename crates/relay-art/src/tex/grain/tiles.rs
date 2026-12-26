@@ -40,7 +40,7 @@ pub fn oak(p: &mut Plot) {
     let fibre = p.cloud([14. * MM, 0.34 * MM], 3, 0.75, 0., 5);
     let wool = p.cloud([3. * MM, 0.8 * MM], 3, 0.6, 0.2, 6);
     put!(p, |i| -0.10 * MM * pores[i] - 0.03 * MM * small[i] + 0.0055 * MM * fibre[i] + 0.004 * MM * wool[i],
-        -0.42 * pores[i] - 0.18 * small[i] + 0.13 * rays[i] + 0.060 * fibre[i] + 0.025 * wool[i] + 0.05 * bands[i].clamp(-1., 1.),
+        -0.62 * pores[i] - 0.27 * small[i] + 0.16 * rays[i] + 0.060 * fibre[i] + 0.025 * wool[i] + 0.05 * bands[i].clamp(-1., 1.),
         0.16 * pores[i] + 0.05 * small[i] - 0.07 * rays[i] + 0.030 * fibre[i]);
     stronger(p, 1.7);
 }
@@ -51,7 +51,7 @@ pub fn fine_wood(p: &mut Plot) {
     let fibre = p.cloud([10. * MM, 0.22 * MM], 3, 0.75, 0., 5);
     let ribbon = p.cloud([26. * MM, 2.4 * MM], 3, 0.6, 0.4, 6);
     put!(p, |i| -0.07 * MM * pores[i] + 0.0035 * MM * fibre[i],
-        -0.38 * pores[i] + 0.055 * fibre[i] + 0.05 * ribbon[i], 0.14 * pores[i] + 0.03 * fibre[i] - 0.03 * ribbon[i]);
+        -0.54 * pores[i] + 0.065 * fibre[i] + 0.05 * ribbon[i], 0.14 * pores[i] + 0.03 * fibre[i] - 0.03 * ribbon[i]);
     stronger(p, 1.7);
 }
 
@@ -274,7 +274,7 @@ pub fn silk(p: &mut Plot) {
 pub fn velvet(p: &mut Plot) {
     let pile = p.cells([0.20 * MM, 0.20 * MM], None, 1);
     let lie = p.cloud([5. * MM, 5. * MM], 5, 0.68, 0.8, 2);
-    put!(p, |i| 0.020 * MM * (1. - pile[i][0]), 0.26 * (0.45 - pile[i][0]) + 0.07 * lie[i] + 0.08 * (pile[i][2] - 0.5), 0.);
+    put!(p, |i| 0.020 * MM * (1. - pile[i][0]), 0.20 * (0.45 - pile[i][0]) + 0.022 * lie[i] + 0.06 * (pile[i][2] - 0.5), 0.);
 }
 
 pub fn knit(p: &mut Plot) {

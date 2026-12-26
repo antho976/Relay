@@ -11,13 +11,13 @@ use std::f64::consts::TAU;
 /// A sack of something, tied at its neck: it stands, and its weight has gone to its foot.
 pub(super) fn sack(w: &mut Works, s: &Prop) {
     let [x, y, h] = s.size;
-    let (seg, rows) = ([40, 24, 14, 8][w.level.min(3) as usize], [22, 13, 8, 5][w.level.min(3) as usize]);
+    let (seg, rows) = ([96, 28, 14, 8][w.level.min(3) as usize], [72, 15, 8, 5][w.level.min(3) as usize]);
     let seed = s.seed as u32;
     let n = |p: [f64; 3], k: u32| noise::smooth(p.map(|v| v as f32), seed ^ k, [0; 3]) as f64;
     let lean = [w.d.from(-0.10, 0.10) * h, w.d.from(-0.10, 0.10) * h];
     let tie = 0.88;
     // Out from its middle at a share of its height: a belly, a neck drawn together, and the cloth that stands over the string.
-    let prof = |t: f64| if t < tie { let u = t / tie; (1. - (2. * u - 0.62).abs().powf(2.6) * 0.30).max(0.) * (1. - ((u - 0.70).max(0.) / 0.30).powi(2) * 0.72) } else { 0.20 + (t - tie) / (1. - tie) * 0.12 };
+    let prof = |t: f64| if t < tie { let u = t / tie; (1. - (2. * u - 0.62).abs().powf(2.6) * 0.30).max(0.) * (1. - ((u - 0.70).max(0.) / 0.30).powi(2) * 0.72) } else { 0.17 + ((t - tie) / (1. - tie)).sqrt() * 0.26 };
     let mut line: Vec<[f64; 2]> = vec![[0., 0.012 * h]];
     line.extend((0..=rows).map(|j| { let t = j as f64 / rows as f64; [prof(t).max(0.05), t * h] }));
     line.push([0., h * 0.95]);
@@ -29,8 +29,18 @@ pub(super) fn sack(w: &mut Works, s: &Prop) {
     w.turned(0, &line, seg << w.level, &|a, i| {
         let t = line[i][1] / h;
         // Folds run down from the string and die out in the belly; what is in it pushes out here and there.
-        let fold = (1. - ((t - tie).abs() / 0.34).min(1.)) * 0.16 * (a * 9. + 2.2 * n([a.cos() * 1.3, a.sin() * 1.3, 0.], 1)).sin();
-        1. + fold + 0.15 * n([a.cos() * 1.5, a.sin() * 1.5, t * 2.4], 2) + 0.05 * n([a.cos() * 4., a.sin() * 4., t * 6.], 3)
+        // Cloth drawn together by a string lies in sharp pleats, deep at the string and each as far down as it likes; over it they stand open.
+        let ways = a * 11. + 2.6 * n([a.cos() * 1.3, a.sin() * 1.3, 0.], 1) + 0.8 * n([a.cos() * 2., a.sin() * 2., t * 3.], 8);
+        let down = 0.42 + 0.30 * n([a.cos() * 1.7, a.sin() * 1.7, 3.], 9);
+        let fold = if t < tie { (1. - (tie - t) / down).clamp(0., 1.).powf(1.4) * 0.24 } else { 0.30 } * (1. - 2. * (ways * 0.5).sin().abs().powf(0.6));
+        // And it is creased all over, finer than it is folded.
+        let crease = 0.045 * (0.35 - (n([a.cos() * 5., a.sin() * 5., t * 7.], 11) * 2.4).abs()) + 0.022 * (0.35 - (n([a.cos() * 11., a.sin() * 11., t * 15.], 12) * 2.4).abs());
+        // It has sat down on itself: rolls of slack cloth go part of the way round it, sharp above and round below, most of them low.
+        let round = [a.cos() * 1.1, a.sin() * 1.1, 0.];
+        let q = (t * 5.2 + 1.5 * n(round, 5)).rem_euclid(1.);
+        let slack = (0.55 + 0.9 * n([a.cos() * 1.9, a.sin() * 1.9, t * 2.], 6)).clamp(0., 1.) * (1. - (t / tie).powi(2)).max(0.) * (t * 9.).min(1.);
+        let roll = 0.075 * slack * (if q < 0.72 { (q / 0.72 * std::f64::consts::PI * 0.5).sin() } else { 1. - (q - 0.72) / 0.28 } - 0.5);
+        1. + fold + roll + crease * (t * 12.).min(1.) + 0.15 * n([a.cos() * 1.5, a.sin() * 1.5, t * 2.4], 2) + 0.05 * n([a.cos() * 4., a.sin() * 4., t * 6.], 3)
     }, &map);
     w.parts[0].soft = false;
     let r = 0.215;
