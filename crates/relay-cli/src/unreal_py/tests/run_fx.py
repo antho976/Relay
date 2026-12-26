@@ -7,7 +7,7 @@ import copy, hashlib, json, os, re, sys, types
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.dirname(HERE)
 FACTS = json.load(open(os.path.join(HERE, "fx_facts.json")))
-world, tags, asleep, asked = {}, {}, set(), []
+world, tags, asleep, asked, called = {}, {}, set(), [], []
 
 
 class Thing(object):
@@ -75,6 +75,7 @@ def tool(name, a):
     path = ref["refPath"].split(".")[0]
     s = world[path]
     asked.append(path)
+    called.append((name, json.dumps(a)))
     asleep.add(path)
     if name == "AddUserVariables":
         s.user += a["variablesToAdd"]
@@ -256,9 +257,9 @@ def declared(code):
 looks = {"hashlib": __import__("hashlib"), "unreal": unreal}
 exec(compile(open(os.path.join(SRC, "art_fx_looks.py")).read(), "art_fx_looks.py", "exec"), looks)
 for look, (on, reads, code, own) in [(look, (list(of) + [""])[:4]) for look, of in looks["FX_LOOKS"].items()]:
-    check(bool(own) == ("burns" in on or on == "decal"), "M_FX_%s: what burns in it is said by itself" % look)
+    check(bool(own) == ("burns" in on or on in ("decal", "solid")), "M_FX_%s: what burns in it is said by itself" % look)
     names = list(declared(code))
-    given = set("X Glow Luck Core Main Edge More UV Behind Ahead P Eye Clock Hit Lean Normal".split()) | set(reads)
+    given = set("X Glow Luck Core Main Edge More UV Behind Ahead P Eye Clock Hit Lean Normal Hot Ash N".split()) | set(reads)
     check(not given & set(names) and (on == "mesh" or names), "M_FX_%s says anew what %s is" % (look, given & set(names)))
     check("leaf" not in on or "Behind" not in code, look)
     check(".Sample(" not in code, "M_FX_%s: a ray that finds it has no pixel beside it; Texture2DSample knows" % look)
@@ -301,8 +302,10 @@ for f in FACTS:
     for name, e in s.emitters.items():
         r = e["renderers"]
         check(len(r) == 1, "%s of %s has %d renderers" % (name, f["effect"], len(r)))
-        lights += r[0]["kind"] == "Light"
-        check(r[0]["kind"] == "Light" or r[0]["Material"]["refPath"].split(".")[0] in world, r[0])
+        # Beside its lamp a fire has the faint light all it lights gives back, and what goes off the small fires it leaves.
+        lights += r[0]["kind"] == "Light" and name not in ("Fill", "Glows")
+        wears = [r[0]["Material"]] if "Material" in r[0] else [m["ExplicitMat"] for m in r[0].get("OverrideMaterials", [])]
+        check(r[0]["kind"] == "Light" or wears and all(m["refPath"].split(".")[0] in world for m in wears), r[0])
         known = set(k.rsplit("/", 1)[-1] for k in e["in"])
         for key, value in e["in"].items():
             check(value is not None, "%s: %s of %s is never said" % (f["effect"], key, name))
@@ -326,8 +329,13 @@ check(not a["new"] and not a["renewed"] and not asked, (a, asked[:3]))
 other = files(FACTS)
 other[0]["color"] = [0.1, 0.2, 1.0]
 was = world["/Game/A/NS_" + FACTS[0]["effect"]]
+del called[:]
 a = run(other)
 check(a["renewed"] == ["NS_" + FACTS[0]["effect"]] and world["/Game/A/NS_" + FACTS[0]["effect"]] is was and not asleep, a)
+
+# And no more of it is said again than what is another: the engine compiles what it is told.
+check(not any(name.startswith("Add") and name != "AddUserVariables" and '"Spare"' not in told for name, told in called), sorted(set(name for name, _ in called)))
+check(json.dumps([0.1, 0.2, 1.0])[1:-1].split(", ")[0] in "".join(told for name, told in called if name == "AddUserVariables"), "its colour is told")
 
 # What somebody changed stays, and is not asked about: that would stop it in the editor.
 was.emitters[next(iter(was.emitters))]["renderers"][0]["SortOrder"] = 3
