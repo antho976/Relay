@@ -265,9 +265,10 @@ pub fn sway(l: &Loose, x: &mut [V], v: &mut [V], moments: &[&Moment]) -> Vec<Vec
                 let part = |of: &dyn Fn(usize) -> V| (0..3).fold([0.; 3], |s, k| add(s, mul(of(t[k] as usize), by[k])));
                 let q = part(&|v| mix(from.wall[v], to.wall[v]));
                 // A face is a wall only near it: a hem 14 cm under a hip is under the plane of a face
-                // there that looks up and back, and would be thrown up through the air by it.
+                // there that looks up and back, and would be thrown up through the air by it. So is the hem of
+                // a dress by a heel that comes up beside it: reached for from 12 cm, all the skirt wound itself round it.
                 let near = len(sub(x[i], q));
-                if near > (l.gap[i] + if l.care { 0.12 } else { NEAR }).max(if l.floor.is_some() { 0.05 } else { 0. }) { continue }
+                if near > (l.gap[i] + NEAR).max(if l.floor.is_some() { 0.05 } else { 0. }) { continue }
                 let n = looks(h, &mix);
                 let deep = l.gap[i] - dot(sub(x[i], q), n);
                 // Between a knee and the floor it is held fast: pushed out by both it would creep up the leg.
@@ -276,7 +277,7 @@ pub fn sway(l: &Loose, x: &mut [V], v: &mut [V], moments: &[&Moment]) -> Vec<Vec
                     x[i] = [was[i][0] + went[0], was[i][1] + went[1], z + 0.004];
                     continue;
                 }
-                if deep > 0. && near <= l.gap[i] + if l.care { 0.12 } else { NEAR } {
+                if deep > 0. && near <= l.gap[i] + NEAR {
                     let went = mul(part(&|v| sub(wide(to.wall[v]), wide(from.wall[v]))), 1. / l.steps as f64);
                     let thrown = sub(x[i], was[i]);
                     x[i] = add(x[i], mul(n, deep));

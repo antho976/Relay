@@ -353,21 +353,23 @@ fn layers(f: &Figure, k: f32) -> Vec<Layer> {
         let mut other: Vec<u32> = rest.iter().flatten().copied().filter(|v| nth(*v) == u32::MAX).collect();
         other.sort_unstable();
         other.dedup();
-        // Across from a point is a face that looks the other way: beside a hem the nearest may be another's.
-        let by = |p: V3, n: Option<V3>| {
+        // Across from a point is a face that looks the other way: beside a hem the nearest may be another's. And one that hangs on the same
+        // bones: where a hem lies folded on itself the nearest is often the next fold's, and goes elsewhere.
+        let unlike = |v: u32, t: &[u32; 3]| 1. - f.skin[v as usize].iter().filter(|x| x.1 > 0.).map(|x| x.1.min(t.iter().flat_map(|c| &f.skin[points[*c as usize] as usize]).filter(|y| y.0 == x.0).map(|y| y.1).sum::<f32>() / 3.)).sum::<f32>();
+        let by = |p: V3, n: Option<(V3, u32)>| {
             let mut best: Option<(f32, V3, u32)> = None;
             for (i, t) in own.iter().enumerate() {
                 let t3 = face(&here, t);
                 if len(sub(t3[0], p)) > 0.08 * k { continue }
                 let q = closest_on_tri(p, &t3);
-                let d = len(sub(p, q)) + if n.is_some_and(|n| dot(n, away(t3)) > -0.3) { 0.01 * k } else { 0. };
+                let d = len(sub(p, q)) + n.map_or(0., |(n, v)| if dot(n, away(t3)) > -0.3 { 0.01 * k } else { 0. } + 0.04 * k * unlike(v, t));
                 if d < best.map_or(0.05 * k, |b| b.0) { best = Some((d, q, i as u32)) }
             }
             best.map(|(_, q, t)| { let t = own[t as usize]; (t, part(q, face(&here, &t))) })
         };
         let mut with: Vec<With> = other.par_iter().with_min_len(64).filter_map(|v| {
             let (p, n) = (at[*v as usize], normal[*v as usize]);
-            let (on, part) = by(p, (!on_top.contains(v)).then_some(n))?;
+            let (on, part) = by(p, (!on_top.contains(v)).then_some((n, *v)))?;
             let (e, n) = (sub(p, at_part(&here, &on, &part)), unit(at_part(&out, &on, &part)));
             let off = dot(e, n);
             Some(With { point: *v, on, part, off: (len(sub(e, mul(n, off))) < 0.005 * k).then_some(off) })

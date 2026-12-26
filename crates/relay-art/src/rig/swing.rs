@@ -801,6 +801,14 @@ pub(super) fn deep(f: &Figure, c: &Clip) -> bool {
     })
 }
 
+/// Whether it goes round both legs to under the knees: a stride takes those as far through it as sitting down does.
+fn over_knees(f: &Figure, s: &Sway) -> bool {
+    let Kind::Sheet { sheet, round: true, open: false, .. } = &s.kind else { return false };
+    let g = globals(&f.joints, &f.rest());
+    let knee = f.joints.iter().zip(&g).filter(|(j, _)| super::moved::plain(&j.name).starts_with("calf_")).map(|(_, g)| g.t[2]).fold(f32::MIN, f32::max);
+    sheet.mesh.positions.iter().any(|p| p[2] < knee)
+}
+
 /// A sheet with what it lies on moved as that is in the finished figure: trousers get their last weights after a coat was cut to go over
 /// them, and lay 25 mm out of the coat's own idea of them over a lap.
 fn as_worn(f: &Figure, s: &Sway) -> Sway {
@@ -814,7 +822,7 @@ fn as_worn(f: &Figure, s: &Sway) -> Sway {
     let on: Vec<usize> = (0..s.wall.mesh.vertices()).into_par_iter().with_min_len(64).filter(|v| tree.nearest(s.wall.mesh.positions[*v], 0.003).is_some()).collect();
     let everyone: Vec<Option<u16>> = (0..f.joints.len() as u16).map(Some).collect();
     let at: Vec<V3> = on.iter().map(|v| s.wall.mesh.positions[*v]).collect();
-    for (v, w) in on.into_iter().zip(super::grow::copied(&at, &still, &everyone)) { s.wall.skin[v] = hang_on(w, 4) }
+    for (v, w) in on.into_iter().zip(super::grow::copied(&at, &still, &everyone)) { s.wall.skin[v] = hang(w) }
     s
 }
 
@@ -834,6 +842,7 @@ fn swung_so(f: &Figure, sways: &[Sway], clips: &[Clip], k: f32, kept: &Kept, qui
     for s in &sways {
         let t = std::time::Instant::now();
         let own = s.key(&f.joints);
+        let care = care || over_knees(f, s);
         let keys: Vec<Key> = (0..clips.len()).map(|c| {
             let mut h = blake3::Hasher::new();
             h.update(&own).update(&of_clip[c]).update(&k.to_le_bytes()).update(&[care as u8 + if quick { 2 } else { 0 }]);
@@ -1146,7 +1155,7 @@ fn run(f: &Figure, s: &Sway, c: &Clip, over: &[Over], wind: V3, k: f32, [care, q
     }
     let tree = relay_mesh::bvh::Bvh::new(tris.iter().map(|t| t.map(|v| made[v as usize])).collect());
     let gap: Vec<f64> = rest.iter().enumerate().map(|(i, p)| {
-        let own = match &s.kind { Kind::Sheet { .. } => 0.009, Kind::Rope { thick, .. } => thick[i] };
+        let own = match &s.kind { Kind::Sheet { .. } if care => 0.014, Kind::Sheet { .. } => 0.009, Kind::Rope { thick, .. } => thick[i] };
         let Some((d, q, t)) = tree.nearest(*p, own) else {
             // A lock that goes under a hood is further in than it is thick: there it stays, and is not driven out through the cloth. In is where
             // most ways out come to a back.
@@ -1156,8 +1165,9 @@ fn run(f: &Figure, s: &Sway, c: &Clip, over: &[Over], wind: V3, k: f32, [care, q
             return deep.unwrap_or(own as f64);
         };
         let [a, b, c] = tree.triangles()[t as usize];
-        // Folded over a knee, cloth as near the skin as it may be at rest would show it between its points.
-        let least = if care && !rope { 0.007 } else { 0.002 };
+        // Folded over a knee, cloth as near the skin as it may be at rest would show it between its points; and its bones and shapes
+        // bring one point in twenty no nearer than 11 mm to where it went.
+        let least = if care && !rope { 0.012 } else { 0.002 };
         if dot(sub(*p, q), cross(sub(b, a), sub(c, a))) > 0. { d.max(least) as f64 } else if rope { -d as f64 } else if care { least as f64 } else { 0.002 }
     }).collect();
     // A chain goes through the air for long; a broad thing on a line of bones (a tabard, a banner) is slowed by it as cloth is.
