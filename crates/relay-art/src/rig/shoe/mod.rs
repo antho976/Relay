@@ -241,16 +241,27 @@ fn leg(f: &Figure, side: &str) -> ([Option<usize>; 3], Vec<bool>) {
     (b, on)
 }
 
+/// How high up a leg its skin is its own, 1 at the knee and 2 at the hip: over that the other thigh has some of it.
+fn parted(f: &Figure, g: &[Trs], side: &str) -> f32 {
+    let at = |n: &str, s: &str| f.joints.iter().position(|j| super::moved::plain(&j.name) == format!("{n}_{s}"));
+    let (Some(own), Some(other), Some(knee)) = (at("thigh", side), at("thigh", if side == "l" { "r" } else { "l" }), at("calf", side)) else { return f32::MAX };
+    let of = |h: &super::Hang, t: usize| h.iter().filter(|x| super::motion::under(f, x.0 as usize, t)).map(|x| x.1).sum::<f32>();
+    let low = f.skin.iter().zip(f.mesh.positions.iter()).filter(|(h, _)| of(h, other) > 0.15 && of(h, own) >= of(h, other)).map(|(_, p)| p[2]).fold(f32::MAX, f32::min);
+    if low == f32::MAX { return low }
+    1. + (low - 0.01 * g[own].t[2] - g[knee].t[2]) / (g[own].t[2] - g[knee].t[2]).max(1e-3)
+}
+
 /// The shoes `r` says, over `skins`: the body's own first, then what is worn under them; and how much
 /// higher a body stands in them, on what arches if they are high. `slot`: the number of a material.
 pub fn make(r: &ShoesRecipe, f: &Figure, g: &[Trs], skins: &[&Figure], slot: &mut dyn FnMut(&str) -> u32) -> Result<(Vec<Fitted>, f32, Vec<Arch>), String> {
     let w = kind(&r.kind).ok_or_else(|| format!("no kind of shoe named {}", r.kind))?;
     let mut feet: Vec<(&str, Foot, [Option<usize>; 3])> = Vec::new();
+    // Of itself a boot ends under where two short thighs are one skin: higher up it would have to go with both of them.
+    let high = r.high.map_or_else(|| ["l", "r"].iter().fold(w.high, |h, s| h.min(parted(f, g, s).max(1.12))), |x| x as f32);
     for side in ["l", "r"] {
         let (b, on) = leg(f, side);
         if b[0].is_none() || b[1].is_none() { return Err(format!("it goes by the bones calf_{side}, foot_{side} and ball_{side}, and there is no {}", if b[0].is_none() { "calf" } else { "foot" })) }
         // The right leg of a body that is the same on both sides is the left one turned over.
-        let high = r.high.map_or(w.high, |x| x as f32);
         let same = feet.first().filter(|x| (0..3).all(|i| match (x.2[i], b[i]) { (Some(a), Some(b)) => len(sub([-g[a].t[0], g[a].t[1], g[a].t[2]], g[b].t)) < 0.0015, (None, None) => true, _ => false }));
         let foot = match same { Some(l) => l.1.over(), None => {
             let mut foot = Foot::new(f, g, b, &on, skins)?;
@@ -273,7 +284,6 @@ pub fn make(r: &ShoesRecipe, f: &Figure, g: &[Trs], skins: &[&Figure], slot: &mu
     // A body that was grown by hand may stand a little over the floor, or in it: in its shoes it stands on it.
     let floor = feet.iter().map(|x| x.1.world([0.; 3])[2]).fold(f32::MAX, f32::min);
     let up = if floor.abs() > 0.001 * k { lift - floor } else { lift };
-    let high = r.high.map_or(w.high, |x| x as f32);
     feet.iter_mut().for_each(|x| x.1.raise(on));
     let all: Vec<Foot> = feet.iter().map(|x| x.1.clone()).collect();
     let mut out = Vec::new();
@@ -373,7 +383,7 @@ fn closed(o: &mut Bits, l: &Last, d: &Design, top: Top) -> [f32; 2] {
     let beside = |p: V3| {
         let c = l.foot.axis(p[2]);
         let across = (p[1] - c[1] + 0.004 * k).abs() + (p[0] - c[0]).max(0.) * 6.;
-        least(0.0052 * k - across, least(p[2] - l.foot.ankle[2] + 0.004 * k, below(p) - 0.0065 * k, 0.002 * k), 0.002 * k)
+        least(0.0052 * k - across, least(p[2] - l.foot.ankle[2] + 0.004 * k, below(p) - 0.0042 * k, 0.002 * k), 0.002 * k)
     };
     let zip = |p: V3| beside(p) - 0.0026 * k;
     let laced = d.laces;
@@ -505,7 +515,20 @@ fn weights(o: &Bits, top: Top, f: &Figure, foot: &Foot, [calf, ankle, ball]: [Op
         let hip = thigh.and_then(|t| f.joints[t].parent);
         let on = |j: usize| thigh.is_none_or(|t| super::motion::under(f, j, t)) || high && Some(j) == hip;
         let got = super::grow::copied_of(&some.iter().map(|i| foot.world(o.by[*i])).collect::<Vec<_>>(), u, &all, &on);
-        some.iter().zip(got).for_each(|(i, w)| skin[*i] = Some(w));
+        // Short thighs share their skin with each other a long way down, and a long arm's hand hangs by: of the other leg a boot takes
+        // no more than keeps its edge on the skin, and of a hand nothing. The rest is its own thigh's.
+        let own = |j: usize| thigh.is_none_or(|t| super::motion::under(f, j, t));
+        let other = |j: usize| f.joints[j].parent == hip && f.joints[j].name.trim_end_matches(['l', 'r', 'L', 'R']) == thigh.map_or("", |t| f.joints[t].name.trim_end_matches(['l', 'r', 'L', 'R']));
+        let trunk = |j: usize| hip.is_some_and(|h| super::motion::under(f, h, j)) || f.joints[j].parent == hip && !other(j);
+        some.iter().zip(got).for_each(|(i, mut w)| {
+            if let Some(t) = thigh {
+                let mut left = 0.;
+                for x in &mut w { let most = if own(x.0 as usize) || trunk(x.0 as usize) { 1. } else if other(x.0 as usize) { 0.08 } else { 0. }; left += (x.1 - most).max(0.); x.1 = x.1.min(most) }
+                w.retain(|x| x.1 > 0.);
+                if left > 0. { match w.iter_mut().find(|x| x.0 as usize == t) { Some(x) => x.1 += left, None => w.push((t as u16, left)) } }
+            }
+            skin[*i] = Some(w)
+        });
     }
     (0..o.at.len()).map(|i| {
         let w = own(o.by[i], o.low[i]);

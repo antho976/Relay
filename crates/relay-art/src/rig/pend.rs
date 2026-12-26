@@ -236,10 +236,13 @@ impl Thing {
         // A place of now, as it lies to the body at either end of the step.
         let to: [Trs; 2] = std::array::from_fn(|k| hangs[k].then(&Trs::HERE.from(&hang)));
         let ways: [V3; 2] = std::array::from_fn(|k| self.way(hangs[k]));
-        for _ in 0..5 {
+        // Between a leg and the seat beside it each turns it back into the other, less every time: where it is out of both takes a few turns.
+        // Where it never is, the strap gives: it goes off the leg, and the seat has the turning of it.
+        let mut given = false;
+        for turns in 0..16 {
             let from = add(hang.t, mul(out, now.off));
             let mut worst: Option<(f32, V3, V3)> = None;
-            for (p, made) in &self.inner {
+            for (p, made) in self.inner.iter().filter(|_| !given) {
                 let r = turn(now.r, *p);
                 let q = add(from, r);
                 let d = |k: usize| deep(&body[k].1, to[k].point(q), ways[k]);
@@ -260,12 +263,16 @@ impl Thing {
             let Some((d, r, n)) = worst else { break };
             let about = cross(r, n);
             let arm = len(about);
-            if arm < 0.05 {
-                if now.off >= GIVE { break }
+            let off_leg = n == out;
+            let (about, by) = if off_leg && (arm < 0.05 || turns > 5 && now.off < GIVE) {
+                if now.off >= GIVE { given = true; continue }
                 now.off = (now.off + d).min(GIVE);
                 continue;
-            }
-            let (about, by) = (mul(about, 1. / arm), (d / arm).min(0.2));
+            } else if !off_leg && arm < 0.3 * len(r) {
+                // It stands on its end: it tips over the way it leans, or away from the body, as far as makes it so much shorter.
+                let lean = if arm > 0.01 { about } else { cross(r, out) };
+                (unit(lean), (2. * d / len(r).max(0.05)).sqrt().min(0.35))
+            } else { (mul(about, 1. / arm), (d / arm).min(0.2)) };
             now.r = turned(now.r, mul(about, by));
             // It is carried along by what pushes it, and does not spring off.
             let goes = (by / h * 0.12).min(3.);

@@ -1172,12 +1172,13 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
         f.morphs.push(Morph { name: s.name.clone(), moves });
     }
     if let Some(h) = &r.human { f.stoop = ((h.age - 50.) / 30.).clamp(0., 1.2) as f32 }
-    if r.human.as_ref().is_some_and(|h| h.weight > 1. || !h.fat.is_empty()) { f.girth = super::girth::Girth::of(&f).map(Arc::new) }
+    if let Some(h) = &r.human { f.girth = super::girth::Girth::needed(&f, h.weight >= 0.9 || !h.fat.is_empty()).map(Arc::new) }
     if let Some(m) = &r.eyes { super::face::add_eyes(&mut f, m).map_err(|e| fault(&r.span, e))? }
     super::holds::add_to(&mut f, &r.holds)?;
     // Last, so nothing above need know of them.
     if let Some(t) = &r.twist {
-        super::helpers::add(&mut f, t, if r.human.as_ref().is_some_and(|h| super::human::body::moulded(h)) { 0.15 } else { 0.38 }).map_err(|e| fault(&t.span, e))?;
+        let modelled = r.human.as_ref().is_some_and(|h| super::human::body::moulded(h));
+        super::helpers::add(&mut f, t, if modelled { 0.15 } else { 0.38 }).map_err(|e| fault(&t.span, e))?;
     }
     Ok(f)
 }

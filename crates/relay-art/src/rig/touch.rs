@@ -519,6 +519,12 @@ pub fn wrong(f: &Figure, c: &Clip, say: &mut super::sense::Say) {
     runs.retain(|s| s.to > s.from);
     // A foot that goes by the side of a step does not stand on it.
     runs.retain(|s| parts[s.part].kind != Kind::Foot || s.on == 0 || { let l = &lies[wrap((s.from + s.to) / 2, lies.len())]; l.at[s.part].iter().filter_map(|p| c.stage.from(s.on, *p, 0.03 * j.size.max(0.4))).any(|o| o.out[2] > 0.5) });
+    // Nor does a knee by the side of a bench rest on it, once its body has got up from there.
+    for r in runs.iter_mut().filter(|r| parts[r.part].kind == Kind::Knee && r.on > 0) {
+        let by = |i: usize| lies[wrap(i, lies.len())].low[r.part].is_none_or(|l| l.3[2] < 0.5);
+        while r.from < r.to && by(r.from) { r.from += 1 }
+        while r.to > r.from && by(r.to) { r.to -= 1 }
+    }
     // Nor does one that comes down onto a step, or a hand onto a rail, rest there before it is on it.
     for r in runs.iter_mut().filter(|r| matches!(parts[r.part].kind, Kind::Foot | Kind::Hand) && r.on > 0) {
         let near = 0.012 * j.size;

@@ -613,7 +613,10 @@ impl Plan<'_> {
                         self.wave(d, at(0.40), [p[0] * 1.10, p[1] + 0.02 * w, p[2] + 0.13 * w]);
                         self.hand(d, at(0.55), p);
                         self.hand(d, at(0.76), p);
-                        self.wave(d, at(0.84), [p[0] * 1.06, p[1] - 0.10 * w, p[2] + 0.11 * w]);
+                        // Off it before it goes ahead: its fingers hang, and would trail along.
+                        self.hand(d, at(0.795), [p[0] * 1.02, p[1] - 0.005 * w, p[2] + 0.05 * w]);
+                        self.hand(d, at(0.835), [p[0] * 1.04, p[1] - 0.05 * w, p[2] + 0.12 * w]);
+                        self.wave(d, at(0.875), [p[0] * 1.06, p[1] - 0.12 * w, p[2] + 0.13 * w]);
                         self.thigh(d, at(1.), 1., 0.66);
                     } else { for (t, much, along) in [(0.24, 0., 0.55), (0.46, 1., 0.80), (0.70, 1., 0.76), (1., 1., 0.66)] { self.thigh(d, at(t), much, along) } }
                     for (t, much, along) in [(0.26, 0., 0.55), (0.50, 1., 0.84), (0.72, 1., 0.90), (0.88, 1., 0.70), (1., 1., 0.76)] { self.thigh(f, at(t), much, along) }
@@ -660,6 +663,7 @@ impl Plan<'_> {
                         self.wave(f, at(0.16), [p[0] * 1.08, p[1] - 0.08 * w, p[2] + 0.10 * w]);
                         self.hand(f, at(0.27), p);
                         self.hand(f, at(0.46), p);
+                        self.hand(f, at(0.50), [p[0] * 1.02, p[1] - 0.005 * w, p[2] + 0.05 * w]);
                         self.wave(f, at(0.56), [p[0] * 1.08, p[1] - 0.10 * w, p[2] + 0.12 * w]);
                         self.hang(f, at(0.74));
                     } else { for (t, much, along) in [(0.30, 1., 0.62), (0.46, 1., 0.58), (0.72, 0., 0.40)] { self.thigh(f, at(t), much, along) } }

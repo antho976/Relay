@@ -352,14 +352,25 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
     // ---- the skin it goes over
     let on = super::wear::bones(f, &p.over)?;
     let mut tris: Vec<[V3; 3]> = over.to_vec();
+    // And skin whose greatest share is another's while its own together are the most: in an armpit three bones of the back and the collar bone
+    // share the half that is the trunk's. A plate takes its shape from the first, and only does not cut into the second.
+    let mut shared: Vec<[V3; 3]> = Vec::new();
+    let mostly = |h: &super::Hang| { let own: f32 = h.iter().filter(|x| on[x.0 as usize].is_some()).map(|x| x.1).sum(); own > 0.5 };
     for u in under {
         let of = |v: u32| { let h = &u.skin[v as usize]; h.iter().max_by(|a, b| a.1.total_cmp(&b.1)).is_some_and(|x| x.1 > 0. && on[x.0 as usize].is_some()) };
-        tris.extend(u.mesh.tris().filter(|t| t.iter().all(|v| of(*v))).map(|t| t.map(|v| u.mesh.positions[v as usize])));
+        for t in u.mesh.tris() {
+            let at = t.map(|v| u.mesh.positions[v as usize]);
+            if t.iter().all(|v| of(*v)) { tris.push(at) } else if t.iter().all(|v| of(*v) || mostly(&u.skin[*v as usize])) { shared.push(at) }
+        }
     }
     if tris.is_empty() {
         return Err(format!("no skin hangs on {}", p.over.join(", ")));
     }
     let tree = Bvh::new(tris);
+    // Of what lies round a trunk only: a limb's plate ends where the limb does.
+    let trunk = !f.joints.iter().zip(&on).any(|(j, o)| o.is_some() && ["upperarm", "lowerarm", "hand", "thigh", "calf", "foot"].iter().any(|n| super::moved::plain(&j.name).starts_with(n)));
+    let pits = f.joints.iter().zip(g).filter(|(j, _)| matches!(super::moved::plain(&j.name).as_str(), "upperarm_l" | "upperarm_r")).map(|(_, g)| g.t[2]).fold(f32::MAX, f32::min) - 0.045 * f.joints.iter().zip(g).find(|(j, _)| super::moved::plain(&j.name) == "head").map_or(1.6, |x| x.1.t[2]);
+    let shared = Some(Bvh::new(shared)).filter(|s| trunk && !s.triangles().is_empty());
     // What goes all the way round a trunk or a neck ends before an arm: skin that goes with a limb its line does not run through
     // would leave it as that moves.
     let limb = closed.then(|| {
@@ -434,6 +445,14 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
                     let (a, b, d, u) = (i.saturating_sub(1), (i + 1).min(ROUND - 1), j.saturating_sub(1), (j + 1).min(LONG - 1));
                     whole[j * ROUND + i] = (was[j * ROUND + a] + was[j * ROUND + b] + was[d * ROUND + i] + was[u * ROUND + i]) / 4.;
                 }
+            }
+        }
+        // Over what is shared it stands as far off as over the rest, in front of the armpits: higher up that is the shoulder's, and has a plate of its own.
+        if let Some(shared) = &shared {
+            for k in (0..raw.len()).filter(|k| !raw[*k].is_finite()) {
+                let r = whole[k];
+                let (o, d) = axis.ray(face, (step(k % ROUND, ROUND) * 2. - 1.) * half, span[0] + (span[1] - span[0]) * step(k / ROUND, LONG));
+                if let Some(h) = shared.ray(add(o, mul(d, REACH)), mul(d, -1.), REACH) { if add(o, mul(d, REACH - h.t))[2] < pits { whole[k] = r.max(REACH - h.t) } }
             }
         }
         let skin = whole.clone();
