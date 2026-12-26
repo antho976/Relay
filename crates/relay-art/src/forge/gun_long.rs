@@ -7,6 +7,14 @@ use super::gun_parts::Barrel;
 use crate::recipe::Shape;
 use std::f64::consts::PI;
 
+/// A shotgun's wrist from the scallops of its body to where its butt begins, `x` and `z` those of the stock: it turns down
+/// behind the triggers, for a hand that goes round it to have the front one ahead of its finger, and the comb begins behind the thumb.
+fn half_grip(x: f64, z: f64) -> Vec<Ring> {
+    // How far back, its top and its underside, and half its breadth there.
+    let k = [(-2., 16.5, -18.5, 15.5), (14., 14., -22., 14.8), (26., 8.4, -31., 14.4), (38., 2.4, -44.5, 14.4), (50., -2., -58.5, 14.8), (61., -4., -71., 15.3), (71., -4., -82.5, 15.6), (81., -3.2, -88.5, 15.8), (90., -2.6, -86., 15.9), (98., -2.2, -74., 15.9), (108., -2.8, -60., 16.), (121., -5.2, -50.4, 16.2)];
+    k.iter().enumerate().map(|(i, (d, top, low, wide))| ring([x - d, z + (top + low) / 2.], (top - low) / 2., *wide, if i < 2 { 3.4 - 0.5 * i as f64 } else { 2.4 }, 90. + (i as f64 - 6.).max(0.))).collect()
+}
+
 impl Bench {
     /// What goes to the shoulder. `x`, `z`: where it leaves the receiver, `h` half as high as that is there, `long` to its
     /// end; `drop`: how far a wooden one falls away from the barrel's line, 1 for a shotgun's.
@@ -55,8 +63,18 @@ impl Bench {
                 // Wood drawn back from the receiver: a wrist, a comb, and a butt with a pad.
                 let k = [ring([x + 2., z - 1.], h, 15.5, 3.4, 90.), ring([x - long * 0.10, z - 4. * drop], h * 0.88, 14.6, 2.8, 93.), ring([x - long * 0.23, z - 14. * drop], h * 0.86, 14.6, 2.4, 96.), ring([x - long * 0.38, z - 29. * drop], h * 1.14, 16.4, 2.3, 96.), ring([x - long * 0.62, z - 50. * drop], h * 1.68, 18.6, 2.3, 94.), ring([x - long * 0.86, z - 65. * drop], h * 2.16, 19.8, 2.4, 91.), ring([e, z - 70. * drop], h * 2.38, 20.2, 2.4, 90.)];
                 // A shotgun's goes on into the scallops of its body.
-                let rings: Vec<Ring> = (g.kind == "shotgun").then(|| Ring { at: [x + 22., 0., z], ..k[0] }).into_iter().chain(through(&k, if self.fine.seg > 1 { 6 } else { 3 })).collect();
+                let own = g.kind == "shotgun";
+                let k = if own { [half_grip(x, z), k[3..].to_vec()].concat() } else { k.to_vec() };
+                let rings: Vec<Ring> = own.then(|| Ring { at: [x + 22., 0., z], ..k[0] }).into_iter().chain(through(&k, if self.fine.seg > 1 { 6 } else { 3 })).collect();
                 let body = self.loft(&rings, [0., 0.]);
+                // The grip is cut off flat below, and shod with steel.
+                let foot = |b: &Bench, low: f64, high: f64| b.block([x - 110., -40., z + low], [x - 48., 40., z + high], 0.);
+                let body = if own {
+                    let shoe: Vec<Ring> = through(&half_grip(x, z), if self.fine.seg > 1 { 6 } else { 3 }).into_iter().map(|r| r.out(0.5)).collect();
+                    let shoe = keep(self.loft(&shoe, [0., 0.]), foot(self, -84.2, -81.6));
+                    self.rubbed("gun", "Steel", 0.4, shoe);
+                    cut(body, vec![foot(self, -110., -81.8)])
+                } else { body };
                 self.rubbed("gun", if g.grip == "polymer" { "Wood" } else { g.hand() }, 0.6, body);
                 let last = rings[rings.len() - 1];
                 let at = |d: f64, o: f64| Ring { at: [last.at[0] - d, 0., last.at[2]], ..last.out(o) };
@@ -398,27 +416,29 @@ pub fn shotgun(g: &Gun, b: &mut Bench) -> Mounts {
     let lever = cut(lever, vec![b.mill(&[[-70., 21., 0.], [-20., 21., 0.], [-20., 15.9, 6.], [-46., 12.4, 14.], [-70., 13.2, 0.]], &[], [-20., 20.], 0.)]);
     b.rubbed("lever", "Steel", 0.8, swung(lever, [-14., 0., 12.], 1, -5.));
     b.screw("lever", [-14., 0., 15.4], To::Up, 3.4, false, 90.);
-    let tang = b.flat(&[[-60., -5., 0.], [-60., 5., 0.], [-116., 3.4, 3.], [-122., 0., 1.], [-116., -3.4, 3.]], &[], [-40., 40.], 0.);
+    let tang = b.flat(&[[-60., -5., 0.], [-60., 5., 0.], [-100., 3.4, 3.], [-106., 0., 1.], [-100., -3.4, 3.]], &[], [-40., 40.], 0.);
     // ---- the stock, with the tang let into its wrist
     let back = b.stock(g, -62., -11., 17.5, if g.stock == "classic" { 368. } else { 240. }, 1.);
     if wrist {
-        let skin = |o: f64| through(&[ring([-60., -12.], 17.5 + o, 15.5 + o, 3.4, 90.), ring([-95., -15.], 15.4 + o, 14.6 + o, 2.8, 93.), ring([-138., -25.], 15.05 + o, 14.6 + o, 2.4, 96.)], 4);
-        let strip = keep(b.loft(&skin(0.9), [0., 0.]), tang);
-        let strip = cut(strip, vec![b.block([-200., -30., -80.], [0., 30., -14.], 0.)]);
+        let skin: Vec<Ring> = through(&half_grip(-62., -11.)[..5], 4).into_iter().map(|r| r.out(0.9)).collect();
+        let strip = keep(b.loft(&skin, [0., 0.]), tang);
+        let strip = cut(strip, vec![b.block([-200., -30., -90.], [0., 30., -22.], 0.)]);
         b.rubbed("gun", "Steel", 0.5, strip);
     }
     // Without a wrist to hold it has a grip under it.
     if !wrist { b.handle(g, [-50., -30.], 17., 98.); }
     let at = if wrist { -80. } else { -52. };
-    let slide = b.block([at - 6., -4., if wrist { 0.6 } else { 5. }], [at + 6., 4., if wrist { 6.4 } else { 13. }], 1.);
+    let slide = b.block([at - 6., -4., if wrist { -4. } else { 5. }], [at + 6., 4., if wrist { 6.4 } else { 13. }], 1.);
     b.rubbed("gun", "Bright", 0.8, cut(slide, (0..3).map(|i| { let (x, z) = (at - 4. + i as f64 * 3.2, if wrist { 5.6 } else { 12.2 }); b.block([x, -6., z], [x + 1.4, 6., z + 3.], 0.) }).collect()));
-    let bow: &[Q] = if wrist { &[[12., -35., 2.], [9., -58., 14.], [-9., -68., 16.], [-40., -66., 16.], [-55., -50., 8.], [-65., -34.6, 16.], [-80., -31.8, 60.], [-96., -32.2, 60.], [-113., -35.4, 60.], [-124., -38.4, 1.4], [-124., -31., 1.], [-96., -25., 4.], [-60., -25., 1.]] } else { &[[12., -35., 2.], [9., -58., 14.], [-9., -68., 16.], [-40., -66., 16.], [-56., -56., 4.], [-56., -30., 1.]] };
+    let bow: &[Q] = if wrist { &[[12., -35., 2.], [9., -58., 14.], [-9., -68., 16.], [-40., -66., 16.], [-55., -50., 8.], [-64., -35.4, 16.], [-77., -34.4, 60.], [-88., -41.6, 60.], [-96., -50., 1.], [-100., -46., 1.], [-78., -26., 4.], [-60., -25., 1.]] } else { &[[12., -35., 2.], [9., -58., 14.], [-9., -68., 16.], [-40., -66., 16.], [-56., -56., 4.], [-56., -30., 1.]] };
     b.guard("gun", "Steel", bow, &[[4., -40., 4.], [2.6, -55., 10.], [-11., -63., 13.], [-38., -61.4, 13.], [-52., -46., 6.], [-48., -40., 3.]], 5.);
-    b.trigger("gun", [-12., -38.], 20., true);
-    let second = swung(b.mill(&[[-39., -36., 1.], [-33., -36., 1.], [-34.4, -47., 8.], [-31.4, -56., 1.], [-34., -57.4, 1.], [-38.4, -48., 8.]], &[], [-2.4, 2.4], 0.7), [-36., 0., -38.], 1, 0.);
+    // Two of them, and a hand round the stock's wrist has the rear one, clear of the bow's back with its other fingers.
+    let (own, x) = if wrist { (-36., -14.) } else { (-12., -36.) };
+    b.trigger("gun", [own, -38.], 20., true);
+    let second = swung(b.mill(&[[x - 3., -36., 1.], [x + 3., -36., 1.], [x + 1.6, -47., 8.], [x + 4.6, -56., 1.], [x + 2., -57.4, 1.], [x - 2.4, -48., 8.]], &[], [-2.4, 2.4], 0.7), [x, 0., -38.], 1, 0.);
     b.rubbed("gun", "Bright", 0.8, second);
-    if wrist { b.lean = 80. }
-    let hold = if wrist { [-64., 0., -16.] } else { [-64., 0., -74.] };
+    if wrist { b.lean = 41. }
+    let hold = if wrist { [-113., 0., -43.] } else { [-64., 0., -74.] };
     b.point("grip_main", "gun", hold);
     b.point("grip_off", "barrel", [end * 0.62, 0., -26.]);
     b.point("thumb_off", "barrel", [end * 0.62 + 34., 24., -4.]);

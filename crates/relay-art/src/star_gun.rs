@@ -64,6 +64,13 @@ pub(crate) fn gun_of(v: Value) -> Option<Gun> {
     k.parts.iter().find_map(|p| match crate::forge::of(&p.1)? { Thing::Gun(g) => Some((**g).clone()), _ => None })
 }
 
+/// How far ahead of where a long gun names it the other hand has its front, for its fingers to go round what is there and not
+/// over its end, and how far it stays behind the muzzle, metres.
+const AHEAD: [(&str, f64); 3] = [("smg", -0.006), ("rifle", -0.010), ("scifi", 0.020)];
+const BEHIND: f64 = 0.078;
+/// How far under its place on a short gun the other hand has the first one's, its own first finger under the guard.
+const LOWER: f64 = 0.018;
+
 /// How a hand has a gun: the first on a figure its grip and trigger, another what is ahead of that.
 pub(crate) fn held(g: &Gun, f: &FigureRecipe, h: &mut HoldRecipe) -> anyhow::Result<()> {
     let on = |p: &Worn| crate::forge::of(&p.part.shape).is_some_and(|t| matches!(t, Thing::Gun(x) if x.kind == g.kind));
@@ -82,15 +89,24 @@ pub(crate) fn held(g: &Gun, f: &FigureRecipe, h: &mut HoldRecipe) -> anyhow::Res
     }
     h.what = Some(bone);
     h.kind = h.kind.or(Some(crate::rig::grip::Kind::Power));
-    h.at = h.at.or(at("grip_off"));
-    // A handle that stands is taken from its side; what lies along the barrel from below.
-    let stands = g.has("foregrip") || matches!(g.kind.as_str(), "pistol" | "revolver" | "flintlock");
-    // The hand comes from behind and beside, so its fingers go round slantwise.
-    // On another hand's fingers it lies slantwise too, its thumb ahead.
-    h.axis = h.axis.or(Some(if stands && !g.has("foregrip") { [0., -0.62, 0.785] } else if stands { [0., 0., 1.] } else { [-side * 0.53, -0.85, 0.] }));
+    // A handle that stands is taken from its side; what lies along the barrel from below, on ahead of the middle: the
+    // further out it is, the less that wrist is bent back.
+    let handle = g.has("foregrip");
+    let short = matches!(g.kind.as_str(), "pistol" | "revolver" | "flintlock");
+    let room = at("grip_off").zip(at("muzzle")).map_or(0., |(g, m)| (g[1] - m[1] - BEHIND).max(0.));
+    // What a hand has to stay on or clear of is right where the gun names its place.
+    let kind = g.kind.as_str();
+    let on = if handle || short || g.has("bipod") { 0. } else { AHEAD.iter().find(|a| a.0 == kind).map_or(0., |a| a.1.min(room)) };
+    h.at = h.at.or(at("grip_off").map(|[x, y, z]| if short { [x, y, z - LOWER] } else { [x, y - on, z] }));
+    // The hand comes from behind and beside, so its fingers go round slantwise, and its palm looks a little back at the
+    // elbow. On another hand's fingers it lies as that one does, its thumb ahead.
+    // Under what is flat below it lies flatter, or only an edge of that would be on the palm.
+    let (lies, looks) = match kind { "rifle" | "smg" if !g.has("bipod") => (32., 28.), "scifi" => (48., 36.), _ => (40., 36.) };
+    let way = |deg: f64| deg.to_radians().sin_cos();
+    h.axis = h.axis.or(Some(if handle { [0., 0., 1.] } else if short { let (s, c) = way(8.); [0., -s, c] } else { let (s, c) = way(lies); [-side * s, -c, 0.] }));
     // Both thumbs lie ahead on the side the second hand comes from, its own under the first's.
-    if !g.has("foregrip") { h.thumb = h.thumb.or(at("thumb_off").map(|[x, y, z]| [-x * side, y, z])) }
-    h.palm = h.palm.or(Some(if stands { [side, 0., 0.] } else { [0., 0., 1.] }));
+    if !handle { h.thumb = h.thumb.or(at("thumb_off").map(|[x, y, z]| [-x * side, y - on, z])) }
+    h.palm = h.palm.or(Some(if handle || short { [side, 0., 0.] } else { let (s, c) = way(looks); [-side * s, 0., c] }));
     Ok(())
 }
 

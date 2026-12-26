@@ -107,7 +107,12 @@ fn shaped(f: &Figure, lods: &[Figure]) -> Mended {
     let mut left = need;
     let mut shapes: Vec<Morph> = Vec::new();
     let mut amounts: Vec<Vec<Vec<f32>>> = f.clips.iter().map(|c| vec![Vec::new(); c.frames.len()]).collect();
-    let weigh = |p: &Push| p.values().map(|d| (len(*d) / k - LEFT).max(0.).powi(2)).sum::<f32>();
+    let weigh = |p: &Push| {
+        let mut v: Vec<f32> = p.values().map(|d| (len(*d) / k - LEFT).max(0.).powi(2)).collect();
+        // The small ones first: a map has no order, and which frame is worst must not turn on it.
+        v.sort_unstable_by(f32::total_cmp);
+        v.iter().sum::<f32>()
+    };
     while shapes.len() < MOST {
         let Some((at, worst)) = left.iter().map(weigh).enumerate().max_by(|a, b| a.1.total_cmp(&b.1)) else { break };
         // While there are not many, a spot of a finger's breadth is worth one too.

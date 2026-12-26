@@ -158,11 +158,20 @@ fn a_hand_has_its_trigger_and_points_it_ahead() {
             assert_eq!(f.holds.len(), 2, "{k} {one}");
             let index = f.holds[0].on.as_ref().unwrap().grip.off[1].unwrap();
             assert!(index[0].max(index[1]) < 0.003, "{k} {one}: the finger is {index:?} m off the trigger");
-            // The other hand's fingers are all on it, or on the first.
-            for (i, off) in f.holds[1].on.as_ref().unwrap().grip.off.iter().enumerate().skip(2).filter(|_| !matches!(*k, "pistol" | "revolver" | "flintlock")) {
-                assert!(off.is_none_or(|o| o[0] < 0.004 && o[1] < 0.002), "{k} {other}: finger {i} is {off:?} m off it");
+            // Every other finger is on what it holds, none closed beside it. But a little one at the thin end of a
+            // handle, and those of a hand round the first, may stand off it.
+            let (short, two) = (matches!(*k, "pistol" | "revolver"), f.holds.len() - (*k == "flintlock") as usize);
+            for (n, h) in f.holds.iter().enumerate().take(two) {
+                for (i, off) in h.on.as_ref().unwrap().grip.off.iter().enumerate().skip(if n == 0 { 2 } else { 1 }) {
+                    let least = match (n, i) { (0, 4) => 0.004, (1, ..) if short => 0.026, _ => 0.002 };
+                    assert!(off.is_none_or(|o| o[0] < least && o[1] < 0.004), "{k} {one}: finger {i} of hand {n} is {off:?} m off what it holds");
+                }
             }
-            // Ahead of the hand and a little across its palm, which is round the back of the handle; never away from it.
+            // The first hand's lower fingers go round, and do not only lie against the guard straight out.
+            let d = f.holds[0].digits;
+            for (i, f) in d.iter().enumerate().skip(2) { assert!(f[0] + f[2] > 100., "{k} {one}: finger {i} is only {f:?} bent") }
+            // Ahead of the hand and a little across its palm, which is round the back of the handle; never away from it, but
+            // on a stock's wrist, with the thumb over it.
             let at = |n: &str| f.joints.iter().position(|j| j.name == n).unwrap();
             let hand = relay_art::rig::hand::Hand::of(&f, one, &[]).unwrap();
             // Both told from the hand's own bone, since the arm goes where the other hand can reach.
@@ -171,7 +180,14 @@ fn a_hand_has_its_trigger_and_points_it_ahead() {
             let barrel = from(now[at(one)].r, relay_art::rig::math::turn(now[at("grip_x")].r, [0., -1., 0.]));
             let palm = from(rest[at(one)].r, hand.palm);
             let aside = barrel.iter().zip(palm).map(|(a, b)| a * b).sum::<f32>().asin().to_degrees();
-            assert!((-2. ..30.).contains(&aside), "{k} {one}: the barrel goes {aside} degrees aside");
+            let fine = if *k == "shotgun" { -32. ..-8. } else { -8. ..12. };
+            assert!(fine.contains(&aside), "{k} {one}: the barrel goes {aside} degrees aside");
+            // High on its grip: the root of the first finger well over the trigger, so that this comes to it nearly level.
+            let g = now[at("grip_x")];
+            let on = |n: &str| from(g.r, sub(now[at(&format!("{n}{}", &one[4..]))].t, g.t));
+            let (root, second) = (on("index_01"), on("index_02"));
+            let falls = ((second[2] - root[2]) / len(sub(second, root))).asin().to_degrees();
+            assert!((if *k == "shotgun" { -16. } else { -8. }..20.).contains(&falls), "{k} {one}: the first finger goes {falls} degrees up to the trigger");
         }
     }
 }
@@ -197,4 +213,53 @@ fn one_who_aims_has_an_eye_behind_the_sights() {
         assert!(off[0].hypot(off[2]) < 0.012, "{k}: the sights are {off:?} m from the eye");
         if two && k != "pistol" { assert!(off[1].abs() < 0.05, "{k}: the eye is {} m from where it is to be", off[1]) }
     }
+}
+
+/// How a wrist is, in degrees, seen as a doctor does: bent back, leant to the thumb, and turned palm up from the thumb being
+/// on top of the forearm; and how far the hand is from the end of the forearm, against at rest.
+fn wrist(f: &Figure, g: &[relay_art::rig::math::Trs], side: &str) -> [f32; 4] {
+    use relay_mesh::math::{cross, dot, mul, unit};
+    let at = |g: &[relay_art::rig::math::Trs], n: &str| g[f.joints.iter().position(|j| j.name == format!("{n}_{side}")).unwrap_or_else(|| panic!("no {n}_{side}"))].t;
+    let rest = globals(&f.joints, &f.rest());
+    let (shoulder, elbow, hand) = (at(g, "upperarm"), at(g, "lowerarm"), at(g, "hand"));
+    let (arm, ahead) = (unit(sub(hand, elbow)), unit(sub(at(g, "middle_01"), hand)));
+    let across = sub(at(g, "index_01"), at(g, "pinky_01"));
+    let thumb = unit(sub(across, mul(ahead, dot(across, ahead))));
+    let mirror = if side == "l" { -1. } else { 1. };
+    let back = mul(cross(ahead, thumb), mirror);
+    let flat = |v: [f32; 3]| unit(sub(v, mul(arm, dot(v, arm))));
+    let (up, thumb_) = (flat(sub(shoulder, elbow)), flat(thumb));
+    let turned = dot(cross(up, thumb_), arm).atan2(dot(up, thumb_)) * mirror;
+    let long = |g: &[relay_art::rig::math::Trs]| len(sub(at(g, "hand"), at(g, "lowerarm")));
+    [(-dot(arm, back)).atan2(dot(arm, ahead)).to_degrees(), (-dot(arm, thumb)).clamp(-1., 1.).asin().to_degrees(), turned.to_degrees(), (long(g) - long(&rest)).abs()]
+}
+
+#[test]
+fn a_wrist_goes_no_further_than_a_wrist_does() {
+    use rayon::prelude::*;
+    // One in the middle, one small and slight, one tall and broad; and one who shoots with the left. With the gun a game has:
+    // on a coarser one the fingers may lie otherwise.
+    let bodies = [("masc=0.8, muscle=0.5", "r"), ("masc=0.1, muscle=0.2, height=1.55", "r"), ("masc=1, muscle=0.9, height=1.95", "r"), ("masc=0.8, muscle=0.5", "l")];
+    let all: Vec<(&str, &str, &str)> = KINDS.iter().flat_map(|k| bodies.iter().map(move |(b, s)| (*k, *b, *s))).collect();
+    let wrong: Vec<String> = all.par_iter().flat_map_iter(|(k, body, own)| {
+        let other = if *own == "r" { "l" } else { "r" };
+        let two = if *k == "flintlock" { String::new() } else { format!("f.grip('hand_{other}', g)\n") };
+        let src = format!("g = forge.gun('{k}')\nf = Figure('SK_X')\nf.human({body}, tris=6000)\nf.socket('grip', 'hand_{own}')\nf.add(g, at='grip')\nf.grip('hand_{own}', g)\n{two}f.done()\nf.clip('Aim').stance('aim', seconds=1)\n");
+        let f = Engine::default().recipe("t.star", &src).and_then(|r| Engine::default().figures(None, &r, &[])).unwrap_or_else(|e| panic!("{k}: {e}")).into_iter().next().unwrap().figure;
+        let g = globals(&f.joints, &f.clips.iter().find(|c| c.name == "Aim").unwrap().frames[0]);
+        [*own, other].into_iter().filter(|s| s == own || !two.is_empty()).filter_map(|s| {
+            let [back, thumb, up, gap] = wrist(&f, &g, s);
+            // A living one goes some 70 back and forward, 20 to the thumb, 35 to 40 to the little finger, and with the forearm a
+            // quarter turn and a little each way: a hold stays inside that, and the hand on the trigger bent back by little over
+            // half of it.
+            let most = if s == *own { 40. } else { 56. };
+            let fine = (-40. ..most).contains(&back) && (-38. ..15.).contains(&thumb) && (-75. ..107.).contains(&up) && gap < 0.0005;
+            // Those that support a long gun go round it side by side: evenly along it, not like a claw's.
+            let at = |n: &str| g[f.joints.iter().position(|j| j.name == n).unwrap()];
+            let ends = ["index_03", "middle_03", "ring_03", "pinky_03"].map(|n| relay_art::rig::math::turn(relay_art::rig::math::inv(at("grip").r), at(&format!("{n}_{s}")).t)[1]);
+            if s == other && !matches!(*k, "pistol" | "revolver") && ends.windows(2).any(|w| !(0.006..0.050).contains(&(w[0] - w[1]).abs())) { return Some(format!("{k}, {body}, hand_{s}: its fingers lie at {ends:?} m along the gun")) }
+            (!fine).then(|| format!("{k}, {body}, hand_{s}: back {back:.0}, to the thumb {thumb:.0}, palm up {up:.0}, off its arm {:.1} mm", gap * 1000.))
+        }).collect::<Vec<_>>()
+    }).collect();
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

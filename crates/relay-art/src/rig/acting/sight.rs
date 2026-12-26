@@ -25,7 +25,11 @@ struct Aim<'a> {
     /// Skin of the shoulder's hollow and of the face on that side.
     hollow: Vec<usize>,
     face: Vec<usize>,
+    /// And of the trunk, that arms stay out of.
+    trunk: Vec<usize>,
     thing: Option<grip::Thing>,
+    /// Points of all of it, at rest, that the other arm stays out of.
+    of_it: Vec<V3>,
     /// Its own space to that of the hand at rest, from the wrist.
     own: V3,
 }
@@ -82,6 +86,8 @@ impl<'a> Aim<'a> {
         let every = |mut v: Vec<usize>, n: usize| { let s = v.len().div_ceil(n).max(1); v = v.into_iter().step_by(s).collect(); v };
         let p = &f.mesh.positions;
         let hollow: Vec<usize> = (0..p.len()).filter(|v| (p[*v][0] - mid[0]).abs() < 0.045 * size && (p[*v][2] - mid[2]).abs() < 0.085 * size && p[*v][1] < top[1] - 0.01 * size && trunk(*v)).collect();
+        let both = |v: usize| trunk(v) && !d.arms.iter().flatten().any(|a| motion::under(f, f.skin[v][0].0 as usize, a[0]));
+        let body: Vec<usize> = every((0..p.len()).filter(|v| p[*v][2] > d.mid[2] && p[*v][2] < top[2] - 0.05 * size && both(*v)).collect(), 260);
         // Only its front: what is within a little of the foremost near it.
         let front = |v: usize| hollow.iter().filter(|o| (p[**o][0] - p[v][0]).hypot(p[**o][2] - p[v][2]) < 0.02 * size).map(|o| p[*o][1]).fold(f32::MAX, f32::min);
         let hollow = every(hollow.iter().copied().filter(|v| p[*v][1] < front(*v) + 0.006 * size).collect(), 90);
@@ -90,7 +96,7 @@ impl<'a> Aim<'a> {
         // One held by its front too is nearer the body than one in two hands together.
         let ahead = mesh.positions.iter().map(|p| dot(at(*p), back)).fold(f32::MIN, f32::max);
         let out = if d.two.is_some() && ahead > 0.30 * size { 0.50 } else { 0.90 };
-        Some(Aim { d, k, set, sight, butt, out, eye, hollow, face, thing: grip::Thing::new(&mesh), own: wrist })
+        Some(Aim { d, k, set, sight, butt, out, eye, hollow, face, trunk: body, thing: grip::Thing::new(&mesh), of_it: mesh.positions.iter().copied().step_by(mesh.positions.len().div_ceil(500).max(1)).collect(), own: wrist })
     }
 
     fn set_of(&self, w: &Way) -> Set {
@@ -204,34 +210,106 @@ impl<'a> Aim<'a> {
         let g = self.body(&s);
         let q = self.turned();
         // The arm to there, the hand turned just so, the elbow swung to where the wrist has it easiest.
-        let put = |k: usize, to: V3, q: Q, told_: f32, s: &mut Set| {
+        let put = |k: usize, to: V3, q: Q, told_: f32, near: &[V3], s: &mut Set| {
             let Some(a) = d.arms[k] else { return };
+            let mut best = f32::MAX;
+            // The shoulder of an arm that comes to it gives a little too; that of one with a stock in it is where it is.
+            let easy = s.shoulder[k];
+            let gives: &[f32] = if k == self.k { &[0.] } else { &[0., -5., 5., -10., 10., -15.] };
+            for give in gives {
+            let mut so = *s;
+            so.shoulder[k][1] = easy[1] + give;
+            let g = if *give == 0. { g.clone() } else { self.body(&so) };
+            let moved: Vec<Trs> = g.iter().zip(&d.rest).map(|(g, r)| g.then(&Trs::HERE.from(r))).collect();
+            let trunk: Vec<V3> = self.trunk.iter().map(|v| self.skin(&moved, *v)).collect();
             let v = sub(to, g[a[0]].t);
             let [az, el] = told(k, v);
             let far = (len(v) / d.long(k)).clamp(0.3, 0.985);
-            let mut best = f32::MAX;
-            for i in 0..=52 {
-                let elbow = -14. + 2.5 * i as f32;
+            for i in 0..=88 {
+                let elbow = -60. + 2. * i as f32;
                 let Some(w) = d.held_so(k, [az, el, far, elbow], q) else { return };
-                let over = |x: f32, lo: f32, hi: f32| ((lo - x).max(x - hi).max(0.) / 9.).powi(2);
-                let c = over(w[0], -42., 50.) + over(w[1], -28., 18.) + over(w[2], -70., 72.) + 0.4 * ((elbow - told_) / 20.).powi(2) + ((elbow - told_ - 14.).max(0.) / 9.).powi(2) + (w[0] / 50.).powi(2) + (w[2] / 80.).powi(2);
-                if c < best { best = c; s.arm[k] = [az, el, far, elbow]; s.wrist[k] = w; s.aim[k][4] = 0. }
+                let c = strain(w, k == self.k || !long) + ((d.elbow_out(k, az, el, elbow) - told_) / 40.).powi(2) + (give / 16.).powi(2);
+                if c >= best { continue }
+                let c = c + d.crowded(k, g[a[0]].t, [az, el, far, elbow], &trunk);
+                if c >= best { continue }
+                let c = c + d.beside_it(k, g[a[0]].t, [az, el, far, elbow], near);
+                if c < best { best = c; s.shoulder[k] = so.shoulder[k]; s.arm[k] = [az, el, far, elbow]; s.wrist[k] = w; s.aim[k][4] = 0. }
+            }
             }
         };
-        put(k, wrist, q, if long { 34. } else if self.out < 0.7 { 10. } else { 14. }, &mut s);
+        put(k, wrist, q, 0., &[], &mut s);
         // The other hand where it is on it.
         if let Some(h) = d.f.holds.iter().find(|h| h.hand.side != k && h.on.as_ref().is_some_and(|o| o.follows)) {
             if let Some(on) = &h.on {
                 let now = Trs { t: sub(wrist, turn(q, self.own)), r: q, s: [1.; 3] };
                 let to = grip::hand_at(&h.hand, &on.grip.held, &now);
-                put(1 - k, to.t, norm(qmul(to.r, inv(h.hand.rest.r))), if long { 6. } else { 12. }, &mut s);
+                // What of it is clear of the hand itself, like a magazine.
+                let near: Vec<V3> = if long { self.of_it.iter().map(|p| now.point(*p)).filter(|p| len(sub(*p, to.t)) > 0.12 * d.size).collect() } else { vec![] };
+                put(1 - k, to.t, norm(qmul(to.r, inv(h.hand.rest.r))), if long { -25. } else { 0. }, &near, &mut s);
             }
         }
         s
     }
 }
 
+/// How little a wrist likes to be bent to the palm, leant to the thumb and turned palm down so, all in degrees: bent back some
+/// twenty as it closes on something, and never near where it would not go. One that holds a handle leans to the little finger
+/// before it bends back: its elbow then hangs under it, near the body, and is not out at the side.
+fn strain([flex, dev, roll]: [f32; 3], handle: bool) -> f32 {
+    let over = |x: f32, lo: f32, hi: f32, by: f32| ((lo - x).max(x - hi).max(0.) / by).powi(2);
+    let (bends, leans, least) = if handle { (16., 20., -31.) } else { (25., 13., -18.) };
+    ((flex + 18.) / bends).powi(2) + ((dev + 4.) / leans).powi(2) + (roll / 70.).powi(2) + over(flex, -42., 25., 5.) + over(dev, least, 12., 5.) + over(roll, -75., 65., 9.)
+}
+
 impl Doll<'_> {
+    /// How far an elbow is swung out from hanging, for an arm told so.
+    fn elbow_out(&self, k: usize, az: f32, el: f32, elbow: f32) -> f32 {
+        let d = way(k, az, el);
+        let out = self.pole(k, d, elbow, &super::super::math::STILL);
+        let down = sub([0., 0., -1.], mul(d, -d[2]));
+        if len(down) < 1e-3 { return 0. }
+        let down = unit(down);
+        (dot(cross(d, down), out) * SIGN[k]).atan2(dot(down, out)).to_degrees()
+    }
+
+    /// Where an elbow and its hand are, for an arm told so.
+    fn elbow_at(&self, a: [usize; 3], k: usize, from: V3, arm: [f32; 4]) -> [V3; 2] {
+        let d = way(k, arm[0], arm[1]);
+        let (la, lb) = (len(sub(self.rest[a[1]].t, self.rest[a[0]].t)), len(sub(self.rest[a[2]].t, self.rest[a[1]].t)));
+        let far = (la + lb) * arm[2];
+        let along = (la * la - lb * lb + far * far) / (2. * far);
+        let out = self.pole(k, d, arm[3], &super::super::math::STILL);
+        [add(from, add(mul(d, along), mul(out, (la * la - along * along).max(0.).sqrt()))), add(from, mul(d, far))]
+    }
+
+    /// How much of a forearm, sleeve and all, is in what hangs under a gun.
+    fn beside_it(&self, k: usize, from: V3, arm: [f32; 4], of_it: &[V3]) -> f32 {
+        let (Some(a), false) = (self.arms[k], of_it.is_empty()) else { return 0. };
+        let [elbow, hand] = self.elbow_at(a, k, from, arm);
+        let v = sub(hand, elbow);
+        // How much too near the nearest point of it is, for an arm that is thinner on toward the hand.
+        let most = of_it.iter().map(|p| {
+            let u = (dot(sub(*p, elbow), v) / dot(v, v)).clamp(0., 1.);
+            (0.085 - 0.020 * u) * self.size - len(sub(*p, add(elbow, mul(v, u))))
+        }).fold(0f32, f32::max);
+        (most / (0.008 * self.size)).powi(2)
+    }
+
+    /// How much of an arm from the elbow on is in the trunk, whose skin is where `trunk` says.
+    fn crowded(&self, k: usize, from: V3, arm: [f32; 4], trunk: &[V3]) -> f32 {
+        let (Some(a), false) = (self.arms[k], trunk.is_empty()) else { return 0. };
+        let [elbow, hand] = self.elbow_at(a, k, from, arm);
+        let mid = mul(trunk.iter().fold([0.; 3], |s, p| add(s, *p)), 1. / trunk.len() as f32);
+        [0f32, 0.2, 0.4, 0.6].iter().map(|u| {
+            let p = add(elbow, mul(sub(hand, elbow), *u));
+            let near = trunk.iter().copied().min_by(|a, b| len(sub(*a, p)).total_cmp(&len(sub(*b, p)))).unwrap_or(p);
+            // Out of it is away from its middle, at that height.
+            let away = [near[0] - mid[0], near[1] - mid[1], 0.];
+            let gap = len(sub(p, near)) * dot(sub(p, near), away).signum();
+            (((0.052 - 0.014 * u) * self.size - gap).max(0.) / (0.017 * self.size)).powi(2)
+        }).sum()
+    }
+
     /// How a wrist is bent, leant and rolled for the hand to be turned so from rest, at the end of an arm that is so.
     fn held_so(&self, k: usize, arm: [f32; 4], q: Q) -> Option<[f32; 3]> {
         let a = self.arms[k]?;
