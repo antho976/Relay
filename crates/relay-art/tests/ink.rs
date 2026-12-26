@@ -18,7 +18,9 @@ fn made(text: &str) -> Result<Arc<Figure>, String> {
 fn drawn(f: &Figure, call: &str) -> Vec<(V3, f32)> {
     let r = Engine::default().recipe("t.star", &format!("{BODY}{call}\n")).unwrap_or_else(|e| panic!("{e}"));
     let r = &r.figures[0];
-    let m: Marks = ink::made(f, &f.mesh, &f.skin, r.human.as_deref(), &r.inks[0], [0; 32], |_| true).unwrap_or_else(|e| panic!("{}", e.1));
+    // On skin alone, as the engine lays it: a mouth's lining and its teeth are behind a face, and take none.
+    let own = f.mesh.u32s("mat").unwrap();
+    let m: Marks = ink::made(f, &f.mesh, &f.skin, r.human.as_deref(), &r.inks[0], [0; 32], |t| ["Skin", "Head"].contains(&f.mats[own[t] as usize].as_str())).unwrap_or_else(|e| panic!("{}", e.1));
     let n = 6;
     (0..f.mesh.faces()).flat_map(|t| {
         let v: [u32; 3] = f.mesh.face_verts(t).try_into().unwrap();
