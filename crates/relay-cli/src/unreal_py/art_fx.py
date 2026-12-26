@@ -203,7 +203,12 @@ class Effect(object):
     def casts(self):
         """The colour of that light for the colours it was made with: whiter than what is seen of it."""
         c = [a + (b - a) * 0.12 for a, b in zip(self.f["color"], self.f["core"])]
-        return [a + (b - a) * self.pale() for a, b in zip(c, [0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]] * 3)]
+        c = [a + (b - a) * self.pale() for a, b in zip(c, [0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]] * 3)]
+        if self.f["kind"] != "orb":
+            return c
+        # A light of one colour only takes all others from what it falls on: stone, blood and moss were one red. Its heart is hotter.
+        heart = [0.5 + 0.5 * x for x in self.f["core"]]
+        return [a + (b - a) * 0.22 for a, b in zip(c, heart)]
 
     def pale(self):
         """How much whiter: found from the light the render gives, so that a game's own colour is made as pale."""
@@ -238,6 +243,8 @@ class Effect(object):
         for step in where:
             e.frame(*step)
         color = "lerp(lerp(User.Color.rgb, User.Core.rgb, 0.12), dot(lerp(User.Color.rgb, User.Core.rgb, 0.12), float3(0.2126, 0.7152, 0.0722)), %g)" % self.pale()
+        if self.f["kind"] == "orb":
+            color = "lerp(%s, 0.5 + 0.5 * User.Core.rgb, 0.22)" % color
         if soft:
             of = lambda a, b, c: "(Particles.Which < 0.5 ? %g : Particles.Which < 1.5 ? %g : %g)" % (a, b, c)
             e.frame(("Particles.Which", "float", "fmod(float(Particles.UniqueID), 3.0)"))

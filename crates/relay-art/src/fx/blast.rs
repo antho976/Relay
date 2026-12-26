@@ -76,7 +76,7 @@ pub fn film(a: &FxAsk) -> [Vec<u8>; 3] {
 pub fn told(a: &FxAsk) -> serde_json::Value {
     let r = |x: f32| ((x as f64) * 1e4).round() / 1e4;
     let all = lasts(a.size) / a.speed.max(0.05);
-    let mut v = serde_json::json!({"lasts_s": r(all), "second_s": r(slow(a)), "over": r(OVER), "falls": r(FALLS), "card": crate::effect::sheet::card(&sheet(a)).map(|x| r(x * high(a))), "film": [FILM.0, r(all), r(LATER)], "way": r(GOES)});
+    let mut v = serde_json::json!({"lasts_s": r(all), "second_s": r(slow(a)), "over": r(OVER), "falls": r(FALLS), "card": crate::effect::sheet::card(&sheet(a)).map(|x| r(x * high(a))), "film": [FILM.0, r(all), r(LATER)], "goes": r(GOES)});
     for (k, x) in [("many", a.many), ("smoke", a.smoke), ("dust", a.dust)] { v[k] = serde_json::json!(r(x)) }
     v["wind"] = serde_json::json!(a.wind.map(r));
     v

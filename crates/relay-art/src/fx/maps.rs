@@ -649,7 +649,7 @@ fn facts(a: &FxAsk) -> Value {
             out["wind"] = v(a.wind);
             out["fiery"] = json!(a.fiery);
             out["film"] = json!([flame::FILM.0, if a.like.churn > 0. { r(blaze_s(a)) } else { r(film_s(a)) }]);
-            if a.like.churn > 0. { out["way"] = json!(r(GOES)) }
+            if a.like.churn > 0. { out["goes"] = json!(r(GOES)) }
             out["film_full"] = json!(FILM_FULL.map(r));
             out["card"] = json!(flame::card(&a.like, a.wide).map(r));
             out["climbs_s"] = json!(r(flame::climbs(a.size)));

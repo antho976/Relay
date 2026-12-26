@@ -267,8 +267,8 @@ for f in FACTS:
     if f["kind"] == "flame":
         check("float4(%s)" % ", ".join("%g" % x for x in f["film_full"]) in looks["FX_LOOKS"]["Flame"][2], "a flame's film is measured by %s" % f["film_full"])
         check("float3(%s)" % ", ".join("%g" % x for x in f["film_full"][:3]) in looks["FX_LOOKS"]["Blaze"][2], "and so is a torn one's")
-    if "way" in f and "Way" in f["pictures"]:
-        check("%g" % (2 * f["way"]) in looks["FX_LOOKS"]["Blaze" if f["kind"] == "flame" else "Blast"][2], "how far a film's picture says it goes is %s" % f["way"])
+    if "goes" in f and "Way" in f["pictures"]:
+        check("%g" % (2 * f["goes"]) in looks["FX_LOOKS"]["Blaze" if f["kind"] == "flame" else "Blast"][2], "how far a film's picture says it goes is %s" % f["goes"])
 
 all_ = files(FACTS)
 

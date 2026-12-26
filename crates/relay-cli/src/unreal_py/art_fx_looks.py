@@ -288,8 +288,9 @@ ga.y = -ga.y; gb.y = -gb.y;
 float4 A = Texture2DSample(Film, FilmSampler, CELL(q - ga * t, a, 0.003)), B = Texture2DSample(Film, FilmSampler, CELL(q + gb * (1 - t), b, 0.003));
 float4 k = float4(lerp(A.rgb * A.rgb, B.rgb * B.rgb, t) * float3(5, 3, 0.6), lerp(A.a, B.a, t));  // the film_full of its facts
 float2 round_ = lerp(Texture2DSample(Way, WaySampler, CELL(q, a, 0.01)).ba, Texture2DSample(Way, WaySampler, CELL(q, b, 0.01)).ba, t);
-float soft = saturate((Behind - Ahead) / max(length(across) * 0.02, 0.2));
-return float4((X.C * k.r * 2.6 + X.M * k.g * (1.1 + 1.1 * k.g) + X.E * k.b * 1.2 + X.M * round_.x * round_.x * 0.12) * Glow * soft, saturate(k.a * 1.04) * soft * saturate(Main.a));
+// Its foot is not one line on the ground, and where little of it burns it is redder.
+float soft = saturate((Behind - Ahead) / max(length(across) * 0.02, 0.2)) * X.S(0, 0.06, up + 0.10 * (Texture2DSample(Flow, FlowSampler, float2(UV.x * 0.4 + Luck * 5.1, UV.y * 0.6 + Luck + Clock * 0.2)).r - 0.36));
+return float4((X.C * k.r * 2.6 + X.M * lerp(float3(1, 0.5, 0.3), 1, saturate(k.g * 1.1)) * k.g * (1.1 + 1.1 * k.g) + X.E * k.b * 1.2 + X.M * round_.x * round_.x * 0.12) * Glow * soft, saturate(k.a * 1.04) * soft * saturate(Main.a));
 #undef CELL"""
 
 # One of the eight balls of folded smoke the export brings: which, by chance, and which way round; as it grows old it is
