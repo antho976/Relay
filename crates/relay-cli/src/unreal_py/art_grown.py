@@ -272,48 +272,67 @@ return Sway * Much * Wind * (float3(Way * (0.55 * Gust + 0.22 * Swing), -0.12 * 
 WATER = """struct FTop
 {
     float Step(float A, float B, float X) { float T = saturate((X - A) / (B - A)); return T * T * (3.0 - 2.0 * T); }
-    float3 Lean(Texture2D N, SamplerState S, float2 U, float2 DX, float2 DY, float K, float Long, float Clock)
+    // One train of ripples: `Cross` over the others, else along.
+    float2 Train(Texture2D N, SamplerState S, float2 At, float2 DX, float2 DY)
     {
-        float2 A = float2(U.x * K + Clock * 0.013, U.y * K * Long + Clock * 0.021), B = float2(U.y * K * 2.3 * Long + 0.37 - Clock * 0.034, U.x * K * 2.3 + 0.61 + Clock * 0.019);
-        float2 GA = Texture2DSampleGrad(N, S, float2(A.x, -A.y), DX * K, DY * K).rg, GB = Texture2DSampleGrad(N, S, float2(B.x, -B.y), DX.yx * K * 2.3, DY.yx * K * 2.3).rg;
-        GA = float2(GA.x * 2.0 - 1.004, 0.996 - GA.y * 2.0); GB = float2(GB.x * 2.0 - 1.004, 0.996 - GB.y * 2.0);
-        return float3(GA.x + 0.35 * GB.y, GA.y + 0.35 * GB.x, 0);
+        float2 G = Texture2DSampleGrad(N, S, float2(At.x, -At.y), DX, DY).rg;
+        return float2(G.x * 2.0 - 1.004, 0.996 - G.y * 2.0);
+    }
+    float2 Lean(Texture2D N, SamplerState S, float2 U, float2 DX, float2 DY, float K, float Long, float Clock)
+    {
+        float2 V = float2(K, K * Long);
+        float2 A = Train(N, S, U * V + Clock * float2(0.013, 0.021), DX * V, DY * V);
+        float2 B = Train(N, S, U.yx * V.yx * 2.3 + float2(0.37, 0.61) + Clock * float2(-0.034, 0.019), DX.yx * V.yx * 2.3, DY.yx * V.yx * 2.3);
+        float2 C = Train(N, S, U * V * 5.7 + float2(0.13, 0.29) + Clock * float2(0.055, -0.041), DX * V * 5.7, DY * V * 5.7);
+        return A + 0.45 * B.yx + 0.40 * C;
     }
     float Read(Texture2D T, SamplerState S, float2 At, float2 DX, float2 DY) { return Texture2DSampleGrad(T, S, float2(At.x, -At.y), DX, DY).r; }
 };
 FTop R;
 SamplerState S = WhiteSampler;
-float Fast = Marks2.x, Long = 1.0 / (1.15 + 0.7 * Fast), W = 1.0 / WhiteMetres, Drop = R.Step(0.55, 0.95, Fast);
-float2 Phase = frac(Time / 2.6 + float2(0, 0.5));
-float3 Lean = 0, Color = 0; float All = 0;
+// How small a water it is: a brook has no waves as long as a river's. Past a half it is a film over a step.
+float Small = min(Marks1.y * 2.0, 1.0), Film = max(Marks1.y * 2.0 - 1.0, 0.0);
+float Fast = Marks2.x, Long = 1.0 / (1.15 + 0.7 * Fast), W0 = (1.0 + 0.9 * Small) / WhiteMetres, Drop = R.Step(0.55, 0.95, Fast);
+float2 DX = UVX * View.MaterialTextureDerivativeMultiply, DY = UVY * View.MaterialTextureDerivativeMultiply, W = W0 * float2(1, Long);
+float2 Phase = frac(Time / 2.6 + float2(0, 0.5)), Part = 1.0 - abs(2.0 * Phase - 1.0), Lean = 0;
+float Net = 0, Thick = 0;
 for (int I = 0; I < 2; I++)
 {
-    float Now = I == 0 ? Phase.x : Phase.y, Part = 1.0 - abs(2.0 * Now - 1.0);
-    float2 U = float2(UV.x, 1.0 - UV.y - Fast * Speed * (Now - 0.5) * 2.6) + I * float2(0.37, 1.31);
-    Lean += Part * R.Lean(Ripples, S, U, UVX, UVY, 1.0 / RippleMetres, Long, Time);
-    // Lines of it go with the current, far drawn out: they say which way it runs.
-    float Lines = R.Step(0.52, 0.80, R.Read(White, S, float2(U.x * W * 0.9 + 0.31, U.y * W * 0.07 + 0.17), UVX * W * 0.9, UVY * W * 0.9)) * R.Step(0.06, 0.30, Fast);
-    float Much = min((Marks1.x + 0.10 * Lines) * Foam, 1.0);
-    float Net = R.Read(White, S, float2(U.x, U.y * Long) * W, UVX * W, UVY * W) * 0.6 + R.Read(White, S, float2(U.x * 2.7 * W + 0.2, U.y * 2.7 * W * Long + 0.7), UVX * W * 2.7, UVY * W * 2.7) * 0.4;
-    float Lies = R.Step(0.0, 0.20, Net * 0.95 + Much * 0.98 - 0.90) * R.Step(0.02, 0.2, Much);
-    float3 Own = float3(0.84, 0.88, 0.90);
+    float2 U = float2(UV.x, 1.0 - UV.y - Fast * Speed * ((I == 0 ? Phase.x : Phase.y) - 0.5) * 2.6) + I * float2(0.37, 1.31);
+    float Much = I == 0 ? Part.x : Part.y;
+    Lean += Much * R.Lean(Ripples, S, U, DX, DY, (1.0 + 1.6 * Small) / RippleMetres, Long, Time);
+    Net += Much * (R.Read(White, S, U * W, DX * W, DY * W) * 0.6 + R.Read(White, S, U * W * 2.7 + float2(0.2, 0.7), DX * W * 2.7, DY * W * 2.7) * 0.4);
     BRANCH if (Drop > 0)
     {
-        float Thick = R.Read(White, S, float2(U.x * W * 0.8 + 0.13, U.y * W * 0.088 + 0.221), UVX * W * 0.8, UVY * W * 0.8) * 0.6 + R.Read(White, S, float2(U.x * W * 2.3 + 0.57, U.y * W * 0.253 + 0.969), UVX * W * 2.3, UVY * W * 2.3) * 0.4;
-        Lies = lerp(Lies, R.Step(0.02, 0.42, Thick * 1.1 + Much * 0.62 - 0.62), Drop);
-        float K = 0.50 + 0.50 * R.Step(0.15, 0.75, Thick);
-        Own *= lerp(1.0, pow(K, float3(1.25, 1.05, 0.95)), Drop);
+        float2 T1 = W0 * float2(0.8, 0.088), T2 = W0 * float2(2.3, 0.253);
+        Thick += Much * (R.Read(White, S, U * T1 + float2(0.13, 0.221), DX * T1, DY * T1) * 0.6 + R.Read(White, S, U * T2 + float2(0.57, 0.969), DX * T2, DY * T2) * 0.4);
     }
-    All += Part * Lies; Color += Part * Own;
 }
-Lean *= Ripple * (0.10 + 1.05 * Fast);
-Foamy = saturate(All);
+// Two pictures one through the other are flatter than either: as much of it as they lost is given back, so that foam keeps its edge while one goes over into the other.
+float Back = 1.0 / sqrt(dot(Part, Part));
+Net = 0.42 + (Net - 0.42) * Back; Thick = 0.42 + (Thick - 0.42) * Back; Lean *= Back;
+// Only where it breaks: lines of it drawn out down a calm river were scratches on it.
+float Much = min(Marks1.x * Foam, 1.0);
+float Lies = R.Step(0.0, 0.20, Net * 0.95 + Much * 0.98 - 0.90) * R.Step(0.02, 0.2, Much);
+float3 Color = float3(0.84, 0.88, 0.90);
+if (Drop > 0)
+{
+    Lies = lerp(Lies, R.Step(0.02, 0.42, Thick * 1.1 + Much * 0.62 - 0.62), Drop);
+    Color *= lerp(1.0, pow(0.50 + 0.50 * R.Step(0.15, 0.75, Thick), float3(1.25, 1.05, 0.95)), Drop);
+}
+// White on what is under it: clear water, or a film of it, which darkens what it wets and shines.
+Foamy = Lies + (1.0 - Lies) * 0.78 * Film;
+float White1 = Lies / max(Foamy, 0.001);
+Lean *= Ripple * (0.14 + 0.95 * Fast);
 Way = normalize(float3(Lean.x, -Lean.y, 1));
-return Color;"""
+// Ripples too small to be seen one by one are a duller mirror, not a smooth one.
+float Dot = max(length(UVX), length(UVY));
+Rough = lerp(Roughness + (0.05 + 0.22 * R.Step(0.002, 0.10, Dot)) * saturate(Ripple * (0.3 + 2.0 * Fast)), 0.6, Lies);
+return lerp(0.012, Color, White1);"""
 
 FALLS = """SamplerState S = WhiteSampler;
 float K = 1.0 / WhiteMetres;
-float2 U = float2(UV.x, -(1.0 - UV.y - Time * Speed)) * K, DX = UVX * K, DY = UVY * K;
+float2 U = float2(UV.x, -(1.0 - UV.y - Time * Speed)) * K, DX = UVX * K * View.MaterialTextureDerivativeMultiply, DY = UVY * K * View.MaterialTextureDerivativeMultiply;
 float2 G = Texture2DSampleGrad(WhiteN, S, U, DX, DY).rg;
 float4 C = Texture2DSampleGrad(White, S, U, DX, DY);
 // No two breadths of it are alike.
@@ -504,8 +523,8 @@ def moving(g):
 def grow_water(g):
     M, P = unreal.MaterialShadingModel, unreal.MaterialProperty
     pins = moving(g)
-    pins.update(Marks2=g.uvs(2), RippleMetres=g.number("RippleMetres", 4.0), Ripples=g.picture("Ripples", "normal"))
-    node = g.hlsl(WATER, 3, "Ripples and foam, down its UVs", (("Foamy", 1), ("Way", 3)), **dict((name, (e, "")) for name, e in pins.items()))
+    pins.update(Roughness=g.number("Roughness", 0.04), Marks2=g.uvs(2), RippleMetres=g.number("RippleMetres", 4.0), Ripples=g.picture("Ripples", "normal"))
+    node = g.hlsl(WATER, 3, "Ripples and foam, down its UVs", (("Foamy", 1), ("Rough", 1), ("Way", 3)), **dict((name, (e, "")) for name, e in pins.items()))
     # The node first: without it the engine says at once that this way of shading does not compile.
     deep = g.new(unreal.MaterialExpressionSingleLayerWaterMaterialOutput, 0, 900)
     for name, value, names in (("Scatter", (0.0005, 0.0008, 0.0008), ("ScatteringCoefficients", "Scattering Coefficients (1/cm)", "Scattering Coefficients")),
@@ -517,10 +536,7 @@ def grow_water(g):
     g.onto(node, "", P.MP_BASE_COLOR)
     g.onto(node, "Foamy", P.MP_OPACITY)  # how much of a dry thing lies on the water
     g.onto(node, "Way", P.MP_NORMAL)
-    rough = g.new(unreal.MaterialExpressionLinearInterpolate, 100, g.down(), const_b=0.7)
-    g.link(g.number("Roughness", 0.04), "", rough, "A")
-    g.link(node, "Foamy", rough, "Alpha")
-    g.onto(rough, "", P.MP_ROUGHNESS)
+    g.onto(node, "Rough", P.MP_ROUGHNESS)
     g.onto(g.new(unreal.MaterialExpressionConstant, 100, g.down(), r=0.25), "", P.MP_SPECULAR)
 
 

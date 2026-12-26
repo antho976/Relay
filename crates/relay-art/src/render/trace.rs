@@ -385,7 +385,7 @@ impl Scene {
             // Some of it is white and the rest clear: which, where a ray meets it, is left to where that is.
             let pick = ((at[0].to_bits() ^ at[1].to_bits().rotate_left(11) ^ at[2].to_bits().rotate_left(19)).wrapping_mul(0x9e37_79b9) >> 8) as f32 / 16_777_216.;
             if w.falls || pick < top.white {
-                read.surface = Surface { over: if w.falls { 0.5 } else { 0. }, alpha: 0.5f32.max(least), ..Surface::matte(top.color) };
+                read.surface = Surface { over: if w.falls { 0.5 } else { 0. }, alpha: top.rough.max(least), ..Surface::matte(top.color) };
             }
         }
         let mut ns = if f.flat { face } else { unit(std::array::from_fn(|k| normal[0][k] * w + normal[1][k] * m.u + normal[2][k] * m.v)) };

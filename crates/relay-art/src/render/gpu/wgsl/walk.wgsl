@@ -383,7 +383,7 @@ fn meet(m: Met, broad: f32) {
         if falls || part((at.x ^ ((at.y << 11u) | (at.y >> 21u)) ^ ((at.z << 19u) | (at.z >> 13u))) * 0x9e3779b9u) < top.white {
             s = matte(top.color);
             s.over = select(0., 0.5, falls);
-            s.alpha = max(0.5, t.least);
+            s.alpha = max(top.rough, t.least);
         }
     }
     p.emit = emits(m.mat, uv);

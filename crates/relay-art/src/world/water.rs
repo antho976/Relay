@@ -89,7 +89,14 @@ pub(super) struct Sheet {
     uv: Vec<[f32; 2]>,
     white: Vec<f32>,
     fast: Vec<f32>,
+    /// From which point on it is how small a water: 0 a river, a half a brook, 1 a film over a step.
+    small: Vec<(usize, f32)>,
     tris: Vec<[u32; 3]>,
+}
+
+/// How small water so many metres wide is.
+fn small_of(wide: f32) -> f32 {
+    0.5 - 0.5 * smoothstep(3., 18., wide)
 }
 
 impl Sheet {
@@ -99,6 +106,10 @@ impl Sheet {
         self.white.push(white.clamp(0., 1.));
         self.fast.push(fast.clamp(0., 1.));
         self.p.len() as u32 - 1
+    }
+
+    fn from_here(&mut self, small: f32) {
+        self.small.push((self.p.len(), small));
     }
 
     /// Rows of as many points each, a row under the one before and its first point on the left, on the side it is seen from.
@@ -115,13 +126,14 @@ impl Sheet {
     fn mesh(self) -> Mesh {
         let n = self.tris.len();
         let uv: Vec<[f32; 2]> = self.tris.iter().flatten().map(|v| self.uv[*v as usize]).collect();
-        let v = self.p.len();
+        let mut small = vec![0f32; self.p.len()];
+        for (from, much) in &self.small { small[*from..].fill(*much) }
         let mut m = Mesh::from_triangles(self.p, &self.tris);
         m.set_layer("uv", Domain::Corner, Data::V2(Arc::new(uv)));
         m.set_layer("wear", Domain::Face, Data::F32(Arc::new(vec![0.; n])));
         m.set_layer("soft", Domain::Face, Data::F32(Arc::new(vec![1.; n])));
         m.set_layer(OWN[0], Domain::Point, Data::F32(Arc::new(self.white)));
-        m.set_layer(OWN[1], Domain::Point, Data::F32(Arc::new(vec![0.; v])));
+        m.set_layer(OWN[1], Domain::Point, Data::F32(Arc::new(small)));
         m.set_layer(OWN[2], Domain::Point, Data::F32(Arc::new(self.fast)));
         m
     }
@@ -132,6 +144,7 @@ fn still(s: &mut Sheet, w: &Still, over: f32, cell: f32) {
     let [x, y, z] = w.at;
     let r = w.rim.iter().sum::<f32>() / w.rim.len() as f32;
     let (seg, rings) = (((r * std::f32::consts::TAU / cell) as usize).clamp(24, 160), ((r / cell / 2.) as usize).clamp(4, 40));
+    s.from_here(small_of(2. * r));
     let mid = s.put([x, y, z], [x, y], 0., 0.);
     let first = s.p.len() as u32;
     for i in 1..=rings {
@@ -183,6 +196,7 @@ fn of_land(l: &Land, part: u8, level: u8) -> Result<Mesh, String> {
         let mut from = vec![0f32; across];
         let mut run = vec![0f32; across];
         let mut fell = vec![0f32; across];
+        s.from_here(small_of(wide));
         let first = s.p.len() as u32;
         let mut rows = 0;
         for i in 0..=line.leaps.len() {
@@ -235,6 +249,7 @@ fn of_land(l: &Land, part: u8, level: u8) -> Result<Mesh, String> {
     if let (0, Some(z)) = (part, m.laid.lake) {
         let h = l.size as f32 / 2.;
         let n = 24usize;
+        s.from_here(0.);
         let first = s.p.len() as u32;
         for i in 0..n { for j in 0..n {
             let (x, y) = (2. * h * j as f32 / (n - 1) as f32 - h, h - 2. * h * i as f32 / (n - 1) as f32);
@@ -585,7 +600,7 @@ fn wet(d: &Down, level: u8) -> Mesh {
     let n = d.n.max(1) as usize;
     let (rise, run, off) = (lz / n as f32, ly / n as f32, 0.006);
     let seed = d.seed as u32 ^ 0x3e7;
-    let (each, across) = if level > 1 { (1, 9) } else { (5, 33) };
+    let (each, across) = if level > 1 { (1, 9) } else { (14, 33) };
     let mut line = Vec::new();
     for i in (1..=n).rev() {
         let (z, back, nose) = (rise * i as f32 + off, run * i as f32, run * (i - 1) as f32 - 0.012 - off);
@@ -601,7 +616,7 @@ fn wet(d: &Down, level: u8) -> Mesh {
         let edge = |side: f32| {
             let w = |x: f32, o: u32| noise::smooth([gone * x, side * 3.1, 0.7], seed ^ o, [0; 3]);
             // Wider the farther down, where more of it has been thrown about.
-            (d.at as f32 + side * (d.wide as f32 * 0.5 + 0.08 + (0.16 + 0.14 * k as f32 / line.len() as f32) * (0.8 + w(1.7, 1) + 0.55 * w(6.3, 2)).max(0.))).clamp(0.005, d.size[0] as f32 - 0.005)
+            (d.at as f32 + side * (d.wide as f32 * 0.5 + 0.08 + (0.10 + 0.14 * k as f32 / line.len() as f32) * (0.8 + w(1.7, 1) + 0.7 * w(5.3, 2) + 0.55 * w(17., 3)).max(0.))).clamp(0.005, d.size[0] as f32 - 0.005)
         };
         let (a, b) = (edge(-1.), edge(1.));
         for j in 0..across { let x = a + (b - a) * j as f32 / (across - 1) as f32; s.put([x, p[0], p[1]], [x, gone], 0., 0.); }
@@ -621,10 +636,15 @@ fn down(d: &Down, level: u8) -> Mesh {
     let across = ((wide / 0.035 / less) as usize).clamp(9, 260);
     let seed = d.seed as u32 ^ 0xd0;
     let wave = |x: f32, y: f32, k: u32| noise::smooth([x, y, 0.4], seed ^ k, [0; 3]);
+    // Its sides stand where each lip lets them: no two steps are wetted equally wide.
+    let aside = |y: f32, e: f32| wide * e.abs() * (0.07 * wave(y * 1.3, e.signum() * 7., 1) + 0.06 * wave(y * 4.7, e.signum() * 7., 11)) - 0.10 * wide * e * smoothstep(-0.1, 0.7, wave(y * 2.9, e.signum() * 3., 12));
+    // Much of it goes over a lip in some breadths and little in others, elsewhere on the next step.
+    let broad = |x: f32, y: f32| smoothstep(-0.38, 0.30, wave(x * 1.9 + y * 0.6, y * 3.7, 13) + 0.35 * wave(x * 5.1, y * 3.7, 14));
     // Thrown as far as it goes while it falls so far.
     let clear = (0.75 * (2. * rise / 9.81).sqrt()).min(run * 0.45);
     let (flat, fall) = (((run / 0.05 / less) as usize).clamp(3, 24), ((rise / 0.03 / less) as usize).clamp(3, 14));
     let mut s = Sheet::default();
+    s.from_here(1.);
     let mut rows = 0;
     let mut gone = 0f32;
     for i in (0..=n).rev() {
@@ -640,14 +660,15 @@ fn down(d: &Down, level: u8) -> Mesh {
             let since = (from - y).max(0.);
             for j in 0..across {
                 let e = 2. * j as f32 / (across - 1) as f32 - 1.;
-                let x = mid + e * wide / 2. + 0.05 * wide * wave(y * 1.3, e.signum() * 7., 1) * e.abs();
+                let x = mid + e * wide / 2. + aside(y, e);
                 // Its threads keep their way from step to step, and wander a little.
                 let thread = wave(x * 5.5 + 0.25 * wave(y * 2.1, x, 2), y * 0.9, 3) + 0.5 * wave(x * 15., y * 2.2, 4);
-                let thick = 0.016 + 0.020 * thread - 0.045 * smoothstep(0.80, 1., e.abs()) - if i == 0 { 0.05 * smoothstep(0.35, 1., u) } else { 0. };
-                let foam = if i == n { 0. } else { (-since / 0.10).exp() * (0.75 + 0.5 * wave(x * 24., y * 24., 5)) };
+                // One sheet from side to side: thinner here and there, nowhere dry.
+                let thick = 0.020 + 0.012 * thread.max(-0.9) - 0.045 * smoothstep(0.80, 1., e.abs()) - if i == 0 { 0.05 * smoothstep(0.35, 1., u) } else { 0. };
+                let foam = if i == n { 0. } else { (-since / 0.10).exp() * (0.75 + 0.5 * wave(x * 24., y * 24., 5)) * (0.25 + 0.75 * broad(x, from + clear)) };
                 let nose = if i == 0 { 0. } else { smoothstep(0.82, 1., u) };
                 let z = top + thick + 0.012 * foam * (0.6 + wave(x * 31., y * 31., 6)) - 0.006 * nose;
-                s.put([x, y, z], [x, gone + since], (foam * 0.95).max(0.12 * nose), 0.30 + 0.30 * nose + 0.25 * foam);
+                s.put([x, y, z], [x, gone + since], (foam * 0.95).max(0.06 * nose), 0.34 + 0.26 * nose + 0.20 * foam);
             }
             rows += 1;
         }
@@ -657,16 +678,16 @@ fn down(d: &Down, level: u8) -> Mesh {
             let u = r as f32 / fall as f32;
             for j in 0..across {
                 let e = 2. * j as f32 / (across - 1) as f32 - 1.;
-                let lip = mid + e * wide / 2. + 0.05 * wide * wave(to * 1.3, e.signum() * 7., 1) * e.abs();
+                let lip = mid + e * wide / 2. + aside(to, e);
                 let thread = wave(lip * 5.5 + 0.25 * wave(to * 2.1, lip, 2), to * 0.9, 3) + 0.5 * wave(lip * 15., to * 2.2, 4);
                 // Where there is little it clings to the stone; where there is much it is thrown.
-                let much = smoothstep(-0.55, 0.35, thread);
+                let much = smoothstep(-0.55, 0.35, thread) * (0.15 + 0.85 * broad(lip, to));
                 let y = to - clear * u.sqrt() * (0.25 + 0.75 * much + 0.25 * much * (u - u * u));
                 let y = y + (to - clear - y) * smoothstep(0.7, 1., u);
                 // Its sides close into the stone: nobody looks behind it.
                 let y = y + (to + 0.035 - y) * smoothstep(0.84, 1., e.abs());
                 let streak = 0.5 + 0.5 * wave(lip * 38., gone + u * drop * 3., 7);
-                s.put([lip, y, top - drop * u + 0.010 * (1. - u)], [lip, gone + drop * u], (0.18 + 0.75 * u * streak) * (0.4 + 0.6 * much), 0.6 + 0.4 * u);
+                s.put([lip, y, top - drop * u + 0.010 * (1. - u)], [lip, gone + drop * u], (0.06 + 0.68 * u * streak) * (0.12 + 0.88 * much), 0.6 + 0.4 * u);
             }
             rows += 1;
         }
@@ -674,6 +695,7 @@ fn down(d: &Down, level: u8) -> Mesh {
     }
     s.rows(0, rows, across);
     if let Some(z) = d.pool {
+        s.from_here(0.5);
         // Where it goes into still water that is white all along, and what is white drifts off, thins and is gone.
         let (rows, cols) = (((26. / less) as usize).max(6), ((wide / 0.06 / less) as usize).clamp(9, 120));
         let far = (0.5 + 0.55 * wide).min(2.6 + rise * 2.);
@@ -695,4 +717,22 @@ fn down(d: &Down, level: u8) -> Mesh {
         s.rows(first, rows, cols);
     }
     s.mesh()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn water_over_steps_is_one_sheet_that_leaves_no_tread_dry() {
+        let d = Down { size: [3.4, 3.6, 1.5], n: 7, wide: 2.2, at: 1.7, low: 0., pool: None, seed: 1 };
+        let m = down(&d, 0);
+        let rise = 1.5 / 7.;
+        // On each tread but at its sides, which wander by a fifth of a metre, the water stands over the stone.
+        for i in 1..=7 {
+            let (top, back) = (rise * i as f32, 3.6 / 7. * i as f32);
+            let on: Vec<f32> = m.positions.iter().filter(|p| (p[0] - 1.7).abs() < 0.55 && p[1] < back - 0.2 && p[1] > back - 0.42 && (p[2] - top).abs() < 0.06).map(|p| p[2] - top).collect();
+            assert!(on.len() > 20 && on.iter().all(|z| *z > 0.), "step {i}: {:?} of {}", on.iter().copied().fold(1., f32::min), on.len());
+        }
+    }
 }

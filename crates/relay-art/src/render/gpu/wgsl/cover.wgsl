@@ -312,35 +312,46 @@ fn fall_there(w: u32, uv: vec2f, marks: vec3f, foot: f32) -> f32 {
     return eased(0., 0.55, a * 1.75 + marks.x * 0.80 * min(f(w + 4u), 1.5) - 1.94 + 0.62 * some);
 }
 
-struct Top { lean: vec2f, white: f32, color: vec3f }
+struct Top { lean: vec2f, white: f32, color: vec3f, rough: f32 }
+/// White on what is under it: clear water, or as much of a film of it as `film` says, which darkens what it wets and shines.
+fn top_laid(lean: vec2f, white: f32, color: vec3f, film: f32) -> Top {
+    let all_ = white + (1. - white) * 0.78 * film;
+    let part_ = white / max(all_, 1e-3);
+    return Top(lean, all_, color * part_ + 0.012 * (1. - part_), 0.06 + 0.44 * part_);
+}
 fn water_top(at: u32, uv: vec2f, marks: vec3f, foot: f32) -> Top {
-    let k = 1. / f(at + 5u);
-    let w = 1. / f(at + 6u);
+    // How small a water it is: a brook has no waves as long as a river's. Past a half it is a film over a step.
+    let small = min(marks.y * 2., 1.);
+    let film = max(marks.y * 2. - 1., 0.);
+    var k = 1. / f(at + 5u);
+    var w = 1. / f(at + 6u);
     let ripple = f(at + 3u);
     let white_ = heap[at + 2u];
     if heap[at] != 0u {
         let t = lay_at(white_, uv.x * w, uv.y * w, foot * w);
-        return Top(t.lean * ripple, 1., t.color);
+        return Top(t.lean * ripple, 1., t.color, 0.5);
     }
+    k *= 1. + 1.6 * small;
+    w *= 1. + 0.9 * small;
     let fast = marks.z;
-    // Two trains of them, one across the other; long along the way it flows where it is fast.
+    // Three trains of them, one across the others; long along the way it flows where it is fast.
     let long = 1. / (1.15 + 0.7 * fast);
     let a = lay_at(heap[at + 1u], uv.x * k, uv.y * k * long, foot * k);
     let b = lay_at(heap[at + 1u], uv.y * k * 2.3 * long + 0.37, uv.x * k * 2.3 + 0.61, foot * k * 2.3);
-    let lean = (a.lean + 0.35 * b.lean.yx) * (ripple * (0.10 + 1.05 * fast));
+    let c = lay_at(heap[at + 1u], uv.x * k * 5.7 + 0.13, uv.y * k * 5.7 * long + 0.29, foot * k * 5.7);
+    let lean = (a.lean + 0.45 * b.lean.yx + 0.40 * c.lean) * (ripple * (0.14 + 0.95 * fast));
     let near_ = lay_at(white_, uv.x * w, uv.y * w * long, foot * w).color.x;
     let fine = lay_at(white_, uv.x * w * 2.7 + 0.2, uv.y * w * 2.7 * long + 0.7, foot * w * 2.7).color.x;
-    // Lines of it go with the current, far drawn out: they say which way it runs.
-    let lines = eased(0.52, 0.80, lay_at(white_, uv.x * w * 0.9 + 0.31, uv.y * w * 0.07 + 0.17, foot * w * 0.9).color.x) * eased(0.06, 0.30, fast);
-    let much = min((marks.x + 0.10 * lines) * f(at + 4u), 1.);
+    // Only where it breaks: lines of it drawn out down a calm river were scratches on it.
+    let much = min(marks.x * f(at + 4u), 1.);
     // Little of it is a net of threads, all of it is white.
     let white = eased(0., 0.20, (near_ * 0.6 + fine * 0.4) * 0.95 + much * 0.98 - 0.90) * eased(0.02, 0.2, much);
     let foam = vec3f(0.84, 0.88, 0.90);
     // Where it falls it is drawn out into threads, dark water between them.
     let falls = eased(0.55, 0.95, fast);
-    if falls <= 0. { return Top(lean, white, foam); }
+    if falls <= 0. { return top_laid(lean, white, foam, film); }
     let thick = lay_at(white_, uv.x * w * 0.8 + 0.13, uv.y * w * 0.8 * 0.11 + 0.13 * 1.7, foot * w * 0.8).color.x * 0.6 + lay_at(white_, uv.x * w * 2.3 + 0.57, uv.y * w * 2.3 * 0.11 + 0.57 * 1.7, foot * w * 2.3).color.x * 0.4;
     let drawn = eased(0.02, 0.42, thick * 1.1 + much * 0.62 - 0.62);
     let q = 0.50 + 0.50 * eased(0.15, 0.75, thick);
-    return Top(lean, white + (drawn - white) * falls, foam * (1. + (pow(vec3f(q), vec3f(1.25, 1.05, 0.95)) - 1.) * falls));
+    return top_laid(lean, white + (drawn - white) * falls, foam * (1. + (pow(vec3f(q), vec3f(1.25, 1.05, 0.95)) - 1.) * falls), film);
 }
