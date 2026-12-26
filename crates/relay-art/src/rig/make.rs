@@ -562,6 +562,21 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
     let bare = f.mesh.tris().map(|t| t.map(|v| f.mesh.positions[v as usize])).chain(meshes[..shod].iter().flat_map(|m| { let m = m.triangulate(); let t: Vec<_> = m.tris().map(|t| t.map(|v| m.positions[v as usize])).collect(); t })).collect();
     let skin_under = relay_mesh::bvh::Bvh::new(bare);
     type Sheets = Vec<(usize, super::press::Layer)>;
+    // A belt draws in the garment it is of, before that is laid within what is over it.
+    // A dress with a skirt to it is one gathered at its waist, by a tape within.
+    const TAPE: f32 = 0.018;
+    let gown = |k: usize| crate::cloth::kind(&r.parts[k].part.shape).is_some_and(|n| n == "dress") && matches!(falls(k).map(|f| &f.cut), Some(Cut::Wear(w)) if w.skirt.is_some_and(|s| s >= 0.3) && w.open.is_none() && w.fit.is_none_or(|f| f.straight < 1.));
+    let belt_on = |k: usize| r.parts.iter().find_map(|o| crate::cloth::belt_of(&o.part.shape).filter(|_| crate::cloth::fall_of(&o.part.shape).is_some_and(|f| falls(k) == Some(f)))).map(|w| w as f32).or_else(|| gown(k).then_some(TAPE))
+        .filter(|_| !crate::cloth::kind(&r.parts[k].part.shape).is_some_and(|n| ["trousers", "shorts", "skirt", "kilt"].contains(&n.as_str())));
+    let cinched = |l: &mut super::press::Layer, under: usize, w: f32, gown: bool| -> bool {
+        let at = |n: &str| f.joints.iter().position(|j| super::moved::plain(&j.name) == n).map(|j| g[j].t);
+        let (Some(spine), Some(neck), Some(foot)) = (at("spine_01"), at("neck_01"), at("foot_l")) else { return false };
+        // Where the belt itself goes (cloth::trim).
+        let size = ((neck[2] - foot[2]) / 1.4).clamp(0.2, 4.);
+        super::cinch::drawn(l, &skin_under, [spine[0], spine[1], spine[2] + 0.03 * size], w, size, 0.0025 * under as f32, gown)
+    };
+    let belted: Vec<usize>;
+    let mut only: Option<(usize, Arc<Vec<V3>>)> = None;
     let (layers, sheets): (Sheets, Sheets) = {
         let held = |w: &crate::recipe::Worn| w.on.is_none() && w.part.xf == Xf::IDENTITY && matches!(w.bone.as_deref(), None | Some("body" | "auto"));
         let own: Vec<usize> = (0..r.parts.len()).filter(|k| held(&r.parts[*k]) && matches!(falls(*k).map(|f| &f.cut), Some(Cut::Wear(_))) && crate::cloth::worn(&r.parts[*k].part.shape) && !crate::cloth::is_cord(&r.parts[*k].part.shape)
@@ -573,6 +588,7 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
         };
         // A single one has none over it, but plates may be strapped over that.
         let alone = if own.len() == 1 && r.plates.iter().any(|p| p.after > own[0]) { vec![(own[0], sheet(&own[0]))] } else { Vec::new() };
+        if let [k] = own[..] { if let Some(w) = belt_on(k) { let mut l = sheet(&k); if cinched(&mut l, 0, w, gown(k)) { only = Some((k, Arc::new(l.at))) } } }
         let mut all: Vec<super::press::Layer> = if own.len() < 2 { Vec::new() } else { own.iter().map(&sheet).collect() };
         // What an apron is tied by draws in what is under it, all round.
         let own_size: Vec<[usize; 2]> = all.iter().map(|l| [l.at.len(), l.tris.len()]).collect();
@@ -583,6 +599,8 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
             l.at.extend(at);
             l.tris.extend(tris.iter().map(|t| t.map(|v| v + n)));
         }
+        // And with it all that is under it: a shirt left loose in there comes out through the belt where the coat is open.
+        belted = own.iter().take(all.len()).enumerate().filter(|(n, k)| belt_on(**k).is_some_and(|w| { (0..*n).for_each(|m| { cinched(&mut all[m], m, w, false); }); cinched(&mut all[*n], *n, w, gown(**k)) })).map(|x| x.0).collect();
         super::press::tucked(&mut all, &skin_under, &|i, at, under| falls(own[i]).filter(|_| !quick).filter(|_| {
             // Only what goes into a waistband comes out over it: a shirt into trousers, and no trousers under a vest.
             let low = |k: usize| crate::cloth::kind(&r.parts[k].part.shape).is_some_and(|n| ["trousers", "shorts", "skirt", "kilt"].contains(&n.as_str()));
@@ -662,7 +680,8 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
             plumbs.push((f.joints.len() - 1, up, meshes.len(), stood.as_ref().map_or([0.; 3], |m| m.xf().point([0.; 3])), stood.as_ref().map_or([1., 0., 0.], |m| m.along())));
         }
         p_xf.push(mounted.as_ref().map_or(p.xf, |m| m.xf().then_after(&p.xf)));
-        if let Some(n) = (0..layers.len().saturating_sub(1)).find(|n| falls(layers[*n].0) == falls(i)) { crate::cloth::laid_under(&mut p.shape, &lies[n]) }
+        if let Some(n) = (0..layers.len()).filter(|n| n + 1 < layers.len() || belted.contains(n)).find(|n| falls(layers[*n].0) == falls(i)) { crate::cloth::laid_under(&mut p.shape, &lies[n]) }
+        if let Some((_, at)) = only.as_ref().filter(|o| falls(o.0) == falls(i)) { crate::cloth::laid_under(&mut p.shape, at) }
         let k = meshes.len() as u32;
         if swing_of[i].is_some() && crate::cloth::uv_of(&p.shape) == crate::recipe::Uv::Kept {
             let low = if crate::cloth::worn(&p.shape) { super::swing::hips(&crate::cloth::sewn(&p.shape, files), &f).0 } else { 1e6 };
@@ -792,7 +811,8 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
         let one = |own: &[usize], at: &[V3]| -> Mesh {
             let mut to = vec![u32::MAX; m.vertices()];
             own.iter().enumerate().for_each(|(i, v)| to[*v] = i as u32);
-            let tris: Vec<[u32; 3]> = m.tris().filter(|t| to[t[0] as usize] != u32::MAX).map(|t| t.map(|v| to[v as usize])).collect();
+            // A point that lies in one place with another part's is one with it, and that other's.
+            let tris: Vec<[u32; 3]> = m.tris().filter(|t| t.iter().all(|v| to[*v as usize] != u32::MAX)).map(|t| t.map(|v| to[v as usize])).collect();
             Mesh::from_triangles(at.to_vec(), &tris)
         };
         // Garments after the rest, inner ones first: each takes the weights of what is under it. Then

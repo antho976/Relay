@@ -181,8 +181,8 @@ struct Layer {
     /// Its lining and what is sewn on it, and the sides of those with how long they are.
     with: Vec<With>,
     seams: Vec<(u32, u32, f32)>,
-    /// Of one that swings, the points of what is under it and may give way to it, and those round each.
-    gives: (Vec<u32>, Vec<Vec<u32>>),
+    /// Of one that swings, the points of what is under it and may give way to it, those round each, and the faces of them.
+    gives: (Vec<u32>, Vec<Vec<u32>>, Vec<[u32; 3]>),
 }
 
 /// A point of a garment's other side: the face of the outer one it goes along with, where on it, and how far off it lies
@@ -407,8 +407,9 @@ fn layers(f: &Figure, k: f32) -> Vec<Layer> {
             let mut v: Vec<u32> = soft.iter().flatten().copied().collect();
             v.sort_unstable();
             v.dedup();
-            let r = super::dress::round(&soft.iter().map(|t| t.map(|x| v.binary_search(&x).unwrap_or(0) as u32)).collect::<Vec<_>>(), v.len());
-            (v, r)
+            let soft: Vec<[u32; 3]> = soft.iter().map(|t| t.map(|x| v.binary_search(&x).unwrap_or(0) as u32)).collect();
+            let r = super::dress::round(&soft, v.len());
+            (v, r, soft)
         };
         let swings = loose.then(|| (low.iter().zip(&armed).filter(|x| !x.1).map(|x| *x.0).collect(), ends, free));
         Some(Layer { swings, points, tris: own, round, sides, thin, on, under, tucked, lid, with, seams, gives })
@@ -537,32 +538,53 @@ const EVENED: usize = 4;
 fn give(layers: &[Layer], tris: &[[u32; 3]], at: &[V3], k: f32) -> Vec<(u32, V3)> {
     let mut out: HashMap<u32, V3> = HashMap::new();
     let up = if layers.iter().any(|l| l.swings.is_some()) { outs(at, tris) } else { return Vec::new() };
+    // Its lining and what is sewn on it goes with the cloth it is on, and takes that in with it where it comes out itself.
+    let rides: HashMap<u32, ([u32; 3], [f32; 3])> = layers.iter().filter(|l| l.swings.is_none()).flat_map(|l| l.with.iter().map(|w| (w.point, (w.on.map(|v| l.points[v as usize]), w.part)))).collect();
+    let ride = |d: &dyn Fn(u32) -> Option<V3>, on: &[u32; 3], part: &[f32; 3]| on.iter().zip(part).fold([0.; 3], |s, (v, k)| d(*v).map_or(s, |d| add(s, mul(d, *k))));
     for l in layers {
         let Some((_, ends, _)) = &l.swings else { continue };
         let own: Vec<[V3; 3]> = l.tris.iter().map(|t| t.map(|v| at[l.points[v as usize] as usize])).collect();
         let tree = Bvh::new(own);
-        let (points, round) = &l.gives;
-        let need: Vec<V3> = points.par_iter().with_min_len(128).map(|v| {
-            let p = at[*v as usize];
-            let Some((d, q, t)) = tree.nearest(p, OUT * k) else { return [0.; 3] };
-            let n = away(tree.triangles()[t as usize]);
-            let s = dot(sub(p, q), n);
-            // Beside the end of it nothing is over it, and what looks another way is the other side of a leg.
-            if s <= -UNDER * k || dot(n, up[*v as usize]) < 0.2 || len(sub(sub(p, q), mul(n, s))) > 0.004 * k + 0.2 * d || l.tris[t as usize].iter().any(|v| ends[*v as usize]) { return [0.; 3] }
-            mul(n, -(s + UNDER * k))
-        }).collect();
-        if need.iter().all(|d| *d == [0.; 3]) { continue }
-        // Those round it go some of the way with it, and none less than it has to.
-        let mut d = need.clone();
-        for _ in 0..EVENED {
-            d = (0..d.len()).into_par_iter().with_min_len(512).map(|i| {
-                let mean = mul(round[i].iter().fold(d[i], |s, n| add(s, d[*n as usize])), 1. / (round[i].len() + 1) as f32);
-                let (m, s) = (len(need[i]), dot(mean, unit(need[i])));
-                if m > 0. && s < m { add(mean, mul(unit(need[i]), m - s)) } else { mean }
+        let (points, round, soft) = &l.gives;
+        let nth = |v: u32| points.binary_search(&v).ok();
+        let mut patches: Vec<(u32, [usize; 3], [f32; 3])> = rides.iter().filter_map(|(v, (on, part))| { let [a, b, c] = on.map(nth); Some((*v, [a?, b?, c?], *part)) }).collect();
+        patches.sort_unstable_by_key(|p| p.0);
+        let mut d = vec![[0f32; 3]; points.len()];
+        for turn in 0..3 {
+            // How far a place of it is to go in, when it is not `under` the cloth over it by so much.
+            let goes = |p: V3, up: V3, under: f32| -> Option<V3> {
+                let (d, q, t) = tree.nearest(p, OUT * k)?;
+                let n = away(tree.triangles()[t as usize]);
+                let s = dot(sub(p, q), n);
+                // Beside the end of it nothing is over it, and what looks another way is the other side of a leg.
+                (s > -under && dot(n, up) >= 0.2 && len(sub(sub(p, q), mul(n, s))) <= 0.004 * k + 0.2 * d && !l.tris[t as usize].iter().any(|v| ends[*v as usize])).then(|| mul(n, -(s + under)))
+            };
+            let now: Vec<V3> = points.iter().zip(&d).map(|(v, d)| add(at[*v as usize], *d)).collect();
+            let mut need: Vec<V3> = points.par_iter().zip(&now).with_min_len(128).map(|(v, p)| if rides.contains_key(v) { [0.; 3] } else { goes(*p, up[*v as usize], UNDER * k).unwrap_or([0.; 3]) }).collect();
+            // A face between points that are under it may still stand out of a hollow.
+            let mids: Vec<Option<V3>> = soft.par_iter().with_min_len(128).map(|t| { let [a, b, c] = t.map(|v| now[v as usize]); goes(mul(add(add(a, b), c), 1. / 3.), away([a, b, c]), UNDER * 0.5 * k) }).collect();
+            for (t, m) in soft.iter().zip(mids) { if let Some(m) = m { for v in t { let e = &mut need[*v as usize]; if len(m) > len(*e) { *e = m } } } }
+            let out: Vec<Option<V3>> = patches.par_iter().with_min_len(128).map(|(v, on, part)| {
+                let p = add(at[*v as usize], on.iter().zip(part).fold([0.; 3], |s, (i, k)| add(s, mul(d[*i], *k))));
+                goes(p, up[points[on[0]] as usize], UNDER * 0.5 * k)
             }).collect();
+            for ((_, on, _), m) in patches.iter().zip(out) { if let Some(m) = m { for i in on { if len(m) > len(need[*i]) { need[*i] = m } } } }
+            if need.iter().all(|d| len(*d) < 5e-4 * k) { break }
+            // Those round it go some of the way with it, and none less than it has to.
+            let mut by = need.clone();
+            for _ in 0..if turn == 0 { EVENED } else { 1 } {
+                by = (0..by.len()).into_par_iter().with_min_len(512).map(|i| {
+                    let mean = mul(round[i].iter().fold(by[i], |s, n| add(s, by[*n as usize])), 1. / (round[i].len() + 1) as f32);
+                    let (m, s) = (len(need[i]), dot(mean, unit(need[i])));
+                    if m > 0. && s < m { add(mean, mul(unit(need[i]), m - s)) } else { mean }
+                }).collect();
+            }
+            d.iter_mut().zip(by).for_each(|(d, b)| *d = add(*d, b));
         }
         for (v, d) in points.iter().zip(d).filter(|x| len(x.1) > LEAST * k) { let e = out.entry(*v).or_insert([0.; 3]); if len(d) > len(*e) { *e = d } }
     }
+    let on: Vec<(u32, V3)> = rides.iter().map(|(v, (on, part))| (*v, ride(&|v| out.get(&v).copied(), on, part))).collect();
+    for (v, d) in on { if len(d) > LEAST * k { out.insert(v, d); } else { out.remove(&v); } }
     let mut out: Vec<(u32, V3)> = out.into_iter().collect();
     out.sort_unstable_by_key(|x| x.0);
     out

@@ -29,6 +29,7 @@ pub mod flex;
 pub mod face;
 pub mod gaits;
 pub mod glb;
+mod cinch;
 pub mod girth;
 pub mod go;
 pub mod acting;
@@ -449,12 +450,35 @@ impl Figure {
         at
     }
 
+    /// How the faces round its points come to look another way as some of them move: which way each looked, and which way it does
+    /// then. Without it a shape moves the points and the light falls on them as if they had stayed.
+    pub fn leans(&self, moved: &std::collections::HashMap<u32, V3>) -> std::collections::HashMap<u32, [V3; 2]> {
+        use relay_mesh::math::{add, cross, sub, unit};
+        if moved.is_empty() { return Default::default() }
+        let at = &self.mesh.positions;
+        // The points of two pieces sewn together lie in one place, and look one way.
+        let key = |v: u32| at[v as usize].map(f32::to_bits);
+        let mut sum: std::collections::HashMap<[u32; 3], [V3; 2]> = Default::default();
+        let go = |v: u32| moved.get(&v).map_or(at[v as usize], |d| add(at[v as usize], *d));
+        let touched: std::collections::HashSet<[u32; 3]> = self.mesh.tris().filter(|t| t.iter().any(|v| moved.contains_key(v))).flatten().map(key).collect();
+        for t in self.mesh.tris().filter(|t| t.iter().any(|v| touched.contains(&key(*v)))) {
+            let of = |p: [V3; 3]| cross(sub(p[1], p[0]), sub(p[2], p[0]));
+            let (was, is) = (of(t.map(|v| at[v as usize])), of(t.map(go)));
+            for v in t { let e = sum.entry(key(v)).or_insert([[0.; 3]; 2]); *e = [add(e[0], was), add(e[1], is)] }
+        }
+        self.mesh.corner_verts.iter().filter_map(|v| { let k = key(*v); touched.contains(&k).then(|| (*v, sum[&k].map(unit))) }).filter(|(_, [a, b])| relay_mesh::math::dot(*a, *b) < 0.99999).collect()
+    }
+
     /// The mesh standing in a pose, its normals turned with it.
     pub fn posed_mesh(&self, pose: &[Trs], amounts: &[f32]) -> Mesh {
         let mut m = self.mesh.clone();
         let by = self.moves(pose);
         if let Some(n) = self.mesh.v3s("normal") {
+            let mut moved: std::collections::HashMap<u32, V3> = Default::default();
+            for (m, a) in self.morphs.iter().zip(amounts).filter(|x| x.1.abs() > 1e-6) { for (v, d) in &m.moves { let e = moved.entry(*v).or_insert([0.; 3]); *e = relay_mesh::math::add(*e, relay_mesh::math::mul(*d, *a)) } }
+            let leans = self.leans(&moved);
             let n: Vec<V3> = n.par_iter().zip(self.mesh.corner_verts.par_iter()).map(|(n, v)| {
+                let n = &leans.get(v).map_or(*n, |l| math::leant(*l, *n));
                 let m = blend(&by, &self.skin[*v as usize]).normal_matrix();
                 relay_mesh::math::unit(std::array::from_fn(|r| (0..3).map(|c| m[r][c] * n[c] as f64).sum::<f64>() as f32))
             }).collect();

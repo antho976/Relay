@@ -30,6 +30,14 @@ pub fn turn(q: Q, v: V3) -> V3 {
     add(add(v, mul(t, q[3])), cross(u, t))
 }
 
+/// `v` turned as the first of two directions is to come to lie on the second.
+pub fn leant([a, b]: [V3; 2], v: V3) -> V3 {
+    let c = dot(a, b);
+    if c < -0.9 || dot(a, a) < 0.5 || dot(b, b) < 0.5 { return v }
+    let x = cross(a, b);
+    add(add(mul(v, c), cross(x, v)), mul(x, dot(x, v) / (1. + c)))
+}
+
 pub fn axis(a: V3, radians: f32) -> Q {
     let (s, c) = (radians / 2.).sin_cos();
     let a = unit(a);
