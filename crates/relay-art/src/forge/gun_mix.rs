@@ -6,7 +6,7 @@
 use super::gun::Gun;
 use super::gun_bench::*;
 use super::gun_fit::{self, Mounts};
-use super::gun_mark::{marks, Marked};
+use super::gun_mark::{lettered, marks, How, Marked};
 use super::gun_parts::Barrel;
 use crate::recipe::Shape;
 use crate::tex::field::Field;
@@ -16,7 +16,7 @@ pub const SLOTS: &[&str] = &["body", "barrel", "magazine", "stock", "grip"];
 /// Where each of the others goes on the body, as its sockets are called.
 pub const JOINTS: &[&str] = &["", "joint_barrel", "joint_magazine", "joint_stock", "joint_grip"];
 /// Goes up when a part is made another way: what was kept of an older one is then not taken for it.
-const SHAPES: u32 = 1;
+const SHAPES: u32 = 2;
 
 /// Of which kind each part is, in the order of [`SLOTS`], and what is for a hand on it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -31,6 +31,8 @@ pub struct Mix {
 impl Mix {
     pub fn new(of: [[String; 2]; 5], part: Option<String>) -> Mix { Mix { shapes: SHAPES, of, part } }
     pub fn kind(&self, slot: &str) -> &str { SLOTS.iter().position(|s| *s == slot).map_or("", |i| &self.of[i][0]) }
+    /// A number of its own, 2 to 8, from the seed of who has it.
+    fn lot(&self, g: &Gun) -> u32 { (g.seed.wrapping_mul(48_271).wrapping_add(20_417) % 90_000 + 3) % 7 + 2 }
     fn wants(&self, slot: &str) -> bool { self.part.as_ref().is_none_or(|p| p == slot) }
 }
 
@@ -94,7 +96,10 @@ impl Bench {
         let block = self.drawn(&behind(back[1]), &[vec![[-8.2, back[1] - 9.2, 1.], [8.2, back[1] - 9.2, 1.], [8.2, back[1] + 9.2, 1.], [-8.2, back[1] + 9.2, 1.]]], [back[0], back[0] + 9.], 1.2);
         self.rubbed("gun", mat, 0.4, block);
         let [x, z] = grip;
-        let seat = self.loft(&[under(x, z, -1.2), under(x, z + 1.2, 0.), under(x, z + 6., 0.), under(x, z + 11., -1.5)], [0., 0.]);
+        // Straight up to where the body is as narrow as it, then in to that at one slant.
+        let slant = match kind { "revolver" => 4.4, "pistol" => 2.2, "rifle" => 1.4, "flintlock" => 1., _ => 1. };
+        let high = if kind == "flintlock" { 2.4 } else { 4.4 };
+        let seat = self.loft(&[under(x, z, -1.), under(x, z + 1., 0.), under(x, z + high, 0.), under(x, z + high + slant * 0.5, -slant), under(x, z + 11., -slant)], [0., 0.]);
         let seat = cut(seat, vec![self.block([x - 15., -8., z - 2.], [x + 15., 8., z + 6.4], 0.)]);
         self.rubbed("gun", mat, 0.4, seat);
         let to = |l: &[Q]| -> Vec<Q> { l.iter().map(|p| [p[0] + tx, p[1] + u, p[2]]).collect() };
@@ -105,7 +110,8 @@ impl Bench {
             let tang = self.mill(&[[back[0] + 7., -17.6, 1.], [2., -17.6, 1.], [8., -31., 3.], [-10., -33., 8.], [back[0] + 7., -46., 3.]], &[], [-9., 9.], 1.6);
             self.rubbed("gun", mat, 0.4, tang);
         }
-        if kind == "revolver" { self.point("eject", "gun", [low[0], -14., -12.]) }
+        if kind == "revolver" { self.point("eject", "gun", [low[0], -14., -12.]); self.plated() }
+        if kind == "flintlock" { self.shod(if hand == "ivory" { "Ivory" } else if hand == "rubber" { "Rubber" } else { "Wood" }, grip) }
     }
 
     /// A barrel's own side of its joint, and what leads from there to what it is like.
@@ -122,8 +128,11 @@ impl Bench {
                 self.rubbed("gun", "Steel", 0.3, neck);
             }
             "shotgun" => {
-                let breech = self.loft(&through(&[ring([-8., -2.], 18., 16.4, 4., 90.), ring([2., -6.], 19.4, 23.4, 3.4, 90.), ring([14., -8.6], 20.2, 25.6, 2.9, 90.), ring([30., -9.], 19.8, 25.4, 2.8, 90.)], 3), [0., 0.]);
-                self.rubbed("gun", "Steel", 0.3, breech);
+                // A block that ends on one line all round the barrels, and what goes on from it under them.
+                let block = self.loft(&[ring([-8., -2.], 18.4, 16.6, 5., 90.), ring([-6.4, -2.2], 18.4, 17.2, 5., 90.), ring([1.6, -5.4], 20.8, 25.4, 4., 90.), ring([10.6, -5.4], 20.8, 25.4, 4., 90.), ring([11.8, -5.4], 19.8, 24.4, 4., 90.)], [0., 0.]);
+                self.rubbed("gun", "Steel", 0.3, block);
+                let low = self.loft(&through(&[ring([8., -8.], 19.4, 24.8, 3.2, 90.), ring([20., -8.8], 19.8, 25.3, 2.9, 90.), ring([30., -9.], 19.8, 25.4, 2.8, 90.)], 2), [0., 0.]);
+                self.rubbed("gun", "Steel", 0.3, cut(low, vec![self.block([0., -60., -3.4], [60., 60., 60.], 0.)]));
             }
             "scifi" => {
                 let throat = self.turned(&[[0., 253.], [16.2, 253.], [16.2, 256.], [13.4, 262.], [13.4, 268.], [0., 268.]], [0.; 3], To::Ahead);
@@ -183,37 +192,25 @@ impl Bench {
                 let body = self.loft(&[ring([0., 0.], 30., 12.6, 6., 0.), ring([0., -low], 30., 12.6, 6., 0.)], [0., 0.]);
                 let count = ((low - 6.) / 20.) as usize;
                 // Open at its sides, so one sees what is left.
-                let t = (0..count).flat_map(|i| { let z = -15. - i as f64 * 20.; [[8., 40.], [-40., -8.]].map(|y| self.mill(&rect(-24., z - 7.4, 25., z + 7.4, 5.), &[], y, 0.)) }).collect();
-                self.rubbed("magazine", "Steel", 0.4, cut(body, t));
-                let foot = self.loft(&[ring([0., -low + 0.4], 31., 13.6, 6., 0.), ring([0., -low - 6.], 31.8, 14.4, 6., 0.)], [0.6, 1.4]);
+                let t = (0..count).flat_map(|i| { let z = -15. - i as f64 * 20.; [[8., 40.], [-40., -8.]].map(|y| self.plain().mill(&rect(-25., z - 7.6, 25., z + 7.6, 4.), &[], y, 0.)) }).collect();
+                self.rubbed("magazine", "Steel", 0.1, cut(body, t));
+                let foot = self.loft(&[ring([0., -low + 0.4], 31., 13.6, 6., 0.), ring([0., -low - 7.], 31.8, 14.4, 6., 0.)], [0.6, 1.4]);
                 self.rubbed("magazine", "Polymer", 0.5, foot);
-                let side = if self.fine.seg > 1 { 40 } else { 16 };
+                let side = if self.fine.seg > 1 { 40 } else if self.fine.off > 0.2 { 10 } else { 16 };
                 for z in std::iter::once(-3.6).chain((0..count).map(|i| -15. - i as f64 * 20.)) {
-                    let base = self.turned_by(&[[0., -26.], [10.2, -26.], [10.7, -25.5], [10.7, -24.6], [9.75, -24.4], [9.75, -9.], [0., -9.]], [0., 0., z], To::Ahead, side);
+                    // Its rim, its brass, the hull and how that is folded in ahead.
+                    let base = self.turned_by(&[[0., -24.], [10.5, -24.], [11., -23.4], [11., -22.], [9.7, -21.2], [9.7, -10.6], [0., -10.6]], [0., 0., z], To::Ahead, side);
                     self.add("magazine", "Brass", base);
-                    let hull = self.turned_by(&[[0., -9.4], [9.6, -9.4], [9.6, 25.], [8.6, 27.], [0., 27.]], [0., 0., z], To::Ahead, side);
+                    let side = if z > -10. { 10 } else { side };
+                    let hull = self.turned_by(&[[0., -11.], [9.5, -11.], [9.5, 15.6], [9., 16.6], [9.5, 17.6], [9.5, 20.4], [8.2, 22.], [6., 22.], [0., 20.4]], [0., 0., z], To::Ahead, side);
                     self.add("magazine", "Shell", hull);
                 }
             }
             "flintlock" => {
                 self.joint("magazine", "gun", [0.; 3]);
                 self.mouth("Brass");
-                low = 96.;
-                let k = [ring([0., -3.], 13., 10.6, 2.2, 0.), ring([0., -10.], 9.4, 8.6, 2.1, 0.), ring([0., -20.], 9.4, 8., 2.1, 0.), ring([0., -34.], 18., 11.4, 2.1, 0.), ring([0., -56.], 27., 14.4, 2.1, 0.), ring([0., -76.], 27., 14.2, 2.1, 0.), ring([0., -90.], 17., 10., 2.1, 0.), ring([0., -95.], 8., 5., 2.1, 0.)];
-                let rings = through(&k, if self.fine.seg > 1 { 6 } else { 2 });
-                let flask = self.loft(&rings, [0., 1.]);
-                self.rubbed("magazine", "Brass", 0.6, flask);
-                // Its two halves are joined along a rim, a cord is wound round its neck.
-                let rim: Vec<Ring> = rings.iter().filter(|r| r.at[2] < -26.).map(|r| Ring { long: r.long + 1.4, wide: 1.5, square: 3., ..*r }).collect();
-                let rim = self.loft(&rim, [0., 0.6]);
-                self.rubbed("magazine", "Brass", 0.7, rim);
-                // Ribs beaten out of its sides, that run together at its neck and its foot.
-                for (k, s) in [-0.5, 0., 0.5].into_iter().flat_map(|k: f64| [(k, 1.), (k, -1.)]) {
-                    let way: Vec<Q> = rings.iter().filter(|r| (-91. ..-23.).contains(&r.at[2])).map(|r| [r.long * k, s * (r.wide * (1. - k * k).sqrt() - 0.3), r.at[2]]).collect();
-                    let rib = self.turned_wire(&way, 1.5);
-                    self.rubbed("magazine", "Brass", 0.7, rib);
-                }
-                for i in 0..4 { let z = -11.5 - i as f64 * 2.7; let cord = self.loft(&[ring([0., z + 1.4], 9.6, 8.5, 2.1, 0.), ring([0., z], 11., 9.9, 2.1, 0.), ring([0., z - 1.4], 9.6, 8.5, 2.1, 0.)], [0., 0.]); self.add("magazine", "Strap", cord) }
+                low = 98.;
+                self.flask();
             }
             kind => {
                 low = match kind { "pistol" => long(92., 154.), "smg" => long(156., 236.), "sniper" => long(56., 104.), "scifi" => long(70., 116.), _ => long(126., 222.) };
@@ -231,14 +228,15 @@ impl Bench {
                 self.magazine("gun", &rings, round, foot, mat, ribs);
                 if let Some(j) = self.joints.last_mut() { j.at = [0.; 3] }
                 self.mouth(mat);
+                match kind {
+                    "pistol" => self.funnel(mat, &[ring([-0.6, -9.5], 26., 11.4, 6., -2.), ring([-1.7, -16.], 19.2, 10.4, 5., -5.7)]),
+                    "smg" => self.funnel(mat, &[ring([0., -9.5], 26., 11.6, 6., 0.), ring([0.1, -16.], 18.8, 10.7, 5., 0.7)]),
+                    _ => {}
+                }
                 if kind == "scifi" {
-                    // A window on each side that is lit.
+                    // A window on each side with lit cells in it.
                     let (c, k) = (at(low * 0.5 + 6.).at, low * 0.5 - 14.);
-                    for s in [1., -1.] {
-                        let pane = self.mill(&[[c[0] - 12. + k * 0.12, c[2] + k, 3.], [c[0] + 12. + k * 0.12, c[2] + k, 3.], [c[0] + 12. - k * 0.12, c[2] - k, 3.], [c[0] - 12. - k * 0.12, c[2] - k, 3.]], &[], if s > 0. { [9.6, 11.7] } else { [-11.7, -9.6] }, 0.5);
-                        self.add("magazine", "Glow", pane);
-                        for d in [-6., 6.] { let bar = self.block([c[0] - 12.2, s * 10.8, c[2] + d - 1.1], [c[0] + 12.2, s * 12.2, c[2] + d + 1.1], 0.3); self.add("magazine", "Steel", bar) }
-                    }
+                    self.window(c, k, 0.12);
                 }
             }
         }
@@ -246,9 +244,6 @@ impl Bench {
         let ahead = match g.kind.as_str() { "rifle" => low * low / 1720., "scifi" => -low * 0.06, _ => 0. };
         self.bump([ahead - half, -14., -low - 6.], [ahead + half, 14., 2.], if g.kind == "rifle" { low / 7.5 / 2. } else { 0. });
     }
-
-    /// A thin bar with as few sides as one sees.
-    fn turned_wire(&self, pts: &[Q], r: f64) -> Shape { Shape::Tube { pts: pts.iter().map(|p| p.map(|x| x * MM)).collect(), radii: vec![r * MM; pts.len()], seg: if self.fine.seg > 1 { 10 } else { 5 }, cap: true, closed: false } }
 
     /// Six chambers on a pin between two plates, `axis` under the joint.
     fn cylinder(&mut self, axis: f64) {
@@ -263,11 +258,11 @@ impl Bench {
         self.rubbed("magazine", "Bright", 0.7, pin);
         self.joint("cylinder", "magazine", [0., 0., axis]);
         let round = |i: usize, r: f64, off: f64| { let (s, c) = (60. * i as f64 + off).to_radians().sin_cos(); [0., s * r, axis + c * r] };
-        let drum = self.turned_by(&[[0., -20.8], [19.6, -20.8], [20.5, -19.9], [20.5, 23.6], [19.7, 24.8], [0., 24.8]], [0., 0., axis], To::Ahead, self.sides(20.5).max(36).next_multiple_of(12));
+        let drum = self.turned_by(&[[0., -20.8], [19.6, -20.8], [20.5, -19.9], [20.5, -13.2], [20., -12.6], [20., 23.4], [19.2, 24.8], [0., 24.8]], [0., 0., axis], To::Ahead, self.sides(20.5).max(36).next_multiple_of(12));
         let (few, round_) = if self.fine.seg > 1 { (28, 32) } else { (10, 10) };
         let mut t: Vec<Shape> = (0..6).map(|i| self.turned_by(&[[0., -24.], [4.5, -24.], [4.5, 28.], [0., 28.]], round(i, 13.6, 0.), To::Ahead, few)).collect();
         t.extend((0..6).map(|i| self.turned_by(&[[0., -4.], [2.6, -3.4], [4.6, -1.4], [5.6, 1.6], [5.6, 32.], [0., 32.]], round(i, 23.0, 30.), To::Ahead, round_)));
-        self.rubbed("cylinder", "Steel", 0.5, cut(drum, t));
+        self.rubbed("cylinder", "Bright", 0.5, cut(drum, t));
         for i in 0..6 {
             let case = self.turned_by(&[[0., -22.6], [5.3, -22.6], [5.6, -22.3], [5.6, -21.4], [4.4, -21.2], [4.4, 12.], [4.2, 14.], [2.9, 17.], [0., 18.4]], round(i, 13.6, 0.), To::Ahead, few);
             self.add("cylinder", "Brass", case);
@@ -295,7 +290,8 @@ impl Bench {
     /// What the hand closes on, under its joint.
     fn hand(&mut self, g: &Gun) {
         let mat = metal(&g.kind, &g.grip);
-        let foot = self.loft(&[under(0., 0., -1.2), under(0., -1.2, 0.), under(0., -6., 0.), under(0., -9., -1.6)], [0., 0.]);
+        // A collar with a bead below, that every wood and every shell ends in on one line.
+        let foot = self.loft(&[under(0., 0., -1.2), under(0., -1.2, 0.), under(0., -4.4, 0.), under(0., -5., 1.), under(0., -8.2, 0.9)], [0., 0.]);
         self.rubbed("gun", mat, 0.4, foot);
         let tenon = self.block([-14.6, -7.6, -1.], [14.6, 7.6, 6.], 1.);
         self.add("gun", "Bright", tenon);
@@ -324,7 +320,7 @@ impl Bench {
                 let rings = through(&k, if fine { 6 } else { 3 });
                 let wood = self.loft(&rings, [0., 2.6]);
                 self.rubbed("gun", g.hand(), 0.8, wood);
-                let strap: Vec<Ring> = rings.iter().map(|r| Ring { wide: 4.6, long: r.long + 0.7, square: 5., ..*r }).collect();
+                let strap: Vec<Ring> = rings.iter().map(|r| Ring { wide: 5., long: r.long + 1.5, square: 7., ..*r }).collect();
                 let strap = self.loft(&strap, [0., 2.6]);
                 self.rubbed("gun", "Steel", 0.7, strap);
                 for s in [1., -1.] { self.screw("gun", [-17., s * 15.6, -55.], if s > 0. { To::Left } else { To::Right }, 2.8, false, 35.) }
@@ -388,7 +384,7 @@ impl Bench {
         match g.kind.as_str() {
             "revolver" => self.sights("gun", [0., 18.2, 11.], [98., 18.2, 11.], 13., true),
             "shotgun" => self.sights("gun", [2., 10.2, 18.], [70., 10.2, 18.], 17., true),
-            "flintlock" => self.sights("gun", [2., 11., 17.6], [90., 11., 17.6], 14., false),
+            "flintlock" => { self.peep(-52., 0., 28.); self.post("gun", [84., 11., 17.6], false) }
             "sniper" => self.sights("gun", [10., 21.2, 11.4], [200., 21.2, 11.4], 19., true),
             _ => {}
         }
@@ -424,7 +420,26 @@ pub fn written(g: &Gun, m: &Mix, b: &Bench, from: Q) -> Vec<Marked> {
         let mut far = Bench::new("low");
         if let Some(p) = b.points.iter().find(|p| p.name == "mount_muzzle") { far.point("muzzle", "gun", [p.at[0] - by, 0., 0.]) }
         let y = place([to + 10., 0., 0.], from)[1];
-        out.extend(marks(&own, &far, [from[0] - by, from[1], from[2]]).into_iter().filter(|w| at(w)[1] < y && at(w)[2] > from[2].mul_add(-MM, -0.03)));
+        // The end of a pistol's slide is too short for its words: a letter and a number on that.
+        if own.kind == "pistol" { for s in [1., -1.] { out.push(lettered("Steel", &format!("P{}-C", m.lot(g)), [to + 66., 12.8 * s, -2.], 3.4, from)) } } else {
+            out.extend(marks(&own, &far, [from[0] - by, from[1], from[2]]).into_iter().filter(|w| at(w)[1] < y && at(w)[2] > from[2].mul_add(-MM, -0.03)));
+        }
+    }
+    if m.wants("body") && m.kind("body") == "revolver" {
+        out.push(lettered("Bright", "SIXFOLD", [24., 10.5, 1.], 5., from));
+        out.push(lettered("Bright", &format!("PATTERN {}", m.lot(g)), [24., 10.5, -8.], 3.2, from));
+        out.push(lettered("Bright", &format!("NO {}", 10_000 + g.seed.wrapping_mul(48_271).wrapping_add(20_417) % 90_000), [24., -10.5, 0.], 4., from));
+    }
+    // Small holes that tell how full one is.
+    if m.wants("magazine") && matches!(m.kind("magazine"), "pistol" | "smg") {
+        let top = b.joints.iter().find(|j| j.name == "magazine").map_or([0.; 3], |j| j.at);
+        let (n, step, lean, wide) = if m.kind("magazine") == "pistol" { (4, 15., 0.1, 9.1) } else { (6, 20., 0., 9.4) };
+        for s in [1., -1.] { for i in 0..n {
+            let d = 28. + i as f64 * step;
+            let x = if lean > 0. { 0.6 - d * lean } else { 0.4 + d * d / 3000. };
+            let at = place([top[0] + x, wide * s, top[2] - d], from);
+            out.push(Marked { mat: "Steel", how: How::Hole, on: Field::Stamp { at, up: [0., 0., 1.], dir: Some([-s, 0., 0.]), size: [0.0040; 2], loops: Vec::new(), ring: 0., soft: 0.0002, deep: 0.004 } });
+        } }
     }
     out
 }

@@ -95,6 +95,12 @@ pub enum How { /** Struck in: dark at the bottom. */ Struck, /** The same filled
 /// Something on the side of a gun: on what material, how, and where it is.
 pub struct Marked { pub mat: &'static str, pub how: How, pub on: Field }
 
+/// A line of letters struck into one of its sides: its middle on the bench, and how high they are.
+pub fn lettered(mat: &'static str, text: &str, at: Q, high: f64, from: Q) -> Marked {
+    let (loops, wide) = outlines(text, false);
+    Marked { mat, how: How::Struck, on: Field::Stamp { at: place(at, from), up: [0., 0., 1.], dir: Some([-at[1].signum(), 0., 0.]), size: [high * wide * 0.001, high * 0.001], loops, ring: 0., soft: 0.0002, deep: 0.004 } }
+}
+
 /// All that is written on it. `mats`: which of them its big parts are of.
 pub fn marks(g: &Gun, b: &Bench, from: Q) -> Vec<Marked> {
     if let Some(m) = &g.mix { return super::gun_mix::written(g, m, b, from) }

@@ -27,14 +27,14 @@ fn pointed(step: f64, high: f64, rough: f64) -> [Layer; 2] {
 type Q3 = [f64; 3];
 
 fn engraved(g: &Gun, mat: &str) -> Vec<Layer> {
+    if let Some(m) = &g.mix { return panelled(g, m, mat) }
     // Where on each side, how large, what shape of place it fills, and how fine.
     let (at, size, room, r#where): (Q3, [f64; 2], Q3, Q3) = match (g.kind.as_str(), mat) {
-        ("shotgun", "Bright") => ([-28., 24., -13.], [0.078, 0.056], [if g.mix.is_some() { 0.035 } else { 0.046 }, 0.029, 0.036], [-28., 22., -13.]),
+        ("shotgun", "Bright") => ([-28., 24., -13.], [0.078, 0.056], [0.046, 0.029, 0.036], [-28., 22., -13.]),
         ("flintlock", "Brass") => ([10., 14.8, -10.], [0.050, 0.013], [0.0275, 0.004, 0.0085], [10., 14.8, -10.]),
         ("flintlock", "Steel") => ([14., 15.4, -11.4], [0.074, 0.016], [0.040, 0.0022, 0.0085], [14., 15.4, -11.4]),
         _ => return Vec::new(),
     };
-    if g.mix.as_ref().is_some_and(|m| m.part.as_ref().is_some_and(|p| p != "body")) { return Vec::new() }
     let from = g.bench().1;
     let fine: f64 = if g.kind == "shotgun" { 1. } else { 0.55 };
     // The brass is on its left, the lock on its right.
@@ -47,7 +47,7 @@ fn engraved(g: &Gun, mat: &str) -> Vec<Layer> {
         let ball = Field::Ball { at: set(r#where), r: [room[1], room[0], room[2]] }.step(1.10, 1.02);
         let mut end = Field::Num(0.);
         let ball = if g.kind == "shotgun" {
-            let past = Field::Room([-1., place([if g.mix.is_some() { 93. } else { -1.6 }, 0., 0.], from)[1], -1.], [1., 1., 1.]);
+            let past = Field::Room([-1., place([-1.6, 0., 0.], from)[1], -1.], [1., 1., 1.]);
             end = past.clone().step(-0.0010, -0.0012) * past.clone().step(-0.0019, -0.0017) * Field::Crease(EDGE).step(0.40, 0.34);
             ball * past.step(-0.0001, -0.0003)
         } else { ball };
@@ -56,6 +56,46 @@ fn engraved(g: &Gun, mat: &str) -> Vec<Layer> {
         let line = near.clone().step(edge[0], edge[0] + 0.05) * near.step(edge[1], edge[1] - 0.05) * ball;
         let line = line.max(end);
         let is = |is| Field::Ornament { of: of.clone(), is } * on.clone();
+        let cut = (is(orn::Is::Mask) * 0.9).max(line.clone() * 0.9);
+        [Layer { height: Some(is(orn::Is::Crest) * -1.9e-4 + line * -1.6e-4), ..Layer::default() }, Layer { color: Some(Paint::One([0.12; 3])), rough: Some(Field::Num(0.6)), mask: Some(cut), multiply: true, ..Layer::default() }]
+    }).collect()
+}
+
+/// What is engraved on a gun in parts: fields inside a line of their own, which every scroll ends at.
+fn panelled(g: &Gun, m: &super::gun_mix::Mix, mat: &str) -> Vec<Layer> {
+    let (b, from) = g.bench();
+    let whole = m.part.is_none();
+    let of = |slot: &str| if whole || m.part.as_deref() == Some(slot) { m.kind(slot) } else { "" };
+    let low = b.joints.iter().find(|j| j.name == "magazine").map_or([0.; 3], |j| j.at);
+    // Its middle, how long and how high it is, how far in from its rim its corners are cut, how fine, and on which sides.
+    type Panel = (Q3, [f64; 2], f64, &'static [f64]);
+    let all: &[Panel] = match (of("body"), of("magazine"), mat) {
+        ("shotgun", _, "Bright") => &[([13., 24., -8.6], [134., 23.], 1., &[1.]), ([-16., 24., -8.6], [76., 23.], 1., &[-1.])],
+        ("flintlock", _, "Steel") => &[([14., 15.4, -11.4], [58., 11.], 0.55, &[-1.])],
+        _ => &[],
+    };
+    let mut all: Vec<(Panel, bool)> = all.iter().map(|p| (*p, mat == "Steel")).collect();
+    if of("body") == "flintlock" && mat == "Brass" { all.push((([10., 14.8, -10.], [50., 10.], 0.55, &[1.]), true)) }
+    if of("magazine") == "flintlock" && mat == "Brass" { all.push((([low[0], 14., low[2] - 66.], [33., 34.], 0.6, &[1., -1.]), true)) }
+    all.into_iter().flat_map(|((at, [long, high], fine, sides), round)| sides.iter().map(move |s| (at, long, high, fine, *s, round))).flat_map(|(at, long, high, fine, s, round)| {
+        let mid = place([at[0], at[1] * s, at[2]], from);
+        let design = Design { fill: Some("filigree".into()), border: Vec::new(), line: 0.00050 * fine.max(0.7), size: 0.0105 * fine, wide: 0.0016 * fine, gap: 0.0006 * fine, centre: (high > 16.).then(|| "rose".into()), round: 0.0060 * fine.max(0.8), seed: 5, ..Design::default() };
+        let of = Box::new(orn::Set { design, place: orn::Place::At { at: mid, up: [0., 0., 1.], dir: Some([-s, 0., 0.]), size: [long * 1.02e-3, high * 1.02e-3], round: false } });
+        // How far outside its line a place is, metres; and only on the side it is on.
+        let (l, h) = (long * 5e-4, high * 5e-4);
+        let here = Field::Room([if s > 0. { 0.004 } else { -1. }, -9., -9.], [if s > 0. { 1. } else { -0.004 }, 9., 9.]).step(0.0001, -0.0001);
+        let (on, line) = if round {
+            // An oval, told by how many of its radii a place is out.
+            let k = l.min(h);
+            let out = Field::Ball { at: mid, r: [0.02, l, h] };
+            (out.clone().step(1. - 0.0011 / k, 1. - 0.0014 / k), out.clone().step(1., 1. - 0.0002 / k) * out.step(1. - 0.0008 / k, 1. - 0.0006 / k))
+        } else {
+            let out = Field::Room([-1., mid[1] - l, mid[2] - h], [1., mid[1] + l, mid[2] + h]);
+            let rim = |a: f64, e: f64| out.clone().step(-a + 0.0001, -a - 0.0001) * out.clone().step(-e - 0.0001, -e + 0.0001);
+            (out.clone().step(-0.0021, -0.0023), rim(0., 0.0006).max(rim(0.0012, 0.0015)))
+        };
+        let is = |is| Field::Ornament { of: of.clone(), is } * on.clone() * here.clone();
+        let line = line * here.clone();
         let cut = (is(orn::Is::Mask) * 0.9).max(line.clone() * 0.9);
         [Layer { height: Some(is(orn::Is::Crest) * -1.9e-4 + line * -1.6e-4), ..Layer::default() }, Layer { color: Some(Paint::One([0.12; 3])), rough: Some(Field::Num(0.6)), mask: Some(cut), multiply: true, ..Layer::default() }]
     }).collect()
@@ -214,7 +254,9 @@ fn place_of(g: &Gun) -> Option<[Field; 2]> {
     let (b, from) = g.bench();
     let c = b.points.iter().find(|p| p.name == "grip_main").map(|p| place(p.at, from))?;
     // Down the grip as it leans, on its two sides.
-    let points = [-1.2, -0.6, 0., 0.6, 1.2].iter().flat_map(|k| [1., -1.].map(|s| [c[0] + s * 0.0155, c[1] + 0.0052 * k, c[2] - 0.0165 * k])).collect();
+    // On a gun in parts it ends under the collar its grip goes on by, and its sides are straight.
+    let along: Vec<f64> = if g.mix.is_some() { (0..=16).map(|i| -1.55 + i as f64 * 0.116).collect() } else { vec![-1.2, -0.6, 0., 0.6, 1.2] };
+    let points = along.iter().flat_map(|k| [1., -1.].map(|s| [c[0] + s * 0.0155, c[1] + 0.0052 * k, c[2] - 0.0165 * k])).collect();
     let near = Field::Near { points, r: 0.019 };
     Some([near.clone().step(0.32, 0.34), near.clone().step(0.25, 0.27) * near.step(0.32, 0.30)])
 }
@@ -262,7 +304,7 @@ pub fn paint(g: &Gun, has: &[&str]) -> Vec<(String, Mat)> {
     let grip = place_of(g);
     let polymer = |held: bool| {
         // What the hand has hold of stays black where the rest is of a colour.
-        let c = if held && (steel.2 == 0. || g.finish == "black") { "#1d1d1e" } else { poly };
+        let c = if held && (steel.2 == 0. || g.finish == "black" || (g.mix.is_some() && g.finish == "white")) { "#1d1d1e" } else { poly };
         let mut v = o.moulded(h(c), if held { 0.74 } else { 0.60 });
         // Small blunt points in rows, dark between them.
         if held { v.splice(1..1, pointed(0.0026, 2.8e-4, 0.74)); }
@@ -279,7 +321,7 @@ pub fn paint(g: &Gun, has: &[&str]) -> Vec<(String, Mat)> {
         v.truncate(4);
         v.retain(|l| !l.fields().any(|f| { let mut found = false; f.each(&mut |f| found |= matches!(f, Field::Noise(p) if p.kind == Kind::Knots) || matches!(f, Field::Part)); found }));
         let c = h("#8a6547");
-        v.push(Layer { color: Some(Paint::One(c)), rough: Some(Field::Num(0.27)), mask: Some((o.polished() * 0.40).max(o.scratches(65) * 0.30)), ..Layer::default() });
+        v.push(Layer { color: Some(Paint::One(c)), rough: Some(Field::Num(0.27)), mask: Some(if g.mix.is_some() { o.polished() * 0.40 } else { (o.polished() * 0.40).max(o.scratches(65) * 0.30) }), ..Layer::default() });
         v.push(o.grime());
         if let Some([on, line]) = on {
             let cut = diamonds(0.0021);
@@ -315,6 +357,8 @@ pub fn paint(g: &Gun, has: &[&str]) -> Vec<(String, Mat)> {
             "Gear" => Hand { wear: w * 0.6, ..o.clone() }.finish(h("#252628"), 0.52, 0.25, h("#9c9da0")),
             // What shows through the port of a slide is ground along, and duller than a polished trigger.
             "Bright" if g.kind == "pistol" => o.bright(by(h(bare), 0.33), 0.34, 0.08),
+            // A body as broad as this shows every lamp in the room, unless it is ground duller.
+            "Bright" if g.mix.as_ref().is_some_and(|m| m.kind("body") == "shotgun") => o.bright(by(h(bare), 0.62), 0.42, 0.04),
             "Bright" => o.bright(by(h(bare), 0.62), 0.31, 0.10),
             // A chassis is milled of metal and painted: it chips to that.
             "Polymer" if g.kind == "sniper" && steel.2 == 0. => Hand { wear: (w + 0.30 * w.min(0.5)).min(1.), ..o.clone() }.finish(h(poly), 0.56, 0., h("#8d8f92")),
@@ -345,7 +389,7 @@ pub fn paint(g: &Gun, has: &[&str]) -> Vec<(String, Mat)> {
             }
             "Ivory" => ivory(None),
             "Grip" => match g.grip.as_str() { "rubber" => rubber(true), "wood" => wood(grip.clone()), "ivory" => ivory(grip.clone()), _ => polymer(true) },
-            "Brass" if g.kind == "flintlock" => {
+            "Brass" if g.kind == "flintlock" || g.mix.as_ref().is_some_and(|m| m.kind("magazine") == "flintlock") => {
                 let mut v = o.bright(h("#97794c"), 0.34, 0.);
                 // Gone brown where nothing rubs it.
                 v.push(Layer { color: Some(Paint::One(h("#4a3416"))), rough: Some(Field::Num(0.55)), mask: Some((Field::Ao(0.02).turned().step(0.12, 0.8) * 0.8 + (o.cloud(0.016, 72) + Field::Num(-0.40)) * 1.3 + Field::Cavity(0.0035) * 0.7).step(0.05, 0.85) * (0.42 + 0.7 * w)), ..Layer::default() });

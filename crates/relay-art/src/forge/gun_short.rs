@@ -115,9 +115,12 @@ pub fn pistol(g: &Gun, b: &mut Bench) -> Mounts {
         b.rubbed("gun", "Gear", 0.7, cut(stop, (0..5).map(|i| b.block([45.6 + i as f64 * 2.6, if s > 0. { 13.7 } else { -15. }, -20.], [46.9 + i as f64 * 2.6, if s > 0. { 15. } else { -13.7 }, -10.], 0.)).collect()));
         let safe = b.mill(&[[0., -13.4, 3.], [18., -11.6, 1.4], [19.4, -15.6, 1.4], [7., -20.6, 3.4], [-1., -19.4, 3.]], &[], y(11., 15.2), 0.8);
         b.rubbed("gun", "Gear", 0.7, cut(safe, (0..3).map(|i| b.block([11.4 + i as f64 * 2.4, if s > 0. { 14.4 } else { -16. }, -20.], [12.5 + i as f64 * 2.4, if s > 0. { 16. } else { -14.4 }, -9.], 0.)).collect()));
-        let ring_ = b.turned(&[[4.7, 0.], [6.2, 0.], [6.2, 0.9], [5.5, 1.5], [4.7, 1.5], [4.7, 0.]], [48.4, s * 11.4, -28.4], if s > 0. { To::Left } else { To::Right });
+        // Clear of the seat of another's grip it is by the well.
+        let apart = b.apart;
+        let knob = |s: f64| if apart { [129., s * 11.4, -19.6] } else { [48.4, s * 11.4, -28.4] };
+        let ring_ = b.turned(&[[4.7, 0.], [6.2, 0.], [6.2, 0.9], [5.5, 1.5], [4.7, 1.5], [4.7, 0.]], knob(s), if s > 0. { To::Left } else { To::Right });
         b.add("gun", frame, ring_);
-        let press = b.turned(&[[0., 0.], [4.4, 0.], [4.4, 3.2], [3.6, 3.9], [2.4, 3.4], [0., 3.2]], [48.4, s * 11.4, -28.4], if s > 0. { To::Left } else { To::Right });
+        let press = b.turned(&[[0., 0.], [4.4, 0.], [4.4, 3.2], [3.6, 3.9], [2.4, 3.4], [0., 3.2]], knob(s), if s > 0. { To::Left } else { To::Right });
         b.rubbed("gun", "Bright", 0.8, press);
         let lever = b.mill(&[[86., -13.4, 1.8], [99., -13.4, 1.8], [99., -18.2, 1.8], [86., -18.2, 1.8]], &[], y(11., 13.2), 0.5);
         b.add("gun", "Gear", lever);
@@ -169,9 +172,9 @@ pub fn revolver(g: &Gun, b: &mut Bench) -> Mounts {
     // The line of the plate let into its right side, and what holds that.
     let plate = [[-1., -12., 5.], [-1., -38., 5.], [-8., -44., 6.], [-22., -46., 5.], [-32., -33., 8.], [-30., -23., 4.], [-16., -12., 6.]];
     let within = plate.map(|[x, z, r]| [-16. + (x + 16.) * 0.945, -29.5 + (z + 29.5) * 0.95, r * 0.95]);
-    let frame = cut(frame, vec![cut(b.mill(&plate, &[], [-20., -8.8], 0.), vec![b.mill(&within, &[], [-30., 0.], 0.)])]);
-    b.rubbed("gun", "Steel", 0.3, cut(join(frame, vec![shield]), vec![slot, line]));
-    for (x, z, t) in [(-26., -31., 20.), (-6., -17.5, 75.), (-10., -40., 130.)] { b.screw("gun", [x, -9.2, z], To::Right, 2.4, false, t) }
+    let frame = if b.apart { frame } else { cut(frame, vec![cut(b.mill(&plate, &[], [-20., -8.8], 0.), vec![b.mill(&within, &[], [-30., 0.], 0.)])]) };
+    b.rubbed("gun", "Steel", 0.3, cut(if b.apart { frame } else { join(frame, vec![shield]) }, vec![slot, line]));
+    for (x, z, t) in [(-26., -31., 20.), (-6., -17.5, 75.), (-10., -40., 130.)] { if b.apart { break } b.screw("gun", [x, -9.2, z], To::Right, 2.4, false, t) }
     let latch = b.mill(&[[-19., -14., 2.], [-5., -13., 2.5], [-5., -20.5, 2.5], [-16., -22., 3.]], &[], [9., 13.4], 0.9);
     b.rubbed("gun", "Steel", 0.8, cut(latch, (0..4).map(|i| b.block([-16.6 + i as f64 * 2.4, 12.7, -30.], [-15.4 + i as f64 * 2.4, 15., -5.], 0.)).collect()));
     // ---- the barrel: its rib with slots under it, a lug below that the rod lies in
@@ -281,7 +284,7 @@ pub fn flintlock(g: &Gun, b: &mut Bench) -> Mounts {
     if b.apart {
         // One piece round the lock, another under the barrel ahead of it.
         let at = |x: f64, z: f64, long: f64, wide: f64| ring([x, z], long, wide, 2.8, 90.);
-        let round = b.loft(&through(&[at(112., -12.4, 14.4, 14.4), at(40., -12.4, 14.6, 14.2), at(4., -12.5, 14.6, 14.2), at(-30., -13.6, 14.6, 13.8), at(-62., -15., 14.6, 14.), at(-90., -16.8, 13.6, 12.4)], if b.fine.seg > 1 { 7 } else { 3 }), [0., 0.]);
+        let round = b.loft(&through(&[at(106., -12.4, 14.5, 14.3), at(40., -12.4, 14.6, 14.2), at(4., -12.5, 14.6, 14.2), at(-30., -13.6, 14.6, 13.8), at(-62., -15., 14.6, 14.), at(-90., -16.8, 13.6, 12.4)], if b.fine.seg > 1 { 7 } else { 3 }), [0., 0.]);
         b.rubbed("gun", wood, 0.55, cut(round, vec![bed.clone(), flat, b.block([-6., -30., 0.2], [l, 30., 40.], 0.)]));
         b.of = "barrel";
         b.rubbed("gun", wood, 0.55, cut(body, vec![bed, open, b.block([-200., -60., -200.], [38., 60., 60.], 0.)]));

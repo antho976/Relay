@@ -42,6 +42,8 @@ fn every_part_keeps_to_its_side_of_its_joint() {
         SLOTS.iter().enumerate().filter_map(move |(i, part)| {
             let m = shape(&format!("'{k}', part='{part}'"));
             if open(&m) > 0 { return Some(format!("{k} {part} is open somewhere")) }
+            let over = m.weld(1e-6).report().flipped_edges;
+            if over > 0 { return Some(format!("{k} {part}: {over} edges have faces turned over against each other")) }
             if !(100..16_000).contains(&m.faces()) { return Some(format!("{k} {part}: {} triangles", m.faces())) }
             if i == 0 { return None }
             // Past its face: a barrel's is behind it, a stock's ahead of it, a magazine's and a grip's over it.

@@ -23,7 +23,8 @@ Joints: a part's origin is its joint. A body has a socket for each, joint_barrel
 Moves: a body its slide, bolt, hammer, lever, vent and trigger; a magazine comes out down its joint; the revolver's is a cylinder that turns on by a
   chamber in Fire. Reload is 2.1 s for every body and every magazine, so the two clips played together fit. A barrel (but for a bipod), a stock and a grip have no clips.
 Not as on the whole one: all load by the magazine, so a shotgun does not break open and a revolver's cylinder does not swing out; a pistol's
-  barrel stays still while its slide goes; a flintlock's rod stays in its pipes, its magazine is a powder flask, a shotgun's a box of shells.
+  barrel stays still while its slide goes; a flintlock's rod stays in its pipes, its magazine is a powder flask, a shotgun's a box of shells; one looks through a disc behind a flintlock's lock.
+Whole guns have none of this: collars, plates, sights on feet, lamps that light only what is beside them (material("Glow", ..) says another).
 Words: length and barrel= are the barrel's (what its kind takes), stock= any of the five looks (left out, the kind's own), grip= for every part (left
   out, each has its own kind's: a revolver's grip is of wood on any gun). fit: scope reddot go on the body, silencer foregrip torch bipod on the
   barrel, longmag on the magazine, sling on a gun put together; each where that part's kind takes it.

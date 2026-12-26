@@ -146,14 +146,16 @@ impl Bench {
         let body = self.loft(rings, [0., 0.]);
         let n = rings.len();
         let body = if ribs {
-            // Two hollows down each side.
+            // Two hollows down each side; on what comes apart they end over its ribs.
+            let drawn = self.apart && mat == "Polymer";
+            let end = if drawn { (n - 1) * 11 / 20 } else { n - 1 };
             let line = |k: f64, w: f64, s: f64| -> Shape {
-                let l: Vec<Ring> = (1..n - 1).map(|i| { let r = rings[i]; let (sn, c) = r.lean.to_radians().sin_cos(); Ring { at: [r.at[0] + c * r.long * k, s * (r.wide + 1.0), r.at[2] + sn * r.long * k], long: w, wide: 1.7, square: 2., lean: r.lean, egg: 0. } }).collect();
+                let l: Vec<Ring> = (1..end).map(|i| { let r = rings[i]; let (sn, c) = r.lean.to_radians().sin_cos(); Ring { at: [r.at[0] + c * r.long * k, s * (r.wide + 1.0), r.at[2] + sn * r.long * k], long: w, wide: 1.7, square: 2., lean: r.lean, egg: 0. } }).collect();
                 Bench { fine: Fine { loft: if self.fine.seg > 1 { 12 } else { 8 }, ..self.fine }, ..Bench::new("game") }.loft(&l, [1., 0.])
             };
             let mut t: Vec<Shape> = [1., -1.].iter().flat_map(|s| [line(0.36, 1.9, *s), line(-0.30, 1.9, *s)]).collect();
             // A moulded one has ribs to pull it by between them, low down.
-            if mat == "Polymer" { for i in 0..4 {
+            if mat == "Polymer" && !drawn { for i in 0..4 {
                 let (at, k) = ((n - 1) as f64 * (0.52 + 0.11 * i as f64), 0.);
                 let (a, f) = (rings[at as usize], at.fract());
                 let b = rings[(at as usize + 1).min(n - 1)];
@@ -162,6 +164,14 @@ impl Bench {
                 for s in [1., -1.] {
                     let y = if s > 0. { [a.wide - 0.9, 40.] } else { [-40., 0.9 - a.wide] };
                     t.push(swung(self.block([c + l * (k - 0.72), y[0], z - 1.7], [c + l * (k + 0.74), y[1], z + 1.7], 0.), [c, 0., z], 1, -mid(a.lean, b.lean)));
+                }
+            } }
+            if drawn { for i in 0..4 {
+                // Ribs that stand out of it, round at their ends.
+                let r = rings[((n - 1) as f64 * 0.62) as usize + i];
+                for s in [1., -1.] {
+                    let rib = self.mill(&rect(r.at[0] - r.long * 0.66, r.at[2] - 1.7, r.at[0] + r.long * 0.66, r.at[2] + 1.7, 1.7), &[], if s > 0. { [r.wide - 1.2, r.wide + 0.8] } else { [-r.wide - 0.8, 1.2 - r.wide] }, 0.5);
+                    self.rubbed("magazine", mat, 0.6, swung(rib, r.at, 1, -r.lean));
                 }
             } }
             cut(body, t)
@@ -192,6 +202,7 @@ impl Bench {
 
     /// A notch behind and a post ahead, each with its spots to aim by.
     pub fn sights(&mut self, bone: &'static str, back: Q, front: Q, wide: f64, spots: bool) {
+        if self.apart { return self.footed(bone, back, front, wide, spots) }
         let [x, z, h] = back;
         let l = [[x, z - 1., 0.], [x + 13., z - 1., 0.], [x + 12., z + h * 0.45, 1.], [x + 4., z + h, 1.], [x, z + h, 0.5]];
         let b = cut(self.mill(&l, &[], [-wide / 2., wide / 2.], 0.6), vec![self.block([x - 2., -1.7, z + h * 0.36], [x + 15., 1.7, z + h + 2.], 0.)]);

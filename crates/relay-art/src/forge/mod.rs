@@ -17,6 +17,7 @@ pub mod gun_long;
 pub mod gun_mark;
 pub mod gun_mix;
 pub mod gun_mix_told;
+pub mod gun_mix_trim;
 pub mod gun_paint;
 pub mod gun_parts;
 pub mod gun_short;
@@ -126,6 +127,10 @@ fn forged(s: &Shape) -> Option<&Forged> {
         _ => None,
     }
 }
+
+/// How bright a lamp on it is, where that is not as bright as such a stuff is: one on a gun put together of parts lights what
+/// is beside it, and leaves no stain on the metal of the other parts.
+pub fn power(s: &Shape, like: &str) -> Option<f64> { (like == "neon" && matches!(forged(s), Some(Forged { what: Thing::Gun(g), .. }) if g.mix.is_some())).then_some(2.4) }
 
 /// What a part of one is like when its recipe says nothing of its stuff.
 pub fn like(s: &Shape) -> Option<&'static str> {

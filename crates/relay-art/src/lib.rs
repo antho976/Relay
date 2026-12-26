@@ -190,7 +190,7 @@ pub fn eval(file: &str, source: &str) -> Result<Recipe, RecipeError> {
         for p in a.parts.iter().filter(|p| !a.texture.as_ref().is_some_and(|t| t.mats.iter().any(|m| m.0 == p.mat))) {
             let Some(like) = world::leafy(&p.shape).or_else(|| forge::like(&p.shape)) else { continue };
             if stuffs.iter().any(|s| s.name == p.mat) || recipe.tiles.iter().any(|t| t.name.ends_with(&p.mat)) { continue }
-            stuffs.extend(tex::stuff::Stuff::like(like).map(|s| tex::stuff::Stuff { name: p.mat.clone(), span: p.span.clone(), ..s }));
+            stuffs.extend(tex::stuff::Stuff::like(like).map(|s| tex::stuff::Stuff { name: p.mat.clone(), span: p.span.clone(), power: forge::power(&p.shape, like).or(s.power), ..s }));
         }
     }
     // The rooms behind a house's lit windows: a lamp as bright as one is, which lights the room, the
@@ -213,10 +213,10 @@ pub fn eval(file: &str, source: &str) -> Result<Recipe, RecipeError> {
     // So is what a scabbard or the straps of armour are of.
     for f in &recipe.figures {
         let told = |n: &str| f.texture.as_ref().is_some_and(|t| t.mats.iter().any(|m| m.0 == n));
-        let own = f.parts.iter().filter_map(|p| Some((&p.part.mat, forge::like(&p.part.shape)?, &p.part.span))).chain(f.plates.iter().filter_map(|p| Some((&p.straps.as_ref()?.mat, "leather", &p.span))));
-        for (mat, like, span) in own {
+        let own = f.parts.iter().filter_map(|p| { let like = forge::like(&p.part.shape)?; Some((&p.part.mat, like, forge::power(&p.part.shape, like), &p.part.span)) }).chain(f.plates.iter().filter_map(|p| Some((&p.straps.as_ref()?.mat, "leather", None, &p.span))));
+        for (mat, like, power, span) in own {
             if told(mat) || stuffs.iter().any(|s| s.name == *mat) || recipe.tiles.iter().any(|t| t.name.ends_with(mat.as_str())) { continue }
-            stuffs.extend(tex::stuff::Stuff::like(like).map(|s| tex::stuff::Stuff { name: mat.clone(), span: span.clone(), ..s }));
+            stuffs.extend(tex::stuff::Stuff::like(like).map(|s| tex::stuff::Stuff { name: mat.clone(), span: span.clone(), power: power.or(s.power), ..s }));
         }
     }
     let covered: Vec<String> = recipe.covers.iter().map(|c| c.name.clone()).filter(|n| !own.contains(n)).collect();
