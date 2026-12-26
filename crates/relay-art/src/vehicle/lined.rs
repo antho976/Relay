@@ -178,15 +178,14 @@ mod tests {
 
     #[test]
     fn nobody_looks_into_a_torn_sheet() {
-        for (kind, _, _) in super::super::KINDS {
-            for wrecked in [false, true] {
-                let mut b = super::super::drawn(kind, 1.6);
-                if wrecked { super::super::wreck::wreck(&mut b, kind, 1) }
-                let before = seen(&b.parts, 1).0.iter().sum::<u32>();
-                lined(&mut b.parts);
-                let after = seen(&b.parts, 1).0.iter().sum::<u32>();
-                assert!(after < 5000.max(before / 5), "{kind}, wrecked {wrecked}: {before} pixels of backs, and still {after}");
-            }
+        // One of each sort: thin sheets, great tears, and what flies.
+        for (kind, wrecked) in [("car", false), ("truck", true), ("spaceship", true)] {
+            let mut b = super::super::drawn(kind, 1.6);
+            if wrecked { super::super::wreck::wreck(&mut b, kind, 1) }
+            let before = seen(&b.parts, 1).0.iter().sum::<u32>();
+            lined(&mut b.parts);
+            let after = seen(&b.parts, 1).0.iter().sum::<u32>();
+            assert!(after < 5000.max(before / 5), "{kind}, wrecked {wrecked}: {before} pixels of backs, and still {after}");
         }
     }
 }

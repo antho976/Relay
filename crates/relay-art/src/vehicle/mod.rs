@@ -23,7 +23,7 @@ pub mod wreck;
 
 use crate::recipe::{Shape, Solid};
 use relay_mesh::Mesh;
-use rig::Rig;
+use rig::{Fit, Rig};
 use serde::Serialize;
 use shell::{cross, dot, len, sub, Shell};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -92,22 +92,29 @@ fn build(s: &Spec) -> Rig {
     let mut b = drawn(&s.kind, coarse);
     while b.tris() as f64 > want * 2.9 && coarse < 2.2 { coarse = (coarse * 1.4).min(2.2); b = drawn(&s.kind, coarse) }
     if s.wrecked { wreck::wreck(&mut b, &s.kind, s.seed) } else { wreck::wiped(&mut b) }
-    // Fewer than it may have: what one can look into is given another side after.
-    let mut aim = want * 0.94;
-    for _ in 0..3 {
-        (b.off, b.left) = off(&b, aim);
-        b.open = lined::lined(&mut kept(&b));
-        let more = b.open.iter().flat_map(|o| &o.1).map(Vec::len).sum::<usize>();
-        b.left += more;
-        if b.left as f64 <= want { break }
-        aim = (want - 1.1 * more as f64).max(want * 0.5);
-    }
+    b.want = want;
     b
 }
 
+/// How far it is thinned, and what of it then gets another side.
+fn fitted(b: &Rig) -> Fit {
+    // Fewer than it may have: what one can look into is given another side after.
+    let mut aim = b.want * 0.94;
+    let mut fit = Fit { off: 0., left: 0, open: Vec::new() };
+    for _ in 0..3 {
+        (fit.off, fit.left) = off(b, aim);
+        fit.open = lined::lined(&mut kept(b, fit.off));
+        let more = fit.open.iter().flat_map(|o| &o.1).map(Vec::len).sum::<usize>();
+        fit.left += more;
+        if fit.left as f64 <= b.want { break }
+        aim = (b.want - 1.1 * more as f64).max(b.want * 0.5);
+    }
+    fit
+}
+
 /// Every part as it is once triangles have gone.
-fn kept(b: &Rig) -> Vec<(String, rig::M, Shell)> {
-    let some = |i: usize| b.parts.iter().enumerate().skip(i).step_by(4).map(|(n, p)| (n, (p.0.clone(), p.1, thinned(&parted(&p.2), &p.0, p.1, b.off)))).collect::<Vec<_>>();
+fn kept(b: &Rig, off: f64) -> Vec<(String, rig::M, Shell)> {
+    let some = |i: usize| b.parts.iter().enumerate().skip(i).step_by(4).map(|(n, p)| (n, (p.0.clone(), p.1, thinned(&parted(&p.2), &p.0, p.1, off)))).collect::<Vec<_>>();
     let some = &some;
     let mut all: Vec<_> = std::thread::scope(|s| (0..4).map(|i| s.spawn(move || some(i))).collect::<Vec<_>>().into_iter().flat_map(|t| t.join().unwrap_or_default()).collect());
     all.sort_by_key(|x| x.0);
@@ -228,10 +235,11 @@ pub fn make(p: &Piece) -> Result<Mesh, String> {
     let (n, inner) = (p.part as usize % b.parts.len().max(1), p.part as usize >= b.parts.len());
     let part = b.parts.get(n).ok_or("no such part")?;
     if part.2.t.is_empty() { return Err("there is nothing of it in that stuff".into()) }
-    let mut s = if b.off < 1e-6 { part.2.clone() } else { thinned(&parted(&part.2), &part.0, part.1, b.off) };
+    let fit = b.fit();
+    let mut s = if fit.off < 1e-6 { part.2.clone() } else { thinned(&parted(&part.2), &part.0, part.1, fit.off) };
     if inner {
         let mut sides = Shell::default();
-        for (by, open) in &b.open { let back = lined::turned(&s, &open[n], *by); s.add(&back); sides.add(&back) }
+        for (by, open) in &fit.open { let back = lined::turned(&s, &open[n], *by); s.add(&back); sides.add(&back) }
         s = sides;
     }
     let mut m = s.mesh();

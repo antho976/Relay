@@ -2,6 +2,7 @@
 //! of, stuff by stuff.
 
 use super::shell::{Frame, Lay, Shell, P};
+use std::sync::OnceLock;
 
 /// What its parts are of.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -18,6 +19,18 @@ pub struct Bone { pub name: String, pub parent: String, pub at: P, /** What it t
 #[derive(Clone, Debug, PartialEq)]
 pub struct Point { pub name: String, pub bone: String, pub at: P, pub rot: P }
 
+/// What makes a rig one a game can take.
+#[derive(Clone)]
+pub struct Fit {
+    /// How far, in metres, its surface may stand from what was drawn for triangles to go.
+    pub off: f64,
+    /// How many triangles that leaves, with the inner sides.
+    pub left: usize,
+    /// Of each part, the faces it has left whose back is seen, and how far behind them their other side lies; then the same
+    /// of what that leaves.
+    pub open: Vec<(f64, Vec<Vec<u32>>)>,
+}
+
 #[derive(Clone)]
 pub struct Rig {
     pub bones: Vec<Bone>,
@@ -25,13 +38,10 @@ pub struct Rig {
     pub points: Vec<Point>,
     /// How coarse it is made: 1 as it is meant, 2 with points twice as far apart.
     pub coarse: f64,
-    /// How far, in metres, its surface may stand from what was drawn for triangles to go.
-    pub off: f64,
-    /// How many triangles that leaves.
-    pub left: usize,
-    /// Of each part, the faces it has left whose back is seen, and how far behind them their other side lies; then the same
-    /// of what that leaves.
-    pub open: Vec<(f64, Vec<Vec<u32>>)>,
+    /// How many triangles it may have.
+    pub want: f64,
+    /// Worked out when it is first asked for: bones, clips and paint do without.
+    fit: OnceLock<Fit>,
     /// What each wiper goes over: whose it is, where it turns (x along the blade as it lies, z out of the glass), from and to how
     /// far from there, through how many degrees.
     pub wipes: Vec<(String, Frame, f64, f64, f64)>,
@@ -42,13 +52,13 @@ pub struct Rig {
 fn right(n: &str) -> String { n.strip_suffix("_l").map_or_else(|| n.to_string(), |s| format!("{s}_r")) }
 
 impl Rig {
-    pub fn new(coarse: f64) -> Rig { Rig { bones: Vec::new(), parts: Vec::new(), points: Vec::new(), coarse, off: 0., left: 0, open: Vec::new(), wipes: Vec::new(), pulls: Vec::new() } }
+    pub fn new(coarse: f64) -> Rig { Rig { bones: Vec::new(), parts: Vec::new(), points: Vec::new(), coarse, want: f64::MAX, fit: OnceLock::new(), wipes: Vec::new(), pulls: Vec::new() } }
     pub fn bone(&mut self, name: &str, parent: &str, at: P, about: P) { self.bones.push(Bone { name: name.into(), parent: parent.into(), at, about }) }
     /// Every piece there is something of, with its bone and its stuff: the parts, then the inner sides of those that have one.
     pub fn pieces(&self) -> Vec<(usize, &str, M)> {
-        let n = self.parts.len();
+        let (n, fit) = (self.parts.len(), self.fit());
         let of = |i: usize| (i, self.parts[i % n].0.as_str(), self.parts[i % n].1);
-        (0..n).filter(|i| !self.parts[*i].2.t.is_empty()).chain((n..2 * n).filter(|i| self.open.iter().any(|o| !o.1[i - n].is_empty()))).map(of).collect()
+        (0..n).filter(|i| !self.parts[*i].2.t.is_empty()).chain((n..2 * n).filter(|i| fit.open.iter().any(|o| !o.1[i - n].is_empty()))).map(of).collect()
     }
     pub fn point(&mut self, name: &str, bone: &str, at: P, rot: P) { self.points.push(Point { name: name.into(), bone: bone.into(), at, rot }) }
     pub fn on(&mut self, bone: &str, m: M) -> &mut Shell {
@@ -76,6 +86,7 @@ impl Rig {
     }
     pub fn at(&self, bone: &str) -> P { self.bones.iter().find(|b| b.name == bone).map_or([0.; 3], |b| b.at) }
     /// How many it has in the end.
-    pub fn count(&self) -> usize { self.left }
+    pub fn count(&self) -> usize { self.fit().left }
+    pub fn fit(&self) -> &Fit { self.fit.get_or_init(|| super::fitted(self)) }
     pub fn tris(&self) -> usize { self.parts.iter().map(|p| p.2.t.len()).sum() }
 }
