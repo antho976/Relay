@@ -7,6 +7,10 @@ use crate::model::curve::{frames, plus, small, times};
 use relay_mesh::math::{D3, V3};
 use std::f64::consts::TAU;
 
+/// Which of its parts the tubes are, and how much brighter one is than a painted letter that gives the same light.
+pub const TUBES: u8 = 2;
+pub const BRIGHT: f64 = 4.;
+
 /// The strokes of a letter, each a line of places 0..4 across and 0..6 up.
 fn strokes(c: char) -> &'static str {
     match c {
@@ -92,7 +96,7 @@ pub(super) fn sign(w: &mut Works, s: &Prop) {
                 let mut run: Vec<D3> = vec![at(first, 0.012)];
                 run.extend(p.iter().map(|q| at(*q, off)));
                 run.push(at(last, 0.012));
-                tube(w, 2, &run, r);
+                tube(w, TUBES as usize, &run, r);
                 for q in [first, last] { let c = at(q, 0.); tube(w, 1, &[c, plus(c, [0., s * 0.030, 0.])], r * 1.7) }
                 if w.level > 0 { continue }
                 // A clip about every hand's breadth: a post, and a ring round the glass.

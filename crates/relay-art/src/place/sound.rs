@@ -48,7 +48,15 @@ pub fn told(place: &Place, recipe: &Recipe, land: &Stood, laid: &Laid, built: &d
         if apart > 0.02 { out.push(json!({"strew": s.mesh, "note": format!("{}: {:.0}% of its leaves are of facets that wind moves apart: one `phase` for each leaf", s.mesh, apart * 100.)})) }
         let (lo, hi) = (b.report.bbox_min[2], b.report.bbox_max[2]);
         // Its rim where it meets the ground: the lowest of it, for what lies flat all round it.
-        let foot: Vec<V3> = { let some: Vec<V3> = m.positions.iter().filter(|q| q[2] <= lo + (hi - lo) * 0.12).copied().collect(); some.iter().step_by(some.len().div_ceil(48).max(1)).copied().collect() };
+        let low = lo + (hi - lo) * 0.12;
+        let mut foot: Vec<V3> = { let some: Vec<V3> = m.positions.iter().filter(|q| q[2] <= low).copied().collect(); some.iter().step_by(some.len().div_ceil(48).max(1)).copied().collect() };
+        // A plain slab has four corners there: its edges are looked at too, in their middles.
+        if foot.len() < 16 {
+            for c in m.corner_verts.as_chunks::<3>().0 {
+                let c = c.map(|v| m.positions[v as usize]);
+                for k in 0..3 { let (a, b) = (c[k], c[(k + 1) % 3]); if a[2] <= low && b[2] <= low { foot.push(std::array::from_fn(|i| (a[i] + b[i]) / 2.)) } }
+            }
+        }
         let stone = near::stone(recipe, &s.mesh);
         let (mut n, mut hang, mut eggs) = (0usize, 0usize, 0usize);
         for t in s.twins.iter().filter(|t| place.eyes().iter().any(|e| (t.xf[0][3] as f64 - e.at[0]).hypot(t.xf[1][3] as f64 - e.at[1]) < NEAR)).take(SOME) {

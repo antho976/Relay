@@ -139,6 +139,27 @@ pub fn lamps(mesh: &Mesh, glows: &[([f32; 3], bool)]) -> Vec<Lamp> {
                 out.push(Lamp { at, way: Some(way.map(|x| x * s)), size: [span(side).max(0.05), span(up).max(0.05)], cd: glow.map(|g| g * a), free });
             }
         } else {
+            // Tubes on both faces of a board: each face has a light of its own before it, for one between them would be in the board.
+            let ext: [f64; 3] = std::array::from_fn(|k| hi[k] - lo[k]);
+            let k = (0..3).min_by(|a, b| ext[*a].total_cmp(&ext[*b])).expect("three");
+            let on = |s: f64| own.iter().filter(move |i| (faces[**i].1[k] - mid[k]) * s > 0.);
+            let apart = ext[k] > 0.03 && ext[k] < 0.6 * ext.iter().copied().fold(0., f64::max) && own.iter().all(|i| (faces[*i].1[k] - mid[k]).abs() > 0.2 * ext[k]);
+            let mut from = mid.map(|x| x as f32);
+            from[k] = hi[k] as f32 + 0.01;
+            let mut back = [0f32; 3];
+            back[k] = -1.;
+            if apart && shut.ray(from, back, ext[k] as f32).is_some_and(|h| (h.t as f64) < ext[k]) {
+                for s in [-1f64, 1.] {
+                    let a: f64 = on(s).map(|i| faces[*i].3).sum();
+                    let mut at = mid;
+                    at[k] = if s < 0. { lo[k] } else { hi[k] } + s * 0.12;
+                    let free = (free(at) * 2.).min(1.);
+                    if free < 0.1 { continue }
+                    let r = (a / (4. * std::f64::consts::PI)).sqrt();
+                    out.push(Lamp { at, way: None, size: [r, r], cd: glow.map(|g| g * a / 4.), free });
+                }
+                continue;
+            }
             let r = (area / (4. * std::f64::consts::PI)).sqrt();
             // Under it and not within: a bulb would keep its own light in.
             let at = [mid[0], mid[1], lo[2] - 0.03];

@@ -248,6 +248,24 @@ pub fn eval(file: &str, source: &str) -> Result<Recipe, RecipeError> {
         if !stuffs.iter().any(|s| s.name == "Glass") { stuffs.push(tex::stuff::Stuff { color: Some([0.90, 0.96, 0.93]), rough: Some(0.), glass: 1., ior: Some(1.5), depth: Some(0.), ..plain("Glass") }) }
         if !stuffs.iter().any(|s| s.name == "Lamp") { stuffs.push(tex::stuff::Stuff { glow: Some([1., 0.50, 0.17]), power: Some(260.), ..plain("Lamp") }) }
     }
+    // The word of a sign is bent of glass tubes, each a quarter as wide as the stroke of a painted letter: what is said of its light
+    // is said of the letters, so the tubes are brighter, and the sign lights its street as much. Bulbs of the same stuff stay as they are.
+    let tubes = |p: &recipe::Part| matches!(world::grown(&p.shape), Some(world::Grown { what: world::Kind::Prop(s), part: world::sign::TUBES, .. }) if s.what == "sign");
+    let lit: std::collections::BTreeMap<String, recipe::Span> = recipe.assets.iter().flat_map(|a| &a.parts).filter(|p| tubes(p)).map(|p| (p.mat.clone(), p.span.clone())).collect();
+    for (name, span) in lit {
+        if recipe.assets.iter().any(|a| a.texture.as_ref().is_some_and(|t| t.mats.iter().any(|m| m.0 == name))) { continue }
+        let said = stuffs.iter().find(|s| s.name == name).cloned().unwrap_or_else(|| tex::stuff::Stuff { name: name.clone(), span, glow: Some([1., 0.023, 0.045]), power: Some(16.), ..Default::default() });
+        if said.glow.is_none() { continue }
+        let bright = tex::stuff::Stuff { power: Some(said.power.unwrap_or(1.) * world::sign::BRIGHT), ..said };
+        if recipe.assets.iter().flat_map(|a| &a.parts).any(|p| p.mat == name && !tubes(p)) {
+            let new = format!("{name}Tube");
+            for p in recipe.assets.iter_mut().flat_map(|a| &mut a.parts).filter(|p| p.mat == name) { if tubes(p) { p.mat = new.clone() } }
+            stuffs.push(tex::stuff::Stuff { name: new, ..bright });
+        } else {
+            stuffs.retain(|s| s.name != name);
+            stuffs.push(bright);
+        }
+    }
     // Lit windows of a tower, a castle or a portal, seen from afar, glow themselves; so does the gold in a split trunk.
     for (name, glow, power) in [("Light", [1., 0.62, 0.30], 5.), ("Heart", [1., 0.50, 0.10], 9.)] {
         if stuffs.iter().any(|s| s.name == name) { continue }

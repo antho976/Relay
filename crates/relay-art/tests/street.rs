@@ -235,3 +235,13 @@ fn a_word_in_tubes_hangs_on_its_board() {
     assert!(b.finished.mats.iter().any(|m| m == "Neon"), "{:?}", b.finished.mats);
     assert!(fault("a = Asset('SM_X')\na.add(world.sign('h#t'))\na.done()\n").contains("world.sign"), "a letter it has not is said");
 }
+
+/// A tube is thin: it is brighter than a painted letter of the same word is, and lights the street from both faces of its board, not from within it.
+#[test]
+fn the_tubes_of_a_sign_light_the_wall() {
+    let b = made("world.sign('BAR', width = 1.3, seed = 3)");
+    let glows = relay_art::gltf::glows(&b.glb);
+    assert!(glows.iter().any(|g| g.0[0] > 40. && g.0[1] < 5.), "red where nothing is said: {glows:?}");
+    let l = relay_art::place::out::lamps(&b.finished.mesh, &glows);
+    assert!(l.len() == 2 && l.iter().all(|l| l.cd[0] > 2. && l.at[1].abs() > 0.15 && l.at[1].abs() < 0.4) && l[0].at[1] * l[1].at[1] < 0., "{l:?}");
+}

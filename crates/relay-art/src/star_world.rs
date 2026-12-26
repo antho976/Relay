@@ -713,7 +713,7 @@ pub fn worlds(builder: &mut GlobalsBuilder) {
     }
 
     /// A sign over a street, its middle the origin: the word in glass tubes on clips, on both faces of a box of sheet metal, the bar it hangs from over it.
-    /// Give its light a colour: mats={"Neon": "Red"} and material("Red", glow="#ff2a3c", power=16).
+    /// Give its light a colour: mats={"Neon": "Red"} and material("Red", glow="#ff2a3c", power=16), as for a painted letter; red where nothing is said.
     fn sign<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>) -> anyhow::Result<KitValue> {
         let b = bind("world.sign", &["word", "width", "height", "depth", "seed"], 1, &args.items, &kwargs)?;
         let word = b.string("word", "BAR")?.to_uppercase();
