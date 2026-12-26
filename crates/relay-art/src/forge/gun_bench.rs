@@ -28,11 +28,12 @@ impl Fine {
 }
 
 /// A solid of one stuff that goes with one moving part; `used`: how much hands and holsters rub it, 0 to 1.
-pub struct Piece { pub bone: &'static str, pub mat: &'static str, pub shape: Shape, pub used: f32 }
+/// `of`: which part of a gun that comes apart it is of (`gun_mix.rs`).
+pub struct Piece { pub bone: &'static str, pub mat: &'static str, pub shape: Shape, pub used: f32, pub of: &'static str }
 /// Something that moves for itself, about `at`.
-pub struct Joint { pub name: &'static str, pub parent: &'static str, pub at: Q }
+pub struct Joint { pub name: &'static str, pub parent: &'static str, pub at: Q, pub of: &'static str }
 /// A place with a name: where a hand goes, or something is fixed. `rot`: degrees as the tool's own.
-pub struct Point { pub name: &'static str, pub bone: &'static str, pub at: Q, pub rot: Q }
+pub struct Point { pub name: &'static str, pub bone: &'static str, pub at: Q, pub rot: Q, pub of: &'static str }
 
 pub struct Bench {
     pub fine: Fine,
@@ -43,6 +44,11 @@ pub struct Bench {
     pub boxes: Vec<(Q, Q, f64)>,
     /// How far what the hand closes on leans back from upright, in degrees.
     pub lean: f64,
+    /// Whether it is laid out to come apart: what one gun has grown together is then parts that meet at a joint.
+    pub apart: bool,
+    /// Which part what is put on it now is of, and which each box is of.
+    pub of: &'static str,
+    pub boxed: Vec<&'static str>,
 }
 
 /// A side one looks along: what a turned or a flat thing's own z becomes.
@@ -127,7 +133,7 @@ pub fn dot(a: P, b: P) -> f64 { a[0] * b[0] + a[1] * b[1] }
 pub fn rect(x0: f64, z0: f64, x1: f64, z1: f64, r: f64) -> Vec<Q> { vec![[x0, z0, r], [x1, z0, r], [x1, z1, r], [x0, z1, r]] }
 
 impl Bench {
-    pub fn new(detail: &str) -> Bench { Bench { fine: Fine::of(detail), pieces: Vec::new(), joints: Vec::new(), points: Vec::new(), boxes: Vec::new(), lean: 17. } }
+    pub fn new(detail: &str) -> Bench { Bench { fine: Fine::of(detail), pieces: Vec::new(), joints: Vec::new(), points: Vec::new(), boxes: Vec::new(), lean: 17., apart: false, of: "body", boxed: Vec::new() } }
 
     /// A bench for what is small or half hidden: its corners turn in fewer steps.
     pub fn plain(&self) -> Bench { Bench { fine: Fine { turn: self.fine.turn.max(if self.fine.seg > 1 { 12. } else { 22. }), arc: self.fine.arc.max(if self.fine.seg > 1 { 0.03 } else { 0.14 }), ..self.fine }, ..Bench::new("game") } }
@@ -254,12 +260,12 @@ impl Bench {
     pub fn add(&mut self, bone: &'static str, mat: &'static str, shape: Shape) { self.rubbed(bone, mat, 0., shape) }
 
     /// The same where hands or a holster are at it.
-    pub fn rubbed(&mut self, bone: &'static str, mat: &'static str, used: f32, shape: Shape) { self.pieces.push(Piece { bone, mat, shape, used }) }
+    pub fn rubbed(&mut self, bone: &'static str, mat: &'static str, used: f32, shape: Shape) { self.pieces.push(Piece { bone, mat, shape, used, of: self.of }) }
 
-    pub fn joint(&mut self, name: &'static str, parent: &'static str, at: Q) { self.joints.push(Joint { name, parent, at }) }
-    pub fn point(&mut self, name: &'static str, bone: &'static str, at: Q) { self.points.push(Point { name, bone, at, rot: [0.; 3] }) }
-    pub fn turned_point(&mut self, name: &'static str, bone: &'static str, at: Q, rot: Q) { self.points.push(Point { name, bone, at, rot }) }
-    pub fn bump(&mut self, a: Q, b: Q, lean: f64) { self.boxes.push((std::array::from_fn(|k| (a[k] + b[k]) / 2.), std::array::from_fn(|k| (b[k] - a[k]).abs()), lean)) }
+    pub fn joint(&mut self, name: &'static str, parent: &'static str, at: Q) { self.joints.push(Joint { name, parent, at, of: self.of }) }
+    pub fn point(&mut self, name: &'static str, bone: &'static str, at: Q) { self.points.push(Point { name, bone, at, rot: [0.; 3], of: self.of }) }
+    pub fn turned_point(&mut self, name: &'static str, bone: &'static str, at: Q, rot: Q) { self.points.push(Point { name, bone, at, rot, of: self.of }) }
+    pub fn bump(&mut self, a: Q, b: Q, lean: f64) { self.boxes.push((std::array::from_fn(|k| (a[k] + b[k]) / 2.), std::array::from_fn(|k| (b[k] - a[k]).abs()), lean)); self.boxed.push(self.of) }
 }
 
 /// About where a shape's middle is, on the bench.

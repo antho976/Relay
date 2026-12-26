@@ -553,6 +553,16 @@ along lines, with every corner of it laid out flat as it is drawn, so ornament a
 - **A gun that moves** is `figure.gun(..)`: each moving part has a bone where it turns or slides, hands, muzzle, ejection port and mounts are sockets,
   and `gun_act.rs` keys Fire, Reload and Inspect on those bones, by where the parts really go. The magazine leaves along its own well, the revolver's
   cylinder turns by one chamber, the hammer falls as the trigger ends its way. Fire and Reload leave the root still, for a hand to move.
+- **A gun in parts** (`gun_mix.rs`; `relay-art spec gunparts`): `parts={"barrel": "sniper", ..}` puts one together, `part="barrel"` makes one alone.
+  Any fits any because there is one face for each joint and not one for each pair: a barrel's nut and a stock's block seen from ahead, a magazine's
+  lip from above, a grip's seat (`AHEAD`, `behind`, `below`, `under`). `host()` puts the four on a body where `meets()` says for its kind, with a bow round the
+  trigger that ends on the body; `barrel_end`, `mouth`, `shoulder` and `hand` put the other side on a part. A part stays on its own side of that face but
+  for its tenon, so two that were never seen together cannot run into each other there; `tests/gun_parts.rs` measures that for all forty.
+  Body and barrel come from the kind's own bench: `Bench.apart` lays it out with what has grown into one drawn as two, and `Bench.of` says which part what
+  is put on next is of ("" is of the whole gun alone). Without `apart` nothing of a whole gun changes, not a byte. Magazines, grips and what a kind never had
+  (a cylinder in a cradle, a box of shells, a flask, a stock for a pistol) are made in `gun_mix.rs`. All stands on the body's own bench, so its paint, marks and
+  clips find what they name; a part alone stands at its joint. All bodies and magazines share one time to load (`LOAD` in `gun_act.rs`), since a game plays both clips at once.
+  A body of low build has its sights 28 mm over the barrel's line: another's barrel, rail and all, comes to 24.
 - **How a gun is painted** (`gun_paint.rs`): its finish is one coat over steel. `rub()` says where it is handled, from the gun's own named points,
   joints and what a thumb works: an edge there is polished first and then bare, one that nothing touches keeps its coat, so no edge is outlined.
   Small working parts and sights are `Gear`, black on any finish. What the hand holds is a material of its own (`Grip`) with points to hold it by, dark

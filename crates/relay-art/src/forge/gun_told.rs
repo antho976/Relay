@@ -28,6 +28,7 @@ its grip, the finger on the trigger and the barrel straight ahead; the other wha
 then has its eye behind the sights (the aim point), a stock in the shoulder and the barrel level. Its texture() takes forge.paint(g)'s materials
 beside its own, marks and engraving with them. In a game, hang SK_ at the hand by its origin.
 Its numbers and signs are made up, by the seed; wear leaves soot at the muzzle.
+Swap its barrel, magazine, stock and grip for those of another kind, or make one part alone: art_spec("gunparts").
 Materials: Steel Bright Polymer Wood Rubber Ivory Brass Glass Lens Mark Dot Glow Dark Shell Strap Grip Barrel Gear Stone, those it has. Glass, Dot and Glow stay
 materials of their own, so a game can see through the one and light the others.
 "#;

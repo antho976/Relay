@@ -29,11 +29,12 @@ type Q3 = [f64; 3];
 fn engraved(g: &Gun, mat: &str) -> Vec<Layer> {
     // Where on each side, how large, what shape of place it fills, and how fine.
     let (at, size, room, r#where): (Q3, [f64; 2], Q3, Q3) = match (g.kind.as_str(), mat) {
-        ("shotgun", "Bright") => ([-28., 24., -13.], [0.078, 0.056], [0.046, 0.029, 0.036], [-28., 22., -13.]),
+        ("shotgun", "Bright") => ([-28., 24., -13.], [0.078, 0.056], [if g.mix.is_some() { 0.035 } else { 0.046 }, 0.029, 0.036], [-28., 22., -13.]),
         ("flintlock", "Brass") => ([10., 14.8, -10.], [0.050, 0.013], [0.0275, 0.004, 0.0085], [10., 14.8, -10.]),
         ("flintlock", "Steel") => ([14., 15.4, -11.4], [0.074, 0.016], [0.040, 0.0022, 0.0085], [14., 15.4, -11.4]),
         _ => return Vec::new(),
     };
+    if g.mix.as_ref().is_some_and(|m| m.part.as_ref().is_some_and(|p| p != "body")) { return Vec::new() }
     let from = g.bench().1;
     let fine: f64 = if g.kind == "shotgun" { 1. } else { 0.55 };
     // The brass is on its left, the lock on its right.
@@ -46,7 +47,7 @@ fn engraved(g: &Gun, mat: &str) -> Vec<Layer> {
         let ball = Field::Ball { at: set(r#where), r: [room[1], room[0], room[2]] }.step(1.10, 1.02);
         let mut end = Field::Num(0.);
         let ball = if g.kind == "shotgun" {
-            let past = Field::Room([-1., place([-1.6, 0., 0.], from)[1], -1.], [1., 1., 1.]);
+            let past = Field::Room([-1., place([if g.mix.is_some() { 93. } else { -1.6 }, 0., 0.], from)[1], -1.], [1., 1., 1.]);
             end = past.clone().step(-0.0010, -0.0012) * past.clone().step(-0.0019, -0.0017) * Field::Crease(EDGE).step(0.40, 0.34);
             ball * past.step(-0.0001, -0.0003)
         } else { ball };
@@ -203,7 +204,7 @@ fn rub(g: &Gun) -> Field {
     };
     // What stands out of it and is worked by hand is told by how it was put on the bench.
     let worked: Vec<_> = b.pieces.iter().filter(|p| p.used >= 0.7).filter_map(|p| middle(&p.shape)).map(|m| place(m, from)).collect();
-    let long = !matches!(g.kind.as_str(), "pistol" | "revolver" | "flintlock");
+    let long = g.mix.is_some() || !matches!(g.kind.as_str(), "pistol" | "revolver" | "flintlock");
     [near(if long { 0.075 } else { 0.050 }, &["muzzle"]), near(0.040, &["eject", "trigger", "lever", "hammer"]), near(if long { 0.075 } else { 0.045 }, &["grip_off", "grip_main"]), (!worked.is_empty()).then_some(Field::Near { points: worked, r: 0.024 })]
         .into_iter().flatten().reduce(Field::max).unwrap_or(Field::Num(0.5))
 }
@@ -226,9 +227,11 @@ fn panels(g: &Gun) -> Option<[Field; 2]> {
     // How far along it from a hand's place, how low and how high.
     let cut = |out: Field| [out.clone().step(-0.0013, -0.0015) * side.clone(), out.clone().step(0.0001, -0.0001) * out.step(-0.0009, -0.0007) * side.clone()];
     let one = |c: [f64; 3], long: f64, z: [f64; 2]| cut(Field::Room([-0.1, c[1] - long, c[2] + z[0]], [0.1, c[1] + long, c[2] + z[1]]));
-    let fore = at("grip_off").filter(|_| matches!(g.kind.as_str(), "shotgun" | "sniper" | "rifle")).map(|c| one(c, 0.046, if g.kind == "shotgun" { [0.005, 0.0185] } else { [0.006, 0.026] }));
+    // What the other hand has is of the barrel, whatever that is on.
+    let ahead = g.donor("barrel").kind;
+    let fore = at("grip_off").filter(|_| matches!(ahead.as_str(), "shotgun" | "sniper" | "rifle")).map(|c| one(c, 0.046, if ahead == "shotgun" { [0.005, 0.0185] } else { [0.006, 0.026] }));
     // A wrist's leans as its grip does.
-    let wrist = at("grip_main").filter(|_| g.kind == "shotgun" && g.stock == "classic").map(|c| {
+    let wrist = at("grip_main").filter(|_| g.kind == "shotgun" && g.stock == "classic" && g.mix.is_none()).map(|c| {
         let (s, k) = b.lean.to_radians().sin_cos();
         let mid = [c[1] + s * 0.009, c[2] - k * 0.009];
         let slab = |y: f64, z: f64, half: f64| { let v = Field::Axis(1) * y + Field::Axis(2) * z - Field::Num(mid[0] * y + mid[1] * z); v.clone().max(v * -1.) - Field::Num(half) };
@@ -321,6 +324,8 @@ pub fn paint(g: &Gun, has: &[&str]) -> Vec<(String, Mat)> {
                 let y = place([260., 0., 0.], from)[1];
                 let z = place([0., 0., -31.], from)[2];
                 let on = Field::Room([-1., -1., -1.], [1., y, 1.]).step(0.0001, -0.0001).max(Field::Room([-1., -1., -1.], [1., 1., z]).step(0.0001, -0.0001));
+                // A part alone that is not its body is all of that.
+                let on = if g.mix.as_ref().is_some_and(|m| m.part.as_ref().is_some_and(|p| p != "body")) { Field::Num(1.) } else { on };
                 let c = h(poly);
                 v.insert(1, Layer { color: Some(Paint::One(by(c, if c[1] > 0.45 { 0.52 } else { 1.7 }))), rough: Some(Field::Num(0.70)), mask: Some(on), ..Layer::default() });
                 v
@@ -385,7 +390,7 @@ pub fn paint(g: &Gun, has: &[&str]) -> Vec<(String, Mat)> {
 /// The pictures of a gun `long` metres from end to end, `size` pixels a side: 0 for what suits it.
 pub fn texture(g: &Gun, has: &[&str], size: u32, span: crate::recipe::Span) -> Texture {
     // Three pixels a millimetre and more where the eye is near: a worn edge is half a millimetre wide.
-    let size = if size > 0 { size } else if matches!(g.kind.as_str(), "pistol" | "revolver" | "flintlock") { 2048 } else { 4096 };
+    let size = if size > 0 { size } else if g.mix.as_ref().map_or(matches!(g.kind.as_str(), "pistol" | "revolver" | "flintlock"), |m| m.part.is_some()) { 2048 } else { 4096 };
     Texture {
         mats: paint(g, has), over: Vec::new(), size, auto: false, quick: None, margin: (size / 256).max(2), light: false, plain: true, high: Vec::new(), cage: None,
         // What is looked at down the sights gets more; what is hidden or plain gets less.

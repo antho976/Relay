@@ -52,7 +52,7 @@ fn fire(g: &Gun, r: &mut Reel) {
         "revolver" => {
             r.pull(0.17, 21., 0.46);
             r.turn("hammer", &[(0., [0.; 3]), (0.03, [0.; 3]), (0.165, [0., -36., 0.]), (0.175, [0., -36., 0.]), (0.20, [0.; 3]), (0.48, [0.; 3])], HOLD);
-            r.turn("cylinder", &[(0., [0.; 3]), (0.03, [0.; 3]), (0.15, [60., 0., 0.]), (0.48, [60., 0., 0.])], HOLD);
+            if g.mix.is_none() { r.turn("cylinder", &[(0., [0.; 3]), (0.03, [0.; 3]), (0.15, [60., 0., 0.]), (0.48, [60., 0., 0.])], HOLD) }
         }
         "shotgun" => r.pull(0.05, 14., 0.34),
         "sniper" => {
@@ -76,9 +76,40 @@ fn fire(g: &Gun, r: &mut Reel) {
             r.go("bolt", &[(0., [0.; 3]), (0.03, [0.; 3]), (0.06, [far, 0., 0.]), (0.07, [far, 0., 0.]), (0.11, [0.; 3]), (0.24, [0.; 3])], HOLD);
         }
     }
+    // A cylinder turns on by a chamber under any body, once the shot is gone.
+    if g.mix.is_some() { r.turn("cylinder", &[(0., [0.; 3]), (0.06, [0.; 3]), (0.18, [60., 0., 0.]), (0.24, [60., 0., 0.])], HOLD) }
+}
+
+/// How long any gun in parts takes to load: one time for all, so that a body's clip and a magazine's own go together.
+const LOAD: f64 = 2.1;
+
+/// One in parts loads by its magazine, whatever that is of; then its body does what makes it ready.
+fn load(g: &Gun, r: &mut Reel) {
+    let tilt = g.mix.as_ref().map_or(0., |m| match m.kind("magazine") { "rifle" => 14., "pistol" | "scifi" => -6., _ => 5. });
+    r.swap([0.16, 0.52, 1.12, 1.38], [0.02, -1.], tilt);
+    match g.kind.as_str() {
+        "pistol" => r.go("slide", &[(0., [0.; 3]), (0.10, [-36., 0., 0.]), (1.70, [-36., 0., 0.]), (1.76, [-38., 0., 0.]), (1.82, [0.; 3]), (LOAD, [0.; 3])], HOLD),
+        "revolver" => r.turn("hammer", &[(0., [0.; 3]), (1.60, [0.; 3]), (1.76, [0., -36., 0.]), (1.84, [0., -36., 0.]), (1.98, [0.; 3]), (LOAD, [0.; 3])], HOLD),
+        "shotgun" => r.turn("lever", &[(0., [0.; 3]), (0.10, [0., 0., 30.]), (1.62, [0., 0., 30.]), (1.80, [0.; 3]), (LOAD, [0.; 3])], HOLD),
+        "flintlock" => {
+            r.turn("hammer", &[(0., [0.; 3]), (0.10, [0., -10., 0.]), (1.70, [0., -10., 0.]), (1.86, [0.; 3]), (LOAD, [0.; 3])], HOLD);
+            r.turn("frizzen", &[(0., [0.; 3]), (0.08, [0.; 3]), (0.24, [0., 52., 0.]), (1.46, [0., 52., 0.]), (1.64, [0.; 3]), (LOAD, [0.; 3])], HOLD);
+        }
+        "sniper" => {
+            r.turn("bolt", &[(0., [0.; 3]), (0.02, [0.; 3]), (0.12, [-46., 0., 0.]), (1.80, [-46., 0., 0.]), (1.96, [0.; 3]), (LOAD, [0.; 3])], HOLD);
+            r.go("bolt", &[(0., [0.; 3]), (0.12, [0.; 3]), (0.32, [-74., 0., 0.]), (1.56, [-74., 0., 0.]), (1.80, [0.; 3]), (LOAD, [0.; 3])], HOLD);
+        }
+        "scifi" => {
+            r.turn("vent", &[(0., [0.; 3]), (0.12, [0., -58., 0.]), (0.20, [0., -52., 0.]), (1.56, [0., -52., 0.]), (1.72, [0.; 3]), (LOAD, [0.; 3])], HOLD);
+            r.go("bolt", &[(0., [0.; 3]), (0.14, [-13., 0., 0.]), (1.62, [-13., 0., 0.]), (1.80, [0.; 3]), (LOAD, [0.; 3])], HOLD);
+        }
+        k => { let far = if k == "smg" { -30. } else { -46. }; r.go("bolt", &[(0., [0.; 3]), (1.62, [0.; 3]), (1.78, [far, 0., 0.]), (1.84, [far, 0., 0.]), (1.90, [0.; 3]), (LOAD, [0.; 3])], HOLD) }
+    }
+    r.long = LOAD;
 }
 
 fn reload(g: &Gun, r: &mut Reel) {
+    if g.mix.is_some() { return load(g, r) }
     match g.kind.as_str() {
         "pistol" => {
             r.swap([0.22, 0.55, 1.18, 1.42], [-0.301, -0.954], -6.);
@@ -139,11 +170,13 @@ fn inspect(g: &Gun, r: &mut Reel) {
 
 /// The clips asked for, each by the name a game knows it by.
 pub fn clips(g: &Gun, bench: &Bench, which: &[String], span: &Span) -> Vec<ClipRecipe> {
-    which.iter().map(|w| {
+    which.iter().filter_map(|w| {
         let mut r = Reel { acts: Vec::new(), long: 0., bench };
         let name = match w.as_str() { "fire" => { fire(g, &mut r); "Fire" } "reload" => { reload(g, &mut r); "Reload" } _ => { inspect(g, &mut r); "Inspect" } };
         // Fast things want more frames than a walk does; a clip is whole frames long.
         let fps = if w == "inspect" { 30. } else { 60. };
-        ClipRecipe { name: name.into(), seconds: Some((r.long * fps - 1e-6).ceil() / fps), fps, looped: false, acts: r.acts, span: span.clone() }
+        // A part that moves in none has none.
+        if r.acts.is_empty() { return None }
+        Some(ClipRecipe { name: name.into(), seconds: Some((r.long * fps - 1e-6).ceil() / fps), fps, looped: false, acts: r.acts, span: span.clone() })
     }).collect()
 }

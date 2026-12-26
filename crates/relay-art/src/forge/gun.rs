@@ -40,6 +40,9 @@ pub struct Gun {
     /// The one part of it that goes with this joint; all of it when left out.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub only: Option<String>,
+    /// Of what parts it is, when it is one that comes apart.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mix: Option<super::gun_mix::Mix>,
     /// How it is painted, which its shape does not ask.
     #[serde(skip)]
     pub finish: String,
@@ -71,18 +74,10 @@ impl Gun {
 
     /// All of it on the bench, and what of it stands at the model's origin: where the hand closes on the grip.
     pub fn bench(&self) -> (Bench, Q) {
+        if let Some(m) = &self.mix { return super::gun_mix::bench(self, m) }
         let mut b = Bench::new(&self.detail);
         b.joint("gun", "", [0.; 3]);
-        let m = match self.kind.as_str() {
-            "revolver" => super::gun_short::revolver(self, &mut b),
-            "flintlock" => super::gun_short::flintlock(self, &mut b),
-            "rifle" => super::gun_long::rifle(self, &mut b),
-            "shotgun" => super::gun_long::shotgun(self, &mut b),
-            "smg" => super::gun_long::smg(self, &mut b),
-            "sniper" => super::gun_long::sniper(self, &mut b),
-            "scifi" => super::gun_long::scifi(self, &mut b),
-            _ => super::gun_short::pistol(self, &mut b),
-        };
+        let m = self.on_bench(&mut b);
         super::gun_fit::points(&m, &mut b);
         super::gun_fit::fit(self, &m, &mut b);
         // Where the hand closes on it is of its own, painted with something to hold by.
@@ -90,6 +85,20 @@ impl Gun {
         let from = m.hold;
         b.joints[0].at = from;
         (b, from)
+    }
+
+    /// Its kind put together on a bench.
+    pub fn on_bench(&self, b: &mut Bench) -> super::gun_fit::Mounts {
+        match self.kind.as_str() {
+            "revolver" => super::gun_short::revolver(self, b),
+            "flintlock" => super::gun_short::flintlock(self, b),
+            "rifle" => super::gun_long::rifle(self, b),
+            "shotgun" => super::gun_long::shotgun(self, b),
+            "smg" => super::gun_long::smg(self, b),
+            "sniper" => super::gun_long::sniper(self, b),
+            "scifi" => super::gun_long::scifi(self, b),
+            _ => super::gun_short::pistol(self, b),
+        }
     }
 }
 

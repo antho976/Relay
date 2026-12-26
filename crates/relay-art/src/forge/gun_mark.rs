@@ -97,6 +97,7 @@ pub struct Marked { pub mat: &'static str, pub how: How, pub on: Field }
 
 /// All that is written on it. `mats`: which of them its big parts are of.
 pub fn marks(g: &Gun, b: &Bench, from: Q) -> Vec<Marked> {
+    if let Some(m) = &g.mix { return super::gun_mix::written(g, m, b, from) }
     // A number of its own from its seed.
     let n = 10_000 + (g.seed.wrapping_mul(48_271).wrapping_add(20_417)) % 90_000;
     let mut out = Vec::new();

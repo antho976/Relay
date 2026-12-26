@@ -1,6 +1,7 @@
 //! `forge.gun(..)` and `figure.gun(..)` in a recipe (`crate::forge::gun`).
 
 use crate::forge::gun::{self, Gun};
+use crate::forge::gun_mix::{self, Mix, SLOTS};
 use crate::forge::gun_bench::place;
 use crate::forge::{gun_act, gun_paint, Forged, Thing};
 use crate::model::{solid as made, Op};
@@ -28,8 +29,8 @@ use starlark_map::small_map::SmallMap;
 type Args<'v> = UnpackTuple<Value<'v>>;
 type Kw<'v> = SmallMap<String, Value<'v>>;
 
-const N: &[&str] = &["kind", "length", "barrel", "stock", "grip", "finish", "wear", "seed", "fit", "detail"];
-const F: &[&str] = &["kind", "length", "barrel", "stock", "grip", "finish", "wear", "seed", "fit", "detail", "clips", "size", "lods", "still"];
+const N: &[&str] = &["kind", "length", "barrel", "stock", "grip", "finish", "wear", "seed", "fit", "detail", "parts", "part"];
+const F: &[&str] = &["kind", "length", "barrel", "stock", "grip", "finish", "wear", "seed", "fit", "detail", "parts", "part", "clips", "size", "lods", "still"];
 
 fn wrong(what: &str, got: &str, all: &[&str]) -> anyhow::Error {
     anyhow::anyhow!("{what} is one of {}, not {got:?}{}", all.join(", "), nearest(got, all).map(|n| format!("; did you mean {n:?}?")).unwrap_or_default())
@@ -92,10 +93,12 @@ pub(crate) fn held(g: &Gun, f: &FigureRecipe, h: &mut HoldRecipe) -> anyhow::Res
     // A handle that stands is taken from its side; what lies along the barrel from below, on ahead of the middle: the
     // further out it is, the less that wrist is bent back.
     let handle = g.has("foregrip");
-    let short = matches!(g.kind.as_str(), "pistol" | "revolver" | "flintlock");
+    // What the other hand has is of the barrel.
+    let ahead = g.donor("barrel").kind;
+    let short = matches!(ahead.as_str(), "pistol" | "revolver" | "flintlock");
     let room = at("grip_off").zip(at("muzzle")).map_or(0., |(g, m)| (g[1] - m[1] - BEHIND).max(0.));
     // What a hand has to stay on or clear of is right where the gun names its place.
-    let kind = g.kind.as_str();
+    let kind = ahead.as_str();
     let on = if handle || short || g.has("bipod") { 0. } else { AHEAD.iter().find(|a| a.0 == kind).map_or(0., |a| a.1.min(room)) };
     h.at = h.at.or(at("grip_off").map(|[x, y, z]| if short { [x, y, z - LOWER] } else { [x, y - on, z] }));
     // The hand comes from behind and beside, so its fingers go round slantwise, and its palm looks a little back at the
@@ -188,6 +191,36 @@ fn own_space(r: &FigureRecipe, f: &Figure, m: &mut Mesh) {
     m.set_layer(o, Domain::Corner, Data::V3(Arc::new(out)));
 }
 
+/// Which kind each part of it is of: none when nothing was said of parts.
+fn mixed<'v>(b: &Bound<'v>, kind: &str) -> anyhow::Result<Option<([String; 5], Option<String>)>> {
+    let mut of: [String; 5] = std::array::from_fn(|_| kind.to_string());
+    let part = b.get("part").filter(|v| !v.is_none()).map(|_| word(b, "part", "", SLOTS, None)).transpose()?;
+    let Some(v) = b.get("parts").filter(|v| !v.is_none()) else { return Ok(part.map(|p| (of, Some(p)))) };
+    if part.is_some() { anyhow::bail!("{}: a gun put together of parts, or one part= of a kind: not both", b.what("parts")) }
+    let d = starlark::values::dict::DictRef::from_value(v).ok_or_else(|| anyhow::anyhow!("{} says of which kind each part is, such as {{\"barrel\": \"sniper\", \"grip\": \"revolver\"}}; {{}} is a {kind} in its own parts; not {v}", b.what("parts")))?;
+    for (k, v) in d.iter() {
+        let (Some(k), Some(v)) = (k.unpack_str(), v.unpack_str()) else { anyhow::bail!("{} is words: {{\"barrel\": \"sniper\"}}; not {k}: {v}", b.what("parts")) };
+        let i = SLOTS[1..].iter().position(|s| *s == k).ok_or_else(|| if k == "body" { anyhow::anyhow!("{}: the body is of the gun's own kind: forge.gun({v:?}, parts=..)", b.what("parts")) } else { wrong(&format!("a part in {}", b.what("parts")), k, &SLOTS[1..]) })?;
+        if !gun::KINDS.contains(&v) { return Err(wrong(&format!("the {k} in {}", b.what("parts")), v, gun::KINDS)) }
+        of[i + 1] = v.to_string();
+    }
+    Ok(Some((of, None)))
+}
+
+/// How each looks when nothing more is said: its stock, its grip, its finish.
+fn usual(kind: &str) -> (&'static str, &'static str, &'static str) {
+    match kind {
+        "revolver" => ("none", "wood", "blued"),
+        "flintlock" => ("none", "wood", "steel"),
+        "shotgun" => ("classic", "wood", "blued"),
+        "rifle" => ("fixed", "polymer", "black"),
+        "smg" => ("wire", "polymer", "black"),
+        "sniper" => ("skeleton", "polymer", "olive"),
+        "scifi" => ("none", "rubber", "white"),
+        _ => ("none", "polymer", "black"),
+    }
+}
+
 fn read<'v>(b: &Bound<'v>, heap: Heap<'v>) -> anyhow::Result<Gun> {
     if let Some(g) = b.get("kind").and_then(gun_of) {
         if let Some(n) = N[1..].iter().find(|n| b.get(n).is_some()) { anyhow::bail!("{}: this gun is made already; say it where it is made, forge.gun(.., {n}=..)", b.what(n)) }
@@ -195,22 +228,20 @@ fn read<'v>(b: &Bound<'v>, heap: Heap<'v>) -> anyhow::Result<Gun> {
     }
     let kind = word(b, "kind", "pistol", gun::KINDS, None)?;
     let k = kind.as_str();
-    // How each looks when nothing more is said.
-    let (stock, grip, finish, fit): (_, _, _, &[&str]) = match k {
-        "revolver" => ("none", "wood", "blued", &[]),
-        "flintlock" => ("none", "wood", "steel", &[]),
-        "shotgun" => ("classic", "wood", "blued", &[]),
-        "rifle" => ("fixed", "polymer", "black", &[]),
-        "smg" => ("wire", "polymer", "black", &[]),
-        "sniper" => ("skeleton", "polymer", "olive", &["scope", "bipod"]),
-        "scifi" => ("none", "rubber", "white", &[]),
-        _ => ("none", "polymer", "black", &[]),
+    let (stock, grip, finish) = usual(k);
+    let grip = word(b, "grip", grip, gun::GRIPS, None)?;
+    // Each part has for a hand what its own kind has, unless it is said for all.
+    let mix = mixed(b, k)?.map(|(of, part)| Mix::new(of.map(|k| { let hand = if b.get("grip").is_some() { grip.clone() } else { usual(&k).1.to_string() }; [k, hand] }), part));
+    let mut fit: Vec<&str> = if k == "sniper" { vec!["scope", "bipod"] } else { Vec::new() };
+    let takes = match &mix {
+        Some(m) => { let t = gun_mix::takes(m); if m.kind("barrel") == "sniper" && !fit.contains(&"bipod") { fit.push("bipod") } fit.retain(|f| t.contains(f) && (*f != "bipod" || m.kind("barrel") == "sniper")); t }
+        None => gun::fits(k).to_vec(),
     };
-    let fit = words(b, "fit", fit, gun::FITS, heap)?;
-    let takes = gun::fits(k);
+    let fit = words(b, "fit", &fit, gun::FITS, heap)?;
     if let Some(w) = fit.iter().find(|w| !takes.contains(&w.as_str())) {
-        if takes.is_empty() { anyhow::bail!("{}: nothing goes on a {k}, not {w:?} either", b.what("fit")) }
-        anyhow::bail!("{}: a {k} takes {}, not {w:?}", b.what("fit"), takes.join(", "))
+        let what = match &mix { Some(Mix { part: Some(p), .. }) => format!("{k}'s {p}"), Some(_) => format!("{k} with these parts"), None => k.to_string() };
+        if takes.is_empty() { anyhow::bail!("{}: nothing goes on a {what}, not {w:?} either", b.what("fit")) }
+        anyhow::bail!("{}: a {what} takes {}, not {w:?}", b.what("fit"), takes.join(", "))
     }
     let has = |w: &str| fit.iter().any(|f| f == w);
     for (p, q, r#where) in [("scope", "reddot", "on top"), ("foregrip", "bipod", "under the barrel")] {
@@ -226,12 +257,12 @@ fn read<'v>(b: &Bound<'v>, heap: Heap<'v>) -> anyhow::Result<Gun> {
     let length = match word(b, "length", "usual", gun::LENGTHS, None)?.as_str() { "short" => 0.78, "long" => 1.24, _ => 1. };
     Ok(Gun {
         length,
-        barrel: word(b, "barrel", "plain", gun::BARRELS, Some((k, gun::barrels(k))))?,
-        stock: word(b, "stock", stock, gun::STOCKS, Some((k, gun::stocks(k))))?,
-        grip: word(b, "grip", grip, gun::GRIPS, None)?,
+        barrel: { let k = mix.as_ref().map_or(k, |m| m.kind("barrel")); word(b, "barrel", "plain", gun::BARRELS, Some((&format!("{k}'s barrel")[..if mix.is_some() { k.len() + 9 } else { k.len() }], gun::barrels(k))))? },
+        stock: match &mix { Some(m) => word(b, "stock", gun_mix::own_stock(m.kind("stock")), gun::STOCKS, None)?, None => word(b, "stock", stock, gun::STOCKS, Some((k, gun::stocks(k))))? },
+        grip: mix.as_ref().map_or(grip, |m| m.of[4][1].clone()),
         finish: word(b, "finish", finish, gun::FINISHES, None)?,
         detail: word(b, "detail", "game", gun::DETAILS, None)?,
-        wear, seed: b.uint("seed", 1, 0)?, only: None, kind, fit,
+        wear, seed: b.uint("seed", 1, 0)?, only: None, kind, fit, mix,
     })
 }
 

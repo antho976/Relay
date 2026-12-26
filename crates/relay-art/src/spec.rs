@@ -42,7 +42,7 @@ tokens: {topics}.
 "#;
 
 /// Every topic, for the tools' own texts.
-pub const TOPICS: &str = "core, start, solids, modelling, generators, buildings, sculpt, figures, life, hair, armour, forge, guns, weapons, robots, vehicles, rooms, cloth, sewing, physics, clips, acting, moving, textures, materials, covers, water, places, sky, render, atmosphere, effects, show, review, checks, layout or perf";
+pub const TOPICS: &str = "core, start, solids, modelling, generators, buildings, sculpt, figures, life, hair, armour, forge, guns, gunparts, weapons, robots, vehicles, rooms, cloth, sewing, physics, clips, acting, moving, textures, materials, covers, water, places, sky, render, atmosphere, effects, show, review, checks, layout or perf";
 
 /// Shapes worked on after they are made.
 const SOLIDS: &str = r#"A solid is a shape to work on before it joins an asset with a.add(solid, mat). Every call gives a new solid.
@@ -733,6 +733,7 @@ Texture findings: uv_overlap, uv_outside, uv_stretch, unpainted, texels, texture
         "vehicles" | "vehicle" | "cars" | "ships" => crate::vehicle::told::SPEC,
         "forge" | "swords" | "sword" | "scabbard" | "hinge" | "fasten" | "rivets" | "fittings" => crate::forge::told::SPEC,
         "guns" | "gun" | "firearms" => crate::forge::gun_told::SPEC,
+        "gunparts" | "gun parts" | "gun_parts" => crate::forge::gun_mix_told::SPEC,
         "robots" | "robot" | "drone" | "mech" => crate::mech::told::SPEC,
         "rooms" | "room" | "furniture" | "chair" | "table" | "interior" => crate::world::room::told::SPEC,
         "layout" => r#"put(mesh, at, yaw) lines are the level. art_query(recipe, {"layout": true}) reports things that float

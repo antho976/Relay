@@ -15,6 +15,8 @@ pub mod gun_bench;
 pub mod gun_fit;
 pub mod gun_long;
 pub mod gun_mark;
+pub mod gun_mix;
+pub mod gun_mix_told;
 pub mod gun_paint;
 pub mod gun_parts;
 pub mod gun_short;
