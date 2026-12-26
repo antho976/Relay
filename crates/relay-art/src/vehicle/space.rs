@@ -109,10 +109,12 @@ fn foil(b: &mut Rig, bone: &str, f: &Foil, cuts: &[f64], flap: (&str, Q, f64), s
         b.on(flap.0, M::Paint).panel(&s, &boxed(flap.1[0] * w, (back + 0.012) * h, flap.1[1] * w, h * 0.995, 0.01), &[], &Lay { gap: 0.006, ..l });
     }
     let n = b.sides(10, 1);
-    let core = |a: f64, e: f64, v0: f64, v1: f64| -> Vec<Vec<P>> { (0..=1).map(|k| { let u = mix(a, e, k as f64); let mut r: Vec<P> = (0..=n).map(|i| f.at(u, mix(v0, v1, i as f64 / n as f64), 0.86)).collect(); r.extend((0..=n).rev().map(|i| f.at(u, mix(v0, v1, i as f64 / n as f64), -0.86))); r.reverse(); r }).collect() };
+    // Dark under the plates: 6 mm below them, or two thirds of the way in where it is thin, so that it never comes through.
+    let dark = |u: f64, v: f64| { let t = len(sub(f.at(u, v, 1.), f.mid(u, v))); ((t - 0.006) / t).clamp(0.35, 0.86) };
+    let core = |a: f64, e: f64, v0: f64, v1: f64| -> Vec<Vec<P>> { (0..=1).map(|k| { let u = mix(a, e, k as f64); let mut r: Vec<P> = (0..=n).map(|i| { let v = mix(v0, v1, i as f64 / n as f64); f.at(u, v, dark(u, v)) }).collect(); r.extend((0..=n).rev().map(|i| { let v = mix(v0, v1, i as f64 / n as f64); f.at(u, v, -dark(u, v)) })); r.reverse(); r }).collect() };
     let turn = |r: Vec<Vec<P>>| r;
     b.on(bone, M::Trim).loft(&turn(core(0.004, 0.996, 0.04, back)), true, [true; 2]);
-    b.on(flap.0, M::Trim).loft(&turn(core(flap.1[0] + 0.006, flap.1[1] - 0.006, back + 0.015, 0.992)), true, [true; 2]);
+    b.on(flap.0, M::Trim).loft(&turn(core(flap.1[0] + 0.006, flap.1[1] - 0.006, back + 0.015, 0.97)), true, [true; 2]);
     // The front edge, of one piece.
     let m = b.sides(8, 1);
     let rings: Vec<Vec<P>> = (0..=6).map(|k| { let u = k as f64 / 6.; let v = |i: usize| 0.052 * (1. - (i as f64 / m as f64)).powi(2); let mut r: Vec<P> = (0..=m).map(|i| f.at(u, v(i), 1.)).collect(); r.extend((0..m).rev().map(|i| f.at(u, v(i), -1.))); r }).collect();
