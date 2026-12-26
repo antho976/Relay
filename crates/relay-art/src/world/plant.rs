@@ -85,7 +85,7 @@ fn fern(s: &Plant, level: u8) -> Leaves {
         let long = (s.high * 1.05 + s.wide * 0.32) * d.from(0.62, 1.08) * (1. - 0.18 * t);
         // The young stand, the old lie down; now and then one has been trodden.
         let old = if d.next() < 0.14 { d.from(0.35, 0.6) } else { 0. };
-        frond(&mut l, [0.012 * a.cos() * s.high, 0.012 * a.sin() * s.high, 0.], a, (1.36 - 0.72 * t + d.from(-0.14, 0.14) - old).max(0.16), long, 0.62 + 0.46 * d.next(), [24, 13, 8, 5][level.min(3) as usize], 0.36, d.next(), [9, 5, 0, 0][level.min(3) as usize]);
+        frond(&mut l, [0.012 * a.cos() * s.high, 0.012 * a.sin() * s.high, 0.], a, (1.36 - 0.72 * t + d.from(-0.14, 0.14) - old).max(0.16), long, 0.62 + 0.46 * d.next(), [24, 13, 8, 5][level.min(3) as usize], 0.36, d.next(), [15, 6, 0, 0][level.min(3) as usize]);
     }
     // Those still rolled up, in the middle.
     if level < 2 { for _ in 0..(d.next() * 3.6) as usize {
@@ -191,7 +191,12 @@ fn ivy(s: &Plant, on: &Mesh, level: u8) -> (Skin, Leaves) {
                 let z = s.high.powf(0.35) * 0.056 * (1.15 - 0.6 * young) * (0.45 + 1.1 * b[3] * b[3] + 0.35 * b[1]) * larger;
                 let (lit, own) = (way(plus(*n, [0., 0., 0.3])), (0.05 + 0.45 * b[0] + 0.5 * young) as f32);
                 if level > 0 { l.leaf(at, lie, up, [z, z * 0.92], 0.14, false, lit, [0.05, 0.3], own, true) }
-                else { super::leaf::Lies { at, dir: lie, up, size: [z, z], curl: [0.45 * b[2] - 0.05, 0.55 * (b[1] - 0.4), 0.7 * (b[0] - 0.35)], lit, wind: [0.05, 0.3], own }.ivy(&mut l) }
+                else {
+                    // On its stalk.
+                    let stalk = minus(at, *p);
+                    if long(stalk) > z * 0.05 { l.leaf(*p, way(stalk), if inner(way(stalk), up).abs() > 0.95 { upright(way(stalk)) } else { up }, [long(stalk) * 1.02, z * 0.035], 0., false, lit, [0., 0.05], own, true) }
+                    super::leaf::Lies { at, dir: lie, up, size: [z, z], curl: [0.45 * b[2] - 0.05, 0.55 * (b[1] - 0.4), 0.7 * (b[0] - 0.35)], lit, wind: [0.05, 0.3], own }.ivy(&mut l)
+                }
             }
         }
     }

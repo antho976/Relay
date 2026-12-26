@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "lowercase")]
-pub enum Leafage { Spruce, Pine, Broad, Ivy, Fallen }
+pub enum Leafage { Spruce, Pine, Broad, Ivy, Fern, Fallen }
 
 /// What a broad tree's leaves are like in outline.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,10 +50,10 @@ pub fn on(tile: Tile, t: f64, s: f64) -> [f32; 2] {
 
 impl Leafage {
     /// Whether its edges are in its picture; else the mesh has them.
-    pub fn cut(self) -> bool { !matches!(self, Leafage::Ivy | Leafage::Fallen) }
+    pub fn cut(self) -> bool { !matches!(self, Leafage::Ivy | Leafage::Fern | Leafage::Fallen) }
 
     /// What a material is called that has to be its own beside another of the same name.
-    pub fn word(self) -> &'static str { match self { Leafage::Spruce => "Shoots", Leafage::Pine => "Needles", Leafage::Broad => "Sprigs", Leafage::Ivy => "Ivy", Leafage::Fallen => "Fallen" } }
+    pub fn word(self) -> &'static str { match self { Leafage::Spruce => "Shoots", Leafage::Pine => "Needles", Leafage::Broad => "Sprigs", Leafage::Ivy => "Ivy", Leafage::Fern => "Fronds", Leafage::Fallen => "Fallen" } }
 
     /// Its colours with where it is not, and which way its surface looks: two PNGs.
     pub fn pictures(self, color: Rgb, other: Rgb) -> Arc<[Vec<u8>; 2]> {
@@ -66,6 +66,7 @@ impl Leafage {
             Leafage::Spruce | Leafage::Pine => needles(of(color), of(other), self == Leafage::Pine),
             Leafage::Broad => sprigs(of(color), of(other)),
             Leafage::Ivy => blade(of(color), of(other), true),
+            Leafage::Fern => blade(of(color), of(other), false),
             Leafage::Fallen => fell(of(color)),
         });
         let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
@@ -387,7 +388,7 @@ fn blade(color: V3, other: V3, ivy: bool) -> [Vec<u8>; 2] {
         let foot = [along(0.), 0.5];
         for tip in [[along(0.99), 0.5f32], [along(0.47), 0.99], [along(0.47), 0.01], [along(0.), 0.92], [along(0.), 0.08]] {
             veins.push((foot, tip, 0.0105, 0.0030));
-            sprout(&mut veins, foot, tip, 6, 0.0036, 0.78, 0.36);
+            sprout(&mut veins, foot, tip, 5, 0.0026, 0.78, 0.36);
         }
     } else {
         veins.push(([0., 0.5], [1., 0.5], 0.0125, 0.0030));
@@ -396,7 +397,7 @@ fn blade(color: V3, other: V3, ivy: bool) -> [Vec<u8>; 2] {
     let around = |x: f32, y: f32, k: f32, s: u32| noise::smooth([x * k, y * k, 0.37], s, [0; 3]);
     let mut high = vec![0f32; n * n];
     let mut out = Sheet::new(n, n);
-    let pale = mix(color, other, 0.7).map(|x| x * if ivy { 2.3 } else { 1.7 } + 0.012);
+    let pale = mix(color, other, 0.7).map(|x| x * if ivy { 2.0 } else { 1.7 } + 0.012);
     for y in 0..n {
         for x in 0..n {
             let p = [(x as f32 + 0.5) / n as f32, (y as f32 + 0.5) / n as f32];
@@ -414,7 +415,9 @@ fn blade(color: V3, other: V3, ivy: bool) -> [Vec<u8>; 2] {
             high[y * n + x] = 0.030 * full - 0.022 * line - 0.004 * net + 0.004 * around(p[0], p[1], 14., 9);
             let cloud = 0.5 + 0.5 * around(p[0], p[1], 3.2, 3);
             let mut c = mix(color, other, (0.10 + 0.42 * cloud * (1. - 0.4 * full)).clamp(0., 1.)).map(|c| c * (0.90 + 0.16 * full + 0.10 * around(p[0], p[1], 22., 4)));
-            c = mix(c, pale, (line * if ivy { 0.72 } else { 0.55 } + net * 0.10).min(1.));
+            // A fern's lobes are dark and full where they come out of the rib, and thin and light at their ends.
+            if !ivy { c = c.map(|c| c * (0.62 + 0.62 * p[0])) }
+            c = mix(c, pale, (line * if ivy { 0.42 } else { 0.40 } + net * 0.10).min(1.));
             // Dry at a place or two of its edge.
             let edge = if ivy { eased(0.80, 1.0, p[0]) } else { eased(0.36, 0.5, (p[1] - 0.5).abs()).max(eased(0.86, 1., p[0])) };
             let dry = eased(0.42, 0.62, around(p[0], p[1], 5.5, 5) * 0.8 + 0.30 * edge) * 0.8;
@@ -426,7 +429,7 @@ fn blade(color: V3, other: V3, ivy: bool) -> [Vec<u8>; 2] {
     for y in 0..n {
         for x in 0..n {
             let h = |x: usize, y: usize| high[y.min(n - 1) * n + x.min(n - 1)];
-            let k = n as f32 * 0.5;
+            let k = n as f32 * 0.24;
             let s = [(h(x + 1, y) - h(x.saturating_sub(1), y)) * k, (h(x, y + 1) - h(x, y.saturating_sub(1))) * k];
             let l = (1. + s[0] * s[0] + s[1] * s[1]).sqrt();
             out.way[y * n + x] = [-s[0] / l, -s[1] / l];

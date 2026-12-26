@@ -57,36 +57,92 @@ impl Lies {
         }
     }
 
-    /// An ivy's: five lobes, a vein to the tip of each, the blade raised where two of them meet.
+    /// An ivy's: five lobes with a round hollow between each two, a vein to the tip of each, the blade raised where two of them meet.
     pub fn ivy(&self, l: &mut Leaves) {
         // Its lobes go back past its stalk, and its picture with them.
         let put = |l: &mut Leaves, t: f64, x: f64, z: f64| { let (i, [_, v]) = self.put(l, t, x, z); (i, [((t + BEHIND) / (1. + BEHIND)) as f32, v]) };
-        let (b, m, tip) = (put(l, 0., 0., 0.), put(l, 0.48, 0., 0.01), put(l, 1., 0., -0.02));
+        // No two have the same edge, nor the two halves of one.
+        let odd = |k: usize, s: f64| ((self.own as f64 * 53.1 + k as f64 * 2.7 + s) * 0.618_034).fract() - 0.5;
+        let mid = [(0., 0.), (0.25, 0.012), (0.50, 0.010), (0.75, 0.)].map(|(t, z)| put(l, t, 0., z));
+        let tip = put(l, 1., 0., -0.02);
         for s in [1f64, -1.] {
-            let v = [(-0.11, 0.16, 0.03), (-0.07, 0.31, 0.02), (0.00, 0.42, -0.04), (0.12, 0.35, 0.05), (0.26, 0.44, 0.03), (0.47, 0.51, -0.04), (0.47, 0.34, 0.03), (0.43, 0.20, 0.06), (0.62, 0.20, 0.03), (0.82, 0.09, 0.0)].map(|(t, x, z)| put(l, t, x * s, z));
-            let mut f = vec![[b, v[0], v[1]], [b, v[1], v[2]], [b, v[2], v[3]], [b, v[3], v[4]], [b, v[4], v[5]], [b, v[5], v[6]], [b, v[6], v[7]], [b, v[7], m], [m, v[7], v[8]], [m, v[8], v[9]], [m, v[9], tip]];
-            if s < 0. { f.iter_mut().for_each(|t| t.swap(1, 2)) }
-            for t in f { self.tri(l, t) }
+            let edge: [(u32, [f32; 2]); 15] = std::array::from_fn(|i| {
+                let (t, x, z) = [(-0.09, 0.08, 0.02), (-0.12, 0.20, 0.03), (-0.08, 0.32, 0.01), (0.00, 0.425, -0.04), (0.085, 0.365, 0.01), (0.155, 0.305, 0.045), (0.245, 0.325, 0.04), (0.36, 0.425, 0.0), (0.475, 0.505, -0.045), (0.500, 0.405, 0.0), (0.480, 0.29, 0.04), (0.500, 0.205, 0.055), (0.60, 0.185, 0.04), (0.75, 0.145, 0.015), (0.89, 0.072, -0.005)][i];
+                put(l, t + 0.022 * odd(i, s), (x + 0.026 * odd(i + 20, s)) * s, z + 0.022 * odd(i + 40, s))
+            });
+            let (low, out) = (put(l, 0., 0.21 * s, -0.005), put(l, 0.24, 0.25 * s, 0.));
+            let [b, m1, m2, m3] = mid;
+            let e = edge;
+            for f in [[b, e[0], e[1]], [b, e[1], low], [low, e[1], e[2]], [low, e[2], e[3]], [low, e[3], e[4]], [low, e[4], e[5]], [low, e[5], out], [b, low, out], [out, e[5], e[6]], [out, e[6], e[7]], [out, e[7], e[8]], [out, e[8], e[9]], [out, e[9], e[10]],
+                [out, e[10], e[11]], [b, out, m1], [m1, out, e[11]], [m1, e[11], m2], [m2, e[11], e[12]], [m2, e[12], m3], [m3, e[12], e[13]], [m3, e[13], e[14]], [m3, e[14], tip]] {
+                self.tri(l, if s < 0. { [f[0], f[2], f[1]] } else { f });
+            }
         }
     }
 }
 
-/// A fern's leaf as it is: a rib, small leaves in two rows along it that grow shorter to its end, all of it hanging a little.
+/// A fern's leaf as it is: a rib with a blade along it cut into rounded lobes nearly down to the rib, each joined to the next, that grow
+/// shorter to its end, all of it hanging a little.
 #[allow(clippy::too_many_arguments)]
 pub fn pinna(l: &mut Leaves, at: D3, dir: D3, up: D3, [long, wide]: [f64; 2], n: usize, lit: D3, wind: [f32; 2], own: f32, luck: f64) {
     let side = way(outer(dir, up));
     let droop = 0.22 + 0.30 * luck;
-    let on = |t: f64| plus(at, plus(times(dir, long * t), times(up, -droop * long * t * t)));
-    for i in 0..n {
-        let t = (i as f64 + 0.55) / n as f64;
-        let w = wide * (1. - 0.86 * t.powf(1.4)) * if i == 0 { 0.8 } else { 1. };
-        let u = [wind[0] + (wind[1] - wind[0]) * t as f32, wind[1]];
-        let face = way(plus(up, times(dir, 2. * droop * t)));
-        for s in [1., -1.] {
+    let pitch = long / n as f64;
+    let put = |l: &mut Leaves, t: f64, out: D3, uv: [f32; 2], tilt: f64| {
+        let p = plus(plus(at, plus(times(dir, long * t), times(up, -droop * long * t * t))), out);
+        let i = l.k.blown(small(p), wind[0] + (wind[1] - wind[0]) * t.clamp(0., 1.) as f32);
+        l.ways.push(small(way(plus(plus(plus(up, times(dir, 2. * droop * t + tilt)), times(lit, 0.6)), times(out, 0.35 / wide)))));
+        (i, uv)
+    };
+    let end = put(l, 1.02, [0.; 3], [1., 0.5], 0.);
+    for s in [1f64, -1.] {
+        let mut next = end;
+        for i in (0..n).rev() {
+            let t = (i as f64 + 0.35) / n as f64;
             let k = ((i as f64 * 7.3 + s * 2.1 + luck * 31.) * 0.618_034).fract();
-            let to = way(plus(plus(times(side, s), times(dir, 0.42 + 0.5 * t)), times(face, 0.30 * (k - 0.62))));
-            l.leaf(on(t - 0.4 / n as f64), to, face, [w * (0.9 + 0.2 * k), long / n as f64 * 1.42], 0.42, false, lit, u, own, true);
+            let w = wide * (1. - 0.80 * t.powf(1.5)) * if i == 0 { 0.8 } else { 1. } * (0.90 + 0.20 * k);
+            // Out from the rib and forward, the end of each bent down, some more than others.
+            let go = way(plus(times(side, s), times(dir, 0.30 + 0.40 * t)));
+            let lobe = |out: f64, on: f64, z: f64| plus(plus(times(go, w * out), times(dir, pitch * on)), times(up, w * z));
+            let c = put(l, t, [0.; 3], [0., 0.5], 0.);
+            let e = [(0.26, -0.46, 0.05, 0.10), (0.70, -0.40, 0.05, 0.08), (1., 0.12, -0.10 - 0.18 * k, 0.5), (0.74, 0.42, 0.03, 0.92), (0.28, 0.52, 0.03, 0.90)].map(|(o, a, z, v)| put(l, t, lobe(o, a, z), [o as f32, v], (v as f64 - 0.5) * 0.9));
+            for f in [[c, e[0], e[1]], [c, e[1], e[2]], [c, e[2], e[3]], [c, e[3], e[4]], [c, e[4], next]] {
+                let f = if s < 0. { [f[0], f[2], f[1]] } else { f };
+                l.k.tri(f.map(|x| x.0), f.map(|x| x.1));
+                l.own.push(own);
+            }
+            next = c;
         }
     }
-    l.leaf(on(1. - 0.5 / n as f64), way(plus(dir, times(up, -droop * 1.6))), up, [wide * 0.34, long / n as f64], 0.2, false, lit, wind, own, true);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// How many pieces the triangles are in, those that share a point being one.
+    fn pieces(l: &Leaves) -> usize {
+        let mut to: Vec<usize> = (0..l.k.p.len()).collect();
+        fn root(to: &[usize], mut i: usize) -> usize { while to[i] != i { i = to[i] } i }
+        for t in &l.k.tris { for k in 1..3 { let (a, b) = (root(&to, t[0] as usize), root(&to, t[k] as usize)); to[a] = b } }
+        let mut all: Vec<usize> = l.k.tris.iter().flatten().map(|i| root(&to, *i as usize)).collect();
+        all.sort_unstable();
+        all.dedup();
+        all.len()
+    }
+
+    #[test]
+    fn a_ferns_lobes_hang_together_and_an_ivys_edge_has_round_hollows() {
+        let mut l = Leaves::default();
+        pinna(&mut l, [0.; 3], [1., 0., 0.], [0., 0., 1.], [0.2, 0.02], 12, [0., 0., 1.], [0., 0.1], 0.4, 0.5);
+        assert_eq!(pieces(&l), 1);
+        assert_eq!(l.k.tris.len(), l.own.len());
+        let mut l = Leaves::default();
+        Lies { at: [0.; 3], dir: [1., 0., 0.], up: [0., 0., 1.], size: [0.1, 0.1], curl: [0.; 3], lit: [0., 0., 1.], wind: [0., 0.1], own: 0.3 }.ivy(&mut l);
+        assert_eq!(pieces(&l), 1);
+        // No triangle is turned over: it is one blade.
+        let up = |t: &[u32; 3]| { let [a, b, c] = t.map(|i| l.k.p[i as usize]); (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) };
+        let first = up(&l.k.tris[0]).signum();
+        assert!(l.k.tris.iter().all(|t| up(t).signum() == first), "{:?}", l.k.tris.iter().map(up).collect::<Vec<_>>());
+    }
 }
