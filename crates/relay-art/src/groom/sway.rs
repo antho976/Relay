@@ -124,7 +124,16 @@ pub fn swayed(f: &Figure, kept: &Kept, quick: bool) -> Swayed {
         }
         _ => under,
     };
-    let wall = crate::rig::swing::wall(&under, f, false, &all);
+    // It is made of so many triangles and no more: spent on what hair can come to, they follow a shirt's folds, where those of a
+    // whole figure lie below them and hair sinks in. Plates are left whole: one skin is laid round all of them.
+    let whole = under.mesh.u32s("plate").is_some_and(|p| p.iter().any(|p| *p > 0));
+    let close = (!whole).then(|| {
+        let at = &under.mesh.positions;
+        let near: Vec<bool> = at.par_iter().map(|p| all.iter().any(|(q, free)| len(sub(*p, *q)) < free * 0.5 + 0.12)).collect();
+        let tris: Vec<[u32; 3]> = under.mesh.tris().collect();
+        under.with_faces(|t| tris[t].iter().any(|v| near[*v as usize]))
+    }).filter(|c| c.mesh.faces() > 0);
+    let wall = crate::rig::swing::wall(close.as_ref().unwrap_or(&under), f, false, &all);
     for (g, (lines, by)) in f.grooms.iter().zip(grooms) {
         let mut firsts = Vec::new();
         tips.push(lines.iter().map(|l| l.nodes[l.nodes.len() - 1]).collect());

@@ -115,13 +115,14 @@ struct Grid {
     open: Vec<f32>,
 }
 
-/// Of light that meets a hair: how much goes on ahead and how much comes back, and how far each strays along it.
+/// Of light that meets a hair: how much goes on ahead and how much comes back. Most of what goes on went straight through and hardly
+/// strays; `far` of it was thrown off the outside or round the inside, and strays `far_wide` along the hair.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Spread {
     pub on: f32,
     pub back: f32,
-    pub on_wide: f32,
-    pub back_wide: f32,
+    pub far: f32,
+    pub far_wide: f32,
 }
 
 /// How smooth a hair is, along it and round it.
@@ -138,7 +139,18 @@ pub struct Lobes {
 const IOR: f32 = 1.55;
 /// How much of a colour's strength one hair has of what a head of them is to have.
 const STAIN: f32 = 0.84;
-const GLANCE: f32 = 0.5;
+const GLANCE: f32 = 0.675;
+/// A head's hair shines in two bands: white off the outside of its hairs, nearer the root, and in its own colour from round their
+/// inside, nearer the tip. So a hair is as smooth as this, and its scales stand off it by so many degrees; the shader has them too.
+const ROUGH: f32 = 0.175;
+const SCALES: f32 = 3.;
+/// Light that has been through others, held to what each hair met by itself comes to (the test below): how far round a hair goes
+/// what went straight through one, radians; how much of a hair's tilt each adds; how much is lost the longer the way; and how
+/// much of what goes from hair to hair comes back to where it came from.
+const ROUND: f32 = 1.3;
+const LEAN: f32 = 0.65;
+const LOST: f32 = 0.045;
+const BACK: f32 = 0.9;
 const DARKS: usize = 40;
 const SLANTS: usize = 12;
 
@@ -200,9 +212,9 @@ impl Lobes {
     pub fn new(rough: f32, uneven: f32) -> Lobes {
         let v0 = (0.726 * rough + 0.812 * rough * rough + 3.7 * rough.powi(20)).powi(2);
         let s = (PI / 8.).sqrt() * (0.265 * uneven + 1.194 * uneven * uneven + 5.372 * uneven.powi(22));
-        // The scales on a hair stand off it by two degrees, toward the tip.
+        // The scales on a hair stand off it, toward the tip.
         let mut tilt = [[0f32; 2]; 3];
-        tilt[0] = [2f32.to_radians().sin(), 2f32.to_radians().cos()];
+        tilt[0] = [SCALES.to_radians().sin(), SCALES.to_radians().cos()];
         for i in 1..3 { let [a, b] = tilt[i - 1]; tilt[i] = [2. * b * a, b * b - a * a] }
         Lobes { v: [v0, 0.25 * v0, 4. * v0, 4. * v0], s: s.max(0.01), round: 1., tilt, glance: 1. }
     }
@@ -305,12 +317,11 @@ impl Lobes {
                 let (b, f) = (a[0] * near / N as f32, a[0] * (1. - near) / N as f32);
                 out.on += f;
                 out.back += b;
-                out.on_wide += f * self.v[p];
-                out.back_wide += b * self.v[p];
+                if p != 1 { (out.far, out.far_wide) = (out.far + f, out.far_wide + f * self.v[p]) }
             }
         }
-        out.on_wide /= out.on.max(1e-6);
-        out.back_wide /= out.back.max(1e-6);
+        out.far_wide /= out.far.max(1e-6);
+        out.far /= out.on.max(1e-6);
         out
     }
 
@@ -347,7 +358,7 @@ fn darkens(b: f32, thin: f32) -> f32 {
 impl Kind {
     fn new(look: &Look, thin: f32) -> Kind {
         let shine = look.shine.max(0.05);
-        let rough = (0.23 / shine.powf(0.6) * (1. - 0.45 * look.wet)).clamp(0.08, 0.7);
+        let rough = (ROUGH / shine.powf(0.6) * (1. - 0.45 * look.wet)).clamp(0.08, 0.7);
         let uneven = (0.32 * (1. - 0.45 * look.wet)).clamp(0.12, 0.6);
         let mut lobes = Lobes::new(rough, uneven);
         lobes.round = uneven;
@@ -364,7 +375,7 @@ impl Kind {
         let (u, v) = ((x - i as f32).min(1.), (y - j as f32).min(1.));
         let g = |a: usize, b: usize| self.table[b * DARKS + a];
         let one = |f: fn(&Spread) -> f32| mix(mix(f(&g(i, j)), f(&g(i + 1, j)), u), mix(f(&g(i, j + 1)), f(&g(i + 1, j + 1)), u), v);
-        Spread { on: one(|s| s.on), back: one(|s| s.back), on_wide: one(|s| s.on_wide), back_wide: one(|s| s.back_wide) }
+        Spread { on: one(|s| s.on), back: one(|s| s.back), far: one(|s| s.far), far_wide: one(|s| s.far_wide) }
     }
 }
 
@@ -624,7 +635,7 @@ impl Comb {
             out[20..24].copy_from_slice(&k.lobes.v);
             out[24] = k.lobes.glance;
             out[25] = l.banded;
-            (out, k.table.iter().map(|s| [s.on, s.back, s.on_wide, s.back_wide]).collect())
+            (out, k.table.iter().map(|s| [s.on, s.back, s.far, s.far_wide]).collect())
         }).collect();
         (&self.parts, own, kinds, Dense { lo: self.grid.lo, cell: self.grid.cell, n: self.grid.n, at: &self.grid.at, open: &self.grid.open })
     }
@@ -810,27 +821,38 @@ impl Strand<'_> {
         // Each hair on its way sent on a part of the rest, a little aslant, from all over the half it came from.
         let slant = ((i[0].clamp(-1., 1.).asin() - self.v[0].clamp(-1., 1.).asin()) / 2.).sin();
         let s: [Spread; 3] = self.dark.map(|d| self.kind.at(d, slant));
-        let wide = n * s[1].on_wide;
         // How many it met is luck: the mean over it, less what met none.
-        let passed: V3 = std::array::from_fn(|k| (-n * (1. - s[k].on)).exp());
+        let passed: V3 = std::array::from_fn(|k| (-n * (1. - s[k].on) - LOST * n * n / (n + 6.)).exp());
         let scattered: V3 = std::array::from_fn(|k| (passed[k] - clear).max(0.));
         if scattered[0].max(scattered[1]).max(scattered[2]) > 1e-4 {
-            let turn = (u - 0.5) * PI;
+            // One at the least, of what comes here at all. Through each it goes nearly straight on, along and round it; one that threw
+            // it off its outside or round its inside sent it anywhere. Luck says whether there was such a one, and how it lies.
+            let met = |x: f32| if x < 1e-3 { 1. } else { x / (1. - (-x).exp()) };
+            let many = met(n * s[1].on);
+            let thrown = many * s[1].far;
+            let some = 1. - (-thrown).exp();
+            let through = many * l.v[1];
+            let (wide, round, u) = if u < some { (through + met(thrown) * s[1].far_wide, PI, u / some) } else { (through, PI.min(ROUND * many.sqrt()), (u - some) / (1. - some)) };
+            let turn = (u - 0.5) * round;
             let (sin, cos) = turn.sin_cos();
-            let j = [i[0], i[1] * cos - i[2] * sin, i[1] * sin + i[2] * cos];
+            // Each it went through turned it a little toward the tip, all of them the same way.
+            let lean = i[0].clamp(-1., 1.).asin() + many * l.tilt[0][0] * LEAN;
+            let less = lean.cos().max(0.) / (1. - i[0] * i[0]).max(1e-6).sqrt();
+            let j = [lean.sin(), (i[1] * cos - i[2] * sin) * less, (i[1] * sin + i[2] * cos) * less];
             let f = l.answer(self.v, j, self.h, self.dark, wide.min(2.));
-            (0..3).for_each(|k| out[k] += scattered[k] * f[k] * 1.15);
+            (0..3).for_each(|k| out[k] += scattered[k] * f[k] * 1.1);
         }
         // And what goes from hair to hair until it finds the way out, by then from everywhere: as in any dense
         // stuff, its numbers fitted to what each hair met by itself comes to (the test below).
         let cos_i = (1. - i[0] * i[0]).max(0.).sqrt();
+        let back = 1. + BACK * (i[1] * self.v[1] + i[2] * self.v[2]) / (cos_i * (1. - self.v[0] * self.v[0]).max(0.).sqrt()).max(1e-4);
         for k in 0..3 {
             let all = (s[k].on + s[k].back).min(0.995);
             let less = (2. * (1. - all)).sqrt();
             let deep = (less * n).min(30.);
             let there = 1. / (deep.cosh() + 0.155 * n * if deep > 1e-3 { deep.sinh() / deep } else { 1. });
             let again = 1. / (1. - all * (1. - self.open)) - 1.;
-            out[k] += there * all.powf(2.6) * again * 0.39 * cos_i / (PI * PI);
+            out[k] += there * all.powi(3) * again * back * 0.34 * cos_i / (PI * PI);
         }
         out
     }
