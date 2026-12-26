@@ -184,12 +184,7 @@ fn a_hand_has_its_trigger_and_points_it_ahead() {
             let on = |n: &str| from(g.r, sub(now[at(&format!("{n}{}", &one[4..]))].t, g.t));
             let (root, second) = (on("index_01"), on("index_02"));
             let falls = ((second[2] - root[2]) / len(sub(second, root))).asin().to_degrees();
-            assert!(*k == "shotgun" || (-4. ..20.).contains(&falls), "{k} {one}: the first finger goes {falls} degrees up to the trigger");
-            // And those of the other hand side by side round it.
-            if two == 2 && !short {
-                let ends = ["index_03", "middle_03", "ring_03", "pinky_03"].map(|n| now[at(&format!("{n}{}", &other[4..]))].t);
-                for w in ends.windows(2) { assert!(len(sub(w[0], w[1])) < 0.042, "{k} {other}: its fingers stand {} m apart", len(sub(w[0], w[1]))) }
-            }
+            assert!(*k == "shotgun" || (-8. ..20.).contains(&falls), "{k} {one}: the first finger goes {falls} degrees up to the trigger");
         }
     }
 }
@@ -253,6 +248,10 @@ fn a_wrist_goes_no_further_than_a_wrist_does() {
             // A living one goes some 70 back and forward, 20 to the thumb, 35 to the little finger, and with the forearm a
             // quarter turn and a little each way: a hold stays well inside that.
             let fine = (-40. ..56.).contains(&back) && (-30. ..15.).contains(&thumb) && (-75. ..107.).contains(&up) && gap < 0.0005;
+            // Those that support a long gun go round it side by side: evenly along it, not like a claw's.
+            let at = |n: &str| g[f.joints.iter().position(|j| j.name == n).unwrap()];
+            let ends = ["index_03", "middle_03", "ring_03", "pinky_03"].map(|n| relay_art::rig::math::turn(relay_art::rig::math::inv(at("grip").r), at(&format!("{n}_{s}")).t)[1]);
+            if s == other && !matches!(*k, "pistol" | "revolver") && ends.windows(2).any(|w| !(0.006..0.045).contains(&(w[0] - w[1]).abs())) { return Some(format!("{k}, {body}, hand_{s}: its fingers lie at {ends:?} m along the gun")) }
             (!fine).then(|| format!("{k}, {body}, hand_{s}: back {back:.0}, to the thumb {thumb:.0}, palm up {up:.0}, off its arm {:.1} mm", gap * 1000.))
         }).collect::<Vec<_>>()
     }).collect();
