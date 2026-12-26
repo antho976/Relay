@@ -114,7 +114,7 @@ fn shows(m: &mut Make, h: &HumanRecipe, b: &Bones) {
         // The elbow's point, and its two sides.
         let elbow = b.at("lowerarm_l");
         let knob = (1. - 0.75 * heavy) * (1. - 0.4 * young) * (1. + 0.5 * lean);
-        m.raise(on(add(elbow, v(0.004, 0.045, 0.002))), v(0.015, 0.018, 0.021), [0., 45., 0.], 0.0045 * knob, true);
+        m.raise(on(add(elbow, v(0.004, 0.045, 0.002))), v(0.020, 0.022, 0.026), [0., 45., 0.], 0.0026 * knob, true);
         super::hand::shows(m, h, b, &on);
     }
     super::foot::shows(m, h, b, s, &on);

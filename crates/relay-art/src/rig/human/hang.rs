@@ -91,7 +91,8 @@ pub fn hang(f: &Field, h: &super::build::HumanRecipe, b: &Bones, names: &[String
         let limb = f.from_part(q, |x| matches!(x, Part::Arm | Part::Finger(_)));
         let body = f.from_part(q, |x| matches!(x, Part::Trunk | Part::Flesh | Part::Leg | Part::Head));
         // A modelled skin says for itself what of it is the arm's; beside the neck none is, whose collar bone does not go along here.
-        let of_arm = match &holds.skin { Some(skin) => skin.whose(at)[5].min(1.) * ease((q[0] / arm[0] - 0.57) / 0.38), None => shoulder.past(q) * ease((body - limb) / (0.035 * s) + 0.12) };
+        // What flesh is laid on it says nothing: there it goes by what is nearer.
+        let of_arm = match &holds.skin { Some(skin) if !fat => skin.whose(at)[5].min(1.) * ease((q[0] / arm[0] - 0.57) / 0.38), _ => shoulder.past(q) * ease((body - limb) / (0.035 * s) + 0.12) };
         if of_arm > 0. {
             let (e, h) = (bend.past(q), hand.past(q));
             let a = left * of_arm;
