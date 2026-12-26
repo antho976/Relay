@@ -75,7 +75,9 @@ fn hull(m: &mut Works, number: &str) {
     // Cut out for the seat: its walls stand upright, its floor is level.
     let holed = |z: f32, on: bool| -> (f32, Vec<P2>) {
         let mut o = Works::across(&core, z);
-        let (h, top) = (WELL.0 - (z - WELL.2) * 0.05, o[2][1]);
+        // Never wider than the flat of its top, which narrows to the nose: past that it would fold over itself.
+        let [flat, top] = o[2];
+        let h = (WELL.0 - (z - WELL.2) * 0.05).min(flat - 0.01);
         let low = if on { WELL.1 } else { top };
         for (i, p) in [[h, top], [h - 0.02, low], [0.02 - h, low], [-h, top]].into_iter().enumerate() { o.insert(3 + i, p) }
         (z, o)
@@ -316,7 +318,7 @@ fn leg(m: &mut Works) {
     }
     // Cheeks that run on over the hock, so that it is covered however far it opens.
     for s in [-1f32, 1.] {
-        let q = Fr { x: g.y, y: mul(g.z, -s), z: mul(g.x, s), o: g.p([s * 0.302, 0.0, n * 0.80]) };
+        let q = Fr { x: mul(g.y, -1.), y: mul(g.z, -s), z: mul(g.x, s), o: g.p([s * 0.302, 0.0, n * 0.80]) };
         m.of_stuff(Armor).panel(&q, &corners(0.25, 0.86, [0.10, 0.07, 0.07, 0.10]), 0.065, 0.02, 0.045, 0.008);
         m.bolts(&q.go([0., 0., 0.065]), &[[0., -0.35], [0., 0.35]], 0.024);
     }
@@ -388,7 +390,7 @@ fn foot(m: &mut Works) {
         if m.small() {
             // Ribs to step on across it, and a tread whose blocks stand out on either side.
             for (z, w, up) in [(0.30f32, 0.17f32, 0.392f32), (0.56, 0.155, 0.316), (0.68, 0.145, 0.270)] {
-                m.of_stuff(Frame).block(&Fr { o: g.p([0., up, long * z]), x: g.x, y: g.z, z: g.y }.turn(0, if z < 0.4 { 0. } else { -11. }), [w * 2., 0.050, 0.050], 0.012);
+                m.of_stuff(Frame).block(&Fr { o: g.p([0., up, long * z]), x: mul(g.x, -1.), y: g.z, z: g.y }.turn(0, if z < 0.4 { 0. } else { -11. }), [w * 2., 0.050, 0.050], 0.012);
             }
             for i in 0..4 {
                 let z = 0.16 + 0.17 * i as f32;

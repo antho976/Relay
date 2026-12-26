@@ -296,3 +296,64 @@ fn nothing_on_them_floats() {
         assert!(loose.is_empty(), "{k}: {} of {} float: {:?}", loose.len(), all.len(), &loose[..loose.len().min(6)]);
     }
 }
+
+/// How large the largest spot is where one sees the inside of something, in pixels, and where: from `turn` and `tilt`
+/// degrees, a face's back being what is nearest.
+fn inside(tris: &[[u32; 3]], at: &[V3], [turn, tilt]: [f32; 2], px: f32) -> (usize, V3) {
+    let ((ts, tc), (us, uc)) = (turn.to_radians().sin_cos(), tilt.to_radians().sin_cos());
+    let (eye, right) = ([ts * uc, -tc * uc, us], [tc, ts, 0.]);
+    let up = cross(eye, right);
+    let q: Vec<V3> = at.iter().map(|p| [dot(*p, right) / px, dot(*p, up) / px, dot(*p, eye)]).collect();
+    let side = |k: usize| q.iter().fold((f32::MAX, f32::MIN), |(l, h), p| (l.min(p[k]), h.max(p[k])));
+    let ((x0, x1), (y0, y1)) = (side(0), side(1));
+    let (w, h) = ((x1 - x0) as usize + 4, (y1 - y0) as usize + 4);
+    let mut seen = vec![(f32::MIN, 0usize, false); w * h];
+    for (n, t) in tris.iter().enumerate() {
+        let [a, b, c] = t.map(|v| { let p = q[v as usize]; [p[0] - x0 + 1., p[1] - y0 + 1., p[2]] });
+        let area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+        if area.abs() < 1e-9 { continue }
+        let range = |k: usize| (a[k].min(b[k]).min(c[k]) as usize)..=(a[k].max(b[k]).max(c[k]) as usize);
+        for y in range(1) { for x in range(0) {
+            let (i, j) = (x as f32 + 0.5, y as f32 + 0.5);
+            let u = ((i - a[0]) * (c[1] - a[1]) - (j - a[1]) * (c[0] - a[0])) / area;
+            let v = ((b[0] - a[0]) * (j - a[1]) - (b[1] - a[1]) * (i - a[0])) / area;
+            let z = a[2] + (b[2] - a[2]) * u + (c[2] - a[2]) * v;
+            if u >= 0. && v >= 0. && u + v <= 1. && z > seen[y * w + x].0 { seen[y * w + x] = (z, n, area < 0.) }
+        } }
+    }
+    let mut most = (0, [0.; 3]);
+    for i in 0..seen.len() {
+        if !std::mem::take(&mut seen[i].2) { continue }
+        let (mut spot, mut k) = (vec![i], 0);
+        while k < spot.len() { for j in [spot[k] - 1, spot[k] + 1, spot[k] - w, spot[k] + w] { if std::mem::take(&mut seen[j].2) { spot.push(j) } } k += 1 }
+        if spot.len() > most.0 { most = (spot.len(), at[tris[seen[i].1][0] as usize]) }
+    }
+    most
+}
+
+/// Nobody sees into any part of them, standing or in a clip: no form folds over itself, and none has a hole.
+fn is_shut(kind: &str) {
+    let least = mech::least(kind);
+    for t in [mech::kind(kind).unwrap().tris, 32_000.max(least), least] { is_shut_at(kind, t) }
+}
+fn is_shut_at(kind: &str, t: u32) {
+    let whole = t == mech::kind(kind).unwrap().tris;
+    // Coarse, it is looked at as it stands and in one clip.
+    let acts = if whole { &ACTS[..] } else { &ACTS[2..3] };
+    let f = figure(&format!("f = Figure('SK_A')\nf.robot('{kind}', tris={t}, size=256)\nf.done()\n{}", acts.iter().map(|a| format!("f.clip('{a}').robot('{a}')\n")).collect::<String>()));
+    let tris: Vec<[u32; 3]> = f.mesh.tris().collect();
+    // As fine as what is 1.8 m high is looked at with 4 mm to a pixel.
+    let px = 0.004 * (mech::kind(kind).unwrap().height as f32 / 1.8).max(1.);
+    let views: Vec<[f32; 2]> = (0..8).map(|i| [45. * i as f32, if i % 2 == 0 { 8. } else { 25. }]).chain([[20., 62.], [200., -20.]]).collect();
+    let mut poses = vec![("standing".to_string(), f.mesh.positions.to_vec())];
+    for c in &f.clips { for i in (0..c.frames.len()).step_by(c.frames.len().div_ceil(6)) { poses.push((format!("{} frame {i}", c.name), f.posed(&c.frames[i], &[]))) } }
+    let bad: Vec<String> = std::thread::scope(|s| {
+        let jobs: Vec<_> = poses.chunks(poses.len().div_ceil(4)).map(|l| { let (tris, views) = (&tris, &views); s.spawn(move || l.iter().flat_map(|(name, at)| views.iter().filter_map(move |v| { let (n, p) = inside(tris, at, *v, px); (n > 18).then(|| format!("{name} from {v:?}: {n} pixels at {p:.2?}")) })).collect::<Vec<_>>()) }).collect();
+        jobs.into_iter().flat_map(|j| j.join().unwrap()).collect()
+    });
+    assert!(bad.is_empty(), "{kind} of {t}: one sees into it, {} times: {:#?}", bad.len(), &bad[..bad.len().min(12)]);
+}
+#[test] fn a_drone_is_shut() { is_shut("drone") }
+#[test] fn a_spider_is_shut() { is_shut("spider") }
+#[test] fn a_humanoid_is_shut() { is_shut("humanoid") }
+#[test] fn a_mech_is_shut() { is_shut("mech") }
