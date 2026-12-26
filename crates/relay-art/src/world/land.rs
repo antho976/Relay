@@ -737,7 +737,7 @@ pub fn mesh(l: &Land, level: u8) -> Result<Mesh, String> {
     let high = l.high as f32;
     let seed = l.seed as u32 ^ (l.seed >> 32) as u32;
     let crag = if l.erode > 0. { way(l).crag } else { 0. };
-    let wide = (high * 0.10).clamp(m.step * 5., 46.);
+    let wide = (high * 0.10).max(m.step * 5.).min((m.step * 5.).max(46.));
     let reach = ((wide * 0.18 / m.step) as usize).clamp(2, 8);
     let count = (l.tris as usize >> (2 * level as usize)).max(200);
     let spot = |i: usize| -> Spot {

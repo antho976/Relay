@@ -794,6 +794,8 @@ impl Service {
         // Files that failed to be moved in are removed again, however the export ends.
         let mut staged = Staged(Vec::new());
         let mut stage = |name: &str, bytes: &[u8]| {
+            // What lies there already, to the byte, stays: nobody has to look at it again.
+            if std::fs::metadata(target.join(name)).is_ok_and(|m| m.len() == bytes.len() as u64) && std::fs::read(target.join(name)).is_ok_and(|b| b == bytes) { return Ok(()) }
             let tmp = target.join(format!(".{name}.{}.tmp", crate::cache::unlike()));
             std::fs::write(&tmp, bytes).map_err(|e| fail(format!("{}: {e}", tmp.display())))?;
             staged.0.push((tmp, target.join(name)));

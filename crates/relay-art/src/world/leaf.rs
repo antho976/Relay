@@ -8,6 +8,9 @@ use relay_mesh::math::D3;
 /// Half its outline from its stalk to its tip: how far along, how far out.
 pub const HEART: &[[f64; 2]] = &[[0., 0.05], [0.05, 0.34], [0.20, 0.50], [0.42, 0.47], [0.66, 0.29], [0.86, 0.11], [1., 0.]];
 
+/// How far behind its stalk an ivy leaf's lobes go, as a part of its length.
+pub const BEHIND: f64 = 0.12;
+
 /// How one lies: where its stalk ends, the way it points, the way its face looks, how long and how wide, how much it is
 /// bent along itself, rolled across and twisted.
 #[derive(Clone, Copy)]
@@ -39,9 +42,10 @@ impl Lies {
         (i, [t, 0.5 + x].map(|v| v.clamp(0., 1.) as f32))
     }
 
-    fn tri(&self, l: &mut Leaves, t: [(u32, [f32; 2]); 3], tone: f32) {
+    /// One number for the whole leaf: wind moves it by that, and a leaf of two numbers comes apart along its veins.
+    fn tri(&self, l: &mut Leaves, t: [(u32, [f32; 2]); 3]) {
         l.k.tri(t.map(|x| x.0), t.map(|x| x.1));
-        l.own.push((self.own + tone).clamp(0., 1.));
+        l.own.push(self.own);
     }
 
     /// A leaf with one vein down its middle and the outline given.
@@ -49,18 +53,20 @@ impl Lies {
         let rows: Vec<[(u32, [f32; 2]); 3]> = line.iter().map(|[t, w]| [self.put(l, *t, -w, 0.10 * w), self.put(l, *t, 0., 0.), self.put(l, *t, *w, 0.10 * w)]).collect();
         for r in rows.windows(2) {
             let ([a, b, c], [d, e, f]) = (r[0], r[1]);
-            for (t, tone) in [([a, e, b], 0.04), ([a, d, e], 0.), ([b, f, c], -0.06), ([b, e, f], -0.02)] { self.tri(l, t, tone) }
+            for t in [[a, e, b], [a, d, e], [b, f, c], [b, e, f]] { self.tri(l, t) }
         }
     }
 
     /// An ivy's: five lobes, a vein to the tip of each, the blade raised where two of them meet.
     pub fn ivy(&self, l: &mut Leaves) {
-        let (b, m, tip) = (self.put(l, 0., 0., 0.), self.put(l, 0.48, 0., 0.01), self.put(l, 1., 0., -0.02));
+        // Its lobes go back past its stalk, and its picture with them.
+        let put = |l: &mut Leaves, t: f64, x: f64, z: f64| { let (i, [_, v]) = self.put(l, t, x, z); (i, [((t + BEHIND) / (1. + BEHIND)) as f32, v]) };
+        let (b, m, tip) = (put(l, 0., 0., 0.), put(l, 0.48, 0., 0.01), put(l, 1., 0., -0.02));
         for s in [1f64, -1.] {
-            let v = [(-0.11, 0.16, 0.03), (-0.07, 0.31, 0.02), (0.00, 0.42, -0.04), (0.12, 0.35, 0.05), (0.26, 0.44, 0.03), (0.47, 0.51, -0.04), (0.47, 0.34, 0.03), (0.43, 0.20, 0.06), (0.62, 0.20, 0.03), (0.82, 0.09, 0.0)].map(|(t, x, z)| self.put(l, t, x * s, z));
+            let v = [(-0.11, 0.16, 0.03), (-0.07, 0.31, 0.02), (0.00, 0.42, -0.04), (0.12, 0.35, 0.05), (0.26, 0.44, 0.03), (0.47, 0.51, -0.04), (0.47, 0.34, 0.03), (0.43, 0.20, 0.06), (0.62, 0.20, 0.03), (0.82, 0.09, 0.0)].map(|(t, x, z)| put(l, t, x * s, z));
             let mut f = vec![[b, v[0], v[1]], [b, v[1], v[2]], [b, v[2], v[3]], [b, v[3], v[4]], [b, v[4], v[5]], [b, v[5], v[6]], [b, v[6], v[7]], [b, v[7], m], [m, v[7], v[8]], [m, v[8], v[9]], [m, v[9], tip]];
             if s < 0. { f.iter_mut().for_each(|t| t.swap(1, 2)) }
-            for (i, t) in f.into_iter().enumerate() { self.tri(l, t, [0.05, 0.02, -0.03, 0.05, 0., -0.05, 0.04, 0., 0.03, -0.02, 0.][i] + if s < 0. { 0.03 } else { -0.02 }) }
+            for t in f { self.tri(l, t) }
         }
     }
 }

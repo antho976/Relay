@@ -24,7 +24,7 @@ p = world.place(g, eye=(0, 0), look=(0, 1))
 
 const WORDS: &str = r##"
 sward = [one("SM_NearSward%d" % k, world.plant("meadow", height=h, width=w, n=n, seed=70 + k)) for k, h, w, n in [(1, .21, .95, 460), (2, .14, .80, 420), (3, .33, .90, 380)]]
-stones = [one("SM_NearStone%d" % k, world.rock(s, "pebble" if k < 3 else "boulder", seed=80 + k), "NearStone") for k, s in [(1, (.17, .12, .09)), (2, (.30, .24, .15)), (3, (.62, .50, .40))]]
+stones = [one("SM_NearStone%d" % k, world.rock(s, "boulder", seed=80 + k), "NearPebble" if k < 3 else "NearStone") for k, s in [(1, (.17, .12, .10)), (2, (.30, .22, .17)), (3, (.62, .50, .40))]]
 herbs = one("SM_NearHerbs", world.plant("flowers", height=.17, width=.55, n=30, seed=92), mats={"Leaves": "NearHerbs", "Petals": "NearPetals"})
 fern = one("SM_NearFern", world.plant("fern", height=.42, n=11, seed=93), mats={"Leaves": "NearFern"})
 twigs = one("SM_NearTwigs", world.plant("litter", height=.12, width=1.3, n=70, seed=94).solid("Bark"), "NearTwig")
@@ -43,7 +43,7 @@ p.strew({bush[0]: 2, bush[1]: 3, bush[2]: .5}, per_m2=.012, slope=(0, 42), far=(
 /// The floor of a wood: leaves that lie on one another, and what comes up through them.
 const WOOD: &str = r##"
 sward = one("SM_NearBlades", world.plant("meadow", height=.17, width=.7, n=110, seed=70))
-stones = [one("SM_NearStone%d" % k, world.rock(s, "pebble" if k < 3 else "boulder", seed=80 + k), "NearStone") for k, s in [(1, (.17, .12, .09)), (2, (.30, .24, .15)), (3, (.62, .50, .40))]]
+stones = [one("SM_NearStone%d" % k, world.rock(s, "boulder", seed=80 + k), "NearPebble" if k < 3 else "NearStone") for k, s in [(1, (.17, .12, .10)), (2, (.30, .22, .17)), (3, (.62, .50, .40))]]
 fallen = [one("SM_NearFallen%d" % k, world.plant("litter", height=h, width=1.05, n=150, seed=90 + k).solid("Leaves"), "NearFallen") for k, h in [(1, .085), (3, .07)]]
 twigs = one("SM_NearTwigs", world.plant("litter", height=.12, width=1.3, n=70, seed=94).solid("Bark"), "NearTwig")
 fern = one("SM_NearFern", world.plant("fern", height=.38, n=10, seed=93), mats={"Leaves": "NearFern"})
@@ -75,13 +75,14 @@ p.strew(fallen, per_m2=1.1, slope=(0, 40), far=(0, 40), thin=10, clump=.5, patch
 
 /// The shore of its water: what a flood left there, stones of all sizes, and reeds in the wet behind them.
 const SHORE: &str = r##"
-pebbles = [world.rock((s, s * (.62 + i % 3 * .12), s * (.38 + i % 4 * .07)), "pebble" if i % 3 else "boulder", seed=100 + i, fine=20).move(at=(x, y, -s * .14), rot=(0, 0, i * 67)) for i, (x, y, s) in enumerate([(0, 0, .21), (.17, .06, .10), (-.15, .10, .055), (.05, -.16, .075), (-.13, -.08, .04), (.25, -.08, .035), (-.02, .17, .03), (.13, .17, .05), (-.24, .02, .028), (-.07, -.19, .035), (.16, -.17, .025), (-.21, .17, .022), (.3, .1, .022), (.09, .25, .024)])]
-gravel = one("SM_NearGravel", pebbles[0].join(*pebbles[1:]), "NearStone")
-cobble = one("SM_NearCobble", world.rock((.42, .33, .24), "boulder", seed=121), "NearStone")
-cobble2 = one("SM_NearCobble2", world.rock((.85, .6, .42), "boulder", seed=127), "NearStone")
+pebbles = [world.rock((s, s * (.62 + i % 3 * .12), s * (.38 + i % 4 * .07)), "boulder", seed=100 + i, fine=20).move(at=(x, y, -s * .14), rot=(0, 0, i * 67)) for i, (x, y, s) in enumerate([(0, 0, .21), (.17, .06, .10), (-.15, .10, .055), (.05, -.16, .075), (-.13, -.08, .04), (.25, -.08, .035), (-.02, .17, .03), (.13, .17, .05), (-.24, .02, .028), (-.07, -.19, .035), (.16, -.17, .025), (-.21, .17, .022), (.3, .1, .022), (.09, .25, .024)])]
+gravel = one("SM_NearGravel", pebbles[0].join(*pebbles[1:]), "NearPebble")
+cobble = one("SM_NearCobble", world.rock((.42, .33, .24), "boulder", seed=121), "NearPebble")
+cobble2 = one("SM_NearCobble2", world.rock((.85, .6, .42), "boulder", seed=127), "NearPebble")
+drift = one("SM_NearDrift", world.plant("log", height=.12, width=2.2, seed=141), mats={"Bark": "NearDead", "Wood": "NearDead"})
 reed = one("SM_NearReed", world.plant("reed", height=.8, width=.34, n=46, seed=122), mats={"Grass": "NearReed"})
-p.strew(gravel, per_m2=11, slope=(0, 55), far=(0, 40), thin=11, near={"water": 1}, clump=.88, patch=1.7, scale=(.25, 1.5), tint=.35, tilt=1, seed=81)
-p.strew({cobble: 3, cobble2: 1}, per_m2=.8, slope=(0, 55), far=(0, 70), thin=20, near={"water": 1}, clump=.88, patch=2.6, scale=(.25, 1.6), tint=.3, tilt=.6, seed=82)
+p.strew(gravel, per_m2=11, slope=(0, 55), far=(0, 40), thin=11, near={"water": 1}, clump=.62, patch=2.2, scale=(.25, 1.5), tint=.35, tilt=1, seed=81)
+p.strew({cobble: 3, cobble2: 1, drift: .22}, per_m2=.9, slope=(0, 55), far=(0, 70), thin=20, near={"water": 1}, clump=.88, patch=2.6, scale=(.25, 1.6), tint=.3, tilt=.6, seed=82)
 p.strew(reed, per_m2=.9, slope=(0, 45), far=(0, 70), thin=20, near={"water": 1}, clump=.92, patch=4, scale=(.55, 1.15), tint=.3, seed=83)
 "##;
 
@@ -102,12 +103,13 @@ def one(name, what, mat=None):
     a.done(collide="none", lods="auto")
     return a
 blocks = [one("SM_NearBlock%d_NAME" % k, solid.box(s, bev=.035, seg=2).dense(.09).rough(.035, .22, seed=k), "STONE") for k, s in [(1, (.72, .44, .36)), (2, (.46, .40, .30))]]
-crumbs = [one("SM_NearCrumb%d_NAME" % k, world.rock(s, "slab" if k == 1 else "pebble", seed=60 + k), "STONE") for k, s in [(1, (.24, .19, .08)), (2, (.16, .13, .10))]]
+crumbs = [one("SM_NearCrumb%d_NAME" % k, world.rock(s, "slab" if k == 1 else "boulder", seed=60 + k), "STONE" if k == 1 else "NearPebble") for k, s in [(1, (.24, .19, .08)), (2, (.13, .09, .065))]]
 moss = one("SM_NearMoss", world.plant("moss", seed=61))
+bank = one("SM_NearBank_NAME", solid.lathe([(1.0, -.22), (.93, -.05), (.80, .012), (.62, .05), (.42, .085), (.2, .11), (0, .118)], seg=36).dense(.07).rough(.03, .22, seed=8), "LAND")
 p = world.place(g, eye=(0, 0), look=(0, 1))
-p.strew({blocks[0]: 1, blocks[1]: 1.4}, per_m2=.32, slope=(0, 40), clump=.7, patch=3.5, keep=.5, scale=(.6, 1.5), tumble=True, sink=.02, tint=.12, seed=62)
-p.strew({crumbs[0]: 1, crumbs[1]: 2}, per_m2=6, slope=(0, 45), clump=.65, patch=1.8, scale=(.25, 1.2), sink=.02, tilt=1, tint=.2, seed=63)
-p.strew(moss, per_m2=1.6, slope=(0, 45), clump=.6, patch=1.5, scale=(.5, 1.2), tint=.15, tilt=1, seed=64)
+p.strew({blocks[0]: 1, blocks[1]: 1.4}, per_m2=.32, slope=(0, 40), clump=.7, patch=3.5, keep=.5, scale=(.6, 1.5), tumble=True, sink=.11, tint=.12, seed=62)
+p.strew({crumbs[0]: 1, crumbs[1]: 2}, per_m2=6, slope=(0, 45), clump=.65, patch=1.8, scale=(.25, 1.2), sink=.032, tilt=1, tint=.2, seed=63)
+p.strew({moss: 1, bank: 1.6}, per_m2=2.8, slope=(0, 45), clump=.25, patch=1.5, scale=(.45, 1.15), tint=.05, tilt=1, seed=64)
 "##;
 
 /// A street between two rows of houses: a pavement of slabs behind a kerb, a gutter of long stones with a drain now
@@ -115,7 +117,6 @@ p.strew(moss, per_m2=1.6, slope=(0, 45), clump=.6, patch=1.5, scale=(.5, 1.2), t
 const STREET: &str = r##"
 material("NearIron", like="iron", color="#2b2a29", rough=.62)
 material("NearRope", like="hemp")
-material("NearGreyMetal", like="steel", color="#6f7476", rough=.52)
 material("NearBlackPlastic", color="#0e0f10", rough=.34)
 material("NearPaper", color="#b9b3a2", rough=.9)
 material("NearCreamPaper", color="#c9b98f", rough=.7)
@@ -123,6 +124,9 @@ material("NearBrownPaper", color="#8a6238", rough=.9)
 material("NearBlackPaint", color="#191c1b", rough=.72)
 material("NearCreamPaint", color="#d8cfb6", rough=.85)
 material("NearWood", like="wood", color="#5b3d25")
+material("NearRedPaint", color="#7d1712", rough=.42)
+material("NearClay", color="#8a4a30", rough=.8)
+material("NearDirt", color="#241c14", rough=.92)
 g = Asset("SM_NearGround")
 g.add(solid.box((1, 1, 1)), "G")
 luck = [.13, .71, .42, .93, .27, .58, .06, .84, .36, .65, .19, .77, .49, .02, .88, .31]
@@ -143,6 +147,15 @@ def strip(k):
         s = l(k * 11 + i, -.15, .15)
         for j, (x, w) in enumerate([((s - .5) / 2, .5 + s), ((s + .5) / 2, .5 - s)]):
             a.add(solid.box((w - .014, .148, .2), at=(x, -.085 - i * .16, -.1 + l(k * 2 + i + j * 3, .012, .022) + i * .012), bev=.012, seg=2), "NearKerb")
+    # The joint of wall and pavement is no line: silt has washed into it, and what was dropped lies there.
+    y = .18 + WALK
+    silt = solid.box((1.04, .30, .12), at=(0, 0, 0)).dense(.045).rough(.030, .19, seed=k + 20).move(rot=(38, 0, 0)).move(at=(0, y + .045, -.028 + l(k, -.012, .012)))
+    a.add(silt, "NearDirt")
+    a.add(solid.box((1.0, .5, .1), at=(0, y + .24, -.05)), "NearKerb")
+    for i in range(7):
+        s = l(k * 3 + i, .018, .05)
+        a.add(solid.box((s, s * .7, s * .55), bev=s * .16).rough(s * .12, s * .8, seed=i).move(rot=(l(i, 0, 90), l(i + 3, 0, 60), 50 * i)).move(at=(l(k * 7 + i * 5, -.48, .48), y - l(k + i * 3, .02, .15), .078)), "NearKerb")
+    if k % 2: a.add(solid.box((.10, .07, .002)).move(rot=(6, 3, 33 * k)).move(at=(l(k * 9, -.35, .35), y - .13, .088)), "NearPaper")
     if k == 1:
         for i in range(6): a.add(solid.box((.026, .27, .03), at=(-.17 + i * .068, -.165, .028), bev=.004), "NearIron")
         for y in (-.31, -.02): a.add(solid.box((.42, .03, .034), at=(0, y, .028), bev=.004), "NearIron")
@@ -162,21 +175,36 @@ left = [Asset("SM_NearGoods%d_NAME" % k) for k in (1, 2)]
 for k in (0, 1):
     left[k].add(world.goods([1.3, 1.9][k], seed=31 + k))
     left[k].done(collide="none")
+def close(line, most):
+    out = [line[0]]
+    for i in range(1, len(line)):
+        (p, q), (r, s) = line[i - 1], line[i]
+        n = max(1, int(math.sqrt((r - p) * (r - p) + (s - q) * (s - q)) / most + .9))
+        out += [(p + (r - p) * j / n, q + (s - q) * j / n) for j in range(1, n + 1)]
+    return out
 def bin(a, x, y, turn, k):
     r, h = l(k, .23, .27), l(k + 3, .60, .70)
-    a.add(solid.lathe([(0, .02), (r * .86, .02), (r * .88, 0), (r * .90, .05), (r * .94, h * .33), (r * .98, h * .34), (r * .97, h * .37), (r, h * .68), (r * 1.04, h * .69), (r * 1.03, h * .72), (r * 1.04, h), (r * 1.08, h + .008), (r * 1.06, h + .02), (0, h + .015)], seg=40).move(at=(x, y, 0)), "NearGreyMetal")
-    lid = solid.lathe([(0, 0), (r * 1.13, 0), (r * 1.15, -.035), (r * 1.17, -.03), (r * 1.15, .012), (r * .75, .055), (r * .2, .075), (0, .076)], seg=40)
-    grip = solid.tube([(-.07, 0, .06), (-.055, 0, .115), (.055, 0, .115), (.07, 0, .06)], .009, seg=8)
-    for o in (lid, grip): a.add(o.move(at=(x, y, h + .03), rot=(l(k + 5, -7, 7), l(k + 6, -7, 7), turn)), "NearGreyMetal")
-    for s in (-1, 1): a.add(solid.tube([(s * r * 1.02, -.07, h * .82), (s * (r * 1.02 + .045), -.055, h * .80), (s * (r * 1.02 + .045), .055, h * .80), (s * r * 1.02, .07, h * .82)], .008, seg=8).move(at=(x, y, 0), rot=(0, 0, turn)), "NearGreyMetal")
+    ribs = []
+    for i in range(3):
+        z = h * (.26 + .24 * i)
+        ribs += [(r * (.90 + .04 * i), z - .028), (r * (.90 + .04 * i) + .011, z - .014), (r * (.90 + .04 * i) + .011, z + .014), (r * (.905 + .04 * i), z + .028)]
+    # Sheet that has been thrown about: knocked in here and there, and bent at its foot.
+    body = solid.lathe(close([(0, .02), (r * .84, .02), (r * .86, 0), (r * .89, .012), (r * .885, .05)] + ribs + [(r * 1.02, h - .012), (r * 1.06, h - .008), (r * 1.06, h + .008), (r * 1.0, h + .01), (0, h + .008)], .035), seg=56)
+    a.add(body.rough(.016, .21, seed=k).move(at=(x, y, 0), rot=(0, 0, turn)), "NearZinc")
+    lid = solid.lathe(close([(0, 0), (r * 1.11, 0), (r * 1.12, -.04), (r * 1.145, -.038), (r * 1.13, .010), (r * .98, .022), (r * .80, .052), (r * .74, .050), (r * .3, .074), (0, .076)], .04), seg=56).rough(.010, .17, seed=k + 9)
+    grip = solid.tube([(-.075, 0, .058), (-.066, 0, .098), (-.04, 0, .112), (.04, 0, .112), (.066, 0, .098), (.075, 0, .058)], .008, seg=8)
+    for o in (lid, grip): a.add(o.move(at=(x + l(k + 7, -.03, .03), y, h + .034), rot=(l(k + 5, -9, 9), l(k + 6, -9, 9), turn)), "NearZinc")
+    for s in (-1, 1):
+        a.add(solid.tube([(s * r * 1.02, -.07, h * .84), (s * (r * 1.02 + .035), -.066, h * .79), (s * (r * 1.02 + .045), 0, h * .775), (s * (r * 1.02 + .035), .066, h * .79), (s * r * 1.02, .07, h * .84)], .007, seg=8).move(at=(x, y, 0), rot=(0, 0, turn)), "NearIron")
+        for t in (-.07, .07): a.add(solid.box((.012, .036, .05), at=(s * r * 1.012, t, h * .85), bev=.003).move(at=(x, y, 0), rot=(0, 0, turn)), "NearZinc")
 def sack(a, x, y, k):
-    a.add(solid.lathe([(0, 0), (.17, .0), (.235, .07), (.25, .19), (.20, .32), (.10, .41), (.035, .45), (.06, .50), (.075, .54), (0, .52)], seg=28).move(at=(x, y, 0), rot=(l(k, -9, 9), l(k + 2, -9, 9), 70 * k)), "NearBlackPlastic")
+    a.add(world.prop("sack", size=(l(k, .46, .56), l(k + 1, .42, .50), l(k + 2, .56, .70)), seed=40 + k), at=(x, y, 0), rot=(0, 0, 70 * k), mats={"Sack": "NearBlackPlastic", "Rope": "NearBlackPlastic"})
 def flat(a, x, y, w, d, turn, k, mat, z=.012):
     a.add(solid.box((w, d, .003)).move(at=(x, y, z + .001 * k), rot=(l(k, -1.5, 1.5), l(k + 1, -1.5, 1.5), turn)), mat)
 stuff = []
 bins = Asset("SM_NearBins1_NAME")
 bin(bins, -.34, .05, 20, 1); bin(bins, .27, 0, 75, 6)
-sack(bins, .86, .04, 2)
+sack(bins, .84, .06, 2); sack(bins, 1.22, -.10, 5)
 flat(bins, -.1, -.52, .30, .42, 28, 1, "NearPaper"); flat(bins, .7, -.45, .22, .31, -40, 2, "NearPaper")
 stuff.append(bins)
 box = Asset("SM_NearBins2_NAME")
@@ -197,6 +225,32 @@ for k, word in enumerate(["OPEN", "SOUP 4", "TODAY"]):
         b.add(solid.text(word, size=.45 / len(word), t=.002, font="serif").move(at=(0, -.0125, .62), rot=(90, 0, 0)).move(rot=(0, 0, turn)).move(at=(0, .21 * s, 0), rot=(t, 0, 0)), "NearCreamPaint")
         for i in range(4): b.add(solid.box((l(k * 4 + i, .18, .38), .002, .012), at=(0, -.0125, .48 - .075 * i)).move(rot=(0, 0, turn)).move(at=(0, .21 * s, 0), rot=(t, 0, 0)), "NearCreamPaint")
     stuff.append(b)
+tub = Asset("SM_NearTub1_NAME")
+tub.add(world.prop("bucket", size=(.62, .62, .46), seed=51), mats={"Wood": "NearWood", "Iron": "NearIron"})
+tub.add(solid.lathe([(0, .30), (.26, .30), (.27, .36), (.12, .40), (0, .405)], seg=24).dense(.05).rough(.02, .08, seed=3), "NearDirt")
+tub.add(world.plant("fern", height=.62, n=13, seed=52), at=(0, 0, .36), mats={"Leaves": "NearTubFern"})
+tub.add(world.prop("pot", style="jar", size=(.30, .30, .30), seed=53), at=(.52, -.06, 0), mats={"Clay": "NearClay"})
+tub.add(world.plant("flowers", height=.24, width=.46, n=30, seed=54), at=(.52, -.06, .22), mats={"Leaves": "NearHerbs", "Petals": "NearPetals"})
+stuff.append(tub)
+post = Asset("SM_NearPost1_NAME")
+post.add(solid.lathe([(0, 0), (.235, 0), (.235, .13), (.215, .15), (.205, .17), (.205, 1.19), (.225, 1.21), (.25, 1.23), (.25, 1.27), (.23, 1.29), (.19, 1.34), (.10, 1.385), (0, 1.395)], seg=56), "NearRedPaint")
+post.add(solid.box((.20, .03, .012), at=(0, -.212, 1.125), bev=.003), "NearIron")
+post.add(solid.box((.17, .02, .034), at=(0, -.206, 1.10), bev=.003), "NearBlackPaint")
+post.add(solid.box((.26, .016, .50), at=(0, -.200, .70), bev=.006), "NearRedPaint")
+post.add(solid.box((.12, .010, .17), at=(0, -.210, .82), bev=.002), "NearCreamPaint")
+for i in range(5): post.add(solid.box((l(i, .06, .095), .003, .009), at=(0, -.2165, .875 - i * .026)), "NearBlackPaint")
+for z in (.52, .88): post.add(solid.box((.02, .03, .07), at=(.135, -.196, z), bev=.004), "NearIron")
+post.add(solid.lathe([(0, 0), (.014, 0), (.014, .012), (0, .012)], seg=16).move(at=(-.09, -.207, .70), rot=(90, 0, 0)), "NearIron")
+stuff.append(post)
+seat = Asset("SM_NearSeat1_NAME")
+for i in range(4): seat.add(solid.box((1.5, .085, .028), at=(0, -.12 + i * .105 - .12, .45 - .008 * i), bev=.006, seg=2), "NearWood")
+for i in range(3): seat.add(solid.box((1.5, .024, .085), at=(0, .145 + .028 * i, .56 + i * .115), bev=.006, seg=2).move(), "NearWood")
+for x in (-.62, .62):
+    seat.add(solid.tube([(x, -.30, 0), (x, -.27, .22), (x, -.29, .40), (x, -.20, .425), (x, .06, .415), (x, .13, .46), (x, .215, .84)], .015, seg=8), "NearIron")
+    seat.add(solid.tube([(x, .24, 0), (x, .16, .16), (x, .06, .30), (x, .06, .415)], .015, seg=8), "NearIron")
+    seat.add(solid.tube([(x, -.27, .42), (x, -.31, .58), (x, -.24, .655), (x, .02, .65), (x, .165, .60)], .012, seg=8), "NearIron")
+flat(seat, .3, -.22, .30, .21, 12, 1, "NearPaper", z=.468)
+stuff.append(seat)
 for a in stuff: a.done(collide="none", lods="auto")
 p = world.place(g, eye=(0, 0), look=(0, 1))
 line = [(0, 0), (0, 10)]
@@ -212,8 +266,74 @@ pub const NAME: &str = "SM_Near";
 /// Trees that throw broad leaves.
 const BROAD: [&str; 5] = ["oak", "birch", "poplar", "willow", "giant"];
 
+/// Where a long street turns: metres before it does, and how long it must be.
+const BEND: [f64; 3] = [26., 60., 22.];
+
+/// A street whose far end is seen from its near one is a corridor. A long one goes straight first, and then turns; whatever else lies along it goes with it.
+fn bends(r: &mut Recipe) {
+    let Some(p) = &r.place else { return };
+    let house = |n: &String| r.assets.iter().any(|a| a.name == *n && a.parts.iter().any(|p| matches!(world::grown(&p.shape), Some(world::Grown { what: Kind::House(_), .. }))));
+    let eye = p.eye.as_ref().map_or([0.; 2], |e| e.at);
+    let Some((line, by, wide)) = p.items.iter().find_map(|i| match i {
+        Item::Row(w) if w.wide >= 4. && w.line.len() == 2 && w.things.iter().any(house) && w.long() >= BEND[1] => Some((w.line.clone(), w.bend.unwrap_or(BEND[2]), w.wide)), _ => None }) else { return };
+    if by == 0. { return }
+    let far = |q: [f64; 2]| (q[0] - eye[0]).hypot(q[1] - eye[1]);
+    let (a, b) = if far(line[0]) <= far(line[1]) { (line[0], line[1]) } else { (line[1], line[0]) };
+    let long = (b[0] - a[0]).hypot(b[1] - a[1]);
+    let way = [(b[0] - a[0]) / long, (b[1] - a[1]) / long];
+    let round = (long - BEND[0]) / by.to_radians();
+    // Along it and to its left, before and after.
+    let goes = |q: [f64; 2]| -> ([f64; 2], f64) {
+        let d = [q[0] - a[0], q[1] - a[1]];
+        let (s, l) = (d[0] * way[0] + d[1] * way[1], d[1] * way[0] - d[0] * way[1]);
+        if s <= BEND[0] { return (q, 0.) }
+        let e = ((s - BEND[0]) / round).clamp(-1.4, 1.4);
+        let (sn, cs) = e.sin_cos();
+        let (s, l) = (BEND[0] + (round - l) * sn, round - (round - l) * cs);
+        ([a[0] + way[0] * s - way[1] * l, a[1] + way[1] * s + way[0] * l], e.to_degrees())
+    };
+    let near = |q: [f64; 2]| { let d = [q[0] - a[0], q[1] - a[1]]; (d[1] * way[0] - d[0] * way[1]).abs() < wide * 0.5 && d[0] * way[0] + d[1] * way[1] < long + 1. };
+    let Some(p) = &mut r.place else { return };
+    for i in &mut p.items {
+        match i {
+            Item::Row(w) if w.line.len() == 2 && w.line.iter().all(|q| near(*q)) => {
+                let (p, q) = (w.line[0], w.line[1]);
+                let n = ((q[0] - p[0]).hypot(q[1] - p[1]) / 3.).ceil().max(1.) as usize;
+                w.line = (0..=n).map(|k| { let t = k as f64 / n as f64; goes([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]).0 }).collect();
+            }
+            Item::Put(q) if near(q.at) => { let (at, turn) = goes(q.at); q.at = at; q.rot[2] += turn }
+            _ => {}
+        }
+    }
+}
+
+/// What a bent street leads to: a gate of the old town across it, its clock tower lit, and light behind its arch.
+const GATE: &str = r##"
+material("NearClock", glow="#ffdf9e", power=6)
+g = Asset("SM_NearTownGate_NAME")
+g.add(world.wall("ashlar", length=LONG, height=7.2, thick=2.6, door=(LONG / 2, 3.8, 5.4), arch=True, age=.28, seed=3), at=(-LONG / 2, 0, 0))
+g.add(world.wall("ashlar", length=5.6, height=5.2, thick=.7, age=.25, seed=4), at=(-2.8, -1.3, 7.1))
+for k in (-1, 1): g.add(world.wall("ashlar", length=4.8, height=5.2, thick=.7, age=.25, seed=6 + k), at=(2.45 * k, -.95 if k > 0 else 3.85, 7.1), rot=(0, 0, 90 * k))
+g.add(world.roof("slate", length=4.4, span=6.3, height=4.3, seed=5).move(rot=(0, 0, 90)), at=(0, -1.55, 12.2))
+g.add(world.wall("ashlar", length=5.2, height=.3, thick=.5, gable=3.75, seed=8), at=(-2.6, -1.3, 12.2))
+g.add(world.wall("plaster", length=5.2, height=.3, thick=.4, gable=3.75, seed=9), at=(-2.6, 3.0, 12.2))
+for z, o in ((7.05, .22), (12.0, .20)): g.add(solid.box((5.6 + 2 * o, 5.7 + 2 * o, .28), at=(0, 1.15, z), bev=.05), "Stone")
+for k in (-1, 1):
+    g.add(solid.box((LONG / 2 - 2.9, 3.0, .22), at=(k * (LONG / 4 + 1.45), 0, 7.24), bev=.04), "Stone")
+    for i in range(int((LONG / 2 - 2.9) / 1.25)): g.add(solid.box((.72, .5, .85), at=(k * (3.4 + 1.25 * i), -1.2, 7.7), bev=.05, seg=2), "Stone")
+g.add(solid.lathe([(0, 0), (1.05, 0), (1.05, .05), (0, .05)], seg=48).move(at=(0, -1.70, 10.4), rot=(90, 0, 0)), "NearClock")
+g.add(solid.lathe([(1.02, 0), (1.22, 0), (1.22, .12), (1.02, .12)], seg=48).move(at=(0, -1.66, 10.4), rot=(90, 0, 0)), "Iron")
+for a, l in ((62, .55), (-30, .82)): g.add(solid.box((.07, .03, l), at=(0, 0, l / 2 - .1)).move(rot=(0, a, 0)).move(at=(0, -1.79, 10.4)), "Iron")
+for k in range(12): g.add(solid.box((.05, .03, .16), at=(0, 0, .88)).move(rot=(0, 30 * k, 0)).move(at=(0, -1.78, 10.4)), "Iron")
+for k in (-1, 1): g.add(world.prop("lamp", seed=9), at=(k * 2.9, -2.2, 0))
+g.add(solid.ball(.10), "NearClock", at=(0, .2, 4.6))
+g.done(collide="box", lods="auto")
+p = world.place(g, eye=(0, 0), look=(0, 1))
+"##;
+
 /// The streets of a place are streets: whatever row of houses faces another over a width.
 fn street(r: &mut Recipe) {
+    bends(r);
     let Some(p) = &r.place else { return };
     let house = |n: &String| r.assets.iter().any(|a| a.name == *n && a.parts.iter().any(|p| matches!(world::grown(&p.shape), Some(world::Grown { what: Kind::House(_), .. }))));
     let rows: Vec<Row> = p.items.iter().filter_map(|i| match i { Item::Row(w) if w.wide >= 4. && w.things.iter().any(house) => Some(w.clone()), _ => None }).take(4).collect();
@@ -233,7 +353,15 @@ fn street(r: &mut Recipe) {
             // Every line begins where the row does, or so much farther on.
             let on = l.line[0][1];
             l.line = row.line.clone();
-            if on > 0. { let (a, b) = (l.line[0], l.line[1]); let d = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-9); let t = (on / d).min(0.5); l.line[0] = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t] }
+            let mut on = on;
+            while on > 0. {
+                let (a, b) = (l.line[0], l.line[1]);
+                let d = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-9);
+                if on >= d && l.line.len() > 2 { l.line.remove(0); on -= d; continue }
+                let t = (on / d).min(0.5);
+                l.line[0] = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+                on = 0.;
+            }
             l.span = row.span.clone();
             // Ropes hang between two walls, and what stands by one is on the side that has it.
             if i == 1 && !(row.sides[0] && row.sides[1]) { continue }
@@ -248,20 +376,30 @@ fn street(r: &mut Recipe) {
         let (end, before) = if far(row.line[n - 1]) >= far(row.line[0]) { (row.line[n - 1], row.line[n - 2]) } else { (row.line[0], row.line[1]) };
         let l = (end[0] - before[0]).hypot(end[1] - before[1]).max(1e-9);
         let way = [(end[0] - before[0]) / l, (end[1] - before[1]) / l];
-        let (on, side) = (row.wide * 0.9, row.wide / 2. + 9.);
+        // A long one that bends has its gate there, and houses behind that.
+        let gate = n > 2 && row.long() >= BEND[1];
+        let (on, side) = (row.wide * 0.9 + if gate { 13. } else { 0. }, row.wide / 2. + 9.);
         let mid = [end[0] + way[0] * on, end[1] + way[1] * on];
         if puts.iter().any(|q| (q[0] - mid[0]).hypot(q[1] - mid[1]) < 22.) { continue }
+        if gate {
+            let text = GATE.replace("NAME", &format!("{}", k + 1)).replace("LONG", &num(row.wide + 5.));
+            let own = crate::eval("near", &text).expect("these words are a recipe");
+            made.extend(own.assets);
+            let at = [end[0] + way[0] * 1.5, end[1] + way[1] * 1.5];
+            items.push(Item::Put(super::Put { mesh: format!("SM_NearTownGate_{}", k + 1), at, high: super::High::On { sink: 0.05, on: Vec::new() }, rot: [0., 0., way[1].atan2(way[0]).to_degrees() - 90.], lean: 0., kind: "Static".into(), props: Default::default(), span: row.span.clone() }));
+        }
         let line = vec![[mid[0] - way[1] * side, mid[1] + way[0] * side], [mid[0] + way[1] * side, mid[1] - way[0] * side]];
         items.push(Item::Row(Row { line, every: None, gap: 0., wide: 0.1, sides: [true, false], seed: row.seed + 17, ..row.clone() }));
     }
     for mut a in made {
         if a.name == "SM_NearGround" || r.assets.iter().any(|b| b.name == a.name) { continue }
-        if !items.iter().any(|i| matches!(i, Item::Row(w) if w.things.contains(&a.name))) { continue }
+        if !items.iter().any(|i| matches!(i, Item::Row(w) if w.things.contains(&a.name)) || matches!(i, Item::Put(q) if q.mesh == a.name)) { continue }
         a.parts.iter_mut().for_each(|p| p.span = a.span.clone());
         r.assets.push(a);
     }
     if items.is_empty() { return }
     if !r.covers.iter().any(|c| c.name == "NearKerb") { crate::star_cover::plain(r, "NearKerb", "paving stone", rows[0].span.clone()) }
+    if r.assets.iter().any(|a| a.name.starts_with("SM_NearBins")) && !r.covers.iter().any(|c| c.name == "NearZinc") { crate::star_cover::plain(r, "NearZinc", "old zinc", rows[0].span.clone()) }
     if let Some(p) = &mut r.place { p.items.extend(items) }
 }
 
@@ -344,6 +482,83 @@ fn footings(r: &mut Recipe) {
     }
 }
 
+/// A valley ends where its land does, and an eye sees the edge of a table there: ridges close it, one behind another and lower than the sun, and
+/// where its floor leads to stands a mountain to go to.
+fn closes(r: &mut Recipe) {
+    let Some(p) = &r.place else { return };
+    let (Some(sky), Some(eye)) = (&p.sky, &p.eye) else { return };
+    let Some((mat, l)) = r.assets.iter().find(|a| a.name == p.land).and_then(|a| a.parts.iter().find_map(|p| match &world::grown(&p.shape)?.what { Kind::Land(l) if l.kind == "valley" && l.size >= 300. => Some((p.mat.clone(), l.clone())), _ => None })) else { return };
+    if !r.covers.iter().any(|c| c.name == mat) || r.assets.iter().any(|a| a.name == "SM_NearHorizon") { return }
+    let ahead = eye.ahead();
+    let sun = sky["sun"].as_array().and_then(|s| Some((s.first()?.as_f64()?, s.get(1)?.as_f64()?)));
+    let turn = |a: f64| (a + 180.).rem_euclid(360.) - 180.;
+    // Along x its floor leads out, to the end that is looked at; the mountain stands a little aside of that, away from the sun.
+    let on = if ahead.to_radians().sin() >= 0. { 1. } else { -1. };
+    let aside = if sun.is_some_and(|(a, _)| turn(a) * on > 0.) { 1. } else { -1. };
+    let peak = [on * l.size * 0.80, aside * l.size * 0.13];
+    let wide = l.size * 3.2;
+    const N: usize = 65;
+    let rows: Vec<String> = (0..N).map(|j| {
+        let row: Vec<String> = (0..N).map(|i| {
+            let [x, y] = [i, j].map(|k| (k as f64 / (N - 1) as f64 - 0.5) * wide);
+            let d = x.abs().max(y.abs()) / (l.size / 2.);
+            let rise = |a: f64, b: f64| { let t = ((d - a) / (b - a)).clamp(0., 1.); t * t * (3. - 2. * t) };
+            let ridge = 0.30 * rise(1.08, 1.9) * (0.75 + 0.25 * (x * 0.0021 + y * 0.0037).sin());
+            let top = (-((x - peak[0]).powi(2) + (y - peak[1]).powi(2)) / (2. * (l.size * 0.17).powi(2))).exp() * rise(1.02, 1.25);
+            // Where the sun stands low its light comes in.
+            let to = (x - eye.at[0]).atan2(y - eye.at[1]).to_degrees();
+            let low = sun.filter(|s| s.1 < 25.).map_or(1., |(a, _)| { let o = turn(to - ahead - a).abs(); 0.10 + 0.90 * ((o - 9.) / 16.).clamp(0., 1.) });
+            format!("{:.4}", (ridge.max(top) * low).clamp(0., 1.))
+        }).collect();
+        format!("[{}]", row.join(","))
+    }).collect();
+    let text = format!("a = Asset(\"SM_NearHorizon\")\na.add(world.terrain({wide}, {}, \"mountains\", seed={}, res=513, tris=90000, plan=[{}]), \"{mat}\")\na.done(collide=\"none\")\n", l.high.clamp(l.size * 0.12, l.size * 0.40) * 1.25, l.seed + 53, rows.join(","));
+    let (land, span) = (p.land.clone(), p.span.clone());
+    let Ok(own) = crate::eval("near", &text) else { return };
+    for mut a in own.assets { a.span = span.clone(); a.parts.iter_mut().for_each(|p| p.span = span.clone()); r.assets.push(a) }
+    if let Some(p) = &mut r.place { p.items.push(Item::Put(super::Put { mesh: "SM_NearHorizon".into(), at: [0.; 2], high: super::High::Under(land), rot: [0.; 3], lean: 0., kind: String::new(), props: Default::default(), span })) }
+}
+
+/// What stands behind a broken gate: one more, smaller and farther gone, with its columns. A door into nothing asks nobody in.
+const BEYOND: &str = r##"
+a = Asset("SM_NearBeyond_NAME")
+a.add(world.ruin(world.kit([world.wall("ashlar", length=5.4, height=5.2, thick=1.1, door=(2.7, 2.3, 4.0), arch=True, age=.7, seed=13).move(at=(-2.7, 0, 0))]
+    + [world.column("doric", height=h, width=.75).move(at=(x, y, 0)) for x, y, h in ((-4.6, -2.2, 4.4), (4.4, -2.6, 4.4), (-4.9, -5.6, 4.4), (4.8, -5.8, 4.4))]), gone=.22, seed=6, sunk=.25))
+a.done(collide="mesh", lods="auto")
+"##;
+
+fn beyond(r: &mut Recipe) {
+    let Some(p) = &r.place else { return };
+    let (Some(_), Some(eye)) = (&p.sky, &p.eye) else { return };
+    let puts: Vec<[f64; 2]> = p.items.iter().filter_map(|i| match i { Item::Put(q) => Some(q.at), _ => None }).collect();
+    let Some((i, at, name, span)) = p.items.iter().enumerate().find_map(|(i, it)| {
+        let Item::Put(q) = it else { return None };
+        let a = r.assets.iter().find(|a| a.name == q.mesh)?;
+        let part = a.parts.iter().find(|p| matches!(world::grown(&p.shape), Some(world::Grown { what: Kind::Ruin(_), .. })))?;
+        // A wall with a way through it.
+        serde_json::to_string(&part.shape).ok().filter(|t| t.contains("\"open\":[[") || t.contains("\"arch\""))?;
+        Some((i, q.at, a.name.clone(), q.span.clone()))
+    }) else { return };
+    let d = [at[0] - eye.at[0], at[1] - eye.at[1]];
+    let far = d[0].hypot(d[1]);
+    if !(4. ..=60.).contains(&far) { return }
+    let to = [at[0] + d[0] / far * 21., at[1] + d[1] / far * 21.];
+    if puts.iter().any(|q| (q[0] - to[0]).hypot(q[1] - to[1]) < 9.) { return }
+    let size = r.assets.iter().find(|a| a.name == p.land).and_then(|a| a.parts.iter().find_map(|p| match &world::grown(&p.shape)?.what { Kind::Land(l) => Some(l.size), _ => None }));
+    if size.is_none_or(|s| to.iter().any(|q| q.abs() > s * 0.45)) { return }
+    let Ok(own) = crate::eval("near", &BEYOND.replace("NAME", name.trim_start_matches("SM_"))) else { return };
+    let mesh = own.assets[0].name.clone();
+    for mut a in own.assets { a.span = span.clone(); a.parts.iter_mut().for_each(|p| p.span = span.clone()); r.assets.push(a) }
+    let trees: Vec<String> = r.assets.iter().filter(|a| a.parts.iter().any(|p| matches!(world::grown(&p.shape), Some(world::Grown { what: Kind::Tree(t), .. }) if t.high > 4.))).map(|a| a.name.clone()).collect();
+    let Some(p) = &mut r.place else { return };
+    p.items.insert(i + 1, Item::Put(super::Put { mesh: mesh.clone(), at: to, high: super::High::On { sink: 0.15, on: Vec::new() }, rot: [0., 0., d[1].atan2(d[0]).to_degrees() - 90. + 9.], lean: 0., kind: String::new(), props: Default::default(), span }));
+    // The wood stands open round it.
+    for s in p.items.iter_mut().skip(i + 2).filter_map(|i| match i { Item::Strew(s) if s.things.iter().any(|t| trees.contains(&t.0)) => Some(s), _ => None }) {
+        s.off.push((mesh.clone(), 3.5));
+        s.sight.push(mesh.clone());
+    }
+}
+
 pub fn grow(r: &mut Recipe) {
     let Some(p) = &r.place else { return };
     let (much, span) = (p.wild, p.span.clone());
@@ -351,6 +566,8 @@ pub fn grow(r: &mut Recipe) {
     street(r);
     footings(r);
     round_about(r);
+    closes(r);
+    beyond(r);
     let Some(p) = &r.place else { return };
     let Some(land) = r.assets.iter().find(|a| a.name == p.land) else { return };
     let Some(marks) = land.parts.iter().find_map(|p| match world::grown(&p.shape)?.what { Kind::Land(ref l) => Some(l.marks.clone()), _ => None }) else { return };
@@ -363,7 +580,7 @@ pub fn grow(r: &mut Recipe) {
         .filter(|(n, _)| super::asks(p).any(|a| a == n)).collect();
     // What is built of stone and broken, or carved, and stands on this land; its stone is its first part's.
     let ruins: Vec<(String, String)> = r.assets.iter().filter(|a| p.items.iter().any(|i| matches!(i, Item::Put(q) if q.mesh == a.name)))
-        .filter_map(|a| a.parts.iter().find(|p| matches!(world::grown(&p.shape), Some(world::Grown { what: Kind::Ruin(_), .. }))).map(|p| (a.name.clone(), p.mat.clone()))).take(4).collect();
+        .filter_map(|a| a.parts.iter().find(|p| matches!(world::grown(&p.shape), Some(world::Grown { what: Kind::Ruin(_), .. }))).map(|p| (a.name.clone(), p.mat.clone()))).filter(|r| !r.0.starts_with(NAME)).take(4).collect();
     let words = |text: &str| -> (Vec<crate::recipe::AssetRecipe>, Vec<Strew>) {
         let mut own = crate::eval("near", text).expect("these words are a recipe");
         let items = own.place.take().map(|p| p.items).unwrap_or_default();
@@ -408,7 +625,7 @@ pub fn grow(r: &mut Recipe) {
         said.extend(s);
     }
     for (name, stone) in &ruins {
-        let (a, mut s) = words(&FOOT.replace("NAME", name.trim_start_matches("SM_")).replace("STONE", stone));
+        let (a, mut s) = words(&FOOT.replace("NAME", name.trim_start_matches("SM_")).replace("STONE", stone).replace("\"LAND\"", &format!("{of:?}")));
         // The crumbs reach farther than the blocks, and the moss lies in the corner itself.
         for (s, reach) in s.iter_mut().zip([2.6, 3.4, 0.7]) { s.near = vec![(name.clone(), reach)] }
         made.extend(a);
@@ -451,7 +668,7 @@ pub fn grow(r: &mut Recipe) {
         a.parts.iter_mut().for_each(|p| p.span = span.clone());
         r.assets.push(a);
     }
-    for (name, like) in [("NearStone", "river rock"), ("NearTwig", "bark"), ("NearDead", "dark bark")] {
+    for (name, like) in [("NearStone", "river rock"), ("NearPebble", "field stone"), ("NearTwig", "bark"), ("NearDead", "dark bark")] {
         // Only what lies there is made of something: by a brook there is no dead wood.
         let quoted = format!("{name:?}");
         let there = r.assets.iter().any(|a| a.name.starts_with("SM_Near") && serde_json::to_string(a).is_ok_and(|t| t.contains(&quoted)));

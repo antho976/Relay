@@ -266,13 +266,13 @@ WATER = """struct FTop
         float2 A = float2(U.x * K + Clock * 0.013, U.y * K * Long + Clock * 0.021), B = float2(U.y * K * 2.3 * Long + 0.37 - Clock * 0.034, U.x * K * 2.3 + 0.61 + Clock * 0.019);
         float2 GA = Texture2DSampleGrad(N, S, float2(A.x, -A.y), DX * K, DY * K).rg, GB = Texture2DSampleGrad(N, S, float2(B.x, -B.y), DX.yx * K * 2.3, DY.yx * K * 2.3).rg;
         GA = float2(GA.x * 2.0 - 1.004, 0.996 - GA.y * 2.0); GB = float2(GB.x * 2.0 - 1.004, 0.996 - GB.y * 2.0);
-        return float3(GA.x + 0.6 * GB.y, GA.y + 0.6 * GB.x, 0);
+        return float3(GA.x + 0.35 * GB.y, GA.y + 0.35 * GB.x, 0);
     }
     float Read(Texture2D T, SamplerState S, float2 At, float2 DX, float2 DY) { return Texture2DSampleGrad(T, S, float2(At.x, -At.y), DX, DY).r; }
 };
 FTop R;
 SamplerState S = WhiteSampler;
-float Fast = Marks2.x, Long = 1.0 / (1.0 + 1.6 * Fast), W = 1.0 / WhiteMetres, Much = min(Marks1.x * Foam, 1.0), Drop = R.Step(0.55, 0.95, Fast);
+float Fast = Marks2.x, Long = 1.0 / (1.6 + 2.4 * Fast), W = 1.0 / WhiteMetres, Drop = R.Step(0.55, 0.95, Fast);
 float2 Phase = frac(Time / 2.6 + float2(0, 0.5));
 float3 Lean = 0, Color = 0; float All = 0;
 for (int I = 0; I < 2; I++)
@@ -280,8 +280,11 @@ for (int I = 0; I < 2; I++)
     float Now = I == 0 ? Phase.x : Phase.y, Part = 1.0 - abs(2.0 * Now - 1.0);
     float2 U = float2(UV.x, 1.0 - UV.y - Fast * Speed * (Now - 0.5) * 2.6) + I * float2(0.37, 1.31);
     Lean += Part * R.Lean(Ripples, S, U, UVX, UVY, 1.0 / RippleMetres, Long, Time);
+    // Lines of it go with the current, far drawn out: they say which way it runs.
+    float Lines = R.Step(0.52, 0.80, R.Read(White, S, float2(U.x * W * 0.9 + 0.31, U.y * W * 0.07 + 0.17), UVX * W * 0.9, UVY * W * 0.9)) * R.Step(0.06, 0.30, Fast);
+    float Much = min((Marks1.x + 0.30 * Lines) * Foam, 1.0);
     float Net = R.Read(White, S, float2(U.x, U.y * Long) * W, UVX * W, UVY * W) * 0.65 + R.Read(White, S, float2(U.x * 0.31 * W + 0.2, U.y * 0.31 * W * Long + 0.7), UVX * W * 0.31, UVY * W * 0.31) * 0.35;
-    float Lies = R.Step(0.0, 0.34, Net * 0.9 + Much * 1.25 - 0.92) * R.Step(0.02, 0.2, Much);
+    float Lies = R.Step(0.0, 0.50, Net * 0.95 + Much * 0.98 - 0.90) * R.Step(0.02, 0.2, Much);
     float3 Own = float3(0.84, 0.88, 0.90);
     BRANCH if (Drop > 0)
     {
@@ -292,7 +295,7 @@ for (int I = 0; I < 2; I++)
     }
     All += Part * Lies; Color += Part * Own;
 }
-Lean *= Ripple * (0.32 + 1.5 * Fast);
+Lean *= Ripple * (0.10 + 1.05 * Fast);
 Foamy = saturate(All);
 Way = normalize(float3(Lean.x, -Lean.y, 1));
 return Color;"""
@@ -302,12 +305,18 @@ float K = 1.0 / WhiteMetres;
 float2 U = float2(UV.x, -(1.0 - UV.y - Time * Speed)) * K, DX = UVX * K, DY = UVY * K;
 float2 G = Texture2DSampleGrad(WhiteN, S, U, DX, DY).rg;
 float4 C = Texture2DSampleGrad(White, S, U, DX, DY);
-float T = saturate((C.a * 1.75 + Marks1.x * 0.80 * min(Foam, 1.5) - 1.50) / 0.55);
+// No two breadths of it are alike.
+float Some = Texture2DSampleGrad(White, S, float2(UV.x * K * 0.23 + 0.41, -((1.0 - UV.y - Time * Speed) * K * 0.11 + 0.67)), DX * 0.23, DY * 0.23).a;
+float T = saturate((C.a * 1.75 + Marks1.x * 0.80 * min(Foam, 1.5) - 1.94 + 0.62 * Some) / 0.55);
 // Where it lies on a step and does not fall it is a thin film with some white in it.
 float Lies = saturate((abs(Parameters.TangentToWorld[2].z) - 0.55) / 0.35);
-There = T * T * (3.0 - 2.0 * T) * (1.0 - 0.86 * Lies * Lies);
+There = T * T * (3.0 - 2.0 * T) * (1.0 - 0.80 * Lies * Lies);
+// Under it the step is wet: dark, and smooth.
+float Film = 0.55 * Lies * saturate((Some + Marks1.x * 0.5 - 0.35) / 0.35);
+float All = There + Film * (1.0 - There), White1 = There / max(All, 0.001);
+There = All; Rough = lerp(0.12, 0.5, White1);
 Way = normalize(float3((G.x * 2.0 - 1.004) * Ripple, (G.y * 2.0 - 0.996) * Ripple, 1));
-return C.rgb;"""
+return C.rgb * lerp(0.05, 1.0, White1);"""
 
 # The picture of all that is round about, its middle column +Y of the recipe, and the sun's own disc: that not in
 # what the sky light and mirrors take in, since the sun shines by itself.
@@ -508,18 +517,18 @@ def grow_falls(g):
     M, P = unreal.MaterialShadingModel, unreal.MaterialProperty
     pins = moving(g)
     pins["WhiteN"] = g.picture("WhiteN", "normal")
-    node = g.hlsl(FALLS, 3, "Threads of falling water", (("There", 1), ("Way", 3)), **dict((name, (e, "")) for name, e in pins.items()))
+    node = g.hlsl(FALLS, 3, "Threads of falling water", (("There", 1), ("Way", 3), ("Rough", 1)), **dict((name, (e, "")) for name, e in pins.items()))
     g.m.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
     g.m.set_editor_property("translucency_lighting_mode", unreal.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING)
     g.m.set_editor_property("translucency_pass", unreal.MaterialTranslucencyPass.MTP_BEFORE_DOF)
     g.m.set_editor_property("two_sided", True)
     g.m.set_editor_property("shading_model", M.MSM_TWO_SIDED_FOLIAGE)
     # Light goes through it as well as back from it.
-    for much, onto in ((0.62, P.MP_BASE_COLOR), (0.5, P.MP_SUBSURFACE_COLOR)):
+    for much, onto in ((0.50, P.MP_BASE_COLOR), (0.34, P.MP_SUBSURFACE_COLOR)):
         g.onto(g.times(node, "", g.new(unreal.MaterialExpressionConstant, -100, g.down(), r=much)), "", onto)
     g.onto(node, "There", P.MP_OPACITY)
     g.onto(node, "Way", P.MP_NORMAL)
-    g.onto(g.new(unreal.MaterialExpressionConstant, 100, g.down(), r=0.5), "", P.MP_ROUGHNESS)
+    g.onto(node, "Rough", P.MP_ROUGHNESS)
 
 
 def grow_sky(g):

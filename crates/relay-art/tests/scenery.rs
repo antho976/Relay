@@ -796,3 +796,14 @@ p.put(steps, at=(-1.7, -2.6))
     assert!(r.assets.iter().any(|a| a.name == "SM_NearRun"), "water comes down the steps");
     assert!(r.waters.iter().any(|w| w.name == "Water"), "{:?}", r.waters.iter().map(|w| &w.name).collect::<Vec<_>>());
 }
+
+/// Slabs that stand off a slope are told before anybody looks, and not when they lie on it.
+#[test]
+fn a_slab_that_hovers_is_told() {
+    let told = |more: &str| {
+        let e = Engine::default();
+        let (r, _, _) = e.build("p.star", &format!("tex.cover('Land', 'valley')\nl = Asset('SM_L')\nl.add(world.terrain(120, 26, 'hills', seed = 2, tris = 40000), 'Land')\nl.done()\ns = Asset('SM_Slab')\ns.add(solid.box((1.2, 1.2, .08)), 'Clay')\ns.done()\np = world.place(l, eye = (0, -10), look = (0, 20), wild = 0)\np.strew(s, per_m2 = .2, far = (0, 28), slope = (22, 60), seed = 3, {more})\n"), &[]).unwrap_or_else(|e| panic!("{e}"));
+        e.level(None, &r).unwrap().said.iter().any(|n| n["note"].as_str().is_some_and(|n| n.contains("SM_Slab") && n.contains("hang")))
+    };
+    assert!(told("tilt = 0") && !told("tilt = 1"));
+}

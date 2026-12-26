@@ -712,6 +712,19 @@ pub fn worlds(builder: &mut GlobalsBuilder) {
         Ok(KitValue { parts: all.into_iter().map(|(n, mut s)| { let one = if s.len() == 1 { s.remove(0) } else { let at = (0..s.len() as u32).map(|i| (i, Xf::IDENTITY)).collect(); made(Op::Copies { of: s, at }) }; (n, one) }).collect(), plumb: None })
     }
 
+    /// A sign over a street, its middle the origin: the word in glass tubes on clips, on both faces of a box of sheet metal, the bar it hangs from over it.
+    /// Give its light a colour: mats={"Neon": "Red"} and material("Red", glow="#ff2a3c", power=16).
+    fn sign<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>) -> anyhow::Result<KitValue> {
+        let b = bind("world.sign", &["word", "width", "height", "depth", "seed"], 1, &args.items, &kwargs)?;
+        let word = b.string("word", "BAR")?.to_uppercase();
+        if word.chars().count() > 16 || !crate::world::sign::writes(&word) { anyhow::bail!("{} is 1 to 16 letters A to Z, numbers, - . or !, not {word:?}", b.what("word")) }
+        let high = within(b.f64("height", 0.62)?, 0.2, 4., &b, "height", "metres,")?;
+        let wide = within(b.f64("width", high * (0.42 * word.chars().count() as f64 + 0.55))?, 0.2, 16., &b, "width", "metres,")?;
+        let s = prop::Prop { what: "sign".into(), kind: word, size: [wide, within(b.f64("depth", 0.12)?, 0.04, 1., &b, "depth", "metres,")?, high], seed: seed(&b)? as u64, age: 0.2 };
+        let names = prop::mats(&s.what);
+        Ok(kit(Kind::Prop(s), names))
+    }
+
     /// A roof with two sides from x = 0, its ridge along x over y = 0, `span` from wall to wall, its eaves past them: slate, shingle or clay.
     fn roof<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>) -> anyhow::Result<KitValue> {
         let b = bind("world.roof", &["kind", "length", "span", "height", "age", "seed"], 0, &args.items, &kwargs)?;

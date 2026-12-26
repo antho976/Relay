@@ -4,6 +4,7 @@
 
 pub mod near;
 pub mod out;
+mod sound;
 
 use crate::engine::Built;
 use crate::recipe::{Placed, Recipe, RecipeError, Span};
@@ -32,6 +33,7 @@ p.put(slab, x=.8, far=14)          where it is in the picture: x 0 left to 1 rig
   into=tower: in the room cut into it by world.rock(200, "tower", hollow=door), looking out ((tower, 1): its second)      p.put(water): a land's own water lies where the land does
 p.row([a, b, c], [(0, 0), (4, 40), (0, 80)], wide=7)   side by side along a line, fronts to it from both sides, `wide` apart: a street
   rows of world.house() have a kerb, gutters, a pavement, ropes, goods by the walls and houses across the far end by themselves (wild=0: none)
+  one of 60 metres or more bends on its way and has a gate at its end to walk to: bend=22 degrees to the left, -22, or 0 for a straight one
   gap= between two, or every= metres from one to the next   side="left"|"right"|"both"   wide=0: on the line itself: a fence, a wall, lamps
 p.rain(.8)                         it has rained: all covers wet (.4), water in joints and hollows (.7), puddles that mirror (1); drops in the air: art_spec("effects") rain
 p.mist((x, y), r=12, much=.6)      mist that hangs there; falls have their own spray
@@ -184,6 +186,9 @@ pub struct Row {
     pub sink: f64,
     pub seed: u32,
     pub kind: String,
+    /// By how many degrees a long street turns to its left on its way; by itself a little.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bend: Option<f64>,
     #[serde(skip)]
     pub span: Span,
 }
@@ -208,12 +213,26 @@ impl Row {
         last
     }
 
+    /// The line its fronts stand on, half its width to one side.
+    fn beside(&self, sign: f64) -> Vec<[f64; 2]> {
+        let n = self.line.len();
+        (0..n).map(|i| {
+            let (a, b) = (self.line[i.saturating_sub(1)], self.line[(i + 1).min(n - 1)]);
+            let l = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-9);
+            let p = self.line[i];
+            [p[0] - (b[1] - a[1]) / l * sign * self.wide / 2., p[1] + (b[0] - a[0]) / l * sign * self.wide / 2.]
+        }).collect()
+    }
+
     /// Each as it is put. `size`: from where to where an asset goes along x at its foot, and how far its front is before its middle.
     fn puts(&self, size: &dyn Fn(&str) -> Result<[f64; 3], RecipeError>) -> Result<Vec<Put>, RecipeError> {
         let mut out = Vec::new();
         let long = self.long();
         for side in 0..2usize {
             if !self.sides[side] { continue }
+            // Side by side along a line that bends: front corner to front corner along that side of it, so that no wall gapes there.
+            let curb = if self.every.is_none() && self.wide > 0. && self.line.len() > 2 { self.beside(if side == 0 { 1. } else { -1. }) } else { Vec::new() };
+            let long = if curb.is_empty() { long } else { Row { line: curb.clone(), ..self.clone() }.long() };
             let (mut s, mut last, mut i) = (0., usize::MAX, 0usize);
             loop {
                 // Never the same beside itself, where there are others.
@@ -232,6 +251,21 @@ impl Row {
                 let yaw = way[1].atan2(way[0]).to_degrees() + turn;
                 let (sn, cs) = yaw.to_radians().sin_cos();
                 let shift = -(lo + hi) / 2.;
+                if !curb.is_empty() {
+                    let on = Row { line: curb.clone(), ..self.clone() };
+                    let a = on.at(s).0;
+                    let mut t = w;
+                    for _ in 0..8 { let b = on.at(s + t).0; t += w - (b[0] - a[0]).hypot(b[1] - a[1]) }
+                    let b = on.at(s + t).0;
+                    let way = [(b[0] - a[0]) / w, (b[1] - a[1]) / w];
+                    let yaw = way[1].atan2(way[0]).to_degrees() + turn;
+                    let (sn, cs) = yaw.to_radians().sin_cos();
+                    let at = [(a[0] + b[0]) / 2. - way[1] * sign * front + cs * shift, (a[1] + b[1]) / 2. + way[0] * sign * front + sn * shift];
+                    out.push(Put { mesh: self.things[k].clone(), at, high: High::On { sink: self.sink, on: Vec::new() }, rot: [0., 0., yaw], lean: 0., kind: self.kind.clone(), props: Default::default(), span: self.span.clone() });
+                    s += t + self.gap;
+                    (last, i) = (k, i + 1);
+                    continue;
+                }
                 let at = [p[0] + left[0] * sign * off + cs * shift, p[1] + left[1] * sign * off + sn * shift];
                 out.push(Put { mesh: self.things[k].clone(), at, high: High::On { sink: self.sink, on: Vec::new() }, rot: [0., 0., yaw], lean: 0., kind: self.kind.clone(), props: Default::default(), span: self.span.clone() });
                 s += self.every.unwrap_or(w + self.gap).max(0.05);
@@ -696,6 +730,7 @@ pub fn lay(place: &Place, recipe: &Recipe, built: &dyn Fn(&str) -> Option<Arc<Bu
     }
     out.sun = risen(place, recipe, &there);
     out.open = open(place, &there, out.sun);
+    out.said.extend(sound::told(place, recipe, &there[0], &out, built));
     Ok(out)
 }
 
@@ -941,7 +976,7 @@ fn strew(s: &Strew, place: &Place, there: &[Stood], copies: &HashMap<&str, Many>
     let wood = s.on.is_empty() && !trees.is_empty() && trees.iter().all(|t| *t);
     let field = |p: V3, k: u32| { let q = [p[0] / patch, p[1] / patch, p[2] / patch]; noise::smooth(q, s.seed ^ k, [0; 3]) + 0.45 * noise::smooth(mul(q, 2.7), s.seed ^ k ^ 77, [0; 3]) };
     let solid: Vec<&Stood> = there.iter().filter(|t| t.mesh != place.land).collect();
-    let skins: Vec<bool> = skins.iter().map(|m| *m && !s.on.is_empty() && !s.tumble).collect();
+    let skins: Vec<bool> = skins.iter().map(|m| *m && !s.tumble).collect();
     // Out of the clumps they stand far apart: as near as within one they would in the end fill the clearings too.
     let loose = |there_is: f32| 1. + if wood { 9. } else { 5. } * clump * (1. - there_is);
     let find = |i: usize| -> Option<(usize, Twin, f32, f32)> {
@@ -974,8 +1009,8 @@ fn strew(s: &Strew, place: &Place, there: &[Stood], copies: &HashMap<&str, Many>
         }
         // In clumps, and those thick in one part of the land and thin in another.
         let [from, to] = if wood { [-0.17 + 0.20 * clump, -0.02 + 0.20 * clump] } else { [-0.15 + 0.35 * clump, 0.15 + 0.35 * clump] };
-        let there_is = if clump > 0. { smoothstep(from, to, field(p, 5) + 0.75 * noise::smooth(mul(p, 1. / (patch * 7.)), s.seed ^ 6, [0; 3])) } else { 1. };
-        if luck(i, 4, s.seed) > (1. - clump) * if wood { 1. - 0.8 * clump * (1. - there_is) } else { 1. } + clump * there_is { return None }
+        let there_is = if clump > 0. { smoothstep(from, to, field(p, 5) + if wood { 1.05 } else { 0.75 } * noise::smooth(mul(p, 1. / (patch * 7.)), s.seed ^ 6, [0; 3])) } else { 1. };
+        if luck(i, 4, s.seed) > (1. - clump) * if wood { 1. - (1.4 * clump).min(0.97) * (1. - there_is) } else { 1. } + clump * there_is { return None }
         for (some, many, word, d) in &near {
             let ok = match word { Some(w) => waters.and_then(|x| x.off(w, p)).is_some_and(|o| o <= *d), None => some.iter().any(|t| within(t, p, *d as f32)) || many.is_some_and(|m| m.within(p, *d as f32)) };
             if !ok { return None }
@@ -1106,7 +1141,7 @@ fn strew(s: &Strew, place: &Place, there: &[Stood], copies: &HashMap<&str, Many>
 }
 
 /// How much of a stone's height is in the ground it lies on.
-pub const BEDDED: f32 = 0.24;
+pub const BEDDED: f32 = 0.33;
 
 /// Of the earth heaped about a stone (near.rs, `FEET`) how far out the stone's side comes through it, and how high it is there.
 const HEAP: [f32; 2] = [0.62, 0.10];

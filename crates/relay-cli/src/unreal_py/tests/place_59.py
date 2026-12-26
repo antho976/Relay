@@ -267,7 +267,7 @@ def look(g):
     # In a level of its own. A fern as small as ferns are stops no feet and is not drawn from afar.
     whole = run("vale", place="/Game/Maps/Vale")
     check(whole["ok"] and state["map"] == "/Game/Maps/Vale" and saved[-1] == "/Game/Maps/Vale" and state["dirty"] == set(), whole)
-    check(labels() == sorted(["SM_Rock", "SM_Pool", "Vale_SM_Fern", "Vale_Sun", "Vale_Sky", "Vale_SkyLight", "Vale_Fog", "Vale_Mist_1", "Vale_Eye"]), labels())
+    check(labels() == sorted(["SM_Rock", "SM_Pool", "Vale_SM_Fern", "Vale_Sun", "Vale_Sky", "Vale_SkyLight", "Vale_Fog", "Vale_Mist_1", "Vale_Eye", "Vale_Look"]), labels())
     many = called("Vale_SM_Fern")[0].parts[0]
     check(many.static_mesh is mesh and [round(t.translation.x, 1) for t in many.all] == [0.0, 100.0, 200.0] and near([many.all[1].scale3d.z, many.all[1].rotation.w], [1.1, 1.0]) and near([many.own[2, 0], many.own[2, 1]], [0.8, 1.05]) and many.said["collision"] == ("NO_COLLISION",) and many.said["cull"] == (22000, 30000), "its copies")
     stone = called("SM_Rock")[0]
@@ -282,7 +282,7 @@ def look(g):
     check(eye.parts[0].field_of_view == 65.0 and near([eye.turn.x.x, eye.turn.x.y], [1100, -7500]), "the eye")
 
     again = run("vale", place="/Game/Maps/Vale")
-    check(again["ok"] and "the place Vale" in again["unchanged"] and "new" not in again and len(actors) == 9, again)
+    check(again["ok"] and "the place Vale" in again["unchanged"] and "new" not in again and len(actors) == 10, again)
     # A rock somebody moved stays; what is gone from the recipe goes; new copies come.
     stone.at = newer.Vector(900, 0, 0)
     state["dirty"].clear()
