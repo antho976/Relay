@@ -23,6 +23,9 @@ const STEPS: [u32; 2] = [8, 256];
 const WIDE: f64 = 65_536.;
 /// The least that is asked for at once, in groups: below it a piece takes as long as its longest path, however few they are.
 const GROUPS: u32 = 64;
+/// The same of paths. Where others use the card too a piece waits for its turn far longer than it takes, which looks as if the card were
+/// slow: pieces that then get smaller wait all the more often. This many take a large card 2 ms.
+const MANY: u32 = 256;
 /// How fast the card was with the last picture says little of this one: it begins with so small a part of that.
 const BEGIN: f64 = 1. / 8.;
 /// Pieces on their way at once: one worked at, one waiting.
@@ -163,7 +166,7 @@ impl Run<'_> {
             }
             let work = self.card.pace[Pipe::Paths as usize] * PIECE;
             let steps = ((work / WIDE.min(many as f64)).min(PIECE / self.card.step) as u32).clamp(self.least(STEPS[0]), STEPS[1]);
-            let groups = ((work / steps as f64) as u32).div_ceil(64).clamp(self.least(GROUPS), 65_535).min((many - at).div_ceil(64));
+            let groups = ((work / steps as f64) as u32).div_ceil(64).clamp(self.least(MANY), 65_535).min((many - at).div_ceil(64));
             let now = Instant::now();
             let sent = self.send(Pipe::Paths, None, [at, list, many, steps], [groups, 1, 1])?;
             // How fast it is shows where the card has all it can do at once, and where it was given all that its pace was good for:
