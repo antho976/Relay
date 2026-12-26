@@ -11,7 +11,7 @@ use super::skin::Skin;
 use crate::tex::noise::{hash, unit as share};
 use rayon::prelude::*;
 use relay_mesh::bvh::Bvh;
-use relay_mesh::math::{add, len, mul, sub, V3};
+use relay_mesh::math::{add, cross, dot, len, lerp, mul, sub, unit, V3};
 use std::sync::OnceLock;
 
 /// How far round the ball the iris reaches: a scan's ball is larger than the cage's.
@@ -40,14 +40,21 @@ pub struct Scan {
     /// Where each point is on the cage's finest net.
     carry: Vec<([u32; 3], [f32; 3])>,
     /// The points beside each point.
-    beside: Vec<Vec<u32>>,
+    pub beside: Vec<Vec<u32>>,
     /// How much of the head a point is: 1, and 0 down the neck, which is the body's.
     own: Vec<f32>,
+    /// How far each point goes as somebody ages, whole at seventy-five.
+    aged: Vec<V3>,
+    /// Of a point down the neck, the one on the jaw's edge or under the skull that it hangs from.
+    pub hung: Vec<u32>,
+    /// An ear's middle height, its top, and how far back that is.
+    ear: V3,
 }
 
-/// Whether somebody's head is made from the scans: whoever is built like a person.
+/// Whether somebody's head is made from the scans: whoever is built like a person, and a goblin. An ogre, an orc and a troll could be too
+/// ([`super::brute::Brute::onto_scan`]), once their necks are whole on it.
 pub fn scanned(h: &HumanRecipe) -> bool {
-    matches!(h.kind.as_str(), "human" | "child" | "elf" | "dwarf" | "giant")
+    !matches!(h.kind.as_str(), "toon" | "ogre" | "orc" | "troll")
 }
 
 /// What a head of this kind is made on.
@@ -123,8 +130,25 @@ fn load() -> Scan {
     now.iter().for_each(|i| deep[*i] = 0);
     while let Some(v) = now.pop_front() { for x in &beside[v] { if deep[*x as usize] == u32::MAX { deep[*x as usize] = deep[v] + 1; now.push_back(*x as usize) } } }
     (0..n).filter(|i| is[*i] & 1 > 0).for_each(|i| at[i][1] += 0.35 * ease(deep[i] as f32 / 4.));
-    let own: Vec<f32> = of.iter().map(|o| if let Of::Neck(t) = o { 1. - ease(*t / 0.5) } else { 1. }).collect();
+    let own: Vec<f32> = of.iter().map(|o| if let Of::Neck(t) = o { 1. - ease(*t / 0.85) } else { 1. }).collect();
     at.iter_mut().for_each(|p| if p[0].abs() < 1e-3 { p[0] = 0. });
+    let share = |i: usize| if let Of::Neck(t) = of[i] { t } else { 0. };
+    let hung = (0..n).map(|i| {
+        let mut v = i;
+        // Straight up, from row to row.
+        while share(v) > 0.03 {
+            let Some(x) = beside[v].iter().map(|x| *x as usize).filter(|x| is[*x] & 3 == 0 && share(*x) < share(v)).min_by(|a, b| { let off = |x: usize| (share(x) - share(v)) / len(sub(at[x], at[v])).max(1e-3); off(*a).total_cmp(&off(*b)) }) else { break };
+            v = x;
+        }
+        v as u32
+    }).collect();
+    let ear = {
+        let all: Vec<V3> = (0..n).filter(|i| over[*i][2] > 0.7).map(|i| at[i]).collect();
+        let (lo, hi) = all.iter().fold((f32::MAX, f32::MIN), |a, p| (a.0.min(p[2]), a.1.max(p[2])));
+        let top: Vec<f32> = all.iter().filter(|p| p[2] > hi - 0.4).map(|p| p[1]).collect();
+        [(lo + hi) / 2. + 0.2, hi, top.iter().sum::<f32>() / top.len().max(1) as f32]
+    };
+    let aged = ageing(&at, &lid, &lip, &is);
     let nets = Nets::new(Net::new(faces, at.iter().map(|p| p[0] == 0.).collect()), 1);
     // ---- lines along loops: the cheapest way from one of its points to another. A loop is not whole everywhere, and then
     // the way goes over the ones beside it.
@@ -166,7 +190,7 @@ fn load() -> Scan {
     // A scan's brows grow nearer to its eyes than the cage's, their inner ends most of all.
     let still: Vec<V3> = still.iter().map(|q| {
         let w = ease((q[0].abs() - 0.2) / 0.8) * (1. - ease((q[0].abs() - 5.8) / 1.4)) * ease((q[2] - 0.75) / 0.9) * (1. - ease((q[2] - 2.4) / 3.)) * ease((-3. - q[1]) / 2.);
-        let q = [q[0], q[1], q[2] + w * (0.55 - 0.60 * ease((q[0].abs() - 1.) / 4.2))];
+        let q = [q[0], q[1], q[2] + w * (0.55 - 0.70 * ease((q[0].abs() - 1.) / 4.2) + 0.16 * (-((q[0].abs() - 3.5) / 1.1).powi(2)).exp())];
         if w > 0. { super::growth::ground().onto(q) } else { q }
     }).collect();
     let (still, over) = {
@@ -175,8 +199,65 @@ fn load() -> Scan {
         let o = nets.smooth(&over.iter().map(|o| [1., o[0], o[1], o[2]]).collect::<Vec<_>>()).into_iter().map(|x| [x[1], x[2], x[3]]).collect();
         (s, o)
     };
-    Scan { base: Base { names: Vec::new(), on: at, of, nets, still, over, down, chains: Some(chains) }, ids, shapes, ways, eye, jaw: [j[0], j[1], j[2]], extra, lid, lip, upper, is, carry, beside, own }
+    Scan { base: Base { names: Vec::new(), on: at, of, nets, still, over, down, chains: Some(chains) }, ids, shapes, ways, eye, jaw: [j[0], j[1], j[2]], extra, lid, lip, upper, is, carry, beside, own, aged, hung, ear }
 }
+
+/// What years do to the shape of a face, on the usual scan, so that it lies on the same points of everybody's: what sinks in or hangs, and
+/// the folds. Nobody scanned was old. Nothing within the lids and lips moves, which the rest of the head's making says.
+fn ageing(at: &[V3], lid: &[u8], lip: &[u8], is: &[u8]) -> Vec<V3> {
+    // A place, its reach, and how far its middle goes: across, back and up, and out of the skin.
+    type Pull = (V3, V3, V3, f32);
+    const SUNK: [Pull; 11] = [
+        // The temples, the hollow under the cheekbone, the pad on it that has slid down.
+        ([6.6, -5.4, 3.4], [2.6, 4.0, 3.8], [0.; 3], -0.36), ([5.4, -6.4, -5.0], [2.3, 3.6, 2.8], [0.; 3], -0.38), ([3.9, -8.8, -2.9], [2.4, 2.2, 1.9], [0., 0.16, -0.08], 0.),
+        // The jaw's edge beside the chin.
+        ([4.3, -7.4, -9.8], [2.2, 2.8, 2.1], [0.24, -0.12, -0.42], 0.),
+        // The brow, its outer end on the lid.
+        ([4.7, -8.3, 1.45], [2.2, 2.2, 1.4], [0., -0.03, -0.30], 0.), ([3.0, -9.2, 1.7], [2.4, 2.0, 1.1], [0., 0.14, -0.06], 0.),
+        // The nose's tip, the lip under it, the skin under the chin.
+        ([0., -12.2, -4.0], [2.0, 2.4, 1.8], [0., 0.03, -0.20], 0.), ([0., -10.9, -6.0], [3.4, 2.2, 1.6], [0., 0.10, -0.12], 0.), ([0., -7.2, -12.2], [3.2, 4.0, 1.9], [0., 0., -0.35], 0.),
+        // Ears grow all one's life.
+        ([8.0, 1.0, -4.9], [2.2, 2.4, 2.4], [0., 0., -0.40], 0.), ([8.6, 1.5, -0.4], [2.0, 3.2, 2.2], [0.05, 0.04, 0.14], 0.),
+    ];
+    // Folds: a line, how wide; at each of its places how deep it is and how far the skin stands out beside it, on the side away from the nose.
+    type Fold = (&'static [([f32; 3], f32, f32)], f32);
+    const FOLDS: [Fold; 3] = [
+        (&[([1.95, -9.8, -3.7], 0.10, 0.05), ([2.35, -9.7, -4.7], 0.20, 0.15), ([2.85, -9.4, -5.7], 0.20, 0.20), ([3.25, -9.1, -6.7], 0.15, 0.16), ([3.45, -8.8, -7.5], 0.03, 0.03)], 0.42),
+        (&[([2.95, -9.1, -7.5], 0.04, 0.02), ([3.2, -8.9, -8.4], 0.13, 0.10), ([3.25, -8.6, -9.4], 0.13, 0.12), ([3.1, -8.5, -10.3], 0.04, 0.08)], 0.40),
+        // The trough round the bag under the eye; its bag lies over it.
+        (&[([1.55, -9.2, -0.95], 0.08, 0.), ([1.95, -9.4, -1.65], 0.15, 0.06), ([2.75, -9.4, -2.05], 0.13, 0.12), ([3.7, -8.9, -1.95], 0.08, 0.10), ([4.5, -8.1, -1.45], 0.02, 0.02)], 0.34),
+    ];
+    (0..at.len()).map(|i| {
+        let p = at[i];
+        let much = if is[i] & 1 > 0 { 0. } else { ((lid[i] as f32 - 3.) / 4.).clamp(0., 1.) * ((lip[i] as f32 - 8.) / 8.).clamp(0., 1.) };
+        if much == 0. { return [0.; 3] }
+        let out = unit([p[0], p[1] + 1., 0.]);
+        let mut d = [0.; 3];
+        for (c, r, by, up) in SUNK {
+            let q = (0..3).map(|k| ((p[k] - c[k]) / r[k]).powi(2)).sum::<f32>().sqrt();
+            d = add(d, mul(add(by, mul(out, up)), ease(1. - q)));
+        }
+        for (line, wide) in FOLDS {
+            let (mut near, mut found) = (f32::MAX, (0., 0., 0.));
+            for w in line.windows(2) {
+                let (v, q) = (sub(w[1].0, w[0].0), sub(p, w[0].0));
+                let t = (dot(q, v) / dot(v, v)).clamp(0., 1.);
+                let off = sub(q, mul(v, t));
+                let l = len(off);
+                if l < near { near = l; found = (w[0].1 + (w[1].1 - w[0].1) * t, w[0].2 + (w[1].2 - w[0].2) * t, dot(off, cross(out, v))) }
+            }
+            // Away from the nose is to the left of a line that goes down, and up from the one under the eye.
+            let s = near.copysign(found.2);
+            let by = found.1 * (-((s - 2.1 * wide) / (1.15 * wide)).powi(2)).exp() - found.0 * (-(s / wide).powi(2)).exp();
+            d = add(d, mul(out, by * ease((-3. - p[1]) / 2.)));
+        }
+        if p[0] == 0. { d[0] = 0. }
+        mul(d, much)
+    }).collect()
+}
+
+/// How far the years have come that change a face's shape: they begin to be seen past thirty.
+pub fn years(age: f64) -> f32 { ((age as f32 - 27.) / 48.).clamp(0., 1.25).powf(0.75) }
 
 /// How many standard deviations of people a slider's 1 is.
 const FAR: f32 = 3.;
@@ -236,7 +317,11 @@ pub fn head(h: &HumanRecipe, like: &Like) -> Head {
     let b = base();
     let on = |l: &Like| { let x = super::bust::head(b, l); (b.nets.smooth(&b.nets.through(&x.on, 4)), x.eye) };
     let (usual, u) = { static U: OnceLock<(Vec<V3>, Eye)> = OnceLock::new(); crate::threads::once(&U, || on(&Like { face: &|_| 0., masc: 0.5, old: 0., young: 0., heavy: 0., lean: 0. })) };
-    let (more, e) = on(&Like { face: &|n| asked(h, n) * beside(n), masc: 0.5, old: like.old * 1.35, young: like.young, heavy: 0.55 * like.heavy, lean: 0.45 * like.lean });
+    let past = years(h.age);
+    // What is no person goes farther than people do: the cage's share of it is whole.
+    let odd = matches!(h.kind.as_str(), "goblin" | "orc" | "ogre" | "troll");
+    let tip = asked(h, "ears_point").max(0.);
+    let (more, e) = on(&Like { face: &|n| if n == "ears_point" { 0. } else { asked(h, n) } * if odd { beside(n).max(0.85) } else { beside(n) }, masc: 0.5, old: 0.8 * past, young: like.young, heavy: 0.55 * like.heavy, lean: 0.45 * like.lean });
     let mut on: Vec<V3> = (0..s.base.on.len()).into_par_iter().map(|i| {
         let mut p = s.base.on[i];
         let k = s.own[i];
@@ -244,11 +329,22 @@ pub fn head(h: &HumanRecipe, like: &Like) -> Head {
             let mut d = w.iter().zip(&s.ids).fold([0.; 3], |d, (w, m)| add(d, mul(m[i], *w)));
             let (v, x) = &s.carry[i];
             (0..3).for_each(|j| d = add(d, mul(sub(more[v[j] as usize], usual[v[j] as usize]), x[j])));
-            p = add(p, mul(d, k));
+            p = add(p, mul(add(d, mul(s.aged[i], past)), k));
         }
         if s.base.on[i][0] == 0. { p[0] = 0. } else { p[0] = p[0].max(1e-3) }
         p
     }).collect();
+    if tip > 0. || odd { soften(&s.base.on, &mut on, 10) }
+    // An ear drawn out to a point, back and up, by its own height: the cage's two sides of it lie too close to be told apart.
+    if tip > 0. {
+        let was = on.clone();
+        for i in (0..on.len()).filter(|i| s.base.over[*i][2] > 0.) {
+            let q = s.base.on[i];
+            let u = ((q[2] - s.ear[0]) / (s.ear[1] - s.ear[0])).clamp(0., 1.) * ease((s.base.over[i][2] - 0.25) / 0.6);
+            on[i] = add(on[i], mul([0.6 * u, 2.2 * u * u - 0.55 * (q[1] - s.ear[2]) * u, 4.6 * u.powf(1.6) * (-((q[1] - s.ear[2] - 0.3) / 1.5).powi(2)).exp()], tip));
+        }
+        soften(&was, &mut on, 3);
+    }
     let mut at = w.iter().zip(&s.eye[1..]).fold(s.eye[0], |a, (w, m)| std::array::from_fn(|k| a[k] + w * m[k]));
     (0..3).for_each(|k| at[k] += e.at[k] - u.at[k]);
     // As large as people's: they differ in the lids round it, hardly in the ball.
@@ -261,8 +357,26 @@ pub fn head(h: &HumanRecipe, like: &Like) -> Head {
     h
 }
 
+/// What was done to the ears comes to neighbours alike: a scan's ear is thin and stands close to the skull, and what is laid on it by the
+/// place on another head does not always find the same side of it.
+pub fn soften(was: &[V3], on: &mut [V3], times: usize) {
+    let s = scan();
+    let mut near: Vec<u8> = s.base.over[..on.len()].iter().map(|o| if o[2] > 0.01 { 3 } else { 0 }).collect();
+    for k in [3, 2] { for i in 0..near.len() { if near[i] == k { for x in &s.beside[i] { let x = *x as usize; near[x] = near[x].max(k - 1) } } } }
+    let all: Vec<usize> = (0..near.len()).filter(|i| near[*i] > 0 && !matches!(s.base.of[*i], Of::Neck(_))).collect();
+    let mut by: Vec<V3> = on.iter().zip(was).map(|(p, q)| sub(*p, *q)).collect();
+    for _ in 0..times {
+        let next: Vec<V3> = all.iter().map(|i| { let v = &s.beside[*i]; lerp(by[*i], mul(v.iter().fold([0.; 3], |a, x| add(a, by[*x as usize])), 1. / v.len() as f32), 0.7) }).collect();
+        all.iter().zip(next).for_each(|(i, d)| by[*i] = d);
+    }
+    all.iter().for_each(|i| on[*i] = add(was[*i], by[*i]));
+}
+
 /// How far the ball's skin is from its middle, so far round from its front, in its own radii: the clear front stands out.
 pub fn round(a: f32) -> f32 { 1. + 0.050 * (1. - (a / 0.50).powi(2)).max(0.).powf(1.35) }
+
+/// How far a point is over the lips, 0 where they meet, 1 where their red ends and 3 well past it, and whether it is over the upper one.
+pub fn over_lips(i: usize) -> (f32, bool) { let s = scan(); (if s.is[i] & 1 > 0 { 0. } else { s.base.over[i][0].max(0.) }, s.upper[i]) }
 
 /// The ball moved forward or back until the lids' edges lie on it as near as they can: they are what is seen of where it is.
 fn up_to(s: &Scan, on: &[V3], mid: V3, r: f32) -> V3 {
@@ -312,6 +426,45 @@ pub fn lie(s: &Scan, h: &mut Head) {
     }
 }
 
+/// The lids of one awake and at ease: the upper one lies over the top of the iris, the lower one at its foot, whoever it is. A scan
+/// has them as they were for the lamps, wide on one and nearly shut on the next: a quarter of that is left. What was asked for of them
+/// (`eye_open`, `lids`), and age, moves them from there.
+pub fn at_ease(h: &mut Head, who: &HumanRecipe) {
+    let s = scan();
+    let Some(c) = &s.base.chains else { return };
+    let (mid, r) = (h.eye.at, h.eye.size * BALL);
+    let iris = r * IRIS.sin();
+    let die = |k: i32| share(hash(k, 5, 37, who.own())) * 2. - 1.;
+    let line = |l: &[u32], by: Option<&[V3]>| -> f32 {
+        let mut v: Vec<[f32; 2]> = l.iter().map(|i| { let p = by.map_or(h.on[*i as usize], |b| add(h.on[*i as usize], b[*i as usize])); [p[0], p[2]] }).collect();
+        v.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        super::cast::read(&v, mid[0]) - mid[2]
+    };
+    let shut = feel(h, "blink");
+    let (up, low, down) = (line(&c.lid[0], None), line(&c.lid[1], None), line(&c.lid[0], Some(&shut)));
+    let (open, heavy) = (asked(who, "eye_open"), asked(who, "lids"));
+    let (y, o) = (who.young(), years(who.age));
+    // Over the iris by a sixth of it, less on a child; a heavy lid down to the pupil.
+    let want = iris * (1. - 0.31 + 0.05 * die(1) + 0.20 * y + 0.34 * open - 0.34 * heavy - 0.10 * o - 0.05 * who.masc as f32);
+    let want = want + (0.25 * (up - want)).clamp(-0.05, 0.05);
+    let by = ((up - want) / (up - down).max(0.2)).clamp(-0.45, 0.6);
+    let foot = -iris * (1. - 0.08 + 0.04 * die(2) + 0.14 * open.max(0.) + 0.05 * o);
+    let foot = foot + (0.25 * (low - foot)).clamp(-0.04, 0.04);
+    let lift = (foot - low).clamp(-0.2, 0.3);
+    // The line between the corners parts what goes with either.
+    let (a, b) = (h.on[c.lid[0][0] as usize], h.on[c.lid[0][c.lid[0].len() - 1] as usize]);
+    for i in 0..h.on.len() {
+        if s.is[i] & 1 > 0 { continue }
+        let p = h.on[i];
+        let over = p[2] - (a[2] + (b[2] - a[2]) * ((p[0] - a[0]) / (b[0] - a[0])).clamp(0., 1.));
+        let high = ease(0.5 + over / 0.24);
+        let k = if s.is[i] & 2 > 0 { 0. } else { s.lid[i] as f32 };
+        // The lower lid slides up over the ball, and draws a little of the cheek along.
+        let under = (1. - high) * (1. - ease((k - 4.) / 12.)) * ease(1.5 * (1. - (p[0] - mid[0]).abs() / 1.75));
+        h.on[i] = add(add(p, mul(shut[i], by * high)), [0., 0., lift * under]);
+    }
+}
+
 /// The lips of one at rest just touch.
 fn seal(s: &Scan, on: &mut [V3]) {
     let at = |up: bool, k: std::ops::RangeInclusive<u8>, high: bool| {
@@ -344,6 +497,15 @@ pub fn feel(h: &Head, name: &str) -> Vec<V3> {
     // Two of them are faint in the model.
     let by = match name { "brow_down" => 1.6, "squint" => 1.4, _ => 1. };
     let mut d: Vec<V3> = d.iter().zip(&s.own).zip(&h.on).map(|((d, k), p)| { let d = mul(*d, *k * by); if p[0] == 0. { [0., d[1], d[2]] } else { d } }).collect();
+    // An open mouth shows the edges of its upper teeth: the lip over them is drawn up a little.
+    if name == "jaw_open" {
+        let front = (0..h.on.len()).filter(|i| s.is[*i] == 0 && s.lip[*i] < 9).map(|i| h.on[i][1]).fold(f32::MAX, f32::min);
+        for i in (0..h.on.len()).filter(|i| s.upper[*i]) {
+            let p = h.on[i];
+            let near = if s.is[i] & 1 > 0 { 1. - ease((p[1] - front - 0.5) / 1.2) } else { 1. - ease((s.lip[i] as f32 - 5.) / 12.) };
+            d[i] = add(d[i], mul([0., -0.03, 0.26], near * (1. - (p[0] / 2.4).powi(2)).max(0.)));
+        }
+    }
     if name == "blink" || name == "squint" { shut(s, h, &mut d, name == "blink") }
     d
 }

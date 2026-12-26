@@ -492,6 +492,14 @@ pub fn body(r: &HumanRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
         Layer { color: Some(Paint::Ramp(n(Kind::Fbm, 0.006, 61), vec![ivory.map(|x| x * 0.82), ivory])), rough: Some(Field::Num(0.24)), metal: Some(Field::Num(0.)), height: Some(is(FaceIs::Teeth).step(0., 0.35) * 4e-4), ..Default::default() },
         Layer { color: one([0.30, 0.18, 0.13]), multiply: true, mask: Some(is(FaceIs::Teeth).step(0.16, 0.) * 0.85), ..Default::default() },
     ];
+    // Real ones are ivory, yellower to the gum and clear at their edge, and dark only where one meets the next.
+    let teeth = if caged && f.iris < crate::rig::human::head::IRIS {
+        let ivory = h("#efe6d4");
+        vec![
+            Layer { color: Some(Paint::Ramp(n(Kind::Fbm, 0.005, 61) * 0.6 + n(Kind::Fbm, 0.0015, 65) * 0.4, vec![to(ivory, h("#c9ab7c"), 0.42), ivory, to(ivory, [1.; 3], 0.25)])), rough: Some(Field::Num(0.16)), metal: Some(Field::Num(0.)), height: Some(n(Kind::Fbm, 0.0012, 66) * 6e-5), ..Default::default() },
+            Layer { color: one([0.42, 0.26, 0.18]), multiply: true, mask: Some(Field::Cavity(0.0016).step(0.25, 0.9) * 0.75), ..Default::default() },
+        ]
+    } else { teeth };
     // Nobody brushes a brute's: horn yellow, brown toward the gum, stained in streaks.
     let teeth = if brute {
         let old = h("#a08a5c");

@@ -97,6 +97,8 @@ pub struct Head {
     pub ears: Option<(V3, V3)>,
     /// How much of a man's brows it has.
     pub brows: f32,
+    /// How full they are beside another's.
+    pub full: f32,
 }
 
 impl Head {
@@ -112,7 +114,7 @@ impl Head {
             let (at, rims, usual) = (add(face.at, lift), own.is_some(), own.or_else(|| Usually::new(f)));
             // The skin that is worn on has no marks of a face on it: then those of the body as it is seen.
             let ears = usual.as_ref().and_then(|u| u.ears(at, face.cm));
-            return Ok(Head { at, cm: [face.cm; 3], size: face.cm, face: Some((face, lift)), usual, rims, ears, brows: growth::brow_of(h) });
+            return Ok(Head { at, cm: [face.cm; 3], size: face.cm, face: Some((face, lift)), usual, rims, ears, brows: growth::brow_of(h), full: growth::brow_full(h) });
         }
         let j = j.ok_or("no bone named head: hair needs one, or on= a material it grows on, or lines=")?;
         let own: Vec<V3> = bare.mesh.positions.iter().zip(&bare.skin).filter(|(_, h)| h.iter().filter(|x| x.0 as usize == j).map(|x| x.1).sum::<f32>() > 0.6).map(|(p, _)| *p).collect();
@@ -125,11 +127,11 @@ impl Head {
         let span = |k: usize| { let mut v: Vec<f32> = ring.iter().map(|p| p[k]).collect(); v.sort_by(f32::total_cmp); if v.is_empty() { (foot[k] - 8. * up, foot[k] + 8. * up) } else { (v[0], v[v.len() - 1]) } };
         let ((x0, x1), (y0, y1)) = (span(0), span(1));
         let cm = [((x1 - x0) / 14.8).clamp(0.5 * up, 2. * up), ((y1 - y0) / 19.4).clamp(0.5 * up, 2. * up), up];
-        Ok(Head { at: [(x0 + x1) / 2., y0 + 9.3 * cm[1], foot[2] + 11.7 * up], cm, size: (cm[0] * cm[1] * cm[2]).cbrt(), face: None, usual: None, rims: false, ears: None, brows: 0.5 })
+        Ok(Head { at: [(x0 + x1) / 2., y0 + 9.3 * cm[1], foot[2] + 11.7 * up], cm, size: (cm[0] * cm[1] * cm[2]).cbrt(), face: None, usual: None, rims: false, ears: None, brows: 0.5, full: 1. })
     }
 
     /// A stand-in for what has no head: `size` is the length of its centimetre.
-    pub fn none(at: V3, size: f32) -> Head { Head { at, cm: [size; 3], size, face: None, usual: None, rims: false, ears: None, brows: 0.5 } }
+    pub fn none(at: V3, size: f32) -> Head { Head { at, cm: [size; 3], size, face: None, usual: None, rims: false, ears: None, brows: 0.5, full: 1. } }
 
     pub fn l(&self, p: V3) -> V3 { std::array::from_fn(|k| (p[k] - self.at[k]) / self.cm[k]) }
 

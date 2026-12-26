@@ -73,7 +73,7 @@ pub fn grow(r: &GroomRecipe, f: &Figure, bare: &Figure, human: Option<&crate::ri
     let full = if s.is_scalp() { 0.062 * (cm as f64 / 0.01).powi(2) } else { skin.area() };
     // Lashes stand in four lines, not on a piece of skin: about so much is round them.
     let area = if lash { 1.5 * (cm as f64).powi(2) } else { skin.area() };
-    let many = if s.strands > 0 { if lash { s.strands as f64 } else { s.strands as f64 * (area / full).min(1.3) * if matches!(s.comb, Comb::Brow) { 0.75 + 0.75 * head.brows as f64 } else { 1. } } } else { area * 1e4 * 95. / (s.wide as f64 / 40.) };
+    let many = if s.strands > 0 { if lash { s.strands as f64 } else { s.strands as f64 * (area / full).min(1.3) * if matches!(s.comb, Comb::Brow) { (0.42 + 0.68 * head.brows as f64) * head.full as f64 } else { 1. } } } else { area * 1e4 * 95. / (s.wide as f64 / 40.) };
     if many > MOST as f64 {
         return Err(format!("{:.0} strands is more than a figure is given ({MOST}): thick={:.2}, or on= a smaller part of it", many, MOST as f64 / many * 0.95));
     }

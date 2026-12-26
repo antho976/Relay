@@ -34,7 +34,8 @@ fn like<T>(h: &HumanRecipe, f: impl FnOnce(&Like) -> T) -> T {
 pub fn blocked(h: &HumanRecipe) -> Head {
     if scanned(h) {
         let mut made = like(h, |l| scan::head(h, l));
-        rest(&mut made, h);
+        if super::brute::of(&h.kind).is_none() { rest(&mut made, h) } else { scan::at_ease(&mut made, h) }
+        let mut made = super::brute::pressed(h, made);
         scan::lie(scan::scan(), &mut made);
         return made;
     }
@@ -46,7 +47,7 @@ pub fn blocked(h: &HumanRecipe) -> Head {
 /// Its teeth, upper and lower, its upper gum, and its tongue in the lower one, on its body: left halves, as many triangles as a figure of `tris` gives them.
 pub fn mouth(h: &HumanRecipe, b: &Bones, tris: u32) -> [Skin; 4] {
     let (at, cm) = place(h, b);
-    let k = (tris / 80).clamp(60, 1500) as usize;
+    let k = (tris / 55).clamp(60, 1800) as usize;
     like(h, |l| scan::mouth(h, l, &|q| add(at, mul(q, cm)), [k, k * 3 / 5, k / 5, k * 2 / 5]))
 }
 
@@ -58,10 +59,11 @@ fn felt(h: &Head, of: &'static Base, name: &str) -> Vec<V3> { if of.chains.is_so
 fn rest(h: &mut Head, who: &HumanRecipe) {
     let (b, masc, old) = (base_of(who), who.masc as f32, who.old());
     let die = |k: i32| crate::tex::noise::unit(crate::tex::noise::hash(k, 3, 29, who.own()));
-    let all = [("smile", 0.03 + 0.06 * die(1) - 0.02 * old), ("squint", if b.chains.is_some() { 0.06 * die(2) } else { 0.08 + 0.12 * die(2) }), ("brow_down", 0.10 * die(3) + 0.08 * masc)].map(|(n, by)| (felt(h, b, n), by));
-    // People scanned look into lamps: awake, the upper lid stands higher.
-    let wake = if b.chains.is_some() { Some((felt(h, b, "blink"), -0.05)) } else { None };
-    for (i, p) in h.on.iter_mut().enumerate() { all.iter().chain(&wake).for_each(|(d, by)| *p = add(*p, mul(d[i], *by))) }
+    let scanned = b.chains.is_some();
+    // People sit for a scan with their brows a little up and their mouths let go: at ease neither is so.
+    let all = [("smile", 0.03 + 0.06 * die(1) + if scanned { 0.08 + 0.05 * old.min(1.) } else { -0.02 * old }), ("squint", if scanned { 0.04 * die(2) } else { 0.08 + 0.12 * die(2) }), ("brow_down", (0.10 * die(3) + 0.08 * masc + if scanned { 0.07 } else { 0. }) * if scanned { 1. - who.young() } else { 1. })].map(|(n, by)| (felt(h, b, n), by));
+    for (i, p) in h.on.iter_mut().enumerate() { all.iter().for_each(|(d, by)| *p = add(*p, mul(d[i], *by))) }
+    if scanned { scan::at_ease(h, who) }
 }
 
 /// Where a head's middle is on its body, and the length of its centimetre.
@@ -251,6 +253,15 @@ pub fn cast(h: &HumanRecipe, b: &Bones, body: &Field, cut: Cut, heavy: &super::c
         let from = match &name[..1] { "J" => format!("Jd{}", &name[2..]), _ => format!("S14{}", &name[3..]) };
         p(made.on[c.point(&from)])
     };
+    // The same on a scan, whose columns are not whole: neighbours hang from neighbouring places.
+    let mut from_jaw: Vec<V3> = if c.chains.is_some() && axis.is_some() { scan::scan().hung.iter().map(|v| made.on[*v as usize]).collect() } else { Vec::new() };
+    if !from_jaw.is_empty() {
+        let rows: Vec<usize> = (0..from_jaw.len()).filter(|i| matches!(c.of[*i], Of::Neck(_))).collect();
+        for _ in 0..24 {
+            let next: Vec<V3> = rows.iter().map(|i| { let v = &scan::scan().beside[*i]; mul(v.iter().fold([0.; 3], |a, x| add(a, from_jaw[*x as usize])), 1. / v.len() as f32) }).collect();
+            rows.iter().zip(next).for_each(|(i, q)| { let x = from_jaw[*i]; from_jaw[*i] = [if x[0] == 0. { 0. } else { q[0] }, q[1], q[2]] });
+        }
+    }
     let mut on: Vec<V3> = made.on.iter().zip(&c.of).enumerate().map(|(i, (q, of))| {
         let mut m = p(*q);
         if let Of::Neck(t) = of {
@@ -259,7 +270,7 @@ pub fn cast(h: &HumanRecipe, b: &Bones, body: &Field, cut: Cut, heavy: &super::c
             let from = p([q[0], q[1], low]);
             if let Some(x) = axis {
                 let end = leaves(b, body, cut, [from[0], from[1] - p([0., mid, 0.])[1] + x[1], from[2]], cm);
-                m = lerp(hung(&c.names[i]), end, *t);
+                m = lerp(if c.chains.is_some() { p(from_jaw[i]) } else { hung(&c.names[i]) }, end, *t);
             } else {
                 let end = leaves(b, body, cut, from, cm);
                 m[2] += (end[2] - p([0., 0., low])[2]) * t;
@@ -473,6 +484,15 @@ impl Cast {
         // A scan has so many of them that a small head would be all brow.
         let brows = !small;
         for (t, _) in all.iter().filter(|t| brows && t.0.iter().any(|v| [0., 0.5, 1.].iter().any(|m| super::growth::brow(self.still[*v as usize], *m) > 0.))) { t.iter().for_each(|v| stay[to(*v)] = true) }
+        // A few of them on a small one, along the brow's lower edge and its upper: the paint of a brow needs triangles that lie in it.
+        if small && want > 400 {
+            for i in 0..12 {
+                let q = super::growth::brow_at(0.16 + 0.68 * (i / 2) as f32 / 5., 0.5);
+                let q = [q[0], q[1], q[2] + if i % 2 == 0 { -0.24 } else { 0.24 }];
+                let off = |v: u32| { let d = sub(self.still[v as usize], q); dot(d, d) };
+                if let Some(k) = (0..of.len()).filter(|k| self.at[of[*k] as usize][0] > 0.).min_by(|a, b| off(of[*a]).total_cmp(&off(of[*b]))) { stay[k] = true }
+            }
+        }
         let at: Vec<V3> = of.iter().map(|v| self.at[*v as usize]).collect();
         let up: Vec<f32> = of.iter().flat_map(|v| self.up[*v as usize]).collect();
         let bags = all.iter().filter(|t| t.1).count();

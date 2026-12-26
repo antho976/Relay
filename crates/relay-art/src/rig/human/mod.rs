@@ -217,7 +217,7 @@ impl Shares {
 fn plenty(tris: u32) -> f32 { ((tris as f32 - 5e3) / 9e3).clamp(0., 1.) }
 
 /// Triangles for the strips its brows are in a game, and as many for its lashes.
-pub fn fringe(tris: u32) -> u32 { 130 + (470. * plenty(tris)) as u32 }
+pub fn fringe(tris: u32) -> u32 { 130 + (900. * plenty(tris)) as u32 }
 
 fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
     let bones = h.bones()?;
@@ -409,11 +409,13 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
     let maw = brute.is_some();
     let scanned = caged && scan::scanned(h);
     let eye = head::eye(&face, fine);
-    let ((upper, lower, tongue), own_gum) = if scanned {
+    // A great mouth has teeth of its own.
+    let people = scanned && !maw;
+    let ((upper, lower, tongue), own_gum) = if people {
         let [a, b, c, d] = cast::mouth(h, &b, h.tris);
         ((a, b, d), c)
     } else { (head::teeth(&face, fine, maw), Skin::default()) };
-    let gums = if scanned { [own_gum, Skin::default()] } else if maw { let (a, b) = head::gums(&face, fine); [a, b] } else { Default::default() };
+    let gums = if people { [own_gum, Skin::default()] } else if maw { let (a, b) = head::gums(&face, fine); [a, b] } else { Default::default() };
     let grown = cast.as_ref().map(|c| {
         let [up, low] = c.lids();
         (growth::caruncle(c.corner(), face.eye, cm, fine), growth::lashes(&up, &low, face.eye, cm, h.masc as f32, h.seed + 5, fine))
@@ -611,7 +613,7 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
     aside(eye, "Eye", true, None, None);
     aside(upper, "Teeth", false, Some(0.), None);
     aside(lower, "Teeth", false, Some(1.), None);
-    aside(tongue, "Mouth", false, Some(if scanned { 1. } else { 0.85 }), None);
+    aside(tongue, "Mouth", false, Some(if people { 1. } else { 0.85 }), None);
     let [over, under] = gums;
     if maw || scanned {
         aside(over, "Mouth", false, Some(0.), None);

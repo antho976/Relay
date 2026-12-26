@@ -686,7 +686,9 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
                 kinds[from + i] = b.mat.min(NOTHING as u32) as u8;
                 // What the painted height itself hides from the sky.
                 let small = fine.map_or(1., |(w, r)| 1. - (-r[at] / w * 2.5).clamp(0., 0.7));
-                orm[x] = byte(v[i] * small);
+                // Teeth and mouth are painted shut in behind lips that will part.
+                let least = if ask.names.get(b.mat as usize).is_some_and(|n| n == "Teeth" || n == "Mouth") { 0.6 } else { 0. };
+                orm[x] = byte((v[i] * small).max(least));
                 if clear {
                     there[from + i] = byte(on[i]);
                 }

@@ -215,7 +215,8 @@ impl<'a> Combing<'a> {
                 let t = ((l[0].abs() - 1.0) / 4.2).clamp(0., 1.);
                 let mid = self.brow(l).unwrap_or(0.).clamp(-1., 1.);
                 let first = 1. - ease(t / 0.30);
-                to([out * (0.55 + 0.45 * ease(t / 0.3)), 0., 0.40 * first + 0.16 * (1. - t) - 0.42 * t - 0.62 * mid * (1. - 0.25 * first) + 0.14 * chance(self.r.seed, i, 5)])
+                // Those under it rise the more the nearer the nose; none stands over its upper edge there, which would lift the brow's inner end.
+                to([out * (0.70 + 0.30 * ease(t / 0.3)), 0., 0.16 * first + 0.16 * (1. - t) - 0.27 * t - (0.62 + 0.20 * first) * mid + 0.20 * chance(self.r.seed, i, 5)])
             }
             Comb::Lash => to([0., -1., 0.]),
         }
