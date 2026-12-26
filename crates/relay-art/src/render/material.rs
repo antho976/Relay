@@ -99,7 +99,8 @@ impl Picture {
         let step = (n / 4096).max(1);
         let mut s = [0f64; 3];
         let mut count = 0.;
-        for i in (0..n).step_by(step) {
+        // Not each at the same place of its stretch: of a picture as wide as a power of two those are a few columns, and what is between them is missed.
+        for i in (0..n / step).map(|k| k * step + k * 7919 % step) {
             (0..3).for_each(|k| s[k] += linear()[self.rgba[i * 4 + k] as usize] as f64);
             count += 1.;
         }

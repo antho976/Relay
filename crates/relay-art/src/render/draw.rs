@@ -870,6 +870,7 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
             let unseen: Vec<String> = puffs.iter().enumerate().take(ask.mood.smoke.len()).filter(|(_, p)| [0., 0.5, 1.].iter().all(|k| eye.see(add(p.at, [0., 0., p.size * k])).iter().any(|x| !(0. ..=1.).contains(x)))).map(|(i, p)| format!("smoke[{i}] is outside the picture: it starts at [{:.2}, {:.2}, {:.2}] and goes up {:.2} m; `from` a place in view, or `off`", p.at[0], p.at[1], p.at[2], p.size)).collect();
             let mut air = Air::new(mood::thin(&ask.mood, mid, r, ground, eye), puffs, fine);
             air.lamps(&mut lights, 26);
+            lights.extend(super::scene::cast(&moments[moments.len() / 2], 24usize.saturating_sub(lights.len())));
             let glows = shaped::glows(fx, given, &clips, c, &around, open, eye, ask.size[0], (all, whole[0]), bright, ask.tone == super::shoot::Tone::Agx, &mut lights)?;
             let least = 0.05 * eye.pixel(add(eye.at, mul(eye.back, -span[0].max(1e-6))), ask.size[0]);
             let moments: Vec<&[Thing]> = moments.iter().map(|m| &m[..]).collect();

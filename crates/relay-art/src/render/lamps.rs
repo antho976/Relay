@@ -24,6 +24,25 @@ impl Node {
     }
 }
 
+/// The flames in what burns, each by itself: the middle of a ball round it, how large that is, and as how much surface it is seen from a side.
+pub fn flames(lit: &[Lit]) -> Vec<(V3, f32, f32)> {
+    let mut at: std::collections::HashMap<[i32; 3], u32> = std::collections::HashMap::new();
+    let mut up: Vec<u32> = Vec::new();
+    fn root(p: &mut [u32], mut x: u32) -> u32 { while p[x as usize] != x { p[x as usize] = p[p[x as usize] as usize]; x = p[x as usize] } x }
+    let of: Vec<u32> = lit.iter().map(|l| {
+        let [a, b, c] = l.corners.map(|p| *at.entry(p.map(|x| (x * 2e4).round() as i32)).or_insert_with(|| { up.push(up.len() as u32); up.len() as u32 - 1 }));
+        for q in [b, c] { let (i, j) = (root(&mut up, a), root(&mut up, q)); up[i.max(j) as usize] = i.min(j) }
+        a
+    }).collect();
+    let mut all: std::collections::BTreeMap<u32, ([V3; 2], f32)> = std::collections::BTreeMap::new();
+    for (l, k) in lit.iter().zip(of) {
+        let f = all.entry(root(&mut up, k)).or_insert(([[f32::MAX; 3], [f32::MIN; 3]], 0.));
+        l.corners.iter().for_each(|p| for k in 0..3 { f.0[0][k] = f.0[0][k].min(p[k]); f.0[1][k] = f.0[1][k].max(p[k]) });
+        f.1 += l.area;
+    }
+    all.into_values().filter(|f| f.1 > 0.).map(|([lo, hi], area)| (mul(add(lo, hi), 0.5), (0..3).map(|k| hi[k] - lo[k]).fold(0., f32::max) * 0.53, area / 4.)).collect()
+}
+
 #[derive(Default)]
 pub struct Tree { all: Vec<Node>, root: u32 }
 
@@ -166,6 +185,14 @@ mod tests {
         assert_eq!(apart(row(9), 4).len(), 4, "no more than there is room for");
         let ball: Vec<Lit> = (0..64).map(|i| { let a = i as f32 * 0.7; Lit { tri: i, corners: [[a.cos(), a.sin(), 0.], [a.cos(), a.sin(), 0.4], [0.9 * a.cos(), a.sin(), 0.2]], area: 0.2 } }).collect();
         assert_eq!(apart(ball, 256).len(), 1, "one lamp is not taken to pieces");
+    }
+
+    #[test]
+    fn flames_that_lie_apart_are_a_ball_each_where_they_are() {
+        let mut of = flames(&row(3));
+        of.sort_by(|a, b| a.0[0].total_cmp(&b.0[0]));
+        assert_eq!(of.len(), 3);
+        assert!(of.iter().enumerate().all(|(i, f)| (f.0[0] - i as f32 * 3.).abs() < 0.03 && f.1 > 0. && f.1 < 0.2 && f.2 > 0.), "{of:?}");
     }
 
     #[test]

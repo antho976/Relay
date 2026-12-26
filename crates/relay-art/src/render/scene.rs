@@ -6,7 +6,7 @@ use super::material::{Holes, Material};
 use rayon::prelude::*;
 use super::crowd::{Crowd, Twin};
 use relay_mesh::bvh::{Bvh, Moving, Wide};
-use relay_mesh::math::{cross, dot, len, sub, unit, Xf, V3};
+use relay_mesh::math::{add, cross, dot, len, mul, sub, unit, Xf, V3};
 use relay_mesh::Mesh;
 use std::collections::HashMap;
 
@@ -112,6 +112,45 @@ pub struct Scene {
 
 /// A triangle that goes about: where it is in the list, and its corners and their ways at each moment.
 type Going = (u32, Vec<[V3; 3]>, Vec<[u32; 3]>);
+
+/// How much more a small flame gives than its picture's brightness has it, and what that comes to at most: square metres of it as seen from
+/// one side. A torch as large as that gives what it shows.
+const CAST: [f32; 2] = [110., 0.016];
+
+/// What flames drawn as things (a lantern's, a candle's) cast. A picture shows one far darker than it is beside all it lights: the rest comes from a
+/// ball round it that no path meets. No more than `room` of them.
+pub fn cast(things: &[Thing], room: usize) -> Vec<Light> {
+    let mut out: Vec<Light> = Vec::new();
+    for t in things {
+        let (mat, uv) = (t.mesh.u32s("mat"), t.mesh.v2s("uv"));
+        for (k, m) in t.mats.iter().enumerate().filter(|(_, m)| m.name.to_lowercase().contains("flame") && m.emit.iter().any(|e| *e > 0.)) {
+            let (mut sum, mut all, mut lit) = ([0f32; 3], 0f32, Vec::new());
+            for f in (0..t.mesh.corners() / 3).filter(|f| mat.map_or(0, |m| m[*f] as usize).min(t.mats.len() - 1) == k) {
+                let corners = [0, 1, 2].map(|c| t.mesh.positions[t.mesh.corner_verts[f * 3 + c] as usize]);
+                let area = len(cross(sub(corners[1], corners[0]), sub(corners[2], corners[0]))) / 2.;
+                // By where it lies in its picture, of which a flame is a small part.
+                let mid = uv.map_or([0.; 2], |u| [0, 1].map(|x| (u[f * 3][x] + u[f * 3 + 1][x] + u[f * 3 + 2][x]) / 3.));
+                sum = add(sum, mul(m.read(mid, [1.; 3], 1.5, 0., f32::MAX).emit, area));
+                all += area;
+                lit.push(Lit { tri: f as u32, corners, area });
+            }
+            if all <= 0. { continue }
+            let glow = mul(sum, 1. / all);
+            for (at, r, area) in lamps::flames(&lit) {
+                let gives = (CAST[0] * area).min(CAST[1]) - area;
+                if gives <= 0. { continue }
+                // As much each way as the flame seen from a side would, that much brighter.
+                let ball = |x: &Xf| {
+                    let (o, by) = (x.point(at), (x.determinant().abs() as f32).cbrt());
+                    Light { glow: mul(glow, gives / (std::f32::consts::PI * r * r)), ghost: true, ..Light::ball(o, r * by, [1.; 3]) }
+                };
+                if t.many.is_empty() { out.push(ball(&t.xf)) } else { out.extend(t.many.iter().take(room).map(|c| ball(&t.xf.then_after(&c.place())))) }
+            }
+        }
+    }
+    out.truncate(room);
+    out
+}
 
 impl Scene {
     pub fn new(things: &[Thing], list: Vec<Light>, world: std::sync::Arc<World>, catch: Option<Catch>) -> Scene {
