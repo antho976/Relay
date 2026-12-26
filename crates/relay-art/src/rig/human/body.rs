@@ -107,7 +107,7 @@ fn shows(m: &mut Make, h: &HumanRecipe, b: &Bones) {
         m.ridge(&[cv(0., 0.), cv(0.2, 0.001), cv(0.4, 0.002), cv(0.6, 0.002), cv(0.8, 0.001), cv(0.98, 0.)], 0.012 * s, bone, true);
         m.ridge(&[cv(0.14, 0.022), cv(0.4, 0.024), cv(0.70, 0.022)], 0.019 * s, -bone * 0.85, true);
         m.raise(cv(0.72, -0.030), v(0.024, 0.03, 0.022), [0.; 3], -0.0032 * (1. - 0.8 * heavy), true);
-        m.raise(on(add(neck, v(0., -0.060, -0.040))), v(0.015, 0.03, 0.021), [0.; 3], -0.0065 * (1. - 0.6 * heavy), false);
+        m.raise(on(add(neck, v(0., -0.060, -0.040))), v(0.019, 0.03, 0.027), [0.; 3], -0.0030 * (1. - 0.6 * heavy), false);
         m.raise(on(add(arm, v(-0.004, -0.002, 0.05))), v(0.020, 0.020, 0.018), [0., 20., 0.], bone * 0.6, true);
     }
     if h.has("arms") {
@@ -118,7 +118,7 @@ fn shows(m: &mut Make, h: &HumanRecipe, b: &Bones) {
         super::hand::shows(m, h, b, &on);
     }
     super::foot::shows(m, h, b, s, &on);
-    super::muscle::lay(m, h, b, &super::muscle::Build { s, cut: 0.45 * cut * (0.4 + 0.4 * mus) * (1.15 - 0.3 * h.weight.min(1.) as f32) * (1. - 0.35 * heavy), bone: 0.55, heavy, lean, young, breast: (1. - masc).powi(2) * (1. - young) });
+    super::muscle::lay(m, h, b, &super::muscle::Build { s, cut: 0.58 * cut * (0.4 + 0.4 * mus) * (1.15 - 0.3 * h.weight.min(1.) as f32) * (1. - 0.35 * heavy), bone: 0.55, heavy, lean, young, breast: (1. - masc).powi(2) * (1. - young) });
     m.pieces.iter_mut().filter(|p| matches!(p.what, What::Raise(_))).for_each(|p| p.part = Part::Whole);
 }
 

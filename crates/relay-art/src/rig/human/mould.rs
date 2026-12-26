@@ -99,22 +99,30 @@ fn shares(h: &HumanRecipe) -> Vec<(usize, f32)> {
     let young = ((20. - h.age as f32) / 9.).clamp(0., 1.);
     let old = ((h.age as f32 - 32.) / 50.).clamp(0., 1.);
     // Its least of each together is a famine's, not a slim person's.
-    let muscle = between(0.12 + 0.88 * h.muscle as f32);
-    let weight = between(if h.weight < 0.5 { 0.14 + 0.72 * h.weight as f32 } else { 0.5 + 1.2 * (h.weight.min(1.) as f32 - 0.5) });
+    // A half of it is one who uses his body, which is past the file's middle, and the most is past the file's strongest: it was made of
+    // everybody. The file's heaviest is stout; ours is half as far again. A child has neither.
+    let (m, w) = (h.muscle as f32, h.weight.min(1.) as f32);
+    let fat = (2. * w - 1.).max(0.);
+    // Under fat less of the usual muscle is seen, and all of a strong one's.
+    let strong = if m < 0.5 { 0.12 + (1.20 + 0.10 * masc) * m } else { 0.72 + 0.05 * masc + (0.9 - 0.45 * young) * (m - 0.5) } - 0.22 * fat * (1. - m);
+    let heavy = if w < 0.5 { 0.14 + 0.72 * w } else { 0.5 + (1.75 - 0.6 * young) * (w - 0.5) };
+    let (muscle, weight) = (between(strong.clamp(0., 1.)), between(heavy.clamp(0., 1.)));
+    // What goes past the file's ends goes on by each alone: the two together, twice as far, are no body.
+    let more = [2. * (strong - 1.).max(0.), 2. * (heavy - 1.).max(0.)];
     let mut out = Vec::new();
     for (s, a) in [1. - masc, masc].into_iter().enumerate() {
         for (g, b) in [young, (1. - young) * (1. - old), old * (1. - young)].into_iter().enumerate() {
             for (m, c) in muscle.into_iter().enumerate() {
                 for (w, d) in weight.into_iter().enumerate() {
-                    let much = a * b * c * d;
+                    let past = match (m, w) { (2, 1) => more[0], (1, 2) => more[1], (1, 1) => -more[0] - more[1], _ => 0. };
+                    let much = a * b * (c * d + past);
                     if much.abs() > 1e-4 { out.push((((s * 3 + g) * 3 + m) * 3 + w, much)) }
                 }
             }
         }
     }
     // What a heavy one carries in front: a man most of it, a woman more on her hips, and either the more with years.
-    let fat = (2. * h.weight.min(1.) as f32 - 1.).max(0.);
-    if fat > 0. { out.push((54, fat.powf(1.4) * (0.36 + 0.36 * masc) * (1. - 0.6 * young) * (1. + 0.3 * old) * (1. - 0.4 * h.muscle as f32))) }
+    if fat > 0. { out.push((54, fat.powf(1.4) * (0.46 + 0.44 * masc) * (1. - 0.6 * young) * (1. + 0.3 * old) * (1. - 0.4 * h.muscle as f32))) }
     out
 }
 

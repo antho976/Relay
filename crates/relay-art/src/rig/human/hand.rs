@@ -290,7 +290,8 @@ pub fn shows(m: &mut Make, h: &HumanRecipe, b: &Bones, on: &dyn Fn(V3) -> V3) {
             line = std::iter::once(ends.0).chain(line.windows(2).flat_map(|w| [lerp(w[0], w[1], 0.25), lerp(w[0], w[1], 0.75)])).chain(std::iter::once(ends.1)).collect();
         }
         let line: Vec<V3> = line.into_iter().map(on).collect();
-        m.ridge(&line, 0.0038 * k, -deep * k, true);
+        // Wide and shallow: the skin has a point every 2 mm there, and a sharper groove than that is a row of nicks. The paint draws it fine.
+        m.ridge(&line, 0.0056 * k, -0.8 * deep * k, true);
     }
 }
 
