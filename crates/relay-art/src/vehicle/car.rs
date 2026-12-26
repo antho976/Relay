@@ -714,7 +714,11 @@ fn boot(b: &mut Rig) {
         let rings: Vec<Vec<P>> = at.iter().zip(out).map(|(y, x)| {
             let wall = mix(0.800, 0.715, ease(1.65, 1.99, *y));
             let top = 0.742 + 0.012 * ((*y - 1.17) * 3.).sin();
-            vec![[x, *y, z - 0.03], [x, *y, top - 0.045], [x + 0.008, *y, top - 0.020], [x + 0.030, *y, top - 0.004], [wall, *y, top + 0.010], [wall, *y, z - 0.03]]
+            // Under it is the hollow the wheel turns in: it stops short of that.
+            let hollow = 1.31 - *y;
+            let over = |r: f64| if hollow.abs() < r { HATCH_R + (r * r - hollow * hollow).sqrt() } else { 0. };
+            let low = over(HATCH_R * 1.13 + 0.026).clamp(z - 0.03, top - 0.012);
+            vec![[x, *y, z - 0.03], [x, *y, top - 0.045], [x + 0.008, *y, top - 0.020], [x + 0.030, *y, top - 0.004], [wall, *y, top + 0.010], [wall, *y, low], [x + 0.010, *y, low]]
         }).collect();
         b.on(c, M::Cabin).loft(&rings, true, [true; 2]);
         // A lidded box in the side, an eye to tie to, a hook, a lamp.

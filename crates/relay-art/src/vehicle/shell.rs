@@ -321,6 +321,12 @@ impl Shell {
         if len(sub(p[0], p[2])) <= len(sub(p[1], p[3])) { self.tri([q[0], q[1], q[2]], soft); self.tri([q[0], q[2], q[3]], soft) } else { self.tri([q[0], q[1], q[3]], soft); self.tri([q[1], q[2], q[3]], soft) }
     }
 
+    /// One flat sheet along a line, seen from where its first edge lies right of the way it goes: paint that needs sharp edges.
+    pub fn ribbon(&mut self, rows: &[[P; 2]]) {
+        let v: Vec<[u32; 2]> = rows.iter().map(|r| r.map(|p| self.pt(p))).collect();
+        for w in v.windows(2) { self.quad([w[0][0], w[1][0], w[1][1], w[0][1]], false) }
+    }
+
     pub fn add(&mut self, o: &Shell) {
         let first = self.p.len() as u32;
         self.p.extend(&o.p);

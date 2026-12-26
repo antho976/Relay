@@ -67,10 +67,19 @@ struct Lip { y: [f64; 2], z: f64, slope: f64, long: f64, much: f64 }
 fn lips(kind: &str) -> Vec<Lip> {
     let l = |y0: f64, y1: f64, z: f64, slope: f64, long: f64, much: f64| Lip { y: [y0, y1], z, slope, long, much };
     match kind {
-        "car" => vec![l(-0.90, 2.3, 0.938, 0.028, 0.46, 0.), l(-0.10, 0.035, 0.798, 0., 0.34, 0.16), l(0.77, 0.90, 0.798, 0., 0.34, 0.16), l(1.40, 1.56, 0.70, 0., 0.24, 0.12), l(1.72, 2.3, 0.70, 0., 0.22, 0.05)],
+        "car" => vec![l(-0.90, 2.3, 0.938, 0.028, 0.46, 0.), l(-0.10, 0.035, 0.798, 0., 0.34, 0.16), l(0.77, 0.90, 0.798, 0., 0.34, 0.16), l(1.56, 1.68, 0.70, 0., 0.24, 0.12)],
         "pickup" => vec![l(-0.95, 1.05, 1.110, 0., 0.50, 0.), l(1.05, 2.8, 1.128, 0., 0.46, 0.), l(-0.105, 0.03, 0.972, 0., 0.34, 0.16), l(0.77, 0.905, 0.972, 0., 0.34, 0.16), l(1.36, 1.56, 0.90, 0., 0.26, 0.12)],
         "truck" => vec![l(-1.60, 3.9, 3.310, 0., 1.9, 0.), l(-3.02, -2.10, 1.790, 0., 0.60, 0.), l(-3.9, -3.02, 1.640, 0., 0.45, 0.), l(-3.3, -1.86, 2.700, 0., 0.55, 0.), l(-2.33, -2.16, 1.680, 0., 0.45, 0.16)],
         _ => vec![],
+    }
+}
+
+/// The same on its tail: from `x[0]` to `x[1]` out from its middle, at a height at the first and rising by `slope` a metre.
+fn tail_lips(kind: &str) -> &'static [([f64; 2], f64, f64, f64, f64)] {
+    match kind {
+        // Under the band of light, the plate and the lamps.
+        "car" => &[([0., 0.545], 0.766, 0., 0.15, 0.02), ([0., 0.262], 0.555, 0., 0.13, 0.05), ([0.665, 0.80], 0.748, 0.45, 0.20, 0.06)],
+        _ => &[],
     }
 }
 
@@ -131,6 +140,14 @@ impl Of<'_> {
             let steep = if road { upward().step(0.93, 0.70) } else { side.clone() };
             // A wreck has sunk away from under its rails: there it comes out of the dark by and by.
             let start = if wreck && self.kind == "truck" { [-0.02, 0.60] } else { [-0.003, 0.003] };
+            let out = Field::Axis(0).max(Field::Axis(0) * -1.);
+            for (i, (x, z, slope, long, much)) in tail_lips(self.kind).iter().enumerate() {
+                let down = (out.clone() + num(-x[0])) * *slope + num(*z) + Field::Axis(2) * -1.;
+                let here = out.clone().step(x[0] - 0.004, x[0] + 0.004) * out.clone().step(x[1], x[1] - 0.02) * Field::Axis(1).step(1.80, 1.84) * down.clone().step(-0.003, 0.003);
+                // A few come down, most of the edge stays dry: each its own length.
+                let run = brings.clone() + num(*much) + down.clone() * (-0.22 / long) + (cloud(0.05, 0.6, 0.2, s + 25 + i as u32) + num(-0.5)) * 0.16;
+                v.push(stain(shade(to(dust, [0.35; 3], 0.4), 0.62, 0.), run.step(0.515, 0.62) * here * (down.step(1.15 * long, 0.) * 0.75 + num(0.25)) * 0.86 * takes));
+            }
             for (i, l) in lips(self.kind).iter().enumerate() {
                 let down = down_from(l);
                 let here = Field::Axis(1).step(l.y[0], l.y[0] + 0.03) * (num(1.) - Field::Axis(1).step(l.y[1] - 0.03, l.y[1])) * down.clone().step(start[0], start[1]);
@@ -207,7 +224,6 @@ impl Of<'_> {
             Layer { color: Some(Paint::Ramp(tone, vec![c("#23140e"), c("#40241a"), c("#5f3420"), c("#82492a"), c("#9c6039")])), rough: Some(num(0.93)), metal: Some(num(0.)), height: Some(cloud(0.006, 0.74, 0., s + 35) * 3.5e-4), mask: Some(if pitted { place.step(cut, cut + 0.09).max(pits) } else { place.step(cut, cut + 0.09) }), grain: crate::tex::grain::number("rust").map(|n| (n, 1.)), fill: 0.7, ..Layer::default() },
         ]
     }
-    /// Sheet metal, painted: primer and bare metal where its edges were knocked.
     /// Its number, sprayed on through a stencil, so that it is there however few triangles lie under it.
     fn numbers(&self) -> Layer {
         let mask = super::armour::numbers().iter().map(|(f, h)| {
@@ -217,11 +233,16 @@ impl Of<'_> {
             // Up a slope a figure is as tall as on the flat.
             let lean = if up == 1 { 0.94 } else { 0.97 };
             let u = (Field::Axis(k as u8) + num(-at[k])) * (run[k] / h);
-            let v = (Field::Axis(up as u8) + num(-at[up])) * (1. / (h * 0.86 * lean)) + num(0.5);
+            let v = (Field::Axis(up as u8) + num(-at[up])) * (1. / (h * 0.86 * lean));
             let soft = 0.0022 / h;
-            let bars = super::armour::FIGURES.iter().enumerate().flat_map(|(i, b)| b.iter().map(move |q| (i, q))).map(|(i, [x0, y0, x1, y1])| {
-                let x = (i as f64 - 1.5) * 0.80 + 0.10;
-                u.clone().step(x + x0 - soft, x + x0 + soft) * u.clone().step(x + x1 + soft, x + x1 - soft) * v.clone().step(y0 - soft, y0 + soft) * v.clone().step(y1 + soft, y1 - soft)
+            let bars = super::armour::stretches().into_iter().map(|(q, on)| {
+                // Inside all four of its sides; where the stroke goes on a little past its end, or a line would show there.
+                (0..4).map(|i| {
+                    let (a, b) = (q[i], q[(i + 1) % 4]);
+                    let (d, l) = ([b[0] - a[0], b[1] - a[1]], (b[0] - a[0]).hypot(b[1] - a[1]));
+                    let past = if i == 1 && on[1] || i == 3 && on[0] { 2. * soft } else { 0. };
+                    (u.clone() * (-d[1] / l) + v.clone() * (d[0] / l) + num((d[1] * a[0] - d[0] * a[1]) / l)).step(-soft - past, soft - past)
+                }).reduce(|a, b| a * b).unwrap_or(num(0.))
             }).reduce(Field::max).unwrap_or(num(0.));
             let there = Field::Ball { at, r: [if k == 0 { h * 1.4 } else { 0.10 }, h * 1.4, if up == 1 { 0.22 } else { h } ] }.step(1., 0.98);
             bars * there * Field::Facing(face).step(0.5, 0.7)
@@ -230,6 +251,7 @@ impl Of<'_> {
         one(shade(c("#c9c8bb"), self.pick([1., 0.92, 0.78]), 0.), self.pick([0.6, 0.7, 0.85]), 0., mask * thin * 0.94)
     }
 
+    /// Sheet metal, painted: primer and bare metal where its edges were knocked.
     fn paint(&self, color: Rgb, shines: bool) -> Vec<Layer> {
         let s = self.seed;
         let wear = self.pick([if self.kind == "armoured" { 0.30 } else { 0.16 }, 0.42, 0.9]);
@@ -348,7 +370,7 @@ impl Of<'_> {
     fn of(&self, m: M, paint: Rgb, second: Rgb, shines: bool) -> Vec<Layer> {
         let big = self.kind == "ship";
         let mut v = match m {
-            M::Paint if self.kind == "armoured" => { let mut v = self.paint(paint, shines); v.insert(1, self.numbers()); v }
+            M::Paint if self.kind == "armoured" => { let mut v = self.paint(paint, shines); v.push(self.numbers()); v }
             M::Paint => self.paint(paint, shines),
             M::Second => self.paint(second, false),
             M::Trim | M::Ink => self.ready("plastic", if self.boat() { "#1c1a18" } else { "#1a1b1d" }, |l| { l.rough = Some(if self.boat() { 0.72 } else { 0.55 }); if big { l.scale = 4. } }),
@@ -518,7 +540,7 @@ pub fn texture(rig: &Rig, s: &Spec, span: Span) -> Texture {
     match kind {
         "ship" => { set("Timber", &[M::Wood, M::Deck, M::Trim], size); set("Sails", &[M::Sail], size) }
         "rowboat" => set("Band", &[M::Second], (size / 2).max(size.min(256))),
-        _ => { if kind == "truck" { set("Black", &[M::Trim, M::Ink], (size / 2).max(size.min(256))) } set("Running", &[M::Steel, M::Metal], size); set("Rubber", &[M::Rubber], (size / 2).max(size.min(256))) }
+        _ => { if matches!(kind, "truck" | "armoured") { set("Black", &[M::Trim, M::Ink], (size / 2).max(size.min(256))) } set("Running", &[M::Steel, M::Metal], size); set("Rubber", &[M::Rubber], (size / 2).max(size.min(256))) }
     }
     Texture { mats, over: vec![], size, auto: false, quick: None, margin, light: false, plain: false, high: vec![], cage: None, dense, keep: false, grain: 1., green: Green::Unreal, out: Out::Glb, lightmap: false, sets, span }
 }

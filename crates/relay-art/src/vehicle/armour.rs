@@ -28,12 +28,29 @@ fn face(r: &[Rib], i: usize, k: usize) -> (Frame, Vec<Q>) {
     (f, c.iter().map(|q| { let d = sub(*q, o); [dot(d, f.x), dot(d, f.y)] }).collect())
 }
 
-/// The figures of its number: bars in a cell 0.6 wide and 1 high, a bridge left where a stencil has one.
-pub const FIGURES: [&[[f64; 4]]; 3] = [
-    &[[0., 0.84, 0.50, 1.], [0.43, 0.56, 0.60, 0.94], [0.06, 0.43, 0.54, 0.58], [0., 0.06, 0.17, 0.46], [0.10, 0., 0.60, 0.16]],
-    &[[0., 0.08, 0.17, 0.92], [0.43, 0.08, 0.60, 0.92], [0.07, 0.85, 0.265, 1.], [0.335, 0.85, 0.53, 1.], [0.07, 0., 0.265, 0.15], [0.335, 0., 0.53, 0.15]],
-    &[[0., 0.36, 0.17, 1.], [0., 0.28, 0.35, 0.43], [0.38, 0., 0.55, 1.], [0.53, 0.28, 0.63, 0.43]],
+/// The figures of its number, each a few strokes along the middle of its lines in a cell 0.6 wide and 1 high, their corners
+/// cut off and a bridge left where a stencil has one.
+const FIGURES: [&[&[Q]]; 3] = [
+    &[&[[0., 0.92], [0.41, 0.92], [0.52, 0.81], [0.52, 0.62], [0.41, 0.51], [0.19, 0.51], [0.08, 0.40], [0.08, 0.08], [0.60, 0.08]]],
+    &[&[[0.265, 0.92], [0.19, 0.92], [0.08, 0.81], [0.08, 0.19], [0.19, 0.08], [0.265, 0.08]], &[[0.335, 0.92], [0.41, 0.92], [0.52, 0.81], [0.52, 0.19], [0.41, 0.08], [0.335, 0.08]]],
+    &[&[[0.08, 1.], [0.08, 0.355], [0.35, 0.355]], &[[0.465, 1.], [0.465, 0.]], &[[0.55, 0.355], [0.64, 0.355]]],
 ];
+/// Both edges of each stroke, right and left of the way it goes, about the number's middle, as tall as 1.
+fn strokes() -> Vec<Vec<[Q; 2]>> {
+    FIGURES.iter().enumerate().flat_map(|(i, f)| f.iter().map(move |l| {
+        let way = |j: usize| { let (a, b) = (l[j], l[j + 1]); let d = (b[0] - a[0]).hypot(b[1] - a[1]); [-(b[1] - a[1]) / d, (b[0] - a[0]) / d] };
+        (0..l.len()).map(|j| {
+            // Where two stretches meet both end on the line that halves their corner.
+            let (m, n) = (way(j.saturating_sub(1)), way(j.min(l.len() - 2)));
+            let k = 0.08 * 2. / ((m[0] + n[0]).powi(2) + (m[1] + n[1]).powi(2));
+            [-k, k].map(|k| [(i as f64 - 1.5) * 0.80 + 0.10 + l[j][0] + k * (m[0] + n[0]), l[j][1] - 0.5 + k * (m[1] + n[1])])
+        }).collect()
+    })).collect()
+}
+/// A four-sided piece for each stretch of a stroke, and whether the stroke goes on at its beginning and its end.
+pub fn stretches() -> Vec<([Q; 4], [bool; 2])> {
+    strokes().iter().flat_map(|l| l.windows(2).enumerate().map(|(j, w)| ([w[0][0], w[1][0], w[1][1], w[0][1]], [j > 0, j + 2 < l.len()])).collect::<Vec<_>>()).collect()
+}
 /// Where its number is sprayed on, so that it is there however few triangles lie under it: once on each side and once before the turret, and how tall it is.
 pub fn numbers() -> [(Frame, f64); 3] {
     let (f, o) = face(&ribs(), 2, 2);
@@ -200,6 +217,11 @@ fn kit(b: &mut Rig, r: &[Rib]) {
     // What one may not do there. Its number is sprayed on with the paint: see `numbers`.
     let white = |b: &mut Rig, f: &Frame, says: &str, h: f64| letters(b.on(c, M::Plate), f, says, h, 0.0016);
     for (x, y, w) in [(-0.56, -0.43, 0.20), (-0.60, -0.46, 0.16)] { b.on(c, M::Plate).block(&g, [x - w, y - 0.006, 0.], [x + w, y + 0.006, 0.0016], 0.) }
+    // Over what is sprayed on lies the same in one flat sheet, whose edges stay sharp from close by.
+    for (f, h) in numbers() {
+        let up = if f.z[2] > 0.5 { (h * 0.86 * 0.94) / f.y[1].abs() } else { (h * 0.86 * 0.97) / f.y[2].abs() };
+        for l in strokes() { b.on(c, M::Plate).ribbon(&l.iter().map(|r| r.map(|q| f.of([q[0] * h, q[1] * up, 0.0010]))).collect::<Vec<_>>()) }
+    }
     let (f, o) = face(r, 2, 2);
     let (lo, hi) = o.iter().fold(([f64::MAX; 2], [f64::MIN; 2]), |(l, h), q| ([l[0].min(q[0]), l[1].min(q[1])], [h[0].max(q[0]), h[1].max(q[1])]));
     for s in [1., -1.] {
