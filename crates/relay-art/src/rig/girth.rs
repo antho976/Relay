@@ -98,6 +98,8 @@ pub fn clear(f: &Figure, c: &mut Clip) {
     let at = |n: &str| f.joints.iter().position(|j| moved::plain(&j.name) == n);
     let Some(chest) = at("spine_03") else { return };
     let n = c.frames.len();
+    // What hangs is not where it was at rest: a leg set forward or a hip let down brings it out by some centimetres.
+    let room = if f.sways.is_empty() { 0.02 } else { 0.09 };
     for (side, s) in [("l", 1f32), ("r", -1.)] {
         let bones = ["upperarm", "lowerarm", "hand", "middle_01", "middle_03"].map(|b| at(&format!("{b}_{side}")));
         let [Some(arm), Some(elbow), Some(hand), ..] = bones else { continue };
@@ -118,7 +120,7 @@ pub fn clear(f: &Figure, c: &mut Clip) {
                     let first = last == o;
                     last = p;
                     !girth.holds(&rest, &g, p, *r) && (first || !girth.holds(&rest, &g, mid, *r))
-                }) && tips.iter().all(|t| !girth.holds(&rest, &g, add(o, turn(q, sub(*t, o))), 0.02 * girth.size))
+                }) && tips.iter().all(|t| !girth.holds(&rest, &g, add(o, turn(q, sub(*t, o))), room * girth.size))
             };
             (0..=35).map(|i| i as f32 * 2.).find(|d| clear(*d)).unwrap_or(0.)
         }).collect();
