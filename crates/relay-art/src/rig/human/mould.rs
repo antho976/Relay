@@ -156,8 +156,8 @@ pub struct Mould {
     pub faces: Vec<[u32; 4]>,
     /// Which are of the hand or the foot, and made finer.
     pub fine: Vec<bool>,
-    /// How much of each point is each finger's.
-    pub fingers: Vec<[f32; 5]>,
+    /// How much of each point is each finger's, and the whole arm's.
+    pub fingers: Vec<[f32; 6]>,
     /// Each toe's joints and end, the big one first.
     pub toes: [[V3; 4]; 5],
 }
@@ -230,7 +230,7 @@ pub fn mould(h: &HumanRecipe, b: &Bones) -> Mould {
         let y = own_ankle[1] - p[1];
         let whole = own_ankle[1] - own_ball[1];
         let y = if y < 0. { y * kf } else if y < whole { y * reach / whole } else { reach + (y - whole) * kf };
-        [ankle[0] + (p[0] - own_ankle[0]) * kf, ankle[1] - y, (p[2] - floor) * kf]
+        [ankle[0] + (p[0] - own_ankle[0]) * kf * 0.975, ankle[1] - y, (p[2] - floor) * kf]
     };
     // ---- what is left of its head is the neck gone on up inside ours: no wider than it is half way, and soon at its end
     let axis = |z: f32| { let (a, c) = (neck, j[joint::HEAD]); a[1] + (c[1] - a[1]) * ((z - a[2]) / (c[2] - a[2])).clamp(0., 1.) };
@@ -278,7 +278,7 @@ pub fn mould(h: &HumanRecipe, b: &Bones) -> Mould {
     // The big one has a joint fewer: half way along its first bone stands for it.
     let toe = |i: usize, n: usize| if i > 0 { of_toe(i, n) } else { [of_toe(0, 0), lerp(of_toe(0, 0), of_toe(0, 1), 0.5), of_toe(0, 1), of_toe(0, 2)][n] };
     let fine = base.by.iter().map(|w| w.iter().filter(|x| (part::HAND..part::THIGH).contains(&x.0) || x.0 >= part::FOOT).map(|x| x.1).sum::<f32>() > 0.3).collect();
-    let fingers = base.own.iter().map(|w| { let mut out = [0f32; 5]; for (k, w) in w { if (part::FINGER..part::THIGH).contains(k) { out[((k - part::FINGER) / 3) as usize] += w } } out }).collect();
+    let fingers = base.own.iter().map(|w| { let mut out = [0f32; 6]; for (k, w) in w { if (part::UPPER..part::THIGH).contains(k) { out[5] += w } if (part::FINGER..part::THIGH).contains(k) { out[((k - part::FINGER) / 3) as usize] += w } } out }).collect();
     Mould { at: laid, faces: base.faces.clone(), fine, fingers, toes: std::array::from_fn(|i| std::array::from_fn(|n| toe(i, n))) }
 }
 
@@ -304,7 +304,7 @@ impl Mould {
         let (mut sum, mut count, mut rim) = (vec![[0f32; 3]; n], vec![0f32; n], vec![[u32::MAX; 2]; n]);
         let mut fine = self.fine.clone();
         let mut fingers = self.fingers.clone();
-        let mean = |v: &[u32]| -> [f32; 5] { std::array::from_fn(|k| v.iter().map(|v| self.fingers[*v as usize][k]).sum::<f32>() / v.len() as f32) };
+        let mean = |v: &[u32]| -> [f32; 6] { std::array::from_fn(|k| v.iter().map(|v| self.fingers[*v as usize][k]).sum::<f32>() / v.len() as f32) };
         for e in edges.chunk_by(|a, b| (a.0, a.1) == (b.0, b.1)) {
             let (a, b) = (e[0].0 as usize, e[0].1 as usize);
             let m = mul(add(self.at[a], self.at[b]), 0.5);

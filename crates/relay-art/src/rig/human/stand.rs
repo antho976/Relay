@@ -17,8 +17,8 @@ pub struct Stand {
     /// Where a block's own numbers begin, and how many steps it has; none has 0.
     fine: Vec<(u32, u32)>,
     far: Vec<f32>,
-    /// Its fingers' own triangles, and how much of each corner is whose.
-    whose: Option<(Tree, Vec<[[f32; 5]; 3]>)>,
+    /// Its own triangles, and how much of each corner is whose.
+    whose: Option<(Tree, Vec<[[f32; 6]; 3]>)>,
 }
 
 /// The triangles, in boxes in boxes.
@@ -176,18 +176,16 @@ impl Stand {
         Stand { lo, block, n, coarse, fine, far, whose: None }
     }
 
-    /// The same, knowing which finger each point of the skin is of.
-    pub fn with(self, at: &[V3], tris: &[[u32; 3]], fingers: &[[f32; 5]]) -> Stand {
-        let own: Vec<[u32; 3]> = tris.iter().copied().filter(|t| t.iter().any(|v| fingers[*v as usize].iter().sum::<f32>() > 0.02)).collect();
-        if own.is_empty() { return self }
-        let tree = Tree::new(at, &own, &vec![false; at.len()]);
-        let by = tree.id.iter().map(|i| own[*i as usize].map(|v| fingers[v as usize])).collect();
+    /// The same, knowing how much of each point of the skin is each finger's, thumb first, and how much the whole arm's.
+    pub fn with(self, at: &[V3], tris: &[[u32; 3]], shares: &[[f32; 6]]) -> Stand {
+        let tree = Tree::new(at, tris, &vec![false; at.len()]);
+        let by = tree.id.iter().map(|i| tris[*i as usize].map(|v| shares[v as usize])).collect();
         Stand { whose: Some((tree, by)), ..self }
     }
 
-    /// How much of a place on the left hand's skin is each finger's, thumb first; the rest is nobody's.
-    pub fn finger(&self, p: V3) -> [f32; 5] {
-        let Some((tree, by)) = &self.whose else { return [0.; 5] };
+    /// How much of a place on the left half's skin is each finger's, thumb first, and how much the whole arm's.
+    pub fn whose(&self, p: V3) -> [f32; 6] {
+        let Some((tree, by)) = &self.whose else { return [0.; 6] };
         let t = tree.nearest(p, 0).0;
         let k: [f32; 3] = std::array::from_fn(|k| { let d = sub(p, tree.tri[t][k]); 1. / (dot(d, d) + 1e-9) });
         let sum: f32 = k.iter().sum();

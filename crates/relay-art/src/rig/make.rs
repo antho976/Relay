@@ -1152,7 +1152,7 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
     super::holds::add_to(&mut f, &r.holds)?;
     // Last, so nothing above need know of them.
     if let Some(t) = &r.twist {
-        super::helpers::add(&mut f, t).map_err(|e| fault(&t.span, e))?;
+        super::helpers::add(&mut f, t, if r.human.as_ref().is_some_and(|h| super::human::body::moulded(h)) { 0.15 } else { 0.38 }).map_err(|e| fault(&t.span, e))?;
     }
     Ok(f)
 }

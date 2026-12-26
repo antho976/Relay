@@ -279,7 +279,7 @@ pub fn shows(m: &mut Make, h: &HumanRecipe, b: &Bones, on: &dyn Fn(V3) -> V3) {
     let (wrist, i, p) = (b.at("hand_l"), b.at("index_01_l"), b.at("pinky_01_l"));
     let (long, wide) = (sub(lerp(i, p, 0.5), wrist), sub(p, i));
     for (line, deep) in [
-        (&[(0.86f32, 1.20f32), (0.80, 0.95), (0.80, 0.6), (0.90, 0.28), (1.00, 0.10)][..], 0.0011),
+        (&[(0.80f32, 1.02f32), (0.79, 0.90), (0.80, 0.6), (0.90, 0.28), (1.00, 0.10)][..], 0.0011),
         (&[(0.80, -0.16), (0.72, 0.15), (0.62, 0.55), (0.48, 0.90)], 0.0010),
         (&[(0.80, -0.16), (0.66, 0.02), (0.42, 0.22), (0.18, 0.30), (0.04, 0.28)], 0.0014),
     ] {
@@ -309,7 +309,7 @@ pub struct Holds {
     f: Frame,
     d: [Digit; 5],
     /// A skin that knows its own fingers.
-    skin: Option<std::sync::Arc<super::stand::Stand>>,
+    pub skin: Option<std::sync::Arc<super::stand::Stand>>,
 }
 
 impl Holds {
@@ -334,8 +334,8 @@ impl Holds {
         let (b, c) = (past(t.at[1], add(bone(t, 0), bone(t, 1)), 0.018), past(t.at[2], add(bone(t, 1), bone(t, 2)), 0.014));
         // Past its knuckle only what is near it.
         let near = ease((theirs - mine) / (0.012 * k) + 0.2);
-        let whose = self.skin.as_ref().map_or([0.; 5], |s| s.finger(p));
-        let known: f32 = whose.iter().sum::<f32>().min(1.);
+        let whose = self.skin.as_ref().map_or([0.; 6], |s| s.whose(p));
+        let known: f32 = whose[..5].iter().sum::<f32>().min(1.);
         let near = near + (whose[0] / known.max(1e-6) - near) * known;
         let (b, c) = (b * near, c * near);
         out[0] = [share * (1. - b), share * b * (1. - c), share * b * c];
@@ -348,7 +348,7 @@ impl Holds {
             let of = of + (whose[i] / (known - whose[0]).max(1e-6) - of) * (known - whose[0]).clamp(0., 1.);
             // On the palm's side the skin goes with the palm as far as the web.
             let inner = ease(-dot(sub(p, d.at[0]), self.f.up) / (0.016 * k));
-            let a = past(add(d.at[0], mul(bone(d, 0), (0.001 + 0.010 * inner) * k)), add(self.f.long, bone(d, 0)), 0.028);
+            let a = past(add(d.at[0], mul(bone(d, 0), (0.001 + 0.010 * inner) * k)), add(self.f.long, bone(d, 0)), if self.skin.is_some() { 0.036 } else { 0.028 });
             // Inside a bent joint the skin is short by as much as it is thick: over less than that it would fold back through itself.
             let short = |n: usize| ease(dot(sub(p, d.at[n]), mul(off(d.nail, bone(d, n)), -1.)) / (0.014 * k));
             let (b, c) = (past(d.at[1], add(bone(d, 0), bone(d, 1)), 0.0150 + (if self.skin.is_some() { 0.015 } else { 0.010 }) * short(1)), past(d.at[2], add(bone(d, 1), bone(d, 2)), 0.0125 + (if self.skin.is_some() { 0.012 } else { 0.008 }) * short(2)));

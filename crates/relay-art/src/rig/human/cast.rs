@@ -13,7 +13,7 @@ use super::head::{Face, Lines};
 use super::skin::Skin;
 use rayon::prelude::*;
 use relay_mesh::bvh::Bvh;
-use relay_mesh::math::{add, dot, len, lerp, mul, sub, unit, V3};
+use relay_mesh::math::{add, cross, dot, len, lerp, mul, sub, unit, V3};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -528,16 +528,49 @@ impl Cast {
             let kept = meshopt::simplify_with_attributes_and_locks_decoder(&index, &at, &up, &[tilt; 3], 3 * std::mem::size_of::<f32>(), stay, (most * 3).min(index.len()), f32::MAX, meshopt::SimplifyOptions::ErrorAbsolute, None);
             kept.as_chunks::<3>().0.iter().map(|t| { let t = t.map(|v| of[v as usize]); (t, wet || small && t.iter().any(|v| self.is[*v as usize][2] > 0.5)) }).collect::<Vec<_>>()
         }).collect() };
-        let made = less(&stay);
+        let mut made = less(&stay);
         // The body is sewn to the neck's rim: a sliver folded over beside it breaks the seam open. Then what is beside the rim stays too.
         let rim = |v: u32| self.is[v as usize][1] > 0.999;
         let own: HashSet<(u32, u32)> = made.iter().flat_map(|t| (0..3).map(move |k| (t.0[k], t.0[(k + 1) % 3]))).filter(|e| rim(e.0) && rim(e.1)).collect();
         let open: HashMap<u32, u32> = own.iter().filter(|e| !own.contains(&(e.1, e.0))).copied().collect();
         let ends: HashSet<u32> = open.values().copied().collect();
         let whole = open.keys().filter(|a| !ends.contains(a)).count() == 1 && ends.len() == open.len();
-        if whole { return made }
-        for (t, _) in all.iter().filter(|t| t.0.iter().any(|v| rim(*v))) { t.iter().for_each(|v| stay[to(*v)] = true) }
-        less(&stay)
+        if !whole {
+            for (t, _) in all.iter().filter(|t| t.0.iter().any(|v| rim(*v))) { t.iter().for_each(|v| stay[to(*v)] = true) }
+            made = less(&stay);
+        }
+        if !small { self.turned(&mut made) }
+        made
+    }
+
+    /// Splinters are what is left where points of one line went: the edge along each is turned across the two triangles it parts.
+    fn turned(&self, tris: &mut [([u32; 3], bool)]) {
+        let p = |v: u32| self.at[v as usize];
+        let face = |t: [u32; 3]| cross(sub(p(t[1]), p(t[0])), sub(p(t[2]), p(t[0])));
+        let thin = |t: [u32; 3]| { let l = (0..3).map(|k| len(sub(p(t[k]), p(t[(k + 1) % 3])))).fold(0f32, f32::max); l * l / len(face(t)).max(1e-12) };
+        for _ in 0..4 {
+            let mut at: HashMap<(u32, u32), usize> = HashMap::new();
+            for (i, (t, _)) in tris.iter().enumerate() { for k in 0..3 { at.insert((t[k], t[(k + 1) % 3]), i); } }
+            let mut done = vec![false; tris.len()];
+            let mut any = false;
+            for i in 0..tris.len() {
+                let (t, wet) = tris[i];
+                let was = thin(t);
+                if done[i] || was < 16. { continue }
+                let long = |k: usize| len(sub(p(t[k]), p(t[(k + 1) % 3])));
+                let k = (0..3).max_by(|a, b| long(*a).total_cmp(&long(*b))).unwrap_or(0);
+                let (a, b, c) = (t[k], t[(k + 1) % 3], t[(k + 2) % 3]);
+                let Some(j) = at.get(&(b, a)).copied().filter(|j| !done[*j] && *j != i && tris[*j].1 == wet) else { continue };
+                let Some(d) = tris[j].0.into_iter().find(|v| *v != a && *v != b) else { continue };
+                if at.contains_key(&(c, d)) || at.contains_key(&(d, c)) { continue }
+                let (x, y) = ([c, a, d], [d, b, c]);
+                let way = add(face(t), face(tris[j].0));
+                if dot(face(x), way) <= 0. || dot(face(y), way) <= 0. || thin(x).max(thin(y)) >= was.max(thin(tris[j].0)) { continue }
+                (tris[i].0, tris[j].0) = (x, y);
+                (done[i], done[j], any) = (true, true, true);
+            }
+            if !any { break }
+        }
     }
 
     /// The rims of the upper and the lower lid, from the inner corner.
