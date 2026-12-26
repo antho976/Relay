@@ -384,7 +384,9 @@ pub fn seen(w: &Whole, at: &[V3], frame: usize) -> Vec<Spot> {
             // Skin that lies smooth however far it is drawn is no shard, and two faces at an armpit no crumpled cloth.
             let rough = || h.iter().filter(|i| { let t = face(**i); marks[t] & 1 > 0 && (marks[t] & 8 > 0 && drawn[t] > 1.25 * DRAWN || drawn[t] > 2. * DRAWN || w.both(t)) }).count() * 4 >= many[1];
             let many_faces = || { let mut f: Vec<usize> = h.iter().map(|i| face(*i)).filter(|t| marks[*t] & 2 > 0).collect(); f.sort_unstable(); f.dedup(); f.len() >= CRUMPLED };
-            if match most { 1 => !rough(), 2 => !many_faces(), _ => false } { continue }
+            // The back of a far edge seen on one row of pixels along the near one is how the picture was drawn, and no hole.
+            let row = || { let on: std::collections::HashSet<usize> = h.iter().copied().collect(); !h.iter().any(|i| (on.contains(&(i + 1)) || on.contains(&(i - 1))) && (on.contains(&(i + p.w)) || on.contains(&(i - p.w)))) };
+            if match most { 0 => row(), 1 => !rough(), 2 => !many_faces(), _ => false } { continue }
             out.push(Spot { times: far[far.len() * 9 / 10], ..spot(&h, [Kind::Back, Kind::Drawn, Kind::Folded][most], 0) });
         }
         out
