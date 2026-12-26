@@ -36,6 +36,32 @@ impl Make {
         }
     }
 
+    /// The same of an egg that lies along three directions of its own.
+    pub fn mold(&mut self, at: V3, r: V3, turn: [V3; 3], h: f32) {
+        if h.abs() > 1e-6 { self.put(Shape::Lump(Form::Egg { at, r, turn }), What::Raise(h), true) }
+    }
+
+    /// A cord under the skin: a soft curve by some places on it, each with how much of `h` it stands out there.
+    pub fn cord(&mut self, points: &[(V3, f32)], wide: f32, h: f32) {
+        let mut p = points.to_vec();
+        for _ in 0..3 {
+            let mix = |a: &(V3, f32), b: &(V3, f32), t: f32| (lerp(a.0, b.0, t), a.1 + (b.1 - a.1) * t);
+            p = std::iter::once(p[0]).chain(p.windows(2).flat_map(|w| [mix(&w[0], &w[1], 0.25), mix(&w[0], &w[1], 0.75)])).chain(std::iter::once(p[p.len() - 1])).collect();
+        }
+        // Eggs so near each other that together they are one ridge.
+        let step = wide * 0.45;
+        let mut left = 0.;
+        for w in p.windows(2) {
+            let l = len(sub(w[1].0, w[0].0));
+            while left < l {
+                let t = left / l.max(1e-9);
+                self.raise(lerp(w[0].0, w[1].0, t), [wide; 3], [0.; 3], h * 0.42 * (w[0].1 + (w[1].1 - w[0].1) * t), true);
+                left += step;
+            }
+            left -= l;
+        }
+    }
+
     /// The same along a line of points: a ridge, or a fold when `h` is below 0.
     pub fn ridge(&mut self, points: &[V3], wide: f32, h: f32, both: bool) {
         for w in points.windows(2) {
@@ -104,8 +130,8 @@ fn shows(m: &mut Make, h: &HumanRecipe, b: &Bones) {
         let (from, to) = (add(neck, v(0.020, -0.060, -0.052)), add(arm, v(-0.010, -0.020, 0.045)));
         let bone = 0.0052 * (1. - 0.85 * heavy) * (1. - 0.5 * young) * (1. + 0.5 * lean + 0.2 * old);
         let cv = |t: f32, up: f32| on(add(lerp(from, to, t), v(0., -0.016 * (t * std::f32::consts::PI * 1.25).sin(), up)));
-        m.ridge(&[cv(0., 0.), cv(0.2, 0.001), cv(0.4, 0.002), cv(0.6, 0.002), cv(0.8, 0.001), cv(0.98, 0.)], 0.012 * s, bone, true);
-        m.ridge(&[cv(0.14, 0.022), cv(0.4, 0.024), cv(0.70, 0.022)], 0.019 * s, -bone * 0.85, true);
+        m.ridge(&[cv(0., 0.), cv(0.2, 0.001), cv(0.4, 0.002), cv(0.6, 0.002), cv(0.8, 0.001), cv(0.98, 0.)], 0.017 * s, bone * 0.95, true);
+        m.ridge(&[cv(0.10, 0.026), cv(0.4, 0.029), cv(0.74, 0.026)], 0.026 * s, -bone * 0.8, true);
         m.raise(cv(0.72, -0.030), v(0.024, 0.03, 0.022), [0.; 3], -0.0032 * (1. - 0.8 * heavy), true);
         m.raise(on(add(neck, v(0., -0.060, -0.040))), v(0.019, 0.03, 0.027), [0.; 3], -0.0030 * (1. - 0.6 * heavy), false);
         m.raise(on(add(arm, v(-0.004, -0.002, 0.05))), v(0.020, 0.020, 0.018), [0., 20., 0.], bone * 0.6, true);

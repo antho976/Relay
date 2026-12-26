@@ -3,6 +3,7 @@
 //! for its face. `build.rs` says what it may be told, `body.rs` and `head.rs` what it is made
 //! of, `skin.rs` how that becomes triangles.
 
+pub mod bend;
 pub mod body;
 pub mod brute;
 pub mod build;
@@ -130,6 +131,8 @@ struct Sizes {
     most: f32,
     /// A middle, how far round it, and the size there; larger further off.
     spots: Vec<(V3, f32, f32)>,
+    /// How round it is at each place, in a body with the triangles to be round.
+    bend: Option<bend::Bend>,
     /// It has rolls of flesh, with creases between them.
     folds: bool,
     /// How far apart the points of the head's rim are, which the skin's next to it begin with.
@@ -147,6 +150,8 @@ impl Sizes {
         // Fingers and what the recipe added are thinner than their place says.
         let thin = f.from_part(q, |x| matches!(x, Part::Own(_)));
         let h = h.min(0.010 * self.s + 0.3 * thin.max(0.));
+        // What turns fast has short edges, or its outline has corners; not so short that a crease takes what a finger needs.
+        let h = match &self.bend { Some(b) => h.min(b.long(q).max(0.0013 * self.s)), None => h };
         let h = if self.rim > 0. { h.min(1.2 * self.rim + 0.4 * off) } else { h };
         if self.folds { h.min(0.0060 * self.s + 0.30 * f.crease(q)) } else { h }
     }
@@ -203,7 +208,7 @@ struct Shares {
 impl Shares {
     fn of(tris: u32, folds: bool) -> Shares {
         // By how large the parts of a usual body are where each has triangles as large as its place asks for.
-        const AT: [(f32, [f32; 3]); 10] = [(4e3, [0.443, 0.266, 0.218]), (6e3, [0.40, 0.266, 0.218]), (8e3, [0.417, 0.266, 0.218]), (12e3, [0.47, 0.266, 0.217]), (16e3, [0.474, 0.292, 0.235]), (25e3, [0.476, 0.332, 0.261]), (40e3, [0.36, 0.33, 0.244]), (60e3, [0.335, 0.33, 0.244]), (120e3, [0.32, 0.242, 0.244]), (160e3, [0.317, 0.178, 0.181])];
+        const AT: [(f32, [f32; 3]); 10] = [(4e3, [0.443, 0.266, 0.218]), (6e3, [0.40, 0.266, 0.218]), (8e3, [0.417, 0.266, 0.218]), (12e3, [0.47, 0.266, 0.217]), (16e3, [0.474, 0.292, 0.235]), (25e3, [0.476, 0.332, 0.261]), (40e3, [0.36, 0.33, 0.244]), (60e3, [0.335, 0.33, 0.244]), (120e3, [0.30, 0.310, 0.170]), (160e3, [0.30, 0.290, 0.160])];
         let x = (tris as f32).clamp(AT[0].0, AT[AT.len() - 1].0);
         let i = (1..AT.len() - 1).find(|i| x < AT[*i].0).unwrap_or(AT.len() - 1);
         let (a, b) = (AT[i - 1], AT[i]);
@@ -214,6 +219,9 @@ impl Shares {
         Shares { head, hand: hand * k, foot: foot * k }
     }
 }
+
+/// More triangles than this, and a body is made to be looked at from near: they go where its skin turns.
+pub const ROUND: u32 = 50_000;
 
 /// How much a figure of so many triangles spends on what is small: 0 in the smallest, 1 where they are plenty.
 fn plenty(tris: u32) -> f32 { ((tris as f32 - 5e3) / 9e3).clamp(0., 1.) }
@@ -400,12 +408,18 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
     for w in ends.windows(2) {
         for j in 1..4 { spots.push((mul(add(w[0][j], w[1][j]), 0.5), 0.005 * toes.k(), 0.0030 * toes.k())) }
     }
+    if h.tris > ROUND && h.has("arms") {
+        // The cords and hollows of a hand's back, and the fold round each nail.
+        for (x, y) in [(0.030, 0.), (0.052, 0.004), (0.070, 0.006)] { spots.push((hand::Frame::new(&b).at([x, y, 0.012]), 0.020 * k, 0.0027 * k)) }
+        if body::moulded(h) { for n in hand::nails(h, &b) { spots.push((add(n.at, mul(n.up, 0.005 * k)), 1.15 * n.wide, 0.0011 * k)) } }
+    }
     // A body of few triangles is one seen from afar: its fingers and toes do not take what its back needs.
     let far = (22_000. / h.tris as f32).sqrt().clamp(1., 1.3);
     for x in spots.iter_mut().filter(|x| x.0[2] < ankle[2] + 0.03 * s || h.has("arms") && x.0[0] > wrist[0] - 0.04 * s) { x.2 *= far }
     // One of very many is made to be baked: the muscles of its back are to be in it, and its fingers have enough.
     let baked = ((h.tris as f32 - 60_000.) / 140_000.).clamp(0., 1.);
-    let mut sizes = Sizes { s, most: 0.021 - 0.0135 * baked, spots, folds: f.pieces.iter().any(|p| matches!(p.what, What::Hang)), rim: 0. };
+    let mut sizes = Sizes { s, most: 0.021 - 0.0135 * baked, spots, bend: None, folds: f.pieces.iter().any(|p| matches!(p.what, What::Hang)), rim: 0. };
+    if h.tris > ROUND && body::moulded(h) { sizes.bend = Some(bend::Bend::of(bare, &[&skin, &*hand, &*foot], s)) }
     // Eyes, teeth and lashes have their own triangles, fewer in a small figure, and the skin has what they leave.
     let fine = plenty(h.tris);
     let maw = brute.is_some();
@@ -493,7 +507,8 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
     let on_lump: Vec<_> = near.as_ref().map(|x| skin.at[lumps..].iter().map(|p| x.within(*p, 100. * cm)).collect()).unwrap_or_default();
     let up: Vec<V3> = skin.at.par_iter().enumerate().map(|(v, p)| {
         let own = cast.as_ref().zip(own.get(v).copied().flatten()).map(|(c, k)| (c.up[k as usize], c.is[k as usize][1]));
-        let slope = || unit(if v < lumps { bare } else { &f }.slope(*p, 0.0006 * s));
+        // Measured over about half of its triangles: finer than they are, a cord's side faces one way at one point and another at the next.
+        let slope = || unit(if v < lumps { bare } else { &f }.slope(*p, if sizes.bend.is_some() { (0.42 * size(*p)).clamp(0.0006 * s, 0.004 * s) } else { 0.0006 * s }));
         // A lump's rim faces as the skin it comes out of, so that the light runs on over it.
         if let Some((c, (x, _))) = cast.as_ref().zip(v.checked_sub(lumps).and_then(|w| on_lump.get(w).copied().flatten().map(|on| (on, w)))) {
             let off = bust::ease((c.off(*p) / cm + 0.05) / 0.45);

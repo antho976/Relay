@@ -243,13 +243,17 @@ pub fn mould(h: &HumanRecipe, b: &Bones) -> Mould {
     // ---- what is left of its head is the neck gone on up inside ours: no wider than it is half way, and soon at its end
     let axis = |z: f32| { let (a, c) = (neck, j[joint::HEAD]); a[1] + (c[1] - a[1]) * ((z - a[2]) / (c[2] - a[2])).clamp(0., 1.) };
     let (low, high) = (lerp(neck, j[joint::HEAD], 0.25)[2], lerp(neck, j[joint::HEAD], 0.75)[2]);
-    let wide = (0..skin.len()).filter(|v| (low..high).contains(&skin[*v][2]) && base.own[*v].iter().any(|x| x.0 == part::NECK && x.1 > 0.5)).map(|v| skin[v][0]).fold(0.02f32, f32::max);
+    // How far its skin is from its middle there, on each side of it: a neck is no pipe, and one drawn as wide before as it is at its
+    // sides stands out in a collar under the chin.
+    let round: Vec<(f32, f32)> = (0..skin.len()).filter(|v| (low..high).contains(&skin[*v][2]) && base.own[*v].iter().any(|x| x.0 == part::NECK && x.1 > 0.5)).map(|v| { let p = skin[v]; let y = p[1] - axis(p[2]); (p[0].atan2(-y), p[0].hypot(y)) }).collect();
+    let wide = |a: f32| { let (r, w) = round.iter().fold((0f32, 1e-9f32), |(r, w), (b, x)| { let k = (-((a - b) / 0.22).powi(2)).exp(); (r + k * x, w + k) }); (r / w).max(0.02) };
     // As far as it goes, and beyond the first bound ever less.
     let least = |x: f32, from: f32, more: f32| if x < from { x } else { from + more * (1. - (-(x - from) / more).exp()) };
     let column = |p: V3| -> V3 {
         let y = axis(p[2]);
         let r = p[0].hypot(p[1] - y).max(1e-6);
-        let k = least(r, wide, 0.12 * wide) / r;
+        let wide = wide(p[0].atan2(y - p[1]));
+        let k = least(r, wide, 0.07 * wide) / r;
         trunk([p[0] * k, y + (p[1] - y) * k, least(p[2], top[2], 0.07)])
     };
     let mut laid: Vec<V3> = (0..skin.len()).into_par_iter().map(|v| {
@@ -267,6 +271,32 @@ pub fn mould(h: &HumanRecipe, b: &Bones) -> Mould {
         if base.at[v][0] == 0. { q[0] = 0. }
         q
     }).collect();
+    // ---- the neck runs up into the head there is, whose own is no wider than its jaw and goes back under its chin: from its root on
+    // it is drawn in to that little by little, not in a step where the two meet
+    {
+        let (at, cm) = super::cast::place(h, b);
+        let (root, end) = (b.at("neck_01")[2] - 0.008 * s, lerp(b.at("neck_01"), head, 0.84)[2]);
+        let of: Vec<usize> = (0..skin.len()).filter(|v| laid[*v][2] > root && base.own[*v].iter().filter(|x| x.0 <= part::CLAVICLE).map(|x| x.1).sum::<f32>() > 0.5).collect();
+        let (wide, fore) = of.iter().map(|v| laid[*v]).filter(|p| (p[2] - end).abs() < 0.016 * s).fold((1e-3f32, 1e-3f32), |(x, y), p| (x.max(p[0]), y.max(at[1] - p[1])));
+        let (x, y) = ((5.75 * cm / wide).clamp(0.7, 1.), (5.0 * cm / fore).clamp(0.66, 1.));
+        let mut soft: Vec<(usize, f32)> = Vec::new();
+        for v in of {
+            let p = &mut laid[v];
+            let t = super::bust::ease((p[2] - root) / (end - root));
+            p[0] *= 1. + (x - 1.) * t;
+            if p[1] < at[1] { p[1] = at[1] + (p[1] - at[1]) * (1. + (y - 1.) * t) }
+            soft.push((v, 0.65 * super::bust::ease((t - 0.25) / 0.45)));
+        }
+        // What was the underside of its own jaw lies there in folds: the more of that, the more it is evened out.
+        soft.retain(|x| x.1 > 0.);
+        let mut beside: std::collections::HashMap<usize, Vec<usize>> = soft.iter().map(|x| (x.0, Vec::new())).collect();
+        for f in &base.faces { for k in 0..4 { let (a, b) = (f[k] as usize, f[(k + 1) % 4] as usize); if let Some(n) = beside.get_mut(&a) { n.push(b) }
+            if let Some(n) = beside.get_mut(&b) { n.push(a) } } }
+        for _ in 0..10 {
+            let to: Vec<V3> = soft.iter().map(|(v, much)| { let n = &beside[v]; let m = mul(n.iter().fold([0.; 3], |s, o| add(s, laid[*o])), 1. / n.len().max(1) as f32); let q = lerp(laid[*v], if n.is_empty() { laid[*v] } else { m }, *much); [if base.at[*v][0] == 0. { 0. } else { q[0] }, q[1], q[2]] }).collect();
+            soft.iter().zip(to).for_each(|((v, _), q)| laid[*v] = q);
+        }
+    }
     // ---- two fingers side by side leave air between them, or the skin made from them has them as one
     let whose = |v: usize| (1..5).find(|i| base.own[v].iter().filter(|(k, _)| (part::FINGER + 3 * *i as u8..part::FINGER + 3 * *i as u8 + 3).contains(k)).map(|x| x.1).sum::<f32>() > 0.8);
     let of: Vec<(usize, usize)> = (0..skin.len()).filter_map(|v| Some((v, whose(v)?))).collect();
@@ -353,5 +383,5 @@ impl Mould {
 pub fn stand(h: &HumanRecipe, b: &Bones) -> std::sync::Arc<Stand> {
     let m = mould(h, b).rounder().rounder();
     let tris = m.tris();
-    std::sync::Arc::new(Stand::new(&m.at, &tris, &m.fine, 0.024 * super::body::scale(b)).with(&m.at, &tris, &m.fingers))
+    std::sync::Arc::new(Stand::new(&m.at, &tris, &m.fine, 0.024 * super::body::scale(b), if h.tris > super::ROUND { super::stand::CLOSER } else { super::stand::STEPS }).with(&m.at, &tris, &m.fingers))
 }

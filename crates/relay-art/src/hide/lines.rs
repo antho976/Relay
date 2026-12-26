@@ -67,7 +67,8 @@ impl Lines<'_> {
             // Those in the middle of a joint are the longest and the deepest.
             let off = ((o - mid) / (at[at.len() - 1] - at[0]).abs().max(1.)).abs();
             let half = half * (1. - 0.5 * off) * (1. + 0.3 * j(1));
-            let turn = (half * 0.2 * j(2)).to_radians();
+            // No two of an ankle's lie under one another.
+            let turn = (half * if bone.starts_with("foot") { 0.9 } else { 0.2 } * j(2)).to_radians();
             let f = add(mul(front, turn.cos()), mul(cross(axis, front), turn.sin()));
             let line = self.arc(on(b.at, axis, o * MM * self.g.s), axis, f, half, (o - mid).signum() * bow * MM * self.g.s * (0.6 + off));
             self.put(out, Line::Crease, line, size * (1. + 0.4 * j(3)), deep * (1. - 0.5 * off));
@@ -112,8 +113,8 @@ impl Lines<'_> {
             self.over(out, &n("lowerarm"), [0., 1., 0.], &[-24., -17., -10., -4., 3., 10., 18.], 44., [1.0 + 0.3 * o, 0.34 + 0.7 * o, -9.]);
             self.over(out, &n("calf"), front, &[-44., -34., -25., 26., 36.], 52., [1.4 + 0.5 * o, 0.20 + 0.9 * o, 12.]);
             self.over(out, &n("calf"), [0., 1., 0.], &[-6., 9.], 60., [1.0, 0.38 + 0.4 * o, 3.]);
-            self.over(out, &n("foot"), front, &[-16., -8., 0., 9.], 66., [0.9 + 0.3 * o, 0.26 + 0.5 * o, 5.]);
-            self.over(out, &n("foot"), [0., 1., 0.], &[-34., -25., -16., -7.], 40., [0.9, 0.20 + 0.6 * o, 4.]);
+            self.over(out, &n("foot"), front, &[-13., 1.], 40., [0.9 + 0.3 * o, 0.17 + 0.55 * o, 5.]);
+            self.over(out, &n("foot"), [0., 1., 0.], &[-25., -10.], 27., [0.9, 0.13 + 0.6 * o, 4.]);
         }
         // Round the neck, a little aslant, each where the last leaves off.
         if let Some(b) = self.g.bone("neck_01").copied().zip(self.g.bone("head")).map(|(n, h)| super::ground::Bone { to: h.at, axis: unit(sub(h.at, n.at)), ..n }) {
@@ -268,7 +269,10 @@ impl Lines<'_> {
         let g = self.g;
         let k = if face { g.face.as_ref().map_or(1., |f| f.cm / 0.0078) } else { g.s };
         let [apart, long, wide, deep] = size.map(|x| x * MM * k);
-        let n = (g.area() / (apart * long)).min(400_000.) as u32;
+        // The back of a hand is all small lozenges: as many lines cross there the one way as the other, short and close.
+        let backs: Vec<f32> = if face || round > 0 { Vec::new() } else { g.each(0., |f| word(g, "hands", f, &g.hang(f))) };
+        let more = if backs.iter().any(|b| *b > 0.5) { 2.2 } else { 1. };
+        let n = (more * g.area() / (apart * long)).min(600_000.) as u32;
         let seed = self.seed.wrapping_mul(97) ^ if face { 0x5eed } else { 0x0b0d } ^ (round * 0x3301);
         // A thing that crosses the skin either way has no sign: they are added up as the first of them runs.
         let drawn = |f: &Foot| -> Option<(V3, f32)> {
@@ -284,10 +288,11 @@ impl Lines<'_> {
             let (way, strong) = drawn(&f)?;
             // Some patches of a skin are drawn finer than others, or it would look combed.
             let strong = strong * self.much * by * (1. + 0.75 * lumps(mul(f.at, 1. / (0.034 * k)), seed)).max(0.1);
-            if own(0) > strong * 2.6 { return None }
+            let back = if backs.is_empty() { 0. } else { g.between(&f).iter().map(|(v, k)| backs[*v] * k).sum::<f32>().clamp(0., 1.) };
+            if own(0) > strong * 2.6 || own(7) * more > 1. + (more - 1.) * back { return None }
             // Two ways at once, so that they cross in long narrow diamonds.
-            let turn = (if own(1) < 0.5 { 1. } else { -1. } * (5. + if face { 13. } else { 27. } * own(2) * own(6).max(0.35))).to_radians();
-            let long = long * (0.55 + 0.9 * own(3));
+            let turn = (if own(1) < 0.5 { 1. } else { -1. } * (5. + if face { 13. } else { 27. } * own(2) * own(6).max(0.35) + back * (26. + 16. * own(6)))).to_radians();
+            let long = long * (0.55 + 0.9 * own(3)) * (1. - 0.55 * back);
             let steps = if round == 0 { 3 } else { 5 };
             let walk = |back: f32| -> Vec<V3> {
                 let (mut at, mut last) = (f, mul(way, back));

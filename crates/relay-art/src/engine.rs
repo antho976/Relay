@@ -425,8 +425,15 @@ impl Engine {
                 let from = Instant::now();
                 crate::rig::act::soon(r, files)?;
                 let figure = crate::rig::make::body(r, files)?;
+                // What a body has more, to be round from near, is of the nearest one alone: those further off are as cheap as ever.
+                // Told by the whole body's numbers, not by what of it its clothes leave: its eyes and teeth are as fine either way.
+                use crate::rig::human::build::FAR;
+                let less = r.human.as_ref().filter(|h| h.tris > FAR && figure.mats.iter().any(|m| m == "Head")).map_or(1., |h| (0.74 * FAR as f64 / (0.96 * h.tris as f64)).min(1.));
+                let on: Vec<bool> = figure.mats.iter().map(|m| matches!(m.as_str(), "Skin" | "Head")).collect();
+                let skin = figure.mesh.u32s("mat").map_or(0, |m| m.iter().filter(|m| on.get(**m as usize) == Some(&true)).count()) as f64;
+                let plain = figure.mesh.faces() as f64 - (1. - less) * skin;
                 let lods = r.done.iter().flat_map(|d| &d.lods).map(|share| {
-                    figure.fewer(((figure.mesh.faces() as f64 * share) as usize).max(4)).map(|f| Figure { clips: Vec::new(), ..f }).map_err(|message| RecipeError { at: r.span.clone(), message, fix: None })
+                    figure.fewer(((plain * share) as usize).max(4)).map(|f| Figure { clips: Vec::new(), ..f }).map_err(|message| RecipeError { at: r.span.clone(), message, fix: None })
                 }).collect::<Result<_, _>>()?;
                 let b = Arc::new(Body { figure, lods });
                 self.keep_if(&self.bodies, "bodies", body_key, &b, from, Body::whole_on_disk);

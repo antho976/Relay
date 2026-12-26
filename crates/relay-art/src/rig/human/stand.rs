@@ -5,7 +5,9 @@ use rayon::prelude::*;
 use relay_mesh::math::{add, dot, len, mul, sub, V3};
 
 /// Steps across a block: where the skin is plain, and on a hand or a foot.
-const STEPS: [usize; 2] = [6, 15];
+pub const STEPS: [usize; 2] = [6, 15];
+/// The same of a body looked at from near: the fold round a nail is a millimetre wide.
+pub const CLOSER: [usize; 2] = [8, 23];
 
 #[derive(Debug, Clone)]
 pub struct Stand {
@@ -128,7 +130,7 @@ fn near(p: V3, t: &[V3; 3]) -> f32 {
 }
 
 impl Stand {
-    pub fn new(at: &[V3], tris: &[[u32; 3]], fine: &[bool], block: f32) -> Stand {
+    pub fn new(at: &[V3], tris: &[[u32; 3]], fine: &[bool], block: f32, across: [usize; 2]) -> Stand {
         let tree = Tree::new(at, tris, fine);
         let (lo, hi) = (tree.boxes[0].0, tree.boxes[0].1);
         let lo = [-0.5 * block, lo[1] - 1.5 * block, lo[2] - 1.5 * block];
@@ -160,7 +162,7 @@ impl Stand {
             let corner = |x: usize| at_corner(i + (x & 1) + (x >> 1 & 1) * n[0] + (x >> 2) * n[0] * n[1]);
             let (least, tri) = (0..8).map(corner).map(|(d, t)| (d.abs(), t)).min_by(|a, b| a.0.total_cmp(&b.0))?;
             if least > 1.05 * block { return None }
-            let steps = STEPS[usize::from(tree.fine[tri] || (0..8).any(|x| { let (d, t) = corner(x); d.abs() < 1.2 * block && tree.fine[t] }))];
+            let steps = across[usize::from(tree.fine[tri] || (0..8).any(|x| { let (d, t) = corner(x); d.abs() < 1.2 * block && tree.fine[t] }))];
             // One more all round, for the curve through them.
             let (m, h) = (steps + 3, block / steps as f32);
             let mut out = vec![0f32; m * m * m];
@@ -250,7 +252,7 @@ mod tests {
             at.push([0.1 * a.sin() * b.sin(), -0.1 * a.sin() * b.cos(), 0.1 * a.cos()]);
         } }
         for i in 0..24u32 { for k in 0..24u32 { let v = i * 25 + k; tris.push([v, v + 25, v + 26]); tris.push([v, v + 26, v + 1]) } }
-        let s = Stand::new(&at, &tris, &vec![false; at.len()], 0.024);
+        let s = Stand::new(&at, &tris, &vec![false; at.len()], 0.024, STEPS);
         for p in [[0.1f32, 0., 0.], [0., 0.1, 0.], [0.02, 0., -0.09], [-0.06, 0.05, 0.02], [0., 0., 0.], [0.2, 0.1, 0.]] {
             assert!((s.far(p) - (len(p) - 0.1)).abs() < 0.0015, "{p:?} {}", s.far(p));
         }

@@ -202,6 +202,8 @@ pub fn body_of(v: Value, eval: &Evaluator) -> anyhow::Result<Option<Shape>> {
     r.clothes.iter_mut().for_each(|c| c.span = Span::default());
     // Cloth lies on the body, not on its hair.
     r.human.iter_mut().for_each(|h| (h.hair, h.shapes, h.bare_brow, h.bare_lid) = (None, Vec::new(), false, false));
+    // Nor on what makes its fingertips round from near: on triangles smaller than its own threads it falls no better, and slower.
+    r.human.iter_mut().for_each(|h| h.tris = h.tris.min(crate::rig::human::build::FAR));
     r.beast.iter_mut().for_each(|b| b.shapes = Vec::new());
     r.grooms.clear();
     r.hairs = None;
@@ -895,7 +897,7 @@ fn figure_methods(builder: &mut MethodsBuilder) {
         on(this, eval, |f, _| {
             let mut d = d;
             // A person in clothes is for a game, all of them in what one may cost there, unless a finer body or another number was asked for.
-            if d.tris.is_none() && !d.full && f.human.as_ref().is_some_and(|h| h.tris <= 60_000) && f.parts.iter().any(|p| crate::cloth::worn(&p.part.shape)) { d.tris = Some(120_000) }
+            if d.tris.is_none() && !d.full && f.human.as_ref().is_some_and(|h| h.tris <= crate::rig::human::build::NEAR) && f.parts.iter().any(|p| crate::cloth::worn(&p.part.shape)) { d.tris = Some(if f.human.as_ref().is_some_and(|h| h.tris > 60_000) { 160_000 } else { 120_000 }) }
             f.done = Some(d);
             Ok(())
         })?;

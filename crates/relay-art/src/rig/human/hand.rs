@@ -259,21 +259,60 @@ fn bony(h: &HumanRecipe) -> f32 {
     ((0.22 + 0.30 * h.masc as f32 + 0.40 * lean + 0.35 * h.old() + 0.20 * h.muscle as f32) * (1. - 0.75 * h.young()) - 0.3 * fat.max(0.)).clamp(0.05, 1.4)
 }
 
-/// What shows through a modelled hand's skin, the more the leaner or older it is: knuckles, cords, the bone at the wrist's
-/// outside.
+/// What shows through a modelled hand's skin, the more the leaner, stronger or older it is, which a mean of many people has
+/// lost: the heads of its bones, the cords that open it, the hollows between them, broad joints with waists between.
 pub fn shows(m: &mut Make, h: &HumanRecipe, b: &Bones, on: &dyn Fn(V3) -> V3) {
     let f = Frame::new(b);
     let (k, bony) = (f.k, bony(h));
-    let turn = [0., 45., 0.];
     let v = |x: f32, y: f32, z: f32| [x * k, y * k, z * k];
-    let at = |x: f32, y: f32, z: f32| f.at([x, y, z]);
-    for (i, d) in digits(h, b).iter().enumerate().skip(1) {
-        m.raise(on(add(d.at[0], mul(f.up, 0.012 * k))), v(0.0105, 0.0095, 0.010), turn, (0.0002 + 0.0017 * bony) * k, true);
-        let from = at(0.012, -0.004 + 0.0045 * (i as f32 - 2.), 0.018);
-        let to = add(d.at[0], mul(f.up, 0.012 * k));
-        m.ridge(&[on(lerp(from, to, 0.12)), on(lerp(from, to, 0.40)), on(lerp(from, to, 0.68)), on(lerp(from, to, 0.93))], 0.0046 * k, 0.0017 * bony * k, true);
+    let d = digits(h, b);
+    // The skin over a place, toward `way`.
+    let over = |p: V3, way: V3| on(add(p, mul(way, 0.013 * k)));
+    let own = [f.long, f.side, f.up];
+    // How far all of it stands out: 1 on a lean strong man.
+    let by = (0.12 + 1.08 * bony) * 1e-3 * k;
+    let bone = |i: usize, n: usize| unit(sub(d[i].at[n + 1], d[i].at[n]));
+    // A finger's own directions: along a bone, to its side, out of its back.
+    let ways = |i: usize, n: usize| { let a = bone(i, n); let o = off(d[i].nail, a); [a, cross(o, a), o] };
+    let head: [V3; 5] = std::array::from_fn(|i| over(d[i].at[0], f.up));
+    for i in 1..5 {
+        let q = [0., 1., 1.05, 1., 0.85][i];
+        m.mold(add(head[i], mul(f.long, -0.0015 * k)), v(0.0150 * q, 0.0108 * q, 0.012), own, 2.3 * q * by);
+        // Its joints are broad over the bones' ends, with a waist between each two.
+        for (n, long, back, side) in [(1, 0.0115, 0.75, 0.55), (2, 0.0085, 0.35, 0.35)] {
+            let [a, s, o] = ways(i, n);
+            let o = unit(add(o, ways(i, n - 1)[2]));
+            m.mold(over(d[i].at[n], o), v(long * q, 0.009 * q, 0.008), [a, s, o], back * by);
+            for e in [1f32, -1.] { m.mold(over(d[i].at[n], mul(s, e)), v(long * q, 0.007, 0.0085 * q), [a, s, o], side * by) }
+        }
+        for (n, t, deep) in [(0, 0.62, 0.44), (1, 0.50, 0.36)] {
+            let [a, s, o] = ways(i, n);
+            let p = lerp(d[i].at[n], d[i].at[n + 1], t);
+            for e in [1f32, -1.] { m.mold(over(p, mul(s, e)), v(0.012 * q, 0.007, 0.010 * q), [a, s, o], -deep * by) }
+        }
+        // The cord that opens it, from the wrist's middle to its knuckle.
+        let c = i as f32 - 2.;
+        let mut line: Vec<(V3, f32)> = [(0.002, -0.003 + 0.0048 * c, 0.), (0.022, -0.004 + 0.0072 * c, 0.6), (0.042, -0.0045 + 0.0106 * c, 0.95), (0.060, -0.0045 + 0.0146 * c, 1.)].map(|(x, y, h)| (over(f.at([x, y, 0.]), f.up), h)).to_vec();
+        line.push((add(head[i], mul(f.long, -0.005 * k)), 0.35));
+        m.cord(&line, 0.0046 * k, 1.05 * by);
+        if i < 4 {
+            // The hollow between two knuckles, and the shallow that runs up from it between two bones of the palm.
+            let mid = lerp(d[i].at[0], d[i + 1].at[0], 0.5);
+            m.mold(over(add(mid, mul(f.long, -0.001 * k)), f.up), v(0.017, 0.0066, 0.012), own, -1.35 * by);
+            let from = f.at([0.012, -0.002 + 0.003 * c, 0.]);
+            m.cord(&[(0.35, 0.1), (0.60, 0.8), (0.85, 1.)].map(|(t, h)| (over(lerp(from, mid, t), f.up), h)), 0.0085 * k, -0.8 * by);
+        }
     }
-    m.raise(on(at(-0.014, 0.0190, 0.016)), v(0.0115, 0.0100, 0.010), turn, (0.0006 + 0.0020 * bony) * k, true);
+    // The muscle between thumb and first finger, the thumb's joints and its cord, with the pit behind that at the wrist.
+    let t = &d[0].at;
+    m.mold(over(add(lerp(d[1].at[0], t[1], 0.42), mul(f.long, -0.009 * k)), f.up), v(0.026, 0.014, 0.016), own, 1.8 * by);
+    let nail = f.way([0., -0.80, 0.60]);
+    for (n, h) in [(1, 1.1), (2, 0.7)] { let w = ways(0, n); m.mold(over(t[n], w[2]), v(0.013, 0.010, 0.011), w, h * by) }
+    m.cord(&[(over(f.at([-0.004, -0.017, 0.]), nail), 0.3), (over(lerp(t[0], t[1], 0.5), nail), 1.), (over(t[1], nail), 0.4)], 0.0048 * k, by);
+    m.mold(over(f.at([0.012, -0.0165, 0.]), f.way([0., -0.57, 0.82])), v(0.020, 0.008, 0.011), own, -1.3 * by);
+    // The head of the bone at the wrist's outside, and two cords inside it.
+    m.mold(over(f.at([-0.012, 0.0185, 0.]), f.way([0., 0.33, 0.94])), v(0.017, 0.013, 0.014), own, 2.3 * by);
+    for (y, h) in [(-0.0065, 1.), (0.0015, 0.7)] { m.cord(&[(-0.060, 0.), (-0.034, 0.9), (-0.012, 1.), (0.002, 0.2)].map(|(x, h)| (over(f.at([x, y, 0.]), mul(f.up, -1.)), h)), 0.0052 * k, h * 0.9 * by) }
     // The three lines a palm folds along, where the skin's paint has them (`hide::lines`): round the thumb's ball, across under
     // it, and across under the fingers.
     let (wrist, i, p) = (b.at("hand_l"), b.at("index_01_l"), b.at("pinky_01_l"));

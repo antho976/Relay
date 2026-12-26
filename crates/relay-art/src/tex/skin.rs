@@ -328,6 +328,8 @@ pub fn body(r: &HumanRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
     trunk.push(tint(near(joints(&["calf_l"], [0., -0.045, 0.]), 0.07 * hand), 0.22 * ruddy));
     // No skin is of one colour: blood lies nearer in some places, others are sallow, most of all on hands and feet.
     let low = { let z = b.at("neck_01")[2] as f64; Field::Axis(2).step(z + 0.02 * hand, z - 0.10 * hand) };
+    // A face is oiled, the skin of a chest, a shoulder or a forearm is dry: as smooth as that it looks wet.
+    if !brute { trunk.push(Layer { rough: Some(n(Kind::Fbm, 0.022, 90) * 0.12 + Field::Num((k.rough + 0.08).min(0.88))), mask: Some(low.clone() * 0.8), ..Default::default() }) }
     let limbs = near([joints(&["foot_l", "ball_l", "hand_l"], [0.; 3]), knuckles.clone()].concat(), 0.11 * hand) * 0.6 + Field::Num(0.4);
     trunk.push(tint(n(Kind::Fbm, 0.012, 85).step(0.46, 0.80) * low.clone() * limbs.clone(), 0.20));
     trunk.push(Layer { color: one(if red { to([c[0] * 1.10, c[1] * 1.13, c[2] * 0.98], c, 0.1) } else { c.map(|x| x * 1.1) }), mask: Some(n(Kind::Fbm, 0.019, 86).step(0.50, 0.82) * low * limbs * 0.34), ..Default::default() });

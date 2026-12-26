@@ -12,8 +12,11 @@ use relay_mesh::math::{add, cross, dot, len, lerp, mul, sub, unit, V3};
 /// Along, round, half its width in millimetres, and how proud it is there against the rest of it.
 type Line = &'static [[f32; 4]];
 
+/// Which of an arm's lines are the furrows between its muscles.
+const FURROWS: std::ops::Range<usize> = 15..21;
+
 /// Upper arm and forearm.
-pub const ARM: [(Line, f32); 17] = [
+pub const ARM: [(Line, f32); 23] = [
     // The shoulder's three heads, to one point half way down the arm.
     (&[[-0.12, 28., 20., 0.3], [0.08, 40., 25., 1.], [0.26, 56., 20., 0.9], [0.45, 78., 8., 0.]], 6.2),
     (&[[-0.20, 92., 20., 0.4], [0.04, 92., 26., 1.], [0.24, 88., 21., 1.], [0.48, 80., 8., 0.]], 6.6),
@@ -33,6 +36,14 @@ pub const ARM: [(Line, f32); 17] = [
     (&[[0.96, -52., 8., 0.], [1.14, -32., 14., 1.], [1.36, -4., 7., 0.]], 3.4),
     (&[[0.99, -80., 9., 0.1], [1.18, -72., 22., 1.], [1.42, -72., 19., 0.8], [1.70, -80., 9., 0.]], 5.6),
     (&[[1.00, 238., 9., 0.], [1.20, 232., 19., 1.], [1.45, 232., 15., 0.7], [1.78, 236., 8., 0.]], 4.8),
+    // The furrows between them, which are what is seen of a muscle: round the shoulder's cap before and behind to where it ends,
+    // between biceps and triceps outside and within, between the triceps' two heads, and down the forearm.
+    (&[[-0.02, -4., 12., 0.], [0.12, 14., 15., 0.9], [0.27, 36., 15., 1.], [0.40, 60., 14., 0.8], [0.50, 78., 11., 0.]], -4.6),
+    (&[[0.00, 178., 12., 0.], [0.14, 166., 15., 0.8], [0.28, 142., 15., 1.], [0.40, 112., 14., 0.9], [0.50, 92., 11., 0.]], -4.2),
+    (&[[0.44, 88., 11., 0.], [0.56, 86., 15., 1.], [0.74, 80., 15., 0.9], [0.92, 74., 11., 0.]], -4.2),
+    (&[[0.26, -82., 12., 0.], [0.45, -78., 16., 1.], [0.68, -72., 16., 1.], [0.90, -58., 11., 0.]], -4.4),
+    (&[[0.30, 168., 11., 0.], [0.44, 168., 15., 1.], [0.62, 172., 19., 1.], [0.78, 176., 12., 0.]], -3.2),
+    (&[[1.10, 66., 9., 0.], [1.24, 60., 12., 1.], [1.46, 54., 11., 0.7], [1.66, 50., 8., 0.]], -2.8),
     // The elbow's hollow in front, and the line of the bone at its back down to the little finger.
     (&[[0.93, -2., 14., 0.], [1.02, -8., 19., 1.], [1.12, -4., 13., 0.]], -4.4),
     (&[[1.06, 178., 10., 0.], [1.24, 176., 12., 1.], [1.62, 170., 10., 0.8], [1.92, 166., 7., 0.]], -2.2),
@@ -104,10 +115,10 @@ const TRUNK: [(Line, f32); 18] = [
     // Over the hip, outside.
     (&[[0.465, 66., 16., 0.], [0.50, 92., 30., 1.], [0.52, 120., 28., 0.8], [0.53, 142., 13., 0.]], 5.),
     // The ribs' fingers under the arm.
-    (&[[0.172, 86., 7., 0.], [0.188, 72., 11., 1.], [0.200, 60., 6., 0.]], 3.8),
-    (&[[0.200, 86., 7., 0.], [0.216, 71., 11., 1.], [0.228, 58., 6., 0.]], 3.8),
-    (&[[0.228, 86., 7., 0.], [0.244, 71., 11., 1.], [0.254, 58., 6., 0.]], 3.4),
-    (&[[0.255, 84., 7., 0.], [0.270, 71., 10., 1.], [0.280, 60., 6., 0.]], 2.8),
+    (&[[0.172, 86., 7., 0.], [0.188, 72., 14., 1.], [0.200, 60., 8., 0.]], 2.4),
+    (&[[0.200, 86., 7., 0.], [0.216, 71., 14., 1.], [0.228, 58., 8., 0.]], 2.4),
+    (&[[0.228, 86., 7., 0.], [0.244, 71., 14., 1.], [0.254, 58., 8., 0.]], 2.1),
+    (&[[0.255, 84., 7., 0.], [0.270, 71., 13., 1.], [0.280, 60., 8., 0.]], 1.7),
 ];
 
 /// Bones of the trunk that lie under the skin alone.
@@ -117,7 +128,7 @@ const BONES: [(Line, f32); 7] = [
     (&[[0.050, 160., 14., 0.], [0.090, 159., 22., 1.], [0.140, 155., 22., 1.], [0.185, 147., 14., 0.]], -1.4),
     (&[[0.140, 154., 14., 0.], [0.170, 146., 22., 1.], [0.182, 130., 14., 0.]], 2.4),
     // The arch of the ribs over the belly.
-    (&[[0.212, 10., 9., 0.], [0.240, 24., 12., 0.8], [0.286, 42., 13., 1.], [0.320, 62., 10., 0.]], 3.),
+    (&[[0.212, 10., 14., 0.], [0.240, 24., 19., 0.8], [0.286, 42., 21., 1.], [0.320, 62., 15., 0.]], 2.6),
     // The pan of the hip: its point in front, its edge round to the back.
     (&[[0.452, 40., 9., 0.], [0.448, 54., 14., 1.], [0.432, 76., 12., 0.7], [0.428, 100., 10., 0.5], [0.44, 130., 8., 0.]], 3.6),
     // The furrow down the spine, deepest in the small of the back.
@@ -220,7 +231,8 @@ pub fn lay(m: &mut Make, h: &HumanRecipe, b: &Bones, k: &Build) {
     if h.has("arms") {
         let ax = Axis::new(b.at("upperarm_l"), b.at("lowerarm_l"), b.at("hand_l"), [std::f32::consts::FRAC_1_SQRT_2, 0., std::f32::consts::FRAC_1_SQRT_2]);
         let size = [len(sub(ax.b, ax.a)) / 0.28 * 0.4 + s * 0.6, len(sub(ax.c, ax.b)) / 0.26 * 0.4 + s * 0.6];
-        for (line, high) in ARM { put(line, muscle(high), Part::Arm, &|t, r| (ax.at(t), ax.way(t, r), size[usize::from(t > 1.)]), 0.14 * s) }
+        // The furrows between them are narrower than the triangles of a body of few, and would only bend what lies on it.
+        for (i, (line, high)) in ARM.into_iter().enumerate() { if h.tris <= 25_000 && FURROWS.contains(&i) { continue } put(line, muscle(high), Part::Arm, &|t, r| (ax.at(t), ax.way(t, r), size[usize::from(t > 1.)]), 0.14 * s) }
     }
     let ax = Axis::new(b.at("thigh_l"), b.at("calf_l"), b.at("foot_l"), [1., 0., 0.]);
     let size = [len(sub(ax.b, ax.a)) / 0.42 * 0.3 + s * 0.7, len(sub(ax.c, ax.b)) / 0.42 * 0.3 + s * 0.7];

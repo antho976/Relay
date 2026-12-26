@@ -1,4 +1,4 @@
-//! What a figure's clothes need once its clips are there: the shapes they have where hips and knees bend far ([`super::flex`]),
+//! What a figure's clothes need once its clips are there: the shapes they have where hips and knees bend far ([`super::flex`]), its hands' where they close ([`super::clench`]),
 //! which every engine plays, and what is never seen of them and under them cut away ([`super::hide`]).
 
 use super::{Figure, Morph};
@@ -68,18 +68,24 @@ impl Mended {
         let (mut whole, mut less) = (f.clone(), lods.to_vec());
         m.onto(&mut whole, &mut less);
         m.gone = vec![self.gone[0].clone()];
-        m.gone.extend(less.iter().map(|l| super::hide::never(l, &whole.clips)));
+        m.gone.extend(less.iter().map(|l| if whole.mesh.u32s("worn").is_some_and(|w| w.iter().any(|w| *w != 0)) { super::hide::never(l, &whole.clips) } else { Vec::new() }));
         m
     }
 }
 
 /// The shapes the clothes have in its clips, and the faces of them and under them that go.
 pub fn mend(f: &Figure, lods: &[Figure]) -> Mended {
-    if f.clips.is_empty() || f.mesh.u32s("worn").is_none_or(|w| w.iter().all(|w| *w == 0)) { return Mended::default() }
-    let (shapes, amounts) = super::flex::flexed(f);
+    if f.clips.is_empty() { return Mended::default() }
+    let (hands, much) = super::clench::clenched(f);
+    let dressed = f.mesh.u32s("worn").is_some_and(|w| w.iter().any(|w| *w != 0));
+    if !dressed && hands.is_empty() { return Mended::default() }
+    let (mut shapes, mut amounts) = if dressed { super::flex::flexed(f) } else { (Vec::new(), much.iter().map(|c| vec![Vec::new(); c.len()]).collect()) };
+    shapes.extend(hands);
+    amounts.iter_mut().zip(much).for_each(|(a, m)| a.iter_mut().zip(m).for_each(|(a, m)| a.extend(m)));
     let mut m = Mended { shapes, lods: Vec::new(), amounts, gone: Vec::new(), laid: [0; 32] };
     let mut whole = f.clone();
     m.onto(&mut whole, &mut []);
-    m.gone = vec![super::hide::never(&whole, &whole.clips)];
+    // Of a bare body nothing goes.
+    m.gone = vec![if dressed { super::hide::never(&whole, &whole.clips) } else { Vec::new() }];
     m.of(f, lods)
 }
