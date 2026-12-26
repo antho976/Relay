@@ -3,11 +3,11 @@
 
 use super::{ease, luck, Groom};
 use crate::recipe::Swing;
-use crate::rig::math::{axis, inv, norm, qmul, Trs, Q};
+use crate::rig::math::{axis, between, inv, norm, qmul, turn, Trs, Q};
 use crate::rig::swing::{Chain, Kept, Said};
-use crate::rig::{hang_on, Figure, Hang, Joint};
+use crate::rig::{globals, hang_on, Clip, Figure, Hang, Joint};
 use rayon::prelude::*;
-use relay_mesh::math::{add, cross, len, lerp, mul, sub, unit, V3};
+use relay_mesh::math::{add, cross, dot, len, lerp, mul, sub, unit, V3};
 use std::sync::Arc;
 
 /// Most lines of bones one groom is given, and points a guide is compared by.
@@ -107,6 +107,7 @@ pub fn swayed(f: &Figure, kept: &Kept, quick: bool) -> Swayed {
     let mut sways = Vec::new();
     // Of each line of each groom: its first bone among the new ones, and how many.
     let mut at: Vec<(Vec<First>, Vec<By>)> = Vec::new();
+    let mut tips: Vec<Vec<V3>> = Vec::new();
     let mut next = f.joints.len();
     let grooms: Vec<(Vec<Line>, Vec<By>)> = f.grooms.iter().map(|g| if g.swings() { g.leads() } else { (Vec::new(), Vec::new()) }).collect();
     let all: Vec<(V3, f32)> = grooms.iter().flat_map(|g| &g.0).flat_map(|l| { let mut s = 0.; l.nodes.iter().enumerate().map(move |(k, p)| { if k > 0 { s += len(sub(*p, l.nodes[k - 1])) } (*p, s * 1.5) }) }).collect();
@@ -126,6 +127,7 @@ pub fn swayed(f: &Figure, kept: &Kept, quick: bool) -> Swayed {
     let wall = crate::rig::swing::wall(&under, f, false, &all);
     for (g, (lines, by)) in f.grooms.iter().zip(grooms) {
         let mut firsts = Vec::new();
+        tips.push(lines.iter().map(|l| l.nodes[l.nodes.len() - 1]).collect());
         for l in lines {
             // Held by what its guides hang on most where they come free.
             let holder = { let near = (0..g.guides.len()).min_by(|a, b| len(sub(g.guides[*a], l.nodes[0])).total_cmp(&len(sub(g.guides[*b], l.nodes[0])))).expect("guides"); g.hang[near].iter().max_by(|a, b| a.1.total_cmp(&b.1)).expect("four").0 };
@@ -160,6 +162,7 @@ pub fn swayed(f: &Figure, kept: &Kept, quick: bool) -> Swayed {
         })).collect()
     })).collect();
     for (g, (firsts, _)) in f.grooms.iter().zip(&at) { together(&out.joints, &mut out.clips, firsts, f.joints.len(), g.style.rope <= 0.) }
+    for ((g, (firsts, _)), tips) in f.grooms.iter().zip(&at).zip(&tips) { if g.style.rope <= 0. { outside(&under, &f.clips, &out.joints, &mut out.clips, firsts, tips, f.joints.len()) } }
     // What the wind plays with, or water: waves that run down it, as many whole ones as a clip has time for.
     let mut line = 0;
     for (g, (firsts, _)) in f.grooms.iter().zip(&at) {
@@ -238,6 +241,88 @@ fn together(joints: &[Joint], clips: &mut [Vec<Vec<Trs>>], firsts: &[First], fro
             }
         }
     });
+}
+
+/// After that a line may lie in what is worn: each bone turns out again until its end and its middle are as high over the
+/// shirt or the skin as they were made, `HIGH` at most. What hangs below is moved along, as long as it was.
+fn outside(wall: &Figure, body: &[Clip], joints: &[Joint], clips: &mut [Vec<Vec<Trs>>], firsts: &[First], tips: &[V3], from: usize) {
+    const HIGH: f32 = 0.03;
+    const FAR: f32 = 0.09;
+    if firsts.is_empty() { return }
+    let home = globals(&wall.joints, &wall.rest());
+    // Of each line: its first bone, how each bone stands in its holder's space at rest, and its end in its last bone's.
+    let lines: Vec<(usize, usize, Vec<Trs>, V3)> = firsts.iter().zip(tips).filter_map(|((first, n), tip)| {
+        let o = *first as usize - from;
+        let holder = joints[o].parent?;
+        let mut at: Vec<Trs> = Vec::new();
+        for j in &joints[o..o + n] { at.push(at.last().map_or(j.rest, |up: &Trs| up.then(&j.rest))) }
+        let end = Trs::at(*tip).from(&home[holder].then(at.last()?)).t;
+        Some((o, holder, at, end))
+    }).collect();
+    let end = |line: &(usize, usize, Vec<Trs>, V3), k: usize| if k + 1 < line.2.len() { joints[line.0 + k + 1].rest.t } else { line.3 };
+    // What can be lain on: what has nothing before it, or a shirt's lining and the skin in it would push hair inward.
+    let (at, out) = (&wall.mesh.positions, crate::rig::smooth_normals(&wall.mesh));
+    let mut near = super::head::Near::new(0.02);
+    (0..at.len()).for_each(|v| near.put(at[v], v as u32));
+    let places: Vec<V3> = lines.iter().flat_map(|l| l.2.iter().map(|b| home[l.1].then(b).t)).chain(tips.iter().copied()).collect();
+    let bare: Vec<u32> = (0..at.len() as u32).into_par_iter().filter(|v| {
+        let (p, n) = (at[*v as usize], out[*v as usize]);
+        places.iter().any(|q| len(sub(p, *q)) < 0.25) && !near.any(p, 0.04, |o| {
+            let d = sub(at[o as usize], p);
+            let high = dot(d, n);
+            high > 0.0008 && high < 0.04 && len(sub(d, mul(n, high))) < 0.008
+        })
+    }).collect();
+    if bare.is_empty() { return }
+    let normal: Vec<V3> = bare.iter().map(|v| out[*v as usize]).collect();
+    // How high a place is over the few nearest, and which way is out.
+    let high = |p: V3, at: &[V3], out: &[V3], near: &super::head::Near| -> Option<(f32, V3)> {
+        let four = near.nearest::<4>(p, at, |_| true);
+        if four.first().is_none_or(|x| x.0 > FAR) { return None }
+        let (mut h, mut n, mut all) = (0., [0.; 3], 0.);
+        for (d, i) in four { let w = 1. / (d * d + 1e-5); h += w * dot(sub(p, at[i as usize]), out[i as usize]); n = add(n, mul(out[i as usize], w)); all += w }
+        Some((h / all, unit(n)))
+    };
+    let still: Vec<V3> = bare.iter().map(|v| at[*v as usize]).collect();
+    let cells = |at: &[V3]| { let mut c = super::head::Near::new(0.03); at.iter().enumerate().for_each(|(i, p)| c.put(*p, i as u32)); c };
+    let first = cells(&still);
+    // Half way along each bone and at its end, as it was made.
+    let made: Vec<Vec<[f32; 2]>> = lines.iter().map(|l| (0..l.2.len()).map(|k| {
+        let b = home[l.1].then(&l.2[k]);
+        [0.5, 1.].map(|t| high(b.point(mul(end(l, k), t)), &still, &normal, &first).map_or(0., |x| x.0.clamp(0., HIGH)))
+    }).collect()).collect();
+    for (clip, frames) in body.iter().zip(clips) {
+        clip.frames.par_iter().zip(frames).for_each(|(body, pose)| {
+            let now = globals(&wall.joints, body);
+            let there = wall.points(body, &bare);
+            let by = wall.moves(body);
+            let out: Vec<V3> = bare.iter().zip(&normal).map(|(v, n)| {
+                let m = crate::rig::blend(&by, &wall.skin[*v as usize]);
+                unit(sub(m.point(add(wall.mesh.positions[*v as usize], mul(*n, 0.01))), m.point(wall.mesh.positions[*v as usize])))
+            }).collect();
+            let cells = cells(&there);
+            for (l, made) in lines.iter().zip(&made) {
+                // What hangs below one that is turned out is moved along and falls as it fell: turned with it, it would stand out in the air.
+                let (mut up, mut fell) = (now[l.1], now[l.1]);
+                for (k, made) in made.iter().enumerate() {
+                    fell = fell.then(&pose[l.0 + k]);
+                    let mut b = Trs { r: fell.r, ..up.then(&pose[l.0 + k]) };
+                    for _ in 0..3 {
+                        let to = turn(b.r, end(l, k));
+                        // The one that lies deeper for its place says how far the end goes.
+                        let go = [0.5, 1.].iter().zip(made).filter_map(|(t, least)| {
+                            let (h, n) = high(add(b.t, mul(to, *t)), &there, &out, &cells)?;
+                            (h < *least).then(|| ((least - h).min(FAR) / t, n))
+                        }).max_by(|a, b| a.0.total_cmp(&b.0));
+                        let Some((much, n)) = go else { break };
+                        b.r = norm(qmul(between(unit(to), unit(add(to, mul(n, much)))), b.r));
+                    }
+                    pose[l.0 + k].r = b.from(&up).r;
+                    up = b;
+                }
+            }
+        });
+    }
 }
 
 impl Swayed {

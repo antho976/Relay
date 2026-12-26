@@ -307,7 +307,7 @@ impl<'a> Combing<'a> {
         let mut at_tie = false;
         // Long hair falls down the back, but for what grows before the temples: that comes down in front of the shoulders.
         let falls = s.is_scalp() && self.r.on.is_none() && s.long > 18. && !tied && !matches!(s.comb, Comb::Rows | Comb::Up);
-        let fore = wisp || r[1] < -1.9 + 1.6 * drift(mul(r, 0.3), self.r.seed + 8)[0];
+        let fore = wisp || r[1] < -1.3 + 1.6 * drift(mul(r, 0.3), self.r.seed + 8)[0];
         while gone < long && most < 900 {
             most += 1;
             let l = self.head.l(p);
