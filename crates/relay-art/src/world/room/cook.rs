@@ -1,7 +1,7 @@
 //! Kitchens: units on a grid of 60 cm that stand side by side, from the hearth to the galley of a ship. A run is a
 //! list of units; its back is y = depth / 2, its fronts look to -y, and it is centred over x = 0.
 
-use super::light::blaze;
+use super::light::fire;
 use super::shop::{at, cut8, disc, rr, turned, Mover, Shop};
 use super::store::door;
 use super::table::drawer;
@@ -73,6 +73,8 @@ fn worktop(s: &mut Shop, p: &Piece, x0: f64, x1: f64, top: f64, sinks: Vec<f64>)
 
 fn unit(s: &mut Shop, p: &Piece, kind: &str, k: usize, w: f64, top: f64) {
     let m = main_of(&p.style);
+    // Food keeps in a larder there, and what smoke there is goes up over the hearth.
+    let kind = match (p.style.as_str(), kind) { ("medieval", "fridge") => "tall", ("medieval", "hood") => "wall", _ => kind };
     let x = w / 2.;
     let how = if p.style == "medieval" { "old" } else { p.style.as_str() }.to_string();
     let (f, back) = (-0.31, 0.31);
@@ -254,11 +256,11 @@ fn hearth(s: &mut Shop, w: f64) {
         cuts.push(x);
         for q in cuts.windows(2) { let j = s.w.d.from(-0.008, 0.008); s.block("Rock", [q[0] + 0.003, -0.34 + j, z0 + 0.003], [q[1] - 0.003, 0.31, z1 - 0.003], &c) }
     }
-    s.board("Mortar", [-x + 0.012, -0.32, 0.], [x - 0.012, 0.30, deck - 0.012]);
+    s.board("Ash", [-x + 0.012, -0.32, 0.], [x - 0.012, 0.30, deck - 0.012]);
     s.block("Rock", [-x - 0.03, -0.38, deck], [x + 0.03, 0.31, deck + 0.06], &c);
     // Its back and cheeks, black with soot.
     let z = deck + 0.06;
-    s.block("Soot", [-x, 0.235, z], [x, 0.31, 1.52], &c);
+    s.block("Iron", [-x, 0.235, z], [x, 0.31, 1.52], &c);
     for sx in [-1., 1.] { let mut a = z; while a < 1.42 { let b = (a + s.w.d.from(0.16, 0.24)).min(1.42); let (p, q) = if sx < 0. { (-x, -x + 0.13) } else { (x - 0.13, x) }; let out = s.w.d.from(-0.006, 0.006); s.block("Rock", [p, -0.29 + out, a + 0.003], [q, 0.235, b - 0.003], &c); a = b } }
     s.block("Wood", [-x - 0.05, -0.36, 1.42], [x + 0.05, -0.20, 1.58], &Cut { bevel: 0.012, rough: 0.006, bulge: 0., grain: 0, knock: 0.5 });
     let q = |hx: f64, y0: f64, z: f64| -> Vec<D3> { vec![[-hx, y0, z], [hx, y0, z], [hx, 0.31, z], [-hx, 0.31, z]] };
@@ -267,11 +269,20 @@ fn hearth(s: &mut Shop, w: f64) {
     for sx in [-1., 1.] { let (a, b) = if sx < 0. { (-x - 0.02, -x + 0.12) } else { (x - 0.12, x + 0.02) }; s.block("Wood", [a, -0.20, 1.415], [b, 0.31, 1.56], &Cut { bevel: 0.010, rough: 0.005, bulge: 0., grain: 1, knock: 0.4 }) }
     // Logs on two irons, embers under them.
     for sx in [-1., 1.] { let u = sx * w * 0.17; s.taper("Iron", &crate::model::curve::spline(&[[u, 0.15, z + 0.07], [u, -0.02, z + 0.075], [u, -0.13, z + 0.07], [u, -0.155, z + 0.14], [u, -0.15, z + 0.23]], false, 6), &|_| 0.009, 10); s.on(at([u, -0.15, z + 0.225]), |s| s.turned("Iron", &[[0.009, 0.], [0.020, 0.010], [0.022, 0.022], [0.014, 0.036], [0., 0.042]], 16)); s.taper("Iron", &[[u - 0.05, -0.15, z], [u, -0.14, z + 0.075], [u + 0.05, -0.15, z]], &|_| 0.008, 8) }
-    for (a, b, r) in [([-w * 0.27, 0.05, z + 0.115], [w * 0.26, 0.02, z + 0.125], 0.044), ([-w * 0.25, -0.055, z + 0.112], [w * 0.28, -0.05, z + 0.108], 0.037), ([-w * 0.20, -0.02, z + 0.185], [w * 0.22, 0.03, z + 0.195], 0.038)] { let d = s.w.d.from(0., 3.); s.taper("Charred", &(0..=14).map(|i| { let t = i as f64 / 14.; std::array::from_fn(|k| a[k] + (b[k] - a[k]) * t + if k == 2 { 0.006 * (t * 7. + d).sin() } else { 0. }) }).collect::<Vec<D3>>(), &|t| r * (1. + 0.10 * (t * 11. + d).sin()), 14) }
+    for (a, b, r) in [([-w * 0.27, 0.05, z + 0.115], [w * 0.26, 0.02, z + 0.125], 0.044), ([-w * 0.25, -0.055, z + 0.112], [w * 0.28, -0.05, z + 0.108], 0.037), ([-w * 0.20, -0.02, z + 0.185], [w * 0.22, 0.03, z + 0.195], 0.038)] { let d = s.w.d.from(0., 3.); s.taper("Charred", &(0..=14).map(|i| { let t = i as f64 / 14.; std::array::from_fn(|k| a[k] + (b[k] - a[k]) * t + if k == 2 { 0.006 * (t * 7. + d).sin() } else { 0. }) }).collect::<Vec<D3>>(), &|t| r * (1. + 0.10 * (t * 11. + d).sin()), 14);
+        // Where it burns its crust has cracked, and it glows in there.
+        for _ in 0..7 {
+            let (t, q) = (s.w.d.from(0.26, 0.74), s.w.d.from(-0.9, 1.2));
+            let (l, o) = (s.w.d.from(0.012, 0.030), r * (1. + 0.10 * (t * 11. + d).sin()) - 0.0035);
+            let c: D3 = std::array::from_fn(|k| a[k] + (b[k] - a[k]) * t + if k == 2 { 0.006 * (t * 7. + d).sin() } else { 0. });
+            s.on(turned([c[0], c[1] - o * q.cos(), c[2] + o * q.sin()], [-q.to_degrees(), 0., 0.]), |s| s.block("Ember", [-l, -0.0045, -0.007], [l, 0.004, 0.007], &Cut { bevel: 0.002, rough: 0.004, bulge: 0., grain: 0, knock: 0.6 }));
+        } }
     for _ in 0..46 { let (u, v) = (s.w.d.from(-0.24, 0.24) * w / 1.2, s.w.d.from(-0.12, 0.14)); let r = s.w.d.from(0.010, 0.026); let up = z + r * 0.5 + 0.03 * (1. - (u.abs() / (0.24 * w / 1.2)).powi(2)) * s.w.d.next(); let hot = s.w.d.next() < 0.55; s.block(if hot { "Ember" } else { "Charred" }, [u - r, v - r * 0.8, up - r * 0.6], [u + r, v + r * 0.8, up + r * 0.6], &Cut { bevel: r * 0.35, rough: r * 0.3, bulge: 0., grain: 0, knock: 0.4 }) }
-    s.shines([0., -0.17, z + 0.26], 105., true);
+    // Most of its light comes from before it, where it has room: so near to them it would bleach the logs.
+    s.shines([0., -0.20, z + 0.32], 6., true);
+    s.shines([0., -0.42, z + 0.50], 52., true);
     // It stands on the logs, not in front of them.
-    blaze(s, "Fire", [0., 0.010, z + 0.070], [w * 0.46, 0.17, 0.37], 22);
+    fire(s, [0., 0.005, z + 0.085], [w * 0.52, 0.24, 0.40]);
     // A crane with a pot on its hook.
     let u = -x + 0.16;
     s.bar("Iron", &[[u, 0.20, z + 0.02], [u, 0.20, 1.1], [u, 0.20, 1.36]], 0.012, 12);
@@ -289,7 +300,13 @@ fn hearth(s: &mut Shop, w: f64) {
 /// A cauldron that hangs by its bail, its foot at `z`.
 pub fn pot(s: &mut Shop, x: f64, y: f64, z: f64) {
     s.on(at([x, y, z]), |s| {
-        s.turned("Iron", &[[0.030, 0.], [0.085, 0.010], [0.120, 0.045], [0.130, 0.085], [0.122, 0.130], [0.108, 0.160], [0.106, 0.170], [0.122, 0.182], [0.121, 0.188], [0.104, 0.182], [0.098, 0.165], [0.112, 0.130], [0.118, 0.10], [0., 0.095]], 40);
+        let line = s.runs(&[
+            &[[0., 0.], [0.050, 0.003], [0.086, 0.014], [0.114, 0.040], [0.129, 0.078], [0.127, 0.115], [0.116, 0.146], [0.1075, 0.162], [0.107, 0.171], [0.1135, 0.179]],
+            &[[0.121, 0.182], [0.1235, 0.1855], [0.120, 0.1885], [0.108, 0.187]],
+            &[[0.103, 0.181], [0.099, 0.168], [0.104, 0.148], [0.114, 0.125], [0.118, 0.10]],
+            &[[0., 0.095]],
+        ]);
+        s.turned("Iron", &line, 48);
         for k in 0..3 { let a = TAU * k as f64 / 3. + 0.5; s.taper("Iron", &[[0.085 * a.cos(), 0.085 * a.sin(), 0.016], [0.098 * a.cos(), 0.098 * a.sin(), -0.01], [0.102 * a.cos(), 0.102 * a.sin(), -0.035]], &|t| 0.012 - 0.004 * t, 10) }
         let n = 16;
         s.taper("Iron", &(0..=n).map(|i| { let a = PI * i as f64 / n as f64; [0.126 * a.cos(), 0., 0.150 + 0.115 * a.sin()] }).collect::<Vec<D3>>(), &|_| 0.0046, 10);

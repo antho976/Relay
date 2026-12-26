@@ -466,6 +466,17 @@ fn locker(s: &mut Shop, p: &Piece) {
     s.soft_box(m, [-x, -y + 0.002, h - 0.018], [x, y, h], 0.004, 0.004);
     s.board(m, [-x + 0.002, y - 0.008, z0], [x - 0.002, y - 0.002, h - 0.018]);
     for k in 0..=n { let u = -x + t / 2. + (w - t) * k as f64 / n as f64; s.board(m, [u - t / 2., -y + 0.022, z0 + t], [u + t / 2., y - 0.004, h - 0.018]) }
+    if p.style == "scifi" {
+        // Each side in three plates with a joint between them; the lowest is of the second tone and breathes.
+        for sx in [-1., 1.] { s.on(turned([sx * x, 0., 0.], [0., 0., sx * 90.]), |s| {
+            let e = y - 0.045;
+            let cuts = [z0 + 0.020, h * 0.32, h * 0.74, h - 0.034];
+            for i in 0..3 { s.front(if i == 0 { "Panel2" } else { m }, [-e, cuts[i] + 0.004], [e, cuts[i + 1] - 0.004], -0.0045, 0.006, 0.014, 0.0018) }
+            s.front("Lacquer", [-e, h * 0.32 + 0.022], [e, h * 0.32 + 0.036], -0.0052, 0.002, 0., 0.);
+            if s.level() < 2 { for i in 0..7 { let z = z0 + 0.12 + 0.030 * f64::from(i); s.front("Dark", [-e * 0.62, z], [e * 0.62, z + 0.011], -0.0050, 0.002, 0.005, 0.) } }
+            if s.level() == 0 { super::case::printed(s, "Panel2", "Panel", [-e + 0.030, h * 0.74 - 0.075], 0.040, -0.0050); for (a, b) in [(-1., cuts[1] + 0.055), (1., cuts[1] + 0.055), (-1., cuts[2] - 0.022), (1., cuts[2] - 0.022), (-1., cuts[2] + 0.022), (1., cuts[2] + 0.022)] { s.stud("Steel", [a * (e - 0.018), -0.0045, b], [0., -1., 0.], 0.0045, 0.0016) } }
+        }) }
+    }
     for k in 0..n {
         let (a, b) = (-x + t / 2. + (w - t) * k as f64 / n as f64, -x + t / 2. + (w - t) * (k + 1) as f64 / n as f64);
         s.board(m, [a + t / 2., -y + 0.05, h - 0.30], [b - t / 2., y - 0.01, h - 0.292]);

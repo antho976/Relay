@@ -50,6 +50,59 @@ fn around(l: f64, h: f64, o: Option<Rect>) -> Vec<Rect> {
 /// `of` cut to a band of heights.
 fn band(of: &[Rect], z0: f64, z1: f64) -> Vec<Rect> { of.iter().map(|r| [r[0], r[1], r[2].max(z0), r[3].min(z1)]).filter(|r| r[3] - r[2] > 0.004).collect() }
 
+/// A tile that did not last, `half` as big each way: chipped at a corner, or gone. Of some that are gone a piece still
+/// holds, and the bed they lay in shows the ridges of the trowel.
+fn broken(s: &mut Shop, half: [f64; 2], q: D3, gone: bool) {
+    let [hx, hz] = half;
+    let kept = if gone { s.w.cut.next() < 0.62 && hx > 0.03 } else { true };
+    // What is left of it lies in one corner; the line where it broke goes from one edge to the next.
+    let (sx, sz) = (if s.w.cut.next() < 0.5 { 1. } else { -1. }, if s.w.cut.next() < 0.5 { 1. } else { -1. });
+    let (u, v) = if gone { (s.w.cut.from(0.45, 1.75) * hx, s.w.cut.from(0.9, 2.6) * hz) } else { (s.w.cut.from(0.10, 0.42) * hx, s.w.cut.from(0.22, 0.85) * hz) };
+    if kept {
+        // From (hx - u) along the edge to (hz - v) down the side, seen from its own corner at (hx, hz).
+        let (from, to) = ([hx - u, hz], [hx, hz - v]);
+        // A break that would leave by the far edge leaves there.
+        let to = if v > 2. * hz { [hx - u * (1. - 2. * hz / v), -hz] } else { to };
+        let d = [to[0] - from[0], to[1] - from[1]];
+        let l = d[0].hypot(d[1]).max(1e-6);
+        let n = [-d[1] / l, d[0] / l];
+        let m = if s.level() > 0 { 2 } else { (l / 0.008).ceil().clamp(3., 14.) as usize };
+        let bow = s.w.cut.from(-0.10, 0.10) * l;
+        let line: Vec<[f64; 2]> = (0..=m).map(|i| { let t = i as f64 / m as f64; let off = if i == 0 || i == m { 0. } else { bow * 4. * t * (1. - t) + s.w.cut.from(-0.0026, 0.0026) }; let t = if i == 0 || i == m { t } else { t + s.w.cut.from(-0.22, 0.22) / m as f64 }; [(from[0] + d[0] * t + n[0] * off).clamp(-hx, hx), (from[1] + d[1] * t + n[1] * off).clamp(-hz, hz)] }).collect();
+        let mut o = line.clone();
+        if gone { if to[1] > -hz { o.push([hx, hz]) } else { o.push([hx, -hz]); o.push([hx, hz]) } } else {
+            for c in [[hx, -hz], [-hx, -hz], [-hx, hz]] { o.push(c) }
+        }
+        let flip = |c: &[f64; 2]| [c[0] * sx, c[1] * sz];
+        let o: Vec<[f64; 2]> = o.iter().map(flip).collect();
+        s.on(turned([0., -0.0065 + q[2], 0.], [90. + q[0] * 0.6, 0., q[1] * 0.6]), |s| {
+            s.plate("Glazed", &o, -0.010, 0., 0.0011, 0.);
+            // The clay under the glaze shows where it broke, a little farther out than the glass.
+            if s.level() > 0 { return }
+            let out = if gone { -1. } else { 1. };
+            let far = |by: f64, z: f64| -> Vec<D3> { line.iter().map(|c| { let k = [c[0] + n[0] * by * out, c[1] + n[1] * by * out]; [k[0].clamp(-hx, hx) * sx, k[1].clamp(-hz, hz) * sz, z] }).collect() };
+            let (a, b) = (far(-0.0009, -0.0004), far(0.0030, -0.0080));
+            let rows = if (sx * sz > 0.) == gone { [a, b] } else { [b, a] };
+            s.sheet_of("Bed", &rows);
+        });
+    }
+    if s.level() > 0 || !gone { return }
+    // The bed: ridges drawn by a toothed trowel, broken off here and there.
+    let (tilt, bow) = (s.w.cut.from(-0.10, 0.10), s.w.cut.from(-0.006, 0.006));
+    let n = (2. * hz / 0.0175) as usize;
+    for i in 0..n {
+        let z = -hz + 0.007 + i as f64 * (2. * hz - 0.012) / n as f64;
+        let mut x = -hx + 0.003;
+        while x < hx - 0.02 {
+            let e = (x + s.w.cut.from(0.06, 0.24)).min(hx - 0.003);
+            let line: Vec<D3> = (0..=4).map(|k| { let t = f64::from(k) / 4.; let x = x + (e - x) * t; let c = x / hx; [x, -0.0008 + s.w.cut.from(-0.0004, 0.0004), (z + tilt * x + bow * (1. - c * c) + s.w.cut.from(-0.0004, 0.0004)).clamp(-hz + 0.003, hz - 0.003)] }).collect();
+            let r = s.w.cut.from(0.0026, 0.0040);
+            s.taper("Bed", &line, &|q| r * (0.45 + 0.55 * (std::f64::consts::PI * q).sin().max(0.).sqrt()), 6);
+            x = e + s.w.cut.from(0.004, 0.030);
+        }
+    }
+}
+
 impl Shop {
     /// Plaster over x and z: as flat as `y` says at each place, and gone where `on` is under 0, with an edge `t` thick.
     #[allow(clippy::too_many_arguments)]
@@ -150,11 +203,19 @@ fn stones(s: &mut Shop, l: f64, of: &[Rect], most: f64, y: f64, t: f64, inside: 
         if z >= most - 0.02 { break }
         let top = if most - z - h < 0.10 { most } else { z + h };
         let past = if inside && i % 2 == 1 { 0.17 } else { 0. };
-        for r in band(of, z, top) {
+        // Under and over a hole a course runs on from side to side, with no joint where the hole ends.
+        let mut run = band(of, z, top);
+        run.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        run.dedup_by(|b, a| { let on = (a[1] - b[0]).abs() < 1e-6 && a[2] == b[2] && a[3] == b[3]; if on { a[1] = b[1] } on });
+        for r in run {
             let (a0, b0) = (r[0], r[1]);
             let (left, right) = (a0 < 1e-6, (b0 - l).abs() < 1e-6);
-            let (mut a, end) = (a0 + if left { past } else { 0. }, b0 + if right { past } else { 0. });
-            if left && past > 0. { s.block("Rock", [a0, y + 0.014, r[2] + 0.004], [a0 + past, y + t, r[3] - 0.004], &c) }
+            // Where a row ends flush it goes a finger's breadth into what it meets, so that no light comes through a corner.
+            let nick = if inside && past == 0. { 0.010 } else { 0. };
+            // The lowest row stands a little in the ground, so that no gap runs along the floor.
+            let sill = if r[2] < 1e-6 { -0.015 } else { r[2] + 0.004 };
+            let (mut a, end) = (a0 + if left { past - nick } else { 0. }, b0 + if right { past + nick } else { 0. });
+            if left && past > 0. { s.block("Rock", [a0 - 0.012, y + 0.014, sill], [a0 + past, y + t, r[3] - 0.004], &c) }
             while a < end - 1e-6 {
                 let mut b = a + s.w.d.from(0.26, 0.62) * (h / 0.28).sqrt();
                 if end - b < 0.17 { b = end }
@@ -162,7 +223,7 @@ fn stones(s: &mut Shop, l: f64, of: &[Rect], most: f64, y: f64, t: f64, inside: 
                 // Some are dressed sharp, some worn round, some with a corner gone.
                 let k = s.w.d.next();
                 let c = Cut { bevel: c.bevel * (0.35 + 1.0 * k), rough: c.rough * (0.7 + 0.9 * s.w.d.next()), bulge: if k < 0.4 { 0. } else { c.bulge * k }, grain: 0, knock: (c.knock * 2.2).min(0.45) };
-                s.block("Rock", [a + 0.004, y + out, r[2] + 0.004], [b - 0.004, y + t, r[3] - 0.004], &c);
+                s.block("Rock", [a + 0.004, y + out, sill], [b - 0.004, y + t, r[3] - 0.004], &c);
                 a = b;
             }
         }
@@ -216,9 +277,9 @@ pub fn wall(s: &mut Shop, p: &Piece) {
             let out = -0.022;
             let beam = |s: &mut Shop, lo: D3, hi: D3| { let q = s.w.d.from(-0.006, 0.004); s.block("Wood", [lo[0], out + q, lo[2]], [hi[0], 0.13, hi[2]], &wood) };
             for r in band(&of, foot, foot + 0.15) { beam(s, [r[0], 0., r[2] + 0.001], [r[1], 0., r[3]]) }
-            // The post at the joint runs through to the top, and the rails are let into it.
-            let post = s.w.d.from(-0.010, -0.004);
-            s.block("Wood", [-0.09, out + post - 0.004, foot + 0.151], [0.09, 0.13, h], &wood);
+            // A post at each end runs through to the top, and the rails are let into it: two stand together at a joint,
+            // and in a corner one closes on the other.
+            for (a, b) in [(0.0006, 0.09), (l - 0.09, l - 0.0006)] { let post = s.w.d.from(-0.010, -0.004); s.block("Wood", [a, out + post - 0.004, foot + 0.151], [b, 0.13, h], &wood) }
             for r in band(&of, h - 0.20, h) { beam(s, [if r[0] < 1e-6 { 0.088 } else { r[0] }, 0., r[2] + 0.001], [if (r[1] - l).abs() < 1e-6 { l - 0.088 } else { r[1] }, 0., r[3]]) }
             let (lo, hi) = (foot + 0.151, h - 0.20);
             let mut bays: Vec<Rect> = Vec::new();
@@ -308,20 +369,53 @@ pub fn wall(s: &mut Shop, p: &Piece) {
                 // Each tile by itself, set by eye: none quite flat, a few of them gone from an old wall.
                 for r in band(&of, 0., top) { s.sheet("Mortar", r, 0.5, 0., &|_, _| 0.001, None) }
                 let c = Cut { bevel: 0.0032, rough: 0.0006, bulge: 0., grain: 0, knock: 0.02 * age };
-                for j in 1..(top / uz).round() as usize { for i in 0..=(l / ux).round() as usize {
-                    let (x, z) = ((i as f64 - if j % 2 == 1 { 0.5 } else { 0. }) * ux, j as f64 * uz);
-                    for r in band(&of, z, z + uz) {
+                for j in 1..(top / uz).round() as usize {
+                let z = j as f64 * uz;
+                // Under and over a hole a row goes on unbroken from one side to the other.
+                let mut row: Vec<Rect> = Vec::new();
+                let mut parts = band(&of, z, z + uz);
+                parts.sort_by(|a, b| a[0].total_cmp(&b[0]));
+                for r in parts { match row.last_mut() { Some(q) if (q[1] - r[0]).abs() < 1e-6 && (q[2] - r[2]).abs() + (q[3] - r[3]).abs() < 1e-6 => q[1] = r[1], _ => row.push(r) } }
+                for i in 0..=(l / ux).round() as usize {
+                    let x = (i as f64 - if j % 2 == 1 { 0.5 } else { 0. }) * ux;
+                    for r in &row {
                         let (a, b) = (x.max(r[0]) + 0.0015, (x + ux).min(r[1]) - 0.0015);
                         if b - a < 0.012 { continue }
-                        let q = [s.w.d.from(-0.7, 0.7), s.w.d.from(-0.5, 0.5), s.w.d.from(-0.0012, 0.0008)];
-                        if s.w.d.next() < 0.035 * age { continue }
-                        s.on(turned([(a + b) / 2., -0.0065 + q[2], z + uz / 2.], [q[0], 0., q[1]]), |s| s.block("Glazed", [-(b - a) / 2., 0., -uz / 2. + 0.0015], [(b - a) / 2., 0.010, uz / 2. - 0.0015], &c));
+                        // A whole one lies over the join, a hair before the half that the next piece begins with.
+                        let over = x < l - 0.01 && x + ux > l + 0.01 && r[1] > l - 0.001;
+                        let b = if over { x + ux - 0.0015 } else { b };
+                        let q = if over { [0., 0., -0.0030] } else { [s.w.d.from(-0.7, 0.7), s.w.d.from(-0.5, 0.5), s.w.d.from(-0.0012, 0.0008)] };
+                        let gone = !over && s.w.d.next() < 0.035 * age;
+                        if gone || (!over && b - a > 0.15 && s.w.cut.next() < 0.085 * age) { s.on(at([(a + b) / 2., 0., z + uz / 2.]), |s| broken(s, [(b - a) / 2., uz / 2. - 0.0015], q, gone)); continue }
+                        s.on(turned([(a + b) / 2., -0.0065 + q[2], z + uz / 2.], [q[0], 0., q[1]]), |s| {
+                            let (hx, hz) = ((b - a) / 2., uz / 2. - 0.0015);
+                            s.block("Glazed", [-hx, 0., -hz], [hx, 0.010, hz], &c);
+                            // A few have cracked, each in its own line from one edge to another, and dirt has gone in.
+                            if s.level() > 0 || s.w.cut.next() > 0.03 + 0.055 * age { return }
+                            let (e, top) = (hx - 0.004, if s.w.cut.next() < 0.5 { 1. } else { -1. });
+                            let from = [s.w.cut.from(-0.75, 0.75) * e, top * (hz - 0.001)];
+                            let to = if s.w.cut.next() < 0.6 { [(from[0] + s.w.cut.from(-0.07, 0.07)).clamp(-e, e), -top * (hz - 0.001)] } else { [if from[0] < 0. { -hx + 0.001 } else { hx - 0.001 }, top * hz * s.w.cut.from(-0.8, 0.2)] };
+                            let d = [to[0] - from[0], to[1] - from[1]];
+                            let l = d[0].hypot(d[1]).max(1e-6);
+                            let n = [-d[1] / l, d[0] / l];
+                            let m = 6;
+                            let mut rows: [Vec<D3>; 2] = [Vec::new(), Vec::new()];
+                            for i in 0..=m {
+                                let t = i as f64 / m as f64;
+                                let off = if i == 0 || i == m { 0. } else { s.w.cut.from(-0.0032, 0.0032) };
+                                let wide = s.w.cut.from(0.00022, 0.00055);
+                                for (k, q) in [-1., 1.].into_iter().enumerate() { rows[k].push([from[0] + d[0] * t + n[0] * (off + q * wide), -0.00025, from[1] + d[1] * t + n[1] * (off + q * wide)]) }
+                            }
+                            s.sheet_of("Mortar", &rows);
+                        });
                     }
                 } }
             }
             for r in band(&of, top, h) { s.sheet("Plaster", r, 1., 0., &|_, _| 0., None) }
-            for r in band(&of, top - 0.01, top + 0.01) { s.mould("Trimtile", r[0], r[1], top - 0.012, &[[0.004, 0.], [0.016, 0.004], [0.020, 0.014], [0.018, 0.026], [0.010, 0.034], [0., 0.036]]) }
-            for r in band(&of, 0., 0.02) { s.mould("Trimtile", r[0], r[1], 0., &[[0., 0.], [0.020, 0.], [0.018, 0.10], [0.010, 0.112], [0., 0.114]]) }
+            // Trim stops behind the casing of what is in the wall, and none runs over it.
+            let shy = |r: &Rect| -> [f64; 2] { let e = 0.070; o.map_or([r[0], r[1]], |o| [if (r[0] - o[1]).abs() < 1e-6 { r[0] + e } else { r[0] }, if (r[1] - o[0]).abs() < 1e-6 { r[1] - e } else { r[1] }]) };
+            for r in band(&of, top - 0.01, top + 0.01) { if o.is_some_and(|o| r[0] >= o[0] - 1e-6 && r[1] <= o[1] + 1e-6) { continue } let [a, b] = shy(&r); s.mould("Trimtile", a, b, top - 0.012, &[[0.004, 0.], [0.016, 0.004], [0.020, 0.014], [0.018, 0.026], [0.010, 0.034], [0., 0.036]]) }
+            for r in band(&of, 0., 0.02) { let [a, b] = if o.is_some_and(|o| o[2] < 0.01) { shy(&r) } else { [r[0], r[1]] }; s.mould("Trimtile", a, b, 0., &[[0., 0.], [0.020, 0.], [0.018, 0.10], [0.010, 0.112], [0., 0.114]]) }
             back(s, &of, t);
         }
         "panel" => hull(s, p, &of, o),
@@ -388,7 +482,17 @@ fn hull(s: &mut Shop, p: &Piece, of: &[Rect], o: Option<Rect>) {
         let which = if w < 0.55 { 0 } else { (sd as usize + k) % 3 };
         if w < 0.30 { plate(s, "Panel", [c[0], 0.300], [c[1], line - 0.02], 0.); plate(s, "Panel", [c[0], line + 0.055], [c[1], h - 0.02], 0.); continue }
         match which {
-            0 => { plate(s, "Panel", [c[0], 0.300], [c[1], 1.08], 0.); plate(s, "Panel", [c[0], 1.092], [c[1], line - 0.02], 0.) }
+            0 => {
+                plate(s, "Panel", [c[0], 0.300], [c[1], 1.08], 0.);
+                plate(s, "Panel", [c[0], 1.092], [c[1], line - 0.02], 0.);
+                if w > 0.55 && s.level() == 0 {
+                    // Where one is, sprayed on; a line of colour under it; what may be done here, in small print.
+                    // The same on every wall of one place, as a place has one name.
+                    if sd.is_multiple_of(4) { super::scene::stencil(s, "Panel2", "BAY 4", [c[0] + 0.085, 1.72], -0.0006, 0.085) }
+                    s.front("Lacquer", [c[0] + 0.085, 1.672], [c[0] + 0.30, 1.684], -0.0004, 0.0005, 0., 0.);
+                    super::case::printed(s, "Panel2", "Panel", [c[1] - 0.25, 0.37], 0.042, -0.0004);
+                }
+            }
             1 => {
                 plate(s, "Panel", [c[0], 0.300], [c[1], 0.78], 0.);
                 // A grille over what breathes behind it.
@@ -397,6 +501,7 @@ fn hull(s: &mut Shop, p: &Piece, of: &[Rect], o: Option<Rect>) {
                 let n = 11 >> s.level().min(1);
                 for i in 0..n { let z = z0 + 0.05 + (z1 - z0 - 0.10) * i as f64 / (n - 1) as f64; s.on(turned([(c[0] + c[1]) / 2., 0.004, z], [-32., 0., 0.]), |s| s.board("Steel", [-w / 2. + 0.05, -0.016, -0.0022], [w / 2. - 0.05, 0.014, 0.0022])) }
                 plate(s, "Panel", [c[0], 1.312], [c[1], line - 0.02], 0.);
+                if w > 0.55 && s.level() == 0 { super::case::printed(s, "Panel2", "Panel", [c[0] + 0.075, 1.385], 0.036, -0.0004); s.front("Lacquer", [c[0] + 0.075, 1.350], [c[0] + 0.115, 1.356], -0.0004, 0.0005, 0., 0.) }
             }
             _ => {
                 plate(s, "Panel", [c[0], 0.300], [c[1], 1.42], 0.);
@@ -434,7 +539,7 @@ pub fn floor(s: &mut Shop, p: &Piece) {
     let c = s.cut;
     match made {
         "flagstone" => {
-            s.board("Mortar", [-0.06, -0.06, -t], [w + 0.06, d + 0.06, -0.012 - 0.0004 * f64::from(sd % 5)]);
+            s.board("Mortar", [-0.11, -0.11, -t], [w + 0.11, d + 0.11, -0.012 - 0.0004 * f64::from(sd % 5)]);
             let n = (d / 0.42).round().max(1.) as usize;
             for i in 0..n {
                 let (a, b) = (d * i as f64 / n as f64, d * (i + 1) as f64 / n as f64);
@@ -454,7 +559,7 @@ pub fn floor(s: &mut Shop, p: &Piece) {
         "tile" => s.board("Tile", [0., 0., -t], [w, d, 0.]),
         "concrete" => s.sheet_flat("Concrete", w, d, 0.25, &|x, y| n2(x, y, 0.7, 3 + sd) * 0.003),
         "deck" => {
-            s.board("Dark", [-0.05, -0.05, -t], [w + 0.05, d + 0.05, -0.030 - 0.0004 * f64::from(sd % 5)]);
+            s.board("Dark", [-0.11, -0.11, -t], [w + 0.11, d + 0.11, -0.030 - 0.0004 * f64::from(sd % 5)]);
             // Plates a metre square, one in some of them a grille.
             for i in 0..w.round() as usize { for j in 0..d.round() as usize {
                 let (x, y) = (i as f64, j as f64);
@@ -478,7 +583,7 @@ pub fn floor(s: &mut Shop, p: &Piece) {
             let new = p.style == "modern";
             let wide = if new { 0.16 } else if p.style == "medieval" { 0.22 } else { 0.14 };
             let n = (d / wide).round().max(1.) as usize;
-            s.board("Dark", [-0.05, -0.05, -t], [w + 0.05, d + 0.05, -0.030 - 0.0004 * f64::from(sd % 5)]);
+            s.board("Dark", [-0.11, -0.11, -t], [w + 0.11, d + 0.11, -0.030 - 0.0004 * f64::from(sd % 5)]);
             let past_of = |i: usize| [0., 0.62, 0.30, 0.86][i % 4] * if w > 1.2 { 1. } else { 0.3 };
             for i in 0..n {
                 let (a, b) = (d * i as f64 / n as f64, d * (i + 1) as f64 / n as f64);
@@ -711,7 +816,7 @@ pub fn door(s: &mut Shop, p: &Piece) {
                     let x = b - 0.215;
                     s.front("Steel", [x - 0.012, 1.238], [x + 0.112, 1.832], y, 0.004, 0.016, 0.001);
                     s.front("Gloss", [x, 1.25], [x + 0.10, 1.82], y - 0.004, 0.0015, 0.010, 0.);
-                    s.front("Steel", [a + 0.02, z0 + 0.015], [b - 0.02, z0 + 0.215], y, 0.002, 0.004, 0.0005);
+                    s.front(if p.style == "worn" { "Iron" } else { "Steel" }, [a + 0.02, z0 + 0.015], [b - 0.02, z0 + 0.215], y, 0.002, 0.004, 0.0005);
                 }
                 let gx = b - 0.06;
                 if glazed {

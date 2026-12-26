@@ -167,6 +167,8 @@ pub(crate) fn raise(r: &mut Recipe, stuffs: &mut Vec<Stuff>, name: &str, p: &Pie
         let cloth = if which.is_none() { soft::covers(&p.piece) } else { Vec::new() };
         let mut called: Vec<(&str, String)> = Vec::new();
         let mut mats = Vec::new();
+        // What moves is painted about its own pivot: from another place of each pattern, so that no two drawers wear the same marks.
+        let looks = paint::Looks { seed: p.looks.seed + which.map_or(0, |i| 131 * (u32::from(i) + 1)), ..p.looks.clone() };
         let mut own = Vec::new();
         for (n, s) in parts.chain(cloth) {
             let mat = match called.iter().find(|c| c.0 == n) {
@@ -175,7 +177,7 @@ pub(crate) fn raise(r: &mut Recipe, stuffs: &mut Vec<Stuff>, name: &str, p: &Pie
                     let c = match paint::stuff(n, &p.looks) {
                         Some(s) => stuffed(stuffs, s, span),
                         None => {
-                            mats.push((n.to_string(), paint::coats(n, &p.looks).ok_or_else(|| anyhow::anyhow!("nothing paints {n:?}"))?));
+                            mats.push((n.to_string(), paint::coats(n, &looks).ok_or_else(|| anyhow::anyhow!("nothing paints {n:?}"))?));
                             if let Some(s) = paint::sheen(n) { let now = stuffed(stuffs, s, span); if now != n { let k = mats.len() - 1; mats[k].0 = now.clone() } now } else { n.to_string() }
                         }
                     };
@@ -188,6 +190,8 @@ pub(crate) fn raise(r: &mut Recipe, stuffs: &mut Vec<Stuff>, name: &str, p: &Pie
         }
         // As fine as the rest of it: a drawer's pictures are smaller.
         let share = which.map_or(1., |i| { let own = all.reach(Some(i)); let far = |b: &[D3; 2]| (0..3).map(|k| b[1][k] - b[0][k]).fold(0f64, f64::max); far(&own) / far(&whole).max(1e-6) });
+        // The one wide drawer of a wardrobe has as many dots to the metre as the doors over it.
+        let share = if which.is_some() && p.piece.kind == "wardrobe" { share.max(0.62) } else { share };
         let size = ((f.size as f64 * share * 1.15).max(1.).log2().round().exp2() as u32).clamp(256.min(f.size), f.size);
         let texture = (!mats.is_empty()).then(|| painted(mats, size, span));
         let done = Done { collide: if which.is_some() { Collide::Box } else { f.collide }, ao: 0.10, sharp: 50., lods: if f.lods { vec![0.] } else { Vec::new() }, shatter: None, tris: None };
@@ -223,7 +227,10 @@ fn stuffed(all: &mut Vec<Stuff>, s: Stuff, span: &Span) -> String {
 }
 
 fn painted(mats: Vec<(String, crate::tex::Mat)>, size: u32, span: &Span) -> Texture {
-    Texture { mats, over: Vec::new(), size, auto: false, quick: None, margin: (size / 256).clamp(2, 64), light: false, plain: false, high: Vec::new(), cage: None, dense: Vec::new(), keep: false, grain: 1., green: crate::tex::Green::Unreal, out: crate::tex::Out::Glb, lightmap: false, sets: Vec::new(), span: span.clone() }
+    // Flames and embers have pictures to themselves, for they shine: small ones, since they are blurs of light.
+    let shining = |n: &str| match n { "Fire" | "Firetorch" => Some(4), "Ember" => Some(8), _ => None };
+    let sets = if mats.len() > 1 { mats.iter().filter_map(|m| shining(&m.0).map(|k| { let size = (size / k).max(256); crate::tex::Set { name: m.0.clone(), mats: vec![m.0.clone()], size, margin: (size / 256).clamp(2, 64) } })).collect() } else { Vec::new() };
+    Texture { mats, over: Vec::new(), size, auto: false, quick: None, margin: (size / 256).clamp(2, 64), light: false, plain: false, high: Vec::new(), cage: None, dense: Vec::new(), keep: false, grain: 1., green: crate::tex::Green::Unreal, out: crate::tex::Out::Glb, lightmap: false, sets, span: span.clone() }
 }
 
 /// `a.add(piece, at=, rot=, mats={"Wood": "Oak"})`: each part of it in its material. False if it is no piece.

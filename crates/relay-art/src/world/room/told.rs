@@ -8,6 +8,7 @@ A piece: room.<thing>(style, kind, ...)   style: medieval modern worn scifi
   room.bed       double single bunk pallet; its head at +y, a blanket that fell on it (fill=0: none)
   room.lamp      table floor ceiling wall candle lantern      room.rug      woven plain round hide
   room.kitchen(style, units=[..])   a run of units .6 m wide with one worktop: base drawers sink stove tall fridge wall hood gap
+    (medieval: a stove is a hearth, two side by side a wide one; a fridge is a larder, a hood a cupboard on the wall)
   room.things    banner curtain supper papers glassware bottles barrel bucket plant picture chains tank monitor straw casks (n=1|3)
                  menu slippers bedside view: what stands about; a view is a sheet to stand 5 m outside a window (garden, street, night, stars)
 All take: size=(width, depth, height) m, n= seats, drawers, shelves, candles   open=0..1 doors and drawers   age=0..1 wear and dirt
@@ -17,6 +18,7 @@ room.build(name, piece, at=(x, y, z, yaw) or a list of them, size=2048)   finish
   seat that moves is SM_<name>_<Door1>, its origin on its hinge or its middle, put with kind="Moves", axis= and turns= degrees or slides= metres.
   Painted, sparser versions for far away, simple collision. at=None: made, not put. .put(at, yaw) puts it again, .names are its assets, .at(at, yaw)
   is a list for render(of=..). parts=False: all one asset. lods=False, hulls=8. By hand: a.add(piece); a.texture(piece.paint()); a.done().
+  A wall with a door in it, and curtains, by hand: a.done("mesh"). One hull round them would shut the way through; room.build() sees to that itself.
 Rooms are of pieces that snap to a grid; inside measures are whole metres, walls stand outside them:
   room.wall(style, kind="solid"|"door"|"window", length=2, height=3, of=)   from x=0 along +X, its face at y=0 looking to -Y
     of= timber stone plaster panelled brick (plaster fallen off it) tile panel (scifi)   hole= which door or window it is cut for

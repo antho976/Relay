@@ -27,13 +27,13 @@ pub(crate) struct Timber {
 pub(crate) fn timber(c: Rgb, t: &Timber, seed: u32) -> Mat {
     let k = t.wide;
     let along = |size: f64, long: f64, octaves: u32, rough: f64, s: u32| Field::Noise(Pattern { stretch: [long, 1., 1.], warp: 0.12, rough, octaves, ..pat(Kind::Fibres, size * k, s + seed) });
-    // Rings, as a saw lays them open: lines of one height on a slow hill, close on one side and wide on the other.
-    let hill = along(0.095, 12., 2, 0.30, 501);
-    let ring = Field::Wave { of: Box::new(hill + (along(0.010, 30., 3, 0.6, 502) + Field::Num(-0.5)) * 0.020), period: 0.036 }.curve(&[[0., 0.], [0.45, 0.16], [0.80, 0.62], [0.95, 1.], [1., 0.9]]);
+    // Rings, as a saw lays them open: lines of one height on a long low hill, so that they run on and seldom close.
+    let hill = along(0.120, 24., 2, 0.24, 501);
+    let ring = Field::Wave { of: Box::new(hill + (along(0.010, 30., 3, 0.6, 502) + Field::Num(-0.5)) * 0.022), period: 0.052 }.curve(&[[0., 0.], [0.45, 0.16], [0.80, 0.62], [0.95, 1.], [1., 0.9]]);
     let fibre = along(0.0042, 42., 4, 0.65, 503);
     let slow = along(0.055, 14., 2, 0.4, 504);
     let f = t.figure;
-    let tone = ring.clone() * (0.52 * f) + fibre.clone() * 0.42 + slow * 0.16;
+    let tone = ring.clone() * (0.40 * f) + fibre.clone() * 0.46 + slow * 0.24;
     let mut layers = vec![
         Layer { color: Some(Paint::Ramp(tone, vec![by(c, 1.36), by(c, 1.10), by(c, 0.84), by(c, 0.56)])), rough: Some(fibre.clone() * 0.14 + ring.clone() * -0.05 + Field::Num(t.rough - 0.05)), metal: Some(Field::Num(0.)), height: Some(ring * -0.00010 + fibre * 0.00014), ..Default::default() },
         // Each board from another tree.
@@ -57,13 +57,13 @@ pub(crate) fn timber(c: Rgb, t: &Timber, seed: u32) -> Mat {
 pub(crate) fn varnished(c: Rgb, t: &Timber, a: f64, seed: u32) -> Mat {
     let mut m = timber(c, t, seed);
     let grain = Field::Noise(Pattern { stretch: [26., 1., 1.], warp: 0.2, rough: 0.65, ..pat(Kind::Fibres, 0.0055, 581) });
-    let streak = Field::Noise(Pattern { stretch: [7., 1., 1.], warp: 0.3, rough: 0.6, ..pat(Kind::Fbm, 0.030, 582 + seed) });
+    let streak = Field::Noise(Pattern { stretch: [9., 1., 1.], warp: 0.3, rough: 0.6, ..pat(Kind::Fibres, 0.026, 582 + seed) });
     let size = streak * 0.50 + cloud(0.012, 0.6, 583 + seed) * 0.22 + (grain.clone() + Field::Num(-0.5)) * 0.22;
-    let off = size + Field::Edge(0.020).step(0.10, 0.92) * (0.17 + 0.10 * a) + Field::Axis(2).step(0.14, 0.02) * 0.06 + cloud(0.36, 0.45, 584 + seed).step(0.58, 0.82) * 0.07 + (Field::Part + Field::Num(-0.5)) * 0.09;
-    let cut = 0.612 - 0.045 * a;
+    let off = size + Field::Edge(0.016).step(0.15, 0.95) * (0.23 + 0.10 * a) + Field::Axis(2).step(0.14, 0.02) * 0.06 + cloud(0.36, 0.45, 584 + seed).step(0.58, 0.82) * 0.07 + (Field::Part + Field::Num(-0.5)) * 0.09;
+    let cut = 0.672 - 0.045 * a;
     // It goes amber and thin before it goes.
     m.layers.push(Layer { color: one([1.55, 1.36, 1.12]), rough: Some(Field::Num(0.60)), mask: Some(off.clone().step(cut - 0.075, cut - 0.01) * 0.75), multiply: true, ..Default::default() });
-    m.layers.push(Layer { color: Some(Paint::Ramp(grain.clone(), vec![[0.060, 0.036, 0.021], [0.130, 0.082, 0.048], [0.200, 0.136, 0.084], [0.26, 0.185, 0.120]])), rough: Some(Field::Num(0.80)), height: Some(grain * 0.0002 + Field::Num(-0.00025)), mask: Some(off.step(cut, cut + 0.035) * 0.92), ..Default::default() });
+    m.layers.push(Layer { color: Some(Paint::Ramp(grain.clone(), vec![[0.050, 0.029, 0.016], [0.095, 0.057, 0.032], [0.140, 0.090, 0.053], [0.180, 0.122, 0.075]])), rough: Some(Field::Num(0.80)), height: Some(grain * 0.0002 + Field::Num(-0.00025)), mask: Some(off.step(cut, cut + 0.035) * 0.92), ..Default::default() });
     m
 }
 
@@ -92,22 +92,57 @@ pub(crate) fn brushed_paint(c: Rgb, a: f64, seed: u32) -> Mat {
     ] }
 }
 
-/// A moulded shell with a satin coat: one even skin, hands seen only in its gloss; at its edges alone the coat is
-/// through to its primer and the metal under it.
+/// A moulded shell with a satin coat, a little below white so that light shows on it: each plate a tone of its own,
+/// fine scuffs at its feet and where hands go, dust in its joints; at its edges the coat is through to its primer and
+/// the metal under it.
 pub(crate) fn satin(c: Rgb, rough: f64, a: f64, seed: u32) -> Mat {
-    let rub = Field::Edge(0.0045).step(0.35, 0.95) * 0.46 + cloud(0.022, 0.66, 541 + seed) * 0.40 + cloud(0.35, 0.5, 542 + seed) * 0.34;
-    let cut = 0.99 - 0.34 * a;
-    let dull = cloud(0.24, 0.62, 543 + seed).step(0.48, 0.80);
+    let rub = Field::Edge(0.0060).step(0.30, 0.95) * 0.50 + cloud(0.022, 0.66, 541 + seed) * 0.40 + cloud(0.35, 0.5, 542 + seed) * 0.34;
+    let cut = 0.93 - 0.30 * a;
+    let dull = cloud(0.24, 0.62, 543 + seed).step(0.42, 0.80);
+    // Lines that shoes, trolleys and rings drew: thin, short, some this way and some that.
+    let line = |st: [f64; 3], s: u32| Field::Noise(Pattern { stretch: st, warp: 0.10, rough: 0.55, ..pat(Kind::Fbm, 0.0030, s + seed) }).step(0.735, 0.80);
+    let low = Field::Axis(2).step(0.42, 0.04);
+    let some = cloud(0.13, 0.55, 551 + seed).step(0.52, 0.74);
+    let scuff = (line([16., 9., 1.], 548).max(line([1., 1., 14.], 549) * 0.7) * some * (low.clone() * 0.65 + Field::Num(0.20))) * (0.55 + 0.6 * a);
     let mut layers = vec![
-        Layer { color: Some(Paint::Ramp(cloud(0.9, 0.45, 544), vec![by(c, 0.97), c, by(c, 1.02)])), rough: Some(dull * 0.10 + cloud(0.004, 0.5, 545) * 0.04 + Field::Num(rough - 0.04)), metal: Some(Field::Num(0.)), height: Some(cloud(0.0028, 0.5, 546) * 0.00005), ..Default::default() },
-        Layer { color: one([0.20, 0.21, 0.22]), rough: Some(Field::Num(0.55)), height: Some(Field::Num(-0.00008)), mask: Some(rub.clone().step(cut - 0.018, cut - 0.012)), ..Default::default() },
+        Layer { color: Some(Paint::Ramp(Field::Part * 0.75 + cloud(0.8, 0.45, 544) * 0.25, vec![by(c, 0.90), by(c, 0.97), by(c, 1.03), by(c, 1.08)])), rough: Some(dull * 0.14 + cloud(0.004, 0.5, 545) * 0.05 + Field::Num(rough - 0.02)), metal: Some(Field::Num(0.)), height: Some(cloud(0.0028, 0.5, 546) * 0.00006), ..Default::default() },
+        // Wiped, but never into the corners, and kicked dull near the floor.
+        Layer { color: one([0.78, 0.77, 0.75]), rough: Some(Field::Num(0.55)), mask: Some(low * cloud(0.10, 0.66, 550 + seed).step(0.40, 0.80) * (0.42 + 0.5 * a)), multiply: true, ..Default::default() },
+        Layer { color: one([0.45, 0.46, 0.48]), rough: Some(Field::Num(0.62)), height: Some(Field::Num(-0.00003)), mask: Some(scuff), multiply: true, ..Default::default() },
+        Layer { color: one([0.20, 0.21, 0.22]), rough: Some(Field::Num(0.55)), height: Some(Field::Num(-0.00008)), mask: Some(rub.clone().step(cut - 0.020, cut - 0.012)), ..Default::default() },
         Layer { color: one([0.42, 0.43, 0.44]), rough: Some(Field::Num(0.34)), metal: Some(Field::Num(1.)), height: Some(Field::Num(-0.00014)), mask: Some(rub.step(cut, cut + 0.006)), ..Default::default() },
-        Layer { color: one([0.52, 0.53, 0.55]), rough: Some(Field::Num(0.6)), mask: Some(Field::Cavity(0.012).step(0.40, 1.) * (0.30 + 0.5 * a)), multiply: true, ..Default::default() },
+        Layer { color: one([0.40, 0.41, 0.43]), rough: Some(Field::Num(0.6)), mask: Some(Field::Cavity(0.014).step(0.32, 0.95) * (0.50 + 0.4 * a)), multiply: true, ..Default::default() },
     ];
     if a > 0.3 {
         layers.push(Layer { color: one([0.55, 0.50, 0.42]), rough: Some(Field::Num(0.7)), mask: Some((Field::Axis(2).step(0.5, 0.) * 0.4 + cloud(0.4, 0.6, 547 + seed).step(0.5, 0.85) * 0.5) * (a - 0.3)), multiply: true, ..Default::default() });
     }
     Mat { layers }
+}
+
+/// Polished marble: a warm pale ground with clouds in it, a few long veins that cross the slab, fork and thin out.
+pub(crate) fn marble(c: Rgb, seed: u32) -> Mat {
+    // A vein is where a slow cloud goes through its middle: one long line that wanders over the slab and thins out.
+    let line = |size: f64, s: u32, wide: f64| super::carpet::abs(Field::Noise(Pattern { stretch: [1.7, 0.8, 1.1], warp: 0.45, rough: 0.50, octaves: 5, ..pat(Kind::Fbm, size, s + seed) }) + Field::Num(-0.5)).step(wide, wide * 0.15);
+    let come = |size: f64, s: u32| cloud(size, 0.45, s + seed).step(0.30, 0.54);
+    Mat { layers: vec![
+        Layer { color: Some(Paint::Ramp(cloud(0.55, 0.5, 601 + seed), vec![by(c, 0.84), by(c, 0.96), c, by(c, 1.05)])), rough: Some(cloud(0.10, 0.6, 602) * 0.05 + Field::Num(0.15)), metal: Some(Field::Num(0.)), height: Some(Field::Num(0.)), ..Default::default() },
+        // A grey breath on either side of the great veins.
+        Layer { color: one([0.80, 0.80, 0.82]), mask: Some(line(0.40, 603, 0.085) * come(0.50, 604) * 0.75), multiply: true, ..Default::default() },
+        Layer { color: one([0.42, 0.42, 0.45]), mask: Some(line(0.40, 603, 0.0135) * come(0.50, 604) * 0.90), multiply: true, ..Default::default() },
+        Layer { color: one([0.62, 0.60, 0.58]), mask: Some(line(0.21, 605, 0.0090) * come(0.36, 606) * 0.75), multiply: true, ..Default::default() },
+        Layer { color: one([0.72, 0.70, 0.66]), rough: Some(Field::Num(0.4)), mask: Some(Field::Cavity(0.02).step(0.4, 1.) * 0.5), multiply: true, ..Default::default() },
+    ] }
+}
+
+/// Old hide on a seat: one colour, dark in its folds and along its seams, worn smooth and pale where people sit and
+/// lean, with fine cracks there.
+pub(crate) fn sat_on(mut m: Mat, a: f64, seed: u32) -> Mat {
+    let out = Field::Edge(0.050).step(0.05, 0.60) * 0.55 + Field::Facing([0., -0.35, 0.94]).step(0.55, 1.) * 0.35;
+    let worn = (out + cloud(0.20, 0.5, 621 + seed) * 0.35).step(0.45, 1.05);
+    m.layers.push(Layer { color: one([1.34, 1.20, 1.06]), rough: Some(Field::Num(0.44)), mask: Some(worn.clone() * (0.24 + 0.24 * a)), multiply: true, ..Default::default() });
+    m.layers.push(Layer { color: one([0.42, 0.36, 0.32]), rough: Some(Field::Num(0.62)), mask: Some(Field::Cavity(0.035).step(0.15, 0.85) * 0.75), multiply: true, ..Default::default() });
+    m.layers.push(Layer { color: one([0.50, 0.42, 0.35]), height: Some(Field::Num(-0.00015)), mask: Some(Field::Noise(Pattern { warp: 0.4, wide: 0.08, ..Pattern::new(Kind::Cracks, 0.011) }).step(0.055, 0.012) * worn * (0.35 + 0.5 * a)), multiply: true, ..Default::default() });
+    m
 }
 
 /// Glass melted on iron: thick, glossy, run together at its rims; knocked off in shells at edges and corners, black iron
@@ -127,4 +162,24 @@ pub(crate) fn enamel(c: Rgb, a: f64, seed: u32) -> Mat {
         Layer { color: one([0.30, 0.31, 0.33]), rough: Some(Field::Num(0.5)), height: Some(Field::Num(-0.0004)), mask: Some(off.clone().step(cut - 0.006, cut)), ..Default::default() },
         Layer { color: Some(Paint::Ramp(cloud(0.008, 0.7, 569), vec![[0.018, 0.017, 0.018], [0.05, 0.035, 0.028], [0.17, 0.072, 0.028]])), rough: Some(Field::Num(0.78)), height: Some(Field::Num(-0.0009)), mask: Some(off.step(cut + 0.008, cut + 0.014)), ..Default::default() },
     ] }
+}
+
+/// The same on a round top `r` wide: it has gone most at the rim, where chairs and boots meet it, in chips of every size
+/// that run over the edge; few in the middle, where it is only scratched and ringed.
+pub(crate) fn enamel_round(c: Rgb, a: f64, r: f64, seed: u32) -> Mat {
+    let far = Field::Ball { at: [0., 0., 0.], r: [r, r, 1e3] };
+    let knocked = cloud(0.24, 0.45, 573 + seed).step(0.36, 0.66);
+    let rim = far.clone().step(0.86, 1.0) * (Field::Num(0.055) + knocked * 0.17);
+    let off = cloud(0.060, 0.55, 571 + seed) * 0.50 + cloud(0.017, 0.62, 572 + seed) * 0.34 + cloud(0.0045, 0.6, 574 + seed) * 0.16 + rim + cloud(0.34, 0.45, 577 + seed).step(0.62, 0.36) * far.clone().step(0.94, 0.80) * -0.075;
+    let cut = 0.700 - 0.030 * a;
+    let mut m = enamel(c, 0., seed);
+    m.layers.truncate(1);
+    m.layers.extend([
+        Layer { color: one([0.70, 0.60, 0.44]), rough: Some(Field::Num(0.42)), mask: Some((cloud(0.20, 0.62, 575 + seed).step(0.50, 0.80) * 0.45 + far.step(0.80, 1.0) * 0.25) * (0.35 + 0.65 * a)), multiply: true, ..Default::default() },
+        // Rust stains the glass round each chip; then the grey ground coat, thin and ragged; then the board, black, brown where wet got in.
+        Layer { color: one([0.60, 0.36, 0.18]), mask: Some(off.clone().step(cut - 0.050, cut) * 0.55), multiply: true, ..Default::default() },
+        Layer { color: one([0.27, 0.27, 0.28]), rough: Some(Field::Num(0.5)), height: Some(Field::Num(-0.0004)), mask: Some(off.clone().step(cut - 0.004, cut)), ..Default::default() },
+        Layer { color: Some(Paint::Ramp(cloud(0.012, 0.7, 576 + seed), vec![[0.020, 0.017, 0.015], [0.045, 0.030, 0.022], [0.13, 0.058, 0.026]])), rough: Some(Field::Num(0.80)), height: Some(Field::Num(-0.0010)), mask: Some(off.step(cut + 0.010, cut + 0.016)), ..Default::default() },
+    ]);
+    m
 }

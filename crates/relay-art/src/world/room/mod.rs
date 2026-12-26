@@ -130,7 +130,7 @@ pub fn make(p: &Piece, part: u8, level: u8) -> Result<Mesh, String> {
     let all = crate::threads::once(&made, || {
         let mut s = build(p, level);
         let have: Vec<u8> = s.names().iter().map(|n| n.0).collect();
-        (0..shop::MOST as u8).map(|i| Mutex::new(have.contains(&i).then(|| s.w.lent(i as usize)))).collect()
+        (0..shop::MOST as u8).map(|i| Mutex::new(have.contains(&i).then(|| s.lent(i)))).collect()
     });
     // Each is asked for once; when it is again, it is made again.
     let one = all.get(part as usize).and_then(|m| m.lock().unwrap_or_else(|e| e.into_inner()).take());
@@ -185,6 +185,24 @@ mod sound {
             }
         }
         assert!(bad.is_empty(), "{} hang in the air:\n{}", bad.len(), bad.join("\n"));
+    }
+
+    #[test]
+    fn no_piece_has_more_than_twelve_materials() {
+        let mut all: Vec<Piece> = Vec::new();
+        for style in STYLES {
+            for (what, kinds) in [("seat", &seat::KINDS[..]), ("table", &table::TABLES), ("desk", &table::DESKS), ("shelf", &store::SHELVES), ("cupboard", &store::CUPBOARDS), ("bed", &soft::BEDS), ("lamp", &light::KINDS), ("things", &small::KINDS)] {
+                all.extend(kinds.iter().map(|kind| plain(what, kind, style)));
+            }
+            // A kitchen as it comes, and one with one of each unit there is.
+            for with in [cook::usual_run(style), cook::UNITS.map(String::from).to_vec()] { let size = cook::size(&with, style); all.push(Piece { what: "kitchen".into(), kind: "run".into(), size, with, ..plain("things", "supper", style) }) }
+        }
+        let bad: Vec<String> = all.iter().filter_map(|p| {
+            let s = build(p, 0);
+            let of: std::collections::BTreeSet<&str> = s.names().into_iter().map(|m| m.1).collect();
+            (of.len() > 12).then(|| format!("{} {} {}: {} ({})", p.style, p.what, p.kind, of.len(), of.into_iter().collect::<Vec<_>>().join(", ")))
+        }).collect();
+        assert!(bad.is_empty(), "more than 12 materials:\n{}", bad.join("\n"));
     }
 
     #[test]

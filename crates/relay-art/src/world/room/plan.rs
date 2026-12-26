@@ -125,7 +125,7 @@ impl Plan {
                     let q: D3 = super::shop::go(&x, *p).map(|v| (v * 1e3).round() / 1e3);
                     let w = watts * if *fire { flame } else if i.piece.kind == "tank" { 2.2 } else { lamp };
                     let c = if *fire { [1., 0.56, 0.24] } else if i.piece.kind == "tank" { [0.24, 1., 0.62] } else if self.style == "scifi" { [0.86, 0.95, 1.] } else { [1., 0.78, 0.54] };
-                    all.push((w, json!({"ball": q, "r": if *fire { 0.014 } else { 0.03 }, "power": (w * 100.).round() / 100., "color": c})));
+                    all.push((w, json!({"ball": q, "r": if *fire { if *watts > 20. { 0.10 } else { 0.014 } } else { 0.03 }, "power": (w * 100.).round() / 100., "color": c})));
                 }
             }
         }
@@ -243,7 +243,7 @@ pub fn whole(kind: &str, size: [f64; 2], seed: u64) -> Whole {
             p.done(vec![
                 ("Tavern", cam([0.55, 0.45, 1.62], [w * 0.60, d * 0.72, 1.02], 19.)),
                 ("Tavern_Other", cam([w - 0.40, d - 1.95, 1.60], [w * 0.30, d * 0.18, 1.00], 19.)),
-                ("Tavern_Hearth", cam([4.5, d - 3.3, 1.45], [2.2, d - 0.3, 0.95], 27.)),
+                ("Tavern_Hearth", { let mut m = cam([4.5, d - 3.3, 1.45], [2.2, d - 0.3, 0.95], 27.); m["exposure"] = json!(-0.45); m }),
                 ("Tavern_Table", cam([tx - 1.5, ty - 1.35, 1.35], [tx + 0.1, ty, 0.80], 32.)),
             ], all)
         }
@@ -274,12 +274,19 @@ pub fn whole(kind: &str, size: [f64; 2], seed: u64) -> Whole {
             p.stand("Drawers", chest, Side::W, 0.95, 0.02, 2048);
             let plant = p.piece("things", "plant");
             p.put("Plant", plant, &[[w - 0.45, d - 0.42, 0., 0.]], 1024);
-            let pic = Piece { size: [0.74, 0.04, 0.54], ..p.piece("things", "picture") };
-            p.hang("Picture", pic, &[(Side::N, c)], 1.62, 1024);
+            let pic = Piece { size: [0.60, 0.04, 0.50], seed: 1, ..p.piece("things", "picture") };
+            p.hang("Picture", pic, &[(Side::N, c)], 1.66, 1024);
+            // The long wall over against it: a bench, a picture and a shelf, each in a field of its own.
+            let seat = Piece { size: [1.30, 0.40, 0.46], ..p.piece("seat", "bench") };
+            p.stand("Bench", seat, Side::S, w - 2.0, 0.04, 1024);
+            let two = Piece { size: [0.50, 0.04, 0.62], seed: 7, ..p.piece("things", "picture") };
+            p.hang("Print", two, &[(Side::S, w - 2.5)], 1.36, 1024);
+            let books = Piece { size: [0.54, 0.17, 0.36], fill: 0.62, seed: 3, ..p.piece("shelf", "wall") };
+            p.hang("Shelf", books, &[(Side::S, w - 1.5)], 1.42, 1024);
             let by = p.piece("things", "bedside");
             p.put("Bedside", by, &[[near[1] + 0.02, d - sd / 2. - 0.16, sh, -14.]], 1024);
             let pair = p.piece("things", "slippers");
-            p.put("Slippers", pair, &[[near[0] - 0.10, d - 1.15, 0., 28.]], 1024);
+            p.put("Slippers", pair, &[[near[0] - 0.10, d - 1.15, 0., 208.]], 1024);
             let drape = p.piece("things", "curtain");
             p.hang("Curtain", drape, &[(Side::E, 1.0)], 0., 2048);
             let book = Piece { n: 2, size: [0.42, 0.34, 0.12], ..p.piece("things", "papers") };
@@ -338,7 +345,7 @@ pub fn whole(kind: &str, size: [f64; 2], seed: u64) -> Whole {
             let chair = p.piece("seat", "office");
             p.put("Chair", chair, &[[us[0] - 0.1, d - 1.30, 0., 165.], [us[1] + 0.1, d - 1.40, 0., 205.]], 2048);
             let tank = p.piece("things", "tank");
-            p.put("Tank", tank, &[[w - 1.15, d - 1.15, 0., 0.]], 2048);
+            p.put("Tank", tank, &[[w - 1.15, d - 1.15, 0., -45.]], 2048);
             let bench = Piece { size: [2.4, 0.86, 0.92], ..p.piece("table", "counter") };
             let bh = bench.size[2];
             p.put("Bench", bench, &[[w / 2. + 0.3, d / 2. - 0.35, 0., 0.]], 2048);
@@ -361,7 +368,7 @@ pub fn whole(kind: &str, size: [f64; 2], seed: u64) -> Whole {
             let all = json!({"background": "env", "env": night, "tone": "agx", "exposure": 0.45, "bloom": 0.50, "size": [1600, 1000]});
             p.done(vec![
                 ("Laboratory", cam([0.50, 0.45, 1.62], [w * 0.66, d * 0.76, 1.05], 19.)),
-                ("Laboratory_Other", cam([w - 0.5, d - 0.5, 1.62], [w * 0.36, d * 0.24, 1.00], 19.)),
+                ("Laboratory_Other", cam([w - 2.8, d - 0.55, 1.62], [w * 0.275, 0.8, 1.00], 19.)),
                 ("Laboratory_Bench", cam([w / 2. - 1.3, d / 2. - 1.6, 1.50], [w / 2. + 0.35, d / 2. - 0.3, 0.98], 30.)),
                 ("Laboratory_Tank", cam([w - 3.4, d - 2.9, 1.45], [w - 1.0, d - 0.9, 1.05], 27.)),
             ], all)
@@ -395,7 +402,7 @@ pub fn whole(kind: &str, size: [f64; 2], seed: u64) -> Whole {
             p.hang("Curtain", drape, &[(Side::N, 1.0), (Side::N, 3.0)], 0., 2048);
             let hang = p.piece("lamp", "ceiling");
             p.put("CeilingLamp", hang, &[[x, y - 0.6, p.h, 0.]], 1024);
-            let pic = Piece { size: [0.80, 0.04, 0.60], ..p.piece("things", "picture") };
+            let pic = Piece { size: [0.80, 0.04, 0.60], seed: 1, ..p.piece("things", "picture") };
             p.hang("Picture", pic, &[(Side::W, 1.15)], 1.42, 1024);
             p.lit(1., 0.7, 8);
             for k in 0..2 { p.outside(Side::N, k); p.sky(Side::N, k, "sash", 60., [0.90, 0.90, 1.]) }
