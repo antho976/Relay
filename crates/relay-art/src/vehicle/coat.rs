@@ -539,7 +539,13 @@ pub fn texture(rig: &Rig, s: &Spec, span: Span) -> Texture {
     // What it is built of, what it rolls on, and in the first set all the rest. Black tyres lie apart from bright metal: a
     // sparser version reaches a little past a piece's edge.
     match kind {
-        "ship" => { set("Timber", &[M::Wood, M::Deck, M::Trim], size); set("Sails", &[M::Sail], size) }
+        // A bar or a rope of hers is thinner than a pixel and takes on what lies beside it, so like lies beside like.
+        "ship" => {
+            set("Timber", &[M::Wood, M::Deck], size);
+            set("Sails", &[M::Sail], size);
+            set("Iron", &[M::Trim, M::Steel], (size / 2).max(size.min(256)));
+            set("Rigging", &[M::Rope], (size / 2).max(size.min(256)));
+        }
         "rowboat" => set("Band", &[M::Second], (size / 2).max(size.min(256))),
         _ => { if matches!(kind, "truck" | "armoured") { set("Black", &[M::Trim, M::Ink], (size / 2).max(size.min(256))) } set("Running", &[M::Steel, M::Metal], size); set("Rubber", &[M::Rubber], (size / 2).max(size.min(256))) }
     }
