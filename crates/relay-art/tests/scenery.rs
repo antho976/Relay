@@ -779,3 +779,20 @@ fn clumps_leave_clearings_and_trees_end_below_the_peaks() {
     // Among mountains there are more of them behind.
     assert_eq!(r.place.as_ref().unwrap().sky.as_ref().unwrap()["ranges"], 1.);
 }
+
+/// What lies near by itself brings a stuff called Water too: a brook of the recipe is still a stream's water, not bare glass.
+#[test]
+fn a_brook_by_steps_keeps_its_own_water() {
+    let r = relay_art::eval("p.star", r#"
+vale = world.terrain(140, 9, "hills", seed=5, pads=[(0, 2, 13)], streams=[{"at": [(0, -2.4), (.6, -8), (-3, -22), (-2, -60)], "width": 2.6, "depth": .35, "falls": 2, "stones": 1}])
+tex.cover("Land", "forest")
+land = Asset("SM_Land"); land.add(vale, "Land"); land.done()
+brook = Asset("SM_Brook"); brook.add(world.water(vale)); brook.done(collide="none")
+steps = Asset("SM_Steps"); steps.add(world.stairs("stone", height=1.5, width=3.4, run=3.6, steps=7)); steps.done()
+p = world.place(land, eye=(3, -14), look=(0, 0, 4.2))
+p.put(brook)
+p.put(steps, at=(-1.7, -2.6))
+"#).unwrap_or_else(|e| panic!("{e}"));
+    assert!(r.assets.iter().any(|a| a.name == "SM_NearRun"), "water comes down the steps");
+    assert!(r.waters.iter().any(|w| w.name == "Water"), "{:?}", r.waters.iter().map(|w| &w.name).collect::<Vec<_>>());
+}
