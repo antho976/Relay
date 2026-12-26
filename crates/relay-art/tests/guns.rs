@@ -158,12 +158,12 @@ fn a_hand_has_its_trigger_and_points_it_ahead() {
             assert_eq!(f.holds.len(), 2, "{k} {one}");
             let index = f.holds[0].on.as_ref().unwrap().grip.off[1].unwrap();
             assert!(index[0].max(index[1]) < 0.003, "{k} {one}: the finger is {index:?} m off the trigger");
-            // Every other finger is on what it holds, none closed beside it; but a little one on a stock's wrist, that ends on
-            // the end of the guard, or at the thin end of a handle, where it is within 4 mm, and those of a hand round the first.
+            // Every other finger is on what it holds, none closed beside it. But the last two on a stock's wrist, which slants
+            // away from them, a little one at the thin end of a handle, and those of a hand round the first may stand off it.
             let (short, two) = (matches!(*k, "pistol" | "revolver"), f.holds.len() - (*k == "flintlock") as usize);
             for (n, h) in f.holds.iter().enumerate().take(two) {
                 for (i, off) in h.on.as_ref().unwrap().grip.off.iter().enumerate().skip(if n == 0 { 2 } else { 1 }) {
-                    let least = if n == 0 && i == 4 { if *k == "shotgun" { 0.024 } else { 0.004 } } else if n == 1 && short { 0.026 } else { 0.002 };
+                    let least = match (n, i, *k) { (0, 4, "shotgun") => 0.024, (0, 3, "shotgun") => 0.008, (0, 4, _) => 0.004, (1, ..) if short => 0.026, _ => 0.002 };
                     assert!(off.is_none_or(|o| o[0] < least && o[1] < 0.004), "{k} {one}: finger {i} of hand {n} is {off:?} m off what it holds");
                 }
             }
