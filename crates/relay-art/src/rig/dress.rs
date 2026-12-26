@@ -222,9 +222,10 @@ fn sheet(sewn: &Sewn, under: &Figure, f: &Figure, limbs: bool) -> Vec<Weights> {
     } else { vec![false; pts.len()] };
     let limb = hung.iter().zip(&sewn.points).any(|(h, p)| *h && p.1).then(|| under.with_faces(|t| under.mesh.face_verts(t).iter().map(|v| of_arm(*v)).sum::<f32>() > 1.5)).filter(|l| l.mesh.faces() > 0);
     // Straight in from the cloth is what it lies on: the shirt's sleeve under a jacket's side at the
-    // armpit, but not a hand that hangs outside a coat. Where nothing is, the nearest there is.
+    // armpit, but not a hand that hangs outside a coat. Where nothing is, the nearest there is; and where a fold looks down along
+    // the leg, what is in from it is a knee far below, and what it lies on is beside it.
     let on: Vec<(V3, bool, f32)> = pts.par_iter().zip(&normal).zip(&sewn.points).zip(&hung).with_min_len(256).map(|(((p, n), s), hung)| {
-        if let Some(h) = if *hung && !s.1 { &trunk } else { &all }.ray(add(*p, mul(*n, 0.002)), mul(*n, -1.), FAR) {
+        if let Some(h) = if *hung && !s.1 { &trunk } else { &all }.ray(add(*p, mul(*n, 0.002)), mul(*n, -1.), FAR).filter(|h| all.nearest(*p, (h.t - 0.012) / 2.5).is_none()) {
             // An arm that hangs a hand's width off a coat's side is not what that side lies on.
             return (add(*p, mul(*n, 0.002 - h.t)), s.1 || !hung && h.t < NEAR * 2., h.t);
         }
@@ -401,6 +402,8 @@ fn tried(sewn: &Sewn, mut w: Vec<Weights>, under: &Figure, f: &Figure, quick: bo
     let gap: Vec<f32> = pts.par_iter().map(|p| rest.off(*p, 0.05).map_or(CLEAR, |o| o.0.clamp(0.0005, CLEAR))).collect();
     let mut hot = vec![0f32; pts.len()];
     let back = back(f);
+    // What it takes is of the bones that hold this bit of it to start with: turn by turn a knee's would come up into the fork.
+    let first = w.clone();
     // One trouser leg is not asked more than that: where it lies on the other it would take that one's bones, and be a web between them.
     let sleeved = !arms.is_empty();
     for turn in 0..if quick { 2 } else if sleeved { TURNS } else { 6 } {
@@ -419,7 +422,7 @@ fn tried(sewn: &Sewn, mut w: Vec<Weights>, under: &Figure, f: &Figure, quick: bo
             // Its own bones and those of the cloth round it.
             let mut from = w[v].clone();
             for i in near[v].iter().chain(near[v].iter().flat_map(|i| &near[*i as usize])) {
-                for x in &w[*i as usize] {
+                for x in &first[*i as usize] {
                     if from.iter().all(|y| y.0 != x.0) { from.push((x.0, x.1 * 1e-3)) }
                 }
             }

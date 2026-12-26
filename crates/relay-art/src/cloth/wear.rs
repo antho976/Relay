@@ -185,13 +185,16 @@ fn plan(w: &Wear, body: Option<&Figure>) -> Result<Plan, String> {
                 }
             }
         }
-        if w.skirt.is_some() {
+        if let Some(flare) = w.skirt {
             let (a, _) = along(&legs[0], w.leg);
-            p.cuts.push(Ring { name: "hem", at: [middle[0], middle[1], a[2]], way: mul(up, -1.), past: [0.; 3] });
+            // It is made standing out as a cone and hangs down from there: as long as its side is, not as high as it stands.
+            let top = middle[2] + 0.04;
+            let z = top - (top - a[2]) / (1. + flare * flare).sqrt();
+            p.cuts.push(Ring { name: "hem", at: [middle[0], middle[1], z], way: mul(up, -1.), past: [0.; 3] });
             // Not the arms: they may hang beside the legs.
             let arm: Vec<bool> = arm_bones(f, &names);
             let pts = f.mesh.positions.iter().zip(&f.skin).filter(|(_, s)| s.iter().filter(|(b, _)| arm[*b as usize]).map(|x| x.1).sum::<f32>() < 0.3).map(|(p, _)| wide(*p)).collect();
-            p.skirt = Some((middle[2] + 0.04, pts));
+            p.skirt = Some((top, pts));
         } else if k.low {
             p.legs = true;
             for l in &legs {
