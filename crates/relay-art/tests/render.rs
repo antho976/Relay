@@ -408,8 +408,12 @@ fn a_camera_on_a_head_is_level_with_its_eyes() {
     for near in [0.05, 0.12] {
         let v = t.call(&s, json!({"of": {"of": "SK_A", "mats": {"Eye": "#00ff00"}}, "samples": 8, "gpu": false, "light": "soft", "size": 120, "camera": {"on": "head", "near": near, "turn": 0, "tilt": 0}}));
         assert_eq!(v["ok"], true, "{v}");
-        let shot = image::open(t.0.join(v["path"].as_str().unwrap())).unwrap().to_rgb8();
-        let rows: Vec<u32> = shot.enumerate_pixels().filter(|(_, _, p)| p[1] > 60 && p[1] as u32 > 2 * p[0].max(p[2]) as u32).map(|(_, y, _)| y).collect();
+        let file = t.read(&v["path"]);
+        let mut shot = png::Decoder::new(std::io::Cursor::new(&file)).read_info().unwrap();
+        let mut all = vec![0; shot.output_buffer_size().unwrap()];
+        let of = shot.next_frame(&mut all).unwrap();
+        let wide = of.line_size / of.width as usize;
+        let rows: Vec<u32> = all[..of.buffer_size()].chunks(wide).enumerate().filter(|(_, p)| p[1] > 60 && p[1] as u32 > 2 * p[0].max(p[2]) as u32).map(|(i, _)| i as u32 / of.width).collect();
         assert!(rows.len() > 12, "{} places of its eyes are seen", rows.len());
         let mid = rows.iter().sum::<u32>() as f32 / rows.len() as f32 / 120.;
         assert!((0.38..0.62).contains(&mid), "at {near} its eyes are {mid} of the way down the picture");
