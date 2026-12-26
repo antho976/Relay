@@ -310,11 +310,12 @@ fn bends(r: &mut Recipe) {
 /// What a bent street leads to: a gate of the old town across it, its clock tower lit, and light behind its arch.
 const GATE: &str = r##"
 material("NearClock", glow="#ffdf9e", power=6)
+material("NearSlate", color="#2f343b", rough=.55)
 g = Asset("SM_NearTownGate_NAME")
 g.add(world.wall("ashlar", length=LONG, height=7.2, thick=2.6, door=(LONG / 2, 3.8, 5.4), arch=True, age=.28, seed=3), at=(-LONG / 2, 0, 0))
 g.add(world.wall("ashlar", length=5.6, height=5.2, thick=.7, age=.25, seed=4), at=(-2.8, -1.3, 7.1))
 for k in (-1, 1): g.add(world.wall("ashlar", length=4.8, height=5.2, thick=.7, age=.25, seed=6 + k), at=(2.45 * k, -.95 if k > 0 else 3.85, 7.1), rot=(0, 0, 90 * k))
-g.add(world.roof("slate", length=4.4, span=6.3, height=4.3, seed=5).move(rot=(0, 0, 90)), at=(0, -1.55, 12.2))
+g.add(world.roof("slate", length=4.4, span=6.3, height=4.3, seed=5).move(rot=(0, 0, 90)), at=(0, -1.55, 12.2), mats={"Slate": "NearSlate"})
 g.add(world.wall("ashlar", length=5.2, height=.3, thick=.5, gable=3.75, seed=8), at=(-2.6, -1.3, 12.2))
 g.add(world.wall("plaster", length=5.2, height=.3, thick=.4, gable=3.75, seed=9), at=(-2.6, 3.0, 12.2))
 for z, o in ((7.05, .22), (12.0, .20)): g.add(solid.box((5.6 + 2 * o, 5.7 + 2 * o, .28), at=(0, 1.15, z), bev=.05), "Stone")
@@ -482,6 +483,17 @@ fn footings(r: &mut Recipe) {
     }
 }
 
+/// A brook brings its own stones and calls them Stone, as a wall calls its blocks: in a place that has both they lay about like eggs of pale
+/// masonry with a cap of moss. They are stones of the field there.
+fn stones(r: &mut Recipe) {
+    if r.place.is_none() || r.covers.iter().all(|c| c.name != "Stone") { return }
+    let what = |p: &crate::recipe::Part| world::grown(&p.shape).map(|g| matches!(g.what, Kind::Water(_)));
+    if !r.assets.iter().flat_map(|a| &a.parts).any(|p| p.mat == "Stone" && what(p) == Some(false) && !matches!(world::grown(&p.shape), Some(world::Grown { what: Kind::Rock(_), .. }))) { return }
+    let Some(span) = r.assets.iter().flat_map(|a| &a.parts).find(|p| p.mat == "Stone" && what(p) == Some(true)).map(|p| p.span.clone()) else { return };
+    r.assets.iter_mut().flat_map(|a| a.parts.iter_mut()).filter(|p| p.mat == "Stone" && what(p) == Some(true)).for_each(|p| p.mat = "NearPebble".into());
+    if !r.covers.iter().any(|c| c.name == "NearPebble") { crate::star_cover::plain(r, "NearPebble", "field stone", span) }
+}
+
 /// A valley ends where its land does, and an eye sees the edge of a table there: ridges close it, one behind another and lower than the sun, and
 /// where its floor leads to stands a mountain to go to.
 fn closes(r: &mut Recipe) {
@@ -565,6 +577,7 @@ pub fn grow(r: &mut Recipe) {
     if much <= 0. || p.eye.is_none() { return }
     street(r);
     footings(r);
+    stones(r);
     round_about(r);
     closes(r);
     beyond(r);

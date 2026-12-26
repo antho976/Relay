@@ -207,30 +207,10 @@ impl House {
                     let mut wall = |lo: D3, hi: D3| { let (p, q) = (y + s * lo[1], y + s * hi[1]); w.block(ROOM, [lo[0], p.min(q), lo[2]], [hi[0], p.max(q), hi[2]], &none, &flat) };
                     wall([x0, far, z0], [x1, m, z1]);
                     for (lo, hi) in [([x0 - 0.012, n, z0], [x0, m, z1]), ([x1, n, z0], [x1 + 0.012, m, z1]), ([x0, n, z0 - 0.012], [x1, m, z0]), ([x0, n, z1], [x1, m, z1 + 0.012])] { wall(lo, hi) }
-                    // Shelves on its far wall with what somebody keeps on them, and a table before those: a room has a depth by what stands in it.
+                    // A table in it: a room has a depth by what stands there.
                     if level < 2 {
                         let mut k = Dice::new(self.seed ^ ((x * 97.) as i64 as u64) ^ ((z * 31.) as u64) << 9, 0x5E1F);
                         let back = |w: &mut Works, m: usize, lo: D3, hi: D3| { let (p, q) = (y + s * lo[1], y + s * hi[1]); w.block(m, [lo[0], p.min(q), lo[2]], [hi[0], p.max(q), hi[2]], &Cut { bevel: 0.004, ..none }, &flat) };
-                        let n = ((oh - 0.35) / 0.40).floor().max(1.) as usize;
-                        let (p, q) = (x0 + 0.06 + k.from(0., 0.25) * ow, x1 - 0.06 - k.from(0., 0.25) * ow);
-                        for i in 0..n {
-                            let h = z + 0.24 + 0.40 * i as f64;
-                            back(&mut w, WOOD, [p, far - 0.24, h - 0.025], [q, far - 0.005, h]);
-                            let mut at = p + 0.08;
-                            while at < q - 0.08 {
-                                let (r, high) = (k.from(0.028, 0.068), k.from(0.10, 0.30));
-                                if k.next() < 0.45 {
-                                    // Books, or boxes: upright, side by side.
-                                    for _ in 0..3 { let t = k.from(0.022, 0.05); if at + t < q { back(&mut w, if k.next() < 0.5 { CURTAIN } else { WOOD }, [at, far - 0.20, h], [at + t, far - 0.05, h + high.max(0.17)]) } at += t + 0.002 }
-                                } else {
-                                    let c = at + r;
-                                    let map = move |v: D3| [c + v[0], y + s * (far - 0.13) + v[1], h + v[2]];
-                                    w.turned(CLAY, &[[0., 0.], [r * 0.7, 0.], [r, high * 0.4], [r * 0.75, high * 0.75], [r * 0.42, high * 0.86], [r * 0.5, high], [0., high]], 10, &|_, _| 1., &map);
-                                    at += r * 2.;
-                                }
-                                at += k.from(0.02, 0.12);
-                            }
-                        }
                         let (tx, tw) = (x + k.from(-0.2, 0.2) * ow, (ow * 0.35).clamp(0.28, 0.7));
                         back(&mut w, WOOD, [tx - tw, far * 0.52, z + 0.02], [tx + tw, far * 0.52 + 0.5, z + 0.06]);
                         if far > 1.8 { for e in [-1., 1.] { back(&mut w, WOOD, [tx + e * tw * 0.7 - 0.02, far * 0.50, z0], [tx + e * tw * 0.7 + 0.02, far * 0.50 + 0.03, z + 0.42]) } }

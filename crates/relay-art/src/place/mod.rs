@@ -579,6 +579,9 @@ pub fn lay(place: &Place, recipe: &Recipe, built: &dyn Fn(&str) -> Option<Arc<Bu
                         // Where its water leaves it the rim is far lower: that is not what is seen of it.
                         let low = rim.get(rim.len() / 12).copied().unwrap_or(0.);
                         let mid = b.finished.mesh.positions.iter().min_by(|a, b| a[0].hypot(a[1]).total_cmp(&b[0].hypot(b[1]))).map_or(0., |q| q[2]);
+                        // In a land far deeper than its rim it would lie over the floor like a lid: there it goes under all of it.
+                        let least = o.own.tris.iter().flatten().fold(f32::MAX, |a, q| a.min(q[2]));
+                        let low = if least < low - 8. { least - 1. } else { low };
                         round((low - mid) as f64 - 0.25)
                     }
                     High::Same(of) => {
