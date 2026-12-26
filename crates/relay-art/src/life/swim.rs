@@ -73,7 +73,8 @@ pub fn swim(f: &Figure, c: &mut Clip, r: &Roam, fresh: bool) -> Result<(), Strin
         // Water goes in at the mouth and out under the gills.
         let breath = (u * TAU * if what == "hover" { 1. } else { (beats / 2.).round().max(1.) }).sin();
         if let Some(j) = find("jaw") { on(&mut p, j, deg(4. + 4. * breath, 0)) }
-        for (n, s) in [("gill_l", 1f32), ("gill_r", -1.)] { if let Some(j) = find(n) { on(&mut p, j, deg(s * (4. - 4. * breath), 2)) } }
+        // The lids are hinged ahead: their hind edges go out from the body.
+        for (n, s) in [("gill_l", -1f32), ("gill_r", 1.)] { if let Some(j) = find(n) { on(&mut p, j, deg(s * (3.5 - 3.5 * breath), 2)) } }
         for (j, name, s) in &fins {
             let late = if name.contains("_02") { 0.8 } else { 0. };
             let q = if name.starts_with("fin_breast") {
