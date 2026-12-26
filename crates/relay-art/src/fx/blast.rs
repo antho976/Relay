@@ -52,7 +52,7 @@ fn high(a: &FxAsk) -> f32 {
     crate::fluid::plume::Plume::named(kind(a)).expect("one of its kinds").tall() / CELLS
 }
 
-fn sheet(a: &FxAsk) -> crate::effect::Ask {
+pub(super) fn sheet(a: &FxAsk) -> crate::effect::Ask {
     let ask = crate::effect::Ask::read(&serde_json::json!({"kind": kind(a)})).expect("one of its kinds");
     crate::effect::Ask { seed: a.seed, thick: ask.thick * a.smoke.max(0.05), ..ask }
 }
@@ -68,8 +68,8 @@ pub fn film(a: &FxAsk) -> [Vec<u8>; 3] {
         let s = (whole * (i as f32 / (n - 1) as f32).powf(LATER)).round() as usize;
         steps.push(s.max(steps.last().map_or(1, |l| l + 1)));
     }
-    // Nothing of it is left in the last.
-    crate::effect::sheet::numbers(&ask, &steps, FILM.0, FILM.1, GOES, |i| step(0., 0.5, 1. - i as f32 / (n - 1) as f32))
+    // Nothing of it is left in the last, and nearly all of it until the pall that follows it stands (the game's own puffs).
+    crate::effect::sheet::numbers(&ask, &steps, FILM.0, FILM.1, GOES, |i| step(0., 0.3, 1. - i as f32 / (n - 1) as f32))
 }
 
 /// What a game needs to know to have one go alike: seconds, and the rest in parts of its size.
@@ -79,7 +79,20 @@ pub fn told(a: &FxAsk) -> serde_json::Value {
     let mut v = serde_json::json!({"lasts_s": r(all), "second_s": r(slow(a)), "over": r(OVER), "falls": r(FALLS), "card": crate::effect::sheet::card(&sheet(a)).map(|x| r(x * high(a))), "film": [FILM.0, r(all), r(LATER)], "goes": r(GOES)});
     for (k, x) in [("many", a.many), ("smoke", a.smoke), ("dust", a.dust)] { v[k] = serde_json::json!(r(x)) }
     v["wind"] = serde_json::json!(a.wind.map(r));
+    if let Some(of) = &a.bursts { v["bursts"] = serde_json::json!(shards(of)) }
     v
+}
+
+/// What is left of a thing that bursts, by name: its torn shell, its lid, and scraps of its side.
+pub fn shards(of: &str) -> Vec<String> {
+    let bare = crate::tex::bare(of);
+    ["Torn", "Lid", "Scrap1", "Scrap2", "Scrap3"].iter().map(|e| format!("SM_{bare}_{e}")).collect()
+}
+
+/// The small fires it leaves: as a game burns them, from a film of their own.
+pub fn embers(a: &FxAsk) -> FxAsk {
+    let v = serde_json::json!({"kind": "flame", "like": "campfire", "size": 0.5, "wide": 0.8, "seed": 5});
+    FxAsk { ramp: if a.fiery { super::flame::TORN } else { a.ramp }, fiery: a.fiery, ..FxAsk::read(&v, &a.name).expect("a campfire") }
 }
 
 /// The second of its loop at which it is so many of its own seconds old.
@@ -93,11 +106,11 @@ fn fire(a: &FxAsk) -> [V3; 2] {
     if a.fiery { [[1., 0.68, 0.17], [1., 0.18, 0.007]] } else { [mix(a.ramp[0], [1.; 3], 0.12), mix(a.ramp[1], a.ramp[2], 0.35)] }
 }
 
-/// What colour its smoke is at a step of the air: soot while it burns, or the fire beside it would make milk of it, and
-/// greyer as it thins out.
+/// What colour its smoke is at a step of the air: soot, or the fire beside it would make milk of it, and hardly greyer as it
+/// thins out: what burns fuel in the open smokes black.
 pub(crate) fn smoke(at: usize) -> V3 {
     let k = step(0.4, 1.1, at as f32 / (30. * crate::effect::usual("explosion").pace));
-    std::array::from_fn(|i| [0.085, 0.07, 0.06][i] * (1. - k) + [0.44, 0.42, 0.40][i] * k)
+    std::array::from_fn(|i| [0.060, 0.052, 0.046][i] * (1. - k) + [0.15, 0.142, 0.136][i] * k)
 }
 
 /// Its cloud, for the picture's air. `under`: where it is when it is told no place.

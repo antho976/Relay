@@ -297,7 +297,7 @@ fn spread(m: &Mesh, xf: &Xf, many: &[Twin]) -> Vec<V3> {
 
 /// The top of something, given its triangles' corners, and how far it reaches. Seen from above: what is
 /// too thin to stand anything on, as the chain a censer hangs by, is not its top.
-fn top(points: &[V3]) -> Option<(V3, Option<f32>)> {
+pub(crate) fn top(points: &[V3]) -> Option<(V3, Option<f32>)> {
     const N: usize = 24;
     let (lo, hi) = points.iter().fold(([f32::MAX; 3], [f32::MIN; 3]), |a, p| (std::array::from_fn(|k| a.0[k].min(p[k])), std::array::from_fn(|k| a.1[k].max(p[k]))));
     if points.is_empty() || lo.iter().chain(&hi).any(|x| !x.is_finite()) {

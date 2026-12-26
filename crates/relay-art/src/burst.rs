@@ -13,6 +13,13 @@ pub struct Torn {
     pub petals: u32,
     pub start: f64,
     pub seed: u32,
+    /// What of it: 0 the shell that stays, 1 the lid that flew, crumpled; from 2 on a scrap of its side, each another.
+    #[serde(skip_serializing_if = "shell")]
+    pub piece: u32,
+}
+
+fn shell(x: &u32) -> bool {
+    *x == 0
 }
 
 /// Smooth from 0 to 1 and back, about every `x` of 1.
@@ -60,6 +67,7 @@ pub(crate) fn burst(m: Mesh, a: &Torn) -> Result<Mesh, String> {
         return Err("burst() is for what is closed and stands in z, such as a drum".into());
     }
     let m = finer(&m, size[0].max(size[1]).max(tall) / 34.);
+    if a.piece > 0 { return flown(&m, a, lo, size) }
     let (mid, wide) = ([(lo[0] + hi[0]) / 2., (lo[1] + hi[1]) / 2.], size[0].max(size[1]) / 2.);
     let n = a.petals.max(2) as usize;
     let u = |i: usize, k: u32| hash(i as u32 ^ hash(a.seed ^ k.wrapping_mul(0x9e37_79b9))) as f32 / u32::MAX as f32;
@@ -126,9 +134,60 @@ pub(crate) fn burst(m: Mesh, a: &Torn) -> Result<Mesh, String> {
         let side = side * (1. - 0.25 * on / tall);
         *p = [mid[0] + r * c - side * s, mid[1] + r * s + side * c, hinge + gs / bent - (out + crease) * gs];
     }
-    // A sheet has two sides, and an edge where it tore.
+    Ok(sheet(points, tris, wide * 0.012))
+}
+
+/// A piece that flew, about its own middle: bent and crumpled as what was torn off and struck the ground.
+fn flown(m: &Mesh, a: &Torn, lo: V3, size: V3) -> Result<Mesh, String> {
+    let (mid, wide, seed) = ([lo[0] + size[0] / 2., lo[1] + size[1] / 2.], size[0].max(size[1]) / 2., a.seed ^ (a.piece * 7919));
+    let u = |k: u32| hash(seed ^ k.wrapping_mul(0x9e37_79b9)) as f32 / u32::MAX as f32;
+    const TAU: f32 = std::f32::consts::TAU;
+    // Where on its side a scrap was, how far round it goes and how high.
+    let (at, round, low, high) = (TAU * u(1), TAU * (0.055 + 0.06 * u(2)), 0.12 + 0.35 * u(3), 0.20 + 0.22 * u(4));
+    let mut made: HashMap<u32, u32> = HashMap::new();
+    let (mut points, mut tris) = (Vec::new(), Vec::new());
+    for t in m.tris() {
+        let p = t.map(|v| m.positions[v as usize]);
+        let c = mul(add(add(p[0], p[1]), p[2]), 1. / 3.);
+        let way = cross(sub(p[1], p[0]), sub(p[2], p[0]));
+        let (up, flat) = ((c[2] - lo[2]) / size[2], way[2] > 0.7 * len(way));
+        let keep = if a.piece == 1 { up > 0.8 && flat && (c[0] - mid[0]).hypot(c[1] - mid[1]) < wide * 0.97 } else {
+            let off = ((c[1] - mid[1]).atan2(c[0] - mid[0]) - at + TAU * 1.5).rem_euclid(TAU) - TAU / 2.;
+            let ragged = wave(up * 9., seed ^ 3) - 0.5;
+            !flat && (c[0] - mid[0]).hypot(c[1] - mid[1]) > wide * 0.8 && off.abs() < round * (0.8 + 0.7 * ragged) && ((up - low) / high - 0.5).abs() < 0.42 + 0.25 * (wave(off / round * 3. + 5., seed ^ 9) - 0.5)
+        };
+        if !keep { continue }
+        tris.push(t.map(|v| *made.entry(v).or_insert_with(|| { points.push(m.positions[v as usize]); points.len() as u32 - 1 })));
+    }
+    if tris.is_empty() { return Err(format!("burst() found nothing of piece {} on it", a.piece)) }
+    let (mut from, mut to) = ([f32::MAX; 3], [f32::MIN; 3]);
+    points.iter().for_each(|p| (0..3).for_each(|k| { from[k] = from[k].min(p[k]); to[k] = to[k].max(p[k]) }));
+    let c = mul(add(from, to), 0.5);
+    let bend = if a.piece == 1 { 0.9 } else { 1.6 } * (0.6 + 0.8 * u(5)) / wide;
+    let (s, k) = (TAU * u(6)).sin_cos();
+    for p in &mut points {
+        let mut q = sub(*p, c);
+        // Creased in slow folds, then rolled up a little about a line through it.
+        let fold = wide * 0.13 * ((wave(q[0] / wide * 3. + 7., seed ^ 21) - 0.5) + (wave(q[1] / wide * 3.4 + 9., seed ^ 22) - 0.5) + 0.6 * (wave((q[0] + q[2]) / wide * 6. + 11., seed ^ 23) - 0.5));
+        if a.piece == 1 {
+            let (x, y) = (q[0] * k + q[1] * s, q[1] * k - q[0] * s);
+            let (bs, bc) = (x * bend).sin_cos();
+            q = [bs / bend, y, (1. - bc) / bend + fold];
+        } else {
+            let out = [at.cos(), at.sin()];
+            let (bs, bc) = (q[2] * bend).sin_cos();
+            let lift = (1. - bc) / bend + fold;
+            q = [q[0] + out[0] * lift, q[1] + out[1] * lift, bs / bend];
+        }
+        *p = q;
+    }
+    Ok(sheet(points, tris, wide * 0.012))
+}
+
+/// Of one side of a sheet both, and the edge where it tore.
+fn sheet(mut points: Vec<V3>, mut tris: Vec<[u32; 3]>, thick: f32) -> Mesh {
     let sheet = Mesh::from_triangles(points.clone(), &tris);
-    let thick = (wide * 0.012).max(1e-5);
+    let thick = thick.max(1e-5);
     let normals = crate::rig::smooth_normals(&sheet);
     let many = points.len() as u32;
     points.extend(sheet.positions.iter().zip(&normals).map(|(p, n)| sub(*p, mul(*n, thick))));
@@ -139,7 +198,7 @@ pub(crate) fn burst(m: Mesh, a: &Torn) -> Result<Mesh, String> {
     let inner: Vec<[u32; 3]> = tris.iter().map(|t| [t[0] + many, t[2] + many, t[1] + many]).collect();
     tris.extend(inner);
     for (a, b) in rims { tris.extend([[b, a, a + many], [b, a + many, b + many]]) }
-    Ok(Mesh::from_triangles(points, &tris))
+    Mesh::from_triangles(points, &tris)
 }
 
 #[cfg(test)]
@@ -151,7 +210,7 @@ mod tests {
         let ring = |r: f32, z: f32| (0..48).map(move |i| { let (s, c) = (i as f32 / 48. * std::f32::consts::TAU).sin_cos(); [r * c, r * s, z] });
         let points: Vec<V3> = ring(0.29, 0.).chain(ring(0.29, 0.88)).chain([[0.; 3], [0., 0., 0.88]]).collect();
         let faces: Vec<Vec<u32>> = (0..48u32).flat_map(|i| { let j = (i + 1) % 48; [vec![i, j, j + 48, i + 48], vec![j, i, 96], vec![i + 48, j + 48, 97]] }).collect();
-        let a = Torn { open: 95., petals: 7, start: 0.35, seed: 3 };
+        let a = Torn { open: 95., petals: 7, start: 0.35, seed: 3, piece: 0 };
         let m = burst(Mesh::from_faces(points, &faces.iter().map(Vec::as_slice).collect::<Vec<_>>()), &a).unwrap();
         // Every edge has a face on both sides.
         let mut edges: HashMap<(u32, u32), i32> = HashMap::new();

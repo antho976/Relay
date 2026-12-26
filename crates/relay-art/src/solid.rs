@@ -175,6 +175,11 @@ pub fn work(s: &Solid, files: &Files) -> Made {
         Solid::Dense { of, edge } => { let m = shape_mesh(of, files)?; kept(&m, dense(m.clone(), *edge as f32), 0.) }
         Solid::Sculpt(s) => crate::sculpt::run(s, &shape_mesh(&s.of, files)?),
         Solid::Burst { of, torn } => { let m = crate::burst::burst(shape_mesh(of, files)?, torn)?; Ok(plain(&m)) }
+        Solid::Spill { on, how } => {
+            let mut all = Mesh::new();
+            for s in on { all.append(&shape_mesh(s, files)?.triangulate()) }
+            crate::spill::spill(&all, how)
+        }
         Solid::Warp { of, how, amount, axis, from, to } => warp(shape_mesh(of, files)?, how, *amount, *axis as usize, *from, *to),
         Solid::Rough { of, amount, size, seed } => {
             let mut m = shape_mesh(of, files)?.weld(1e-6);
@@ -915,6 +920,7 @@ pub fn files_of<'a>(s: &'a Shape, out: &mut Vec<&'a str>) {
         Solid::Sculpt(s) => files_of(&s.of, out),
         Solid::Cloth(c) => crate::cloth::files_of_fall(&c.fall, out),
         Solid::Openwork(_) => {}
+        Solid::Spill { on, .. } => on.iter().for_each(|s| files_of(s, out)),
         Solid::Body(f) => {
             f.base.iter().map(|b| b.path.as_str()).chain(f.weights.as_deref()).for_each(|p| if !out.contains(&p) { out.push(p) });
             f.parts.iter().for_each(|p| files_of(&p.part.shape, out));

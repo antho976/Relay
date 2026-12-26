@@ -1580,7 +1580,12 @@ bones it is put on, moves by the picture's clock and is as it was after `loop` s
   (`billowed`), sooty on their tops and hot in their clefts, round a hot heart; the dust is one volume, lit by the fire. `light` says how brightly it
   lights what is near, `glow` how bright it is itself.
 - **What was blown up** is `.burst(open=95, petals=7, start=.35, seed=1)` on the drum's or can's solid: its lid gone, its side torn into strips from
-  that share of its height up, bent outward. Leave its lid and what sat on it out of the recipe.
+  that share of its height up, bent outward. Leave its lid and what sat on it out of the recipe. An explosion does it by itself:
+  `effect("Boom", "explosion", bursts="SM_Drum")` makes of that asset's first part `SM_Drum_Torn`, `_Lid` and `_Scrap1` to `3`, painted as it is and burnt. Put the
+  effect in the drum's middle; in the game the shell stands there after the flash and the rest flies, draws smoke, comes down and lies. Take the whole drum away as it goes off.
+- **What runs** (`spill.rs`): `asset.spill("Blood", at=(x, y, z), runs=5, wide=.025, long=1, pool=1)` lets something wet go on what the asset has so far: it
+  fills the hollow it falls in to the brim, leaves where that is lowest, runs down the steepest way over edges and ledges, and stands in pools. `tex.like("blood")` is wet, dark and
+  shining where it is deep and brown and dull at its edges; any material goes. `draws=[x, y, z]` on an orb draws a thread of it up from there.
 - **Smoke, haze and motes go with the rest.** A thing that goes through smoke parts it, drags it along at its own speed and leaves an
   eddy; what smokes as it goes leaves its smoke behind it, in a still too (0.8 s before it are worked out). `shutter` draws out
   smoke and motes along their way; haze stands still, and only what the camera does blurs it.
@@ -1616,14 +1621,17 @@ emitter, with materials that are the render's own formulas (`M_FX_*`, an instanc
 - **Room**: a torn fire's two pictures take 24 MB of the graphics card's memory, an explosion's three 29; the ones they share 1 more.
 - **Snow, rain and dust** are never drawn thinner than 2.4 pixels; what would be thinner is dimmer instead, so that it does not flicker. Dust is seen
   where light falls through the dark, and hardly in the open, as in a render.
-- **A torn fire** is its film on upright cards that face the eye: a body, and three tufts round it, each at its own moment of the loop, turned round
-  or not, and smaller. Between two pictures what is seen goes on from where it was, by the picture of how it goes, so it does not show double and does not blink.
+- **A torn fire** is its film on upright cards that face the eye: a body, and tufts round it, each at its own moment of the loop, turned round
+  or not, and smaller; and where it is `at` a thing of the recipe, up to eighteen small licks off that thing's wood or cloth itself (`fx/seats.rs`: `seats` in the manifest).
+  A torch's rag glows and is a crust (`M_FX_Rag`), a campfire's coals are lumps, each of its own shape (`M_FX_Lump`), and smoke leaves soot on whatever stands over it (`M_FX_Soot`). Between two pictures what is seen goes on from where it was, by the picture of how it goes, so it does not show double and does not blink.
   Its lamp flickers as its film does.
-- **An explosion** goes off once and is over. Its cloud is the film on one card, with the same way from picture to picture: the game lights its smoke, which has a lit and a shaded
+- **An explosion** goes off once and is over. Its cloud is the film on six cards in depth, each its own size, moment and way round, with the same way from picture to picture: the game lights its smoke, which has a lit and a shaded
   side by where the level's sun stands (the first atmosphere light), and what burns gives its own light. Sparks, pieces,
   arms and dust are particles whose places are worked out from their age, so one of any size goes as the render's does. One by the ground
-  leaves soot on it, a decal that goes twenty seconds after the cloud. Its light stands on four places on the outside of the cloud: from its middle it lit
-  only the inside of the drum it came from. What stands in the cloud is hidden by how much of it is before it, so a wall beside it does not cut it. Start it again for another: the pieces fly another way.
+  leaves soot on it, a decal that goes twenty seconds after the cloud, grit, and small fires that burn on and light what is near. A black pall climbs from it for twice as long
+  as the cloud lasts. Its light stands on six places on the outside of the cloud: from its middle it lit only the inside of the drum it came from. What stands in the cloud is hidden by how much of it is before it, so a wall beside it does not cut it. Start it again for another: the pieces fly another way.
+- **The light of a fire, an orb and an explosion** comes from six places in it, coloured by how high in the fire each is, that wander as it does: so a shadow's edge is as
+  soft as the fire is large. A seventh, faint, cool and without shadows, stands for what the air gives back: what is near and turned away is dark and no hole.
 - **A trail** shows only while what it is on moves: `From` and `To` are its two ends, in cm from the socket.
 - **Times** in the editor, PC busy: all 20 kinds at once 100 s, one kind 5 to 12 s, nothing changed 3 s.
 - **What it cannot do**: an aura is flame over the skin, and which mesh wears it is not known at the import: set `MI_FX_<name>` as the mesh's Overlay

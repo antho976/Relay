@@ -53,6 +53,15 @@ pub(super) fn made(name: &str, o: &Of) -> Option<Vec<Layer>> {
                 Layer { color: one([0.35, 0.05, 0.01]), glow: Some(Paint::Ramp(heat.clone(), vec![[0.10, 0.004, 0.], [0.75, 0.07, 0.004], [1., 0.24, 0.02], [1., 0.62, 0.18]])), mask: Some(heat.step(0.04, 0.35)), ..Default::default() },
             ]
         }
+        // Wet, dark and shining where it is deep; brown, thin and dull where it dried, which is from its edges in.
+        "blood" => {
+            let c = own("#5c0805");
+            let dries = o.cloud(0.02, 0.6, 0.4, 641) * 0.35 + Field::Num(-0.17);
+            let wet = Field::mark("wet") + dries;
+            vec![
+                Layer { grain: Some((0, 1.)), color: Some(Paint::Ramp(wet.clone(), vec![shade(c, 0.48, 0.05), shade(c, 0.76, 0.04), shade(c, 1.05, 0.), shade(c, 0.78, 0.), shade(c, 0.55, 0.)])), rough: Some(wet.clone().curve(&[[0., 0.72], [0.18, 0.42], [0.34, 0.09], [1., 0.035]])), metal: Some(Field::Num(0.)), height: Some(o.cloud(0.006, 0.6, 0.2, 642) * wet.step(0.3, 0.) * 1.5e-4), ..Default::default() },
+            ]
+        }
         _ => return None,
     })
 }

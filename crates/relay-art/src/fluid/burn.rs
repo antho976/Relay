@@ -12,6 +12,8 @@ use relay_mesh::math::V3;
 const FINE: usize = 2;
 /// And so many of those, each way, are looked at or passed over together.
 const BLOCK: usize = 8;
+/// How far over a fire's foot its fuel may lie, in a tongue's thickness.
+const HIGH: f32 = 3.6;
 /// Steps of the air in which what leaves the fuel has gone up the fire's whole height.
 pub const CLIMB: f32 = 26.;
 
@@ -107,7 +109,7 @@ impl Burn {
         let blocks = fine.map(|x| x.div_ceil(BLOCK));
         let mut some = vec![false; blocks.iter().product()];
         let slab = fine[0] * fine[1];
-        let push = Push { rise: 0.20 * self.cells / 77., curl: 0.10 * self.churn, cool: 0.10, drag: 0.045, wind: [0.; 3] };
+        let push = Push { rise: 0.27 * self.cells / 77., curl: 0.10 * self.churn, cool: 0.10, drag: 0.045, wind: [0.; 3] };
         let (base, slim) = (self.base * self.cells, self.slim * self.cells);
         // One no wider than a tongue or two has no parts that go out while others burn.
         let parts = ((self.base / self.slim - 1.) / 1.6).clamp(0.3, 1.);
@@ -119,14 +121,18 @@ impl Burn {
             let gives = |p: V3| -> Fuel {
                 let q = [p[0] - foot[0], p[1] - foot[1], p[2] - foot[2]];
                 let r = q[0].hypot(q[1]) / (base + slim * 0.7);
-                let up = q[2] / slim;
-                if r > 1.3 || !(-1.0..=1.2).contains(&up) { return [0.; 2] }
                 let f = 2.1 / slim;
+                if r > 1.3 { return [0.; 2] }
+                // It is no level sheet: it burns higher up here than there, and at its rim climbs what it burns on, so that a flame has roots
+                // and no lower edge.
+                let lies = lots.at([p[0] * f * 0.55 + 31., p[1] * f * 0.55, t * 0.008]);
+                let up = q[2] / slim - r * r * (0.9 + 0.7 * lies[0]) - 0.8 * lies[1] * parts;
+                if !(-1.0..=1.2).contains(&up) { return [0.; 2] }
                 let g = lots.at([p[0] * f, p[1] * f, t * 0.06]);
                 let h = lots.at([p[0] * f * 0.4 + 9., p[1] * f * 0.4, t * 0.035]);
                 // Thick in its middle and nothing at its rim, above and below: it has no edge of its own. As thick through more
                 // than the air goes in a step, or that would show in it as ribs.
-                let much = 0.78 + 0.10 * (1. - parts) + (0.50 * g[0] + 0.34 * h[1]) * parts - 0.75 * r.powi(4) - 2.4 * ((up - 0.25 * g[1]).abs() - 0.36).max(0.).powi(2);
+                let much = 0.78 + 0.10 * (1. - parts) + (0.50 * g[0] + 0.34 * h[1]) * parts - 0.75 * r.powi(4) - 2.4 * ((up - 0.25 * g[1]).abs() - 0.36 * (1. - 0.75 * r * r).max(0.)).max(0.).powi(2);
                 if much < 0.25 { return [0.; 2] }
                 // Its threads come up out of the fuel as fast as it does, or they would lie across it in ribs.
                 let own = lots.at([p[0] * f * 2.6 + 3., p[1] * f * 2.6, (p[2] - 2.6 * t) * 0.03]);
@@ -151,7 +157,7 @@ impl Burn {
                 let q = [b % blocks[0], b / blocks[0] % blocks[1], b / (blocks[0] * blocks[1])];
                 (q[2].saturating_sub(2)..(q[2] + 2).min(blocks[2])).any(|z| (q[1].saturating_sub(1)..(q[1] + 2).min(blocks[1])).any(|y| (q[0].saturating_sub(1)..(q[0] + 2).min(blocks[0])).any(|x| some[x + blocks[0] * (y + blocks[1] * z)])))
             };
-            let low = [foot[2] - slim * 0.95, foot[2] + slim * 1.15].map(|z| (z * k / BLOCK as f32).max(0.) as usize);
+            let low = [foot[2] - slim * 0.95, foot[2] + slim * HIGH].map(|z| (z * k / BLOCK as f32).max(0.) as usize);
             let on: Vec<bool> = (0..some.len()).map(|b| near(b) || (low[0]..=low[1]).contains(&(b / (blocks[0] * blocks[1])))).collect();
             let at = |i: usize, z: usize| i % fine[0] / BLOCK + blocks[0] * (i / fine[0] / BLOCK + blocks[1] * (z / BLOCK));
             // It burns down by the clock, sooner where there is little of it round.
@@ -182,7 +188,7 @@ impl Burn {
                     }
                     now[0] = (now[0] - (0.75 + 0.9 * (1. - now[0]).max(0.)) / self.burns).max(0.);
                 }
-                let g = if (z as f32 / k - foot[2]).abs() < slim * 1.3 { gives(p.map(|x| x / k)) } else { [0.; 2] };
+                let g = if (-1.3..HIGH + 0.15).contains(&((z as f32 / k - foot[2]) / slim)) { gives(p.map(|x| x / k)) } else { [0.; 2] };
                 *o = if g[0] > now[0] { g } else { now };
             });
             std::mem::swap(&mut fuel, &mut next);
@@ -200,7 +206,7 @@ impl Burn {
                 (0..3).for_each(|i| c[i] += g[i] * 0.035 * self.churn);
             });
             // A draught that feeds itself would end as a jet, too quick for what it carries to be followed.
-            let most = 3.6 * self.cells / 77.;
+            let most = 4.4 * self.cells / 77.;
             air.each(|_, c| { let v = (c[0] * c[0] + c[1] * c[1] + c[2] * c[2]).sqrt(); if v > most * 0.7 { let k = (most * 0.7 + most * 0.3 * (1. - (-(v / most - 0.7) / 0.3).exp())) / v; (0..3).for_each(|i| c[i] *= k) } });
             air.step(&push);
             while told < steps.len() && steps[told] == s {

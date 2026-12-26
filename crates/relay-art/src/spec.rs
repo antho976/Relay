@@ -64,6 +64,7 @@ More: copies, sweeps, rope, chain, bolts, gears, text, panels, melting, wrapping
   .weather("stone") .worn() .chips() .snap() .drips() .push(field) ...   sculpting: art_spec("sculpt")
 a.add(solid, mat, at, rot, inside="Pine")   inside: the material of the faces a cut made.
 a.ply(w, d, t, mat, bend=lambda x, y: z, k=.3)   pressed plywood with its plies at the edge.
+a.spill("Blood", at=(x, y, z), runs=5, wide=.025, long=1, pool=1, seed=1)   something wet let go there on what the asset has so far: fills the hollow, runs down, pools. "Blood": tex.like("blood")
 a.done(lods="auto")   sparser versions, written as SM_X_LOD1.glb ...; lods=[.5, .2] says how sparse
 a.done(shatter=shatter(8, seed=1, along=None, mat="Fracture"))   also broken into 8 pieces that fit together.
 ```

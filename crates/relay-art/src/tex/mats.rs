@@ -62,13 +62,13 @@ impl Default for Look {
     }
 }
 
-pub const NAMES: [&str; 61] = [
+pub const NAMES: [&str; 62] = [
     "stone", "limestone", "sandstone", "granite", "marble", "slate", "concrete", "plaster", "brick", "wood", "steel", "iron", "brass", "bronze", "copper", "gold", "mail", "paint", "leather", "cloth", "webbing", "silk", "satin",
     "clay", "ceramic", "porcelain", "lacquer", "wax", "bone", "plastic", "rubber", "skin", "hair", "rust", "earth",
     "bark", "leaf", "grass", "moss", "snow", "crystal", "rope", "land",
     "flesh", "fang", "horn", "eyeball",
     "crag", "turf", "scree", "sand", "mud", "snowfield", "masonry", "dripstone", "litter", "cobbles",
-    "paper", "glass", "bread", "lava",
+    "paper", "glass", "bread", "lava", "blood",
 ];
 
 /// What `kind=` may be, by material.
@@ -399,6 +399,19 @@ pub fn years(l: &Look) -> Vec<Layer> {
     let mut v = Of(l).aged(l.color.unwrap_or_else(|| h("#8b8780")), l.moss.unwrap_or(0.));
     if l.damp > 0. { v.extend(Of(l).wet(0.8)) }
     v
+}
+
+/// What a fire that went off in a thing does to it: its paint is gone but for scabs, its metal black, scaled and red with heat's own rust.
+pub fn burnt(seed: u32) -> Vec<Layer> {
+    let l = Look { seed, ..Look::default() };
+    let o = Of(&l);
+    let soot = sum(vec![(o.cloud(0.16, 0.6, 0.5, 901), 0.7), (o.cloud(0.018, 0.7, 0.2, 902), 0.4)]);
+    vec![
+        coat(h("#17120f"), 0.9, 0.2, soot.clone().step(0.30, 0.42)),
+        coat(h("#4a2413"), 0.95, 0.1, o.cloud(0.07, 0.65, 0.4, 903).step(0.60, 0.74) * 0.7),
+        Layer { height: Some(o.cloud(0.02, 0.7, 0.3, 904) * 6e-4), ..coat(h("#060505"), 0.96, 0., soot.step(0.42, 0.66) * 0.95) },
+        coat(h("#8d8780"), 0.98, 0., o.cloud(0.04, 0.7, 0.3, 905).step(0.72, 0.85) * 0.25),
+    ]
 }
 
 /// The coats of a material by its name.

@@ -339,7 +339,7 @@ fn solid_methods(builder: &mut MethodsBuilder) {
         let b = bind("burst", &["open", "petals", "start", "seed"], 0, &args.items, &kwargs)?;
         let open = b.f64("open", 95.)?;
         if !(5. ..=170.).contains(&open) { anyhow::bail!("burst() `open` is 5 to 170 degrees, is {open}") }
-        Ok(step(Solid::Burst { of: shape_of(this, "burst")?, torn: crate::burst::Torn { open, petals: b.uint("petals", 7, 2)?.min(40), start: share(&b, "start", 0.35)?, seed: seed(&b)? } }))
+        Ok(step(Solid::Burst { of: shape_of(this, "burst")?, torn: crate::burst::Torn { open, petals: b.uint("petals", 7, 2)?.min(40), start: share(&b, "start", 0.35)?, seed: seed(&b)?, piece: 0 } }))
     }
 
     /// Turned by `amount` degrees more and more along `axis`.

@@ -881,7 +881,18 @@ impl Service {
             let mut had = std::collections::HashSet::new();
             for e in recipe.effects.iter().filter(|e| only.is_empty() || only.contains(&e.name)) {
                 let ask = crate::fx::FxAsk::read(&Value::Object(e.ask.clone()), &e.name).map_err(fail)?;
-                let (v, pictures) = crate::fx::maps::written(&ask);
+                let (mut v, pictures) = crate::fx::maps::written(&ask);
+                let cm = |x: f32| (x as f64 * 1e4).round() / 1e4;
+                let seats = crate::fx::seats::seats(&ask, out.iter().map(|o| {
+                    let (mesh, asset) = (&o.built.finished.mesh, recipe.assets.iter().find(|a| a.name == o.name));
+                    // Painted, it has one material; what each part of it was made of is in the recipe.
+                    let (mats, of) = match (asset, mesh.u32s("part")) {
+                        (Some(a), Some(part)) => { let mats = crate::build::slots(a); let of = part.iter().map(|p| a.parts.get(*p as usize).map_or(u32::MAX, |p| crate::build::slot_of(&mats, p)[0])).collect(); (mats, of) }
+                        _ => (o.built.finished.mats.clone(), mesh.u32s("mat").unwrap_or_default().to_vec()),
+                    };
+                    (o.name.as_str(), mesh, mats, of)
+                }));
+                if !seats.is_empty() { v["seats"] = json!(seats.iter().map(|s| s.map(|p| p.map(cm))).collect::<Vec<_>>()) }
                 for (file, bytes) in pictures { if had.insert(file.clone()) { stage(&file, &bytes)? } }
                 effects.push(v);
             }

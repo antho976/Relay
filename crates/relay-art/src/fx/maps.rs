@@ -379,22 +379,22 @@ const PACE: usize = 3;
 const GOES: f32 = 0.16;
 
 /// How long that film is: as fast as a fire so large burns, and a little slower, for an eye that sees it on a screen.
-fn blaze_s(a: &FxAsk) -> f32 {
+pub(super) fn blaze_s(a: &FxAsk) -> f32 {
     (BLAZE.0 * BLAZE.0 * PACE) as f32 / crate::fluid::burn::CLIMB * flame::climbs(a.size) * 1.3
 }
 
 /// The film of a torn fire, by the air that carries it ([`crate::fluid::burn`]): how much there is of its core's colour, its
 /// own and its edge's, by [`FILM_FULL`], and how much it hides; and how far what is seen goes until the next picture. It goes by its shape and not
 /// by its size, its colours or how bright it is, so it is made once for all that differ in no more than those.
-fn blaze(a: &FxAsk, kept: Option<&Path>) -> [Map; 2] {
+fn blaze(a: &FxAsk, px: usize, kept: Option<&Path>) -> [Map; 2] {
     use crate::fluid::burn::{Burn, Seen};
-    let (side, px, small) = BLAZE;
+    let (side, _, small) = BLAZE;
     let [w, h, low] = flame::card(&a.like, a.wide);
     let like = &a.like;
     // A torch's is of one tongue: thinner, or it is a ball.
     let (one, base) = (like.base < 0.2, like.base * a.wide);
     let own = Burn { base: if one { base * 0.8 } else { base }, slim: if one { like.slim * 0.62 } else { like.slim }, side: w / 2., high: h - low, low: low + 0.04, churn: like.churn * a.wild.sqrt(), cells: 77., burns: if one { 46. } else { 27. }, seed: a.seed };
-    let key = blake3::hash(format!("burn 2 {own:?} {BLAZE:?} {PACE} {GOES} {FILM_FULL:?}").as_bytes()).to_hex();
+    let key = blake3::hash(format!("burn 3 {own:?} {side} {px} {small} {PACE} {GOES} {FILM_FULL:?}").as_bytes()).to_hex();
     let file = |what: &str| kept.map(|d| d.join("fx").join(format!("burn-{}-{what}.png", &key[..40])));
     let name = |what: &str| format!("T_FX_{}_{what}", crate::tex::bare(&a.name));
     let map = |what: &'static str, px: usize, data: Vec<u8>, kept: Option<Vec<u8>>| Map { name: name(what), what, size: [side * px; 2], data: Arc::new(data), kept: kept.map(Arc::new) };
@@ -491,9 +491,33 @@ fn film(a: &FxAsk) -> Vec<u8> {
     flame::film(&ask, &straight(), |k, x| byte((x.max(0.) / FILM_FULL[k]).sqrt()))
 }
 
+/// What the names of its own pictures begin with.
+fn stem(a: &FxAsk) -> String {
+    format!("T_FX_{}", crate::tex::bare(&a.name))
+}
+
 /// The pictures an effect needs. Those that are the same for all have the same name and bytes in every recipe.
+/// Pictures that are made of no more than `of` says: read back where they were made before, whatever effect asked for them. One that is only of
+/// another colour takes no time then.
+fn once(kept: Option<&Path>, of: &str, named: &[(String, &'static str)], make: impl FnOnce() -> Vec<Map>) -> Vec<Map> {
+    let Some(dir) = kept.map(|d| d.join("fx")) else { return make() };
+    let key = blake3::hash(format!("{} {} {of}", crate::cache::ENGINE_VERSION, super::MADE_BY).as_bytes()).to_hex();
+    let file = |what: &str| dir.join(format!("made-{}-{what}", &key[..40]));
+    let had: Option<Vec<Vec<u8>>> = named.iter().map(|(_, what)| std::fs::read(file(what)).ok()).collect();
+    if let Some(had) = had { return named.iter().zip(had).map(|((name, what), b)| Map { name: name.clone(), what, size: [0; 2], data: Arc::default(), kept: Some(Arc::new(b)) }).collect() }
+    make().into_iter().map(|m| {
+        let (png, part) = (m.png(), dir.join(format!(".made.{}", crate::cache::unlike())));
+        let _ = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&part, &png)).and_then(|_| std::fs::rename(&part, file(m.what)));
+        Map { kept: Some(Arc::new(png)), ..m }
+    }).collect()
+}
+
 fn maps(a: &FxAsk, kept: Option<&Path>) -> Vec<Map> {
     let own = |what: &'static str, size: [usize; 2], data: Vec<u8>| Map { name: format!("T_FX_{}_{what}", crate::tex::bare(&a.name)), what, size, data: Arc::new(data), kept: None };
+    // Those that are the same for all.
+    let of_all = |what: &'static str, make: fn() -> Map| once(kept, what, &[(format!("T_FX_{what}"), what)], || vec![make()]).remove(0);
+    let (skin, wisps, threads) = (|| of_all("Skin", skin), || of_all("Wisps", wisps), || of_all("Threads", threads));
+    let (flow, puffs) = (|| of_all("Flow", flow), || of_all("Puffs", puffs));
     match a.kind {
         Kind::Orb => vec![skin(), wisps(), flow()],
         Kind::Beam | Kind::Stream | Kind::Trail => vec![threads(), flow()],
@@ -502,7 +526,7 @@ fn maps(a: &FxAsk, kept: Option<&Path>) -> Vec<Map> {
         Kind::Shield => vec![own("Cells", [2048; 2], cells(a)), flow()],
         Kind::Aura => vec![wisps(), flow()],
         Kind::Flame => {
-            let mut all = if a.like.churn > 0. { blaze(a, kept).to_vec() } else { vec![own("Film", [flame::FILM.0 * flame::FILM.1; 2], film(a))] };
+            let mut all = if a.like.churn > 0. { blaze(a, BLAZE.1, kept).to_vec() } else { vec![own("Film", [flame::FILM.0 * flame::FILM.1; 2], film(a))] };
             all.push(flow());
             if a.smoke > 0. { all.push(puffs()) }
             all
@@ -510,8 +534,20 @@ fn maps(a: &FxAsk, kept: Option<&Path>) -> Vec<Map> {
         Kind::Leaves | Kind::Petals | Kind::Feathers | Kind::Ash => vec![own("Shapes", [1024; 2], flying::shapes(a, 1024))],
         Kind::Splash => vec![own("Film", [water::FILM.0 * water::FILM.1; 2], water::film(a))],
         Kind::Explosion => {
-            let ([film, sides, way], wide) = (blast::film(a), blast::FILM.0 * blast::FILM.1);
-            vec![own("Film", [wide; 2], film), own("Sides", [wide / 2; 2], sides), own("Way", [wide / 4; 2], way), flow(), puffs()]
+            let wide = blast::FILM.0 * blast::FILM.1;
+            let named = ["Film", "Sides", "Way"].map(|what| (own(what, [0; 2], Vec::new()).name, what));
+            let mut all = once(kept, &format!("blast {:?}", blast::sheet(a)), &named, || {
+                let [film, sides, way] = blast::film(a);
+                vec![own("Film", [wide; 2], film), own("Sides", [wide / 2; 2], sides), own("Way", [wide / 4; 2], way)]
+            });
+            all.extend([flow(), puffs()]);
+            if a.dust > 0. {
+                // Small, and never looked at closely: at half as many pixels.
+                let [mut film, mut way] = blaze(&blast::embers(a), BLAZE.1 / 2, kept);
+                (film.name, film.what, way.name, way.what) = (format!("{}_Burns", stem(a)), "Burns", format!("{}_Drift", stem(a)), "Drift");
+                all.extend([film, way]);
+            }
+            all
         }
         Kind::Water => vec![flow()],
         // A round fleck needs no picture.
@@ -622,7 +658,10 @@ fn facts(a: &FxAsk) -> Value {
         "on": a.names().collect::<Vec<_>>(),
     });
     match a.kind {
-        Kind::Orb => { out["wisps"] = json!(r(a.wisps)); out["rings"] = json!(a.rings) }
+        Kind::Orb => {
+            (out["wisps"], out["rings"]) = (json!(r(a.wisps)), json!(a.rings));
+            if let (Some(Spot::At(from)), Some(Spot::At(at))) = (&a.draws, &a.at) { out["draws"] = v(sub(*from, *at)) }
+        }
         Kind::Beam | Kind::Lightning | Kind::Stream | Kind::Water => {
             let c = way(a);
             let from = c.at(0.).0;
@@ -659,7 +698,13 @@ fn facts(a: &FxAsk) -> Value {
             out["sunk"] = json!(r(a.like.sunk));
         }
         Kind::Splash => out.as_object_mut().into_iter().zip(water::told(a).as_object()).for_each(|(o, t)| o.extend(t.clone())),
-        Kind::Explosion => out.as_object_mut().into_iter().zip(blast::told(a).as_object()).for_each(|(o, t)| o.extend(t.clone())),
+        Kind::Explosion => {
+            out.as_object_mut().into_iter().zip(blast::told(a).as_object()).for_each(|(o, t)| o.extend(t.clone()));
+            if a.dust > 0. {
+                let small = blast::embers(a);
+                out["fires"] = json!({"film": [flame::FILM.0, r(blaze_s(&small))], "card": flame::card(&small.like, small.wide).map(r), "color": v(small.ramp[1]), "core": v(small.ramp[0]), "edge": v(small.ramp[2])});
+            }
+        }
         k if k.flies() => {
             out["flies"] = flying::told(a);
             if a.at.is_some() { out["wide_m"] = json!(r(a.wide)) }
@@ -676,6 +721,17 @@ mod tests {
 
     fn ask(v: Value) -> FxAsk {
         FxAsk::read(&v, "E").unwrap()
+    }
+
+    #[test]
+    fn another_colour_makes_no_picture_anew() {
+        let dir = std::env::temp_dir().join(format!("relay-art-fx-once-{}", std::process::id()));
+        let a = ask(json!({"kind": "beam", "at": [0, 0, 2], "to": [0, 0, 0]}));
+        let made = written_in(&a, Some(&dir)).1;
+        for f in std::fs::read_dir(dir.join("fx")).unwrap().map(|f| f.unwrap().path()).filter(|f| f.file_name().unwrap().to_string_lossy().starts_with("made-")) { std::fs::write(f, b"read").unwrap() }
+        let other = written_in(&FxAsk { size: 0.3, ..a.clone() }, Some(&dir)).1;
+        assert!(other.len() == made.len() && other.iter().all(|f| f.1 == b"read"));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
