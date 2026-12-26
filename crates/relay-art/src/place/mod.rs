@@ -299,6 +299,32 @@ pub struct Laid {
     pub spray: Vec<(V3, f32, f32)>,
     /// Where the sky's sun went so that it reaches the land before the eye, when a hill stood before it.
     pub sun: Option<[f32; 2]>,
+    /// What part of the air before the eye the sun reaches: on the whole, and towards the sun.
+    pub open: Option<[f32; 2]>,
+}
+
+/// How much of the low air the eye looks through the sun reaches: an engine's fog has one colour for all of it, and
+/// under a hill or between houses it is not a lit one.
+fn open(place: &Place, there: &[Stood], sun: Option<[f32; 2]>) -> Option<[f32; 2]> {
+    let ask = crate::render::sky::SkyAsk::read(place.sky.as_ref()?).ok()?;
+    let air = ask.air.clone()?;
+    let e = place.eye.as_ref()?;
+    let way = crate::render::sky::SkyAsk { sun: sun.unwrap_or(ask.sun), ..ask }.way();
+    if way[2] <= 0. { return None }
+    let flat = way[0].hypot(way[1]).max(1e-6);
+    let to_sun = [(way[0] / flat) as f64, (way[1] / flat) as f64];
+    let (f, side) = e.ways();
+    let share = |f: [f64; 2], side: [f64; 2], wide: f64| -> Option<f32> {
+        let points: Vec<V3> = (0..240).filter_map(|i| {
+            let (u, v, w) = ((i as f64 + 0.5) / 240., (i as f64 * 0.618_034).fract() * 2. - 1., (i as f64 * 0.754_878).fract());
+            let d = 8. * (air.far as f64 * 0.5 / 8.).max(2.).powf(u);
+            let q = [e.at[0] + (f[0] + side[0] * v * wide) * d, e.at[1] + (f[1] + side[1] * v * wide) * d];
+            there[0].top(q[0], q[1]).map(|t| [q[0] as f32, q[1] as f32, t.0 + 1.5 + w as f32 * (air.mist * 1.5).max(d as f32 * 0.1)])
+        }).collect();
+        if points.len() < 24 { return None }
+        Some(points.par_iter().filter(|p| !there.iter().any(|h| h.first(**p, way, 2e4).is_some())).count() as f32 / points.len() as f32)
+    };
+    Some([share(f, side, 0.6)?, share(to_sun, [-to_sun[1], to_sun[0]], 0.25).unwrap_or(1.)])
 }
 
 /// A low sun that a hill hides from all the eye looks at lights nothing: it goes to the nearest place from which it reaches some of that,
@@ -669,6 +695,7 @@ pub fn lay(place: &Place, recipe: &Recipe, built: &dyn Fn(&str) -> Option<Arc<Bu
         }
     }
     out.sun = risen(place, recipe, &there);
+    out.open = open(place, &there, out.sun);
     Ok(out)
 }
 
@@ -1116,18 +1143,35 @@ fn about(s: &Strew, place: &Place, land: &Stood, feet: &[Stood], waters: Option<
             }
             Some(([c[0] + cs * at?, c[1] + sn * at?, z], at?))
         };
-        if s.n.is_some() {
+        // The heap about it, if the ground there is even enough for one: where, how it leans, how wide, and how far it is let down so that
+        // no part of its rim stands over the ground. About a stone of metres on a bank it hung there like a tent.
+        let mound = || -> Option<(f32, V3, f32, f32)> {
             let some: Vec<f32> = (0..12).filter_map(|k| meets(k as f32 * std::f32::consts::TAU / 12.)).map(|m| m.1).collect();
-            if some.len() < 6 { return out }
+            if some.len() < 6 { return None }
             let wide = some.iter().sum::<f32>() / some.len() as f32;
-            let Some((z, n)) = up(c[0], c[1], wide) else { return out };
-            if n[2] < steep || wet([c[0], c[1], z]) { return out }
+            let (z, n) = up(c[0], c[1], wide)?;
+            if n[2] < 60f32.to_radians().cos() || wet([c[0], c[1], z]) { return None }
+            let size = wide / HEAP[0] * 1.05;
+            let xf = rows(leaned(n, 1.), [c[0], c[1], z], size);
+            let rim = -0.04 * (0.28 / (HEAP[1] * size)).min(1.);
+            let mut over = 0f32;
+            for k in 0..16 {
+                let (sn, cs) = (k as f32 * std::f32::consts::TAU / 16.).sin_cos();
+                let q: V3 = std::array::from_fn(|i| xf[i][0] * cs + xf[i][1] * sn + xf[i][2] * rim + xf[i][3]);
+                over = over.max(q[2] - land.top(q[0] as f64, q[1] as f64)?.0);
+            }
+            (over < 0.6 * (HEAP[1] * size).min(0.28)).then_some((z, n, wide, over))
+        };
+        let mound = mound();
+        if s.n.is_some() {
+            let Some((z, n, wide, over)) = mound else { return out };
+            if n[2] < steep { return out }
             let (sn, cs) = (luck(0, 1, seed) * std::f32::consts::TAU).sin_cos();
             let turned = times(leaned(n, 1.), [[cs, -sn, 0.], [sn, cs, 0.], [0., 0., 1.]]);
             // About a large one no higher than about a small one: earth and leaves, not a hill.
             let size = wide / HEAP[0] * (0.95 + 0.2 * luck(0, 2, seed));
             let low = (0.28 / (HEAP[1] * size)).min(1.);
-            let mut xf = rows(turned, [c[0], c[1], z], size);
+            let mut xf = rows(turned, [c[0], c[1], z - over], size);
             xf.iter_mut().for_each(|r| r[2] *= low);
             out.push((0, Twin { xf, tint: [255; 4] }));
             return out;
@@ -1151,7 +1195,7 @@ fn about(s: &Strew, place: &Place, land: &Stood, feet: &[Stood], waters: Option<
             let turned = times(leaned(n, s.tilt as f32), [[cs, -sn, 0.], [sn, cs, 0.], [0., 0., 1.]]);
             let v = s.tint as f32;
             // On the heap that lies there.
-            let heap = (HEAP[1] * by / HEAP[0]).min(0.28) * 0.8 * (1. - out_by / (by * (1. / HEAP[0] - 1.))).max(0.);
+            let heap = mound.map_or(0., |m| ((HEAP[1] * by / HEAP[0]).min(0.28) * 0.8 * (1. - out_by / (by * (1. / HEAP[0] - 1.))).max(0.) - m.3).max(0.));
             let p = [x, y, z + heap - s.sink as f32 * size];
             let (mut light, mut warm) = (1. - v * luck(k, 9, seed), v * 0.6 * (luck(k, 10, seed) - 0.5));
             if let Some(c) = turf.filter(|_| lawn[kind]) { let [dry, lush] = crate::render::cover::dry_at(c, p); light *= 1. - 0.26 * dry - 0.34 * lush; warm += 0.34 * dry - 0.22 * lush }

@@ -359,7 +359,7 @@ impl Engine {
                 self.was_slow("what is strewn", from);
                 let whole = Recipe { placed: laid.placed.into_iter().chain(recipe.placed.iter().cloned()).collect(), ..recipe.clone() };
                 let l = if whole.falls.is_empty() { crate::physics::place::Level { placed: whole.placed, ..Default::default() } } else { crate::physics::place::level(&whole, &get)? };
-                crate::physics::place::Level { said: laid.said.into_iter().chain(l.said).collect(), strewn: laid.strewn, eye: laid.eye, spray: laid.spray, sun: laid.sun, ..l }
+                crate::physics::place::Level { said: laid.said.into_iter().chain(l.said).collect(), strewn: laid.strewn, eye: laid.eye, spray: laid.spray, sun: laid.sun, open: laid.open, ..l }
             }
         });
         self.levels.put(key, l.clone());

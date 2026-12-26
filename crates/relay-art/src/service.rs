@@ -974,7 +974,7 @@ impl Service {
             let low = out.iter().find(|o| o.name == place.land).map_or(0., |o| o.built.finished.mesh.positions.iter().map(|p| p[2]).fold(f32::MAX, f32::min));
             let before: Value = std::fs::read(target.join("manifest.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
             let had = before["scenes"].as_array().into_iter().flatten().find(|e| e["scene"] == *name && e["sky"]["file"].as_str().is_some_and(|f| target.join(f).is_file()));
-            let (files, said) = crate::place::out::written(&name, place, &level, low, had).map_err(fail)?;
+            let (files, said) = crate::place::out::written(&name, place, &level, low, &out.iter().map(|o| (o.name.clone(), crate::place::out::lamps(&o.built.finished.mesh, &crate::gltf::glows(&o.built.glb)))).collect(), had).map_err(fail)?;
             for (file, bytes) in files { stage(&file, &bytes)? }
             manifest["scenes"] = json!([said]);
         }

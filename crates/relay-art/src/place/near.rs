@@ -113,6 +113,16 @@ p.strew(moss, per_m2=1.6, slope=(0, 45), clump=.6, patch=1.5, scale=(.5, 1.2), t
 /// A street between two rows of houses: a pavement of slabs behind a kerb, a gutter of long stones with a drain now
 /// and then, ropes from house to house, and something left standing by a wall.
 const STREET: &str = r##"
+material("NearIron", like="iron", color="#2b2a29", rough=.62)
+material("NearRope", like="hemp")
+material("NearGreyMetal", like="steel", color="#6f7476", rough=.52)
+material("NearBlackPlastic", color="#0e0f10", rough=.34)
+material("NearPaper", color="#b9b3a2", rough=.9)
+material("NearCreamPaper", color="#c9b98f", rough=.7)
+material("NearBrownPaper", color="#8a6238", rough=.9)
+material("NearBlackPaint", color="#191c1b", rough=.72)
+material("NearCreamPaint", color="#d8cfb6", rough=.85)
+material("NearWood", like="wood", color="#5b3d25")
 g = Asset("SM_NearGround")
 g.add(solid.box((1, 1, 1)), "G")
 luck = [.13, .71, .42, .93, .27, .58, .06, .84, .36, .65, .19, .77, .49, .02, .88, .31]

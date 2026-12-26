@@ -11,7 +11,7 @@ use std::f64::consts::TAU;
 /// A sack of something, tied at its neck: it stands, and its weight has gone to its foot.
 pub(super) fn sack(w: &mut Works, s: &Prop) {
     let [x, y, h] = s.size;
-    let (seg, rows) = ([40, 24, 14, 8][w.level.min(3) as usize], [22, 13, 8, 5][w.level.min(3) as usize]);
+    let (seg, rows) = ([56, 24, 14, 8][w.level.min(3) as usize], [44, 13, 8, 5][w.level.min(3) as usize]);
     let seed = s.seed as u32;
     let n = |p: [f64; 3], k: u32| noise::smooth(p.map(|v| v as f32), seed ^ k, [0; 3]) as f64;
     let lean = [w.d.from(-0.10, 0.10) * h, w.d.from(-0.10, 0.10) * h];
@@ -30,7 +30,12 @@ pub(super) fn sack(w: &mut Works, s: &Prop) {
         let t = line[i][1] / h;
         // Folds run down from the string and die out in the belly; what is in it pushes out here and there.
         let fold = (1. - ((t - tie).abs() / 0.34).min(1.)) * 0.16 * (a * 9. + 2.2 * n([a.cos() * 1.3, a.sin() * 1.3, 0.], 1)).sin();
-        1. + fold + 0.15 * n([a.cos() * 1.5, a.sin() * 1.5, t * 2.4], 2) + 0.05 * n([a.cos() * 4., a.sin() * 4., t * 6.], 3)
+        // It has sat down on itself: rolls of slack cloth go part of the way round it, sharp above and round below, most of them low.
+        let round = [a.cos() * 1.1, a.sin() * 1.1, 0.];
+        let q = (t * 5.2 + 1.5 * n(round, 5)).rem_euclid(1.);
+        let slack = (0.55 + 0.9 * n([a.cos() * 1.9, a.sin() * 1.9, t * 2.], 6)).clamp(0., 1.) * (1. - (t / tie).powi(2)).max(0.) * (t * 9.).min(1.);
+        let roll = 0.075 * slack * (if q < 0.72 { (q / 0.72 * std::f64::consts::PI * 0.5).sin() } else { 1. - (q - 0.72) / 0.28 } - 0.5);
+        1. + fold + roll + 0.15 * n([a.cos() * 1.5, a.sin() * 1.5, t * 2.4], 2) + 0.05 * n([a.cos() * 4., a.sin() * 4., t * 6.], 3)
     }, &map);
     w.parts[0].soft = false;
     let r = 0.215;

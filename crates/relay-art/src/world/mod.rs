@@ -263,6 +263,20 @@ pub fn grown(s: &crate::recipe::Shape) -> Option<&Grown> {
     }
 }
 
+/// A land has as many triangles as its `done(tris=)` says: it is made with them, as a mesh once made is only ever thinned.
+pub fn asked(a: &mut crate::recipe::AssetRecipe) {
+    fn land(s: &mut crate::recipe::Shape) -> Option<&mut land::Land> {
+        let crate::recipe::Shape::Solid(s) = s else { return None };
+        match &mut **s {
+            crate::recipe::Solid::Moved { of, .. } => land(of),
+            crate::recipe::Solid::Model(o) => match &mut **o { crate::model::Op::Grown(Grown { what: Kind::Land(l), .. }) => Some(l), _ => None },
+            _ => None,
+        }
+    }
+    let Some(most) = a.done.as_ref().and_then(|d| d.tris) else { return };
+    for p in &mut a.parts { if let Some(l) = land(&mut p.shape) { l.tris = most.clamp(200, 1_000_000) } }
+}
+
 /// Whether the tool made all of it, a house of many pieces too.
 pub fn whole(s: &crate::recipe::Shape) -> bool {
     let crate::recipe::Shape::Solid(s) = s else { return false };
