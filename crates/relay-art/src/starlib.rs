@@ -646,7 +646,7 @@ fn asset_methods(builder: &mut MethodsBuilder) {
         let how = crate::spill::Spill { at, runs: b.uint("runs", 5, 0)?.min(60), wide: b.f64("wide", 0.025)?, long: b.f64("long", 1.)?, pool: b.f64("pool", 1.)?.clamp(0., 20.), seed: b.uint("seed", 1, 0)? };
         if !(0.002..=2.).contains(&how.wide) || !(0. ..=50.).contains(&how.long) { anyhow::bail!("spill() `wide` is how wide a run is in metres, .002 to 2, and `long` how far it gets, 0 to 50, not {} and {}", how.wide, how.long) }
         let handle = this.downcast_ref::<AssetHandle>().ok_or_else(|| anyhow::anyhow!("not an Asset"))?;
-        let on: Vec<Shape> = store(eval)?.recipe.borrow().assets[handle.index].parts.iter().filter(|p| !matches!(&p.shape, Shape::Solid(s) if matches!(**s, crate::recipe::Solid::Spill { .. }))).map(|p| Shape::Solid(Box::new(crate::recipe::Solid::Moved { of: p.shape.clone(), xf: p.xf }))).collect();
+        let on = beds(store(eval)?.recipe.borrow().assets[handle.index].parts.iter());
         if on.is_empty() { anyhow::bail!("spill() lies on what the asset has already: add() that first") }
         let shape = Shape::Solid(Box::new(crate::recipe::Solid::Spill { on, how }));
         let uv = crate::model::uv_of(&shape);
@@ -819,6 +819,7 @@ fn asset_methods(builder: &mut MethodsBuilder) {
         if fine > 1 {
             parts.iter_mut().for_each(|p| crate::sculpt::shared(&mut p.shape, fine));
         }
+        settled(parts, d.tris);
         if d.tris.is_some() && fine == 0 {
             let grown = !parts.is_empty() && parts.iter().all(|p| crate::world::grown(&p.shape).is_some());
             let tree = parts.iter().any(|p| crate::world::leafy(&p.shape).is_some());
@@ -835,6 +836,34 @@ fn asset_methods(builder: &mut MethodsBuilder) {
         }
         asset.done = Some(d);
         Ok(this)
+    }
+}
+
+/// Whether something was let run on what else there is.
+fn spilt(p: &crate::recipe::Part) -> bool {
+    matches!(&p.shape, Shape::Solid(s) if matches!(**s, crate::recipe::Solid::Spill { .. }))
+}
+
+/// What an asset's parts are for something wet to lie on.
+fn beds<'a>(parts: impl Iterator<Item = &'a crate::recipe::Part>) -> Vec<Shape> {
+    parts.filter(|p| !spilt(p)).map(|p| Shape::Solid(Box::new(crate::recipe::Solid::Moved { of: p.shape.clone(), xf: p.xf }))).collect()
+}
+
+/// What runs over sculpted stone lies on it as the game gets it, thinned: on the fine one, the few faces that are left of that
+/// cover a thin run again. So each sculpted part's share of the triangles is said here, before it is laid.
+fn settled(parts: &mut [crate::recipe::Part], tris: Option<u32>) {
+    use crate::sculpt::{fine, said};
+    if !parts.iter().any(spilt) { return }
+    let open = |p: &crate::recipe::Part| fine(&p.shape).is_some() && !said(&p.shape);
+    let many = parts.iter().filter(|p| open(p)).count() as u32;
+    let taken: u32 = parts.iter().filter(|p| said(&p.shape)).filter_map(|p| fine(&p.shape)?.1).sum();
+    let each = (tris.unwrap_or(24_000 * many + taken).saturating_sub(taken) / many.max(1)).max(2000);
+    for p in parts.iter_mut().filter(|p| open(p)) {
+        p.shape = Shape::Solid(Box::new(crate::recipe::Solid::Fewer { of: p.shape.clone(), tris: each, error: 0. }));
+    }
+    for i in 0..parts.len() {
+        let under = beds(parts[..i].iter());
+        if let Shape::Solid(s) = &mut parts[i].shape { if let crate::recipe::Solid::Spill { on, .. } = &mut **s { *on = under } }
     }
 }
 

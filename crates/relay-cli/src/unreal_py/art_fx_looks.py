@@ -44,7 +44,10 @@ float off = length(side), px = max(fwidth(off), 1e-4), wild = More.y, t = Clock 
 // As it is seen from here: aside and up. All of it goes one way round, and out as it does.
 float3 along = normalize(float3(W.y, -W.x, 0) + float3(1e-4, 0, 0)), high = W.yzx * along.zxy - W.zxy * along.yzx;
 float2 at = float2(dot(side, along), dot(side, high)); float round_ = atan2(at.y, at.x);
-float there = saturate((Behind - Ahead) / (0.1 * More.x) + 0.5), body = saturate((0.945 - off) / max(px * 1.5, 0.012));
+float there = saturate((Behind - Ahead) / (0.1 * More.x) + 0.5), on_ = 1 / max(off, 1e-3);
+// It is no glass ball: its outline heaves and is pulled out here and there, slowly, as something thick that turns.
+float bent = 0.030 * X.Of(Texture2DSampleLevel(Flow, FlowSampler, at * on_ * 0.13 + float2(t * 0.020, Luck), 1).g) + 0.012 * X.Of(Texture2DSampleLevel(Flow, FlowSampler, at * on_ * 0.42 + float2(Luck, t * 0.034), 1).r) - 0.012;
+float body = saturate((0.945 + bent - off) / max(px * 1.5, 0.012));
 float3 sum = 0;
 if (off < 0.96) {
   // Dense and dark, with what is hot in it seen through where it tears: three skins of it, the inner ones faster.
@@ -67,9 +70,9 @@ if (off < 0.96) {
   sum = lerp(sum, lerp(X.C, 1, 0.8) * 9, heart * shows) + shows * (lerp(X.C, 1, 0.25) * 4.5 * exp(-pow(rag / 0.135, 2)) + X.C * 1.5 * exp(-pow(rag / 0.21, 2)) + X.M * 0.9 * exp(-pow(off / 0.36, 2)) + lerp(X.C, X.M, 0.5) * thread * 0.9 * exp(-pow(off / 0.36, 2)));
 }
 // Its skin seen along: a line that swells, thins and goes out as it is torn, and a fainter one within; and hoops that came off it.
-float lit = 0.10 + 1.15 * X.S(-0.7, 0.9, X.Of(Texture2DSampleLevel(Flow, FlowSampler, at / max(off, 1e-3) * 0.11 + float2(Luck, t * 0.03), 1).b));
-float bent = 0.016 * X.Of(Texture2DSampleLevel(Flow, FlowSampler, at / max(off, 1e-3) * 0.23 + float2(t * 0.02, Luck), 1).g);
-float line_ = max(0.004 + 0.011 * lit, px * 0.8), y = (off - 0.955 - bent) / line_, in_ = (off - 0.90) / (line_ * 1.6);
+float lit = X.Of(Texture2DSampleLevel(Flow, FlowSampler, at * on_ * 0.10 + float2(Luck, t * 0.03), 1).b) + 0.55 * X.Of(Texture2DSampleLevel(Flow, FlowSampler, at * on_ * 0.31 + float2(t * 0.05, Luck), 1).r);
+lit = 0.05 + 1.5 * pow(saturate(0.42 + 0.42 * lit), 2.6);
+float line_ = max(0.003 + 0.012 * lit, px * 0.8), y = (off - 0.955 - bent) / line_, in_ = (off - 0.90 - bent * 1.4) / (line_ * 1.6);
 sum += (X.Heat(0.95) * exp(-y * y) * 1.2 + X.Heat(0.45) * (0.5 * exp(-in_ * in_) + (off < 0.955 ? 0.55 * exp((off - 0.955) / 0.05) : 0))) * lit * there;
 [loop] for (int j = 1; j < min(int(More.w), 4); j++) {
   float rough = X.Of(Texture2DSampleLevel(Flow, FlowSampler, at / max(off, 1e-3) * (0.07 + 0.012 * j) + float2(j * 0.293 + Luck, t * 0.012), 1).r) * (0.012 + 0.04 * j);
@@ -274,7 +277,14 @@ float4 A = Texture2DSample(Film, FilmSampler, CELL(q - ga * t, a, 0.003)), B = T
 float4 k = float4(lerp(A.rgb * A.rgb, B.rgb * B.rgb, t) * float3(5, 3, 0.6), lerp(A.a, B.a, t));  // the film_full of its facts
 float2 round_ = lerp(Texture2DSample(Way, WaySampler, CELL(q, a, 0.01)).ba, Texture2DSample(Way, WaySampler, CELL(q, b, 0.01)).ba, t);
 // Its foot is not one line on the ground, and where little of it burns it is redder.
-float soft = saturate((Behind - Ahead) / max(length(across) * 0.02, 0.2)) * X.S(0, 0.05 + Lean.w, up + 0.16 * (Texture2DSample(Flow, FlowSampler, float2(UV.x * 0.4 + Luck * 5.1, UV.y * 0.6 + Luck + Clock * 0.2)).r - 0.36));
+bool apart = Lean.w > 1;
+float soft = saturate((Behind - Ahead) / max(length(across) * 0.02, 0.2)) * X.S(0, 0.05 + (apart ? Lean.w - 1 : Lean.w), up + (apart ? 0.5 : 0.16) * (Texture2DSample(Flow, FlowSampler, float2(UV.x * 0.4 + Luck * 5.1, UV.y * 0.6 + Luck + Clock * 0.2)).r - 0.36));
+// One over several logs is not one flame: between its tongues there is air, that opens and shuts and climbs with them.
+if (apart) {
+  float airy = Texture2DSample(Flow, FlowSampler, float2(q.x * 0.62 + Luck * 2.3, q.y * 0.16 + Clock * 0.11 + Luck)).b + 0.35 * (Texture2DSample(Flow, FlowSampler, float2(q.x * 1.7, q.y * 0.5 + Clock * 0.3) + Luck * 7.1).g - 0.5);
+  float open_ = X.S(0.36, 0.62, airy + 0.10 * up);
+  k *= float4(open_ * open_, open_, sqrt(open_), open_); round_ *= open_;
+}
 // White where it is deepest. It is thin at its edges, and light on a bright sky there was a lilac: it hides as much of that as it shines.
 float3 fire = (X.C * k.r * 2.6 + lerp(X.C, dot(X.C, 0.4).xxx * float3(1.25, 1.05, 0.8), 0.7) * pow(saturate(k.r * 1.15), 3) * 7 + X.M * lerp(float3(1, 0.5, 0.3), 1, saturate(k.g * 1.1)) * k.g * (1.1 + 1.1 * k.g) + X.E * k.b * 1.2 + X.M * round_.x * round_.x * 0.12) * Glow;
 fire *= lerp(float3(1, 0.5, 0.2), 1, soft);

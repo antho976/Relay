@@ -629,7 +629,7 @@ class Effect(object):
             card.born(("Particles.Off", "three", "float3(cos(Particles.Turn), sin(Particles.Turn), 0) * %g * Particles.Tuft" % (f["base"] * f["wide"] * (0.72 if f["base"] < 0.2 else 0.62))), ("Particles.Much", "float", "lerp(%g, 0.40 + 0.26 * Particles.Luck, Particles.Tuft)" % (1.0 if f["base"] < 0.2 else 0.92)))
             tall = "(%s * Particles.Much)" % size
             card.frame(("Particles.Position", "place", "%s + Particles.Off * %s" % (FX_OWNER, size)), ("Particles.SpriteSize", "two", "float2(%g, %g) * %s" % (wide * more, high, tall)), ("Particles.SpriteAlignment", "three", "float3(0, 0, 1)"),
-                       ("Particles.DynamicMaterialParameter3", "four", "float4(Emitter.Lean * min(1, 1.4 * %s / max(length(Emitter.Lean), 0.01)) * Particles.Much, %g)" % (size, 0.12 if f.get("seats") else 0)),
+                       ("Particles.DynamicMaterialParameter3", "four", "float4(Emitter.Lean * min(1, 1.4 * %s / max(length(Emitter.Lean), 0.01)) * Particles.Much, %g)" % (size, (1.26 if f["base"] >= 0.2 else 0.12) if f.get("seats") else 0)),
                        *(FX_COLORS + [fx_edge(), fx_more(fx_round("Engine.Time * %g * lerp(1, 1.17, Particles.Tuft) + Emitter.Begins + Particles.Tuft * (0.2 + 0.6 * Particles.Luck)" % (f["speed"] / f["film"][1])), more, round(low / high, 4), "%g * (fmod(Particles.One, 2.0) < 0.5 ? 1 : -1)" % max(min(f["wild"], 2), 0.05))]))
             card.draw("Sprite", Material=self.looks["Blaze"], FacingMode="FaceCameraPosition", Alignment="CustomAlignment", SortMode="ViewDistance", PivotInUVSpace={"x": 0.5, "y": round(1 - low / high, 4)})
         else:
@@ -638,7 +638,8 @@ class Effect(object):
             card.draw("Sprite", Material=self.looks["Flame"], FacingMode="FaceCamera", Alignment="Unaligned", PivotInUVSpace={"x": 0.5, "y": round(1 - low / high, 4)})
         if blaze and f.get("seats"):
             # And off the wood or the cloth itself: from places on it, each leaning the way that faces, the higher on it the smaller.
-            spots = [(ue_cm(p), [n[0], -n[1], n[2]]) for p, n in f["seats"]]
+            # Over logs every second one does: more of them stand before each other and are one wall.
+            spots = [(ue_cm(p), [n[0], -n[1], n[2]]) for p, n in (f["seats"][::2] if f["base"] >= 0.2 else f["seats"])]
             of = lambda k: "".join("Particles.One < %d.5 ? float3(%s) : " % (i, ", ".join("%.4g" % x for x in spot[k])) for i, spot in enumerate(spots[:-1])) + "float3(%s)" % ", ".join("%.4g" % x for x in spots[-1][k])
             top = max(max(p[2] for p, _ in spots), 1.0)
             self.licks("Licks", len(spots), self.looks["Blaze"], f["card"], f["film"][1], "%s * lerp(0.30, 0.72, Particles.Luck * Particles.Luck) * lerp(0.5, 1, saturate(1 + Particles.Off.z / %g)) * lerp(1, 0.55, saturate(Particles.Off.z / %g))" % (size, max(-min(p[2] for p, _ in spots), 1.0), top),
@@ -655,7 +656,7 @@ class Effect(object):
             # And charcoal heaped on it, lump by lump: small and grey at the rim, larger, higher and hotter towards the middle.
             self.lumps("Bed", 110, [[("Particles.Turn", "float", "Particles.One * 2.39996"), ("Particles.Far", "float", "sqrt((Particles.One + 0.5 * Particles.Other) / 110.0)")]],
                 [[("Particles.Position", "place", FX_OWNER + " + float3(cos(Particles.Turn) * Particles.Far * 0.60, sin(Particles.Turn) * Particles.Far * 0.60, 0.012 + 0.15 * (1 - Particles.Far * Particles.Far) * (0.35 + 0.65 * Particles.Third)) * %s - float3(0, 0, %g) * %s" % (round_, f["sunk"], size))]],
-                "%s * (0.020 + 0.072 * Particles.Luck * Particles.Luck * (1 - 0.45 * Particles.Far))" % round_, "saturate(1.18 - 0.90 * Particles.Far + 0.5 * (Particles.Other - 0.5))", "saturate(0.35 + 0.6 * Particles.Far)")
+                "%s * (0.020 + 0.072 * Particles.Luck * Particles.Luck * (1 - 0.45 * Particles.Far))" % round_, "saturate(1.25 - Particles.Far) * lerp(0.10, 1, Particles.Other * Particles.Other * (0.8 + 0.2 * sin(Engine.Time * lerp(0.5, 1.3, Particles.Third) + Particles.Luck * 40)))", "saturate(0.35 + 0.6 * Particles.Far)")
         elif torn and "Rag" in self.looks:
             # What it burns on burns itself: a torch's rag, all round, as far down as the fire sits on it.
             wide_ = "(%g * %s)" % (f["base"] * f["wide"] + f["slim"] * 0.5, size)

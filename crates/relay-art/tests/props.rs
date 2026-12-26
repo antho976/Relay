@@ -145,3 +145,24 @@ fn no_head_comes_out_through_the_hasp() {
     let of = |open: u32| thing(&format!("a.add(forge.hasp(.12, open={open}, lock='none'))")).positions.len();
     assert!(of(90) > of(0) + 300, "{} points open, {} shut", of(90), of(0));
 }
+
+/// Blood let run over sculpted stone is seen: the stone the game gets has few faces, and none of them covers a thin run.
+#[test]
+fn what_runs_over_sculpted_stone_is_not_covered_by_it() {
+    let m = thing("a.add(solid.box((.6, .4, .3), at=(0, 0, .15), bev=.008).weather('stone', age=.6, seed=3), 'Stone')\na.spill('Blood', at=(0, 0, .5), runs=6, wide=.02, long=.6, seed=2)");
+    let part = m.u32s("part").unwrap().to_vec();
+    let stone = relay_mesh::bvh::Bvh::of(&m.select_faces(|f| part[f] == 0));
+    let (mut all, mut under) = (0f32, 0f32);
+    for f in (0..m.faces()).filter(|f| part[*f] == 1) {
+        let v: Vec<V3> = m.face_verts(f).iter().map(|v| m.positions[*v as usize]).collect();
+        let n = relay_mesh::math::cross(sub(v[1], v[0]), sub(v[2], v[0]));
+        let l = len(n);
+        if l < 1e-12 { continue }
+        let n = n.map(|x| x / l);
+        let at: V3 = std::array::from_fn(|k| (v[0][k] + v[1][k] + v[2][k]) / 3. + n[k] * 2e-4);
+        all += l;
+        if stone.meets(at, n, 0.02) { under += l }
+    }
+    println!("{under} of {all}");
+    assert!(all > 1e-3 && under < 0.05 * all, "{under} of {all} is under the stone");
+}
