@@ -20,7 +20,7 @@ pub fn torn(m: &Mesh) -> f64 {
     if own.len() * 3 != m.corner_verts.len() { return 0. }
     let mut of: HashMap<(u32, u32), f32> = HashMap::new();
     let (mut all, mut bad) = (0usize, 0usize);
-    for (t, c) in m.corner_verts.chunks_exact(3).enumerate() {
+    for (t, c) in m.corner_verts.as_chunks::<3>().0.iter().enumerate() {
         for k in 0..3 {
             let (a, b) = (c[k], c[(k + 1) % 3]);
             if let Some(o) = of.insert((a.min(b), a.max(b)), own[t]) { all += 1; bad += ((o - own[t]).abs() > 1e-4) as usize }
