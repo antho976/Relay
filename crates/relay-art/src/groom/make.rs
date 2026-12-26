@@ -38,7 +38,7 @@ pub fn grow(r: &GroomRecipe, f: &Figure, bare: &Figure, human: Option<&crate::ri
     let skin = if let Some(c) = &coat {
         let mat = bare.mesh.u32s("mat").unwrap_or_default();
         let furry: Vec<bool> = bare.mats.iter().map(|m| matches!(m.as_str(), "Skin" | "Head")).collect();
-        Skin::new(bare, |t| mat.get(t).is_some_and(|m| furry.get(*m as usize) == Some(&true)), |p| c.much(p))
+        Skin::new(bare, |t| mat.get(t).is_some_and(|m| furry.get(*m as usize) == Some(&true)), |p| c.about(p))
     } else if let Some(on) = &r.on {
         let k = names.iter().position(|n| n == on).ok_or_else(|| format!("on={on:?}: it has no such material; it has {}", names.join(", ")))? as u32;
         Skin::new(f, |t| slots.get(t) == Some(&k), |_| 1.)
@@ -81,6 +81,11 @@ pub fn grow(r: &GroomRecipe, f: &Figure, bare: &Figure, human: Option<&crate::ri
     // ---- guides
     let mut seeds = if lash { lashes(&head, bare)? } else { skin.spread(s.apart * cm, r.seed.wrapping_add(1)) };
     let strewn = |many: usize, salt: u32| -> Vec<Seed> {
+        if let Some(c) = &coat {
+            let all = skin.scatter(many * 9 / 4, r.seed.wrapping_add(salt)).into_par_iter().enumerate().filter(|(i, x)| c.stands(x.at, luck(r.seed ^ salt, *i as u32, 91))).map(|x| x.1).collect::<Vec<_>>();
+            let few = many.min(all.len());
+            return (0..few).map(|i| all[i * all.len() / few]).collect()
+        }
         if !brow { return skin.scatter(many, r.seed.wrapping_add(salt)) }
         let mut on: Vec<Seed> = skin.scatter(many * 24, r.seed.wrapping_add(salt)).into_par_iter().enumerate().filter(|(i, x)| luck(r.seed, *i as u32, 91) < head.grows(&r.kind, x.at)).map(|x| x.1).collect();
         // Evenly fewer: they come in the order of the faces they stand on.
@@ -170,7 +175,8 @@ pub fn grow(r: &GroomRecipe, f: &Figure, bare: &Figure, human: Option<&crate::ri
     // Cut at one line; with layers asked for its ends are at many.
     let blunt = s.cut < 50. && s.layers < 0.2;
     let drawn = s.is_scalp() && (matches!(s.comb, Comb::Knot(_) | Comb::Back | Comb::Rows) || !blunt && s.long > 12. && !ropes);
-    let lens: Vec<f32> = if coat.as_ref().is_some_and(|c| !c.long) { guides.iter().map(|g| g.at.windows(2).map(|w| len(sub(w[1], w[0]))).sum()).collect() } else { Vec::new() };
+    let furry = coat.as_ref().is_some_and(|c| !c.long);
+    let lens: Vec<f32> = if !ropes { guides.iter().map(|g| g.at.windows(2).map(|w| len(sub(w[1], w[0]))).sum()).collect() } else { Vec::new() };
     let mut roots: Vec<Root> = own.par_iter().enumerate().map(|(i, x)| {
         let g = sides[i];
         let i = i as u32;
@@ -192,17 +198,23 @@ pub fn grow(r: &GroomRecipe, f: &Figure, bare: &Figure, human: Option<&crate::ri
         if !blunt && !ropes && s.is_scalp() && s.long > 12. { o.long *= 1. - 0.46 * luck(r.seed, i, 72).powf(1.7) }
         if o.loose && !blunt { o.long *= 0.55 + 0.45 * luck(r.seed, i, 62) }
         // Where a coat is long it is two: dense wool, each hair for itself and half as high, and the long hairs in tufts over it.
-        if !lens.is_empty() && luck(r.seed, i, 70) < 0.55 * ease((lens[o.by[0] as usize] / cm - 2.4) / 2.6) {
+        if furry && !lens.is_empty() && luck(r.seed, i, 70) < 0.55 * ease((lens[o.by[0] as usize] / cm - 2.4) / 2.6) {
             (o.long, o.loose) = (o.long * (0.48 + 0.24 * luck(r.seed, i, 71)), true);
         }
+        // What is no longer than a lock is wide stands hair by hair: gathered, a cropped nape is spots of hair on bare skin.
+        if coat.is_none() && !lens.is_empty() && !brow && !lash && luck(r.seed, i, 75) < ease((3.0 - lens[o.by[0] as usize] * o.long / cm) / 1.8) { o.loose = true }
+        // Under a beard stands another, short and close, or skin shines between its locks.
+        if r.kind == "beard" && luck(r.seed, i, 73) < 0.34 { (o.long, o.loose) = (o.long * (0.22 + 0.22 * luck(r.seed, i, 74)), true) }
         // One that hangs in the face by itself ends in a few hairs, not in a brush.
         if g.is_some_and(|g| g >= WISP) && !matches!(s.comb, Comb::Rows) {
             o.long *= 1. - 0.6 * luck(r.seed, i, 67);
             if luck(r.seed, i, 70) < 0.7 { (o.long, o.loose) = ((1. + 2. * luck(r.seed, i, 69)) / s.long.max(8.), true) }
         }
         // Thinner at the edge of where it grows, and of what is long some there is too short to go with the rest.
-        let inner = ease(x.much * 1.45);
+        let inner = if coat.as_ref().is_some_and(|c| !c.long) { 1. } else { ease(x.much * 1.45) };
         o.wide = (1. + 0.22 * chance(r.seed, i, 63)).max(0.4) * (0.55 + 0.45 * inner);
+        // Where many stand close they are fine.
+        if let Some(c) = &coat { o.wide /= c.close(x.at).sqrt() }
         if drawn && luck(r.seed, i, 68) < 0.6 * (1. - inner) {
             let most = if matches!(s.comb, Comb::Part) { 1.1 } else { 2.4 };
             (o.long, o.loose) = ((0.5 + most * luck(r.seed, i, 69)) / s.long.max(8.), true);
@@ -266,7 +278,7 @@ pub fn grow(r: &GroomRecipe, f: &Figure, bare: &Figure, human: Option<&crate::ri
         varied: coat.is_some(), tones: Vec::new(), room: land.room.all((super::land::FAR + 0.5) * cm),
     };
     for x in guides { g.guides.extend(x.at); g.ground.extend(x.ground); g.roof.extend(x.roof) }
-    if blunt { g.trim(head.p([0., 0., s.cut])[2], 0.10 * cm) }
+    if s.cut < 50. { g.trim(head.p([0., 0., s.cut])[2], 0.10 * cm, if blunt { 0. } else { 18. * s.layers * cm }) }
     if land.has_hat() { g.under_hat(&land) }
     Ok(g)
 }
@@ -381,11 +393,12 @@ fn hung(p: V3, bones: &[(u16, V3)]) -> Hang {
 
 impl Groom {
     /// Cut off at a height, each strand a little off it: how long each is says so from then on.
-    fn trim(&mut self, z: f32, rough: f32) {
+    /// `layered`: how far over it the highest of its locks end.
+    fn trim(&mut self, z: f32, rough: f32, layered: f32) {
         let all = self.strands(&self.posed(None, self.points()), 1);
         let n = all.n;
         let ends: Vec<f32> = all.at.par_chunks(n).enumerate().map(|(i, p)| {
-            let z = z + rough * chance(self.seed, i as u32, 50);
+            let z = z + rough * chance(self.seed, i as u32, 50) + layered * (0.6 * luck(self.seed, self.roots[i].lock[1], 51).powf(1.3) + 0.4 * luck(self.seed, i as u32, 52).powi(2));
             (3..n).find(|k| p[*k][2] < z && p[k - 1][2] >= z).map_or(1., |k| (k as f32 - ((z - p[k][2]) / (p[k - 1][2] - p[k][2]).max(1e-6)).clamp(0., 1.)) / (n - 1) as f32)
         }).collect();
         self.roots.iter_mut().zip(ends).for_each(|(r, e)| r.long *= e);

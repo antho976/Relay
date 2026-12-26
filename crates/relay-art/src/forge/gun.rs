@@ -7,12 +7,14 @@ use relay_mesh::{Data, Domain, Mesh};
 use serde::Serialize;
 use std::sync::Arc;
 
-pub const KINDS: &[&str] = &["pistol", "revolver", "rifle", "shotgun", "smg", "sniper", "flintlock", "scifi", "western"];
+pub const KINDS: &[&str] = &["pistol", "revolver", "rifle", "shotgun", "smg", "sniper", "flintlock", "scifi", "western", "pump"];
 /// What else a kind is called.
-pub const CALLED: &[(&str, &str)] = &[("cowboy", "western"), ("sixshooter", "western"), ("six-shooter", "western"), ("single action", "western"), ("single-action", "western"), ("handgun", "pistol"), ("machine pistol", "smg"), ("musket pistol", "flintlock"), ("assault rifle", "rifle"), ("carbine", "rifle"), ("double barrel", "shotgun"), ("laser", "scifi"), ("blaster", "scifi")];
+pub const CALLED: &[(&str, &str)] = &[("cowboy", "western"), ("sixshooter", "western"), ("six-shooter", "western"), ("single action", "western"), ("single-action", "western"), ("handgun", "pistol"), ("machine pistol", "smg"), ("musket pistol", "flintlock"), ("assault rifle", "rifle"), ("carbine", "rifle"), ("double barrel", "shotgun"), ("double-barrel", "shotgun"), ("side by side", "shotgun"), ("pump shotgun", "pump"), ("pump-action", "pump"), ("pump action", "pump"), ("pump-action shotgun", "pump"), ("pump action shotgun", "pump"), ("shotgun pump", "pump"), ("riot gun", "pump"), ("laser", "scifi"), ("blaster", "scifi")];
 pub const LENGTHS: &[&str] = &["short", "usual", "long"];
 pub const BARRELS: &[&str] = &["plain", "heavy", "fluted", "ribbed", "octagon"];
 pub const STOCKS: &[&str] = &["none", "fixed", "skeleton", "wire", "classic"];
+/// How a shotgun is loaded.
+pub const ACTIONS: &[&str] = &["break", "pump"];
 pub const GRIPS: &[&str] = &["polymer", "rubber", "wood", "ivory"];
 pub const FINISHES: &[&str] = &["black", "blued", "steel", "tan", "olive", "white", "gold"];
 pub const FITS: &[&str] = &["scope", "reddot", "silencer", "foregrip", "torch", "sling", "longmag", "bipod"];
@@ -76,6 +78,7 @@ impl Gun {
             "flintlock" => super::gun_short::flintlock(self, &mut b),
             "rifle" => super::gun_long::rifle(self, &mut b),
             "shotgun" => super::gun_long::shotgun(self, &mut b),
+            "pump" => super::gun_pump::pump(self, &mut b),
             "smg" => super::gun_long::smg(self, &mut b),
             "sniper" => super::gun_long::sniper(self, &mut b),
             "scifi" => super::gun_long::scifi(self, &mut b),

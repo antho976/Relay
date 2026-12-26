@@ -77,6 +77,35 @@ fn apart(a: (&Piece, &Bvh), b: (&Piece, &Bvh), enough: f32) -> f32 {
     least
 }
 
+/// The parts of a mesh by their numbers, to ask which of them touch: by their skins, not by the boxes round them. A handle in front of the
+/// plates it should hang in is within their box and touches nothing.
+pub struct Parts { all: Vec<Piece>, trees: Vec<Option<Bvh>> }
+
+impl Parts {
+    pub fn new(m: &relay_mesh::Mesh, part: &[u32], n: usize) -> Parts {
+        let mut all: Vec<Piece> = (0..n).map(|_| Piece { name: None, tris: Vec::new(), lo: [f32::MAX; 3], hi: [f32::MIN; 3] }).collect();
+        for f in 0..m.faces() {
+            let v = m.face_verts(f);
+            let o = &mut all[part[f] as usize];
+            for k in 1..v.len() - 1 {
+                let tri = [v[0], v[k], v[k + 1]].map(|v| m.positions[v as usize]);
+                for q in &tri { (o.lo, o.hi) = (std::array::from_fn(|x| o.lo[x].min(q[x])), std::array::from_fn(|x| o.hi[x].max(q[x]))) }
+                o.tris.push(tri);
+            }
+        }
+        Parts { trees: all.iter().map(|_| None).collect(), all }
+    }
+
+    /// How far two of them are apart; no more is found out than that it is less than `enough`.
+    pub fn gap(&mut self, a: usize, b: usize, enough: f32) -> f32 {
+        let clear = self.all[a].clear(&self.all[b]);
+        if clear > enough && enough > 0. || self.all[a].tris.is_empty() || self.all[b].tris.is_empty() { return clear }
+        for k in [a, b] { if self.trees[k].is_none() { self.trees[k] = Some(Bvh::new(self.all[k].tris.clone())) } }
+        let (Some(x), Some(y)) = (&self.trees[a], &self.trees[b]) else { return clear };
+        apart((&self.all[a], x), (&self.all[b], y), enough)
+    }
+}
+
 /// Parts put on a body that touch neither it nor anything that does: a saddle over a back, a box beside a person.
 pub fn floating(f: &Figure) -> Vec<Finding> {
     let Some(part) = f.mesh.u32s("part") else { return Vec::new() };

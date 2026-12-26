@@ -193,7 +193,7 @@ fn panels(g: &Gun) -> Option<Panel> {
     // How far along it from a hand's place, how low and how high.
     let one = |c: [f64; 3], long: f64, z: [f64; 2]| Field::Room([-0.1, c[1] - long, c[2] + z[0]], [0.1, c[1] + long, c[2] + z[1]]) * -1. + (side.clone() + Field::Num(-1.)) * 0.1;
     let fore = at("grip_off").filter(|_| matches!(g.kind.as_str(), "shotgun" | "sniper" | "rifle")).map(|c| one(c, 0.046, if g.kind == "shotgun" { [0.005, 0.0185] } else { [0.006, 0.026] }));
-    let wrist = at("grip_main").filter(|_| g.kind == "shotgun" && g.stock == "classic").map(|c| one(c, 0.026, [-0.010, 0.012]));
+    let wrist = at("grip_main").filter(|_| matches!(g.kind.as_str(), "shotgun" | "pump") && g.stock == "classic").map(|c| if g.kind == "pump" { one(c, 0.021, [-0.017, 0.010]) } else { one(c, 0.026, [-0.010, 0.012]) });
     match (fore, wrist) { (Some(a), Some(b)) => Some(a.max(b)), (a, b) => a.or(b) }.map(|v| Panel::new(&v, 0., 0.0005))
 }
 
@@ -206,7 +206,7 @@ pub fn paint(g: &Gun, has: &[&str]) -> Vec<(String, Mat)> {
     // What the finish is: on the alloy of a frame, on the steel of what moves and is worked, on what is moulded. A steel that
     // is bare has no skin.
     let (alloy, skin, poly) = match g.finish.as_str() {
-        "blued" => ("#33363b", Some(("#20242f", 0.25)), "#1f1f1e"),
+        "blued" => ("#33363b", Some(("#25282f", 0.27)), "#1f1f1e"),
         "steel" => ("#8b8d8e", None, "#232425"),
         "tan" => ("#8d7a5b", Some(("#4c4a48", 0.42)), "#7b6a4e"),
         "olive" => ("#50563c", Some(("#48494a", 0.42)), "#3f4531"),
@@ -232,6 +232,8 @@ pub fn paint(g: &Gun, has: &[&str]) -> Vec<(String, Mat)> {
     };
     let wood = |on: Option<Panel>| {
         let mut v = ready("wood", Look { kind: Some("walnut".into()), rough: Some(0.48), scale: 0.62, wear: 0.6 * w, ..look(6) });
+        // Oiled, sanded and handled for years: its pores are felt, no furrow is.
+        v.iter_mut().for_each(|l| if let Some(h) = l.height.take() { l.height = Some(h * 0.3) });
         if let Some(on) = on {
             let cut = diamonds(0.0021);
             v.push(Layer { color: Some(Paint::One(h("#2c190d"))), rough: Some(Field::Num(0.62)), mask: Some((on.on.clone() * cut.clone().step(0.45, 0.02)).max(on.frame.clone()) * 0.8), ..Layer::default() });

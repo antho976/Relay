@@ -1,5 +1,6 @@
 //! `forge.*` in a recipe (`crate::forge`): swords, what they hang in, and the fittings that hold things together.
 
+use crate::forge::works::{self, Works};
 use crate::forge::blade::{self, Scabbard, Sword};
 use crate::forge::carry::{self, Carry};
 use crate::forge::fasten::{self, Fasten};
@@ -195,6 +196,40 @@ pub fn forges(builder: &mut GlobalsBuilder) {
         Ok(kit(Thing::Chimney(Chimney { thick: within(&b, "thick", (r * 0.03).clamp(0.0012, 0.004), 0.0006, r * 0.12)?, r, high, kind, prongs, cap: b.bool("cap", true)? })))
     }
 
+    /// An oil lamp's burner, a kit of Brass, Wick and Flame: it stands on the tank at z=0 with its collar, a cup with air holes, the slot the wick comes up in, and the rod that turns that coming out to -Y through its gland, `knob` metres from the middle to a small knurled knob. `r`: the cup's radius; `flame` metres high, 0 when it is out. A forge.chimney of the same r stands on it at z = r * .9.
+    fn burner<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>) -> anyhow::Result<KitValue> {
+        let b = bind("burner", &["r", "flame", "knob"], 0, &args.items, &kwargs)?;
+        let r = within(&b, "r", 0.03, 0.005, 0.3)?;
+        Ok(kit(Thing::Works(Works::Burner { r, flame: within(&b, "flame", r * 1.1, 0., r * 6.)?, knob: within(&b, "knob", r * 2., r * 1.15, r * 12.)? })))
+    }
+
+    /// The guard of bars round a lamp's glass, a kit of Brass: a hoop of radius `foot` that sits on the tank with its middle at z=0, one of radius `top` at z=`high`, `bars` bent out to `r` between them, their ends beaten flat and riveted on, and `rings` round them, soldered where they cross.
+    fn cage<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>) -> anyhow::Result<KitValue> {
+        let b = bind("cage", &["r", "high", "bars", "rings", "foot", "top", "wire"], 0, &args.items, &kwargs)?;
+        let r = within(&b, "r", 0.075, 0.01, 2.)?;
+        let high = within(&b, "high", r * 2.3, r * 0.5, r * 10.)?;
+        let wire = within(&b, "wire", (r * 0.030).clamp(0.0009, 0.006), 0.0004, r * 0.12)?;
+        let (bars, rings) = (b.uint("bars", 4, 0)?, b.uint("rings", 1, 0)?);
+        if !(2..=24).contains(&bars) || rings > 6 { anyhow::bail!("cage() has 2 to 24 bars and at most 6 rings, not {bars} and {rings}") }
+        let most = r - wire * 2.;
+        Ok(kit(Thing::Works(Works::Cage { r, high, bars, rings, foot: within(&b, "foot", r * 0.84, r * 0.2, most)?, top: within(&b, "top", r * 0.66, r * 0.2, most)?, wire })))
+    }
+
+    /// The basket of a typewriter, a kit of Steel, Bright and Felt: a half round casting with a slot for each of `many` type bars, these fanned out toward -Y with two letters on a block at each one's end, on a felt rest, and the links that pull them. The origin is the middle of the half round; `r` metres from there to the type.
+    fn typebars<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>) -> anyhow::Result<KitValue> {
+        let b = bind("typebars", &["r", "many"], 0, &args.items, &kwargs)?;
+        let many = b.uint("many", 42, 0)?;
+        if !(8..=60).contains(&many) { anyhow::bail!("{} is 8 to 60 bars, not {many}", b.what("many")) }
+        Ok(kit(Thing::Works(Works::Typebars { r: within(&b, "r", 0.085, 0.02, 1.)?, many })))
+    }
+
+    /// A turned column, a kit of Wood: it stands on a square block at z=0 and carries another whose top is at z=`high`, so what is under and over it bears on it: "round", "vase", "twist" or "fluted". `r`: the shaft's radius; the blocks are 1.42 r to each side of its middle.
+    fn column<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>) -> anyhow::Result<KitValue> {
+        let b = bind("column", &["kind", "high", "r"], 0, &args.items, &kwargs)?;
+        let high = within(&b, "high", 0.16, 0.02, 12.)?;
+        Ok(kit(Thing::Works(Works::Column { kind: one_of(&b, "kind", "round", works::COLUMNS)?, r: within(&b, "r", high * 0.07, high * 0.02, high * 0.2)?, high })))
+    }
+
     /// A hinge that turns on a pin, a kit of Iron and Brass (the pin): "strap" (a long tapered leaf with a spade end), "butt" (two plain leaves) or "leaf" (two pointed). The pin runs along X through z = 0; it lies on a wall that looks to -Y, the long leaf up, turned out by `open` degrees.
     fn hinge<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>) -> anyhow::Result<KitValue> {
         let b = bind("hinge", &["kind", "long", "wide", "thick", "open", "knuckles", "head"], 0, &args.items, &kwargs)?;
@@ -215,10 +250,15 @@ pub fn forges(builder: &mut GlobalsBuilder) {
         Ok(kit(Thing::Fitting(Fitting::Hasp { long, wide, thick: within(&b, "thick", (wide * 0.07).clamp(0.001, 0.008), 0.0004, 0.05)?, open, lock, head: one_of(&b, "head", "dome", fit::HEADS)? })))
     }
 
-    /// A handle whose ends turn on pins in two eyes that are riveted on, a kit of Iron and Brass: "drop" (hangs), "ring", "bail" (a bow that stands up, over a lantern or a pail) or "bar" (fixed). `wide` is from eye to eye, `bar` the bar's radius; it lies on a wall that looks to -Y, lifted by `open` degrees.
+    /// A handle whose ends turn on pins in two eyes that are riveted on, a kit of Iron and Brass: "drop" (hangs), "ring", "bail" (a bow that stands up, over a lantern or a pail), "bar" (fixed) or "leather" (padded and sewn, on two screwed brackets, for a case or a radio: a kit of Steel, Leather and Thread, `wide` from bracket to bracket and `bar` half as broad as the leather is; .move(rot=(-90, 0, 0)) puts it on a top). `wide` is from eye to eye, `bar` the bar's radius; it lies on a wall that looks to -Y, lifted by `open` degrees.
     fn handle<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>) -> anyhow::Result<KitValue> {
         let b = bind("handle", &["kind", "wide", "bar", "open", "head"], 0, &args.items, &kwargs)?;
         let kind = one_of(&b, "kind", "drop", fit::HANDLES)?;
+        if kind == "leather" {
+            let wide = within(&b, "wide", 0.15, 0.06, 0.6)?;
+            let broad = within(&b, "bar", (wide * 0.09).clamp(0.009, 0.018), 0.005, 0.03)?.min(wide * 0.16) * 2.;
+            return Ok(kit(Thing::Works(Works::Grip { wide, broad, high: broad * 0.75 + wide * 0.17 })));
+        }
         let wide = within(&b, "wide", if kind == "ring" { 0.08 } else { 0.13 }, 0.015, 2.)?;
         Ok(kit(Thing::Fitting(Fitting::Handle { wide, bar: within(&b, "bar", (wide * 0.04).clamp(0.0012, 0.012), 0.0006, 0.05)?.min(wide * 0.12), open: within(&b, "open", 0., 0., 180.)?, head: one_of(&b, "head", "dome", fit::HEADS)?, kind })))
     }
@@ -237,6 +277,18 @@ pub fn forges(builder: &mut GlobalsBuilder) {
         let (name, font) = written(&b)?;
         let scale = scale(&b, Some([0., 100., 10.]), heap)?.ok_or_else(|| anyhow::anyhow!("{} cannot be None: a dial has one", b.what("scale")))?;
         Ok(kit(Thing::Gauge(Gauge::Dial { r, deep: within(&b, "deep", r * 0.3, r * 0.08, r * 3.)?, scale, name, font })))
+    }
+
+    /// A clock's face behind domed glass, a kit of Brass (its bezel), Face, Ink, Needle (the hands) and Glass: a ring of hours, `numbers="roman"` or "plain", a stroke for each minute, two hands at `time=(10, 9)`, the maker's `name`. Looks to -Y from a board at y=0; it needs no hole behind it.
+    fn clock<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>, heap: Heap<'v>) -> anyhow::Result<KitValue> {
+        let b = bind("clock", &["r", "time", "numbers", "name", "deep", "font"], 0, &args.items, &kwargs)?;
+        let r = within(&b, "r", 0.08, 0.008, 5.)?;
+        let time = match b.get("time") { None => [10., 9.], Some(v) => vecn::<2>(v, heap, &b.what("time"))? };
+        if !(0. ..=24.).contains(&time[0]) || !(0. ..60.).contains(&time[1]) { anyhow::bail!("{} is (hours, minutes), like (10, 9), not {time:?}", b.what("time")) }
+        let font = one_of(&b, "font", "serif", &crate::model::text::FONTS)?;
+        let name = b.string("name", "")?;
+        if !name.trim().is_empty() { crate::model::text::text(&name, 0.01, &font, 1., 0.5, 0.11).map_err(|e| anyhow::anyhow!("{}: {e}", b.what("name")))?; }
+        Ok(kit(Thing::Gauge(Gauge::Clock { r, deep: within(&b, "deep", r * 0.2, r * 0.08, r * 2.)?, hour: time[0] + time[1] / 60., roman: one_of(&b, "numbers", "roman", &["roman", "plain"])? == "roman", name, font })))
     }
 
     /// A knob to turn, a kit of Knob and White: "fluted", "knurled", "pointer" or "wing", with a white line, and on the panel round it its `scale=(from, to, every)` and its `name`, clear of the knob. Looks to -Y from a panel at y=0.
@@ -274,7 +326,7 @@ pub fn forges(builder: &mut GlobalsBuilder) {
         Ok(kit(Thing::Gauge(Gauge::Plate { wide, tall, size, lines, head: one_of(&b, "head", "dome", fit::HEADS)?, font })))
     }
 
-    /// A strap along a line of points, a kit of Strap, Brass and Thread: over a radio, on a rifle, round a bundle. `ends`: "loops" (folded round a ring whose middle is where the line ends, and sewn), "rivets" (riveted down) or "plain". `buckle`: how far along it one is, 0 to 1. Its flat side looks away from what its line goes round, or `out`.
+    /// A strap along a line of points, a kit of Strap, Brass and Thread: over a radio, on a rifle, round a bundle. `ends`: "loops" (folded round a ring whose middle is where the line ends, and sewn), "rivets" (riveted down) or "plain". With `on=` (what it is tied to) each end gets a staple there and is folded round it, so `ends` stays "loops". `buckle`: how far along it one is, 0 to 1. Its flat side looks away from what its line goes round, or `out`.
     fn strap<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<KitValue> {
         let heap = eval.heap();
         let b = bind("strap", &["pts", "on", "wide", "thick", "ends", "ring", "buckle", "out", "sewn", "sag", "of"], 1, &args.items, &kwargs)?;

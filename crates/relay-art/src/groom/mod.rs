@@ -190,7 +190,8 @@ impl GroomRecipe {
         if s.cut < 50. {
             // Long enough to get there from the crown, and round.
             s.long = 22. - s.cut;
-            s.layers = s.layers.min(0.12);
+            // A bob is cut at one line. What is only told where it ends is hair like any other: its locks end at many heights.
+            if style::of(&self.kind).is_none_or(|k| k.cut < 50.) { s.layers = s.layers.min(0.12) }
         }
         s
     }
@@ -246,7 +247,7 @@ impl Look {
         let mut c = own.own.unwrap_or(self.color);
         if self.banded > 0. {
             // Pale where it leaves the skin, dark in its outer third: of its own colour, whichever that is.
-            let k = mix(1., mix(1.28, 1., ease((u - 0.10) / 0.40)) * mix(1., 0.52, ease((u - 0.58) / 0.30)), self.banded);
+            let k = mix(1., mix(1.28, 1., ease((u - 0.10) / 0.40)) * mix(1., 0.62, ease((u - 0.58) / 0.30)), self.banded);
             c = blend(c.map(|x| x * k), [1.1 * lum(c) * k, lum(c) * k, 0.88 * lum(c) * k], 0.35 * self.banded * (1. - ease(u / 0.4)));
         }
         if let Some(r) = self.root { c = blend(r, c, ease((u - 0.04) / 0.42)) }

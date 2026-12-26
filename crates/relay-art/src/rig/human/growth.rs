@@ -151,7 +151,7 @@ pub fn off_brow(q: V3, masc: f32) -> (f32, f32) {
 pub fn hairline(q: V3) -> f32 {
     // Round the head from the forehead: high in front, in at the temples, down before the ear, over it, and to the nape.
     let round = q[0].abs().atan2(1. - q[1]);
-    const LINE: [(f32, f32); 10] = [(0., 6.9), (0.35, 7.0), (0.62, 5.8), (0.85, 3.8), (1.12, 2.6), (1.30, 0.2), (1.55, 1.8), (1.95, -0.6), (2.4, -4.4), (3.2, -5.6)];
+    const LINE: [(f32, f32); 10] = [(0., 6.9), (0.35, 7.0), (0.62, 5.8), (0.85, 3.8), (1.12, 2.4), (1.30, -1.2), (1.55, 1.8), (1.95, -0.6), (2.4, -4.4), (3.2, -5.6)];
     let k = LINE.windows(2).find(|w| round < w[1].0).unwrap_or(&LINE[8..]);
     let t = ((round - k[0].0) / (k[1].0 - k[0].0)).clamp(0., 1.);
     q[2] - (k[0].1 + (k[1].1 - k[0].1) * ease(t))
@@ -159,7 +159,7 @@ pub fn hairline(q: V3) -> f32 {
 
 /// How thick the scalp's hair grows, `ear` being how much of the place is the ear's.
 pub fn scalp(q: V3, ear: f32) -> f32 {
-    ease(hairline(q) / 1.1 + 0.35) * (1. - ease(ear / 0.25))
+    ease(hairline(q) / 2.4 + 0.30) * (1. - ease(ear / 0.25))
 }
 
 /// How thick a beard grows. `lip` is 1 where the red of the lips ends and more beyond.

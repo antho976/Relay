@@ -143,7 +143,7 @@ impl<'a> Combing<'a> {
     pub fn group(&self, l: V3) -> u32 {
         match self.s.comb {
             // Hairs of one side grow in among those of the other: a parting is no drawn line.
-            Comb::Part if l[1] < 3.8 => 1 + (l[0] > parted(&self.s, l) + 0.16 * drift(mul(l, 4.), 77)[0]) as u32,
+            Comb::Part if l[1] < 3.8 => 1 + (l[0] > parted(&self.s, l) + 0.16 * drift(mul(l, 4.), 77)[0] + 0.24 * drift(mul(l, 11.), 78)[0]) as u32,
             Comb::Knot(Knot::Tails | Knot::Braids) => 1 + (l[0] > parted(&self.s, l) + 0.1 * drift(mul(l, 4.), 77)[0]) as u32,
             Comb::Rows => (1000 + (round(l) / ROW).round() as i32) as u32,
             Comb::Brow | Comb::Lash | Comb::Down => 1 + (l[0] > 0.) as u32 * (self.head.face().is_some() && self.r.on.is_none() && !matches!(self.s.comb, Comb::Down)) as u32,
@@ -173,7 +173,7 @@ impl<'a> Combing<'a> {
                 let ahead = ease((2.5 - l[1]) / 5.) * ease((l[2] - 5.) / 3.);
                 let swirl = [-d[1] * 0.25, d[0] * 0.25, 0.];
                 let up = s.stand * ease((-3.5 - l[1]) / 4.) * ahead;
-                to(add(mul(add(unit(d), mul(swirl, 0.1)), 1.), [0.35 * ahead, -0.2 * ahead + 1.4 * up, -0.35 * (1. - ahead) + 0.6 * up]))
+                to(add(mul(add(unit(d), mul(swirl, 0.1)), 1.), [0.60 * ahead, -0.2 * ahead + 1.2 * up, -0.35 * (1. - ahead) + 0.7 * up]))
             }
             Comb::Back => {
                 let low = ease((4. - l[2]) / 6.);
@@ -211,6 +211,8 @@ impl<'a> Combing<'a> {
                 }
                 let w = if own != [0.; 3] { own } else if self.r.on.is_some() { [l[0] * 0.02, 0.25, -1.] } else { [l[0] * 0.03, -0.35, -1.] };
                 let w = add(w, mul(drift(mul(root.at, 0.3 / self.cm), self.r.seed + 3), 0.35));
+                // Under the jaw it is gathered forward to the chin, and hangs down the throat in no fringe.
+                let w = lerp(w, [-0.04 * l[0], -0.9, -0.55], if own == [0.; 3] && self.r.on.is_none() { self.throat(r) } else { 0. });
                 // A beard's hairs go every way a little, forward under the jaw.
                 to(if self.r.kind == "beard" { add(w, add(mul(drift(mul(root.at, 1.1 / self.cm), self.r.seed + 13), 0.45), [0.22 * chance(self.r.seed, i, 26), -0.25, 0.])) } else { w })
             }
@@ -221,7 +223,7 @@ impl<'a> Combing<'a> {
                 let mid = self.brow(l).unwrap_or(0.).clamp(-1., 1.);
                 let first = 1. - ease(t / 0.30);
                 // Those under it rise the more the nearer the nose; none stands over its upper edge there, which would lift the brow's inner end.
-                to([out * (0.70 + 0.30 * ease(t / 0.3)), 0., 0.16 * first + 0.16 * (1. - t) - 0.27 * t - (0.62 + 0.20 * first) * mid + 0.20 * chance(self.r.seed, i, 5)])
+                to([out * (0.70 + 0.30 * ease(t / 0.3)), 0., 0.16 * first + 0.16 * (1. - t) - 0.27 * t - (0.34 + 0.14 * first) * mid + 0.34 * chance(self.r.seed, i, 5)])
             }
             Comb::Lash => to([0., -1., 0.]),
         }
@@ -245,6 +247,9 @@ impl<'a> Combing<'a> {
         Some((l[2] - mix(w[0][2], w[1][2], t)) / 0.45)
     }
 
+    /// How far under the jaw a place of a beard is.
+    fn throat(&self, l: V3) -> f32 { ease((-10.8 - l[2]) / 1.6) * ease((l[1] + 7.5) / 3.) }
+
     /// How long a hair is that grows here, metres.
     fn long(&self, l: V3, seed: &Seed) -> f32 {
         let s = &self.s;
@@ -253,16 +258,21 @@ impl<'a> Combing<'a> {
             long *= mix(s.fade, 1., ease((l[2] - 3.2) / 6.5));
             if s.comb == Comb::Up { long *= 0.55 + 0.45 * ease((l[2] - 4.) / 6.) }
             // The down along its edge.
-            long *= 0.35 + 0.65 * ease(self.head.above(seed.at) / 1.3 + 0.25);
+            let above = self.head.above(seed.at);
+            long *= if s.long > 12. { 0.35 + 0.65 * ease(above / 1.3 + 0.25) } else if s.fade < 0.7 {
+                // What is cut short is cut shorter toward its edge: on the brow it ends in no shelf, and beside the ears and at the nape
+                // it runs out in the skin.
+                mix(0.24, 1., ease(above / 3.8)) * mix(0.62, 1., ease((l[2] + 3.) / 6.))
+            } else { mix(0.32, 1., ease(above / 2.4)) };
         } else if self.r.kind == "beard" {
             // Fuller at the chin, short up the cheeks.
             long *= 0.4 + 0.6 * ease((-2.5 - l[2]) / 5.) * (0.7 + 0.3 * ease((4.5 - l[0].abs()) / 3.));
             // Shorter to its edge, or that is one of a thing that was put on.
-            long *= 0.10 + 0.90 * ease(seed.much * 1.45 - 0.05);
+            long *= (0.10 + 0.90 * ease(seed.much * 1.45 - 0.05)) * (1. - 0.72 * self.throat(l).max(0.75 * ease((-seed.up[2] - 0.25) / 0.45)));
             // Under the lip it is a short tuft.
             long = mix(long, long.min(1.5), ease((-l[2] - 6.6) / 0.6) * ease((10.4 + l[2]) / 0.8) * ease((2.2 - l[0].abs()) / 0.9));
             // Over the mouth no longer than leaves it to be seen.
-            if let Some(up) = self.head.over_lip(seed.at) { long = long.min((0.75 + 1.35 * up.max(0.)) * mix(1., 2.2, ease((l[0].abs() - 1.2) / 1.6))) }
+            if let Some(up) = self.head.over_lip(seed.at) { long = long.min((0.90 + 1.45 * up.max(0.)) * mix(1., 2.2, ease((l[0].abs() - 1.2) / 1.6))) }
         } else if s.comb == Comb::Brow {
             long *= 0.48 + 0.42 * ease((l[0].abs() - 1.2) / 1.8) - 0.35 * ease((l[0].abs() - 4.2) / 1.5);
         }
@@ -286,6 +296,8 @@ impl<'a> Combing<'a> {
         let first = if wisp { hangs(seed.up) } else { self.combed(r, seed.up, seed, group, i) };
         // Cut short at the sides it lies there, or it is thatch.
         let low = if s.is_scalp() && s.fade < 0.8 && s.lift < 0.65 { mix(0.45, 1., ease((r[2] - 3.) / 5.5)) } else { 1. };
+        // At the brow what is long goes back along the head at once: lifted, a lock comes down across the face.
+        let low = if s.comb == Comb::Part && s.long > 12. { low * (1. - 0.6 * ease((-5.5 - r[1]) / 2.5)) } else { low };
         let lift = (s.lift * low + 0.12 * chance(self.r.seed, i, 8)).clamp(0.02, 1.);
         let mut d = unit(add(mul(first, 1. - lift), mul(seed.up, lift)));
         if s.comb == Comb::Up || lift > 0.9 { d = unit(add(seed.up, add(mul(first, 0.15), mul(drift(mul(seed.at, 0.5 / cm), self.r.seed + 9), 0.25)))) }
@@ -369,7 +381,7 @@ impl<'a> Combing<'a> {
             if s.comb == Comb::Part {
                 // From a parting it rises little by little: at once it would stand along it as a crest.
                 let off = (l[0] - parted(s, l)).hypot((l[1] - 3.8).max(0.));
-                gap *= mix(1., mix(0.45, 1., ease(off / 4.5)), ease((l[2] - 6.) / 3.));
+                gap *= mix(1., mix(0.60, 1., ease(off / 4.5)), ease((l[2] - 6.) / 3.));
             }
             if s.comb == Comb::Up || lift > 0.9 { gap = 0.05 * cm }
             // Lower on the body it only lies on it.
@@ -511,7 +523,7 @@ impl<'a> Combing<'a> {
         let t = seed.on[0];
         let out = unit([l[0].signum() * (0.15 + 0.75 * t), -1., 0.]);
         let masc = self.head.brows;
-        let long = long * (0.90 - 0.30 * masc) * if low { 0.34 } else { 0.55 + 0.45 * ease(t * 1.3) } * (0.85 + 0.3 * luck(self.r.seed, i, 3));
+        let long = long * (0.90 - 0.30 * masc) * if low { 0.40 } else { 0.55 + 0.45 * ease(t * 1.3) } * (0.85 + 0.3 * luck(self.r.seed, i, 3));
         let dip = if low { -0.55 } else { 0.05 };
         let curl = if low { -0.15 } else { 0.56 - 0.20 * masc };
         let at = (0..n).map(|k| {

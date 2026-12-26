@@ -111,7 +111,8 @@ impl Bench {
     pub fn pins(&mut self, bone: &'static str, half: f64, at: &[Q]) {
         for [x, z, r] in at {
             let p = self.turned(&[[0., -half - 0.45], [r * 0.72, -half - 0.45], [*r, -half + 0.1], [*r, half - 0.1], [r * 0.72, half + 0.45], [0., half + 0.45]], [*x, 0., *z], To::Left);
-            self.rubbed(bone, "Bright", 0.2, p);
+            // Of the gun's own steel, as blue as what it is in: a bright one is a white dot from afar.
+            self.rubbed(bone, "Steel", 0.1, p);
         }
     }
 
@@ -137,7 +138,7 @@ impl Bench {
             l
         };
         for (outer, holes) in &letters {
-            let s = self.mill(&put(outer), &holes.iter().map(put).collect::<Vec<_>>(), if y > 0. { [y - 0.3, y + 0.04] } else { [y - 0.04, y + 0.3] }, 0.);
+            let s = self.mill(&put(outer), &holes.iter().map(put).collect::<Vec<_>>(), if y > 0. { [y - 0.3, y + 0.08] } else { [y - 0.08, y + 0.3] }, 0.);
             self.add(bone, mat, s);
         }
     }
@@ -213,7 +214,7 @@ impl Bench {
         self.rubbed(bone, strap, 0.6, metal);
         let body = self.loft(&rings.iter().map(|r| r.out(0.35)).collect::<Vec<_>>(), [0., 2.8]);
         let l = self.trace(&below);
-        for s in [1., -1.] { let tool = self.drafted(&l, [(half - 0.2) * s, 32. * s], 0.16); self.rubbed(bone, wood, used, keep(body.clone(), tool)) }
+        for s in [1., -1.] { let tool = self.drafted(&l, [(half - 0.2) * s, 32. * s], 0.03); self.rubbed(bone, wood, used, keep(body.clone(), tool)) }
     }
 
     /// Scales let onto the sides of a grip: what is inside `outline` of the grip stood out by `out`.

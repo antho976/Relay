@@ -98,8 +98,8 @@ pub fn clear(f: &Figure, c: &mut Clip) {
     let at = |n: &str| f.joints.iter().position(|j| moved::plain(&j.name) == n);
     let Some(chest) = at("spine_03") else { return };
     let n = c.frames.len();
-    // What hangs is not where it was at rest: a leg set forward or a hip let down brings it out by some centimetres.
-    let room = if f.sways.is_empty() { 0.02 } else { 0.09 };
+    // What hangs is not where it was at rest: a leg set forward or a hip let down brings it out by some centimetres, under the hips' joints.
+    let legs: Vec<usize> = if f.sways.is_empty() { Vec::new() } else { ["thigh_l", "thigh_r"].iter().filter_map(|n| at(n)).collect() };
     for (side, s) in [("l", 1f32), ("r", -1.)] {
         let bones = ["upperarm", "lowerarm", "hand", "middle_01", "middle_03"].map(|b| at(&format!("{b}_{side}")));
         let [Some(arm), Some(elbow), Some(hand), ..] = bones else { continue };
@@ -109,6 +109,7 @@ pub fn clear(f: &Figure, c: &mut Clip) {
         let want: Vec<f32> = c.frames.iter().map(|p| {
             let g = globals(&f.joints, p);
             let tips: Vec<V3> = tips.iter().map(|t| { let (a, b) = (g[t[0]].t, g[t[1]].t); add(b, sub(b, a)) }).collect();
+            let hips = legs.iter().map(|j| g[*j].t[2]).fold(f32::MIN, f32::max);
             let ahead = turn(qmul(g[chest].r, inv(rest[chest].r)), [0., 1., 0.]);
             let o = g[arm].t;
             let clear = |deg: f32| {
@@ -120,7 +121,7 @@ pub fn clear(f: &Figure, c: &mut Clip) {
                     let first = last == o;
                     last = p;
                     !girth.holds(&rest, &g, p, *r) && (first || !girth.holds(&rest, &g, mid, *r))
-                }) && tips.iter().all(|t| !girth.holds(&rest, &g, add(o, turn(q, sub(*t, o))), room * girth.size))
+                }) && tips.iter().all(|t| { let p = add(o, turn(q, sub(*t, o))); !girth.holds(&rest, &g, p, if t[2] < hips { 0.09 } else { 0.02 } * girth.size) })
             };
             (0..=35).map(|i| i as f32 * 2.).find(|d| clear(*d)).unwrap_or(0.)
         }).collect();

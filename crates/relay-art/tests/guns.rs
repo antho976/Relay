@@ -41,7 +41,7 @@ fn every_kind_is_whole_light_and_the_same_each_time() {
         // Muzzle to -Y, the hand's place at the origin, as long as such a thing is.
         let (lo, hi) = m.bounds().unwrap();
         let long = hi[1] - lo[1];
-        let of = match *k { "pistol" | "revolver" | "western" => 0.15..0.32, "flintlock" => 0.25..0.5, "sniper" => 0.9..1.3, _ => 0.45..1.25 };
+        let of = match *k { "pistol" | "revolver" | "western" => 0.15..0.32, "flintlock" => 0.25..0.5, "pump" => 0.9..1.15, "sniper" => 0.9..1.3, _ => 0.45..1.25 };
         assert!(of.contains(&long) && lo[1] < -0.09 && lo[2] < 0. && hi[2] > 0.03 && hi[0] - lo[0] < 0.4, "{k}: {lo:?} to {hi:?}");
     }
 }
@@ -59,7 +59,7 @@ fn a_word_makes_another_gun() {
 fn all_that_can_be_said_is_shut() {
     for s in STOCKS { for k in ["rifle", "scifi"] { let m = shape(&format!("'{k}', stock='{s}'")); assert_eq!(open(&m), 0, "{k} {s}") } }
     for b in BARRELS { let m = shape(&format!("'rifle', barrel='{b}', grip='rubber'")); assert_eq!(open(&m), 0, "{b}"); assert!(m.faces() < 25_000, "{b}: {}", m.faces()) }
-    for g in GRIPS { for k in ["pistol", "shotgun"] { let m = shape(&format!("'{k}', grip='{g}'")); assert_eq!(open(&m), 0, "{k} {g}") } }
+    for g in GRIPS { for k in ["pistol", "shotgun", "pump"] { let m = shape(&format!("'{k}', grip='{g}'")); assert_eq!(open(&m), 0, "{k} {g}") } }
 }
 
 #[test]
@@ -94,7 +94,7 @@ fn a_word_it_does_not_know_is_told() {
 fn its_parts_move_on_their_own_bones() {
     let want: &[(&str, &[&str])] = &[
         ("pistol", &["slide", "barrel", "trigger", "hammer", "magazine"]), ("revolver", &["crane", "cylinder", "shells", "trigger", "hammer"]), ("rifle", &["bolt", "trigger", "magazine"]), ("shotgun", &["barrel", "shells", "lever", "trigger"]),
-        ("smg", &["bolt", "trigger", "magazine"]), ("sniper", &["bolt", "trigger", "magazine"]), ("flintlock", &["hammer", "frizzen", "rod", "trigger"]), ("scifi", &["bolt", "vent", "trigger", "magazine"]), ("western", &["gate", "cylinder", "rod", "trigger", "hammer"]),
+        ("smg", &["bolt", "trigger", "magazine"]), ("sniper", &["bolt", "trigger", "magazine"]), ("flintlock", &["hammer", "frizzen", "rod", "trigger"]), ("scifi", &["bolt", "vent", "trigger", "magazine"]), ("pump", &["pump", "bolt", "shell", "round", "trigger"]), ("western", &["gate", "cylinder", "rod", "trigger", "hammer"]),
     ];
     for (k, parts) in want {
         let f = moves(&format!("'{k}'"));
@@ -108,6 +108,8 @@ fn its_parts_move_on_their_own_bones() {
         for n in *parts { assert!((0..3).any(|c| far(c, n) > 0.002), "{k}: {n} never moves") }
         assert!(far(0, "gun") < 1e-5 && far(1, "gun") < 1e-5 && far(2, "gun") > 0.05, "{k}: the gun itself");
         assert!(far(0, "trigger") > 0.002, "{k}: nobody pulls the trigger");
+        // And no clip has a fault that keeps it from being sent to an engine.
+        for c in &f.clips { let bad: Vec<String> = relay_art::rig::motion::measure(&f, c).findings.iter().filter(|x| x.severity == relay_art::check::Severity::Error).map(|x| x.message.clone()).collect(); assert!(bad.is_empty(), "{k} {}: {bad:?}", c.name) }
         // Where a clip ends it could begin again, save what turns on by a chamber.
         for c in &f.clips { let (a, b) = (globals(&f.joints, &c.frames[0]), globals(&f.joints, c.frames.last().unwrap())); for n in parts.iter().filter(|n| !matches!(**n, "cylinder" | "shells")) { assert!(len(sub(a[at(n)].t, b[at(n)].t)) < 1e-4, "{k} {}: {n} does not come home", c.name) } }
     }

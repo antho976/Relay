@@ -52,3 +52,72 @@ pub fn posed(f: &Figure, pose: &[super::Trs], amounts: &[f32]) -> Mesh {
     for t in gone { verts[t * 3 + 1] = verts[t * 3]; verts[t * 3 + 2] = verts[t * 3] }
     Mesh { corner_verts: std::sync::Arc::new(verts), ..m }
 }
+
+/// So far below a plate's outer side its inner one is laid where it came through that, and so far out it is looked for, metres.
+const UNDER: f32 = 0.0004;
+const THROUGH: f32 = 0.006;
+
+/// The inner side of a figure's plates, face by face: where each comes out through the outer side of its own piece, and how far. `every`: at so
+/// many places along a face's edge, 1 its middle alone.
+fn through(m: &Mesh, k: f32, every: impl Fn(&[V3; 3]) -> usize + Sync) -> Vec<(usize, f32)> {
+    let (Some(plate), Some(part)) = (m.u32s("plate"), m.u32s("part")) else { return Vec::new() };
+    let tris: Vec<(usize, [u32; 3])> = m.tris().enumerate().filter(|(t, _)| plate[*t] > 0).collect();
+    // What hangs together by its places: each lame is a piece, and lies over the next one as it may.
+    let mut ids = std::collections::HashMap::new();
+    let mut up: Vec<u32> = Vec::new();
+    fn root(up: &mut [u32], mut a: u32) -> u32 { while up[a as usize] != a { up[a as usize] = up[up[a as usize] as usize]; a = up[a as usize] } a }
+    let mut one = Vec::with_capacity(tris.len());
+    for (t, v) in &tris {
+        let [a, b, c] = v.map(|v| *ids.entry((part[*t], m.positions[v as usize].map(|x| (x + 0.).to_bits()))).or_insert_with(|| { up.push(up.len() as u32); up.len() as u32 - 1 }));
+        for x in [b, c] { let (a, x) = (root(&mut up, a), root(&mut up, x)); up[a.max(x) as usize] = a.min(x) }
+        one.push(a);
+    }
+    let piece: Vec<u32> = one.into_iter().map(|a| root(&mut up, a)).collect();
+    let place = |v: &[u32; 3]| v.map(|v| m.positions[v as usize]);
+    let mut outer: std::collections::BTreeMap<u32, Vec<[V3; 3]>> = Default::default();
+    tris.iter().zip(&piece).filter(|x| plate[x.0.0] != u32::MAX).for_each(|((_, v), p)| outer.entry(*p).or_default().push(place(v)));
+    let outer: std::collections::BTreeMap<u32, Bvh> = outer.into_iter().map(|(p, t)| (p, Bvh::new(t))).collect();
+    let way = |t: &[V3; 3]| unit(cross(sub(t[1], t[0]), sub(t[2], t[0])));
+    tris.par_iter().zip(&piece).filter(|x| plate[x.0.0] == u32::MAX).filter_map(|((t, v), p)| {
+        let (tree, q) = (outer.get(p)?, place(v));
+        let n = way(&q);
+        if len(n) < 0.5 { return None }
+        let e = every(&q);
+        let mut most = 0f32;
+        for i in 0..e { for j in 0..e - i {
+            let (a, b) = ((i as f32 + 1. / 3.) / e as f32, (j as f32 + 1. / 3.) / e as f32);
+            let c = add(mul(q[0], 1. - a - b), add(mul(q[1], a), mul(q[2], b)));
+            if let Some(h) = tree.ray(c, n, THROUGH * k).filter(|h| dot(way(&tree.triangles()[h.tri as usize]), n) < -0.5) { most = most.max(h.t) }
+        } }
+        (most > 0.).then_some((*t, most))
+    }).collect()
+}
+
+/// Lays the inner side of plates back under their outer one where thinning drew the two through each other: a plate is two millimetres thick, and
+/// a triangle less moves either side by as much. The outer side stays, and so does every point the two share. `whole`: as it was before,
+/// where a bead that rolls back over its own plate looks at that too; `was`: which of its points each is.
+pub fn under(m: &mut Mesh, whole: &Mesh, was: &[u32], k: f32) {
+    let Some(plate) = m.u32s("plate").filter(|p| p.contains(&u32::MAX)).map(<[u32]>::to_vec) else { return };
+    let tris: Vec<[u32; 3]> = m.tris().collect();
+    let old: Vec<[u32; 3]> = whole.tris().collect();
+    let curled: std::collections::HashSet<u32> = through(whole, k, |_| 1).into_iter().flat_map(|(t, _)| old[t]).collect();
+    let key = |p: V3| p.map(|x| (x + 0.).to_bits());
+    let fixed: std::collections::HashSet<[u32; 3]> = tris.iter().zip(&plate).filter(|(_, p)| **p != u32::MAX).flat_map(|(v, _)| v.map(|v| key(m.positions[v as usize]))).collect();
+    let still: Vec<bool> = (0..m.vertices()).map(|v| curled.contains(&was[v]) || fixed.contains(&key(m.positions[v]))).collect();
+    for _ in 0..8 {
+        let out = through(m, k, |q| ((0..3).map(|i| len(sub(q[i], q[(i + 1) % 3]))).fold(0., f32::max) / (0.008 * k)).ceil().clamp(2., 12.) as usize);
+        // Points of one place go as one, by what the worst of its faces asks.
+        let mut goes: std::collections::HashMap<[u32; 3], (f32, V3)> = Default::default();
+        for (t, far) in out {
+            let q = tris[t].map(|v| m.positions[v as usize]);
+            let n = unit(cross(sub(q[1], q[0]), sub(q[2], q[0])));
+            for v in tris[t].into_iter().filter(|v| !still[*v as usize]) {
+                let g = goes.entry(key(m.positions[v as usize])).or_insert((0., [0.; 3]));
+                *g = (g.0.max(far + UNDER * k), add(g.1, n));
+            }
+        }
+        if goes.is_empty() { return }
+        let at = (0..m.vertices()).map(|v| { let p = m.positions[v]; if still[v] { return p } goes.get(&key(p)).map_or(p, |(far, n)| add(p, mul(unit(*n), *far))) }).collect();
+        m.positions = std::sync::Arc::new(at);
+    }
+}

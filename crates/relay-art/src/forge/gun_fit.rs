@@ -25,6 +25,7 @@ pub fn takes(kind: &str) -> &'static [&'static str] {
         "revolver" => &["scope", "reddot"],
         "rifle" => &["scope", "reddot", "silencer", "foregrip", "torch", "sling", "longmag", "bipod"],
         "shotgun" => &["reddot", "sling"],
+        "pump" => &["reddot", "sling", "longmag"],
         "smg" => &["scope", "reddot", "silencer", "torch", "sling", "longmag"],
         "sniper" => &["scope", "reddot", "silencer", "foregrip", "torch", "sling", "longmag", "bipod"],
         "scifi" => &["scope", "reddot", "foregrip", "torch", "sling", "longmag"],
@@ -173,12 +174,12 @@ impl Bench {
 
     /// A short grip that stands under the fore-end on a piece of rail.
     fn foregrip(&mut self, g: &Gun, bone: &'static str, x: f64, z: f64) {
-        self.rail(bone, "Gear", [x - 34., x + 34.], [0., z + 1.], To::Down);
+        self.rail(bone, "Gear", [x - 26., x + 26.], [0., z + 1.], To::Down);
         let z = z - 6.6;
-        let shoe = self.mill(&[[x - 23., z + 4., 1.], [x + 23., z + 4., 1.], [x + 23., z - 7., 3.], [x + 14., z - 13., 6.], [x - 14., z - 13., 6.], [x - 23., z - 7., 3.]], &[], [-13.4, 13.4], 1.6);
+        let shoe = self.mill(&[[x - 19., z + 4., 1.], [x + 19., z + 4., 1.], [x + 18.4, z - 1.6, 2.4], [x + 14.4, z - 10., 7.], [x - 14.4, z - 10., 7.], [x - 18.4, z - 1.6, 2.4]], &[], [-13., 13.], 1.8);
         let slot = self.drawn(&[[-10.7, z + 0.6, 0.], [10.7, z + 0.6, 0.], [10.7, z + 9., 0.], [-10.7, z + 9., 0.]], &[], [x - 60., x + 60.], 0.);
         self.rubbed(bone, "Polymer", 0.5, cut(shoe, vec![slot]));
-        let k = [ring([x, z - 8.], 14.4, 12.4, 2.4, 0.), ring([x + 1., z - 22.], 13., 12.6, 2.3, 0.), ring([x + 1.4, z - 46.], 14.8, 14., 2.3, 0.), ring([x + 1., z - 68.], 14., 13.2, 2.3, 0.), ring([x, z - 80.], 15., 14., 2.3, 0.)];
+        let k = [ring([x, z - 6.], 14.6, 12.6, 2.4, 0.), ring([x + 1., z - 22.], 13., 12.6, 2.3, 0.), ring([x + 1.4, z - 46.], 14.8, 14., 2.3, 0.), ring([x + 1., z - 68.], 14., 13.2, 2.3, 0.), ring([x, z - 80.], 15., 14., 2.3, 0.)];
         // Grooved right round, six times, for the fingers.
         let smooth = through(&k, 6);
         let at = |d: f64| -> Ring { let i = smooth.iter().position(|r| r.at[2] <= d).unwrap_or(smooth.len() - 1).max(1); let (p, q) = (smooth[i - 1], smooth[i]); let t = (p.at[2] - d) / (p.at[2] - q.at[2]); let m = |a: f64, b: f64| a + (b - a) * t; Ring { at: [m(p.at[0], q.at[0]), 0., d], long: m(p.long, q.long), wide: m(p.wide, q.wide), square: m(p.square, q.square), lean: 0., egg: 0. } };

@@ -413,7 +413,7 @@ f.groom("fur", "#6b5a48", on="Collar", length=.03)     # and brows, lashes, mous
   through all the hair round it (`Air`; the first number of the second UV set): `Open` darkens colour and shine by that, which is what sets one
   lock off from the next. Dark hair strays little (`Strays` goes by its colour), or its crown is straw. `Density`, `Shine`, `Spread`, `Strays`, `Deep`, `Vary`, `Uneven` of its instance are to be played with too.
 - **By the strand in Unreal.** Beside a figure with hair the export writes `SK_X_Groom.abc` (`groom/abc.rs`: Alembic, written by hand): up to 50,000
-  strands of a head, 160,000 of a coat, 18,000 of a beard and every brow and lash, each as much wider as there are fewer, with its own colour at each
+  strands of a head, 200,000 of a coat (nearly all of a face's, three in ten where it is long), 27,000 of a beard and every brow and lash, each as much wider as there are fewer, with its own colour at each
   point. `ue_model {art}` makes of it the engine's own groom (`unreal_py/art_groom.py`): `GR_X`, `GRB_X` (what holds each root to the skin),
   `MI_X_Groom` (of `M_Art_Groom`) and `BP_X`, the figure to put in a level: strands at its first version, its strips from the second on, never both.
   `SK_X` by itself has strips at every distance. It needs the plugins Groom (`HairStrands`) and Alembic Groom Importer (`AlembicHairImporter`), both off
@@ -648,6 +648,14 @@ along lines, with every corner of it laid out flat as it is drawn, so ornament a
   the fine tile. Under a whole suit of plates no hem is seen, so there it is only done when asked (`rings=True`).
 - **What a picture says**: the notes of a render name an empty grip, an end that stops in the air and metal that nothing holds, as the build does.
 - **A lamp's glass** (`lamp.rs`): `forge.chimney` is blown, a wall with a bead at each lip, and stands in a gallery whose springs lean on it.
+- **Carving** (`carve.rs`): `forge.carving` is one skin of heights over a plane, leaves, stems and flowers of it each a field of its own, the highest
+  taken; its rim stands steep and is drawn in under its edge, so it casts a shadow all round and nothing of it is stuck on.
+- **Works** (`works.rs`): `forge.burner`, `cage`, `column` and `typebars` are put together of parts that bear on one another: bars beaten flat and
+  riveted to hoops, a rod through a gland that fits it, a shaft between two blocks, a slot for each type bar.
+  `forge.handle("leather")` is a padded strap sewn round its middle, its ends folded through two eyes screwed down.
+- **A clock's face** (`gauge.rs`): `forge.clock` sinks the dial under its bezel, bows the glass over the hands and sets them by one time, so the short
+  hand stands between its hours. Ink and enamel are kept to a quarter of the usual thinning error (`light.rs::hair`), or a letter shows its corners.
+- **What nobody could put there** (`loose.rs`, check `buried`): a screw or rivet of `forge.fasten` under a part put on later is named with its line.
 - **Boards** (`wood.rs`). `forge.boards` and `forge.chest` are put together from boards, each a part of the asset by itself: the wood's grain is laid along
   the longest way of a part, so it runs along each board and its end grain shows only where that was sawn. Corners are worn unevenly; a broken
   board ends in splinters on both sides of the gap (`mark:broken`: pale, dry, all fibres). The walls of a chest pass each other's ends row by row.

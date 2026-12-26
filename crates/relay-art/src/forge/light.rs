@@ -11,6 +11,9 @@ use relay_mesh::Mesh;
 /// Within, a normal map hides the difference; on an outline nothing does.
 pub const OFF: f32 = 0.00015;
 
+/// The same for one stuff: what is printed is all outline, a letter's round as much as a dial's hole.
+pub fn hair(s: &Shape) -> f32 { if matches!(super::like(s), Some("ink" | "enamel")) { OFF * 0.25 } else { OFF } }
+
 /// The part of what is laid on others and is in their pictures alone.
 pub const LAID: u32 = u32::MAX;
 

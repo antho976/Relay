@@ -109,6 +109,19 @@ fn a_suit_over_mail_walks_and_swings_a_sword() {
     assert!((5. ..65.).contains(&most), "a tasset stands {most:.0} degrees up in a walk, of {:.0}", turned(&rest));
 }
 
+/// However few triangles a suit is left with, the two sides of a sheet of it do not go through each other: at 100,000 one saw 17 cm2 of the
+/// inside of a greave from the front, at 116,000 the plackart's.
+#[test]
+fn the_two_sides_of_a_plate_stay_apart_however_few_triangles_it_has() {
+    let e = Engine::default();
+    for tris in [100000, 116000] {
+        let r = e.recipe("t.star", &format!("f = Figure('SK_Knight')\nf.human(height=1.84, masc=.95, muscle=.7, age=38, seed=51)\nf.twist()\nf.wear('Mail', ['spine', 'pelvis', 'clavicle', 'upperarm', 'lowerarm', 'neck', 'thigh', 'calf'], out=.004)\nf.armor('full', 'Plate', trim='Brass', keel=.012)\nf.done(tris={tris})\nf.clip('Idle', loop=True).idle(5, stance='relaxed')\nf.clip('Walk', loop=True).walk(1.4)\nf.clip('Slash').strike('slash', power=1.2)")).unwrap();
+        let f = e.figures(None, &r, &[]).unwrap().into_iter().next().unwrap().figure;
+        let bad: Vec<String> = relay_art::rig::broken::one(&f, &f.clips[0]).into_iter().filter(|x| x.message.starts_with("one sees into")).map(|x| x.message).collect();
+        assert!(bad.is_empty(), "{tris}: {bad:#?}");
+    }
+}
+
 /// How far the lames of the left shoulder have come out from under one another at their upper edges, metres: where one lay well under the
 /// next at rest one would see in between them. The worst, and which.
 fn parted(f: &Figure, pose: &[relay_art::rig::math::Trs]) -> (f32, String) {

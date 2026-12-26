@@ -142,7 +142,9 @@ impl Groom {
             let high = out.iter().map(|o| dot(*o, *up)).fold(0f32, f32::max);
             // What lies along the skin does so in the picture as well: of the way to the tip a layer goes a part, and up it goes evenly.
             let by = (HIGH * self.cm / high.max(1e-6)).min(1.);
-            let least = 0.10 * self.cm;
+            // Strands lie over it: it is their wool, and as high as they are it would be all that is seen of them.
+            let high = high * mix(0.60, 0.80, ease((long / self.cm - 1.2) / 3.));
+            let least = 0.08 * self.cm;
             let way = sub(out[LAYERS], mul(*up, dot(out[LAYERS], *up)));
             for (k, o) in out.iter_mut().enumerate() {
                 let t = k as f32 / LAYERS as f32;
@@ -378,7 +380,7 @@ pub fn pelt(g: &Groom, f: &Figure, mat: &str, lods: &[f64]) -> Option<Cards> {
         up.iter_mut().for_each(|n| *n = unit(*n));
         let mut here = g.here(at, &up);
         // Round an eye and a nose there is a rim no hair grows on, narrower than a layer's triangles.
-        if let Some(b) = &bare { here.par_iter_mut().zip(at).for_each(|(h, p)| if let (Some(h), Some(n)) = (h, b.nearest(*p, 0.9 * g.cm)) { h.much *= ease((len(sub(n.1, *p)) / g.cm - 0.40) / 0.45) }) }
+        if let Some(b) = &bare { here.par_iter_mut().zip(at).for_each(|(h, p)| if let (Some(h), Some(n)) = (h, b.nearest(*p, 0.9 * g.cm)) { h.much *= ease((len(sub(n.1, *p)) / g.cm - 0.12) / 0.34) }) }
         let tris: Vec<[u32; 3]> = tris.into_iter().filter(|t| t.iter().any(|v| here[*v as usize].is_some_and(|h| h.much > 0.))).collect();
         let way: Vec<V3> = here.iter().map(|h| h.map_or([0., 1e-3, 0.], |h| h.way)).collect();
         // As long as half of a hair is seen of it, the rest under the next.

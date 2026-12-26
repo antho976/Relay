@@ -23,8 +23,11 @@ pub fn flat(f: &Figure, rest: &[Trs], frames: &mut [Vec<Trs>], arms: &[[usize; 3
     }
 }
 
+/// How much of its way from straight to curled a finger of a grown body goes in a second at the most: its first joint turns by 58 degrees on all of it.
+const CURLS: f32 = 3.;
+
 /// Hands of `frames` put on the thighs under them, each `much` of the way at a frame. `fell`: on cloth as it swung, which lies in flaps.
-pub fn on_thighs(f: &Figure, rest: &[Trs], frames: &mut [Vec<Trs>], arms: &[[usize; 3]], much: &[Vec<f32>; 2], fell: bool) {
+pub fn on_thighs(f: &Figure, rest: &[Trs], frames: &mut [Vec<Trs>], arms: &[[usize; 3]], much: &[Vec<f32>; 2], fell: bool, fps: f32) {
     let names: Vec<String> = f.joints.iter().map(|j| plain(&j.name)).collect();
     let find = |n: &str| names.iter().position(|x| x == n);
     let (Some(pelvis), Some(spine)) = (find("pelvis"), find("spine_01")) else { return };
@@ -83,23 +86,27 @@ pub fn on_thighs(f: &Figure, rest: &[Trs], frames: &mut [Vec<Trs>], arms: &[[usi
                 held_in(&mut d);
                 d
             };
-            let laid: Vec<Digits> = need.par_iter().map(|(_, _, side, to)| {
-                let mut laid = hangs;
+            let mut curl: Vec<[f32; 5]> = need.par_iter().map(|(_, _, side, to)| {
+                let mut curl = [0.; 5];
                 for k in (0..5).filter(|k| h.digits[*k].is_some()) {
                     let clear = |x: f32| {
                         let m = h.moves(&bent(k, x));
                         skins[k].iter().filter_map(|i| off(side, to.point(h.point(*i, &m)), turn(to.r, h.palm))).fold(f32::MAX, f32::min) >= NEAR * size
                     };
                     const FINE: usize = 14;
-                    let x = match (0..=FINE).find(|s| !clear(*s as f32 / FINE as f32)) {
+                    curl[k] = match (0..=FINE).find(|s| !clear(*s as f32 / FINE as f32)) {
                         None => 0.45,
                         Some(0) => 0.,
                         Some(s) => { let (mut a, mut z) = ((s - 1) as f32 / FINE as f32, s as f32 / FINE as f32); for _ in 0..4 { let m = (a + z) / 2.; if clear(m) { a = m } else { z = m } } a }
                     };
-                    laid[k] = bent(k, x)[k];
                 }
-                laid
+                curl
             }).collect();
+            // One at the edge of a thigh touches it at one look and nothing at the next: it begins to straighten before it has to, and is never in it.
+            let mut near = |a: usize, b: usize| { let far = CURLS / (fps * size.sqrt()) * need[a].0.abs_diff(need[b].0) as f32; for k in 0..5 { curl[a][k] = curl[a][k].min(curl[b][k] + far) } };
+            (1..need.len()).for_each(|i| near(i, i - 1));
+            (1..need.len()).rev().for_each(|i| near(i - 1, i));
+            let laid: Vec<Digits> = curl.iter().map(|x| std::array::from_fn(|k| if h.digits[k].is_some() { bent(k, x[k])[k] } else { hangs[k] })).collect();
             for (i, (p, x)) in frames.iter_mut().zip(much).enumerate() {
                 let k = need.partition_point(|n| n.0 <= i);
                 let d = if k == 0 { laid[0] } else if k == need.len() { laid[k - 1] } else { mix(&laid[k - 1], &laid[k], (i - need[k - 1].0) as f32 / (need[k].0 - need[k - 1].0).max(1) as f32) };
@@ -159,7 +166,7 @@ pub fn swung(f: &Figure) -> Laid {
     if arms.len() < 2 { return Laid(Vec::new()) }
     Laid(f.clips.iter().enumerate().filter(|(_, c)| laps(c)).map(|(i, c)| {
         let mut own = super::Clip { fps: c.fps, frames: c.frames.clone(), ..Default::default() };
-        on_thighs(f, &rest, &mut own.frames, &arms, &[0, 1].map(|k| c.lap.iter().map(|x| x[k]).collect()), true);
+        on_thighs(f, &rest, &mut own.frames, &arms, &[0, 1].map(|k| c.lap.iter().map(|x| x[k]).collect()), true, c.fps);
         super::helpers::drive(f, &mut own);
         super::feet::helpers(f, &mut own);
         (i, own.frames)

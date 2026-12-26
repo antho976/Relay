@@ -71,14 +71,16 @@ impl Figure {
         let mut to = std::collections::HashMap::new();
         let mut f = self.clone();
         (f.skin, f.mesh) = (Vec::new(), Mesh::default());
-        let mut at = Vec::new();
+        let (mut at, mut from) = (Vec::new(), Vec::new());
         let corners = was.iter().map(|w| *to.entry(*w).or_insert_with(|| {
+            from.push(*w);
             at.push(self.mesh.positions[*w as usize]);
             f.skin.push(self.skin[*w as usize]);
             at.len() as u32 - 1
         })).collect();
         f.mesh = Mesh { corner_verts: Arc::new(corners), positions: Arc::new(at), ..m };
         f.mesh.layers.retain(|l| l.name != "was");
+        super::lining::under(&mut f.mesh, &self.mesh, &from, super::poke::size(self));
         f.morphs.iter_mut().for_each(|x| {
             x.moves = x.moves.iter().filter_map(|(v, d)| Some((*to.get(v)?, *d))).collect();
             x.moves.sort_by_key(|m| m.0);
