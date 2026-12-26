@@ -733,7 +733,7 @@ def run(step, **more):
 
 def check(cond, what):
     if not cond:
-        print("FAIL:", json.dumps(what, indent=1) if isinstance(what, dict) else what)
+        print("FAIL at line %d:" % sys._getframe(1).f_lineno, json.dumps(what, indent=1) if isinstance(what, dict) else what)
         sys.exit(1)
 
 

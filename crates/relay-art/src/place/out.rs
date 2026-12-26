@@ -142,7 +142,6 @@ pub fn lamps(mesh: &Mesh, glows: &[([f32; 3], bool)]) -> Vec<Lamp> {
             // Tubes on both faces of a board: each face has a light of its own before it, for one between them would be in the board.
             let ext: [f64; 3] = std::array::from_fn(|k| hi[k] - lo[k]);
             let k = (0..3).min_by(|a, b| ext[*a].total_cmp(&ext[*b])).expect("three");
-            let on = |s: f64| own.iter().filter(move |i| (faces[**i].1[k] - mid[k]) * s > 0.);
             let apart = ext[k] > 0.03 && ext[k] < 0.6 * ext.iter().copied().fold(0., f64::max) && own.iter().all(|i| (faces[*i].1[k] - mid[k]).abs() > 0.2 * ext[k]);
             let mut from = mid.map(|x| x as f32);
             from[k] = hi[k] as f32 + 0.01;
@@ -150,7 +149,7 @@ pub fn lamps(mesh: &Mesh, glows: &[([f32; 3], bool)]) -> Vec<Lamp> {
             back[k] = -1.;
             if apart && shut.ray(from, back, ext[k] as f32).is_some_and(|h| (h.t as f64) < ext[k]) {
                 for s in [-1f64, 1.] {
-                    let a: f64 = on(s).map(|i| faces[*i].3).sum();
+                    let a: f64 = own.iter().map(|i| &faces[*i]).filter(|f| (f.1[k] - mid[k]) * s > 0.).map(|f| f.3).sum();
                     let mut at = mid;
                     at[k] = if s < 0. { lo[k] } else { hi[k] } + s * 0.12;
                     let free = (free(at) * 2.).min(1.);
