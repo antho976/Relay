@@ -278,13 +278,13 @@ pub fn make(a: &Ask, h: &Skull) -> Result<Made, String> {
         for side in [-1f32, 1.] { holes.push(slot([a0 * side + 0.004 * k / half * side, sight], [a1 * side, sight], high * tall / half, high, 8)) }
     }
     if p.breaths {
-        let r = 0.0026 * k;
+        let r = 0.0030 * k;
         let (from, rows, per) = if a.kind == "great" { (0.62, 5, 5) } else { (sight + (1. - sight) * 0.3, 4, 6) };
         for side in [-1f32, 1.] { for j in 0..rows { for i in 0..per - j % 2 {
-            let x = (0.016 + 0.0095 * (i as f32 + 0.5 * (j % 2) as f32)) * k / half;
-            let y = from + j as f32 * 0.0088 * k / tall;
+            let x = (0.016 + 0.0104 * (i as f32 + 0.5 * (j % 2) as f32)) * k / half;
+            let y = from + j as f32 * 0.0096 * k / tall;
             if y > 1. - 0.014 * k / tall { continue }
-            holes.push(round([x * side, y], r / half, r / tall, 14));
+            holes.push(round([x * side, y], r / half, r / tall, 24));
             // Each has cells of its own, and what is between two stays whole.
             marks_s.extend([x * half - r - 0.0014, x * half + r + 0.0014]);
             marks_v.extend([y * tall - r - 0.0014, y * tall + r + 0.0014]);

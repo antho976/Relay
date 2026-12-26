@@ -17,6 +17,33 @@ pub struct Panel {
     pub even: bool,
 }
 
+/// How large a hole is that is none of a panel's edges, metres.
+const HOLE: f32 = 0.014;
+
+fn within(h: [P; 2], p: P) -> bool { (0..2).all(|k| p[k] >= h[0][k] - 1e-5 && p[k] <= h[1][k] + 1e-5) }
+
+/// Where the small holes of a panel are, each by its two corners: edges that hang together and go no further than a hole does.
+fn small_holes(rim: &[(P, P)], size: P) -> Vec<[P; 2]> {
+    if size[0].min(size[1]) < HOLE * 2. { return Vec::new() }
+    let key = |p: P| ((p[0] / 2e-5).round() as i64, (p[1] / 2e-5).round() as i64);
+    let mut at: std::collections::HashMap<(i64, i64), usize> = Default::default();
+    let mut up: Vec<usize> = Vec::new();
+    fn root(up: &mut [usize], mut x: usize) -> usize { while up[x] != x { up[x] = up[up[x]]; x = up[x] } x }
+    let mut ends = Vec::new();
+    for (a, b) in rim {
+        let [i, j] = [*a, *b].map(|p| *at.entry(key(p)).or_insert_with(|| { up.push(up.len()); up.len() - 1 }));
+        let (x, y) = (root(&mut up, i), root(&mut up, j));
+        up[x] = y;
+        ends.push(i);
+    }
+    let mut all: std::collections::BTreeMap<usize, [P; 2]> = Default::default();
+    for ((a, b), i) in rim.iter().zip(ends) {
+        let h = all.entry(root(&mut up, i)).or_insert([[f32::MAX; 2], [f32::MIN; 2]]);
+        for p in [a, b] { for k in 0..2 { h[0][k] = h[0][k].min(p[k]); h[1][k] = h[1][k].max(p[k]) } }
+    }
+    all.into_values().filter(|h| (0..2).all(|k| h[1][k] - h[0][k] < HOLE) && (0..2).any(|k| h[1][k] - h[0][k] > 4e-4)).collect()
+}
+
 impl Panel {
     /// From its triangles in metres.
     pub fn new(tris: &[[P; 3]], ring: bool) -> Option<Panel> {
@@ -48,6 +75,9 @@ impl Panel {
         let seam = |a: P, b: P| ring && [lo[0], hi[0]].iter().any(|x| (a[0] - x).abs() < size[0] * 2e-3 && (b[0] - x).abs() < size[0] * 2e-3);
         let sewn: std::collections::HashSet<_> = seams.iter().map(|[a, b]| { let (i, j) = (key(*a), key(*b)); (i.min(j), i.max(j)) }).collect();
         let mut rim: Vec<(P, P)> = edges.iter().filter(|(k, e)| e.2 == 1 && !sewn.contains(k) && !seam(e.0, e.1)).map(|(_, e)| (e.0, e.1)).collect();
+        // A breath of a visor, a rivet's hole, a lace's: no border is drawn round one so small, the drawing goes on over it and is pierced there.
+        let small = small_holes(&rim, size);
+        rim.retain(|(a, b)| !small.iter().any(|h| within(*h, *a) && within(*h, *b)));
         let hems = rim.len();
         // Past its seam a ring goes on with its other end.
         let more = |f: &mut dyn FnMut(f32)| if ring { f(-size[0]); f(size[0]) };
@@ -72,6 +102,10 @@ impl Panel {
                     if side(g[0], g[1]) >= -1e-4 && side(g[1], g[2]) >= -1e-4 && side(g[2], g[0]) >= -1e-4 { on[y * n[0] + x] = true }
                 }
             }
+        }
+        for h in &small {
+            let c = |k: usize, x: f32, up: bool| { let v = (x - from[k]) / cell; (if up { v.ceil() } else { v.floor() }.max(0.) as usize).min(n[k] - 1) };
+            for y in c(1, h[0][1], false)..=c(1, h[1][1], true) { for x in c(0, h[0][0], false)..=c(0, h[1][0], true) { on[y * n[0] + x] = true } }
         }
         if hems > 0 && !sewn.is_empty() {
             // Past a seam it goes on as far as that is the nearest of its edges.
