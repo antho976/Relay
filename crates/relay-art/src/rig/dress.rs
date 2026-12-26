@@ -437,7 +437,7 @@ fn tried(sewn: &Sewn, mut w: Vec<Weights>, under: &Figure, f: &Figure, quick: bo
             // Its own bones and those of the cloth round it.
             let mut from: Weights = w[v].iter().filter(|x| on[v].contains(&x.0) && !far_leg(pts[v], x.0)).copied().collect();
             if from.is_empty() { from = w[v].clone() }
-            for b in on[v].iter().filter(|b| !far_leg(pts[v], **b)) { if from.iter().all(|y| y.0 != *b) { from.push((*b, 1e-4)) } }
+            for b in &on[v] { if from.iter().all(|y| y.0 != *b) && !far_leg(pts[v], *b) { from.push((*b, 1e-4)) } }
             let from = most(from, super::fit::MOST);
             let mut wish = super::fit::Wish::new(from.len());
             for (p, (goal, moved)) in poses.iter().zip(&goals) {
