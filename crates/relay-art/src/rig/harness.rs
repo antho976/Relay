@@ -69,6 +69,15 @@ impl Slide {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 struct Leaf { joint: usize, axis: V3, low: V3, inner: Vec<V3>, most: f32, lap: V3 }
 
+impl Leaf {
+    /// How far a bone (it, or the one it hangs from) has turned out from the hips about this one's hinge, radians.
+    fn turned(&self, now: &Trs, was: &Trs, hips: &Trs, rest: &Trs, own: &Trs) -> f32 {
+        let (a, low) = (turn(own.r, self.axis), turn(own.r, self.low));
+        let q = qmul(inv(norm(qmul(hips.r, inv(rest.r)))), norm(qmul(now.r, inv(was.r))));
+        angle(flat(low, a), flat(turn(norm(q), low), a), a)
+    }
+}
+
 /// A plate that hangs: its lames from the first, each on the one before it.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Hung {
@@ -83,6 +92,31 @@ pub struct Hung {
 impl Hung {
     /// Whether a bone is one of its lames, which give a little on their straps.
     pub fn gives(&self, joint: usize) -> bool { self.leaves.iter().any(|l| l.joint == joint) }
+
+    /// The side of the body it is on, 0 where it lies across the middle.
+    fn side(&self, rest: &[Trs]) -> f32 {
+        let (lo, hi) = self.leaves.iter().flat_map(|l| { let at = rest[l.joint]; l.inner.iter().map(move |p| at.point(*p)[0]) }).fold((f32::MAX, f32::MIN), |(l, h), x| (l.min(x), h.max(x)));
+        if lo > -0.02 { 1. } else if hi < 0.02 { -1. } else { 0. }
+    }
+
+    /// The thighs it lies on, each with its shin.
+    fn legs(&self, f: &Figure, rest: &[Trs]) -> Vec<[usize; 2]> {
+        let side = self.side(rest);
+        f.joints.iter().enumerate().filter(|(j, o)| matches!(moved::plain(&o.name).as_str(), "thigh_l" | "thigh_r") && rest[*j].t[0] * side >= -1e-3)
+            .filter_map(|(j, _)| Some([j, f.joints.iter().position(|c| c.parent == Some(j) && moved::plain(&c.name).starts_with("calf"))?])).collect()
+    }
+
+    /// How far its lames may be turned out from the hips at most, all together, with the legs where they are: radians.
+    fn lifted(&self, g: &[Trs], rest: &[Trs], hips: usize, legs: &[[usize; 2]]) -> f32 {
+        let Some(l) = self.leaves.first().filter(|_| !self.over && !legs.is_empty()) else { return f32::MAX };
+        let (a, back) = (turn(rest[l.joint].r, l.axis), inv(norm(qmul(g[hips].r, inv(rest[hips].r)))));
+        let flex = legs.iter().map(|[t, c]| {
+            let (was, now) = (flat(unit(sub(rest[*c].t, rest[*t].t)), a), flat(turn(back, unit(sub(g[*c].t, g[*t].t))), a));
+            // One that points along the hinge has no turn about it.
+            if len(was).min(len(now)) < 0.2 { 0. } else { angle(was, now, a) }
+        }).fold(0., f32::max);
+        flex + if legs.len() > 1 { OVER_BOTH } else { OVER_LEG }
+    }
 
     /// Whether it is hung over all else, and swings.
     pub fn swings(&self) -> bool { self.over }
@@ -99,6 +133,10 @@ const GIVE: u32 = 4;
 const STANDS: f32 = 0.35;
 /// How much further than the leg under it a plate that hangs is turned at most, all its lames together, radians.
 const OVER_LEG: f32 = 0.45;
+/// How much of that it leaves alone where it would not be clear of the leg even so.
+const IN_VAIN: f32 = 0.15;
+/// The same of what lies across both thighs, a fauld: it stands off them already.
+const OVER_BOTH: f32 = 0.20;
 /// How far one that covers a single thigh swings on its two straps to the side that goes to, radians.
 const ASIDE: f32 = 0.22;
 /// Further than this from one frame to the next a lame leaps, degrees.
@@ -368,24 +406,14 @@ pub fn drive(f: &Figure, c: &mut Clip) {
         let all: Vec<Vec<Trs>> = c.frames.par_iter().map(|p| globals(&f.joints, p)).collect();
         let back: Vec<Vec<Trs>> = all.par_iter().map(|g| walls.iter().map(|w| rest[w.joint].then(&Trs::HERE.from(&g[w.joint]))).collect()).collect();
         // What hangs before one leg goes out of the way of that one. The other goes past beside it: no turn would help against that.
-        let own: Vec<f32> = h.leaves.iter().flat_map(|l| { let at = rest[l.joint]; l.inner.iter().map(move |p| at.point(*p)[0]) }).collect();
-        let (lo, hi) = own.iter().fold((f32::MAX, f32::MIN), |(l, h), x| (l.min(*x), h.max(*x)));
-        let side = if lo > -0.02 { 1. } else if hi < 0.02 { -1. } else { 0. };
+        let side = h.side(&rest);
         let mine: Vec<bool> = walls.iter().map(|w| rest[w.joint].t[0] * side >= -1e-3).collect();
         // How far the leg under it is turned against the hips. A plate lies on a thigh turned about as far as that is: one that goes further to
         // be rid of the last corner stands up like a wing.
         let hips = f.joints.iter().position(|j| moved::plain(&j.name) == "pelvis").unwrap_or(h.base);
-        let legs: Vec<[usize; 2]> = f.joints.iter().enumerate().filter(|(j, o)| matches!(moved::plain(&o.name).as_str(), "thigh_l" | "thigh_r") && rest[*j].t[0] * side >= -1e-3)
-            .filter_map(|(j, _)| Some([j, f.joints.iter().position(|c| c.parent == Some(j) && moved::plain(&c.name).starts_with("calf"))?])).collect();
-        let against = |i: usize, r: super::math::Q, was: super::math::Q| norm(qmul(inv(norm(qmul(all[i][hips].r, inv(rest[hips].r)))), norm(qmul(r, inv(was)))));
-        let lifted: Vec<f32> = (0..n).map(|i| {
-            if h.over || side == 0. || legs.is_empty() { return f32::MAX }
-            legs.iter().map(|[a, b]| {
-                let (was, now) = (unit(sub(rest[*b].t, rest[*a].t)), unit(sub(all[i][*b].t, all[i][*a].t)));
-                let now = turn(inv(norm(qmul(all[i][hips].r, inv(rest[hips].r)))), now);
-                dot(was, now).clamp(-1., 1.).acos()
-            }).fold(0., f32::max) + OVER_LEG
-        }).collect();
+        let legs = h.legs(f, &rest);
+        // Told about its own hinge: a leg that goes back lifts nothing off the front, and what lies across both goes with the higher one.
+        let lifted: Vec<f32> = all.iter().map(|g| h.lifted(g, &rest, hips, &legs)).collect();
         // One before a single thigh goes to the side with it: turned out alone it would have to stand off far to be clear of a leg set apart.
         let aside: Vec<super::math::Q> = (0..n).map(|i| {
             let ([[a, b]], false, Some(l)) = (&legs[..], h.over, h.leaves.first()) else { return STILL };
@@ -434,8 +462,9 @@ pub fn drive(f: &Figure, c: &mut Clip) {
                     let slope = { let r = rest[leaf.joint]; let l = turn(r.r, leaf.low); let a = turn(r.r, leaf.axis); let d = flat([0., 0., -1.], a); angle(d, flat(l, a), a) };
                     let down = flat([0., 0., -1.], ax);
                     let by = if len(down) < 0.2 { 0. } else { angle(flat(now, ax), down, ax) + slope };
-                    let up = { let q = against(i, above[i].r, rest[f.joints[leaf.joint].parent.unwrap_or(h.base)].r); 2. * q[3].abs().min(1.).acos() };
-                    let most = leaf.most.min((lifted[i] - up).max(0.));
+                    let up = leaf.turned(&above[i], &rest[f.joints[leaf.joint].parent.unwrap_or(h.base)], &all[i][hips], &rest[hips], &rest[leaf.joint]);
+                    // Where the one it hangs from is lifted further than its own leg, by the other one, it falls back onto that.
+                    let most = leaf.most.min((lifted[i] - up).max(least));
                     let by = by.clamp(least, leaf.most * 0.5).max(raised[k][i].min(most));
                     // Lames that go round both thighs lie close under one another: further off one would go out through the one above.
                     let offs: &[f32] = if side == 0. && h.laps.iter().any(|l| l.0.low == leaf.joint) { &[0., 0.003, 0.006] } else { &[0., 0.003, 0.006, 0.010] };
@@ -458,6 +487,7 @@ pub fn drive(f: &Figure, c: &mut Clip) {
                     if let Some((_, a, off)) = best { return (a, off, by) }
                     // As far as it turns is not enough (its sides only slide along what they are near): the least turn that gives about as much
                     // as any. Closer than it likes is no matter; only when it would go in do its straps give.
+                    let most = most.min((lifted[i] - IN_VAIN - up).max(by));
                     let all: Vec<(f32, f32)> = (0..=8).map(|q| by + (most - by).max(0.) * q as f32 / 8.).map(|a| (clear(i, &set(i, a, 0.)), a)).collect();
                     let top = all.iter().fold(f32::MIN, |m, x| m.max(x.0));
                     let best = all.iter().find(|x| x.0 >= top.min(IN) - 0.0006).map_or(by, |x| x.1);
@@ -495,6 +525,114 @@ pub fn drive(f: &Figure, c: &mut Clip) {
         }
         if !h.over { under.extend(over(f, h)) }
     }
+}
+
+/// The layer that says which faces of the armour are leather and may bend: paint makes one stuff of it and the steel.
+pub const LEATHER: &str = "leather";
+
+/// All of a piece of steel hangs on one bone: a buckle does not bend as its strap does, and where a point of one plate lies on a point of
+/// another, two knees that meet, each has its own there. Hung on both it was a web from leg to leg.
+pub fn stiffen(f: &mut Figure) {
+    let (Some(plate), Some(part)) = (f.mesh.u32s("plate"), f.mesh.u32s("part")) else { return };
+    let soft = f.mesh.u32s(LEATHER);
+    let main = |v: u32| f.skin[v as usize].iter().copied().max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0))).unwrap_or((0, 1.));
+    let steel: Vec<(u32, [u32; 3])> = f.mesh.tris().enumerate().filter(|(t, _)| plate[*t] > 0 && soft.is_none_or(|s| s[*t] == 0)).map(|(t, v)| (t as u32, v)).collect();
+    // The pieces: what of one part hangs together, by where its points are.
+    let mut root: Vec<u32> = (0..steel.len() as u32).collect();
+    fn top(r: &mut [u32], mut i: u32) -> u32 { while r[i as usize] != i { r[i as usize] = r[r[i as usize] as usize]; i = r[i as usize] } i }
+    let mut spots: std::collections::HashMap<(u32, [u32; 3]), u32> = Default::default();
+    for (i, (t, v)) in steel.iter().enumerate() { for v in v {
+        let o = *spots.entry((part[*t as usize], f.mesh.positions[*v as usize].map(|x| (x + 0.).to_bits()))).or_insert(i as u32);
+        let (a, b) = (top(&mut root, o), top(&mut root, i as u32));
+        root[a.max(b) as usize] = a.min(b);
+    } }
+    // What each hangs on most, and whether any of it hangs on two.
+    let mut on: std::collections::BTreeMap<u32, (std::collections::BTreeMap<u16, f32>, bool)> = Default::default();
+    let of: Vec<u32> = (0..steel.len() as u32).map(|i| top(&mut root, i)).collect();
+    for ((_, v), r) in steel.iter().zip(&of) {
+        let e = on.entry(*r).or_default();
+        for v in v { let m = main(*v); *e.0.entry(m.0).or_default() += m.1; e.1 |= m.1 < 0.999 }
+    }
+    let most = |b: &std::collections::BTreeMap<u16, f32>| b.iter().max_by(|a, b| a.1.total_cmp(b.1).then(b.0.cmp(a.0))).map_or(0, |b| *b.0);
+    let goes: Vec<u16> = steel.iter().zip(&of).map(|((_, v), r)| {
+        // Lames that touch are each their own; what is on two bones anywhere goes all with one.
+        let (all, blended) = &on[r];
+        if *blended { return most(all) }
+        let mut b = std::collections::BTreeMap::new();
+        v.iter().for_each(|v| *b.entry(main(*v).0).or_insert(0f32) += 1.);
+        most(&b)
+    }).collect();
+    // A point that all else of the figure has too stays as it is; so does the first bone's of two.
+    let mut held: Vec<Option<u16>> = vec![None; f.mesh.vertices()];
+    let is: std::collections::HashSet<u32> = steel.iter().map(|s| s.0).collect();
+    let mut shared = vec![false; held.len()];
+    f.mesh.tris().enumerate().filter(|(t, _)| !is.contains(&(*t as u32))).for_each(|(_, v)| v.iter().for_each(|v| shared[*v as usize] = true));
+    let (mut corners, mut points) = (f.mesh.corner_verts.to_vec(), f.mesh.positions.to_vec());
+    let mut from: Vec<u32> = (0..points.len() as u32).collect();
+    let (mut new, mut skin): (std::collections::HashMap<(u32, u16), u32>, Vec<super::Hang>) = (Default::default(), f.skin.clone());
+    for ((t, v), own) in steel.iter().zip(&goes) { for (k, v) in v.iter().enumerate() {
+        let (m, i) = (main(*v), *v as usize);
+        if held[i] == Some(*own) || m.0 == *own && m.1 >= 0.999 && held[i].is_none() { held[i] = Some(*own); continue }
+        if held[i].is_none() && !shared[i] { held[i] = Some(*own); skin[i] = super::hang(vec![(*own, 1.)]); continue }
+        corners[*t as usize * 3 + k] = *new.entry((*v, *own)).or_insert_with(|| { points.push(f.mesh.positions[i]); from.push(*v); skin.push(super::hang(vec![(*own, 1.)])); points.len() as u32 - 1 });
+    } }
+    f.skin = skin;
+    if new.is_empty() { return }
+    f.mesh.layers.iter_mut().filter(|l| l.domain == relay_mesh::Domain::Point).for_each(|l| l.data = l.data.gather(&from));
+    (f.mesh.corner_verts, f.mesh.positions) = (corners.into(), points.into());
+}
+
+/// Further past what its leg asks of it than this a hanging plate stands up like a wing, radians.
+const WING: f32 = 0.14;
+/// A plate whose own edges are drawn out by more than this is bent, metres.
+const BENT: f32 = 0.0005;
+
+/// What no smith's work does: a plate that hangs stands off further than the leg under it or its own weight asks for, or one bends.
+/// Of each the worst place and moment.
+pub fn strays(f: &Figure, c: &Clip, frames: &[Vec<Trs>], rest: &[Trs]) -> Vec<crate::check::Finding> {
+    use crate::check::{Finding, Severity::Error};
+    let (n, mut out) = (frames.len(), Vec::new());
+    let when = |i: usize| format!("{:.2} s", i as f32 / c.fps);
+    let Some(hips) = f.joints.iter().position(|j| moved::plain(&j.name) == "pelvis").filter(|_| n > 0) else { return out };
+    // What it is lifted by a moment before or after lifts it now: it has weight.
+    let r = (c.fps * 0.14).round() as i64 + 1;
+    let at = |i: i64| if c.looped && n > 4 { i.rem_euclid(n as i64 - 1) as usize } else { i.clamp(0, n as i64 - 1) as usize };
+    let mut wing: Option<(f32, usize, usize)> = None;
+    for h in f.hung.iter().filter(|h| !h.over) {
+        let legs = h.legs(f, rest);
+        if legs.is_empty() { continue }
+        let may: Vec<f32> = frames.iter().map(|g| {
+            // Straight down in the world, however the hips lean.
+            let lean = h.leaves.first().map_or(0., |l| { let a = turn(rest[l.joint].r, l.axis); let d = turn(inv(norm(qmul(g[hips].r, inv(rest[hips].r)))), [0., 0., -1.]); angle(flat([0., 0., -1.], a), flat(d, a), a) });
+            h.lifted(g, rest, hips, &legs).max(lean)
+        }).collect();
+        for l in &h.leaves { for (i, g) in frames.iter().enumerate() {
+            let most = (-r..=r).map(|d| may[at(i as i64 + d)]).fold(f32::MIN, f32::max);
+            let past = l.turned(&g[l.joint], &rest[l.joint], &g[hips], &rest[hips], &rest[l.joint]) - most;
+            if past > WING && wing.is_none_or(|w| past > w.0) { wing = Some((past, l.joint, i)) }
+        } }
+    }
+    if let Some((past, j, i)) = wing {
+        out.push(Finding { check: "plate", severity: Error, message: format!("{} stands up {:.0} degrees further than the leg under it lifts it, at {}", f.joints[j].name, past.to_degrees(), when(i)),
+            fix: "more room under it: out= of that plate, or without= what it catches on".into(), of: vec![f.joints[j].name.clone()], at: None });
+    }
+    let (Some(plate), Some(part), soft) = (f.mesh.u32s("plate"), f.mesh.u32s("part"), f.mesh.u32s(LEATHER)) else { return out };
+    if f.skin.len() != f.mesh.vertices() { return out }
+    // What hangs all on one bone cannot bend.
+    let one = |v: u32| f.skin[v as usize].iter().find(|w| w.1 > 0.999).map(|w| w.0);
+    let loose: Vec<(usize, [u32; 3])> = f.mesh.tris().enumerate().filter(|(t, v)| plate[*t] > 0 && soft.is_none_or(|s| s[*t] == 0) && (one(v[0]).is_none() || one(v[0]) != one(v[1]) || one(v[0]) != one(v[2]))).collect();
+    if loose.is_empty() { return out }
+    let worst = frames.par_iter().enumerate().filter_map(|(i, g)| {
+        let to: Vec<Trs> = g.iter().zip(rest).map(|(g, r)| g.then(&Trs::HERE.from(r))).collect();
+        let put = |v: u32| { let p = f.mesh.positions[v as usize]; f.skin[v as usize].iter().filter(|w| w.1 > 0.).fold([0.; 3], |s, w| add(s, mul(to[w.0 as usize].point(p), w.1))) };
+        loose.iter().flat_map(|(t, v)| (0..3).map(move |e| (*t, v[e], v[(e + 1) % 3]))).map(|(t, a, b)| ((len(sub(put(a), put(b))) - len(sub(f.mesh.positions[a as usize], f.mesh.positions[b as usize]))).abs(), t, i)).max_by(|a, b| a.0.total_cmp(&b.0))
+    }).max_by(|a, b| a.0.total_cmp(&b.0));
+    if let Some((by, t, i)) = worst.filter(|w| w.0 > BENT) {
+        let (name, v) = (f.parts.get(part[t] as usize).cloned().unwrap_or_default(), f.mesh.positions[f.mesh.face_verts(t)[0] as usize]);
+        out.push(Finding { check: "plate", severity: Error, message: format!("{name} bends by {:.1} mm at [{:.2}, {:.2}, {:.2}], at {}: a plate is stiff", by * 1000., v[0], v[1], v[2], when(i)),
+            fix: "hang all of one plate on one bone, and give a long one lames=".into(), of: vec![name], at: None });
+    }
+    out
 }
 
 /// A direction without what of it goes along `a`.

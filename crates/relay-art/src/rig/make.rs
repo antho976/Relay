@@ -85,6 +85,8 @@ impl Figure {
             x.moves = x.moves.iter().filter_map(|(v, d)| Some((*to.get(v)?, *d))).collect();
             x.moves.sort_by_key(|m| m.0);
         });
+        // What thins it takes points in one place for one: a buckle's on a lame would be the lame's.
+        super::harness::stiffen(&mut f);
         Ok(f)
     }
 
@@ -1263,6 +1265,15 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
     if let Some(t) = &r.twist {
         let modelled = r.human.as_ref().is_some_and(|h| super::human::body::moulded(h));
         super::helpers::add(&mut f, t, if modelled { 0.15 } else { 0.38 }).map_err(|e| fault(&t.span, e))?;
+    }
+    if !r.plates.is_empty() {
+        let straps: std::collections::HashMap<&str, u32> = r.plates.iter().filter_map(|p| { let s = p.straps.as_ref()?; Some((p.name.as_str(), f.mats.iter().position(|m| *m == s.mat)? as u32)) }).collect();
+        let of: Vec<Option<u32>> = f.parts.iter().map(|n| straps.get(n.as_str()).copied()).collect();
+        if let (Some(plate), Some(part), Some(mat)) = (f.mesh.u32s("plate"), f.mesh.u32s("part"), f.mesh.u32s("mat")) {
+            let hide = (0..plate.len()).map(|t| u32::from(plate[t] > 0 && of.get(part[t] as usize).copied().flatten() == Some(mat[t]))).collect();
+            f.mesh.set_layer(super::harness::LEATHER, Domain::Face, Data::U32(Arc::new(hide)));
+        }
+        super::harness::stiffen(&mut f);
     }
     Ok(f)
 }

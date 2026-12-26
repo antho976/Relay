@@ -488,16 +488,19 @@ impl<'a> Stride<'a> {
             };
             // What is long and heavy hardly swings, and pulls the arm down after each step.
             let _ = out;
-            let x = (a.ahead + 3.5) * 0.45;
+            let x = (a.ahead + if self.law.run { 9. } else { 3.5 }) * if self.law.run { 0.45 } else { 0.7 };
             if self.law.run {
-                s.arm[k] = [30., -44. + 0.35 * x as f32 - 2. * two(1.0), 0.62, 16.];
-                s.aim(k, [-0.34, -0.30, 0.89], [0.12, -0.95, -0.28]);
+                // It pumps as the free one does, shorter, and the blade nods after the fist.
+                let x = x as f32;
+                s.arm[k] = [30. - 0.35 * x, -44. + 0.75 * x - 2.5 * two(1.0), 0.62 - 0.0022 * x, 16.];
+                let nods = (-0.45 * x + 5. * two(1.9)) as f64;
+                s.aim(k, turned_about([-0.34, -0.30, 0.89], nods), turned_about([0.12, -0.95, -0.28], nods));
             } else {
                 *s = Set { arm: std::array::from_fn(|i| if i == k { self.easy.set.arm[k] } else { s.arm[i] }), wrist: std::array::from_fn(|i| if i == k { self.easy.set.wrist[k] } else { s.wrist[i] }), ..*s };
                 let v = turned_about(arm_way(k, s.arm[k][0], s.arm[k][1]), -x);
                 let [az, el] = told(k, v);
                 s.arm[k][0] = az; s.arm[k][1] = el - 0.8 * two(1.3);
-                s.wrist[k][1] += 1.5 * two(1.9);
+                s.wrist[k][1] += 2.5 * two(1.9);
             }
             arms[k] = None;
         }

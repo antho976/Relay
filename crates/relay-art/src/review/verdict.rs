@@ -34,7 +34,7 @@ pub struct Seen {
 /// How much of a finding of `check` a player sees.
 fn worth(check: &str, error: bool) -> f32 {
     let w = match check {
-        "torn" | "shows" | "inside_out" | "flipped" | "poke" | "clip" | "held" | "hinge" | "facing" => 85.,
+        "torn" | "shows" | "plate" | "inside_out" | "flipped" | "poke" | "clip" | "held" | "hinge" | "facing" => 85.,
         "loose" | "cloth" | "jump" | "slide" | "ground" | "floats" | "open" | "loop" | "expect" | "stretch" => 65.,
         "balance" | "coarse" | "untouched" | "unfastened" | "buried" | "loose_end" | "off_centre" => 35.,
         "uv_overlap" | "uv_stretch" | "black" | "white" | "weights" | "weight" | "lifeless" | "bake_miss" | "size" => 30.,

@@ -569,6 +569,7 @@ fn measured(f: &Figure, c: &Clip) -> Motion {
     let still: Vec<String> = (1..f.joints.len()).filter(|&j| move_of[j] < 1.5 && carries[j] >= 2 && !f.joints[j].name.contains("ik")).map(|j| f.joints[j].name.clone()).take(12).collect();
     out.iter_mut().filter(|f| f.check == "poke").zip(pokes).for_each(|(f, p)| f.of = vec![p.garment, p.through, p.bone]);
     out.iter_mut().filter(|f| f.check == "torn").zip(tears).for_each(|(f, t)| f.of = vec![t.garment, t.bone]);
+    out.extend(super::harness::strays(f, c, &frames, &rest));
     crate::accept::sort(&mut out);
     let ok = !out.iter().any(|f| f.severity == Error);
     Motion {

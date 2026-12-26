@@ -295,7 +295,8 @@ f.armor(pieces, mat, trim=mat, strap="Strap", without=, thick, rim, out, stiff, 
   straps, under, fine, hide)   sets: full torso arms legs light. Pieces: gorget breastplate backplate plackart faulds belt tasset rerebrace
   vambrace couter pauldron gauntlet fingers cuisse greave poleyn sabaton helm mask; _l or _r is one side. Trim: rolled edges, rivets, buckles.
   Of a piece in lames the great one and the outermost have a trimmed edge, the rest a plain one; every=True: all.
-  Lames slide on bones of their own; faulds and tassets hang and lift off the thigh, in every clip. Leather straps with buckles close
+  Lames slide on bones of their own; faulds and tassets hang and lift off the thigh, in every clip, no further than it goes: a finding "plate"
+  names one that stands up by itself or bends, and when. Leather straps with buckles close
   what is open (straps=False: none); a belt is one all round, its buckle in front. Bare hands and feet get leather gloves and shoes under gauntlets and sabatons (under=False: not).
 f.helmet(kind, mat, trim=, open=0, border, roped, rivets, thick, rim)   on this head: armet (bevor, visor) bascinet (pointed, snouted visor)
   sallet (tail, half visor) barbute (one piece, open in a T) great. open=40: visor up; c.key(t, "visor", (-40, 0, 0)) turns it in a clip.
