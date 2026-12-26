@@ -1231,7 +1231,9 @@ materials, 5.9 (5.8.2 gives Python no way to either, and the import says so) get
 - **Covers, leaves, water and falls** get a parent each (`art_grown.py`: `M_Art_Cover`, `M_Art_Plant`, `M_Art_Water`, `M_Art_Falls`) with the same
   arithmetic as `render/cover.rs` and `render/water.rs`, so they lie there as they do here. A change to one is a change to the other:
   `cargo test -p relay-cli unreal_art` compiles the HLSL when `glslangValidator` is installed. Water is Unreal's single layer water, which flows
-  down its UVs; leaves move by the marks in their file. Seen in 5.9.0 on 25 December 2026. Only there, since the render has it not: a cover has pits and
+  down its UVs; leaves move by the marks in their file. Seen in 5.9.0 on 25 December 2026, water and ferns again on the 26th. A picture read there with `Texture2DSampleGrad` is told
+  how it changes with V turned over as V itself is, times `View.MaterialTextureDerivativeMultiply`: without the first all that is seen aslant is drawn
+  out into streaks, without the second it is blurred wherever the engine draws small and makes large. Only there, since the render has it not: a cover has pits and
   grains down to millimetres where a pixel is finer than its pictures, and leaves are darker where the mesh says they are shut in, and mirror little.
 - **Shoes and gloves** need nothing of their own there. The engine's own skinned man in boots and gloves, 24 moments a clip: his lowest
   point is 0 to 1 mm under the floor walking, creeping and standing, and 5.5 mm at most running, between flights of 43 mm.

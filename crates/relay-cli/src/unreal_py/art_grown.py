@@ -47,13 +47,16 @@ COVER = GRAIN + """    float3 P, X, Y, W;
     void Side(Texture2D C, Texture2D N, Texture2D O, SamplerState S, float2 At, float2 DX, float2 DY, float Much, float K, float Off, float Wide, float Soft, float Far, float3 Mean, inout float3 Color, inout float2 RO, inout float2 Lean, inout float3 Tone)
     {
         float2 A = At * K + float2(Off, Off * 1.7), B = At * K / 7.3 + float2(Wide, Wide * 1.7);
+        // The way they change turns with them: else a sampler that looks along a slant looks along the wrong one, and draws all that is seen aslant out into streaks.
         A.y = -A.y; B.y = -B.y;
-        DX *= K; DY *= K;
+        // Where a picture is drawn small and made large again the engine asks for more of a texture than one look at it covers; a sampler told how far to look does not know that by itself.
+        float More = View.MaterialTextureDerivativeMultiply * 0.7, Seen = max(length(DX), length(DY)) * K;
+        DX *= float2(K, -K) * More; DY *= float2(K, -K) * More;
         // A blade of grass seven times as long is a stick: of what grows the large reading has the tufts alone.
-        float Fine = max(max(length(DX), length(DY)) / 7.3, 1e-6);
+        float Fine = max(Seen * More / 7.3, 1e-6);
         float2 GX = DX / 7.3 * max(Soft / Fine, 1.0), GY = DY / 7.3 * max(Soft / Fine, 1.0);
         // Its relief is for what is far off, where the small one has gone flat: near, it makes a bank a crumpled cloth.
-        float Afar = Step(1.0 / 700.0, 1.0 / 90.0, Fine * 7.3);
+        float Afar = Step(1.0 / 700.0, 1.0 / 90.0, Seen);
         float3 Large = Texture2DSampleGrad(C, S, B, GX, GY).rgb;
         Color += Much * Texture2DSampleGrad(C, S, A, DX, DY).rgb * (1.0 + (0.18 + 0.37 * Afar) * Light(Large, Mean));
         float2 NA = Texture2DSampleGrad(N, S, A, DX, DY).rg, NB = Texture2DSampleGrad(N, S, B, GX, GY).rg;
@@ -120,7 +123,7 @@ float3 Color, Lean; float2 RO;
 BRANCH if (Along > 0.5)
 {
     float K = 1.0 / Wide;
-    float2 U = float2(UV.x, 1.0 - UV.y) * K, DX = UVX * K, DY = UVY * K, V = U / 7.3 + float2(0.5, 0.3);
+    float2 U = float2(UV.x, 1.0 - UV.y) * K, DX = UVX * K * View.MaterialTextureDerivativeMultiply * 0.7, DY = UVY * K * View.MaterialTextureDerivativeMultiply * 0.7, V = U / 7.3 + float2(0.5, 0.3);
     U.y = -U.y; V.y = -V.y;
     Color = Texture2DSampleGrad(BaseBC, S, U, DX, DY).rgb * (1.0 + 0.4 * R.Light(Texture2DSampleGrad(BaseBC, S, V, DX / 7.3, DY / 7.3).rgb, BaseMean));
     float2 G = Texture2DSampleGrad(BaseN, S, U, DX, DY).rg;

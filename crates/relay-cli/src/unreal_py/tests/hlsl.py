@@ -8,8 +8,8 @@ ENGINE = """#define BRANCH [branch]
 #define Texture2DSampleGrad(T, S, U, X, Y) T.SampleGrad(S, U, X, Y)
 #define Texture2DSampleLevel(T, S, U, L) T.SampleLevel(S, U, L)
 struct FMaterialPixelParameters { float3x3 TangentToWorld; float3 CameraVector; };
-struct FViewed { float RenderingReflectionCaptureMask; float RealTimeReflectionCapture; };
-static FViewed ResolvedView = (FViewed)0;
+struct FViewed { float RenderingReflectionCaptureMask; float RealTimeReflectionCapture; float MaterialTextureDerivativeMultiply; };
+static FViewed ResolvedView = (FViewed)0, View = (FViewed)0;
 """
 FLOATS = {1: "float", 2: "float2", 3: "float3", "CMOT_FLOAT1": "float", "CMOT_FLOAT2": "float2", "CMOT_FLOAT3": "float3"}
 
