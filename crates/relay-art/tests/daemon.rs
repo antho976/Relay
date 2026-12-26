@@ -157,7 +157,8 @@ fn a_call_ends_with_its_client_and_the_daemon_when_it_is_told_to() {
 fn a_stop_ends_what_its_own_folder_asked_for_and_nothing_else() {
     let mut d = Daemon::new("daemon-shared");
     let line = |s: UnixStream| { let mut l = String::new(); let _ = BufReader::new(s).read_line(&mut l); l };
-    let long = json!({"op": "render", "recipe": "art/a.star", "name": "One", "fresh": true, "size": [900, 700], "samples": 512, "noise": 1e-5, "seconds": 100});
+    // Long enough to outlast the stop, and over well before who waits for it gives up (60 s): a slow machine draws for as long as it may.
+    let long = json!({"op": "render", "recipe": "art/a.star", "name": "One", "fresh": true, "size": [900, 700], "samples": 512, "noise": 1e-5, "seconds": 20});
     let theirs = d.ask(long);
     // Two cloths of one body fall side by side, on threads of their own.
     let mine = Room::new("daemon-mine");
