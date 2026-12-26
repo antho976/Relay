@@ -93,6 +93,7 @@ fn build(s: &Spec) -> Rig {
     while b.tris() as f64 > want * 2.9 && coarse < 2.2 { coarse = (coarse * 1.4).min(2.2); b = drawn(&s.kind, coarse) }
     if s.wrecked { wreck::wreck(&mut b, &s.kind, s.seed) } else { wreck::wiped(&mut b) }
     b.want = want;
+    b.keep = ((want / f64::from(usual(&s.kind)) - 0.4) / 0.55).clamp(0., 1.);
     b
 }
 
@@ -101,11 +102,13 @@ fn fitted(b: &Rig) -> Fit {
     let eyes: Vec<shell::P> = b.points.iter().filter(|p| ["seat", "driver", "pilot"].iter().any(|n| p.name.starts_with(n))).flat_map(|p| [p.at, shell::add(p.at, [0., 0., 0.6])]).collect();
     let (seen, dot) = lined::shown(&b.parts, &eyes);
     let heaps: Vec<_> = b.parts.iter().zip(&seen).map(|(p, seen)| parted(&p.2, p.1, seen, dot)).collect();
-    let mut fit = Fit { off: 0., left: 0, open: Vec::new(), heaps };
+    let mut fit = Fit { off: 0., left: 0, open: Vec::new(), heaps, keep: b.keep };
     // Fewer than it may have: what one can look into is given another side after. How many those are shows only then.
     let mut more = b.want * 0.05;
     for _ in 0..4 {
-        (fit.off, fit.left) = off(b, &fit.heaps, (b.want * 0.997 - more).max(b.want * 0.5), fit.off);
+        (fit.off, fit.left) = off(b, &fit, (b.want * 0.997 - more).max(b.want * 0.5));
+        // So few are wanted that there is no room for every little thing.
+        while fit.left as f64 > b.want && fit.keep > 0. { fit.keep = (fit.keep - 0.5).max(0.); (fit.off, fit.left) = off(b, &Fit { off: 0., ..fit.clone() }, b.want * 0.95) }
         fit.open = lined::lined(&mut kept(b, &fit));
         let all = fit.open.iter().flat_map(|o| &o.1).map(Vec::len).sum::<usize>();
         fit.left += all;
@@ -118,7 +121,7 @@ fn fitted(b: &Rig) -> Fit {
 
 /// Every part as it is once triangles have gone.
 fn kept(b: &Rig, fit: &Fit) -> Vec<(String, rig::M, Shell)> {
-    let some = |i: usize| b.parts.iter().zip(&fit.heaps).enumerate().skip(i).step_by(4).map(|(n, (p, h))| (n, (p.0.clone(), p.1, if fit.off < 1e-6 { p.2.clone() } else { thinned(h, &p.0, p.1, fit.off) }))).collect::<Vec<_>>();
+    let some = |i: usize| b.parts.iter().zip(&fit.heaps).enumerate().skip(i).step_by(4).map(|(n, (p, h))| (n, (p.0.clone(), p.1, if fit.off < 1e-6 { p.2.clone() } else { thinned(h, &p.0, p.1, fit.off, fit.keep) }))).collect::<Vec<_>>();
     let some = &some;
     let mut all: Vec<_> = std::thread::scope(|s| (0..4).map(|i| s.spawn(move || some(i))).collect::<Vec<_>>().into_iter().flat_map(|t| t.join().unwrap_or_default()).collect());
     all.sort_by_key(|x| x.0);
@@ -201,8 +204,8 @@ fn only(s: &Shell, is: impl Fn(&[u32; 3]) -> bool) -> Shell {
 impl Heap {
     /// With no more triangles than it takes to stay within `by`. What is thinner than that would be gone, a rope or a bar and
     /// the one beside it not, and a small hole would be shut: a piece that loses too much of itself, or gains, is thinned
-    /// again by itself, nearer.
-    fn fewer(&self, by: f64) -> Shell {
+    /// again by itself, nearer. `keep` is how strictly: 1 wholly, 0 not at all.
+    fn fewer(&self, by: f64, keep: f64) -> Shell {
         let of = |s: &Shell, t: &[u32; 3]| self.at.get(&place(s.p[t[0] as usize])).copied().unwrap_or(0);
         let (mut out, mut left, mut by) = (Shell::default(), self.of.clone(), by);
         for _ in 0..4 {
@@ -210,7 +213,7 @@ impl Heap {
             let now = Shell::of(&m);
             let mut has = vec![0.; self.room.len()];
             now.t.iter().for_each(|t| has[of(&now, t) as usize] += bare(&now, t));
-            let poor: Vec<bool> = has.iter().zip(&self.room).map(|(a, [b, c])| a < b || a > c).collect();
+            let poor: Vec<bool> = has.iter().zip(&self.room).map(|(a, [b, c])| *a < b * keep || a * keep > *c).collect();
             out.add(&only(&now, |t| !poor[of(&now, t) as usize]));
             left = only(&left, |t| poor[of(&left, t) as usize]);
             if left.t.is_empty() { return out }
@@ -274,7 +277,7 @@ fn leeway(bone: &str, m: rig::M) -> f64 {
 }
 
 /// A part with no more triangles than it takes to stay within `off` of what was drawn. Little things keep all they have.
-fn thinned(heaps: &[Heap], bone: &str, of: rig::M, off: f64) -> Shell {
+fn thinned(heaps: &[Heap], bone: &str, of: rig::M, off: f64, keep: f64) -> Shell {
     // A ram's halves and a cable keep their length however few there are to be: they have to reach.
     let most = if bone.starts_with("ram_") || bone.starts_with("rod_") { 0.004 } else { f64::MAX };
     // And the ropes that hold a foresail keep their points, or they could not bend as it draws them along.
@@ -285,19 +288,20 @@ fn thinned(heaps: &[Heap], bone: &str, of: rig::M, off: f64) -> Shell {
         if whole || off < 1e-6 || s.t.len() < 40 { out.add(s); continue }
         // What is made of a thousand thin boards has to give some of them up too.
         let by = (off * leeway(bone, of) * loose).min(most);
-        out.add(&h.fewer(by.min(may.max(by * 0.25))));
+        out.add(&h.fewer(by.min(may.max(by * 0.25)), keep));
     }
     out
 }
 
 /// How far that has to be for all of it to have `want` triangles: the same everywhere, so they stay where there is shape; and how
-/// many are left. `last` is how far it was the last time, or 0.
-fn off(b: &Rig, heaps: &[Vec<Heap>], want: f64, last: f64) -> (f64, usize) {
+/// many are left. `fit` says how far it was the last time, or 0.
+fn off(b: &Rig, fit: &Fit, want: f64) -> (f64, usize) {
+    let (last, keep) = (fit.off, fit.keep);
     if b.tris() as f64 <= want { return (0., b.tris()) }
-    let all: Vec<(&str, rig::M, &Vec<Heap>)> = b.parts.iter().zip(heaps).filter(|p| !p.1.is_empty()).map(|(p, h)| (p.0.as_str(), p.1, h)).collect();
+    let all: Vec<(&str, rig::M, &Vec<Heap>)> = b.parts.iter().zip(&fit.heaps).filter(|p| !p.1.is_empty()).map(|(p, h)| (p.0.as_str(), p.1, h)).collect();
     // On threads of its own: `built` holds its lock meanwhile, and one of rayon's that waits here could take up another
     // part, ask for that lock and wait for itself.
-    let few = |off: f64, i: usize| all.iter().skip(i).step_by(4).map(|(n, m, k)| thinned(k, n, *m, off).t.len()).sum::<usize>();
+    let few = |off: f64, i: usize| all.iter().skip(i).step_by(4).map(|(n, m, k)| thinned(k, n, *m, off, keep).t.len()).sum::<usize>();
     let count = |off: f64| std::thread::scope(|s| (0..4).map(|i| s.spawn(move || few(off, i))).collect::<Vec<_>>().into_iter().map(|t| t.join().unwrap_or(0)).sum::<usize>());
     // Near what it was, when there is a last time.
     for (mut lo, mut hi, steps) in [(last * 0.75, last * 1.35, 5), (1e-5, 0.2, 10)] {
@@ -328,7 +332,7 @@ pub fn make(p: &Piece) -> Result<Mesh, String> {
     let part = b.parts.get(n).ok_or("no such part")?;
     if part.2.t.is_empty() { return Err("there is nothing of it in that stuff".into()) }
     let fit = b.fit();
-    let mut s = if fit.off < 1e-6 { part.2.clone() } else { thinned(&fit.heaps[n], &part.0, part.1, fit.off) };
+    let mut s = if fit.off < 1e-6 { part.2.clone() } else { thinned(&fit.heaps[n], &part.0, part.1, fit.off, fit.keep) };
     if inner {
         let mut sides = Shell::default();
         for (by, open) in &fit.open { let back = lined::turned(&s, &open[n], *by); s.add(&back); sides.add(&back) }

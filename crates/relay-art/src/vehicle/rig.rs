@@ -31,6 +31,8 @@ pub struct Fit {
     pub open: Vec<(f64, Vec<Vec<u32>>)>,
     /// Of each part, its pieces in the heaps they are thinned by.
     pub heaps: Vec<Vec<super::Heap>>,
+    /// How strictly no little thing is dropped: 1 wholly, 0 not at all.
+    pub keep: f64,
 }
 
 #[derive(Clone)]
@@ -42,6 +44,8 @@ pub struct Rig {
     pub coarse: f64,
     /// How many triangles it may have.
     pub want: f64,
+    /// How strictly it keeps its little things then: 1 with as many triangles as it has unless told, 0 with four tenths of that.
+    pub keep: f64,
     /// Worked out when it is first asked for: bones, clips and paint do without.
     fit: OnceLock<Fit>,
     /// What each wiper goes over: whose it is, where it turns (x along the blade as it lies, z out of the glass), from and to how
@@ -54,7 +58,7 @@ pub struct Rig {
 fn right(n: &str) -> String { n.strip_suffix("_l").map_or_else(|| n.to_string(), |s| format!("{s}_r")) }
 
 impl Rig {
-    pub fn new(coarse: f64) -> Rig { Rig { bones: Vec::new(), parts: Vec::new(), points: Vec::new(), coarse, want: f64::MAX, fit: OnceLock::new(), wipes: Vec::new(), pulls: Vec::new() } }
+    pub fn new(coarse: f64) -> Rig { Rig { bones: Vec::new(), parts: Vec::new(), points: Vec::new(), coarse, want: f64::MAX, keep: 1., fit: OnceLock::new(), wipes: Vec::new(), pulls: Vec::new() } }
     pub fn bone(&mut self, name: &str, parent: &str, at: P, about: P) { self.bones.push(Bone { name: name.into(), parent: parent.into(), at, about }) }
     /// Every piece there is something of, with its bone and its stuff: the parts, then the inner sides of those that have one.
     pub fn pieces(&self) -> Vec<(usize, &str, M)> {
