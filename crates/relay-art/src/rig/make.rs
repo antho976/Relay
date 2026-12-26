@@ -56,12 +56,16 @@ impl Figure {
 
     /// The same with about `tris` triangles. Points kept are points there were, so weights and
     /// face shapes stay with them.
-    pub fn fewer(&self, tris: usize) -> Result<Figure, String> {
+    pub fn fewer(&self, tris: usize) -> Result<Figure, String> { self.fewer_in(&self.clips, tris) }
+
+    /// The same, by how it goes in clips that may be another's of the same bones.
+    pub fn fewer_in(&self, clips: &[super::Clip], tris: usize) -> Result<Figure, String> {
+        let poses = self.unlike(clips);
         let mut m = self.mesh.clone();
         // Which point each was, carried through as a corner layer.
         m.set_layer("was", Domain::Corner, Data::U32(m.corner_verts.clone()));
         // Its seams kept as long as that will do: a triangle across two pieces of its paint shows a strip of all that lies between them there.
-        let m = crate::solid::fewer_sewn(&m, tris)?;
+        let m = crate::solid::fewer_posed(&m, tris, &poses, false)?;
         let m = if m.faces() > tris { crate::solid::fewer(&m, tris, 0.)? } else { m };
         let was = m.u32s("was").ok_or("lost its points")?.to_vec();
         let mut to = std::collections::HashMap::new();
@@ -80,6 +84,27 @@ impl Figure {
             x.moves.sort_by_key(|m| m.0);
         });
         Ok(f)
+    }
+
+    /// Where its points are at a few moments of these clips that are the least alike.
+    fn unlike(&self, clips: &[super::Clip]) -> Vec<Vec<V3>> {
+        let n = self.mesh.vertices();
+        let all: Vec<(&super::Clip, usize)> = clips.iter().filter(|c| c.frames.iter().all(|f| f.len() == self.joints.len())).flat_map(|c| (0..c.frames.len()).step_by(c.frames.len().div_ceil(8).max(1)).map(move |i| (c, i))).collect();
+        if n < 2 || all.is_empty() { return Vec::new() }
+        let at = |(c, i): (&super::Clip, usize)| self.posed(&c.frames[i], c.morphs.get(i).map_or(&[], |m| m));
+        // By how far points of it are from others of it: where all of it goes to is no difference.
+        let step = (n / 800).max(1);
+        let apart = |p: &[V3]| -> Vec<f32> { (0..n).step_by(step).map(|v| len(sub(p[v], p[(v + n / 3) % n]))).collect() };
+        let is: Vec<Vec<f32>> = all.par_iter().map(|m| apart(&at(*m))).collect();
+        let mut far = vec![f32::MAX; all.len()];
+        let (mut last, mut out) = (apart(&self.mesh.positions), Vec::new());
+        for _ in 0..crate::solid::MOST_POSES {
+            for (f, x) in far.iter_mut().zip(&is) { *f = f.min(x.iter().zip(&last).map(|(a, b)| (a - b) * (a - b)).sum::<f32>()) }
+            let Some(next) = (0..all.len()).max_by(|a, b| far[*a].total_cmp(&far[*b]).then(b.cmp(a))).filter(|i| far[*i] > 1e-6) else { break };
+            last = is[next].clone();
+            out.push(at(all[next]));
+        }
+        out
     }
 
     /// The lines each bone that skin may hang on runs along: to its children, or a little on for the last.
@@ -619,6 +644,8 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
             let low = |k: usize| crate::cloth::kind(&r.parts[k].part.shape).is_some_and(|n| ["trousers", "shorts", "skirt", "kilt"].contains(&n.as_str()));
             !low(own[i]) && own[i + 1..].iter().any(|k| low(*k))
         }).and_then(|f| crate::cloth::tuck::loosened(f, files, at, under).ok().flatten()));
+        // A belt is tight over all that is under it, whatever was tucked in and blouses out over it.
+        for n in &belted { if let Some(w) = belt_on(own[*n]) { (0..*n).for_each(|m| { cinched(&mut all[m], m, w, false); }) } }
         all.iter_mut().zip(own_size).for_each(|(l, [at, tris])| { l.at.truncate(at); l.arm.truncate(at); l.tris.truncate(tris) });
         (own.into_iter().zip(all).collect(), alone)
     };
@@ -928,6 +955,26 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
                 skin[v] = hang_on(super::dress::few(w.into_iter().filter(|(_, x)| *x > 0.004).collect(), 4, &back), 4);
             }
             hung[k] = true;
+        }
+        // A button goes whole with the cloth it is seen to be on, a cuff turned back and no sleeve under that.
+        for k in (first..holders.len()).filter(|k| worn[*k].is_some() && crate::cloth::buttons(&r.parts[*k - first].part.shape).is_some()) {
+            let on: Vec<u32> = (0..m.faces()).filter(|t| { let o = part[*t] as usize; o != k && o >= first && worn[o].is_some() && side[*t].is_multiple_of(2) && falls(o - first).is_some() && falls(o - first) == falls(k - first) }).map(|t| t as u32).collect();
+            if on.is_empty() { continue }
+            let tree = relay_mesh::bvh::Bvh::new(on.iter().map(|t| { let v = m.face_verts(*t as usize); [0, 1, 2].map(|c| m.positions[v[c] as usize]) }).collect());
+            let own: Vec<usize> = (0..m.vertices()).filter(|v| of[*v] == k as u32).collect();
+            let near = super::dress::round(&one(&own, &own.iter().map(|v| m.positions[*v]).collect::<Vec<_>>()).tris().collect::<Vec<_>>(), own.len());
+            let mut had = vec![false; own.len()];
+            for v in 0..own.len() {
+                if std::mem::replace(&mut had[v], true) { continue }
+                let (mut piece, mut i) = (vec![v], 0);
+                while i < piece.len() { for n in &near[piece[i]] { if !std::mem::replace(&mut had[*n as usize], true) { piece.push(*n as usize) } } i += 1 }
+                let mid = mul(piece.iter().fold([0.; 3], |s, i| add(s, m.positions[own[*i]])), 1. / piece.len() as f32);
+                let Some((_, q, t)) = tree.nearest(mid, 0.03) else { continue };
+                // The nearest corner of the face it is over holds it.
+                let Some(c) = m.face_verts(on[t as usize] as usize).iter().copied().min_by(|a, b| len(sub(m.positions[*a as usize], q)).total_cmp(&len(sub(m.positions[*b as usize], q)))) else { continue };
+                let with = skin[c as usize];
+                piece.iter().for_each(|i| skin[own[*i]] = with);
+            }
         }
         // What is cut from the skin, mail or a suit, and what is sewn and does not swing lie pressed under a plate strapped over them and go with
         // that, more the further in from its edge: by the skin's own weights a shoulder that swings would drag mail out through the backplate.

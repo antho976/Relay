@@ -548,17 +548,6 @@ fn land(f: &Fall, files: &Files, body: Option<&Figure>, all: &[Mesh], on: &[Mesh
             if crossings(&b.at, &b.tris, f.step) >= through { b.at = was; break }
         }
     }
-    // A side across a hollow, between two legs, may have its ends out and its middle in what it lies on: both go out by that.
-    if !f.quick { for _ in 0..4 {
-        use rayon::prelude::*;
-        let at = &b.at;
-        let need: Vec<([u32; 3], V)> = b.tris.par_iter().with_min_len(256).filter_map(|t| LOOKED.iter().filter_map(|g| { let q = spot(at, t, g); walls.iter().filter_map(|w| w.look(q, 0.1)).filter(|l| l.0 < -0.0012).min_by(|a, b| a.0.total_cmp(&b.0)).map(|l| (-l.0, l.2)) }).max_by(|a, b| a.0.total_cmp(&b.0)).map(|(d, way)| (*t, mul(way, d)))).collect();
-        if need.is_empty() { break }
-        let mut by: HashMap<u32, V> = HashMap::new();
-        for (t, d) in need { for v in t { let e = by.entry(v).or_insert([0.; 3]); if len(d) > len(*e) { *e = d } } }
-        by.retain(|v, _| !b.held[*v as usize]);
-        by.into_iter().for_each(|(v, d)| b.at[v as usize] = add(b.at[v as usize], d));
-    } }
     clock.at("last touches");
     let x = std::mem::take(&mut b.at);
     use rayon::prelude::*;

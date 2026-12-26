@@ -568,6 +568,7 @@ impl Engine {
         clock.at("clips");
         let still = *want == Want::Still && !unmade.is_empty();
         let mut lods = body.lods.clone();
+        let mut sims: Option<Arc<crate::rig::swing::Swung>> = None;
         if !figure.sways.is_empty() && !still {
             // What swings depends on every clip, and on no colour.
             let key = hash(&serde_json::json!("swing"), &[], &[&[body_key], &keys[..]].concat());
@@ -602,6 +603,7 @@ impl Engine {
                 swung.onto(f);
                 if !gone.is_empty() { *f = f.with_faces(|t| gone.binary_search(&t).is_err()); }
             }
+            sims = Some(swung);
         }
         // Hands on a lap lie on the coat as it fell, not as it would hang.
         if !still && crate::rig::lap::lies(&figure) {
@@ -651,7 +653,7 @@ impl Engine {
         let mended = kept.or_else(|| draft.then(Default::default)).unwrap_or_else(|| {
             let from = Instant::now();
             let _now = crate::now::doing(&r.span.file, format!("{}: its clothes in the deepest poses", r.name));
-            let m = Arc::new(crate::rig::mend::mend(&figure, &lods));
+            let m = Arc::new(crate::rig::mend::mend(&figure, sims.as_ref().map_or(&[], |s| &s.sims), &lods));
             self.keep(&self.mended, "mended", key, &m, from);
             m
         });
@@ -721,7 +723,8 @@ impl Engine {
         let hairs = strips.iter().flat_map(|c| c.iter()).filter_map(|c| c.lods.first()).map(|p| p.tris.len()).sum::<usize>();
         if let Some(most) = r.done.as_ref().and_then(|d| d.tris).map(|n| (n as usize).saturating_sub(hairs).max(100)).filter(|n| figure.mesh.faces() > *n) {
             let _now = crate::now::doing(&r.span.file, format!("{}: thinned to {} triangles", r.name, most + hairs));
-            let fewer = |f: &Figure, n: usize| f.fewer(n.max(4)).map_err(|message| RecipeError { at: r.span.clone(), message, fix: None });
+            let clips = figure.clips.clone();
+            let fewer = |f: &Figure, n: usize| f.fewer_in(&clips, n.max(4)).map_err(|message| RecipeError { at: r.span.clone(), message, fix: None });
             figure = fewer(&figure, most)?;
             for (l, s) in lods.iter_mut().zip(r.done.iter().flat_map(|d| &d.lods)) { *l = fewer(l, (most as f64 * s) as usize)? }
         }
