@@ -72,7 +72,8 @@ pub(super) fn metal(o: &Of, m: &Kept) -> Vec<Layer> {
         let spots = o.cloud(0.0055, 0.55, 0.3, 14);
         let swarm = (o.cloud(0.05, 0.72, 0.3, 15) + low() * 0.25).step(0.81 - 0.16 * age, 0.90 - 0.16 * age) * ((0.7 + age) * m.pits).min(1.);
         // Rust starts in them and bleeds out round the swarm, thinner and paler the farther it goes.
-        let bleeds = (0.25 * wear + 0.55 * dirt + age).min(0.9) * m.pits;
+        // Whoever says how much rust there is gets no more of it here.
+        let bleeds = (0.25 * wear + 0.55 * dirt + age).min(0.9).min(o.0.rust.map_or(0.9, |r| 1.5 * r)) * m.pits;
         // Brass and gold have none.
         if bleeds > 0. && !fine && (c[0] - c[2]).abs() < 0.12 {
             let round = (o.cloud(0.05, 0.72, 0.3, 15) + low() * 0.25 + (o.cloud(0.006, 0.72, 0.2, 68) + Field::Num(-0.5)) * 0.22).step(0.70 - 0.16 * age, 0.88 - 0.16 * age);
