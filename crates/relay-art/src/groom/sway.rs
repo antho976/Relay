@@ -303,7 +303,9 @@ fn outside(wall: &Figure, body: &[Clip], joints: &[Joint], clips: &mut [Vec<Vec<
         [0.5, 1.].map(|t| high(b.point(mul(end(l, k), t)), &still, &normal, &first).map_or(HIGH, |x| x.0.clamp(0., HIGH)))
     }).collect()).collect();
     for (clip, frames) in body.iter().zip(clips) {
-        clip.frames.par_iter().zip(frames).for_each(|(body, pose)| {
+        let own: Vec<usize> = lines.iter().flat_map(|l| l.0..l.0 + l.2.len()).collect();
+        let fell: Vec<Vec<Q>> = frames.iter().map(|p| own.iter().map(|j| p[*j].r).collect()).collect();
+        clip.frames.par_iter().zip(&mut *frames).for_each(|(body, pose)| {
             let now = globals(&wall.joints, body);
             let there = wall.points(body, &bare);
             let by = wall.moves(body);
@@ -341,6 +343,29 @@ fn outside(wall: &Figure, body: &[Clip], joints: &[Joint], clips: &mut [Vec<Vec<
                 }
             }
         });
+        gently(frames, &own, &fell, (clip.fps * 0.1).round().max(1.) as usize, clip.looped);
+    }
+}
+
+/// How far each bone was turned out goes evenly from frame to frame: a lock that comes free of a shoulder in one frame would jump,
+/// and a clip that goes round would not end as it starts.
+fn gently(frames: &mut [Vec<Trs>], own: &[usize], fell: &[Vec<Q>], wide: usize, round: bool) {
+    let n = frames.len();
+    if n < 3 { return }
+    let much: Vec<Vec<Q>> = frames.iter().zip(fell).map(|(p, fell)| own.iter().zip(fell).map(|(j, was)| norm(qmul(inv(*was), p[*j].r))).collect()).collect();
+    for (i, pose) in frames.iter_mut().enumerate() {
+        for (k, j) in own.iter().enumerate() {
+            let mid = much[if round { i % (n - 1) } else { i }][k];
+            let mut sum = [0f32; 4];
+            for d in -(wide as i32)..=wide as i32 {
+                let at = i as i32 + d;
+                let at = if round { at.rem_euclid(n as i32 - 1) } else { at.clamp(0, n as i32 - 1) } as usize;
+                let (q, w) = (much[at][k], (wide as i32 + 1 - d.abs()) as f32);
+                let w = if (0..4).map(|c| q[c] * mid[c]).sum::<f32>() < 0. { -w } else { w };
+                (0..4).for_each(|c| sum[c] += q[c] * w);
+            }
+            pose[*j].r = norm(qmul(fell[i][k], norm(sum)));
+        }
     }
 }
 
@@ -357,5 +382,26 @@ impl Swayed {
         }
         f.chains.extend(self.chains.iter().cloned());
         f.swung.extend(self.said.iter().cloned());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_lock_pushed_out_in_one_frame_does_not_jump_and_a_round_clip_ends_as_it_starts() {
+        let still = [0., 0., 0., 1.];
+        let mut frames = vec![vec![Trs::HERE]; 21];
+        // Turned out far in the last frame alone, as where a hair's breadth says whether it is.
+        frames[20][0].r = axis([1., 0., 0.], 0.6);
+        gently(&mut frames, &[0], &vec![vec![still]; 21], 3, true);
+        let apart = |a: Q, b: Q| 2. * (0..4).map(|c| a[c] * b[c]).sum::<f32>().abs().min(1.).acos();
+        assert!(apart(frames[0][0].r, frames[20][0].r) < 1e-3);
+        let mut frames = vec![vec![Trs::HERE]; 21];
+        frames[10][0].r = axis([1., 0., 0.], 0.6);
+        gently(&mut frames, &[0], &vec![vec![still]; 21], 3, true);
+        let most = frames.windows(2).map(|w| apart(w[0][0].r, w[1][0].r)).fold(0., f32::max);
+        assert!(most < 0.08 && most > 0.01, "{most}");
     }
 }
