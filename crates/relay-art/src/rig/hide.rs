@@ -23,6 +23,8 @@ const BURIED: f32 = 0.10;
 /// round it did not show: it is a hip that came out through the skirt for a moment.
 const SPOT: f32 = 0.0045;
 const ASIDE: f32 = 0.07;
+/// Skin that came out of a shirt by less than this is in it all the same.
+const UNDER: f32 = 0.008;
 /// So far round what would be a scrap in the cloth nothing goes.
 const STAYS: f32 = 0.08;
 /// What swings is held this far over the hips' joints, and hangs free below.
@@ -123,7 +125,8 @@ pub fn never(f: &Figure, clips: &[Clip]) -> Vec<usize> {
         all.iter_mut().enumerate().filter(|(_, a)| !**a).for_each(|(t, a)| *a = beside[t].iter().any(|b| was.get(*b as usize).is_some_and(|b| *b)));
     }
     let rest = &f.mesh.positions;
-    let over = Bvh::new(f.mesh.tris().enumerate().filter(|(t, _)| worn[*t] > 0 && worn[*t].is_multiple_of(2)).map(|(_, v)| v.map(|v| rest[v as usize])).collect());
+    let outer: Vec<usize> = (0..n).filter(|t| worn[*t] > 0 && worn[*t].is_multiple_of(2)).collect();
+    let over = Bvh::new(outer.iter().map(|t| tris[*t].map(|v| rest[v as usize])).collect());
     let layers = worn.iter().map(|w| *w as usize / 2).max().unwrap_or(0) + 1;
     let bare: Vec<Option<Bvh>> = (0..layers).map(|l| {
         let own: Vec<[V3; 3]> = (0..n).filter(|t| shown[*t] && worn[*t] as usize / 2 == l).map(|t| tris[t].map(|v| rest[v as usize])).collect();
@@ -163,6 +166,16 @@ pub fn never(f: &Figure, clips: &[Clip]) -> Vec<usize> {
             let way = unit(cross(sub(b, a), sub(c, a)));
             if (!w.swings(g) || mid[2] > held) && lined[g as usize][1].as_ref().is_some_and(|o| o.nearest(mid, BURIED * k).is_none())
                 && super::make::free(&over, mid, if inner(*t) { mul(way, -1.) } else { way }, k).take(FREE + 1).count() <= FREE { return true }
+        }
+        // Skin in a shirt under a vest is as deep in the shirt as ever where the vest ends: in an armpit it was kept by the vest's armhole, and
+        // stood out through the sleeve beside it.
+        if g > 0 && worn[*t] == 0 && person && !of_hand(*t) {
+            let [a, b, c]: [V3; 3] = tris[*t].map(|v| rest[v as usize]);
+            let way = unit(cross(sub(b, a), sub(c, a)));
+            let from = add(mul(add(add(a, b), c), 1. / 3.), mul(way, -UNDER * k));
+            let own = over.ray(from, way, DEEP * k).map_or(0, |h| worn[outer[h.tri as usize]] / 2);
+            if own > 0 && own != g && !w.swings(own) && !f.keeps.contains(&own) && lined[own as usize][1].as_ref().is_some_and(|o| o.nearest(from, BURIED * k).is_none())
+                && super::make::free(&over, from, way, k).take(FREE + 1).count() <= FREE { return true }
         }
         if shown[*t] || !w.covered(*t) || of_hand(*t) && !gloved[w.over(*t) as usize] || f.keeps.contains(&w.over(*t)) { return false }
         let [a, b, c]: [V3; 3] = tris[*t].map(|v| rest[v as usize]);
