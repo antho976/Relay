@@ -261,6 +261,8 @@ fn cockpit(b: &mut Rig, k: &Body, cu: f64, v: Q, split: f64) {
             };
             b.on(bone, M::Second).grid(&foot, n, 2, true);
         } }
+        // The screen that stays is seen from behind once the rest is up: it has a thickness of its own.
+        let glass = if bone == c { Lay { deep: 0.006, back: true, ..glass } } else { glass };
         for h in &holes { b.on(bone, M::Glass).panel(&bulge, &super::car::drawn_in(&bulge, h, -0.012), &[], &glass) }
     }
     // Two arms behind it on their pin, rams, locks along its foot, a seal on the rim.
