@@ -4,6 +4,7 @@
 pub mod arms;
 pub mod blade;
 pub mod carry;
+pub mod carve;
 pub mod charm;
 pub mod fasten;
 pub mod fit;
@@ -32,6 +33,7 @@ pub mod sheet;
 pub mod tie;
 pub mod told;
 pub mod wood;
+pub mod works;
 
 use crate::recipe::{Shape, Solid};
 use relay_mesh::Mesh;
@@ -51,6 +53,8 @@ pub enum Thing {
     Cluster(horned::Cluster),
     Wing(horned::Wing),
     Charm(charm::Charm),
+    Carving(carve::Carving),
+    Works(works::Works),
     Wood(Box<wood::Wood>),
     Chimney(lamp::Chimney),
     Gun(Box<gun::Gun>),
@@ -79,6 +83,8 @@ impl Thing {
             Thing::Carry(c) => c.mats().iter().copied().zip(c.parts()).collect(),
             Thing::Strap(s) => s.mats().iter().copied().zip(s.parts()).collect(),
             Thing::Charm(c) => c.mats().iter().copied().zip(c.parts()).collect(),
+            Thing::Carving(c) => vec![("Wood", c.skin())],
+            Thing::Works(w) => w.mats().iter().copied().zip(w.parts()).collect(),
             Thing::Chimney(c) => lamp::MATS.into_iter().zip(c.parts()).collect(),
             Thing::Gauge(g) => g.mats().iter().copied().zip(g.parts()).collect(),
             Thing::Arm(_) => Vec::new(),
@@ -105,9 +111,10 @@ impl Thing {
         if let Thing::Arm(a) = self { return a.mats() }
         if let Thing::Robot(p) = self { return vec![(0, p.stuff())] }
         let wire = |s: &blade::Sword| s.wrap == "wire";
-        let all: &[&'static str] = match self { Thing::Wood(_) | Thing::Robot(_) | Thing::Arm(_) | Thing::Gun(_) => &[], Thing::Chimney(_) => &lamp::MATS, Thing::Fitting(_) => &["Iron", "Brass"], Thing::Blade(_) | Thing::Wing(_) => &horned::MATS[..1], Thing::Cluster(c) => c.mats(), Thing::Charm(c) => c.mats(), Thing::Gauge(g) => g.mats(), Thing::Carry(c) => c.mats(), Thing::Strap(s) => s.mats(), Thing::Sword(_) => &["Blade", "Steel", "Grip", "Wire", "Brass"], Thing::Scabbard(_) => &["Scabbard", "Brass", "Strap", "Thread", "Blade", "Steel", "Grip", "Wire"] };
+        let all: &[&'static str] = match self { Thing::Wood(_) | Thing::Robot(_) | Thing::Arm(_) | Thing::Gun(_) => &[], Thing::Chimney(_) => &lamp::MATS, Thing::Carving(_) => &["Wood"], Thing::Works(w) => w.mats(), Thing::Fitting(_) => &["Iron", "Brass"], Thing::Blade(_) | Thing::Wing(_) => &horned::MATS[..1], Thing::Cluster(c) => c.mats(), Thing::Charm(c) => c.mats(), Thing::Gauge(g) => g.mats(), Thing::Carry(c) => c.mats(), Thing::Strap(s) => s.mats(), Thing::Sword(_) => &["Blade", "Steel", "Grip", "Wire", "Brass"], Thing::Scabbard(_) => &["Scabbard", "Brass", "Strap", "Thread", "Blade", "Steel", "Grip", "Wire"] };
         let there = |n: &str| match self {
-            Thing::Wood(_) | Thing::Fitting(_) | Thing::Gauge(_) | Thing::Carry(_) | Thing::Blade(_) | Thing::Wing(_) | Thing::Cluster(_) | Thing::Charm(_) | Thing::Chimney(_) | Thing::Gun(_) | Thing::Arm(_) | Thing::Robot(_) => true,
+            Thing::Wood(_) | Thing::Fitting(_) | Thing::Gauge(_) | Thing::Carry(_) | Thing::Blade(_) | Thing::Wing(_) | Thing::Cluster(_) | Thing::Charm(_) | Thing::Chimney(_) | Thing::Carving(_) | Thing::Gun(_) | Thing::Arm(_) | Thing::Robot(_) => true,
+            Thing::Works(w) => w.has(n),
             Thing::Strap(s) => match n { "Brass" | "Steel" => s.ends == "rivets" || s.buckle.is_some(), "Thread" => s.sewn || s.ends == "loops", _ => true },
             Thing::Sword(s) => n != "Wire" || wire(s),
             Thing::Scabbard(c) => match n { "Strap" => c.hang != "none", "Thread" => c.hang == "hanger", "Blade" | "Steel" | "Grip" => c.holds, "Wire" => c.holds && wire(&c.sword), _ => true },
@@ -159,7 +166,7 @@ pub fn tied(s: &Shape) -> Option<&tie::Tie> {
 
 /// Whether it is a part of a strap, which comes with stuffs nobody asked for by name.
 pub fn strapped(s: &Shape) -> bool {
-    forged(s).is_some_and(|f| matches!(f.what, Thing::Strap(_))) || tied(s).is_some_and(|t| matches!(t.what, tie::Line::Strap(_)))
+    forged(s).is_some_and(|f| matches!(f.what, Thing::Strap(_) | Thing::Works(_) | Thing::Carving(_))) || tied(s).is_some_and(|t| matches!(t.what, tie::Line::Strap(_)))
 }
 
 /// What a part of one is like when its recipe says nothing of its stuff.
@@ -171,5 +178,5 @@ pub fn like(s: &Shape) -> Option<&'static str> {
         if let Thing::Robot(p) = &f.what { return Some(crate::mech::paint::plain(p.stuff())) }
     }
     let name = match forged(s) { Some(f) => f.what.mats().iter().find(|m| m.0 == f.part)?.1, None => { let t = tied(s)?; t.what.mats().get(t.part as usize)? } };
-    Some(match name { "Blade" | "Steel" => "steel", "Iron" => "iron", "Brass" | "Wire" => "brass", "Thread" => "linen", "Case" | "Knob" => "bakelite", "Face" | "White" => "enamel", "Ink" | "Needle" => "ink", "Glass" => "glass", "Wood" => "wood", "Metal" => "bronze", "Webbing" => "webbing", "Gem" => "gem", "Bead" => "lacquer", "Feather" => "feather", _ => "leather" })
+    Some(match name { "Blade" | "Steel" => "steel", "Iron" => "iron", "Brass" | "Wire" => "brass", "Thread" | "Wick" => "linen", "Flame" => "lamp", "Felt" => "wool", "Bright" => "chrome", "Case" | "Knob" => "bakelite", "Face" | "White" => "enamel", "Ink" | "Needle" => "ink", "Glass" => "glass", "Wood" => "wood", "Metal" => "bronze", "Webbing" => "webbing", "Gem" => "gem", "Bead" => "lacquer", "Feather" => "feather", _ => "leather" })
 }

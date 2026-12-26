@@ -10,7 +10,7 @@ use std::f32::consts::{PI, TAU};
 
 pub const HINGES: &[&str] = &["strap", "butt", "leaf"];
 pub const LOCKS: &[&str] = &["padlock", "pin", "none"];
-pub const HANDLES: &[&str] = &["drop", "ring", "bail", "bar"];
+pub const HANDLES: &[&str] = &["drop", "ring", "bail", "bar", "leather"];
 pub const HEADS: &[&str] = &["dome", "rose", "square", "slot", "hex", "flat", "beaten"];
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -360,18 +360,20 @@ fn handle(m: &mut Skin, trim: &mut Skin, kind: &str, wide: f32, bar: f32, open: 
     let rr = bar * 0.42;
     // The roses its eyes are on, and the eyes: a cheek each side of the bar, with a pin.
     let hung = |m: &mut Skin, x: f32| {
-        let o: Vec<P> = slab(bar * 5.2, bar * 7.6, bar * 2.4).iter().map(|p| [p[0] + x, p[1]]).collect();
+        let o: Vec<P> = slab(bar * 6.0, bar * 7.8, bar * 2.6).iter().map(|p| [p[0] + x, p[1]]).collect();
         plate(m, &Way::WALL, &o, &[], bar * 0.34, bar * 0.14, |_| 0.);
         for y in [-1f32, 1.] { head(m, Way::WALL.put([x, y * bar * 2.75], bar * 0.34), [0., -1., 0.], [0.7, 0., 0.7], rr, nail) }
         for s in [-1f32, 1.] {
             // Round over the pin, square to the plate.
-            let cheek: Vec<P> = (0..=12).map(|i| { let a = PI * i as f32 / 12.; [a.cos() * eye * 0.82, stand + a.sin() * eye * 0.82] }).chain([[-eye * 0.95, 0.], [eye * 0.95, 0.]]).collect();
-            let t = bar * 0.5;
-            let at = x + s * bar * 1.45 - if s > 0. { 0. } else { t } + if s > 0. { 0. } else { t };
+            let cheek: Vec<P> = (0..=20).map(|i| { let a = PI * i as f32 / 20.; [a.cos() * eye * 0.80, stand + a.sin() * eye * 0.80] }).chain([[-eye * 0.86, stand * 0.45], [-eye * 1.30, 0.], [eye * 1.30, 0.], [eye * 0.86, stand * 0.45]]).collect();
+            let t = bar * 0.95;
+            let at = x + s * bar * 1.62;
             // Its face looks along the bar's own axis.
             let way = Way { at: [at - t / 2., 0., 0.], x: [0., 0., 1.], y: [0., -1., 0.] };
             plate(m, &way, &cheek, &[], t, t * 0.25, |_| 0.);
         }
+        // The end of the bow, forged into an eye round the pin: it fills the room between the cheeks, so the bow is seen to hang there.
+        m.turned([x - bar * 1.1, -stand, 0.], [1., 0., 0.], [0., 0., 1.], &[[bar * 0.5, 0.], [bar * 1.30, 0.], [bar * 1.42, bar * 0.14], [bar * 1.42, bar * 2.06], [bar * 1.30, bar * 2.2], [bar * 0.5, bar * 2.2]], 28, 1., Edge::Plain);
     };
     match kind {
         "bar" => {
@@ -435,7 +437,7 @@ fn handle(m: &mut Skin, trim: &mut Skin, kind: &str, wide: f32, bar: f32, open: 
 }
 
 fn pin(m: &mut Skin, x: f32, bar: f32, stand: f32) {
-    let (p, l) = (bar * 0.55, bar * 4.1);
+    let (p, l) = (bar * 0.62, bar * 4.3);
     m.turned([x - l / 2., -stand, 0.], [1., 0., 0.], [0., 0., 1.], &[[0., -p * 0.5], [p * 1.3, -p * 0.2], [p * 1.3, p * 0.4], [p, p * 0.5], [p, l - p * 0.5], [p * 1.3, l - p * 0.4], [p * 1.3, l + p * 0.2], [0., l + p * 0.5]], 16, 1., Edge::Plain);
 }
 

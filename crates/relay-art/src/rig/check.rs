@@ -138,7 +138,9 @@ pub fn check(f: &Figure) -> Vec<Finding> {
     if !(0.05..=30.).contains(&tall) {
         say("size", Warning, format!("it is {tall:.2} m tall"), "check the units it was exported in; a person is about 1.8 m");
     }
-    if f.joints.len() > 1 && lo[2].abs() > 0.05 * tall.max(0.2) && lo[2] > -0.5 * tall {
+    // What a hand holds has its middle where that is.
+    let held = f.joints.iter().any(|j| j.name == "gun" || j.name == "trigger");
+    if f.joints.len() > 1 && !held && lo[2].abs() > 0.05 * tall.max(0.2) && lo[2] > -0.5 * tall {
         say("ground", Warning, format!("its lowest point is at z = {:.2} m", lo[2]), "stand it on z = 0, unless it flies or is only arms");
     }
     // It faces the way its toes, or the skin of its feet, point from its ankles.

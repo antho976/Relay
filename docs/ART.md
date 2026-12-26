@@ -642,6 +642,10 @@ along lines, with every corner of it laid out flat as it is drawn, so ornament a
   the fine tile. Under a whole suit of plates no hem is seen, so there it is only done when asked (`rings=True`).
 - **What a picture says**: the notes of a render name an empty grip, an end that stops in the air and metal that nothing holds, as the build does.
 - **A lamp's glass** (`lamp.rs`): `forge.chimney` is blown, a wall with a bead at each lip, and stands in a gallery whose springs lean on it.
+- **Carving** (`carve.rs`): `forge.carving` is one skin of heights over a plane, leaves, stems and flowers of it each a field of its own, the highest
+  taken; its rim stands steep and is drawn in under its edge, so it casts a shadow all round and nothing of it is stuck on.
+- **Works** (`works.rs`): `forge.burner`, `cage`, `column` and `typebars` are put together of parts that bear on one another: bars beaten flat and
+  riveted to hoops, a rod through a gland that fits it, a shaft between two blocks, a slot for each type bar.
 - **Boards** (`wood.rs`). `forge.boards` and `forge.chest` are put together from boards, each a part of the asset by itself: the wood's grain is laid along
   the longest way of a part, so it runs along each board and its end grain shows only where that was sawn. Corners are worn unevenly; a broken
   board ends in splinters on both sides of the gap (`mark:broken`: pale, dry, all fibres). The walls of a chest pass each other's ends row by row.

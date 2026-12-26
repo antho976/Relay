@@ -303,7 +303,7 @@ f.plate("Guard_l", mat, along=["lowerarm_l", "hand_l"], over="lowerarm_l", hold=
     One place alone is the middle of a ball (a helm), up= its pole. over: bones whose skin it goes over. above: plates under it.
   hold: a bone, {bone: share}, or (first lame's, last lame's). Lames never bend; each hangs by its own share.
   face=(x, y, z) the way its middle looks   arc=180 degrees round (360 meets itself)   reach=(0, 1) shares of the line it covers,
-    past 0 or 1 too; on a ball degrees from the pole   out=.008 off the skin   thick=.0022   rim=.003 rolled edge (0 for none)
+    past 0 or 1 too; on a ball degrees from the pole   out=.008 off the SKIN, not the cloth: over clothes add theirs (f.wear(out=) and thickness)   thick=.0022   rim=.003 rolled edge (0 for none)
   border=.01 a band along its edges beaten down by step=.0012 (ornament keeps to it)   roped=.35 its rolled edge twisted
   cusp=.005 a point in the middle of each lame's edge   wing=(taller, broader, out) its outer side fans, as at a knee
   lames=4, lap=.25 of each under the one above   yoke=.5 the last of them so much of the whole: a collar's, that rests on the shoulders

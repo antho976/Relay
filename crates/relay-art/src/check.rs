@@ -229,13 +229,14 @@ pub fn looks(m: &relay_mesh::Mesh) -> Vec<Look> {
         if used.len() >= 2 {
             let tol = (size * 0.002).max(0.001);
             let gap = |a: usize, b: usize| (0..3).map(|k| (boxes[b].0[k] - boxes[a].1[k]).max(boxes[a].0[k] - boxes[b].1[k]).max(0.)).fold(0f32, f32::max);
+            let mut real = crate::rig::pieces::Parts::new(m, part, n);
             // Parts that touch, gathered: a group that neither stands on the floor nor holds the largest part floats.
             let mut group: Vec<usize> = (0..n).collect();
             let root = |g: &mut Vec<usize>, mut x: usize| { while g[x] != x { g[x] = g[g[x]]; x = g[x] } x };
             for (i, &a) in used.iter().enumerate() {
                 for &b in &used[i + 1..] {
-                    if gap(a, b) <= tol {
-                        let (ra, rb) = (root(&mut group, a), root(&mut group, b));
+                    let (ra, rb) = (root(&mut group, a), root(&mut group, b));
+                    if ra != rb && gap(a, b) <= tol && real.gap(a, b, tol) <= tol {
                         group[ra] = rb;
                     }
                 }
@@ -257,9 +258,14 @@ pub fn looks(m: &relay_mesh::Mesh) -> Vec<Look> {
                     continue;
                 }
                 said[r] = true;
-                let d = used.iter().filter(|&&q| root(&mut group, q) != r).map(|&q| gap(p, q)).fold(boxes[p].0[2] - lo[2], f32::min);
+                // All of what hangs together, to all else: the nearest by their boxes first.
+                let own: Vec<usize> = used.iter().copied().filter(|&q| root(&mut group, q) == r).collect();
+                let mut near: Vec<(f32, usize, usize)> = own.iter().flat_map(|&o| used.iter().filter(|q| !own.contains(q)).map(move |&q| (o, q))).map(|(o, q)| (gap(o, q), o, q)).collect();
+                near.sort_by(|a, b| a.0.total_cmp(&b.0));
+                let mut d = own.iter().map(|&o| boxes[o].0[2] - lo[2]).fold(f32::MAX, f32::min);
+                for (least, o, q) in near.into_iter().take(12) { if least >= d { break } d = d.min(real.gap(o, q, 0.)) }
                 // A hair's gap is a seam, not a float: only what stands clear of the rest.
-                if d > (size * 0.004).max(0.003) {
+                if d > (size * 0.003).max(0.0015) {
                     first = first.or(Some((p, d)));
                 } else {
                     said[r] = false;
@@ -291,6 +297,25 @@ fn turned(s: &Shape) -> bool {
         Shape::Solid(s) => match &**s { crate::recipe::Solid::Moved { of, .. } => turned(of), _ => false },
         _ => false,
     }
+}
+
+/// Of the first closed piece that faces inward: its middle, a face of it, and whether it is a hollow within another.
+fn inward(m: &relay_mesh::Mesh) -> ([f32; 3], Option<usize>, bool) {
+    let mut up: Vec<u32> = (0..m.positions.len() as u32).collect();
+    let root = |o: &mut Vec<u32>, mut x: u32| { while o[x as usize] != x { o[x as usize] = o[o[x as usize] as usize]; x = o[x as usize] } x };
+    for t in 0..m.faces() { let c = m.face_verts(t).to_vec(); for v in &c[1..] { let (a, b) = (root(&mut up, c[0]), root(&mut up, *v)); up[a.max(b) as usize] = a.min(b) } }
+    // Of each piece: its volume, a face, its bounds.
+    let mut all: std::collections::BTreeMap<u32, (f64, usize, [f32; 3], [f32; 3])> = Default::default();
+    for t in 0..m.faces() {
+        let c = m.face_verts(t);
+        let (p, n) = (m.positions[c[0] as usize], m.face_normal_raw(t));
+        let e = all.entry(root(&mut up, c[0])).or_insert((0., t, p, p));
+        e.0 += (0..3).map(|k| p[k] as f64 * n[k] as f64).sum::<f64>();
+        for v in m.face_verts(t) { let q = m.positions[*v as usize]; for k in 0..3 { e.2[k] = e.2[k].min(q[k]); e.3[k] = e.3[k].max(q[k]) } }
+    }
+    let Some(o) = all.values().find(|o| o.0 < 0.) else { return ([0.; 3], None, false) };
+    let hidden = all.values().any(|w| w.0 > 0. && (0..3).all(|k| w.2[k] < o.2[k] && w.3[k] > o.3[k]));
+    (std::array::from_fn(|k| (o.2[k] + o.3[k]) / 2.), Some(o.1), hidden)
 }
 
 /// What gives a prop away close to: corners on what should be round, and sides nobody touched.
@@ -351,7 +376,7 @@ fn unfinished(m: &relay_mesh::Mesh, sculpted: bool, own: &[bool], pixel: Option<
     if long > size * if pixel.is_some() { 0.25 } else { 1. } {
         let sides = (std::f32::consts::TAU / worst).round();
         let place = at.map_or([0.; 3], |t| { let c = m.face_verts(t); std::array::from_fn(|k| c.iter().map(|v| m.positions[*v as usize][k]).sum::<f32>() / c.len() as f32) });
-        out.push(Look { check: "coarse", message: format!("something round has about {sides} sides, at ({:.2}, {:.2}, {:.2}), whose corners stand out by {:.1} mm: seen close, they show", place[0], place[1], place[2], (most * 1000.).max(0.1)), fix: "seg=48 to 96 on the lathe, tube or cylinder it is", face: at });
+        out.push(Look { check: "coarse", message: format!("a surface shaded round turns by a corner of {:.0} degrees at ({:.2}, {:.2}, {:.2}), as something of {sides} sides does, and stands out by {:.1} mm there: seen close, it shows", worst.to_degrees(), place[0], place[1], place[2], (most * 1000.).max(0.1)), fix: "round: seg=48 to 96 on the lathe, tube or cylinder it is; meant square: .bevel(.001) on its edges", face: at });
     }
     if !sculpted {
         let mut sums = std::collections::HashMap::new();
@@ -467,7 +492,9 @@ pub fn check(built: &Built, recipe: Option<&AssetRecipe>, rules: &Rules) -> Asse
         push("flipped", Severity::Error, format!("{} edges have faces turned over against each other", r.flipped_edges), "a shape is mirrored or a loft runs backwards; check its rot and point order".into(), None);
     }
     if r.inside_out_shells > 0 {
-        push("inside_out", Severity::Error, format!("{} closed pieces face inward", r.inside_out_shells), "turn the part over (inside=False on a lathe)".into(), None);
+        let (at, of, hidden) = inward(m);
+        let fix = if hidden { "a cut ends inside the solid and leaves a hollow nobody sees: let the cutter reach out of its face, or leave that cut out" } else { "turn the part over (inside=False on a lathe)" };
+        push("inside_out", Severity::Error, format!("{} closed pieces face inward, the first at {:?}{}", r.inside_out_shells, at.map(round), if hidden { ", a hollow shut in a solid" } else { "" }), fix.into(), of.and_then(&part_span));
     }
     // Blocks of a house the tool built touch along an edge here and there: each is closed, and no line of a recipe could move one.
     let whole = recipe.is_some_and(|r| !r.parts.is_empty() && r.parts.iter().all(|p| crate::world::whole(&p.shape)));

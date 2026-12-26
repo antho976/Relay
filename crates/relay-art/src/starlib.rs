@@ -254,7 +254,9 @@ pub(crate) fn list<'v>(v: Value<'v>, heap: Heap<'v>, what: &str) -> anyhow::Resu
 }
 
 pub(crate) fn vecn<'v, const N: usize>(v: Value<'v>, heap: Heap<'v>, what: &str) -> anyhow::Result<[f64; N]> {
-    let items = list(v, heap, what)?;
+    let mut items = list(v, heap, what)?;
+    // A line that lies flat, as path.spline() gives one from flat points, is an outline too.
+    if N == 2 && items.len() == 3 && num(items[2], what).is_ok_and(|z| z == 0.) { items.pop(); }
     if items.len() != N {
         anyhow::bail!("{what} should have {N} numbers, has {}: `{}`", items.len(), v);
     }
@@ -802,7 +804,7 @@ fn asset_methods(builder: &mut MethodsBuilder) {
             let fix = match (grown, tree) {
                 (true, true) => "world.tree(.., tris=N) grows it with so many, or done(lods=\"auto\") again with less on it for far away",
                 (true, false) => "done(lods=\"auto\") makes sparser ones for far away; of a kit, kit.solid(\"Wood\").fewer(tris=N) thins one part",
-                _ => "say it to world.terrain(tris=) itself, use .fewer(tris=) on a solid, or sculpt one (art_spec(\"solids\"))",
+                _ => "leave tris= out: a prop keeps what its solids are made with; .fewer(tris=) thins one solid, done(lods=\"auto\") makes sparser ones for far away (ground says it to world.terrain(tris=))",
             };
             r.warnings.push(Warning { at: span, message: format!("{} has nothing sculpted for done(tris=) to thin", h.name), fix: fix.into() });
         }
