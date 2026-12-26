@@ -47,7 +47,8 @@ pub fn blocked(h: &HumanRecipe) -> Head {
 /// Its teeth, upper and lower, its upper gum, and its tongue in the lower one, on its body: left halves, as many triangles as a figure of `tris` gives them.
 pub fn mouth(h: &HumanRecipe, b: &Bones, tris: u32) -> [Skin; 4] {
     let (at, cm) = place(h, b);
-    let k = (tris / 55).clamp(60, 1800) as usize;
+    // A small one keeps what it has for its body.
+    let k = (tris / if tris < 10_000 { 80 } else { 55 }).clamp(60, 1800) as usize;
     like(h, |l| scan::mouth(h, l, &|q| add(at, mul(q, cm)), [k, k * 3 / 5, k / 5, k * 2 / 5]))
 }
 
@@ -61,7 +62,7 @@ fn rest(h: &mut Head, who: &HumanRecipe) {
     let die = |k: i32| crate::tex::noise::unit(crate::tex::noise::hash(k, 3, 29, who.own()));
     let scanned = b.chains.is_some();
     // People sit for a scan with their brows a little up and their mouths let go: at ease neither is so.
-    let all = [("smile", 0.03 + 0.06 * die(1) + if scanned { 0.08 + 0.05 * old.min(1.) } else { -0.02 * old }), ("squint", if scanned { 0.04 * die(2) } else { 0.08 + 0.12 * die(2) }), ("brow_down", (0.10 * die(3) + 0.08 * masc + if scanned { 0.07 } else { 0. }) * if scanned { 1. - who.young() } else { 1. })].map(|(n, by)| (felt(h, b, n), by));
+    let all = [("smile", 0.03 + 0.06 * die(1) + if scanned { 0.08 + 0.05 * old.min(1.) } else { -0.02 * old }), ("squint", if scanned { 0.04 * die(2) } else { 0.08 + 0.12 * die(2) }), ("brow_down", (0.10 * die(3) + 0.08 * masc + if scanned { 0.07 * (1. - 0.8 * old.min(1.)) } else { 0. }) * if scanned { 1. - who.young() } else { 1. })].map(|(n, by)| (felt(h, b, n), by));
     for (i, p) in h.on.iter_mut().enumerate() { all.iter().for_each(|(d, by)| *p = add(*p, mul(d[i], *by))) }
     if scanned { scan::at_ease(h, who) }
 }

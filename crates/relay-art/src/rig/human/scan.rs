@@ -130,7 +130,7 @@ fn load() -> Scan {
     now.iter().for_each(|i| deep[*i] = 0);
     while let Some(v) = now.pop_front() { for x in &beside[v] { if deep[*x as usize] == u32::MAX { deep[*x as usize] = deep[v] + 1; now.push_back(*x as usize) } } }
     (0..n).filter(|i| is[*i] & 1 > 0).for_each(|i| at[i][1] += 0.35 * ease(deep[i] as f32 / 4.));
-    let own: Vec<f32> = of.iter().map(|o| if let Of::Neck(t) = o { 1. - ease(*t / 0.85) } else { 1. }).collect();
+    let own: Vec<f32> = of.iter().map(|o| if let Of::Neck(t) = o { 1. - ease(*t / 0.5) } else { 1. }).collect();
     at.iter_mut().for_each(|p| if p[0].abs() < 1e-3 { p[0] = 0. });
     let share = |i: usize| if let Of::Neck(t) = of[i] { t } else { 0. };
     let hung = (0..n).map(|i| {
@@ -324,7 +324,8 @@ pub fn head(h: &HumanRecipe, like: &Like) -> Head {
     let (more, e) = on(&Like { face: &|n| if n == "ears_point" { 0. } else { asked(h, n) } * if odd { beside(n).max(0.85) } else { beside(n) }, masc: 0.5, old: 0.8 * past, young: like.young, heavy: 0.55 * like.heavy, lean: 0.45 * like.lean });
     let mut on: Vec<V3> = (0..s.base.on.len()).into_par_iter().map(|i| {
         let mut p = s.base.on[i];
-        let k = s.own[i];
+        // A head far from people's in shape gives way to its neck more slowly.
+        let k = match s.base.of[i] { Of::Neck(t) if h.kind != "human" => 1. - ease(t / 0.85), _ => s.own[i] };
         if k > 0. {
             let mut d = w.iter().zip(&s.ids).fold([0.; 3], |d, (w, m)| add(d, mul(m[i], *w)));
             let (v, x) = &s.carry[i];

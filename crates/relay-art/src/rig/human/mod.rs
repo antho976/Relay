@@ -217,7 +217,7 @@ impl Shares {
 fn plenty(tris: u32) -> f32 { ((tris as f32 - 5e3) / 9e3).clamp(0., 1.) }
 
 /// Triangles for the strips its brows are in a game, and as many for its lashes.
-pub fn fringe(tris: u32) -> u32 { 130 + (900. * plenty(tris)) as u32 }
+pub fn fringe(tris: u32) -> u32 { 130 + (470. * plenty(tris) + 430. * ((tris as f32 - 14e3) / 2e4).clamp(0., 1.)) as u32 }
 
 fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
     let bones = h.bones()?;
