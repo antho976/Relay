@@ -5,7 +5,9 @@ use relay_art::engine::Engine;
 use relay_art::life::{made as grown, LifeRecipe, KINDS};
 use relay_art::rig::acting::{BLOCKS, DODGES, FALLS, GESTURES, STANCES, STRIKES};
 use relay_art::rig::{check::check, globals, math::Trs, Figure};
+use relay_art::service::Service;
 use relay_mesh::math::{len, sub, V3};
+use serde_json::json;
 use std::sync::Arc;
 
 fn made(text: &str) -> Vec<Arc<Figure>> {
@@ -128,11 +130,9 @@ fn a_spider_walks_on_feet_that_stay() {
     }
 }
 
-/// Every move a person has, on bare bones.
-#[test]
-fn a_skeleton_does_what_a_person_does() {
-    let mut text = String::from("f = Figure('SK_A')\nf.beast('skeleton', tris=16000)\n");
-    let mut n = 0;
+/// Every move a person has.
+fn moves() -> String {
+    let (mut text, mut n) = (String::new(), 0);
     let mut say = |s: String| { n += 1; text += &format!("f.clip('C{n}'{s}\n") };
     for s in STRIKES { say(format!(").strike('{s}')")) }
     for s in GESTURES { say(format!(").gesture('{s}')")) }
@@ -143,6 +143,42 @@ fn a_skeleton_does_what_a_person_does() {
     say(", loop=True).walk(1.4)".into());
     say(", loop=True).walk(3.8)".into());
     say(", loop=True).walk(6.5)".into());
+    text
+}
+
+/// Of the size and as fine as each comes with nothing said, in all it can do: an export refuses what a check of the clips alone lets by.
+#[test]
+fn every_animal_exports_as_it_comes_with_all_it_does() { exports("animals", |k| k != "skeleton") }
+
+#[test]
+fn a_skeleton_exports_as_it_comes_with_all_it_does() { exports("bones", |k| k == "skeleton") }
+
+fn exports(tag: &str, of: impl Fn(&str) -> bool) {
+    let flies: String = ["flap", "glide", "hover", "take_off", "land"].iter().map(|m| format!("f.clip('{m}'{}).fly('{m}')\n", if m.ends_with('d') || *m == "take_off" { "" } else { ", loop=True" })).collect();
+    let swims: String = ["cruise", "dart", "hover"].iter().map(|m| format!("f.clip('{m}', loop=True).swim('{m}')\n")).collect();
+    let walks = |speed: f32| format!("f.clip('Walk', loop=True).walk({speed})\nf.clip('Start').walk({speed}, start=True)\nf.clip('Stop').walk({speed}, stop=True)\nf.clip('Turn').turn(90)\nf.clip('Idle', loop=True).idle()\n");
+    let root = std::env::temp_dir().join(format!("relay-art-life-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let s = Service::new(Default::default());
+    let mut bad = Vec::new();
+    for k in KINDS.iter().filter(|k| of(k.name)) {
+        let does = match k.name { "fish" => swims.clone(), "spider" => walks(0.5), "skeleton" => walks(1.4) + &moves(), _ => format!("{flies}{}f.clip('Bite').strike('bite')\n", walks(if k.name == "robin" { 0.12 } else { 0.25 })) };
+        for (more, tag) in [("", ""), (", legs=6", "_6")].into_iter().take(if k.name == "spider" { 2 } else { 1 }) {
+            let name = format!("{}{tag}", k.name);
+            std::fs::write(root.join(format!("{name}.star")), format!("f = Figure('SK_A')\nf.beast('{}'{more})\n{does}", k.name)).unwrap();
+            let a = s.handle(&json!({"op": "export", "root": root, "recipe": format!("{name}.star"), "dir": format!("out_{name}")}));
+            if a["ok"] != true { bad.push(format!("{name}: {} {}", a["error"]["message"], a["failed"])) }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&root);
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// Every move a person has, on bare bones.
+#[test]
+fn a_skeleton_does_what_a_person_does() {
+    let text = format!("f = Figure('SK_A')\nf.beast('skeleton', tris=16000)\n{}", moves());
     let person = |t: &str| t.replace("f.beast('skeleton', tris=16000)", "f.human()");
     let (bones, flesh) = (made(&text).remove(0), made(&person(&text)).remove(0));
     // Nothing is wrong that is not wrong of a person in the same clip. Bare bones weigh elsewhere than flesh does.
