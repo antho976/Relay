@@ -233,7 +233,7 @@ impl Carving {
             for (o, b) in all.iter().zip(&bounds) {
                 if (0..2).any(|k| p[k] < b[0][k] - cell * 2. || p[k] > b[1][k] + cell * 2.) { continue }
                 let (d, h) = o.at(p);
-                if d >= 0. { if h > top { top = h } if d > out.0 { out.0 = d } } else if d > out.0 { out = (d, h) }
+                if d >= 0. { if h > top { top = h }; if d > out.0 { out.0 = d } } else if d > out.0 { out = (d, h) }
             }
             if top >= 0. { out.1 = top }
             out

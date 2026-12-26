@@ -646,6 +646,10 @@ along lines, with every corner of it laid out flat as it is drawn, so ornament a
   taken; its rim stands steep and is drawn in under its edge, so it casts a shadow all round and nothing of it is stuck on.
 - **Works** (`works.rs`): `forge.burner`, `cage`, `column` and `typebars` are put together of parts that bear on one another: bars beaten flat and
   riveted to hoops, a rod through a gland that fits it, a shaft between two blocks, a slot for each type bar.
+  `forge.handle("leather")` is a padded strap sewn round its middle, its ends folded through two eyes screwed down.
+- **A clock's face** (`gauge.rs`): `forge.clock` sinks the dial under its bezel, bows the glass over the hands and sets them by one time, so the short
+  hand stands between its hours. Ink and enamel are kept to a quarter of the usual thinning error (`light.rs::hair`), or a letter shows its corners.
+- **What nobody could put there** (`loose.rs`, check `buried`): a screw or rivet of `forge.fasten` under a part put on later is named with its line.
 - **Boards** (`wood.rs`). `forge.boards` and `forge.chest` are put together from boards, each a part of the asset by itself: the wood's grain is laid along
   the longest way of a part, so it runs along each board and its end grain shows only where that was sawn. Corners are worn unevenly; a broken
   board ends in splinters on both sides of the gap (`mark:broken`: pale, dry, all fibres). The walls of a chest pass each other's ends row by row.

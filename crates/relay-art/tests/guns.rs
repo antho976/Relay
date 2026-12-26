@@ -108,6 +108,8 @@ fn its_parts_move_on_their_own_bones() {
         for n in *parts { assert!((0..3).any(|c| far(c, n) > 0.002), "{k}: {n} never moves") }
         assert!(far(0, "gun") < 1e-5 && far(1, "gun") < 1e-5 && far(2, "gun") > 0.05, "{k}: the gun itself");
         assert!(far(0, "trigger") > 0.002, "{k}: nobody pulls the trigger");
+        // And no clip has a fault that keeps it from being sent to an engine.
+        for c in &f.clips { let bad: Vec<String> = relay_art::rig::motion::measure(&f, c).findings.iter().filter(|x| x.severity == relay_art::check::Severity::Error).map(|x| x.message.clone()).collect(); assert!(bad.is_empty(), "{k} {}: {bad:?}", c.name) }
         // Where a clip ends it could begin again, save what turns on by a chamber.
         for c in &f.clips { let (a, b) = (globals(&f.joints, &c.frames[0]), globals(&f.joints, c.frames.last().unwrap())); for n in parts.iter().filter(|n| !matches!(**n, "cylinder" | "shells")) { assert!(len(sub(a[at(n)].t, b[at(n)].t)) < 1e-4, "{k} {}: {n} does not come home", c.name) } }
     }

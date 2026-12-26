@@ -284,7 +284,7 @@ pub fn make(a: &Ask, h: &Skull) -> Result<Made, String> {
             let x = (0.016 + 0.0104 * (i as f32 + 0.5 * (j % 2) as f32)) * k / half;
             let y = from + j as f32 * 0.0096 * k / tall;
             if y > 1. - 0.014 * k / tall { continue }
-            holes.push(round([x * side, y], r / half, r / tall, 24));
+            holes.push(round([x * side, y], r / half, r / tall, 16));
             // Each has cells of its own, and what is between two stays whole.
             marks_s.extend([x * half - r - 0.0014, x * half + r + 0.0014]);
             marks_v.extend([y * tall - r - 0.0014, y * tall + r + 0.0014]);
@@ -314,7 +314,8 @@ pub fn make(a: &Ask, h: &Skull) -> Result<Made, String> {
     };
     let mut made = sheet.work(&mut strip, &mut rim)?;
     let bare = |s: f32, v: f32| shape(s, v, true);
-    let mut light = if a.few { Some({ let off = super::light::off(half * 2., tall) * 0.7; super::light::sheet(&sheet.light(&bare, off).work(&mut 0., &mut Vec::new())?.mesh, off, a.thick, None) }) } else { None };
+    // What is a hair to a plate is a corner to a hole of three millimetres.
+    let mut light = if a.few { Some({ let off = super::light::off(half * 2., tall) * if p.breaths { 0.16 } else { 0.7 }; super::light::sheet(&sheet.light(&bare, off).work(&mut 0., &mut Vec::new())?.mesh, off, a.thick, None) }) } else { None };
     let hinge = pivot.map(|q| [add(h.at, [q[0], q[1], q[2]]), add(h.at, [-q[0], q[1], q[2]])]);
     if let Some([a0, _]) = hinge.filter(|_| a.open != 0.) {
         let (s, c) = a.open.to_radians().sin_cos();

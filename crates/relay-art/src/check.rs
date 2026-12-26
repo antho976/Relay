@@ -376,7 +376,7 @@ fn unfinished(m: &relay_mesh::Mesh, sculpted: bool, own: &[bool], pixel: Option<
     if long > size * if pixel.is_some() { 0.25 } else { 1. } {
         let sides = (std::f32::consts::TAU / worst).round();
         let place = at.map_or([0.; 3], |t| { let c = m.face_verts(t); std::array::from_fn(|k| c.iter().map(|v| m.positions[*v as usize][k]).sum::<f32>() / c.len() as f32) });
-        out.push(Look { check: "coarse", message: format!("a surface shaded round turns by a corner of {:.0} degrees at ({:.2}, {:.2}, {:.2}), as something of {sides} sides does, and stands out by {:.1} mm there: seen close, it shows", worst.to_degrees(), place[0], place[1], place[2], (most * 1000.).max(0.1)), fix: "round: seg=48 to 96 on the lathe, tube or cylinder it is; meant square: .bevel(.001) on its edges", face: at });
+        out.push(Look { check: "coarse", message: format!("a surface shaded round turns by a corner of {:.0} degrees, at ({:.2}, {:.2}, {:.2}), as something of {sides} sides does, and stands out by {:.1} mm there: seen close, it shows", worst.to_degrees(), place[0], place[1], place[2], (most * 1000.).max(0.1)), fix: "round: seg=48 to 96 on the lathe, tube or cylinder it is; meant square: .bevel(.001) on its edges", face: at });
     }
     if !sculpted {
         let mut sums = std::collections::HashMap::new();
