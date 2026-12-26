@@ -428,7 +428,7 @@ return (h < 0.5 ? lerp(deep, M, h * 2) : lerp(M, white, h * 2 - 1)) * 6 * Coals.
 
 # The head of a torch, which burns on all of itself: a crust with fire under it, that shows in lines that creep and in patches, most
 # where the flame sits. And the soot its smoke leaves on whatever stands over it, a wall or a roof. The four that FX_COALS gives.
-FX_RAG = """float R = max(Paint.a, 1); float3 q = P / R, w = pow(abs(normalize(cross(ddy(P), ddx(P)))), 3); w /= w.x + w.y + w.z;
+FX_RAG = """float R = max(Paint.a, 1); float3 q = P / R, w = pow(abs(normalize(q * float3(1, 1, 0.5) + 0.001)), 3); w /= w.x + w.y + w.z;  // by the rag as a whole: by its own small faces, every thread is another patch
 #define ON(f, o) (Texture2DSample(Flow, FlowSampler, q.xy * (f) + (o)) * w.z + Texture2DSample(Flow, FlowSampler, q.yz * (f) + (o) + 0.37) * w.x + Texture2DSample(Flow, FlowSampler, q.xz * (f) + (o) + 0.71) * w.y)
 float4 broad = ON(0.16, Clock * 0.003), fine = ON(0.42, 0.2);
 float in_ = X.S(1.25, 0.75, length(q.xy)) * X.S(-1.9, -0.9, q.z + 0.35 * X.Of(broad.g)) * X.S(1.6, 1.2, q.z), hot = X.S(-1.5, 0.4, q.z + 0.4 * X.Of(broad.r));
