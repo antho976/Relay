@@ -638,7 +638,7 @@ fn work(f: &Figure, c: &mut Clip, nth: usize, acts: &[(Act, NoSpan)], done: &[Cl
             if w.over.is_some() && c.looped { return Err("walk(over=…) goes over what stands there once: clip(…) without loop=True, and `cycles` as far as it goes".into()) }
             if c.looped && w.slope != [0.; 2] && (w.turn != 0. || !w.path.is_empty()) { return Err("walk(slope=…) in a loop goes straight on: the ground does not turn with the body, so each round would begin on another slope. clip(…) without loop=True, or leave out `turn` and `path`; slope=(0, 15) goes along it".into()) }
             let ground = match &w.over { Some(names) => super::roam::ground::Ground::scene(&c.stage, names)?, None => super::roam::ground::Ground::slope(w.slope) };
-            turning::go(f, c, &turning::Plan { walk: w, turn: w.turn, start: stand(&w.start)?, stop: stand(&w.stop)?, ground })?;
+            turning::go(f, c, &turning::Plan { walk: &crate::life::flight::walks(f, w), turn: w.turn, start: stand(&w.start)?, stop: stand(&w.stop)?, ground })?;
         }
         Act::Walk(w) => walk(f, c, &crate::life::flight::walks(f, w))?,
         Act::Turn { by, stand } => {

@@ -139,10 +139,18 @@ pub fn strides(f: &Figure, w: &Wings, p: &mut [Trs], beat: f32, run: bool) {
     w.stand(f, p, 0.);
 }
 
-/// A walk as a bird goes it: a little lower than it stands, so that its short thighs have room to swing.
+/// A walk as a bird goes it: a little lower than it stands, so that its short thighs have room to swing, and its feet
+/// well off the ground at every step, the first and the last too.
 pub fn walks<'a>(f: &Figure, w: &'a crate::recipe::Walk) -> std::borrow::Cow<'a, crate::recipe::Walk> {
-    let hip = Wings::of(f).filter(|b| b.fans && w.crouch == 0.).and_then(|b| f.joints.iter().position(|j| plain(&j.name) == "thigh_l").map(|j| b.rest[j].t[2]));
-    match hip { Some(h) => std::borrow::Cow::Owned(crate::recipe::Walk { crouch: 0.055 * f64::from(h), ..w.clone() }), None => std::borrow::Cow::Borrowed(w) }
+    let leg = Wings::of(f).filter(|b| b.fans).and_then(|b| {
+        let at = |n: &str| f.joints.iter().position(|j| plain(&j.name) == n).map(|j| b.rest[j].t);
+        let (hip, hock, foot, toes) = (at("thigh_l")?, at("calf_l")?, at("foot_l")?, at("ball_l")?);
+        Some((f64::from(hip[2]), f64::from(len(sub(foot, toes)) / len(sub(hock, foot)))))
+    });
+    let Some((high, foot)) = leg else { return std::borrow::Cow::Borrowed(w) };
+    // A foot that is short beside its shin has less to fold.
+    let low = 0.028 + 0.027 * ((foot - 0.55) / 0.04).clamp(0., 1.);
+    std::borrow::Cow::Owned(crate::recipe::Walk { crouch: if w.crouch == 0. { low * high } else { w.crouch }, lift: w.lift.or(Some(0.10 * high)), ..w.clone() })
 }
 
 pub const FLIES: [&str; 5] = ["hover", "flap", "glide", "take_off", "land"];
