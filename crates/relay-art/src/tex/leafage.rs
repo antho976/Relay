@@ -1,5 +1,5 @@
 //! Pictures of leaves, drawn hair by hair: shoots and boughs of a spruce and tufts of a pine, which are cut out of the
-//! strips they lie on, sprigs of a broad tree cut out as those are, and the veins of ivy, whose edges are the model's own. Each is drawn in the
+//! strips they lie on, sprigs of a broad tree cut out as those are, the veins of ivy and what is on a fallen leaf, whose edges are the model's own. Each is drawn in the
 //! two colours its material says, young needles lighter, old ones and the twig brown, so that a tree near by is one.
 
 use super::noise;
@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "lowercase")]
-pub enum Leafage { Spruce, Pine, Broad, Ivy }
+pub enum Leafage { Spruce, Pine, Broad, Ivy, Fallen }
 
 /// What a broad tree's leaves are like in outline.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,10 +50,10 @@ pub fn on(tile: Tile, t: f64, s: f64) -> [f32; 2] {
 
 impl Leafage {
     /// Whether its edges are in its picture; else the mesh has them.
-    pub fn cut(self) -> bool { self != Leafage::Ivy }
+    pub fn cut(self) -> bool { !matches!(self, Leafage::Ivy | Leafage::Fallen) }
 
     /// What a material is called that has to be its own beside another of the same name.
-    pub fn word(self) -> &'static str { match self { Leafage::Spruce => "Shoots", Leafage::Pine => "Needles", Leafage::Broad => "Sprigs", Leafage::Ivy => "Ivy" } }
+    pub fn word(self) -> &'static str { match self { Leafage::Spruce => "Shoots", Leafage::Pine => "Needles", Leafage::Broad => "Sprigs", Leafage::Ivy => "Ivy", Leafage::Fallen => "Fallen" } }
 
     /// Its colours with where it is not, and which way its surface looks: two PNGs.
     pub fn pictures(self, color: Rgb, other: Rgb) -> Arc<[Vec<u8>; 2]> {
@@ -66,6 +66,7 @@ impl Leafage {
             Leafage::Spruce | Leafage::Pine => needles(of(color), of(other), self == Leafage::Pine),
             Leafage::Broad => sprigs(of(color), of(other)),
             Leafage::Ivy => blade(of(color), of(other), true),
+            Leafage::Fallen => fell(of(color)),
         });
         let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
         if kept.len() >= 12 { kept.remove(0); }
@@ -195,56 +196,7 @@ fn needles(color: V3, other: V3, pine: bool) -> [Vec<u8>; 2] {
     let c = Tones { old: color.map(|x| x * 0.74), young: mix(color, other, 0.62).map(|x| x * 1.02), twig: [0.105, 0.062, 0.036], dry: [0.190, 0.098, 0.040] };
     let mut s = Sheet::new(SIDE, SIDE);
     let px = |t: Tile| -> [f32; 4] { t.map(|x| x * SIDE as f32) };
-    for (k, t) in SHOOTS.iter().enumerate() {
-        let ([x, y, w, h], mut d) = (px(*t), Dice::new(k as u64 + 1, 0x5B00));
-        let mid = y + h / 2.;
-        // Two are full, one has young ends, one is old and has lost some.
-        let (dry, young) = ([0.12, 0.05, 0.10, 0.55][k], [0.8, 1.2, 0.7, 0.4][k]);
-        let one = |p: &[[f32; 2]], bark: f32, s: &mut Sheet, d: &mut Dice| twig(s, &Twig { p, long: 20., wide: 2.4, step: 0.62, open: [0.42, 1.30], bark, young, dry }, &c, d);
-        // Needles stand short and thick all round a twig, so it is twigs that fill the picture: long ones in two rows are a fern's.
-        let n = [17, 18, 16, 13][k];
-        let mut side = if k % 2 == 0 { 1f32 } else { -1. };
-        // Those nearest its foot first: each lies over the one behind it.
-        for i in 0..n {
-            let t = 0.05 + 0.80 * (i as f32 + d.from(-0.25, 0.25) as f32) / n as f32;
-            let a = d.from(0.66, 0.92) as f32;
-            let reach = (h * 0.5 - 16.) / a.sin();
-            let long = (reach * (1.08 - 0.80 * t)).min(w * (0.96 - t)) * d.from(0.72, 1.) as f32;
-            let p = bent([x + w * t.max(0.012), mid], a * side, -0.42 * side, long.max(30.), 5);
-            // The longest have twigs of their own.
-            if long > 110. { for (j, turn) in [(1, 0.7f32), (2, -0.7), (3, 0.65)] {
-                let e = (p[j][1] - p[j - 1][1]).atan2(p[j][0] - p[j - 1][0]);
-                one(&bent(p[j], e + turn * side, -turn * 0.4 * side, long * 0.26 * d.from(0.7, 1.1) as f32, 2), 1.4, &mut s, &mut d);
-            } }
-            one(&p, 2.2, &mut s, &mut d);
-            side = -side;
-        }
-        let sway = d.from(-0.05, 0.05) as f32;
-        one(&bent([x + 3., mid], sway, -2. * sway, w * 0.955, 9), 4.6, &mut s, &mut d);
-    }
-    for (k, t) in BOUGHS.iter().enumerate() {
-        let ([x, y, w, h], mut d) = (px(*t), Dice::new(k as u64 + 1, 0x5B01));
-        let mid = y + h / 2.;
-        let one = |p: &[[f32; 2]], bark: f32, s: &mut Sheet, d: &mut Dice| twig(s, &Twig { p, long: 15., wide: 2.6, step: 0.80, open: [0.6, 1.1], bark, young: 0.9, dry: 0.12 }, &c, d);
-        let n = 26;
-        for i in 0..n {
-            let t = 0.05 + 0.86 * i as f32 / n as f32;
-            let side = if i % 2 == 0 { 1f32 } else { -1. };
-            let a = d.from(0.78, 1.) as f32;
-            let long = ((h * 0.5 - 12.) / a.sin() * (0.60 + 0.42 * (t * 4.).min(1.)) * (1. - t).powf(0.55)).min(w * (0.98 - t) * 1.2) * d.from(0.76, 1.) as f32;
-            let p = bent([x + w * t, mid], a * side, -0.35 * side, long.max(20.), 6);
-            // What grows from these in their turn.
-            for j in 1..6 {
-                for turn in [0.75f32, -0.75] {
-                    let l = long * 0.30 * (1. - j as f32 / 7.) * d.from(0.7, 1.1) as f32;
-                    let e = (p[j][1] - p[j - 1][1]).atan2(p[j][0] - p[j - 1][0]);
-                    if l > 10. { one(&bent(p[j], e + turn, -turn * 0.4, l, 2), 1., &mut s, &mut d) }
-                }
-            }
-            one(&p, 2., &mut s, &mut d);
-        }
-        one(&bent([x + 3., mid], 0., 0., w * 0.965, 8), 5., &mut s, &mut d);
-    }
+    s.scanned(&c);
     for (k, t) in TUFTS.iter().enumerate() {
         let ([x, y, w, h], mut d) = (px(*t), Dice::new(k as u64 + 1, 0x5B02));
         let foot = [x + 6., y + h / 2.];
@@ -255,6 +207,52 @@ fn needles(color: V3, other: V3, pine: bool) -> [Vec<u8>; 2] {
         twig(&mut s, &Twig { p: &p, long, wide: 3.4, step: w * 0.36 / 170. / few, open: [0.12, 0.98], bark: 5., young: 0.7, dry: 0.10 }, &c, &mut d);
     }
     s.done(true)
+}
+
+/// A spruce's shoots and boughs, of scanned twigs (Poly Haven, CC0; `assets/ground/shoots.py`): the first three quarters of the picture.
+static TWIGS: &[u8] = include_bytes!("../../assets/ground/shoots.bin");
+
+impl Sheet {
+    /// Lays them where nothing is yet, their needles in these tones; the wood keeps its own.
+    fn scanned(&mut self, c: &Tones) {
+        let four = |at: usize| -> [u8; 4] { TWIGS[at..at + 4].try_into().expect("four") };
+        let mean: V3 = std::array::from_fn(|k| f32::from_le_bytes(four(8 + k * 4)));
+        let n = u32::from_le_bytes(four(20)) as usize;
+        let read = super::scan::read;
+        let ((wide, high, color), (_, _, way)) = (read(&TWIGS[24..24 + n]), read(&TWIGS[28 + n..]));
+        let bright = |c: V3| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+        let light: Vec<f32> = (0..256).map(|b| crate::render::material::to_linear(b as f32 / 255.)).collect();
+        for i in 0..wide * high {
+            let k = color[i * 4 + 3] as f32 / 255.;
+            if k <= 0. { continue }
+            let own: V3 = std::array::from_fn(|j| light[color[i * 4 + j] as usize]);
+            let by = bright(own) / bright(mean);
+            let grown = eased(0.98, 1.16, own[1] / own[0].max(1e-4));
+            let tone = mix(c.old, c.young, eased(0.7, 2.2, by)).map(|x| x * (by * 1.12).min(2.6));
+            let at = mix(own, tone, grown);
+            self.at[i] = [at[0] * k, at[1] * k, at[2] * k, k];
+            let lean = |j: usize| (way[(j * wide * high + i) * 3] as f32 / 127.5 - 1.) * k;
+            self.way[i] = [lean(0), -lean(1)];
+        }
+    }
+}
+
+/// Fallen leaves, scanned (Poly Haven, CC0; `assets/ground/leaves.py`): four that fell this week, four of last year's.
+static FELL: &[u8] = include_bytes!("../../assets/ground/leaves.bin");
+/// Where the `k`th of them lies, from its stalk at the left.
+pub fn fell_at(k: usize) -> Tile { [(k % 4) as f32 * 0.25, (k / 4 % 2) as f32 * 0.5, 0.25, 0.5] }
+
+/// Their picture, `to` its colour on the whole; each keeps its own beside the next.
+fn fell(to: V3) -> [Vec<u8>; 2] {
+    let n = u32::from_le_bytes(FELL[8..12].try_into().expect("four")) as usize;
+    let ((wide, high, color), (_, _, way)) = (super::scan::read(&FELL[12..12 + n]), super::scan::read(&FELL[16 + n..]));
+    let of = color.len() / (wide * high);
+    let light: Vec<f32> = (0..256).map(|b| crate::render::material::to_linear(b as f32 / 255.)).collect();
+    let mut sum = [0f64; 3];
+    for p in color.chunks_exact(of) { for k in 0..3 { sum[k] += light[p[k] as usize] as f64 } }
+    let by: V3 = std::array::from_fn(|k| to[k] / (sum[k] / (wide * high) as f64).max(1e-4) as f32);
+    let out: Vec<u8> = color.chunks_exact(of).flat_map(|p| -> [u8; 4] { let c: V3 = std::array::from_fn(|k| crate::render::material::to_srgb((light[p[k] as usize] * by[k]).min(1.))); [(c[0] * 255. + 0.5) as u8, (c[1] * 255. + 0.5) as u8, (c[2] * 255. + 0.5) as u8, 255] }).collect();
+    [png(&out, wide, high, png::ColorType::Rgba), png(&way, wide, high, png::ColorType::Rgb)]
 }
 
 /// How far a leaf goes to its side at `t` of its length, as a share of that; `teeth` by which side it is.

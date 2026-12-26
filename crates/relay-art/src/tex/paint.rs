@@ -294,6 +294,10 @@ pub(super) fn colour(p: &Paint, b: &Batch, s: &Scene, scratch: &mut Vec<f32>, ou
     let one = |c: &Rgb| c.map(|x| x as f32);
     match p {
         Paint::One(c) => out.resize(b.p.len(), one(c)),
+        Paint::Scan { of, tint, scale } => match super::scan::Laid::new(of, *scale, s.tile, b.px) {
+            Some(l) => out.extend(b.p.iter().zip(&b.n).map(|(p, n)| l.color(tint, *p, *n))),
+            None => out.resize(b.p.len(), [0.2; 3]),
+        },
         Paint::Ramp(f, c) => {
             run(f, b, s, scratch);
             let c: Vec<V3> = c.iter().map(one).collect();

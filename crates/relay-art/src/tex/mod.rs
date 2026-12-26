@@ -21,6 +21,7 @@ pub mod orn;
 pub mod pack;
 pub mod paint;
 pub mod planks;
+pub mod scan;
 pub mod shot;
 pub mod rim;
 pub mod sewn;
@@ -53,6 +54,8 @@ pub enum Paint {
     One(Rgb),
     /// Along the colours, evenly spread, as the field goes from 0 to 1.
     Ramp(Field, Vec<Rgb>),
+    /// A real one, scanned ([`scan`]), so many times its true size.
+    Scan { of: &'static str, tint: scan::Tint, scale: f64 },
 }
 
 /// One coat: what it says nothing of stays as it was under it.
@@ -124,7 +127,7 @@ pub struct Mat {
 impl Mat {
     /// What colour it is, more or less: that of its first coat.
     pub fn tone(&self) -> Option<Rgb> {
-        self.layers.iter().find_map(|l| l.color.as_ref()).map(|c| match c { Paint::One(c) => *c, Paint::Ramp(_, c) => c[c.len() / 2] })
+        self.layers.iter().find_map(|l| l.color.as_ref()).map(|c| match c { Paint::One(c) => *c, Paint::Ramp(_, c) => c[c.len() / 2], Paint::Scan { of, tint, .. } => tint.plain(of) })
     }
 }
 

@@ -164,6 +164,7 @@ pub fn leafage(s: &crate::recipe::Shape) -> Option<crate::tex::leafage::Leafage>
     match &g.what {
         Kind::Tree(t) if g.part == 1 => t.leafage(),
         Kind::Plant(p) if matches!(p.kind.as_str(), "ivy" | "vines") && g.part == 1 => Some(Leafage::Ivy),
+        Kind::Plant(p) if p.kind == "litter" && g.part == 0 => Some(Leafage::Fallen),
         _ => None,
     }
 }
@@ -213,7 +214,7 @@ pub fn bare(s: &crate::recipe::Shape, mat: &str) -> Option<&'static str> {
         }
     }
     Some(match (&first(s)?.what, mat) {
-        (Kind::Tree(t), "Bark") if !matches!(t.kind.as_str(), "birch" | "palm") => if t.kind == "dead" { "dark bark" } else { "bark" },
+        (Kind::Tree(t), "Bark") if !matches!(t.kind.as_str(), "birch" | "palm") => match t.kind.as_str() { "dead" => "dark bark", "spruce" | "pine" => "pine bark", _ => "bark" },
         (Kind::Ruin(_), "Carved" | "Stone") => "mossy ruin",
         (Kind::Gothic(_) | Kind::Castle(_), "Carved") => "carved",
         (Kind::Gothic(_) | Kind::Castle(_), "Stone") => "masonry",

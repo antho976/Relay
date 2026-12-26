@@ -230,7 +230,8 @@ fn lies_at(c: u32, p: vec3f, n: vec3f, marks: vec4f, piece: f32, foot: f32, far:
             t *= eased(cut_ - 0.30, cut_ + 0.30, q);
         }
         for (var j = 0u; j < 2u; j++) {
-            let much = f(k + 11u + j);
+            // No gravel lies on a bank as steep as stones roll down.
+            let much = f(k + 11u + j) * select(1., eased(0.60, 0.80, up + 0.08 * b), j == 0u);
             let m = marks[2u + j];
             if much > 0. && m > 0. { t = max(t, much * eased(0.30, 0.62, m + 0.22 * a + 0.14 * b)); }
         }

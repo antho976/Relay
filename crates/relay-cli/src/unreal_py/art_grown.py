@@ -184,7 +184,7 @@ OVER = """BRANCH if (#Metres > 0)
         BRANCH if (abs(G - Cut) < 1.05) { G += 0.42 * R.Smooth(Q * 9.7, Dice + %u + 51u) + 0.30 * R.Smooth(Q * 29.0, Dice + %u + 61u); }
         T *= R.Step(Cut - 0.30, Cut + 0.30, G);
     }
-    if (#Bed > 0 && Damp > 0) { T = max(T, #Bed * R.Step(0.30, 0.62, Damp + 0.22 * A + 0.14 * B)); }
+    if (#Bed > 0 && Damp > 0) { T = max(T, #Bed * R.Step(0.60, 0.80, Up + 0.08 * B) * R.Step(0.30, 0.62, Damp + 0.22 * A + 0.14 * B)); }
     if (#Path > 0 && Trod > 0) { T = max(T, #Path * R.Step(0.30, 0.62, Trod + 0.22 * A + 0.14 * B)); }
     BRANCH if (T > 0.004)
     {

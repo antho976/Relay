@@ -129,12 +129,12 @@ impl Stuff {
             "lace" => Stuff { rough: Some(0.8), cut: Some(0.5), ..s },
             "leaf" => Stuff { rough: Some(0.55), cut: Some(0.5), soft: 0.001, ..s },
             // Moss: as dark as a cover's, dull, with a little light through its tips.
-            "cushion" => Stuff { color: c(0.082, 0.122, 0.026), other: c(0.150, 0.180, 0.040), rough: Some(0.85), through: 0.35, ..s },
+            "cushion" => Stuff { color: c(0.140, 0.180, 0.034), other: c(0.225, 0.250, 0.052), rough: Some(0.85), through: 0.35, ..s },
             "foliage" => Stuff { color: c(0.150, 0.218, 0.028), other: c(0.240, 0.265, 0.038), rough: Some(0.5), through: 0.55, ..s },
             // Old leaves dark and with a shine, young ones light.
             "ivy" => Stuff { color: c(0.040, 0.088, 0.024), other: c(0.120, 0.190, 0.040), rough: Some(0.48), through: 0.40, ..s },
             "fern" => Stuff { color: c(0.085, 0.160, 0.024), other: c(0.185, 0.255, 0.040), rough: Some(0.78), through: 0.60, ..s },
-            "fallen" => Stuff { color: c(0.150, 0.066, 0.024), other: c(0.330, 0.170, 0.052), rough: Some(0.72), through: 0.25, ..s },
+            "fallen" => Stuff { color: c(0.355, 0.182, 0.060), other: c(0.250, 0.125, 0.043), rough: Some(0.72), through: 0.25, ..s },
             "needles" => Stuff { color: c(0.062, 0.112, 0.032), other: c(0.120, 0.158, 0.038), rough: Some(0.55), through: 0.30, ..s },
             "petals" => Stuff { color: c(0.10, 0.16, 0.62), other: c(0.24, 0.28, 0.80), rough: Some(0.6), through: 0.40, ..s },
             "straw" => Stuff { color: c(0.360, 0.262, 0.110), other: c(0.520, 0.410, 0.215), rough: Some(0.7), through: 0.35, ..s },
@@ -416,6 +416,7 @@ pub(crate) fn plainly(name: &str, m: &super::Mat) -> Option<Stuff> {
         if let Some(c) = &l.color {
             let c = match c {
                 Paint::One(c) => *c,
+                Paint::Scan { of, tint, .. } => tint.plain(of),
                 Paint::Ramp(f, of) => {
                     let at = one(f) * (of.len() - 1) as f64;
                     let (i, k) = (at as usize, at.fract());
@@ -436,6 +437,7 @@ pub(crate) fn plainly(name: &str, m: &super::Mat) -> Option<Stuff> {
 fn usual(f: &Field) -> f64 {
     match f {
         Field::Num(x) => *x,
+        Field::Scan { of, is, .. } => if *is == super::scan::Is::Rough { super::scan::rough(of) } else { 0. },
         Field::Noise(p) if matches!(p.kind, Kind::Spots | Kind::Scratches) => 0.,
         Field::Noise(_) | Field::Part | Field::Tall | Field::Wave { .. } => 0.5,
         Field::Ao(_) => 1.,

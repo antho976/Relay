@@ -549,7 +549,7 @@ fn bark(s: &Tree, limbs: &[Limb], foot: f64, (flare, splay): (f64, &[f64]), twis
         let mut vs = vec![0f32];
         let around = TAU * r[0];
         for j in 1..=seg { vs.push((around * j as f64 / seg as f64) as f32) }
-        let us: Vec<f32> = line.iter().map(|f| f.run as f32 + li as f32 * 0.37).collect();
+        let us: Vec<f32> = line.iter().map(|f| f.run as f32 + (li % 23) as f32 * 0.37).collect();
         let first = k.p.len();
         let whole = line[line.len() - 1].run.max(1e-9);
         let holds = s.own.heart.is_some_and(|h| l.trunk || h > 0.35 && r[0] > foot * 0.3);
@@ -924,8 +924,8 @@ fn fir(s: &Tree, level: u8, part: u8) -> (Skin, Leaves) {
                         let tile = SHOOTS[if u + 0.3 * own < 0.45 { [0, 2, 3, 2][k] } else { [0, 1, 2, 1][k] }];
                         out.spray(from, dir, up, [v * 1.32, (v * 1.32 * SHOOT * 1.12).max(gap * 0.9)], [0.10 + 0.14 * hang * (1. - t), 0.30 + 0.35 * own], 1, tile, roll < 0., lit, [wind, (wind + 0.25).min(1.)], (0.55 * phase + 0.45 * own) as f32);
                         // The twigs that hang from it, older and darker, a hand or two long: no two from one height.
-                        if level == 0 && t < 0.93 && (b + (own * 8.) as usize) % 2 == 0 {
-                            let s = if (own * 16.) as usize % 2 == 0 { 1. } else { -1. };
+                        if level == 0 && t < 0.93 && (b + (own * 8.) as usize).is_multiple_of(2) {
+                            let s = if ((own * 16.) as usize).is_multiple_of(2) { 1. } else { -1. };
                             let k = ((own * 32. + b as f64) * 0.618).fract();
                             let to = way(plus(plus(times(dir, 0.55 + 0.4 * k), times(outer(dir, up), s * (0.25 + 0.5 * roll.abs()))), [0., 0., -(0.55 + 0.75 * k)]));
                             let l = (v * 1.15).min(gap * 2.6) * (0.75 + 0.45 * k);

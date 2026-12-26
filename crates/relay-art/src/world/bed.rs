@@ -4,7 +4,7 @@ use super::plant::Plant;
 use super::tree::Leaves;
 use crate::model::curve::{between, frames, minus, outer, plus, small, times, turned, upright, way};
 use crate::model::{Dice, Skin};
-use crate::tex::noise;
+use crate::tex::{leafage, noise};
 use relay_mesh::math::{D3, V3};
 use relay_mesh::Mesh;
 use std::f64::consts::TAU;
@@ -180,9 +180,13 @@ fn litter(s: &Plant, part: u8, level: u8) -> (Skin, Leaves) {
             let up = way([0.34 * (b[5] - 0.5), 0.34 * (b[6] - 0.5), 1.]);
             let dir = way([e.cos(), e.sin(), 0.22 * (b[7] - 0.35)]);
             let size = s.high * (0.7 + 0.6 * b[8]) * larger;
+            let was = l.k.uv.len();
             // Its two sides stand up, and its tip as often as it lies.
             if level > 0 { l.leaf(at, dir, up, [size, size * (0.42 + 0.22 * b[9])], (b[7] - 0.6) * 0.7, b[5] > 0.55, [0., 0., 1.], [0., 0.05], b[8] as f32, level > 1) }
             else { curled(&mut l, at, dir, up, [size, size * (0.8 + 0.4 * b[9])], [(b[7] - 0.35) * 1.1, 0.25 + 0.9 * b[2], (b[6] - 0.5) * 1.3], s.seed.is_multiple_of(3) || b[5] > 0.8, b[8] as f32) }
+            // Which of the scanned ones is on it: two of last year's to one that is new.
+            let (tile, by) = (leafage::fell_at(if b[9] < 0.34 { (b[9] * 11.7) as usize } else { 4 + (b[9] * 91.) as usize % 4 }), if level > 0 { 1.7 } else { 2.9 });
+            for uv in &mut l.k.uv[was..] { *uv = leafage::on(tile, 0.04 + 0.92 * uv[0] as f64, (uv[1] as f64 - 0.5) * by) }
         }
         if part == 1 && i % 7 == 0 && (level < 2 || i % 21 == 0) {
             let (e, long) = (TAU * b[4], s.high * (1.2 + 3.2 * b[8]));

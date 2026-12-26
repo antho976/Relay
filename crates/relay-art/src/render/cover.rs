@@ -308,7 +308,8 @@ impl Cover {
                 let cut = (0.5 - k.share as f32) * 1.3;
                 t *= step(cut - 0.30, cut + 0.30, q);
             }
-            for (k, m) in [(k.bed, marks[2]), (k.path, marks[3])] {
+            // No gravel lies on a bank as steep as stones roll down: there the earth it was cut into shows.
+            for (k, m) in [(k.bed * step(0.60, 0.80, up + 0.08 * b) as f64, marks[2]), (k.path, marks[3])] {
                 if k > 0. && m > 0. { t = t.max(k as f32 * step(0.30, 0.62, m + 0.22 * a + 0.14 * b)) }
             }
             if t <= 0.004 { continue }
