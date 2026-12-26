@@ -31,6 +31,12 @@ GRAIN = """struct FLaid
         }
         return lerp(lerp(L[0].x, L[0].y, W.y), lerp(L[1].x, L[1].y, W.y), W.z);
     }
+    float Fine(float3 P, uint Seed, float Close)
+    {
+        float H = 0.30 * Smooth(P * 17.0, Seed + 80u) + 0.50 * Smooth(P * 47.0, Seed + 81u);
+        BRANCH if (Close > 0) { H += Close * (0.60 * Smooth(P * 137.0, Seed + 82u) + 0.45 * Smooth(P * 390.0, Seed + 83u)); }
+        return H;
+    }
     float Step(float A, float B, float X) { float T = saturate((X - A) / (B - A)); return T * T * (3.0 - 2.0 * T); }
 """
 
@@ -188,7 +194,17 @@ OVER = """BRANCH if (#Metres > 0)
 }
 """
 
-COVERED = """if (WetOn > 0.5)
+COVERED = """// Nearer than the pictures are fine, what they have no room for: pits and grains of centimetres down to millimetres.
+float Dot = max(length(R.X), length(R.Y)), Close = saturate(1.7 - Dot * 750.0), Closer = saturate(1.7 - Dot * 200.0);
+BRANCH if (Closer > 0)
+{
+    float H = R.Fine(P, Dice, Close);
+    float3 G = float3(R.Fine(P + float3(0.0011, 0, 0), Dice, Close), R.Fine(P + float3(0, 0.0011, 0), Dice, Close), R.Fine(P + float3(0, 0, 0.0011), Dice, Close)) - H;
+    Color *= 1.0 + 0.75 * Closer * clamp(H, -1.0, 1.0);
+    Lean -= Closer * 4.5 * (G - N * dot(G, N));
+    Rough0 += 0.08 * Closer * H;
+}
+if (WetOn > 0.5)
 {
     float K = 1.0 - R.Step(Wet, Wet + 1.6, P.z + 0.8 * A);
     Color *= 1.0 - 0.5 * K; Rough0 = lerp(Rough0, 0.28, 0.8 * K);
@@ -287,7 +303,9 @@ float2 U = float2(UV.x, -(1.0 - UV.y - Time * Speed)) * K, DX = UVX * K, DY = UV
 float2 G = Texture2DSampleGrad(WhiteN, S, U, DX, DY).rg;
 float4 C = Texture2DSampleGrad(White, S, U, DX, DY);
 float T = saturate((C.a * 1.75 + Marks1.x * 0.80 * min(Foam, 1.5) - 1.50) / 0.55);
-There = T * T * (3.0 - 2.0 * T);
+// Where it lies on a step and does not fall it is a thin film with some white in it.
+float Lies = saturate((abs(Parameters.TangentToWorld[2].z) - 0.55) / 0.35);
+There = T * T * (3.0 - 2.0 * T) * (1.0 - 0.86 * Lies * Lies);
 Way = normalize(float3((G.x * 2.0 - 1.004) * Ripple, (G.y * 2.0 - 0.996) * Ripple, 1));
 return C.rgb;"""
 
@@ -431,12 +449,22 @@ def grow_plant(g):
     g.link(leaf, "RGB", drawn, "B")
     g.onto(leaf, "A", P.MP_OPACITY_MASK)
     g.onto(lies, "RGB", P.MP_NORMAL)
-    face = g.times(drawn, "", g.copy())
+    # Deep in a crown, and at a fern's foot, it is dark: the mesh says how shut in each place of it is.
+    shut = g.new(unreal.MaterialExpressionComponentMask, -1300, g.down(), r=False, g=True, b=False, a=False)
+    g.link(g.uvs(1), "", shut, "")
+    dark = g.new(unreal.MaterialExpressionLinearInterpolate, -500, g.down(), const_a=1.0)
+    g.link(g.number("Deep", 0.22), "", dark, "B")
+    g.link(shut, "", dark, "Alpha")
+    face = g.times(g.times(drawn, "", g.copy()), "", dark)
     g.m.set_editor_property("two_sided", True)
+    # Cut hard. Dithered, far firs stand bare, since what covers a tenth of a pixel is left out nine times of ten.
+    g.m.set_editor_property("dither_opacity_mask", False)
     g.m.set_editor_property("shading_model", M.MSM_TWO_SIDED_FOLIAGE)
     g.onto(g.times(face, "", g.number("Front", 0.6)), "", P.MP_BASE_COLOR)
     g.onto(g.times(face, "", g.number("Through", 0.45)), "", P.MP_SUBSURFACE_COLOR)
     g.onto(g.number("Roughness", 0.55), "", P.MP_ROUGHNESS)
+    # A sheet with needles on it would mirror the sky as one pane, and white: each needle looks another way.
+    g.onto(g.number("Shine", 0.18), "", P.MP_SPECULAR)
     wind = g.hlsl(WIND, 3, "Wind", World=(g.world()[1], ""), Time=(g.new(unreal.MaterialExpressionTime, -900, g.down()), ""), Much=(moves, ""), Own=(own, ""), Sway=(g.number("Sway", 0.0), ""), Wind=(g.number("Wind", 1.0), ""))
     g.onto(wind, "", P.MP_WORLD_POSITION_OFFSET)
     # How far wind may take it: Nanite would else cut off what goes out of its box.

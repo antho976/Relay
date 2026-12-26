@@ -281,7 +281,10 @@ fn special(material: &Value, deep: impl FnOnce() -> Option<(f64, f64)>, sways: i
     } else if seen == "BLEND" {
         // What this side throws back is the rest. But the engine lets lamps through from the far side and not the
         // sky: a quarter of `through` more here makes up for it, between too dark by day and too bright by a lamp.
-        json!({"kind": "Sheer", "Through": through, "Front": number(&json!(1. - 0.75 * through), 1.), "Sheen": color(&sheen["sheenColorFactor"], 0.)})
+        let mut film = json!({"kind": "Sheer", "Through": through, "Front": number(&json!(1. - 0.75 * through), 1.), "Sheen": color(&sheen["sheenColorFactor"], 0.)});
+        // A film of water on stone: the engine mirrors the open sky in what is seen through even under a roof of trees, and it lay there as a white sheet.
+        if number(&surface["roughnessFactor"], 1.) < 0.3 { film["Specular"] = json!(0.05) }
+        film
     } else if through > 0. && own["marks"] == true && (surface["baseColorTexture"].is_null() || own["leaf"] == true) {
         // Leaves that are cut out as shapes: each its own shade between two, and what of it moves is said point for point.
         json!({"kind": "Plant", "Through": through, "Front": number(&json!(1. - through), 1.), "Other": color(if own["other"].is_array() { &own["other"] } else { &surface["baseColorFactor"] }, 1.), "Sway": sways()})

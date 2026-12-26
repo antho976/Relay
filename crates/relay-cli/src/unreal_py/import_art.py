@@ -501,7 +501,7 @@ SLOTS = {"color": "BaseColorMap", "normal": "NormalMap", "orm": "ORMMap", "glow"
 
 
 looked_over = set()  # the parents of ours that this run has held against DRAWN
-DRAWN = {"": "2", "Sheer": "2", "Glass": "2", "Leaf": "3", "Skin": "4", "Coat": "2", "Cloth": "3", "Hair": "8", "Fur": "6", "Cover": "3", "Plant": "2", "Water": "1", "Falls": "1", "Sky": "1", "Groom": "1", "Unseen": "1"}  # raised when a graph changes, so that a game with an older one gets the new
+DRAWN = {"": "2", "Sheer": "3", "Glass": "2", "Leaf": "3", "Skin": "4", "Coat": "2", "Cloth": "3", "Hair": "8", "Fur": "6", "Cover": "6", "Plant": "6", "Water": "1", "Falls": "2", "Sky": "1", "Groom": "1", "Unseen": "1"}  # raised when a graph changes, so that a game with an older one gets the new
 # What the first ones look like that nobody touched, from before they said which they are: plain, Skin, Coat, Leaf and
 # Cloth, as every version up to aae45cd94 drew them in 5.9.
 FIRST = {"b78f7309cbc012798fc3921196867ee3", "62f4e77df1035767755fd72f7ae70948", "bb4c1975c46e0fe340842ca53569ad60", "404018abf880d8020e7c3db484e6469a", "c7f6c5071cf2332a1d4e993df062ae72"}
@@ -739,6 +739,7 @@ def special_ways(m, way, new, number, link, product, face, orm, uv):
         m.set_editor_property("shading_model", M.MSM_TWO_SIDED_FOLIAGE)
         if way == "Sheer":
             face = nap(face, [0.0] * 3)
+            edit.connect_material_property(number("Specular", 0.5, 2050), "", P.MP_SPECULAR)
         edit.connect_material_property(product(face, "", number("Through", 0.45, 1750), "", 1700), "", P.MP_SUBSURFACE_COLOR)
         return product(face, "", number("Front", 0.66 if way == "Sheer" else 1.0, 1900), "", 1850)
     if way == "Glass":
@@ -996,6 +997,9 @@ def instance(material, folder, body, path=None):
             say("notes", "%s should be %s, and how it is shaded is its parent's: %s" % (short(path), {"Sheer": "seen through, lit at each pixel", "Glass": "glass", "Leaf": "lit from behind too", "Skin": "of a subsurface profile", "Hair": "hair", "Fur": "a coat in layers", "Cover": "laid on by how it faces", "Plant": "lit from behind too, moved by wind", "Water": "water in one layer", "Falls": "falling water", "Coat": "of a clear coat", "Cloth": "of cloth"}[material["special"]["kind"]], short(package(parent))))
     said = json.dumps([package(parent), values, maps, material["alpha"], material["cutoff"], material["two_sided"]] + ([material["special"]] if material.get("special") else []) + ([TRUE_SIZE, ON_A_FACE, SHINES] if (material.get("special") or {}).get("kind") == "Skin" else []), sort_keys=True)
 
+    # So with a picture that was gone while it was loaded: it shows the engine's own white, also once the picture is back.
+    if kind(had) == "MaterialInstanceConstant" and tag(had, "RelaySays") == said and maps:
+        orphan = orphan or any((at or "").startswith("/Engine/") and asset_exists(maps[name]) for name, at in shown_by(had, {"numbers": {}, "maps": maps})["maps"].items())
     if had is not None and tag(had, "RelaySays") not in ("", said) and tag(had, "RelayOf") != body:
         # Another model's material of the same name looks otherwise: each has its own.
         return instance(material, folder, body, "%s/MI_%s_%s" % (folder, plain, body.split("_", 1)[-1]))
