@@ -285,16 +285,15 @@ fn limbs(p: &Plan, b: &mut Body, tris: f32) {
         [0.34, round, n[2].min(-0.5), down / 0.0125 / ROWS, 1., kind::THIGH]
     }).collect();
     b.put(s, "Plumage", true, held, told, Some(up));
-    // Arm, forearm and hand, flat as a wing is under its feathers.
-    let w = |q: V3, r: f32| Node { at: p.out(q), r: [r * 1.35, r * 1.35, r * 0.62, r * 0.55], square: 2. };
-    let mut m = pieces();
-    path(&mut m, &[w([0.050, -0.140, 0.672], 0.026), w(lerp(SHOULDER, ELBOW, 0.5), 0.028), w(ELBOW, 0.028), w(lerp(ELBOW, WRIST, 0.5), 0.027), w(WRIST, 0.021), w(lerp(WRIST, HAND, 0.6), 0.015), w(HAND, 0.009)], [0.02, 0.008], 0.035, false);
-    let (s, up, _) = aside(m, p.out(ELBOW), 0.0068, tris * 0.14, &|_| 0.02);
+    // Arm, forearm and hand, flat as a wing is under its feathers: a tube, so thin that a melted skin would tear.
+    let line = [[0.050, -0.140, 0.672], lerp(SHOULDER, ELBOW, 0.5), ELBOW, lerp(ELBOW, WRIST, 0.5), WRIST, lerp(WRIST, HAND, 0.6), HAND].map(|q| p.out(q));
+    let thick: Vec<[f32; 2]> = [0.026, 0.028, 0.028, 0.027, 0.021, 0.015, 0.009].iter().enumerate().map(|(i, r)| [i as f32 / 6., r * 1.35]).collect();
+    let (s, round) = along(&line, &thick, 0.44, ((tris / 150.) as usize).clamp(9, 26), [0., 0., 1.], ((tris / 300.) as usize).clamp(6, 12), [0.3, 0.8]);
     let arm = [SHOULDER, ELBOW, WRIST, HAND].map(|q| p.out(q));
     let ids = [b.id("wing_01_l"), b.id("wing_02_l"), b.id("wing_03_l")];
     let held = s.at.iter().map(|q| held_on(&ids, on_chain(&arm, *q), 0.28)).collect();
-    let told = up.iter().map(|n| [0.6, 0.35, n[2], 0., 1., kind::ARM]).collect();
-    b.put(s, "Plumage", true, held, told, Some(up));
+    let told = round.iter().map(|[u, _]| [0.6, 0.35, (u * 2. * PI).cos(), 0., 1., kind::ARM]).collect();
+    b.put(s, "Plumage", true, held, told, None);
 }
 
 const EYE: V3 = [0.0560, -0.350, 0.9040];
