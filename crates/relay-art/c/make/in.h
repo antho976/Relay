@@ -7,10 +7,21 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
+#include <pthread.h>
 
 #define NEW(m, T, ...) ({ size_t cap_ = 0; T *new_ = mem_grow(m, NULL, &cap_, 1, sizeof(T)); *new_ = (T)__VA_ARGS__; new_; })
+MakeTool *make_tool(void *star);         // whose run it is
 const char *make_word(Mem *m, Text t);                           // the same with a 0 behind it
 const char *make_say(Mem *m, const char *how, ...) __attribute__((format(printf, 2, 3)));
+
+// ---- room.c: how much memory there is, and turns at what takes much of it
+enum { MAKE_AT_ONCE = 64 };
+typedef struct { pthread_mutex_t lock; pthread_cond_t free; struct { const void *who; size_t bytes; } at[MAKE_AT_ONCE]; } MakeTurns;
+size_t make_left(void);                  // bytes this program may still take; SIZE_MAX where nothing says so
+void make_turns(MakeTurns *t);
+void make_turns_done(MakeTurns *t);
+void make_turn(MakeTurns *t, const void *who, size_t bytes, size_t (*left)(void), double most_);
+void make_turn_over(MakeTurns *t, const void *who, size_t bytes);
 
 struct MakeTool {
     Mem mem;
@@ -23,6 +34,7 @@ struct MakeTool {
     Stuffs stuffs;
     Flatwork flat;
     Fonts fonts;
+    MakeTurns turns;
     CallHelp help;                       // what a run of a recipe holds on to: `bounds` finds the tool by it
 };
 
@@ -46,7 +58,7 @@ extern const StuffHelp make_stuffs;
 extern const Fonts make_fonts;                                   // fonts.c
 bool make_effect(Star *s, Text ask, Text name);                  // effect.c
 void make_vehicles(Star *s);
-void make_water(Star *s, Text name, bool falls, RSpan span);
+void make_water(Star *s, const RWater *told, Text name, bool falls, RSpan span);
 bool make_made(Star *s, RSpan *at, Text *why);
 StuffGuess make_guess(void *of, Text name);                      // src/render/material.rs, `by_name`
 

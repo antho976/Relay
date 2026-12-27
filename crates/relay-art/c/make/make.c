@@ -13,10 +13,12 @@ MakeTool *make_open(const MakeSet *set) {
     t->stuffs = stuff_ways(&t->kit);
     t->flat = flat_work(t->threads);
     t->fonts = make_fonts;
+    make_turns(&t->turns);
     t->help = make_help;
     return t;
 }
 void make_close(MakeTool *t) {
+    make_turns_done(&t->turns);
     sheet_kept_done(t->kept);
     hollow_close(t->hollows);
     scan_close(t->kit.scans);
@@ -68,7 +70,8 @@ static bool tiles(MakeTool *t, Mem *m, Mem *own, const RRecipe *r, const MakeAsk
         TileAsk a = {.name = name, .size = x->size, .metres = x->metres, .coats = stuff_coats(own, &x->layers, &t->kit), .green = x->green == RGREEN_GODOT ? GREEN_GODOT : GREEN_UNREAL, .out = (OutTo)x->out};
         SheetWith with = {.stuffs = &t->stuffs, .kept = t->kept, .threads = t->threads};
         Maps maps;
-        if (!sheet_tile(own, &a, &with, &maps)) return told(m, wrong, x->span, "it was stopped");
+        if (!sheet_tile(m, &a, &with, &maps))       // of `m`: what is written beside is often the picture as it is
+            return told(m, wrong, x->span, "it was stopped");
         SheetFiles l = sheet_beside(m, &maps, false, grain_file, t->threads);
         for (size_t k = 0; k < l.n; k++) if (!put(m, out, &(MakeFile){make_say(m, "%s_%s", name, l.p[k].end), l.p[k].b}, wrong)) return false;
     }
@@ -148,3 +151,4 @@ bool make_recipe(MakeTool *t, Mem *m, const MakeAsk *ask, MakeFiles *out, MakeNo
     mem_close(&own);
     return ok;
 }
+void *make_helped(MakeTool *t) { return &t->help; }
