@@ -47,3 +47,13 @@ bool apart_start(Apart *a, D3s x);     // false: it lies too far apart to be loo
 void apart_push(Apart *a, D3s was, D3s x, Reals w, double rub);
 void apart_stop(Apart *a, D3s was, D3s x);
 void cloth_weights(D3 p, D3 a, D3 b, D3 c, double out[3]);
+/// Takes the cloth from `x`, which is changed, as far towards `to` as it goes without going through itself, in `times` steps at the most.
+void apart_go(Apart *a, D3s x, D3s to, size_t times);
+/// Smooths a cloth where it goes through itself. How often it does so then; if that is no less, it is left as it was. `held`: may be empty.
+size_t apart_flat(Apart *a, D3s x, Flags held);
+/// An edge that goes through a face it has no point of, and how far along the edge.
+typedef struct { uint32_t edge, tri; double s; } Pierced;
+LIST(Pierced, Pierceds);
+Pierceds apart_through(Mem *m, Apart *a, D3s x);      // every one; the list lies in `m`
+Edges apart_edges(const Apart *a);                    // each edge once, as it was first met
+bool cloth_pierces(D3 p, D3 q, D3 a, D3 b, D3 c, double *s);

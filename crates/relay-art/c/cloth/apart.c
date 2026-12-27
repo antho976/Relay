@@ -17,6 +17,7 @@ LIST(Met, Mets);
 LIST(Room, Rooms);
 LIST(Run, Runs);
 LIST(Pairs, Heaps);
+LIST(Pierceds, PierceHeaps);
 
 struct Apart {
     Mem *mem;
@@ -36,6 +37,7 @@ struct Apart {
     Rooms boxes, edge_boxes;
     Ids start, put, held, used, counts;
     Heaps heaps;
+    PierceHeaps cuts;
     Flags old, some, will;
     Reals held_back, by;
 };
@@ -195,6 +197,7 @@ typedef struct {
     Apart *a;
     D3s x;
     bool part;      // of `some` faces only
+    bool cuts;      // edges that go through faces are looked for, not what is near
     double half, cell;
     D3 lo;
     size_t size[3];
@@ -269,11 +272,41 @@ static void two_faces(const Looking *l, uint32_t s, uint32_t t, Pairs *out) {
     }
 }
 
+bool cloth_pierces(D3 p, D3 q, D3 a, D3 b, D3 c, double *s) {
+    D3 n = dcross(dsub(b, a), dsub(c, a));
+    double h = ddot(dsub(p, a), n), k = ddot(dsub(q, a), n);
+    if (h * k >= 0.) return false;
+    double at = h / (h - k);
+    D3 m = dadd(p, dmul(dsub(q, p), at));
+    if (!(ddot(dcross(dsub(b, a), dsub(m, a)), n) >= 0. && ddot(dcross(dsub(c, b), dsub(m, b)), n) >= 0. && ddot(dcross(dsub(a, c), dsub(m, c)), n) >= 0.)) return false;
+    *s = at;
+    return true;
+}
+
+static void through_faces(const Looking *l, uint32_t s, uint32_t t, Pierceds *out) {
+    Apart *a = l->a;
+    for (int turn = 0; turn < 2; turn++) {
+        uint32_t f = turn ? t : s, o = turn ? s : t;
+        Tri face = AT(a->tris, o);
+        for (int i = 0; i < 3; i++) {
+            uint32_t e = AT(a->edges_of, f).v[i];
+            if (e == NONE) continue;
+            Edge v = AT(a->edges, e);
+            uint32_t p = AT(a->one, v.v[0]), q = AT(a->one, v.v[1]);
+            bool same = false;
+            for (int k = 0; k < 3; k++) { uint32_t w = AT(a->one, face.v[k]); same |= w == p || w == q; }
+            double at;
+            if (!same && cloth_pierces(AT(l->x, v.v[0]), AT(l->x, v.v[1]), AT(l->x, face.v[0]), AT(l->x, face.v[1]), AT(l->x, face.v[2]), &at)) PUSH(a->mem, *out, (Pierced){e, o, at});
+        }
+    }
+}
+
 static void in_cells(void *of, size_t from, size_t to) {
     Looking *l = of;
     Apart *a = l->a;
-    Pairs *out = &AT(a->heaps, from / CELLS);
-    out->n = 0;
+    Pairs *out = l->cuts ? NULL : &AT(a->heaps, from / CELLS);
+    Pierceds *cuts = l->cuts ? &AT(a->cuts, from / CELLS) : NULL;
+    if (out) out->n = 0; else cuts->n = 0;
     for (size_t u = from; u < to; u++) {
         size_t c = AT(a->used, u), i0 = AT(a->start, c), i1 = AT(a->start, c + 1);
         if (l->part) {
@@ -292,7 +325,8 @@ static void in_cells(void *of, size_t from, size_t to) {
             // Of all the cells both are in, only the first.
             size_t at[3];
             cell_of(l, low, at);
-            if (key(l, at[0], at[1], at[2]) == c) two_faces(l, s, t, out);
+            if (key(l, at[0], at[1], at[2]) != c) continue;
+            if (out) two_faces(l, s, t, out); else through_faces(l, s, t, cuts);
         }
     }
 }
@@ -303,11 +337,11 @@ static D3 mean(D3s x) {
     return dmul(s, 1. / (double)(x.n ? x.n : 1));
 }
 
-static bool look(Apart *a, D3s x, bool part) {
+/// Every face with its box put in the cells it is in, and the cells there is more than one in told in `used`.
+static bool in_boxes(Looking *of) {
+    Looking l = *of;
+    Apart *a = l.a;
     Mem *mem = a->mem;
-    Looking l = {.a = a, .x = x, .part = part, .half = a->reach * 0.5};
-    SIZED(mem, a->edge_boxes, a->edges.n);
-    share(a->edges.n, MANY, a->threads, box_edges, &l);
     SIZED(mem, a->boxes, a->tris.n);
     share(a->tris.n, MANY, a->threads, box_faces, &l);
     a->used.n = 0;
@@ -350,6 +384,16 @@ static bool look(Apart *a, D3s x, bool part) {
         }
         for (size_t c = 0; c < cells; c++) if (AT(a->start, c + 1) > AT(a->start, c) + 1) PUSH(mem, a->used, (uint32_t)c);
     }
+    *of = l;
+    return true;
+}
+
+static bool look(Apart *a, D3s x, bool part) {
+    Mem *mem = a->mem;
+    Looking l = {.a = a, .x = x, .part = part, .half = a->reach * 0.5};
+    SIZED(mem, a->edge_boxes, a->edges.n);
+    share(a->edges.n, MANY, a->threads, box_edges, &l);
+    if (!in_boxes(&l)) return false;
     size_t heaps = a->used.n ? (a->used.n - 1) / CELLS + 1 : 0;
     SIZED(mem, a->heaps, heaps);
     share(a->used.n, CELLS, a->threads, in_cells, &l);
@@ -518,4 +562,94 @@ void apart_stop(Apart *a, D3s was, D3s x) {
     a->soon_for -= top * 2.;
     for (size_t t = 0; t < a->tris.n; t++) { Tri f = AT(a->tris, t); AT(a->face_went, t) += most(most(AT(a->by, f.v[0]), AT(a->by, f.v[1])), AT(a->by, f.v[2])); }
     for (size_t e = 0; e < a->edges.n; e++) { Edge f = AT(a->edges, e); AT(a->edge_went, e) += most(AT(a->by, f.v[0]), AT(a->by, f.v[1])); }
+}
+
+Edges apart_edges(const Apart *a) { return a->edges; }
+
+/// Every edge that goes through a face.
+Pierceds apart_through(Mem *m, Apart *a, D3s x) {
+    Pierceds o = {0};
+    Looking l = {.a = a, .x = x, .cuts = true};
+    if (!in_boxes(&l)) return o;
+    size_t heaps = a->used.n ? (a->used.n - 1) / CELLS + 1 : 0;
+    SIZED(a->mem, a->cuts, heaps);
+    share(a->used.n, CELLS, a->threads, in_cells, &l);
+    for (size_t h = 0; h < heaps; h++) for (size_t i = 0; i < AT(a->cuts, h).n; i++) PUSH(m, o, AT(AT(a->cuts, h), i));
+    return o;
+}
+
+void apart_go(Apart *a, D3s x, D3s to, size_t times) {
+    D3s next = {0};
+    for (size_t turn = 0; turn < times; turn++) {
+        if (!apart_start(a, x)) return;
+        SIZED(a->mem, next, to.n);
+        copy(next.p, to.p, to.n * sizeof *to.p);
+        apart_stop(a, x, next);
+        double far = 0.;
+        bool there = true;
+        for (size_t v = 0; v < x.n; v++) {
+            D3 n = AT(next, v), d = dsub(n, AT(x, v)), t = AT(to, v);
+            far = most(far, ddot(d, d));
+            there &= n.c[0] == t.c[0] && n.c[1] == t.c[1] && n.c[2] == t.c[2];
+            AT(x, v) = n;
+        }
+        if (there || far < 1e-12) break;
+    }
+}
+
+size_t apart_flat(Apart *a, D3s x, Flags held) {
+    Mem own;
+    mem_open(&own);
+    Pierceds cuts = apart_through(&own, a, x);
+    size_t count = cuts.n, n = x.n;
+    D3s was = {0}, sum = {0};
+    Flags wide_ = {0}, near = {0}, last = {0};
+    Reals many = {0};
+    SIZED(&own, was, n);
+    copy(was.p, x.p, n * sizeof *x.p);
+    SIZED(&own, wide_, n);
+    FILL(wide_, 0);
+    SIZED(&own, near, n);
+    SIZED(&own, last, n);
+    SIZED(&own, sum, n);
+    SIZED(&own, many, n);
+    for (uint8_t turn = 0; turn < 60 && cuts.n; turn++) {
+        uint8_t far = (uint8_t)(2 + turn / 6), furthest = 0;
+        for (size_t i = 0; i < cuts.n; i++) {
+            Edge e = AT(a->edges, AT(cuts, i).edge);
+            Tri t = AT(a->tris, AT(cuts, i).tri);
+            uint32_t v[5] = {e.v[0], e.v[1], t.v[0], t.v[1], t.v[2]};
+            for (int k = 0; k < 5; k++) if (AT(wide_, v[k]) < far) AT(wide_, v[k]) = far;
+        }
+        // As many threads round about as it says.
+        for (size_t v = 0; v < n; v++) { AT(near, v) = AT(wide_, v); if (AT(near, v) > furthest) furthest = AT(near, v); }
+        for (uint8_t k = 0; k < furthest; k++) {
+            copy(last.p, near.p, n);
+            for (size_t e = 0; e < a->edges.n; e++) {
+                uint32_t p = AT(a->edges, e).v[0], q = AT(a->edges, e).v[1];
+                uint8_t lp = AT(last, p), lq = AT(last, q);
+                if (lq && AT(near, p) < lq - 1) AT(near, p) = (uint8_t)(lq - 1);
+                if (lp && AT(near, q) < lp - 1) AT(near, q) = (uint8_t)(lp - 1);
+            }
+        }
+        for (int k = 0; k < 3; k++) {
+            FILL(sum, d3(0., 0., 0.));
+            FILL(many, 0.);
+            for (size_t e = 0; e < a->edges.n; e++) {
+                uint32_t p = AT(a->edges, e).v[0], q = AT(a->edges, e).v[1];
+                if (!AT(near, p) && !AT(near, q)) continue;
+                AT(sum, p) = dadd(AT(sum, p), AT(x, q));
+                AT(sum, q) = dadd(AT(sum, q), AT(x, p));
+                AT(many, p) += 1.;
+                AT(many, q) += 1.;
+            }
+            for (size_t v = 0; v < n; v++) if (AT(near, v) && AT(many, v) > 0. && !(v < held.n && AT(held, v)) && AT(a->one, v) == v) AT(x, v) = dadd(dmul(AT(x, v), 0.5), dmul(AT(sum, v), 0.5 / AT(many, v)));
+            for (size_t v = 0; v < n; v++) { uint32_t o = AT(a->one, v); if (o != v && AT(near, v)) AT(x, v) = AT(x, o); }
+        }
+        cuts = apart_through(&own, a, x);
+    }
+    size_t left = cuts.n;
+    if (left && left >= count) { copy(x.p, was.p, n * sizeof *x.p); left = count; }
+    mem_close(&own);
+    return left;
 }
