@@ -591,3 +591,4 @@ bool star_plain_name(Text t, const char *also) {
     return t.n > 0;
 }
 Text star_lower(Star *s, Text t) { return text_low(s, t); }
+Text star_upper(Star *s, Text t) { Val v = t_upper(s, val_of(V_TEXT, str_make(s, t)), NULL, NULL); return wrong(v) ? (Text){0} : text_of(v.text); }

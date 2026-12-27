@@ -260,6 +260,7 @@ def keep(v):
     elif k == "field": solid_of.append(a.add(s.push(v), "Kept"))
     elif k == "ramp": solid_of.append(tex.tile("T%d" % len(solid_of), tex.layer(color=v)))
     elif k in ("layer", "material"): solid_of.append(tex.tile("T%d" % len(solid_of), v))
+    elif k == "kit": solid_of.append(a.add(v)); print(v)
     elif k in ("list", "tuple", "string", "float", "int"): print(v)
 solid_of = []
 a = Asset("SM_A")
