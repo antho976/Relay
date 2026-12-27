@@ -574,3 +574,87 @@ pub fn works(what: &str, f: &Figure, r: &mut Rng, times: usize, said: &mut Said)
     }
     n
 }
+#[repr(C)] #[derive(Clone, Copy)] pub struct PlayHelp { near: NearAsk, threads: u32, of: *mut c_void, lives: *const c_void }
+unsafe extern "C" {
+    fn show_play(m: M, f: *const CFigure, c: *mut CClip, plays: *const [u64; 26], n: usize, fresh: bool, long: bool, first: P, h: *const PlayHelp, why: *mut Text) -> bool;
+    fn recipe_way_RPlay() -> *const c_void;
+}
+/// A body whose face does nothing by itself: that is another part's.
+pub fn faceless(f: &Figure) -> Figure {
+    let mut f = f.clone();
+    f.morphs.clear();
+    for j in &mut f.joints { if j.name.contains("eye") { j.name = j.name.replace("eye", "orb") } }
+    f
+}
+pub fn any_play(f: &Figure, r: &mut Rng) -> rig::acting::Play {
+    use rig::acting::{beast, fight, gesture, Play, What, STANCES, STYLES};
+    let four = beast::is(f);
+    let what = if four { [What::Idle, What::Look, What::Strike, What::Hit, What::Fall, What::Gesture, What::Gesture, What::Strike, What::Stance][r.below(9)] } else { [What::Stance, What::Idle, What::Look, What::Strike, What::Strike, What::Strike, What::Block, What::Dodge, What::Jump, What::Hit, What::Fall, What::Gesture, What::Gesture, What::Gesture][r.below(14)] };
+    let of = |r: &mut Rng, v: &[&str]| v[r.below(v.len())].to_string();
+    let odd = r.below(60) == 0;
+    let kind = if odd { "sideways".into() } else { match what {
+        What::Strike => if four != (r.below(40) == 0) { of(r, &beast::STRIKES) } else { of(r, &fight::STRIKES) },
+        What::Block => if r.below(4) == 0 { String::new() } else { of(r, &fight::BLOCKS) },
+        What::Dodge => if r.below(6) == 0 { String::new() } else { of(r, &fight::DODGES) },
+        What::Fall => if r.below(6) == 0 { String::new() } else { of(r, &fight::FALLS) },
+        What::Gesture => if four != (r.below(40) == 0) { of(r, &beast::GESTURES) } else { of(r, &gesture::GESTURES) },
+        What::Jump => of(r, &["", "", "start", "loop", "land"]),
+        What::Hit => of(r, &["", "head"]),
+        _ => String::new(),
+    } };
+    let tall = f.mesh.bounds().map_or(1.7, |b| b.1[2] - b.0[2]) as f64;
+    let n = |r: &mut Rng, a: f64, z: f64| a + (z - a) * r.f() as f64;
+    Play {
+        what, kind,
+        seconds: (r.below(4) == 0).then(|| n(r, 0.3, 4.)), hold: if r.below(3) == 0 { n(r, 0., 1.) } else { 0. }, power: if r.below(2) == 0 { 1. } else { n(r, 0.1, 2.4) },
+        side: [None, None, Some(0), Some(1)][r.below(4)],
+        at: match r.below(3) { 0 => { let (x, y, z) = (n(r, -0.7, 0.7) * tall, n(r, -0.9, 0.2) * tall, n(r, 0., 1.2) * tall); Some(relay_art::recipe::Spot::At([x, y, z])) } 1 if r.below(4) == 0 => Some(relay_art::recipe::Spot::On(of(r, &["head", "hand_r", "nowhere", "pelvis"]))), _ => None },
+        far: (r.below(4) == 0).then(|| n(r, -0.1, 1.2) * tall), high: (r.below(4) == 0).then(|| n(r, 0., 0.5) * tall), way: (r.below(3) == 0).then(|| if r.below(3) == 0 { [90., 180., -90., -180.][r.below(4)] } else { n(r, -170., 170.) }),
+        stance: (r.below(3) == 0).then(|| if r.below(40) == 0 { "upside".into() } else { of(r, &STANCES) }), style: (r.below(4) == 0).then(|| of(r, &STYLES)),
+        seed: r.below(1000) as u64, count: [1, 1, 2, 3][r.below(4)], start: String::new(),
+    }
+}
+pub fn plays(what: &str, f: &Figure, r: &mut Rng, times: usize, said: &mut Said) -> usize {
+    let mut plain = faceless(f);
+    // A beast's lips and nose are its acting's own.
+    if rig::acting::beast::is(f) { plain.morphs = ["else", "snarl", "sniff_l", "sniff_r"].iter().map(|n| rig::Morph { name: n.to_string(), moves: Vec::new() }).collect() }
+    let mut n = 0;
+    for i in 0..times {
+        let mut f = plain.clone();
+        // Now and then with something in its hands.
+        if i % 3 == 1 && (plain.joint("hand_l").is_some() || plain.joint("hand_r").is_some()) {
+            let mut g = laden(&f, r);
+            let bones: Vec<String> = g.joints.iter().map(|j| j.name.clone()).filter(|n| ["grip_r_", "sling_", "sword_"].iter().any(|k| n.starts_with(k))).collect();
+            let all: Vec<_> = (0..1 + r.below(2)).filter(|_| !bones.is_empty()).map(|k| relay_art::recipe::HoldRecipe { hand: ["hand_r", "hand_l"][k].into(), what: Some(bones[r.below(bones.len())].clone()), at: None, axis: None, kind: None, roll: 0., flip: false, seat: true, pose: None, span: Default::default() }).collect();
+            if rig::holds::add_to(&mut g, &all).is_ok() { f = g }
+        }
+        let (mut keep, mut mem) = (Keep::default(), Mem::new());
+        let m = &mut *mem as M;
+        let cf = body(&mut keep, &f);
+        let mut helped = Helped { f: &f, keep: Keep::default() };
+        let help = PlayHelp { near: helped.help(1).near, threads: 1 + (i % 2) as u32, of: null_mut(), lives: null() };
+        let fresh = r.below(3) > 0;
+        let long = fresh && r.below(5) == 0;
+        let mut c = if fresh { Clip { fps: [30f32, 24., 60.][r.below(3)], looped: r.below(4) == 0, frames: vec![f.rest(); if long { 10 + r.below(200) } else { 1 }], ..Clip::default() } } else { said_clip(&f, r) };
+        c.props.clear();
+        if r.below(4) == 0 { c.stage = laid(&f, r) }
+        if !plain.morphs.is_empty() { c.morphs = (0..c.frames.len()).map(|_| (0..4).map(|_| if fresh { 0. } else { r.f() }).collect()).collect() }
+        let first = if fresh { if r.below(5) == 0 { Some(any_clip(&f, r).frames[0].clone()) } else { None } } else { c.frames.last().cloned() };
+        let list: Vec<rig::acting::Play> = (0..[1, 1, 2, 3, 5][r.below(5)]).map(|_| any_play(&f, r)).collect();
+        let mut k = said_full(m, &mut keep, &c);
+        let given: Vec<[u64; 26]> = list.iter().map(|p| unsafe { *read(m, &mut keep, recipe_way_RPlay(), p).cast::<[u64; 26]>() }).collect();
+        let at = first.as_ref().map_or(none(), |p| keep.pose(p));
+        let label = format!("{what}: {i}: fresh {fresh} long {long} {list:?}");
+        let mut why = null();
+        let a = rig::acting::play(&f, &mut c, &list, fresh, long, first);
+        let was = k.frames.n;
+        let ok = unsafe { show_play(m, &cf, &mut k, given.as_ptr(), given.len(), fresh, long, at, &help, &mut why) };
+        match &a {
+            Ok(()) => { assert!(ok, "{label}: {}", text(why)); n += 1; for p in &list { *said.entry(format!("{:?} {}", p.what, p.kind)).or_default() += 1 } }
+            Err(e) => { assert!(!ok, "{label}: it went, {e}"); assert_eq!(e, &text(why), "{label}"); *said.entry(format!("no: {}", e.split_whitespace().take(4).collect::<Vec<_>>().join(" "))).or_default() += 1; continue }
+        }
+        // FIND=1: goes on, so that all that differ are seen at once.
+        if std::env::var("FIND").is_ok() { if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| same_whole("", &c, &k))).is_err() { let all: Vec<_> = c.frames.iter().zip(k.frames.get()).enumerate().filter_map(|(i, (a, k))| { let k = k.get(); let j = (0..a.len()).find(|j| bits(&trs(&a[*j])) != bits(&k[*j]))?; let far = (0..a.len()).map(|j| len(sub(a[j].t, k[j].t)) + (0..4).map(|q| (a[j].r[q] - k[j].r[q]).abs()).sum::<f32>()).fold(0f32, f32::max); Some((i, j, far)) }).collect(); println!("WHERE base {was} of {}, {} differ: {:?}, hill {:?}", c.frames.len(), all.len(), &all[..all.len().min(5)], c.roam.under); println!("DIFFERS {label}") } } else { same_whole(&label, &c, &k) }
+    }
+    n
+}

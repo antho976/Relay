@@ -33,6 +33,7 @@ Grip grip_close(Mem *m, const Hand *h, const GripThing *t, const GripAsk *ask);
 bool grip_missed(const Grip *g, float k, float *out);                       // how far off the nearest finger is when none touches it
 const char *grip_wrong(Mem *m, const Grip *g, float k);                     // what is wrong with it, short; NULL: nothing
 Trs grip_hand_at(const Hand *h, const Trs *held, const Trs *at);            // where the hand's bone is for a thing that is at `at`
+void grip_solve(double a[5][6], double out[5]);                             // five equations; 0 for a number that none of them tells
 Trs grip_thing_at(const Hand *h, const Trs *held, const Trs *hand);         // where a thing is that a hand holds, by the hand's bone
 
 // ---- hold.c: what a figure's hands hold in every clip (`f.grip()`), and how they are when they hold nothing (`f.hand()`)
@@ -97,3 +98,22 @@ bool act_path(Mem *m, const Figure *f, const RWalk *w, NearAsk near, RWalk *out,
 bool act_stood(Mem *m, const Figure *f, const RWalk *w, const char *name, Clips done, const ActHelp *help, Pose *out, const char **why);
 /// One step of a clip that is there already; those that make it (use, play, go, roam, scene) do nothing here.
 bool act_work(Mem *m, const Figure *f, Clip *c, size_t nth, RActNoSpans acts, Clips done, const ActHelp *help, const char **why);
+
+// ---- show.c: acting (gesture.c, fight.c, written.c, lying.c, beast.c): a body told in a word what to do
+/// `lives`: what a face does by itself while the body acts (face::lives), handed in; NULL: nothing.
+typedef struct {
+    NearAsk near; unsigned threads;
+    void *of; void (*lives)(void *of, Mem *m, const Figure *f, Clip *c, const RPlay *plays, size_t n, Jsons did, double begin);
+} PlayHelp;
+extern const char *const show_STRIKES[13], *const show_BLOCKS[6], *const show_DODGES[5], *const show_FALLS[4], *const show_GESTURES[28];
+/// All of the acts one after another at the end of a clip, or as one of its own (`fresh`), as long as the clip is when `long_`. `first`: the
+/// pose it begins from when it goes on from something, else empty.
+bool show_play(Mem *m, const Figure *f, Clip *c, const RPlay *plays, size_t n, bool fresh, bool long_, Pose first, const PlayHelp *help, const char **why);
+float show_toward(V3 from, V3 to);                                          // the way from one place to another, degrees to the left of straight ahead
+bool beast_acts(Mem *m, const Figure *f);                                   // whether a body goes as a beast does
+bool beast_play(Mem *m, const Figure *f, Clip *c, const RPlay *plays, size_t n, bool fresh, bool long_, Pose first, const PlayHelp *help, const char **why);
+extern const char *const beast_STRIKES[3], *const beast_GESTURES[6];
+
+// ---- weigh.c: hips brought over what carries a body (go.rs's `carried`)
+/// Adds to how far its hips go over, a frame; false where they are over it already. `w`, `slow`: how tall and slow it is; `may`: how much they may go.
+bool weigh_carried(Mem *m, const Figure *f, const Clip *own, Pose rest, float w, double slow, V2s over, size_t lead, Floats may, unsigned threads);

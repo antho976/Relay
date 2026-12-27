@@ -426,7 +426,7 @@ pub fn c_hand(keep: &mut Keep, h: &hand::Hand) -> CHand {
         side: h.side, joint: h.joint, rest: trs(&h.rest), ahead: h.ahead, palm: h.palm, thumb: h.thumb, long: h.long, wide: h.wide, k: h.k,
         digits: std::array::from_fn(|k| match &h.digits[k] {
             None => Finger { is: false, joints: none(), at: none(), flex: [0.; 3], skin: [none(); 3], pad: none(), thick: 0., rest: [0.; 5] },
-            Some(d) => Finger { is: true, joints: keep.list(d.joints.clone()), at: keep.list(d.at.clone()), flex: d.flex, skin: std::array::from_fn(|i| ids(keep, &d.skin[i])), pad: ids(keep, &d.pad), thick: d.thick, rest: d.rest },
+            Some(d) => Finger { is: true, joints: keep.list(d.joints.clone()), at: keep.list(d.at.clone()), flex: d.flex, skin: std::array::from_fn(|i| d.skin.get(i).map_or(none(), |v| ids(keep, v))), pad: ids(keep, &d.pad), thick: d.thick, rest: d.rest },
         }),
         skin: keep.list(h.skin.iter().map(|p| HandPoint { p: p.p, out: p.out, by: p.by.map(|x| SlotBy { slot: x.0, by: x.1 }) }).collect()), tris: keep.list(h.tris.clone()), inside: ids(keep, &h.inside), together: h.together,
     }

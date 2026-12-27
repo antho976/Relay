@@ -573,7 +573,7 @@ static void thumb_cost(const Thumb *t, const float x[5], bool led, Floats *out) 
         if (c > 2) PUSH(mem, *out, t->kind == GRIP_POWER ? mostf(12.f - x[c], 0.f) * 0.12f : 0.f);
     }
 }
-static void solve(double a[5][6], double out[5]) {
+void grip_solve(double a[5][6], double out[5]) {
     for (int i = 0; i < 5; i++) {
         int p = i;
         for (int r = i + 1; r < 5; r++) if (rank64(fabs(a[r][i])) >= rank64(fabs(a[p][i]))) p = r;
@@ -614,7 +614,7 @@ static float thumb_led(const Thumb *t, float x[5], bool led) {
             double b[5][6], step[5];
             memcpy(b, a, sizeof b);
             for (int r = 0; r < 5; r++) b[r][r] += (double)damp * (b[r][r] + 1e-4);
-            solve(b, step);
+            grip_solve(b, step);
             for (int c = 0; c < 5; c++) y[c] = withinf(x[c] + withinf((float)step[c], -18.f, 18.f), hand_LEAST.c[0][c] - 4.f, hand_MOST.c[0][c] + 4.f);
             thumb_cost(t, y, led, &e1);
             float s = squares(e1);

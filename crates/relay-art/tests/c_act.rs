@@ -24,3 +24,5 @@ fn wholes() { let (mut r, mut said) = (Rng(23), Default::default()); for (what, 
 fn grabs() { let (mut r, mut said) = (Rng(24), Default::default()); for (what, f) in bodies() { println!("{what}: {}", both::grabs(what, f, &mut r, times(20), &mut said)) } println!("{said:?}") }
 #[test]
 fn works() { let (mut r, mut said) = (Rng(25), Default::default()); for (what, f) in bodies() { println!("{what}: {}", both::works(what, f, &mut r, times(30), &mut said)) } println!("{said:?}") }
+#[test]
+fn plays() { let (mut r, mut said) = (Rng(26), Default::default()); for (what, f) in bodies() { if std::env::var("BEASTS").is_ok_and(|b| (b == "1") != relay_art::rig::acting::beast::is(f)) { continue } println!("{what}: {}", both::plays(what, f, &mut r, times(40), &mut said)) } println!("{said:?}") }
