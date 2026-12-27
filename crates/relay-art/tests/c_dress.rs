@@ -11,6 +11,8 @@ mod rigs;
 mod both;
 #[path = "c_dress/fitted.rs"]
 mod fitted;
+#[path = "c_dress/pressed.rs"]
+mod pressed;
 
 use relay_art::engine::Engine;
 use relay_art::rig::Figure;
@@ -44,7 +46,7 @@ fn trims() { let n = fitted::trims(&mut Rng(4), 1500); println!("{n} points and 
 #[test]
 fn limbs() { let n = fitted::limbs(&mut Rng(5), 400); println!("{n} answers"); assert!(n > 100_000) }
 
-fn outfits(bodies: std::ops::Range<usize>) {
+fn outfits(step: &str, bodies: std::ops::Range<usize>) {
     let (e, mut r, mut n, mut many, mut times, mut bad) = (Engine::default(), Rng(3), 0, 0, [0.; 2], Vec::new());
     let files = Default::default();
     for b in bodies {
@@ -53,6 +55,7 @@ fn outfits(bodies: std::ops::Range<usize>) {
         for (o, all) in OUTFITS.iter().enumerate() {
             if only("GARMENTS").is_some_and(|x| !x.split(',').any(|x| all.iter().any(|g| g.contains(x)))) { continue }
             // All that is worn so far, as make.rs has it: one mesh, with which of them each face is.
+            let mut worn: Vec<(String, relay_mesh::Mesh, relay_art::cloth::Sewn)> = Vec::new();
             let (mut on, mut skin, mut part) = (relay_mesh::Mesh::default(), Vec::new(), Vec::new());
             for (i, g) in all.iter().enumerate() {
                 let what = format!("{g} on {b}");
@@ -63,6 +66,21 @@ fn outfits(bodies: std::ops::Range<usize>) {
                 n += fitted::moves(&what, &mesh, &mut r);
                 let under = relay_art::rig::make::bare_skin(&f, &on, &skin, (0, 0..0), &|_| true);
                 let quick = (o + b) % 2 == 1;
+                if step == "pressed" {
+                    let from = on.vertices() as u32;
+                    let mut tris: Vec<[u32; 3]> = on.tris().collect();
+                    tris.extend(mesh.tris().map(|t| t.map(|v| v + from)));
+                    part.resize(tris.len(), i as u32);
+                    on = relay_mesh::Mesh::from_triangles(on.positions.iter().chain(mesh.positions.iter()).copied().collect(), &tris);
+                    on.set_layer("part", relay_mesh::Domain::Face, relay_mesh::Data::U32(std::sync::Arc::new(part.clone())));
+                    skin.resize(on.vertices(), relay_art::rig::hang(vec![(0, 1.)]));
+                    worn.push((g.split(',').next().unwrap().to_string(), mesh, sewn));
+                    if i + 1 < all.len() { continue }
+                    let what = format!("{} on {b}", worn.iter().map(|w| w.0.clone()).collect::<Vec<_>>().join(", "));
+                    let under = relay_art::rig::make::bare_skin(&f, &on, &skin, (0, 0..0), &|_| true);
+                    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| pressed::outfit(&what, &worn, &f, &under, &mut r))) { Ok(k) => { println!("{what}: {k} the same"); n += k; many += 1 } Err(_) => bad.push(what) }
+                    continue;
+                }
                 let Ok((k, w)) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| both::hung(&what, &mesh, &sewn, &under, &f, quick, &mut r, &mut times))) else { bad.push(what); continue };
                 println!("{what}: {k} shares the same{}{}, Rust {:.1} s, C {:.1} s so far", if sewn.ride.is_some() { ", rides" } else { "" }, if sewn.strap { ", a strap" } else { "" }, times[0], times[1]);
                 (n, many) = (n + k, many + 1);
@@ -82,7 +100,10 @@ fn outfits(bodies: std::ops::Range<usize>) {
 }
 /// Outfits, one over the other, on a body.
 #[test]
-fn worn() { outfits(0..1) }
+fn worn() { outfits("worn", 0..1) }
 /// And on the others.
 #[test]
-fn worn_by_others() { outfits(1..4) }
+fn worn_by_others() { outfits("worn", 1..4) }
+/// Each pressed to lie within those over it, a belt and plates.
+#[test]
+fn pressed_in() { outfits("pressed", 0..4) }
