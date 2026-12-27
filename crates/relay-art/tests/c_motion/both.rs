@@ -408,4 +408,125 @@ pub fn slips(r: &mut Rng, times: usize) -> usize {
     assert!(moved * 2 > times, "only {moved} of {times} moved");
     n
 }
+
+// ---- whole walks
+#[repr(C)] #[derive(Clone, Copy)] pub struct CShape { at: V3, ways: [V3; 3], half: [f32; 3], whole: bool, long: f32, ends: [f32; 2] }
+#[repr(C)] #[derive(Clone, Copy)] pub struct COff { is: bool, off: [f32; 2] }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CGrip { pub kind: u32, digits: Digits, open: Digits, held: CTrs, shape: CShape, off: [COff; 5] }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CHold { hand: *const CHand, digits: Digits, has_on: bool, grip: CGrip, joint: usize, follows: bool, name: Text, always: bool }
+#[repr(C)] #[derive(Clone, Copy)] pub struct StandAsk { of: *mut c_void, stand: extern "C" fn(*mut c_void, M, *const CFigure, Text, *mut P, *mut Text) -> bool }
+#[repr(C)] #[derive(Clone, Copy)] pub struct WalkHelp { pub near: NearAsk, pub stand: StandAsk, pub threads: u32 }
+extern "C" {
+    fn walk_lay(m: M, f: *const CFigure, c: *mut CClip, w: *const c_void, h: *const WalkHelp, why: *mut Text) -> bool;
+    fn walk_stride(m: M, f: *const CFigure, w: *const c_void, near: NearAsk, out: *mut f64, why: *mut Text) -> bool;
+}
+fn c_hand(keep: &mut Keep, h: &hand::Hand) -> CHand {
+    let ids = |keep: &mut Keep, v: &[usize]| keep.list(v.iter().map(|x| *x as u32).collect::<Vec<_>>());
+    CHand {
+        side: h.side, joint: h.joint, rest: trs(&h.rest), ahead: h.ahead, palm: h.palm, thumb: h.thumb, long: h.long, wide: h.wide, k: h.k,
+        digits: std::array::from_fn(|k| match &h.digits[k] {
+            None => Finger { is: false, joints: none(), at: none(), flex: [0.; 3], skin: [none(); 3], pad: none(), thick: 0., rest: [0.; 5] },
+            Some(d) => Finger { is: true, joints: keep.list(d.joints.clone()), at: keep.list(d.at.clone()), flex: d.flex, skin: std::array::from_fn(|i| ids(keep, &d.skin[i])), pad: ids(keep, &d.pad), thick: d.thick, rest: d.rest },
+        }),
+        skin: keep.list(h.skin.iter().map(|p| HandPoint { p: p.p, out: p.out, by: p.by.map(|x| SlotBy { slot: x.0, by: x.1 }) }).collect()), tris: keep.list(h.tris.clone()), inside: ids(keep, &h.inside), together: h.together,
+    }
+}
+fn c_grip(g: &rig::grip::Grip) -> CGrip {
+    let s = &g.shape;
+    CGrip { kind: g.kind as u32, digits: Digits(g.digits), open: Digits(g.open), held: trs(&g.held), shape: CShape { at: s.at, ways: s.ways, half: s.half, whole: s.whole, long: s.long, ends: s.ends }, off: g.off.map(|o| COff { is: o.is_some(), off: o.unwrap_or_default() }) }
+}
+/// A figure with all that a clip's making reads of it: what its hands hold too.
+pub fn body(keep: &mut Keep, f: &Figure) -> CFigure {
+    let mut c = keep.figure(f);
+    let all: Vec<*const CHold> = f.holds.iter().map(|h| {
+        let hand = c_hand(keep, &h.hand);
+        let on = h.on.as_ref();
+        let c = CHold {
+            hand: keep.one(hand), digits: Digits(h.digits), has_on: on.is_some(), grip: on.map_or(unsafe { std::mem::zeroed() }, |o| c_grip(&o.grip)), joint: on.map_or(0, |o| o.joint), follows: on.is_some_and(|o| o.follows),
+            name: on.map_or(null(), |o| keep.text(&o.name)), always: h.always,
+        };
+        keep.one(c)
+    }).collect();
+    let l = keep.list(all);
+    c.holds = List { p: l.p.cast(), n: l.n, cap: l.cap };
+    c
+}
+/// What the C asks for that is not in it: names near one, and how the Rust stands.
+pub struct Helped<'a> { pub f: &'a Figure, pub keep: Keep }
+pub extern "C" fn near(of: *mut c_void, name: Text, names: *const Text, n: usize) -> Text {
+    let names: Vec<String> = (0..n).map(|i| text(unsafe { *names.add(i) })).collect();
+    relay_art::nearest(&text(name), &names.iter().map(String::as_str).collect::<Vec<_>>()).map_or(null(), |s| unsafe { &mut *of.cast::<Helped<'_>>() }.keep.text(s))
+}
+extern "C" fn stand(of: *mut c_void, _: M, _: *const CFigure, s: Text, out: *mut P, why: *mut Text) -> bool {
+    use rig::acting::{play, Play, What};
+    let h = unsafe { &mut *of.cast::<Helped<'_>>() };
+    let mut c = Clip { fps: 30., frames: vec![h.f.rest()], ..Clip::default() };
+    match play(h.f, &mut c, &[Play { what: What::Stance, kind: text(s), seconds: Some(0.1), ..Default::default() }], true, false, None) {
+        Ok(_) => { unsafe { *out = h.keep.pose(&c.frames[0]) }; true }
+        Err(e) => { unsafe { *why = h.keep.text(&e) }; false }
+    }
+}
+impl Helped<'_> {
+    pub fn help(&mut self, threads: u32) -> WalkHelp { let of = (&raw mut *self).cast(); WalkHelp { near: NearAsk { of, near: Some(near) }, stand: StandAsk { of, stand }, threads } }
+}
+pub fn same_roam(what: &str, a: &rig::roam::Roamed, k: &CRoamed) {
+    let mut keep = Keep::default();
+    let a = keep.clip(&Clip { roam: a.clone(), ..Clip::default() }).roam;
+    let said = |r: &CRoamed| (r.under, r.slope.map(b), b3(r.goes), r.has, b(r.water), b(r.stands), b(r.pit), b3(r.edge), r.away.get().to_vec(), r.borne.get().iter().map(|x| (b(x.from), b(x.to), x.by)).collect::<Vec<_>>(), r.grips.get().iter().map(|x| (x.limb, b(x.from), b(x.to))).collect::<Vec<_>>());
+    assert_eq!(said(&a), said(k), "{what}: the ground");
+}
+fn some<T>(r: &mut Rng, one: usize, x: T) -> Option<T> { (r.below(one) == 0).then_some(x) }
+/// A walk of any kind.
+pub fn any_walk(f: &Figure, r: &mut Rng, long: f64) -> relay_art::recipe::Walk {
+    let four = f.joint("forefoot_l").is_some();
+    let pace = [0.12, 0.3, 0.45, 0.6, 0.8, 1.1, 1.5, 2.2][r.below(if four { 8 } else { 7 })] * (0.9 + 0.2 * r.f() as f64);
+    let x = |r: &mut Rng, a: f64, b: f64| a + (b - a) * r.f() as f64;
+    let mut w = relay_art::recipe::Walk { speed: pace * (9.81 * long).sqrt(), cycles: 1 + r.below(2) as u32, ..a_walk() };
+    if r.below(3) > 0 { w.style = Some(manner::STYLES[r.below(manner::STYLES.len())].into()) }
+    if r.below(3) == 0 { w.stance = Some(["relaxed", "attention", "sword", "two_handed", "shield", "fists", "aim", "hips", "crossed", "carry", "crouch", "bow", "shoulder"][r.below(13)].into()) }
+    if r.below(3) == 0 { w.way = [90., 180., -90., 45., -135., 30., 135., 77.][r.below(8)] }
+    if r.below(3) == 0 { w.slope = [[10., 0.], [-12., 0.], [0., 8.], [20., 5.], [-25., -6.]][r.below(5)] }
+    w.load = { let v = [2., 12., 30., 70.][r.below(4)]; some(r, 6, v) };
+    w.stand = { let v = x(r, 0.3, 0.7); some(r, 12, v) };
+    w.lift = { let v = x(r, 0., 0.3) * long; some(r, 10, v) };
+    w.bob = { let v = x(r, 0., 0.05) * long; some(r, 10, v) };
+    w.sway = { let v = x(r, 0., 0.05) * long; some(r, 10, v) };
+    w.twist = { let v = x(r, 0., 12.); some(r, 10, v) };
+    w.swing = { let v = x(r, 0., 45.); some(r, 10, v) };
+    w.lean = { let v = x(r, -5., 15.); some(r, 10, v) };
+    if r.below(8) == 0 { w.narrow = x(r, 0.3, 1.2) }
+    if r.below(8) == 0 { w.crouch = x(r, 0., 0.12) * long }
+    w.travel = r.below(2) == 0;
+    if r.below(20) == 0 { w.legs = vec![("foot_l".into(), 0.), (if r.below(3) == 0 { "foot_x" } else { "foot_r" }.into(), 0.4)] }
+    w
+}
+pub fn walks(what: &str, f: &Figure, r: &mut Rng, times: usize) -> [usize; 3] {
+    let mut keep = Keep::default();
+    let cf = body(&mut keep, f);
+    let long = relay_art::rig::act::gait(f, &a_walk()).map_or(0.9, |g| g.2);
+    let (mut fine, mut refused, mut frames) = (0, 0, 0);
+    for i in 0..times {
+        let w = any_walk(f, r, long);
+        let (mut keep, mut mem) = (Keep::default(), Mem::new());
+        let m = &mut *mem as M;
+        let mut helped = Helped { f, keep: Keep::default() };
+        let help = helped.help(1 + (i % 2) as u32);
+        let cw = walk(m, &mut keep, &w);
+        let said = format!("{what}: {i}: {w:?}");
+        let (mut out, mut why) = (0., null());
+        let ok = unsafe { walk_stride(m, &cf, cw, help.near, &mut out, &mut why) };
+        let far = match act::stride(f, &w) { Ok(x) => { assert!(ok, "{said}: {}", text(why)); assert_eq!(d(x), d(out), "{said}: stride {x} {out}"); x } Err(e) => { assert!(!ok); assert_eq!(e, text(why), "{said}"); refused += 1; continue } };
+        let seconds = (far / w.speed) * w.cycles as f64 * if r.below(10) == 0 { 1.3 } else { 1. };
+        let fps = [30f32, 24., 60.][r.below(3)];
+        let n = ((seconds * fps as f64).round() as usize).max(2) + 1;
+        let mut a = Clip { fps, looped: r.below(4) > 0, frames: vec![f.rest(); n], ..Clip::default() };
+        let mut c = keep.clip(&a);
+        let ok = unsafe { walk_lay(m, &cf, &mut c, cw, &help, &mut why) };
+        match act::walk(f, &mut a, &w) {
+            Ok(()) => { assert!(ok, "{said}: {}", text(why)); same_clip(&said, &a, &c); same_roam(&said, &a.roam, &c.roam); assert_eq!(a.did.len(), c.did.n, "{said}"); fine += 1; frames += n }
+            Err(e) => { assert!(!ok, "{said}: {e}"); assert_eq!(e, text(why), "{said}"); refused += 1 }
+        }
+    }
+    [fine, refused, frames]
+}
 #[allow(unused)] fn unused(_: &Clip) { let _: *mut c_void = null_mut(); }

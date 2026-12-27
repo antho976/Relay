@@ -160,3 +160,242 @@ bool side_far(const Side *s, V3 p, float most, float *out);
 bool palm_way(const char *word, bool fingers, bool left, D3 *out);
 RHeld palm_eased(const RHeld *how, V3 arm);
 bool palm_held(Mem *m, const Figure *f, Pose rest, const Trs *now, size_t j, const RHeld *how, Quat *out, const char **why);
+
+// ---- wall.c: a surface with an inside, or a sheet (src/cloth/hit.rs), and what stands round a body in a clip (stage.rs)
+typedef struct { V3 c[7]; } Normals7;                                       // of a face, its three edges and its three corners
+LIST(Normals7, Normals7s);
+typedef struct { Bvh tree; Normals7s ways; bool closed; Winding *whole; } Wall;     // whole: by which all of it goes round a place
+Wall wall_new(Mem *m, const Mesh *mesh);
+/// The nearest place no further than `far`: how far, below zero inside, where, and the way out.
+bool wall_look(const Wall *w, D3 p, float far, double *d, D3 *at, D3 *way);
+typedef struct { const char *name; Mesh mesh; bool made; Wall wall; Bvh tree; V3 lo, hi; } StageThing;
+LIST(const StageThing *, StageThings);
+typedef struct Stage { bool floored; float floor; StageThings things; Ats loose; } Stage;      // loose: those carried about, from 1
+extern const Stage stage_NONE;                                              // a floor at 0 and nothing on it
+static inline const Stage *stage_of(const Clip *c) { return c->stage ? c->stage : &stage_NONE; }
+typedef struct { float far; V3 out; size_t of; } Off;                       // of: 0 for the floor, then the things from 1
+/// Adds a thing; none is added that has no points. `made`: a move stands there what it goes on.
+void stage_put(Mem *m, Stage *s, const char *name, const Mesh *mesh, bool made);
+/// All that stands there put elsewhere, the floor aside. `over`: as a mirror has it.
+typedef struct { const void *of; V3 (*to)(const void *of, V3 p); } Elsewhere;
+void stage_moved(Mem *m, Stage *s, Elsewhere to, bool over);
+void stage_cut(Mem *m, Stage *s, V3 at, Elsewhere to);                      // what a move made and is stood on at `at`
+Stage stage_copy(Mem *m, const Stage *s);                                   // lists of its own; the things are shared
+void stage_give(Mem *m, Clip *c, const Stage *s);                           // the clip among these
+const char *stage_name(const Stage *s, size_t of);
+bool stage_from(const Stage *s, size_t of, V3 p, float most, Off *out);
+bool stage_under(const Stage *s, size_t of, V3 p, float *high);
+bool stage_off(const Stage *s, V3 p, float most, Off *out);
+
+// ---- ground.c: ground that is no flat floor
+Quat ground_tilt(float ahead, float left);
+double ground_grade(const RWalk *w);
+double ground_shorter(const RWalk *w);
+void ground_bent(const RWalk *w, double out[3]);
+RWalk ground_suits(RWalk o, const RWalk *w, double long_, bool trunk);
+void ground_tips(double g, double *strike, double *push);
+typedef struct { Quat tilt; bool scene; StageThings things; bool floored; float floor; } Land;
+typedef struct { V3 at; Quat tilt; } Lay;
+static inline Land ground_slope(D2 s) { return (Land){.tilt = ground_tilt((float)s.c[0], (float)s.c[1])}; }
+bool ground_scene(Mem *m, const Stage *s, RTexts names, NearAsk near, Land *out, const char **why);
+static inline bool ground_flat(const Land *g) { return !g->scene && same_quat(g->tilt, STILL); }
+bool ground_high(const Land *g, float x, float y, float top, float *out);
+Lay ground_lay(Mem *m, const Land *g, V3 at, Quat yaw, V3s sole, float near, float step, bool goes);
+/// How far up from the ground a clip has it a point is (roam::ground::Height).
+typedef struct { bool sloped, scene; Quat back; Land over; } Height;
+Height ground_height(Mem *m, const Roamed *r, const Stage *s);
+static inline bool ground_level(const Height *h) { return !h->sloped && !h->scene; }
+V3 ground_flatten(const void *height, V3 p);                                // a `LevelAsk.flat`
+
+// ---- foot.c: what of a foot touches the ground as it tips, and feet that slide put right
+typedef struct { V3 at; bool toe; } SolePoint;
+LIST(SolePoint, SolePoints);
+typedef struct { SolePoints points; V3 toe; V2s rolled; float pitch; } Sole;
+Sole sole_new(Mem *m, const Figure *f, Pose rest, size_t foot, size_t toe);
+static inline double sole_worn(const Sole *s, double t) { return rig_worn(s->pitch, t); }
+V3 sole_stands(const Sole *s);
+V3s sole_under(Mem *m, const Sole *s, size_t n);
+SolePoints sole_rim(Mem *m, const Sole *s);
+V3s sole_tipped(Mem *m, const Sole *s, SolePoints rim, double t, double with);
+float sole_clear(const Sole *s, double t, double with);
+V2 sole_roll(const Sole *s, double t);
+void sole_hold(Mem *m, const Figure *f, Clip *c, Stands stands, V3 way);
+void sole_helpers(Mem *m, const Figure *f, Clip *c);                        // Unreal's helper bones put where what they stand for is
+V3s sole_eased(Mem *m, V3s v, size_t wide);                                 // a way through a clip without its sway
+
+// ---- gaits.c: walks that go another way than the body faces, and manners laid over a walk
+typedef struct { float feet, hips, toes; bool back; } GaitWay;
+GaitWay gait_way(double way);
+static inline bool gait_ahead(const GaitWay *w) { return w->feet == 0.f && w->hips == 0.f && w->toes == 0.f && !w->back; }
+V2 gait_place(const GaitWay *w, V3 home, float gone, float rolled);
+static inline double gait_when(const GaitWay *w, double at, double stand) { return w->back ? remd(stand - at, 1.) : at; }
+static inline Quat gait_toe_turn(const GaitWay *w) { return turn_by(ZWAY, w->toes); }
+RWalk gait_suits(const RWalk *w, double long_, double heels, bool person);
+/// A pose of standing so with nothing else (acting::play of a stance alone), for a walk that holds itself as one: written above this.
+typedef struct { void *of; bool (*stand)(void *of, Mem *m, const Figure *f, const char *stance, Pose *out, const char **why); } StandAsk;
+typedef struct { Ats spine, neck; size_t head, arms[2][4]; bool has_stance; Pose stance, at; } GaitBody;
+bool gait_body(Mem *m, const Figure *f, const RWalk *w, StandAsk stand, GaitBody *out, const char **why);
+void gait_lay(const GaitBody *b, const Figure *f, Pose p, const RWalk *w, double at, double through);
+double gait_hips(const RWalk *w, double at, double long_, double turned[3]);        // how far down they are
+bool gait_style(const RWalk *w, const char *word);
+void gait_turn(const Figure *f, Pose p, size_t j, Quat q);                  // a bone turned about the figure's axes as it now is
+
+// ---- what a hand is on (grip.rs, holds.rs): made by what takes hold (c/act), read by all that moves
+typedef enum { GRIP_POWER, GRIP_PISTOL, GRIP_HOOK, GRIP_PINCH, GRIP_TRIPOD, GRIP_BALL, GRIP_FLAT } GripKind;
+typedef struct { V3 at, ways[3]; float half[3]; bool whole; float long_, ends[2]; } GripShape;
+typedef struct { bool is; float near, deep; } GripOff;
+typedef struct {
+    GripKind kind;
+    Digits digits, open;        // open: as far as it is just before it closes
+    Trs held;                   // from the thing's own space to the hand's, at rest, from the wrist
+    GripShape shape;
+    GripOff off[5];             // for each digit that is to touch: how far its nearest skin is off, and how deep any of it is in
+} Grip;
+typedef struct Hold {
+    const Hand *hand;
+    Digits digits;
+    bool has_on;                // on: what it is on; `joint` the bone that hangs on, `follows`: it hangs on something else than this hand
+    Grip grip; size_t joint; bool follows; const char *name;
+    bool always;                // how much of it there is where a clip says nothing
+} Hold;
+
+// ---- doll.c: a body worked like a doll (acting/doll.rs): poses told in its own lengths, and scores of them
+typedef struct { V3 ahead, thumb, palm, blade, edge, grip; bool has_long; float long_[2]; bool broad; } DollHand;
+typedef struct {
+    const Figure *f;
+    Pose rest;
+    size_t pelvis;
+    Ats spine, neck;
+    size_t legs[2][3], toes[2];
+    bool has_arm[2]; size_t arms[2][3], clav[2];
+    float size; double slow;
+    float leg, thigh, arm, half;
+    V3 mid;
+    Sole soles[2];
+    DollHand hands[2];
+    size_t two;                 // the side of a weapon that both hands are on, or NO_BONE
+    float beside[2], waist[2];
+} Doll;
+#define SIDE_OF(k) ((k) ? -1.f : 1.f)                                       // which way its left and its right are
+/// Everything of a body at one moment but its feet; doll.rs says what each number is.
+typedef struct { float hips[3], pelvis[3], chest[3], head[3], shoulder[2][2], arm[2][4], wrist[2][3], aim[2][5]; } DollSet;
+typedef struct { double hips, pelvis, chest, head, shoulder, arm[2], wrist[2]; } Lag;
+typedef struct { V3 at; float yaw; } DollBase;
+typedef struct { float c[7]; } DollFoot;
+typedef struct { Keys hips, pelvis, chest, head, yaw, shoulder[2], arm[2], wrist[2], foot[2], fingers[2][4], tumble; } Score;    // fingers: 26 numbers, seven a list
+extern const DollSet doll_EASY;
+extern const Lag doll_TOGETHER, doll_WHIP, doll_EASILY;
+bool doll_new(Mem *m, const Figure *f, Doll *out, const char **why);
+V2 doll_home(const Doll *d, int k);
+bool doll_armed(const Doll *d, int k);
+Quat doll_aimed(V3 blade, V3 edge);
+void doll_aim(DollSet *s, int k, V3 blade, V3 edge);                       // told for the right hand
+DollSet doll_mix(const DollSet *a, const DollSet *b, float x);
+DollSet doll_before(const DollSet *a, const DollSet *b, float x);
+DollSet doll_mirrored(const DollSet *s);
+static inline Quat base_turn(const DollBase *b) { return turn_by(ZWAY, b->yaw); }
+static inline V3 base_point(const DollBase *b, V3 p) { return add(b->at, quat_turn(base_turn(b), p)); }
+static inline V3 base_own(const DollBase *b, V3 p) { return quat_turn(quat_inv(base_turn(b)), sub(p, b->at)); }
+void score_put(Mem *m, Keys *k, double t, const float *v, size_t wide, REase e);
+void score_set(Mem *m, Score *o, double t, const DollSet *s, const DollBase *b, const Doll *d, const Lag *lag, REase e);
+void score_finger(Mem *m, Score *o, int k, double t, const Digits *d, float much);
+void score_fingers(const Score *o, int k, double t, float out[26]);
+static inline void score_step(Mem *m, Score *o, int k, double t, DollFoot v, REase e) { score_put(m, &o->foot[k], t, v.c, 7, e); }
+static inline DollFoot score_foot(const Score *o, int k, double t) { DollFoot v; limb_along(o->foot[k], 7, t, -1., v.c); return v; }
+void score_at(const Score *o, double t, const Doll *d, DollSet *s, DollBase *b);
+V3 doll_way(int k, float az, float el);                                    // the way of an arm told as outward and up
+void doll_told(int k, V3 v, float out[2]);
+void doll_pose(const Doll *d, const DollSet *s, const DollBase *b, const DollFoot feet[2], float tumble, Pose out);
+void doll_over(const Doll *d, Pose o, const DollSet *s, const DollBase *b);
+void doll_swung(const Doll *d, Pose o, int k, const float how[4], const float wrist[3], Quat round);
+void doll_borne(const Doll *d, Pose o, V3 mid, Quat q, const float chest[3], float shoulder[2][2]);
+void doll_gaze(const Doll *d, Pose o, Quat want);
+void doll_arm(const Doll *d, Pose o, int k, const DollSet *s, Quat yaw);
+V3 doll_pole(const Doll *d, int k, V3 way, float elbow, Quat yaw);
+/// How a hand is to be turned once the way its forearm goes is known.
+typedef struct { const void *of; Quat (*turn)(const void *of, V3 ahead); } Turning;
+void doll_reach(const Doll *d, Pose o, int k, V3 to, V3 out, V3 fore, Turning q);      // out, fore: the way out of the elbow as each half of the arm has it
+Quat doll_wrist(const Doll *d, int k, V3 ahead, V3 out, const float w[3]);
+Quat doll_easy(const Doll *d, int k, V3 ahead, V3 out);
+bool doll_fit(const Doll *d, int k, const DollSet *s, bool swing, const float *like, float wrist[3], float *elbow, float *off);
+DollSet doll_resolved(const Doll *d, const DollSet *s);
+void doll_ease(const Doll *d, int k, DollSet *s, const DollSet *like);      // `like`: NULL, or a pose just before or after
+void doll_carry(const Doll *d, Pose p);
+void doll_foot(const Doll *d, int k, const DollFoot *v, V3 *at, Quat *foot, Quat *toe);
+float doll_short(const Doll *d, const DollSet *s, const DollBase *b, const DollFoot feet[2], const float rise[2]);
+float doll_long(const Doll *d, int k);
+DollFoot doll_air(const Doll *d, int k, V3 ankle, float tip, float yaw, float loose);
+V3 doll_shoulder(const Doll *d, int k, const DollSet *s, const DollBase *b);
+
+// ---- stance.c: how a body stands ready
+typedef struct { const char *name; DollSet set; float feet[2][3]; const char *fingers[2]; bool aims[2]; } Stance;
+extern const char *const stance_ALL[13];
+Stance stance_of(const char *name, const Doll *d, const char *style);
+void stance_manner(DollSet *s, float feet[2][3], const char *style);
+
+// ---- clear.c: hands kept out of the body, and gear.c: what a beast does by itself in every clip
+/// How much of a hand may be moved at a frame; NULL `much`: all of it.
+typedef struct { const void *of; float (*much)(const void *of, size_t side, size_t frame); } MuchAsk;
+float clear_around(Tri3s tris, V3 p);                                      // the winding number of a skin round a point (motion::around)
+bool clear_sunk(Mem *m, const Figure *f, Poses frames, size_t hand, unsigned threads, float *far, size_t *when, size_t *bone);
+/// `swings`: all of the arm goes out to its side from the shoulder, as folded as it was, as one that swings as it walks does.
+void clear_hands(Mem *m, const Figure *f, Poses frames, float fps, bool looped, const bool busy[2], bool swings, MuchAsk much, unsigned threads);
+typedef struct { const void *of; float (*on)(const void *of, size_t frame); } OnAsk;
+void clear_over(const Figure *f, Clip *c, const size_t line[3], size_t but, OnAsk on);      // but: a thing it may touch, or NO_BONE
+typedef enum { WING_UPPER, WING_FORE, WING_FINGER, WING_TIP } WingPart;
+typedef struct { size_t j; float side; WingPart part; Quat folded; } Wing;
+LIST(Wing, Wings);
+typedef struct { size_t j; float side; } Ear;
+LIST(Ear, Ears);
+typedef struct { Pose rest; size_t blades[2]; float under[2]; Ats spine, neck; size_t head; Ears ears; Ats tail; Wings wings; Ats arms; bool stiff; } Gear;     // under: how long the leg under a blade is
+Gear gear_new(Mem *m, const Figure *f);
+void gear_fold(const Gear *g, const Figure *f, Pose p, float open);
+void gear_ride(const Gear *g, const Figure *f, Pose p, float to[2][2]);
+void gear_follow(const Gear *g, const Figure *f, Pose p, float beat, bool run, bool gallop, float dives);
+bool gear_two(Mem *m, const Figure *f);                                    // whether a beast goes on two legs (acting::beast::two)
+
+// ---- stride.c: a person's walk and run above and between its steps
+double stride_pace(double speed, double long_);
+double stride_far(double p, bool run);                                      // how far a cycle goes, in legs
+typedef struct { double stand, lift, bob, sway; } StridePlain;
+StridePlain stride_plain(double p, bool run);
+double stride_fast(double p);
+void stride_tips(double p, bool run, double out[2]);
+float stride_fist(const RWalk *w, bool run, double long_);
+double stride_behind(double p, bool run);
+enum { AIR_N = 48 };
+typedef struct { bool is; float at[AIR_N + 1][4], from, far; } Air;         // a foot in the air over one swing
+void air_on_the_spot(const Air *a, double x, float out[4]);
+float air_gone(const Air *a, double x);
+/// One leg of a walk, and how all of it goes; act.rs says what each is.
+typedef struct {
+    size_t limb[3], toe;
+    double phase; V3 home; Sole sole; double fold;
+    bool has_digit; V3 digit; double lean[2];
+    float long_, thigh; V3 hip; float toes;
+    Air air;
+} Leg;
+LIST(Leg, Legs);
+typedef struct { Legs legs; bool person, run; double long_, stand, lift, bob, sway, speed, cycle, step, strike, push; GaitWay way; bool gallop; double heel, off; Quat tilt; double behind; } WalkSteps;
+Air air_new(Mem *m, const WalkSteps *s, const Leg *l, double lift, const Cycle *seen);
+bool stride_seen(Mem *m, const RWalk *w, bool run, double long_, Cycle *out);
+typedef struct {
+    RWalk w; Manner m; bool run; double fast, hill[3], heels, much, stand, bob, sway, long_, beside[2];
+} StrideLaw;
+typedef struct { Doll d; StrideLaw law; TakenRows more; bool has_stance; Stance stance, easy; } Stride;       // more: empty where nobody was recorded
+bool stride_new(Mem *m, const Figure *f, const RWalk *w, const WalkSteps *s, Stride *out);
+void stride_lay(const Stride *s, Pose p, double at, double through, float sink, float back);
+
+// ---- walk.c: any number of legs, each put down on its beat and kept there while the body goes by
+typedef struct { NearAsk near; StandAsk stand; unsigned threads; } WalkHelp;
+typedef struct { size_t foot; double when; } Beat;
+LIST(Beat, Beats);
+typedef struct { V3 at; double tip, with; bool down; } FootAt;
+bool walk_gait(Mem *m, const Figure *f, const RWalk *w, NearAsk near, Beats *legs, bool *run, double *long_, const char **why);
+bool walk_stride(Mem *m, const Figure *f, const RWalk *w, NearAsk near, double *out, const char **why);
+bool walk_steps(Mem *m, const Figure *f, Pose rest, const RWalk *w, double cycle, NearAsk near, WalkSteps *out, const char **why);
+double walk_tip(const WalkSteps *s, double p, double strike, double push);
+void walk_swung(double p, double strike, double push, double *tip, double *with);
+float walk_round(const Leg *l, double long_, double p);
+FootAt walk_foot(const WalkSteps *s, const Leg *l, double at);
+bool walk_lay(Mem *m, const Figure *f, Clip *c, const RWalk *w, const WalkHelp *help, const char **why);

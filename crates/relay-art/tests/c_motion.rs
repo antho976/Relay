@@ -44,3 +44,10 @@ fn limbs_and_hands() {
     for (what, f) in bodies() { n += both::limbs(what, f, &mut r) + both::hands(what, f, &mut r) }
     println!("{n}");
 }
+
+#[test]
+fn walks() {
+    let mut r = Rng(5);
+    let times = std::env::var("TIMES").map_or(24, |t| t.parse().unwrap());
+    for (what, f) in bodies() { println!("{what}: walks, refused, frames {:?}", both::walks(what, f, &mut r, times)) }
+}
