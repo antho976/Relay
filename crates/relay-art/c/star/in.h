@@ -56,6 +56,7 @@ struct Def {
 };
 typedef struct { Def *def; Val *outer, *deflt; const Type **types; const Type *ret; } Fun;   // types: NULL where nothing is said
 #define NO UINT32_MAX
+#define RAN 24
 
 // ---- one run
 struct Star {
@@ -70,6 +71,8 @@ struct Star {
     uint32_t calls, deep;
     const Node *now, *back;                  // the call that runs; the `return` that was come to last
     const struct Shown { const struct Shown *up; const void *p; } *shown;   // the things that are being printed now, each in the last
+    const char *unread_call, *unread_option;      // the first option that was given and not looked at
+    struct { uint32_t from, to; } ran[24]; size_t n_ran;   // the statements that ran last, the newest at (n_ran - 1) % RAN
     void *of; Str *empty, *letters[128]; 
     Dict words;                              // every name of the text once
 };
