@@ -236,6 +236,7 @@ rooms, skies and places for a recipe's calls, and `room_grow` is `ModelNeeds.oth
 ## Slower than the Rust, for later
 - human, toon (the lightest body): 82 % of the Rust's time in the least of 20 readings by turns, but 105 % in 9 of them, both on six threads and the PC busy: about a third goes to
   closing and turning edges (rind.c, one thread's work; the Rust does the parts of a body side by side), the rest to `of_some`, `strand_at` and `flesh_far`. Troll, orc and ogre were slower and are not now.
+- figure, dressed (read once each on a crowded PC, so a hint only): with clothes that swing or many garments 1.2 to 1.5 times the Rust's time, with a shirt or trousers alone about the same.
 Where hide, graft and beast are not the Rust, on purpose: marks on a skin are printed as their key (the Rust prints all of them); graft_add on a
 figure that is not of triangles stops; more than 2^32 marks on a skin stop. As in the Rust, a mark as wide as a hand among fine ones is held by
 millions of boxes, some gigabytes: worth a limit (Later). Handed in: a head's face (`HideFace`), what a human() body has (`HidePerson`), places
@@ -287,7 +288,7 @@ Where figure is not the Rust, on purpose: where the Rust stops at a file or a re
 shapes than the body give 0 for the rest; an event of a file that lasts less than nothing lasts nothing; names end at a NUL; which of two mistakes in a
 clip is told first may differ (`act::soon`); what to write instead (`fix`) is not carried for a shape too thin and for physics; marks on a skin are known
 by the whole figure's recipe, so they are found again more often; what hangs on a figure is built for each figure anew. Not in C yet, and refused
-as such: `texture(high=)`; a recipe's hat, as a solid. The manifest (src/service.rs) and src/rig/calls.rs wait for film, view and the service.
+as such: hair in the colours of a beast's paint. The manifest (src/service.rs) and src/rig/calls.rs wait for film, view and the service.
 Cloth and the bodies it falls on are made once a recipe and kept to its end (fig/cloths.h), one asker at a time: the Rust keeps six bodies and lets two
 be made at once. Of a figure whose cloth fails the first garment in the recipe's order is told.
 

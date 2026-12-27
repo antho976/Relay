@@ -25,7 +25,8 @@ const HideFace *fig_seen(Mem *m, const RFigureRecipe *r, const FigNeeds *n, cons
 #include "fig/say.h"
 RBoneRecipes fig_bones(Mem *m, const Figure *f, Pose g) {
     RBoneRecipes o = {0};
-    for (size_t j = 0; j < f->joints.n; j++) {
+    // What was hung on it since then has no place yet, and is no bone to put things on.
+    for (size_t j = 0; j < f->joints.n && j < g.n; j++) {
         const Joint *x = &f->joints.p[j]; RBoneRecipe b = {.name = recipe_words(x->name), .at = {.is = SPOT_AT, .at = wide(AT(g, j).t)}};
         if (x->parent != NO_BONE) b.parent = (RTextOpt){true, recipe_words(AT(f->joints, x->parent).name)};
         PUSH(m, o, b);

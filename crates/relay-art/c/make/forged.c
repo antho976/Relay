@@ -1,4 +1,6 @@
 // What is forged made: src/model/mod.rs, `work`, where it asks forge::make and mech.
+#include "forge/in.h"
+#include "forge/helm.h"
 #include "make/forged.h"
 #include "forge/forge.h"
 #include "mech/mech.h"
@@ -13,6 +15,11 @@ const char *make_forged(void *writer, Mem *m, const RForged *f, MakeRobots *kept
     if (!b) { b = mech_built(long_, &p->robot, &needs); PUSH(long_, *kept, (MakeRobot){p->robot, b}); }
     pthread_mutex_unlock(lock);
     return mech_make(m, p->piece, b, threads, out, &why) ? NULL : why;
+}
+const char *make_hatted(Mem *m, const RHat *h, V3s pts, V3 neck, const Mesh *with, unsigned threads, Mesh *out) {
+    Skull s;
+    if (helm_skull(m, pts, neck, &s)) return "a hat needs a head: skin that hangs on the bone `head`";
+    return !out ? NULL : hat_make(m, h, &s, pts, with, threads, out);
 }
 const char *make_tied(void *writer, Mem *m, const RTie *t, const Mesh *on, unsigned threads, Mesh *out) {
     return forge_tied(m, t, on, &(ForgeNeeds){.threads = threads, .of = writer, .written = forge_written}, out);
