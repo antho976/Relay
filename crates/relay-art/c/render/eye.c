@@ -98,7 +98,7 @@ static void ray(const Eye *e, float x, float y, Sampler *r, V3 *o, V3 *d) {
     if (e->flat) { *o = add(e->at, across); *d = mul(e->back, -1.f); return; }
     V3 way = sub(across, e->back);
     if (e->lens <= 0.f) { *o = e->at; *d = unit(way); return; }
-    V2 p = sample_disc(draw_two(r));
+    V2 p = sample_disc(r ? draw_two(r) : (V2){{0.f, 0.f}});
     *o = add(e->at, add(mul(e->right, p.c[0] * e->lens), mul(e->up, p.c[1] * e->lens)));
     *d = unit(sub(add(e->at, mul(way, e->focus)), *o));
 }

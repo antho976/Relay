@@ -29,6 +29,8 @@ typedef struct { V3 way, keep; float pdf, alpha; bool glass; } Bounce;
 Surface surface_matte(V3 color);
 float surface_fresnel(float cos, float ior);
 void surface_halves(const Surface *s, const Shine *t, float cos, V3 *matte, float *rest);
+/// How a facet of the glass splits light: how much is thrown back.
+float surface_split(const Surface *s, float cos);
 static inline bool surface_mirror(const Surface *s) { return s->alpha < MIRROR && (s->metal >= 1.f || s->glass >= 1.f) && (s->coat <= 0.f || s->coat_alpha < MIRROR); }
 /// What of the light from `l` is sent to `v` (with the slant of `l`), and the chance of a bounce taking `l`. `glass` may be null.
 V3 surface_answer(const Surface *s, const Shine *t, V3 v, V3 l, const GlassTable *glass, float *pdf);

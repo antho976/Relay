@@ -139,7 +139,7 @@ void surface_halves(const Surface *f, const Shine *t, float cos, V3 *matte, floa
 }
 
 /// How a facet of the glass splits light: thrown back, let through. A thin pane has two sides, between which it goes to and fro.
-static float split(const Surface *s, float cos) {
+float surface_split(const Surface *s, float cos) {
     if (!s->thin) return surface_fresnel(cos, s->ior);
     float f = surface_fresnel(cos, mostf(s->ior, 1.f / s->ior));
     return 2.f * f / (1.f + f);
@@ -156,7 +156,7 @@ static V3 through(const Surface *s, const Shine *t, V3 v, V3 l, const GlassTable
     V3 m = s->thin && !above ? v3(l.c[0], l.c[1], -l.c[2]) : l, c;
     if (above || s->thin) {
         V3 h = unit(add(v, m));
-        float d = facets(h, a), f = split(s, dot(v, h));
+        float d = facets(h, a), f = surface_split(s, dot(v, h));
         p = d / (4.f * v.c[2] * (1.f + hidden(v, a))) * (above ? f : 1.f - f);
         g = (1.f + hidden(v, a)) / (1.f + hidden(v, a) + hidden(m, a));
         c = above ? same(1.f) : stain(s);
@@ -231,7 +231,7 @@ bool surface_bounce(const Surface *f, const Shine *t, V3 v, float pick, V2 u, fl
     float alpha = layer == 0 ? f->coat_alpha : layer == 3 ? 1.f : f->alpha, w = layer == 0 ? s.coat : layer == 1 ? s.metal : layer == 2 ? s.shine : layer == 3 ? 1.f : s.glass;
     V3 up = v3(0.f, 0.f, 1.f), way;
     if (layer == 4 && alpha < MIRROR) {
-        if (side < split(f, v.c[2])) return one_way(back(v, up), same(1.f), w / part, true, out);
+        if (side < surface_split(f, v.c[2])) return one_way(back(v, up), same(1.f), w / part, true, out);
         if (f->thin) way = mul(v, -1.f); else if (!bent(v, up, f->ior, &way)) return false;
         return one_way(way, stain(f), w / part, true, out);
     }
@@ -246,7 +246,7 @@ bool surface_bounce(const Surface *f, const Shine *t, V3 v, float pick, V2 u, fl
         if (f->over > 0.f && side < f->over) way.c[2] = -way.c[2];
     } else {
         V3 h = facet(v, alpha, u);
-        if (layer < 4 || side < split(f, dot(v, h))) { way = back(v, h); if (way.c[2] <= 0.f) return false; }
+        if (layer < 4 || side < surface_split(f, dot(v, h))) { way = back(v, h); if (way.c[2] <= 0.f) return false; }
         else if (f->thin) { way = back(v, h); if (way.c[2] <= 0.f) return false; way.c[2] = -way.c[2]; }
         else if (!bent(v, h, f->ior, &way) || !(way.c[2] < 0.f)) return false;
     }

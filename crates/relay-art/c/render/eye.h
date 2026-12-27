@@ -33,7 +33,8 @@ Eye eye_fit(const View *v, const uint32_t size[2], const V3 *points, size_t n, V
 /// Moved back so far that it is over the floor.
 Eye eye_over(Eye e, float floor, float least);
 Eye eye_gone(const Eye *e, const EyeGoes *g, float by);
-/// The ray through a place of the picture, 0 to 1 across and down, `when` (0 to 1) in the time it takes; a lens takes two numbers.
+/// The ray through a place of the picture, 0 to 1 across and down, `when` (0 to 1) in the time it takes; a lens takes two numbers of `r`,
+/// or with none is looked through in the middle.
 void eye_ray(const Eye *e, float x, float y, float when, Sampler *r, V3 *o, V3 *d);
 void eye_along(const Eye *e, V3 way, V3 d, float out[2]);
 Eye eye_part(const Eye *e, const float part[4]);
