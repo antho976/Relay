@@ -60,16 +60,40 @@ Why last_part(Mem *m, const WorldNeeds *needs, Text name, uint8_t part, uint8_t 
     return why;
 }
 
+static RShape solid_of(Mem *m, const RShape *s, RSolid **o) { size_t cap = 0; RShape out = *s; *o = mem_grow(m, NULL, &cap, 1, sizeof **o); **o = *s->solid; out.solid = *o; return out; }
+static ROp *op_of(Mem *m, const ROp *of) { size_t cap = 0; ROp *o = mem_grow(m, NULL, &cap, 1, sizeof *o); *o = *of; return o; }
 RShape last_coarser(Mem *m, const RShape *s, uint8_t by) {
     if (s->is != SHAPE_SOLID || (s->solid->is != SOLID_MOVED && !(s->solid->is == SOLID_MODEL && s->solid->model->is == OP_GROWN))) return *s;
-    size_t cap = 0; RSolid *o = mem_grow(m, NULL, &cap, 1, sizeof *o); RShape out = *s;
-    *o = *s->solid;
-    out.solid = o;
-    if (o->is == SOLID_MOVED) { o->moved.of = last_coarser(m, &o->moved.of, by); return out; }
-    cap = 0;
-    ROp *g = mem_grow(m, NULL, &cap, 1, sizeof *g);
-    *g = *o->model;
-    g->grown.level = (uint8_t)(g->grown.level + by);
-    o->model = g;
+    RSolid *o; RShape out = solid_of(m, s, &o);
+    if (o->is == SOLID_MOVED) { o->moved.of = last_coarser(m, &s->solid->moved.of, by); return out; }
+    o->model = op_of(m, o->model);
+    o->model->grown.level = (uint8_t)(o->model->grown.level + by);
     return out;
+}
+bool last_at_level(Mem *m, const RShape *s, uint8_t level, RShape *out) {
+    RSolid *o; RShape in; bool any = false;
+    if (s->is != SHAPE_SOLID) return false;
+    if (s->solid->is == SOLID_MOVED) {
+        if (!last_at_level(m, &s->solid->moved.of, level, &in)) return false;
+        *out = solid_of(m, s, &o);
+        o->moved.of = in;
+        return true;
+    }
+    if (s->solid->is != SOLID_MODEL) return false;
+    const ROp *was = s->solid->model;
+    if (was->is == OP_GROWN) {
+        if (was->grown.what.is == GROWN_KIND_ROCK || was->grown.what.is == GROWN_KIND_MASSIF) return false;
+        *out = solid_of(m, s, &o);
+        o->model = op_of(m, was);
+        o->model->grown.level = level;
+        return true;
+    }
+    if (was->is != OP_COPIES) return false;
+    RShapes of = {0};
+    for (size_t i = 0; i < was->copies.of.n; i++) { if (last_at_level(m, &was->copies.of.p[i], level, &in)) any = true; else in = was->copies.of.p[i]; PUSH(m, of, in); }
+    if (!any) return false;
+    *out = solid_of(m, s, &o);
+    o->model = op_of(m, was);
+    o->model->copies.of = of;
+    return true;
 }

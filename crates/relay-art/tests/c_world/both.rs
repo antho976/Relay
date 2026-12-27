@@ -65,7 +65,7 @@ pub fn grown(g: &Grown, threads: u32) -> Result<usize, String> {
     let mut room = vec![0u128; 256];
     let read = unsafe { recipe_read(&mut *mem, recipe_way_RGrown(), Text::of(&said), room.as_mut_ptr().cast()) };
     if !read { return Err(format!("the C cannot read {said}")) }
-    let mut of = Of { shapes: shapes(g).into_iter().flat_map(|s| [s.clone(), relay_art::world::coarser(s, 2)]).map(|s| (format!("{s:?}"), s)).collect() };
+    let mut of = Of { shapes: shapes(g).into_iter().flat_map(|s| [Some(s.clone()), Some(relay_art::world::coarser(s, 2)), relay_art::model::at_level(s, g.level)]).flatten().map(|s| (format!("{s:?}"), s)).collect() };
     let needs = Needs { of: (&raw mut of).cast(), threads, kept: std::ptr::null_mut(), thinned };
     let mut out: CMesh = unsafe { std::mem::zeroed() };
     let why = timed("the C", g, || unsafe { world_grow(&mut *mem, room.as_ptr().cast(), &needs, &mut out) });

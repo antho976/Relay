@@ -46,6 +46,8 @@ LIST(Mesh, Meshes);
 typedef Why (*Whole)(Mem *m, const void *of, uint8_t level, const WorldNeeds *needs, Meshes *out);
 Why last_part(Mem *m, const WorldNeeds *needs, Text name, uint8_t part, uint8_t level, Whole make, const void *of, Mesh *out);
 RShape last_coarser(Mem *m, const RShape *s, uint8_t by);        // the same made coarser by so many steps, where only its large shape counts
+/// The same as it is `level` steps away; false: it is one that is made fine, or nothing that was grown.
+bool last_at_level(Mem *m, const RShape *s, uint8_t level, RShape *out);
 // ---- castle.c, ruin.c
 Why castle_mesh(Mem *m, const RCastle *c, uint8_t part, uint8_t level, const WorldNeeds *needs, Mesh *out);
 Why ruin_mesh(Mem *m, const RRuin *r, uint8_t part, uint8_t level, const WorldNeeds *needs, Mesh *out);

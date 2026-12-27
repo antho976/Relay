@@ -227,3 +227,19 @@ fn castles() {
     made("aqueduct", 60, |m| { let (size, n) = ([m.real(20., 200.), m.real(2., 9.), m.real(5., 50.)], m.upto(14) as u32); (Kind::Castle(Box::new(new(m, "aqueduct", size, n))), 5) });
     made("castle", 24, |m| { let (size, n) = ([m.real(30., 200.), m.real(30., 200.), m.real(20., 160.)], m.upto(34) as u32); (Kind::Castle(Box::new(new(m, "castle", size, n))), 5) });
 }
+
+fn shape(what: Kind, part: u8) -> relay_art::recipe::Shape {
+    relay_art::recipe::Shape::Solid(Box::new(relay_art::recipe::Solid::Model(Box::new(relay_art::model::Op::Grown(Grown { what, part, level: 0 })))))
+}
+#[test]
+fn ruins() {
+    made("ruin", 60, |m| {
+        let (seed, size) = (m.seed(), [m.real(1., 8.), m.real(0.6, 4.), m.real(2., 12.)]);
+        let gothic = |what: &str| Kind::Gothic(gothic::Gothic { what: what.into(), size, seed, orders: 3, lights: 4, petals: 8, point: 1., ring: true, gable: true, piers: true, wall: 0., open: false });
+        let what = m.one(&["portal", "window", "temple", "pier", "tower"]);
+        let mut of: Vec<_> = if what == "tower" { (0..5).map(|k| shape(Kind::Castle(Box::new(castle::Castle { what: "tower".into(), size, seed, n: 8, roof: "battlements".into(), root: 0., tiers: 2, point: 1., lit: 0.2, on: None })), k)).collect() } else { (0..gothic::mats(what).len() as u8).map(|k| shape(gothic(what), k)).collect() };
+        if m.may(0.3) { of.push(shape(Kind::House(house::House { kind: "stone".into(), roof: "slate".into(), front: "gable".into(), size: [5., 6., 2.5], storeys: 2, jetty: 0., ridge: 2., lit: 0., shop: false, age: 0.2, seed }), 0)) }
+        let n = of.len();
+        (Kind::Ruin(ruin::Ruin { brittle: (0..n).map(|k| k == 2).collect(), of, heap: m.upto(n) as u8, seed: m.seed(), gone: if m.may(0.1) { 0. } else { m.real(0.02, 1.) }, bites: m.upto(8) as u32, tilt: [m.real(-20., 20.), m.real(-20., 20.)], sunk: m.real(0., 2.), rubble: m.real(0., 2.), stone: m.real(0.2, 0.9) }), n as u8)
+    });
+}
