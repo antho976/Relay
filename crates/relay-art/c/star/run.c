@@ -27,10 +27,18 @@ static Val told(Star *s, const Node *n) { tell_at(s, n->from, n->to); return WRO
 // ---- variables
 static inline Val *cell_or(Val *slot) { return __builtin_expect(slot->kind == V_CELL, 0) ? slot->any : slot; }
 static Val never_set(Star *s, const Node *n, Str *name) { star_fail(s, "Local variable `%t` referenced before assignment", text_of(name)); return told(s, n); }
-static bool set(Star *s, const Node *to, Val v, Val *f) {
+/// Half by half: a value that was just made is still on its way to memory in halves, and to read it whole would wait for that.
+static inline void put_at(Val *at, Val v) { at->kind = v.kind; at->i = v.i; }
+static bool set_slow(Star *s, const Node *to, Val v, Val *f);
+static inline bool set(Star *s, const Node *to, Val v, Val *f) {
+    if (to->kind != N_LOCAL) return set_slow(s, to, v, f);
+    put_at(cell_or(&f[to->slot]), v);
+    return true;
+}
+static bool set_slow(Star *s, const Node *to, Val v, Val *f) {
     switch (to->kind) {
         case N_LOCAL: *cell_or(&f[to->slot]) = v; return true;
-        case N_MODULE: s->module[to->slot] = v; return true;
+        case N_MODULE: put_at(&s->module[to->slot], v); return true;
         case N_INDEX: {
             Val a = ev(s, to->a, f), i;
             if (wrong(a) || wrong(i = ev(s, to->b, f))) return false;
@@ -173,8 +181,8 @@ static Val call_def(Star *s, const Fun *fun, const Given *g) {
     Mark m = mark(s);
     Val v = WRONG, *f = take(s, d->n_slots);
     if (f) {
-        memset(f, 0, d->n_slots * sizeof *f);
-        if (g->n == d->n_params && d->n_places == g->n && !g->n_named && !given(g->star) && !given(g->words)) { if (g->n) memcpy(f, g->pos, g->n * sizeof *f); v = body(s, fun, f); }
+        for (uint32_t i = 0; i < d->n_slots; i++) f[i] = UNSET;
+        if (g->n == d->n_params && d->n_places == g->n && !g->n_named && !given(g->star) && !given(g->words)) { for (size_t i = 0; i < g->n; i++) put_at(&f[i], g->pos[i]); v = body(s, fun, f); }
         else if (bind(s, fun, g, f)) v = body(s, fun, f);
     }
     give_back(s, m);
@@ -202,7 +210,7 @@ bool given_places(Star *s, const Given *g, size_t least, size_t most, Val *out) 
         else star_fail(s, "Wrong number of positional arguments, expected between %i and %i, got %i", (int64_t)least, (int64_t)most, (int64_t)n);
         return false;
     }
-    for (size_t i = 0; i < n; i++) out[i] = i < g->n ? g->pos[i] : p[i - g->n];
+    for (size_t i = 0; i < n; i++) put_at(&out[i], i < g->n ? g->pos[i] : p[i - g->n]);
     return true;
 }
 const Native RAW = {.name = "raw"}, LEN = {.name = "len"};
@@ -302,6 +310,17 @@ static bool bind_native(Star *s, const Native *n, const Given *g, Val *a) {
     }
     return !s->failed;
 }
+/// The common call: arguments by place, as many as there are places for, and none missing. False is no mistake, only not this case.
+static bool bind_quickly(const Native *n, const Given *g, Val *a) {
+    if (g->n > n->n || g->n_named || given(g->star) || given(g->words)) return false;
+    for (uint32_t i = 0; i < n->n; i++) {
+        uint32_t how = n->params[i].how;
+        if (how & (P_REST | P_WORDS) || (i < g->n ? how & P_NAMED : !(how & P_OPT))) return false;
+        put_at(&a[i], i < g->n ? g->pos[i] : UNSET);
+    }
+    put_at(&a[n->n], UNSET);
+    return true;
+}
 Val call_native(Star *s, const Native *n, Val self, const Given *g) {
     if (!enter(s)) return WRONG;
     Mark m = mark(s);
@@ -310,8 +329,8 @@ Val call_native(Star *s, const Native *n, Val self, const Given *g) {
     else {
         Val *a = take(s, n->n + 1);
         if (a) {
-            memset(a, 0, (n->n + 1) * sizeof *a);
-            bool ok = bind_native(s, n, g, a);
+            bool ok = bind_quickly(n, g, a);
+            if (!ok) { for (uint32_t i = 0; i <= n->n; i++) a[i] = UNSET; ok = bind_native(s, n, g, a); }
             for (uint32_t i = 0; ok && i < n->n; i++) if (given(a[i]) && (n->params[i].how & P_KINDS) && !(n->params[i].how & (P_REST | P_WORDS))) ok = allowed(s, &n->params[i], a[i]);
             if (ok) v = n->fn(s, self, a, n);
             if (s->failed) v = WRONG;

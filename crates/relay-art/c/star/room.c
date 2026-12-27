@@ -58,7 +58,7 @@ void put(Buf *b, const char *p, size_t n) {
     b->n += n;
 }
 void put_s(Buf *b, const char *z) { put(b, z, strlen(z)); }
-void put_c(Buf *b, char c) { put(b, &c, 1); }
+void put_c(Buf *b, char c) { if (b->n < b->cap) b->p[b->n++] = c; else put(b, &c, 1); }
 void put_letter(Buf *b, uint32_t c) {
     char o[4]; size_t n;
     if (c < 0x80) { o[0] = (char)c; n = 1; }

@@ -1,6 +1,7 @@
 // The numbers: whole ones of any size and those with a point, how they are read and how they print.
 #include <stdio.h>
 #include <stdlib.h>
+#include <float.h>
 #include "star/in.h"
 
 // ---- whole numbers of any size: 32 bits a place, the lowest first
@@ -265,11 +266,46 @@ bool read_num(Star *s, Text t, double *d) {
 }
 
 // ---- printing
+/// The same for a number of everyday size, worked out in long doubles: ten times as fast. False where those are not exact enough to say.
+static bool quickly(double d, char *out, size_t *n, int *e) {
+#if LDBL_MANT_DIG >= 64
+    static const long double TEN[] = {1e0L, 1e1L, 1e2L, 1e3L, 1e4L, 1e5L, 1e6L, 1e7L, 1e8L, 1e9L, 1e10L, 1e11L, 1e12L, 1e13L, 1e14L, 1e15L, 1e16L, 1e17L, 1e18L, 1e19L, 1e20L, 1e21L, 1e22L, 1e23L, 1e24L, 1e25L, 1e26L, 1e27L};
+    int two;
+    if (d == 0.) { out[0] = '0'; *n = 1; *e = 0; return true; }
+    if (!(d >= 1e-9 && d < 1e16)) return false;
+    bool edge = frexp(d, &two) == .5;                                   // numbers lie closer below a power of two
+    int ten = (int)floor((two - 1) * 0.30102999566398120);
+    if (ten + 1 >= 0 ? d >= (double)TEN[ten + 1] : (long double)d * TEN[-ten - 1] >= 1.L) ten++;
+    int k = 16 - ten;
+    if (k < 0 || k > 27) return false;
+    long double all = d * TEN[k], half = ldexpl(TEN[k], two - 54);      // seventeen digits before the point, and how far off still reads back
+    if (all < 1e16L || all >= 1e17L) return false;
+    for (int less = 2; less >= 0; less--) {
+        long double part = all / TEN[less], whole = rintl(part), off = fabsl(whole * TEN[less] - all);
+        if (fabsl(fabsl(part - whole) - .5L) < .02L || (less && fabsl(off - half) < .02L)) return false;
+        if (edge && less && off > half / 2.L - .02L) return false;
+        if (less && off > half) continue;
+        if (edge && !less) return false;
+        char t[24]; size_t m = 0;
+        for (uint64_t u = (uint64_t)whole; u; u /= 10) t[m++] = (char)('0' + u % 10);
+        *e = ten + (int)m - (17 - less);
+        for (size_t i = 0; i < m; i++) out[i] = t[m - 1 - i];
+        while (m > 1 && out[m - 1] == '0') m--;
+        *n = m;
+        return true;
+    }
+#else
+    (void)d; (void)out; (void)n; (void)e;
+#endif
+    return false;
+}
 /// The fewest digits that read back as the same number; the point stands after the first and *e places on.
 static size_t shortest(double d, char *out, int *e) {
-    char t[40];
+    char t[40]; size_t quick;
+    if (quickly(d, out, &quick, e)) return quick;
     double edge = frexp(d, &(int){0});
-    for (int n = 1; n <= 17; n++) {
+    // Fifteen digits always come back from a number of everyday size: what reads back with fewer is there with noughts after it.
+    for (int n = edge == .5 || d < 1e-290 ? 1 : 15; n <= 17; n++) {
         snprintf(t, sizeof t, "%.*e", n - 1, d);
         bool ok = strtod(t, NULL) == d;
         if (!ok && edge == .5) {
@@ -298,7 +334,12 @@ void put_short(Buf *b, double d) {
     if (signbit(d)) { put_c(b, '-'); d = -d; }
     if (isinf(d)) { put_s(b, "inf"); return; }
     char t[24];
-    if (d < 9007199254740992. && floor(d) == d) { snprintf(t, sizeof t, "%llu", (unsigned long long)d); put_s(b, t); return; }
+    if (d < 9007199254740992. && floor(d) == d) {
+        size_t at = sizeof t; uint64_t u = (uint64_t)d;
+        do t[--at] = (char)('0' + u % 10); while (u /= 10);
+        put(b, t + at, sizeof t - at);
+        return;
+    }
     int e;
     size_t n = shortest(d, t, &e);
     if (e < 0) { put_s(b, "0."); for (int i = -1; i > e; i--) put_c(b, '0'); put(b, t, n); return; }
