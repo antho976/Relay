@@ -4,6 +4,7 @@
 #include "file/bytes.h"
 #include "make/make.h"
 #include "recipe/recipe.h"
+#include "stuff/doc.h"
 
 /// `line` 0: it is about no line of the recipe.
 typedef struct { uint32_t line, col; const char *message, *fix; } AskWrong;
@@ -18,3 +19,8 @@ typedef struct {
     bool (*tile)(void *of, Mem *m, const RTile *t, uint32_t most, AskTile *out);             // `most`: 0, or how large at most
 } AskMaker;
 AskMaker ask_maker(MakeTool *t);
+
+// The `view` call's own part (c/view/asset.h), whose names of c/paint others here have too: what is asked for, read (NULL, or why not); and a
+// tile of it drawn, written and told of.
+const char *ask_viewed(Mem *m, const Json *req, void **asked);
+Doc *ask_view_tile(Mem *m, const char *root, MakeTool *t, const void *asked, const RTile *x);

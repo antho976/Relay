@@ -157,3 +157,26 @@ Doc *ask_smoke(Mem *m, const AskTool *t, const Json *req) {
     if (note) stuff_doc_set(m, v, "note", text(m, note));
     return v;
 }
+Doc *ask_viewing(Mem *m, const AskTool *t, const Json *req) {
+    const Json *rel_ = json_get(req, "recipe"), *name_ = json_get(req, "asset");
+    if (rel_->kind != JSON_TEXT) return folder_fail(m, "view needs recipe");
+    if (name_->kind != JSON_TEXT) return folder_fail(m, "view needs asset");
+    const char *rel = ask_say(m, "%.*s", (int)rel_->n, rel_->text), *name = ask_say(m, "%.*s", (int)name_->n, name_->text), *why;
+    Star *s = star_open(m, NULL);
+    FxAsk fx;
+    Doc *no;
+    bool is;
+    Bytes b;
+    const RRecipe *r;
+    const RAssetRecipe *a;
+    AskWrong w = {0};
+    void *asked;
+    if (!ask_named(m, t, s, rel, name, &is, &fx, &no)) return no;
+    if (is) return ask_look(m, t, rel, &fx, req, false);
+    if ((why = ask_viewed(m, req, &asked)) || !folder_read(m, t->root, rel, &b, &why)) return folder_fail(m, why);
+    if (utf8_good(b.p, b.n) != b.n) return folder_fail(m, ask_say(m, "%s: stream did not contain valid UTF-8", rel));
+    if (!t->maker->recipe(t->maker->of, m, rel, (const char *)b.p, b.n, &r, &w)) return folder_wrong(m, rel, w.line, w.col, w.message, w.fix);
+    if (!ask_known(m, s, r, name, &a, &why)) return folder_fail(m, why);
+    for (size_t i = 0; i < r->tiles.n; i++) if (recipe_is(r->tiles.p[i].name, name)) return ask_view_tile(m, t->root, t->maker->of, asked, &r->tiles.p[i]);
+    return folder_fail(m, a ? "not in C yet: a view of an asset" : "not in C yet: a view of a figure");
+}

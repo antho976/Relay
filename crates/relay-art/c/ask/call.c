@@ -205,26 +205,28 @@ static bool piece(const char *name, Text of) {
     for (const char *p = name + of.n + 2; *p; p++, k++) if (*p < '0' || *p > '9') return false;
     return k >= 2;
 }
-/// What a build says when it is asked for a name that is not there: `unknown` of src/service.rs.
-static bool known(Reader *r, const RRecipe *of, const char *name, const RAssetRecipe **out) {
+/// `unknown` of src/service.rs, and of what is made by that name which asset, if it is one.
+bool ask_known(Mem *m, Star *s, const RRecipe *of, const char *name, const RAssetRecipe **out, const char **why) {
     DrawNames have = {0};
     bool is = false;
     *out = NULL;
     for (size_t i = 0; i < of->assets.n; i++) {
         const RAssetRecipe *a = &of->assets.p[i];
-        PUSH(r->m, have, word(r->m, a->name));
+        PUSH(m, have, word(m, a->name));
         if (!*out && (recipe_is(a->name, name) || piece(name, a->name))) { *out = a; is = true; }
     }
-    for (size_t i = 0; i < of->figures.n; i++) { PUSH(r->m, have, word(r->m, of->figures.p[i].name)); is |= recipe_is(of->figures.p[i].name, name); }
-    for (size_t i = 0; i < of->tiles.n; i++) { PUSH(r->m, have, word(r->m, of->tiles.p[i].name)); is |= recipe_is(of->tiles.p[i].name, name); }
-    for (size_t i = 0; i < of->effects.n; i++) { PUSH(r->m, have, word(r->m, of->effects.p[i].name)); is |= recipe_is(of->effects.p[i].name, name); }
+    for (size_t i = 0; i < of->figures.n; i++) { PUSH(m, have, word(m, of->figures.p[i].name)); is |= recipe_is(of->figures.p[i].name, name); }
+    for (size_t i = 0; i < of->tiles.n; i++) { PUSH(m, have, word(m, of->tiles.p[i].name)); is |= recipe_is(of->tiles.p[i].name, name); }
+    for (size_t i = 0; i < of->effects.n; i++) { PUSH(m, have, word(m, of->effects.p[i].name)); is |= recipe_is(of->effects.p[i].name, name); }
     if (is) {
-        for (size_t i = 0; i < of->assets.n; i++) if (!of->assets.p[i].done && recipe_is(of->assets.p[i].name, name)) return fail(r, ask_say(r->m, "%s has no done(), so it is never built: end it with .done()", name));
+        for (size_t i = 0; i < of->assets.n; i++) if (!of->assets.p[i].done && recipe_is(of->assets.p[i].name, name)) { *why = ask_say(m, "%s has no done(), so it is never built: end it with .done()", name); return false; }
         return true;
     }
-    const char *near = nearest(r, name, &have);
-    return fail(r, ask_say(r->m, "the recipe has nothing named %s%s; it has %s", quoted(r, name), near ? ask_say(r->m, "; did you mean %s?", quoted(r, near)) : "", have.n ? listed(r, &have) : "nothing"));
+    const char *near = star_nearest(s, text(name), have.p, have.n), *q = word(m, opts_quoted(s, text(name)));
+    *why = ask_say(m, "the recipe has nothing named %s%s; it has %s", q, near ? ask_say(m, "; did you mean %s?", word(m, opts_quoted(s, text(near)))) : "", have.n ? word(m, opts_listed(s, have.p, have.n)) : "nothing");
+    return false;
 }
+static bool known(Reader *r, const RRecipe *of, const char *name, const RAssetRecipe **out) { const char *why; return ask_known(r->m, r->star, of, name, out, &why) || fail(r, why); }
 /// The model asked for, and what it is made of. An asset by its name, or a file.
 static bool model_of(Reader *r, const ThingAsk *t, DrawModel *out, LookMats *mats, Notes *notes) {
     const char *why = NULL, *rel = r->rel, *name = t->of, *file = strrchr(t->of, '/');

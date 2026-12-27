@@ -26,6 +26,7 @@ extern "C" {
     fn ask_maker(t: *mut c_void) -> Maker;
     fn ask_render(m: *mut Mem, t: *const Tool, req: *const Json) -> P;
     fn ask_smoke(m: *mut Mem, t: *const Tool, req: *const Json) -> P;
+    fn ask_viewing(m: *mut Mem, t: *const Tool, req: *const Json) -> P;
     fn json_read(m: *mut Mem, text: *const u8, n: usize, out: *mut Json, wrong: *mut [u8; 256]) -> bool;
     fn stuff_doc_put(o: *mut JsonOut, d: P);
     fn film_run();
@@ -69,6 +70,8 @@ fn bare(v: &mut Value) {
 pub struct Two { rust: PathBuf, c: PathBuf, service: relay_art::service::Service, tool: InC, pub alike: usize, pub refused: usize, pub bytes: usize, pub unlike: Vec<String>, pub took: [f64; 2] }
 impl Two {
     pub fn new(name: &str, files: &[(&str, &str)]) -> Two {
+        // `gpu` is no word of every call: what is held here is the processor's picture.
+        std::env::set_var("RELAY_ART_GPU", "0");
         let at = |s: &str| { let d = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("target/against/room-call-{name}-{s}")); let _ = std::fs::remove_dir_all(&d); std::fs::create_dir_all(&d).unwrap(); for (n, t) in files { std::fs::write(d.join(n), t).unwrap() } d };
         Two { rust: at("rust"), c: at("c"), service: relay_art::service::Service::new(Default::default()), tool: InC::new(3), alike: 0, refused: 0, bytes: 0, unlike: Vec::new(), took: [0.; 2] }
     }
@@ -109,3 +112,4 @@ impl Two {
 #[test] fn renders() { asks::renders(ask_render) }
 #[test] fn repeated() { asks::repeated(ask_render) }
 #[test] fn smokes() { asks::smokes(ask_smoke) }
+#[test] fn views() { asks::views(ask_viewing) }

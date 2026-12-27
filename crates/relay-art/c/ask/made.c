@@ -1,6 +1,8 @@
 // See made.h. What c/make knows itself by has names that c/ask uses too, so this is all of c/ask that sees them.
 #include "make/in.h"
 #include "ask/made.h"
+#include "view/asset.h"
+#include "view/folder.h"
 
 static bool recipe(void *of, Mem *m, const char *rel, const char *text, size_t n, const RRecipe **out, AskWrong *wrong) {
     MakeTool *t = of;
@@ -57,17 +59,30 @@ static bool asset(void *of, Mem *m, const RAssetRecipe *a, const char *name, uin
     *glb = (Bytes){0};
     return true;
 }
-static bool tile(void *of, Mem *m, const RTile *x, uint32_t most_, AskTile *out) {
-    MakeTool *t = of;
+static bool painted(MakeTool *t, Mem *m, const RTile *x, uint32_t most_, Maps *maps) {
     TileAsk a = {.name = make_word(m, x->name), .size = most_ ? least_(x->size, most_) : x->size, .metres = x->metres, .coats = stuff_coats(m, &x->layers, &t->kit), .green = x->green == RGREEN_GODOT ? GREEN_GODOT : GREEN_UNREAL, .out = (OutTo)x->out};
     SheetWith with = {.stuffs = &t->stuffs, .kept = t->kept, .threads = t->threads};
+    return sheet_tile(m, &a, &with, maps);
+}
+static bool tile(void *of, Mem *m, const RTile *x, uint32_t most_, AskTile *out) {
     static const PicIs IS[4] = {PIC_COLOR, PIC_NORMAL, PIC_ORM, PIC_GLOW};
     Maps maps;
     *out = (AskTile){0};
-    if (!sheet_tile(m, &a, &with, &maps)) return false;
+    if (!painted(of, m, x, most_, &maps)) return false;
     for (int k = 0; k < 4; k++) { const Bytes *b = sheet_pic(&maps, IS[k]); if (b) out->maps[k] = *b; }
     const Bytes *g = maps.grained ? sheet_pic(&maps, PIC_GRAIN) : NULL;
     if (g) { out->grain = *g; out->strength = maps.strength; }
     return true;
 }
 AskMaker ask_maker(MakeTool *t) { return (AskMaker){.of = t, .shelf = &t->tiles, .recipe = recipe, .asset = asset, .tile = tile}; }
+
+const char *ask_viewed(Mem *m, const Json *req, void **asked) {
+    ViewAsk *a = NEW(m, ViewAsk, {0});
+    *asked = a;
+    return view_ask(req, a);
+}
+Doc *ask_view_tile(Mem *m, const char *root, MakeTool *t, const void *asked, const RTile *x) {
+    Maps maps;
+    if (!painted(t, m, x, 0, &maps)) return folder_fail(m, "it was stopped");
+    return view_tile(m, root, t->threads, asked, make_word(m, x->name), x->metres, &maps);
+}

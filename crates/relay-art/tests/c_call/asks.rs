@@ -84,6 +84,7 @@ pub fn renders(f: Call) {
     v.extend([
         json!({}), json!({"path": 3}), json!({"path": "a.star"}), json!({"path": "a.star", "name": "near"}), json!({"path": "a.star", "name": "nears"}), json!({"path": "a.star", "name": "uuuuuu"}), json!({"path": "a.star", "name": "both", "draft": true}), json!({"path": "a.star", "name": "near", "size": 30, "light": "night"}), json!({"path": "a.star", "name": "other", "of": "SM_Pole", "size": 30}),
         json!({"path": "one.star"}), json!({"recipe": "one.star", "draft": true}), json!({"path": "level.star", "size": 40, "samples": 2}), json!({"path": "none.star"}), json!({"path": "none.star", "name": "x"}), json!({"path": "wrong.star"}), json!({"path": "gone.star"}), json!({"path": "sub"}), json!({"path": "../a.star"}), json!({"path": "photo.png"}), json!({"path": "bad.glb"}), json!({"path": "fx.star"}), json!({"path": "fx.star", "of": "Orb", "size": 30}), json!({"path": "fx.star", "effects": ["Ring"], "size": 30}), json!({"path": "sub/../one.star", "size": 20}), json!({"path": "sub/one.star", "size": 20}),
+        json!({"path": "a.star", "of": ["Orb"], "light": "none", "background": "#0a0a0d", "sheet": {"frames": 4, "cols": 2}, "size": 64, "samples": 6}), json!({"path": "fx.star", "of": ["Ring"], "light": "none", "background": "#0a0a0d", "sheet": {"frames": 4, "cols": 2}, "size": 50, "samples": 6}),
     ].into_iter().map(|m| with(&g, m)));
     for a in &v { t.ask("render", f, a) }
     // Files of its own, as an export leaves them.
@@ -115,4 +116,13 @@ pub fn smokes(f: Call) {
     for m in [json!({}), json!({"kind": "fire"}), json!({"kind": "dust", "normal": true}), json!({"kind": "torch", "video": true, "fps": 12}), json!({"kind": "explosion", "video": true}), json!({"kind": "steam", "sixway": false, "vectors": false}), json!({"kind": "magic", "out": "fx/a.b.png"}), json!({"kind": "smoke", "frames": 3, "cols": 2, "wind": 0.6, "speed": 2.5}), json!({"kind": "smoke", "out": "x.png.png"}),
         json!({"kind": "smok"}), json!({"kind": "smoke", "out": "../a.png"}), json!({"kind": "smoke", "out": "a.jpg"}), json!({"kind": "smoke", "frames": 200}), json!({"kind": "smoke", "size": 200}), json!({"kind": "smoke", "cols": 3}), json!({"kind": 5}), json!({"kind": "smoke", "sped": 1}), json!({"kind": "smoke", "speed": 0.1}), json!({"kind": "smoke", "color": "nothing"}), json!({"kind": "smoke", "out": "a.star/b.png"})] { t.ask("effect", f, &with(&s, m)) }
     t.done("effect");
+}
+/// `view`: tiles, effects, and what is refused.
+pub fn views(f: Call) {
+    let mut t = Two::new("view", &files());
+    let s = json!({"recipe": "a.star", "asset": "T_Slab", "size": 200});
+    for m in [json!({}), json!({"overlay": "clay"}), json!({"overlay": "maps"}), json!({"overlay": "normal"}), json!({"overlay": "glow"}), json!({"overlay": "uv"}), json!({"overlay": "height"}), json!({"overlay": "wear"}), json!({"overlay": "checker", "views": "sheet"}), json!({"views": "side"}), json!({"turn": 20, "tilt": 60, "zoom": 2}), json!({"at": [0.1, 0, 0], "zoom": 3}), json!({"size": 10, "inline": true}), json!({"asset": "T_Moss", "turn": 400}),
+        json!({"asset": "Orb", "size": 128}), json!({"asset": "Fire", "size": 128, "turn": 30, "tilt": 5}), json!({"recipe": "fx.star", "asset": "Ring", "size": 100}),
+        json!({"overlay": "wer"}), json!({"overlay": 3}), json!({"overlay": null}), json!({"views": null}), json!({"views": "back"}), json!({"asset": "T_Slob"}), json!({"asset": "qqqqqqqqq"}), json!({"asset": "SM_Bare"}), json!({"asset": 3}), json!({"recipe": 4}), json!({"recipe": "gone.star"}), json!({"recipe": "wrong.star"}), json!({"recipe": "none.star"}), json!({"recipe": "../a.star"}), json!({"at": [1, 2]}), json!({"at": ["x", 0, 0]})] { t.ask("view", f, &with(&s, m)) }
+    t.done("view");
 }

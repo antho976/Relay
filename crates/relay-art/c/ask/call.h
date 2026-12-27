@@ -33,12 +33,17 @@ bool ask_paired(Mem *m, const void *with, size_t n, const float part[4], const P
 bool ask_together(Mem *m, const Bytes *all, size_t n, unsigned threads, Bytes *png, size_t size[2], const char **why);
 /// `render`: a recipe's effect by its name.
 bool ask_effect(Mem *m, Star *s, const RRecipe *r, const char *rel, const char *name, FxAsk *out, const char **why);
+/// Whether a build may be asked for a name; `out`: the asset that makes it, or NULL for what is no asset.
+bool ask_known(Mem *m, Star *s, const RRecipe *of, const char *name, const RAssetRecipe **out, const char **why);
 Doc *ask_number32(Mem *m, float x);
 
-// ---- sheet.c: the two other calls of effects
+// ---- sheet.c: the calls beside it
 /// `effect`: a sheet of frames of smoke, fire or a blast, and what goes with it (c/effect). src/effect/mod.rs, `op_effect`.
 Doc *ask_smoke(Mem *m, const AskTool *t, const Json *req);
 /// The effect of a recipe that a call names (`name` NULL: the one there is), if it is one: `*is`. False: the answer is `*no`.
 bool ask_named(Mem *m, const AskTool *t, Star *s, const char *rel, const char *name, bool *is, FxAsk *out, Doc **no);
 /// Moments of its loop, or a film of one, and what it costs a game. src/fx/look.rs.
 Doc *ask_look(Mem *m, const AskTool *t, const char *rel, const FxAsk *a, const Json *req, bool film);
+/// `view`: one asset, tile or effect of a recipe, quickly. An asset is not in C yet: whoever makes one keeps its finished mesh to itself, and
+/// c/view/asset.h (`view_model`) is there for the day it does not.
+Doc *ask_viewing(Mem *m, const AskTool *t, const Json *req);
