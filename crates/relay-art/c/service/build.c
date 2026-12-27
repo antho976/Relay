@@ -22,7 +22,7 @@ static Tree *line(Mem *m, const BuiltOne *o, const CheckSaid *c) {
 static bool bare(const RRecipe *r, const BuiltOne *o, const CheckRules *rules) {
     const Built *b = o->built;
     float size = 0.f;
-    for (int k = 0; k < 3; k++) size = fmaxf(size, b->report.hi.c[k] - b->report.lo.c[k]);
+    for (int k = 0; k < 3; k++) size = mostf(size, b->report.hi.c[k] - b->report.lo.c[k]);
     if (o->is_piece || b->painted || b->worn.n || net_marked(&b->mesh) || !(size >= 0.05f && size < 4.f) || (rules->has_close && !rules->close) || !strncmp(o->name, "SM_Near", 7)) return false;
     // Nobody sculpts grass, or water, or what came by itself.
     for (size_t i = 0; i < r->assets.n; i++) {

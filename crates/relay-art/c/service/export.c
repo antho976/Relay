@@ -92,7 +92,7 @@ static Tree *stands(Mem *m, D3 at, D3 rot) {
     D3 col[2], turn[3];
     for (int k = 0; k < 2; k++) col[k] = d3(f.m[0][k], f.m[1][k], f.m[2][k]);
 #define CROSS(a, b) d3((a).c[1] * (b).c[2] - (a).c[2] * (b).c[1], (a).c[2] * (b).c[0] - (a).c[0] * (b).c[2], (a).c[0] * (b).c[1] - (a).c[1] * (b).c[0])
-#define ONE_LONG(v) ({ D3 v_ = (v); double l_ = fmax(sqrt(v_.c[0] * v_.c[0] + v_.c[1] * v_.c[1] + v_.c[2] * v_.c[2]), 1e-12); d3(v_.c[0] / l_, v_.c[1] / l_, v_.c[2] / l_); })
+#define ONE_LONG(v) ({ D3 v_ = (v); double l_ = most(sqrt(v_.c[0] * v_.c[0] + v_.c[1] * v_.c[1] + v_.c[2] * v_.c[2]), 1e-12); d3(v_.c[0] / l_, v_.c[1] / l_, v_.c[2] / l_); })
     turn[0] = ONE_LONG(col[0]);
     turn[2] = ONE_LONG(CROSS(turn[0], col[1]));
     turn[1] = CROSS(turn[2], turn[0]);
@@ -103,7 +103,7 @@ static Tree *stands(Mem *m, D3 at, D3 rot) {
     for (int b = 0; b < 4; b++) if (four[b] > four[most_]) most_ = b;
     double q[4][4] = {{four[0], R(0, 1) + R(1, 0), R(0, 2) + R(2, 0), R(2, 1) - R(1, 2)}, {R(0, 1) + R(1, 0), four[1], R(1, 2) + R(2, 1), R(0, 2) - R(2, 0)},
         {R(0, 2) + R(2, 0), R(1, 2) + R(2, 1), four[2], R(1, 0) - R(0, 1)}, {R(2, 1) - R(1, 2), R(0, 2) - R(2, 0), R(1, 0) - R(0, 1), four[3]}};
-    double k = 0.5 / sqrt(fmax(four[most_], 1e-12));
+    double k = 0.5 / sqrt(most(four[most_], 1e-12));
     // In a mirror that turns Y round, a turn about Y stays and the other two go the other way.
     double where[3] = {f.m[0][3] * 100., -f.m[1][3] * 100., f.m[2][3] * 100.}, quat[4] = {-q[most_][0] * k, q[most_][1] * k, -q[most_][2] * k, q[most_][3] * k};
     Tree *v = jot_object(m), *a = jot_list(m), *b = jot_list(m);

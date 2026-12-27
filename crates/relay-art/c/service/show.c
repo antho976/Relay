@@ -231,14 +231,14 @@ static void side_by_side(Mem *m, const Shown *s, Things *l) {
         Box3 b;
         box_of(s, &l->p[i], &b.lo, &b.hi);
         PUSH(m, r, b);
-        mean += (double)fmaxf(SIZE(i, 0), SIZE(i, 1));
+        mean += (double)mostf(SIZE(i, 0), SIZE(i, 1));
         all_ += (double)SIZE(i, 0);
-        deep = fmaxf(deep, SIZE(i, 1));
-        widest = fmaxf(widest, SIZE(i, 0));
+        deep = mostf(deep, SIZE(i, 1));
+        widest = mostf(widest, SIZE(i, 0));
     }
-    float gap = fmaxf((float)mean / (float)n * 0.25f, 0.02f), all = (float)all_;
+    float gap = mostf((float)mean / (float)n * 0.25f, 0.02f), all = (float)all_;
     // About twice as wide as it is deep; a handful stays one row.
-    float wide_ = n <= 5 ? FLT_MAX : fmaxf(sqrtf((all + gap * (float)n) * (deep + gap) * 2.f), widest);
+    float wide_ = n <= 5 ? FLT_MAX : mostf(sqrtf((all + gap * (float)n) * (deep + gap) * 2.f), widest);
     for (size_t i = 0; i <= n; i++) {
         if (i == n || (x > 0.f && x + SIZE(i, 0) > wide_)) {
             for (size_t k = first; k < i; k++) l->p[k].put.c[0] -= (x - gap) / 2.f;
@@ -250,7 +250,7 @@ static void side_by_side(Mem *m, const Shown *s, Things *l) {
         V3 low = r.p[i].lo;
         l->p[i].put = v3(x - low.c[0], y - low.c[1], -low.c[2]);
         x += SIZE(i, 0) + gap;
-        row = fmaxf(row, SIZE(i, 1));
+        row = mostf(row, SIZE(i, 1));
     }
 }
 /// Its parts as a person points at them, and which of these each number of the mesh's `part` layer is: what one line of a recipe made of one
@@ -605,7 +605,7 @@ Tree *duty_do_show(Duty *a) {
         if (!is) return no(a, "clip", w, facts.clips.p, facts.clips.n);
         jot_set(m, step, "clip", jot_words(m, jot_t(is)));
     }
-    if (finite_of(a->req, "time", &x)) jot_set(m, step, "time", jot_real(m, fmax(x, 0.)));
+    if (finite_of(a->req, "time", &x)) jot_set(m, step, "time", jot_real(m, most(x, 0.)));
     Tree *pinned = pins(a, &facts);
     if (!pinned) return NULL;
     if (pinned->n) jot_set(m, step, "pins", pinned);

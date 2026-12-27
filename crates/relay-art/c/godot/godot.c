@@ -152,11 +152,11 @@ static const char *material(Mem *m, const Tree *of, const Worn *worn) {
         D3 through = base, k;
         double far;
         if (jot_f64(jot_get(v, "attenuationDistance"), &far) && three(jot_get(v, "attenuationColor"), &k)) {
-            double deep = real(jot_get(v, "thicknessFactor"), 0.01) / fmax(far, 1e-6);
-            for (int i = 0; i < 3; i++) through.c[i] = pow(fmax(k.c[i], 1e-4), deep);
+            double deep = real(jot_get(v, "thicknessFactor"), 0.01) / most(far, 1e-6);
+            for (int i = 0; i < 3; i++) through.c[i] = pow(most(k.c[i], 1e-4), deep);
         }
         double least_ = 1.;
-        for (int i = 0; i < 3; i++) least_ = fmin(least_, through.c[i]);
+        for (int i = 0; i < 3; i++) least_ = least(least_, through.c[i]);
         double a = picture(worn, PIC_COLOR) ? 0.25 : held(1. - least_, 0.06, 0.75);
         for (int i = 0; i < 3; i++) through.c[i] = held((through.c[i] - (1. - a)) / a, 0., 1.);
         SET(&o, "transparency", "1");
@@ -200,7 +200,7 @@ static const char *material(Mem *m, const Tree *of, const Worn *worn) {
         // A nap on what is seen through or soft: its rim, which is bright in shadow too, so little of it. Godot's is three times what white cloth
         // in full light is.
         SET(&o, "rim_enabled", "true");
-        SET(&o, "rim", "%s", num(m, fmax(fmax(fmax(0., sheen.c[0]), sheen.c[1]), sheen.c[2]) * 0.2));
+        SET(&o, "rim", "%s", num(m, most(most(most(0., sheen.c[0]), sheen.c[1]), sheen.c[2]) * 0.2));
         SET(&o, "rim_tint", "0.5");
     }
     if (there < 1. || (soft > 0. && cut)) {
@@ -213,10 +213,10 @@ static const char *material(Mem *m, const Tree *of, const Worn *worn) {
         D3 under;
         if (!three(jot_get(own, "under"), &under)) under = d3(1., 1., 1.);
         SET(&o, "subsurf_scatter_enabled", "true");
-        SET(&o, "subsurf_scatter_strength", "%s", num(m, fmin(soft * 40., 1.)));
+        SET(&o, "subsurf_scatter_strength", "%s", num(m, least(soft * 40., 1.)));
         if (under.c[0] > under.c[1] * 1.4 && under.c[1] >= under.c[2]) SET(&o, "subsurf_scatter_skin_mode", "true");
         // What is thin lets light through from behind: a third of it is left after three times as far as it wanders.
-        double most_ = fmax(fmax(fmax(1e-3, under.c[0]), under.c[1]), under.c[2]);
+        double most_ = most(most(most(1e-3, under.c[0]), under.c[1]), under.c[2]);
         SET(&o, "subsurf_scatter_transmittance_enabled", "true");
         SET(&o, "subsurf_scatter_transmittance_color", "%s", color(m, d3(under.c[0] / most_, under.c[1] / most_, under.c[2] / most_), 1.));
         SET(&o, "subsurf_scatter_transmittance_depth", "%s", num(m, soft * 25.));

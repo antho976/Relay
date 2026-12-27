@@ -95,7 +95,7 @@ Tree *duty_do_query(Duty *a) {
         float x, y, top = -FLT_MAX;
         if (v->kind != JSON_LIST || !real32(jot_at(v, 0), &x) || !real32(jot_at(v, 1), &y)) return WRONG(a, "height is [x, y]: how high the topmost thing there is");
         if (!scene(a, rel, &made, &items)) return NULL;
-        for (size_t k = 0; k < items.n; k++) top = fmaxf(top, items.p[k].box.hi.c[2]);
+        for (size_t k = 0; k < items.n; k++) top = mostf(top, items.p[k].box.hi.c[2]);
         V3 from = v3(x, y, top + 1.f);
         Tree *hit = query_ray(m, &items, from, v3(0.f, 0.f, -1.f), query_across(&items, from));
         if (!hit) return none(m, "height", query_missed(m, &items, made.r.recipe, NULL));
