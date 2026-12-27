@@ -1,5 +1,6 @@
 #include <float.h>
 #include <stddef.h>
+#include "human/four.h"
 #include "human/flesh.h"
 
 /// Steps across a block: where the skin is plain, and on a hand or a foot.
@@ -198,13 +199,6 @@ static float near_tri(V3 p, const Tri3 *t) {
     float k = va + vb + vc;
     return k <= 0.f ? off_at(ap, ab, ac, 0.f, 0.f) : off_at(ap, ab, ac, vb / k, vc / k);
 }
-typedef float F4 __attribute__((vector_size(16)));
-typedef int32_t I4 __attribute__((vector_size(16)));
-static inline F4 four(const float *p) { F4 v; memcpy(&v, p, sizeof v); return v; }
-static inline F4 all4(float x) { return (F4){x, x, x, x}; }
-/// `a` where `is`, else `b`.
-static inline F4 which(I4 is, F4 a, F4 b) { return (F4)((is & (I4)a) | (~is & (I4)b)); }
-static inline F4 dot4(const F4 a[3], const F4 b[3]) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
 _Static_assert(LEAF == 4, "a box at the bottom has four triangles at most");
 /// `near_tri` of four at once, by the same sums: every way out of it is worked out as what it divides by what, the first that holds is taken.
 static F4 near_four(V3 p, const StandFour *t) {

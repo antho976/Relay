@@ -60,28 +60,79 @@ fn begun(r: &FigureRecipe) -> Result<(Figure, Vec<Lump>), String> {
     }
     Ok((f, lumps))
 }
-/// PEOPLE=saint.star,acting.star for others than these.
+/// Every recipe of the repository: the .star files, and what sources, tests and docs/ART.md hold in quotes that makes a figure.
+fn recipes() -> Vec<(String, String)> {
+    fn walk(d: &std::path::Path, out: &mut Vec<std::path::PathBuf>) { for f in std::fs::read_dir(d).unwrap().flatten() { let p = f.path(); if p.is_dir() { walk(&p, out) } else { out.push(p) } } }
+    let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut files = Vec::new();
+    for d in ["recipes", "src", "tests"] { walk(&here.join(d), &mut files) }
+    files.sort();
+    let mut out = Vec::new();
+    for p in &files {
+        let name = p.strip_prefix(here).unwrap().to_string_lossy().to_string();
+        let own = p.file_name().unwrap().to_string_lossy().starts_with("c_") || name.contains("/c_");
+        if name.ends_with(".star") { out.push((name, std::fs::read_to_string(p).unwrap())); continue }
+        if own || !name.ends_with(".rs") { continue }
+        let t = std::fs::read_to_string(p).unwrap();
+        let (b, mut i, mut n) = (t.as_bytes(), 0, 0);
+        while i < b.len() {
+            let s = match b[i] {
+                b'/' if b[i..].starts_with(b"//") => { while i < b.len() && b[i] != b'\n' { i += 1 } continue }
+                b'\'' if b.get(i + 2) == Some(&b'\'') => { i += 3; continue }
+                b'\'' if b.get(i + 1) == Some(&b'\\') => { i += 4; continue }
+                b'r' if b[i..].starts_with(b"r#\"") => { let z = t[i + 3..].find("\"#").unwrap(); let s = t[i + 3..i + 3 + z].to_string(); i += 3 + z + 2; s }
+                b'"' => {
+                    let mut s = Vec::new(); i += 1;
+                    while i < b.len() && b[i] != b'"' {
+                        if b[i] == b'\\' && i + 1 < b.len() { i += 2; match b[i - 1] { b'n' => s.push(b'\n'), b't' => s.push(b'\t'), b'\n' => while i < b.len() && b[i].is_ascii_whitespace() { i += 1 }, c => s.push(c) } }
+                        else { s.push(b[i]); i += 1 }
+                    }
+                    i += 1;
+                    String::from_utf8_lossy(&s).into_owned()
+                }
+                _ => { i += 1; continue }
+            };
+            n += 1;
+            if s.contains("Figure(") { out.push((format!("{name}\"{n}"), s)) }
+        }
+    }
+    let art = std::fs::read_to_string(here.join("../../docs/ART.md")).unwrap();
+    for (i, s) in art.split("```").skip(1).step_by(2).enumerate() { if s.contains("Figure(") { out.push((format!("ART.md\"{i}"), s.split_once('\n').map_or("", |s| s.1).to_string())) } }
+    out
+}
+/// PEOPLE=saint,acting for those whose name has one of these alone. Says of each recipe how many people it asks for, and how many were made;
+/// one whose text asks for people and that gives none fails, and so does one of these words that is no recipe's.
 pub fn of_recipes(l: L, r: &mut Rng) -> usize {
     let (e, mut n) = (Engine::default(), 0);
-    let files = std::env::var("PEOPLE").unwrap_or("acting.star,physics.star,modelling.star,sculpt.star,home.star,validate.star,street.star,flesh.star,saint.star,textures.star".into());
+    let only = std::env::var("PEOPLE").unwrap_or(".star".into());
     let mut done = std::collections::HashSet::new();
-    for file in files.split(',') {
-        let said = std::fs::read_to_string(format!("recipes/{file}")).expect("a recipe");
-        let recipe = e.recipe(file, &said).unwrap_or_else(|e| panic!("{file}: {e}"));
+    let all = recipes();
+    for w in only.split(',') { assert!(all.iter().any(|a| a.0.contains(w)), "no recipe is called {w}") }
+    let (mut files, mut none_, mut people, mut twice, mut wrong, mut refused) = (0, 0, 0, 0, 0, 0);
+    for (file, said) in all.iter().filter(|a| only.split(',').any(|w| a.0.contains(w))) {
+        files += 1;
+        let recipe = match e.recipe(file, said) { Ok(x) => x, Err(e) => { assert!(!file.ends_with(".star"), "{file}: {e}"); println!("0 {file}: no recipe by itself: {}", e.to_string().lines().next().unwrap_or("")); wrong += 1; continue } };
+        let asked = recipe.figures.iter().filter(|f| f.human.is_some()).count();
+        // Its words with no remarks.
+        let words = said.lines().map(|l| l.split('#').next().unwrap()).filter(|l| l.contains(".human(")).count();
+        assert!(asked > 0 || words == 0, "{file} asks for people {words} times, and none were found");
+        println!("0 {file}: {} figures, {asked} of them people, in {words} lines", recipe.figures.len());
+        if asked == 0 { none_ += 1 }
         for q in recipe.figures.iter().filter(|f| f.human.is_some()) {
             let what = format!("{file}, {}", q.name);
-            let (mut f, lumps) = match begun(q) { Ok(x) => x, Err(e) => { println!("{what}: {e}"); continue } };
+            let (mut f, lumps) = match begun(q) { Ok(x) => x, Err(e) => panic!("{what}: {e}") };
             let mut h = q.human.clone().unwrap();
             if let Some(g) = &q.grow { h.tris = if g.tris == 0 { 160_000 } else { g.tris } }
             let more = figure::mores(q, &f, &lumps);
-            if !done.insert(serde_json::to_string(&(&h, &more)).unwrap()) { continue }
-            let (k, a, c) = beside(&what, l, &h, &more, 6);
-            n += k;
+            if !done.insert(serde_json::to_string(&(&h, &more)).unwrap()) { twice += 1; continue }
+            people += 1;
+            let (k_, a, c) = beside(&what, l, &h, &more, 6);
+            n += k_;
             // ---- in its figure
             let (mut mem, mut k) = (Mem::new(), Keep::default());
             let m: M = &mut *mem;
             let mut mats: Vec<String> = Vec::new();
-            let w = figure::groups(&h, q, &f, &lumps, &mut |x| put(&mut mats, x)).unwrap();
+            let w = match figure::groups(&h, q, &f, &lumps, &mut |x| put(&mut mats, x)) { Ok(w) => w, Err(_) => { assert_eq!(k_, 1, "{what}: only one refuses it"); refused += 1; continue } };
             let cf = k.figure(&f);
             let cl = k.list(lumps.iter().map(|l| CLump { form: form(&l.form), bone: l.bone, mat: l.mat, melt: l.melt, hollow: l.hollow }).collect());
             let names: Vec<Text> = q.lumps.iter().map(|l| l.mat.as_ref().map_or(null(), |s| k.text(s))).collect();
@@ -151,6 +202,8 @@ pub fn of_recipes(l: L, r: &mut Rng) -> usize {
             println!("{what}: {} {} triangles, {} more: {n} {a:.2} {c:.2}", h.kind, h.tris, more.len());
         }
     }
+    println!("0 {files} recipes: {none_} with no people in them, {wrong} that are none by themselves; {people} people compared, {refused} of them refused, {twice} more the same as one before");
+    assert!(people > 0);
     n
 }
 fn recipe_of(k: &mut Keep, h: &relay_art::rig::human::build::HumanRecipe) -> CRecipe { recipe(k, h) }

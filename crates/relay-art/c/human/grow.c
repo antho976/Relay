@@ -92,46 +92,94 @@ static void fill_slabs(void *of, size_t from, size_t to) {
     }
 }
 
-void grow_net(Mem *m, Floats grid, const size_t n[3], V3 lo, float cell, V3s *at, Quads *quads) {
-    Ids point = {0};
-    SIZED(m, point, grid.n);
-    FILL(point, UINT32_MAX);
-    at->n = quads->n = 0;
-    size_t up = n[0] * n[1], off[8];
-    if (grid.n != up * n[2]) give_up("a grid that is not as long as its sides say");
-    for (size_t c = 0; c < 8; c++) off[c] = (c & 1) + (c >> 1 & 1) * n[0] + (c >> 2) * up;
-    for (size_t z = 0; z + 1 < n[2]; z++) for (size_t y = 0; y + 1 < n[1]; y++) {
-        size_t row = (z * n[1] + y) * n[0];
-        for (size_t x = 0; x + 1 < n[0]; x++) {
-            float v[8];
-            int inside = 0;
-            for (size_t c = 0; c < 8; c++) { v[c] = AT(grid, row + x + off[c]); inside += v[c] < 0.f; }
-            if (!inside || inside == 8) continue;
-            V3 s = {{0}};
-            float k = 0.f;
-            for (unsigned a = 0; a < 8; a++) for (unsigned axis = 0; axis < 3; axis++) {
-                unsigned b = a | 1u << axis;
-                if (b == a || (v[a] < 0.f) == (v[b] < 0.f)) continue;
-                float t = v[a] / (v[a] - v[b]);
-                s = add(s, lerp(v3((float)(a & 1), (float)(a >> 1 & 1), (float)(a >> 2 & 1)), v3((float)(b & 1), (float)(b >> 1 & 1), (float)(b >> 2 & 1)), t));
-                k += 1.f;
+// A slab of cells finds its own points and quads; they are put one after another as if one had gone through all of them.
+typedef struct { V3s at; Quads quads; size_t points, sides; } Slab;
+LIST(Slab, Slabs);
+typedef struct { Mem *m; const float *grid; size_t n[3]; V3 lo; float cell; uint32_t *point; Slabs slabs; V3s *at; Quads *quads; } Netting;
+static void slab_points(void *of, size_t from, size_t to) {
+    const Netting *w = of;
+    const size_t *n = w->n, up = n[0] * n[1];
+    for (size_t z = from; z < to; z++) {
+        for (size_t i = 0; i < up; i++) w->point[z * up + i] = UINT32_MAX;
+        V3s at = {0};
+        if (z + 1 < n[2]) for (size_t y = 0; y + 1 < n[1]; y++) {
+            const float *g[4];
+            for (size_t c = 0; c < 4; c++) g[c] = w->grid + ((z + (c >> 1)) * n[1] + y + (c & 1)) * n[0];
+            for (size_t x = 0; x + 1 < n[0]; x++) {
+                int inside = 0;
+                for (size_t c = 0; c < 4; c++) inside += (g[c][x] < 0.f) + (g[c][x + 1] < 0.f);
+                if (!inside || inside == 8) continue;
+                float v[8], k = 0.f;
+                for (size_t c = 0; c < 8; c++) v[c] = g[c >> 1][x + (c & 1)];
+                V3 s = {{0}};
+                for (unsigned a = 0; a < 8; a++) for (unsigned axis = 0; axis < 3; axis++) {
+                    unsigned b = a | 1u << axis;
+                    if (b == a || (v[a] < 0.f) == (v[b] < 0.f)) continue;
+                    float t = v[a] / (v[a] - v[b]);
+                    s = add(s, lerp(v3((float)(a & 1), (float)(a >> 1 & 1), (float)(a >> 2 & 1)), v3((float)(b & 1), (float)(b >> 1 & 1), (float)(b >> 2 & 1)), t));
+                    k += 1.f;
+                }
+                w->point[(z * n[1] + y) * n[0] + x] = (uint32_t)at.n;
+                PUSH(w->m, at, add(corner(w->lo, w->cell, x, y, z), mul(s, w->cell / k)));
             }
-            AT(point, row + x) = (uint32_t)at->n;
-            PUSH(m, *at, add(corner(lo, cell, x, y, z), mul(s, cell / k)));
         }
+        AT(w->slabs, z).at = at;
     }
-    for (size_t z = 1; z + 1 < n[2]; z++) for (size_t y = 1; y + 1 < n[1]; y++) for (size_t x = 1; x + 1 < n[0]; x++) {
-        size_t i = (z * n[1] + y) * n[0] + x, X = 1, Y = n[0], Z = up;
-        bool a = AT(grid, i) < 0.f;
-        size_t next[3] = {i + X, i + Y, i + Z};
-        size_t cells[3][4] = {{i - Y - Z, i - Z, i, i - Y}, {i - X - Z, i - X, i, i - Z}, {i - X - Y, i - Y, i, i - X}};
-        for (int k = 0; k < 3; k++) {
-            if (a == (AT(grid, next[k]) < 0.f)) continue;
-            Quad q;
-            for (int c = 0; c < 4; c++) q.v[a ? c : 3 - c] = AT(point, cells[k][c]);
-            PUSH(m, *quads, q);
+}
+static void slab_quads(void *of, size_t from, size_t to) {
+    const Netting *w = of;
+    const size_t *n = w->n, up = n[0] * n[1], X = 1, Y = n[0], Z = up;
+    for (size_t z = from; z < to; z++) {
+        if (!z || z + 1 >= n[2]) continue;
+        Quads quads = {0};
+        uint32_t here = (uint32_t)AT(w->slabs, z).points, under = (uint32_t)AT(w->slabs, z - 1).points;
+        for (size_t y = 1; y + 1 < n[1]; y++) {
+            const float *g = w->grid + (z * n[1] + y) * n[0];
+            for (size_t x = 1; x + 1 < n[0]; x++) {
+                bool a = g[x] < 0.f, differs[3] = {a != (g[x + X] < 0.f), a != (g[x + Y] < 0.f), a != (g[x + Z] < 0.f)};
+                if (!(differs[0] | differs[1] | differs[2])) continue;
+                size_t i = (z * n[1] + y) * n[0] + x;
+                size_t cells[3][4] = {{i - Y - Z, i - Z, i, i - Y}, {i - X - Z, i - X, i, i - Z}, {i - X - Y, i - Y, i, i - X}};
+                for (int k = 0; k < 3; k++) {
+                    if (!differs[k]) continue;
+                    Quad q;
+                    for (int c = 0; c < 4; c++) {
+                        size_t p = cells[k][c];
+                        q.v[a ? c : 3 - c] = w->point[p] + (p < z * up ? under : here);
+                    }
+                    PUSH(w->m, quads, q);
+                }
+            }
         }
+        AT(w->slabs, z).quads = quads;
     }
+}
+static void slab_put(void *of, size_t from, size_t to) {
+    const Netting *w = of;
+    for (size_t z = from; z < to; z++) {
+        const Slab *l = &AT(w->slabs, z);
+        copy(SPAN(*w->at, l->points, l->at.n), l->at.p, l->at.n * sizeof(V3));
+        copy(SPAN(*w->quads, l->sides, l->quads.n), l->quads.p, l->quads.n * sizeof(Quad));
+    }
+}
+void grow_net(Mem *m, Floats grid, const size_t n[3], V3 lo, float cell, V3s *at, Quads *quads, unsigned threads) {
+    if (!n[0] || !n[1] || !n[2] || grid.n != n[0] * n[1] * n[2]) give_up("a grid that is not as long as its sides say");
+    Mem own;
+    mem_open(&own);
+    Ids point = {0};
+    SIZED(&own, point, grid.n);
+    Netting w = {.m = &own, .grid = grid.p, .n = {n[0], n[1], n[2]}, .lo = lo, .cell = cell, .point = point.p, .at = at, .quads = quads};
+    SIZED(&own, w.slabs, n[2]);
+    share(n[2], 2, threads, slab_points, &w);
+    size_t points = 0, sides = 0;
+    for (size_t z = 0; z < n[2]; z++) { AT(w.slabs, z).points = points; points += AT(w.slabs, z).at.n; }
+    if (points >= UINT32_MAX) give_up("a skin of more points than a number can tell");
+    share(n[2], 2, threads, slab_quads, &w);
+    for (size_t z = 0; z < n[2]; z++) { AT(w.slabs, z).sides = sides; sides += AT(w.slabs, z).quads.n; }
+    SIZED(m, *at, points);
+    SIZED(m, *quads, sides);
+    share(n[2], 2, threads, slab_put, &w);
+    mem_close(&own);
 }
 
 static uint32_t root(Ids p, uint32_t x) {
@@ -435,7 +483,7 @@ bool grow_skin(Mem *m, Lumps lumps, float cell, uint32_t soft, unsigned threads,
     share(f.n[2] / B, 1, threads, fill_slabs, &f);
     V3s at = {0};
     Quads quads = {0};
-    grow_net(m, f.grid, f.n, f.lo, cell, &at, &quads);
+    grow_net(m, f.grid, f.n, f.lo, cell, &at, &quads, threads);
     if (!quads.n) { *why = "the skin has no surface: the hollows take it all away, or the cell is larger than the shapes"; return false; }
     // A small piece is meant when a shape has its middle in it and in no other.
     out->dropped = grow_whole(m, &at, &quads, mids);
