@@ -5,7 +5,7 @@ use super::both::{recipe, CRecipe};
 use super::mesh::c::{List, Mem, V3f};
 use super::mesh::b;
 use super::rig::{text, vs, CFigure, Keep, Text};
-use relay_art::groom::{self, coat::Coat, make, Groom, GroomRecipe};
+use relay_art::groom::{self, make, Groom, GroomRecipe};
 use relay_art::rig::beast::coat::{Hide, Long};
 use relay_mesh::math::V3;
 use std::ffi::{c_char, c_void};
@@ -179,13 +179,29 @@ pub fn styles(r: &mut super::rig::Rng) -> usize {
 }
 /// All the hair a figure has, with what was not asked for.
 pub fn all_of(body: &Body) -> Vec<GroomRecipe> { groom::all_of(body.recipe.figures.iter().find(|f| f.name == body.what).unwrap()) }
+extern "C" fn tone_of(o: O, name: Text, out: *mut [f64; 3]) -> bool {
+    let r: &relay_art::recipe::FigureRecipe = unsafe { &*o.cast() };
+    let n = text(name);
+    let Some(c) = r.texture.as_ref().and_then(|t| t.mats.iter().find(|x| x.0 == n)).and_then(|m| m.1.tone()) else { return false };
+    unsafe { *out = c }
+    true
+}
 /// The same said by the C, its paint's colours handed in.
-pub fn all_of_c(r: &relay_art::recipe::FigureRecipe) -> usize {
+pub fn all_of_c(what: &str, r: &relay_art::recipe::FigureRecipe) -> usize {
     let (mut keep, mut mem) = (Keep::default(), Mem::new());
     let m: M = &mut *mem;
-    let _ = (&mut keep, Coat::of, m);
-    let _ = r;
-    0
+    let human = r.human.as_deref().map(|h| recipe(&mut keep, h));
+    // What a figure is by itself: only its hair and where it stands are asked for.
+    let mut own = relay_art::engine::Engine::default().recipe("t.star", "f = Figure('X')\nf.bone('root')\nf.done()\n").unwrap().figures[0].clone();
+    own.span = r.span.clone();
+    (own.grooms, own.hairs) = (r.grooms.clone(), r.hairs);
+    let c = into_c(m, unsafe { recipe_way_RFigureRecipe() }, &own);
+    let l = unsafe { groom_all_of(m, c, human.as_ref().map_or(null(), |h| h), Paint { of: std::ptr::from_ref(r).cast(), tone: Some(tone_of) }) };
+    let a = groom::all_of(r);
+    assert_eq!(a.len(), l.n, "{what}");
+    let size = unsafe { way_size(recipe_way_RGroomRecipe()) };
+    for (i, a) in a.iter().enumerate() { assert_eq!(format!("{a:?}"), told(m, unsafe { recipe_way_RGroomRecipe() }, unsafe { l.p.cast::<u8>().add(i * size).cast() }), "{what} {i}") }
+    a.len() * 80
 }
 
 #[repr(C, align(16))] struct CHead([u8; 4096]);
@@ -231,4 +247,25 @@ pub fn head(body: &Body, r: &mut super::rig::Rng) -> usize {
         for side in [1., -1.] { for low in [false, true] { n += same("rim", &a.rim(side, low), groom_head_rim(m, c, side, low).get()) } }
     }
     n
+}
+
+fn pick<'a>(r: &mut super::rig::Rng, l: &[&'a str]) -> &'a str { l[r.below(l.len())] }
+/// A call of groom() with some of its words, each some way.
+pub fn made_up(r: &mut super::rig::Rng, kind: &str, more: &str) -> String {
+    let mut s = format!("f.groom('{kind}'{more}");
+    let share = ["back", "wave", "curl", "clump", "frizz", "layers", "fringe", "wisps", "stand", "under", "tied", "gray", "wet", "vary"];
+    for w in share { if r.f() < 0.16 { s += &format!(", {w}={:.3}", r.f()) } }
+    for (w, lo, hi) in [("length", 0.01, 0.7), ("high", 0., 0.05), ("knot", -0.05, 0.05), ("part", -1., 1.), ("reach", 0.01, 0.1), ("shine", 0., 2.)] { if r.f() < 0.16 { s += &format!(", {w}={:.4}", lo + (hi - lo) * r.f()) } }
+    if r.f() < 0.25 { s += &format!(", cut={}", pick(r, &["'ear'", "'jaw'", "'chin'", "'neck'", "'shoulder'", "'chest'", ".04", ".15", "False"])) }
+    if r.f() < 0.2 { s += &format!(", where={}", pick(r, &["'top'", "'sides'", "['left', 'back']", "'nape'", "['front']", "'right'"])) }
+    if r.f() < 0.2 { s += &format!(", wind=({:.1}, {:.1}, {:.1})", 20. * r.f() - 10., 20. * r.f() - 10., 4. * r.f()) }
+    if r.f() < 0.12 { s += ", float=True" }
+    if r.f() < 0.1 { s += ", swing=False" }
+    if r.f() < 0.15 { s += &format!(", way=({:.1}, {:.1}, {:.1})", 2. * r.f() - 1., 2. * r.f() - 1., 2. * r.f() - 1.) }
+    if r.f() < 0.12 { s += ", lines=[[(0, -.1, 1.7), (.05, -.12, 1.6), (.08, -.1, 1.5)], [(.03, 0, 1.75), (.1, .1, 1.7)]]" }
+    if r.f() < 0.3 { s += &format!(", color={}, streaks=('#8ff0ff', {:.2}), tip='#ffffff'", pick(r, &["'#6b4a2c'", "'salt and pepper'", "'auburn'"]), r.f()) }
+    if r.f() < 0.2 { s += &format!(", root='#201510', glow=('#ff8800', {:.2})", 3. * r.f()) }
+    s += &format!(", seed={}", r.below(1000));
+    if !more.contains("thick") { s += &format!(", thick={:.2}", 0.05 + 0.3 * r.f()) }
+    s + ")"
 }

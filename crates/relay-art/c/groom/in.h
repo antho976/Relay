@@ -42,8 +42,8 @@ void groom_near_put(Mem *m, GroomNear *n, V3 p, uint32_t i);
 bool groom_near_any(const GroomNear *n, V3 p, float r);
 /// Whether one may be; `with` a number it goes by.
 typedef bool (*GroomMay)(const void *of, uint32_t i, uint32_t with);
-/// The nearest few (`most_`, up to 5) that may be, nearest first, looking further and further round; how many.
-size_t groom_near_few(const GroomNear *n, V3 p, size_t most_, GroomMay may, const void *of, uint32_t with, GroomFound out[5]);
+/// The nearest few (`most_`, as many as `out` has room for) that may be, nearest first, looking further and further round; how many.
+size_t groom_near_few(const GroomNear *n, V3 p, size_t most_, GroomMay may, const void *of, uint32_t with, GroomFound *out);
 
 // ---- head.c: a head's own frame, its hairline, and roots spread over skin
 /// A place of a face as it is on the usual head, there in its centimetres, and how far it is over the lips, the lids and the ears.

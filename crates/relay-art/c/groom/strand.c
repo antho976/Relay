@@ -259,6 +259,9 @@ static Lines lines_of(Mem *m, const Groom *g, const GroomPosed *p, unsigned thre
     return small;
 }
 
+V3s groom_lies(Mem *m, const Groom *g, const GroomPosed *p, unsigned threads);
+V3s groom_lies(Mem *m, const Groom *g, const GroomPosed *p, unsigned threads) { return lines_of(m, g, p, threads).lie; }
+
 /// What lies under a strand at a place, by its guides there: the way out, how far over it, and how far it is up to what presses on it.
 typedef struct { V3 up; float over, roof; } Lies;
 static Lies lies_at(const Led *l, Along x, V3 q) {
@@ -429,8 +432,9 @@ void groom_places(Mem *m, const Groom *g, V3s *at, V3s *up) {
 }
 void groom_painted(Groom *g, V3s tones) {
     g->tones = tones;
-    if (!tones.n) return;
-    float n = (float)tones.n;
+    // Of no strands at all it is black, as the Rust has it.
+    if (!tones.n && g->roots.n) return;
+    float n = (float)most_of(tones.n, 1);
     for (int k = 0; k < 3; k++) {
         float sum = -0.f;
         for (size_t i = 0; i < tones.n; i++) sum += AT(tones, i).c[k];

@@ -418,7 +418,7 @@ bool groom_near_any(const GroomNear *n, V3 p, float r) {
     }
     return false;
 }
-size_t groom_near_few(const GroomNear *n, V3 p, size_t most_, GroomMay may, const void *of, uint32_t with, GroomFound out[5]) {
+size_t groom_near_few(const GroomNear *n, V3 p, size_t most_, GroomMay may, const void *of, uint32_t with, GroomFound *out) {
     uint32_t k[3];
     size_t many = 0;
     cell_of(n, p, k);

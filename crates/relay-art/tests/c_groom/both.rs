@@ -140,3 +140,4 @@ pub fn bodies(text: &str) -> Vec<Body> {
         Body { what: f.name.clone(), recipe: recipe.clone(), f: Arc::new(f), bare }
     }).collect()
 }
+pub unsafe fn way_size(w: *const Way) -> usize { (*w).size }
