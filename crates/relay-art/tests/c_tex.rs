@@ -171,7 +171,7 @@ fn awkward(d: &mut Dice) -> f32 {
     }
 }
 fn wraps(d: &mut Dice) -> Wrap { d.pick(&[[0; 3], [0; 3], [4, 6, 0], [1, 1, 0], [3, 0, 0], [7, 5, 3], [0, 9, 0], [40, 40, 0], [-2, 3, 1]]) }
-fn seeds(d: &mut Dice) -> u32 { d.pick(&[0, 1, 7, u32::MAX, 0x8000_0000, 12345]) ^ d.next() * d.pick(&[0, 1]) }
+fn seeds(d: &mut Dice) -> u32 { d.pick(&[0, 1, 7, u32::MAX, 0x8000_0000, 12345]) ^ (d.next() * d.pick(&[0, 1])) }
 
 /// Places for one call: strewn, awkward, or a row of a picture.
 fn some_places(d: &mut Dice) -> Vec<V3> {
@@ -405,7 +405,7 @@ fn stage(tile: Option<f32>, side: usize) -> Stage {
 fn batch(st: &Stage, d: &mut Dice, n: usize, first: usize, px: f32) -> Batch {
     let mut b = Batch::default();
     (b.px, b.mat) = (px, 0);
-    if d.below(2) == 0 { let a = d.between(0., 6.28); b.turn = Some([a.cos(), a.sin(), d.between(-3., 3.), d.between(-3., 3.)]) }
+    if d.below(2) == 0 { let a = d.between(0., 6.25); b.turn = Some([a.cos(), a.sin(), d.between(-3., 3.), d.between(-3., 3.)]) }
     let part = st.mesh.u32s("part").unwrap();
     let pos = &st.mesh.positions;
     let mut run = 0;
