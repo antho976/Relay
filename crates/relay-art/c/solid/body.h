@@ -25,4 +25,5 @@ Body shop_hull(Shop *s, Body b);
 bool shop_empty(Shop *s, Body b);
 double shop_volume(Shop *s, Body b);
 void shop_box(Shop *s, Body b, D3 *lo, D3 *hi);
+void shop_drop(Shop *s, Body b);                                                  // done with: its memory goes, and it is not to be asked for again
 V3s shop_points(Shop *s, Mem *mem, Body b);
