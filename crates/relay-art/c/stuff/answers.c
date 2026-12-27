@@ -185,6 +185,16 @@ static void find_strewn(Mem *own, StuffFound *o) {
     }
 }
 
+/// Every scan that is asked for is unpacked before the first pixel, by all threads together: later one would and the others wait for it.
+static void ready_scan(const StuffFound *o, const ScanAsk *a) {
+    ScanLaid l;
+    if (a->number >= 0 && scan_lay(o->kit->scans, a->number, a->scale, 0.f, o->p->px, o->p->threads, &l)) scan_let_go(&l);
+}
+static void ready_scans(const StuffFound *o) {
+    for (size_t i = 0; i < o->p->named.n; i++) if (kind_of(o->p->named.p[i]) == STUFF_SCAN) ready_scan(o, o->p->named.p[i]->what);
+    for (size_t i = 0; i < o->p->coats.n; i++) { const Coat *c = o->p->coats.p[i]; if (c->color.is == PAINT_SCAN) ready_scan(o, c->color.scan); if (c->glow.is == PAINT_SCAN) ready_scan(o, c->glow.scan); }
+}
+
 static void *find_all(void *of, const Painting *p, Words *notes) {
     size_t cap = 0;
     StuffFound *o = mem_grow(p->m, NULL, &cap, 1, sizeof *o);
@@ -192,6 +202,7 @@ static void *find_all(void *of, const Painting *p, Words *notes) {
     o->p = p;
     Mem own;
     mem_open(&own);
+    ready_scans(o);
     if (!p->ask->tiled) find_wood(&own, o);
     find_strewn(&own, o);
     find_placed(o);
@@ -296,9 +307,9 @@ static void run_pelt(const StuffFound *o, const PeltAsk *a, Batch *b, Floats out
     for (size_t i = 0; i < out.n; i++) out.p[i] = had[i].v[which];
 }
 
-static void run_scan(const ScanAsk *a, const Batch *b, const Scene *s, Floats out) {
+static void run_scan(const StuffFound *o, const ScanAsk *a, const Batch *b, const Scene *s, Floats out) {
     ScanLaid l;
-    if (a->number < 0 || !scan_lay(a->kit->scans, a->number, a->scale, s->tiled ? s->tile : 0.f, b->px, 1, &l)) { FILL(out, a->is == SCAN_ROUGH ? 0.85f : 0.f); return; }
+    if (a->number < 0 || !scan_lay(a->kit->scans, a->number, a->scale, s->tiled ? s->tile : 0.f, b->px, o ? o->p->threads : 1, &l)) { FILL(out, a->is == SCAN_ROUGH ? 0.85f : 0.f); return; }
     scan_read(&l, a->is, b->p, b->n, out);
     scan_let_go(&l);
 }
@@ -315,7 +326,7 @@ static bool color_scan(void *of, const void *scan, const Batch *b, const Scene *
 static void run_any(void *of, const void *what, Batch *b, const Scene *s, Floats out) {
     const StuffFound *o = of;
     switch (((const What *)what)->is) {
-        case STUFF_SCAN: run_scan(what, b, s, out); return;
+        case STUFF_SCAN: run_scan(o, what, b, s, out); return;
         case STUFF_ORNAMENT: run_ornament(o, what, b, s, out); return;
         case STUFF_SEWN: run_sewn(o, what, b, out); return;
         case STUFF_FACE: { const FaceAsk *a = what; facial_run(a->of, a->is, b->p, out); return; }

@@ -101,7 +101,8 @@ fn things(text: &str, name: &str) -> Vec<Thing> {
 }
 
 /// One picture painted by both, with all that comes before it the Rust's own, and again with another colour, and with another height.
-fn painted(x: &Thing, threads: u32, time: &mut [f64; 2], ground: *const c_void) -> usize {
+fn painted(x: &Thing, threads: u32, time: &mut [f64; 2], ground: *const c_void) -> usize { painted_so(x, threads, time, ground, 3) }
+fn painted_so(x: &Thing, threads: u32, time: &mut [f64; 2], ground: *const c_void, rounds: usize) -> usize {
     let (mesh, side) = (&x.mesh, x.t.size as usize);
     let names = x.high.as_ref().map_or(&x.mats, |h| &h.1).clone();
     let on: Vec<bool> = match mesh.u32s("mat") { Some(s) => s.iter().map(|s| x.t.mats.iter().any(|m| m.0 == x.mats[*s as usize])).collect(), None => vec![true; mesh.faces()] };
@@ -120,7 +121,7 @@ fn painted(x: &Thing, threads: u32, time: &mut [f64; 2], ground: *const c_void) 
     let stuffs = unsafe { stuff_ways(&kit) };
     let (mut last, mut clast, mut n) = (None::<Arc<art::tex::again::Painted>>, std::ptr::null_mut::<c_void>(), 0);
     let mut t = x.t.clone();
-    for round in 0..3 {
+    for round in 0..rounds {
         if round == 1 { for m in t.mats.iter_mut().step_by(2) { for l in &mut m.1.layers { if let Some(art::tex::Paint::One(c)) = &mut l.color { c[0] = c[0] * 0.5 + 0.1 } } } }
         if round == 2 { for m in &mut t.mats { if let Some(l) = m.1.layers.first_mut() { l.height = Some(Field::Num(0.001)); l.level = 0.01 } } }
         // Those of the C are gone after each: what is kept for the next may not hold on to them.
@@ -205,26 +206,113 @@ fn body(text: &str, name: &str, coats: Vec<(String, art::tex::Mat)>, bodies: Opt
     println!("{name}: {} faces, {:?} of {:?}", f.mesh.faces(), t.mats.iter().map(|m| (&m.0, m.1.layers.len())).collect::<Vec<_>>(), f.mats);
     Thing { name: name.into(), mesh: f.mesh.clone(), mats: f.mats.clone(), high: None, own: 1, t, bodies }
 }
-#[test]
-fn beasts_are_painted_the_same() {
+fn beasts() -> Vec<Thing> {
     use art::rig::beast::build::BeastRecipe;
-    let all: Vec<Thing> = ["wolf", "horse", "dragon", "lion"].into_iter().map(|kind| {
+    ["wolf", "horse", "dragon", "lion"].into_iter().map(|kind| {
         let mut r = BeastRecipe::of(kind).unwrap();
         r.tris = 12_000;
         let coats = hide::body(&r, &hide::Looks::default()).unwrap();
         body(&format!("f = Figure('SK_B')\nf.beast('{kind}', tris=12000)\nf.done()"), kind, coats, Some(Bodies::new(hide::Beast::new(&r).unwrap())))
-    }).collect();
-    all_of(&all, "beasts", std::ptr::null());
+    }).collect()
 }
 #[test]
-fn people_are_painted_the_same() {
+fn beasts_are_painted_the_same() { all_of(&beasts(), "beasts", std::ptr::null()) }
+fn people() -> Vec<Thing> {
     use art::rig::human::build::HumanRecipe;
-    let mut m = CMem::new();
-    let ground = super::heads::ground(&mut m);
-    let all: Vec<Thing> = ["human", "orc", "goblin"].into_iter().map(|kind| {
+    ["human", "orc", "goblin"].into_iter().map(|kind| {
         let r = HumanRecipe::of(kind).unwrap();
         let k = skin::Looks { skin: [0.55, 0.32, 0.22], eyes: [0.1, 0.2, 0.3], hair: [0.08, 0.05, 0.03], lips: None, brows: None, fine_brows: false, under: [0.5, 0.45, 0.4], seed: 3, rough: 0.5, stubble: 0.6, freckles: 0.7, scalp: 0.5, blush: 0.5, top: true, quilted: kind == "orc" };
         body(&format!("f = Figure('SK_P')\nf.human(kind='{kind}', tris=16000)\nf.done()"), kind, skin::body(&r, &k).unwrap(), None)
-    }).collect();
-    all_of(&all, "people", ground);
+    }).collect()
+}
+#[test]
+fn people_are_painted_the_same() { let mut m = CMem::new(); all_of(&people(), "people", super::heads::ground(&mut m)) }
+
+/// Ornament of every place and make, on turned wood and on brick, sewn thread along a line.
+#[test]
+fn ornament_is_painted_the_same() {
+    let mut all = Vec::new();
+    for (i, more) in ["at=(0, 0, .175), across=.16, up=(0, 1, 0)", "at=(0, 0, .175), across=(.3, .1), up=(1, 0, 0), how='cut'", "along=[(-.28, .1, .176), (.1, -.1, .176), (.28, .1, .176)], wide=.03", "along=[(-.2, .1, .1), (.2, .1, .1)], wide=.03", "family='rose', how='etched'", "size=.04, how='inlaid', metal='silver'", "border=['line', 'rope'], centre='sun', line=.0002"].iter().enumerate() {
+        let what = if more.starts_with("along") { "border=['line', 'beads'], line=.002, " } else if more.contains("line=") || more.contains("family") { "" } else { "'filigree', line=.002, " };
+        let text = format!("a = Asset('O{i}')\na.add(solid.box((.6, .4, .35), bev=.01), 'Gilt')\na.add(solid.box((.2, .9, .1), at=(.7, 0, 0)), 'Wood')\na.add(solid.cyl(.12, .5, at=(-.6, 0, 0)), 'Brick')\na.texture({{'Gilt': tex.like('steel').add(tex.engrave({what}{more})), 'Wood': tex.like('wood'), 'Brick': tex.like('brick')}}, size=512).done()");
+        all.extend(things(&text, &format!("ornament {i}")));
+    }
+    // Round a ball, where some of what is before a medallion is too deep or looks away.
+    for across in [".34", "(.36, .2)", ".2"] { all.extend(things(&format!("a = Asset('B')\na.add(solid.ball(.2), 'Gilt')\na.texture({{'Gilt': tex.like('steel').add(tex.engrave('filigree', line=.002, at=(0, 0, .2), across={across}, up=(0, 1, 0)))}}, size=512).done()"), "a ball")) }
+    // And a plate a little deeper than it goes, and one not quite so deep.
+    all.extend(things("a = Asset('P')\na.add(solid.box((.06, .06, .4)), 'Gilt')\na.add(solid.box((.5, .1, .02), at=(0, .02, .08)), 'Gilt')\na.add(solid.box((.1, .5, .02), at=(0, .02, .05)), 'Gilt')\na.texture({'Gilt': tex.like('steel').add(tex.engrave('filigree', line=.002, at=(0, 0, .2), across=.2, up=(0, 1, 0)))}, size=512).done()", "plates"));
+    all_of(&all, "ornament", std::ptr::null());
+}
+/// Every ready stuff on a few shapes, light over dark, on models with bevels baked in and without.
+fn every_stuff() -> String {
+    let mut text = String::new();
+    for (i, some) in art::tex::mats::NAMES.chunks(6).enumerate() {
+        text += &format!("a = Asset('S{i}')\n");
+        let mut mats = String::new();
+        for (k, name) in some.iter().enumerate() {
+            let at = format!("({}, 0, 0)", k as f64 * 0.5);
+            text += &match k % 3 { 0 => format!("a.add(solid.box((.4, .3, .2), at={at}, bev=.01), 'M{k}')\n"), 1 => format!("a.add(solid.ball(.15, at={at}), 'M{k}')\n"), _ => format!("a.add(solid.cyl(.1, .5, at={at}), 'M{k}')\n") };
+            mats += &format!("'M{k}': tex.like('{name}'), ");
+        }
+        text += &format!("a.texture({{{mats}}}, size=256{}).done()\n", if i % 3 == 0 { ", light=True" } else { "" });
+    }
+    text
+}
+#[test]
+fn every_ready_stuff_is_painted_the_same() { all_of(&things(&every_stuff(), "stuffs"), "every ready stuff", std::ptr::null()) }
+
+#[repr(C)] struct CTile { name: *const c_char, size: u32, metres: f64, coats: L<CCoat>, green: u32, out: u32 }
+#[repr(C)] struct CWith { stuffs: *const CStuffs, kept: *mut c_void, stop: *const u8, threads: u32 }
+/// Only what of it is read here; the rest is room.
+#[repr(C)] struct CMaps { size: u32, material: *const c_char, green: u32, out: u32, files: L<CPic>, more: [u64; 64] }
+extern "C" { fn sheet_tile(m: *mut CMem, t: *const CTile, with: *const CWith, out: *mut CMaps) -> bool; }
+#[test]
+fn pictures_that_repeat_are_the_same() {
+    let e = Engine::default();
+    let mut tiles: Vec<art::tex::Tile> = ["textures.star", "wood.star"].iter().flat_map(|f| e.recipe(f, &std::fs::read_to_string(format!("recipes/{f}")).unwrap()).unwrap().tiles.clone()).collect();
+    for x in things(&every_stuff(), "stuffs") { for (k, m) in x.t.mats.iter().enumerate() { let mut t = tiles[0].clone(); t.name = m.0.clone(); t.layers = m.1.layers.clone(); t.metres = [0.4, 1., 2.5][k % 3]; tiles.push(t) } }
+    let mut n = 0;
+    for (i, t) in tiles.iter_mut().enumerate() {
+        t.size = [256, 128][i % 2];
+        let r = art::tex::tile(t);
+        let (mut m, mut k) = (CMem::new(), Kept::default());
+        let kit = CKit { scans: scans(), tiles: shelf(), ground: std::ptr::null(), bodies: std::ptr::null(), marked: None, pelt: None, strew: None };
+        let c = unsafe { let c = of(&mut m, recipe_way_RLayers(), &t.layers); CTile { name: k.text(&t.name), size: t.size, metres: t.metres, coats: stuff_coats(&mut *m, c, &kit), green: 0, out: if t.out == art::tex::Out::Dds { 4 } else { 0 } } };
+        let stuffs = unsafe { stuff_ways(&kit) };
+        let mut out: CMaps = unsafe { std::mem::zeroed() };
+        assert!(unsafe { sheet_tile(&mut *m, &c, &CWith { stuffs: &stuffs, kept: std::ptr::null_mut(), stop: std::ptr::null(), threads: 2 }, &mut out) });
+        let files = unsafe { std::slice::from_raw_parts(out.files.p, out.files.n) };
+        assert_eq!(files.len(), r.files.len());
+        for (a, b) in r.files.iter().zip(files) { assert!(a.0 as u32 == b.is && **a.1 == *unsafe { std::slice::from_raw_parts(b.png.p, b.png.n) }, "tile {i} {}: {:?}", t.name, a.0); n += b.png.n }
+    }
+    println!("{} tiles, {} KB the same", tiles.len(), n >> 10);
+}
+
+/// How long a painting takes, both on so many threads: the best of three.
+#[test] #[ignore]
+fn speed_of_whole_pictures() {
+    let mut m = CMem::new();
+    let ground = super::heads::ground(&mut m);
+    let file = |f: &str| things(&std::fs::read_to_string(format!("recipes/{f}")).unwrap(), f);
+    let ornament = |i: u32| things(&format!("a = Asset('O')\na.add(solid.box((.6, .4, .35), bev=.01), 'Gilt')\na.texture({{'Gilt': tex.like('steel').add(tex.engrave('filigree', seed={i}, line=.002))}}, size=512).done()"), "o");
+    // The Rust keeps ornament it drew once for the whole program: another seed each time.
+    let only = std::env::var("ONLY").unwrap_or_default();
+    for (what, sets) in [("recipes", vec![file("textures.star")]), ("ready stuffs", vec![things(&every_stuff(), "s")]), ("ornament", (0..6).map(ornament).collect()), ("beasts", vec![beasts()]), ("people", vec![people()])] {
+        if !what.contains(&only) { continue }
+        if !only.is_empty() { for x in &sets[0] { let mut t = [0.; 2]; painted_so(x, 6, &mut t, ground, 1); painted_so(x, 6, &mut t, ground, 1); println!("    {} {:?}: {t:.3?}", x.name, x.t.mats.iter().map(|m| &m.0).collect::<Vec<_>>()) } }
+        for threads in [1usize, 6] {
+            let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
+            let mut best = [f64::MAX; 2];
+            for k in 0..3 {
+                let set = &sets[if sets.len() > 1 { k + if threads > 1 { 3 } else { 0 } } else { 0 }];
+                let mut t = [0.; 2];
+                struct Lent<'a>(&'a [Thing], *const c_void);
+                unsafe impl Sync for Lent<'_> {}
+                let lent = Lent(set, ground);
+                pool.install(|| { let l = &lent; l.0.iter().for_each(|x| { painted_so(x, threads as u32, &mut t, l.1, 1); }) });
+                for i in 0..2 { best[i] = best[i].min(t[i]) }
+            }
+            println!("{what}, {threads} threads: Rust {:.3} s, C {:.3} s, {:.0} %", best[0], best[1], best[1] / best[0] * 100.);
+        }
+    }
 }
