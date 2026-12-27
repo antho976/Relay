@@ -372,3 +372,102 @@ pub fn wholes(what: &str, f: &Figure, r: &mut Rng, times: usize, said: &mut Said
     }
     n
 }
+
+// ---- hands that take things
+#[repr(C)] #[derive(Clone, Copy)] pub struct CPropBy { by: *const CHold, from: f32, to: f32 }
+#[repr(C)] #[derive(Clone, Copy)] pub struct Moved1 { of: usize, at: CTrs }
+extern "C" {
+    fn grab_take(m: M, f: *const CFigure, c: *mut CClip, g: *const c_void, near: NearAsk, threads: u32, why: *mut Text) -> bool;
+    fn grab_needs(all: *const *const c_void, n: usize) -> f64;
+    fn grab_moved(m: M, c: *const CClip, time: f32) -> List<Moved1>;
+    fn recipe_way_RGrab() -> *const c_void;
+}
+pub fn same_props(what: &str, a: &Clip, k: &CClip) {
+    let props = List::<CProp> { p: k.props.p.cast(), n: k.props.n, cap: k.props.cap };
+    for (a, k) in a.props.iter().zip(props.get()) {
+        assert_eq!(a.led.iter().map(|l| (l.0, fs(&l.1))).collect::<Vec<_>>(), k.led.get().iter().map(|l| (l.limb, fs(l.by.get()))).collect::<Vec<_>>(), "{what}: led");
+        let by = List::<CPropBy> { p: k.by.p.cast(), n: k.by.n, cap: k.by.cap };
+        assert_eq!(a.by.iter().map(|x| x.1.map(b)).collect::<Vec<_>>(), by.get().iter().map(|x| [b(x.from), b(x.to)]).collect::<Vec<_>>(), "{what}: held when");
+        for (a, k) in a.by.iter().zip(by.get()) { let k = unsafe { &*k.by }; same_hand(what, &a.0.hand, unsafe { &*k.hand }); let o = a.0.on.as_ref().unwrap(); same_grip(what, &o.grip, &k.grip); assert_eq!((a.0.digits.map(|d| d.map(b)), o.joint, o.follows, o.name.as_str()), (k.digits.0.map(|d| d.map(b)), k.joint, k.follows, text(k.name).as_str()), "{what}: hold") }
+    }
+}
+/// A table before the body with things on it, one in the air, some on the floor.
+pub fn laid(f: &Figure, r: &mut Rng) -> rig::stage::Stage {
+    let g = rig::globals(&f.joints, &f.rest());
+    let k = rig::motion::scale_of(&g);
+    let mut s = rig::stage::Stage::default();
+    if r.below(8) == 0 { s.floor = None }
+    let high = [0.3, 0.75, 1.][r.below(3)] * k;
+    let boxed = |at: V3, h: V3| Mesh::from_faces((0..8u32).map(|q| std::array::from_fn(|a| at[a] + if q >> a & 1 == 1 { h[a] } else { -h[a] })).collect(), &[&[0, 2, 3, 1], &[4, 5, 7, 6], &[0, 1, 5, 4], &[2, 6, 7, 3], &[0, 4, 6, 2], &[1, 3, 7, 5]]);
+    let away = 0.3 + 0.3 * r.f();
+    if r.below(5) > 0 { s.put("table".into(), boxed([0., -(away + 0.25) * k, high - 0.03 * k], [0.6 * k, 0.25 * k, 0.03 * k])) }
+    for i in 0..1 + r.below(3) {
+        let mut m = thing(r, k);
+        let Some((lo, hi)) = m.bounds() else { continue };
+        let on = [high, high, high, 0., 1.2 * k][r.below(5)];
+        let at = [(r.f() - 0.5) * 0.8 * k, -(away + 0.05 + 0.25 * r.f()) * k, on];
+        m.positions = Arc::new(m.positions.iter().map(|p| add(at, [p[0] - (lo[0] + hi[0]) / 2., p[1] - (lo[1] + hi[1]) / 2., p[2] - lo[2]])).collect());
+        s.put(["cup", "old lamp", "rod"][i].into(), m);
+    }
+    s
+}
+pub fn a_grab(f: &Figure, r: &mut Rng, long: f64, what: &[String]) -> rig::grab::Grab {
+    let k = rig::motion::scale_of(&rig::globals(&f.joints, &f.rest())) as f64;
+    let start = [0., 0.3, 0.6][r.below(3)] * long * r.f() as f64;
+    let pose = r.below(5) == 0;
+    let carry = r.below(3) == 0;
+    let to: Vec<rig::grab::Put> = if r.below(3) > 0 { Vec::new() } else { (0..1 + r.below(3)).map(|_| (start + r.f() as f64 * (long - start) * 1.1, [(r.f() as f64 - 0.5) * k, -(0.2 + 0.4 * r.f() as f64) * k, (0.6 + 0.6 * r.f() as f64) * k], (r.below(2) == 0).then(|| r.v().map(|x| x as f64 * 90.)))).collect() };
+    rig::grab::Grab {
+        hand: if r.below(40) == 0 { "paw".into() } else { ["hand_r", "hand_l"][r.below(2)].into() }, what: if r.below(30) == 0 { "cop".into() } else { what[r.below(what.len())].clone() },
+        pose: pose.then(|| ["fist", "relaxed", "flat", "point", "fits"][if r.below(6) == 0 { 4 } else { r.below(4) }].into()),
+        at: some(r, 5, 1.).map(|_| r.v().map(|x| x as f64 * 0.1 * k)), axis: some(r, 6, 1.).map(|_| r.v().map(|x| x as f64)), kind: (r.below(5) == 0).then(|| KINDS[r.below(7)].1), roll: [0., 0., 90.][r.below(3)], flip: r.below(4) == 0,
+        start: if r.below(30) == 0 { long + 1. } else { start }, end: (r.below(2) == 0).then(|| if r.below(20) == 0 { start - 0.1 } else { start + 0.05 + r.f() as f64 * long }), reach: some(r, 4, 0.).map(|_| 0.02 + r.f() as f64), leave: some(r, 4, 0.).map(|_| 0.02 + r.f() as f64),
+        carry, to, much: [1., 1., 0.5][r.below(3)],
+    }
+}
+pub fn grabs(what: &str, f: &Figure, r: &mut Rng, times: usize, said: &mut Said) -> usize {
+    use rig::grab;
+    if f.joint("hand_l").is_none() && f.joint("hand_r").is_none() { return 0 }
+    let mut n = 0;
+    for i in 0..times {
+        let bare;
+        let f = if r.below(3) == 0 { bare = laden(f, r); &bare } else { f };
+        let (mut keep, mut mem) = (Keep::default(), Mem::new());
+        let m = &mut *mem as M;
+        let cf = body(&mut keep, f);
+        let mut c = any_clip(f, r);
+        if r.below(2) == 0 { c.frames.iter_mut().for_each(|p| *p = f.rest()) }
+        if r.below(4) == 0 { c.free = vec![(r.below(2), (0..c.frames.len()).map(|_| r.f()).collect())] }
+        c.stage = laid(f, r);
+        let mut names: Vec<String> = c.stage.things.iter().filter(|t| t.name != "table").map(|t| t.name.clone()).collect();
+        names.extend(f.joints.iter().map(|j| j.name.clone()).filter(|n| ["grip_r_", "sling_", "sword_"].iter().any(|k| n.starts_with(k))));
+        if names.is_empty() { names.push("table".into()) }
+        let long = c.length() as f64;
+        let mut k = said_full(m, &mut keep, &c);
+        let mut helped = Helped { f, keep: Keep::default() };
+        let near = helped.help(1).near;
+        let mut all = Vec::new();
+        for step in 0..1 + r.below(4) {
+            // Two hands on one thing, often.
+            if step == 1 && r.below(2) == 0 { names.truncate(1) }
+            let g = a_grab(f, r, long, &names);
+            let way = read(m, &mut keep, unsafe { recipe_way_RGrab() }, &g);
+            let label = format!("{what}: {i}, {step}: {g:?}");
+            let a = grab::grab(f, &mut c, &g);
+            let mut why = null();
+            let ok = unsafe { grab_take(m, &cf, &mut k, way, near, 1, &mut why) };
+            let key = match &a { Ok(()) => { assert!(ok, "{label}: {}", text(why)); n += 1; if g.pose.is_some() { "pose".into() } else { c.notes.last().map_or("fine".to_string(), |n| n.split_whitespace().skip(1).take(2).collect::<Vec<_>>().join(" ")) } }
+                Err(e) => { assert!(!ok, "{label}: it went, {e}"); assert_eq!(e, &text(why), "{label}"); e.split_whitespace().take(3).collect::<Vec<_>>().join(" ") } };
+            *said.entry(key).or_default() += 1;
+            same_whole(&label, &c, &k);
+            same_props(&label, &c, &k);
+            if c.props.iter().any(|p| p.by.len() > 1) { *said.entry("two on one".into()).or_default() += 1 }
+            for _ in 0..3 { let t = r.f() * long as f32 * 1.1; assert_eq!(grab::moved(&c, t).iter().map(|x| (x.0, bits(&trs(&x.1)))).collect::<Vec<_>>(), unsafe { grab_moved(m, &k, t) }.get().iter().map(|x| (x.of, bits(&x.at))).collect::<Vec<_>>(), "{label}: moved") }
+            all.push((g, way));
+        }
+        let acts: Vec<_> = all.iter().map(|x| (relay_art::recipe::Act::Grab(Box::new(x.0.clone())), Default::default())).collect();
+        let ways: Vec<_> = all.iter().map(|x| x.1).collect();
+        assert_eq!(grab::needs(&acts).to_bits(), unsafe { grab_needs(ways.as_ptr(), ways.len()) }.to_bits());
+    }
+    n
+}

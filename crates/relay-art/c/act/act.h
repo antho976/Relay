@@ -72,3 +72,10 @@ bool whole_help(Mem *m, const Figure *f, Clip *c, Wants arms, KeptOnes held, Hel
 void whole_lead(const Figure *f, Pose rest, Pose p, Ats line, V3 to, const V3 *pole, float by, float soft, float far);
 /// The least the middle of the weight was inside the feet's outline, in centimetres, and when, over the frames `when` says.
 bool whole_balance(Mem *m, const Figure *f, const Clip *c, Flags when, float *cm, float *t);
+
+// ---- grab.c: a hand that takes something in a clip (`c.grip()`), and hand poses at a time (`c.hand()`)
+bool grab_take(Mem *m, const Figure *f, Clip *c, const RGrab *g, NearAsk near, unsigned threads, const char **why);
+double grab_needs(const RGrab *const *all, size_t n);                       // how long a clip is that only takes things
+typedef struct { size_t of; Trs at; } GrabMoved;
+LIST(GrabMoved, GrabMoveds);
+GrabMoveds grab_moved(Mem *m, const Clip *c, float time);                   // where each thing of the scene is at a time, for those that are carried

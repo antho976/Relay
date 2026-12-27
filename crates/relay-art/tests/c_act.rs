@@ -20,3 +20,5 @@ fn grips() { let (mut r, mut said) = (Rng(21), Default::default()); for (what, f
 fn holds() { let (mut r, mut said) = (Rng(22), Default::default()); for (what, f) in bodies() { println!("{what}: {}", both::holds(what, f, &mut r, times(20), &mut said)) } println!("{said:?}") }
 #[test]
 fn wholes() { let (mut r, mut said) = (Rng(23), Default::default()); for (what, f) in bodies() { println!("{what}: {}", both::wholes(what, f, &mut r, times(20), &mut said)) } println!("{said:?}") }
+#[test]
+fn grabs() { let (mut r, mut said) = (Rng(24), Default::default()); for (what, f) in bodies() { println!("{what}: {}", both::grabs(what, f, &mut r, times(20), &mut said)) } println!("{said:?}") }
