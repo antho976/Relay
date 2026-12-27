@@ -13,6 +13,10 @@ mod both;
 mod fitted;
 #[path = "c_dress/pressed.rs"]
 mod pressed;
+#[path = "c_dress/cut.rs"]
+mod cut;
+#[path = "c_dress/moves.rs"]
+mod moves;
 
 use relay_art::engine::Engine;
 use relay_art::rig::Figure;
@@ -63,7 +67,7 @@ fn outfits(step: &str, bodies: std::ops::Range<usize>) {
                 let recipe = e.recipe("t.star", &text).unwrap_or_else(|x| panic!("{what}: {x}"));
                 let s = &recipe.figures[0].parts[0].part.shape;
                 let (mesh, sewn) = (relay_art::shapes::shape_mesh(s, &files).unwrap(), relay_art::cloth::sewn(s, &files));
-                n += fitted::moves(&what, &mesh, &mut r);
+                n += fitted::moves(&what, &mesh, &mut r) + moves::gaps(&what, &sewn);
                 let under = relay_art::rig::make::bare_skin(&f, &on, &skin, (0, 0..0), &|_| true);
                 let quick = (o + b) % 2 == 1;
                 if step == "pressed" {
@@ -107,3 +111,68 @@ fn worn_by_others() { outfits("worn", 1..4) }
 /// Each pressed to lie within those over it, a belt and plates.
 #[test]
 fn pressed_in() { outfits("pressed", 0..4) }
+
+/// Clothes cut from the skin: those of the repository's recipes and tests, and others.
+#[test]
+fn cut_from_the_skin() {
+    const SUIT: &str = "['spine', 'pelvis', 'clavicle', 'upperarm', 'lowerarm', 'thigh', 'calf']";
+    let all = [
+        format!("f.wear('Suit', {SUIT}, out=.005)"), format!("f.wear('Suit', {SUIT}, out=.005, folds=1)"), format!("f.wear('Suit', {SUIT}, out=.005, folds=1, fine=0)"),
+        format!("f.wear('Suit', {SUIT}, out=.005, folds=.4, pulls=f.line(['spine_04:.5@60', 'spine_04:.3@20', 'spine_03:.8@5']))"),
+        "f.wear('Top', ['spine'], out=.005, folds=.4, pulls=f.line(['calf_l:.2@0', 'calf_l:.6@0']))".into(), "f.wear('Glove', ['hand', 'lowerarm:.3'], out=.002)".into(),
+        "f.wear('Pad', ['spine', 'clavicle', 'upperarm:.6'], out=.03)".into(), "f.wear('Sleeve', ['upperarm:.8', 'lowerarm'], out=.004, folds=2, seams=f.line(['upperarm_l:.2@0', 'upperarm_l:.9@10', 'lowerarm_l:.8@20'], both=True))".into(),
+        "f.wear('Hood', ['head', 'neck'], out=.006, folds=.7)".into(), "f.wear('Sock', ['foot', 'ball', 'calf:.99'], out=.002, folds=1)".into(),
+    ];
+    let (e, mut r, mut n, mut many, mut times) = (Engine::default(), Rng(6), 0, 0, [0.; 2]);
+    for (b, of) in BODIES.iter().enumerate() {
+        if only("BODY").is_some_and(|x| x != b.to_string()) { continue }
+        let f = body(&e, of);
+        n += cut::names(&f, &mut r, 3000);
+        for (i, g) in all.iter().enumerate() {
+            if b > 0 && i % 3 != b - 1 { continue }
+            let what = format!("{g} on {b}");
+            let recipe = e.recipe("t.star", &format!("f = Figure('SK_One')\n{of}\n{g}\nf.done()")).unwrap_or_else(|x| panic!("{what}: {x}"));
+            let k = cut::garment(&what, &recipe.figures[0].clothes[0], &f, &mut r, &mut times);
+            println!("{what}: {k} the same, Rust {:.1} s, C {:.1} s so far", times[0], times[1]);
+            (n, many) = (n + k, many + 1);
+        }
+    }
+    println!("{many} garments, {n} the same");
+    assert!(n > 100_000);
+}
+/// The suit of recipes/saint.star on her own body.
+#[test]
+fn a_saints_suit() {
+    let e = Engine::default();
+    let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/recipes/saint.star")).unwrap();
+    let recipe = e.recipe("saint.star", &text).unwrap();
+    let f = body(&e, "f.human(height=1.78, masc=0, muscle=.4, weight=.25, shoulders=.84, hips=.86, head=.8, neck=.3, arms=1.05, legs=1.09, tris=20000)");
+    let (mut n, mut times) = (0, [0.; 2]);
+    for w in &recipe.figures[0].clothes { n += cut::garment(&w.mat, w, &f, &mut Rng(7), &mut times) }
+    println!("{} garments, {n} the same, Rust {:.1} s, C {:.1} s", recipe.figures[0].clothes.len(), times[0], times[1]);
+    assert!(n > 100_000);
+}
+/// Dressed figures whole, as they move.
+#[test]
+fn as_they_move() {
+    const CLIPS: &str = "f.done()\nf.clip('Idle', loop=True).idle(1)\nf.clip('Walk', loop=True).walk(1.4)\nf.clip('Cut').strike('slash')\nf.clip('Jump').jump(high=.5)";
+    let all = [
+        "f.human(masc=.9, weight=1.3, tris=8000)\nf.add(cloth.wear('shirt', on=f, step=.025), 'Cotton')\nf.add(cloth.wear('trousers', on=f, step=.025), 'Wool')\nf.shoes('boot', 'Leather')",
+        "f.human(masc=0, height=1.65, tris=8000)\nf.add(cloth.wear('dress', on=f, step=.026), 'Cotton')\nf.shoes('pump', 'Leather')\nf.gloves('fitted', 'Glove')",
+        "f.human(masc=.6, tris=8000)\nf.armor(['pauldron', 'poleyn', 'gauntlet', 'breastplate'], 'Steel')\nf.shoes('derby', 'Leather')",
+        "f.human(masc=.3, tris=6000)\nf.add(cloth.skirt(on=f), 'Cotton')",
+    ];
+    let (e, mut r, mut n) = (Engine::default(), Rng(8), 0);
+    for (i, of) in all.iter().enumerate() {
+        if only("BODY").is_some_and(|x| x != i.to_string()) { continue }
+        let recipe = e.recipe("t.star", &format!("f = Figure('SK_One')\n{of}\n{CLIPS}")).unwrap_or_else(|x| panic!("{of}: {x}"));
+        let mut recipe = (*recipe).clone();
+        recipe.figures[0].texture = None;
+        let f = e.figures(None, &recipe, &[]).unwrap_or_else(|x| panic!("{of}: {x}")).remove(0).figure;
+        let k = moves::dressed(of, &f, &mut r);
+        println!("{i}: {k} the same");
+        n += k;
+    }
+    println!("{n} the same");
+    assert!(n > 10_000);
+}
