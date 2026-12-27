@@ -132,7 +132,18 @@ fn same(what: &dyn Fn() -> String, rust: &[f32], c: &[f32]) {
     NUMBERS.fetch_add(rust.len(), Ordering::Relaxed);
     NONE.fetch_add(rust.iter().filter(|x| x.is_nan()).count(), Ordering::Relaxed);
 }
-fn told(test: &str) { println!("{test}: {} numbers the same so far, {} of them no number", NUMBERS.load(Ordering::Relaxed), NONE.load(Ordering::Relaxed)) }
+static REFUSED: AtomicUsize = AtomicUsize::new(0);
+/// A build that checks whole numbers stops where the Rust lets them go round (40 octaves, say): there is nothing to compare then, and it is
+/// counted. Any other panic goes on.
+fn unless_refused<T>(f: impl FnOnce() -> T) -> Option<T> {
+    if HUGE { return Some(f()) }
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
+        Ok(t) => Some(t),
+        Err(e) if e.downcast_ref::<&str>().is_some_and(|w| w.starts_with("attempt to ") && w.ends_with("with overflow")) || e.downcast_ref::<String>().is_some_and(|w| w.starts_with("attempt to ") && w.ends_with("with overflow")) => { REFUSED.fetch_add(1, Ordering::Relaxed); None }
+        Err(e) => std::panic::resume_unwind(e),
+    }
+}
+fn told(test: &str) { println!("{test}: {} numbers the same so far, {} of them no number; {} times the Rust itself stopped", NUMBERS.load(Ordering::Relaxed), NONE.load(Ordering::Relaxed), REFUSED.load(Ordering::Relaxed)) }
 
 struct Dice(u64);
 impl Dice {
@@ -175,7 +186,7 @@ fn ways(d: &mut Dice, n: usize) -> Vec<V3> { (0..n).map(|_| if d.below(5) == 0 {
 
 #[test]
 fn every_noise_is_the_same() {
-    (0..4000u64).into_par_iter().for_each(|round| {
+    (0..4000u64).into_par_iter().for_each(|round| { unless_refused(|| {
         let d = &mut Dice(round * 977 + 3);
         let (p, w, seed) = (some_places(d), wraps(d), seeds(d));
         let (n, wc) = (p.len(), WrapC(w));
@@ -259,7 +270,7 @@ fn every_noise_is_the_same() {
                 check("knots", &one(&|i| rust[i].1), &one(&|i| is[i].b));
             }
         }
-    });
+    }); });
     told("noise");
 }
 
@@ -408,7 +419,8 @@ fn batch(st: &Stage, d: &mut Dice, n: usize, first: usize, px: f32) -> Batch {
         let w = [1. - x - y, x, y];
         let c = v.map(|k| pos[k as usize]);
         let mut p = add(add(mul(c[0], w[0]), mul(c[1], w[1])), mul(c[2], w[2]));
-        if st.s.tile.is_some() { p = [(first + i) as f32 * px, (first / 1024) as f32 * px, 0.] }
+        // Far past the tile too, where whole numbers go round; a build that checks them stays on it.
+        if let Some(tile) = st.s.tile { p = if HUGE { [(first + i) as f32 * px, (first / 1024) as f32 * px, 0.] } else { [((first + i) % 1024) as f32 / 1024. * tile, (first / 1024) as f32 / 1024. * tile, 0.] } }
         b.p.push(p);
         b.n.push(if st.s.tile.is_some() { [0., 0., 1.] } else { unit(cross(sub(c[1], c[0]), sub(c[2], c[0]))) });
         b.flat.push([p[0] + 0.1, p[1] - p[2]]);
@@ -501,7 +513,7 @@ fn every_pattern_is_the_same() {
                 let (first, px) = (d.below(1 << 19), d.pick(&[1e-5, 0.0004, 0.001, 0.02]));
                 let b = batch(&st, d, n, first, px);
                 let (mut rust, mut is) = (vec![0f32; n], vec![7f32; n]);
-                f.run(&b, &st.s, &mut rust);
+                if unless_refused(|| f.run(&b, &st.s, &mut rust)).is_none() { continue }
                 c.of(&b);
                 let h = Host { s: &st.s, b: &b };
                 sc.s.above = above(&h);
@@ -568,7 +580,8 @@ fn every_field_is_the_same() {
                 for _ in 0..4 {
                     let f = any_field(d, tile.is_some(), 4);
                     let (mut rust, mut is) = (vec![0f32; n], vec![7f32; n]);
-                    f.run(&b, &st.s, &mut rust);
+                    // What it had begun is left half worked out in its batch: the rest of this one is not to be trusted.
+                    if unless_refused(|| f.run(&b, &st.s, &mut rust)).is_none() { break }
                     let mut k = Kept::default();
                     run_c(&field_c(&f, &mut k), &mut c, &sc.s, &mut is);
                     same(&|| format!("{lot}.{round}, tile {tile:?}, px {px}: {f:?}"), &rust, &is);

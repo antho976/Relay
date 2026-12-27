@@ -49,5 +49,6 @@ and the recipe language runs every recipe of the repository as the Rust's does. 
 | Part | Rust lines | C | Compared | Checks | Speed |
 |---|---|---|---|---|---|
 | cloth: the fall, layers, contact | 1,240 | cloth/ | 213 real falls, bit for bit | clean | 79 to 86 % of the Rust's time |
+| tex-base: noise, fields, block compression, tone | 2,625 | tex/ | 144 million numbers, 85 files, 212,000 blocks, bit for bit | clean | noise 16 to 95 %, blocks 20 to 30 % |
 
 ## Later (ideas, not now)
