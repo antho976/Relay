@@ -1,0 +1,411 @@
+//! `c/motion` beside `src/rig`: the same figures, words and numbers given to both, and each bit of what they say.
+#![allow(clippy::type_complexity)]
+
+use super::mesh::c::{Bvh as CBvh, List, Mem, V3f};
+use super::mesh::{b, b3};
+pub use super::rig::*;
+use relay_art::recipe::Ease;
+use relay_art::rig::{self, act, hand, manner, math, palm, slip, taken, math::Trs, Clip, Figure};
+use relay_mesh::math::{add, len, mul, sub, unit, V3};
+use std::ffi::{c_char, c_void};
+use std::ptr::{null, null_mut};
+
+pub type M = *mut Mem;
+pub type P = List<CTrs>;
+#[repr(C)] #[derive(Clone, Copy)] pub struct RText { pub p: *const c_char, pub n: usize }
+#[repr(C)] #[derive(Clone, Copy)] pub struct Opt<T> { pub is: bool, pub v: T }
+#[repr(C)] #[derive(Clone, Copy)] pub struct D3o(pub [f64; 3]);
+#[repr(C)] #[derive(Clone, Copy)] pub struct Key { pub t: f64, pub ease: u32, pub c: [f32; 7] }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CManner {
+    long: f64, stand: Opt<f64>, a: [f64; 8], narrow: Opt<f64>, b: [f64; 3], lands: Opt<f64>, c: [f64; 14], has_arms: bool, arms: [[f32; 4]; 2], palms: bool, load: f64, before: bool,
+}
+#[repr(C)] pub struct Cycle { pub style: [u8; 17], pub kind: [u8; 17], pub n: [f32; 7], pub at: List<[f32; 38]> }
+#[repr(C)] #[derive(Clone, Copy)] pub struct Sway { c: *const Cycle, n: [f64; 3], zero: [f32; 38] }
+#[repr(C)] #[derive(Clone, Copy)] pub struct Row([f32; 38]);
+#[repr(C)] #[derive(Clone, Copy)] pub struct Digits(pub [[f32; 5]; 5]);
+#[repr(C)] #[derive(Clone, Copy)] pub struct Finger { is: bool, joints: List<usize>, at: List<V3>, flex: V3, skin: [List<u32>; 3], pad: List<u32>, thick: f32, rest: [f32; 5] }
+#[repr(C)] #[derive(Clone, Copy)] pub struct SlotBy { slot: u8, by: f32 }
+#[repr(C)] #[derive(Clone, Copy)] pub struct HandPoint { p: V3, out: V3, by: [SlotBy; 4] }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CHand { pub side: usize, pub joint: usize, pub rest: CTrs, ahead: V3, palm: V3, thumb: V3, long: f32, wide: f32, k: f32, digits: [Finger; 5], skin: List<HandPoint>, tris: List<[u32; 3]>, inside: List<u32>, together: bool }
+#[repr(C)] #[derive(Clone, Copy)] pub struct Moves(pub [CTrs; 16]);
+#[repr(C)] #[derive(Clone, Copy)] pub struct Side { tree: CBvh, rim: List<u8> }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CHeld { pub palm: Opt<[f64; 3]>, pub fingers: Opt<[f64; 3]> }
+#[repr(C)] #[derive(Clone, Copy)] pub struct Lap { up: usize, low: usize, over: List<V3>, pts: List<V3>, give: [f32; 2], has_from: bool, from: V3 }
+#[repr(C)] #[derive(Clone, Copy)] pub struct Under { lap: *const Lap, tree: CBvh, about: V3, gap: f32, tucked: List<Tucked> }
+#[repr(C)] #[derive(Clone, Copy)] pub struct Tucked { i: usize, low: V3, down: V3, far: f32 }
+
+extern "C" {
+    pub fn recipe_read(m: M, way: *const c_void, from: RText, out: *mut c_void) -> bool;
+    fn recipe_way_RWalk() -> *const c_void;
+    fn limb_bend(f: *const CFigure, p: P, limb: *const usize, to: V3f, pole: *const V3, by: f32, soft: f32);
+    fn limb_curl(f: *const CFigure, p: P, chain: List<usize>, to: V3f, by: f32);
+    fn limb_turned(f: *const CFigure, p: P, j: usize, to: CQuat, by: f32);
+    fn limb_give(rest: P, p: P, j: usize, q: CQuat);
+    fn limb_at(f: *const CFigure, p: P, j: usize) -> CTrs;
+    fn limb_knee_back(limb: *const usize, rest: P) -> bool;
+    fn limb_hinged(f: *const CFigure, rest: P, o: P, arm: *const usize, thumb: V3f, pole: V3f);
+    fn limb_along(k: List<Key>, wide: usize, t: f64, round: f64, out: *mut f32);
+    fn manner_of(w: RText) -> CManner;
+    fn manner_by(w: *const c_void, long: f64) -> CManner;
+    fn taken_all(out: *mut *const Cycle) -> usize;
+    fn taken_smooth(m: M, at: List<[f32; 38]>) -> List<[f32; 38]>;
+    fn taken_between(at: List<[f32; 38]>, u: f64) -> Row;
+    fn taken_at_pace(m: M, style: Text, kind: Text, pace: f64, out: *mut Cycle) -> bool;
+    fn taken_sway(style: Text, from: f32, long: f64, slow: f64) -> Sway;
+    fn taken_sway_at(s: *const Sway, t: f64) -> Row;
+    fn hand_of(m: M, f: *const CFigure, name: Text, but: List<u32>, out: *mut CHand, why: *mut Text) -> bool;
+    fn hand_side(name: Text) -> i32;
+    fn hand_has_fingers(h: *const CHand) -> bool;
+    fn hand_straight(h: *const CHand) -> bool;
+    fn hand_moves(h: *const CHand, d: *const Digits) -> Moves;
+    fn hand_point(h: *const CHand, i: usize, m: *const Moves) -> V3f;
+    fn hand_tip(h: *const CHand, k: usize, m: *const Moves, at: *mut V3, feels: *mut V3) -> bool;
+    fn hand_onto(h: *const CHand, f: *const CFigure, rest: P, p: P, d: *const Digits, by: *const f32);
+    fn hand_ready(name: Text, out: *mut Digits) -> bool;
+    fn hand_resting(m: M, f: *const CFigure) -> Digits;
+    fn hand_mix(a: *const Digits, b: *const Digits, x: f32) -> Digits;
+    fn hand_held_in(d: *mut Digits);
+    fn side_hand(m: M, h: *const CHand, by: *const Moves, slots: u32, to: *const CTrs) -> Side;
+    fn side_new(m: M, t: List<[V3; 3]>) -> Side;
+    fn side_over(s: *const Side, p: V3f, d: V3f, above: f32, most: f32, out: *mut f32) -> bool;
+    fn side_far(s: *const Side, p: V3f, most: f32, out: *mut f32) -> bool;
+    fn palm_way(word: Text, fingers: bool, left: bool, out: *mut [f64; 3]) -> bool;
+    fn palm_eased(h: *const CHeld, arm: V3f) -> CHeld;
+    fn palm_held(m: M, f: *const CFigure, rest: P, now: *const CTrs, j: usize, h: *const CHeld, out: *mut CQuat, why: *mut Text) -> bool;
+    fn slip_new(m: M, lap: *const Lap, about: V3f, out: *mut Under) -> bool;
+    fn slip_beneath(m: M, over: List<V3>, from: V3f, places: List<V3>) -> List<V3>;
+    fn slip_lacks(u: *const Under, now: *const CTrs, above: *const CTrs, low: *const CTrs, up: *const CTrs) -> f32;
+    fn slip_settle(l: List<Under>, g: P, rest: P);
+}
+pub fn d(x: f64) -> u64 { x.to_bits() }
+pub fn os(x: Option<f64>) -> Opt<f64> { Opt { is: x.is_some(), v: x.unwrap_or(0.) } }
+/// What the Rust writes with `{:?}` read as the C's own struct; `room`: more bytes than it has.
+pub fn read<T: std::fmt::Debug>(m: M, keep: &mut Keep, way: *const c_void, x: &T) -> *const c_void {
+    let s = format!("{x:?}");
+    let (n, t) = (s.len(), keep.text(&s));
+    let p = keep.one([0u128; 512]).cast_mut().cast::<c_void>();
+    assert!(unsafe { recipe_read(m, way, RText { p: t, n }, p) }, "the C reads no {s}");
+    p
+}
+pub fn walk(m: M, keep: &mut Keep, w: &relay_art::recipe::Walk) -> *const c_void { read(m, keep, unsafe { recipe_way_RWalk() }, w) }
+
+/// A pose turned about here and there.
+pub fn stirred(f: &Figure, r: &mut Rng, much: f32) -> Vec<Trs> {
+    f.rest().iter().map(|t| { let q = r.trs(); Trs { r: math::norm(math::qmul(math::slerp(math::STILL, q.r, much * r.f()), t.r)), ..*t } }).collect()
+}
+pub fn arms(f: &Figure) -> Vec<[usize; 3]> {
+    (0..f.joints.len()).filter_map(|j| { let mid = f.joints[j].parent?; Some([f.joints[mid].parent?, mid, j]) }).collect()
+}
+
+pub fn limbs(what: &str, f: &Figure, r: &mut Rng) -> usize {
+    let mut n = 0;
+    let mut keep = Keep::default();
+    let cf = keep.figure(f);
+    let rest = rig::globals(&f.joints, &f.rest());
+    let cr = keep.pose(&rest);
+    let all = arms(f);
+    if all.is_empty() { return 0 }
+    for i in 0..600 {
+        let p = stirred(f, r, if i % 5 == 0 { 0. } else { 0.4 });
+        let l = all[r.below(all.len())];
+        let g = rig::globals(&f.joints, &p);
+        let long = len(sub(rest[l[0]].t, rest[l[1]].t)) + len(sub(rest[l[1]].t, rest[l[2]].t));
+        let to = if i % 7 == 0 { g[l[2]].t } else { add(g[l[0]].t, mul(r.v(), long * 1.2)) };
+        let pole = (i % 3 != 0).then(|| if i % 11 == 0 { g[l[0]].t } else { add(g[l[1]].t, r.v()) });
+        let (by, soft) = ([1., 0., r.f(), 1.][i % 4], [0., 0.1, r.f() * 0.3][i % 3]);
+        let mut what = format!("{what}: {:?} {i}", f.joints[l[2]].name);
+        let mut same = |a: &[Trs], k: &P, w: &str| { n += 1; assert!(pose_bits(a) == c_bits(k), "{what}: {w}"); };
+        let (mut a, k) = (p.clone(), keep.pose(&p));
+        act::bend(f, &mut a, l, to, pole, by, soft);
+        unsafe { limb_bend(&cf, k, l.as_ptr(), V3f(to), pole.as_ref().map_or(null(), |p| p), by, soft) };
+        same(&a, &k, "bend");
+        let q = r.trs().r;
+        act::turned_to(f, &mut a, l[1], q, by);
+        unsafe { limb_turned(&cf, k, l[1], CQuat(q), by) };
+        same(&a, &k, "turned");
+        act::give(&rest, &mut a, l[0], q);
+        unsafe { limb_give(cr, k, l[0], CQuat(q)) };
+        same(&a, &k, "given");
+        let (thumb, pole) = (if i % 9 == 0 { unit(sub(rest[l[1]].t, rest[l[0]].t)) } else { unit(r.v()) }, add(g[l[1]].t, r.v()));
+        rig::elbow::hinged(f, &rest, &mut a, l, thumb, pole);
+        unsafe { limb_hinged(&cf, cr, k, l.as_ptr(), V3f(thumb), V3f(pole)) };
+        same(&a, &k, "hinged");
+        let mut chain = vec![l[2]];
+        while let Some(p) = f.joints[*chain.last().unwrap()].parent { if chain.len() > 1 + i % 6 { break } chain.push(p) }
+        act::curl(f, &mut a, &chain, to, by);
+        let ch = keep.list(chain);
+        unsafe { limb_curl(&cf, k, ch, V3f(to), by) };
+        same(&a, &k, "curl");
+        what.clear();
+        assert_eq!(bits(&trs(&rig::globals(&f.joints, &a)[l[2]])), bits(&unsafe { limb_at(&cf, k, l[2]) }));
+        assert_eq!(act::knee_back(l, &rest), unsafe { limb_knee_back(l.as_ptr(), cr) });
+    }
+    n
+}
+
+pub fn ease(e: Ease) -> u32 { match e { Ease::Smooth => 0, Ease::Stop => 1, Ease::Linear => 2, Ease::Hold => 3, Ease::In => 4, Ease::Out => 5 } }
+pub fn keyed(r: &mut Rng, times: usize) -> usize {
+    let mut keep = Keep::default();
+    let mut n = 0;
+    for i in 0..times {
+        let many = 1 + r.below(7);
+        let mut t = -r.f() as f64;
+        let mut own: Vec<(f64, [f32; 7], Ease)> = Vec::new();
+        for _ in 0..many {
+            if r.below(6) > 0 { t += r.f() as f64 }
+            let v: [f32; 7] = std::array::from_fn(|_| if r.below(4) == 0 { 1. } else { r.s() * 50. });
+            own.push((t, v, [Ease::Smooth, Ease::Stop, Ease::Linear, Ease::Hold, Ease::In, Ease::Out, Ease::Smooth, Ease::Smooth][r.below(8)]));
+        }
+        let round = (i % 2 == 0).then_some(if i % 20 == 0 { 0. } else { t + 1.5 }).filter(|l| *l > 0. || many == 1);
+        let k = keep.list(own.iter().map(|k| Key { t: k.0, ease: ease(k.2), c: k.1 }).collect());
+        for _ in 0..40 {
+            let at = if r.below(4) == 0 { own[r.below(many)].0 } else { (r.s() * 6.) as f64 };
+            let mut o = [0f32; 7];
+            unsafe { limb_along(k, 7, at, round.unwrap_or(-1.), o.as_mut_ptr()) };
+            let a = act::along(&own, at, round);
+            assert_eq!(a.map(b), o.map(b), "{own:?} at {at}, round {round:?}");
+            n += 1;
+        }
+    }
+    n
+}
+
+fn manner_bits(a: &manner::Manner) -> Vec<u64> {
+    let o = |x: Option<f64>| x.map_or([0, 0], |x| [1, d(x)]);
+    let mut v = vec![d(a.long)];
+    v.extend(o(a.stand));
+    v.extend([a.lift, a.bob, a.sway, a.twist, a.list, a.turn, a.roll, a.swing].map(d));
+    v.extend(o(a.narrow));
+    v.extend([a.crouch, a.strike, a.push].map(d));
+    v.extend(o(a.lands));
+    v.extend([a.toes, a.lean, a.hunch, a.tilt, a.nod, a.up, a.fore, a.out, a.fold, a.wrist, a.wander, a.look, a.fist, a.behind].map(d));
+    v.extend(a.arms.unwrap_or_default().as_flattened().iter().map(|x| b(*x) as u64));
+    v.extend([a.arms.is_some() as u64, a.palms as u64, d(a.load), a.before as u64]);
+    v
+}
+fn c_manner_bits(a: &CManner) -> Vec<u64> {
+    let o = |x: Opt<f64>| if x.is { [1, d(x.v)] } else { [0, 0] };
+    let mut v = vec![d(a.long)];
+    v.extend(o(a.stand)); v.extend(a.a.map(d)); v.extend(o(a.narrow)); v.extend(a.b.map(d)); v.extend(o(a.lands)); v.extend(a.c.map(d));
+    v.extend(a.arms.as_flattened().iter().map(|x| b(*x) as u64));
+    v.extend([a.has_arms as u64, a.palms as u64, d(a.load), a.before as u64]);
+    v
+}
+pub fn manners(r: &mut Rng) -> usize {
+    let (mut keep, mut mem, mut n) = (Keep::default(), Mem::new(), 0);
+    let m = &mut *mem as M;
+    for s in manner::STYLES.iter().chain(&["nothing", "Old", "ol"]) {
+        let t = keep.text(s);
+        assert_eq!(manner_bits(&manner::Manner::of(Some(s))), c_manner_bits(&unsafe { manner_of(RText { p: t, n: s.len() }) }), "{s}");
+        for stance in [None, Some("carry"), Some("shoulder"), Some("guard")] { for load in [None, Some(0.), Some(12.), Some(r.f() as f64 * 200.)] {
+            let w = relay_art::recipe::Walk { style: (*s != "nothing").then(|| s.to_string()), stance: stance.map(String::from), load, ..a_walk() };
+            let c = walk(m, &mut keep, &w);
+            let long = 0.4 + r.f() as f64;
+            assert_eq!(manner_bits(&manner::Manner::by(&w, long)), c_manner_bits(&unsafe { manner_by(c, long) }), "{w:?}");
+            n += 1;
+        } }
+    }
+    n
+}
+/// As `c.walk(1.4)` with nothing said.
+pub fn a_walk() -> relay_art::recipe::Walk {
+    let src = "f = Figure(\"A\")\nf.human(tris=4000)\nc = f.clip(\"w\", loop=True)\nc.walk(1.4)\nf.done()\n";
+    static W: std::sync::OnceLock<relay_art::recipe::Walk> = std::sync::OnceLock::new();
+    W.get_or_init(|| {
+        let r = relay_art::engine::Engine::default().recipe("w.star", src).unwrap();
+        r.figures[0].clips[0].acts.iter().find_map(|a| if let relay_art::recipe::Act::Walk(w) = &a.0 { Some((**w).clone()) } else { None }).unwrap()
+    }).clone()
+}
+
+fn row(a: &[f32]) -> Vec<u32> { fs(a) }
+fn word(a: &[u8; 17]) -> String { a.iter().take_while(|x| **x > 0).map(|x| *x as char).collect() }
+fn same_cycle(a: &taken::Cycle, k: &Cycle) {
+    assert_eq!((a.style.as_str(), a.kind.as_str()), (word(&k.style).as_str(), word(&k.kind).as_str()));
+    assert_eq!([a.pace, a.long, a.stand, a.apart, a.toes, a.low, a.seconds].map(b), k.n.map(b), "{} {}", a.style, a.kind);
+    assert!(a.at.iter().map(|r| row(r)).eq(k.at.get().iter().map(|r| row(r))), "{} {}", a.style, a.kind);
+}
+pub fn recordings(r: &mut Rng) -> usize {
+    let (mut keep, mut mem, mut n) = (Keep::default(), Mem::new(), 0);
+    let m = &mut *mem as M;
+    unsafe {
+        let mut p = null();
+        let many = taken_all(&mut p);
+        let all = std::slice::from_raw_parts(p, many);
+        assert_eq!(many, taken::all().len());
+        for (a, k) in taken::all().iter().zip(all) {
+            same_cycle(a, k);
+            assert!(taken::smooth(&a.at).iter().map(|r| row(r)).eq(taken_smooth(m, k.at).get().iter().map(|r| row(r))), "smooth");
+            for i in 0..60 { let u = if i < 10 { i as f64 / 8. } else { (r.s() * 3.) as f64 }; assert_eq!(row(&a.get(u)), row(&taken_between(k.at, u).0)); n += 1 }
+        }
+        for s in manner::STYLES { for kind in ["walk", "run", "back", "stand", "crawl"] {
+            let (cs, ck) = (keep.text(s), keep.text(kind));
+            for _ in 0..8 {
+                let pace = r.f() as f64 * 2.;
+                let mut k = Cycle { style: [0; 17], kind: [0; 17], n: [0.; 7], at: none() };
+                let ok = taken_at_pace(m, cs, ck, pace, &mut k);
+                match taken::at_pace(s, kind, pace) { Some(a) => { assert!(ok); same_cycle(&a, &k) } None => assert!(!ok) }
+                let (from, long, slow) = (r.f(), 0.5 + r.f() as f64 * 12., 0.5 + r.f() as f64);
+                let (a, k) = (taken::Sway::new(s, from, long, slow), taken_sway(cs, from, long, slow));
+                for t in [0., 0.1, long * 0.2, r.f() as f64 * long, long, long + 0.1] { assert_eq!(row(&a.at(t)), row(&taken_sway_at(&k, t).0), "{s} sways at {t}"); n += 1 }
+            }
+        } }
+    }
+    n
+}
+
+pub fn digits(r: &mut Rng) -> hand::Digits { std::array::from_fn(|d| std::array::from_fn(|k| hand::LEAST[d][k] + (hand::MOST[d][k] - hand::LEAST[d][k]) * (r.f() * 1.4 - 0.2))) }
+pub fn same_hand(what: &str, a: &hand::Hand, k: &CHand) {
+    let us = |v: &[usize]| v.iter().map(|x| *x as u32).collect::<Vec<_>>();
+    assert_eq!((a.side, a.joint, bits(&trs(&a.rest)), b3(a.ahead), b3(a.palm), b3(a.thumb), [a.long, a.wide, a.k].map(b)), (k.side, k.joint, bits(&k.rest), b3(k.ahead), b3(k.palm), b3(k.thumb), [k.long, k.wide, k.k].map(b)), "{what}");
+    assert_eq!((a.skin.len(), &a.tris[..], a.together), (k.skin.n, k.tris.get(), k.together), "{what}: skin");
+    for (i, (a, k)) in a.skin.iter().zip(k.skin.get()).enumerate() { assert_eq!((b3(a.p), b3(a.out), a.by.map(|x| (x.0, b(x.1)))), (b3(k.p), b3(k.out), k.by.map(|x| (x.slot, b(x.by)))), "{what}: point {i}") }
+    assert_eq!(us(&a.inside), k.inside.get(), "{what}: inside");
+    for (d, (a, k)) in a.digits.iter().zip(&k.digits).enumerate() {
+        let Some(a) = a else { assert!(!k.is); continue };
+        assert_eq!((&a.joints[..], vs(&a.at), b3(a.flex), us(&a.pad), b(a.thick), a.rest.map(b)), (k.joints.get(), vs(k.at.get()), b3(k.flex), k.pad.get().to_vec(), b(k.thick), k.rest.map(b)), "{what}: finger {d}");
+        for (i, s) in a.skin.iter().enumerate() { assert_eq!(us(s), k.skin[i].get(), "{what}: finger {d}, skin {i}") }
+    }
+}
+fn same_side(what: &str, a: &hand::Side, k: &Side, r: &mut Rng, mid: V3, wide: f32) -> usize {
+    assert!(a.rim.iter().flatten().map(|x| *x as u8).eq(k.rim.get().iter().copied()), "{what}: rim");
+    for i in 0..60 {
+        let (p, d, most) = (add(mid, mul(r.v(), wide)), unit(r.v()), wide * r.f());
+        let mut o = 0.;
+        let ok = unsafe { side_far(k, V3f(p), most, &mut o) };
+        assert_eq!(a.far(p, most).map(b), ok.then(|| b(o)), "{what}: far {i}");
+        let ok = unsafe { side_over(k, V3f(p), V3f(d), wide * 0.3, most, &mut o) };
+        assert_eq!(a.over(p, d, wide * 0.3, most).map(b), ok.then(|| b(o)), "{what}: over {i}");
+    }
+    120
+}
+pub fn hands(what: &str, f: &Figure, r: &mut Rng) -> usize {
+    let (mut keep, mut mem, mut n) = (Keep::default(), Mem::new(), 0);
+    let m = &mut *mem as M;
+    let cf = keep.figure(f);
+    let rest = rig::globals(&f.joints, &f.rest());
+    let cr = keep.pose(&rest);
+    unsafe {
+        assert_eq!(hand::resting(f).unwrap().map(|x| x.map(b)), hand_resting(m, &cf).0.map(|x| x.map(b)), "{what}: resting");
+        for name in ["hand_l", "hand_r", "l", "LEFT", "Hand_R", "LeftHand", "mixamorig:RightHand", "foot_l", "hand", "\"", ""] {
+            let not: Vec<u32> = (0..r.below(3)).map(|_| r.below(4) as u32).collect();
+            let (t, cn) = (keep.text(name), keep.list(not.clone()));
+            assert_eq!(hand::side_of(name).map_or(-1, |x| x as i32), hand_side(t), "{name}");
+            let (mut k, mut why) = (std::mem::zeroed::<CHand>(), null());
+            let ok = hand_of(m, &cf, t, cn, &mut k, &mut why);
+            let h = match hand::Hand::of(f, name, &not) { Ok(h) => { assert!(ok, "{}", text(why)); h } Err(e) => { assert!(!ok); assert_eq!(e, text(why)); continue } };
+            same_hand(&format!("{what}: {name}"), &h, &k);
+            assert_eq!((h.has_fingers(), h.straight()), (hand_has_fingers(&k), hand_straight(&k)));
+            for i in 0..12 {
+                let ds = if i < 12 && i % 2 == 0 { hand::ready(hand::READY[r.below(12)]).unwrap() } else { digits(r) };
+                let (a, c) = (h.moves(&ds), hand_moves(&k, &Digits(ds)));
+                assert!(a.iter().map(|t| bits(&trs(t))).eq(c.0.iter().map(bits)), "{what}: {name} moves");
+                for q in 0..h.skin.len() { assert_eq!(b3(h.point(q, &a)), b3(hand_point(&k, q, &c).0)) }
+                for q in 0..5 { let (mut x, mut y) = ([0.; 3], [0.; 3]); let ok = hand_tip(&k, q, &c, &mut x, &mut y); assert_eq!(h.tip(q, &a).map(|t| (b3(t.0), b3(t.1))), ok.then(|| (b3(x), b3(y)))) }
+                let p = stirred(f, r, 0.3);
+                let (mut pa, pk) = (p.clone(), keep.pose(&p));
+                let by: [f32; 5] = std::array::from_fn(|_| [0., 1., r.f()][r.below(3)]);
+                h.onto(f, &rest, &mut pa, &ds, |q| by[q]);
+                hand_onto(&k, &cf, cr, pk, &Digits(ds), by.as_ptr());
+                assert!(pose_bits(&pa) == c_bits(&pk), "{what}: {name} laid on");
+                n += 7 + h.skin.len();
+                if i > 3 || h.skin.is_empty() { continue }
+                let mask = r.next();
+                n += same_side(what, &h.wall(&a, |s| mask >> s & 1 == 1), &side_hand(m, &k, &c, mask, null()), r, mul(h.ahead, h.long), h.long * 1.5);
+                let to = r.trs();
+                n += same_side(what, &h.wall_in(&a, &to), &side_hand(m, &k, &c, u32::MAX, &trs(&to)), r, to.point(mul(h.ahead, h.long)), h.long * 1.5);
+            }
+        }
+        // Palms and fingers told by ways.
+        for _ in 0..200 {
+            let j = if r.below(3) == 0 { r.below(f.joints.len()) } else { f.joint(["hand_l", "hand_r"][r.below(2)]).unwrap_or(0) };
+            let one = |r: &mut Rng, all: &[&str]| -> Option<[f64; 3]> { match r.below(4) { 0 => None, 1 => Some(r.v().map(|x| x as f64)), _ => palm::way(all[r.below(all.len())], all, r.below(2) == 0) } };
+            let how = palm::Held { palm: one(r, &palm::PALMS), fingers: one(r, &palm::FINGERS) };
+            let o3 = |x: Option<[f64; 3]>| Opt { is: x.is_some(), v: x.unwrap_or([0.; 3]) };
+            let c = CHeld { palm: o3(how.palm), fingers: o3(how.fingers) };
+            let arm = r.v();
+            let (e, ce) = (palm::eased(&how, arm), palm_eased(&c, V3f(arm)));
+            let said = |x: &CHeld| [x.palm, x.fingers].map(|x| x.is.then(|| x.v.map(d)));
+            assert_eq!([e.palm, e.fingers].map(|x| x.map(|x| x.map(d))), said(&ce));
+            let (now, mut q, mut why) = (r.trs(), CQuat([0.; 4]), null());
+            let ok = palm_held(m, &cf, cr, &trs(&now), j, &c, &mut q, &mut why);
+            match palm::held(f, &rest, &now, j, &how) { Ok(a) => { assert!(ok); assert_eq!(a.map(b), q.0.map(b), "{what}: {how:?}") } Err(e) => { assert!(!ok); assert_eq!(e, text(why)) } }
+            n += 2;
+        }
+    }
+    n
+}
+pub fn hand_words(r: &mut Rng) -> usize {
+    let mut keep = Keep::default();
+    for w in ["up", "down", "in", "out", "front", "back", "", "ups"] { for fingers in [false, true] { for left in [false, true] {
+        let (t, mut o) = (keep.text(w), [0.; 3]);
+        let ok = unsafe { palm_way(t, fingers, left, &mut o) };
+        assert_eq!(palm::way(w, if fingers { &palm::FINGERS } else { &palm::PALMS }, left).map(|x| x.map(|x| x + 0.)), ok.then_some(o.map(|x| x + 0.)), "{w}");
+    } } }
+    for w in hand::READY.iter().chain(&["none", ""]) {
+        let (t, mut o) = (keep.text(w), Digits([[0.; 5]; 5]));
+        let ok = unsafe { hand_ready(t, &mut o) };
+        assert_eq!(hand::ready(w).map(|x| x.map(|x| x.map(b))), ok.then(|| o.0.map(|x| x.map(b))), "{w}");
+        let (a, x) = (digits(r), r.f());
+        if ok { assert_eq!(hand::mix(&o.0, &a, x).map(|x| x.map(b)), unsafe { hand_mix(&o, &Digits(a), x) }.0.map(|x| x.map(b))) }
+        let (mut a, mut k) = (a, Digits(a));
+        hand::held_in(&mut a);
+        unsafe { hand_held_in(&mut k) };
+        assert_eq!(a.map(|x| x.map(b)), k.0.map(|x| x.map(b)));
+    }
+    60
+}
+
+fn a_lap(r: &mut Rng, of: usize) -> slip::Lap {
+    let [w, h] = slip::OVER;
+    let (round, wide, back) = (0.1 + r.f() * 0.05, 1.5 + r.f() * 1.5, r.below(5) == 0);
+    let on = |x: f32, y: f32, out: f32, deep: f32| { let a = (x - 0.5) * wide; [a.sin() * (round + out), y * 0.09 - deep, a.cos() * (round + out) * (1. - 0.1 * y)] };
+    let over = (0..w * h).map(|k| on((k % w) as f32 / (w - 1) as f32, (k / w) as f32 / (h - 1) as f32, 0., 0.)).collect();
+    let [uw, uh] = slip::UNDER;
+    let many = if r.below(6) == 0 { 7 } else { uw * uh };
+    let close = r.f() * 0.004 - 0.0005;
+    let pts = (0..many).map(|k| on((k % uw) as f32 / (uw - 1) as f32, (k / uw) as f32 / (uh - 1) as f32, -close - r.f() * 0.001, 0.04)).collect();
+    slip::Lap { up: of, low: of + 1, over, pts, give: [[0., 1.], [0.5, 0.5], [1., 0.], [0., 0.]][r.below(4)], from: back.then(|| mul(r.v(), 0.01)) }
+}
+pub fn slips(r: &mut Rng, times: usize) -> usize {
+    let (mut keep, mut mem, mut n) = (Keep::default(), Mem::new(), 0);
+    let m = &mut *mem as M;
+    let mut moved = 0;
+    for i in 0..times {
+        let many = 1 + r.below(4);
+        let mut laps: Vec<slip::Lap> = (0..many).map(|k| a_lap(r, k)).collect();
+        laps.sort_by_key(|l| l.from.is_some());
+        let rest: Vec<Trs> = (0..=many).map(|_| Trs { t: mul(r.v(), 0.02), r: if i % 2 == 0 { math::STILL } else { r.trs().r }, s: [1.; 3] }).collect();
+        let g: Vec<Trs> = rest.iter().map(|t| { let q = math::slerp(math::STILL, r.trs().r, r.f() * 0.15); Trs { t: add(math::turn(q, t.t), mul(r.v(), 0.004)), r: math::norm(math::qmul(q, t.r)), s: [1.; 3] } }).collect();
+        let about = mul(r.v(), 0.01);
+        let (mut ua, mut uk) = (Vec::new(), Vec::new());
+        for l in &laps {
+            let c = Lap { up: l.up, low: l.low, over: keep.list(l.over.clone()), pts: keep.list(l.pts.clone()), give: l.give, has_from: l.from.is_some(), from: l.from.unwrap_or_default() };
+            let c = keep.one(c);
+            unsafe {
+                let mut u = std::mem::zeroed();
+                let ok = slip_new(m, c, V3f(about), &mut u);
+                let a = slip::Under::new(l, about);
+                assert_eq!(a.is_some(), ok, "{i}: lies so");
+                let Some(a) = a else { continue };
+                assert_eq!((b(a.gap), a.tucked.iter().map(|t| (t.0, b3(t.1), b3(t.2), b(t.3))).collect::<Vec<_>>()), (b(u.gap), u.tucked.get().iter().map(|t| (t.i, b3(t.low), b3(t.down), b(t.far))).collect()), "{i}: tucked");
+                assert_eq!(b(a.lacks(&g[l.low], &g[l.up], [&rest[l.low], &rest[l.up]])), b(slip_lacks(&u, &trs(&g[l.low]), &trs(&g[l.up]), &trs(&rest[l.low]), &trs(&rest[l.up]))), "{i}: lacks");
+                let places: Vec<V3> = (0..500).map(|_| mul(r.v(), 0.16)).collect();
+                let cp = keep.list(places.clone());
+                let from = l.from.unwrap_or(about);
+                assert_eq!(vs(&slip::Under::beneath(&l.over, from, places.into_iter())), vs(slip_beneath(m, (*c).over, V3f(from), cp).get()), "{i}: beneath");
+                ua.push(a);
+                uk.push(u);
+                n += 3;
+            }
+        }
+        let (mut ga, gk, cr, ck) = (g.clone(), keep.pose(&g), keep.pose(&rest), keep.list(uk));
+        slip::Under::settle(&ua, &mut ga, &rest);
+        unsafe { slip_settle(ck, gk, cr) };
+        assert!(pose_bits(&ga) == c_bits(&gk), "{i}: settled");
+        moved += usize::from(pose_bits(&ga) != pose_bits(&g));
+        n += 1;
+    }
+    assert!(moved * 2 > times, "only {moved} of {times} moved");
+    n
+}
+#[allow(unused)] fn unused(_: &Clip) { let _: *mut c_void = null_mut(); }
