@@ -1,4 +1,4 @@
-# beside.py <the Rust's program> <the C's> <relay-art's folder> [words|drawn|judged|seen|lines|mcp|ends|stop ..]: beside.sh says what this is. Every program that is
+# beside.py <the Rust's program> <the C's> <relay-art's folder> [words|drawn|judged|seen|recipes|lines|mcp|ends|stop ..]: beside.sh says what this is. Every program that is
 # started here gets a home, a cache and a socket in a folder made with mkdtemp, and is ended by its own number.
 import base64, hashlib, json, os, random, re, shutil, signal, socket, stat, subprocess, sys, tempfile, time
 
@@ -23,8 +23,8 @@ class Side:
         shutil.copytree(os.path.join(self.root, "art"), os.path.join(self.top, "other/art"))
         self.env = {"PATH": "/usr/bin:/bin", "HOME": self.top + "/home", "XDG_CACHE_HOME": self.top + "/cache", "XDG_RUNTIME_DIR": self.top + "/run", "TMPDIR": self.top + "/tmp", "RELAY_ART_THREADS": "2", "RELAY_ART_GPU": "0", "USER": "somebody"}
         self.daemons = []
-    def run(self, args, root=None, **env):
-        r = subprocess.run([self.program, *args], cwd=root or self.root, env={**self.env, **env}, stdin=subprocess.DEVNULL, capture_output=True, timeout=120)
+    def run(self, args, root=None, timeout=120, **env):
+        r = subprocess.run([self.program, *args], cwd=root or self.root, env={**self.env, **env}, stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout)
         return r.returncode, self.plain(r.stdout.decode()), self.plain(r.stderr.decode())
     def plain(self, s):
         s = s.replace(self.top, "{TOP}").replace(os.path.basename(self.program) + "-", "relay-art-")
@@ -35,6 +35,7 @@ class Side:
         # How much memory its scene takes is each program's own, and how long it is at a thing the machine's.
         s = re.sub(r'("scene_mb": ?)[0-9.]+', r"\1", s)
         s = re.sub(r"(?m)^relay-art: \d+ s, [0-9.]+ GB: .*\n", "", s)
+        s = re.sub(r"(?m)^relay-art: \d+ s: .*\n", "", s)
         s = re.sub(r',\s*"time": ?("[^"]*"|\{[^{}]*\})', "", s)       # told only of what took long
         return re.sub(r"relay-art-[0-9a-f]{8}\.sock", "relay-art-X.sock", s)
     def serve(self, sock="art.sock", *args, **env):
@@ -290,11 +291,27 @@ def mcp():
     for s in sides: s.run(["stop", "force=true"])
 
 SLOW = 'import_ = 1\na = Asset("SM_Slow")\na.box((1, 1, 1), (0, 0, .5), "Stone")\na.texture({"Stone": tex.like("stone")}, size=2048)\na.done()\n'
+def recipes():
+    """The recipes of the repository (RECIPES=a,b: only those): everything in them looked at, drawn, reviewed, kept and told apart. Slow, so asked for by name."""
+    want = [w for w in os.environ.get("RECIPES", "").split(",") if w]
+    names = sorted(f for f in os.listdir(CRATE + "/recipes") if f.endswith(".star") and (not want or f[:-5] in want))
+    if not names: raise SystemExit("no such recipe")
+    for s in sides: shutil.copytree(CRATE + "/recipes", s.root + "/recipes", dirs_exist_ok=True)
+    for f in names:
+        r, n, late = "recipes/" + f, len(told), LATER[0]
+        a, _ = both(f"build {f}", lambda s: (lambda r: (r[0], re.sub(r'"(cached|unfinished)":(true|false),', "", r[1]), r[2]))(s.run(["--local", "build", r], timeout=900)))
+        all_ = re.findall(r'"asset":"([^"]+)"', a[1])
+        asks = [["view", r, x, "--size", "160"] for x in all_[:12]] + [["view", r, x, "--size", "160", "--overlay", "parts"] for x in all_[:3]] + [["render", r, json.dumps({"of": [x], "size": 64, "samples": 2})] for x in all_[:3]]
+        asks += [["review", r, "asset=" + x] for x in all_[:3]] + [["snap", r, "label=a"], ["snap", r, "label=b"], ["query", r, '{"parts": "all"}'], ["film", r, "size=64", "frames=2"]]
+        for x in asks: both(" ".join(x), lambda s: s.run(["--local", *x], timeout=900))
+        print(f"{f}: {len(all_)} things, {len(told) - n} held, {LATER[0] - late} not in C yet", flush=True)
+    same_files("recipes")
+
 def seen():
-    """The pictures MCP sends: whole ones, one wider than an agent is sent, and what sends none."""
+    """The pictures MCP sends, and what sends none. None of them is wider than is sent (2048): how those are made smaller is held in tests/c_view.rs."""
     things()
     t = "things.star"
-    calls = [("view", {"recipe": t, "asset": "SM_Lamp", "size": 96}), ("view", {"recipe": t, "asset": "SM_Lamp", "size": 3000, "views": "front"}), ("view", {"recipe": t, "asset": "SM_Jag"}), ("view", {}),
+    calls = [("view", {"recipe": t, "asset": "SM_Lamp", "size": 96}), ("view", {"recipe": t, "asset": "SM_Lamp", "size": 3000}), ("view", {"recipe": t, "asset": "SM_Jag"}), ("view", {}),
         ("render", {"path": t, "of": ["SM_Lamp"], "size": 48, "samples": 1}), ("render", {"path": t, "name": "Both"}), ("render", {"path": t, "of": ["SM_Lamp"], "size": [2400, 64], "samples": 1}), ("render", {"path": "none.star"}),
         ("effect", {"kind": "smoke", "out": "fx/smoke.png", "frames": 4, "size": 256}), ("effect", {"kind": "smok"}), ("film", {"path": t, "figure": "Fire", "size": 48, "frames": 3}),
         ("diff", {"a": t, "b": "art/crate.star", "picture": True}), ("match", {"path": t, "asset": "SM_Lamp", "reference": ".relay-art/renders/SM_Lamp.png"}), ("match", {"path": t, "asset": "SM_Lamp", "reference": "none.png"}),
@@ -316,7 +333,6 @@ def seen():
         alike(f"seen: {n} {a}", *words)
     print(f"seen: {sent} pictures sent, the longest side {most}")
     if not sent: raise SystemExit("seen: no picture was sent, so nothing was compared")
-    alike("seen: one was wider than is sent, and was made smaller", True, most == 2048 and "it at full size" in str(said[0]) and "it at full size" in str(said[1]))
     for s in sides: s.run(["stop", "force=true"])
 
 def ends():
