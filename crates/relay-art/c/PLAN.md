@@ -198,6 +198,11 @@ no number are refused; so is a ruin that says of fewer things than it has whethe
 remembered in a `WorldKept` which the caller opens and closes. Handed in: `WorldNeeds.thinned` (what ivy climbs, a castle stands on, a ruin was:
 c/model's), and to `stead_lay` the meshes of what is put and the sky as it was read. For the whole tool: `stead_help(CallHelp *)` answers
 rooms, skies and places for a recipe's calls, and `room_grow` is `ModelNeeds.other` for all of world and room.
+## Left to chance in the Rust
+- src/rig/glove.rs, `keep`: where an edge of the leather touches itself, which way its ring goes on is the last of a `HashSet`'s, so another from one run to the next (a fingerless
+  glove on a giant: 6,798 or 6,830 points, about half of the times each). The C always takes the last triangle's. tests/c_shoe/both.rs asks the Rust again, and says so.
+  A comparison that fails one time and not the next: make it a dozen times on each side first, and look for a hash map gone through in its own order.
+
 ## Slower than the Rust, for later
 - human, toon (the lightest body): 82 % of the Rust's time in the least of 20 readings by turns, but 105 % in 9 of them, both on six threads and the PC busy: about a third goes to
   closing and turning edges (rind.c, one thread's work; the Rust does the parts of a body side by side), the rest to `of_some`, `strand_at` and `flesh_far`. Troll, orc and ogre were slower and are not now.
