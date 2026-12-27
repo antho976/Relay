@@ -44,6 +44,10 @@ What every part shares is in `base/vec.h` (points, triangles, plain lists, V3 wi
 `rank` for Rust's `total_cmp`, `whole` for its `as i64`) and `base/sort.h`. Where the order a Rust sort leaves is part of the answer its
 steps are carried over: `select_nth_unstable_by` is (mesh/winding.c), as it is in core 1.100; a newer Rust may change it.
 A list that is written byte by byte in a hot loop: take the lists into locals first, or all of them are read again after each byte.
+- Of what comes from outside, only what the Rust's `compiler_builtins` has as well can be hidden by linking both into one program (against.sh): `cbrt ceil floor trunc round rint fma fmod sqrt fmin fmax`, each also with f.
+  All else (sin, pow, exp, hypot, log1p ..) is glibc's in both programs. Held against each other by numbers on 27 Dec, the C's by dlsym: every float there is for the roundings, `cbrtf` and `sincosf` beside
+  `sinf` and `cosf`; 20 million each, odd ones among them, for the doubles; a million `%.*f`, `%.*e` and `strtod`. Only `cbrt` differed, and `fmin`/`fmax` of the two zeros and of a signalling NaN: names.sh finds those by name.
+  A `%f` writes nan where the Rust writes NaN: numbers from a recipe are refused before that. `qsort` keeps no order of equals: whatever is sorted here is told apart by its whole key, or its equals are the same.
 
 ## The order
 Waves follow each other without waiting for a word; what the user is asked is only whether it goes to `dev`.
