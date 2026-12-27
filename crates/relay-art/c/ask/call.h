@@ -34,3 +34,11 @@ bool ask_together(Mem *m, const Bytes *all, size_t n, unsigned threads, Bytes *p
 /// `render`: a recipe's effect by its name.
 bool ask_effect(Mem *m, Star *s, const RRecipe *r, const char *rel, const char *name, FxAsk *out, const char **why);
 Doc *ask_number32(Mem *m, float x);
+
+// ---- sheet.c: the two other calls of effects
+/// `effect`: a sheet of frames of smoke, fire or a blast, and what goes with it (c/effect). src/effect/mod.rs, `op_effect`.
+Doc *ask_smoke(Mem *m, const AskTool *t, const Json *req);
+/// The effect of a recipe that a call names (`name` NULL: the one there is), if it is one: `*is`. False: the answer is `*no`.
+bool ask_named(Mem *m, const AskTool *t, Star *s, const char *rel, const char *name, bool *is, FxAsk *out, Doc **no);
+/// Moments of its loop, or a film of one, and what it costs a game. src/fx/look.rs.
+Doc *ask_look(Mem *m, const AskTool *t, const char *rel, const FxAsk *a, const Json *req, bool film);

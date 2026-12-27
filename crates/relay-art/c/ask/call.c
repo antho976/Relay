@@ -74,7 +74,7 @@ static bool run_of(Reader *r, const char *rel, const RRecipe **out) {
     AskWrong w = {0};
     if (!bytes_of(r, rel, &b, &why)) return fail(r, why);
     if (utf8_good(b.p, b.n) != b.n) return fail(r, ask_say(r->m, "%s: stream did not contain valid UTF-8", rel));
-    if (!r->t->maker->recipe(r->t->maker->of, r->m, rel, (const char *)b.p, b.n, out, &w)) { r->no = folder_wrong(r->m, w.line, w.col, w.message, w.fix); return false; }
+    if (!r->t->maker->recipe(r->t->maker->of, r->m, rel, (const char *)b.p, b.n, out, &w)) { r->no = folder_wrong(r->m, rel, w.line, w.col, w.message, w.fix); return false; }
     PUSH(r->m, r->runs, (Run){rel, *out});
     return true;
 }
@@ -249,7 +249,7 @@ static bool model_of(Reader *r, const ThingAsk *t, DrawModel *out, LookMats *mat
         AskWrong w = {0};
         if (!run_of(r, rel, &of) || !known(r, of, name, &a)) return false;
         for (size_t i = 0; i < of->figures.n; i++) if (recipe_is(of->figures.p[i].name, name)) return fail(r, "not in C yet: a figure in a picture");
-        if (a && !r->t->maker->asset(r->t->maker->of, r->m, a, name, r->small ? 1024 : 0, &b, &w)) { r->no = w.line ? folder_wrong(r->m, w.line, w.col, w.message, w.fix) : folder_fail(r->m, w.message); return false; }
+        if (a && !r->t->maker->asset(r->t->maker->of, r->m, a, name, r->small ? 1024 : 0, &b, &w)) { r->no = w.line ? folder_wrong(r->m, rel, w.line, w.col, w.message, w.fix) : folder_fail(r->m, w.message); return false; }
         if (!b.n) {
             DrawNames all = made_by(r, of);
             const char *near = nearest(r, name, &all);
@@ -452,7 +452,7 @@ static bool written(Reader *r, const Files *files, const char *kept, const char 
         const File *f = &files->p[i];
         Doc *one = stuff_doc_list(m);
         blake3_hasher h;
-        if (!folder_write(m, r->t->root, f->path, f->b.p, f->b.n, &why)) return fail(r, ask_say(m, "%s: %s", f->path, why));
+        if (!folder_write(m, r->t->root, f->path, f->b.p, f->b.n, &why)) return fail(r, why);
         blake3_hasher_init(&h);
         blake3_hasher_update(&h, f->b.p, f->b.n);
         stuff_doc_add(m, one, stuff_doc_text(m, f->path));
@@ -463,7 +463,7 @@ static bool written(Reader *r, const Files *files, const char *kept, const char 
     set(m, k, "files", all);
     set(m, k, "answer", v);
     Bytes b = folder_text(m, k);
-    if (!folder_write(m, r->t->root, kept, b.p, b.n, &why)) return fail(r, ask_say(m, "%s: %s", kept, why));
+    if (!folder_write(m, r->t->root, kept, b.p, b.n, &why)) return fail(r, why);
     return true;
 }
 /// What was said of the same picture before, when all of its files are as they were written.
@@ -822,7 +822,7 @@ static Doc *several(Set *s, Ask *ask, const char *name, const Notes *notes) {
     size_t size[2];
     if (!ask_together(m, views.p, views.n, r->t->threads, &sheet, size, &why)) { fail(r, why); return NULL; }
     const char *see = ask_say(m, ".relay-art/views/%s.render.png", name);
-    if (!folder_write(m, r->t->root, see, sheet.p, sheet.n, &why)) { fail(r, ask_say(m, "%s: %s", see, why)); return NULL; }
+    if (!folder_write(m, r->t->root, see, sheet.p, sheet.n, &why)) { fail(r, why); return NULL; }
     set_text(m, v, "name", name);
     set(m, v, "pictures", all);
     set_text(m, v, "preview", see);

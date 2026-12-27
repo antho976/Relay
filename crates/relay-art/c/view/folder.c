@@ -89,7 +89,10 @@ bool folder_write(Mem *m, const char *root, const char *rel, const void *bytes, 
     const char *dir, *path;
     Wrong w;
     if (!folder_make(m, root, rel, &dir, why) || !folder_inside(m, root, rel, &path, why)) return false;
-    if (!file_save(path, bytes, n, &w)) { *why = ask_say(m, "%s", w.why); return false; }
+    struct stat s;
+    if (!stat(path, &s) && S_ISDIR(s.st_mode)) { *why = ask_say(m, "%s: %s", rel, error(m, EISDIR)); return false; }
+    errno = 0;
+    if (!file_save(path, bytes, n, &w)) { *why = ask_say(m, "%s: %s", rel, errno ? error(m, errno) : w.why); return false; }
     return true;
 }
 
@@ -100,8 +103,9 @@ Doc *folder_fail(Mem *m, const char *why) {
     stuff_doc_set(m, d, "error", e);
     return d;
 }
-Doc *folder_wrong(Mem *m, uint32_t line, uint32_t col, const char *message, const char *fix) {
+Doc *folder_wrong(Mem *m, const char *file, uint32_t line, uint32_t col, const char *message, const char *fix) {
     Doc *d = stuff_doc_object(m), *e = stuff_doc_object(m), *at = stuff_doc_object(m);
+    stuff_doc_set(m, at, "file", stuff_doc_text(m, file));
     stuff_doc_set(m, at, "line", stuff_doc_whole(m, line));
     stuff_doc_set(m, at, "col", stuff_doc_whole(m, col));
     stuff_doc_set(m, e, "at", at);

@@ -23,3 +23,5 @@ Bytes film_png(Mem *m, const uint8_t *rgb, const size_t size[2]);
 /// `ffmpeg` by its codec's words, as the Rust gives them; ended by a NULL. For who hands in `through`. `to`: the file it writes.
 LIST(const char *, FilmWords);
 FilmWords film_words(Mem *m, const FilmOf *f, const char *codec, const char *const *how, const char *end, const char *to);
+/// `through` by the ffmpeg on the PATH, `of` a folder (`const char *`) a file may be written in for a moment. It is given up on after five minutes.
+FilmCame film_run(void *of, Mem *m, const FilmOf *f, const char *codec, const char *const *how, const char *end, Bytes *out, const char **why);
