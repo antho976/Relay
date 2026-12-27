@@ -25,9 +25,20 @@ _Noreturn void give_up(const char *why);
 /// The same for an array of a size told where it is made, such as a stack of places still to look at.
 #define SPOT(array, i) (*({ size_t s_ = (size_t)(i); if (__builtin_expect(s_ >= sizeof(array) / sizeof *(array), 0)) out_of_list(__FILE__, __LINE__, s_, sizeof(array) / sizeof *(array)); &(array)[s_]; }))
 #define PUSH(mem, list, ...) do { __auto_type q_ = &(list); if (q_->n == q_->cap) q_->p = mem_grow(mem, q_->p, &q_->cap, q_->n + 1, sizeof *q_->p); q_->p[q_->n++] = (__VA_ARGS__); } while (0)
+/// Tells the checker of unwritten memory (check.sh) that a stretch of a list used before is to be written before it is read: it holds
+/// what was there last time. New memory is zeroes, and that may be counted on.
+#if defined(__has_feature)
+#if __has_feature(memory_sanitizer)
+#include <sanitizer/msan_interface.h>
+#define UNWRITTEN(p, bytes) __msan_allocated_memory(p, bytes)
+#endif
+#endif
+#ifndef UNWRITTEN
+#define UNWRITTEN(p, bytes) ((void)0)
+#endif
 /// Makes a list `want` long, one of none included: it has a place, so a copy of nothing into it is one. What was in it stays, what
 /// is new is not to be read before it is written.
-#define SIZED(mem, list, want) do { __auto_type q_ = &(list); size_t w_ = (want); if (w_ > q_->cap || !q_->p) q_->p = mem_grow(mem, q_->p, &q_->cap, w_, sizeof *q_->p); q_->n = w_; } while (0)
+#define SIZED(mem, list, want) do { __auto_type q_ = &(list); size_t w_ = (want); if (w_ > q_->cap || !q_->p) q_->p = mem_grow(mem, q_->p, &q_->cap, w_, sizeof *q_->p); else if (w_ > q_->n) UNWRITTEN(q_->p + q_->n, (w_ - q_->n) * sizeof *q_->p); q_->n = w_; } while (0)
 /// `many` things of a list from `from` on, their range checked here once, for a loop that runs for every pixel: a check at each
 /// place keeps a compiler from working on several side by side. The loop goes from 0 to that same `many` and nowhere else.
 #define SPAN(list, from, many) ({ __auto_type s_ = &(list); size_t a_ = (from), m_ = (many); if (__builtin_expect(a_ > s_->n || m_ > s_->n - a_, 0)) out_of_list(__FILE__, __LINE__, a_ + m_, s_->n); a_ ? s_->p + a_ : s_->p; })
