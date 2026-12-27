@@ -4,7 +4,10 @@
 //
 // run: worn 1
 // run: worn 3
-// run: odd 40
+// run: odd 40 0/4
+// run: odd 40 1/4
+// run: odd 40 2/4
+// run: odd 40 3/4
 // threads: worn 4
 // Two of the body's names are the motion's too, which plates know; each keeps its own here.
 #define Flesh PersonFlesh
@@ -29,6 +32,35 @@
 static void *room_of(Mem *m, size_t n) { size_t cap = 0; void *p = mem_grow(m, NULL, &cap, n, 1); memset(p, 0, n); return p; }
 static const char *named_of(Mem *m, Text t) { char *c = room_of(m, t.n + 1); memcpy(c, t.p, t.n); return c; }
 static size_t made, refused;
+// ---- what something is made from stays as it was: `X a = *b;` shares the lists of b, and who writes into one of them changes both
+static uint64_t mixed(uint64_t h, const void *p, size_t n) { const uint8_t *b = p; for (size_t i = 0; i < n; i++) h = (h ^ b[i]) * 1099511628211u; return h; }
+#define MIXED(h, list) mixed(mixed(h, &(list).n, sizeof (list).n), (list).p, (list).n * sizeof *(list).p)
+static uint64_t mesh_sum(uint64_t h, const Mesh *x) {
+    h = MIXED(h, x->at); h = MIXED(h, x->corners); h = MIXED(h, x->from); h = mixed(h, &x->layers.n, sizeof x->layers.n);
+    for (size_t i = 0; i < x->layers.n; i++) { const Data *d = &x->layers.p[i].data; if (d->kind == OF_U32) h = MIXED(h, d->u32); else if (d->kind == OF_F32) h = MIXED(h, d->f32); else if (d->kind == OF_V3) h = MIXED(h, d->v3); }
+    return h;
+}
+static uint64_t hang_sum(uint64_t h, const Hangs *w) { h = mixed(h, &w->n, sizeof w->n); for (size_t i = 0; i < w->n; i++) for (int k = 0; k < HANGS; k++) { h = mixed(h, &w->p[i].c[k].bone, sizeof w->p[i].c[k].bone); h = mixed(h, &w->p[i].c[k].by, sizeof(float)); } return h; }
+static uint64_t clips_sum(uint64_t h, const Clips *l) {
+    h = mixed(h, &l->n, sizeof l->n);
+    for (size_t c = 0; c < l->n; c++) { const Clip *k = &l->p[c]; h = mixed(h, &k->frames.n, sizeof(size_t)); for (size_t t = 0; t < k->frames.n; t++) h = MIXED(h, k->frames.p[t]); h = mixed(h, &k->morphs.n, sizeof(size_t)); for (size_t t = 0; t < k->morphs.n; t++) h = MIXED(h, k->morphs.p[t]); }
+    return h;
+}
+static uint64_t body_sum(const Figure *f) {
+    uint64_t h = clips_sum(hang_sum(mesh_sum(14695981039346656037u, &f->mesh), &f->skin), &f->clips);
+    h = mixed(h, &f->joints.n, sizeof(size_t));
+    for (size_t j = 0; j < f->joints.n; j++) { h = mixed(h, &f->joints.p[j].rest, sizeof(Trs)); h = mixed(h, &f->joints.p[j].parent, sizeof(size_t)); }
+    h = mixed(h, &f->morphs.n, sizeof(size_t)); h = mixed(h, &f->parts.n, sizeof(size_t));
+    for (size_t i = 0; i < f->morphs.n; i++) for (size_t k = 0; k < f->morphs.p[i].moves.n; k++) { h = mixed(h, &f->morphs.p[i].moves.p[k].v, 4); h = mixed(h, &f->morphs.p[i].moves.p[k].by, sizeof(V3)); }
+    return h;
+}
+static uint64_t sheet_sum(const DressSewn *s) { return MIXED(MIXED(MIXED(MIXED(14695981039346656037u, s->at), s->tris), s->held), s->edges); }
+static uint64_t sway_sum(uint64_t h, const struct Sway *s) {
+    h = MIXED(MIXED(hang_sum(mesh_sum(h, &s->wall.mesh), &s->wall.skin), s->nodes), s->thick);
+    return MIXED(MIXED(hang_sum(mesh_sum(mesh_sum(h, &s->s.whole), &s->s.sheet.mesh), &s->s.sheet.skin), s->s.free), s->s.place);
+}
+static uint64_t sways_sum(const Sways *l) { uint64_t h = l->n; for (size_t i = 0; i < l->n; i++) h = sway_sum(h, &l->p[i]); return h; }
+static void as_it_was(uint64_t was, uint64_t is, const char *what) { if (was != is) { printf("%s is no more what it was\n", what); exit(1); } }
 static void told_mesh(const Mesh *x) {
     for (size_t i = 0; i < x->corners.n; i++) if (AT(x->corners, i) >= x->at.n) bad("a corner that is nowhere");
     TOLD(x->at); TOLD(x->corners);
@@ -87,6 +119,7 @@ static Clip walk(Mem *m, const Figure *f, size_t frames, float far) {
 static void shirt(Mem *m, const Figure *f, Words on, const CreaseAsk *ask, float out, uint32_t soft, unsigned threads, bool may_fail) {
     Floats bones = {0};
     const char *why = NULL;
+    const uint64_t body = body_sum(f);
     if (!wear_clothed(m, f, on, (NearAsk){0}, &bones, &why)) { if (!may_fail) bad(why); no(why); return; }
     const Floats in = wear_inside(m, f, rig_stands(m, f), &f->mesh, f->skin, bones);
     TOLD(in);
@@ -96,6 +129,7 @@ static void shirt(Mem *m, const Figure *f, Words on, const CreaseAsk *ask, float
     Ats beside = {0};
     wear_creased(m, &f->mesh, f->skin, in, out, soft, f, ask, threads, &light, &fine, &beside);
     told_mesh(&light); told_mesh(&fine); TOLD(beside);
+    as_it_was(body, body_sum(f), "who a shirt is cut from");
     if (!may_fail && (faces_of(&light) < 100 || faces_of(&fine) < faces_of(&light))) bad("a shirt of nothing");
     made++;
 }
@@ -106,10 +140,14 @@ static void pressed(Mem *m, const Figure *f, float r, float over, unsigned threa
     PUSH(m, all, ((PressLayer){.at = b.at, .tris = b.tris, .thick = 0.002f, .arm = b.arm, .from = -INFINITY}));
     const Bvh skin = bvh_new(m, mesh_tri3s(m, f->mesh.at, f->mesh.corners), threads);
     const V3s was = AT(all, 0).at;
+    const uint64_t body = body_sum(f), coat = sheet_sum(&a), outer = sheet_sum(&b);
     press_tucked(m, &all, &skin, (PressLoosen){0}, threads);
     TOLD(AT(all, 0).at);
     const PressMoves by = press_along(m, was, AT(all, 0).at, a.tris, threads);
     const V3 q = press_at(&by, v3(0.1f, 0.05f, 1.1f));
+    as_it_was(coat, sheet_sum(&a), "a coat before it was pressed");
+    as_it_was(outer, sheet_sum(&b), "what a coat was pressed under");
+    as_it_was(body, body_sum(f), "who a coat is pressed on");
     told(&q, sizeof q);
     PressLayer l = AT(all, 1);
     const bool drawn = cinch_drawn(&l, &skin, v3(0.f, 0.f, 1.05f), 0.05f, 1.f, 0.003f, false);
@@ -148,7 +186,9 @@ static void armour(Mem *m, Figure *f, RPlateRecipes all, unsigned threads, bool 
         made++;
     }
     Clip c = walk(m, f, 6, 0.4f);
+    const uint64_t armed = body_sum(f);
     harness_drive(m, f, &c, threads);
+    as_it_was(armed, body_sum(f), "who plates move on");
     for (size_t t = 0; t < c.frames.n; t++) TOLD(AT(c.frames, t));
 }
 
@@ -158,6 +198,7 @@ static void swaying(Mem *m, const Figure *body, const DressSewn *s, RSwing how, 
     f.mesh = mesh_copy(m, &body->mesh);
     f.skin = SAME_OF(m, body->skin); f.parts = SAME_OF(m, body->parts); f.joints = SAME_OF(m, body->joints);
     f.dress = (uint32_t)f.parts.n;
+    const uint64_t under = body_sum(body), cloth = sheet_sum(s);
     const Mesh sheet = mesh_of_tris(m, s->at, s->tris);
     const DressHangs w = dress_weights(m, &sheet, s, body, body, true, threads);
     const Figure still = {0};
@@ -185,7 +226,10 @@ static void swaying(Mem *m, const Figure *body, const DressSewn *s, RSwing how, 
     PUSH(m, clips, walk(m, &f, frames, far));
     f.clips = clips;
     Swings o = {0};
+    const uint64_t dressed = body_sum(&f), hanging = sways_sum(&sways);
     why = swing_all(m, &f, sways, clips, NULL, true, threads, &o);
+    as_it_was(dressed, body_sum(&f), "who a skirt swings on");
+    as_it_was(hanging, sways_sum(&sways), "a skirt before it swings");
     if (why) { if (!may_fail) bad(why); no(why); return; }
     swing_onto(m, &o, &f, threads);
     told_hangs(&f.skin, f.joints.n);
@@ -201,9 +245,13 @@ static void swaying(Mem *m, const Figure *body, const DressSewn *s, RSwing how, 
     TOLD(out);
     const Figure wall = veil_guarded(m, *body, body);
     told_mesh(&wall.mesh);
+    const uint64_t moved = body_sum(&f);
     Figure less;
     Why no_less = NULL;
     if (dress_fewer(m, &f, f.clips, faces_of(&f.mesh) / 2, threads, &less, &no_less)) told_mesh(&less.mesh); else if (!no_less) bad("not fewer, without a reason"); else no(no_less);
+    as_it_was(moved, body_sum(&f), "who was made of fewer faces");
+    as_it_was(under, body_sum(body), "who a skirt is worn by");
+    as_it_was(cloth, sheet_sum(s), "the cloth of a skirt");
     made++;
 }
 static void shapes(void *of, Mem *m, const Figure *f, Morphs *all, MendAmounts *much) {
@@ -225,9 +273,15 @@ static void mended(Mem *m, const Figure *body) {
     for (size_t t = 0; t < faces_of(&f.mesh); t++) PUSH(m, keep, t % 2 == 0);
     less = dress_part(m, &f, keep);
     const MendAsk ask = {NULL, shapes, unseen};
+    const Figure before = f, sparse = less;
+    const uint64_t was = body_sum(&before), few = body_sum(&sparse), of = body_sum(body);
     const Mended d = mend_of(m, &f, &less, 1, &ask), again = mend_for(m, &d, &f, &less, 1, &ask);
     if (!mend_takes(&d) || !mend_takes(&again)) bad("nothing goes");
+    as_it_was(was, body_sum(&f), "who is to be mended");
     mend_onto(m, &d, &f, &less, 1);
+    as_it_was(was, body_sum(&before), "who was mended");
+    as_it_was(few, body_sum(&sparse), "the sparser one of who was mended");
+    as_it_was(of, body_sum(body), "the body of who was mended");
     if (f.skin.n != f.mesh.at.n || f.morphs.n != body->morphs.n + 1) bad("mended to what does not fit");
     told_mesh(&f.mesh); told_mesh(&less.mesh);
     for (size_t i = 0; i < f.morphs.n; i++) for (size_t k = 0; k < AT(f.morphs, i).moves.n; k++) if (AT(AT(f.morphs, i).moves, k).v >= f.mesh.at.n) bad("a shape of a point that is gone");
@@ -239,6 +293,9 @@ static Words names(Mem *m, const char *const *of, size_t n) { Words w = {0}; for
 int main(int n, char **a) {
     if (n < 3) return 1;
     const bool odd = !strcmp(a[1], "odd");
+    // `2/4`: only each fourth of what is odd, from the third on. What the others roll is rolled all the same.
+    unsigned mine = 0, of = 1;
+    if (n > 3 && (sscanf(a[3], "%u/%u", &mine, &of) != 2 || mine >= of)) return 1;
     const unsigned many = (unsigned)atoi(a[2]), threads = odd ? 2 : many;
     static const char *const SHIRT[] = {"spine_*", "clavicle", "upperarm:.6"};
     static const char *const WORDS[] = {"spine_*", "upperarm:.6", "thigh_l:0.4", "thigh_l:", "head:nan", "no_bone", "", ":", "*", "hand", "calf:-2", "\xc3\xa9", "pelvis:1e300"};
@@ -246,11 +303,13 @@ int main(int n, char **a) {
     mem_open(m);
     const char *why = NULL;
     HumanRecipe h = of_kind("human", 3000);
-    Figure *f = person(m, skull_lore(m, threads), &h, threads, &why);
+    // Whom it is all tried on is c/human's, the same by any number of threads, and nine tenths of the time: made by four.
+    Figure *f = person(m, skull_lore(m, 4), &h, 4, &why);
     if (!f) bad(why);
     (void)bone_of(f, "pelvis");
     const CreaseAsk ask = {.folds = 1.f, .wide = 0.05f, .out = 0.006f, .fine = 1};
     const RPlateRecipes suit = plates(m);
+    const uint64_t whole = body_sum(f);
     const DressSewn skirt = round_sheet(m, 0.98f, 0.55f, 0.2f, 0.12f, 20, 7);
     if (!odd) {
         shirt(m, f, names(m, SHIRT, COUNT(SHIRT)), &ask, 0.006f, 4, threads, false);
@@ -260,10 +319,12 @@ int main(int n, char **a) {
         Figure g = *f;
         g.joints = SAME_OF(m, f->joints);
         armour(m, &g, suit, threads, false);
+        as_it_was(whole, body_sum(f), "who all of it was tried on");
     } else for (unsigned i = 0; i < many; i++) {
         if (getenv("SAY")) { printf("%u after %016llx at %ld s\n", i, (unsigned long long)sum, clock() / CLOCKS_PER_SEC); fflush(stdout); }
         Mem own;
         mem_open(&own);
+        const bool now = i % of == mine;
         // A whole person, half of one, one without skin, and one without most bones.
         Figure g = *f;
         const uint32_t cut = die(6);
@@ -281,10 +342,10 @@ int main(int n, char **a) {
             const char *on[3];
             for (int k = 0; k < 3; k++) on[k] = WORDS[die(i % 2 ? 3 : COUNT(WORDS))];
             const CreaseAsk o = {.folds = (float)(x[0] * 3.), .wide = (float)(x[1] * 0.1), .out = (float)(x[2] * 0.02), .fine = d[0] % 3};
-            shirt(&own, &g, names(&own, on, 1 + d[1] % 3), &o, (float)(x[3] * 0.02), d[2] % 6, threads, true);
+            if (now) shirt(&own, &g, names(&own, on, 1 + d[1] % 3), &o, (float)(x[3] * 0.02), d[2] % 6, threads, true);
             break;
         }
-        case 2: pressed(&own, &g, (float)(x[0] * 0.4), (float)(x[1] * 0.05), threads); break;
+        case 2: if (now) pressed(&own, &g, (float)(x[0] * 0.4), (float)(x[1] * 0.05), threads); break;
         case 3: {
             RPlateRecipes some = {0};
             for (int k = 0; k < 3; k++) {
@@ -298,7 +359,7 @@ int main(int n, char **a) {
                 if (!die(8)) p.over.n = 0;
                 PUSH(&own, some, p);
             }
-            armour(&own, &g, some, threads, true);
+            if (now) armour(&own, &g, some, threads, true);
             break;
         }
         default: {
@@ -307,9 +368,10 @@ int main(int n, char **a) {
             if (!die(6)) s.edges.n = 0;
             double *const STUFF[] = {&s.fabric.weight, &s.fabric.stretch, &s.fabric.shear, &s.fabric.bend, &s.fabric.air};
             if (!die(2)) *STUFF[d[3] % 5] = x[6];
-            swaying(&own, &g, &s, (RSwing){x[4] * 2., d[2] % 9}, 2 + d[3] % 5, (float)x[5], threads, true);
+            if (now) swaying(&own, &g, &s, (RSwing){x[4] * 2., d[2] % 9}, 2 + d[3] % 5, (float)x[5], threads, true);
         }
         }
+        if (now) as_it_was(whole, body_sum(f), "who all of it was tried on");
         mem_close(&own);
     }
     printf("%zu made, %zu refused, %016llx\n", made, refused, (unsigned long long)sum);
