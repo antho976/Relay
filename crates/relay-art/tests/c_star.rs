@@ -274,7 +274,7 @@ extern "C" fn print(s: *mut c_void, _: Val, a: *const Val, _: *const Native) -> 
 static REST: Still<Param> = Still(Param { name: c"args".as_ptr(), how: 1024 });
 static PRINT: Still<Native> = Still(Native { name: c"print".as_ptr(), run: print, params: &REST.0, n: 1, more: std::ptr::null(), of_type: std::ptr::null() });
 
-#[repr(C)] struct Bound { fname: *const c_char, names: *const *const c_char, n: usize, v: [Val; 128] }
+#[repr(C)] struct Bound { fname: *const c_char, names: *const *const c_char, n: usize, v: [Val; 128], s: *mut c_void, read: [u64; 2] }
 extern "C" {
     fn star_bind(s: *mut c_void, b: *mut Bound, fname: *const c_char, names: *const *const c_char, n: usize, required: usize, args: Val, words: Val) -> bool;
     fn star_in_bound(b: *const Bound, name: *const c_char) -> Val;
@@ -287,7 +287,7 @@ extern "C" {
 }
 static NAMES: Still<[*const c_char; 9]> = Still([c"at".as_ptr(), c"r".as_ptr(), c"seg".as_ptr(), c"cap".as_ptr(), c"mat".as_ptr(), c"size".as_ptr(), c"long".as_ptr(), c"turn".as_ptr(), c"pts".as_ptr()]);
 extern "C" fn opts(s: *mut c_void, _: Val, a: *const Val, _: *const Native) -> Val {
-    let mut b = Bound { fname: std::ptr::null(), names: std::ptr::null(), n: 0, v: [UNSET; 128] };
+    let mut b = Bound { fname: std::ptr::null(), names: std::ptr::null(), n: 0, v: [UNSET; 128], s: std::ptr::null_mut(), read: [0; 2] };
     let (mut at, mut r, mut seg, mut cap, mut mat, mut size, mut long, mut turn, mut p, mut n) = ([0f64; 3], 0.5f64, 12u32, true, text("Steel"), [1f64; 2], 1f64, 0f64, std::ptr::null(), 0usize);
     let ok = unsafe {
         star_bind(s, &mut b, c"opts".as_ptr(), NAMES.0.as_ptr(), 9, 1, *a, *a.add(1)) && bound_nums(s, &b, c"at".as_ptr(), at.as_mut_ptr(), 3) && bound_num(s, &b, c"r".as_ptr(), &mut r)

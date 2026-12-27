@@ -123,13 +123,14 @@ void put_repr(Buf *b, Text t) {
     }
     put_c(b, '"');
 }
+bool star_escaped(uint32_t c) { return c < 0x20 || c == 0x7f || (c >= 0x80 && AMONG(c, ESCAPED)); }
 static void put_debug_letter(Buf *b, uint32_t c, char quote) {
     if (c == 0) put_s(b, "\\0");
     else if (c == '\n') put_s(b, "\\n");
     else if (c == '\r') put_s(b, "\\r");
     else if (c == '\t') put_s(b, "\\t");
     else if (c == '\\' || c == (uint8_t)quote) { put_c(b, '\\'); put_c(b, (char)c); }
-    else if (c < 0x20 || c == 0x7f || (c >= 0x80 && AMONG(c, ESCAPED))) {
+    else if (star_escaped(c)) {
         put_s(b, "\\u{");
         int n = 1;
         while (n < 6 && c >> (4 * n)) n++;

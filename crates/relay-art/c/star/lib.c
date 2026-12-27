@@ -518,6 +518,7 @@ static bool put_json(Buf *b, Val v) {
         default: star_fail(s, "Operation `serde::serialize` not supported on type `%y`", v); return false;
     }
 }
+bool star_json(Star *s, Val v, Text *out) { Buf b = {.s = s}; if (!put_json(&b, v) || s->failed) return false; *out = buf_text(&b); return true; }
 FN(f_encode) { UNUSED; Buf b = {.s = s}; return put_json(&b, a[0]) && !s->failed ? star_text(s, buf_text(&b)) : WRONG; }
 typedef struct { Star *s; Text t; size_t at; uint32_t deep; } Json;
 static Val json_wrong(Json *j, const char *why, size_t at) {

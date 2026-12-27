@@ -1,0 +1,402 @@
+// src/star_solid.rs: shapes as values, worked on by cutting, joining, bevelling and bending; each call wraps one more step round.
+#include <strings.h>
+#include "call/in.h"
+
+static Text show_solid(Star *s, Val v) { return recipe_words(call_say(s, "solid(%s)", recipe_shape_name(v.host->of))); }
+Val call_solid(Star *s, RShape shape) { return BAD ? WRONG_ : star_host(s, &call_SOLID, NEW(RShape, shape)); }
+RShape call_shape(Star *s, Val v, const char *what) {
+    const RShape *o = held(v, &call_SOLID);
+    if (o) return *o;
+    star_fail(s, "%s should be a solid, such as solid.box((1, 1, 1)), not %y `%v`", what, v, v);
+    return (RShape){0};
+}
+static RShape me(Val self) { return *(const RShape *)self.host->of; }
+Val call_set(Star *s, RShape shape, Bound *b) {
+    Xf xf = call_place(b), none = xf_none();
+    if (BAD) return WRONG_;
+    return recipe_same(recipe_way_Xf(), &xf, &none) ? call_solid(s, shape) : STEP(SOLID_MOVED, moved, shape, xf);
+}
+
+// ---- what they read alike
+static double more(Star *s, double v, const char *what) { if (!(v > 0.)) star_fail(s, "%s should be above zero, is %g", what, v); return v; }
+static double more_of(Star *s, Val v, const char *what) { return more(s, num(s, v, what), what); }
+/// A size in metres, or none for one that suits the body.
+static RRealOpt sized(Bound *b, const char *n) { return has(b, n) ? (RRealOpt){true, more_of(b->s, got(b, n), call_what(b, n))} : (RRealOpt){0}; }
+uint8_t call_axis(Bound *b, const char *n, const char *or) {
+    Text t = text(b, n, or);
+    if (recipe_is(t, "x")) return 0;
+    if (recipe_is(t, "y")) return 1;
+    if (!recipe_is(t, "z")) star_fail(b->s, "%s should be \"x\", \"y\" or \"z\", not %q", call_what(b, n), t);
+    return 2;
+}
+static RU8Opt grain(Bound *b) { return has(b, "grain") ? (RU8Opt){true, call_axis(b, "grain", "x")} : (RU8Opt){0}; }
+uint32_t call_seeded(Bound *b) { return count(b, "seed", 1, 0) % 1000000; }
+double call_share(Bound *b, const char *n, double usual) {
+    double v = real(b, n, usual);
+    if (!among(v, 0., 1.)) star_fail(b->s, "%s is from 0 to 1, not %g", call_what(b, n), v);
+    return v;
+}
+static RU32Opt many(Bound *b, const char *n, uint32_t most_) { if (!has(b, n)) return (RU32Opt){0}; uint32_t k = count(b, n, 1, 1); return (RU32Opt){true, k > most_ ? most_ : k}; }
+
+// ---- cut, join, keep
+/// Where a lathe's profile stops off the axis, and does not come round to where it began.
+static const double *left_open(const RShape *o) {
+    while (o->is == SHAPE_SOLID) { if (o->solid->is == SOLID_MOVED) o = &o->solid->moved.of; else if (o->solid->is == SOLID_WARP) o = &o->solid->warp.of; else return NULL; }
+    if (o->is != SHAPE_LATHE || !o->lathe.prof.n) return NULL;
+    const double *a = o->lathe.prof.p[0].c, *b = o->lathe.prof.p[o->lathe.prof.n - 1].c;
+    if (hypot(a[0] - b[0], a[1] - b[1]) < 1e-9) return NULL;
+    return fabs(a[0]) > 1e-6 ? a : fabs(b[0]) > 1e-6 ? b : NULL;
+}
+static RShape closed(Star *s, Val v, const char *what, const char *how) {
+    RShape o = call_shape(s, v, what); const double *p = BAD ? NULL : left_open(&o);
+    if (p) star_fail(s, "%s is a lathe left open at (%g, %g), so %s() cannot tell its inside: begin and end its profile on the axis, (0, z), or for a ring end it on its first point again", what, p[0], p[1], how);
+    return o;
+}
+static Val mixed(Star *s, Val self, const Val *a, const char *how) {
+    const Val *p; size_t n = 0; RSolidMix o = {.how = recipe_words(how)};
+    if (!star_items(s, a[0], &p, &n)) return WRONG_;
+    if (!n) STOP("%s() needs another solid", how);
+    o.of = closed(s, self, call_say(s, "what %s() is asked of", how), how);
+    for (size_t i = 0; i < n && !BAD; i++) ADD(o.with, closed(s, p[i], call_say(s, "what %s() takes", how), how));
+    return call_solid(s, solid_of(s, (RSolid){.is = SOLID_MIX, .mix = o}));
+}
+CALL(do_cut) { UNUSED_; return mixed(s, self, a, "cut"); }
+CALL(do_join) { UNUSED_; return mixed(s, self, a, "join"); }
+CALL(do_keep) { UNUSED_; return mixed(s, self, a, "keep"); }
+
+// ---- moved, mirrored, bent
+CALL(do_move) {
+    UNUSED_;
+    OPTIONS(b, "move", 0, "at", "rot", "scale", "m");
+    D3 scale = d3(1., 1., 1.);
+    if (has(&b, "scale")) { Val v = got(&b, "scale"); if (numeric(v)) { double x = num(s, v, "scale"); scale = d3(x, x, x); } else scale = vec3(s, v, "move() `scale`"); }
+    if (scale.c[0] == 0. || scale.c[1] == 0. || scale.c[2] == 0.) star_fail(s, "move() `scale` should not be zero");
+    Xf at = call_place(&b), by = xf_scale(scale);
+    return STEP(SOLID_MOVED, moved, me(self), xf_after(&at, &by));
+}
+CALL(do_mirror) {
+    UNUSED_;
+    OPTIONS(b, "mirror", 0, "axis", "weld", "keep");
+    if (flag(&b, "weld", false)) {
+        Text keep = call_one_of(&b, "keep", "+", (const char *const[]){"+", "-"}, 2);
+        ROpHalves h = {me(self), call_axis(&b, "axis", "x"), recipe_is(keep, "+") ? 1 : -1};
+        return call_model(s, (ROp){.is = OP_HALVES, .halves = h});
+    }
+    D3 by = d3(1., 1., 1.);
+    by.c[call_axis(&b, "axis", "x")] = -1.;
+    return STEP(SOLID_MOVED, moved, me(self), xf_scale(by));
+}
+static Val warped(Star *s, Val self, const Val *a, const char *how, double first) {
+    static const char *const N[] = {"amount", "axis", "start", "end"};
+    BOUND(b);
+    if (!star_bind(s, &b, how, N, COUNT(N), 1, a[0], a[1])) return WRONG_;
+    bool bend = !strcmp(how, "bend"); RSolidWarp o = {.of = me(self), .how = recipe_words(how)};
+    o.amount = real(&b, "amount", first);
+    if (bend && (o.amount == 0. || fabs(o.amount) > 360.)) star_fail(s, "bend() is by up to 360 degrees and not 0, is %g", o.amount);
+    o.axis = call_axis(&b, "axis", bend ? "x" : "z");
+    o.from = maybe(&b, "start");
+    o.to = maybe(&b, "end");
+    return call_solid(s, solid_of(s, (RSolid){.is = SOLID_WARP, .warp = o}));
+}
+CALL(do_bend) { UNUSED_; return warped(s, self, a, "bend", 0.); }
+CALL(do_twist) { UNUSED_; return warped(s, self, a, "twist", 0.); }
+CALL(do_taper) { UNUSED_; return warped(s, self, a, "taper", 1.); }
+
+// ---- edges, walls, fewer or more triangles
+CALL(do_bevel) {
+    UNUSED_;
+    OPTIONS(b, "bevel", 1, "r", "seg", "sharp", "within");
+    RSolidBevel o = {.of = me(self)};
+    if (has(&b, "within")) {
+        D3s c = call_points3(s, got(&b, "within"), "bevel() `within`");
+        if (c.n != 2) star_fail(s, "bevel() `within` is two corners of a box");
+        if (BAD) return WRONG_;
+        o.within.is = true;
+        for (int k = 0; k < 3; k++) { o.within.v.c[0].c[k] = least(c.p[0].c[k], c.p[1].c[k]); o.within.v.c[1].c[k] = most(c.p[0].c[k], c.p[1].c[k]); }
+    }
+    o.r = more(s, real(&b, "r", 0.), "bevel() `r`");
+    o.seg = count(&b, "seg", 2, 1);
+    if (o.seg > 16) o.seg = 16;
+    o.sharp = within(real(&b, "sharp", 35.), 5., 175.);
+    return call_solid(s, solid_of(s, (RSolid){.is = SOLID_BEVEL, .bevel = o}));
+}
+CALL(do_thicken) {
+    UNUSED_;
+    double t = num(s, a[0], "thicken() `t`");
+    if (t == 0.) star_fail(s, "thicken() `t` should not be zero");
+    return STEP(SOLID_THICKEN, thicken, me(self), t);
+}
+CALL(do_smooth) {
+    UNUSED_;
+    OPTIONS(b, "smooth", 0, "steps", "sharp");
+    uint32_t steps = count(&b, "steps", 1, 1); double sharp = real(&b, "sharp", 180.);
+    return STEP(SOLID_SMOOTH, smooth, me(self), steps > 5 ? 5 : steps, sharp);
+}
+static uint32_t as_u32(double x) { return x >= 4294967295. ? UINT32_MAX : x > 0. ? (uint32_t)x : 0; }
+CALL(do_fewer) {
+    UNUSED_;
+    OPTIONS(b, "fewer", 0, "tris", "error");
+    double tris = real(&b, "tris", 0.), error = real(&b, "error", 0.);
+    if (tris <= 0. && error <= 0.) star_fail(s, "fewer() needs `tris` or `error`");
+    return STEP(SOLID_FEWER, fewer, me(self), as_u32(tris), most(error, 0.));
+}
+CALL(do_dense) { UNUSED_; double edge = more_of(s, a[0], "dense() `edge`"); return STEP(SOLID_DENSE, dense, me(self), edge); }
+CALL(do_burst) {
+    UNUSED_;
+    OPTIONS(b, "burst", 0, "open", "petals", "start", "seed");
+    RTorn t = {.open = real(&b, "open", 95.)};
+    if (!among(t.open, 5., 170.)) star_fail(s, "burst() `open` is 5 to 170 degrees, is %g", t.open);
+    t.petals = count(&b, "petals", 7, 2);
+    if (t.petals > 40) t.petals = 40;
+    t.start = call_share(&b, "start", 0.35);
+    t.seed = call_seeded(&b);
+    return STEP(SOLID_BURST, burst, me(self), t);
+}
+CALL(do_rough) {
+    UNUSED_;
+    OPTIONS(b, "rough", 2, "amount", "size", "seed");
+    double amount = real(&b, "amount", 0.), size = more(s, real(&b, "size", 1.), "rough() `size`"), seed = fabs(real(&b, "seed", 1.));
+    return STEP(SOLID_ROUGH, rough, me(self), amount, size, seed >= 18446744073709551615. ? UINT64_MAX : (uint64_t)seed);
+}
+
+// ---- sculpted
+/// One more thing sculpted: straight after another, both are done in one go.
+static Val sculpted(Bound *b, Val self, RStep one) {
+    Star *s = b->s; RShape of = me(self); RRealOpt fine = sized(b, "fine");
+    if (BAD) return WRONG_;
+    RSculpt o = {.of = of, .fine = fine, .share = 1};
+    if (of.is == SHAPE_SOLID && of.solid->is == SOLID_SCULPT) {
+        const RSculpt *was = of.solid->sculpt;
+        o = *was;
+        o.steps = (RSteps){0};
+        for (size_t i = 0; i < was->steps.n; i++) ADD(o.steps, was->steps.p[i]);
+        if (was->fine.is && fine.is) o.fine.v = least(was->fine.v, fine.v); else if (!was->fine.is) o.fine = fine;
+    }
+    ADD(o.steps, one);
+    return call_solid(s, solid_of(s, (RSolid){.is = SOLID_SCULPT, .sculpt = NEW(RSculpt, o)}));
+}
+Text call_listed(Star *s, const char *const *p, size_t n) { const char *t = p[0]; for (size_t i = 1; i < n; i++) t = call_say(s, "%s, %s", t, p[i]); return recipe_words(t); }
+CALL(do_weather) {
+    UNUSED_;
+    static const char *const ALL[] = {"stone", "wood", "metal", "clay"};
+    OPTIONS(b, "weather", 1, "what", "age", "seed", "scale", "grain", "fine");
+    RStepWeather o = {.what = text(&b, "what", "stone")}; size_t k = 0;
+    if (BAD) return WRONG_;
+    while (k < 4 && !recipe_is(o.what, ALL[k])) k++;
+    if (k == 4) { const char *near = star_nearest(s, o.what, ALL, 4); if (near) STOP("weather() is for %t, not %q; did you mean %q?", call_listed(s, ALL, 4), o.what, recipe_words(near)); STOP("weather() is for %t, not %q", call_listed(s, ALL, 4), o.what); }
+    o.age = call_share(&b, "age", 0.6); o.scale = more(s, real(&b, "scale", 1.), "weather() `scale`"); o.grain = grain(&b); o.seed = call_seeded(&b);
+    return sculpted(&b, self, (RStep){.is = STEP_WEATHER, .weather = o});
+}
+CALL(do_worn) {
+    UNUSED_;
+    OPTIONS(b, "worn", 0, "r", "uneven", "seed", "fine");
+    RStepWorn o; o.r = sized(&b, "r"); o.uneven = call_share(&b, "uneven", 0.7); o.seed = call_seeded(&b);
+    return sculpted(&b, self, (RStep){.is = STEP_WORN, .worn = o});
+}
+CALL(do_chips) {
+    UNUSED_;
+    OPTIONS(b, "chips", 0, "n", "size", "seed", "fine");
+    RStepChips o; o.n = many(&b, "n", 400); o.size = sized(&b, "size"); o.seed = call_seeded(&b);
+    return sculpted(&b, self, (RStep){.is = STEP_CHIPS, .chips = o});
+}
+CALL(do_snap) {
+    UNUSED_;
+    OPTIONS(b, "snap", 2, "at", "way", "rough", "grain", "seed", "fine");
+    RStepSnap o; o.way = three(&b, "way", d3(1., 0., 0.));
+    if (o.way.c[0] == 0. && o.way.c[1] == 0. && o.way.c[2] == 0.) star_fail(s, "snap() `way` is the way to what breaks off, such as (1, 0, 0)");
+    o.at = three(&b, "at", (D3){0}); o.rough = sized(&b, "rough"); o.grain = grain(&b); o.seed = call_seeded(&b);
+    return sculpted(&b, self, (RStep){.is = STEP_SNAP, .snap = o});
+}
+CALL(do_drips) {
+    UNUSED_;
+    OPTIONS(b, "drips", 0, "n", "r", "long", "pool", "seed", "fine");
+    RStepDrips o; o.n = many(&b, "n", 200); o.r = sized(&b, "r"); o.long_ = call_share(&b, "long", 0.7); o.pool = most(real(&b, "pool", 0.), 0.); o.seed = call_seeded(&b);
+    return sculpted(&b, self, (RStep){.is = STEP_DRIPS, .drips = o});
+}
+CALL(do_tooled) {
+    UNUSED_;
+    OPTIONS(b, "tooled", 0, "deep", "wide", "seed", "fine");
+    RStepTooled o; o.deep = sized(&b, "deep"); o.wide = sized(&b, "wide"); o.seed = call_seeded(&b);
+    return sculpted(&b, self, (RStep){.is = STEP_TOOLED, .tooled = o});
+}
+CALL(do_pits) {
+    UNUSED_;
+    OPTIONS(b, "pits", 0, "size", "deep", "share", "seed", "fine");
+    RStepPits o; o.size = sized(&b, "size"); o.deep = sized(&b, "deep"); o.share = call_share(&b, "share", 0.4); o.seed = call_seeded(&b);
+    return sculpted(&b, self, (RStep){.is = STEP_PITS, .pits = o});
+}
+CALL(do_cracks) {
+    UNUSED_;
+    OPTIONS(b, "cracks", 0, "size", "deep", "share", "grain", "seed", "fine");
+    RStepCracks o; o.size = sized(&b, "size"); o.deep = sized(&b, "deep"); o.share = call_share(&b, "share", 0.4); o.grain = grain(&b); o.seed = call_seeded(&b);
+    return sculpted(&b, self, (RStep){.is = STEP_CRACKS, .cracks = o});
+}
+CALL(do_dents) {
+    UNUSED_;
+    OPTIONS(b, "dents", 0, "size", "deep", "share", "seed", "fine");
+    RStepDents o; o.size = sized(&b, "size"); o.deep = sized(&b, "deep"); o.share = call_share(&b, "share", 0.35); o.seed = call_seeded(&b);
+    return sculpted(&b, self, (RStep){.is = STEP_DENTS, .dents = o});
+}
+static const char *const MARKS[] = {"broken", "edge", "low", "run"};
+CALL(do_push) {
+    UNUSED_;
+    OPTIONS(b, "push", 1, "by", "low", "edge", "broken", "run", "fine");
+    RStepPush o = {.by = call_on_skin(s, got(&b, "by"), "push() `by`")};
+    if (o.by.is == FIELD_NUM && fabs(o.by.num) > 0.2) star_fail(s, "push() `by` is in metres: %g is %g cm", o.by.num, o.by.num * 100.);
+    for (size_t i = 0; i < COUNT(MARKS); i++) if (has(&b, MARKS[i])) ADD(o.marks, (RTextField){recipe_words(MARKS[i]), call_on_skin(s, got(&b, MARKS[i]), call_what(&b, MARKS[i]))});
+    return sculpted(&b, self, (RStep){.is = STEP_PUSH, .push = o});
+}
+CALL(do_mark) {
+    UNUSED_;
+    OPTIONS(b, "mark", 2, "name", "by", "fine");
+    RStepMark o = {.name = text(&b, "name", "")}; size_t k = 0;
+    while (k < COUNT(MARKS) && !recipe_is(o.name, MARKS[k])) k++;
+    if (k == COUNT(MARKS)) star_fail(s, "mark() is one of %t, not %q", call_listed(s, MARKS, COUNT(MARKS)), o.name);
+    o.by = call_on_skin(s, got(&b, "by"), "mark() `by`");
+    return sculpted(&b, self, (RStep){.is = STEP_MARK, .mark = o});
+}
+
+Val call_missing_on_solid(Star *s, Val v, Text name) { (void)v; return call_missing(s, "solid", name); }
+
+// ---- what goes on a garment of another material than it
+static Val beside(Star *s, Val self, const char *what, RExtra extra) {
+    if (BAD) return WRONG_;
+    RShape o = me(self);
+    if (o.is != SHAPE_SOLID || o.solid->is != SOLID_CLOTH || o.solid->cloth->fall.cut.is != CUT_WEAR) STOP("%s() is for a garment, cloth.wear(..), before anything else is done to it; %s", what,
+        !strcmp(what, "belt") ? "over anything else a belt is a strap round the waist, solid.loft of a flat section along solid.catmull([.., closed]), or the garment under it with its own .belt()"
+        : !strcmp(what, "buttons") || !strcmp(what, "zip") ? "on other cloth they are small solids set in a row, a.add(solid.lathe(..), \"Horn\", at=..)" : "on another strap it is solid.buckle(w)");
+    RCloth *c = NEW(RCloth, *o.solid->cloth);
+    c->extra = NEW(RExtra, extra);
+    return call_solid(s, solid_of(s, (RSolid){.is = SOLID_CLOTH, .cloth = c}));
+}
+static double or_more(Star *s, Val v, double usual, const char *what) { return given(v) ? more_of(s, v, what) : usual; }
+CALL(do_buttons) {
+    UNUSED_;
+    int64_t n = given(a[0]) ? a[0].i : 6;
+    if (n < 1 || n > 40) STOP("buttons() `n` is from 1 to 40, not %i", n);
+    double r = or_more(s, a[1], 0.0075, "buttons() `r`");
+    return beside(s, self, "buttons", (RExtra){.is = EXTRA_BUTTONS, .buttons = {(uint32_t)n, r}});
+}
+CALL(do_zip) { UNUSED_; double w = or_more(s, a[0], 0.006, "zip() `w`"); return beside(s, self, "zip", (RExtra){.is = EXTRA_ZIP, .zip = {w}}); }
+CALL(do_belt) { UNUSED_; double w = or_more(s, a[0], 0.036, "belt() `w`"), t = or_more(s, a[1], 0.0035, "belt() `t`"); return beside(s, self, "belt", (RExtra){.is = EXTRA_BELT, .belt = {w, t}}); }
+CALL(do_buckle) { UNUSED_; double w = or_more(s, a[0], 0.036, "buckle() `w`"); return beside(s, self, "buckle", (RExtra){.is = EXTRA_BUCKLE, .buckle = {w}}); }
+CALL(do_cord) {
+    UNUSED_;
+    double r = more_of(s, a[1], "cord() `r`"); RShape o = me(self); RCordOn on = {0};
+    if (o.is != SHAPE_SOLID) star_fail(s, "cord() is for cloth");
+    if (BAD) return WRONG_;
+    if (o.solid->is != SOLID_CLOTH) STOP("cord() is for cloth as it fell, before anything else is done to it");
+    if (is_text(a[0])) on = (RCordOn){.is = CORD_ON_NAMED, .named = said(a[0])};
+    else {
+        on = (RCordOn){.is = CORD_ON_DRAWN, .drawn = call_points2(s, a[0], "cord() `line`")};
+        if (on.drawn.n < 2) star_fail(s, "cord() `line` is a line's name, such as \"hem\", or two places or more on the cloth as it was cut: [(x, y), ..]");
+    }
+    if (BAD) return WRONG_;
+    RCloth *c = NEW(RCloth, *o.solid->cloth);
+    c->cord = (RCordOnRealOpt){true, {on, r}};
+    return call_solid(s, solid_of(s, (RSolid){.is = SOLID_CLOTH, .cloth = c}));
+}
+
+// ---- solid.*
+CALL(do_box) {
+    UNUSED_;
+    OPTIONS(b, "solid.box", 1, "size", "at", "rot", "bev", "seg", "m");
+    RShapeBox o = {.size = three(&b, "size", d3(1., 1., 1.))}; const double *z = o.size.c;
+    if (BAD) return WRONG_;
+    if (z[0] <= 0. || z[1] <= 0. || z[2] <= 0.) STOP("solid.box() size should be above zero on every axis, is %t", show(s, recipe_way_D3(), &o.size));
+    o.bev = most(least(real(&b, "bev", 0.), least(least(z[0], z[1]), z[2]) * 0.45), 0.);
+    o.seg = count(&b, "seg", 2, 1);
+    return call_set(s, (RShape){.is = SHAPE_BOX, .box = o}, &b);
+}
+CALL(do_cyl) {
+    UNUSED_;
+    OPTIONS(b, "solid.cyl", 2, "r", "h", "at", "rot", "r2", "seg", "m");
+    double r = more(s, real(&b, "r", 1.), "solid.cyl() `r`"), h = more(s, real(&b, "h", 1.), "solid.cyl() `h`") / 2., top = most(real(&b, "r2", r), 0.);
+    RShapeLathe o = {0};
+    ADD(o.prof, (D2){{0., -h}}); ADD(o.prof, (D2){{r, -h}});
+    if (top > 0.) ADD(o.prof, (D2){{top, h}});
+    ADD(o.prof, (D2){{0., h}});
+    o.seg = count(&b, "seg", 32, 3);
+    return call_set(s, (RShape){.is = SHAPE_LATHE, .lathe = o}, &b);
+}
+CALL(do_ball) {
+    UNUSED_;
+    OPTIONS(b, "solid.ball", 1, "r", "at", "rot", "seg", "m");
+    Val v = got(&b, "r"); D3 r;
+    if (numeric(v)) { double x = num(s, v, "r"); r = d3(x, x, x); } else r = vec3(s, v, "solid.ball() `r`");
+    if (r.c[0] <= 0. || r.c[1] <= 0. || r.c[2] <= 0.) star_fail(s, "solid.ball() `r` should be above zero");
+    RShapeLathe o = {.seg = count(&b, "seg", 24, 4)};
+    Xf at = call_place(&b), by = xf_scale(r);
+    if (BAD) return WRONG_;
+    uint32_t half = o.seg / 2;
+    for (uint32_t i = 0; i <= half; i++) { double t = 3.14159265358979323846264338327950288 * i / half; ADD(o.prof, (D2){{i == 0 || i == half ? 0. : sin(t), -cos(t)}}); }
+    return STEP(SOLID_MOVED, moved, (RShape){.is = SHAPE_LATHE, .lathe = o}, xf_after(&at, &by));
+}
+CALL(do_sheet) { UNUSED_; OPTIONS(b, "solid.sheet", 3, "outer", "holes", "t", "at", "rot", "bev", "seg", "m"); RShape o = call_sheet(&b); return call_set(s, o, &b); }
+CALL(do_lathe) { UNUSED_; OPTIONS(b, "solid.lathe", 1, "prof", "at", "rot", "seg", "rim", "inside", "m", "sharp"); RShape o = call_lathe(&b); return call_set(s, o, &b); }
+CALL(do_tube) { UNUSED_; OPTIONS(b, "solid.tube", 2, "pts", "r", "seg", "bend", "at", "rot", "cap", "closed", "m"); RShape o = call_tube(&b); return call_set(s, o, &b); }
+CALL(do_loft) { UNUSED_; OPTIONS(b, "solid.loft", 1, "loops", "cap", "wear", "at", "rot", "m"); RShape o = call_loft(&b); return call_set(s, o, &b); }
+CALL(do_surface) {
+    UNUSED_;
+    OPTIONS(b, "solid.surface", 1, "fn", "nu", "nv", "close_u");
+    Val f = got(&b, "fn"); uint32_t nu = count(&b, "nu", 16, 1), nv = count(&b, "nv", 16, 1); bool close = flag(&b, "close_u", false);
+    if (BAD) return WRONG_;
+    if (nu > 512) nu = 512;
+    if (nv > 512) nv = 512;
+    uint32_t across = close ? nu : nu + 1; RShapeMesh o = {0};
+    for (uint32_t j = 0; j <= nv; j++) for (uint32_t i = 0; i < across; i++) {
+        Val p = star_call(s, f, (const Val[]){star_num((double)i / nu), star_num((double)j / nv)}, 2);
+        if (wrong(p)) return star_fail_in(s, "solid.surface() `fn`: ");
+        D3 at = vec3(s, p, "solid.surface() `fn(u, v)`");
+        if (BAD) return WRONG_;
+        ADD(o.positions, v3((float)at.c[0], (float)at.c[1], (float)at.c[2]));
+    }
+    for (uint32_t j = 0; j < nv; j++) for (uint32_t i = 0; i < nu; i++) {
+        uint32_t on = (i + 1) % across, q[4] = {j * across + i, j * across + on, (j + 1) * across + on, (j + 1) * across + i};
+        ADD(o.tris, (Tri){{q[0], q[1], q[2]}}); ADD(o.tris, (Tri){{q[0], q[2], q[3]}});
+    }
+    return call_solid(s, (RShape){.is = SHAPE_MESH, .mesh = o});
+}
+CALL(do_mesh) {
+    UNUSED_;
+    D3s p = call_points3(s, a[0], "solid.mesh() `points`"), t; RShapeMesh o = {0}; double n = (double)p.n;
+    if (BAD) return WRONG_;
+    for (size_t i = 0; i < p.n; i++) ADD(o.positions, v3((float)p.p[i].c[0], (float)p.p[i].c[1], (float)p.p[i].c[2]));
+    t = call_points3(s, a[1], "solid.mesh() `tris`");
+    if (BAD) return WRONG_;
+    for (size_t i = 0; i < t.n; i++) {
+        const double *c = t.p[i].c;
+        for (int k = 0; k < 3; k++) if (!(c[k] >= 0. && c[k] < n && c[k] == trunc(c[k]))) STOP("solid.mesh() has a triangle %t of %g points", show(s, recipe_way_D3(), &t.p[i]), n);
+        ADD(o.tris, (Tri){{(uint32_t)c[0], (uint32_t)c[1], (uint32_t)c[2]}});
+    }
+    return call_solid(s, (RShape){.is = SHAPE_MESH, .mesh = o});
+}
+/// Notes that the recipe reads a file, for the engine to read it before anything is made.
+bool call_reads(Star *s, Text path) {
+    bool glb = path.n >= 4 && (!strncasecmp(path.p + path.n - 4, ".glb", 4) || !strncasecmp(path.p + path.n - 4, ".fbx", 4)); RTextSpans *f = &store(s)->recipe.files;
+    if (BAD) return false;
+    if (!glb) { star_fail(s, "%q is not a .glb or an .fbx", path); return false; }
+    for (size_t i = 0; i < f->n; i++) if (recipe_alike(f->p[i].a, path)) return true;
+    ADD(*f, (RTextSpan){path, here(s)});
+    return true;
+}
+CALL(do_file) {
+    UNUSED_;
+    OPTIONS(b, "solid.file", 1, "path", "only", "at", "rot", "m");
+    RSolidFile o = {.path = text(&b, "path", "")};
+    if (!call_reads(s, o.path)) return WRONG_;
+    o.only = maybe_text(&b, "only");
+    return call_set(s, solid_of(s, (RSolid){.is = SOLID_FILE, .file = o}), &b);
+}
+static const Param EDGE[] = {{"edge", P_ANY}}, THICK[] = {{"t", P_ANY}}, NR[] = {{"n", P_INT | P_OPT}, {"r", P_ANY | P_OPT}}, W[] = {{"w", P_ANY | P_OPT}}, WT[] = {{"w", P_ANY | P_OPT}, {"t", P_ANY | P_OPT}}, LINE[] = {{"line", P_ANY}, {"r", P_ANY}},
+    MESH[] = {{"points", P_ANY}, {"tris", P_ANY}}, WITH[] = {{"with", P_REST}};
+const Native call_ON_SOLID[] = {{"cut", do_cut, PARAMS(WITH), NULL, NULL}, {"join", do_join, PARAMS(WITH), NULL, NULL}, {"keep", do_keep, PARAMS(WITH), NULL, NULL}, TAKES("move", do_move), {"buttons", do_buttons, PARAMS(NR), NULL, NULL},
+    {"zip", do_zip, PARAMS(W), NULL, NULL}, {"belt", do_belt, PARAMS(WT), NULL, NULL}, {"buckle", do_buckle, PARAMS(W), NULL, NULL}, {"cord", do_cord, PARAMS(LINE), NULL, NULL}, TAKES("mirror", do_mirror), TAKES("bevel", do_bevel),
+    {"thicken", do_thicken, PARAMS(THICK), NULL, NULL}, TAKES("smooth", do_smooth), TAKES("fewer", do_fewer), {"dense", do_dense, PARAMS(EDGE), NULL, NULL}, TAKES("bend", do_bend), TAKES("burst", do_burst), TAKES("twist", do_twist), TAKES("taper", do_taper),
+    TAKES("rough", do_rough), TAKES("weather", do_weather), TAKES("worn", do_worn), TAKES("chips", do_chips), TAKES("snap", do_snap), TAKES("drips", do_drips), TAKES("tooled", do_tooled), TAKES("pits", do_pits), TAKES("cracks", do_cracks),
+    TAKES("dents", do_dents), TAKES("push", do_push), TAKES("mark", do_mark)};
+const size_t call_N_ON_SOLID = COUNT(call_ON_SOLID);
+const HostType call_SOLID = {.name = "solid", .methods = call_ON_SOLID, .n = COUNT(call_ON_SOLID), .attr = call_missing_on_solid, .show = show_solid};
+const Native call_SOLIDS[] = {TAKES("box", do_box), TAKES("cyl", do_cyl), TAKES("ball", do_ball), TAKES("sheet", do_sheet), TAKES("lathe", do_lathe), TAKES("tube", do_tube), TAKES("loft", do_loft), TAKES("surface", do_surface),
+    {"mesh", do_mesh, PARAMS(MESH), NULL, NULL}, TAKES("file", do_file)};
+const size_t call_N_SOLIDS = COUNT(call_SOLIDS);

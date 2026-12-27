@@ -1,0 +1,103 @@
+// What the files of c/call share. A mistake stays told (star_fail keeps the first), so a call reads all it takes, one after another in
+// the order of the Rust's, and asks once whether any was wrong, before it does anything with them.
+#pragma once
+#include "call/call.h"
+
+#define COUNT(list) (sizeof(list) / sizeof *(list))
+/// A function a recipe calls: `a` is {what was given by place, what by name}.
+#define CALL(name) static Val name(Star *s, Val self, const Val *a, const Native *of)
+#define UNUSED_ (void)self, (void)a, (void)of
+/// Its options, in order, the first `required` of which must be there, read from `a` into the Bound `b`.
+#define OPTIONS(b, called, required, ...) static const char *const b##_names[] = {__VA_ARGS__}; BOUND(b); if (!star_bind(s, &b, called, b##_names, COUNT(b##_names), required, a[0], a[1])) return WRONG_
+#define WRONG_ ((Val){.kind = V_WRONG})
+#define STOP(...) return star_fail(s, __VA_ARGS__)
+#define BAD star_failed(s)
+
+static inline CallStore *store(Star *s) { return star_of(s); }
+static inline RSpan here(Star *s) { RSpan o = {.file = store(s)->file}; star_here(s, &o.line, &o.col); return o; }
+#define NEW(T, ...) ({ T *new_ = star_room(s, sizeof *new_); *new_ = (__VA_ARGS__); new_; })
+#define ADD(list, ...) PUSH(store(s)->m, list, __VA_ARGS__)
+#define LONG(list, n) SIZED(store(s)->m, list, n)
+
+// ---- one value
+/// Whether it is a number: `num(v, ..).is_ok()`.
+static inline bool numeric(Val v) { return v.kind == V_BOOL || (v.kind == V_INT && v.i >= INT32_MIN && v.i <= INT32_MAX) || (v.kind == V_NUM && v.d == v.d); }
+static inline double num(Star *s, Val v, const char *what) { double x = 0.; star_a_num(s, v, what, &x); return x; }
+static inline D3 vec3(Star *s, Val v, const char *what) { D3 o = {0}; star_a_vec(s, v, what, o.c, 3); return o; }
+static inline D2 vec2(Star *s, Val v, const char *what) { D2 o = {0}; star_a_vec(s, v, what, o.c, 2); return o; }
+/// Whether it can be read as so many numbers; no mistake where it cannot.
+bool call_tried(Star *s, Val v, double *out, size_t n);
+D2s call_points2(Star *s, Val v, const char *what);
+D3s call_points3(Star *s, Val v, const char *what);
+static inline Text said(Val v) { return v.kind == V_TEXT ? (Text){v.text->p, v.text->n} : (Text){0}; }
+static inline bool is_text(Val v) { return v.kind == V_TEXT; }
+static inline Text show(Star *s, const Way *w, const void *of) { return recipe_debug(store(s)->m, w, of); }     // {:?}, for a mistake
+
+// ---- one option: what was given, or what is said here
+static inline Val got(Bound *b, const char *n) { return star_in_bound(b, n); }
+static inline bool has(Bound *b, const char *n) { return given(star_in_bound(b, n)); }
+static inline double real(Bound *b, const char *n, double or) { bound_num(b->s, b, n, &or); return or; }
+static inline uint32_t count(Bound *b, const char *n, uint32_t or, uint32_t least_) { bound_count(b->s, b, n, least_, &or); return or; }
+static inline bool flag(Bound *b, const char *n, bool or) { bound_bool(b->s, b, n, &or); return or; }
+static inline Text text(Bound *b, const char *n, const char *or) { Text t = recipe_words(or); bound_text(b->s, b, n, &t); return t; }
+static inline D3 three(Bound *b, const char *n, D3 or) { bound_nums(b->s, b, n, or.c, 3); return or; }
+static inline RRealOpt maybe(Bound *b, const char *n) { return has(b, n) ? (RRealOpt){true, real(b, n, 0.)} : (RRealOpt){0}; }
+static inline RTextOpt maybe_text(Bound *b, const char *n) { return has(b, n) ? (RTextOpt){true, text(b, n, "")} : (RTextOpt){0}; }
+Ids call_ints(Bound *b, const char *n);
+/// `at` and `rot`, or a given `m`, as one.
+Xf call_place(Bound *b);
+/// "x", "y" or "z".
+uint8_t call_axis(Bound *b, const char *n, const char *or);
+/// "solid.box() `size`"
+const char *call_what(Bound *b, const char *n);
+const char *call_say(Star *s, const char *how, ...) __attribute__((format(printf, 2, 3)));
+static inline bool among(double x, double lo, double hi) { return x >= lo && x <= hi; }        // no NaN is
+
+// ---- the things a recipe holds
+typedef struct { size_t index; Text name; } Handle;           // of an Asset, a sim or a figure: its place in the recipe
+extern const HostType call_ASSET, call_XF, call_RNG, call_SOLID, call_SHATTER, call_SIM;
+static inline void *held(Val v, const HostType *t) { return v.kind == V_HOST && v.host->type == t ? v.host->of : NULL; }
+RAssetRecipe *call_asset(Star *s, Val self);
+bool call_add_part(Star *s, Val self, Bound *b, RShape shape, Text mat, Xf xf, RUv usual);
+Text call_named(Star *s, Val v, const char *what);            // an asset by its handle or its name
+RSpot call_spot(Star *s, Val v, const char *what);
+Json call_json(Star *s, Val v);                               // as serde has it; false in BAD where it cannot be
+uint64_t call_seed(Text t);                                   // `seed_of`: FNV-1a
+D3s call_bend(Star *s, const D3s *p, double bend);            // `bend_path`
+
+bool call_taken(Star *s, Text name);                            // whether a figure or an asset is called that already
+bool call_no_name(Text name);                                 // no name for a file
+
+// ---- shapes, which several calls read the same way
+RShape call_sheet(Bound *b), call_lathe(Bound *b), call_tube(Bound *b), call_loft(Bound *b);
+RShape call_shape(Star *s, Val v, const char *what);
+Val call_solid(Star *s, RShape shape);
+static inline RShape solid_of(Star *s, RSolid one) { return (RShape){.is = SHAPE_SOLID, .solid = NEW(RSolid, one)}; }
+#define STEP(kind, field, ...) call_solid(s, solid_of(s, (RSolid){.is = kind, .field = {__VA_ARGS__}}))
+Val call_set(Star *s, RShape shape, Bound *b);                // where `at` and `rot` put it
+
+D2s call_rr(Star *s, double w, double h, double r, uint32_t seg, double cx, double cy);     // `rr_points`
+int call_added(Star *s, Val self, const Val *a);              // what `add` was given is a kit, whose parts it puts there itself: 1; -1: told; 0: it is none
+RTexture *call_texture(Star *s, const Val *a);                // star_tex `texture_of`. NULL: told
+bool call_stuff(Star *s, const Val *a, RStuff *out);          // star_tex `stuff_of`
+
+// ---- fields and models, asked for by more than one file
+extern const HostType call_FIELD;
+RField call_field(Star *s, Val v, const char *what);          // star_tex `field`: a number, or tex.*
+RField call_on_skin(Star *s, Val v, const char *what);        // one that asks nothing of a picture
+Text call_one_of(Bound *b, const char *n, const char *or, const char *const *all, size_t many);      // star_model `one_of`
+static inline Val call_model(Star *s, ROp op) { return BAD ? WRONG_ : call_solid(s, solid_of(s, (RSolid){.is = SOLID_MODEL, .model = NEW(ROp, op)})); }
+double call_share(Bound *b, const char *n, double usual);     // from 0 to 1
+uint32_t call_seeded(Bound *b);
+bool call_reads(Star *s, Text path);
+Text call_listed(Star *s, const char *const *p, size_t n);    // "a, b, c"
+
+// ---- what each file gives a recipe
+extern const Native call_TEXS[], call_ASSETS[], call_SOLIDS[], call_ALONES[], call_ON_SOLID[], call_PHYSICS[];
+extern const size_t call_N_TEXS, call_N_ASSETS, call_N_SOLIDS, call_N_ALONES, call_N_ON_SOLID, call_N_PHYSICS;
+Val call_later(Star *s, const char *name);
+/// `attr` of a kind: a call the Rust has on it and the C has not yet.
+Val call_missing(Star *s, const char *kind, Text name);
+Val call_missing_on_solid(Star *s, Val v, Text name);
+extern const Param call_OPTIONS[2];                           // *args, **kwargs
+#define TAKES(name, fn) {name, fn, call_OPTIONS, 2, NULL, NULL}
