@@ -20,3 +20,31 @@ fn run(what: &str, f: fn()) { f(); println!("{what}: {} numbers held against eac
 mod scenes;
 #[test] fn made_up_scenes() { run("made-up scenes", || scenes::made_up(0, 60)) }
 #[test] fn a_picture_by_bands() { run("bands", scenes::bands) }
+
+// ------------------------------------------------------------------ as they are asked for
+#[path = "c_render/asked.rs"]
+mod asked;
+#[allow(unused_imports)]
+use relay_art::*;
+#[path = "../src/render"]
+#[allow(dead_code, unused_imports)]
+mod render {
+    pub use relay_art::render::*;
+    pub mod scene { pub use crate::scenes::Both as Scene; pub use relay_art::render::scene::{cast, Catch, Thing}; }
+    pub mod shoot { pub use crate::asked::develop; pub use relay_art::render::shoot::{Film, Print, Shot, Tone}; }
+    pub mod draw;
+    pub mod calls;
+    pub mod around;
+    pub mod shaped;
+}
+mod service {
+    pub use relay_art::service::{fail, inside, write_atomic};
+    pub struct Service(pub relay_art::service::Service);
+    impl Service { pub fn read_recipe(root: &std::path::Path, rel: &str) -> Result<(std::path::PathBuf, String), serde_json::Value> { relay_art::service::Service::read_recipe(root, rel) } }
+    impl std::ops::Deref for Service { type Target = relay_art::service::Service; fn deref(&self) -> &Self::Target { &self.0 } }
+}
+fn asked_for(what: &str, f: fn()) { f(); println!("{what}: {} numbers held against each other", c::held_by_all()) }
+#[test] fn pictures_by_every_light_and_mood() { asked_for("moods", asked::moods) }
+#[test] fn pictures_under_every_sky() { asked_for("skies", asked::skies) }
+#[test] fn pictures_with_every_effect() { asked_for("effects", asked::effects) }
+#[test] fn pictures_of_the_recipes() { asked_for("recipes", asked::recipes) }

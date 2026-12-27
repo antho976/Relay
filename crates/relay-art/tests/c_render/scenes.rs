@@ -47,6 +47,7 @@ pub fn rules(r: &Rules) -> c::Rules { c::Rules { depth: r.depth, caustics: r.cau
 /// A scene of both.
 pub struct Both { pub rust: Scene, pub c: c::Scene, pub mem: Box<Mem>, pub keep: Keep }
 unsafe impl Sync for Both {}
+unsafe impl Send for Both {}
 
 pub fn both(moments: &[&[Thing]], least: f32, lights: Vec<Light>, world: Arc<World>, catch: Option<Catch>, threads: u32) -> Both {
     let (mut mem, mut keep) = (Mem::new(), Keep::default());

@@ -279,3 +279,8 @@ pub fn same(what: &dyn Fn() -> String, rust: &(impl Bits + ?Sized), c: &(impl Bi
 #[macro_export]
 macro_rules! same { ($rust:expr, $c:expr, $($what:tt)+) => { $crate::c::same(&|| format!($($what)+), &$rust, &$c) } }
 pub fn held() -> usize { HELD.replace(0) }
+
+/// How many numbers other threads held against each other, for [`held`] of the test's own.
+static ELSE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+pub fn same_said() { ELSE.fetch_add(HELD.replace(0), std::sync::atomic::Ordering::Relaxed); }
+pub fn held_by_all() -> usize { same_said(); ELSE.swap(0, std::sync::atomic::Ordering::Relaxed) }
