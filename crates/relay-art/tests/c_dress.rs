@@ -19,6 +19,8 @@ mod cut;
 mod moves;
 #[path = "c_dress/swings.rs"]
 mod swings;
+#[path = "c_dress/armour.rs"]
+mod armour;
 
 use relay_art::engine::Engine;
 use relay_art::rig::Figure;
@@ -248,3 +250,29 @@ fn swung_c() { swung(5..7) }
 /// Bones and weights fitted to made-up cloth.
 #[test]
 fn followed() { let n = swings::fits(&mut Rng(12), 400); println!("{n} shares the same"); assert!(n > 100_000) }
+const ARMED: &[&str] = &[
+    "f.human(masc=.9, tris=6000)\nf.armor(['pauldron', 'poleyn', 'gauntlet', 'breastplate', 'faulds', 'tasset', 'sabaton', 'cuisse', 'greave'], 'Steel')",
+    "f.human(masc=.2, height=1.6, tris=6000)\nf.armor(['backplate', 'breastplate', 'gorget', 'rerebrace', 'vambrace', 'couter', 'tasset', 'faulds', 'helm'], 'Steel')",
+    "f.human(masc=.6, tris=6000)\nf.shoes('boot', 'Leather')\nf.plate('sabaton', 'Steel', lames=6)\nf.plate('pauldron', 'Steel', lames=4)\nf.plate('belt', 'Leather')\nf.plate('tasset', 'Steel', lames=3)",
+];
+/// Armour's own bones, as they are put in and as a body moves.
+#[test]
+fn armed() {
+    let (e, mut r, mut n, mut times) = (Engine::default(), Rng(13), 0, [0.; 2]);
+    for (i, of) in ARMED.iter().enumerate() {
+        if only("BODY").is_some_and(|x| x != i.to_string()) { continue }
+        let text = format!("f = Figure('SK_One')\n{of}\nf.done()\nf.clip('Walk', loop=True).walk(1.4)\nf.clip('Cut').strike('slash')\nf.clip('Jump').jump(high=.5)");
+        let recipe = e.recipe("t.star", &text).unwrap_or_else(|x| panic!("{of}: {x}"));
+        let mut recipe = (*recipe).clone();
+        recipe.figures[0].texture = None;
+        let k = armour::put_on(&format!("{i}"), &recipe.figures[0], &body(&e, of.lines().next().unwrap()), &mut r);
+        println!("{i}: {k} the same as they are put on");
+        let f = e.figures(None, &recipe, &[]).unwrap_or_else(|x| panic!("{of}: {x}")).remove(0).figure;
+        assert!(!f.slides.is_empty() && !f.hung.is_empty());
+        let j = armour::moved(&format!("{i}"), &f, &mut r, &mut times);
+        println!("{i}: {j} the same as they move, {} lames, {} that hang, Rust {:.1} s, C {:.1} s so far", f.slides.len(), f.hung.len(), times[0], times[1]);
+        n += k + j;
+    }
+    println!("{n} the same");
+    assert!(n > 10_000);
+}
