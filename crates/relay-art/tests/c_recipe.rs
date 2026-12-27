@@ -320,10 +320,12 @@ fn c(source: &str) -> Told {
 fn apart(source: &str) -> Option<String> {
     let c = c(source);
     if let Err(e) = &c { if let Some(i) = e.3.find("not in C yet: ") { return Some(e.3[i..].to_string()) } }
-    if let Ok(c) = &c { if let Some(i) = c[5].starts_with("wrong ").then(|| c[5].find("not in C yet: ")).flatten() { return Some(c[5][i..].split(" None").next().unwrap().to_string()) } }
+    // What cannot be settled in C yet is compared as it was said.
+    let half = match &c { Ok(c) => c[5].starts_with("wrong ").then(|| c[5].find("not in C yet: ")).flatten().map(|i| c[5][i..].split(" None").next().unwrap().to_string()), Err(_) => None };
     let rust = rust(source);
     if std::env::var("RECIPE_TOLD").is_ok() { match &rust { Err(e) => eprintln!("told: {}:{} {}", e.0, e.1, e.3), Ok(r) => eprintln!("ran: {}, {} bytes, {}", source.lines().next().unwrap(), r[5].len(), r[5].split("warnings: ").nth(1).unwrap_or(&r[5]).chars().take(300).collect::<String>()) } }
     if c == rust { return None }
+    if let (Some(h), Ok(a), Ok(b)) = (&half, &rust, &c) { if a[..5] == b[..5] { return Some(h.clone()) } }
     Some(match (&rust, &c) {
         (Ok(a), Ok(b)) => { let k = (0..6).find(|k| a[*k] != b[*k]).unwrap(); part(["said", "said, as JSON", "stuffs", "stuffs, as JSON", "keys", "settled"][k], &a[k], &b[k]) }
         (Err(a), Err(b)) => {

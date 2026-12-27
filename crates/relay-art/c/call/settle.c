@@ -103,6 +103,7 @@ static void vehicles(Star *s) {
         if (!a->texture && of->look.pixels) { c.texture.span = span; a->texture = NEW(RTexture, c.texture); }
     }
     for (size_t i = 0; i < all->n; i++) bare |= !all->p[i].texture;
+    for (size_t i = 0; i < recipe(s)->figures.n; i++) bare |= !recipe(s)->figures.p[i].texture;
     for (size_t i = 0; i < names.n; i++) {
         const Bare *b = &names.p[i]; size_t had = store(s)->stuffs.n;
         coated(s, b->name, b->span);
@@ -361,17 +362,21 @@ static const char *nearest(Star *s, Text to, const RTexts *of) {
 }
 /// {:?} of a name.
 static const char *quoted(Star *s, Text t) { Text q = show(s, recipe_way_Text(), &t); return call_say(s, "%.*s", (int)q.n, q.p); }
+/// Those of `all` whose names are in the text, as JSON has them.
+static void named(Star *s, Text in, const RStuffs *all, bool *used, RStuffs *own) {
+    for (size_t k = 0; k < all->n; k++) {
+        JsonOut o = json_out(store(s)->m, false);
+        json_say_n(&o, all->p[k].name.p ? all->p[k].name.p : "", all->p[k].name.n);
+        if (memmem(in.p, in.n, o.to.p, o.to.n)) { used[k] = true; ADD(*own, all->p[k]); }
+    }
+}
 static bool made_of(Star *s, CallWrong *wrong) {
     const RStuffs *all = &store(s)->stuffs; RTexts known = {0}; bool *used = star_room(s, all->n + 1);
     memset(used, 0, all->n + 1);
     for (size_t i = 0; i < recipe(s)->assets.n; i++) {
         RAssetRecipe *a = &recipe(s)->assets.p[i]; Text said_ = call_json_text(store(s)->m, recipe_way_RAssetRecipe(), a); RStuffs own = {0};
         for (size_t k = 0; k < a->parts.n; k++) ADD(known, a->parts.p[k].mat);
-        for (size_t k = 0; k < all->n; k++) {
-            JsonOut o = json_out(store(s)->m, false);
-            json_say_n(&o, all->p[k].name.p ? all->p[k].name.p : "", all->p[k].name.n);
-            if (memmem(said_.p, said_.n, o.to.p, o.to.n)) { used[k] = true; ADD(own, all->p[k]); }
-        }
+        named(s, said_, all, used, &own);
         if (a->texture) {
             RTexture *t = NEW(RTexture, *a->texture); RTextMats mats = {0}; RTexSets sets = {0};      // its lists may be another asset's too
             for (size_t k = 0; k < t->mats.n; k++) ADD(mats, t->mats.p[k]);
@@ -387,6 +392,11 @@ static bool made_of(Star *s, CallWrong *wrong) {
             for (size_t k = 0; k < own.n; k++) if (!fit(s, t, &own.p[k], wrong)) return false;
         }
         a->stuffs = own;
+    }
+    for (size_t i = 0; i < recipe(s)->figures.n; i++) {                       // all of them only move something: call_settled
+        RFigureRecipe *f = &recipe(s)->figures.p[i]; RStuffs own = {0};
+        named(s, call_json_text(store(s)->m, recipe_way_RFigureRecipe(), f), all, used, &own);
+        f->stuffs = own;
     }
     for (size_t i = 0; i < all->n; i++) {
         const char *near, *name = quoted(s, all->p[i].name);
@@ -414,9 +424,12 @@ static void warned(Star *s) {
     }
 }
 
+/// A figure physics.sim() began: it moves what others are, and wears nothing.
+static bool only_moves(const RFigureRecipe *f) { return f->sim && !f->parts.n && !f->plates.n && !f->shoes.n && !f->gloves.n && !f->hung.n && !f->beast && !f->texture; }
 bool call_settled(Star *s, CallWrong *wrong) {
-    RRecipe *r = recipe(s); Parts bared = {0}, wet = {0}; RTexts own = {0}; bool falls = false;
-    if (r->figures.n || r->place || r->covers.n || r->waters.n) { call_later(s, "a figure, a place, a cover"); return true; }
+    RRecipe *r = recipe(s); Parts bared = {0}, wet = {0}; RTexts own = {0}; bool falls = false, figures = false;
+    for (size_t i = 0; i < r->figures.n; i++) figures |= !only_moves(&r->figures.p[i]);
+    if (figures || r->place || r->covers.n || r->waters.n) { call_later(s, "a figure, a place, a cover"); return true; }
     asked(s);
     vehicles(s);
     // The stones water brings with it are stones, whether or not a recipe says so.

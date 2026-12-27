@@ -74,10 +74,17 @@ What planted bugs showed (27 Dec): reading a freed list and reading leftovers in
 | file: JSON, PNG, .glb, saving | 950, and what is used of serde_json, png and fdeflate | file/, other/miniz | 160,000 texts, 120,000 pictures, 81,000 .glb files (made up and spoilt) and the repository's own, bit for bit; small PNGs the same pixels, not always the same bytes | clean; ten minutes of libFuzzer a reader (`file/fuzz.sh`) | JSON read 27 %, .glb 65 to 75 %, PNG 95 to 103 % of the Rust's time |
 | mesh: points and faces, weld, triangles, edges, report, winding, the four trees | 2,870, and 1,080 of earcutr | mesh/, base/vec, base/sort | 862 meshes of the recipes (14.5 million faces), and made up ones: 24 million answers, bit for bit | clean | weld 53 to 88 %, trees 63 to 107 %, nearest 92 to 106 %, rays 80 to 89 %, wide rays 97 to 111 % |
 | star: the recipe language | crates starlark, starlark_syntax | star/ | 96 recipes (stand-ins for the tool's calls), 1,214 small programs, 200,000 made or spoilt: the same but for what tests/c_star.rs names and counts | clean | saint.star 79 %, sculpt.star 106 % (0.1 ms), the other 16 recipes less than the Rust, a loop-heavy program 111 % |
+| recipe, call: what a recipe says, and what it can call (starlib, star_physics, _solid, _model, _tex, _vehicle, _room, _world; `eval`; the cache's keys) | 7,280, and what they use of world, tex, room, vehicle | recipe/, call/, other/blake3 | the finished recipe, settled and not, as `{:?}`, as JSON and its keys: 68 of the repository's 96 recipes (21 want Figure, 7 tex.cover), 3,741 quoted or made ones, 52 written for it; 94,935 wrong uses the same words and place | clean | 72 to 81 % of the Rust's time |
 
 Where mesh is not the Rust, on purpose: a mesh with places that are not there is refused by `mesh_wrong` (the Rust stops at it); a face of
 five corners or more whose corners are no numbers is cut as a fan (the Rust's cutter stops); a point as far off as cells can be
 counted has none beside it (the Rust's weld stops, or wraps round); a face of no corners stays as it is when turned over (the Rust gives it one). No hash map's order shows in what relay-mesh makes: it has none. A NaN is a NaN, whichever.
+
+Where recipe and call are not the Rust, on purpose: a loop that never ends is told at the statement the C is at (star's own count, not the
+Rust's bytecode); of several names equally near a misspelt one, "did you mean" takes the first in the order of the table (the Rust's comes
+from a hash table's). A call that is not in C yet ends the recipe with "not in C yet: " and its name. What a call asks of paints, rooms,
+fonts and the like is handed in (`CallHelp` in call/call.h). When stuff/ is here, `stuff_like` answers one of those, and
+`water_settle` and `stuff_settle` take the place of `water` and `made_of` in call/settle.c, which are the same rules written twice.
 
 ## Later (ideas, not now)
 - `Bvh::ray` and `meets` given `f32::MAX` as the limit go through the whole tree where nothing is met: a box that is missed is

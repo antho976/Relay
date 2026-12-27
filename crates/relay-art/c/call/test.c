@@ -82,7 +82,8 @@ static size_t run(const char *text, size_t n, bool look, const CallHelp *help) {
     Mem m; mem_open(&m);
     StarRules rules = star_rules(); rules.steps = 200000; rules.seconds = 2.; rules.bytes = (size_t)64 << 20;
     CallStore said; CallWrong wrong = {0}; size_t size = 0;
-    if (call_run(&m, &rules, text, n, help, &said, &wrong)) {
+    if (!look) size = call_eval(&m, &rules, text, n, help, &said, &wrong);
+    else if (call_run(&m, &rules, text, n, help, &said, &wrong)) {
         Text t = recipe_debug(&m, recipe_way_RRecipe(), &said.recipe); size = t.n + 1;
         if (look) {
             RRecipe again;
@@ -96,7 +97,9 @@ static size_t run(const char *text, size_t n, bool look, const CallHelp *help) {
             if (call_settle(&said, &wrong)) size += recipe_debug(&m, recipe_way_RRecipe(), &said.recipe).n;
             else if (!wrong.message.n) give_up("not settled, without a reason");
         }
-    } else if (!wrong.message.n) give_up("refused without a reason");
+    }
+    if (size) {}
+    else if (!wrong.message.n) give_up("refused without a reason");
     else if (getenv("CALL_TOLD") && look) printf("%.*s\n", (int)wrong.message.n, wrong.message.p);
     mem_close(&m);
     return size;
@@ -128,7 +131,7 @@ int main(int n, char **a) {
     } else if (!strcmp(a[1], "speed")) {
         struct timespec from, to; double best = 1e9; size_t len = strlen(all.text);
         for (size_t i = 0; i < many; i++) { clock_gettime(CLOCK_MONOTONIC, &from); good = run(all.text, len, false, &HELP); clock_gettime(CLOCK_MONOTONIC, &to); best = least(best, (double)(to.tv_sec - from.tv_sec) + (double)(to.tv_nsec - from.tv_nsec) * 1e-9); }
-        printf("%.3f ms, %zu bytes said\n", best * 1e3, good);
+        printf("%.3f ms%s\n", best * 1e3, good ? "" : ", refused");
     } else if (!strcmp(a[1], "all")) {
         every(&all, &good, &bytes);
         // With nobody to ask, what asks says that it cannot.
