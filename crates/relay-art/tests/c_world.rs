@@ -198,3 +198,24 @@ fn houses() {
         (Kind::House(house::House { kind: m.one(&house::KINDS).into(), roof: m.one(&["slate", "shingle", "clay"]).into(), front: m.one(&house::FRONTS).into(), size, storeys: 1 + m.upto(5) as u32, jetty: if m.may(0.4) { 0. } else { m.real(0., 0.7) }, ridge: m.real(0.5, 5.), lit: m.part(), shop: m.may(0.4), age: m.part(), seed: m.seed() }), 8)
     });
 }
+
+#[test]
+fn gothics() {
+    for (what, many) in [("portal", 90), ("window", 120), ("temple", 40), ("pier", 60), ("pinnacle", 60)] {
+        made(what, many, |m| {
+            let size = [m.real(0.5, 20.), m.real(0.2, 6.), m.real(1., 40.)];
+            let small = what == "temple";
+            (Kind::Gothic(gothic::Gothic { what: what.into(), size: if small { [size[0], size[1] * 5., size[2]] } else { size }, seed: m.seed(), orders: m.upto(if small { 5 } else { 8 }) as u32, lights: m.upto(9) as u32, petals: m.upto(20) as u32, point: m.real(0.3, 1.6), ring: m.may(0.6), gable: m.may(0.7), piers: m.may(0.7), wall: if m.may(0.5) { 0. } else { m.real(0., 4.) }, open: m.may(0.5) }), gothic::mats(what).len() as u8)
+        });
+    }
+}
+
+#[test]
+fn pavings() {
+    for kind in paving::KINDS {
+        made(kind, 150, |m| {
+            let slab = m.real(0.4, 2.);
+            (Kind::Paving(paving::Paving { kind: kind.into(), size: [m.real(1., 16.), m.real(1., 16.), m.real(0.03, 0.4)], slab, line: slab * m.real(0.05, 0.3), drains: m.upto(4) as u32, age: m.part(), seed: m.seed() }), 4)
+        });
+    }
+}
