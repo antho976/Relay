@@ -56,7 +56,7 @@ typedef struct {
 } Painting;
 const Bvh *paint_tree(Painting *p);
 /// Which of `p->lines` it is; NULL for none.
-const Laid *paint_line(const Painting *p, const Way *way);
+const Laid *paint_line(const Painting *p, const PaintWay *way);
 /// Says something of the painting, once.
 void paint_say(Mem *m, Words *notes, const char *how, ...) __attribute__((format(printf, 3, 4)));
 
@@ -67,7 +67,7 @@ typedef struct { V3 axes[3]; bool cut; } Grain;
 typedef struct {
     void *of;
     /// The line a thing is laid along, NULL for none.
-    const Way *(*along)(void *of, const What *what);
+    const PaintWay *(*along)(void *of, const What *what);
     /// Names the marks of the shape a thing reads (`mark:` left out), and whether it needs the points round each place (`Batch.of`).
     bool (*marks)(void *of, Mem *m, const What *what, Words *add);
     /// Finds all that the coats ask of the model; what it gives back is the `of` of `above`, `grain` and `patterned`. `notes`: what an agent is to be told.

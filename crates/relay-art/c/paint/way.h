@@ -7,16 +7,16 @@ typedef struct { bool out; D3 at, dir; } On;
 LIST(On, Strand);
 LIST(Strand, Strands);
 /// One line or several, each by itself: what `line` of an F_LINE or F_STITCH is, and known by what it says, not by where it is.
-typedef struct { Strands of; } Way;
-bool way_same(const Way *a, const Way *b);
+typedef struct { Strands of; } PaintWay;
+bool way_same(const PaintWay *a, const PaintWay *b);
 
 typedef struct { V3 a, b, n; float from, along; } Seg;
 LIST(Seg, Segs);
 /// A line on the surface. `lost`: how much of it found nothing to lie on. `inside`: it runs through a thin thing, now on one side, now on the other.
-typedef struct { const Way *way; Segs segs; float lost; bool inside; } Laid;
+typedef struct { const PaintWay *way; Segs segs; float lost; bool inside; } Laid;
 LIST(Laid, Laids);
 /// On all there is; `own`: the part of it that wears the line, NULL for all.
-Laid way_laid(Mem *m, const Way *way, const Bvh *all, const Bvh *own);
+Laid way_laid(Mem *m, const PaintWay *way, const Bvh *all, const Bvh *own);
 /// Metres from its start to its end.
 static inline float way_long(const Laid *l) { return l->segs.n ? l->segs.p[l->segs.n - 1].from + l->segs.p[l->segs.n - 1].along : 0.f; }
 /// Off it, along it, and its side, at each place of a batch.
