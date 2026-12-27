@@ -1,0 +1,164 @@
+// src/shelf.rs and the disk of src/cache.rs in C.
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include "base/vec.h"
+#include "paint/shelf.h"
+
+static const uint8_t HEAD[8] = {'a', 'r', 't', '-', 'c', 0, 0, 1};
+
+ShelfKey shelf_key(const void *of, size_t n) {
+    blake3_hasher h;
+    ShelfKey k;
+    blake3_hasher_init(&h);
+    blake3_hasher_update(&h, of, n);
+    blake3_hasher_finalize(&h, k.b, sizeof k.b);
+    return k;
+}
+ShelfKey shelf_key_with(const ShelfKey *with, const void *of, size_t n) {
+    blake3_hasher h;
+    ShelfKey k;
+    blake3_hasher_init(&h);
+    blake3_hasher_update(&h, with->b, sizeof with->b);
+    blake3_hasher_update(&h, of, n);
+    blake3_hasher_finalize(&h, k.b, sizeof k.b);
+    return k;
+}
+uint64_t shelf_build(void) {
+    struct stat s;
+    if (stat("/proc/self/exe", &s)) return 0;
+    uint64_t at = (uint64_t)s.st_mtim.tv_sec * 1000000000u + (uint64_t)s.st_mtim.tv_nsec, n = (uint64_t)s.st_size;
+    return at ^ (n << 40 | n >> 24);
+}
+
+/// Letters one after another, a 0 after them.
+static const char *said(Mem *m, const char *a, const char *b, const char *c) {
+    Bytes t = {0};
+    bytes_put(m, &t, a, strlen(a)); bytes_put(m, &t, b, strlen(b)); bytes_put(m, &t, c, strlen(c) + 1);
+    return (const char *)t.p;
+}
+static const char *path_of(Mem *m, const Shelf *s, const char *kind, const ShelfKey *key) {
+    char name[64];
+    int n = snprintf(name, sizeof name, "%016llx-", (unsigned long long)shelf_build());
+    for (size_t i = 0; i < 20; i++) n += snprintf(name + n, sizeof name - (size_t)n, "%02x", key->b[i]);
+    return said(m, said(m, s->dir, "/", kind), "/", name);
+}
+
+bool shelf_get(Mem *m, const Shelf *s, const char *kind, const ShelfKey *key, Bytes *out) {
+    if (!s || !s->dir) return false;
+    const char *path = path_of(m, s, kind, key);
+    Wrong w;
+    Bytes b = {0};
+    if (!file_load(m, path, SHELF_MOST + 40, &b, &w) || b.n < 40 || memcmp(b.p, HEAD, 8)) return false;
+    ShelfKey tag = shelf_key(b.p, b.n - 32);
+    if (memcmp(tag.b, b.p + b.n - 32, 32)) return false;
+    // What is used stays: the folder is held under its cap by when a file was last written.
+    (void)!utimensat(AT_FDCWD, path, NULL, 0);
+    *out = (Bytes){b.p + 8, b.n - 40, b.n - 40};
+    return true;
+}
+/// A folder and all above it.
+static bool folder(Mem *m, const char *path) {
+    Bytes b = {0};
+    bytes_put(m, &b, path, strlen(path) + 1);
+    for (size_t i = 1; i < b.n; i++) if (b.p[i] == '/' || !b.p[i]) {
+        uint8_t was = b.p[i];
+        b.p[i] = 0;
+        if (mkdir((const char *)b.p, 0777) && errno != EEXIST) return false;
+        b.p[i] = was;
+    }
+    return true;
+}
+void shelf_put(Shelf *s, const char *kind, const ShelfKey *key, const Bytes *b) {
+    if (!s || !s->dir || b->n > SHELF_MOST) return;
+    Mem m;
+    mem_open(&m);
+    Bytes all = {0};
+    Wrong w;
+    bytes_put(&m, &all, HEAD, 8);
+    bytes_put(&m, &all, b->p, b->n);
+    ShelfKey tag = shelf_key(all.p, all.n);
+    bytes_put(&m, &all, tag.b, 32);
+    if (folder(&m, said(&m, s->dir, "/", kind)) && file_save(path_of(&m, s, kind, key), all.p, all.n, &w)) {
+        // The first of a run always: a call with no daemon has no other time to.
+        if (atomic_fetch_add_explicit(&s->since, all.n, memory_order_relaxed) == 0 || atomic_load_explicit(&s->since, memory_order_relaxed) > s->cap / 16) {
+            atomic_store_explicit(&s->since, 1, memory_order_relaxed);
+            uint64_t freed;
+            shelf_trim(s->dir, s->cap, &freed);
+        }
+    }
+    mem_close(&m);
+}
+
+typedef struct { int64_t sec, ns; uint64_t n; const char *path; bool top; } Lying;
+LIST(Lying, Lyings);
+static void walk(Mem *m, const char *dir, unsigned deep, Lyings *out) {
+    DIR *d = deep < 16 ? opendir(dir) : NULL;
+    if (!d) return;
+    for (struct dirent *e; (e = readdir(d));) {
+        // A file being written goes in under a name with a dot first: left alone.
+        if (e->d_name[0] == '.') continue;
+        const char *path = said(m, dir, "/", e->d_name);
+        struct stat s;
+        if (lstat(path, &s)) continue;
+        if (S_ISDIR(s.st_mode)) walk(m, path, deep + 1, out);
+        else if (S_ISREG(s.st_mode)) PUSH(m, *out, (Lying){s.st_mtim.tv_sec, s.st_mtim.tv_nsec, (uint64_t)s.st_size, path, !deep});
+    }
+    closedir(d);
+}
+static int older(const void *a_, const void *b_) {
+    const Lying *a = a_, *b = b_;
+    if (a->sec != b->sec) return a->sec < b->sec ? -1 : 1;
+    if (a->ns != b->ns) return a->ns < b->ns ? -1 : 1;
+    if (a->n != b->n) return a->n < b->n ? -1 : 1;
+    return strcmp(a->path, b->path);
+}
+static bool old_glb(const Lying *f) {
+    const char *name = strrchr(f->path, '/') + 1;
+    return f->top && strlen(name) == 68 && strspn(name, "0123456789abcdefABCDEF") == 64 && !strcmp(name + 64, ".glb");
+}
+size_t shelf_trim(const char *dir, uint64_t cap, uint64_t *freed) {
+    Mem m;
+    mem_open(&m);
+    Lyings files = {0}, left = {0};
+    size_t gone = 0;
+    uint64_t held = 0;
+    *freed = 0;
+    walk(&m, dir, 0, &files);
+    for (size_t i = 0; i < files.n; i++) {
+        const Lying *f = &files.p[i];
+        if (old_glb(f) && !unlink(f->path)) { gone++; *freed += f->n; continue; }
+        held += f->n;
+        PUSH(&m, left, *f);
+    }
+    if (left.n) qsort(left.p, left.n, sizeof *left.p, older);
+    for (size_t i = 0; i < left.n && held > cap; i++) if (!unlink(left.p[i].path)) { held -= left.p[i].n; gone++; *freed += left.p[i].n; }
+    mem_close(&m);
+    return gone;
+}
+
+void shelf_list(Mem *m, Bytes *to, const void *p, size_t n, size_t size) {
+    uint64_t many = n;
+    bytes_put(m, to, &many, 8);
+    bytes_put(m, to, p, n * size);
+}
+bool shelf_that(ShelfRead *r, void *to, size_t n) {
+    if (r->n < n) return false;
+    copy(to, r->p, n);
+    r->p += n;
+    r->n -= n;
+    return true;
+}
+bool shelf_next(Mem *m, ShelfRead *r, size_t size, void **p, size_t *n) {
+    uint64_t many;
+    if (!shelf_that(r, &many, 8) || many > r->n / size) return false;
+    *n = 0;
+    *p = NULL;
+    if (many) *p = mem_grow(m, NULL, n, (size_t)many, size);
+    *n = (size_t)many;
+    return shelf_that(r, *p, (size_t)many * size);
+}

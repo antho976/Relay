@@ -145,7 +145,7 @@ fn data(d: &Data) -> c::CData {
     let (kind, list) = match d { Data::F32(v) => (0, l(v)), Data::V2(v) => (1, l(v)), Data::V3(v) => (2, l(v)), Data::Rgba8(v) => (3, l(v)), Data::U32(v) => (4, l(v)) };
     c::CData { kind, list }
 }
-fn take(m: &c::CMesh) -> Mesh {
+pub fn take(m: &c::CMesh) -> Mesh {
     fn l<T: Clone>(d: &List<u32>) -> Arc<Vec<T>> { Arc::new(List::<T> { p: d.p.cast(), n: d.n, cap: d.cap }.get().to_vec()) }
     let layers = m.layers.get().iter().map(|y| Layer {
         name: unsafe { CStr::from_ptr(y.name) }.to_str().unwrap().into(),
@@ -159,7 +159,7 @@ fn take(m: &c::CMesh) -> Mesh {
 fn b(x: f32) -> u32 { if x.is_nan() { 0x7fc0_0000 } else { x.to_bits() } }
 fn b3(v: V3) -> [u32; 3] { v.map(b) }
 fn d(x: f64) -> u64 { if x.is_nan() { 1 } else { x.to_bits() } }
-fn same(what: &str, x: &Mesh, y: &Mesh) {
+pub fn same(what: &str, x: &Mesh, y: &Mesh) {
     let p = |m: &Mesh| -> Vec<[u32; 3]> { m.positions.iter().map(|p| b3(*p)).collect() };
     assert!(p(x) == p(y), "{what}: points");
     assert!(x.face_offsets == y.face_offsets, "{what}: faces, {} and {}", x.faces(), y.faces());

@@ -9,7 +9,7 @@ typedef struct { uint32_t is; const char *said; } What;
 enum { WHAT_RIM = 1, WHAT_CREASE = 2, WHAT_ABOVE = 16 };   // the parts above begin at WHAT_ABOVE
 /// The edges of the shape: how far off one it is 0.
 typedef struct { What what; double r; } RimAsk;
-Field field_above(const What *what, uint32_t dear);        // `dear`: as `Field::dear` has it, 12 or 1
+Field paint_above(const What *what, uint32_t dear);        // `dear`: as `Field::dear` has it, 12 or 1
 Field rim_field(Mem *m, double r, bool low);               // Field::Rim, and (`low`) Field::Crease
 
 LIST(const Field *, FieldRefs);
@@ -110,6 +110,7 @@ void paint_done(Painted *p);
 size_t paint_bytes(const Painted *p);
 /// All a coat is, as bytes: two that are the same have the same. What the parts above say of theirs is in it.
 void paint_words(Mem *m, Bytes *to, const Coat *c);
+void paint_field_words(Mem *m, Bytes *to, const Field *f);
 /// A coat for a flat picture, where no ray finds anything: near an edge is what stands out of the painted height, in shade what lies under it.
 Coat paint_flat(Mem *m, const Coat *c);
 /// What is painted is of `m`; the probes are the ones given.
@@ -125,6 +126,8 @@ Frames paint_frames(Mem *m, const Mesh *mesh);
 void paint_ways(double a[3][3], V3 out[3]);
 /// A square picture as a file; `deep`: 16 bits a channel, the high byte first.
 Bytes paint_png(Mem *m, const uint8_t *px, size_t wide, size_t high, uint8_t kind, bool deep);
+/// A picture's colours, 0 to 255, finer than whole numbers where it has 16 bits; none when it is no picture.
+V3s paint_fine(Mem *m, Bytes file);
 /// The same normal map with green down, as DirectX and Unreal have it; what is no picture stays what it is.
 Bytes paint_green_down(Mem *m, Bytes file);
 /// For each pixel, the nearest that is painted within `margin`, or NONE.
