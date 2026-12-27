@@ -16,7 +16,7 @@ static void asked(Mem *m, const Fitted *x, const Figure *f) {
     const Bvh cloth = bvh_new(m, mesh_tri3s(m, f->mesh.at, f->mesh.corners), 1);
     for (size_t i = 0; i < f->mesh.at.n; i += 13) {
         V3 p = AT(f->mesh.at, i);
-        if (i % 2) p = add(p, v3(chance() * 0.05f, chance() * 0.05f, 0.f));
+        if (i % 2) p = add(p, mul(chances(), 0.04f));
         const uint8_t is = (uint8_t)(x->on.hides(x->on.of, p) + 2 * x->on.under(x->on.of, p, &cloth));
         told(&is, 1);
         const V3 q[3] = {x->on.pressed ? x->on.pressed(x->on.of, p) : p, x->on.tucked(x->on.of, p), x->on.cleared(x->on.of, p)};

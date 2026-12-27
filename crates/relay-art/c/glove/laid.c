@@ -169,8 +169,8 @@ bool glove_laid(Mem *m, const Figure *f, Pose g, const Hand *hand, const Figure 
     *l = (Laid){.k = k};
     Mem own;
     mem_open(&own);
-    const HandMoves moves = hand_moves(hand, mitt ? &TOGETHER : &APART);
-    const Flags slot = hand_slots(&own, f, joint, hand->digits);
+    const HandMoves moves = fingers_moves(hand, mitt ? &TOGETHER : &APART);
+    const Flags slot = fingers_slots(&own, f, joint, hand->digits);
     // The arm in line with the hand.
     const V3 elbow = parent == NO_BONE ? sub(wrist, mul(hand->ahead, 0.25f * k)) : AT(g, parent).t;
     const Trs arm = {v3(0.f, 0.f, 0.f), quat_between(unit(sub(wrist, elbow)), hand->ahead), v3(1.f, 1.f, 1.f)}, back = trs_at(mul(wrist, -1.f)), here = TRS_HERE;

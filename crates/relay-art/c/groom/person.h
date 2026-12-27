@@ -10,6 +10,8 @@ static inline void told(const void *p, size_t n) { const uint8_t *b = p; for (si
 static uint32_t dice = 7;
 static inline uint32_t die(uint32_t n) { dice = dice * 1664525u + 1013904223u; return (dice >> 8) % n; }
 static inline float chance(void) { return (float)die(10000) / 10000.f; }
+/// Three at once, one after another: in what order a call's words are worked out is the compiler's.
+static inline V3 chances(void) { V3 v; for (int k = 0; k < 3; k++) v.c[k] = chance(); return v; }
 static inline _Noreturn void bad(const char *what) { puts(what); exit(1); }
 static inline Text text_of(const char *s) { return (Text){s, strlen(s)}; }
 static inline uint32_t slot_of(void *of, const char *mat) { (void)of; return !strcmp(mat, "Skin") ? 0 : !strcmp(mat, "Head") ? 1 : !strcmp(mat, "Eye") ? 2 : 3; }

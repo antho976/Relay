@@ -111,3 +111,43 @@ fn one_that_is_asked_for() {
         println!("{call}: {:?}", done.map_err(|_| "differs"));
     }
 }
+/// Every pair a recipe or a test of the repository asks for, gloves too, on its own body or the usual one.
+#[test]
+fn those_of_the_repository() {
+    let (mut n, mut some, mut no, mut r) = (0, 0, 0, seed(5));
+    let mut calls = std::collections::BTreeSet::new();
+    for dir in ["tests", "src", "src/rig", "src/rig/shoe", "src/groom"] {
+        for file in std::fs::read_dir(dir).unwrap().flatten().filter(|f| f.path().extension().is_some_and(|x| x == "rs") && !f.file_name().to_string_lossy().starts_with("c_")) {
+            let text = std::fs::read_to_string(file.path()).unwrap().replace("{{", "\u{1}").replace("}}", "\u{2}");
+            for word in ["f.shoes('", "f.gloves('"] {
+                for (at, _) in text.match_indices(word) {
+                    let Some(end) = text[at..].find(')') else { continue };
+                    let call = text[at..at + end + 1].to_string();
+                    if !call.contains(['{', '"', '\\']) { calls.insert(call.replace('\u{1}', "{").replace('\u{2}', "}")); }
+                }
+            }
+        }
+    }
+    let f = person("");
+    let mut told = |a: Result<usize, String>| match a { Ok(x) => { n += x; some += 1 } Err(e) => { no += 1; println!("refused: {e}") } };
+    for c in &calls {
+        let Ok(x) = Engine::default().recipe("t.star", &format!("f = Figure('SK_A')\nf.human(tris=8000)\n{c}\nf.done()\n")) else { println!("no: {c}"); continue };
+        for s in &x.figures[0].shoes { told(both::pair(c, s, &f, &mut r)) }
+        for g in &x.figures[0].gloves { told(both::hands(c, g, &f, &mut r)) }
+    }
+    for file in ["recipes/saint.star", "tests/c_motion/bodies.star"] {
+        let e = Engine::default();
+        let whole = e.recipe(file, &std::fs::read_to_string(file).unwrap()).unwrap_or_else(|x| panic!("{x}"));
+        let mut own = (*whole).clone();
+        own.figures.retain(|f| !f.shoes.is_empty() || !f.gloves.is_empty());
+        for f in &mut own.figures { f.shoes.clear(); f.gloves.clear(); f.clothes.clear(); f.grooms.clear(); f.texture = None; }
+        for made in e.figures(None, &Arc::new(own), &[]).unwrap_or_else(|x| panic!("{x}")) {
+            let from = whole.figures.iter().find(|x| x.name == made.figure.name).unwrap();
+            println!("{file}: {}", from.name);
+            for s in &from.shoes { told(both::pair(&from.name, s, &made.figure, &mut r)) }
+            for g in &from.gloves { told(both::hands(&from.name, g, &made.figure, &mut r)) }
+        }
+    }
+    println!("{n} answers of {some} pairs from {} calls, {no} refused", calls.len());
+    assert!(some > 25);
+}

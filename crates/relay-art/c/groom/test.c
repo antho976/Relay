@@ -5,8 +5,13 @@
 // run: kinds 6 0
 // run: kinds 6 1
 // run: kinds 6 2
+// run: kinds 6 3
+// run: kinds 6 4
+// run: kinds 6 5
 // run: odd 6 0
 // run: odd 6 1
+// run: odd 6 2
+// run: odd 6 3
 // threads: kinds 6 0
 #include "groom/person.h"
 #include "groom/abc.h"
@@ -120,21 +125,23 @@ static void one(const Figure *f, const HumanRecipe *h, const RGroomRecipe *r, co
     mem_close(&own);
 }
 static float maybe(float x, float lo, float hi) { return die(4) ? x : lo + (hi - lo) * chance(); }
-static void odd(Mem *m, const Figure *f, const HumanRecipe *h, const GroomWith *with, int half) {
+static void odd(Mem *m, const Figure *f, const HumanRecipe *h, const GroomWith *with, int part) {
     static const char *const PLACES[9] = {"top", "sides", "back", "front", "nape", "left", "right", "", "no such place"};
-    dice = 11 + (uint32_t)half;
-    for (int i = 0; i < 16; i++) {
+    dice = 11 + (uint32_t)part * 5;
+    for (int i = 0; i < 8; i++) {
         const uint32_t k = die(30);
-        RGroomRecipe r = usual(m, k < 22 ? groom_HAIR[k] : groom_OTHER[k - 22], 0.02f + 0.05f * chance());
+        const float thick = 0.02f + 0.05f * chance();
+        RGroomRecipe r = usual(m, k < 22 ? groom_HAIR[k] : groom_OTHER[k - 22], thick);
         RStyle *s = &r.style;
-        for (int c = 0; c < 4; c++) if (!die(5)) r.metres.c[c] = (RRealOpt){true, (double)chance() * (die(4) ? 0.5 : 10.)};
+        for (int c = 0; c < 4; c++) if (!die(5)) { const double x = (double)chance(); r.metres.c[c] = (RRealOpt){true, die(4) ? x * 0.5 : x * 10.}; }
         s->back = maybe(s->back, 0.f, 1.4f); s->part = maybe(s->part, -5.5f, 5.5f); s->under = maybe(s->under, 0.f, 1.f); s->layers = maybe(s->layers, 0.f, 1.f);
         s->frizz = maybe(s->frizz, 0.f, 2.f); s->fringe = maybe(s->fringe, 0.f, 12.f); s->wisps = maybe(s->wisps, 0.f, 1.f); s->stand = maybe(s->stand, 0.f, 6.f);
         s->tied = maybe(s->tied, 0.f, 1.f); s->fly = maybe(s->fly, 0.f, 1.f); s->stray = maybe(s->stray, 0.f, 5.f);
-        if (!die(4)) s->wave = (V2){{chance() * 3.f, 1.f + chance() * 9.f}};
-        if (!die(4)) s->curl = (V2){{chance() * 2.f, 0.5f + chance() * 4.f}};
-        r.wind = die(3) ? (D3){{0., 0., 0.}} : (D3){{(double)chance() * 40. - 20., (double)chance() * 40. - 20., (double)chance() * 9.}};
-        r.way = die(4) ? (D3){{0., 0., 0.}} : (D3){{(double)chance() - .5, (double)chance() - .5, (double)chance() - .5}};
+        const V3 w = chances(), blow = chances(), way = chances();
+        if (!die(4)) s->wave = (V2){{w.c[0] * 3.f, 1.f + w.c[1] * 9.f}};
+        if (!die(4)) s->curl = (V2){{w.c[2] * 2.f, 0.5f + w.c[1] * 4.f}};
+        r.wind = die(3) ? (D3){{0., 0., 0.}} : (D3){{(double)blow.c[0] * 40. - 20., (double)blow.c[1] * 40. - 20., (double)blow.c[2] * 9.}};
+        r.way = die(4) ? (D3){{0., 0., 0.}} : (D3){{(double)way.c[0] - .5, (double)way.c[1] - .5, (double)way.c[2] - .5}};
         r.float_ = !die(6);
         r.seed = die(1000);
         RTexts places = {0};
@@ -142,7 +149,7 @@ static void odd(Mem *m, const Figure *f, const HumanRecipe *h, const GroomWith *
         r.places = places;
         if (!die(4)) {
             RV3sMany lines = {0};
-            for (uint32_t c = 1 + die(3); c; c--) { V3s l = {0}; for (uint32_t j = 2 + die(5); j; j--) PUSH(m, l, v3(chance() - 0.5f, chance() - 0.5f, 1.f + chance())); PUSH(m, lines, l); }
+            for (uint32_t c = 1 + die(3); c; c--) { V3s l = {0}; for (uint32_t j = 2 + die(5); j; j--) { const V3 p = add(chances(), v3(-0.5f, -0.5f, 1.f)); PUSH(m, l, p); } PUSH(m, lines, l); }
             r.lines = lines;
         }
         if (!die(6)) r.on = (RTextOpt){true, text_of(die(2) ? "Head" : "no such material")};
@@ -166,7 +173,7 @@ static void odd(Mem *m, const Figure *f, const HumanRecipe *h, const GroomWith *
 int main(int n, char **a) {
     if (n < 4) return 1;
     const unsigned threads = (unsigned)atoi(a[2]);
-    const int third = atoi(a[3]);
+    const int part = atoi(a[3]);
     Mem mem, *m = &mem;
     mem_open(m);
     const HeadLore *l = skull_lore(m, threads);
@@ -177,8 +184,8 @@ int main(int n, char **a) {
     PUSH(m, h.shapes, "blink");
     const Figure *f = person(m, l, &h, threads, &why);
     if (!f) bad(why);
-    if (!strcmp(a[1], "odd")) odd(m, f, &h, &with, third);
-    else for (int i = third; i < 30; i += 3) { const RGroomRecipe r = usual(m, i < 22 ? groom_HAIR[i] : groom_OTHER[i - 22], 0.03f);            /* a mane is a beast's */ one(f, &h, &r, &with, i == 29, i / 3 % 3 == third); }
+    if (!strcmp(a[1], "odd")) odd(m, f, &h, &with, part);
+    else for (int i = part; i < 30; i += 6) { const RGroomRecipe r = usual(m, i < 22 ? groom_HAIR[i] : groom_OTHER[i - 22], 0.03f);            /* a mane is a beast's */ one(f, &h, &r, &with, i == 29, i / 6 % 3 == part % 3); }
     printf("%zu made of %zu strands, %zu refused, %016llx\n", made, strands, refused, (unsigned long long)sum);
     mem_close(m);
     return 0;
