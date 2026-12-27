@@ -31,6 +31,8 @@ extern "C" {
     fn hair_name(h: *const CHair, mats: *mut c::Material, n: usize);
     fn hair_combed(m: M, a: *const CMesh, mats: *const c::Material, n: usize, out: *mut CMesh) -> bool;
     fn hair_hooks(h: *const CHair) -> c::Hair;
+    fn hair_kind(m: M, l: *const CLook, thin: f32, threads: u32) -> Kind;
+    fn hair_under(k: *const Kind, color: V3_) -> V3_;
 }
 impl Bits for Tint { fn bits(&self, to: &mut Vec<u64>) { (self.streak, self.gray, self.bright, self.own).bits(to) } }
 
@@ -44,7 +46,7 @@ fn curls(r: &mut Luck, many: usize, points: usize, size: f32) -> Strands {
         s.which.push((i * 3 + r.of(3)) as u32);
     }
     // Some hang straight, some on a net of even squares, so that halves of them are as large as each other, and some a long way off.
-    if r.odd(3) { let even = r.odd(2); for (k, p) in s.at.iter_mut().enumerate() { let (i, u) = (k / points, (k % points) as f32 / (points - 1) as f32); let at = if even { [(i % 16) as f32 / 512., (i / 16) as f32 / 512.] } else { [(i * 7 % 101) as f32 * 2e-4, (i * 13 % 89) as f32 * 2e-4] }; *p = [at[0], at[1], size - u * [0.0625, 0.047][i % 2]] } if even { s.wide.fill(1. / 16384.) } }
+    if r.odd(3) { let even = r.odd(2); for (k, p) in s.at.iter_mut().enumerate() { let (i, u) = (k / points, (k % points) as f32 / (points - 1) as f32); let at = if even { [(i % 16) as f32 / 512., (i / 16) as f32 / 512.] } else { [(i * 7 % 101) as f32 * 2e-4, (i * 13 % 89) as f32 * 2e-4] }; *p = [at[0], at[1], size - u * if even { 0.0625 } else { 0.03 + (i % 50) as f32 * 0.0008 }] } if even { s.wide.fill(1. / 16384.) } }
     if many > 20 && r.odd(4) { for k in 0..3 * points { s.at[k][0] += size * 40. } }
     // One with no length, and one whose end is nowhere.
     if many > 20 { let n = points; for k in 0..n { s.at[k] = s.at[0] } s.at[2 * n - 1][1] = f32::NAN; }
@@ -216,4 +218,39 @@ pub fn speed() {
         }
         println!("hair, {threads} threads, seconds: made ready {:.3} and {:.3}, rays {:.3} and {:.3}", best[6], best[7], best[1], best[4]);
     }
+}
+
+/// The hair of a real picture: the C's own code asked of it, and its strands, as far as its parts tell of them, made ready by both.
+pub fn real(what: &str, h: &Hair, keep: &mut Keep, mem: &mut Mem) -> *const c::Hair {
+    let mut ends: Vec<(u32, V3, V3, f32)> = h.packs.iter().flat_map(|p| (0..4).filter(|l| p.id[*l] != u32::MAX).map(move |l| (p.id[l], [0, 1, 2].map(|k| p.a[k][l]), [0, 1, 2].map(|k| p.b[k][l]), p.r[l]))).collect();
+    ends.sort_by_key(|e| e.0);
+    // Strands of like many points together, as one groom each.
+    let mut by: std::collections::BTreeMap<(usize, u16), Strands> = Default::default();
+    for s in ends.chunk_by(|a, b| a.0 >> 12 == b.0 >> 12) {
+        let id = s[0].0 >> 12;
+        let of = by.entry((s.len() + 1, h.own[id as usize].groom)).or_insert_with(|| Strands { n: s.len() + 1, ..Default::default() });
+        of.at.extend(s.iter().map(|e| e.1).chain([s[s.len() - 1].2]));
+        of.wide.push(s[0].3);
+        of.which.push(id);
+    }
+    let locks: Vec<Vec<u32>> = by.values().map(|s| s.which.iter().map(|i| i / 9).collect()).collect();
+    let tresses: Vec<Tress> = by.iter().zip(&locks).map(|((k, s), lock)| Tress { strands: s, look: &h.kinds[k.1 as usize].look, tones: &[], seed: 7, lock, thin: h.kinds[k.1 as usize].thin }).collect();
+    let ct: Vec<CTress> = tresses.iter().map(c_tress).collect();
+    let mut b: CHair = unsafe { std::mem::zeroed() };
+    let mut m = Mem::new();
+    let is = unsafe { hair_new(&mut *m, tables(), ct.as_ptr(), ct.len(), std::ptr::null(), 0, h.exact, 8, &mut b) };
+    let a = Comb::new(&tresses, &[]).map(|c| c.grown(h.exact));
+    assert_eq!(a.is_some(), is, "{what}: made again");
+    if let Some(a) = a { made(&format!("{what}: made again"), &a, &b); println!("{what}: {} strands of hair, {} parts", h.own.len(), ends.len()) }
+    // What the Rust made, as the C has it.
+    let kinds: Vec<Kind> = h.kinds.iter().map(|k| unsafe { hair_kind(mem, &c_look(&k.look), k.thin, 4) }).collect();
+    let own: Vec<Own> = h.own.iter().map(|o| Own { groom: o.groom as u32, tint: Tint { streak: o.tint.streak, gray: o.tint.gray, bright: o.tint.bright, own: o.tint.own.into() } }).collect();
+    let under = unsafe { hair_under(&kinds[0], V3_(kinds[0].look.color)) }.0;
+    let nodes: Vec<Node> = h.nodes.iter().map(|n| Node { lo: n.lo, hi: n.hi, to: n.to }).collect();
+    let packs: Vec<Pack> = h.packs.iter().map(|p| Pack { a: p.a, b: p.b, r: p.r, id: p.id, ways: p.ways, span: p.span }).collect();
+    let (kinds, own, nodes, packs) = unsafe { (&*keep.put(kinds), &*keep.put(own), &*keep.put(nodes), &*keep.put(packs)) };
+    let c = CHair { nodes: List::of(nodes), packs: List::of(packs), own: List::of(own), kinds: List::of(kinds), named: List::default(), grid: Grid { lo: h.grid.lo, cell: h.grid.cell, n: h.grid.n, at: List::of(&h.grid.at), open: List::of(&h.grid.open) }, under, exact: h.exact };
+    made(what, h, &c);
+    let hooks = unsafe { hair_hooks(keep.put(c)) };
+    keep.put(hooks)
 }

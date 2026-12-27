@@ -221,7 +221,7 @@ pub fn wide() {
         let ce = parts::eye(&eye);
         let spray: Vec<(V3, f32, f32)> = (0..r.of(4)).map(|_| (r.v3(2.), [r.by(0.2, 3.), r.by(5., 80.)][r.of(2)], r.one())).collect();
         let cs: Vec<Spray> = spray.iter().map(|s| Spray { at: s.0, r: s.1, much: s.2 }).collect();
-        let (size, low, span, fine) = ([1 + r.of(900) as u32, 1 + r.of(500) as u32], r.by(-1., 0.), [r.by(0., 3.), r.by(1., 4000.)], [0.4, 0.7, r.by(0.1, 0.8)][r.of(3)]);
+        let (size, low, span, fine) = ({ let most = [900, 4000][r.of(2)]; [1 + r.of(most) as u32, 1 + r.of(most) as u32] }, r.by(-1., 0.), [r.by(0., 3.), r.by(1., 4000.)], [0.4, 0.7, r.by(0.1, 0.8)][r.of(3)]);
         let f = relay_art::render::far::Far::new(&b.rust, &w, &air_, &eye, size, low, span, fine, &spray);
         let mut o: CFar = unsafe { std::mem::zeroed() };
         unsafe { far_new(&mut *m, &b.c, &c, &air(&air_), &ce, &size, low, &span, fine, cs.as_ptr(), cs.len(), 1 + i as u32 % 8, &mut o) };
