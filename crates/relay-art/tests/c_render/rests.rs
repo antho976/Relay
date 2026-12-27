@@ -13,8 +13,8 @@ type Hull = extern "C" fn(M, List<V3>, *mut List<V3>, *mut List<[u32; 3]>) -> bo
 #[repr(C, align(16))] struct CTook([u64; 40]);
 #[allow(improper_ctypes)]
 extern "C" {
-    fn rest_down(a: *const CMesh, put: *const [[f64; 4]; 3], turned: V3_, hull: Hull, out: *mut [[f64; 4]; 3]) -> bool;
-    fn rest_wrong(a: *const CMesh, put: *const [[f64; 4]; 3], turned: V3_, scale: f32, up: *const f32, hull: Hull, out: *mut [u8; 160]) -> bool;
+    fn lain_down(a: *const CMesh, put: *const [[f64; 4]; 3], turned: V3_, hull: Hull, out: *mut [[f64; 4]; 3]) -> bool;
+    fn lain_wrong(a: *const CMesh, put: *const [[f64; 4]; 3], turned: V3_, scale: f32, up: *const f32, hull: Hull, out: *mut [u8; 160]) -> bool;
     fn beside_same(a: *const [V3; 2], b: *const [V3; 2]) -> bool;
     fn beside_box(at: *const List<V3>, put: *const [[f64; 4]; 3]) -> [V3; 2];
     fn beside_mesh(m: M, a: *const CMesh, threads: u32) -> CMesh;
@@ -59,13 +59,13 @@ pub fn rests() {
         let put = Xf::at_rot(r.v3(3.).map(f64::from), turn(&mut r).map(f64::from));
         let rot = turn(&mut r);
         let (x, mut o) = (rest::down(&a, &put, rot), [[0.; 4]; 3]);
-        let is = unsafe { rest_down(ca, &put.0, V3_(rot), hull, &mut o) };
+        let is = unsafe { lain_down(ca, &put.0, V3_(rot), hull, &mut o) };
         same!(x.as_ref().map(|x| x.0), is.then_some(o), "put down {i}");
         found[is as usize] += 1;
         for put in [Some(put), x].into_iter().flatten() {
             let (scale, up) = (r.by(0.2, 3.), match r.of(3) { 0 => None, 1 => Some(r.by(-3., 3.)), _ => { let low = a.positions.iter().map(|p| Xf::at_rot([0.; 3], rot.map(f64::from)).then_after(&put).point(*p)[2]).fold(f32::MAX, f32::min); Some(-low + r.by(-0.01, 0.01)) } });
             let (x, mut o) = (rest::wrong(&a, &put, rot, scale, up), [0u8; 160]);
-            let is = unsafe { rest_wrong(ca, &put.0, V3_(rot), scale, up.as_ref().map_or(std::ptr::null(), |u| u), hull, &mut o) };
+            let is = unsafe { lain_wrong(ca, &put.0, V3_(rot), scale, up.as_ref().map_or(std::ptr::null(), |u| u), hull, &mut o) };
             let said = is.then(|| String::from_utf8(o[..o.iter().position(|c| *c == 0).unwrap()].to_vec()).unwrap());
             assert_eq!(x, said, "how it stands {i}");
             same!(x.map(String::into_bytes), said.map(String::into_bytes), "how it stands {i}");
