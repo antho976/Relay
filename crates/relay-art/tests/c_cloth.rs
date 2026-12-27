@@ -14,6 +14,9 @@ mod both;
 #[allow(dead_code)]
 mod garments;
 
+#[path = "c_cloth/moving.rs"]
+mod moving;
+
 use relay_art::engine::Engine;
 use relay_art::rig::{globals, Figure};
 use rigs::Rng;
@@ -89,3 +92,48 @@ fn garment(all: usize, each: fn(&str, &relay_art::recipe::Fall) -> usize) {
 /// Each cut and laid on its body, before it falls.
 #[test]
 fn laid() { garment(4, garments::cut) }
+/// And until it lies still.
+#[test]
+fn fallen() {
+    garment(1, garments::fell);
+    let [r, c] = garments::times();
+    println!("Rust {r:.1} s, C {c:.1} s");
+}
+/// What is made of each once it lies: coarse, and with everything that can go on it.
+#[test]
+fn made() {
+    const WORN: &[&str] = &["'coat', open=.12", "'coat'", "'shirt'", "'shirt', sleeve='rolled'", "'jacket', hood='down'", "'tshirt'", "'vest'", "'dress'", "'trousers'", "'shorts'", "'skirt'", "'kilt'", "'cowl'", "'apron'", "'shawl'", "'neckcloth'", "'neckerchief'"];
+    let only = |k: &str| std::env::var(k).ok();
+    let (e, mut n, mut bad) = (Engine::default(), 0, Vec::new());
+    for g in WORN {
+        if only("GARMENTS").is_some_and(|x| !x.split(',').any(|x| g.contains(x))) { continue }
+        let body = BODIES[only("BODY").map_or(0, |b| b.parse().unwrap())];
+        let text = format!("f = Figure('SK_One')\n{body}\nf.add(cloth.wear({g}, on=f, step=.028, time=.4), 'Cotton')\nf.done()");
+        let r = e.recipe("t.star", &text).unwrap_or_else(|x| panic!("{g}: {x}"));
+        let relay_art::recipe::Shape::Solid(s) = &r.figures[0].parts[0].part.shape else { panic!() };
+        let relay_art::recipe::Solid::Cloth(c) = s.as_ref() else { panic!() };
+        match std::panic::catch_unwind(|| garments::made(g, c)) { Ok(k) => { println!("{g}: {k} faces the same"); n += k } Err(_) => bad.push(*g) }
+    }
+    let [r, c] = garments::times();
+    println!("Rust {r:.1} s, C {c:.1} s, {n} faces");
+    assert!(bad.is_empty(), "{bad:?}");
+}
+/// Garments of the Rust's on bodies that step and sit, ropes on a thigh, and points kept clear of a wall that moves.
+#[test]
+fn sways() {
+    let (e, mut n, mut t, mut r) = (Engine::default(), 0, [0.; 2], Rng(9));
+    for g in ["'skirt'", "'coat'", "'dress'"] {
+        if std::env::var("GARMENTS").is_ok_and(|x| !g.contains(&x)) { continue }
+        let text = format!("f = Figure('SK_One')\n{}\nf.add(cloth.wear({g}, on=f, step=.03, time=.3), 'Cotton')\nf.done()", BODIES[0]);
+        let made = e.recipe("t.star", &text).unwrap();
+        let f = relay_art::cloth::fall_of(&made.figures[0].parts[0].part.shape).expect("cloth");
+        let relay_art::recipe::Cut::Wear(w) = &f.cut else { panic!() };
+        let body = relay_art::cloth::wear::laid(w, &Default::default()).unwrap().unwrap();
+        let g3 = globals(&body.joints, &body.rest());
+        let hip = body.joints.iter().position(|j| relay_art::rig::moved::plain(&j.name) == "thigh_l").map(|i| g3[i].t[2]).unwrap();
+        let p = relay_art::cloth::fallen(f, &Default::default()).unwrap();
+        n += moving::sways(g, &p.pattern, &f.fabric, f.step, &body.mesh.triangulate(), hip, &mut r, &mut t);
+    }
+    println!("{n} places, Rust {:.2} s, C {:.2} s", t[0], t[1]);
+    assert!(n > 100_000);
+}

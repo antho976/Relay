@@ -1,5 +1,6 @@
 // What the files of this part share among themselves.
 #pragma once
+#include <stdlib.h>
 #include "cloth/cut.h"
 #include "tex/vec.h"
 
@@ -129,3 +130,29 @@ static inline float luck(uint32_t seed, uint32_t i, uint32_t k) {
     h = (h ^ (h >> 12)) * 0x297a2d39u;
     return (float)(h ^ (h >> 15)) / 4294967296.f;
 }
+
+// ---- worn.c, vee.c and what they share
+static inline int by_id_(const void *a, const void *b) { uint32_t x = *(const uint32_t *)a, y = *(const uint32_t *)b; return (x > y) - (x < y); }
+/// Numbers in order, each once.
+static inline void id_set(Ids *l) {
+    if (l->n < 2) return;
+    qsort(l->p, l->n, sizeof *l->p, by_id_);
+    size_t n = 1;
+    for (size_t i = 1; i < l->n; i++) if (AT(*l, i) != AT(*l, n - 1)) { AT(*l, n) = AT(*l, i); n++; }
+    l->n = n;
+}
+static inline double rem_of(double x, double by) { double r = fmod(x, by); return r < 0. ? r + fabs(by) : r; }
+static inline bool cloth_known(Text kind) { return recipe_is(kind, "apron") || recipe_is(kind, "shawl") || recipe_is(kind, "neckcloth") || recipe_is(kind, "neckerchief"); }
+/// The body as what is tied round it sees it: its bones, and the points of all there is on it but the arms. `k`: against a person of 1.75.
+typedef struct { D3 neck, hips, leg[3]; D3s trunk, all; double k; } WornOn;
+Why cloth_seen(Mem *m, const Figure *f, WornOn *out);
+/// A loop round a body, gone along from its front: how far round, to the wearer's left, and off it by `off`.
+typedef struct { D2s at; Reals far; double long_; } WornRound;
+bool cloth_ring(Mem *m, D2s l, double x, double off, WornRound *out);
+D2 cloth_ring_at(const WornRound *r, double s, D2 *way);
+D2s cloth_seen_round(Mem *m, const WornOn *s, double z, double high);
+static inline double cloth_waist(const WornOn *s) { return s->hips.c[2] + 0.085 * s->k; }
+static inline double cloth_middle(const WornOn *s) { return (s->neck.c[0] + s->hips.c[0]) / 2.; }
+static inline V3 thin3(D3 a) { return v3((float)a.c[0], (float)a.c[1], (float)a.c[2]); }
+/// How low and how high a coat's lapels go between two heights: src/cloth/trim/lapel.rs's `ends`.
+static inline float lapel_ends(float lo, float hi) { return hi - leastf(hi - lo, 0.62f) * 0.48f; }
