@@ -44,10 +44,10 @@ Waves follow each other without waiting for a word; what the user is asked is on
 | Wave | Parts | State |
 |---|---|---|
 | 1 | base; mesh; star (the recipe language); file (JSON, .glb, PNG); tex-base; the cloth's fall | done, gate passed 27 Dec |
-| 2 | props: solids, models, ornament, all of the textures, the recipe and what it calls; vehicles and fluids beside them, as they lean on little | a recipe to a .glb by C alone ends it |
-| 3 | pictures: render, fx, effects, review's looking | |
-| 4 | bodies: rig, cloth, groom, hide, forge, motion | the largest, about a third of all |
-| 5 | worlds, places, physics, mechanisms; checks, service, daemon, mcp; the graphics card | |
+| 2 | props: solids, models, ornament, all of the textures, the recipe and what it calls; vehicles and fluids beside them, as they lean on little | done, gate passed 27 Dec: every asset of props from its recipe to its files by the C alone, byte for byte (tests/c_whole.rs), whole recipes clean under the address and the unwritten checker |
+| 3 | pictures: render, fx, effects, review's looking | the path tracer, fx and effects are in; asks and review at work |
+| 4 | bodies: rig, cloth, groom, hide, forge, motion | skeletons, human bodies, beasts, forge and cloth are in; movement, what is worn, hair, a recipe's figures at work |
+| 5 | worlds, places, physics, mechanisms; checks, service, daemon, mcp; the graphics card | worlds and rooms, physics and mechanisms, the tool round it at work; the graphics card not begun |
 | 6 | the whole tool against the whole tool: every recipe, every test; then the switch, on the user's word | |
 
 ## Comparing (against.sh, key/)
@@ -90,6 +90,7 @@ What planted bugs showed (27 Dec): reading a freed list and reading leftovers in
 | render: the picture maker: samples, eyes, lights and many lamps, moods, skies and clouds, .exr and .hdr, materials, surfaces, scenes, crowds, paths, kept light, metering, cleaning and printing, hair by the strand, the air of a wide view, a thing put down | 9,700 | render/ | the inner steps on random input, and whole pictures on one thread and on eight: every mood, light, sky, air and effect (91 pictures), 60 made up scenes, and saint (Mist), rooms (Chairs, Corner), brook, dusk of the recipes at 64 x 36: some 900 million numbers, bit for bit, clang (gcc without the recipes) | clean | of the Rust's time: rays 75 to 76 % on one thread, 60 to 73 % on eight; kept light 70 to 80 % and 70 to 114 %; cleaning 75 to 91 % and 75 to 101 %; an eye's sky 36 to 44 %, on eight 47 to 113 %; hair made ready 69 and 94 %, its rays 81 and 95 % |
 | fx: the effects of a picture and what a game gets of them; of render the air, covers, water, flames, a sky told to an engine | 8,245 (with the parts for the graphics card, which are not here) | fx/, render/volume, cover, water, flame, opts, aloft; effect/read, keep | 46 effects of the repository and some hundreds made up, by every number and 1.8 million rays; films and pictures by the byte; 24 airs, 457 covers, 305 waters, 600 skies told, 550 million numbers of kept smoke | clean | of the Rust's time, the PC busy: effects made 42 to 47 % on one thread, 45 to 49 % on eight; the air lit 54 to 78 %; covers and water not read |
 | hide, graft, beast: a skin's lines, veins, scars, spots, stains and drawings; horns, maws, eyes and crusts put on a body; the twelve kinds of beast, their hides, coats, what is strewn on them, their flight; `f.skin`, `ink`, `stain`, `maw`, `eye`, `crust`, `horn`, `fat`, `forge.beast`, a beast's looks | 9,670: src/hide, rig/graft, rig/beast but for motion.rs's strides, star_beast, star_flesh | hide/, graft/, beast/, call/flesh, beast, lists | every kind of mark, stain and drawing at places all over three bodies (1,663 million numbers on one of them alone), 72 graftings on six bodies, 72 beasts whole with sliders at random and 480 plans and heads, hides asked and strewn on for all twelve (93 million), 600 flights, 74,500 calls good and wrong; marked skins and beasts' coats as whole pictures, bit for bit | clean | of the Rust's time, the PC busy: marks 55 to 62 % on one core, 50 to 118 % on many; grafts 73 %; beasts 86 % and 94 % |
+| make, flat, art: a recipe into its files, outlines cut and grown, the program | build.rs, gltf.rs, what props need of engine.rs, mem.rs, cache.rs | make/, flat/, art/ | home, textures, sculpt, modelling (5 of 6 assets), 23 made to try every way, 273 single calls: every .glb and picture byte for byte; ten makings on eight threads the same | clean; 149 files of whole recipes made under the address and the unwritten checker, the same files | of the Rust's time, two threads each, busy PC: home 79 %, textures 39 %, sculpt 62 % |
 
 Where mesh is not the Rust, on purpose: a mesh with places that are not there is refused by `mesh_wrong` (the Rust stops at it); a face of
 five corners or more whose corners are no numbers is cut as a fan (the Rust's cutter stops); a point as far off as cells can be
@@ -185,6 +186,12 @@ paint/bake.h a `Spot`: not to be read by one file.
 
 the caller's too. The nearest triangle in stand.c is looked for four at a time, by the same sums in the same order of boxes. human/head.h includes
 recipe/recipe.h, so it cannot stand beside solid.h or tex/field.h; human.h, make.h and rind.h can. Not here: hand, palm, elbow and feet (motion/).
+
+Where make is not the Rust, on purpose: whole finished assets are kept on the shelf (the Rust keeps their parts and meshes); a few messages name another
+equally near word; `render` in a recipe is not checked until ask/ is joined. What is not in C yet ends the recipe with "not in C yet: " and its name.
+A disk that is full, a folder that may not be written in: the file's name and the reason, and only whole files are left.
+- A whole marked skin on many threads, 112 %. A rifle with a scope on one thread, 120 % (mostly solid/'s cuts). A torch as a game's files, 145 % on unequal threads: read again.
+- recipe and call on eight threads, 81 to 243 % on a busy PC: read again; look first whether the test has the Rust answer for a part.
 
 ## Later (ideas, not now)
 - Of two beasts painted in one stuff the places keep what the first said (`Batch.hides` goes by the row alone). The same in both.
