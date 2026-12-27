@@ -8,6 +8,7 @@
 #define PARTED(N, S, IS, H, ...) const Way *recipe_way_##N(void) { typedef N S_; static const WayPart p[] = {__VA_ARGS__}; static const Way w = {.name = S, .is = IS, .how = H, .size = sizeof(S_), .n = COUNT(p), .parts = p}; return &w; }
 #define SIMPLE(N, IS, ...) const Way *recipe_way_##N(void) { static const Way w = {.name = #N, .is = IS, .size = sizeof(N), __VA_ARGS__}; return &w; }
 #define LATER(N, S) SIMPLE(N, WAY_LATER)
+#define KEYED(N, S) const Way *recipe_way_##N(void) { static const Way w = {.name = S, .is = WAY_KEYED, .size = sizeof(N)}; return &w; }
 #define WORDS(N, S, H, ...) const Way *recipe_way_##N(void) { static const WayPart p[] = {__VA_ARGS__}; static const Way w = {.name = S, .is = WAY_WORDS, .how = H, .size = sizeof(N), .n = COUNT(p), .parts = p}; return &w; }
 #define ENUM(N, S, H, ...) PARTED(N, S, WAY_ENUM, H, __VA_ARGS__)
 #define STRUCT(N, S, ...) PARTED(N, S, WAY_STRUCT, 0, __VA_ARGS__)

@@ -4,14 +4,13 @@
 //
 //   STRUCT(name, Rust's name, F(type, name, when JSON leaves it out) ..)     ENUM(name, Rust's name, how JSON has it, V(..) U(..)) one of several, `is` says which;
 //   WORDS an enum of words alone; FIELDS and SPREAD what one of an ENUM holds, by name or by place; TUPLE, WRAP a struct whose parts have no names;
+//   KEYED what is made (c/hide) from what its key says: two with one key are one, and JSON has the key alone; `made` is NULL till then;
 //   MANY a list, ROW an array, BOX a pointer, MAY a pointer or NULL, OPT {is, v}, MAP a list of pairs in order of their keys.
 //
 // A name that is a word of C ends in _ (long_). What is LATER comes with the bodies, and there is none of it till then.
 // Everything lies in the call's Mem. A thing that was put into a description is not changed any more: who wants it otherwise copies it first.
 
 LATER(RBeast, "Beast")   // src/tex/hide.rs
-LATER(RHideMarks, "Marks")   // src/hide/marks.rs
-LATER(RInkRecipe, "InkRecipe")   // src/hide/ink.rs
 LATER(RGroomRecipe, "GroomRecipe")   // src/groom.rs
 LATER(RBeastRecipe, "BeastRecipe")   // src/rig/beast/build.rs
 LATER(RHumanRecipe, "HumanRecipe")   // src/rig/human/build.rs
@@ -982,6 +981,8 @@ FIELDS(RFieldHairs,
     F(double, long_, 0)
     F(uint32_t, seed, 0))
 BOX(RVisageBox, RVisage)
+// src/hide/marks.rs
+KEYED(RHideMarks, "Marks")
 MAY(RHideMarksMay, RHideMarks)
 FIELDS(RFieldHide,
     F(RHideMarksMay, of, 0)
@@ -1460,6 +1461,36 @@ STRUCT(RStainRecipe, "StainRecipe",
     F(bool, both, 0)
     F(uint32_t, seed, 0)
     // The materials it lies on, when not all.
+    F(RTexts, on, 0)
+    F(RSpan, span, OUT))
+
+// src/hide/ink.rs
+FIELDS(RInkText,
+    F(Text, text, 0)
+    F(Text, font, 0))
+ENUM(RInkWhat, "What", AS_IS,
+    V(INK_WHAT_NAMED, "Named", Text, named)
+    V(INK_WHAT_PATH, "Path", Text, path)
+    V(INK_WHAT_TEXT, "Text", RInkText, text))
+// `f.ink(what, at, ...)`.
+STRUCT(RInkRecipe, "InkRecipe",
+    F(RInkWhat, what, 0)
+    F(Text, at, 0)
+    F(Text, kind, 0)
+    // Metres along its longer side; how tall a band is.
+    F(RRealOpt, size, 0)
+    // Degrees, as a clock's hand goes.
+    F(double, turn, 0)
+    // All round the limb.
+    F(bool, round, 0)
+    F(RD3Opt, color, 0)
+    F(double, much, 0)
+    // 0 fresh, 1 old: blurred and pale; of paint, rubbed off.
+    F(double, worn, 0)
+    // It shines by itself, this much.
+    F(double, glow, 0)
+    F(bool, both, 0)
+    F(uint32_t, seed, 0)
     F(RTexts, on, 0)
     F(RSpan, span, OUT))
 

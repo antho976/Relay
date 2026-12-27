@@ -15,7 +15,7 @@ enum { AS_IS = 0, LOWER = 1, SNAKE = 2, TAG_OP = 4, UNTAGGED = 8, BARE = 16 };
 /// When a part is left out of JSON: never (0), always, when there is nothing in it (none, empty, 0, false), when it is 1.
 enum { OUT = 1, ANY = 2, NOT_1 = 3 };
 typedef enum { WAY_F64, WAY_F32, WAY_UINT, WAY_INT, WAY_BOOL, WAY_TEXT, WAY_JSON, WAY_JSON_MAP, WAY_XF,
-    WAY_STRUCT, WAY_FIELDS, WAY_TUPLE, WAY_SPREAD, WAY_WRAP, WAY_ENUM, WAY_WORDS, WAY_LIST, WAY_ROW, WAY_BOX, WAY_MAY, WAY_OPT, WAY_MAP, WAY_LATER } WayIs;
+    WAY_STRUCT, WAY_FIELDS, WAY_TUPLE, WAY_SPREAD, WAY_WRAP, WAY_ENUM, WAY_WORDS, WAY_LIST, WAY_ROW, WAY_BOX, WAY_MAY, WAY_OPT, WAY_MAP, WAY_KEYED, WAY_LATER } WayIs;
 typedef struct { const char *name; size_t at; WayOf of; uint32_t how; } WayPart;
 struct Way { const char *name; WayIs is; uint32_t how; size_t size, n, v; const WayPart *parts; WayOf of; };   // n: parts, or how long a row is; v: where an OPT has its thing
 
@@ -23,6 +23,7 @@ typedef Json JsonMap;      // an object
 
 // ---- the types' names, and the enums
 #define LATER(N, S) typedef struct N { uint8_t none; } N;
+#define KEYED(N, S) typedef struct N { uint8_t key[32]; const void *made; } N;
 #define WORDS(N, S, H, ...) typedef enum { __VA_ARGS__ } N;
 #define ENUM(N, S, H, ...) typedef struct N N; enum { __VA_ARGS__ };
 #define V(I, S, T, M) I,
@@ -40,6 +41,7 @@ typedef Json JsonMap;      // an object
 #define OPT(N, T)
 #include "recipe/said.def"
 #undef LATER
+#undef KEYED
 #undef WORDS
 #undef ENUM
 #undef V
@@ -58,6 +60,7 @@ typedef Json JsonMap;      // an object
 
 // ---- the types
 #define LATER(N, S)
+#define KEYED(N, S)
 #define WORDS(N, S, H, ...)
 #define F(T, M, H) T M;
 #define V(I, S, T, M) T M;
@@ -76,6 +79,7 @@ typedef Json JsonMap;      // an object
 #define OPT(N, T) typedef struct { bool is; T v; } N;
 #include "recipe/said.def"
 #undef LATER
+#undef KEYED
 #undef WORDS
 #undef F
 #undef V
@@ -95,6 +99,7 @@ typedef Json JsonMap;      // an object
 
 // ---- the tables
 #define LATER(N, S) const Way *recipe_way_##N(void);
+#define KEYED(N, S) const Way *recipe_way_##N(void);
 #define WORDS(N, S, H, ...) const Way *recipe_way_##N(void);
 #define ENUM(N, S, H, ...) const Way *recipe_way_##N(void);
 #define STRUCT(N, S, ...) const Way *recipe_way_##N(void);
@@ -110,6 +115,7 @@ typedef Json JsonMap;      // an object
 #define OPT(N, T) const Way *recipe_way_##N(void);
 #include "recipe/said.def"
 #undef LATER
+#undef KEYED
 #undef WORDS
 #undef ENUM
 #undef STRUCT

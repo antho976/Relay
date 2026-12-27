@@ -13,6 +13,7 @@ static const char *inside(const void *of, size_t at) { return (const char *)of +
 typedef struct { const char *p; size_t n, cap; } Any;
 static Any many(const void *of) { Any a; memcpy(&a, of, sizeof a); return a; }
 static uint32_t kind_of(const Way *w, const void *of) { uint32_t is; memcpy(&is, of, sizeof is); if (is >= w->n) out_of_list(w->name, 0, is, w->n); return is; }
+static void hexed(const void *key, char out[65]) { const uint8_t *k = key; for (int i = 0; i < 32; i++) { out[i * 2] = "0123456789abcdef"[k[i] >> 4]; out[i * 2 + 1] = "0123456789abcdef"[k[i] & 15]; } out[64] = 0; }
 /// long_ is `long` to the Rust.
 static size_t name_long(const char *name) { size_t n = strlen(name); return n && name[n - 1] == '_' ? n - 1 : n; }
 
@@ -137,6 +138,8 @@ static void walk(Say *s, const Way *w, const void *of) {
         case WAY_BOX: walk(s, w->of(), pointed(of)); break;
         case WAY_MAY: if (!pointed(of)) say(s, "None"); else { say(s, "Some("); walk(s, w->of(), pointed(of)); say(s, ")"); } break;
         case WAY_OPT: if (!bool_of(of)) say(s, "None"); else { say(s, "Some("); walk(s, w->of(), inside(of, w->v)); say(s, ")"); } break;
+        // All that was made from its key would be printed there; two are one when their keys are.
+        case WAY_KEYED: { char hex[65]; hexed(of, hex); say(s, w->name); say(s, "("); say(s, hex); say(s, ")"); break; }
         case WAY_LATER: say(s, "?"); break;
     }
 }
@@ -163,6 +166,7 @@ bool recipe_nothing(const Way *w, const void *of) {
         case WAY_BOX: return recipe_nothing(w->of(), pointed(of));
         case WAY_MAY: return !pointed(of);
         case WAY_OPT: return !bool_of(of);
+        case WAY_KEYED: return false;
         case WAY_LATER: return true;
     }
     return false;
@@ -236,6 +240,7 @@ void recipe_json(JsonOut *o, const Way *w, const void *of) {
         case WAY_BOX: recipe_json(o, w->of(), pointed(of)); break;
         case WAY_MAY: if (pointed(of)) recipe_json(o, w->of(), pointed(of)); else json_word(o, "null"); break;
         case WAY_OPT: if (bool_of(of)) recipe_json(o, w->of(), inside(of, w->v)); else json_word(o, "null"); break;
+        case WAY_KEYED: { char hex[65]; hexed(of, hex); json_say_n(o, hex, 64); break; }
         case WAY_LATER: json_word(o, "null"); break;
     }
 }
@@ -286,6 +291,7 @@ bool recipe_same(const Way *w, const void *a, const void *b) {
         case WAY_BOX: return pointed(a) == pointed(b) || recipe_same(w->of(), pointed(a), pointed(b));
         case WAY_MAY: { const void *x = pointed(a), *y = pointed(b); return x && y ? recipe_same(w->of(), x, y) : x == y; }
         case WAY_OPT: return bool_of(a) == bool_of(b) && (!bool_of(a) || recipe_same(w->of(), inside(a, w->v), inside(b, w->v)));
+        case WAY_KEYED: return !memcmp(a, b, 32);
         case WAY_LATER: return true;
     }
     return false;

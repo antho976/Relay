@@ -244,7 +244,7 @@ static void any(uint32_t *s, Mem *m, const Way *w, void *to, int deep, const cha
         case WAY_MAY: if (next(s) % 3 == 0) return; // fall through
         case WAY_BOX: { void *p = room(m, w->of()->size); any(s, m, w->of(), p, deep, name); memcpy(to, &p, sizeof p); return; }
         case WAY_OPT: if (next(s) % 2) return; at[0] = 1; any(s, m, w->of(), at + w->v, deep, name); return;
-        case WAY_LATER: return;
+        case WAY_LATER: case WAY_KEYED: return;
         case WAY_JSON: case WAY_JSON_MAP: case WAY_XF: case WAY_MAP: give_up("a coat has none of these");
     }
 }
