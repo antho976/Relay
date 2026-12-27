@@ -245,4 +245,6 @@ groom/look.h and groom/maps.h stand by themselves: render's and paint's headers 
 - The Rust's `trim_disk` counts and deletes any file in the folder it is given, whoever's it is. The C's touches only its own names.
 - A ray that goes on from each face it met by a hair (`way.rs`, `ground::through`; the pieces' `apart`) stands still for good hundreds of metres out, where
   a hair more is no more; and `stairs()` with a `rise` and `tread` of next to nothing counts how many are taken at a time without end. The C ends; the Rust does not.
+- `.push()` and `mark` halve a skin's sides until none is longer than `fine`, whatever the body's size: a box 10^9 metres long takes all memory. The C refuses, with
+  the size that fits, what has 5*10^7 faces at the very least; the Rust goes on. A box a kilometre long at 1.2 mm is let through by both, and wants more than 6 GB.
 - Hair tied at a place (`knot`) whose tie has but two points may be read past them; the C would stop there, as the Rust would. Read, not seen.
