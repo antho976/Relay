@@ -54,13 +54,199 @@ extern "C" {
     fn recipe_way_RRecipe() -> *const Way;
     fn recipe_way_RStuffs() -> *const Way;
 }
+// What a call asks of parts whose C is made elsewhere (CallHelp), answered by the Rust.
+#[repr(C)] struct List<T> { p: *mut T, n: usize, cap: usize }
+#[repr(C)] struct RealOpt { is: bool, v: f64 }
+#[repr(C)] struct Region { outer: List<[f64; 2]>, holes: List<List<[f64; 2]>> }
+type Asks = Option<unsafe extern "C" fn()>;
+#[repr(C)] struct Help {
+    render: unsafe extern "C" fn(*mut c_void, Text) -> bool,
+    text: unsafe extern "C" fn(*mut c_void, Text, f64, Text, f64, f64, f64, *mut List<Region>) -> bool,
+    svg: unsafe extern "C" fn(*mut c_void, Text, RealOpt, *mut List<List<[f64; 2]>>) -> bool,
+    regions: unsafe extern "C" fn(*mut c_void, List<List<[f64; 2]>>, *mut List<Region>) -> bool,
+    bounds: Asks,
+    paint: unsafe extern "C" fn(*mut c_void, Text, *const Look, *mut c_void) -> bool,
+    stuff: unsafe extern "C" fn(*mut c_void, Text, *mut c_void) -> bool,
+    years: unsafe extern "C" fn(*mut c_void, *const Look, *mut c_void),
+    effect: unsafe extern "C" fn(*mut c_void, Text, Text) -> bool,
+    burnt: unsafe extern "C" fn(*mut c_void, u32, *mut c_void),
+    room: unsafe extern "C" fn(*mut c_void, *const RoomPiece, *mut Room),
+    room_stuff: unsafe extern "C" fn(*mut c_void, Text, *const Looks, *mut c_void) -> bool,
+    room_coats: unsafe extern "C" fn(*mut c_void, Text, *const Looks, *mut c_void) -> bool,
+    room_sheen: unsafe extern "C" fn(*mut c_void, Text, *mut c_void) -> bool,
+    room_whole: unsafe extern "C" fn(*mut c_void, Text, [f64; 2], u64, *mut WholeRoom),
+    vehicle: unsafe extern "C" fn(*mut c_void, *const VehicleSpec, *mut List<RoomPart>),
+}
+#[repr(C)] struct RoomPiece { what: Text, kind: Text, style: Text, size: [f64; 3], n: u32, open: f64, fill: f64, age: f64, seed: u64, with: List<Text>, only: [u32; 2], detail: u8 }
+#[repr(C)] struct Looks { style: Text, color: ColorOpt, cloth: ColorOpt, glow: ColorOpt, age: f64, seed: u32, half: [f64; 2], kind: Text }
+#[repr(C)] struct RoomPart { part: u8, stuff: Text, mover: i32 }
+#[repr(C)] struct RoomMover { name: Text, at: [f64; 3], axis: [f64; 3], slides: bool, most: f64, lo: [f64; 3], hi: [f64; 3] }
+#[repr(C)] struct Cover { name: Text, shape: [u64; 11] }
+#[repr(C)] struct Room { parts: List<RoomPart>, mats: List<RoomPart>, movers: List<RoomMover>, covers: List<Cover>, lo: [f64; 3], hi: [f64; 3] }
+#[repr(C)] struct RoomItem { name: Text, piece: RoomPiece, looks: Looks, at: List<[f64; 4]>, size: u32 }
+#[repr(C)] struct WholeRoom { items: List<RoomItem>, renders: List<[Text; 2]> }
+#[repr(C)] struct VehicleSpec { kind: Text, wrecked: bool, seed: u64, tris: u32, look: VehicleLook }
+#[repr(C)] struct VehicleLook { state: u32, paint: ColorOpt, second: ColorOpt, pixels: u32 }
+#[repr(C)] struct TextOpt { is: bool, v: Text }
+#[repr(C)] struct ColorOpt { is: bool, v: [f64; 3] }
+#[repr(C)] struct Look { kind: TextOpt, color: ColorOpt, wear: f64, dirt: f64, age: f64, moss: RealOpt, damp: f64, rough: RealOpt, scale: f64, seed: u32, rust: RealOpt, heat: f64, boards: RealOpt, weave: Text, under: Text }
+extern "C" { fn call_read(s: *mut c_void, way: *const Way, from: Text, out: *mut c_void) -> bool; fn recipe_way_RLayers() -> *const Way; fn recipe_way_RStuff() -> *const Way; }
+/// Told to the C in the words of {:?}.
+unsafe fn answer<T: std::fmt::Debug>(s: *mut c_void, way: *const Way, v: &T, out: *mut c_void) {
+    let t = format!("{v:?}");
+    assert!(call_read(s, way, Text { p: t.as_ptr().cast(), n: t.len() }, out), "the C cannot read {t}");
+}
+unsafe fn look(l: *const Look) -> art::tex::mats::Look {
+    let (l, real) = (&*l, |r: &RealOpt| r.is.then_some(r.v));
+    art::tex::mats::Look { kind: l.kind.is.then(|| text(l.kind.v).to_string()), color: l.color.is.then_some(l.color.v), wear: l.wear, dirt: l.dirt, age: l.age, moss: real(&l.moss), damp: l.damp, rough: real(&l.rough), scale: l.scale, seed: l.seed, rust: real(&l.rust), heat: l.heat, boards: real(&l.boards), weave: text(l.weave).into(), under: text(l.under).into() }
+}
+unsafe extern "C" fn help_paint(s: *mut c_void, name: Text, l: *const Look, out: *mut c_void) -> bool { art::tex::words::paint(text(name), &look(l)).map(|m| answer(s, recipe_way_RLayers(), &m.layers, out)).is_some() }
+unsafe extern "C" fn help_stuff(s: *mut c_void, name: Text, out: *mut c_void) -> bool { art::tex::words::stuff(text(name)).map(|m| answer(s, recipe_way_RStuff(), &m, out)).is_some() }
+unsafe extern "C" fn help_years(s: *mut c_void, l: *const Look, out: *mut c_void) { answer(s, recipe_way_RLayers(), &art::tex::mats::years(&look(l)), out) }
+extern "C" { fn star_room(s: *mut c_void, bytes: usize) -> *mut c_void; fn star_fail(s: *mut c_void, how: *const c_char, ...); }
+type Loop = Vec<[f64; 2]>;
+unsafe fn listed<A, T>(s: *mut c_void, v: &[A], each: impl Fn(&A) -> T) -> List<T> {
+    let p: *mut T = star_room(s, std::mem::size_of_val(v).max(1) / size_of::<A>().max(1) * size_of::<T>() + 16).cast();
+    for (i, x) in v.iter().enumerate() { p.add(i).write(each(x)) }
+    List { p, n: v.len(), cap: v.len() }
+}
+unsafe fn loops(s: *mut c_void, v: &[Loop]) -> List<List<[f64; 2]>> { listed(s, v, |l| listed(s, l, |p| *p)) }
+unsafe fn told<T>(s: *mut c_void, r: Result<T, String>) -> Option<T> {
+    r.map_err(|e| { let e = std::ffi::CString::new(e).unwrap(); star_fail(s, c"%s".as_ptr(), e.as_ptr()) }).ok()
+}
+unsafe fn regions_of(s: *mut c_void, v: Vec<(Loop, Vec<Loop>)>, out: *mut List<Region>) -> bool { out.write(listed(s, &v, |r| Region { outer: listed(s, &r.0, |p| *p), holes: loops(s, &r.1) })); true }
+unsafe extern "C" fn help_text(s: *mut c_void, t: Text, size: f64, font: Text, spacing: f64, align: f64, wide: f64, out: *mut List<Region>) -> bool {
+    told(s, art::model::text::text(text(t), size, text(font), spacing, align, wide)).is_some_and(|v| regions_of(s, v, out))
+}
+unsafe extern "C" fn help_svg(s: *mut c_void, d: Text, size: RealOpt, out: *mut List<List<[f64; 2]>>) -> bool {
+    told(s, art::model::text::svg(text(d), size.is.then_some(size.v))).is_some_and(|v| { out.write(loops(s, &v)); true })
+}
+unsafe extern "C" fn help_regions(s: *mut c_void, l: List<List<[f64; 2]>>, out: *mut List<Region>) -> bool {
+    let of = |l: &List<[f64; 2]>| if l.n == 0 { Vec::new() } else { std::slice::from_raw_parts(l.p, l.n).to_vec() };
+    let all = if l.n == 0 { Vec::new() } else { std::slice::from_raw_parts(l.p, l.n).iter().map(of).collect() };
+    regions_of(s, art::model::text::regions(all), out)
+}
+unsafe fn given(s: *mut c_void, t: &str) -> Text { let l = listed(s, t.as_bytes(), |b| *b); Text { p: l.p.cast(), n: l.n } }
+fn read(t: Text) -> serde_json::Value { serde_json::from_str(text(t)).unwrap() }
+unsafe extern "C" fn help_render(s: *mut c_void, ask: Text) -> bool {
+    let serde_json::Value::Object(map) = read(ask) else { panic!("no object") };
+    told(s, art::render::ask::Ask::read(&serde_json::Value::Object(art::render::stand::as_if(&map))).map_err(|e| format!("{e}"))).is_some()
+}
+unsafe extern "C" fn help_effect(s: *mut c_void, ask: Text, name: Text) -> bool { told(s, art::fx::FxAsk::read(&read(ask), text(name)).map_err(|e| format!("{e}"))).is_some() }
+unsafe extern "C" fn help_burnt(s: *mut c_void, seed: u32, out: *mut c_void) { answer(s, recipe_way_RLayers(), &art::tex::mats::burnt(seed), out) }
+fn color(c: &ColorOpt) -> Option<[f64; 3]> { c.is.then_some(c.v) }
+unsafe fn looks(l: *const Looks) -> art::world::room::paint::Looks {
+    let l = &*l;
+    art::world::room::paint::Looks { style: text(l.style).into(), color: color(&l.color), cloth: color(&l.cloth), glow: color(&l.glow), age: l.age, seed: l.seed, half: l.half, kind: text(l.kind).into() }
+}
+unsafe extern "C" fn help_room(s: *mut c_void, p: *const RoomPiece, out: *mut Room) {
+    use art::world::room;
+    let p = &*p;
+    let with = if p.with.n == 0 { Vec::new() } else { std::slice::from_raw_parts(p.with.p, p.with.n).iter().map(|t| text(*t).to_string()).collect() };
+    let p = room::Piece { what: text(p.what).into(), kind: text(p.kind).into(), style: text(p.style).into(), size: p.size, n: p.n, open: p.open, fill: p.fill, age: p.age, seed: p.seed, with, only: room::shop::Only::All, detail: p.detail };
+    let (all, covers) = (room::split(&p), room::soft::covers(&p));
+    let [lo, hi] = all.reach(None);
+    let places: Vec<u8> = (0..all.movers.len() as u8).collect();
+    assert_eq!((*recipe_way_RShape()).size, 88);
+    out.write(Room {
+        parts: listed(s, &all.parts, |q| RoomPart { part: q.0, stuff: given(s, q.1), mover: q.2.map_or(-1, i32::from) }), mats: listed(s, &room::mats(&p), |m| RoomPart { part: m.0, stuff: given(s, m.1), mover: -1 }),
+        movers: listed(s, &places, |i| { let (m, r) = (&all.movers[*i as usize], all.reach(Some(*i))); RoomMover { name: given(s, &m.name), at: m.at, axis: m.axis, slides: m.slides, most: m.most, lo: r[0], hi: r[1] } }),
+        covers: listed(s, &covers, |c| { let mut o = Cover { name: given(s, c.0), shape: [0; 11] }; answer(s, recipe_way_RShape(), &c.1, o.shape.as_mut_ptr().cast()); o }), lo, hi });
+}
+unsafe extern "C" fn help_room_stuff(s: *mut c_void, n: Text, l: *const Looks, out: *mut c_void) -> bool { art::world::room::paint::stuff(text(n), &looks(l)).map(|m| answer(s, recipe_way_RStuff(), &m, out)).is_some() }
+unsafe extern "C" fn help_room_coats(s: *mut c_void, n: Text, l: *const Looks, out: *mut c_void) -> bool { art::world::room::paint::coats(text(n), &looks(l)).map(|m| answer(s, recipe_way_RLayers(), &m.layers, out)).is_some() }
+unsafe extern "C" fn help_room_sheen(s: *mut c_void, n: Text, out: *mut c_void) -> bool { art::world::room::paint::sheen(text(n)).map(|m| answer(s, recipe_way_RStuff(), &m, out)).is_some() }
+unsafe extern "C" fn help_room_whole(s: *mut c_void, kind: Text, size: [f64; 2], seed: u64, out: *mut WholeRoom) {
+    let w = art::world::room::plan::whole(text(kind), size, seed);
+    assert_eq!((*recipe_way_RRoomPiece()).size, size_of::<RoomPiece>());
+    let of = |c: Option<[f64; 3]>| ColorOpt { is: c.is_some(), v: c.unwrap_or_default() };
+    out.write(WholeRoom {
+        items: listed(s, &w.items, |i| { let mut piece: RoomPiece = std::mem::zeroed(); answer(s, recipe_way_RRoomPiece(), &i.piece, std::ptr::from_mut(&mut piece).cast());
+            RoomItem { name: given(s, &i.name), piece, looks: Looks { style: given(s, &i.looks.style), color: of(i.looks.color), cloth: of(i.looks.cloth), glow: of(i.looks.glow), age: i.looks.age, seed: i.looks.seed, half: i.looks.half, kind: given(s, &i.looks.kind) }, at: listed(s, &i.at, |a| *a), size: i.size } }),
+        renders: listed(s, &w.renders, |r| [given(s, &r.0), given(s, &r.1.to_string())]) });
+}
+unsafe extern "C" fn help_vehicle(s: *mut c_void, v: *const VehicleSpec, out: *mut List<RoomPart>) {
+    use art::vehicle;
+    let v = &*v;
+    let look = vehicle::Painted { state: vehicle::STATES[v.look.state as usize].1, paint: color(&v.look.paint), second: color(&v.look.second), pixels: v.look.pixels };
+    let v = vehicle::Spec { kind: text(v.kind).into(), wrecked: v.wrecked, seed: v.seed, tris: v.tris, look };
+    let rig = vehicle::built(&v);
+    let parts: Vec<_> = rig.parts.iter().enumerate().filter(|p| !p.1.2.t.is_empty()).map(|(i, p)| (i, vehicle::coat::name(&v.kind, v.look.state, p.1))).collect();
+    out.write(listed(s, &parts, |p| RoomPart { part: u8::try_from(p.0).unwrap(), stuff: given(s, &p.1), mover: -1 }));
+}
+extern "C" { fn recipe_way_RShape() -> *const Way; fn recipe_way_RRoomPiece() -> *const Way; }
+static HELP: Help = Help { render: help_render, text: help_text, svg: help_svg, regions: help_regions, bounds: None, paint: help_paint, stuff: help_stuff, years: help_years, effect: help_effect, burnt: help_burnt, room: help_room, room_stuff: help_room_stuff, room_coats: help_room_coats, room_sheen: help_room_sheen, room_whole: help_room_whole, vehicle: help_vehicle };
+
 fn text<'a>(t: Text) -> &'a str { if t.n == 0 { "" } else { std::str::from_utf8(unsafe { std::slice::from_raw_parts(t.p.cast(), t.n) }).expect("good UTF-8 from C") } }
 
-/// What each says of a recipe: {:?}, JSON, {:?} of its stuffs and their JSON; or what is wrong.
-type Told = Result<[String; 4], (u32, u32, String, String, Option<String>)>;
+static READ: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+type Key = [u8; 32];
+#[repr(C)] struct WayPart { name: *const c_char, at: usize, of: unsafe extern "C" fn() -> *const Way, how: u32 }
+#[repr(C)] struct File { path: Text, key: Key }
+extern "C" {
+    fn recipe_read(m: *mut Mem, way: *const Way, from: Text, out: *mut c_void) -> bool;
+    fn recipe_part_key(m: *mut Mem, asset: Text, index: u32, slot: u32, slots: u32, part: *const c_void, files: *const File, n: usize) -> Key;
+    fn recipe_texture_text(m: *mut Mem, t: *const c_void) -> Text;
+    fn recipe_asset_key(m: *mut Mem, a: *const c_void, parts: *const Key, n: usize) -> Key;
+    fn recipe_way_RAssetRecipe() -> *const Way;
+    fn recipe_way_RPart() -> *const Way;
+    fn recipe_files(m: *mut Mem, shape: *const c_void, out: *mut List<Text>);
+}
+/// Every other file has been read.
+fn file_key(path: &str) -> Option<Key> { let k = *blake3::hash(path.as_bytes()).as_bytes(); (k[0] % 2 == 0).then_some(k) }
+unsafe fn field(way: *const Way, of: *const c_void, name: &str) -> *const c_void {
+    let parts = std::slice::from_raw_parts((*way).parts.cast::<WayPart>(), (*way).n);
+    of.byte_add(parts.iter().find(|p| std::ffi::CStr::from_ptr(p.name).to_str() == Ok(name)).unwrap().at)
+}
+fn slot(i: usize) -> [u32; 2] { [i as u32, (i + i % 2) as u32] }
+fn rust_keys(r: &art::Recipe, stuffs: &[art::tex::stuff::Stuff]) -> String {
+    let mut out = String::new();
+    for a in &r.assets {
+        let a = art::recipe::AssetRecipe { stuffs: if a.stuffs.is_empty() && a.parts.len() % 2 == 1 { stuffs.to_vec() } else { a.stuffs.clone() }, ..a.clone() };
+        let mut keys = Vec::new();
+        for (i, p) in a.parts.iter().enumerate() {
+            let mut read = Vec::new();
+            art::solid::files_of(&p.shape, &mut read);
+            let files = read.iter().filter_map(|f| Some((f.to_string(), (file_key(f)?, std::sync::Arc::new(art::rig::Figure::default()))))).collect();
+            keys.push(art::cache::part_key(&a.name, i as u32, slot(i), p, &files));
+            out += &format!("{read:?} {} ", art::cache::hex(&keys[i]));
+        }
+        out += &format!("{} {}\n", a.texture.as_ref().map_or(String::new(), art::cache::texture_text), art::cache::hex(&art::cache::asset_key(&a, &keys)));
+    }
+    out
+}
+unsafe fn c_keys(m: *mut Mem, r: *const c_void) -> String {
+    let (all, asset, part) = (recipe_way_RRecipe(), recipe_way_RAssetRecipe(), recipe_way_RPart());
+    let (list, mut out) = (&*field(all, r, "assets").cast::<List<u8>>(), String::new());
+    for a in 0..list.n {
+        let a: *const c_void = list.p.add(a * (*asset).size).cast();
+        let (name, parts) = (*field(asset, a, "name").cast::<Text>(), &*field(asset, a, "parts").cast::<List<u8>>());
+        let mut own = vec![0u128; (*asset).size / 16 + 1];
+        std::ptr::copy_nonoverlapping(a.cast::<u8>(), own.as_mut_ptr().cast(), (*asset).size);
+        // The run's stuffs lie behind its recipe.
+        let own_stuffs = field(asset, own.as_ptr().cast(), "stuffs").cast_mut().cast::<[usize; 3]>();
+        if (*own_stuffs)[1] == 0 && parts.n % 2 == 1 { *own_stuffs = *r.byte_add((*all).size).cast() }
+        let mut keys = Vec::new();
+        for i in 0..parts.n {
+            let p: *const c_void = parts.p.add(i * (*part).size).cast();
+            let mut read = List { p: std::ptr::null_mut(), n: 0, cap: 0 };
+            recipe_files(m, field(part, p, "shape"), &mut read);
+            let read: Vec<Text> = if read.n == 0 { Vec::new() } else { std::slice::from_raw_parts(read.p, read.n).to_vec() };
+            let files: Vec<File> = read.iter().filter_map(|f| Some(File { path: *f, key: file_key(text(*f))? })).collect();
+            let s = slot(i);
+            keys.push(recipe_part_key(m, name, i as u32, s[0], s[1], p, files.as_ptr(), files.len()));
+            out += &format!("{:?} {} ", read.iter().map(|t| text(*t)).collect::<Vec<_>>(), art::cache::hex(&keys[i]));
+        }
+        let t = *field(asset, a, "texture").cast::<*const c_void>();
+        out += &format!("{} {}\n", if t.is_null() { "" } else { text(recipe_texture_text(m, t)) }, art::cache::hex(&recipe_asset_key(m, own.as_ptr().cast(), keys.as_ptr(), keys.len())));
+    }
+    out
+}
+/// What each says of a recipe: {:?}, JSON, {:?} of its stuffs, their JSON, and the keys of all of it; or what is wrong.
+type Told = Result<[String; 5], (u32, u32, String, String, Option<String>)>;
 fn rust(source: &str) -> Told {
     match in_rust(source) {
-        Ok((r, s)) => Ok([format!("{r:?}"), serde_json::to_string(&r).unwrap(), format!("{s:?}"), serde_json::to_string(&s).unwrap()]),
+        Ok((r, s)) => Ok([format!("{r:?}"), serde_json::to_string(&r).unwrap(), format!("{s:?}"), serde_json::to_string(&s).unwrap(), rust_keys(&r, &s)]),
         Err(e) => Err((e.at.line, e.at.col, e.at.file, e.message, e.fix)),
     }
 }
@@ -73,10 +259,18 @@ fn c(source: &str) -> Told {
         let mut said = vec![0u128; 8 + ((*all).size + (*stuffs).size) / 16];
         let at: *mut u8 = said.as_mut_ptr().cast();
         let mut wrong: Wrong = std::mem::zeroed();
-        let ok = call_run(&mut mem, &rules, source.as_ptr().cast(), source.len(), std::ptr::null(), at.cast(), &mut wrong);
+        let ok = call_run(&mut mem, &rules, source.as_ptr().cast(), source.len(), std::ptr::from_ref(&HELP).cast(), at.cast(), &mut wrong);
         let out = if ok {
             let (r, s) = (at.add(24).cast(), at.add(24 + (*all).size).cast());
-            Ok([recipe_debug(&mut mem, all, r), call_json_text(&mut mem, all, r), recipe_debug(&mut mem, stuffs, s), call_json_text(&mut mem, stuffs, s)].map(|t| text(t).to_string()))
+            let keys = c_keys(&mut mem, r);
+            let [a, b, c, d] = [recipe_debug(&mut mem, all, r), call_json_text(&mut mem, all, r), recipe_debug(&mut mem, stuffs, s), call_json_text(&mut mem, stuffs, s)].map(|t| text(t).to_string());
+            // Read back from its own words it is the same.
+            for (way, t) in [(all, &a), (stuffs, &c)] {
+                let (z, mut again) = (std::ffi::CString::new(t.as_str()), vec![0u128; 1 + (*way).size / 16]);
+                let Ok(z) = z else { continue };
+                if recipe_read(&mut mem, way, Text { p: z.as_ptr(), n: t.len() }, again.as_mut_ptr().cast()) { READ.fetch_add(1, std::sync::atomic::Ordering::Relaxed); assert!(text(recipe_debug(&mut mem, way, again.as_ptr().cast())) == t, "read back apart: {source}") }
+            }
+            Ok([a, b, c, d, keys])
         } else {
             Err((wrong.at.line, wrong.at.col, text(wrong.at.file).to_string(), text(wrong.message).to_string(), wrong.fixed.then(|| text(wrong.fix).to_string())))
         };
@@ -92,8 +286,10 @@ fn apart(source: &str) -> Option<String> {
     let rust = rust(source);
     if c == rust { return None }
     Some(match (&rust, &c) {
-        (Ok(a), Ok(b)) => { let k = (0..4).find(|k| a[*k] != b[*k]).unwrap(); part(["said", "said, as JSON", "stuffs", "stuffs, as JSON"][k], &a[k], &b[k]) }
+        (Ok(a), Ok(b)) => { let k = (0..5).find(|k| a[*k] != b[*k]).unwrap(); part(["said", "said, as JSON", "stuffs", "stuffs, as JSON", "keys"][k], &a[k], &b[k]) }
         (Err(a), Err(b)) => {
+            // Where a loop that never ends is caught the Rust tells by its bytecode, not by the statement: a difference of c/star's, on purpose.
+            if a.3.contains("statements without finishing") && a.3 == b.3 { return None }
             // Of several names equally near the Rust takes what comes first in a hash table of its own.
             let cut = |m: &str| m.split("did you mean").next().unwrap().to_string();
             if a.3 != b.3 && a.3.contains("did you mean") && cut(&a.3) == cut(&b.3) && (a.0, a.1) == (b.0, b.1) && a.3.len().abs_diff(b.3.len()) < 12 { return None }
@@ -120,13 +316,13 @@ fn hold(all: Vec<(String, String)>, what: &str) {
         let (mut later, mut bad) = (Vec::new(), Vec::new());
         loop {
             let Some((name, source)) = all.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) else { return (later, bad) };
-            if std::env::var("RECIPE_SAY").is_ok() { eprintln!("{name}") }
+            if std::env::var("RECIPE_SAY").is_ok_and(|n| n == "1" || n == *name) { eprintln!("{name}\n{source}") }
             match apart(source) { None => {} Some(w) if w.starts_with("not in C yet: ") => later.push(w[14..].to_string()), Some(w) => bad.push(format!("{name}: {w}")) }
         }
     }).unwrap() }).collect();
     for h in hands { let (l, b) = h.join().unwrap(); for l in l { *later.entry(l).or_default() += 1 } bad.extend(b) }
     let left: usize = later.values().sum();
-    println!("{what}: {many}, the same {}, not in C yet {left}, apart {}", many - left - bad.len(), bad.len());
+    println!("{what}: {many}, the same {}, not in C yet {left}, apart {}; read back from their words so far {}", many - left - bad.len(), bad.len(), READ.load(std::sync::atomic::Ordering::Relaxed));
     if std::env::var("RECIPE_WANTS").is_ok() { let mut l: Vec<_> = later.into_iter().collect(); l.sort_by_key(|x| std::cmp::Reverse(x.1)); println!("  wanted: {}", l.iter().map(|x| format!("{} {}", x.0, x.1)).collect::<Vec<_>>().join(", ")) }
     bad.sort();
     assert!(bad.is_empty(), "{} apart, such as\n{}", bad.len(), bad.iter().take(std::env::var("RECIPE_SHOW").ok().and_then(|n| n.parse().ok()).unwrap_or(12)).cloned().collect::<Vec<_>>().join("\n"));
@@ -146,6 +342,43 @@ fn recipes() -> Vec<(String, String)> {
     out
 }
 
+/// Every text in quotes of the tool's own sources that calls something: most are recipes of a line or a few.
+fn quoted() -> Vec<(String, String)> {
+    fn walk(d: &std::path::Path, out: &mut Vec<std::path::PathBuf>) { for f in std::fs::read_dir(d).unwrap().flatten() { let p = f.path(); if p.is_dir() { walk(&p, out) } else if p.extension().is_some_and(|e| e == "rs") { out.push(p) } } }
+    let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut files = Vec::new();
+    walk(&here.join("src"), &mut files); walk(&here.join("tests"), &mut files); files.sort();
+    let mut out = Vec::new();
+    for p in files.iter().filter(|p| !p.file_name().unwrap().to_string_lossy().starts_with("c_")) {
+        let t = std::fs::read_to_string(p).unwrap();
+        let (b, mut i, mut n) = (t.as_bytes(), 0, 0);
+        while i < b.len() {
+            match b[i] {
+                b'/' if b[i..].starts_with(b"//") => while i < b.len() && b[i] != b'\n' { i += 1 },
+                b'\'' if b.get(i + 2) == Some(&b'\'') => i += 3,
+                b'\'' if b.get(i + 1) == Some(&b'\\') => i += 4,
+                b'r' if b[i..].starts_with(b"r#\"") => i += 3 + t[i + 3..].find("\"#").unwrap_or(0) + 2,
+                b'"' => {
+                    let mut s = Vec::new(); i += 1;
+                    while i < b.len() && b[i] != b'"' {
+                        if b[i] == b'\\' && i + 1 < b.len() {
+                            i += 2;
+                            match b[i - 1] { b'n' => s.push(b'\n'), b't' => s.push(b'\t'), b'\n' => while i < b.len() && b[i].is_ascii_whitespace() { i += 1 }, c => s.push(c) }
+                        } else { s.push(b[i]); i += 1 }
+                    }
+                    i += 1; n += 1;
+                    let s = String::from_utf8_lossy(&s).replace("{{", "{").replace("}}", "}");
+                    if s.contains('(') && s.contains(')') { out.push((format!("{}\"{n}", p.file_name().unwrap().to_string_lossy()), format!("a = Asset(\"SM_Q\")\ns = solid.box((1, 1, 1))\n{s}\n"))); if s.contains("Asset(") { out.push((format!("{}\"{n}'", p.file_name().unwrap().to_string_lossy()), s)) } }
+                }
+                _ => i += 1,
+            }
+        }
+    }
+    out
+}
+#[test]
+fn quoted_ones_say_the_same() { hold(quoted(), "quoted") }
+
 #[test]
 fn recipes_say_the_same() { hold(recipes(), "recipes") }
 
@@ -154,6 +387,90 @@ fn written_ones_say_the_same() {
     let all = include_str!("c_recipe/written.txt").trim_end_matches('\n').split("\n=====\n").enumerate().map(|(i, t)| (format!("written#{i}"), format!("{t}\n"))).collect();
     hold(all, "written");
 }
+
+// ------------------------------------------------------------------ wrong uses, made from each call's own arguments
+
+const BEFORE: &str = r#"
+def keep(v):
+    k = type(v)
+    if k == "solid": solid_of.append(a.add(v, "Kept"))
+    elif k == "field": solid_of.append(a.add(s.push(v), "Kept"))
+    elif k == "ramp": solid_of.append(tex.tile("T%d" % len(solid_of), tex.layer(color=v)))
+    elif k in ("layer", "material"): solid_of.append(tex.tile("T%d" % len(solid_of), v))
+    elif k in ("kit", "piece"): solid_of.append(a.add(v)); print(v)
+    elif k == "built": v.put((1, 2, 3), 30); print(v, v.names, v.at((3, 2, 1), 45))
+    elif k in ("list", "tuple", "string", "float", "int"): print(v)
+solid_of = []
+a = Asset("SM_A")
+s = solid.box((1, 1, 1))
+a.add(s, "First")
+rng = Rng("x")
+m = physics.sim("AN_M")
+"#;
+/// What is put in place of an argument: too little, too much, of every wrong kind, and words nobody knows.
+const INSTEAD: &[&str] = &["None", "True", "0", "-1", "1", "2", "7", "100000", "0.5", "-0.25", "1e9", "1e300", "float(\"nan\")", "float(\"inf\")", "99999999999999999999", "\"\"", "\"x\"", "\"zz\"", "\"stel\"", "\"a/b\"", "()", "[]", "(1, 2)", "(1, 2, 3)", "(0, 0, 0)",
+    "[(0, 0), (1, 1)]", "[(0, 0, 0), (1, 1, 1)]", "[(0, 0), (1, 0), (1, 1), (0, 1)]", "[(0, 0, 0), (1, 0, 0), (1, 1, 0), (1, 1, 1)]", "(1, \"x\")", "{}", "{\"a\": 1}", "lambda x: x", "lambda x, y: \"w\"", "lambda: 1", "a", "s", "xf()", "rng", "len", "solid", "[1, [2, 3]]", "\"\\u00e9\\n\"", "s.push(.01)"];
+
+/// `f(x=1, y=(2, 3))` as `f`, and its arguments; the outermost call that ends the text.
+fn pieces(call: &str) -> (String, Vec<String>) {
+    let b = call.as_bytes();
+    let (mut deep, mut from) = (0i32, 0);
+    for i in (0..b.len()).rev() { match b[i] { b')' | b']' | b'}' => deep += 1, b'(' | b'[' | b'{' => { deep -= 1; if deep == 0 { from = i; break } } _ => {} } }
+    let (mut args, mut at, mut deep, mut quoted, mut lambda) = (Vec::new(), from + 1, 0i32, false, false);
+    for i in from + 1..b.len() - 1 {
+        match b[i] {
+            b'"' => quoted = !quoted,
+            _ if quoted => {}
+            b'(' | b'[' | b'{' => deep += 1,
+            b')' | b']' | b'}' => deep -= 1,
+            b'l' if deep == 0 && call[i..].starts_with("lambda ") => lambda = true,
+            b':' if deep == 0 => lambda = false,
+            b',' if deep == 0 && !lambda => { args.push(call[at..i].trim().to_string()); at = i + 1 }
+            _ => {}
+        }
+    }
+    let last = call[at..b.len() - 1].trim();
+    if !last.is_empty() { args.push(last.to_string()) }
+    (call[..from].to_string(), args)
+}
+fn wrong_uses(calls: &str, seed: u32) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let mut dice = seed;
+    let mut roll = |n: usize| { dice = dice.wrapping_mul(1664525).wrapping_add(1013904223); (dice >> 8) as usize % n };
+    for (l, line) in calls.lines().enumerate().filter(|x| !x.1.trim().is_empty() && !x.1.starts_with('#')) {
+        let (of, args) = pieces(line);
+        let split = |a: &String| a.split_once('=').filter(|x| !x.0.contains(['(', '"', '[', ' '])).map(|x| (x.0.to_string(), x.1.to_string()));
+        let mut put = |args: &[String]| { let k = out.len(); out.push((format!("call {}.{k}", l + 1), format!("{BEFORE}keep({of}({}))\nkeep(1)\n", args.join(", ")))) };
+        put(&args);
+        let with = |i: usize, v: String| { let mut a = args.clone(); a[i] = v; a };
+        for i in 0..args.len() {
+            let mut less = args.clone(); less.remove(i); put(&less);
+            put(&args[..i]); put(&args[i..=i]);
+            let named = split(&args[i]);
+            for v in INSTEAD { put(&with(i, named.as_ref().map_or(v.to_string(), |n| format!("{}={v}", n.0)))) }
+            if let Some((n, v)) = named {
+                put(&with(i, format!("{n}x={v}"))); put(&with(i, format!("{}={v}", &n[..n.len() - 1]))); put(&with(i, format!("x{n}={v}")));
+                let mut twice = args.clone(); twice.insert(0, v.clone()); put(&twice);
+                // By place, up to here.
+                let placed: Vec<String> = args.iter().enumerate().map(|(k, a)| if k <= i { split(a).map_or(a.clone(), |x| x.1) } else { a.clone() }).collect(); put(&placed);
+            }
+            // Two at once: which of them is told.
+            for _ in 0..12 { let j = roll(args.len()); let mut a = args.clone(); for k in [i, j] { let v = INSTEAD[roll(INSTEAD.len())]; a[k] = split(&args[k]).map_or(v.to_string(), |n| format!("{}={v}", n.0)) } if roll(3) == 0 { a.remove(roll(args.len())); } put(&a) }
+        }
+        let mut more = args.clone(); more.push("nothing=1".into()); put(&more);
+        let mut much = vec!["1".to_string(); 24]; much.extend(args.iter().cloned()); put(&much); put(&[]);
+    }
+    out
+}
+/// What is written to be right is.
+#[test]
+fn the_calls_themselves_are_right() {
+    let bad: Vec<_> = calls().lines().take_while(|l| *l != "# wrong as they stand").filter(|l| !l.trim().is_empty() && !l.starts_with('#')).filter_map(|l| in_rust(&format!("{BEFORE}keep({l})\n")).err().map(|e| format!("{l}: {}", e.message))).collect();
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+fn calls() -> String { include_str!("c_recipe/calls.txt").to_string() }
+#[test]
+fn wrong_uses_are_told_the_same() { hold(wrong_uses(&calls(), std::env::var("RECIPE_SEED").ok().and_then(|s| s.parse().ok()).unwrap_or(7)), "wrong uses") }
 
 // ------------------------------------------------------------------ the names there are
 
@@ -169,7 +486,19 @@ fn names() -> String {
     let alone: Vec<String> = art::globals().documentation().members.into_iter().filter(|(n, d)| !matches!(d, DocItem::Module(_)) && n != "pi" && (!own.members.contains_key(n) || n == "print")).map(|x| x.0).collect();
     out += &format!("static const char *const BY_ITSELF[] = {{{}}};\n", list(&alone));
     // Kinds that no mistake lists, for what the C has not of them yet.
-    out + &format!("const CallNames call_SPACES[] = {{{spaces}}};\nconst CallNames call_KINDS[] = {{{kinds}}};\nconst CallNames call_ALONE = {{\"\", BY_ITSELF, {}}};\nconst size_t call_N_SPACES = {}, call_N_KINDS = {};\n", alone.len(), all.spaces.len(), all.kinds.len())
+    out + &format!("const CallNames call_SPACES[] = {{{spaces}}};\nconst CallNames call_KINDS[] = {{{kinds}}};\nconst CallNames call_ALONE = {{\"\", BY_ITSELF, {}}};\nconst size_t call_N_SPACES = {}, call_N_KINDS = {};\n", alone.len(), all.spaces.len(), all.kinds.len()) + &things()
+}
+/// The words for things, which mistakes list and the C looks up.
+fn things() -> String {
+    use art::ornament::motif;
+    use art::tex::{grain, mats, words};
+    let list = |n: &[&str]| n.iter().map(|x| format!("\"{x}\"")).collect::<Vec<_>>().join(", ");
+    let one = |name: &str, n: &[&str]| format!("static const char *const OF_{name}[] = {{{}}};\nconst CallNames call_{name} = {{\"\", OF_{name}, {}}};\n", list(n), n.len());
+    let mut out = one("PAINTS", &words::all()) + &one("GRAINS", &grain::names()) + &one("WEAVES", &mats::WEAVES) + &one("MARKS", &mats::MARKS) + &one("BANDS", &motif::BANDS) + &one("FILLS", &motif::FILLS) + &one("ROUNDS", &motif::ROUNDS) + &one("FAMILIES", &art::ornament::rank::names());
+    for (n, k) in mats::KINDS { out += &format!("static const char *const SORT_{n}[] = {{{}}};\n", list(k)) }
+    out += &format!("const CallNames call_SORTS[] = {{{}}};\nconst size_t call_N_SORTS = {};\n", mats::KINDS.iter().map(|(n, k)| format!("{{\"{n}\", SORT_{n}, {}}}", k.len())).collect::<Vec<_>>().join(", "), mats::KINDS.len());
+    let c = art::render::material::COLORS;
+    out + &format!("const char *const call_COLORS[][2] = {{{}}};\nconst size_t call_N_COLORS = {};\n", c.iter().map(|c| format!("{{\"{}\", \"{}\"}}", c.0, c.1)).collect::<Vec<_>>().join(", "), c.len())
 }
 #[test]
 fn the_names_are_the_rusts() {

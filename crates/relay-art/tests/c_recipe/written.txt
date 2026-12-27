@@ -2,3 +2,128 @@ a = Asset("SM_A")
 a.box((1, 2, 3), at=(0, 0, 1), mat="Steel", bev=.01).done()
 =====
 print("x", 1, 2.5, [1, 2], xf((1, 2, 3), (0, 90, 0)), xf(), Rng("a"), shatter(5))
+=====
+x = 0
+for i in range(1000000):
+    x = i
+=====
+x = 0
+for i in range(1000000):
+    x = i + 1
+=====
+x = 0
+for i in range(1000000):
+    x = 1
+=====
+x = 0
+def f():
+    for i in range(1000000):
+        y = i
+f()
+=====
+x = 0
+for i in range(1000000):
+    x = 1; y = i; z = x
+=====
+x = 0
+for i in range(1000000):
+    x += i
+=====
+x = 0
+for i in range(1000000):
+    print(i)
+=====
+a = Asset("A").box((1125899906842624.25, 1125899906842624.75, 2), at=(-1125899906842625.25, 0, 2))
+print(1125899906842624.25, 1125899906842624.75, 1125899906842625.25, 1125899906842625.5, "%s" % 1125899906842624.25, "{}".format(-1125899906842624.25), json.encode([1125899906842624.25, -1125899906842624.75]))
+solid.box((1, 1, -1125899906842624.25))
+=====
+fail(1125899906842624.25)
+=====
+solid.box("x").rough(1125899906842624.25)
+=====
+put("SM_A", (0, 0, 0), x=solid)
+=====
+json.encode(math)
+=====
+print(json.encode({"a": 1125899906842624.25}))
+put("SM_A", (0, 0, 0), x=1125899906842624.25, y=1e300, z=1e-7, w=-0.0, v=[], u={"é": "\n\t\u0001"})
+=====
+# Numbers halfway between two that are as short.
+r = Rng(5)
+pts = []
+for q in range(12, 34):
+    for i in range(12):
+        pts.append((r.randint(1, 2000000000) * 2.0 / math.pow(2, q) + .5, (r.randint(1, 1000000) * 2 + 1) / math.pow(2, q), i * 1.0))
+a = Asset("SM_T")
+a.tube(pts, .01)
+a.add(solid.sweep("square", path.spline(pts[:9])))
+print(json.encode(pts), pts)
+=====
+a = Asset("SM_Drum")
+a.add(solid.cyl(.3, .9), "Steel")
+a.add(solid.cyl(.1, .95), "Cap")
+a.texture({"Steel": material("steel"), "Cap": material("rubber")}, size=2048, over=[tex.dirt(.3)])
+a.done(lods=[.5], collide="box")
+b = Asset("SM_Drum_Lid")
+b.add(solid.box((1, 1, 1)), "Steel")
+effect("NS_Bang", "explosion", size=3, bursts="SM_Drum")
+effect("NS_Ball", "orb", size=1)
+=====
+a = Asset("Drum")
+a.add(solid.cyl(.3, .9), "Steel")
+a.done()
+effect("NS_Bang", "explosion", size=3, bursts="Drum")
+=====
+a = Asset("SM_Drum")
+a.add(solid.cyl(.3, .9), "Steel")
+effect("NS_Bang", "explosion", size=3, bursts="SM_Drum")
+=====
+effect("NS_Ball", "orb", size=1)
+effect("NS_Ball", "orb", size=1)
+=====
+render("x", of="SM_A")
+render("x", of="SM_A")
+=====
+a = Asset("SM_A")
+render("x", of=a, f=[a])
+=====
+render("x", of=[lambda x: x])
+=====
+render("x", size=solid)
+=====
+effect("NS_Ball", "orb", size=lambda: 1)
+=====
+print(room.whole("tavern", seed=3))
+room.whole("cell", name="Cold", size=(6, 6), pictures=512, detail="low")
+room.whole(kind="laboratory")
+=====
+room.whole("office")
+room.whole("bedroom")
+room.whole("office", name="Office")
+=====
+room.whole("office", size=(7, 4))
+=====
+room.whole("office", size=(6, 18), name="a b")
+=====
+for i, s in enumerate(["medieval", "modern", "worn", "scifi"]):
+    for k in ["chair", "armchair", "stool", "bench", "office"]: room.build(s + k, room.chair(s, k, seed=i, color="#804020"), (i, 0, 0, 30 * i))
+    for k in ["dining", "round", "side", "coffee", "counter"]: room.build(s + k, room.table(s, k, seed=i), (i, 0, 0, 30 * i))
+    for k in ["writing", "work"]: room.build(s + k, room.desk(s, k, seed=i, open=.5), (i, 0, 0, 30 * i))
+    for k in ["bookcase", "wall", "rack"]: room.build(s + k, room.shelf(s, k, seed=i), (i, 0, 0, 30 * i))
+    for k in ["wardrobe", "cabinet", "drawers", "locker", "chest"]: room.build(s + k, room.cupboard(s, k, seed=i, open=.5), (i, 0, 0, 30 * i))
+    for k in ["single", "double", "bunk", "pallet"]: room.build(s + k, room.bed(s, k, seed=i, cloth="#334455"), (i, 0, 0, 30 * i))
+=====
+for i, s in enumerate(["medieval", "modern", "worn", "scifi"]):
+    for k in ["table", "floor", "ceiling", "wall", "candle", "lantern"]: room.build(s + k, room.lamp(s, k, seed=i, glow="#ffcc88"), (i, 0, 0, 30 * i))
+    for k in ["woven", "plain", "round", "hide"]: room.build(s + k, room.rug(s, k, seed=i), (i, 0, 0, 30 * i))
+    for k in ["banner", "curtain", "supper", "papers", "glassware", "bottles", "barrel", "bucket", "plant", "picture", "chains", "tank", "monitor", "straw"]: room.build(s + k, room.things(s, k, seed=i), (i, 0, 0, 30 * i))
+    for k in ["plank", "bars", "flush", "glazed", "slide"]: room.build(s + k, room.door(s, k, seed=i, open=.3), (i, 0, 0, 30 * i))
+    for k in ["leaded", "barred", "casement", "sash", "slit"]: room.build(s + "w" + k, room.window(s, k, seed=i, open=.3), (i, 0, 0, 30 * i))
+    for k in ["timber", "stone", "plaster", "panelled", "brick", "tile", "panel"]: room.build(s + "W" + k, room.wall(s, "window", of=k, hole="sash"), (i, 0, 0, 30 * i))
+    room.build(s + "K", room.kitchen(s, seed=i, open=.3), (i, 0, 0, 90)); room.build(s + "C", room.corner(s)); room.build(s + "F", room.floor(s)); room.build(s + "T", room.ceiling(s))
+=====
+a = Asset("SM_A")
+for k in ["car", "hatchback", "pickup", "pickup truck", "truck", "lorry", "motorbike", "bike", "apc", "rowing boat", "ship", "hovercraft", "starfighter"]:
+    for s in ["clean", "wrecked"]:
+        v = forge.vehicle(k, s, tris=6000)
+        a.add(v); print(v.mats())
