@@ -8,9 +8,9 @@ static const double LEAST = 1e-4;
 enum { MANY = 4096, CELLS = 256 };
 
 typedef struct { uint32_t v[4]; bool face, near; double safe; uint32_t of[2]; } Pair;
-typedef struct { double d; V n; double g[4]; } Meet;
+typedef struct { double d; D3 n; double g[4]; } Meet;
 typedef struct { uint32_t i; Meet m; } Met;
-typedef struct { V lo, hi; } Room;
+typedef struct { D3 lo, hi; } Room;
 typedef struct { uint32_t at, n; } Run;
 LIST(Pair, Pairs);
 LIST(Met, Mets);
@@ -28,7 +28,7 @@ struct Apart {
     Ids one, of_point, of_edge;
     double apart, reach;
     Pairs pairs;
-    Points at;
+    D3s at;
     Reals went, face_went, edge_went;
     Mets met;
     Ids soon; double soon_for;
@@ -40,18 +40,18 @@ struct Apart {
     Reals held_back, by;
 };
 
-void weights(V p, V a, V b, V c, double out[3]) {
+void weights(D3 p, D3 a, D3 b, D3 c, double out[3]) {
 #define GIVE(x, y, z) do { out[0] = (x); out[1] = (y); out[2] = (z); return; } while (0)
-    V ab = sub(b, a), ac = sub(c, a), ap = sub(p, a);
-    double d1 = dot(ab, ap), d2 = dot(ac, ap);
+    D3 ab = dsub(b, a), ac = dsub(c, a), ap = dsub(p, a);
+    double d1 = ddot(ab, ap), d2 = ddot(ac, ap);
     if (d1 <= 0. && d2 <= 0.) GIVE(1., 0., 0.);
-    V bp = sub(p, b);
-    double d3 = dot(ab, bp), d4 = dot(ac, bp);
+    D3 bp = dsub(p, b);
+    double d3 = ddot(ab, bp), d4 = ddot(ac, bp);
     if (d3 >= 0. && d4 <= d3) GIVE(0., 1., 0.);
     double vc = d1 * d4 - d3 * d2;
     if (vc <= 0. && d1 >= 0. && d3 <= 0.) { double v = d1 / (d1 - d3); GIVE(1. - v, v, 0.); }
-    V cp = sub(p, c);
-    double d5 = dot(ab, cp), d6 = dot(ac, cp);
+    D3 cp = dsub(p, c);
+    double d5 = ddot(ab, cp), d6 = ddot(ac, cp);
     if (d6 >= 0. && d5 <= d6) GIVE(0., 0., 1.);
     double vb = d5 * d2 - d1 * d6;
     if (vb <= 0. && d2 >= 0. && d6 <= 0.) { double w = d2 / (d2 - d6); GIVE(1. - w, 0., w); }
@@ -63,15 +63,15 @@ void weights(V p, V a, V b, V c, double out[3]) {
 }
 
 /// Where two lines are nearest, as shares of the way along each.
-static void between(V p, V q, V r, V s, double out[2]) {
+static void between(D3 p, D3 q, D3 r, D3 s, double out[2]) {
 #define GIVE(x, y) do { out[0] = (x); out[1] = (y); return; } while (0)
-    V d1 = sub(q, p), d2 = sub(s, r), w = sub(p, r);
-    double a = dot(d1, d1), e = dot(d2, d2), f = dot(d2, w);
+    D3 d1 = dsub(q, p), d2 = dsub(s, r), w = dsub(p, r);
+    double a = ddot(d1, d1), e = ddot(d2, d2), f = ddot(d2, w);
     if (a < 1e-24 && e < 1e-24) GIVE(0., 0.);
     if (a < 1e-24) GIVE(0., within(f / e, 0., 1.));
-    double c = dot(d1, w);
+    double c = ddot(d1, w);
     if (e < 1e-24) GIVE(within(-c / a, 0., 1.), 0.);
-    double b = dot(d1, d2), den = a * e - b * b;
+    double b = ddot(d1, d2), den = a * e - b * b;
     double at = den > 1e-14 * a * e ? within((b * f - c * e) / den, 0., 1.) : 0.;
     double t = (b * at + f) / e;
     if (t < 0.) GIVE(within(-c / a, 0., 1.), 0.);
@@ -80,25 +80,25 @@ static void between(V p, V q, V r, V s, double out[2]) {
 #undef GIVE
 }
 
-static Meet meet(const Pair *p, Points x) {
-    V q[4];
+static Meet meet(const Pair *p, D3s x) {
+    D3 q[4];
     for (int i = 0; i < 4; i++) q[i] = AT(x, p->v[i]);
     Meet m;
-    V d;
+    D3 d;
     if (p->face) {
         double g[3];
         weights(q[0], q[1], q[2], q[3], g);
         m.g[0] = 1.; m.g[1] = g[0]; m.g[2] = g[1]; m.g[3] = g[2];
-        d = sub(q[0], add(add(mul(q[1], g[0]), mul(q[2], g[1])), mul(q[3], g[2])));
+        d = dsub(q[0], dadd(dadd(dmul(q[1], g[0]), dmul(q[2], g[1])), dmul(q[3], g[2])));
     } else {
         double s[2];
         between(q[0], q[1], q[2], q[3], s);
         m.g[0] = 1. - s[0]; m.g[1] = s[0]; m.g[2] = 1. - s[1]; m.g[3] = s[1];
-        d = sub(add(q[0], mul(sub(q[1], q[0]), s[0])), add(q[2], mul(sub(q[3], q[2]), s[1])));
+        d = dsub(dadd(q[0], dmul(dsub(q[1], q[0]), s[0])), dadd(q[2], dmul(dsub(q[3], q[2]), s[1])));
     }
-    double l = len(d);
+    double l = dlen(d);
     m.d = l;
-    m.n = l > 1e-12 ? mul(d, 1. / l) : vec(0., 0., 0.);
+    m.n = l > 1e-12 ? dmul(d, 1. / l) : d3(0., 0., 0.);
     return m;
 }
 
@@ -193,14 +193,14 @@ static bool next_to(const Apart *a, uint32_t v, uint32_t w) {
 // ---- the look: every two faces near each other by their boxes, and what of them is
 typedef struct {
     Apart *a;
-    Points x;
+    D3s x;
     bool part;      // of `some` faces only
     double half, cell;
-    V lo;
+    D3 lo;
     size_t size[3];
 } Looking;
 
-static Room round_points(Points x, const uint32_t *v, int n) {
+static Room round_points(D3s x, const uint32_t *v, int n) {
     Room r = {AT(x, v[0]), AT(x, v[0])};
     for (int i = 1; i < n; i++) for (int k = 0; k < 3; k++) {
         double p = AT(x, v[i]).c[k];
@@ -223,7 +223,7 @@ static void box_edges(void *of, size_t from, size_t to) {
     for (size_t e = from; e < to; e++) AT(l->a->edge_boxes, e) = round_points(l->x, AT(l->a->edges, e).v, 2);
 }
 
-static void cell_of(const Looking *l, V p, size_t out[3]) {
+static void cell_of(const Looking *l, D3 p, size_t out[3]) {
     for (int k = 0; k < 3; k++) { size_t c = place((p.c[k] - l->lo.c[k]) / l->cell); out[k] = c < l->size[k] - 1 ? c : l->size[k] - 1; }
 }
 static inline size_t key(const Looking *l, size_t i, size_t j, size_t k) { return (i * l->size[1] + j) * l->size[2] + k; }
@@ -285,7 +285,7 @@ static void in_cells(void *of, size_t from, size_t to) {
             uint32_t s = AT(a->held, i), t = AT(a->held, j);
             if (l->part && !AT(a->some, s) && !AT(a->some, t)) continue;
             const Room *p = &AT(a->boxes, s), *q = &AT(a->boxes, t);
-            V low;
+            D3 low;
             bool clear = false;
             for (int k = 0; k < 3; k++) { clear |= p->lo.c[k] > q->hi.c[k] || q->lo.c[k] > p->hi.c[k]; low.c[k] = most(p->lo.c[k], q->lo.c[k]); }
             if (clear) continue;
@@ -297,13 +297,13 @@ static void in_cells(void *of, size_t from, size_t to) {
     }
 }
 
-static V mean(Points x) {
-    V s = vec(0., 0., 0.);
-    for (size_t i = 0; i < x.n; i++) s = add(s, AT(x, i));
-    return mul(s, 1. / (double)(x.n ? x.n : 1));
+static D3 mean(D3s x) {
+    D3 s = d3(0., 0., 0.);
+    for (size_t i = 0; i < x.n; i++) s = dadd(s, AT(x, i));
+    return dmul(s, 1. / (double)(x.n ? x.n : 1));
 }
 
-static bool look(Apart *a, Points x, bool part) {
+static bool look(Apart *a, D3s x, bool part) {
     Mem *mem = a->mem;
     Looking l = {.a = a, .x = x, .part = part, .half = a->reach * 0.5};
     SIZED(mem, a->edge_boxes, a->edges.n);
@@ -312,8 +312,8 @@ static bool look(Apart *a, Points x, bool part) {
     share(a->tris.n, MANY, a->threads, box_faces, &l);
     a->used.n = 0;
     if (a->boxes.n) {
-        V hi = vec(-1.7976931348623157e308, -1.7976931348623157e308, -1.7976931348623157e308);
-        l.lo = mul(hi, -1.);
+        D3 hi = d3(-1.7976931348623157e308, -1.7976931348623157e308, -1.7976931348623157e308);
+        l.lo = dmul(hi, -1.);
         double wide = 0., all = 1.;
         for (size_t t = 0; t < a->boxes.n; t++) {
             Room r = AT(a->boxes, t);
@@ -353,7 +353,7 @@ static bool look(Apart *a, Points x, bool part) {
     size_t heaps = a->used.n ? (a->used.n - 1) / CELLS + 1 : 0;
     SIZED(mem, a->heaps, heaps);
     share(a->used.n, CELLS, a->threads, in_cells, &l);
-    V whole = mean(x);
+    D3 whole = mean(x);
     a->soon_for = 0.;
     size_t left = 0;
     if (part) for (size_t i = 0; i < a->pairs.n; i++) {
@@ -371,13 +371,13 @@ static bool look(Apart *a, Points x, bool part) {
     }
     if (!part) {
         SIZED(mem, a->at, x.n);
-        for (size_t v = 0; v < x.n; v++) AT(a->at, v) = sub(AT(x, v), whole);
+        for (size_t v = 0; v < x.n; v++) AT(a->at, v) = dsub(AT(x, v), whole);
         FILL(a->went, 0.);
         FILL(a->face_went, 0.);
         FILL(a->edge_went, 0.);
     } else for (size_t t = 0; t < a->tris.n; t++) if (AT(a->some, t)) for (int k = 0; k < 3; k++) {
         uint32_t v = AT(a->tris, t).v[k];
-        AT(a->at, v) = sub(AT(x, v), whole);
+        AT(a->at, v) = dsub(AT(x, v), whole);
     }
     return true;
 }
@@ -387,7 +387,7 @@ static void who_soon(void *of, size_t from, size_t to) {
     Apart *a = of;
     for (size_t i = from; i < to; i++) { const Pair *p = &AT(a->pairs, i); AT(a->will, i) = p->safe - gone(a, p) <= a->soon_for; }
 }
-typedef struct { Apart *a; Points x; } Starting;
+typedef struct { Apart *a; D3s x; } Starting;
 static void who_meets(void *of, size_t from, size_t to) {
     Starting *s = of;
     Apart *a = s->a;
@@ -405,16 +405,16 @@ static void who_meets(void *of, size_t from, size_t to) {
     AT(a->counts, from / MANY) = n;
 }
 
-bool apart_start(Apart *a, Points x) {
+bool apart_start(Apart *a, D3s x) {
     double far = (a->reach - a->apart) * 0.333;
-    V whole = mean(x);
+    D3 whole = mean(x);
     if (a->at.n != x.n) { if (!look(a, x, false)) return false; }
     else {
         SIZED(a->mem, a->old, x.n);
         bool any = false;
         for (size_t v = 0; v < x.n; v++) {
-            V d = sub(sub(AT(x, v), whole), AT(a->at, v));
-            double l = dot(d, d);
+            D3 d = dsub(dsub(AT(x, v), whole), AT(a->at, v));
+            double l = ddot(d, d);
             any |= l > far * far;
             AT(a->old, v) = l > far * far * 0.25;
         }
@@ -447,7 +447,7 @@ bool apart_start(Apart *a, Points x) {
     return true;
 }
 
-void apart_push(Apart *a, Points was, Points x, Reals w, double rub) {
+void apart_push(Apart *a, D3s was, D3s x, Reals w, double rub) {
     for (size_t j = 0; j < a->met.n; j++) {
         const Pair *p = &AT(a->pairs, AT(a->met, j).i);
         if (p->near) continue;
@@ -458,28 +458,28 @@ void apart_push(Apart *a, Points was, Points x, Reals w, double rub) {
         for (int i = 0; i < 4; i++) all += m.g[i] * m.g[i] * AT(w, p->v[i]);
         if (all < 1e-12) continue;
         double much = least((a->apart - m.d) * 0.5, a->apart * 0.25) / all;
-        V slide = vec(0., 0., 0.);
-        for (int i = 0; i < 4; i++) slide = add(slide, mul(sub(AT(x, p->v[i]), AT(was, p->v[i])), m.g[i] * (i < k ? 1. : -1.)));
-        slide = sub(slide, mul(m.n, dot(slide, m.n)));
-        double l = len(slide);
-        V by = add(mul(m.n, much), l > 1e-12 ? mul(slide, -least(rub * much * all / l, 1.) / all) : vec(0., 0., 0.));
-        for (int i = 0; i < 4; i++) { V *q = &AT(x, p->v[i]); *q = add(*q, mul(by, m.g[i] * (i < k ? 1. : -1.) * AT(w, p->v[i]))); }
+        D3 slide = d3(0., 0., 0.);
+        for (int i = 0; i < 4; i++) slide = dadd(slide, dmul(dsub(AT(x, p->v[i]), AT(was, p->v[i])), m.g[i] * (i < k ? 1. : -1.)));
+        slide = dsub(slide, dmul(m.n, ddot(slide, m.n)));
+        double l = dlen(slide);
+        D3 by = dadd(dmul(m.n, much), l > 1e-12 ? dmul(slide, -least(rub * much * all / l, 1.) / all) : d3(0., 0., 0.));
+        for (int i = 0; i < 4; i++) { D3 *q = &AT(x, p->v[i]); *q = dadd(*q, dmul(by, m.g[i] * (i < k ? 1. : -1.) * AT(w, p->v[i]))); }
     }
 }
 
 /// How far point `i` of a pair is from the plane at its own part's nearest place, away from the other.
-static double from_plane(const Pair *p, const Meet *m, int k, int i, Points was, Points x) {
-    V c = vec(0., 0., 0.);
-    for (int j = i < k ? 0 : k; j < (i < k ? k : 4); j++) c = add(c, mul(AT(was, p->v[j]), m->g[j]));
-    return dot(sub(AT(x, p->v[i]), c), m->n) * (i < k ? 1. : -1.);
+static double from_plane(const Pair *p, const Meet *m, int k, int i, D3s was, D3s x) {
+    D3 c = d3(0., 0., 0.);
+    for (int j = i < k ? 0 : k; j < (i < k ? k : 4); j++) c = dadd(c, dmul(AT(was, p->v[j]), m->g[j]));
+    return ddot(dsub(AT(x, p->v[i]), c), m->n) * (i < k ? 1. : -1.);
 }
 
-void apart_stop(Apart *a, Points was, Points x) {
+void apart_stop(Apart *a, D3s was, D3s x) {
     double far = a->apart * 0.45;
     for (size_t v = 0; v < x.n; v++) {
-        V d = sub(AT(x, v), AT(was, v));
-        double l = len(d);
-        if (l > far) AT(x, v) = add(AT(was, v), mul(d, far / l));
+        D3 d = dsub(AT(x, v), AT(was, v));
+        double l = dlen(d);
+        if (l > far) AT(x, v) = dadd(AT(was, v), dmul(d, far / l));
     }
     SIZED(a->mem, a->held_back, x.n);
     FILL(a->held_back, 1.);
@@ -499,18 +499,18 @@ void apart_stop(Apart *a, Points was, Points x) {
             *s = least(*s, within((from + may) / (from - to[i]), 0., 1.));
         }
     }
-    V m = vec(0., 0., 0.);
+    D3 m = d3(0., 0., 0.);
     for (size_t v = 0; v < x.n; v++) {
         double s = AT(a->held_back, v);
-        if (s < 1.) AT(x, v) = add(AT(was, v), mul(sub(AT(x, v), AT(was, v)), s));
-        m = add(m, sub(AT(x, v), AT(was, v)));
+        if (s < 1.) AT(x, v) = dadd(AT(was, v), dmul(dsub(AT(x, v), AT(was, v)), s));
+        m = dadd(m, dsub(AT(x, v), AT(was, v)));
     }
     // ---- how far each has gone, but for what all of it did
-    m = mul(m, 1. / (double)(x.n ? x.n : 1));
+    m = dmul(m, 1. / (double)(x.n ? x.n : 1));
     SIZED(a->mem, a->by, x.n);
     double top = 0.;
     for (size_t v = 0; v < x.n; v++) {
-        double by = len(sub(sub(AT(x, v), AT(was, v)), m)) * 1.000001;
+        double by = dlen(dsub(dsub(AT(x, v), AT(was, v)), m)) * 1.000001;
         AT(a->by, v) = by;
         AT(a->went, v) += by;
         top = most(top, by);

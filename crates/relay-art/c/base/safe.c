@@ -20,11 +20,14 @@ void *mem_grow(Mem *m, void *old, size_t *cap, size_t want, size_t size) {
     if (__builtin_mul_overflow(more, size, &bytes) || bytes > SIZE_MAX / 2) give_up("a list longer than memory");
     Block *was = old ? (Block *)((unsigned char *)old - offsetof(Block, room)) : NULL;
     // The new one is made and known before the old one goes, so a list is never without its memory.
-    Block *b = malloc(sizeof(Block) + bytes);
+    // With nothing to carry over the zeroes come from the system, which for a long list has them ready.
+    Block *b = was ? malloc(sizeof(Block) + bytes) : calloc(1, sizeof(Block) + bytes);
     if (!b) give_up("out of memory");
-    size_t had = *cap * size;
-    if (was) memcpy(b->room, was->room, had);
-    memset(b->room + had, 0, bytes - had);
+    if (was) {
+        size_t had = *cap * size;
+        memcpy(b->room, was->room, had);
+        memset(b->room + had, 0, bytes - had);
+    }
     pthread_mutex_lock(&m->lock);
     if (was) {
         if (was->before) was->before->after = was->after; else m->all = was->after;

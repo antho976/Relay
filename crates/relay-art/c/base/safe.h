@@ -21,6 +21,8 @@ _Noreturn void give_up(const char *why);
 
 #define LIST(T, Name) typedef struct { T *p; size_t n, cap; } Name
 #define AT(list, i) (*({ __auto_type l_ = &(list); size_t i_ = (size_t)(i); if (__builtin_expect(i_ >= l_->n, 0)) out_of_list(__FILE__, __LINE__, i_, l_->n); &l_->p[i_]; }))
+/// The same for an array of a size told where it is made, such as a stack of places still to look at.
+#define SPOT(array, i) (*({ size_t s_ = (size_t)(i); if (__builtin_expect(s_ >= sizeof(array) / sizeof *(array), 0)) out_of_list(__FILE__, __LINE__, s_, sizeof(array) / sizeof *(array)); &(array)[s_]; }))
 #define PUSH(mem, list, ...) do { __auto_type q_ = &(list); if (q_->n == q_->cap) q_->p = mem_grow(mem, q_->p, &q_->cap, q_->n + 1, sizeof *q_->p); q_->p[q_->n++] = (__VA_ARGS__); } while (0)
 /// Makes a list `want` long. What was in it stays, what is new is not to be read before it is written.
 #define SIZED(mem, list, want) do { __auto_type q_ = &(list); size_t w_ = (want); if (w_ > q_->cap) q_->p = mem_grow(mem, q_->p, &q_->cap, w_, sizeof *q_->p); q_->n = w_; } while (0)
