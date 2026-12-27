@@ -26,18 +26,32 @@ extern "C" {
 const FILE: &str = "recipe.star";
 type Files = BTreeMap<String, Vec<u8>>;
 
-/// Where recipes read models from: what tests/whole/files.star reads is there.
-fn root() -> String { concat!(env!("CARGO_MANIFEST_DIR"), "/tests/whole").into() }
+/// Where recipes read models from: what tests/whole/files.star reads is there. Those that read a body have a folder made for them, with a man in it
+/// who walks and waves, facing another way.
+struct Root(String, bool);
+impl Root {
+    fn of(text: &str) -> Root {
+        if !text.contains("man.glb") { return Root(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/whole").into(), false) }
+        let to = String::from_utf8(std::process::Command::new("mktemp").arg("-d").output().unwrap().stdout).unwrap().trim().to_string();
+        assert!(!to.is_empty(), "no folder to be had");
+        let e = art::engine::Engine::default();
+        let r = e.recipe(FILE, "f = Figure('SK_Man')\nf.human(height=1.95, tris=4000)\nf.clip('Walk', loop=True).walk(1.5)\nf.clip('Wave').play('wave')\nf.done()").unwrap();
+        std::fs::write(format!("{to}/man.glb"), art::rig::glb::write(&e.figures(None, &r, &[]).unwrap()[0].figure)).unwrap();
+        std::fs::copy(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/c_fig/body.fbx"), format!("{to}/body.fbx")).unwrap();
+        Root(to, true)
+    }
+}
+impl Drop for Root { fn drop(&mut self) { if self.1 { for f in ["man.glb", "body.fbx"] { let _ = std::fs::remove_file(format!("{}/{f}", self.0)); } let _ = std::fs::remove_dir(&self.0); } } }
 struct Tool(*mut c_void);
 impl Tool { fn new(threads: u32) -> Tool { Tool(unsafe { make_open(&Set { threads, shelf: std::ptr::null() }) }) } }
 impl Drop for Tool { fn drop(&mut self) { unsafe { make_close(self.0) } } }
-fn in_c(t: &Tool, text: &str, only: &[String]) -> Result<Files, String> {
+fn in_c(t: &Tool, root: &str, text: &str, only: &[String]) -> Result<Files, String> {
     unsafe {
         let mut m = Mem([0; 128]);
         mem_open(&mut m);
         let names: Vec<CString> = only.iter().map(|n| CString::new(n.as_str()).unwrap()).collect();
         let names: Vec<_> = names.iter().map(|n| n.as_ptr()).collect();
-        let (file, root) = (CString::new(FILE).unwrap(), CString::new(root()).unwrap());
+        let (file, root) = (CString::new(FILE).unwrap(), CString::new(root).unwrap());
         let ask = Ask { file: file.as_ptr(), text: text.as_ptr().cast(), n: text.len(), root: root.as_ptr(), only: names.as_ptr(), many: names.len() };
         let (mut out, mut notes, mut wrong) = (List::none(), List::none(), std::mem::zeroed::<Wrong>());
         let ok = make_recipe(t.0, &mut m, &ask, &mut out, &mut notes, &mut wrong);
@@ -126,8 +140,8 @@ fn quoted() -> Vec<(String, String)> {
     }
     out
 }
-fn in_rust(e: &art::engine::Engine, recipe: &art::recipe::Recipe, name: &str) -> Result<Files, String> {
-    let made = e.figures(Some(std::path::Path::new(&root())), recipe, &[name.to_string()]).map_err(|e| format!("{}:{}: {}", e.at.line, e.at.col, e.message))?;
+fn in_rust(e: &art::engine::Engine, root: &str, recipe: &art::recipe::Recipe, name: &str) -> Result<Files, String> {
+    let made = e.figures(Some(std::path::Path::new(root)), recipe, &[name.to_string()]).map_err(|e| format!("{}:{}: {}", e.at.line, e.at.col, e.message))?;
     let mut out = Files::new();
     for m in &made {
         out.insert(format!("{name}.glb"), art::rig::glb::write(&m.figure));
@@ -159,17 +173,18 @@ fn every_figure_is_the_same() {
     let (mut all_c, mut all_r) = (0., 0.);
     let all: Vec<_> = own().into_iter().chain(recipes()).chain(quoted()).filter(|r| moves(&r.1) && r.0.contains(&want)).collect();
     for (name, text) in all.iter().enumerate().filter(|r| r.0 >= from && r.0 % parts == part).map(|r| r.1) {
+        let root = Root::of(text);
         let engine = art::engine::Engine::default();
         let tool = Tool::new(threads);
         let recipe = match engine.recipe(FILE, text) { Ok(r) => r, Err(e) => { if name.starts_with("own/") { println!("BAD  {name} is no recipe: {}: {}", e.at.line, e.message); bad.push(name.clone()) } continue } };
         for f in recipe.figures.iter().filter(|f| f.name.contains(&some)) {
             met += 1;
             let t = Instant::now();
-            let c = in_c(&tool, text, &[f.name.clone()]);
+            let c = in_c(&tool, &root.0, text, &[f.name.clone()]);
             let c_s = t.elapsed().as_secs_f64();
             if let Err(w) = &c { if let Some(i) = w.find("not in C yet") { *later.entry(w[i..].to_string()).or_default() += 1; if told { println!("     {name} {}: {w}", f.name) } continue } }
             let t = Instant::now();
-            let r = in_rust(&engine, &recipe, &f.name);
+            let r = in_rust(&engine, &root.0, &recipe, &f.name);
             let r_s = t.elapsed().as_secs_f64();
             let (c, r) = match (c, r) {
                 (Ok(c), Ok(r)) => (c, r),

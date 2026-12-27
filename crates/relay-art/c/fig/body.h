@@ -36,7 +36,7 @@ typedef struct {
 bool fig_body(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *out, RSpan *at, const char **why);
 // ---- made.c: src/engine.rs, `figure_of`
 /// A figure with its clips, its sparser versions and what its materials are of, as it goes into files. What paints it is not in C yet.
-typedef struct { Figure figure; Figure *lods; size_t many; RStuffs worn; FigMaps maps; } FigMade;         // maps: the model's own, of its hair
+typedef struct { Figure figure; Figure *lods; size_t many; RStuffs worn; FigMaps maps, *lent; } FigMade;         // maps: the model's own, of its hair; lent: what a sparser one has, of what hangs on it; NULL: nothing
 bool fig_made(Mem *m, const RFigureRecipe *r, const FigNeeds *n, FigMade *out, RSpan *at, const char **why);
 
 const LevelAsk *fig_levels(Mem *m, Clips clips);                            // the ground of each
@@ -45,7 +45,7 @@ void fig_owned(Mem *m, Figure *f);
 void fig_stuff(Mem *m, const RStuff *s, const StuffHelp *help, Json *is);   // a stuff put on a material
 // ---- hang.c
 /// Chains, ropes and what hangs on them, through every clip.
-bool fig_hung(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, Figure *lods, size_t many, FigMaps *maps, RSpan *at, const char **why);
+bool fig_hung(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, FigMade *made, RSpan *at, const char **why);
 bool fig_fallen(Mem *m, const Figure *f, Clip *c, const RRagdoll *want, NearAsk near, const LevelAsk *level, unsigned threads, const char **why);      // c.ragdoll()
 /// `physics.sim()`: assets let go and made a clip.
 bool fig_let_go(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, FigMaps *maps, RSpan *at, const char **why);
