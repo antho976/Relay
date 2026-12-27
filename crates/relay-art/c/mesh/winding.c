@@ -1,12 +1,12 @@
 #include "mesh/winding.h"
 #include <float.h>
+#include <xmmintrin.h>
 #include "mesh/bvh.h"
 
 enum { LEAF = 8, ALONE = 8192, DEEPEST = 50 };
 static const float REACH = 2.5f;
 
 static inline V3 middle(const Tri3 *t) { return mul(add(add(t->p[0], t->p[1]), t->p[2]), 1.f / 3.f); }
-static inline V3 way_of(const Tri3 *t) { return mul(cross(sub(t->p[1], t->p[0]), sub(t->p[2], t->p[0])), 0.5f); }
 
 // ---- the middle one of many, as the Rust's `select_nth_unstable_by` finds it (core of 1.100): in what order it leaves the rest is
 // part of the answer, for sums of floats go by it. A pivot of three, or three of three; parted by a moving gap; after sixteen tries
@@ -131,23 +131,45 @@ void tris_select(Tri3s t, int axis, size_t k) {
 }
 
 // ---- building
+typedef __m128 F4;
+static inline F4 four(V3 a) { return _mm_setr_ps(a.c[0], a.c[1], a.c[2], 0.f); }
+static inline V3 three(F4 a) { float o[4]; _mm_storeu_ps(o, a); return v3(o[0], o[1], o[2]); }
+#define TURN(a, x, y, z) _mm_shuffle_ps(a, a, _MM_SHUFFLE(3, z, y, x))
+/// A triangle's middle, and its normal as long as it is large, the three axes at once.
+static inline void of_tri(const Tri3 *t, F4 p[3], F4 *middle_, F4 *way) {
+    for (int k = 0; k < 3; k++) p[k] = four(t->p[k]);
+    *middle_ = _mm_mul_ps(_mm_add_ps(_mm_add_ps(p[0], p[1]), p[2]), _mm_set1_ps(1.f / 3.f));
+    F4 a = _mm_sub_ps(p[1], p[0]), b = _mm_sub_ps(p[2], p[0]);
+    F4 c = _mm_sub_ps(_mm_mul_ps(TURN(a, 1, 2, 0), TURN(b, 2, 0, 1)), _mm_mul_ps(TURN(a, 2, 0, 1), TURN(b, 1, 2, 0)));
+    *way = _mm_mul_ps(c, _mm_set1_ps(0.5f));
+}
+static inline float size2(F4 d) { d = _mm_mul_ps(d, d); return _mm_cvtss_f32(_mm_add_ss(_mm_add_ss(d, _mm_shuffle_ps(d, d, 1)), _mm_movehl_ps(d, d))); }
+
 static WindNode cluster(const Tri3 *t, size_t n) {
     double at[3] = {0., 0., 0.}, all = 0.;
+    F4 p[3], c, way;
     for (size_t i = 0; i < n; i++) {
         // A hair more than nothing, so that a cluster of slivers has a middle too.
-        V3 c = middle(&t[i]);
-        double a = (double)len(way_of(&t[i])) + 1e-20;
-        for (int k = 0; k < 3; k++) at[k] += (double)c.c[k] * a;
+        of_tri(&t[i], p, &c, &way);
+        double a = (double)sqrtf(size2(way)) + 1e-20;
+        V3 m = three(c);
+        for (int k = 0; k < 3; k++) at[k] += (double)m.c[k] * a;
         all += a;
     }
     WindNode o = {.at = v3((float)(at[0] / all), (float)(at[1] / all), (float)(at[2] / all))};
+    F4 at4 = four(o.at), sum = _mm_setzero_ps(), turn[3] = {sum, sum, sum};
     float reach2 = 0.f;
     for (size_t i = 0; i < n; i++) {
-        V3 way = way_of(&t[i]), c = sub(middle(&t[i]), o.at);
-        o.way = add(o.way, way);
-        for (int k = 0; k < 3; k++) o.turn[k] = add(o.turn[k], mul(way, c.c[k]));
-        for (int k = 0; k < 3; k++) { V3 d = sub(t[i].p[k], o.at); reach2 = mostf(reach2, dot(d, d)); }
+        of_tri(&t[i], p, &c, &way);
+        c = _mm_sub_ps(c, at4);
+        sum = _mm_add_ps(sum, way);
+        turn[0] = _mm_add_ps(turn[0], _mm_mul_ps(way, _mm_shuffle_ps(c, c, 0x00)));
+        turn[1] = _mm_add_ps(turn[1], _mm_mul_ps(way, _mm_shuffle_ps(c, c, 0x55)));
+        turn[2] = _mm_add_ps(turn[2], _mm_mul_ps(way, _mm_shuffle_ps(c, c, 0xaa)));
+        for (int k = 0; k < 3; k++) reach2 = mostf(reach2, size2(_mm_sub_ps(p[k], at4)));
     }
+    o.way = three(sum);
+    for (int k = 0; k < 3; k++) o.turn[k] = three(turn[k]);
     o.far2 = reach2 * REACH * REACH;
     return o;
 }

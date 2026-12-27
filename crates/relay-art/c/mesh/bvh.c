@@ -3,7 +3,7 @@
 #include <xmmintrin.h>
 #include "mesh/bvh.h"
 
-enum { LEAF = 4, BINS = 12, ALONE = 4096, CHUNK = WIDE_PASS / 4, DEEPEST = 60 };
+enum { LEAF = 4, BINS = 12, ALONE = 1024, CHUNK = 4096, DEEPEST = 60 };
 
 Tri3s mesh_tri3s(Mem *mem, V3s at, Ids corners) {
     Tri3s o = {0};
@@ -42,19 +42,23 @@ static Bounds bounds_of(const Build *b, size_t from, size_t to) {
     }
     return o;
 }
-/// Puts each triangle's bin down, for the split after to read in order.
-static void fill(Build *b, size_t from, size_t to, int axis, float least_, float scale, Bins *o) {
-    for (int k = 0; k < BINS; k++) { o->of[k] = (Bounds){NO_BOX, NO_BOX}; o->n[k] = 0; }
+/// Puts each triangle's bin down, for the split after to read in order. A bin that stays empty has no box: only its count is told.
+static void fill(Build *w, size_t from, size_t to, int axis, float least_, float scale, Bins *o) {
+    // Lists of its own: a byte written may be anything, so what lies in memory would be read again after each.
+    Build own = *w, *b = &own;
+    if (from > to || to > b->order.n || to > b->bin.n) give_up("a part of a tree outside it");
+    for (int k = 0; k < BINS; k++) o->n[k] = 0;
     for (size_t i = from; i < to; i++) {
-        uint32_t t = AT(b->order, i);
+        uint32_t t = b->order.p[i];
         const Lanes *c = &AT(b->middles, t);
         float x = (c->c[axis] - least_) * scale;
         int k = x >= (float)(BINS - 1) ? BINS - 1 : x > 0.f ? (int)x : 0;
-        AT(b->bin, i) = (uint8_t)k;
+        b->bin.p[i] = (uint8_t)k;
         const Bx *p = &AT(b->boxes, t);
-        grow(&o->of[k].box, &p->lo, &p->hi);
-        grow(&o->of[k].middles, c, c);
-        o->n[k]++;
+        Bounds *of = &o->of[k];
+        if (!o->n[k]++) *of = (Bounds){NO_BOX, NO_BOX};
+        grow(&of->box, &p->lo, &p->hi);
+        grow(&of->middles, c, c);
     }
 }
 
@@ -65,7 +69,7 @@ static void chunk_bins(void *of, size_t from, size_t to) { Chunks *w = of; fill(
 
 /// The node over a run, and where to split it, with `order` parted there. False: it is a leaf.
 static bool split(Build *b, const Run *r, unsigned threads, BvhNode *node, Run *left, Run *right) {
-    bool shared = r->n > WIDE_PASS;
+    bool shared = threads > 1 && r->n > 2 * CHUNK;
     Mem own;
     Chunks w = {.b = b, .from = r->from};
     if (shared) mem_open(&own);
@@ -82,8 +86,10 @@ static bool split(Build *b, const Run *r, unsigned threads, BvhNode *node, Run *
     V3 low = three(&all.middles.lo), ext = sub(three(&all.middles.hi), low);
     int axis = ext.c[0] >= ext.c[1] && ext.c[0] >= ext.c[2] ? 0 : ext.c[1] >= ext.c[2] ? 1 : 2;
     size_t mid = r->n / 2;
-    *left = (Run){.from = r->from, .n = mid, .depth = r->depth + 1};
-    *right = (Run){.from = r->from + mid, .n = r->n - mid, .depth = r->depth + 1};
+    left->from = r->from; left->n = mid;
+    right->from = r->from + mid; right->n = r->n - mid;
+    left->depth = right->depth = r->depth + 1;
+    left->known = right->known = false;
     if (ext.c[axis] > 1e-12f) {
         Bins bins;
         float scale = (float)BINS / ext.c[axis];
@@ -92,7 +98,7 @@ static bool split(Build *b, const Run *r, unsigned threads, BvhNode *node, Run *
             SIZED(&own, w.bins, (r->n - 1) / CHUNK + 1);
             share(r->n, CHUNK, threads, chunk_bins, &w);
             bins = w.bins.p[0];
-            for (size_t i = 1; i < w.bins.n; i++) for (int k = 0; k < BINS; k++) if (w.bins.p[i].n[k]) { join(&bins.of[k], &w.bins.p[i].of[k]); bins.n[k] += w.bins.p[i].n[k]; }
+            for (size_t i = 1; i < w.bins.n; i++) for (int k = 0; k < BINS; k++) if (w.bins.p[i].n[k]) { if (!bins.n[k]) bins.of[k] = (Bounds){NO_BOX, NO_BOX}; join(&bins.of[k], &w.bins.p[i].of[k]); bins.n[k] += w.bins.p[i].n[k]; }
         } else fill(b, r->from, r->from + r->n, axis, low.c[axis], scale, &bins);
         // An empty bin adds nothing to either side: its box would be all of space.
         float best = FLT_MAX, areas[BINS];
@@ -100,24 +106,30 @@ static bool split(Build *b, const Run *r, unsigned threads, BvhNode *node, Run *
         int at = BINS / 2;
         Bx acc = NO_BOX;
         for (int k = 0; k < BINS; k++) {
-            if (bins.n[k]) grow(&acc, &bins.of[k].box.lo, &bins.of[k].box.hi);
-            n += bins.n[k];
-            areas[k] = n ? box_area(three(&acc.lo), three(&acc.hi)) : 0.f;
+            if (bins.n[k]) { grow(&acc, &bins.of[k].box.lo, &bins.of[k].box.hi); n += bins.n[k]; areas[k] = box_area(three(&acc.lo), three(&acc.hi)); }
+            else areas[k] = k ? areas[k - 1] : 0.f;
             counts[k] = n;
         }
         acc = NO_BOX; n = 0;
         for (int k = BINS - 1; k > 0; k--) {
-            if (bins.n[k]) grow(&acc, &bins.of[k].box.lo, &bins.of[k].box.hi);
+            // Before an empty bin costs what behind it does, and the first found is kept.
+            if (!bins.n[k]) continue;
+            grow(&acc, &bins.of[k].box.lo, &bins.of[k].box.hi);
             n += bins.n[k];
-            float cost = areas[k - 1] * (float)counts[k - 1] + (n ? box_area(three(&acc.lo), three(&acc.hi)) * (float)n : 0.f);
-            if (counts[k - 1] && n && cost < best) { best = cost; at = k; }
+            float cost = areas[k - 1] * (float)counts[k - 1] + box_area(three(&acc.lo), three(&acc.hi)) * (float)n;
+            if (counts[k - 1] && cost < best) { best = cost; at = k; }
         }
         size_t i = 0;
+        if (r->from + r->n > b->order.n || b->bin.n != b->order.n) give_up("a part of a tree outside it");
+        uint32_t *order = b->order.p + r->from;
+        const uint8_t *bin = b->bin.p + r->from;
+        // Changed over without a branch: which side one is on cannot be guessed.
         for (size_t j = 0; j < r->n; j++) {
-            if (AT(b->bin, r->from + j) >= at) continue;
-            uint32_t *x = &AT(b->order, r->from + i), *y = &AT(b->order, r->from + j), t = *x;
-            *x = *y; *y = t;
-            i++;
+            bool low_ = bin[j] < at;
+            uint32_t x = order[i], y = order[j];
+            order[j] = low_ ? x : y;
+            order[i] = low_ ? y : x;
+            i += low_;
         }
         if (i > 0 && i < r->n) {
             left->n = i; right->from = r->from + i; right->n = r->n - i;
@@ -190,14 +202,24 @@ BvhNodes tree_over(Mem *mem, Bxs boxes, Lanes4s middles, Ids *order, unsigned th
     mem_open(&own);
     Build b = {.boxes = boxes, .middles = middles, .order = *order};
     SIZED(&own, b.bin, n);
+    if (threads < 2 || n <= ALONE) {
+        Run all = {.n = n};
+        SIZED(mem, out, 2 * n / LEAF + 1);
+        out.n = 0;
+        grow_tree(mem, &b, &all, &out);
+        mem_close(&own);
+        return out;
+    }
     Top w = {.own = &own, .b = &b, .out = &out};
     PUSH(&own, w.twigs, (Twig){.run = {.n = n}});
     for (size_t from = 0; from < w.twigs.n;) {
         size_t to = w.twigs.n;
         w.now.n = 0;
+        // While they are few and large the passes over each are shared out, then each goes to a thread of its own.
+        bool few = (to - from) * 2 < threads;
         for (size_t i = from; i < to; i++) {
             Twig *t = &AT(w.twigs, i);
-            if (t->run.n > WIDE_PASS) t->inner = split(&b, &t->run, threads, &t->node, &t->left, &t->right); else PUSH(&own, w.now, (uint32_t)i);
+            if (few && t->run.n > 2 * CHUNK) t->inner = split(&b, &t->run, threads, &t->node, &t->left, &t->right); else PUSH(&own, w.now, (uint32_t)i);
         }
         share(w.now.n, 1, threads, do_twig, &w);
         for (size_t i = from; i < to; i++) {
@@ -244,7 +266,7 @@ static void box_tris(void *of, size_t from, size_t to) {
 Bvh bvh_new(Mem *mem, Tri3s tris, unsigned threads) {
     Bvh b = {0};
     SIZED(mem, b.tris, tris.n);
-    if (tris.n) memcpy(b.tris.p, tris.p, tris.n * sizeof *tris.p);
+    copy(b.tris.p, tris.p, tris.n * sizeof *tris.p);
     Mem own;
     mem_open(&own);
     Boxing w = {.tris = tris};
@@ -259,7 +281,7 @@ Bvh bvh_new(Mem *mem, Tri3s tris, unsigned threads) {
 void bvh_moved(Bvh *b, Tri3s to) {
     if (to.n != b->tris.n) give_up("a tree moved to other triangles than it is of");
     if (!to.n) return;
-    memcpy(b->tris.p, to.p, to.n * sizeof *to.p);
+    copy(b->tris.p, to.p, to.n * sizeof *to.p);
     for (size_t i = b->nodes.n; i--;) {
         BvhNode *n = &AT(b->nodes, i);
         if (n->count) {
@@ -279,10 +301,27 @@ Box3 bvh_box(const Bvh *b) { BvhNode n = AT(b->nodes, 0); return (Box3){n.lo, n.
 size_t bvh_bytes(const Bvh *b) { return b->nodes.n * sizeof(BvhNode) + b->order.n * 4 + b->tris.n * 36; }
 
 // ---- asking
-static inline float slab(const BvhNode *n, V3 o, V3 per) {
+/// A ray as the boxes are asked with it. `plain`: no lane of it can make a NaN of a box's side, so all go at once.
+typedef struct { V3 o, per; __m128 from, by; bool plain; } Ray;
+static inline __m128 lanes3(V3 a) { return _mm_setr_ps(a.c[0], a.c[1], a.c[2], 0.f); }
+static inline Ray ray_of(V3 o, V3 d) {
+    Ray r = {.o = o, .per = v3(turned(d.c[0], 1e-30f, 1e30f), turned(d.c[1], 1e-30f, 1e30f), turned(d.c[2], 1e-30f, 1e30f)), .plain = true};
+    for (int k = 0; k < 3; k++) r.plain &= isfinite(o.c[k]) && r.per.c[k] != 0.f;
+    r.from = lanes3(o); r.by = lanes3(r.per);
+    return r;
+}
+/// How far along a ray it comes into a node's box, FLT_MAX where it does not.
+static inline float slab(const BvhNode *n, const Ray *r) {
     float in = 0.f, out = FLT_MAX;
-    for (int k = 0; k < 3; k++) {
-        float a = (n->lo.c[k] - o.c[k]) * per.c[k], b = (n->hi.c[k] - o.c[k]) * per.c[k];
+    if (r->plain) {
+        // The fourth lane is what lies behind each corner in the node, and is not looked at.
+        __m128 a = _mm_mul_ps(_mm_sub_ps(_mm_loadu_ps(&n->lo.c[0]), r->from), r->by), b = _mm_mul_ps(_mm_sub_ps(lanes3(n->hi), r->from), r->by);
+        __m128 near = _mm_min_ps(a, b), far = _mm_max_ps(a, b);
+        near = _mm_max_ss(_mm_max_ss(near, _mm_shuffle_ps(near, near, 1)), _mm_max_ss(_mm_movehl_ps(near, near), _mm_setzero_ps()));
+        far = _mm_min_ss(_mm_min_ss(far, _mm_shuffle_ps(far, far, 1)), _mm_min_ss(_mm_movehl_ps(far, far), _mm_set_ss(FLT_MAX)));
+        in = _mm_cvtss_f32(near); out = _mm_cvtss_f32(far);
+    } else for (int k = 0; k < 3; k++) {
+        float a = (n->lo.c[k] - r->o.c[k]) * r->per.c[k], b = (n->hi.c[k] - r->o.c[k]) * r->per.c[k];
         in = mostf(in, leastf(a, b));
         out = leastf(out, mostf(a, b));
     }
@@ -303,56 +342,42 @@ static inline float tri_ray(const Tri3 *t, V3 o, V3 d) {
     float h = dot(f, q) * inv;
     return h > 0.f ? h : -1.f;
 }
-static inline V3 per_way(V3 d) { return v3(turned(d.c[0], 1e-30f, 1e30f), turned(d.c[1], 1e-30f, 1e30f), turned(d.c[2], 1e-30f, 1e30f)); }
 
-bool bvh_ray(const Bvh *b, V3 o, V3 d, float far, Hit *out) {
+/// A node still to look at, and how near it is.
+typedef struct { uint32_t node; float at; } Look;
+
+/// Down the tree, the nearer half first, for the nearest triangle or (`any`) for whichever comes first.
+static inline __attribute__((always_inline)) bool down(const Bvh *b, V3 o, V3 d, float far, bool any, Hit *out) {
     if (!b->tris.n) return false;
-    V3 per = per_way(d);
-    bool any = false;
-    uint32_t stack[64] = {0};
+    Ray r = ray_of(o, d);
+    bool met = false;
+    Look stack[64];
+    stack[0] = (Look){0, slab(&AT(b->nodes, 0), &r)};
     size_t n = 1;
     while (n) {
-        n--;
-        const BvhNode *x = &AT(b->nodes, SPOT(stack, n));
-        if (slab(x, o, per) > far) continue;
+        Look l = SPOT(stack, --n);
+        if (l.at > far) continue;
+        const BvhNode *x = &AT(b->nodes, l.node);
         if (x->count) {
             for (uint32_t k = x->first; k < x->first + x->count; k++) {
                 uint32_t t = AT(b->order, k);
                 float h = tri_ray(&AT(b->tris, t), o, d);
-                if (h > 0.f && h < far) { far = h; *out = (Hit){h, t}; any = true; }
+                if (!(h > 0.f && h < far)) continue;
+                if (any) return true;
+                far = h; *out = (Hit){h, t}; met = true;
             }
             continue;
         }
-        float l = slab(&AT(b->nodes, x->first), o, per), r = slab(&AT(b->nodes, x->right), o, per);
-        // Only those it comes into before its limit; the nearer is looked at first.
-        bool left = l <= r;
-        if ((left ? r : l) <= far) { SPOT(stack, n) = left ? x->right : x->first; n++; }
-        if ((left ? l : r) <= far) { SPOT(stack, n) = left ? x->first : x->right; n++; }
+        Look p = {x->first, slab(&AT(b->nodes, x->first), &r)}, q = {x->right, slab(&AT(b->nodes, x->right), &r)};
+        bool left = p.at <= q.at;
+        Look second = left ? q : p, first = left ? p : q;
+        if (second.at <= far) { SPOT(stack, n) = second; n++; }
+        if (first.at <= far) { SPOT(stack, n) = first; n++; }
     }
-    return any;
+    return met;
 }
-
-bool bvh_meets(const Bvh *b, V3 o, V3 d, float far) {
-    if (!b->tris.n) return false;
-    V3 per = per_way(d);
-    if (slab(&AT(b->nodes, 0), o, per) > far) return false;
-    uint32_t stack[64] = {0};
-    size_t n = 1;
-    while (n) {
-        n--;
-        const BvhNode *x = &AT(b->nodes, SPOT(stack, n));
-        if (x->count) {
-            for (uint32_t k = x->first; k < x->first + x->count; k++) { float h = tri_ray(&AT(b->tris, AT(b->order, k)), o, d); if (h > 0.f && h < far) return true; }
-            continue;
-        }
-        float l = slab(&AT(b->nodes, x->first), o, per), r = slab(&AT(b->nodes, x->right), o, per);
-        bool left = l <= r;
-        if ((left ? r : l) <= far) { SPOT(stack, n) = left ? x->right : x->first; n++; }
-        if ((left ? l : r) <= far) { SPOT(stack, n) = left ? x->first : x->right; n++; }
-    }
-    return false;
-}
-
+bool bvh_ray(const Bvh *b, V3 o, V3 d, float far, Hit *out) { return down(b, o, d, far, false, out); }
+bool bvh_meets(const Bvh *b, V3 o, V3 d, float far) { return down(b, o, d, far, true, NULL); }
 bool bvh_between(const Bvh *b, V3 from, V3 to, Hit *out) { return bvh_ray(b, from, sub(to, from), 1.f, out); }
 
 V3 nearest_on(V3 p, const Tri3 *t) {
@@ -375,26 +400,27 @@ V3 nearest_on(V3 p, const Tri3 *t) {
     return add(a, add(mul(ab, vb * k), mul(ac, vc * k)));
 }
 
-static inline float gap2(const BvhNode *n, V3 p) {
-    float g[3];
-    for (int k = 0; k < 3; k++) { float x = mostf(mostf(n->lo.c[k] - p.c[k], 0.f), p.c[k] - n->hi.c[k]); g[k] = x * x; }
-    return g[0] + g[1] + g[2];
+/// How far a point is from a node's box, squared; a NaN is no way off, as the Rust's max has it.
+static inline float gap2(const BvhNode *n, __m128 p) {
+    __m128 g = _mm_max_ps(_mm_sub_ps(p, lanes3(n->hi)), _mm_max_ps(_mm_sub_ps(_mm_loadu_ps(&n->lo.c[0]), p), _mm_setzero_ps()));
+    g = _mm_mul_ps(g, g);
+    return _mm_cvtss_f32(_mm_add_ss(_mm_add_ss(g, _mm_shuffle_ps(g, g, 1)), _mm_movehl_ps(g, g)));
 }
 
 bool bvh_nearest(const Bvh *b, V3 p, float far, Near *out) {
     if (!b->tris.n) return false;
-    typedef struct { uint32_t node; float gap; } Look;
     Look stack[128];
     float far2 = far * far;
     // Of triangles just as near the one in the leftmost leaf is meant, and in it the last.
     uint32_t leaf = 0, place_ = 0;
     bool any = false;
-    stack[0] = (Look){0, gap2(&AT(b->nodes, 0), p)};
+    __m128 p4 = lanes3(p);
+    stack[0] = (Look){0, gap2(&AT(b->nodes, 0), p4)};
     size_t n = 1;
     while (n) {
         n--;
         Look l = SPOT(stack, n);
-        if (l.gap > far2) continue;
+        if (l.at > far2) continue;
         const BvhNode *x = &AT(b->nodes, l.node);
         if (x->count) {
             for (uint32_t k = x->first; k < x->first + x->count; k++) {
@@ -407,11 +433,11 @@ bool bvh_nearest(const Bvh *b, V3 p, float far, Near *out) {
             }
             continue;
         }
-        Look a = {x->first, gap2(&AT(b->nodes, x->first), p)}, c = {x->right, gap2(&AT(b->nodes, x->right), p)};
-        bool left = a.gap <= c.gap;
+        Look a = {x->first, gap2(&AT(b->nodes, x->first), p4)}, c = {x->right, gap2(&AT(b->nodes, x->right), p4)};
+        bool left = a.at <= c.at;
         Look second = left ? c : a, first = left ? a : c;
-        if (second.gap <= far2) { SPOT(stack, n) = second; n++; }
-        if (first.gap <= far2) { SPOT(stack, n) = first; n++; }
+        if (second.at <= far2) { SPOT(stack, n) = second; n++; }
+        if (first.at <= far2) { SPOT(stack, n) = first; n++; }
     }
     return any;
 }

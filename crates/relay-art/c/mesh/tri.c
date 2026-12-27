@@ -399,7 +399,7 @@ Mesh mesh_triangulate(Mem *mem, const Mesh *m) {
 #undef TRI
     Mesh o = {0};
     SIZED(mem, o.at, m->at.n);
-    if (m->at.n) memcpy(o.at.p, m->at.p, m->at.n * sizeof *o.at.p);
+    copy(o.at.p, m->at.p, m->at.n * sizeof *o.at.p);
     SIZED(mem, o.from, faces.n + 1);
     for (size_t f = 0; f <= faces.n; f++) o.from.p[f] = (uint32_t)f * 3;
     SIZED(mem, o.corners, corners.n);

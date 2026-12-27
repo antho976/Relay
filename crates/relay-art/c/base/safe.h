@@ -8,6 +8,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 
 typedef struct Block Block;
 typedef struct { pthread_mutex_t lock; Block *all; } Mem;
@@ -29,6 +30,13 @@ _Noreturn void give_up(const char *why);
 #define FILL(list, value) do { __auto_type q_ = &(list); for (size_t f_ = 0; f_ < q_->n; f_++) q_->p[f_] = (value); } while (0)
 
 static inline size_t place(double x) { return x >= 9007199254740992. ? (size_t)1 << 53 : x > 0. ? (size_t)x : 0; }
+
+/// What memcpy does, and nothing for none: an empty list has no memory, and memcpy may not be told of that.
+static inline void copy(void *to, const void *from, size_t bytes) {
+    if (!bytes) return;
+    if (!to || !from) give_up("a list with a length and no memory");
+    memcpy(to, from, bytes);
+}
 
 /// Work shared out over threads in pieces of `grain`: `job` gets each piece once. Which thread does which is not told, so
 /// a job writes only to what is its piece's own.

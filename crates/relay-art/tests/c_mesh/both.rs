@@ -596,14 +596,14 @@ pub fn speed() {
         o
     }
     println!("{:<22} {:>8} {:>8} {:>10} {:>10} {:>6}", "what", "faces", "threads", "Rust ms", "C ms", "C/Rust");
-    for (n, times) in [(16u32, 200), (87, 30), (274, 12)] {
+    for (n, times) in [(16u32, 100), (87, 20), (274, 6)] {
         let mut m = sphere(n, 1.).triangulate();
         let mut g = Rng(7);
         for p in Arc::make_mut(&mut m.positions) { *p = p.map(|x| x * (1. + g.f() * 0.05)); }
         // For the weld every corner has a point of its own, as a file has it.
         let apart = Mesh::from_triangles(tris_of(&m).into_iter().flatten().collect(), &(0..m.faces() as u32).map(|t| [t * 3, t * 3 + 1, t * 3 + 2]).collect::<Vec<_>>());
         let (tris, faces) = (tris_of(&m), m.faces());
-        let asks: Vec<(V3, V3)> = (0..40_000).map(|_| (g.v(3.), g.v(2.))).collect();
+        let asks: Vec<(V3, V3)> = (0..20_000).map(|_| (g.v(3.), g.v(2.))).collect();
         for threads in [1usize, 8] {
             let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
             let t = threads as u32;
@@ -625,13 +625,13 @@ pub fn speed() {
                 let all = &Both((k, kw, ki));
                 let ask = |f: &(dyn Fn(V3, V3) + Sync)| asks.par_chunks(500).for_each(|a| a.iter().for_each(|(p, w)| f(*p, *w)));
                 use std::hint::black_box as bb;
-                let times = 8;
-                say("40k nearest", best(|| ask(&|p, _| { bb(r.nearest(p, 9.)); }), || ask(&|p, _| { let a = all; let mut o = c::Near::default(); bb(c::bvh_nearest(&a.0 .0, V3f(p), 9., &mut o)); bb(o); }), times));
-                say("40k rays", best(|| ask(&|p, d| { bb(r.ray(p, d, f32::MAX)); }), || ask(&|p, d| { let a = all; let mut o = c::Hit::default(); bb(c::bvh_ray(&a.0 .0, V3f(p), V3f(d), f32::MAX, &mut o)); bb(o); }), times));
-                say("40k wide rays", best(|| ask(&|p, d| { bb(w.ray(p, d, f32::MAX)); }), || ask(&|p, d| { let a = all; let mut o = c::Hit::default(); bb(c::wide_ray(&a.0 .1, V3f(p), V3f(d), f32::MAX, &mut o)); bb(o); }), times));
+                let times = 6;
+                say("20k nearest", best(|| ask(&|p, _| { bb(r.nearest(p, 9.)); }), || ask(&|p, _| { let a = all; let mut o = c::Near::default(); bb(c::bvh_nearest(&a.0 .0, V3f(p), 9., &mut o)); bb(o); }), times));
+                say("20k rays", best(|| ask(&|p, d| { bb(r.ray(p, d, 100.)); }), || ask(&|p, d| { let a = all; let mut o = c::Hit::default(); bb(c::bvh_ray(&a.0 .0, V3f(p), V3f(d), 100., &mut o)); bb(o); }), times));
+                say("20k wide rays", best(|| ask(&|p, d| { bb(w.ray(p, d, f32::MAX)); }), || ask(&|p, d| { let a = all; let mut o = c::Hit::default(); bb(c::wide_ray(&a.0 .1, V3f(p), V3f(d), f32::MAX, &mut o)); bb(o); }), times));
                 extern "C" fn yes(_: *mut c_void, _: *const c::Met) -> bool { true }
-                say("40k wide first", best(|| ask(&|p, d| { bb(w.first(p, d, f32::MAX, |_| true)); }), || ask(&|p, d| { let a = all; let mut o = c::Met::default(); bb(c::wide_first(&a.0 .1, 0, V3f(p), V3f(d), f32::MAX, yes, std::ptr::null_mut(), &mut o)); bb(o); }), times));
-                say("40k inside", best(|| ask(&|p, _| { bb(i.at(p)); }), || ask(&|p, _| { let a = all; bb(c::winding_at(&a.0 .2, V3f(p))); }), 4));
+                say("20k wide first", best(|| ask(&|p, d| { bb(w.first(p, d, f32::MAX, |_| true)); }), || ask(&|p, d| { let a = all; let mut o = c::Met::default(); bb(c::wide_first(&a.0 .1, 0, V3f(p), V3f(d), f32::MAX, yes, std::ptr::null_mut(), &mut o)); bb(o); }), times));
+                say("20k inside", best(|| ask(&|p, _| { bb(i.at(p)); }), || ask(&|p, _| { let a = all; bb(c::winding_at(&a.0 .2, V3f(p))); }), 4));
             });
         }
     }

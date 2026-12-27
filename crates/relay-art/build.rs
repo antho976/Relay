@@ -1,4 +1,4 @@
-//! Builds the C of `c/` (c/PLAN.md): every .c of every folder there but the tests. Always at -O2: a debug build's cloth
+//! Builds the C of `c/` (c/PLAN.md): every .c of every folder there but the tests. Always at -O3: a debug build's cloth
 //! would take minutes.
 fn main() {
     let mut b = cc::Build::new();
@@ -8,6 +8,6 @@ fn main() {
     }
     files.sort();
     // No fused multiply-adds: the same numbers as the Rust, to the last bit.
-    b.files(&files).include("c").std("gnu11").opt_level(2).warnings(true).extra_warnings(true).flag("-ffp-contract=off").flag("-fno-math-errno").compile("relay_art_c");
+    b.files(&files).include("c").std("gnu11").opt_level(3).warnings(true).extra_warnings(true).flag("-ffp-contract=off").flag("-fno-math-errno").compile("relay_art_c");
     println!("cargo:rerun-if-changed=c");
 }

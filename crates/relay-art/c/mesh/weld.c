@@ -5,7 +5,10 @@
 typedef struct { int64_t c[3]; } Cell;
 typedef struct { Cell at; uint32_t v; } Celled;
 LIST(Celled, Celleds);
-typedef struct { const Mesh *m; double near, cell; float dist2; Cell *cells; Celleds in; Ids best; Keyeds keyed; int axis; } Weld;
+typedef struct { int64_t low[3], high[3]; } Reach;
+LIST(Reach, Reaches);
+enum { GRAIN = 512, LARGE = 8192 };
+typedef struct { const Mesh *m; double near, cell; float dist2; Cell *cells; Celleds in; Ids best; Keyeds keyed; int axis, shift[3]; int64_t low[3]; Reaches reach; } Weld;
 
 static Cell cell_of(const Weld *w, V3 p) {
     Cell c;
@@ -19,11 +22,26 @@ static int cells(Cell a, Cell b) {
 
 static void find_cells(void *of, size_t from, size_t to) {
     Weld *w = of;
-    for (size_t v = from; v < to; v++) w->cells[v] = cell_of(w, AT(w->m->at, v));
+    Reach r = {{INT64_MAX, INT64_MAX, INT64_MAX}, {INT64_MIN, INT64_MIN, INT64_MIN}};
+    for (size_t v = from; v < to; v++) {
+        Cell c = cell_of(w, AT(w->m->at, v));
+        for (int k = 0; k < 3; k++) { if (c.c[k] < r.low[k]) r.low[k] = c.c[k]; if (c.c[k] > r.high[k]) r.high[k] = c.c[k]; }
+        w->cells[v] = c;
+        AT(w->keyed, v).v = (uint32_t)v;
+    }
+    AT(w->reach, from / LARGE) = r;
 }
 static void by_axis(void *of, size_t from, size_t to) {
     Weld *w = of;
     for (size_t i = from; i < to; i++) { Keyed *k = &AT(w->keyed, i); k->key = (uint64_t)w->cells[k->v].c[w->axis] ^ (uint64_t)1 << 63; }
+}
+static void by_all(void *of, size_t from, size_t to) {
+    Weld *w = of;
+    for (size_t i = from; i < to; i++) {
+        Keyed *k = &AT(w->keyed, i);
+        k->key = 0;
+        for (int a = 0; a < 3; a++) k->key |= ((uint64_t)w->cells[k->v].c[a] - (uint64_t)w->low[a]) << w->shift[a];
+    }
 }
 static void put_in(void *of, size_t from, size_t to) {
     Weld *w = of;
@@ -98,16 +116,26 @@ Mesh mesh_weld(Mem *mem, const Mesh *m, float dist, unsigned threads) {
     Mem own;
     mem_open(&own);
     size_t n = m->at.n, cap = 0;
-    enum { GRAIN = 4096 };
     // Cells far wider than `dist`: a point looks into the next only when it lies that near its side, which almost none do.
     Weld w = {.m = m, .near = most((double)dist, 1e-12), .dist2 = dist * dist};
     w.cell = w.near * 256.;
     w.cells = mem_grow(&own, NULL, &cap, n ? n : 1, sizeof *w.cells);
-    share(n, GRAIN, threads, find_cells, &w);
     Keyeds spare = {0};
     SIZED(&own, w.keyed, n);
-    for (size_t v = 0; v < n; v++) w.keyed.p[v].v = (uint32_t)v;
-    for (w.axis = 2; w.axis >= 0; w.axis--) { share(n, GRAIN, threads, by_axis, &w); sort_keyed(&own, &w.keyed, &spare, threads); }
+    SIZED(&own, w.reach, n / LARGE + 1);
+    share(n, LARGE, threads, find_cells, &w);
+    // All three axes in one number where they fit, which is nearly always; else one after another, the last first.
+    int bits = 0;
+    for (int k = 2; k >= 0; k--) {
+        w.low[k] = INT64_MAX;
+        int64_t high = INT64_MIN;
+        for (size_t i = 0; i * LARGE < n; i++) { Reach x = AT(w.reach, i); if (x.low[k] < w.low[k]) w.low[k] = x.low[k]; if (x.high[k] > high) high = x.high[k]; }
+        uint64_t wide_ = n ? (uint64_t)high - (uint64_t)w.low[k] : 0;
+        w.shift[k] = bits;
+        bits += wide_ ? 64 - __builtin_clzll(wide_) : 0;
+    }
+    if (bits < 64) { share(n, GRAIN, threads, by_all, &w); sort_keyed(&own, &w.keyed, &spare, threads); }
+    else for (w.axis = 2; w.axis >= 0; w.axis--) { share(n, GRAIN, threads, by_axis, &w); sort_keyed(&own, &w.keyed, &spare, threads); }
     SIZED(&own, w.in, n);
     share(n, GRAIN, threads, put_in, &w);
     SIZED(&own, w.best, n);

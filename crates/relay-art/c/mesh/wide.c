@@ -62,7 +62,7 @@ static uint32_t join(Mem *mem, Wide *w, const Wide *o) {
         AT(w->nodes, nodes + i) = x;
     }
     SIZED(mem, w->leaves, leaves + o->leaves.n);
-    if (o->leaves.n) memcpy(w->leaves.p + leaves, o->leaves.p, o->leaves.n * sizeof *o->leaves.p);
+    copy(w->leaves.p + leaves, o->leaves.p, o->leaves.n * sizeof *o->leaves.p);
     return nodes;
 }
 

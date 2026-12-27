@@ -26,7 +26,7 @@ Data data_pick(Mem *mem, const Data *d, Ids which) {
 static Data data_copy(Mem *mem, const Data *d) {
     Data o = {.kind = d->kind};
     memset(&o.f32, 0, sizeof o.f32);
-#define DO(L) SIZED(mem, o.L, d->L.n); if (d->L.n) memcpy(o.L.p, d->L.p, d->L.n * sizeof *d->L.p)
+#define DO(L) SIZED(mem, o.L, d->L.n); copy(o.L.p, d->L.p, d->L.n * sizeof *d->L.p)
     EACH_KIND(d, DO)
 #undef DO
     return o;
@@ -36,7 +36,7 @@ static Data data_copy(Mem *mem, const Data *d) {
 static void data_add(Mem *mem, Data *d, const Data *more, size_t n) {
     if (more && more->kind != d->kind) more = NULL;
 #define DO(L) size_t was = d->L.n, by = more ? more->L.n : n; SIZED(mem, d->L, was + by); \
-    if (by) { if (more) memcpy(d->L.p + was, more->L.p, by * sizeof *d->L.p); else memset(d->L.p + was, 0, by * sizeof *d->L.p); }
+    if (by) { if (more) copy(d->L.p + was, more->L.p, by * sizeof *d->L.p); else for (size_t i = 0; i < by; i++) memset(&AT(d->L, was + i), 0, sizeof *d->L.p); }
     EACH_KIND(d, DO)
 #undef DO
 }
@@ -91,7 +91,9 @@ Mesh mesh_copy(Mem *mem, const Mesh *m) {
     Mesh o = mesh_of_faces(mem, m->at, m->from, m->corners);
     for (size_t l = 0; l < m->layers.n; l++) {
         const Layer *y = &AT(m->layers, l);
-        PUSH(mem, o.layers, (Layer){name_copy(mem, y->name), y->by, data_copy(mem, &y->data)});
+        const char *name = name_copy(mem, y->name);
+        Data d = data_copy(mem, &y->data);
+        PUSH(mem, o.layers, (Layer){name, y->by, d});
     }
     return o;
 }
@@ -100,7 +102,7 @@ Mesh mesh_of_tris(Mem *mem, V3s at, Tris tris) {
     Mesh o = {0};
     if (tris.n >= UINT32_MAX / 6) give_up("more triangles than a mesh can hold");
     SIZED(mem, o.at, at.n);
-    if (at.n) memcpy(o.at.p, at.p, at.n * sizeof *at.p);
+    copy(o.at.p, at.p, at.n * sizeof *at.p);
     SIZED(mem, o.from, tris.n + 1);
     for (size_t f = 0; f <= tris.n; f++) o.from.p[f] = (uint32_t)f * 3;
     SIZED(mem, o.corners, tris.n * 3);
@@ -111,11 +113,11 @@ Mesh mesh_of_tris(Mem *mem, V3s at, Tris tris) {
 Mesh mesh_of_faces(Mem *mem, V3s at, Ids from, Ids corners) {
     Mesh o = {0};
     SIZED(mem, o.at, at.n);
-    if (at.n) memcpy(o.at.p, at.p, at.n * sizeof *at.p);
+    copy(o.at.p, at.p, at.n * sizeof *at.p);
     SIZED(mem, o.from, from.n);
-    if (from.n) memcpy(o.from.p, from.p, from.n * sizeof *from.p);
+    copy(o.from.p, from.p, from.n * sizeof *from.p);
     SIZED(mem, o.corners, corners.n);
-    if (corners.n) memcpy(o.corners.p, corners.p, corners.n * sizeof *corners.p);
+    copy(o.corners.p, corners.p, corners.n * sizeof *corners.p);
     return o;
 }
 
@@ -159,7 +161,7 @@ void mesh_add(Mem *mem, Mesh *m, const Mesh *more) {
         data_add(mem, &y->data, o && o->by == y->by ? &o->data : NULL, mesh_len(more, y->by));
     }
     SIZED(mem, m->at, points + more->at.n);
-    if (more->at.n) memcpy(m->at.p + points, more->at.p, more->at.n * sizeof *m->at.p);
+    copy(m->at.p + points, more->at.p, more->at.n * sizeof *m->at.p);
     if (!m->from.n) PUSH(mem, m->from, 0);
     for (size_t f = 1; f < more->from.n; f++) PUSH(mem, m->from, more->from.p[f] + (uint32_t)corners);
     SIZED(mem, m->corners, corners + more->corners.n);
@@ -197,7 +199,7 @@ void mesh_flip(Mem *mem, Mesh *m) {
     }
     Ids was = {0};
     SIZED(&own, was, m->corners.n);
-    if (was.n) memcpy(was.p, m->corners.p, was.n * sizeof *was.p);
+    copy(was.p, m->corners.p, was.n * sizeof *was.p);
     for (size_t c = 0; c < order.n; c++) AT(m->corners, c) = AT(was, order.p[c]);
     for (size_t l = 0; l < m->layers.n; l++) { Layer *y = &AT(m->layers, l); if (y->by == BY_CORNER) y->data = data_pick(mem, &y->data, order); }
     mem_close(&own);
