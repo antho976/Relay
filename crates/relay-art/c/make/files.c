@@ -1,6 +1,8 @@
 // The models a recipe reads: src/engine.rs, `files`, with `inside` of src/service.rs, by which nothing outside the worktree is read.
 #include "make/in.h"
 #include <errno.h>
+#include <fcntl.h>
+#include <unistd.h>
 
 static const char *os(Mem *m, int e) { return make_say(m, "%s (os error %d)", strerror(e), e); }
 /// Where `rel` really is, once every link is followed: the nearest part of it that exists decides. NULL with why.
@@ -40,9 +42,9 @@ Why make_files(Mem *m, const char *root, const RTextSpans *files, MakeReads *out
         Why why = NULL;
         const char *p = inside(m, root, path, &why);
         if (!p) return why;
-        FILE *there = fopen(p, "rb");
-        if (!there) return make_say(m, "%s: %s", path, os(m, errno));
-        fclose(there);
+        int there = open(p, O_RDONLY | O_CLOEXEC | O_NONBLOCK);
+        if (there < 0) return make_say(m, "%s: %s", path, os(m, errno));
+        close(there);
         Bytes b = {0};
         Wrong w;
         if (!file_load(m, p, (size_t)1 << 30, &b, &w)) return make_say(m, "%s: %s", path, w.why);
