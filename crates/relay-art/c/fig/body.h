@@ -9,8 +9,11 @@
 #include "recipe/recipe.h"
 #include "fig/fig.h"
 #include "rig/rig.h"
+#include "rig/motion.h"
 
 #include "fig/paint.h"
+#include "fig/built.h"
+#include "stuff/stuff.h"
 struct HeadLore; struct Hollows; struct HumanMore; struct WholeBody;
 /// What is made elsewhere. `part`: a part's mesh with all the layers a part has (shapes::part_mesh): `index` its number, `slot` its material's and
 /// `inner` that of what a cut made. `shape`: a shape alone, for what stands round a clip. `file`: a figure that was read, NULL for none.
@@ -23,6 +26,8 @@ typedef struct {
     const Figure *(*file)(void *of, Text path);
     struct Hollows *hollows;             // may be NULL
     const FigPaint *paint;               // may be NULL where nothing is painted
+    const FigShop *shop;                 // may be NULL where nothing hangs or falls
+    const StuffHelp *stuffs;
     uint8_t key[32];                     // of all the figure is made from
 } FigNeeds;
 #define FIG_LATER "not in C yet: "
@@ -34,6 +39,16 @@ bool fig_body(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *out, RS
 typedef struct { Figure figure; Figure *lods; size_t many; RStuffs worn; FigMaps maps; } FigMade;         // maps: the model's own, of its hair
 bool fig_made(Mem *m, const RFigureRecipe *r, const FigNeeds *n, FigMade *out, RSpan *at, const char **why);
 
+const LevelAsk *fig_levels(Mem *m, Clips clips);                            // the ground of each
+/// Its lists of bones, chains and frames made its own: they may grow, and a sparser version shares them.
+void fig_owned(Mem *m, Figure *f);
+void fig_stuff(Mem *m, const RStuff *s, const StuffHelp *help, Json *is);   // a stuff put on a material
+// ---- hang.c
+/// Chains, ropes and what hangs on them, through every clip.
+bool fig_hung(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, Figure *lods, size_t many, FigMaps *maps, RSpan *at, const char **why);
+bool fig_fallen(Mem *m, const Figure *f, Clip *c, const RRagdoll *want, NearAsk near, const LevelAsk *level, unsigned threads, const char **why);      // c.ragdoll()
+/// `physics.sim()`: assets let go and made a clip.
+bool fig_let_go(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, FigMaps *maps, RSpan *at, const char **why);
 // ---- skin.c
 /// The same figure painted by its recipe's texture(): its mesh laid out, `maps` its pictures.
 bool fig_painted(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, FigMaps *maps, RSpan *at, const char **why);
@@ -55,7 +70,7 @@ void fig_box_uv(Mem *m, Mesh *mesh);
 /// Whole bodies; false with why. fluff: how much of a beast is its coat.
 typedef struct { void *of; uint32_t (*slot)(void *of, const char *mat); } FigSlot;
 struct FigPerson;
-bool fig_person(Mem *m, const RFigureRecipe *r, const Figure *f, const void *lumps, Words mats, FigSlot slot, const FigNeeds *n, struct FigPerson **out, float *fluff, const char **why);
+bool fig_person(Mem *m, const RFigureRecipe *r, const Figure *f, const void *lumps, FigSlot slot, const FigNeeds *n, struct FigPerson **out, float *fluff, const char **why);
 size_t fig_person_meshes(const struct FigPerson *p);
 Mesh fig_person_mesh(const struct FigPerson *p, size_t i);
 Hang fig_person_held(Mem *m, const struct FigPerson *p, V3 at);

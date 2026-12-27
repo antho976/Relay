@@ -8,6 +8,7 @@
 #include "stuff/said.h"
 #include "fig/paint.h"
 #include "stuff/stuff.h"
+#include "fig/built.h"
 
 struct Hollows; struct HeadLore;
 /// What is made elsewhere; fig/body.h has the words for it. `run`: whose recipe it is, for "did you mean".
@@ -20,6 +21,7 @@ typedef struct {
     struct Hollows *hollows;
     const FigPaint *paint;
     const StuffHelp *stuffs;
+    const FigShop *shop;
 } FigAsk;
 typedef struct { const char *name; Bytes b; } FigFile;
 LIST(FigFile, FigFiles);

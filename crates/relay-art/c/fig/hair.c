@@ -1,5 +1,9 @@
 // What grows on a figure: src/engine.rs, `hair` and what figure_of does with it. By itself, as the words of c/groom go with nothing that moves.
 #include "groom/cards.h"
+#include "groom/sway.h"
+#include "groom/abc.h"
+#include "dress/swing.h"
+#include "dress/moves.h"
 #include "fig/hair.h"
 #include "beast/beast.h"
 #include "fig/people.h"
@@ -26,11 +30,23 @@ static float bare(const void *of, V3 p) { return beast_bare(of, p); }
 static float long_of(const void *of, V3 p) { return beast_long(of, p); }
 static bool fewer(const void *of, Mem *m, const Figure *f, size_t tris, Figure *out) { const char *why; return fig_fewer(m, f, f->clips, tris, ((const FigNeeds *)of)->threads, out, &why); }
 
+// ---- as it falls
+static bool fall(const void *of, Mem *m, const Figure *f, const Figure *under, GroomFrees all, GroomRows rows, GroomSwayed *out, const char **why) {
+    const FigNeeds *n = of; V3s cloth = {0}; Floats free_ = {0}; Sways sways = {0}; Swings s; const Figure bare_ = {.mesh = f->mesh, .skin = f->skin, .joints = f->joints};
+    for (size_t i = 0; i < all.n; i++) { PUSH(m, cloth, all.p[i].at); PUSH(m, free_, all.p[i].free_); }
+    Figure wall = veil_guarded(m, swing_wall(m, under, f, false, cloth, free_, (Tris){0}, n->threads), f);
+    for (size_t i = 0; i < rows.n; i++) PUSH(m, sways, swing_line_of(rows.p[i].kind, rows.p[i].swing, rows.p[i].nodes, rows.p[i].thick, rows.p[i].holder, wall));
+    const char *bad = swing_all(m, &bare_, sways, f->clips, fig_levels(m, f->clips), false, n->threads, &s);
+    if (bad) { *why = bad; return false; }
+    out->joints = s.joints; out->clips = (PosesList){s.clips.p, s.clips.n, s.clips.cap}; out->chains = s.chains; out->swung = s.said;
+    return true;
+}
+
 static const RMat *mat_of(const RFigureRecipe *r, const char *name) { for (size_t i = 0; r->texture && i < r->texture->mats.n; i++) if (recipe_is(r->texture->mats.p[i].a, name)) return &r->texture->mats.p[i].b; return NULL; }
 typedef struct { const RFigureRecipe *r; const FigPaint *paint; } Toned;
 static bool tone(const void *of, const char *mat, D3 *out) { const Toned *t = of; const RMat *is = mat_of(t->r, mat); return is && t->paint && t->paint->tone(t->paint->of, is, out); }
 
-bool fig_hair(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, struct FigHair **out, size_t *tris, RSpan *at, const char **why) {
+bool fig_hair(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, Figure *lods, size_t many, struct FigHair **out, size_t *tris, RSpan *at, const char **why) {
     size_t cap = 0; struct FigHair *h = mem_grow(m, NULL, &cap, 1, sizeof *h); HumanRecipe who; BeastHide hide; GroomHide skin = {0}; GroomWith with = {.threads = n->threads}; Grooms grown = {0}; const Toned toned = {r, n->paint};
     if (r->human) who = fig_told(m, r->human);
     RGroomRecipes all = groom_all_of(m, r, r->human ? &who : NULL, (GroomPaint){&toned, tone});
@@ -62,12 +78,20 @@ bool fig_hair(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, stru
             if (!n->paint || !n->paint->tones(n->paint->of, m, paint, &f->mesh, from, up, &tones)) { *why = FIG_LATER "hair in the colours of a beast's paint"; return false; }
             groom_painted(one, tones);
         }
-        bool swings = false;
-        for (size_t k = 0; one->swings && k < one->free.n; k++) swings |= AT(one->tie, k).c[2] * (1.f - AT(one->free, k)) > 7.f * one->cm;
-        if (swings && f->clips.n) { *why = FIG_LATER "hair that swings in clips"; return false; }
         PUSH(m, grown, one);
     }
     for (size_t i = 0; i < grown.n; i++) PUSH(m, f->grooms, grown.p[i]);
+    bool swings = false;
+    for (size_t i = 0; i < f->grooms.n; i++) swings |= groom_swings(f->grooms.p[i]);
+    if (swings && f->clips.n) {
+        // What hangs of it goes by bones of its own in every clip.
+        GroomFall by = {n, fall}; GroomSwayed s;
+        *at = r->span;
+        if (!groom_swayed(m, f, &by, n->threads, &s, why)) return false;
+        fig_owned(m, f);
+        groom_swayed_onto(m, &s, f);
+        for (size_t i = 0; i < many; i++) { fig_owned(m, &lods[i]); groom_swayed_onto(m, &s, &lods[i]); }
+    }
     *h = (struct FigHair){0};
     *tris = 0;
     if (f->grooms.n) {

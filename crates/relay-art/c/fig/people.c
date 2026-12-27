@@ -28,8 +28,10 @@ bool fig_moulded(const RHumanRecipe *h) { Mem own; mem_open(&own); HumanRecipe k
 bool fig_eyes(Mem *m, Figure *f, const char *mat, const char **why) { return whole_eyes(m, f, mat, why); }
 
 struct FigPerson { Human made; WholeBody body; };
-bool fig_person(Mem *m, const RFigureRecipe *r, const Figure *f, const void *lumps, Words mats, FigSlot slot, const FigNeeds *n, struct FigPerson **out, float *fluff, const char **why) {
+bool fig_person(Mem *m, const RFigureRecipe *r, const Figure *f, const void *lumps, FigSlot slot, const FigNeeds *n, struct FigPerson **out, float *fluff, const char **why) {
     size_t cap = 0; struct FigPerson *p = mem_grow(m, NULL, &cap, 1, sizeof *p); *p = (struct FigPerson){0};
+    Words mats = {0};
+    for (size_t i = 0; i < r->lumps.n; i++) PUSH(m, mats, r->lumps.p[i].mat.is ? fig_word(m, r->lumps.p[i].mat.v) : NULL);
     HumanMores more = whole_mores(m, f, *(const Lumps *)lumps, mats);
     // grow(tris=0) is the skin as fine as it can be, for what is baked from it.
     uint32_t tris = r->grow && r->grow->tris ? r->grow->tris : 160000;
