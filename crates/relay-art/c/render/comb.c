@@ -232,10 +232,10 @@ static bool split(HairPart *p, uint32_t first, uint32_t n, Two *o, uint32_t *cut
     uint32_t in[3][BINS] = {0};
     EACH(k) for (int i = 0; i < BINS; i++) bins[k][i] = NOTHING;
     for (uint32_t i = 0; i < n; i++) {
-        // As bin_of has it, on all three axes; what comes of one with no width is not looked at, but has to be a place.
+        // As bin_of has it, on all three axes; what comes of one with no width is not looked at, but has to be a place: none of a number that is none.
         __m128 a = three(&p[i].a), b = three(&p[i].b), r = _mm_set1_ps(p[i].r), x = ((a + b) * _mm_set1_ps(.5f) - mids.lo) / _mm_setr_ps(wide.c[0], wide.c[1], wide.c[2], 1.f) * _mm_set1_ps((float)BINS);
         int32_t to[4];
-        _mm_storeu_si128((__m128i *)(void *)to, _mm_cvttps_epi32(_mm_min_ps(x, _mm_set1_ps((float)(BINS - 1)))));
+        _mm_storeu_si128((__m128i *)(void *)to, _mm_cvttps_epi32(_mm_min_ps(_mm_max_ps(x, _mm_setzero_ps()), _mm_set1_ps((float)(BINS - 1)))));
         __m128 low = _mm_min_ps(a, b) - r, high = _mm_max_ps(a, b) + r;
         EACH(k) { int32_t q = to[k] & (BINS - 1); takes(&bins[k][q], low, high); in[k][q]++; }
     }
