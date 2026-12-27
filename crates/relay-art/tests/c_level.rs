@@ -253,13 +253,13 @@ fn files_of_places_lands_and_effects() {
         ("lands.star", "a = Asset(\"SM_A\")\na.add(world.terrain(200, 30, \"valley\", seed=3, res=129, name=\"Glen\"), \"Ground\")\na.done()\nb = Asset(\"SM_B\")\nb.add(world.terrain(90, 9, \"dunes\", seed=3, res=65, name=\"Sand\"), \"Ground\")\nb.done()\n".into(), vec![]),
         ("lands.star", "a = Asset(\"SM_A\")\na.add(world.terrain(200, 30, \"valley\", seed=3, res=129, name=\"Glen\"), \"Ground\")\na.done()\nb = Asset(\"SM_B\")\nb.add(world.terrain(90, 9, \"dunes\", seed=3, res=65, name=\"Sand\"), \"Ground\")\nb.done()\n".into(), vec!["Sand".to_string()]),
         ("fires.star", format!("{log}effect(\"Camp\", \"flame\", like=\"campfire\", at=\"Oak\")\neffect(\"Orb\", \"orb\", at=[0, 0, 1], size=.3)\neffect(\"Torch\", \"flame\", like=\"torch\", at=\"SM_Log\")\n"), vec![]),
-        ("one.star", format!("{log}effect(\"Orb\", \"orb\", at=[0, 0, 1], size=.3)\neffect(\"Bolt\", \"lightning\", at=[0, 0, 1])\n"), vec!["Orb".to_string()]),
+        ("one.star", format!("{log}effect(\"Orb\", \"orb\", at=[0, 0, 1], size=.3)\neffect(\"Bolt\", \"lightning\", at=[0, 0, 1], to=[1, 0, 0])\n"), vec!["Orb".to_string()]),
         ("nothing.star", log.to_string(), vec![]),
     ];
     let (e, t, only) = (Engine::default(), Tool::new(), std::env::var("RECIPE").unwrap_or_default());
     let mut asks: Vec<(String, String, Vec<String>)> = own.into_iter().map(|(n, s, o)| (n.to_string(), s, o)).collect();
     for i in num("SEED", 0)..num("SEED", 0) + num("N", 2) { asks.push((format!("fall{i}.star"), fallen(i), vec![])) }
-    let (mut n, mut bytes, mut told, mut refused, mut bad) = (0, 0, 0, 0, Vec::new());
+    let (mut n, mut bytes, mut told, mut lit, mut refused, mut bad) = (0, 0, 0, 0, 0, Vec::new());
     for (name, source, some) in asks.iter().filter(|a| a.0.contains(&only)) {
         if let Err(x) = e.recipe(name, source) { println!("{name} is none: {}", x.message); continue }
         let (a, b) = (made_in_rust(&e, name, source, some), made_in_c(&t, name, source, some));
@@ -267,8 +267,9 @@ fn files_of_places_lands_and_effects() {
         let level: Value = b.get("level.json").map_or(json!({}), |b| serde_json::from_slice(b).unwrap());
         if level.to_string() != said.to_string() { let (x, y) = (said.to_string(), level.to_string()); let i = x.bytes().zip(y.bytes()).position(|p| p.0 != p.1).unwrap_or(0); println!("== {name}: told apart\n {}\n C {}", x.chars().skip(i.saturating_sub(80)).take(300).collect::<String>(), y.chars().skip(i.saturating_sub(80)).take(300).collect::<String>()); bad.push(name) }
         for (f, x) in &a { if b.get(f) == Some(x) { n += 1; bytes += x.len() } else { println!("== {name}: {f} is another, {:?} bytes and {}", b.get(f).map(|b| b.len()), x.len()); bad.push(name) } }
+        lit += said["scenes"][0]["lights"].as_array().map_or(0, |l| l.len());
         told += said.as_object().unwrap().values().map(|v| v.as_array().map_or(0, |a| a.len())).sum::<usize>();
     }
-    println!("{n} files alike, {bytes} bytes; {told} entries told alike; {refused} refused in the same words");
-    assert!(n > 0 && bad.is_empty(), "{bad:?}");
+    println!("{n} files alike, {bytes} bytes; {told} entries told alike, {lit} lamps in them; {refused} refused in the same words");
+    assert!(n + told > 0 && (lit > 0 || !only.is_empty()) && bad.is_empty(), "{bad:?}");
 }

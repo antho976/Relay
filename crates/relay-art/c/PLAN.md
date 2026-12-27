@@ -100,6 +100,7 @@ What planted bugs showed (27 Dec): reading a freed list and reading leftovers in
 | glove: gloves, gauntlets, mittens | 1,029: src/rig/glove.rs | glove/ | 5 kinds on 10 bodies, 96 made up: 39 million numbers, bit for bit | clean | work: 70 % at one thread, 43 % at eight |
 | physics: what falls, hangs, meets and lies: shapes, the ground, touches, joints, blows, what breaks, chains, ragdolls, a body of a figure, sims as clips, things let fall in a place, what a thing answers | 5,137 | physics/ | 12 worlds step by step on one thread and three, every touch, joint and blow at every step (up to 330 steps, 48,760 touches); 404,546 turns, 48,750 pairs of shapes, 29 grounds, 216 things, 37 clips let go (1,992 frames), 11 sims, 9 hung things, 7 levels, bit for bit | clean but for others' files | one thread mostly 30 to 92 % of the Rust's time, eight 13 to 111 %, the PC very busy |
 | mech: drones, spiders, humanoids and walkers: built, painted, moved, their rams and hoses, their boxes; `f.robot`, `clip.robot`, `forge.robot` | 3,667 | mech/, call/robot | 74 robots (2.5 million points, 16,005 meshes), 336 clips and 192 laid (20,979 frames), 444 paints (28 million letters), 84 recipes of them and 2,101 with something wrong in them, word for word | clean but for others' files | built 26 to 90 %, a clip 63 to 114 % |
+| level: a recipe's place with what falls on it, kept between calls; an eye in a place, pictures of places; what an export writes of places, lands and effects; what a clip's stage shows round a figure; a review's camera and lines; hair kept on the disk | 1,700: engine.rs `level`, service.rs `scene` and its export, render/stand.rs, around.rs, review/trace.rs without its figure, groom/near.rs | level/, make/whole.c, groom/disk.c, and places in ask/ | 88 made-up places with falls, 21 small and wrong ones; 3,000 cameras' asks, 1,500 cameras from pins, 2,483 lines; 1,323 things round clips; 5.9 million answers of kept hair; whole programs: pictures of six recipes at 160x90 and 12 asks of a made-up place, exports of whole recipes byte for byte (NOTES in the hand-over) | clean but for others' files | pictures of places 0.9 to 3.7 times the Rust's time on a full PC, exports 1.1 to 2.3 times: below |
 
 Where mesh is not the Rust, on purpose: a mesh with places that are not there is refused by `mesh_wrong` (the Rust stops at it); a face of
 five corners or more whose corners are no numbers is cut as a fan (the Rust's cutter stops); a point as far off as cells can be
@@ -203,6 +204,11 @@ kept picture by picture (the Rust keeps a whole effect's facts.json too). Not he
 what goes to the graphics card, mod.rs's text for the reader. Still to be joined, by whoever writes draw.rs: `FxGlows` to the `SceneGlows` of
 render/scene.h (FxCharred to Charred, FxPin to V3[2]).
 
+Where level is not the Rust, on purpose: `art build` writes what an export says of lands, effects, places and scenes to level.json, as the manifest is the
+service's; hair kept on the disk has a format of its own; the key of a kept level is made of the spans in the recipe too, so a moved line lays it again.
+**A test beside the Rust shares the Rust's own maths.** Rust's library has a `cbrt` (rounded right) of its own, and in one program with it the C's `cbrt` is
+that one. The program art took glibc's, a last bit off now and then, and a heap of seven crates fell otherwise. base/vec.h has `cube_root` now, and `cbrt` means it.
+Of what else the C alone takes from glibc all is exact (floor, round, fma, fmod ..): `nm -D` of both programs, compared, says so. Hold the *programs* against each other too.
 Where world, room and place are not the Rust, on purpose: how steep a land is is summed in two halves, as the Rust does on one thread (its sum over
 threads differs in the last bits); a room's piece of a size of 0 or less, or over 1,000 m, an age or fill outside 0 to 1 and an `open` that is
 no number are refused; so is a ruin that says of fewer things than it has whether they are brittle (the Rust stops). The last lands and castles are
@@ -210,11 +216,15 @@ remembered in a `WorldKept` which the caller opens and closes. Handed in: `World
 c/model's), and to `stead_lay` the meshes of what is put and the sky as it was read. For the whole tool: `stead_help(CallHelp *)` answers
 rooms, skies and places for a recipe's calls, and `room_grow` is `ModelNeeds.other` for all of world and room.
 ## Left to chance in the Rust
+- src/world/land.rs, `mesh`: how steep a land is is a sum of floats over threads, so how finely crags are cut may differ between two runs: dusk's land has 357,183 points or 357,185.
+  The C has what one thread gives.
 - src/rig/glove.rs, `keep`: where an edge of the leather touches itself, which way its ring goes on is the last of a `HashSet`'s, so another from one run to the next (a fingerless
   glove on a giant: 6,798 or 6,830 points, about half of the times each). The C always takes the last triangle's. tests/c_shoe/both.rs asks the Rust again, and says so.
   A comparison that fails one time and not the next: make it a dozen times on each side first, and look for a hash map gone through in its own order.
 
 ## Slower than the Rust, for later
+- Places, whole programs: dawn's picture takes 6.6 GB where the Rust takes 3.9, valley 6.4 (3.8), wood 5.1 (3.0): assets are built for the level and once more, painted, for the
+  picture, where the Rust's cache has one mesh for both. Their times 1.7 to 3.7 times the Rust's (the two not at once, the PC full), exports of dusk and wood 2.2 times.
 - human, toon (the lightest body): 82 % of the Rust's time in the least of 20 readings by turns, but 105 % in 9 of them, both on six threads and the PC busy: about a third goes to
   closing and turning edges (rind.c, one thread's work; the Rust does the parts of a body side by side), the rest to `of_some`, `strand_at` and `flesh_far`. Troll, orc and ogre were slower and are not now.
 Where hide, graft and beast are not the Rust, on purpose: marks on a skin are printed as their key (the Rust prints all of them); graft_add on a
