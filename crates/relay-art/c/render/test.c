@@ -5,6 +5,7 @@
 //   test hdr <n>        the same of .hdr
 //   test air <n>        n moods: haze, motes, halos, what is far behind, a grade
 //   test sky <n>        n skies with weather, of every kind: made ready, all round, as an eye has them, and written as a file
+//   test hair <n>       n lots of hair, strands and strips, some with points that are no numbers, in a picture
 //   test race <n>       n threads at once, each with a picture of its own on two more
 // run: true
 // run: scenes 60
@@ -12,6 +13,8 @@
 // run: hdr 6000
 // run: air 60
 // run: sky 20
+// run: hair 24
+// threads: hair 6
 // threads: sky 10
 // threads: race 3
 // threads: scenes 6
@@ -19,6 +22,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "render/exr.h"
+#include "render/far.h"
+#include "render/hair.h"
 #include "render/mood.h"
 #include "render/pool.h"
 #include "render/sky.h"
@@ -289,6 +294,7 @@ static uint64_t airs(uint32_t many) {
     return sum.h;
 }
 
+static bool seen_plate(const void *of, V3 d, V3 *out) { return sky_plate_see(of, d, out); }
 static uint64_t weathers(uint32_t many) {
     static const char *const kinds[10] = {"fair", "cumulus", "towering", "dawn", "dusk", "torn", "overcast", "storm", "clear", "night"};
     Mem all, *a = &all;
@@ -313,8 +319,24 @@ static uint64_t weathers(uint32_t many) {
         for (size_t k = 0; k < p.px.n; k++) take_v(&sum, p.px.p[k]);
         for (int k = 0; k < 50; k++) { V3 c = {0}; if (sky_plate_see(&p, some(&s, 2.f), &c)) take_v(&sum, c); }
         take_v(&sum, sky_light(&w).glow);
-        World o = sky_world(m, &w, 16, 2);
-        take_v(&sum, world_see(&o, unit(some(&s, 1.f))));
+        // A thing in its air, seen far off.
+        static const char *const airs_[5] = {"clear", "soft", "misty", "valley", "sea"};
+        AirAsk air = {0};
+        if (!sky_air(airs_[i % 5], &air)) give_up("an air that is not there");
+        Set o;
+        uint32_t s2 = i;
+        set(m, &o, &s2, i % 4 == 3, 2);
+        Spray spray = {some(&s, 2.f), .5f + real(&s), real(&s)};
+        float span[2] = {.5f, 40.f};
+        Far far;
+        far_new(m, &o.scene, &w, &air, &o.eye, o.shot.size, -1.f, span, .3f, &spray, i % 2, 1 + i % 4, &far);
+        SceneWide wide = {&far, far_along};
+        ScenePlate plate = {&p, seen_plate};
+        o.scene.wide = &wide; o.scene.plate = &plate; o.shot.rules.world = true;
+        Film f = shoot_film(m, &o.scene, &o.eye, &o.shot, NULL, 2);
+        for (size_t k = 0; k < f.light.n; k++) take_v(&sum, f.light.p[k]);
+        World all_ = sky_world(m, &w, 16, 2);
+        take_v(&sum, world_see(&all_, unit(some(&s, 1.f))));
         V3s round = sky_round(m, &w, 16, true, 2);
         round.p[next(&s) % round.n].c[1] = NAN; round.p[next(&s) % round.n].c[0] = INFINITY;
         Bytes b = sky_hdr(m, 16, 8, &round);
@@ -322,6 +344,57 @@ static uint64_t weathers(uint32_t many) {
         mem_close(m);
     }
     mem_close(a);
+    return sum.h;
+}
+
+static uint64_t hairs(uint32_t many) {
+    Sum sum = {4};
+    for (uint32_t i = 0; i < many; i++) {
+        Mem mem, *m = &mem;
+        mem_open(m);
+        uint32_t s = i + 40;
+        Tress t[2] = {0};
+        size_t n = i % 6 == 5 ? 0 : 1 + i % 2;
+        for (size_t k = 0; k < n; k++) {
+            t[k].points = 2 + next(&s) % 14; t[k].look = HAIR_PLAIN; t[k].seed = i; t[k].thin = real(&s);
+            t[k].look.gray = real(&s) * .3f; t[k].look.streak = (MaybeV3){i % 3 == 0, part(&s)}; t[k].look.streaks = .3f; t[k].look.glow = (MaybeV3){i % 7 == 0, part(&s)}; t[k].look.glows = 1.f; t[k].look.banded = i % 4 ? 0.f : .7f;
+            for (uint32_t j = 0, all = i % 8 == 7 ? 1 : 60 + next(&s) % 900; j < all; j++) {
+                V3 at = some(&s, .1f), way = some(&s, .02f);
+                for (size_t q = 0; q < t[k].points; q++) PUSH(m, t[k].at, add(at, v3(way.c[0] * (float)q, way.c[1] * (float)q + .002f * sinf((float)q), -.004f * (float)q)));
+                PUSH(m, t[k].wide, 2e-4f); PUSH(m, t[k].which, j); PUSH(m, t[k].lock, j / 9);
+            }
+            if (i % 5 == 1) { t[k].at.p[0].c[1] = NAN; t[k].at.p[t[k].at.n - 1].c[2] = INFINITY; t[k].at.p[t[k].at.n - 1].c[2] = 0.f; }
+        }
+        Mesh card = ball(m, 7, .05f, true);
+        Materials mats = {0};
+        for (int k = 0; k < 2; k++) { Material a = stuff(m, 8, &s); a.hair = k == 0; a.strips = (Strips){200.f, 1.f, 0.f, .2f, HAIR_NONE}; PUSH(m, mats, a); }
+        dress(m, &card, 2, &s);
+        Mesh combed = card;
+        hair_combed(m, &card, mats.p, mats.n, &combed);
+        Sheaf sheaf = {.mesh = &combed, .xf = xf_none(), .mats = mats};
+        Hair h;
+        if (!hair_new(m, &tables, t, n, &sheaf, i % 2 || !n, i % 9 == 8, 1 + i % 4, &h)) give_up("no hair where some is said");
+        SceneHair hooks = hair_hooks(&h);
+        Things things = {0};
+        Thing one = {.mesh = &combed, .mats = mats, .xf = xf_none(), .seen = true, .subject = true};
+        PUSH(m, things, one);
+        Moments moments = {0};
+        PUSH(m, moments, things);
+        World w = world_even(m, v3(1.f, 1.f, 1.f));
+        Lamps lights = {0};
+        PUSH(m, lights, light_ball(v3(.3f, -.4f, .3f), .05f, v3(3.f, 3.f, 3.f)));
+        Scene scene = scene_new(m, &tables, moments, 0.f, lights, &w, (Catch){0}, 2);
+        scene.hair = &hooks;
+        hair_name(&h, scene.mats.p, scene.mats.n);
+        V3 box[2] = {v3(-.08f, -.08f, -.08f), v3(.08f, .08f, .08f)};
+        uint32_t px[2] = {20, 20};
+        View v = eye_view();
+        Eye eye = eye_fit(&v, px, box, 2, v3(0.f, 0.f, 0.f), .14f);
+        Shot shot = {.size = {20, 20}, .samples = 6, .seed = i, .rules = {.depth = 5, .clamp = 6.f, .world = true}, .exposure = 1.f, .clean = i % 2};
+        Film f = shoot_develop(m, &scene, &eye, &shot, true, NULL, 1 + i % 3);
+        for (size_t k = 0; k < f.light.n; k++) take_v(&sum, f.light.p[k]);
+        mem_close(m);
+    }
     return sum.h;
 }
 
@@ -340,6 +413,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(what, "exr") || !strcmp(what, "hdr")) take(&sum, spoilt(n, what[0] == 'e'));
     else if (!strcmp(what, "air")) take(&sum, airs(n));
     else if (!strcmp(what, "sky")) take(&sum, weathers(n));
+    else if (!strcmp(what, "hair")) take(&sum, hairs(n));
     else if (!strcmp(what, "race") && n <= 16) {
         pthread_t t[16];
         uint64_t h[16];

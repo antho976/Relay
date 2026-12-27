@@ -186,3 +186,58 @@ pub fn speed() {
         }
     }
 }
+
+// ------------------------------------------------------------------ the air of a wide view
+#[repr(C)] #[derive(Clone, Copy)] struct Spray { at: V3, r: f32, much: f32 }
+#[repr(C)] #[derive(Clone, Copy)] struct CFar { eye: Eye, n: [usize; 3], near: f32, far: f32, grows: f32, all: List<[f32; 4]>, mist: List<[f32; 4]> }
+#[allow(improper_ctypes)]
+extern "C" {
+    fn far_new(m: M, s: *const Scene, w: *const CWeather, ask: *const Air, eye: *const Eye, size: *const [u32; 2], low: f32, span: *const V2, fine: f32, spray: *const Spray, sprays: usize, threads: u32, out: *mut CFar);
+    fn far_along(of: P, o: V3_, d: V3_, far: f32, light: *mut V3) -> f32;
+}
+pub fn wide() {
+    let (mut m, mut r) = (Mem::new(), Luck(41));
+    let mut g = Grain { v: List::of(&[]) };
+    unsafe { sky_grain(&mut *m, 8, &mut g) };
+    let mut thick = 0;
+    for i in 0..24 {
+        let (mut k, mut m) = (Keep::default(), Mem::new());
+        let mut a = asked(&mut r, i + 10);
+        let mut air_ = s::air(s::AIRS[i % s::AIRS.len()]);
+        if r.odd(2) { air_.level = Some(r.by(-1., 1.)) }
+        if r.odd(3) { air_.color = Some(r.part3()) }
+        if r.odd(3) { air_.rays = 0. }
+        if r.odd(3) { (air_.uneven, air_.flat) = (r.part(), r.part()) }
+        if r.odd(3) { (air_.far, air_.mist, air_.thick) = (r.by(5., 500.), r.by(0., 4.), r.by(1., 100.)) }
+        a.air = Some(air_.clone());
+        let ca = ask(&a, &mut k);
+        let w = Weather::new(&a);
+        let mut c: CWeather = unsafe { std::mem::zeroed() };
+        unsafe { sky_weather(&mut *m, &ca, &g, 4, &mut c) };
+        let set = scenes::set(&mut r, 8, false, &[]);
+        let things = set.things(0, 1);
+        let b = scenes::both(&[&things], 0., Vec::new(), relay_art::render::light::World::even([1.; 3]).into(), None, 2);
+        let eye = scenes::some_eye(&mut r);
+        let ce = parts::eye(&eye);
+        let spray: Vec<(V3, f32, f32)> = (0..r.of(4)).map(|_| (r.v3(2.), [r.by(0.2, 3.), r.by(5., 80.)][r.of(2)], r.one())).collect();
+        let cs: Vec<Spray> = spray.iter().map(|s| Spray { at: s.0, r: s.1, much: s.2 }).collect();
+        let (size, low, span, fine) = ([1 + r.of(900) as u32, 1 + r.of(500) as u32], r.by(-1., 0.), [r.by(0., 3.), r.by(1., 4000.)], [0.4, 0.7, r.by(0.1, 0.8)][r.of(3)]);
+        let f = relay_art::render::far::Far::new(&b.rust, &w, &air_, &eye, size, low, span, fine, &spray);
+        let mut o: CFar = unsafe { std::mem::zeroed() };
+        unsafe { far_new(&mut *m, &b.c, &c, &air(&air_), &ce, &size, low, &span, fine, cs.as_ptr(), cs.len(), 1 + i as u32 % 8, &mut o) };
+        same!((f.n, f.near, f.far), (o.n, o.near, o.far), "a wide view {i}");
+        same!(&f.all, o.all, "its air {i}: {air_:?}");
+        same!(&f.mist, o.mist, "its mist {i}: {air_:?}");
+        thick += f.mist.iter().filter(|m| m[3] < 0.5).count();
+        for j in 0..2000 {
+            let (x, d) = eye.ray(r.one(), r.one(), || [0.; 2]);
+            let x = if r.odd(4) { relay_mesh::math::add(x, relay_mesh::math::mul(d, r.by(0., span[1]))) } else { x };
+            let far = if r.odd(4) { f32::MAX } else { r.by(0., 1.) * r.by(0., span[1] * 1.5) };
+            let mut l = [0.; 3];
+            let q = unsafe { far_along((&raw const o).cast(), V3_(x), V3_(d), far, &mut l) };
+            same!(f.along(x, d, far), (q, l), "along {i} {j}: {x:?} {d:?} {far}");
+        }
+    }
+    println!("wide views: {thick} places deep in mist");
+    assert!(thick > 1000);
+}
