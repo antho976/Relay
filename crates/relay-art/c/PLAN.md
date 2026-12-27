@@ -178,7 +178,7 @@ the daemon runs it; what stops it costs that call, which says so, and the recipe
 export writes are still worked out in the daemon itself: a stop there ends it, and the next call starts another. `--local` makes everything in the one program. What is not in C yet is said by
 one table, service/later.c, in the words "not in C yet: ..": view, rig, film, render, effect, convert, grain, match, trace, review, brief, snap; and of the calls that are here, figures, lands, places, physics,
 pictures of a diff, a .glb with bones or clips to be checked, an .fbx, an export whose recipe art.brief.json speaks of. A finished asset is kept whole, not its parts (`stats`: `parts` are zeros), and `cached` is said of
-one from the disk too when it is painted or breaks. A request is one line of at most 256 MB, a file 2 GB (the Rust has no end); a `root` or a path with a zero in it is refused. A date in an
+one from the disk too when it is painted or breaks. A request is one line of at most 256 MB, a file 2 GB (the Rust has no end); a `root` or a path with a zero in it is refused. A kept asset whose part numbers go past a million is taken for spoilt and made anew. A date in an
 art.toml that is no date is told of in fewer words. A daemon that is started is always this very program (the Rust looks for `relay-art` beside it first). `now`'s file, the socket's place and rights, `stop`, idling and a
 new build in the program's place are as they were. Joined later: a picture sent by MCP (mcp.c says where; it wants src/view.rs, `fit`).
 
