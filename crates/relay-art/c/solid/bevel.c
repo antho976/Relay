@@ -231,11 +231,14 @@ static void break_off(void *of, size_t from, size_t to) {
                 V3 lean = AT(w->tilt, (i < j ? i : j) * n + (i < j ? j : i)), q = unit(d);
                 q = unit(add(q, i < j ? lean : mul(lean, -1.f)));
                 float o = dot(q, lerp(s, t, 0.5f));
+                Body was = b;
                 b = shop_trim(w->shop, b, d3((double)-q.c[0], (double)-q.c[1], (double)-q.c[2]), (double)-o);
+                if (was.i != whole_->body.i) shop_drop(w->shop, was);
             }
-            if (shop_empty(w->shop, b) || shop_volume(w->shop, b) < 1e-12) continue;
             Mesh m;
-            if (shop_mesh(w->shop, &own, b, &m)) continue;
+            bool none = shop_empty(w->shop, b) || shop_volume(w->shop, b) < 1e-12 || shop_mesh(w->shop, &own, b, &m);
+            if (b.i != whole_->body.i) shop_drop(w->shop, b);
+            if (none) continue;
             size_t faces = faces_of(&m);
             Ids mat = {0}, part = {0};
             Floats rand = {0};

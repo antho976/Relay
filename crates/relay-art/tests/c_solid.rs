@@ -3,6 +3,10 @@
 
 #[path = "c_solid/both.rs"]
 mod both;
+#[path = "c_solid/rest.rs"]
+mod rest;
+#[path = "c_solid/shop.rs"]
+mod shop;
 #[path = "c_solid/sculpted.rs"]
 mod sculpted;
 
@@ -163,4 +167,109 @@ fn thinned_in_every_way() {
         (format!("{what}|{i}"), x.map_err(|e| format!("{what}: {e}")))
     }).collect();
     tell(done);
+}
+
+/// A made up closed thing somewhere about the middle, now and then one that is not closed or lies in itself, and now and then on whole
+/// numbers, where faces and edges of two fall on each other.
+fn closed(g: &mut Rng) -> Shape {
+    let r = |g: &mut Rng, a: f64, b: f64| a + (b - a) * g.f() as f64;
+    let s = match g.next() % 8 {
+        0..=2 => { let k = |g: &mut Rng| (1 + g.next() % 4) as f64 * 0.25; Shape::Box { size: [k(g), k(g), k(g)], bev: 0., seg: 1 } }
+        3 => Shape::Box { size: [r(g, 0.1, 2.), r(g, 0.1, 2.), r(g, 0.1, 2.)], bev: r(g, 0.01, 0.05), seg: 2 },
+        4 => { let n = 3 + g.next() % 14; Shape::Lathe { prof: vec![[0., 0.], [0.5, 0.], [r(g, 0.1, 0.8), 0.5], [0.25, 1.], [0., 1.]], seg: n, rim: vec![], inside: false } }
+        5 => { let m = both::mesh::sphere(3 + g.next() % 9, 0.7).triangulate(); Shape::Mesh { positions: m.positions.to_vec(), tris: m.tris().collect(), uvs: None } }
+        _ => basic(g),
+    };
+    let xf = match g.next() % 5 {
+        0 => return s,
+        1..=2 => relay_mesh::math::Xf::translate([0; 3].map(|_| (g.next() % 5) as f64 * 0.25 - 0.5)),
+        3 => relay_mesh::math::Xf::at_rot([0; 3].map(|_| (g.next() % 5) as f64 * 0.25 - 0.5), [0., 0., (g.next() % 8) as f64 * 45.]),
+        _ => both::turned(g),
+    };
+    solid(Solid::Moved { of: s, xf })
+}
+
+#[test]
+fn made_up_cuts() {
+    let files = Default::default();
+    let n = std::env::var("MANY").ok().and_then(|n| n.parse().ok()).unwrap_or(3000u32);
+    let done = (0..n).into_par_iter().map(|i| {
+        let mut g = Rng(i.wrapping_mul(2_654_435_761) ^ 77);
+        let of = closed(&mut g);
+        let with = (0..1 + g.next() % 4).map(|_| closed(&mut g)).collect();
+        let mut s = solid(Solid::Mix { of, how: ["cut", "join", "keep"][g.next() as usize % 3].into(), with });
+        if g.next() % 4 == 0 { s = solid(Solid::Mix { of: s, how: ["cut", "join"][g.next() as usize % 2].into(), with: vec![closed(&mut g)] }) }
+        if g.next() % 6 == 0 { s = solid(Solid::Bevel { of: s, r: 0.01 + 0.03 * g.f() as f64, seg: 1 + g.next() % 3, sharp: 30., within: None }) }
+        let x = std::panic::catch_unwind(|| hold(&s, &files, [1, 8][i as usize % 2]));
+        (format!("{}|made up {i}", kind(&s)), x.unwrap_or_else(|_| Err("panic: the Rust's".into())))
+    }).collect();
+    tell(done);
+}
+
+#[test]
+fn bodies_in_a_shop() {
+    let files = Default::default();
+    let n = std::env::var("MANY").ok().and_then(|n| n.parse().ok()).unwrap_or(1500u32);
+    let done = (0..n).into_par_iter().map(|i| {
+        let mut g = Rng(i.wrapping_mul(2_654_435_761) ^ 991);
+        let of: Vec<Mesh> = (0..2 + g.next() % 3).filter_map(|_| {
+            let mut m = relay_art::shapes::shape_mesh(&closed(&mut g), &files).ok()?;
+            match g.next() % 12 {
+                0 => m = shop::heap(&mut g),
+                1 => { let o = relay_art::shapes::shape_mesh(&closed(&mut g), &files).ok()?; m = m.triangulate(); m.append(&o.triangulate()) }   // two in one mesh, that may touch
+                2 => { let f = g.next() as usize % m.faces(); let t: Vec<[u32; 3]> = m.triangulate().tris().enumerate().filter(|(k, _)| *k != f).map(|(_, t)| t).collect(); m = Mesh::from_triangles(m.positions.to_vec(), &t) }
+                _ => {}
+            }
+            Some(m)
+        }).collect();
+        let x = std::panic::catch_unwind(move || shop::made(&mut g, &of));
+        (format!("shop|{i}"), x.unwrap_or_else(|_| Err("panic: the Rust's".into())))
+    }).collect();
+    tell(done);
+}
+
+fn many(n: u32) -> u32 { std::env::var("MANY").ok().and_then(|n| n.parse().ok()).unwrap_or(n) }
+fn safe(f: impl FnOnce() -> Result<usize, String>) -> Result<usize, String> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_else(|_| Err("panic: the Rust's".into())) }
+
+#[test]
+fn hulls_of_points() {
+    tell((0..many(1200)).into_par_iter().map(|i| { let mut g = Rng(i.wrapping_mul(2_654_435_761) ^ 5); let p = rest::points(&mut g); { let t = std::time::Instant::now(); let x = safe(|| rest::hulls(&p)); if t.elapsed().as_secs_f32() > 2. { println!("{i}: {} points, {:?}", p.len(), t.elapsed()) } (format!("hulls|{i}"), x) } }).collect());
+}
+
+/// Several closed things as one mesh, each its own part.
+fn assembled(g: &mut Rng) -> Vec<Arc<Mesh>> {
+    let files = Default::default();
+    (0..1 + g.next() % 4).filter_map(|k| {
+        let mut m = relay_art::shapes::shape_mesh(&closed(g), &files).ok()?.triangulate();
+        let n = m.faces();
+        m.set_layer("mat", Domain::Face, Data::U32(Arc::new((0..n).map(|f| (f % 3) as u32).collect())));
+        m.set_layer("part", Domain::Face, Data::U32(Arc::new(vec![k; n])));
+        m.set_layer("rand", Domain::Face, Data::F32(Arc::new(vec![g.f(); n])));
+        Some(Arc::new(m))
+    }).collect()
+}
+
+#[test]
+fn broken_blown_up_and_spilled() {
+    use relay_art::{burst::Torn, spill::Spill};
+    tell((0..many(1500)).into_par_iter().map(|i| {
+        let mut g = Rng(i.wrapping_mul(2_654_435_761) ^ 31);
+        let of = assembled(&mut g);
+        let all = relay_art::build::join(&of);
+        let t = [1, 8][i as usize / 4 % 2];
+        let r = |g: &mut Rng, a: f64, b: f64| a + (b - a) * g.f() as f64;
+        let (what, x) = match i % 4 {
+            0 => ("pieces", safe(|| rest::pieces(&all, t))),
+            1 => { let along = [r(&mut g, 0.3, 3.), 1., r(&mut g, 0.3, 3.)]; let (n, s) = (g.next() as usize % 12, g.next() as u64); ("shatter", safe(|| rest::shatter(&of, n, s, along, t))) }
+            2 => { let how = Torn { open: r(&mut g, 0., 170.), petals: g.next() % 9, start: r(&mut g, 0., 1.), seed: g.next(), piece: [0, 0, 1, 2, 3, 7][g.next() as usize % 6] }; ("burst", safe(|| rest::burst(&all, how, t))) }
+            _ => {
+                let Some((lo, hi)) = all.bounds() else { return ("none".into(), Ok(0)) };
+                let at = std::array::from_fn(|k| if k == 2 { hi[2] as f64 + 0.01 } else { lo[k] as f64 + (hi[k] - lo[k]) as f64 * r(&mut g, 0.2, 0.8) });
+                let how = Spill { at, runs: g.next() % 6, wide: r(&mut g, 0.004, 0.08), long: r(&mut g, 0.05, 3.), pool: if g.next() % 3 == 0 { 0. } else { r(&mut g, 0.5, 2.) }, seed: g.next() };
+                ("spill", safe(|| rest::spill(&all, how, t)))
+            }
+        };
+        (format!("{what}|{i}"), x.map_err(|e| format!("{what} {e}")))
+    }).collect());
 }
