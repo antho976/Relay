@@ -279,8 +279,8 @@ static JudgeMotion measured(Mem *m, const Figure *f, const Clip *c, NearAsk near
                 p->through, p->garment, rig_num(m, p->mm), rig_num(m, p->time), rig_num(m, p->cm2), p->bone, (double)p->at.c[0], (double)p->at.c[1], (double)p->at.c[2]);
         }
         LookWorn worn;
-        Tears torn = {0};
-        if (seem_worn(m, f, &worn, threads)) { TearLook look = seem_asked(&worn); torn = tear_of(m, f, c, &look, threads); } else torn = tear_of(m, f, c, NULL, threads);
+        const TearLook look = seem_asked(seem_worn(m, f, &worn, threads) ? &worn : NULL);
+        const Tears torn = tear_of(m, f, c, &look, threads);
         for (size_t i = 0; i < torn.n; i++) {
             const Tear *t = &torn.p[i];
             if (!(t->cm2 >= 1.5f * scale * scale)) continue;

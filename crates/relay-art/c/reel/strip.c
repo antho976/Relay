@@ -191,9 +191,9 @@ static void around(Mem *m, const Stage *stage, Corners *corners, Tris *tris) {
         while (room_ < t->mesh.corners.n * 2) room_ *= 2;
         ZEROES(m, seen, room_);
         for (size_t f = 0; f + 2 < t->mesh.corners.n; f += 3) {
-            V3 p[3];
+            const uint32_t *v = &AT(t->mesh.corners, f);
+            const V3 p[3] = {AT(t->mesh.at, v[0]), AT(t->mesh.at, v[1]), AT(t->mesh.at, v[2])};
             Tri tri;
-            for (size_t j = 0; j < 3; j++) p[j] = AT(t->mesh.at, t->mesh.corners.p[f + j]);
             V3 n = unit(cross(sub(p[1], p[0]), sub(p[2], p[0])));
             for (int j = 0; j < 3; j++) {
                 uint32_t key[6];
