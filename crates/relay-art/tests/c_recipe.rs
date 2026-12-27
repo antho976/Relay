@@ -54,6 +54,43 @@ extern "C" {
     fn recipe_way_RRecipe() -> *const Way;
     fn recipe_way_RStuffs() -> *const Way;
 }
+// What a call asks of parts whose C is made elsewhere (CallHelp), answered by the Rust.
+#[repr(C)] struct List<T> { p: *mut T, n: usize, cap: usize }
+#[repr(C)] struct RealOpt { is: bool, v: f64 }
+#[repr(C)] struct Region { outer: List<[f64; 2]>, holes: List<List<[f64; 2]>> }
+type Asks = Option<unsafe extern "C" fn()>;
+#[repr(C)] struct Help {
+    render: Asks,
+    text: unsafe extern "C" fn(*mut c_void, Text, f64, Text, f64, f64, f64, *mut List<Region>) -> bool,
+    svg: unsafe extern "C" fn(*mut c_void, Text, RealOpt, *mut List<List<[f64; 2]>>) -> bool,
+    regions: unsafe extern "C" fn(*mut c_void, List<List<[f64; 2]>>, *mut List<Region>) -> bool,
+    bounds: Asks, effect: Asks,
+}
+extern "C" { fn star_room(s: *mut c_void, bytes: usize) -> *mut c_void; fn star_fail(s: *mut c_void, how: *const c_char, ...); }
+type Loop = Vec<[f64; 2]>;
+unsafe fn listed<A, T>(s: *mut c_void, v: &[A], each: impl Fn(&A) -> T) -> List<T> {
+    let p: *mut T = star_room(s, std::mem::size_of_val(v).max(1) / size_of::<A>().max(1) * size_of::<T>() + 16).cast();
+    for (i, x) in v.iter().enumerate() { p.add(i).write(each(x)) }
+    List { p, n: v.len(), cap: v.len() }
+}
+unsafe fn loops(s: *mut c_void, v: &[Loop]) -> List<List<[f64; 2]>> { listed(s, v, |l| listed(s, l, |p| *p)) }
+unsafe fn told<T>(s: *mut c_void, r: Result<T, String>) -> Option<T> {
+    r.map_err(|e| { let e = std::ffi::CString::new(e).unwrap(); star_fail(s, c"%s".as_ptr(), e.as_ptr()) }).ok()
+}
+unsafe fn regions_of(s: *mut c_void, v: Vec<(Loop, Vec<Loop>)>, out: *mut List<Region>) -> bool { out.write(listed(s, &v, |r| Region { outer: listed(s, &r.0, |p| *p), holes: loops(s, &r.1) })); true }
+unsafe extern "C" fn help_text(s: *mut c_void, t: Text, size: f64, font: Text, spacing: f64, align: f64, wide: f64, out: *mut List<Region>) -> bool {
+    told(s, art::model::text::text(text(t), size, text(font), spacing, align, wide)).is_some_and(|v| regions_of(s, v, out))
+}
+unsafe extern "C" fn help_svg(s: *mut c_void, d: Text, size: RealOpt, out: *mut List<List<[f64; 2]>>) -> bool {
+    told(s, art::model::text::svg(text(d), size.is.then_some(size.v))).is_some_and(|v| { out.write(loops(s, &v)); true })
+}
+unsafe extern "C" fn help_regions(s: *mut c_void, l: List<List<[f64; 2]>>, out: *mut List<Region>) -> bool {
+    let of = |l: &List<[f64; 2]>| if l.n == 0 { Vec::new() } else { std::slice::from_raw_parts(l.p, l.n).to_vec() };
+    let all = if l.n == 0 { Vec::new() } else { std::slice::from_raw_parts(l.p, l.n).iter().map(of).collect() };
+    regions_of(s, art::model::text::regions(all), out)
+}
+static HELP: Help = Help { render: None, text: help_text, svg: help_svg, regions: help_regions, bounds: None, effect: None };
+
 fn text<'a>(t: Text) -> &'a str { if t.n == 0 { "" } else { std::str::from_utf8(unsafe { std::slice::from_raw_parts(t.p.cast(), t.n) }).expect("good UTF-8 from C") } }
 
 /// What each says of a recipe: {:?}, JSON, {:?} of its stuffs and their JSON; or what is wrong.
@@ -73,7 +110,7 @@ fn c(source: &str) -> Told {
         let mut said = vec![0u128; 8 + ((*all).size + (*stuffs).size) / 16];
         let at: *mut u8 = said.as_mut_ptr().cast();
         let mut wrong: Wrong = std::mem::zeroed();
-        let ok = call_run(&mut mem, &rules, source.as_ptr().cast(), source.len(), std::ptr::null(), at.cast(), &mut wrong);
+        let ok = call_run(&mut mem, &rules, source.as_ptr().cast(), source.len(), std::ptr::from_ref(&HELP).cast(), at.cast(), &mut wrong);
         let out = if ok {
             let (r, s) = (at.add(24).cast(), at.add(24 + (*all).size).cast());
             Ok([recipe_debug(&mut mem, all, r), call_json_text(&mut mem, all, r), recipe_debug(&mut mem, stuffs, s), call_json_text(&mut mem, stuffs, s)].map(|t| text(t).to_string()))

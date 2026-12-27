@@ -47,3 +47,14 @@ json.encode(math)
 =====
 print(json.encode({"a": 1125899906842624.25}))
 put("SM_A", (0, 0, 0), x=1125899906842624.25, y=1e300, z=1e-7, w=-0.0, v=[], u={"é": "\n\t\u0001"})
+=====
+# Numbers halfway between two that are as short.
+r = Rng(5)
+pts = []
+for q in range(12, 34):
+    for i in range(12):
+        pts.append((r.randint(1, 2000000000) * 2.0 / math.pow(2, q) + .5, (r.randint(1, 1000000) * 2 + 1) / math.pow(2, q), i * 1.0))
+a = Asset("SM_T")
+a.tube(pts, .01)
+a.add(solid.sweep("square", path.spline(pts[:9])))
+print(json.encode(pts), pts)

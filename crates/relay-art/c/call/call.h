@@ -13,9 +13,17 @@
 #define CALL_LATER "not in C yet: "
 typedef struct { RSpan at; Text message; RTextOpt fix; } CallWrong;
 
+/// An outline and the holes in it.
+typedef struct { D2s outer; RD2sList holes; } CallRegion;
+typedef struct { CallRegion *p; size_t n, cap; } CallRegions;
+
 /// Worked out elsewhere, for the call that asks: each tells its mistake with star_fail and is false then.
 typedef struct {
     bool (*render)(Star *s, const Json *ask);                       // render/ask.rs `Ask::read` of render/stand.rs `as_if`
+    bool (*text)(Star *s, Text text, double size, Text font, double spacing, double align, double wide, CallRegions *out);   // model/text.rs `text`
+    bool (*svg)(Star *s, Text d, RRealOpt size, RD2sList *out);     // `svg`
+    bool (*regions)(Star *s, RD2sList loops, CallRegions *out);     // `regions`
+    bool (*bounds)(Star *s, const RShape *of, D3 corners[2]);       // shapes.rs `shape_mesh`, and `bounds` of that
     bool (*effect)(Star *s, const Json *ask, Text name);            // fx `FxAsk::read`
 } CallHelp;
 

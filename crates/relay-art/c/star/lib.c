@@ -468,7 +468,7 @@ static bool put_json(Buf *b, Val v) {
             // As serde_json has it: 1.0, 0.00001, 1e-6, 1e+16.
             if (!isfinite(v.d)) { put_s(b, "null"); return true; }
             double x = fabs(v.d);
-            if (x == 0. || (x >= 1e-5 && x < 1e16)) { put_short(b, v.d); if (star_in_tie(x)) b->p[b->n - 1] = '2'; if (floor(x) == x) put_s(b, ".0"); return true; }
+            if (x == 0. || (x >= 1e-5 && x < 1e16)) { put_digits(b, v.d, false); if (floor(x) == x) put_s(b, ".0"); return true; }
             Buf t = {.s = s}; char d[1100]; size_t n = 0, lead = 0;
             put_short(&t, x);
             size_t point = t.n;

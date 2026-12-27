@@ -329,7 +329,15 @@ static size_t shortest(double d, char *out, int *e) {
     }
     return 0;
 }
-void put_short(Buf *b, double d) {
+/// A double with an odd M over 2^q has q decimals and ends in 5: M * 5^q goes by 20 as M does by 4.
+bool star_tie_below(double d, int64_t decimals) {
+    int e; double m = frexp(fabs(d), &e);
+    if (!(m > 0.) || !isfinite(d)) return false;
+    uint64_t odd = (uint64_t)ldexp(m, 53); int zeros = __builtin_ctzll(odd);
+    return 53 - e - zeros == decimals + 1 && decimals >= 0 && (odd >> zeros) % 4 == 1;
+}
+void put_short(Buf *b, double d) { put_digits(b, d, true); }
+void put_digits(Buf *b, double d, bool upper) {
     if (isnan(d)) { put_s(b, "NaN"); return; }
     if (signbit(d)) { put_c(b, '-'); d = -d; }
     if (isinf(d)) { put_s(b, "inf"); return; }
@@ -342,7 +350,7 @@ void put_short(Buf *b, double d) {
     }
     int e;
     size_t n = shortest(d, t, &e);
-    if (star_in_tie(d) && t[n - 1] == '2') t[n - 1] = '3';
+    if (upper && star_tie_below(d, (int64_t)n - 1 - e)) t[n - 1]++;
     if (e < 0) { put_s(b, "0."); for (int i = -1; i > e; i--) put_c(b, '0'); star_in_put(b, t, n); return; }
     for (size_t i = 0; i < n || i <= (size_t)e; i++) {
         if (i == (size_t)e + 1) put_c(b, '.');
