@@ -18,3 +18,5 @@ pub fn times(n: usize) -> usize { std::env::var("TIMES").map_or(n, |t| t.parse()
 fn grips() { let (mut r, mut said) = (Rng(21), Default::default()); for (what, f) in bodies() { println!("{what}: {}", both::grips(what, f, &mut r, times(40), &mut said)) } println!("{said:?}") }
 #[test]
 fn holds() { let (mut r, mut said) = (Rng(22), Default::default()); for (what, f) in bodies() { println!("{what}: {}", both::holds(what, f, &mut r, times(20), &mut said)) } println!("{said:?}") }
+#[test]
+fn wholes() { let (mut r, mut said) = (Rng(23), Default::default()); for (what, f) in bodies() { println!("{what}: {}", both::wholes(what, f, &mut r, times(20), &mut said)) } println!("{said:?}") }

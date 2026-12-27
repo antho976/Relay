@@ -269,3 +269,106 @@ pub fn holds(what: &str, f: &Figure, r: &mut Rng, times: usize, said: &mut Said)
     }
     n
 }
+
+// ---- a whole body that reaches
+#[repr(C)] #[derive(Clone, Copy)] pub struct KeptOne { line: List<usize>, by: List<f32> }
+#[repr(C)] #[derive(Clone, Copy)] pub struct Wanted { at: V3, by: f32 }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CWant { line: List<usize>, to: List<Wanted> }
+#[repr(C)] pub struct HelpedBy { far: List<List<f32>>, stood: List<u8> }
+extern "C" {
+    fn whole_outline(m: M, p: List<[f32; 2]>) -> List<[f32; 2]>;
+    fn whole_outside(line: List<[f32; 2]>, p: [f32; 2]) -> f32;
+    fn whole_help(m: M, f: *const CFigure, c: *mut CClip, arms: List<CWant>, held: List<KeptOne>, out: *mut HelpedBy, why: *mut Text) -> bool;
+    fn whole_lead(f: *const CFigure, rest: P, p: P, line: List<usize>, to: V3, pole: *const V3, by: f32, soft: f32, far: f32);
+    fn whole_balance(m: M, f: *const CFigure, c: *const CClip, when: List<u8>, cm: *mut f32, t: *mut f32) -> bool;
+}
+/// How much a thing is there over the frames: it comes, stays and goes; or now and then.
+fn comes(r: &mut Rng, n: usize) -> Vec<f32> {
+    let (a, z, e) = (r.f() * n as f32 * 0.6, n as f32 * (0.5 + 0.6 * r.f()), 1. + 8. * r.f());
+    let odd = r.below(10) == 0;
+    (0..n).map(|i| if odd { [0., 1., r.f()][r.below(3)] } else { ((i as f32 - a) / e).clamp(0., 1.).min(((z - i as f32) / e).clamp(0., 1.)) }).collect()
+}
+pub fn wholes(what: &str, f: &Figure, r: &mut Rng, times: usize, said: &mut Said) -> usize {
+    use rig::whole;
+    for _ in 0..400 {
+        let (mut keep, mut mem) = (Keep::default(), Mem::new());
+        let grid = r.below(2) == 0;
+        let p: Vec<[f32; 2]> = (0..r.below(30)).map(|_| if grid { [r.below(4) as f32 * 0.1, r.below(4) as f32 * -0.1] } else { [r.f(), r.f() - 0.5] }).collect();
+        let c = unsafe { whole_outline(&mut *mem, keep.list(p.clone())) };
+        let a = whole::outline(p);
+        let two = |v: &[[f32; 2]]| v.iter().map(|x| x.map(b)).collect::<Vec<_>>();
+        assert_eq!(two(&a), two(c.get()), "{what}: outline");
+        for _ in 0..4 { let q = [r.f() * 1.5 - 0.2, r.f() - 0.5]; assert_eq!(b(whole::outside(&a, q)), b(unsafe { whole_outside(c, q) }), "{what}: outside") }
+    }
+    let all = arms(f);
+    if all.is_empty() { return 0 }
+    // Those the acts ask for: hands and feet, with a finger's or a tail's line now and then.
+    let ends: Vec<[usize; 3]> = all.iter().copied().filter(|l| ["hand_", "foot_", "forefoot_", "head"].iter().any(|k| f.joints[l[2]].name.starts_with(k))).collect();
+    let feet = rig::motion::feet(f);
+    let mut n = 0;
+    for i in 0..times {
+        let (mut keep, mut mem) = (Keep::default(), Mem::new());
+        let m = &mut *mem as M;
+        let bare;
+        let f = if r.below(6) == 0 { let mut g = f.clone(); g.mesh = Mesh::default(); g.skin = Vec::new().into(); bare = g; &bare } else { f };
+        let cf = body(&mut keep, f);
+        let rest = f.rest();
+        let g = rig::globals(&f.joints, &rest);
+        let size = rig::motion::scale_of(&g);
+        let mut c = any_clip(f, r);
+        if r.below(3) == 0 { c.frames.iter_mut().for_each(|p| *p = rest.clone()) }
+        c.frames.truncate(24);
+        let len = c.frames.len();
+        let mut line = |r: &mut Rng| -> Vec<usize> {
+            let l = if ends.is_empty() || r.below(12) == 0 { all[r.below(all.len())] } else { ends[r.below(ends.len())] };
+            let mut v = vec![l[2], l[1], l[0]];
+            if r.below(8) == 0 { if let Some(up) = f.joints[l[0]].parent { v.push(up) } }
+            v
+        };
+        let mut lines = vec![line(r)];
+        if r.below(3) == 0 { let l = line(r); if l[0] != lines[0][0] { lines.push(l) } }
+        let wants: Vec<whole::Want> = lines.iter().map(|l| {
+            let by = comes(r, len);
+            let far = [0.1, 0.5, 1., 2.][r.below(4)] * size;
+            let (at, on) = (add(g[l[0]].t, mul(sub(r.v(), [0.5, 0.5, 0.5]), far)), mul(r.v(), 0.01 * size));
+            whole::Want { line: l.clone(), to: by.iter().enumerate().map(|(i, b)| (add(at, mul(on, i as f32)), *b)).collect() }
+        }).collect();
+        let held: Vec<whole::Hold> = (0..r.below(3)).filter_map(|_| { let l = line(r); (!lines.iter().any(|o| o[0] == l[0]) && !feet.contains(&l[0])).then(|| whole::Hold { line: l, by: comes(r, len) }) }).collect();
+        let cw: Vec<CWant> = wants.iter().map(|w| CWant { line: keep.list(w.line.clone()), to: keep.list(w.to.iter().map(|t| Wanted { at: t.0, by: t.1 }).collect()) }).collect();
+        let ch: Vec<KeptOne> = held.iter().map(|h| KeptOne { line: keep.list(h.line.clone()), by: keep.list(h.by.clone()) }).collect();
+        let (cw, ch) = (keep.list(cw), keep.list(ch));
+        let label = format!("{what}: {i}: {:?} held {}", lines, held.len());
+        let when: Vec<u8> = (0..len).map(|_| (r.below(3) > 0) as u8).collect();
+        let weigh = |c: &Clip, k: &CClip, keep: &mut Keep| {
+            let a = whole::balance(f, c, |i| when[i] > 0).map(|(x, y)| (b(x), b(y)));
+            let (mut x, mut y) = (0., 0.);
+            let is = unsafe { whole_balance(m, &cf, k, keep.list(when.clone()), &mut x, &mut y) };
+            assert_eq!(a, is.then(|| (b(x), b(y))), "{label}: balance");
+            a.is_some()
+        };
+        let mut k = said_full(m, &mut keep, &c);
+        if weigh(&c, &k, &mut keep) { *said.entry("balance".into()).or_default() += 1 }
+        let (mut o, mut why) = (HelpedBy { far: none(), stood: none() }, null());
+        let a = whole::help(f, &mut c, &wants, &held);
+        let ok = unsafe { whole_help(m, &cf, &mut k, cw, ch, &mut o, &mut why) };
+        let key = match &a { Err(e) => { assert!(!ok, "{label}: it went, {e}"); assert_eq!(e, &text(why), "{label}"); e.split_whitespace().take(3).collect::<Vec<_>>().join(" ") }
+            Ok(h) => {
+                assert!(ok, "{label}: {}", text(why));
+                assert_eq!(h.stood, o.stood.get().iter().map(|s| *s > 0).collect::<Vec<_>>(), "{label}: stood");
+                assert_eq!(h.far.iter().map(|v| fs(v)).collect::<Vec<_>>(), o.far.get().iter().map(|v| fs(v.get())).collect::<Vec<_>>(), "{label}: far");
+                n += 1;
+                if c.did.last().is_some_and(|d| d["body"].is_string()) { "not needed".into() } else { format!("helped {}{}", lines.len(), if lines.iter().any(|l| feet.contains(&l[0])) { " leg" } else { "" }) }
+            } };
+        *said.entry(key).or_default() += 1;
+        same_whole(&label, &c, &k);
+        weigh(&c, &k, &mut keep);
+        for (w, p) in wants.iter().zip(c.frames.iter().cycle().step_by(3)) {
+            let (pole, by, soft, far) = ((r.below(3) == 0).then(|| r.v()), [0., 1., 0.97, r.f()][r.below(4)], [0., 0.03][r.below(2)], [f32::MAX, r.f() * size][r.below(2)]);
+            let (mut a, cp) = (p.clone(), keep.pose(p));
+            whole::lead(f, &g, &mut a, &w.line, w.to[0].0, pole, by, soft, far);
+            unsafe { whole_lead(&cf, keep.pose(&g), cp, keep.list(w.line.clone()), w.to[0].0, pole.as_ref().map_or(null(), |p| p), by, soft, far) };
+            assert!(pose_bits(&a) == c_bits(&cp), "{label}: lead {pole:?} {by} {soft} {far}");
+        }
+    }
+    n
+}

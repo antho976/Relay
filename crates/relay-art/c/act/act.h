@@ -51,3 +51,24 @@ void hold_drive(Mem *m, const Figure *f, Clip *c, bool acted, float fist);
 Pose hold_standing(Mem *m, const Figure *f);                                // as it stands with its hands closed on what they hold
 Words hold_said(Mem *m, const Figure *f);
 void hold_check(Mem *m, const Figure *f, RigFindings *out);
+
+// ---- whole.c: a whole body that reaches
+/// A hand that already holds on to something: from its end to its root, and how much, each frame.
+typedef struct { Ats line; Floats by; } KeptOne;
+LIST(KeptOne, KeptOnes);
+typedef struct { V3 at; float by; } Wanted;
+LIST(Wanted, Wanteds);
+/// An end of a limb (from its end to its root) and where it is to be, each frame, and how much.
+typedef struct { Ats line; Wanteds to; } Want;
+LIST(Want, Wants);
+/// How far from its shoulder each arm's place is, each frame, once the body is all there; the frames in which it helped a body that stood.
+typedef struct { FloatsList far; Flags stood; } HelpedBy;
+V2s whole_outline(Mem *m, V2s p);                                           // round points on the floor, as it goes round to the left; puts `p` in order
+float whole_outside(V2s line, V2 p);                                        // how far a point is outside it, below zero inside
+/// Moves the body of every frame so that one arm or two can be where they are to be, feet and other hands kept where the clip has them. The arms
+/// themselves are left for `whole_lead`. Says what it did.
+bool whole_help(Mem *m, const Figure *f, Clip *c, Wants arms, KeptOnes held, HelpedBy *out, const char **why);
+/// Leads a limb to a place, `by` of the way from how it is held to how it is held there. `pole`: NULL, and an elbow points out, back and down.
+void whole_lead(const Figure *f, Pose rest, Pose p, Ats line, V3 to, const V3 *pole, float by, float soft, float far);
+/// The least the middle of the weight was inside the feet's outline, in centimetres, and when, over the frames `when` says.
+bool whole_balance(Mem *m, const Figure *f, const Clip *c, Flags when, float *cm, float *t);
