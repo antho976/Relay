@@ -1,0 +1,152 @@
+// Solids: what a shape is as numbers, and the mesh it comes to. The C of src/shapes.rs, solid.rs, burst.rs and spill.rs; hulls are
+// in hull.h, what cuts and joins bodies in body.h, sculpting in sculpt.h.
+//
+// How a mesh goes in and comes out: a `Shape` is plain data its maker owns (its memory is to outlast the call); `shape_mesh` makes a
+// `Mesh` (mesh/mesh.h) of it in the caller's `Mem`, its lists its own. What cannot be made is answered with why, in words for whoever
+// wrote the recipe (text of `mem`, or a constant); NULL is well, and only then is there a mesh.
+//
+// Layers a shape's mesh carries: "uv" (corner, V2, metres), "wear" and "inner" (face, F32: rubbed 0 to 1; 1 where a cut made it),
+// "strip" (an ornament's), and points' marks, "mark:<name>" (point, F32). `solid_placed` turns "inner" into "mat", and adds
+// "part" (face, U32) and "rand" (face, F32).
+#pragma once
+#include "mesh/mesh.h"
+
+typedef const char *Why;                    // NULL: nothing is wrong
+LIST(D2s, Flats);                           // outlines on the flat
+LIST(D3s, Rings);                           // loops in the room
+
+typedef struct Shape Shape;
+LIST(Shape, Shapes);
+typedef struct Sculpt Sculpt;               // sculpt.h
+
+typedef enum {
+    // ---- made from nothing
+    SHAPE_BOX, SHAPE_SHEET, SHAPE_LATHE, SHAPE_TUBE, SHAPE_LOFT, SHAPE_MESH,
+    // ---- another shape, `of`, worked on
+    SHAPE_MIX, SHAPE_MOVED, SHAPE_BEVEL, SHAPE_THICKEN, SHAPE_SMOOTH, SHAPE_FEWER, SHAPE_DENSE, SHAPE_WARP, SHAPE_ROUGH, SHAPE_BURST,
+    SHAPE_SPILL,                            // on several: `spill.on`, not `of`
+    SHAPE_SCULPT,
+    SHAPE_FILE,                             // a model that was read: `Makers.file`
+    // ---- made by a part of its own, which is handed in: `Makers`
+    SHAPE_CLOTH, SHAPE_BODY, SHAPE_OPENWORK, SHAPE_MODEL,
+    SHAPE_KINDS
+} ShapeIs;
+typedef enum { MIX_CUT, MIX_JOIN, MIX_KEEP } MixHow;
+typedef enum { WARP_BEND, WARP_TWIST, WARP_TAPER } WarpHow;
+
+/// A box `size` long, centred on its origin, its edges rounded by `bev` in `seg` steps.
+typedef struct { D3 size; double bev; uint32_t seg; } ShapeBox;
+/// A flat outline in xy with holes, `t` thick from z = 0 up, its rims rounded by `bev`.
+typedef struct { D2s outer; Flats holes; double t, bev; uint32_t seg; } ShapeSheet;
+/// An (r, z) outline turned round z in `seg` steps. `rim`: which of its bands are worn.
+typedef struct { D2s prof; uint32_t seg; Ids rim; bool inside; } ShapeLathe;
+/// A round bar through `pts`, `radii` one a point (the first for those that have none).
+typedef struct { D3s pts; Reals radii; uint32_t seg; bool cap, closed; } ShapeTube;
+/// Skinned between loops of the same length. `wear`: which bands are worn.
+typedef struct { Rings loops; bool cap[2]; Ids wear; } ShapeLoft;
+/// Triangles as they are; `uvs` by point, or none at all.
+typedef struct { V3s at; Tris tris; V2s uvs; bool has_uvs; } ShapeMesh;
+typedef struct { MixHow how; Shapes with; } ShapeMix;
+/// Edges sharper than `sharp` degrees rounded `r` wide; only those in the box `lo` to `hi` where `boxed`.
+typedef struct { double r; uint32_t seg; double sharp; bool boxed; D3 lo, hi; } ShapeBevel;
+typedef struct { uint32_t steps; double sharp; } ShapeSmooth;
+/// To so many triangles (0: as few), no farther off than `error` (0: however far).
+typedef struct { uint32_t tris; double error; } ShapeFewer;
+/// By degrees, degrees, or its size at the far end, along `axis`; from its own ends where not `has`.
+typedef struct { WarpHow how; double amount; uint32_t axis; bool has_from, has_to; double from, to; } ShapeWarp;
+typedef struct { double amount, size; uint64_t seed; } ShapeRough;
+/// Blown open from within: how far its strips are bent out (degrees), how many, from what share of its height on. `piece`: 0 the
+/// shell that stays, 1 the lid that flew, from 2 on a scrap of its side.
+typedef struct { double open; uint32_t petals; double start; uint32_t seed, piece; } Torn;
+/// Something wet: where it is let go, how many runs leave there, how wide, how long the longest, how wide its pools are.
+typedef struct { D3 at; uint32_t runs; double wide, length, pool; uint32_t seed; } Spill;
+typedef struct { Shapes on; Spill how; } ShapeSpill;
+typedef struct { const char *path, *only; } ShapeFile;      // `only`: the faces of that material; NULL for all
+
+struct Shape {
+    ShapeIs is;
+    const Shape *of;                        // always there from SHAPE_MIX to SHAPE_BURST and for SHAPE_SCULPT
+    union {
+        ShapeBox box;
+        ShapeSheet sheet;
+        ShapeLathe lathe;
+        ShapeTube tube;
+        ShapeLoft loft;
+        ShapeMesh mesh;
+        ShapeMix mix;
+        Xf moved;
+        ShapeBevel bevel;
+        double thicken;                     // how thick: inward; outward below 0
+        ShapeSmooth smooth;
+        ShapeFewer fewer;
+        double dense;                       // no edge longer than this
+        ShapeWarp warp;
+        ShapeRough rough;
+        Torn burst;
+        ShapeSpill spill;
+        const Sculpt *sculpt;
+        ShapeFile file;
+        const void *other;                  // what the part that makes it knows it by
+    };
+};
+
+/// What this part needs of those above it. Everything may be NULL where no shape asks for it; one that does is then answered so.
+typedef struct Makers Makers;
+struct Makers {
+    void *of;                               // handed back to each of these
+    unsigned threads;
+    bool (*go_on)(void *of);                // false: nobody waits any more, and the answer is SOLID_LEFT
+    /// Makes a SHAPE_CLOTH, SHAPE_BODY, SHAPE_OPENWORK or SHAPE_MODEL.
+    Why (*make)(void *of, Mem *mem, const Shape *s, const Makers *by, Mesh *out);
+    /// A SHAPE_MODEL whose skin is as fine as a sculpted one; and how many triangles it wants (0: it does not say).
+    bool (*fine)(void *of, const Shape *s);
+    uint32_t (*usual)(void *of, const Shape *s);
+    /// A model that was read: its mesh, and the names of its materials ("mat" by face); NULL when it was not.
+    const Mesh *(*file)(void *of, const char *path, const char *const **mats, size_t *n);
+    const struct SculptNeeds *sculpt;       // sculpt.h
+};
+extern const char SOLID_LEFT[];             // compare the answer's address with it
+
+/// A shape as a mesh, in its own space.
+Why shape_mesh(Mem *mem, const Shape *s, const Makers *by, Mesh *out);
+/// Every file a shape reads, each once, added to `out`; what a cloth, a body or a model of it reads is asked of `more`.
+typedef struct { const char **p; size_t n, cap; } Paths;
+void shape_files(Mem *mem, const Shape *s, void (*more)(void *of, const Shape *s, Paths *out), void *of, Paths *out);
+
+/// How a part of an asset lies in it and is unwrapped.
+typedef struct { Xf xf; uint32_t grain; bool box_uv; double uvscale, wear_all; bool offset; } Placing;
+/// A part's mesh with what a part has, in its place. `slot`: its material's; `inner`: that of what a cut made.
+void solid_placed(Mem *mem, Mesh *m, const Placing *p, const char *asset, uint32_t index, uint32_t slot, uint32_t inner);
+double solid_random(const char *asset, uint32_t index, uint32_t which);
+/// UVs in metres from the side each face looks to most, the grain along u.
+void solid_box_uv(Mem *mem, Mesh *m, size_t grain, double uvscale, D2 off);
+
+// ---- fewer triangles (thin.c)
+/// About `tris` triangles, or as few as stay within `error` metres (0: no limit). Points kept are points there were.
+Why solid_fewer(Mem *mem, const Mesh *m, size_t tris, float error, Mesh *out);
+Why solid_fewer_sewn(Mem *mem, const Mesh *m, size_t tris, Mesh *out);
+enum { MOST_POSES = 10 };
+/// `poses`: where its points are in some of its poses, each as long as the mesh has points.
+Why solid_fewer_posed(Mem *mem, const Mesh *m, size_t tris, const V3s *poses, size_t n, bool loose, Mesh *out);
+Why solid_fewer_flat(Mem *mem, const Mesh *m, size_t tris, Mesh *out);
+Why solid_fewer_turned(Mem *mem, const Mesh *m, float error, Mesh *out);
+/// `which`: a byte a triangle once it is triangulated.
+Why solid_fewer_of(Mem *mem, const Mesh *m, Flags which, float error, Mesh *out);
+
+/// Three octaves of smooth noise, about -1 to 1.
+double solid_noise(D3 p, uint64_t seed);
+/// A corner's UV at `p` on a triangle, going on past its edges as it goes in it.
+V2 solid_mix(V3 p, const Tri3 *on, const V2 uv[3]);
+/// Each point's way: its faces', the larger counting more.
+V3s solid_normals(Mem *mem, const Mesh *m);
+/// The meshes as one.
+Mesh solid_joined(Mem *mem, const Mesh *const *of, size_t n);
+/// The triangles of a mesh with the layers a solid carries and no other.
+Mesh solid_plain(Mem *mem, const Mesh *m, unsigned threads);
+
+/// A mesh broken in `n`, each piece about its own middle, which is in `middles`; broken faces have `slot` in "mat".
+typedef struct { Mesh *p; size_t n, cap; } Meshes;
+Why solid_shatter(Mem *mem, const Mesh *const *parts, size_t many, size_t n, uint64_t seed, D3 along, uint32_t slot, unsigned threads, Meshes *out, V3s *middles);
+
+Why solid_burst(Mem *mem, const Mesh *m, const Torn *how, unsigned threads, Mesh *out);
+Why solid_spill(Mem *mem, const Mesh *on, const Spill *how, unsigned threads, Mesh *out);
