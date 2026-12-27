@@ -21,7 +21,7 @@ use std::sync::{Arc, Mutex};
 #[repr(C)] #[derive(Clone, Copy)] struct Json([usize; 3]);
 #[repr(C)] #[derive(Clone, Copy)] pub struct CCards { mat: Text, lods: List<CPiece>, files: List<Pic>, size: u32, drawings: usize, said: Json }
 #[repr(C)] struct Room([u64; 256]);
-#[repr(C)] struct With { of: *const c_void, fewer: extern "C" fn(*const c_void, M, *const CFigure, usize, *mut CFigure) -> bool, threads: u32 }
+#[repr(C)] pub struct With { pub of: *const c_void, pub fewer: extern "C" fn(*const c_void, M, *const CFigure, usize, *mut CFigure) -> bool, pub threads: u32 }
 #[repr(C)] struct JsonOut([u64; 32]);
 extern "C" {
     fn groom_sorted(m: M, g: *const CGroom, p: *const CPosed, many: usize, kind: u32, threads: u32) -> List<u32>;
@@ -175,7 +175,7 @@ fn all_cards(what: &str, m: M, a: &Cards, c: &CCards) -> usize {
     n
 }
 /// The Rust's own Figure::fewer, on the skin the C gives.
-extern "C" fn fewer(of: *const c_void, m: M, f: *const CFigure, tris: usize, out: *mut CFigure) -> bool {
+pub extern "C" fn fewer(of: *const c_void, m: M, f: *const CFigure, tris: usize, out: *mut CFigure) -> bool {
     let (whole, c) = unsafe { (&*of.cast::<(Arc<Figure>, Mutex<Keep>)>(), &*f) };
     let _ = m;
     let mut own = Figure { mesh: take(&c.mesh), skin: c.skin.get().iter().map(|h| h.map(|s| (s.bone, s.by))).collect(), ..(*whole.0).clone() };

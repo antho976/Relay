@@ -246,7 +246,10 @@ GroomPics groom_sheet_pictures(Mem *m, const GroomSheet *s, unsigned threads) {
     float power = groom_sheet_power(s);
     Picturing a = {.m = m, .s = s, .most = power > 0.f ? power : 1.f, .out = &out};
     size_t n = s->color.n, many = s->glow.n ? 4 : 3;
-    for (size_t k = 0; k < many; k++) SIZED(&own, a.px[k], n * (k ? 3 : 4));
+    SIZED(&own, a.px[0], n * 4);
+    SIZED(&own, a.px[1], n * 3);
+    SIZED(&own, a.px[2], n * 3);
+    if (many > 3) SIZED(&own, a.px[3], n * 3);
     share(n, 16384, threads, pixels_of, &a);
     for (uint32_t k = 0; k < many; k++) PUSH(m, out, (GroomPic){.is = k});
     share(many, 1, threads, png_of, &a);

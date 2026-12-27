@@ -1,5 +1,6 @@
 // What a recipe does to a clip of a figure: the second half of src/star_figure.rs. Every call is one more thing done to it, in the order written.
 #include "call/figure.h"
+#include "call/robot.h"
 #include <float.h>
 
 static CallClip *clip_of(Star *s, Val self) { CallClip *c = held(self, &call_CLIP); if (!c) star_fail(s, "not a clip"); return c; }
@@ -269,7 +270,13 @@ CALL(do_in_place) { UNUSED_; return ACT(ACT_IN_PLACE, in_place, {given(a[0]) && 
 
 #define X(name) TAKES(#name, call_act_##name),
 static const Param AMOUNT[] = {{"name", P_TEXT}, {"amount", P_ANY}}, BLEND[] = {{"blend", P_ANY | P_OPT}}, BY[] = {{"by", P_ANY}}, ENDS[] = {{"start", P_ANY}, {"end", P_ANY}}, TURN[] = {{"turn", P_BOOL | P_OPT}};
-static const Native ON_CLIP[] = {CALL_ON_CLIP(X) TAKES("key", do_key), TAKES("keys", do_keys), TAKES("pose", do_pose), {"face", do_face, PARAMS(AMOUNT), NULL, NULL}, TAKES("reach", do_reach), TAKES("aim", do_aim),
+CALL(do_robot) {
+    UNUSED_; BOUND(b);
+    if (!star_bind(s, &b, "robot", call_ROBOT_ACT, COUNT(call_ROBOT_ACT), 1, a[0], a[1])) return WRONG_;
+    const CallClip *c = clip_of(s, self);
+    return c && call_robot_act(&AT(store(s)->recipe.figures, c->figure), c->index, &b, self, call_act) ? self : WRONG_;
+}
+static const Native ON_CLIP[] = {TAKES("robot", do_robot), CALL_ON_CLIP(X) TAKES("key", do_key), TAKES("keys", do_keys), TAKES("pose", do_pose), {"face", do_face, PARAMS(AMOUNT), NULL, NULL}, TAKES("reach", do_reach), TAKES("aim", do_aim),
     TAKES("plant", do_plant), TAKES("touch", do_touch), TAKES("go", do_go), TAKES("scene", do_scene), TAKES("walk", do_walk), TAKES("turn", do_turn), TAKES("use", do_use), TAKES("layer", do_layer), TAKES("spring", do_spring),
     TAKES("clean", do_clean), {"loop", do_loop, PARAMS(BLEND), NULL, NULL}, TAKES("expect", do_expect), TAKES("ragdoll", do_ragdoll), {"speed", do_speed, PARAMS(BY), NULL, NULL}, {"trim", do_trim, PARAMS(ENDS), NULL, NULL},
     {"reverse", do_reverse, NULL, 0, NULL, NULL}, {"mirror", do_mirror, NULL, 0, NULL, NULL}, {"root_motion", do_root_motion, PARAMS(TURN), NULL, NULL}, {"in_place", do_in_place, PARAMS(TURN), NULL, NULL}};

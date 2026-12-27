@@ -286,7 +286,7 @@ Json fig_plain(Mem *m, const char *name) {
 static const char *later(Mem *m, const RFigureRecipe *r, RSpan *at) {
     const char *what = NULL;
     *at = r->span;
-    if (r->plates.n) what = "plate()"; else if (r->panels.n) what = "panel()"; else if (r->grooms.n) what = "groom()"; else if (r->sim) what = "physics.sim()"; else if (r->hung.n) what = "chain()";
+    if (r->plates.n) what = "plate()"; else if (r->panels.n) what = "panel()";
     for (size_t i = 0; !what && i < r->clothes.n; i++) {
         const RGarment *c = &r->clothes.p[i]; const char *name = fig_word(m, c->mat);
         if (c->rings.is ? c->rings.v : fig_holds(name, "mail") || fig_holds(name, "chain")) { what = "rings on wear()"; *at = c->span; }
@@ -309,7 +309,7 @@ bool fig_body(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *out, RS
     if (!lumped(m, r, n, &f, g, &mats, &lumps, at, why)) return false;
     if (r->human || r->beast) {
         *at = r->span;
-        if (!fig_person(m, r, &f, &lumps, mats.names, (FigSlot){&mats, slot_asked}, n, &person, &f.fluff, why)) return false;
+        if (!fig_person(m, r, &f, &lumps, (FigSlot){&mats, slot_asked}, n, &person, &f.fluff, why)) return false;
         for (size_t k = 0; k < fig_person_meshes(person); k++) { Mesh x = fig_person_mesh(person, k), own = fig_lent(m, &x); fig_all(m, &own, "part", (uint32_t)k); PUSH(m, meshes, own); PUSH(m, holders, (Holder){.by = BY_WHOLE}); }
     }
     // A leg of few long faces cannot bend with a boot that lies on it: up to where that ends it gets more.
