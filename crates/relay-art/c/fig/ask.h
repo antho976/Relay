@@ -6,6 +6,7 @@
 #include "file/bytes.h"
 #include "mesh/mesh.h"
 #include "stuff/said.h"
+#include "fig/paint.h"
 #include "stuff/stuff.h"
 
 struct Hollows; struct HeadLore;
@@ -17,10 +18,10 @@ typedef struct {
     bool (*shape)(void *of, Mem *m, const RShape *s, Mesh *out, const char **why);
     bool (*bytes)(void *of, Text path, Bytes *out);      // a file that was read; may be NULL
     struct Hollows *hollows;
+    const FigPaint *paint;
     const StuffHelp *stuffs;
 } FigAsk;
 typedef struct { const char *name; Bytes b; } FigFile;
 LIST(FigFile, FigFiles);
 /// `<name>.glb` and `<name>_LOD1.glb` and on, put to `out`. notes: what the figure says of itself.
-LIST(const char *, FigNotes);
 bool fig_files(Mem *m, const RFigureRecipe *r, const FigAsk *ask, FigFiles *out, FigNotes *notes, RSpan *at, const char **why);

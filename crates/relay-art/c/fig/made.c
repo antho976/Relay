@@ -7,6 +7,7 @@
 #include "fig/say.h"
 #include "dress/moves.h"
 #include "roam/roam.h"
+#include "other/blake3/blake3.h"
 
 NearAsk call_near(Star *s);                                       // call/figure.h, which has other words for what a body moves by
 /// What a clip needs that is not here is told of it when it is made, as those who are asked for it cannot fail.
@@ -127,17 +128,18 @@ static bool clips(Mem *m, const Figure *f, const RClipRecipes *all, const FigNee
 bool fig_made(Mem *m, const RFigureRecipe *r, const FigNeeds *n, FigMade *out, RSpan *at, const char **why) {
     Figure f; size_t shares = r->done ? r->done->lods.n : 0, cap = 0; Clips made, all = {0};
     *out = (FigMade){0};
-    if (r->texture) { *at = r->span; *why = FIG_LATER "texture() on a figure"; return false; }
     if (!fig_body(m, r, n, &f, at, why)) return false;
+    if (r->texture && !fig_painted(m, r, n, &f, &out->maps, at, why)) return false;
     out->many = shares;
     out->lods = mem_grow(m, NULL, &cap, shares + 1, sizeof *out->lods);
-    *at = r->span;
+    *at = r->texture ? r->texture->span : r->span;
     for (size_t i = 0; i < shares; i++) {
         size_t tris = place((double)faces_of(&f.mesh) * r->done->lods.p[i]);
         if (!fig_fewer(m, &f, f.clips, tris > 4 ? tris : 4, n->threads, &out->lods[i], why)) return false;
         out->lods[i].clips = (Clips){0};
+        if (r->texture) { out->lods[i].mesh = fig_lent(m, &out->lods[i].mesh); fig_untinted(m, &out->lods[i].mesh); }
     }
-    if (r->hides.n || r->stains.n || r->inks.n) PUSH(m, f.notes, "skin(), stain() and ink() are painted by texture(), and it has none: nothing of them is there");
+    if (!r->texture && (r->hides.n || r->stains.n || r->inks.n)) PUSH(m, f.notes, "skin(), stain() and ink() are painted by texture(), and it has none: nothing of them is there");
     // In its shoes it stands higher: only now, for all that was fitted was so barefoot.
     if (f.lift != 0.f) { fig_raised(m, &f); for (size_t i = 0; i < shares; i++) fig_raised(m, &out->lods[i]); }
     if (!clips(m, &f, &r->clips, n, &made, at, why)) return false;
@@ -177,7 +179,7 @@ bool fig_made(Mem *m, const RFigureRecipe *r, const FigNeeds *n, FigMade *out, R
     }
     if (hair) fig_hair_onto(m, hair, &f, out->lods, shares, &out->maps);
     out->figure = f;
-    out->worn = stuff_worn(m, r->name, NULL, &r->stuffs);
+    out->worn = stuff_worn(m, r->name, r->texture, &r->stuffs);
     for (size_t i = 0; i < out->worn.n; i++) { RStuff *s = &out->worn.p[i]; if (s->two_sided.is && s->two_sided.v && lining_all(&f, fig_word(m, s->name))) s->two_sided.v = false; }
     return true;
 }
@@ -201,7 +203,7 @@ static void looked(Mem *m, Figure *f, const RStuffs *worn, const StuffHelp *help
 }
 typedef struct { Text path; Figure f; } Read;
 LIST(Read, Reads);
-typedef struct { const FigAsk *ask; Reads read; } Asking;
+typedef struct { const FigAsk *ask; Reads read; uint8_t sum[32]; } Asking;
 static const struct HeadLore *lore(void *of) { const FigAsk *a = ((Asking *)of)->ask; return a->lore(a->of); }
 static bool part(void *of, Mem *m, const RPart *p, const char *asset, uint32_t index, uint32_t slot, uint32_t inner, Mesh *out, const char **why) { const FigAsk *a = ((Asking *)of)->ask; return a->part(a->of, m, p, asset, index, slot, inner, out, why); }
 static bool shape(void *of, Mem *m, const RShape *s, Mesh *out, const char **why) { const FigAsk *a = ((Asking *)of)->ask; return a->shape(a->of, m, s, out, why); }
@@ -210,14 +212,26 @@ static bool read_in(Mem *m, Asking *a, Text path, const char **why) {
     Read r = {path, {0}}; Bytes b = {0}; const char *name = fig_word(m, path), *slash = strrchr(name, '/'), *bad = NULL;
     if (file(a, path) || !a->ask->bytes || !a->ask->bytes(a->ask->of, path, &b)) return true;
     if (!fig_read(m, b.p, b.n, slash ? slash + 1 : name, a->ask->threads, &r.f, &bad)) { *why = rig_words(m, "%s: %s", name, bad); return false; }
+    blake3_hasher h;
+    blake3_hasher_init(&h);
+    blake3_hasher_update(&h, a->sum, 32);
+    blake3_hasher_update(&h, b.p, b.n);
+    blake3_hasher_finalize(&h, a->sum, 32);
     PUSH(m, a->read, r);
     return true;
 }
 bool fig_files(Mem *m, const RFigureRecipe *r, const FigAsk *ask, FigFiles *out, FigNotes *notes, RSpan *at, const char **why) {
-    Asking a = {ask, {0}}; const FigMaps none = {0}; FigMade made; const char *name = fig_word(m, r->name);
-    const FigNeeds n = {.of = &a, .threads = ask->threads, .near = ask->run ? call_near(ask->run) : (NearAsk){0}, .lore = lore, .part = part, .shape = shape, .file = file, .hollows = ask->hollows};
+    Asking a = {.ask = ask}; const FigMaps none = {0}; FigMade made; const char *name = fig_word(m, r->name);
+    FigNeeds n = {.of = &a, .threads = ask->threads, .near = ask->run ? call_near(ask->run) : (NearAsk){0}, .lore = lore, .part = part, .shape = shape, .file = file, .hollows = ask->hollows, .paint = ask->paint};
     *at = r->base ? r->base->span : r->span;
     if ((r->base && !read_in(m, &a, r->base->path, why)) || (r->weights.is && !read_in(m, &a, r->weights.v, why))) return false;
+    // All it is made from: no two figures one tool paints may have marks of one key.
+    blake3_hasher h; JsonOut o = json_out(m, false);
+    recipe_json(&o, recipe_way_RFigureRecipe(), r);
+    blake3_hasher_init(&h);
+    blake3_hasher_update(&h, a.sum, 32);
+    blake3_hasher_update(&h, o.to.p, o.to.n);
+    blake3_hasher_finalize(&h, n.key, 32);
     if (!fig_made(m, r, &n, &made, at, why)) return false;
     for (size_t i = 0; i <= made.many; i++) {
         Figure *f = i ? &made.lods[i - 1] : &made.figure;

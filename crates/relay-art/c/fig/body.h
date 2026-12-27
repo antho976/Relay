@@ -10,6 +10,7 @@
 #include "fig/fig.h"
 #include "rig/rig.h"
 
+#include "fig/paint.h"
 struct HeadLore; struct Hollows; struct HumanMore; struct WholeBody;
 /// What is made elsewhere. `part`: a part's mesh with all the layers a part has (shapes::part_mesh): `index` its number, `slot` its material's and
 /// `inner` that of what a cut made. `shape`: a shape alone, for what stands round a clip. `file`: a figure that was read, NULL for none.
@@ -21,6 +22,8 @@ typedef struct {
     bool (*shape)(void *of, Mem *m, const RShape *s, Mesh *out, const char **why);
     const Figure *(*file)(void *of, Text path);
     struct Hollows *hollows;             // may be NULL
+    const FigPaint *paint;               // may be NULL where nothing is painted
+    uint8_t key[32];                     // of all the figure is made from
 } FigNeeds;
 #define FIG_LATER "not in C yet: "
 
@@ -30,6 +33,11 @@ bool fig_body(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *out, RS
 /// A figure with its clips, its sparser versions and what its materials are of, as it goes into files. What paints it is not in C yet.
 typedef struct { Figure figure; Figure *lods; size_t many; RStuffs worn; FigMaps maps; } FigMade;         // maps: the model's own, of its hair
 bool fig_made(Mem *m, const RFigureRecipe *r, const FigNeeds *n, FigMade *out, RSpan *at, const char **why);
+
+// ---- skin.c
+/// The same figure painted by its recipe's texture(): its mesh laid out, `maps` its pictures.
+bool fig_painted(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, FigMaps *maps, RSpan *at, const char **why);
+void fig_untinted(Mem *m, Mesh *mesh);
 
 // ---- thin.c: a figure with less of it, or elsewhere
 Figure fig_with(Mem *m, const Figure *f, Flags keep);                       // only these faces, with the points they use (with_faces)

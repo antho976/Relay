@@ -65,3 +65,11 @@ bool fig_face(Mem *m, const RHumanRecipe *who, const FigNeeds *n, RHumanFace *ou
     *head = body_bone(b, "head");
     return true;
 }
+const GrowthGround *fig_ground(const struct HeadLore *l) { return l->ground; }
+static float long_of(const void *of, V3 p) { return beast_long(of, p); }
+void fig_closest(Mem *m, const RFigureRecipe *r, Figure *f) {
+    BeastHide hide; CoatAsk coat = {&hide, long_of, 0.f}; const char *none;
+    bool furred = r->beast && r->beast->strands && beast_furred(r->beast) && beast_hide(m, r->beast, &hide, &none);
+    if (furred) coat.size = hide.size;
+    rig_close(m, f, &f->mesh, furred ? &coat : NULL);
+}

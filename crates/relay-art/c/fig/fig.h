@@ -6,16 +6,7 @@
 #pragma once
 #include "file/bytes.h"
 #include "rig/rig.h"
-
-/// The pictures one material is painted with, as PNG files; empty for one there is not. (paint/sheet.h's Maps, which goes with no header here.)
-typedef enum { FIG_COLOR, FIG_NORMAL, FIG_ORM, FIG_GLOW, FIG_GRAIN, FIG_KINDS } FigMapIs;
-typedef struct {
-    const char *material;
-    bool within;                    // they go in the .glb: if not, it names the material alone
-    Bytes file[FIG_KINDS];
-    bool grained; float metres, strength;   // of its fine tiles
-} FigMap;
-LIST(FigMap, FigMaps);              // the model's own set first, then the others
+#include "fig/maps.h"
 
 /// The figure as a `.glb`: one skinned mesh, its bones, every clip; `maps` what it is painted with. The same figure
 /// gives the same bytes. Without `skinned` only what a clip needs: the bones and their movement.
