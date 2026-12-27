@@ -250,7 +250,7 @@ fn spoil(doc: &mut Value, r: &mut Rng) {
         }
     }
 }
-fn quiet() { std::panic::set_hook(Box::new(|i| if i.location().is_some_and(|l| l.file().contains("c_fig") || l.file().contains("both")) { eprintln!("{i}") })) }
+fn quiet() { std::panic::set_hook(Box::new(|i| if std::env::var("LOUD").is_ok() || i.location().is_some_and(|l| l.file().contains("c_fig") || l.file().contains("both")) { eprintln!("{i}") })) }
 
 #[test]
 fn files_made_here() {
@@ -296,7 +296,7 @@ fn files_of_others() {
             let k = r.below(l.len());
             match r.below(6) {
                 0 => { l.remove(k); }
-                1 => { let x = l[r.below(lines.len() - 9)].clone(); l.insert(k, x) }
+                1 => { let x = lines[r.below(lines.len())].to_string(); l.insert(k, x) }
                 2 if i % 8 == 0 => l.truncate(k),
                 _ => {
                     // One of its numbers.
