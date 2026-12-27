@@ -175,7 +175,7 @@ static void wall(Works *w, const RKit *k) {
                 if (z1 - high > 0.03 && q - p > 0.035) PUSH(m, laid, (Laid){p, q, high, z1});
                 took[n++] = d2(a, b);
             }
-            for (size_t t = 0; t < n; t++) parts = world_split(m, parts, took[t].c[0], took[t].c[1], 0.035);
+            for (size_t t = 0; t < n; t++) parts = wild_split(m, parts, took[t].c[0], took[t].c[1], 0.035);
         }
         for (size_t c = 0; c < parts.n; c++) PUSH(m, laid, (Laid){parts.p[c].c[0], parts.p[c].c[1], z0, z1});
     }
@@ -214,7 +214,7 @@ static void wall(Works *w, const RKit *k) {
     }
     PUSH(m, foot, d2(lx, 0.));
     for (size_t i = 0; i < top.n; i++) PUSH(m, foot, top.p[i]);
-    loops.p[0] = world_dedup(foot, 1e-9);
+    loops.p[0] = wild_dedup(foot, 1e-9);
     // A fallen door leaves the wall in two: each side of it alone.
     double y = ly / 2. - back;
     if (!fallen.n) mason_slab(w, core, loops.p, loops.n, -y, y, FLAT_);
@@ -222,7 +222,7 @@ static void wall(Works *w, const RKit *k) {
         Reals cuts = {0};
         for (size_t i = 0; i < fallen.n; i++) { PUSH(m, cuts, fallen.p[i].c[0]); PUSH(m, cuts, fallen.p[i].c[1]); }
         PUSH(m, cuts, 0.); PUSH(m, cuts, lx);
-        world_sorted(cuts);
+        wild_sorted(cuts);
         for (size_t i = 0; i + 1 < cuts.n; i += 2) {
             double c0 = cuts.p[i], c1 = cuts.p[i + 1];
             if (!(c1 - c0 > 0.05)) continue;
@@ -234,7 +234,7 @@ static void wall(Works *w, const RKit *k) {
                 z = most(least(z, peak(k, x)), 0.05) - 0.03;
                 PUSH(m, v, d2(a, z)); PUSH(m, v, d2(b, z));
             }
-            v = world_dedup(v, 1e-9);
+            v = wild_dedup(v, 1e-9);
             mason_slab(w, core, &v, 1, -y, y, FLAT_);
         }
     }
@@ -280,14 +280,14 @@ static void framed(Works *w, const RKit *k, Opens opens) {
         for (size_t i = 0; i < n; i++) {
             double a = lx * (double)i / (double)n, b = lx * (double)(i + 1) / (double)n, high = most(peak(k, a), peak(k, b));
             D2s runs = D2S(d2(0., high - NEXT(w->d) * 0.03 * (1. + 6. * old)));
-            for (size_t j = 0; j < opens.n; j++) { const Open *o = &opens.p[j]; if (a < o->x + o->w / 2. - 0.01 && b > o->x - o->w / 2. + 0.01) runs = world_split(m, runs, o->z, o->z + o->h, 0.03); }
+            for (size_t j = 0; j < opens.n; j++) { const Open *o = &opens.p[j]; if (a < o->x + o->w / 2. - 0.01 && b > o->x - o->w / 2. + 0.01) runs = wild_split(m, runs, o->z, o->z + o->h, 0.03); }
             if (NEXT(w->d) < old * 0.18) continue;
             for (size_t j = 0; j < runs.n; j++) { double f = FROM(w->d, -0.004, 0.004); mason_block(w, 0, d3(a + gap, -ly / 2. + f, runs.p[j].c[0]), d3(b - gap, -ly / 2. + t + f, runs.p[j].c[1]), &c, (Map){beneath, &own}); }
         }
         // The rails that hold them, broken where a door goes through.
         for (int i = 0; i < 2; i++) {
             double z = lz * (i ? 0.86 : 0.14); D2s runs = D2S(d2(0., lx));
-            for (size_t j = 0; j < opens.n; j++) { const Open *o = &opens.p[j]; if (z + 0.05 > o->z && z - 0.05 < o->z + o->h) runs = world_split(m, runs, o->x - o->w / 2., o->x + o->w / 2., 0.03); }
+            for (size_t j = 0; j < opens.n; j++) { const Open *o = &opens.p[j]; if (z + 0.05 > o->z && z - 0.05 < o->z + o->h) runs = wild_split(m, runs, o->x - o->w / 2., o->x + o->w / 2., 0.03); }
             for (size_t j = 0; j < runs.n; j++) mason_block(w, 0, d3(runs.p[j].c[0], -ly / 2. + t, z - 0.055), d3(runs.p[j].c[1], ly / 2., z + 0.055), &rail, FLAT_);
         }
         return;
@@ -316,7 +316,7 @@ static void framed(Works *w, const RKit *k, Opens opens) {
     size_t n = 0;
     for (size_t i = 0; i < ends.n; i++) if (ends.p[i] > 0. && ends.p[i] < lx) ends.p[n++] = ends.p[i];
     ends.n = n;
-    world_sorted(ends);
+    wild_sorted(ends);
     for (size_t i = 0; i < ends.n; i++) if (!posts.n || !(fabs(ends.p[i] - LAST(posts)) < b)) PUSH(m, posts, ends.p[i]);
     n = posts.n;
     for (size_t i = 0; i + 1 < n; i++) {
@@ -325,11 +325,11 @@ static void framed(Works *w, const RKit *k, Opens opens) {
         size_t many = many_of(ceil((q - p) / 1.25));
         for (size_t j = 1; j < many; j++) PUSH(m, posts, p + (q - p) * (double)j / (double)many);
     }
-    world_sorted(posts);
+    wild_sorted(posts);
     for (size_t i = 0; i < posts.n; i++) { double x = posts.p[i], j = FROM(w->d, -0.006, 0.006); mason_block(w, 1, d3(x - b / 2., -ly / 2. + j, b * 0.9), d3(x + b / 2., ly / 2. + j, lz - b * 0.9), &up, FLAT_); }
     // Sill and head beams, the sill broken at a doorway.
     D2s runs = D2S(d2(0., lx));
-    for (size_t i = 0; i < opens.n; i++) { const Open *o = &opens.p[i]; if (o->z < 0.02) runs = world_split(m, runs, o->x - o->w / 2., o->x + o->w / 2., 0.05); }
+    for (size_t i = 0; i < opens.n; i++) { const Open *o = &opens.p[i]; if (o->z < 0.02) runs = wild_split(m, runs, o->x - o->w / 2., o->x + o->w / 2., 0.05); }
     for (size_t i = 0; i < runs.n; i++) mason_block(w, 1, d3(runs.p[i].c[0], -ly / 2. - 0.008, 0.), d3(runs.p[i].c[1], ly / 2. + 0.008, b), &beam, FLAT_);
     mason_block(w, 1, d3(0., -ly / 2. - 0.008, lz - b), d3(lx, ly / 2. + 0.008, lz), &beam, FLAT_);
     for (size_t i = 0; i < opens.n; i++) for (int e = 0; e < 2; e++) {
@@ -497,7 +497,7 @@ static void stairs(Works *w, const RKit *k) {
         if (n > 1) {
             D2s v = D2S(d2(run * 0.5, 0.), d2(ly, 0.), d2(ly, lz - rise * 0.5));
             for (size_t i = n; i-- > 1;) { double y = run * (double)i + run * 0.12; PUSH(m, v, d2(y, rise * (double)i + rise * 0.5)); PUSH(m, v, d2(y, rise * (double)i - rise * 0.5)); }
-            v = world_dedup(v, 1e-9);
+            v = wild_dedup(v, 1e-9);
             mason_slab(w, 0, &v, 1, 0.012, lx - 0.012, (Map){across, NULL});
         }
     }

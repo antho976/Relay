@@ -5,7 +5,7 @@
 
 #define THICK 0.24
 #define W(x) recipe_words(x)
-#define CALLED(...) shop_say(m, __VA_ARGS__).p
+#define CALLED(...) bench_say(m, __VA_ARGS__).p
 /// The sides of a room, each run along from its left as one looks at it from inside.
 typedef enum { NORTH, EAST, SOUTH, WEST } Side;
 typedef struct { Mem *m; double w, d, h; uint64_t seed; const char *style; RoomItems items; JsonOut lights; } Plan;
@@ -15,8 +15,8 @@ static double years(const char *style) { return IS(W(style), "medieval") ? 0.35 
 static bool of_a_shell(Text w) { return IS(w, "wall") || IS(w, "floor") || IS(w, "ceiling") || IS(w, "door") || IS(w, "window") || IS(w, "corner"); }
 RRoomPiece room_plain(const char *what_, const char *kind_, const char *style_) {
     Text what = W(what_), kind = W(kind_), style = W(style_);
-    D3 size = IS(what, "seat") ? seat_usual(kind, style) : IS(what, "table") || IS(what, "desk") ? table_usual(what, kind, style) : IS(what, "shelf") || IS(what, "cupboard") ? store_usual(what, kind, style)
-        : IS(what, "bed") || IS(what, "rug") ? soft_usual(what, kind, style) : IS(what, "things") ? small_usual(kind) : of_a_shell(what) ? d3(2., THICK, 3.) : light_usual(kind, style);
+    D3 size = IS(what, "seat") ? seat_usual(kind, style) : IS(what, "table") || IS(what, "desk") ? desk_usual(what, kind, style) : IS(what, "shelf") || IS(what, "cupboard") ? store_usual(what, kind, style)
+        : IS(what, "bed") || IS(what, "rug") ? soft_usual(what, kind, style) : IS(what, "things") ? trinket_usual(kind) : of_a_shell(what) ? d3(2., THICK, 3.) : lit_usual(kind, style);
     return (RRoomPiece){.what = what, .kind = kind, .style = style, .size = size, .fill = IS(what, "bed") ? 1. : 0.7, .age = years(style_), .seed = 1, .only = {.is = SHOP_ONLY_ALL}};
 }
 RoomLooks room_looks(const RRoomPiece *p) {
@@ -123,7 +123,7 @@ static void lit(Plan *p, double flame, double lamp, size_t most_) {
         for (size_t k = 0; k < it->at.n; k++) {
             const double *a = it->at.p[k].c; Xf x = xf_at(d3(a[0], a[1], a[2]), d3(0., 0., a[3]));
             for (size_t j = 0; j < l.n; j++) {
-                Lit one = {shop_go(&x, l.p[j].at), l.p[j].watts * (l.p[j].flame ? flame : lamp), l.p[j].flame};
+                Lit one = {bench_go(&x, l.p[j].at), l.p[j].watts * (l.p[j].flame ? flame : lamp), l.p[j].flame};
                 for (int c = 0; c < 3; c++) one.at.c[c] = round(one.at.c[c] * 1e3) / 1e3;
                 size_t to = all.n;
                 PUSH(m, all, one);
@@ -145,7 +145,7 @@ static void lit(Plan *p, double flame, double lamp, size_t most_) {
 /// Daylight or moonlight that comes in at a window `k` along a side.
 static void sky(Plan *p, Side s, size_t k, const char *of, double power, D3 color) {
     // It leans down into the room, and stays on this side of the glass.
-    D3 hole = shell_hole(W(of)); double z0 = hole.c[1], z1 = hole.c[2], z = (z0 + z1) / 2.; JsonOut *o = &p->lights;
+    D3 hole = bare_hole(W(of)); double z0 = hole.c[1], z1 = hole.c[2], z = (z0 + z1) / 2.; JsonOut *o = &p->lights;
     RReal4 a = by(p, s, 2. * (double)k + 1., 0.05 + 0.17 * (z1 - z0)), b = by(p, s, 2. * (double)k + 1., 2.); double size[2] = {hole.c[0], z1 - z0};
     D3 from = d3(a.c[0], a.c[1], z), to = d3(b.c[0], b.c[1], z - 0.7);
     json_open(o, '{');

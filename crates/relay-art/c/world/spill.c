@@ -15,7 +15,7 @@ typedef struct { Mem *m; const Course *c; Rolls d; Boulders *out; size_t was; } 
 static float drawn(Laying *q, float a, float b) { return (float)rolls_from(&q->d, (double)a, (double)b); }
 static float draw(Laying *q, double a, double b) { return (float)rolls_from(&q->d, a, b); }
 static void lay(Laying *q, float s, float x, float z, float r, float tall, float wet) {
-    V2 p = course_across(q->c, s, x * course_half(q->c, s)); Boulder b = {.at = v3(p.c[0], p.c[1], z), .wet = wet};
+    V2 p = brook_across(q->c, s, x * brook_half(q->c, s)); Boulder b = {.at = v3(p.c[0], p.c[1], z), .wet = wet};
     b.half.c[0] = r * draw(q, 0.85, 1.25);
     b.half.c[1] = r * draw(q, 0.75, 1.1);
     b.half.c[2] = mostf(r * draw(q, 0.55, 0.9), tall);
@@ -25,9 +25,9 @@ static void lay(Laying *q, float s, float x, float z, float r, float tall, float
 }
 /// The stones of one stream. `much`: 1 is a usual lot.
 void spill_stones(Mem *m, const Course *c, const Ground *g, float much, uint32_t seed, Boulders *out) {
-    Laying q = {.m = m, .c = c, .d = rolls_new(seed, 0x5707), .out = out, .was = out->n}; float w = c->width, long_ = course_long(c), s;
+    Laying q = {.m = m, .c = c, .d = rolls_new(seed, 0x5707), .out = out, .was = out->n}; float w = c->width, long_ = brook_long(c), s;
     for (size_t k = 0; k < c->leaps.n; k++) {
-        const Leap *l = &c->leaps.p[k]; float h = course_half(c, l->at), high = l->high, up = course_flat(c, l->at, k), down = course_flat(c, l->at + l->run, k + 1);
+        const Leap *l = &c->leaps.p[k]; float h = brook_half(c, l->at), high = l->high, up = brook_flat(c, l->at, k), down = brook_flat(c, l->at + l->run, k + 1);
         // Great ones on both sides, which the stream could not move: it goes between them.
         for (int j = 0; j < 2; j++) for (int i = 0; i < 3; i++) {
             float side = j ? 1.f : -1.f, r = withinf(0.42f * high, 0.11f * w, 0.30f * w) * drawn(&q, 0.75f, 1.3f) * withinf(much, 0.4f, 1.4f);
@@ -60,7 +60,7 @@ void spill_stones(Mem *m, const Course *c, const Ground *g, float much, uint32_t
         if (NEXT(q.d) < 0.24) x = FROM(q.d, -0.6, 0.6);
         else { x = FROM(q.d, 0.70, 1.22); x *= NEXT(q.d) < 0.5 ? -1. : 1.; }
         r = w * (0.022f + 0.085f * raisedf((float)NEXT(q.d), 3));
-        level = course_flat(c, s, course_after(c, s));
+        level = brook_flat(c, s, brook_after(c, s));
         at = level - r * draw(&q, -0.15, 0.55);
         lay(&q, s, (float)x, at, r, 0.f, level + 0.05f + r * 0.25f);
     }
@@ -68,9 +68,9 @@ void spill_stones(Mem *m, const Course *c, const Ground *g, float much, uint32_t
     for (s = 0.f; s < long_ && out->n - q.was < STONES;) {
         s += 0.11f / mostf(much, 0.05f) * mostf(long_ / 160.f, 1.f);
         float side = NEXT(q.d) < 0.5 ? -1.f : 1.f, bank = noise2(s / (w * 1.1f), side * 3.1f, 0.4f, seed ^ 77), luck = (float)NEXT(q.d), off = draw(&q, -0.10, 0.24) * (1.f + mostf(bank, 0.f)), r = 0.025f + 0.11f * raisedf((float)NEXT(q.d), 4);
-        V2 p = course_across(c, s, side * (course_half(c, s) + off * w)); float yaw = draw(&q, 0., TAU64), flat = draw(&q, 0.45, 0.8), wide_ = draw(&q, 0.7, 1.); uint8_t kind = (uint8_t)(6 + rolls_below(&q.d, 4));
+        V2 p = brook_across(c, s, side * (brook_half(c, s) + off * w)); float yaw = draw(&q, 0., TAU64), flat = draw(&q, 0.45, 0.8), wide_ = draw(&q, 0.7, 1.); uint8_t kind = (uint8_t)(6 + rolls_below(&q.d, 4));
         if (luck > 0.42f + 0.75f * bank) continue;
-        PUSH(m, *out, (Boulder){v3(p.c[0], p.c[1], ground_at(g, (double)p.c[0], (double)p.c[1]) + r * 0.22f), v3(r, r * wide_, r * flat), yaw, course_flat(c, s, course_after(c, s)) + 0.10f, kind});
+        PUSH(m, *out, (Boulder){v3(p.c[0], p.c[1], ground_at(g, (double)p.c[0], (double)p.c[1]) + r * 0.22f), v3(r, r * wide_, r * flat), yaw, brook_flat(c, s, brook_after(c, s)) + 0.10f, kind});
     }
 }
 
@@ -155,16 +155,16 @@ typedef struct { const Ground *g; Boulders near; } Under;
 static float under(const Under *q, float x, float y) { float o = ground_at(q->g, (double)x, (double)y), z; for (size_t i = 0; i < q->near.n; i++) if (top_of(&q->near.p[i], uv2(x, y), &z)) o = mostf(o, z); return o; }
 /// One leap from side to side: its threads, each where it leaves the lip and where it lands along the stream, and whether water goes there at all.
 Spill spill_of(Mem *m, const Course *c, const Ground *g, size_t k, Floats xs, Floats after, uint32_t seed) {
-    const Leap *l = &AT(c->leaps, k); float w = c->width, high = l->high; V2 way = course_way(c, l->at + l->run), mid = course_place(c, l->at); Under u = {.g = g}; Flecks path = {0}; Floats run = {0};
+    const Leap *l = &AT(c->leaps, k); float w = c->width, high = l->high; V2 way = brook_way(c, l->at + l->run), mid = brook_place(c, l->at); Under u = {.g = g}; Flecks path = {0}; Floats run = {0};
     Spill o = {.n = xs.n, .seed = seed ^ ((uint32_t)k * 101), .way = way, .high = high};
     for (size_t i = 0; i < g->stones.n; i++) { const Boulder *s = &g->stones.p[i]; if (s->kind < 6 && hypotf(s->at.c[0] - mid.c[0], s->at.c[1] - mid.c[1]) < w * 2.2f + high * 2.f) PUSH(m, u.near, *s); }
     for (size_t j = 0; j < xs.n; j++) {
         // Where the lip is on its side of the stream: no lip is a straight line across.
         float x = xs.p[j], reach = c->ragged * 1.7f + 0.01f, s0 = l->at + reach;
-#define ACROSS(s) course_across(c, s, x * course_half(c, s) * COURSE_OVER)
-        for (int i = 0; i <= 40; i++) { float s = l->at - reach + 2.f * reach * (float)i / 40.f; if (s + course_shift(c, ACROSS(s)) >= l->at) { s0 = s; break; } }
+#define ACROSS(s) brook_across(c, s, x * brook_half(c, s) * COURSE_OVER)
+        for (int i = 0; i <= 40; i++) { float s = l->at - reach + 2.f * reach * (float)i / 40.f; if (s + brook_shift(c, ACROSS(s)) >= l->at) { s0 = s; break; } }
         s0 = mostf(s0, AT(after, j) + 0.02f * w);
-        float z0 = course_flat(c, s0, k); V2 q0 = ACROSS(s0);
+        float z0 = brook_flat(c, s0, k); V2 q0 = ACROSS(s0);
 #undef ACROSS
 #define N(a, b) noise2(a, b, 0.3f, o.seed)
         bool blocked = under(&u, q0.c[0], q0.c[1]) > z0 - 0.01f * w || fabsf(x) * COURSE_OVER > 1.02f + 0.10f * N(s0 * 0.7f, 3.3f);
@@ -174,7 +174,7 @@ Spill spill_of(Mem *m, const Course *c, const Ground *g, size_t k, Floats xs, Fl
         path.n = run.n = 0;
         PUSH(m, path, (Fleck){p, t, 0.f});
         for (int i = 0; i < 600; i++) {
-            if (p.c[2] <= course_flat(c, s0 + gone, k + 1) + 1e-3f) break;
+            if (p.c[2] <= brook_flat(c, s0 + gone, k + 1) + 1e-3f) break;
             float dt = ds / mostf(sqrtf(dot(v, v)), 0.5f), hard = 0.f;
             t += dt;
             v.c[2] -= 9.81f * dt;
@@ -195,7 +195,7 @@ Spill spill_of(Mem *m, const Course *c, const Ground *g, size_t k, Floats xs, Fl
             p = q;
             PUSH(m, path, (Fleck){p, t, hard});
         }
-        LAST(path).p.c[2] = course_flat(c, s0 + gone, k + 1);
+        LAST(path).p.c[2] = brook_flat(c, s0 + gone, k + 1);
         // At places as far from each other down it.
         PUSH(m, run, 0.f);
         for (size_t i = 0; i + 1 < path.n; i++) { V3 e = add(path.p[i + 1].p, mul(path.p[i].p, -1.f)); float r = run.p[i] + sqrtf(dot(e, e)); PUSH(m, run, r); }
@@ -261,10 +261,10 @@ void spill_white(const Spill *s, Sheet *to, float wide_, float less) {
                 float thick = 0.62f + 0.48f * N(m * 0.8f, d.t * 0.5f, k + 21) + 0.22f * N(m * 2.6f, d.t * 0.9f, k + 25), there = thick * (0.04f + 0.96f * grid_smoothstep(0.02f, 0.42f, u)) + 0.35f * leastf(d.hard / 5.f, 1.f) + 0.18f * u - 0.10f * (float)k;
                 float edge = 1.f - grid_smoothstep(0.90f, 1.f, fabsf(x) + 0.05f * N(d.t * 4.f, signumf(x), 31));
                 there = withinf(there * edge * grid_smoothstep(0.15f, 0.85f, wet), 0.f, 1.f) * mostf(1.f - past * past * 1.05f, 0.f);
-                sheet_put(to, p, uv2(m * 1.2f + (float)k * 1.37f, d.t * 2.6f + past * 0.7f + (float)k * 2.9f), there, 0.5f + 0.5f * u);
+                pane_put(to, p, uv2(m * 1.2f + (float)k * 1.37f, d.t * 2.6f + past * 0.7f + (float)k * 2.9f), there, 0.5f + 0.5f * u);
             }
         }
-        sheet_rows(to, first, rows + more, across);
+        pane_rows(to, first, rows + more, across);
     }
 #undef N
 }

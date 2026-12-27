@@ -11,11 +11,11 @@ static Cut cut_of(const RRoomPiece *p) {
     return CUT(0.0012, 0., 0., 0, 0.);
 }
 static const struct { const char *what; void (*put)(Shop *s, const RRoomPiece *p); } PIECES[] = {
-    {"seat", seat_seat}, {"table", table_table}, {"desk", table_table}, {"shelf", store_store}, {"cupboard", store_store}, {"bed", soft_bed}, {"rug", soft_rug}, {"lamp", light_lamp}, {"things", small_things},
-    {"wall", shell_wall}, {"floor", shell_floor}, {"ceiling", shell_ceiling}, {"door", shell_door}, {"window", shell_window}, {"corner", shell_corner}};
+    {"seat", seat_seat}, {"table", desk_table}, {"desk", desk_table}, {"shelf", store_store}, {"cupboard", store_store}, {"bed", soft_bed}, {"rug", soft_rug}, {"lamp", lit_lamp}, {"things", trinket_things},
+    {"wall", bare_wall}, {"floor", bare_floor}, {"ceiling", bare_ceiling}, {"door", bare_door}, {"window", bare_window}, {"corner", bare_corner}};
 static Shop built(Mem *m, const RRoomPiece *p, RShopOnly only, uint8_t level, bool lit) {
     double large = most(most(most(0., p->size.c[0]), p->size.c[1]), p->size.c[2]); size_t i = 0;
-    Shop s = shop_new(m, p->seed, (uint8_t)lower_n((size_t)p->detail + level, 4), only, p->open, large * 8e-6);
+    Shop s = bench_new(m, p->seed, (uint8_t)lower_n((size_t)p->detail + level, 4), only, p->open, large * 8e-6);
     s.cut = cut_of(p);
     s.lit = lit;
     while (i < COUNT(PIECES) && !IS(p->what, PIECES[i].what)) i++;
@@ -26,7 +26,7 @@ static Shop built(Mem *m, const RRoomPiece *p, RShopOnly only, uint8_t level, bo
 static RoomParts parts_of(Mem *m, const Shop *s) {
     RoomParts o = {0};
     for (size_t i = 0; i < SHOP_MOST; i++) {
-        if (!shop_has(s, i)) continue;
+        if (!bench_has(s, i)) continue;
         RoomPart a = {.part = (uint8_t)i, .mat = s->groups.p[i].mat, .mover = s->groups.p[i].mover}; const Skin *k = &s->w.parts[i];
         for (int c = 0; c < 3; c++) { a.lo.c[c] = 1.7976931348623157e308; a.hi.c[c] = -1.7976931348623157e308; }
         for (size_t j = 0; j < k->p.n; j++) for (int c = 0; c < 3; c++) { a.lo.c[c] = least(a.lo.c[c], (double)k->p.p[j].c[c]); a.hi.c[c] = most(a.hi.c[c], (double)k->p.p[j].c[c]); }
@@ -67,19 +67,19 @@ static Why whole_(Mem *m, const void *of, uint8_t level, const WorldNeeds *needs
     const RRoomPiece *p = of;
     (void)needs;
     Shop s = built(m, p, p->only, level, false);
-    for (size_t i = 0; i < SHOP_MOST; i++) { Mesh one = shop_has(&s, i) ? mason_lent(&s.w, i) : nothing(m); PUSH(m, *out, one); }
+    for (size_t i = 0; i < SHOP_MOST; i++) { Mesh one = bench_has(&s, i) ? mason_lent(&s.w, i) : nothing(m); PUSH(m, *out, one); }
     return NULL;
 }
 Why room_grow(Mem *m, const RGrown *g, const WorldNeeds *needs, Mesh *out) {
-    if (g->what.is != GROWN_KIND_ROOM) return world_grow(m, g, needs, out);
+    if (g->what.is != GROWN_KIND_ROOM) return wild_grow(m, g, needs, out);
     const RRoomPiece *p = g->what.room; Why why = odd(p);
     if (why) return why;
     if (g->part >= SHOP_MOST) { *out = nothing(m); return NULL; }
     if (!needs->kept) {
         Shop s = built(m, p, p->only, g->level, false);
-        *out = shop_has(&s, g->part) ? mason_lent(&s.w, g->part) : nothing(m);
+        *out = bench_has(&s, g->part) ? mason_lent(&s.w, g->part) : nothing(m);
         return NULL;
     }
-    Text said = recipe_debug(m, recipe_way_RRoomPiece(), p); const char *name = world_why(m, "%d %.*s", g->level, WHY_TEXT(said));
+    Text said = recipe_debug(m, recipe_way_RRoomPiece(), p); const char *name = wild_why(m, "%d %.*s", g->level, WHY_TEXT(said));
     return last_part(m, needs, (Text){name, strlen(name)}, g->part, g->level, whole_, p, out);
 }

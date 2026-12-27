@@ -279,7 +279,7 @@ static Why seated(Mem *m, Seat *g, const RCastle *c, double out[3]) {
     if (z < g->high * 0.4) {
         size_t n = 0;
         for (size_t i = 0; i < g->cells.n; i++) n += g->cells.p[i].high >= g->high * 0.5;
-        return world_why(m, "world.castle(on=): the rock is %.0f metres across half way up it, and a castle %.0f wide needs %.0f: a smaller height= or width=, or a broader rock: \"mount\", \"butte\", \"plateau\", \"pillar\"", 2. * sqrt((double)n * g->cell / PI64), w, sqrt(w * deep_of(c, w) * 0.30 * 4. / PI64));
+        return wild_why(m, "world.castle(on=): the rock is %.0f metres across half way up it, and a castle %.0f wide needs %.0f: a smaller height= or width=, or a broader rock: \"mount\", \"butte\", \"plateau\", \"pillar\"", 2. * sqrt((double)n * g->cell / PI64), w, sqrt(w * deep_of(c, w) * 0.30 * 4. / PI64));
     }
     double sum[2] = {-0., -0.}; size_t n = 0;
     for (size_t i = 0; i < g->cells.n; i++) if (g->cells.p[i].high >= z) { n++; for (int k = 0; k < 2; k++) sum[k] += g->cells.p[i].at.c[k]; }
@@ -413,6 +413,6 @@ static Why whole_castle(Mem *m, const void *of, uint8_t level, const WorldNeeds 
 /// A piece of it, each fewer sided the farther off.
 Why castle_mesh(Mem *m, const RCastle *c, uint8_t part, uint8_t level, const WorldNeeds *needs, Mesh *out) {
     Text said = needs->kept ? recipe_debug(m, recipe_way_RCastle(), c) : (Text){0};
-    if (said.n) { const char *name = world_why(m, "%d %.*s", level, WHY_TEXT(said)); said = (Text){name, strlen(name)}; }
+    if (said.n) { const char *name = wild_why(m, "%d %.*s", level, WHY_TEXT(said)); said = (Text){name, strlen(name)}; }
     return last_part(m, needs, said, part, level, whole_castle, c, out);
 }

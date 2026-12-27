@@ -40,19 +40,19 @@ typedef struct {
 
 // ---- course.c
 #define COURSE_OVER 1.16f                   // how far past its shore its top goes, times how wide it is
-float course_long(const Course *c);
-V2 course_place(const Course *c, float s);
-V2 course_way(const Course *c, float s);                         // the way it goes there, a metre of it
-float course_half(const Course *c, float s);
-float course_high(const Course *c, float s);
-float course_shift(const Course *c, V2 p);                       // how much farther down than it is a place counts, so that no lip is straight
-V2 course_across(const Course *c, float s, float x);             // the place `x` metres to the left of it, `s` metres down
-size_t course_after(const Course *c, float s);                   // how many leaps are behind a place
-float course_flat(const Course *c, float s, size_t k);           // how high its water is after `k` leaps, as if that stretch went on for ever
+float brook_long(const Course *c);
+V2 brook_place(const Course *c, float s);
+V2 brook_way(const Course *c, float s);                         // the way it goes there, a metre of it
+float brook_half(const Course *c, float s);
+float brook_high(const Course *c, float s);
+float brook_shift(const Course *c, V2 p);                       // how much farther down than it is a place counts, so that no lip is straight
+V2 brook_across(const Course *c, float s, float x);             // the place `x` metres to the left of it, `s` metres down
+size_t brook_after(const Course *c, float s);                   // how many leaps are behind a place
+float brook_flat(const Course *c, float s, size_t k);           // how high its water is after `k` leaps, as if that stretch went on for ever
 float still_out(const Still *w, float a);
-bool course_none(const RLandMarks *a);
-Why course_lay(Mem *m, Ground *g, const RLandMarks *all, uint32_t seed, unsigned threads);
-Floats course_off(Mem *m, Floats mark, size_t n, float step);    // how far each place of the map is from where a mark is, in metres
+bool brook_none(const RLandMarks *a);
+Why brook_lay(Mem *m, Ground *g, const RLandMarks *all, uint32_t seed, unsigned threads);
+Floats brook_off(Mem *m, Floats mark, size_t n, float step);    // how far each place of the map is from where a mark is, in metres
 
 // ---- land.c
 float ground_at(const Ground *g, double x, double y);            // how high it is at a place, x and y from its middle in metres
@@ -74,10 +74,10 @@ typedef struct {
     SmallFroms small;                       // from which point on it is how small a water: 0 a river, a half a brook, 1 a film over a step
     Tris tris;
 } Sheet;
-uint32_t sheet_put(Sheet *s, V3 p, V2 uv, float white, float fast);
+uint32_t pane_put(Sheet *s, V3 p, V2 uv, float white, float fast);
 /// Rows of as many points each, a row under the one before and its first point on the left, on the side it is seen from.
-void sheet_rows(Sheet *s, uint32_t first, size_t rows, size_t across);
-Why water_mesh(Mem *m, const RGrownWater *w, uint8_t part, uint8_t level, const WorldNeeds *needs, Mesh *out);
+void pane_rows(Sheet *s, uint32_t first, size_t rows, size_t across);
+Why waters_mesh(Mem *m, const RGrownWater *w, uint8_t part, uint8_t level, const WorldNeeds *needs, Mesh *out);
 Why falls_feet(Mem *m, const RWaterFalls *f, const WorldNeeds *needs, Splashes *out);      // places of spray: where, how wide (`high`), how much (`half`)
 
 // ---- spill.c
@@ -95,8 +95,8 @@ void spill_white(const Spill *s, Sheet *to, float wide_, float less);
 static inline float noise2(float x, float y, float z, uint32_t seed) { return noise_smooth(v3(x, y, z), seed, (Wrap){0}); }
 static inline float signumf(float x) { return x != x ? x : copysignf(1.f, x); }
 /// A number as `{}` prints it.
-const char *world_shown(Mem *m, double x);
-const char *world_shownf(Mem *m, float x);
+const char *wild_shown(Mem *m, double x);
+const char *wild_shownf(Mem *m, float x);
 // ---- terrain.c
 typedef struct { Text name; Bytes data; } LandFile;
 LIST(LandFile, LandFiles);

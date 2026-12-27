@@ -6,39 +6,39 @@
 #include <stdlib.h>
 #include "world/course.h"
 
-const char *world_shown(Mem *m, double x) {
+const char *wild_shown(Mem *m, double x) {
     char t[400];
     for (int p = 0; p < 330; p++) { snprintf(t, sizeof t, "%.*f", p, x); if (strtod(t, NULL) == x) break; }
-    return world_why(m, "%s", t);
+    return wild_why(m, "%s", t);
 }
-const char *world_shownf(Mem *m, float x) {
+const char *wild_shownf(Mem *m, float x) {
     char t[400];
     for (int p = 0; p < 60; p++) { snprintf(t, sizeof t, "%.*f", p, (double)x); if (strtof(t, NULL) == x) break; }
-    return world_why(m, "%s", t);
+    return wild_why(m, "%s", t);
 }
 
 typedef struct { size_t i; float t; } Spot;
 static Spot spot(const Course *c, float s) { float x = withinf(s / c->step, 0.f, (float)(c->p.n - 1)); size_t i = lower_n(place((double)x), c->p.n - 2); return (Spot){i, x - (float)i}; }
 static float between(Floats v, Spot q) { float a = AT(v, q.i), b = AT(v, q.i + 1); return a + (b - a) * q.t; }
-float course_long(const Course *c) { return c->step * (float)(c->p.n - 1); }
-V2 course_place(const Course *c, float s) { Spot q = spot(c, s); V2 a = AT(c->p, q.i), b = AT(c->p, q.i + 1); return uv2(a.c[0] + (b.c[0] - a.c[0]) * q.t, a.c[1] + (b.c[1] - a.c[1]) * q.t); }
-V2 course_way(const Course *c, float s) {
-    V2 a = course_place(c, s - c->step), b = course_place(c, s + c->step); float x = b.c[0] - a.c[0], y = b.c[1] - a.c[1], l = mostf(hypotf(x, y), 1e-6f);
+float brook_long(const Course *c) { return c->step * (float)(c->p.n - 1); }
+V2 brook_place(const Course *c, float s) { Spot q = spot(c, s); V2 a = AT(c->p, q.i), b = AT(c->p, q.i + 1); return uv2(a.c[0] + (b.c[0] - a.c[0]) * q.t, a.c[1] + (b.c[1] - a.c[1]) * q.t); }
+V2 brook_way(const Course *c, float s) {
+    V2 a = brook_place(c, s - c->step), b = brook_place(c, s + c->step); float x = b.c[0] - a.c[0], y = b.c[1] - a.c[1], l = mostf(hypotf(x, y), 1e-6f);
     return uv2(x / l, y / l);
 }
-float course_half(const Course *c, float s) { return between(c->half, spot(c, s)); }
-float course_high(const Course *c, float s) { return between(c->z, spot(c, s)); }
-float course_shift(const Course *c, V2 p) {
+float brook_half(const Course *c, float s) { return between(c->half, spot(c, s)); }
+float brook_high(const Course *c, float s) { return between(c->z, spot(c, s)); }
+float brook_shift(const Course *c, V2 p) {
     float r = c->ragged, x = p.c[0], y = p.c[1];
     if (r <= 0.f) return 0.f;
     float k = 1.f / (r * 1.6f);
     return r * (noise2(x * k, y * k, 0.4f, c->seed) + 0.5f * noise2(x * k * 2.7f, y * k * 2.7f, 0.9f, c->seed ^ 5));
 }
-V2 course_across(const Course *c, float s, float x) { V2 o = course_place(c, s), d = course_way(c, s); return uv2(o.c[0] - d.c[1] * x, o.c[1] + d.c[0] * x); }
-size_t course_after(const Course *c, float s) { size_t n = 0; for (size_t i = 0; i < c->leaps.n; i++) n += s > c->leaps.p[i].at + c->leaps.p[i].run * 0.5f; return n; }
-float course_flat(const Course *c, float s, size_t k) {
+V2 brook_across(const Course *c, float s, float x) { V2 o = brook_place(c, s), d = brook_way(c, s); return uv2(o.c[0] - d.c[1] * x, o.c[1] + d.c[0] * x); }
+size_t brook_after(const Course *c, float s) { size_t n = 0; for (size_t i = 0; i < c->leaps.n; i++) n += s > c->leaps.p[i].at + c->leaps.p[i].run * 0.5f; return n; }
+float brook_flat(const Course *c, float s, size_t k) {
     float sum = -0.f;
-    if (!c->leaps.n) return course_high(c, s);
+    if (!c->leaps.n) return brook_high(c, s);
     for (size_t i = 0; i < k; i++) sum += AT(c->leaps, i).high;
     return c->first - c->gentle * s - sum;
 }
@@ -193,11 +193,11 @@ static Falls_ stepped(Mem *m, Course *c, Floats z, RU32Opt falls, uint32_t seed)
 static size_t doubled(size_t x) { size_t o = 1; while (o < x) o *= 2; return o; }     // next_power_of_two
 static Why inside(Mem *m, float half, D2 p, const char *what) {
     if (fabs(p.c[0]) <= (double)half && fabs(p.c[1]) <= (double)half) return NULL;
-    return world_why(m, "%s at (%s, %s) is off the land, which goes %s metres each way from its middle", what, world_shown(m, p.c[0]), world_shown(m, p.c[1]), world_shownf(m, half));
+    return wild_why(m, "%s at (%s, %s) is off the land, which goes %s metres each way from its middle", what, wild_shown(m, p.c[0]), wild_shown(m, p.c[1]), wild_shownf(m, half));
 }
 static Why fits(Mem *m, const Ground *g, float half, double w, const char *what) {
     if ((float)w >= g->step * 2.5f) return NULL;
-    return world_why(m, "%s %s metres wide is too narrow for land with a height each %.2f metres: res=%zu or more, or a wider one", what, world_shown(m, w), (double)g->step, doubled(many_of(ceil(2.5 * 2. * (double)half / w)) + 1) + 1);
+    return wild_why(m, "%s %s metres wide is too narrow for land with a height each %.2f metres: res=%zu or more, or a wider one", what, wild_shown(m, w), (double)g->step, doubled(many_of(ceil(2.5 * 2. * (double)half / w)) + 1) + 1);
 }
 static bool one_wrong(Mem *m, const Ground *g, float half, D2s at, double width, const char *what, Why *why) {
     *why = NULL;
@@ -220,11 +220,11 @@ static Why own_way(Mem *m, const Ground *g, D2 from, float width, unsigned threa
         if (end) break;
     }
     for (size_t k = 0; k + 1 < out->n; k++) l += hypotf(out->p[k + 1].c[0] - out->p[k].c[0], out->p[k + 1].c[1] - out->p[k].c[1]);
-    if (l < width * 3.f) return world_why(m, "a stream that springs at (%s, %s) runs only %.0f metres to the edge of the land or a hollow: start it higher up, or say where it goes with [(x, y), (x, y), ..]", world_shown(m, from.c[0]), world_shown(m, from.c[1]), (double)l);
+    if (l < width * 3.f) return wild_why(m, "a stream that springs at (%s, %s) runs only %.0f metres to the edge of the land or a hollow: start it higher up, or say where it goes with [(x, y), (x, y), ..]", wild_shown(m, from.c[0]), wild_shown(m, from.c[1]), (double)l);
     return NULL;
 }
 
-bool course_none(const RLandMarks *a) { return !a->streams.n && !a->pools.n && !a->paths.n && !a->lake.is; }
+bool brook_none(const RLandMarks *a) { return !a->streams.n && !a->pools.n && !a->paths.n && !a->lake.is; }
 /// So near that a place `x`, `y` of the map lies in one of the pools.
 static bool in_still(Stills all, float x, float y) { for (size_t i = 0; i < all.n; i++) { float a = x - all.p[i].at.c[0], b = y - all.p[i].at.c[1]; if (hypotf(a, b) < still_out(&all.p[i], atan2f(b, a))) return true; } return false; }
 
@@ -277,11 +277,11 @@ static Why stream_lay(Mem *m, Ground *g, const RStream *w, uint32_t s, float hal
     for (size_t j = 0; j < beside.n; j++) {
         size_t i = beside.p[j].i; float at_ = beside.p[j].at, x = (float)(i % g->n) * g->step - half, y = (float)(i / g->n) * g->step - half, fx = x / width, fy = y / width;
         // Its shore is no line either.
-        float d = mostf(beside.p[j].d + width * 0.10f * noise2(fx * 1.9f, fy * 1.9f, 0.2f, s ^ 21) + width * 0.05f * noise2(fx * 5.3f, fy * 5.3f, 0.2f, s ^ 22), 0.f), e = course_half(&c, at_), on_ = at_ + course_shift(&c, uv2(x, y)), level = course_high(&c, on_), z = AT(g->h, i);
+        float d = mostf(beside.p[j].d + width * 0.10f * noise2(fx * 1.9f, fy * 1.9f, 0.2f, s ^ 21) + width * 0.05f * noise2(fx * 5.3f, fy * 5.3f, 0.2f, s ^ 22), 0.f), e = brook_half(&c, at_), on_ = at_ + brook_shift(&c, uv2(x, y)), level = brook_high(&c, on_), z = AT(g->h, i);
         float bed = level - depth * deep_at(&c, on_) * powf(mostf(1.f - squaref(d / e), 0.f), 0.7f) * (0.75f + 0.5f * fabsf(noise2(fx * 3.f, fy * 3.f, 0.6f, s ^ 23)));
         bool still = in_still(g->stills, x, y);
         // It lays gravel down on one side and cuts the other, by turns.
-        V2 o = course_place(&c, at_), v = course_way(&c, at_); float side = signumf(v.c[0] * (y - o.c[1]) - v.c[1] * (x - o.c[0])), bar = width * (0.05f + 1.5f * withinf(side * noise2(at_ / (width * 3.4f), 0.5f, 0.7f, s ^ 24) - 0.08f, 0.f, 0.62f)), splash = 0.f, *wet = &AT(g->wet, i);
+        V2 o = brook_place(&c, at_), v = brook_way(&c, at_); float side = signumf(v.c[0] * (y - o.c[1]) - v.c[1] * (x - o.c[0])), bar = width * (0.05f + 1.5f * withinf(side * noise2(at_ / (width * 3.4f), 0.5f, 0.7f, s ^ 24) - 0.08f, 0.f, 0.62f)), splash = 0.f, *wet = &AT(g->wet, i);
         if (d < e) z = still ? leastf(z, bed) : bed;
         else if (!still) {
             // A shelf of gravel that hardly rises out of the water, the bank a flood has cut behind it, and what it left of the ground.
@@ -293,7 +293,7 @@ static Why stream_lay(Mem *m, Ground *g, const RStream *w, uint32_t s, float hal
         for (size_t k = 0; k < feet.n; k++) { float f = feet.p[k].at, h = feet.p[k].high; splash = mostf(splash, mostf(h * 0.7f * (1.f - fabsf(at_ - f - 0.4f * h) / (h * 1.6f + 0.5f)), 0.f)); }
         *wet = mostf(mostf(*wet, 1.f - grid_smoothstep(e * 0.94f, e + width * 0.16f + 0.5f + splash, d)), 0.47f * (1.f - grid_smoothstep(e + bar * 0.9f, e + bar * 1.05f + width * 0.05f, d)));
     }
-    for (size_t k = 0; k < feet.n; k++) { float f = feet.p[k].at, h = feet.p[k].high; V2 q = course_place(&c, f + 0.2f * h); PUSH(m, g->feet, (Splash){v3(q.c[0], q.c[1], course_high(&c, f + 0.3f * h + 0.3f)), h, course_half(&c, f)}); }
+    for (size_t k = 0; k < feet.n; k++) { float f = feet.p[k].at, h = feet.p[k].high; V2 q = brook_place(&c, f + 0.2f * h); PUSH(m, g->feet, (Splash){v3(q.c[0], q.c[1], brook_high(&c, f + 0.3f * h + 0.3f)), h, brook_half(&c, f)}); }
     if (w->stones > 0.) spill_stones(m, &c, g, (float)w->stones, s ^ 31, &g->stones);
     PUSH(m, g->lines, c);
     return NULL;
@@ -306,13 +306,13 @@ static void path_lay(Mem *m, Ground *g, const RLandPath *w, uint32_t s, float ha
     beside = nearest(m, g, &c, width * 2.f);
     for (size_t j = 0; j < beside.n; j++) {
         size_t i = beside.p[j].i; float d = beside.p[j].d, dry = 1.f - AT(g->wet, i), x = (float)(i % g->n) * g->step - half, y = (float)(i / g->n) * g->step - half, e = d + width * 0.14f * noise2(x / width * 2.2f, y / width * 2.2f, 0.2f, s ^ 1), on = (1.f - grid_smoothstep(width * 0.45f, width * 1.6f, d)) * dry;
-        AT(g->h, i) += (course_high(&c, beside.p[j].at) - 0.03f * width - AT(g->h, i)) * on;
+        AT(g->h, i) += (brook_high(&c, beside.p[j].at) - 0.03f * width - AT(g->h, i)) * on;
         AT(g->way, i) = mostf(AT(g->way, i), (1.f - grid_smoothstep(width * 0.30f, width * 0.62f, e)) * dry);
     }
 }
 
 /// Lays all of it on the land. Says why not in words.
-Why course_lay(Mem *m, Ground *g, const RLandMarks *all, uint32_t seed, unsigned threads) {
+Why brook_lay(Mem *m, Ground *g, const RLandMarks *all, uint32_t seed, unsigned threads) {
     float half = g->step * (float)(g->n - 1) / 2.f; Why why;
     floats_to(m, &g->wet, g->h.n, 0.f);
     floats_to(m, &g->way, g->h.n, 0.f);
@@ -336,7 +336,7 @@ Why course_lay(Mem *m, Ground *g, const RLandMarks *all, uint32_t seed, unsigned
     return NULL;
 }
 
-Floats course_off(Mem *m, Floats mark, size_t n, float step) {
+Floats brook_off(Mem *m, Floats mark, size_t n, float step) {
     static const struct { int x, y; float l; } NEAR[4] = {{-1, 0, 1.f}, {0, -1, 1.f}, {-1, -1, 1.41421356237309504880f}, {1, -1, 1.41421356237309504880f}}; Floats d = {0};
     SIZED(m, d, mark.n);
     for (size_t i = 0; i < mark.n; i++) d.p[i] = mark.p[i] > 0.5f ? 0.f : 1e9f;

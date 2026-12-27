@@ -40,15 +40,15 @@ static inline D2s D2s_of(Mem *m, const D2 *p, size_t n) { D2s l = {0}; SIZED(m, 
 static inline D3s D3s_of(Mem *m, const D3 *p, size_t n) { D3s l = {0}; SIZED(m, l, n); copy(l.p, p, n * sizeof *p); return l; }
 static inline void floats_to(Mem *m, Floats *l, size_t n, float x) { while (l->n < n) PUSH(m, *l, x); l->n = n; }
 /// Written as printf does.
-Why world_why(Mem *m, const char *how, ...) __attribute__((format(printf, 2, 3)));
+Why wild_why(Mem *m, const char *how, ...) __attribute__((format(printf, 2, 3)));
 #define WHY_TEXT(t) (int)(t).n, (t).p         // for "%.*s"
 /// The last of a list that has one.
 #define LAST(list) AT(list, (list).n - 1)
 /// Smallest first, as `total_cmp` has them.
-void world_sorted(Reals l);
+void wild_sorted(Reals l);
 static inline bool before64(double a, double b) { int64_t x, y; memcpy(&x, &a, 8); memcpy(&y, &b, 8); x ^= (int64_t)((uint64_t)(x >> 63) >> 1); y ^= (int64_t)((uint64_t)(y >> 63) >> 1); return x < y; }
-D2s world_dedup(D2s l, double near);                             // neighbours nearer than that, either way, made one
-D2s world_split(Mem *m, D2s runs, double a, double b, double least_);    // what a gap from a to b leaves of them, longer than `least_`
+D2s wild_dedup(D2s l, double near);                             // neighbours nearer than that, either way, made one
+D2s wild_split(Mem *m, D2s runs, double a, double b, double least_);    // what a gap from a to b leaves of them, longer than `least_`
 
 typedef struct { D3 (*f)(const void *of, D3 p); const void *of; } Map;
 #define FLAT_ ((Map){0})

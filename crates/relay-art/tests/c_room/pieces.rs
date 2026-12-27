@@ -22,13 +22,13 @@ extern "C" {
     fn room_split(m: *mut Mem, p: *const c_void, out: *mut Whole) -> Why;
     fn room_mats(m: *mut Mem, p: *const c_void, out: *mut Many<Part>) -> Why;
     fn soft_covers(m: *mut Mem, p: *const c_void, out: *mut c_void) -> bool;
-    fn world_keep(k: *mut c_void);
-    fn world_forget(k: *mut c_void);
+    fn wild_keep(k: *mut c_void);
+    fn wild_forget(k: *mut c_void);
 }
 fn text(t: Text) -> String { if t.n == 0 { String::new() } else { unsafe { String::from_utf8_lossy(std::slice::from_raw_parts(t.p.cast(), t.n)).into() } } }
 struct Kept(Vec<u128>);
-impl Kept { fn new() -> Kept { let mut k = Kept(vec![0; 512]); unsafe { world_keep(k.0.as_mut_ptr().cast()) } k } fn p(&mut self) -> *mut c_void { self.0.as_mut_ptr().cast() } }
-impl Drop for Kept { fn drop(&mut self) { unsafe { world_forget(self.p()) } } }
+impl Kept { fn new() -> Kept { let mut k = Kept(vec![0; 512]); unsafe { wild_keep(k.0.as_mut_ptr().cast()) } k } fn p(&mut self) -> *mut c_void { self.0.as_mut_ptr().cast() } }
+impl Drop for Kept { fn drop(&mut self) { unsafe { wild_forget(self.p()) } } }
 
 pub fn piece(p: &Piece, level: u8) -> Result<usize, String> {
     let said = format!("{p:?}");

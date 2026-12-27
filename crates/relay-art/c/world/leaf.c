@@ -17,7 +17,7 @@ static Spot put(const Lies *q, double t, double x, double z) {
     return (Spot){i, uv2((float)within(t, 0., 1.), (float)within(0.5 + x, 0., 1.))};
 }
 /// One number for the whole leaf: wind moves it by that, and a leaf of two numbers comes apart along its veins.
-static void tri(const Lies *q, Spot a, Spot b, Spot c) { tree_tri(q->m, q->l, (uint32_t[]){a.id, b.id, c.id}, (V2[]){a.uv, b.uv, c.uv}, q->on->own); }
+static void tri(const Lies *q, Spot a, Spot b, Spot c) { grove_tri(q->m, q->l, (uint32_t[]){a.id, b.id, c.id}, (V2[]){a.uv, b.uv, c.uv}, q->on->own); }
 
 /// Half its outline from its stalk to its tip: how far along, how far out.
 const D2 foliage_heart[7] = {{{0., 0.05}}, {{0.05, 0.34}}, {{0.20, 0.50}}, {{0.42, 0.47}}, {{0.66, 0.29}}, {{0.86, 0.11}}, {{1., 0.}}};
@@ -77,7 +77,7 @@ void foliage_pinna(Mem *m, Leaves *l, const Laid *on, D2 size, size_t n, double 
             const double E[5][3] = {{0.26, -0.46, 0.05}, {0.70, -0.40, 0.05}, {1., 0.12, -0.10 - 0.18 * k}, {0.74, 0.42, 0.03}, {0.28, 0.52, 0.03}}; static const float V[5] = {0.10f, 0.08f, 0.5f, 0.92f, 0.90f};
             for (int j = 0; j < 5; j++) row[j] = pinna_put(&q, t, dadd(dadd(dmul(go, w * E[j][0]), dmul(on->dir, pitch * E[j][1])), dmul(on->up, w * E[j][2])), uv2((float)E[j][0], V[j]), ((double)V[j] - 0.5) * 0.9);
             row[5] = next;
-            for (int j = 0; j < 5; j++) { Spot x = row[two ? j + 1 : j], y = row[two ? j : j + 1]; tree_tri(m, l, (uint32_t[]){c.id, x.id, y.id}, (V2[]){c.uv, x.uv, y.uv}, on->own); }
+            for (int j = 0; j < 5; j++) { Spot x = row[two ? j + 1 : j], y = row[two ? j : j + 1]; grove_tri(m, l, (uint32_t[]){c.id, x.id, y.id}, (V2[]){c.uv, x.uv, y.uv}, on->own); }
             next = c;
         }
     }

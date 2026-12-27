@@ -52,80 +52,80 @@ typedef struct { double (*f)(const void *of, double t); const void *of; } Curve;
 typedef struct { double (*f)(const void *of, double x, double z); const void *of; } Field;
 typedef struct { double (*f)(const void *of, D2 p); const void *of; } Height;
 
-Shop shop_new(Mem *m, uint64_t seed, uint8_t level, RShopOnly only, double open, double apart);
-#define ON(s, x) for (struct { Xf was; bool in; } on_ = {shop_on(s, x), true}; on_.in; (s)->xf = on_.was, on_.in = false)
-Xf shop_on(Shop *s, Xf x);
-#define MOVES(s, mover) for (struct { int was; bool in; } mv_ = {shop_moves(s, mover), true}; mv_.in; (s)->now = mv_.was, mv_.in = false)
-int shop_moves(Shop *s, ShopMover m);
-Text shop_say(Mem *m, const char *how, ...) __attribute__((format(printf, 2, 3)));
+Shop bench_new(Mem *m, uint64_t seed, uint8_t level, RShopOnly only, double open, double apart);
+#define ON(s, x) for (struct { Xf was; bool in; } on_ = {bench_on(s, x), true}; on_.in; (s)->xf = on_.was, on_.in = false)
+Xf bench_on(Shop *s, Xf x);
+#define MOVES(s, mover) for (struct { int was; bool in; } mv_ = {bench_moves(s, mover), true}; mv_.in; (s)->now = mv_.was, mv_.in = false)
+int bench_moves(Shop *s, ShopMover m);
+Text bench_say(Mem *m, const char *how, ...) __attribute__((format(printf, 2, 3)));
 /// The word at `i` of what it is told, or that one.
-Text shop_with(RTexts with, size_t i, const char *usual);
+Text bench_with(RTexts with, size_t i, const char *usual);
 static inline size_t shop_seg(const Shop *s, size_t n) { return upper_n(n >> s->w.level, n >= 16 ? 6 : 3); }     // fewer steps of something round from afar
-Xf shop_about(D3 at, D3 axis, double degrees);
+Xf bench_about(D3 at, D3 axis, double degrees);
 /// Outlines, counter-clockwise about the origin: with round corners, round, and with its corners cut off, as machines are made.
-D2s shop_rr(Mem *m, double w, double d, double r, size_t seg);
-D2s shop_disc(Mem *m, double r, size_t seg);
-D2s shop_cut8(Mem *m, double w, double d, double c);
+D2s bench_rr(Mem *m, double w, double d, double r, size_t seg);
+D2s bench_disc(Mem *m, double r, size_t seg);
+D2s bench_cut8(Mem *m, double w, double d, double c);
 
 /// The skin of a stuff while something is laid on it: `sheet_at` puts a place where it stands.
 typedef struct { Skin *k; size_t part, from; Xf x; } Sheet;
-Sheet sheet_new(Shop *s, const char *mat);
+Sheet cloths_new(Shop *s, const char *mat);
 static inline V3 sheet_at(const Sheet *h, D3 p) {
     const double (*m)[4] = h->x.m; V3 o;
     for (int k = 0; k < 3; k++) o.c[k] = (float)(m[k][0] * p.c[0] + m[k][1] * p.c[1] + m[k][2] * p.c[2] + m[k][3]);
     return o;
 }
-void sheet_end(Shop *s, const Sheet *h, bool turn);                            // `turn`: turned right side out, if it is not
+void cloths_end(Shop *s, const Sheet *h, bool turn);                            // `turn`: turned right side out, if it is not
 
 /// How a cushion is stuffed: how round its edges are, how far its top and its sides stand out in their middle, how far it has been sat in, how deep
 /// the folds are that run from its corners and seams, the buttons that pull it in (where on its top, from its middle) and how deep, and the stuff
 /// of the cord along its seams.
 typedef struct { double r, crown, bulge, sag, folds; D2s tufts; double deep; const char *pipe; } Pad;
 
-void shop_board(Shop *s, const char *mat, D3 lo, D3 hi);
-void shop_block(Shop *s, const char *mat, D3 lo, D3 hi, Cut c);
-void shop_boards(Shop *s, const char *mat, D3 lo, D3 hi, size_t across, size_t n, double gap, double off);      // side by side along `across`
-void shop_plate(Shop *s, const char *mat, D2s o, double z0, double z1, double r, double under);                  // rims rounded by `r` above and `under` below
-void shop_soft_box(Shop *s, const char *mat, D3 lo, D3 hi, double corner, double r);
-void shop_front(Shop *s, const char *mat, D2 lo, D2 hi, double y, double t, double corner, double r);            // it stands, its front at `y`
-void shop_framed(Shop *s, const char *mat, D2 lo, D2 hi, double y, double t, double w);
-void shop_turned(Shop *s, const char *mat, D2s prof, size_t seg);
-void shop_bar(Shop *s, const char *mat, D3s pts, double r, size_t seg);
-void shop_taper(Shop *s, const char *mat, D3s pts, Curve r, size_t seg);
-void shop_hoop(Shop *s, const char *mat, D3s pts, double r, size_t seg);
-void shop_limb(Shop *s, const char *mat, D3s pts, D2s size, double round, D3 up);
-void shop_shell(Shop *s, const char *mat, D3Rows lines);
-D3 shop_go(const void *xf, D3 p);                                                   // where a place comes to
-void shop_shines(Shop *s, D3 p, double watts, bool flame);
-void shop_tube_of(Shop *s, const char *mat, D3Rows lines);
-void shop_ring_of(Shop *s, const char *mat, double r0, double r1, double z0, double z1);
-void shop_holed(Shop *s, const char *mat, D2s outer, D2Rows holes, double z0, double z1);
-void shop_basin(Shop *s, const char *mat, double w, double d, double z0, double z1, double t, double deep, double r);
-void shop_chain(Shop *s, const char *mat, D3 a, D3 b, double r, double long_);
+void bench_board(Shop *s, const char *mat, D3 lo, D3 hi);
+void bench_block(Shop *s, const char *mat, D3 lo, D3 hi, Cut c);
+void bench_boards(Shop *s, const char *mat, D3 lo, D3 hi, size_t across, size_t n, double gap, double off);      // side by side along `across`
+void bench_plate(Shop *s, const char *mat, D2s o, double z0, double z1, double r, double under);                  // rims rounded by `r` above and `under` below
+void bench_soft_box(Shop *s, const char *mat, D3 lo, D3 hi, double corner, double r);
+void bench_front(Shop *s, const char *mat, D2 lo, D2 hi, double y, double t, double corner, double r);            // it stands, its front at `y`
+void bench_framed(Shop *s, const char *mat, D2 lo, D2 hi, double y, double t, double w);
+void bench_turned(Shop *s, const char *mat, D2s prof, size_t seg);
+void bench_bar(Shop *s, const char *mat, D3s pts, double r, size_t seg);
+void bench_taper(Shop *s, const char *mat, D3s pts, Curve r, size_t seg);
+void bench_hoop(Shop *s, const char *mat, D3s pts, double r, size_t seg);
+void bench_limb(Shop *s, const char *mat, D3s pts, D2s size, double round, D3 up);
+void bench_shell(Shop *s, const char *mat, D3Rows lines);
+D3 bench_go(const void *xf, D3 p);                                                   // where a place comes to
+void bench_shines(Shop *s, D3 p, double watts, bool flame);
+void bench_tube_of(Shop *s, const char *mat, D3Rows lines);
+void bench_ring_of(Shop *s, const char *mat, double r0, double r1, double z0, double z1);
+void bench_holed(Shop *s, const char *mat, D2s outer, D2Rows holes, double z0, double z1);
+void bench_basin(Shop *s, const char *mat, double w, double d, double z0, double z1, double t, double deep, double r);
+void bench_chain(Shop *s, const char *mat, D3 a, D3 b, double r, double long_);
 // ---- soft things and small ones: stuffed.c
-void shop_cloth_of(Shop *s, const char *mat, D2s pts, Tris faces, size_t rim, double t, Height wave);
-void shop_stud(Shop *s, const char *mat, D3 p, D3 way, double r, double high);
-void shop_studs(Shop *s, const char *mat, D3s line, double every, D3 way, double r);
-void shop_pad(Shop *s, const char *mat, D3 lo, D3 hi, Pad o);
-void shop_pillow(Shop *s, const char *mat, double a, double b, double t);
-void shop_books(Shop *s, double x0, double x1, double y, double z, double most_, double deep, double full);
-void shop_book(Shop *s, double t, double d, double h);
+void bench_cloth_of(Shop *s, const char *mat, D2s pts, Tris faces, size_t rim, double t, Height wave);
+void bench_stud(Shop *s, const char *mat, D3 p, D3 way, double r, double high);
+void bench_studs(Shop *s, const char *mat, D3s line, double every, D3 way, double r);
+void bench_pad(Shop *s, const char *mat, D3 lo, D3 hi, Pad o);
+void bench_pillow(Shop *s, const char *mat, double a, double b, double t);
+void bench_books(Shop *s, double x0, double x1, double y, double z, double most_, double deep, double full);
+void bench_book(Shop *s, double t, double d, double h);
 // ---- sheets and mouldings: flat.c
 /// Plaster over x and z (left, right, bottom, top): as flat as `y` says at each place, and gone where `on` (it may be none) is under 0, with an
 /// edge `t` thick.
-void shop_sheet(Shop *s, const char *mat, Rect r, double step, double t, Field y, Field on);
-void shop_sheet_of(Shop *s, const char *mat, D3Rows lines);                    // through lines, seen from where the second is over the first and they run right
-void shop_cut_front(Shop *s, const char *mat, D2 lo, D2 hi, double y, double t, double c, double r);
-void shop_mould(Shop *s, const char *mat, double x0, double x1, double z, D2s prof);        // along x at a wall: (out, up) from its foot
-void shop_sheet_flat(Shop *s, const char *mat, double w, double d, double step, Field z);  // a floor that is not quite even
-void shop_sheet_under(Shop *s, const char *mat, double w, double d, double step, Field z, double t, Field on);
-void shop_tube_flat(Shop *s, const char *mat, D2s o, D2s i, double z0, double z1);          // between two outlines of as many points
-double flat_none(const void *of, double x, double z);                          // 0
-#define EVEN ((Field){flat_none, NULL})
-D2s flat_once(D2s o);                                                         // no point twice over
-void flat_back(Shop *s, Rects of, double t);                                   // the side of a wall nobody lives on
+void bench_sheet(Shop *s, const char *mat, Rect r, double step, double t, Field y, Field on);
+void bench_sheet_of(Shop *s, const char *mat, D3Rows lines);                    // through lines, seen from where the second is over the first and they run right
+void bench_cut_front(Shop *s, const char *mat, D2 lo, D2 hi, double y, double t, double c, double r);
+void bench_mould(Shop *s, const char *mat, double x0, double x1, double z, D2s prof);        // along x at a wall: (out, up) from its foot
+void bench_sheet_flat(Shop *s, const char *mat, double w, double d, double step, Field z);  // a floor that is not quite even
+void bench_sheet_under(Shop *s, const char *mat, double w, double d, double step, Field z, double t, Field on);
+void bench_tube_flat(Shop *s, const char *mat, D2s o, D2s i, double z0, double z1);          // between two outlines of as many points
+double lay_none(const void *of, double x, double z);                          // 0
+#define EVEN ((Field){lay_none, NULL})
+D2s lay_once(D2s o);                                                         // no point twice over
+void lay_back(Shop *s, Rects of, double t);                                   // the side of a wall nobody lives on
 // ---- what of it there is
-bool shop_has(const Shop *s, size_t part);                                     // whether it is there and wanted
+bool bench_has(const Shop *s, size_t part);                                     // whether it is there and wanted
 typedef struct { bool is; Rect it; } MaybeRect;
 static inline void reversed_D2s(D2s l) { for (size_t i = 0; i < l.n / 2; i++) { D2 a = l.p[i]; l.p[i] = l.p[l.n - 1 - i]; l.p[l.n - 1 - i] = a; } }
 #define SHELL_THICK 0.24                                                       // of a wall

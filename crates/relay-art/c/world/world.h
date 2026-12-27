@@ -16,8 +16,8 @@ typedef struct {
     struct { Mem mem; Text name; void *land; uint64_t when; int held; bool open; } had[2];
     struct { Mem mem; Text name; void *parts; uint64_t when; int held; bool open, making; } built[6];
 } WorldKept;
-void world_keep(WorldKept *k);
-void world_forget(WorldKept *k);
+void wild_keep(WorldKept *k);
+void wild_forget(WorldKept *k);
 
 /// What it needs of those above it.
 typedef struct {
@@ -29,4 +29,4 @@ typedef struct {
     Why (*thinned)(void *of, Mem *m, const RShape *s, size_t most, Mesh *out);
 } WorldNeeds;
 /// `world::grow`: the mesh of one of its parts; why not, in words, when there is none.
-Why world_grow(Mem *m, const RGrown *g, const WorldNeeds *needs, Mesh *out);
+Why wild_grow(Mem *m, const RGrown *g, const WorldNeeds *needs, Mesh *out);

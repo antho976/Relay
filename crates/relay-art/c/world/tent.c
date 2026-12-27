@@ -16,7 +16,7 @@ static Reals places(Mem *m, double long_, double every, Reals seams) {
         if (x <= 0. || x >= long_ || free_) PUSH(m, v, x);
     }
     for (size_t s = 0; s < seams.n; s++) for (int k = 0; k < 4; k++) { double x = seams.p[s] + BY[k]; if (x > 1e-3 && x < long_ - 1e-3) PUSH(m, v, x); }
-    world_sorted(v);
+    wild_sorted(v);
     for (size_t i = 0; i < v.n; i++) if (!kept || !(fabs(v.p[i] - v.p[kept - 1]) < 5e-4)) v.p[kept++] = v.p[i];
     v.n = kept;
     return v;

@@ -2,8 +2,8 @@
 // src/world/last.rs and of `coarser` of src/world/mod.rs.
 #include "world/built.h"
 
-void world_keep(WorldKept *k) { *k = (WorldKept){0}; pthread_mutex_init(&k->lock, NULL); pthread_cond_init(&k->done, NULL); }
-void world_forget(WorldKept *k) {
+void wild_keep(WorldKept *k) { *k = (WorldKept){0}; pthread_mutex_init(&k->lock, NULL); pthread_cond_init(&k->done, NULL); }
+void wild_forget(WorldKept *k) {
     for (int i = 0; i < 2; i++) if (k->had[i].open) mem_close(&k->had[i].mem);
     for (int i = 0; i < 6; i++) if (k->built[i].open) mem_close(&k->built[i].mem);
     pthread_cond_destroy(&k->done);
@@ -37,7 +37,7 @@ Why last_part(Mem *m, const WorldNeeds *needs, Text name, uint8_t part, uint8_t 
         Meshes *made = mem_grow(own, NULL, &cap, 1, sizeof *made);
         *made = (Meshes){0};
         why = make(own, of, level, needs, made);
-        if (why) why = world_why(m, "%s", why);
+        if (why) why = wild_why(m, "%s", why);
         pthread_mutex_lock(&k->lock);
         k->built[at].making = false;
         k->built[at].parts = made;

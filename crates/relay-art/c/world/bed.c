@@ -37,11 +37,11 @@ static Leaves flowers(Mem *m, const RPlant *s, uint8_t part, uint8_t level) {
         if (part == 0) {
             // A stem as one narrow leaf, and the leaves about its foot and up it.
             D3 side = d3(-sin(face), cos(face), 0.); int n = level > 1 ? 2 : 5;
-            for (int i = 0; i < 3; i++) { D3 p = bowed(foot, bow, h, i / 3.), to = dsub(bowed(foot, bow, h, (i + 1) / 3.), p); Laid on = {.at = p, .dir = dway(to), .up = side, .lit = UP, .wind = uv2(0.2f * (float)i, 0.2f * (float)(i + 1)), .own = own}; tree_leaf(m, &l, &on, d2(dlen(to) * 1.05, h * 0.022 * larger), 0., false, true); }
+            for (int i = 0; i < 3; i++) { D3 p = bowed(foot, bow, h, i / 3.), to = dsub(bowed(foot, bow, h, (i + 1) / 3.), p); Laid on = {.at = p, .dir = dway(to), .up = side, .lit = UP, .wind = uv2(0.2f * (float)i, 0.2f * (float)(i + 1)), .own = own}; grove_leaf(m, &l, &on, d2(dlen(to) * 1.05, h * 0.022 * larger), 0., false, true); }
             for (int i = 0; i < n; i++) {
                 double e = face + i * 2.4 + b[4], t = i < 3 ? 0.03 : 0.18 * i - 0.3, size = s->high * (0.42 - 0.05 * i) * sqrt(larger); D3 dir = dway(d3(cos(e), sin(e), 0.35 + 0.5 * b[5]));
                 Laid on = {.at = bowed(foot, bow, h, t), .dir = dir, .up = dway(d3(-dir.c[0] * 0.4, -dir.c[1] * 0.4, 1.)), .lit = UP, .wind = uv2(0.1f, 0.35f), .own = fractf(own + 0.17f * (float)i)};
-                tree_leaf(m, &l, &on, d2(size, size * 0.30), 0.35, false, level > 0);
+                grove_leaf(m, &l, &on, d2(size, size * 0.30), 0.35, false, level > 0);
             }
             continue;
         }
@@ -52,7 +52,7 @@ static Leaves flowers(Mem *m, const RPlant *s, uint8_t part, uint8_t level) {
             D3 up = dway(dadd(up0, dmul(d3(cos(e), sin(e), 0.), j ? 0.7 : 0.))), top = dadd(bowed(foot, bow, h, 1. - 0.10 * x_ * b[2]), dmul(d3(cos(e), sin(e), 0.35), far)), x = frame_upright(up);
             for (size_t i = 0; i < n; i++) {
                 Laid on = {.at = top, .dir = dway(dadd(frame_turned(x, up, TAU64 * (double)i / (double)n + e), dmul(up, 0.25))), .up = up, .lit = up, .wind = uv2(0.5f, 0.6f), .own = fractf(own + 0.07f * (float)i + 0.31f * (float)j)};
-                tree_leaf(m, &l, &on, d2(size, size * (level > 1 ? 1.2 : 0.95)), 0.15, false, level > 0);
+                grove_leaf(m, &l, &on, d2(size, size * (level > 1 ? 1.2 : 0.95)), 0.15, false, level > 0);
             }
         }
     }
@@ -102,9 +102,9 @@ static Mesh moss(Mem *m, const RPlant *s, uint8_t level) {
         D3 dir = dway(dadd(n, dmul(d3(b[0] - 0.5, b[1] - 0.5, 0.1 * b[2]), 3.6))); double size = s->high * (0.11 + 0.10 * b[3]) * larger;
         size = size * (0.45 + 0.55 * least(z, 0.4) / 0.4);
         Laid on = {.at = d3(x, y, cushion_rise(&q, x, y) - size * 0.3), .dir = dir, .up = frame_upright(dir), .lit = n, .wind = uv2(0.f, 0.05f), .own = (float)b[2]};
-        tree_leaf(m, &l, &on, d2(size, size * 0.45), 0.2, false, true);
+        grove_leaf(m, &l, &on, d2(size, size * 0.45), 0.2, false, true);
     }
-    Mesh out = skin_mesh(m, &k), more = tree_leaves_mesh(m, &l);
+    Mesh out = skin_mesh(m, &k), more = grove_leaves_mesh(m, &l);
     mesh_add(m, &out, &more);
     return out;
 }
@@ -126,8 +126,8 @@ static void curled(Mem *m, Leaves *l, D3 at, D3 dir, D3 up, D2 size, const doubl
         }
         if (i) for (int j = 0; j < 2; j++) {
             Spot a = was[j], b = was[j + 1], c = now[j], e = now[j + 1];
-            tree_tri(m, l, (uint32_t[]){a.id, e.id, b.id}, (V2[]){a.uv, e.uv, b.uv}, own);
-            tree_tri(m, l, (uint32_t[]){a.id, c.id, e.id}, (V2[]){a.uv, c.uv, e.uv}, own);
+            grove_tri(m, l, (uint32_t[]){a.id, e.id, b.id}, (V2[]){a.uv, e.uv, b.uv}, own);
+            grove_tri(m, l, (uint32_t[]){a.id, c.id, e.id}, (V2[]){a.uv, c.uv, e.uv}, own);
         }
         memcpy(was, now, sizeof was);
     }
@@ -144,7 +144,7 @@ static void litter(Mem *m, const RPlant *s, uint8_t part, uint8_t level, Skin *k
         if (part == 0 && b[3] <= share) {
             double e = TAU64 * b[4], size = s->high * (0.7 + 0.6 * b[8]) * larger, by = level > 0 ? 1.7 : 2.9; size_t was = l->k.uv.n; D3 up = dway(d3(0.34 * (b[5] - 0.5), 0.34 * (b[6] - 0.5), 1.)), dir = dway(d3(cos(e), sin(e), 0.22 * (b[7] - 0.35)));
             // Its two sides stand up, and its tip as often as it lies.
-            if (level > 0) { Laid on = {.at = at, .dir = dir, .up = up, .lit = d3(0., 0., 1.), .wind = uv2(0.f, 0.05f), .own = (float)b[8]}; tree_leaf(m, l, &on, d2(size, size * (0.42 + 0.22 * b[9])), (b[7] - 0.6) * 0.7, b[5] > 0.55, level > 1); }
+            if (level > 0) { Laid on = {.at = at, .dir = dir, .up = up, .lit = d3(0., 0., 1.), .wind = uv2(0.f, 0.05f), .own = (float)b[8]}; grove_leaf(m, l, &on, d2(size, size * (0.42 + 0.22 * b[9])), (b[7] - 0.6) * 0.7, b[5] > 0.55, level > 1); }
             else curled(m, l, at, dir, up, d2(size, size * (0.8 + 0.4 * b[9])), (double[]){(b[7] - 0.35) * 1.1, 0.25 + 0.9 * b[2], (b[6] - 0.5) * 1.3}, s->seed % 3 == 0 || b[5] > 0.8, (float)b[8]);
             // Which of the scanned ones is on it: two of last year's to one that is new.
             LeafTile tile = leaf_fell_at(b[9] < 0.34 ? many_of(b[9] * 11.7) : 4 + many_of(b[9] * 91.) % 4);
@@ -176,7 +176,7 @@ static double log_thick(const Fallen_ *q, double t, double a) {
     double r = r0 * (1.06 - (q->stands ? 0.12 : 0.42) * t + foot * (0.18 + 0.30 * most(rib, 0.))) * (1. + 0.10 * rib + knot + 0.035 * grain(q, c * 5., s * 5., t * l / r0 * 0.5, 4));
     if (!q->near) return r;
     double bare = within(grain(q, c * r0 * 2.6, s * r0 * 2.6, t * l * 1.1, 9) * 9. - 2.6, 0., 1.), deep = 0.012 + 0.030 * least(r0, 1.);
-    return r - bare * deep * 1.1 + deep * (1. - bare * 0.85) * tree_ribs(c * r, s * r, t * l, r, q->seed);
+    return r - bare * deep * 1.1 + deep * (1. - bare * 0.85) * grove_ribs(c * r, s * r, t * l, r, q->seed);
 }
 /// It broke, and was not sawn: splinters along its grain, longest at one side.
 static double log_end(const Fallen_ *q, double a, bool tail) {
@@ -324,7 +324,7 @@ static void hangs(Mem *m, const RPlant *s, uint8_t part, uint8_t level, Skin *k,
             D3 dir = dway(d3(cos(a) * 0.9, -0.55 - 0.4 * fabs(sin(a)), -0.55 + 0.5 * b[2])); double size = (0.045 + 0.085 * b[3] * b[3]) * (1.2 - 0.65 * t) * pow(s->high / 3., 0.35) * larger;
             // On a stalk, off the string they hang on.
             Laid on = {.at = dadd(at, dmul(dir, size * 0.45)), .dir = dir, .up = dway(dadd(dcross(dir, dcross(d3(0., -0.3, 1.), dir)), d3(0., 0., 0.2))), .lit = dway(d3(dir.c[0] * 0.4, -0.8, 0.5)), .wind = uv2(0.4f + 0.5f * (float)t, 0.6f + 0.4f * (float)t), .own = (float)(0.15 + 0.5 * b[4] + 0.35 * t)};
-            if (level > 0) tree_leaf(m, l, &on, d2(size, size * 0.72), 0.3, false, true);
+            if (level > 0) grove_leaf(m, l, &on, d2(size, size * 0.72), 0.3, false, true);
             else foliage_broad(m, l, &on, d2(size, size * 0.86), (double[]){0.10 + 0.5 * b[1], 0.7 * (b[2] - 0.35), 0.8 * (b[0] - 0.5)}, foliage_heart, 7);
         }
     }
@@ -338,5 +338,5 @@ Mesh bed_mesh(Mem *m, const RPlant *s, uint8_t part, uint8_t level) {
     else if (IS(kind, "litter")) { litter(m, s, part, level, &k, &l); leaves = part == 0; }
     else if (IS(kind, "log") || IS(kind, "snag")) { k = trunk(m, s, part, level); leaves = false; }
     else { hangs(m, s, part, level, &k, &l); leaves = part != 0 || !k.tris.n; }
-    return leaves ? tree_leaves_mesh(m, &l) : skin_mesh(m, &k);
+    return leaves ? grove_leaves_mesh(m, &l) : skin_mesh(m, &k);
 }

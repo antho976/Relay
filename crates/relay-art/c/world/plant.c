@@ -18,7 +18,7 @@ void plant_blade(Mem *m, Leaves *l, D3 foot, double a, double lean, double high,
             PUSH(m, l->ways, small(dway(dadd(d3(0., 0., 1.), dadd(dmul(out, 0.35), dmul(side, 0.4 * s))))));
             now[k] = skin_blown(m, &l->k, small(tip ? p : dadd(p, dmul(side, k ? w : -w))), wind);
         }
-        if (i && tip) tree_tri(m, l, (uint32_t[]){last[1], last[0], now[0]}, (V2[]){uv2(u0, 1.f), uv2(u0, 0.f), uv2(u1, 0.5f)}, own);
+        if (i && tip) grove_tri(m, l, (uint32_t[]){last[1], last[0], now[0]}, (V2[]){uv2(u0, 1.f), uv2(u0, 0.f), uv2(u1, 0.5f)}, own);
         else if (i) { skin_quad(m, &l->k, (uint32_t[]){last[1], last[0], now[0], now[1]}, (V2[]){uv2(u0, 1.f), uv2(u0, 0.f), uv2(u1, 0.f), uv2(u1, 1.f)}); PUSH(m, l->own, own); PUSH(m, l->own, own); }
         memcpy(last, now, sizeof last);
     }
@@ -44,7 +44,7 @@ static Leaves fern(Mem *m, const RPlant *s, uint8_t level) {
         // The young stand, the old lie down; now and then one has been trodden.
         if (NEXT(d) < 0.14) old = FROM(d, 0.35, 0.6);
         double rise = most(1.36 - 0.72 * t + FROM(d, -0.14, 0.14) - old, 0.16), falls = 0.62 + 0.46 * NEXT(d), phase = NEXT(d);
-        tree_frond(m, &l, d3(0.012 * cos(a) * s->high, 0.012 * sin(a) * s->high, 0.), a, rise, long_, falls, (size_t[]){24, 13, 8, 5}[lv], 0.36, phase, (size_t[]){15, 6, 0, 0}[lv]);
+        grove_frond(m, &l, d3(0.012 * cos(a) * s->high, 0.012 * sin(a) * s->high, 0.), a, rise, long_, falls, (size_t[]){24, 13, 8, 5}[lv], 0.36, phase, (size_t[]){15, 6, 0, 0}[lv]);
     }
     // Those still rolled up, in the middle.
     size_t rolled = level < 2 ? many_of(NEXT(d) * 3.6) : 0;
@@ -162,10 +162,10 @@ static void ivy(Mem *m, const RPlant *s, const Mesh *given, uint8_t level, unsig
                 leaf.up = dway(dadd(n, dadd(d3(0., 0., 0.35), dmul(out, (b[2] - 0.5) * 0.7))));
                 if (fabs(ddot(leaf.up, leaf.dir)) > 0.95) leaf.up = frame_upright(leaf.dir);
                 double z = pow(high, 0.35) * 0.056 * (1.15 - 0.6 * young) * (0.45 + 1.1 * b[3] * b[3] + 0.35 * b[1]) * larger;
-                if (level > 0) { tree_leaf(m, l, &leaf, d2(z, z * 0.92), 0.14, false, true); continue; }
+                if (level > 0) { grove_leaf(m, l, &leaf, d2(z, z * 0.92), 0.14, false, true); continue; }
                 // On its stalk.
                 D3 stalk = dsub(leaf.at, at), to = dway(stalk); double far = dlen(stalk);
-                if (far > z * 0.05) { Laid stem = {.at = at, .dir = to, .up = fabs(ddot(to, leaf.up)) > 0.95 ? frame_upright(to) : leaf.up, .lit = leaf.lit, .wind = uv2(0.f, 0.05f), .own = leaf.own}; tree_leaf(m, l, &stem, d2(far * 1.02, z * 0.035), 0., false, true); }
+                if (far > z * 0.05) { Laid stem = {.at = at, .dir = to, .up = fabs(ddot(to, leaf.up)) > 0.95 ? frame_upright(to) : leaf.up, .lit = leaf.lit, .wind = uv2(0.f, 0.05f), .own = leaf.own}; grove_leaf(m, l, &stem, d2(far * 1.02, z * 0.035), 0., false, true); }
                 foliage_ivy(m, l, &leaf, d2(z, z), (double[]){0.45 * b[2] - 0.05, 0.55 * (b[1] - 0.4), 0.7 * (b[0] - 0.35)});
             }
         }
@@ -349,7 +349,7 @@ Mesh plant_mesh(Mem *m, const RPlant *s, uint8_t part, uint8_t level, const Worl
         k = IS(kind, "roots") || IS(kind, "stump") ? roots(m, s, level) : IS(kind, "mushroom") ? mushroom(m, s, part, level) : crystal(m, s, level);
     }
     if (bed_is(kind)) o = bed_mesh(m, s, part, level);
-    else o = leaves ? tree_leaves_mesh(m, &l) : skin_mesh(m, &k);
-    if (!faces_of(&o)) *why = world_why(m, "the %.*s came to nothing; make it larger", WHY_TEXT(kind));
+    else o = leaves ? grove_leaves_mesh(m, &l) : skin_mesh(m, &k);
+    if (!faces_of(&o)) *why = wild_why(m, "the %.*s came to nothing; make it larger", WHY_TEXT(kind));
     return o;
 }

@@ -1,14 +1,14 @@
 // Stones, boards, slabs, straps and turned pieces put together: `Works` of src/world/kit.rs.
 #include "world/in.h"
 
-void world_sorted(Reals l) { for (size_t i = 1; i < l.n; i++) { double x = l.p[i]; size_t j = i; for (; j && before64(x, l.p[j - 1]); j--) l.p[j] = l.p[j - 1]; l.p[j] = x; } }
-D2s world_dedup(D2s l, double near) {
+void wild_sorted(Reals l) { for (size_t i = 1; i < l.n; i++) { double x = l.p[i]; size_t j = i; for (; j && before64(x, l.p[j - 1]); j--) l.p[j] = l.p[j - 1]; l.p[j] = x; } }
+D2s wild_dedup(D2s l, double near) {
     size_t n = 0;
     for (size_t i = 0; i < l.n; i++) if (!n || !(fabs(l.p[i].c[0] - l.p[n - 1].c[0]) < near && fabs(l.p[i].c[1] - l.p[n - 1].c[1]) < near)) l.p[n++] = l.p[i];
     l.n = n;
     return l;
 }
-D2s world_split(Mem *m, D2s runs, double a, double b, double least_) {
+D2s wild_split(Mem *m, D2s runs, double a, double b, double least_) {
     D2s out = {0};
     for (size_t i = 0; i < runs.n; i++) {
         D2 r = runs.p[i], x = d2(r.c[0], least(r.c[1], a)), y = d2(most(r.c[0], b), r.c[1]);

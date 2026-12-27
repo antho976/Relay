@@ -35,7 +35,7 @@ Leaves meadow_leaves(Mem *m, const RPlant *s, uint8_t part, uint8_t level) {
             // A leaf or two lying almost flat.
             else if (i % 9 == 3) {
                 double size = s->high * (0.10 + 0.13 * b[2]) * sqrt(larger); Laid on = {.at = dadd(foot, d3(0., 0., -0.004)), .dir = dway(d3(cos(face), sin(face), 0.10 + 0.32 * b[1])), .up = UP, .lit = UP, .wind = uv2(0.f, 0.25f), .own = (float)b[4]};
-                tree_leaf(m, &l, &on, d2(size, size * 0.42), 0.35, false, level > 0);
+                grove_leaf(m, &l, &on, d2(size, size * 0.42), 0.35, false, level > 0);
             } else plant_blade(m, &l, foot, face, 0.10 + 0.5 * b[1], high * (0.22 + 0.34 * b[2]), s->high * 0.020 * larger, 0.25 + 0.7 * b[3], steps, (float)b[4]);
         }
         return l;
@@ -60,7 +60,7 @@ Leaves meadow_leaves(Mem *m, const RPlant *s, uint8_t part, uint8_t level) {
         for (int j = 0; j < n; j++) {
             double u = (j + 0.5) / n, a = j * 2.399963 + face, size = high * (0.050 + 0.020 * NEXT(q.d)) * (1.15 - 0.6 * u) * (double[]){1., 1.4, 2.1}[level], t_ = 0.74 + 0.26 * u, e = lean * t_ + bow * t_ * t_;
             Laid on = {.at = dadd(foot, dadd(dmul(out, high * e * 0.75), d3(0., 0., high * t_ * most(1. - 0.34 * square(e / 1.2), 0.1)))), .dir = dway(d3(cos(a) * 0.45 + out.c[0] * 0.5, sin(a) * 0.45 + out.c[1] * 0.5, 0.75 - 0.5 * u)), .up = UP, .lit = UP, .wind = uv2(0.7f, 1.f), .own = own};
-            tree_leaf(m, &l, &on, d2(size, size * 0.26), 0.3, false, true);
+            grove_leaf(m, &l, &on, d2(size, size * 0.26), 0.3, false, true);
         }
     }
     return l;

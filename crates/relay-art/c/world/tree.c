@@ -319,7 +319,7 @@ static float swayed(const RTree *s, D3 p, double r, double foot) { return (float
 static double cleft(Text k) { return IS(k, "oak") || IS(k, "willow") || IS(k, "dead") ? 1. : IS(k, "poplar") || IS(k, "pine") ? 0.8 : IS(k, "maple") ? 0.45 : 0.; }
 
 /// Old bark at a place round a stem and along it, 1 and more on its ribs, down to 0 in the clefts: long ribs that part and meet again.
-double tree_ribs(double x, double y, double along, double r, uint32_t seed) {
+double grove_ribs(double x, double y, double along, double r, uint32_t seed) {
     double wide_ = 0.085 + 0.05 * least(r, 1.), tall = 0.62; float q[3] = {(float)(x / wide_), (float)(y / wide_), (float)(along / tall)};
     static const float K[3] = {1.f, 2.1f, 0.6f}; double n[3];
     for (uint32_t i = 0; i < 3; i++) n[i] = (double)noise_smooth(v3(q[0] * K[i], q[1] * K[i], q[2] * K[i]), seed ^ (21 + i), (Wrap){0});
@@ -362,7 +362,7 @@ static double far_out(const Stem *q, const Frame *f, double r, double a) {
         else for (size_t i = 0; i < q->splay.n; i++) { double off = rest64(a - q->splay.p[i] + PI64, TAU64) - PI64; lobe = most(lobe, exp(-square(off / 0.34))); }
         r *= 1. + q->flare * (exp(-z * 0.9) * (0.15 + 1.5 * lobe) + exp(-z * 0.28) * 0.22 * (0.4 + lobe)) + 0.09 * (double)noise_smooth(v3((float)(cos(a) * 1.6), (float)(sin(a) * 1.6), (float)z * 0.35f), (uint32_t)s->seed ^ 5, (Wrap){0});
     }
-    if (q->split > 0.) r += q->split * tree_ribs(cos(a) * r, sin(a) * r, f->run, r, (uint32_t)s->seed) * least(r / 0.2, 1.);
+    if (q->split > 0.) r += q->split * grove_ribs(cos(a) * r, sin(a) * r, f->run, r, (uint32_t)s->seed) * least(r / 0.2, 1.);
     return r;
 }
 static V3 out_at(const Frame *f, double r, double a) { return small(dadd(f->at, dadd(dmul(f->x, cos(a) * r), dmul(f->y, sin(a) * r)))); }
@@ -456,7 +456,7 @@ static void bark(Mem *m, const RTree *s, Limbs limbs, double foot, double flare,
     }
 }
 
-void tree_tri(Mem *m, Leaves *l, const uint32_t v[3], const V2 uv[3], float own) { skin_tri(m, &l->k, v, uv); PUSH(m, l->own, own); }
+void grove_tri(Mem *m, Leaves *l, const uint32_t v[3], const V2 uv[3], float own) { skin_tri(m, &l->k, v, uv); PUSH(m, l->own, own); }
 /// One place on a leaf: t along, x across, z out of it.
 typedef struct { uint32_t id; V2 uv; } Spot;
 typedef struct { Mem *m; Leaves *l; const Laid *on; D3 side, up; double long_, wide_, fold, bend, lean; } Blade;
@@ -470,10 +470,10 @@ static Spot leaf_at(const Blade *b, double t, double x, double z) {
 }
 static void leaf_tri(const Blade *b, Spot x, Spot y, Spot z, bool turned) {
     if (turned) { Spot was = y; y = z; z = was; }
-    tree_tri(b->m, b->l, (uint32_t[]){x.id, y.id, z.id}, (V2[]){x.uv, y.uv, z.uv}, b->on->own);
+    grove_tri(b->m, b->l, (uint32_t[]){x.id, y.id, z.id}, (V2[]){x.uv, y.uv, z.uv}, b->on->own);
 }
 /// One leaf: `size` long and wide, folded along its middle and bent down.
-void tree_leaf(Mem *m, Leaves *l, const Laid *on, D2 size, double bend, bool lobes, bool plain) {
+void grove_leaf(Mem *m, Leaves *l, const Laid *on, D2 size, double bend, bool lobes, bool plain) {
     // Each is folded and bent as much as it is, some nearly flat and some like a boat, and one side of it higher.
     double much = fract((double)on->own * 13.7); Blade w = {.m = m, .l = l, .on = on, .long_ = size.c[0], .wide_ = size.c[1], .fold = 0.5 + 1.7 * much, .bend = bend * (0.55 + 1.1 * much), .lean = 0.16 * (fract((double)on->own * 31.3) - 0.5)};
     w.side = dway(dcross(on->dir, on->up));
@@ -499,7 +499,7 @@ void tree_leaf(Mem *m, Leaves *l, const Laid *on, D2 size, double bend, bool lob
 
 /// A strip with a picture of a shoot, a bough or a tuft on it, cut out by its needles: `size` long and wide, hanging `droop` of its
 /// length at its end and its two sides `fold` of their width.
-void tree_spray(Mem *m, Leaves *l, const Laid *on, D2 size, double droop, double fold, size_t segs, LeafTile tile, bool flip) {
+void grove_spray(Mem *m, Leaves *l, const Laid *on, D2 size, double droop, double fold, size_t segs, LeafTile tile, bool flip) {
     D3 side = dway(dcross(on->dir, on->up)), up = dway(dcross(side, on->dir)); double long_ = size.c[0], w = size.c[1]; Spot last[3], now[3];
     for (size_t i = 0; i <= segs; i++) {
         double t = (double)i / (double)segs; D3 mid = dadd(on->at, dadd(dmul(on->dir, long_ * t), d3(0., 0., -droop * long_ * t * t)));
@@ -511,8 +511,8 @@ void tree_spray(Mem *m, Leaves *l, const Laid *on, D2 size, double droop, double
             now[j].uv = leaf_on(tile, t, flip ? -x : x);
         }
         if (i) for (int j = 0; j < 2; j++) {
-            tree_tri(m, l, (uint32_t[]){last[j].id, now[j].id, now[j + 1].id}, (V2[]){last[j].uv, now[j].uv, now[j + 1].uv}, on->own);
-            tree_tri(m, l, (uint32_t[]){last[j].id, now[j + 1].id, last[j + 1].id}, (V2[]){last[j].uv, now[j + 1].uv, last[j + 1].uv}, on->own);
+            grove_tri(m, l, (uint32_t[]){last[j].id, now[j].id, now[j + 1].id}, (V2[]){last[j].uv, now[j].uv, now[j + 1].uv}, on->own);
+            grove_tri(m, l, (uint32_t[]){last[j].id, now[j + 1].id, last[j + 1].id}, (V2[]){last[j].uv, now[j + 1].uv, last[j + 1].uv}, on->own);
         }
         memcpy(last, now, sizeof last);
     }
@@ -522,11 +522,11 @@ static void tuft(Mem *m, Leaves *l, Laid on, double size, size_t strips, double 
     D3 any = frame_upright(on.dir);
     for (size_t i = 0; i < strips; i++) {
         on.up = frame_turned(any, on.dir, turn + PI64 * (double)i / (double)strips);
-        tree_spray(m, l, &on, d2(size, size), 0.04, 0.22, 1, leaf_tufts[(many_of(fabs(turn * 7.3)) + i) % 4], i % 2 == 1);
+        grove_spray(m, l, &on, d2(size, size), 0.04, 0.22, 1, leaf_tufts[(many_of(fabs(turn * 7.3)) + i) % 4], i % 2 == 1);
     }
 }
 /// Two-sided, each leaf a number of its own for the wind and the colour.
-Mesh tree_leaves_mesh(Mem *m, Leaves *l) {
+Mesh grove_leaves_mesh(Mem *m, Leaves *l) {
     Skin *k = &l->k; Mesh o = mesh_of_tris(m, k->p, k->tris); Floats softs = {0};
     floats_to(m, &softs, k->tris.n, 1.f);
     floats_to(m, &k->wind, k->p.n, 0.f);
@@ -615,7 +615,7 @@ static Leaves leaves_of(Mem *m, const RTree *s, const Habit *h, const Wood *w, u
             // A sprig of them, cut out of a picture, folded and hanging as it does.
             int row = h->leaf == BLADE_LOBED ? 1 : h->leaf == BLADE_NARROW ? 2 : 0; double droop = row == 2 ? 0.05 : 0.10, size = l * (row == 2 ? 1.25 : 1.65);
             if (row == 2) on.dir = dway(dadd(lie, d3(0., 0., -0.6)));
-            tree_spray(m, &out, &on, d2(size, size * 0.96), droop + 0.22 * z[1], 0.10 + 0.42 * z[4], full ? 2 : 1, leaf_sprigs[row][lower_n(many_of(z[3] * 3.), 2)], z[2] < 0.5);
+            grove_spray(m, &out, &on, d2(size, size * 0.96), droop + 0.22 * z[1], 0.10 + 0.42 * z[4], full ? 2 : 1, leaf_sprigs[row][lower_n(many_of(z[3] * 3.), 2)], z[2] < 0.5);
         }
     }
     return out;
@@ -658,14 +658,14 @@ static void fir(Mem *m, const RTree *s, uint8_t level, uint8_t part, Skin *k_, L
             if (part == 1 && t < 0.93 && level > 0) {
                 D3 from = dbetween(p[0], p[1], 0.35), to = dsub(p[BENDS], p[0]); double v = dlen(to) * (level > 1 ? 0.86 : 0.74);
                 Laid on = {.at = dadd(from, d3(0., 0., -0.030 * l)), .dir = dway(dadd(to, d3(0., 0., -(0.16 + 0.16 * luck_of(phase, 7.)) * l))), .up = dway(dadd(up, dmul(side, 1.5 * (luck_of(phase, 8.) - 0.5)))), .lit = dway(dadd(dmul(out_way, 0.25), d3(0., 0., 0.5))), .wind = uv2(0.2f, 0.45f), .own = (float)(phase * 0.4)};
-                tree_spray(m, out, &on, d2(v, v * LEAF_BOUGH * 1.15), 0.22 * (1. - t), 0.75, level < 2 ? 2 : 1, leaf_boughs[(i + 1) % 2], luck_of(phase, 9.) < 0.5);
+                grove_spray(m, out, &on, d2(v, v * LEAF_BOUGH * 1.15), 0.22 * (1. - t), 0.75, level < 2 ? 2 : 1, leaf_boughs[(i + 1) % 2], luck_of(phase, 9.) < 0.5);
             }
             if (level > 1) {
                 if (part == 0) continue;
                 // From afar a bough is one picture of a bough, or two through each other.
                 D3 to = dsub(p[BENDS], p[0]); double w = l * LEAF_BOUGH * (level == 2 ? 1.30 : 1.65);
                 Laid on = {.at = p[0], .dir = dway(to), .up = dway(dadd(up, dmul(side, 0.8 * (luck_of(phase, 3.) - 0.5)))), .lit = lit, .wind = uv2(0.25f + 0.25f * (float)t, 0.6f + 0.25f * (float)t), .own = (float)phase};
-                tree_spray(m, out, &on, d2(dlen(to) * 1.06, w), 0.10 * (1. - t), 0.55, level == 2 ? 2 : 1, leaf_boughs[i % 2], luck_of(phase, 5.) < 0.5);
+                grove_spray(m, out, &on, d2(dlen(to) * 1.06, w), 0.10 * (1. - t), 0.55, level == 2 ? 2 : 1, leaf_boughs[i % 2], luck_of(phase, 5.) < 0.5);
                 continue;
             }
             // Round the stem itself short twigs stand from the bough's own foot, over and under it: it is seen through them here and there and not from top to bottom.
@@ -675,7 +675,7 @@ static void fir(Mem *m, const RTree *s, uint8_t level, uint8_t part, Skin *k_, L
                     // They go out from it and lie as shoots do: turned to it they were a slatted board beside it.
                     double sd = q ? -1. : 1., n = q ? 14. : 13.;
                     Laid on = {.at = at0, .dir = dway(dadd(dadd(dmul(out_way, 1.1), dmul(side, 1.1 * sd * luck_of(phase, n))), d3(0., 0., sd * 0.40 - 0.10))), .up = dway(dadd(UP, dmul(side, 0.7 * (luck_of(phase, n + 3.) - 0.5)))), .lit = lit, .wind = uv2(0.05f, 0.2f), .own = (float)phase};
-                    tree_spray(m, out, &on, d2(near * 1.2, near * 0.48), 0.18, 0.45, 1, leaf_shoots[many_of(luck_of(phase, n + 5.) * 3.) % 3], q);
+                    grove_spray(m, out, &on, d2(near * 1.2, near * 0.48), 0.18, 0.45, 1, leaf_shoots[many_of(luck_of(phase, n + 5.) * 3.) % 3], q);
                 }
             }
             // Shoots both sides of it, longest a third of the way out, and one at its end. Deep in the crown, where no light comes, they are
@@ -707,12 +707,12 @@ static void fir(Mem *m, const RTree *s, uint8_t level, uint8_t part, Skin *k_, L
                         // The old ones deep inside, those with young ends outside.
                         static const int DEEP[4] = {0, 2, 3, 2}, YOUNG[4] = {0, 1, 2, 1};
                         Laid on = {.at = from, .dir = dir, .up = face, .lit = lit, .wind = uv2(wind, leastf(wind + 0.25f, 1.f)), .own = (float)(0.55 * phase + 0.45 * own)};
-                        tree_spray(m, out, &on, d2(v * 1.32, most(v * 1.32 * LEAF_SHOOT * 1.12, gap * 0.9)), 0.10 + 0.14 * hang * (1. - t), 0.30 + 0.35 * own, 1, leaf_shoots[(u + 0.3 * own < 0.45 ? DEEP : YOUNG)[w]], roll < 0.);
+                        grove_spray(m, out, &on, d2(v * 1.32, most(v * 1.32 * LEAF_SHOOT * 1.12, gap * 0.9)), 0.10 + 0.14 * hang * (1. - t), 0.30 + 0.35 * own, 1, leaf_shoots[(u + 0.3 * own < 0.45 ? DEEP : YOUNG)[w]], roll < 0.);
                         // The twigs that hang from it, older and darker, a hand or two long: no two from one height.
                         if (level == 0 && t < 0.93 && (b + many_of(own * 8.)) % 2 == 0) {
                             double sg = many_of(own * 16.) % 2 == 0 ? 1. : -1., o = fract((own * 32. + (double)b) * 0.618), n = least(v * 1.15, gap * 2.6) * (0.75 + 0.45 * o);
                             Laid low = {.at = dadd(from, dmul(dir, v * 0.35)), .dir = dway(dadd(dadd(dmul(dir, 0.55 + 0.4 * o), dmul(dcross(dir, face), sg * (0.25 + 0.5 * fabs(roll)))), d3(0., 0., -(0.55 + 0.75 * o)))), .up = dway(dadd(face, dmul(out_way, 0.8))), .lit = dway(dadd(lit, d3(0., 0., -0.6))), .wind = uv2(wind * 0.8f, leastf(wind + 0.2f, 1.f)), .own = (float)(0.45 * phase)};
-                            tree_spray(m, out, &low, d2(n, n * LEAF_SHOOT * 1.1), 0.12, 0.55, 1, leaf_shoots[DEEP[many_of(o * 4.) % 4]], sg < 0.);
+                            grove_spray(m, out, &low, d2(n, n * LEAF_SHOOT * 1.1), 0.12, 0.55, 1, leaf_shoots[DEEP[many_of(o * 4.) % 4]], sg < 0.);
                         }
                     }
                 }
@@ -723,7 +723,7 @@ static void fir(Mem *m, const RTree *s, uint8_t level, uint8_t part, Skin *k_, L
     // Its leader: one upright shoot with needles all round it.
     if (part == 1) for (int i = 0; i < 2; i++) {
         double l = high * 0.055; Laid on = {.at = fir_sway(s, high * 0.945), .dir = UP, .up = frame_turned(d3(1., 0., 0.), UP, PI64 / 2. * i), .lit = UP, .wind = uv2(0.6f, 0.7f), .own = 0.9f};
-        tree_spray(m, out, &on, d2(l, l * LEAF_SHOOT), 0., 0.25, 1, leaf_shoots[1], i == 1);
+        grove_spray(m, out, &on, d2(l, l * LEAF_SHOOT), 0., 0.25, 1, leaf_shoots[1], i == 1);
     }
     if (part == 0) bark(m, s, all, foot, 0.55, (Reals){0}, 0., level, false, k_);
 }
@@ -746,14 +746,14 @@ static void palm(Mem *m, const RTree *s, uint8_t level, uint8_t part, Skin *k, L
     for (size_t i = 0; i < count; i++) {
         // The young ones stand; the old ones hang.
         double t = (double)i / (double)count, a = (double)i * 2.399963 + FROM(d, -0.12, 0.12), rise = 1.25 - 1.75 * t + FROM(d, -0.1, 0.1), l = s->wide / 2. * FROM(d, 0.92, 1.1) * (1.05 - 0.25 * (1. - t)), phase = NEXT(d);
-        tree_frond(m, out, head, a, rise, l, 0.85 + 0.35 * t, (size_t[]){28, 16, 9, 6}[lower_n(level, 3)], 0.30, phase, 0);
+        grove_frond(m, out, head, a, rise, l, 0.85 + 0.35 * t, (size_t[]){28, 16, 9, 6}[lower_n(level, 3)], 0.30, phase, 0);
     }
 }
 
 #define STEPS 14
 static float frond_wind(double t) { return 0.3f + 0.6f * (float)t; }
 /// A rib that rises and falls over, with narrow leaves down both its sides.
-void tree_frond(Mem *m, Leaves *out, D3 from, double a, double rise, double l, double falls, size_t n, double reach, double phase, size_t lace) {
+void grove_frond(Mem *m, Leaves *out, D3 from, double a, double rise, double l, double falls, size_t n, double reach, double phase, size_t lace) {
     // None hangs straight out: each turns a little aside on its way, and its own leaves are not all alike.
     double turn = luck_of(phase, 1.) - 0.5, e = rise, r = l * 0.0085; D3 sides[STEPS + 1], p[STEPS + 1], ways[STEPS + 1]; Bar f[STEPS / 2 + 1]; double rs[STEPS / 2 + 1]; Floats us = {0}; size_t many = STEPS / 2 + 1, was = out->k.tris.n;
     p[0] = from;
@@ -780,13 +780,13 @@ void tree_frond(Mem *m, Leaves *out, D3 from, double a, double rise, double l, d
             Laid on = {.at = at, .dir = dway(dadd(dadd(dmul(along, 0.55 + 0.5 * t + 0.25 * v), dmul(side, sd)), dmul(up, 0.20 + 0.45 * u))), .up = up, .lit = dway(dadd(dadd(dmul(up, 1.), dmul(side, sd * 0.35)), d3(0., 0., 0.4))), .wind = uv2(frond_wind(t), leastf(frond_wind(t) + 0.1f, 1.f)), .own = (float)(phase * 0.8 + 0.2 * (v + 0.5))};
             // A fern's are leaves of leaves near by; a palm's are blades.
             if (lace) foliage_pinna(m, out, &on, d2(far * 1.06, w * 0.64), upper_n(many_of(round((double)lace * (0.35 + 0.65 * far / (l * reach)))), 3), u + 0.5);
-            else tree_leaf(m, out, &on, d2(far, w), 0.38, false, true);
+            else grove_leaf(m, out, &on, d2(far, w), 0.38, false, true);
         }
     }
 }
 
 /// Its wood (0) or its leaves (1), or what is in its split (2).
-Mesh tree_mesh(Mem *m, const RTree *s, uint8_t part, uint8_t level, Why *why) {
+Mesh grove_mesh(Mem *m, const RTree *s, uint8_t part, uint8_t level, Why *why) {
     Skin k = {0}; Leaves l = {0};
     if (IS(s->kind, "spruce")) fir(m, s, level, part, &k, &l);
     else if (IS(s->kind, "palm")) palm(m, s, level, part, &k, &l);
@@ -811,7 +811,7 @@ Mesh tree_mesh(Mem *m, const RTree *s, uint8_t part, uint8_t level, Why *why) {
             }
         }
     }
-    Mesh o = part != 1 ? skin_mesh(m, &k) : tree_leaves_mesh(m, &l);
-    if (!faces_of(&o)) *why = world_why(m, "the %.*s came to nothing; give it another seed", WHY_TEXT(s->kind));
+    Mesh o = part != 1 ? skin_mesh(m, &k) : grove_leaves_mesh(m, &l);
+    if (!faces_of(&o)) *why = wild_why(m, "the %.*s came to nothing; give it another seed", WHY_TEXT(s->kind));
     return o;
 }

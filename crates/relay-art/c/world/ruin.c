@@ -428,13 +428,13 @@ static Why whole_ruin(Mem *m, const void *of, uint8_t level, const WorldNeeds *n
     Mem own; Why why;
     mem_open(&own);
     why = broken(m, &own, of, level, needs, out);
-    if (why) why = world_why(m, "%s", why);
+    if (why) why = wild_why(m, "%s", why);
     mem_close(&own);
     return why;
 }
 /// What was broken last, all its parts at once: each of them is asked for on its own.
 Why ruin_mesh(Mem *m, const RRuin *r, uint8_t part, uint8_t level, const WorldNeeds *needs, Mesh *out) {
     Text said = needs->kept ? recipe_debug(m, recipe_way_RRuin(), r) : (Text){0};
-    if (said.n) { const char *name = world_why(m, "%d %.*s", level, WHY_TEXT(said)); said = (Text){name, strlen(name)}; }
+    if (said.n) { const char *name = wild_why(m, "%d %.*s", level, WHY_TEXT(said)); said = (Text){name, strlen(name)}; }
     return last_part(m, needs, said, part, level, whole_ruin, r, out);
 }

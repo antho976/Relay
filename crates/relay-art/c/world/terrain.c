@@ -31,7 +31,7 @@ static float gap_at(Floats v, size_t a, size_t b, size_t c) { return fabsf((AT(v
 static Halved halved(Mem *m, const Ground *g) {
     size_t n = g->n, side = n - 1, all = side * side * 2 - 2, parents = all - side * side; Halved o = {.n = n}; Floats bank = {0};
     floats_to(m, &o.off, n * n, 0.f);
-    if (g->wet.n) bank = course_off(m, g->wet, n, g->step);
+    if (g->wet.n) bank = brook_off(m, g->wet, n, g->step);
     for (size_t i = all; i-- > 0;) {
         // Where the triangle of this number lies, from the whole square down.
         size_t id = i + 2; Place a = {0, 0}, b = {side, side}, c = {side, 0};
@@ -289,7 +289,7 @@ Why land_written(Mem *m, Text name, const RLand *l, const WorldNeeds *needs, Lan
     if (why) return why;
     size_t n = g->n;
     for (int k = 0; k < 5 && !why; k++) {
-        LandFile f = {.name = recipe_words(world_why(m, "%.*s_%s.png", WHY_TEXT(name), WHAT[k]))}; Flags px = {0}; Wrong wrong = {0};
+        LandFile f = {.name = recipe_words(wild_why(m, "%.*s_%s.png", WHY_TEXT(name), WHAT[k]))}; Flags px = {0}; Wrong wrong = {0};
         SIZED(m, px, n * n * (k ? 1 : 2));
         for (size_t i = 0; i < n * n; i++) {
             float v = withinf(shown_at(g, k, (n - 1 - i / n) * n + i % n, (float)l->high), 0.f, 1.f);

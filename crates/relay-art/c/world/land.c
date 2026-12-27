@@ -520,12 +520,12 @@ static Why raise_land(Mem *m, const RLand *l, unsigned threads, Ground *g) {
     soil = q.laid;
     if (n != res) { q.h = land_grown(&own, q.h, n, res, threads); soil = land_grown(&own, soil, n, res, threads); q.n = n = res; q.step = size / (float)(n - 1); }
     *g = (Ground){.n = n, .step = q.step, .h = floats_like(m, q.h)};
-    if (!course_none(&l->marks)) why = course_lay(m, g, &l->marks, q.seed, threads);
+    if (!brook_none(&l->marks)) why = brook_lay(m, g, &l->marks, q.seed, threads);
     if (!why) {
         // What water is there, on the ground as it now lies.
         Run r = runs(&own, g->h, n, g->step, rims(&own, n), threads); Floats a = drained(&own, &r, g->step);
         // Water still finds its way off every ledge: what would hold a puddle is full of what came down.
-        if (q.w.crag > 0.f && l->erode > 0. && course_none(&l->marks)) copy(g->h.p, r.full.p, r.full.n * sizeof(float));
+        if (q.w.crag > 0.f && l->erode > 0. && brook_none(&l->marks)) copy(g->h.p, r.full.p, r.full.n * sizeof(float));
         float all = logf(size * size * 0.25f), first = logf(g->step * g->step * 24.f), deep = mostf(high * 0.02f, 1e-6f);
         SIZED(m, g->flow, n * n); SIZED(m, g->rock, n * n); SIZED(m, g->soil, n * n);
         each(&q, bare_job, (Each){.h = g->rock, .a = g->h, .x = g->step});
@@ -553,7 +553,7 @@ Why ground_of(Mem *m, const RLand *l, const WorldNeeds *needs, const Ground **ou
         k->had[at].open = true;
         k->had[at].land = NULL;
         g = mem_grow(&k->had[at].mem, NULL, &cap, 1, sizeof *g);
-        if ((why = raise_land(&k->had[at].mem, l, needs->threads, g))) { why = world_why(m, "%s", why); pthread_mutex_unlock(&k->lock); return why; }
+        if ((why = raise_land(&k->had[at].mem, l, needs->threads, g))) { why = wild_why(m, "%s", why); pthread_mutex_unlock(&k->lock); return why; }
         cap = 0;
         char *text = mem_grow(&k->had[at].mem, NULL, &cap, name.n + 1, 1);
         copy(text, name.p, name.n);

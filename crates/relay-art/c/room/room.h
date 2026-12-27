@@ -17,7 +17,7 @@ typedef struct { RoomParts parts; RoomMovers movers; } RoomWhole;
 typedef struct { D3 at; double watts; bool flame; } RoomLight;
 LIST(RoomLight, RoomLights);
 
-/// Whatever a recipe can grow, pieces of rooms among it: `world_grow` for all the others. One that is asked for part by part is made once, when
+/// Whatever a recipe can grow, pieces of rooms among it: `wild_grow` for all the others. One that is asked for part by part is made once, when
 /// `needs->kept` is there.
 Why room_grow(Mem *m, const RGrown *g, const WorldNeeds *needs, Mesh *out);
 Why room_split(Mem *m, const RRoomPiece *p, RoomWhole *out);                   // `room::split`: all of it, whatever `only` says
