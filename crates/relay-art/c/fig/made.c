@@ -365,6 +365,8 @@ bool fig_needs(Mem *m, const RFigureRecipe *r, const FigAsk *ask, FigNeeds *out,
     size_t cap = 0; Asking *a = mem_grow(m, NULL, &cap, 1, sizeof *a);
     return asking(m, a, r, ask, out, why);
 }
+/// A material's name without what says what it is of (paint/sheet.h, `sheet_bare`).
+static const char *bare_of(const char *name) { static const char *const OF[] = {"SM_", "SK_", "S_", "M_"}; for (size_t i = 0; i < 4; i++) if (!strncmp(name, OF[i], strlen(OF[i]))) return name + strlen(OF[i]); return name; }
 bool fig_files(Mem *m, const RFigureRecipe *r, const FigAsk *ask, FigFiles *out, FigNotes *notes, RSpan *at, const char **why) {
     Asking a; const FigMaps none = {0}; FigMade made; const char *name = fig_word(m, r->name); FigNeeds n;
     *at = r->base ? r->base->span : r->span;
@@ -389,6 +391,11 @@ bool fig_files(Mem *m, const RFigureRecipe *r, const FigAsk *ask, FigFiles *out,
         Figure *f = i ? &made.lods[i - 1] : &made.figure; const FigMaps *own = !i ? &made.maps : made.lent ? &made.lent[i - 1] : &none;
         looked(m, f, &made.worn, ask->stuffs);
         PUSH(m, *out, ((FigFile){i ? rig_words(m, "%s_LOD%zu.glb", name, i) : rig_words(m, "%s.glb", name), fig_write(m, f, own, true)}));
+    }
+    // Pictures beside it go by the name of their material; a lamp hung on a body has those of the lamp by itself.
+    for (size_t i = 0; i < made.maps.n; i++) for (size_t k = 0; k < made.maps.p[i].beside.n; k++) {
+        const FigMap *x = &made.maps.p[i]; const char *bare = bare_of(x->material);
+        PUSH(m, *out, ((FigFile){rig_words(m, "T_%s_%s", bare, x->beside.p[k].end), x->beside.p[k].b}));
     }
     for (size_t i = 0; i < made.figure.notes.n; i++) PUSH(m, *notes, made.figure.notes.p[i]);
     return true;

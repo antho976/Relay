@@ -10,4 +10,6 @@ FigCloths *fig_cloths(const FigAsk *ask);
 void fig_cloths_done(FigCloths *c);
 /// The mesh of a cloth, and of a body with all it wears.
 const char *fig_cloth_mesh(FigCloths *c, Mem *m, const RCloth *of, Mesh *out);
+/// The skin of a head and what hangs from it, and where that bone is, for what is made to it.
+const char *fig_cloth_head(FigCloths *c, Mem *m, const RShape *on, V3s *pts, V3 *neck);
 const char *fig_body_mesh(FigCloths *c, Mem *m, const RFigureRecipe *of, Mesh *out);

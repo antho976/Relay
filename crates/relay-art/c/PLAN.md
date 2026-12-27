@@ -268,7 +268,7 @@ Where figure is not the Rust, on purpose: where the Rust stops at a file or a re
 shapes than the body give 0 for the rest; an event of a file that lasts less than nothing lasts nothing; names end at a NUL; which of two mistakes in a
 clip is told first may differ (`act::soon`); what to write instead (`fix`) is not carried for a shape too thin and for physics; marks on a skin are known
 by the whole figure's recipe, so they are found again more often; what hangs on a figure is built for each figure anew. Not in C yet, and refused
-as such: `texture(high=)`; a recipe's hat, as a solid. The manifest (src/service.rs) and src/rig/calls.rs wait for film, view and the service.
+as such: hair in the colours of a beast's paint. The manifest (src/service.rs) and src/rig/calls.rs wait for film, view and the service.
 Cloth and the bodies it falls on are made once a recipe and kept to its end (fig/cloths.h), one asker at a time: the Rust keeps six bodies and lets two
 be made at once. Of a figure whose cloth fails the first garment in the recipe's order is told.
 

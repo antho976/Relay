@@ -146,6 +146,8 @@ fn in_rust(e: &art::engine::Engine, root: &str, recipe: &art::recipe::Recipe, na
     for m in &made {
         out.insert(format!("{name}.glb"), art::rig::glb::write(&m.figure));
         for (i, l) in m.lods.iter().enumerate() { out.insert(format!("{name}_LOD{}.glb", i + 1), art::rig::glb::write(l)); }
+        // Pictures that go beside it, as src/service.rs names them.
+        for x in m.figure.maps.iter().flat_map(|x| x.all()).filter(|x| x.out != art::tex::Out::Glb) { for (end, b) in x.beside(false) { out.insert(format!("T_{}_{end}", art::tex::bare(&x.material)), b.to_vec()); } }
     }
     Ok(out)
 }

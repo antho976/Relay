@@ -59,6 +59,12 @@ void make_needs_done(MakeNeeds *n);
 /// Cloth, and bodies it falls on, for `said`'s assets and figures (figure.c); not before `n` has its files.
 void make_cloths(MakeNeeds *n, const CallStore *said);
 void make_cloths_done(MakeNeeds *n);
+/// What `texture(high=)` lays over a figure, one mesh of all of it (asset.c). `names`: the slots, those of `mats` first.
+Why make_high(MakeTool *t, Mem *m, MakeNeeds *needs, const char *name, const RTexture *tex, const Words *mats, double sharp, Mesh *out, Words *names, RSpan *at);
+/// A hat, made to the head of the body it is for.
+Why make_hat(MakeNeeds *n, Mem *m, const RHat *h, unsigned threads, Mesh *out);
+/// One more file; false with what is wrong where another of that name is another.
+bool make_put(Mem *m, MakeFiles *out, const MakeFile *f, MakeWrong *wrong);
 Why make_cloth(MakeNeeds *n, Mem *m, const Shape *s, Mesh *out);
 
 // ---- files.c: the models a recipe reads, from under `root` alone

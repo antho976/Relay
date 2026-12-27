@@ -3,6 +3,7 @@
 #include "fig/ask.h"
 #include "stuff/asks.h"
 #include "make/figure.h"
+#include "make/forged.h"
 #include "fig/cloths.h"
 
 const struct HeadLore *skull_lore(Mem *m, unsigned threads);     // human/skull.h, whose names and all.h's do not go together
@@ -29,10 +30,11 @@ static const Marked *marked(const void *bodies, const RHideMarks *of) { (void)bo
 static void kitted(Ask *a, bool person) {
     if (person && !a->ground) { a->kit.ground = fig_ground(lore(a)); a->ground = true; }
 }
-static void taken(Mem *m, const Maps *x, FigMaps *out) {
+static void taken(Mem *m, const Maps *x, FigMaps *out, unsigned threads) {
     FigMap k = {.material = x->material, .within = x->out == OUT_GLB || x->out == OUT_BOTH, .grained = x->grained, .metres = x->metres, .strength = x->strength};
     static const PicIs is[FIG_KINDS] = {PIC_COLOR, PIC_NORMAL, PIC_ORM, PIC_GLOW, PIC_GRAIN};
     for (int i = 0; i < FIG_KINDS; i++) { const Bytes *b = sheet_pic(x, is[i]); if (b) k.file[i] = *b; }
+    if (x->out != OUT_GLB) { const SheetFiles l = sheet_beside(m, x, false, grain_file, threads); for (size_t i = 0; i < l.n; i++) PUSH(m, k.beside, ((FigBeside){l.p[i].end, l.p[i].b})); }
     PUSH(m, *out, k);
 }
 static bool paint(void *of, Mem *m, const char *name, Mesh *mesh, FigNotes *mats, const RTexture *t, const FigHigh *high, double shade, FigMaps *out, const char **why) {
@@ -45,8 +47,8 @@ static bool paint(void *of, Mem *m, const char *name, Mesh *mesh, FigNotes *mats
     if (bad) { *why = bad; return false; }
     *mats = (FigNotes){0};
     for (size_t i = 0; i < names.n; i++) PUSH(m, *mats, names.p[i]);
-    taken(m, &maps, out);
-    for (size_t i = 0; i < maps.others.n; i++) taken(m, &maps.others.p[i], out);
+    taken(m, &maps, out, tool->threads);
+    for (size_t i = 0; i < maps.others.n; i++) taken(m, &maps.others.p[i], out, tool->threads);
     return true;
 }
 static bool tones(void *of, Mem *m, const RMat *mat, const Mesh *mesh, V3s at, V3s up, V3s *out) {
@@ -94,7 +96,7 @@ static bool bytes(void *of, Text path, Bytes *out, const char **name) {
     return false;
 }
 // ---- the recipe's own assets, for what hangs and what falls
-static void handed(Mem *m, const MakeBuilt *b, const char *name, FigBuilt *out) {
+static void handed(Mem *m, const MakeBuilt *b, const char *name, FigBuilt *out, unsigned threads) {
     *out = (FigBuilt){.name = name, .mesh = b->mesh, .worn = b->worn};
     for (size_t i = 0; i < b->mats.n; i++) PUSH(m, out->mats, b->mats.p[i]);
     for (size_t i = 0; i < b->pieces.n; i++) {
@@ -103,8 +105,8 @@ static void handed(Mem *m, const MakeBuilt *b, const char *name, FigBuilt *out) 
         PUSH(m, out->pieces, p);
     }
     if (!b->painted) return;
-    taken(m, &b->maps, &out->maps);
-    for (size_t i = 0; i < b->maps.others.n; i++) taken(m, &b->maps.others.p[i], &out->maps);
+    taken(m, &b->maps, &out->maps, threads);
+    for (size_t i = 0; i < b->maps.others.n; i++) taken(m, &b->maps.others.p[i], &out->maps, threads);
 }
 static bool built(void *of, Mem *m, const char *name, FigBuilt *out, RSpan *at, const char **why) {
     Ask *a = of; MakeBuilt b;
@@ -113,7 +115,7 @@ static bool built(void *of, Mem *m, const char *name, FigBuilt *out, RSpan *at, 
         if (!r->done || !recipe_is(r->name, name)) continue;
         Why bad = make_built(a->needs->tool, m, r, a->needs, &b, at);
         if (bad) { *why = bad; return false; }
-        handed(m, &b, name, out);
+        handed(m, &b, name, out, a->needs->tool->threads);
         out->level = r->done->collide.is == R_COLLIDE_MESH || r->done->collide.is == R_COLLIDE_NO;
         return true;
     }
@@ -128,7 +130,14 @@ static bool linked(void *of, Mem *m, const char *name, Text mat, D3s pts, double
     const RAssetRecipe one = {.name = {name, strlen(name)}, .parts = parts, .done = &done};
     Why bad = make_built(a->needs->tool, m, &one, a->needs, &b, &at);
     if (bad) { *why = bad; return false; }
-    handed(m, &b, name, out);
+    handed(m, &b, name, out, a->needs->tool->threads);
+    return true;
+}
+static bool high(void *of, Mem *m, const char *name, const RTexture *t, const FigNotes *mats, double sharp, Mesh *out, FigNotes *names, RSpan *at, const char **why) {
+    Ask *a = of; Words had = {0}, all;
+    for (size_t i = 0; i < mats->n; i++) PUSH(m, had, mats->p[i]);
+    if ((*why = make_high(a->needs->tool, m, a->needs, name, t, &had, sharp, out, &all, at))) return false;
+    for (size_t i = 0; i < all.n; i++) PUSH(m, *names, all.p[i]);
     return true;
 }
 /// Who asks for figures, for as long as a recipe is made: its assets ask for bodies too, for what falls on them.
@@ -140,7 +149,7 @@ void make_cloths(MakeNeeds *needs, const CallStore *said) {
     a->kit.pelt = beast_pelt;
     a->kit.strew = beast_strew;
     a->stuffs = stuff_ways(&a->kit);
-    c->painting = (FigPaint){a, paint, tones, tone, regions, svg, text};
+    c->painting = (FigPaint){a, paint, tones, tone, regions, svg, text, high};
     c->shop = (FigShop){a, built, linked};
     c->with = (FigAsk){.of = a, .threads = needs->tool->threads, .run = said->run, .lore = lore, .part = part, .shape = shape, .bytes = bytes, .hollows = needs->tool->hollows, .stuffs = &make_stuffs, .paint = &c->painting, .shop = &c->shop};
     c->with.cloths = fig_cloths(&c->with);
@@ -154,6 +163,17 @@ Why make_cloth(MakeNeeds *n, Mem *m, const Shape *s, Mesh *out) {
     if (!why) *out = solid_plain(m, &all, n->tool->threads);
     return why;
 }
+Why make_hat(MakeNeeds *n, Mem *m, const RHat *h, unsigned threads, Mesh *out) {
+    V3s pts = {0}; V3 neck; Mesh with; Why why;
+    if (!n->cloth) return CALL_LATER "a hat here";
+    if ((why = fig_cloth_head(n->cloth->with.cloths, m, &h->on, &pts, &neck))) return why;
+    if (!h->with.is) return make_hatted(m, h, pts, neck, NULL, threads, out);
+    // Nothing is made for a head that is none.
+    if ((why = make_hatted(m, &(RHat){.kind = h->kind}, pts, neck, NULL, threads, NULL))) return why;
+    const Shape of = make_shape(m, &h->with.v.a, &n->tool->kit);
+    why = shape_mesh(m, &of, &n->by, &with);
+    return why ? why : make_hatted(m, h, pts, neck, &with, threads, out);
+}
 bool make_figures(MakeNeeds *needs, Mem *m, const CallStore *said, const MakeAsk *ask, MakeFiles *out, MakeNotes *notes, MakeWrong *wrong) {
     for (size_t i = 0; i < said->recipe.figures.n; i++) {
         const RFigureRecipe *r = &said->recipe.figures.p[i]; FigFiles files = {0}; FigNotes told = {0}; RSpan at = {0}; const char *why = NULL, *name = make_word(m, r->name); bool is = !ask->many; Mem one;
@@ -162,7 +182,7 @@ bool make_figures(MakeNeeds *needs, Mem *m, const CallStore *said, const MakeAsk
         mem_open(&one);
         bool ok = fig_files(&one, r, &needs->cloth->with, &files, &told, &at, &why);
         if (!ok) *wrong = (MakeWrong){at.line, at.col, make_say(m, "%s", why), NULL};
-        for (size_t k = 0; ok && k < files.n; k++) { Bytes b = {0}; SIZED(m, b, files.p[k].b.n); copy(b.p, files.p[k].b.p, b.n); PUSH(m, *out, ((MakeFile){make_say(m, "%s", files.p[k].name), b})); }
+        for (size_t k = 0; ok && k < files.n; k++) { Bytes b = {0}; SIZED(m, b, files.p[k].b.n); copy(b.p, files.p[k].b.p, b.n); ok = make_put(m, out, &(MakeFile){make_say(m, "%s", files.p[k].name), b}, wrong); }
         for (size_t k = 0; ok && k < told.n; k++) PUSH(m, *notes, make_say(m, "%s: %s", name, told.p[k]));
         mem_close(&one);
         if (!ok) return false;

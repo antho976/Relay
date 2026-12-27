@@ -63,7 +63,7 @@ static void make_some(void *of, size_t from, size_t to) {
 }
 static const One *bad(const Ones *l) { for (size_t i = 0; i < l->n; i++) if (l->p[i].why) return &l->p[i]; return NULL; }
 /// Two may write the same picture, if it is the same.
-static bool put(Mem *m, MakeFiles *out, const MakeFile *f, MakeWrong *wrong) {
+bool make_put(Mem *m, MakeFiles *out, const MakeFile *f, MakeWrong *wrong) {
     for (size_t i = 0; i < out->n; i++) {
         const MakeFile *o = &out->p[i];
         if (strcmp(o->name, f->name)) continue;
@@ -87,7 +87,7 @@ static bool tiles(MakeTool *t, Mem *m, Mem *own, const RRecipe *r, const MakeAsk
         if (!sheet_tile(m, &a, &with, &maps))       // of `m`: what is written beside is often the picture as it is
             return told(m, wrong, x->span, "it was stopped");
         SheetFiles l = sheet_beside(m, &maps, false, grain_file, t->threads);
-        for (size_t k = 0; k < l.n; k++) if (!put(m, out, &(MakeFile){make_say(m, "%s_%s", name, l.p[k].end), l.p[k].b}, wrong)) return false;
+        for (size_t k = 0; k < l.n; k++) if (!make_put(m, out, &(MakeFile){make_say(m, "%s_%s", name, l.p[k].end), l.p[k].b}, wrong)) return false;
     }
     return true;
 }
@@ -149,7 +149,7 @@ static bool make_in(MakeTool *t, Mem *m, Mem *own, MakeNeeds *needs, const MakeA
         if (snprintf(name, sizeof name, "%s", f->name) >= (int)sizeof name) return told(m, wrong, all.p[i].a->span, "a name too long for a file");
         char *end = strstr(name, ".glb");
         if (end) { *end = 0; char *lod = strstr(name, "_LOD"); if (lod && !strncmp(name, all.p[i].name, strlen(all.p[i].name)) && (size_t)(lod - name) == strlen(all.p[i].name)) *lod = 0; if (!wanted(ask, name)) continue; }
-        if (!put(m, out, f, wrong)) return false;
+        if (!make_put(m, out, f, wrong)) return false;
     }
     return make_figures(needs, m, &said, ask, out, notes, wrong) && tiles(t, m, own, r, ask, out, wrong);
 }

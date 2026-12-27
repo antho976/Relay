@@ -361,3 +361,24 @@ const RHang *fig_cloth_hung(const RShape *of) {
     }
     return NULL;
 }
+Why fig_cloth_head(FigCloths *c, Mem *m, const RShape *on, V3s *pts, V3 *neck) {
+    const RFigureRecipe *r = body_of(on); const Figure *f; Words names; size_t head = 0; Flags is = {0}, own = {0};
+    if (!r) return "a hat is made to a figure's head";
+    pthread_mutex_lock(&c->lock);
+    Why why = stood(c, r, true, &f);
+    pthread_mutex_unlock(&c->lock);
+    if (why) return why;
+    names = moved_plains(m, f);
+    while (head < names.n && strcmp(names.p[head], "head")) head++;
+    if (head == names.n) return "a hat needs a bone named head";
+    for (size_t j = 0; j < f->joints.n; j++) { size_t k = j; while (k != NO_BONE && k != head) k = AT(f->joints, k).parent; PUSH(m, is, k == head); }
+    const Layer *worn = mesh_layer(&f->mesh, "worn");
+    if (worn && worn->data.kind != OF_U32) worn = NULL;
+    SIZED(m, own, f->mesh.at.n);
+    FILL(own, !worn);
+    for (size_t t = 0; worn && t < faces_of(&f->mesh); t++) if (!AT(worn->data.u32, t)) for (uint32_t k = f->mesh.from.p[t]; k < f->mesh.from.p[t + 1]; k++) AT(own, AT(f->mesh.corners, k)) = 1;
+    for (size_t v = 0; v < f->skin.n && v < f->mesh.at.n; v++) { const Hang *h = &f->skin.p[v]; if (own.p[v] && AT(is, h->c[0].bone) && h->c[0].by > 0.5f) PUSH(m, *pts, f->mesh.at.p[v]); }
+    const Pose g = rig_stands(m, f);
+    *neck = AT(g, head).t;
+    return NULL;
+}

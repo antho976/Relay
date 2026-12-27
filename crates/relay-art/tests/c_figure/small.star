@@ -206,3 +206,33 @@ f.add(cloth.wear("skirt", on=f), "Wool", swing=True)
 f.add(cloth.cape(.9, on=f), "Cape", swing=True)
 f.done(lods=[.5])
 f.clip("Walk", loop=True).walk(speed=1.4)
+
+# --- a belt with a sword, a pouch and a tassel hung from it, plumb, in a walk
+f = Figure("SK_Belt")
+f.human(tris=5000)
+f.wear("Suit", ["spine", "pelvis", "clavicle", "upperarm", "lowerarm", "thigh"], out=.006)
+f.armor("belt", "Leather")
+f.add(forge.scabbard(forge.sword()), at="pelvis@95")
+f.add(forge.pouch(), at="pelvis@-60")
+f.add(forge.tassel(), at="pelvis@150")
+f.done(lods=[.5])
+f.clip("Walk", loop=True).walk(speed=1.4)
+
+# --- a hat with a tassel at its side, and a sculpted badge that is in the pictures alone
+f = Figure("SK_Hatted")
+f.human(tris=5000)
+f.hat("toque", "Felt", trim="Band", swags=2, sides=forge.tassel())
+f.texture({"Skin": tex.like("skin"), "Felt": tex.like("leather")}, size=512, high=[solid.box((.03, .01, .03), at=(0, -.13, 1.3))])
+f.done()
+
+# --- its pictures beside it, a hung lamp's too
+a = Asset("SM_Censer")
+a.lathe([(0, 0), (.03, 0), (.055, .032), (.07, .06), (.05, .118), (.008, .16), (0, .162)], "Gold", seg=12)
+a.texture({"Gold": tex.like("steel")}, size=128, out="png")
+one = a.done()
+f = Figure("SK_Beside")
+f.human(tris=5000)
+f.texture({"Skin": tex.like("skin")}, size=256, out="png")
+f.done(lods=[.5])
+f.chain("hand_l+0,0,-.03", holds=one, strands=1, long=.2, link=.03, mat="Iron", name="censer")
+f.clip("Walk", loop=True).walk(speed=1.2)

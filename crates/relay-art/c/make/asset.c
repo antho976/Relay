@@ -190,6 +190,13 @@ static const Fault *detailed(const Making *w, const MeshRefs *parts, const RText
     return NULL;
 }
 
+Why make_high(MakeTool *t, Mem *m, MakeNeeds *needs, const char *name, const RTexture *tex, const Words *mats, double sharp, Mesh *out, Words *names, RSpan *at) {
+    const Making w = {.t = t, .m = m, .by = &needs->by, .threads = needs->by.threads, .name = name, .mats = *mats}; const MeshRefs none = {0};
+    const Fault *bad = detailed(&w, &none, tex, sharp, out, names);
+    if (bad) *at = bad->at;
+    return bad ? bad->why : NULL;
+}
+
 // ---- files
 static void file(Mem *m, MakeFiles *out, const char *name, Bytes b) { MakeFile f = {name, b}; PUSH(m, *out, f); }
 /// Pictures beside a model go by the name of its material; two models may share them, if they are the same.

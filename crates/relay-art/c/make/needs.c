@@ -60,7 +60,7 @@ static Why other(void *of, Mem *mem, const Op *op, const Makers *by, Mesh *out) 
             if (!why) why = model_thinned(mem, &of_[1], by, 0, &b);
             return why ? why : make_fastened(&writer, mem, &o->fasten, &a, &b, by->threads, out);
         }
-        case R_OP_HAT: return not_yet(mem, "a hat");
+        case R_OP_HAT: return make_hat(n, mem, o->hat, by->threads, out);
         default: return not_yet(mem, "a step of a solid");
     }
 }
