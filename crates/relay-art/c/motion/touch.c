@@ -619,8 +619,8 @@ static float when_in(size_t i, float fps) { return roundf((float)i / fps * 100.f
 static Json two(Mem *m, float a, float b) {
     LIST(Json, Two);
     Two v = {0};
-    PUSH(m, v, limb_real32(m, roundf(a * 10.f) / 10.f));
-    PUSH(m, v, limb_real32(m, roundf(b * 10.f) / 10.f));
+    PUSH(m, v, member_real32(m, roundf(a * 10.f) / 10.f));
+    PUSH(m, v, member_real32(m, roundf(b * 10.f) / 10.f));
     return (Json){.kind = JSON_LIST, .n = 2, .list = v.p};
 }
 /// Puts what rests where it rests. Says when and how far off it was, before and after.
@@ -647,7 +647,7 @@ bool touch_lay(Mem *mem, const Figure *f, Clip *c, const TouchAsk *ask, unsigned
     }
     size_t n = c->frames.n, a = place((double)roundf(ask->start * c->fps)), b = place((double)roundf(ask->end * c->fps));
     if (b > n - 1) b = n - 1;
-    c->frames = limb_copies(mem, c->frames);
+    c->frames = member_copies(mem, c->frames);
     rig_drive(m, f, c);
     Lies first = touch_lie(m, &j, c, parts, &stage, true, threads);
     Stays runs = {0}, found = touch_stays(m, first, parts, &stage, j.size, c->fps, ask->parts.n ? 0.f : 1.f, c->looped);
@@ -685,16 +685,16 @@ bool touch_lay(Mem *mem, const Figure *f, Clip *c, const TouchAsk *ask, unsigned
     for (size_t i = 0; i < runs.n; i++) {
         const Stay *s = &runs.p[i];
         JsonPairs o = {0};
-        limb_tell(mem, &o, "part", limb_said(rig_words(mem, "%s", parts.p[s->part].name)));
-        limb_tell(mem, &o, "on", limb_said(rig_words(mem, "%s", stage_name(&stage, s->on))));
-        limb_tell(mem, &o, "from", limb_real32(mem, when_in(s->from, c->fps)));
-        limb_tell(mem, &o, "to", limb_real32(mem, when_in(s->to < n - 1 ? s->to : n - 1, c->fps)));
-        limb_tell(mem, &o, "sank_mm", two(mem, before.p[i].sunk, after.p[i].sunk));
-        limb_tell(mem, &o, "floated_mm", two(mem, before.p[i].floats, after.p[i].floats));
-        limb_tell(mem, &o, "slid_mm", two(mem, before.p[i].slid, after.p[i].slid));
+        member_tell(mem, &o, "part", limb_said(rig_words(mem, "%s", parts.p[s->part].name)));
+        member_tell(mem, &o, "on", limb_said(rig_words(mem, "%s", stage_name(&stage, s->on))));
+        member_tell(mem, &o, "from", member_real32(mem, when_in(s->from, c->fps)));
+        member_tell(mem, &o, "to", member_real32(mem, when_in(s->to < n - 1 ? s->to : n - 1, c->fps)));
+        member_tell(mem, &o, "sank_mm", two(mem, before.p[i].sunk, after.p[i].sunk));
+        member_tell(mem, &o, "floated_mm", two(mem, before.p[i].floats, after.p[i].floats));
+        member_tell(mem, &o, "slid_mm", two(mem, before.p[i].slid, after.p[i].slid));
         PUSH(mem, all, limb_object(o));
     }
-    limb_did(mem, c, "touch", (Json){.kind = JSON_LIST, .n = all.n, .list = all.p});
+    member_did(mem, c, "touch", (Json){.kind = JSON_LIST, .n = all.n, .list = all.p});
     sole_helpers(m, f, c);
     ok = true;
 end:

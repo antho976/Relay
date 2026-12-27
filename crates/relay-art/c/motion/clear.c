@@ -132,7 +132,7 @@ static void sunk_at(void *of, size_t from, size_t to) {
 bool clear_sunk(Mem *mem, const Figure *f, Poses frames, size_t hand, unsigned threads, float *far, size_t *when, size_t *bone) {
     size_t arm[3];
     (void)mem;
-    if (!limb_of(f, hand, arm)) return false;
+    if (!member_of(f, hand, arm)) return false;
     Mem own;
     mem_open(&own);
     Words names = moved_plains(&own, f);
@@ -173,7 +173,7 @@ typedef struct {
     Flags look; V3s need;
 } Off_;
 static bool stands_up(const Off_ *s, Pose p) {
-    for (size_t k = 0; k < s->many_legs; k++) if (!(unit(sub(limb_at(s->f, p, s->legs[k][1]).t, limb_at(s->f, p, s->legs[k][0]).t)).c[2] < -0.8f)) return false;
+    for (size_t k = 0; k < s->many_legs; k++) if (!(unit(sub(member_at(s->f, p, s->legs[k][1]).t, member_at(s->f, p, s->legs[k][0]).t)).c[2] < -0.8f)) return false;
     return true;
 }
 static float much_of(const Off_ *s, size_t side, size_t frame) { return s->much.much ? s->much.much(s->much.of, side, frame) : 1.f; }
@@ -246,7 +246,7 @@ static void lead(Mem *m, const Off_ *s, size_t a, int64_t r, float fps, bool loo
     // Where the way out goes over from one side of a hand to the other, by a hip now and in the skirt behind it then, it is as far off on both:
     // the hand goes across from the one to the other, and is not there in a frame. Only for one who stands and hardly moves it: in a blow it is
     // elsewhere by then, and what lies on a lap or a floor is held there by more than the way out.
-    for (size_t i = 0; i < n; i++) { at.p[i] = limb_at(f, s->frames.p[i], hand).t; up.p[i] = stands_up(s, s->frames.p[i]); }
+    for (size_t i = 0; i < n; i++) { at.p[i] = member_at(f, s->frames.p[i], hand).t; up.p[i] = stands_up(s, s->frames.p[i]); }
     for (int64_t i = 0; i < many; i++) { size_t p = NEAR_BY(i, 0), q = NEAR_BY(i, 1); fast.p[i] = q == p || (looped && q < p) ? 0.f : len(sub(at.p[q], at.p[p])) * fps / s->scale; }
     for (int64_t i = 0; i < many; i++) {
         V3 to = v3(0.f, 0.f, 0.f);
@@ -260,19 +260,19 @@ static void lead(Mem *m, const Off_ *s, size_t a, int64_t r, float fps, bool loo
     for (size_t i = 0; i < n; i++) {
         if (!(len(led.p[i]) > 2e-4f)) continue;
         Pose p = s->frames.p[i];
-        Trs top = limb_at(f, p, line[0]), mid = limb_at(f, p, line[1]), end = limb_at(f, p, hand);
+        Trs top = member_at(f, p, line[0]), mid = member_at(f, p, line[1]), end = member_at(f, p, hand);
         if (s->swings) {
-            limb_turned(f, p, line[0], quat_norm(quat_mul(quat_between(sub(end.t, top.t), sub(add(end.t, led.p[i]), top.t)), top.r)), 1.f);
+            member_turned(f, p, line[0], quat_norm(quat_mul(quat_between(sub(end.t, top.t), sub(add(end.t, led.p[i]), top.t)), top.r)), 1.f);
             // A blade hangs on as it hung; a bare hand goes with its arm.
-            if (arm->long_.n) limb_turned(f, p, hand, end.r, 1.f);
+            if (arm->long_.n) member_turned(f, p, hand, end.r, 1.f);
         } else {
             // No further than an arm goes that is still bent: one sent out past its length is pulled straight, and its elbow snaps as it is let
             // go of again.
             V3 to = sub(add(end.t, led.p[i]), top.t);
             float long_ = len(sub(mid.t, top.t)) + len(sub(end.t, mid.t)), d = len(to);
             float out = mostf(d > SOFT_ * long_ ? long_ * (SOFT_ + (MOST_ - SOFT_) * (1.f - expf(-(d / long_ - SOFT_) / (MOST_ - SOFT_)))) : d, leastf(d, len(sub(end.t, top.t))));
-            limb_bend(f, p, line, add(top.t, mul(to, out / mostf(d, 1e-6f))), NULL, 1.f, 0.f);
-            limb_turned(f, p, hand, end.r, 1.f);
+            member_bend(f, p, line, add(top.t, mul(to, out / mostf(d, 1e-6f))), NULL, 1.f, 0.f);
+            member_turned(f, p, hand, end.r, 1.f);
         }
         AT(next, i) = 1;
     }
@@ -322,7 +322,7 @@ void clear_hands(Mem *mem, const Figure *f, Poses frames, float fps, bool looped
         s.shoulders[k] = moved_find(names, k ? "upperarm_r" : "upperarm_l");
         size_t j = moved_find(names, k ? "hand_r" : "hand_l");
         Armed arm = {.side = (size_t)k};
-        if (busy[k] || j == NO_BONE || !limb_of(f, j, arm.line)) continue;
+        if (busy[k] || j == NO_BONE || !member_of(f, j, arm.line)) continue;
         for (size_t i = 0; i < f->holds.n; i++) {
             const Hold *h = f->holds.p[i];
             if (h->hand->joint != j) continue;
@@ -428,9 +428,9 @@ void clear_over(const Figure *f, Clip *c, const size_t line[3], size_t but, OnAs
         float sum = 0.f, all = 0.f, much = on_of(on, i);
         for (int64_t j = -r; j <= r; j++) { float w = (float)(r + 1 - away(j)); size_t k = beside((int64_t)i + j, n, false); way = add(way, mul(up.p[k], w)); sum += high.p[k] * w; all += w; }
         if (len(way) < 1e-7f || much <= 0.f) continue;
-        Trs g = limb_at(f, c->frames.p[i], line[2]);
-        limb_bend(f, c->frames.p[i], line, add(g.t, mul(unit(way), sum / all * much)), NULL, 1.f, 0.f);
-        limb_turned(f, c->frames.p[i], line[2], g.r, 1.f);
+        Trs g = member_at(f, c->frames.p[i], line[2]);
+        member_bend(f, c->frames.p[i], line, add(g.t, mul(unit(way), sum / all * much)), NULL, 1.f, 0.f);
+        member_turned(f, c->frames.p[i], line[2], g.r, 1.f);
     }
     mem_close(m);
 }

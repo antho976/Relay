@@ -34,22 +34,22 @@ typedef struct {
     float most[2]; double calm; bool over;
 } Feat;
 #define FEAT(s) (Feat){.seconds = (s), .most = {0.985f, 0.985f}, .calm = 0.10}
-void aloft_put(Mem *m, Keys *k, double t, const float *v, size_t wide, REase e);
-#define KEY(list, t, ...) aloft_put(m, &(list), t, (const float[]){__VA_ARGS__}, sizeof((const float[]){__VA_ARGS__}) / sizeof(float), EASE_SMOOTH)
-#define KEYV(list, t, v) aloft_put(m, &(list), t, (v), sizeof(v) / sizeof(float), EASE_SMOOTH)
+void airborne_put(Mem *m, Keys *k, double t, const float *v, size_t wide, REase e);
+#define KEY(list, t, ...) airborne_put(m, &(list), t, (const float[]){__VA_ARGS__}, sizeof((const float[]){__VA_ARGS__}) / sizeof(float), EASE_SMOOTH)
+#define KEYV(list, t, v) airborne_put(m, &(list), t, (v), sizeof(v) / sizeof(float), EASE_SMOOTH)
 /// A row of keys, each a time and so many numbers.
-#define KEYS(list, wide, ...) do { const struct { double t; float v[wide]; } row_[] = {__VA_ARGS__}; for (size_t i_ = 0; i_ < sizeof row_ / sizeof *row_; i_++) aloft_put(m, &(list), row_[i_].t, row_[i_].v, wide, EASE_SMOOTH); } while (0)
+#define KEYS(list, wide, ...) do { const struct { double t; float v[wide]; } row_[] = {__VA_ARGS__}; for (size_t i_ = 0; i_ < sizeof row_ / sizeof *row_; i_++) airborne_put(m, &(list), row_[i_].t, row_[i_].v, wide, EASE_SMOOTH); } while (0)
 #define HANGS 5.f, 9.f, 0.965f, 6.f                                         // an arm that hangs
-double aloft_ease(double x);
-Quat aloft_turned(const float v[3]);
-Quat aloft_framed(V3 d0, V3 l0, V3 d, V3 l);
-V3 aloft_across(V3 v, V3 along);
-void aloft_fore(const Doll *d, int k, V3 along, float far, V3 out, V3 *fore, V3 *side);
-Clings aloft_held(Mem *m, const Feat *p, int limb);
-float aloft_busy(Mem *m, const Feat *p, int k, double t);
-void aloft_cleared(Mem *m, Feat *p, const Doll *d, const Land *ground);
+double airborne_ease(double x);
+Quat airborne_turned(const float v[3]);
+Quat airborne_framed(V3 d0, V3 l0, V3 d, V3 l);
+V3 airborne_across(V3 v, V3 along);
+void airborne_fore(const Doll *d, int k, V3 along, float far, V3 out, V3 *fore, V3 *side);
+Clings airborne_held(Mem *m, const Feat *p, int limb);
+float airborne_busy(Mem *m, const Feat *p, int k, double t);
+void airborne_cleared(Mem *m, Feat *p, const Doll *d, const Land *ground);
 /// Puts what a performance says into a clip; `ends`: how it stood before and how it stands after, or empty.
-void aloft_onto(Mem *m, const Doll *d, Clip *c, const Feat *p, const Hand *const hands[2], bool spot, const Pose ends[2], const Stage *solid, unsigned threads);
+void airborne_onto(Mem *m, const Doll *d, Clip *c, const Feat *p, const Hand *const hands[2], bool spot, const Pose ends[2], const Stage *solid, unsigned threads);
 
 typedef struct { V3 at; float yaw; } Heel;                                  // where a foot stands, flat, from the middle, and how it is turned
 /// What a move has to work with: the body, where it stands at its start and its end, its clip.
@@ -87,7 +87,7 @@ void ledge_thrown(Mem *m, Feat *p, double t0, double seconds, V3 from, V3 to, do
 void ledge_quiet(Mem *m, Feat *p, double t);
 bool stairs_go(const Perch *s, const RRoam *r, Made *o, const char **why);
 bool swim_go(const Perch *s, const RRoam *r, Made *o, const char **why);
-bool air_go(const Perch *s, const RRoam *r, Made *o, const char **why);
+bool glide_go(const Perch *s, const RRoam *r, Made *o, const char **why);
 static inline void made_event(Mem *m, Events *to, const char *name, double t, const Doll *d, size_t bone) { PUSH(m, *to, (Event){name, (float)t, -1.f, bone == NO_BONE ? NULL : d->f->joints.p[bone].name}); }
 static inline size_t made_hand(const Doll *d, int k) { return d->has_arm[k] ? d->arms[k][2] : NO_BONE; }
 static inline void made_thing(Mem *m, Made *o, const char *name, Mesh mesh) { PUSH(m, o->things, (Thing1){name, mesh}); }

@@ -119,7 +119,7 @@ static void settle(Mem *m, const Figure *f, Clip *c, Leds feet) {
         float low = 0.f;
         for (size_t k = 0; k < feet.n; k++) {
             const size_t *l = feet.p[k].limb;
-            V3 up = limb_at(f, c->frames.p[i], l[0]).t, mid = limb_at(f, c->frames.p[i], l[1]).t, end = limb_at(f, c->frames.p[i], l[2]).t;
+            V3 up = member_at(f, c->frames.p[i], l[0]).t, mid = member_at(f, c->frames.p[i], l[1]).t, end = member_at(f, c->frames.p[i], l[2]).t;
             // A little bent, or about as straight as the clip has it: a knee shows a millimetre there.
             float long_ = len(sub(mid, up)) + len(sub(end, mid)), far = withinf(len(sub(end, up)) + long_ * 0.003f, long_ * 0.995f, long_ * 0.9995f);
             V3 d = sub(up, AT(feet.p[k].to, i));
@@ -139,14 +139,14 @@ static void settle(Mem *m, const Figure *f, Clip *c, Leds feet) {
             for (int64_t k = -w; k <= w; k++) down += at_frame(most, (int64_t)i + k, c->looped);
             down /= (float)(2 * w + 1);
             Pose p = c->frames.p[i];
-            Trs to = limb_at(f, p, body), own = p.p[body];
+            Trs to = member_at(f, p, body), own = p.p[body];
             to.t = add(to.t, v3(0.f, 0.f, -down));
-            limb_global(f, p, body, &to);
+            member_global(f, p, body, &to);
             own.t = p.p[body].t;
             p.p[body] = own;
         }
     }
-    for (size_t i = 0; i < n; i++) for (size_t k = 0; k < feet.n; k++) limb_bend(f, c->frames.p[i], feet.p[k].limb, AT(feet.p[k].to, i), NULL, 1.f, 0.f);
+    for (size_t i = 0; i < n; i++) for (size_t k = 0; k < feet.n; k++) member_bend(f, c->frames.p[i], feet.p[k].limb, AT(feet.p[k].to, i), NULL, 1.f, 0.f);
 }
 
 typedef struct { size_t from, to; V2 first, last; } End;
@@ -196,7 +196,7 @@ static void hold_once(Mem *m, const Figure *f, Clip *c, Stands stands, V3 way, P
     for (size_t s = 0; s < stands.n; s++) {
         const Stand *st = &stands.p[s];
         Led led;
-        if (!limb_of(f, st->foot, led.limb)) continue;
+        if (!member_of(f, st->foot, led.limb)) continue;
         FootSkin sole = motion_skin(m, f, st->foot, rest, 600);
         V3ss at = {0};
         Floats low = {0};
@@ -261,7 +261,7 @@ static void hold_once(Mem *m, const Figure *f, Clip *c, Stands stands, V3 way, P
         led.to = (V3s){0};
         SIZED(m, led.to, n);
         for (size_t i = 0; i < n; i++) {
-            V3 t = limb_at(f, c->frames.p[i], st->foot).t;
+            V3 t = member_at(f, c->frames.p[i], st->foot).t;
             led.to.p[i] = is.p[i] ? add(t, v3(by.p[i].c[0], by.p[i].c[1], -low.p[i])) : between_stands(&h, ends, i, t);
         }
         PUSH(m, feet, led);
@@ -294,8 +294,8 @@ void sole_helpers(Mem *m, const Figure *f, Clip *c) {
         size_t k = starts_with(name, "ik_") ? rig_joint(f, name + 3) : NO_BONE;
         if (k == NO_BONE || k == j) continue;
         // Turned as the bone is turned, from its own rest.
-        Trs g = limb_at(f, c->frames.p[i], k), to = {g.t, quat_norm(quat_mul(quat_mul(g.r, quat_inv(rest.p[k].r)), rest.p[j].r)), v3(1.f, 1.f, 1.f)};
-        limb_global(f, c->frames.p[i], j, &to);
+        Trs g = member_at(f, c->frames.p[i], k), to = {g.t, quat_norm(quat_mul(quat_mul(g.r, quat_inv(rest.p[k].r)), rest.p[j].r)), v3(1.f, 1.f, 1.f)};
+        member_global(f, c->frames.p[i], j, &to);
     }
 }
 static V3 going_on(V3s v, int64_t i) {

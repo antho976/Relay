@@ -30,14 +30,14 @@ static bool go_body(Mem *m, const Figure *f, RestParts parts, GoBody *b, const c
     Pose rest = b->rest;
     for (int k = 0; k < 2; k++)
         for (int i = 0; i < 3; i++)
-            if ((b->legs[k][i] = limb_find(names, LEG[k][i])) == NO_BONE) { *why = rig_words(m, "go() needs a body with a %s", LEG[k][i]); return false; }
+            if ((b->legs[k][i] = member_find(names, LEG[k][i])) == NO_BONE) { *why = rig_words(m, "go() needs a body with a %s", LEG[k][i]); return false; }
     for (int k = 0; k < 2; k++) {
         size_t a[3];
         bool all = true;
-        for (int i = 0; i < 3; i++) all &= (a[i] = limb_find(names, ARM[k][i])) != NO_BONE;
+        for (int i = 0; i < 3; i++) all &= (a[i] = member_find(names, ARM[k][i])) != NO_BONE;
         if (all) memcpy(b->arms[b->many++], a, sizeof a);
     }
-    if ((b->pelvis = limb_find(names, "pelvis")) == NO_BONE) { *why = "go() needs a body with a pelvis"; return false; }
+    if ((b->pelvis = member_find(names, "pelvis")) == NO_BONE) { *why = "go() needs a body with a pelvis"; return false; }
 #define REST(j) AT(rest, j).t
     const size_t (*legs)[3] = (const size_t (*)[3])b->legs;
     float whole = motion_size(f, rest);
@@ -83,7 +83,7 @@ static bool go_body(Mem *m, const Figure *f, RestParts parts, GoBody *b, const c
     for (int k = 0; k < 2; k++) { s->lap[k] = leastf(at_share(over[k], over[k].n * 9 / 10, 0.07f * whole), 0.2f * whole); s->soles[k] = sole_new(m, f, rest, legs[k][2], b->toes[k]); }
     for (size_t j = 0; j < names.n; j++) if (starts_with(names.p[j], "spine_") && strlen(names.p[j]) == 8) PUSH(m, b->spine, j);
     static const char *const NECK[2] = {"neck_01", "head"};
-    for (int i = 0; i < 2; i++) { size_t j = limb_find(names, NECK[i]); if (j != NO_BONE) PUSH(m, b->neck, j); }
+    for (int i = 0; i < 2; i++) { size_t j = member_find(names, NECK[i]); if (j != NO_BONE) PUSH(m, b->neck, j); }
     return true;
 }
 /// Where the ankle of a foot is, back and up, that would be tipped so without its shoe.
@@ -101,21 +101,21 @@ static const char *part_on(const char *part, int k) {
     return ALL[part[0] == 'f' ? 0 : part[0] == 'k' ? 1 : 2][k];
 }
 static void key7(GoPlan *p, Keys *to, double t, float a, float b, float c, float d, float e, float f, float g) { PUSH(p->m, *to, (Key){.t = t, .ease = EASE_SMOOTH, .c = {a, b, c, d, e, f, g}}); }
-void plan_hip(GoPlan *p, double t, float x, float y, float z) { key7(p, &p->hips, t, x, y, z, 0.f, 0.f, 0.f, 0.f); }
-void plan_trunk(GoPlan *p, double t, float lean, float turned, float tip, float back, float wrung) { key7(p, &p->trunk, t, lean, turned, tip, back, wrung, 0.f, 0.f); }
-void plan_see(GoPlan *p, double t, float down) { key7(p, &p->look, t, down, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f); }
-void plan_foot(GoPlan *p, int k, double t, FootLies v) { key7(p, &p->feet[k], t, v.c[0], v.c[1], v.c[2], v.c[3], v.c[4], 0.f, 0.f); }
-Key plan_last(const GoPlan *p, int k) { const Keys *h = &p->hands[k]; return h->n ? h->p[h->n - 1] : (Key){0}; }
+void intent_hip(GoPlan *p, double t, float x, float y, float z) { key7(p, &p->hips, t, x, y, z, 0.f, 0.f, 0.f, 0.f); }
+void intent_trunk(GoPlan *p, double t, float lean, float turned, float tip, float back, float wrung) { key7(p, &p->trunk, t, lean, turned, tip, back, wrung, 0.f, 0.f); }
+void intent_see(GoPlan *p, double t, float down) { key7(p, &p->look, t, down, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f); }
+void intent_foot(GoPlan *p, int k, double t, FootLies v) { key7(p, &p->feet[k], t, v.c[0], v.c[1], v.c[2], v.c[3], v.c[4], 0.f, 0.f); }
+Key intent_last(const GoPlan *p, int k) { const Keys *h = &p->hands[k]; return h->n ? h->p[h->n - 1] : (Key){0}; }
 static void hand_as(GoPlan *p, int k, double t, V3 at, float there, float thigh, float along, float flat) { key7(p, &p->hands[k], t, at.c[0], at.c[1], at.c[2], there, thigh, along, flat); }
-void plan_hand(GoPlan *p, int k, double t, V3 at) { hand_as(p, k, t, at, 1.f, 0.f, plan_last(p, k).c[5], 1.f); }
+void intent_hand(GoPlan *p, int k, double t, V3 at) { hand_as(p, k, t, at, 1.f, 0.f, intent_last(p, k).c[5], 1.f); }
 /// A hand on its way, held as its arm brings it.
-static void wave(GoPlan *p, int k, double t, V3 at) { hand_as(p, k, t, at, 1.f, 0.f, plan_last(p, k).c[5], 0.f); }
-static V3 hand_at(const GoPlan *p, int k) { Key l = plan_last(p, k); return v3(l.c[0], l.c[1], l.c[2]); }
+static void wave(GoPlan *p, int k, double t, V3 at) { hand_as(p, k, t, at, 1.f, 0.f, intent_last(p, k).c[5], 0.f); }
+static V3 hand_at(const GoPlan *p, int k) { Key l = intent_last(p, k); return v3(l.c[0], l.c[1], l.c[2]); }
 /// A hand on a thigh, `along` of the way from hip to knee.
-static void on_thigh(GoPlan *p, int k, double t, float much, float along) { hand_as(p, k, t, hand_at(p, k), 0.f, much, along, plan_last(p, k).c[6]); }
-static void hang(GoPlan *p, int k, double t) { hand_as(p, k, t, hand_at(p, k), 0.f, 0.f, plan_last(p, k).c[5], plan_last(p, k).c[6]); }
-void plan_rest(GoPlan *p, const char *part, double t) { for (size_t i = 0; i < p->open.n; i++) if (eq(p->open.p[i].part, part)) return; PUSH(p->m, p->open, (GoRest){part, t, 0.}); }
-void plan_lift(GoPlan *p, const char *part, double t) {
+static void on_thigh(GoPlan *p, int k, double t, float much, float along) { hand_as(p, k, t, hand_at(p, k), 0.f, much, along, intent_last(p, k).c[6]); }
+static void hang(GoPlan *p, int k, double t) { hand_as(p, k, t, hand_at(p, k), 0.f, 0.f, intent_last(p, k).c[5], intent_last(p, k).c[6]); }
+void intent_rest(GoPlan *p, const char *part, double t) { for (size_t i = 0; i < p->open.n; i++) if (eq(p->open.p[i].part, part)) return; PUSH(p->m, p->open, (GoRest){part, t, 0.}); }
+void intent_lift(GoPlan *p, const char *part, double t) {
     for (size_t i = 0; i < p->open.n; i++) {
         if (!eq(p->open.p[i].part, part)) continue;
         PUSH(p->m, p->rests, (GoRest){p->open.p[i].part, p->open.p[i].from, t});
@@ -124,16 +124,16 @@ void plan_lift(GoPlan *p, const char *part, double t) {
         return;
     }
 }
-void plan_put(GoPlan *p, const char *part, int k, double t) { plan_rest(p, part_on(part, k), t); }
-void plan_free(GoPlan *p, const char *part, int k, double t) { plan_lift(p, part_on(part, k), t); }
+void intent_put(GoPlan *p, const char *part, int k, double t) { intent_rest(p, part_on(part, k), t); }
+void intent_free(GoPlan *p, const char *part, int k, double t) { intent_lift(p, part_on(part, k), t); }
 /// A hand on the floor taken up and put down at another place there.
 static void step(GoPlan *p, int k, double from, double to, V3 at) {
     V3 was = hand_at(p, k);
-    plan_free(p, "hand", k, from);
-    plan_hand(p, k, from, was);
-    plan_hand(p, k, (from + to) / 2., v3((was.c[0] + at.c[0]) / 2.f, (was.c[1] + at.c[1]) / 2.f, mostf(was.c[2], at.c[2]) + 0.10f * p->b->whole));
-    plan_hand(p, k, to, at);
-    plan_put(p, "hand", k, to);
+    intent_free(p, "hand", k, from);
+    intent_hand(p, k, from, was);
+    intent_hand(p, k, (from + to) / 2., v3((was.c[0] + at.c[0]) / 2.f, (was.c[1] + at.c[1]) / 2.f, mostf(was.c[2], at.c[2]) + 0.10f * p->b->whole));
+    intent_hand(p, k, to, at);
+    intent_put(p, "hand", k, to);
 }
 /// What has no key at `t` yet is held to where it last was: passing through, or, with `stop`, stopping there.
 static void stay_on(GoPlan *p, Keys *k, double t, bool stop) {
@@ -152,7 +152,7 @@ static void stays(GoPlan *p, double t, bool stop) {
     for (int k = 0; k < 2; k++) { stay_on(p, &p->feet[k], t, stop); stay_on(p, &p->hands[k], t, stop); if (stop) stay_on(p, &p->out[k], t, stop); }
     if (stop) { stay_on(p, &p->belly, t, stop); p->now = t; }
 }
-void plan_stay_from(GoPlan *p, double t) { stays(p, t, false); }
+void intent_stay_from(GoPlan *p, double t) { stays(p, t, false); }
 
 // ---- where things are in it
 /// How far down its thighs a body on its knees has its hands: as far as its arms hang, bent a little.
@@ -235,17 +235,17 @@ typedef struct { double t; float on, up, tip; } Lifted;
 static void put_down(GoPlan *p, int k, double from, double to, FootLies was, const Lifted by[3]) {
     FootLies end = flat_foot(p, k);
     for (int i = 0; i < 3; i++)
-        plan_foot(p, k, from + (to - from) * by[i].t, (FootLies){{end.c[0], was.c[1] + (end.c[1] - was.c[1]) * by[i].on, end.c[2] + by[i].up * p->b->whole, by[i].tip, 0.f}});
-    plan_foot(p, k, to, end);
-    plan_put(p, "foot", k, to);
+        intent_foot(p, k, from + (to - from) * by[i].t, (FootLies){{end.c[0], was.c[1] + (end.c[1] - was.c[1]) * by[i].on, end.c[2] + by[i].up * p->b->whole, by[i].tip, 0.f}});
+    intent_foot(p, k, to, end);
+    intent_put(p, "foot", k, to);
 }
 /// One foot put a little ahead of the other: nobody sits with two alike.
 static void stretch(GoPlan *p, int k, double from, double to, float far) {
     // Up first, then on: one that goes as it rises drags.
     static const Lifted BY[3] = {{0.27, 0.10f, 0.030f, 9.f}, {0.55, 0.62f, 0.044f, 0.f}, {0.83, 0.98f, 0.014f, -5.f}};
     FootLies was = flat_foot(p, k);
-    plan_foot(p, k, from, was);
-    plan_free(p, "foot", k, from);
+    intent_foot(p, k, from, was);
+    intent_free(p, "foot", k, from);
     p->spot[k][1] -= far;
     p->fore[k] += far;
     put_down(p, k, from, to, was, BY);
@@ -254,8 +254,8 @@ static void stretch(GoPlan *p, int k, double from, double to, float far) {
 static void tread(GoPlan *p, int k, double from, double to, float back) {
     static const Lifted BY[3] = {{0.27, 0.12f, 0.035f, 10.f}, {0.58, 0.66f, 0.045f, 2.f}, {0.85, 0.98f, 0.012f, 4.f}};
     FootLies was = flat_foot(p, k);
-    plan_foot(p, k, from, was);
-    plan_free(p, "foot", k, from);
+    intent_foot(p, k, from, was);
+    intent_free(p, "foot", k, from);
     p->spot[k][1] += back;
     put_down(p, k, from, to, was, BY);
 }
@@ -263,16 +263,16 @@ static void tread(GoPlan *p, int k, double from, double to, float back) {
 static void feet_to(GoPlan *p, bool laid, double from, double to) {
     for (int k = 0; k < 2; k++) {
         FootLies was = last_foot(p->feet[k]), end = behind(p, k, laid), mid;
-        plan_free(p, "foot", k, from);
-        plan_foot(p, k, from, was);
+        intent_free(p, "foot", k, from);
+        intent_foot(p, k, from, was);
         for (int i = 0; i < 5; i++) mid.c[i] = (was.c[i] + end.c[i]) / 2.f;
         mid.c[2] += 0.05f * p->b->whole;
         // The long toe of a high heel swings lower.
         const Sole *sole = &p->b->soles[k];
         if (sole->pitch > 0.f) { double t = sole_worn(sole, (double)mid.c[3]); mid.c[2] = mostf(mid.c[2], sole_clear(sole, t, sole_worn(sole, (double)mid.c[4]) / t) + 0.05f * p->b->whole); }
-        plan_foot(p, k, (from + to) / 2., mid);
-        plan_foot(p, k, to, end);
-        plan_put(p, "foot", k, to);
+        intent_foot(p, k, (from + to) / 2., mid);
+        intent_foot(p, k, to, end);
+        intent_put(p, "foot", k, to);
     }
 }
 
@@ -281,20 +281,20 @@ static void feet_to(GoPlan *p, bool laid, double from, double to) {
 typedef struct { GoPlan *p; const GoSize *s; double t0, long_; int d, f; float w, high; V3 stand; float spots[2][2]; float over_d, over_f; } Going;
 static float side_of(const Going *g, int k, float much) { return g->stand.c[0] + (g->spots[k][0] - g->stand.c[0]) * much; }
 #define WHEN(u) (g->t0 + (u) * g->long_)
-#define HIP(u, x, y, z) plan_hip(p, WHEN(u), x, y, z)
-#define HIP3(u, v) do { V3 v_ = (v); plan_hip(p, WHEN(u), v_.c[0], v_.c[1], v_.c[2]); } while (0)
-#define LEAN(u, hips, tip, back) plan_trunk(p, WHEN(u), hips, 0.f, tip, back, 0.f)
-#define WRING(u, hips, tip, back, wrung) plan_trunk(p, WHEN(u), hips, 0.f, tip, back, wrung)
-#define SEE(u, down) plan_see(p, WHEN(u), down)
+#define HIP(u, x, y, z) intent_hip(p, WHEN(u), x, y, z)
+#define HIP3(u, v) do { V3 v_ = (v); intent_hip(p, WHEN(u), v_.c[0], v_.c[1], v_.c[2]); } while (0)
+#define LEAN(u, hips, tip, back) intent_trunk(p, WHEN(u), hips, 0.f, tip, back, 0.f)
+#define WRING(u, hips, tip, back, wrung) intent_trunk(p, WHEN(u), hips, 0.f, tip, back, wrung)
+#define SEE(u, down) intent_see(p, WHEN(u), down)
 #define GLANCE(u, down, left) key7(p, &p->look, WHEN(u), down, left, 0.f, 0.f, 0.f, 0.f, 0.f)
-#define FOOT(k, u, v) plan_foot(p, k, WHEN(u), v)
-#define FOOT5(k, u, ...) plan_foot(p, k, WHEN(u), (FootLies){{__VA_ARGS__}})
-#define HAND(k, u, ...) plan_hand(p, k, WHEN(u), __VA_ARGS__)
+#define FOOT(k, u, v) intent_foot(p, k, WHEN(u), v)
+#define FOOT5(k, u, ...) intent_foot(p, k, WHEN(u), (FootLies){{__VA_ARGS__}})
+#define HAND(k, u, ...) intent_hand(p, k, WHEN(u), __VA_ARGS__)
 #define WAVE(k, u, ...) wave(p, k, WHEN(u), __VA_ARGS__)
 #define THIGH(k, u, much, along) on_thigh(p, k, WHEN(u), much, along)
 #define HANG(k, u) hang(p, k, WHEN(u))
-#define PUT(part, k, u) plan_put(p, part, k, WHEN(u))
-#define FREE(part, k, u) plan_free(p, part, k, WHEN(u))
+#define PUT(part, k, u) intent_put(p, part, k, WHEN(u))
+#define FREE(part, k, u) intent_free(p, part, k, WHEN(u))
 #define GOING GoPlan *p = g->p; const GoSize *s = g->s; const int d = g->d, f = g->f; const float w = g->w, high = g->high; const V3 stand = g->stand; (void)s; (void)d; (void)f; (void)w; (void)high; (void)stand
 
 static void onto_knee(const Going *g) {
@@ -351,7 +351,7 @@ static void knee_to_kneel(const Going *g) {
     LEAN(1., 2.f, 0.f, 4.f);
     SEE(0.4, 14.f);
     SEE(1., 4.f);
-    for (int k = 0; k < 2; k++) if (p->help) { THIGH(k, 0.42, plan_last(p, k).c[4], 0.6f); THIGH(k, 0.95, 1.f, lap_at(s)); } else HANG(k, 0.6);
+    for (int k = 0; k < 2; k++) if (p->help) { THIGH(k, 0.42, intent_last(p, k).c[4], 0.6f); THIGH(k, 0.95, 1.f, lap_at(s)); } else HANG(k, 0.6);
     HIP3(1., hip);
 }
 static void kneel_to_knee(const Going *g) {
@@ -502,8 +502,8 @@ static void onto_front(const Going *g) {
     LEAN(0.57, up * 0.9f, 0.f, up * 0.05f);
     LEAN(0.84, 91.f, 0.f, -4.f);
     SEE(1., 80.f);
-    plan_rest(p, "seat", WHEN(0.84));
-    plan_rest(p, "back", WHEN(0.85));
+    intent_rest(p, "seat", WHEN(0.84));
+    intent_rest(p, "back", WHEN(0.85));
 }
 static void up_from_front(const Going *g) {
     GOING;
@@ -511,8 +511,8 @@ static void up_from_front(const Going *g) {
     V3 hip = table(p, &up);
     // Having crawled, its elbows come in under it.
     if (p->belly.n) { float was = p->belly.p[p->belly.n - 1].c[0]; PUSH(p->m, p->belly, (Key){.t = WHEN(0.08), .ease = EASE_SMOOTH, .c = {was}}); PUSH(p->m, p->belly, (Key){.t = WHEN(0.46), .ease = EASE_SMOOTH}); }
-    plan_lift(p, "seat", WHEN(0.10));
-    plan_lift(p, "back", WHEN(0.08));
+    intent_lift(p, "seat", WHEN(0.10));
+    intent_lift(p, "back", WHEN(0.08));
     HIP3(0.08, last3(p->hips, hip));
     HIP(0.46, stand.c[0], hip.c[1] - s->thigh * 0.45f, hip.c[2] * 0.62f);
     HIP3(0.80, hip);
@@ -555,7 +555,7 @@ static void sits(const Going *g) {
 #undef Y
     WRING(0.53, 42.f, 4.f * sd, 17.f, 9.f * sd);
     HIP(0.635, side_of(g, d, 0.30f), h.c[1] - 0.004f * w, h.c[2] + 0.003f * w);
-    plan_rest(p, "seat", WHEN(0.635));
+    intent_rest(p, "seat", WHEN(0.635));
     // The hips have stopped, and what is over them has not.
     WRING(0.70, 33.f, 5.f * sd, 27.f, 6.f * sd);
     GLANCE(0.68, 40.f, 6.f * sd);
@@ -613,7 +613,7 @@ static void up_from_seat(const Going *g) {
     WRING(0.13, -5.f, 2.f * sf, 14.f, 3.f * sf);
     HIP(0.27, x, h.c[1] - 0.012f * w, h.c[2]);
     WRING(0.39, 46.f, 3.f * sd, 17.f, 8.f * sf);
-    plan_lift(p, "seat", WHEN(0.40));
+    intent_lift(p, "seat", WHEN(0.40));
     HIP(0.42, side_of(g, d, 0.24f), Y(0.90f), h.c[2] + 0.014f * w);
     WRING(0.50, 47.f, 4.f * sd, 20.f, 9.f * sf);
     HIP(0.58, side_of(g, d, 0.34f), Y(0.46f), h.c[2] + (high - h.c[2]) * 0.40f);
@@ -671,7 +671,7 @@ static void onto_floor(const Going *g) {
     WRING(0.56, 6.f, 7.f * sd, 52.f, 13.f * sd);
     WRING(0.68, -8.f, 5.f * sd, 40.f, 11.f * sd);
     HIP3(0.68, h);
-    plan_rest(p, "seat", WHEN(0.68));
+    intent_rest(p, "seat", WHEN(0.68));
     HIP3(1., h);
     WRING(0.86, -lean_back(s) * 0.75f, 1.f * sd, 14.f, 2.f * sd);
     stretch(p, f, WHEN(0.77), WHEN(0.96), 0.09f * w);
@@ -691,7 +691,7 @@ static void up_from_floor(const Going *g) {
     HIP3(0.28, h);
     LEAN(0.14, -lean_back(s), 0.f, 14.f);
     WRING(0.36, -10.f, 5.f * sd, 62.f, 8.f * sd);
-    plan_lift(p, "seat", WHEN(0.36));
+    intent_lift(p, "seat", WHEN(0.36));
     HIP(0.47, end.c[0], Y(0.45f), high * 0.33f);
     WRING(0.5, 8.f, 3.f * sd, 60.f, 4.f * sd);
     HIP(0.62, end.c[0], Y(0.15f), high * 0.46f);
@@ -712,7 +712,7 @@ static void up_from_floor(const Going *g) {
         HAND(k, 0.34 + late, q);
         FREE("hand", k, 0.34 + late);
         // Up off the floor by its heel before it goes on: its fingers would drag.
-        hand_as(p, k, WHEN(0.375 + late), v3(q.c[0] + 0.012f * w * sk, q.c[1] - 0.02f * w, q.c[2] + 0.08f * w), 1.f, 0.f, plan_last(p, k).c[5], 0.5f);
+        hand_as(p, k, WHEN(0.375 + late), v3(q.c[0] + 0.012f * w * sk, q.c[1] - 0.02f * w, q.c[2] + 0.08f * w), 1.f, 0.f, intent_last(p, k).c[5], 0.5f);
         // Round the legs to the knees.
         WAVE(k, 0.43 + late, v3((fabsf(p->spot[k][0]) + 0.19f * w) * sk, q.c[1] * 0.45f + p->spot[k][1] * 0.55f, s->shin * 0.66f));
         WAVE(k, 0.50 + late, v3(p->spot[k][0] + 0.13f * w * sk, p->spot[k][1] + 0.12f * w, s->shin * 0.95f));
@@ -731,7 +731,7 @@ static void on_back(const Going *g, bool down) {
     HIP3(1., h);
     SEE(0.5, -20.f);
     SEE(1., down ? -84.f : 0.f);
-    if (down) { plan_rest(p, "back", WHEN(0.9)); plan_rest(p, "head", WHEN(0.98)); } else { plan_lift(p, "head", WHEN(0.05)); plan_lift(p, "back", WHEN(0.16)); }
+    if (down) { intent_rest(p, "back", WHEN(0.9)); intent_rest(p, "head", WHEN(0.98)); } else { intent_lift(p, "head", WHEN(0.05)); intent_lift(p, "back", WHEN(0.16)); }
     for (int k = 0; k < 2; k++) {
         // Beside it as it lies, under its shoulders as it props itself up.
         V3 q = propped(p, k, h), by = v3(q.c[0] * 1.25f, h.c[1] + 0.02f * w, q.c[2]);
@@ -778,7 +778,7 @@ static void go_one(GoPlan *p, Down to, double long_) {
     else if (FROM(DOWN_BACK, DOWN_FLOOR)) on_back(g, false);
     p->at = to;
     p->now = g->t0 + long_;
-    plan_stay_from(p, g->t0 + long_);
+    intent_stay_from(p, g->t0 + long_);
 }
 /// How long a person takes from one to the next.
 static double seconds(Down from, Down to) {
@@ -826,11 +826,11 @@ static void sat_idles(GoPlan *p, double from, double long_) {
         double o = from + one * (double)i;
         float s = SIDE_OF(i % 2 == 0 ? 1 - p->down : p->down);
         LOOK(o + one * 0.30, l.c[0] - 5.f * much, l.c[1] + 17.f * s * much);
-        plan_hip(p, o + one * 0.46, h.c[0] + 0.014f * w * s * much, h.c[1], h.c[2]);
-        plan_trunk(p, o + one * 0.50, t.c[0] + 5.f * much, 0.f, t.c[2] - 2.5f * s * much, t.c[3] + 4.f * much, t.c[4] + 5.f * s * much);
+        intent_hip(p, o + one * 0.46, h.c[0] + 0.014f * w * s * much, h.c[1], h.c[2]);
+        intent_trunk(p, o + one * 0.50, t.c[0] + 5.f * much, 0.f, t.c[2] - 2.5f * s * much, t.c[3] + 4.f * much, t.c[4] + 5.f * s * much);
         LOOK(o + one * 0.62, l.c[0] + 2.f * much, l.c[1] + 14.f * s * much);
-        plan_hip(p, o + one, h.c[0], h.c[1], h.c[2]);
-        plan_trunk(p, o + one, t.c[0], t.c[1], t.c[2], t.c[3], t.c[4]);
+        intent_hip(p, o + one, h.c[0], h.c[1], h.c[2]);
+        intent_trunk(p, o + one, t.c[0], t.c[1], t.c[2], t.c[3], t.c[4]);
         LOOK(o + one, l.c[0], l.c[1]);
     }
 }
@@ -845,10 +845,10 @@ static void crawls(GoPlan *p, float speed, uint32_t cycles) {
         double t = (double)i / (double)n, beat = TAUd * (t * (double)cycles), at = t * whole;
         // It sways into the first step and out of the last.
         float go = speed * (float)at, much = (float)least(least(at, (1. - t) * whole) / (cycle * 0.4), 1.), sway = (float)sin(beat - 0.6);
-        plan_hip(p, t0 + at, hip.c[0] + 0.022f * w * much * sway, hip.c[1] - go, hip.c[2] - 0.012f * w * much);
-        plan_trunk(p, t0 + at, up * 0.86f, 5.f * much * (float)cos(beat - 0.6), 3.f * much * sway, up * 0.14f, 0.f);
+        intent_hip(p, t0 + at, hip.c[0] + 0.022f * w * much * sway, hip.c[1] - go, hip.c[2] - 0.012f * w * much);
+        intent_trunk(p, t0 + at, up * 0.86f, 5.f * much * (float)cos(beat - 0.6), 3.f * much * sway, up * 0.14f, 0.f);
     }
-    plan_see(p, t0 + whole, 34.f);
+    intent_see(p, t0 + whole, 34.f);
     // Where a limb's place is under the body as it lands: half a stand ahead of the middle.
     float ahead = step_ * (float)(1. - swing) / 2.f;
     V3 knees[2] = {p->knee[0], p->knee[1]}, palms[2] = {palm_at(p, 0, hip), palm_at(p, 1, hip)};
@@ -866,24 +866,24 @@ static void crawls(GoPlan *p, float speed, uint32_t cycles) {
                 V3 mid = v3((at.c[0] + to.c[0]) / 2.f, (at.c[1] + to.c[1]) / 2.f, base.c[2] + (hand ? 0.055f : 0.03f) * w);
                 double when[3] = {off, (off + down) / 2., down};
                 V3 by[3] = {at, mid, to};
-                plan_free(p, part, k, off);
-                if (!hand) plan_free(p, "foot", k, off);
+                intent_free(p, part, k, off);
+                if (!hand) intent_free(p, "foot", k, off);
                 for (int i = 0; i < 3; i++) {
-                    if (hand) { plan_hand(p, k, when[i], by[i]); continue; }
+                    if (hand) { intent_hand(p, k, when[i], by[i]); continue; }
                     p->knee[k] = by[i];
                     FootLies foot = behind(p, k, true);
                     foot.c[2] += by[i].c[2] - base.c[2];
-                    plan_foot(p, k, when[i], foot);
+                    intent_foot(p, k, when[i], foot);
                 }
-                if (!hand) plan_put(p, "foot", k, down);
-                plan_put(p, part, k, down);
+                if (!hand) intent_put(p, "foot", k, down);
+                intent_put(p, part, k, down);
                 at = to;
             }
             if (!hand) p->knee[k] = at;
         }
     for (int k = 0; k < 2; k++) p->spot[k][1] = p->spot[k][1] - speed * (float)whole;
     p->now = t0 + whole;
-    plan_stay_from(p, p->now);
+    intent_stay_from(p, p->now);
 }
 
 // ---- one moment of the plan as a pose
@@ -897,7 +897,7 @@ Quat go_lay(V3 a, V3 b, V3 to_a, V3 to_b) {
 /// Where the plan lies in the world, and what it begins as.
 typedef struct { const GoBody *b; const GoPlan *p; Pose first; Quat yaw; V3 origin; Words names; } Placed;
 static V3 world(const Placed *q, V3 v) { return add(quat_turn(q->yaw, v), q->origin); }
-static float first1(Keys k, double t) { float o[7]; limb_along(k, 7, t, -1., o); return o[0]; }
+static float first1(Keys k, double t) { float o[7]; member_along(k, 7, t, -1., o); return o[0]; }
 static void pose_at(Mem *m, const Placed *q, double t, float breath, V3 over, Pose o) {
     const GoBody *b = q->b;
     const GoPlan *p = q->p;
@@ -910,37 +910,37 @@ static void pose_at(Mem *m, const Placed *q, double t, float breath, V3 over, Po
     AT(o, 0) = AT(q->first, 0);
     V3 hips = limb_along3(p->hips, t, -1.);
     float trunk[5], see[2];
-    limb_along(p->trunk, 5, t, -1., trunk);
-    limb_along(p->look, 2, t, -1., see);
+    member_along(p->trunk, 5, t, -1., trunk);
+    member_along(p->look, 2, t, -1., see);
     float lean = trunk[0], turned = trunk[1], tip = trunk[2], back = trunk[3], wrung = trunk[4];
     Quat body = quat_mul(yaw, quat_mul(turn_by(ZWAY, turned), quat_mul(turn_by(YWAY, tip), turn_by(XWAY, lean))));
     V3 mid = lerp(AT(rest, b->legs[0][0]).t, AT(rest, b->legs[1][0]).t, 0.5f);
     Trs g = {add(add(world(q, hips), over), quat_turn(body, sub(AT(rest, b->pelvis).t, mid))), quat_norm(quat_mul(body, AT(rest, b->pelvis).r)), {{1.f, 1.f, 1.f}}};
-    limb_global(f, o, b->pelvis, &g);
+    member_global(f, o, b->pelvis, &g);
     float n = (float)(b->spine.n ? b->spine.n : 1);
-    for (size_t i = 0; i < b->spine.n; i++) limb_give(rest, o, b->spine.p[i], quat_mul(turn_by(ZWAY, (wrung - turned * 1.4f) / n), quat_mul(turn_by(YWAY, -tip * 1.2f / n), turn_by(XWAY, (back - breath * 1.6f) / n))));
+    for (size_t i = 0; i < b->spine.n; i++) member_give(rest, o, b->spine.p[i], quat_mul(turn_by(ZWAY, (wrung - turned * 1.4f) / n), quat_mul(turn_by(YWAY, -tip * 1.2f / n), turn_by(XWAY, (back - breath * 1.6f) / n))));
     // It looks where it goes, not where its chest does.
     float all = lean + back;
     n = (float)b->neck.n;
-    for (size_t i = 0; i < b->neck.n; i++) limb_give(rest, o, b->neck.p[i], quat_mul(turn_by(ZWAY, see[1] / n), turn_by(XWAY, (withinf(see[0] - all, -62.f, 45.f) + breath * 0.8f) / n)));
+    for (size_t i = 0; i < b->neck.n; i++) member_give(rest, o, b->neck.p[i], quat_mul(turn_by(ZWAY, see[1] / n), turn_by(XWAY, (withinf(see[0] - all, -62.f, 45.f) + breath * 0.8f) / n)));
     // The arms hang from wherever the shoulders are, a little with the chest.
     for (size_t k = 0; k < b->many; k++) {
         const size_t *arm = b->arms[k];
         size_t on = AT(f->joints, arm[0]).parent;
         if (on == NO_BONE) on = 0;
-        Quat chest = limb_at(f, o, on).r, down = quat_between(sub(AT(rest, arm[1]).t, AT(rest, arm[0]).t), v3(0.13f * SIDE_OF(k), 0.02f - withinf(all / 90.f, -0.3f, 0.6f) * 0.12f, -1.f));
+        Quat chest = member_at(f, o, on).r, down = quat_between(sub(AT(rest, arm[1]).t, AT(rest, arm[0]).t), v3(0.13f * SIDE_OF(k), 0.02f - withinf(all / 90.f, -0.3f, 0.6f) * 0.12f, -1.f));
         float flat = leastf(fabsf(all) / 90.f, 1.f);
         Quat hung = quat_norm(quat_mul(quat_mul(yaw, down), AT(rest, arm[0]).r)), with = quat_norm(quat_mul(quat_mul(chest, quat_inv(AT(rest, on).r)), quat_mul(down, AT(rest, arm[0]).r)));
-        limb_turned(f, o, arm[0], quat_slerp(with, hung, 0.65f + 0.25f * flat), 1.f);
-        limb_give(rest, o, arm[1], quat_mul(quat_inv(down), quat_mul(turn_by(XWAY, -14.f), down)));
+        member_turned(f, o, arm[0], quat_slerp(with, hung, 0.65f + 0.25f * flat), 1.f);
+        member_give(rest, o, arm[1], quat_mul(quat_inv(down), quat_mul(turn_by(XWAY, -14.f), down)));
     }
     // The legs: an ankle where its foot has it, the knee the way a knee goes.
     V3 left = quat_turn(yaw, XWAY);
     for (int k = 0; k < 2; k++) {
         const size_t *leg = b->legs[k];
         float v[5], drawn = p->out[k].n ? clamp01f(first1(p->out[k], t)) : 0.f;
-        limb_along(p->feet[k], 5, t, -1., v);
-        V3 hip = limb_at(f, o, leg[0]).t, ankle = world(q, v3(v[0], v[1], v[2])), d = unit(sub(ankle, hip));
+        member_along(p->feet[k], 5, t, -1., v);
+        V3 hip = member_at(f, o, leg[0]).t, ankle = world(q, v3(v[0], v[1], v[2])), d = unit(sub(ankle, hip));
         // A foot in the air is not reached for with a leg pulled straight: from bent to that a knee goes in one frame.
         float whole = s->thigh + s->shin, much = len(sub(ankle, hip)) / whole;
         if (much > EASY) {
@@ -957,14 +957,14 @@ static void pose_at(Mem *m, const Placed *q, double t, float breath, V3 over, Po
         V3 to_pole = sub(pole, hip), side = unit(sub(to_pole, mul(d, dot(to_pole, d)))), knee = add(hip, add(mul(d, x), mul(side, sqrtf(mostf(la * la - x * x, 0.f)))));
         for (int i = 0; i < 2; i++) {
             V3 w = quat_turn(quat_inv(yaw), i ? sub(ankle, knee) : sub(knee, hip));
-            limb_turned(f, o, leg[i], quat_mul(quat_mul(yaw, quat_axis(XWAY, atan2f(w.c[1], -w.c[2]))), AT(rest, leg[i]).r), 1.f);
+            member_turned(f, o, leg[i], quat_mul(quat_mul(yaw, quat_axis(XWAY, atan2f(w.c[1], -w.c[2]))), AT(rest, leg[i]).r), 1.f);
         }
         if (drawn > 0.f) belly_drawn(b, o, k, sub(knee, hip), sub(ankle, knee), drawn);
-        limb_bend(f, o, leg, ankle, &pole, 1.f, 0.f);
+        member_bend(f, o, leg, ankle, &pole, 1.f, 0.f);
         // Its own way out at rest, tipped about its left.
 #define WORN(t) (float)sole_worn(&s->soles[k], (double)(t))
-        limb_turned(f, o, leg[2], quat_mul(quat_mul(yaw, turn_by(XWAY, WORN(v[3]))), AT(rest, leg[2]).r), 1.f);
-        if (b->toes[k] != NO_BONE) limb_turned(f, o, b->toes[k], quat_mul(quat_mul(yaw, turn_by(XWAY, WORN(v[4]))), AT(rest, b->toes[k]).r), 1.f);
+        member_turned(f, o, leg[2], quat_mul(quat_mul(yaw, turn_by(XWAY, WORN(v[3]))), AT(rest, leg[2]).r), 1.f);
+        if (b->toes[k] != NO_BONE) member_turned(f, o, b->toes[k], quat_mul(quat_mul(yaw, turn_by(XWAY, WORN(v[4]))), AT(rest, b->toes[k]).r), 1.f);
         if (drawn > 0.f) belly_edge(b, o, k, yaw, drawn);
     }
     float flat = p->belly.n ? clamp01f(first1(p->belly, t)) : 0.f;
@@ -972,36 +972,36 @@ static void pose_at(Mem *m, const Placed *q, double t, float breath, V3 over, Po
         const size_t *arm = b->arms[k], *leg = b->legs[k];
         const float sk = SIDE_OF(k);
         float v[7];
-        limb_along(p->hands[k], 7, t, -1., v);
+        member_along(p->hands[k], 7, t, -1., v);
         size_t on_ = AT(f->joints, arm[0]).parent;
-        Quat chest = on_ == NO_BONE ? STILL : quat_mul(limb_at(f, o, on_).r, quat_inv(AT(rest, on_).r));
-        V3 from = limb_at(f, o, arm[0]).t, bent = lerp(v3(1.1f * sk, 1.6f, -0.9f), v3(2.f * sk, 0.35f, -0.3f), clamp01f((-all - 25.f) / 25.f));
+        Quat chest = on_ == NO_BONE ? STILL : quat_mul(member_at(f, o, on_).r, quat_inv(AT(rest, on_).r));
+        V3 from = member_at(f, o, arm[0]).t, bent = lerp(v3(1.1f * sk, 1.6f, -0.9f), v3(2.f * sk, 0.35f, -0.3f), clamp01f((-all - 25.f) / 25.f));
         V3 elbow = add(from, quat_turn(chest, mul(lerp(bent, v3(1.6f * sk, -0.55f, -0.55f), flat), s->whole * 3.f))), palm;
         bool has = rest_palm(m, f, rest, arm[2], &palm);
         // Laid on a thigh: over it, the fingers down along it toward the knee.
-        V3 a = limb_at(f, o, leg[0]).t, z = limb_at(f, o, leg[1]).t, on = unit(sub(z, a)), front = unit(cross(on, quat_turn(yaw, XWAY)));
+        V3 a = member_at(f, o, leg[0]).t, z = member_at(f, o, leg[1]).t, on = unit(sub(z, a)), front = unit(cross(on, quat_turn(yaw, XWAY)));
         float thick = s->lap[0] + (s->lap[1] - s->lap[0]) * clamp01f((v[5] - 0.4f) / 0.4f) + s->palm;
         V3 spot = add(add(add(lerp(a, z, v[5]), mul(front, thick)), mul(on, -0.07f * s->whole)), quat_turn(yaw, v3(0.3f * s->lap[0] * sk, 0.f, 0.f)));
         for (int i = 0; i < 2; i++) {
             float much = i ? v[3] : v[4], lies = i ? clamp01f(v[6]) : 1.f;
             V3 to = i ? world(q, v3(v[0], v[1], v[2])) : spot, out = i ? v3(UP[0], UP[1], UP[2]) : front, ahead = i ? quat_turn(yaw, v3(0.10f * -sk, -1.f, 0.f)) : on;
             if (much <= 1e-3f) continue;
-            Pose there = limb_copy(m, o);
+            Pose there = member_copy(m, o);
             AT(there, arm[2]).r = AT(f->joints, arm[2]).rest.r;
             // An arm that lies along the way its elbow is sent has none to bend to, and flips as it goes by that: there it goes up and back.
             V3 line = unit(sub(to, from)), way = unit(sub(elbow, from)), bends = elbow;
             float near = quick(clamp01f((fabsf(dot(line, way)) - 0.8f) / 0.2f));
             if (near > 0.f) bends = add(from, mul(add(flat_on(way, line), mul(flat_on(quat_turn(yaw, unit(v3(0.35f * sk, 0.5f, 1.f))), line), 0.8f * near)), s->whole * 3.f));
-            limb_bend(f, there, arm, to, &bends, 1.f, 0.02f);
+            member_bend(f, there, arm, to, &bends, 1.f, 0.02f);
             if (has) {
                 // From how palm and fingers lie at rest to how they are to lie.
                 V3 fingers = sub(AT(rest, arm[2]).t, AT(rest, arm[1]).t);
                 for (size_t j = 0; j < f->joints.n; j++) if (f->joints.p[j].parent == arm[2] && starts_with(AT(q->names, j), "middle")) { fingers = sub(AT(rest, j).t, AT(rest, arm[2]).t); break; }
                 // On a thigh the hand goes on as its arm comes to it, and no wrist is bent back to point at the knee.
-                if (out.c[0] == front.c[0] && out.c[1] == front.c[1] && out.c[2] == front.c[2]) ahead = add(mul(ahead, 0.6f), unit(sub(limb_at(f, there, arm[2]).t, limb_at(f, there, arm[1]).t)));
-                limb_turned(f, there, arm[2], quat_mul(go_lay(palm, fingers, mul(out, -1.f), ahead), AT(rest, arm[2]).r), lies);
+                if (out.c[0] == front.c[0] && out.c[1] == front.c[1] && out.c[2] == front.c[2]) ahead = add(mul(ahead, 0.6f), unit(sub(member_at(f, there, arm[2]).t, member_at(f, there, arm[1]).t)));
+                member_turned(f, there, arm[2], quat_mul(go_lay(palm, fingers, mul(out, -1.f), ahead), AT(rest, arm[2]).r), lies);
                 V3 side = unit(sub(fingers, mul(palm, dot(fingers, palm))));
-                limb_hinged(f, rest, there, arm, mul(cross(palm, side), sk), bends);
+                member_hinged(f, rest, there, arm, mul(cross(palm, side), sk), bends);
             }
             for (int j = 0; j < 3; j++) AT(o, arm[j]).r = quat_slerp(AT(o, arm[j]).r, AT(there, arm[j]).r, much);
         }
@@ -1039,7 +1039,7 @@ static void make_frames(void *of, size_t from, size_t to) {
             bool rests = false;
             for (size_t r = 0; r < p->rests.n; r++) rests |= eq(p->rests.p[r].part, part_on("knee", k)) && t >= p->rests.p[r].from && t <= p->rests.p[r].to;
             if (!rests) continue;
-            V3 v = sub(limb_at(q->f, o, b->legs[k][0]).t, limb_at(q->f, o, b->legs[k][1]).t);
+            V3 v = sub(member_at(q->f, o, b->legs[k][0]).t, member_at(q->f, o, b->legs[k][1]).t);
             float x = v.c[0] + by.c[0], y = v.c[1] + by.c[1];
             sum += sqrtf(mostf(dot(v, v) - x * x - y * y, 0.f)) - v.c[2];
             many += 1.f;
@@ -1051,7 +1051,7 @@ static void make_frames(void *of, size_t from, size_t to) {
 /// The pose it began in, moved over the ground to where it now stands.
 static Pose moved_to(Mem *m, const Making *q, Pose last) {
     const GoBody *b = q->at.b;
-    Pose g = rig_where(m, q->f, last), out = limb_copy(m, q->g0), p = {0};
+    Pose g = rig_where(m, q->f, last), out = member_copy(m, q->g0), p = {0};
     V3 a = lerp(AT(q->g0, b->legs[0][2]).t, AT(q->g0, b->legs[1][2]).t, 0.5f), z = lerp(AT(g, b->legs[0][2]).t, AT(g, b->legs[1][2]).t, 0.5f);
     Quat turned = quat_mul(quat_yaw(quat_mul(AT(g, b->pelvis).r, quat_inv(AT(b->rest, b->pelvis).r))), quat_inv(q->at.yaw));
     for (size_t k = 1; k < out.n; k++) { Trs was = AT(q->g0, k); out.p[k] = (Trs){add(quat_turn(turned, sub(was.t, a)), v3(z.c[0], z.c[1], a.c[2])), quat_norm(quat_mul(turned, was.r)), was.s}; }
@@ -1079,7 +1079,7 @@ static Clip make(Making *q) {
     Mem *m = q->m;
     const GoPlan *p = q->at.p;
     size_t n = q->n;
-    q->frames = limb_still(m, q->f, n);
+    q->frames = member_still(m, q->f, n);
     share(n, 4, q->threads, make_frames, q);
     // From how it stood, and as it stands at the end, to the bone.
     for (size_t i = 0; i < n; i++) {
@@ -1121,22 +1121,22 @@ static Poses rounded(Mem *m, const Figure *f, Poses frames, size_t pelvis, doubl
         size_t k = place(t);
         if (k > last - 1) k = last - 1;
         Pose a = AT(frames, k), b = AT(frames, k + 1);
-        out.p[i] = limb_copy(m, a);
+        out.p[i] = member_copy(m, a);
         mixed_in(out.p[i], b, (float)(t - (double)k));
-        hips.p[i] = limb_at(f, out.p[i], pelvis).t;
+        hips.p[i] = member_at(f, out.p[i], pelvis).t;
     }
     V3 d = sub(hips.p[n], hips.p[0]), go = v3(d.c[0], d.c[1], 0.f), mid = v3(0.f, 0.f, 0.f);
     for (size_t i = 0; i < n; i++) mid = add(mid, sub(hips.p[i], mul(go, (float)i / (float)n)));
     mid = mul(mid, 1.f / (float)n);
     for (size_t i = 0; i <= n; i++) {
         Pose p = out.p[i];
-        V3 root = limb_at(f, p, 0).t;
-        Trs at = limb_at(f, p, pelvis);
+        V3 root = member_at(f, p, 0).t;
+        Trs at = member_at(f, p, pelvis);
         at.t = sub(sub(at.t, mul(go, (float)i / (float)n)), v3(mid.c[0] - root.c[0], mid.c[1] - root.c[1], 0.f));
-        limb_global(f, p, pelvis, &at);
+        member_global(f, p, pelvis, &at);
     }
     // What the floor made a little different goes over into how it begins.
-    Pose first = limb_copy(m, out.p[0]);
+    Pose first = member_copy(m, out.p[0]);
     size_t soft = n / 5 < 1 ? 1 : n / 5 > 8 ? 8 : n / 5;
     for (size_t i = n + 1 - soft; i <= n; i++) { float x = (float)(i + soft - n) / (float)soft; mixed_in(out.p[i], first, x * x * (3.f - 2.f * x)); }
     *goes = go;
@@ -1234,9 +1234,9 @@ static double hundredth(double t) { return round(t * 100.) / 100.; }
 static Json did_go(Mem *m, RGoTo to, double from, double end) {
     static const char *const NAMES[10] = {"stand", "knee", "kneel", "heels", "sit", "fours", "crawl", "belly", "lie", "back"};
     JsonPairs o = {0};
-    limb_tell(m, &o, "go", limb_said(SPOT(NAMES, to)));
-    limb_tell(m, &o, "from", limb_real(m, hundredth(from)));
-    limb_tell(m, &o, "to", limb_real(m, hundredth(end)));
+    member_tell(m, &o, "go", limb_said(SPOT(NAMES, to)));
+    member_tell(m, &o, "from", member_real(m, hundredth(from)));
+    member_tell(m, &o, "to", member_real(m, hundredth(end)));
     return limb_object(o);
 }
 typedef struct { Floats rests[2]; } RestsMuch;
@@ -1267,9 +1267,9 @@ static bool went(Mem *mem, Mem *m, const Figure *f, Clip *c, const RGo *moves, s
     PUSH(m, p->look, (Key){.ease = EASE_STOP});
     for (int k = 0; k < 2; k++) {
         PUSH(m, p->hands[k], (Key){.ease = EASE_STOP, .c = {0.f, 0.f, 0.f, 0.f, 0.f, 0.7f, 0.f}});
-        plan_foot(p, k, 0., flat_foot(p, k));
+        intent_foot(p, k, 0., flat_foot(p, k));
         p->feet[k].p[0].ease = EASE_STOP;
-        plan_put(p, "foot", k, 0.);
+        intent_put(p, "foot", k, 0.);
     }
     Jsons did = {0};
     Breaths breaths = {0}, crept = {0};
@@ -1320,7 +1320,7 @@ static bool went(Mem *mem, Mem *m, const Figure *f, Clip *c, const RGo *moves, s
     if (fresh && whole + 1e-6 < p->now - 0.5 / fps) { *why = rig_words(mem, "go(): its moves take %.2f s and the clip is %.2f s long: give it no length, or tell the moves their seconds", p->now, whole); return false; }
     if (fresh && whole > p->now) { PUSH(m, breaths, (Breath){p->now, whole}); sat_idles(p, p->now, whole - p->now); stays(p, whole, true); }
     size_t n = place(round(p->now * fps)) + 1;
-    while (p->open.n) plan_lift(p, p->open.p[0].part, p->now);
+    while (p->open.n) intent_lift(p, p->open.p[0].part, p->now);
     size_t keep = 0;
     for (size_t i = 0; i < parts.n; i++) if (parts.p[i].skin.n) parts.p[keep++] = parts.p[i];
     parts.n = keep;
@@ -1355,7 +1355,7 @@ static bool went(Mem *mem, Mem *m, const Figure *f, Clip *c, const RGo *moves, s
         SIZED(m, lies, n);
         for (size_t i = 0; i < n; i++) {
             float v[7];
-            limb_along(p->hands[k], 7, (double)i / fps, -1., v);
+            member_along(p->hands[k], 7, (double)i / fps, -1., v);
             laid[k].p[i] = clamp01f(v[4]);
             rests.rests[k].p[i] = clamp01f(v[3]);
             lies.p[i] = clamp01f(v[3]) * clamp01f(v[6]);
@@ -1384,7 +1384,7 @@ static bool went(Mem *mem, Mem *m, const Figure *f, Clip *c, const RGo *moves, s
     }
     n = own.frames.n;
     sole_helpers(m, f, &own);
-    Poses frames = {0}, copies = limb_copies(mem, own.frames);
+    Poses frames = {0}, copies = member_copies(mem, own.frames);
     SIZED(mem, frames, base + n);
     copy(frames.p, c->frames.p, base * sizeof *frames.p);
     copy(frames.p + base, copies.p, n * sizeof *frames.p);
@@ -1406,7 +1406,7 @@ static bool went(Mem *mem, Mem *m, const Figure *f, Clip *c, const RGo *moves, s
     double begin = (double)base / fps;
     for (size_t i = 0; i < crept.n; i++) ADDED(mem, c->roam.borne, (BorneTime){(float)(crept.p[i].from + begin), (float)(crept.p[i].to + begin), BORNE_BELLY});
     JsonPairs o = {0};
-    limb_tell(mem, &o, "moves", (Json){.kind = JSON_LIST, .n = did.n, .list = did.p});
+    member_tell(mem, &o, "moves", (Json){.kind = JSON_LIST, .n = did.n, .list = did.p});
     ADDED(mem, c->did, limb_object(o));
     return true;
 }

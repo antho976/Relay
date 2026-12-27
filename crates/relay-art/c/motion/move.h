@@ -4,7 +4,7 @@
 // Everything works on whole poses, one a frame, each bone from the one it hangs on (rig/rig.h). A body is in metres, faces -Y, its left is +X.
 // A walk is planned: each foot is put down on the ground first and the body carried over it, so that none slides.
 //
-//   Clip c = {.fps = 30.f, .looped = true, .frames = limb_still(&mem, f, 41)};
+//   Clip c = {.fps = 30.f, .looped = true, .frames = member_still(&mem, f, 41)};
 //   bool ok = tread_lay(&mem, f, &c, &walk, &help, &why);   // walk: a recipe's `RWalk`
 //
 // Memory: what is made lies in the `Mem` given; what a call needs for itself alone goes with the call.
@@ -41,50 +41,50 @@ static inline bool starts_with(const char *s, const char *with) { return !strncm
 static inline bool same_quat(Quat a, Quat b) { return a.c[0] == b.c[0] && a.c[1] == b.c[1] && a.c[2] == b.c[2] && a.c[3] == b.c[3]; }
 
 // ---- limb.c: one bone, one limb, and values told by keys
-Trs limb_at(const Figure *f, Pose p, size_t j);                             // where one bone is: `rig_globals` of it alone
-Quat limb_above(const Figure *f, Pose p, size_t j);                         // how the bone it hangs on is turned
-void limb_global(const Figure *f, Pose p, size_t j, const Trs *to);         // a bone put where `to` says, in the figure's space
-Poses limb_still(Mem *m, const Figure *f, size_t n);                        // n frames of its rest
-Pose limb_copy(Mem *m, Pose p);
-Poses limb_copies(Mem *m, Poses p);                                         // each a list of its own
-size_t limb_find(Words plains, const char *name);                           // the first bone called so by its plain name, or NO_BONE
-const char *limb_text(Mem *m, Text t);                                      // with a 0 at its end
-bool limb_of(const Figure *f, size_t end, size_t out[3]);                   // the two bones above one and itself; false: there are not so many
+Trs member_at(const Figure *f, Pose p, size_t j);                             // where one bone is: `rig_globals` of it alone
+Quat member_above(const Figure *f, Pose p, size_t j);                         // how the bone it hangs on is turned
+void member_global(const Figure *f, Pose p, size_t j, const Trs *to);         // a bone put where `to` says, in the figure's space
+Poses member_still(Mem *m, const Figure *f, size_t n);                        // n frames of its rest
+Pose member_copy(Mem *m, Pose p);
+Poses member_copies(Mem *m, Poses p);                                         // each a list of its own
+size_t member_find(Words plains, const char *name);                           // the first bone called so by its plain name, or NO_BONE
+const char *member_text(Mem *m, Text t);                                      // with a 0 at its end
+bool member_of(const Figure *f, size_t end, size_t out[3]);                   // the two bones above one and itself; false: there are not so many
 /// Puts the end of a limb at `to`, its middle joint bent toward `pole` (NULL: as it bends now), the end turned as it was. `by`: how much of
 /// the way; `soft`: the last share of its length that it gives out slowly.
-void limb_bend(const Figure *f, Pose p, const size_t limb[3], V3 to, const V3 *pole, float by, float soft);
-void limb_curl(const Figure *f, Pose p, Ats chain, V3 to, float by);        // a longer chain, its end first
-void limb_turned(const Figure *f, Pose p, size_t j, Quat to, float by);
-void limb_give(Pose rest, Pose p, size_t j, Quat q);                        // a turn about the axes of the body's rest on top of how it is turned; `rest`: its globals
-bool limb_knee_back(const size_t limb[3], Pose rest);                       // whether it bends to the rear, as a dog's elbow does
+void member_bend(const Figure *f, Pose p, const size_t limb[3], V3 to, const V3 *pole, float by, float soft);
+void member_curl(const Figure *f, Pose p, Ats chain, V3 to, float by);        // a longer chain, its end first
+void member_turned(const Figure *f, Pose p, size_t j, Quat to, float by);
+void member_give(Pose rest, Pose p, size_t j, Quat q);                        // a turn about the axes of the body's rest on top of how it is turned; `rest`: its globals
+bool member_knee_back(const size_t limb[3], Pose rest);                       // whether it bends to the rear, as a dog's elbow does
 /// `elbow.rs`: upper arm and forearm rolled so that the inside of the elbow is away from `pole`.
-void limb_hinged(const Figure *f, Pose rest, Pose o, const size_t arm[3], V3 thumb, V3 pole);
+void member_hinged(const Figure *f, Pose rest, Pose o, const size_t arm[3], V3 thumb, V3 pole);
 /// A value along its keys: up to seven numbers, each going its own way.
 typedef struct { double t; REase ease; float c[7]; } Key;
 LIST(Key, Keys);
 /// `round`: how long a loop is whose last key leads to its first; below 0 for none.
-void limb_along(Keys k, size_t wide, double t, double round, float *out);
-static inline float limb_along1(Keys k, double t, double round) { float o; limb_along(k, 1, t, round, &o); return o; }
-static inline V3 limb_along3(Keys k, double t, double round) { V3 o; limb_along(k, 3, t, round, o.c); return o; }
+void member_along(Keys k, size_t wide, double t, double round, float *out);
+static inline float limb_along1(Keys k, double t, double round) { float o; member_along(k, 1, t, round, &o); return o; }
+static inline V3 limb_along3(Keys k, double t, double round) { V3 o; member_along(k, 3, t, round, o.c); return o; }
 
-bool limb_has(const char *name, const char *word);                          // whether a name has a word in it, in letters large or small; the word in small ones
-#define LIMB_HAS(name, ...) limb_has_any((name), (const char *const[]){__VA_ARGS__}, sizeof((const char *const[]){__VA_ARGS__}) / sizeof(char *))
-bool limb_has_any(const char *name, const char *const *words, size_t n);
-const Ids *limb_layer(const Mesh *m, const char *name);                     // a layer of whole numbers, or NULL
+bool member_has(const char *name, const char *word);                          // whether a name has a word in it, in letters large or small; the word in small ones
+#define LIMB_HAS(name, ...) member_has_any((name), (const char *const[]){__VA_ARGS__}, sizeof((const char *const[]){__VA_ARGS__}) / sizeof(char *))
+bool member_has_any(const char *name, const char *const *words, size_t n);
+const Ids *member_layer(const Mesh *m, const char *name);                     // a layer of whole numbers, or NULL
 /// A place on a figure (motion::place): a bone's name, `bone+x,y,z` turned with it, `bone^x,y,z` in the world's axes. `g`, `rest`: globals.
-bool limb_place(Mem *m, const Figure *f, Pose g, Pose rest, const char *what, NearAsk near, V3 *out, const char **why);
-bool limb_target(Mem *m, const Figure *f, Pose rest, Pose pose, RRealSpots keys, double t, NearAsk near, V3 *out, const char **why);   // where a moving target is
+bool member_place(Mem *m, const Figure *f, Pose g, Pose rest, const char *what, NearAsk near, V3 *out, const char **why);
+bool member_target(Mem *m, const Figure *f, Pose rest, Pose pose, RRealSpots keys, double t, NearAsk near, V3 *out, const char **why);   // where a moving target is
 
 /// What was done to a clip, for its `did`: an object of one key made of what is told, thing by thing.
 LIST(JsonPair, JsonPairs);
-void limb_tell(Mem *m, JsonPairs *o, const char *key, Json is);
-Json limb_real(Mem *m, double x);                                           // as serde_json's `json!` has it: null for what is no number
-Json limb_real32(Mem *m, float x);
-Json limb_whole(Mem *m, uint64_t x);
+void member_tell(Mem *m, JsonPairs *o, const char *key, Json is);
+Json member_real(Mem *m, double x);                                           // as serde_json's `json!` has it: null for what is no number
+Json member_real32(Mem *m, float x);
+Json member_whole(Mem *m, uint64_t x);
 static inline Json limb_said(const char *s) { return (Json){.kind = JSON_TEXT, .n = strlen(s), .text = s}; }
 static inline Json limb_flag(bool is) { return (Json){.kind = is ? JSON_TRUE : JSON_FALSE}; }
 static inline Json limb_object(JsonPairs o) { return (Json){.kind = JSON_OBJECT, .n = o.n, .pairs = o.p}; }
-void limb_did(Mem *m, Clip *c, const char *what, Json is);
+void member_did(Mem *m, Clip *c, const char *what, Json is);
 static inline double limb_near(double x, double by) { return round(x * by) / by; }
 
 // ---- manner.c
@@ -131,8 +131,8 @@ void slip_settle(LapUnders laps, Pose g, Pose rest);
 // ---- hand.c: a hand as it is made
 enum { SLOTS = 16 };                                                        // what of a hand moves its skin: 0 the hand itself, then three to a digit
 typedef struct { float c[5][5]; } Digits;                                   // how far each digit is bent, from the thumb out: hand.rs says which number is what
-extern const Digits hand_LEAST, hand_MOST;
-extern const char *const hand_DIGITS[5], *const hand_READY[12];
+extern const Digits fingers_LEAST, fingers_MOST;
+extern const char *const fingers_DIGITS[5], *const fingers_READY[12];
 typedef struct {
     bool is;
     Ats joints;                 // from the knuckle out
@@ -156,22 +156,22 @@ typedef struct Hand {
     bool together;
 } Hand;
 typedef struct { Trs c[SLOTS]; } HandMoves;
-bool hand_of(Mem *m, const Figure *f, const char *name, Ids but, Hand *out, const char **why);     // but: parts that are held, no skin of it
-int hand_side(const char *name);                                            // 0 left, 1 right, -1 neither
+bool fingers_of(Mem *m, const Figure *f, const char *name, Ids but, Hand *out, const char **why);     // but: parts that are held, no skin of it
+int fingers_side(const char *name);                                            // 0 left, 1 right, -1 neither
 /// Which slot of a hand each joint is, 255 for none.
-Flags hand_slots(Mem *m, const Figure *f, size_t hand, const Finger digits[5]);
-size_t hand_most(const HandPoint *p);                                       // which slot moves it most
-bool hand_has_fingers(const Hand *h);
-bool hand_straight(const Hand *h);
-void hand_turns(const Hand *h, size_t digit, const float d[5], Quat out[3]);
-HandMoves hand_moves(const Hand *h, const Digits *d);
-V3 hand_point(const Hand *h, size_t i, const HandMoves *m);
-bool hand_tip(const Hand *h, size_t digit, const HandMoves *m, V3 *at, V3 *feels);
-void hand_onto(const Hand *h, const Figure *f, Pose rest, Pose p, const Digits *d, const float by[5]);     // the fingers of a frame, each by how much
-bool hand_ready(const char *name, Digits *out);                             // a pose by its name
-Digits hand_resting(Mem *m, const Figure *f);
-Digits hand_mix(const Digits *a, const Digits *b, float x);
-void hand_held_in(Digits *d);
+Flags fingers_slots(Mem *m, const Figure *f, size_t hand, const Finger digits[5]);
+size_t fingers_most(const HandPoint *p);                                       // which slot moves it most
+bool fingers_has_fingers(const Hand *h);
+bool fingers_straight(const Hand *h);
+void fingers_turns(const Hand *h, size_t digit, const float d[5], Quat out[3]);
+HandMoves fingers_moves(const Hand *h, const Digits *d);
+V3 fingers_point(const Hand *h, size_t i, const HandMoves *m);
+bool fingers_tip(const Hand *h, size_t digit, const HandMoves *m, V3 *at, V3 *feels);
+void fingers_onto(const Hand *h, const Figure *f, Pose rest, Pose p, const Digits *d, const float by[5]);     // the fingers of a frame, each by how much
+bool fingers_ready(const char *name, Digits *out);                             // a pose by its name
+Digits fingers_resting(Mem *m, const Figure *f);
+Digits fingers_mix(const Digits *a, const Digits *b, float x);
+void fingers_held_in(Digits *d);
 /// Open skin as something with an outside.
 typedef struct { Bvh tree; Flags rim; } Side;                               // rim: three a triangle
 Side side_new(Mem *m, Tri3s tris);
@@ -324,7 +324,7 @@ void score_set(Mem *m, Score *o, double t, const DollSet *s, const DollBase *b, 
 void score_finger(Mem *m, Score *o, int k, double t, const Digits *d, float much);
 void score_fingers(const Score *o, int k, double t, float out[26]);
 static inline void score_step(Mem *m, Score *o, int k, double t, DollFoot v, REase e) { score_put(m, &o->foot[k], t, v.c, 7, e); }
-static inline DollFoot score_foot(const Score *o, int k, double t) { DollFoot v; limb_along(o->foot[k], 7, t, -1., v.c); return v; }
+static inline DollFoot score_foot(const Score *o, int k, double t) { DollFoot v; member_along(o->foot[k], 7, t, -1., v.c); return v; }
 void score_at(const Score *o, double t, const Doll *d, DollSet *s, DollBase *b);
 V3 doll_way(int k, float az, float el);                                    // the way of an arm told as outward and up
 void doll_told(int k, V3 v, float out[2]);
@@ -464,7 +464,7 @@ Mesh roamed_bar(Mem *m, V3 a, V3 b, float r);
 Mesh roamed_moved(Mem *m, const Mesh *mesh, Elsewhere to);
 static inline V3 roamed_point(const void *trs, V3 p) { return trs_point(trs, p); }
 Stands ground_stands(Mem *m, const Figure *f, const Clip *c, bool own, V3 *way);        // `motion_stands` over the clip's own ground
-const char *limb_num(Mem *m, double x);                                     // as `{}` writes a number
+const char *member_num(Mem *m, double x);                                     // as `{}` writes a number
 
 // ---- chance.c: numbers that look like chance and are the same every time, and slow waves of them (acting/mod.rs)
 typedef struct { uint64_t at; } Chance;
@@ -548,7 +548,7 @@ bool prop_busy(const Clip *c, Ats bones, size_t of, float t);               // w
 /// What the checks share: the clip's poses, each joint in the figure's space. `walks`: its weight is meant to fall from foot to foot.
 typedef struct { const Figure *f; const Clip *c; Pose rest; Poses frames; bool walks; NearAsk near; unsigned threads; } Seen;
 static inline float seen_time(const Seen *s, size_t i) { return roundf((float)i / s->c->fps * 100.f) / 100.f; }
-void seen_say(Mem *m, RigFindings *out, const char *check, bool error, const char *said, const char *fix);
+void gaze_say(Mem *m, RigFindings *out, const char *check, bool error, const char *said, const char *fix);
 bool watch_tip(Mem *m, const Figure *f, size_t j, size_t *bone, V3 *at);    // the farthest point of what a hand holds; false when that is nothing long
 void watch_all(Mem *m, const Seen *s, RigFindings *out);
 bool watch_gripped(const Seen *s, const char *said);

@@ -88,7 +88,7 @@ pub fn grips(what: &str, f: &Figure, r: &mut Rng, times: usize, said: &mut Said)
     for name in ["hand_l", "hand_r"] {
         let (mut k, mut why) = (unsafe { std::mem::zeroed::<CHand>() }, null());
         let Ok(h) = hand::Hand::of(f, name, &[]) else { continue };
-        assert!(unsafe { hand_of(&mut *home as M, &cf, keep.text(name), none(), &mut k, &mut why) });
+        assert!(unsafe { fingers_of(&mut *home as M, &cf, keep.text(name), none(), &mut k, &mut why) });
         hands.push((h, keep.one(k)));
     }
     let mut n = 0;
@@ -276,11 +276,11 @@ pub fn holds(what: &str, f: &Figure, r: &mut Rng, times: usize, said: &mut Said)
 #[repr(C)] #[derive(Clone, Copy)] pub struct CWant { line: List<usize>, to: List<Wanted> }
 #[repr(C)] pub struct HelpedBy { far: List<List<f32>>, stood: List<u8> }
 extern "C" {
-    fn whole_outline(m: M, p: List<[f32; 2]>) -> List<[f32; 2]>;
-    fn whole_outside(line: List<[f32; 2]>, p: [f32; 2]) -> f32;
-    fn whole_help(m: M, f: *const CFigure, c: *mut CClip, arms: List<CWant>, held: List<KeptOne>, out: *mut HelpedBy, why: *mut Text) -> bool;
-    fn whole_lead(f: *const CFigure, rest: P, p: P, line: List<usize>, to: V3, pole: *const V3, by: f32, soft: f32, far: f32);
-    fn whole_balance(m: M, f: *const CFigure, c: *const CClip, when: List<u8>, cm: *mut f32, t: *mut f32) -> bool;
+    fn entire_outline(m: M, p: List<[f32; 2]>) -> List<[f32; 2]>;
+    fn entire_outside(line: List<[f32; 2]>, p: [f32; 2]) -> f32;
+    fn entire_help(m: M, f: *const CFigure, c: *mut CClip, arms: List<CWant>, held: List<KeptOne>, out: *mut HelpedBy, why: *mut Text) -> bool;
+    fn entire_lead(f: *const CFigure, rest: P, p: P, line: List<usize>, to: V3, pole: *const V3, by: f32, soft: f32, far: f32);
+    fn entire_balance(m: M, f: *const CFigure, c: *const CClip, when: List<u8>, cm: *mut f32, t: *mut f32) -> bool;
 }
 /// How much a thing is there over the frames: it comes, stays and goes; or now and then.
 fn comes(r: &mut Rng, n: usize) -> Vec<f32> {
@@ -294,11 +294,11 @@ pub fn wholes(what: &str, f: &Figure, r: &mut Rng, times: usize, said: &mut Said
         let (mut keep, mut mem) = (Keep::default(), Mem::new());
         let grid = r.below(2) == 0;
         let p: Vec<[f32; 2]> = (0..r.below(30)).map(|_| if grid { [r.below(4) as f32 * 0.1, r.below(4) as f32 * -0.1] } else { [r.f(), r.f() - 0.5] }).collect();
-        let c = unsafe { whole_outline(&mut *mem, keep.list(p.clone())) };
+        let c = unsafe { entire_outline(&mut *mem, keep.list(p.clone())) };
         let a = whole::outline(p);
         let two = |v: &[[f32; 2]]| v.iter().map(|x| x.map(b)).collect::<Vec<_>>();
         assert_eq!(two(&a), two(c.get()), "{what}: outline");
-        for _ in 0..4 { let q = [r.f() * 1.5 - 0.2, r.f() - 0.5]; assert_eq!(b(whole::outside(&a, q)), b(unsafe { whole_outside(c, q) }), "{what}: outside") }
+        for _ in 0..4 { let q = [r.f() * 1.5 - 0.2, r.f() - 0.5]; assert_eq!(b(whole::outside(&a, q)), b(unsafe { entire_outside(c, q) }), "{what}: outside") }
     }
     let all = arms(f);
     if all.is_empty() { return 0 }
@@ -342,7 +342,7 @@ pub fn wholes(what: &str, f: &Figure, r: &mut Rng, times: usize, said: &mut Said
         let weigh = |c: &Clip, k: &CClip, keep: &mut Keep| {
             let a = whole::balance(f, c, |i| when[i] > 0).map(|(x, y)| (b(x), b(y)));
             let (mut x, mut y) = (0., 0.);
-            let is = unsafe { whole_balance(m, &cf, k, keep.list(when.clone()), &mut x, &mut y) };
+            let is = unsafe { entire_balance(m, &cf, k, keep.list(when.clone()), &mut x, &mut y) };
             assert_eq!(a, is.then(|| (b(x), b(y))), "{label}: balance");
             a.is_some()
         };
@@ -350,7 +350,7 @@ pub fn wholes(what: &str, f: &Figure, r: &mut Rng, times: usize, said: &mut Said
         if weigh(&c, &k, &mut keep) { *said.entry("balance".into()).or_default() += 1 }
         let (mut o, mut why) = (HelpedBy { far: none(), stood: none() }, null());
         let a = whole::help(f, &mut c, &wants, &held);
-        let ok = unsafe { whole_help(m, &cf, &mut k, cw, ch, &mut o, &mut why) };
+        let ok = unsafe { entire_help(m, &cf, &mut k, cw, ch, &mut o, &mut why) };
         let key = match &a { Err(e) => { assert!(!ok, "{label}: it went, {e}"); assert_eq!(e, &text(why), "{label}"); e.split_whitespace().take(3).collect::<Vec<_>>().join(" ") }
             Ok(h) => {
                 assert!(ok, "{label}: {}", text(why));
@@ -366,7 +366,7 @@ pub fn wholes(what: &str, f: &Figure, r: &mut Rng, times: usize, said: &mut Said
             let (pole, by, soft, far) = ((r.below(3) == 0).then(|| r.v()), [0., 1., 0.97, r.f()][r.below(4)], [0., 0.03][r.below(2)], [f32::MAX, r.f() * size][r.below(2)]);
             let (mut a, cp) = (p.clone(), keep.pose(p));
             whole::lead(f, &g, &mut a, &w.line, w.to[0].0, pole, by, soft, far);
-            unsafe { whole_lead(&cf, keep.pose(&g), cp, keep.list(w.line.clone()), w.to[0].0, pole.as_ref().map_or(null(), |p| p), by, soft, far) };
+            unsafe { entire_lead(&cf, keep.pose(&g), cp, keep.list(w.line.clone()), w.to[0].0, pole.as_ref().map_or(null(), |p| p), by, soft, far) };
             assert!(pose_bits(&a) == c_bits(&cp), "{label}: lead {pole:?} {by} {soft} {far}");
         }
     }
@@ -827,6 +827,9 @@ unsafe extern "C" {
     fn made_clip(m: M, f: *const CFigure, r: *const c_void, stage: *const c_void, done: List<CClip>, h: *const MadeHelp, out: *mut CClip, at: *mut usize, why: *mut Text) -> bool;
     fn recipe_way_RClipRecipe() -> *const c_void;
 }
+/// Microseconds the Rust and the C took for the same clips; `THREADS` (and rayon's own word for it) says on how many.
+pub static TOOK: (std::sync::atomic::AtomicU64, std::sync::atomic::AtomicU64) = (std::sync::atomic::AtomicU64::new(0), std::sync::atomic::AtomicU64::new(0));
+pub fn threads(n: u32) -> u32 { std::env::var("THREADS").map_or(n, |t| t.parse().unwrap()) }
 /// A body with nothing on it that another part puts right.
 fn plain(f: &Figure) -> Figure { let mut f = faceless(f); f.girth = None; f.slides.clear(); f.hung.clear(); f.clips.clear(); f }
 fn made(what: &str, f: &Figure, r: &relay_art::recipe::ClipRecipe, done: &mut Vec<Clip>, threads: u32, said: &mut Said) -> bool {
@@ -848,9 +851,14 @@ fn made(what: &str, f: &Figure, r: &relay_art::recipe::ClipRecipe, done: &mut Ve
     let h = MadeHelp { act: ActHelp { near: roam.near, threads, of: null_mut(), fall: null(), face: null(), stand: roam.stand }, roam, of: null_mut(), take: null(), lives: null(), girth: null(), harness: null() };
     let label = format!("{what}: {r:?}");
     let label: String = label.chars().take(3000).collect();
-    let Ok(a) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| act::clip(f, r, done, &files))) else { println!("PANIC {label}"); return false };
+    let t = std::time::Instant::now();
+    let a = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| act::clip(f, r, done, &files)));
+    TOOK.0.fetch_add(t.elapsed().as_micros() as u64, std::sync::atomic::Ordering::Relaxed);
+    let Ok(a) = a else { println!("PANIC {label}"); return false };
     let (mut out, mut at, mut why): (CClip, usize, Text) = (unsafe { std::mem::zeroed() }, 0, null());
+    let t = std::time::Instant::now();
     let ok = unsafe { made_clip(m, &cf, given, stood, cdone, &h, &mut out, &mut at, &mut why) };
+    TOOK.1.fetch_add(t.elapsed().as_micros() as u64, std::sync::atomic::Ordering::Relaxed);
     match a {
         Ok(c) => {
             assert!(ok, "{label}: {}", text(why));
@@ -902,7 +910,7 @@ pub fn clips(what: &str, f: &Figure, r: &mut Rng, times: usize, said: &mut Said)
         if r.below(6) == 0 { let mut p = any_play(f, r); p.start = String::new(); acts.push(Act::Play(Box::new(p))) }
         let seconds = if matches!(kind, 2 | 3 | 5) { (r.below(12) == 0).then_some(long) } else if kind > 6 { (r.below(4) > 0).then_some(long) } else { (r.below(2) == 0).then_some(long) };
         let it = ClipRecipe { name, seconds, fps: [30., 24., 60.][r.below(3)], looped, acts: acts.into_iter().map(|a| (a, Default::default())).collect(), span: Default::default() };
-        if made(&format!("{what}: {i}"), f, &it, &mut done, 1 + (i % 2) as u32, said) { n += 1 }
+        if made(&format!("{what}: {i}"), f, &it, &mut done, threads(1 + (i % 2) as u32), said) { n += 1 }
         if done.len() > 6 { let q = 2 + r.below(4); done.remove(q); }
     }
     n
@@ -922,8 +930,44 @@ pub fn asked(file: &str, said: &mut Said) -> (usize, usize) {
             let mut c = c.clone();
             // What a face does and what falls by its weight is of another part.
             c.acts.retain(|a| !matches!(a.0, Act::Face2(_) | Act::Ragdoll(_)));
-            if made(&format!("{file}, {}: {}", f.name, c.name), &b, &c, &mut done, 1 + (i % 2) as u32, said) { n += 1 } else { left += 1; println!("not made: {} {}", f.name, c.name) }
+            if made(&format!("{file}, {}: {}", f.name, c.name), &b, &c, &mut done, threads(1 + (i % 2) as u32), said) { n += 1 } else { left += 1; println!("not made: {} {}", f.name, c.name) }
         }
     }
     (n, left)
+}
+#[repr(C)] #[derive(Clone, Copy)] pub struct TextOpt { is: bool, v: RText }
+#[repr(C)] #[derive(Clone, Copy)] pub struct RealOpt { is: bool, v: f64 }
+#[repr(C)] pub struct SetAsk { name: Text, walk: f64, run: RealOpt, ways: u32, starts: bool, turns: bool, jump: bool, root: bool, style: TextOpt, stance: TextOpt, seed: u64 }
+unsafe extern "C" {
+    fn moveset_clips(m: M, ask: *const SetAsk, clips: *mut List<u8>, at: *mut List<u8>);
+    fn recipe_debug(m: M, way: *const c_void, of: *const c_void) -> RText;
+    fn recipe_way_RBlendSamples() -> *const c_void;
+    fn recipe_way_RClipRecipes() -> *const c_void;
+    static moveset_ACTING: [std::ffi::c_char; 1]; static moveset_MOVING: [std::ffi::c_char; 1];
+}
+/// The whole set of f.locomotion(), as the words that tell all of it; and what an agent reads of acting and moving.
+pub fn sets(r: &mut Rng, times: usize) -> usize {
+    use rig::set::{clips, Ask};
+    unsafe {
+        assert!(text(moveset_ACTING.as_ptr()) == rig::acting::told::ACTING, "acting");
+        assert!(text(moveset_MOVING.as_ptr()) == rig::roam::told::MOVING, "moving");
+    }
+    let mut n = 0;
+    for _ in 0..times {
+        let (mut keep, mut mem) = (Keep::default(), Mem::new());
+        let m = &mut *mem as M;
+        let a = Ask { name: ["", "Sword_", "é "][r.below(3)].into(), walk: r.f() as f64 * 3., run: (r.below(3) > 0).then(|| 1. + r.f() as f64 * 6.), ways: [1, 4, 8, 3][r.below(4)], starts: r.below(2) == 0, turns: r.below(2) == 0, jump: r.below(2) == 0,
+            style: (r.below(2) == 0).then(|| "tired".into()), stance: (r.below(2) == 0).then(|| "sword".into()), root: r.below(2) == 0, seed: r.below(99) as u64 };
+        let mut say = |t: &Option<String>| TextOpt { is: t.is_some(), v: t.as_ref().map_or(RText { p: null(), n: 0 }, |t| RText { p: keep.text(t), n: t.len() }) };
+        let (style, stance) = (say(&a.style), say(&a.stance));
+        let ask = SetAsk { name: keep.text(&a.name), walk: a.walk, run: RealOpt { is: a.run.is_some(), v: a.run.unwrap_or(0.) }, ways: a.ways, starts: a.starts, turns: a.turns, jump: a.jump, root: a.root, style, stance, seed: a.seed };
+        let (mut c, mut at): (List<u8>, List<u8>) = unsafe { (std::mem::zeroed(), std::mem::zeroed()) };
+        unsafe { moveset_clips(m, &ask, &mut c, &mut at) };
+        let (clips, samples) = clips(&a, &Default::default());
+        let words = |t: RText| String::from_utf8(unsafe { std::slice::from_raw_parts(t.p.cast::<u8>(), t.n) }.to_vec()).unwrap();
+        assert_eq!(words(unsafe { recipe_debug(m, recipe_way_RClipRecipes(), (&raw const c).cast()) }), format!("{clips:?}"), "{a:?}");
+        assert_eq!(words(unsafe { recipe_debug(m, recipe_way_RBlendSamples(), (&raw const at).cast()) }), format!("{samples:?}"), "{a:?}");
+        n += clips.len();
+    }
+    n
 }

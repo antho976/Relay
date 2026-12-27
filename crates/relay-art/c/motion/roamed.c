@@ -1,7 +1,7 @@
 #include <float.h>
 #include "motion/move.h"
 
-const char *limb_num(Mem *m, double x) {
+const char *member_num(Mem *m, double x) {
     if (x != x) return "NaN";
     if (isinf(x)) return x < 0. ? "-inf" : "inf";
     char t[REAL_ROOM];
@@ -184,7 +184,7 @@ bool roamed_shown(Mem *mem, const Figure *f, const Clip *c, Clip *out) {
     float size = motion_scale(rig_stands(m, f)), lo[2] = {FLT_MAX, FLT_MAX}, hi[2] = {-FLT_MAX, -FLT_MAX}, room = (r->has_water ? 1.f : 0.55f) * size;
     size_t body = rig_joint(f, "pelvis");
     if (body == NO_BONE) body = 0;
-    for (size_t i = 0; i < o.frames.n; i++) { V3 at = limb_at(f, o.frames.p[i], body).t; for (int k = 0; k < 2; k++) { lo[k] = leastf(lo[k], at.c[k]); hi[k] = mostf(hi[k], at.c[k]); } }
+    for (size_t i = 0; i < o.frames.n; i++) { V3 at = member_at(f, o.frames.p[i], body).t; for (int k = 0; k < 2; k++) { lo[k] = leastf(lo[k], at.c[k]); hi[k] = mostf(hi[k], at.c[k]); } }
     for (int k = 0; k < 2; k++) { lo[k] -= room; hi[k] += room; }
     Stage s = stage_copy(mem, stage_of(&o));
     if (slope) {

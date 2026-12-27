@@ -149,9 +149,8 @@ Air air_new(Mem *mem, const WalkSteps *s, const Leg *l, double lift, const Cycle
 /// Seen from the body: back from it, over the ground, tipped, the toes with it.
 void air_on_the_spot(const Air *a, double x, float out[4]) {
     float t = (float)(clamp01(x) * (double)AIR_N);
-    int i = (int)floorf(t);
-    if (i > AIR_N - 1) i = AIR_N - 1;
-    if (i < 0) i = 0;
+    const int64_t at = whole((double)floorf(t));
+    const int i = at > AIR_N - 1 ? AIR_N - 1 : at < 0 ? 0 : (int)at;
     const float *p = a->at[i ? i - 1 : 0], *b = a->at[i], *c = a->at[i + 1], *q = a->at[i + 2 < AIR_N ? i + 2 : AIR_N];
     float u = t - (float)i, u2 = u * u, u3 = u * u * u;
     // Through its neighbours: no corner at any of them.
@@ -173,7 +172,7 @@ float air_gone(const Air *a, double x) {
 bool stride_seen(Mem *m, const RWalk *w, bool run, double long_, Cycle *out) {
     GaitWay way = gait_way(w->way);
     if (fabsf(way.feet) > 50.f || (way.back && run)) return false;
-    const char *kind = way.back ? "back" : run ? "run" : "walk", *style = w->style.is ? limb_text(m, w->style.v) : "";
+    const char *kind = way.back ? "back" : run ? "run" : "walk", *style = w->style.is ? member_text(m, w->style.v) : "";
     double p = stride_pace(w->speed, long_);
     if (taken_at_pace(m, style, kind, p, out)) return true;
     // Arms that do something else than swing are nobody's but the style's own.
@@ -381,7 +380,7 @@ bool stride_new(Mem *mem, const Figure *f, const RWalk *w, const WalkSteps *s, S
     Stride o = {.has_stance = w->stance.is};
     if (!doll_new(mem, f, &o.d, &why)) return false;
     Manner m = manner_by(w, s->long_);
-    if (o.has_stance) o.stance = stance_of(limb_text(mem, w->stance.v), &o.d, "");
+    if (o.has_stance) o.stance = stance_of(member_text(mem, w->stance.v), &o.d, "");
     o.easy = stance_of("relaxed", &o.d, "");
     double beside[2];
     for (int k = 0; k < 2; k++) beside[k] = dto_degrees(atan(0.174 * tan(dto_radians((double)o.d.beside[k]))));
