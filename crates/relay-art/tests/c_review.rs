@@ -57,6 +57,7 @@ extern "C" {
     fn fault_close(m: *mut Mem, b: *const CBody, f: *const CFault, w: usize, threads: u32, out: *mut CPhoto, on: *mut [f32; 2]) -> bool;
     fn stuff_doc(m: *mut Mem, j: *const Json) -> *const c_void;
     static TOPIC_REVIEW: c_char;
+    fn match_call(m: *mut Mem, star: *mut c_void, root: *const c_char, req: *const Json, k: *const BriefMaker, threads: u32) -> *const c_void;
     fn brief_call(m: *mut Mem, star: *mut c_void, root: *const c_char, req: *const Json, k: *const BriefMaker, threads: u32) -> *const c_void;
     fn folder_fail(m: *mut Mem, why: *const c_char) -> *const c_void;
     fn snap_print(m: *mut Mem, b: *const CBody, key: *const c_char, threads: u32) -> CPrint;
@@ -719,7 +720,7 @@ fn snaps_kept() {
 
 #[allow(improper_ctypes_definitions)]
 extern "C" fn thing(k: *const Snapper, m: *mut Mem, rel: *const c_char, name: *const c_char, out: *mut (*const CBody, *const c_char), bad: *mut *const c_void) -> bool {
-    let (k, rel, name) = unsafe { (&*k, t(rel).to_string(), t(name).to_string()) };
+    let (k, rel, named) = unsafe { (&*k, t(rel).to_string(), (!name.is_null()).then(|| t(name).to_string())) };
     let root = ROOM.lock().unwrap().clone();
     let no = |v: Value| {
         let said: &'static String = Box::leak(Box::new(v.to_string()));
@@ -727,6 +728,10 @@ extern "C" fn thing(k: *const Snapper, m: *mut Mem, rel: *const c_char, name: *c
         false
     };
     let text = match std::fs::read_to_string(root.join(&rel)) { Ok(x) => x, Err(e) => return no(json!({"ok": false, "error": {"message": format!("{rel}: {e}")}})) };
+    let name = match named { Some(n) => n, None => {
+        let all: Vec<String> = match k.e.recipe(&rel, &text) { Ok(r) => r.assets.iter().filter(|a| a.done.is_some()).map(|a| a.name.clone()).collect(), Err(e) => return no(json!({"ok": false, "error": e})) };
+        match all.len() { 1 => all[0].clone(), 0 => return no(json!({"ok": false, "error": {"message": format!("{rel} makes nothing: no asset has done()")}})), _ => return no(json!({"ok": false, "error": {"message": format!("say which with `asset`: {}", all.join(", "))}})) }
+    } };
     match k.e.build(&rel, &text, &[name.clone()]) {
         Ok((r, built, _)) => match built.first() { Some(made) => { unsafe { *out = body_of(k, m, &r, made, &rel, &text) }; true } None => no(json!({"ok": false, "error": {"message": format!("the recipe has nothing named {name:?}; it has {}", r.assets.iter().map(|a| a.name.as_str()).collect::<Vec<_>>().join(", "))}})) },
         Err(e) => no(json!({"ok": false, "error": e})),
@@ -808,3 +813,113 @@ fn briefs_kept() {
 }
 #[test]
 fn words_on_reviewing() { assert_eq!(unsafe { t(&raw const TOPIC_REVIEW) }, relay_art::review::topic::REVIEW) }
+
+const LAMP: &str = r#"
+a = Asset("SM_Lamp")
+foot = solid.box((@W, 0.3, 0.06), at=(0, 0, 0.03))
+post = solid.cyl(0.03, @H, at=(0, 0, 0.3))
+arm = solid.box((0.32, 0.05, 0.05), at=(0.13, 0, @A))
+shade = solid.ball(0.1, at=(0.28, 0, @A))
+a.add(foot, "Oak")
+a.add(post, "Steel")
+a.add(arm, "@M")
+a.add(shade, "Gold")
+a.add(solid.box((0.08, 0.02, 0.08), at=(-0.08, -0.16, 0.1)), "Red")
+a.colors = {"Red": (0.6, 0.05, 0.04)}
+a.done()
+"#;
+/// A recipe matched with pictures of what it should be: the answers, the picture that shows it, and what is kept for the next time.
+#[test]
+fn matched() {
+    let service = relay_art::service::Service::new(Default::default());
+    let make = unsafe { make_open(&Set { threads: 3, shelf: std::ptr::null() }) };
+    let (mut lm, maker) = (Box::new(mem()), unsafe { ask_maker(make) });
+    let star = unsafe { star_open(&mut *lm, std::ptr::null()) };
+    let k = Snapper { e: Default::default(), maker, star };
+    let tmp = std::env::temp_dir().join(format!("art-match-{}", std::process::id()));
+    std::fs::create_dir(&tmp).unwrap();
+    let rooms = [tmp.join("rust"), tmp.join("c")];
+    let lamp = |w: &str, h: &str, a: &str, m: &str| LAMP.replace("@W", w).replace("@H", h).replace("@A", a).replace("@M", m).replace("a.colors = {\"Red\": (0.6, 0.05, 0.04)}\n", "");
+    let few = "a = Asset(\"SM_Pot\")\na.add(solid.cyl(0.2, 0.3, at=(0, 0, 0.15)), \"Clay\")\na.add(solid.cyl(0.22, 0.05, at=(0, 0, 0.3)), \"Clay\")\na.done()\n";
+    let files = [("lamp.star", lamp("0.3", "0.6", "0.55", "Steel")), ("other.star", lamp("0.42", "0.7", "0.66", "Gold")), ("two.star", KIT.to_string()), ("pot.star", few.to_string()), ("none.star", "x = 1\n".to_string()), ("bad.star", "x = \n".to_string())];
+    // The references: the other lamp from somewhere, clear round it, on a ground of a colour, and cut off by the picture.
+    let mut refs: Vec<(&str, Vec<u8>)> = Vec::new();
+    let mut shoot = |name: &'static str, file: &str, text: &str, (turn, tilt, size, fill): (f32, f32, [usize; 2], f32), ground: Option<[f32; 3]>| {
+        let (r, built, _) = k.e.build(file, text, &[]).unwrap();
+        let b = body::Body::asset(&built[0].built, r.assets.first(), text);
+        let s = b.stand(None).unwrap();
+        let p = see::photo(&b, &s, &see::eye(&s, turn, tilt, size, fill), size, 2, see::Light { turn: 30., tilt: 35., key: 1.1 });
+        let px: Vec<[u8; 4]> = p.rgba.iter().enumerate().map(|(i, c)| match ground { None => *c, Some(g) => { let (a, by) = (c[3] as f32 / 255., 0.9 + 0.1 * (i / size[0]) as f32 / size[1] as f32); let m = |k: usize| (c[k] as f32 * a + g[k] * by * (1. - a)) as u8; [m(0), m(1), m(2), 255] } }).collect();
+        refs.push((name, png(size[0], size[1], &px)));
+    };
+    shoot("clear.png", "other.star", &files[1].1, (30., 14., [260, 320], 0.85), None);
+    shoot("ground.png", "other.star", &files[1].1, (-40., 25., [300, 300], 0.8), Some([196., 201., 188.]));
+    shoot("close.png", "other.star", &files[1].1, (10., 5., [240, 200], 1.5), None);
+    shoot("same.png", "lamp.star", &files[0].1, (60., 20., [420, 520], 0.9), None);
+    shoot("pot.png", "pot.star", &files[3].1, (0., 30., [200, 200], 0.8), None);
+    shoot("far.png", "two.star", &files[2].1, (160., -12., [128, 300], 0.9), Some([40., 44., 60.]));
+    let (px, on) = painted(260, 320, 0, 0, 0.);
+    refs.push(("person.png", png(260, 320, &px)));
+    let (px, _) = painted(200, 260, 1, 1, 4.);
+    refs.push(("else.png", png(200, 260, &px)));
+    refs.push(("mask.png", png(260, 320, &on.iter().map(|o| if *o { [255; 4] } else { [0, 0, 0, 255] }).collect::<Vec<_>>())));
+    refs.push(("small.png", png(9, 9, &[[9; 4]; 81])));
+    refs.push(("empty.png", png(60, 60, &[[0; 4]; 3600])));
+    for r in &rooms {
+        std::fs::create_dir_all(r).unwrap();
+        files.iter().for_each(|(n, t)| std::fs::write(r.join(n), t).unwrap());
+        refs.iter().for_each(|(n, b)| std::fs::write(r.join(n), b).unwrap());
+        std::fs::write(r.join("broken.png"), b"no picture").unwrap();
+    }
+    let (mut same, mut refused, mut took, mut bytes) = (0, 0, [0.; 2], 0);
+    let mut ask = |req: Value| {
+        let mut both = Vec::new();
+        for (i, r) in rooms.iter().enumerate() {
+            let mut q = req.clone();
+            (q["op"], q["root"]) = (json!("match"), json!(r));
+            let t0 = std::time::Instant::now();
+            if i == 0 { let mut x = service.handle(&q); let o = x.as_object_mut().unwrap(); o.shift_remove("ms"); if o["ok"] == json!(true) { o.shift_remove("ok"); } both.push(x); took[0] += t0.elapsed().as_secs_f64(); continue }
+            *ROOM.lock().unwrap() = r.clone();
+            unsafe {
+                let mut m = mem();
+                let star = star_open(&mut m, std::ptr::null());
+                let (j, mut cj, root) = (q.to_string(), [0u64; 5], CString::new(r.to_str().unwrap()).unwrap());
+                assert!(json_read(&mut m, j.as_ptr(), j.len(), &mut cj, &mut [0; 22]));
+                let d = match_call(&mut m, star, root.as_ptr(), &cj, &BriefMaker { of: &k, thing }, 3);
+                both.push(doc(&mut m, d));
+                mem_close(&mut m);
+            }
+            took[1] += t0.elapsed().as_secs_f64();
+        }
+        if std::env::var("SLOW").is_ok() { println!("{req}: {}", both[0]) }
+        let said = |v: &Value| rooms.iter().fold(v.to_string(), |s, r| s.replace(r.to_str().unwrap(), "ROOT"));
+        assert_eq!(said(&both[0]), said(&both[1]), "{req}");
+        let list = |r: &std::path::Path| { let mut v: Vec<_> = std::fs::read_dir(r.join(".relay-art/match")).into_iter().flatten().map(|f| f.unwrap().path()).filter(|p| !p.to_string_lossy().contains(".tmp")).collect(); v.sort(); v };
+        let (x, y) = (list(&rooms[0]), list(&rooms[1]));
+        assert_eq!(x.iter().map(|p| p.file_name()).collect::<Vec<_>>(), y.iter().map(|p| p.file_name()).collect::<Vec<_>>(), "{req}");
+        for (a, b) in x.iter().zip(&y) { let (a, b) = (std::fs::read(a).unwrap(), std::fs::read(b).unwrap()); assert!(a == b, "{req}: a kept file"); bytes += a.len() }
+        if both[0]["error"].is_null() { same += 1 } else { refused += 1 }
+    };
+    let l = |r: &str, more: Value| { let mut q = json!({"reference": r, "path": "lamp.star"}); more.as_object().unwrap().iter().for_each(|(k, v)| q[k.as_str()] = v.clone()); q };
+    let pins = json!({"foot": [0.45, 0.85], "shade": [0.72, 0.3], "post": [0.45, 0.55], "arm": [0.6, 0.32], "Red": [0.4, 0.8]});
+    for r in [json!({}), json!({"reference": "clear.png"}), json!({"reference": "gone.png", "path": "lamp.star"}), json!({"reference": "../a.png"}), json!({"reference": "broken.png"}), json!({"reference": "small.png"}), json!({"reference": "empty.png"}), l("clear.png", json!({"mask": "gone.png"})), l("clear.png", json!({"mask": "broken.png"})), l("clear.png", json!({"box": 3})),
+        json!({"reference": "clear.png", "path": "two.star"}), json!({"reference": "clear.png", "path": "none.star"}), json!({"reference": "clear.png", "path": "bad.star"}), l("clear.png", json!({"asset": "SM_No"})), l("clear.png", json!({"clip": "Walk"})), l("clear.png", json!({"landmarks": 3})), l("clear.png", json!({"landmarks": {"a": 3}})), l("clear.png", json!({"landmarks": {"foot": [1, 2, 3]}})), l("clear.png", json!({"landmarks": {"foot": [0.5, -1]}})), l("clear.png", json!({"landmarks": {"foot": ["a", 0.5]}})), l("clear.png", json!({"landmarks": {"h\"ead": [0.5, 0.5]}})),
+        l("clear.png", json!({})), l("clear.png", json!({"inline": true})), l("clear.png", json!({"turn": 25, "tilt": 10})), l("clear.png", json!({"landmarks": pins})), l("clear.png", json!({"lens": 50})), l("clear.png", json!({"lens": 0.5, "turn": 200})),
+        l("ground.png", json!({})), l("ground.png", json!({"tilt": 25, "time": 1})), l("close.png", json!({})), l("close.png", json!({"landmarks": {"foot": [0.4, 0.9], "hand": [0.2, 0.2]}})), l("same.png", json!({})), l("person.png", json!({})), l("person.png", json!({"mask": "mask.png", "box": null})), l("far.png", json!({})), l("ground.png", json!({"box": [0.1, 0.1, 0.9, 0.95]})),
+        json!({"reference": "far.png", "recipe": "two.star", "figure": "SM_Kit"}), json!({"reference": "far.png", "path": "two.star", "asset": "SM_Flat"}), json!({"reference": "pot.png", "path": "pot.star"}), json!({"reference": "pot.png", "path": "pot.star", "turn": 12}),
+        json!({"reference": "clear.png", "mine": "same.png"}), json!({"reference": "ground.png", "mine": "clear.png"}), json!({"reference": "else.png", "mine": "person.png"}), json!({"reference": "person.png", "mine": "else.png", "mine_says": {"box": [0.1, 0.1, 0.9, 0.9]}}), json!({"reference": "person.png", "mine": "person.png"}), json!({"reference": "pot.png", "mine": "gone.png"}), json!({"reference": "pot.png", "mine": "broken.png"}), json!({"reference": "pot.png", "mine": "clear.png", "mine_says": {"box": 3}}), json!({"reference": "far.png", "mine": "./close.png"})] { ask(r) }
+    // The recipe changed: beside the last look, or another, or none.
+    for (w, a, m) in [("0.36", "0.6", "Gold"), ("0.42", "0.66", "Gold"), ("0.2", "0.4", "Oak")] {
+        rooms.iter().for_each(|r| std::fs::write(r.join("lamp.star"), lamp(w, "0.7", a, m)).unwrap());
+        for q in [l("clear.png", json!({})), l("ground.png", json!({"against": 1})), l("ground.png", json!({"against": 99})), l("ground.png", json!({"against": "a"})), l("clear.png", json!({"against": false})), l("clear.png", json!({"against": null})), l("clear.png", json!({"landmarks": pins}))] { ask(q) }
+    }
+    let was = std::fs::read_to_string(rooms[0].join(".relay-art/match/SM_Lamp.json")).unwrap();
+    for (i, text) in ["{".to_string(), "{\"looks\": 3}".into(), "{\"a\": 1.50, \"looks\": []}".into(), was.replace("\"aim\":[", "\"aim\":[null,"), was.replace("\"id\":", "\"id\":-"), was.replace("\"zones\"", "\"z\"").replace("\"score\":{", "\"score\":{\"all\":-7,\"x\":")].iter().enumerate() {
+        rooms.iter().for_each(|r| std::fs::write(r.join(".relay-art/match/SM_Lamp.json"), text).unwrap());
+        ask(l("clear.png", if i % 2 == 0 { json!({}) } else { json!({"against": 2}) }));
+    }
+    std::fs::remove_dir_all(&tmp).unwrap();
+    unsafe { mem_close(&mut *lm); make_close(make) };
+    println!("matches: {same} answers alike, {refused} refused alike, {bytes} bytes kept; seconds, the Rust and the C {took:.2?}");
+    assert!(same > 30 && refused > 15);
+}
