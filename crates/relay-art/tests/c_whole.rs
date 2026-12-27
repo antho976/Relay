@@ -162,7 +162,11 @@ fn every_asset_is_the_same() {
         if told { println!("- {name}") }
         let engine = art::engine::Engine::default();
         let tool = Tool::new(threads);
-        let recipe = match engine.recipe(FILE, text) {
+        let t = Instant::now();
+        let read = engine.recipe(FILE, text);
+        let read_s = t.elapsed().as_secs_f64();
+        if told { println!("     read by the Rust in {read_s:.3} s") }
+        let recipe = match read {
             Ok(r) => r,
             Err(e) => {
                 let r = format!("{}:{}: {}", e.at.line, e.at.col, e.message);

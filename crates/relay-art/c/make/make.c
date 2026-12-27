@@ -45,7 +45,16 @@ LIST(One, Ones);
 typedef struct { MakeTool *t; Mem *m; MakeNeeds *needs; Ones *all; const Ids *which; } Making1;
 static void make_some(void *of, size_t from, size_t to) {
     Making1 *w = of;
-    for (size_t k = from; k < to; k++) { One *o = &AT(*w->all, AT(*w->which, k)); o->why = make_asset(w->t, w->m, o->a, w->needs, &o->files, &o->at); }
+    for (size_t k = from; k < to; k++) {
+        One *o = &AT(*w->all, AT(*w->which, k));
+        double from_ = make_now();
+        ShelfKey key = {{0}};
+        bool kept = w->t->shelf.dir;
+        if (kept) { Mem own; mem_open(&own); key = make_key(&own, o->a, &w->needs->files); mem_close(&own); }
+        if (kept && make_had(w->m, &w->t->shelf, &key, &o->files)) continue;
+        o->why = make_asset(w->t, w->m, o->a, w->needs, &o->files, &o->at);
+        if (kept && !o->why && (make_now() - from_) * 1e3 >= w->t->shelf.worth) { Mem own; mem_open(&own); make_keep(&own, &w->t->shelf, &key, &o->files); mem_close(&own); }
+    }
 }
 static const One *bad(const Ones *l) { for (size_t i = 0; i < l->n; i++) if (l->p[i].why) return &l->p[i]; return NULL; }
 /// Two may write the same picture, if it is the same.

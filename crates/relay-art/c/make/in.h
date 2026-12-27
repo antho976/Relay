@@ -71,5 +71,12 @@ Sheet make_sheet(Mem *m, const RTexture *t, const StuffKit *kit);
 // ---- glb.c
 Bytes make_glb(Mem *m, const char *name, const Mesh *mesh, Words mats, const Meshes *collision, const Maps *maps, const RStuffs *worn, Why *why);
 
+// ---- kept.c: whole assets on the shelf
+ShelfKey make_key(Mem *m, const RAssetRecipe *a, const MakeReads *read);
+bool make_had(Mem *m, const Shelf *s, const ShelfKey *key, MakeFiles *out);
+void make_keep(Mem *m, Shelf *s, const ShelfKey *key, const MakeFiles *files);
+
+double make_now(void);                   // seconds since something (room.c)
+
 // ---- asset.c
 Why make_asset(MakeTool *t, Mem *m, const RAssetRecipe *a, MakeNeeds *needs, MakeFiles *out, RSpan *at);
