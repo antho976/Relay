@@ -48,11 +48,8 @@ LIST(BuiltOne, BuiltOnes);
 typedef struct { CallStore said; const RRecipe *recipe; const char *file; Text text; } BuiltRecipe;
 /// What is wrong, with the line it is about, 0 for none.
 bool built_read(MakeTool *t, Mem *m, const char *file, const char *text, size_t n, BuiltRecipe *out, MakeWrong *wrong);
-/// How assets are made: `worker` the program and its words, up to a NULL, that makes one in a process of its own (work.c); NULL: they are made here.
-/// `stopped` is told of one that ended without an answer, and why, and says it in words.
+/// What whoever asks for assets has a hand in meanwhile.
 typedef struct {
-    const char *const *worker;
-    const char *(*stopped)(void *of, Mem *m, const BuiltRecipe *r, const char *asset, const char *how);
     void *of;
     bool (*go_on)(void *of);    // false: nobody waits for it any more. NULL: always
     // Finished assets as bytes (said.c), kept by whoever asks from one recipe to the next; and word of which is being made. Each may be NULL, and
@@ -84,11 +81,3 @@ void built_maps_write(Mem *m, Bytes *to, const Maps *x);
 bool built_maps_back(Mem *m, const uint8_t *p, size_t n, Maps *out);
 /// False: it is not whole, or not of a mesh that can be.
 bool built_back(Mem *m, const uint8_t *p, size_t n, const RStuffs *stuffs, unsigned threads, Built *out);
-
-// ---- work.c: one asset in a process of its own
-/// The program's side: reads what is asked from `in`, makes it, and writes it to `out`. What `main` returns.
-int built_work(int in, int out);
-/// Runs a recipe there and makes nothing, so that one that stops the program does so where it costs nothing. NULL, or how it ended.
-Why built_tried(MakeTool *t, Mem *m, const char *file, Text text, const BuiltHow *how);
-/// The other side. NULL with `why`: something is wrong with the recipe (`at`), or, with `ended`, the process stopped.
-const Built *built_apart(MakeTool *t, Mem *m, const BuiltRecipe *r, const char *root, const RAssetRecipe *a, size_t index, unsigned threads, const BuiltHow *how, RSpan *at, Why *why);

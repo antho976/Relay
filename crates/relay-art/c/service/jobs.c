@@ -1,15 +1,13 @@
 // The calls that are being answered, whether anybody still waits for the answer, and what each makes: src/jobs.rs, now.rs, threads.rs. One whose
 // client went away ends at the next place that asks (`service_goes_on`) instead of working for nobody while others wait.
+#define _GNU_SOURCE
 #include "service/in.h"
 #include <dirent.h>
 #include <errno.h>
-#include <poll.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <time.h>
 #include <unistd.h>
-
-/// How long a call nobody waits for may go on where nothing asks: after that a daemon with no other call ends itself.
-#define LEFT 10.
 
 double service_clock(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec + (double)t.tv_nsec * 1e-9; }
 static int64_t since(double t) { double s = service_clock() - t; return s > 0. ? (int64_t)s : 0; }
@@ -22,12 +20,18 @@ const char *service_file_of(const Tree *req) { const Tree *t = first(req, (const
 bool service_is_work(const Tree *req) { const Tree *op = jot_get(req, "op"); return !(jot_is(op, "ping") || jot_is(op, "spec") || jot_is(op, "stats") || jot_is(op, "now")); }
 
 // ---- calls
-void service_begin(Service *s, ServiceJob *j, Mem *m, const Tree *req, int line) {
-    const char *op = word(m, req, "op"), *file = service_file_of(req), *root = word(m, req, "root");
+const char *service_call_of(Mem *m, const Tree *req) {
+    const char *op = word(m, req, "op");
     const Tree *of = first(req, (const char *const[]){"recipe", "path", "a", "kind"}, 4);
     // Without white space behind it: a stone before it holds what is in front.
-    Text t = jot_trim(jot_t(jot_fmt(m, ".%s %s", op ? op : "?", of ? jot_word_of(m, of->text) : "")));
-    *j = (ServiceJob){.of = jot_word_of(m, t) + 1, .file = file ? jot_word_of(m, jot_t(file)) : "", .root = root ? root : "", .begun = service_clock(), .line = line, .m = m};
+    return jot_word_of(m, jot_trim(jot_t(jot_fmt(m, ".%s %s", op ? op : "?", of ? jot_word_of(m, of->text) : "")))) + 1;
+}
+void service_begin(Service *s, ServiceJob *j, Mem *m, const Tree *req, int line) {
+    const char *file = service_file_of(req), *root = word(m, req, "root");
+    service_begin_of(s, j, m, service_call_of(m, req), file ? file : "", root ? root : "", line);
+}
+void service_begin_of(Service *s, ServiceJob *j, Mem *m, const char *of, const char *file, const char *root, int line) {
+    *j = (ServiceJob){.of = jot_word_of(m, jot_t(of)), .file = jot_word_of(m, jot_t(file)), .root = jot_word_of(m, jot_t(root)), .begun = service_clock(), .line = line, .m = m};
     HOLD(s);
     j->before = s->last;
     if (s->last) s->last->after = j; else s->jobs = j;
@@ -38,10 +42,21 @@ void service_end(Service *s, ServiceJob *j) {
     HOLD(s);
     if (j->before) j->before->after = j->after; else s->jobs = j->after;
     if (j->after) j->after->before = j->before; else s->last = j->before;
+    // One that was stopped has not said that what it made is over.
+    for (size_t i = 0; i < s->doings.n; i++) if (s->doings.p[i].call == j) s->doings.p[i].id = 0;
     pthread_cond_broadcast(&s->ended);
     FREE(s);
 }
-bool service_goes_on(Service *s, const ServiceJob *j) { HOLD(s); bool on = !s->over && (!j || j->gone == 0.); FREE(s); return on; }
+bool service_goes_on(Service *s, const ServiceJob *j) { HOLD(s); bool on = !s->over && !s->nobody && (!j || j->gone == 0.); FREE(s); return on; }
+void service_gone(Service *s, ServiceJob *j) { HOLD(s); if (j->gone == 0.) j->gone = service_clock(); FREE(s); }
+void service_nobody(Service *s, bool is) { HOLD(s); s->nobody = is; pthread_cond_broadcast(&s->ended); FREE(s); }
+const char *service_why(Service *s, Mem *m, const ServiceJob *j) {
+    HOLD(s);
+    const char *why = j->why ? j->why : s->over ? s->why : NULL;
+    if (why) why = jot_word_of(m, jot_t(why));
+    FREE(s);
+    return why;
+}
 Tree *service_ended(Mem *m, const char *why) {
     if (!why) why = "nobody waited for it any more";
     Tree *v = service_fail(m, "ended: %s. Nothing is wrong with the recipe: ask again", why);
@@ -76,22 +91,6 @@ Tree *service_end_of(Service *s, Mem *m, const char *root, const char *why) {
     }
     FREE(s);
     return l;
-}
-void service_watch(Service *s) {
-    HOLD(s);
-    for (ServiceJob *j = s->jobs; j; j = j->after) {
-        // One that only has no more to ask still waits.
-        struct pollfd p = {.fd = j->line, .events = 0};
-        if (j->gone == 0. && j->line >= 0 && poll(&p, 1, 0) > 0 && p.revents & (POLLHUP | POLLERR)) j->gone = service_clock();
-    }
-    FREE(s);
-}
-bool service_stuck(Service *s) {
-    HOLD(s);
-    bool is = s->jobs != NULL;
-    for (const ServiceJob *j = s->jobs; j; j = j->after) is &= j->gone != 0. && service_clock() - j->gone > LEFT;
-    FREE(s);
-    return is;
 }
 void service_because(Service *s, const char *why) { HOLD(s); if (!s->why) s->why = jot_word_of(&s->said, jot_t(why)); FREE(s); }
 void service_over(Service *s, void (*tell)(void *of, int line, const Tree *answer), void *of) {
@@ -138,9 +137,10 @@ uint64_t service_doing(Service *s, const ServiceJob *j, const char *file, const 
     d->since = service_clock();
     uint64_t id = d->id;
     FREE(s);
+    if (s->told) s->told(s->of, id, what);
     return id;
 }
-void service_done(Service *s, uint64_t id) { HOLD(s); for (size_t i = 0; i < s->doings.n; i++) if (s->doings.p[i].id == id) s->doings.p[i].id = 0; FREE(s); }
+void service_done(Service *s, uint64_t id) { HOLD(s); for (size_t i = 0; i < s->doings.n; i++) if (s->doings.p[i].id == id) s->doings.p[i].id = 0; FREE(s); if (s->told) s->told(s->of, id, NULL); }
 /// The next one begun before `under`, of a call or of a recipe (or of all).
 static const Doing *before(const Service *s, uint64_t under, const ServiceJob *call, const char *file) {
     const Doing *best = NULL;
@@ -182,6 +182,15 @@ Tree *service_calls(Service *s, Mem *m) {
     }
     FREE(s);
     return l;
+}
+
+const char *service_at(Service *s, Mem *m, const ServiceJob *j) {
+    const char *o = NULL;
+    int many = 0;
+    HOLD(s);
+    for (const Doing *d = before(s, UINT64_MAX, j, NULL); d && many < 2; d = before(s, d->id, j, NULL), many++) o = o ? jot_fmt(m, "%s, %s", o, d->what) : jot_word_of(m, jot_t(d->what));
+    FREE(s);
+    return o;
 }
 
 // ---- how many threads
@@ -229,7 +238,9 @@ unsigned service_threads(Service *s) {
 // ---- turns
 /// What the largest calls take at their most, a figure painted at 4096 px and drawn.
 #define ONE ((size_t)2400 << 20)
-static uint64_t resident_of(const char *who) {
+/// What a process has in the machine's memory; with `all` those it started have theirs in it, and those they did. Where the kernel does not say which
+/// they are only its own: then calls wait sooner.
+static uint64_t resident_of(const char *who, int all_) {
     unsigned long long all, here = 0;
     char path[64];
     snprintf(path, sizeof path, "/proc/%s/statm", who);
@@ -237,42 +248,43 @@ static uint64_t resident_of(const char *who) {
     if (!f) return 0;
     if (fscanf(f, "%llu %llu", &all, &here) != 2) here = 0;
     fclose(f);
-    return here * 4096;
-}
-/// This program's and that of those it started, which make its assets. Where the kernel does not say which they are only its own: then calls wait sooner.
-static uint64_t with_workers(void) {
-    uint64_t n = service_resident();
-    DIR *d = opendir("/proc/self/task");
+    uint64_t n = here * 4096;
+    snprintf(path, sizeof path, "/proc/%s/task", who);
+    DIR *d = all_ ? opendir(path) : NULL;
     for (const struct dirent *e; d && (e = readdir(d));) {
-        char path[300], who[24];
-        snprintf(path, sizeof path, "/proc/self/task/%s/children", e->d_name);
-        FILE *f = e->d_name[0] == '.' ? NULL : fopen(path, "rb");
-        while (f && fscanf(f, "%23s", who) == 1) n += resident_of(who);
+        char deeper[330], child[24];
+        snprintf(deeper, sizeof deeper, "%s/%s/children", path, e->d_name);
+        f = e->d_name[0] == '.' ? NULL : fopen(deeper, "rb");
+        while (f && fscanf(f, "%23s", child) == 1) n += resident_of(child, all_ - 1);
         if (f) fclose(f);
     }
     if (d) closedir(d);
     return n;
 }
+uint64_t service_resident(void) { return resident_of("self", 3); }
+uint64_t service_resident_of(long pid) { char who[24]; snprintf(who, sizeof who, "%ld", pid); return resident_of(who, 0); }
 /// How many bytes one more call is short of beside `n` at work, each taken for a large one: what it will come to is not known before.
 static size_t short_of(const Service *s, size_t n) {
-    const size_t held = (size_t)with_workers(), all = n * ONE, more = (all > held ? all - held : 0) + ONE, left = s->left();
+    const size_t held = (size_t)service_resident(), all = n * ONE, more = (all > held ? all - held : 0) + ONE, left = s->left();
     return more > left ? more - left : 0;
 }
+static void let_go(Service *s, size_t bytes, bool all) { kept_down(s, bytes, all); if (s->down) s->down(s->of, bytes, all); }
 bool service_room(Service *s, ServiceJob *j) {
     uint64_t said = 0;
     bool given = false, on;
     HOLD(s);
     // The first always goes on. It holds nothing while it waits, so nobody can be waiting for it.
-    while ((on = !s->over && j->gone == 0.)) {
+    while ((on = !s->over && !s->nobody && j->gone == 0.)) {
         size_t n = 0;
         for (const ServiceJob *k = s->jobs; k; k = k->after) n += k->in;
         const size_t less = n ? short_of(s, n) : 0;
-        if (!less) { j->in = true; break; }
+        const bool many = s->most && n >= s->most;
+        if (!less && !many) { j->in = true; break; }
         if (!given) {
             // What earlier calls left goes first, where that can make the room: letting go of a little helps nobody and is made again.
             FREE(s);
-            kept_down(s, less, true);
-            said = service_doing(s, j, j->file, "waits for its turn: there is not memory enough for one more call beside those at work");
+            if (less) let_go(s, less, true);
+            said = service_doing(s, j, j->file, less ? "waits for its turn: there is not memory enough for one more call beside those at work" : "waits for its turn: as many calls are at work as may be at once");
             given = true;
             HOLD(s);
             continue;
@@ -286,7 +298,19 @@ bool service_room(Service *s, ServiceJob *j) {
     FREE(s);
     if (said) service_done(s, said);
     const size_t left = s->left();
-    if (on && left < ONE) kept_down(s, ONE - left, false);
+    if (on && left < ONE) let_go(s, ONE - left, false);
     return on;
 }
-uint64_t service_resident(void) { return resident_of("self"); }
+
+// ---- one at a time
+void service_lock(Service *s, int which) {
+    pthread_mutex_lock(&s->locks[which]);
+    struct flock l = {.l_type = F_WRLCK, .l_whence = SEEK_SET, .l_start = which, .l_len = 1};
+    // A process that ends lets go of what it holds, however it ends.
+    if (s->locks_in) while (fcntl(s->locks_in, F_SETLKW, &l) && errno == EINTR) { }
+}
+void service_unlock(Service *s, int which) {
+    struct flock l = {.l_type = F_UNLCK, .l_whence = SEEK_SET, .l_start = which, .l_len = 1};
+    if (s->locks_in) fcntl(s->locks_in, F_SETLK, &l);
+    pthread_mutex_unlock(&s->locks[which]);
+}

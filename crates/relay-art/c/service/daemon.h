@@ -1,22 +1,21 @@
 // One resident relay-art per user: src/daemon.rs. A socket only its owner may open, one JSON object a line in and one out, each connection on a
-// thread of its own, what was made kept for every call. Started by the first call that finds none; gone after ten idle minutes. Each asset is made
-// in a process of its own (built/work.c), so that what stops one costs that call alone.
+// thread of its own, what was made kept for every call. Started by the first call that finds none; gone after ten idle minutes. Each call is
+// answered in a process of its own (guard.h), so that what stops one costs that call alone.
 #pragma once
+#include "service/guard.h"
 #include "service/service.h"
 
 typedef struct {
     const char *socket;
     double idle;                            // so many seconds without a call end it
     const char *shelf;                      // where what took long is kept; NULL for nowhere
-    const char *const *worker;              // as ServiceSet has it
+    const char *const *program;             // as GuardSet has it
     size_t keep;
 } ServeSet;
 /// `$RELAY_ART_SOCKET`, else one in `$XDG_RUNTIME_DIR`, else in the temporary folder; another for each folder things are kept in.
 const char *serve_socket(Mem *m);
 /// `$XDG_CACHE_HOME/relay-art` or `~/.cache/relay-art`; NULL when neither is said.
 const char *serve_shelf(Mem *m);
-/// The program and its word that makes one asset: this one.
-extern const char *const serve_worker[];
 /// Serves until idle, or until it is told to end, and then ends the program. It comes back only with why it does not serve.
 const char *serve_start(Mem *m, const ServeSet *set);
 /// Keeps a folder within `cap` bytes, those not used for longest gone first; the finished .glb files of long ago at its top go always.
@@ -42,5 +41,10 @@ void client_local_done(ClientLocal *l);
 const char *client_epitaph(Mem *m, const Tree *v);
 
 int mcp_serve(const char *root);            // mcp.c: until its input ends; what the program ends with
+/// Its process's side (guard_in.c): a line read, with what it is called and its id, "" for none; and answered, NULL for nothing. NULL: it is no JSON.
+typedef struct McpLine McpLine;
+const Tree *mcp_read(Mem *m, Text line, Text *of, Text *id);
+const Tree *mcp_answer(Mem *all, McpLine **held, Mem *m, const Tree *msg, const char *root);
+Text mcp_failed(Mem *m, const Tree *answer, const char *of, Text id);                   // a line that says why there is none
 Tree *mcp_request(Mem *m, Text name, const Tree *args, const char *root);               // NULL: no such tool
 int serve_words(int argc, char **argv);      // words.c: the command line of relay-art

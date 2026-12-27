@@ -8,16 +8,13 @@
 #include <malloc.h>
 #include <signal.h>
 #include <stdlib.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/time.h>
 #include <sys/un.h>
 #include <time.h>
 #include <unistd.h>
-
-/// The longest request, a line: the Rust has no end to it, and here it would be the end of the program.
-#define MOST_ASKED ((size_t)256 << 20)
-const char *const serve_worker[] = {"/proc/self/exe", "worker", NULL};
 
 static const char *join(Mem *m, const char *a, const char *b) { size_t n = strlen(a); return jot_fmt(m, "%s%s%s", a, !n || a[n - 1] == '/' ? "" : "/", b); }
 const char *serve_shelf(Mem *m) {
@@ -37,10 +34,13 @@ static const char *true_name(Mem *m, const char *p) {
 }
 const char *serve_socket(Mem *m) {
     const char *own = "", *s = getenv("RELAY_ART_SOCKET"), *run = getenv("XDG_RUNTIME_DIR"), *home = getenv("HOME"), *tmp = getenv("TMPDIR"), *user = getenv("USER"), *d = serve_shelf(m);
+    const char *checks = getenv("RELAY_ART_CHECKED");
     if (s) return jot_word_of(m, jot_t(s));
     // Whoever keeps what is made in another folder than the usual one has a daemon of its own.
     if (d) d = true_name(m, d);
     if (d && (!home || strcmp(d, true_name(m, join(m, home, ".cache/relay-art"))))) { ShelfKey k = shelf_key(d, strlen(d)); own = jot_fmt(m, "-%02x%02x%02x%02x", k.b[0], k.b[1], k.b[2], k.b[3]); }
+    // Nor does one that has its asks answered by the program with the checkers (guard.h) serve anybody else.
+    if (checks && *checks && strcmp(checks, "0")) own = jot_fmt(m, "%s-checked", own);
     return run ? join(m, run, jot_fmt(m, "relay-art%s.sock", own)) : join(m, tmp ? tmp : "/tmp", jot_fmt(m, "relay-art-%s%s.sock", user ? user : "user", own));
 }
 
@@ -104,11 +104,14 @@ uint64_t serve_cap(void) {
 }
 
 // ---- serving
+/// So many calls are at work at once at the most: each is a process, on all the threads there are.
+enum { AT_ONCE = 12 };
 typedef struct Server Server;
 typedef struct Line Line;
 struct Line { Server *of; int fd; Line *next; };
 struct Server {
-    Service *s;
+    Guard *g;
+    Service *s;                             // the calls it is at
     Mem m;                                  // the lines; what else it needs is there from its beginning
     pthread_mutex_t lock;
     Line *free;
@@ -147,16 +150,16 @@ static void farewell(void *of, int fd, const Tree *t) {
     say(fd, t);
 }
 /// Ends the program, whatever its other threads are in the middle of.
-static _Noreturn void quit(Server *v) { service_over(v->s, farewell, v); _exit(0); }
+static _Noreturn void quit(Server *v) { service_over(v->s, farewell, v); guard_end(v->g); _exit(0); }
 
 static const char *text_of(Mem *m, const Tree *t, const char *key) { Text x; return jot_word(jot_get(t, key), &x) ? jot_word_of(m, x) : NULL; }
-static Tree *stop(Server *v, Mem *m, const Tree *req, int fd) {
-    bool force = jot_yes(jot_get(req, "force"));
-    const char *root = text_of(m, req, "root");
-    Tree *others = force ? jot_list(m) : service_others(v->s, m, root ? root : "");
+static Tree *stop(Server *v, Mem *m, const GuardSaid *asked, int fd) {
+    const bool force = asked->force;
+    const char *root = asked->root;
+    Tree *others = force ? jot_list(m) : service_others(v->s, m, root);
     if (others->n) {
         // It is not that folder's alone: its own calls end, and the daemon once the others have what they wait for.
-        Tree *own = service_end_of(v->s, m, root ? root : "", jot_fmt(m, "`relay-art stop` was called in its folder, %s", root ? root : ""));
+        Tree *own = service_end_of(v->s, m, root, jot_fmt(m, "`relay-art stop` was called in its folder, %s", root));
         service_leave_soon(v->s);
         const char *whose = "";
         for (size_t i = 0; i < others->n; i++) {
@@ -171,7 +174,7 @@ static Tree *stop(Server *v, Mem *m, const Tree *req, int fd) {
         jot_set(m, a, "left", own);
         return a;
     }
-    service_because(v->s, jot_fmt(m, "`relay-art stop%s` was called in %s", force ? " force=true" : "", root ? root : "a folder it did not name"));
+    service_because(v->s, jot_fmt(m, "`relay-art stop%s` was called in %s", force ? " force=true" : "", *root ? root : "a folder it did not name"));
     // Nobody finds it any more, and then it ends, whatever is still being made.
     unlink(v->socket);
     Tree *a = jot_object(m);
@@ -179,28 +182,17 @@ static Tree *stop(Server *v, Mem *m, const Tree *req, int fd) {
     jot_set(m, a, "stopping", jot_bool(m, true));
     jot_set(m, a, "left", service_calls(v->s, m));
     jot_set(m, a, "card", jot_words(m, jot_t("not in use")));
-    jot_set(m, a, "id", jot_copy(m, jot_get(req, "id")));
-    say(fd, a);
+    guard_say(fd, &(GuardSaid){.fd = -1, .text = guard_text(m, a, asked->id)});
     quit(v);
 }
-/// One request, a line without its end. False: nobody hears the answer.
-static bool answer(Server *v, Text line, int fd) {
+/// One request, a file in memory that nobody here looks into. False: nobody hears the answer, or it was no text.
+static bool answer(Server *v, int line, bool whole, int fd) {
     Mem m;
+    GuardSaid said;
     mem_open(&m);
-    JsonWrong w;
-    Tree *req = jot_read(&m, line, &w), *a;
-    if (!req) a = service_fail(&m, "not JSON: %s at line %zu column %zu", w.why, w.line, w.column);
-    else if (jot_is(jot_get(req, "op"), "shutdown")) a = stop(v, &m, req, fd);
-    else {
-        const char *cache = text_of(&m, req, "cache");
-        if (cache && v->keeps && strcmp(cache, v->keeps) && service_is_work(req))
-            a = service_fail(&m, "this daemon keeps what it makes in %s, and this call wants it in %s: two caches do not mix. Unset RELAY_ART_SOCKET, and each cache folder has a daemon of its own; or give each a socket of its own", v->keeps, cache);
-        else {
-            if (req->kind == JSON_OBJECT) jot_drop(req, "cache");
-            a = service_handle(v->s, &m, req, fd);
-        }
-    }
-    bool heard = say(fd, a);
+    guard_ask(v->g, &m, line, whole, fd, &said);
+    const bool heard = said.stop ? say(fd, stop(v, &m, &said, fd)) : !said.close && guard_say(fd, &said);
+    if (said.fd >= 0) close(said.fd);
     mem_close(&m);
     return heard;
 }
@@ -208,46 +200,21 @@ static void *line_of(void *of) {
     Line *l = of;
     Server *v = l->of;
     Mem m;
-    Bytes in = {0};
-    size_t looked = 0;
-    bool open = true;
     mem_open(&m);
-    while (open) {
-        enum { MORE = 1 << 16 };
-        ssize_t k = recv(l->fd, bytes_more(&m, &in, MORE), MORE, 0);
-        int e = errno;
-        in.n -= MORE - (size_t)(k > 0 ? k : 0);
-        if (k < 0 && e == EINTR) continue;
-        if (k <= 0) open = false;
-        size_t from = 0;
-        while (from < in.n) {
-            const uint8_t *end = memchr(in.p + looked, '\n', in.n - looked);
-            if (!end && open) break;
-            size_t to = end ? (size_t)(end - in.p) : in.n;      // the last line may have no end
-            looked = end ? to + 1 : to;
-            Text t = {(const char *)in.p + from, to - from};
-            from = looked;
-            if (end && t.n && t.p[t.n - 1] == '\r') t.n--;
-            if (utf8_good((const uint8_t *)t.p, t.n) != t.n) { open = false; break; }
-            if (!jot_trim(t).n) continue;
-            pthread_mutex_lock(&v->lock);
-            v->busy++;
-            pthread_mutex_unlock(&v->lock);
-            bool heard = answer(v, t, l->fd);
-            pthread_mutex_lock(&v->lock);
-            v->busy--;
-            v->last = second(v);
-            pthread_mutex_unlock(&v->lock);
-            if (!heard) { open = false; break; }
-        }
-        if (!open) break;
-        // What is asked for next goes to the front.
-        if (from) { memmove(in.p, in.p + from, in.n - from); in.n -= from; }
-        looked = in.n;
-        if (in.n > MOST_ASKED) {
-            say(l->fd, service_fail(&m, "a request is one line of at most %zu MB", MOST_ASKED >> 20));
-            break;
-        }
+    GuardLines *in = NEW(&m, GuardLines, {.fd = l->fd});
+    int line, more;
+    bool whole, open = true;
+    while (open && (more = guard_line(in, &line, &whole))) {
+        if (more < 0) { say(l->fd, service_fail(&m, "a request is one line of at most %zu MB", GUARD_LONGEST >> 20)); break; }
+        pthread_mutex_lock(&v->lock);
+        v->busy++;
+        pthread_mutex_unlock(&v->lock);
+        open = answer(v, line, whole, l->fd);
+        close(line);
+        pthread_mutex_lock(&v->lock);
+        v->busy--;
+        v->last = second(v);
+        pthread_mutex_unlock(&v->lock);
     }
     mem_close(&m);
     // Its last call is over: nobody looks at this line any more, and its number may be another's.
@@ -272,7 +239,7 @@ static void *watch(void *of) {
     uint64_t given = 0, late = 0;
     for (;;) {
         wait_for(step > 0.001 ? step : 0.001);
-        service_watch(v->s);
+        guard_tend(v->g);
         if (service_clock() - looked < whole_) continue;
         looked = service_clock();
         if (replaced(v)) service_stale(v->s, true);
@@ -288,8 +255,7 @@ static void *watch(void *of) {
             given = at;
             if (quiet >= 100) late = at;
         }
-        // Or it works for nobody, and does not come to where it would see that.
-        if ((none && ((double)quiet >= v->idle || service_is_stale(v->s) || service_leaving(v->s))) || service_stuck(v->s)) { unlink(v->socket); quit(v); }
+        if (none && ((double)quiet >= v->idle || service_is_stale(v->s) || service_leaving(v->s))) { unlink(v->socket); quit(v); }
     }
 }
 static void *told_to_end(void *of) {
@@ -325,6 +291,9 @@ const char *serve_start(Mem *m, const ServeSet *set) {
     int bad = bind(fd, (struct sockaddr *)&at, sizeof at), e = errno;
     umask(mask);
     if (bad || chmod(set->socket, 0600) || listen(fd, 128)) { if (!bad) e = errno; close(fd); if (!bad) unlink(set->socket); return service_os(m, e); }
+    // A line, and what each process has, takes some files.
+    struct rlimit files;
+    if (!getrlimit(RLIMIT_NOFILE, &files) && files.rlim_cur < files.rlim_max) { files.rlim_cur = files.rlim_max; setrlimit(RLIMIT_NOFILE, &files); }
     size_t cap = 0;
     Server *v = mem_grow(m, NULL, &cap, 1, sizeof *v);
     *v = (Server){.socket = set->socket, .keeps = set->shelf, .idle = set->idle, .started = service_clock()};
@@ -341,7 +310,8 @@ const char *serve_start(Mem *m, const ServeSet *set) {
     sigemptyset(&term);
     sigaddset(&term, SIGTERM);
     pthread_sigmask(SIG_BLOCK, &term, NULL);
-    v->s = service_open(&(ServiceSet){.shelf = set->shelf, .worker = set->worker, .keep = set->keep});
+    v->g = guard_open(&(GuardSet){.program = set->program, .shelf = set->shelf, .keep = set->keep, .most = AT_ONCE});
+    v->s = guard_calls(v->g);
     pthread_t t;
     if (pthread_create(&t, &v->apart, told_to_end, v) || pthread_create(&t, &v->apart, watch, v) || (v->keeps && pthread_create(&t, &v->apart, trims, v))) give_up("no thread to be had");
     for (;;) {

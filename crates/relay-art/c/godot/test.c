@@ -49,7 +49,7 @@ int main(int argc, char **argv) {
     if (!file_load(&m, argv[2], 1 << 20, &b, &w)) SAY("%s\n", w.why);
     PUSH(&m, b, 0);
     b.n--;
-    if (!built_read(t, &m, "small.star", (const char *)b.p, b.n, &r, &wrong) || !built_make(t, &m, &r, "../tests/whole", NULL, 0, &(BuiltHow){.worker = NULL}, &ones, &wrong)) SAY("%u: %s\n", wrong.line, wrong.message);
+    if (!built_read(t, &m, "small.star", (const char *)b.p, b.n, &r, &wrong) || !built_make(t, &m, &r, "../tests/whole", NULL, 0, NULL, &ones, &wrong)) SAY("%u: %s\n", wrong.line, wrong.message);
     const int many = atoi(argv[3]);
     for (int i = 0; i < many; i++) {
         Mem own;
