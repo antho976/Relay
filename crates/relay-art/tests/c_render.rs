@@ -63,3 +63,6 @@ mod hairs;
 mod covers;
 #[test] fn covers_on_a_surface() { run("covers", covers::covers) }
 #[test] fn skies_told_to_an_engine() { run("skies told", skies::told) }
+#[path = "c_render/rests.rs"]
+mod rests;
+#[test] fn things_put_down_and_times_told() { run("put down", rests::rests) }

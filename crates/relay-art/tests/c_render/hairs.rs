@@ -43,6 +43,9 @@ fn curls(r: &mut Luck, many: usize, points: usize, size: f32) -> Strands {
         s.wide.push(r.by(30e-6, 60e-6));
         s.which.push((i * 3 + r.of(3)) as u32);
     }
+    // Some hang straight, some on a net of even squares, so that halves of them are as large as each other, and some a long way off.
+    if r.odd(3) { let even = r.odd(2); for (k, p) in s.at.iter_mut().enumerate() { let (i, u) = (k / points, (k % points) as f32 / (points - 1) as f32); let at = if even { [(i % 16) as f32 / 512., (i / 16) as f32 / 512.] } else { [(i * 7 % 101) as f32 * 2e-4, (i * 13 % 89) as f32 * 2e-4] }; *p = [at[0], at[1], size - u * [0.0625, 0.047][i % 2]] } if even { s.wide.fill(1. / 16384.) } }
+    if many > 20 && r.odd(4) { for k in 0..3 * points { s.at[k][0] += size * 40. } }
     // One with no length, and one whose end is nowhere.
     if many > 20 { let n = points; for k in 0..n { s.at[k] = s.at[0] } s.at[2 * n - 1][1] = f32::NAN; }
     s

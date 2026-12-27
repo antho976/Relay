@@ -232,7 +232,7 @@ pub fn wide() {
         for j in 0..2000 {
             let (x, d) = eye.ray(r.one(), r.one(), || [0.; 2]);
             let x = if r.odd(4) { relay_mesh::math::add(x, relay_mesh::math::mul(d, r.by(0., span[1]))) } else { x };
-            let far = if r.odd(4) { f32::MAX } else { r.by(0., 1.) * r.by(0., span[1] * 1.5) };
+            let far = if r.odd(4) { f32::MAX } else if r.odd(6) { r.by(1., 90.) * f.far } else { r.by(0., 1.) * r.by(0., span[1] * 1.5) };
             let mut l = [0.; 3];
             let q = unsafe { far_along((&raw const o).cast(), V3_(x), V3_(d), far, &mut l) };
             same!(f.along(x, d, far), (q, l), "along {i} {j}: {x:?} {d:?} {far}");

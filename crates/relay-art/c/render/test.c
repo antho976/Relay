@@ -7,6 +7,7 @@
 //   test sky <n>        n skies with weather, of every kind: made ready, all round, as an eye has them, and written as a file
 //   test hair <n>       n lots of hair, strands and strips, some with points that are no numbers, in a picture
 //   test cover <n>      n covers on things, laid from outside and along, in pictures
+//   test rest <n>       n things put down, and what stands beside a body, and times told by several threads
 //   test race <n>       n threads at once, each with a picture of its own on two more
 // run: true
 // run: scenes 60
@@ -16,7 +17,9 @@
 // run: sky 20
 // run: hair 24
 // run: cover 40
+// run: rest 200
 // threads: cover 6
+// threads: rest 20
 // threads: hair 6
 // threads: sky 10
 // threads: race 3
@@ -25,10 +28,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "render/aloft.h"
+#include "render/beside.h"
 #include "render/exr.h"
 #include "render/far.h"
 #include "render/hair.h"
 #include "render/lie.h"
+#include "render/rest.h"
+#include "render/took.h"
 #include "render/mood.h"
 #include "render/pool.h"
 #include "render/sky.h"
@@ -448,6 +454,54 @@ static uint64_t covers(uint32_t many) {
     return sum.h;
 }
 
+/// Of a round thing, which is its own hull.
+static bool own_hull(Mem *m, V3s at, V3s *corners, Tris *tris) {
+    if (at.n < 8) return false;
+    Mesh a = ball(m, 6, 1.f, false);
+    V3s c = {0};
+    SIZED(m, c, a.at.n);
+    // Whatever the things are, corners from among theirs.
+    for (size_t i = 0; i < c.n; i++) c.p[i] = AT(at, i % at.n);
+    Tris t = {0};
+    for (size_t i = 0; i + 2 < a.corners.n; i += 3) PUSH(m, t, ((Tri){{a.corners.p[i], a.corners.p[i + 1], a.corners.p[i + 2]}}));
+    *corners = c;
+    *tris = t;
+    return true;
+}
+static void adds(void *of, size_t from, size_t to) {
+    Took *t = of;
+    Text names[2] = {{"one", 3}, {"another", 7}};
+    for (size_t i = from; i < to; i++) { took_add(t, (Lap)(i % TOOK_LAPS), (double)i); took_met(t, (double[3]){1., (double)i, 2.}, names, 3); }
+}
+static uint64_t rests(uint32_t many) {
+    Sum sum = {6};
+    for (uint32_t i = 0; i < many; i++) {
+        Mem mem, *m = &mem;
+        mem_open(m);
+        uint32_t s = i + 11;
+        Mesh a = ball(m, i % 9 == 8 ? 1 : 3 + i % 6, .2f + real(&s), i % 3 == 0);
+        if (i % 7 == 3) a.at.p[0].c[2] = NAN;
+        V3 at = some(&s, 2.f), turned = some(&s, 180.f);
+        Xf put = xf_at(wide(at), wide(turned)), down;
+        RestSaid said = {{0}};
+        float up = real(&s);
+        if (rest_down(&a, &put, turned, own_hull, &down)) take_v(&sum, xf_point(&down, v3(1.f, 2.f, 3.f)));
+        if (rest_wrong(&a, &put, turned, 1.f, i % 2 ? &up : NULL, own_hull, &said)) take(&sum, strlen(said.c));
+        Mesh b = beside_mesh(m, &a, 1 + i % 3);
+        Box3 x = beside_box(&b.at, &put), y = beside_box(&a.at, &put);
+        take(&sum, b.corners.n + beside_same(&x, &y));
+        Took t;
+        took_open(&t, m);
+        share(20, 1, 1 + i % 4, adds, &t);
+        Text line;
+        Spent things[4] = {{{"SM_A", 4}, 9.}, {{"", 0}, 9.}, {{"SM_B", 4}, 2.}, {{"SM_C", 4}, 50.}};
+        if (took_said(m, &t, 100. * (double)real(&s), 20., things, i % 5, i % 2, &line)) take(&sum, line.n);
+        took_close(&t);
+        mem_close(m);
+    }
+    return sum.h;
+}
+
 static void *racer(void *of) { uint64_t *h = of; *h = drawn((uint32_t)*h, false, 3); return NULL; }
 
 int main(int argc, char **argv) {
@@ -465,6 +519,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(what, "sky")) take(&sum, weathers(n));
     else if (!strcmp(what, "hair")) take(&sum, hairs(n));
     else if (!strcmp(what, "cover")) take(&sum, covers(n));
+    else if (!strcmp(what, "rest")) take(&sum, rests(n));
     else if (!strcmp(what, "race") && n <= 16) {
         pthread_t t[16];
         uint64_t h[16];
