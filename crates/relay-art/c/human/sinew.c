@@ -9,8 +9,8 @@
 #include "human/sinew.h"
 
 /// The middle of a trunk along its bent back, and how it is turned: `d` metres (of 1.8) below the neck's root.
-typedef struct { float d[9]; V3 at[9]; float s; } Spine;
-static Spine spine_new(SkelBones b) {
+
+Spine spine_new(SkelBones b) {
     static const char *const LINE[7] = {"neck_01", "spine_05", "spine_04", "spine_03", "spine_02", "spine_01", "pelvis"};
     Spine o = {.s = body_scale(b)};
     float far = 0.f, s = o.s;
@@ -30,6 +30,12 @@ static V3 spine_mid(const Spine *o, float d) {
     int k = 0;
     while (k < 7 && !(d <= o->d[k + 1])) k++;
     return lerp(o->at[k], o->at[k + 1], (d - o->d[k]) / (o->d[k + 1] - o->d[k]));
+}
+V3 spine_height(const Spine *o, float z) {
+    int k = 0;
+    while (k < 7 && !(z >= o->at[k + 1].c[2])) k++;
+    V3 a = o->at[k], b = o->at[k + 1];
+    return lerp(a, b, withinf((z - a.c[2]) / leastf(b.c[2] - a.c[2], -1e-6f), 0.f, 1.f));
 }
 /// Smooth: the mean of what is a hand's width about it.
 static V3 spine_on(const Spine *o, float d) {

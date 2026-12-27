@@ -545,3 +545,12 @@ float flesh_from_part(const FleshField *f, V3 p, uint32_t parts) {
     }
     return d;
 }
+float flesh_from_own(const FleshField *f, V3 p, uint16_t bone) {
+    float d = 1.f;
+    Close c = close_to(f, p);
+    for (size_t n = 0; n < c.n; n++) {
+        const Flesh *q = &AT(f->pieces, c.p[n]);
+        if (flesh_solid(q) && q->part.is == PART_OWN && q->part.n == bone) d = leastf(d, flesh_far(q, p));
+    }
+    return d;
+}

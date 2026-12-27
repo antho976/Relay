@@ -22,7 +22,7 @@ type M = *mut Mem;
 #[repr(C)] #[derive(Clone, Copy)] pub struct CLike { pub face: extern "C" fn(*const c_void, Text) -> f32, pub of: *const c_void, pub masc: f32, pub old: f32, pub young: f32, pub heavy: f32, pub lean: f32 }
 #[repr(C)] #[derive(Clone, Copy)] pub struct CEye { pub at: V3, pub size: f32, pub tilt: f32, pub open: f32 }
 #[repr(C)] #[derive(Clone, Copy)] pub struct CHead { pub on: List<V3>, pub eye: CEye }
-#[repr(C)] #[derive(Clone, Copy, Default)] pub struct ChinFat { has: bool, much: f32, sag: f32, folds: u32 }
+#[repr(C)] #[derive(Clone, Copy, Default)] pub struct ChinFat { pub has: bool, pub much: f32, pub sag: f32, pub folds: u32 }
 #[repr(C)] #[derive(Clone, Copy, Default)] pub struct ChinHeavy { pub chins: ChinFat, pub neck: ChinFat, pub jowls: ChinFat, pub brow: ChinFat, pub brief: bool }
 extern "C" {
     fn bust_base(m: M) -> CBase;

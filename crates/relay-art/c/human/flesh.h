@@ -133,4 +133,5 @@ V3 flesh_onto(const FleshField *f, V3 p, float e, float most, size_t steps);    
 float flesh_crease(const FleshField *f, V3 p);                     // from a crease a roll makes with what is under it, about; 1 with none near
 V3 flesh_from_where(const FleshField *f, V3 p);                    // where on the body what hangs at a place hangs from
 float flesh_from_part(const FleshField *f, V3 p, uint32_t parts);  // how far from the shapes of some parts alone, not melted
+float flesh_from_own(const FleshField *f, V3 p, uint16_t bone);     // the same of what the recipe added on one bone
 static inline V3 over_x(V3 v) { return v3(-v.c[0], v.c[1], v.c[2]); }
