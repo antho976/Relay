@@ -565,3 +565,12 @@ Leants sense_leans(Mem *m, const Figure *f, const Clip *c, Pose rest, unsigned t
 typedef struct { size_t part, bone; } PartOn;
 LIST(PartOn, PartOns);
 PartOns sense_in_hand(Mem *m, const Figure *f);                             // the parts a hand holds, with their bones
+
+// ---- meet.c: a clip's end led into its start, and the body's way given to its root
+void meet_ends(Mem *m, Clip *c, double blend);                              // over its last `blend` seconds, played round from then on
+bool meet_root(Mem *m, const Figure *f, Clip *c, const char **why);         // the body's way over the ground given to the root, without its sway
+bool meet_in_place(Mem *m, const Figure *f, Clip *c, const char **why);     // the body kept over one spot
+
+// ---- clean.c: motion capture put right
+#define CLEAN_POOR_LOOP "the best loop"
+bool clean_apply(Mem *m, const Figure *f, Clip *c, const RClean *how, unsigned threads, const char **why);

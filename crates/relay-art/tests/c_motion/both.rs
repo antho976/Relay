@@ -1190,4 +1190,60 @@ pub fn senses(what: &str, f: &Figure, r: &mut Rng, times: usize, said: &mut std:
     }
     n
 }
+
+// ---- recordings put right
+extern "C" {
+    fn clean_apply(m: M, f: *const CFigure, c: *mut CClip, how: *const c_void, threads: u32, why: *mut Text) -> bool;
+    fn meet_ends(m: M, c: *mut CClip, blend: f64);
+    fn meet_in_place(m: M, f: *const CFigure, c: *mut CClip, why: *mut Text) -> bool;
+    fn recipe_way_RClean() -> *const c_void;
+}
+pub fn cleans(what: &str, f: &Figure, r: &mut Rng, times: usize, said: &mut std::collections::BTreeMap<String, usize>) -> usize {
+    use rig::clean::{clean, Clean};
+    let mut n = 0;
+    for i in 0..times {
+        let (mut keep, mut mem) = (Keep::default(), Mem::new());
+        let m = &mut *mem as M;
+        let cf = body(&mut keep, f);
+        let mut a = match i % 3 { 0 => any_clip(f, r), 1 => said_clip(f, r), _ => low_clip(f, r) };
+        a.free.clear(); a.props.clear(); a.did.clear();
+        if i % 7 == 5 { a.frames.truncate(3 + r.below(4)) }
+        // A recording: it shakes, leaps now and then, and has bones that turn over for a while. Some of it goes round more than once.
+        if r.below(3) == 0 { let more = a.frames.clone(); for _ in 0..1 + r.below(3) { a.frames.extend(more[1..].iter().cloned()) } }
+        let len_ = a.frames.len();
+        if !a.morphs.is_empty() { a.morphs = (0..len_).map(|_| (0..f.morphs.len()).map(|_| r.f()).collect()).collect() }
+        let (shake, moves) = ([0., 0.002, 0.02][r.below(3)], [0., 0.0005, 0.004][r.below(3)]);
+        for p in &mut a.frames { for (j, t) in p.iter_mut().enumerate() { if (j + i) % 5 > 0 { t.r = math::norm(t.r.map(|x| x + r.s() * shake)) } if j < 4 { t.t = t.t.map(|x| x + r.s() * moves) } } }
+        for _ in 0..r.below(6) {
+            let (j, at, long) = (r.below(f.joints.len()), r.below(len_), 1 + r.below(8));
+            let q = math::axis([r.s(), r.s(), 1.], 0.3 + r.f() * 3.); let own = r.below(2) == 0; let far = r.below(3) == 0;
+            for k in at..(at + long).min(len_) { let t = &mut a.frames[k][j]; t.r = math::norm(if own { math::qmul(t.r, q) } else { math::qmul(q, t.r) }); if far { t.t[1] += 0.2 } }
+        }
+        let how = Clean { pops: r.below(2) == 0, jitter: [0., 1., 0.5][r.below(3)], feet: r.below(2) == 0, drift: r.below(4) == 0, cycle: (r.below(4) == 0).then(|| [r.f() as f64, 0.5 + 2. * r.f() as f64]), thin: (r.below(3) == 0).then(|| [0.0005, 0.005, 0.03][r.below(3)]) };
+        let mut c = said_full(m, &mut keep, &a);
+        let own = { let mut o = a.clone(); clean(f, &mut o, &how).map(|_| o) };
+        let mut why = std::ptr::null();
+        let h = read(m, &mut keep, unsafe { recipe_way_RClean() }, &how);
+        let ok = unsafe { clean_apply(m, &cf, &mut c, h.cast(), 1 + (i % 3) as u32, &mut why) };
+        match own {
+            Ok(o) => { assert!(ok, "{what}: {i}: {how:?}: {}", text(why)); same_whole(&format!("{what}: {i}: {how:?}"), &o, &c); n += 1;
+                for k in o.did.last().unwrap()["clean"].as_object().unwrap().keys() { *said.entry(k.clone()).or_default() += 1 } if o.notes.len() > a.notes.len() { *said.entry("poor".into()).or_default() += 1 } }
+            Err(e) => { assert!(!ok, "{what}: {i}: it went, {e}"); assert_eq!(e, text(why)); *said.entry(e[..12].into()).or_default() += 1 }
+        }
+        if a.frames.len() > 1 {
+            let mut c = said_full(m, &mut keep, &a);
+            let (mut o, mut got) = (a.clone(), a.clone());
+            let ok = rig::act::in_place(f, &mut o);
+            let mut why = std::ptr::null();
+            assert_eq!(ok.is_ok(), unsafe { meet_in_place(m, &cf, &mut c, &mut why) });
+            if ok.is_ok() { same_clip(&format!("{what}: {i}: in place"), &o, &c) }
+            let blend = r.f() as f64 * 0.8;
+            let mut c = said_full(m, &mut keep, &a);
+            rig::act::meet(&mut got, blend);
+            unsafe { meet_ends(m, &mut c, blend) };
+            same_clip(&format!("{what}: {i}: met"), &got, &c);
+        }
+    }
+    n
+}
 #[allow(unused)] fn unused(_: &Clip) { let _: *mut c_void = null_mut(); }
