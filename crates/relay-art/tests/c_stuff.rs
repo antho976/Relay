@@ -22,6 +22,10 @@ mod ready;
 mod heads;
 #[path = "c_stuff/beasts.rs"]
 mod beasts;
+#[path = "c_stuff/gilt.rs"]
+mod gilt;
+#[path = "c_stuff/whole.rs"]
+mod whole;
 
 // ------------------------------------------------------------------ the C's own words
 
