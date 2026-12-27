@@ -1,4 +1,5 @@
 // See hair.h: strands cut into parts, how dense they lie, and the tree a part is found by.
+#include <emmintrin.h>
 #include "render/hair.h"
 #include "render/in.h"
 
@@ -46,12 +47,13 @@ static void put(HairGrid *g, V3 q, float shade, V3 way) {
         f[k][1] = x - (float)b[k];
         f[k][0] = 1.f - f[k][1];
     }
+    // The eight are in the box: b goes no farther than two before its end.
+    HairCell *at = SPAN(g->at, (b[2] * g->n[1] + b[1]) * g->n[0] + b[0], (g->n[1] + 1) * g->n[0] + 2);
+    __m128 of = _mm_setr_ps(1.f, way.c[0], way.c[1], way.c[2]);
     for (int o = 0; o < 8; o++) {
         size_t i[3] = {o & 1, o >> 1 & 1, o >> 2};
-        float w = f[0][i[0]] * f[1][i[1]] * f[2][i[2]] * shade;
-        HairCell *c = &AT(g->at, ((b[2] + i[2]) * g->n[1] + b[1] + i[1]) * g->n[0] + b[0] + i[0]);
-        c->shade += w;
-        EACH(k) c->way[k] += w * way.c[k];
+        float *c = &at[(i[2] * g->n[1] + i[1]) * g->n[0] + i[0]].shade;
+        _mm_storeu_ps(c, _mm_loadu_ps(c) + of * _mm_set1_ps(f[0][i[0]] * f[1][i[1]] * f[2][i[2]] * shade));
     }
 }
 typedef struct { HairGrid *g; float room; } Means;
@@ -203,45 +205,61 @@ typedef struct { Two *of; uint32_t first, n; } Work;
 LIST(Work, Works);
 typedef struct { Mem *m; HairParts parts; Works works, next; } Splits;
 enum { BINS = 16 };
-typedef struct { V3 lo, hi; uint32_t n; } Bin;
-#define NOTHING ((Bin){v3(FLT_MAX, FLT_MAX, FLT_MAX), v3(-FLT_MAX, -FLT_MAX, -FLT_MAX), 0})
-static inline void takes(Bin *b, const HairPart *p) { EACH(k) { b->lo.c[k] = leastf(b->lo.c[k], leastf(p->a.c[k], p->b.c[k]) - p->r); b->hi.c[k] = mostf(b->hi.c[k], mostf(p->a.c[k], p->b.c[k]) + p->r); } }
-static inline void joins(Bin *b, const Bin *o) { b->lo = lower(b->lo, o->lo); b->hi = upper(b->hi, o->hi); b->n += o->n; }
+/// Three numbers and one that says nothing, side by side: every part is looked at some twenty times over.
+typedef struct { __m128 lo, hi; } Bin;
+#define NOTHING ((Bin){_mm_set1_ps(FLT_MAX), _mm_set1_ps(-FLT_MAX)})
+static inline __m128 three(const V3 *p) { return _mm_setr_ps(p->c[0], p->c[1], p->c[2], 0.f); }
+static inline V3 of_three(__m128 a) { float o[4]; _mm_storeu_ps(o, a); return v3(o[0], o[1], o[2]); }
+static inline void takes(Bin *b, __m128 lo, __m128 hi) { b->lo = _mm_min_ps(b->lo, lo); b->hi = _mm_max_ps(b->hi, hi); }
 static float area_of(V3 lo, V3 hi) { V3 d = sub(hi, lo); return d.c[0] < 0.f ? 0.f : d.c[0] * d.c[1] + d.c[1] * d.c[2] + d.c[2] * d.c[0]; }
+static inline float area_in(const Bin *b) { return area_of(of_three(b->lo), of_three(b->hi)); }
 static inline float mid_of(const HairPart *p, int k) { return (p->a.c[k] + p->b.c[k]) * .5f; }
 static inline size_t bin_of(float x, float lo, float wide) { size_t i = place((double)((x - lo) / wide * (float)BINS)); return i < BINS - 1 ? i : BINS - 1; }
 static inline float fours(uint32_t n) { return (float)((n + 3) / 4); }
 
 /// One branch looked at: false when it is a leaf. `cut`: how many of its parts, now first, are its first half's.
 static bool split(HairPart *p, uint32_t first, uint32_t n, Two *o, uint32_t *cut) {
-    Bin all = NOTHING;
-    for (uint32_t i = 0; i < n; i++) takes(&all, &p[i]);
-    *o = (Two){.lo = all.lo, .hi = all.hi};
+    Bin all = NOTHING, mids = NOTHING;
+    for (uint32_t i = 0; i < n; i++) {
+        __m128 a = three(&p[i].a), b = three(&p[i].b), r = _mm_set1_ps(p[i].r), mid = (a + b) * _mm_set1_ps(.5f);
+        takes(&all, _mm_min_ps(a, b) - r, _mm_max_ps(a, b) + r);
+        takes(&mids, mid, mid);
+    }
+    *o = (Two){.lo = of_three(all.lo), .hi = of_three(all.hi)};
     if (n <= 4) { o->at[0] = first; o->at[1] = n; return false; }
-    V3 lo = v3(FLT_MAX, FLT_MAX, FLT_MAX), hi = v3(-FLT_MAX, -FLT_MAX, -FLT_MAX);
-    for (uint32_t i = 0; i < n; i++) grow_box(&lo, &hi, v3(mid_of(&p[i], 0), mid_of(&p[i], 1), mid_of(&p[i], 2)));
+    V3 lo = of_three(mids.lo), wide = sub(of_three(mids.hi), lo);
+    Bin bins[3][BINS];
+    uint32_t in[3][BINS] = {0};
+    EACH(k) for (int i = 0; i < BINS; i++) bins[k][i] = NOTHING;
+    for (uint32_t i = 0; i < n; i++) {
+        // As bin_of has it, on all three axes; what comes of one with no width is not looked at, but has to be a place.
+        __m128 a = three(&p[i].a), b = three(&p[i].b), r = _mm_set1_ps(p[i].r), x = ((a + b) * _mm_set1_ps(.5f) - mids.lo) / _mm_setr_ps(wide.c[0], wide.c[1], wide.c[2], 1.f) * _mm_set1_ps((float)BINS);
+        int32_t to[4];
+        _mm_storeu_si128((__m128i *)(void *)to, _mm_cvttps_epi32(_mm_min_ps(x, _mm_set1_ps((float)(BINS - 1)))));
+        __m128 low = _mm_min_ps(a, b) - r, high = _mm_max_ps(a, b) + r;
+        EACH(k) { int32_t q = to[k] & (BINS - 1); takes(&bins[k][q], low, high); in[k][q]++; }
+    }
     float best = FLT_MAX, at = 0.f;
     int axis = 0;
     EACH(k) {
-        float wide_ = hi.c[k] - lo.c[k];
-        if (wide_ <= 1e-9f) continue;
-        Bin bins[BINS], acc = NOTHING;
-        for (int i = 0; i < BINS; i++) bins[i] = NOTHING;
-        for (uint32_t i = 0; i < n; i++) { Bin *b = &bins[bin_of(mid_of(&p[i], k), lo.c[k], wide_)]; takes(b, &p[i]); b->n++; }
+        if (wide.c[k] <= 1e-9f) continue;
         float right[BINS] = {0};
-        uint32_t many[BINS] = {0};
-        for (int i = BINS - 1; i > 0; i--) { joins(&acc, &bins[i]); right[i] = area_of(acc.lo, acc.hi); many[i] = acc.n; }
+        uint32_t many[BINS] = {0}, sum = 0;
+        Bin acc = NOTHING;
+        for (int i = BINS - 1; i > 0; i--) { takes(&acc, bins[k][i].lo, bins[k][i].hi); sum += in[k][i]; right[i] = area_in(&acc); many[i] = sum; }
         acc = NOTHING;
+        sum = 0;
         for (int i = 0; i < BINS - 1; i++) {
-            joins(&acc, &bins[i]);
-            if (!acc.n || !many[i + 1]) continue;
-            float cost = area_of(acc.lo, acc.hi) * fours(acc.n) + right[i + 1] * fours(many[i + 1]);
-            if (cost < best) { best = cost; axis = k; at = lo.c[k] + wide_ * (float)(i + 1) / (float)BINS; }
+            takes(&acc, bins[k][i].lo, bins[k][i].hi);
+            sum += in[k][i];
+            if (!sum || !many[i + 1]) continue;
+            float cost = area_in(&acc) * fours(sum) + right[i + 1] * fours(many[i + 1]);
+            if (cost < best) { best = cost; axis = k; at = lo.c[k] + wide.c[k] * (float)(i + 1) / (float)BINS; }
         }
     }
     uint32_t i = 0;
     if (best < FLT_MAX) {
-        float wide_ = hi.c[axis] - lo.c[axis];
+        float wide_ = wide.c[axis];
         size_t to = place((double)roundf((at - lo.c[axis]) / wide_ * (float)BINS));
         for (uint32_t j = 0; j < n; j++) if (bin_of(mid_of(&p[j], axis), lo.c[axis], wide_) < to) { HairPart t = p[i]; p[i] = p[j]; p[j] = t; i++; }
     }

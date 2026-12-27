@@ -6,6 +6,7 @@
 //   test air <n>        n moods: haze, motes, halos, what is far behind, a grade
 //   test sky <n>        n skies with weather, of every kind: made ready, all round, as an eye has them, and written as a file
 //   test hair <n>       n lots of hair, strands and strips, some with points that are no numbers, in a picture
+//   test cover <n>      n covers on things, laid from outside and along, in pictures
 //   test race <n>       n threads at once, each with a picture of its own on two more
 // run: true
 // run: scenes 60
@@ -14,6 +15,8 @@
 // run: air 60
 // run: sky 20
 // run: hair 24
+// run: cover 40
+// threads: cover 6
 // threads: hair 6
 // threads: sky 10
 // threads: race 3
@@ -21,9 +24,11 @@
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include "render/aloft.h"
 #include "render/exr.h"
 #include "render/far.h"
 #include "render/hair.h"
+#include "render/lie.h"
 #include "render/mood.h"
 #include "render/pool.h"
 #include "render/sky.h"
@@ -330,6 +335,12 @@ static uint64_t weathers(uint32_t many) {
         float span[2] = {.5f, 40.f};
         Far far;
         far_new(m, &o.scene, &w, &air, &o.eye, o.shot.size, -1.f, span, .3f, &spray, i % 2, 1 + i % 4, &far);
+        JsonOut told = json_out(m, false);
+        w.ask.aired = i % 3 > 0; w.ask.air = air;
+        aloft_told(&told, &w, -1.f, (float[2]){.7f, .3f});
+        Bytes round_ = {0};
+        aloft_picture(m, &w, 16, 1 + i % 3, &round_);
+        take(&sum, told.to.n + round_.n);
         SceneWide wide = {&far, far_along};
         ScenePlate plate = {&p, seen_plate};
         o.scene.wide = &wide; o.scene.plate = &plate; o.shot.rules.world = true;
@@ -398,6 +409,45 @@ static uint64_t hairs(uint32_t many) {
     return sum.h;
 }
 
+static uint64_t covers(uint32_t many) {
+    Sum sum = {5};
+    for (uint32_t i = 0; i < many; i++) {
+        Mem mem, *m = &mem;
+        mem_open(m);
+        uint32_t s = i + 90;
+        RCover of = {.along = i % 3 == 1, .bands = i % 2 ? .5 : 0., .band = 2., .streaks = i % 4 ? .6 : 0., .stain = {{.2, .1, .1}}, .uneven = .5, .wear = .5, .dirt = .5, .wet = {i % 5 == 0, 0.}, .rain = {i % 2 == 0, 1.}, .seed = i};
+        size_t n = 1 + i % 4;
+        LieTile tiles[4];
+        for (size_t k = 0; k < n; k++) {
+            // One draw of luck at a time: in what order several in one list are made is the compiler's own.
+            double low = (double)real(&s), high = (double)real(&s);
+            RCoat c = {.metres = 1., .up = {{low, high}}, .height = {k == 2, {{1., -1.}}}, .share = k == 1 ? .5 : 1., .patch = 2., .ragged = .5, .low = .3, .bed = .5, .path = .5, .dry = k ? .5 : 0., .far = i % 2 ? .5 : 0., .mean = {{.3, .3, .3, .5}}};
+            PUSH(m, of.coats, c);
+            size_t side = 1 + next(&s) % 20;
+            Picture p[3];
+            for (int j = 0; j < 3; j++) {
+                Rgbas px = {0};
+                for (size_t q = 0; q < side * side; q++) { uint32_t x = next(&s); PUSH(m, px, ((Rgba){{(uint8_t)x, (uint8_t)(x >> 8), (uint8_t)(x >> 16), 255}})); }
+                p[j] = (Picture){side, side, px.p};
+            }
+            uint32_t x = next(&s);
+            tiles[k] = lie_tile(m, &p[0], x % 4 ? &p[1] : NULL, x % 8 < 4 ? &p[2] : NULL, i % 5 == 4);
+        }
+        LieCover made = lie_cover(m, &of, tiles, n);
+        Cover hooks = lie_hooks(&made);
+        Set o;
+        set(m, &o, &s, i % 6 == 5, 2);
+        for (size_t k = 0; k < o.scene.mats.n; k += 2) o.scene.mats.p[k].cover = &hooks;
+        Film f = shoot_film(m, &o.scene, &o.eye, &o.shot, NULL, 1 + i % 3);
+        for (size_t k = 0; k < f.light.n; k++) take_v(&sum, f.light.p[k]);
+        float dry[2];
+        lie_dry(&of, some(&s, 9.f), dry);
+        take(&sum, dry[0] > dry[1]);
+        mem_close(m);
+    }
+    return sum.h;
+}
+
 static void *racer(void *of) { uint64_t *h = of; *h = drawn((uint32_t)*h, false, 3); return NULL; }
 
 int main(int argc, char **argv) {
@@ -414,6 +464,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(what, "air")) take(&sum, airs(n));
     else if (!strcmp(what, "sky")) take(&sum, weathers(n));
     else if (!strcmp(what, "hair")) take(&sum, hairs(n));
+    else if (!strcmp(what, "cover")) take(&sum, covers(n));
     else if (!strcmp(what, "race") && n <= 16) {
         pthread_t t[16];
         uint64_t h[16];

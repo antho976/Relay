@@ -59,3 +59,7 @@ mod skies;
 #[path = "c_render/hairs.rs"]
 mod hairs;
 #[test] fn hair_by_the_strand() { run("hair", hairs::hairs) }
+#[path = "c_render/covers.rs"]
+mod covers;
+#[test] fn covers_on_a_surface() { run("covers", covers::covers) }
+#[test] fn skies_told_to_an_engine() { run("skies told", skies::told) }

@@ -241,3 +241,45 @@ pub fn wide() {
     println!("wide views: {thick} places deep in mist");
     assert!(thick > 1000);
 }
+
+#[allow(improper_ctypes)]
+extern "C" {
+    fn aloft_picture(m: M, w: *const CWeather, wide: usize, threads: u32, out: *mut List<u8>);
+    fn aloft_told(o: *mut Said, w: *const CWeather, low: f32, sunlit: *const V2);
+}
+/// c/file/json.h's JsonOut.
+#[repr(C)] struct Said { m: M, out: List<u8>, pretty: bool, first: bool, keyed: bool, deep: u32 }
+pub fn told() {
+    let (mut m, mut r) = (Mem::new(), Luck(61));
+    let mut g = Grain { v: List::of(&[]) };
+    unsafe { sky_grain(&mut *m, 8, &mut g) };
+    let mut fogs = 0;
+    for i in 0..70 {
+        let (mut k, mut m) = (Keep::default(), Mem::new());
+        let mut a = asked(&mut r, i);
+        if i % 3 > 0 {
+            let mut q = s::air(s::AIRS[i % s::AIRS.len()]);
+            if r.odd(2) { q.level = Some(r.by(-30., 90.)) }
+            if r.odd(3) { q.color = Some(r.part3()) }
+            if r.odd(2) { (q.far, q.mist, q.thick, q.flat, q.rays) = (r.by(5., 5000.), r.part() * 40., r.by(1., 100.), r.part(), r.part()) }
+            a.air = Some(q);
+        }
+        let ca = ask(&a, &mut k);
+        let w = Weather::new(&a);
+        let mut c: CWeather = unsafe { std::mem::zeroed() };
+        unsafe { sky_weather(&mut *m, &ca, &g, 4, &mut c) };
+        let (low, lit) = ([0., r.by(-9., 9.), r.by(-900., 3000.)][r.of(3)], [r.part(), r.part()]);
+        let v = w.told(low, lit);
+        fogs += v["fog"]["mist"].is_object() as usize;
+        let mut o = Said { m: &mut *m, out: List::default(), pretty: false, first: true, keyed: false, deep: 0 };
+        unsafe { aloft_told(&mut o, &c, low, &lit) };
+        assert_eq!(v.to_string(), String::from_utf8(o.out.get().to_vec()).unwrap(), "told {i}");
+        same!(v.to_string().into_bytes(), o.out, "told {i}");
+        let wide = [2, 24, 64][i % 3];
+        let mut e = List::default();
+        unsafe { aloft_picture(&mut *m, &c, wide, 1 + i as u32 % 8, &mut e) };
+        same!(w.picture(wide), e, "its picture {i}");
+    }
+    println!("told to an engine: {fogs} with mist");
+    assert!(fogs > 10);
+}
