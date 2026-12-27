@@ -213,5 +213,8 @@ V3s batch_places(Batch *b, size_t wide);
 V2s batch_flats(Batch *b);
 /// Where each place is in boards so wide; false where nothing is joined of any.
 bool batch_boards(Batch *b, const Scene *s, double wide, Boards *out);
+/// `each` bytes a place that a part above keeps for this lot, known by `who` (an address of its own): what several of its fields all want,
+/// such as how far the nearest seam is. `fresh`: nobody has filled it for these places yet, and the one who asks does.
+void *batch_kept(Batch *b, const void *who, size_t each, bool *fresh);
 /// Off a line, along it and its side at each place; false when there is no such line.
 bool batch_line(Batch *b, const Scene *s, const void *line, Offs *out);
