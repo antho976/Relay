@@ -393,6 +393,33 @@ fn made_up_endings() {
     tell(done);
 }
 
+/// Bodies whose pieces are as like as can be: which is cut first, and where, is told by their order alone.
+#[test]
+fn like_pieces() {
+    let block = |x: f32, y: f32, z: f32, s: [f32; 3]| { let mut m = relay_art::shapes::shape_mesh(&Shape::Box { size: s.map(|x| x as f64), bev: 0., seg: 1 }, &Default::default()).unwrap(); m.transform(&Xf::translate([x as f64, y as f64, z as f64])); m };
+    let join = |all: Vec<Mesh>| { let mut m = Mesh::new(); for a in &all { m.append(a) } m };
+    let sheet = |outer: Vec<[f64; 2]>, holes: Vec<Vec<[f64; 2]>>| relay_art::shapes::shape_mesh(&Shape::Sheet { outer, holes, t: 0.25, bev: 0., seg: 1 }, &Default::default()).unwrap();
+    let ring = |n: usize, r: f64| (0..n).map(|i| { let a = i as f64 / n as f64 * std::f64::consts::TAU; [r * a.cos(), r * a.sin()] }).collect::<Vec<_>>();
+    let corner = |x: f32| sheet(vec![[0., 0.], [1., 0.], [1., 0.25], [0.25, 0.25], [0.25, 1.], [0., 1.]], vec![]).tap(|m| m.transform(&Xf::translate([x as f64, 0., 0.])));
+    let all = vec![
+        ("legs", join([(-1., -1.), (1., -1.), (1., 1.), (-1., 1.)].iter().map(|(x, y)| block(*x, *y, 0., [0.25, 0.25, 1.])).collect())),
+        ("corners", join((0..5).map(|i| corner(i as f32 * 2.)).collect())),
+        ("rings", join((0..3).map(|i| sheet(ring(8, 1.), vec![ring(8, 0.5)]).tap(|m| m.transform(&Xf::translate([i as f64 * 4., 0., 0.])))).collect())),
+        ("cross", sheet(vec![[-0.25, -1.], [0.25, -1.], [0.25, -0.25], [1., -0.25], [1., 0.25], [0.25, 0.25], [0.25, 1.], [-0.25, 1.], [-0.25, 0.25], [-1., 0.25], [-1., -0.25], [-0.25, -0.25]], vec![])),
+        ("comb", sheet((0..6).flat_map(|i| { let x = i as f64; [[x, if i == 0 { 0. } else { 0.5 }], [x, 2.], [x + 0.5, 2.], [x + 0.5, if i == 5 { 0. } else { 0.5 }]] }).rev().collect(), vec![])),
+    ];
+    let mut done = vec![];
+    for (name, m) in &all { for most in 1..=12u8 { for threads in [1, 8] {
+        let d = Done { collide: Collide::Convex(most), ao: 0., ..plain() };
+        let x = relay_art::finish::finish("SM_A", relay_art::build::Assembled { mesh: m.clone(), mats: vec![] }, &d, &[]);
+        let k = solids::give(m);
+        done.push((name.to_string(), format!("{name}, at most {most}"), both::finish("SM_A", &k.m, &d, &[], std::ptr::null_mut(), threads, &x)));
+    } } }
+    tell(done);
+}
+trait Tap: Sized { fn tap(mut self, f: impl FnOnce(&mut Self)) -> Self { f(&mut self); self } }
+impl Tap for Mesh {}
+
 /// The way through: assets of the recipes made, joined and finished by the C, from what the recipe said to the last colour and hull.
 #[test]
 fn the_way_through() {
@@ -462,6 +489,21 @@ fn tangents() {
             _ => [p[0] + p[2], if p[1] > 0. { 0. } else { p[1] }],
         } }).collect();
         ("made up".to_string(), format!("made up {i}, kind {kind}, {} faces", m.faces()), quiet(|| both::tangents(&m, &uv)).and_then(|r| r))
+    }).collect::<Vec<_>>());
+    // Leaves of a book: many triangles on one edge, all lit alike, so that which goes with which is told by the order of its edges.
+    done.extend((0..2000u32).into_par_iter().map(|i| {
+        let mut g = Rng(i.wrapping_mul(2_654_435_761) | 1);
+        let (mut at, mut tris) = (vec![], vec![]);
+        for b in 0..1 + g.next() % 3 {
+            let (x, k) = (b as f32 * 3., at.len() as u32);
+            at.extend([[x, 0., 0.], [x, 0., 1.]]);
+            for l in 0..1 + g.next() % 12 { at.push([x + g.f() - 0.5, g.f() + 0.1, g.f()]); let mut t = [k, k + 1, k + 2 + l]; if one(&mut g, 2) { t.swap(0, 1) } t.rotate_left(g.next() as usize % 3); tris.push(t) }
+        }
+        for a in (1..tris.len()).rev() { tris.swap(a, g.next() as usize % (a + 1)) }
+        let mut m = Mesh::from_triangles(at, &tris);
+        m.set_layer("normal", Domain::Corner, Data::V3(Arc::new(vec![[0.6, 0., 0.8]; tris.len() * 3])));
+        let uv: Vec<[f32; 2]> = m.corner_verts.iter().map(|v| { let p = m.positions[*v as usize]; [p[0] + p[2] * 0.3, p[1] + p[2]] }).collect();
+        ("books".to_string(), format!("book {i}"), both::tangents(&m, &uv))
     }).collect::<Vec<_>>());
     tell(done);
 }
