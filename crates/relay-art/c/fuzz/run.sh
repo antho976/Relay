@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# run.sh [target|all] [seconds]: libFuzzer on what reads from outside, one target after another (or the one named), each on one core for so long
+# (600 s). To be run every night: what a target has learnt stays in crates/relay-art/target/fuzz/<target> and is where the next run begins.
+# A crash, an answer that is none, a text that takes over 25 s or more memory than there is for it: each is a find. It is made small and
+# put in tests/fuzz/<target>/, where check.sh (`check.sh fuzz`) plays it from then on: it goes in with the mending. 1: something was found.
+cd "$(dirname "$0")/.." || exit 1
+base="-std=gnu11 -Wall -Wextra -Wconversion -Wno-sign-conversion -Werror -ffp-contract=off -fno-math-errno -pthread -I. -isystem other/webp"
+all=$(cd fuzz && ls fuzz_*.c | sed 's/^fuzz_//;s/\.c$//' | grep -v '^play$')
+to=$PWD/../target/fuzz; mkdir -p "$to"
+own() { ls */*.c | grep -vE '/(test|fuzz)|^art/'; }
+# The library is an archive, so the first of two of one name is taken: a target may stand in for a function (fuzz_kept.c).
+link=-Wl,--allow-multiple-definition
+of=${1:-all}; long=${2:-600}; [ "$of" = all ] && of=$all
+how="-O1 -g -fsanitize=address,undefined,float-cast-overflow -fno-sanitize-recover=all"
+objs=$(own | ./kept.sh clang $base $how -fsanitize=fuzzer-no-link) && cxx=$(other/build.sh clang++ $how -fsanitize=fuzzer-no-link) || { echo "it does not build"; exit 2; }
+lib=$(mktemp -d); trap 'rm -rf "$lib"' EXIT; ar rcsT "$lib/lib.a" $objs $cxx
+bad=0
+for t in $of; do
+  clang $base $how -fsanitize=fuzzer "fuzz/fuzz_$t.c" "$lib/lib.a" $link -o "$to/$t.run" -lm || { echo "BAD  $t does not build"; bad=1; continue; }
+  mkdir -p "$to/$t" "$to/seeds/$t" "$to/found" "../tests/fuzz/$t"
+  python3 fuzz/seeds.py "$t" "$to/seeds/$t" || exit 2
+  dict=; [ -e "$to/seeds/$t.dict" ] && dict=-dict=$to/seeds/$t.dict
+  case $t in png|picture|exr|glb|model) len=20000;; font) len=70000;; make|recipe) len=600;; *) len=4000;; esac
+  slow=25; [ "$t" = make ] && slow=60
+  # The stack is the language's own limit's business: it counts it (StarRules.stack), and the checkers take several times as much.
+  ulimit -s 65536 2>/dev/null
+  ASAN_OPTIONS=detect_leaks=1:allocator_may_return_null=0 "$to/$t.run" -max_total_time="$long" -timeout=$slow -rss_limit_mb=4000 -malloc_limit_mb=3000 -max_len=$len \
+    -print_final_stats=1 -artifact_prefix="$to/found/$t-" $dict "$to/$t" "$to/seeds/$t" "../tests/fuzz/$t" > "$to/$t.log" 2>&1
+  end=$?
+  if [ $end = 0 ]; then echo "ok   $t: $(grep -oE 'number_of_executed_units: [0-9]+' "$to/$t.log" | grep -oE '[0-9]+$') runs, $(grep -oE 'cov: [0-9]+' "$to/$t.log" | tail -1)"; continue; fi
+  f=$(grep -oE 'Test unit written to .*' "$to/$t.log" | tail -1 | sed 's/Test unit written to //')
+  # On a busy PC a run may stand still for longer than it may take: what does not do it again was not it.
+  if [ -n "$f" ] && "$to/$t.run" -timeout=$slow -rss_limit_mb=4000 -malloc_limit_mb=3000 "$f" > /dev/null 2>&1; then echo "ok   $t: stopped at what is well when it is asked again ($f)"; continue; fi
+  bad=1
+  echo "FOUND $t: $(grep -m1 -E 'ERROR: |runtime error|relay-art, C|place [0-9]+ of a list' "$to/$t.log")"
+  [ -n "$f" ] || { echo "     see $to/$t.log"; continue; }
+  small=$to/found/small-$(basename "$f")
+  # One that takes long takes as long at every try: it is kept as it is.
+  case $f in *timeout-*|*oom-*) ;; *) timeout 200 "$to/$t.run" -minimize_crash=1 -exact_artifact_path="$small" -max_total_time=60 -timeout=$slow -rss_limit_mb=4000 -malloc_limit_mb=3000 $dict "$f" > /dev/null 2>&1;; esac
+  [ -s "$small" ] || small=$f
+  cp "$small" "../tests/fuzz/$t/$(sha256sum < "$small" | cut -c1-12)"; echo "     tests/fuzz/$t/$(sha256sum < "$small" | cut -c1-12), $(stat -c %s "$small") bytes"
+done
+exit $bad

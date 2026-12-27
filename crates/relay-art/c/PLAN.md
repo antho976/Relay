@@ -18,6 +18,9 @@ a change is built in about a second, with the same models, pictures and files as
 ## The memory rules (base/safe.h)
 - All memory of a call belongs to one `Mem` and goes with it at once. No malloc, realloc or free anywhere but base/safe.c.
 - Lists know their length; `AT` checks each place, in the released build too. `place()` for a number that becomes a place.
+- A list is grown by the `Mem` it began in: by another, or when it begins inside somebody else's memory (`(List){p, n, n}`), the program stops there (`mem_grow`).
+  What one `Mem` holds goes to another by `mem_over`, never by hand.
+- What deletes files deletes by the names it gives itself, never all there is in a folder: somebody named that folder, and their own files may lie in it.
 - What comes from outside (a file, a recipe, a request) is checked before anything is made of it. File readers get random files.
 - A mistake in a recipe or a file is an answer with its reason, never a crash. `give_up` is for what cannot be.
 - A saved file is written beside the old one, read back and checked, and only then takes its place.
@@ -57,7 +60,8 @@ functions and fields can be called from the test. The Rust's sources are never c
 ## When there is no Rust to hold it against
 The Rust finds wrong results; memory bugs are found without it, and all of that stays:
 1. **Every change**: check.sh (address, unwritten memory, undefined arithmetic, threads, two compilers, analyzer, spoilt input), before it is joined.
-2. **Every night or before a release**: libFuzzer on all that reads from outside (recipes, .glb, PNG, JSON, .stl, .fbx, .exr, fonts, requests, kept files), its finds kept as tests for good;
+2. **Every night or before a release**: libFuzzer on all that reads from outside (recipes, .glb, PNG, JSON, .stl, .fbx, .exr, fonts, requests, kept files), its finds kept as tests for good:
+   `c/fuzz/run.sh all 600`, one process, about three hours for all; tests/fuzz/<target>/ is played again by `check.sh fuzz`;
    every recipe of the repository, whole, under the address and the unwritten checker.
 3. **The tool in use is guarded too** (measured 27 Dec: 1 to 5 % slower, textures' inner loops 40 %, so those are built plain): `AT` always; `-ftrivial-auto-var-init=zero -D_FORTIFY_SOURCE=3
    -fstack-protector-strong -fsanitize=bounds,null,integer-divide-by-zero,object-size -fsanitize-trap=all`. A place outside a list then stops the job, it does not write over something else.
@@ -215,3 +219,6 @@ Not here yet: pend.rs, motion.rs's measuring, check.rs, names.rs, act.rs's `soon
 - A land of few points (`res` of 50 and less) with crags stops the Rust: `clamp(step * 6, (n - 1) * step * 0.12)` has its least over its most
   there. The C answers. And both lay stones without end for a size of 0.
 - `whole_body`, `whole_finish` and `whole_morphs` do for beasts too, and `facial_hairline` for groom: one of each is enough.
+- `file()` of a .glb whose surfaces share one list of points reads it again for each: a small file asks for any amount of memory. The C stops after its own
+  size and 128 million numbers more ("too many points"); the Rust does not.
+- The Rust's `trim_disk` counts and deletes any file in the folder it is given, whoever's it is. The C's touches only its own names.
