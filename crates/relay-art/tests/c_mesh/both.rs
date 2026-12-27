@@ -140,12 +140,12 @@ pub fn give(m: &Mesh) -> Given {
     let layers: Vec<c::CLayer> = m.layers.iter().zip(&names).map(|(l, n)| c::CLayer { name: n.as_ptr(), by: l.domain as u32, data: data(&l.data) }).collect();
     Given { m: c::CMesh { at: List::of(&m.positions), from: List::of(&m.face_offsets), corners: List::of(&m.corner_verts), layers: List::of(&layers) }, _layers: layers, _names: names }
 }
-fn data(d: &Data) -> c::CData {
+pub fn data(d: &Data) -> c::CData {
     fn l<T>(v: &[T]) -> List<u32> { List { p: v.as_ptr().cast_mut().cast(), n: v.len(), cap: v.len() } }
     let (kind, list) = match d { Data::F32(v) => (0, l(v)), Data::V2(v) => (1, l(v)), Data::V3(v) => (2, l(v)), Data::Rgba8(v) => (3, l(v)), Data::U32(v) => (4, l(v)) };
     c::CData { kind, list }
 }
-fn take(m: &c::CMesh) -> Mesh {
+pub fn take(m: &c::CMesh) -> Mesh {
     fn l<T: Clone>(d: &List<u32>) -> Arc<Vec<T>> { Arc::new(List::<T> { p: d.p.cast(), n: d.n, cap: d.cap }.get().to_vec()) }
     let layers = m.layers.get().iter().map(|y| Layer {
         name: unsafe { CStr::from_ptr(y.name) }.to_str().unwrap().into(),
@@ -156,10 +156,10 @@ fn take(m: &c::CMesh) -> Mesh {
 }
 
 /// A float's bits; a NaN is a NaN, whichever.
-fn b(x: f32) -> u32 { if x.is_nan() { 0x7fc0_0000 } else { x.to_bits() } }
-fn b3(v: V3) -> [u32; 3] { v.map(b) }
-fn d(x: f64) -> u64 { if x.is_nan() { 1 } else { x.to_bits() } }
-fn same(what: &str, x: &Mesh, y: &Mesh) {
+pub fn b(x: f32) -> u32 { if x.is_nan() { 0x7fc0_0000 } else { x.to_bits() } }
+pub fn b3(v: V3) -> [u32; 3] { v.map(b) }
+pub fn d(x: f64) -> u64 { if x.is_nan() { 1 } else { x.to_bits() } }
+pub fn same(what: &str, x: &Mesh, y: &Mesh) {
     let p = |m: &Mesh| -> Vec<[u32; 3]> { m.positions.iter().map(|p| b3(*p)).collect() };
     assert!(p(x) == p(y), "{what}: points");
     assert!(x.face_offsets == y.face_offsets, "{what}: faces, {} and {}", x.faces(), y.faces());
