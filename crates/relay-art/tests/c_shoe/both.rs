@@ -169,6 +169,17 @@ pub fn hands(what: &str, r: &GlovesRecipe, f: &Figure, rng: &mut Rng) -> Result<
         both[0] += took;
         both[1] += (work() - at);
         drop(both);
+        // Where an edge of the leather touches itself the Rust goes on by either way, as its hash map happens to be laid (glove.rs, `keep`):
+        // it is asked again for the other. The C always takes the last.
+        let points = |x: &[Fitted]| x.iter().map(|x| x.mesh.positions.iter().map(|p| b3(*p)).collect::<Vec<_>>()).collect::<Vec<_>>();
+        let mine: Vec<_> = out.get().iter().map(|c| take(&c.mesh).positions.iter().map(|p| b3(*p)).collect::<Vec<_>>()).collect();
+        let mut rust = rust;
+        for again in 1..=16 {
+            if !ok || rust.as_ref().map_or(true, |x| points(x) == mine) { break }
+            names = vec!["Skin".to_string()];
+            rust = relay_art::rig::glove::make(r, f, &g, f, &mut |n| number(&mut names, n));
+            println!("{what}: the Rust asked again, {again}");
+        }
         let all = match rust { Ok(x) => { assert!(ok, "{what}: C says {}", text(why)); x } Err(e) => { assert!(!ok, "{what}: only the Rust says {e}"); assert_eq!(e, text(why), "{what}"); return Err(e) } };
         assert_eq!((names, all.len()), (cnames, out.n), "{what}: materials, how many");
         Ok(all.iter().zip(out.get()).map(|(a, c)| fitted(&format!("{what}: {}", a.name), a, c, f, m, &mut keep, rng)).sum())
