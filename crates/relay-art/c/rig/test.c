@@ -1,0 +1,189 @@
+// Skeletons, skins and clips by themselves, with no Rust round them, for the checkers:
+//   test all <threads>   bodies of every kind with a skin round their bones and clips made up: everything asked of them, in one number
+//   test bad <n>         n of them spoilt: numbers that are none, bones and points that hang on nothing much, clips of one frame, parts of none
+// run: all 1
+// run: bad 60
+// threads: all 8
+#include <stdio.h>
+#include <stdlib.h>
+#include "rig/motion.h"
+#include "rig/mount.h"
+
+static uint32_t next(uint32_t *s) { *s = *s * 1664525u + 1013904223u; return *s >> 8; }
+static float real(uint32_t *s) { return (float)next(s) / 16777216.f; }
+static float both(uint32_t *s) { return real(s) * 2.f - 1.f; }
+static uint64_t sum = 14695981039346656037u;
+static void put(const void *p, size_t n) { const uint8_t *b = p; for (size_t i = 0; i < n; i++) sum = (sum ^ b[i]) * 1099511628211u; }
+static void num(float x) { uint32_t b; if (x != x) x = 0.f; memcpy(&b, &x, 4); put(&b, 4); }          // a NaN has a sign that two compilers may not agree on
+static void place3(V3 v) { for (int k = 0; k < 3; k++) num(v.c[k]); }
+static void points(V3s v) { for (size_t i = 0; i < v.n; i++) place3(v.p[i]); }
+static void pose(Pose p) { for (size_t i = 0; i < p.n; i++) { place3(p.p[i].t); for (int k = 0; k < 4; k++) num(p.p[i].r.c[k]); place3(p.p[i].s); } }
+static void clip(const Clip *c) { for (size_t i = 0; i < c->frames.n; i++) pose(c->frames.p[i]); }
+static float num_of(uint32_t *s, bool bad, float x) { static const float BAD[8] = {0.f, -1.f, 1e30f, -1e30f, NAN, INFINITY, -INFINITY, 1e-30f}; return bad && next(s) % 40 == 0 ? BAD[next(s) % 8] : x; }
+
+static const char *nearest(void *of, const char *name, const char *const *names, size_t n) { (void)of; (void)name; return n ? names[0] : NULL; }
+static bool looks(void *of, Mem *m, const char *s, D3 *from, D3 *way, const char **why) {
+    uint32_t *r = of;
+    if (next(r) % 9 == 0) { *why = rig_words(m, "no such place as %s", rig_quoted(m, s)); return false; }
+    *from = d3(0., 0., (double)real(r) * 2.);
+    for (int k = 0; k < 3; k++) way->c[k] = (double)both(r) * (k == 2 ? .3 : 1.);
+    return true;
+}
+
+/// A tube round each bone, its points hung on it and the one before.
+static Figure body(Mem *m, uint32_t *s, bool bad) {
+    Build b = {1. + (double)real(s), 1., 1., 1., 1., 1., 1., false, 0};
+    b.legs = .8 + (double)real(s) * .4;
+    b.fingers = next(s) % 2;
+    b.tail = next(s) % 4;
+    SkelBones bones;
+    Figure f = {.name = "body", .lift = .13f};
+    const char *why;
+    if (!skel_template(m, skel_KINDS[next(s) % 4], &b, (NearAsk){NULL, nearest}, &bones, &why)) give_up(why);
+    if (bad && next(s) % 8 == 0) bones.p[next(s) % bones.n].on = "nothing";
+    if (!skel_hang(m, bones, (NearAsk){NULL, nearest}, &f.joints, &why)) { put(why, strlen(why)); bones.n = 1; bones.p[0] = (SkelBone){"root", NULL, v3(0.f, 0.f, 0.f)}; skel_hang(m, bones, (NearAsk){0}, &f.joints, &why); }
+    Pose g = rig_stands(m, &f);
+    V3s at = {0};
+    Tris tris = {0};
+    Data part = {.kind = OF_U32}, plate = {.kind = OF_U32}, worn = {.kind = OF_U32}, normal = {.kind = OF_V3};
+    for (size_t j = 1; j < f.joints.n; j++) {
+        size_t up = f.joints.p[j].parent;
+        if (up == NO_BONE) continue;
+        V3 a = g.p[up].t, e = g.p[j].t;
+        uint32_t from = (uint32_t)at.n;
+        for (int r = 0; r < 4; r++) for (int k = 0; k < 6; k++) {
+            float t = (float)r / 3.f, w = (float)k * 1.0472f;
+            V3 p = add(lerp(a, e, t), v3(cosf(w) * .04f, sinf(w) * .04f, sinf(w) * .01f));
+            for (int q = 0; q < 3; q++) p.c[q] = num_of(s, bad, p.c[q]);
+            PUSH(m, at, p);
+            Share h[3] = {{(uint16_t)up, 1.f - t * .5f}, {(uint16_t)j, t * .5f}, {0}};
+            h[2].bone = (uint16_t)(next(s) % f.joints.n);
+            h[2].by = real(s) * .1f;
+            for (int q = 0; q < 3; q++) h[q].by = num_of(s, bad, h[q].by);
+            PUSH(m, f.skin, rig_hang((Shares){h, 3, 3}));
+            if (r) for (int q = 0; q < 2; q++) {
+                uint32_t i = from + (uint32_t)(r * 6 + k), o = from + (uint32_t)(r * 6 + (k + 1) % 6);
+                PUSH(m, tris, q ? (Tri){{i - 6, o, i}} : (Tri){{i - 6, o - 6, o}});
+                PUSH(m, part.u32, j % 7 == 0 ? (uint32_t)(j / 7 % 3) : 0);
+                PUSH(m, plate.u32, j % 7 == 0);
+                PUSH(m, worn.u32, j % 5 == 0);
+            }
+        }
+    }
+    f.mesh = mesh_of_tris(m, at, tris);
+    if (at.n) {
+        mesh_set(m, &f.mesh, "part", BY_FACE, &part);
+        mesh_set(m, &f.mesh, "plate", BY_FACE, &plate);
+        mesh_set(m, &f.mesh, "worn", BY_FACE, &worn);
+        V3s n = rig_smooth_normals(m, &f.mesh);
+        for (size_t c = 0; c < f.mesh.corners.n; c++) PUSH(m, normal.v3, n.p[f.mesh.corners.p[c]]);
+        mesh_set(m, &f.mesh, "normal", BY_CORNER, &normal);
+        Morph o = {.name = "swell"};
+        for (size_t i = 0; i < at.n; i += 3) PUSH(m, o.moves, (Move){(uint32_t)i, v3(.01f, num_of(s, bad, .02f), 0.f)});
+        PUSH(m, f.morphs, o);
+    }
+    PUSH(m, f.parts, "");
+    PUSH(m, f.parts, "buckle");
+    if (!bad || next(s) % 2) PUSH(m, f.parts, "strap");
+    PUSH(m, f.mats, "skin");
+    for (int c = 0; c < 2; c++) {
+        Clip k = {.name = c ? "walk" : "stand", .fps = num_of(s, bad, 30.f), .looped = c, .things = c};
+        size_t n = bad && next(s) % 4 == 0 ? 1 : 12;
+        for (size_t i = 0; i < n; i++) {
+            Pose p = rig_rest(m, &f);
+            for (size_t j = 0; j < p.n; j++) p.p[j].r = quat_norm(quat_mul(quat_axis(v3(1.f, 0.f, 0.f), num_of(s, bad, sinf((float)(i + j)) * .2f)), p.p[j].r));
+            PUSH(m, k.frames, p);
+            Floats w = {0};
+            PUSH(m, w, real(s));
+            PUSH(m, k.morphs, w);
+        }
+        if (c) k.roam.goes = v3(0.f, -1.f, .2f);
+        PUSH(m, k.tossed, (V2){{.1f, .2f}});
+        PUSH(m, k.events, (Event){"push", .1f, -1.f, NULL});
+        PUSH(m, f.clips, k);
+    }
+    return f;
+}
+
+static void ask(uint32_t *s, bool bad, unsigned threads) {
+    Mem m;
+    mem_open(&m);
+    Figure f = body(&m, s, bad), other = body(&m, s, false);
+    const char *why = "";
+    Pose rest = rig_stands(&m, &f);
+    float one[2] = {.7f, .2f};
+    for (size_t c = 0; c < f.clips.n; c++) {
+        Clip *k = &f.clips.p[c], o;
+        Pose p = {0};
+        float near = clip_near(&m, k, .2f, both(s) * 2.f, &p);
+        num(near);
+        pose(p);
+        if (clip_travelled(&m, k, &o)) clip(&o);
+        points(rig_posed(&m, &f, k->frames.p[0], (Floats){one, 2, 2}, threads));
+        Mesh w = rig_posed_mesh(&m, &f, k->frames.p[k->frames.n - 1], (Floats){one, 1, 1}, threads);
+        const Layer *l = mesh_layer(&w, "normal");
+        if (l) points(l->data.v3);
+        place3(motion_going(&m, &f, k, NULL));
+        V3 way;
+        Stands st = motion_stands(&m, &f, k, c, NULL, &way);
+        put(&st.n, sizeof st.n);
+        if (moved_onto(&m, &f, k, &other, 24.f, (Pair2s){0}, &o, &why)) clip(&o); else put(why, strlen(why));
+        moved_standing(&m, &f, k, &other, 24.f, 9, (Pair2s){0}, &way);
+        Footings foot = moved_footing(&m, &f, k, &other, (Pair2s){0});
+        for (size_t i = 0; i < foot.n; i++) points(foot.p[i].to);
+        size_t n = clip_tossed(k, 4) + 2u * clip_leans(k, 3) + 4u * clip_round(k) + (size_t)clip_borne(k, 1);
+        put(&n, sizeof n);
+    }
+    RestParts rp = rest_parts(&m, &f);
+    for (size_t i = 0; i < rp.n; i++) for (size_t k = 0; k < rp.p[i].skin.n; k++) place3(rp.p[i].skin.p[k].at);
+    Poses bends = rig_poses(&m, &f, true);
+    for (size_t i = 0; i < bends.n; i++) pose(bends.p[i]);
+    Mesh w = mesh_copy(&m, &f.mesh);
+    rig_seen(&m, &f, &w, threads);
+    rig_close(&m, &f, &w, NULL);
+    const Layer *l = mesh_layer(&w, "seen");
+    if (l) for (size_t i = 0; i < l->data.f32.n; i++) num(l->data.f32.p[i]);
+    RigFindings loose = pieces_floating(&m, &f, threads);
+    RigFinding much;
+    for (size_t i = 0; i < loose.n; i++) put(loose.p[i].of.p[0], strlen(loose.p[i].of.p[0]));
+    if (pieces_budget(&m, &f, "prop", 10, &much)) put(much.message, strlen(much.message));
+    Ats feet = motion_feet(&m, &f);
+    for (size_t i = 0; i < feet.n; i++) { FootSkin k = motion_skin(&m, &f, feet.p[i], rest, 20); points(motion_skin_at(&m, &k, &f, rest)); }
+    if (f.mesh.at.n) {
+        Bvh on = bvh_new(&m, mesh_tri3s(&m, f.mesh.at, f.mesh.corners), threads);
+        PlaceAsk bones = {s, looks};
+        for (int i = 0; i < 12; i++) {
+            OnSkin at;
+            float half[2];
+            if (!mount_point(&m, &bones, &on, i % 2 ? "spine_01:.5@20" : "head:1.4@0", NULL, &at, &why)) { put(why, strlen(why)); continue; }
+            Mesh bit = mesh_copy(&m, &other.mesh);
+            mount_half(&bit, i % 2, half);
+            Ground g = mount_ground(&m, &on, at, half, i % 2, .001f), h = mount_plumb(at, .01f);
+            mount_lay(&m, &g, &bit);
+            points(bit.at);
+            size_t tri;
+            float deep;
+            mount_at_belt(&m, &h, (Tri3s){on.tris.p, 60, 0}, .001f);
+            mount_clear(&m, &h, &on, (V3s){other.mesh.at.p, 200, 0}, (Tri3s){on.tris.p, 60, 0}, &tri, &deep);
+            place3(mount_seat(&h));
+        }
+    }
+    Twist twist = {.count = 1 + next(s) % 3};
+    twist.bend = next(s) % 2;
+    twist.fingers = next(s) % 2;
+    if (rig_add_helpers(&m, &f, twist, .13f, threads, &why)) {
+        for (size_t i = 0; i < f.skin.n; i++) for (int k = 0; k < HANGS; k++) num(f.skin.p[i].c[k].by);
+        for (size_t i = 0; i < f.clips.n; i++) clip(&f.clips.p[i]);
+    } else put(why, strlen(why));
+    mem_close(&m);
+}
+
+int main(int n, char **a) {
+    uint32_t s = 11;
+    if (n < 3) return 1;
+    bool bad = !strcmp(a[1], "bad");
+    int times = bad ? atoi(a[2]) : 8;
+    for (int i = 0; i < times; i++) ask(&s, bad, bad ? 2 : (unsigned)atoi(a[2]));
+    printf("%d bodies: %016llx\n", times, (unsigned long long)sum);
+    return 0;
+}

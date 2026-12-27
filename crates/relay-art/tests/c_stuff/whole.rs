@@ -1,6 +1,6 @@
 //! Whole pictures: coats of a recipe turned into what C paints by, and every special surface on them, against the Rust's painting.
 use super::said::{of, Way};
-use super::{l, layout_c, mesh_c, scans, shelf, CLayout, CMem, CMesh, CShelf, Kept, L};
+use super::{own, l, layout_c, mesh_c, scans, shelf, CLayout, CMem, CMesh, CShelf, Kept, L};
 use art::engine::Engine;
 use art::finish::Finished;
 use art::tex::{bake, field::Field, hide, paint, skin, uv, Layer, Texture};
@@ -34,7 +34,7 @@ use std::time::Instant;
 }
 use art::rig::beast::{nap::Nap, strewn::{self, Strewn}};
 type Strew = extern "C" fn(*const c_void, *mut CMem, *const u8, u32, L<V3>, L<[u32; 3]>, L<f32>, u32) -> *const c_void;
-#[repr(C)] struct CKit { scans: *mut c_void, tiles: *mut CShelf, ground: *const c_void, bodies: *const c_void, marked: Option<extern "C" fn()>, pelt: Option<extern "C" fn(*const c_void, *const u8) -> *const CPelt>, strew: Option<Strew> }
+#[repr(C)] struct CKit { scans: *mut c_void, tiles: *mut CShelf, ground: *const c_void, bodies: *const c_void, marked: Option<extern "C" fn(*const c_void, *const u8) -> *const own::CMarked>, pelt: Option<extern "C" fn(*const c_void, *const u8) -> *const CPelt>, strew: Option<Strew> }
 #[allow(improper_ctypes, improper_ctypes_definitions)]
 extern "C" {
     fn recipe_way_RLayers() -> *const Way;
@@ -63,29 +63,33 @@ extern "C" fn lock(s: &Strewn, p: P3, n: P3, long: f32, out: *mut [f32; 5]) { un
 extern "C" fn scale(s: &Strewn, p: P3, n: P3, out: *mut [f32; 4]) { unsafe { *out = strewn::scale(s, p.0, n.0) } }
 extern "C" fn nap(s: &Nap, p: P3, n: P3, out: *mut [f32; 4]) { unsafe { *out = s.on(p.0, n.0) } }
 /// `laid`: what was strewn for the C, which reads it as long as it paints; gone with the beast.
-struct Bodies { beast: hide::Beast, pelt: CPelt, _kind: std::ffi::CString, laid: std::sync::Mutex<(Vec<Box<Nap>>, Vec<Box<Strewn>>)> }
+struct Bodies { beast: hide::Beast, pelt: CPelt, _kind: std::ffi::CString, laid: std::sync::Mutex<(Vec<Box<Nap>>, Vec<Box<Strewn>>)>, own: Option<own::Beast> }
 impl Bodies {
     fn new(beast: hide::Beast) -> Box<Bodies> {
         let kind = std::ffi::CString::new(beast.of.kind.clone()).unwrap();
         let (h, k) = (beast.hide.clone(), beast.hide.head.of.clone());
         let toes = h.plan.foot.toes();
         let pelt = CPelt { of: std::ptr::null(), lie, of_place, leather, ear_deep, in_ear, at_eye, in_eye, coat_at, between, lock, scale, nap, size: h.size, ear_out: h.head.ear_axes()[2], ball: h.head.ball(), fang: k.fang, ear: k.ear_size[0], eye: k.ball, lids: k.lids[0], toed: toes.is_some(), toe: toes.map_or(0., |t| t[1]), kind: kind.as_ptr() };
-        let mut b = Box::new(Bodies { beast, pelt, _kind: kind, laid: Default::default() });
+        let mut b = Box::new(Bodies { beast, pelt, _kind: kind, laid: Default::default(), own: None });
         b.pelt.of = &b.beast;
         b
     }
 }
-extern "C" fn pelt(b: *const c_void, _: *const u8) -> *const CPelt { unsafe { &(*b.cast::<Bodies>()).pelt } }
+extern "C" fn pelt(b: *const c_void, _: *const u8) -> *const CPelt { let b = beast_of(b); match &b.own { Some(o) => unsafe { own::beast_pelt(std::ptr::null(), &o.is) }.cast(), None => &b.pelt } }
+fn beast_of<'a>(b: *const c_void) -> &'a Bodies { unsafe { (*b.cast::<Thing>()).bodies.as_deref().unwrap() } }
+/// By their key, which is what a field of them begins with.
+extern "C" fn marked(b: *const c_void, of: *const u8) -> *const own::CMarked { let key = unsafe { std::slice::from_raw_parts(of, 32) }; unsafe { &(*b.cast::<Thing>()).skins }.iter().find(|s| s.key() == key).map_or(std::ptr::null(), |s| &s.is) }
 #[allow(improper_ctypes_definitions)]
-extern "C" fn strew(b: *const c_void, _: *mut CMem, _: *const u8, row: u32, at: L<V3>, tris: L<[u32; 3]>, px: L<f32>, _: u32) -> *const c_void {
+extern "C" fn strew(b: *const c_void, m: *mut CMem, _: *const u8, row: u32, at: L<V3>, tris: L<[u32; 3]>, px: L<f32>, threads: u32) -> *const c_void {
     fn s<'a, T>(x: L<T>) -> &'a [T] { if x.n == 0 { &[] } else { unsafe { std::slice::from_raw_parts(x.p, x.n) } } }
-    let of = unsafe { &*b.cast::<Bodies>() };
+    let of = beast_of(b);
+    if let Some(o) = &of.own { return unsafe { own::beast_strew(std::ptr::null(), m, &o.is, row, at, tris, px, threads) } }
     let (b, mut laid) = (&of.beast, of.laid.lock().unwrap());
     if row == u32::from(hide::NAP) { laid.0.push(Box::new(b.nap(s(at), s(tris), s(px)))); std::ptr::from_ref(&**laid.0.last().unwrap()).cast() } else { laid.1.push(Box::new(b.strew(row as u8, s(at), s(tris)))); std::ptr::from_ref(&**laid.1.last().unwrap()).cast() }
 }
 
 /// Something painted: the model a game gets, the detailed one, and the texture of its recipe.
-struct Thing { name: String, mesh: Mesh, mats: Vec<String>, high: Option<(Mesh, Vec<String>)>, own: u32, t: Texture, bodies: Option<Box<Bodies>> }
+struct Thing { name: String, mesh: Mesh, mats: Vec<String>, high: Option<(Mesh, Vec<String>)>, own: u32, t: Texture, bodies: Option<Box<Bodies>>, skins: Vec<own::Skin>, named: Option<Texture> }
 fn things(text: &str, name: &str) -> Vec<Thing> {
     let r = Engine::default().recipe(name, text).unwrap_or_else(|e| panic!("{name}: {e}"));
     r.assets.iter().filter(|a| a.texture.is_some() && a.parts.iter().all(|p| art::sculpt::fine(&p.shape).is_none())).map(|a| {
@@ -98,7 +102,7 @@ fn things(text: &str, name: &str) -> Vec<Thing> {
         let of = |p: &[Mesh]| -> Finished { let mut out = Mesh::new(); p.iter().for_each(|m| out.append(m)); art::finish::finish(&a.name, art::build::Assembled { mesh: out, mats: mats.clone() }, &done, &a.hulls) };
         let f = if t.light { of(&art::build::part_meshes(&art::tex::lighter(a), &files).unwrap()) } else { of(&parts.iter().map(|m| Mesh::clone(m)).collect::<Vec<_>>()) };
         let high = (t.light || !t.high.is_empty()).then(|| art::engine::detailed(&a.name, &parts, &mats, &t, done.sharp, &files).unwrap());
-        Thing { name: format!("{name}, {}", a.name), mesh: f.mesh.clone(), mats: f.mats.clone(), high, own: parts.len() as u32, t, bodies: None }
+        Thing { name: format!("{name}, {}", a.name), mesh: f.mesh.clone(), mats: f.mats.clone(), high, own: parts.len() as u32, t, bodies: None, skins: Vec::new(), named: None }
     }).collect()
 }
 
@@ -119,13 +123,17 @@ fn painted_so(x: &Thing, threads: u32, time: &mut [f64; 2], ground: *const c_voi
     let cm = unsafe { bake_model(&mut *m, &g, &lay, l(&tangent)) };
     let gh = x.high.as_ref().map(|h| mesh_c(&h.0, &mut k));
     let ch = gh.as_ref().map_or(std::ptr::null(), |h| unsafe { bake_high(&mut *m, h, x.own, &g, 0., threads) });
-    let kit = CKit { scans: scans(), tiles: shelf(), ground, bodies: x.bodies.as_ref().map_or(std::ptr::null(), |b| std::ptr::from_ref(&**b).cast()), marked: None, pelt: x.bodies.is_some().then_some(pelt), strew: x.bodies.is_some().then_some(strew) };
+    let kit = CKit { scans: scans(), tiles: shelf(), ground, bodies: std::ptr::from_ref(x).cast(), marked: (!x.skins.is_empty()).then_some(marked), pelt: x.bodies.is_some().then_some(pelt), strew: x.bodies.is_some().then_some(strew) };
     let stuffs = unsafe { stuff_ways(&kit) };
     let (mut last, mut clast, mut n) = (None::<Arc<art::tex::again::Painted>>, std::ptr::null_mut::<c_void>(), 0);
-    let mut t = x.t.clone();
+    // The C is told of a skin's marks by their key.
+    let (mut t, mut told) = (x.t.clone(), x.named.clone());
     for round in 0..rounds {
-        if round == 1 { for m in t.mats.iter_mut().step_by(2) { for l in &mut m.1.layers { if let Some(art::tex::Paint::One(c)) = &mut l.color { c[0] = c[0] * 0.5 + 0.1 } } } }
-        if round == 2 { for m in &mut t.mats { if let Some(l) = m.1.layers.first_mut() { l.height = Some(Field::Num(0.001)); l.level = 0.01 } } }
+        for t in std::iter::once(&mut t).chain(&mut told) {
+            if round == 1 { for m in t.mats.iter_mut().step_by(2) { for l in &mut m.1.layers { if let Some(art::tex::Paint::One(c)) = &mut l.color { c[0] = c[0] * 0.5 + 0.1 } } } }
+            if round == 2 { for m in &mut t.mats { if let Some(l) = m.1.layers.first_mut() { l.height = Some(Field::Num(0.001)); l.level = 0.01 } } }
+        }
+        let ct = told.as_ref().unwrap_or(&t);
         // Those of the C are gone after each: what is kept for the next may not hold on to them.
         let mut own = CMem::new();
         let layers: Vec<Option<Vec<&Layer>>> = names.iter().map(|n| t.mats.iter().find(|m| m.0 == *n).map(|m| m.1.layers.iter().collect())).collect();
@@ -140,8 +148,8 @@ fn painted_so(x: &Thing, threads: u32, time: &mut [f64; 2], ground: *const c_voi
         let cshade = field(&shade);
         let cprobes = unsafe { bake_probes(&mut *own, &cm, ch, l(&cwanted), (side / 2).max(256), threads) };
         let mut coats = |v: &Vec<Layer>| -> Vec<*const CCoat> { unsafe { let c = of(&mut own, recipe_way_RLayers(), v); let o = stuff_coats(&mut *own, c, &kit); assert_eq!(o.n, v.len()); (0..o.n).map(|i| o.p.add(i).cast_const()).collect() } };
-        let some: Vec<Option<Vec<*const CCoat>>> = names.iter().map(|n| t.mats.iter().find(|m| m.0 == *n).map(|m| coats(&m.1.layers))).collect();
-        let over = coats(&t.over);
+        let some: Vec<Option<Vec<*const CCoat>>> = names.iter().map(|n| ct.mats.iter().find(|m| m.0 == *n).map(|m| coats(&m.1.layers))).collect();
+        let over = coats(&ct.over);
         let mut slots: Vec<CSlot> = some.iter().map(|s| CSlot { is: s.is_some(), coats: s.as_ref().map_or(L::default(), |s| l(s)) }).collect();
         let cnames: Vec<*const c_char> = names.iter().map(|n| k.text(n)).collect();
         let deep = round == 2;
@@ -206,19 +214,66 @@ fn body(text: &str, name: &str, coats: Vec<(String, art::tex::Mat)>, bodies: Opt
     let mut t = things("a = Asset('T')\na.add(solid.box((.1, .1, .1)), 'M')\na.texture({'M': tex.like('steel')}, size=512).done()", "t").remove(0).t;
     t.mats = coats.into_iter().filter(|c| f.mats.contains(&c.0)).collect();
     println!("{name}: {} faces, {:?} of {:?}", f.mesh.faces(), t.mats.iter().map(|m| (&m.0, m.1.layers.len())).collect::<Vec<_>>(), f.mats);
-    Thing { name: name.into(), mesh: f.mesh.clone(), mats: f.mats.clone(), high: None, own: 1, t, bodies }
+    Thing { name: name.into(), mesh: f.mesh.clone(), mats: f.mats.clone(), high: None, own: 1, t, bodies, skins: Vec::new(), named: None }
 }
 fn beasts() -> Vec<Thing> {
     use art::rig::beast::build::BeastRecipe;
-    ["wolf", "horse", "dragon", "lion"].into_iter().map(|kind| {
+    // The first by the Rust's answers, all of them by what the C made itself.
+    [("wolf", false), ("wolf", true), ("horse", true), ("dragon", true), ("lion", true), ("raptor", true), ("boar", true)].into_iter().map(|(kind, own)| {
         let mut r = BeastRecipe::of(kind).unwrap();
         r.tris = 12_000;
         let coats = hide::body(&r, &hide::Looks::default()).unwrap();
-        body(&format!("f = Figure('SK_B')\nf.beast('{kind}', tris=12000)\nf.done()"), kind, coats, Some(Bodies::new(hide::Beast::new(&r).unwrap())))
+        body(&format!("f = Figure('SK_B')\nf.beast('{kind}', tris=12000)\nf.done()"), kind, coats, Some({ let mut b = Bodies::new(hide::Beast::new(&r).unwrap()); b.own = own.then(|| own::Beast::new(&r)); b }))
     }).collect()
 }
 #[test]
 fn beasts_are_painted_the_same() { all_of(&beasts(), "beasts", std::ptr::null()) }
+/// Bodies with all that can be worked into a skin and drawn on it, blood and mud over that.
+fn skins(of: &[&'static str]) -> Vec<Thing> {
+    of.iter().map(|made| {
+        let text = format!("f = Figure('SK_M')\nf.{made}\nf.skin('scar', at='spine_03:.5@30')\nf.skin(['veins', 'warts', 'moles'], much=.8)\nf.skin('stitches', at='thigh_l:.4@90')\nf.ink('serpent', at='spine_02:.4@180', size=.2)\nf.ink(text='Mark', at='thigh_l:.5@20', color='#702010')\nf.stain('blood', at='chest', much=.7)\nf.stain('mud', at='legs')\nf.texture(tex.body(f), size=512)\nf.done()");
+        // MARKS=ink: only the lines with that in them.
+        let only = std::env::var("MARKS").unwrap_or_default();
+        let text: String = text.lines().filter(|l| only.is_empty() || !["f.skin", "f.ink", "f.stain"].iter().any(|w| l.starts_with(w)) || l.contains(&only)).map(|l| format!("{l}\n")).collect();
+        let e = Engine::default();
+        let r = e.recipe("t.star", &text).unwrap_or_else(|e| panic!("{e}"));
+        let mut plain = (*r).clone();
+        plain.figures[0].texture = None;
+        let f = e.figures(None, &plain, &[]).unwrap_or_else(|e| panic!("{e}"))[0].figure.clone();
+        let of = &r.figures[0];
+        let mut t = of.texture.clone().unwrap();
+        let on = art::hide::skins(of, &f);
+        let slot = f.mesh.u32s("mat").unwrap();
+        let mat = |i: usize| &f.mats[slot[i] as usize];
+        let ok = |m: Result<art::hide::marks::Marks, (art::recipe::Span, String)>| Arc::new(m.unwrap_or_else(|e| panic!("{}", e.1)));
+        use art::hide::{coats, ink, marks::Marks, stain};
+        let named = |m: &Marks| Arc::new(Marks::named(m.key));
+        let human = of.human.as_deref();
+        let mut all = vec![ok(art::hide::made(&f, &f.mesh, &f.skin, human, &of.hides, [7; 32], |i| on.contains(mat(i))))];
+        let mut bare = coats::filled(&t, named(&all[0]), &on, 1);
+        t = coats::filled(&t, all[0].clone(), &on, 1);
+        for (k, h) in of.inks.iter().enumerate() {
+            let m = ok(ink::made(&f, &f.mesh, &f.skin, human, h, [20 + k as u8; 32], |i| ink::on_it(h, mat(i), &on)));
+            bare = ink::filled(&bare, h, named(&m), &on);
+            t = ink::filled(&t, h, m.clone(), &on);
+            all.push(m);
+        }
+        for (k, h) in of.stains.iter().enumerate() {
+            let m = ok(stain::made(&f, &f.mesh, &f.skin, human, h, [40 + k as u8; 32], |i| stain::on_it(h, mat(i), &on)));
+            bare = stain::filled(&bare, h, named(&m), &on);
+            t = stain::filled(&t, h, m.clone(), &on);
+            all.push(m);
+        }
+        for t in [&mut t, &mut bare] { t.size = 256; t.mats.retain(|c| f.mats.contains(&c.0)) }
+        println!("{made}: {} faces, {:?}", f.mesh.faces(), t.mats.iter().map(|m| (&m.0, m.1.layers.len())).collect::<Vec<_>>());
+        let bodies = of.beast.as_deref().map(|b| { let mut x = Bodies::new(hide::Beast::new(b).unwrap()); x.own = Some(own::Beast::new(b)); x });
+        Thing { name: made.to_string(), mesh: f.mesh.clone(), mats: f.mats.clone(), high: None, own: 1, t, bodies, skins: all.iter().map(own::Skin::new).collect(), named: Some(bare) }
+    }).collect()
+}
+#[test]
+fn marked_skins_are_painted_the_same() { let mut m = CMem::new(); all_of(&skins(&["human(kind='human', age=70, tris=9000)", "human(kind='ogre', tris=9000)"]), "marked skins", super::heads::ground(&mut m)) }
+#[test]
+fn a_marked_beast_is_painted_the_same() { let n: usize = skins(&["beast('boar', tris=9000)"]).iter().map(|x| painted_so(x, 2, &mut [0.; 2], std::ptr::null(), 1)).sum(); println!("a marked beast: {} KB of files the same", n >> 10) }
 fn people() -> Vec<Thing> {
     use art::rig::human::build::HumanRecipe;
     ["human", "orc", "goblin"].into_iter().map(|kind| {
