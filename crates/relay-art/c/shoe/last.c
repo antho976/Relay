@@ -43,8 +43,9 @@ static float tab_at(const Tab *t, float x) {
     x = withinf(x, 0.f, 1.f) * (float)(TAB - 1);
     const float i = floorf(x), f = x - floorf(x), g = 1.f - f;
     const float w[4] = {g * g * g / 6.f, (3.f * f * f * f - 6.f * f * f + 4.f) / 6.f, (3.f * g * g * g - 6.f * g * g + 4.f) / 6.f, f * f * f / 6.f};
+    const int at = to_i32(i) < 0 ? 0 : to_i32(i) > TAB - 1 ? TAB - 1 : to_i32(i);       // as it is; gcc cannot tell
     float s = -0.f;
-    for (int k = 0; k < 4; k++) { int j = to_i32(i) + k - 1; j = j < 0 ? 0 : j > TAB - 1 ? TAB - 1 : j; s += w[k] * SPOT(t->t, j); }
+    for (int k = 0; k < 4; k++) { int j = at + k - 1; j = j < 0 ? 0 : j > TAB - 1 ? TAB - 1 : j; s += w[k] * SPOT(t->t, j); }
     return s;
 }
 
