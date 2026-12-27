@@ -43,7 +43,7 @@ static RAct smiles(Mem *m, double from, double to) {
 static void apart(void) {
     Mem own;
     mem_open(&own);
-    size_t made = 0;
+    size_t made = 0, held = 0;
     for (int kind = 0; kind < 4; kind++) {
         Trial t = {.m = &own, .s = 11u + (uint32_t)kind};
         Figure f = trial_body(&t, kind);
@@ -60,6 +60,9 @@ static void apart(void) {
         for (size_t i = 0; i < 40; i++) {
             RClipRecipe r = {.name = said(rig_words(&own, "c%zu", i)), .fps = 30., .looped = i % 3 == 2};
             if (i % 2 == 0) r.seconds = (RRealOpt){true, i % 4 ? 1.3 : 0.4};
+            // Of those that hold something rather, when it is to hold one itself.
+            size_t of = done.n ? i % done.n : 0;
+            for (size_t k = 0; i % 2 && k < done.n; k++) if (done.p[k].props.n) of = k;
             if (i && i % 5 == 4) {
                 RRoam *o = one_of(&t, sizeof *o);
                 *o = (RRoam){.how = ROAM_HOW_FLY, .part = said(kind == 3 ? r.looped ? "flap" : "take_off" : "fall")};
@@ -69,16 +72,17 @@ static void apart(void) {
                 *p = (RPolish){.how = POLISH_HOW_THEN, .fade = .1};
                 PUSH(&own, p->names, said("c0"));
                 if (kind != 3) act_on(&t, &r, (RAct){.is = ACT_POLISH, .polish = p});
-            } else if (i) act_on(&t, &r, (RAct){.is = ACT_USE, .use = {.clip = {true, done.n ? said(done.p[i % done.n].name) : said("c0")}}});
+            } else if (i) act_on(&t, &r, (RAct){.is = ACT_USE, .use = {.clip = {true, said(done.n ? done.p[of].name : "c0")}}});
             act_on(&t, &r, smiles(&own, 0., 0.1 + 0.02 * (double)i));
             for (int k = 0; i && k < 2; k++) act_on(&t, &r, step_of(&t, &f, done, 0.4));
+            const Stage stage = trial_stage(&t);
+            if (i > 20 && i % 2) { act_on(&t, &r, (RAct){.is = ACT_GRAB, .grab = grab_of(&t, 0.4)}); }
             if (i % 7 == 6) act_on(&t, &r, smiles(&own, 1., 0.));
             uint64_t was[40];
             for (size_t k = 0; k < done.n; k++) was[k] = in_it(&done.p[k]);
             Clip c = {0};
             size_t at;
             const char *why = "";
-            const Stage stage = {0};
             const bool is = made_clip(&own, &f, &r, &stage, done, &help, &c, &at, &why);
             for (size_t k = 0; k < done.n; k++) if (in_it(&done.p[k]) != was[k]) { printf("body %d: clip %zu changed clip %s\n", kind, i, done.p[k].name); exit(1); }
             if (!is) continue;
@@ -86,10 +90,11 @@ static void apart(void) {
             for (size_t a = 0; a < c.morphs.n; a++) for (size_t b = 0; b < a; b++) if (c.morphs.p[a].p == c.morphs.p[b].p) { printf("body %d, clip %zu: the faces of %zu and %zu are one\n", kind, i, b, a); exit(1); }
             PUSH(&own, done, c);
             made++;
+            held += c.props.n;
         }
     }
     mem_close(&own);
-    if (made < 60) { printf("only %zu clips to look at\n", made); exit(1); }
+    if (made < 60 || !held) { printf("only %zu clips to look at, %zu things held\n", made, held); exit(1); }
 }
 int main(int argc, char **argv) {
     Trial t = {.s = 5};

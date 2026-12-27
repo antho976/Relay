@@ -49,7 +49,7 @@ static bool used(Mem *m, const Figure *f, const RActUse *use, const RClipRecipe 
     if (!use->clip.is) { *why = "use() needs a file or a clip"; return false; }
     const Clip *c;
     if (!act_earlier(m, f, done, member_text(m, use->clip.v), help->act.near, &c, why)) return false;
-    *out = member_clip(m, c);
+    *out = *c;
     if (c->looped && !r->looped && c->frames.n > 2) out->before = c->frames.p[c->frames.n - 2];
     return true;
 }
@@ -151,6 +151,7 @@ static void breathes(Making *k) {
     else { k->c = still(m, k->f, k->r, seconds); stage_give(m, &k->c, &k->stage); }
     k->is = true;
 }
+static Floats face_copy(Mem *m, Floats was) { Floats o = {0}; SIZED(m, o, was.n); copy(o.p, was.p, was.n * sizeof(float)); return o; }
 static bool making(Making *k, size_t nth, const char **why) {
     Mem *m = k->m;
     const Figure *f = k->f;
@@ -161,6 +162,8 @@ static bool making(Making *k, size_t nth, const char **why) {
     if (a->is == ACT_USE) {
         Clip made;
         if (!used(m, f, &a->use, r, k->done, k->help, &made, why)) return false;
+        // Its frames are its own from here: what is done to them after is not done to the clip they are from, nor to another that is held alike.
+        made = member_clip(m, &made);
         // What a move of that clip goes on comes with it.
         const Stage *there = stage_of(&made);
         bool any = false;
@@ -179,12 +182,12 @@ static bool making(Making *k, size_t nth, const char **why) {
         FloatsList morphs = {0};
         for (size_t i = 0; i < n; i++) {
             const size_t of = r->looped && l > 1 ? i % (l - 1) : i < l - 1 ? i : l - 1;
-            PUSH(m, frames, member_copy(m, AT(made.frames, of)));           // the same one many times over: each is changed by itself
-            if (made.morphs.n) PUSH(m, morphs, AT(made.morphs, of));
+            PUSH(m, frames, member_copy(m, AT(made.frames, of)));
+            if (made.morphs.n) PUSH(m, morphs, face_copy(m, AT(made.morphs, of)));
         }
         const float long_ = clip_length(&k->c);
         k->c.frames = frames;
-        if (made.morphs.n) k->c.morphs = member_faces(m, morphs);
+        if (made.morphs.n) k->c.morphs = morphs;
         k->c.roam = rounds(m, &made, long_, r->looped && l > 1);
         return true;
     }
@@ -230,6 +233,8 @@ static bool making(Making *k, size_t nth, const char **why) {
         *why = rig_words(m, "walk() and turn() make the whole clip, and what %s did before is gone: give each a clip of its own, and one after the other with then()", roam_word(acts.p[i].a.roam));
         return false;
     }
+    // An act writes into the frames one after another: two that lie in one place would both be what the last of them is.
+    for (size_t i = 1; i < k->c.frames.n; i++) if (k->c.frames.p[i].p == k->c.frames.p[i - 1].p && k->c.frames.p[i].n) give_up("two frames of a clip in one place");
     if (!act_work(m, f, &k->c, nth, acts, k->done, help, why)) return false;
     k->stage = *stage_of(&k->c);
     return true;
