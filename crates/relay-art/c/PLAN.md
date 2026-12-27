@@ -39,18 +39,20 @@ steps are carried over: `select_nth_unstable_by` is (mesh/winding.c), as it is i
 A list that is written byte by byte in a hot loop: take the lists into locals first, or all of them are read again after each byte.
 
 ## The order
-| Wave | Parts | Why now |
-|---|---|---|
-| 1 | base; mesh (relay-mesh: bvh, weld, winding, report); star (the recipe language); file (JSON, glTF, PNG); tex-base (noise, field, bc) | everything stands on them; the language is the greatest unknown |
-| gate | is it going well? measured against the table below | stop here if not |
-| 2 | shapes, solid, hull, sculpt, model, ornament, finish: a first prop, whole, from a recipe to a .glb, by C alone | the first thing a person can use |
-| 3 | tex, render, fluid, fx | pictures |
-| 4 | rig, cloth, groom, hide, forge | bodies, the largest |
-| 5 | world, place, vehicle, mech, physics; check, review, service, mcp; the graphics card | the rest |
+Waves follow each other without waiting for a word; what the user is asked is only whether it goes to `dev`.
 
-## The gate after wave 1
-Go on when: all four are bit for bit; nothing found by the checkers is left open; a change to any one file is built and linked in under 2 s; it is as fast as the Rust;
-and the recipe language runs every recipe of the repository as the Rust's does. What it took (time, usage) is set against what is left.
+| Wave | Parts | State |
+|---|---|---|
+| 1 | base; mesh; star (the recipe language); file (JSON, .glb, PNG); tex-base; the cloth's fall | done, gate passed 27 Dec |
+| 2 | props: solids, models, ornament, all of the textures, the recipe and what it calls; vehicles and fluids beside them, as they lean on little | a recipe to a .glb by C alone ends it |
+| 3 | pictures: render, fx, effects, review's looking | |
+| 4 | bodies: rig, cloth, groom, hide, forge, motion | the largest, about a third of all |
+| 5 | worlds, places, physics, mechanisms; checks, service, daemon, mcp; the graphics card | |
+| 6 | the whole tool against the whole tool: every recipe, every test; then the switch, on the user's word | |
+
+## Comparing (against.sh, key/)
+`c/against.sh <part>` runs tests/c_<part>.rs on a Rust built once with everything in it public (`key/make.sh`): seconds, no cargo. Private
+functions and fields can be called from the test. The Rust's sources are never changed for a comparison.
 
 ## State
 | Part | Rust lines | C | Compared | Checks | Speed |
