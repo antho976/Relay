@@ -455,11 +455,11 @@ bool fx_water_solid(Mem *mem, const FxNow *n, const float *offs, size_t many, Fx
 static const float card[3] = {1.8f, 1.8f, 0.45f};
 #define ABOVE 0.24f
 /// Of each pixel: the nearest that looks this way, the farthest that does, and how much is between front and back.
-typedef struct { V3 near; float n; V3 far; float f, much; } Seen;
-LIST(Seen, Seens);
-typedef struct { const FxAsk *a; uint8_t *to; } Film;
+typedef struct { V3 near; float n; V3 far; float f, much; } Looks;
+LIST(Looks, Seens);
+typedef struct { const FxAsk *a; uint8_t *to; } Sheet;
 static float turn_in(const float a[2], const float b[2], const float c[2]) { return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]); }
-static void film_one(const Film *w, size_t i) {
+static void film_one(const Sheet *w, size_t i) {
     enum { FINE = 2, SIDE = FX_WATER_SIDE, ONE = FX_WATER_WIDE, BIG = ONE * FINE };
     const FxAsk *a = w->a;
     Mem own;
@@ -481,7 +481,7 @@ static void film_one(const Film *w, size_t i) {
     }
     Seens fine = {0};
     SIZED(&own, fine, (size_t)BIG * BIG);
-    FILL(fine, ((Seen){.n = -FLT_MAX, .f = FLT_MAX}));
+    FILL(fine, ((Looks){.n = -FLT_MAX, .f = FLT_MAX}));
     for (size_t t = 0; t < s.tris.n; t++) {
         const uint32_t *v = s.tris.p[t].v;
         float p[3][2];
@@ -499,7 +499,7 @@ static void film_one(const Film *w, size_t i) {
             float c[2] = {(float)x + 0.5f, (float)y + 0.5f}, b[3] = {turn_in(p[1], p[2], c) / all, turn_in(p[2], p[0], c) / all, turn_in(p[0], p[1], c) / all};
             if (b[0] < 0.f || b[1] < 0.f || b[2] < 0.f) continue;
             float deep = b[0] * AT(s.at, v[0]).c[2] + b[1] * AT(s.at, v[1]).c[2] + b[2] * AT(s.at, v[2]).c[2];
-            Seen *f = &AT(fine, y * BIG + x);
+            Looks *f = &AT(fine, y * BIG + x);
             // Down the picture is down: what turns the other way round looks this way.
             if (!(all < 0.f)) { f->much -= deep; continue; }
             V3 way;
@@ -512,7 +512,7 @@ static void film_one(const Film *w, size_t i) {
     for (size_t j = 0; j < ONE * ONE; j++) {
         float sum[4] = {0};
         for (size_t e = 0; e < FINE * FINE; e++) {
-            const Seen *f = &AT(fine, (j / ONE * FINE + e / FINE) * BIG + j % ONE * FINE + e % FINE);
+            const Looks *f = &AT(fine, (j / ONE * FINE + e / FINE) * BIG + j % ONE * FINE + e % FINE);
             if (f->n == -FLT_MAX) continue;
             // The far wall is seen through the near one.
             V3 v = add(f->near, mul(f->far, f->f < f->n - 0.05f ? 0.5f : 0.f));
@@ -533,7 +533,7 @@ Bytes fx_water_film(Mem *mem, const FxAsk *a, unsigned threads) {
     size_t side = (size_t)FX_WATER_SIDE * FX_WATER_WIDE;
     Bytes out = {0};
     SIZED(mem, out, side * side * 4);
-    share(FX_WATER_SIDE * FX_WATER_SIDE, 1, threads, film_some, &(Film){a, out.p});
+    share(FX_WATER_SIDE * FX_WATER_SIDE, 1, threads, film_some, &(Sheet){a, out.p});
     return out;
 }
 /// What a game needs to know to have a splash go alike: seconds, metres a second.

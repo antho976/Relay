@@ -436,9 +436,9 @@ size_t fx_glows_bytes(const FxGlows *g) {
 }
 FxChars fx_glows_chars(const FxGlows *g) { return g->chars; }
 
-typedef struct { FxGlows *g; V3 (*light)(void *of, V3 p); void *of; } Lit;
+typedef struct { FxGlows *g; V3 (*light)(void *of, V3 p); void *of; } LitBy;
 static void lit_some(void *of, size_t from, size_t to) {
-    const Lit *w = of;
+    const LitBy *w = of;
     size_t mid = w->g->moments / 2 * w->g->many;
     for (size_t i = from; i < to; i++) {
         const FxLine *m = &AT(w->g->lines, mid + i);
@@ -447,7 +447,7 @@ static void lit_some(void *of, size_t from, size_t to) {
         for (size_t k = 0; k < w->g->moments; k++) for (int e = 0; e < 2; e++) for (int j = 0; j < 3; j++) AT(w->g->lines, k * w->g->many + i).c[e].c[j] *= l.c[j];
     }
 }
-void fx_lit(FxGlows *g, V3 (*light)(void *of, V3 p), void *of, unsigned threads) { share(g->many, 16, threads, lit_some, &(Lit){g, light, of}); }
+void fx_lit(FxGlows *g, V3 (*light)(void *of, V3 p), void *of, unsigned threads) { share(g->many, 16, threads, lit_some, &(LitBy){g, light, of}); }
 
 /// What the air lets through, asked for at a few places, once.
 typedef struct { bool is; float a, b, v[9]; } Dims;

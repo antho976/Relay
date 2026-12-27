@@ -119,6 +119,8 @@ pub fn develop(scene: *const Both, eye: &Eye, shot: &Shot, glow: bool) -> Film {
 fn lit(b: &mut Both, eye: &Eye, shot: &Shot) {
     let what = NOW.lock().unwrap().clone();
     let old = b.rust.air.take().unwrap();
+    // The light of matte places is gathered after the air is lit, and is not there yet when it is.
+    let pool = b.rust.pool.take();
     b.hand_in();
     let (haze, puffs, fine): (_, Vec<Puff>, _) = (old.haze.clone(), old.hung.iter().map(|h| h.puff.clone()).collect(), old.fine);
     let first = old.hung.iter().filter_map(|h| h.fire.as_ref().map(|f| f.0)).min();
@@ -155,8 +157,11 @@ fn lit(b: &mut Both, eye: &Eye, shot: &Shot) {
         }
         theirs[i] = *y;
     }
+    rays(&format!("{what}, dark"), &r, a, eye, &b.rust.lights, 1000, &mut l);
     b.rust.air = Some(Box::new(r));
     b.c.air = unsafe { volume_told(a) };
+    // While there is no light in it yet, a path knows only what it hides.
+    b.paths(&format!("{what}, dark"), eye, &shot.rules, 40, odd ^ 5);
     let on = rayon::ThreadPoolBuilder::new().num_threads(threads as usize).build().unwrap();
     let t = std::time::Instant::now();
     on.install(|| b.rust.light_air(eye, shot.size, &shot.rules, shot.seed));
@@ -174,7 +179,7 @@ fn lit(b: &mut Both, eye: &Eye, shot: &Shot) {
     b.paths(&what, eye, &shot.rules, 60, odd);
     b.c.air = std::ptr::null();
     c::same_said();
-    b.rust.air = Some(old);
+    (b.rust.air, b.rust.pool) = (Some(old), pool);
 }
 
 fn asked(name: &str, asks: Vec<Value>) {
@@ -209,8 +214,11 @@ fn smoke_of_every_kind() {
     let mut v: Vec<Value> = relay_art::fluid::plume::KINDS.iter().map(|p| json!({"smoke": {"from": [0, 0, 0.3], "kind": p, "size": 0.6}})).collect();
     v.push(json!({"smoke": [{"from": [0.4, 0, 0], "kind": "fire", "size": 0.8}, {"from": [-0.4, 0, 0.1], "kind": "fire", "size": 0.5}, {"from": [0, 0.3, 0]}], "haze": 0.8, "light": "night"}));
     v.push(json!({"of": [{"of": "SM_Block", "spin": [0, 0, 400], "speed": [2, 0, 0]}], "shutter": 0.8, "smoke": {"from": [0, 0, 0.3], "kind": "fire", "size": 0.6}, "haze": 0.5}));
-    v.push(json!({"effects": [{"kind": "explosion", "size": 1.5, "at": [0, 0, 0.5]}]}));
     asked("smoke", v);
+}
+#[test]
+fn smoke_of_an_explosion() {
+    asked("explosion", vec![json!({"effects": [{"kind": "explosion", "size": 1.5, "at": [0, 0, 0.5]}]}), json!({"effects": [{"kind": "explosion", "size": 2, "at": [0, 0, 0.5]}], "light": "night", "haze": 0.6, "smoke": {"from": [0.5, 0, 0], "kind": "fire", "size": 0.5}})]);
 }
 #[test]
 fn air_as_a_picture_wants_it() { asked("fine", vec![json!({"draft": false, "haze": 0.7, "smoke": {"from": [0, 0, 0.3], "kind": "fire", "size": 0.6}})]) }

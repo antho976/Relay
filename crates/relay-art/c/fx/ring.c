@@ -30,19 +30,19 @@ static int rune(uint32_t seed, Stroke out[STROKES]) {
 }
 
 /// How a ring lies, turns and is lit at one moment.
-typedef struct { V3 mid, x, y, up; float r, t, wild; bool still; const FxNoise *noise, *fast; const V3 *ramp; } Lies;
-static V3 put(const Lies *w, float rad, float ang, float high) {
+typedef struct { V3 mid, x, y, up; float r, t, wild; bool still; const FxNoise *noise, *fast; const V3 *ramp; } Lying;
+static V3 put(const Lying *w, float rad, float ang, float high) {
     Turn t = turn_of(ang);
     return add(w->mid, add(add(mul(w->x, t.c * rad * w->r), mul(w->y, t.s * rad * w->r)), mul(w->up, high * w->r)));
 }
 /// Light runs round it, and some of it always gutters.
-static float sweep(const Lies *w, float ang, float way) {
+static float sweep(const Lying *w, float ang, float way) {
     if (w->still) return 1.f;
     float q = frest(ang / TAU_F + w->t * way, 1.f);
     return 0.45f + 0.75f * expf(-(q * 3.2f)) + 0.2f * fx_noise_at(w->noise, v3(cosf(ang) * 1.5f, sinf(ang) * 1.5f, way)) * w->wild;
 }
-static V3 hot(const Lies *w, float h, float k) { return mul(heat(w->ramp, h), k); }
-static void hoop(Mem *mem, const Lies *w, FxLines *out, float rad, float thin, float h, float k, float way, float rough) {
+static V3 hot(const Lying *w, float h, float k) { return mul(heat(w->ramp, h), k); }
+static void hoop(Mem *mem, const Lying *w, FxLines *out, float rad, float thin, float h, float k, float way, float rough) {
     V3 o = NOUGHT, oc = NOUGHT;
     for (int i = 0; i <= 128; i++) {
         float g = TAU_F * (float)i / 128.f, jig = rough > 0.f && !w->still ? rough * fx_noise_at(w->fast, v3(cosf(g) * 5.f, sinf(g) * 5.f, rad * 9.f)) : 0.f;
@@ -52,7 +52,7 @@ static void hoop(Mem *mem, const Lies *w, FxLines *out, float rad, float thin, f
         oc = c;
     }
 }
-static float star_lit(const Lies *w, int j, uint32_t i, float often) {
+static float star_lit(const Lying *w, int j, uint32_t i, float often) {
     return w->still ? 1.f : 0.55f + 0.6f * step(0.2f, 1.f, sinf(TAU_F * ((float)j / 14.f - w->t * often + (float)i * 0.37f)));
 }
 
@@ -66,7 +66,7 @@ FxLines fx_signs(Mem *mem, const FxNow *n, size_t k, bool still, size_t parts[5]
     V3 mid = AT(n->here[k].at, 0), up = a->to_eye ? fx_to_eye(n, mid) : a->facing;
     // Its top is up, or away from the front when it lies flat.
     V3 y0 = fabsf(up.c[2]) < 0.9f ? v3(0.f, 0.f, 1.f) : v3(0.f, 1.f, 0.f), y = unit(sub(y0, mul(up, dot(y0, up)))), x = cross(y, up);
-    Lies w = {mid, x, y, up, r, phase + off / a->round, a->wild, still, fx_noise(&own, seed, phase, times_of(n, 0.5f)), fx_noise(&own, seed ^ 9, phase, times_of(n, 1.5f)), a->ramp};
+    Lying w = {mid, x, y, up, r, phase + off / a->round, a->wild, still, fx_noise(&own, seed, phase, times_of(n, 0.5f)), fx_noise(&own, seed ^ 9, phase, times_of(n, 1.5f)), a->ramp};
     FxLines lines = {0}, *out = &lines;
     float one = times_of(n, 0.12f), two = -times_of(n, 0.2f), t = w.t, turn = times_of(n, 0.06f);
 #define TURN(k) (TAU_F * t * turn * (k))

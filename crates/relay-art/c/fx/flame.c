@@ -307,9 +307,9 @@ static V3s lights(Mem *mem, const Shape *s, V3 foot, float h) {
 
 /// What a fire is painted by: the box of it, its middle and how far round that it goes, in its height from its foot; how much a metre of it
 /// gives, or of a torn one hides; how wide it is, or of a torn one how bright just now.
-typedef struct { V3 ramp[3], lo, hi, mid, blue; float round, much, r, much_blue; Axis axis; const FxBoxes *boxes; } Fire;
+typedef struct { V3 ramp[3], lo, hi, mid, blue; float round, much, r, much_blue; Axis axis; const FxBoxes *boxes; } Burner;
 static void paint(const void *of, const FxPass *p, float to[4]) {
-    const Fire *f = of;
+    const Burner *f = of;
     V3 o = add(mul(p->o, f->round), f->mid), out = NOUGHT;
     float t[2] = {0.f, p->far * f->round}, r = f->r, much = f->much, lets = 1.f, was = -1.f;
     through_box(f->lo, f->hi, o, p->d, 1e-9f, t);
@@ -353,7 +353,7 @@ static FxBall burning(Mem *mem, const FxNow *n, const Shape *s, const V3 ramp[3]
     float h = a->size, r = like->slim * a->wide;
     V3 foot = *at_foot = sub(AT(mid_of(n)->at, 0), v3(0.f, 0.f, h * (mid_of(n)->bare ? 0.05f : like->sunk)));
     // All of it, in its own height from its foot.
-    Fire *f = one_of(mem, sizeof *f);
+    Burner *f = one_of(mem, sizeof *f);
     memcpy(f->ramp, ramp, sizeof f->ramp);
     f->axis = s->axis;
     f->boxes = b;
@@ -523,15 +523,15 @@ void fx_flame_card(const FxLike *like, float wide_, float out[3]) {
     out[1] = is_torn ? 1.38f : 1.12f;
     out[2] = like->sunk + 0.03f;
 }
-typedef struct { const FxAsk *a; const FxBall *ball, *blue; V3 foot; const float *card; FxLight light; void *of; uint8_t *to; } Film;
-static void see(const Film *w, const FxBall *b, V3 at, float out[4]) {
+typedef struct { const FxAsk *a; const FxBall *ball, *blue; V3 foot; const float *card; FxLight light; void *of; uint8_t *to; } FilmOf;
+static void see(const FilmOf *w, const FxBall *b, V3 at, float out[4]) {
     V3 o = mul(sub(add(w->foot, mul(at, w->a->size)), b->at), 1.f / b->r);
     float off = hypotf(o.c[0], o.c[2]);
     memset(out, 0, 4 * sizeof *out);
     if (off < 1.f) b->paint(b->of, &(FxPass){.o = o, .d = v3(0.f, 1.f, 0.f), .near = -o.c[1], .off = off, .far = FLT_MAX}, out);
 }
 static void film_some(void *of, size_t from, size_t to) {
-    const Film *w = of;
+    const FilmOf *w = of;
     enum { PX = FX_FLAME_WIDE };
     for (size_t y = from; y < to; y++) for (size_t x = 0; x < PX; x++) {
         V3 at = v3((((float)x + 0.5f) / (float)PX - 0.5f) * w->card[0], -9.f, (1.f - ((float)y + 0.5f) / (float)PX) * w->card[1] - (w->card[2] - w->a->like.sunk));
@@ -558,7 +558,7 @@ Bytes fx_flame_film(Mem *mem, const FxAsk *ask, const Eye *eye, FxLight light, v
         mem_open(&own);
         FxNow now = {.ask = ask, .time = ask->round * (float)i / (float)(SIDE * SIDE), .here = &here, .moments = 1, .eye = &e, .across = PX / 2, .exposure = 1.f, .threads = threads};
         Shape shape = shape_of(&own, &now);
-        Film w = {.a = ask, .card = card, .light = light, .of = of, .to = &AT(out, (i / SIDE * PX * SIDE * PX + i % SIDE * PX) * 4)};
+        FilmOf w = {.a = ask, .card = card, .light = light, .of = of, .to = &AT(out, (i / SIDE * PX * SIDE * PX + i % SIDE * PX) * 4)};
         FxBall ball = burning(&own, &now, &shape, ask->ramp, NOUGHT, &w.foot), blue = burning(&own, &now, &shape, dark, v3(1.f, 0.f, 0.f), &w.foot);
         w.ball = &ball;
         w.blue = &blue;
