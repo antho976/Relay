@@ -248,6 +248,19 @@ pub fn covers(what: &str, f: &Figure, r: &mut Rng, times: usize, said: &mut Said
     let mut n = 0;
     let bodies = [&f.mesh].into_iter().chain(f.bare.iter().map(|b| &b.mesh));
     for body in bodies { for (g, outer, edges) in garments(f) { for i in 0..times {
+        // Some of it come out through what is over it, as far as its two bounds are, and further.
+        let mut moved = body.clone();
+        if i > 0 {
+            let (n, mut at) = (rig::smooth_normals(body), body.positions.to_vec());
+            for _ in 0..40 {
+                let (mid, far, by) = (at[r.below(at.len())], 0.02 + r.f() * 0.08, r.f() * 0.05);
+                // Some of it facing back at what it came through, as a sleeve beside a vest does.
+                if r.below(2) == 0 { let c = std::sync::Arc::make_mut(&mut moved.corner_verts); for t in c.as_chunks_mut::<3>().0 { if len(sub(body.positions[t[0] as usize], mid)) < far { t.swap(1, 2) } } }
+                for v in 0..at.len() { if len(sub(body.positions[v], mid)) < far { at[v] = add(body.positions[v], add(mul(n[v], by), mul(r.v(), 0.006))) } }
+            }
+            moved.positions = at.into();
+        }
+        let body = &moved;
         let (mut keep, mut mem) = (Keep::default(), Mem::new());
         let m = &mut *mem as M;
         let cb = keep.mesh(body);
@@ -475,12 +488,41 @@ pub fn crossings(what: &str, f: &Figure, r: &mut Rng, times: usize, said: &mut S
     n
 }
 /// What hangs from a belt, in the clips it has and in ones stirred, slower, not of a round, and on another floor.
+/// The figure with more things hung on the first that hangs: the lower part of it on a bone of its own, of that again the lower, and one more
+/// beside. None of the recipes hangs one on another, and the Rust and the C are to do the same with those too.
+pub fn hung_on(f: &Figure) -> Option<Figure> {
+    let mut f = f.clone();
+    let (mut from, _, axis, _) = f.hung.iter().find_map(|h| h.over()).map(|h| (h.0, h.1, h.2, ()))?;
+    let side = mul(axis, -1.);
+    for (name, share) in [("on_it", 0.6), ("on_that", 0.5), ("beside", 0.3)] {
+        let mut own: Vec<usize> = (0..f.skin.len()).filter(|v| f.skin[*v][0].0 as usize == from).collect();
+        own.sort_by(|a, b| f.mesh.positions[*a][2].total_cmp(&f.mesh.positions[*b][2]));
+        own.truncate((own.len() as f32 * share) as usize);
+        let at = f.mesh.positions[*own.last()?];
+        let pts: Vec<V3> = own.iter().map(|v| f.mesh.positions[*v]).collect();
+        f.joints.push(relay_art::rig::Joint { name: name.into(), parent: Some(from), rest: Trs::HERE });
+        let joint = f.joints.len() - 1;
+        let h = relay_art::rig::harness::plumb(&mut f.joints, joint, from, at, side, &pts);
+        f.hung.push(h);
+        for v in own { for x in &mut f.skin[v] { *x = (0, 0.) } f.skin[v][0] = (joint as u16, 1.) }
+        let rest = f.joints[joint].rest;
+        for c in &mut f.clips { for p in &mut c.frames { p.push(rest) } }
+        if name == "on_it" || name == "on_that" { from = joint }
+    }
+    Some(f)
+}
 pub fn hangs(what: &str, f: &Figure, r: &mut Rng, times: usize, said: &mut Said) -> usize {
     let mut n = 0;
     for i in 0..times {
         let mut f = f.clone();
         if i > 0 {
             let mut c: Vec<Clip> = f.clips.iter().map(|c| stirred_clip(c, r)).collect();
+            // Legs thrown out against what hangs there, so far that its strap has to give.
+            if f.hung.iter().any(|h| h.over().is_some()) { for c in &mut c {
+                let thighs: Vec<(usize, math::Q)> = (0..f.joints.len()).filter(|j| f.joints[*j].name.starts_with("thigh_")).map(|j| (j, math::axis(unit(r.v()), 0.5 + r.f() * 1.8))).collect();
+                let many = c.frames.len().max(2) as f32;
+                for (k, p) in c.frames.iter_mut().enumerate() { for (j, q) in &thighs { p[*j].r = math::norm(math::qmul(math::slerp(math::STILL, *q, (k as f32 / many * 6.).sin().abs()), p[*j].r)) } }
+            } }
             for c in &mut c { if r.below(3) == 0 { c.looped = !c.looped } if r.below(3) == 0 { c.fps = [24., 60., 12.][r.below(3)] } if r.below(3) == 0 { c.frames.truncate(1 + r.below(8)) } if r.below(4) == 0 { c.stage.floor = Some(r.f() * 0.6) } if r.below(6) == 0 { c.frames[0].pop(); } }
             f.clips = c;
         }
