@@ -10,4 +10,7 @@ static const unsigned char body[] = {
 static const unsigned char scan[] = {
 #embed "../../assets/scan/head.bin"
 };
-const HumanFile human_body_file = {body, sizeof body}, human_scan_file = {scan, sizeof scan};
+static const unsigned char cage[] = {
+#embed "../../src/rig/human/head.cage"
+};
+const HumanFile human_body_file = {body, sizeof body}, human_scan_file = {scan, sizeof scan}, human_cage_file = {cage, sizeof cage};

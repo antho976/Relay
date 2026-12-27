@@ -9,6 +9,8 @@ mod rig;
 mod both;
 #[path = "c_human/skins.rs"]
 mod skins;
+#[path = "c_human/heads.rs"]
+mod heads;
 
 use rig::Rng;
 
@@ -44,3 +46,9 @@ fn skins_made() {
         println!("{i} {} {n}", h.kind);
     }
 }
+
+#[test]
+fn cages_and_busts() { assert!(heads::made_up(&mut Rng(7), many(60)) > 100_000) }
+
+#[test]
+fn chins() { assert!(heads::heavy(&mut Rng(8), many(12)) > 100_000) }
