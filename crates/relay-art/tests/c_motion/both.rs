@@ -529,4 +529,198 @@ pub fn walks(what: &str, f: &Figure, r: &mut Rng, times: usize) -> [usize; 3] {
     }
     [fine, refused, frames]
 }
+
+// ---- what stands round, ground that is no floor, feet put right
+#[repr(C)] #[derive(Clone, Copy)] pub struct CStage { floored: bool, floor: f32, things: List<*const c_void>, loose: List<usize> }
+#[repr(C)] #[derive(Clone, Copy)] pub struct COffAt { far: f32, out: V3, of: usize }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CLand { tilt: CQuat, scene: bool, things: List<*const c_void>, floored: bool, floor: f32 }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CLay { at: V3, tilt: CQuat }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CHeight { sloped: bool, scene: bool, back: CQuat, over: CLand }
+#[repr(C)] #[derive(Clone, Copy)] pub struct Elsewhere { of: *const c_void, to: extern "C" fn(*const c_void, V3f) -> V3f }
+#[repr(C)] #[derive(Clone, Copy)] pub struct OnAsk { of: *const c_void, on: Option<extern "C" fn(*const c_void, usize) -> f32> }
+extern "C" {
+    fn stage_put(m: M, s: *mut CStage, name: Text, mesh: *const super::mesh::c::CMesh, made: bool);
+    fn stage_moved(m: M, s: *mut CStage, to: Elsewhere, over: bool);
+    fn stage_cut(m: M, s: *mut CStage, at: V3f, to: Elsewhere);
+    fn stage_name(s: *const CStage, of: usize) -> Text;
+    fn stage_from(s: *const CStage, of: usize, p: V3f, most: f32, o: *mut COffAt) -> bool;
+    fn stage_under(s: *const CStage, of: usize, p: V3f, z: *mut f32) -> bool;
+    fn stage_off(s: *const CStage, p: V3f, most: f32, o: *mut COffAt) -> bool;
+    fn ground_scene(m: M, s: *const CStage, names: List<RText>, near: NearAsk, out: *mut CLand, why: *mut Text) -> bool;
+    fn ground_high(g: *const CLand, x: f32, y: f32, top: f32, out: *mut f32) -> bool;
+    fn ground_lay(m: M, g: *const CLand, at: V3f, yaw: CQuat, sole: List<V3>, near: f32, step: f32, goes: bool) -> CLay;
+    fn ground_height(m: M, r: *const CRoamed, s: *const CStage) -> CHeight;
+    fn ground_flatten(h: *const c_void, p: V3f) -> V3f;
+    fn sole_hold(m: M, f: *const CFigure, c: *mut CClip, stands: List<Stand>, way: V3f);
+    fn sole_helpers(m: M, f: *const CFigure, c: *mut CClip);
+    fn sole_eased(m: M, v: List<V3>, wide: usize) -> List<V3>;
+    fn clear_over(f: *const CFigure, c: *mut CClip, line: *const usize, but: usize, on: OnAsk);
+    fn clear_sunk(m: M, f: *const CFigure, p: List<P>, hand: usize, threads: u32, far: *mut f32, when: *mut usize, bone: *mut usize) -> bool;
+}
+fn at_of(k: &CStage) -> CStage { *k }
+/// What stands about: boxes that lie so and so, a hill, a sheet and one with nothing in it.
+pub fn things(r: &mut Rng, wide: f32) -> Vec<(String, relay_mesh::Mesh, bool)> {
+    use relay_mesh::Mesh;
+    let mut out = Vec::new();
+    for i in 0..1 + r.below(5) {
+        let t = Trs { t: [r.s() * wide, r.s() * wide, r.f() * 0.2 * wide], ..r.trs() };
+        let q = if r.below(2) == 0 { math::axis([0., 0., 1.], r.s() * 3.) } else { math::slerp(math::STILL, t.r, 0.15) };
+        let half = [0.1 + r.f() * wide * 0.5, 0.1 + r.f() * wide * 0.5, 0.02 + r.f() * 0.1 * wide];
+        let mut m = match r.below(5) {
+            0 => { let n = 12u32; Mesh::from_triangles((0..=n).flat_map(|a| (0..=n).map(move |b| (a, b))).map(|(a, b)| { let (x, y) = (a as f32 / n as f32 * 2. - 1., b as f32 / n as f32 * 2. - 1.); [x * half[0] * 2., y * half[1] * 2., half[2] * ((x * 3.).sin() * (y * 2.).cos()) + r.f() * 0.004] }).collect(), &(0..n).flat_map(|a| (0..n).flat_map(move |b| { let i = a * (n + 1) + b; [[i, i + n + 1, i + 1], [i + 1, i + n + 1, i + n + 2]] })).collect::<Vec<_>>()) }
+            _ => relay_mesh::Mesh::from_faces((0..8u32).map(|k| std::array::from_fn(|a| if k >> a & 1 == 1 { half[a] } else { -half[a] })).collect(), &[&[0, 2, 3, 1], &[4, 5, 7, 6], &[0, 1, 5, 4], &[2, 6, 7, 3], &[0, 4, 6, 2], &[1, 3, 7, 5]]),
+        };
+        m.positions = std::sync::Arc::new(m.positions.iter().map(|p| add(math::turn(q, *p), t.t)).collect());
+        out.push((format!("thing {i}"), m, r.below(3) == 0));
+    }
+    if r.below(3) == 0 { out.push(("nothing".into(), Mesh::new(), false)) }
+    out
+}
+pub fn stages(keep: &mut Keep, m: M, r: &mut Rng, wide: f32) -> (rig::stage::Stage, *mut CStage) {
+    let (mut a, mut k) = (rig::stage::Stage::default(), CStage { floored: true, floor: 0., things: none(), loose: none() });
+    if r.below(4) == 0 { a.floor = some(r, 2, -0.05); k.floored = a.floor.is_some(); k.floor = a.floor.unwrap_or(0.) }
+    for (name, mesh, made) in things(r, wide) {
+        if made { a.make(name.clone(), mesh.clone()) } else { a.put(name.clone(), mesh.clone()) }
+        let (t, g) = (keep.text(&name), keep.mesh(&mesh));
+        unsafe { stage_put(m, &mut k, t, &g, made) };
+    }
+    if r.below(4) == 0 { a.loose = vec![1]; k.loose = keep.list(vec![1usize]) }
+    (a, keep.one(k).cast_mut())
+}
+extern "C" fn shifted(_: *const c_void, p: V3f) -> V3f { V3f(shift(p.0)) }
+fn shift(p: V3) -> V3 { [p[0] * 0.9 + 0.1, -p[1], p[2] - 0.03] }
+pub fn same_stage(what: &str, a: &rig::stage::Stage, k: *const CStage, r: &mut Rng, wide: f32) -> usize {
+    let s = at_of(unsafe { &*k });
+    assert_eq!((a.floor.map(b), a.things.len(), &a.loose[..]), (s.floored.then(|| b(s.floor)), s.things.n, s.loose.get()), "{what}");
+    let far = |o: Option<rig::stage::Off>| o.map(|o| (b(o.far), b3(o.out), o.of));
+    for i in 0..60 {
+        let p = [r.s() * wide * 1.5, r.s() * wide * 1.5, r.s() * wide * 0.5 + 0.2];
+        // On a corner and an edge too.
+        let p = if i % 5 == 0 && !a.things.is_empty() { let t = &a.things[r.below(a.things.len())]; let q = t.mesh.positions[r.below(t.mesh.positions.len())]; if i % 10 == 0 { q } else { add(q, mul(r.v(), 0.01)) } } else { p };
+        let most = [0.01, 0.1, 1., 3.][r.below(4)];
+        let mut o = COffAt { far: 0., out: [0.; 3], of: 0 };
+        for of in 0..=a.things.len() + 1 {
+            let ok = unsafe { stage_from(k, of, V3f(p), most, &mut o) };
+            assert_eq!(far(a.from(of, p, most)), ok.then(|| (b(o.far), b3(o.out), o.of)), "{what}: {of} from {p:?}");
+            let mut z = 0.;
+            let ok = unsafe { stage_under(k, of, V3f(p), &mut z) };
+            assert_eq!(a.under(of, p).map(b), ok.then(|| b(z)), "{what}: {of} under {p:?}");
+            assert_eq!(a.name(of), text(unsafe { stage_name(k, of) }));
+        }
+        let ok = unsafe { stage_off(k, V3f(p), most, &mut o) };
+        assert_eq!(far(a.off(p, most)), ok.then(|| (b(o.far), b3(o.out), o.of)), "{what}: off {p:?}");
+    }
+    60 * (2 + a.things.len())
+}
+pub fn grounds(f: &Figure, r: &mut Rng, times: usize) -> usize {
+    use rig::roam::ground::{Ground, Height, Under};
+    let mut n = 0;
+    for i in 0..times {
+        let (mut keep, mut mem) = (Keep::default(), Mem::new());
+        let m = &mut *mem as M;
+        let (mut a, k) = stages(&mut keep, m, r, 1.);
+        n += same_stage(&format!("{i}"), &a, k, r, 1.);
+        let mut helped = Helped { f, keep: Keep::default() };
+        let near = helped.help(1).near;
+        let names: Vec<String> = (0..r.below(3)).map(|_| format!("thing {}", r.below(6))).collect();
+        let cn = names.iter().map(|s| RText { p: keep.text(s), n: s.len() }).collect();
+        let (cn, mut land, mut why) = (keep.list(cn), unsafe { std::mem::zeroed::<CLand>() }, null());
+        let ok = unsafe { ground_scene(m, k, cn, near, &mut land, &mut why) };
+        match Ground::scene(&a, &names) {
+            Err(e) => { assert!(!ok); assert_eq!(e, text(why)) }
+            Ok(g) => {
+                assert!(ok);
+                for _ in 0..40 {
+                    let (x, y, top, mut z) = (r.s() * 1.5, r.s() * 1.5, r.f(), 0.);
+                    let ok = unsafe { ground_high(&land, x, y, top, &mut z) };
+                    assert_eq!(g.high(x, y, top).map(b), ok.then(|| b(z)));
+                    let sole: Vec<V3> = (0..[9, 2, 20][r.below(3)]).map(|_| [r.s() * 0.05, r.s() * 0.13 - 0.05, 0.]).collect();
+                    let cs = keep.list(sole.clone());
+                    let (at, yaw, near, step, goes) = ([x, y, 0.], math::axis([0., 0., 1.], r.s() * 3.), r.f() * 0.4, 0.5 + r.f(), r.below(2) == 0);
+                    let (l, c) = (g.lay(at, yaw, &sole, near, step, goes), unsafe { ground_lay(m, &land, V3f(at), CQuat(yaw), cs, near, step, goes) });
+                    assert_eq!((b3(l.at), l.tilt.map(b)), (b3(c.at), c.tilt.0.map(b)), "{i}: laid");
+                    n += 2;
+                }
+            }
+        }
+        let under = [None, Some(Under::Scene), Some(Under::Slope([r.s() * 0.4, r.s() * 0.2]))][r.below(3)];
+        let cr = keep.clip(&Clip { roam: rig::roam::Roamed { under, ..Default::default() }, ..Clip::default() }).roam;
+        let (h, ch) = (Height::of(under, &a), unsafe { ground_height(m, &cr, k) });
+        assert_eq!(h.is_flat(), !ch.sloped && !ch.scene);
+        for _ in 0..50 { let p = [r.s() * 1.5, r.s() * 1.5, r.s()]; assert_eq!(b3(h.flat(p)), b3(unsafe { ground_flatten((&raw const ch).cast(), V3f(p)) }.0), "{i}: flat"); n += 1 }
+        let to = Elsewhere { of: null(), to: shifted };
+        let over = r.below(2) == 0;
+        a.moved(shift, over);
+        unsafe { stage_moved(m, k, to, over) };
+        n += same_stage(&format!("{i}: moved"), &a, k, r, 1.);
+        let t = r.below(a.things.len());
+        let at = a.things.get(t).map_or([0.; 3], |t| { let p = &t.mesh.positions; let s = p.iter().fold([0.; 3], |s, q| add(s, *q)); mul(s, 1. / p.len() as f32) });
+        let at = [at[0], at[1], a.under(t + 1, [at[0], at[1], 5.]).unwrap_or(0.) + [0., 0.0015, 0.0025][r.below(3)]];
+        a.cut(at, shift);
+        unsafe { stage_cut(m, k, V3f(at), to) };
+        n += same_stage(&format!("{i}: cut"), &a, k, r, 1.);
+    }
+    n
+}
+extern "C" fn half_on(_: *const c_void, i: usize) -> f32 { on(i) }
+fn on(i: usize) -> f32 { [1., 1., 0.6, 0., 1.][i / 7 % 5] }
+/// Feet that slide put right, helper bones, hands over what stands there, a hand in the body.
+pub fn feet(what: &str, f: &Figure, r: &mut Rng, times: usize) -> usize {
+    let mut n = 0;
+    let mut own = f.clone();
+    for name in ["foot_l", "foot_r", "hand_l", "hand_r"] { if own.joint(name).is_some() { let t = r.trs(); let parent = Some(r.below(own.joints.len())); own.joints.push(rig::Joint { name: format!("ik_{name}"), parent, rest: Trs { s: [1.; 3], ..t } }) } }
+    let long = relay_art::rig::act::gait(f, &a_walk()).map_or(0.9, |g| g.2);
+    for i in 0..times {
+        let f = if i % 3 == 0 { &own } else { f };
+        let (mut keep, mut mem) = (Keep::default(), Mem::new());
+        let m = &mut *mem as M;
+        let cf = body(&mut keep, f);
+        let what = format!("{what}: {i}");
+        let mut a = Clip { fps: 30., looped: r.below(2) == 0, frames: vec![f.rest(); 20 + r.below(20)], ..Clip::default() };
+        let w = relay_art::recipe::Walk { speed: 1.2 * long, travel: r.below(2) == 0, ..a_walk() };
+        if act::walk(f, &mut a, &w).is_err() { continue }
+        // Put a little wrong, all of it evenly over the clip.
+        let (turned, last) = (r.trs().r, a.frames.len() - 1);
+        for (k, p) in a.frames.iter_mut().enumerate() { let u = (k as f32 / last as f32 * std::f32::consts::TAU).sin() * 0.05; let j = 1 + r.below(2) % (p.len() - 1); p[j].r = math::norm(math::qmul(math::slerp(math::STILL, turned, u.abs()), p[j].r)); p[1].t[2] += u * 0.2 }
+        let c0 = keep.clip(&a);
+        let (stands, way) = rig::motion::stands(f, &a, r.below(2) == 0);
+        let high = r.below(2) == 0;
+        let stands: Vec<_> = stands.into_iter().map(|s| rig::feet::Stand { high: if high { (0..a.frames.len()).map(|_| r.f() * 0.05).collect() } else { s.high }, ..s }).collect();
+        let cs = stands.iter().map(|s| Stand { foot: s.foot, runs: keep.list(s.runs.iter().map(|r| [r.0, r.1]).collect()), high: keep.list(s.high.clone()) }).collect();
+        let (cs, mut c) = (keep.list(cs), c0);
+        rig::feet::hold(f, &mut a, &stands, way);
+        unsafe { sole_hold(m, &cf, &mut c, cs, V3f(way)) };
+        same_clip(&format!("{what}: held"), &a, &c);
+        rig::feet::helpers(f, &mut a);
+        unsafe { sole_helpers(m, &cf, &mut c) };
+        same_clip(&format!("{what}: helpers"), &a, &c);
+        let v: Vec<V3> = (0..1 + r.below(30)).map(|_| r.v()).collect();
+        let wide = r.below(9);
+        let cv = keep.list(v.clone());
+        assert_eq!(vs(&rig::feet::eased(&v, wide)), vs(unsafe { sole_eased(m, cv, wide) }.get()), "{what}: eased");
+        let (s, k) = stages(&mut keep, m, r, 0.7);
+        a.stage = s;
+        c.stage = k.cast_const().cast();
+        let l = arms(f);
+        let hands: Vec<[usize; 3]> = l.iter().copied().filter(|l| ["hand_l", "hand_r", "forefoot_l", "forefoot_r"].contains(&f.joints[l[2]].name.as_str())).collect();
+        for l in &hands {
+            let but = some(r, 2, r.0 as usize % 3);
+            rig::acting::clear::over(f, &mut a, *l, but, on);
+            unsafe { clear_over(&cf, &mut c, l.as_ptr(), but.unwrap_or(usize::MAX), OnAsk { of: null(), on: Some(half_on) }) };
+            same_clip(&format!("{what}: over"), &a, &c);
+            // Brought into the body.
+            for p in &mut a.frames { let g = rig::globals(&f.joints, p); let t = g[1].t; act::bend(f, p, *l, add(t, mul(r.v(), 0.1)), None, 1., 0.) }
+            let c2 = keep.clip(&a);
+            let (mut far, mut when, mut bone) = (0., 0, 0);
+            let ok = unsafe { clear_sunk(m, &cf, c2.frames, l[2], 1 + (i % 2) as u32, &mut far, &mut when, &mut bone) };
+            assert_eq!(rig::acting::clear::sunk(f, &a.frames, l[2]).map(|x| (b(x.0), x.1, x.2)), ok.then(|| (b(far), when, bone)), "{what}: sunk");
+            let s = c.stage;
+            c = c2;
+            c.stage = s;
+            n += 2;
+        }
+        n += 3;
+    }
+    n
+}
 #[allow(unused)] fn unused(_: &Clip) { let _: *mut c_void = null_mut(); }
