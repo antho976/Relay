@@ -124,6 +124,7 @@ fn hold(e: &Engine, t: &Tool, name: &str, source: &str) -> Option<Result<(usize,
     let a = of_rust(&want);
     let b = match in_c(t, name, source, |_, _, _, _, row| row.0) { Ok(b) => b, Err(e) => return Some(Err(format!("{name}: the C has no such recipe: {e}"))) };
     if num("TOLD", 0) > 0 { a.0.iter().filter(|l| l.starts_with("wrong") || l.starts_with("said")).for_each(|l| println!("{name} {l}")) }
+    if num("TOLD", 0) > 1 { a.0.iter().zip(&b.0).for_each(|(a, b)| println!("{name} Rust {a}\n{name} C    {b}")) }
     if a != b {
         let i = a.0.iter().zip(&b.0).position(|(a, b)| a != b).unwrap_or(a.0.len().min(b.0.len()));
         return Some(Err(format!("{name}: {} and {} things, first apart at {i}\n  Rust {}\n  C    {}\n{}", a.0.len(), b.0.len(), a.0.get(i).map_or("", |s| s), b.0.get(i).map_or("", |s| s), if num("SHOW", 0) > 0 { source } else { "" })))
@@ -141,7 +142,7 @@ fn all(what: &str, of: Vec<(String, String)>) {
 #[test]
 fn levels_of_the_recipes() {
     let only = std::env::var("RECIPE").unwrap_or_default();
-    all("recipes", ["brook", "dawn", "dusk", "street", "valley", "wood", "rooms", "world", "physics"].iter().filter(|n| n.contains(&only)).map(|n| (format!("{n}.star"), std::fs::read_to_string(format!("recipes/{n}.star")).unwrap())).collect())
+    all("recipes", ["brook", "dawn", "dusk", "street", "valley", "wood", "rooms", "world", "physics"].iter().filter(|n| n.contains(&only)).map(|n| (format!("{n}.star"), std::fs::read_to_string(format!("recipes/{n}.star")).unwrap())).chain(std::env::var("FILE").iter().map(|f| (f.rsplit('/').next().unwrap().into(), std::fs::read_to_string(f).unwrap()))).collect())
 }
 /// Falls on a place, of every way there is, and what goes wrong with them.
 fn fallen(seed: u32) -> String {

@@ -58,9 +58,12 @@ const char *level_scene_name(Mem *m, const char *path) {
     return (const char *)b.p;
 }
 void level_scene(Mem *m, const char *recipe, const RRecipe *r, const LevelAll *l, float low, const PlaceShines *shines, const Json *had, unsigned threads, LevelFiles *files, JsonOut *to) {
-    SkyAsk sky; PlaceFiles made = {0};
+    SkyAsk sky; PlaceFiles made = {0}; PlaceLaid all = l->of;
+    all.placed = (PlacePlaceds){0};                         // a list of its own: the rest is shared, and only read
     const bool is = level_sky(m, r->place, &sky);
-    stead_written(m, recipe_words(level_scene_name(m, recipe)), r->place, &l->of, is ? &sky : NULL, NULL, low, shines, had, threads, &made, to);
+    // Its lamps shine from where each thing came to lie, what fell too.
+    for (size_t i = 0; i < l->placed.n; i++) { const RPlaced *p = &l->placed.p[i]; PUSH(m, all.placed, (PlacePlaced){.mesh = p->mesh, .at = p->at, .rot = p->rot, .kind = p->kind, .props = p->props, .span = p->span}); }
+    stead_written(m, recipe_words(level_scene_name(m, recipe)), r->place, &all, is ? &sky : NULL, NULL, low, shines, had, threads, &made, to);
     for (size_t i = 0; i < made.n; i++) { Bytes name = {0}; bytes_put(m, &name, made.p[i].name.p, made.p[i].name.n); bytes_put(m, &name, "", 1); PUSH(m, *files, (LevelFile){(const char *)name.p, made.p[i].data}); }
 }
 
