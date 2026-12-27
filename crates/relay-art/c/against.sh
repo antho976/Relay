@@ -5,11 +5,13 @@
 set -e
 cd "$(dirname "$0")/.."; part=$1; shift
 key=${KEY:-/home/anthony/dev/Relay/.claude/worktrees/agent-ad9447a23642557c6/crates/relay-art/target/key}; cc=${CC:-clang}
-o=$PWD/target/against/$part-$cc${CHECK:+-check}; mkdir -p "$o/obj"; rm -f "$o"/obj/* "$o"/*.a
+o=$PWD/target/against/$part-$cc${CHECK:+-check}; mkdir -p "$o"
 f="-std=gnu11 -Wall -Wextra -Wconversion -Wno-sign-conversion -Werror ${O:--O3} -ffp-contract=off -fno-math-errno -fPIC -pthread -I. -isystem other/webp"
 [ -n "$CHECK" ] && { cc=clang; f="$f -O1 -g -fsanitize=address,undefined,float-cast-overflow -fno-sanitize-recover=all"; link="-Clinker=clang -Clink-arg=-fsanitize=address,undefined"; }
-(cd c; ls */*.c | grep -vE '/(test|fuzz)' | xargs -P4 -I{} sh -c "$cc $f -c {} -o $o/obj/\$(echo {} | tr / @).o")
-ar rcs "$o/libart_c.a" "$o"/obj/*.o
+cxx=clang++; [ "$cc" = gcc ] && cxx=g++          # the C++ others wrote, if there is any
+objs=$(cd c; ls */*.c | grep -vE '/(test|fuzz)' | ./kept.sh $cc $f | sort)
+new=$(echo "$objs" | sha256sum); [ -e "$o/libart_c.a" ] && [ "$new" = "$(cat "$o/of" 2>/dev/null)" ] || {
+  rm -f "$o/libart_c.a"; ar rcs "$o/libart_c.a" $objs $([ -x c/other/build.sh ] && c/other/build.sh $cxx ${O:--O3}); echo "$new" > "$o/of"; }
 # The words cargo itself used for a test beside the key, with this test and this C in place of its own.
 line=$(sed -E "s#tests/key\.rs#$PWD/tests/c_$part.rs#; s#--crate-name key#--crate-name c_$part#; s#--out-dir [^ ]*##; s#-C (metadata|extra-filename)=[^ ]*##g; s#--emit=[^ ]*##; s#--error-format=json##; s#--json=[^ ]*##" "$key/line")
 here=$PWD; cd "$key/src/crates/relay-art"
