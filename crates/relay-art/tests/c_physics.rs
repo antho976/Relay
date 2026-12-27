@@ -1,0 +1,404 @@
+//! Things with weight in C (`c/physics`) beside `src/physics`, bit for bit and step by step: turns, pieces, meetings, worlds of every kind,
+//! and the things a recipe makes of its assets. PHYS=.. only worlds and recipes with that in their name.
+
+#[path = "c_mesh/both.rs"]
+#[allow(dead_code)]
+mod mesh;
+#[path = "c_rig/both.rs"]
+#[allow(dead_code)]
+mod rig;
+#[path = "c_physics/both.rs"]
+mod both;
+
+use both::*;
+use mesh::c::{List, Mem};
+use rayon::prelude::*;
+use relay_art::engine::{Built, Engine};
+use relay_art::physics::contact::{self, Hint};
+use relay_art::physics::m::*;
+use relay_art::physics::shape::*;
+use relay_art::physics::stuff;
+use relay_art::physics::thing::{Made, Thing};
+use relay_art::physics::world::*;
+use rig::Keep;
+use std::sync::{Arc, OnceLock};
+
+fn wanted(name: &str) -> bool { std::env::var("PHYS").map_or(true, |w| name.contains(&w)) }
+fn bits(v: &[f64]) -> Vec<u64> { v.iter().map(|x| mesh::d(*x)).collect() }
+fn any(d: &mut Dice, k: f64) -> V { [d.from(-k, k), d.from(-k, k), d.from(-k, k)] }
+
+#[test]
+fn turns() {
+    let mut d = Dice(3);
+    let odd = [0., -0., 1., -1., 1e-9, -1e-9, 1e-160, 1e30, f64::INFINITY, f64::NAN, 0.5, std::f64::consts::PI, std::f64::consts::TAU];
+    let mut n = 0;
+    let mut one = |v: V, u: V, q: Q, p: Q, t: f64| unsafe {
+        let m = mat(q);
+        let r = |x: f64| format!("{v:?} {u:?} {q:?} {p:?} {t}: {x}");
+        assert_eq!(bits(&exp(v)), bits(&dq_exp(D3(v)).0), "exp {}", r(0.));
+        assert_eq!(bits(&log(q)), bits(&dq_log(Dq(q)).0), "log {}", r(0.));
+        assert_eq!(bits(&slerp(q, p, t)), bits(&dq_slerp(Dq(q), Dq(p), t).0), "slerp {}", r(0.));
+        assert_eq!(bits(&quat(&m)), bits(&dq_of(&D33(m)).0), "quat {}", r(0.));
+        assert_eq!(bits(&between(v, u)), bits(&dq_between(D3(v), D3(u)).0), "between {}", r(0.));
+        assert_eq!(bits(&euler(v)), bits(&dq_euler(D3(v)).0), "euler {}", r(0.));
+        assert_eq!(bits(&degrees(q)), bits(&dq_degrees(Dq(q)).0), "degrees {}", r(0.));
+        assert_eq!(bits(inverse(&m).as_flattened()), bits(d33_inverse(&D33(m)).0.as_flattened()), "inverse {}", r(0.));
+        let x = Pose::new(v, q);
+        assert_eq!(bits(x.xf().0.as_flattened()), bits(dpose_xf(&pose(&x)).0.as_flattened()), "xf");
+        n += 9;
+    };
+    for _ in 0..20000 {
+        let k = [1., 1e-4, 200., 3.][d.roll() as usize % 4];
+        let (v, u, q, p) = (any(&mut d, k), any(&mut d, k), d.turn(), d.turn());
+        let t = d.one();
+        one(v, u, q, p, t);
+        one(unit(v), unit(mul(v, -1.)), qnorm([v[0], 0., 0., u[0]]), q, d.one());
+    }
+    for a in odd { for b in odd { for c in odd { one([a, b, c], [b, c, a], [a, b, c, 0.5], [c, a, 0., b], a); one([a, 0., 0.], [b, 0., 0.], qnorm([a, b, c, b]), STILL, c) } } }
+    let (mut a, mut b) = (Dice(99), 99u64);
+    for _ in 0..5000 { assert_eq!(bits(&a.turn()), bits(&unsafe { phdice_turn(&mut b) }.0)); assert_eq!(a.0, b); n += 1 }
+    println!("{n} turns");
+}
+
+#[test]
+fn stuffs() {
+    let (mut m, mut n) = (Mem::new(), 0);
+    let mut names: Vec<String> = stuff::names().into_iter().map(String::from).collect();
+    names.extend(["", "?", "M_OakPlanks", "oakPlanks2", "WroughtIron", "Ironwood", "GoldenRod", "GOLD", "blockade", "Clogged", "CATALOG", "log_01", "Étain", "ÉtainGold", "écorce wood", "wood\u{130}", "ǅgold", "ßwood", "Σιδερο", "Goldİ", "M_Steel_Iron", "ash", "Ashlar", "dash", "crash barrier", "Book7Page", "x1y2rope3", "RUBBERtyre", "HTMLGlass", "glassHTML", "mud-brick", "a", "9", "_", "__wood__", "木wood木", "wood木", "\u{1F600}Gold"].map(String::from));
+    let mut d = Dice(8);
+    let bits_ = ["Oak", "iron", "GOLD", "log", "ash", "_", "-", "7", "e", "S", "É", "ß", "木", " ", "Leaf", "tin", "plate", "ice", "Spice", "horn", "thorn", "fur", "Fur", "nace"];
+    for _ in 0..20000 { let k = 1 + d.roll() as usize % 5; names.push((0..k).map(|_| bits_[d.roll() as usize % bits_.len()]).collect()) }
+    for s in &names {
+        let mut k = Keep::default();
+        let c = k.text(s);
+        for (r, c) in [(stuff::named(s), unsafe { phys_stuff_named(c).as_ref() }), (stuff::of(s), unsafe { phys_stuff_of(&mut *m, c).as_ref() })] {
+            let (mut x, mut y) = (Bits::default(), Bits::default());
+            both::stuff(&mut x, r.as_ref()); cstuff(&mut y, c);
+            same(&format!("stuff of {s:?}"), &x, &y);
+            n += !x.0.is_empty() as usize;
+        }
+    }
+    println!("{n} of {} names say a stuff", names.len() * 2);
+}
+
+/// Pieces of every kind: round ones, hulls of few points and of many, flat, tiny, far off, long.
+fn shapes(d: &mut Dice) -> Vec<Convex> {
+    let mut out = vec![Convex::ball(O, 0.3), Convex::ball([5., 0., 1.], 1e-4), Convex::capsule([0., 0., -0.4], [0., 0.1, 0.5], 0.1), Convex::capsule(O, O, 0.2), Convex::block([-0.5; 3], [0.5; 3]), Convex::block([-3., -0.001, -0.4], [2., 0.001, 0.4]), Convex::block([0.; 3], [0.; 3]), Convex::triangle([[0.; 3], [1., 0., 0.], [0., 1., 0.2]]), Convex::triangle([[0.; 3], [1., 0., 0.], [2., 0., 0.]])];
+    for (n, size, at) in [(4, [1., 1., 1.], O), (5, [1., 1., 0.01], O), (8, [0.2, 2., 0.1], O), (12, [1.; 3], [40., -20., 3.]), (18, [1., 1., 0.], O), (30, [0.4, 0.3, 0.9], O), (60, [1.; 3], O), (200, [0.01; 3], O), (400, [1., 1., 0.3], O), (700, [2., 1., 1.], O), (6, [1., 0., 0.], O), (7, [0.; 3], O), (1, [1.; 3], O), (2, [1.; 3], O), (3, [1.; 3], O)] {
+        // Within a block, and on a ball: there every point is a corner.
+        for round in [false, true] {
+            let p: Vec<V> = (0..n).map(|_| { let v = any(d, 0.5); let v = if round { mul(unit(v), 0.5) } else { v }; add(at, [v[0] * size[0], v[1] * size[1], v[2] * size[2]]) }).collect();
+            out.extend(Convex::hull(&p));
+        }
+    }
+    out
+}
+
+#[test]
+fn pieces_themselves() {
+    let mut d = Dice(21);
+    let (mut m, mut k) = (Mem::new(), Keep::default());
+    let mp: Mp = &mut *m;
+    let mut n = 0;
+    let mut one = |what: &str, r: Option<Convex>, c: Option<CConvex>| {
+        let (mut x, mut y) = (Bits::default(), Bits::default());
+        if let Some(r) = &r { convex(&mut x, r) }
+        if let Some(c) = &c { cconvex(&mut y, c) }
+        same(what, &x, &y);
+        n += 1;
+    };
+    unsafe {
+        for _ in 0..200 {
+            let (a, b, r, by) = (any(&mut d, 2.), any(&mut d, 0.1), d.one(), Pose::new(any(&mut d, 3.), d.turn()));
+            one("ball", Some(Convex::ball(a, r)), Some(convex_ball(mp, D3(a), r)));
+            one("capsule", Some(Convex::capsule(a, b, r)), Some(convex_capsule(mp, D3(a), D3(b), r)));
+            one("block", Some(Convex::block(a, add(a, b.map(f64::abs)))), Some(convex_block(mp, D3(a), D3(add(a, b.map(f64::abs))))));
+            one("triangle", Some(Convex::triangle([a, b, by.x])), Some(convex_triangle(mp, &[a, b, by.x])));
+        }
+        let round: [(usize, f64, V, bool); 17] = [(0, 1., [1.; 3], false), (1, 1., [1.; 3], false), (2, 1., [1.; 3], false), (3, 1., [1.; 3], false), (4, 1., [1.; 3], false), (9, 1., [1.; 3], false), (50, 1., [1.; 3], false), (50, 1., [1.; 3], true), (300, 1., [1., 1., 0.2], true), (900, 1., [1.; 3], true), (1500, 1., [1.; 3], false), (40, 1., [1., 1., 0.], false), (40, 1., [1., 1., 1e-7], false), (40, 1e-5, [1.; 3], false), (40, 1e4, [1.; 3], true), (30, 1., [1., 0., 0.], false), (30, 0., [1.; 3], false)];
+        for (many, size, by, ball) in round { for _ in 0..(if many > 200 { 2 } else { 12 }) {
+            let how = if d.one() < 0.3 { 100. } else { 0.1 };
+            let off = any(&mut d, how);
+            let p: Vec<V> = (0..many).map(|_| { let v = any(&mut d, 1.); let v = if ball { unit(v) } else { v }; add(off, std::array::from_fn(|i| v[i] * by[i] * size)) }).collect();
+            // On a grid many lie in one plane and many are twice there.
+            let grid: Vec<V> = p.iter().map(|q| q.map(|x| (x * 3.).round() / 3.)).collect();
+            for p in [p, grid] {
+                let mut c = std::mem::zeroed();
+                let got = convex_hull(mp, k.list(p.clone()), &mut c);
+                one(&format!("hull of {many}, {size}, {by:?}"), Convex::hull(&p), got.then_some(c));
+            }
+        } }
+        let mut asked = 0;
+        for (i, s) in shapes(&mut d).iter().enumerate() {
+            let c = give(&mut k, s);
+            let by = Pose::new(any(&mut d, 3.), d.turn());
+            one("moved", Some(s.moved(&by)), Some(convex_moved(mp, &c, &pose(&by))));
+            assert_eq!(s.volume().to_bits(), convex_volume(&c).to_bits(), "volume of {i}");
+            let mut fans = rig::none();
+            convex_fans(mp, &c, &mut fans);
+            assert_eq!(s.fans().map(|t| bits(t.as_flattened())).collect::<Vec<_>>(), fans.get().iter().map(|t| bits(t.as_flattened())).collect::<Vec<_>>(), "fans of {i}");
+            for j in 0..400 {
+                let (v, p) = (if j < 6 { std::array::from_fn(|k| if k == j % 3 { [1., -1.][j / 3] } else { 0. }) } else { any(&mut d, 1.) }, add(s.middle, any(&mut d, s.reach)));
+                let from = d.roll() as usize % s.p.len();
+                assert_eq!(s.far(v, from), convex_far(&c, D3(v), from), "far of {i}");
+                assert_eq!(s.side(v).map(|s| bits(&s.n)), convex_side(&c, D3(v)).as_ref().map(|s| bits(&s.n)), "side of {i}");
+                assert_eq!(s.holds(p, 0.01), convex_holds(&c, D3(p), 0.01), "holds, {i}");
+                asked += 3;
+            }
+            for _ in 0..60 {
+                let (t, x, z, mut at) = (mat(d.turn()), any(&mut d, 0.3), d.from(-1., 1.) * s.reach + s.middle[2], D3::default());
+                let (r, c) = (s.under(&t, x, z), convex_under(&c, &D33(t), D3(x), z, &mut at));
+                assert_eq!((r.0.to_bits(), bits(&r.1)), (c.to_bits(), bits(&at.0)), "{i} under {z}");
+                asked += 1;
+            }
+        }
+        println!("{n} pieces made, {asked} asked of them");
+    }
+}
+
+#[test]
+fn meetings() {
+    let mut d = Dice(5);
+    let all = shapes(&mut d);
+    let (mut m, mut k) = (Mem::new(), Keep::default());
+    let mp: Mp = &mut *m;
+    let c: Vec<CConvex> = all.iter().map(|s| give(&mut k, s)).collect();
+    let (mut asked, mut met, mut sides) = (0, 0, 0);
+    let mut room = room();
+    for i in 0..all.len() { for j in 0..all.len() { 
+        let (a, b) = (&all[i], &all[j]);
+        for n in 0..6 {
+            // Square on each other as often as any way; near, touching and deep; each looked at again as it goes by.
+            let q = if n % 3 == 0 { STILL } else if n % 3 == 1 { euler([90. * (n as f64), 0., 45.]) } else { d.turn() };
+            let t = mat(q);
+            let far = (a.reach + b.reach) * d.from(0., 1.05);
+            let way = if n % 2 == 0 { [0., 0., 1.] } else { unit(any(&mut d, 1.)) };
+            let mut x = sub(add(a.middle, mul(way, far)), on(&t, b.middle));
+            let (mut h, most) = (Hint::default(), [0.01, 0.3, 0., 0.002][n % 4]);
+            let step = mul(unit(any(&mut d, 1.)), 0.01 * a.reach);
+            for s in 0..5 {
+                let mut ch = hint(&h);
+                let mut out = CMeeting::default();
+                let r = contact::meet(a, b, &t, x, &mut h, most);
+                let is = unsafe { meet_pieces(mp, &mut room, &c[i], &c[j], &D33(t), D3(x), &mut ch, most, &mut out) };
+                same(&format!("{i} meets {j} the way {n}, look {s}"), &meeting(r.as_ref()), &cmeeting(is, &out));
+                let hh = hint(&h);
+                assert_eq!((bits(&hh.n), hh.a, hh.b), (bits(&ch.n), ch.a, ch.b), "{i} meets {j} the way {n}, look {s}: what it keeps");
+                asked += 1; met += is as usize;
+                x = add(x, step);
+            }
+        }
+        if a.p.len() == 3 { for _ in 0..40 {
+            let (t, x, most) = (mat(d.turn()), sub(add(a.middle, any(&mut d, a.reach + b.reach)), b.middle), d.from(0., 0.2));
+            let mut out = CMeeting::default();
+            let r = contact::meet_side(a, b, &t, x, most);
+            let is = unsafe { meet_side(mp, &mut room, &c[i], &c[j], &D33(t), D3(x), most, &mut out) };
+            same(&format!("side {i} meets {j}"), &meeting(r.as_ref()), &cmeeting(is, &out));
+            asked += 1; sides += is as usize;
+        } }
+    } }
+    assert!(met * 5 > asked, "{met} of {asked}");
+    println!("{asked} pairs, {met} met, {sides} on a side of the ground");
+}
+
+/// The assets of the recipes that have weight in them, and some of no use to anyone.
+fn built() -> &'static Vec<Arc<Built>> {
+    static ALL: OnceLock<Vec<Arc<Built>>> = OnceLock::new();
+    ALL.get_or_init(|| {
+        let e = Engine::default();
+        let mut out: Vec<Arc<Built>> = Vec::new();
+        let own = "a = Asset('SM_Sheet')\na.add(solid.box((1, 1, .4)), 'Linen')\na.done()\na = Asset('SM_Vase')\na.lathe([(0, 0), (.1, 0), (.2, .2), (.08, .4), (.1, .45), (.08, .45), (0, .1)], 'ClayPot', seg=24)\na.done(shatter=shatter(9))\n\
+            a = Asset('SM_Pot')\na.lathe([(.05, 0), (.1, 0), (.2, .2)], 'ClayPot', seg=24)\na.box((.02, .02, .1), at=(.2, 0, .2), mat='Copper')\na.done()\na = Asset('SM_Odd')\na.box((1, .2, .2), mat='Zorp')\na.box((.2, .2, 1), at=(.4, 0, .6), mat='Blorp')\na.add(solid.ball(.02, at=(3, 0, 0), seg=8), 'Zorp')\na.done()\n\
+            a = Asset('SM_Ring')\na.lathe([(.5, 0), (.6, 0), (.6, .1), (.5, .1), (.5, 0)], 'BrassRing', seg=32)\na.done()\na = Asset('SM_Tiny')\na.box((.002, .001, .0005), mat='Gold')\na.done()\n";
+        for (name, code) in [("physics", std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/recipes/physics.star")).unwrap()), ("own", own.to_string())] {
+            out.extend(e.build(name, &code, &[]).unwrap_or_else(|e| panic!("{name}: {e}")).1.into_iter().map(|o| o.built))
+        }
+        out
+    })
+}
+fn asset(n: &str) -> &'static Arc<Built> { built().iter().find(|b| b.finished.name == n).unwrap_or_else(|| panic!("no {n}")) }
+
+#[test]
+fn things() {
+    let ways = [Made::default(), Made { mass: Some(3.5), of: None }, Made { mass: None, of: Some("lead".into()) }, Made { mass: Some(-1.), of: Some("nothing".into()) }];
+    let all: Vec<[usize; 3]> = built().par_iter().flat_map(|b| ways.par_iter().enumerate().map(move |(i, w)| {
+        let [t, p] = made(&format!("{} {w:?}", b.finished.name), b, w, 1 + i as u32 % 2);
+        [t.shapes.len(), p.looks.len(), p.shapes.len()]
+    })).collect();
+    let s = |i: usize| all.iter().map(|a| a[i]).sum::<usize>();
+    println!("{} things: {} pieces for contacts; {} pieces they break in, of {}", all.len() * 2, s(0), s(1), s(2));
+    assert!(s(1) > 100);
+}
+
+#[test]
+fn grounds() {
+    let (mut m, mut k, mut d) = (Mem::new(), Keep::default(), Dice(4));
+    let mp: Mp = &mut *m;
+    let mut soups: Vec<(String, Vec<[V; 3]>)> = built().iter().map(|b| { let m = &b.finished.mesh; (b.finished.name.clone(), m.tris().map(|t| t.map(|v| wide(m.positions[v as usize]))).collect()) }).collect();
+    soups.push(("none".into(), vec![]));
+    soups.push(("spoilt".into(), vec![[[f64::NAN; 3], O, O], [O, O, O], [O, [1., 0., 0.], [0., 1., 0.]], [[1., 0., 0.], [1., 1., 0.], [0., 1., 0.]], [[1., 0., 0.], [f64::INFINITY, 1., 0.], [0., 1., 0.]]]));
+    let (mut near, mut meets) = (0, 0);
+    for (name, t) in &soups {
+        let (g, c) = (Ground::new(t), unsafe { ground_new(mp, k.list(t.clone())) });
+        let (mut x, mut y) = (Bits::default(), Bits::default());
+        x.n(g.tris.len()); g.tris.iter().for_each(|t| convex(&mut x, t)); g.over.iter().flatten().for_each(|o| o.iter().for_each(|o| x.fs(o))); g.nodes.iter().for_each(|n| { x.fs(&n.lo); x.fs(&n.hi); x.n(n.from as usize); x.n(n.count as usize) }); g.order.iter().for_each(|o| x.n(*o as usize)); x.fs(&g.lo); x.fs(&g.hi);
+        y.n(c.tris.n); c.tris.get().iter().for_each(|t| cconvex(&mut y, t)); c.over.get().iter().for_each(|o| (0..3).filter(|i| o.is[*i]).for_each(|i| y.fs(&o.way[i]))); c.nodes.get().iter().for_each(|n| { y.fs(&n.lo); y.fs(&n.hi); y.n(n.from as usize); y.n(n.count as usize) }); c.order.get().iter().for_each(|o| y.n(*o as usize)); y.fs(&c.lo); y.fs(&c.hi);
+        same(&format!("ground of {name}"), &x, &y);
+        for _ in 0..200 {
+            let p: V = std::array::from_fn(|i| if g.lo[i] < g.hi[i] { d.from(g.lo[i], g.hi[i]) } else { 0. });
+            let r = d.one() * 0.2;
+            let (mut a, mut b): (Vec<u64>, List<u64>) = (Vec::new(), rig::none());
+            g.near(p.map(|x| x - r), p.map(|x| x + r), |t| a.push(t as u64));
+            unsafe { ground_near(mp, &c, D3(p.map(|x| x - r)), D3(p.map(|x| x + r)), &mut b) };
+            assert_eq!(a, b.get(), "near, {name}");
+            near += a.len();
+            for t in a.iter().take(8) {
+                let (t, n) = (*t as usize, unit(any(&mut d, 1.)));
+                let tri = &g.tris[t];
+                let on_edge = lerp(tri.p[0], tri.p[1], d.one());
+                assert_eq!(g.meets(t, on_edge, n), unsafe { ground_meets(&c, t, D3(on_edge), D3(n)) }, "meets, {name}");
+                meets += g.meets(t, on_edge, n) as usize;
+            }
+        }
+    }
+    println!("{} grounds, {near} near, {meets} met at an edge", soups.len());
+}
+
+// ---- worlds
+fn block(size: V, density: f64) -> (Vec<Convex>, Heft) {
+    let h = size.map(|x| x / 2.);
+    let mass = size[0] * size[1] * size[2] * density;
+    let i = |a: f64, b: f64| mass / 12. * (a * a + b * b);
+    (vec![Convex::block(h.map(|x| -x), h)], Heft { mass, at: O, inertia: [[i(size[1], size[2]), 0., 0.], [0., i(size[0], size[2]), 0.], [0., 0., i(size[0], size[1])]] })
+}
+fn ball(r: f64, density: f64) -> (Vec<Convex>, Heft) {
+    let s = Convex::ball(O, r);
+    let mass = s.volume() * density;
+    let i = 0.4 * mass * r * r;
+    (vec![s], Heft { mass, at: O, inertia: [[i, 0., 0.], [0., i, 0.], [0., 0., i]] })
+}
+fn put(w: &mut World, (s, h): (Vec<Convex>, Heft), at: V, rot: V) -> usize { w.add(Body::new("b", s, &h, Pose::new(at, euler(rot)))) }
+struct Scene { name: &'static str, w: World, steps: usize, does: Vec<(usize, Do)> }
+
+fn scenes() -> Vec<Scene> {
+    let mut out: Vec<Scene> = Vec::new();
+    let mut d = Dice(77);
+    let mut scene = |name: &'static str, steps: usize, make: &mut dyn FnMut(&mut World, &mut Dice) -> Vec<(usize, Do)>| {
+        if !wanted(name) { return }
+        let mut w = World::default();
+        let does = make(&mut w, &mut d);
+        out.push(Scene { name, w, steps, does });
+    };
+    let thing = |n: &str, m: Option<f64>| Thing::of(asset(n), &Made { mass: m, of: None });
+    scene("stack", 300, &mut |w, _| { for i in 0..10 { put(w, block([0.4; 3], 600.), [0.01 * (i % 3) as f64, 0., 0.2 + 0.401 * i as f64], [0.; 3]); } vec![(200, Do::Kick(4, [30., 5., 0.], [0., 0., 1.9]))] });
+    scene("wild pile", 260, &mut |w, d| {
+        for i in 0..70 {
+            let s = [d.from(0.03, 0.4), d.from(0.03, 0.3), d.from(0.02, 0.3)];
+            let b = match i % 4 { 0 => block(s, 700.), 1 => ball(s[0] / 2., 2000.), 2 => (vec![Convex::capsule([0., 0., -s[0]], [0., 0., s[0]], s[2] / 3.)], Heft { mass: 1.4, at: O, inertia: [[0.02, 0., 0.], [0., 0.02, 0.], [0., 0., 0.004]] }), _ => { let p: Vec<V> = (0..40).map(|_| any(d, s[0] / 2.)).collect(); (vec![Convex::hull(&p).unwrap()], Heft { mass: 2., at: [0.01, 0., 0.], inertia: [[0.02, 0.001, 0.], [0.001, 0.02, 0.], [0., 0., 0.03]] }) } };
+            let b = put(w, b, [d.from(-0.5, 0.5), d.from(-0.5, 0.5), 0.3 + i as f64 * 0.12], [d.from(0., 360.), d.from(0., 360.), 0.]);
+            (w.bodies[b].roll, w.bodies[b].bounce, w.bodies[b].friction) = (d.from(0., 0.02), d.from(0., 0.7), d.from(0.1, 0.9));
+        }
+        vec![(150, Do::Blast([0.1, 0., 0.], 6., 2.)), (180, Do::Wake(3)), (200, Do::Gravity([1., 0., -5.])), (220, Do::Gone(5))]
+    });
+    scene("chain", 260, &mut |w, _| {
+        let hook = w.add(Body::fixed("hook", vec![], Pose::new([0., 0., 3.], STILL)));
+        let mut was = hook;
+        for i in 0..14 {
+            let b = put(w, block([0.1, 0.03, 0.03], 7000.), [0.05 + 0.1 * i as f64, 0., 3.], [0.; 3]);
+            let mut j = Joint::at(w, was, b, Pose::new([0.1 * i as f64, 0., 3.], STILL));
+            if i % 3 == 1 { j = j.ang([[-1., 1.], [-0.4, 0.4], [-0.1, 0.1]]) }
+            if i == 9 { j.snaps = 90. }
+            w.pass(was, b);
+            w.joints.push(j);
+            was = b;
+        }
+        let load = put(w, ball(0.12, 3000.), [1.6, 0., 3.], [0.; 3]);
+        let mut j = Joint::at(w, was, load, Pose::HERE).rope(0.05, 0.3);
+        (j.fa, j.fb) = (Pose::new([0.05, 0., 0.], STILL), Pose::HERE);
+        w.joints.push(j);
+        (w.wind, w.water) = ([3., 1., 0.], Some(1.9));
+        vec![(200, Do::Off(3)), (201, Do::Wake(5))]
+    });
+    scene("joints of every kind", 260, &mut |w, _| {
+        for k in 0..12 {
+            let x = k as f64 * 1.5;
+            let a = if k % 2 == 0 { w.add(Body::fixed("post", vec![Convex::block([-0.05, -0.05, 0.], [0.05, 0.05, 1.])], Pose::new([x, 0., 0.], euler([0., 0., 30. * k as f64])))) } else { put(w, block([0.6, 0.6, 0.4], 900.), [x, 0., 0.2], [0., 0., 10.]) };
+            let b = put(w, block([0.7, 0.1, 0.1], 500.), [x + 0.45, 0., 0.9], [0., 0., 0.]);
+            let mut j = Joint::at(w, a, b, Pose::new([x + 0.08, 0., 0.9], euler([15. * k as f64, 0., 0.])));
+            match k {
+                0 => j.ang = [LOCK; 3], 1 => j.ang = [LOCK, LOCK, FREE], 2 => j.ang = [[-0.5, 0.2], [0., 0.7], [-0.1, 0.1]],
+                3 => { j.lin = [LOCK, LOCK, [-0.3, 0.4]]; j.ang = [LOCK; 3] } 4 => { j.lin = [FREE, [-0.1, 0.1], LOCK]; j.ang = [FREE, LOCK, [-0.2, 0.2]] }
+                5 => { j.ang = [LOCK, LOCK, FREE]; j.motor = Some(Motor { axis: 2, speed: 3., most: 40. }) } 6 => { j.motor = Some(Motor { axis: 0, speed: -8., most: 4. }); j.ang = [[-2.9, 2.9], LOCK, LOCK] }
+                7 => j.drive = Some(Drive { to: euler([0., 40., 0.]), hertz: 3., damp: 1., most: 60. }), 8 => { j.drive = Some(Drive { to: euler([70., 0., 20.]), hertz: 0., damp: 1., most: 60. }); j.ang = [[-0.4, 0.4]; 3] }
+                9 => j.rope = Some([0.2, 0.2]), 10 => j.rope = Some([0.1, 0.5]), _ => { j.lin = [[0.1, 0.1], [-0.2, 0.], [0., 0.3]]; j.snaps = 25. }
+            }
+            w.pass(a, b);
+            w.joints.push(j);
+        }
+        vec![(60, Do::Drive(7, Drive { to: euler([0., -40., 90.]), hertz: 6., damp: 0.4, most: 300. })), (90, Do::Kick(1, [0., 9., 2.], [0.8, 0., 0.9])), (120, Do::Force(3, [0., 0., 80.], [1., 0., 4.])), (121, Do::Force(3, [0., 40., 80.], [1., 0., 4.])), (121, Do::Force(5, [10., 0., 0.], [0.; 3]))]
+    });
+    scene("water and wind", 240, &mut |w, d| {
+        (w.water, w.wind) = (Some(1.), [6., -2., 0.5]);
+        for i in 0..14 { let s = d.from(0.1, 0.5); let b = if i % 3 == 0 { ball(s / 2., 300.) } else { block([s, s * 0.6, s * 0.3], [200., 700., 1500.][i % 3]) }; let b = put(w, b, [i as f64 * 0.6 % 2., (i / 4) as f64 * 0.7, 0.5 + 0.2 * i as f64], [d.from(0., 90.); 3]); w.bodies[b].w = any(d, 5.) }
+        vec![]
+    });
+    scene("awkward", 200, &mut |w, _| {
+        w.steps = 3;
+        put(w, block([1e-4, 1e-4, 1e-4], 1000.), [0., 0., 0.01], [10.; 3]);
+        put(w, block([3., 3., 1e-3], 1000.), [0., 0., 0.5], [3., 0., 0.]);
+        put(w, block([0.2; 3], 1e-6), [0., 0., 0.8], [0.; 3]);
+        put(w, block([0.3; 3], 1e6), [0., 0.1, 1.5], [0.; 3]);
+        let far = put(w, block([0.3; 3], 500.), [2e6, -1e6, 0.4], [0.; 3]);
+        w.bodies[far].w = [90., 200., -500.];
+        let fast = put(w, block([0.4, 0.1, 0.05], 500.), [5., 0., 1.], [0.; 3]);
+        (w.bodies[fast].v, w.bodies[fast].w) = ([-900., 3., 0.], [0., 110., 20.]);
+        for k in 0..4 { put(w, ball(0.1, 100.), [8., 0., 0.1], [0.; 3]); put(w, block([0.2; 3], 100.), [9., 0., 0.05], [k as f64; 3]); }
+        let lost = put(w, ball(0.1, 100.), [12., 0., 1.], [0.; 3]);
+        w.bodies[lost].v = [f64::NAN, 0., 0.];
+        let g = w.add(Body::fixed("pushed", vec![Convex::block([-0.5, -0.5, 0.], [0.5, 0.5, 0.2])], Pose::new([15., 0., 0.], STILL)));
+        (w.bodies[g].v, w.bodies[g].w) = ([0., 0., 0.3], [0., 0., 1.]);
+        put(w, block([0.3; 3], 500.), [15., 0., 0.4], [0.; 3]);
+        w.bodies[g].group = 4; w.bodies[far].group = 4;
+        vec![(40, Do::Force(3, [f64::NAN, 0., 0.], O)), (100, Do::Hold(g, Pose::new([15., 0., 0.5], STILL), [0.; 3], [0., 0., -2.]))]
+    });
+    scene("level", 330, &mut |w, d| {
+        w.floor = None;
+        for (n, at) in [("SM_Table", O), ("SM_Ring", [0.3, 0., 0.9]), ("SM_Crate", [-1.2, 0., 0.])] {
+            let m = &asset(n).finished.mesh;
+            w.ground.push((Arc::new(Ground::new(&m.tris().map(|t| t.map(|v| add(at, wide(m.positions[v as usize])))).collect::<Vec<_>>())), 0.6, 0.1));
+        }
+        w.ground.push((Arc::new(Ground::new(&[[[-4., -4., 0.], [4., -4., 0.], [4., 4., 0.3]], [[-4., -4., 0.], [4., 4., 0.3], [-4., 4., 0.3]]])), 0.8, 0.3));
+        for i in 0..24 { let t = thing(["SM_Book1", "SM_Goblet", "SM_Book3", "SM_Skull", "SM_Vase", "SM_Tiny"][i % 6], None); w.add(t.body(&format!("t{i}"), Pose::new([d.from(-1.4, 0.8), d.from(-0.4, 0.4), 1.1 + 0.14 * i as f64], d.turn()))); }
+        vec![(250, Do::Sleeps(false)), (290, Do::Sleeps(true))]
+    });
+    scene("skulls", 220, &mut |w, d| { let t = thing("SM_Skull", Some(0.8)); for i in 0..45 { let b = w.add(t.body("skull", Pose::new([d.from(-0.2, 0.2), d.from(-0.2, 0.2), 0.2 + 0.09 * i as f64], d.turn()))); w.bodies[b].damp = 0.5 } vec![(100, Do::Damp(3, 25.))] });
+    scene("crates", 260, &mut |w, _| {
+        let t = Thing::broken(asset("SM_Crate"), &Made::default());
+        for (i, z) in [2.2, 3.1, 0.02].iter().enumerate() { w.add(t.breakable(["one", "two", "three"][i], Pose::new([0.1 * i as f64, 0., *z], euler([24. * i as f64, 12., 0.])), 5.)); }
+        vec![(150, Do::Kick(2, [60., 0., 200.], [0., 0., 0.3]))]
+    });
+    scene("wall", 170, &mut |w, _| {
+        let t = Thing::broken(asset("SM_Wall"), &Made::default());
+        w.add(t.breakable("Wall", Pose::HERE, 5.));
+        vec![(5, Do::Blast([0., -0.9, 0.6], 11., 2.4))]
+    });
+    scene("vases", 200, &mut |w, d| { for i in 0..6 { let t = Thing::broken(asset("SM_Vase"), &Made::default()); let b = w.add(t.breakable("v", Pose::new([i as f64 * 0.3, 0., 0.5 + 0.4 * i as f64], d.turn()), 2.5)); let k = w.add(Body::fixed("hook", vec![], Pose::new([i as f64 * 0.3, 0., 5.], STILL))); let j = Joint::at(w, k, b, Pose::new([i as f64 * 0.3, 0., 0.6 + 0.4 * i as f64], STILL)).rope(0., 4.45 - 0.35 * i as f64); w.joints.push(j) } vec![] });
+    scene("held then let go", 200, &mut |w, _| {
+        let a = put(w, block([0.4; 3], 500.), [0., 0., 1.], [0.; 3]);
+        let mass = w.bodies[a].mass;
+        w.bodies[a].mass = 0.;
+        put(w, block([0.3; 3], 500.), [0., 0., 1.4], [0.; 3]);
+        vec![(80, Do::Mass(a, mass, [0., 1., 0.], [2., 0., 0.]))]
+    });
+    out
+}
+
+#[test]
+fn worlds_step_by_step() {
+    let all: Vec<String> = scenes().par_iter().map(|s| {
+        let n = stepped(s.name, &s.w, s.steps, &s.does, &[1, 3]);
+        format!("{}: {} steps, {} touches, {} hits, {} broke, {} joints gave way, {} asleep at the end", s.name, n.steps, n.touches, n.hits, n.broke, n.snapped, n.asleep)
+    }).collect();
+    all.iter().for_each(|s| println!("{s}"));
+    assert!(!all.is_empty() || std::env::var("PHYS").is_ok(), "nothing stepped");
+}
