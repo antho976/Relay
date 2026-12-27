@@ -113,7 +113,7 @@ static Xf to_down(V3 n) {
 }
 
 typedef struct { bool is; float by; V3 way; } Side;
-bool rest_down(const Mesh *a, const Xf *put, V3 turned, RestHull hull_of, Xf *out) {
+bool lain_down(const Mesh *a, const Xf *put, V3 turned, RestHull hull_of, Xf *out) {
     Mem own;
     mem_open(&own);
     Xf to;
@@ -155,7 +155,7 @@ bool rest_down(const Mesh *a, const Xf *put, V3 turned, RestHull hull_of, Xf *ou
     return side.is;
 }
 
-bool rest_wrong(const Mesh *a, const Xf *put, V3 turned, float scale, const float *up, RestHull hull_of, RestSaid *out) {
+bool lain_wrong(const Mesh *a, const Xf *put, V3 turned, float scale, const float *up, RestHull hull_of, RestSaid *out) {
     Mem own;
     mem_open(&own);
     Xf to;

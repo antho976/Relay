@@ -411,6 +411,7 @@ static Fault made(const Making *w, Mem *m, MakeFiles *out) {
     Words mats = words(w->m, &w->mats);
     if (a->texture) { Fault wrong; if (!painted_mesh(w, m, &parts, &whole, sculpted, &done, hulls.p, hulls.n, &f, &mats, &maps, &wrong)) return wrong; }
     else { Mesh one = join(w->m, &parts); f = finish_asset(w->m, w->name, &one, &done.as, hulls.p, hulls.n, w->t->hollows, w->threads); }
+    if (w->t->seen) w->t->seen(w->t->seen_of, &f.mesh, a);
     Why why = NULL;
     Bytes b = make_glb(m, w->name, &f.mesh, mats, &f.collision, a->texture ? &maps : NULL, &worn, &why);
     if (!why) { file(m, out, make_say(m, "%s.glb", w->name), b); why = lods(w, m, &parts, &done, &f, &mats, a->texture != NULL, &worn, out); }

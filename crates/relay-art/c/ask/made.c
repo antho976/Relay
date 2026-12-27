@@ -33,7 +33,9 @@ static void small(Mem *m, RTexture *t, uint32_t most_) {
     t->margin = least_(t->margin, 4);
     t->sets = sets;
 }
-static bool asset(void *of, Mem *m, const RAssetRecipe *a, const char *name, uint32_t quick, Bytes *glb, AskWrong *wrong) {
+typedef struct { Mem *m; Mesh *to; } Keeping;
+static void kept(void *of, const Mesh *finished, const RAssetRecipe *a) { const Keeping *k = of; (void)a; *k->to = mesh_copy(k->m, finished); }
+static bool asset(void *of, Mem *m, const RAssetRecipe *a, const char *name, uint32_t quick, Bytes *glb, Mesh *own, AskWrong *wrong) {
     MakeTool *t = of;
     RAssetRecipe one = *a;
     RTexture painted;
@@ -51,7 +53,11 @@ static bool asset(void *of, Mem *m, const RAssetRecipe *a, const char *name, uin
     MakeFiles files = {0};
     RSpan at = {0};
     make_needs(&needs, t, t->threads);
+    Keeping keep = {m, own};
+    if (own) { *own = (Mesh){0}; t->seen = kept; t->seen_of = &keep; }
     Why why = make_asset(t, m, &one, &needs, &files, &at);
+    t->seen = NULL;
+    t->seen_of = NULL;
     make_needs_done(&needs);
     if (why) { *wrong = (AskWrong){at.line, at.col, why, NULL}; return false; }
     const char *file = make_say(m, "%s.glb", name);
@@ -85,4 +91,12 @@ Doc *ask_view_tile(Mem *m, const char *root, MakeTool *t, const void *asked, con
     Maps maps;
     if (!painted(t, m, x, 0, &maps)) return folder_fail(m, "it was stopped");
     return view_tile(m, root, t->threads, asked, make_word(m, x->name), x->metres, &maps);
+}
+Doc *ask_view_model(Mem *m, const char *root, MakeTool *t, const void *asked, const char *name, const Mesh *mesh, const char *const *mats, size_t n, bool painted_, bool stuffs) {
+    const ViewAsk *a = asked;
+    Words w = {0};
+    // Its pictures are not kept by who makes it, only its files.
+    if ((painted_ || stuffs) && (a->show != SHOT_KINDS || !a->said)) return folder_fail(m, "not in C yet: a view of what texture() paints on an asset: say overlay materials, wear, dirt or parts, or ask for a render");
+    for (size_t i = 0; i < n; i++) PUSH(m, w, mats[i]);
+    return view_model(m, root, t->threads, a, name, &(ShotOf){.mesh = mesh, .mats = w}, mesh_tris(mesh));
 }

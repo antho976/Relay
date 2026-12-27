@@ -1,12 +1,13 @@
 // relay-art without any Rust: a recipe (docs/ART.md) made into the files a game reads.
 //
-//   art build <recipe.star> [names ..] -o <folder> [-j <threads>] [--kept <folder>]
+//   art build <recipe.star> [names ..] -o <folder> [-j <threads>] [--kept <folder>] [--root <folder>]
 //   art render <recipe or file> [name] [more ..]            a finished picture; `more` is words such as light=night size=[640,400], or one JSON object
 //   art effect <kind> [more ..]                             smoke, fire or a blast as a sheet of frames
 //   art view <recipe> <name> [--overlay O] [--views V] [--size N] [--turn D] [--tilt D] [--zoom N] [--at X,Y,Z]
 //
 // The last three as `relay-art` takes them, with --root <folder> (else where one is), --pretty and -j; they answer with one line of JSON.
 //
+// --kept: where what took long is kept from one run to the next. --root: the folder that holds all a recipe may read; else this one.
 // 0: made. 1: something is wrong with the recipe, or a file could not be written, and stderr says what. 2: not asked as above.
 //
 // Built by c/art/build.sh, which says ART_PROGRAM; without it there is nothing here, so that what builds every .c of c/ gets no `main`.
@@ -23,7 +24,7 @@
 #include <unistd.h>
 
 static int usage(void) {
-    fputs("art build <recipe.star> [names ..] -o <folder> [-j <threads>] [--kept <folder>]\nart render <recipe or file> [name] [more ..]\nart effect <kind> [more ..]\n"
+    fputs("art build <recipe.star> [names ..] -o <folder> [-j <threads>] [--kept <folder>] [--root <folder>]\nart render <recipe or file> [name] [more ..]\nart effect <kind> [more ..]\n"
           "art view <recipe> <name> [--overlay O] [--views V] [--size N] [--turn D] [--tilt D] [--zoom N] [--at X,Y,Z]\n", stderr);
     return 2;
 }
@@ -43,7 +44,7 @@ static bool folder(Mem *m, const char *path) {
     if (stat(p, &s) || !S_ISDIR(s.st_mode)) { fprintf(stderr, "%s is no folder\n", p); return false; }
     return true;
 }
-static int build(Mem *m, const char *recipe, const char *const *names, size_t many, const char *to, unsigned threads, const char *kept) {
+static int build(Mem *m, const char *recipe, const char *const *names, size_t many, const char *to, unsigned threads, const char *kept, const char *root) {
     enum { MOST = 64 << 20 };
     Bytes text = {0};
     Wrong w = {{0}};
@@ -51,7 +52,7 @@ static int build(Mem *m, const char *recipe, const char *const *names, size_t ma
     if (!folder(m, to) || (kept && !folder(m, kept))) return 1;
     const char *name = strrchr(recipe, '/');
     MakeTool *t = make_open(&(MakeSet){.threads = threads, .shelf = kept});
-    MakeAsk ask = {.file = name ? name + 1 : recipe, .text = (const char *)text.p, .n = text.n, .only = names, .many = many};
+    MakeAsk ask = {.file = name ? name + 1 : recipe, .text = (const char *)text.p, .n = text.n, .root = root, .only = names, .many = many};
     MakeFiles files;
     MakeNotes notes;
     MakeWrong wrong;
@@ -187,7 +188,7 @@ int main(int argc, char **argv) {
     // What is larger than this has a place of its own, which goes back to the machine the moment it is freed (src/mem.rs, `tidy`).
     mallopt(M_MMAP_THRESHOLD, 1 << 20);
 #endif
-    const char *recipe = NULL, *to = NULL, *kept = NULL;
+    const char *recipe = NULL, *to = NULL, *kept = NULL, *root = ".";
     long cores = sysconf(_SC_NPROCESSORS_ONLN);
     unsigned threads = cores > 0 && cores < 1024 ? (unsigned)cores : 8;
     Mem m;
@@ -203,7 +204,7 @@ int main(int argc, char **argv) {
     mem_open(&m);
     int out = 0;
     for (int i = 2; i < argc && !out; i++) {
-        const char **value = !strcmp(argv[i], "-o") ? &to : !strcmp(argv[i], "--kept") ? &kept : NULL;
+        const char **value = !strcmp(argv[i], "-o") ? &to : !strcmp(argv[i], "--kept") ? &kept : !strcmp(argv[i], "--root") ? &root : NULL;
         if (value || !strcmp(argv[i], "-j")) {
             if (i + 1 == argc) { out = usage(); break; }
             i++;
@@ -216,7 +217,7 @@ int main(int argc, char **argv) {
         else PUSH(&m, names, argv[i]);
     }
     if (!out && (!recipe || !to)) out = usage();
-    if (!out) out = build(&m, recipe, names.p, names.n, to, threads, kept);
+    if (!out) out = build(&m, recipe, names.p, names.n, to, threads, kept, root);
     mem_close(&m);
     return out;
 }

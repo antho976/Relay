@@ -227,6 +227,28 @@ bool ask_known(Mem *m, Star *s, const RRecipe *of, const char *name, const RAsse
     return false;
 }
 static bool known(Reader *r, const RRecipe *of, const char *name, const RAssetRecipe **out) { const char *why; return ask_known(r->m, r->star, of, name, out, &why) || fail(r, why); }
+/// Gives a painted asset's faces the names of what the recipe made them of: its file has but the one material they were painted on, and
+/// `at="Wick"` is still to be found.
+static void named_again(Mem *m, DrawModel *f, const Mesh *own, const RAssetRecipe *a) {
+    const Layer *part = mesh_layer(own, "part");
+    DrawNames names = {0};
+    Ids of = {0};
+    if (!part || part->data.kind != OF_U32) return;
+    for (size_t i = 0; i < a->parts.n; i++) for (int in = 0; in < 2; in++) {
+        const RPart *p = &a->parts.p[i];
+        if (in && !p->inside.is) continue;
+        const char *n = word(m, in ? p->inside.v : p->mat);
+        size_t k = 0;
+        while (k < names.n && strcmp(names.p[k], n)) k++;
+        if (k == names.n) PUSH(m, names, n);
+    }
+    for (size_t t = 0; t < part->data.u32.n; t++) {
+        size_t p = part->data.u32.p[t], k = 0;
+        while (p < a->parts.n && k + 1 < names.n && !recipe_is(a->parts.p[p].mat, names.p[k])) k++;
+        PUSH(m, of, p < a->parts.n ? (uint32_t)k : UINT32_MAX);
+    }
+    thing_named(m, f, own, of, names);
+}
 /// The model asked for, and what it is made of. An asset by its name, or a file.
 static bool model_of(Reader *r, const ThingAsk *t, DrawModel *out, LookMats *mats, Notes *notes) {
     const char *why = NULL, *rel = r->rel, *name = t->of, *file = strrchr(t->of, '/');
@@ -251,13 +273,16 @@ static bool model_of(Reader *r, const ThingAsk *t, DrawModel *out, LookMats *mat
         AskWrong w = {0};
         if (!run_of(r, rel, &of) || !known(r, of, name, &a)) return false;
         for (size_t i = 0; i < of->figures.n; i++) if (recipe_is(of->figures.p[i].name, name)) return fail(r, "not in C yet: a figure in a picture");
-        if (a && !r->t->maker->asset(r->t->maker->of, r->m, a, name, r->small ? 1024 : 0, &b, &w)) { r->no = w.line ? folder_wrong(r->m, rel, w.line, w.col, w.message, w.fix) : folder_fail(r->m, w.message); return false; }
+        bool again = a && a->texture && recipe_is(a->name, name);
+        Mesh own = {0};
+        if (a && !r->t->maker->asset(r->t->maker->of, r->m, a, name, r->small ? 1024 : 0, &b, again ? &own : NULL, &w)) { r->no = w.line ? folder_wrong(r->m, rel, w.line, w.col, w.message, w.fix) : folder_fail(r->m, w.message); return false; }
         if (!b.n) {
             DrawNames all = made_by(r, of);
             const char *near = nearest(r, name, &all);
             return fail(r, near ? ask_say(r->m, "%s makes no %s; did you mean %s?", rel, quoted(r, name), quoted(r, near)) : ask_say(r->m, "%s makes no %s; it makes %s", rel, quoted(r, name), listed(r, &all)));
         }
         if (!thing_read(r->m, b.p, b.n, name, out, &look, &unsaid, &why)) return fail(r, why);
+        if (again) named_again(r->m, out, &own, a);
     }
     *mats = look_of(&r->look, &look, out->mats.p, out->mats.n, notes);
     return true;
@@ -758,13 +783,13 @@ static bool set_out(Reader *r, const Ask *ask, const Stands *things, Givens *giv
         if (t.rest) {
             Xf down;
             if (!a->thing) return fail(r, ask_say(m, "%s: rest is for an asset; a figure lies down by a clip", t.of));
-            if (!rest_down(&a->mesh, &put, t.rot, hull, &down)) return fail(r, ask_say(m, "%s: it has no side to lie on", t.of));
+            if (!lain_down(&a->mesh, &put, t.rot, hull, &down)) return fail(r, ask_say(m, "%s: it has no side to lie on", t.of));
             put = down;
             t.rot = v3(0.f, 0.f, 0.f);
         } else if (a->thing && ask->floor.kind != FLOOR_NONE && (t.rot.c[0] != 0.f || t.rot.c[1] != 0.f)) {
             RestSaid w;
             float up = t.at.c[2] - ask->floor_z.x;
-            if (rest_wrong(&a->mesh, &put, t.rot, t.scale, ask->floor_z.is ? &up : NULL, hull, &w)) PUSH(m, *notes, ask_say(m, "%s %s: \"rest\": true lays it down", t.figure ? t.figure : t.of, w.c));
+            if (lain_wrong(&a->mesh, &put, t.rot, t.scale, ask->floor_z.is ? &up : NULL, hull, &w)) PUSH(m, *notes, ask_say(m, "%s %s: \"rest\": true lays it down", t.figure ? t.figure : t.of, w.c));
         }
         Given g = {.model = a, .ask = t, .put = put};
         for (size_t k = 0; k < mats.n; k++) {

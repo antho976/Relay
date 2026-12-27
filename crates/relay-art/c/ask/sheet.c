@@ -4,6 +4,7 @@
 #include "fx/in.h"
 #include "render/shoot.h"
 #include "view/folder.h"
+#include "ask/thing.h"
 
 static Doc *text(Mem *m, const char *s) { return stuff_doc_text(m, s); }
 static Doc *parsed(Mem *m, const void *p, size_t n) {
@@ -178,5 +179,26 @@ Doc *ask_viewing(Mem *m, const AskTool *t, const Json *req) {
     if (!t->maker->recipe(t->maker->of, m, rel, (const char *)b.p, b.n, &r, &w)) return folder_wrong(m, rel, w.line, w.col, w.message, w.fix);
     if (!ask_known(m, s, r, name, &a, &why)) return folder_fail(m, why);
     for (size_t i = 0; i < r->tiles.n; i++) if (recipe_is(r->tiles.p[i].name, name)) return ask_view_tile(m, t->root, t->maker->of, asked, &r->tiles.p[i]);
-    return folder_fail(m, a ? "not in C yet: a view of an asset" : "not in C yet: a view of a figure");
+    if (!a) return folder_fail(m, "not in C yet: a view of a figure");
+    Mesh own;
+    Bytes glb = {0};
+    if (!t->maker->asset(t->maker->of, m, a, name, 0, &glb, &own, &w)) return w.line ? folder_wrong(m, rel, w.line, w.col, w.message, w.fix) : folder_fail(m, w.message);
+    if (!recipe_is(a->name, name)) return folder_fail(m, "not in C yet: a view of one piece of what was burst");
+    DrawNames mats = {0};
+    if (a->texture) {
+        // Painted, it is of what it was painted on, as its file says.
+        DrawModel model;
+        Look look;
+        Notes notes = {0};
+        if (!thing_read(m, glb.p, glb.n, name, &model, &look, &notes, &why)) return folder_fail(m, why);
+        mats = model.mats;
+    } else for (size_t i = 0; i < a->parts.n; i++) for (int in = 0; in < 2; in++) {
+        const RPart *p = &a->parts.p[i];
+        if (in && !p->inside.is) continue;
+        Text x = in ? p->inside.v : p->mat;
+        size_t k = 0;
+        while (k < mats.n && !recipe_is(x, mats.p[k])) k++;
+        if (k == mats.n) PUSH(m, mats, ask_say(m, "%.*s", (int)x.n, x.p));
+    }
+    return ask_view_model(m, t->root, t->maker->of, asked, name, &own, mats.p, mats.n, a->texture != NULL, a->stuffs.n > 0);
 }

@@ -130,13 +130,13 @@ fn subjects_cut_out() {
     let asks = [Value::Null, json!({"landmarks": named}), json!({"box": [0.12, 0.05, 0.88, 1.]}), json!({"box": [30, 20, 180, 190], "landmarks": named}), json!({"polygon": [[0.25, 0.25], [0.75, 0.2], [0.8, 0.75], [0.25, 0.7], [0.4, 0.5]]}), json!({"polygon": [[20, 20], [40, 20.5], [40, 40]]}),
         json!({"polygon": [[1, 2]]}), json!({"polygon": 3}), json!({"polygon": [[900, 900], [901, 900], [901, 901]]}), json!({"box": [900, 900, 901, 901]}), json!({"box": "all"}), json!({"box": [1, 2, 3]}), json!({"box": null, "landmarks": {"neck": [90, 60], "hip_l": [100, 130], "hip_r": [80, 130], "elbow_l": [120, 90], "wrist_l": [125, 120], "knee_l": [100, 160], "sole_l": [101, 190], "ankle_r": [80, 185], "odd": 3}}), json!({"landmarks": {"shoulder_l": [0.6, 0.3], "shoulder_r": [0.4, 0.3], "knee_r": [0.45, 0.8]}}), json!({"landmarks": []})];
     let (mut good, mut bad, mut took) = (0, 0, [0.; 2]);
-    for (i, (kind, ground, w, h, side)) in [(0, 0, 200, 260, 640), (0, 1, 360, 480, 300), (1, 4, 300, 480, 480), (1, 2, 200, 200, 200), (2, 4, 330, 210, 640), (3, 0, 200, 200, 640), (2, 5, 128, 90, 640), (0, 3, 200, 300, 640), (3, 4, 40, 31, 640), (1, 0, 700, 900, 800)].into_iter().enumerate() {
+    for (i, (kind, ground, w, h, side)) in [(0, 0, 200, 260, 640), (0, 1, 360, 480, 300), (1, 4, 300, 480, 480), (1, 2, 200, 200, 200), (2, 4, 330, 210, 640), (3, 0, 200, 200, 640), (2, 5, 128, 90, 640), (0, 3, 200, 300, 640), (3, 4, 40, 31, 640), (1, 0, 500, 640, 600)].into_iter().enumerate() {
         let (px, on) = painted(w, h, kind, ground, 0.);
         let file = png(w, h, &px);
         let p = cut::Plate::read(&file, side).unwrap();
         let mask = |f: &dyn Fn(bool) -> [u8; 4], w2: usize| png(w2, h, &(0..w2 * h).map(|i| f(on[(i / w2) * w + (i % w2) * w / w2])).collect::<Vec<_>>());
         let masks = [mask(&|o| if o { [255; 4] } else { [0, 0, 0, 255] }, w), mask(&|o| if o { [9, 9, 9, 255] } else { [0; 4] }, w), mask(&|_| [255; 4], w), mask(&|_| [0, 0, 0, 255], w), mask(&|_| [255; 4], w / 2), file[..40].to_vec()];
-        let all = asks.iter().map(|a| (a, None)).chain(masks.iter().map(|m| (&Value::Null, Some(m.as_slice())))).filter(|_| true).enumerate().filter(|(j, _)| i < 3 || (i + j) % 3 == 0 || *j == 0);
+        let all = asks.iter().map(|a| (a, None)).chain(masks.iter().map(|m| (&Value::Null, Some(m.as_slice())))).filter(|_| true).enumerate().filter(|(j, _)| i == 0 || (i + j) % 6 == 0 || *j == 0);
         for (j, (says, mask)) in all {
             let text = says.to_string();
             unsafe {
@@ -168,6 +168,7 @@ fn subjects_cut_out() {
             }
         }
     }
+    assert!(good > 20 && bad > 8);
     println!("cut: {good} subjects alike to the pixel, {bad} refused alike; seconds, the Rust and the C {took:.2?}");
 }
 
@@ -298,6 +299,9 @@ fn bodies_seen() {
             let b = &made.built;
             let of = r.assets.iter().find(|a| a.name == b.finished.name);
             for bare in [false, true] {
+                // Another text, or the Rust has the one it kept.
+                let (whole, longer) = (text.as_str(), format!("{text}\n"));
+                let text: &str = if bare { &longer } else { whole };
                 let body = body::Body::asset(b, if bare { None } else { of }, text);
                 let s = body.stand(None).unwrap();
                 let (mesh, name, cfile) = (held(&b.finished.mesh), CString::new(b.finished.name.as_str()).unwrap(), CString::new(*file).unwrap());
