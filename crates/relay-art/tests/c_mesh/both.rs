@@ -156,9 +156,9 @@ pub fn take(m: &c::CMesh) -> Mesh {
 }
 
 /// A float's bits; a NaN is a NaN, whichever.
-fn b(x: f32) -> u32 { if x.is_nan() { 0x7fc0_0000 } else { x.to_bits() } }
-fn b3(v: V3) -> [u32; 3] { v.map(b) }
-fn d(x: f64) -> u64 { if x.is_nan() { 1 } else { x.to_bits() } }
+pub fn b(x: f32) -> u32 { if x.is_nan() { 0x7fc0_0000 } else { x.to_bits() } }
+pub fn b3(v: V3) -> [u32; 3] { v.map(b) }
+pub fn d(x: f64) -> u64 { if x.is_nan() { 1 } else { x.to_bits() } }
 pub fn same(what: &str, x: &Mesh, y: &Mesh) {
     let p = |m: &Mesh| -> Vec<[u32; 3]> { m.positions.iter().map(|p| b3(*p)).collect() };
     assert!(p(x) == p(y), "{what}: points");

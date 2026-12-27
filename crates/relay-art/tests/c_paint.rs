@@ -593,6 +593,12 @@ fn sheet_c(t: &Texture, k: &mut field::Kept) -> CSheet {
 fn leak<T>(x: T) -> &'static T { Box::leak(Box::new(x)) }
 /// What the parts above find for each picture of a model, from the Rust: as `lay` in src/tex/mod.rs comes to it.
 fn hosts(x: &Thing, t: &Texture) -> Vec<&'static host::Host<'static>> {
+    // The fine tiles are drawn, and a scan unpacked, when first asked for, and the C has both from the Rust here: whoever goes first would pay for
+    // both, seconds of it. So they are there before any clock runs.
+    let said = format!("{t:?}");
+    relay_art::tex::scan::all().iter().filter(|p| said.contains(p.word)).for_each(|p| { relay_art::tex::scan::get(p.word); });
+    static DRAWN: std::sync::Once = std::sync::Once::new();
+    DRAWN.call_once(|| relay_art::tex::grain::ready(&(1..=255).collect::<Vec<u8>>()));
     let (f, t) = (leak(x.f.clone()), leak(t.clone()));
     let names: Vec<String> = x.high.as_ref().map_or(&f.mats, |h| &h.1).clone();
     let whose: Vec<Option<usize>> = f.mats.iter().map(|n| t.sets.iter().position(|s| s.mats.contains(n)).map(|i| i + 1).or_else(|| t.mats.iter().any(|m| m.0 == *n).then_some(0))).collect();
@@ -848,4 +854,231 @@ fn what_is_kept_on_the_disk_is_the_same() {
         let _ = i;
     }
     println!("from the disk: {} MB the same, {spoilt} spoilt files passed over", n >> 20);
+}
+
+// ---- pictures of painted models
+#[repr(C)] #[derive(Clone, Copy)] struct CEye { turn: f32, tilt: f32, zoom: f32, is_at: bool, at: V3 }
+#[repr(C)] #[derive(Clone, Copy)] struct CShotStuff { is: bool, color: [f64; 3], glow: [f64; 3], rough: f64, metal: f64, power: f64, sheer: f64, glass: f64, cut: f64 }
+#[repr(C)] struct CShotOf { mesh: *const CMesh, mats: List<*const c_char>, maps: *const CMaps, stuffs: List<CShotStuff> }
+#[repr(C)] #[derive(Clone, Copy)] struct CPane { view: *const c_char, flat: bool, across: f32, up: f32, area: [u32; 4] }
+#[repr(C)] struct CPicture { wide: u32, high: u32, rgba: List<u8>, panes: List<CPane> }
+extern "C" {
+    fn shot_lit(m: *mut Mem, f: *const CShotOf, show: u32, views: u32, size: u32, eye: CEye, threads: u32, out: *mut CPicture) -> *const c_char;
+    fn shot_maps(m: *mut Mem, maps: *const CMaps, show: u32, size: u32, threads: u32, out: *mut CPicture) -> *const c_char;
+    fn shot_layout(m: *mut Mem, f: *const CShotOf, size: u32, threads: u32, out: *mut CPicture) -> *const c_char;
+    fn shot_slab(m: *mut Mem, metres: f32) -> CMesh;
+}
+/// The Rust's own pictures, as the C has a model's.
+fn maps_c(r: &relay_art::tex::Maps, k: &mut field::Kept) -> CMaps {
+    let mut c: CMaps = unsafe { std::mem::zeroed() };
+    (c.size, c.material) = (r.size, k.text(&r.material));
+    let files = k.list(r.files.iter().map(|f| CPic { is: f.0 as u32, png: List::of(&f.1[..]) }).collect::<Vec<_>>());
+    c.files = List { p: files.p, n: files.n, cap: files.cap };
+    let others: Vec<CMaps> = r.others.iter().map(|m| maps_c(m, k)).collect();
+    let others = k.list(others);
+    c.others = List { p: others.p, n: others.n, cap: others.cap };
+    c
+}
+fn same_picture(what: &str, r: Result<relay_art::view::Sheet, String>, f: impl FnOnce(*mut Mem, *mut CPicture) -> *const c_char) -> usize {
+    let (mut m, mut out): (_, CPicture) = (Mem::new(), unsafe { std::mem::zeroed() });
+    let why = f(&mut *m, &mut out);
+    let r = match r { Ok(r) => r, Err(e) => { assert!(!why.is_null(), "{what}: {e}"); assert_eq!(text(why), e); return 0 } };
+    assert!(why.is_null(), "{what}: {}", text(why));
+    assert_eq!((r.width, r.height), (out.wide, out.high), "{what}");
+    if let Some(i) = r.rgba.iter().zip(out.rgba.get()).position(|(a, b)| a != b) {
+        let n = r.rgba.iter().zip(out.rgba.get()).filter(|(a, b)| a != b).count();
+        panic!("{what}: {n} of {} apart, the first at {}, {}: {} {}", r.rgba.len(), i / 4 % r.width as usize, i / 4 / r.width as usize, r.rgba[i], out.rgba.get()[i])
+    }
+    let panes: Vec<_> = r.panes.iter().map(|p| (p.view.clone(), p.across.map(b), p.up.map(b), p.area)).collect();
+    assert_eq!(panes, out.panes.get().iter().map(|p| (text(p.view), p.flat.then_some(b(p.across)), p.flat.then_some(b(p.up)), p.area)).collect::<Vec<_>>(), "{what}");
+    r.rgba.len()
+}
+#[test]
+fn pictures_of_models_are_the_same() {
+    use relay_art::tex::{shot, stuff::Stuff};
+    use relay_art::view::Views;
+    use shot::Show;
+    const SHOWS: [Show; 14] = [Show::Textured, Show::Clay, Show::Checker, Show::Uv, Show::Maps, Show::Color, Show::Normal, Show::Orm, Show::Ao, Show::Rough, Show::Metal, Show::Height, Show::Edge, Show::Glow];
+    const VIEWS: [Views; 5] = [Views::Sheet, Views::Front, Views::Side, Views::Top, Views::Solid];
+    let mut r = Rng(5);
+    let (mut n, mut time, mut many) = (0, [0.; 2], 0);
+    let all: Vec<Thing> = things(&every_stuff(), "stuffs").into_iter().chain(wild_things(11)).chain(wild_things(12)).chain(things(&std::fs::read_to_string("recipes/textures.star").unwrap(), "textures.star").into_iter().take(3)).collect();
+    for (i, x) in all.iter().enumerate() {
+        let mut t = x.t.clone();
+        for m in &mut t.mats { if (r.next() % (3)) == 0 { if let Some(l) = m.1.layers.last_mut() { l.alpha = Some(Field::Ao(0.05)) } } }
+        if i % 3 == 1 { t.mats.pop(); }
+        if i % 4 == 2 && x.f.mats.len() > 2 { t.sets = (1..3).map(|k| relay_art::tex::Set { name: format!("Set{k}"), mats: vec![x.f.mats[k].clone()], size: 100, margin: 3 }).collect() }
+        t.size = t.size.min(1024);
+        let mut f = x.f.clone();
+        if i % 7 != 6 { relay_art::tex::apply(&mut f, x.high.clone(), x.own, &t, x.shade, &relay_art::tex::Kept::default()).unwrap(); }
+        // What some of them are said to be: glass, gauze, a lamp, or no more than a colour.
+        let stuffs: Vec<Stuff> = f.mats.iter().filter_map(|m| ((r.next() % (3)) > 0).then(|| {
+            let mut s = Stuff::like(["glass", "veil", "lamp", "steel", "ember", "foliage"][(r.next() % (6)) as usize]).unwrap_or_default();
+            s.name = m.clone();
+            if (r.next() % (4)) == 0 { s.cut = Some(0.3) }
+            s
+        })).collect();
+        let told: Vec<CShotStuff> = f.mats.iter().map(|m| stuffs.iter().find(|s| s.name == *m).map_or(CShotStuff { is: false, color: [0.; 3], glow: [0.; 3], rough: 0., metal: 0., power: 0., sheer: 0., glass: 0., cut: 0. }, |s| {
+            let g = s.guess();
+            CShotStuff { is: true, color: g.0, glow: s.glow.unwrap_or_default(), rough: g.1, metal: g.2, power: s.power.unwrap_or(1.), sheer: s.sheer, glass: s.glass, cut: s.cut.unwrap_or(0.5) }
+        })).collect();
+        let mut k = field::Kept::default();
+        let names: Vec<_> = f.mats.iter().map(|n| k.text(n)).collect();
+        let maps = f.maps.as_ref().map(|m| maps_c(m, &mut k));
+        let g = give(&f.mesh);
+        let of = CShotOf { mesh: &g.m, mats: List::of(&names), maps: maps.as_ref().map_or(std::ptr::null(), std::ptr::from_ref), stuffs: List::of(&told) };
+        for j in 0..5usize {
+            let (show, views, size) = (if j < 3 { 0 } else { j - 2 }, (i + j) % 5, [200, 131, 60][j % 3]);
+            let threads = [8, 1][j % 2];
+            let mut e = shot::Eye { turn: (r.next() % (360)) as f32, tilt: (r.next() % (200)) as f32 - 100., zoom: [1., 3., 0.][j % 3], at: None };
+            if j == 2 { e.at = Some(f.mesh.positions[(r.next() % (f.mesh.positions.len() as u32)) as usize]) }
+            let ce = CEye { turn: e.turn, tilt: e.tilt, zoom: e.zoom, is_at: e.at.is_some(), at: e.at.unwrap_or_default() };
+            let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
+            let at = Instant::now();
+            let want = pool.install(|| shot::lit(&f, &stuffs, SHOWS[show], VIEWS[views], size, e));
+            time[0] += at.elapsed().as_secs_f64();
+            n += same_picture(&format!("{} lit {j}", x.name), Ok(want), |m, out| { let at = Instant::now(); let why = unsafe { shot_lit(m, &of, show as u32, views as u32, size, ce, threads as u32, out) }; time[1] += at.elapsed().as_secs_f64(); why });
+            many += 1;
+        }
+        if let (Some(m), Some(c)) = (&f.maps, &maps) {
+            for show in 4..14 { for size in [90, 700] { n += same_picture(&format!("{} maps {show}", x.name), shot::maps(m, SHOWS[show], size), |m, out| unsafe { shot_maps(m, c, show as u32, size, 8, out) }); many += 1 } }
+        }
+        if f.mesh.v2s("uv").is_some() { for size in [50, 640] { n += same_picture(&format!("{} layout", x.name), Ok(shot::layout(&f, size)), |m, out| unsafe { shot_layout(m, &of, size, 8, out) }); many += 1 } }
+        if let Some(m) = f.maps.as_ref().filter(|_| i < 2) {
+            let mut own = Mem::new();
+            both::same("slab", &shot::slab(m, 0.7).mesh, &both::take(&unsafe { shot_slab(&mut *own, 0.7) }));
+        }
+    }
+    println!("{many} pictures of {} models, {} MB the same; lit: Rust {:.2} s, C {:.2} s", all.len(), n >> 20, time[0], time[1]);
+}
+
+#[repr(C)] struct CRules { name: *const c_char, texels: [f32; 2], texture_max: u32, texture_mb: f32 }
+#[repr(C)] #[derive(Clone, Copy)] struct CFinding { check: *const c_char, error: bool, message: *const c_char, fix: *const c_char }
+#[repr(C)] struct CTold { of: *const u8, told: extern "C" fn(*const u8, *const c_char) -> bool, color: extern "C" fn(*const u8, *const c_char) -> V3 }
+extern "C" {
+    fn mats_check(m: *mut Mem, maps: *const CMaps, rules: *const CRules, tile: bool, told: CTold) -> List<CFinding>;
+    fn mats_check_file(m: *mut Mem, glb: *const u8, n: usize, rules: *const CRules) -> List<CFinding>;
+}
+extern "C" fn is_told(_: *const u8, n: *const c_char) -> bool { text(n).ends_with('t') }
+extern "C" fn its_color(_: *const u8, n: *const c_char) -> V3 { relay_art::render::material::by_name(&text(n)).color }
+#[test]
+fn checks_of_pictures_are_the_same() {
+    use relay_art::check::{Finding, Severity};
+    use relay_art::tex::check;
+    let base = relay_art::tex::tile(&relay_art::tex::Tile { name: "Oak".into(), size: 16, metres: 1., layers: Vec::new(), green: relay_art::tex::Green::Unreal, out: relay_art::tex::Out::Glb, span: Default::default() });
+    let mut rules = relay_art::check::Config::default().defaults;
+    let mut r = Rng(8);
+    let r = &mut r;
+    let hold = |what: &str, want: &[Finding], c: &List<CFinding>| -> usize {
+        let want: Vec<_> = want.iter().map(|f| (f.check.to_string(), matches!(f.severity, Severity::Error), f.message.clone(), f.fix.clone())).collect();
+        for (a, f) in want.iter().zip(c.get()) { assert_eq!(*a, (text(f.check), f.error, text(f.message), text(f.fix)), "{what}") }
+        assert_eq!(want.len(), c.n, "{what}");
+        want.len()
+    };
+    let mut n = 0;
+    let names = ["Oak_wood", "Glass", "\u{212a}nit wool", "Brass", "Lace_a", "RustyIron", "Sock", "Thing", "Boot", "Steelwood", "Bread\u{e9}", "Lamplight", ""];
+    let lot = |r: &mut Rng| -> f32 { match r.next() % 8 { 0 => 0., 1 => 1., 2 => f32::from_bits(r.next() << 6), 3 => 1234567.9, 4 => 1e-7 * r.f(), 5 => (r.f() * 100.).round() / 100., 6 => r.f() * 4000., _ => r.f() } };
+    for i in 0..4000 {
+        rules.name = ["prop", "hero"][i % 2].into();
+        rules.texels = [lot(r), lot(r)];
+        rules.texture_max = [512, 2048, 4096][i % 3];
+        rules.texture_mb = lot(r);
+        let mut one = |r: &mut Rng| {
+            let mut m = base.clone();
+            m.size = 1 << (r.next() % 14);
+            m.material = names[(r.next() % 13) as usize].into();
+            let s = &mut m.said;
+            (s.overlaps, s.outside, s.coverage) = ((r.next() % 40000) as usize >> (r.next() % 12), (r.next() % 3) as usize, lot(r));
+            s.unpainted = (0..r.next() % 5).map(|_| names[(r.next() % 13) as usize].to_string()).collect();
+            (s.px_per_m, s.dark, s.mean, s.light, s.worst_stretch, s.memory_mb) = (lot(r), lot(r), lot(r), lot(r), lot(r), lot(r));
+            if r.next() % 2 == 0 { (s.missed, s.cage) = (Some(lot(r)), Some(lot(r))) }
+            m
+        };
+        let mut m = one(r);
+        m.others = (0..(r.next() % 4) as usize).map(|_| one(r).into()).collect();
+        let mut k = field::Kept::default();
+        fn said_c(r: &relay_art::tex::Maps, c: &mut CMaps, k: &mut field::Kept) {
+            let s = &r.said;
+            let left: Vec<_> = s.unpainted.iter().map(|n| k.text(n)).collect();
+            let left = k.list(left);
+            (c.said.overlaps, c.said.outside, c.said.coverage, c.said.px_per_m, c.said.dark, c.said.mean, c.said.light, c.said.worst_stretch, c.said.memory_mb) = (s.overlaps, s.outside, s.coverage, s.px_per_m, s.dark, s.mean, s.light, s.worst_stretch, s.memory_mb);
+            (c.said.has_high, c.said.missed, c.said.cage, c.said.unpainted) = (s.missed.is_some(), s.missed.unwrap_or(0.), s.cage.unwrap_or(0.), List { p: left.p, n: left.n, cap: left.cap });
+            for (i, o) in r.others.iter().enumerate() { said_c(o, unsafe { &mut *c.others.p.add(i) }, k) }
+        }
+        let mut c = maps_c(&m, &mut k);
+        said_c(&m, &mut c, &mut k);
+        let cr = CRules { name: k.text(&rules.name), texels: rules.texels, texture_max: rules.texture_max, texture_mb: rules.texture_mb };
+        let mut mem = Mem::new();
+        n += hold(&format!("{i}"), &check::check(&m, &rules, i % 5 == 0, &|n| n.ends_with('t')), &unsafe { mats_check(&mut *mem, &c, &cr, i % 5 == 0, CTold { of: std::ptr::null(), told: is_told, color: its_color }) });
+        // A file: pictures of any size, and now and then a spoilt one.
+        let (mut bin, mut views, mut images) = (Vec::new(), Vec::new(), Vec::new());
+        for j in 0..r.next() % 5 {
+            let (w, h) = ([256u32, 1024, 300, 8192, 0][(r.next() % 5) as usize], [512u32, 2048, 77][(r.next() % 3) as usize]);
+            let mut b = if r.next() % 2 == 0 { let mut b = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec(); b.extend(w.to_be_bytes()); b.extend(h.to_be_bytes()); b } else { vec![0xff, 0xd8, 0xff, 0xe0, 0, 4, 1, 2, 0xff, [0xc0, 0xc2, 0xc4][(r.next() % 3) as usize], 0, 11, 8, (h >> 8) as u8, h as u8, (w >> 8) as u8, w as u8] };
+            if r.next() % 6 == 0 { b.truncate(b.len() - 3) }
+            views.push(serde_json::json!({ "byteOffset": bin.len(), "byteLength": b.len() + if r.next() % 12 == 0 { 9000 } else { 0 } }));
+            let mut im = serde_json::json!({ "bufferView": if r.next() % 9 == 0 { 40 } else { j } });
+            if r.next() % 2 == 0 { im["name"] = "T_Oak \"\u{e9}".into() }
+            images.push(im);
+            bin.extend(b);
+        }
+        let doc = serde_json::json!({ "images": images, "bufferViews": views }).to_string();
+        let mut glb = [&[0u8; 12][..], &(doc.len() as u32).to_le_bytes(), &[0; 4], doc.as_bytes(), &[0; 8], &bin].concat();
+        if i % 6 == 0 { let n = glb.len(); glb.truncate((r.next() as usize) % (n + 1)) } else if i % 6 == 1 { let at = r.next() as usize % glb.len(); glb[at] = r.next() as u8 }
+        n += hold(&format!("file {i}"), &check::check_file(&glb, &rules), &unsafe { mats_check_file(&mut *mem, glb.as_ptr(), glb.len(), &cr) });
+    }
+    println!("{n} findings the same");
+}
+
+/// How long whole ways take, each by turns and several times: the least of each. `MANY` rounds, `ONLY` c or rust.
+#[test]
+#[ignore = "a reading of time"]
+fn speed_of_small_models() {
+    let rounds: usize = std::env::var("MANY").map_or(7, |m| m.parse().unwrap());
+    let late = std::env::var("LATE").is_ok();       // the C goes second in the first round
+    let only = std::env::var("ONLY").unwrap_or_default();
+    for (what, all) in [("ready stuffs", things(&every_stuff(), "stuffs")), ("coats by lot", wild_things(7))] {
+        for threads in std::env::var("THREADS").map_or(vec![1u32, 8], |t| t.split(',').map(|t| t.parse().unwrap()).collect()) {
+            let (mut sum, mut once, mut worst) = ([0.; 2], [0.; 2], (0., String::new()));
+            let pool = rayon::ThreadPoolBuilder::new().num_threads(threads as usize).build().unwrap();
+            for x in &all {
+                let hosts = hosts(x, &x.t);
+                let first = leak(host::Host { found: host::found(hosts[0].ask), ask: hosts[0].ask, kept: Default::default(), more: hosts });
+                let t = leak(x.t.clone());
+                let k = leak(std::cell::RefCell::new(field::Kept::default()));
+                let sheet = sheet_c(t, &mut k.borrow_mut());
+                let stuffs = host::stuffs(first);
+                let (g, h) = (give(&x.f.mesh), x.high.as_ref().map(|h| give(&h.0)));
+                let names = |n: &[String]| -> Vec<*const c_char> { n.iter().map(|n| k.borrow_mut().text(n)).collect() };
+                let (mats, high, name) = (names(&x.f.mats), x.high.as_ref().map_or(Vec::new(), |h| names(&h.1)), names(&[x.f.name.clone()])[0]);
+                let ch = h.as_ref().map(|h| CSheetHigh { mesh: &h.m, names: List::of(&high), own: x.own, later: std::ptr::null() });
+                let (mut least, before) = ([f64::MAX; 2], once);
+                for round in 0..rounds { for who in if round % 2 == usize::from(late) { [1, 0] } else { [0, 1] } {
+                    if who == 0 && only != "c" {
+                        let (mut f, kept, high) = (x.f.clone(), relay_art::tex::Kept::default(), x.high.clone());
+                        let at = Instant::now();
+                        pool.install(|| relay_art::tex::apply(&mut f, high, x.own, t, x.shade, &kept)).unwrap();
+                        let took = at.elapsed().as_secs_f64(); if round == 0 { once[0] += took } least[0] = took.min(least[0]);
+                    }
+                    if who == 1 && only != "rust" {
+                        let kept = unsafe { sheet_kept_new(std::ptr::null_mut()) };
+                        let with = CWith { stuffs: &stuffs, kept, stop: std::ptr::null(), threads };
+                        let mut m = Mem::new();
+                        let (mut mesh, mut cmats) = (unsafe { both::c::mesh_copy(&mut *m, &g.m) }, List::of(&mats));
+                        let mut out: CMaps = unsafe { std::mem::zeroed() };
+                        let at = Instant::now();
+                        let why = unsafe { sheet_apply(&mut *m, name, &mut mesh, &mut cmats, ch.as_ref().map_or(std::ptr::null(), std::ptr::from_ref), CSheetPaint { t: &sheet, of: std::ptr::null(), real: std::ptr::null() }, x.shade, &with, &mut out) };
+                        let took = at.elapsed().as_secs_f64(); if round == 0 { once[1] += took } least[1] = took.min(least[1]);
+                        assert!(why.is_null());
+                        drop(m);
+                        unsafe { sheet_kept_done(kept) }
+                    }
+                } }
+                if std::env::var("EACH").is_ok() { println!("  {}: first Rust {:.0}, C {:.0} ms; least {:.0} and {:.0}", x.name, (once[0] - before[0]) * 1e3, (once[1] - before[1]) * 1e3, least[0] * 1e3, least[1] * 1e3) }
+                (0..2).for_each(|k| sum[k] += least[k]);
+                if least[1] / least[0] > worst.0 { worst = (least[1] / least[0], format!("{} {:.0} against {:.0} ms", x.name, least[1] * 1e3, least[0] * 1e3)) }
+            }
+            println!("{what}, {} models, {threads} threads, the least of {rounds}: Rust {:.0} ms, C {:.0} ms; the worst of them {:.2}: {}; the first round Rust {:.0} ms, C {:.0} ms", all.len(), sum[0] * 1e3, sum[1] * 1e3, worst.0, worst.1, once[0] * 1e3, once[1] * 1e3);
+        }
+    }
 }

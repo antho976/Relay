@@ -125,8 +125,8 @@ void cover_said(JsonOut *o, const RCover *c) {
     json_open(&more, '[');
     for (int k = 0; k < 3; k++) json_real(&more, p[k]);
     json_close(&more, ']');
-    Bytes b = {0};
-    bytes_put(o->m, &b, whole.to.p, whole.to.n - 1);
+    Bytes b = whole.to;
+    b.n--;
     bytes_put(o->m, &b, ",\"color\":", 9);
     bytes_put(o->m, &b, more.to.p, more.to.n);
     bytes_put(o->m, &b, ",\"rough\":", 9);

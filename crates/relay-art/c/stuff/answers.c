@@ -1,0 +1,414 @@
+#include "stuff/asks.h"
+#include "stuff/course.h"
+#include "stuff/face.h"
+#include "stuff/plank.h"
+#include "stuff/visage.h"
+#include "paint/again.h"
+#include <float.h>
+
+// ------------------------------------------------------------------ what is found on a model, once
+
+/// An ornament: its pictures by the sheets' numbers, or the one it has; and where that lies.
+typedef struct { const char *set; GildPics panels; const GildPic *one; bool stands; V3 at, ways[3]; } OrnSet;
+LIST(OrnSet, OrnSets);
+typedef struct { const char *beast; PeltRow row; const void *laid; } Laid1;
+LIST(Laid1, Laid1s);
+typedef struct { const char *said; const VisageStrokes *of; } Drawn1;
+LIST(Drawn1, Drawn1s);
+typedef struct {
+    const StuffKit *kit;
+    const Painting *p;
+    OrnSets sets;
+    GildSheets sheets;
+    bool sheeted;                  // whether there are any: some design is wanted on every panel
+    const Seams *seams;
+    Planks planks;
+    Courses courses;
+    Laid1s laid;                   // on beasts
+    Drawn1s drawn;                 // on faces
+} StuffFound;
+
+/// A word that outlives the painting that said it.
+static const char *lasting(Mem *m, const char *s) { size_t n = strlen(s) + 1; Bytes b = {0}; SIZED(m, b, n); copy(b.p, s, n); return (const char *)b.p; }
+static uint32_t kind_of(const Field *f) { return f->is == F_ABOVE ? ((const What *)f->what)->is : 0; }
+static const uint32_t *by_face(const Mesh *m, const char *name) {
+    const Layer *l = mesh_layer(m, name);
+    if (!l || l->data.kind != OF_U32) return NULL;
+    if (l->data.u32.n < faces_of(m)) give_up("a mesh with fewer numbers than faces");
+    return l->data.u32.p;
+}
+/// Which slots' coats have a field that `is` says yes to; `over`: those over all too, and then every slot that is painted.
+static Flags uses_of(Mem *m, const PaintAsk *ask, Is is, const void *of, bool over) {
+    Flags out = {0};
+    bool all = false;
+    for (size_t i = 0; i < ask->over.n && over && !all; i++) all = again_coat(ask->over.p[i], is, of);
+    for (size_t i = 0; i < ask->layers.n; i++) {
+        const Slot *s = &ask->layers.p[i];
+        bool any = all;
+        for (size_t k = 0; k < s->coats.n && s->is && !any; k++) any = again_coat(s->coats.p[k], is, of);
+        PUSH(m, out, s->is && any);
+    }
+    return out;
+}
+
+// ---- wood and bricks
+static bool of_boards(const void *of, const Field *f) { (void)of; return f->is == F_NOISE && f->noise.boards > 0.; }
+static void find_wood(Mem *own, StuffFound *o) {
+    const PaintAsk *ask = o->p->ask;
+    const Mesh *mesh = ask->model->mesh;
+    const uint32_t *slot = by_face(mesh, "mat");
+    Flags uses = uses_of(own, ask, of_boards, NULL, true), wood = {0};
+    bool any = false;
+    for (size_t i = 0; i < uses.n; i++) any |= uses.p[i];
+    if (!any) return;
+    SIZED(own, wood, faces_of(mesh));
+    for (size_t f = 0; f < wood.n; f++) { uint32_t s = slot ? slot[f] : 0; wood.p[f] = s < uses.n && uses.p[s]; }
+    o->planks = planks_of(o->p->m, mesh, wood);
+}
+
+// ---- ornament
+static bool of_set(const void *of, const Field *f) { return kind_of(f) == STUFF_ORNAMENT && !strcmp(((const OrnAsk *)f->what)->set, of); }
+static const OrnSet *set_of(const StuffFound *o, const char *set) { for (size_t i = 0; i < o->sets.n; i++) if (!strcmp(o->sets.p[i].set, set)) return &o->sets.p[i]; return NULL; }
+/// The ones with a place of their own.
+static void find_placed(StuffFound *o) {
+    const Painting *p = o->p;
+    for (size_t i = 0; i < p->named.n; i++) {
+        if (kind_of(p->named.p[i]) != STUFF_ORNAMENT) continue;
+        const OrnAsk *a = p->named.p[i]->what;
+        const ROrnPlace *place_ = &a->of->place;
+        if (place_->is == ORN_PLACE_PANELS || set_of(o, a->set)) continue;
+        OrnSet s = {.set = lasting(p->m, a->set)};
+        if (place_->is == ORN_PLACE_AT) {
+            const ROrnPlaceAt *at = &place_->at;
+            s.stands = way_stands(paint_tree(p), at->at, at->up, at->dir.is ? &at->dir.v : NULL, &s.at, s.ways);
+            s.one = gild_one(p->m, &a->of->design, (float)at->size.c[0], (float)at->size.c[1], at->round, p->px, p->threads);
+        } else {
+            const Laid *l = paint_line(p, a->along);
+            if (l) s.one = gild_strip(p->m, &a->of->design, way_long(l), p->px, p->threads);
+        }
+        PUSH(p->m, o->sets, s);
+    }
+}
+static void find_panels(Mem *own, StuffFound *o, Words *notes) {
+    const Painting *p = o->p;
+    const PaintAsk *ask = p->ask;
+    const Mesh *mesh = ask->model->mesh;
+    bool inside = false, sheets = false;
+    for (size_t i = 0; i < p->named.n; i++) {
+        if (kind_of(p->named.p[i]) != STUFF_ORNAMENT) continue;
+        const OrnAsk *a = p->named.p[i]->what;
+        const Laid *l = a->along ? paint_line(p, a->along) : NULL;
+        inside |= l && l->inside;
+        sheets |= a->of->place.is == ORN_PLACE_PANELS;
+    }
+    if (inside) paint_say(p->m, notes, "an ornament's along= runs through the inside of what it is on, so that it lies now on one side of it and now on the other: put its points a little outside the side that is meant");
+    if (sheets) { o->sheets = gild_sheets(p->m, mesh, ask->model->layout->piece, ask->model->layout->flat, uv_twins, p->threads); o->sheeted = true; }
+    for (size_t i = 0; i < p->named.n; i++) {
+        if (kind_of(p->named.p[i]) != STUFF_ORNAMENT) continue;
+        const OrnAsk *a = p->named.p[i]->what;
+        if (a->of->place.is == ORN_PLACE_PANELS && !set_of(o, a->set)) {
+            Flags uses = uses_of(own, ask, of_set, a->set, true);
+            OrnSet s = {.set = lasting(p->m, a->set)};
+            bool any;
+            s.panels = gild_panels(p->m, &a->of->design, mesh, &o->sheets, uses, p->px, &any, p->threads);
+            if (!any) {
+                Bytes on = {0};
+                for (size_t k = 0; k < uses.n && k < ask->names.n; k++) if (uses.p[k]) { if (on.n) bytes_put(own, &on, ", ", 2); bytes_put(own, &on, ask->names.p[k], strlen(ask->names.p[k])); }
+                PUSH(own, on, 0);
+                paint_say(p->m, notes, "an ornament on %s found no piece wide enough for it: along=[points] is a band down it, at= and across= one medallion, or a finer line=", on.n > 1 ? (const char *)on.p : "all of it");
+            }
+            PUSH(p->m, o->sets, s);
+        }
+        double line = a->of->design.line;
+        if (line < 2. * (double)p->px) paint_say(p->m, notes, "an ornament's lines are %.1f mm and a pixel is %.2f mm: too fine to be seen; a larger size= or line=", line * 1e3, (double)(p->px * 1e3f));
+    }
+}
+
+// ---- a beast's locks, scales and short hair, strewn over the materials that show them
+typedef struct { const char *beast; PeltRow row; } Shows;
+static bool shows(const void *of, const Field *f) {
+    const Shows *s = of;
+    uint32_t k;
+    return kind_of(f) == STUFF_PELT && pelt_row(((const PeltAsk *)f->what)->is, &k) == s->row && !strcmp(((const PeltAsk *)f->what)->beast, s->beast);
+}
+/// How wide a pixel is on a face of what the pictures are made from: as on the face of the model that lies there.
+typedef struct { const Bvh *near; const Ids *laid; const Painting *p; V3s at; Tris tris; Floats out; } Wides;
+static void wides(void *of, size_t from, size_t to) {
+    const Wides *w = of;
+    for (size_t i = from; i < to; i++) {
+        V3 mid = v3(0.f, 0.f, 0.f);
+        for (int k = 0; k < 3; k++) mid = add(mid, AT(w->at, AT(w->tris, i).v[k]));
+        Near on;
+        float px = w->p->px;
+        w->out.p[i] = bvh_nearest(w->near, mul(mid, 1.f / 3.f), 0.1f, &on) ? fwithin(AT(w->p->metres, AT(*w->laid, on.tri)), 0.2f * px, 5.f * px) : px;
+    }
+}
+static Floats pixels_on(Mem *own, const Painting *p, Tris tris) {
+    const Mesh *mesh = p->ask->model->mesh;
+    const Ids *piece = &p->ask->model->layout->piece;
+    Ids laid = {0};
+    Tri3s of = {0};
+    for (size_t f = 0; f < faces_of(mesh); f++) {
+        if (AT(*piece, f) == NONE) continue;
+        PUSH(own, laid, (uint32_t)f);
+        size_t c = AT(mesh->from, f);
+        PUSH(own, of, (Tri3){{AT(mesh->at, AT(mesh->corners, c)), AT(mesh->at, AT(mesh->corners, c + 1)), AT(mesh->at, AT(mesh->corners, c + 2))}});
+    }
+    Bvh near = bvh_new(own, of, p->threads);
+    Wides w = {.near = &near, .laid = &laid, .p = p, .at = p->body->at, .tris = tris};
+    SIZED(own, w.out, tris.n);
+    share(tris.n, 1024, p->threads, wides, &w);
+    return w.out;
+}
+static void find_strewn(Mem *own, StuffFound *o) {
+    const Painting *p = o->p;
+    const Mesh *body = p->body;
+    const uint32_t *slot = by_face(body, "mat");
+    if (!o->kit->strew) return;
+    for (size_t i = 0; i < p->named.n; i++) {
+        if (kind_of(p->named.p[i]) != STUFF_PELT) continue;
+        const PeltAsk *a = p->named.p[i]->what;
+        uint32_t k;
+        Shows s = {.beast = a->beast, .row = pelt_row(a->is, &k)};
+        bool had = !pelt_strewn(s.row);
+        for (size_t j = 0; j < o->laid.n && !had; j++) had = o->laid.p[j].row == s.row && !strcmp(o->laid.p[j].beast, a->beast);
+        if (had) continue;
+        Flags uses = uses_of(own, p->ask, shows, &s, false);
+        Tris tris = {0};
+        for (size_t f = 0; f < faces_of(body); f++) {
+            if (slot && !(slot[f] < uses.n && uses.p[slot[f]])) continue;
+            for (size_t c = AT(body->from, f), end = AT(body->from, f + 1), j = c + 1; j + 1 < end; j++) PUSH(own, tris, (Tri){{AT(body->corners, c), AT(body->corners, j), AT(body->corners, j + 1)}});
+        }
+        Floats px = {0};
+        if (s.row == PELT_NAP) px = pixels_on(own, p, tris);
+        PUSH(p->m, o->laid, (Laid1){lasting(p->m, a->beast), s.row, o->kit->strew(o->kit->bodies, p->m, a->of, s.row, body->at, tris, px, p->threads)});
+    }
+}
+
+/// Every scan that is asked for is unpacked before the first pixel, by all threads together: later one would and the others wait for it.
+static void ready_scan(const StuffFound *o, const ScanAsk *a) {
+    ScanLaid l;
+    if (a->number >= 0 && scan_lay(o->kit->scans, a->number, a->scale, 0.f, o->p->px, o->p->threads, &l)) scan_let_go(&l);
+}
+static void ready_scans(const StuffFound *o) {
+    for (size_t i = 0; i < o->p->named.n; i++) if (kind_of(o->p->named.p[i]) == STUFF_SCAN) ready_scan(o, o->p->named.p[i]->what);
+    for (size_t i = 0; i < o->p->coats.n; i++) { const Coat *c = o->p->coats.p[i]; if (c->color.is == PAINT_SCAN) ready_scan(o, c->color.scan); if (c->glow.is == PAINT_SCAN) ready_scan(o, c->glow.scan); }
+}
+
+static void *find_all(void *of, const Painting *p, Words *notes) {
+    size_t cap = 0;
+    StuffFound *o = mem_grow(p->m, NULL, &cap, 1, sizeof *o);
+    o->kit = of;
+    o->p = p;
+    Mem own;
+    mem_open(&own);
+    ready_scans(o);
+    if (!p->ask->tiled) find_wood(&own, o);
+    find_strewn(&own, o);
+    find_placed(o);
+    find_panels(&own, o, notes);
+    bool bricks = false, sews = false;
+    for (size_t i = 0; i < p->named.n; i++) {
+        const Field *f = p->named.p[i];
+        bricks |= f->is == F_NOISE && (f->noise.kind == P_BRICKS || f->noise.kind == P_BRICK || f->noise.kind == P_HEADS);
+        sews |= kind_of(f) == STUFF_SEWN;
+        if (kind_of(f) != STUFF_VISAGE) continue;
+        const VisageAsk *a = f->what;
+        if (a->of->is != VISAGE_DRAWN || !o->kit->ground) continue;
+        bool had = false;
+        for (size_t k = 0; k < o->drawn.n; k++) had |= !strcmp(o->drawn.p[k].said, a->what.said);
+        if (had) continue;
+        PUSH(p->m, o->drawn, (Drawn1){lasting(p->m, a->what.said), visage_strokes(p->m, &a->of->drawn, o->kit->ground)});
+    }
+    if (bricks && !p->ask->tiled) o->courses = courses_of(p->m, p->body, p->frames.n);
+    if (sews) o->seams = sewn_seams(p->m, p->ask->model->mesh);
+    mem_close(&own);
+    return o;
+}
+
+// ------------------------------------------------------------------ what each is at the places of a batch
+
+/// The face of the light model each place is on.
+static uint32_t face_at(const StuffFound *o, const Batch *b, size_t i) { return AT(o->p->ask->faces, AT(b->at, i)); }
+static Round place_at(const StuffFound *o, const Batch *b, size_t i) {
+    const PaintAsk *a = o->p->ask;
+    uint32_t at = AT(b->at, i);
+    return bake_points(a->model, AT(a->faces, at), a->side, (float)(at % a->side) + 0.5f, (float)(at / a->side) + 0.5f);
+}
+
+typedef struct { uint32_t id; V2 at; } Lay;
+static const char KEPT_LAY, KEPT_SEWN;
+static void run_ornament(const StuffFound *o, const OrnAsk *a, Batch *b, const Scene *s, Floats out) {
+    for (size_t i = 0; i < out.n; i++) out.p[i] = gild_none(a->is);
+    const OrnSet *set = o ? set_of(o, a->set) : NULL;
+    if (!set) return;
+    if (a->of->place.is == ORN_PLACE_PANELS) {
+        if (!b->at.n) return;
+        bool fresh;
+        Lay *lay = batch_kept(b, &KEPT_LAY, sizeof *lay, &fresh);
+        if (fresh) for (size_t i = 0; i < b->p.n; i++) {
+            Round r = place_at(o, b, i);
+            size_t c = (size_t)face_at(o, b, i) * 3;
+            lay[i].id = AT(o->sheets.id, c / 3);
+            for (int k = 0; k < 2; k++) { float sum = -0.f; for (size_t j = 0; j < 3; j++) sum += AT(o->sheets.at, c + j).c[k] * r.w[j]; lay[i].at.c[k] = sum; }
+        }
+        for (size_t i = 0; i < out.n; i++) { const GildPic *d = lay[i].id < set->panels.n ? set->panels.p[lay[i].id] : NULL; if (d) out.p[i] = gild_at(d, a->is, lay[i].at, b->px); }
+        return;
+    }
+    if (!set->one) return;
+    if (a->of->place.is == ORN_PLACE_AT) {
+        if (!set->stands) return;
+        float deep = (float)most(a->of->place.at.size.c[0], a->of->place.at.size.c[1]) * 0.6f;
+        for (size_t i = 0; i < out.n; i++) {
+            V3 e = sub(b->p.p[i], set->at);
+            if (fabsf(dot(e, set->ways[2])) < deep && dot(AT(b->n, i), set->ways[2]) > 0.1f) out.p[i] = gild_at(set->one, a->is, (V2){{dot(e, set->ways[0]), dot(e, set->ways[1])}}, b->px);
+        }
+        return;
+    }
+    Offs offs;
+    if (!batch_line(b, s, a->along, &offs)) return;
+    for (size_t i = 0; i < out.n; i++) { const Off *f = &AT(offs, i); out.p[i] = gild_at(set->one, a->is, (V2){{f->along, f->off * f->side}}, b->px); }
+}
+
+typedef struct { SewnPlace at; SewnNear near; } SewnAt;
+static void run_sewn(const StuffFound *o, const SewnAsk *a, Batch *b, Floats out) {
+    if (!o || !o->seams || !b->at.n) { sewn_none(a, out); return; }
+    bool fresh;
+    const size_t n = b->p.n;
+    SewnPlace *at = batch_kept(b, &KEPT_SEWN, sizeof(SewnPlace) + sizeof(SewnNear), &fresh);
+    SewnNear *near = (SewnNear *)(void *)(at + n);
+    if (fresh) for (size_t i = 0; i < n; i++) { Round r = place_at(o, b, i); at[i] = sewn_place(o->seams, face_at(o, b, i), r.w); near[i] = sewn_near(o->seams, at[i]); }
+    sewn_run(a, b->px, at, near, out);
+}
+
+static void run_visage(const StuffFound *o, const VisageAsk *a, const Batch *b, const Scene *s, Floats out) {
+    FILL(out, 0.f);
+    if (!a->kit->ground) return;
+    Floats marks[VISAGE_MARKS] = {{0}};
+    for (int k = 0; k < VISAGE_MARKS; k++) for (size_t i = 0; i < s->marks.n; i++) if (!strcmp(s->marks.p[i].name, visage_marks[k])) marks[k] = s->marks.p[i].v;
+    const VisageStrokes *of = NULL;
+    for (size_t k = 0; o && a->of->is == VISAGE_DRAWN && k < o->drawn.n && !of; k++) if (!strcmp(o->drawn.p[k].said, a->what.said)) of = o->drawn.p[k].of;
+    if (a->of->is == VISAGE_DRAWN && !of) return;
+    visage_run(a->of, a->kit->ground, of, marks, b->of, b->px, out);
+}
+
+static void run_pelt(const StuffFound *o, const PeltAsk *a, Batch *b, Floats out) {
+    static const char ROWS[8];                  // by the row alone, as in the Rust: of two beasts in one stuff the first is asked
+    const Pelt *h = a->kit->pelt ? a->kit->pelt(a->kit->bodies, a->of) : NULL;
+    if (!h) { FILL(out, 0.f); return; }
+    uint32_t which;
+    PeltRow row = pelt_row(a->is, &which);
+    bool fresh;
+    PeltSaid *had = batch_kept(b, &ROWS[row], sizeof *had, &fresh);
+    if (fresh) {
+        const void *laid = NULL;
+        for (size_t i = 0; o && i < o->laid.n && !laid; i++) if (o->laid.p[i].row == row && !strcmp(o->laid.p[i].beast, a->beast)) laid = o->laid.p[i].laid;
+        pelt_rows(h, row, laid, b->p, b->n, b->px, had);
+    }
+    for (size_t i = 0; i < out.n; i++) out.p[i] = had[i].v[which];
+}
+
+static void run_scan(const StuffFound *o, const ScanAsk *a, const Batch *b, const Scene *s, Floats out) {
+    ScanLaid l;
+    if (a->number < 0 || !scan_lay(a->kit->scans, a->number, a->scale, s->tiled ? s->tile : 0.f, b->px, o ? o->p->threads : 1, &l)) { FILL(out, a->is == SCAN_ROUGH ? 0.85f : 0.f); return; }
+    scan_read(&l, a->is, b->p, b->n, out);
+    scan_let_go(&l);
+}
+static bool color_scan(void *of, const void *scan, const Batch *b, const Scene *s, V3s out) {
+    (void)of;
+    const ScanAsk *a = scan;
+    ScanLaid l;
+    if (a->number < 0 || !scan_lay(a->kit->scans, a->number, a->scale, s->tiled ? s->tile : 0.f, b->px, 1, &l)) return false;
+    scan_color(&l, &a->tint, b->p, b->n, out);
+    scan_let_go(&l);
+    return true;
+}
+
+static void run_any(void *of, const void *what, Batch *b, const Scene *s, Floats out) {
+    const StuffFound *o = of;
+    switch (((const What *)what)->is) {
+        case STUFF_SCAN: run_scan(o, what, b, s, out); return;
+        case STUFF_ORNAMENT: run_ornament(o, what, b, s, out); return;
+        case STUFF_SEWN: run_sewn(o, what, b, out); return;
+        case STUFF_FACE: { const FaceAsk *a = what; facial_run(a->of, a->is, b->p, out); return; }
+        case STUFF_HAIRS: { const HairsAsk *a = what; facial_hairs(a->of, a->much, a->length, a->seed, b->p, b->n, b->px, out); return; }
+        case STUFF_UNDER: facial_under(((const UnderAsk *)what)->of, b->p, out); return;
+        case STUFF_VISAGE: run_visage(o, what, b, s, out); return;
+        case STUFF_HIDE: { const HideAsk *a = what; marked_run(a->of && a->kit->marked ? a->kit->marked(a->kit->bodies, a->of) : NULL, a->is, b, out); return; }
+        case STUFF_PELT: run_pelt(o, what, b, out); return;
+        default: give_up("a surface nobody here knows");
+    }
+}
+
+// ---- how a carpenter and a mason would have laid it
+static const Plank *wood_at(const StuffFound *o, const Batch *b, size_t i) { return plank_get(&o->planks, face_at(o, b, i)); }
+static bool boards_at(void *of, const Batch *b, double wide_, Boards out) {
+    const StuffFound *o = of;
+    if (!o || !o->planks.all.n) return false;
+    for (size_t i = 0; i < out.n; i++) { const Plank *w = wood_at(o, b, i); out.p[i] = w ? plank_at(w, b->p.p[i], AT(b->n, i), wide_) : (Board){.off = FLT_MAX}; }
+    return true;
+}
+static bool ends_at(void *of, const Batch *b, Floats out) {
+    const StuffFound *o = of;
+    if (!o || !o->planks.all.n) return false;
+    for (size_t i = 0; i < out.n; i++) { const Plank *w = wood_at(o, b, i); out.p[i] = w ? plank_end(w, b->p.p[i], AT(b->n, i)) : 0.f; }
+    return true;
+}
+static bool course_of(void *of, const Batch *b, float length, float high, V2s out) {
+    const StuffFound *o = of;
+    if (!o || !o->courses.n) return false;
+    for (size_t i = 0; i < out.n; i++) { uint32_t part = AT(b->part, i); if (part < o->courses.n) out.p[i] = course_at(&o->courses.p[part], b->p.p[i], AT(b->n, i), length, high); }
+    return true;
+}
+static bool grain_of(const void *found, uint32_t face, V3 at, V3 n, Grain *out) {
+    const StuffFound *o = found;
+    const Plank *w = o ? plank_get(&o->planks, face) : NULL;
+    if (!w) return false;
+    V3 x[3];
+    plank_axes(w, at, x);
+    bool second = plank_along(w, n) == 1;
+    for (int k = 0; k < 3; k++) out->axes[k] = x[second ? (k + 1) % 3 : k];
+    out->cut = w->cut;
+    return true;
+}
+
+// ------------------------------------------------------------------ what is told of it, and the fine tiles
+
+static const PaintWay *along_of(void *of, const What *what) { (void)of; return what->is == STUFF_ORNAMENT ? ((const OrnAsk *)(const void *)what)->along : NULL; }
+static bool marks_of(void *of, Mem *m, const What *what, Words *add_) {
+    (void)of;
+    if (what->is == STUFF_VISAGE) for (int k = 0; k < VISAGE_MARKS; k++) PUSH(m, *add_, visage_marks[k]);
+    return what->is == STUFF_HIDE && ((const HideAsk *)(const void *)what)->of;
+}
+static FineMark mark_of(const FineOf *all, size_t n) {
+    GrainOf two[64];
+    size_t k = 0;
+    // No pixel has more tiles over each other than there are numbers for one.
+    for (size_t i = 0; i < n; i++) { if (k == 64) give_up("more fine tiles over one another than there are"); two[k++] = (GrainOf){all[i].tile, all[i].much}; }
+    GrainMark g = grain_mark(two, k);
+    return (FineMark){{g.tile[0], g.tile[1]}, g.much};
+}
+static bool fine_of(void *of, Mem *m, const FineAsk *f, Bytes *png) {
+    (void)of;
+    const PaintAsk *a = f->ask;
+    const Mesh *mesh = a->model->mesh;
+    const uint32_t *slot = by_face(mesh, "mat");
+    Mem own;
+    mem_open(&own);
+    GrainRuns runs = grain_runs(&own, mesh, a->model->layout, f->frames, (GrainWood){f->found, grain_of}, a->grain, f->metres);
+    GrainMarks marks = {0};
+    SIZED(&own, marks, f->marks.n);
+    for (size_t i = 0; i < marks.n; i++) marks.p[i] = (GrainMark){{f->marks.p[i].tile[0], f->marks.p[i].tile[1]}, f->marks.p[i].much};
+    Ids slots = {0};
+    SIZED(&own, slots, faces_of(mesh));
+    for (size_t i = 0; i < slots.n; i++) slots.p[i] = slot ? slot[i] : 0;
+    Wrong w;
+    bool ok = grain_compose(m, marks, a->faces, a->side, &runs, a->model->layout->piece, slots, f->large, a->margin, a->tiled, f->threads, png, &w);
+    mem_close(&own);
+    return ok;
+}
+
+Stuffs stuff_ways(const StuffKit *kit) {
+    return (Stuffs){.of = (void *)(uintptr_t)kit, .along = along_of, .marks = marks_of, .find = find_all, .above = {.run = run_any, .boards = boards_at, .ends = ends_at, .course = course_of}, .grain = grain_of,
+        .scans = {.color = color_scan}, .mark = mark_of, .fine = fine_of};
+}

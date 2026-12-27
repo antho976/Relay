@@ -1,0 +1,144 @@
+#include "stuff/asks.h"
+#include "stuff/scans.h"
+#include "call/call.h"
+
+static const char *word_of(Mem *m, Text t) { size_t cap = 0; char *p = mem_grow(m, NULL, &cap, t.n + 1, 1); copy(p, t.p, t.n); return p; }
+static void *room(Mem *m, size_t bytes) { size_t cap = 0; return mem_grow(m, NULL, &cap, 1, bytes); }
+#define NEW(m, T, ...) ({ T *new_ = room(m, sizeof(T)); *new_ = (T)__VA_ARGS__; new_; })
+static Field *kept(Mem *m, Field f) { Field *p = room(m, sizeof *p); *p = f; return p; }
+
+PaintWay stuff_way(Mem *m, const RLines *of) {
+    PaintWay out = {{0}};
+    for (size_t i = 0; i < of->a.n; i++) {
+        Strand one = {0};
+        for (size_t k = 0; k < of->a.p[i].n; k++) {
+            const RLineOn *p = &of->a.p[i].p[k];
+            PUSH(m, one, p->is == LINE_ON_OUT ? (On){.out = true, .at = p->out.a, .dir = p->out.b} : (On){.at = p->near});
+        }
+        PUSH(m, out.of, one);
+    }
+    return out;
+}
+
+static Pattern pattern(const RPattern *p) {
+    return (Pattern){.kind = (PatternKind)p->kind, .size = p->size, .stretch = {p->stretch.c[0], p->stretch.c[1], p->stretch.c[2]}, .octaves = p->octaves, .rough = p->rough, .warp = p->warp, .seed = p->seed,
+        .share = p->share, .wide = p->wide, .shift = p->shift, .fine = p->fine, .boards = p->boards, .laid = (Lie)p->laid};
+}
+_Static_assert((int)PATTERN_KIND_SMOOTH == (int)P_SMOOTH && (int)PATTERN_KIND_WOOD == (int)P_WOOD && (int)PATTERN_KIND_BRICKS == (int)P_BRICKS && (int)PATTERN_KIND_JOINT == (int)P_JOINT && (int)PATTERN_KIND_VEINS == (int)P_VEINS
+    && (int)RLIE_MODEL == (int)LIE_MODEL && (int)RLIE_COMBED == (int)LIE_COMBED && (int)FIELD_HOW_ADD == (int)ADD && (int)FIELD_HOW_MAX == (int)MAX && (int)LINE_IS_OFF == (int)LINE_OFF && (int)LINE_IS_ALONG == (int)LINE_ALONG
+    && (int)ORN_IS_MASK == (int)GILD_MASK && (int)ORN_IS_CREST == (int)GILD_CREST && (int)ORN_IS_OFF == (int)GILD_OFF && (int)ORN_IS_GROUND == (int)GILD_GROUND && (int)SEWN_KIND_HEM == (int)SEWN_HEM && (int)SEWN_KIND_EDGE == (int)SEWN_EDGE
+    && (int)SCAN_IS_HEIGHT == (int)SCAN_HEIGHT && (int)SCAN_IS_ROUGH == (int)SCAN_ROUGH, "the words of a recipe are in another order than what they are painted by");
+
+static Field above(const What *what, uint32_t dear) { return paint_above(what, dear); }
+static Field stamp(Mem *m, const RFieldStamp *s) {
+    Stamp *t = NEW(m, Stamp, {.at = s->at, .up = s->up, .has = s->dir.is, .size = s->size, .ring = s->ring, .soft = s->soft, .deep = s->deep});
+    if (s->dir.is) t->dir = s->dir.v;
+    for (size_t i = 0; i < s->loops.n; i++) PUSH(m, t->loops, s->loops.p[i]);
+    return (Field){.is = F_STAMP, .stamp = t};
+}
+static Field sewn(Mem *m, const RFieldSewn *s, const char *said) {
+    SewnAsk a = {.what = {STUFF_SEWN, said}, .kind = (SewnKind)s->kind};
+    switch (s->is_.is) {
+        case SEWN_IS_CLOTH: a.is = SEWN_CLOTH; break;
+        case SEWN_IS_OFF: a.is = SEWN_OFF; break;
+        case SEWN_IS_IN: a.is = SEWN_IN; break;
+        case SEWN_IS_THREAD: a.is = SEWN_THREAD; a.by = s->is_.thread.by; a.length = s->is_.thread.long_; a.gap = s->is_.thread.gap; a.wide = s->is_.thread.wide; break;
+        case SEWN_IS_PUCKER: a.is = SEWN_PUCKER; a.size = s->is_.pucker.size; a.by = s->is_.pucker.by; break;
+        default: give_up("a seam asked for what it has not");
+    }
+    return above(&NEW(m, SewnAsk, a)->what, 12);
+}
+static Field ornament(Mem *m, const RFieldOrnament *o, const char *said, const StuffKit *kit) {
+    OrnAsk a = {.what = {STUFF_ORNAMENT, said}, .kit = kit, .of = o->of, .is = (GildIs)o->is_, .set = word_of(m, call_json_text(m, recipe_way_ROrnSet(), o->of))};
+    if (o->of->place.is == ORN_PLACE_ALONG) { PaintWay w = stuff_way(m, &o->of->place.along); a.along = NEW(m, PaintWay, w); }
+    return above(&NEW(m, OrnAsk, a)->what, 12);
+}
+static const Field *may(Mem *m, const RField *of, const StuffKit *kit) { return of ? kept(m, stuff_field(m, of, kit)) : NULL; }
+
+Field stuff_field(Mem *m, const RField *f, const StuffKit *kit) {
+#define SAID word_of(m, call_json_text(m, recipe_way_RField(), f))
+#define ONE_IN(of_) Fields in = {0}; Field one = stuff_field(m, of_, kit); PUSH(m, in, one)
+    switch (f->is) {
+        case FIELD_NUM: return field_num(f->num);
+        case FIELD_NOISE: return (Field){.is = F_NOISE, .noise = pattern(&f->noise)};
+        case FIELD_AO: return (Field){.is = F_AO, .a = f->ao};
+        case FIELD_EDGE: return (Field){.is = F_EDGE, .a = f->edge};
+        case FIELD_CAVITY: return (Field){.is = F_CAVITY, .a = f->cavity};
+        case FIELD_THIN: return (Field){.is = F_THIN, .a = f->thin};
+        case FIELD_PROUD: return (Field){.is = F_PROUD, .a = f->proud};
+        case FIELD_BESIDE: return (Field){.is = F_BESIDE, .a = f->beside.r, .mats = f->beside.of};
+        case FIELD_RIM: return rim_field(m, f->rim, false);
+        case FIELD_CREASE: return rim_field(m, f->crease, true);
+        case FIELD_RAISED: return (Field){.is = F_RAISED, .a = f->raised.wide, .b = f->raised.by};
+        case FIELD_SUNK: return (Field){.is = F_SUNK, .a = f->sunk.wide, .b = f->sunk.by};
+        case FIELD_AXIS: return (Field){.is = F_AXIS, .k = f->axis};
+        case FIELD_FLAT: return (Field){.is = F_FLAT, .k = f->flat};
+        case FIELD_FACING: return (Field){.is = F_FACING, .p = f->facing};
+        case FIELD_TOWARD: return (Field){.is = F_TOWARD, .p = f->toward.a, .q = f->toward.b};
+        case FIELD_BALL: return (Field){.is = F_BALL, .p = f->ball.at, .q = f->ball.r};
+        case FIELD_ROOM: return (Field){.is = F_ROOM, .p = f->room.a, .q = f->room.b};
+        case FIELD_LINE: { PaintWay w = stuff_way(m, &f->line.points); return (Field){.is = F_LINE, .k = f->line.is_, .line = NEW(m, PaintWay, w)}; }
+        case FIELD_STITCH: { PaintWay w = stuff_way(m, &f->stitch.points); return (Field){.is = F_STITCH, .line = NEW(m, PaintWay, w), .stitch = {.length = f->stitch.long_, .gap = f->stitch.gap, .wide = f->stitch.wide, .off = f->stitch.off}}; }
+        case FIELD_FACE: return above(&NEW(m, FaceAsk, {.what = {STUFF_FACE, SAID}, .kit = kit, .of = f->face.of, .is = (RFaceIs)f->face.is_})->what, 12);
+        case FIELD_HAIRS: return above(&NEW(m, HairsAsk, {.what = {STUFF_HAIRS, SAID}, .kit = kit, .of = f->hairs.of, .much = (float)f->hairs.much, .length = (float)f->hairs.long_, .seed = f->hairs.seed})->what, 12);
+        case FIELD_VISAGE: return above(&NEW(m, VisageAsk, {.what = {STUFF_VISAGE, SAID}, .kit = kit, .of = f->visage})->what, 12);
+        case FIELD_HIDE: return above(&NEW(m, HideAsk, {.what = {STUFF_HIDE, SAID}, .kit = kit, .of = f->hide.of, .is = f->hide.is_})->what, 12);
+        case FIELD_PELT: return above(&NEW(m, PeltAsk, {.what = {STUFF_PELT, SAID}, .kit = kit, .of = &f->pelt.of, .is = f->pelt.is_, .beast = word_of(m, call_json_text(m, recipe_way_RBeast(), &f->pelt.of))})->what, 12);
+        case FIELD_UNDER: return above(&NEW(m, UnderAsk, {.what = {STUFF_UNDER, SAID}, .kit = kit, .of = f->under.of})->what, 1);
+        case FIELD_NEAR: return (Field){.is = F_NEAR, .points = f->near.points, .a = f->near.r};
+        case FIELD_STAMP: return stamp(m, &f->stamp);
+        case FIELD_ORNAMENT: return ornament(m, &f->ornament, SAID, kit);
+        case FIELD_SEWN: return sewn(m, &f->sewn, SAID);
+        case FIELD_PART: return (Field){.is = F_PART};
+        case FIELD_SCAN: return above(&NEW(m, ScanAsk, {.what = {STUFF_SCAN, SAID}, .kit = kit, .number = scan_number(word_of(m, f->scan.of)), .scale = f->scan.scale, .is = (ScanIs)f->scan.is_})->what, 1);
+        case FIELD_TALL: return (Field){.is = F_TALL};
+        case FIELD_MARK: return field_mark(word_of(m, f->mark));
+        case FIELD_OP: {
+            Field all = {.is = F_OP, .k = (How)f->op.how};
+            for (size_t i = 0; i < f->op.of.n; i++) { Field one = stuff_field(m, &f->op.of.p[i], kit); PUSH(m, all.of, one); }
+            return all;
+        }
+        case FIELD_STEP: return field_step(m, stuff_field(m, f->step.of, kit), f->step.a, f->step.b);
+        case FIELD_CURVE: return field_curve(m, stuff_field(m, f->curve.of, kit), f->curve.points);
+        case FIELD_WAVE: { ONE_IN(f->wave.of); return (Field){.is = F_WAVE, .a = f->wave.period, .of = in}; }
+        case FIELD_POW: return field_pow(m, stuff_field(m, f->pow.of, kit), f->pow.by);
+        default: give_up("a field of a kind there is not");
+    }
+}
+
+static Paint paint(Mem *m, const RPaint *p, const StuffKit *kit) {
+    if (!p) return (Paint){.is = PAINT_NONE};
+    switch (p->is) {
+        case RPAINT_ONE: return (Paint){.is = PAINT_ONE, .one = p->one};
+        case RPAINT_RAMP: return (Paint){.is = PAINT_RAMP, .field = stuff_field(m, &p->ramp.a, kit), .colours = p->ramp.b};
+        default: break;
+    }
+    const RPaintScan *s = &p->scan;
+    ScanAsk a = {.what = {STUFF_SCAN, word_of(m, call_json_text(m, recipe_way_RPaint(), p))}, .kit = kit, .number = scan_number(word_of(m, s->of)), .scale = s->scale, .tint = {.has = s->tint.to.is, .grows = s->tint.earth.is}};
+    if (a.tint.has) a.tint.to = s->tint.to.v;
+    if (a.tint.grows) a.tint.earth = s->tint.earth.v;
+    return (Paint){.is = PAINT_SCAN, .scan = NEW(m, ScanAsk, a)};
+}
+Coats stuff_coats(Mem *m, const RLayers *of, const StuffKit *kit) {
+    Coats out = {0};
+    for (size_t i = 0; i < of->n; i++) {
+        const RLayer *l = &of->p[i];
+        Coat c = {.level = l->level, .fill = l->fill, .multiply = l->multiply};
+        c.color = paint(m, l->color, kit);
+        c.glow = paint(m, l->glow, kit);
+        c.rough = may(m, l->rough, kit);
+        c.metal = may(m, l->metal, kit);
+        c.height = may(m, l->height, kit);
+        c.mask = may(m, l->mask, kit);
+        c.alpha = may(m, l->alpha, kit);
+        if (l->grain.is) { c.grain = l->grain.v.a; c.grain_scale = l->grain.v.b; }
+        if (l->like.is) c.like = word_of(m, l->like.v);
+        if (l->lean) {
+            Field *three = room(m, 3 * sizeof *three);
+            for (int k = 0; k < 3; k++) three[k] = stuff_field(m, &l->lean->c[k], kit);
+            c.lean = three;
+        }
+        PUSH(m, out, c);
+    }
+    return out;
+}

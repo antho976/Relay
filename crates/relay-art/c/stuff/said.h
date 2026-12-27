@@ -1,7 +1,6 @@
 // c/recipe/recipe.h beside c/tex and c/paint, which have some of the same words: here the recipe's own go by other names. A file that needs
 // both has this one first.
 #pragma once
-#define Way RecipeWay
 #define Kind StarKind
 #define P_KINDS STAR_P_KINDS
 #define LIE_MODEL RLIE_MODEL
@@ -13,7 +12,6 @@
 #define GREEN_UNREAL RGREEN_UNREAL
 #define GREEN_GODOT RGREEN_GODOT
 #include "recipe/recipe.h"
-#undef Way
 #undef Kind
 #undef P_KINDS
 #undef LIE_MODEL

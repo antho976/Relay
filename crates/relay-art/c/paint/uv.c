@@ -98,6 +98,8 @@ static Ids twins_of(Mem *mem, const Sheeted *s, Flags on, unsigned threads) {
     return twin;
 }
 
+Ids uv_twins(Mem *m, const Mesh *mesh, Flags on, unsigned threads) { Sheeted s = sheeted(mesh, on); return twins_of(m, &s, on, threads); }
+
 // ------------------------------------------------------------------ cutting
 
 /// How far a set of directions is from lying in one plane through the middle: 0 for a flat face or a cylinder, a third for a ball. The

@@ -42,6 +42,48 @@ static MatsLook look(uint32_t *s, bool bad) {
     return l;
 }
 
+/// A word there may be, or one like it, or letters.
+static Text word(Mem *m, uint32_t *s, const RTexts *all) {
+    Bytes b = {0};
+    Text w = all->p[next(s) % all->n];
+    static const char *const ENDS[8] = {"_8e2622", "_laced_c9a24a", "_c9a24a", "\xe2\x84\xaa", " ", "\xc3", "_", "#a1b2c3"};
+    if (next(s) % 8) bytes_put(m, &b, w.p, w.n);
+    for (uint32_t k = next(s) % 3; k > 0; k--) { const char *e = ENDS[next(s) % 8]; bytes_put(m, &b, e, strlen(e)); }
+    if (b.n && next(s) % 4 == 0) b.p[next(s) % b.n] = (uint8_t)(next(s) % 128);
+    if (b.n && next(s) % 9 == 0) b.n--;
+    // As a text from outside is before it comes here: good UTF-8.
+    return (Text){(const char *)b.p, utf8_good(b.p, b.n)};
+}
+static uint64_t words(uint32_t *s, uint32_t times, bool bad) {
+    uint64_t h = 1;
+    Mem m;
+    mem_open(&m);
+    RTexts all = mats_all(&m);
+    RTextMats told = mats_stock(&m);
+    Star *star = star_open(&m, &(StarRules){.steps = 1000, .bytes = (size_t)1 << 26, .calls = 50, .deep = 50, .nest = 50, .stack = (size_t)1 << 19, .file = "x"});
+    for (uint32_t i = 0; i < times; i++) {
+        Mem own;
+        mem_open(&own);
+        Text w = i < all.n ? all.p[i] : word(&own, s, &all);
+        MatsLook l = look(s, bad);
+        RLayers out = {0};
+        RStuff stuff;
+        mats_paint(&own, w, &l, &out);
+        mats_named(&own, w, &told, &out);
+        Text said = recipe_debug(&own, recipe_way_RLayers(), &out);
+        h = hashed(h, said.p, said.n);
+        if (mats_stuff(&own, w, &stuff)) { said = recipe_debug(&own, recipe_way_RStuff(), &stuff); h = hashed(h, said.p, said.n); }
+        RTextOpt dye = mats_dyed(&own, w);
+        if (dye.is) h = hashed(h, dye.v.p, dye.v.n);
+        const MatsFabric *f = mats_fabric(&own, w);
+        h = h * 31 + (uint64_t)(mats_tile(&own, w) + 1) + (f ? (uint64_t)(f - mats_fabrics) + 300 : 0);
+        if (!f) { said = mats_no_fabric(star, &own, w, "`fabric`: "); h = hashed(h, said.p, said.n); }
+        mem_close(&own);
+    }
+    mem_close(&m);
+    return h;
+}
+
 int main(int n, char **a) {
     uint32_t none = 0, s = 7;
     uint64_t sum = 1;
@@ -70,6 +112,7 @@ int main(int n, char **a) {
         sum = hashed(sum, said.p, said.n);
         mem_close(&m);
     }
+    sum = sum * 31 + words(&s, fuzz ? times : 400, fuzz);
     printf("%u were none: %016llx\n", none, (unsigned long long)sum);
     return 0;
 }
