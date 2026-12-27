@@ -1,4 +1,5 @@
 #include <float.h>
+#include <stddef.h>
 #include "human/flesh.h"
 
 /// Steps across a block: where the skin is plain, and on a hand or a foot.
@@ -157,6 +158,19 @@ static StandTree tree_new(Mem *m, V3s at, Tris tris, Flags fine) {
         PUSH(m, o.id, t);
         PUSH(m, o.fine, fine.n && (AT(fine, v[0]) || AT(fine, v[1]) || AT(fine, v[2])));
     }
+    for (size_t i = 0; i < o.boxes.n; i++) {
+        const StandBox *b = &AT(o.boxes, i);
+        PUSH(m, o.leaf, (uint32_t)o.fours.n);
+        if (!b->many) continue;
+        StandFour q;
+        for (uint32_t j = 0; j < 4; j++) {
+            // What there is too little of is its first once more, and not looked at.
+            const V3 *t = AT(o.tri, b->at + (j < b->many ? j : 0)).p;
+            V3 ab = sub(t[1], t[0]), ac = sub(t[2], t[0]);
+            for (int k = 0; k < 3; k++) { q.a[k][j] = t[0].c[k]; q.b[k][j] = t[1].c[k]; q.c[k][j] = t[2].c[k]; q.ab[k][j] = ab.c[k]; q.ac[k][j] = ac.c[k]; }
+        }
+        PUSH(m, o.fours, q);
+    }
     return o;
 }
 
@@ -184,15 +198,57 @@ static float near_tri(V3 p, const Tri3 *t) {
     float k = va + vb + vc;
     return k <= 0.f ? off_at(ap, ab, ac, 0.f, 0.f) : off_at(ap, ab, ac, vb / k, vc / k);
 }
-static float off_box(const StandBox *b, V3 p) {
-    float s = -0.f;
-    for (int k = 0; k < 3; k++) { float x = mostf(mostf(b->lo.c[k] - p.c[k], p.c[k] - b->hi.c[k]), 0.f); s += x * x; }
-    return s;
+typedef float F4 __attribute__((vector_size(16)));
+typedef int32_t I4 __attribute__((vector_size(16)));
+static inline F4 four(const float *p) { F4 v; memcpy(&v, p, sizeof v); return v; }
+static inline F4 all4(float x) { return (F4){x, x, x, x}; }
+/// `a` where `is`, else `b`.
+static inline F4 which(I4 is, F4 a, F4 b) { return (F4)((is & (I4)a) | (~is & (I4)b)); }
+static inline F4 dot4(const F4 a[3], const F4 b[3]) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+_Static_assert(LEAF == 4, "a box at the bottom has four triangles at most");
+/// `near_tri` of four at once, by the same sums: every way out of it is worked out as what it divides by what, the first that holds is taken.
+static F4 near_four(V3 p, const StandFour *t) {
+    const F4 none = all4(0.f), one = all4(1.f);
+    F4 ab[3], ac[3], ap[3], bp[3], cp[3];
+    for (int k = 0; k < 3; k++) { F4 x = all4(p.c[k]); ab[k] = four(t->ab[k]); ac[k] = four(t->ac[k]); ap[k] = x - four(t->a[k]); bp[k] = x - four(t->b[k]); cp[k] = x - four(t->c[k]); }
+    F4 d1 = dot4(ab, ap), d2 = dot4(ac, ap), d3_ = dot4(ab, bp), d4 = dot4(ac, bp), d5 = dot4(ab, cp), d6 = dot4(ac, cp);
+    F4 vc = d1 * d4 - d3_ * d2, vb = d5 * d2 - d1 * d6, va = d3_ * d6 - d5 * d4, k = va + vb + vc;
+    I4 flat = k <= none, edge = (va <= none) & (d4 - d3_ >= none) & (d5 - d6 >= none), is;
+    F4 v = which(flat, none, vb), vd = which(flat, one, k), w = which(flat, none, vc), wd = vd;
+    w = which(edge, d4 - d3_, w); wd = which(edge, (d4 - d3_) + (d5 - d6), wd);
+#define TAKE(when, v1, v2, w1, w2) is = when; v = which(is, v1, v); vd = which(is, v2, vd); w = which(is, w1, w); wd = which(is, w2, wd); edge &= ~is
+    TAKE((vb <= none) & (d2 >= none) & (d6 <= none), none, one, d2, d2 - d6);
+    TAKE((d6 >= none) & (d5 <= d6), none, one, one, one);
+    TAKE((vc <= none) & (d1 >= none) & (d3_ <= none), d1, d1 - d3_, none, one);
+    TAKE((d3_ >= none) & (d4 <= d3_), one, one, none, one);
+    TAKE((d1 <= none) & (d2 <= none), none, one, none, one);
+#undef TAKE
+    v = v / vd;
+    w = w / wd;
+    v = which(edge, one - w, v);
+    F4 d[3];
+    for (int i = 0; i < 3; i++) d[i] = ap[i] - (ab[i] * v + ac[i] * w);
+    return dot4(d, d);
+}
+/// How far a point is from a box, squared.
+static inline float off_box(const StandBox *b, F4 p) {
+    const I4 three = {-1, -1, -1, 0};
+    F4 lo, hi;
+    _Static_assert(offsetof(StandBox, hi) == 12 && sizeof(StandBox) == 32, "four numbers are read from each corner");
+    memcpy(&lo, b, sizeof lo);
+    memcpy(&hi, (const char *)b + offsetof(StandBox, hi), sizeof hi);
+    lo = (F4)((I4)lo & three) - p;
+    hi = p - (F4)((I4)hi & three);
+    F4 x = which(lo > hi, lo, hi);
+    x = (F4)((I4)x & (x > all4(0.f)));
+    x = x * x;
+    return x[0] + x[1] + x[2];
 }
 typedef struct { size_t tri; float d; } Best;
 /// The nearest triangle and how far it is, squared, looked for from one that is known to be near.
 static Best tree_nearest(const StandTree *t, V3 p, size_t from) {
     Best best = {from, near_tri(p, &AT(t->tri, from))};
+    const F4 at = {p.c[0], p.c[1], p.c[2], 0.f};
     struct { uint32_t i; float d; } stack[48];
     size_t n = 1;
     stack[0].i = 0;
@@ -203,11 +259,12 @@ static Best tree_nearest(const StandTree *t, V3 p, size_t from) {
         if (stack[n].d >= best.d) continue;
         const StandBox *b = &AT(t->boxes, i);
         if (b->many) {
-            for (uint32_t k = b->at; k < b->at + b->many; k++) { float d = near_tri(p, &AT(t->tri, k)); if (d < best.d) best = (Best){k, d}; }
+            F4 d = near_four(p, &AT(t->fours, AT(t->leaf, i)));
+            for (uint32_t k = 0; k < b->many; k++) if (d[k] < best.d) best = (Best){b->at + k, d[k]};
             continue;
         }
         uint32_t l = i + 1, r = b->at;
-        float dl = off_box(&AT(t->boxes, l), p), dr = off_box(&AT(t->boxes, r), p);
+        float dl = off_box(&AT(t->boxes, l), at), dr = off_box(&AT(t->boxes, r), at);
         bool left = dl < dr;
         SPOT(stack, n).i = left ? r : l; SPOT(stack, n).d = left ? dr : dl; n++;
         SPOT(stack, n).i = left ? l : r; SPOT(stack, n).d = left ? dl : dr; n++;

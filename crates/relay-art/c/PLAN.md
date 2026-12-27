@@ -84,6 +84,8 @@ What planted bugs showed (27 Dec): reading a freed list and reading leftovers in
 | effect: sheets of frames for a game | 600 | effect/ | 30 sheets, 151 million bytes of pixels, every file alike to the byte; what a shader reads of ten kinds | clean | one thread 40 to 58 % of the Rust's time, eight 35 % (one sheet of dust) |
 | orn: ornament for a border, a field, a rank's plates, openwork | 1,757 | orn/ | 527 panels of the recipes and made up ones: 3,117 million numbers, bit for bit | clean | one thread 86 to 106 % of the Rust's time, eight mostly 54 to 95 % |
 | model: twenty steps on bodies (copies, sweeps, rope, wrap, fuse, mend ..), letters and drawn paths, finishing (normals, dirt, hulls), tangents, .glb and .stl read | 3,770; the crates bevy_mikktspace (1,000) and of ttf-parser what a letter needs | model/ | **347 assets of the recipes made, joined and finished by the C: 2,260 million numbers**, 4,000 made up steps, 2,500 bodies finished, tangents of 48 assets and 4,000 made up ones, 20,000 .glb and 6,000 .stl (whole and spoilt), fonts and paths: bit for bit | clean | steps 15 to 90 % on one thread, finishing 39 to 66 % (one of three 130 % in pieces), eight threads 18 to 83 %; tangents 34 % |
+| rig: skeletons, skins and clips: poses, normals, two skeletons matched, a clip onto another body, what rests, parts, put on a body, feet and size | 2,189 of src/rig, and of motion.rs what measures | rig/ | the figures and clips of acting.star and physics.star, made up ones: 2.1 million answers (each a point, a skin or a pose), bit for bit | clean | of the Rust's time, the PC busy, one thread and six: the skin in 60 poses 77 and 74 %, with its normals 29 and 21 %, a clip onto a body 44 and 49 % |
+| human: people: flesh, muscle, fat, the skin's net, head, face, eyes, teeth, lids, hair, hands, feet, what grows, what moves, the seam at a neck | 10,681 of src/rig/human, grow.rs, neck.rs, `add_eyes` | human/ | 70 whole people of all ten kinds (60 million answers), 45 bodies below the head, 80 laid with flesh, 40 heads (1,500 once), 36 that cannot be (16 refused, in the same words), 7 people of the recipes through figure, finish and morphs, bit for bit | clean | a whole person: 61 to 73 % of the Rust's time on six threads (toon 192 %, 1.0 s to 0.5), 61 to 99 % on one (toon 117 %), the PC busy |
 
 Where mesh is not the Rust, on purpose: a mesh with places that are not there is refused by `mesh_wrong` (the Rust stops at it); a face of
 five corners or more whose corners are no numbers is cut as a fan (the Rust's cutter stops); a point as far off as cells can be
@@ -137,7 +139,14 @@ Handed in: `Flatwork` (outlines grown, cut and sliced: the crate's CrossSection)
 figures make), `SculptNeeds.numbers`, the fonts' bytes, and `Hollows`, the memory of what is shut in, which the caller opens and closes.
 Rust's `atanh` is `0.5 * log1p(2x / (1 - x))`, not C's: whoever ports one writes it so.
 
+Where rig and human are not the Rust, on purpose: a sole with nothing on it is empty; `moved_onto` refuses a clip of more frames than 2^24 (fps 0);
+`rind_count` sums one after another (the Rust's sum is by threads); a skin of no triangles, or in too many blocks, stops. The head everyone is made
+from (`HeadLore`, by `skull_lore`) is made once by the caller and handed to all; that the last bodies made are kept, in memory or on the disk, is
+the caller's too. The nearest triangle in stand.c is looked for four at a time, by the same sums in the same order of boxes. human/head.h includes
+recipe/recipe.h, so it cannot stand beside solid.h or tex/field.h; human.h, make.h and rind.h can. Not here: hand, palm, elbow and feet (motion/).
+
 ## Later (ideas, not now)
 - Of two beasts painted in one stuff the places keep what the first said (`Batch.hides` goes by the row alone). The same in both.
 - `Bvh::ray` and `meets` given `f32::MAX` as the limit go through the whole tree where nothing is met: a box that is missed is
   "at" f32::MAX, which is not past the limit. 340 us a ray in place of under one, at 30,000 triangles. The same in both; the Rust could have it mended too.
+- `whole_body`, `whole_finish` and `whole_morphs` do for beasts too, and `facial_hairline` for groom: one of each is enough.

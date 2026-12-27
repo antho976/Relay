@@ -64,7 +64,10 @@ void strand_curve(const float *rows, size_t n, size_t wide, float x, float *out)
 // ---- stand.rs: a skin made of triangles, how far off it is kept in small blocks round it; its left half is given
 typedef struct { V3 lo, hi; uint32_t at, many; } StandBox;
 LIST(StandBox, StandBoxes);
-typedef struct { Tri3s tri; Ids id; Flags fine; StandBoxes boxes; } StandTree;
+/// Four triangles side by side: their first corners, and the ways from there to the second and to the third.
+typedef struct { float a[3][4], b[3][4], c[3][4], ab[3][4], ac[3][4]; } StandFour;
+LIST(StandFour, StandFours);
+typedef struct { Tri3s tri; Ids id; Flags fine; StandBoxes boxes; Ids leaf; StandFours fours; } StandTree;      // leaf: by box, which of the fours it has
 typedef struct { float c[6]; } Six;
 LIST(Six, Sixes);
 typedef struct { Six v[3]; } Six3;
