@@ -13,6 +13,7 @@
 #include "physics/stuff.h"
 #include "recipe/recipe.h"
 #include "motion/move.h"
+#include "dress/swung.h"
 
 // ---- world.c
 #define PH_SKIN 0.0006                                      // how far apart two surfaces at rest are held
@@ -243,10 +244,6 @@ typedef struct {
     bool (*onto)(void *of, Mem *m, const PhAsset *a, const char *mat, Json *to);
     NearAsk near;                                                        // starlib::nearest
 } PhShop;
-/// Bones in a row, for an engine's own spring bones: of what they are, the bone they hang on, and how thick what hangs on them is.
-struct Chain { const char *of, *parent; float radius; };
-/// What came of something that swings (rig/swing.rs Said). `line`: how long it is, and how far it swings in each clip.
-struct Swung { const char *of; size_t bones; float off_mm[2]; bool limbs; float on_limbs_mm[2]; float swings_mm, loop_mm; bool lined; float line; Floats in_clips; float ms; };
 /// Faces to be put on a figure, the asset they are of, and the bones they hang on by their place among the new ones.
 typedef struct { Mesh mesh; Hangs hangs; const PhAsset *built; } PhDress;
 LIST(PhDress, PhDresses);
