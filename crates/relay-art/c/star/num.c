@@ -342,6 +342,7 @@ void put_short(Buf *b, double d) {
     }
     int e;
     size_t n = shortest(d, t, &e);
+    if (star_in_tie(d) && t[n - 1] == '2') t[n - 1] = '3';
     if (e < 0) { put_s(b, "0."); for (int i = -1; i > e; i--) put_c(b, '0'); star_in_put(b, t, n); return; }
     for (size_t i = 0; i < n || i <= (size_t)e; i++) {
         if (i == (size_t)e + 1) put_c(b, '.');

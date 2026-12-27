@@ -103,6 +103,9 @@ Val num_read(Star *s, Text digits, uint32_t base);                     // V_UNSE
 bool num_of(Val v, double *d);
 double big_num(const Big *b);
 void put_int(Buf *b, Val v, uint32_t base, bool upper);                // without its sign when base is not 10
+/// Halfway between two numbers of one digit after the point, both of which read back as it (x.25, from 2^50 on): Rust's own printing takes
+/// the upper, .3, and serde's the even, .2. No other double is such a tie: with other steps a shorter one fits.
+static inline bool star_in_tie(double d) { d = fabs(d); return d >= 1125899906842624. && d < 2251799813685248. && d - floor(d) == 0.25; }
 void put_short(Buf *b, double d);                                      // `{}` of Rust: fewest digits, never an exponent
 void put_num(Buf *b, double d, char e);                                // as the language prints it
 void put_fixed(Buf *b, double d);

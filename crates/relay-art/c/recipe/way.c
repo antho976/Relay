@@ -34,6 +34,9 @@ static void say_real(Say *s, double x, bool half) {
         if (!dot) point++;
         SPOT(d, many_++) = t[i];
     }
+    // Halfway between two with one digit after the point Rust's own printing takes the upper and serde the even: only x.25 is that, where
+    // the next number is .25 on.
+    if (x - floor(x) == 0.25 && x >= (half ? 2097152. : 1125899906842624.) && x < (half ? 4194304. : 2251799813685248.) && d[many_ - 1] == '2') d[many_ - 1] = '3';
     size_t zeros = 0;
     while (zeros + 1 < many_ && d[zeros] == '0') zeros++;
     point += power - (int64_t)zeros;

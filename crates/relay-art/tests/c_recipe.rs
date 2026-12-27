@@ -94,6 +94,8 @@ fn apart(source: &str) -> Option<String> {
     Some(match (&rust, &c) {
         (Ok(a), Ok(b)) => { let k = (0..4).find(|k| a[*k] != b[*k]).unwrap(); part(["said", "said, as JSON", "stuffs", "stuffs, as JSON"][k], &a[k], &b[k]) }
         (Err(a), Err(b)) => {
+            // Where a loop that never ends is caught the Rust tells by its bytecode, not by the statement: a difference of c/star's, on purpose.
+            if a.3.contains("statements without finishing") && a.3 == b.3 { return None }
             // Of several names equally near the Rust takes what comes first in a hash table of its own.
             let cut = |m: &str| m.split("did you mean").next().unwrap().to_string();
             if a.3 != b.3 && a.3.contains("did you mean") && cut(&a.3) == cut(&b.3) && (a.0, a.1) == (b.0, b.1) && a.3.len().abs_diff(b.3.len()) < 12 { return None }
@@ -120,7 +122,7 @@ fn hold(all: Vec<(String, String)>, what: &str) {
         let (mut later, mut bad) = (Vec::new(), Vec::new());
         loop {
             let Some((name, source)) = all.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) else { return (later, bad) };
-            if std::env::var("RECIPE_SAY").is_ok() { eprintln!("{name}") }
+            if std::env::var("RECIPE_SAY").is_ok_and(|n| n == "1" || n == *name) { eprintln!("{name}\n{source}") }
             match apart(source) { None => {} Some(w) if w.starts_with("not in C yet: ") => later.push(w[14..].to_string()), Some(w) => bad.push(format!("{name}: {w}")) }
         }
     }).unwrap() }).collect();
@@ -146,6 +148,43 @@ fn recipes() -> Vec<(String, String)> {
     out
 }
 
+/// Every text in quotes of the tool's own sources that calls something: most are recipes of a line or a few.
+fn quoted() -> Vec<(String, String)> {
+    fn walk(d: &std::path::Path, out: &mut Vec<std::path::PathBuf>) { for f in std::fs::read_dir(d).unwrap().flatten() { let p = f.path(); if p.is_dir() { walk(&p, out) } else if p.extension().is_some_and(|e| e == "rs") { out.push(p) } } }
+    let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut files = Vec::new();
+    walk(&here.join("src"), &mut files); walk(&here.join("tests"), &mut files); files.sort();
+    let mut out = Vec::new();
+    for p in files.iter().filter(|p| !p.file_name().unwrap().to_string_lossy().starts_with("c_")) {
+        let t = std::fs::read_to_string(p).unwrap();
+        let (b, mut i, mut n) = (t.as_bytes(), 0, 0);
+        while i < b.len() {
+            match b[i] {
+                b'/' if b[i..].starts_with(b"//") => while i < b.len() && b[i] != b'\n' { i += 1 },
+                b'\'' if b.get(i + 2) == Some(&b'\'') => i += 3,
+                b'\'' if b.get(i + 1) == Some(&b'\\') => i += 4,
+                b'r' if b[i..].starts_with(b"r#\"") => i += 3 + t[i + 3..].find("\"#").unwrap_or(0) + 2,
+                b'"' => {
+                    let mut s = Vec::new(); i += 1;
+                    while i < b.len() && b[i] != b'"' {
+                        if b[i] == b'\\' && i + 1 < b.len() {
+                            i += 2;
+                            match b[i - 1] { b'n' => s.push(b'\n'), b't' => s.push(b'\t'), b'\n' => while i < b.len() && b[i].is_ascii_whitespace() { i += 1 }, c => s.push(c) }
+                        } else { s.push(b[i]); i += 1 }
+                    }
+                    i += 1; n += 1;
+                    let s = String::from_utf8_lossy(&s).replace("{{", "{").replace("}}", "}");
+                    if s.contains('(') && s.contains(')') { out.push((format!("{}\"{n}", p.file_name().unwrap().to_string_lossy()), format!("a = Asset(\"SM_Q\")\ns = solid.box((1, 1, 1))\n{s}\n"))); if s.contains("Asset(") { out.push((format!("{}\"{n}'", p.file_name().unwrap().to_string_lossy()), s)) } }
+                }
+                _ => i += 1,
+            }
+        }
+    }
+    out
+}
+#[test]
+fn quoted_ones_say_the_same() { hold(quoted(), "quoted") }
+
 #[test]
 fn recipes_say_the_same() { hold(recipes(), "recipes") }
 
@@ -154,6 +193,81 @@ fn written_ones_say_the_same() {
     let all = include_str!("c_recipe/written.txt").trim_end_matches('\n').split("\n=====\n").enumerate().map(|(i, t)| (format!("written#{i}"), format!("{t}\n"))).collect();
     hold(all, "written");
 }
+
+// ------------------------------------------------------------------ wrong uses, made from each call's own arguments
+
+const BEFORE: &str = r#"
+def keep(v):
+    k = type(v)
+    if k == "solid": solid_of.append(a.add(v, "Kept"))
+    elif k == "field": solid_of.append(a.add(s.push(v), "Kept"))
+    elif k in ("layer", "material", "ramp"): solid_of.append(1)
+    elif k in ("list", "tuple", "string", "float", "int"): print(v)
+solid_of = []
+a = Asset("SM_A")
+s = solid.box((1, 1, 1))
+a.add(s, "First")
+rng = Rng("x")
+m = physics.sim("AN_M")
+"#;
+/// What is put in place of an argument: too little, too much, of every wrong kind, and words nobody knows.
+const INSTEAD: &[&str] = &["None", "True", "0", "-1", "1", "2", "7", "100000", "0.5", "-0.25", "1e9", "1e300", "float(\"nan\")", "float(\"inf\")", "99999999999999999999", "\"\"", "\"x\"", "\"zz\"", "\"stel\"", "\"a/b\"", "()", "[]", "(1, 2)", "(1, 2, 3)", "(0, 0, 0)",
+    "[(0, 0), (1, 1)]", "[(0, 0, 0), (1, 1, 1)]", "[(0, 0), (1, 0), (1, 1), (0, 1)]", "[(0, 0, 0), (1, 0, 0), (1, 1, 0), (1, 1, 1)]", "(1, \"x\")", "{}", "{\"a\": 1}", "lambda x: x", "lambda x, y: \"w\"", "lambda: 1", "a", "s", "xf()", "rng", "len", "solid", "[1, [2, 3]]", "\"\\u00e9\\n\"", "s.push(.01)"];
+
+/// `f(x=1, y=(2, 3))` as `f`, and its arguments; the outermost call that ends the text.
+fn pieces(call: &str) -> (String, Vec<String>) {
+    let b = call.as_bytes();
+    let (mut deep, mut from) = (0i32, 0);
+    for i in (0..b.len()).rev() { match b[i] { b')' | b']' | b'}' => deep += 1, b'(' | b'[' | b'{' => { deep -= 1; if deep == 0 { from = i; break } } _ => {} } }
+    let (mut args, mut at, mut deep, mut quoted, mut lambda) = (Vec::new(), from + 1, 0i32, false, false);
+    for i in from + 1..b.len() - 1 {
+        match b[i] {
+            b'"' => quoted = !quoted,
+            _ if quoted => {}
+            b'(' | b'[' | b'{' => deep += 1,
+            b')' | b']' | b'}' => deep -= 1,
+            b'l' if deep == 0 && call[i..].starts_with("lambda ") => lambda = true,
+            b':' if deep == 0 => lambda = false,
+            b',' if deep == 0 && !lambda => { args.push(call[at..i].trim().to_string()); at = i + 1 }
+            _ => {}
+        }
+    }
+    let last = call[at..b.len() - 1].trim();
+    if !last.is_empty() { args.push(last.to_string()) }
+    (call[..from].to_string(), args)
+}
+fn wrong_uses(calls: &str, seed: u32) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let mut dice = seed;
+    let mut roll = |n: usize| { dice = dice.wrapping_mul(1664525).wrapping_add(1013904223); (dice >> 8) as usize % n };
+    for (l, line) in calls.lines().enumerate().filter(|x| !x.1.trim().is_empty() && !x.1.starts_with('#')) {
+        let (of, args) = pieces(line);
+        let split = |a: &String| a.split_once('=').filter(|x| !x.0.contains(['(', '"', '[', ' '])).map(|x| (x.0.to_string(), x.1.to_string()));
+        let mut put = |args: &[String]| { let k = out.len(); out.push((format!("call {}.{k}", l + 1), format!("{BEFORE}keep({of}({}))\nkeep(1)\n", args.join(", ")))) };
+        put(&args);
+        let with = |i: usize, v: String| { let mut a = args.clone(); a[i] = v; a };
+        for i in 0..args.len() {
+            let mut less = args.clone(); less.remove(i); put(&less);
+            put(&args[..i]); put(&args[i..=i]);
+            let named = split(&args[i]);
+            for v in INSTEAD { put(&with(i, named.as_ref().map_or(v.to_string(), |n| format!("{}={v}", n.0)))) }
+            if let Some((n, v)) = named {
+                put(&with(i, format!("{n}x={v}"))); put(&with(i, format!("{}={v}", &n[..n.len() - 1]))); put(&with(i, format!("x{n}={v}")));
+                let mut twice = args.clone(); twice.insert(0, v.clone()); put(&twice);
+                // By place, up to here.
+                let placed: Vec<String> = args.iter().enumerate().map(|(k, a)| if k <= i { split(a).map_or(a.clone(), |x| x.1) } else { a.clone() }).collect(); put(&placed);
+            }
+            // Two at once: which of them is told.
+            for _ in 0..12 { let j = roll(args.len()); let mut a = args.clone(); for k in [i, j] { let v = INSTEAD[roll(INSTEAD.len())]; a[k] = split(&args[k]).map_or(v.to_string(), |n| format!("{}={v}", n.0)) } if roll(3) == 0 { a.remove(roll(args.len())); } put(&a) }
+        }
+        let mut more = args.clone(); more.push("nothing=1".into()); put(&more);
+        let mut much = vec!["1".to_string(); 24]; much.extend(args.iter().cloned()); put(&much); put(&[]);
+    }
+    out
+}
+fn calls() -> String { include_str!("c_recipe/calls.txt").to_string() }
+#[test]
+fn wrong_uses_are_told_the_same() { hold(wrong_uses(&calls(), std::env::var("RECIPE_SEED").ok().and_then(|s| s.parse().ok()).unwrap_or(7)), "wrong uses") }
 
 // ------------------------------------------------------------------ the names there are
 
