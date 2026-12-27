@@ -66,13 +66,12 @@ static inline Cut cut_grain(Cut c, int grain) { c.grain = grain; return c; }
 static inline Cut cut_bevel(Cut c, double bevel) { c.bevel = bevel; return c; }
 
 /// What is being built, a skin for each material.
-enum { MASON_PARTS = 24 };
 typedef struct {
     Mem *m;
     Rolls d, cut;                           // where things are, the same from any distance; how each is cut
-    Skin parts[MASON_PARTS];
-    Floats own[MASON_PARTS];
-    size_t seen[MASON_PARTS], n;
+    Skin *parts;
+    Floats *own;
+    size_t *seen, n;
     uint8_t level;
     double apart;                           // how far each piece is moved so that it shares no edge with the next
 } Works;

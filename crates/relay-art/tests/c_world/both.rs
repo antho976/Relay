@@ -9,13 +9,13 @@ use std::ffi::{c_char, c_void, CString};
 #[repr(C)] #[derive(Clone, Copy)] pub struct Text { pub p: *const c_char, pub n: usize }
 impl Text { pub fn of(s: &str) -> Text { Text { p: s.as_ptr().cast(), n: s.len() } } }
 #[repr(C)] pub struct Way([u8; 0]);
-#[repr(C)] struct Needs { of: *mut c_void, threads: u32, kept: *mut c_void, thinned: extern "C" fn(*mut c_void, *mut Mem, *const c_void, usize, *mut CMesh) -> Why }
+#[repr(C)] pub struct Needs { of: *mut c_void, threads: u32, kept: *mut c_void, thinned: extern "C" fn(*mut c_void, *mut Mem, *const c_void, usize, *mut CMesh) -> Why }
 extern "C" {
     fn recipe_read(m: *mut Mem, way: *const Way, from: Text, out: *mut c_void) -> bool;
     fn recipe_debug(m: *mut Mem, way: *const Way, of: *const c_void) -> Text;
     fn recipe_way_RGrown() -> *const Way;
     fn recipe_way_RShape() -> *const Way;
-    fn world_grow(m: *mut Mem, g: *const c_void, needs: *const Needs, out: *mut CMesh) -> Why;
+    fn room_grow(m: *mut Mem, g: *const c_void, needs: *const Needs, out: *mut CMesh) -> Why;
 }
 /// Every shape in a thing, to be known again by its words.
 pub fn shapes(g: &Grown) -> Vec<&Shape> {
@@ -68,6 +68,6 @@ pub fn grown(g: &Grown, threads: u32) -> Result<usize, String> {
     let mut of = Of { shapes: shapes(g).into_iter().flat_map(|s| [Some(s.clone()), Some(relay_art::world::coarser(s, 2)), relay_art::model::at_level(s, g.level)]).flatten().map(|s| (format!("{s:?}"), s)).collect() };
     let needs = Needs { of: (&raw mut of).cast(), threads, kept: std::ptr::null_mut(), thinned };
     let mut out: CMesh = unsafe { std::mem::zeroed() };
-    let why = timed("the C", g, || unsafe { world_grow(&mut *mem, room.as_ptr().cast(), &needs, &mut out) });
+    let why = timed("the C", g, || unsafe { room_grow(&mut *mem, room.as_ptr().cast(), &needs, &mut out) });
     alike(&x, why, &out).map_err(|e| format!("{e}\n    {said}"))
 }

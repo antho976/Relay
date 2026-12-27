@@ -33,8 +33,12 @@ Tris mason_whole(Mem *m, D2s points, Ids holes) {
 }
 
 Works mason_new(Mem *m, uint64_t seed, uint64_t k, uint8_t level, size_t parts) {
-    if (parts > MASON_PARTS) give_up("more materials than a piece of work has");
-    return (Works){.m = m, .d = rolls_new(seed, k), .cut = rolls_new(seed, k ^ 0xC07), .n = parts, .level = level};
+    Works w = {.m = m, .d = rolls_new(seed, k), .cut = rolls_new(seed, k ^ 0xC07), .n = parts, .level = level};
+    size_t cap[3] = {0, 0, 0};
+    w.parts = mem_grow(m, NULL, &cap[0], parts, sizeof *w.parts);
+    w.own = mem_grow(m, NULL, &cap[1], parts, sizeof *w.own);
+    w.seen = mem_grow(m, NULL, &cap[2], parts, sizeof *w.seen);
+    return w;
 }
 Skin *mason_part(Works *w, size_t part) { if (part >= w->n) give_up("a part that a piece of work has not"); return &w->parts[part]; }
 
