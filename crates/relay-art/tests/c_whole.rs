@@ -104,6 +104,47 @@ fn recipes() -> Vec<(String, String)> {
     for p in listed("tests/whole", "star") { out.push((format!("whole/{}", p.file_name().unwrap().to_string_lossy()), std::fs::read_to_string(&p).unwrap())) }
     out
 }
+/// Every text in quotes of the tool's own sources that calls something: most are recipes of a line or a few.
+fn quoted() -> Vec<(String, String)> {
+    fn walk(d: &std::path::Path, out: &mut Vec<std::path::PathBuf>) { for f in std::fs::read_dir(d).unwrap().flatten() { let p = f.path(); if p.is_dir() { walk(&p, out) } else if p.extension().is_some_and(|e| e == "rs") { out.push(p) } } }
+    let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut files = Vec::new();
+    walk(&here.join("src"), &mut files); walk(&here.join("tests"), &mut files); files.sort();
+    let mut out = Vec::new();
+    for p in files.iter().filter(|p| !p.file_name().unwrap().to_string_lossy().starts_with("c_")) {
+        let t = std::fs::read_to_string(p).unwrap();
+        let (b, mut i, mut n) = (t.as_bytes(), 0, 0);
+        while i < b.len() {
+            match b[i] {
+                b'/' if b[i..].starts_with(b"//") => while i < b.len() && b[i] != b'\n' { i += 1 },
+                b'\'' if b.get(i + 2) == Some(&b'\'') => i += 3,
+                b'\'' if b.get(i + 1) == Some(&b'\\') => i += 4,
+                b'r' if b[i..].starts_with(b"r#\"") => i += 3 + t[i + 3..].find("\"#").unwrap_or(0) + 2,
+                b'"' => {
+                    let mut s = Vec::new(); i += 1;
+                    while i < b.len() && b[i] != b'"' {
+                        if b[i] == b'\\' && i + 1 < b.len() {
+                            i += 2;
+                            match b[i - 1] { b'n' => s.push(b'\n'), b't' => s.push(b'\t'), b'\n' => while i < b.len() && b[i].is_ascii_whitespace() { i += 1 }, c => s.push(c) }
+                        } else { s.push(b[i]); i += 1 }
+                    }
+                    i += 1; n += 1;
+                    let s = String::from_utf8_lossy(&s).replace("{{", "{").replace("}}", "}");
+                    if s.contains('(') && s.contains(')') { out.push((format!("{}\"{n}", p.file_name().unwrap().to_string_lossy()), format!("a = Asset(\"SM_Q\")\ns = solid.box((1, 1, 1))\n{s}\n"))); if s.contains("Asset(") { out.push((format!("{}\"{n}'", p.file_name().unwrap().to_string_lossy()), s)) } }
+                }
+                _ => i += 1,
+            }
+        }
+    }
+    out
+}
+/// The same, each made whole, and every call there is by itself, on a box. What one of them does to a picture is seen on a painted box.
+fn small() -> Vec<(String, String)> {
+    let before = "def keep(v):\n    k = type(v)\n    if k == \"solid\": a.add(v, \"Kept\")\n    elif k == \"field\": a.texture({\"First\": tex.layer(tex.ramp(v, [\"#201008\", \"#e0d0c0\"]), rough = v)}, size = 128)\n    elif k in (\"kit\", \"piece\"): a.add(v)\n    elif k in (\"layer\", \"material\"): a.texture({\"First\": v}, size = 128)\na = Asset(\"SM_Q\")\ns = solid.box((1, 1, 1))\na.add(s, \"First\")\nrng = Rng(\"x\")\nm = physics.sim(\"AN_M\")\n";
+    let calls = include_str!("c_recipe/calls.txt").lines().take_while(|l| *l != "# wrong as they stand").filter(|l| !l.trim().is_empty() && !l.starts_with('#')).enumerate().map(|(i, l)| (format!("call:{i} {l}"), format!("{before}keep({l})\na.done()\n"))).collect::<Vec<_>>();
+    let quoted = quoted().into_iter().filter(|q| q.1.contains("SM_Q")).map(|(n, q)| (format!("quoted:{n}"), if q.contains(".done(") { q } else { q + "a.done()\n" }));
+    calls.into_iter().chain(quoted).collect()
+}
 fn said(k: &str) -> Option<String> { std::env::var(k).ok() }
 
 #[test]
@@ -113,7 +154,10 @@ fn every_asset_is_the_same() {
     let threads = said("THREADS").and_then(|t| t.parse().ok()).unwrap_or(2);
     let told = said("WHOLE_TOLD").is_some();
     let (mut bad, mut later, mut good, mut files, mut bytes, mut wrongs, mut packed) = (Vec::new(), BTreeMap::<String, usize>::new(), 0, 0, 0, 0, 0);
-    for (name, text) in recipes().iter().filter(|r| r.0.contains(&want)) {
+    let (part, parts) = (said("PART").map_or(0, |p| p.parse().unwrap()), said("PARTS").map_or(1, |p| p.parse().unwrap()));
+    let all = if want.contains(':') { small() } else { recipes() };
+    for (name, text) in all.iter().filter(|r| r.0.contains(&want)).enumerate().filter(|r| r.0 % parts == part).map(|r| r.1) {
+        if told { println!("- {name}") }
         let engine = art::engine::Engine::default();
         let tool = Tool::new(threads);
         let recipe = match engine.recipe(FILE, text) {
@@ -152,7 +196,7 @@ fn every_asset_is_the_same() {
             if told || !unlikes.is_empty() { println!("{} {name} {a}: {} files, C {c_s:.3} s, Rust {r_s:.3} s", if unlikes.is_empty() { "ok  " } else { "BAD " }, r.len()) }
             if unlikes.is_empty() { good += 1 } else { unlikes.iter().take(6).for_each(|u| println!("       {u}")); bad.push(format!("{name} {a}")) }
         }
-        if n > 0 { println!("{name}: {n} things, {size} bytes, C {all_c:.3} s, Rust {all_r:.3} s") }
+        if n > 0 && (told || !want.contains(':') || all_r > 1.) { println!("{name}: {n} things, {size} bytes, C {all_c:.3} s, Rust {all_r:.3} s") }
     }
     println!("{good} things the same, {files} files, {bytes} bytes; {packed} only packed otherwise; {wrongs} wrong ones told the same; {} unlike", bad.len());
     later.iter().for_each(|(w, n)| println!("  {n:4} {w}"));

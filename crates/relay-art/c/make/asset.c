@@ -355,7 +355,14 @@ static bool painted_mesh(const Making *w, Mem *m, const MeshRefs *parts, const M
     Sheet s = make_sheet(w->m, t, &w->t->kit);
     if (s.is_auto && baked) s = sheet_sized(&s, &f->mesh);
     SheetWith with = {.stuffs = &w->t->stuffs, .kept = w->t->kept, .threads = w->threads};
+    // What painting takes: its sets one at a time where all at once would be too much, and after another call's where both would.
+    size_t all = (size_t)s.size * s.size, one_ = all;
+    for (size_t i = 0; i < t->sets.n; i++) { size_t px = (size_t)t->sets.p[i].size * t->sets.p[i].size; all += px; if (px > one_) one_ = px; }
+    enum { PIXEL = 80, LARGE = 1 << 30 };
+    size_t takes = (is_high || all * PIXEL > LARGE ? one_ : all) * PIXEL;
+    make_turn(&w->t->turns, w->by, takes, make_left, 90.);
     const char *why = sheet_apply(m, w->name, &f->mesh, mats, is_high ? &high : NULL, (SheetPaint){.t = &s}, done->as.ao > 0. ? done->as.ao : 0.1, &with, maps);
+    make_turn_over(&w->t->turns, w->by, takes);
     if (why) { *bad = (Fault){why, t->span}; return false; }
     return true;
 }

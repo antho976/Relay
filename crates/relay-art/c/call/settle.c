@@ -1,6 +1,6 @@
 // What `eval` of src/lib.rs settles once a recipe has run: what each material is of that nobody said. The `settle` of src/vehicle/coat.rs,
 // src/tex/water.rs and src/tex/stuff.rs are handed in (CallHelp). Its steps are the Rust's, in its order, but for those that only a figure
-// (star_figure.rs), a place (star_place.rs) or a cover said by a recipe (star_cover.rs) sets going: they come with those calls.
+// (star_figure.rs) or a place (star_place.rs) sets going: they come with those calls.
 #include <math.h>
 #include "call/in.h"
 
@@ -14,7 +14,6 @@ static void say(Star *s, RStuff one) { ADD(store(s)->stuffs, one); }
 static bool covered(Star *s, Text n) { const RCovers *l = &recipe(s)->covers; for (size_t i = 0; i < l->n; i++) if (recipe_alike(l->p[i].name, n)) return true; return false; }
 static bool watered(Star *s, Text n) { const RWaters *l = &recipe(s)->waters; for (size_t i = 0; i < l->n; i++) if (recipe_alike(l->p[i].name, n)) return true; return false; }
 static bool tiled(Star *s, Text n) { const RTiles *l = &recipe(s)->tiles; for (size_t i = 0; i < l->n; i++) if (ends(l->p[i].name, n)) return true; return false; }
-static RTile *tile_of(Star *s, Text n) { const RTiles *l = &recipe(s)->tiles; for (size_t i = 0; i < l->n; i++) if (recipe_alike(l->p[i].name, n)) return &l->p[i]; return NULL; }
 static RTextMat *painted(const RTexture *t, Text n) { if (t) for (size_t i = 0; i < t->mats.n; i++) if (recipe_alike(t->mats.p[i].a, n)) return &t->mats.p[i]; return NULL; }
 static RD3Opt rgb(double r, double g, double b) { return (RD3Opt){true, d3(r, g, b)}; }
 static RRealOpt some(double x) { return (RRealOpt){true, x}; }
@@ -53,26 +52,7 @@ static void modest(Star *s) {
 }
 
 // ---- covers and water
-/// star_cover::plain: a ready cover, its stuffs tiles of the recipe. One stuff that two covers have is one tile.
-static void laid(Star *s, Text name, const char *like, RSpan span) {
-    CallCover c = {0}; RCoats coats = {0};
-    if (!store(s)->help->cover) { call_later(s, "star_cover::plain"); return; }
-    if (!store(s)->help->cover(s, recipe_words(like), &c)) return;
-    for (size_t i = 0; i < c.of.coats.n; i++) {
-        RTile t = AT(c.tiles, i); RCoat k = c.of.coats.p[i]; const RTile *had = NULL; const RTiles *all = &recipe(s)->tiles;
-        for (size_t j = 0; j < all->n && !had; j++) if (all->p[j].metres == t.metres && all->p[j].size == t.size && recipe_same(recipe_way_RLayers(), &all->p[j].layers, &t.layers)) had = &all->p[j];
-        if (had) k.tile = had->name;
-        else {
-            Text base = t.name;
-            for (uint32_t n = 2; tile_of(s, t.name); n++) t.name = recipe_words(call_say(s, "%.*s%u", (int)base.n, base.p, n));
-            t.span = span; k.tile = t.name;
-            ADD(recipe(s)->tiles, t);
-        }
-        ADD(coats, k);
-    }
-    c.of.name = name; c.of.coats = coats; c.of.span = span;
-    ADD(recipe(s)->covers, c.of);
-}
+static void laid(Star *s, Text name, const char *like, RSpan span) { if (help(s)->cover) help(s)->cover(s, name, recipe_words(like), span); else call_later(s, "star_cover::plain"); }
 /// `Cover::plain`: one colour and one roughness for all of it.
 static RReal4 plain(const RCover *c) {
     double n = (double)c->coats.n; RReal4 o;
@@ -252,7 +232,7 @@ static bool only_moves(const RFigureRecipe *f) { return f->sim && !f->parts.n &&
 bool call_settled(Star *s, CallWrong *wrong) {
     RRecipe *r = recipe(s); Parts bared = {0}, wet = {0}; RTexts own = {0}; bool falls = false, figures = false;
     for (size_t i = 0; i < r->figures.n; i++) figures |= !only_moves(&r->figures.p[i]);
-    if (figures || r->place || r->covers.n || r->waters.n) { call_later(s, "a figure, a place, a cover"); return true; }
+    if (figures || r->place) { call_later(s, "a figure, a place"); return true; }
     asked(s);
     if (r->assets.n && !(help(s)->vehicles || !drives(r))) { call_later(s, "vehicle::coat"); return true; }
     if (help(s)->vehicles) help(s)->vehicles(s);
@@ -264,15 +244,23 @@ bool call_settled(Star *s, CallWrong *wrong) {
         ADD(own, b->name);
         laid(s, b->name, b->like, b->span);
     }
+    if (r->covers.n && !help(s)->covered) { call_later(s, "tex::cover::unlaid"); return true; }
+    if (r->covers.n) help(s)->covered(s);
     for (size_t i = 0; i < r->covers.n; i++) {
         const RCover *c = &r->covers.p[i]; RReal4 k = plain(c);
-        if (c->blocks.is) { call_later(s, "tex::cover::unlaid"); return true; }
         if (!stuff_of(s, c->name)) say(s, (RStuff){.name = c->name, .color = rgb(k.c[0], k.c[1], k.c[2]), .rough = some(k.c[3]), .metal = some(0.), .marks = true, .span = c->span});
+    }
+    // Water nothing is said of is a stream's, and what falls is white.
+    const RWaters told = r->waters;
+    r->waters = (RWaters){0};
+    for (size_t i = 0; i < told.n; i++) {
+        if (!help(s)->water) { call_later(s, "tex::water"); return true; }
+        help(s)->water(s, &told.p[i], (Text){0}, false, (RSpan){0});
     }
     EVERY_PART(a, p) if (recipe_watery(&p->shape, &falls)) ADD(wet, (Part){.name = p->mat, .falls = falls, .span = p->span});
     for (size_t i = 0; i < wet.n; i++) if (!watered(s, wet.p[i].name) && !stuff_of(s, wet.p[i].name)) {
         if (!help(s)->water) { call_later(s, "tex::water"); return true; }
-        help(s)->water(s, wet.p[i].name, wet.p[i].falls, wet.p[i].span);
+        help(s)->water(s, NULL, wet.p[i].name, wet.p[i].falls, wet.p[i].span);
     }
     // Leaves nothing is said of are leaves all the same.
     EVERY_PART(a, p) {

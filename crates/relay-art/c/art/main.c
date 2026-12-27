@@ -10,6 +10,7 @@
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <malloc.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -64,6 +65,10 @@ static int build(Mem *m, const char *recipe, const char *const *names, size_t ma
     return out;
 }
 int main(int argc, char **argv) {
+#ifdef M_MMAP_THRESHOLD
+    // What is larger than this has a place of its own, which goes back to the machine the moment it is freed (src/mem.rs, `tidy`).
+    mallopt(M_MMAP_THRESHOLD, 1 << 20);
+#endif
     const char *recipe = NULL, *to = NULL, *kept = NULL;
     long cores = sysconf(_SC_NPROCESSORS_ONLN);
     unsigned threads = cores > 0 && cores < 1024 ? (unsigned)cores : 8;

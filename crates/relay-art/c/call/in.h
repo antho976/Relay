@@ -90,6 +90,7 @@ RField call_on_skin(Star *s, Val v, const char *what);        // one that asks n
 RLayers call_layers_with(Star *s, const RLayers *l, RField (*change)(Star *s, const RField *f, const void *by), const void *by);
 RLayers call_layers(Star *s, Val v, const char *what);        // star_tex `layers`: a layer, a material, a name or a list of them
 D3 call_color(Star *s, Val v, const char *what);              // `color`, in linear light
+RDesign call_design(Bound *b, RDesign usual);                // star_tex `design`
 RLines call_lines(Star *s, Val v, const char *what);          // `lines`
 bool call_hex(Text t, D3 *out);                               // mats `hex`
 Text call_one_of(Bound *b, const char *n, const char *or, const char *const *all, size_t many);      // star_model `one_of`
