@@ -12,7 +12,6 @@ use relay_mesh::math::{add, len, mul, sub, unit, V3};
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
 use std::sync::Mutex;
-use std::time::Instant;
 
 pub type M = *mut Mem;
 pub type W = Vec<(u16, f32)>;
@@ -61,6 +60,9 @@ extern "C" {
 }
 /// What each took, the Rust first.
 pub static TOOK: Mutex<[f64; 2]> = Mutex::new([0.; 2]);
+extern "C" { fn clock_gettime(which: i32, to: *mut [i64; 2]) -> i32; }
+/// Seconds of all processors this program had: on a busy PC the clock on the wall says little.
+fn work() -> f64 { let mut t = [0; 2]; unsafe { clock_gettime(2, &mut t) }; t[0] as f64 + t[1] as f64 * 1e-9 }
 pub fn threads() -> u32 { std::env::var("THREADS").ok().and_then(|t| t.parse().ok()).unwrap_or(2) }
 extern "C" fn slot(of: *mut c_void, name: Text) -> u32 { number(unsafe { &mut *of.cast::<Vec<String>>() }, &text(name)) }
 fn number(all: &mut Vec<String>, name: &str) -> u32 { all.iter().position(|x| x == name).unwrap_or_else(|| { all.push(name.into()); all.len() - 1 }) as u32 }
@@ -69,9 +71,9 @@ fn number(all: &mut Vec<String>, name: &str) -> u32 { all.iter().position(|x| x 
 pub fn pair(what: &str, r: &ShoesRecipe, f: &Figure, rng: &mut Rng) -> Result<usize, String> {
     let g = globals(&f.joints, &f.rest());
     let (mut names, mut cnames) = (vec!["Skin".to_string()], vec!["Skin".to_string()]);
-    let at = Instant::now();
+    let at = work();
     let rust = relay_art::rig::shoe::make(r, f, &g, &[f], &mut |n| number(&mut names, n));
-    let took = at.elapsed().as_secs_f64();
+    let took = (work() - at);
     let (mut keep, mut mem) = (Keep::default(), Mem::new());
     let m = &mut *mem as M;
     let (cf, cr, mut out, mut why) = (keep.figure(f), shoes(r), Made { of: none(), lift: 0., arches: none() }, null());
@@ -80,11 +82,11 @@ pub fn pair(what: &str, r: &ShoesRecipe, f: &Figure, rng: &mut Rng) -> Result<us
         let mut high = 0.;
         assert_eq!(relay_art::rig::shoe::close(r).map(f32::to_bits), shoe_close(&cr, &mut high).then_some(high.to_bits()), "{what}: close");
         let cg = keep.pose(&g);
-        let at = Instant::now();
+        let at = work();
         let ok = shoe_make(m, &cr, &cf, cg, Skins { p: skins.as_ptr(), n: 1 }, Slot { of: (&raw mut cnames).cast(), slot }, threads(), &mut out, &mut why);
         let mut both = TOOK.lock().unwrap();
         both[0] += took;
-        both[1] += at.elapsed().as_secs_f64();
+        both[1] += (work() - at);
         drop(both);
         let (all, lift, arches) = match rust { Ok(x) => { assert!(ok, "{what}: C says {}", text(why)); x } Err(e) => { assert!(!ok, "{what}: only the Rust says {e}"); assert_eq!(e, text(why), "{what}"); return Err(e) } };
         assert_eq!((names, lift.to_bits(), all.len(), arches.len()), (cnames, out.lift.to_bits(), out.of.n, out.arches.n), "{what}: materials, lift, how many");
@@ -153,19 +155,19 @@ extern "C" { fn glove_make(m: M, r: *const CGloves, f: F, g: List<super::rigs::C
 pub fn hands(what: &str, r: &GlovesRecipe, f: &Figure, rng: &mut Rng) -> Result<usize, String> {
     let g = globals(&f.joints, &f.rest());
     let (mut names, mut cnames) = (vec!["Skin".to_string()], vec!["Skin".to_string()]);
-    let at = Instant::now();
+    let at = work();
     let rust = relay_art::rig::glove::make(r, f, &g, f, &mut |n| number(&mut names, n));
-    let took = at.elapsed().as_secs_f64();
+    let took = (work() - at);
     let (mut keep, mut mem) = (Keep::default(), Mem::new());
     let m = &mut *mem as M;
     let (cf, cr, mut out, mut why) = (keep.figure(f), gloves(r), none(), null());
     unsafe {
         let cg = keep.pose(&g);
-        let at = Instant::now();
+        let at = work();
         let ok = glove_make(m, &cr, &cf, cg, &cf, Slot { of: (&raw mut cnames).cast(), slot }, threads(), &mut out, &mut why);
         let mut both = TOOK.lock().unwrap();
         both[0] += took;
-        both[1] += at.elapsed().as_secs_f64();
+        both[1] += (work() - at);
         drop(both);
         let all = match rust { Ok(x) => { assert!(ok, "{what}: C says {}", text(why)); x } Err(e) => { assert!(!ok, "{what}: only the Rust says {e}"); assert_eq!(e, text(why), "{what}"); return Err(e) } };
         assert_eq!((names, all.len()), (cnames, out.n), "{what}: materials, how many");

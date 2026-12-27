@@ -371,12 +371,23 @@ static Made made_of(const How *h, const Groom *g) {
         Mem own;
         mem_open(&own);
         const GroomStrands few = groom_strands(&own, g, &o.p, most_of(g->roots.n / 60000, 1), h->threads);
-        o.ropes = groom_ropes(h->m, g, &o.p, &few, groom_woven(g) ? 8 : 6, h->threads);
+        const GroomRopes ropes = groom_ropes(&own, g, &o.p, &few, groom_woven(g) ? 8 : 6, h->threads);
         o.rope_first = o.sheets.n;
+        o.ropes = ropes;
         Unrolling a = {h, &o, &few, least_of(o.ropes.n, o.ropes.n > 6 ? 6 : 2), NULL};
         SIZED(h->pics, o.sheets, o.rope_first + a.some);
         a.to = o.sheets.p + o.rope_first;
         share(a.some, 1, h->threads, unroll, &a);
+        // What its tubes are made of stays; where every hair lies on it, the most of it by far, was for the picture.
+        o.ropes = (GroomRopes){0};
+        for (size_t i = 0; i < ropes.n; i++) {
+            const GroomRope *r = &AT(ropes, i);
+            GroomRope to = {.sides = r->sides, .guide = r->guide, .span = {r->span[0], r->span[1]}, .is = r->is};
+#define STAYS(l) do { SIZED(h->m, to.l, r->l.n); copy(to.l.p, r->l.p, r->l.n * sizeof *r->l.p); } while (0)
+            STAYS(line); STAYS(side); STAYS(up); STAYS(round);
+#undef STAYS
+            PUSH(h->m, o.ropes, to);
+        }
         mem_close(&own);
     }
     // ---- the cap

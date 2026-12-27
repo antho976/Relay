@@ -16,15 +16,18 @@ extern "C" {
     fn groom_cards_all(m: M, figure: Text, on: *const CFigure, g: List<*const CGroom>, lods: List<f64>, most: super::hair::May<u32>, with: *const super::strips::With) -> List<[u64; 0]>;
     fn groom_written(m: M, f: *const CFigure, threads: u32, file: *mut List<u8>, said: *mut [u64; 3]) -> bool;
     fn malloc_trim(pad: usize) -> i32;
+    fn clock_gettime(which: i32, to: *mut [i64; 2]) -> i32;
 }
 fn status(what: &str) -> f64 { std::fs::read_to_string("/proc/self/status").unwrap().lines().find(|l| l.starts_with(what)).unwrap().split_whitespace().nth(1).unwrap().parse::<f64>().unwrap() / 1024. }
+/// Seconds of all processors this program had: 2 is the clock of the process.
+fn work() -> f64 { let mut t = [0; 2]; unsafe { clock_gettime(2, &mut t) }; t[0] as f64 + t[1] as f64 * 1e-9 }
 /// What `f` takes, and the most it had over what there was before.
 fn spent<T>(said: &mut String, what: &str, f: impl FnOnce() -> T) -> T {
     unsafe { malloc_trim(0) };
     std::fs::write("/proc/self/clear_refs", "5").unwrap();
-    let (was, at) = (status("VmRSS"), Instant::now());
+    let (was, did, at) = (status("VmRSS"), work(), Instant::now());
     let out = f();
-    *said += &format!(" | {what} {:.3} s, {:.0} MB", at.elapsed().as_secs_f64(), status("VmHWM") - was);
+    *said += &format!(" | {what} {:.3} s ({:.2} of work), {:.0} MB", at.elapsed().as_secs_f64(), work() - did, status("VmHWM") - was);
     out
 }
 pub fn one(body: &Body, g: &GroomRecipe, who: &str) {
