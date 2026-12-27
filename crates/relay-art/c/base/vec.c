@@ -1,5 +1,30 @@
 #include "base/vec.h"
 
+/// Whether n * n * n, of a whole n below 2^55, is over m * 2^s, of a whole m of 53 bits, s from 107 to 109.
+static bool cube_over(uint64_t n, uint64_t m, int s) {
+    typedef unsigned __int128 Wide;
+    const Wide sq = (Wide)n * n, low = (Wide)(uint64_t)sq * n, high = (Wide)(uint64_t)(sq >> 64) * n + (uint64_t)(low >> 64), of = (Wide)m << (s - 64);
+    // The other's lowest 64 bits are none.
+    return high > of || (high == of && (uint64_t)low);
+}
+double cube_root(double x) {
+    if (x == 0. || !isfinite(x)) return x + x;
+    int e;
+    // |x| = m * 2^s * 2^e, m whole and of 53 bits, e a multiple of three: its root is that of m * 2^s, some 2^53.x, moved.
+    const uint64_t m = (uint64_t)ldexp(frexp(fabs(x), &e), 53);
+    int s = 107; e -= 53 + s;
+    while (e % 3) { e--; s++; }
+    // Twice the answer, in steps of two; about right, then moved till the root lies less than half a step from it. A root is never half way.
+    uint64_t y = (uint64_t)(pow(ldexp((double)m, s - 108), 1. / 3.) * 34359738368.);
+    while (!cube_over(2 * y + 1, m, s)) y++;
+    while (cube_over(2 * y - 1, m, s)) y--;
+    return copysign(ldexp((double)y, e / 3 + 1), x);
+}
+float cube_rootf(float x) {
+    if (x == 0.f || !isfinite(x)) return x + x;
+    return (float)copysign(pow(fabs((double)x), 1. / 3.), (double)x);
+}
+
 Xf xf_none(void) { return (Xf){{{1., 0., 0., 0.}, {0., 1., 0., 0.}, {0., 0., 1., 0.}}}; }
 Xf xf_move(D3 t) { return (Xf){{{1., 0., 0., t.c[0]}, {0., 1., 0., t.c[1]}, {0., 0., 1., t.c[2]}}}; }
 Xf xf_scale(D3 s) { return (Xf){{{s.c[0], 0., 0., 0.}, {0., s.c[1], 0., 0.}, {0., 0., s.c[2], 0.}}}; }

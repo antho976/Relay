@@ -5,6 +5,13 @@
 #include <string.h>
 #include "base/safe.h"
 
+// Cube roots rounded right, as the Rust has them from its own library. glibc's double one is now and then a last bit off, and a test beside
+// the Rust does not show it: linked into one program, the C's `cbrt` is the Rust's too.
+double cube_root(double x);
+float cube_rootf(float x);
+#define cbrt cube_root
+#define cbrtf cube_rootf
+
 typedef struct { float c[3]; } V3;
 typedef struct { float c[2]; } V2;
 typedef struct { double c[3]; } D3;
