@@ -200,6 +200,7 @@ static void *find_all(void *of, const Painting *p, Words *notes) {
     StuffFound *o = mem_grow(p->m, NULL, &cap, 1, sizeof *o);
     o->kit = of;
     o->p = p;
+    if (p->bare) { find_placed(o); return o; }
     Mem own;
     mem_open(&own);
     ready_scans(o);

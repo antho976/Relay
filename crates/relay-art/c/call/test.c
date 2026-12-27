@@ -54,20 +54,24 @@ static void any_whole(Star *s, Text kind, D2 size, uint64_t seed, CallWhole *out
 }
 static void any_vehicle(Star *s, const RVehicleSpec *of, CallRoomParts *out) { ADD(*out, ((CallRoomPart){0, of->kind, -1})); ADD(*out, ((CallRoomPart){3, recipe_words("Rubber"), -1})); }
 static bool any_ready(Star *s, Text kind, RStuff *out) { (void)s; (void)kind; *out = (RStuff){.color = {true, d3(.1, .3, .05)}, .other = {true, d3(.2, .4, .1)}, .sheen = 1.}; return true; }
-static bool any_cover(Star *s, Text like, CallCover *out) {
-    RCoat one = {.mean = {{.3, .2, .1, .9}}}; RTile t = {.name = recipe_words("T_Rock"), .size = 1024, .metres = 2., .layers = coat(s)};
+static void any_cover(Star *s, Text name, Text like, RSpan span) {
+    RCover c = {.name = name, .span = span}; CallStore *of = star_of(s);
     (void)like;
-    for (int i = 0; i < 2; i++) { ADD(out->of.coats, one); ADD(out->tiles, t); t.metres = 3.; }
-    return true;
+    for (int i = 0; i < 2; i++) { RCoat one = {.tile = recipe_words(i ? "T_Rock2" : "T_Rock"), .mean = {{.3, .2, .1, .9}}}; ADD(c.coats, one); PUSH(of->m, of->recipe.tiles, ((RTile){.name = one.tile, .size = 1024, .metres = 2. + i, .layers = coat(s)})); }
+    PUSH(of->m, of->recipe.covers, c);
 }
-static void any_water(Star *s, RLayers *ripples, RLayers *foam, RLayers *threads) { *ripples = coat(s); *foam = coat(s); *threads = coat(s); }
-static void any_coated(Star *s, const RVehicleSpec *of, CallCoated *out) {
-    static const char *const OF[] = {"Paint", "Second", "Pane", "Rubber", "Lamp", "Paint"};
-    (void)of;
-    for (int i = 0; i < 6; i++) { ADD(out->of, recipe_words(OF[i])); ADD(out->names, recipe_words(OF[i])); }
-    out->texture = (RTexture){.size = 1024, .margin = 8}; ADD(out->texture.mats, ((RTextMat){recipe_words("Paint"), {coat(s)}})); ADD(out->texture.mats, ((RTextMat){recipe_words("Rubber"), {coat(s)}}));
+static void any_covered(Star *s) { (void)s; }
+static Val any_tex(CALL_ARGS) {
+    (void)self;
+    CallStore *all = star_of(s); const Val *p; size_t n = 0; Text name = recipe_words("Rock");
+    if (star_items(s, a[0], &p, &n) && n && is_text(p[0])) name = said(p[0]);
+    if (!strcmp(of->name, "water")) PUSH(all->m, all->recipe.waters, ((RWater){.name = name, .clear = 1.})); else any_cover(s, name, name, here(s));
+    return star_none();
 }
-static const CallHelp HELP = {.ready = any_ready, .cover = any_cover, .water = any_water, .coated = any_coated, .render = any_ask, .text = any_text, .svg = any_svg, .regions = any_regions, .paint = any_paint, .stuff = any_stuff, .years = any_years, .effect = any_effect, .burnt = any_burnt, .room = any_room, .room_stuff = any_room_stuff, .room_coats = any_room_coats, .room_sheen = any_room_sheen, .room_whole = any_whole, .vehicle = any_vehicle};
+static void any_vehicles(Star *s) { (void)s; }
+static void any_water(Star *s, const RWater *told, Text name, bool falls, RSpan span) { RStuff o = {.name = told ? told->name : name, .sheer = falls ? .3 : 0., .span = span}; CallStore *of = star_of(s); PUSH(of->m, of->stuffs, o); }
+static bool any_made(Star *s, RSpan *at, Text *why) { CallStore *of = star_of(s); for (size_t i = 0; i < of->recipe.assets.n; i++) of->recipe.assets.p[i].stuffs = of->stuffs; (void)at; (void)why; return true; }
+static const CallHelp HELP = {.ready = any_ready, .cover = any_cover, .covered = any_covered, .tex_over = any_tex, .tex_cover = any_tex, .tex_water = any_tex, .vehicles = any_vehicles, .water = any_water, .made = any_made, .render = any_ask, .text = any_text, .svg = any_svg, .regions = any_regions, .paint = any_paint, .stuff = any_stuff, .years = any_years, .effect = any_effect, .burnt = any_burnt, .room = any_room, .room_stuff = any_room_stuff, .room_coats = any_room_coats, .room_sheen = any_room_sheen, .room_whole = any_whole, .vehicle = any_vehicle};
 
 // ---- the recipes
 static const char BEFORE[] = "def keep(v):\n    k = type(v)\n    if k == \"solid\": a.add(v, \"Kept\")\n    elif k == \"field\": a.add(s.push(v), \"Kept\")\n    elif k in (\"kit\", \"piece\"): a.add(v)\n    print(v)\na = Asset(\"SM_A\")\ns = solid.box((1, 1, 1))\na.add(s, \"First\")\nrng = Rng(\"x\")\nm = physics.sim(\"AN_M\")\n"

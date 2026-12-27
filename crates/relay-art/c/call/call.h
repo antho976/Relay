@@ -39,11 +39,6 @@ typedef struct { Text name, ask; } CallAsk;                          // ask: JSO
 typedef struct { CallAsk *p; size_t n, cap; } CallAsks;
 typedef struct { CallItems items; CallAsks renders; } CallWhole;
 
-/// A ready cover (tex/cover.rs) with no name yet: its coats, and the tile of each, in the same order.
-typedef struct { RCover of; RTiles tiles; } CallCover;
-/// How a vehicle is painted: what each part of it is (`M`), what that is called, the colours its kind has, and its pictures.
-typedef struct { RTexts of, names; D3 paint, second; RTexture texture; } CallCoated;
-
 /// Worked out elsewhere, for the call that asks: each tells its mistake with star_fail and is false then.
 typedef struct {
     bool (*render)(Star *s, Text ask);                              // render/ask.rs `Ask::read` of render/stand.rs `as_if` of this JSON
@@ -62,11 +57,15 @@ typedef struct {
     bool (*room_sheen)(Star *s, Text name, RStuff *out);
     void (*room_whole)(Star *s, Text kind, D2 size, uint64_t seed, CallWhole *out);
     void (*vehicle)(Star *s, const RVehicleSpec *of, CallRoomParts *out);           // vehicle `built`: the parts that have triangles, their stuffs by `coat::name`
+    // Whole calls of parts above this one (star_cover.rs):
+    Fn tex_over, tex_water, tex_cover;
     // What is settled once a recipe has run:
     bool (*ready)(Star *s, Text kind, RStuff *out);                 // tex/stuff.rs `Stuff::like`. False: there is none
-    bool (*cover)(Star *s, Text like, CallCover *out);              // star_cover.rs `plain`
-    void (*water)(Star *s, RLayers *ripples, RLayers *foam, RLayers *threads);      // tex/water.rs
-    void (*coated)(Star *s, const RVehicleSpec *of, CallCoated *out);               // vehicle/coat.rs
+    void (*cover)(Star *s, Text name, Text like, RSpan span);       // star_cover.rs `plain`
+    void (*covered)(Star *s);                                       // `unlaid` and `snow`
+    void (*vehicles)(Star *s);                                      // vehicle/coat.rs `settle` of the store's recipe and stuffs
+    void (*water)(Star *s, const RWater *told, Text name, bool falls, RSpan span);      // tex/water.rs `settle` of `told`, or of its `plain` where that is NULL
+    bool (*made)(Star *s, RSpan *at, Text *why);                    // tex/stuff.rs `settle`: every asset gets what it is made of. False: `at` and `why`
 } CallHelp;
 
 /// What a recipe has said by the time its last line ran.

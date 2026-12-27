@@ -1,0 +1,82 @@
+// What the files of c/make share.
+#pragma once
+#include "make/all.h"
+#include "make/make.h"
+#include "solid/hull.h"
+#include "paint/bake.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <math.h>
+#include <pthread.h>
+
+#define NEW(m, T, ...) ({ size_t cap_ = 0; T *new_ = mem_grow(m, NULL, &cap_, 1, sizeof(T)); *new_ = (T)__VA_ARGS__; new_; })
+MakeTool *make_tool(void *star);         // whose run it is
+const char *make_word(Mem *m, Text t);                           // the same with a 0 behind it
+const char *make_say(Mem *m, const char *how, ...) __attribute__((format(printf, 2, 3)));
+
+// ---- room.c: how much memory there is, and turns at what takes much of it
+enum { MAKE_AT_ONCE = 64 };
+typedef struct { pthread_mutex_t lock; pthread_cond_t free; struct { const void *who; size_t bytes; } at[MAKE_AT_ONCE]; } MakeTurns;
+size_t make_left(void);                  // bytes this program may still take; SIZE_MAX where nothing says so
+void make_turns(MakeTurns *t);
+void make_turns_done(MakeTurns *t);
+void make_turn(MakeTurns *t, const void *who, size_t bytes, size_t (*left)(void), double most_);
+void make_turn_over(MakeTurns *t, const void *who, size_t bytes);
+
+struct MakeTool {
+    Mem mem;
+    unsigned threads;
+    Shelf shelf;
+    SheetKept *kept;
+    Hollows *hollows;
+    GrainShelf tiles;
+    StuffKit kit;
+    Stuffs stuffs;
+    Flatwork flat;
+    Fonts fonts;
+    MakeTurns turns;
+    CallHelp help;                       // what a run of a recipe holds on to: `bounds` finds the tool by it
+};
+
+// ---- walk.c: a recipe's shape as c/solid and c/model know it
+Shape make_shape(Mem *m, const RShape *s, const StuffKit *kit);
+
+// ---- needs.c: what those ask of the parts above them
+/// A model that was read, by the name a recipe has for it.
+typedef struct { Text path; RecipeKey key; Mesh mesh; const char *const *mats; size_t n; } MakeRead;
+LIST(MakeRead, MakeReads);
+struct MakeCrafts;
+typedef struct { MakeTool *tool; Mem mem; struct MakeCrafts *crafts; ModelNeeds model; struct SculptNeeds sculpt; MakeReads files; Makers by; } MakeNeeds;
+/// `n` stays where it is as long as anything is made by it.
+void make_needs(MakeNeeds *n, MakeTool *t, unsigned threads);
+void make_needs_done(MakeNeeds *n);
+
+// ---- files.c: the models a recipe reads, from under `root` alone
+Why make_files(Mem *m, const char *root, const RTextSpans *files, MakeReads *out, RSpan *at);
+
+// ---- help.c: what the calls of a recipe, and the stuffs of a file, ask
+Design gild_design(Mem *m, const RDesign *d);                    // stuff/gild.c, whose header knows nothing of either
+extern const CallHelp make_help;
+extern const StuffHelp make_stuffs;
+extern const Fonts make_fonts;                                   // fonts.c
+bool make_effect(Star *s, Text ask, Text name);                  // effect.c
+void make_vehicles(Star *s);
+void make_water(Star *s, const RWater *told, Text name, bool falls, RSpan span);
+bool make_made(Star *s, RSpan *at, Text *why);
+StuffGuess make_guess(void *of, Text name);                      // src/render/material.rs, `by_name`
+
+// ---- sheet.c: a.texture(..) as what paints has it
+Sheet make_sheet(Mem *m, const RTexture *t, const StuffKit *kit);
+
+// ---- glb.c
+Bytes make_glb(Mem *m, const char *name, const Mesh *mesh, Words mats, const Meshes *collision, const Maps *maps, const RStuffs *worn, Why *why);
+
+// ---- kept.c: whole assets on the shelf
+ShelfKey make_key(Mem *m, const RAssetRecipe *a, const MakeReads *read);
+bool make_had(Mem *m, const Shelf *s, const ShelfKey *key, MakeFiles *out);
+void make_keep(Mem *m, Shelf *s, const ShelfKey *key, const MakeFiles *files);
+
+double make_now(void);                   // seconds since something (room.c)
+
+// ---- asset.c
+Why make_asset(MakeTool *t, Mem *m, const RAssetRecipe *a, MakeNeeds *needs, MakeFiles *out, RSpan *at);
