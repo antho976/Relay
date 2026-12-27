@@ -1,0 +1,1070 @@
+// src/tex/paint.rs in C: the coats of a recipe worked out pixel by pixel. Heights first, for all of the picture; then what stands over or under
+// its neighbours is known, which the colours may ask for (dirt in a groove, wear on a crest), and the heights' slopes become the normal map.
+#include "paint/paint.h"
+#include <float.h>
+#include <stdarg.h>
+#include <stdatomic.h>
+#include <stdio.h>
+#include "base/sort.h"
+#include "file/png.h"
+#include "paint/again.h"
+
+/// Places worked out at once.
+enum { RUN = 256 };
+
+void paint_say(Mem *m, Words *notes, const char *how, ...) {
+    va_list a;
+    va_start(a, how);
+    va_list b;
+    va_copy(b, a);
+    int n = vsnprintf(NULL, 0, how, a);
+    va_end(a);
+    Bytes t = {0};
+    SIZED(m, t, (size_t)(n < 0 ? 0 : n) + 1);
+    vsnprintf((char *)t.p, t.n, how, b);
+    va_end(b);
+    PUSH(m, *notes, (const char *)t.p);
+}
+
+// ---- what a colour is
+/// How a linear colour is written, 0 to 1.
+float paint_seen(float x) {
+    x = withinf(x, 0.f, 1.f);
+    return x <= 0.0031308f ? x * 12.92f : 1.055f * powf(x, 1.f / 2.4f) - 0.055f;
+}
+double paint_light(double x) { return x <= 0.04045 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4); }
+static inline uint8_t byte(float x) { x = withinf(x, 0.f, 1.f) * 255.f + 0.5f; return x > 0.f ? (uint8_t)x : 0; }
+
+// ---- fields of this part, and coats
+Field field_above(const What *what, uint32_t dear) { return (Field){.is = F_ABOVE, .k = dear, .what = what}; }
+Field rim_field(Mem *m, double r, bool low) {
+    size_t cap = 0;
+    RimAsk *a = mem_grow(m, NULL, &cap, 1, sizeof *a);
+    Words said = {0};
+    paint_say(m, &said, "%s %.17g", low ? "crease" : "rim", r);
+    *a = (RimAsk){{low ? WHAT_CREASE : WHAT_RIM, said.p[0]}, r};
+    return field_above(&a->what, 1);
+}
+static const RimAsk *rim_of(const Field *f, bool *low) {
+    if (f->is != F_ABOVE) return NULL;
+    const What *w = f->what;
+    *low = w->is == WHAT_CREASE;
+    return w->is == WHAT_RIM || *low ? f->what : NULL;
+}
+static Field flat(Mem *m, const Field *f) {
+    Field o = *f, over = {.is = F_RAISED, .a = f->a, .b = f->a * 0.25}, under = {.is = F_SUNK, .a = f->a, .b = f->a * 0.25};
+    bool low = false;
+    const RimAsk *rim = rim_of(f, &low);
+    if (rim) { over.a = under.a = rim->r; over.b = under.b = rim->r * 0.25; return low ? under : over; }
+    switch (f->is) {
+        case F_AO: under.a = least(f->a, 0.05); under.b = under.a * 0.3; return field_turned(m, under);
+        case F_CAVITY: return under;
+        case F_EDGE: case F_PROUD: return over;
+        case F_THIN: case F_BESIDE: return field_num(0.);
+        default: break;
+    }
+    o.of = (Fields){0};
+    for (size_t i = 0; i < f->of.n; i++) { Field x = flat(m, &f->of.p[i]); PUSH(m, o.of, x); }
+    return o;
+}
+static const Field *flat_some(Mem *m, const Field *f, size_t n) {
+    if (!f) return NULL;
+    Fields o = {0};
+    for (size_t i = 0; i < n; i++) { Field x = flat(m, &f[i]); PUSH(m, o, x); }
+    return o.p;
+}
+Coat paint_flat(Mem *m, const Coat *c) {
+    Coat o = *c;
+    if (c->color.is == PAINT_RAMP) o.color.field = flat(m, &c->color.field);
+    if (c->glow.is == PAINT_RAMP) o.glow.field = flat(m, &c->glow.field);
+    o.rough = flat_some(m, c->rough, 1); o.metal = flat_some(m, c->metal, 1); o.height = flat_some(m, c->height, 1);
+    o.mask = flat_some(m, c->mask, 1); o.alpha = flat_some(m, c->alpha, 1); o.lean = flat_some(m, c->lean, 3);
+    return o;
+}
+
+// ---- how a mesh's parts lie
+void paint_ways(double a[3][3], V3 out[3]) {
+    static const int P[3] = {0, 0, 1}, Q[3] = {1, 2, 2};
+    double v[3][3] = {{1., 0., 0.}, {0., 1., 0.}, {0., 0., 1.}};
+    for (int turn = 0; turn < 12; turn++) for (int i = 0; i < 3; i++) {
+        int p = P[i], q = Q[i];
+        if (fabs(a[p][q]) < 1e-15) continue;
+        double t = 0.5 * atan2(2. * a[p][q], a[q][q] - a[p][p]), s = sin(t), c = cos(t);
+        for (int r = 0; r < 3; r++) { double x = a[r][p], y = a[r][q]; a[r][p] = c * x - s * y; a[r][q] = s * x + c * y; }
+        for (int k = 0; k < 3; k++) { double x = a[p][k], y = a[q][k]; a[p][k] = c * x - s * y; a[q][k] = s * x + c * y; }
+        for (int r = 0; r < 3; r++) { double x = v[r][p], y = v[r][q]; v[r][p] = c * x - s * y; v[r][q] = s * x + c * y; }
+    }
+    int by[3] = {0, 1, 2};
+    // Three in order, the greatest first, two alike as they were.
+    for (int i = 1; i < 3; i++) for (int j = i; j > 0 && a[by[j]][by[j]] > a[by[j - 1]][by[j - 1]]; j--) { int t = by[j]; by[j] = by[j - 1]; by[j - 1] = t; }
+    for (int i = 0; i < 2; i++) {
+        V3 x = v3((float)v[0][by[i]], (float)v[1][by[i]], (float)v[2][by[i]]);
+        float m = 0.f;
+        for (int k = 0; k < 3; k++) if (fabsf(x.c[k]) > fabsf(m) + 1e-4f) m = x.c[k];
+        out[i] = m < 0.f ? mul(x, -1.f) : x;
+    }
+    out[2] = cross(out[0], out[1]);
+}
+static const uint32_t *of_faces(const Mesh *m, const char *name) {
+    const Layer *l = mesh_layer(m, name);
+    return l && l->data.kind == OF_U32 && l->by == BY_FACE && l->data.u32.n == faces_of(m) ? l->data.u32.p : NULL;
+}
+Frames paint_frames(Mem *m, const Mesh *mesh) {
+    static const int X[6] = {0, 1, 2, 0, 0, 1}, Y[6] = {0, 1, 2, 1, 2, 2};
+    typedef struct { double w, p[3], c[6]; } Lie_;
+    LIST(Lie_, Lies_);
+    const uint32_t *part = of_faces(mesh, "part");
+    size_t faces = faces_of(mesh), count = 1;
+    if (part) for (size_t f = 0; f < faces; f++) if (part[f] >= count) count = (size_t)part[f] + 1;
+    Mem own;
+    mem_open(&own);
+    Lies_ sums = {0};
+    Frames out = {0};
+    SIZED(&own, sums, count);
+    FILL(sums, ((Lie_){0}));
+    SIZED(m, out, count);
+    for (size_t i = 0; i < count; i++) { out.p[i].ends[0] = FLT_MAX; out.p[i].ends[1] = -FLT_MAX; }
+    for (size_t f = 0; f < faces; f++) {
+        size_t of = part ? part[f] : 0, from = mesh->from.p[f], n = mesh->from.p[f + 1] - from;
+        const uint32_t *v = SPAN(mesh->corners, from, n);
+        double a = (double)len(face_way(mesh, f)) / 3.;
+        float *ends = out.p[of].ends;
+        for (size_t c = 0; c < n; c++) { float z = AT(mesh->at, v[c]).c[2]; ends[0] = leastf(ends[0], z); ends[1] = mostf(ends[1], z); }
+        Lie_ *s = &sums.p[of];
+        if (n < 3) give_up("a face of fewer than three corners");
+        for (int k = 0; k < 3; k++) {
+            // The middle of each edge: exact for a flat triangle.
+            D3 p = dmul(dadd(wide(mesh->at.p[v[k]]), wide(mesh->at.p[v[(k + 1) % 3]])), 0.5);
+            s->w += a;
+            for (int i = 0; i < 3; i++) s->p[i] += a * p.c[i];
+            for (int i = 0; i < 6; i++) s->c[i] += a * p.c[X[i]] * p.c[Y[i]];
+        }
+    }
+    for (size_t i = 0; i < count; i++) {
+        const Lie_ *s = &sums.p[i];
+        double w = most(s->w, 1e-12), at[3], cov[3][3];
+        for (int k = 0; k < 3; k++) { at[k] = s->p[k] / w; out.p[i].at.c[k] = (float)at[k]; }
+        for (int k = 0; k < 6; k++) cov[X[k]][Y[k]] = cov[Y[k]][X[k]] = s->c[k] / w - at[X[k]] * at[Y[k]];
+        paint_ways(cov, out.p[i].axes);
+        out.p[i].seed = noise_hash((int32_t)i, 11, 5, 77);
+    }
+    mem_close(&own);
+    return out;
+}
+
+// ---- pictures of numbers
+typedef struct { const float *src, *w; float *rows, *a, *b; size_t side, r; bool wrap; } Blur;
+static void blur_rows(void *of, size_t from, size_t to) {
+    Blur *b = of;
+    size_t n = b->side;
+    int64_t side = (int64_t)n, r = (int64_t)b->r;
+    for (size_t y = from; y < to; y++) {
+        const float *s = b->src + y * n, *w = b->w + y * n;
+        float *o = b->rows + y * n * 2;
+        double sum = 0., all = 0., by = (double)(2 * r + 1);
+#define SPOT_(i) ({ int64_t p_ = (i); if (b->wrap) { p_ %= side; if (p_ < 0) p_ += side; } p_; })
+        for (int64_t i = -r; i <= r; i++) { int64_t p = SPOT_(i); if (p >= 0 && p < side) { sum += (double)(s[p] * w[p]); all += (double)w[p]; } }
+        for (int64_t x = 0; x < side; x++) {
+            o[x * 2] = all > 1e-6 ? (float)(sum / all) : 0.f;
+            o[x * 2 + 1] = (float)(all / by);
+            int64_t p = SPOT_(x + r + 1), q = SPOT_(x - r);
+            if (p >= 0 && p < side) { sum += (double)(s[p] * w[p]); all += (double)w[p]; }
+            if (q >= 0 && q < side) { sum -= (double)(s[q] * w[q]); all -= (double)w[q]; }
+        }
+#undef SPOT_
+    }
+}
+/// Rows laid down as columns, sixteen of these at a time.
+static void blur_turn(void *of, size_t from, size_t to) {
+    Blur *b = of;
+    size_t n = b->side;
+    for (size_t k = from; k < to; k += 16) for (size_t y = 0; y < n; y++) for (size_t x = k; x < k + 16 && x < to; x++) {
+        b->a[x * n + y] = b->rows[(y * n + x) * 2];
+        b->b[x * n + y] = b->rows[(y * n + x) * 2 + 1];
+    }
+}
+typedef struct { const uint32_t *faces; float *to; const float *h; } Filling;
+static void weigh(void *of, size_t from, size_t to) { Filling *w = of; for (size_t i = from; i < to; i++) w->to[i] = w->faces[i] != NONE ? 1.f : 0.f; }
+/// The mean of a picture over squares `r` pixels either way, of the places that have one, twice over: rows, laid down as columns, twice, which
+/// is rows and columns, the right way up again. In `out`, which is then of `mem`.
+static Floats blurred(Mem *mem, Floats h, const PaintAsk *ask, float wide_, float px, unsigned threads) {
+    size_t side = ask->side, all = side * side, r = place((double)(wide_ / px / 2.f)), most_ = side / 4 > 1 ? side / 4 : 1;
+    r = r < 1 ? 1 : r > most_ ? most_ : r;
+    Mem own;
+    mem_open(&own);
+    Floats rows = {0}, w = {0}, a = {0}, b = {0}, c = {0};
+    SIZED(&own, rows, all * 2); SIZED(&own, w, all); SIZED(&own, b, all); SIZED(&own, c, all); SIZED(mem, a, all);
+    share(all, 1 << 16, threads, weigh, &(Filling){ask->faces.p, w.p, NULL});
+    Blur q = {.rows = rows.p, .side = side, .r = r, .wrap = ask->tiled};
+    const float *src = h.p, *by = w.p;
+    float *to[2] = {b.p, a.p}, *has[2] = {c.p, w.p};
+    for (int pass = 0; pass < 4; pass++) {
+        q.src = src; q.w = by; q.a = to[pass % 2]; q.b = has[pass % 2];
+        share(side, 8, threads, blur_rows, &q);
+        share(side, 16, threads, blur_turn, &q);
+        src = q.a; by = q.b;
+    }
+    mem_close(&own);
+    return a;
+}
+static void over_mean(void *of, size_t from, size_t to) { Filling *w = of; for (size_t i = from; i < to; i++) w->to[i] = w->h[i] - w->to[i]; }
+/// How far each place stands over what is round it.
+static Over over_of(Mem *mem, Floats h, const PaintAsk *ask, double wide_, float px, unsigned threads) {
+    Mem own;
+    mem_open(&own);
+    Floats b = blurred(&own, h, ask, (float)wide_, px, threads);
+    share(b.n, 1 << 16, threads, over_mean, &(Filling){NULL, b.p, h.p});
+    Over o = {wide_, relief_new(mem, b, threads)};
+    mem_close(&own);
+    return o;
+}
+
+// ---- a row of a picture, in runs of one material and piece
+typedef struct {
+    const PaintAsk *ask;
+    const Stuffs *stuffs;
+    Floats metres;
+    Found *found;
+    Flags kinds, only;                   // which material each pixel is of, and which of them are painted: all where there are none
+    unsigned threads;
+} Ctx;
+typedef void (*Each)(void *of, Batch *b, const CoatRefs *coats, size_t from);
+/// What one thread keeps from row to row.
+typedef struct { Batch b; Mem mem; CoatRefs coats; } Hand;
+static void hand_open(Hand *h) { *h = (Hand){0}; batch_open(&h->b); mem_open(&h->mem); }
+static void hand_close(Hand *h) { batch_close(&h->b); mem_close(&h->mem); }
+static bool stopped(const PaintAsk *a) { return a->stop && atomic_load_explicit(a->stop, memory_order_relaxed); }
+static void walk(const Ctx *w, Hand *hand, size_t y, Each each, void *of) {
+    const PaintAsk *a = w->ask;
+    const Found *found = w->found;
+    size_t side = a->side, from = 0;
+    if (stopped(a)) return;
+    Batch *b = &hand->b;
+    Mem *m = &b->mem;
+    const uint32_t *faces = SPAN(a->faces, y * side, side), *pieces = a->model->layout->piece.p;
+    const Under *hits = a->hits.n ? SPAN(a->hits, y * side, side) : NULL;
+    uint32_t last_piece = NONE, last_mat = NONE;
+    batch_clear(b);
+    for (size_t x = 0; x <= side; x++) {
+        uint32_t face = x < side ? faces[x] : NONE, piece = NONE, mat = NONE;
+        Spot s = {0};
+        if (face != NONE && w->only.n) { uint8_t k = AT(w->kinds, y * side + x); if (k >= w->only.n || !w->only.p[k]) face = NONE; }
+        float px = (float)x + 0.5f, py = (float)y + 0.5f;
+        if (face != NONE) {
+            V3 out;
+            s = bake_spot(a->model, face, side, px, py, false, a->high ? &out : NULL);
+            if (a->high) s = bake_moved(a->high, s, out, hits ? &hits[x] : &(Under){.face = NONE});
+            piece = pieces[face];
+            mat = s.mat;
+        }
+        bool same = piece == last_piece && mat == last_mat;
+        if (b->p.n && (!same || b->p.n == RUN)) { each(of, b, &hand->coats, from); batch_clear(b); }
+        if (face != NONE && !b->p.n) {
+            from = x;
+            b->px = w->metres.p[face];
+            b->mat = mat;
+            b->turned = piece < found->turns.n;
+            if (b->turned) memcpy(b->turn, found->turns.p[piece].c, sizeof b->turn);
+            if (!same) {
+                hand->coats.n = 0;
+                if (mat < a->layers.n && a->layers.p[mat].is) for (size_t i = 0; i < a->layers.p[mat].coats.n; i++) PUSH(&hand->mem, hand->coats, a->layers.p[mat].coats.p[i]);
+                for (size_t i = 0; i < a->over.n; i++) PUSH(&hand->mem, hand->coats, a->over.p[i]);
+            }
+        }
+        last_piece = piece;
+        last_mat = mat;
+        if (face == NONE) continue;
+        PUSH(m, b->p, s.p);
+        PUSH(m, b->n, s.n);
+        PUSH(m, b->flat, s.flat);
+        PUSH(m, b->uv, (V2){{px / (float)side, py / (float)side}});
+        PUSH(m, b->part, s.part);
+        if (found->marked) {
+            // What no ray found is the light surface, which has no marks of the detailed one.
+            Round r = {0};
+            if (!a->high) r = bake_points(a->model, face, side, px, py);
+            else if (hits && hits[x].face != NONE) r = bake_high_points(a->high, hits[x].face, s.p);
+            PUSH(m, b->of, r);
+        }
+        PUSH(m, b->at, (uint32_t)(y * side + x));
+    }
+}
+
+// ---- what is asked of the parts above, and of this one
+static const char near_edges = 0;
+static void up_run(void *of, const void *what, Batch *b, const Scene *s, Floats out) {
+    const Ctx *w = of;
+    const What *is = what;
+    if (is->is == WHAT_RIM || is->is == WHAT_CREASE) {
+        const Rims *rims = w->found->rims;
+        if (!rims) { FILL(out, 0.f); return; }
+        bool fresh;
+        RimNear *near = batch_kept(b, &near_edges, sizeof *near, &fresh);
+        if (fresh) for (size_t i = 0; i < b->p.n; i++) near[i] = rim_near(rims, b->p.p[i], b->n.p[i]);
+        for (size_t i = 0; i < out.n; i++) out.p[i] = rim_much(((const RimAsk *)what)->r, is->is == WHAT_CREASE, &near[i]);
+        return;
+    }
+    if (w->stuffs && w->stuffs->above.run) w->stuffs->above.run(w->found->above, what, b, s, out);
+    else FILL(out, 0.f);
+}
+static size_t up_line(void *of, const void *line) {
+    const Laids *l = &((const Ctx *)of)->found->p.lines;
+    for (size_t i = 0; i < l->n; i++) if (l->p[i].way == line || way_same(l->p[i].way, line)) return i;
+    return SIZE_MAX;
+}
+static void up_off(void *of, size_t line, const Batch *b, Offs out) { way_at(&AT(((const Ctx *)of)->found->p.lines, line), b, out); }
+#define UP(call) const Ctx *w = of; return w->stuffs && w->stuffs->above.call && w->stuffs->above.call
+static bool up_boards(void *of, const Batch *b, double wide_, Boards out) { UP(boards)(w->found->above, b, wide_, out); }
+static bool up_ends(void *of, const Batch *b, Floats out) { UP(ends)(w->found->above, b, out); }
+static bool up_course(void *of, const Batch *b, float length, float high, V2s out) { UP(course)(w->found->above, b, length, high, out); }
+
+// ---- heights
+typedef struct { const Ctx *w; Floats height; bool level; } Heights;
+typedef struct { Heights *h; size_t y; } HeightRow;
+static void height_run(void *of, Batch *b, const CoatRefs *coats, size_t from) {
+    HeightRow *r = of;
+    const Scene *s = &r->h->w->found->scene;
+    size_t n = b->p.n;
+    float *row = SPAN(r->h->height, r->y * r->h->w->ask->side + from, n), mask[RUN], high[RUN];
+    Floats m = {mask, n, RUN}, h = {high, n, RUN};
+    for (size_t k = 0; k < coats->n; k++) {
+        const Coat *l = coats->p[k];
+        // What stands out is known only once all heights are: such a coat has none.
+        bool relief = l->mask && again_any(l->mask, again_relief, NULL);
+        float fill = (float)l->fill;
+        if (!l->height) {
+            if (l->fill > 0. && !relief && coat_cover(l, b, s, m)) for (size_t i = 0; i < n; i++) row[i] *= 1.f - mask[i] * fill;
+            continue;
+        }
+        if (relief || again_any(l->height, again_relief, NULL) || !coat_cover(l, b, s, m)) continue;
+        field_run(l->height, b, s, h);
+        for (size_t i = 0; i < n; i++) row[i] = row[i] * (1.f - mask[i] * fill) + high[i] * mask[i];
+    }
+}
+/// Water, wax and thick varnish lie level over what they cover, in the hollows first.
+static void level_run(void *of, Batch *b, const CoatRefs *coats, size_t from) {
+    HeightRow *r = of;
+    const Scene *s = &r->h->w->found->scene;
+    size_t n = b->p.n;
+    float *row = SPAN(r->h->height, r->y * r->h->w->ask->side + from, n), mask[RUN];
+    for (size_t k = 0; k < coats->n; k++) {
+        const Coat *l = coats->p[k];
+        if (!(l->level > 0.)) continue;
+        const Over *o = NULL;
+        for (size_t i = 0; i < s->relief.n && !o; i++) if (s->relief.p[i].wide == l->level) o = &s->relief.p[i];
+        if (!o || !coat_cover(l, b, s, (Floats){mask, n, RUN})) continue;
+        for (size_t i = 0; i < n; i++) row[i] -= mask[i] * ((float)AT(o->r.v, b->at.p[i]) * o->r.by);
+    }
+}
+static void height_rows(void *of, size_t from, size_t to) {
+    Heights *h = of;
+    Hand hand;
+    hand_open(&hand);
+    for (size_t y = from; y < to; y++) walk(h->w, &hand, y, h->level ? level_run : height_run, &(HeightRow){h, y});
+    hand_close(&hand);
+}
+
+// ---- colours, and the ways the surface faces
+typedef struct {
+    const Ctx *w;
+    Floats height;                       // empty: nothing stands out
+    const Over *fine;                    // what the painted height itself hides from the sky; NULL for nothing
+    bool again, glows, clear, grain;
+    size_t many;
+    Flags color, normal, orm, glow, there, kinds;
+    FineMarks marks;
+    Sums sums;                           // `many` + 1 a row
+} Colours;
+LIST(FineOf, FineOfs);
+typedef struct { uint8_t tile; float much[RUN]; } Lying;
+LIST(Lying, Lyings);
+typedef struct { Colours *c; size_t y; Mem *mem; Lyings lies; FineOfs ofs; } ColourRow;
+
+static V2 slope(const Colours *c, size_t i, uint32_t f) {
+    const PaintAsk *a = c->w->ask;
+    if (!c->height.n) return (V2){{0.f, 0.f}};
+    const uint32_t *piece = a->model->layout->piece.p;
+    const float *h = c->height.p;
+    size_t side = a->side, x = i % side, y = i / side;
+    uint32_t own = piece[f];
+    float m = c->w->metres.p[f], at[4];
+    bool is[4];
+    // Left, right, down, up: rows go down, green goes up.
+    for (int k = 0; k < 4; k++) {
+        size_t u = x, v = y;
+        bool in = true;
+        if (k == 0) { in = x > 0; u = in ? x - 1 : side - 1; } else if (k == 1) { in = x + 1 < side; u = in ? x + 1 : 0; }
+        else if (k == 2) { in = y + 1 < side; v = in ? y + 1 : 0; } else { in = y > 0; v = in ? y - 1 : side - 1; }
+        size_t j = v * side + u;
+        is[k] = (in || a->tiled) && (a->faces.p[j] == NONE ? NONE : piece[a->faces.p[j]]) == own;
+        at[k] = is[k] ? h[j] : 0.f;
+    }
+    V2 o;
+    for (int k = 0; k < 2; k++) {
+        int p = k * 2, q = p + 1;
+        o.c[k] = is[p] && is[q] ? (at[q] - at[p]) / (2.f * m) : is[p] ? (h[i] - at[p]) / m : is[q] ? (at[q] - h[i]) / m : 0.f;
+    }
+    return o;
+}
+static void colour_run(void *of, Batch *b, const CoatRefs *coats, size_t from) {
+    ColourRow *r = of;
+    Colours *c = r->c;
+    const PaintAsk *ask = c->w->ask;
+    const Scene *s = &c->w->found->scene;
+    const Scans *scans = c->w->stuffs ? &c->w->stuffs->scans : NULL;
+    size_t n = b->p.n, side = ask->side, row = r->y * side + from;
+    float mask[RUN], num[RUN], rough[RUN], metal[RUN], on[RUN];
+    V3 col[RUN], lit[RUN], new[RUN], lean[RUN];
+    Floats m = {mask, n, RUN}, v = {num, n, RUN};
+    V3s to = {new, n, RUN};
+    bool leans = false, looks = c->grain && r->y % 2 == 1;
+    for (size_t i = 0; i < n; i++) { col[i] = v3(0.21f, 0.21f, 0.21f); lit[i] = v3(0.f, 0.f, 0.f); rough[i] = 0.6f; metal[i] = 0.f; on[i] = 1.f; }
+    // How much of each tile is still to be seen: a coat hides what was under it.
+    r->lies.n = 0;
+    if (looks) { PUSH(r->mem, r->lies, (Lying){0}); for (size_t i = 0; i < n; i++) r->lies.p[0].much[i] = 1.f; }
+    for (size_t k = 0; k < coats->n; k++) {
+        const Coat *l = coats->p[k];
+        bool tile = l->grain || l->grain_scale != 0.;
+        if (l->color.is == PAINT_NONE && !l->rough && !l->metal && l->glow.is == PAINT_NONE && !l->alpha && !l->lean && !(tile && looks)) continue;
+        if (!coat_cover(l, b, s, m)) continue;
+        if (tile && looks) {
+            Lying *own = NULL;
+            for (size_t j = 0; j < r->lies.n; j++) {
+                Lying *o = &r->lies.p[j];
+                for (size_t i = 0; i < n; i++) o->much[i] *= 1.f - mask[i];
+                if (o->tile == l->grain) own = o;
+            }
+            if (own) for (size_t i = 0; i < n; i++) own->much[i] += mask[i];
+            else { PUSH(r->mem, r->lies, (Lying){.tile = l->grain}); memcpy(r->lies.p[r->lies.n - 1].much, mask, n * sizeof *mask); }
+        }
+        if (l->color.is != PAINT_NONE) {
+            coat_colour(&l->color, b, s, scans, to);
+            for (size_t i = 0; i < n; i++) for (int j = 0; j < 3; j++) { float o = col[i].c[j], x = l->multiply ? o * new[i].c[j] : new[i].c[j]; col[i].c[j] = o + (x - o) * mask[i]; }
+        }
+        for (int j = 0; j < 3; j++) {
+            const Field *f = j == 0 ? l->rough : j == 1 ? l->metal : l->alpha;
+            float *o = j == 0 ? rough : j == 1 ? metal : on;
+            if (!f || (j == 2 && !c->clear)) continue;
+            field_run(f, b, s, v);
+            for (size_t i = 0; i < n; i++) o[i] += (num[i] - o[i]) * mask[i];
+        }
+        // A coat over a pile holds its hairs down.
+        if (!c->again && leans && !l->lean && tile) for (size_t i = 0; i < n; i++) lean[i] = mul(lean[i], 1.f - mask[i]);
+        if (l->lean && !c->again) {
+            if (!leans) { leans = true; for (size_t i = 0; i < n; i++) lean[i] = v3(0.f, 0.f, 0.f); }
+            for (int j = 0; j < 3; j++) {
+                field_run(&l->lean[j], b, s, v);
+                for (size_t i = 0; i < n; i++) {
+                    V3 axis = v3(j == 0, j == 1, j == 2);
+                    if (!ask->tiled && b->part.p[i] < s->frames.n) axis = s->frames.p[b->part.p[i]].axes[j];
+                    lean[i] = add(lean[i], mul(axis, num[i] * mask[i]));
+                }
+            }
+        }
+        if (l->glow.is != PAINT_NONE) {
+            coat_colour(&l->glow, b, s, scans, to);
+            for (size_t i = 0; i < n; i++) for (int j = 0; j < 3; j++) lit[i].c[j] += (new[i].c[j] - lit[i].c[j]) * mask[i];
+        }
+    }
+    if (looks && c->w->stuffs && c->w->stuffs->mark) {
+        FineMark *marks = SPAN(c->marks, r->y / 2 * (side / 2), side / 2);
+        SIZED(r->mem, r->ofs, r->lies.n);
+        for (size_t i = 0; i < n; i++) if ((from + i) % 2 == 1) {
+            for (size_t j = 0; j < r->lies.n; j++) r->ofs.p[j] = (FineOf){r->lies.p[j].tile, r->lies.p[j].much[i]};
+            marks[(from + i) / 2] = c->w->stuffs->mark(r->ofs.p, r->ofs.n);
+        }
+    }
+    field_run(&ask->shade, b, s, v);
+    Sum *sum = &AT(c->sums, r->y * (c->many + 1) + (b->mat < c->many ? b->mat : c->many));
+    uint8_t *color = SPAN(c->color, row * 3, n * 3), *orm = SPAN(c->orm, row * 3, n * 3), *glow = c->glows ? SPAN(c->glow, row * 3, n * 3) : NULL, kind = b->mat < NOTHING ? (uint8_t)b->mat : NOTHING;
+    // Teeth and mouth are painted shut in behind lips that will part.
+    const char *name = b->mat < ask->names.n ? ask->names.p[b->mat] : "";
+    float least_ = !strcmp(name, "Teeth") || !strcmp(name, "Mouth") ? 0.6f : 0.f;
+    for (size_t i = 0; i < n; i++) {
+        size_t at = b->at.p[i];
+        float q[3];
+        for (int k = 0; k < 3; k++) { q[k] = paint_seen(col[i].c[k]); color[i * 3 + (size_t)k] = byte(q[k]); }
+        float bright = 0.2126f * q[0] + 0.7152f * q[1] + 0.0722f * q[2];
+        double much = (double)bright * 4294967296.;
+        sum->all++;
+        sum->bright += much > 0. ? (uint64_t)much : 0;
+        sum->dark += bright < 0.04f;
+        sum->light += bright > 0.97f;
+        orm[i * 3 + 1] = byte(withinf(rough[i], 0.03f, 1.f));
+        orm[i * 3 + 2] = byte(metal[i]);
+        if (glow) for (int k = 0; k < 3; k++) glow[i * 3 + (size_t)k] = byte(paint_seen(lit[i].c[k]));
+        // How it stands and what shades it is there from the last painting.
+        if (c->again) continue;
+        AT(c->kinds, row + i) = kind;
+        float small = c->fine ? 1.f - withinf(-((float)AT(c->fine->r.v, at) * c->fine->r.by) / (float)c->fine->wide * 2.5f, 0.f, 0.7f) : 1.f;
+        orm[i * 3] = byte(mostf(num[i] * small, least_));
+        if (c->clear) AT(c->there, row + i) = byte(on[i]);
+        V2 base = ask->hits.n ? AT(ask->hits, at).n : (V2){{0.f, 0.f}}, sl = slope(c, at, ask->faces.p[at]);
+        float up = sqrtf(mostf(1.f - base.c[0] * base.c[0] - base.c[1] * base.c[1], 0.0025f));
+        V3 w = unit(v3(base.c[0] / up - sl.c[0], base.c[1] / up - sl.c[1], 1.f));
+        if (leans && (lean[i].c[0] != 0.f || lean[i].c[1] != 0.f || lean[i].c[2] != 0.f)) {
+            V3 fr[3];
+            bake_frame(ask->model, ask->faces.p[at], side, (float)(at % side) + 0.5f, (float)(at / side) + 0.5f, fr);
+            w = unit(v3(w.c[0] + dot(lean[i], fr[0]) * w.c[2], w.c[1] + dot(lean[i], fr[1]) * w.c[2], w.c[2]));
+        }
+        if (ask->deep) {
+            uint8_t *o = SPAN(c->normal, (row + i) * 6, 6);
+            for (int k = 0; k < 3; k++) { uint32_t x = to_u32(withinf(w.c[k] * 0.5f + 0.5f, 0.f, 1.f) * 65535.f + 0.5f); *o++ = (uint8_t)(x >> 8); *o++ = (uint8_t)x; }
+        } else {
+            uint8_t *o = SPAN(c->normal, (row + i) * 3, 3);
+            for (int k = 0; k < 3; k++) o[k] = byte(w.c[k] * 0.5f + 0.5f);
+        }
+    }
+}
+static void colour_rows(void *of, size_t from, size_t to) {
+    Colours *c = of;
+    Hand hand;
+    hand_open(&hand);
+    ColourRow r = {.c = c, .mem = &hand.mem};
+    for (r.y = from; r.y < to; r.y++) walk(c->w, &hand, r.y, colour_run, &r);
+    hand_close(&hand);
+}
+
+// ---- where two stuffs meet
+typedef struct { uint8_t *color, *orm; const uint8_t *kinds; const PaintAsk *ask; Ids count; Raws raw, mixed; } Soften;
+static inline uint32_t piece_of(const PaintAsk *a, size_t i) { uint32_t f = a->faces.p[i]; return f == NONE ? NONE : a->model->layout->piece.p[f]; }
+static bool meets(const Soften *w, size_t i) {
+    size_t side = w->ask->side, by[4] = {i - 1, i + 1, i - side, i + side};
+    if (w->kinds[i] == NOTHING) return false;
+    for (int k = 0; k < 4; k++) if (w->kinds[by[k]] != NOTHING && w->kinds[by[k]] != w->kinds[i] && piece_of(w->ask, by[k]) == piece_of(w->ask, i)) return true;
+    return false;
+}
+static void soften_count(void *of, size_t from, size_t to) {
+    Soften *w = of;
+    size_t side = w->ask->side;
+    for (size_t y = from; y < to; y++) { uint32_t n = 0; if (y && y + 1 < side) for (size_t x = 1; x + 1 < side; x++) n += meets(w, y * side + x); AT(w->count, y + 1) = n; }
+}
+static void soften_mix(void *of, size_t from, size_t to) {
+    Soften *w = of;
+    size_t side = w->ask->side;
+    for (size_t y = from; y < to; y++) {
+        uint32_t k = w->count.p[y];
+        if (!y || y + 1 >= side || k == w->count.p[y + 1]) continue;
+        for (size_t x = 1; x + 1 < side; x++) {
+            size_t i = y * side + x;
+            if (!meets(w, i)) continue;
+            Raw was = {.at = (uint32_t)i}, now = was;
+            memcpy(was.color, w->color + i * 3, 3);
+            memcpy(was.orm, w->orm + i * 3, 3);
+            float sums[6] = {0.f}, all = 0.f;
+            for (size_t dy = 0; dy < 3; dy++) for (size_t dx = 0; dx < 3; dx++) {
+                size_t j = i + dy * side + dx - side - 1;
+                if (w->kinds[j] == NOTHING || piece_of(w->ask, j) != piece_of(w->ask, i)) continue;
+                float g = (dx == 1 ? 2.f : 1.f) * (dy == 1 ? 2.f : 1.f);
+                all += g;
+                for (size_t c = 0; c < 3; c++) { sums[c] += g * (float)w->color[j * 3 + c]; sums[c + 3] += g * (float)w->orm[j * 3 + c]; }
+            }
+            for (int c = 0; c < 3; c++) { now.color[c] = (uint8_t)(sums[c] / all + 0.5f); now.orm[c] = (uint8_t)(sums[c + 3] / all + 0.5f); }
+            AT(w->raw, k) = was;
+            AT(w->mixed, k++) = now;
+        }
+    }
+}
+/// A pixel is of one stuff alone, so what is printed on a side, or stands on it in the detailed shape only, would end in steps. Where two
+/// stuffs meet on one piece, each pixel takes its share of those round it. Gives back what those pixels were.
+static Raws soften(Mem *m, uint8_t *color, uint8_t *orm, Flags kinds, const PaintAsk *ask, unsigned threads) {
+    size_t side = ask->side;
+    if (side < 3 || kinds.n != side * side) return (Raws){0};
+    Mem own;
+    mem_open(&own);
+    Soften w = {.color = color, .orm = orm, .kinds = kinds.p, .ask = ask};
+    SIZED(&own, w.count, side + 1);
+    w.count.p[0] = 0;
+    share(side, 16, threads, soften_count, &w);
+    for (size_t y = 0; y < side; y++) w.count.p[y + 1] += w.count.p[y];
+    SIZED(m, w.raw, w.count.p[side]);
+    SIZED(&own, w.mixed, w.count.p[side]);
+    share(side, 16, threads, soften_mix, &w);
+    for (size_t i = 0; i < w.mixed.n; i++) { const Raw *r = &w.mixed.p[i]; memcpy(color + (size_t)r->at * 3, r->color, 3); memcpy(orm + (size_t)r->at * 3, r->orm, 3); }
+    mem_close(&own);
+    return w.raw;
+}
+
+// ---- between the pieces
+typedef struct { uint32_t *at; const uint32_t *had, *faces; size_t side; int more; } Spread;
+static void spread_first(void *of, size_t from, size_t to) { Spread *w = of; for (size_t i = from; i < to; i++) w->at[i] = w->faces[i] == NONE ? NONE : (uint32_t)i; }
+static void spread_rows(void *of, size_t from, size_t to) {
+    static const int DX[8] = {-1, 1, 0, 0, -1, 1, -1, 1}, DY[8] = {0, 0, -1, 1, -1, -1, 1, 1};
+    Spread *w = of;
+    int64_t side = (int64_t)w->side;
+    for (int64_t y = (int64_t)from; y < (int64_t)to; y++) for (int64_t x = 0; x < side; x++) {
+        uint32_t *p = &w->at[y * side + x];
+        // Straight, and across every other time: as round as steps get.
+        for (int k = 0; k < w->more && *p == NONE; k++) { int64_t i = x + DX[k], j = y + DY[k]; if (i >= 0 && j >= 0 && i < side && j < side) *p = w->had[j * side + i]; }
+    }
+}
+Ids paint_spread(Mem *m, Ids faces, size_t side, size_t margin, unsigned threads) {
+    if (faces.n != side * side) give_up("a picture that is not as large as it says");
+    Mem own;
+    mem_open(&own);
+    Ids at = {0}, had = {0};
+    SIZED(m, at, faces.n);
+    SIZED(&own, had, faces.n);
+    Spread w = {.at = at.p, .had = had.p, .faces = faces.p, .side = side};
+    share(faces.n, 1 << 16, threads, spread_first, &w);
+    for (size_t step = 0; step + 1 < margin; step++) {
+        copy(had.p, at.p, at.n * sizeof *at.p);
+        w.more = step % 2 == 1 ? 8 : 4;
+        share(side, 32, threads, spread_rows, &w);
+    }
+    mem_close(&own);
+    return at;
+}
+typedef struct { uint8_t *px; const uint32_t *from; size_t each; uint8_t rest[6]; } Fill;
+static void fill_some(void *of, size_t from, size_t to) {
+    Fill *w = of;
+    // What is taken from is painted, and stays as it is: `from` of it is itself.
+    for (size_t i = from; i < to; i++) if (w->from[i] != i) memcpy(w->px + i * w->each, w->from[i] == NONE ? w->rest : w->px + (size_t)w->from[i] * w->each, w->each);
+}
+/// Between the pieces the nearest one's colour, so that smaller copies do not bleed; beyond that `rest`, or the mean of what is painted.
+static void fill(Flags img, Ids from, size_t each, const uint8_t *rest, unsigned threads) {
+    if (img.n != from.n * each) give_up("a picture that is not as large as it says");
+    Fill w = {.px = img.p, .from = from.p, .each = each};
+    if (rest) memcpy(w.rest, rest, each);
+    else {
+        uint64_t n = 0, s[6] = {0};
+        for (size_t i = 0; i < from.n; i++) if (from.p[i] == i) { n++; for (size_t k = 0; k < each; k++) s[k] += img.p[i * each + k]; }
+        for (size_t k = 0; k < each; k++) w.rest[k] = (uint8_t)(s[k] / (n ? n : 1));
+    }
+    share(from.n, 1 << 15, threads, fill_some, &w);
+}
+
+// ---- files
+Bytes paint_png(Mem *m, const uint8_t *px, size_t wide_, size_t high, uint8_t kind, bool deep) {
+    Bytes out = {0};
+    Wrong w;
+    PngAsk ask = {.wide = (uint32_t)wide_, .high = (uint32_t)high, .kind = kind, .bits = deep ? 16 : 8, .how = PNG_QUICK};
+    if (!png_write(m, &ask, px, wide_ * high * png_channels(kind) * (deep ? 2 : 1), &out, &w)) give_up(w.why);
+    return out;
+}
+Bytes paint_green_down(Mem *m, Bytes file) {
+    Mem own;
+    mem_open(&own);
+    Png p;
+    Wrong w;
+    Bytes out = file;
+    if (png_read(&own, file.p, file.n, false, &p, &w) && p.bits == 16 && p.kind == PNG_RGB) {
+        for (size_t i = 0; i + 6 <= p.px.n; i += 6) { p.px.p[i + 2] = (uint8_t)~p.px.p[i + 2]; p.px.p[i + 3] = (uint8_t)~p.px.p[i + 3]; }
+        out = paint_png(m, p.px.p, p.wide, p.high, PNG_RGB, true);
+    } else if (png_read(&own, file.p, file.n, true, &p, &w)) {
+        unsigned n = png_channels(p.kind);
+        Bytes flat_ = {0};
+        SIZED(&own, flat_, (size_t)p.wide * p.high * 3);
+        for (size_t i = 0; i < (size_t)p.wide * p.high; i++) for (unsigned k = 0; k < 3; k++) { uint8_t x = AT(p.px, i * n + (n < 3 ? 0 : k)); flat_.p[i * 3 + k] = k == 1 ? (uint8_t)(255 - x) : x; }
+        out = paint_png(m, flat_.p, p.wide, p.high, PNG_RGB, false);
+    }
+    mem_close(&own);
+    return out;
+}
+/// A picture of numbers for looking at, no larger than 1024.
+static Bytes gray(Mem *m, const float *v, size_t n, const uint32_t *on, float lo, float hi) {
+    size_t step = (n + 1023) / 1024, wide_ = n / step;
+    float by = 1.f / mostf(hi - lo, 1e-9f);
+    Mem own;
+    mem_open(&own);
+    Bytes g = {0};
+    SIZED(&own, g, wide_ * wide_);
+    for (size_t i = 0; i < g.n; i++) { size_t at = i / wide_ * step * n + i % wide_ * step; g.p[i] = !on || on[at] != NONE ? byte((v[at] - lo) * by) : 0; }
+    Bytes out = paint_png(m, g.p, wide_, wide_, PNG_GREY, false);
+    mem_close(&own);
+    return out;
+}
+typedef struct { Mem *m; const uint8_t *px[4]; uint8_t kind[4]; bool deep[4]; Bytes out[4]; size_t side; } Writing;
+static void write_some(void *of, size_t from, size_t to) {
+    Writing *w = of;
+    for (size_t i = from; i < to; i++) if (w->px[i]) w->out[i] = paint_png(w->m, w->px[i], w->side, w->side, w->kind[i], w->deep[i]);
+}
+static const Bytes *file_of(Pics files, PicIs is) { for (size_t i = 0; i < files.n; i++) if (files.p[i].is == is) return &files.p[i].png; return NULL; }
+/// One of ours as its pixels: `n` channels of it, from channel `first` on.
+static Flags unpacked(Mem *m, const Bytes *file, size_t side, unsigned first, unsigned n) {
+    Mem own;
+    mem_open(&own);
+    Png p;
+    Wrong w;
+    if (!file || !png_read(&own, file->p, file->n, true, &p, &w) || p.wide != side || p.high != side || png_channels(p.kind) < first + n) give_up("a picture of a painting that is none of ours");
+    unsigned each = png_channels(p.kind);
+    Flags out = {0};
+    SIZED(m, out, side * side * n);
+    for (size_t i = 0; i < side * side; i++) for (unsigned k = 0; k < n; k++) out.p[i * n + k] = p.px.p[i * each + first + k];
+    mem_close(&own);
+    return out;
+}
+
+// ---- what the coats name that has to be found on the model
+const Bvh *paint_tree(const Painting *p) {
+    Painting *own = (Painting *)p;
+    if (!own->tree) {
+        size_t cap = 0;
+        Bvh *t = mem_grow(own->m, NULL, &cap, 1, sizeof *t);
+        *t = bvh_new(own->m, mesh_tri3s(own->m, own->body->at, own->body->corners), own->threads);
+        own->tree = t;
+    }
+    return own->tree;
+}
+const Laid *paint_line(const Painting *p, const PaintWay *way) {
+    for (size_t i = 0; i < p->lines.n; i++) if (p->lines.p[i].way == way || way_same(p->lines.p[i].way, way)) return &p->lines.p[i];
+    return NULL;
+}
+static bool same_field(const Field *a, const Field *b) {
+    if (a->is != b->is) return false;
+    if (a->is == F_ABOVE) return ((const What *)a->what)->is == ((const What *)b->what)->is && !strcmp(((const What *)a->what)->said, ((const What *)b->what)->said);
+    if (a->is != F_LINE && a->is != F_STITCH) return field_same(a, b);
+    Field c = *b;
+    c.line = a->line;
+    return field_same(a, &c) && way_same(a->line, b->line);
+}
+static PaintWay *way_copy(Mem *m, const PaintWay *of) {
+    size_t cap = 0;
+    PaintWay *w = mem_grow(m, NULL, &cap, 1, sizeof *w);
+    *w = (PaintWay){0};
+    for (size_t i = 0; i < of->of.n; i++) { Strand s = {0}; SIZED(m, s, of->of.p[i].n); copy(s.p, of->of.p[i].p, s.n * sizeof *s.p); PUSH(m, w->of, s); }
+    return w;
+}
+static Field stamp_copy(Mem *m, const Field *f) {
+    Field o = *f;
+    size_t cap = 0;
+    Stamp *s = mem_grow(m, NULL, &cap, 1, sizeof *s);
+    *s = *f->stamp;
+    s->loops = (Loops){0};
+    for (size_t i = 0; i < f->stamp->loops.n; i++) { D2s l = {0}; SIZED(m, l, f->stamp->loops.p[i].n); copy(l.p, f->stamp->loops.p[i].p, l.n * sizeof *l.p); PUSH(m, s->loops, l); }
+    o.stamp = s;
+    return o;
+}
+/// The line a field is laid along; NULL for none.
+static const PaintWay *along(const Stuffs *st, const Field *f) {
+    if (f->is == F_LINE || f->is == F_STITCH) return f->line;
+    return f->is == F_ABOVE && ((const What *)f->what)->is >= WHAT_ABOVE && st && st->along ? st->along(st->of, f->what) : NULL;
+}
+typedef struct { const Stuffs *st; const PaintWay *way; } Lines;
+static bool wears(const void *of, const Field *f) { const Lines *l = of; const PaintWay *w = along(l->st, f); return w && way_same(w, l->way); }
+static bool by_piece(const void *of, const Field *f) { (void)of; return f->is == F_NOISE && f->noise.laid == LIE_PIECE; }
+typedef struct { Mem *m; const Stuffs *st; FieldRefs *named; Words *marks; bool points; double rim; } Naming;
+static bool name_one(const void *of, const Field *f) {
+    Naming *w = (Naming *)of;
+    bool low = false;
+    const RimAsk *rim = rim_of(f, &low);
+    if (rim) w->rim = most(w->rim, rim->r);
+    if (f->is == F_MARK) {
+        for (size_t i = 0; i < w->marks->n; i++) if (!strcmp(w->marks->p[i], f->name)) return false;
+        PUSH(w->m, *w->marks, f->name);
+    } else if (f->is == F_ABOVE && !rim) {
+        Words more = {0};
+        if (w->st && w->st->marks) w->points |= w->st->marks(w->st->of, w->m, f->what, &more);
+        for (size_t k = 0; k < more.n; k++) { Field mark = {.is = F_MARK, .name = more.p[k]}; name_one(of, &mark); }
+    }
+    if (!w->named || !(f->is == F_ABOVE || f->is == F_LINE || f->is == F_STITCH || f->is == F_STAMP || f->is == F_RAISED || f->is == F_SUNK || f->is == F_NOISE)) return false;
+    for (size_t i = 0; i < w->named->n; i++) if (same_field(w->named->p[i], f)) return false;
+    PUSH(w->m, *w->named, f);
+    return false;
+}
+
+LIST(Bvh, Bvhs);
+/// Puts on the surface the lines and stamps that some fields name.
+static void lay(Mem *own, Found *found, const Stuffs *st, unsigned threads) {
+    Painting *p = &found->p;
+    const PaintAsk *ask = p->ask;
+    const Mesh *body = p->body;
+    const uint32_t *slot = of_faces(body, "mat");
+    size_t faces = faces_of(body);
+    LIST(Flags, FlagsList);
+    FlagsList sets = {0};                    // a tree for each set of materials that has lines of its own
+    Bvhs trees = {0};
+    for (size_t i = 0; i < p->named.n; i++) {
+        const Field *f = p->named.p[i];
+        const PaintWay *way = along(st, f);
+        if (way && !paint_line(p, way)) {
+            // Which faces wear it: those whose material's coats ask for it; all, where none is left out.
+            Lines l = {st, way};
+            const uint32_t *by = slot;
+            for (size_t k = 0; k < ask->over.n && by; k++) if (again_coat(ask->over.p[k], wears, &l)) by = NULL;
+            size_t set = SIZE_MAX, on = 0;
+            if (by) {
+                Flags uses = {0}, some = {0};
+                for (size_t s = 0; s < ask->layers.n; s++) {
+                    uint8_t any = 0;
+                    for (size_t k = 0; k < ask->layers.p[s].coats.n && ask->layers.p[s].is && !any; k++) any = again_coat(ask->layers.p[s].coats.p[k], wears, &l);
+                    PUSH(own, uses, any);
+                }
+                SIZED(own, some, faces);
+                for (size_t x = 0; x < faces; x++) on += some.p[x] = by[x] < uses.n && uses.p[by[x]];
+                if (on && on < faces) {
+                    for (set = 0; set < sets.n; set++) if (!memcmp(sets.p[set].p, some.p, faces)) break;
+                    if (set == sets.n) {
+                        const Bvh *all = paint_tree(p);
+                        Tri3s t = {0};
+                        for (size_t x = 0; x < faces; x++) if (some.p[x]) PUSH(own, t, AT(all->tris, x));
+                        PUSH(own, sets, some);
+                        PUSH(own, trees, bvh_new(own, t, threads));
+                    }
+                }
+            }
+            Laid laid = way_laid(p->m, way_copy(p->m, way), paint_tree(p), set == SIZE_MAX ? NULL : &trees.p[set]);
+            PUSH(p->m, p->lines, laid);
+        }
+        if (f->is == F_STAMP) {
+            Put put = {.f = {0}};
+            if (way_stands(paint_tree(p), f->stamp->at, f->stamp->up, f->stamp->has ? &f->stamp->dir : NULL, &put.at, put.ways)) { put.f = stamp_copy(p->m, f); PUSH(p->m, found->scene.stamps, put); }
+        }
+    }
+}
+static const char *KIND_NAMES[P_KINDS] = {"smooth", "fbm", "ridge", "cells", "cracks", "spots", "fibres", "wood", "scratches", "strokes", "weave", "warp", "knit", "bricks", "brick", "heads",
+    "leaves", "leaf", "grit", "crystals", "facets", "rings", "knots", "end", "joint", "board", "veins"};
+static void too_fine(Mem *own, Mem *m, const Painting *p, Words *notes) {
+    float px = p->px;
+    size_t side = p->ask->side;
+    Words fine = {0};
+    for (size_t i = 0; i < p->named.n; i++) {
+        const Field *f = p->named.p[i];
+        double finest = f->is == F_NOISE ? pattern_finest(&f->noise) : 0.;
+        if (f->is != F_NOISE || !(finest < 2. * (double)px) || f->noise.kind == P_SCRATCHES) continue;
+        paint_say(own, &fine, "%s %.1f mm", KIND_NAMES[f->noise.kind < P_KINDS ? f->noise.kind : 0], finest * 1e3);
+        for (size_t k = 0; k + 1 < fine.n; k++) if (!strcmp(fine.p[k], fine.p[fine.n - 1])) { fine.n--; break; }
+    }
+    if (!fine.n) return;
+    char more[32] = "dense={...}", rest[40] = "";
+    if (side < 4096) snprintf(more, sizeof more, "size=%zu", side * 2);
+    if (fine.n > 3) snprintf(rest, sizeof rest, " and %zu more", fine.n - 3);
+    paint_say(m, notes, "finer than two pixels (%.2f mm each) and so not to be seen: %s%s%s%s%s%s; larger, or %s", (double)(px * 1e3f), fine.p[0], fine.n > 1 ? ", " : "", fine.n > 1 ? fine.p[1] : "",
+        fine.n > 2 ? ", " : "", fine.n > 2 ? fine.p[2] : "", rest, more);
+}
+/// All of it, once for as many paintings as have the same lying on the same model.
+static Found *find(Mem *own, const PaintAsk *ask, const Stuffs *st, Floats metres, float px, CoatRefs coats, Words *notes, Mem *m, unsigned threads) {
+    Found *found = again_found();
+    Painting *p = &found->p;
+    Scene *s = &found->scene;
+    const Mesh *mesh = ask->model->mesh;
+    p->m = &found->mem;
+    p->ask = ask;
+    p->body = ask->high ? bake_high_mesh(ask->high) : mesh;
+    p->coats = coats;
+    p->px = px;
+    p->threads = threads;
+    SIZED(p->m, p->metres, metres.n);
+    copy(p->metres.p, metres.p, metres.n * sizeof *metres.p);
+    s->frames = p->frames = paint_frames(p->m, p->body);
+    Words marks = {0};
+    Naming w = {.m = own, .st = st, .named = &p->named, .marks = &marks};
+    for (size_t i = 0; i < coats.n; i++) again_coat(coats.p[i], name_one, &w);
+    double reach = ask->tiled ? 0. : w.rim;
+    w.named = NULL;
+    again_any(&ask->shade, name_one, &w);
+    // What the shape was marked with, off the mesh the pictures are made from.
+    for (size_t i = 0; i < marks.n; i++) {
+        char name[256];
+        if (snprintf(name, sizeof name, "mark:%s", marks.p[i]) >= (int)sizeof name) continue;
+        const Layer *l = mesh_layer(p->body, name);
+        if (!l || l->by != BY_POINT || l->data.kind != OF_F32) continue;
+        Bytes word = {0};
+        bytes_put(p->m, &word, marks.p[i], strlen(marks.p[i]) + 1);
+        Mark mark = {.name = (const char *)word.p};
+        SIZED(p->m, mark.v, l->data.f32.n);
+        copy(mark.v.p, l->data.f32.p, mark.v.n * sizeof *mark.v.p);
+        PUSH(p->m, s->marks, mark);
+    }
+    found->marked = s->marks.n || w.points;
+    lay(own, found, st, threads);
+    for (size_t i = 0; i < p->lines.n; i++) if (p->lines.p[i].lost > 0.4f) { paint_say(m, notes, "a line has little of its material under it, and is mostly not there: put it on the material it runs over"); break; }
+    if (st && st->find) found->above = st->find(st->of, p, notes);
+    // One after another that say the same say it once.
+    size_t kept = 0;
+    for (size_t i = 0; i < notes->n; i++) if (!kept || strcmp(notes->p[kept - 1], notes->p[i])) notes->p[kept++] = notes->p[i];
+    notes->n = kept;
+    bool laid = false;
+    for (size_t i = 0; i < coats.n && !laid; i++) laid = again_coat(coats.p[i], by_piece, NULL);
+    if (laid && !ask->tiled) found->turns = paint_turns(p->m, mesh, ask->model->layout, paint_frames(own, mesh), st, found->above);
+    too_fine(own, m, p, notes);
+    // Those of the shape the pictures are of: a sculpted one has creases of its own, and they are not where hands rub.
+    if (reach > 0.) found->rims = rim_new(p->m, mesh, reach, threads);
+    return found;
+}
+
+/// The Rust's `total_cmp`, for the middle one.
+static float middle_of(Mem *own, Floats of, Ids piece) {
+    LIST(uint64_t, Ranks);
+    Ranks r = {0};
+    for (size_t i = 0; i < of.n; i++) if (piece.p[i] != NONE) PUSH(own, r, (uint64_t)((uint32_t)rank(of.p[i]) ^ 0x80000000u) << 32 | i);
+    if (!r.n) return 0.001f;
+    sort_numbers(r.p, r.n);
+    return of.p[(uint32_t)r.p[r.n / 2]];
+}
+static void wide_of(Mem *m, Reals *w, double x) { for (size_t i = 0; i < w->n; i++) if (w->p[i] == x) return; PUSH(m, *w, x); }
+
+Done paint_all(Mem *m, const PaintAsk *ask, Probes probes, const Stuffs *stuffs, unsigned threads) {
+    size_t side = ask->side, all = side * side, many = ask->layers.n;
+    const Mesh *mesh = ask->model->mesh;
+    const Layout *layout = ask->model->layout;
+    if (!side || side > 32768 || ask->faces.n != all || (ask->hits.n && ask->hits.n != all)) give_up("a painting whose pictures are not as large as it says");
+    Done out = {.probes = probes};
+    Mem own;
+    mem_open(&own);
+    Ctx w = {.ask = ask, .stuffs = stuffs, .threads = threads};
+    SIZED(&own, w.metres, faces_of(mesh));
+    for (size_t f = 0; f < w.metres.n; f++) {
+        const V2 *u = SPAN(layout->uv, f * 3, 3);
+        float flat_ = fabsf((u[1].c[0] - u[0].c[0]) * (u[2].c[1] - u[0].c[1]) - (u[1].c[1] - u[0].c[1]) * (u[2].c[0] - u[0].c[0])) / 2.f;
+        w.metres.p[f] = flat_ > 1e-14f ? sqrtf(len(face_way(mesh, f)) / flat_) / (float)side : 0.001f;
+    }
+    float px = middle_of(&own, w.metres, layout->piece);
+
+    // Everything the coats name that has to be found on the model once: nothing when it is there from the last painting.
+    Flags some = {0};
+    Found *found = NULL;
+    bool again = ask->last && again_which(&own, ask->last, ask, &some, &found), there_ = found != NULL;
+    CoatRefs every = {0};
+    for (size_t i = 0; i < many; i++) for (size_t k = 0; ask->layers.p[i].is && k < ask->layers.p[i].coats.n; k++) PUSH(&own, every, ask->layers.p[i].coats.p[k]);
+    for (size_t i = 0; i < ask->over.n; i++) PUSH(&own, every, ask->over.p[i]);
+    if (!found) found = find(&own, ask, stuffs, w.metres, px, every, &out.notes, m, threads);
+    if (again) {
+        // What is on the disk of one says nothing of what was found: it is found again, but no more is painted for it.
+        out.notes = (Words){0};
+        for (size_t i = 0; i < ask->last->notes.n; i++) paint_say(m, &out.notes, "%s", ask->last->notes.p[i]);
+    }
+    found->p.ask = ask;
+    Scene *s = &found->scene;
+    s->probes = probes;
+    s->worked = ask->worked;
+    s->tiled = ask->tiled;
+    s->tile = ask->tile;
+    s->above = (Above){&w, up_run, up_line, up_off, up_boards, up_ends, up_course};
+    w.found = found;
+
+    // How high it all stands, though only some of it is painted: what lies in the hollows goes by what is round it.
+    bool tall = false, levels = false, glows = false, clear = false, grained = false;
+    for (size_t i = 0; i < every.n; i++) {
+        const Coat *l = every.p[i];
+        tall |= l->height != NULL; levels |= l->level > 0.; glows |= l->glow.is != PAINT_NONE; clear |= l->alpha != NULL; grained |= l->grain > 0;
+    }
+    tall = tall && !there_ && (!again || again_stands(ask, some));
+    Heights h = {.w = &w};
+    Over under = {0};
+    const Over *fine = NULL;
+    if (tall) {
+        SIZED(&own, h.height, all);
+        FILL(h.height, 0.f);
+        share(side, 4, threads, height_rows, &h);
+        Reals list = {0};
+        wide_of(&own, &list, most(6. * (double)px, 0.002));
+        for (size_t i = 0; i < every.n; i++) if (every.p[i]->level > 0.) wide_of(&own, &list, every.p[i]->level);
+        for (size_t i = 0; i < found->p.named.n; i++) if (again_relief(NULL, found->p.named.p[i])) wide_of(&own, &list, found->p.named.p[i]->a);
+        for (size_t i = 0; i < list.n && !stopped(ask); i++) PUSH(&found->mem, s->relief, over_of(&found->mem, h.height, ask, list.p[i], px, threads));
+        if (levels && !again && !stopped(ask)) {
+            h.level = true;
+            share(side, 4, threads, height_rows, &h);
+            // And no shade is left in the hollows it filled.
+            under = over_of(&own, h.height, ask, s->relief.p[0].wide, px, threads);
+            fine = &under;
+        }
+    }
+    if (!fine && s->relief.n) fine = &s->relief.p[0];
+    found->p.named = (FieldRefs){0};
+    found->p.coats = (CoatRefs){0};
+
+    Colours c = {.w = &w, .height = h.height, .fine = fine, .again = again, .glows = glows, .clear = clear, .many = many, .grain = ask->grained && !again && grained && stuffs && stuffs->mark && stuffs->fine};
+    if (again) {
+        w.only = some;
+        w.kinds = ask->last->kinds;
+        c.kinds = ask->last->kinds;
+        c.color = unpacked(&own, file_of(ask->last->files, PIC_COLOR), side, 0, 3);
+        c.orm = unpacked(&own, file_of(ask->last->files, PIC_ORM), side, 0, 3);
+        if (glows) c.glow = unpacked(&own, file_of(ask->last->files, PIC_GLOW), side, 0, 3);
+        if (clear) {
+            Png p;
+            Wrong wrong;
+            const Bytes *f = file_of(ask->last->files, PIC_COLOR);
+            if (png_read(&own, f->p, f->n, false, &p, &wrong) && p.kind == PNG_RGBA) c.there = unpacked(&own, f, side, 3, 1);
+            else { SIZED(&own, c.there, all); FILL(c.there, 255); }
+        }
+        // Where two stuffs meet, as each was before they were made to share their pixels.
+        for (size_t i = 0; i < ask->last->raw.n; i++) { const Raw *r = &ask->last->raw.p[i]; memcpy(SPAN(c.color, (size_t)r->at * 3, 3), r->color, 3); memcpy(SPAN(c.orm, (size_t)r->at * 3, 3), r->orm, 3); }
+    } else {
+        SIZED(&own, c.color, all * 3); SIZED(&own, c.orm, all * 3); SIZED(&own, c.normal, all * (ask->deep ? 6 : 3)); SIZED(&own, c.kinds, all);
+        FILL(c.color, 0); FILL(c.orm, 0); FILL(c.normal, 128); FILL(c.kinds, NOTHING);
+        if (glows) { SIZED(&own, c.glow, all * 3); FILL(c.glow, 0); }
+        if (clear) { SIZED(&own, c.there, all); FILL(c.there, 255); }
+        if (c.grain) { SIZED(&own, c.marks, (side / 2) * (side / 2)); FILL(c.marks, ((FineMark){0})); }
+    }
+    SIZED(&own, c.sums, side * (many + 1));
+    FILL(c.sums, ((Sum){0}));
+    share(side, 4, threads, colour_rows, &c);
+    Sums each = {0};
+    SIZED(&own, each, many + 1);
+    FILL(each, ((Sum){0}));
+    for (size_t i = 0; i < c.sums.n; i++) sum_with(&each.p[i % (many + 1)], &c.sums.p[i]);
+    // What was not painted again is as bright as it was.
+    if (again) for (size_t k = 0; k < each.n && k < ask->last->sums.n; k++) if (k >= some.n || !some.p[k]) each.p[k] = ask->last->sums.p[k];
+    Sum sum = {0};
+    for (size_t i = 0; i < each.n; i++) sum_with(&sum, &each.p[i]);
+    if (stopped(ask)) { again_drop(found); mem_close(&own); return (Done){.stopped = true}; }
+
+    Bytes tiles = {0};
+    bool tiled = false;
+    if (c.grain) {
+        FineAsk f = {.marks = c.marks, .ask = ask, .frames = paint_frames(&own, mesh), .found = found->above, .metres = w.metres, .threads = threads};
+        for (size_t i = 0; i < many; i++) {
+            float large = 1.f;
+            for (size_t k = 0; ask->layers.p[i].is && k < ask->layers.p[i].coats.n; k++) { const Coat *l = ask->layers.p[i].coats.p[k]; if (l->grain || l->grain_scale != 0.) { large = (float)l->grain_scale; break; } }
+            PUSH(&own, f.large, large);
+        }
+        tiled = stuffs->fine(stuffs->of, m, &f, &tiles);
+    }
+    Raws raw = {0};
+    if (ask->high && !ask->tiled) raw = soften(&own, c.color.p, c.orm.p, c.kinds, ask, threads);
+
+    Ids from = {0};
+    if (!ask->tiled) {
+        static const uint8_t UP8[3] = {128, 128, 255}, UP16[6] = {128, 0, 128, 0, 255, 255}, DARK[3] = {0, 0, 0};
+        from = again ? ask->last->from : paint_spread(&own, ask->faces, side, ask->margin, threads);
+        fill(c.color, from, 3, NULL, threads);
+        if (!again) fill(c.normal, from, ask->deep ? 6 : 3, ask->deep ? UP16 : UP8, threads);
+        fill(c.orm, from, 3, NULL, threads);
+        if (glows) fill(c.glow, from, 3, DARK, threads);
+    }
+    // A set none of whose own coats cuts a hole is as solid as ever.
+    bool holes = false;
+    for (size_t i = 0; i < c.there.n && !holes; i++) holes = c.there.p[i] < 255;
+    if (holes) {
+        if (!ask->tiled) fill(c.there, from, 1, (const uint8_t[1]){0}, threads);
+        Flags four = {0};
+        SIZED(&own, four, all * 4);
+        for (size_t i = 0; i < all; i++) { memcpy(four.p + i * 4, c.color.p + i * 3, 3); four.p[i * 4 + 3] = c.there.p[i]; }
+        c.color = four;
+    }
+    static const PicIs IS[4] = {PIC_COLOR, PIC_NORMAL, PIC_ORM, PIC_GLOW};
+    Writing files = {.m = m, .side = side, .px = {c.color.p, again ? NULL : c.normal.p, c.orm.p, glows ? c.glow.p : NULL}, .kind = {holes ? PNG_RGBA : PNG_RGB, PNG_RGB, PNG_RGB, PNG_RGB}, .deep = {false, ask->deep, false, false}};
+    share(4, 1, threads, write_some, &files);
+    if (again) {
+        // One that came out as it was is the one there was.
+        for (size_t i = 0; i < ask->last->files.n; i++) {
+            Pic f = {ask->last->files.p[i].is, {0}};
+            for (int k = 0; k < 4; k++) if (IS[k] == f.is && files.px[k]) f.png = files.out[k];
+            if (!f.png.n) bytes_put(m, &f.png, ask->last->files.p[i].png.p, ask->last->files.p[i].png.n);
+            PUSH(m, out.files, f);
+        }
+    } else {
+        for (int k = 0; k < 4; k++) if (files.px[k]) PUSH(m, out.files, (Pic){IS[k], files.out[k]});
+        if (tall) {
+            float lo = 0.f, hi = 0.f;
+            for (size_t i = 0; i < all; i++) { lo = leastf(lo, h.height.p[i]); hi = mostf(hi, h.height.p[i]); }
+            PUSH(m, out.files, (Pic){PIC_HEIGHT, gray(m, h.height.p, side, ask->faces.p, lo, hi)});
+        }
+        for (size_t i = 0; i < probes.n; i++) if (probes.p[i].f.is == F_EDGE) { PUSH(m, out.files, (Pic){PIC_EDGE, gray(m, probes.p[i].small.v.p, probes.p[i].small.side, NULL, 0.f, 1.f)}); break; }
+        if (tiled) PUSH(m, out.files, (Pic){PIC_GRAIN, tiles});
+    }
+    double n = (double)(sum.all ? sum.all : 1);
+    out.mean = (float)((double)sum.bright / 4294967296. / n);
+    out.dark = (float)((double)sum.dark / n);
+    out.light = (float)((double)sum.light / n);
+    s->probes = (Probes){0};
+    s->worked = (Kepts){0};
+    s->above = (Above){0};
+    found->p.ask = NULL;
+    if (again || (!ask->tiled && many < NOTHING)) out.painted = again_new(ask, found, c.kinds, raw, from, each, out.files, out.notes);
+    else again_drop(found);
+    mem_close(&own);
+    return out;
+}
