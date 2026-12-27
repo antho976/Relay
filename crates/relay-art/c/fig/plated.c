@@ -18,7 +18,7 @@ static Tri3 corners(const Mesh *x, size_t t) { const uint32_t *v = &AT(x->corner
 static bool mostly(const Hang *h, Floats on) {
     size_t b = 0;
     for (size_t i = 1; i < HANGS; i++) if (rank(h->c[i].by) >= rank(h->c[b].by)) b = i;
-    return h->c[b].by > 0.f && AT(on, h->c[b].bone) > 0.f;
+    return h->c[b].by > 0.f && AT(on, h->c[b].bone) != WEAR_NOT;
 }
 static const PlateMade *plate_of(const FigPlates *l, size_t i) { if (i >= l->n) give_up("a plate that is not there"); return (const PlateMade *)l->made + i; }
 bool fig_plated(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const PlaceAsk *places, float size, Figure *f, Pose g, const Figure *under, FigSlot slot, FigMeshes *meshes, Flags on, FigWholes *whole, FigPlates *out, RSpan *at, const char **why) {
