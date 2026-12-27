@@ -81,13 +81,13 @@ Tree *fault_record(Ask *a, const char *recipe, const Words *made, bool whole, co
 
 // ---- the calls: each NULL with `wrong`
 Tree *ask_wrong(Ask *a, const char *op);  // NULL when it is asked as it is to be
-Tree *op_build(Ask *a);
-Tree *op_check(Ask *a);
-Tree *op_query(Ask *a);
-Tree *op_where(Ask *a);
-Tree *op_export(Ask *a);
-Tree *op_diff(Ask *a);
-Tree *op_show(Ask *a);
-Tree *op_later(Ask *a);                     // later.c
-Tree *op_not_yet(Ask *a, const char *what);      // "not in C yet: .."
-void op_shown_again(Ask *a, Tree *answer);
+Tree *ask_do_build(Ask *a);
+Tree *ask_do_check(Ask *a);
+Tree *ask_do_query(Ask *a);
+Tree *ask_do_where(Ask *a);
+Tree *ask_do_export(Ask *a);
+Tree *ask_do_diff(Ask *a);
+Tree *ask_do_show(Ask *a);
+Tree *ask_do_later(Ask *a);                     // later.c
+Tree *ask_do_not_yet(Ask *a, const char *what);      // "not in C yet: .."
+void ask_do_shown_again(Ask *a, Tree *answer);

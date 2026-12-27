@@ -31,7 +31,7 @@
 #define SAY(...) do { printf(__VA_ARGS__); fflush(stdout); exit(1); } while (0)
 static uint32_t next(uint32_t *s) { *s = *s * 1664525u + 1013904223u; return *s >> 8; }
 static const char CRATE_[] = "a = Asset(\"SM_Crate\")\na.box((.6, .4, .04), (0, 0, .02), \"Oak\")\na.done()\nb = Asset(\"SM_Pole\")\nb.lathe([(0, 0), (.02, 0), (.02, .3), (0, .3)], \"Steel\")\nb.texture({\"Steel\": tex.like(\"steel\")}, size=64)\nb.done(lods=[.5])\nput(\"SM_Crate\", (1, 0, 0))\nput(\"SM_Pole\", (1, 0, .04), 30)\n";
-static const char *fmt3(Mem *m, const char *a, const char *b) { return tree_fmt(m, "%s/%s", a, b); }
+static const char *fmt3(Mem *m, const char *a, const char *b) { return jot_fmt(m, "%s/%s", a, b); }
 static void put(const char *path, const void *p, size_t n) { Wrong w; if (!file_save(path, p, n, &w)) SAY("%s\n", w.why); }
 /// A folder of this program's own with what the calls are about in it.
 static const char *work_in(Mem *m, char dir[]) {
@@ -77,7 +77,7 @@ enum { ALL = sizeof ASKED / sizeof *ASKED, WELL = 10 };
 static Text asked(Mem *m, uint32_t *s, size_t which, const char *root, uint32_t k) {
     static const char *const WORDS[] = {"../else", "link", "link/x.star", "/etc", ".", "..", "", "crate.star", "SM_Pole", "\\u0000", "\xC3\xBC", "1e99", "op", "root", "recipe", "path", "build", "show", "a", "\"", "\":[\"", "\",\"id\":\"", "bad.star", "crate.glb/x"};
     const char *q = ASKED[which], *at = strchr(q, '@');
-    q = at ? tree_fmt(m, "%.*s%s%s", (int)(at - q), q, root, at + 1) : q;
+    q = at ? jot_fmt(m, "%.*s%s%s", (int)(at - q), q, root, at + 1) : q;
     Bytes b = {0};
     for (const char *p = q; *p; p++) PUSH(m, b, (uint8_t)*p);
     while (k--) {
@@ -97,7 +97,7 @@ static Text asked(Mem *m, uint32_t *s, size_t which, const char *root, uint32_t 
     }
     return (Text){(const char *)b.p, b.n};
 }
-static bool good(const Tree *a) { return a->kind == JSON_OBJECT && (tree_yes(tree_get(a, "ok")) || tree_get(tree_get(a, "error"), "message")->kind == JSON_TEXT); }
+static bool good(const Tree *a) { return a->kind == JSON_OBJECT && (jot_yes(jot_get(a, "ok")) || jot_get(jot_get(a, "error"), "message")->kind == JSON_TEXT); }
 static void calls(int many) {
     char dir[] = "/tmp/art-service-XXXXXX";
     Mem m;
@@ -112,16 +112,16 @@ static void calls(int many) {
         mem_open(&own);
         const size_t which = i < 0 ? (size_t)(i + ALL) : next(&s) % ALL;
         const Text t = asked(&own, &s, which, root, i < 0 ? 0 : 1 + next(&s) % 3);
-        const Tree *q = tree_read(&own, t, &w);
+        const Tree *q = jot_read(&own, t, &w);
         // Roots of its own making are for the comparison (tests/c_service.rs); here nothing is to be touched but this folder.
         Text r;
-        const bool here = q && (!tree_word(tree_get(q, "root"), &r) || tree_starts(r, dir) || !r.n || r.p[0] != '/');
+        const bool here = q && (!jot_word(jot_get(q, "root"), &r) || jot_starts(r, dir) || !r.n || r.p[0] != '/');
         if (!q || !here) none++;
         else {
             const Tree *a = service_handle(v, &own, q, -1);
             if (!good(a)) SAY("%.*s: no answer\n", TREE_T(t));
-            if (i < 0 && which < WELL && !tree_yes(tree_get(a, "ok"))) SAY("%.*s: %.*s\n", TREE_T(t), TREE_T(tree_text(&own, a, false)));
-            if (tree_yes(tree_get(a, "ok"))) told++; else refused++;
+            if (i < 0 && which < WELL && !jot_yes(jot_get(a, "ok"))) SAY("%.*s: %.*s\n", TREE_T(t), TREE_T(jot_text(&own, a, false)));
+            if (jot_yes(jot_get(a, "ok"))) told++; else refused++;
         }
         mem_close(&own);
     }
@@ -139,8 +139,8 @@ static void *one(void *of) {
     JsonWrong w;
     uint32_t s = 1;
     mem_open(&m);
-    const Tree *a = service_handle(o->v, &m, tree_read(&m, asked(&m, &s, (size_t)o->which % WELL, o->root, 0), &w), o->fd);
-    o->ok = good(a) && (o->fd >= 0 || tree_yes(tree_get(a, "ok")));
+    const Tree *a = service_handle(o->v, &m, jot_read(&m, asked(&m, &s, (size_t)o->which % WELL, o->root, 0), &w), o->fd);
+    o->ok = good(a) && (o->fd >= 0 || jot_yes(jot_get(a, "ok")));
     mem_close(&m);
     return NULL;
 }
@@ -168,7 +168,7 @@ static void side(int many) {
         Mem own;
         mem_open(&own);
         service_watch(v);
-        tree_text(&own, service_calls(v, &own), false);
+        jot_text(&own, service_calls(v, &own), false);
         service_now(v, &own, i % 2 ? NULL : "crate.star");
         service_others(v, &own, "/nowhere");
         service_stuck(v);
@@ -204,7 +204,7 @@ static int until(Mem *m, int fd, const char *id, Text *last) {
             const Text t = {(const char *)b.p + from, (size_t)(end - b.p) - from};
             from += t.n + 1;
             n++;
-            if (tree_find(t, id) != SIZE_MAX) { *last = t; return n; }
+            if (jot_find(t, id) != SIZE_MAX) { *last = t; return n; }
             continue;
         }
         uint8_t *to = bytes_more(m, &b, 4096);
@@ -241,24 +241,24 @@ static void daemon_(int many) {
         Text t = asked(&own, &s, next(&s) % ALL, root, next(&s) % 4);
         if (i % 25 == 24) t = (Text){"\xFF\xFE", 2};
         // Another folder's root is asked about by the comparison, not here.
-        if (tree_find(t, "\"root\":\"/") != SIZE_MAX && tree_find(t, dir) == SIZE_MAX) t = (Text){"[", 1};
+        if (jot_find(t, "\"root\":\"/") != SIZE_MAX && jot_find(t, dir) == SIZE_MAX) t = (Text){"[", 1};
         tell(fd, t);
-        tell(fd, tree_t(tree_fmt(&own, "\n{\"op\":\"now\",\"recipe\":\"\",\"id\":\"n%d.\"}\n", i)));
-        const int n = until(&own, fd, tree_fmt(&own, "\"n%d.\"", i), &last);
+        tell(fd, jot_t(jot_fmt(&own, "\n{\"op\":\"now\",\"recipe\":\"\",\"id\":\"n%d.\"}\n", i)));
+        const int n = until(&own, fd, jot_fmt(&own, "\"n%d.\"", i), &last);
         if (n < 0) { closed++; close(fd); fd = line_to(path); } else answers += n;
-        if (i % 9 == 8) { int more = line_to(path); tell(more, asked(&own, &s, 0, root, 0)); tell(more, tree_t("\n")); close(more); }
+        if (i % 9 == 8) { int more = line_to(path); tell(more, asked(&own, &s, 0, root, 0)); tell(more, jot_t("\n")); close(more); }
         mem_close(&own);
     }
     // The second asset of the recipe stops the program that makes it; the first is made, and the daemon goes on.
-    put(fmt3(&m, root, "stops.star"), tree_fmt(&m, "%s# another\n", CRATE_), sizeof CRATE_ - 1 + 10);
+    put(fmt3(&m, root, "stops.star"), jot_fmt(&m, "%s# another\n", CRATE_), sizeof CRATE_ - 1 + 10);
     if (walk(fmt3(&m, shelf, "stopped"), true) == 0) SAY("what stopped a program was not kept\n");
-    tell(fd, tree_t(tree_fmt(&m, "{\"op\":\"build\",\"recipe\":\"stops.star\",\"root\":\"%s\",\"id\":\"stops\"}\n", root)));
-    if (until(&m, fd, "\"stops\"", &last) != 1 || tree_find(last, "making SM_Pole stopped the program that made it") == SIZE_MAX || tree_find(last, "a mistake made on purpose") == SIZE_MAX) SAY("one that stops is not told of: %.*s\n", TREE_T(last));
+    tell(fd, jot_t(jot_fmt(&m, "{\"op\":\"build\",\"recipe\":\"stops.star\",\"root\":\"%s\",\"id\":\"stops\"}\n", root)));
+    if (until(&m, fd, "\"stops\"", &last) != 1 || jot_find(last, "making SM_Pole stopped the program that made it") == SIZE_MAX || jot_find(last, "a mistake made on purpose") == SIZE_MAX) SAY("one that stops is not told of: %.*s\n", TREE_T(last));
     // Those who went away had it stopped too.
     if (walk(fmt3(&m, shelf, "stopped"), false) < 2) SAY("its recipe is not kept\n");
-    tell(fd, tree_t(tree_fmt(&m, "{\"op\":\"build\",\"recipe\":\"stops.star\",\"assets\":[\"SM_Crate\"],\"root\":\"%s\",\"id\":\"on\"}\n", root)));
-    if (until(&m, fd, "\"on\"", &last) != 1 || tree_find(last, "\"ok\":true,\"ms\"") == SIZE_MAX) SAY("it does not go on: %.*s\n", TREE_T(last));
-    tell(fd, tree_t("{\"op\":\"shutdown\",\"force\":true,\"id\":\"end\"}\n"));
+    tell(fd, jot_t(jot_fmt(&m, "{\"op\":\"build\",\"recipe\":\"stops.star\",\"assets\":[\"SM_Crate\"],\"root\":\"%s\",\"id\":\"on\"}\n", root)));
+    if (until(&m, fd, "\"on\"", &last) != 1 || jot_find(last, "\"ok\":true,\"ms\"") == SIZE_MAX) SAY("it does not go on: %.*s\n", TREE_T(last));
+    tell(fd, jot_t("{\"op\":\"shutdown\",\"force\":true,\"id\":\"end\"}\n"));
     if (until(&m, fd, "\"end\"", &last) != 1) SAY("it does not say that it ends\n");
     int status = -1;
     while (waitpid(pid, &status, 0) < 0 && errno == EINTR) { }
@@ -279,7 +279,7 @@ static void trim(int many) {
     mem_open(&m);
     if (mkdir(fmt3(&m, dir, "a"), 0777)) SAY("no folder\n");
     for (int i = 0; i < many; i++) {
-        const char *p = tree_fmt(&m, "%s/%s%d", dir, i % 2 ? "a/f" : "f", i);
+        const char *p = jot_fmt(&m, "%s/%s%d", dir, i % 2 ? "a/f" : "f", i);
         put(p, CRATE_, 100);
         if (utimes(p, (struct timeval[]){{.tv_sec = 1000 + i}, {.tv_sec = 1000 + i}})) SAY("no time\n");
     }
@@ -287,7 +287,7 @@ static void trim(int many) {
     put(fmt3(&m, dir, ".being-written"), CRATE_, 50);
     serve_trim(dir, 1000, &gone, &freed);
     if (gone != (size_t)many - 10 + 1 || freed != ((uint64_t)many - 10) * 100 + 50 || walk(dir, false) != 11) SAY("%zu gone, %llu bytes\n", gone, (unsigned long long)freed);
-    if (access(tree_fmt(&m, "%s/a/f%d", dir, many - 1), F_OK)) SAY("the newest is gone\n");
+    if (access(jot_fmt(&m, "%s/a/f%d", dir, many - 1), F_OK)) SAY("the newest is gone\n");
     serve_trim(fmt3(&m, dir, "none"), 0, &gone, &freed);
     if (gone) SAY("something of nothing\n");
     walk(dir, true);

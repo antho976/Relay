@@ -78,7 +78,7 @@ int main(int argc, char **argv) {
     if (argc == 2 && !strcmp(argv[1], "worker")) return built_work(0, 1);
     bool folder_said = false;
     for (int i = 2; i < argc; i++) folder_said |= !strcmp(argv[i], "-o");
-    if (argc < 2 || strcmp(argv[1], "build") || !folder_said) return words_main(argc, argv);
+    if (argc < 2 || strcmp(argv[1], "build") || !folder_said) return serve_words(argc, argv);
     const char *recipe = NULL, *to = NULL, *kept = NULL, *root = ".";
     long cores = sysconf(_SC_NPROCESSORS_ONLN);
     unsigned threads = cores > 0 && cores < 1024 ? (unsigned)cores : 8;

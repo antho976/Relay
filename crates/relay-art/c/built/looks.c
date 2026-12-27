@@ -146,8 +146,8 @@ BuiltLooks built_looks(Mem *m, const Mesh *of) {
     }
     for (size_t i = 0; i < n; i++) many += said.p[i];
     if (first != SIZE_MAX) {
-        const char *more = many > 1 ? tree_fmt(m, " (%zu such)", many) : "";
-        PUSH(m, out, (BuiltLook){"floats", tree_fmt(m, "a part floats %s cm from everything else%s", tree_f32(m, roundf(far * 1000.f) / 10.f), more), "move it onto what holds it, or join it to it", boxes.p[first].face});
+        const char *more = many > 1 ? jot_fmt(m, " (%zu such)", many) : "";
+        PUSH(m, out, (BuiltLook){"floats", jot_fmt(m, "a part floats %s cm from everything else%s", jot_f32(m, roundf(far * 1000.f) / 10.f), more), "move it onto what holds it, or join it to it", boxes.p[first].face});
     }
 end:
     mem_close(&own);

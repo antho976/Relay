@@ -41,7 +41,7 @@ static void rules(int many) {
         if (why && !*why) SAY("refused without a reason\n");
         if (!i && why) SAY("%s\n", why);
         good += !why;
-        if (!why) tree_text(&m, check_rules_tree(&m, check_rules(&c, "SM_Crate")), false);
+        if (!why) jot_text(&m, check_rules_tree(&m, check_rules(&c, "SM_Crate")), false);
         mem_close(&m);
     }
     printf("%d rules, %zu of them good\n", many, good);
@@ -68,7 +68,7 @@ static void file(int many, const char *path) {
         check_sort(&f);
         for (size_t k = 0; k < f.n; k++) if (!AT(f, k).message || !*AT(f, k).message) SAY("a finding without words\n");
         found += f.n;
-        tree_text(&own, check_findings(&own, &f), false);
+        jot_text(&own, check_findings(&own, &f), false);
         mem_close(&own);
     }
     mem_close(&m);

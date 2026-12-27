@@ -6,8 +6,8 @@
 static const float TOUCH = 0.0005f;
 static float r4(float x) { return roundf(x * 1e4f) / 1e4f; }
 static V3 r4v(V3 v) { return v3(r4(v.c[0]), r4(v.c[1]), r4(v.c[2])); }
-static Tree *point(Mem *m, V3 v) { v = r4v(v); return tree_reals32(m, v.c, 3); }
-static const char *shown(Mem *m, V3 v) { v = r4v(v); return tree_d32s(m, v.c, 3); }
+static Tree *point(Mem *m, V3 v) { v = r4v(v); return jot_reals32(m, v.c, 3); }
+static const char *shown(Mem *m, V3 v) { v = r4v(v); return jot_d32s(m, v.c, 3); }
 
 QueryItem query_item(Mem *m, const char *label, const Built *b, const RAssetRecipe *recipe, const Xf *at, const RSpan *put, unsigned threads) {
     QueryItem i = {.label = label, .asset = b->name, .world = mesh_copy(m, &b->mesh), .recipe = recipe, .threads = threads};
@@ -21,29 +21,29 @@ QueryItem query_item(Mem *m, const char *label, const Built *b, const RAssetReci
     return i;
 }
 QueryItem query_placed(Mem *m, const RPlaced *p, const Built *b, const RAssetRecipe *recipe, unsigned threads) {
-    const char *name = tree_word_of(m, p->mesh);
+    const char *name = jot_word_of(m, p->mesh);
     Xf at = xf_at(d3(p->at.c[0], p->at.c[1], p->at.c[2]), d3(p->rot.c[0], p->rot.c[1], p->rot.c[2]));
-    return query_item(m, tree_fmt(m, "%s@%s,%s,%s", name, tree_r64(m, p->at.c[0]), tree_r64(m, p->at.c[1]), tree_r64(m, p->at.c[2])), b, recipe, &at, &p->span, threads);
+    return query_item(m, jot_fmt(m, "%s@%s,%s,%s", name, jot_r64(m, p->at.c[0]), jot_r64(m, p->at.c[1]), jot_r64(m, p->at.c[2])), b, recipe, &at, &p->span, threads);
 }
 /// The recipe line that made a triangle, under a name, where there is one.
 static void line_of(Mem *m, Tree *to, const char *key, const QueryItem *i, uint32_t t) {
     if (!i->recipe || t >= i->part.n || i->part.p[t] >= i->recipe->parts.n) return;
     const RSpan *s = &i->recipe->parts.p[i->part.p[t]].span;
-    Tree *o = tree_object(m);
-    tree_set(m, o, "file", tree_words(m, s->file));
-    tree_set(m, o, "line", tree_whole(m, s->line));
-    tree_set(m, o, "col", tree_whole(m, s->col));
-    tree_set(m, to, key, o);
+    Tree *o = jot_object(m);
+    jot_set(m, o, "file", jot_words(m, s->file));
+    jot_set(m, o, "line", jot_whole(m, s->line));
+    jot_set(m, o, "col", jot_whole(m, s->col));
+    jot_set(m, to, key, o);
 }
 
 Tree *query_box(Mem *m, const QueryItem *i) {
     V3 lo = i->box.lo, hi = i->box.hi, mid;
     for (int k = 0; k < 3; k++) mid.c[k] = (lo.c[k] + hi.c[k]) / 2.f;
-    Tree *o = tree_object(m);
-    tree_set(m, o, "min", point(m, lo));
-    tree_set(m, o, "max", point(m, hi));
-    tree_set(m, o, "size", point(m, sub(hi, lo)));
-    tree_set(m, o, "center", point(m, mid));
+    Tree *o = jot_object(m);
+    jot_set(m, o, "min", point(m, lo));
+    jot_set(m, o, "max", point(m, hi));
+    jot_set(m, o, "size", point(m, sub(hi, lo)));
+    jot_set(m, o, "center", point(m, mid));
     return o;
 }
 
@@ -140,11 +140,11 @@ static Contact clearance(const QueryItem *a, const QueryItem *b, float near) {
 }
 Tree *query_clearance(Mem *m, const QueryItem *a, const QueryItem *b, float near) {
     Contact c = clearance(a, b, near);
-    Tree *o = tree_object(m);
-    tree_set(m, o, "kind", tree_words(m, tree_t(c.kind)));
-    tree_set(m, o, "distance", tree_real32(m, c.distance));
-    if (c.is_deep) tree_set(m, o, "deep", tree_real32(m, c.deep));
-    tree_set(m, o, "at", point(m, c.at));
+    Tree *o = jot_object(m);
+    jot_set(m, o, "kind", jot_words(m, jot_t(c.kind)));
+    jot_set(m, o, "distance", jot_real32(m, c.distance));
+    if (c.is_deep) jot_set(m, o, "deep", jot_real32(m, c.deep));
+    jot_set(m, o, "at", point(m, c.at));
     if (c.a) line_of(m, o, "a_line", a, c.a_tri);
     if (c.b) line_of(m, o, "b_line", b, c.b_tri);
     return o;
@@ -170,21 +170,21 @@ Tree *query_section(Mem *m, const QueryItem *i, float z) {
         for (int c = 0; c < 2; c++) for (int k = 0; k < 2; k++) { lo[k] = leastf(lo[k], cut[c][k]); hi[k] = mostf(hi[k], cut[c][k]); }
     }
     for (int k = 0; k < 2; k++) { lo[k] = r4(lo[k]); hi[k] = r4(hi[k]); }
-    Tree *o = tree_object(m);
-    tree_set(m, o, "z", tree_real32(m, z));
-    tree_set(m, o, "segments", tree_whole(m, segs));
-    tree_set(m, o, "length", tree_real32(m, r4(length)));
-    if (segs) { tree_set(m, o, "min", tree_reals32(m, lo, 2)); tree_set(m, o, "max", tree_reals32(m, hi, 2)); }
+    Tree *o = jot_object(m);
+    jot_set(m, o, "z", jot_real32(m, z));
+    jot_set(m, o, "segments", jot_whole(m, segs));
+    jot_set(m, o, "length", jot_real32(m, r4(length)));
+    if (segs) { jot_set(m, o, "min", jot_reals32(m, lo, 2)); jot_set(m, o, "max", jot_reals32(m, hi, 2)); }
     return o;
 }
 
 // ---- among all of them
 static Tree *found(Mem *m, const QueryItem *i, float d, V3 at, uint32_t tri) {
-    Tree *o = tree_object(m);
-    tree_set(m, o, "asset", tree_words(m, tree_t(i->asset)));
-    tree_set(m, o, "item", tree_words(m, tree_t(i->label)));
-    tree_set(m, o, "distance", tree_real32(m, r4(d)));
-    tree_set(m, o, "point", point(m, at));
+    Tree *o = jot_object(m);
+    jot_set(m, o, "asset", jot_words(m, jot_t(i->asset)));
+    jot_set(m, o, "item", jot_words(m, jot_t(i->label)));
+    jot_set(m, o, "distance", jot_real32(m, r4(d)));
+    jot_set(m, o, "point", point(m, at));
     line_of(m, o, "line", i, tri);
     return o;
 }
@@ -216,21 +216,21 @@ float query_across(const QueryItems *items, V3 from) {
     return far * 1.01f;
 }
 const char *query_missed(Mem *m, const QueryItems *items, const RRecipe *r, const float *max) {
-    const char *body = r->figures.n ? tree_fmt(m, "%s is a figure, and these questions are of assets: a clip's `track`, or a picture of it, says where its parts are", tree_word_of(m, r->figures.p[0].name)) : NULL;
+    const char *body = r->figures.n ? jot_fmt(m, "%s is a figure, and these questions are of assets: a clip's `track`, or a picture of it, says where its parts are", jot_word_of(m, r->figures.p[0].name)) : NULL;
     if (!items->n) return body ? body : "the recipe has no asset with a done()";
     V3 lo = v3(FLT_MAX, FLT_MAX, FLT_MAX), hi = v3(-FLT_MAX, -FLT_MAX, -FLT_MAX);
     for (size_t i = 0; i < items->n; i++) { lo = lower(lo, items->p[i].box.lo); hi = upper(hi, items->p[i].box.hi); }
-    return tree_fmt(m, "nothing lies that way%s: all there is goes from %s to %s%s%s", max ? tree_fmt(m, " within max=%s metres", tree_f32(m, *max)) : "", shown(m, lo), shown(m, hi), body ? "; " : "", body ? body : "");
+    return jot_fmt(m, "nothing lies that way%s: all there is goes from %s to %s%s%s", max ? jot_fmt(m, " within max=%s metres", jot_f32(m, *max)) : "", shown(m, lo), shown(m, hi), body ? "; " : "", body ? body : "");
 }
 Tree *query_nearest(Mem *m, const QueryItems *items, const RRecipe *r, const char *name, V3 p, const float *max) {
     float far = max ? *max : 0.25f;
-    Tree *o = tree_object(m), *w = query_at(m, items, p, far);
-    if (w) { tree_set(m, o, name, w); return o; }
+    Tree *o = jot_object(m), *w = query_at(m, items, p, far);
+    if (w) { jot_set(m, o, name, w); return o; }
     Near n = {0};
     const QueryItem *is = near_to(items, p, query_across(items, p), &n);
     float d = r4(n.d);
-    tree_set(m, o, name, tree_null(m));
-    tree_set(m, o, "why", tree_words(m, tree_t(is ? tree_fmt(m, "nothing within %s metres; the nearest is %s, %s metres off at %s: max=%s finds it", tree_f32(m, far), is->label, tree_f32(m, d), shown(m, n.at), tree_f32(m, ceilf(d * 10.f) / 10.f + 0.1f))
+    jot_set(m, o, name, jot_null(m));
+    jot_set(m, o, "why", jot_words(m, jot_t(is ? jot_fmt(m, "nothing within %s metres; the nearest is %s, %s metres off at %s: max=%s finds it", jot_f32(m, far), is->label, jot_f32(m, d), shown(m, n.at), jot_f32(m, ceilf(d * 10.f) / 10.f + 0.1f))
         : query_missed(m, items, r, NULL))));
     return o;
 }
@@ -238,28 +238,28 @@ Tree *query_nearest(Mem *m, const QueryItems *items, const RRecipe *r, const cha
 // ---- a layout
 static bool overlap(const Box3 *a, const Box3 *b, float pad) { for (int k = 0; k < 3; k++) if (!(a->lo.c[k] <= b->hi.c[k] + pad && b->lo.c[k] <= a->hi.c[k] + pad)) return false; return true; }
 static void tell(Mem *m, Tree *to, const char *kind, const QueryItem *a, const QueryItem *b, const char *message, const QueryItem *put) {
-    Tree *o = tree_object(m), *l = tree_list(m);
-    tree_push(m, l, tree_words(m, tree_t(a->label)));
-    if (b) tree_push(m, l, tree_words(m, tree_t(b->label)));
-    tree_set(m, o, "kind", tree_words(m, tree_t(kind)));
-    tree_set(m, o, "items", l);
-    tree_set(m, o, "message", tree_words(m, tree_t(message)));
+    Tree *o = jot_object(m), *l = jot_list(m);
+    jot_push(m, l, jot_words(m, jot_t(a->label)));
+    if (b) jot_push(m, l, jot_words(m, jot_t(b->label)));
+    jot_set(m, o, "kind", jot_words(m, jot_t(kind)));
+    jot_set(m, o, "items", l);
+    jot_set(m, o, "message", jot_words(m, jot_t(message)));
     if (put->is_put) {
-        Tree *s = tree_object(m);
-        tree_set(m, s, "file", tree_words(m, put->put.file));
-        tree_set(m, s, "line", tree_whole(m, put->put.line));
-        tree_set(m, s, "col", tree_whole(m, put->put.col));
-        tree_set(m, o, "put", s);
+        Tree *s = jot_object(m);
+        jot_set(m, s, "file", jot_words(m, put->put.file));
+        jot_set(m, s, "line", jot_whole(m, put->put.line));
+        jot_set(m, s, "col", jot_whole(m, put->put.col));
+        jot_set(m, o, "put", s);
     }
-    tree_push(m, to, o);
+    jot_push(m, to, o);
 }
 Tree *query_layout(Mem *m, const QueryItems *items, const V3 *room, float gap, bool (*embeds)(const void *of, const char *name), const void *of) {
-    Tree *out = tree_list(m);
+    Tree *out = jot_list(m);
     for (size_t i = 0; i < items->n; i++) {
         const QueryItem *it = &items->p[i];
         bool outside = false;
         for (int k = 0; room && k < 3; k++) outside |= it->box.lo.c[k] < room[0].c[k] - 1e-3f || it->box.hi.c[k] > room[1].c[k] + 1e-3f;
-        if (outside) tell(m, out, "outside", it, NULL, tree_fmt(m, "%s reaches %s to %s, outside the room", it->label, shown(m, it->box.lo), shown(m, it->box.hi)), it);
+        if (outside) tell(m, out, "outside", it, NULL, jot_fmt(m, "%s reaches %s to %s, outside the room", it->label, shown(m, it->box.lo), shown(m, it->box.hi)), it);
         // Held: on the floor, or within the gap of something else.
         if (fabsf(it->box.lo.c[2]) <= gap) continue;
         // Within a hand's width, to say how far the nearest thing is.
@@ -269,13 +269,13 @@ Tree *query_layout(Mem *m, const QueryItems *items, const V3 *room, float gap, b
             Contact c = clearance(it, &items->p[j], 0.1f);
             if (strcmp(c.kind, "apart") || c.distance > 0.f) d = leastf(d, c.distance);
         }
-        if (d > gap) tell(m, out, "floating", it, NULL, tree_fmt(m, "%s touches nothing: %s, bottom at z = %s", it->label, d >= FLT_MAX ? "nothing within reach" : tree_fmt(m, "%s mm from the nearest thing", tree_f32(m, r4(d * 1000.f))), tree_f32(m, r4(it->box.lo.c[2]))), it);
+        if (d > gap) tell(m, out, "floating", it, NULL, jot_fmt(m, "%s touches nothing: %s, bottom at z = %s", it->label, d >= FLT_MAX ? "nothing within reach" : jot_fmt(m, "%s mm from the nearest thing", jot_f32(m, r4(d * 1000.f))), jot_f32(m, r4(it->box.lo.c[2]))), it);
     }
     for (size_t i = 0; i < items->n; i++) for (size_t j = i + 1; j < items->n; j++) {
         const QueryItem *a = &items->p[i], *b = &items->p[j];
         Cross c;
         if (!overlap(&a->box, &b->box, -1e-3f) || embeds(of, a->asset) || embeds(of, b->asset)) continue;
-        if (cross_either(a, b, &c)) tell(m, out, "intersecting", a, b, tree_fmt(m, "%s and %s pass through each other at %s", a->label, b->label, shown(m, c.at)), b);
+        if (cross_either(a, b, &c)) tell(m, out, "intersecting", a, b, jot_fmt(m, "%s and %s pass through each other at %s", a->label, b->label, shown(m, c.at)), b);
     }
     return out;
 }

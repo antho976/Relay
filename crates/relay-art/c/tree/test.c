@@ -38,23 +38,23 @@ static void spoilt(int many) {
         Bytes b = {0};
         SIZED(&m, b, n);
         copy(b.p, t, n);
-        Tree *v = tree_read(&m, (Text){(const char *)b.p, n}, &w);
+        Tree *v = jot_read(&m, (Text){(const char *)b.p, n}, &w);
         if (!v) { if (!w.why[0]) SAY("refused without a reason\n"); mem_close(&m); continue; }
         good++;
         for (int pretty = 0; pretty < 2; pretty++) {
-            Text o = tree_text(&m, v, pretty);
-            const Tree *back = tree_read(&m, o, &w);
-            if (!back || !tree_same(v, back)) SAY("not the same again: %.*s\n", TREE_T(o));
+            Text o = jot_text(&m, v, pretty);
+            const Tree *back = jot_read(&m, o, &w);
+            if (!back || !jot_same(v, back)) SAY("not the same again: %.*s\n", TREE_T(o));
         }
         if (v->kind == JSON_OBJECT) {
-            tree_set(&m, v, "id", tree_copy(&m, v));
-            tree_set(&m, v, "new", tree_say(&m, "%d", i));
-            if (!tree_there(v, "new") || !tree_is(tree_get(v, "new"), tree_fmt(&m, "%d", i))) SAY("a key that was set is not there\n");
-            tree_drop(v, "op");
-            if (!tree_none(tree_get(v, "op"))) SAY("a key that was dropped is there\n");
-        } else if (v->kind == JSON_LIST) { tree_push(&m, v, tree_null(&m)); if (!tree_none(tree_at(v, v->n - 1)) || !tree_none(tree_at(v, v->n))) SAY("what was put last is not last\n"); }
+            jot_set(&m, v, "id", jot_copy(&m, v));
+            jot_set(&m, v, "new", jot_say(&m, "%d", i));
+            if (!jot_there(v, "new") || !jot_is(jot_get(v, "new"), jot_fmt(&m, "%d", i))) SAY("a key that was set is not there\n");
+            jot_drop(v, "op");
+            if (!jot_none(jot_get(v, "op"))) SAY("a key that was dropped is there\n");
+        } else if (v->kind == JSON_LIST) { jot_push(&m, v, jot_null(&m)); if (!jot_none(jot_at(v, v->n - 1)) || !jot_none(jot_at(v, v->n))) SAY("what was put last is not last\n"); }
         Text x;
-        if (tree_word(v, &x)) { tree_quoted(&m, x); tree_trim(x); tree_find(x, "\n"); for (size_t at = 0, l; at < x.n; at += l) tree_letter(x, at, &l); }
+        if (jot_word(v, &x)) { jot_quoted(&m, x); jot_trim(x); jot_find(x, "\n"); for (size_t at = 0, l; at < x.n; at += l) jot_letter(x, at, &l); }
         mem_close(&m);
     }
     printf("%d texts, %zu of them JSON\n", many, good);
@@ -72,13 +72,13 @@ static void numbers(int many) {
         if (i % 3 == 0) x = (double)next(&s) / 1000.;
         Mem m;
         mem_open(&m);
-        const char *all[] = {tree_r64(&m, x), tree_d64(&m, x), tree_f32(&m, f), tree_d32(&m, f), tree_fix(&m, x, i % 9), tree_d32s(&m, &f, 1)};
+        const char *all[] = {jot_r64(&m, x), jot_d64(&m, x), jot_f32(&m, f), jot_d32(&m, f), jot_fix(&m, x, i % 9), jot_d32s(&m, &f, 1)};
         for (size_t k = 0; k < sizeof all / sizeof *all; k++) bytes += strlen(all[k]);
         if (isfinite(x) && (strtod(all[0], NULL) != x || strtod(all[1], NULL) != x)) SAY("%s is another number\n", all[0]);
         if (isfinite(f) && strtof(all[2], NULL) != f) SAY("%s is another number\n", all[2]);
         double back;
-        if (isfinite(x) && (!tree_f64(tree_real(&m, x), &back) || back != x)) SAY("%s is not what a tree has of it\n", all[0]);
-        if (!isfinite(x) && !tree_none(tree_real(&m, x))) SAY("a number that is none\n");
+        if (isfinite(x) && (!jot_f64(jot_real(&m, x), &back) || back != x)) SAY("%s is not what a tree has of it\n", all[0]);
+        if (!isfinite(x) && !jot_none(jot_real(&m, x))) SAY("a number that is none\n");
         mem_close(&m);
     }
     printf("%d numbers, %zu letters\n", many, bytes);

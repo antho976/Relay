@@ -6,8 +6,8 @@ static const char *const LATER[][2] = {
     {"view", "pictures of a model (view)"}, {"rig", "figures (rig)"}, {"film", "figures (film)"}, {"convert", "figures (convert)"}, {"render", "finished pictures (render)"}, {"effect", "sheets of smoke and fire (effect)"},
     {"grain", "the fine tiles as an array (grain)"}, {"match", "comparing with a reference (match)"}, {"trace", "tracing a reference (trace)"}, {"review", "review"}, {"brief", "brief"}, {"snap", "snapshots (snap)"},
 };
-Tree *op_not_yet(Ask *a, const char *what) { return WRONG(a, "not in C yet: %s", what); }
-Tree *op_later(Ask *a) {
-    for (size_t i = 0; i < sizeof LATER / sizeof *LATER; i++) if (tree_is(tree_get(a->req, "op"), LATER[i][0])) return op_not_yet(a, LATER[i][1]);
+Tree *ask_do_not_yet(Ask *a, const char *what) { return WRONG(a, "not in C yet: %s", what); }
+Tree *ask_do_later(Ask *a) {
+    for (size_t i = 0; i < sizeof LATER / sizeof *LATER; i++) if (jot_is(jot_get(a->req, "op"), LATER[i][0])) return ask_do_not_yet(a, LATER[i][1]);
     return NULL;
 }

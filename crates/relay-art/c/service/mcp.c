@@ -13,18 +13,18 @@
 static const char *const PROTOCOLS[] = {"2026-07-28", "2025-11-25", "2025-06-18"};
 #define MOST_ASKED ((size_t)256 << 20)
 
-static Tree *with(Mem *m, Tree *o, const char *key, const char *word) { tree_set(m, o, key, tree_words(m, tree_t(word))); return o; }
+static Tree *with(Mem *m, Tree *o, const char *key, const char *word) { jot_set(m, o, key, jot_words(m, jot_t(word))); return o; }
 /// Whether all of it went.
 static bool put(Mem *m, const Tree *t) {
-    Text x = tree_text(m, t, false);
+    Text x = jot_text(m, t, false);
     return fwrite(x.p, 1, x.n, stdout) == x.n && putchar('\n') != EOF && !fflush(stdout);
 }
 Tree *mcp_request(Mem *m, Text name, const Tree *args, const char *root) {
-    if (!tree_starts(name, "art_")) return NULL;
-    Tree *req = args->kind == JSON_OBJECT ? tree_copy(m, args) : tree_object(m), *roots = service_write_roots(m);
-    tree_set(m, req, "op", tree_words(m, (Text){name.p + 4, name.n - 4}));
-    tree_set(m, req, "root", tree_words(m, tree_t(root)));
-    if (roots) tree_set(m, req, "write_roots", roots);
+    if (!jot_starts(name, "art_")) return NULL;
+    Tree *req = args->kind == JSON_OBJECT ? jot_copy(m, args) : jot_object(m), *roots = service_write_roots(m);
+    jot_set(m, req, "op", jot_words(m, (Text){name.p + 4, name.n - 4}));
+    jot_set(m, req, "root", jot_words(m, jot_t(root)));
+    if (roots) jot_set(m, req, "write_roots", roots);
     return req;
 }
 /// Word of a long one goes to whoever asked for it.
@@ -33,11 +33,11 @@ static void progress(void *of, const char *now, uint64_t secs) {
     if (!token) return;
     Mem m;
     mem_open(&m);
-    Tree *v = with(&m, with(&m, tree_object(&m), "jsonrpc", "2.0"), "method", "notifications/progress"), *p = tree_object(&m);
-    tree_set(&m, p, "progressToken", tree_copy(&m, token));
-    tree_set(&m, p, "progress", tree_whole(&m, (int64_t)secs));
-    tree_set(&m, p, "message", tree_say(&m, "%llu s: %s", (unsigned long long)secs, now));
-    tree_set(&m, v, "params", p);
+    Tree *v = with(&m, with(&m, jot_object(&m), "jsonrpc", "2.0"), "method", "notifications/progress"), *p = jot_object(&m);
+    jot_set(&m, p, "progressToken", jot_copy(&m, token));
+    jot_set(&m, p, "progress", jot_whole(&m, (int64_t)secs));
+    jot_set(&m, p, "message", jot_say(&m, "%llu s: %s", (unsigned long long)secs, now));
+    jot_set(&m, v, "params", p);
     put(&m, v);
     mem_close(&m);
 }
@@ -52,41 +52,41 @@ static bool held(Held *h) {
 static void let_go(Held *h) { if (h->is) { client_close(&h->c); mem_close(&h->m); } h->is = false; }
 
 static Tree *call(Held *h, Mem *m, const Tree *msg, const char *root) {
-    const Tree *params = tree_get(msg, "params"), *args = tree_get(params, "arguments"), *token = tree_get(tree_get(params, "_meta"), "progressToken");
+    const Tree *params = jot_get(msg, "params"), *args = jot_get(params, "arguments"), *token = jot_get(jot_get(params, "_meta"), "progressToken");
     Text name = {"", 0}, t;
-    tree_word(tree_get(params, "name"), &name);
-    Tree *out = tree_object(m), *content = tree_list(m), *req = mcp_request(m, name, args, root), *a = NULL;
+    jot_word(jot_get(params, "name"), &name);
+    Tree *out = jot_object(m), *content = jot_list(m), *req = mcp_request(m, name, args, root), *a = NULL;
     if (!req) {
-        Tree *line = with(m, tree_object(m), "type", "text");
-        tree_set(m, line, "text", tree_say(m, "no tool named %.*s", TREE_T(name)));
-        tree_push(m, content, line);
-        tree_set(m, out, "content", content);
-        tree_set(m, out, "isError", tree_bool(m, true));
+        Tree *line = with(m, jot_object(m), "type", "text");
+        jot_set(m, line, "text", jot_say(m, "no tool named %.*s", TREE_T(name)));
+        jot_push(m, content, line);
+        jot_set(m, out, "content", content);
+        jot_set(m, out, "isError", jot_bool(m, true));
         return out;
     }
     const char *why = NULL;
     bool ended = false;
-    void *of = tree_none(token) ? NULL : (void *)(uintptr_t)token;
+    void *of = jot_none(token) ? NULL : (void *)(uintptr_t)token;
     // One that has gone when idle is started again, once; ended in the middle of its work, it would be again.
-    for (int i = 0; i < 2 && !a && !ended; i++) if (held(h) && !(a = client_call(&h->c, m, tree_copy(m, req), progress, of, &why, &ended))) let_go(h);
+    for (int i = 0; i < 2 && !a && !ended; i++) if (held(h) && !(a = client_call(&h->c, m, jot_copy(m, req), progress, of, &why, &ended))) let_go(h);
     if (!a) a = service_fail(m, "%s", ended ? why : "relay-art daemon not reachable");
-    t = tree_text(m, a, false);
-    Tree *line = with(m, tree_object(m), "type", "text");
-    tree_set(m, line, "text", tree_words(m, t));
-    tree_push(m, content, line);
+    t = jot_text(m, a, false);
+    Tree *line = with(m, jot_object(m), "type", "text");
+    jot_set(m, line, "text", jot_words(m, t));
+    jot_push(m, content, line);
     // picture: {"type": "image", "mimeType": "image/png", "data": service_base64(..)} of `preview` or `path` goes here
-    tree_set(m, out, "content", content);
-    tree_set(m, out, "isError", tree_bool(m, !tree_yes(tree_get(a, "ok"))));
+    jot_set(m, out, "content", content);
+    jot_set(m, out, "isError", jot_bool(m, !jot_yes(jot_get(a, "ok"))));
     return out;
 }
 static Tree *hello(Mem *m, const Tree *msg) {
-    const Tree *asked = tree_get(tree_get(msg, "params"), "protocolVersion");
+    const Tree *asked = jot_get(jot_get(msg, "params"), "protocolVersion");
     const char *v = PROTOCOLS[2];
-    for (size_t i = 0; i < 3; i++) if (tree_is(asked, PROTOCOLS[i])) v = PROTOCOLS[i];
-    Tree *o = with(m, tree_object(m), "protocolVersion", v), *can = tree_object(m), *me = tree_object(m);
-    tree_set(m, can, "tools", tree_object(m));
-    tree_set(m, o, "capabilities", can);
-    tree_set(m, o, "serverInfo", with(m, with(m, with(m, me, "name", "relay-art"), "title", "Relay art"), "version", TOLD_VERSION));
+    for (size_t i = 0; i < 3; i++) if (jot_is(asked, PROTOCOLS[i])) v = PROTOCOLS[i];
+    Tree *o = with(m, jot_object(m), "protocolVersion", v), *can = jot_object(m), *me = jot_object(m);
+    jot_set(m, can, "tools", jot_object(m));
+    jot_set(m, o, "capabilities", can);
+    jot_set(m, o, "serverInfo", with(m, with(m, with(m, me, "name", "relay-art"), "title", "Relay art"), "version", TOLD_VERSION));
     return with(m, o, "instructions", "Read art_spec once (topics solids, figures and clips before that work), then build, query and check before you look.");
 }
 /// One line of input. False: nobody reads what is answered.
@@ -95,21 +95,21 @@ static bool line_in(Held *h, Text line, const char *root) {
     JsonWrong w;
     bool good = true;
     mem_open(&m);
-    const Tree *msg = tree_read(&m, line, &w);
+    const Tree *msg = jot_read(&m, line, &w);
     const Tree *id = NULL;
-    for (size_t i = 0; msg && msg->kind == JSON_OBJECT && i < msg->n; i++) if (tree_alike(msg->p[i].key, tree_t("id"))) id = msg->p[i].is;
+    for (size_t i = 0; msg && msg->kind == JSON_OBJECT && i < msg->n; i++) if (jot_alike(msg->p[i].key, jot_t("id"))) id = msg->p[i].is;
     if (msg) {
-        const Tree *method = tree_get(msg, "method");
+        const Tree *method = jot_get(msg, "method");
         Tree *result = NULL;
-        if (tree_is(method, "initialize")) result = hello(&m, msg);
-        else if (tree_is(method, "tools/list")) { result = tree_object(&m); tree_set(&m, result, "tools", tree_read(&m, told_tools(), &w)); }
-        else if (tree_is(method, "ping")) result = tree_object(&m);
-        else if (tree_is(method, "tools/call")) result = call(h, &m, msg, root);
+        if (jot_is(method, "initialize")) result = hello(&m, msg);
+        else if (jot_is(method, "tools/list")) { result = jot_object(&m); jot_set(&m, result, "tools", jot_read(&m, told_tools(), &w)); }
+        else if (jot_is(method, "ping")) result = jot_object(&m);
+        else if (jot_is(method, "tools/call")) result = call(h, &m, msg, root);
         if (id) {
-            Tree *v = with(&m, tree_object(&m), "jsonrpc", "2.0");
-            tree_set(&m, v, "id", tree_copy(&m, id));
-            if (result) tree_set(&m, v, "result", result);
-            else { Tree *e = tree_object(&m); tree_set(&m, e, "code", tree_whole(&m, -32601)); tree_set(&m, v, "error", with(&m, e, "message", "Method not found")); }
+            Tree *v = with(&m, jot_object(&m), "jsonrpc", "2.0");
+            jot_set(&m, v, "id", jot_copy(&m, id));
+            if (result) jot_set(&m, v, "result", result);
+            else { Tree *e = jot_object(&m); jot_set(&m, e, "code", jot_whole(&m, -32601)); jot_set(&m, v, "error", with(&m, e, "message", "Method not found")); }
             good = put(&m, v);
         }
     }
@@ -127,7 +127,7 @@ int mcp_serve(const char *root) {
     char *top = realpath(root, NULL);
     if (!top) return 1;
     mem_open(&m);
-    const char *at = tree_word_of(&m, tree_t(top));
+    const char *at = jot_word_of(&m, jot_t(top));
     free(top);
     for (bool open = true; open && !out;) {
         enum { MORE = 1 << 16 };

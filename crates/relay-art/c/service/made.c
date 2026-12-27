@@ -3,18 +3,18 @@
 #include <errno.h>
 #include <stdlib.h>
 
-const char *ask_said(Ask *a, const Tree *of, const char *key) { Text t; return tree_word(tree_get(of, key), &t) ? tree_word_of(a->m, t) : NULL; }
-bool ask_number(const Tree *of, const char *key, double *out) { return tree_f64(tree_get(of, key), out); }
+const char *ask_said(Ask *a, const Tree *of, const char *key) { Text t; return jot_word(jot_get(of, key), &t) ? jot_word_of(a->m, t) : NULL; }
+bool ask_number(const Tree *of, const char *key, double *out) { return jot_f64(jot_get(of, key), out); }
 bool ask_place(const Tree *v, V3 *out) {
     if (v->kind != JSON_LIST || v->n != 3) return false;
-    for (size_t k = 0; k < 3; k++) { double x; out->c[k] = tree_f64(tree_at(v, k), &x) ? (float)x : 0.f; }
+    for (size_t k = 0; k < 3; k++) { double x; out->c[k] = jot_f64(jot_at(v, k), &x) ? (float)x : 0.f; }
     return true;
 }
 Words ask_names(Ask *a, const char *key) {
     Words o = {0};
-    const Tree *l = tree_get(a->req, key);
+    const Tree *l = jot_get(a->req, key);
     Text t;
-    for (size_t i = 0; l->kind == JSON_LIST && i < l->n; i++) if (tree_word(l->p[i].is, &t)) PUSH(a->m, o, tree_word_of(a->m, t));
+    for (size_t i = 0; l->kind == JSON_LIST && i < l->n; i++) if (jot_word(l->p[i].is, &t)) PUSH(a->m, o, jot_word_of(a->m, t));
     return o;
 }
 bool ask_among(const Words *l, const char *w) { for (size_t i = 0; i < l->n; i++) if (!strcmp(l->p[i], w)) return true; return false; }
@@ -84,7 +84,7 @@ void kept_put(Service *s, const uint8_t key[32], const Bytes *b) {
 bool ask_config(Ask *a, CheckConfig *out) {
     Bytes text;
     *out = check_plain();
-    if (service_read(a->m, tree_fmt(a->m, "%s/art.toml", a->root), true, &text)) return true;
+    if (service_read(a->m, jot_fmt(a->m, "%s/art.toml", a->root), true, &text)) return true;
     const char *why = check_config(a->m, (Text){(const char *)text.p, text.n}, out);
     if (why) { a->wrong = service_fail(a->m, "%s", why); return false; }
     return true;
@@ -102,26 +102,26 @@ static const char *stopped(void *of, Mem *m, const BuiltRecipe *r, const char *a
     ShelfKey key = shelf_key(r->text.p, r->text.n);
     char name[17];
     for (int i = 0; i < 8; i++) snprintf(name + 2 * i, 3, "%02x", key.b[i]);
-    const char *dir = a->s->shelf ? tree_fmt(m, "%s/stopped", a->s->shelf) : tree_fmt(m, "%s/.relay-art/stopped", a->root), *at = tree_fmt(m, "%s/%s.star", dir, name);
+    const char *dir = a->s->shelf ? jot_fmt(m, "%s/stopped", a->s->shelf) : jot_fmt(m, "%s/.relay-art/stopped", a->root), *at = jot_fmt(m, "%s/%s.star", dir, name);
     const char *why = service_write(m, at, r->text.p, r->text.n);
-    const char *told = tree_fmt(m, "%s\n%s\n%s\n%s\n", r->file, asset ? asset : "the recipe itself, as it was run", how, TOLD_ENGINE);
-    if (!why) why = service_write(m, tree_fmt(m, "%s/%s.txt", dir, name), told, strlen(told));
-    return tree_fmt(m, "%s %s stopped the program that %s it (%s). This is a fault in relay-art, not in the recipe, and cost nothing but this call. %s. Change what that part of the recipe asks for, and report this line",
-        asset ? "making" : "running", asset ? asset : r->file, asset ? "made" : "ran", how, why ? tree_fmt(m, "The recipe could not be kept: %s", why) : tree_fmt(m, "The recipe that did it is kept as %s", at));
+    const char *told = jot_fmt(m, "%s\n%s\n%s\n%s\n", r->file, asset ? asset : "the recipe itself, as it was run", how, TOLD_ENGINE);
+    if (!why) why = service_write(m, jot_fmt(m, "%s/%s.txt", dir, name), told, strlen(told));
+    return jot_fmt(m, "%s %s stopped the program that %s it (%s). This is a fault in relay-art, not in the recipe, and cost nothing but this call. %s. Change what that part of the recipe asks for, and report this line",
+        asset ? "making" : "running", asset ? asset : r->file, asset ? "made" : "ran", how, why ? jot_fmt(m, "The recipe could not be kept: %s", why) : jot_fmt(m, "The recipe that did it is kept as %s", at));
 }
 static Tree *told(Mem *m, const char *file, const MakeWrong *w) {
-    Tree *v = tree_object(m), *e = tree_object(m);
-    RSpan at = {.file = tree_t(w->line ? file : ""), .line = w->line, .col = w->col};
-    tree_set(m, v, "ok", tree_bool(m, false));
-    tree_set(m, e, "at", check_span(m, &at));
-    tree_set(m, e, "message", tree_words(m, tree_t(w->message)));
-    tree_set(m, e, "fix", w->fix ? tree_words(m, tree_t(w->fix)) : tree_null(m));
-    tree_set(m, v, "error", e);
+    Tree *v = jot_object(m), *e = jot_object(m);
+    RSpan at = {.file = jot_t(w->line ? file : ""), .line = w->line, .col = w->col};
+    jot_set(m, v, "ok", jot_bool(m, false));
+    jot_set(m, e, "at", check_span(m, &at));
+    jot_set(m, e, "message", jot_words(m, jot_t(w->message)));
+    jot_set(m, e, "fix", w->fix ? jot_words(m, jot_t(w->fix)) : jot_null(m));
+    jot_set(m, v, "error", e);
     return v;
 }
 bool ask_recipe(Ask *a, const char *rel, Made *out) {
     *out = (Made){0};
-    const char *p = service_inside(a->m, a->root, tree_t(rel), &a->wrong), *why;
+    const char *p = service_inside(a->m, a->root, jot_t(rel), &a->wrong), *why;
     if (!p) return false;
     if ((why = service_read(a->m, p, true, &out->text))) return WRONG(a, "%s: %s", rel, why);
     PUSH(a->m, out->text, 0);
@@ -169,20 +169,20 @@ static bool unknown(Ask *a, const RRecipe *r, const Words *only) {
     for (size_t i = 0; i < only->n; i++) if (!known(r, only->p[i])) PUSH(m, missing, only->p[i]);
     if (!missing.n) {
         for (size_t i = 0; i < r->assets.n; i++) {
-            const char *n = tree_word_of(m, r->assets.p[i].name);
+            const char *n = jot_word_of(m, r->assets.p[i].name);
             if (!r->assets.p[i].done && ask_among(only, n)) { a->wrong = service_fail(m, "%s has no done(), so it is never built: end it with .done()", n); return true; }
         }
         return false;
     }
-    for (size_t i = 0; i < r->assets.n; i++) PUSH(m, have, tree_word_of(m, r->assets.p[i].name));
-    for (size_t i = 0; i < r->figures.n; i++) PUSH(m, have, tree_word_of(m, r->figures.p[i].name));
-    for (size_t i = 0; i < r->tiles.n; i++) PUSH(m, have, tree_word_of(m, r->tiles.p[i].name));
-    for (size_t i = 0; i < r->effects.n; i++) PUSH(m, have, tree_word_of(m, r->effects.p[i].name));
+    for (size_t i = 0; i < r->assets.n; i++) PUSH(m, have, jot_word_of(m, r->assets.p[i].name));
+    for (size_t i = 0; i < r->figures.n; i++) PUSH(m, have, jot_word_of(m, r->figures.p[i].name));
+    for (size_t i = 0; i < r->tiles.n; i++) PUSH(m, have, jot_word_of(m, r->tiles.p[i].name));
+    for (size_t i = 0; i < r->effects.n; i++) PUSH(m, have, jot_word_of(m, r->effects.p[i].name));
     const char *near = NULL, *all = "", *has = "";
-    for (size_t i = 0; i < missing.n && !near; i++) near = service_nearest(m, tree_t(missing.p[i]), have.p, have.n);
-    for (size_t i = 0; i < missing.n; i++) all = tree_fmt(m, "%s%s%s", all, i ? ", " : "", tree_quoted(m, tree_t(missing.p[i])));
-    for (size_t i = 0; i < have.n; i++) has = tree_fmt(m, "%s%s%s", has, i ? ", " : "", have.p[i]);
-    a->wrong = service_fail(m, "the recipe has nothing named %s%s; it has %s", all, near ? tree_fmt(m, "; did you mean %s?", tree_quoted(m, tree_t(near))) : "", have.n ? has : "nothing");
+    for (size_t i = 0; i < missing.n && !near; i++) near = service_nearest(m, jot_t(missing.p[i]), have.p, have.n);
+    for (size_t i = 0; i < missing.n; i++) all = jot_fmt(m, "%s%s%s", all, i ? ", " : "", jot_quoted(m, jot_t(missing.p[i])));
+    for (size_t i = 0; i < have.n; i++) has = jot_fmt(m, "%s%s%s", has, i ? ", " : "", have.p[i]);
+    a->wrong = service_fail(m, "the recipe has nothing named %s%s; it has %s", all, near ? jot_fmt(m, "; did you mean %s?", jot_quoted(m, jot_t(near))) : "", have.n ? has : "nothing");
     return true;
 }
 bool ask_made(Ask *a, const char *rel, const Words *only, Made *out) {
@@ -196,8 +196,8 @@ bool ask_made(Ask *a, const char *rel, const Words *only, Made *out) {
 }
 bool ask_later_in(Ask *a, const Made *of, const Words *only, bool level) {
     const RRecipe *r = of->r.recipe;
-    for (size_t i = 0; i < r->figures.n; i++) if (!only || !only->n || ask_among(only, tree_word_of(a->m, r->figures.p[i].name))) { op_not_yet(a, "figures"); return true; }
-    if (level && (r->falls.n || r->place)) { op_not_yet(a, r->falls.n ? "physics" : "places"); return true; }
+    for (size_t i = 0; i < r->figures.n; i++) if (!only || !only->n || ask_among(only, jot_word_of(a->m, r->figures.p[i].name))) { ask_do_not_yet(a, "figures"); return true; }
+    if (level && (r->falls.n || r->place)) { ask_do_not_yet(a, r->falls.n ? "physics" : "places"); return true; }
     return false;
 }
 
@@ -214,7 +214,7 @@ bool ask_tile(Ask *a, const RTile *t, Maps *out, bool *cached) {
     *cached = kept_get(a->s, &own, key.b, &there) && built_maps_back(a->m, there.p, there.n, out);
     bool ok = true;
     if (!*cached) {
-        const char *name = tree_word_of(a->m, t->name);
+        const char *name = jot_word_of(a->m, t->name);
         uint64_t id = service_doing(a->s, a->job, a->job ? a->job->file : "", name);
         TileAsk ask = {.name = name, .size = t->size, .metres = t->metres, .coats = stuff_coats(&own, &t->layers, &tool->kit), .green = t->green == RGREEN_GODOT ? GREEN_GODOT : GREEN_UNREAL, .out = (OutTo)t->out};
         SheetWith with = {.stuffs = &tool->stuffs, .kept = tool->kept, .threads = tool->threads};
@@ -226,30 +226,30 @@ bool ask_tile(Ask *a, const RTile *t, Maps *out, bool *cached) {
     mem_close(&own);
     return ok;
 }
-static Tree *words(Mem *m, const Words *w) { Tree *l = tree_list(m); for (size_t i = 0; i < w->n; i++) tree_push(m, l, tree_words(m, tree_t(w->p[i]))); return l; }
+static Tree *words(Mem *m, const Words *w) { Tree *l = jot_list(m); for (size_t i = 0; i < w->n; i++) jot_push(m, l, jot_words(m, jot_t(w->p[i]))); return l; }
 static Tree *brief(Mem *m, const Said *s) {
-    Tree *v = tree_object(m);
-    tree_set(m, v, "size", tree_whole(m, s->size));
-    tree_set(m, v, "coverage", tree_real32(m, s->coverage));
-    tree_set(m, v, "worst_stretch", tree_real32(m, s->worst_stretch));
-    tree_set(m, v, "px_per_m", tree_real32(m, s->px_per_m));
-    if (s->overlaps) tree_set(m, v, "overlaps", tree_whole(m, (int64_t)s->overlaps));
-    if (s->has_high) tree_set(m, v, "missed", tree_real32(m, s->missed));
-    if (s->outside) tree_set(m, v, "outside", tree_whole(m, (int64_t)s->outside));
-    if (s->unpainted.n) tree_set(m, v, "unpainted", words(m, &s->unpainted));
-    tree_set(m, v, "memory_mb", tree_real32(m, s->memory_mb));
-    if (s->notes.n) tree_set(m, v, "notes", words(m, &s->notes));
+    Tree *v = jot_object(m);
+    jot_set(m, v, "size", jot_whole(m, s->size));
+    jot_set(m, v, "coverage", jot_real32(m, s->coverage));
+    jot_set(m, v, "worst_stretch", jot_real32(m, s->worst_stretch));
+    jot_set(m, v, "px_per_m", jot_real32(m, s->px_per_m));
+    if (s->overlaps) jot_set(m, v, "overlaps", jot_whole(m, (int64_t)s->overlaps));
+    if (s->has_high) jot_set(m, v, "missed", jot_real32(m, s->missed));
+    if (s->outside) jot_set(m, v, "outside", jot_whole(m, (int64_t)s->outside));
+    if (s->unpainted.n) jot_set(m, v, "unpainted", words(m, &s->unpainted));
+    jot_set(m, v, "memory_mb", jot_real32(m, s->memory_mb));
+    if (s->notes.n) jot_set(m, v, "notes", words(m, &s->notes));
     return v;
 }
 Tree *ask_maps_told(Mem *m, const Maps *x) {
     Tree *v = brief(m, &x->said);
     if (x->others.n) {
-        Tree *sets = tree_object(m);
+        Tree *sets = jot_object(m);
         double sum = (double)x->said.memory_mb;
-        for (size_t i = 0; i < x->others.n; i++) { const Maps *o = &x->others.p[i]; tree_set(m, sets, o->material, brief(m, &o->said)); sum += (double)o->said.memory_mb; }
-        tree_set(m, v, "material", tree_words(m, tree_t(x->material)));
-        tree_set(m, v, "sets", sets);
-        tree_set(m, v, "memory_mb_all", tree_real(m, ask_round2(sum)));
+        for (size_t i = 0; i < x->others.n; i++) { const Maps *o = &x->others.p[i]; jot_set(m, sets, o->material, brief(m, &o->said)); sum += (double)o->said.memory_mb; }
+        jot_set(m, v, "material", jot_words(m, jot_t(x->material)));
+        jot_set(m, v, "sets", sets);
+        jot_set(m, v, "memory_mb_all", jot_real(m, ask_round2(sum)));
     }
     return v;
 }

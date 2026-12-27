@@ -20,7 +20,7 @@ static Why asset_in_files(MakeTool *t, Mem *m, const RAssetRecipe *a, MakeNeeds 
 #undef solid_shatter
 #undef make_asset
 
-static const char *word(Mem *m, const char *w) { return w ? tree_word_of(m, tree_t(w)) : NULL; }
+static const char *word(Mem *m, const char *w) { return w ? jot_word_of(m, jot_t(w)) : NULL; }
 static Words words_kept(Mem *m, const Words *of) { Words o = {0}; for (size_t i = 0; i < of->n; i++) PUSH(m, o, word(m, of->p[i])); return o; }
 static Bytes caught_glb(Mem *m, const char *name, const Mesh *mesh, Words mats, const Meshes *collision, const Maps *maps, const RStuffs *worn, Why *why) {
     Caught *c = (Caught *)(void *)m;

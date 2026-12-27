@@ -24,7 +24,7 @@ static void text_put(Mem *m, Bytes *to, const char *p, size_t n) { shelf_list(m,
 static bool text_next(Mem *m, ShelfRead *r, const char **p, size_t *n) {
     Bytes b;
     if (!SHELF_NEXT(m, r, b)) return false;
-    *p = tree_word_of(m, (Text){(const char *)b.p, b.n});
+    *p = jot_word_of(m, (Text){(const char *)b.p, b.n});
     *n = b.n;
     return true;
 }
@@ -91,8 +91,8 @@ over:
 
 // ---- the asker's side
 static const char *how_ended(Mem *m, int status) {
-    if (WIFSIGNALED(status)) return tree_fmt(m, "it was ended by signal %d (%s)", WTERMSIG(status), strsignal(WTERMSIG(status)));
-    return tree_fmt(m, "it ended with %d and no answer", WEXITSTATUS(status));
+    if (WIFSIGNALED(status)) return jot_fmt(m, "it was ended by signal %d (%s)", WTERMSIG(status), strsignal(WTERMSIG(status)));
+    return jot_fmt(m, "it ended with %d and no answer", WEXITSTATUS(status));
 }
 /// The last it wrote, a line, without what is no text.
 static const char *last_said(Mem *m, int from) {
@@ -105,13 +105,13 @@ static const char *last_said(Mem *m, int from) {
     if (k <= 0) return NULL;
     Bytes o = {0};
     for (size_t i = 0; i < (size_t)k; i++) { uint8_t c = b.p[i]; if (c == '\n' || c == '\t') c = ' '; if (c >= 32 && c < 127) PUSH(m, o, c); }
-    Text t = tree_trim((Text){(const char *)o.p, o.n});
-    return t.n ? tree_word_of(m, t) : NULL;
+    Text t = jot_trim((Text){(const char *)o.p, o.n});
+    return t.n ? jot_word_of(m, t) : NULL;
 }
 /// Asks a program for one asset, or with UINT64_MAX for no more than a run of the recipe; `*said` is what it answered, whole. False: `*why`.
 static bool asked(MakeTool *t, Mem *m, Mem *own, const char *name, const char *file, Text text, const char *root, uint64_t which, unsigned threads_, const BuiltHow *how, Bytes *said, const char **ended, Why *why) {
     int two[2] = {-1, -1}, told = memfd_create("relay-art-said", MFD_CLOEXEC);
-    if (told < 0 || socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, two)) { *why = tree_fmt(m, "%s cannot be made: no process for it: %s", name, strerror(errno)); if (told >= 0) close(told); return false; }
+    if (told < 0 || socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, two)) { *why = jot_fmt(m, "%s cannot be made: no process for it: %s", name, strerror(errno)); if (told >= 0) close(told); return false; }
     posix_spawn_file_actions_t acts;
     posix_spawnattr_t attr;
     if (posix_spawn_file_actions_init(&acts) || posix_spawnattr_init(&attr)) give_up("no process to be had");
@@ -129,7 +129,7 @@ static bool asked(MakeTool *t, Mem *m, Mem *own, const char *name, const char *f
     posix_spawn_file_actions_destroy(&acts);
     posix_spawnattr_destroy(&attr);
     close(two[1]);
-    if (e) { *why = tree_fmt(m, "%s cannot be made: %s: %s", name, how->worker[0], strerror(e)); close(two[0]); close(told); return false; }
+    if (e) { *why = jot_fmt(m, "%s cannot be made: %s: %s", name, how->worker[0], strerror(e)); close(two[0]); close(told); return false; }
     Bytes ask = {0};
     uint32_t threads = threads_;
     text_put(own, &ask, FIRST_WORDS, strlen(FIRST_WORDS));
@@ -160,13 +160,13 @@ static bool asked(MakeTool *t, Mem *m, Mem *own, const char *name, const char *f
     if (left) *why = "it was stopped";
     else if (!WIFEXITED(status) || WEXITSTATUS(status)) {
         const char *last = last_said(m, told);
-        *ended = last ? tree_fmt(m, "%s: %s", how_ended(m, status), last) : how_ended(m, status);
+        *ended = last ? jot_fmt(m, "%s: %s", how_ended(m, status), last) : how_ended(m, status);
     }
     close(told);
     return !left && !*ended;
 }
 static Why stopped(Mem *m, const BuiltHow *how, const BuiltRecipe *r, const char *asset, const char *ended) {
-    return how->stopped ? how->stopped(how->of, m, r, asset, ended) : tree_fmt(m, "making %s stopped the program that makes it: %s", asset ? asset : r->file, ended);
+    return how->stopped ? how->stopped(how->of, m, r, asset, ended) : jot_fmt(m, "making %s stopped the program that makes it: %s", asset ? asset : r->file, ended);
 }
 Why built_tried(MakeTool *t, Mem *m, const char *file, Text text, const BuiltHow *how) {
     Mem own;
@@ -180,7 +180,7 @@ Why built_tried(MakeTool *t, Mem *m, const char *file, Text text, const BuiltHow
     return why;
 }
 const Built *built_apart(MakeTool *t, Mem *m, const BuiltRecipe *r, const char *root, const RAssetRecipe *a, size_t index, unsigned threads, const BuiltHow *how, RSpan *at, Why *why) {
-    const char *name = tree_word_of(m, a->name), *ended = NULL, *w;
+    const char *name = jot_word_of(m, a->name), *ended = NULL, *w;
     const Built *out = NULL;
     Mem own;
     mem_open(&own);
@@ -194,8 +194,8 @@ const Built *built_apart(MakeTool *t, Mem *m, const BuiltRecipe *r, const char *
         else if (ok) {
             Built *b = NEW(m, Built, {0});
             RStuffs stuffs = stuff_worn(m, a->name, a->texture, &a->stuffs);
-            if (built_back(m, s.p, s.n, &stuffs, t->threads, b)) out = b; else *why = tree_fmt(m, "making %s gave something that is no model", name);
-        } else if (!SHELF_THAT(&s, at->line) || !SHELF_THAT(&s, at->col) || !text_next(m, &s, &w, &n)) *why = tree_fmt(m, "making %s gave no reason", name);
+            if (built_back(m, s.p, s.n, &stuffs, t->threads, b)) out = b; else *why = jot_fmt(m, "making %s gave something that is no model", name);
+        } else if (!SHELF_THAT(&s, at->line) || !SHELF_THAT(&s, at->col) || !text_next(m, &s, &w, &n)) *why = jot_fmt(m, "making %s gave no reason", name);
         else *why = w;
     }
     if (ended) *why = stopped(m, how, r, name, ended);

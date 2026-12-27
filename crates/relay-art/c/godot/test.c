@@ -10,7 +10,7 @@
 
 #define SAY(...) do { printf(__VA_ARGS__); exit(1); } while (0)
 static uint32_t next(uint32_t *s) { *s = *s * 1664525u + 1013904223u; return *s >> 8; }
-static const char *in(Mem *m, const char *dir, const char *name) { return tree_fmt(m, "%s/%s", dir, name); }
+static const char *in(Mem *m, const char *dir, const char *name) { return jot_fmt(m, "%s/%s", dir, name); }
 static void put(const char *path, const void *p, size_t n) { Wrong w; if (!file_save(path, p, n, &w)) SAY("%s\n", w.why); }
 /// Every file of the folder this made: a byte of it another, its end cut off, or it is gone. All of them at the end.
 static void spoil(const char *dir, uint32_t *s, bool all) {
@@ -64,14 +64,14 @@ int main(int argc, char **argv) {
             if (x->painted && i % 3 == 0) godot_tile(k, "Stone", &x->maps, 1.5);
         }
         godot_picture(k, "T_Stone_BC.png");
-        Tree *beside = godot_done(k, i % 2, &write, &gone), *all = tree_object(&own);
-        tree_set(&own, all, "beside", beside);
+        Tree *beside = godot_done(k, i % 2, &write, &gone), *all = jot_object(&own);
+        jot_set(&own, all, "beside", beside);
         for (size_t f = 0; f < out.n; f++) put(in(&own, dir, AT(out, f).name), AT(out, f).b.p, AT(out, f).b.n);
         for (size_t f = 0; f < write.n; f++) put(in(&own, dir, AT(write, f).name), AT(write, f).b.p, AT(write, f).b.n);
         for (size_t f = 0; f < gone.n; f++) { if (strchr(AT(gone, f), '/')) SAY("%s is not in the folder\n", AT(gone, f)); unlink(in(&own, dir, AT(gone, f))); }
         files += out.n + write.n;
         kept += godot_kept(k).n;
-        Text j = tree_text(&own, all, true);
+        Text j = jot_text(&own, all, true);
         put(in(&own, dir, "manifest.json"), j.p, j.n);
         mem_close(&own);
         spoil(dir, &s, false);

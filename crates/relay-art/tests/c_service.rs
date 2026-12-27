@@ -9,14 +9,14 @@ use std::ffi::{c_char, c_void, CString};
 use std::path::{Path, PathBuf};
 
 #[path = "c_check/more.rs"] mod more;
-use more::{mem_close, mem_open, recipes, said, tree_text, Mem, Text};
+use more::{mem_close, mem_open, recipes, said, jot_text, Mem, Text};
 
 #[repr(C)] struct Set { threads: u32, shelf: *const c_char, worker: *const *const c_char, keep: usize }
 extern "C" {
     fn service_open(s: *const Set) -> *mut c_void;
     fn service_close(s: *mut c_void);
     fn service_handle(s: *mut c_void, m: *mut Mem, req: *const c_void, line: i32) -> *const c_void;
-    fn tree_read(m: *mut Mem, t: Text, w: *mut [u8; 1024]) -> *const c_void;
+    fn jot_read(m: *mut Mem, t: Text, w: *mut [u8; 1024]) -> *const c_void;
 }
 struct C(*mut c_void);
 unsafe impl Sync for C {}
@@ -33,9 +33,9 @@ impl C {
         unsafe {
             let mut m = Box::new(Mem([0; 128]));
             mem_open(&mut *m);
-            let t = tree_read(&mut *m, Text::of(req), &mut [0; 1024]);
+            let t = jot_read(&mut *m, Text::of(req), &mut [0; 1024]);
             assert!(!t.is_null(), "{req}");
-            let out = tree_text(&mut *m, service_handle(self.0, &mut *m, t, -1), false).get();
+            let out = jot_text(&mut *m, service_handle(self.0, &mut *m, t, -1), false).get();
             mem_close(&mut *m);
             out
         }

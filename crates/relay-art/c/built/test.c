@@ -19,7 +19,7 @@
 #define SAY(...) do { printf(__VA_ARGS__); exit(1); } while (0)
 static uint32_t next(uint32_t *s) { *s = *s * 1664525u + 1013904223u; return *s >> 8; }
 typedef struct { Mem m; MakeTool *t; BuiltRecipe r; BuiltOnes ones; MakeWrong w; } All;
-static const char *stopped(void *of, Mem *m, const BuiltRecipe *r, const char *asset, const char *how) { (void)r; atomic_fetch_add((_Atomic int *)of, 1); return tree_fmt(m, "stopped: %s: %s", asset ? asset : "the recipe", how); }
+static const char *stopped(void *of, Mem *m, const BuiltRecipe *r, const char *asset, const char *how) { (void)r; atomic_fetch_add((_Atomic int *)of, 1); return jot_fmt(m, "stopped: %s: %s", asset ? asset : "the recipe", how); }
 static bool all(All *a, const char *path, const char *const *worker, _Atomic int *stops) {
     Bytes b = {0};
     Wrong w;

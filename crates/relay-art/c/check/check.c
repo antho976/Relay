@@ -21,8 +21,8 @@ bool check_glob(const char *pattern, const char *text) {
     for (;;) {
         const char *part = star + 1, *next = strchr(part, '*');
         n = next ? (size_t)(next - part) : strlen(part);
-        Text rest = tree_t(text);
-        if (!next) return tree_ends(rest, part);
+        Text rest = jot_t(text);
+        if (!next) return jot_ends(rest, part);
         const char *at = n ? memmem(rest.p, rest.n, part, n) : text;
         if (!at) return false;
         text = at + n;
@@ -40,7 +40,7 @@ unsigned check_seen(Text check) {
     static const char *const FIRST[] = {"torn", "shows", "poke", "plate", "inside_out", "flipped", "clip", "held", "hinge", "facing", "brief"};
     static const char *const SECOND[] = {"loose", "cloth", "jump", "stretch", "slide", "ground", "balance", "floats", "open", "loop", "expect"};
     static const char *const THIRD[] = {"weights", "uv_overlap", "uv_outside", "uv_stretch", "black", "white", "weight", "lifeless", "size", "bake_miss", "scale", "reach"};
-#define IN(list) for (size_t i = 0; i < sizeof list / sizeof *list; i++) if (tree_alike(check, tree_t(list[i])))
+#define IN(list) for (size_t i = 0; i < sizeof list / sizeof *list; i++) if (jot_alike(check, jot_t(list[i])))
     IN(FIRST) return 0;
     IN(SECOND) return 1;
     IN(THIRD) return 2;
@@ -51,9 +51,9 @@ void check_sort(CheckFindings *of) {
     // A few, and what is alike stays in its order.
     for (size_t i = 1; i < of->n; i++) {
         CheckFinding f = of->p[i];
-        unsigned key = (f.error ? 0 : 4) + check_seen(tree_t(f.check));
+        unsigned key = (f.error ? 0 : 4) + check_seen(jot_t(f.check));
         size_t k = i;
-        for (; k && (of->p[k - 1].error ? 0 : 4) + check_seen(tree_t(of->p[k - 1].check)) > key; k--) of->p[k] = of->p[k - 1];
+        for (; k && (of->p[k - 1].error ? 0 : 4) + check_seen(jot_t(of->p[k - 1].check)) > key; k--) of->p[k] = of->p[k - 1];
         of->p[k] = f;
     }
 }
@@ -200,8 +200,8 @@ static BuiltLooks unfinished(Mem *m, const Mesh *of, bool sculpted, const Flags 
             uint32_t from = AT(w.from, at), to = AT(w.from, at + 1);
             for (int k = 0; k < 3; k++) { float sum = -0.f; for (uint32_t c = from; c < to; c++) sum += AT(w.at, AT(w.corners, c)).c[k]; p.c[k] = sum / (float)(to - from); }
         }
-        PUSH(m, out, (BuiltLook){"coarse", tree_fmt(m, "a surface shaded round turns by a corner of %s degrees, at (%s, %s, %s), as something of %s sides does, and stands out by %s mm there: seen close, it shows",
-            tree_fix(m, (double)(worst * 57.2957795130823208767981548141051703f), 0), tree_fix(m, (double)p.c[0], 2), tree_fix(m, (double)p.c[1], 2), tree_fix(m, (double)p.c[2], 2), tree_f32(m, sides), tree_fix(m, (double)mostf(most_ * 1000.f, 0.1f), 1)),
+        PUSH(m, out, (BuiltLook){"coarse", jot_fmt(m, "a surface shaded round turns by a corner of %s degrees, at (%s, %s, %s), as something of %s sides does, and stands out by %s mm there: seen close, it shows",
+            jot_fix(m, (double)(worst * 57.2957795130823208767981548141051703f), 0), jot_fix(m, (double)p.c[0], 2), jot_fix(m, (double)p.c[1], 2), jot_fix(m, (double)p.c[2], 2), jot_f32(m, sides), jot_fix(m, (double)mostf(most_ * 1000.f, 0.1f), 1)),
             "round: seg=48 to 96 on the lathe, tube or cylinder it is; meant square: .bevel(.001) on its edges", at});
     }
     if (!sculpted) {
@@ -214,7 +214,7 @@ static BuiltLooks unfinished(Mem *m, const Mesh *of, bool sculpted, const Flags 
         for (size_t f = 0; f < faces; f++) all += area.p[f];
         for (uint32_t f = 0; f < faces; f++) if (side.p[f] == f && (large == SIZE_MAX || rank(sums.p[f]) > rank(a))) { large = f; a = sums.p[f]; }
         if (large != SIZE_MAX && a > 0.02f && a > all * 0.12f)
-            PUSH(m, out, (BuiltLook){"untouched", tree_fmt(m, "a side of %s m2 is dead flat, its edges as they were cut: seen close, it looks unfinished", tree_fix(m, (double)a, 2)),
+            PUSH(m, out, (BuiltLook){"untouched", jot_fmt(m, "a side of %s m2 is dead flat, its edges as they were cut: seen close, it looks unfinished", jot_fix(m, (double)a, 2)),
                 "sculpt it: solid.box(..).weather(\"stone\" | \"wood\" | \"metal\" | \"clay\"), art_spec(\"sculpt\")", large});
     }
     mem_close(&own);
@@ -241,19 +241,19 @@ static const char *heavy(Mem *m, const Mesh *of, const RAssetRecipe *recipe, uin
         if (p >= n) continue;
         const RPart *is = &recipe->parts.p[p];
         const RShape *s = &is->shape;
-        const char *how = recipe_fine(s, &tris) ? "done(tris=)" : s->is == R_SHAPE_LATHE ? tree_fmt(m, "seg=%u, not %u", s->lathe.seg / 2 > 8 ? s->lathe.seg / 2 : 8, s->lathe.seg) : s->is == R_SHAPE_TUBE ? "smaller n=, or fewer points"
+        const char *how = recipe_fine(s, &tris) ? "done(tris=)" : s->is == R_SHAPE_LATHE ? jot_fmt(m, "seg=%u, not %u", s->lathe.seg / 2 > 8 ? s->lathe.seg / 2 : 8, s->lathe.seg) : s->is == R_SHAPE_TUBE ? "smaller n=, or fewer points"
             : s->is == R_SHAPE_BOX || s->is == R_SHAPE_SHEET ? "bev=0" : NULL;
-        if (!how) { uint64_t t = c * budget / (faces ? faces : 1); how = tree_fmt(m, ".fewer(tris=%llu)", (unsigned long long)(t > 100 ? t : 100)); }
-        const char *one = tree_fmt(m, "%s%s at line %u, %llu (%s)", said.n ? "; " : "", recipe_shape_name(s), is->span.line, (unsigned long long)c, how);
+        if (!how) { uint64_t t = c * budget / (faces ? faces : 1); how = jot_fmt(m, ".fewer(tris=%llu)", (unsigned long long)(t > 100 ? t : 100)); }
+        const char *one = jot_fmt(m, "%s%s at line %u, %llu (%s)", said.n ? "; " : "", recipe_shape_name(s), is->span.line, (unsigned long long)c, how);
         bytes_put(m, &said, one, strlen(one));
     }
     bytes_put(m, &said, "", 1);
-    return tree_fmt(m, "%s%s%s%sor a larger budget for its class in art.toml: Nanite takes 200,000 as easily", said.n > 1 ? "most are in: " : "", (const char *)said.p, said.n > 1 ? "; " : "", sculpted ? "" : "nothing here is sculpted, so done(tris=) has no say; ");
+    return jot_fmt(m, "%s%s%s%sor a larger budget for its class in art.toml: Nanite takes 200,000 as easily", said.n > 1 ? "most are in: " : "", (const char *)said.p, said.n > 1 ? "; " : "", sculpted ? "" : "nothing here is sculpted, so done(tris=) has no say; ");
 }
 
 // ---- pictures
 static bool told_of(const void *of, const char *name) { const RStuffs *s = of; for (size_t i = 0; i < s->n; i++) if (recipe_is(s->p[i].name, name)) return true; return false; }
-static V3 color_of(const void *of, const char *name) { (void)of; StuffGuess g = make_guess(NULL, tree_t(name)); return v3(g.color[0], g.color[1], g.color[2]); }
+static V3 color_of(const void *of, const char *name) { (void)of; StuffGuess g = make_guess(NULL, jot_t(name)); return v3(g.color[0], g.color[1], g.color[2]); }
 CheckFindings check_pictures(Mem *m, const MatsFindings *of) { CheckFindings o = {0}; for (size_t i = 0; i < of->n; i++) PUSH(m, o, (CheckFinding){.check = of->p[i].check, .error = of->p[i].error, .message = of->p[i].message, .fix = of->p[i].fix}); return o; }
 CheckFindings check_maps(Mem *m, const Maps *maps, const CheckRules *rules, bool tile, const RStuffs *stuffs) {
     MatsRules r = {.name = rules->name, .texels = {rules->texels[0], rules->texels[1]}, .texture_max = rules->texture_max, .texture_mb = rules->texture_mb};
@@ -276,7 +276,7 @@ static void tell(Told *t, const char *check, bool error, const char *message, co
     PUSH(t->m, t->out, f);
 }
 static float round4(float x) { return roundf(x * 1e4f) / 1e4f; }
-static const char *rounded(Mem *m, V3 v) { for (int k = 0; k < 3; k++) v.c[k] = round4(v.c[k]); return tree_d32s(m, v.c, 3); }
+static const char *rounded(Mem *m, V3 v) { for (int k = 0; k < 3; k++) v.c[k] = round4(v.c[k]); return jot_d32s(m, v.c, 3); }
 static bool has(const Words *l, const char *w) { for (size_t i = 0; i < l->n; i++) if (!strcmp(l->p[i], w)) return true; return false; }
 
 CheckSaid check_asset(Mem *m, const Built *b, const RAssetRecipe *recipe, const CheckRules *rules, unsigned threads) {
@@ -285,7 +285,7 @@ CheckSaid check_asset(Mem *m, const Built *b, const RAssetRecipe *recipe, const 
     const Report *r = &b->report;
     size_t faces = faces_of(of);
     Told t = {m, of, recipe, {0}};
-#define F(...) tree_fmt(m, __VA_ARGS__)
+#define F(...) jot_fmt(m, __VA_ARGS__)
 #define WHERE_NONE SIZE_MAX
     // What lies out of doors is as large as it is, and Nanite draws it; a tree is as many leaves as it has, and is given coarser ones to be far away.
     bool scenic = recipe && recipe->scenic, grown_all = recipe && recipe->parts.n, whole_all = grown_all;
@@ -334,7 +334,7 @@ CheckSaid check_asset(Mem *m, const Built *b, const RAssetRecipe *recipe, const 
             }
             float density = (float)sqrt(ua.p[s] / wa.p[s]);
             if (!runs && (density > rules->texel * 2.f || density < rules->texel / 2.f))
-                tell(&t, "texel", false, F("%s has %s UV metres per metre, the class wants about %s", mat ? mat : "?", tree_fix(m, (double)density, 2), tree_f32(m, rules->texel)), "set uvscale on its parts", WHERE_NONE);
+                tell(&t, "texel", false, F("%s has %s UV metres per metre, the class wants about %s", mat ? mat : "?", jot_fix(m, (double)density, 2), jot_f32(m, rules->texel)), "set uvscale on its parts", WHERE_NONE);
         }
     } else tell(&t, "uv", true, "no UVs", "build it from a recipe, or unwrap it", WHERE_NONE);
     // What is painted has its wear in its pictures, and so has no colour at its corners.
@@ -364,12 +364,12 @@ CheckSaid check_asset(Mem *m, const Built *b, const RAssetRecipe *recipe, const 
     bool grown = mesh_layer(of, "mark:high") || (mesh_layer(of, WIND) && size.c[2] < 120.f) || scenic;
     for (int k = 0; k < 3 && !grown; k++) {
         if (!(size.c[k] < rules->size_min[k] || size.c[k] > rules->size_max[k])) continue;
-        tell(&t, "size", true, F("%s is %s m on %c, class %s allows %s to %s", b->name, tree_f32(m, round4(size.c[k])), "xyz"[k], rules->name, tree_f32(m, rules->size_min[k]), tree_f32(m, rules->size_max[k])),
+        tell(&t, "size", true, F("%s is %s m on %c, class %s allows %s to %s", b->name, jot_f32(m, round4(size.c[k])), "xyz"[k], rules->name, jot_f32(m, rules->size_min[k]), jot_f32(m, rules->size_max[k])),
             size.c[k] > rules->size_max[k] ? "recipes are in metres; something as large as a building is of a class of its own in art.toml, with a larger size_max: spec checks" : "check the units: recipes are in metres", WHERE_NONE);
         break;
     }
     if (!strcmp(rules->pivot, "base") && fabsf(r->lo.c[2]) > 0.001f)
-        tell(&t, "pivot", true, F("bottom is at z = %s, the class wants it at 0", tree_f32(m, round4(r->lo.c[2]))), F("move every part by %s on z", tree_f32(m, round4(-r->lo.c[2]))), WHERE_NONE);
+        tell(&t, "pivot", true, F("bottom is at z = %s, the class wants it at 0", jot_f32(m, round4(r->lo.c[2]))), F("move every part by %s on z", jot_f32(m, round4(-r->lo.c[2]))), WHERE_NONE);
     if (!strcmp(rules->pivot, "center")) {
         V3 c;
         for (int k = 0; k < 3; k++) c.c[k] = (r->lo.c[k] + r->hi.c[k]) / 2.f;
@@ -384,7 +384,7 @@ CheckSaid check_asset(Mem *m, const Built *b, const RAssetRecipe *recipe, const 
         Report h = mesh_report(&b->collision.p[0], threads);
         V3 e = sub(h.hi, h.lo);
         if (e.c[0] >= 0.7f && e.c[1] >= 0.7f && e.c[2] >= 1.8f && r->closed && h.volume > 0. && r->volume < 0.3 * h.volume)
-            tell(&t, "collision", true, F("its one hull is solid through the %s%% of it that is open: a body can't go into it or through it", tree_fix(m, (1. - r->volume / h.volume) * 100., 0)), "done(\"mesh\") collides with its own shape, in pieces", WHERE_NONE);
+            tell(&t, "collision", true, F("its one hull is solid through the %s%% of it that is open: a body can't go into it or through it", jot_fix(m, (1. - r->volume / h.volume) * 100., 0)), "done(\"mesh\") collides with its own shape, in pieces", WHERE_NONE);
     }
     for (size_t i = 0; i < b->collision.n; i++) {
         const Mesh *c = &b->collision.p[i];
@@ -418,27 +418,27 @@ CheckSaid check_asset(Mem *m, const Built *b, const RAssetRecipe *recipe, const 
 }
 
 // ---- as an answer has it
-Tree *check_span(Mem *m, const RSpan *at) { Tree *o = tree_object(m); tree_set(m, o, "file", tree_words(m, at->file)); tree_set(m, o, "line", tree_whole(m, at->line)); tree_set(m, o, "col", tree_whole(m, at->col)); return o; }
+Tree *check_span(Mem *m, const RSpan *at) { Tree *o = jot_object(m); jot_set(m, o, "file", jot_words(m, at->file)); jot_set(m, o, "line", jot_whole(m, at->line)); jot_set(m, o, "col", jot_whole(m, at->col)); return o; }
 Tree *check_findings(Mem *m, const CheckFindings *of) {
-    Tree *l = tree_list(m);
+    Tree *l = jot_list(m);
     for (size_t i = 0; i < of->n; i++) {
         const CheckFinding *f = &of->p[i];
-        Tree *o = tree_object(m);
-        tree_set(m, o, "check", tree_words(m, tree_t(f->check)));
-        tree_set(m, o, "severity", tree_words(m, f->error ? tree_t("error") : tree_t("warning")));
-        tree_set(m, o, "message", tree_words(m, tree_t(f->message)));
-        tree_set(m, o, "fix", tree_words(m, tree_t(f->fix)));
-        if (f->has_at) tree_set(m, o, "at", check_span(m, &f->at));
-        tree_push(m, l, o);
+        Tree *o = jot_object(m);
+        jot_set(m, o, "check", jot_words(m, jot_t(f->check)));
+        jot_set(m, o, "severity", jot_words(m, f->error ? jot_t("error") : jot_t("warning")));
+        jot_set(m, o, "message", jot_words(m, jot_t(f->message)));
+        jot_set(m, o, "fix", jot_words(m, jot_t(f->fix)));
+        if (f->has_at) jot_set(m, o, "at", check_span(m, &f->at));
+        jot_push(m, l, o);
     }
     return l;
 }
 Tree *check_tree(Mem *m, const CheckSaid *c) {
-    Tree *o = tree_object(m);
-    tree_set(m, o, "asset", tree_words(m, tree_t(c->asset)));
-    tree_set(m, o, "class", tree_words(m, tree_t(c->class_)));
-    tree_set(m, o, "ok", tree_bool(m, c->ok));
-    tree_set(m, o, "triangles", tree_whole(m, (int64_t)c->tris));
-    if (c->findings.n) tree_set(m, o, "findings", check_findings(m, &c->findings));
+    Tree *o = jot_object(m);
+    jot_set(m, o, "asset", jot_words(m, jot_t(c->asset)));
+    jot_set(m, o, "class", jot_words(m, jot_t(c->class_)));
+    jot_set(m, o, "ok", jot_bool(m, c->ok));
+    jot_set(m, o, "triangles", jot_whole(m, (int64_t)c->tris));
+    if (c->findings.n) jot_set(m, o, "findings", check_findings(m, &c->findings));
     return o;
 }

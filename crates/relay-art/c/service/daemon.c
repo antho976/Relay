@@ -19,7 +19,7 @@
 #define MOST_ASKED ((size_t)256 << 20)
 const char *const serve_worker[] = {"/proc/self/exe", "worker", NULL};
 
-static const char *join(Mem *m, const char *a, const char *b) { size_t n = strlen(a); return tree_fmt(m, "%s%s%s", a, !n || a[n - 1] == '/' ? "" : "/", b); }
+static const char *join(Mem *m, const char *a, const char *b) { size_t n = strlen(a); return jot_fmt(m, "%s%s%s", a, !n || a[n - 1] == '/' ? "" : "/", b); }
 const char *serve_shelf(Mem *m) {
     const char *d = getenv("XDG_CACHE_HOME"), *h = getenv("HOME");
     if (!d && !h) return NULL;
@@ -29,7 +29,7 @@ const char *serve_shelf(Mem *m) {
 static const char *true_name(Mem *m, const char *p) {
     size_t n = strlen(p);
     while (n && p[n - 1] != '/') n--;
-    char *r = realpath(n ? tree_word_of(m, (Text){p, n}) : ".", NULL);
+    char *r = realpath(n ? jot_word_of(m, (Text){p, n}) : ".", NULL);
     if (!r) return p;
     const char *o = join(m, r, "relay-art");
     free(r);
@@ -37,11 +37,11 @@ static const char *true_name(Mem *m, const char *p) {
 }
 const char *serve_socket(Mem *m) {
     const char *own = "", *s = getenv("RELAY_ART_SOCKET"), *run = getenv("XDG_RUNTIME_DIR"), *home = getenv("HOME"), *tmp = getenv("TMPDIR"), *user = getenv("USER"), *d = serve_shelf(m);
-    if (s) return tree_word_of(m, tree_t(s));
+    if (s) return jot_word_of(m, jot_t(s));
     // Whoever keeps what is made in another folder than the usual one has a daemon of its own.
     if (d) d = true_name(m, d);
-    if (d && (!home || strcmp(d, true_name(m, join(m, home, ".cache/relay-art"))))) { ShelfKey k = shelf_key(d, strlen(d)); own = tree_fmt(m, "-%02x%02x%02x%02x", k.b[0], k.b[1], k.b[2], k.b[3]); }
-    return run ? join(m, run, tree_fmt(m, "relay-art%s.sock", own)) : join(m, tmp ? tmp : "/tmp", tree_fmt(m, "relay-art-%s%s.sock", user ? user : "user", own));
+    if (d && (!home || strcmp(d, true_name(m, join(m, home, ".cache/relay-art"))))) { ShelfKey k = shelf_key(d, strlen(d)); own = jot_fmt(m, "-%02x%02x%02x%02x", k.b[0], k.b[1], k.b[2], k.b[3]); }
+    return run ? join(m, run, jot_fmt(m, "relay-art%s.sock", own)) : join(m, tmp ? tmp : "/tmp", jot_fmt(m, "relay-art-%s%s.sock", user ? user : "user", own));
 }
 
 // ---- the folder on the disk
@@ -96,7 +96,7 @@ void serve_trim(const char *dir, uint64_t cap, size_t *gone, uint64_t *freed) {
 uint64_t serve_cap(void) {
     const char *s = getenv("RELAY_ART_DISK_MB");
     uint64_t n = 0;
-    Text t = tree_trim(tree_t(s ? s : ""));
+    Text t = jot_trim(jot_t(s ? s : ""));
     size_t i = t.n > 1 && t.p[0] == '+';
     bool good = i < t.n;
     for (; i < t.n && good; i++) good = t.p[i] >= '0' && t.p[i] <= '9' && !__builtin_mul_overflow(n, 10, &n) && !__builtin_add_overflow(n, (uint64_t)(t.p[i] - '0'), &n);
@@ -125,7 +125,7 @@ static uint64_t second(const Server *v) { double s = service_clock() - v->starte
 static bool say(int fd, const Tree *t) {
     Mem m;
     mem_open(&m);
-    Text x = tree_text(&m, t, false);
+    Text x = jot_text(&m, t, false);
     Bytes b = {0};
     SIZED(&m, b, x.n + 1);
     copy(b.p, x.p, x.n);
@@ -149,37 +149,37 @@ static void farewell(void *of, int fd, const Tree *t) {
 /// Ends the program, whatever its other threads are in the middle of.
 static _Noreturn void quit(Server *v) { service_over(v->s, farewell, v); _exit(0); }
 
-static const char *text_of(Mem *m, const Tree *t, const char *key) { Text x; return tree_word(tree_get(t, key), &x) ? tree_word_of(m, x) : NULL; }
+static const char *text_of(Mem *m, const Tree *t, const char *key) { Text x; return jot_word(jot_get(t, key), &x) ? jot_word_of(m, x) : NULL; }
 static Tree *stop(Server *v, Mem *m, const Tree *req, int fd) {
-    bool force = tree_yes(tree_get(req, "force"));
+    bool force = jot_yes(jot_get(req, "force"));
     const char *root = text_of(m, req, "root");
-    Tree *others = force ? tree_list(m) : service_others(v->s, m, root ? root : "");
+    Tree *others = force ? jot_list(m) : service_others(v->s, m, root ? root : "");
     if (others->n) {
         // It is not that folder's alone: its own calls end, and the daemon once the others have what they wait for.
-        Tree *own = service_end_of(v->s, m, root ? root : "", tree_fmt(m, "`relay-art stop` was called in its folder, %s", root ? root : ""));
+        Tree *own = service_end_of(v->s, m, root ? root : "", jot_fmt(m, "`relay-art stop` was called in its folder, %s", root ? root : ""));
         service_leave_soon(v->s);
         const char *whose = "";
         for (size_t i = 0; i < others->n; i++) {
-            const Tree *o = tree_at(others, i);
+            const Tree *o = jot_at(others, i);
             const char *f = text_of(m, o, "folder");
-            whose = tree_fmt(m, "%s%s%s for %s (%.*s s)", whose, i ? "; " : "", text_of(m, o, "call"), f && *f ? f : "a folder it does not name", TREE_T(tree_get(o, "seconds")->text));
+            whose = jot_fmt(m, "%s%s%s for %s (%.*s s)", whose, i ? "; " : "", text_of(m, o, "call"), f && *f ? f : "a folder it does not name", TREE_T(jot_get(o, "seconds")->text));
         }
         Tree *a = service_fail(m, "not stopped: the daemon is at work for somebody else: %s. It ends by itself once that is done; %s `stop force=true` ends those too", whose, own->n ? "what was being made for this folder is ended." : "nothing of this folder was being made.");
-        tree_set(m, a, "stopping", tree_bool(m, false));
-        tree_set(m, a, "when_done", tree_bool(m, true));
-        tree_set(m, a, "others", others);
-        tree_set(m, a, "left", own);
+        jot_set(m, a, "stopping", jot_bool(m, false));
+        jot_set(m, a, "when_done", jot_bool(m, true));
+        jot_set(m, a, "others", others);
+        jot_set(m, a, "left", own);
         return a;
     }
-    service_because(v->s, tree_fmt(m, "`relay-art stop%s` was called in %s", force ? " force=true" : "", root ? root : "a folder it did not name"));
+    service_because(v->s, jot_fmt(m, "`relay-art stop%s` was called in %s", force ? " force=true" : "", root ? root : "a folder it did not name"));
     // Nobody finds it any more, and then it ends, whatever is still being made.
     unlink(v->socket);
-    Tree *a = tree_object(m);
-    tree_set(m, a, "ok", tree_bool(m, true));
-    tree_set(m, a, "stopping", tree_bool(m, true));
-    tree_set(m, a, "left", service_calls(v->s, m));
-    tree_set(m, a, "card", tree_words(m, tree_t("not in use")));
-    tree_set(m, a, "id", tree_copy(m, tree_get(req, "id")));
+    Tree *a = jot_object(m);
+    jot_set(m, a, "ok", jot_bool(m, true));
+    jot_set(m, a, "stopping", jot_bool(m, true));
+    jot_set(m, a, "left", service_calls(v->s, m));
+    jot_set(m, a, "card", jot_words(m, jot_t("not in use")));
+    jot_set(m, a, "id", jot_copy(m, jot_get(req, "id")));
     say(fd, a);
     quit(v);
 }
@@ -188,15 +188,15 @@ static bool answer(Server *v, Text line, int fd) {
     Mem m;
     mem_open(&m);
     JsonWrong w;
-    Tree *req = tree_read(&m, line, &w), *a;
+    Tree *req = jot_read(&m, line, &w), *a;
     if (!req) a = service_fail(&m, "not JSON: %s at line %zu column %zu", w.why, w.line, w.column);
-    else if (tree_is(tree_get(req, "op"), "shutdown")) a = stop(v, &m, req, fd);
+    else if (jot_is(jot_get(req, "op"), "shutdown")) a = stop(v, &m, req, fd);
     else {
         const char *cache = text_of(&m, req, "cache");
         if (cache && v->keeps && strcmp(cache, v->keeps) && service_is_work(req))
             a = service_fail(&m, "this daemon keeps what it makes in %s, and this call wants it in %s: two caches do not mix. Unset RELAY_ART_SOCKET, and each cache folder has a daemon of its own; or give each a socket of its own", v->keeps, cache);
         else {
-            if (req->kind == JSON_OBJECT) tree_drop(req, "cache");
+            if (req->kind == JSON_OBJECT) jot_drop(req, "cache");
             a = service_handle(v->s, &m, req, fd);
         }
     }
@@ -229,7 +229,7 @@ static void *line_of(void *of) {
             from = looked;
             if (end && t.n && t.p[t.n - 1] == '\r') t.n--;
             if (utf8_good((const uint8_t *)t.p, t.n) != t.n) { open = false; break; }
-            if (!tree_trim(t).n) continue;
+            if (!jot_trim(t).n) continue;
             pthread_mutex_lock(&v->lock);
             v->busy++;
             pthread_mutex_unlock(&v->lock);
@@ -312,10 +312,10 @@ const char *serve_start(Mem *m, const ServeSet *set) {
     struct sockaddr_un at = {.sun_family = AF_UNIX};
     const char *cut = strrchr(set->socket, '/'), *why;
     if (!access(set->socket, F_OK)) {
-        if (client_any(set->socket)) return tree_fmt(m, "relay-art is already serving at %s", set->socket);
+        if (client_any(set->socket)) return jot_fmt(m, "relay-art is already serving at %s", set->socket);
         if (unlink(set->socket)) return service_os(m, errno);
     }
-    if (cut && cut > set->socket && (why = service_folder(m, tree_word_of(m, (Text){set->socket, (size_t)(cut - set->socket)})))) return why;
+    if (cut && cut > set->socket && (why = service_folder(m, jot_word_of(m, (Text){set->socket, (size_t)(cut - set->socket)})))) return why;
     if (strlen(set->socket) >= sizeof at.sun_path) return "path must be shorter than SUN_LEN";
     copy(at.sun_path, set->socket, strlen(set->socket));
     int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
@@ -332,8 +332,8 @@ const char *serve_start(Mem *m, const ServeSet *set) {
     char exe[4096];
     ssize_t n = readlink("/proc/self/exe", exe, sizeof exe);
     Text p = {exe, n > 0 ? (size_t)n : 0};
-    while (tree_ends(p, " (deleted)")) p.n -= 10;
-    v->program = tree_word_of(m, p);
+    while (jot_ends(p, " (deleted)")) p.n -= 10;
+    v->program = jot_word_of(m, p);
     v->known = p.n && !stat(v->program, &v->was);
     if (pthread_mutex_init(&v->lock, NULL) || pthread_attr_init(&v->apart) || pthread_attr_setdetachstate(&v->apart, PTHREAD_CREATE_DETACHED)) give_up("no thread to be had");
     // That word is for the one thread that waits for it: heeded before there are others.

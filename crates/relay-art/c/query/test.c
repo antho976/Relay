@@ -33,7 +33,7 @@ int main(int argc, char **argv) {
     const Xf still = xf_none();
     for (size_t i = 0; i < ones.n; i++) {
         const BuiltOne *o = &AT(ones, i);
-        RPlaced p = {.mesh = tree_t(o->name), .kind = {"", 0}};
+        RPlaced p = {.mesh = jot_t(o->name), .kind = {"", 0}};
         p.at.c[0] = (double)i * 0.15;
         PUSH(&m, items, query_placed(&m, &p, o->built, o->recipe, 2));
         PUSH(&m, items, query_item(&m, o->name, o->built, o->recipe, &still, NULL, 2));
@@ -46,12 +46,13 @@ int main(int argc, char **argv) {
         Mem own;
         mem_open(&own);
         const QueryItem *a = &AT(items, next(&s) % items.n), *c = &AT(items, next(&s) % items.n);
-        V3 p = v3(any(&s), any(&s), any(&s)), d = v3(any(&s), any(&s), any(&s));
+        V3 p, d;
+        for (int k = 0; k < 3; k++) { p.c[k] = any(&s); d.c[k] = any(&s); }
         float far = any(&s), z = any(&s);
         const Tree *all[] = {query_box(&own, a), query_clearance(&own, a, c, far), query_section(&own, a, z), query_ray(&own, &items, p, d, far), query_at(&own, &items, p, far), query_nearest(&own, &items, r.recipe, "where", p, i % 2 ? &far : NULL)};
-        for (size_t k = 0; k < sizeof all / sizeof *all; k++) if (all[k]) { answers++; letters += tree_text(&own, all[k], false).n; }
+        for (size_t k = 0; k < sizeof all / sizeof *all; k++) if (all[k]) { answers++; letters += jot_text(&own, all[k], false).n; }
         if (query_across(&items, p) < 0.f || !query_missed(&own, &items, r.recipe, NULL)) SAY("nothing is said of what was missed\n");
-        if (i % 40 == 0) { V3 room[2] = {v3(-1.f, -1.f, 0.f), d}; letters += tree_text(&own, query_layout(&own, &few, i % 80 ? room : NULL, i % 120 ? 0.05f : 0.f, embeds, NULL), false).n; }
+        if (i % 40 == 0) { V3 room[2] = {v3(-1.f, -1.f, 0.f), d}; letters += jot_text(&own, query_layout(&own, &few, i % 80 ? room : NULL, i % 120 ? 0.05f : 0.f, embeds, NULL), false).n; }
         mem_close(&own);
     }
     make_close(t);

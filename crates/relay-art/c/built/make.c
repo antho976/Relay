@@ -1,15 +1,15 @@
 // A recipe's assets made, each with all that is said of it (built.h): `Engine::make` and `recipe` of src/engine.rs.
 #include "built/built.h"
 
-static bool told(Mem *m, MakeWrong *w, RSpan at, const char *message) { *w = (MakeWrong){at.line, at.col, tree_word_of(m, tree_t(message)), NULL}; return false; }
+static bool told(Mem *m, MakeWrong *w, RSpan at, const char *message) { *w = (MakeWrong){at.line, at.col, jot_word_of(m, jot_t(message)), NULL}; return false; }
 bool built_read(MakeTool *t, Mem *m, const char *file, const char *text, size_t n, BuiltRecipe *out, MakeWrong *wrong) {
     CallWrong w = {0};
     StarRules rules = star_rules();
     rules.file = file;
     *out = (BuiltRecipe){.file = file, .text = {text, n}};
     if (!call_eval(m, &rules, text, n, &t->help, &out->said, &w)) {
-        told(m, wrong, w.at, tree_word_of(m, w.message));
-        if (w.fix.is) wrong->fix = tree_word_of(m, w.fix.v);
+        told(m, wrong, w.at, jot_word_of(m, w.message));
+        if (w.fix.is) wrong->fix = jot_word_of(m, w.fix.v);
         return false;
     }
     out->recipe = &out->said.recipe;
@@ -51,7 +51,7 @@ static void make_some(void *of, size_t from, size_t to) {
             }
         }
         if (!o->b) {
-            uint64_t said = how && how->begins ? how->begins(how->of, tree_word_of(w->m, o->a->name)) : 0;
+            uint64_t said = how && how->begins ? how->begins(how->of, jot_word_of(w->m, o->a->name)) : 0;
             o->b = w->how && w->how->worker ? built_apart(w->t, w->m, w->r, w->root, o->a, o->index, w->each, w->how, &o->at, &o->why) : built_asset(w->t, w->m, o->a, w->needs, &o->at, &o->why);
             if (how && how->ends) how->ends(how->of, said);
             bool worth = w->t->shelf.dir && (make_now() - begun) * 1e3 >= w->t->shelf.worth;
@@ -77,7 +77,7 @@ bool built_make(MakeTool *t, Mem *m, const BuiltRecipe *r, const char *root, con
     *wrong = (MakeWrong){0};
     for (size_t i = 0; i < r->recipe->assets.n; i++) {
         const RAssetRecipe *a = &r->recipe->assets.p[i];
-        const char *name = tree_word_of(m, a->name);
+        const char *name = jot_word_of(m, a->name);
         bool is = !many;
         for (size_t k = 0; k < many; k++) is |= !strcmp(only[k], name) || built_is_piece(only[k], name);
         if (!a->done || !is) continue;

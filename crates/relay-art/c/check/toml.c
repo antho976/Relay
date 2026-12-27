@@ -13,7 +13,7 @@ LIST(Key, Keys);
 
 static Toml *new_one(Mem *m, Toml is) { size_t cap = 0; Toml *t = mem_grow(m, NULL, &cap, 1, sizeof *t); *t = is; return t; }
 static void told(Mem *m, TomlWrong *w, size_t a, size_t b, const char *what, const char *wants) {
-    if (!w->is) *w = (TomlWrong){true, a, b, wants ? tree_fmt(m, "%s, expected %s", what, wants) : what};
+    if (!w->is) *w = (TomlWrong){true, a, b, wants ? jot_fmt(m, "%s, expected %s", what, wants) : what};
 }
 static void hard(Read *r, size_t a, size_t b, const char *what, const char *wants) { told(r->m, &r->hard, a, b, what, wants); }
 static void soft(Read *r, size_t a, size_t b, const char *what, const char *wants) { told(r->m, &r->soft, a, b, what, wants); }
@@ -22,7 +22,7 @@ static void soft(Read *r, size_t a, size_t b, const char *what, const char *want
 static char at(const Read *r, size_t i) { return i < r->in.n ? r->in.p[i] : 0; }
 static bool three(const Read *r, size_t i, char c) { return i + 3 <= r->in.n && r->in.p[i] == c && r->in.p[i + 1] == c && r->in.p[i + 2] == c; }
 static void cut(Read *r) {
-    size_t i = tree_starts(r->in, "\xEF\xBB\xBF") ? 3 : 0, n = r->in.n;
+    size_t i = jot_starts(r->in, "\xEF\xBB\xBF") ? 3 : 0, n = r->in.n;
     while (i < n) {
         size_t a = i;
         char c = r->in.p[i], is = c;
@@ -133,10 +133,10 @@ static Key key_of(Read *r, Tok t) {
 static bool digit(char c) { return c >= '0' && c <= '9'; }
 static Toml *plain_text(Read *r, Toml *t) {
     Text s = t->text;
-    if (tree_ends(s, "'''")) soft(r, t->a, t->a, "missing opening quote", "`'''`");
-    else if (tree_ends(s, "\"\"\"")) soft(r, t->a, t->a, "missing opening quote", "multi-line basic string, `\"\"\"`");
-    else if (tree_ends(s, "'")) soft(r, t->a, t->a, "missing opening quote", "`'`");
-    else if (tree_ends(s, "\"")) soft(r, t->a, t->a, "missing opening quote", "`\"`");
+    if (jot_ends(s, "'''")) soft(r, t->a, t->a, "missing opening quote", "`'''`");
+    else if (jot_ends(s, "\"\"\"")) soft(r, t->a, t->a, "missing opening quote", "multi-line basic string, `\"\"\"`");
+    else if (jot_ends(s, "'")) soft(r, t->a, t->a, "missing opening quote", "`'`");
+    else if (jot_ends(s, "\"")) soft(r, t->a, t->a, "missing opening quote", "`\"`");
     else soft(r, t->a, t->b, "string values must be quoted", "literal string");
     t->kind = TOML_TEXT;
     return t;
@@ -169,7 +169,7 @@ static void number(Read *r, Toml *t, size_t i, bool real, int base) {
 }
 static Toml *word(Read *r, Toml *t, size_t i, const char *is, TomlKind kind, const char *wrong) {
     Text s = {r->in.p + i, t->b - i};
-    if (!tree_alike(s, tree_t(is))) { if (tree_find(t->text, " ") != SIZE_MAX) return plain_text(r, t); soft(r, i, t->b, wrong, tree_fmt(r->m, "`%s`", is)); }
+    if (!jot_alike(s, jot_t(is))) { if (jot_find(t->text, " ") != SIZE_MAX) return plain_text(r, t); soft(r, i, t->b, wrong, jot_fmt(r->m, "`%s`", is)); }
     t->kind = kind;
     if (kind == TOML_BOOL) t->yes = *is == 't';
     else { t->real = *is == 'i' ? INFINITY : NAN; if (r->in.p[t->a] == '-') t->real = -t->real; }
@@ -178,7 +178,7 @@ static Toml *word(Read *r, Toml *t, size_t i, const char *is, TomlKind kind, con
 static Toml *scalar(Read *r, size_t a, size_t b) {
     Toml *t = new_one(r->m, (Toml){.a = a, .b = b, .text = {r->in.p + a, b - a}});
     size_t i = a;
-    bool sign = false, spaced = tree_find(t->text, " ") != SIZE_MAX;
+    bool sign = false, spaced = jot_find(t->text, " ") != SIZE_MAX;
     if (a == b || (!digit(r->in.p[a]) && spaced)) return plain_text(r, t);
     if (r->in.p[i] == '+' || r->in.p[i] == '-') {
         sign = true;
@@ -197,7 +197,7 @@ static Toml *scalar(Read *r, size_t a, size_t b) {
         int base = x == 'x' ? 16 : x == 'o' ? 8 : x == 'b' ? 2 : 10;
         if (sign) soft(r, a, a + 1, "integers with a radix cannot be signed", "nothing");
         if (x == 'd') soft(r, a, a + 2, "redundant integer number prefix", "nothing");
-        else if (r->in.p[i + 1] != x) soft(r, i, i + 2, "radix must be lowercase", tree_fmt(r->m, "`0%c`", x));
+        else if (r->in.p[i + 1] != x) soft(r, i, i + 2, "radix must be lowercase", jot_fmt(r->m, "`0%c`", x));
         i += 2;
         if (i < b && (r->in.p[i] == '+' || r->in.p[i] == '-')) soft(r, i, i + 1, "unexpected sign", "nothing");
         for (size_t k = i; k < b; k++) if (r->in.p[k] != '_' && (hex(r->in.p[k]) < 0 || hex(r->in.p[k]) >= base))
@@ -224,7 +224,7 @@ static Toml *scalar(Read *r, size_t a, size_t b) {
 }
 
 // ---- tables
-static TomlPair *pair_of(Toml *t, Text key) { for (size_t i = 0; i < t->pairs.n; i++) if (tree_alike(t->pairs.p[i].key, key)) return &t->pairs.p[i]; return NULL; }
+static TomlPair *pair_of(Toml *t, Text key) { for (size_t i = 0; i < t->pairs.n; i++) if (jot_alike(t->pairs.p[i].key, key)) return &t->pairs.p[i]; return NULL; }
 static void twice(Read *r, const Key *k) { soft(r, k->a, k->b, "duplicate key", NULL); }
 static Toml *table(Read *r, size_t a, size_t b) { return new_one(r->m, (Toml){.kind = TOML_TABLE, .a = a, .b = b}); }
 static Toml *down(Read *r, Toml *t, const Keys *path, bool dotted) {
@@ -242,7 +242,7 @@ static Toml *down(Read *r, Toml *t, const Keys *path, bool dotted) {
         }
         t = p->is;
         if (t->kind == TOML_LIST && t->many && t->list.n) t = t->list.p[t->list.n - 1];
-        if (t->kind != TOML_TABLE) { soft(r, k->a, k->b, tree_fmt(r->m, "cannot extend value of type %s with a dotted key", KINDS[t->kind]), NULL); return NULL; }
+        if (t->kind != TOML_TABLE) { soft(r, k->a, k->b, jot_fmt(r->m, "cannot extend value of type %s with a dotted key", KINDS[t->kind]), NULL); return NULL; }
         if (dotted && !t->implied) { twice(r, k); return NULL; }
     }
     return t;
@@ -505,7 +505,7 @@ const char *toml_said(Mem *m, Text in, const TomlWrong *w) {
     for (size_t i = 0; i <= column; i++) bytes_put(m, &marks, " ", 1);
     for (size_t i = 0; i < (long_ ? long_ : 1); i++) bytes_put(m, &marks, "^", 1);
     bytes_put(m, &marks, "", 1);
-    const char *number_ = tree_fmt(m, "%zu", on + 1);
+    const char *number_ = jot_fmt(m, "%zu", on + 1);
     int gutter = (int)strlen(number_) + 1;
-    return tree_fmt(m, "TOML parse error at line %s, column %zu\n%*s|\n%s | %s\n%*s|%s\n%s\n", number_, column + 1, gutter, "", number_, tree_word_of(m, (Text){in.p + from, end - from}), gutter, "", (const char *)marks.p, w->message);
+    return jot_fmt(m, "TOML parse error at line %s, column %zu\n%*s|\n%s | %s\n%*s|%s\n%s\n", number_, column + 1, gutter, "", number_, jot_word_of(m, (Text){in.p + from, end - from}), gutter, "", (const char *)marks.p, w->message);
 }

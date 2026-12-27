@@ -6,6 +6,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
+#include <spawn.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/socket.h>
@@ -29,6 +30,7 @@ static int reach(const char *path) {
 }
 bool client_any(const char *socket) { int fd = reach(socket); if (fd >= 0) close(fd); return fd >= 0; }
 
+static void *taken_in(void *pid) { while (waitpid((pid_t)(intptr_t)pid, NULL, 0) < 0 && errno == EINTR) { } return NULL; }
 /// This program as the daemon, `serve`: a process group of its own, so that ending the chat that happened to start it does not end it for every
 /// other; and none of that chat's Relay identity, by which Relay takes away what a chat left.
 static const char *start(Mem *m) {
@@ -45,38 +47,31 @@ static const char *start(Mem *m) {
     ssize_t n = readlink("/proc/self/exe", exe, sizeof exe);
     Text t = {exe, n > 0 ? (size_t)n : 0};
     // A new build was put in this one's place: that is the one to start.
-    while (tree_ends(t, " (deleted)")) t.n -= 10;
+    while (jot_ends(t, " (deleted)")) t.n -= 10;
     char name[4097] = {0};
     copy(name, t.p, t.n);
     char *args[] = {name, serve, NULL};
-    int none = open("/dev/null", O_RDWR | O_CLOEXEC), said[2];
-    if (none < 0 || pipe2(said, O_CLOEXEC)) { const char *why = service_os(m, errno); if (none >= 0) close(none); return why; }
-    pid_t pid = fork();
-    if (!pid) {
-        // Its parent is gone at once, so that nobody has to take it in when it ends: this program may run for days.
-        pid_t own = fork();
-        if (own) _exit(own < 0);
-        sigset_t all;
-        sigemptyset(&all);
-        sigprocmask(SIG_SETMASK, &all, NULL);
-        signal(SIGPIPE, SIG_DFL);
-        setpgid(0, 0);
-        if (dup2(none, 0) >= 0 && dup2(none, 1) >= 0 && dup2(none, 2) >= 0) execve(name, args, env.p);
-        int e = errno;
-        ssize_t k = write(said[1], &e, sizeof e);
-        _exit(k < 0);
-    }
-    int e = pid < 0 ? errno : 0, status = 0;
-    close(none);
-    close(said[1]);
-    if (pid > 0) {
-        while (waitpid(pid, &status, 0) < 0 && errno == EINTR) { }
-        int is;
-        if (status) e = EAGAIN;
-        else if (read(said[0], &is, sizeof is) == sizeof is) e = is;
-    }
-    close(said[0]);
-    return e ? service_os(m, e) : NULL;
+    posix_spawn_file_actions_t acts;
+    posix_spawnattr_t attr;
+    sigset_t none, usual;
+    sigemptyset(&none);
+    sigemptyset(&usual);
+    sigaddset(&usual, SIGPIPE);
+    if (posix_spawn_file_actions_init(&acts) || posix_spawnattr_init(&attr)) give_up("no process to be had");
+    if (posix_spawn_file_actions_addopen(&acts, 0, "/dev/null", O_RDONLY, 0) || posix_spawn_file_actions_addopen(&acts, 1, "/dev/null", O_WRONLY, 0) || posix_spawn_file_actions_addopen(&acts, 2, "/dev/null", O_WRONLY, 0)) give_up("no process to be had");
+    posix_spawnattr_setsigmask(&attr, &none);
+    posix_spawnattr_setsigdefault(&attr, &usual);
+    posix_spawnattr_setpgroup(&attr, 0);
+    posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETPGROUP);
+    pid_t pid = 0;
+    int e = posix_spawn(&pid, name, &acts, &attr, args, env.p);
+    posix_spawn_file_actions_destroy(&acts);
+    posix_spawnattr_destroy(&attr);
+    if (e) return service_os(m, e);
+    // Taken in when it ends: this program may be an agent's MCP server, which runs for days, and would keep every one it started as a dead entry.
+    pthread_t waits;
+    if (!pthread_create(&waits, NULL, taken_in, (void *)(intptr_t)pid)) pthread_detach(waits);
+    return NULL;
 }
 const char *client_open(Client *c, Mem *m) {
     const char *path = serve_socket(m), *why;
@@ -85,7 +80,7 @@ const char *client_open(Client *c, Mem *m) {
     if ((why = start(m))) return why;
     double from = service_clock();
     while ((c->fd = reach(path)) < 0) {
-        if (service_clock() - from > 5.) return tree_fmt(m, "relay-art did not start at %s", path);
+        if (service_clock() - from > 5.) return jot_fmt(m, "relay-art did not start at %s", path);
         nanosleep(&(struct timespec){.tv_nsec = 5000000}, NULL);
     }
     return NULL;
@@ -95,12 +90,12 @@ void client_close(Client *c) { if (c->fd >= 0) close(c->fd); c->fd = -1; c->in.n
 /// A question and its answer; NULL: `*why`, and in `*slow` whether it was only that nothing came in time.
 static Tree *ask(Client *c, Mem *m, Tree *req, const char **why, bool *slow) {
     if (slow) *slow = false;
-    tree_set(m, req, "id", tree_whole(m, (int64_t)c->next));
+    jot_set(m, req, "id", jot_whole(m, (int64_t)c->next));
     const char *kept = serve_shelf(m);
-    if (kept) tree_set(m, req, "cache", tree_words(m, tree_t(kept)));
+    if (kept) jot_set(m, req, "cache", jot_words(m, jot_t(kept)));
     c->next++;
-    Text t = tree_text(m, req, false);
-    t = tree_t(tree_fmt(m, "%.*s\n", TREE_T(t)));
+    Text t = jot_text(m, req, false);
+    t = jot_t(jot_fmt(m, "%.*s\n", TREE_T(t)));
     for (size_t at = 0; at < t.n;) {
         ssize_t k = send(c->fd, t.p + at, t.n - at, MSG_NOSIGNAL);
         if (k < 0 && errno == EINTR) continue;
@@ -112,10 +107,10 @@ static Tree *ask(Client *c, Mem *m, Tree *req, const char **why, bool *slow) {
         if (end) {
             size_t n = (size_t)(end - c->in.p);
             JsonWrong w;
-            Tree *v = tree_read(m, tree_t(tree_word_of(m, (Text){(const char *)c->in.p, n})), &w);
+            Tree *v = jot_read(m, jot_t(jot_word_of(m, (Text){(const char *)c->in.p, n})), &w);
             memmove(c->in.p, c->in.p + n + 1, c->in.n - n - 1);
             c->in.n -= n + 1;
-            if (!v) *why = tree_fmt(m, "%s at line %zu column %zu", w.why, w.line, w.column);
+            if (!v) *why = jot_fmt(m, "%s at line %zu column %zu", w.why, w.line, w.column);
             return v;
         }
         looked = c->in.n;
@@ -198,12 +193,12 @@ static void watch_done(Watch *w) {
 }
 const char *client_epitaph(Mem *m, const Tree *v) {
     const char *word[3];
-    for (int i = 0; i < 3; i++) { Text t; word[i] = tree_word(tree_get(v, (const char *const[]){"op", "of", "now"}[i]), &t) ? tree_word_of(m, t) : ""; }
-    const Tree *gb = tree_get(v, "gb");
-    Text g = tree_text(m, gb, false), secs = tree_text(m, tree_get(v, "secs"), false);
-    const char *held = gb->kind == JSON_NUMBER ? tree_fmt(m, ", holding %.*s GB", TREE_T(g)) : "";
-    bool told = tree_yes(tree_get(v, "told"));
-    return tree_fmt(m, "%s %s was %s after about %.*s s%s, at: %s. %s", word[0], word[1], told ? "ended" : "killed", TREE_T(secs), held, word[2],
+    for (int i = 0; i < 3; i++) { Text t; word[i] = jot_word(jot_get(v, (const char *const[]){"op", "of", "now"}[i]), &t) ? jot_word_of(m, t) : ""; }
+    const Tree *gb = jot_get(v, "gb");
+    Text g = jot_text(m, gb, false), secs = jot_text(m, jot_get(v, "secs"), false);
+    const char *held = gb->kind == JSON_NUMBER ? jot_fmt(m, ", holding %.*s GB", TREE_T(g)) : "";
+    bool told = jot_yes(jot_get(v, "told"));
+    return jot_fmt(m, "%s %s was %s after about %.*s s%s, at: %s. %s", word[0], word[1], told ? "ended" : "killed", TREE_T(secs), held, word[2],
         told ? "It was told to end (SIGTERM: a kill, a time limit such as `timeout`, or the end of the session it ran in), not stopped for its memory"
              : "It was killed: relay-art says so itself when it fails, when `stop` ends it and when it is told to end, so this was a memory limit or a kill -9. A smaller texture size=, or fewer assets in one call, takes less");
 }
@@ -215,29 +210,29 @@ static const char *heard_now(void *of, Mem *m) {
     Client c = {.m = m, .fd = reach(h->socket), .next = 1};
     if (c.fd < 0) return NULL;
     setsockopt(c.fd, SOL_SOCKET, SO_RCVTIMEO, &(struct timeval){.tv_sec = 5}, sizeof(struct timeval));
-    Tree *q = tree_object(m);
-    tree_set(m, q, "op", tree_words(m, tree_t("now")));
-    tree_set(m, q, "recipe", h->file ? tree_words(m, tree_t(h->file)) : tree_null(m));
+    Tree *q = jot_object(m);
+    jot_set(m, q, "op", jot_words(m, jot_t("now")));
+    jot_set(m, q, "recipe", h->file ? jot_words(m, jot_t(h->file)) : jot_null(m));
     const char *why = NULL, *out = NULL;
     bool slow;
     const Tree *v = ask(&c, m, q, &why, &slow);
     Text t;
-    if (v) { h->gb = tree_copy(&h->m, tree_get(v, "gb")); if (tree_word(tree_get(v, "now"), &t)) out = tree_word_of(m, t); }
+    if (v) { h->gb = jot_copy(&h->m, jot_get(v, "gb")); if (jot_word(jot_get(v, "now"), &t)) out = jot_word_of(m, t); }
     else if (slow) out = "the daemon answers nothing, not even what it is at";
     client_close(&c);
     return out;
 }
 static void heard_each(void *of, const char *now, uint64_t secs) {
     Heard *h = of;
-    h->now = tree_word_of(&h->m, tree_t(now));
+    h->now = jot_word_of(&h->m, jot_t(now));
     h->secs = secs;
     if (h->each) h->each(h->of, now, secs);
 }
 Tree *client_call(Client *c, Mem *m, Tree *req, ClientTold *each, void *of, const char **why, bool *ended) {
     Text t;
-    const Tree *file = tree_get(req, "recipe");
-    if (!tree_word(file, &t)) file = tree_get(req, "path");
-    Heard h = {.file = tree_word(file, &t) ? tree_word_of(m, t) : NULL, .socket = serve_socket(m), .each = each, .of = of};
+    const Tree *file = jot_get(req, "recipe");
+    if (!jot_word(file, &t)) file = jot_get(req, "path");
+    Heard h = {.file = jot_word(file, &t) ? jot_word_of(m, t) : NULL, .socket = serve_socket(m), .each = each, .of = of};
     Watch w = {.now = heard_now, .each = heard_each, .of = &h};
     mem_open(&h.m);
     watch_from(&w);
@@ -247,12 +242,12 @@ Tree *client_call(Client *c, Mem *m, Tree *req, ClientTold *each, void *of, cons
     // One that ends because it was told to says so to all who wait. This one said nothing.
     if (!v && h.now) {
         *ended = true;
-        Tree *e = tree_object(m);
-        tree_set(m, e, "op", tree_copy(m, tree_get(req, "op")));
-        if (h.file) tree_set(m, e, "of", tree_words(m, tree_t(h.file)));
-        tree_set(m, e, "secs", tree_whole(m, (int64_t)h.secs));
-        tree_set(m, e, "now", tree_words(m, tree_t(h.now)));
-        if (h.gb) tree_set(m, e, "gb", tree_copy(m, h.gb));
+        Tree *e = jot_object(m);
+        jot_set(m, e, "op", jot_copy(m, jot_get(req, "op")));
+        if (h.file) jot_set(m, e, "of", jot_words(m, jot_t(h.file)));
+        jot_set(m, e, "secs", jot_whole(m, (int64_t)h.secs));
+        jot_set(m, e, "now", jot_words(m, jot_t(h.now)));
+        if (h.gb) jot_set(m, e, "gb", jot_copy(m, h.gb));
         *why = client_epitaph(m, e);
     }
     mem_close(&h.m);
@@ -263,10 +258,10 @@ Tree *client_call(Client *c, Mem *m, Tree *req, ClientTold *each, void *of, cons
 struct ClientLocal { Watch w; Service *s; const char *op, *of, *file; double begun; pthread_t told; };
 static const char *local_now(void *of, Mem *m) { ClientLocal *l = of; const char *n = service_now(l->s, m, NULL); return n ? n : "at work"; }
 static Tree *local_word(Mem *m, const ClientLocal *l, uint64_t secs) {
-    Tree *v = tree_object(m);
-    tree_set(m, v, "op", tree_words(m, tree_t(l->op)));
-    tree_set(m, v, "of", tree_words(m, tree_t(l->of)));
-    tree_set(m, v, "secs", tree_whole(m, (int64_t)secs));
+    Tree *v = jot_object(m);
+    jot_set(m, v, "op", jot_words(m, jot_t(l->op)));
+    jot_set(m, v, "of", jot_words(m, jot_t(l->of)));
+    jot_set(m, v, "secs", jot_whole(m, (int64_t)secs));
     return v;
 }
 static void local_each(void *of, const char *now, uint64_t secs) {
@@ -276,9 +271,9 @@ static void local_each(void *of, const char *now, uint64_t secs) {
     Mem m;
     mem_open(&m);
     Tree *v = local_word(&m, l, secs);
-    tree_set(&m, v, "gb", tree_real(&m, round(gb * 10.) / 10.));
-    tree_set(&m, v, "now", tree_words(&m, tree_t(now)));
-    Text t = tree_text(&m, v, false);
+    jot_set(&m, v, "gb", jot_real(&m, round(gb * 10.) / 10.));
+    jot_set(&m, v, "now", jot_words(&m, jot_t(now)));
+    Text t = jot_text(&m, v, false);
     service_write(&m, l->file, t.p, t.n);
     mem_close(&m);
 }
@@ -294,8 +289,8 @@ static void *local_told(void *of) {
     Mem m;
     mem_open(&m);
     Tree *v = local_word(&m, l, (uint64_t)(service_clock() - l->begun));
-    tree_set(&m, v, "now", tree_words(&m, tree_t(local_now(l, &m))));
-    tree_set(&m, v, "told", tree_bool(&m, true));
+    jot_set(&m, v, "now", jot_words(&m, jot_t(local_now(l, &m))));
+    jot_set(&m, v, "told", jot_bool(&m, true));
     fprintf(stderr, "relay-art: %s\n", client_epitaph(&m, v));
     unlink(l->file);
     service_over(l->s, NULL, NULL);
@@ -303,23 +298,23 @@ static void *local_told(void *of) {
 }
 ClientLocal *client_local(Mem *m, Service *s, const char *root, const Tree *req) {
     Text t;
-    const Tree *op = tree_get(req, "op");
-    if (!tree_word(op, &t) || tree_is(op, "spec") || tree_is(op, "stats")) return NULL;
+    const Tree *op = jot_get(req, "op");
+    if (!jot_word(op, &t) || jot_is(op, "spec") || jot_is(op, "stats")) return NULL;
     size_t cap = 0;
     ClientLocal *l = mem_grow(m, NULL, &cap, 1, sizeof *l);
-    const char *dir = tree_fmt(m, "%s/.relay-art", root), *of = service_file_of(req);
-    *l = (ClientLocal){.s = s, .op = tree_word_of(m, t), .of = of ? tree_word_of(m, tree_t(of)) : "", .file = tree_fmt(m, "%s/now.%d.json", dir, (int)getpid()), .begun = service_clock()};
+    const char *dir = jot_fmt(m, "%s/.relay-art", root), *of = service_file_of(req);
+    *l = (ClientLocal){.s = s, .op = jot_word_of(m, t), .of = of ? jot_word_of(m, jot_t(of)) : "", .file = jot_fmt(m, "%s/now.%d.json", dir, (int)getpid()), .begun = service_clock()};
     DIR *d = opendir(dir);
     for (struct dirent *e; d && (e = readdir(d));) {
         // now.<pid>.json of a program that is no more.
         size_t n = strlen(e->d_name), k = n > 9 ? n - 9 : 0;
         if (!k || k > 9 || strncmp(e->d_name, "now.", 4) || strcmp(e->d_name + 4 + k, ".json") || strspn(e->d_name + 4, "0123456789") != k) continue;
         long pid = strtol(e->d_name + 4, NULL, 10);
-        if (pid == (long)getpid() || !access(tree_fmt(m, "/proc/%ld", pid), F_OK)) continue;
-        const char *f = tree_fmt(m, "%s/%s", dir, e->d_name);
+        if (pid == (long)getpid() || !access(jot_fmt(m, "/proc/%ld", pid), F_OK)) continue;
+        const char *f = jot_fmt(m, "%s/%s", dir, e->d_name);
         Bytes b;
         JsonWrong w;
-        const Tree *v = service_read(m, f, true, &b) ? NULL : tree_read(m, (Text){(const char *)b.p, b.n}, &w);
+        const Tree *v = service_read(m, f, true, &b) ? NULL : jot_read(m, (Text){(const char *)b.p, b.n}, &w);
         if (v) fprintf(stderr, "relay-art: %s\n", client_epitaph(m, v));
         unlink(f);
     }

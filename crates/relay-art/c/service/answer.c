@@ -4,8 +4,8 @@
 #include <unistd.h>
 
 static const struct { const char *op; Tree *(*by)(Ask *a); } CALLS[] = {
-    {"build", op_build}, {"check", op_check}, {"query", op_query}, {"where", op_where}, {"view", op_later}, {"export", op_export}, {"diff", op_diff}, {"rig", op_later}, {"film", op_later}, {"convert", op_later}, {"render", op_later},
-    {"effect", op_later}, {"grain", op_later}, {"match", op_later}, {"trace", op_later}, {"review", op_later}, {"brief", op_later}, {"snap", op_later}, {"show", op_show},
+    {"build", ask_do_build}, {"check", ask_do_check}, {"query", ask_do_query}, {"where", ask_do_where}, {"view", ask_do_later}, {"export", ask_do_export}, {"diff", ask_do_diff}, {"rig", ask_do_later}, {"film", ask_do_later}, {"convert", ask_do_later}, {"render", ask_do_later},
+    {"effect", ask_do_later}, {"grain", ask_do_later}, {"match", ask_do_later}, {"trace", ask_do_later}, {"review", ask_do_later}, {"brief", ask_do_later}, {"snap", ask_do_later}, {"show", ask_do_show},
 };
 
 Service *service_open(const ServiceSet *set) {
@@ -14,7 +14,7 @@ Service *service_open(const ServiceSet *set) {
     mem_open(&said);
     Service *s = mem_grow(&said, NULL, &cap, 1, sizeof *s);
     *s = (Service){.threads = set->threads, .worker = set->worker, .keep = set->keep ? set->keep : (size_t)256 << 20, .started = service_clock()};
-    if (set->shelf) s->shelf = tree_word_of(&said, tree_t(set->shelf));
+    if (set->shelf) s->shelf = jot_word_of(&said, jot_t(set->shelf));
     if (pthread_mutex_init(&s->lock, NULL) || pthread_mutex_init(&s->kept_lock, NULL) || pthread_mutex_init(&s->records, NULL) || pthread_mutex_init(&s->shows, NULL)) give_up("no lock to be had");
     s->said = said;
     return s;
@@ -50,64 +50,64 @@ static void give(Service *s, MakeTool *t, unsigned threads) {
 }
 
 static Tree *stats(Service *s, Mem *m) {
-    Tree *v = tree_object(m), *kept = tree_object(m), *parts = tree_object(m), *assets = tree_object(m);
+    Tree *v = jot_object(m), *kept = jot_object(m), *parts = jot_object(m), *assets = jot_object(m);
     pthread_mutex_lock(&s->kept_lock);
     size_t n[4] = {s->entries, s->held, s->hits, s->misses};
     pthread_mutex_unlock(&s->kept_lock);
-    tree_set(m, v, "uptime_s", tree_whole(m, (int64_t)(service_clock() - s->started)));
-    tree_set(m, v, "memory_mb", tree_whole(m, (int64_t)(service_resident() >> 20)));
+    jot_set(m, v, "uptime_s", jot_whole(m, (int64_t)(service_clock() - s->started)));
+    jot_set(m, v, "memory_mb", jot_whole(m, (int64_t)(service_resident() >> 20)));
     struct mallinfo2 i = mallinfo2();
-    tree_set(m, kept, "things", tree_whole(m, (int64_t)n[0]));
-    tree_set(m, kept, "in_use_mb", tree_whole(m, (int64_t)((i.hblkhd + i.uordblks) >> 20)));
-    tree_set(m, v, "kept", kept);
-    tree_set(m, v, "calls", service_calls(s, m));
+    jot_set(m, kept, "things", jot_whole(m, (int64_t)n[0]));
+    jot_set(m, kept, "in_use_mb", jot_whole(m, (int64_t)((i.hblkhd + i.uordblks) >> 20)));
+    jot_set(m, v, "kept", kept);
+    jot_set(m, v, "calls", service_calls(s, m));
     // Parts are not kept by themselves here: an asset is kept whole.
     static const char *const OF[] = {"entries", "bytes", "hits", "misses"};
-    for (int k = 0; k < 4; k++) { tree_set(m, parts, OF[k], tree_whole(m, 0)); tree_set(m, assets, OF[k], tree_whole(m, (int64_t)n[k])); }
-    tree_set(m, v, "parts", parts);
-    tree_set(m, v, "assets", assets);
-    tree_set(m, v, "threads", tree_whole(m, service_threads(s)));
+    for (int k = 0; k < 4; k++) { jot_set(m, parts, OF[k], jot_whole(m, 0)); jot_set(m, assets, OF[k], jot_whole(m, (int64_t)n[k])); }
+    jot_set(m, v, "parts", parts);
+    jot_set(m, v, "assets", assets);
+    jot_set(m, v, "threads", jot_whole(m, service_threads(s)));
     return v;
 }
 static Tree *of_the_daemon(Service *s, Mem *m, const Tree *req, const char *op) {
-    Tree *v = tree_object(m);
+    Tree *v = jot_object(m);
     Text t;
     if (!strcmp(op, "stats")) return stats(s, m);
     if (!strcmp(op, "spec")) {
         Text name = {"", 0};
-        tree_word(tree_get(req, "topic"), &name);
-        tree_set(m, v, "text", told_topic(name, &t) ? tree_words(m, t) : tree_say(m, "no such topic; ask for %.*s", TREE_T(told_topics())));
+        jot_word(jot_get(req, "topic"), &name);
+        jot_set(m, v, "text", told_topic(name, &t) ? jot_words(m, t) : jot_say(m, "no such topic; ask for %.*s", TREE_T(told_topics())));
     } else if (!strcmp(op, "now")) {
-        const char *file = tree_word(tree_get(req, "recipe"), &t) ? tree_word_of(m, t) : NULL, *now = service_now(s, m, file);
-        tree_set(m, v, "gb", tree_real(m, round((double)service_resident() / 1e8) / 10.));
-        tree_set(m, v, "now", now ? tree_words(m, tree_t(now)) : tree_null(m));
+        const char *file = jot_word(jot_get(req, "recipe"), &t) ? jot_word_of(m, t) : NULL, *now = service_now(s, m, file);
+        jot_set(m, v, "gb", jot_real(m, round((double)service_resident() / 1e8) / 10.));
+        jot_set(m, v, "now", now ? jot_words(m, jot_t(now)) : jot_null(m));
     } else {
-        tree_set(m, v, "pong", tree_bool(m, true));
-        tree_set(m, v, "pid", tree_whole(m, getpid()));
-        tree_set(m, v, "version", tree_words(m, tree_t(TOLD_VERSION)));
-        tree_set(m, v, "engine", tree_words(m, tree_t(TOLD_ENGINE)));
-        tree_set(m, v, "stale", tree_bool(m, service_is_stale(s)));
+        jot_set(m, v, "pong", jot_bool(m, true));
+        jot_set(m, v, "pid", jot_whole(m, getpid()));
+        jot_set(m, v, "version", jot_words(m, jot_t(TOLD_VERSION)));
+        jot_set(m, v, "engine", jot_words(m, jot_t(TOLD_ENGINE)));
+        jot_set(m, v, "stale", jot_bool(m, service_is_stale(s)));
     }
     return v;
 }
 static Tree *work(Ask *a, const char *op) {
-    const Tree *root = tree_get(a->req, "root");
+    const Tree *root = jot_get(a->req, "root");
     Text t;
-    if (!tree_word(root, &t)) return WRONG(a, "every call names its worktree: root");
+    if (!jot_word(root, &t)) return WRONG(a, "every call names its worktree: root");
     if (!t.n || t.p[0] != '/') return WRONG(a, "root must be an absolute path");
-    a->root = tree_word_of(a->m, t);
+    a->root = jot_word_of(a->m, t);
     // A path ends at a zero for the machine: this one would be another there, so it is none.
     const bool cut = memchr(t.p, 0, t.n);
     if (!ask_may_use(a->m, cut ? "" : a->root, a->req)) return WRONG(a, "%s is outside the write roots this session may change; relay-art reads and writes only inside them", a->root);
     if ((a->wrong = ask_wrong(a, op))) return NULL;
     size_t i = 0;
     while (i < sizeof CALLS / sizeof *CALLS && strcmp(CALLS[i].op, op)) i++;
-    if (i == sizeof CALLS / sizeof *CALLS) return WRONG(a, "no call named %s; calls are spec, build, check, query, where, view, diff, export, rig, film, convert, render, effect, match, trace, review, brief, snap, show, grain, stats", tree_quoted(a->m, tree_t(op)));
+    if (i == sizeof CALLS / sizeof *CALLS) return WRONG(a, "no call named %s; calls are spec, build, check, query, where, view, diff, export, rig, film, convert, render, effect, match, trace, review, brief, snap, show, grain, stats", jot_quoted(a->m, jot_t(op)));
     if (cut) return WRONG(a, "root %s: file name contained an unexpected NUL byte", a->root);
     unsigned threads = service_threads(a->s);
     a->tool = take(a->s, threads);
     Tree *v = CALLS[i].by(a);
-    if (v && (!strcmp(op, "build") || !strcmp(op, "export"))) op_shown_again(a, v);
+    if (v && (!strcmp(op, "build") || !strcmp(op, "export"))) ask_do_shown_again(a, v);
     give(a->s, a->tool, threads);
     a->tool = NULL;
     return v;
@@ -115,7 +115,7 @@ static Tree *work(Ask *a, const char *op) {
 Tree *service_handle(Service *s, Mem *m, const Tree *req, int line) {
     double begun = service_clock();
     Text t;
-    const char *op = tree_word(tree_get(req, "op"), &t) ? tree_word_of(m, t) : "";
+    const char *op = jot_word(jot_get(req, "op"), &t) ? jot_word_of(m, t) : "";
     Tree *v;
     if (!service_is_work(req)) v = of_the_daemon(s, m, req, op);
     else {
@@ -129,7 +129,7 @@ Tree *service_handle(Service *s, Mem *m, const Tree *req, int line) {
         // Whatever became of it on its way here: a call that was to end did not fail. It is told so and no more, as the Rust has it.
         if (!done && !service_goes_on(s, &job)) {
             pthread_mutex_lock(&s->lock);
-            const char *why = job.why ? job.why : s->over && s->why ? tree_word_of(m, tree_t(s->why)) : NULL;
+            const char *why = job.why ? job.why : s->over && s->why ? jot_word_of(m, jot_t(s->why)) : NULL;
             pthread_mutex_unlock(&s->lock);
             v = service_ended(m, why);
             service_end(s, &job);
@@ -139,8 +139,8 @@ Tree *service_handle(Service *s, Mem *m, const Tree *req, int line) {
     }
     bool said = false;
     for (size_t i = 0; i < v->n; i++) said |= recipe_is(v->p[i].key, "ok");
-    if (!said) tree_set(m, v, "ok", tree_bool(m, true));
-    tree_set(m, v, "ms", tree_real(m, ask_round2((service_clock() - begun) * 1e3)));
-    for (size_t i = 0; req->kind == JSON_OBJECT && i < req->n; i++) if (recipe_is(req->p[i].key, "id")) tree_set(m, v, "id", tree_copy(m, req->p[i].is));
+    if (!said) jot_set(m, v, "ok", jot_bool(m, true));
+    jot_set(m, v, "ms", jot_real(m, ask_round2((service_clock() - begun) * 1e3)));
+    for (size_t i = 0; req->kind == JSON_OBJECT && i < req->n; i++) if (recipe_is(req->p[i].key, "id")) jot_set(m, v, "id", jot_copy(m, req->p[i].is));
     return v;
 }

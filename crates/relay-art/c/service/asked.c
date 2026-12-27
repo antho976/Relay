@@ -25,25 +25,25 @@ Tree *ask_wrong(Ask *a, const char *op) {
     while (at < sizeof MORE / sizeof *MORE && strcmp(MORE[at].op, op)) at++;
     if (at == sizeof MORE / sizeof *MORE) return NULL;
     JsonWrong w;
-    const Tree *tools = tree_read(m, told_tools(), &w), *props = NULL;
-    for (size_t i = 0; tools && i < tools->n; i++) if (tree_is(tree_get(tools->p[i].is, "name"), tree_fmt(m, "art_%s", op))) props = tree_get(tree_get(tools->p[i].is, "inputSchema"), "properties");
+    const Tree *tools = jot_read(m, told_tools(), &w), *props = NULL;
+    for (size_t i = 0; tools && i < tools->n; i++) if (jot_is(jot_get(tools->p[i].is, "name"), jot_fmt(m, "art_%s", op))) props = jot_get(jot_get(tools->p[i].is, "inputSchema"), "properties");
     if (!props) return NULL;
     Words takes = {0};
-    for (size_t i = 0; i < props->n; i++) PUSH(m, takes, tree_word_of(m, props->p[i].key));
+    for (size_t i = 0; i < props->n; i++) PUSH(m, takes, jot_word_of(m, props->p[i].key));
     for (size_t i = 0; i < 5 && MORE[at].more[i]; i++) PUSH(m, takes, MORE[at].more[i]);
     for (size_t i = 0; i < a->req->n; i++) {
-        const char *odd = tree_word_of(m, a->req->p[i].key), *all = "";
+        const char *odd = jot_word_of(m, a->req->p[i].key), *all = "";
         bool is = ask_among(&takes, odd);
         for (size_t k = 0; k < 4; k++) is |= !strcmp(EVERY[k], odd);
         if (is) continue;
         for (size_t k = 0; k < sizeof INSTEAD / sizeof *INSTEAD; k++) if (!strcmp(INSTEAD[k][0], op) && !strcmp(INSTEAD[k][1], odd)) {
             Tree *v = service_fail(m, "%s has no option `%s`", op, odd);
-            tree_set(m, tree_there(v, "error"), "fix", tree_words(m, tree_t(INSTEAD[k][2])));
+            jot_set(m, jot_there(v, "error"), "fix", jot_words(m, jot_t(INSTEAD[k][2])));
             return v;
         }
-        const char *near = service_nearest(m, tree_t(odd), takes.p, takes.n);
+        const char *near = service_nearest(m, jot_t(odd), takes.p, takes.n);
         if (near) return service_fail(m, "%s has no option `%s`; did you mean `%s`?", op, odd, near);
-        for (size_t k = 0; k < takes.n; k++) all = tree_fmt(m, "%s%s%s", all, k ? ", " : "", takes.p[k]);
+        for (size_t k = 0; k < takes.n; k++) all = jot_fmt(m, "%s%s%s", all, k ? ", " : "", takes.p[k]);
         return service_fail(m, "%s has no option `%s`; it takes %s", op, odd, all);
     }
     return NULL;

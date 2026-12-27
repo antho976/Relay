@@ -1,4 +1,4 @@
-// `query` and `where`: numbers instead of pictures. src/service.rs, `op_query`, `op_where`, `scene`, `one`.
+// `query` and `where`: numbers instead of pictures. src/service.rs, `ask_do_query`, `ask_do_where`, `scene`, `one`.
 #include "service/in.h"
 #include <float.h>
 
@@ -8,13 +8,13 @@ static bool scene(Ask *a, const char *rel, Made *made, QueryItems *out) {
     *out = (QueryItems){0};
     if (!ask_made(a, rel, NULL, made)) return false;
     const RRecipe *r = made->r.recipe;
-    if (r->falls.n || r->place) { op_not_yet(a, r->falls.n ? "physics" : "places"); return false; }
+    if (r->falls.n || r->place) { ask_do_not_yet(a, r->falls.n ? "physics" : "places"); return false; }
     static const Xf STILL = {{{1.f, 0.f, 0.f, 0.f}, {0.f, 1.f, 0.f, 0.f}, {0.f, 0.f, 1.f, 0.f}}};
     unsigned threads = a->tool->threads;
     if (!r->placed.n) for (size_t i = 0; i < made->ones.n; i++) { const BuiltOne *o = &made->ones.p[i]; PUSH(m, *out, query_item(m, o->name, o->built, ask_asset(r, o->name), &STILL, NULL, threads)); }
     for (size_t i = 0; i < r->placed.n; i++) {
         const RPlaced *p = &r->placed.p[i];
-        const char *name = tree_word_of(m, p->mesh);
+        const char *name = jot_word_of(m, p->mesh);
         const BuiltOne *o = ask_one(&made->ones, name);
         if (o) PUSH(m, *out, query_placed(m, p, o->built, ask_asset(r, name), threads));
     }
@@ -27,13 +27,13 @@ static const BuiltOne *one(Ask *a, const char *rel, const char *name, Made *made
     if (!ask_made(a, rel, &only, made)) return NULL;
     return made->ones.n ? &made->ones.p[0] : WRONG(a, "%s is not an asset of %s (or has no done())", name, rel);
 }
-static Tree *under(Mem *m, const char *key, Tree *is) { Tree *v = tree_object(m); tree_set(m, v, key, is); return v; }
+static Tree *under(Mem *m, const char *key, Tree *is) { Tree *v = jot_object(m); jot_set(m, v, key, is); return v; }
 static float r4(float x) { return roundf(x * 1e4f) / 1e4f; }
-static Tree *r4v(Mem *m, float x, float y, float z) { return tree_reals32(m, (const float[]){r4(x), r4(y), r4(z)}, 3); }
+static Tree *r4v(Mem *m, float x, float y, float z) { return jot_reals32(m, (const float[]){r4(x), r4(y), r4(z)}, 3); }
 /// A JSON number as the f32 the questions are asked in.
-static bool real32(const Tree *v, float *out) { double x; if (!tree_f64(v, &x)) return false; *out = (float)x; return true; }
+static bool real32(const Tree *v, float *out) { double x; if (!jot_f64(v, &x)) return false; *out = (float)x; return true; }
 /// What is under a key, a null that is said too; NULL where nothing is said.
-static const Tree *there(const Tree *of, const char *key) { for (size_t i = 0; of->kind == JSON_OBJECT && i < of->n; i++) if (tree_alike(of->p[i].key, tree_t(key))) return of->p[i].is; return NULL; }
+static const Tree *there(const Tree *of, const char *key) { for (size_t i = 0; of->kind == JSON_OBJECT && i < of->n; i++) if (jot_alike(of->p[i].key, jot_t(key))) return of->p[i].is; return NULL; }
 static bool embeds(const void *of, const char *name) { return check_embeds(of, name); }
 
 static Tree *box(Ask *a, const char *rel, const char *n) {
@@ -41,41 +41,41 @@ static Tree *box(Ask *a, const char *rel, const char *n) {
     const BuiltOne *o = one(a, rel, n, &made);
     if (!o) return NULL;
     V3 lo = o->built->report.lo, hi = o->built->report.hi;
-    Tree *b = tree_object(a->m);
-    tree_set(a->m, b, "min", r4v(a->m, lo.c[0], lo.c[1], lo.c[2]));
-    tree_set(a->m, b, "max", r4v(a->m, hi.c[0], hi.c[1], hi.c[2]));
-    tree_set(a->m, b, "size", r4v(a->m, hi.c[0] - lo.c[0], hi.c[1] - lo.c[1], hi.c[2] - lo.c[2]));
-    tree_set(a->m, b, "center", r4v(a->m, (hi.c[0] + lo.c[0]) / 2.f, (hi.c[1] + lo.c[1]) / 2.f, (hi.c[2] + lo.c[2]) / 2.f));
+    Tree *b = jot_object(a->m);
+    jot_set(a->m, b, "min", r4v(a->m, lo.c[0], lo.c[1], lo.c[2]));
+    jot_set(a->m, b, "max", r4v(a->m, hi.c[0], hi.c[1], hi.c[2]));
+    jot_set(a->m, b, "size", r4v(a->m, hi.c[0] - lo.c[0], hi.c[1] - lo.c[1], hi.c[2] - lo.c[2]));
+    jot_set(a->m, b, "center", r4v(a->m, (hi.c[0] + lo.c[0]) / 2.f, (hi.c[1] + lo.c[1]) / 2.f, (hi.c[2] + lo.c[2]) / 2.f));
     return under(a->m, "bbox", b);
 }
-static const QueryItem *find(const QueryItems *l, const Tree *n) { for (size_t i = 0; i < l->n; i++) if (tree_is(n, l->p[i].asset) || tree_is(n, l->p[i].label)) return &l->p[i]; return NULL; }
-static Tree *none(Mem *m, const char *key, const char *why) { Tree *v = under(m, key, tree_null(m)); tree_set(m, v, "why", tree_words(m, tree_t(why))); return v; }
+static const QueryItem *find(const QueryItems *l, const Tree *n) { for (size_t i = 0; i < l->n; i++) if (jot_is(n, l->p[i].asset) || jot_is(n, l->p[i].label)) return &l->p[i]; return NULL; }
+static Tree *none(Mem *m, const char *key, const char *why) { Tree *v = under(m, key, jot_null(m)); jot_set(m, v, "why", jot_words(m, jot_t(why))); return v; }
 
-Tree *op_query(Ask *a) {
+Tree *ask_do_query(Ask *a) {
     Mem *m = a->m;
     const char *rel = ask_said(a, a->req, "recipe"), *n;
     if (!rel) return WRONG(a, "query needs recipe");
     if (!there(a->req, "q")) return WRONG(a, "query needs q, such as {\"bbox\": \"SM_X\"}");
-    const Tree *q = tree_get(a->req, "q"), *v;
+    const Tree *q = jot_get(a->req, "q"), *v;
     Made made;
     QueryItems items;
     float max;
     if ((n = ask_said(a, q, "bbox"))) return box(a, rel, n);
-    v = tree_get(q, "clearance");
+    v = jot_get(q, "clearance");
     if (v->kind == JSON_LIST && v->n == 2) {
         float near = 0.01f;
-        real32(tree_get(q, "near"), &near);
+        real32(jot_get(q, "near"), &near);
         if (!scene(a, rel, &made, &items)) return NULL;
         const QueryItem *two[2];
-        for (size_t i = 0; i < 2; i++) if (!(two[i] = find(&items, tree_at(v, i)))) { Text t = tree_text(m, tree_at(v, i), false); return WRONG(a, "%s is not in the scene", tree_word_of(m, t)); }
+        for (size_t i = 0; i < 2; i++) if (!(two[i] = find(&items, jot_at(v, i)))) { Text t = jot_text(m, jot_at(v, i), false); return WRONG(a, "%s is not in the scene", jot_word_of(m, t)); }
         return under(m, "clearance", query_clearance(m, two[0], two[1], near));
     }
-    v = tree_get(q, "section");
+    v = jot_get(q, "section");
     if (v->kind == JSON_LIST) {
         float z;
         Text name;
-        if (!tree_word(tree_at(v, 0), &name) || !real32(tree_at(v, 1), &z)) return WRONG(a, "section is [asset, z]");
-        n = tree_word_of(m, name);
+        if (!jot_word(jot_at(v, 0), &name) || !real32(jot_at(v, 1), &z)) return WRONG(a, "section is [asset, z]");
+        n = jot_word_of(m, name);
         const BuiltOne *o = one(a, rel, n, &made);
         if (!o) return NULL;
         static const Xf STILL = {{{1.f, 0.f, 0.f, 0.f}, {0.f, 1.f, 0.f, 0.f}, {0.f, 0.f, 1.f, 0.f}}};
@@ -84,57 +84,57 @@ Tree *op_query(Ask *a) {
     }
     if ((v = there(q, "ray"))) {
         V3 from, dir;
-        if (!ask_place(tree_get(v, "from"), &from)) return WRONG(a, "ray needs from [x,y,z]");
-        if (!ask_place(tree_get(v, "dir"), &dir)) return WRONG(a, "ray needs dir [x,y,z]");
+        if (!ask_place(jot_get(v, "from"), &from)) return WRONG(a, "ray needs from [x,y,z]");
+        if (!ask_place(jot_get(v, "dir"), &dir)) return WRONG(a, "ray needs dir [x,y,z]");
         if (!scene(a, rel, &made, &items)) return NULL;
-        bool said = real32(tree_get(v, "max"), &max);
+        bool said = real32(jot_get(v, "max"), &max);
         Tree *hit = query_ray(m, &items, from, dir, said ? max : query_across(&items, from));
         return hit ? under(m, "ray", hit) : none(m, "ray", query_missed(m, &items, made.r.recipe, said ? &max : NULL));
     }
     if ((v = there(q, "height"))) {
         float x, y, top = -FLT_MAX;
-        if (v->kind != JSON_LIST || !real32(tree_at(v, 0), &x) || !real32(tree_at(v, 1), &y)) return WRONG(a, "height is [x, y]: how high the topmost thing there is");
+        if (v->kind != JSON_LIST || !real32(jot_at(v, 0), &x) || !real32(jot_at(v, 1), &y)) return WRONG(a, "height is [x, y]: how high the topmost thing there is");
         if (!scene(a, rel, &made, &items)) return NULL;
         for (size_t k = 0; k < items.n; k++) top = fmaxf(top, items.p[k].box.hi.c[2]);
         V3 from = v3(x, y, top + 1.f);
         Tree *hit = query_ray(m, &items, from, v3(0.f, 0.f, -1.f), query_across(&items, from));
         if (!hit) return none(m, "height", query_missed(m, &items, made.r.recipe, NULL));
-        Tree *o = under(m, "height", tree_copy(m, tree_at(tree_get(hit, "point"), 2)));
-        tree_set(m, o, "on", hit);
+        Tree *o = under(m, "height", jot_copy(m, jot_at(jot_get(hit, "point"), 2)));
+        jot_set(m, o, "on", hit);
         return o;
     }
     V3 p;
-    if (ask_place(tree_get(q, "at"), &p)) {
+    if (ask_place(jot_get(q, "at"), &p)) {
         if (!scene(a, rel, &made, &items)) return NULL;
-        bool said = real32(tree_get(q, "max"), &max);
+        bool said = real32(jot_get(q, "max"), &max);
         return query_nearest(m, &items, made.r.recipe, "at", p, said ? &max : NULL);
     }
     if (there(q, "layout")) {
         CheckConfig cfg;
         float gap;
         if (!ask_config(a, &cfg) || !scene(a, rel, &made, &items)) return NULL;
-        if (!real32(tree_get(q, "gap"), &gap)) gap = cfg.has_gap ? cfg.gap : 0.002f;
-        Tree *found = query_layout(m, &items, cfg.has_room ? cfg.room : NULL, gap, embeds, &cfg), *o = tree_object(m);
-        tree_set(m, o, "placed", tree_whole(m, made.r.recipe->placed.n ? (int64_t)items.n : 0));
-        tree_set(m, o, "ok", tree_bool(m, !found->n));
-        tree_set(m, o, "findings", found);
+        if (!real32(jot_get(q, "gap"), &gap)) gap = cfg.has_gap ? cfg.gap : 0.002f;
+        Tree *found = query_layout(m, &items, cfg.has_room ? cfg.room : NULL, gap, embeds, &cfg), *o = jot_object(m);
+        jot_set(m, o, "placed", jot_whole(m, made.r.recipe->placed.n ? (int64_t)items.n : 0));
+        jot_set(m, o, "ok", jot_bool(m, !found->n));
+        jot_set(m, o, "findings", found);
         return o;
     }
-    if (there(q, "physics")) return op_not_yet(a, "physics");
+    if (there(q, "physics")) return ask_do_not_yet(a, "physics");
     static const char *const PARTS[] = {"fit", "sweep", "parts", "sizes", "sym", "see"};
-    for (size_t k = 0; k < sizeof PARTS / sizeof *PARTS; k++) if (there(q, PARTS[k])) return op_not_yet(a, "measures of parts and bodies");
+    for (size_t k = 0; k < sizeof PARTS / sizeof *PARTS; k++) if (there(q, PARTS[k])) return ask_do_not_yet(a, "measures of parts and bodies");
     return WRONG(a, "q is one of bbox, clearance, section, ray, at, layout, physics, and of parts: fit, sweep, parts, sizes, sym, see");
 }
 
-Tree *op_where(Ask *a) {
+Tree *ask_do_where(Ask *a) {
     const char *rel = ask_said(a, a->req, "recipe");
     V3 p;
     Made made;
     QueryItems items;
     float max;
     if (!rel) return WRONG(a, "where needs recipe");
-    if (!ask_place(tree_get(a->req, "point"), &p)) return WRONG(a, "where needs point [x,y,z]");
+    if (!ask_place(jot_get(a->req, "point"), &p)) return WRONG(a, "where needs point [x,y,z]");
     if (!scene(a, rel, &made, &items)) return NULL;
-    bool said = real32(tree_get(a->req, "max"), &max);
+    bool said = real32(jot_get(a->req, "max"), &max);
     return query_nearest(a->m, &items, made.r.recipe, "where", p, said ? &max : NULL);
 }

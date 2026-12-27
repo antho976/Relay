@@ -21,19 +21,19 @@ enum { STEPS = 8, OVERLAYS_N = 10, TAKES_N = 14, PINS = 24 };
 static const char *const TAKES[TAKES_N] = {"path", "of", "title", "note", "clip", "time", "overlay", "turn", "tilt", "zoom", "at", "pins", "reference", "before"};
 static const char *const OVERLAYS[OVERLAYS_N] = {"lit", "clay", "wire", "normals", "checker", "parts", "colour", "rough", "metal", "bones"};
 
-static const char *said(Ask *a, const char *key) { Text t; if (!tree_word(tree_get(a->req, key), &t)) return NULL; t = tree_trim(t); return t.n ? tree_word_of(a->m, t) : NULL; }
+static const char *said(Ask *a, const char *key) { Text t; if (!jot_word(jot_get(a->req, key), &t)) return NULL; t = jot_trim(t); return t.n ? jot_word_of(a->m, t) : NULL; }
 /// A name that is not there, and the one that was probably meant.
 static void *no(Ask *a, const char *what, const char *name, const char *const *have, size_t n) {
     Mem *m = a->m;
-    const char *near = service_nearest(m, tree_t(name), have, n), *q = tree_quoted(m, tree_t(name)), *all = "";
-    if (near) return WRONG(a, "it has no %s %s; did you mean %s?", what, q, tree_quoted(m, tree_t(near)));
+    const char *near = service_nearest(m, jot_t(name), have, n), *q = jot_quoted(m, jot_t(name)), *all = "";
+    if (near) return WRONG(a, "it has no %s %s; did you mean %s?", what, q, jot_quoted(m, jot_t(near)));
     if (!n) return WRONG(a, "it has no %ss, so none named %s", what, q);
-    for (size_t i = 0; i < n && i < 40; i++) all = tree_fmt(m, "%s%s%s", all, i ? ", " : "", have[i]);
+    for (size_t i = 0; i < n && i < 40; i++) all = jot_fmt(m, "%s%s%s", all, i ? ", " : "", have[i]);
     return n <= 40 ? WRONG(a, "it has no %s %s; it has %s", what, q, all) : WRONG(a, "it has no %s %s; it has %zu, the first %s", what, q, n, all);
 }
 static bool point(Ask *a, const Tree *v, const char *what, V3 *out) {
     bool ok = v->kind == JSON_LIST && v->n == 3;
-    for (size_t k = 0; ok && k < 3; k++) { double x; ok = tree_f64(tree_at(v, k), &x) && fabs(x) < 1e6; if (ok) out->c[k] = (float)x; }
+    for (size_t k = 0; ok && k < 3; k++) { double x; ok = jot_f64(jot_at(v, k), &x) && fabs(x) < 1e6; if (ok) out->c[k] = (float)x; }
     return ok || WRONG(a, "%s is a point in metres, Z up: [x, y, z]", what);
 }
 /// Each row of white space one space, and no longer than `most_` letters.
@@ -41,18 +41,18 @@ static const char *cut(Mem *m, Text t, size_t most_) {
     Bytes o = {0};
     size_t many = 0, k, last = 0;
     bool gap = false;
-    t = tree_trim(t);
+    t = jot_trim(t);
     for (size_t at = 0; at < t.n; at += k) {
-        if (tree_white(tree_letter(t, at, &k))) { gap = true; continue; }
+        if (jot_white(jot_letter(t, at, &k))) { gap = true; continue; }
         if (gap) { if (++many == most_) last = o.n; PUSH(m, o, ' '); }
         gap = false;
         if (++many == most_) last = o.n;
         bytes_put(m, &o, t.p + at, k);
     }
-    return many <= most_ ? tree_word_of(m, (Text){(const char *)o.p, o.n}) : tree_fmt(m, "%.*s…", (int)last, (const char *)o.p);
+    return many <= most_ ? jot_word_of(m, (Text){(const char *)o.p, o.n}) : jot_fmt(m, "%.*s…", (int)last, (const char *)o.p);
 }
 /// A path as it is kept, so that `./art/x.star` is `art/x.star`.
-static const char *plain(Mem *m, const char *rel) { Text t = tree_trim(tree_t(rel)); while (tree_starts(t, "./")) { t.p += 2; t.n -= 2; } return tree_word_of(m, t); }
+static const char *plain(Mem *m, const char *rel) { Text t = jot_trim(jot_t(rel)); while (jot_starts(t, "./")) { t.p += 2; t.n -= 2; } return jot_word_of(m, t); }
 static V3 y_up(V3 p) { return v3(p.c[0], p.c[2], -p.c[1]); }
 
 // ---- what a step is of
@@ -65,19 +65,19 @@ static const char *stem_of(Mem *m, const char *path) {
     if (n == from || (n - from == 2 && !memcmp(path + from, "..", 2))) return path;
     size_t dot = n;
     while (dot > from && path[dot - 1] != '.') dot--;
-    return tree_word_of(m, (Text){path + from, dot > from + 1 ? dot - 1 - from : n - from});
+    return jot_word_of(m, (Text){path + from, dot > from + 1 ? dot - 1 - from : n - from});
 }
 static const char *name_of(Mem *m, const From *f) {
     const char *o = "";
     if (!f->of.n) return stem_of(m, f->path);
-    for (size_t i = 0; i < f->of.n; i++) o = tree_fmt(m, "%s%s%s", o, i ? ", " : "", f->of.p[i]);
+    for (size_t i = 0; i < f->of.n; i++) o = jot_fmt(m, "%s%s%s", o, i ? ", " : "", f->of.p[i]);
     return o;
 }
 static Tree *from_said(Mem *m, const From *f) {
-    Tree *v = tree_object(m), *l = tree_list(m);
-    for (size_t i = 0; i < f->of.n; i++) tree_push(m, l, tree_words(m, tree_t(f->of.p[i])));
-    tree_set(m, v, "path", tree_words(m, tree_t(f->path)));
-    if (l->n) tree_set(m, v, "of", l);
+    Tree *v = jot_object(m), *l = jot_list(m);
+    for (size_t i = 0; i < f->of.n; i++) jot_push(m, l, jot_words(m, jot_t(f->of.p[i])));
+    jot_set(m, v, "path", jot_words(m, jot_t(f->path)));
+    if (l->n) jot_set(m, v, "of", l);
     return v;
 }
 
@@ -88,16 +88,16 @@ static const struct { const char *key; StepKind kind; } STEP[] = {{"id", S_WHOLE
 static bool place_said(Mem *m, const Tree *v, Tree *to, const char *key) {
     double x;
     float p[3];
-    if (tree_none(v)) return true;
+    if (jot_none(v)) return true;
     if (v->kind != JSON_LIST || v->n != 3) return false;
-    for (size_t k = 0; k < 3; k++) { if (!tree_f64(tree_at(v, k), &x)) return false; p[k] = (float)x; }
-    tree_set(m, to, key, tree_reals32(m, p, 3));
+    for (size_t k = 0; k < 3; k++) { if (!jot_f64(jot_at(v, k), &x)) return false; p[k] = (float)x; }
+    jot_set(m, to, key, jot_reals32(m, p, 3));
     return true;
 }
 /// One of ours, read back; NULL: it is none.
 static Tree *step_of(Mem *m, const Tree *v) {
     if (v->kind != JSON_OBJECT) return NULL;
-    Tree *o = tree_object(m);
+    Tree *o = jot_object(m);
     for (size_t i = 0; i < sizeof STEP / sizeof *STEP; i++) {
         const char *key = STEP[i].key;
         const Tree *x = NULL;
@@ -106,46 +106,46 @@ static Tree *step_of(Mem *m, const Tree *v) {
         uint64_t n = 0;
         double d;
         switch (STEP[i].kind) {
-        case S_WHOLE: if (x && !tree_u64(x, &n)) return NULL; tree_set(m, o, key, tree_whole(m, (int64_t)n)); break;
-        case S_TEXT: if (x && !tree_word(x, &t)) return NULL; tree_set(m, o, key, tree_words(m, x ? t : tree_t(""))); break;
-        case S_TEXT_IF: if (!x || tree_none(x)) break; if (!tree_word(x, &t)) return NULL; tree_set(m, o, key, tree_words(m, t)); break;
-        case S_REAL_IF: if (!x || tree_none(x)) break; if (!tree_f64(x, &d)) return NULL; tree_set(m, o, key, tree_real(m, d)); break;
-        case S_YES_IF: if (x && !tree_yes(x) && !tree_no(x)) return NULL; if (x && tree_yes(x)) tree_set(m, o, key, tree_bool(m, true)); break;
+        case S_WHOLE: if (x && !jot_u64(x, &n)) return NULL; jot_set(m, o, key, jot_whole(m, (int64_t)n)); break;
+        case S_TEXT: if (x && !jot_word(x, &t)) return NULL; jot_set(m, o, key, jot_words(m, x ? t : jot_t(""))); break;
+        case S_TEXT_IF: if (!x || jot_none(x)) break; if (!jot_word(x, &t)) return NULL; jot_set(m, o, key, jot_words(m, t)); break;
+        case S_REAL_IF: if (!x || jot_none(x)) break; if (!jot_f64(x, &d)) return NULL; jot_set(m, o, key, jot_real(m, d)); break;
+        case S_YES_IF: if (x && !jot_yes(x) && !jot_no(x)) return NULL; if (x && jot_yes(x)) jot_set(m, o, key, jot_bool(m, true)); break;
         case S_FROM: {
             From f = {"", {0}};
             if (x && x->kind != JSON_OBJECT) return NULL;
             for (size_t k = 0; x && k < x->n; k++) {
                 const Tree *y = x->p[k].is;
-                if (recipe_is(x->p[k].key, "path")) { if (!tree_word(y, &t)) return NULL; f.path = tree_word_of(m, t); }
-                if (recipe_is(x->p[k].key, "of")) { if (y->kind != JSON_LIST) return NULL; for (size_t q = 0; q < y->n; q++) { if (!tree_word(y->p[q].is, &t)) return NULL; PUSH(m, f.of, tree_word_of(m, t)); } }
+                if (recipe_is(x->p[k].key, "path")) { if (!jot_word(y, &t)) return NULL; f.path = jot_word_of(m, t); }
+                if (recipe_is(x->p[k].key, "of")) { if (y->kind != JSON_LIST) return NULL; for (size_t q = 0; q < y->n; q++) { if (!jot_word(y->p[q].is, &t)) return NULL; PUSH(m, f.of, jot_word_of(m, t)); } }
             }
-            tree_set(m, o, key, from_said(m, &f));
+            jot_set(m, o, key, from_said(m, &f));
             break;
         }
         case S_CAMERA_IF: {
             static const char *const OF[] = {"turn", "tilt", "zoom"};
-            if (!x || tree_none(x)) break;
+            if (!x || jot_none(x)) break;
             if (x->kind != JSON_OBJECT) return NULL;
-            Tree *c = tree_object(m);
-            for (int k = 0; k < 3; k++) { const Tree *y = tree_get(x, OF[k]); if (tree_none(y)) continue; if (!tree_f64(y, &d)) return NULL; tree_set(m, c, OF[k], tree_real(m, d)); }
-            if (!place_said(m, tree_get(x, "at"), c, "at")) return NULL;
-            tree_set(m, o, key, c);
+            Tree *c = jot_object(m);
+            for (int k = 0; k < 3; k++) { const Tree *y = jot_get(x, OF[k]); if (jot_none(y)) continue; if (!jot_f64(y, &d)) return NULL; jot_set(m, c, OF[k], jot_real(m, d)); }
+            if (!place_said(m, jot_get(x, "at"), c, "at")) return NULL;
+            jot_set(m, o, key, c);
             break;
         }
         case S_PINS_IF: {
             if (!x) break;
             if (x->kind != JSON_LIST) return NULL;
-            Tree *l = tree_list(m);
+            Tree *l = jot_list(m);
             for (size_t k = 0; k < x->n; k++) {
-                const Tree *y = x->p[k].is, *text = tree_get(y, "text"), *part = tree_get(y, "part");
-                Tree *pin = tree_object(m);
-                if (y->kind != JSON_OBJECT || (!tree_none(text) && !tree_word(text, &t)) || (!tree_none(part) && !tree_word(part, &t))) return NULL;
-                tree_set(m, pin, "text", tree_none(text) ? tree_words(m, tree_t("")) : tree_copy(m, text));
-                if (!tree_none(part)) tree_set(m, pin, "part", tree_copy(m, part));
-                if (!place_said(m, tree_get(y, "at"), pin, "at")) return NULL;
-                tree_push(m, l, pin);
+                const Tree *y = x->p[k].is, *text = jot_get(y, "text"), *part = jot_get(y, "part");
+                Tree *pin = jot_object(m);
+                if (y->kind != JSON_OBJECT || (!jot_none(text) && !jot_word(text, &t)) || (!jot_none(part) && !jot_word(part, &t))) return NULL;
+                jot_set(m, pin, "text", jot_none(text) ? jot_words(m, jot_t("")) : jot_copy(m, text));
+                if (!jot_none(part)) jot_set(m, pin, "part", jot_copy(m, part));
+                if (!place_said(m, jot_get(y, "at"), pin, "at")) return NULL;
+                jot_push(m, l, pin);
             }
-            if (l->n) tree_set(m, o, key, l);
+            if (l->n) jot_set(m, o, key, l);
         }
         }
     }
@@ -155,44 +155,44 @@ static Tree *step_of(Mem *m, const Tree *v) {
 static Tree *state_read(Mem *m, const char *root) {
     Bytes b;
     JsonWrong w;
-    Tree *none = tree_list(m), *l = tree_list(m);
+    Tree *none = jot_list(m), *l = jot_list(m);
     uint64_t v;
-    if (service_read(m, tree_fmt(m, "%s/" FOLDER "/state.json", root), false, &b)) return none;
-    const Tree *is = tree_read(m, (Text){(const char *)b.p, b.n}, &w);
-    if (!is || !tree_u64(tree_get(is, "v"), &v) || v > UINT32_MAX || tree_get(is, "steps")->kind != JSON_LIST) return none;
-    is = tree_get(is, "steps");
-    for (size_t i = 0; i < is->n; i++) { Tree *s = step_of(m, is->p[i].is); if (!s) return none; tree_push(m, l, s); }
+    if (service_read(m, jot_fmt(m, "%s/" FOLDER "/state.json", root), false, &b)) return none;
+    const Tree *is = jot_read(m, (Text){(const char *)b.p, b.n}, &w);
+    if (!is || !jot_u64(jot_get(is, "v"), &v) || v > UINT32_MAX || jot_get(is, "steps")->kind != JSON_LIST) return none;
+    is = jot_get(is, "steps");
+    for (size_t i = 0; i < is->n; i++) { Tree *s = step_of(m, is->p[i].is); if (!s) return none; jot_push(m, l, s); }
     return l;
 }
 static uint64_t size_at(const char *path) { struct stat s; return stat(path, &s) ? 0 : (uint64_t)s.st_size; }
 /// Writes it whole, then takes away the files nothing in it names.
 static bool state_write(Ask *a, Tree *steps) {
     Mem *m = a->m;
-    const char *folder = service_inside(m, a->root, tree_t(FOLDER), &a->wrong), *why;
+    const char *folder = service_inside(m, a->root, jot_t(FOLDER), &a->wrong), *why;
     if (!folder) return false;
     uint64_t room = 0;
     size_t keep = 0;
     Text t;
     for (size_t i = 0; i < steps->n && i < STEPS; i++) {
-        if (tree_word(tree_get(steps->p[steps->n - 1 - i].is, "file"), &t)) room += size_at(tree_fmt(m, "%s/%.*s", folder, TREE_T(t)));
+        if (jot_word(jot_get(steps->p[steps->n - 1 - i].is, "file"), &t)) room += size_at(jot_fmt(m, "%s/%.*s", folder, TREE_T(t)));
         if (i > 0 && room > ROOM) break;
         keep = i + 1;
     }
-    Tree *left = tree_list(m), *v = tree_object(m);
-    for (size_t i = steps->n - keep; i < steps->n; i++) tree_push(m, left, steps->p[i].is);
-    tree_set(m, v, "v", tree_whole(m, 1));
-    tree_set(m, v, "steps", left);
-    t = tree_text(m, v, false);
-    if ((why = service_write(m, tree_fmt(m, "%s/state.json", folder), t.p, t.n))) return WRONG(a, FOLDER "/state.json: %s", why);
+    Tree *left = jot_list(m), *v = jot_object(m);
+    for (size_t i = steps->n - keep; i < steps->n; i++) jot_push(m, left, steps->p[i].is);
+    jot_set(m, v, "v", jot_whole(m, 1));
+    jot_set(m, v, "steps", left);
+    t = jot_text(m, v, false);
+    if ((why = service_write(m, jot_fmt(m, "%s/state.json", folder), t.p, t.n))) return WRONG(a, FOLDER "/state.json: %s", why);
     DIR *d = opendir(folder);
     for (struct dirent *e; d && (e = readdir(d));) {
         const char *n = e->d_name;
         size_t k = 0;
         while (k < 32 && ((n[k] >= '0' && n[k] <= '9') || ((n[k] | 32) >= 'a' && (n[k] | 32) <= 'f'))) k++;
-        if (k < 32 || !n[32] || (!tree_ends(tree_t(n), ".glb") && !strstr(n, ".tmp"))) continue;
+        if (k < 32 || !n[32] || (!jot_ends(jot_t(n), ".glb") && !strstr(n, ".tmp"))) continue;
         bool named = false;
-        for (size_t i = 0; i < left->n; i++) named |= tree_is(tree_get(left->p[i].is, "file"), n) || tree_is(tree_get(left->p[i].is, "before"), n);
-        const char *path = tree_fmt(m, "%s/%s", folder, n);
+        for (size_t i = 0; i < left->n; i++) named |= jot_is(jot_get(left->p[i].is, "file"), n) || jot_is(jot_get(left->p[i].is, "before"), n);
+        const char *path = jot_fmt(m, "%s/%s", folder, n);
         struct stat s;
         // One just written may be of a call that has yet to name it.
         if (!named && !lstat(path, &s) && time(NULL) - s.st_mtim.tv_sec > 60) unlink(path);
@@ -209,7 +209,7 @@ LIST(Shown1, Things);
 typedef struct { const char *name, *from; } PartSaid;
 LIST(PartSaid, PartsSaid);
 typedef struct { const char *key; Things things; Made made; } Shown;
-static const char *file_of(Mem *m, const Shown *s) { return tree_fmt(m, "%s.glb", s->key); }
+static const char *file_of(Mem *m, const Shown *s) { return jot_fmt(m, "%s.glb", s->key); }
 
 static void box_of(const Shown *s, const Shown1 *t, V3 *lo, V3 *hi) {
     Box3 b;
@@ -262,8 +262,8 @@ static PartsSaid parts_said(Mem *m, const RRecipe *r, const Shown1 *t, Ids *of) 
     const RSpan *own = r->assets.n ? &r->assets.p[0].span : r->figures.n ? &r->figures.p[0].span : NULL;
     for (size_t i = 0; a && i < a->parts.n; i++) {
         const RPart *p = &a->parts.p[i];
-        const char *line = !own || recipe_alike(own->file, p->span.file) ? tree_fmt(m, "line %u", p->span.line) : tree_fmt(m, "%.*s:%u", TREE_T(p->span.file), p->span.line);
-        PartSaid one = {tree_fmt(m, "%.*s %s", TREE_T(p->mat), recipe_shape_name(&p->shape)), line};
+        const char *line = !own || recipe_alike(own->file, p->span.file) ? jot_fmt(m, "line %u", p->span.line) : jot_fmt(m, "%.*s:%u", TREE_T(p->span.file), p->span.line);
+        PartSaid one = {jot_fmt(m, "%.*s %s", TREE_T(p->mat), recipe_shape_name(&p->shape)), line};
         size_t k = 0;
         while (k < l.n && (strcmp(l.p[k].name, one.name) || strcmp(l.p[k].from, one.from))) k++;
         if (k == l.n) PUSH(m, l, one);
@@ -275,11 +275,11 @@ static PartsSaid parts_said(Mem *m, const RRecipe *r, const Shown1 *t, Ids *of) 
         size_t n = 1;
         for (size_t k = 0; k < i; k++) n += !strcmp(bare.p[k], l.p[i].name);
         PUSH(m, bare, l.p[i].name);
-        if (n > 1) l.p[i].name = tree_fmt(m, "%s %zu", l.p[i].name, n);
+        if (n > 1) l.p[i].name = jot_fmt(m, "%s %zu", l.p[i].name, n);
     }
     return l;
 }
-static Tree *part_tree(Mem *m, const char *name, const char *from) { Tree *v = tree_object(m); tree_set(m, v, "name", tree_words(m, tree_t(name))); if (*from) tree_set(m, v, "from", tree_words(m, tree_t(from))); return v; }
+static Tree *part_tree(Mem *m, const char *name, const char *from) { Tree *v = jot_object(m); jot_set(m, v, "name", jot_words(m, jot_t(name))); if (*from) jot_set(m, v, "from", jot_words(m, jot_t(from))); return v; }
 
 static size_t asked_at(const Words *of, const char *name) { for (size_t i = 0; i < of->n; i++) if (!strcmp(of->p[i], name)) return i; return SIZE_MAX; }
 /// What `from` names, as the one file the window draws; its key without making the file.
@@ -292,15 +292,15 @@ static bool shown_file(Ask *a, const From *from, Shown *out) {
     bytes_put(m, &told, WRITTEN_BY TOLD_ENGINE, strlen(WRITTEN_BY TOLD_ENGINE));
     if (ask_figure_file(rel)) {
         Bytes b;
-        if (from->of.n) return WRONG(a, "%s is one file: leave out of=%s, or show the recipe it came from", rel, tree_quoted(m, tree_t(from->of.p[0])));
-        const char *p = service_inside(m, a->root, tree_t(rel), &a->wrong);
+        if (from->of.n) return WRONG(a, "%s is one file: leave out of=%s, or show the recipe it came from", rel, jot_quoted(m, jot_t(from->of.p[0])));
+        const char *p = service_inside(m, a->root, jot_t(rel), &a->wrong);
         if (!p) return false;
         if ((why = service_read(m, p, false, &b))) return WRONG(a, "%s: %s", rel, why);
-        if (!strcasecmp(rel + strlen(rel) - 4, ".fbx")) { op_not_yet(a, "a model that is no .glb"); return false; }
+        if (!strcasecmp(rel + strlen(rel) - 4, ".fbx")) { ask_do_not_yet(a, "a model that is no .glb"); return false; }
         bytes_put(m, &told, b.p, b.n);
         PUSH(m, out->things, (Shown1){.name = name_of(m, from), .kind = SHOWN_FILE, .file = b, .path = p});
     } else {
-        if (!tree_ends(tree_t(rel), ".star")) return WRONG(a, "%s: show takes a recipe (.star), a .glb or an .fbx", rel);
+        if (!jot_ends(jot_t(rel), ".star")) return WRONG(a, "%s: show takes a recipe (.star), a .glb or an .fbx", rel);
         if (!ask_made(a, rel, &from->of, &out->made)) return false;
         const RRecipe *r = out->made.r.recipe;
         const BuiltOnes *ones = &out->made.ones;
@@ -321,7 +321,7 @@ static bool shown_file(Ask *a, const From *from, Shown *out) {
         // Tiles are for painting with: one is shown when it is asked for, or there is nothing else.
         for (size_t i = 0; i < r->tiles.n; i++) {
             const RTile *t = &r->tiles.p[i];
-            const char *name = tree_word_of(m, t->name);
+            const char *name = jot_word_of(m, t->name);
             bool cached;
             if (from->of.n ? !ask_among(&from->of, name) : ones->n > 0) continue;
             j = json_out(m, false);
@@ -345,19 +345,19 @@ static bool shown_file(Ask *a, const From *from, Shown *out) {
         const Shown1 *t = &out->things.p[i];
         Ids of = {0};
         PartsSaid l = parts_said(m, out->made.r.recipe, t, &of);
-        Tree *two = tree_list(m), *names = tree_list(m), *at = tree_list(m);
-        for (size_t k = 0; k < l.n; k++) tree_push(m, names, part_tree(m, l.p[k].name, l.p[k].from));
-        for (size_t k = 0; k < of.n; k++) tree_push(m, at, tree_whole(m, of.p[k]));
-        tree_push(m, two, names);
-        tree_push(m, two, at);
-        Text text = tree_text(m, two, false);
+        Tree *two = jot_list(m), *names = jot_list(m), *at = jot_list(m);
+        for (size_t k = 0; k < l.n; k++) jot_push(m, names, part_tree(m, l.p[k].name, l.p[k].from));
+        for (size_t k = 0; k < of.n; k++) jot_push(m, at, jot_whole(m, of.p[k]));
+        jot_push(m, two, names);
+        jot_push(m, two, at);
+        Text text = jot_text(m, two, false);
         bytes_put(m, &told, t->name, strlen(t->name));
         bytes_put(m, &told, text.p, text.n);
     }
     ShelfKey key = shelf_key(told.p, told.n);
     char hex[33];
     for (int i = 0; i < 16; i++) snprintf(hex + 2 * i, 3, "%02x", key.b[i]);
-    out->key = tree_word_of(m, tree_t(hex));
+    out->key = jot_word_of(m, jot_t(hex));
     return true;
 }
 
@@ -390,11 +390,11 @@ static Tree *runs(Mem *m, const Mesh *of, size_t slots, const Ids *parts, uint32
     const Layer *p = mesh_layer(of, "part"), *s = mesh_layer(of, "mat");
     if (p && p->data.kind != OF_U32) p = NULL;
     if (s && s->data.kind != OF_U32) s = NULL;
-    Tree *l = tree_list(m);
+    Tree *l = jot_list(m);
     Ids last = {0}, many = {0};
     if (!slots) slots = 1;
-    for (size_t i = 0; i < slots; i++) { tree_push(m, l, tree_list(m)); PUSH(m, last, 0); PUSH(m, many, 0); }
-#define CLOSE(i) do { if (many.p[i]) { Tree *two = tree_list(m); tree_push(m, two, tree_whole(m, last.p[i])); tree_push(m, two, tree_whole(m, many.p[i])); tree_push(m, l->p[i].is, two); } } while (0)
+    for (size_t i = 0; i < slots; i++) { jot_push(m, l, jot_list(m)); PUSH(m, last, 0); PUSH(m, many, 0); }
+#define CLOSE(i) do { if (many.p[i]) { Tree *two = jot_list(m); jot_push(m, two, jot_whole(m, last.p[i])); jot_push(m, two, jot_whole(m, many.p[i])); jot_push(m, l->p[i].is, two); } } while (0)
     for (size_t t = 0; t < faces_of(of); t++) {
         uint32_t n = p ? AT(p->data.u32, t) : UINT32_MAX, q = first + (n < parts->n ? parts->p[n] : 0), at = s ? AT(s->data.u32, t) : 0;
         if (at >= slots) continue;
@@ -409,8 +409,8 @@ static Tree *runs(Mem *m, const Mesh *of, size_t slots, const Ids *parts, uint32
 /// With others beside it a thing is one part: what is pointed at is the thing.
 static uint32_t whole_part(Mem *m, Tree *table, const char *name, const char *from, V3 at) {
     Tree *v = part_tree(m, name, from);
-    if (at.c[0] != 0.f || at.c[1] != 0.f || at.c[2] != 0.f) tree_set(m, v, "at", tree_reals32(m, at.c, 3));
-    tree_push(m, table, v);
+    if (at.c[0] != 0.f || at.c[1] != 0.f || at.c[2] != 0.f) jot_set(m, v, "at", jot_reals32(m, at.c, 3));
+    jot_push(m, table, v);
     return (uint32_t)table->n - 1;
 }
 /// All of it as one .glb.
@@ -418,7 +418,7 @@ static bool whole_file(Ask *a, const Shown *s, Bytes *out) {
     Mem *m = a->m;
     const RRecipe *r = s->made.r.recipe;
     bool many = s->things.n > 1;
-    Tree *table = tree_list(m);
+    Tree *table = jot_list(m);
     Packed *into = packed_open(m);
     const char *why = NULL;
     for (size_t i = 0; i < s->things.n && !why; i++) {
@@ -434,7 +434,7 @@ static bool whole_file(Ask *a, const Shown *s, Bytes *out) {
                 Ids of = {0};
                 PartsSaid l = parts_said(m, r, t, &of);
                 uint32_t first = (uint32_t)table->n;
-                for (size_t k = 0; k < l.n; k++) tree_push(m, table, part_tree(m, l.p[k].name, l.p[k].from));
+                for (size_t k = 0; k < l.n; k++) jot_push(m, table, part_tree(m, l.p[k].name, l.p[k].from));
                 if (of.n) { p.runs = PACKED_EACH; p.each = runs(m, &b->mesh, b->mats.n, &of, first); }
             }
             why = packed_add(into, &p);
@@ -457,14 +457,14 @@ static bool whole_file(Ask *a, const Shown *s, Bytes *out) {
             Ids count = {0};
             for (size_t k = 0; k < r->placed.n; k++) {
                 const RPlaced *q = &r->placed.p[k];
-                const char *name = tree_word_of(m, q->mesh);
+                const char *name = jot_word_of(m, q->mesh);
                 const BuiltOne *o = ask_one(&s->made.ones, name);
                 if (!o) continue;
                 size_t n = 0;
                 while (n < by.n && strcmp(by.p[n].name, name)) n++;
                 if (n == by.n) { PUSH(m, by, (PackedPiece){.name = name, .many = many}); PUSH(m, count, 0); if (!asset_file(a, o->built, &by.p[n].glb)) return false; }
-                const char *called = ++count.p[n] > 1 ? tree_fmt(m, "%s %u", name, count.p[n]) : name;
-                uint32_t part = whole_part(m, table, called, tree_fmt(m, "line %u", q->span.line), at);
+                const char *called = ++count.p[n] > 1 ? jot_fmt(m, "%s %u", name, count.p[n]) : name;
+                uint32_t part = whole_part(m, table, called, jot_fmt(m, "line %u", q->span.line), at);
                 Xf by_ = xf_move(wide(t->put)), stands = xf_at(d3(q->at.c[0], q->at.c[1], q->at.c[2]), d3(q->rot.c[0], q->rot.c[1], q->rot.c[2]));
                 PUSH(m, by.p[n].stands, (PackedStand){.placed = true, .by = xf_after(&by_, &stands), .part = part});
             }
@@ -478,9 +478,9 @@ static bool whole_file(Ask *a, const Shown *s, Bytes *out) {
 /// Writes its file, unless one of the same things is there already.
 static bool shown_write(Ask *a, const Shown *s) {
     Mem *m = a->m;
-    const char *folder = service_inside(m, a->root, tree_t(FOLDER), &a->wrong), *why;
+    const char *folder = service_inside(m, a->root, jot_t(FOLDER), &a->wrong), *why;
     if (!folder) return false;
-    const char *path = tree_fmt(m, "%s/%s", folder, file_of(m, s)), *own = tree_fmt(m, "%s/.gitignore", folder);
+    const char *path = jot_fmt(m, "%s/%s", folder, file_of(m, s)), *own = jot_fmt(m, "%s/.gitignore", folder);
     struct stat st;
     if (!stat(path, &st)) {
         // Used again: the next call to tidy up is not to take it for one left behind.
@@ -498,9 +498,9 @@ static bool facts_of(Ask *a, const Shown *s, ShownFacts *out) {
     Mem *m = a->m;
     Bytes b;
     if (!shown_write(a, s)) return false;
-    const char *folder = service_inside(m, a->root, tree_t(FOLDER), &a->wrong), *why;
+    const char *folder = service_inside(m, a->root, jot_t(FOLDER), &a->wrong), *why;
     if (!folder) return false;
-    if ((why = service_read(m, tree_fmt(m, "%s/%s", folder, file_of(m, s)), false, &b))) return WRONG(a, "%s", why);
+    if ((why = service_read(m, jot_fmt(m, "%s/%s", folder, file_of(m, s)), false, &b))) return WRONG(a, "%s", why);
     why = service_facts(m, b.p, b.n, out);
     return !why || WRONG(a, "the window cannot draw it: %s%s", why, strstr(why, "many") ? "; show fewer things of it with `of`" : "");
 }
@@ -509,92 +509,92 @@ static bool facts_of(Ask *a, const Shown *s, ShownFacts *out) {
 static const char *picture(Ask *a, const char *rel) {
     Mem *m = a->m;
     Bytes b;
-    const char *p = service_inside(m, a->root, tree_t(rel), &a->wrong), *why;
+    const char *p = service_inside(m, a->root, jot_t(rel), &a->wrong), *why;
     Tree *no_ = NULL;
     if (!p) return NULL;
     if ((why = service_read(m, p, false, &b))) return WRONG(a, "reference %s: %s", rel, why);
     if (b.n < 12) return WRONG(a, "reference %s: failed to fill whole buffer", rel);
     if (memcmp(b.p, "\x89PNG", 4) && memcmp(b.p, "\xFF\xD8\xFF", 3) && (memcmp(b.p, "RIFF", 4) || memcmp(b.p + 8, "WEBP", 4))) return WRONG(a, "reference %s is not a PNG, a JPEG or a WebP picture", rel);
-    const char *root = service_inside(m, a->root, tree_t("."), &no_);
+    const char *root = service_inside(m, a->root, jot_t("."), &no_);
     size_t n = root ? strlen(root) : 0;
     return n && !strncmp(p, root, n) && p[n] == '/' ? p + n + 1 : p;
 }
 static Tree *pins(Ask *a, const ShownFacts *f) {
     Mem *m = a->m;
-    const Tree *asked = tree_get(a->req, "pins");
-    Tree *l = tree_list(m);
+    const Tree *asked = jot_get(a->req, "pins");
+    Tree *l = jot_list(m);
     Text t;
 #define HOW "pins is a list of {\"on\": a part or a bone, \"text\": ...} or {\"at\": [x, y, z], \"text\": ...}"
-    if (tree_none(asked)) return l;
+    if (jot_none(asked)) return l;
     if (asked->kind != JSON_LIST) return WRONG(a, HOW);
     if (asked->n > PINS) return WRONG(a, "%zu pins; a picture holds 24", asked->n);
     for (size_t i = 0; i < asked->n; i++) {
         const Tree *p = asked->p[i].is;
-        Tree *pin = tree_object(m);
-        if (!tree_word(tree_get(p, "text"), &t)) return WRONG(a, HOW);
-        tree_set(m, pin, "text", tree_words(m, tree_t(cut(m, t, 120))));
-        if (tree_word(tree_get(p, "on"), &t) || tree_word(tree_get(p, "part"), &t) || tree_word(tree_get(p, "at"), &t)) {
+        Tree *pin = jot_object(m);
+        if (!jot_word(jot_get(p, "text"), &t)) return WRONG(a, HOW);
+        jot_set(m, pin, "text", jot_words(m, jot_t(cut(m, t, 120))));
+        if (jot_word(jot_get(p, "on"), &t) || jot_word(jot_get(p, "part"), &t) || jot_word(jot_get(p, "at"), &t)) {
             // The window finds where that is, on the model as it is by then.
             Words all = {0};
             for (size_t k = 0; k < f->parts.n; k++) PUSH(m, all, f->parts.p[k]);
             for (size_t k = 0; k < f->bones.n; k++) PUSH(m, all, f->bones.p[k]);
-            const char *name = tree_word_of(m, t);
+            const char *name = jot_word_of(m, t);
             if (!ask_among(&all, name)) return no(a, "part or bone", name, all.p, all.n);
-            tree_set(m, pin, "part", tree_words(m, t));
-        } else if (tree_none(tree_get(p, "at"))) return WRONG(a, HOW);
+            jot_set(m, pin, "part", jot_words(m, t));
+        } else if (jot_none(jot_get(p, "at"))) return WRONG(a, HOW);
         else {
             V3 at;
-            if (!point(a, tree_get(p, "at"), "a pin's at", &at)) return NULL;
+            if (!point(a, jot_get(p, "at"), "a pin's at", &at)) return NULL;
             at = y_up(at);
-            tree_set(m, pin, "at", tree_reals32(m, at.c, 3));
+            jot_set(m, pin, "at", jot_reals32(m, at.c, 3));
         }
-        tree_push(m, l, pin);
+        jot_push(m, l, pin);
     }
     return l;
 }
-static bool finite_of(const Tree *req, const char *key, double *out) { return tree_f64(tree_get(req, key), out) && isfinite(*out); }
+static bool finite_of(const Tree *req, const char *key, double *out) { return jot_f64(jot_get(req, key), out) && isfinite(*out); }
 
-Tree *op_show(Ask *a) {
+Tree *ask_do_show(Ask *a) {
     Mem *m = a->m;
     Text t;
     double x;
     for (size_t i = 0; i < a->req->n; i++) {
-        const char *k = tree_word_of(m, a->req->p[i].key), *all = "";
+        const char *k = jot_word_of(m, a->req->p[i].key), *all = "";
         bool is = !strcmp(k, "op") || !strcmp(k, "root") || !strcmp(k, "write_roots") || !strcmp(k, "id");
         for (int n = 0; n < TAKES_N; n++) is |= !strcmp(k, TAKES[n]);
         if (is) continue;
         const char *near = service_nearest(m, a->req->p[i].key, TAKES, TAKES_N);
-        if (near) return WRONG(a, "show has no %s; did you mean %s?", tree_quoted(m, a->req->p[i].key), tree_quoted(m, tree_t(near)));
-        for (int n = 0; n < TAKES_N; n++) all = tree_fmt(m, "%s%s%s", all, n ? ", " : "", TAKES[n]);
-        return WRONG(a, "show has no %s; it takes %s", tree_quoted(m, a->req->p[i].key), all);
+        if (near) return WRONG(a, "show has no %s; did you mean %s?", jot_quoted(m, a->req->p[i].key), jot_quoted(m, jot_t(near)));
+        for (int n = 0; n < TAKES_N; n++) all = jot_fmt(m, "%s%s%s", all, n ? ", " : "", TAKES[n]);
+        return WRONG(a, "show has no %s; it takes %s", jot_quoted(m, a->req->p[i].key), all);
     }
     const char *rel = said(a, "path"), *w;
     if (!rel) return WRONG(a, "show needs path: a recipe, a .glb or an .fbx");
     From from = {plain(m, rel), {0}};
-    const Tree *of = tree_get(a->req, "of");
-    if (tree_word(of, &t)) { t = tree_trim(t); if (t.n) PUSH(m, from.of, tree_word_of(m, t)); }
-    for (size_t i = 0; of->kind == JSON_LIST && i < of->n; i++) if (tree_word(of->p[i].is, &t)) PUSH(m, from.of, tree_word_of(m, t));
+    const Tree *of = jot_get(a->req, "of");
+    if (jot_word(of, &t)) { t = jot_trim(t); if (t.n) PUSH(m, from.of, jot_word_of(m, t)); }
+    for (size_t i = 0; of->kind == JSON_LIST && i < of->n; i++) if (jot_word(of->p[i].is, &t)) PUSH(m, from.of, jot_word_of(m, t));
     // Its keys are put in the order the file has them, at the end.
-    const char *title = cut(m, tree_t((w = said(a, "title")) ? w : name_of(m, &from)), 80);
-    Tree *step = tree_object(m), *camera = tree_object(m), *was = NULL, *earlier = NULL;
-    if ((w = said(a, "note"))) tree_set(m, step, "note", tree_words(m, tree_t(cut(m, tree_t(w), 280))));
+    const char *title = cut(m, jot_t((w = said(a, "title")) ? w : name_of(m, &from)), 80);
+    Tree *step = jot_object(m), *camera = jot_object(m), *was = NULL, *earlier = NULL;
+    if ((w = said(a, "note"))) jot_set(m, step, "note", jot_words(m, jot_t(cut(m, jot_t(w), 280))));
     if ((w = said(a, "overlay"))) {
         bool is = false;
         for (int i = 0; i < OVERLAYS_N; i++) is |= !strcmp(OVERLAYS[i], w);
         if (!is) return no(a, "overlay", w, OVERLAYS, OVERLAYS_N);
-        if (strcmp(w, "lit")) tree_set(m, step, "overlay", tree_words(m, tree_t(w)));
+        if (strcmp(w, "lit")) jot_set(m, step, "overlay", jot_words(m, jot_t(w)));
     }
-    if (finite_of(a->req, "turn", &x)) tree_set(m, camera, "turn", tree_real(m, x));
-    if (finite_of(a->req, "tilt", &x)) tree_set(m, camera, "tilt", tree_real(m, x < -89. ? -89. : x > 89. ? 89. : x));
-    if (finite_of(a->req, "zoom", &x)) tree_set(m, camera, "zoom", tree_real(m, x < 0.1 ? 0.1 : x > 200. ? 200. : x));
-    if (!tree_none(tree_get(a->req, "at"))) {
+    if (finite_of(a->req, "turn", &x)) jot_set(m, camera, "turn", jot_real(m, x));
+    if (finite_of(a->req, "tilt", &x)) jot_set(m, camera, "tilt", jot_real(m, x < -89. ? -89. : x > 89. ? 89. : x));
+    if (finite_of(a->req, "zoom", &x)) jot_set(m, camera, "zoom", jot_real(m, x < 0.1 ? 0.1 : x > 200. ? 200. : x));
+    if (!jot_none(jot_get(a->req, "at"))) {
         V3 at;
-        if (!point(a, tree_get(a->req, "at"), "at", &at)) return NULL;
+        if (!point(a, jot_get(a->req, "at"), "at", &at)) return NULL;
         at = y_up(at);
-        tree_set(m, camera, "at", tree_reals32(m, at.c, 3));
+        jot_set(m, camera, "at", jot_reals32(m, at.c, 3));
     }
-    if (camera->n) tree_set(m, step, "camera", camera);
-    if ((w = said(a, "reference"))) { const char *p = picture(a, w); if (!p) return NULL; tree_set(m, step, "reference", tree_words(m, tree_t(p))); }
+    if (camera->n) jot_set(m, step, "camera", camera);
+    if ((w = said(a, "reference"))) { const char *p = picture(a, w); if (!p) return NULL; jot_set(m, step, "reference", jot_words(m, jot_t(p))); }
     Shown made, against;
     ShownFacts facts;
     if (!shown_file(a, &from, &made) || !facts_of(a, &made, &facts)) return NULL;
@@ -603,16 +603,16 @@ Tree *op_show(Ask *a) {
         for (size_t i = 0; i < facts.clips.n && !is; i++) if (!strcmp(facts.clips.p[i], w)) is = w;
         for (size_t i = 0; i < facts.clips.n && !is; i++) if (!strcasecmp(facts.clips.p[i], w)) is = facts.clips.p[i];
         if (!is) return no(a, "clip", w, facts.clips.p, facts.clips.n);
-        tree_set(m, step, "clip", tree_words(m, tree_t(is)));
+        jot_set(m, step, "clip", jot_words(m, jot_t(is)));
     }
-    if (finite_of(a->req, "time", &x)) tree_set(m, step, "time", tree_real(m, fmax(x, 0.)));
+    if (finite_of(a->req, "time", &x)) jot_set(m, step, "time", jot_real(m, fmax(x, 0.)));
     Tree *pinned = pins(a, &facts);
     if (!pinned) return NULL;
-    if (pinned->n) tree_set(m, step, "pins", pinned);
-    const Tree *before = tree_get(a->req, "before");
-    bool held = tree_word(before, &t) && tree_trim(t).n, asked = held || tree_yes(before);
+    if (pinned->n) jot_set(m, step, "pins", pinned);
+    const Tree *before = jot_get(a->req, "before");
+    bool held = jot_word(before, &t) && jot_trim(t).n, asked = held || jot_yes(before);
     if (held) {
-        const char *p = tree_word_of(m, t);
+        const char *p = jot_word_of(m, t);
         From other = {plain(m, p), {0}};
         if (!ask_figure_file(p)) other.of = from.of;
         if (!shown_file(a, &other, &against)) return NULL;
@@ -623,34 +623,34 @@ Tree *op_show(Ask *a) {
     Tree *steps = state_read(m, a->root), *whose = from_said(m, &from);
     const char *file = file_of(m, &made), *then = NULL;
     if (steps->n) was = steps->p[steps->n - 1].is;
-    bool same = was && tree_same(tree_get(was, "from"), whose) && tree_is(tree_get(was, "file"), file);
+    bool same = was && jot_same(jot_get(was, "from"), whose) && jot_is(jot_get(was, "file"), file);
     uint64_t id = 0, at = (uint64_t)time(NULL);
-    if (was) tree_u64(tree_get(was, "id"), &id);
-    if (same) tree_u64(tree_get(was, "at"), &at);
+    if (was) jot_u64(jot_get(was, "id"), &id);
+    if (same) jot_u64(jot_get(was, "at"), &at);
     id = was ? id + !same : 1;
-    for (size_t i = 0; i < steps->n; i++) if (tree_same(tree_get(steps->p[i].is, "from"), whose)) earlier = steps->p[i].is;
+    for (size_t i = 0; i < steps->n; i++) if (jot_same(jot_get(steps->p[i].is, "from"), whose)) earlier = steps->p[i].is;
     if (held) then = file_of(m, &against);
-    else if (earlier && tree_word(tree_get(earlier, tree_is(tree_get(earlier, "file"), file) ? "before" : "file"), &t)) then = tree_word_of(m, t);
+    else if (earlier && jot_word(jot_get(earlier, jot_is(jot_get(earlier, "file"), file) ? "before" : "file"), &t)) then = jot_word_of(m, t);
     if (then && !strcmp(then, file)) then = NULL;
-    if (then) tree_set(m, step, "before", tree_words(m, tree_t(then)));
-    if (asked && then) tree_set(m, step, "compare", tree_bool(m, true));
-    tree_set(m, step, "id", tree_whole(m, (int64_t)id));
-    tree_set(m, step, "title", tree_words(m, tree_t(title)));
-    tree_set(m, step, "file", tree_words(m, tree_t(file)));
-    tree_set(m, step, "at", tree_whole(m, (int64_t)at));
-    tree_set(m, step, "from", whose);
+    if (then) jot_set(m, step, "before", jot_words(m, jot_t(then)));
+    if (asked && then) jot_set(m, step, "compare", jot_bool(m, true));
+    jot_set(m, step, "id", jot_whole(m, (int64_t)id));
+    jot_set(m, step, "title", jot_words(m, jot_t(title)));
+    jot_set(m, step, "file", jot_words(m, jot_t(file)));
+    jot_set(m, step, "at", jot_whole(m, (int64_t)at));
+    jot_set(m, step, "from", whose);
     step = step_of(m, step);
     if (!step) give_up("a step that is none");
-    Tree *v = tree_object(m);
-    tree_set(m, v, "shown", tree_words(m, tree_t(title)));
-    tree_set(m, v, "step", tree_whole(m, (int64_t)id));
-    tree_set(m, v, "tris", tree_whole(m, (int64_t)facts.tris));
-    if (facts.clips.n && tree_none(tree_get(step, "clip"))) { Tree *l = tree_list(m); for (size_t i = 0; i < facts.clips.n; i++) tree_push(m, l, tree_words(m, tree_t(facts.clips.p[i]))); tree_set(m, v, "clips", l); }
-    if (asked && !then) tree_set(m, v, "note", tree_words(m, tree_t("nothing else of it was shown before, so there is no before to hold it against")));
-    if (was && tree_same(was, step)) tree_set(m, v, "unchanged", tree_bool(m, true));
+    Tree *v = jot_object(m);
+    jot_set(m, v, "shown", jot_words(m, jot_t(title)));
+    jot_set(m, v, "step", jot_whole(m, (int64_t)id));
+    jot_set(m, v, "tris", jot_whole(m, (int64_t)facts.tris));
+    if (facts.clips.n && jot_none(jot_get(step, "clip"))) { Tree *l = jot_list(m); for (size_t i = 0; i < facts.clips.n; i++) jot_push(m, l, jot_words(m, jot_t(facts.clips.p[i]))); jot_set(m, v, "clips", l); }
+    if (asked && !then) jot_set(m, v, "note", jot_words(m, jot_t("nothing else of it was shown before, so there is no before to hold it against")));
+    if (was && jot_same(was, step)) jot_set(m, v, "unchanged", jot_bool(m, true));
     else {
         if (same) steps->n--;
-        tree_push(m, steps, step);
+        jot_push(m, steps, step);
         if (!state_write(a, steps)) v = NULL;
     }
     pthread_mutex_unlock(&a->s->shows);
@@ -659,32 +659,32 @@ Tree *op_show(Ask *a) {
 
 /// After a call that may have changed what is shown: the newest step is made again, and says what it was before. Costs a file that is not there
 /// when nothing is shown, and never fails the call it follows.
-void op_shown_again(Ask *a, Tree *answer) {
+void ask_do_shown_again(Ask *a, Tree *answer) {
     Mem *m = a->m;
     Tree *steps = state_read(m, a->root), *kept = a->wrong;
     static const char *const OF[] = {"recipe", "path"};
     if (!steps->n) return;
-    const Tree *last = steps->p[steps->n - 1].is, *whose = tree_get(last, "from");
+    const Tree *last = steps->p[steps->n - 1].is, *whose = jot_get(last, "from");
     From from = {"", {0}};
     Text t;
     const char *p;
-    if (tree_word(tree_get(whose, "path"), &t)) from.path = tree_word_of(m, t);
-    const Tree *of = tree_get(whose, "of");
-    for (size_t i = 0; of->kind == JSON_LIST && i < of->n; i++) if (tree_word(of->p[i].is, &t)) PUSH(m, from.of, tree_word_of(m, t));
+    if (jot_word(jot_get(whose, "path"), &t)) from.path = jot_word_of(m, t);
+    const Tree *of = jot_get(whose, "of");
+    for (size_t i = 0; of->kind == JSON_LIST && i < of->n; i++) if (jot_word(of->p[i].is, &t)) PUSH(m, from.of, jot_word_of(m, t));
     bool mine = ask_figure_file(from.path);
     for (int i = 0; i < 2; i++) if ((p = said(a, OF[i]))) mine |= !strcmp(plain(m, p), from.path);
     Shown made;
-    if (mine && shown_file(a, &from, &made) && !tree_is(tree_get(last, "file"), file_of(m, &made)) && shown_write(a, &made)) {
+    if (mine && shown_file(a, &from, &made) && !jot_is(jot_get(last, "file"), file_of(m, &made)) && shown_write(a, &made)) {
         pthread_mutex_lock(&a->s->shows);
         steps = state_read(m, a->root);
         // Another call may have shown something else while this one was made.
         Tree *now = steps->n ? steps->p[steps->n - 1].is : NULL;
-        if (now && tree_same(tree_get(now, "id"), tree_get(last, "id")) && tree_same(tree_get(now, "file"), tree_get(last, "file"))) {
-            tree_set(m, now, "before", tree_copy(m, tree_get(now, "file")));
-            tree_set(m, now, "file", tree_words(m, tree_t(file_of(m, &made))));
-            tree_set(m, now, "at", tree_whole(m, (int64_t)time(NULL)));
+        if (now && jot_same(jot_get(now, "id"), jot_get(last, "id")) && jot_same(jot_get(now, "file"), jot_get(last, "file"))) {
+            jot_set(m, now, "before", jot_copy(m, jot_get(now, "file")));
+            jot_set(m, now, "file", jot_words(m, jot_t(file_of(m, &made))));
+            jot_set(m, now, "at", jot_whole(m, (int64_t)time(NULL)));
             steps->p[steps->n - 1].is = step_of(m, now);
-            if (steps->p[steps->n - 1].is && state_write(a, steps)) tree_set(m, answer, "viewport", tree_words(m, tree_t("updated")));
+            if (steps->p[steps->n - 1].is && state_write(a, steps)) jot_set(m, answer, "viewport", jot_words(m, jot_t("updated")));
         }
         pthread_mutex_unlock(&a->s->shows);
     }

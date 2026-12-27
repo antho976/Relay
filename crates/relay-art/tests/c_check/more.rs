@@ -22,7 +22,7 @@ extern "C" {
     fn built_make(t: *mut c_void, m: *mut Mem, r: *const Recipe, root: *const c_char, only: *const *const c_char, many: usize, how: *const How, out: *mut List<One>, w: *mut Wrong) -> bool;
     fn built_far(b: *const c_void, n: *mut usize) -> *const Far;
     fn built_size() -> usize;
-    pub fn tree_text(m: *mut Mem, t: *const c_void, pretty: bool) -> Text;
+    pub fn jot_text(m: *mut Mem, t: *const c_void, pretty: bool) -> Text;
 }
 pub const FILE: &str = "recipe.star";
 pub fn root() -> String { concat!(env!("CARGO_MANIFEST_DIR"), "/tests/whole").into() }
@@ -30,7 +30,7 @@ pub fn said(k: &str) -> Option<String> { std::env::var(k).ok() }
 pub struct Tool(pub *mut c_void);
 impl Tool { pub fn new(threads: u32) -> Tool { Tool(unsafe { make_open(&Set { threads, shelf: std::ptr::null() }) }) } }
 impl Drop for Tool { fn drop(&mut self) { unsafe { make_close(self.0) } } }
-pub fn json(m: *mut Mem, t: *const c_void) -> String { unsafe { tree_text(m, t, false) }.get() }
+pub fn json(m: *mut Mem, t: *const c_void) -> String { unsafe { jot_text(m, t, false) }.get() }
 impl One {
     /// The key stands behind the name.
     pub fn key(&self) -> String { let k: [u8; 32] = unsafe { std::ptr::read((self.built as *const u8).add(8).cast()) }; k.iter().map(|b| format!("{b:02x}")).collect() }

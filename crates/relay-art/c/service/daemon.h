@@ -43,4 +43,4 @@ const char *client_epitaph(Mem *m, const Tree *v);
 
 int mcp_serve(const char *root);            // mcp.c: until its input ends; what the program ends with
 Tree *mcp_request(Mem *m, Text name, const Tree *args, const char *root);               // NULL: no such tool
-int words_main(int argc, char **argv);      // words.c: the command line of relay-art
+int serve_words(int argc, char **argv);      // words.c: the command line of relay-art

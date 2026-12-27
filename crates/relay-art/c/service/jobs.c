@@ -15,18 +15,18 @@ static int64_t since(double t) { double s = service_clock() - t; return s > 0. ?
 #define HOLD(s) pthread_mutex_lock(&(s)->lock)
 #define FREE(s) pthread_mutex_unlock(&(s)->lock)
 
-static const char *word(Mem *m, const Tree *req, const char *key) { Text t; return tree_word(tree_get(req, key), &t) ? tree_word_of(m, t) : NULL; }
-static const Tree *first(const Tree *req, const char *const *keys, size_t n) { for (size_t i = 0; i < n; i++) if (tree_get(req, keys[i])->kind == JSON_TEXT) return tree_get(req, keys[i]); return NULL; }
+static const char *word(Mem *m, const Tree *req, const char *key) { Text t; return jot_word(jot_get(req, key), &t) ? jot_word_of(m, t) : NULL; }
+static const Tree *first(const Tree *req, const char *const *keys, size_t n) { for (size_t i = 0; i < n; i++) if (jot_get(req, keys[i])->kind == JSON_TEXT) return jot_get(req, keys[i]); return NULL; }
 const char *service_file_of(const Tree *req) { const Tree *t = first(req, (const char *const[]){"recipe", "path"}, 2); return t ? t->text.p : NULL; }
-bool service_is_work(const Tree *req) { const Tree *op = tree_get(req, "op"); return !(tree_is(op, "ping") || tree_is(op, "spec") || tree_is(op, "stats") || tree_is(op, "now")); }
+bool service_is_work(const Tree *req) { const Tree *op = jot_get(req, "op"); return !(jot_is(op, "ping") || jot_is(op, "spec") || jot_is(op, "stats") || jot_is(op, "now")); }
 
 // ---- calls
 void service_begin(Service *s, ServiceJob *j, Mem *m, const Tree *req, int line) {
     const char *op = word(m, req, "op"), *file = service_file_of(req), *root = word(m, req, "root");
     const Tree *of = first(req, (const char *const[]){"recipe", "path", "a", "kind"}, 4);
     // Without white space behind it: a stone before it holds what is in front.
-    Text t = tree_trim(tree_t(tree_fmt(m, ".%s %s", op ? op : "?", of ? tree_word_of(m, of->text) : "")));
-    *j = (ServiceJob){.of = tree_word_of(m, t) + 1, .file = file ? tree_word_of(m, tree_t(file)) : "", .root = root ? root : "", .begun = service_clock(), .line = line, .m = m};
+    Text t = jot_trim(jot_t(jot_fmt(m, ".%s %s", op ? op : "?", of ? jot_word_of(m, of->text) : "")));
+    *j = (ServiceJob){.of = jot_word_of(m, t) + 1, .file = file ? jot_word_of(m, jot_t(file)) : "", .root = root ? root : "", .begun = service_clock(), .line = line, .m = m};
     HOLD(s);
     j->before = s->last;
     if (s->last) s->last->after = j; else s->jobs = j;
@@ -43,34 +43,34 @@ bool service_goes_on(Service *s, const ServiceJob *j) { HOLD(s); bool on = !s->o
 Tree *service_ended(Mem *m, const char *why) {
     if (!why) why = "nobody waited for it any more";
     Tree *v = service_fail(m, "ended: %s. Nothing is wrong with the recipe: ask again", why);
-    tree_set(m, v, "ended", tree_words(m, tree_t(why)));
+    jot_set(m, v, "ended", jot_words(m, jot_t(why)));
     return v;
 }
 Tree *service_others(Service *s, Mem *m, const char *root) {
-    Tree *l = tree_list(m);
+    Tree *l = jot_list(m);
     HOLD(s);
     for (const ServiceJob *j = s->jobs; j; j = j->after) {
         if (!strcmp(j->root, root) || j->gone != 0.) continue;
-        Tree *o = tree_object(m);
-        tree_set(m, o, "call", tree_words(m, tree_t(j->of)));
-        tree_set(m, o, "folder", tree_words(m, tree_t(j->root)));
-        tree_set(m, o, "seconds", tree_whole(m, since(j->begun)));
-        tree_push(m, l, o);
+        Tree *o = jot_object(m);
+        jot_set(m, o, "call", jot_words(m, jot_t(j->of)));
+        jot_set(m, o, "folder", jot_words(m, jot_t(j->root)));
+        jot_set(m, o, "seconds", jot_whole(m, since(j->begun)));
+        jot_push(m, l, o);
     }
     FREE(s);
     return l;
 }
 Tree *service_end_of(Service *s, Mem *m, const char *root, const char *why) {
-    Tree *l = tree_list(m);
+    Tree *l = jot_list(m);
     HOLD(s);
     for (ServiceJob *j = s->jobs; j; j = j->after) {
         if (strcmp(j->root, root) || j->gone != 0.) continue;
-        j->why = tree_word_of(j->m, tree_t(why));
+        j->why = jot_word_of(j->m, jot_t(why));
         j->gone = service_clock();
-        Tree *o = tree_object(m);
-        tree_set(m, o, "call", tree_words(m, tree_t(j->of)));
-        tree_set(m, o, "seconds", tree_whole(m, since(j->begun)));
-        tree_push(m, l, o);
+        Tree *o = jot_object(m);
+        jot_set(m, o, "call", jot_words(m, jot_t(j->of)));
+        jot_set(m, o, "seconds", jot_whole(m, since(j->begun)));
+        jot_push(m, l, o);
     }
     FREE(s);
     return l;
@@ -91,7 +91,7 @@ bool service_stuck(Service *s) {
     FREE(s);
     return is;
 }
-void service_because(Service *s, const char *why) { HOLD(s); if (!s->why) s->why = tree_word_of(&s->said, tree_t(why)); FREE(s); }
+void service_because(Service *s, const char *why) { HOLD(s); if (!s->why) s->why = jot_word_of(&s->said, jot_t(why)); FREE(s); }
 void service_over(Service *s, void (*tell)(void *of, int line, const Tree *answer), void *of) {
     HOLD(s);
     s->over = true;
@@ -154,10 +154,10 @@ const char *service_now(Service *s, Mem *m, const char *file) {
     const char *o = NULL;
     size_t many = 0;
     for (const Doing *d = before(s, UINT64_MAX, NULL, file); d; d = before(s, d->id, NULL, file), many++) {
-        if (!many) o = tree_fmt(m, "%s (%.0f s)", d->what, (double)(float)(service_clock() - d->since));
-        else if (many < 3) o = tree_fmt(m, "%s, %s", o, d->what);
+        if (!many) o = jot_fmt(m, "%s (%.0f s)", d->what, (double)(float)(service_clock() - d->since));
+        else if (many < 3) o = jot_fmt(m, "%s, %s", o, d->what);
     }
-    if (many > 3) o = tree_fmt(m, "%s and %zu more", o, many - 3);
+    if (many > 3) o = jot_fmt(m, "%s and %zu more", o, many - 3);
     if (!o && file && file[0]) {
         o = "the daemon knows of no such call any more; if this goes on, stop it and ask again";
         for (const ServiceJob *j = s->jobs; j; j = j->after) if (!strcmp(j->file, file)) o = "at work";
@@ -166,17 +166,17 @@ const char *service_now(Service *s, Mem *m, const char *file) {
     return o;
 }
 Tree *service_calls(Service *s, Mem *m) {
-    Tree *l = tree_list(m);
+    Tree *l = jot_list(m);
     HOLD(s);
     for (const ServiceJob *j = s->jobs; j; j = j->after) {
-        Tree *o = tree_object(m), *all = tree_list(m);
-        tree_set(m, o, "call", tree_words(m, tree_t(j->of)));
-        tree_set(m, o, "seconds", tree_whole(m, since(j->begun)));
+        Tree *o = jot_object(m), *all = jot_list(m);
+        jot_set(m, o, "call", jot_words(m, jot_t(j->of)));
+        jot_set(m, o, "seconds", jot_whole(m, since(j->begun)));
         // Of many things done side by side the two begun last say most.
-        for (const Doing *d = before(s, UINT64_MAX, j, NULL); d && all->n < 2; d = before(s, d->id, j, NULL)) tree_push(m, all, tree_say(m, "%s (%lld s)", d->what, (long long)since(d->since)));
-        if (all->n) tree_set(m, o, "doing", all);
-        if (j->gone != 0.) tree_set(m, o, "nobody_waits", tree_bool(m, true));
-        tree_push(m, l, o);
+        for (const Doing *d = before(s, UINT64_MAX, j, NULL); d && all->n < 2; d = before(s, d->id, j, NULL)) jot_push(m, all, jot_say(m, "%s (%lld s)", d->what, (long long)since(d->since)));
+        if (all->n) jot_set(m, o, "doing", all);
+        if (j->gone != 0.) jot_set(m, o, "nobody_waits", jot_bool(m, true));
+        jot_push(m, l, o);
     }
     FREE(s);
     return l;
@@ -189,7 +189,7 @@ static unsigned quota(void) {
     unsigned best = 0;
     FILE *f = fopen("/proc/self/cgroup", "rb");
     while (f && fgets(line, sizeof line, f)) if (!strncmp(line, "0::", 3)) {
-        Text t = tree_trim(tree_t(line + 3));
+        Text t = jot_trim(jot_t(line + 3));
         while (t.n && *t.p == '/') { t.p++; t.n--; }
         snprintf(at, sizeof at, "/sys/fs/cgroup%s%.*s", t.n ? "/" : "", TREE_T(t));
         break;
@@ -215,7 +215,7 @@ unsigned service_threads(Service *s) {
         unsigned of = quota(), most = n > 0 && n < 4096 ? (unsigned)n : 1;
         char *end;
         unsigned long k = asked ? strtoul(asked, &end, 10) : 0;
-        if (k && k < most && !tree_trim(tree_t(end)).n) most = (unsigned)k;
+        if (k && k < most && !jot_trim(jot_t(end)).n) most = (unsigned)k;
         s->many = of && of < most ? of : most;
         s->looked = service_clock();
     }
