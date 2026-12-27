@@ -52,6 +52,10 @@ static void spoilt(int many) {
             if (!jot_there(v, "new") || !jot_is(jot_get(v, "new"), jot_fmt(&m, "%d", i))) SAY("a key that was set is not there\n");
             jot_drop(v, "op");
             if (!jot_none(jot_get(v, "op"))) SAY("a key that was dropped is there\n");
+            const Tree *last = v->p[v->n - 1].is;
+            const size_t had = v->n;
+            jot_out(v, "id");
+            if (v->n != had - 1 || !jot_none(jot_get(v, "id")) || (had > 1 && jot_get(v, "new") != last)) SAY("a key that was taken out left the wrong one\n");
         } else if (v->kind == JSON_LIST) { jot_push(&m, v, jot_null(&m)); if (!jot_none(jot_at(v, v->n - 1)) || !jot_none(jot_at(v, v->n))) SAY("what was put last is not last\n"); }
         Text x;
         if (jot_word(v, &x)) { jot_quoted(&m, x); jot_trim(x); jot_find(x, "\n"); for (size_t at = 0, l; at < x.n; at += l) jot_letter(x, at, &l); }

@@ -70,6 +70,10 @@ void jot_drop(Tree *of, const char *key) {
     memmove(of->p + i, of->p + i + 1, (of->n - i - 1) * sizeof *of->p);
     of->n--;
 }
+void jot_out(Tree *of, const char *key) {
+    size_t i = place_of(of, jot_t(key));
+    if (i != SIZE_MAX) of->p[i] = of->p[--of->n];
+}
 const Tree *jot_get_text(const Tree *of, Text key) { size_t i = place_of(of, key); return i == SIZE_MAX ? &NOTHING : of->p[i].is; }
 const Tree *jot_get(const Tree *of, const char *key) { return jot_get_text(of, jot_t(key)); }
 Tree *jot_there(Tree *of, const char *key) { size_t i = place_of(of, jot_t(key)); return i == SIZE_MAX ? NULL : of->p[i].is; }

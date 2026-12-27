@@ -80,7 +80,7 @@ static Tree *build(Duty *a, const char *rel) {
         const DutyBody *b = &bodies.p[i];
         Tree *v = duty_measured(a, b);
         // The tree is for `rig`: here it would be said again at each build.
-        jot_drop(v, "tree");
+        jot_out(v, "tree");
         jot_set(m, v, "cached", jot_bool(m, false));
         jot_set(m, v, "ms", jot_real(m, duty_round2(b->ms)));
         painted(m, v, b, check_rules(&cfg, b->name));

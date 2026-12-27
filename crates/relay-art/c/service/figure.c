@@ -509,7 +509,7 @@ Tree *service_convert(FigureCall *k) {
     const Bytes b = fig_write(own, &f, &maps, true);
     if (!written(k, out, &b)) return NULL;
     Tree *v = service_figure_said(k, &f, false);
-    jot_drop(v, "tree");
+    jot_out(v, "tree");
     jot_set(m, v, "written", jot_words(m, jot_t(out)));
     jot_set(m, v, "bytes", jot_whole(m, (int64_t)b.n));
     return v;

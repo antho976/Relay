@@ -51,6 +51,8 @@ fgets
 floor
 floorf
 fma
+fmax
+fmin
 fmod
 fmodf
 fopen
@@ -76,6 +78,8 @@ log2
 log2f
 logf
 longjmp
+lround
+lroundf
 lseek
 lstat
 mallinfo2
