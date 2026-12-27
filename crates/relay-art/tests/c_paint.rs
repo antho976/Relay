@@ -364,7 +364,7 @@ fn every_stuff() -> String {
         let mut mats = String::new();
         for (k, name) in some.iter().enumerate() {
             let at = format!("({}, 0, 0)", k as f64 * 0.5);
-            text += &match k % 3 { 0 => format!("a.add(solid.box((.4, .3, .2), at={at}, bev=.01), 'M{k}')\n"), 1 => format!("a.add(solid.ball(.15, at={at}), 'M{k}')\n"), _ => format!("a.add(solid.cylinder(.1, .5, at={at}), 'M{k}')\n") };
+            text += &match k % 3 { 0 => format!("a.add(solid.box((.4, .3, .2), at={at}, bev=.01), 'M{k}')\n"), 1 => format!("a.add(solid.ball(.15, at={at}), 'M{k}')\n"), _ => format!("a.add(solid.cyl(.1, .5, at={at}), 'M{k}')\n") };
             mats += &format!("'M{k}': tex.like('{name}'), ");
         }
         text += &format!("a.texture({{{mats}}}, size={}{}).done()\n", [512, 256][i % 2], if i % 3 == 0 { ", light=True" } else { "" });
@@ -462,3 +462,84 @@ fn every_stuff_is_painted_the_same() { paint_all_of(&things(&every_stuff(), "stu
 fn recipes_are_painted_the_same() {
     for file in ["textures.star", "modelling.star", "world.star"] { let text = std::fs::read_to_string(format!("recipes/{file}")).unwrap(); paint_all_of(&things(&text, file), file) }
 }
+
+/// A field made of all there is, but what a thing of cloth or flesh has to be there for.
+fn wild(r: &mut Rng, deep: u32, on: &Mesh) -> Field {
+    use relay_art::tex::field::{How, Kind, Lie, LineIs, Pattern};
+    use relay_art::tex::way::{On, Way};
+    let p = |r: &mut Rng| { let v = on.positions[r.next() as usize % on.positions.len()]; v.map(|x| x as f64 + (r.f() as f64 - 0.5) * 0.02) };
+    let way = |r: &mut Rng| {
+        let n = 2 + r.next() % 4;
+        let (a, out) = (p(r), r.next() % 3);
+        let mut of: Vec<On> = (0..n).map(|_| { let q = p(r); if out == 0 || out == 2 && r.next() % 2 == 0 { On::Out(a, [q[0] - a[0], q[1] - a[1], q[2] - a[2] + 0.01]) } else { On::Near(q) } }).collect();
+        if r.next() % 3 == 0 { of.push(of[0]) }
+        Way(if r.next() % 4 == 0 { vec![of.clone(), vec![On::Near(p(r)), On::Near(p(r))]] } else { vec![of] })
+    };
+    let wide = |r: &mut Rng| [0.0005, 0.002, 0.004, 0.01, 0.03][r.next() as usize % 5];
+    if deep > 0 && r.next() % 3 > 0 {
+        let of = wild(r, deep - 1, on);
+        return match r.next() % 7 {
+            0 | 1 => Field::Step { of: Box::new(of), a: r.f() as f64 * 0.5, b: r.f() as f64 },
+            2 => Field::Curve { of: Box::new(of), points: vec![[0., 0.1], [0.4, 0.9], [1., 0.3]] },
+            3 => Field::Wave { of: Box::new(of), period: 0.13 },
+            4 => Field::Pow { of: Box::new(of), by: 1.7 },
+            _ => Field::Op { how: [How::Add, How::Sub, How::Mul, How::Min, How::Max][r.next() as usize % 5], of: vec![of, wild(r, deep - 1, on)] },
+        };
+    }
+    match r.next() % 20 {
+        0 => Field::Rim(wide(r)),
+        1 => Field::Crease(wide(r)),
+        2 | 3 => Field::Line { points: way(r), is: [LineIs::Off, LineIs::Side, LineIs::Along][r.next() as usize % 3] },
+        4 => Field::Stitch { points: way(r), long: 0.006, gap: 0.003, wide: 0.002, off: 0.004 },
+        5 => Field::Stamp { at: p(r), up: [[0., 0., 1.], [0., 0., 0.], [1., 1., 0.]][r.next() as usize % 3], dir: (r.next() % 2 == 0).then_some([0.2, -1., 0.1]), size: [0.1, 0.07], loops: if r.next() % 2 == 0 { vec![] } else { vec![vec![[-1., -1.], [1., -1.], [0., 1.]]] }, ring: [0., 0.004][r.next() as usize % 2], soft: 0.001, deep: 0.05 },
+        6 => Field::Raised { wide: wide(r), by: 0.0005 },
+        7 => Field::Sunk { wide: wide(r), by: 0.0005 },
+        8 => Field::Ao(0.05), 9 => Field::Edge(wide(r)), 10 => Field::Thin(0.03), 11 => Field::Proud(0.006),
+        12 => Field::Beside { r: 0.03, of: vec![r.next() % 5, 1] },
+        13 => Field::Part, 14 => Field::Num(r.f() as f64),
+        15 => Field::Mark("use".into()),
+        _ => {
+            let mut q = Pattern::new([Kind::Fbm, Kind::Fibres, Kind::Wood, Kind::Bricks, Kind::Brick, Kind::Cells, Kind::Weave, Kind::End, Kind::Joint, Kind::Scratches, Kind::Heads][r.next() as usize % 11], [0.002, 0.02, 0.1][r.next() as usize % 3]);
+            q.seed = r.next() % 9;
+            q.laid = [Lie::Model, Lie::Piece, Lie::Combed][r.next() as usize % 3];
+            if matches!(q.kind, Kind::Wood | Kind::End | Kind::Joint) { q.boards = 0.09 }
+            Field::Noise(q)
+        }
+    }
+}
+fn wild_coat(r: &mut Rng, on: &Mesh) -> Layer {
+    use relay_art::tex::Paint;
+    let mut l = Layer::default();
+    let paint = |r: &mut Rng| match r.next() % 4 { 0 => Paint::One([r.f() as f64, r.f() as f64, r.f() as f64]), 1 => Paint::Scan { of: "bark", tint: Default::default(), scale: 1. }, _ => Paint::Ramp(wild(r, 2, on), vec![[r.f() as f64, 0.1, 0.2], [0.7, r.f() as f64, 0.1], [0.05; 3]]) };
+    if r.next() % 4 > 0 { l.color = Some(paint(r)) }
+    if r.next() % 2 > 0 { l.rough = Some(wild(r, 1, on)) }
+    if r.next() % 4 == 0 { l.metal = Some(wild(r, 1, on)) }
+    if r.next() % 2 > 0 { l.height = Some(Field::Op { how: relay_art::tex::field::How::Mul, of: vec![wild(r, 1, on), Field::Num(0.0015)] }) }
+    if r.next() % 5 > 0 { l.mask = Some(wild(r, 2, on)) }
+    if r.next() % 6 == 0 { l.glow = Some(paint(r)) }
+    if r.next() % 6 == 0 { l.alpha = Some(wild(r, 2, on)) }
+    if r.next() % 5 == 0 { l.lean = Some(Box::new([wild(r, 1, on), wild(r, 1, on), Field::Num(0.2)])) }
+    l.fill = [0., 0.5, 1.][r.next() as usize % 3];
+    if r.next() % 4 == 0 { l.level = [0.003, 0.02][r.next() as usize % 2] }
+    l.multiply = r.next() % 4 == 0;
+    if r.next() % 2 == 0 { l.grain = Some([(0, 1.), (3, 1.), (11, 2.), (24, 0.5)][r.next() as usize % 4]) }
+    l
+}
+/// The things of `every_stuff`, with coats drawn by lot in place of their own.
+fn wild_things(seed: u32) -> Vec<Thing> {
+    let mut r = Rng(seed);
+    let mut all = things(&every_stuff(), "wild");
+    for x in &mut all {
+        // Rubbed here and there, as `wear` marks a shape.
+        for m in std::iter::once(&mut x.f.mesh).chain(x.high.as_mut().map(|h| &mut h.0)) { let v = m.positions.iter().map(|p| (p[0] * 40.).sin().abs()).collect::<Vec<f32>>(); m.set_layer("mark:use", Domain::Point, Data::F32(Arc::new(v))) }
+        x.t.size = 256;
+        x.t.margin = 2 + r.next() % 6;
+        x.name = format!("{} of {seed}", x.name);
+        for m in &mut x.t.mats { let n = 1 + r.next() as usize % 4; m.1.layers = (0..n).map(|_| wild_coat(&mut r, &x.f.mesh)).collect() }
+        x.t.over = (0..r.next() % 2).map(|_| wild_coat(&mut r, &x.f.mesh)).collect();
+        if r.next() % 5 == 0 { x.t.mats.pop(); }
+    }
+    all
+}
+#[test]
+fn whatever_coats_are_painted_the_same() { for seed in 1..=6 { paint_all_of(&wild_things(seed), "coats by lot") } }
