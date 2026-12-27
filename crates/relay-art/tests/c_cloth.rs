@@ -10,6 +10,10 @@ mod rigs;
 #[allow(dead_code)]
 mod both;
 
+#[path = "c_cloth/garments.rs"]
+#[allow(dead_code)]
+mod garments;
+
 use relay_art::engine::Engine;
 use relay_art::rig::{globals, Figure};
 use rigs::Rng;
@@ -47,3 +51,41 @@ fn bodies() {
     println!("{n} answers");
     assert!(n > 10_000);
 }
+
+/// Bodies clothes are cut to: grown, broad and slight, a child, one with arms down.
+const BODIES: [&str; 4] = ["f.human(masc=.3, height=1.75, tris=8000)", "f.human(masc=1, height=1.9, tris=8000)", "f.human(masc=0, height=1.6, tris=6000)", "f.human(masc=.5, height=1.2, tris=6000)"];
+/// All that is worn, hung and wound, with every word it can be given.
+const GARMENTS: &[&str] = &[
+    "cloth.wear('shirt', on=f, step=.02)", "cloth.wear('shirt', on=f, step=.016, sleeve=.52, plain=True)", "cloth.wear('shirt', on=f, step=.02, fit='baggy', folds=2)", "cloth.wear('shirt', on=f, step=.02, fit='tight')",
+    "cloth.wear('tshirt', on=f, step=.018)", "cloth.wear('tshirt', on=f, step=.018, neck=.8, ease=.02)", "cloth.wear('jacket', on=f, step=.02)", "cloth.wear('jacket', on=f, step=.02, hood='up')",
+    "cloth.wear('coat', on=f, step=.022, open=.12, fit='loose')", "cloth.wear('coat', on=f, step=.022, torn=.04)", "cloth.wear('vest', on=f, step=.018)", "cloth.wear('dress', on=f, step=.02)", "cloth.wear('dress', on=f, step=.022, sleeve=.9, leg=.9, skirt=.45)",
+    "cloth.wear('trousers', on=f, step=.018)", "cloth.wear('trousers', on=f, step=.02, fit='loose')", "cloth.wear('shorts', on=f, step=.018)", "cloth.wear('skirt', on=f, step=.02)", "cloth.wear('kilt', on=f, step=.02, torn=.03)", "cloth.wear('cowl', on=f, step=.022)", "cloth.wear('cowl', on=f, step=.022, torn=.05)",
+    "cloth.wear('tshirt', on=f, step=.018, pieces={'front': [(0, 0), (.5, 0), (.45, .6), (.05, .6)], 'sleeve': [(0, 0), (.4, 0), (.4, .2), (0, .2)]})", "cloth.wear('tshirt', on=f, step=.02, cuts=[('hem', (0, 0, 1.0), (0, .1, -1))])", "cloth.wear('shirt', on=f, step=.02, cuts=[('cuff', 'lowerarm_l', (1, 0, 0))])",
+    "cloth.wear('apron', on=f)", "cloth.wear('shawl', on=f)", "cloth.wear('neckcloth', on=f)", "cloth.wear('neckerchief', on=f)",
+    "cloth.hang(.42, along=['upperarm_l:.5+0,-.06,0', 'upperarm_l:.1', 'spine_05@150', 'neck_01@180', 'spine_05@-150', 'upperarm_r:.1', 'upperarm_r:.5+0,-.06,0'], on=f, w=1.5, fabric='wool')",
+    "cloth.hang(.9, along=['clavicle_l:.6', 'neck_01@180', 'clavicle_r:.6'], on=f, step=.03)", "cloth.scarf(on=f, h=.3, step=.02)", "cloth.scarf(on=f, h=.2, step=.02, folds=2)",
+];
+/// GARMENTS=coat,hood for those with one of these words in them; BODY=2 for one body.
+fn garment(all: usize, each: fn(&str, &relay_art::recipe::Fall) -> usize) {
+    let only = |k: &str| std::env::var(k).ok();
+    let (e, mut n, mut bad) = (Engine::default(), 0, Vec::new());
+    for (b, body) in BODIES.iter().enumerate().take(all) {
+        if only("BODY").is_some_and(|x| x != b.to_string()) { continue }
+        for g in GARMENTS {
+            if only("GARMENTS").is_some_and(|x| !x.split(',').any(|x| g.contains(x))) { continue }
+            let text = format!("f = Figure('SK_One')\n{body}\nf.add({g}, 'Cotton')\nf.done()");
+            let r = match e.recipe("t.star", &text) { Ok(r) => r, Err(x) => { bad.push(format!("{g}: {x}")); continue } };
+            let f = relay_art::cloth::fall_of(&r.figures[0].parts[0].part.shape).expect("cloth");
+            let from = std::time::Instant::now();
+            let what = format!("{g} on {b}");
+            let Ok(k) = std::panic::catch_unwind(|| each(&what, f)) else { bad.push(what); continue };
+            println!("{b} {g}: {k} the same, {:.1} s", from.elapsed().as_secs_f32());
+            n += k;
+        }
+    }
+    assert!(bad.is_empty(), "{bad:#?}");
+    assert!(n > 1000 || only("GARMENTS").is_some());
+}
+/// Each cut and laid on its body, before it falls.
+#[test]
+fn laid() { garment(4, garments::cut) }

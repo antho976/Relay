@@ -136,3 +136,39 @@ bool cloth_kept_part(ClothKept *k, D3s x, size_t turns);
 /// What of the rules of a fall is needed besides the cloth.
 typedef struct { ClothWalls walls; bool floored; double floor, gap, least, apart; unsigned threads; } ClothOn;
 size_t cloth_untangle(ClothSewn *b, const ClothOn *r, size_t was);
+
+// ---- what of others' parts is asked while a cloth is laid. `of` is the asker's own.
+typedef struct {
+    void *of;
+    /// Where a place said in words ("spine_05:0.4", "head+0,0,.1") is on a body whose bones stand at `g`: src/rig/plate.rs's `place`.
+    Why (*place)(void *of, Mem *m, const Figure *f, Pose g, Text said, V3 *out);
+    /// The same as a garment's cut says it: src/rig/motion.rs's `place`.
+    Why (*spot)(void *of, Mem *m, const Figure *f, Pose g, Text said, V3 *out);
+    NearAsk near;                                     // the name nearest to a misspelt one
+    unsigned threads;
+} ClothAsk;
+
+// ---- hang.c: cloth hung from a line of places on a body, and a ring of it round a neck
+Why cloth_hung(Mem *m, const RHang *h, const Figure *body, ClothWalls walls, double step, double gap, const ClothAsk *ask, ClothPattern *out);
+Why cloth_scarf(Mem *m, const RScarf *s, const Figure *body, ClothWalls walls, double step, double gap, uint64_t seed, const ClothAsk *ask, ClothPattern *out);
+
+// ---- wear.c: garments cut from the body they are worn on
+typedef struct { const char *name, *fabric; double sleeve, leg, neck, ease, wide, long_, skirt, open; bool low, over; const char *fit; double room; } ClothKind;     // skirt, open: below 0 for none
+extern const ClothKind cloth_KINDS[15];
+extern const char *const cloth_EDGES[5];
+const ClothKind *cloth_kind(Text name);                // NULL for none
+/// The foot of a body's neck and of its head, by its bones' plain names. False: it has no bones for either.
+bool cloth_throat(Words names, Pose g, D3 *neck, D3 *head);
+Flags cloth_arm_bones(Mem *m, const Figure *f, Words names);      // which bones are an arm's, from the shoulder on
+/// How low the hem of what hangs as a skirt does is meant to be. False for anything else.
+bool cloth_hem_of(Mem *m, const RWear *w, const Figure *body, const ClothAsk *ask, double *out);
+/// A body that ends open, at the neck or a wrist, closed there, and the edges it ended at.
+Mesh cloth_ended(Mem *m, const Mesh *mesh, ClothRings *rims, unsigned threads);
+/// What a garment lies on: `laid` is the figure with what it wears pressed flat (NULL: it is worn on no figure), `whole` its shape's mesh.
+Mesh cloth_worn_on(Mem *m, const RWear *w, const Figure *laid, const Mesh *whole, unsigned threads);
+/// What a body is to the cloth on it: one skin round all of it. `within` (two corners of a box) and `legs` may be NULL.
+Why cloth_wrapped(Mem *m, const Mesh *mesh, double over, const D3 *within, const LegsBetween *legs, unsigned threads, Mesh *out);
+/// The garment cut and laid: `body` as `laid` above, `legs` what is kept free between its legs (NULL: nothing), `wall` what it lies on.
+Why cloth_shell(Mem *m, const RWear *w, const Figure *body, const LegsBetween *legs, ClothWall *wall, double step, double gap, uint32_t seed, const ClothAsk *ask, ClothPattern *out);
+/// How long each side of a garment's triangles is cut. `slack` may be NULL; `arms`: its sleeves' points.
+Side3s cloth_cut_sides(Mem *m, D3s at, Tris tris, Flat3s flat, const RWear *w, double least_, const ClothSlack *slack, Ids arms);
