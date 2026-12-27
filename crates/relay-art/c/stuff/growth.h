@@ -21,6 +21,8 @@ GrowthSpots growth_strewn(Mem *m, const GrowthGround *g, float many, uint32_t se
 V3 growth_brow_at(const GrowthGround *g, float t, float masc);         // along the brow, 0 at the nose to 1
 float growth_brow_wide(float t, float masc);                           // half as wide as it is there
 float growth_brow(const GrowthGround *g, V3 q, float masc);            // how thick it grows, 0 to 1
+float growth_off_brow(const GrowthGround *g, V3 q, float masc, float *along);     // how far a place is from its line, and where along it that is
+float growth_hairline(V3 q);                                           // how far above where the scalp's hair begins a place is; less than 0 on the face and neck
 float growth_scalp(V3 q, float ear);
 float growth_beard(V3 q, float lip, float ear);
 V3 growth_way(V3 q, bool scalp);                                       // which way a hair lies, about

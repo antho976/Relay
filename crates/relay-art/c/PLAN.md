@@ -74,6 +74,7 @@ What planted bugs showed (27 Dec): reading a freed list and reading leftovers in
 | Part | Rust lines | C | Compared | Checks | Speed |
 |---|---|---|---|---|---|
 | cloth: the fall, layers, contact | 1,240 | cloth/ | 213 real falls, bit for bit | clean | 79 to 86 % of the Rust's time |
+| clothes: patterns, fits, how they are laid, hung, worn, sewn, trimmed, let out, and how they sway | 9,800 | cloth/ | 31 garments let fall on a body and laid on four, 36 sewn in folds on four, 25 cloths on things, 17 garments with some 110 trims each and rows, straps, ribbons (17.6 million faces), sway (1.7 million places): bit for bit | clean | on a busy PC, whole garments: 74 to 109 % of the Rust's time at one thread, 87 to 126 % at eight; sewn 52 %, sway 84 % |
 | tex-base: noise, fields, block compression, tone | 2,625 | tex/ | 144 million numbers, 85 files, 212,000 blocks, bit for bit | clean | noise 16 to 95 %, blocks 20 to 30 % |
 | file: JSON, PNG, .glb, saving | 950, and what is used of serde_json, png and fdeflate | file/, other/miniz | 160,000 texts, 120,000 pictures, 81,000 .glb files (made up and spoilt) and the repository's own, bit for bit; small PNGs the same pixels, not always the same bytes | clean; ten minutes of libFuzzer a reader (`file/fuzz.sh`) | JSON read 27 %, .glb 65 to 75 %, PNG 95 to 103 % of the Rust's time |
 | mesh: points and faces, weld, triangles, edges, report, winding, the four trees | 2,870, and 1,080 of earcutr | mesh/, base/vec, base/sort | 862 meshes of the recipes (14.5 million faces), and made up ones: 24 million answers, bit for bit | clean | weld 53 to 88 %, trees 63 to 107 %, nearest 92 to 106 %, rays 80 to 89 %, wide rays 97 to 111 % |
@@ -97,6 +98,9 @@ What planted bugs showed (27 Dec): reading a freed list and reading leftovers in
 | hide, graft, beast: a skin's lines, veins, scars, spots, stains and drawings; horns, maws, eyes and crusts put on a body; the twelve kinds of beast, their hides, coats, what is strewn on them, their flight; `f.skin`, `ink`, `stain`, `maw`, `eye`, `crust`, `horn`, `fat`, `forge.beast`, a beast's looks | 9,670: src/hide, rig/graft, rig/beast but for motion.rs's strides, star_beast, star_flesh | hide/, graft/, beast/, call/flesh, beast, lists | every kind of mark, stain and drawing at places all over three bodies (1,663 million numbers on one of them alone), 72 graftings on six bodies, 72 beasts whole with sliders at random and 480 plans and heads, hides asked and strewn on for all twelve (93 million), 600 flights, 74,500 calls good and wrong; marked skins and beasts' coats as whole pictures, bit for bit | clean | of the Rust's time, the PC busy: marks 55 to 62 % on one core, 50 to 118 % on many; grafts 73 %; beasts 86 % and 94 % |
 | make, flat, art: a recipe into its files, outlines cut and grown, the program | build.rs, gltf.rs, what props need of engine.rs, mem.rs, cache.rs | make/, flat/, art/ | home, textures, sculpt, modelling (5 of 6 assets), 23 made to try every way, 273 single calls: every .glb and picture byte for byte; ten makings on eight threads the same | clean; 149 files of whole recipes made under the address and the unwritten checker, the same files | of the Rust's time, two threads each, busy PC: home 79 %, textures 39 %, sculpt 62 % |
 | motion, act, roam: how a figure stands, walks, turns, runs, limps, flies; hands, holds, things taken; acts, blows, falls, beasts' acts; down and up, stairs, ladders, ledges, ropes, water, air; a clip as its recipe tells it; the set of f.locomotion() | about 19,000 | motion/, act/, roam/ | 60 clips of acting.star and 12 of the robots; some thousands made up, on 15 bodies: every act, gait, roam and step, every bone and frame, bit for bit, by clang and by gcc; seven planted errors caught, three of them by the wide runs alone | clean | acting.star's 60 clips: one thread 67 % of the Rust's time, eight 54 % |
+| groom: hair and fur: styles, how it grows, combs, lies, hangs, strands in a pose, strips, coats and their pictures, .abc files, rows that swing, what is known again; its calls | 6,926: src/groom, src/star_groom.rs | groom/, call/hair.c | every kind on a head, 97 made up on twelve people, fur on beasts, 17 of the repository's on its own bodies: 1,240 million numbers; strips with their pictures and files byte for byte, 1,110 million more, 6,000 calls, right and wrong ones, word for word | clean | work of all processors, four heads of hair of 70,000 to 97,000 strands, one thread and eight: growing 32 to 42 %, strands 75 to 85 %, strips and pictures 48 to 81 %, file 56 to 77 % of the Rust's; most memory (the Rust's): long 206 MB (230), afro 307 (296), braids 260 (245), crop 147 (169) |
+| shoe: shoes, boots and sandals, high heels and how a body stands in them | 2,591: src/rig/shoe | shoe/ | 12 kinds on 10 bodies, 103 made up, 39 pairs of shoes and gloves the repository asks for: 75 million numbers, bit for bit | clean | work: 99 to 103 % of the Rust's, at one thread and at eight |
+| glove: gloves, gauntlets, mittens | 1,029: src/rig/glove.rs | glove/ | 5 kinds on 10 bodies, 96 made up: 39 million numbers, bit for bit | clean | work: 70 % at one thread, 43 % at eight |
 
 Where mesh is not the Rust, on purpose: a mesh with places that are not there is refused by `mesh_wrong` (the Rust stops at it); a face of
 five corners or more whose corners are no numbers is cut as a fan (the Rust's cutter stops); a point as far off as cells can be
@@ -117,6 +121,15 @@ Rust's bytecode); of several names equally near a misspelt one, "did you mean" t
 from a hash table's). A call that is not in C yet ends the recipe with "not in C yet: " and its name. What a call asks of paints, rooms,
 fonts and the like is handed in (`CallHelp` in call/call.h). When stuff/ is here, `stuff_like` answers one of those, and
 `water_settle` and `stuff_settle` take the place of `water` and `made_of` in call/settle.c, which are the same rules written twice.
+
+Where cloth is not the Rust, on purpose: a piece of more than four million points, or longer than 10 km, lengths of sewn cloth over 20 m, no points,
+tiers or size, are refused with a reason (the Rust runs out of memory or stops); a waist whose places are no numbers ends (the Rust may turn for
+good); a row or a sheet that has nothing to go by says so. Nothing is kept in memory or on disk (the Rust's blake3 keys): what is handed back has
+what the Rust's has when it comes from there. Two faults of the Rust are kept, as the bits are the measure: a shirt's own placket buttons
+are read as triangles before they are cut into them and come out scrambled (`plainly` in trim.rs; stuff.c says where), and a garment's hem is
+never levelled, as `land` is not given the body (mod.rs). Handed in: where a name is on a body and a spot of a recipe (`ClothAsk`), the lines cloth is sewn along
+and the frill's garment (`ClothSewing`: star_lines.rs, star_panel.rs), a row's solid as a mesh, a strap's leather with its buckle (`ClothMake.strap`: forge/join.rs).
+Not here: what the recipe calls (star_cloth, _sew, _suit, _fitted), which want a figure in call/, and src/rig's dress and harness.
 
 Where vehicle is not the Rust, on purpose: the last three made are not kept (whoever calls keeps them); `f.vehicle` and `forge.vehicle` belong to
 call/. Handed in: fewer triangles (`solid_fewer`) and the ready materials with their grain (`VehicleMats`). delaunay: points of 1e75 and
@@ -212,6 +225,14 @@ Sines of constants: the Rust's compiler works them out itself, and rightly round
 others): roam/ledge.c has such as numbers. Whoever writes `turn_by(axis, <a number>)` and sees a last bit differ looks there first.
 Not here yet: pend.rs, motion.rs's measuring, check.rs, names.rs, act.rs's `soon` and `take`. Handed in: `MadeHelp`, `LapAsk` (roam/roam.h).
 
+Where groom, shoe and glove are not the Rust, on purpose: nothing made is kept from one call to the next; the ground hair grows on (`GrowthGround`, by
+`skull_lore`) and a pair already measured are the caller's to keep. What hair is known again by (`near.h`) is the same keys, but the words that go into one,
+the version and the recipe as JSON, are handed in, and what of it lies on the disk (`near::read`, `Grown::write`) is for the part that keeps things there.
+The lists of a figure that strips and bones are put on (`groom_cards_onto`, `groom_swayed_onto`) grow in place: they lie in the `Mem` that is given and no
+other figure shares them. Handed in: a beast's hide (`GroomHide`), fewer triangles of a skin (`GroomCardsWith.fewer`), how rows fall (`GroomFall`), a
+figure's paint as one colour (`GroomPaint`), the number of a material (`FittedSlot`). A strand's own colours: `groom_places`, then tone_at, then `groom_painted`.
+groom/look.h and groom/maps.h stand by themselves: render's and paint's headers cannot be read beside rig's.
+
 ## Later (ideas, not now)
 - Of two beasts painted in one stuff the places keep what the first said (`Batch.hides` goes by the row alone). The same in both.
 - `Bvh::ray` and `meets` given `f32::MAX` as the limit go through the whole tree where nothing is met: a box that is missed is
@@ -224,3 +245,4 @@ Not here yet: pend.rs, motion.rs's measuring, check.rs, names.rs, act.rs's `soon
 - The Rust's `trim_disk` counts and deletes any file in the folder it is given, whoever's it is. The C's touches only its own names.
 - A ray that goes on from each face it met by a hair (`way.rs`, `ground::through`; the pieces' `apart`) stands still for good hundreds of metres out, where
   a hair more is no more; and `stairs()` with a `rise` and `tread` of next to nothing counts how many are taken at a time without end. The C ends; the Rust does not.
+- Hair tied at a place (`knot`) whose tie has but two points may be read past them; the C would stop there, as the Rust would. Read, not seen.
