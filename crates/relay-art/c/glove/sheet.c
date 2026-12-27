@@ -44,7 +44,7 @@ bool glove_sheet(Mem *m, const Shape *f, float low, unsigned threads, Sheet *out
     share(w.grid.n, 512, threads, grid_some, &w);
     V3s at = {0};
     Quads quads = {0};
-    grow_net(&own, w.grid, n, lo, cell, &at, &quads);
+    grow_net(&own, w.grid, n, lo, cell, &at, &quads, threads);
     grow_whole(&own, &at, &quads, (V3s){0});
     if (!quads.n) { *why = "no skin is on its hand"; mem_close(&own); return false; }
     Edges ends = {0};
