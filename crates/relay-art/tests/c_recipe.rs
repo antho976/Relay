@@ -400,8 +400,8 @@ w = Figure("SK_W").gun("revolver").socket("grip_z", "gun").armor(["vambrace", "g
 fn before(line: &str) -> String {
     let on = |all: &[&str]| all.iter().any(|x| line.starts_with(x));
     let mut out = if on(&["f.", "g.", "w.", "Figure", "forge.hold", "forge.rig"]) { FIGURES.to_string() } else { String::new() };
-    if on(&["h.", "c."]) { out += "h = Figure(\"SK_H\").human()\n" }
-    if on(&["b."]) { out += "b = Figure(\"SK_B\").beast(\"wolf\")\n" }
+    if on(&["h.", "c.", "tex.body(h", "tex.body(on=h"]) { out += "h = Figure(\"SK_H\").human()\n" }
+    if on(&["b.", "tex.body(b"]) { out += "b = Figure(\"SK_B\").beast(\"wolf\")\n" }
     if on(&["c."]) { out += "c = h.clip(\"Own\")\n" }
     if line.contains("(kit") { out += "kit = forge.chest((.6, .4, .4))\n" }
     out
