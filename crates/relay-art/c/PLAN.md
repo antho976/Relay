@@ -222,3 +222,5 @@ Not here yet: pend.rs, motion.rs's measuring, check.rs, names.rs, act.rs's `soon
 - `file()` of a .glb whose surfaces share one list of points reads it again for each: a small file asks for any amount of memory. The C stops after its own
   size and 128 million numbers more ("too many points"); the Rust does not.
 - The Rust's `trim_disk` counts and deletes any file in the folder it is given, whoever's it is. The C's touches only its own names.
+- A ray that goes on from each face it met by a hair (`way.rs`, `ground::through`; the pieces' `apart`) stands still for good hundreds of metres out, where
+  a hair more is no more; and `stairs()` with a `rise` and `tread` of next to nothing counts how many are taken at a time without end. The C ends; the Rust does not.

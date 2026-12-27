@@ -6,6 +6,7 @@
 // threads: all 8
 #include <stdio.h>
 #include <stdlib.h>
+#include <unistd.h>
 #include "rig/motion.h"
 #include "rig/mount.h"
 
@@ -178,7 +179,30 @@ static void ask(uint32_t *s, bool bad, unsigned threads) {
     mem_close(&m);
 }
 
+/// Two boxes, one in the other, kilometres out, where a hair more is no more: the ray that tells it met the same face for ever.
+static void far_out(void) {
+    static const uint8_t SIDE[12][3] = {{0, 2, 1}, {1, 2, 3}, {4, 5, 6}, {5, 7, 6}, {0, 1, 4}, {1, 5, 4}, {2, 6, 3}, {3, 6, 7}, {0, 4, 2}, {2, 4, 6}, {1, 3, 5}, {3, 7, 5}};
+    uint32_t s = 7;
+    for (int i = 0; i < 2000; i++) {
+        Mem m;
+        mem_open(&m);
+        Mesh o = {0};
+        Ids part = {0};
+        PUSH(&m, o.from, 0);
+        for (uint32_t b = 0; b < 2; b++) {
+            float half = b ? 1.f : 3.f;
+            for (int c = 0; c < 8; c++) PUSH(&m, o.at, v3((c & 1 ? half : -half) + both(&s) * .3f + 3000.f, (c & 2 ? half : -half) + both(&s) * .3f - 5000.f, (c & 4 ? half : -half) + both(&s) * .3f + 9000.f));
+            for (int f = 0; f < 12; f++) { for (int k = 0; k < 3; k++) PUSH(&m, o.corners, b * 8 + SIDE[f][k]); PUSH(&m, o.from, (uint32_t)o.corners.n); PUSH(&m, part, b); }
+        }
+        Pieces p = pieces_new(&m, &o, part, 2);
+        num(pieces_gap(&m, &p, 0, 1, 0.f, 1));
+        mem_close(&m);
+    }
+}
 int main(int n, char **a) {
+    alarm(60);
+    far_out();
+    alarm(0);
     uint32_t s = 11;
     if (n < 3) return 1;
     bool bad = !strcmp(a[1], "bad");

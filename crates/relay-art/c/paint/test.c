@@ -251,7 +251,29 @@ static void folder_gone(const char *dir) {
     if (rmdir(dir)) SAY("the folder is not empty\n");
 }
 
+/// A line put on a thing hundreds of metres large: so far out a hair more is no more, and a ray met the same face for ever.
+static void far_out(void) {
+    static const uint8_t SIDE[12][3] = {{0, 2, 1}, {1, 2, 3}, {4, 5, 6}, {5, 7, 6}, {0, 1, 4}, {1, 5, 4}, {2, 6, 3}, {3, 6, 7}, {0, 4, 2}, {2, 4, 6}, {1, 3, 5}, {3, 7, 5}};
+    Mem m;
+    mem_open(&m);
+    Tri3s tris = {0};
+    for (int i = 0; i < 12; i++) { Tri3 t; for (int k = 0; k < 3; k++) { int c = SIDE[i][k]; t.p[k] = v3(c & 1 ? .3f : -1000.7f, c & 2 ? .7f : -1000.9f, c & 4 ? .1f : -1000.3f); } PUSH(&m, tris, t); }
+    Bvh b = bvh_new(&m, tris, 1);
+    uint32_t r = 3;
+    alarm(60);
+    for (int i = 0; i < 40; i++) {
+        Strand of = {0};
+        for (int k = 0; k < 2; k++) { On o = {.out = true}; for (int c = 0; c < 3; c++) { o.at.c[c] = (double)(next(&r) % 100) * 0.1 - 1000.; o.dir.c[c] = (double)(next(&r) % 100 + 50) * 0.01; } PUSH(&m, of, o); }
+        PaintWay way = {0};
+        PUSH(&m, way.of, of);
+        if (!way_laid(&m, &way, &b, NULL).segs.n) SAY("no line on what is large\n");
+    }
+    alarm(0);
+    mem_close(&m);
+}
+
 static void all(void) {
+    far_out();
     uint64_t sum = 0;
     char dir[64];
     folder(dir);
