@@ -6,4 +6,5 @@
 #define TOLD_VERSION "4.0.0-dev"                    // of the program
 bool told_topic(Text name, Text *out);          // false: there is none of that name
 Text told_topics(void);                         // the names, as one reads them
+Text told_usage(void);                         // of the command line
 Text told_tools(void);                          // JSON: a list

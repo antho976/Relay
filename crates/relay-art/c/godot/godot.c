@@ -74,7 +74,9 @@ static bool said(const Tree *m) { return tree_get(tree_get(m, "extras"), "relay"
 static const Tree *guessed(Mem *m, const Tree *of, Text name) {
     StuffGuess g = make_guess(NULL, name);
     RStuff s = {.name = name, .color = {true, {{(double)g.color[0], (double)g.color[1], (double)g.color[2]}}}, .rough = {true, (double)g.rough}, .metal = {true, (double)g.metal}};
-    if (g.glass > 0.f) give_up("a name that says glass, which src/render/material.rs has none of");
+    s.glass = (double)g.glass;
+    if (g.glass > 0.f) s.ior = (RRealOpt){true, (double)(make_guess_water(name) ? 1.33f : 1.5f)};
+    s.soft = (double)make_guess_soft(name);
     const Tree *two = tree_get(of, "doubleSided");
     if (tree_yes(two) || tree_no(two)) s.two_sided = (RBoolOpt){true, tree_yes(two)};
     Json j;

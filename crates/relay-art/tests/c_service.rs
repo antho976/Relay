@@ -64,11 +64,12 @@ impl Twins {
         self.n += 1;
         if let Some(i) = c.find("not in C yet") { *self.later.entry(c[i..].split('"').next().unwrap().into()).or_default() += 1; return None }
         let r = serde_json::to_string(&self.r.handle(&serde_json::from_str(&of(SIDES[0])).unwrap())).unwrap();
+        let answer = Some(serde_json::from_str(&c).unwrap());
         let (r, c) = (timeless(&r.replace(&root(SIDES[0]), "{ROOT}")), timeless(&c.replace(&root(SIDES[1]), "{ROOT}")));
         self.wrongs += usize::from(r.contains("\"ok\":false"));
         if said("SERVICE_SAY").is_some() { println!("{}\n    {}", req, r.chars().take(300).collect::<String>()) }
         if r != c { let i = r.bytes().zip(c.bytes()).position(|(a, b)| a != b).unwrap_or(r.len().min(c.len())).saturating_sub(60); let cut = |s: &str| s.bytes().skip(i).take(500).map(|b| b as char).collect::<String>(); self.bad.push(format!("{req}\n    at {i}: {}\n  C       : {}", cut(&r), cut(&c))) }
-        serde_json::from_str(&c).ok()
+        answer
     }
     /// How many files there are, each the same on both sides.
     fn files(&mut self) -> usize {
@@ -133,6 +134,8 @@ d.done()
 p = Asset("SM_Wall")
 p.box((2, .2, 2), (0, 0, 1), "Brick")
 p.box((.5, .5, .5), (0, 1, .25), "BlackSteel")
+for i, n in enumerate(["GlassFrosted", "Water", "Red_Lens", "Skin", "SkinGlass", "GoldLeather", "Nothing", "Green Velvet"]):
+    p.box((.1, .1, .1), (.2 * i, 2, .05), n)
 p.done("mesh")
 tex.tile("T_Brick", tex.like("brick"), size=256, metres=2.0)
 "##;
@@ -332,7 +335,7 @@ fn every_recipe_answers_the_same() {
         many += 1;
         let Some(a) = t.ask(json!({"op": "build", "recipe": "one.star"})) else { continue };
         let before = t.bad.len();
-        if a["ok"] == false { continue }
+        if a["ok"] == false { if want.len() > 4 { println!("{name}: {}", a["error"]["message"]) } continue }
         let assets: Vec<String> = a["assets"].as_array().into_iter().flatten().filter_map(|a| a["asset"].as_str().map(str::to_string)).collect();
         for n in assets.iter().take(12) { t.ask(json!({"op": "query", "recipe": "one.star", "q": {"bbox": n}})); t.ask(json!({"op": "query", "recipe": "one.star", "q": {"section": [n, a["tris"].as_f64().unwrap_or(0.2)]}})); }
         for q in [json!({"layout": true}), json!({"ray": {"from": [0.01, 0.02, 40], "dir": [0, 0, -1]}}), json!({"at": [0.3, 0.2, 0.1]}), json!({"height": [0.1, 0.2]})] { t.ask(json!({"op": "query", "recipe": "one.star", "q": q})); }
@@ -346,5 +349,6 @@ fn every_recipe_answers_the_same() {
         t.each(|r| { for d in ["out", ".relay-art"] { let _ = std::fs::remove_dir_all(r.join(d)); } });
     }
     assert!(many > 0);
+    assert!(t.n > many, "nothing was asked of any");
     t.done(&format!("{many} recipes of {want:?}"), files);
 }

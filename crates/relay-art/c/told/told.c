@@ -116,6 +116,9 @@ static const char perf_[] = {
 static const char topics_[] = {
 #embed "topics.txt"
 };
+static const char usage_[] = {
+#embed "usage.txt"
+};
 static const char tools_[] = {
 #embed "tools.json"
 };
@@ -165,3 +168,4 @@ bool told_topic(Text name, Text *out) {
 }
 Text told_topics(void) { return (Text){topics_, sizeof topics_}; }
 Text told_tools(void) { return (Text){tools_, sizeof tools_}; }
+Text told_usage(void) { return (Text){usage_, sizeof usage_}; }

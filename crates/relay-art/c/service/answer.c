@@ -96,13 +96,14 @@ static Tree *work(Ask *a, const char *op) {
     if (!tree_word(root, &t)) return WRONG(a, "every call names its worktree: root");
     if (!t.n || t.p[0] != '/') return WRONG(a, "root must be an absolute path");
     a->root = tree_word_of(a->m, t);
-    // A path ends at a zero for the machine: this one would be another there.
-    if (memchr(t.p, 0, t.n)) return WRONG(a, "root %s: file name contained an unexpected NUL byte", a->root);
-    if (!ask_may_use(a->m, a->root, a->req)) return WRONG(a, "%s is outside the write roots this session may change; relay-art reads and writes only inside them", a->root);
+    // A path ends at a zero for the machine: this one would be another there, so it is none.
+    const bool cut = memchr(t.p, 0, t.n);
+    if (!ask_may_use(a->m, cut ? "" : a->root, a->req)) return WRONG(a, "%s is outside the write roots this session may change; relay-art reads and writes only inside them", a->root);
     if ((a->wrong = ask_wrong(a, op))) return NULL;
     size_t i = 0;
     while (i < sizeof CALLS / sizeof *CALLS && strcmp(CALLS[i].op, op)) i++;
     if (i == sizeof CALLS / sizeof *CALLS) return WRONG(a, "no call named %s; calls are spec, build, check, query, where, view, diff, export, rig, film, convert, render, effect, match, trace, review, brief, snap, show, grain, stats", tree_quoted(a->m, tree_t(op)));
+    if (cut) return WRONG(a, "root %s: file name contained an unexpected NUL byte", a->root);
     unsigned threads = service_threads(a->s);
     a->tool = take(a->s, threads);
     Tree *v = CALLS[i].by(a);
@@ -122,14 +123,17 @@ Tree *service_handle(Service *s, Mem *m, const Tree *req, int line) {
         service_begin(s, &job, m, req, line);
         Ask a = {.s = s, .m = m, .req = req, .job = &job};
         v = work(&a, op);
+        const bool done = v != NULL;
         if (!v) v = a.wrong;
         if (!v) v = service_fail(m, "nothing was answered");
-        // Whatever became of it on its way here: a call that was to end did not fail.
-        if (!service_goes_on(s, &job)) {
+        // Whatever became of it on its way here: a call that was to end did not fail. It is told so and no more, as the Rust has it.
+        if (!done && !service_goes_on(s, &job)) {
             pthread_mutex_lock(&s->lock);
             const char *why = job.why ? job.why : s->over && s->why ? tree_word_of(m, tree_t(s->why)) : NULL;
             pthread_mutex_unlock(&s->lock);
             v = service_ended(m, why);
+            service_end(s, &job);
+            return v;
         }
         service_end(s, &job);
     }

@@ -64,6 +64,8 @@ void make_vehicles(Star *s);
 void make_water(Star *s, const RWater *told, Text name, bool falls, RSpan span);
 bool make_made(Star *s, RSpan *at, Text *why);
 StuffGuess make_guess(void *of, Text name);                      // src/render/material.rs, `by_name`
+float make_guess_soft(Text name);                               // how far light goes in it, metres: skin
+bool make_guess_water(Text name);                               // whether the glass of that name bends light as water does
 
 // ---- sheet.c: a.texture(..) as what paints has it
 Sheet make_sheet(Mem *m, const RTexture *t, const StuffKit *kit);

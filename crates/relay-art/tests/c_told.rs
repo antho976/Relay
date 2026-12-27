@@ -12,6 +12,7 @@ fn what_is_told_is_the_same() {
     let mut all: Vec<(String, String)> = names.iter().map(|n| (format!("{n}.txt"), art::spec::topic(n).unwrap().to_string())).collect();
     all.push(("tools.json".into(), serde_json::to_string(&art::mcp::tools()).unwrap()));
     all.push(("topics.txt".into(), art::spec::TOPICS.to_string()));
+    all.push(("usage.txt".into(), include_str!("../src/main.rs").lines().skip(2).take_while(|l| l.starts_with("//!")).map(|l| l.trim_start_matches("//!").trim_start_matches(' ')).collect::<Vec<_>>().join("\n")));
     let mut bad = 0;
     for (name, text) in &all {
         let p = here.join(name);
