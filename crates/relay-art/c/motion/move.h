@@ -456,6 +456,7 @@ Roamed roamed_timed(Mem *m, const Roamed *r, WhenAsk when);
 Roamed roamed_back(Mem *m, const Roamed *r, float long_);                   // backwards, in a clip so many seconds long
 Roamed roamed_mirrored(Mem *m, const Roamed *r);
 static inline float roamed_stands(const Clip *c) { const Stage *s = stage_of(c); return c->roam.has_stands ? c->roam.stands : s->floored ? s->floor : 0.f; }
+void roamed_floor(Mem *m, const Figure *f, Clip *c, const Trs *base, Poses on, const Roamed *r);        // as much of its floor as a move leaves
 void roamed_with(Mem *m, const Figure *f, Clip *c, const Clip *next, const Trs *put, float begin);
 bool roamed_shown(Mem *m, const Figure *f, const Clip *c, Clip *out);       // the clip as a picture shows it; false: as it is
 Mesh roamed_block(Mem *m, V3 lo, V3 hi);

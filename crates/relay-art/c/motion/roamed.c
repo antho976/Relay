@@ -103,7 +103,7 @@ Roamed roamed_mirrored(Mem *m, const Roamed *r) {
 }
 /// The floor of a clip where a move goes on from it that has none. One it never goes under stays; else there is as much of it as was walked on
 /// before, up to the edge it goes down over. `on`: the move, as `base` puts it there.
-static void keep_floor(Mem *mem, const Figure *f, Clip *c, const Trs *base, Poses on, const Roamed *r) {
+void roamed_floor(Mem *mem, const Figure *f, Clip *c, const Trs *base, Poses on, const Roamed *r) {
     const Stage *old = stage_of(c);
     if (!old->floored) return;
     Mem own, *m = &own;
@@ -137,7 +137,7 @@ void roamed_with(Mem *m, const Figure *f, Clip *c, const Clip *next, const Trs *
     for (size_t i = 0; i < own.borne.n; i++) own.borne.p[i] = c->roam.borne.p[i];
     for (size_t i = 0; i < own.grips.n; i++) own.grips.p[i] = c->roam.grips.p[i];
     c->roam = own;
-    if (!there->floored) keep_floor(m, f, c, put, next->frames, &r);
+    if (!there->floored) roamed_floor(m, f, c, put, next->frames, &r);
     bool made = false;
     for (size_t i = 0; i < there->things.n; i++) made |= there->things.p[i]->made;
     if (made) {

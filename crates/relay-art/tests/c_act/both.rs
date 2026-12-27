@@ -734,3 +734,90 @@ pub fn goes(what: &str, f: &Figure, r: &mut Rng, times: usize, said: &mut Said) 
     }
     n
 }
+
+unsafe extern "C" {
+    fn roam_go(m: M, f: *const CFigure, c: *mut CClip, r: *const c_void, fresh: bool, first: P, last: P, threads: u32, why: *mut Text) -> bool;
+    fn recipe_way_RRoam() -> *const c_void;
+}
+const ROAM: usize = 26;
+/// A move of a kind: mostly as one would ask for it, so big a body as this is, now and then what it can not.
+pub fn any_roam(r: &mut Rng, how: rig::roam::How, k: f64, looped: bool, beast: bool) -> rig::roam::Roam {
+    use rig::roam::{How, Roam};
+    let mut o = Roam::new(how);
+    let n = |r: &mut Rng, a: f64, z: f64| a + (z - a) * r.f() as f64;
+    let some = |r: &mut Rng, of: usize, a: f64, z: f64| (r.below(of) == 0).then(|| if r.below(12) == 0 { [n(r, 0., 3. * z), 100. * z, 1e9, 0.][r.below(4)] } else { n(r, a, z) });
+    let slow = k.sqrt();
+    match how {
+        How::Stairs => { o.way = ["up", "down"][r.below(2)].into(); o.count = [1, 2, 3, 5, 8, 0][r.below(6)]; o.high = some(r, 3, 0.1 * k, 0.24 * k); o.deep = some(r, 3, 0.2 * k, 0.4 * k); o.wide = some(r, 4, 0.6, 3.); o.speed = some(r, 3, 0.3 * slow, 1.6 * slow); o.by = [1, 1, 2, 0, 3][r.below(5)]; o.hand = [None, None, Some(0), Some(1)][r.below(4)] }
+        How::Ladder => { o.way = ["up", "down"][r.below(2)].into(); o.count = [8, 10, 12, 7, 3][r.below(5)]; o.high = some(r, 3, 0.2 * k, 0.36 * k); o.speed = some(r, 3, 0.2 * slow, 0.7 * slow) }
+        How::Mantle | How::Hang | How::PullUp | How::Drop => { o.high = some(r, 1, 0.5 * k, 2.8 * k); if how != How::Mantle && r.below(2) == 0 { o.high = Some(n(r, 2.1, 2.7) * k) } o.wide = some(r, 4, 0.6, 3.); if how == How::Hang { o.seconds = some(r, 3, 1., 7.) } }
+        How::Shimmy => { o.way = ["left", "right"][r.below(2)].into(); o.high = some(r, 3, 2.1 * k, 2.8 * k); o.speed = some(r, 3, 0.15 * slow, 0.45 * slow); o.wide = some(r, 4, 0.6, 3.) }
+        How::Vault => { o.high = some(r, 2, 0.6 * k, 1.2 * k); o.deep = some(r, 3, 0.05, 0.6 * k); o.speed = some(r, 2, 2.9 * slow, 5.5 * slow); o.wide = some(r, 4, 0.6, 3.) }
+        How::Rope => { o.way = ["up", "down"][r.below(2)].into(); o.speed = some(r, 3, 0.1 * slow, 0.35 * slow) }
+        How::Cliff => { o.way = ["up", "down"][r.below(2)].into(); o.count = r.below(9) as u32; o.speed = some(r, 3, 0.05 * slow, 0.2 * slow) }
+        How::Swim => { o.part = if looped { ["tread", "crawl", "breast", "under", "crawl"][r.below(5)] } else { "dive" }.into(); if r.below(12) == 0 { o.part = "dive".into() } o.speed = some(r, 3, 0.7 * slow, 1.4 * slow); o.high = some(r, 2, 0., 3. * k); o.seconds = some(r, 4, 1., 3.) }
+        How::Fly => {
+            o.part = if looped { ["hover", "forward", "glide", "flap", "fall", "skydive", "parachute"][r.below(if beast { 4 } else { 7 })] } else { ["take_off", "land"][r.below(2)] }.into();
+            if r.below(15) == 0 { o.part = ["land", "hover", "skydive"][r.below(3)].into() }
+            if r.below(2) == 0 { o.way = "ahead".into() }
+            o.speed = some(r, 3, 3., 20.); o.high = some(r, 3, 0.5 * k, 6. * k); o.seconds = some(r, 3, 1., 5.); o.bank = [None, Some(0.), Some(n(r, -50., 50.))][r.below(3)]; if r.below(3) == 0 { o.power = r.f() as f64 }
+        }
+    }
+    o.travel = r.below(2) == 0;
+    o
+}
+/// Moves one after another in a clip, what goes on from what before it and what does not.
+pub fn roams(what: &str, f: &Figure, r: &mut Rng, times: usize, said: &mut Said) -> usize {
+    use rig::roam::How;
+    let k = rig::motion::scale_of(&rig::globals(&f.joints, &f.rest())) as f64;
+    let beast = rig::acting::beast::is(f);
+    let mut n = 0;
+    let mut ended: Vec<Vec<math::Trs>> = vec![f.rest()];
+    for i in 0..times {
+        let (mut keep, mut mem) = (Keep::default(), Mem::new());
+        let m = &mut *mem as M;
+        let cf = body(&mut keep, f);
+        let looped = r.below(2) == 0;
+        let list: Vec<How> = if beast && r.below(8) > 0 { [vec![How::Fly], vec![How::Fly, How::Fly]][r.below(2)].clone() } else if looped { vec![[How::Stairs, How::Ladder, How::Hang, How::Shimmy, How::Rope, How::Cliff, How::Swim, How::Swim, How::Fly, How::Fly, How::Vault][r.below(11)]] } else {
+            [vec![How::Stairs], vec![How::Ladder], vec![How::Mantle], vec![How::Hang, How::PullUp], vec![How::Hang, How::Drop], vec![How::Vault], vec![How::Swim], vec![How::Fly, How::Fly], vec![How::Stairs, How::Stairs], vec![How::PullUp, How::Stairs], vec![How::Drop], vec![How::Mantle, How::Swim], vec![How::Ladder, How::Ladder], vec![How::Fly], vec![How::Shimmy], vec![How::Mantle, How::Mantle, How::Fly]][r.below(16)].clone()
+        };
+        let mut fresh = r.below(4) > 0;
+        let mut c = if fresh { Clip { fps: [30f32, 24., 60.][r.below(3)], looped, frames: vec![f.rest()], ..Clip::default() } } else { let mut c = said_clip(f, r); c.looped = looped; c };
+        c.props.clear();
+        if r.below(3) == 0 { c.stage = seats(f, r) }
+        for (nth, how) in list.iter().enumerate() {
+            let mut g = any_roam(r, *how, k, looped, beast);
+            if list.len() == 2 && nth == 1 && *how == How::Fly && r.below(5) > 0 { g.part = "land".into(); if r.below(2) == 0 { g.high = None } }
+            if list.len() == 2 && nth == 0 && *how == How::Fly { g.part = "take_off".into() }
+            let pose = |r: &mut Rng| (r.below(3) == 0).then(|| ended[r.below(ended.len())].clone());
+            let first = if fresh { pose(r) } else { c.frames.last().cloned() };
+            let last = pose(r);
+            let mut ck = said_full(m, &mut keep, &c);
+            let given = read(m, &mut keep, unsafe { recipe_way_RRoam() }, &g);
+            let (a, b) = (keep.pose(&first.clone().unwrap_or_default()), keep.pose(&last.clone().unwrap_or_default()));
+            let label = format!("{what}: {i}: {nth}: fresh {fresh} looped {looped} fps {} first {} last {} {g:?}", c.fps, first.is_some(), last.is_some());
+            let mut why = null();
+            let is = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| rig::roam::go(f, &mut c, &g, fresh, first.clone(), last.clone())));
+            let Ok(is) = is else { println!("PANIC {label}"); break };
+            let ok = unsafe { roam_go(m, &cf, &mut ck, given.cast(), fresh, a, b, 1 + (i % 2) as u32, &mut why) };
+            let word = format!("{how:?} {} {}", g.part, g.way);
+            match &is {
+                Ok(()) => { assert!(ok, "{label}: {}", text(why)); n += 1; *said.entry(word).or_default() += 1 }
+                Err(e) => { assert!(!ok, "{label}: it went, {e}"); assert_eq!(e, &text(why), "{label}"); *said.entry(format!("no: {}", e.split_whitespace().take(5).collect::<Vec<_>>().join(" "))).or_default() += 1; break }
+            }
+            if !c.roam.away.is_empty() { *said.entry("put away".into()).or_default() += 1 }
+            if std::env::var("FIND").is_ok() {
+                if let Err(e) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| same_whole("", &c, &ck))) {
+                    let all: Vec<_> = c.frames.iter().zip(ck.frames.get()).enumerate().filter_map(|(i, (a, k))| { let k = k.get(); let j = (0..a.len()).find(|j| bits(&trs(&a[*j])) != bits(&k[*j]))?; let far = (0..a.len()).map(|j| len(sub(a[j].t, k[j].t)) + (0..4).map(|q| (a[j].r[q] - k[j].r[q]).abs()).sum::<f32>()).fold(0f32, f32::max); Some((i, j, far)) }).collect();
+                    println!("WHERE {} against {}, {} differ: {:?} {}", c.frames.len(), ck.frames.n, all.len(), &all[..all.len().min(5)], e.downcast_ref::<String>().map_or(String::new(), |s| s.chars().take(1500).collect()));
+                    if let Some((i, ..)) = all.first() { let (a, b) = (&c.frames[*i], ck.frames.get()[*i].get()); for j in (0..a.len()).filter(|j| bits(&trs(&a[*j])) != bits(&b[*j])).take(6) { println!("  {} {:?} against {:?} {:?}", f.joints[j].name, a[j], b[j].t, b[j].r) } }
+                    println!("DIFFERS {label}");
+                    break
+                }
+            } else { same_whole(&label, &c, &ck) }
+            if ended.len() < 8 { ended.push(c.frames.last().unwrap().clone()) } else { let q = 1 + r.below(7); ended[q] = c.frames.last().unwrap().clone() }
+            fresh = false;
+        }
+    }
+    n
+}

@@ -28,3 +28,5 @@ fn works() { let (mut r, mut said) = (Rng(25), Default::default()); for (what, f
 fn plays() { let (mut r, mut said) = (Rng(26), Default::default()); for (what, f) in bodies() { if std::env::var("BEASTS").is_ok_and(|b| (b == "1") != relay_art::rig::acting::beast::is(f)) { continue } println!("{what}: {}", both::plays(what, f, &mut r, times(40), &mut said)) } println!("{said:?}") }
 #[test]
 fn goes() { let (mut r, mut said) = (Rng(27), Default::default()); for (what, f) in bodies() { println!("{what}: {}", both::goes(what, f, &mut r, times(20), &mut said)) } println!("{said:?}") }
+#[test]
+fn roams() { let (mut r, mut said) = (Rng(28), Default::default()); for (what, f) in bodies() { if std::env::var("ONLY").is_ok_and(|o| !what.contains(&o)) { continue } println!("{what}: {}", both::roams(what, f, &mut r, times(30), &mut said)) } println!("{said:?}") }
