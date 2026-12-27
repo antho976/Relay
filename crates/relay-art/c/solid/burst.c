@@ -159,6 +159,8 @@ static Why burst(Mem *mem, Mem *own, const Mesh *thing, const Torn *a, unsigned 
     V3 lo = box.lo, hi = box.hi, size = sub(hi, lo);
     float tall = size.c[2];
     if (tall < 1e-6f || leastf(size.c[0], size.c[1]) < 1e-6f) return "burst() is for what is closed and stands in z, such as a drum";
+    // The square of so long an edge is no number any more, and it would be split without end. (The Rust does.)
+    if (!(mostf(mostf(size.c[0], size.c[1]), tall) < 1e18f)) return "burst() is for something of a size there is";
     V3s at = {0}, points = {0};
     Tris all = {0}, tris = {0};
     finer(own, thing, mostf(mostf(size.c[0], size.c[1]), tall) / 34.f, threads, &at, &all);

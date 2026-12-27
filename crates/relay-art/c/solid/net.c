@@ -719,6 +719,13 @@ static size_t threes(size_t n) { return n < SIZE_MAX / 16 ? n : SIZE_MAX / 16; }
 /// A sculpted body for the game: as few triangles as keep its shape within a hair of its size, and no more than `most`. Points stay
 /// points it had.
 Mesh net_thin(Mem *mem, const Mesh *m, size_t most_, bool exact, unsigned threads) {
+    if (m->corners.n % 3 || m->corners.n / 3 != faces_of(m)) {
+        Mem own;
+        mem_open(&own);
+        Mesh t = mesh_triangulate(&own, m), o = net_thin(mem, &t, most_, exact, threads);
+        mem_close(&own);
+        return o;
+    }
     enum { REGULAR = 16 };
     Mem own;
     mem_open(&own);
