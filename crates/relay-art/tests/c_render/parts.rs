@@ -316,6 +316,14 @@ pub fn lamps() {
         }
     }
     assert!(many > 50);
+    // One of no size, and a place right in it or so near that it hardly is another.
+    for i in 0..2000 {
+        let (mid, p) = (r.v3(1.), r.v3(1e-6));
+        let (reach, power, n) = ([0., 1e-7, 0.1][r.of(3)], r.one(), r.odd(2).then(|| r.way()));
+        let p = if r.odd(3) { mid } else { std::array::from_fn(|k| mid[k] + p[k]) };
+        let a = relay_art::render::lamps::Node { mid, reach, power, kids: [u32::MAX; 2], up: u32::MAX };
+        same!(a.worth(p, n), unsafe { lamp_worth(&c::Node { mid, reach, power, kids: [u32::MAX; 2], up: u32::MAX }, V3_(p), n.as_ref().map_or(std::ptr::null(), |n| n)) }, "worth {i}");
+    }
 }
 
 // ------------------------------------------------------------------ materials

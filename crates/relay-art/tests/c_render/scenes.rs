@@ -424,3 +424,28 @@ pub fn bands() {
     film("not cleaned", &a, &g, true);
 }
 #[allow(unused)] pub fn far(a: V3, b: V3) -> f32 { relay_mesh::math::len(sub(a, b)) }
+
+/// How long the rays, the light kept beforehand and the cleaning take, the best of a few, the Rust's and the C's by turns.
+pub fn speed() {
+    let mut r = Luck(4);
+    let ball = |n: usize, f: &dyn Fn(f32, f32) -> f32| -> Mesh {
+        let at = (0..=n).flat_map(|y| (0..2 * n).map(move |x| (x, y))).map(|(x, y)| { let (a, b) = (x as f32 / n as f32 * std::f32::consts::PI, y as f32 / n as f32 * std::f32::consts::PI); let r = f(a, b); [r * a.cos() * b.sin(), r * a.sin() * b.sin(), r * b.cos()] }).collect();
+        let i = |x: usize, y: usize| (y * 2 * n + x % (2 * n)) as u32;
+        let t: Vec<[u32; 3]> = (0..n).flat_map(|y| (0..2 * n).map(move |x| (x, y))).flat_map(|(x, y)| [[i(x, y), i(x, y + 1), i(x + 1, y)], [i(x + 1, y), i(x, y + 1), i(x + 1, y + 1)]]).collect();
+        Mesh::from_triangles(at, &t)
+    };
+    let meshes: Vec<Mesh> = (0..7).map(|i| ball(140, &|a, b| 0.42 + 0.03 * ((5 + i) as f32 * a).sin() * (7. * b).sin() + 0.004 * (61. * a).sin() * (53. * b).sin())).collect();
+    let floor = Mesh::from_triangles(vec![[-6., -6., -0.45], [6., -6., -0.45], [6., 6., -0.45], [-6., 6., -0.45]], &[[0, 1, 2], [0, 2, 3]]);
+    let mats: Vec<Vec<Material>> = [0, 1, 2, 9, 10, 6, 13, 0].iter().map(|k| vec![stuff_of(&mut r, *k, &[])]).collect();
+    let things: Vec<Thing> = meshes.iter().chain([&floor]).enumerate().map(|(i, m)| Thing { mesh: m, mats: &mats[i], xf: if i == 7 { Xf::translate([0.; 3]) } else { Xf::translate([(i % 3) as f64 - 1., (i / 3) as f64 - 1., 0.]) }, seen: true, subject: i < 7, many: &[] }).collect();
+    let lights = vec![Light::area([2., -3., 3.], [0.; 3], [1., 1.], false, [160.; 3]), Light::area([-3., -1., 2.], [0.; 3], [0.6, 1.4], false, [60., 70., 90.])];
+    let mut b = both(&[&things], 0., lights, World::even([0.3, 0.35, 0.45]).into(), None, 8);
+    b.hand_in();
+    let eye = relay_art::render::eye::View { turn: 20., tilt: 25., ..Default::default() }.fit([384, 216], meshes[0].positions.iter().map(|p| mul(*p, 3.)), [0.; 3], 1.7);
+    let shot = Shot { size: [384, 216], samples: 48, noise: 0., until: None, seed: 1, rules: Rules { depth: 8, caustics: false, clamp: 6., world: true, behind: [0.; 3] }, exposure: 1., clean: true };
+    for threads in [1, 8] {
+        let mut best = [f64::MAX; 6];
+        for _ in 0..4 { let t = b.picture("speed", &eye, &shot, Some(([0.; 3], 1.7)), threads); (0..6).for_each(|k| best[k] = best[k].min(t[k])) }
+        println!("{threads} threads, {} triangles, seconds: kept light {:.3} and {:.3}, rays {:.3} and {:.3}, cleaning {:.3} and {:.3}", b.rust.tris.len(), best[0], best[3], best[1], best[4], best[2], best[5]);
+    }
+}

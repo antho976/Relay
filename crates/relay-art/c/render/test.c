@@ -4,12 +4,15 @@
 //   test exr <n>        n .exr files spoilt at random: each refused, or read whole
 //   test hdr <n>        the same of .hdr
 //   test air <n>        n moods: haze, motes, halos, what is far behind, a grade
+//   test sky <n>        n skies with weather, of every kind: made ready, all round, as an eye has them, and written as a file
 //   test race <n>       n threads at once, each with a picture of its own on two more
 // run: true
 // run: scenes 60
 // run: exr 3000
 // run: hdr 6000
 // run: air 60
+// run: sky 20
+// threads: sky 10
 // threads: race 3
 // threads: scenes 6
 #include <pthread.h>
@@ -18,6 +21,7 @@
 #include "render/exr.h"
 #include "render/mood.h"
 #include "render/pool.h"
+#include "render/sky.h"
 
 static uint32_t next(uint32_t *s) { *s = *s * 1664525u + 1013904223u; return *s >> 8; }
 static float real(uint32_t *s) { return (float)next(s) / 16777216.f; }
@@ -285,6 +289,42 @@ static uint64_t airs(uint32_t many) {
     return sum.h;
 }
 
+static uint64_t weathers(uint32_t many) {
+    static const char *const kinds[10] = {"fair", "cumulus", "towering", "dawn", "dusk", "torn", "overcast", "storm", "clear", "night"};
+    Mem all, *a = &all;
+    mem_open(a);
+    SkyGrain grain;
+    sky_grain(a, 3, &grain);
+    Sum sum = {3};
+    for (uint32_t i = 0; i < many; i++) {
+        Mem mem, *m = &mem;
+        mem_open(m);
+        uint32_t s = i + 5;
+        SkyAsk q = {.kind = kinds[i % 10], .seed = i, .size = 1.f, .wind = 65.f, .power = 1.f, .hazy = real(&s) * 2.f};
+        q.sun[0] = real(&s) * 360.f - 180.f; q.sun[1] = real(&s) * 100.f - 10.f; q.clouds = i % 3 ? real(&s) : 1.f; q.stars = real(&s); q.ranges = i % 2 ? real(&s) * 3.f : 0.f;
+        Weather w;
+        sky_weather(m, &q, &grain, 1 + i % 3, &w);
+        View v = eye_view();
+        v.tilt = -15.f; v.lens = 24.f;
+        V3 box[2] = {v3(-1.f, -1.f, -1.f), v3(1.f, 1.f, 1.f)};
+        uint32_t px[2] = {24, 16};
+        Eye eye = eye_fit(&v, px, box, 2, v3(0.f, 0.f, 0.f), 1.5f);
+        Plate p = sky_plate(m, &w, &eye, px, 2);
+        for (size_t k = 0; k < p.px.n; k++) take_v(&sum, p.px.p[k]);
+        for (int k = 0; k < 50; k++) { V3 c = {0}; if (sky_plate_see(&p, some(&s, 2.f), &c)) take_v(&sum, c); }
+        take_v(&sum, sky_light(&w).glow);
+        World o = sky_world(m, &w, 16, 2);
+        take_v(&sum, world_see(&o, unit(some(&s, 1.f))));
+        V3s round = sky_round(m, &w, 16, true, 2);
+        round.p[next(&s) % round.n].c[1] = NAN; round.p[next(&s) % round.n].c[0] = INFINITY;
+        Bytes b = sky_hdr(m, 16, 8, &round);
+        for (size_t k = 0; k < b.n; k++) take(&sum, b.p[k]);
+        mem_close(m);
+    }
+    mem_close(a);
+    return sum.h;
+}
+
 static void *racer(void *of) { uint64_t *h = of; *h = drawn((uint32_t)*h, false, 3); return NULL; }
 
 int main(int argc, char **argv) {
@@ -299,6 +339,7 @@ int main(int argc, char **argv) {
     } else if (!strcmp(what, "scenes")) for (uint32_t i = 0; i < n; i++) take(&sum, drawn(100 + i, i % 2, 2 + i % 3));
     else if (!strcmp(what, "exr") || !strcmp(what, "hdr")) take(&sum, spoilt(n, what[0] == 'e'));
     else if (!strcmp(what, "air")) take(&sum, airs(n));
+    else if (!strcmp(what, "sky")) take(&sum, weathers(n));
     else if (!strcmp(what, "race") && n <= 16) {
         pthread_t t[16];
         uint64_t h[16];
