@@ -66,6 +66,7 @@ struct Star {
     const char *floor;                       // the stack must stay above this
     size_t steps, work; double until;
     Text text; Str *file;
+    uint32_t *line_at; size_t line_n;        // where each line of the text begins
     Dict globals; Val *module; Str **module_names; size_t n_module;
     Val *stack, *stack_end, *spare, *spare_end;   // values of the calls that run
     uint32_t calls, deep;

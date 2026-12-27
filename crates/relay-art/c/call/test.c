@@ -48,7 +48,21 @@ static void any_whole(Star *s, Text kind, D2 size, uint64_t seed, CallWhole *out
     ADD(out->renders, ((CallAsk){recipe_words("OfficeDay"), recipe_words("{\"of\": \"level\"}")}));
 }
 static void any_vehicle(Star *s, const RVehicleSpec *of, CallRoomParts *out) { ADD(*out, ((CallRoomPart){0, of->kind, -1})); ADD(*out, ((CallRoomPart){3, recipe_words("Rubber"), -1})); }
-static const CallHelp HELP = {.render = any_ask, .text = any_text, .svg = any_svg, .regions = any_regions, .paint = any_paint, .stuff = any_stuff, .years = any_years, .effect = any_effect, .burnt = any_burnt, .room = any_room, .room_stuff = any_room_stuff, .room_coats = any_room_coats, .room_sheen = any_room_sheen, .room_whole = any_whole, .vehicle = any_vehicle};
+static bool any_ready(Star *s, Text kind, RStuff *out) { (void)s; (void)kind; *out = (RStuff){.color = {true, d3(.1, .3, .05)}, .other = {true, d3(.2, .4, .1)}, .sheen = 1.}; return true; }
+static bool any_cover(Star *s, Text like, CallCover *out) {
+    RCoat one = {.mean = {{.3, .2, .1, .9}}}; RTile t = {.name = recipe_words("T_Rock"), .size = 1024, .metres = 2., .layers = coat(s)};
+    (void)like;
+    for (int i = 0; i < 2; i++) { ADD(out->of.coats, one); ADD(out->tiles, t); t.metres = 3.; }
+    return true;
+}
+static void any_water(Star *s, RLayers *ripples, RLayers *foam, RLayers *threads) { *ripples = coat(s); *foam = coat(s); *threads = coat(s); }
+static void any_coated(Star *s, const RVehicleSpec *of, CallCoated *out) {
+    static const char *const OF[] = {"Paint", "Second", "Pane", "Rubber", "Lamp", "Paint"};
+    (void)of;
+    for (int i = 0; i < 6; i++) { ADD(out->of, recipe_words(OF[i])); ADD(out->names, recipe_words(OF[i])); }
+    out->texture = (RTexture){.size = 1024, .margin = 8}; ADD(out->texture.mats, ((RTextMat){recipe_words("Paint"), {coat(s)}})); ADD(out->texture.mats, ((RTextMat){recipe_words("Rubber"), {coat(s)}}));
+}
+static const CallHelp HELP = {.ready = any_ready, .cover = any_cover, .water = any_water, .coated = any_coated, .render = any_ask, .text = any_text, .svg = any_svg, .regions = any_regions, .paint = any_paint, .stuff = any_stuff, .years = any_years, .effect = any_effect, .burnt = any_burnt, .room = any_room, .room_stuff = any_room_stuff, .room_coats = any_room_coats, .room_sheen = any_room_sheen, .room_whole = any_whole, .vehicle = any_vehicle};
 
 // ---- the recipes
 static const char BEFORE[] = "def keep(v):\n    k = type(v)\n    if k == \"solid\": a.add(v, \"Kept\")\n    elif k == \"field\": a.add(s.push(v), \"Kept\")\n    elif k in (\"kit\", \"piece\"): a.add(v)\n    print(v)\na = Asset(\"SM_A\")\ns = solid.box((1, 1, 1))\na.add(s, \"First\")\nrng = Rng(\"x\")\nm = physics.sim(\"AN_M\")\n";
@@ -60,7 +74,7 @@ static All load(const char *path) {
     a.text = calloc(1, 1 << 20); a.line = calloc(4096, sizeof *a.line);
     if (!a.text || !a.line) exit(1);
     size_t n = fread(a.text, 1, (1 << 20) - 1, f); fclose(f);
-    for (const char *p = a.text, *end = p + n; p < end && a.n < 4096;) { const char *to = strstr(p, cut); if (!to) to = end; if (to > p && *p != '#') a.line[a.n++] = (Line){p, (size_t)(to - p)}; p = to + k > end ? end : to + k; }
+    for (const char *p = a.text, *end = p + n; p < end && a.n < 4096;) { const char *to = strstr(p, cut); if (!to) to = end; if (to > p && (!a.calls || *p != '#')) a.line[a.n++] = (Line){p, (size_t)(to - p)}; p = to + k > end ? end : to + k; }
     return a;
 }
 /// A description as text and back, and its keys: how many bytes of text it was. 0: refused.
@@ -79,6 +93,8 @@ static size_t run(const char *text, size_t n, bool look, const CallHelp *help) {
                 for (size_t p = 0; p < a->parts.n; p++) k = recipe_part_key(&m, a->name, (uint32_t)p, 0, 0, &a->parts.p[p], NULL, 0);
                 (void)recipe_asset_key(&m, a, &k, 1);
             }
+            if (call_settle(&said, &wrong)) size += recipe_debug(&m, recipe_way_RRecipe(), &said.recipe).n;
+            else if (!wrong.message.n) give_up("not settled, without a reason");
         }
     } else if (!wrong.message.n) give_up("refused without a reason");
     else if (getenv("CALL_TOLD") && look) printf("%.*s\n", (int)wrong.message.n, wrong.message.p);
