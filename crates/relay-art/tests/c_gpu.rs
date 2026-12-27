@@ -51,6 +51,9 @@ mod parts;
 #[path = "c_render/scenes.rs"]
 #[allow(dead_code)]
 mod scenes;
+#[path = "c_gpu/made.rs"]
+mod made;
+#[test] fn made_up_scenes() { let n = |k, or| std::env::var(k).map_or(or, |v: String| v.parse().unwrap()); made::made_up(n("FROM", 0), n("TO", 60)) }
 #[path = "c_gpu/lists.rs"]
 mod lists;
 #[path = "c_gpu/both.rs"]
