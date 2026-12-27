@@ -3,6 +3,7 @@
 #include "fig/ask.h"
 #include "fig/body.h"
 #include "fig/fig.h"
+#include "fig/hair.h"
 #include "fig/say.h"
 #include "dress/moves.h"
 #include "roam/roam.h"
@@ -127,8 +128,6 @@ bool fig_made(Mem *m, const RFigureRecipe *r, const FigNeeds *n, FigMade *out, R
     Figure f; size_t shares = r->done ? r->done->lods.n : 0, cap = 0; Clips made, all = {0};
     *out = (FigMade){0};
     if (r->texture) { *at = r->span; *why = FIG_LATER "texture() on a figure"; return false; }
-    // Brows and lashes that `groom()` grows.
-    if ((r->human && r->human->brows && (r->human->bare_brow || r->human->bare_lid)) || r->hairs.is) { *at = r->span; *why = FIG_LATER "hair that grows on a figure"; return false; }
     if (!fig_body(m, r, n, &f, at, why)) return false;
     out->many = shares;
     out->lods = mem_grow(m, NULL, &cap, shares + 1, sizeof *out->lods);
@@ -163,8 +162,11 @@ bool fig_made(Mem *m, const RFigureRecipe *r, const FigNeeds *n, FigMade *out, R
     bool any = false;
     for (size_t t = 0; worn && f.clips.n && t < worn->data.u32.n; t++) any |= worn->data.u32.p[t] != 0;
     if (any) { *at = r->span; *why = FIG_LATER "what is worn, mended for its clips"; return false; }
+    // Hair last of all: it grows on what is there, and nothing there asks after it. No more triangles than were asked for, its strips counted.
+    struct FigHair *hair = NULL; size_t strips = 0;
+    if (fig_hairy(r) && !fig_hair(m, r, n, &f, &hair, &strips, at, why)) return false;
     if (r->done && r->done->tris.is) {
-        size_t many = r->done->tris.v > 100 ? r->done->tris.v : 100;
+        size_t many = r->done->tris.v > strips + 100 ? r->done->tris.v - strips : 100;
         *at = r->span;
         if (faces_of(&f.mesh) > many) {
             Figure low; Clips by = f.clips;
@@ -173,6 +175,7 @@ bool fig_made(Mem *m, const RFigureRecipe *r, const FigNeeds *n, FigMade *out, R
             for (size_t i = 0; i < shares; i++) { size_t tris = place((double)many * r->done->lods.p[i]); if (!fig_fewer(m, &out->lods[i], by, tris > 4 ? tris : 4, n->threads, &low, why)) return false; out->lods[i] = low; }
         }
     }
+    if (hair) fig_hair_onto(m, hair, &f, out->lods, shares, &out->maps);
     out->figure = f;
     out->worn = stuff_worn(m, r->name, NULL, &r->stuffs);
     for (size_t i = 0; i < out->worn.n; i++) { RStuff *s = &out->worn.p[i]; if (s->two_sided.is && s->two_sided.v && lining_all(&f, fig_word(m, s->name))) s->two_sided.v = false; }
@@ -211,7 +214,7 @@ static bool read_in(Mem *m, Asking *a, Text path, const char **why) {
     return true;
 }
 bool fig_files(Mem *m, const RFigureRecipe *r, const FigAsk *ask, FigFiles *out, FigNotes *notes, RSpan *at, const char **why) {
-    Asking a = {ask, {0}}; FigMade made; const char *name = fig_word(m, r->name);
+    Asking a = {ask, {0}}; const FigMaps none = {0}; FigMade made; const char *name = fig_word(m, r->name);
     const FigNeeds n = {.of = &a, .threads = ask->threads, .near = ask->run ? call_near(ask->run) : (NearAsk){0}, .lore = lore, .part = part, .shape = shape, .file = file, .hollows = ask->hollows};
     *at = r->base ? r->base->span : r->span;
     if ((r->base && !read_in(m, &a, r->base->path, why)) || (r->weights.is && !read_in(m, &a, r->weights.v, why))) return false;
@@ -219,7 +222,7 @@ bool fig_files(Mem *m, const RFigureRecipe *r, const FigAsk *ask, FigFiles *out,
     for (size_t i = 0; i <= made.many; i++) {
         Figure *f = i ? &made.lods[i - 1] : &made.figure;
         looked(m, f, &made.worn, ask->stuffs);
-        PUSH(m, *out, ((FigFile){i ? rig_words(m, "%s_LOD%zu.glb", name, i) : rig_words(m, "%s.glb", name), fig_write(m, f, &(FigMaps){0}, true)}));
+        PUSH(m, *out, ((FigFile){i ? rig_words(m, "%s_LOD%zu.glb", name, i) : rig_words(m, "%s.glb", name), fig_write(m, f, i ? &none : &made.maps, true)}));
     }
     for (size_t i = 0; i < made.figure.notes.n; i++) PUSH(m, *notes, made.figure.notes.p[i]);
     return true;

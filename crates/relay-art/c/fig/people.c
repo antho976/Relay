@@ -9,7 +9,7 @@
 #include "fig/people.h"
 
 const char *fig_word(Mem *m, Text t) { size_t cap = 0; char *o = mem_grow(m, NULL, &cap, t.n + 1, 1); copy(o, t.p, t.n); o[t.n] = 0; return o; }
-static HumanRecipe told(Mem *m, const RHumanRecipe *h) {
+HumanRecipe fig_told(Mem *m, const RHumanRecipe *h) {
     HumanRecipe o = {.kind = fig_word(m, h->kind), .height = h->height, .masc = h->masc, .muscle = h->muscle, .weight = h->weight, .age = h->age, .legs = h->legs, .arms = h->arms, .shoulders = h->shoulders, .hips = h->hips,
         .head = h->head, .neck = h->neck, .hands = h->hands, .feet = h->feet, .hunch = h->hunch, .tris = h->tris, .brows = h->brows, .seed = h->seed, .bare_brow = h->bare_brow, .bare_lid = h->bare_lid, .has_hair = h->hair.is};
     for (size_t i = 0; i < FACE_SLIDERS && i < h->face.n; i++) SPOT(o.face, i) = h->face.p[i];
@@ -24,7 +24,7 @@ static HumanRecipe told(Mem *m, const RHumanRecipe *h) {
     }
     return o;
 }
-bool fig_moulded(const RHumanRecipe *h) { Mem own; mem_open(&own); HumanRecipe k = told(&own, h); bool is = body_moulded(&k); mem_close(&own); return is; }
+bool fig_moulded(const RHumanRecipe *h) { Mem own; mem_open(&own); HumanRecipe k = fig_told(&own, h); bool is = body_moulded(&k); mem_close(&own); return is; }
 bool fig_eyes(Mem *m, Figure *f, const char *mat, const char **why) { return whole_eyes(m, f, mat, why); }
 
 struct FigPerson { Human made; WholeBody body; };
@@ -34,7 +34,7 @@ bool fig_person(Mem *m, const RFigureRecipe *r, const Figure *f, const void *lum
     // grow(tris=0) is the skin as fine as it can be, for what is baked from it.
     uint32_t tris = r->grow && r->grow->tris ? r->grow->tris : 160000;
     if (r->human) {
-        HumanRecipe h = told(m, r->human);
+        HumanRecipe h = fig_told(m, r->human);
         if (r->grow) h.tris = tris;
         if (!whole_make(m, n->lore(n->of), &h, more, n->threads, &p->made, why)) return false;
     } else {
@@ -59,7 +59,7 @@ Morphs fig_person_morphs(Mem *m, const struct FigPerson *p, const Mesh *mesh, Id
 
 bool fig_face(Mem *m, const RHumanRecipe *who, const FigNeeds *n, RHumanFace *out, V3 *head) {
     HumanRecipe h; SkelBones b = {0}; const char *why = NULL;
-    if (who) h = told(m, who); else if (!human_of("human", &h)) return false;
+    if (who) h = fig_told(m, who); else if (!human_of("human", &h)) return false;
     if (human_lacks(&h, "head") || !human_bones(m, &h, &b, &why)) return false;
     *out = whole_face(m, n->lore(n->of), &h, b, n->threads);
     *head = body_bone(b, "head");

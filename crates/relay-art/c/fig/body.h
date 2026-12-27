@@ -7,6 +7,7 @@
 // makes of what is forged on a figure with pictures. They come where make.rs has them, between "clothes" and "what is covered".
 #pragma once
 #include "recipe/recipe.h"
+#include "fig/fig.h"
 #include "rig/rig.h"
 
 struct HeadLore; struct Hollows; struct HumanMore; struct WholeBody;
@@ -27,7 +28,7 @@ typedef struct {
 bool fig_body(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *out, RSpan *at, const char **why);
 // ---- made.c: src/engine.rs, `figure_of`
 /// A figure with its clips, its sparser versions and what its materials are of, as it goes into files. What paints it is not in C yet.
-typedef struct { Figure figure; Figure *lods; size_t many; RStuffs worn; } FigMade;
+typedef struct { Figure figure; Figure *lods; size_t many; RStuffs worn; FigMaps maps; } FigMade;         // maps: the model's own, of its hair
 bool fig_made(Mem *m, const RFigureRecipe *r, const FigNeeds *n, FigMade *out, RSpan *at, const char **why);
 
 // ---- thin.c: a figure with less of it, or elsewhere
