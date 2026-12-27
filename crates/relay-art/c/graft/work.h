@@ -68,7 +68,7 @@ float ring_noise(uint32_t seed, uint32_t k, float n, float turn);   // smooth ro
 
 /// What is called when it is asked for with a name and made a part: each gives the names of the parts it made.
 bool maw_cut(Site *w, const RMaw *m, RTexts *made, const char **why);
-bool eye_set(Site *w, const RGraftEye *e, RTexts *made, const char **why);
+bool orb_set(Site *w, const RGraftEye *e, RTexts *made, const char **why);
 bool horn_grow(Site *w, const RGraftHorn *h, bool mirrored, RTexts *made, const char **why);
 /// Where each of a row stands, and its way out.
 LIST(OnSkin, OnSkins);

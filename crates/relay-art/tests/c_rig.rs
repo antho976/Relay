@@ -97,3 +97,12 @@ fn what_the_recipes_make() {
     println!("{n} answers");
     assert!(n > 100_000);
 }
+
+/// THREADS=1 RAYON_NUM_THREADS=1 for one thread alone.
+#[test]
+#[ignore = "a measuring, not a test"]
+fn how_fast() {
+    let threads = std::env::var("THREADS").ok().and_then(|x| x.parse().ok()).unwrap_or(6);
+    let all = figures(&Engine::default(), "acting.star");
+    both::times(all.iter().filter(|f| !f.clips.is_empty()).max_by_key(|f| f.mesh.faces()).expect("one that moves"), threads);
+}

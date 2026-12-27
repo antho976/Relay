@@ -20,7 +20,7 @@ static float open_at(void *of, const Point *p) {
 }
 static float crease(float s, float at, float wide) { return sq(mostf(1.f - sq((-s - at) / wide), 0.f)); }
 
-bool eye_set(Site *w, const RGraftEye *e, RTexts *made, const char **why) {
+bool orb_set(Site *w, const RGraftEye *e, RTexts *made, const char **why) {
     Soup *s = w->s;
     Mem *m = s->m;
     float r = e->size > 0. ? (float)e->size / 2.f : 0.0125f * w->size;

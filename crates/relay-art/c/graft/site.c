@@ -207,7 +207,7 @@ bool graft_add(Mem *m, Figure *f, const GraftAsk *a, RSpan *span, const char **w
             OnSkin o = AT(spots, k);
             Site site = {&s, site_new(o.at, o.out, 0.f), w->seed * 31 + (uint32_t)k * 7919 + (uint32_t)made.n, a->fine, &slots, next, size};
             size_t had = made.n;
-            bool good = w->what.is == GRAFT_WHAT_MAW ? maw_cut(&site, &w->what.maw, &made, why) : w->what.is == GRAFT_WHAT_EYE ? eye_set(&site, &w->what.eye, &made, why)
+            bool good = w->what.is == GRAFT_WHAT_MAW ? maw_cut(&site, &w->what.maw, &made, why) : w->what.is == GRAFT_WHAT_EYE ? orb_set(&site, &w->what.eye, &made, why)
                 : horn_grow(&site, &w->what.horn, o.out.c[0] < 0.f, &made, why);
             if (!good) return false;
             next += (uint32_t)(made.n - had);
