@@ -27,12 +27,28 @@ static bool ends(const char *s, const char *with) { size_t n = strlen(s), k = st
 static bool starts(const char *s, const char *with) { return !strncmp(s, with, strlen(with)); }
 
 // ---- a pose: each bone's own turn, and how far it is moved, about its parent
-typedef struct { const MechBones *bones; const size_t *up; } Bones;
+// row: where a bone of a name is, one more than its place, 0 for none; `slots` of them, a power of two.
+typedef struct { const MechBones *bones; const size_t *up; uint32_t *row; size_t slots; } Bones;
 typedef struct { Mem *m; const Bones *rig; Quat *r; V3 *t; } Body;
 typedef struct { Quat a; V3 b; } Own;
 typedef struct { V3 c[3]; } Frame;
 /// Which bone; the last of a name.
-static size_t named(const Bones *r, const char *n) { for (size_t i = r->bones->n; i--;) if (!strcmp(r->bones->p[i].name, n)) return i; return NO_BONE; }
+static size_t slot_of(const Bones *r, const char *n) {
+    uint32_t h = 2166136261u;
+    for (const char *c = n; *c; c++) h = (h ^ (uint8_t)*c) * 16777619u;
+    size_t i = (h ^ h >> 15) & (r->slots - 1);
+    while (r->row[i] && strcmp(r->bones->p[r->row[i] - 1].name, n) != 0) i = (i + 1) & (r->slots - 1);
+    return i;
+}
+static size_t named(const Bones *r, const char *n) { uint32_t at = r->row[slot_of(r, n)]; return at ? at - 1 : NO_BONE; }
+static Bones bones_of(Mem *m, const MechBones *b) {
+    Bones r = {.bones = b, .slots = 16}; size_t cap = 0;
+    while (r.slots < b->n * 2) r.slots *= 2;
+    r.row = mem_grow(m, NULL, &cap, r.slots, sizeof *r.row);
+    // Of two of one name the last.
+    for (size_t i = 0; i < b->n; i++) r.row[slot_of(&r, b->p[i].name)] = (uint32_t)i + 1;
+    return r;
+}
 static size_t bone_of(const Bones *r, const char *n) { size_t j = named(r, n); if (j == NO_BONE) give_up("a robot's clip: no such bone"); return j; }
 static V3 rest_of(const Bones *r, const char *n) { return r->bones->p[bone_of(r, n)].at; }
 static bool has(const Body *p, const char *n) { return named(p->rig, n) != NO_BONE; }
@@ -749,7 +765,7 @@ MechMoved mech_moved(Mem *m, const RRobot *r, const MechBuilt *b, const char *wh
     float rounds = walk && ask->has_seconds ? mostf(roundf((float)ask->seconds / one), 1.f) : 1.f, long_ = ask->has_seconds ? (float)ask->seconds : one;
     // Whole frames, so that a loop meets itself.
     size_t n = most_of(place(round((double)long_ * fps)), 2), *up = NULL, cap = 0; out.seconds = (double)n / fps;
-    Ctx c = {k, (float)ask->much, speed, (float)out.seconds / rounds, r->legs}; Bones rig = {&b->bones, NULL};
+    Ctx c = {k, (float)ask->much, speed, (float)out.seconds / rounds, r->legs}; Bones rig = bones_of(m, &b->bones);
     up = mem_grow(m, NULL, &cap, many + 1, sizeof *up); rig.up = up;
     for (size_t j = 0; j < many; j++) up[j] = b->bones.p[j].parent ? bone_of(&rig, b->bones.p[j].parent) : NO_BONE;
     MechTracks all = {0}; SIZED(m, all, many); SIZED(m, turns, many);
