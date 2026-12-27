@@ -33,7 +33,7 @@ static RSizeOpt hand(Bound *b, const char *n) {
     Text t = text(b, n, "");
     if (recipe_is(t, "l") || recipe_is(t, "left")) return (RSizeOpt){true, 0};
     if (recipe_is(t, "r") || recipe_is(t, "right")) return (RSizeOpt){true, 1};
-    int k = hand_side(call_ended(s, t));
+    int k = fingers_side(call_ended(s, t));
     if (k < 0 && !BAD) star_fail(s, "%s is \"l\" or \"r\", not %q", call_what(b, n), t);
     return (RSizeOpt){true, k == 1};
 }
