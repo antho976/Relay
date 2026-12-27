@@ -19,6 +19,7 @@ pub mod tuck;
 pub mod untangle;
 pub mod apart;
 mod vee;
+pub mod in_c;
 
 use crate::cache::Key;
 use crate::rig::Figure;

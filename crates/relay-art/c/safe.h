@@ -1,0 +1,34 @@
+// The memory rules every C file here goes by:
+//  1. All memory of a call belongs to one `Mem` and is freed with it, at once. Nothing calls malloc or free itself.
+//  2. A list knows its length. It is read and written through AT, which stops the program at a place that is not in it,
+//     in the released build too: a crash that says where, never a silent wrong write.
+//  3. A number becomes a place in a list only through `place`: a cast out of range is undefined in C.
+#pragma once
+#include <pthread.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+typedef struct Block Block;
+typedef struct { pthread_mutex_t lock; Block *all; } Mem;
+void mem_open(Mem *m);
+void mem_close(Mem *m);
+/// Room for at least `want` things of `size` bytes where `old` was; what is new of it is zero.
+void *mem_grow(Mem *m, void *old, size_t *cap, size_t want, size_t size);
+
+_Noreturn void out_of_list(const char *file, int line, size_t at, size_t n);
+_Noreturn void give_up(const char *why);
+
+#define LIST(T, Name) typedef struct { T *p; size_t n, cap; } Name
+#define AT(list, i) (*({ __auto_type l_ = &(list); size_t i_ = (size_t)(i); if (__builtin_expect(i_ >= l_->n, 0)) out_of_list(__FILE__, __LINE__, i_, l_->n); &l_->p[i_]; }))
+#define PUSH(mem, list, ...) do { __auto_type q_ = &(list); if (q_->n == q_->cap) q_->p = mem_grow(mem, q_->p, &q_->cap, q_->n + 1, sizeof *q_->p); q_->p[q_->n++] = (__VA_ARGS__); } while (0)
+/// Makes a list `want` long. What was in it stays, what is new is not to be read before it is written.
+#define SIZED(mem, list, want) do { __auto_type q_ = &(list); size_t w_ = (want); if (w_ > q_->cap) q_->p = mem_grow(mem, q_->p, &q_->cap, w_, sizeof *q_->p); q_->n = w_; } while (0)
+#define FILL(list, value) do { __auto_type q_ = &(list); for (size_t f_ = 0; f_ < q_->n; f_++) q_->p[f_] = (value); } while (0)
+
+static inline size_t place(double x) { return x >= 9007199254740992. ? (size_t)1 << 53 : x > 0. ? (size_t)x : 0; }
+
+/// Work shared out over threads in pieces of `grain`: `job` gets each piece once. Which thread does which is not told, so
+/// a job writes only to what is its piece's own.
+typedef void (*Job)(void *of, size_t from, size_t to);
+void share(size_t n, size_t grain, unsigned threads, Job job, void *of);

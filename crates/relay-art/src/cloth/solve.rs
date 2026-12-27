@@ -46,6 +46,7 @@ pub fn narrow(a: V) -> [f32; 3] {
 
 /// Two points a length apart; `k` in newtons a metre.
 #[derive(Clone, Copy)]
+#[repr(C)]
 pub struct Tie {
     pub v: [u32; 2],
     pub rest: f64,
@@ -54,6 +55,7 @@ pub struct Tie {
 
 /// Two triangles across an edge: the four points and their weights in how far it is bent.
 #[derive(Clone, Copy)]
+#[repr(C)]
 pub struct Bend {
     pub v: [u32; 4],
     pub w: [f64; 4],
@@ -358,13 +360,18 @@ fn grouped<T>(of: Vec<T>, n: usize, points: impl Fn(&T) -> &[u32]) -> Vec<T> {
 }
 
 /// What to do about cloth that comes apart: it was laid where it has no way out.
-const ROOM: &str = "Lay it with more room (wider, higher, fewer folds), and leave step= to the tool";
+pub const ROOM: &str = "Lay it with more room (wider, higher, fewer folds), and leave step= to the tool";
 
 /// Lets the cloth fall and settle. An error says when and where it came apart.
 pub fn fall(b: &mut Body, r: &Rules) -> Result<Fell, String> { tracked(b, r, 0, &mut Vec::new()) }
 
 /// The same, and where it was on the way: `every` so many thirtieths of a second.
 pub fn tracked(b: &mut Body, r: &Rules, every: usize, way: &mut Vec<Vec<V>>) -> Result<Fell, String> {
+    use super::in_c::{both, mode, tracked, Mode};
+    match mode() { Mode::Rust => in_rust(b, r, every, way), Mode::C => tracked(b, r, every, way), Mode::Both => both(b, r, every, way) }
+}
+
+pub fn in_rust(b: &mut Body, r: &Rules, every: usize, way: &mut Vec<Vec<V>>) -> Result<Fell, String> {
     let n = b.at.len();
     let dt = 1. / r.rate;
     // One after another along the cloth, lengths that are all too long would push the whole of it

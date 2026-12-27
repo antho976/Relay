@@ -68,6 +68,10 @@ default = ["gpu"]
 # the processor as ever. Nothing of it is touched before the first picture.
 gpu = ["dep:wgpu", "dep:ash", "dep:bytemuck", "dep:pollster"]
 
+# The C of c/, a trial.
+[build-dependencies]
+cc = "1"
+
 [dev-dependencies]
 rayon = "1"
 
