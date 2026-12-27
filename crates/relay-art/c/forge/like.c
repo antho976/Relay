@@ -60,9 +60,9 @@ const char *forge_like(Mem *m, const RShape *s, ForgeRobotLike *robot) {
 }
 
 // ---- light.rs, what of it asks a shape
-bool light_is(const RShape *s) { const RForged *f = forge_of(s); return (f && f->what.is != FORGED_THING_GUN && f->what.is != FORGED_THING_ROBOT) || forge_tie(s); }
+bool spare_is(const RShape *s) { const RForged *f = forge_of(s); return (f && f->what.is != FORGED_THING_GUN && f->what.is != FORGED_THING_ROBOT) || forge_tie(s); }
 static bool either(const char *a, const char *b, const char *c) { return a && (like(a, b) || like(a, c)); }
-float light_hair(Mem *m, const RShape *s, ForgeRobotLike *robot) { return either(forge_like(m, s, robot), "ink", "enamel") ? LIGHT_OFF * 0.25f : LIGHT_OFF; }
-bool light_thins(Mem *m, const RShape *s, ForgeRobotLike *robot) { return light_is(s) && !either(forge_like(m, s, robot), "glass", "gem"); }
-bool light_lies(Mem *m, const RShape *s, ForgeRobotLike *robot) { return light_thins(m, s, robot) && !either(forge_like(m, s, robot), "ink", "enamel"); }
-bool light_wanted(const RFigureRecipe *r) { return r->texture && !(r->done && r->done->full); }
+float spare_hair(Mem *m, const RShape *s, ForgeRobotLike *robot) { return either(forge_like(m, s, robot), "ink", "enamel") ? LIGHT_OFF * 0.25f : LIGHT_OFF; }
+bool spare_thins(Mem *m, const RShape *s, ForgeRobotLike *robot) { return spare_is(s) && !either(forge_like(m, s, robot), "glass", "gem"); }
+bool spare_lies(Mem *m, const RShape *s, ForgeRobotLike *robot) { return spare_thins(m, s, robot) && !either(forge_like(m, s, robot), "ink", "enamel"); }
+bool spare_wanted(const RFigureRecipe *r) { return r->texture && !(r->done && r->done->full); }

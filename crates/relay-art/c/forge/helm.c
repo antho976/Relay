@@ -244,11 +244,11 @@ Why helm_make(Mem *m, const HelmAsk *a, const Skull *h, unsigned threads, HelmMa
     out->outer = made.outer;
     if (a->few) {
         // What is a hair to a plate is a corner to a hole of three millimetres.
-        float off = light_off(half * 2.f, tall) * (p->breaths ? 0.16f : 0.7f), none = 0.f; V3s no_rim = {0}; SheetMade few_;
-        Sheet light = light_of(m, &sheet, (SheetForm){bare, &o}, off, threads);
+        float off = spare_off(half * 2.f, tall) * (p->breaths ? 0.16f : 0.7f), none = 0.f; V3s no_rim = {0}; SheetMade few_;
+        Sheet light = spare_of(m, &sheet, (SheetForm){bare, &o}, off, threads);
         why = smith_work(m, &light, &none, &no_rim, threads, &few_);
         if (why) return why;
-        out->light = light_sheet(m, &few_.mesh, off, a->thick, NULL, threads);
+        out->light = spare_sheet(m, &few_.mesh, off, a->thick, NULL, threads);
         out->has_light = true;
     }
     if (p->pivot) {

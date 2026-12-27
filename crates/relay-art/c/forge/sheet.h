@@ -2,7 +2,7 @@
 // through it, rivets where they are asked for. Armour (c/rig's plate) and helmets (helm.c) are made of these. light.c makes the same
 // things for a game, of few triangles. The C of src/forge/sheet.rs and light.rs.
 //
-// Its functions are `smith_..`: `sheet_..` are c/paint's. It knows nothing of recipes: whoever has those beside it includes nothing else of forge/ but this.
+// Its functions are `smith_..` and, for the light makes, `spare_..`: `sheet_..` are c/paint's and `light_..` c/render's. It knows nothing of recipes: whoever has those beside it includes nothing else of forge/ but this.
 #pragma once
 #include "mesh/bvh.h"
 #include "mesh/mesh.h"
@@ -68,18 +68,18 @@ Mesh smith_mesh(SheetBench *b, float number);
 #define LIGHT_OFF 0.00015f                                                  // how far a small thing's few triangles may lie from the whole, metres
 #define LIGHT_LAID UINT32_MAX                                               // the part of what is laid on others and is in their pictures alone
 #define LIGHT_STUD 0.003f                                                   // how small a rivet's head is that a picture shows as well
-float light_off(float across, float down);                                  // how far a sheet's may, by how large it is
+float spare_off(float across, float down);                                  // how far a sheet's may, by how large it is
 /// The same mesh by as few triangles as stay within `off`. Points stay points it had, with all they wear.
-Mesh light_fewer(Mem *m, const Mesh *of, float off);
+Mesh spare_fewer(Mem *m, const Mesh *of, float off);
 /// A sheet of metal so; its inner side by fewer still, though never through it, nor down into the lame under it (`next`, light already; or NULL).
-Mesh light_sheet(Mem *m, const Mesh *of, float off, float thick, const Mesh *next, unsigned threads);
+Mesh spare_sheet(Mem *m, const Mesh *of, float off, float thick, const Mesh *next, unsigned threads);
 /// Tells each face of what is laid on others which of them it lies on, by the part they are.
 typedef struct { uint32_t part; const Mesh *mesh; } LightOn;
-void light_lain(Mem *m, Mesh *lies, const LightOn *on, size_t n, unsigned threads);
+void spare_lain(Mem *m, Mesh *lies, const LightOn *on, size_t n, unsigned threads);
 /// Which faces of some parts are of small things that lie on the rest of them, for each face of a part's two makes. `may`: which parts such
 /// things may be of; `shown`: which have pictures, or NULL for all: what lies on another stays, or it would be nowhere.
 typedef struct { Flags whole, light; } LightGone;
 LIST(LightGone, LightGones);
-LightGones light_laid(Mem *m, const Mesh *const *whole, const Mesh *const *light, const bool *may, const bool *shown, size_t n, unsigned threads);
+LightGones spare_laid(Mem *m, const Mesh *const *whole, const Mesh *const *light, const bool *may, const bool *shown, size_t n, unsigned threads);
 /// The same sheet for a game, over a `surface` without its small steps.
-Sheet light_of(Mem *m, const Sheet *s, SheetForm surface, float off, unsigned threads);
+Sheet spare_of(Mem *m, const Sheet *s, SheetForm surface, float off, unsigned threads);

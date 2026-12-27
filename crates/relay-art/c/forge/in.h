@@ -124,21 +124,21 @@ void blade_scabbard(const RScabbard *s, Loft o[9]);                         // l
 typedef struct ForgeNeeds ForgeNeeds;
 
 // ---- gauge.c, lamp.c
-extern const char *const LAMP_MATS[2];
+extern const char *const WICK_MATS[2];
 size_t gauge_mats(const RGauge *g, const char *const **out);
 void gauge_parts(const RGauge *g, const ForgeNeeds *by, Loft o[5]);
 float gauge_rivet(float wide, float tall);
 size_t gauge_many(const RScale *s);
-void lamp_parts(const RChimney *c, Loft o[2]);
-void lamp_lips(const RChimney *c, double out[2]);
+void wick_parts(const RChimney *c, Loft o[2]);
+void wick_lips(const RChimney *c, double out[2]);
 
 // ---- wood.c: each board is a part of its own, then the iron and the brass
 size_t wood_boards(const RWood *w, bool has[2]);
 Loft wood_part(Mem *m, const RWood *w, size_t i);
 
 // ---- lash.c, works.c, carry.c: straps, works of small parts, what hangs from a belt
-V3s lash_ways(Mem *m, const RLash *s, V3s p);
-void lash_parts(const RLash *s, Loft o[3]);                                 // hide, metal, thread
+V3s girth_ways(Mem *m, const RLash *s, V3s p);
+void girth_parts(const RLash *s, Loft o[3]);                                 // hide, metal, thread
 size_t works_mats(const RWorks *w, const char *const **out);
 void works_parts(const RWorks *w, const ForgeNeeds *by, Loft o[3]);
 size_t carry_mats(const RCarry *c, const char *const **out);
@@ -165,12 +165,12 @@ D3s tie_hung(Mem *m, D3s pts, double sag);
 Why fasten_make(Mem *m, const RFasten *f, const Mesh *a, const Mesh *b, unsigned threads, Mesh *out);
 
 // ---- horned.c, charm.c, carve.c: metal that sweeps out of what it is on, what hangs from it, carving in wood
-extern const char *const HORN_MATS[2];
-RHornBlade horn_new(Text kind, double length);
-void horn_onto(const RHornBlade *b, Loft *to);
-void horn_gem(Text kind, float r, V3 at, Loft *metal, Loft *stone, float fine);
-void horn_cluster(const RHornCluster *c, Loft o[2]);
-void horn_wing(const RHornWing *w, Loft *out);
+extern const char *const THORN_MATS[2];
+RHornBlade thorn_new(Text kind, double length);
+void thorn_onto(const RHornBlade *b, Loft *to);
+void thorn_gem(Text kind, float r, V3 at, Loft *metal, Loft *stone, float fine);
+void thorn_cluster(const RHornCluster *c, Loft o[2]);
+void thorn_wing(const RHornWing *w, Loft *out);
 size_t charm_mats(const RCharm *c, const char *const **out);
 void charm_parts(const RCharm *c, Loft o[2]);
 double carve_usual(Text kind, double size);

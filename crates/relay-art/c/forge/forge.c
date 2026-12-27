@@ -14,12 +14,12 @@ static size_t names(const RForgedThing *t, const char *const **out) {
     case FORGED_THING_SWORD: *out = SWORD; return COUNT(SWORD);
     case FORGED_THING_SCABBARD: *out = SCABBARD; return t->scabbard->holds ? COUNT(SCABBARD) : 4;
     case FORGED_THING_FITTING: *out = FITTING; return COUNT(FITTING);
-    case FORGED_THING_CHIMNEY: *out = LAMP_MATS; return 2;
+    case FORGED_THING_CHIMNEY: *out = WICK_MATS; return 2;
     case FORGED_THING_GAUGE: return gauge_mats(&t->gauge, out);
     case FORGED_THING_CARRY: return carry_mats(&t->carry, out);
     case FORGED_THING_STRAP: *out = t->strap->web ? WEB : HIDE; return 3;
-    case FORGED_THING_BLADE: case FORGED_THING_WING: *out = HORN_MATS; return 1;
-    case FORGED_THING_CLUSTER: *out = HORN_MATS; return IS(t->cluster.gem, "none") || IS(t->cluster.kind, "crescent") ? 1 : 2;
+    case FORGED_THING_BLADE: case FORGED_THING_WING: *out = THORN_MATS; return 1;
+    case FORGED_THING_CLUSTER: *out = THORN_MATS; return IS(t->cluster.gem, "none") || IS(t->cluster.kind, "crescent") ? 1 : 2;
     case FORGED_THING_CHARM: return charm_mats(&t->charm, out);
     case FORGED_THING_CARVING: *out = CARVED; return 1;
     case FORGED_THING_WORKS: return works_mats(&t->works, out);
@@ -102,14 +102,14 @@ static Why made(Mem *m, const RForged *f, const ForgeNeeds *by, Mesh *out) {
     case FORGED_THING_SWORD: blade_parts(t->sword, o); break;
     case FORGED_THING_SCABBARD: blade_scabbard(t->scabbard, o); loft_add(&o[1], &o[8], loft_places(&o[8])); break;        // one stuff, one part: its brass and the sword's
     case FORGED_THING_FITTING: fit_parts(&t->fitting, o); break;
-    case FORGED_THING_CHIMNEY: lamp_parts(&t->chimney, o); break;
+    case FORGED_THING_CHIMNEY: wick_parts(&t->chimney, o); break;
     case FORGED_THING_GAUGE: gauge_parts(&t->gauge, by, o); break;
     case FORGED_THING_CARRY: carry_parts(&t->carry, o); break;
-    case FORGED_THING_STRAP: lash_parts(t->strap, o); break;
+    case FORGED_THING_STRAP: girth_parts(t->strap, o); break;
     case FORGED_THING_WORKS: works_parts(&t->works, by, o); break;
-    case FORGED_THING_BLADE: horn_onto(t->blade, o); break;
-    case FORGED_THING_WING: horn_wing(&t->wing, o); break;
-    case FORGED_THING_CLUSTER: n = 2; horn_cluster(&t->cluster, o); break;      // its stone is asked for even when it has none
+    case FORGED_THING_BLADE: thorn_onto(t->blade, o); break;
+    case FORGED_THING_WING: thorn_wing(&t->wing, o); break;
+    case FORGED_THING_CLUSTER: n = 2; thorn_cluster(&t->cluster, o); break;      // its stone is asked for even when it has none
     case FORGED_THING_CHARM: charm_parts(&t->charm, o); break;
     case FORGED_THING_CARVING: carve_skin(&t->carving, by->threads, o); break;
     default: return "not in C yet";

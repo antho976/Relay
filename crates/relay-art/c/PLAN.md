@@ -144,7 +144,7 @@ Where forge is not the Rust, on purpose: a ring too small to have a line is left
 falls over in a nameplate's letters. Handed in: how letters are written (`ForgeNeeds.written`; c/forge/write.c does it with model/), the head a
 hat or a helmet is made for and its points, what a tie or a fastening is on, a robot's stuffs (`ForgeRobotLike`). c/call/figure.c is as much of a
 Figure as the forge needs; a human's height and hair, and `forge.robot`, wait for what makes those. Names: `smith_..` is sheet metal, as
-`sheet_..` is paint's.
+`sheet_..` is paint's, `spare_..` a light make, `wick_..` a lamp.
 
 Where render is not the Rust, on purpose: the tables of shine and of linear light, and the sky's grain, are made by whoever draws and handed
 in (`SceneTables`, `SkyGrain`), where the Rust makes them once for a program; after `shoot_develop` a film no longer has the lists its cleaning

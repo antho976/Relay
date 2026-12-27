@@ -75,20 +75,20 @@ bool forge_strapped(const RShape *s);                                       // a
 typedef const char *ForgeRobotLike(const RRobotPiece *p);
 /// What a part of one is like when its recipe says nothing of its stuff; NULL when it is none of these.
 const char *forge_like(Mem *m, const RShape *s, ForgeRobotLike *robot);
-bool light_wanted(const RFigureRecipe *r);                                  // whether a figure is made lightly: one with pictures, unless it asks for all of it
-bool light_is(const RShape *s);                                             // whether a shape is thinned
-bool light_thins(Mem *m, const RShape *s, ForgeRobotLike *robot);           // whether its triangles may go at all: a pane shows every one that is gone
-bool light_lies(Mem *m, const RShape *s, ForgeRobotLike *robot);            // whether it may be in the pictures of what it lies on
-float light_hair(Mem *m, const RShape *s, ForgeRobotLike *robot);           // how far its few triangles may lie from the whole
+bool spare_wanted(const RFigureRecipe *r);                                  // whether a figure is made lightly: one with pictures, unless it asks for all of it
+bool spare_is(const RShape *s);                                             // whether a shape is thinned
+bool spare_thins(Mem *m, const RShape *s, ForgeRobotLike *robot);           // whether its triangles may go at all: a pane shows every one that is gone
+bool spare_lies(Mem *m, const RShape *s, ForgeRobotLike *robot);            // whether it may be in the pictures of what it lies on
+float spare_hair(Mem *m, const RShape *s, ForgeRobotLike *robot);           // how far its few triangles may lie from the whole
 
 // ---- loose.c: what is laid on another thing with nothing to hold it
 typedef struct { const char *check, *message, *fix; size_t face; } ForgeLook;       // `face`: one of the part's; SIZE_MAX when there is none
 LIST(ForgeLook, ForgeLooks);
-ForgeLooks loose_looks(Mem *m, const Mesh *of, const RParts *parts, unsigned threads);
+ForgeLooks unheld_looks(Mem *m, const Mesh *of, const RParts *parts, unsigned threads);
 
 // ---- what a recipe's calls ask before they make a thing (c/call/forge.c, arms.c, guns.c)
 D3s tie_hung(Mem *m, D3s pts, double sag);                                  // the same line, hanging by its ends
-RHornBlade horn_new(Text kind, double length);                              // a blade of a kind as it usually is
+RHornBlade thorn_new(Text kind, double length);                              // a blade of a kind as it usually is
 double carve_usual(Text kind, double size);                                 // how far a carving stands out
 /// A weapon of a kind as it usually is; false when there is none of that name. The names of its kinds, `also` what else they are called.
 bool forge_arm(Mem *m, const char *weapon, Text kind, RArm *out);

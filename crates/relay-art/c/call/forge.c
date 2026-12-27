@@ -550,7 +550,7 @@ CALL(forge_blade) {
     }
     double all = spine.n ? long_of(&spine) : WITHIN("long", 0.15, 0.005, 6.);
     if (all < 0.004) STOP("%s: it is %g metres long, less than a blade can be", WHAT("spine"), all);
-    RHornBlade o = horn_new(kind, all); Val lift = got(&b, "lift");
+    RHornBlade o = thorn_new(kind, all); Val lift = got(&b, "lift");
     if (given(lift)) { if (numeric(lift)) { double x = num(s, lift, WHAT("lift")); o.lift = (D2){{x, x}}; } else o.lift = vec2(s, lift, WHAT("lift")); }
     if (!among(o.lift.c[0], -120., 180.) || !among(o.lift.c[1], -120., 180.)) star_fail(s, "%s is in degrees, from -120 to 180, not %t", WHAT("lift"), show(s, recipe_way_D2(), &o.lift));
     o.barbs = count(&b, "barbs", 0, 0);

@@ -3,7 +3,7 @@
 // gem. Its own axes: x right, y up, z out of what it is mounted on.
 #include "forge/in.h"
 
-const char *const HORN_MATS[2] = {"Metal", "Gem"};
+const char *const THORN_MATS[2] = {"Metal", "Gem"};
 enum { HORN, THORN, SPIKE, LEAF, FLAME, SICKLE, FEATHER };
 static int kind_of(Text k) { return WHICH(k, "horn", "thorn", "spike", "leaf", "flame", "sickle", "feather"); }
 static float held(float x) { return withinf(x, 0.f, 1.f); }
@@ -37,7 +37,7 @@ static Usual usual(int kind) {
     default: return (Usual){0.13, 0.05, 250., {{0., 0.}}, 0.5f};
     }
 }
-RHornBlade horn_new(Text kind, double length) {
+RHornBlade thorn_new(Text kind, double length) {
     Usual u = usual(kind_of(kind));
     return (RHornBlade){.kind = kind, .long_ = length, .wide = u.wide * length, .high = u.high * length, .bend = u.bend, .lift = u.lift, .fine = 1.};
 }
@@ -165,7 +165,7 @@ static void drawn_to(const RHornBlade *b, Loft *to) {
 }
 
 /// Its skin put into `to`, its mirror image too if it has one.
-void horn_onto(const RHornBlade *b, Loft *to) {
+void thorn_onto(const RHornBlade *b, Loft *to) {
     Loft one = loft_new(to->m);
     one.rub = to->rub;
     drawn_to(b, &one);
@@ -174,7 +174,7 @@ void horn_onto(const RHornBlade *b, Loft *to) {
 }
 
 /// A stone in its bezel.
-void horn_gem(Text kind, float r, V3 at, Loft *metal, Loft *stone, float fine) {
+void thorn_gem(Text kind, float r, V3 at, Loft *metal, Loft *stone, float fine) {
     Mem *m = metal->m; size_t n = few(spot(22.f * fine), 12, 64); int is = WHICH(kind, "round", "drop", "kite");
     #define RING(k_, z_) ({ float k = (k_), z = (z_); LINE(n, i, ({ \
         float a = ((float)i + 0.5f) / (float)n * FTAU, s = sinf(a), c = cosf(a); V2 p; \
@@ -198,7 +198,7 @@ static Blades blades_of(Mem *m, const RHornCluster *c) {
     Blades all = {0};
     #define MANY(usual) (c->many > 0 ? c->many : (usual))
     #define PUT(kind_, long__, turn_, bend_, x_, y_, z_, ...) do { \
-        double way = (turn_); D3 where = d3(x_, y_, z_); RHornBlade b = horn_new(kind_, long__); \
+        double way = (turn_); D3 where = d3(x_, y_, z_); RHornBlade b = thorn_new(kind_, long__); \
         b.turn = way; b.bend = (bend_); b.at = where; b.mirror = fabs(where.c[0]) > 1e-9 || (fabs(way) > 1e-9 && fabs(way - 180.) > 1e-9); \
         __VA_ARGS__; PUSH(m, all, b); } while (0)
     #define LIFT(lo, hi) b.lift = (D2){{lo, hi}}
@@ -275,14 +275,14 @@ static Blades blades_of(Mem *m, const RHornCluster *c) {
     return all;
 }
 
-void horn_cluster(const RHornCluster *c, Loft o[2]) {
+void thorn_cluster(const RHornCluster *c, Loft o[2]) {
     Mem *m = o->m; double k = c->size; bool crescent = IS(c->kind, "crescent"), has = !IS(c->gem, "none") && !crescent;
     EACH(RHornBlade, b, blades_of(m, c)) {
         b.long_ *= k; b.wide *= k; b.high *= k * c->high;
         b.at = dmul(b.at, k);
         b.lift.c[1] += c->lift;
         b.fine = c->fine;
-        horn_onto(&b, &o[0]);
+        thorn_onto(&b, &o[0]);
     }
     // What they all come out of.
     float r = 0.075f * (float)k; size_t n = few(place(20. * c->fine), 12, 64);
@@ -290,13 +290,13 @@ void horn_cluster(const RHornCluster *c, Loft o[2]) {
     if (has) boss.n = 4;
     for (size_t i = 0; i < boss.n; i++) boss.p[i] = v2(X(boss.p[i]) * r, Y(boss.p[i]) * r);
     if (!crescent && !IS(c->kind, "star")) loft_turned(&o[0], NO_AXIS, AXIS_Z, AXIS_X, boss, n, 1.12f, PLAIN);
-    if (has) horn_gem(c->gem, r * 1.02f, v3(0.f, 0.f, r * 0.5f), &o[0], &o[1], (float)c->fine);
+    if (has) thorn_gem(c->gem, r * 1.02f, v3(0.f, 0.f, r * 0.5f), &o[0], &o[1], (float)c->fine);
 }
 
 static double mix(double a, double b, double t) { return a + (b - a) * t; }
 
 /// A wing, feather by feather: the long ones off its arm in a fan, shorter rows over their roots.
-void horn_wing(const RHornWing *w, Loft *out) {
+void thorn_wing(const RHornWing *w, Loft *out) {
     static const double LONG[4] = {1., 0.52, 0.32, 0.22}, WIDE[4] = {1., 0.86, 0.72, 0.6};
     Mem *m = out->m; Loft one = loft_new(m); double k = w->long_ / 1.08, o = w->open, n = (double)w->many;
     // Up from its root to the wrist, and out along the hand; folded, the wrist is high and the hand hangs.
@@ -311,7 +311,7 @@ void horn_wing(const RHornWing *w, Loft *out) {
             double x = (double)i / (double)(count - 1 > 1 ? count - 1 : 1), s = 0.06 + 0.9 * pow(x, 0.92), hand = most((x - 0.45) / 0.55, 0.);
             double length = (0.34 + 0.34 * pow(least(x * 1.35, 1.), 1.4) - 0.06 * hand * hand) * LONG[q];
             D3 p = wide(AT(line, place(round(s * 64.)))); double z = 0.006 * (double)row + 0.004 * (1. - x); bool feather = IS(w->of, "feather");
-            RHornBlade b = horn_new(w->of, length * k);
+            RHornBlade b = thorn_new(w->of, length * k);
             b.turn = mix(188. - 22. * x, 172. - 34. * least(x / 0.45, 1.) - 72. * pow(hand, 0.9), o);
             b.bend = feather ? mix(6., 16., hand) : 30.;
             b.lift = (D2){{4. + 3. * (double)row, -4. + 2. * (double)row}};
@@ -320,13 +320,13 @@ void horn_wing(const RHornWing *w, Loft *out) {
             b.fine = w->fine * (row > 1 ? 0.6 : 0.8);
             b.wide = k * 0.115 * WIDE[q] * within(8. / n, 0.45, 1.25);
             b.high = k * 0.013 * w->high;
-            horn_onto(&b, &one);
+            thorn_onto(&b, &one);
         }
     }
     // The arm they stand on.
-    RHornBlade b = horn_new(W("horn"), k * 0.7);
+    RHornBlade b = thorn_new(W("horn"), k * 0.7);
     b.spine = arm; b.wide = k * 0.075; b.high = k * 0.034 * w->high; b.fine = w->fine; b.at = d3(0., 0., 0.02 * k);
-    horn_onto(&b, &one);
+    thorn_onto(&b, &one);
     if (w->pair) { Loft o2 = FLIPPED(&one, p, v3(-X(p), Y(p), Z(p))); loft_add(&one, &o2, loft_places(&o2)); }
     loft_add(out, &one, loft_places(&one));
 }

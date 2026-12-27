@@ -25,11 +25,11 @@ extern "C" {
     fn smith_work(m: *mut Mem, s: *const CSheet, strip: *mut f32, rim: *mut List<V3>, threads: u32, out: *mut Made) -> *const c_char;
     fn smith_steps(m: *mut Mem, long: f32, fine: f32, marks: List<f32>) -> List<f32>;
     fn smith_slot(m: *mut Mem, a: [f32; 2], b: [f32; 2], x: f32, y: f32, n: usize) -> List<[f32; 2]>;
-    fn light_of(m: *mut Mem, s: *const CSheet, surface: Form, off: f32, threads: u32) -> CSheet;
-    fn light_sheet(m: *mut Mem, of: *const CMesh, off: f32, thick: f32, next: *const CMesh, threads: u32) -> CMesh;
-    fn light_fewer(m: *mut Mem, of: *const CMesh, off: f32) -> CMesh;
-    fn light_lain(m: *mut Mem, lies: *mut CMesh, on: *const On, n: usize, threads: u32);
-    fn light_laid(m: *mut Mem, whole: *const *const CMesh, light: *const *const CMesh, may: *const bool, shown: *const bool, n: usize, threads: u32) -> List<Gone>;
+    fn spare_of(m: *mut Mem, s: *const CSheet, surface: Form, off: f32, threads: u32) -> CSheet;
+    fn spare_sheet(m: *mut Mem, of: *const CMesh, off: f32, thick: f32, next: *const CMesh, threads: u32) -> CMesh;
+    fn spare_fewer(m: *mut Mem, of: *const CMesh, off: f32) -> CMesh;
+    fn spare_lain(m: *mut Mem, lies: *mut CMesh, on: *const On, n: usize, threads: u32);
+    fn spare_laid(m: *mut Mem, whole: *const *const CMesh, light: *const *const CMesh, may: *const bool, shown: *const bool, n: usize, threads: u32) -> List<Gone>;
     fn helm_skull(m: *mut Mem, pts: List<V3>, neck: V3, out: *mut Skull) -> *const c_char;
     fn helm_make(m: *mut Mem, a: *const Ask, h: *const Skull, threads: u32, out: *mut HelmMade) -> *const c_char;
 }
@@ -126,7 +126,7 @@ fn patch(seed: u64) -> Result<usize, String> {
         }
     };
     let Some(_) = both(&rust, &c, &mut m)? else { return Ok(1) };
-    let (lr, lc) = (rust.light(plain, off), unsafe { light_of(&mut *m, &c, form(&plain), off, threads) });
+    let (lr, lc) = (rust.light(plain, off), unsafe { spare_of(&mut *m, &c, form(&plain), off, threads) });
     let same_f = |a: &[f32], b: &[f32]| a.iter().map(|x| x.to_bits()).eq(b.iter().map(|x| x.to_bits()));
     if !same_f(&lr.across, lc.across.get()) || !same_f(&lr.down, lc.down.get()) { return Err(format!("the rows or columns of its light make: {} {}, and the C {} {}", lr.across.len(), lr.down.len(), lc.across.n, lc.down.n)) }
     if bits(&lr.ways) != bits(lc.ways.get()) { return Err("how its light make looks".into()) }
@@ -134,7 +134,7 @@ fn patch(seed: u64) -> Result<usize, String> {
         let mut under = x.clone();
         under.positions = std::sync::Arc::new(under.positions.iter().map(|p| add(*p, [0., 0., -down * 0.1])).collect());
         let next = r.one(2).then(|| give(&under));
-        let (rl, cl) = (light::sheet(&x, off, thick, next.as_ref().map(|_| &under)), unsafe { light_sheet(&mut *m, &y, off, thick, next.as_ref().map_or(std::ptr::null(), |n| &n.m), threads) });
+        let (rl, cl) = (light::sheet(&x, off, thick, next.as_ref().map(|_| &under)), unsafe { spare_sheet(&mut *m, &y, off, thick, next.as_ref().map_or(std::ptr::null(), |n| &n.m), threads) });
         super::apart(&rl, &take(&cl)).map_or(Ok(()), |e| Err(format!("thinned: {e}")))?;
         same("thinned", &rl, &take(&cl));
         n += rl.vertices();
@@ -211,9 +211,9 @@ fn what_lies_on_others() {
         let shown: Vec<bool> = (0..n).map(|k| i != 2 || k != 0).collect();
         let (gw, gl): (Vec<_>, Vec<_>) = (whole.iter().map(give).collect(), few.iter().map(give).collect());
         let mut m = Mem::new();
-        for (g, l) in gw.iter().zip(&few) { let c = unsafe { light_fewer(&mut *m, &g.m, off) }; super::apart(l, &take(&c)).map_or(Ok(()), |e| Err(format!("fewer: {e}")))?; same("fewer", l, &take(&c)) }
+        for (g, l) in gw.iter().zip(&few) { let c = unsafe { spare_fewer(&mut *m, &g.m, off) }; super::apart(l, &take(&c)).map_or(Ok(()), |e| Err(format!("fewer: {e}")))?; same("fewer", l, &take(&c)) }
         let (pw, pl): (Vec<_>, Vec<_>) = (gw.iter().map(|g| &raw const g.m).collect(), gl.iter().map(|g| &raw const g.m).collect());
-        let c = unsafe { light_laid(&mut *m, pw.as_ptr(), pl.as_ptr(), may.as_ptr(), if i == 2 { shown.as_ptr() } else { std::ptr::null() }, n, 3) };
+        let c = unsafe { spare_laid(&mut *m, pw.as_ptr(), pl.as_ptr(), may.as_ptr(), if i == 2 { shown.as_ptr() } else { std::ptr::null() }, n, 3) };
         let x = light::laid_on(&whole.iter().collect::<Vec<_>>(), &few.iter().collect::<Vec<_>>(), &may, &shown);
         let mut laid = 0;
         for (k, ([a, b], c)) in x.iter().zip(c.get()).enumerate() {
@@ -224,7 +224,7 @@ fn what_lies_on_others() {
             let on: Vec<(u32, &Mesh)> = whole[1..].iter().enumerate().map(|(k, m)| (k as u32 * 3, m)).collect();
             let con: Vec<On> = gw[1..].iter().enumerate().map(|(k, g)| On { part: k as u32 * 3, mesh: &g.m }).collect();
             let mut own = unsafe { mesh_copy(&mut *m, &gw[0].m) };
-            unsafe { light_lain(&mut *m, &mut own, con.as_ptr(), con.len(), 3) };
+            unsafe { spare_lain(&mut *m, &mut own, con.as_ptr(), con.len(), 3) };
             same("lain", &light::lain(whole[0].clone(), &on), &take(&own));
         }
         Ok(laid)
@@ -291,13 +291,13 @@ fn hats_on_a_head() {
 #[repr(C)] #[derive(Clone)] struct CLook { check: *const c_char, message: *const c_char, fix: *const c_char, face: usize }
 extern "C" {
     fn recipe_way_RPart() -> *const super::Way;
-    fn loose_looks(m: *mut Mem, of: *const CMesh, parts: *const List<u8>, threads: u32) -> List<CLook>;
+    fn unheld_looks(m: *mut Mem, of: *const CMesh, parts: *const List<u8>, threads: u32) -> List<CLook>;
     fn forge_strapped(s: *const c_void) -> bool;
     fn forge_like(m: *mut Mem, s: *const c_void, robot: extern "C" fn(*const c_void) -> *const c_char) -> *const c_char;
-    fn light_is(s: *const c_void) -> bool;
-    fn light_thins(m: *mut Mem, s: *const c_void, robot: extern "C" fn(*const c_void) -> *const c_char) -> bool;
-    fn light_lies(m: *mut Mem, s: *const c_void, robot: extern "C" fn(*const c_void) -> *const c_char) -> bool;
-    fn light_hair(m: *mut Mem, s: *const c_void, robot: extern "C" fn(*const c_void) -> *const c_char) -> f32;
+    fn spare_is(s: *const c_void) -> bool;
+    fn spare_thins(m: *mut Mem, s: *const c_void, robot: extern "C" fn(*const c_void) -> *const c_char) -> bool;
+    fn spare_lies(m: *mut Mem, s: *const c_void, robot: extern "C" fn(*const c_void) -> *const c_char) -> bool;
+    fn spare_hair(m: *mut Mem, s: *const c_void, robot: extern "C" fn(*const c_void) -> *const c_char) -> f32;
 }
 /// What a robot's piece is like is asked of the robots: here it has one answer.
 extern "C" fn robot(_: *const c_void) -> *const c_char { c"enamel".as_ptr() }
@@ -324,7 +324,7 @@ fn looks(parts: &[relay_art::recipe::Part], threads: u32) -> Result<usize, Strin
         let like = words(unsafe { forge_like(&mut *m, t.at(), robot) });
         let piece = matches!(forge::of(s), Some(forge::Thing::Robot(_)));
         if !piece && like != forge::like(s).unwrap_or("") { return Err(format!("part {i} is like {:?}, and the C {like:?}", forge::like(s))) }
-        let (a, b) = unsafe { ([forge_strapped(t.at()), light_is(t.at()), light_thins(&mut *m, t.at(), robot), light_lies(&mut *m, t.at(), robot)], light_hair(&mut *m, t.at(), robot)) };
+        let (a, b) = unsafe { ([forge_strapped(t.at()), spare_is(t.at()), spare_thins(&mut *m, t.at(), robot), spare_lies(&mut *m, t.at(), robot)], spare_hair(&mut *m, t.at(), robot)) };
         if !piece && (a != [forge::strapped(s), light::is(s), light::thins(s), light::lies(s)] || b != light::hair(s)) { return Err(format!("part {i} {a:?} {b}")) }
         kept.push(t);
     }
@@ -332,7 +332,7 @@ fn looks(parts: &[relay_art::recipe::Part], threads: u32) -> Result<usize, Strin
     for (i, t) in kept.iter().enumerate() { unsafe { std::ptr::copy_nonoverlapping(t.at().cast::<u8>(), room.as_mut_ptr().cast::<u8>().add(i * size), size) } }
     let (g, mut m) = (give(&all), Mem::new());
     let l = List { p: room.as_mut_ptr().cast::<u8>(), n: parts.len(), cap: parts.len() };
-    let c: Vec<_> = unsafe { loose_looks(&mut *m, &g.m, &l, threads) }.get().iter().map(|l| (words(l.check), words(l.message), words(l.fix), (l.face != usize::MAX).then_some(l.face))).collect();
+    let c: Vec<_> = unsafe { unheld_looks(&mut *m, &g.m, &l, threads) }.get().iter().map(|l| (words(l.check), words(l.message), words(l.fix), (l.face != usize::MAX).then_some(l.face))).collect();
     let r: Vec<_> = forge::loose::loose(&all, parts).into_iter().map(|l| (l.check.to_string(), l.message, l.fix.to_string(), l.face)).collect();
     if r != c { return Err(format!("{r:?}, and the C {c:?}")) }
     for l in &r { *SEEN.lock().unwrap().entry(l.0.clone()).or_default() += 1 }

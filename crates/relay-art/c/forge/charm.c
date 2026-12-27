@@ -5,7 +5,7 @@
 size_t charm_mats(const RCharm *c, const char *const **out) {
     static const char *const TASSEL[] = {"Thread", "Bead"};
     bool tassel = IS(c->kind, "tassel");
-    *out = tassel ? TASSEL : HORN_MATS;
+    *out = tassel ? TASSEL : THORN_MATS;
     return !tassel && IS(c->gem, "none") ? 1 : 2;
 }
 
@@ -69,22 +69,22 @@ void charm_parts(const RCharm *c, Loft o[2]) {
     loft_rings(&disc, KEPT(Rows, RING(0.02f, -0.06f), RING(0.94f, -0.05f), RING(1.f, 0.f), RING(0.99f, 0.09f), RING(0.93f, 0.135f), RING(0.86f, 0.09f), RING(0.83f, 0.035f), RING(0.62f, 0.05f), RING(0.6f, 0.09f), RING(0.56f, 0.1f), RING(0.52f, 0.06f), RING(0.02f, 0.09f)), true, true, PLAIN);
     // A star on it, of eight, and a stone in that or a boss.
     for (int i = 0; i < 8; i++) {
-        RHornBlade b = horn_new(W("spike"), rd * (i % 2 ? 0.5 : 0.8));
+        RHornBlade b = thorn_new(W("spike"), rd * (i % 2 ? 0.5 : 0.8));
         b.turn = 45. * (double)i; b.wide = rd * 0.24; b.high = rd * 0.12; b.lift = (D2){{0., 0.}}; b.bend = 0.; b.at = d3(0., 0., rd * 0.05); b.fine = 0.7;
-        horn_onto(&b, &disc);
+        thorn_onto(&b, &disc);
     }
     if (IS(c->gem, "none")) loft_rings(&disc, KEPT(Rows, RING(0.17f, 0.05f), RING(0.16f, 0.16f), RING(0.1f, 0.22f), RING(0.01f, 0.24f)), true, false, SMOOTH);
-    else horn_gem(c->gem, r * 0.2f, v3(0.f, 0.f, r * 0.12f), &disc, &own, 0.9f);
+    else thorn_gem(c->gem, r * 0.2f, v3(0.f, 0.f, r * 0.12f), &disc, &own, 0.9f);
     #undef RING
     hang(metal, &disc, mid);
     hang(&o[1], &own, mid);
     float low = -r * 0.9f;
     if (c->crescent) {
         // Its horns up on either side of the rim.
-        Loft moon = loft_new(m); double q = rd * 1.24; RHornBlade b = horn_new(W("crescent"), rd * 3.);
+        Loft moon = loft_new(m); double q = rd * 1.24; RHornBlade b = thorn_new(W("crescent"), rd * 3.);
         b.wide = rd * 0.42; b.high = rd * 0.12;
         b.spine = MANY_OF(D3s, 17, i, ({ double a = drad(200. + 140. * (double)i / 16.); d3(q * cos(a), q * sin(a) * 1.02 - rd * 0.2, 0.); }));
-        horn_onto(&b, &moon);
+        thorn_onto(&b, &moon);
         hang(metal, &moon, mid);
         low = -r * 1.62f;
     }
@@ -94,9 +94,9 @@ void charm_parts(const RCharm *c, Loft o[2]) {
         // The middle one hangs the lowest.
         V3 end = chain(metal, from, (float)c->drop * (1.f - 0.38f * fabsf(x)), wire * 0.8f); double size = (double)l * 0.15; Loft star = loft_new(m);
         for (int k = 0; k < 4; k++) {
-            RHornBlade b = horn_new(W("spike"), size * (k == 2 ? 1.7 : 1.));
+            RHornBlade b = thorn_new(W("spike"), size * (k == 2 ? 1.7 : 1.));
             b.turn = 90. * (double)k; b.wide = size * 0.42; b.high = size * 0.2; b.lift = (D2){{0., 0.}}; b.bend = 0.; b.fine = 0.6;
-            horn_onto(&b, &star);
+            thorn_onto(&b, &star);
         }
         hang(metal, &star, add(end, v3(0.f, 0.f, -(float)size * 0.9f)));
     }

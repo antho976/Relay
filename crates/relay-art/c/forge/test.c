@@ -95,7 +95,7 @@ static void hat(Tally *t, Mem *m, const RHat *h, const Mesh *with, uint32_t k, u
 static void shape(Tally *t, Mem *m, const RShape *s, const ForgeNeeds *by) {
     const RForged *f = forge_of(s); const RTie *tie = forge_tie(s); const char *like = forge_like(m, s, robot);
     if (like) sum(t, like, strlen(like));
-    bool is[4] = {forge_strapped(s), light_is(s), light_thins(m, s, robot), light_lies(m, s, robot)}; float hair = light_hair(m, s, robot);
+    bool is[4] = {forge_strapped(s), spare_is(s), spare_thins(m, s, robot), spare_lies(m, s, robot)}; float hair = spare_hair(m, s, robot);
     sum(t, is, sizeof is); sum(t, &hair, sizeof hair);
     if (f) { if (!f->part || f->what.is == FORGED_THING_GUN) thing(t, m, &f->what, by); return; }
     while (s->is == SHAPE_SOLID && s->solid->is == SOLID_MOVED) s = &s->solid->moved.of;
@@ -135,11 +135,11 @@ static void line(Tally *t, const char *text, size_t n, const ForgeNeeds *by) {
         }
         if (!part.n) continue;
         mesh_set(&m, &whole, "part", BY_FACE, &(Data){.kind = OF_U32, .u32 = part});
-        ForgeLooks looks = loose_looks(&m, &whole, &a->parts, by->threads);
+        ForgeLooks looks = unheld_looks(&m, &whole, &a->parts, by->threads);
         for (size_t l = 0; l < looks.n; l++) sum(t, looks.p[l].message, strlen(looks.p[l].message));
     }
     for (size_t i = 0; i < said.recipe.figures.n; i++) {
-        const RFigureRecipe *f = &said.recipe.figures.p[i]; bool light = light_wanted(f);
+        const RFigureRecipe *f = &said.recipe.figures.p[i]; bool light = spare_wanted(f);
         sum(t, &light, sizeof light);
         if (f->name.p[3] != 'W' || (n && *text == 'w')) for (size_t p = 0; p < f->parts.n; p++) shape(t, &m, &f->parts.p[p].part.shape, by);
     }
@@ -214,15 +214,15 @@ static void worn(Tally *t, uint32_t i) {
     SheetMade whole = {0}, few = {0};
     if ((why = smith_work(&m, &x, &strip, &rim, threads, &whole))) { refused(t, why); mem_close(&m); return; }
     count_mesh(t, &whole.mesh);
-    off = light_off(across * 2.f, down);
-    Sheet y = light_of(&m, &x, x.surface, off, threads);
+    off = spare_off(across * 2.f, down);
+    Sheet y = spare_of(&m, &x, x.surface, off, threads);
     if ((why = smith_work(&m, &y, &strip, &rim, threads, &few))) refused(t, why); else count_mesh(t, &few.mesh);
-    Mesh by_few = light_sheet(&m, &whole.mesh, off, x.thick, i % 3 ? &few.mesh : NULL, threads), hair = light_fewer(&m, &whole.mesh, LIGHT_OFF), cube = block(&m, .3, .3, .3);
+    Mesh by_few = spare_sheet(&m, &whole.mesh, off, x.thick, i % 3 ? &few.mesh : NULL, threads), hair = spare_fewer(&m, &whole.mesh, LIGHT_OFF), cube = block(&m, .3, .3, .3);
     count_mesh(t, &by_few); count_mesh(t, &hair);
     const Mesh *const all[] = {&whole.mesh, &cube}, *const light[] = {&hair, &cube}; const bool may[] = {true, false}, shown[] = {true, i % 2};
-    LightGones gone = light_laid(&m, all, light, may, i % 3 ? shown : NULL, 2, threads);
+    LightGones gone = spare_laid(&m, all, light, may, i % 3 ? shown : NULL, 2, threads);
     for (size_t k = 0; k < gone.n; k++) if (gone.p[k].whole.n) sum(t, gone.p[k].whole.p, gone.p[k].whole.n * sizeof *gone.p[k].whole.p);
-    const LightOn on[] = {{0, &hair}, {1, &cube}}; light_lain(&m, &by_few, on, 2, threads); count_mesh(t, &by_few);
+    const LightOn on[] = {{0, &hair}, {1, &cube}}; spare_lain(&m, &by_few, on, 2, threads); count_mesh(t, &by_few);
     mem_close(&m);
 }
 

@@ -153,7 +153,7 @@ static Why strapped(Loft o[3], const RLash *s, const Bvh *on) {
         l = line;
     }
     RLash lash = *s; lash.ends = W("loops"); lash.pts = MANY_OF(D3s, l.n, i, wide(l.p[i]));
-    V3s up = lash_ways(m, &lash, l);
+    V3s up = girth_ways(m, &lash, l);
     for (int k = 0; k < 2; k++) {
         // A staple over the surface, across the strap: two feet that are riveted down, and a bar between them.
         Foot f = feet[k]; size_t i = k ? l.n - 1 : 0, j = k ? l.n - 2 : 1;
@@ -171,7 +171,7 @@ static Why strapped(Loft o[3], const RLash *s, const Bvh *on) {
             join_rivet(&metal, add(q.at, mul(q.out, ring * 0.75f)), q.out, ring * 1.25f, false);
         }
     }
-    lash_parts(&lash, o);
+    girth_parts(&lash, o);
     loft_add(&o[1], &metal, loft_places(&metal));
     return NULL;
 }

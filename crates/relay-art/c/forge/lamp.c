@@ -1,7 +1,7 @@
 // src/forge/lamp.rs in C: the glass of a lamp and what holds it.
 #include "forge/in.h"
 
-const char *const LAMP_MATS[2] = {"Glass", "Brass"};
+const char *const WICK_MATS[2] = {"Glass", "Brass"};
 
 /// Where a kind is how wide, as shares of its height and its widest.
 static V2s swell(Text kind) {
@@ -11,7 +11,7 @@ static V2s swell(Text kind) {
     return IS(kind, "tube") ? (V2s){TUBE, COUNT(TUBE), COUNT(TUBE)} : IS(kind, "globe") ? (V2s){GLOBE, COUNT(GLOBE), COUNT(GLOBE)} : (V2s){ONION, COUNT(ONION), COUNT(ONION)};
 }
 
-void lamp_lips(const RChimney *c, double out[2]) { V2s s = swell(c->kind); out[0] = (double)Y(s.p[0]) * c->r; out[1] = (double)Y(s.p[s.n - 1]) * c->r; }
+void wick_lips(const RChimney *c, double out[2]) { V2s s = swell(c->kind); out[0] = (double)Y(s.p[0]) * c->r; out[1] = (double)Y(s.p[s.n - 1]) * c->r; }
 
 static V3s ring_of(Mem *m, float r, float z, size_t n) { return LINE(n, i, ({ float a = (float)i / (float)n * FTAU, s = sinf(a), c = cosf(a); v3(c * r, s * r, z); })); }
 
@@ -27,7 +27,7 @@ static V2s cup(Mem *m, float t, float w, float h, float g, float r, float up) {
     return EACH_OF(V2s, q, of, v2(X(q) - r, Y(q) * up));
 }
 
-void lamp_parts(const RChimney *c, Loft o[2]) {
+void wick_parts(const RChimney *c, Loft o[2]) {
     Mem *m = o->m; Loft *glass = &o[0], *brass = &o[1];
     float t = (float)c->thick, high = (float)c->high;
     size_t n = few(spot((float)c->r * FTAU / 0.004f), 48, 128);

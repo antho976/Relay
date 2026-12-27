@@ -299,7 +299,7 @@ static void unfastened(const Lies *l, ForgeLooks *out) {
         "a.add(forge.fasten(it, what_it_is_on, \"rivets\"), mat): nails, screws, bolts, stitches or a weld, art_spec(\"forge\")", first_of(l, first)}));
 }
 
-ForgeLooks loose_looks(Mem *m, const Mesh *mesh, const RParts *parts, unsigned threads) {
+ForgeLooks unheld_looks(Mem *m, const Mesh *mesh, const RParts *parts, unsigned threads) {
     ForgeLooks out = {0}; const Layer *layer = mesh_layer(mesh, "part"); size_t n = parts->n, room = 0;
     if (!layer || layer->data.kind != OF_U32 || !n) return out;
     Lies l = {.m = m, .mesh = mesh, .parts = parts, .part = &layer->data.u32, .threads = threads};

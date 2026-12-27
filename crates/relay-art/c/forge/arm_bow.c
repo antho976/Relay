@@ -265,7 +265,7 @@ static V2s section(Mem *m, Sort kind, float x, float y, size_t n, float k) {
     return EACH_OF(V2s, p, arm_oval(m, x, y, 1.f, n), v2(X(p) * (X(p) > 0.f ? back : 1.f), signum(Y(p)) * powf(fabsf(Y(p)) / y, e) * y));
 }
 /// How a horn nock is rounded off, by the share up it.
-static float horn_end(float k) { return 1.f - 0.88f * powf(withinf((k - 0.55f) / 0.45f, 0.f, 1.f), 2.6f); }
+static float thorn_end(float k) { return 1.f - 0.88f * powf(withinf((k - 0.55f) / 0.45f, 0.f, 1.f), 2.6f); }
 static V3 on_limb(const Limb *l, float k) { size_t j = least_of(spot(k), STEPS - 1); return lerp(l->pts[j], l->pts[j + 1], k - (float)j); }
 static V3s along_limb(Mem *m, const Bow *w, float s, Floats ks) { return EACH_OF(V3s, k, ks, ({ V3 p = on_limb(&w->l, k * 64.f); v3(X(p), Y(p), s * Z(p)); })); }
 static V2 hand_mid(const void *of, float z) { const Bow *w = of; return v2(X(on_limb(&w->l, leastf(fabsf(z) / w->half * 64.f, 63.f))) + (w->kind == LONGBOW ? -0.0025f : 0.f), 0.f); }
@@ -280,7 +280,7 @@ static void staved(const Bow *w) {
     SIDES(s) {
         Floats ks = arm_steps(m, horn, 1.0f, arm_many(a, 20, 6));
         SWEEP(arm_of(o, "Horn"), along_limb(m, w, s, ks), AXIS_X, k, SOFT(0), true, ({
-            size_t i = spot(roundf(k * (float)(ks.n - 1))); V2 z = size(w, ks.p[least_of(i, ks.n - 1)]); float e = mix(0.0005f, 0.0013f, ease(k * 6.f)), end = horn_end(k), q = mix(horn, 1.f, k);
+            size_t i = spot(roundf(k * (float)(ks.n - 1))); V2 z = size(w, ks.p[least_of(i, ks.n - 1)]); float e = mix(0.0005f, 0.0013f, ease(k * 6.f)), end = thorn_end(k), q = mix(horn, 1.f, k);
             // The groove its string lies in.
             float g = 0.0016f * mostf(1.f - fabsf((q - 0.985f) / 0.006f), 0.f), round = ease(k * 2.4f), x = mostf((X(z) + e) * end - g, 0.0008f), y = mostf((Y(z) + e) * end - g, 0.0008f);
             V2s one = section(m, kind, x, y, few_, q), two = arm_oval(m, x, y, 1.f, few_);
@@ -329,7 +329,7 @@ static void strung(const Bow *w) {
                 float s = leastf(len(sub(to, from)) * 0.9f, 0.026f);
                 ROD(arm_of_joint(o, name, wound), V3S(add(from, mul(way, 0.0025f)), add(from, mul(way, s))), n, k, r * 1.45f);
                 // The loop round the horn, in its groove, from the belly where the string leaves it, up round the back.
-                V2 q = size(w, 0.985f); float c = horn_end(w->kind == HORSE ? 0.85f : 0.73f); V3 u = unit(sub(w->l.pts[TIP + 1], w->l.pts[TIP - 1]));
+                V2 q = size(w, 0.985f); float c = thorn_end(w->kind == HORSE ? 0.85f : 0.73f); V3 u = unit(sub(w->l.pts[TIP + 1], w->l.pts[TIP - 1]));
                 V3s ring = LINE(21, j, ({
                     float g = (float)j / 20.f * FTAU, x = -(X(q) + 0.0013f) * c * cosf(g), y = (Y(q) + 0.0013f) * c * sinf(g), z = 0.0045f * (1.f - cosf(g)) / 2.f, near = powi((1.f + cosf(g)) / 2.f, 6);
                     V3 p = add(tip, add(mul(v3(Z(u), 0.f, -X(u)), x), mul(u, z)));

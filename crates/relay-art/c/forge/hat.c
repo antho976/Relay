@@ -220,10 +220,10 @@ static float wave(float k, float a, float sign) {
 }
 /// What is drawn flat, x round to the left and y up and z out, brought onto the head.
 static void bent(Loft *to, const Loft *of, const On *on, float a) { float r = round_ring(on) / FTAU; ADD(to, of, p, ({ float b_ = a + X(p) / r; at_ring(on, b_, 1.f, Z(p) + near_ring(on, b_), Y(p)); })); }
-static void blade(Loft out[4], const On *on, float a, RHornBlade b) { Loft s = loft_new(out[0].m); horn_onto(&b, &s); bent(&out[0], &s, on, a); }
+static void blade(Loft out[4], const On *on, float a, RHornBlade b) { Loft s = loft_new(out[0].m); thorn_onto(&b, &s); bent(&out[0], &s, on, a); }
 static void stone(Loft out[4], const On *on, float a, float up, float size, const char *kind) {
     Loft metal_ = loft_new(out[0].m), gem = loft_new(out[0].m);
-    horn_gem(recipe_words(kind), size, v3(0.f, up, 0.0008f * on->k), &metal_, &gem, 0.8f);
+    thorn_gem(recipe_words(kind), size, v3(0.f, up, 0.0008f * on->k), &metal_, &gem, 0.8f);
     bent(&out[0], &metal_, on, a);
     bent(&out[3], &gem, on, a);
 }
@@ -242,11 +242,11 @@ static float metal(const RHat *h, const On *on, size_t n, Loft out[4]) {
         float across = round_ring(on) / (float)points;
         for (uint32_t i = 0; i < points; i++) {
             float a = (float)i / (float)points * FTAU; bool main = i % 2 == 0; float long_ = (tall - band) * (main ? 1.f : 0.66f); D3 stands = {{0., (double)(band - rim), (double)(t * 0.3f)}};
-            RHornBlade b = horn_new(recipe_words(main ? "leaf" : "spike"), (double)long_);
+            RHornBlade b = thorn_new(recipe_words(main ? "leaf" : "spike"), (double)long_);
             b.wide = (double)leastf(across * (main ? 0.62f : 0.4f), long_ * 0.6f); b.high = 0.006 * (double)k; b.lift = (D2){{2., 9.}}; b.bend = 0.; b.at = stands; b.fine = h->fine;
             blade(out, on, a, b);
             if (main) for (int e = 0; e < 2; e++) {
-                double side = e ? 1. : -1.; RHornBlade c = horn_new(recipe_words("sickle"), (double)across * 0.42);
+                double side = e ? 1. : -1.; RHornBlade c = thorn_new(recipe_words("sickle"), (double)across * 0.42);
                 c.turn = 58. * side; c.bend = -50. * side; c.wide = (double)across * 0.16; c.high = 0.0045 * (double)k; c.lift = (D2){{2., 6.}}; c.at = d3(0., stands.c[1], stands.c[2] * 0.6); c.fine = h->fine * 0.8;
                 blade(out, on, a, c);
             }
@@ -263,7 +263,7 @@ static float metal(const RHat *h, const On *on, size_t n, Loft out[4]) {
         float a = ((float)i - 2.f) * FPI / 5.f, off = a + FPI / 10.f * signum(a), up = i == 2 ? wave(k, 0.f, -1.f) : wave(k, off, 0.f); double size = SIZES[i] * (double)k;
         a = i == 2 ? 0.f : off;
         for (int j = 0; j < 4; j++) {
-            RHornBlade b = horn_new(recipe_words("spike"), size * (j % 2 == 0 ? 1.2 : 0.7));
+            RHornBlade b = thorn_new(recipe_words("spike"), size * (j % 2 == 0 ? 1.2 : 0.7));
             b.turn = 90. * (double)j; b.wide = size * 0.36; b.high = 0.0032 * (double)k; b.lift = (D2){{3., 3.}}; b.at = d3(0., (double)up, 0.0014 * (double)k); b.fine = 0.6;
             blade(out, on, a, b);
         }

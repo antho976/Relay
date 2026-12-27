@@ -2,7 +2,7 @@
 #include "forge/in.h"
 
 /// The way out all along it.
-V3s lash_ways(Mem *m, const RLash *s, V3s p) {
+V3s girth_ways(Mem *m, const RLash *s, V3s p) {
     size_t n = p.n;
     V3 a = AT(p, 0), b = LAST(p), chord = sub(b, a), mid = mul(add(b, a), 0.5f);
     // What it turns about: the plane its line lies in, else the level.
@@ -31,13 +31,13 @@ static Out along(V3s l, V3s u, float left) {
     return (Out){AT(l, 0), AT(u, 0)};
 }
 
-void lash_parts(const RLash *s, Loft o[3]) {
+void girth_parts(const RLash *s, Loft o[3]) {
     Mem *m = o->m; Loft *hide = &o[0], *metal = &o[1], *thread = &o[2];
     hide->woven = s->web;
     V3s p = LINE(s->pts.n, i, ({ D3 q = s->pts.p[i]; v3((float)q.c[0], (float)q.c[1], (float)q.c[2]); }));
     float wide = (float)s->wide, t = (float)s->thick; bool loops = IS(s->ends, "loops"), rivets = IS(s->ends, "rivets");
     float bar = loops ? (float)s->ring : 0.f;
-    V3s up = lash_ways(m, s, p), line = LINE(p.n, i, add(p.p[i], mul(up.p[i], bar)));
+    V3s up = girth_ways(m, s, p), line = LINE(p.n, i, add(p.p[i], mul(up.p[i], bar)));
     // Its two ends round the rings: all of it one piece.
     Outs on[2] = {{0}, {0}};
     float all = long_of(line);

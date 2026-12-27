@@ -9,7 +9,7 @@
 Why solid_fewer_turned(Mem *mem, const Mesh *m, float error, Mesh *out);
 Why solid_fewer_of(Mem *mem, const Mesh *m, Flags which, float error, Mesh *out);
 
-float light_off(float across, float down) { return withinf(sqrtf(mostf(across * down, 0.f)) * 0.007f, 0.0002f, 0.0009f); }
+float spare_off(float across, float down) { return withinf(sqrtf(mostf(across * down, 0.f)) * 0.007f, 0.0002f, 0.0009f); }
 
 /// The points of a face, and a mesh's triangles, those of the faces that are asked for (`which` empty: all).
 #define FACE(m_, f, v, n) size_t n = (m_)->from.p[(f) + 1] - (m_)->from.p[f]; const uint32_t *v = &AT((m_)->corners, (m_)->from.p[f])
@@ -94,7 +94,7 @@ static Mesh lit(Mem *mem, Mesh m) {
     return m;
 }
 
-Mesh light_fewer(Mem *m, const Mesh *of, float off) {
+Mesh spare_fewer(Mem *m, const Mesh *of, float off) {
     Mesh l;
     if (solid_fewer_turned(m, of, off, &l) || !faces_of(&l)) return mesh_copy(m, of);
     return lit(m, mesh_compact(m, &l));
@@ -118,8 +118,8 @@ static void past(Mem *m, Tri3s inner, const Bvh *outer, float way, float far, V3
     }
 }
 
-Mesh light_sheet(Mem *m, const Mesh *of, float off, float thick, const Mesh *next, unsigned threads) {
-    Mesh o = light_fewer(m, of, off * 0.5f);
+Mesh spare_sheet(Mem *m, const Mesh *of, float off, float thick, const Mesh *next, unsigned threads) {
+    Mesh o = spare_fewer(m, of, off * 0.5f);
     if (!numbers(&o, "worn")) return o;
     Flags inner = inner_of(m, &o), held = {0};
     Bvh outer = bvh_new(m, tris_of(m, &o, inner, false), threads), below;
@@ -151,7 +151,7 @@ Mesh light_sheet(Mem *m, const Mesh *of, float off, float thick, const Mesh *nex
     return o;
 }
 
-void light_lain(Mem *m, Mesh *lies, const LightOn *on, size_t n, unsigned threads) {
+void spare_lain(Mem *m, Mesh *lies, const LightOn *on, size_t n, unsigned threads) {
     if (!n) return;
     struct { Bvh *p; size_t n, cap; } all = {0};
     for (size_t i = 0; i < n; i++) PUSH(m, all, bvh_new(m, tris_of(m, on[i].mesh, (Flags){0}, true), threads));
@@ -185,7 +185,7 @@ static void lying(void *of, size_t from, size_t to) {
         AT(o->gone, i) = yes;
     }
 }
-LightGones light_laid(Mem *m, const Mesh *const *whole, const Mesh *const *light, const bool *may, const bool *shown, size_t n, unsigned threads) {
+LightGones spare_laid(Mem *m, const Mesh *const *whole, const Mesh *const *light, const bool *may, const bool *shown, size_t n, unsigned threads) {
     Bits all = {0}; struct { Ids (*p)[2]; size_t n, cap; } of = {0};
     SIZED(m, of, n);
     for (size_t part = 0; part < n; part++) {
@@ -265,7 +265,7 @@ static void grid_some(void *of, size_t from, size_t to) {
     Grid *g = of; size_t w = g->s->across.n;
     for (size_t k = from; k < to; k++) { V3 p = g->form.at(g->form.of, g->s->across.p[k % w], g->s->down.p[k / w]).at; AT(g->at, k) = p; }
 }
-Sheet light_of(Mem *m, const Sheet *s, SheetForm surface, float off, unsigned threads) {
+Sheet spare_of(Mem *m, const Sheet *s, SheetForm surface, float off, unsigned threads) {
     size_t w = s->across.n, h = s->down.n, mid = 0;
     Grid g = {.s = s, .form = surface};
     SIZED(m, g.at, w * h);
