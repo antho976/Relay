@@ -5,7 +5,7 @@
 use rayon::prelude::*;
 use relay_art::engine::Engine;
 use relay_art::tex::field::{Batch, Field, Frame, Scene};
-use relay_art::tex::{bake, grain, paint, planks, uv};
+use relay_art::tex::{bake, grain, leafage, paint, planks, scan, uv};
 use relay_mesh::bvh::Bvh;
 use relay_mesh::math::{add, cross, mul, sub, unit, V3};
 use relay_mesh::{Data, Domain, Mesh};
@@ -73,7 +73,21 @@ extern "C" {
     fn grain_compose(m: *mut CMem, marks: L<CMark>, faces: L<u32>, side: usize, runs: *const CRuns, piece: L<u32>, slot: L<u32>, large: L<f32>, margin: usize, tile: bool, threads: u32, out: *mut L<u8>, w: *mut Wrong) -> bool;
     fn grain_array(m: *mut CMem, s: *mut CShelf, threads: u32, out: *mut L<u8>);
     fn grain_list(m: *mut CMem, out: *mut L<u8>);
+    fn scan_open(m: *mut CMem) -> *mut c_void;
+    fn scan_number(word: *const c_char) -> i32;
+    fn scan_metres(number: i32) -> f64;
+    fn scan_rough(number: i32) -> f64;
+    fn scan_plain(t: *const CTint, number: i32) -> P3d;
+    fn scan_lay(s: *mut c_void, number: i32, scale: f64, tile: f32, px: f32, threads: u32, out: *mut CScanLaid) -> bool;
+    fn scan_let_go(l: *mut CScanLaid);
+    fn scan_read(l: *const CScanLaid, is: u32, p: L<V3>, n: L<V3>, out: L<f32>);
+    fn scan_color(l: *const CScanLaid, t: *const CTint, p: L<V3>, n: L<V3>, out: L<V3>);
+    fn scan_picture(m: *mut CMem, file: *const u8, n: usize) -> CPicture;
 }
+#[repr(C)] #[derive(Clone, Copy)] struct P3d([f64; 3]);
+#[repr(C)] struct CTint { has: bool, grows: bool, to: [f64; 3], earth: [f64; 3] }
+#[repr(C)] struct CScanLaid { scan: *const c_void, level: usize, turn: f32, large: f32, along: bool, shelf: *mut c_void, number: i32 }
+#[repr(C)] struct CPicture { wide: usize, high: usize, channels: usize, px: L<u8> }
 
 /// Of c/paint, made at the same time: the Rust's answers.
 #[no_mangle]
@@ -278,4 +292,66 @@ fn the_grain_of_a_set_is_the_same() {
     }
     println!("{} models of {faces} faces, {cuts} cuts, {pictures} pictures, {asked} places seen", real().len());
     assert!(cuts > 100 && asked > 10_000);
+}
+
+// ------------------------------------------------------------------ scans
+
+fn scans() -> *mut c_void {
+    static ONE: OnceLock<usize> = OnceLock::new();
+    *ONE.get_or_init(|| unsafe { scan_open(Box::leak(CMem::new())) } as usize) as *mut c_void
+}
+fn tint_c(t: &scan::Tint) -> CTint { CTint { has: t.to.is_some(), grows: t.earth.is_some(), to: t.to.unwrap_or_default(), earth: t.earth.unwrap_or_default() } }
+
+#[test]
+fn every_picture_is_read_the_same() {
+    let mut all: Vec<(String, Vec<u8>)> = scan::all().iter().flat_map(|p| p.files.iter().enumerate().map(|(i, f)| (format!("{} {i}", p.word), f.to_vec()))).collect();
+    for name in ["leaves", "shoots"] {
+        let b = std::fs::read(format!("assets/ground/{name}.bin")).unwrap();
+        let mut at = 0;
+        while let Some(k) = b[at..].windows(4).position(|w| w == b"RIFF") {
+            let (from, n) = (at + k, u32::from_le_bytes(b[at + k + 4..at + k + 8].try_into().unwrap()) as usize + 8);
+            all.push((format!("{name} at {from}"), b[from..from + n].to_vec()));
+            at = from + n;
+        }
+    }
+    assert!(all.len() > 33);
+    all.par_iter().for_each(|(name, f)| {
+        let (w, h, rust) = scan::read(f);
+        let mut m = CMem::new();
+        let c = unsafe { scan_picture(&mut *m, f.as_ptr(), f.len()) };
+        assert_eq!((w, h, rust.len() / w / h), (c.wide, c.high, c.channels), "{name}");
+        alike(name, &rust, c.px.get());
+    });
+}
+
+#[test]
+fn every_scan_is_the_same() {
+    let d = &mut Dice(9);
+    for (i, p) in scan::all().iter().enumerate() {
+        let word = CString::new(p.word).unwrap();
+        unsafe { assert!(scan_number(word.as_ptr()) == i as i32 && scan_metres(i as i32) == scan::metres(p.word).unwrap() && scan_rough(i as i32) == scan::rough(p.word)) }
+        for round in 0..60 {
+            let tile = if round % 3 == 0 { Some(d.pick(&[1.3f32, 4., 0.5])) } else { None };
+            let (scale, px) = (d.pick(&[1., 0.6, 2.5]), d.pick(&[1e-9, 0.0002, 0.001, 0.004, 0.02, 0.3, 40.]));
+            let rust = scan::Laid::new(p.word, scale, tile, px).unwrap();
+            let mut c = CScanLaid { scan: std::ptr::null(), level: 0, turn: 0., large: 0., along: false, shelf: std::ptr::null_mut(), number: 0 };
+            assert!(unsafe { scan_lay(scans(), i as i32, scale, tile.unwrap_or(0.), px, 4, &mut c) });
+            assert_eq!((rust.level, rust.turn, rust.large, rust.along), (c.level, c.turn, c.large, c.along), "{} {scale} {tile:?} {px}", p.word);
+            let at: Vec<V3> = (0..500).map(|_| [d.between(-7., 7.), d.pick(&[0., d.0 as f32 * 1e-18, 1.]), d.between(-90., 90.)]).collect();
+            let n: Vec<V3> = (0..500).map(|_| if d.below(4) == 0 { [0., 0., 1.] } else { unit([d.between(-1., 1.), d.between(-1., 1.), d.between(-1., 1.)]) }).collect();
+            for (k, is) in [scan::Is::Height, scan::Is::Rough].into_iter().enumerate() {
+                let (r, mut o) = (at.iter().zip(&n).map(|(p, n)| rust.read(is, *p, *n)).collect::<Vec<f32>>(), vec![0f32; 500]);
+                unsafe { scan_read(&c, k as u32, l(&at), l(&n), lm(&mut o)) };
+                same(&format!("{} {is:?} level {}", p.word, c.level), &r, &o);
+            }
+            let some = |d: &mut Dice| [d.unit() as f64, d.unit() as f64 * 0.5, d.unit() as f64 * 0.2];
+            let t = scan::Tint { to: if round % 4 == 0 { None } else { Some(some(d)) }, earth: if round % 4 < 2 { None } else { Some(some(d)) } };
+            let (r, mut o) = (at.iter().zip(&n).map(|(p, n)| rust.color(&t, *p, *n)).collect::<Vec<V3>>(), vec![[0f32; 3]; 500]);
+            unsafe { scan_color(&c, &tint_c(&t), l(&at), l(&n), lm(&mut o)) };
+            same(&format!("{} {t:?}", p.word), r.as_flattened(), o.as_flattened());
+            assert_eq!(t.plain(p.word), unsafe { scan_plain(&tint_c(&t), i as i32) }.0);
+            unsafe { scan_let_go(&mut c) };
+        }
+    }
+    assert!(unsafe { scan_number(c"nothing".as_ptr()) == -1 && scan_rough(-1) == scan::rough("nothing") && scan_plain(&tint_c(&scan::Tint::default()), -1).0 == scan::Tint::default().plain("nothing") });
 }

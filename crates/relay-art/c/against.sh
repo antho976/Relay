@@ -6,7 +6,7 @@ set -e
 cd "$(dirname "$0")/.."; part=$1; shift
 key=${KEY:-/home/anthony/dev/Relay/.claude/worktrees/agent-ad9447a23642557c6/crates/relay-art/target/key}; cc=${CC:-clang}
 o=$PWD/target/against/$part-$cc${CHECK:+-check}; mkdir -p "$o/obj"; rm -f "$o"/obj/* "$o"/*.a
-f="-std=gnu11 -Wall -Wextra -Wconversion -Wno-sign-conversion -Werror ${O:--O3} -ffp-contract=off -fno-math-errno -fPIC -pthread -I."
+f="-std=gnu11 -Wall -Wextra -Wconversion -Wno-sign-conversion -Werror ${O:--O3} -ffp-contract=off -fno-math-errno -fPIC -pthread -I. -isystem other/webp"
 [ -n "$CHECK" ] && { cc=clang; f="$f -O1 -g -fsanitize=address,undefined,float-cast-overflow -fno-sanitize-recover=all"; link="-Clinker=clang -Clink-arg=-fsanitize=address,undefined"; }
 (cd c; ls */*.c | grep -vE '/(test|fuzz)' | xargs -P4 -I{} sh -c "$cc $f -c {} -o $o/obj/\$(echo {} | tr / @).o")
 ar rcs "$o/libart_c.a" "$o"/obj/*.o
