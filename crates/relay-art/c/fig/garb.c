@@ -483,7 +483,7 @@ static void ends(const PressLayer *l, float out[2]) { out[0] = MOST; out[1] = -M
 void fig_garb_tails(const FigGarb *b, Mem *m, const Figure *f, const Mesh *all, Hangs skin, Ids part, Flags *covered) {
     static const char *const LIMB[] = {"pelvis", "spine", "thigh", "calf"};
     for (size_t x = 0; x < b->layers.n; x++) {
-        const size_t i = AT(b->own, x); float own[2], over[2]; size_t o = x + 1; Flags limb = {0}; const Words names = moved_plains(m, f);
+        const size_t i = AT(b->own, x); float own[2], over[2] = {MOST, -MOST}; size_t o = x + 1; Flags limb = {0}; const Words names = moved_plains(m, f);
         ends(&b->layers.p[x], own);
         for (; o < b->layers.n; o++) { ends(&b->layers.p[o], over); if (!legged(shape_of(b, i)) && legged(shape_of(b, b->own.p[o])) && b->r->parts.p[b->own.p[o]].hide && over[0] < own[0]) break; }
         if (o == b->layers.n) continue;
@@ -555,7 +555,8 @@ bool fig_garb_fine(FigGarb *b, Mem *m, const Words *names, FineParts *out, RSpan
         if (!made.at.n) continue;
         SIZED(m, all, faces_of(&made));
         FILL(all, 0);
-        for (size_t x = 0; x < b->pressed.n; x++) if (b->pressed.p[x].part == i) { press_pressed(m, &made, all, 0, first && b->worn.p[i] ? b->worn.p[i]->t : 0.f, &b->pressed.p[x].goes, b->n->threads); first = false; }
+        // As thick as the first thing it wears, whichever this is: the Rust takes that one's.
+        for (size_t x = 0; x < b->pressed.n; x++) if (b->pressed.p[x].part == i) { press_pressed(m, &made, all, 0, first && b->worn.p[0] ? b->worn.p[0]->t : 0.f, &b->pressed.p[x].goes, b->n->threads); first = false; }
         while (slot < names->n && !recipe_is(p->mat, names->p[slot])) slot++;
         PUSH(m, *out, ((FinePart){(uint32_t)(b->first + i), slot, A_NEW(m, Mesh, made)}));
     }
