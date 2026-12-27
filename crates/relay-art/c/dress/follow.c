@@ -213,6 +213,7 @@ static void shares(const double *m, const double *own, size_t n, double hold, do
 }
 typedef struct { Mem *m; const FollowFit *f; FollowPoses poses; const V3s *off; SharesList out; } Weigh;
 static void best(const Weigh *o, size_t v, Floats next, float sum, double alike, Much *from, size_t n, double hold) {
+    if (!n) return;
     const FollowFit *f = o->f;
     Ids near = AT(*f->near, v);
     double m[TRIED * TRIED] = {0}, own[TRIED] = {0}, got[TRIED] = {0};
