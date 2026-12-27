@@ -89,15 +89,11 @@ uint16_t font_wide(const Font *f, uint16_t id) {
 
 // ---- outlines
 typedef struct { float a, b, c, d, e, f; } Turned;
-typedef struct { const Font *font; const FontPen *pen; float box[4]; size_t left; } Drawing;       // `left`: how many points it may still have
+typedef struct { const Font *font; const FontPen *pen; size_t left; } Drawing;       // `left`: how many points it may still have
 typedef struct { Drawing *d; Turned by; bool plain, on, off, last; V2 first_on, first_off, last_off; } Line;
 static V2 v2(float x, float y) { return (V2){{x, y}}; }
 static V2 half(V2 a, V2 b) { return v2(a.c[0] + 0.5f * (b.c[0] - a.c[0]), a.c[1] + 0.5f * (b.c[1] - a.c[1])); }
-static V2 moved(const Line *l, V2 p) {
-    if (!l->plain) p = v2(l->by.a * p.c[0] + l->by.c * p.c[1] + l->by.e, l->by.b * p.c[0] + l->by.d * p.c[1] + l->by.f);
-    for (int k = 0; k < 2; k++) { l->d->box[k] = leastf(l->d->box[k], p.c[k]); l->d->box[k + 2] = mostf(l->d->box[k + 2], p.c[k]); }
-    return p;
-}
+static V2 moved(const Line *l, V2 p) { return l->plain ? p : v2(l->by.a * p.c[0] + l->by.c * p.c[1] + l->by.e, l->by.b * p.c[0] + l->by.d * p.c[1] + l->by.f); }
 static void to_start(Line *l, V2 p) { p = moved(l, p); l->d->pen->start(l->d->pen->of, p); }
 static void to_line(Line *l, V2 p) { p = moved(l, p); l->d->pen->line(l->d->pen->of, p); }
 static void to_bend(Line *l, V2 a, V2 p) { a = moved(l, a); p = moved(l, p); l->d->pen->bend(l->d->pen->of, a, p); }
@@ -204,13 +200,10 @@ static bool drawn(Drawing *d, B t, int deep, Turned by) {
         }
         if (!(how & 0x20)) break;
     }
-    // One that goes out of what a font may say is an answer too.
-    bool none = d->box[0] == FLT_MAX && d->box[1] == FLT_MAX && d->box[2] == -FLT_MAX && d->box[3] == -FLT_MAX;
-    for (int k = 0; k < 4 && !none; k++) if (!(d->box[k] > -32769.f && d->box[k] < 32768.f)) return false;
     return true;
 }
 void font_draw(const Font *f, uint16_t id, const FontPen *pen) {
-    Drawing d = {f, pen, {FLT_MAX, FLT_MAX, -FLT_MAX, -FLT_MAX}, 1000000};
+    Drawing d = {f, pen, 1000000};
     B t = bytes_of(f, id);
     if (t.p) drawn(&d, t, 0, (Turned){1.f, 0.f, 0.f, 1.f, 0.f, 0.f});
 }

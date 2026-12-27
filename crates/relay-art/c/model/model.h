@@ -207,3 +207,23 @@ void hollow_close(Hollows *h);
 Finished finish_asset(Mem *mem, const char *name, const Mesh *m, const Done *done, const HullBox *boxes, size_t n, Hollows *kept, unsigned threads);
 /// The share of 14 short rays from each of some places, `n` its way out, that something stops, by nearness.
 Floats finish_rays(Mem *mem, V3s from, Tris tris, V3s at, V3s n, float reach, unsigned threads);
+
+// ---- tangent.c
+typedef struct { float c[4]; } Tangent;                                             // its way, then 1 or -1: which way round the picture lies
+LIST(Tangent, Tangents);
+/// A tangent for each corner, by MikkTSpace, for UVs (one a corner) with v up. (1, 0, 0, 1) where there is none; everywhere for a mesh
+/// not all of triangles, or with a point that is no number.
+Tangents finish_tangents(Mem *mem, const Mesh *m, V2s uv);
+
+// ---- import.c: meshes made elsewhere
+typedef struct { const char *p; size_t n; } Named;                                  // a name in a file: it may hold any byte
+LIST(Named, Names);
+/// A .glb's first mesh that is no collision (Z up, its layers "normal", "uv", "color" and "mat"), those that are (`UCX_`), the
+/// materials in the order of "mat", and those of them that have a picture or a look of their own. Names live as long as `file` and `mem`.
+typedef struct { Mesh mesh; Meshes collision; Names mats, worn; Named name; } Imported;
+Why import_glb(Mem *mem, const void *file, size_t n, Named name, Imported *out);
+/// An .stl's corners, three a triangle, turned Y up, and the way each faces, 32767 long. The faces round a point are added up in the file's
+/// order; the Rust does it in whatever order its unstable sort leaves them, so where more than 20 corners meet a last step may differ.
+typedef struct { int16_t c[3]; } Facing;
+LIST(Facing, Facings);
+Why import_stl(Mem *mem, const void *file, size_t n, V3s *at, Facings *facing);

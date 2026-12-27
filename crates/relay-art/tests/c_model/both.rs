@@ -207,3 +207,107 @@ extern "C" { pub fn shape_mesh(mem: *mut Mem, s: *const CShape, by: *const Deep,
 #[repr(C)] pub struct Fonts { serif: (*const u8, usize), sans: (*const u8, usize) }
 unsafe impl Sync for Fonts {}
 impl Fonts { pub fn new(serif: Vec<u8>, sans: Vec<u8>) -> Fonts { let (a, b) = (keep(serif), keep(sans)); Fonts { serif: (a.as_ptr(), a.len()), sans: (b.as_ptr(), b.len()) } } }
+
+// ------------------------------------------------------------------ an asset finished
+#[repr(C)] #[derive(Clone, Copy)] pub struct CDone { collide: u32, pieces: u32, ao: f64, sharp: f64 }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CHullBox { size: D3, xf: [[f64; 4]; 3] }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CFinished { pub mesh: CMesh, pub collision: List<CMesh>, pub note: Why }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CPlacing { xf: [[f64; 4]; 3], grain: u32, box_uv: bool, uvscale: f64, wear_all: f64, offset: bool }
+extern "C" {
+    pub fn finish_asset(mem: *mut Mem, name: *const c_char, m: *const CMesh, done: *const CDone, boxes: *const CHullBox, n: usize, kept: *mut c_void, threads: u32) -> CFinished;
+    pub fn hollow_open(mem: *mut Mem) -> *mut c_void;
+    pub fn hollow_close(h: *mut c_void);
+    fn solid_placed(mem: *mut Mem, m: *mut CMesh, p: *const CPlacing, asset: *const c_char, index: u32, slot: u32, inner: u32);
+    fn solid_joined(mem: *mut Mem, of: *const *const CMesh, n: usize) -> CMesh;
+}
+use relay_art::recipe::{AssetRecipe, Collide, Done, HullBox, Uv};
+pub fn done(d: &Done) -> CDone {
+    let (collide, pieces) = match d.collide { Collide::Hull => (0, 0), Collide::Boxes => (1, 0), Collide::Mesh => (2, 0), Collide::Box => (3, 0), Collide::Ball => (4, 0), Collide::Capsule => (5, 0), Collide::Convex(n) => (6, n as u32), Collide::No => (7, 0) };
+    CDone { collide, pieces, ao: d.ao, sharp: d.sharp }
+}
+pub fn finished(x: &relay_art::finish::Finished, y: &CFinished) -> Result<usize, String> {
+    let (note, own) = (x.notes.first().cloned(), solids::said(y.note));
+    if note != own { return Err(format!("notes {note:?} and {own:?}")) }
+    let mut n = solids::alike(&Ok(x.mesh.clone()), std::ptr::null(), &y.mesh)?;
+    if x.collision.len() != y.collision.n { return Err(format!("collision of {} and {}", x.collision.len(), y.collision.n)) }
+    for (i, (a, b)) in x.collision.iter().zip(y.collision.get()).enumerate() { n += solids::alike(&Ok(a.clone()), std::ptr::null(), b).map_err(|e| format!("collision {i}: {e}"))? }
+    Ok(n)
+}
+pub fn finish(name: &str, m: *const CMesh, d: &Done, boxes: &[HullBox], kept: *mut c_void, threads: u32, x: &relay_art::finish::Finished) -> Result<usize, String> {
+    let b: Vec<CHullBox> = boxes.iter().map(|b| CHullBox { size: b.size, xf: b.xf.0 }).collect();
+    let mut mem = Mem::new();
+    let name = CString::new(name).unwrap();
+    let y = unsafe { finish_asset(&mut *mem, name.as_ptr(), m, &done(d), b.as_ptr(), b.len(), kept, threads) };
+    finished(x, &y)
+}
+/// An asset of a recipe by the C: every part made, put where it goes, joined.
+pub fn asset(mem: *mut Mem, a: &AssetRecipe, files: &Files, threads: u32) -> Result<CMesh, String> {
+    let mats = relay_art::build::slots(a);
+    let name = CString::new(a.name.as_str()).unwrap();
+    let by = deep_makers(files, threads);
+    let mut all: Vec<CMesh> = vec![];
+    for (i, p) in a.parts.iter().enumerate() {
+        let mut m: CMesh = unsafe { std::mem::zeroed() };
+        if let Some(e) = solids::said(unsafe { shape_mesh(mem, &deep(&p.shape), &by, &mut m) }) { return Err(e) }
+        let [s, n] = relay_art::build::slot_of(&mats, p);
+        let at = CPlacing { xf: p.xf.0, grain: p.grain as u32, box_uv: p.uv == Uv::Box, uvscale: p.uvscale, wear_all: p.wear_all, offset: p.offset };
+        unsafe { solid_placed(mem, &mut m, &at, name.as_ptr(), i as u32, s, n) };
+        all.push(m);
+    }
+    let of: Vec<*const CMesh> = all.iter().map(|m| m as *const CMesh).collect();
+    Ok(unsafe { solid_joined(mem, of.as_ptr(), of.len()) })
+}
+
+// ------------------------------------------------------------------ tangents, and files made elsewhere
+#[repr(C)] #[derive(Clone, Copy)] pub struct CNamed { p: *const u8, n: usize }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CImported { mesh: CMesh, collision: List<CMesh>, mats: List<CNamed>, worn: List<CNamed>, name: CNamed }
+extern "C" {
+    fn finish_tangents(mem: *mut Mem, m: *const CMesh, uv: List<[f32; 2]>) -> List<[f32; 4]>;
+    fn import_glb(mem: *mut Mem, file: *const u8, n: usize, name: CNamed, out: *mut CImported) -> Why;
+    fn import_stl(mem: *mut Mem, file: *const u8, n: usize, at: *mut List<[f32; 3]>, facing: *mut List<[i16; 3]>) -> Why;
+}
+fn told_name(n: CNamed) -> String { if n.n == 0 { String::new() } else { String::from_utf8(unsafe { std::slice::from_raw_parts(n.p, n.n) }.to_vec()).unwrap() } }
+pub fn tangents(m: &relay_mesh::Mesh, uv: &[[f32; 2]]) -> Result<usize, String> {
+    let x = relay_art::tex::bake::tangents(m, uv);
+    let k = solids::give(m);
+    let mut mem = Mem::new();
+    let uv = into(&mut *mem, uv);
+    let y = unsafe { finish_tangents(&mut *mem, &k.m, uv) };
+    if x.len() != y.n { return Err(format!("{} and {} tangents", x.len(), y.n)) }
+    let part = x.iter().zip(y.get()).position(|(a, b)| a.map(f32::to_bits) != b.map(f32::to_bits));
+    part.map_or(Ok(x.len() * 4), |i| Err(format!("tangent {i} of {}: {:?} and {:?}", x.len(), x[i], y.get()[i])))
+}
+pub fn import(file: &[u8], x: &Result<relay_art::finish::Finished, String>) -> Result<usize, String> {
+    let mut mem = Mem::new();
+    let mut y: CImported = unsafe { std::mem::zeroed() };
+    let name = CNamed { p: b"given".as_ptr(), n: 5 };
+    let why = solids::said(unsafe { import_glb(&mut *mem, file.as_ptr(), file.len(), name, &mut y) });
+    match (x, why) {
+        (Err(a), Some(b)) => if *a == b { Ok(1) } else { Err(format!("\"{a}\" and \"{b}\"")) },
+        (Ok(x), None) => {
+            let names = |l: List<CNamed>| l.get().iter().map(|n| told_name(*n)).collect::<Vec<_>>();
+            if x.name != told_name(y.name) || x.mats != names(y.mats) || x.worn != names(y.worn) { return Err(format!("names {} {:?} {:?} and {} {:?} {:?}", x.name, x.mats, x.worn, told_name(y.name), names(y.mats), names(y.worn))) }
+            let mut n = solids::alike(&Ok(x.mesh.clone()), std::ptr::null(), &y.mesh)?;
+            if x.collision.len() != y.collision.n { return Err("collision".into()) }
+            for (a, b) in x.collision.iter().zip(y.collision.get()) { n += solids::alike(&Ok(a.clone()), std::ptr::null(), b)? }
+            Ok(n)
+        }
+        (a, b) => Err(format!("{:?} and {b:?}", a.as_ref().map(|_| ()))),
+    }
+}
+pub fn stl(file: &[u8], x: &Result<relay_solid::File, String>) -> Result<usize, String> {
+    let mut mem = Mem::new();
+    let (mut at, mut facing) = unsafe { std::mem::zeroed::<(List<[f32; 3]>, List<[i16; 3]>)>() };
+    let why = solids::said(unsafe { import_stl(&mut *mem, file.as_ptr(), file.len(), &mut at, &mut facing) });
+    match (x, why) {
+        (Err(a), Some(b)) => if *a == b { Ok(1) } else { Err(format!("\"{a}\" and \"{b}\"")) },
+        (Err(a), None) if a == "the file has no triangles" && at.n == 0 => Ok(1),
+        (Ok(x), None) => {
+            if x.at.iter().flatten().map(|a| a.to_bits()).ne(at.get().iter().flatten().map(|a| a.to_bits())) { return Err("where".into()) }
+            if x.facing.len() != facing.n { return Err("how many ways".into()) }
+            if let Some(i) = x.facing.iter().zip(facing.get()).position(|(a, b)| a != b) { return Err(format!("way {i}: {:?} and {:?}", x.facing[i], facing.get()[i])) }
+            Ok(at.n * 6)
+        }
+        (a, b) => Err(format!("{:?} and {b:?}", a.as_ref().map(|_| ()))),
+    }
+}

@@ -322,7 +322,7 @@ fn spoilt_fonts() {
         // The other ways a table of letters may be laid out are not read by the C: neither font has one, until it is spoilt.
         let odd = x.raw_face().table(ttf_parser::Tag::from_bytes(b"cmap")).is_some_and(|c| { let w = |i: usize| c.get(i..i + 2).map(|b| u16::from_be_bytes([b[0], b[1]]) as usize); (0..w(2).unwrap_or(0).min(9)).any(|k| (|| w(((w(8 + k * 8)?) << 16) + w(10 + k * 8)?))().is_some_and(|f| f != 4)) });
         if odd { others += 1 }
-        for c in (32u32..256).filter(|_| !odd).step_by(1 + g.next() as usize % 9).chain([0x2019, 0xFFFF, 0x1F600]) {
+        for c in (32u32..256).step_by(1 + g.next() as usize % 9).chain([0x2019, 0xFFFF, 0x1F600]).filter(|_| !odd) {
             let a = x.glyph_index(char::from_u32(c).unwrap()).map(|g| g.0);
             let mut o = 0;
             let b = unsafe { font_letter(&f, c, &mut o) }.then_some(o);
@@ -339,4 +339,222 @@ fn spoilt_fonts() {
         }
     }
     println!("{same} refused alike, {letters} letters, {points} steps of outlines, {others} with a table of another kind");
+}
+
+// ------------------------------------------------------------------ finished
+use relay_art::recipe::{Collide, Done, HullBox};
+use relay_mesh::{Data, Domain, Mesh};
+use std::sync::Arc;
+
+/// A mesh as a maker may leave it: marks of wind and dirt, colours of its own, soft and hard faces, points that look their own way.
+fn worn(g: &mut Rng) -> Mesh {
+    let files = Default::default();
+    let mut all = Mesh::new();
+    for _ in 0..1 + g.next() % 3 {
+        let s = if one(g, 5) { loose(g) } else if one(g, 3) { let of = body(g); let with = body(g); Shape::Solid(Box::new(Solid::Mix { of, how: "cut".into(), with: vec![with] })) } else { body(g) };
+        if let Ok(m) = relay_art::shapes::shape_mesh(&s, &files) { all.append(&m) }
+    }
+    let (n, f) = (all.vertices(), all.faces());
+    let mut put = |g: &mut Rng, name: &'static str, by: Domain, often: u32, f: &mut dyn FnMut(&mut Rng) -> f32| if one(g, often) { let k = if matches!(by, Domain::Point) { n } else { all.faces() }; let v = (0..k).map(|_| f(g)).collect(); all.set_layer(name, by, Data::F32(Arc::new(v))); };
+    put(g, "rand", Domain::Face, 2, &mut |g| g.f());
+    put(g, "wear", Domain::Face, 3, &mut |g| g.f());
+    let kinds = 1 + g.next() % 3;
+    put(g, "soft", Domain::Face, 3, &mut |g| [1., 0., -1., 1.][(g.next() % (kinds + 1)) as usize]);
+    put(g, "mark:wind", Domain::Point, 4, &mut |g| if g.next() % 3 == 0 { g.f() } else { 0. });
+    for k in ["mark:own_r", "mark:own_g", "mark:own_b", "mark:grime"] { put(g, k, Domain::Point, 8, &mut |g| g.f() * 1.2 - 0.1); }
+    if one(g, 3) { let v = (0..n).map(|_| if g.next() % 4 == 0 { [0.; 3] } else { relay_mesh::math::unit([g.f() - 0.5, g.f() - 0.5, g.f() - 0.5]) }).collect(); all.set_layer("normal", Domain::Point, Data::V3(Arc::new(v))) }
+    if one(g, 2) { all.set_layer("mat", Domain::Face, Data::U32(Arc::new((0..f).map(|i| (i % 3) as u32).collect()))) }
+    all
+}
+fn ending(g: &mut Rng) -> (Done, Vec<HullBox>) {
+    let collide = match g.next() % 8 { 0 | 1 => Collide::Hull, 2 => Collide::Boxes, 3 => Collide::Mesh, 4 => Collide::Box, 5 => Collide::Ball, 6 => Collide::Capsule, _ => Collide::Convex(1 + (g.next() % 9) as u8) };
+    let boxes = (0..g.next() % 3).map(|_| HullBox { size: [r(g, 0.1, 1.), r(g, 0.1, 1.), r(g, 0.1, 1.)], xf: solids::turned(g) }).collect();
+    (Done { collide, ao: if one(g, 6) { 0. } else { r(g, 0.02, 0.9) }, sharp: r(g, 5., 90.), lods: vec![], shatter: None, tris: None, ..plain() }, boxes)
+}
+fn plain() -> Done { recipes_done() }
+/// `done()` as a recipe gives it with nothing said.
+fn recipes_done() -> Done {
+    static ONE: std::sync::OnceLock<Done> = std::sync::OnceLock::new();
+    ONE.get_or_init(|| Engine::default().recipe("a.star", "a = Asset(\"SM_A\")\na.add(solid.box((1, 1, 1)), \"Stone\")\na.done()\n").unwrap().assets[0].done.clone().unwrap()).clone()
+}
+
+#[test]
+fn made_up_endings() {
+    let n: u32 = std::env::var("N").ok().and_then(|n| n.parse().ok()).unwrap_or(2500);
+    let seed: Option<u32> = std::env::var("SEED").ok().and_then(|n| n.parse().ok());
+    let done = (0..n).into_par_iter().filter(|i| seed.is_none_or(|s| *i == s)).map(|i| {
+        let mut g = Rng(i.wrapping_mul(2_654_435_761) | 1);
+        let m = worn(&mut g);
+        let (d, boxes) = ending(&mut g);
+        let x = quiet(|| relay_art::finish::finish("SM_A", relay_art::build::Assembled { mesh: m.clone(), mats: vec![] }, &d, &boxes));
+        let k = solids::give(&m);
+        (format!("{:?}", d.collide).split('(').next().unwrap().to_string(), format!("made up {i}, {} faces", m.faces()), x.and_then(|x| both::finish("SM_A", &k.m, &d, &boxes, std::ptr::null_mut(), [1, 8][i as usize % 2], &x)))
+    }).collect();
+    tell(done);
+}
+
+/// The way through: assets of the recipes made, joined and finished by the C, from what the recipe said to the last colour and hull.
+#[test]
+fn the_way_through() {
+    let r = recipes();
+    let files = Default::default();
+    let mut seen = std::collections::HashSet::new();
+    let mut all = vec![];
+    for (f, r) in &r { for a in &r.assets {
+        let foreign = |s: &Shape| solids::has(s, &|s| matches!(s, Solid::File { .. }));
+        let fine = a.parts.iter().any(|p| relay_art::sculpt::is_fine(&p.shape) || relay_art::sculpt::fine(&p.shape).is_some());
+        if a.done.is_none() || a.parts.is_empty() || fine || a.parts.iter().any(|p| foreign(&p.shape)) || !seen.insert(format!("{:?}", a.parts)) { continue }
+        all.push((f, a));
+    } }
+    let most: usize = std::env::var("MOST").ok().and_then(|n| n.parse().ok()).unwrap_or(400);
+    let step = (all.len() / most).max(1);
+    println!("{} assets, one in {step} of them", all.len());
+    // One memory of what was shut in, shared by all: it changes nothing.
+    let mut home = solids::Mem::new();
+    let kept = unsafe { both::hollow_open(&mut *home) } as usize;
+    let done = all.par_iter().step_by(step).enumerate().map(|(i, (f, a))| {
+        let threads = [1, 8][i % 2];
+        let d = a.done.as_ref().unwrap();
+        let mut mem = solids::Mem::new();
+        let x = relay_art::build::assemble(a);
+        let y = both::asset(&mut *mem, a, &files, threads);
+        let r = match (x, y) {
+            (Err(a), Err(b)) => if a == b { Ok(0) } else { Err(format!("\"{a}\" and \"{b}\"")) },
+            (Ok(x), Ok(y)) => (|| {
+                let n = solids::alike(&Ok(x.mesh.clone()), std::ptr::null(), &y).map_err(|e| format!("joined: {e}"))?;
+                let x = relay_art::finish::finish(&a.name, x, d, &a.hulls);
+                Ok(n + both::finish(&a.name, &y, d, &a.hulls, if i % 3 == 0 { std::ptr::null_mut() } else { kept as *mut _ }, threads, &x)?)
+            })(),
+            (a, b) => Err(format!("{:?} and {:?}", a.map(|_| ()), b.map(|_| ()))),
+        };
+        (f.to_string(), a.name.clone(), r)
+    }).collect();
+    unsafe { both::hollow_close(kept as *mut _) };
+    tell(done);
+}
+
+// ------------------------------------------------------------------ tangents, and files made elsewhere
+#[test]
+fn tangents() {
+    let every = recipes();
+    let mut done = vec![];
+    // Each recipe's finished assets by their own UVs, and made up ones by UVs that fold, mirror and vanish.
+    let all: Vec<_> = every.iter().flat_map(|(f, r)| r.assets.iter().filter(|a| a.done.is_some() && !a.parts.is_empty()).step_by(9).map(move |a| (f, a))).collect();
+    done.extend(all.par_iter().map(|(_, a)| {
+        let d = Done { collide: Collide::No, ao: 0., ..a.done.clone().unwrap() };
+        let r = quiet(|| relay_art::build::assemble(a).map(|x| relay_art::finish::finish(&a.name, x, &d, &[]))).and_then(|x| x).map_or(Ok(0), |x| x.mesh.v2s("uv").map_or(Ok(0), |uv| both::tangents(&x.mesh, uv)));
+        ("recipes".to_string(), a.name.clone(), r)
+    }).collect::<Vec<_>>());
+    done.extend((0..2000u32).into_par_iter().map(|i| {
+        let mut g = Rng(i.wrapping_mul(2_654_435_761) | 1);
+        let mut m = worn(&mut g).weld([1e-6, 0.05, 0.2][i as usize % 3]).triangulate();
+        m.layers.retain(|l| l.name != "normal");
+        if one(&mut g, 2) { let d = Done { collide: Collide::No, ao: 0., sharp: r(&mut g, 5., 90.), ..plain() }; m = relay_art::finish::finish("a", relay_art::build::Assembled { mesh: m, mats: vec![] }, &d, &[]).mesh }
+        // Some triangles that are none: two corners in one point.
+        if one(&mut g, 3) { let v = Arc::make_mut(&mut m.corner_verts); for _ in 0..1 + g.next() % 5 { let f = g.next() as usize % (v.len() / 3).max(1) * 3; if f + 2 < v.len() { v[f + 1] = v[f] } } }
+        let kind = g.next() % 5;
+        let step = r(&mut g, 0.01, 1.) as f32;
+        let uv: Vec<[f32; 2]> = (0..m.corners()).map(|c| { let p = m.positions[m.corner_verts[c] as usize]; match kind {
+            0 => m.v2s("uv").map_or([p[0], p[1]], |u| u[c]),
+            1 => [p[0].abs(), p[1]],                                                             // mirrored
+            2 => [(p[0] / step).round() * step, (p[2] / step).round() * step],                   // many without any area
+            3 => [g.f(), g.f()],
+            _ => [p[0] + p[2], if p[1] > 0. { 0. } else { p[1] }],
+        } }).collect();
+        ("made up".to_string(), format!("made up {i}, kind {kind}, {} faces", m.faces()), quiet(|| both::tangents(&m, &uv)).and_then(|r| r))
+    }).collect::<Vec<_>>());
+    tell(done);
+}
+
+/// Whether a surface of a .glb has a corner that is none of its own points.
+fn past(f: &[u8]) -> bool {
+    let long = u32::from_le_bytes(f[12..16].try_into().unwrap()) as usize;
+    let doc: serde_json::Value = serde_json::from_slice(&f[20..20 + long]).unwrap();
+    let bin = &f[28 + long..];
+    let read = |i: &serde_json::Value| -> Option<(usize, u32)> {
+        let a = &doc["accessors"][i.as_u64()? as usize];
+        let v = &doc["bufferViews"][a["bufferView"].as_u64()? as usize];
+        let n = match a["type"].as_str()? { "SCALAR" => 1, "VEC2" => 2, "VEC3" => 3, _ => 4 } * a["count"].as_u64()? as usize;
+        let at = (v["byteOffset"].as_u64().unwrap_or(0) + a["byteOffset"].as_u64().unwrap_or(0)) as usize;
+        let wide = match a["componentType"].as_u64()? { 5121 => 1, 5123 => 2, _ => 4 };
+        let most = (0..n).filter_map(|k| bin.get(at + k * wide..at + (k + 1) * wide)).map(|b| match wide { 1 => b[0] as u32, 2 => u16::from_le_bytes([b[0], b[1]]) as u32, _ if a["componentType"] == 5126 => f32::from_le_bytes([b[0], b[1], b[2], b[3]]) as u32, _ => u32::from_le_bytes([b[0], b[1], b[2], b[3]]) }).max();
+        Some((n, most.unwrap_or(0)))
+    };
+    doc["meshes"].as_array().into_iter().flatten().flat_map(|m| m["primitives"].as_array().into_iter().flatten()).any(|p| match (read(&p["attributes"]["POSITION"]), read(&p["indices"])) { (Some((n, _)), Some((_, most))) => most as usize >= n / 3, _ => false })
+}
+
+#[test]
+fn files_read() {
+    let n: u32 = std::env::var("N").ok().and_then(|n| n.parse().ok()).unwrap_or(20000);
+    let r = recipes();
+    let good: Vec<Vec<u8>> = r.iter().flat_map(|(_, r)| r.assets.iter().filter(|a| a.done.is_some() && !a.parts.is_empty()).step_by(25)).filter_map(|a| {
+        let mut x = quiet(|| relay_art::build::assemble(a).map(|x| relay_art::finish::finish(&a.name, x, &Done { ao: 0., ..a.done.clone().unwrap() }, &a.hulls))).ok()?.ok()?;
+        x.worn = x.mats.iter().take(1).cloned().collect();
+        Some(relay_art::gltf::write_glb(&x))
+    }).filter(|g| g.len() < 3_000_000).collect();
+    let small: Vec<&Vec<u8>> = good.iter().filter(|g| g.len() < 200_000).collect();
+    println!("{} files, {} of them small", good.len(), small.len());
+    let mut done: Vec<_> = good.par_iter().map(|g| ("whole".to_string(), format!("{} bytes", g.len()), both::import(g, &relay_art::gltf::import(g, "given")))).collect();
+    // A byte or some wrong, most of them where it says what is where. Where the Rust falls, the C has only to answer.
+    done.extend((0..n).into_par_iter().map(|i| {
+        let mut g = Rng(i.wrapping_mul(2_654_435_761) | 1);
+        let mut f = small[i as usize % small.len()].clone();
+        let long = u32::from_le_bytes(f[12..16].try_into().unwrap()) as usize;
+        for _ in 0..1 + g.next() % 3 {
+            let at = if one(&mut g, 12) { g.next() as usize % f.len() } else { 20 + g.next() as usize % long };
+            match g.next() % 5 {
+                0 => f[at] ^= 1 << (g.next() % 7),
+                1 => { let k = f.len() - g.next() as usize % 60; f.truncate(k) }
+                _ => if let Some(k) = (at..(20 + long).min(f.len())).find(|k| f[*k].is_ascii_digit()) { f[k] = b'0' + (g.next() % 10) as u8 },
+            }
+        }
+        let x = quiet(|| relay_art::gltf::import(&f, "given"));
+        let fell = x.is_err();
+        // The Rust takes a corner that is past its own surface's points, for one of the next surface's or for none; the C does not.
+        let r = match x { Ok(x) => both::import(&f, &x).or_else(|e| if e.ends_with("\"out of range\"") || e.ends_with("Some(\"out of range\")") { if past(&f) { Ok(0) } else { Err(e) } } else { Err(e) }), Err(_) => { let _ = both::import(&f, &Err(String::new())); Ok(0) } };
+        (if fell { "spoilt, the Rust falls" } else { "spoilt" }.to_string(), format!("{i}"), r)
+    }).collect::<Vec<_>>());
+    tell(done);
+}
+
+/// `smoothed` of relay-solid's src/file.rs, but for its sort.
+fn in_order(at: &[[f32; 3]]) -> Vec<[i16; 3]> {
+    use relay_solid::{add, cross, dot, sub, unit};
+    let flat: Vec<_> = at.as_chunks::<3>().0.iter().map(|p| cross(sub(p[1], p[0]), sub(p[2], p[0]))).collect();
+    let ways: Vec<_> = flat.iter().map(|n| unit(*n)).collect();
+    let mut order: Vec<u32> = (0..at.len() as u32).collect();
+    let key = |i: u32| at[i as usize].map(f32::to_bits);
+    order.sort_by_key(|i| key(*i));
+    let mut out = vec![[0i16; 3]; at.len()];
+    for here in order.chunk_by(|a, b| key(*a) == key(*b)) { for i in here {
+        let way = ways[*i as usize / 3];
+        let sum = here.iter().take(64).map(|j| *j as usize / 3).filter(|j| dot(ways[*j], way) > 0.82).fold(flat[*i as usize / 3], |sum, j| add(sum, flat[j]));
+        out[*i as usize] = relay_solid::mesh::pack(if dot(sum, sum) > 0. { sum } else { way });
+    } }
+    out
+}
+
+#[test]
+fn stl_read() {
+    let done = (0..6000u32).into_par_iter().map(|i| {
+        let mut g = Rng(i.wrapping_mul(2_654_435_761) | 1);
+        let m = worn(&mut g).triangulate();
+        let p = |c: usize| m.positions[m.corner_verts[c] as usize];
+        let mut f: Vec<u8> = vec![];
+        if i % 2 == 0 {
+            f.extend([b' '; 80]); f.extend((m.faces() as u32).to_le_bytes());
+            for t in 0..m.faces() { f.extend([0; 12]); for k in 0..3 { for x in p(t * 3 + k) { f.extend(x.to_le_bytes()) } } f.extend([0; 2]) }
+        } else {
+            let mut s = String::from(["solid a\n", "\u{2003}\n solid", "solid\tb\r\n"][g.next() as usize % 3]);
+            for t in 0..m.faces().min(400) { s += "facet normal 0 0 0 outer loop\n"; for k in 0..3 { let [x, y, z] = p(t * 3 + k); s += &format!(" vertex {x} {y:e} {z:.4}\n") } s += "endloop endfacet\n" }
+            f = s.into_bytes();
+        }
+        if one(&mut g, 2) { for _ in 0..1 + g.next() % 3 { let at = g.next() as usize % f.len(); match g.next() % 4 { 0 => f.truncate(at.max(1)), 1 => f[at] = b"0.-+eEinfna vx\n\xC3"[g.next() as usize % 16], 2 => f[at] ^= 1 << (g.next() % 8), _ => { f.remove(at); } } } }
+        // The Rust adds up a point's faces in whatever order its unstable sort leaves them: here in that of the file, as the C does.
+        let x = relay_solid::read(&f, &|_| None).map(|mut x| { x.facing = in_order(&x.at); x });
+        // Read here as a .glb only what is one.
+        let r = if f.starts_with(b"glTF") { Ok(0) } else { both::stl(&f, &x) };
+        ((if i % 2 == 0 { "bytes" } else { "words" }).to_string(), format!("{i}"), r)
+    }).collect();
+    tell(done);
 }
