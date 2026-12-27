@@ -52,8 +52,8 @@ static void whole_room(Star *s, Text kind, D2 size, uint64_t seed, CallWhole *ou
     for (size_t i = 0; i < p.renders.n; i++) PUSH(m, out->renders, (CallAsk){p.renders.p[i].name, p.renders.p[i].ask});
 }
 static bool sky(Star *s, const Json *ask) { SkyAsk out; return ask_sky(s, ask, &out); }
-void place_help(CallHelp *h) {
+void stead_help(CallHelp *h) {
     h->room = room; h->room_stuff = room_stuffs; h->room_coats = room_layers; h->room_sheen = room_shine; h->room_whole = whole_room;
     h->sky = sky;
-    h->grow = place_grow;
+    h->grow = stead_grow;
 }

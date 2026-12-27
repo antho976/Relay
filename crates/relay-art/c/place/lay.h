@@ -42,8 +42,8 @@ typedef struct { RSpan at; Text message, fix; } PlaceWrong;
 enum { PLACE_MOST = CALL_PLACE_MOST };      // the most copies one place holds
 
 /// Works out the place of a recipe that has one.
-bool place_lay(Mem *m, const RRecipe *r, const PlaceNeeds *needs, PlaceLaid *out, PlaceWrong *wrong);
+bool stead_lay(Mem *m, const RRecipe *r, const PlaceNeeds *needs, PlaceLaid *out, PlaceWrong *wrong);
 /// The cover the land of a place has, where it is of what goes dry; or NULL.
-const RCover *place_turf(const RRecipe *r, const RPlace *p);
+const RCover *stead_turf(const RRecipe *r, const RPlace *p);
 /// The share of a mesh's leaves that come apart: two of its triangles share an edge, and wind moves them by two numbers.
-double place_torn(Mem *m, const Mesh *of);
+double stead_torn(Mem *m, const Mesh *of);

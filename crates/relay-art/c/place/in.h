@@ -13,5 +13,5 @@ static inline const RPart *place_part(const RAssetRecipe *a, int is) { if (a) fo
 static inline const RLand *place_land(const RRecipe *r, Text n) { const RPart *p = place_part(place_asset(r, n), GROWN_KIND_LAND); return p ? &place_kind(p, GROWN_KIND_LAND)->land : NULL; }
 static inline bool place_starts(Text t, const char *with) { size_t n = strlen(with); return t.n >= n && !memcmp(t.p, with, n); }
 /// Every asset a place is made of, in order: its land, then those of its items.
-RTexts place_asks(Mem *m, const RPlace *p);
-double place_long(const RPlaceRow *r);                       // `Row::long`
+RTexts stead_asks(Mem *m, const RPlace *p);
+double stead_long(const RPlaceRow *r);                       // `Row::long`

@@ -69,7 +69,7 @@ static bool has(const RRecipe *r, Text name) { return place_asset(r, name) != NU
 static bool covered(const RRecipe *r, Text name) { for (size_t i = 0; i < r->covers.n; i++) if (recipe_alike(r->covers.p[i].name, name)) return true; return false; }
 static bool in_texts(const RTexts *t, Text n) { for (size_t i = 0; i < t->n; i++) if (recipe_alike(t->p[i], n)) return true; return false; }
 static bool in_shares(const RTextReals *t, Text n) { for (size_t i = 0; i < t->n; i++) if (recipe_alike(t->p[i].a, n)) return true; return false; }
-RTexts place_asks(Mem *m, const RPlace *p) {
+RTexts stead_asks(Mem *m, const RPlace *p) {
     RTexts o = {0};
     PUSH(m, o, p->land);
     for (size_t i = 0; i < p->items.n; i++) {
@@ -80,7 +80,7 @@ RTexts place_asks(Mem *m, const RPlace *p) {
     }
     return o;
 }
-double place_long(const RPlaceRow *r) {
+double stead_long(const RPlaceRow *r) {
     double o = -0.;
     for (size_t i = 0; i + 1 < r->line.n; i++) o += hypot(r->line.p[i + 1].c[0] - r->line.p[i].c[0], r->line.p[i + 1].c[1] - r->line.p[i].c[1]);
     return o;
@@ -137,7 +137,7 @@ static void bends(Near *n) {
     const RPlaceRow *w = NULL;
     for (size_t i = 0; i < p->items.n && !w; i++) {
         const RPlaceItem *t = &p->items.p[i];
-        if (t->is == PLACE_ITEM_ROW && t->row.wide >= 4. && t->row.line.n == 2 && houses(n->r, &t->row) && place_long(&t->row) >= BEND[1]) w = &t->row;
+        if (t->is == PLACE_ITEM_ROW && t->row.wide >= 4. && t->row.line.n == 2 && houses(n->r, &t->row) && stead_long(&t->row) >= BEND[1]) w = &t->row;
     }
     if (!w) return;
     double by = w->bend.is ? w->bend.v : BEND[2];
@@ -217,7 +217,7 @@ static void street(Near *n) {
         D2 end = row->line.p[last ? many - 1 : 0], before = row->line.p[last ? many - 2 : 1];
         double l = most(apart(end, before), 1e-9), wx = (end.c[0] - before.c[0]) / l, wy = (end.c[1] - before.c[1]) / l;
         // A long one that bends has its gate there, and houses behind that.
-        bool gate = many > 2 && place_long(row) >= BEND[1];
+        bool gate = many > 2 && stead_long(row) >= BEND[1];
         double on = row->wide * 0.9 + (gate ? 13. : 0.), side = row->wide / 2. + 9.;
         D2 mid = {{end.c[0] + wx * on, end.c[1] + wy * on}};
         if (any_within(&puts, mid, 22.)) continue;
@@ -262,7 +262,7 @@ static double shore(const RLandMarks *m) {
     if (m->lake.is) o = most(o, 3.);
     return within(o, 0.5, 4.);
 }
-bool place_stone(const RRecipe *r, Text name, double *high) {
+bool stead_stone(const RRecipe *r, Text name, double *high) {
     const RAssetRecipe *a = place_asset(r, name);
     if (!a || a->parts.n != 1) return false;
     const RGrownKind *k = place_kind(&a->parts.p[0], GROWN_KIND_ROCK);
@@ -275,7 +275,7 @@ bool place_stone(const RRecipe *r, Text name, double *high) {
 static void round_about(Near *n) {
     const RPlace *p = n->r->place;
     if (!p->sky.is) return;
-    RTexts asks = place_asks(n->m, p);
+    RTexts asks = stead_asks(n->m, p);
     size_t many = 0; Text name = {0}, mat = {0}; const RLand *l = NULL;
     for (size_t i = 0; i < n->r->assets.n; i++) {
         const RAssetRecipe *a = &n->r->assets.p[i];
@@ -506,7 +506,7 @@ static RStrew thicket(Near *n, const RStrew *alone, RTextReals near, double a, d
     return t;
 }
 static bool dry_enough(const RCover *c) { for (size_t i = 0; i < c->coats.n; i++) if (c->coats.p[i].dry >= 0.5) return true; return false; }
-void place_grow(Star *s) {
+void stead_grow(Star *s) {
     CallStore *of = star_of(s);
     Near own_ = {s, of->m, &of->recipe}, *n = &own_;
     RRecipe *r = n->r;
@@ -526,7 +526,7 @@ void place_grow(Star *s) {
     const bool wood = place_starts(AT(cover->coats, 0).tile, "T_Litter");
     if (!wood && (!dry_enough(cover) || cover->coats.p[0].dry <= 0.)) return;
     const Text turf = cover->name;
-    const RTexts asks = place_asks(n->m, p);
+    const RTexts asks = stead_asks(n->m, p);
     // Trees that throw broad leaves.
     static const char *const BROAD[] = {"oak", "birch", "poplar", "willow", "giant"};
     RTextReals trees = {0}; RTexts woods = {0};
@@ -592,7 +592,7 @@ void place_grow(Star *s) {
     if (star_failed(s)) return;
     // At the foot of all stones there are, the recipe's and these.
     RTexts lie = {0};
-    for (size_t i = 0; i < asks.n; i++) if (!recipe_alike(asks.p[i], p->land) && place_stone(r, asks.p[i], NULL) && !(lie.n && recipe_alike(lie.p[lie.n - 1], asks.p[i]))) PUSH(n->m, lie, asks.p[i]);
+    for (size_t i = 0; i < asks.n; i++) if (!recipe_alike(asks.p[i], p->land) && stead_stone(r, asks.p[i], NULL) && !(lie.n && recipe_alike(lie.p[lie.n - 1], asks.p[i]))) PUSH(n->m, lie, asks.p[i]);
     PUSH(n->m, lie, recipe_words("SM_NearStone3"));
     if (wet(&marks)) { PUSH(n->m, lie, recipe_words("SM_NearCobble")); PUSH(n->m, lie, recipe_words("SM_NearCobble2")); }
     // Of what grows here already: tufts, thick, and small stones that rolled there.

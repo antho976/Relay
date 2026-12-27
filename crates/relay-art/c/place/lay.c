@@ -15,7 +15,7 @@ static Text text_v(Mem *m, const char *how, va_list a) {
     if (n > 0) vsnprintf((char *)o.p, o.n, how, a);
     return (Text){(char *)o.p, (size_t)(n < 0 ? 0 : n)};
 }
-bool lay_bad(Laying *l, const RSpan *at, const char *fix, const char *how, ...) {
+bool stead_bad(Laying *l, const RSpan *at, const char *fix, const char *how, ...) {
     va_list a;
     va_start(a, how);
     *l->wrong = (PlaceWrong){*at, text_v(l->m, how, a), recipe_words(fix)};
@@ -27,12 +27,12 @@ static Text say(Mem *m, const char *how, ...) { va_list a; va_start(a, how); Tex
 #define SAID(t) (int)(t).n, (t).p
 static double rounded(double x) { return round(x * 1e4) / 1e4; }
 
-bool lay_need(Laying *l, Text mesh, const RSpan *at, PlaceBuilt *out) {
+bool stead_need(Laying *l, Text mesh, const RSpan *at, PlaceBuilt *out) {
     if (l->needs->built(l->needs->of, mesh, out)) return true;
     Text t = recipe_debug(l->m, recipe_way_Text(), &mesh);
-    return lay_bad(l, at, "end it with .done()", "the place has %.*s, which the recipe does not finish", SAID(t));
+    return stead_bad(l, at, "end it with .done()", "the place has %.*s, which the recipe does not finish", SAID(t));
 }
-const Own *lay_own(Laying *l, Text mesh, const PlaceBuilt *b) {
+const Own *stead_own(Laying *l, Text mesh, const PlaceBuilt *b) {
     for (size_t i = 0; i < l->owns.n; i++) if (recipe_alike(l->owns.p[i].mesh, mesh)) return l->owns.p[i].own;
     const Mesh *of = b->mesh; const Layer *slot = mesh_layer(of, "mat");
     // Nothing stands on water or in a fall.
@@ -58,12 +58,12 @@ const Own *lay_own(Laying *l, Text mesh, const PlaceBuilt *b) {
 static Many many_new(Laying *l, const Own *own, const Twins *twins, float reach) {
     Many o = {.own = own}; float widest = 0.f;
     for (size_t i = 0; i < twins->n; i++) {
-        Xf x = xf_of(&twins->p[i].xf); Ball b = {xf_point(&x, own->mid), own->far * (float)lie_scale(&x)};
+        Xf x = xf_of(&twins->p[i].xf); Ball b = {xf_point(&x, own->mid), own->far * (float)stead_scale(&x)};
         PUSH(l->m, o.xfs, x); PUSH(l->m, o.balls, b);
         widest = mostf(widest, b.r);
     }
     o.cell = mostf(widest + reach, 0.05f);
-    for (size_t i = 0; i < o.balls.n; i++) { V3 c = o.balls.p[i].at; Cell at = {{int32_of(floorf(c.c[0] / o.cell)), int32_of(floorf(c.c[1] / o.cell)), 0}}; net_put(l->m, &o.net, at); }
+    for (size_t i = 0; i < o.balls.n; i++) { V3 c = o.balls.p[i].at; Cell at = {{int32_of(floorf(c.c[0] / o.cell)), int32_of(floorf(c.c[1] / o.cell)), 0}}; stead_net_put(l->m, &o.net, at); }
     return o;
 }
 
@@ -94,7 +94,7 @@ static D2s row_beside(Mem *m, const RPlaceRow *r, double sign) {
 /// Along x at its foot, as high as a man; and its front there.
 static bool foot(Laying *l, Text mesh, const RSpan *at, double out[3]) {
     PlaceBuilt b;
-    if (!lay_need(l, mesh, at, &b)) return false;
+    if (!stead_need(l, mesh, at, &b)) return false;
     float some[3] = {0};
     for (int all = 0; all < 2; all++) {
         float lo = all ? -FLT_MAX : 0.25f, hi = all ? FLT_MAX : 2.2f;
@@ -112,7 +112,7 @@ static bool foot(Laying *l, Text mesh, const RSpan *at, double out[3]) {
 typedef struct { RPlaceItem is; bool own; } Doing;           // own: it was put by itself, and not by a row
 LIST(Doing, Doings);
 static bool row_puts(Laying *l, const RPlaceRow *r, Doings *out) {
-    Mem *m = l->m; const double whole_ = place_long(r); size_t count = 0;
+    Mem *m = l->m; const double whole_ = stead_long(r); size_t count = 0;
     for (int side = 0; side < 2; side++) {
         if (!r->sides.c[side]) continue;
         const double sign = side ? -1. : 1.;
@@ -120,7 +120,7 @@ static bool row_puts(Laying *l, const RPlaceRow *r, Doings *out) {
         D2s curb = {0};
         if (!r->every.is && r->wide > 0. && r->line.n > 2) curb = row_beside(m, r, sign);
         double long_ = whole_, s = 0.;
-        if (curb.n) { RPlaceRow on = *r; on.line = curb; long_ = place_long(&on); }
+        if (curb.n) { RPlaceRow on = *r; on.line = curb; long_ = stead_long(&on); }
         size_t last = SIZE_MAX; const size_t n = r->things.n;
         for (size_t i = 0;; i++) {
             // Never the same beside itself, where there are others.
@@ -205,7 +205,7 @@ static void sort_floats(Mem *m, Floats *l) {
 /// On the highest of these at a place; the last of two as high.
 static bool top_of(const Stoods *floor_, double x, double y, float *z) {
     bool any = false; float o;
-    for (size_t i = 0; i < floor_->n; i++) if (lie_top(&floor_->p[i], x, y, &o, NULL) && (!any || rank(o) >= rank(*z))) { any = true; *z = o; }
+    for (size_t i = 0; i < floor_->n; i++) if (stead_top(&floor_->p[i], x, y, &o, NULL) && (!any || rank(o) >= rank(*z))) { any = true; *z = o; }
     return any;
 }
 static const PlacePlaced *last_placed(const Laying *l, Text n) { for (size_t i = l->out->placed.n; i--;) if (recipe_alike(l->out->placed.p[i].mesh, n)) return &l->out->placed.p[i]; return NULL; }
@@ -217,7 +217,7 @@ static const Stood *stood_there(const Laying *l, Text n, bool last) {
 /// How high it stands under another: that one's own rim, or under all of it where it is far deeper.
 static bool put_under(Laying *l, const RPlacePut *p, const PlaceBuilt *b, double *z) {
     Text of = p->high.under; const Stood *o = stood_there(l, of, false);
-    if (!o) return lay_bad(l, &p->span, "put() it first", "%.*s is not there", SAID(of));
+    if (!o) return stead_bad(l, &p->span, "put() it first", "%.*s is not there", SAID(of));
     float lo[2] = {FLT_MAX, FLT_MAX}, hi[2] = {-FLT_MAX, -FLT_MAX}, least_ = FLT_MAX; const Tri3s *t = &o->own->tris;
 #define CORNERS(q) for (size_t i_ = 0; i_ < t->n * 3; i_++) for (const V3 *q = &t->p[i_ / 3].p[i_ % 3]; q; q = NULL)
     CORNERS(q) { for (int k = 0; k < 2; k++) { lo[k] = leastf(lo[k], q->c[k]); hi[k] = mostf(hi[k], q->c[k]); } least_ = leastf(least_, q->c[2]); }
@@ -235,20 +235,20 @@ static bool put_under(Laying *l, const RPlacePut *p, const PlaceBuilt *b, double
 /// In a hollow that was cut into a rock.
 static bool put_into(Laying *l, RPlacePut *p, const PlaceBuilt *b, D3 *rot, double *z) {
     Text of = p->high.into.of; const PlacePlaced *o = last_placed(l, of);
-    if (!o) return lay_bad(l, &p->span, "put() that first", "put() of %.*s into=%.*s, which is not there yet", SAID(p->mesh), SAID(of));
+    if (!o) return stead_bad(l, &p->span, "put() that first", "put() of %.*s into=%.*s, which is not there yet", SAID(p->mesh), SAID(of));
     const RAssetRecipe *a = place_asset(l->recipe, of); size_t many = 0; const RReal5 *h = NULL; const Xf *own = NULL;
     for (size_t i = 0; a && i < a->parts.n; i++) {
         const RGrownKind *k = place_kind(&a->parts.p[i], GROWN_KIND_MASSIF);
         for (size_t j = 0; k && j < k->massif.hollows.n; j++) if (many++ == p->high.into.nth) { h = &k->massif.hollows.p[j]; own = &a->parts.p[i].xf; }
     }
-    if (!h) return lay_bad(l, &p->span, "cut it one: world.rock(200, \"tower\", hollow=the door), or {\"width\": 12, \"height\": 20, \"depth\": 10}", "%.*s has %zu hollows, so nothing goes into its %zu", SAID(of), many, p->high.into.nth + 1);
+    if (!h) return stead_bad(l, &p->span, "cut it one: world.rock(200, \"tower\", hollow=the door), or {\"width\": 12, \"height\": 20, \"depth\": 10}", "%.*s has %zu hollows, so nothing goes into its %zu", SAID(of), many, p->high.into.nth + 1);
     double face = h->c[0], floor_ = h->c[1], high = h->c[3], deep = h->c[4], turn = radians(face - 90.);
     Xf at = xf_at(o->at, o->rot), xf = xf_after(&at, own);
     float up = (float)(floor_ + high * 0.4); V3 mid = xf_point(&xf, v3(0.f, 0.f, up)), way = unit(sub(xf_point(&xf, v3((float)cos(turn), (float)sin(turn), up)), mid));
     // Its back is where a way in from outside ends.
     const Stood *rock = stood_there(l, of, true); Met m;
-    if (!rock) return lay_bad(l, &p->span, "put() it first", "%.*s is not there", SAID(of));
-    double back = lie_first(rock, add(mid, mul(way, 6000.f)), mul(way, -1.f), 6000.f, &m) ? (double)(6000.f - m.t) : 0.;
+    if (!rock) return stead_bad(l, &p->span, "put() it first", "%.*s is not there", SAID(of));
+    double back = stead_first(rock, add(mid, mul(way, 6000.f)), mul(way, -1.f), 6000.f, &m) ? (double)(6000.f - m.t) : 0.;
     // Its deepest place stands a step before that, clear of what the rock does there, and it looks out.
     double out_by = back + least((double)b->hi.c[1], deep) + deep * 0.12;
     p->at = (D2){{(double)mid.c[0] + (double)way.c[0] * out_by + p->at.c[0], (double)mid.c[1] + (double)way.c[1] * out_by + p->at.c[1]}};
@@ -262,10 +262,10 @@ static bool put_on(Laying *l, const RPlacePut *p, const PlaceBuilt *b, D3 *rot, 
     if (!floor_.n) {
         Bytes t = {0};
         for (size_t i = 0; i < on->n; i++) { if (i) bytes_put(l->m, &t, ", ", 2); bytes_put(l->m, &t, on->p[i].p, on->p[i].n); }
-        return lay_bad(l, &p->span, "put() that first: on= is an asset put before this one", "put() of %.*s on %.*s, which is not there yet", SAID(p->mesh), (int)t.n, (const char *)t.p);
+        return stead_bad(l, &p->span, "put() that first: on= is an asset put before this one", "put() of %.*s on %.*s, which is not there yet", SAID(p->mesh), (int)t.n, (const char *)t.p);
     }
     double x = p->at.c[0], y = p->at.c[1];
-    if (!top_of(&floor_, x, y, &mid)) return lay_bad(l, &p->span, "say a place on the land (size metres about its middle), a smaller far=, or z= an exact height", "there is no ground at (%.1f, %.1f) for %.*s", x, y, SAID(p->mesh));
+    if (!top_of(&floor_, x, y, &mid)) return stead_bad(l, &p->span, "say a place on the land (size metres about its middle), a smaller far=, or z= an exact height", "there is no ground at (%.1f, %.1f) for %.*s", x, y, SAID(p->mesh));
     if (p->lean > 0.) {
         // How the ground lies over all it stands on, not at one place.
         double r = (double)mostf(b->hi.c[0] - b->lo.c[0], b->hi.c[1] - b->lo.c[1]) / 2.; const double by[4][2] = {{-r, 0.}, {r, 0.}, {0., -r}, {0., r}};
@@ -273,7 +273,7 @@ static bool put_on(Laying *l, const RPlacePut *p, const PlaceBuilt *b, D3 *rot, 
         for (int k = 0; k < 4; k++) if (!top_of(&floor_, x + by[k][0], y + by[k][1], &h[k])) h[k] = mid;
         Xf own = xf_at(d3(0., 0., 0.), *rot); Turned t;
         for (int i = 0; i < 3; i++) for (int k = 0; k < 3; k++) t.r[i].c[k] = (float)own.m[i][k];
-        t = turn_both(turn_to(unit(v3(h[0] - h[1], h[2] - h[3], 2.f * (float)r)), (float)p->lean), t);
+        t = stead_turn_both(stead_turn_to(unit(v3(h[0] - h[1], h[2] - h[3], 2.f * (float)r)), (float)p->lean), t);
         *rot = angles(&t);
     }
     // On the lowest of what is under its foot, so that no side of it hangs in the air. What is made to reach under its own ground (roots, a
@@ -288,19 +288,19 @@ static bool put_on(Laying *l, const RPlacePut *p, const PlaceBuilt *b, D3 *rot, 
     least_ = least_ == FLT_MAX ? mid : mostf(least_, mid - from - (hi - lo) * 0.5f);
     // A stone on the land lies in it, unless it was said how deep or stood on its edge.
     double high, bed = 0.;
-    if (place_stone(l->recipe, p->mesh, &high) && p->high.on.sink == 0. && !on->n && own) bed = high * (double)BEDDED;
+    if (stead_stone(l->recipe, p->mesh, &high) && p->high.on.sink == 0. && !on->n && own) bed = high * (double)BEDDED;
     *z = rounded((double)least_ - (p->high.on.sink + bed));
     return true;
 }
 static bool put(Laying *l, const RPlacePut *said) {
     PlaceBuilt b; RPlacePut p = *said; D3 rot = p.rot; double z = 0.;
-    if (!lay_need(l, p.mesh, &p.span, &b)) return false;
+    if (!stead_need(l, p.mesh, &p.span, &b)) return false;
     switch (p.high.is) {
     case PLACE_HIGH_AT: z = p.high.at; break;
     case PLACE_HIGH_UNDER: if (!put_under(l, &p, &b, &z)) return false; break;
     case PLACE_HIGH_SAME: {
         const PlacePlaced *o = last_placed(l, p.high.same);
-        if (!o) return lay_bad(l, &p.span, "put() that first", "put() of %.*s same=%.*s, which is not there yet", SAID(p.mesh), SAID(p.high.same));
+        if (!o) return stead_bad(l, &p.span, "put() that first", "put() of %.*s same=%.*s, which is not there yet", SAID(p.mesh), SAID(p.high.same));
         // What was moved from there is moved so far.
         p.at = (D2){{p.at.c[0] + o->at.c[0], p.at.c[1] + o->at.c[1]}};
         for (int k = 0; k < 3; k++) rot.c[k] = rot.c[k] + o->rot.c[k];
@@ -311,15 +311,15 @@ static bool put(Laying *l, const RPlacePut *said) {
     default: if (!put_on(l, &p, &b, &rot, &z)) return false;
     }
     D3 at = d3(rounded(p.at.c[0]), rounded(p.at.c[1]), z); Xf xf = xf_at(at, rot);
-    PUSH(l->m, l->there, (Stood){p.mesh, lay_own(l, p.mesh, &b), xf});
+    PUSH(l->m, l->there, (Stood){p.mesh, stead_own(l, p.mesh, &b), xf});
     Why why = thrown(l, p.mesh, &xf);
-    if (why) return lay_bad(l, &p.span, "see art_spec(\"water\")", "%s", why);
+    if (why) return stead_bad(l, &p.span, "see art_spec(\"water\")", "%s", why);
     PUSH(l->m, l->out->placed, (PlacePlaced){p.mesh, at, d3(rounded(rot.c[0]), rounded(rot.c[1]), rounded(rot.c[2])), p.kind, p.props, p.span});
     return true;
 }
 
 // ---- what is strewn
-const RCover *place_turf(const RRecipe *r, const RPlace *p) {
+const RCover *stead_turf(const RRecipe *r, const RPlace *p) {
     const RAssetRecipe *land = place_asset(r, p->land);
     for (size_t i = 0; land && i < r->covers.n; i++) for (size_t k = 0; k < land->parts.n; k++) if (recipe_alike(land->parts.p[k].mat, r->covers.p[i].name)) return r->covers.p[i].coats.n && r->covers.p[i].coats.p[0].dry > 0. ? &r->covers.p[i] : NULL;
     return NULL;
@@ -340,10 +340,10 @@ static bool strewn(Laying *l, const RStrew *s, size_t *all) {
     Mem *m = l->m; PlaceLaid *out = l->out; LieList things = {0};
     for (size_t i = 0; i < s->things.n; i++) {
         PlaceBuilt b;
-        if (!lay_need(l, s->things.p[i].a, &s->span, &b)) return false;
+        if (!stead_need(l, s->things.p[i].a, &s->span, &b)) return false;
         PUSH(m, things, (Lie){.wide = mostf(b.hi.c[0] - b.lo.c[0], b.hi.c[1] - b.lo.c[1]), .high = b.hi.c[2] - b.lo.c[2]});
     }
-    const RCover *turf = s->on.n ? NULL : place_turf(l->recipe, l->place);
+    const RCover *turf = s->on.n ? NULL : stead_turf(l->recipe, l->place);
     // What was strewn before and is named here.
     Nameds copies = {0};
     for (size_t i = 0; i < s->on.n + s->near.n + s->off.n; i++) {
@@ -354,10 +354,10 @@ static bool strewn(Laying *l, const RStrew *s, size_t *all) {
         for (size_t k = 0; k < copies.n; k++) if (recipe_alike(copies.p[k].name, n)) had = &copies.p[k];
         if (had && had->many.cell >= reach + 0.05f) continue;
         PlaceBuilt b;
-        if (!lay_need(l, n, &s->span, &b)) return false;
+        if (!stead_need(l, n, &s->span, &b)) return false;
         for (size_t k = 0; k < s->near.n; k++) if (recipe_alike(s->near.p[k].a, n)) reach = mostf(reach, (float)s->near.p[k].b);
         for (size_t k = 0; k < s->off.n; k++) if (recipe_alike(s->off.p[k].a, n)) reach = mostf(reach, (float)s->off.p[k].b);
-        Many many = many_new(l, lay_own(l, n, &b), &x->twins, reach);
+        Many many = many_new(l, stead_own(l, n, &b), &x->twins, reach);
         if (had) had->many = many; else PUSH(m, copies, (Named){n, many});
     }
     // Trees end where it is too high for them, unless it was said how high they go: two fifths up a mountain, give or take.
@@ -375,38 +375,38 @@ static bool strewn(Laying *l, const RStrew *s, size_t *all) {
             if (g) { Text is = g->plant.kind; o->skin |= recipe_is(is, "moss"); o->lawn |= recipe_is(is, "grass") || recipe_is(is, "reed") || recipe_is(is, "moss") || recipe_is(is, "fern"); }
             o->tree |= t && t->tree.high > 4.;
         }
-        if (place_stone(l->recipe, s->things.p[i].a, &stone)) { o->bed = true; o->stone = (float)stone; }
+        if (stead_stone(l->recipe, s->things.p[i].a, &stone)) { o->bed = true; o->stone = (float)stone; }
         o->lined = high && o->tree && !s->on.n; o->line = line;
     }
     TwinRows got = {0};
-    if (!s->round.n) { if (!lay_strew(l, s, &copies, turf, &things, PLACE_MOST - *all, &got)) return false; }
+    if (!s->round.n) { if (!stead_strew(l, s, &copies, turf, &things, PLACE_MOST - *all, &got)) return false; }
     else {
         Stoods feet = {0};
         for (size_t i = 0; i < l->there.n; i++) if (lie_in(&s->round, l->there.p[i].mesh)) PUSH(m, feet, l->there.p[i]);
         for (size_t i = 0; i < out->strewn.n; i++) {
             const PlaceStrewn *x = &out->strewn.p[i]; PlaceBuilt b;
             if (!lie_in(&s->round, x->mesh)) continue;
-            if (!lay_need(l, x->mesh, &s->span, &b)) return false;
-            const Own *own = lay_own(l, x->mesh, &b);
+            if (!stead_need(l, x->mesh, &s->span, &b)) return false;
+            const Own *own = stead_own(l, x->mesh, &b);
             for (size_t k = 0; k < x->twins.n; k++) PUSH(m, feet, (Stood){{0}, own, xf_of(&x->twins.p[k].xf)});
         }
-        lay_about(l, s, &feet, turf, &things, &got);
+        stead_about(l, s, &feet, turf, &things, &got);
     }
     // The eye stands in none of them, nor with its nose to one.
-    const RPlaceEyes eyes = place_eyes(l->place);
+    const RPlaceEyes eyes = stead_eyes(l->place);
     for (size_t e = 0; e < eyes.n; e++) {
         float z = 0.f;
-        if (eyes.p[e].z.is) z = (float)eyes.p[e].z.v; else if (lie_top(&l->there.p[0], eyes.p[e].at.c[0], eyes.p[e].at.c[1], &z, NULL)) z += (float)eyes.p[e].up; else z = 0.f;
+        if (eyes.p[e].z.is) z = (float)eyes.p[e].z.v; else if (stead_top(&l->there.p[0], eyes.p[e].at.c[0], eyes.p[e].at.c[1], &z, NULL)) z += (float)eyes.p[e].up; else z = 0.f;
         V3 eye = v3((float)eyes.p[e].at.c[0], (float)eyes.p[e].at.c[1], z);
         for (size_t i = 0; i < got.n; i++) {
             PlaceBuilt b; Twins *t = &got.p[i]; const Own *own = NULL; size_t n = 0;
-            if (!lay_need(l, s->things.p[i].a, &s->span, &b)) return false;
+            if (!stead_need(l, s->things.p[i].a, &s->span, &b)) return false;
             V3 mid = mul(add(b.lo, b.hi), 0.5f); float r = len(sub(b.hi, b.lo)) * 0.5f;
             for (size_t k = 0; k < t->n; k++) {
                 Stood one = {{0}, NULL, xf_of(&t->p[k].xf)};
-                if (len(sub(xf_point(&one.xf, mid), eye)) < r * (float)lie_scale(&one.xf) + CLEAR) {
-                    one.own = own = own ? own : lay_own(l, s->things.p[i].a, &b);
-                    if (lie_near(&one, eye, CLEAR) || lie_inside(&one, eye)) continue;
+                if (len(sub(xf_point(&one.xf, mid), eye)) < r * (float)stead_scale(&one.xf) + CLEAR) {
+                    one.own = own = own ? own : stead_own(l, s->things.p[i].a, &b);
+                    if (stead_near(&one, eye, CLEAR) || stead_inside(&one, eye)) continue;
                 }
                 t->p[n++] = t->p[k];
             }
@@ -445,7 +445,7 @@ static bool strewn(Laying *l, const RStrew *s, size_t *all) {
 /// What share of some points is seen from a place over the land.
 static double shows(const Stood *land, D3 from, const V3s *some) {
     V3 o = v3((float)from.c[0], (float)from.c[1], (float)from.c[2]); size_t n = 0; Met h;
-    for (size_t i = 0; i < some->n; i++) { V3 d = sub(some->p[i], o); float l = len(d); n += !lie_first(land, o, mul(d, 1.f / l), l * 0.995f, &h); }
+    for (size_t i = 0; i < some->n; i++) { V3 d = sub(some->p[i], o); float l = len(d); n += !stead_first(land, o, mul(d, 1.f / l), l * 0.995f, &h); }
     return (double)n / (double)(some->n ? some->n : 1);
 }
 /// Points of a thing's upper half that are in the picture: a foot in a dip is nothing to speak of.
@@ -455,7 +455,7 @@ static V3s upper_half(Laying *l, const RPlaceEye *e, const PlacePlaced *p, const
     for (size_t i = 0; i < many && o.n < 160; i += step) {
         if (!(b->mesh->at.p[i].c[2] >= half)) continue;
         V3 q = xf_point(&xf, b->mesh->at.p[i]);
-        if (eye_sees(e, (double)q.c[0], (double)q.c[1], &far)) PUSH(l->m, o, q);
+        if (stead_sees(e, (double)q.c[0], (double)q.c[1], &far)) PUSH(l->m, o, q);
     }
     return o;
 }
@@ -480,17 +480,17 @@ LIST(V3s, V3sRows);
 static bool aside(Laying *l, const RPlaceEye *e, const V3sRows *all, double out[2]) {
     static const double FAR[] = {0.02, 0.04, 0.07, 0.11, 0.16, 0.22}, ROUND[] = {90., -90., 45., -45., 135., -135., 180., 0.};
     const Stood *land = &l->there.p[0]; const double far = hypot(e->look.c[0] - e->at.c[0], e->look.c[1] - e->at.c[1]); float t; Met h;
-    if (!lie_top(land, e->at.c[0], e->at.c[1], &t, NULL)) return false;
+    if (!stead_top(land, e->at.c[0], e->at.c[1], &t, NULL)) return false;
     const double up = l->out->eye.c[2] - (double)t; const LookWays w = look_ways(e);
     for (size_t i = 0; i < COUNT(FAR); i++) for (size_t k = 0; k < COUNT(ROUND); k++) {
         // To the sides first, then back, then on.
         double r = FAR[i] * far, a = radians(ROUND[k]), sn = sin(a), cs = cos(a);
         for (int j = 0; j < 2; j++) out[j] = round(e->at.c[j] + r * (cs * w.f.c[j] + sn * w.r.c[j]));
-        if (!lie_top(land, out[0], out[1], &t, NULL)) continue;
+        if (!stead_top(land, out[0], out[1], &t, NULL)) continue;
         double z = (double)t + up;
         // Not with its nose to a slope either.
         V3 level = unit(v3((float)(out[0] + w.f.c[0]) - (float)out[0], (float)(out[1] + w.f.c[1]) - (float)out[1], 0.05f));
-        if (lie_first(land, v3((float)out[0], (float)out[1], (float)z), level, (float)(far * 0.12), &h)) continue;
+        if (stead_first(land, v3((float)out[0], (float)out[1], (float)z), level, (float)(far * 0.12), &h)) continue;
         bool sees = true;
         for (size_t j = 0; j < all->n && sees; j++) sees = shows(land, d3(out[0], out[1], z), &all->p[j]) > 0.5;
         if (sees) return true;
@@ -502,7 +502,7 @@ static bool aside(Laying *l, const RPlaceEye *e, const V3sRows *all, double out[
 typedef struct { const Stoods *by; const V3s *points; V3 way; uint8_t *lit; } Reached_;
 static void reached(void *of, size_t a, size_t b) {
     Reached_ *r = of; Met h;
-    for (size_t i = a; i < b; i++) { r->lit[i] = 1; for (size_t k = 0; k < r->by->n && r->lit[i]; k++) r->lit[i] = !lie_first(&r->by->p[k], r->points->p[i], r->way, 2e4f, &h); }
+    for (size_t i = a; i < b; i++) { r->lit[i] = 1; for (size_t k = 0; k < r->by->n && r->lit[i]; k++) r->lit[i] = !stead_first(&r->by->p[k], r->points->p[i], r->way, 2e4f, &h); }
 }
 /// What share of some points a light from there reaches past these.
 static float lit(Laying *l, const Stoods *by, const V3s *points, V3 way) {
@@ -528,7 +528,7 @@ static PlaceTwo risen(Laying *l) {
     if (!hills.n) return none;
     for (size_t i = 0; i < COUNT(FAR); i++) for (size_t k = 0; k < COUNT(TO); k++) {
         double x = e->at.c[0] + (w.f.c[0] + w.r.c[0] * TO[k]) * FAR[i], y = e->at.c[1] + (w.f.c[1] + w.r.c[1] * TO[k]) * FAR[i];
-        if (lie_top(&l->there.p[0], x, y, &z, NULL)) PUSH(l->m, points, v3((float)x, (float)y, z + 1.5f));
+        if (stead_top(&l->there.p[0], x, y, &z, NULL)) PUSH(l->m, points, v3((float)x, (float)y, z + 1.5f));
     }
     if (points.n < 6 || lit(l, &hills, &points, sky_way(ask)) >= 0.25f) return none;
     struct { float key, v[2]; } all[6 * 37], one;
@@ -549,7 +549,7 @@ static bool open_share(Laying *l, D2 f, D2 side, double wide_, V3 way, float *ou
         v = (v - trunc(v)) * 2. - 1.; k = k - trunc(k);
         double d = 8. * pow(most((double)air->far * 0.5 / 8., 2.), u);
         double x = e->at.c[0] + (f.c[0] + side.c[0] * v * wide_) * d, y = e->at.c[1] + (f.c[1] + side.c[1] * v * wide_) * d;
-        if (lie_top(&l->there.p[0], x, y, &z, NULL)) PUSH(l->m, points, v3((float)x, (float)y, z + 1.5f + (float)k * mostf(air->mist * 1.5f, (float)d * 0.1f)));
+        if (stead_top(&l->there.p[0], x, y, &z, NULL)) PUSH(l->m, points, v3((float)x, (float)y, z + 1.5f + (float)k * mostf(air->mist * 1.5f, (float)d * 0.1f)));
     }
     if (points.n < 24) return false;
     *out = lit(l, &l->there, &points, way);
@@ -578,20 +578,20 @@ static void tell_put(Laying *l, Text put_, Text note) {
     json_close(&o, '}');
     PUSH(l->m, l->out->said, (Text){(const char *)o.to.p, o.to.n});
 }
-bool place_lay(Mem *m, const RRecipe *r, const PlaceNeeds *needs, PlaceLaid *out, PlaceWrong *wrong) {
+bool stead_lay(Mem *m, const RRecipe *r, const PlaceNeeds *needs, PlaceLaid *out, PlaceWrong *wrong) {
     const RPlace *p = r->place;
     if (!p) give_up("a recipe without a place is to be laid");
     *out = (PlaceLaid){0}; *wrong = (PlaceWrong){0};
     Laying own = {.m = m, .place = p, .recipe = r, .needs = needs, .out = out, .wrong = wrong}, *l = &own;
     PlaceBuilt b; float z; size_t all = 0; Doings items = {0}; Ids named = {0};
     for (size_t i = 0; i < r->waters.n; i++) PUSH(m, l->wet, r->waters.p[i].name);
-    if (!lay_need(l, p->land, &p->span, &b)) return false;
-    PUSH(m, l->there, (Stood){p->land, lay_own(l, p->land, &b), xf_none()});
+    if (!stead_need(l, p->land, &p->span, &b)) return false;
+    PUSH(m, l->there, (Stood){p->land, stead_own(l, p->land, &b), xf_none()});
     PUSH(m, out->placed, (PlacePlaced){p->land, d3(0., 0., 0.), d3(0., 0., 0.), recipe_words("Static"), {.kind = JSON_OBJECT}, p->span});
     waters_of(l);
     const RPlaceEye *e = p->eye;
     if (e) {
-        double up = e->z.is ? e->z.v : (lie_top(&l->there.p[0], e->at.c[0], e->at.c[1], &z, NULL) ? (double)z : 0.) + e->up;
+        double up = e->z.is ? e->z.v : (stead_top(&l->there.p[0], e->at.c[0], e->at.c[1], &z, NULL) ? (double)z : 0.) + e->up;
         out->seen = true; out->lens = e->lens;
         out->eye = d3(e->at.c[0], e->at.c[1], up);
         out->look = d3(e->look.c[0], e->look.c[1], e->look_z.is ? e->look_z.v : up);
@@ -605,14 +605,14 @@ bool place_lay(Mem *m, const RRecipe *r, const PlaceNeeds *needs, PlaceLaid *out
         } else if (t->is == PLACE_ITEM_STREW) { if (!strewn(l, &t->strew, &all)) return false; }
         else if (t->is == PLACE_ITEM_MIST) {
             const RMist *a = &t->mist; double at = a->z.is ? a->z.v : -DBL_MAX;
-            for (size_t k = 0; !a->z.is && k < l->there.n; k++) if (lie_top(&l->there.p[k], a->at.c[0], a->at.c[1], &z, NULL)) at = most(at, (double)z);
+            for (size_t k = 0; !a->z.is && k < l->there.n; k++) if (stead_top(&l->there.p[k], a->at.c[0], a->at.c[1], &z, NULL)) at = most(at, (double)z);
             if (at > -DBL_MAX) PUSH(m, out->spray, (PlaceSpray){v3((float)a->at.c[0], (float)a->at.c[1], (float)at + (float)a->r * 0.25f), (float)a->r, (float)a->much});
         }
     }
     bool hid = false; V3sRows seen = {0}; double to[2];
     for (size_t i = 0; e && i < named.n; i++) {
         const PlacePlaced *q = &out->placed.p[named.p[i]]; Text note;
-        if (!lay_need(l, q->mesh, &q->span, &b)) return false;
+        if (!stead_need(l, q->mesh, &q->span, &b)) return false;
         V3s some = upper_half(l, e, q, &b);
         if (behind(l, e, q, &some, &note)) { tell_put(l, q->mesh, note); hid = true; }
         if (some.n >= 12) PUSH(m, seen, some);
@@ -621,6 +621,6 @@ bool place_lay(Mem *m, const RRecipe *r, const PlaceNeeds *needs, PlaceLaid *out
     if (hid && aside(l, e, &seen, to)) tell_put(l, p->land, say(m, "%.*s:%u: eye=(%s, %s) sees all that was put, from as high over the ground there", SAID(p->span.file), p->span.line, wild_shown(m, to[0]), wild_shown(m, to[1])));
     out->sun = risen(l);
     out->open = open_(l);
-    lay_told(l);
+    stead_told(l);
     return true;
 }

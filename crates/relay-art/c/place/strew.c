@@ -47,9 +47,9 @@ static float loose_of(const Strewing *w, float there_is) { return 1.f + (w->wood
 /// How many from the start are at most this.
 static size_t up_to(const Reals *l, double x) { size_t a = 0, b = l->n; while (a < b) { size_t k = a + (b - a) / 2; if (l->p[k] <= x) a = k + 1; else b = k; } return a; }
 static bool beside(const Strewing *w, const Beside *b, V3 p, bool within_) {
-    if (b->word) { double o; return wets_off(&w->l->waters, b->water, p, &o) && (within_ ? o <= b->d : o < b->d); }
-    for (size_t i = 0; i < b->some.n; i++) if (lie_near(&b->some.p[i], p, (float)b->d)) return true;
-    return b->many && many_near(b->many, p, (float)b->d);
+    if (b->word) { double o; return stead_wets(&w->l->waters, b->water, p, &o) && (within_ ? o <= b->d : o < b->d); }
+    for (size_t i = 0; i < b->some.n; i++) if (stead_near(&b->some.p[i], p, (float)b->d)) return true;
+    return b->many && stead_many_near(b->many, p, (float)b->d);
 }
 /// Moss lies on a stone as a skin: as wide as the stone goes on under it, turned as that is, and let in as far as that is round.
 static bool skin(const Stood *g, V3 p, V3 n, const Lie *of, float *size, V3 *way, float *let) {
@@ -61,7 +61,7 @@ static bool skin(const Stood *g, V3 p, V3 n, const Lie *of, float *size, V3 *way
         for (int k = 0; k < 10 && whole_; k++) {
             float t = (float)k * TURN / 10.f; Met h;
             sn[k] = sinf(t); cs[k] = cosf(t);
-            whole_ = lie_first(g, add(p, add(mul(n, lift), add(mul(e1, cs[k] * wide_), mul(e2, sn[k] * wide_)))), mul(n, -1.f), lift * 2.f, &h);
+            whole_ = stead_first(g, add(p, add(mul(n, lift), add(mul(e1, cs[k] * wide_), mul(e2, sn[k] * wide_)))), mul(n, -1.f), lift * 2.f, &h);
             if (whole_) z[k] = lift - h.t;
         }
         if (!whole_) continue;
@@ -89,7 +89,7 @@ static bool find(const Strewing *w, size_t i, Found *out) {
         tri = up_to(l, (double)luck(i, 13, seed) * l->p[l->n - 1]);
         if (tri > l->n - 1) tri = l->n - 1;
     }
-    Tri3 at_ = lie_tri(&w->on.p[g], tri);
+    Tri3 at_ = stead_tri(&w->on.p[g], tri);
     float r_ = sqrtf(luck(i, 1, seed)), q_ = luck(i, 2, seed);
     V3 p = add(mul(at_.p[0], 1.f - r_), add(mul(at_.p[1], r_ * (1.f - q_)), mul(at_.p[2], r_ * q_))), n = unit(side_of(&at_));
     if (copy_ && !(n.c[2] >= w->steep - 1e-5f && n.c[2] <= w->flat + 1e-5f)) return false;
@@ -101,7 +101,7 @@ static bool find(const Strewing *w, size_t i, Found *out) {
     float grow = 1.f;
     if (s->far.is) {
         double from = s->far.v.c[0], to = s->far.v.c[1], d = 0., o; bool any = false;
-        for (size_t k = 0; k < w->eyes.n; k++) if (eye_sees(&w->eyes.p[k], (double)p.c[0], (double)p.c[1], &o) && (!any || o < d)) { any = true; d = o; }
+        for (size_t k = 0; k < w->eyes.n; k++) if (stead_sees(&w->eyes.p[k], (double)p.c[0], (double)p.c[1], &o) && (!any || o < d)) { any = true; d = o; }
         if (!any || d < from || d > to) return false;
         // It ends by thinning out.
         if (to > from && (double)luck(i, 12, seed) > (to - d) / ((to - from) * 0.25)) return false;
@@ -127,8 +127,8 @@ static bool find(const Strewing *w, size_t i, Found *out) {
     V3 o = add(p, add(mul(n, 0.02f), v3(0.f, 0.f, 0.01f)));
     for (size_t k = 0; k < w->solid.n; k++) {
         Met h;
-        if (!lie_first(&w->solid.p[k], o, v3(0.f, 0.f, 1.f), 2000.f, &h)) continue;
-        Tri3 of = lie_tri(&w->solid.p[k], h.tri);
+        if (!stead_first(&w->solid.p[k], o, v3(0.f, 0.f, 1.f), 2000.f, &h)) continue;
+        Tri3 of = stead_tri(&w->solid.p[k], h.tri);
         if (side_of(&of).c[2] > 0.f) return false;
     }
     // Which of them: each kind has ground of its own where they stand in clumps.
@@ -172,7 +172,7 @@ static bool find(const Strewing *w, size_t i, Found *out) {
     if (s->tumble) {
         // Any way up, each as likely.
         float z = luck(i, 10, seed) * 2.f - 1.f, a = luck(i, 11, seed) * TURN, l = sqrtf(mostf(1.f - z * z, 0.f));
-        r = turn_both(turn_to(v3(l * cosf(a), l * sinf(a), mostf(z, -0.999f)), 1.f), round);
+        r = stead_turn_both(stead_turn_to(v3(l * cosf(a), l * sinf(a), mostf(z, -0.999f)), 1.f), round);
     } else {
         // None stands quite straight.
         float a = luck(i, 10, seed) - 0.5f, b = luck(i, 11, seed) - 0.5f, wide_ = of->wide * size, high = of->high * size, loose = 0.12f, tilt = (float)s->tilt;
@@ -180,7 +180,7 @@ static bool find(const Strewing *w, size_t i, Found *out) {
         // A slab lies as the ground does under all of it, not as the one triangle at its middle; and not where that is so uneven that it would rock.
         if (s->tilt >= 0.5 && !s->on.n && wide_ > 0.4f && wide_ > high * 4.f) {
             float reach = wide_ * 0.6f, sn[8], cs[8], z[8]; int many = 0;
-            for (int k = 0; k < 8; k++) { float t_ = (float)k * TURN / 8.f; sn[k] = sinf(t_); cs[k] = cosf(t_); many += lie_top(land, (double)(p.c[0] + cs[k] * reach), (double)(p.c[1] + sn[k] * reach), &z[k], NULL); }
+            for (int k = 0; k < 8; k++) { float t_ = (float)k * TURN / 8.f; sn[k] = sinf(t_); cs[k] = cosf(t_); many += stead_top(land, (double)(p.c[0] + cs[k] * reach), (double)(p.c[1] + sn[k] * reach), &z[k], NULL); }
             if (many == 8) {
                 float ax = -0.f, ay = -0.f, mid = -0.f;
                 for (int k = 0; k < 8; k++) { ax += z[k] * cs[k]; ay += z[k] * sn[k]; mid += z[k]; }
@@ -191,25 +191,25 @@ static bool find(const Strewing *w, size_t i, Found *out) {
                 loose = 0.48f * high / wide_;
             }
         }
-        r = turn_both(turn_to(unit(v3(lies.c[0] * tilt + a * loose, lies.c[1] * tilt + b * loose, 1.f - tilt + lies.c[2] * tilt)), 1.f), round);
+        r = stead_turn_both(stead_turn_to(unit(v3(lies.c[0] * tilt + a * loose, lies.c[1] * tilt + b * loose, 1.f - tilt + lies.c[2] * tilt)), 1.f), round);
     }
     float v = (float)s->tint;
-    Rgba tint = lie_tint(of->lawn ? w->turf : NULL, p, 1.f - v * luck(i, 8, seed), v * 0.6f * (luck(i, 9, seed) - 0.5f));
+    Rgba tint = stead_tint(of->lawn ? w->turf : NULL, p, 1.f - v * luck(i, 8, seed), v * 0.6f * (luck(i, 9, seed) - 0.5f));
     V3 at = s->sink != 0. ? add(p, mul(v3(0.f, 0.f, -1.f), (float)s->sink * size)) : p;
     at.c[2] -= down;
     // A stone lies in the ground and not on it: a part of it under the lowest place it stands over.
     if (of->bed && !s->on.n && !s->tumble) {
         float high = of->stone * size, reach = of->wide * size * 0.36f, low = p.c[2], z;
-        for (int k = 0; k < 6; k++) { float t_ = (float)k * TURN / 6.f; if (lie_top(land, (double)(p.c[0] + cosf(t_) * reach), (double)(p.c[1] + sinf(t_) * reach), &z, NULL)) low = leastf(low, z); }
+        for (int k = 0; k < 6; k++) { float t_ = (float)k * TURN / 6.f; if (stead_top(land, (double)(p.c[0] + cosf(t_) * reach), (double)(p.c[1] + sinf(t_) * reach), &z, NULL)) low = leastf(low, z); }
         at.c[2] = leastf(at.c[2], mostf(low, p.c[2] - high * 0.45f) - high * BEDDED);
     }
     if (skinned) {
         V3 way; float let;
         if (!skin(&w->on.p[g], p, n, of, &size, &way, &let)) return false;
-        r = turn_both(turn_to(way, 1.f), round);
+        r = stead_turn_both(stead_turn_to(way, 1.f), round);
         at = add(p, mul(way, let));
     }
-    *out = (Found){true, (uint32_t)kind, {turn_put(r, at, size), tint}, size, loose_of(w, there_is)};
+    *out = (Found){true, (uint32_t)kind, {stead_turn_put(r, at, size), tint}, size, loose_of(w, there_is)};
     return true;
 }
 static void finding(void *of, size_t a, size_t b) { Strewing *w = of; for (size_t i = a; i < b; i++) if (!find(w, w->from + i, &w->found[i])) w->found[i].is = false; }
@@ -217,7 +217,7 @@ static void finding(void *of, size_t a, size_t b) { Strewing *w = of; for (size_
 /// Triangles that may bear any, and how much ground they are; below 0: none.
 static double bears(const Strewing *w, size_t i) {
     const RStrew *s = w->s;
-    Tri3 t = lie_tri(w->g, i); V3 n = side_of(&t); float a = len(n);
+    Tri3 t = stead_tri(w->g, i); V3 n = side_of(&t); float a = len(n);
     if (a <= 0.f) return -1.;
     float up = n.c[2] / a;
     if (up > w->flat + 1e-5f || up < w->steep - 1e-5f) return -1.;
@@ -254,18 +254,18 @@ static bool named(Laying *l, const RStrew *s, const RTextReals *list, const char
         Text n = list->p[i].a; bool water = recipe_is(n, "water");
         Beside b = {.d = list->p[i].b};
         if (water || recipe_is(n, "path")) {
-            if (!l->waters.is) return lay_bad(l, &s->span, water ? "world.terrain(streams=[(x, y)], pools=[(x, y, r)]) makes some; or name an asset that was put" : "world.terrain(paths=[[(x, y), (x, y)]]) makes one; or name an asset that was put",
+            if (!l->waters.is) return stead_bad(l, &s->span, water ? "world.terrain(streams=[(x, y)], pools=[(x, y, r)]) makes some; or name an asset that was put" : "world.terrain(paths=[[(x, y), (x, y)]]) makes one; or name an asset that was put",
                 "strew() %s \"%.*s\", and the land has none", word, (int)n.n, n.p);
             b.word = true; b.water = water;
         } else {
             b.some = all_of(l, n); b.many = copies_of(copies, n);
-            if (!b.some.n && !b.many) return lay_bad(l, &s->span, "put() or strew() it first, or say \"water\" or \"path\"", "strew() %s %.*s, which is not there yet", word, (int)n.n, n.p);
+            if (!b.some.n && !b.many) return stead_bad(l, &s->span, "put() or strew() it first, or say \"water\" or \"path\"", "strew() %s %.*s, which is not there yet", word, (int)n.n, n.p);
         }
         PUSH(l->m, *out, b);
     }
     return true;
 }
-bool lay_strew(Laying *l, const RStrew *s, const Nameds *copies, const RCover *turf, const LieList *things, size_t left, TwinRows *out) {
+bool stead_strew(Laying *l, const RStrew *s, const Nameds *copies, const RCover *turf, const LieList *things, size_t left, TwinRows *out) {
     Mem *m = l->m;
     Strewing w = {.l = l, .s = s, .turf = turf, .things = things, .shares = -0.};
     SIZED(m, *out, s->things.n);
@@ -275,21 +275,21 @@ bool lay_strew(Laying *l, const RStrew *s, const Nameds *copies, const RCover *t
         if (!land) PUSH(m, w.solid, *t);
     }
     for (size_t i = 0; i < s->on.n; i++) if (!copies_of(copies, s->on.p[i]) && !all_of(l, s->on.p[i]).n)
-        return lay_bad(l, &s->span, "put() or strew() it first: on= is an asset that is there before this", "strew() on %.*s, which is not there yet", (int)s->on.p[i].n, s->on.p[i].p);
+        return stead_bad(l, &s->span, "put() or strew() it first: on= is an asset that is there before this", "strew() on %.*s, which is not there yet", (int)s->on.p[i].n, s->on.p[i].p);
     if (!named(l, s, &s->near, "near", copies, &w.near) || !named(l, s, &s->off, "off", copies, &w.off)) return false;
-    if (s->far.is && !l->place->eye) return lay_bad(l, &s->span, "world.place(land, eye=(x, y), look=(x, y))", "strew() far= is how far from the eye, and the place has none");
-    w.eyes = place_eyes(l->place);
+    if (s->far.is && !l->place->eye) return stead_bad(l, &s->span, "world.place(land, eye=(x, y), look=(x, y))", "strew() far= is how far from the eye, and the place has none");
+    w.eyes = stead_eyes(l->place);
     w.eye = w.eyes.n ? w.eyes.p : NULL;
-    if (!w.eye && s->sight.n) return lay_bad(l, &s->span, "world.place(land, eye=(x, y), look=(x, y))", "strew() sight= is what the eye goes on seeing, and the place has no eye");
-    if (w.eye) { float z; w.stands = w.eye->z.is ? w.eye->z.v : (lie_top(&l->there.p[0], w.eye->at.c[0], w.eye->at.c[1], &z, NULL) ? (double)z : 0.) + w.eye->up; }
+    if (!w.eye && s->sight.n) return stead_bad(l, &s->span, "world.place(land, eye=(x, y), look=(x, y))", "strew() sight= is what the eye goes on seeing, and the place has no eye");
+    if (w.eye) { float z; w.stands = w.eye->z.is ? w.eye->z.v : (stead_top(&l->there.p[0], w.eye->at.c[0], w.eye->at.c[1], &z, NULL) ? (double)z : 0.) + w.eye->up; }
     // What the eye must go on seeing: which way it is, how far, how wide to each side of that, and from how high a view of it begins.
     for (size_t i = 0; w.eye && i < s->sight.n; i++) {
         Stoods some = all_of(l, s->sight.p[i]);
-        if (!some.n) return lay_bad(l, &s->span, "put() it first: sight= is what is put and must be seen", "strew() sight=%.*s, which was not put there", (int)s->sight.p[i].n, s->sight.p[i].p);
+        if (!some.n) return stead_bad(l, &s->span, "put() it first: sight= is what is put and must be seen", "strew() sight=%.*s, which was not put there", (int)s->sight.p[i].n, s->sight.p[i].p);
         for (size_t k = 0; k < some.n; k++) {
             size_t many = some.p[k].own->tris.n, step = many ? (many - 1) / 4000 + 1 : 1;
             V3 lo = v3(FLT_MAX, FLT_MAX, FLT_MAX), hi = mul(lo, -1.f);
-            for (size_t j = 0; j < many; j += step) { V3 q = lie_tri(&some.p[k], j).p[0]; lo = lower(lo, q); hi = upper(hi, q); }
+            for (size_t j = 0; j < many; j += step) { V3 q = stead_tri(&some.p[k], j).p[0]; lo = lower(lo, q); hi = upper(hi, q); }
             double x = (double)(lo.c[0] + hi.c[0]) / 2. - w.eye->at.c[0], y = (double)(lo.c[1] + hi.c[1]) / 2. - w.eye->at.c[1];
             double d = hypot(x, y), r = (double)mostf(hi.c[0] - lo.c[0], hi.c[1] - lo.c[1]) / 2.;
             if (d > r) PUSH(m, w.kept, (Kept){{atan2(x, y), d, atan(r * 0.7 / d), ((double)lo.c[2] + (double)(hi.c[2] - lo.c[2]) * 0.06 - w.stands) / d}});
@@ -299,7 +299,7 @@ bool lay_strew(Laying *l, const RStrew *s, const Nameds *copies, const RCover *t
     // Near things that were put: only the ground round those counts, so that a few square metres of a wide land are found.
     for (size_t i = 0; i < w.near.n; i++) if (!w.near.p[i].many && !w.near.p[i].word) {
         Balls_ b = {0};
-        for (size_t k = 0; k < w.near.p[i].some.n; k++) { const Stood *t = &w.near.p[i].some.p[k]; PUSH(m, b, (Ball){xf_point(&t->xf, t->own->mid), t->own->far * (float)lie_scale(&t->xf) + (float)w.near.p[i].d}); }
+        for (size_t k = 0; k < w.near.p[i].some.n; k++) { const Stood *t = &w.near.p[i].some.p[k]; PUSH(m, b, (Ball){xf_point(&t->xf, t->own->mid), t->own->far * (float)stead_scale(&t->xf) + (float)w.near.p[i].d}); }
         PUSH(m, w.round, b);
     }
     for (size_t k = 0; k < w.on.n; k++) {
@@ -320,7 +320,7 @@ bool lay_strew(Laying *l, const RStrew *s, const Nameds *copies, const RCover *t
             bool in = !s->far.is;
             for (size_t e = 0; e < w.eyes.n && !in; e++) in = hypot((double)c->balls.p[k].at.c[0] - w.eyes.p[e].at.c[0], (double)c->balls.p[k].at.c[1] - w.eyes.p[e].at.c[1]) < s->far.v.c[1] + (double)c->balls.p[k].r;
             if (!in) continue;
-            Stood one = {{0}, c->own, c->xfs.p[k]}; double scale = lie_scale(&one.xf);
+            Stood one = {{0}, c->own, c->xfs.p[k]}; double scale = stead_scale(&one.xf);
             w.sum += all * (scale * scale);
             PUSH(m, w.tris, (Bears){w.on.n, UINT32_MAX});
             PUSH(m, w.sums, w.sum);
@@ -336,7 +336,7 @@ bool lay_strew(Laying *l, const RStrew *s, const Nameds *copies, const RCover *t
     else {
         double t = s->per * w.sum;
         // Fewer grow far off: that is allowed for before it is said to be too much.
-        if (t > (double)PLACE_MOST * (s->thin.is || s->far.is ? 12. : 1.)) return lay_bad(l, &s->span, "a smaller per_m2, far=(0, 60) for only what is seen near by, thin=20 for fewer far off, or n=",
+        if (t > (double)PLACE_MOST * (s->thin.is || s->far.is ? 12. : 1.)) return stead_bad(l, &s->span, "a smaller per_m2, far=(0, 60) for only what is seen near by, thin=20 for fewer far off, or n=",
             "strew() of %s a square metre on %.0f square metres would be %.1f million; %d million are the most a place holds", wild_shown(m, s->per), w.sum, t / 1e6, PLACE_MOST / 1000000);
         tries = place(ceil(t));
     }
@@ -370,16 +370,16 @@ bool lay_strew(Laying *l, const RStrew *s, const Nameds *copies, const RCover *t
                 for (int k = 0; k < 3; k++) at.c[k] = int32_of(floorf(p.c[k] / cell));
                 for (int c = 0; c < 27 && !is; c++) {
                     Cell by = {{(int32_t)((uint32_t)at.c[0] + (uint32_t)(c % 3 - 1)), (int32_t)((uint32_t)at.c[1] + (uint32_t)(c / 3 % 3 - 1)), (int32_t)((uint32_t)at.c[2] + (uint32_t)(c / 9 - 1))}};
-                    for (uint32_t k = net_first(&net, by); k != UINT32_MAX && !is; k = net_next(&net, k)) is = len(sub(taken.p[k].at, p)) < (g + taken.p[k].r) * 0.5f;
+                    for (uint32_t k = stead_net_first(&net, by); k != UINT32_MAX && !is; k = stead_net_next(&net, k)) is = len(sub(taken.p[k].at, p)) < (g + taken.p[k].r) * 0.5f;
                 }
                 if (is) continue;
-                net_put(m, &net, at);
+                stead_net_put(m, &net, at);
                 PUSH(m, taken, (Ball){p, g});
             }
             PUSH(m, AT(*out, f->kind), f->twin);
             if (++n >= want) return true;
         }
-        if (!s->n.is && n >= most_) return lay_bad(l, &s->span, "a smaller per_m2, or far= and thin=", "strew() comes to more than the %d million copies a place holds", PLACE_MOST / 1000000);
+        if (!s->n.is && n >= most_) return stead_bad(l, &s->span, "a smaller per_m2, or far= and thin=", "strew() comes to more than the %d million copies a place holds", PLACE_MOST / 1000000);
     }
     return true;
 }

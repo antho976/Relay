@@ -147,10 +147,10 @@ fn help() -> *const c_void {
     extern "C" { fn make_open(set: *const Set) -> *mut c_void; fn make_helped(tool: *mut c_void) -> *mut *const c_void; }
     thread_local! { static HELP: *const c_void = unsafe {
         let at = make_helped(make_open(&Set { threads: 1, shelf: std::ptr::null() }));
-        extern "C" { fn place_help(h: *mut c_void); }
+        extern "C" { fn stead_help(h: *mut c_void); }
         for (i, f) in [(0, help_render as *const c_void), (10, help_room as _), (11, help_room_stuff as _), (12, help_room_coats as _), (13, help_room_sheen as _), (14, help_room_whole as _)] { *at.add(i) = f }
         // A room's too are the C's, unless they are to be the Rust's.
-        if std::env::var("RECIPE_ROOMS").is_err() { place_help(at.cast()) }
+        if std::env::var("RECIPE_ROOMS").is_err() { stead_help(at.cast()) }
         at.cast()
     } }
     HELP.with(|h| *h)
