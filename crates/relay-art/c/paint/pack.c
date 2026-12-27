@@ -133,7 +133,7 @@ static bool mask_of(Mem *mem, Mask *m, const Shape *s, int quarter, float scale,
     if (w > cells || h > cells || !w || !h) return false;    // none only for what is no number
     memset(m->own, 0, h * sizeof *m->own);
     for (size_t i = 0; i < s->tris.n; i += 3) {
-        V2 p[3];
+        V2 p[3] = {0};
         for (size_t k = 0; k < 3; k++) { V2 q = turn_by(s->tris.p[i + k], t); p[k] = v2(q.c[0] * scale + m->middle.c[0], q.c[1] * scale + m->middle.c[1]); }
         float low = leastf(leastf(p[0].c[1], p[1].c[1]), p[2].c[1]), high = mostf(mostf(p[0].c[1], p[1].c[1]), p[2].c[1]);
         size_t end = place((double)high);
