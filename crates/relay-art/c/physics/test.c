@@ -1,0 +1,265 @@
+// Things with weight by themselves, with no Rust round them, for the checkers:
+//   test worlds <threads>   heaps, chains, joints of each kind, wind and water, stepped: every place at every step, in one number
+//   test asked <threads>    what a recipe asks: levels let go of, clips of what falls and breaks, what hangs on a body, a body let go
+//   test bad <n>            n of all that spoilt: numbers that are none, sizes of nothing, names nobody has, meshes of one point
+// run: worlds 1
+// run: asked 1
+// run: bad 60
+// threads: worlds 8
+// threads: asked 8
+#include <stdio.h>
+#include <stdlib.h>
+#include "physics/work.h"
+#include "rig/motion.h"
+
+static uint32_t next(uint32_t *s) { *s = *s * 1664525u + 1013904223u; return *s >> 8; }
+static double real(uint32_t *s) { return (double)next(s) / 16777216.; }
+static double from(uint32_t *s, double a, double b) { return a + real(s) * (b - a); }
+static uint64_t sum = 14695981039346656037u;
+static size_t good, refused, steps;
+static void put(const void *p, size_t n) { const uint8_t *b = p; for (size_t i = 0; i < n; i++) sum = (sum ^ b[i]) * 1099511628211u; }
+static void num(double x) { uint64_t b; if (x != x) x = 0.; memcpy(&b, &x, 8); put(&b, 8); }          // a NaN has a sign that two compilers may not agree on
+static void nums(const double *x, size_t n) { for (size_t i = 0; i < n; i++) num(x[i]); }
+static void hear(const char *w) { put(w, strlen(w)); }
+/// Now and then no number at all, or none that anything can be.
+static bool spoil;
+static double sp(uint32_t *s, double x) { static const double BAD[8] = {0., -1., 1e30, -1e30, NAN, INFINITY, -INFINITY, 1e-30}; return spoil && next(s) % 40 == 0 ? BAD[next(s) % 8] : x; }
+static D3 sp3(uint32_t *s, double x, double y, double z) { x = sp(s, x); y = sp(s, y); z = sp(s, z); return d3(x, y, z); }
+static D3 some(uint32_t *s, double r) { double x = from(s, -r, r), y = from(s, -r, r), z = from(s, -r, r); return sp3(s, x, y, z); }
+static DPose posed(uint32_t *s, D3 at) { D3 a = some(s, 1.); double t = from(s, 0., 3.); return (DPose){at, dq_exp(dmul(a, t))}; }
+
+// ---- worlds
+static Heft weighed(Convexes c, double density) {
+    Heft h = {0};
+    for (size_t i = 0; i < c.n; i++) {
+        double v = most(convex_volume(&c.p[i]), 1e-6) * density, r = most(c.p[i].reach, 1e-3); Heft o = {v, c.p[i].middle, {{{{0}}}}};
+        for (int k = 0; k < 3; k++) o.inertia.r[k].c[k] = v * r * r * .2;
+        h = i ? heft_with(&h, &o) : o;
+    }
+    return h;
+}
+static size_t thrown(World *w, uint32_t *s, D3 at, uint32_t kind) {
+    Mem *m = w->mem; Convexes *c = FRESH(m, Convexes); *c = (Convexes){0};
+    double r = sp(s, from(s, .05, .25)); Convex k;
+    switch (kind % 6) {
+        case 0: PUSH(m, *c, convex_ball(m, D0, r)); break;
+        case 1: PUSH(m, *c, convex_capsule(m, d3(0., 0., -r), d3(0., 0., r), r * .4)); break;
+        case 2: PUSH(m, *c, convex_block(m, d3(-r, -r * .7, -r * .5), d3(r, r * .7, r * .5))); break;
+        case 3: { D3s p = {0}; for (int i = 0; i < 24; i++) PUSH(m, p, dmul(some(s, 1.), r)); if (convex_hull(m, p, &k)) PUSH(m, *c, k); break; }
+        case 4: { D3s p = {0}; for (int i = 0; i < 6; i++) PUSH(m, p, d3(from(s, -r, r), from(s, -r, r), 0.)); if (convex_hull(m, p, &k)) PUSH(m, *c, k); break; }
+        default: for (int i = 0; i < 3; i++) PUSH(m, *c, convex_block(m, d3((double)i * r, -r, -r), d3((double)(i + 1) * r, r, r)));
+    }
+    Heft h = weighed(*c, sp(s, 600.));
+    PhBody b = phbody_new(m, "thing", c, &h, posed(s, at));
+    b.bounce = .2; b.roll = kind % 6 < 2 ? .01 : 0.; b.wide = r * r; b.v = some(s, 2.); b.w = some(s, 20.);
+    if (kind % 6 == 5) {
+        Bonds *o = FRESH(m, Bonds); *o = (Bonds){.breaks = 3.};
+        for (uint32_t i = 0; i < 3; i++) { Convexes one = {&c->p[i], 1, 1}; PUSH(m, o->piece, i); PUSH(m, o->own, weighed(one, 600.)); if (i) PUSH(m, o->held, (PhBond){i - 1, i, 4. * r * r, d3((double)i * r, 0., 0.)}); }
+        b.bonds = o;
+    }
+    return phworld_add(w, b);
+}
+static void told(const World *w) {
+    for (size_t i = 0; i < w->bodies.n; i++) { const PhBody *b = &w->bodies.p[i]; nums(b->at.x.c, 3); nums(b->at.q.c, 4); nums(b->v.c, 3); nums(b->w.c, 3); }
+    for (size_t i = 0; i < w->hits.n; i++) { num(w->hits.p[i].t); num(w->hits.p[i].push); }
+    put(&w->touches.n, sizeof w->touches.n);
+}
+static PhGround hills(Mem *m, uint32_t *s) {
+    PhTris t = {0}; double z[7][7];
+    for (int i = 0; i < 7; i++) for (int k = 0; k < 7; k++) z[i][k] = sp(s, from(s, -.15, .15));
+#define AT_(i, k) d3((double)(i) - 3., (double)(k) - 3., z[i][k])
+    for (int i = 0; i < 6; i++) for (int k = 0; k < 6; k++) { PUSH(m, t, ((PhTri){{AT_(i, k), AT_(i + 1, k), AT_(i + 1, k + 1)}})); PUSH(m, t, ((PhTri){{AT_(i, k), AT_(i + 1, k + 1), AT_(i, k + 1)}})); }
+#undef AT_
+    return terrain_new(m, t);
+}
+static void world(uint32_t *s, size_t n, int many, unsigned threads) {
+    Mem own, *m = &own; mem_open(m);
+    World w = phworld_new(m, threads);
+    if (next(s) % 2) { PhGround *g = FRESH(m, PhGround); *g = hills(m, s); PUSH(m, w.ground, ((PhLand){g, .6, .1})); w.has_floor = next(s) % 2; }
+    if (next(s) % 3 == 0) { w.has_water = true; w.water = sp(s, .4); }
+    w.wind = some(s, next(s) % 2 ? 6. : 0.);
+    for (size_t i = 0; i < n; i++) { double x = from(s, -.8, .8), y = from(s, -.8, .8), z = from(s, .3, 1.) + (double)i * .12; thrown(&w, s, sp3(s, x, y, z), next(s)); }
+    // A chain from a hook, and pairs held in each way.
+    size_t up = phworld_add(&w, phbody_fixed(m, "hook", NULL, (DPose){d3(2., 0., 2.), DQ_STILL}));
+    for (size_t i = 0; i < 6; i++) {
+        D3 at = d3(2. + (double)i * .1, 0., 2.); size_t b = thrown(&w, s, at, 1);
+        PhJoint j = phworld_joint(&w, up, b, (DPose){at, DQ_STILL});
+        if (i % 2) for (int k = 0; k < 3; k++) j.ang[k] = (D2){{-.5, .5}};
+        j.snaps = i == 4 ? sp(s, 400.) : INFINITY;
+        PUSH(m, w.joints, j); phworld_pass(&w, up, b); up = b;
+    }
+    if (n > 5) {
+        PhJoint j = phworld_joint(&w, 0, 1, posed(s, d3(0., 0., 1.))); j.is_rope = true; j.rope = (D2){{0., sp(s, .5)}}; PUSH(m, w.joints, j);
+        j = phworld_joint(&w, 2, 3, posed(s, AT(w.bodies, 2).at.x)); for (int k = 0; k < 3; k++) j.ang[k] = k ? PH_LOCK : PH_FREE;
+        j.motor = (PhMotor){true, 0, sp(s, 3.), 20.}; PUSH(m, w.joints, j);
+        j = phworld_joint(&w, 4, 5, posed(s, AT(w.bodies, 4).at.x)); for (int k = 0; k < 3; k++) j.ang[k] = PH_FREE;
+        j.drive = (PhDrive){true, dq_exp(d3(sp(s, .4), 0., 0.)), 3., 1., 50.}; PUSH(m, w.joints, j);
+    }
+    for (int i = 0; i < many; i++) {
+        if (i == many / 3) phworld_blast(&w, some(s, 1.), sp(s, 5.), sp(s, 2.));
+        if (i == many / 2) phworld_kick(&w, next(s) % w.bodies.n, some(s, 3.), some(s, 1.));
+        if (i % 7 == 0) PUSH(m, w.force, ((PhForce){next(s) % w.bodies.n, some(s, 40.), some(s, 2.)}));
+        phworld_step(&w); told(&w); steps++;
+    }
+    World o = phworld_copy(m, &w);
+    num(phworld_settle(&o, .5) ? 1. : 0.); told(&o); num(phworld_deepest(&w));
+    PhLeans l = phworld_leaning(m, &w); put(&l.n, sizeof l.n);
+    mem_close(m);
+}
+
+// ---- what a recipe asks
+static Mesh box(Mem *m, uint32_t *s, D3 lo, D3 hi, uint32_t part) {
+    V3s at = {0}; Tris t = {0}; static const uint32_t SIDE[6][4] = {{0, 2, 3, 1}, {4, 5, 7, 6}, {0, 1, 5, 4}, {2, 6, 7, 3}, {0, 4, 6, 2}, {1, 3, 7, 5}};
+    for (int i = 0; i < 8; i++) PUSH(m, at, v3((float)sp(s, i & 1 ? hi.c[0] : lo.c[0]), (float)sp(s, i & 2 ? hi.c[1] : lo.c[1]), (float)sp(s, i & 4 ? hi.c[2] : lo.c[2])));
+    for (int i = 0; i < 6; i++) for (int k = 1; k < 3; k++) PUSH(m, t, ((Tri){{SIDE[i][0], SIDE[i][k], SIDE[i][k + 1]}}));
+    Mesh o = mesh_of_tris(m, at, t); Data mat = {.kind = OF_U32}, of = {.kind = OF_U32}, n = {.kind = OF_V3};
+    for (size_t i = 0; i < t.n; i++) { PUSH(m, mat.u32, part % 2); PUSH(m, of.u32, part); }
+    for (size_t i = 0; i < o.corners.n; i++) PUSH(m, n.v3, v3(0.f, 0.f, 1.f));
+    mesh_set(m, &o, "mat", BY_FACE, &mat); mesh_set(m, &o, "part", BY_FACE, &of); mesh_set(m, &o, "normal", BY_CORNER, &n);
+    return o;
+}
+enum { KINDS = 6 };
+static const char *const NAMES[KINDS] = {"SM_Crate", "SM_Table", "SM_Book", "SM_Lamp", "SM_Floor", "SM_Dot"};
+typedef struct { PhAsset all[KINDS]; Mem *m; uint32_t s; } Store;
+static void stock(Mem *m, uint32_t *s, Store *o) {
+    *o = (Store){.m = m, .s = *s};
+    for (int k = 0; k < KINDS; k++) {
+        Mesh *mesh = FRESH(m, Mesh); PhAsset *a = &o->all[k];
+        switch (k) {
+            case 0: *mesh = (Mesh){0}; for (uint32_t i = 0; i < 4; i++) { Mesh b = box(m, s, d3((double)i * .1 - .2, -.2, 0.), d3((double)i * .1 - .101, .2, .3), i); mesh_add(m, mesh, &b); } break;
+            case 1: *mesh = box(m, s, d3(-.6, -.4, .6), d3(.6, .4, .7), 0); for (uint32_t i = 0; i < 4; i++) { double x = i & 1 ? .5 : -.5, y = i & 2 ? .3 : -.3; Mesh b = box(m, s, d3(x - .04, y - .04, 0.), d3(x + .04, y + .04, .6), i + 1); mesh_add(m, mesh, &b); } break;
+            case 2: *mesh = box(m, s, d3(-.08, -.11, 0.), d3(.08, .11, .04), 0); break;
+            case 3: *mesh = box(m, s, d3(-.05, -.05, 0.), d3(.05, .05, .16), 0); break;
+            case 4: *mesh = box(m, s, d3(-3., -3., -.1), d3(3., 3., 0.), 0); break;
+            default: *mesh = (Mesh){0}; PUSH(m, mesh->at, v3(0.f, 0.f, 0.f)); PUSH(m, mesh->from, 0);
+        }
+        *a = (PhAsset){.name = NAMES[k], .mesh = mesh, .level = k == 4, .of = a};
+        PUSH(m, a->mats, k == 2 ? "Leather" : "PinePlanks"); PUSH(m, a->mats, "Zorp");
+        Box3 b; if (mesh_box(mesh, &b)) { a->lo = b.lo; a->hi = b.hi; }
+        if (k == 0) for (int i = 0; i < 4; i++) { Mesh *p = FRESH(m, Mesh); *p = box(m, s, d3(-.05, -.2, -.15), d3(.05, .2, .15), 0); PUSH(m, a->pieces, ((PhPiece){p, a->mats, v3((float)i * .1f - .15f, 0.f, .15f)})); }
+    }
+}
+static const PhAsset *built(void *of, const char *name) { Store *o = of; for (int k = 0; k < KINDS; k++) if (!strcmp(NAMES[k], name)) return &o->all[k]; return NULL; }
+static const PhAsset *linked(void *of, const RHung *h, const LinkTube *t, PhWrong *w) {
+    Store *o = of; Mem *m = o->m;
+    if (!t->pts.n) { *w = (PhWrong){h->span, "no link", NULL}; return NULL; }
+    D3 lo, hi; convex_bounds(t->pts, &lo, &hi);
+    for (int k = 0; k < 3; k++) { lo.c[k] -= t->r; hi.c[k] += t->r; }
+    PhAsset *a = FRESH(m, PhAsset); Mesh *mesh = FRESH(m, Mesh); *mesh = box(m, &o->s, lo, hi, 0);
+    *a = (PhAsset){.name = "link", .mesh = mesh}; PUSH(m, a->mats, "Iron"); Box3 b; if (mesh_box(mesh, &b)) { a->lo = b.lo; a->hi = b.hi; }
+    return a;
+}
+static const char *nearest(void *of, const char *name, const char *const *names, size_t n) { (void)of; (void)name; return n ? names[0] : NULL; }
+static PhShop shop_of(Store *o) { return (PhShop){.of = o, .built = built, .link = linked, .near = {NULL, nearest}}; }
+static Text named(uint32_t *s, int k) { return recipe_words(spoil && next(s) % 12 == 0 ? "SM_Nobody" : NAMES[k]); }
+static RRealOpt opt(double x) { return (RRealOpt){true, x}; }
+static void hear_no(const PhWrong *w) { hear(w->why); if (w->fix) hear(w->fix); refused++; }
+static void clips_told(const Figure *f) {
+    for (size_t c = 0; c < f->clips.n; c++) { const Clip *k = &f->clips.p[c]; for (size_t i = 0; i < k->frames.n; i++) for (size_t j = 0; j < k->frames.p[i].n; j++) { const Trs *t = &k->frames.p[i].p[j]; for (int q = 0; q < 4; q++) num((double)t->r.c[q]); for (int q = 0; q < 3; q++) num((double)t->t.c[q]); }
+        PhSaid said = phys_said(k); put(&said.hits.n, sizeof said.hits.n); for (size_t i = 0; i < said.notes.n; i++) hear(said.notes.p[i]); }
+    for (size_t i = 0; i < f->mats.n; i++) hear(f->mats.p[i]);
+}
+static void level(uint32_t *s, unsigned threads) {
+    Mem own, *m = &own; mem_open(m);
+    Store o; stock(m, s, &o); PhShop shop = shop_of(&o);
+    RPlaceds placed = {0}; RFalls falls = {0}; PhWrong w = {0}; PhLevel out;
+    for (int k = 0; k < 4; k++) PUSH(m, placed, ((RPlaced){.mesh = named(s, k == 0 ? 4 : k), .at = sp3(s, (double)k * .9 - .9, 0., k ? .02 : 0.), .rot = sp3(s, 0., 0., (double)k * 20.), .kind = T("Static")}));
+    for (int k = 0; k < 4; k++) {
+        RFall f = {.how = (RFallHow)k, .n = k == 3 ? 0 : 3 + next(s) % 3, .at = sp3(s, 1.5, (double)k, 0.), .tumble = next(s) % 2, .floor = k % 2 ? opt(sp(s, 0.)) : (RRealOpt){0}, .seed = next(s), .kind = T("Static")};
+        if (k < 3) { PUSH(m, f.things, named(s, k)); PUSH(m, f.things, named(s, 3)); }
+        if (k == 2) { f.on = (RTextOpt){true, named(s, 1)}; f.wide = (RD2Opt){true, {{sp(s, .5), .3}}}; }
+        if (k == 1) f.made.mass = opt(sp(s, 2.));
+        if (k == 3) PUSH(m, f.push, ((RTextD3){named(s, 2), some(s, 2.)}));
+        PUSH(m, falls, f);
+    }
+    if (phys_level(m, placed, falls, &shop, threads, &out, &w)) {
+        good++;
+        for (size_t i = 0; i < out.placed.n; i++) { nums(out.placed.p[i].at.c, 3); nums(out.placed.p[i].rot.c, 3); }
+        Json h = phys_holds(m, out.placed, &shop, .4, threads); JsonOut j = json_out(m, false); json_put(&j, &h); put(j.to.p, j.to.n);
+    } else hear_no(&w);
+    for (int k = 0; k < KINDS; k++) { PhMade made = {.has_mass = k == 2, .mass = sp(s, 2.), .of = k == 3 ? "lead" : NULL}; Json h = phys_thing(m, &o.all[k], &made, threads); JsonOut j = json_out(m, false); json_put(&j, &h); put(j.to.p, j.to.n); }
+    mem_close(m);
+}
+static void clip_of(uint32_t *s, unsigned threads) {
+    static const char *const KIND[6] = {"hinge", "slide", "ball", "weld", "rope", "rope"};
+    Mem own, *m = &own; mem_open(m);
+    Store o; stock(m, s, &o); PhShop shop = shop_of(&o);
+    RSim sim = {.seconds = opt(sp(s, .8)), .fps = 30., .floor = opt(0.), .wind = some(s, 2.)}; PhWrong w = {0}; Figure f;
+    if (next(s) % 2) sim.water = opt(sp(s, .3));
+    static const char *const BODY[5] = {"Crate", "Table", "Book", "Lamp", "Ground"};
+    for (int k = 0; k < 5; k++) PUSH(m, sim.bodies, ((RSimBody){.name = recipe_words(BODY[k]), .asset = named(s, k), .at = sp3(s, (double)k * .9, 0., k == 4 ? 0. : 1.), .rot = some(s, 20.), .fixed = k == 4, .breaks = k == 0 ? opt(sp(s, 2.)) : (RRealOpt){0}, .start = k == 1 ? sp(s, .2) : 0.}));
+    for (int k = 0; k < 6; k++) {
+        RSimJoint j = {.kind = recipe_words(KIND[k]), .a = recipe_words(BODY[k % 4]), .at = sp3(s, (double)(k % 4) * .9, 0., 1.3), .axis = d3(0., 0., 1.), .snaps = k == 0 ? opt(sp(s, 300.)) : (RRealOpt){0}, .until = k > 3 ? opt(sp(s, .5)) : (RRealOpt){0}};
+        if (k == 3) j.b = (RTextOpt){true, T("Book")};
+        if (k == 0) { j.limits = (RD2Opt){true, {{-20., sp(s, 60.)}}}; j.motor = (RD2Opt){true, {{sp(s, 90.), 5.}}}; }
+        if (k == 1) j.limits = (RD2Opt){true, {{-.1, .3}}};
+        if (k > 3) j.to = (RD3Opt){true, sp3(s, (double)(k % 4) * .9, .1, 1.8)};
+        if (k == 5) { RHung *h = FRESH(m, RHung); *h = (RHung){.name = T("rope"), .of = {.is = next(s) % 2 ? LINKS_RING : LINKS_ROPE, .ring = sp(s, .02)}, .mat = T("Iron"), .strands = 1, .swing = 1.}; j.seen = h; }
+        PUSH(m, sim.joints, j);
+    }
+    PUSH(m, sim.forces, ((RForce){.is = FORCE_BLAST, .blast = {some(s, 1.), sp(s, 4.), sp(s, 2.), .3}}));
+    PUSH(m, sim.forces, ((RForce){.is = FORCE_PUSH, .push = {.body = T("Lamp"), .by = some(s, 3.), .start = .1}}));
+    PUSH(m, sim.forces, ((RForce){.is = FORCE_THRUST, .thrust = {.body = T("Book"), .force = some(s, 9.), .own = true}}));
+    if (phys_figure(m, T("AN_S"), (RSpan){0}, &sim, &shop, threads, &f, &w)) { good++; clips_told(&f); } else hear_no(&w);
+    mem_close(m);
+}
+static Figure body(Mem *m, uint32_t *s) {
+    Build b = {1.75, 1., 1., 1., 1., 1., 1., false, 0}; SkelBones bones; Figure f = {.name = "SK_Man"}; const char *why; Tris t = {0}; V3s at = {0};
+    if (!skel_template(m, "man", &b, (NearAsk){NULL, nearest}, &bones, &why) || !skel_hang(m, bones, (NearAsk){NULL, nearest}, &f.joints, &why)) give_up(why);
+    Pose g = rig_stands(m, &f);
+    for (size_t j = 1; j < f.joints.n; j++) {
+        size_t up = f.joints.p[j].parent; uint32_t first = (uint32_t)at.n;
+        for (uint32_t r = 0; r < 3; r++) for (uint32_t k = 0; k < 6; k++) {
+            float a = (float)k * 1.0472f; V3 p = add(lerp(g.p[up].t, g.p[j].t, (float)r / 2.f), v3(cosf(a) * .05f, sinf(a) * .05f, 0.f));
+            for (int q = 0; q < 3; q++) p.c[q] = (float)sp(s, (double)p.c[q]);
+            PUSH(m, at, p); Share h[2] = {{(uint16_t)up, .8f}, {(uint16_t)j, .2f}}; PUSH(m, f.skin, rig_hang((Shares){h, 2, 2}));
+            if (r) { uint32_t i = first + r * 6 + k, n = first + r * 6 + (k + 1) % 6; PUSH(m, t, ((Tri){{i - 6, n, i}})); PUSH(m, t, ((Tri){{i - 6, n - 6, n}})); }
+        }
+    }
+    f.mesh = mesh_of_tris(m, at, t);
+    Data mat = {.kind = OF_U32}, part = {.kind = OF_U32}; for (size_t i = 0; i < t.n; i++) { PUSH(m, mat.u32, 0); PUSH(m, part.u32, 0); }
+    mesh_set(m, &f.mesh, "mat", BY_FACE, &mat); mesh_set(m, &f.mesh, "part", BY_FACE, &part);
+    PUSH(m, f.mats, "Skin"); PUSH(m, f.parts, "");
+    for (int c = 0; c < 2; c++) {
+        Clip k = {.name = c ? "Walk" : "Stand", .fps = 30.f, .looped = c, .stage = stage_of(NULL)};
+        for (size_t i = 0; i < 13; i++) { Pose p = rig_rest(m, &f); for (size_t j = 1; j < p.n; j++) p.p[j].r = quat_norm(quat_mul(quat_axis(v3(1.f, 0.f, 0.f), (float)sp(s, (double)(sinf((float)i * .5236f + (float)j) * .15f))), p.p[j].r)); PUSH(m, k.frames, p); }
+        PUSH(m, f.clips, k);
+    }
+    return f;
+}
+static void worn(uint32_t *s, unsigned threads) {
+    Mem own, *m = &own; mem_open(m);
+    Store o; stock(m, s, &o); PhShop shop = shop_of(&o); Figure f = body(m, s); const char *why = "";
+    static const char *const AT_WHAT[4] = {"hand_l", "hand_r+0,0,-.03", "pelvis", "neck_01"};
+    for (int k = 0; k < 5; k++) {
+        RHungs all = {0}; PhHanged out; PhWrong w = {0}; Figure to = f; RSpot end = {.is = SPOT_ON, .on = T("thigh_l")};
+        RHung h = {.name = T("Chain"), .at = {.is = SPOT_ON, .on = recipe_words(spoil && next(s) % 9 == 0 ? "hand_x" : AT_WHAT[k % 4])}, .mat = T("Iron"), .strands = k == 1 ? 3 : 1, .swing = sp(s, 1.), .long_ = opt(sp(s, k == 3 ? .7 : .4)), .worn = k == 3};
+        h.of = k % 2 ? (RLinks){.is = LINKS_RING, .ring = sp(s, .02)} : (RLinks){.is = LINKS_ROPE, .rope = sp(s, .004)};
+        if (k == 4) h.of = (RLinks){.is = LINKS_ASSET, .asset = named(s, 2)};
+        if (k == 0 || k == 1) h.load = (RTextOpt){true, named(s, 3)};
+        if (k == 2) { h.to = &end; h.long_ = opt(sp(s, .5)); }
+        PUSH(m, all, h);
+        if (phys_hanged(m, &f, &f, all, &shop, threads, &out, &w)) { good++; phys_onto(m, &out, &to, &shop); clips_told(&to); } else hear_no(&w);
+    }
+    for (int k = 0; k < 3; k++) {
+        Clip c = f.clips.p[1]; Figure one = f; Clips own_ = {0};
+        RRagdoll r = {.start = sp(s, .1), .push = some(s, 2.), .fade = sp(s, .3), .strong = sp(s, 1.), .seconds = opt(sp(s, .6))};
+        if (k) { r.at = (RTextOpt){true, T("head")}; }
+        if (k == 2) { r.only = (RTextOpt){true, T("spine_01")}; r.back = opt(sp(s, .2)); }
+        if (phys_ragdoll(m, &f, &f, &c, &r, shop.near, NULL, threads, &why)) { good++; PUSH(m, own_, c); one.clips = own_; clips_told(&one); } else { hear(why); refused++; }
+    }
+    mem_close(m);
+}
+
+int main(int n, char **a) {
+    if (n < 3) return 1;
+    unsigned threads = (unsigned)atoi(a[2]); uint32_t s = 7;
+    if (!strcmp(a[1], "worlds")) for (size_t i = 0; i < 6; i++) world(&s, 6 + i * 3, 60, threads);
+    else if (!strcmp(a[1], "asked")) { level(&s, threads); for (int i = 0; i < 2; i++) clip_of(&s, threads); worn(&s, threads); }
+    else if (!strcmp(a[1], "bad")) {
+        spoil = true;
+        for (int i = 0, many = atoi(a[2]); i < many; i++) { s = 1000u + (uint32_t)i; if (i % 4 == 0) world(&s, 8, 25, 1); else if (i % 4 == 1) level(&s, 1); else if (i % 4 == 2) clip_of(&s, 1); else if (i % 12 == 3) worn(&s, 1); }
+    } else return 1;
+    printf("%zu steps, %zu made, %zu refused, %016llx\n", steps, good, refused, (unsigned long long)sum);
+    return 0;
+}
