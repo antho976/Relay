@@ -53,3 +53,7 @@ Spot bake_moved(const High *h, Spot s, V3 out, const Under *u);
 
 /// Works out every field that asks for rays (F_AO .. F_BESIDE), on a square `side` wide.
 Probes bake_probes(Mem *m, const Model *model, const High *h, Fields wanted, size_t side, unsigned threads);
+/// What the rays round some places of a mesh meet, for each place a number for each field, before `bake_told`: each place turns its own way,
+/// so neighbours are to be averaged first.
+Floats bake_asked(Mem *m, const Mesh *mesh, Fields wanted, V3s p, V3s n, unsigned threads);
+float bake_told(FieldIs is, float got);

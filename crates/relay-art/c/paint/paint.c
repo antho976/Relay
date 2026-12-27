@@ -1090,3 +1090,63 @@ Done paint_all(Mem *m, const PaintAsk *ask, Probes probes, const Stuffs *stuffs,
     mem_close(&own);
     return out;
 }
+
+// ---- a mesh that is being shaped
+typedef struct { const Mesh *body; const Scene *scene; const Field *const *fields; size_t many; V3s n; float px; Floats *out; } Numbering;
+static void number_some(void *of, size_t from, size_t to) {
+    const Numbering *w = of;
+    Batch b;
+    batch_open(&b);
+    for (size_t k = from; k < to; k++) {
+        batch_clear(&b);
+        b.px = w->px;
+        size_t first = k * RUN, n = w->n.n - first < RUN ? w->n.n - first : RUN;
+        for (size_t v = first; v < first + n; v++) {
+            V3 p = AT(w->body->at, v), f = w->n.p[v];
+            // Laid flat by the side it faces.
+            int a = 0;
+            for (int j = 1; j < 3; j++) if (rank(fabsf(f.c[j])) >= rank(fabsf(f.c[a]))) a = j;
+            PUSH(&b.mem, b.p, p);
+            PUSH(&b.mem, b.n, f);
+            PUSH(&b.mem, b.flat, a == 0 ? (V2){{p.c[1], p.c[2]}} : a == 1 ? (V2){{p.c[0], p.c[2]}} : (V2){{p.c[0], p.c[1]}});
+            PUSH(&b.mem, b.uv, (V2){{0.f, 0.f}});
+            PUSH(&b.mem, b.part, 0);
+            PUSH(&b.mem, b.at, (uint32_t)v);
+            PUSH(&b.mem, b.of, (Round){{(uint32_t)v, (uint32_t)v, (uint32_t)v}, {1.f, 0.f, 0.f}});
+        }
+        for (size_t i = 0; i < w->many; i++) field_run(w->fields[i], &b, w->scene, (Floats){SPAN(w->out[i], first, n), n, n});
+    }
+    batch_close(&b);
+}
+void paint_numbers(Mem *m, const Mesh *body, Marks marks, V3s n, const Field *const *fields, size_t many, float cell, const Stuffs *stuffs, unsigned threads, Floats *out) {
+    if (body->at.n != n.n) give_up("a mesh with fewer ways than points");
+    Mem own;
+    mem_open(&own);
+    PaintAsk ask = {0};
+    Found *found = again_found();
+    Painting *p = &found->p;
+    p->m = &found->mem;
+    p->ask = &ask;
+    p->body = body;
+    p->px = cell;
+    p->threads = threads;
+    p->bare = true;
+    found->scene.frames = p->frames = paint_frames(p->m, body);
+    Words names = {0}, notes = {0};
+    Naming w = {.m = &own, .st = stuffs, .named = &p->named, .marks = &names};
+    for (size_t i = 0; i < many; i++) again_any(fields[i], name_one, &w);
+    lay(&own, found, stuffs, threads);
+    if (stuffs && stuffs->find) found->above = stuffs->find(stuffs->of, p, &notes);
+    Ctx c = {.ask = &ask, .stuffs = stuffs, .found = found, .threads = threads};
+    Scene *s = &found->scene;
+    s->marks = marks;
+    s->above = (Above){&c, up_run, up_line, up_off, up_boards, up_ends, up_course};
+    for (size_t i = 0; i < many; i++) { out[i] = (Floats){0}; SIZED(m, out[i], n.n); FILL(out[i], 0.f); }
+    Numbering job = {body, s, fields, many, n, cell * 0.6f, out};
+    share((n.n + RUN - 1) / RUN, 1, threads, number_some, &job);
+    s->marks = (Marks){0};
+    s->above = (Above){0};
+    p->ask = NULL;
+    again_drop(found);
+    mem_close(&own);
+}

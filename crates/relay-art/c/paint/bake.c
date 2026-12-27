@@ -702,3 +702,31 @@ Probes bake_probes(Mem *mem, const Model *model, const High *high, Fields wanted
     mem_close(&own);
     return out;
 }
+
+// ---- the same for places of a mesh that has no picture yet
+typedef struct { const Rays *rays; V3s p, n; Floats *got; } Asking;
+static void ask_some(void *of, size_t from, size_t to) {
+    const Asking *w = of;
+    size_t n = w->rays->wanted.n;
+    Mem own;
+    mem_open(&own);
+    Ids near = {0};
+    for (size_t v = from; v < to; v++) {
+        Spot s = {.p = w->p.p[v], .n = AT(w->n, v)};
+        rays_look(w->rays, &s, noise_unit(noise_hash((int32_t)v, 5, 1, 9)) * 6.28318530717958647692528676655900577f, &own, &near, SPAN(*w->got, v * n, n));
+    }
+    mem_close(&own);
+}
+Floats bake_asked(Mem *m, const Mesh *mesh, Fields wanted, V3s p, V3s n, unsigned threads) {
+    Mem own;
+    mem_open(&own);
+    Rays r = rays_of(&own, mesh, wanted, threads);
+    Floats got = {0};
+    SIZED(m, got, p.n * wanted.n);
+    FILL(got, 0.f);
+    Asking w = {&r, p, n, &got};
+    share(p.n, 256, threads, ask_some, &w);
+    mem_close(&own);
+    return got;
+}
+float bake_told(FieldIs is, float got) { return rays_told(is, got); }

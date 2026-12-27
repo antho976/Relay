@@ -1,9 +1,10 @@
-// What `eval` of src/lib.rs settles once a recipe has run, with `settle` of src/vehicle/coat.rs, src/tex/cover.rs, src/tex/water.rs and
-// src/tex/stuff.rs: what each material is of that nobody said. Its steps are the Rust's, in its order, but for those that only a figure
+// What `eval` of src/lib.rs settles once a recipe has run: what each material is of that nobody said. The `settle` of src/vehicle/coat.rs,
+// src/tex/water.rs and src/tex/stuff.rs are handed in (CallHelp). Its steps are the Rust's, in its order, but for those that only a figure
 // (star_figure.rs), a place (star_place.rs) or a cover said by a recipe (star_cover.rs) sets going: they come with those calls.
 #include <math.h>
 #include "call/in.h"
 
+static const CallHelp *help(Star *s) { return store(s)->help; }
 static RRecipe *recipe(Star *s) { return &store(s)->recipe; }
 static bool ends(Text t, Text with) { return t.n >= with.n && (!with.n || !memcmp(t.p + t.n - with.n, with.p, with.n)); }
 static bool in_texts(const RTexts *t, Text n) { for (size_t i = 0; i < t->n; i++) if (recipe_alike(t->p[i], n)) return true; return false; }
@@ -51,70 +52,6 @@ static void modest(Star *s) {
     }
 }
 
-// ---- vehicles
-static const RVehicleSpec *vehicle(const RShape *s) {
-    for (; s->is == SHAPE_SOLID; s = &s->solid->moved.of) {
-        if (s->solid->is == SOLID_MODEL) return s->solid->model->is == OP_VEHICLE ? &s->solid->model->vehicle.of : NULL;
-        if (s->solid->is != SOLID_MOVED) return NULL;
-    }
-    return NULL;
-}
-/// `stuffs`: what a picture cannot say of them.
-static void coated(Star *s, Text n, RSpan span) {
-    RStuff o = {.name = n, .span = span};
-    if (stuff_of(s, n)) return;
-#define IS(x) recipe_is(n, x)
-    if (IS("Paint")) { o.coat = 1.; o.coat_rough = some(0.03); }
-    else if (IS("RedLamp") || IS("AmberLamp")) { o.coat = 1.; o.coat_rough = some(0.02); }
-    else {
-        o.metal = some(0.);
-        if (IS("Pane")) { o.color = rgb(0.66, 0.74, 0.72); o.rough = some(0.); o.glass = 1.; o.ior = some(1.5); o.depth = some(0.); }
-        else if (IS("BrokenPane")) { o.color = rgb(0.62, 0.70, 0.67); o.rough = some(0.12); o.glass = 0.9; o.ior = some(1.5); o.depth = some(0.); }
-        else if (IS("DustyPane")) { o.color = rgb(0.56, 0.54, 0.47); o.rough = some(0.09); o.glass = 0.88; o.ior = some(1.5); o.depth = some(0.); }
-        else if (IS("Lamp")) { o.color = rgb(0.9, 0.92, 1.); o.rough = some(0.2); o.glow = rgb(1., 0.97, 0.90); o.power = some(1.6); }
-        else if (IS("DeadLamp")) { o.color = rgb(0.35, 0.34, 0.30); o.rough = some(0.5); }
-        else if (IS("Glow")) { o.color = rgb(0.01, 0.03, 0.06); o.rough = some(0.12); o.glow = rgb(0.16, 0.55, 1.); o.power = some(1.1); }
-        else if (IS("DeadGlow")) { o.color = rgb(0.02, 0.022, 0.025); o.rough = some(0.35); }
-        else return;
-    }
-    say(s, o);
-}
-typedef struct { Text name; D3 color; double rough, metal; RSpan span; } Bare;
-typedef struct { Bare *p; size_t n, cap; } Bares;
-/// Every asset that holds a vehicle, and was told no other look, gets its own.
-static void vehicles(Star *s) {
-    static const struct { const char *of, *hex; double rough, metal; } PLAIN[] = {{"Trim", "#1b1c1e", 0.6, 0.}, {"Cabin", "#1b1c1e", 0.6, 0.}, {"Metal", "#c3c5c8", 0.3, 1.}, {"Steel", "#56575a", 0.5, 1.}, {"Rubber", "#1c1c1d", 0.85, 0.}, {"Seat", "#2c2724", 0.7, 0.}, {"Wood", "#6f4526", 0.55, 0.},
-        {"Deck", "#a27b4c", 0.65, 0.}, {"Sail", "#d8ccb0", 0.92, 0.}, {"Rope", "#8a744f", 0.95, 0.}, {"RedLamp", "#8c0a08", 0.16, 0.}, {"AmberLamp", "#c8620a", 0.16, 0.}, {"Plate", "#dcdcd4", 0.42, 0.}};
-    RAssetRecipes *all = &recipe(s)->assets; Bares names = {0}; bool bare = false;
-    for (size_t i = 0; i < all->n; i++) {
-        RAssetRecipe *a = &all->p[i]; const RVehicleSpec *of = NULL; RSpan span = {0}; CallCoated c = {0};
-        for (size_t k = 0; k < a->parts.n && !of; k++) { of = vehicle(&a->parts.p[k].shape); span = a->parts.p[k].span; }
-        if (!of) continue;
-        if (!store(s)->help->coated) { call_later(s, "vehicle::coat"); return; }
-        store(s)->help->coated(s, of, &c);
-        for (size_t k = 0; k < c.of.n; k++) {
-            Bare b = {.name = AT(c.names, k), .color = d3(1., 1., 1.), .rough = 0.1, .span = span}; Text m = c.of.p[k]; bool there = false;
-            if (recipe_is(m, "Paint")) { b.color = of->look.paint.is ? of->look.paint.v : c.paint; b.rough = 0.4; }
-            else if (recipe_is(m, "Second")) { b.color = of->look.second.is ? of->look.second.v : c.second; b.rough = 0.5; }
-            else for (size_t j = 0; j < COUNT(PLAIN); j++) if (recipe_is(m, PLAIN[j].of)) { call_hex(recipe_words(PLAIN[j].hex), &b.color); b.rough = PLAIN[j].rough; b.metal = PLAIN[j].metal; }
-            for (size_t j = 0; j < names.n; j++) there |= recipe_alike(names.p[j].name, b.name);
-            if (!there) ADD(names, b);
-        }
-        if (!a->texture && of->look.pixels) { c.texture.span = span; a->texture = NEW(RTexture, c.texture); }
-    }
-    for (size_t i = 0; i < all->n; i++) bare |= !all->p[i].texture;
-    for (size_t i = 0; i < recipe(s)->figures.n; i++) bare |= !recipe(s)->figures.p[i].texture;
-    for (size_t i = 0; i < names.n; i++) {
-        const Bare *b = &names.p[i]; size_t had = store(s)->stuffs.n;
-        coated(s, b->name, b->span);
-        if (!bare) continue;
-        if (!stuff_of(s, b->name)) { say(s, (RStuff){.name = b->name, .color = {true, b->color}, .rough = some(b->rough), .metal = some(b->metal), .span = b->span}); continue; }
-        if (store(s)->stuffs.n == had) continue;
-        RStuff *one = &AT(store(s)->stuffs, had);
-        if (!one->color.is) { one->color = (RD3Opt){true, b->color}; one->rough = some(b->rough); one->metal = some(b->metal); }
-    }
-}
-
 // ---- covers and water
 /// star_cover::plain: a ready cover, its stuffs tiles of the recipe. One stuff that two covers have is one tile.
 static void laid(Star *s, Text name, const char *like, RSpan span) {
@@ -141,29 +78,6 @@ static RReal4 plain(const RCover *c) {
     double n = (double)c->coats.n; RReal4 o;
     for (int k = 0; k < 4; k++) { o.c[k] = -0.; for (size_t i = 0; i < c->coats.n; i++) o.c[k] += c->coats.p[i].mean.c[k] * (n == 1. ? 1. : i == 0 ? 0.55 : 0.45 / (n - 1.)); }
     return o;
-}
-static Text water_tile(Star *s, const char *name, double metres, RLayers layers, RSpan span) {
-    Text n = recipe_words(name);
-    if (!tile_of(s, n)) ADD(recipe(s)->tiles, (RTile){.name = n, .size = 1024, .metres = metres, .layers = layers, .green = GREEN_UNREAL, .out = TEX_OUT_PNG, .span = span});
-    return n;
-}
-/// tex::water `settle` of its `plain`: water nothing is said of is a stream's, and what falls is white.
-static void water(Star *s, Text name, bool falls, RSpan span) {
-    RLayers ripples = {0}, foam = {0}, threads = {0};
-    if (!store(s)->help->water) { call_later(s, "tex::water"); return; }
-    store(s)->help->water(s, &ripples, &foam, &threads);
-    RWater w = {.name = name, .falls = falls, .color = d3(0.52, 0.70, 0.60), .clear = 1.2, .murk = 0.03, .ripple = 1., .foam = 1., .speed = falls ? 6. : 1.6, .metres = {{4., falls ? 5. : 2.5}}, .span = span};
-    if (falls) { w.color = d3(0.86, 0.92, 0.94); w.clear = 1.; w.murk = 0.5; }
-    w.ripples = water_tile(s, "T_WaterRipples", 4., ripples, span);
-    w.white = falls ? water_tile(s, "T_WaterFalls", 5., threads, span) : water_tile(s, "T_WaterFoam", 2.5, foam, span);
-    if (!stuff_of(s, name)) {
-        RStuff o = {0};
-        if (falls) { o.color = rgb(0.86, 0.92, 0.94); o.rough = some(0.6); o.sheer = 0.35; o.two_sided = (RBoolOpt){true, true}; }
-        else { if (!ready(s, "water", &o)) return; o.color = (RD3Opt){true, w.color}; o.depth = some(w.clear); }
-        o.name = name; o.marks = true; o.span = span;
-        say(s, o);
-    }
-    ADD(recipe(s)->waters, w);
 }
 typedef struct { Text name; const char *like; bool falls; RSpan span; } Part;
 typedef struct { Part *p; size_t n, cap; } Parts;
@@ -299,61 +213,6 @@ static void by_paint(Star *s) {
     }
 }
 
-// ---- tex::stuff::settle: every asset gets what it is made of
-static double nap(double x) { return 0.9 * pow(most(x, 0.), 0.65) + 0.02; }
-static bool burns(Star *s, const RStuff *o) { Text t = star_lower(s, o->name); return (o->glow.is || o->power.is) && t.n && memmem(t.p, t.n, "flame", 5); }
-static bool apart(const RStuff *o) { return o->sheer > 0. || o->glass > 0. || (o->soft > 0. && !o->soft_on.is) || o->coat > 0. || o->sheen > 0. || o->cut.is || o->through > 0. || o->other.is || o->two_sided.is; }
-static Text bare(Text n) {
-    static const char *const HEAD[] = {"SM_", "SK_", "S_", "M_"};
-    for (int i = 0; i < 4; i++) { size_t k = strlen(HEAD[i]); if (n.n >= k && !memcmp(n.p, HEAD[i], k)) return (Text){n.p + k, n.n - k}; }
-    return n;
-}
-/// A set's name: each letter that no file's name has is one _.
-static Text set_name(Star *s, Text of) {
-    Text b = bare(of); char *p = star_room(s, b.n + 1); size_t n = 0;
-    for (size_t i = 0; i < b.n; i++) {
-        char c = b.p[i];
-        if (((uint8_t)c & 0xC0) == 0x80) continue;
-        p[n++] = (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ? c : '_';
-    }
-    return (Text){p, n};
-}
-static void own_set(Star *s, RTexture *t, Text mat, uint32_t size, uint32_t margin) { RTexts one = {0}; ADD(one, mat); ADD(t->sets, (RTexSet){set_name(s, mat), one, size, margin}); }
-static RField *number(Star *s, double x) { return NEW(RField, (RField){.is = FIELD_NUM, .num = x}); }
-/// Paints a flame nobody painted.
-static void alight(Star *s, RTexture *t, const RStuff *o) {
-    static const double UP[][2] = {{0., 0.}, {0.07, 0.17}, {0.17, 0.33}, {0.36, 0.5}, {0.62, 0.67}, {0.84, 0.83}, {1., 1.}}, OF[][3] = {{0.34, 0.24, 0.16}, {1., 1., 1.}, {1., 0.86, 0.66}, {0.66, 0.40, 0.18}, {0.16, 0.05, 0.02}};
-    D3 c = o->glow.is ? o->glow.v : o->color.is ? o->color.v : d3(1., 0.72, 0.42); RField up = {.is = FIELD_CURVE, .curve = {.of = NEW(RField, (RField){.is = FIELD_TALL})}}; D3s ramp = {0}; RLayers one = {0};
-    for (size_t i = 0; i < COUNT(UP); i++) ADD(up.curve.points, (D2){{UP[i][0], UP[i][1]}});
-    ADD(ramp, d3(0.003, 0.010, 0.060)); ADD(ramp, d3(0.030, 0.022, 0.050));
-    for (size_t i = 0; i < COUNT(OF); i++) ADD(ramp, d3(c.c[0] * OF[i][0], c.c[1] * OF[i][1], c.c[2] * OF[i][2]));
-    ADD(one, (RLayer){.color = NEW(RPaint, (RPaint){.is = PAINT_ONE, .one = d3(0.02, 0.02, 0.02)}), .rough = number(s, 0.9), .metal = number(s, 0.), .glow = NEW(RPaint, (RPaint){.is = PAINT_RAMP, .ramp = {up, ramp}})});
-    ADD(t->mats, (RTextMat){o->name, {one}});
-    own_set(s, t, o->name, 256, 2);
-}
-/// Makes room in how a model is painted for a material that is more than its pictures.
-static bool fit(Star *s, RTexture *t, const RStuff *o, CallWrong *wrong) {
-    RTextMat *m = painted(t, o->name); bool glows = false; size_t left = 0;
-    if (!m) return true;
-    for (size_t i = 0; i < m->b.layers.n; i++) glows |= m->b.layers.p[i].glow != NULL;
-    if (o->glow.is && !glows) {
-        RLayers more = {0};                                                  // the coats may be another material's too
-        for (size_t i = 0; i < m->b.layers.n; i++) ADD(more, m->b.layers.p[i]);
-        ADD(more, (RLayer){.glow = NEW(RPaint, (RPaint){.is = PAINT_ONE, .one = o->glow.v})});
-        m->b.layers = more;
-    }
-    if (!apart(o)) return true;
-    for (size_t i = 0; i < t->sets.n; i++) if (in_texts(&t->sets.p[i].mats, o->name)) {
-        Text b = bare(o->name);
-        if (t->sets.p[i].mats.n < 2) return true;
-        star_fail(s, "material(%q) is seen through, soft, coated or cut, so it needs a set to itself, and texture() has it in %q with others: sets={..., %q: [%q]}", o->name, t->sets.p[i].name, b, o->name);
-        *wrong = (CallWrong){o->span, star_wrong(s)->why, {0}};
-        return false;
-    }
-    for (size_t i = 0; i < t->mats.n; i++) { bool in = false; for (size_t k = 0; k < t->sets.n; k++) in |= in_texts(&t->sets.p[k].mats, t->mats.p[i].a); left += !in; }
-    if (left > 1) own_set(s, t, o->name, t->size / 2 > 256 ? t->size / 2 : 256, t->margin);
-    return true;
-}
 /// The nearest of these names, or none.
 static const char *nearest(Star *s, Text to, const RTexts *of) {
     const char **p = star_room(s, (of->n + 1) * sizeof *p);
@@ -362,50 +221,6 @@ static const char *nearest(Star *s, Text to, const RTexts *of) {
 }
 /// {:?} of a name.
 static const char *quoted(Star *s, Text t) { Text q = show(s, recipe_way_Text(), &t); return call_say(s, "%.*s", (int)q.n, q.p); }
-/// Those of `all` whose names are in the text, as JSON has them.
-static void named(Star *s, Text in, const RStuffs *all, bool *used, RStuffs *own) {
-    for (size_t k = 0; k < all->n; k++) {
-        JsonOut o = json_out(store(s)->m, false);
-        json_say_n(&o, all->p[k].name.p ? all->p[k].name.p : "", all->p[k].name.n);
-        if (memmem(in.p, in.n, o.to.p, o.to.n)) { used[k] = true; ADD(*own, all->p[k]); }
-    }
-}
-static bool made_of(Star *s, CallWrong *wrong) {
-    const RStuffs *all = &store(s)->stuffs; RTexts known = {0}; bool *used = star_room(s, all->n + 1);
-    memset(used, 0, all->n + 1);
-    for (size_t i = 0; i < recipe(s)->assets.n; i++) {
-        RAssetRecipe *a = &recipe(s)->assets.p[i]; Text said_ = call_json_text(store(s)->m, recipe_way_RAssetRecipe(), a); RStuffs own = {0};
-        for (size_t k = 0; k < a->parts.n; k++) ADD(known, a->parts.p[k].mat);
-        named(s, said_, all, used, &own);
-        if (a->texture) {
-            RTexture *t = NEW(RTexture, *a->texture); RTextMats mats = {0}; RTexSets sets = {0};      // its lists may be another asset's too
-            for (size_t k = 0; k < t->mats.n; k++) ADD(mats, t->mats.p[k]);
-            for (size_t k = 0; k < t->sets.n; k++) ADD(sets, t->sets.p[k]);
-            t->mats = mats; t->sets = sets; a->texture = t;
-            for (size_t k = 0; k < own.n; k++) {
-                RStuff *o = &own.p[k]; const RTextMat *m = painted(t, o->name);
-                if (!(o->sheen > 0.) || o->color.is || o->sheen_color.is || !m) continue;
-                o->sheen_color = tone(s, &m->b.layers);
-                for (int j = 0; j < 3 && o->sheen_color.is; j++) o->sheen_color.v.c[j] = nap(o->sheen_color.v.c[j]);
-            }
-            for (size_t k = 0; k < own.n; k++) if (burns(s, &own.p[k]) && !painted(t, own.p[k].name)) alight(s, t, &own.p[k]);
-            for (size_t k = 0; k < own.n; k++) if (!fit(s, t, &own.p[k], wrong)) return false;
-        }
-        a->stuffs = own;
-    }
-    for (size_t i = 0; i < recipe(s)->figures.n; i++) {                       // all of them only move something: call_settled
-        RFigureRecipe *f = &recipe(s)->figures.p[i]; RStuffs own = {0};
-        named(s, call_json_text(store(s)->m, recipe_way_RFigureRecipe(), f), all, used, &own);
-        f->stuffs = own;
-    }
-    for (size_t i = 0; i < all->n; i++) {
-        const char *near, *name = quoted(s, all->p[i].name);
-        if (used[i]) continue;
-        near = nearest(s, all->p[i].name, &known);
-        ADD(recipe(s)->warnings, (RWarning){all->p[i].span, recipe_words(call_say(s, "material(%s) is of nothing this recipe makes", name)), recipe_words(near ? call_say(s, "material(%s, ..)", quoted(s, recipe_words(near))) : "give a part mat= that name, or leave it out")});
-    }
-    return true;
-}
 /// What is odd about an asset: never done, or painted where it has no such material.
 static void warned(Star *s) {
     for (size_t i = 0; i < recipe(s)->assets.n; i++) {
@@ -424,6 +239,14 @@ static void warned(Star *s) {
     }
 }
 
+/// Whether anything in it is part of a vehicle.
+static bool drives(const RRecipe *r) {
+    for (size_t i = 0; i < r->assets.n; i++) for (size_t k = 0; k < r->assets.p[i].parts.n; k++) for (const RShape *p = &r->assets.p[i].parts.p[k].shape; p->is == SHAPE_SOLID; p = &p->solid->moved.of) {
+        if (p->solid->is == SOLID_MODEL && p->solid->model->is == OP_VEHICLE) return true;
+        if (p->solid->is != SOLID_MOVED) break;
+    }
+    return false;
+}
 /// A figure physics.sim() began: it moves what others are, and wears nothing.
 static bool only_moves(const RFigureRecipe *f) { return f->sim && !f->parts.n && !f->plates.n && !f->shoes.n && !f->gloves.n && !f->hung.n && !f->beast && !f->texture; }
 bool call_settled(Star *s, CallWrong *wrong) {
@@ -431,7 +254,8 @@ bool call_settled(Star *s, CallWrong *wrong) {
     for (size_t i = 0; i < r->figures.n; i++) figures |= !only_moves(&r->figures.p[i]);
     if (figures || r->place || r->covers.n || r->waters.n) { call_later(s, "a figure, a place, a cover"); return true; }
     asked(s);
-    vehicles(s);
+    if (r->assets.n && !(help(s)->vehicles || !drives(r))) { call_later(s, "vehicle::coat"); return true; }
+    if (help(s)->vehicles) help(s)->vehicles(s);
     // The stones water brings with it are stones, whether or not a recipe says so.
     EVERY_PART(a, p) if (recipe_stony(&p->shape)) ADD(bared, (Part){.name = p->mat, .like = recipe_stony(&p->shape), .span = p->span});
     for (size_t i = 0; i < bared.n; i++) {
@@ -446,7 +270,10 @@ bool call_settled(Star *s, CallWrong *wrong) {
         if (!stuff_of(s, c->name)) say(s, (RStuff){.name = c->name, .color = rgb(k.c[0], k.c[1], k.c[2]), .rough = some(k.c[3]), .metal = some(0.), .marks = true, .span = c->span});
     }
     EVERY_PART(a, p) if (recipe_watery(&p->shape, &falls)) ADD(wet, (Part){.name = p->mat, .falls = falls, .span = p->span});
-    for (size_t i = 0; i < wet.n; i++) if (!watered(s, wet.p[i].name) && !stuff_of(s, wet.p[i].name)) water(s, wet.p[i].name, wet.p[i].falls, wet.p[i].span);
+    for (size_t i = 0; i < wet.n; i++) if (!watered(s, wet.p[i].name) && !stuff_of(s, wet.p[i].name)) {
+        if (!help(s)->water) { call_later(s, "tex::water"); return true; }
+        help(s)->water(s, wet.p[i].name, wet.p[i].falls, wet.p[i].span);
+    }
     // Leaves nothing is said of are leaves all the same.
     EVERY_PART(a, p) {
         const char *like = recipe_leafy(&p->shape); RStuff o = {0};
@@ -466,7 +293,9 @@ bool call_settled(Star *s, CallWrong *wrong) {
     }
     modest(s);
     if (BAD) return true;
-    if (!made_of(s, wrong)) return false;
+    if (!help(s)->made) { call_later(s, "tex::stuff::settle"); return true; }
+    RSpan at = {0}; Text why = {0};
+    if (!help(s)->made(s, &at, &why)) { *wrong = (CallWrong){at, why, {0}}; return false; }
     warned(s);
     return true;
 }
