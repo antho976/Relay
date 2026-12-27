@@ -37,9 +37,12 @@ uint64_t shelf_build(void) {
 
 /// Letters one after another, a 0 after them.
 static const char *said(Mem *m, const char *a, const char *b, const char *c) {
-    Bytes t = {0};
-    bytes_put(m, &t, a, strlen(a)); bytes_put(m, &t, b, strlen(b)); bytes_put(m, &t, c, strlen(c) + 1);
-    return (const char *)t.p;
+    size_t cap = 0, x = strlen(a), y = strlen(b), z = strlen(c);
+    char *t = mem_grow(m, NULL, &cap, x + y + z + 1, 1);
+    memcpy(t, a, x);
+    memcpy(t + x, b, y);
+    memcpy(t + x + y, c, z + 1);
+    return t;
 }
 static const char *path_of(Mem *m, const Shelf *s, const char *kind, const ShelfKey *key) {
     char name[64];
@@ -63,13 +66,14 @@ bool shelf_get(Mem *m, const Shelf *s, const char *kind, const ShelfKey *key, By
 }
 /// A folder and all above it.
 static bool folder(Mem *m, const char *path) {
-    Bytes b = {0};
-    bytes_put(m, &b, path, strlen(path) + 1);
-    for (size_t i = 1; i < b.n; i++) if (b.p[i] == '/' || !b.p[i]) {
-        uint8_t was = b.p[i];
-        b.p[i] = 0;
-        if (mkdir((const char *)b.p, 0777) && errno != EEXIST) return false;
-        b.p[i] = was;
+    size_t cap = 0, n = strlen(path) + 1;
+    char *b = mem_grow(m, NULL, &cap, n, 1);
+    memcpy(b, path, n);
+    for (size_t i = 1; i < n; i++) if (b[i] == '/' || !b[i]) {
+        char was = b[i];
+        b[i] = 0;
+        if (mkdir(b, 0777) && errno != EEXIST) return false;
+        b[i] = was;
     }
     return true;
 }

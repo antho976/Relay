@@ -5,7 +5,8 @@
 
 #define COUNT(list) (sizeof(list) / sizeof *(list))
 /// A function a recipe calls: `a` is {what was given by place, what by name}.
-#define CALL(name) static Val name(Star *s, Val self, const Val *a, const Native *of)
+#define CALL_ARGS Star *s, Val self, const Val *a, const Native *of
+#define CALL(name) static Val name(CALL_ARGS)
 #define UNUSED_ (void)self, (void)a, (void)of
 /// Its options, in order, the first `required` of which must be there, read from `a` into the Bound `b`.
 #define OPTIONS(b, called, required, ...) static const char *const b##_names[] = {__VA_ARGS__}; BOUND(b); if (!star_bind(s, &b, called, b##_names, COUNT(b##_names), required, a[0], a[1])) return WRONG_
@@ -85,6 +86,12 @@ bool call_stuff(Star *s, const Val *a, RStuff *out);          // star_tex `stuff
 extern const HostType call_FIELD;
 RField call_field(Star *s, Val v, const char *what);          // star_tex `field`: a number, or tex.*
 RField call_on_skin(Star *s, Val v, const char *what);        // one that asks nothing of a picture
+/// The coats again with every field in them changed where it stands for itself: what is made of others is made again of theirs.
+RLayers call_layers_with(Star *s, const RLayers *l, RField (*change)(Star *s, const RField *f, const void *by), const void *by);
+RLayers call_layers(Star *s, Val v, const char *what);        // star_tex `layers`: a layer, a material, a name or a list of them
+D3 call_color(Star *s, Val v, const char *what);              // `color`, in linear light
+RLines call_lines(Star *s, Val v, const char *what);          // `lines`
+bool call_hex(Text t, D3 *out);                               // mats `hex`
 Text call_one_of(Bound *b, const char *n, const char *or, const char *const *all, size_t many);      // star_model `one_of`
 static inline Val call_model(Star *s, ROp op) { return BAD ? WRONG_ : call_solid(s, solid_of(s, (RSolid){.is = SOLID_MODEL, .model = NEW(ROp, op)})); }
 double call_share(Bound *b, const char *n, double usual);     // from 0 to 1
@@ -92,9 +99,32 @@ uint32_t call_seeded(Bound *b);
 bool call_reads(Star *s, Text path);
 Text call_listed(Star *s, const char *const *p, size_t n);    // "a, b, c"
 
+double call_above(Bound *b, const char *n, double usual);     // a number above zero
+RRealOpt call_maybe(Bound *b, const char *n);                 // the same, or none
+D3s call_line(Star *s, Val v, const char *what);              // star_model `line`
+RShapes call_some(Star *s, Val v, const char *what);          // a solid, or a list of them
+D2 call_pair(Star *s, Val v, const char *what);               // one number for both, or two
+static inline RShape lathe_of(Star *s, const D2 *p, size_t n, uint32_t seg) { RShapeLathe o = {.seg = seg}; for (size_t i = 0; i < n; i++) ADD(o.prof, p[i]); return (RShape){.is = SHAPE_LATHE, .lathe = o}; }
+
+// ---- what is of more than one stuff: solids, each with the name of its material (star_world `KitValue`)
+typedef struct { CallParts parts; RTextOpt plumb; } CallKit;           // `plumb`: what it is called on a body it hangs from, plumb and free to turn
+extern const HostType call_KIT;
+Val call_kit(Star *s, CallKit k);
+int call_piece_added(Star *s, Val self, Val first, const Val *a);   // star_room `added`
+Val call_mat(Star *s, RLayers l);                              // a material of these coats
+/// One more solid of a material: beside what is of that one already. `call_joined` makes one solid of each lot.
+typedef struct { Text name; RShapes of; } CallLot;
+typedef struct { CallLot *p; size_t n, cap; } CallLots;
+void call_lot(Star *s, CallLots *all, Text name, RShape shape);
+CallKit call_joined(Star *s, const CallLots *all);
+
 // ---- what each file gives a recipe
-extern const Native call_TEXS[], call_ASSETS[], call_SOLIDS[], call_ALONES[], call_ON_SOLID[], call_PHYSICS[];
-extern const size_t call_N_TEXS, call_N_ASSETS, call_N_SOLIDS, call_N_ALONES, call_N_ON_SOLID, call_N_PHYSICS;
+/// Methods of a solid that model.c has; solid.c's table holds them all.
+Val call_on_array(CALL_ARGS), call_on_add(CALL_ARGS), call_on_around(CALL_ARGS), call_on_along(CALL_ARGS), call_on_scatter(CALL_ARGS), call_on_rivets(CALL_ARGS), call_on_lattice(CALL_ARGS),
+    call_on_follow(CALL_ARGS), call_on_wrap(CALL_ARGS), call_on_inset(CALL_ARGS), call_on_extrude(CALL_ARGS), call_on_grooves(CALL_ARGS), call_on_greeble(CALL_ARGS), call_on_blend(CALL_ARGS),
+    call_on_offset(CALL_ARGS), call_on_remesh(CALL_ARGS), call_on_mend(CALL_ARGS), call_on_fit(CALL_ARGS), call_on_trim(CALL_ARGS), call_on_bounds(CALL_ARGS);
+extern const Native call_MODELS[], call_PATHS[], call_TEXS[], call_ASSETS[], call_SOLIDS[], call_ALONES[], call_ON_SOLID[], call_PHYSICS[], call_WORLDS[], call_ROOMS[], call_FORGES[];
+extern const size_t call_N_MODELS, call_N_PATHS, call_N_TEXS, call_N_ASSETS, call_N_SOLIDS, call_N_ALONES, call_N_ON_SOLID, call_N_PHYSICS, call_N_WORLDS, call_N_ROOMS, call_N_FORGES;
 Val call_later(Star *s, const char *name);
 /// `attr` of a kind: a call the Rust has on it and the C has not yet.
 Val call_missing(Star *s, const char *kind, Text name);

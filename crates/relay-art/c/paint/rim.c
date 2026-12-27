@@ -35,9 +35,12 @@ static void lay(Mem *m, Lot *l, float cell, float reach) {
     mem_open(&own);
     Edges pairs = {0};               // a cell, and a length that comes by it
     spots_sized(m, l, 64);
+    size_t left = (size_t)1 << 26;   // steps: an edge past that is as if it were none, or a point far out in space would take all memory there is
     for (uint32_t i = 0; i < l->segs.n; i++) {
         const Rim *s = &l->segs.p[i];
         size_t n = place((double)mostf(ceilf(len(s->e) / cell * 2.f), 1.f));
+        if (n > left) continue;
+        left -= n;
         // As far again as half a step: between two of them it is no farther off.
         float r = reach + cell * 0.25f;
         for (size_t k = 0; k <= n; k++) {
