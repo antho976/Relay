@@ -1,6 +1,5 @@
 // What `eval` of src/lib.rs settles once a recipe has run: what each material is of that nobody said. The `settle` of src/vehicle/coat.rs,
-// src/tex/water.rs and src/tex/stuff.rs are handed in (CallHelp). Its steps are the Rust's, in its order, but for those that only a place
-// (star_place.rs) sets going: they come with its calls.
+// src/tex/water.rs and src/tex/stuff.rs are handed in (CallHelp), and what a place has by itself (place/near.rs). Its steps are the Rust's, in its order.
 #include <math.h>
 #include "call/figure.h"
 #include "call/robot.h"
@@ -297,6 +296,70 @@ static void warned(Star *s) {
     }
 }
 
+// ---- a place
+/// world::bare: the ready stuff a tree's bark and what is built are of in a place, when nothing is said of it; or NULL.
+static const RGrown *first_grown(const RShape *s) {
+    if (s->is != SHAPE_SOLID) return NULL;
+    if (s->solid->is == SOLID_MOVED) return first_grown(&s->solid->moved.of);
+    if (s->solid->is != SOLID_MODEL) return NULL;
+    if (s->solid->model->is == OP_COPIES) return s->solid->model->copies.of.n ? first_grown(&s->solid->model->copies.of.p[0]) : NULL;
+    return recipe_grown(s);
+}
+static const char *bare(const RShape *s, Text mat) {
+    const RGrown *g = first_grown(s);
+    if (!g) return NULL;
+    bool stone = recipe_is(mat, "Stone"), carved = recipe_is(mat, "Carved"), built = g->what.is == GROWN_KIND_KIT || g->what.is == GROWN_KIND_HOUSE;
+    if (g->what.is == GROWN_KIND_TREE && recipe_is(mat, "Bark")) {
+        Text k = g->what.tree.kind;
+        return recipe_is(k, "birch") || recipe_is(k, "palm") ? NULL : recipe_is(k, "dead") ? "dark bark" : recipe_is(k, "spruce") || recipe_is(k, "pine") ? "pine bark" : "bark";
+    }
+    if (g->what.is == GROWN_KIND_RUIN && (stone || carved)) return "mossy ruin";
+    if ((g->what.is == GROWN_KIND_GOTHIC || g->what.is == GROWN_KIND_CASTLE) && (stone || carved)) return carved ? "carved" : "masonry";
+    if (built && (stone || recipe_is(mat, "Mortar"))) return "paving stone";
+    if (built && recipe_is(mat, "Plaster")) return "old plaster";
+    if (built && recipe_is(mat, "Brick")) return "old brick";
+    if (built && recipe_is(mat, "Clay")) return "old tiles";
+    if ((built || g->what.is == GROWN_KIND_PROP) && recipe_is(mat, "Wood")) return "old wood";
+    if ((built || g->what.is == GROWN_KIND_PROP) && recipe_is(mat, "Beams")) return "old beams";
+    return g->what.is == GROWN_KIND_MASSIF && (stone || recipe_is(mat, "Rock")) ? "cliff" : NULL;
+}
+/// What stands in a street by itself is of what it was made of there: a name alone is white to an engine. But not what is made below where
+/// nothing is said of it: a plain stuff called Water would leave a brook of the recipe bare glass.
+static void near_stuffs(Star *s) {
+    for (size_t i = 0; i < recipe(s)->assets.n; i++) {
+        const RAssetRecipe *a = &recipe(s)->assets.p[i];
+        if (a->name.n < 7 || memcmp(a->name.p, "SM_Near", 7)) continue;
+        for (size_t k = 0; k < a->stuffs.n; k++) {
+            const RStuff *o = &a->stuffs.p[k]; bool made = false, falls;
+            EVERY_PART(b, p) if (recipe_alike(p->mat, o->name)) made |= recipe_watery(&p->shape, &falls) || recipe_stony(&p->shape) || bare(&p->shape, p->mat);
+            if (!made && !stuff_of(s, o->name) && !covered(s, o->name)) say(s, *o);
+        }
+    }
+}
+/// Rain on a place is on all that is laid there. And it comes out of cloud: a sky of layers is shut over it and shows no stars, unless a
+/// recipe says them.
+static void rained(Star *s) {
+    RPlace *p = recipe(s)->place;
+    if (!p || !p->rain.is) return;
+    double rain = p->rain.v; const Json *kind = json_get(&p->sky.v, "kind");
+    if (p->sky.is && p->sky.v.kind == JSON_OBJECT && rain >= 0.4 && (json_is(kind, "night") || json_is(kind, "dusk") || json_is(kind, "dawn") || json_is(kind, "torn"))) {
+        const struct { const char *key; double v; bool is; } MORE[] = {{"clouds", 0.5 + 0.5 * rain, true}, {"stars", 0., true}, {"power", 0.45, json_is(kind, "night")}};     // no moon comes through that
+        JsonOut o = json_out(store(s)->m, false); JsonWrong w;
+        json_open(&o, '{');
+        for (size_t i = 0; i < p->sky.v.n; i++) { json_key_n(&o, p->sky.v.pairs[i].key, p->sky.v.pairs[i].len); json_put(&o, &p->sky.v.pairs[i].is); }
+        for (size_t i = 0; i < COUNT(MORE); i++) {
+            bool said = false;
+            for (size_t k = 0; k < p->sky.v.n; k++) said |= p->sky.v.pairs[k].len == strlen(MORE[i].key) && !memcmp(p->sky.v.pairs[k].key, MORE[i].key, p->sky.v.pairs[k].len);
+            if (said || !MORE[i].is) continue;
+            json_key(&o, MORE[i].key);
+            json_real(&o, MORE[i].v);
+        }
+        json_close(&o, '}');
+        if (!json_read(store(s)->m, o.to.p, o.to.n, &p->sky.v, &w)) give_up("a sky that was read is none");
+    }
+    for (size_t i = 0; i < recipe(s)->covers.n; i++) if (!recipe(s)->covers.p[i].rain.is) recipe(s)->covers.p[i].rain = p->rain;
+}
+
 /// Whether anything in it is part of a vehicle.
 static bool drives(const RRecipe *r) {
     for (size_t i = 0; i < r->assets.n; i++) for (size_t k = 0; k < r->assets.p[i].parts.n; k++) if (vehicle_of(&r->assets.p[i].parts.p[k].shape)) return true;
@@ -305,12 +368,17 @@ static bool drives(const RRecipe *r) {
 }
 bool call_settled(Star *s, CallWrong *wrong) {
     RRecipe *r = recipe(s); Parts bared = {0}, wet = {0}; RTexts own = {0}; bool falls = false;
-    if (r->place) { call_later(s, "a place"); return true; }
     asked(s);
-    if (!help(s)->vehicles && drives(r)) { call_later(s, "vehicle::coat"); return true; }
+    if (r->place && !help(s)->grow) { call_later(s, "place::near"); return true; }
+    if (r->place) help(s)->grow(s);
+    if (BAD) return true;
+    near_stuffs(s);
+    if (r->assets.n && !(help(s)->vehicles || !drives(r))) { call_later(s, "vehicle::coat"); return true; }
     if (help(s)->vehicles) help(s)->vehicles(s);
     // The stones water brings with it are stones, whether or not a recipe says so.
     EVERY_PART(a, p) if (recipe_stony(&p->shape)) ADD(bared, (Part){.name = p->mat, .like = recipe_stony(&p->shape), .span = p->span});
+    // So has a place's tree its bark, and what was built there its stone: what a recipe paints is left as it is said.
+    if (r->place) EVERY_PART(a, p) if (!a->texture && bare(&p->shape, p->mat)) ADD(bared, (Part){.name = p->mat, .like = bare(&p->shape, p->mat), .span = p->span});
     for (size_t i = 0; i < bared.n; i++) {
         const Part *b = &bared.p[i];
         if (covered(s, b->name) || stuff_of(s, b->name) || tiled(s, b->name)) continue;
@@ -319,6 +387,7 @@ bool call_settled(Star *s, CallWrong *wrong) {
     }
     if (r->covers.n && !help(s)->covered) { call_later(s, "tex::cover::unlaid"); return true; }
     if (r->covers.n) help(s)->covered(s);
+    rained(s);
     for (size_t i = 0; i < r->covers.n; i++) {
         const RCover *c = &r->covers.p[i]; RReal4 k = plain(c);
         if (!stuff_of(s, c->name)) say(s, (RStuff){.name = c->name, .color = rgb(k.c[0], k.c[1], k.c[2]), .rough = some(k.c[3]), .metal = some(0.), .marks = true, .span = c->span});

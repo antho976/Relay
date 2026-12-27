@@ -10,7 +10,7 @@ void review_looks(Mem *m, BodyOf *b, const void *glb, size_t n, void *shelf, uns
     LookMats all = {0};
     LookKit kit;
     const char *why;
-    bool good = thing_read(m, glb, n, b->name, &model, &look, &notes, &why);
+    bool good = viewed_read(m, glb, n, b->name, &model, &look, &notes, &why);
     look_kit(&kit, m, shelf, threads);
     if (good) all = look_of(&kit, &look, model.mats.p, model.mats.n, &notes);
     b->looks.n = 0;

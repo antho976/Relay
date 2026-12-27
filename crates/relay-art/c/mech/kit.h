@@ -55,69 +55,69 @@ typedef struct {
 } Kit;
 enum { KIT_LINKS = 5 };                                     // how many bones lie along a hose
 
-Kit kit_new(Mem *m, const ForgeNeeds *needs, float fine, float scale);
-V2s kit_inset(Mem *m, V2s o, float d);                      // an outline moved inward by `d`, its corners mitred; it turns to the left
-V2s kit_cut(Mem *m, float w, float h, float c);             // a rectangle with its corners cut off
-V2s kit_corners(Mem *m, float w, float h, F4 c);            // the same, each corner by itself: right low, right high, left high, left low
-V2s kit_sect(Mem *m, float w, float f, float b, float c, size_t n);     // across a limb: `w` to either side, `f` to its front, `b` to its back, corners taken off by `c`, `n` steps round each
-V2s kit_ring(Mem *m, float r, size_t n);
-V3s kit_bow(Mem *m, V3 a, V3 da, V3 b, V3 db, float long_, size_t n);   // a line of `n` places that leaves each end the way it is given and is so long: a hose
-V2s kit_across(Mem *m, Secs sec, float z);                  // the section of a shell at `z`, between those it is given by
-Secs kit_rounder(Kit *k, Secs sec);                         // with more sections between, on a curve through those it has
-Fr kit_quad(Mem *m, const V3 p[4], V3 up, float gap, V2s *outline);     // the frame of a side by its four corners, and its outline in it, `gap` in all round
-bool kit_hosed(const char *name, uint32_t *n, uint32_t *i); // which hose a bone lies along, and which of its bones it is
-void kit_sorted(Secs s);                                    // by how far along
-V2s kit_put_in(Mem *m, V2s l, size_t at, V2 p);
-V2s kit_apart(V2s l);                                       // without those that are as the one before
-size_t kit_faces(const Kit *k);
+Kit chassis_new(Mem *m, const ForgeNeeds *needs, float fine, float scale);
+V2s chassis_inset(Mem *m, V2s o, float d);                      // an outline moved inward by `d`, its corners mitred; it turns to the left
+V2s chassis_cut(Mem *m, float w, float h, float c);             // a rectangle with its corners cut off
+V2s chassis_corners(Mem *m, float w, float h, F4 c);            // the same, each corner by itself: right low, right high, left high, left low
+V2s chassis_sect(Mem *m, float w, float f, float b, float c, size_t n);     // across a limb: `w` to either side, `f` to its front, `b` to its back, corners taken off by `c`, `n` steps round each
+V2s chassis_ring(Mem *m, float r, size_t n);
+V3s chassis_bow(Mem *m, V3 a, V3 da, V3 b, V3 db, float long_, size_t n);   // a line of `n` places that leaves each end the way it is given and is so long: a hose
+V2s chassis_across(Mem *m, Secs sec, float z);                  // the section of a shell at `z`, between those it is given by
+Secs chassis_rounder(Kit *k, Secs sec);                         // with more sections between, on a curve through those it has
+Fr chassis_quad(Mem *m, const V3 p[4], V3 up, float gap, V2s *outline);     // the frame of a side by its four corners, and its outline in it, `gap` in all round
+bool chassis_hosed(const char *name, uint32_t *n, uint32_t *i); // which hose a bone lies along, and which of its bones it is
+void chassis_sorted(Secs s);                                    // by how far along
+V2s chassis_put_in(Mem *m, V2s l, size_t at, V2 p);
+V2s chassis_apart(V2s l);                                       // without those that are as the one before
+size_t chassis_faces(const Kit *k);
 
-void kit_bone(Kit *k, const char *name, const char *parent, V3 at);
-V3 kit_of(const Kit *k, const char *name);                  // where a bone is, as if this side were the left
-void kit_on(Kit *k, const char *bone);
-static inline void kit_stuff(Kit *k, Stuff s) { k->stuff = s; }
-static inline void kit_glow(Kit *k, V3 into) { k->stuff = MECH_GLOW; k->sink = into; }      // what shines, and which way and how far it is drawn in when it goes out
-static inline bool kit_right(const Kit *k) { return k->flip; }
-static inline bool kit_small(const Kit *k) { return k->fine >= 0.6f; }                      // whether the small work of a size is worth its triangles
-void kit_sooty(Kit *k, V3 at, float r);
-size_t kit_seg(const Kit *k, float r);                      // how many sides something round of that radius has
+void chassis_bone(Kit *k, const char *name, const char *parent, V3 at);
+V3 chassis_of(const Kit *k, const char *name);                  // where a bone is, as if this side were the left
+void chassis_on(Kit *k, const char *bone);
+static inline void chassis_stuff(Kit *k, Stuff s) { k->stuff = s; }
+static inline void chassis_glow(Kit *k, V3 into) { k->stuff = MECH_GLOW; k->sink = into; }      // what shines, and which way and how far it is drawn in when it goes out
+static inline bool chassis_right(const Kit *k) { return k->flip; }
+static inline bool chassis_small(const Kit *k) { return k->fine >= 0.6f; }                      // whether the small work of a size is worth its triangles
+void chassis_sooty(Kit *k, V3 at, float r);
+size_t chassis_seg(const Kit *k, float r);                      // how many sides something round of that radius has
 /// The same on both sides: what is in it builds the left.
 #define BOTH(k) for (int side_ = 0; side_ < 2 ? ((k)->flip = side_ != 0, true) : ((k)->flip = false); side_++)
 
-void kit_rings(Kit *k, Rows rings, bool low, bool high);
-void kit_steps(Kit *k, Fr fr, V2s outline, V2s steps);
-void kit_plate(Kit *k, Fr fr, V2s outline, float t, float b);
-void kit_panel(Kit *k, Fr fr, V2s outline, float t, float b, float rim, float lift);
-void kit_block(Kit *k, Fr fr, V3 size, float b);
-void kit_turned(Kit *k, Fr fr, V2s prof);
-void kit_turned_by(Kit *k, Fr fr, V2s prof, size_t n);
-void kit_drum(Kit *k, Fr fr, float r, float h, float b);
-void kit_pipe(Kit *k, Fr fr, float out, float inn, float h, float b);
-void kit_hub(Kit *k, Fr fr, float r, float h);
-void kit_bolt(Kit *k, Fr fr, float r);
-void kit_bolts(Kit *k, Fr fr, V2s at, float r);
-void kit_shell(Kit *k, Fr fr, Secs sec, float b);
-void kit_tub(Kit *k, Fr fr, Secs sec, float b, float wall, float deep);
-void kit_lined(Kit *k, Fr fr, Secs sec, float b, Floats at, float w);
-void kit_studs(Kit *k, V2s at, float r);
-Fr kit_clad(Kit *k, Fr fr, Secs sec, V2 z, V2 a, float t, float b);
-void kit_tube(Kit *k, V3s line, float r, float less, size_t n);         // as thick as `r - less * t` at `t` of its way
-void kit_hose(Kit *k, const char *from, V3 a, V3 da, const char *to, V3 b, V3 db, float slack, float r);
-void kit_nut(Kit *k, V3 p, V3 d, float r);
-void kit_cable(Kit *k, V3s through, float r);
-void kit_ram(Kit *k, const char *name, const char *from, V3 a, const char *to, V3 b, float r);
-void kit_louvres(Kit *k, Fr fr, float w, float h, size_t n, float deep);
-void kit_lens(Kit *k, Fr fr, float r, float deep);
-void kit_letters(Kit *k, Fr fr, const char *what, float high);
-void kit_print(Kit *k, Fr fr, const char *what, float high);
-void kit_stripes(Kit *k, Fr fr, float w, float h, size_t n);
-void kit_seam(Kit *k, Fr fr, V2s line, float w);
-void kit_slots(Kit *k, Fr fr, float w, float h, size_t n);
-void kit_hatch(Kit *k, Fr fr, float w, float h);
-void kit_grab(Kit *k, Fr fr, float w, float off, float r);
+void chassis_rings(Kit *k, Rows rings, bool low, bool high);
+void chassis_steps(Kit *k, Fr fr, V2s outline, V2s steps);
+void chassis_plate(Kit *k, Fr fr, V2s outline, float t, float b);
+void chassis_panel(Kit *k, Fr fr, V2s outline, float t, float b, float rim, float lift);
+void chassis_block(Kit *k, Fr fr, V3 size, float b);
+void chassis_turned(Kit *k, Fr fr, V2s prof);
+void chassis_turned_by(Kit *k, Fr fr, V2s prof, size_t n);
+void chassis_drum(Kit *k, Fr fr, float r, float h, float b);
+void chassis_pipe(Kit *k, Fr fr, float out, float inn, float h, float b);
+void chassis_hub(Kit *k, Fr fr, float r, float h);
+void chassis_bolt(Kit *k, Fr fr, float r);
+void chassis_bolts(Kit *k, Fr fr, V2s at, float r);
+void chassis_shell(Kit *k, Fr fr, Secs sec, float b);
+void chassis_tub(Kit *k, Fr fr, Secs sec, float b, float wall, float deep);
+void chassis_lined(Kit *k, Fr fr, Secs sec, float b, Floats at, float w);
+void chassis_studs(Kit *k, V2s at, float r);
+Fr chassis_clad(Kit *k, Fr fr, Secs sec, V2 z, V2 a, float t, float b);
+void chassis_tube(Kit *k, V3s line, float r, float less, size_t n);         // as thick as `r - less * t` at `t` of its way
+void chassis_hose(Kit *k, const char *from, V3 a, V3 da, const char *to, V3 b, V3 db, float slack, float r);
+void chassis_nut(Kit *k, V3 p, V3 d, float r);
+void chassis_cable(Kit *k, V3s through, float r);
+void chassis_ram(Kit *k, const char *name, const char *from, V3 a, const char *to, V3 b, float r);
+void chassis_louvres(Kit *k, Fr fr, float w, float h, size_t n, float deep);
+void chassis_lens(Kit *k, Fr fr, float r, float deep);
+void chassis_letters(Kit *k, Fr fr, const char *what, float high);
+void chassis_print(Kit *k, Fr fr, const char *what, float high);
+void chassis_stripes(Kit *k, Fr fr, float w, float h, size_t n);
+void chassis_seam(Kit *k, Fr fr, V2s line, float w);
+void chassis_slots(Kit *k, Fr fr, float w, float h, size_t n);
+void chassis_hatch(Kit *k, Fr fr, float w, float h);
+void chassis_grab(Kit *k, Fr fr, float w, float off, float r);
 
 // ---- the machines: drone.c, spider.c, android.c, walker.c
-void kit_drone(Kit *k, const char *number);
-void kit_spider(Kit *k, const char *number, uint32_t legs);
-void kit_android(Kit *k, const char *number);
-void kit_walker(Kit *k, const char *number);
-Floats kit_ways(uint32_t legs);                             // which way each leg of a spider's left goes from the body, degrees from ahead
+void chassis_drone(Kit *k, const char *number);
+void chassis_spider(Kit *k, const char *number, uint32_t legs);
+void chassis_android(Kit *k, const char *number);
+void chassis_walker(Kit *k, const char *number);
+Floats chassis_ways(uint32_t legs);                             // which way each leg of a spider's left goes from the body, degrees from ahead

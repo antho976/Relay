@@ -190,7 +190,7 @@ Doc *ask_viewing(Mem *m, const AskTool *t, const Json *req) {
         DrawModel model;
         Look look;
         Notes notes = {0};
-        if (!thing_read(m, glb.p, glb.n, name, &model, &look, &notes, &why)) return folder_fail(m, why);
+        if (!viewed_read(m, glb.p, glb.n, name, &model, &look, &notes, &why)) return folder_fail(m, why);
         mats = model.mats;
     } else for (size_t i = 0; i < a->parts.n; i++) for (int in = 0; in < 2; in++) {
         const RPart *p = &a->parts.p[i];

@@ -53,6 +53,8 @@ static void rope_one(const Roping *a, Mem *own, size_t which) {
         for (size_t j = 0; j < steps; j++) { AT(r.up, j) = unit(flat_on(AT(r.up, j), AT(ways, j))); AT(r.side, j) = cross(AT(r.up, j), AT(ways, j)); }
     }
     const uint32_t *in = heap_at(&a->hairs, heap);
+    // Room for all there can be at once: what is not used of it is never touched, and a list that grows is there twice meanwhile.
+    r.at.p = mem_grow(a->m, NULL, &r.at.cap, heap_n(&a->hairs, heap) * few->n, sizeof *r.at.p);
     for (size_t h = 0, n = heap_n(&a->hairs, heap); h < n; h++) {
         const uint32_t k = in[h], i = AT(few->which, k);
         if (led->third >= 0 && floorf(luck_of(g->seed, i, 43) * 3.f) != (float)led->third) continue;
@@ -156,7 +158,7 @@ static float surface(const GroomRope *r, float a, float v) {
     const float *row = SPAN(r->round, x.k * sides, 2 * sides);
     return mix(mix(row[k], row[next], fract(y)), mix(row[sides + k], row[sides + next], fract(y)), x.t);
 }
-typedef struct { float deep; uint32_t i; GroomRopeAt a, b; size_t at; } Bit;
+typedef struct { float deep; uint32_t i; GroomRopeAt a, b; uint32_t at; } Bit;
 LIST(Bit, Bits);
 static int deeper(const void *x, const void *y) {
     const Bit *a = x, *b = y;
@@ -175,12 +177,13 @@ GroomSheet groom_unrolled(Mem *m, const Groom *g, const GroomRope *r, const Groo
     mem_open(&own);
     // Piece by piece, the deepest first: a hair of a plait is now under and now over.
     Bits parts = {0};
+    parts.p = mem_grow(&own, NULL, &parts.cap, r->at.n, sizeof *parts.p);
     for (size_t k = 0; k < r->hairs.n; k++) for (size_t j = AT(r->from, k); j + 1 < AT(r->from, k + 1); j++) {
         GroomRopeAt a = AT(r->at, j), b = AT(r->at, j + 1);
         b.round = a.round + remf(b.round - a.round + 0.5f, 1.f) - 0.5f;
         if (fabsf(b.round - a.round) > 0.2f) continue;
         float deep = 0.5f * (a.out / surface(r, a.round, a.v) + b.out / surface(r, b.round, b.v));
-        if (deep > 0.35f) PUSH(&own, parts, (Bit){deep, AT(s->which, AT(r->hairs, k)), a, b, parts.n});
+        if (deep > 0.35f) PUSH(&own, parts, (Bit){deep, AT(s->which, AT(r->hairs, k)), a, b, (uint32_t)parts.n});
     }
     if (parts.n) qsort(parts.p, parts.n, sizeof(Bit), deeper);
     V3 glow;

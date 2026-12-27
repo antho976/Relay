@@ -25,9 +25,9 @@ const char *mech_stuff_name(MechStuff s) {
 static Kit works(Mem *m, const RRobot *r, const ForgeNeeds *needs, float fine) {
     // Each is drawn at one height, and is as large as asked.
     bool drone = recipe_is(r->kind, "drone"), spider = recipe_is(r->kind, "spider"), person = recipe_is(r->kind, "humanoid"); float own = drone ? 0.36f : spider ? 0.90f : person ? 1.8f : 8.f;
-    Kit k = kit_new(m, needs, fine, (float)r->height / own); const char *number = rig_words(m, "%.*s", (int)r->number.n, r->number.p);
+    Kit k = chassis_new(m, needs, fine, (float)r->height / own); const char *number = rig_words(m, "%.*s", (int)r->number.n, r->number.p);
     k.tall = own;
-    if (drone) kit_drone(&k, number); else if (spider) kit_spider(&k, number, r->legs); else if (person) kit_android(&k, number); else kit_walker(&k, number);
+    if (drone) chassis_drone(&k, number); else if (spider) chassis_spider(&k, number, r->legs); else if (person) chassis_android(&k, number); else chassis_walker(&k, number);
     return k;
 }
 /// By what holds it, a bone by its name before every hose, and then by its stuff.
@@ -41,7 +41,7 @@ const MechBuilt *mech_built(Mem *m, const RRobot *r, const ForgeNeeds *needs) {
     size_t cap = 0; MechBuilt *out = mem_grow(m, NULL, &cap, 1, sizeof *out); Mem work; float fine = 0.22f;
     // What it is too fine at is made to one side and thrown away.
     for (size_t i = 0; i + 1 < COUNT(FINE); i++) {
-        mem_open(&work); Kit k = works(&work, r, needs, FINE[i]); size_t faces = kit_faces(&k); mem_close(&work);
+        mem_open(&work); Kit k = works(&work, r, needs, FINE[i]); size_t faces = chassis_faces(&k); mem_close(&work);
         if (faces <= r->tris) { fine = FINE[i]; break; }
     }
     Kit k = works(m, r, needs, fine); *out = (MechBuilt){.bones = k.bones, .soot = k.soot};

@@ -21,6 +21,16 @@ static const Craft *craft(struct MakeCrafts *c, const RVehicleSpec *of) {
     pthread_mutex_unlock(&c->lock);
     return found;
 }
+// ---- what grows
+static const Mesh *no_file(void *of, const char *path, const char *const **mats, size_t *n) { (void)of; (void)path; (void)mats; (void)n; return NULL; }
+/// What ivy climbs, a castle stands on, a ruin was. As in the Rust, no model that was read is had here.
+static Why climbed(void *of, Mem *m, const RShape *s, size_t most_, Mesh *out) {
+    const MakeNeeds *n = of;
+    Makers by = n->by;
+    by.file = no_file;
+    Shape shape = make_shape(m, s, &n->tool->kit);
+    return model_thinned(m, &shape, &by, most_, out);
+}
 static Why other(void *of, Mem *mem, const Op *op, const Makers *by, Mesh *out) {
     MakeNeeds *n = of;
     const ROp *o = op->other.what;
@@ -30,7 +40,12 @@ static Why other(void *of, Mem *mem, const Op *op, const Makers *by, Mesh *out) 
             const Craft *c = craft(n->crafts, &o->vehicle.of);
             return vehicle_mesh(mem, c, o->vehicle.part, fewer, NULL, out);
         }
-        case R_OP_GROWN: return not_yet(mem, "what grows and what is built (world)");
+        case R_OP_GROWN: {
+            RGrown g = o->grown;
+            if (op->other.level) g.level = op->other.level;
+            WorldNeeds world = {.of = n, .threads = by->threads, .kept = &n->tool->grown, .thinned = climbed};
+            return room_grow(mem, &g, &world, out);
+        }
         case R_OP_FORGED: return make_forged(&writer, mem, &o->forged, &n->crafts->robots, &n->crafts->mem, &n->crafts->lock, by->threads, out);
         case R_OP_TIED: {
             Mesh on;

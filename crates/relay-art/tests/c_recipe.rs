@@ -147,7 +147,10 @@ fn help() -> *const c_void {
     extern "C" { fn make_open(set: *const Set) -> *mut c_void; fn make_helped(tool: *mut c_void) -> *mut *const c_void; }
     thread_local! { static HELP: *const c_void = unsafe {
         let at = make_helped(make_open(&Set { threads: 1, shelf: std::ptr::null() }));
+        extern "C" { fn stead_help(h: *mut c_void); }
         for (i, f) in [(0, help_render as *const c_void), (10, help_room as _), (11, help_room_stuff as _), (12, help_room_coats as _), (13, help_room_sheen as _), (14, help_room_whole as _)] { *at.add(i) = f }
+        // A room's too are the C's, unless they are to be the Rust's.
+        if std::env::var("RECIPE_ROOMS").is_err() { stead_help(at.cast()) }
         at.cast()
     } }
     HELP.with(|h| *h)
@@ -554,6 +557,22 @@ fn every_weapon_and_its_paint() {
 fn calls() -> String { include_str!("c_recipe/calls.txt").to_string() }
 #[test]
 fn wrong_uses_are_told_the_same() { hold(wrong_uses(&calls(), std::env::var("RECIPE_SEED").ok().and_then(|s| s.parse().ok()).unwrap_or(7)), "wrong uses") }
+
+/// Places: wrong uses of their calls, and made-up ones with all that they have by themselves. SEED=, N=.
+#[test]
+fn places_are_told_the_same() { hold(wrong_uses(include_str!("c_recipe/places.txt"), std::env::var("RECIPE_SEED").ok().and_then(|s| s.parse().ok()).unwrap_or(7)), "wrong uses of a place") }
+#[path = "c_recipe/made_place.rs"]
+mod made_place;
+use made_place::made_up_place;
+#[test]
+fn made_up_places_say_the_same() {
+    let n = |k: &str, or: u32| std::env::var(k).ok().and_then(|s| s.parse().ok()).unwrap_or(or);
+    let from = n("SEED", 0);
+    let all: Vec<_> = (from..from + n("N", 60)).map(|i| (format!("place {i}"), made_up_place(i))).collect();
+    let ran = all.iter().filter(|a| in_rust(&a.1).map_err(|e| if std::env::var("RECIPE_TOLD").is_ok() { eprintln!("{} {}:{} {}", a.0, e.at.line, e.at.col, e.message) }).is_ok()).count();
+    println!("made-up places that run: {ran} of {}", all.len());
+    hold(all, "made-up places");
+}
 
 // ------------------------------------------------------------------ the names there are
 
