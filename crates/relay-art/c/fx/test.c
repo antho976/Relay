@@ -63,8 +63,7 @@ static void looked(Mem *m, const FxAsk *a, uint32_t *s, unsigned threads) {
     V3 round[2] = {v3(-1.f, -1.f, -1.f), v3(1.f, 1.f, 2.f)};
     Eye eye = eye_fit(&v, (const uint32_t[2]){160, 120}, round, 2, v3(0.f, 0.f, .5f), 1.5f);
     V3 at[2] = {v3(-.8f, .1f, 1.4f), v3(.7f, -.2f, .4f)}, past[2][5], body[40];
-    V3s pasts[2];
-    for (int i = 0; i < 2; i++) { for (int k = 0; k < 5; k++) past[i][k] = add(at[k % 2], some(s, .4f)); pasts[i] = (V3s){past[i], 5, 5}; }
+    for (int i = 0; i < 2; i++) { for (int k = 0; k < 5; k++) { V3 by = some(s, .4f); past[i][k] = add(at[k % 2], by); } }
     for (int i = 0; i < 40; i++) { V3 p = some(s, 1.f); body[i] = p; }
     // A trail has as many moments behind it as places.
     V3s before[5];
