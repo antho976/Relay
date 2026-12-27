@@ -1,6 +1,7 @@
 // See call.h.
 #include "ask/call.h"
 #include "ask/thing.h"
+#include "forge/forge.h"
 #include "other/blake3/blake3.h"
 #include "render/cover.h"
 #include "review/cut.h"
@@ -255,6 +256,7 @@ static bool model_of(Reader *r, const ThingAsk *t, DrawModel *out, LookMats *mat
     Bytes b = {0};
     Look look;
     Notes unsaid = {0};
+    ForgeLooks loose = {0};
     if (folder_figure(t->of)) {
         if (!bytes_of(r, t->of, &b, &why)) return fail(r, why);
         file = file ? file + 1 : t->of;
@@ -283,8 +285,11 @@ static bool model_of(Reader *r, const ThingAsk *t, DrawModel *out, LookMats *mat
         }
         if (!thing_read(r->m, b.p, b.n, name, out, &look, &unsaid, &why)) return fail(r, why);
         if (again) named_again(r->m, out, &own, a);
+        // What the build says of what is laid on another with nothing to hold it, one who only looks at pictures hears too.
+        if (again && !a->scenic && rel == r->rel) loose = unheld_looks(r->m, &own, &a->parts, r->t->threads);
     }
     *mats = look_of(&r->look, &look, out->mats.p, out->mats.n, notes);
+    for (size_t i = 0; i < loose.n; i++) PUSH(r->m, *notes, ask_say(r->m, "%s: %s. %s", name, loose.p[i].message, loose.p[i].fix));
     return true;
 }
 /// What an ask says of materials, laid over what they are: `"*"` first, then each by its name.
