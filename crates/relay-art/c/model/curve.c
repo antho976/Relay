@@ -123,6 +123,8 @@ D3s curve_fair(Mem *mem, D3s of, bool closed, size_t each) {
     if (!closed) PUSH(mem, out, AT(p, n - 1));
     return out;
 }
+/// As the library of the Rust (1.100) has it, which does not ask that of C.
+static double atanh_(double x) { return 0.5 * log1p(2. * x / (1. - x)); }
 D3s curve_hang(Mem *mem, D3 a, D3 b, double slack, size_t n) {
     D3 d = dsub(b, a);
     double h = hypot(d.c[0], d.c[1]), v = d.c[2], l = dlen(d) * (1. + most(slack, 1e-6));
@@ -135,7 +137,7 @@ D3s curve_hang(Mem *mem, D3 a, D3 b, double slack, size_t n) {
     // The curve z = c cosh((x - m) / c) of that length.
     double want = sqrt(l * l - v * v) / h, lo = 1e-6, hi = 60.;
     for (int i = 0; i < 80; i++) { double u = (lo + hi) / 2.; if (sinh(u) / u < want) lo = u; else hi = u; }
-    double c = h / (lo + hi), m = h / 2. - c * atanh(v / l), z0 = c * cosh((0. - m) / c);
+    double c = h / (lo + hi), m = h / 2. - c * atanh_(v / l), z0 = c * cosh((0. - m) / c);
     for (size_t i = 0; i <= n * 4; i++) {
         double x = h * (double)i / (double)(n * 4);
         PUSH(mem, fine, d3(a.c[0] + d.c[0] * x / h, a.c[1] + d.c[1] * x / h, a.c[2] + c * cosh((x - m) / c) - z0));
@@ -537,7 +539,7 @@ Why curve_thread(Mem *mem, const Thread *s, Mesh *out) {
     static const double TURN[4][2] = {{0., 0.}, {0.375, 1.}, {0.5, 1.}, {0.875, 0.}};
     size_t n = upper_n(s->seg, 8);
     double asked = ceil(s->h / s->pitch);
-    if (!(asked < 1e9 / 4. / (double)n)) return "a thread of more turns than there is room for";
+    if (!(asked < 2e7 / 4. / (double)n)) return "a thread of more turns than there is room for";
     int64_t turns = whole(asked) + 1;
     // A row of points from the thread's one end to the other for each place round it; the ends run out.
     Skin k = {0};

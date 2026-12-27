@@ -118,17 +118,17 @@ bool order_round(Mem *mem, const Mesh *m, const char *how, Mesh *out);          
 // ---- letters and drawn outlines (text.c, font.c)
 typedef struct { D2s outer; Flats holes; } Letter;
 LIST(Letter, Letters);
-extern const char *const TEXT_FONTS[3];
+extern const char *const LETTER_FONTS[3];
 /// The bytes of the two fonts, serif and sans (assets/fonts): whoever starts the program reads them.
 typedef struct { const uint8_t *p; size_t n; } FontFile;
 typedef struct { FontFile serif, sans; } Fonts;
-Letters text_regions(Mem *mem, Flats loops, const Flatwork *flat);
+Letters letter_regions(Mem *mem, Flats loops, const Flatwork *flat);
 /// A text's outlines (UTF-8), capitals `size` high; `align` 0 starts at x = 0, 0.5 is about it, 1 ends there.
-Why text_written(Mem *mem, const char *text, double size, const char *font, double spacing, double align, double wide, const Fonts *fonts, const Flatwork *flat, Letters *out);
-void text_middle(Letters *l, double size);
-Why text_svg(Mem *mem, const char *d, const Maybe *size, Flats *out);
-Shape text_slab(Mem *mem, Letters l, double t, double bev);     // `t` thick from z = 0 up, one solid
-Shape text_tubes(Mem *mem, Letters l, double r, double z);      // glass bent along the outlines
+Why letter_written(Mem *mem, const char *text, double size, const char *font, double spacing, double align, double wide, const Fonts *fonts, const Flatwork *flat, Letters *out);
+void letter_middle(Letters *l, double size);
+Why letter_svg(Mem *mem, const char *d, const Maybe *size, Flats *out);
+Shape letter_slab(Mem *mem, Letters l, double t, double bev);     // `t` thick from z = 0 up, one solid
+Shape letter_tubes(Mem *mem, Letters l, double r, double z);      // glass bent along the outlines
 
 // ---- a step of a solid (work.c)
 typedef enum {

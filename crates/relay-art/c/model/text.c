@@ -5,7 +5,7 @@
 #include "model/font.h"
 #include "model/in.h"
 
-const char *const TEXT_FONTS[3] = {"serif", "sans", "runes"};
+const char *const LETTER_FONTS[3] = {"serif", "sans", "runes"};
 
 // ---- an outline being followed, its curves cut into short straight steps, none farther off a curve than `near`
 typedef struct { Mem *mem; Flats all; D2 at; double near; } Pen;
@@ -56,7 +56,7 @@ static void letter_bend(void *of, V2 a, V2 p) { pen_quad(of, of_v2(a), of_v2(p))
 // ---- outlines to shapes with their holes
 static double area_of(const Flats *l) { double s = -0.; for (size_t i = 0; i < l->n; i++) s += loop_area2(AT(*l, i)); return s; }
 static void turn_over(Flats *l) { for (size_t i = 0; i < l->n; i++) { D2s *q = &AT(*l, i); for (size_t j = 0; j < q->n / 2; j++) { D2 x = q->p[j]; q->p[j] = q->p[q->n - 1 - j]; q->p[q->n - 1 - j] = x; } } }
-Letters text_regions(Mem *mem, Flats loops, const Flatwork *flat) {
+Letters letter_regions(Mem *mem, Flats loops, const Flatwork *flat) {
     Flats own = {0};
     Letters out = {0};
     for (size_t i = 0; i < loops.n; i++) {
@@ -86,7 +86,7 @@ static Shape copied(Mem *mem, Shapes of) {
     for (uint32_t i = 0; i < of.n; i++) PUSH(mem, op->copies, (Put){i, xf_none()});
     return model_shape(op);
 }
-Shape text_slab(Mem *mem, Letters l, double t, double bev) {
+Shape letter_slab(Mem *mem, Letters l, double t, double bev) {
     Shapes of = {0};
     for (size_t i = 0; i < l.n; i++) PUSH(mem, of, (Shape){.is = SHAPE_SHEET, .sheet = {.outer = AT(l, i).outer, .holes = AT(l, i).holes, .t = t, .bev = bev, .seg = 1}});
     return of.n == 1 ? AT(of, 0) : copied(mem, of);
@@ -116,7 +116,7 @@ static void bent(Mem *mem, D2s l, double r, double z, Shapes *of) {
     for (size_t i = 0; i < pts.n; i++) PUSH(mem, radii, r);
     PUSH(mem, *of, (Shape){.is = SHAPE_TUBE, .tube = {.pts = pts, .radii = radii, .seg = 10, .closed = true}});
 }
-Shape text_tubes(Mem *mem, Letters l, double r, double z) {
+Shape letter_tubes(Mem *mem, Letters l, double r, double z) {
     Shapes of = {0};
     for (size_t i = 0; i < l.n; i++) { bent(mem, AT(l, i).outer, r, z, &of); for (size_t j = 0; j < AT(l, i).holes.n; j++) bent(mem, AT(AT(l, i).holes, j), r, z, &of); }
     return copied(mem, of);
@@ -243,7 +243,7 @@ static double runes_line(Mem *mem, Ids c, double size, double spacing, double w,
     }
     return most(x - size * 0.3 * spacing, 0.);
 }
-Why text_written(Mem *mem, const char *text, double size, const char *font, double spacing, double align, double wide_, const Fonts *fonts, const Flatwork *flat, Letters *out) {
+Why letter_written(Mem *mem, const char *text, double size, const char *font, double spacing, double align, double wide_, const Fonts *fonts, const Flatwork *flat, Letters *out) {
     Page page = {.align = align};
     bool cut = !strcmp(font, "runes"), sans = !strcmp(font, "sans");
     Font face = {0};
@@ -280,10 +280,10 @@ Why text_written(Mem *mem, const char *text, double size, const char *font, doub
     }
     // A font's outlines go clockwise.
     if (!cut && area_of(&page.all) < 0.) turn_over(&page.all);
-    *out = text_regions(mem, page.all, flat);
+    *out = letter_regions(mem, page.all, flat);
     return out->n ? NULL : "there is nothing to write";
 }
-void text_middle(Letters *l, double size) {
+void letter_middle(Letters *l, double size) {
     for (size_t i = 0; i < l->n; i++) {
         Letter *o = &AT(*l, i);
         for (size_t j = 0; j < o->outer.n; j++) AT(o->outer, j).c[1] -= size / 2.;
@@ -330,7 +330,7 @@ static Why wrong(const Path *p, size_t i, const char *what) {
     while (within_letter(p, b)) b++;
     return solid_why(p->mem, "the path goes wrong at character %zu (%s): %s", i, what, quoted(p->mem, p->d + a, b > a ? b - a : 0, '"'));
 }
-Why text_svg(Mem *mem, const char *d, const Maybe *size, Flats *out) {
+Why letter_svg(Mem *mem, const char *d, const Maybe *size, Flats *out) {
     Path p = {mem, d, strlen(d), 0};
     double most_ = 1e-9;
     uint32_t one;

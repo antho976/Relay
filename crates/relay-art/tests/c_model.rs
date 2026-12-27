@@ -204,10 +204,10 @@ fn whole_shapes() {
 use both::{CLetter, Flats, Fonts};
 use solids::List;
 extern "C" {
-    fn text_written(mem: *mut solids::Mem, t: *const std::ffi::c_char, size: f64, font: *const std::ffi::c_char, spacing: f64, align: f64, wide: f64, fonts: *const Fonts, flat: *const both::Flatwork, out: *mut List<CLetter>) -> solids::Why;
-    fn text_svg(mem: *mut solids::Mem, d: *const std::ffi::c_char, size: *const both::Maybe, out: *mut Flats) -> solids::Why;
-    fn text_slab(mem: *mut solids::Mem, l: List<CLetter>, t: f64, bev: f64) -> solids::CShape;
-    fn text_tubes(mem: *mut solids::Mem, l: List<CLetter>, r: f64, z: f64) -> solids::CShape;
+    fn letter_written(mem: *mut solids::Mem, t: *const std::ffi::c_char, size: f64, font: *const std::ffi::c_char, spacing: f64, align: f64, wide: f64, fonts: *const Fonts, flat: *const both::Flatwork, out: *mut List<CLetter>) -> solids::Why;
+    fn letter_svg(mem: *mut solids::Mem, d: *const std::ffi::c_char, size: *const both::Maybe, out: *mut Flats) -> solids::Why;
+    fn letter_slab(mem: *mut solids::Mem, l: List<CLetter>, t: f64, bev: f64) -> solids::CShape;
+    fn letter_tubes(mem: *mut solids::Mem, l: List<CLetter>, r: f64, z: f64) -> solids::CShape;
 }
 fn flats(f: Flats) -> Vec<Vec<[f64; 2]>> { f.get().iter().map(|l| l.get().to_vec()).collect() }
 fn bits(l: &[Vec<[f64; 2]>]) -> Vec<Vec<u64>> { l.iter().map(|l| l.iter().flatten().map(|x| if x.is_nan() { 1 } else { x.to_bits() }).collect()).collect() }
@@ -232,7 +232,7 @@ fn letters() {
         let mut mem = solids::Mem::new();
         let mut out: List<CLetter> = List { p: std::ptr::null_mut(), n: 0, cap: 0 };
         let (ct, cf) = (std::ffi::CString::new(t.as_str()).unwrap(), std::ffi::CString::new(*f).unwrap());
-        let why = unsafe { text_written(&mut *mem, ct.as_ptr(), *size, cf.as_ptr(), *sp, *al, *w, &fonts, &both::FLAT, &mut out) };
+        let why = unsafe { letter_written(&mut *mem, ct.as_ptr(), *size, cf.as_ptr(), *sp, *al, *w, &fonts, &both::FLAT, &mut out) };
         let r = match (&x, solids::said(why)) {
             // Letters that only go on another, and those nobody sees, are written as they are in the C's answer, by number in the Rust's.
             (Err(a), Some(b)) => if *a == b || (a.contains("'\\u{") && t.chars().count() < 3 && a.split('\'').next() == b.split('\'').next()) { Ok(1) } else { Err(format!("\"{a}\" and \"{b}\"")) },
@@ -244,9 +244,9 @@ fn letters() {
                 if t.chars().count() < 2 && n % 5 != 0 { return Ok(n) }
                 let by = both::deep_makers(&files, 1);
                 let s = relay_art::shapes::shape_mesh(&text::slab(x.clone(), size * 0.1, size * 0.01), &files);
-                n += solids::ask(|mem, o| unsafe { let s = text_slab(mem, out, size * 0.1, size * 0.01); both::shape_mesh(mem, &s, &by, o) }, &s)?;
+                n += solids::ask(|mem, o| unsafe { let s = letter_slab(mem, out, size * 0.1, size * 0.01); both::shape_mesh(mem, &s, &by, o) }, &s)?;
                 let s = relay_art::shapes::shape_mesh(&text::tubes(x.clone(), size * 0.06, 0.02), &files);
-                n += solids::ask(|mem, o| unsafe { let s = text_tubes(mem, out, size * 0.06, 0.02); both::shape_mesh(mem, &s, &by, o) }, &s)?;
+                n += solids::ask(|mem, o| unsafe { let s = letter_tubes(mem, out, size * 0.06, 0.02); both::shape_mesh(mem, &s, &by, o) }, &s)?;
                 Ok(n)
             })(),
             (a, b) => Err(format!("{:?} and {b:?}", a.as_ref().map(|_| ()))),
@@ -278,7 +278,7 @@ fn drawn_paths() {
         let mut mem = solids::Mem::new();
         let mut out: Flats = List { p: std::ptr::null_mut(), n: 0, cap: 0 };
         let c = std::ffi::CString::new(d.as_str()).unwrap();
-        let why = unsafe { text_svg(&mut *mem, c.as_ptr(), &size.into(), &mut out) };
+        let why = unsafe { letter_svg(&mut *mem, c.as_ptr(), &size.into(), &mut out) };
         ("path".to_string(), format!("{d:?}"), match (x, solids::said(why)) {
             (Err(a), Some(b)) => if a == b { Ok(0) } else { Err(format!("\"{a}\" and \"{b}\"")) },
             (Ok(x), None) => if bits(&x) == bits(&flats(out)) { Ok(x.iter().map(|l| l.len() * 2).sum()) } else { Err("an outline".into()) },
@@ -556,5 +556,108 @@ fn stl_read() {
         let r = if f.starts_with(b"glTF") { Ok(0) } else { both::stl(&f, &x) };
         ((if i % 2 == 0 { "bytes" } else { "words" }).to_string(), format!("{i}"), r)
     }).collect();
+    tell(done);
+}
+
+// ------------------------------------------------------------------ what is asked of it besides
+#[repr(C)] #[derive(Clone, Copy)] struct CFrame { at: [f64; 3], t: [f64; 3], x: [f64; 3], y: [f64; 3], run: f64, bend: [f64; 3], much: f64 }
+#[repr(C)] #[derive(Clone, Copy)] struct CSide { is: u32, way: [f32; 3] }
+type L3 = List<[f64; 3]>;
+type L2 = List<[f64; 2]>;
+extern "C" {
+    fn curve_clean(mem: *mut solids::Mem, p: L3) -> L3;
+    fn curve_long(p: L3, closed: bool) -> f64;
+    fn curve_even(mem: *mut solids::Mem, p: L3, n: usize, closed: bool) -> L3;
+    fn curve_spline(mem: *mut solids::Mem, p: L3, closed: bool, each: usize) -> L3;
+    fn curve_fair(mem: *mut solids::Mem, p: L3, closed: bool, each: usize) -> L3;
+    fn curve_eased(mem: *mut solids::Mem, p: L2, sharp: f64) -> L2;
+    fn curve_hang(mem: *mut solids::Mem, a: [f64; 3], b: [f64; 3], slack: f64, n: usize) -> L3;
+    fn curve_helix(mem: *mut solids::Mem, r: f64, r2: f64, turns: f64, h: f64, each: usize) -> L3;
+    fn curve_frames(mem: *mut solids::Mem, p: L3, closed: bool, up: *const [f64; 3]) -> List<CFrame>;
+    fn curve_section(mem: *mut solids::Mem, name: *const std::ffi::c_char, w: f64, h: f64, seg: usize) -> L2;
+    fn form_gear(mem: *mut solids::Mem, n: u32, m: f64, inside: bool) -> L2;
+    fn form_holes(mem: *mut solids::Mem, how: *const std::ffi::c_char, w: f64, h: f64, cell: f64, wall: f64, rim: f64) -> Flats;
+    fn form_rounder(mem: *mut solids::Mem, s: *const solids::CShape) -> solids::CShape;
+    fn order_chain(tris: usize, share: *mut [f64; 4]) -> usize;
+    fn order_screen(k: usize) -> f64;
+    fn place_side(name: *const std::ffi::c_char, out: *mut CSide) -> bool;
+    fn letter_middle(l: *mut List<CLetter>, size: f64);
+    fn finish_rays(mem: *mut solids::Mem, from: List<[f32; 3]>, tris: List<[u32; 3]>, at: List<[f32; 3]>, n: List<[f32; 3]>, reach: f32, threads: u32) -> List<f32>;
+}
+#[test]
+fn small_ones() {
+    use both::{deep, deep_makers};
+    use relay_art::model::{curve, form, order, place, text};
+    let n3 = |a: &[[f64; 3]], b: L3| -> Result<usize, String> { if a.iter().flatten().map(|x| x.to_bits()).eq(b.get().iter().flatten().map(|x| x.to_bits())) { Ok(a.len() * 3) } else { Err(format!("{} and {} points", a.len(), b.n)) } };
+    let n2 = |a: &[[f64; 2]], b: L2| -> Result<usize, String> { if a.iter().flatten().map(|x| x.to_bits()).eq(b.get().iter().flatten().map(|x| x.to_bits())) { Ok(a.len() * 2) } else { Err(format!("{} and {} points", a.len(), b.n)) } };
+    let c = |s: &str| std::ffi::CString::new(s).unwrap();
+    let mut done = vec![];
+    for i in 0..3000u32 {
+        let mut g = Rng(i.wrapping_mul(2_654_435_761) | 1);
+        let mut mem = solids::Mem::new();
+        let m: *mut solids::Mem = &mut *mem;
+        let mut p: Vec<[f64; 3]> = (0..2 + g.next() % 9).map(|_| [r(&mut g, -1., 1.), r(&mut g, -1., 1.), if i % 3 == 0 { 0. } else { r(&mut g, -1., 1.) }]).collect();
+        if one(&mut g, 4) { let k = g.next() as usize % p.len(); let q = p[k]; p.insert(k, q) }
+        if one(&mut g, 6) { for q in &mut p { q[1] = 0.; q[2] = 0. } }
+        let closed = one(&mut g, 2);
+        let k = 1 + g.next() as usize % 12;
+        let mut put = |what: &str, r: Result<usize, String>| done.push((what.to_string(), format!("{i}: {what} of {} points, closed {closed}, {k}", p.len()), r));
+        let l = List::of(&p);
+        unsafe {
+            put("clean", n3(&curve::clean(&p), curve_clean(m, l)));
+            put("long", if curve::length(&p, closed).to_bits() == curve_long(l, closed).to_bits() { Ok(1) } else { Err("".into()) });
+            put("even", n3(&curve::even(&p, k, closed), curve_even(m, l, k, closed)));
+            put("spline", n3(&curve::spline(&p, closed, k), curve_spline(m, l, closed, k)));
+            put("fair", n3(&curve::fair(&p, closed, k), curve_fair(m, l, closed, k)));
+            let flat: Vec<[f64; 2]> = p.iter().map(|q| [q[0], q[1]]).collect();
+            let sharp = r(&mut g, 0., 170.);
+            put("eased", n2(&curve::eased(&flat, sharp), curve_eased(m, List::of(&flat), sharp)));
+            let slack = r(&mut g, 0.5, 2.);
+            put("hang", n3(&curve::hang(p[0], p[p.len() - 1], slack, k + 1), curve_hang(m, p[0], p[p.len() - 1], slack, k + 1)));
+            let [a, b, t, h] = [r(&mut g, 0.01, 1.), r(&mut g, 0.01, 1.), r(&mut g, -4., 4.), r(&mut g, -1., 1.)];
+            put("helix", n3(&curve::helix(a, b, t, h, k + 3), curve_helix(m, a, b, t, h, k + 3)));
+            let up = one(&mut g, 2).then_some([0.1, 0.2, 1.]);
+            let (x, y) = (curve::frames(&p, closed, up), curve_frames(m, l, closed, up.as_ref().map_or(std::ptr::null(), |u| u)));
+            let same = x.len() == y.n && x.iter().zip(y.get()).all(|(a, b)| [a.at, a.t, a.x, a.y, a.bend.0].iter().flatten().chain([&a.run, &a.bend.1]).map(|x| x.to_bits()).eq([b.at, b.t, b.x, b.y, b.bend].iter().flatten().chain([&b.run, &b.much]).map(|x| x.to_bits())));
+            put("frames", if same { Ok(x.len() * 17) } else { Err(format!("{} and {} frames", x.len(), y.n)) });
+            let name = ["round", "square", "diamond", "hexagon", "half_round", "angle", "channel", "tee", "i_beam", "rail", "blade", "strap", "ogee", "cove", "ovolo", "bead", "skirting", "crown", "architrave", "step", "gutter", "none"][i as usize % 22];
+            put("section", n2(&curve::section(name, a, b, k + 1).unwrap_or_default(), curve_section(m, c(name).as_ptr(), a, b, k + 1)));
+            let teeth = 4 + g.next() % 60;
+            put("gear", n2(&form::gear(teeth, a * 0.1, closed), form_gear(m, teeth, a * 0.1, closed)));
+            let how = ["hex", "round", "square", "slots", "diamond", "mesh", "none"][g.next() as usize % 7];
+            let x = quiet(|| form::holes(how, a + 0.2, b + 0.2, 0.05 + t.abs() * 0.05, 0.01, 0.02));
+            put("holes", x.and_then(|x| if bits(&x) == bits(&flats(form_holes(m, c(how).as_ptr(), a + 0.2, b + 0.2, 0.05 + t.abs() * 0.05, 0.01, 0.02))) { Ok(x.iter().map(|l| l.len()).sum()) } else { Err(how.into()) }));
+            let mut share = [0.; 4];
+            let tris = g.next() as usize % [100, 5000, 200_000, 9_000_000][i as usize % 4];
+            let x = order::chain(tris);
+            let n = order_chain(tris, &mut share);
+            let screens: Vec<f64> = (1..=n).map(|k| order_screen(k)).collect();
+            put("chain", if x == share[..n] && order::screens(n) == screens { Ok(n * 2) } else { Err(format!("{tris}: {x:?} and {share:?}")) });
+            let mut side = CSide { is: 9, way: [0.; 3] };
+            let side_name = place::Side::NAMES.get(i as usize % 13).copied().unwrap_or("left");
+            let y = place_side(c(side_name).as_ptr(), &mut side);
+            put("side", match (place::Side::named(side_name), y) { (None, false) => Ok(1), (Some(place::Side::Way(w)), true) if side.is == 0 && w == side.way => Ok(4), (Some(place::Side::Sides), true) if side.is == 1 => Ok(1), (Some(place::Side::All), true) if side.is == 2 => Ok(1), _ => Err(side_name.into()) });
+            let letters = vec![(flat.clone(), vec![flat.clone()])];
+            let mut of = both::into(m, &[CLetter { outer: both::into(m, &flat), holes: both::into(m, &[both::into(m, &flat)]) }]);
+            let x = text::middle(letters, a);
+            letter_middle(&mut of, a);
+            put("middle", n2(&x[0].0, of.get()[0].outer).and_then(|_| n2(&x[0].1[0], of.get()[0].holes.get()[0])));
+            if i % 10 == 0 {
+                let s = body(&mut g);
+                let files = Default::default();
+                let k = deep(&s);
+                let x = relay_art::shapes::shape_mesh(&form::rounder(&s), &files);
+                put("rounder", solids::ask(|mem, out| { let k = form_rounder(mem, &k); both::shape_mesh(mem, &k, &deep_makers(&files, 1), out) }, &x));
+                if let Ok(mesh) = relay_art::shapes::shape_mesh(&s, &files) {
+                    let mesh = mesh.triangulate();
+                    let tris: Vec<[u32; 3]> = mesh.corner_verts.as_chunks::<3>().0.to_vec();
+                    let n = relay_art::rig::smooth_normals(&mesh);
+                    let x = relay_art::finish::rays_from(&relay_mesh::bvh::Bvh::of(&mesh).wide(), &mesh.positions, &n, 0.4);
+                    let y = finish_rays(m, List::of(&mesh.positions), List::of(&tris), List::of(&mesh.positions), List::of(&n), 0.4, 1 + i % 2 * 7);
+                    put("rays", if x.iter().map(|x| x.to_bits()).eq(y.get().iter().map(|x| x.to_bits())) { Ok(x.len()) } else { Err("rays".into()) });
+                }
+            }
+        }
+    }
     tell(done);
 }

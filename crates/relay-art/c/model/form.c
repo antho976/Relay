@@ -250,6 +250,9 @@ Why form_wrap(Mem *mem, const Wrap *s, const Mesh *of, const Mesh *on_, unsigned
     Mesh one = mesh_weld(mem, on_, 1e-6f, threads), on = mesh_triangulate(mem, &one);
     Box3 b, a = {0};
     if (!mesh_box(&on, &b) || !faces_of(&on)) return "wrap() has nothing to lie on";
+    // Nothing is near a place that is none: the Rust ends its program there.
+    for (size_t i = 0; i < m.at.n; i++) if (!(dot(AT(m.at, i), AT(m.at, i)) < 1e36f)) return "wrap() cannot lay what has no size, or one past all measure";
+    if (!(dot(b.hi, b.hi) < 1e36f && dot(b.lo, b.lo) < 1e36f)) return "wrap() cannot lie on what has no size, or one past all measure";
     V3s n = solid_normals(mem, &on);
     Bvh tree = solid_tree(mem, &on, threads), own = {0};
     mesh_box(&m, &a);
@@ -434,7 +437,9 @@ Why form_greeble(Mem *mem, const Greeble *s, const Mesh *on, const Flatwork *fla
         // The face halved again and again, not always in the middle.
         Rooms todo = {0};
         PUSH(mem, todo, (Room){lo.c[0], lo.c[1], hi.c[0], hi.c[1]});
-        while (todo.n) {
+        // The Rust goes on for ever where `size` is below 0, and for hours where a long face is thinner than a hair.
+        for (size_t cuts = 0; todo.n; cuts++) {
+            if (!(s->size > 0.) || cuts > 4000000) return s->size > 0. ? "greeble() would set over 20,000 parts; make `size` larger" : "greeble() wants a `size` above 0";
             Room r = AT(todo, todo.n - 1);
             todo.n--;
             double w = r.x1 - r.x0, h = r.y1 - r.y0;
