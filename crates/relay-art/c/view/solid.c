@@ -332,7 +332,7 @@ static void draw_row(const Look *l, const Drawn *d, size_t y, size_t line, uint8
     Face face = {.of = NONE};
     Span a = AT(d->spans, line), b = AT(d->spans, line + 1);
     size_t from = (a.from < b.from ? a.from : b.from) / BY, until = ((size_t)(a.to > b.to ? a.to : b.to) + BY - 1) / BY, first = from, last = until;
-    Crossed row;
+    Crossed row = {0};
     float start[2], step[2];
     if (!flat && l->floor > 0.f && floor_row(&l->eye, .5f, (float)y + .5f, l->s->low.c[1], start, step)) floored = across_floor(l->shadows, start, step, l->wide, &row);
     if (floored) {
