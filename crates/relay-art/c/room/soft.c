@@ -67,7 +67,7 @@ bool soft_covers(Mem *m, const RRoomPiece *p, RShape *out) {
 }
 static void bed_pillow(Shop *s, double cx, double z, double w2, double t, D3 hi) {
     double tip = FROM(s->w.d, -5., 5.);
-    ON(s, xf_at(d3(cx, hi.c[1] - 0.235, z + 0.060 * t), d3(10., 0., tip))) bench_pillow(s, "Linen", w2 / 2., 0.215, 0.165 * t);
+    ON(s, xf_at(d3(cx, hi.c[1] - 0.235, z + 0.060 * t), d3(10., 0., tip))) joiner_pillow(s, "Linen", w2 / 2., 0.215, 0.165 * t);
 }
 struct bed_1 { double h; };
 static double bed_1(const void *of, double none0) { const struct bed_1 *o = of; (void)none0; return o->h - 0.222; }
@@ -88,16 +88,16 @@ void soft_bed(Shop *s, const RRoomPiece *p) {
         for (size_t k = 0; k < 9; k++) {
             double v = -y + d * ((double)k + 0.5) / 9.;
             double off = FROM(s->w.d, -0.01, 0.01);
-            bench_board(s, "Wood", d3(-x + off, v - 0.045, 0.120), d3(x + off, v + 0.045, 0.142));
+            joiner_board(s, "Wood", d3(-x + off, v - 0.045, 0.120), d3(x + off, v + 0.045, 0.142));
         }
         const double of3[] = {-x + 0.05, 0., x - 0.05};
         for (size_t i2 = 0; i2 < COUNT(of3); i2++) {
             double u = of3[i2];
-            bench_board(s, "Wood", d3(u - 0.045, -y, 0.098), d3(u + 0.045, y, 0.120));
+            joiner_board(s, "Wood", d3(u - 0.045, -y, 0.098), d3(u + 0.045, y, 0.120));
             const double of5[] = {-y + 0.06, 0., y - 0.06};
             for (size_t i4 = 0; i4 < COUNT(of5); i4++) {
                 double v = of5[i4];
-                bench_board(s, "Wood", d3(u - 0.045, v - 0.06, 0.0), d3(u + 0.045, v + 0.06, 0.098));
+                joiner_board(s, "Wood", d3(u - 0.045, v - 0.06, 0.0), d3(u + 0.045, v + 0.06, 0.098));
             }
         }
         Pad pad6 = c;
@@ -106,7 +106,7 @@ void soft_bed(Shop *s, const RRoomPiece *p) {
         pad6.r = 0.07;
         pad6.crown = 0.02;
         pad6.pipe = NULL;
-        bench_pad(s, "Sacking", d3(lo.c[0], lo.c[1], 0.142), hi, pad6);
+        joiner_pad(s, "Sacking", d3(lo.c[0], lo.c[1], 0.142), hi, pad6);
         // Straw comes out of a seam.
         if (s->w.level == 0) {
             for (size_t k = 0; k < 70; k++) {
@@ -118,7 +118,7 @@ void soft_bed(Shop *s, const RRoomPiece *p) {
                 D3 q = d3(lo.c[0] - 0.01 + drawn8, lo.c[1] + 0.35 + drawn9, val7);
                 double l = FROM(s->w.d, 0.05, 0.14);
                 double up = FROM(s->w.d, -0.1, 0.1);
-                bench_bar(s, "Straw", ALL3(q, d3(q.c[0] + l * cos(a) * 0.5, q.c[1] + l * sin(a) * 0.5, most(q.c[2] + up * l, 0.004)), d3(q.c[0] + l * cos(a), q.c[1] + l * sin(a), most(q.c[2] + up * l * 0.6, 0.003))), 0.0014, 4);
+                joiner_bar(s, "Straw", ALL3(q, d3(q.c[0] + l * cos(a) * 0.5, q.c[1] + l * sin(a) * 0.5, most(q.c[2] + up * l, 0.004)), d3(q.c[0] + l * cos(a), q.c[1] + l * sin(a), most(q.c[2] + up * l * 0.6, 0.003))), 0.0014, 4);
             }
         }
         bed_pillow(s, 0.03, hi.c[2] - 0.01, 0.48, 0.8, hi);
@@ -130,11 +130,11 @@ void soft_bed(Shop *s, const RRoomPiece *p) {
         for (double sx = -1.; sx < 2.; sx += 2.) for (double sy = -1.; sy < 2.; sy += 2.) {
             D2 q = d2(sx * (x - l / 2.), sy * (y - l / 2.));
             if (IS(p->style, "scifi") || !metal) {
-                bench_soft_box(s, m_, d3(q.c[0] - l / 2., q.c[1] - l / 2., 0.), d3(q.c[0] + l / 2., q.c[1] + l / 2., h), metal ? 0.012 : 0.003, 0.004);
+                joiner_soft_box(s, m_, d3(q.c[0] - l / 2., q.c[1] - l / 2., 0.), d3(q.c[0] + l / 2., q.c[1] + l / 2., h), metal ? 0.012 : 0.003, 0.004);
             } else {
-                bench_bar(s, m_, ALL3(d3(q.c[0], q.c[1], 0.), d3(q.c[0], q.c[1], h * 0.5), d3(q.c[0], q.c[1], h)), l / 2., 16);
+                joiner_bar(s, m_, ALL3(d3(q.c[0], q.c[1], 0.), d3(q.c[0], q.c[1], h * 0.5), d3(q.c[0], q.c[1], h)), l / 2., 16);
                 ON(s, xf_move(d3(q.c[0], q.c[1], h - 0.004))) {
-                    bench_turned(s, m_, ALL_OF(d2(l * 0.52, 0.), d2(l * 0.55, 0.004), d2(l * 0.45, 0.014), d2(0., 0.018)), 16);
+                    joiner_turned(s, m_, ALL_OF(d2(l * 0.52, 0.), d2(l * 0.55, 0.004), d2(l * 0.45, 0.014), d2(0., 0.018)), 16);
                 }
             }
         }
@@ -142,44 +142,44 @@ void soft_bed(Shop *s, const RRoomPiece *p) {
         for (size_t i10 = 0; i10 < COUNT(of11); i10++) {
             double z = of11[i10];
             for (double sx = -1.; sx < 2.; sx += 2.) {
-                bench_board(s, m_, d3(sx * (x - 0.018) - 0.014, -y + l, z - 0.05), d3(sx * (x - 0.018) + 0.014, y - l, z + 0.06));
+                joiner_board(s, m_, d3(sx * (x - 0.018) - 0.014, -y + l, z - 0.05), d3(sx * (x - 0.018) + 0.014, y - l, z + 0.06));
             }
             for (double sy = -1.; sy < 2.; sy += 2.) {
-                bench_board(s, m_, d3(-x + l, sy * (y - 0.018) - 0.014, z - 0.05), d3(x - l, sy * (y - 0.018) + 0.014, z + 0.06));
-                bench_board(s, m_, d3(-x + l, sy * (y - 0.018) - 0.010, z + 0.26), d3(x - l, sy * (y - 0.018) + 0.010, z + 0.31));
+                joiner_board(s, m_, d3(-x + l, sy * (y - 0.018) - 0.014, z - 0.05), d3(x - l, sy * (y - 0.018) + 0.014, z + 0.06));
+                joiner_board(s, m_, d3(-x + l, sy * (y - 0.018) - 0.010, z + 0.26), d3(x - l, sy * (y - 0.018) + 0.010, z + 0.31));
             }
             size_t n = 11;
             for (size_t k = 0; k < n; k++) {
                 double v = -y + 0.10 + (d - 0.20) * (double)k / (double)(n - 1);
-                bench_board(s, metal ? "Steel" : "Wood", d3(-x + 0.03, v - 0.035, z - 0.012), d3(x - 0.03, v + 0.035, z + 0.002));
+                joiner_board(s, metal ? "Steel" : "Wood", d3(-x + 0.03, v - 0.035, z - 0.012), d3(x - 0.03, v + 0.035, z + 0.002));
             }
             double dz = z + 0.004 - lo.c[2];
-            bench_pad(s, IS(p->style, "scifi") ? "Cloth" : "Ticking", d3(lo.c[0], lo.c[1], lo.c[2] + dz), d3(hi.c[0], hi.c[1], hi.c[2] + dz), c);
+            joiner_pad(s, IS(p->style, "scifi") ? "Cloth" : "Ticking", d3(lo.c[0], lo.c[1], lo.c[2] + dz), d3(hi.c[0], hi.c[1], hi.c[2] + dz), c);
             bed_pillow(s, 0., hi.c[2] + dz, 0.55, 0.9, hi);
         }
-        bench_board(s, m_, d3(x - 0.032, -y + 0.55, h - 0.24), d3(x - 0.004, y - l, h - 0.18));
+        joiner_board(s, m_, d3(x - 0.032, -y + 0.55, h - 0.24), d3(x - 0.004, y - l, h - 0.18));
         // A ladder on the open side.
         const double of13[] = {-y + 0.09, -y + 0.45};
         for (size_t i12 = 0; i12 < COUNT(of13); i12++) {
             double v = of13[i12];
-            bench_limb(s, m_, ALL3(d3(x + 0.10, v, 0.), d3(x + 0.018, v, h - 0.36)), ALL_OF(d2(0.034, 0.024), d2(0.034, 0.024)), metal ? 0.9 : 0.2, d3(1., 0., 0.));
+            joiner_limb(s, m_, ALL3(d3(x + 0.10, v, 0.), d3(x + 0.018, v, h - 0.36)), ALL_OF(d2(0.034, 0.024), d2(0.034, 0.024)), metal ? 0.9 : 0.2, d3(1., 0., 0.));
         }
         for (size_t k = 0; k < 4; k++) {
             double t = ((double)k + 0.8) / 4.6;
-            bench_bar(s, m_, ALL3(d3(x + 0.10 - 0.082 * t, -y + 0.09, (h - 0.36) * t), d3(x + 0.10 - 0.082 * t, -y + 0.27, (h - 0.36) * t), d3(x + 0.10 - 0.082 * t, -y + 0.45, (h - 0.36) * t)), 0.0135, 12);
+            joiner_bar(s, m_, ALL3(d3(x + 0.10 - 0.082 * t, -y + 0.09, (h - 0.36) * t), d3(x + 0.10 - 0.082 * t, -y + 0.27, (h - 0.36) * t), d3(x + 0.10 - 0.082 * t, -y + 0.45, (h - 0.36) * t)), 0.0135, 12);
         }
     } else if (IS(p->style, "medieval")) {
         double l = 0.085;
         for (double sx = -1.; sx < 2.; sx += 2.) {
             seat_turned_leg(s, "Wood", d2(sx * (x - l / 2.), -y + l / 2.), 0., 0.78, l);
             ON(s, xf_move(d3(sx * (x - l / 2.), -y + l / 2., 0.778))) {
-                bench_turned(s, "Wood", ALL_OF(d2(0.036, 0.), d2(0.042, 0.010), d2(0.026, 0.020), d2(0.040, 0.046), d2(0.034, 0.068), d2(0.016, 0.082), d2(0., 0.092)), 26);
+                joiner_turned(s, "Wood", ALL_OF(d2(0.036, 0.), d2(0.042, 0.010), d2(0.026, 0.020), d2(0.040, 0.046), d2(0.034, 0.068), d2(0.016, 0.082), d2(0., 0.092)), 26);
             }
             seat_turned_leg(s, "Wood", d2(sx * (x - l / 2.), y - l / 2.), 0., h - 0.12, l);
             ON(s, xf_move(d3(sx * (x - l / 2.), y - l / 2., h - 0.122))) {
-                bench_turned(s, "Wood", ALL_OF(d2(0.036, 0.), d2(0.042, 0.010), d2(0.026, 0.020), d2(0.040, 0.052), d2(0.034, 0.080), d2(0.016, 0.098), d2(0., 0.110)), 26);
+                joiner_turned(s, "Wood", ALL_OF(d2(0.036, 0.), d2(0.042, 0.010), d2(0.026, 0.020), d2(0.040, 0.052), d2(0.034, 0.080), d2(0.016, 0.098), d2(0., 0.110)), 26);
             }
-            bench_board(s, "Wood", d3(sx * (x - 0.040) - 0.018, -y + l, 0.24), d3(sx * (x - 0.040) + 0.018, y - l, 0.42));
+            joiner_board(s, "Wood", d3(sx * (x - 0.040) - 0.018, -y + l, 0.24), d3(sx * (x - 0.040) + 0.018, y - l, 0.42));
         }
         double i = x - l + 0.001;
         // Head and foot: panels in rails.
@@ -187,11 +187,11 @@ void soft_bed(Shop *s, const RRoomPiece *p) {
         for (size_t i14 = 0; i14 < COUNT(of15); i14++) {
             double yy = of15[i14].f0, top = of15[i14].f1;
             size_t n = of15[i14].f2;
-            bench_board(s, "Wood", d3(-i, yy, 0.24), d3(i, yy + 0.034, 0.36));
-            bench_board(s, "Wood", d3(-i, yy, top - 0.075), d3(i, yy + 0.034, top));
+            joiner_board(s, "Wood", d3(-i, yy, 0.24), d3(i, yy + 0.034, 0.36));
+            joiner_board(s, "Wood", d3(-i, yy, top - 0.075), d3(i, yy + 0.034, top));
             for (size_t k = 1; k < n; k++) {
                 double u = -i + 2. * i * (double)k / (double)n;
-                bench_board(s, "Wood", d3(u - 0.030, yy + 0.001, 0.359), d3(u + 0.030, yy + 0.033, top - 0.074));
+                joiner_board(s, "Wood", d3(u - 0.030, yy + 0.001, 0.359), d3(u + 0.030, yy + 0.033, top - 0.074));
             }
             for (size_t k = 0; k < n; k++) {
                 double a = -i + 2. * i * (double)k / (double)n + (k > 0 ? 0.030 : 0.), b = -i + 2. * i * (double)(k + 1) / (double)n - (k + 1 < n ? 0.030 : 0.);
@@ -201,24 +201,24 @@ void soft_bed(Shop *s, const RRoomPiece *p) {
         seat_shaped(s, "Wood", -i, i, y - 0.058, 0.034, (Curve){bed_1, &(struct bed_1){h}}, (Curve){bed_2, &(struct bed_2){h}});
         for (size_t k = 0; k < 9; k++) {
             double v = -y + 0.14 + (d - 0.28) * (double)k / 8.;
-            bench_board(s, "Wood", d3(-x + 0.05, v - 0.05, 0.335), d3(x - 0.05, v + 0.05, 0.355));
+            joiner_board(s, "Wood", d3(-x + 0.05, v - 0.05, 0.335), d3(x - 0.05, v + 0.05, 0.355));
         }
-        bench_pad(s, "Ticking", lo, hi, c);
+        joiner_pad(s, "Ticking", lo, hi, c);
     } else if (IS(p->style, "modern")) {
         for (double sx = -1.; sx < 2.; sx += 2.) for (double sy = -1.; sy < 2.; sy += 2.) {
-            bench_limb(s, "Wood", ALL3(d3(sx * (x - 0.10), sy * (y - 0.12), 0.), d3(sx * (x - 0.13), sy * (y - 0.15), 0.17)), ALL_OF(d2(0.024, 0.024), d2(0.046, 0.046)), 1., d3(0., 1., 0.));
+            joiner_limb(s, "Wood", ALL3(d3(sx * (x - 0.10), sy * (y - 0.12), 0.), d3(sx * (x - 0.13), sy * (y - 0.15), 0.17)), ALL_OF(d2(0.024, 0.024), d2(0.046, 0.046)), 1., d3(0., 1., 0.));
         }
-        bench_soft_box(s, "Wood", d3(-x, -y, 0.165), d3(x, y - 0.05, 0.295), 0.05, 0.010);
+        joiner_soft_box(s, "Wood", d3(-x, -y, 0.165), d3(x, y - 0.05, 0.295), 0.05, 0.010);
         // An upholstered head in channels.
         size_t n = upper_n(many_of(round(w / 0.21)), 3);
-        bench_soft_box(s, "Wood", d3(-x - 0.02, y - 0.050, 0.10), d3(x + 0.02, y - 0.022, h - 0.02), 0.004, 0.004);
+        joiner_soft_box(s, "Wood", d3(-x - 0.02, y - 0.050, 0.10), d3(x + 0.02, y - 0.022, h - 0.02), 0.004, 0.004);
         for (size_t k = 0; k < n; k++) {
             double a = -x - 0.02 + (w + 0.04) * (double)k / (double)n, b = -x - 0.02 + (w + 0.04) * (double)(k + 1) / (double)n;
             ON(s, xf_at(d3((a + b) / 2., y - 0.075, 0.28 + (h - 0.28) / 2.), d3(90., 0., 0.))) {
-                bench_pad(s, "Cloth", d3((a - b) / 2. + 0.001, -(h - 0.28) / 2., -0.028), d3((b - a) / 2. - 0.001, (h - 0.28) / 2., 0.040), (Pad){.r = 0.032, .crown = 0.012, .bulge = 0.002, .folds = 0.0012, .deep = 0.02});
+                joiner_pad(s, "Cloth", d3((a - b) / 2. + 0.001, -(h - 0.28) / 2., -0.028), d3((b - a) / 2. - 0.001, (h - 0.28) / 2., 0.040), (Pad){.r = 0.032, .crown = 0.012, .bulge = 0.002, .folds = 0.0012, .deep = 0.02});
             }
         }
-        bench_pad(s, "Linen", lo, hi, c);
+        joiner_pad(s, "Linen", lo, hi, c);
     } else if (IS(p->style, "worn")) {
         // Iron: hoops at head and foot with rods in them, brass knobs gone dull, a sprung base.
         const struct { double f0; double f1; } of17[] = {{-y + 0.02, h * 0.78}, {y - 0.02, h}};
@@ -238,68 +238,68 @@ void soft_bed(Shop *s, const RRoomPiece *p) {
             }
             const D3 of21[] = {d3(x - 0.02, yy, top * 0.5), d3(x - 0.02, yy, 0.02)};
             for (size_t i20 = 0; i20 < COUNT(of21); i20++) PUSH(s->w.m, line, of21[i20]);
-            bench_bar(s, "Iron", line, r, 14);
+            joiner_bar(s, "Iron", line, r, 14);
             const double of23[] = {0.40, top - 0.20};
             for (size_t i22 = 0; i22 < COUNT(of23); i22++) {
                 double z = of23[i22];
-                bench_bar(s, "Iron", ALL3(d3(-x + 0.02, yy, z), d3(0., yy, z), d3(x - 0.02, yy, z)), 0.008, 10);
+                joiner_bar(s, "Iron", ALL3(d3(-x + 0.02, yy, z), d3(0., yy, z), d3(x - 0.02, yy, z)), 0.008, 10);
             }
             size_t k0 = upper_n(many_of(round(w / 0.13)), 4);
             for (size_t k = 1; k < k0; k++) {
                 double u = -x + 0.02 + (w - 0.04) * (double)k / (double)k0;
                 if (k == 3 && yy < 0.) continue;
-                bench_bar(s, "Iron", ALL3(d3(u, yy, 0.40), d3(u, yy, (top + 0.2) / 2.), d3(u, yy, top - 0.20)), 0.0052, 8);
+                joiner_bar(s, "Iron", ALL3(d3(u, yy, 0.40), d3(u, yy, (top + 0.2) / 2.), d3(u, yy, top - 0.20)), 0.0052, 8);
                 const double of25[] = {0.40, top - 0.20};
                 for (size_t i24 = 0; i24 < COUNT(of25); i24++) {
                     double z = of25[i24];
                     ON(s, xf_move(d3(u, yy, z - 0.011))) {
-                        bench_turned(s, "Iron", ALL_OF(d2(0.006, 0.), d2(0.0135, 0.005), d2(0.0145, 0.011), d2(0.0135, 0.017), d2(0.006, 0.022)), 14);
+                        joiner_turned(s, "Iron", ALL_OF(d2(0.006, 0.), d2(0.0135, 0.005), d2(0.0145, 0.011), d2(0.0135, 0.017), d2(0.006, 0.022)), 14);
                     }
                 }
             }
-            for (double sx = -1.; sx < 2.; sx += 2.) ON(s, xf_move(d3(sx * (x - 0.02), yy, 0.))) bench_turned(s, "Rubber", ALL_OF(d2(0.017, 0.), d2(0.020, 0.004), d2(0.020, 0.018), d2(0.014, 0.026)), 14);
+            for (double sx = -1.; sx < 2.; sx += 2.) ON(s, xf_move(d3(sx * (x - 0.02), yy, 0.))) joiner_turned(s, "Rubber", ALL_OF(d2(0.017, 0.), d2(0.020, 0.004), d2(0.020, 0.018), d2(0.014, 0.026)), 14);
             ON(s, xf_move(d3(0., yy, top + r - 0.004))) {
-                bench_turned(s, "Brass", ALL_OF(d2(0.010, 0.), d2(0.015, 0.004), d2(0.009, 0.010), d2(0.017, 0.022), d2(0.019, 0.030), d2(0.013, 0.042), d2(0., 0.048)), 20);
+                joiner_turned(s, "Brass", ALL_OF(d2(0.010, 0.), d2(0.015, 0.004), d2(0.009, 0.010), d2(0.017, 0.022), d2(0.019, 0.030), d2(0.013, 0.042), d2(0., 0.048)), 20);
             }
         }
         for (double sx = -1.; sx < 2.; sx += 2.) {
             double u = sx * (x - 0.03);
-            bench_board(s, "Iron", d3(u - 0.002, -y + 0.02, 0.335), d3(u + 0.002, y - 0.02, 0.372));
-            bench_board(s, "Iron", d3(least(u - sx * 0.032, u), -y + 0.02, 0.335), d3(most(u - sx * 0.032, u), y - 0.02, 0.339));
+            joiner_board(s, "Iron", d3(u - 0.002, -y + 0.02, 0.335), d3(u + 0.002, y - 0.02, 0.372));
+            joiner_board(s, "Iron", d3(least(u - sx * 0.032, u), -y + 0.02, 0.335), d3(most(u - sx * 0.032, u), y - 0.02, 0.339));
         }
         for (size_t k = 0; k < 14; k++) {
             double v = -y + 0.10 + (d - 0.2) * (double)k / 13.;
             double sag = 0.02;
-            bench_limb(s, "Steel", ALL3(d3(-x + 0.03, v, 0.345), d3(0., v, 0.345 - sag), d3(x - 0.03, v, 0.345)), ALL_OF(d2(0.022, 0.0022), d2(0.022, 0.0022), d2(0.022, 0.0022)), 0.1, d3(0., 0., 1.));
+            joiner_limb(s, "Steel", ALL3(d3(-x + 0.03, v, 0.345), d3(0., v, 0.345 - sag), d3(x - 0.03, v, 0.345)), ALL_OF(d2(0.022, 0.0022), d2(0.022, 0.0022), d2(0.022, 0.0022)), 0.1, d3(0., 0., 1.));
         }
-        bench_pad(s, "Ticking", d3(lo.c[0], lo.c[1], 0.345), hi, c);
+        joiner_pad(s, "Ticking", d3(lo.c[0], lo.c[1], 0.345), hi, c);
     } else {
         // A cradle of two shells with the bed let into it.
-        bench_plate(s, "Dark", bench_cut8(s->w.m, w - 0.24, d - 0.30, 0.10), 0., 0.09, 0.004, 0.);
-        bench_plate(s, "Glow", bench_cut8(s->w.m, w - 0.20, d - 0.26, 0.10), 0.09, 0.102, 0., 0.);
-        bench_plate(s, "Panel", bench_cut8(s->w.m, w, d, 0.13), 0.102, 0.36, 0.016, 0.045);
+        joiner_plate(s, "Dark", joiner_cut8(s->w.m, w - 0.24, d - 0.30, 0.10), 0., 0.09, 0.004, 0.);
+        joiner_plate(s, "Glow", joiner_cut8(s->w.m, w - 0.20, d - 0.26, 0.10), 0.09, 0.102, 0., 0.);
+        joiner_plate(s, "Panel", joiner_cut8(s->w.m, w, d, 0.13), 0.102, 0.36, 0.016, 0.045);
         D2s o = OWN2(s->w.m, d2(y - 0.17, 0.34), d2(y, 0.34), d2(y, h * 0.80), d2(y - 0.05, h), d2(y - 0.10, h - 0.01), d2(y - 0.135, 0.62));
-        ON(s, xf_at(d3(-x + 0.07, 0., 0.), d3(90., 0., 90.))) bench_plate(s, "Panel", o, 0., w - 0.14, 0.012, 0.012);
+        ON(s, xf_at(d3(-x + 0.07, 0., 0.), d3(90., 0., 90.))) joiner_plate(s, "Panel", o, 0., w - 0.14, 0.012, 0.012);
         ON(s, xf_at(d3(0., y - 0.1245, h - 0.14), d3(90. + 7., 0., 0.))) {
-            bench_plate(s, "Dark", bench_cut8(s->w.m, w * 0.62, 0.11, 0.02), -0.004, 0.006, 0.002, 0.);
-            bench_plate(s, "Glow", bench_rr(s->w.m, w * 0.5, 0.010, 0.004, 2), 0.006, 0.0075, 0., 0.);
+            joiner_plate(s, "Dark", joiner_cut8(s->w.m, w * 0.62, 0.11, 0.02), -0.004, 0.006, 0.002, 0.);
+            joiner_plate(s, "Glow", joiner_rr(s->w.m, w * 0.5, 0.010, 0.004, 2), 0.006, 0.0075, 0., 0.);
         }
         for (double sx = -1.; sx < 2.; sx += 2.) {
             D2s o2 = OWN2(s->w.m, d2(-y * 0.55, 0.34), d2(y - 0.12, 0.34), d2(y - 0.12, 0.60), d2(y - 0.22, 0.63), d2(-y * 0.30, 0.52));
-            ON(s, xf_at(d3(sx * (x - 0.045) - 0.03, 0., 0.), d3(90., 0., 90.))) bench_plate(s, "Panel", o2, 0., 0.06, 0.010, 0.010);
-            bench_soft_box(s, "Glow", d3(sx * x - 0.003, -y * 0.45, 0.245), d3(sx * x + 0.003, y * 0.60, 0.253), 0., 0.);
+            ON(s, xf_at(d3(sx * (x - 0.045) - 0.03, 0., 0.), d3(90., 0., 90.))) joiner_plate(s, "Panel", o2, 0., 0.06, 0.010, 0.010);
+            joiner_soft_box(s, "Glow", d3(sx * x - 0.003, -y * 0.45, 0.245), d3(sx * x + 0.003, y * 0.60, 0.253), 0., 0.);
         }
-        bench_plate(s, "Dark", bench_cut8(s->w.m, w - 0.14, d - 0.18, 0.09), 0.355, 0.366, 0., 0.);
-        bench_pad(s, "Cloth", lo, hi, c);
+        joiner_plate(s, "Dark", joiner_cut8(s->w.m, w - 0.14, d - 0.18, 0.09), 0.355, 0.366, 0., 0.);
+        joiner_pad(s, "Cloth", lo, hi, c);
         // Quilted in channels, not laid loose.
         if (p->fill > 0.) {
             size_t n = 9;
             double long_ = (hi.c[1] - lo.c[1]) * 0.70;
             for (size_t k = 0; k < n; k++) {
                 double a = lo.c[1] + 0.02 + long_ * (double)k / (double)n, b = lo.c[1] + 0.02 + long_ * (double)(k + 1) / (double)n;
-                bench_pad(s, "Blanket", d3(lo.c[0] - 0.012, a - 0.004, hi.c[2] - 0.055), d3(hi.c[0] + 0.012, b + 0.004, hi.c[2] + 0.040), (Pad){.r = 0.036, .crown = 0.012, .bulge = 0.004, .folds = 0.007, .deep = 0.02});
+                joiner_pad(s, "Blanket", d3(lo.c[0] - 0.012, a - 0.004, hi.c[2] - 0.055), d3(hi.c[0] + 0.012, b + 0.004, hi.c[2] + 0.040), (Pad){.r = 0.036, .crown = 0.012, .bulge = 0.004, .folds = 0.007, .deep = 0.02});
             }
-            bench_pad(s, "Linen", d3(lo.c[0] - 0.014, lo.c[1] + long_ + 0.010, hi.c[2] - 0.050), d3(hi.c[0] + 0.014, lo.c[1] + long_ + 0.17, hi.c[2] + 0.047), (Pad){.r = 0.030, .crown = 0.006, .bulge = 0.003, .folds = 0.006, .deep = 0.02});
+            joiner_pad(s, "Linen", d3(lo.c[0] - 0.014, lo.c[1] + long_ + 0.010, hi.c[2] - 0.050), d3(hi.c[0] + 0.014, lo.c[1] + long_ + 0.17, hi.c[2] + 0.047), (Pad){.r = 0.030, .crown = 0.006, .bulge = 0.003, .folds = 0.006, .deep = 0.02});
         }
     }
     if (!((IS(p->kind, "bunk") || IS(p->kind, "pallet")))) {
@@ -345,7 +345,7 @@ static double fringe(const void *of, double q) { (void)of; return q < 0.22 ? 0.0
 void soft_rug(Shop *s, const RRoomPiece *p) {
     Mem *m = s->w.m; double w = p->size.c[0], d = p->size.c[1], t = p->size.c[2], x = w / 2., y = d / 2.; uint32_t seed = (uint32_t)p->seed; bool beast = IS(p->kind, "hide");
     Waves of = {x, y, 1. - p->age * 0.0, seed}; Height high = {wave, &of}; double cell = 0.045 * (double)(1u << lower_n(s->w.level, 3));
-    D2s edge = IS(p->kind, "round") ? bench_disc(m, x, shop_seg(s, 96)) : beast ? hide(s, x, y, seed) : bench_rr(m, w, d, 0.006, 1), pts = {0}; D3s l = {0}, rim = {0};
+    D2s edge = IS(p->kind, "round") ? joiner_disc(m, x, shop_seg(s, 96)) : beast ? hide(s, x, y, seed) : joiner_rr(m, w, d, 0.006, 1), pts = {0}; D3s l = {0}, rim = {0};
     // Its rim in even steps, then a grid of points within, cut into triangles together.
     for (size_t i = 0; i < edge.n; i++) PUSH(m, l, d3(edge.p[i].c[0], edge.p[i].c[1], 0.));
     if (edge.n > 8) rim = curve_even(m, l, upper_n(many_of(curve_long(l, true) / cell), 24), true);
@@ -362,12 +362,12 @@ void soft_rug(Shop *s, const RRoomPiece *p) {
         for (int k = 0; k < 2; k++) { double sum = -0.; for (int j = 0; j < 3; j++) sum += AT(pts, all.p[i].v[j]).c[k]; c.c[k] = sum / 3.; }
         if (inside(edge, c)) PUSH(m, faces, all.p[i]);
     }
-    bench_cloth_of(s, beast ? "Hide" : "Rug", pts, faces, count, t, high);
+    joiner_cloth_of(s, beast ? "Hide" : "Rug", pts, faces, count, t, high);
     if (s->w.level >= 2 || !(IS(p->kind, "woven") || IS(p->kind, "plain"))) return;
     // Its fringe: knotted ends of the warp at its two short sides.
     size_t n = many_of(d / 0.017);
     for (double sx = -1.; sx < 2.; sx += 2.) for (size_t k = 0; k < n; k++) {
         double v = -y + d * ((double)k + 0.5) / (double)n, long_ = FROM(s->w.cut, 0.055, 0.075), a = FROM(s->w.cut, -0.35, 0.35), z = wave(&of, d2(sx * x, v));
-        bench_taper(s, "Fringe", ALL3(d3(sx * (x - 0.006), v, z + t * 0.5), d3(sx * (x + 0.012), v, z + t * 0.45), d3(sx * (x + long_ * 0.6), v + a * long_ * 0.4, 0.004), d3(sx * (x + long_), v + a * long_, 0.003)), (Curve){fringe, NULL}, 5);
+        joiner_taper(s, "Fringe", ALL3(d3(sx * (x - 0.006), v, z + t * 0.5), d3(sx * (x + 0.012), v, z + t * 0.45), d3(sx * (x + long_ * 0.6), v + a * long_ * 0.4, 0.004), d3(sx * (x + long_), v + a * long_, 0.003)), (Curve){fringe, NULL}, 5);
     }
 }

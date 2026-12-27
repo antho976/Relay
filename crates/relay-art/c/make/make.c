@@ -1,5 +1,6 @@
 // A recipe's assets and tiles made: src/engine.rs `make`, and what of src/service.rs names the files of an export.
 #include "make/in.h"
+#include "place/place.h"
 #include "paint/again.h"
 
 MakeTool *make_open(const MakeSet *set) {
@@ -14,11 +15,14 @@ MakeTool *make_open(const MakeSet *set) {
     t->flat = flat_work(t->threads);
     t->fonts = make_fonts;
     make_turns(&t->turns);
+    wild_keep(&t->grown);
     t->help = make_help;
+    stead_help(&t->help);
     return t;
 }
 void make_close(MakeTool *t) {
     make_turns_done(&t->turns);
+    wild_forget(&t->grown);
     sheet_kept_done(t->kept);
     hollow_close(t->hollows);
     scan_close(t->kit.scans);
@@ -45,7 +49,16 @@ LIST(One, Ones);
 typedef struct { MakeTool *t; Mem *m; MakeNeeds *needs; Ones *all; const Ids *which; } Making1;
 static void make_some(void *of, size_t from, size_t to) {
     Making1 *w = of;
-    for (size_t k = from; k < to; k++) { One *o = &AT(*w->all, AT(*w->which, k)); o->why = make_asset(w->t, w->m, o->a, w->needs, &o->files, &o->at); }
+    for (size_t k = from; k < to; k++) {
+        One *o = &AT(*w->all, AT(*w->which, k));
+        double from_ = make_now();
+        ShelfKey key = {{0}};
+        bool kept = w->t->shelf.dir;
+        if (kept) { Mem own; mem_open(&own); key = make_key(&own, o->a, &w->needs->files); mem_close(&own); }
+        if (kept && !w->t->seen && make_had(w->m, &w->t->shelf, &key, &o->files)) continue;
+        o->why = make_asset(w->t, w->m, o->a, w->needs, &o->files, &o->at);
+        if (kept && !o->why && (make_now() - from_) * 1e3 >= w->t->shelf.worth) { Mem own; mem_open(&own); make_keep(&own, &w->t->shelf, &key, &o->files); mem_close(&own); }
+    }
 }
 static const One *bad(const Ones *l) { for (size_t i = 0; i < l->n; i++) if (l->p[i].why) return &l->p[i]; return NULL; }
 /// Two may write the same picture, if it is the same.
@@ -94,7 +107,9 @@ static bool make_in(MakeTool *t, Mem *m, Mem *own, MakeNeeds *needs, const MakeA
     if (r->figures.n) PUSH(m, *notes, CALL_LATER "what only moves something (physics.sim)");
     if (r->effects.n) PUSH(m, *notes, CALL_LATER "the files of effects");
     if (r->lands.n) PUSH(m, *notes, CALL_LATER "the files of lands");
-    if (r->files.n) return told(m, wrong, r->files.p[0].b, CALL_LATER "a model that is read");
+    RSpan at = {0};
+    Why unread = make_files(own, ask->root, &r->files, &needs->files, &at);
+    if (unread) return told(m, wrong, at, unread);
     Ones all = {0};
     Ids plain = {0}, painted = {0};
     for (size_t i = 0; i < r->assets.n; i++) {

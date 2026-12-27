@@ -2,6 +2,7 @@
 #pragma once
 #include "make/all.h"
 #include "make/make.h"
+#include "room/room.h"
 #include "solid/hull.h"
 #include "paint/bake.h"
 #include <stdio.h>
@@ -35,6 +36,11 @@ struct MakeTool {
     Flatwork flat;
     Fonts fonts;
     MakeTurns turns;
+    WorldKept grown;                     // the lands and castles asked for last, whose parts are asked for one by one
+    // Shown each asset as it is finished, before its files are written; NULL for nobody. By several threads at once, one asset each; the mesh
+    // is there only for the call. With it nothing is taken from the shelf, as only files lie there.
+    void (*seen)(void *of, const Mesh *finished, const RAssetRecipe *a);
+    void *seen_of;
     CallHelp help;                       // what a run of a recipe holds on to: `bounds` finds the tool by it
 };
 
@@ -50,6 +56,9 @@ typedef struct { MakeTool *tool; Mem mem; struct MakeCrafts *crafts; ModelNeeds 
 /// `n` stays where it is as long as anything is made by it.
 void make_needs(MakeNeeds *n, MakeTool *t, unsigned threads);
 void make_needs_done(MakeNeeds *n);
+
+// ---- files.c: the models a recipe reads, from under `root` alone
+Why make_files(Mem *m, const char *root, const RTextSpans *files, MakeReads *out, RSpan *at);
 
 // ---- help.c: what the calls of a recipe, and the stuffs of a file, ask
 Design gild_design(Mem *m, const RDesign *d);                    // stuff/gild.c, whose header knows nothing of either
@@ -67,6 +76,13 @@ Sheet make_sheet(Mem *m, const RTexture *t, const StuffKit *kit);
 
 // ---- glb.c
 Bytes make_glb(Mem *m, const char *name, const Mesh *mesh, Words mats, const Meshes *collision, const Maps *maps, const RStuffs *worn, Why *why);
+
+// ---- kept.c: whole assets on the shelf
+ShelfKey make_key(Mem *m, const RAssetRecipe *a, const MakeReads *read);
+bool make_had(Mem *m, const Shelf *s, const ShelfKey *key, MakeFiles *out);
+void make_keep(Mem *m, Shelf *s, const ShelfKey *key, const MakeFiles *files);
+
+double make_now(void);                   // seconds since something (room.c)
 
 // ---- asset.c
 Why make_asset(MakeTool *t, Mem *m, const RAssetRecipe *a, MakeNeeds *needs, MakeFiles *out, RSpan *at);

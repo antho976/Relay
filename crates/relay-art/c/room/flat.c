@@ -26,7 +26,7 @@ static uint32_t shared(Net *n, D2 q) {
     return k.id;
 }
 static V2 flat(D2 q) { return uv2((float)q.c[0], (float)q.c[1]); }
-void bench_sheet(Shop *s, const char *mat, Rect r, double step, double t, Field y, Field on) {
+void joiner_sheet(Shop *s, const char *mat, Rect r, double step, double t, Field y, Field on) {
     static const size_t ROUND[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
     Mem *m = s->w.m; const double *c0 = r.c;
     step = step * (double)(1u << lower_n(s->w.level, 3));
@@ -64,7 +64,7 @@ void bench_sheet(Shop *s, const char *mat, Rect r, double step, double t, Field 
     cloths_end(s, &h, false);
 }
 static float apart(D3 a, D3 b) { double sum = -0.; for (int k = 0; k < 3; k++) sum += square(b.c[k] - a.c[k]); return (float)sqrt(sum); }
-void bench_sheet_of(Shop *s, const char *mat, D3Rows lines) {
+void joiner_sheet_of(Shop *s, const char *mat, D3Rows lines) {
     Mem *m = s->w.m; Sheet h = cloths_new(s, mat);
     for (size_t w = 0; w + 1 < lines.n; w++) {
         D3s a = lines.p[w], b = lines.p[w + 1]; float run = 0.f;
@@ -77,11 +77,11 @@ void bench_sheet_of(Shop *s, const char *mat, D3Rows lines) {
     }
     cloths_end(s, &h, false);
 }
-void bench_cut_front(Shop *s, const char *mat, D2 lo, D2 hi, double y, double t, double c, double r) {
-    D2s o = bench_cut8(s->w.m, hi.c[0] - lo.c[0], hi.c[1] - lo.c[1], c);
-    ON(s, xf_at(d3((lo.c[0] + hi.c[0]) / 2., y, (lo.c[1] + hi.c[1]) / 2.), d3(90., 0., 0.))) bench_plate(s, mat, o, -t, 0., r, 0.);
+void joiner_cut_front(Shop *s, const char *mat, D2 lo, D2 hi, double y, double t, double c, double r) {
+    D2s o = joiner_cut8(s->w.m, hi.c[0] - lo.c[0], hi.c[1] - lo.c[1], c);
+    ON(s, xf_at(d3((lo.c[0] + hi.c[0]) / 2., y, (lo.c[1] + hi.c[1]) / 2.), d3(90., 0., 0.))) joiner_plate(s, mat, o, -t, 0., r, 0.);
 }
-void bench_mould(Shop *s, const char *mat, double x0, double x1, double z, D2s prof) {
+void joiner_mould(Shop *s, const char *mat, double x0, double x1, double z, D2s prof) {
     Mem *m = s->w.m; Sheet h = cloths_new(s, mat); float v = 0.f, u = (float)(x1 - x0);
     for (size_t i = 0; i + 1 < prof.n; i++) {
         D2 a = prof.p[i], b = prof.p[i + 1]; float l = (float)hypot(b.c[0] - a.c[0], b.c[1] - a.c[1]); uint32_t id[4];
@@ -101,8 +101,8 @@ void bench_mould(Shop *s, const char *mat, double x0, double x1, double z, D2s p
     cloths_end(s, &h, false);
 }
 static double turned_over(const void *of, double x, double z) { const Field *f = of; return -f->f(f->of, x, z); }
-void bench_sheet_flat(Shop *s, const char *mat, double w, double d, double step, Field z) { ON(s, xf_at(d3(0., 0., 0.), d3(-90., 0., 0.))) bench_sheet(s, mat, rect(0., w, 0., d), step, 0., (Field){turned_over, &z}, (Field){0}); }
-void bench_sheet_under(Shop *s, const char *mat, double w, double d, double step, Field z, double t, Field on) { ON(s, xf_at(d3(0., d, 0.), d3(90., 0., 0.))) bench_sheet(s, mat, rect(0., w, 0., d), step, t, z, on); }
+void joiner_sheet_flat(Shop *s, const char *mat, double w, double d, double step, Field z) { ON(s, xf_at(d3(0., 0., 0.), d3(-90., 0., 0.))) joiner_sheet(s, mat, rect(0., w, 0., d), step, 0., (Field){turned_over, &z}, (Field){0}); }
+void joiner_sheet_under(Shop *s, const char *mat, double w, double d, double step, Field z, double t, Field on) { ON(s, xf_at(d3(0., d, 0.), d3(90., 0., 0.))) joiner_sheet(s, mat, rect(0., w, 0., d), step, t, z, on); }
 double lay_none(const void *of, double x, double z) { (void)of; (void)x; (void)z; return 0.; }
 
 static D3s line(Mem *m, D2s a, D2s b, double by, double z) {
@@ -114,9 +114,9 @@ static D3s line(Mem *m, D2s a, D2s b, double by, double z) {
     }
     return o;
 }
-void bench_tube_flat(Shop *s, const char *mat, D2s o, D2s i, double z0, double z1) {
+void joiner_tube_flat(Shop *s, const char *mat, D2s o, D2s i, double z0, double z1) {
     Mem *m = s->w.m; double e = least(0.0035, (z1 - z0) / 3.);
-    bench_tube_of(s, mat, ROWS3(line(m, o, i, 0., z0), line(m, o, i, 0., z1 - e), line(m, o, i, e, z1), line(m, i, o, e, z1), line(m, i, o, 0., z1 - e), line(m, i, o, 0., z0)));
+    joiner_tube_of(s, mat, ROWS3(line(m, o, i, 0., z0), line(m, o, i, 0., z1 - e), line(m, o, i, e, z1), line(m, i, o, e, z1), line(m, i, o, 0., z1 - e), line(m, i, o, 0., z0)));
 }
 void lay_back(Shop *s, Rects of, double t) {
     for (size_t i = 0; i < of.n; i++) {

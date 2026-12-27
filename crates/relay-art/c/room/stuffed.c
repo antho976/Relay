@@ -4,7 +4,7 @@
 
 static int by_side(const void *a, const void *b) { const Edge *x = a, *y = b; return x->v[0] != y->v[0] ? (x->v[0] < y->v[0] ? -1 : 1) : x->v[1] != y->v[1] ? (x->v[1] < y->v[1] ? -1 : 1) : 0; }
 static double turns(D2s p, Tri f) { D2 a = AT(p, f.v[0]), b = AT(p, f.v[1]), c = AT(p, f.v[2]); return (b.c[0] - a.c[0]) * (c.c[1] - a.c[1]) - (c.c[0] - a.c[0]) * (b.c[1] - a.c[1]); }
-void bench_cloth_of(Shop *s, const char *mat, D2s pts, Tris faces, size_t rim, double t, Height wave) {
+void joiner_cloth_of(Shop *s, const char *mat, D2s pts, Tris faces, size_t rim, double t, Height wave) {
     Mem *m = s->w.m; Sheet h = cloths_new(s, mat); Skin *k = h.k; uint32_t n = (uint32_t)pts.n, first = (uint32_t)k->p.n; Edges sides = {0};
     for (int low = 0; low < 2; low++) for (size_t i = 0; i < n; i++) {
         double up = low ? 0. : t, edge = i < rim && up > 0. ? t * 0.35 : 0.;
@@ -31,16 +31,16 @@ void bench_cloth_of(Shop *s, const char *mat, D2s pts, Tris faces, size_t rim, d
     cloths_end(s, &h, true);
 }
 
-void bench_stud(Shop *s, const char *mat, D3 p, D3 way, double r, double high) {
+void joiner_stud(Shop *s, const char *mat, D3 p, D3 way, double r, double high) {
     if (s->w.level > 0) return;
     D3 y = frame_upright(way), x = dcross(y, way); Xf at;
     for (int k = 0; k < 3; k++) { at.m[k][0] = x.c[k]; at.m[k][1] = y.c[k]; at.m[k][2] = way.c[k]; at.m[k][3] = p.c[k]; }
-    ON(s, at) bench_turned(s, mat, ALL_OF(d2(r, -high * 0.4), d2(r, high * 0.15), d2(r * 0.72, high * 0.72), d2(r * 0.3, high)), 8);
+    ON(s, at) joiner_turned(s, mat, ALL_OF(d2(r, -high * 0.4), d2(r, high * 0.15), d2(r * 0.72, high * 0.72), d2(r * 0.3, high)), 8);
 }
-void bench_studs(Shop *s, const char *mat, D3s line, double every, D3 way, double r) {
+void joiner_studs(Shop *s, const char *mat, D3s line, double every, D3 way, double r) {
     if (s->w.level > 0) return;
     D3s at = curve_even(s->w.m, line, upper_n(many_of(round(curve_long(line, false) / every)), 1) + 1, false);
-    for (size_t i = 0; i < at.n; i++) bench_stud(s, mat, at.p[i], way, r, r * 0.55);
+    for (size_t i = 0; i < at.n; i++) joiner_stud(s, mat, at.p[i], way, r, r * 0.55);
 }
 
 typedef struct { D3 h; double r; const Pad *o; uint32_t seed; size_t n[3]; } Stuffed;
@@ -91,7 +91,7 @@ static void woven(Mem *m, Skin *k, Ids id, V2s uv, size_t wide_, size_t high, bo
         skin_quad(m, k, (uint32_t[]){AT(id, a), AT(id, b), AT(id, c), AT(id, d)}, (V2[]){AT(uv, a), AT(uv, b), AT(uv, c), AT(uv, d)});
     }
 }
-void bench_pad(Shop *s, const char *mat, D3 lo, D3 hi, Pad o) {
+void joiner_pad(Shop *s, const char *mat, D3 lo, D3 hi, Pad o) {
     Mem *m = s->w.m; Stuffed a = {.o = &o}; D3 mid; double cell = 0.030 * (double)(1u << lower_n(s->w.level, 3));
     for (int k = 0; k < 3; k++) { a.h.c[k] = (hi.c[k] - lo.c[k]) / 2.; mid.c[k] = (hi.c[k] + lo.c[k]) / 2.; a.n[k] = within_n(many_of(ceil(2. * a.h.c[k] / cell)), k == 2 ? 4 : 6, 28); }
     D3 h = a.h;
@@ -116,13 +116,13 @@ void bench_pad(Shop *s, const char *mat, D3 lo, D3 hi, Pad o) {
         f.k->soft = false;
         cloths_end(s, &f, true);
         if (o.pipe && s->w.level < 2) for (double z = 1.; z > -2.; z -= 2.) {
-            D2s at = bench_rr(m, 2. * h.c[0], 2. * h.c[1], r, 6); D3s ring = {0};
+            D2s at = joiner_rr(m, 2. * h.c[0], 2. * h.c[1], r, 6); D3s ring = {0};
             for (size_t i = 0; i < at.n; i++) {
                 D2 p = at.p[i]; D3 q = shaped(&a, d3(p.c[0], p.c[1], z * (top - r))); double l = most(hypot(p.c[0], p.c[1]), 1e-9);
                 q.c[2] = z * (top - r * 0.45) + (q.c[2] - z * (top - r));
                 PUSH(m, ring, d3(q.c[0] - p.c[0] / l * r * 0.16, q.c[1] - p.c[1] / l * r * 0.16, q.c[2]));
             }
-            bench_hoop(s, o.pipe, curve_even(m, ring, within_n(many_of(4. * (h.c[0] + h.c[1]) / 0.02), 24, 200), true), 0.0042, 5);
+            joiner_hoop(s, o.pipe, curve_even(m, ring, within_n(many_of(4. * (h.c[0] + h.c[1]) / 0.02), 24, 200), true), 0.0042, 5);
         }
     }
 }
@@ -141,7 +141,7 @@ static D3 downy(const Down *o, double u, double v, double side) {
     return d3(x, y, seam + z);
 }
 static double eased(size_t i, size_t n) { double s = 2. * (double)i / (double)n - 1.; return sin(s * HALF_PI) * 0.72 + s * 0.28; }
-void bench_pillow(Shop *s, const char *mat, double a, double b, double t) {
+void joiner_pillow(Shop *s, const char *mat, double a, double b, double t) {
     Mem *m = s->w.m; size_t n = upper_n((size_t)30 >> lower_n(s->w.level, 3), 6); Down o = {a, b, t, 0, {{0., 0.}}};
     o.seed = (uint32_t)many_of(NEXT(s->w.cut) * 1e6);
     o.hollow.c[0] = FROM(s->w.d, -0.18, 0.18) * a;
@@ -162,17 +162,17 @@ void bench_pillow(Shop *s, const char *mat, double a, double b, double t) {
     if (s->w.level >= 2) return;
     D3s ring = {0};
     for (size_t i = 0; i < 4 * n; i++) { double q = eased(i % n, n); size_t e = i / n; PUSH(m, ring, e == 0 ? downy(&o, q, -1., 1.) : e == 1 ? downy(&o, 1., q, 1.) : e == 2 ? downy(&o, -q, 1., 1.) : downy(&o, -1., -q, 1.)); }
-    bench_hoop(s, mat, curve_even(m, ring, 4 * n, true), 0.0036, 6);
+    joiner_hoop(s, mat, curve_even(m, ring, 4 * n, true), 0.0036, 6);
 }
 
-void bench_books(Shop *s, double x0, double x1, double y, double z, double most_, double deep, double full) {
+void joiner_books(Shop *s, double x0, double x1, double y, double z, double most_, double deep, double full) {
     if (s->w.level > 2) return;
     double x = x0, end = x0 + (x1 - x0) * full;
     while (x < end - 0.03) {
         double t = least(FROM(s->w.d, 0.018, 0.052), end - x), h = least(most(most_ * FROM(s->w.d, 0.66, 0.97), 0.12), most_ * 0.98), d = least(h * FROM(s->w.d, 0.66, 0.80), deep * 0.95), back = FROM(s->w.d, 0., 0.012);
         // The last of a row that is not full leans on the others.
         double tip = full < 0.97 && x + t + 0.05 > end ? FROM(s->w.d, 8., 14.) : 0.;
-        ON(s, xf_at(d3(x + (tip > 0. ? t * 0.2 : 0.), y + back, z + 0.0004), d3(0., -tip, 0.))) bench_book(s, t, d, h);
+        ON(s, xf_at(d3(x + (tip > 0. ? t * 0.2 : 0.), y + back, z + 0.0004), d3(0., -tip, 0.))) joiner_book(s, t, d, h);
         x += t + 0.0008 + (tip > 0. ? h * sin(radians(tip)) : 0.);
         if (tip > 0.) break;
         if (NEXT(s->w.d) < 0.05 * (1.2 - full)) x += FROM(s->w.d, 0.03, 0.10);
@@ -186,11 +186,11 @@ static void band(Shop *s, const char *mat, D2s line, double z0, double z1, doubl
     D2s o = {0};
     for (size_t i = 0; i < line.n; i++) PUSH(s->w.m, o, d2(line.p[i].c[0], line.p[i].c[1] - by));
     for (size_t i = line.n; i-- > 0; ) PUSH(s->w.m, o, d2(line.p[i].c[0], line.p[i].c[1] + 0.001));
-    bench_plate(s, mat, o, z0, z1, by * 0.5, by * 0.5);
+    joiner_plate(s, mat, o, z0, z1, by * 0.5, by * 0.5);
 }
-void bench_book(Shop *s, double t, double d, double h) {
+void joiner_book(Shop *s, double t, double d, double h) {
     Mem *m = s->w.m; double c = least(0.0022, t * 0.12), round = least(t * 0.22, 0.008), e = least(h * 0.018, 0.004);
-    if (s->w.level > 1) { bench_block(s, "Books", d3(0., 0., 0.), d3(t, d, h), CUT(0., 0., 0., 2, 0.)); return; }
+    if (s->w.level > 1) { joiner_block(s, "Books", d3(0., 0., 0.), d3(t, d, h), CUT(0., 0., 0., 2, 0.)); return; }
     // Its cover as one sheet bent round the leaves.
     D2s all = {0}, o = {0};
     PUSH(m, all, d2(0., d));
@@ -200,8 +200,8 @@ void bench_book(Shop *s, double t, double d, double h) {
     arc(m, &all, t, round, round + c, c, true);
     PUSH(m, all, d2(c, d));
     for (size_t i = 0; i < all.n; i++) if (!o.n || !(fabs(all.p[i].c[0] - LAST(o).c[0]) + fabs(all.p[i].c[1] - LAST(o).c[1]) < 1e-9)) PUSH(m, o, all.p[i]);
-    bench_plate(s, "Books", o, 0., h, 0., 0.);
-    bench_block(s, "Paper", d3(c, round + c * 0.4, e), d3(t - c, d - e, h - e), CUT(0.0004, 0., 0., 2, 0.));
+    joiner_plate(s, "Books", o, 0., h, 0., 0.);
+    joiner_block(s, "Paper", d3(c, round + c * 0.4, e), d3(t - c, d - e, h - e), CUT(0.0004, 0., 0., 2, 0.));
     // Bands across its back.
     if (s->w.level == 0 && t > 0.022 && NEXT(s->w.d) < 0.55) for (int i = 0; i < 4; i++) {
         double z = h * (0.16 + 0.68 * (double)i / 3.); D2s back = {0};

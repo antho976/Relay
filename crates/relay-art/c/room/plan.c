@@ -5,7 +5,7 @@
 
 #define THICK 0.24
 #define W(x) recipe_words(x)
-#define CALLED(...) bench_say(m, __VA_ARGS__).p
+#define CALLED(...) joiner_say(m, __VA_ARGS__).p
 /// The sides of a room, each run along from its left as one looks at it from inside.
 typedef enum { NORTH, EAST, SOUTH, WEST } Side;
 typedef struct { Mem *m; double w, d, h; uint64_t seed; const char *style; RoomItems items; JsonOut lights; } Plan;
@@ -123,7 +123,7 @@ static void lit(Plan *p, double flame, double lamp, size_t most_) {
         for (size_t k = 0; k < it->at.n; k++) {
             const double *a = it->at.p[k].c; Xf x = xf_at(d3(a[0], a[1], a[2]), d3(0., 0., a[3]));
             for (size_t j = 0; j < l.n; j++) {
-                Lit one = {bench_go(&x, l.p[j].at), l.p[j].watts * (l.p[j].flame ? flame : lamp), l.p[j].flame};
+                Lit one = {joiner_go(&x, l.p[j].at), l.p[j].watts * (l.p[j].flame ? flame : lamp), l.p[j].flame};
                 for (int c = 0; c < 3; c++) one.at.c[c] = round(one.at.c[c] * 1e3) / 1e3;
                 size_t to = all.n;
                 PUSH(m, all, one);

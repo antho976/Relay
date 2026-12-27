@@ -3,7 +3,7 @@
 #include "world/built.h"
 
 enum { WOOD, GLASS, LIGHT, IRON, CLAY, STONE, ROOM, CURTAIN, HOUSE_PARTS };
-D3 moved_by(const void *of, D3 p) { const Moved *q = of; return map_at(q->then, d3(q->by.c[0] + p.c[0], q->by.c[1] + p.c[1], q->by.c[2] + p.c[2])); }
+D3 carted_by(const void *of, D3 p) { const Moved *q = of; return map_at(q->then, d3(q->by.c[0] + p.c[0], q->by.c[1] + p.c[1], q->by.c[2] + p.c[2])); }
 
 /// A hole in a front: the middle along it, how wide, how high, how far over its floor; what stands in it.
 typedef struct { double x, wide, high, up; bool door, lit; double open; } Hole;

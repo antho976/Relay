@@ -624,7 +624,7 @@ static void floor_(Works *w, const RKit *k) {
 typedef struct { double a, x, sunk; } Leaning;
 static D3 leaning(const void *of, D3 p) { const Leaning *l = of; double y = p.c[1] - l->sunk; return d3(p.c[0] + p.c[2] * l->a + l->x, y + p.c[2] * l->a * 0.6, p.c[2]); }
 static double lean_of(Works *w, const RKit *k) { return FROM(w->d, -0.05, 0.05) * k->age * 2.5; }
-static D3 moved_x(const void *of, D3 p) { return d3(p.c[0] + *(const double *)of, p.c[1], p.c[2]); }
+static D3 carted_x(const void *of, D3 p) { return d3(p.c[0] + *(const double *)of, p.c[1], p.c[2]); }
 typedef struct { double x0, l, side, post, z, dz, wild; } Rail;
 static D3 railed(const void *of, D3 p) { const Rail *r = of; double u = p.c[0] / r->l; return d3(r->x0 + p.c[0], p.c[1] + r->side * r->post * 0.55, r->z + r->dz * u + p.c[2] + 0.012 * sin(u * 5. + r->wild)); }
 static bool at_post(double lx, size_t bays, double x, double near) { for (size_t b = 0; b <= bays; b++) if (fabs(lx * (double)b / (double)bays - x) < near) return true; return false; }
@@ -636,7 +636,7 @@ static void fence(Works *w, const RKit *k) {
             if (i == bays && !k->end) continue;
             double x = lx * (double)i / (double)bays;
             mason_block(w, 0, d3(x - ly / 2., -ly / 2., 0.), d3(x + ly / 2., ly / 2., h), &own, FLAT_);
-            mason_turned(w, 0, D2S(d2(0., h), d2(ly * 0.62, h + 0.002), d2(ly * 0.62, h + ly * 0.2), d2(ly * 0.3, h + ly * 0.3), d2(ly * 0.52, h + ly * 0.75), d2(ly * 0.30, h + ly * 1.15), d2(0., h + ly * 1.3)), 20, (Swell){0}, (Map){moved_x, &x});
+            mason_turned(w, 0, D2S(d2(0., h), d2(ly * 0.62, h + 0.002), d2(ly * 0.62, h + ly * 0.2), d2(ly * 0.3, h + ly * 0.3), d2(ly * 0.52, h + ly * 0.75), d2(ly * 0.30, h + ly * 1.15), d2(0., h + ly * 1.3)), 20, (Swell){0}, (Map){carted_x, &x});
         }
         size_t n = many_of(most(round(lx / 0.125), 2.));
         for (int i = 0; i < 2; i++) { double z = lz * (i ? 0.80 : 0.12); mason_block(w, 0, d3(0., -bar * 0.9, z - bar * 0.6), d3(lx, bar * 0.9, z + bar * 0.6), &rail, FLAT_); }

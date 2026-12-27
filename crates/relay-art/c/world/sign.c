@@ -82,7 +82,7 @@ static D2s bent(Mem *m, D2s p) {
 typedef struct { D3 at; double s; } Faced;
 static D3 screw_at(const void *of, D3 p) { const Faced *q = of; return d3(q->at.c[0] + p.c[0], q->at.c[1] + q->s * p.c[2], q->at.c[2] + p.c[1]); }
 static D3 clip_at(const void *of, D3 p) { const Faced *q = of; return d3(q->at.c[0] + p.c[0], q->at.c[1] + q->s * (p.c[2] - 0.004), q->at.c[2] + p.c[1]); }
-static D3 moved_by(const void *of, D3 p) { const D3 *q = of; return d3(q->c[0] + p.c[0], p.c[1], q->c[2] + p.c[2]); }
+static D3 carted_by(const void *of, D3 p) { const D3 *q = of; return d3(q->c[0] + p.c[0], p.c[1], q->c[2] + p.c[2]); }
 static D3 on_board(double s, double y, D2 q, double d) { return d3(-s * q.c[0], s * (y + d), q.c[1]); }
 
 /// Its middle is the origin, the word reads to -y and to +y; it hangs by two rods from a bar over it.
@@ -139,7 +139,7 @@ void sign_hang(Works *w, const RProp *s) {
     for (int e = -1; e < 2; e += 2) {
         double q = e < 0 ? -x * 0.72 : x * 0.72;
         tube(w, FRAME_, D3S(d3(q, 0., z - 0.01), d3(q, 0., z + 0.16)), 0.009);
-        mason_turned(w, FRAME_, D2S(d2(0.026, 0.), d2(0.026, 0.008), d2(0.012, 0.014), d2(0.012, 0.03)), 12, (Swell){0}, MAP(moved_by, (D3){{q, 0., z}}));
+        mason_turned(w, FRAME_, D2S(d2(0.026, 0.), d2(0.026, 0.008), d2(0.012, 0.014), d2(0.012, 0.03)), 12, (Swell){0}, MAP(carted_by, (D3){{q, 0., z}}));
     }
     mason_block(w, FRAME_, d3(-x * 0.95, -0.014, z + 0.15), d3(x * 0.95, 0.014, z + 0.178), &over, FLAT_);
     D3s wire = {0};

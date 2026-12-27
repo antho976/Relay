@@ -10,8 +10,8 @@ HouseRooms house_rooms(Mem *m, const RHouse *h);                 // the lit ones
 
 /// Moved by so much; -0 of a place that is not moved is kept by none of these.
 typedef struct { D3 by; Map then; } Moved;
-D3 moved_by(const void *of, D3 p);
-#define MOVED(x, y, z) MAP(moved_by, (Moved){.by = {{x, y, z}}})
+D3 carted_by(const void *of, D3 p);
+#define MOVED(x, y, z) MAP(carted_by, (Moved){.by = {{x, y, z}}})
 
 // ---- gothic.c
 /// An arch struck from two middles at the height of its feet.
