@@ -4,19 +4,23 @@
 //   test side <n>        n calls at once, some that nobody waits for
 //   test daemon <n>      a daemon, n spoilt lines over several connections, then it is told to end; a program it starts for an asset is stopped
 //   test trim <n>        a folder of n files kept within a size
+//   test turns <n>       n calls at once with little memory go one by one, with much side by side
 //   test worker | bang   what makes one asset for it; the same, but the second asset of a recipe stops it
 // run: calls 700
 // run: side 12
 // run: daemon 300
 // run: trim 60
+// run: turns 5
 // threads: side 8
 // threads: daemon 60
+// threads: turns 5
 #define _GNU_SOURCE
 #include "service/daemon.h"
 #include "service/in.h"
 #include <dirent.h>
 #include <errno.h>
 #include <signal.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/mman.h>
@@ -182,6 +186,55 @@ static void side(int many) {
     printf("%d at once\n", many);
 }
 
+// ---- turns
+static size_t little(void) { return (size_t)3000 << 20; }
+static size_t lots(void) { return SIZE_MAX; }
+typedef struct { Service *v; atomic_int *in, *most, *left; } Turn1;
+static void *turn(void *of) {
+    const Turn1 *o = of;
+    Mem m;
+    JsonWrong w;
+    ServiceJob j;
+    mem_open(&m);
+    service_begin(o->v, &j, &m, jot_read(&m, jot_t("{\"op\":\"build\",\"recipe\":\"a.star\",\"root\":\"/r\"}"), &w), -1);
+    if (service_room(o->v, &j)) {
+        const int n = atomic_fetch_add(o->in, 1) + 1;
+        for (int k = atomic_load(o->most); k < n && !atomic_compare_exchange_weak(o->most, &k, n);) { }
+        nanosleep(&(struct timespec){.tv_nsec = 60000000}, NULL);
+        atomic_fetch_sub(o->in, 1);
+    } else atomic_fetch_add(o->left, 1);
+    service_end(o->v, &j);
+    mem_close(&m);
+    return NULL;
+}
+/// `n` calls at once: at most how many were at work, and how many went away before their turn.
+static int turns_of(int n, size_t (*left)(void), bool gone, int *went) {
+    enum { MANY = 16 };
+    pthread_t t[MANY];
+    atomic_int in = 0, most_ = 0, away = 0;
+    Service *v = service_open(&(ServiceSet){.threads = 1, .left = left});
+    Mem m;
+    bool waits = false;
+    Turn1 of = {v, &in, &most_, &away};
+    mem_open(&m);
+    for (int i = 0; i < n; i++) if (pthread_create(&t[i], NULL, turn, &of)) SAY("no thread\n");
+    for (int i = 0; i < 200 && left == little && !waits; i++) { const char *now = service_now(v, &m, "a.star"); waits = now && strstr(now, "waits for its turn"); nanosleep(&(struct timespec){.tv_nsec = 1000000}, NULL); }
+    if (waits != (left == little)) SAY("who waits does not say so\n");
+    if (gone) service_end_of(v, &m, "/r", "told to");
+    for (int i = 0; i < n; i++) pthread_join(t[i], NULL);
+    service_close(v);
+    mem_close(&m);
+    *went = atomic_load(&away);
+    return atomic_load(&most_);
+}
+static void turns(int n) {
+    int went;
+    if (turns_of(n, little, false, &went) != 1 || went) SAY("with little memory they do not go one by one\n");
+    if (turns_of(n, lots, false, &went) < 2 || went) SAY("with much memory they wait\n");
+    if (turns_of(n, little, true, &went) != 1 || !went) SAY("who was told to end waits on\n");
+    printf("%d calls, one by one with little memory and side by side with much\n", n);
+}
+
 // ---- the daemon
 static int line_to(const char *path) {
     struct sockaddr_un at = {.sun_family = AF_UNIX};
@@ -318,6 +371,7 @@ int main(int argc, char **argv) {
     if (!strcmp(argv[1], "calls")) calls(atoi(argv[2]));
     else if (!strcmp(argv[1], "side")) side(atoi(argv[2]));
     else if (!strcmp(argv[1], "daemon")) daemon_(atoi(argv[2]));
+    else if (!strcmp(argv[1], "turns")) turns(atoi(argv[2]));
     else if (!strcmp(argv[1], "trim")) trim(atoi(argv[2]));
     else return 2;
     return 0;

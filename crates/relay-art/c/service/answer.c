@@ -13,9 +13,9 @@ Service *service_open(const ServiceSet *set) {
     Mem said;
     mem_open(&said);
     Service *s = mem_grow(&said, NULL, &cap, 1, sizeof *s);
-    *s = (Service){.threads = set->threads, .worker = set->worker, .keep = set->keep ? set->keep : (size_t)256 << 20, .started = service_clock()};
+    *s = (Service){.threads = set->threads, .worker = set->worker, .keep = set->keep ? set->keep : (size_t)256 << 20, .started = service_clock(), .left = set->left ? set->left : make_left};
     if (set->shelf) s->shelf = jot_word_of(&said, jot_t(set->shelf));
-    if (pthread_mutex_init(&s->lock, NULL) || pthread_mutex_init(&s->kept_lock, NULL) || pthread_mutex_init(&s->records, NULL) || pthread_mutex_init(&s->shows, NULL)) give_up("no lock to be had");
+    if (pthread_mutex_init(&s->lock, NULL) || pthread_cond_init(&s->ended, NULL) || pthread_mutex_init(&s->kept_lock, NULL) || pthread_mutex_init(&s->records, NULL) || pthread_mutex_init(&s->shows, NULL)) give_up("no lock to be had");
     s->said = said;
     return s;
 }
@@ -23,6 +23,7 @@ void service_close(Service *s) {
     for (size_t i = 0; i < IDLE_TOOLS; i++) if (s->idle[i].t) make_close(s->idle[i].t);
     for (KeptThing *k = s->kept, *next; k; k = next) { next = k->after; Mem own = k->mem; mem_close(&own); }
     pthread_mutex_destroy(&s->lock);
+    pthread_cond_destroy(&s->ended);
     pthread_mutex_destroy(&s->kept_lock);
     pthread_mutex_destroy(&s->records);
     pthread_mutex_destroy(&s->shows);
@@ -122,7 +123,7 @@ Tree *service_handle(Service *s, Mem *m, const Tree *req, int line) {
         ServiceJob job;
         service_begin(s, &job, m, req, line);
         Ask a = {.s = s, .m = m, .req = req, .job = &job};
-        v = work(&a, op);
+        v = service_room(s, &job) ? work(&a, op) : NULL;
         const bool done = v != NULL;
         if (!v) v = a.wrong;
         if (!v) v = service_fail(m, "nothing was answered");

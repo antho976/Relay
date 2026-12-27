@@ -1,6 +1,7 @@
 // The calls that are being answered, whether anybody still waits for the answer, and what each makes: src/jobs.rs, now.rs, threads.rs. One whose
 // client went away ends at the next place that asks (`service_goes_on`) instead of working for nobody while others wait.
 #include "service/in.h"
+#include <dirent.h>
 #include <errno.h>
 #include <poll.h>
 #include <stdio.h>
@@ -37,6 +38,7 @@ void service_end(Service *s, ServiceJob *j) {
     HOLD(s);
     if (j->before) j->before->after = j->after; else s->jobs = j->after;
     if (j->after) j->after->before = j->before; else s->last = j->before;
+    pthread_cond_broadcast(&s->ended);
     FREE(s);
 }
 bool service_goes_on(Service *s, const ServiceJob *j) { HOLD(s); bool on = !s->over && (!j || j->gone == 0.); FREE(s); return on; }
@@ -223,11 +225,68 @@ unsigned service_threads(Service *s) {
     FREE(s);
     return out;
 }
-uint64_t service_resident(void) {
+
+// ---- turns
+/// What the largest calls take at their most, a figure painted at 4096 px and drawn.
+#define ONE ((size_t)2400 << 20)
+static uint64_t resident_of(const char *who) {
     unsigned long long all, here = 0;
-    FILE *f = fopen("/proc/self/statm", "rb");
+    char path[64];
+    snprintf(path, sizeof path, "/proc/%s/statm", who);
+    FILE *f = fopen(path, "rb");
     if (!f) return 0;
     if (fscanf(f, "%llu %llu", &all, &here) != 2) here = 0;
     fclose(f);
     return here * 4096;
 }
+/// This program's and that of those it started, which make its assets. Where the kernel does not say which they are only its own: then calls wait sooner.
+static uint64_t with_workers(void) {
+    uint64_t n = service_resident();
+    DIR *d = opendir("/proc/self/task");
+    for (const struct dirent *e; d && (e = readdir(d));) {
+        char path[300], who[24];
+        snprintf(path, sizeof path, "/proc/self/task/%s/children", e->d_name);
+        FILE *f = e->d_name[0] == '.' ? NULL : fopen(path, "rb");
+        while (f && fscanf(f, "%23s", who) == 1) n += resident_of(who);
+        if (f) fclose(f);
+    }
+    if (d) closedir(d);
+    return n;
+}
+/// How many bytes one more call is short of beside `n` at work, each taken for a large one: what it will come to is not known before.
+static size_t short_of(const Service *s, size_t n) {
+    const size_t held = (size_t)with_workers(), all = n * ONE, more = (all > held ? all - held : 0) + ONE, left = s->left();
+    return more > left ? more - left : 0;
+}
+bool service_room(Service *s, ServiceJob *j) {
+    uint64_t said = 0;
+    bool given = false, on;
+    HOLD(s);
+    // The first always goes on. It holds nothing while it waits, so nobody can be waiting for it.
+    while ((on = !s->over && j->gone == 0.)) {
+        size_t n = 0;
+        for (const ServiceJob *k = s->jobs; k; k = k->after) n += k->in;
+        const size_t less = n ? short_of(s, n) : 0;
+        if (!less) { j->in = true; break; }
+        if (!given) {
+            // What earlier calls left goes first, where that can make the room: letting go of a little helps nobody and is made again.
+            FREE(s);
+            kept_down(s, less, true);
+            said = service_doing(s, j, j->file, "waits for its turn: there is not memory enough for one more call beside those at work");
+            given = true;
+            HOLD(s);
+            continue;
+        }
+        struct timespec until;
+        clock_gettime(CLOCK_REALTIME, &until);
+        until.tv_nsec += 500000000;
+        if (until.tv_nsec >= 1000000000) { until.tv_nsec -= 1000000000; until.tv_sec++; }
+        pthread_cond_timedwait(&s->ended, &s->lock, &until);
+    }
+    FREE(s);
+    if (said) service_done(s, said);
+    const size_t left = s->left();
+    if (on && left < ONE) kept_down(s, ONE - left, false);
+    return on;
+}
+uint64_t service_resident(void) { return resident_of("self"); }

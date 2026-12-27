@@ -14,6 +14,8 @@ LIST(Doing, Doings);
 enum { IDLE_TOOLS = 3 };
 struct Service {
     pthread_mutex_t lock;                   // of all below but what has its own
+    pthread_cond_t ended;                   // a call is over
+    size_t (*left)(void);
     unsigned threads;
     const char *shelf, *const *worker;
     double started;
@@ -59,6 +61,7 @@ bool ask_figure_file(const char *path);
 Tree *ask_maps_told(Mem *m, const Maps *maps);
 const RAssetRecipe *ask_asset(const RRecipe *r, const char *name);       // the first of that name; NULL
 bool kept_get(Service *s, Mem *m, const uint8_t key[32], Bytes *out);
+size_t kept_down(Service *s, size_t bytes, bool all);                    // so much goes, the longest unused first; `all`: or nothing. What went
 void kept_put(Service *s, const uint8_t key[32], const Bytes *b);
 
 // ---- accept.c

@@ -16,6 +16,7 @@ typedef struct {
     const char *shelf;                      // where what took long is kept; NULL for nowhere
     const char *const *worker;              // the program and its words that makes one asset (built/work.c); NULL: made here
     size_t keep;                            // how many bytes of finished assets stay in memory between calls; 0: 256 MB
+    size_t (*left)(void);                   // how many bytes may still be taken (make_left); NULL: what the machine and its cgroups say
 } ServiceSet;
 typedef struct Service Service;
 Service *service_open(const ServiceSet *set);
@@ -31,6 +32,7 @@ struct ServiceJob {
     double begun, gone;                     // gone: since when nobody waits for it; 0: somebody does
     const char *why;                        // why it is to end though somebody waits
     int line;
+    bool in;                                // it has its turn (service_room)
     Mem *m;
     ServiceJob *before, *after;
 };
@@ -38,6 +40,8 @@ void service_begin(Service *s, ServiceJob *j, Mem *m, const Tree *req, int line)
 void service_end(Service *s, ServiceJob *j);
 /// Whether anybody waits for what `j` is at: to be asked wherever much is done bit by bit. NULL: it is no call of anyone's.
 bool service_goes_on(Service *s, const ServiceJob *j);
+/// Waits until there is memory for one more whole call beside those at work. False: nobody waits for it any more.
+bool service_room(Service *s, ServiceJob *j);
 bool service_is_work(const Tree *req);      // and not only a question to the daemon
 /// `what` is being made for the recipe `file`, until service_done.
 uint64_t service_doing(Service *s, const ServiceJob *j, const char *file, const char *what);

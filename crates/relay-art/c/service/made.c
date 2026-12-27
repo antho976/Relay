@@ -1,6 +1,7 @@
 // Recipes run and built for a call: `build` and `config` of src/service.rs, and what stays in memory between calls (src/cache.rs, `Lru`).
 #include "service/in.h"
 #include <errno.h>
+#include <malloc.h>
 #include <stdlib.h>
 
 const char *ask_said(Ask *a, const Tree *of, const char *key) { Text t; return jot_word(jot_get(of, key), &t) ? jot_word_of(a->m, t) : NULL; }
@@ -59,6 +60,14 @@ static void let_go(Service *s, KeptThing *k) {
     s->entries--;
     Mem own = k->mem;
     mem_close(&own);
+}
+size_t kept_down(Service *s, size_t bytes, bool all) {
+    size_t gone = 0;
+    pthread_mutex_lock(&s->kept_lock);
+    if (!all || s->held >= bytes) while (gone < bytes && s->oldest) { gone += s->oldest->b.n; let_go(s, s->oldest); }
+    pthread_mutex_unlock(&s->kept_lock);
+    if (gone) malloc_trim(0);
+    return gone;
 }
 void kept_put(Service *s, const uint8_t key[32], const Bytes *b) {
     if (b->n > s->keep) return;
