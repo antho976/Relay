@@ -189,3 +189,12 @@ fn waters() {
         (Kind::Water(Box::new(water::Water::Down(water::Down { size, n: m.upto(16) as u32, wide: m.real(0.1, size[0]), at: m.real(0., size[0]), low: m.real(0., 2.), pool: if m.may(0.5) { None } else { Some(m.real(0., size[2])) }, seed: m.seed() }))), 2)
     });
 }
+
+#[test]
+fn houses() {
+    made("house", 400, |m| {
+        let odd = m.may(0.1);
+        let size = [5.6, 8., 2.7].map(|x| x * if odd { m.real(0.3, 3.) } else { m.real(0.7, 1.6) });
+        (Kind::House(house::House { kind: m.one(&house::KINDS).into(), roof: m.one(&["slate", "shingle", "clay"]).into(), front: m.one(&house::FRONTS).into(), size, storeys: 1 + m.upto(5) as u32, jetty: if m.may(0.4) { 0. } else { m.real(0., 0.7) }, ridge: m.real(0.5, 5.), lit: m.part(), shop: m.may(0.4), age: m.part(), seed: m.seed() }), 8)
+    });
+}
