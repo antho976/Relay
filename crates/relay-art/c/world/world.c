@@ -1,6 +1,7 @@
 // Which of the kinds it is. The C of src/world/mod.rs; what is asked of a shape alone is in c/recipe/shape.c.
 #include <stdarg.h>
 #include <stdio.h>
+#include "world/ground.h"
 #include "world/props.h"
 #include "world/tree.h"
 
@@ -21,6 +22,8 @@ Why world_why(Mem *m, const char *how, ...) {
 Why world_grow(Mem *m, const RGrown *g, const WorldNeeds *needs, Mesh *out) {
     Why why = NULL;
     switch (g->what.is) {
+        case GROWN_KIND_ROCK: return rock_mesh(m, &g->what.rock, needs->threads, out);
+        case GROWN_KIND_MASSIF: return massif_mesh(m, &g->what.massif, g->level, needs->threads, out);
         case GROWN_KIND_TREE: *out = tree_mesh(m, &g->what.tree, g->part, g->level, &why); return why;
         case GROWN_KIND_PLANT: *out = plant_mesh(m, &g->what.plant, g->part, g->level, needs, &why); return why;
         case GROWN_KIND_KIT: *out = kit_mesh(m, &g->what.kit, g->part, g->level); return NULL;

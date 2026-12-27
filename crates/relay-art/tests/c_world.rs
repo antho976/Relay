@@ -138,3 +138,17 @@ fn props() {
         (Kind::Prop(prop::Prop { what: what.into(), kind: kind.into(), size, seed: m.seed(), age: m.part() }), prop::mats(what).len() as u8)
     });
 }
+
+#[test]
+fn rocks() {
+    made("rock", 90, |m| {
+        let big = m.real(0.1, 12.);
+        (Kind::Rock(rock::Rock { size: std::array::from_fn(|_| big * m.real(0.3, 1.)), kind: m.one(&rock::KINDS).into(), seed: m.seed(), rough: m.part(), fine: [8, 24, 48, 90, 500][if m.may(0.02) { 4 } else { m.upto(4) }] }), 1)
+    });
+    made("massif", 60, |m| {
+        let kind = m.one(&massif::KINDS);
+        let size = massif::usual(kind).map(|x| x * m.real(0.6, 1.4));
+        let hollows = (0..m.upto(3)).map(|_| [m.real(-180., 180.), m.real(0., size[2] * 0.5), m.real(3., 14.), m.real(3., 16.), m.real(4., 20.)]).collect();
+        (Kind::Massif(massif::Massif { size, kind: kind.into(), seed: m.seed(), rough: m.part(), beds: m.real(0., 2.), bed: if m.may(0.6) { 0. } else { m.real(1., 9.) }, scree: if m.may(0.5) { massif::scree(kind) } else { m.part() * 0.5 }, hollows, fine: 24 + m.upto(90) as u32 }), 1)
+    });
+}
