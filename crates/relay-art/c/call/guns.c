@@ -1,5 +1,5 @@
-// `forge.gun(..)` in a recipe: src/star_gun.rs. A gun that moves, `figure.gun(..)`, waits for a Figure here: forge/forge.h has all it is made of.
-#include "call/forged.h"
+// `forge.gun(..)` in a recipe: src/star_gun.rs. And `figure.gun(..)`, one that moves (worn.h).
+#include "call/worn.h"
 
 #define IS(text, word) recipe_is(text, word)
 static const char *const KINDS[] = {"pistol", "revolver", "rifle", "shotgun", "smg", "sniper", "flintlock", "scifi", "western", "pump"};
@@ -115,4 +115,41 @@ bool forged_gun_paint(Star *s, const Val *a, Val *out) {
     for (size_t i = 0; i < all.n; i++) star_put(s, o, star_text(s, all.p[i].a), call_mat(s, all.p[i].b.layers));
     *out = BAD ? WRONG_ : o;
     return true;
+}
+
+static const char *const CLIPS[] = {"fire", "reload", "inspect"};
+const char *const call_GUN[15] = {"kind", "length", "barrel", "stock", "grip", "finish", "wear", "seed", "fit", "detail", "action", "clips", "size", "lods", "still"};
+static RPart part(Star *s, const RGun *g, uint8_t of, const char *mat, RSpan at) {
+    RShape shape = solid_of(s, (RSolid){.is = SOLID_MODEL, .model = NEW(ROp, (ROp){.is = OP_FORGED, .forged = {{.is = FORGED_THING_GUN, .gun = NEW(RGun, *g)}, of}})});
+    return (RPart){.shape = shape, .mat = recipe_words(mat), .xf = xf_none(), .uv = recipe_uv(&shape), .uvscale = 1., .span = at};
+}
+void call_gun(RFigureRecipe *f, Bound *b, RSpan at) {
+    Star *s = b->s; Mem *m = store(s)->m; RGun g; uint32_t size = 0; Reals lods = {0}; const double AO = 0.04, SHARP = 50.;
+    if (!gun(b, &g)) return;
+    RTexts which = words(b, "clips", (Names){CLIPS, 3}, (Names){CLIPS, 3});
+    if (has(b, "size")) { size = count(b, "size", 2048, 256); if ((size & (size - 1)) || size > 8192) star_fail(s, "%s is 256, 512, 1024, 2048, 4096 or 8192, not %i", call_what(b, "size"), (int64_t)size); }
+    if (!has(b, "lods")) { ADD(lods, 0.5); ADD(lods, 0.2); }
+    else { const Val *p; size_t n = 0; if (star_a_list(s, got(b, "lods"), call_what(b, "lods"), &p, &n)) for (size_t i = 0; i < n; i++) ADD(lods, num(s, p[i], "gun() `lods`")); }
+    for (size_t i = 0; i < lods.n; i++) if (lods.p[i] <= 0. || lods.p[i] >= 1.) star_fail(s, "gun() `lods` are shares of the triangles, such as [.5, .2]");
+    RTextOpt still = maybe_text(b, "still");
+    if (BAD) return;
+    if (f->base || f->human || f->beast || f->bones.n || f->parts.n) { star_fail(s, "gun() makes the whole of a figure and %t has a body already. For one in a hand: f.add(forge.gun(%q), at=\"hand_r\")", f->name, g.kind); return; }
+    RBoneRecipes bones = forge_gun_bones(m, &g, at); ForgeStuffs of = forge_gun_stuffs(m, &g);
+    for (size_t i = 0; i < bones.n; i++) ADD(f->bones, bones.p[i]);
+    for (size_t i = 0; i < of.n; i++) {
+        RGun own = g; own.only = (RTextOpt){true, recipe_words(of.p[i].joint)};
+        ADD(f->parts, (RWorn){.part = part(s, &own, of.p[i].part, of.p[i].mat, at), .bone = own.only});
+    }
+    for (size_t i = 0; i < which.n; i++) ADD(f->clips, forge_gun_clip(m, &g, call_say(s, "%.*s", (int)which.p[i].n, which.p[i].p), at));
+    f->texture = NEW(RTexture, forge_gun_texture(m, &g, size, at));
+    f->done = NEW(RFinish, (RFinish){.ao = AO, .sharp = SHARP, .lods = lods});
+    if (!still.is) return;
+    RAssetRecipes *all = &store(s)->recipe.assets; RAssetRecipe a = {.name = still.v, .span = at}; RHullBoxs hulls = forge_gun_hulls(m, &g); ForgeMats mats = forge_mats(m, &(RForgedThing){.is = FORGED_THING_GUN, .gun = &g});
+    for (size_t i = 0; i < all->n; i++) if (recipe_alike(all->p[i].name, still.v)) { star_fail(s, "an asset named %q was already started", still.v); return; }
+    if (call_no_name(still.v)) { star_fail(s, "%s is a file name: letters, digits and _ (%q)", call_what(b, "still"), still.v); return; }
+    for (size_t i = 0; i < mats.n; i++) ADD(a.parts, part(s, &g, mats.p[i].part, mats.p[i].name, at));
+    a.hulls = hulls;
+    a.done = NEW(RDone, (RDone){.collide = {.is = COLLIDE_BOXES}, .ao = AO, .sharp = SHARP, .lods = lods});
+    a.texture = NEW(RTexture, forge_gun_texture(m, &g, size, at));
+    ADD(*all, a);
 }

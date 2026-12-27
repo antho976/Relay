@@ -2,6 +2,7 @@
 #include "forge/in.h"
 #include "file/json.h"
 #include "forge/forge.h"
+#include "star/star.h"
 
 static const char *const SWORD[] = {"Blade", "Steel", "Grip", "Wire", "Brass"}, *const FITTING[] = {"Iron", "Brass"},
     *const SCABBARD[] = {"Scabbard", "Brass", "Strap", "Thread", "Blade", "Steel", "Grip", "Wire"},
@@ -139,6 +140,7 @@ static Text shown(Mem *m, double x) {
     while (first < many && digits[first] == '0') first++;
     point += power - first;
     while (many > first && digits[many - 1] == '0') many--;
+    if (star_tie_below(x, many - first - point)) digits[many - 1]++;         // halfway between two the Rust's own printing takes the upper and serde the even
     struct { char *p; size_t n, cap; } o = {0};
     if (under) PUSH(m, o, '-');
     if (point <= 0) PUSH(m, o, '0');
@@ -150,6 +152,7 @@ static Text shown(Mem *m, double x) {
     }
     return (Text){o.p, o.n};
 }
+Text forge_real(Mem *m, double x) { return shown(m, x); }
 RBoneRecipes forge_gun_bones(Mem *m, const RGun *of, RSpan span) {
     Gun g = gun_said(m, of); GunFrame f = gun_frame(m, &g); RBoneRecipes out = {0};
     for (size_t i = 0; i < f.joints.n; i++) {

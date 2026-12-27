@@ -13,3 +13,5 @@ const RForgedThing *forged_in(Val v, uint32_t kind);
 Val forged_gun(CALL_ARGS);
 /// `forge.paint` of a gun: false when it is given anything else.
 bool forged_gun_paint(Star *s, const Val *a, Val *out);
+/// Without the spaces round it, as the Rust's `trim`.
+Text forged_bare(Text t);

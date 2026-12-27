@@ -102,3 +102,10 @@ enum { FORGE_N_TRIMS = 7 };
 extern const char *const forge_trims[FORGE_N_TRIMS];
 typedef struct { double wear, dirt, age; uint32_t seed; RD3Opt wood; RTextOpt kind; RD3Opt leather; size_t trim; RD3Opt color, second; Text field; RTextOpt engrave; } ForgePaints;
 bool forge_arm_paint(Mem *m, const RArm *a, const char *mat, const ForgePaints *p, RLayers *out);      // false: that stuff is no picture
+Text forge_real(Mem *m, double x);                                          // a number as `{}` writes it
+/// Of helm.h and hat.c: the kinds, a helmet's plates in the order they go on and whether one turns; whether a hat has a band, a cord or a
+/// bound edge, whether it is of metal round the brow and open above, and the words that say something of a kind.
+extern const char *const HELM_KINDS[5], *const HAT_KINDS[12];
+size_t helm_plates(const char *kind, const char *out[4]);
+bool helm_turns(const char *kind, const char *plate);
+bool hat_trimmed(const RHat *h), hat_open(Text kind), hat_takes(Text kind, const char *word);

@@ -1,6 +1,6 @@
 // `forge.axe(..)` and its kin in a recipe: src/star_arms.rs, weapons as kits, what they are painted with, where hands hold them and what
-// of them moves. `forge.hold` and `forge.rig` wait for a Figure here.
-#include "call/forged.h"
+// of them moves; in a figure's hand, and on a figure of its own (worn.h).
+#include "call/worn.h"
 #include "mats/mats.h"
 
 #define IS(text, word) recipe_is(text, word)
@@ -160,6 +160,152 @@ CALL(arms_paint) {
     for (size_t i = 0; i < mats.n; i++) { RLayers l = {0}; stone |= !strcmp(mats.p[i].name, "Gem"); if (forge_arm_paint(m, arm, mats.p[i].name, &p, &l)) star_put(s, o, star_text(s, recipe_words(mats.p[i].name)), call_mat(s, l)); }
     if (stone) gem(s, &b, arm);
     return BAD ? WRONG_ : o;
+}
+
+// ---- in a hand
+#define SAY(...) recipe_words(call_say(s, __VA_ARGS__))
+#define TX(t) (int)(t).n, (t).p                                             // for %.*s
+#define AS_MADE(xf) ({ bool same_ = true; const Xf none_ = xf_none(); for (int r_ = 0; r_ < 3; r_++) for (int c_ = 0; c_ < 4; c_++) same_ &= (xf).m[r_][c_] == none_.m[r_][c_]; same_; })
+static const D3 NOWHERE = {{0., 0., 0.}};
+static const ArmPoint *point(const ForgeWeapon *w, const char *n) { for (size_t i = 0; i < w->points.n; i++) if (!strcmp(w->points.p[i].name, n)) return &w->points.p[i]; return NULL; }
+/// Which way the bar runs that a hand closes on, once the weapon is turned.
+static D3 way(const Xf *turn, const ArmPoint *p) {
+    Xf r = xf_at(NOWHERE, wide(p->rot)); V3 a = xf_point(&r, v3(0.f, 0.f, 1.f)), b = xf_point(&r, v3(0.f, 0.f, 0.f));
+    return wide(sub(xf_point(turn, a), xf_point(turn, b)));
+}
+/// What the parts of a kit are of, by `mats=`.
+static bool renamed(Bound *b, const CallKit *k, Text *to) {
+    Star *s = b->s; Val v = got(b, "mats"); const Val *p; size_t n = 0;
+    for (size_t i = 0; i < k->parts.n; i++) to[i] = k->parts.p[i].name;
+    if (!given(v)) return true;
+    if (is_text(v) && k->parts.n) { to[0] = said(v); return true; }       // one name alone is of what most of it is
+    if (v.kind != V_DICT) { star_fail(s, "add() `mats` of a kit should be a dict from its own names (%t) to yours, not %v", call_kit_names(s, k), v); return false; }
+    if (!star_items(s, v, &p, &n)) return false;
+    for (size_t i = 0; i < n; i++) {
+        Val now = star_get(s, v, p[i]); size_t is = 0;
+        if (!is_text(now)) { star_fail(s, "add() `mats`: a material's name is text"); return false; }
+        while (is < k->parts.n && !recipe_alike(k->parts.p[is].name, said(p[i]))) is++;
+        if (is == k->parts.n) { star_fail(s, "add() `mats`: it has no %q; it is of %t", said(p[i]), call_kit_names(s, k)); return false; }
+        to[is] = said(now);
+    }
+    return true;
+}
+const char *const call_HOLD[5] = {"figure", "weapon", "hand", "both", "mats"};
+void call_hold(Bound *b, CallFigure figure) {
+    static const char *const HANDS[] = {"right", "left"};
+    Star *s = b->s; Val f = got(b, "figure"), v = got(b, "weapon"); Xf xf; const RArm *arm = weapon(b, "hold()", &xf); ForgeWeapon w;
+    if (!arm) return;
+    if (!AS_MADE(xf)) { star_fail(s, "hold() takes a weapon as it was made, not moved"); return; }
+    #define A(word) IS(arm->weapon, word)
+    #define K(word) IS(arm->kind, word)
+    if (A("arrow")) { star_fail(s, "hold() takes a weapon with a grip: an arrow lies on a bow, forge.bow(arrow=\"bodkin\")"); return; }
+    if (!light(s, arm, &w)) return;
+    bool shield = A("shield"), bow = A("bow"), cross = A("crossbow"), left = IS(forged_word(b, "hand", shield || bow ? T("left") : T("right"), HANDS, 2), "left");
+    const ArmPoint *right_grip = point(&w, "grip_r"), *left_grip = point(&w, "grip_l"), *second = shield || bow ? NULL : left_grip; bool both = flag(b, "both", second != NULL);
+    // One hand has a pole where it is in balance, which is where the other hand would be.
+    const ArmPoint *own = right_grip && (both || cross) ? right_grip : left_grip ? left_grip : right_grip;
+    if (BAD) return;
+    if (!own) give_up("a weapon with no grip");
+    if (both && !second) { star_fail(s, "hold(): %t is held in one hand", arm->weapon); return; }
+    const char *hand = left ? "hand_l" : "hand_r", *far = left ? "hand_r" : "hand_l", *socket = left ? "grip_l" : "grip_r";
+    const CallKit *kit = held(v, &call_KIT); Text *to = star_room(s, (kit->parts.n + 1) * sizeof *to);
+    if (!renamed(b, kit, to)) return;
+    bool strapped = K("heater") || K("kite");
+    if (strapped && !left) { star_fail(s, "hold(): the straps of a %t are for a left arm", arm->kind); return; }
+    // A fist's thumb is to the front as a body is made, and its knuckles go down and out: what strikes or shoots to +X goes the way the
+    // knuckles do. A shield lies along the arm, the back of the hand to its boards. A stock lies in the fist.
+    double side = left ? 1. : -1.; Xf turn;
+    if (shield) {
+        // Its boards stand off the arm toward the elbow: a plate on an elbow is as broad as a hand.
+        Xf x = xf_at(NOWHERE, d3(90., 0., 0.)), y = xf_at(NOWHERE, d3(0., 0., strapped ? 117. : 107. * side)), z = xf_at(NOWHERE, d3(0., (double)-own->rot.c[1], 0.)), xy = xf_after(&x, &y);
+        turn = xf_after(&xy, &z);
+    // Its string goes by the inside of the arm.
+    } else turn = xf_at(NOWHERE, d3(0., 0., cross && (K("hunting") || K("heavy")) ? -90. : bow ? -90. + 65. * side : -90. + 45. * side));
+    // A fist is not in a dagger's guard.
+    Xf down = xf_at(d3((double)-own->at.c[0] + 0., (double)-own->at.c[1] + 0., (double)-own->at.c[2] + (A("dagger") ? 0.005 : 0.)), NOWHERE), put = xf_after(&turn, &down);
+    RFigureRecipe *r = figure(s, f); RSpan at = here(s);
+    if (!r) return;
+    // What is brought into the palm comes from its own side, and a shield is on the other: it is put where the palm is.
+    Mem *m = store(s)->m; Text x = forge_real(m, shield ? strapped ? 0.020 : 0.035 * side : 0.), z = forge_real(m, shield ? -0.077 : 0.);
+    ADD(r->bones, (RBoneRecipe){.name = recipe_words(socket), .at = {.is = SPOT_ON, .on = SAY("%s+%.*s,0,%.*s", hand, TX(x), TX(z))}, .parent = {true, recipe_words(hand)}, .socket = true, .span = at});
+    for (size_t i = 0; i < kit->parts.n; i++) {
+        const RShape *shape = &kit->parts.p[i].shape;
+        ADD(r->parts, (RWorn){.part = {.shape = *shape, .mat = to[i], .xf = put, .uv = recipe_uv(shape), .uvscale = 1., .span = at}, .on = NEW(RSpot, (RSpot){.is = SPOT_ON, .on = recipe_words(socket)}), .bone = {true, recipe_words(socket)}, .with = i > 0});
+    }
+    // A pistol's grip is found better than told. The socket is said by name: a gauntlet's plates hang on a hand too.
+    bool pistol = cross && K("hand"); RHoldRecipe h = {.hand = recipe_words(hand), .what = {true, recipe_words(socket)}, .kind = {true, pistol ? GRIP_KIND_PISTOL : GRIP_KIND_POWER}, .seat = !shield, .span = at};
+    if (!pistol) { h.at = (RD3Opt){true, NOWHERE}; h.axis = (RD3Opt){true, way(&turn, own)}; }
+    ADD(r->holds, h);
+    if (!both) return;
+    // The other hand comes from behind a pole, its fingers round the front; under a stock it is the other way up, clear of the string.
+    h.hand = recipe_words(far); h.at = (RD3Opt){true, wide(xf_point(&put, second->at))}; h.axis = (RD3Opt){true, way(&turn, second)}; h.kind.v = GRIP_KIND_POWER; h.roll = cross ? -50. * side : -100. * side; h.flip = cross;
+    ADD(r->holds, h);
+}
+
+// ---- on a figure of its own
+/// A number that orders as the Rust's `total_cmp`.
+static int64_t in_order(double x) { int64_t b; memcpy(&b, &x, 8); return b ^ (int64_t)((uint64_t)(b >> 63) >> 1); }
+static bool has_part(const ForgeWeapon *w, const char *n) { for (size_t i = 0; i < w->on.n; i++) if (!strcmp(w->on.p[i], n)) return true; return false; }
+static void keyed(Star *s, RActNoSpans *acts, const ArmTurns *of, bool slides, RSpan at) {
+    for (size_t i = 0; i < of->n; i++) {
+        const ArmTurn *t = &of->p[i]; RKeyAt k = {.t = t->t, .ease = slides ? EASE_LINEAR : EASE_SMOOTH}; size_t is = 0;
+        *(slides ? &k.at : &k.rot) = (RD3Opt){true, wide(t->by)};
+        while (is < acts->n && !IS(acts->p[is].a.key.bone, t->part)) is++;
+        if (is == acts->n) ADD(*acts, ((RActNoSpan){.a = {.is = ACT_KEY, .key = {.bone = recipe_words(t->part)}}, .b = {at}}));
+        ADD(acts->p[is].a.key.keys, k);
+    }
+}
+const char *const call_RIG[3] = {"figure", "weapon", "clips"};
+void call_rig(Bound *b, CallFigure figure) {
+    static const char *const ROOT = "weapon";
+    Star *s = b->s; Val f = got(b, "figure"); Xf xf; const RArm *arm = weapon(b, "rig()", &xf); ForgeWeapon w; bool clips;
+    if (!arm) return;
+    clips = flag(b, "clips", true);
+    if (BAD) return;
+    if (!AS_MADE(xf)) { star_fail(s, "rig() takes a weapon as it was made, not moved: move its bone, or put it in a scene"); return; }
+    if (!light(s, arm, &w)) return;
+    RFigureRecipe *r = figure(s, f); RSpan at = here(s); Mem *m = store(s)->m;
+    if (!r) return;
+    if (r->bones.n || r->base || r->human) { star_fail(s, "rig() makes the bones: %t already has some. A weapon for its hand: f.socket(\"grip_r\", \"hand_r\"), then f.add(weapon, at=\"grip_r\")", r->name); return; }
+    ADD(r->bones, (RBoneRecipe){.name = recipe_words(ROOT), .at = {.is = SPOT_AT}, .span = at});
+    // Each after what it hangs on. What has a part of its own holds nothing else.
+    bool *done = star_room(s, w.joints.n + 1);
+    memset(done, 0, w.joints.n + 1);
+    for (size_t left = w.joints.n; left; left--) {
+        size_t is = 0; bool any = false;
+        for (; is < w.joints.n; is++) {
+            if (done[is]) continue;
+            for (size_t k = 0; k < r->bones.n && !any; k++) any = IS(r->bones.p[k].name, w.joints.p[is].on);
+            if (any) break;
+        }
+        if (!any) { star_fail(s, "rig(): a part hangs on nothing"); return; }
+        const ArmJoint *j = &w.joints.p[is]; done[is] = true;
+        ADD(r->bones, (RBoneRecipe){.name = recipe_words(j->name), .parent = {true, recipe_words(j->on)}, .at = {.is = SPOT_AT, .at = wide(j->at)}, .socket = has_part(&w, j->name) && w.bends.n, .span = at});
+    }
+    for (size_t i = 0; i < w.points.n; i++) {
+        const ArmPoint *p = &w.points.p[i]; V3 from = v3(0.f, 0.f, 0.f); Text d[3];
+        for (size_t k = 0; k < w.joints.n; k++) if (!strcmp(w.joints.p[k].name, p->on)) { from = w.joints.p[k].at; break; }
+        for (int k = 0; k < 3; k++) d[k] = forge_real(m, (double)(p->at.c[k] - from.c[k]));
+        ADD(r->bones, (RBoneRecipe){.name = recipe_words(p->name), .parent = {true, recipe_words(p->on)}, .at = {.is = SPOT_ON, .on = SAY("%s+%.*s,%.*s,%.*s", p->on, TX(d[0]), TX(d[1]), TX(d[2]))}, .rot = wide(p->rot), .socket = true, .span = at});
+    }
+    for (size_t i = 0; i <= w.joints.n; i++) {
+        const char *joint = i ? w.joints.p[i - 1].name : ROOT;
+        if (!has_part(&w, joint)) continue;
+        RArm one = *arm; one.alone = (RTextOpt){true, recipe_words(joint)};
+        const CallKit *kit = held(forged_kit(s, (RForgedThing){.is = FORGED_THING_ARM, .arm = NEW(RArm, one)}), &call_KIT);
+        for (size_t k = 0; kit && k < kit->parts.n; k++) {
+            const CallPart *p = &kit->parts.p[k]; bool bends = false;
+            for (size_t e = 0; !i && e < w.bends.n; e++) bends |= IS(p->name, w.bends.p[e]);
+            ADD(r->parts, (RWorn){.part = {.shape = p->shape, .mat = p->name, .xf = xf_none(), .uv = recipe_uv(&p->shape), .uvscale = 1., .span = at}, .bone = {true, bends ? T("auto") : recipe_words(joint)}});
+        }
+    }
+    for (size_t i = 0; clips && i < w.motions.n; i++) {
+        const ArmMotion *c = &w.motions.p[i]; RActNoSpans acts = {0};
+        keyed(s, &acts, &c->turns, false, at);
+        keyed(s, &acts, &c->slides, true, at);
+        for (size_t k = 0; k < acts.n; k++) { RKeyAts *l = &acts.p[k].a.key.keys; for (size_t x = 1; x < l->n; x++) for (size_t y = x; y && in_order(l->p[y].t) < in_order(l->p[y - 1].t); y--) { RKeyAt was = l->p[y]; l->p[y] = l->p[y - 1]; l->p[y - 1] = was; } }
+        ADD(r->clips, (RClipRecipe){.name = recipe_words(c->name), .seconds = {true, c->seconds}, .fps = 30., .looped = !strcmp(c->name, "Turn"), .acts = acts, .span = at});
+    }
 }
 
 const Native forged_ARMS[] = {TAKES("axe", arms_axe), TAKES("mace", arms_mace), TAKES("hammer", arms_hammer), TAKES("spear", arms_spear), TAKES("halberd", arms_halberd), TAKES("dagger", arms_dagger), TAKES("bow", arms_bow), TAKES("arrow", arms_arrow),

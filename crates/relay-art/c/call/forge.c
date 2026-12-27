@@ -47,7 +47,7 @@ static size_t space_at(Text t, size_t i) {
     for (size_t k = 0; k < COUNT(ALL); k++) { size_t n = ALL[k][2] ? 3 : 2; if (left >= n && !memcmp(p, ALL[k], n)) return n; }
     return left >= 3 && p[0] == 0xE2 && p[1] == 0x80 && p[2] >= 0x80 && p[2] <= 0x8A ? 3 : 0;
 }
-static Text bare(Text t) {
+Text forged_bare(Text t) {
     for (size_t n; t.n && (n = space_at(t, 0));) { t.p += n; t.n -= n; }
     for (bool more = true; more && t.n;) { more = false; for (size_t k = 1; k <= 3 && k <= t.n && !more; k++) if (space_at(t, t.n - k) == k) { t.n -= k; more = true; } }
     return t;
@@ -64,7 +64,7 @@ static Text named(Bound *b, Text *font) {
     Star *s = b->s; Text name = text(b, "name", "");
     *font = forged_word(b, "font", T("sans"), FONTS, COUNT(FONTS));
     if (letters(name) > 40) star_fail(s, "%s is at most 40 letters", call_what(b, "name"));
-    if (bare(name).n) tried(b, "name", name, *font);
+    if (forged_bare(name).n) tried(b, "name", name, *font);
     return name;
 }
 /// A scale: `scale=(from, to, every)`, `minor` strokes between two numbers, where it `reads`, `sweep` degrees.
@@ -386,7 +386,7 @@ CALL(forge_clock) {
     if (!among(time.c[0], 0., 24.) || !(time.c[1] >= 0. && time.c[1] < 60.)) star_fail(s, "%s is (hours, minutes), like (10, 9), not %t", WHAT("time"), show(s, recipe_way_D2(), &time));
     o.font = WORD("font", "serif", FONTS);
     o.name = text(&b, "name", "");
-    if (bare(o.name).n) tried(&b, "name", o.name, o.font);
+    if (forged_bare(o.name).n) tried(&b, "name", o.name, o.font);
     o.deep = WITHIN("deep", o.r * 0.2, o.r * 0.08, o.r * 2.);
     o.hour = time.c[0] + time.c[1] / 60.;
     o.roman = IS(ONE("numbers", "roman", "roman", "plain"), "roman");
@@ -418,7 +418,7 @@ CALL(forge_nameplate) {
     for (size_t from = 0, i = 0; i <= t.n; i++) {
         if (i < t.n ? t.p[i] != '\n' : from == t.n) continue;
         // A line may end in both of the old ends.
-        Text line = bare((Text){t.p + from, i - from}); size_t n = letters(line);
+        Text line = forged_bare((Text){t.p + from, i - from}); size_t n = letters(line);
         ADD(o.lines, line);
         if (n > most_) most_ = n;
         from = i + 1;

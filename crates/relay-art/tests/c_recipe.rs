@@ -449,6 +449,13 @@ a.add(s, "First")
 rng = Rng("x")
 m = physics.sim("AN_M")
 "#;
+/// Figures for what the forge puts on one: with nothing yet, with bones and a plate, with a gun for a body.
+const FIGURES: &str = r#"
+f = Figure("SK_F")
+g = Figure("SK_G")
+g.bone("pelvis", at=(0, 0, 1)).bone("head", "pelvis", at=(0, 0, 1.2)).bone("hand_l", "pelvis", at=(.5, 0, 1)).bone("foot_l", "pelvis", at=(.1, 0, .1)).plate("backplate", "Bronze")
+w = Figure("SK_W").gun("revolver").socket("grip_z", "gun").armor(["vambrace", "gauntlet"], "Steel")
+"#;
 /// What is put in place of an argument: too little, too much, of every wrong kind, and words nobody knows.
 const INSTEAD: &[&str] = &["None", "True", "0", "-1", "1", "2", "7", "100000", "0.5", "-0.25", "1e9", "1e300", "float(\"nan\")", "float(\"inf\")", "99999999999999999999", "\"\"", "\"x\"", "\"zz\"", "\"stel\"", "\"a/b\"", "()", "[]", "(1, 2)", "(1, 2, 3)", "(0, 0, 0)",
     "[(0, 0), (1, 1)]", "[(0, 0, 0), (1, 1, 1)]", "[(0, 0), (1, 0), (1, 1), (0, 1)]", "[(0, 0, 0), (1, 0, 0), (1, 1, 0), (1, 1, 1)]", "(1, \"x\")", "{}", "{\"a\": 1}", "lambda x: x", "lambda x, y: \"w\"", "lambda: 1", "a", "s", "xf()", "rng", "len", "solid", "[1, [2, 3]]", "\"\\u00e9\\n\"", "s.push(.01)"];
@@ -482,7 +489,7 @@ fn wrong_uses(calls: &str, seed: u32) -> Vec<(String, String)> {
     for (l, line) in calls.lines().enumerate().filter(|x| !x.1.trim().is_empty() && !x.1.starts_with('#')) {
         let (of, args) = pieces(line);
         let split = |a: &String| a.split_once('=').filter(|x| !x.0.contains(['(', '"', '[', ' '])).map(|x| (x.0.to_string(), x.1.to_string()));
-        let mut put = |args: &[String]| { let k = out.len(); out.push((format!("call {}.{k}", l + 1), format!("{BEFORE}keep({of}({}))\nkeep(1)\n", args.join(", ")))) };
+        let mut put = |args: &[String]| { let k = out.len(); out.push((format!("call {}.{k}", l + 1), format!("{BEFORE}{}keep({of}({}))\nkeep(1)\n", if ["f.", "g.", "w.", "Figure", "forge.hold", "forge.rig"].iter().any(|x| of.starts_with(x)) { FIGURES } else { "" }, args.join(", ")))) };
         put(&args);
         let with = |i: usize, v: String| { let mut a = args.clone(); a[i] = v; a };
         for i in 0..args.len() {
@@ -508,13 +515,38 @@ fn wrong_uses(calls: &str, seed: u32) -> Vec<(String, String)> {
 #[test]
 fn the_calls_themselves_are_right() {
     let whole = |t: String| t.lines().take_while(|l| *l != "# wrong as they stand").map(str::to_string).collect::<Vec<_>>();
-    let bad: Vec<_> = [whole(calls()), whole(forged())].concat().iter().filter(|l| !l.trim().is_empty() && !l.starts_with('#')).filter_map(|l| in_rust(&format!("{BEFORE}keep({l})\n")).err().map(|e| format!("{l}: {}", e.message))).collect();
+    let bad: Vec<_> = [whole(calls()), whole(forged()), whole(worn())].concat().iter().filter(|l| !l.trim().is_empty() && !l.starts_with('#')).filter_map(|l| in_rust(&format!("{BEFORE}{FIGURES}keep({l})\n")).err().map(|e| format!("{l}: {}", e.message))).collect();
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 /// Weapons, guns and fittings (c/call/forge.c, arms.c, guns.c).
 fn forged() -> String { include_str!("c_recipe/forged.txt").to_string() }
 #[test]
 fn wrong_uses_of_the_forge() { hold(wrong_uses(&forged(), std::env::var("RECIPE_SEED").ok().and_then(|s| s.parse().ok()).unwrap_or(7)), "wrong uses of the forge") }
+/// And what a figure is given of it (worn.c, figure.c).
+fn worn() -> String { include_str!("c_recipe/worn.txt").to_string() }
+#[test]
+fn wrong_uses_on_a_figure() { hold(wrong_uses(&worn(), std::env::var("RECIPE_SEED").ok().and_then(|s| s.parse().ok()).unwrap_or(7)), "wrong uses on a figure") }
+/// Every ready piece, alone and with others, on a tall and a small one; every helmet and hat; every weapon in each hand and on bones of its own.
+#[test]
+fn everything_on_a_figure() {
+    let mut out = Vec::new();
+    let mut put = |t: String| { let k = out.len(); out.push((format!("figure {k}"), format!("{BEFORE}{FIGURES}{t}\nkeep(1)\n"))) };
+    for piece in "gorget breastplate backplate plackart faulds belt tasset rerebrace vambrace couter pauldron gauntlet fingers cuisse greave poleyn sabaton helm mask full torso arms legs light".split(' ') {
+        for side in ["", "_l", "_r"] { for of in ["f", "g"] { for more in ["", ", flutes=6, rim=.01, thick=.01, cusp=.02, keel=.1, border=.1, out=.1, lames=3", ", straps=0, strap=\"X\", under=False", ", every=True, roped=.3, head=\"flat\", trim=\"Gold\""] { put(format!("{of}.armor([{piece:?} + {side:?}, \"belt\"], \"Steel\"{more})")); put(format!("{of}.plate({piece:?} + {side:?}, \"Steel\"{more})")) } } }
+    }
+    for of in ["f", "g", "w"] { for kind in ["armet", "sallet", "bascinet", "barbute", "great", "pot"] { for open in ["0", "25"] { put(format!("{of}.helmet({kind:?}, \"Steel\", open={open}).armor([\"mask\", \"helm\"], \"Iron\")")) } } }
+    for kind in "toque fez top brimmed witch beret beanie cap boater crown circlet kerchief".split(' ') { for more in ["", ", tall=.1", ", brim=.1", ", band=.02", ", band=0", ", swags=3", ", points=5", ", gems=False", ", sides=forge.medallion(), front=forge.ornament(\"star\")"] { put(format!("w.hat({kind:?}, \"Felt\"{more})")) } }
+    for (weapon, kinds) in [("axe", "hatchet bearded francisca broad double felling"), ("mace", "flanged morningstar ball club"), ("hammer", "war maul lucerne mallet"), ("spear", "leaf winged pike javelin trident"), ("halberd", "halberd poleaxe glaive partisan bill"),
+        ("dagger", "rondel stiletto parrying kris bowie karambit"), ("bow", "longbow flatbow recurve horse"), ("arrow", "bodkin fire bolt"), ("crossbow", "hunting heavy hand"), ("staff", "gnarled crook orb crystal crescent quarter"), ("shield", "round heater kite tower buckler")] {
+        for kind in kinds.split(' ') { for dress in ["plain", "ornate"] {
+            let w = format!("forge.{weapon}({kind:?}, dress={dress:?})");
+            put(format!("forge.rig(f, {w})"));
+            for more in ["", ", \"left\"", ", \"right\"", ", both=True", ", \"left\", both=False"] { put(format!("forge.hold(g, {w}{more})")) }
+        } }
+    }
+    for kind in ["pistol", "revolver", "rifle", "shotgun", "smg", "sniper", "flintlock", "scifi", "western", "pump"] { for more in ["", ", still=\"SM_S\", size=512", ", clips=\"fire\", detail=\"high\", wear=.9"] { put(format!("f.gun({kind:?}{more}).hat(\"fez\", \"Felt\")")) } }
+    hold(out, "on a figure");
+}
 /// Each kind by each of its names, in each dress, with what is asked of one and what it is painted with.
 #[test]
 fn every_weapon_and_its_paint() {
