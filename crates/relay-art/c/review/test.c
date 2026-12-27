@@ -2,12 +2,15 @@
 //   test cut <n>      n made-up pictures, their subject cut out by what is said of it, some of that odd: and two of them told apart
 //   test bodies <n>   n made-up bodies, some with points that are no numbers and parts of nothing: seen, asked of, and found fault with
 //   test calls <n>    n calls of a snapshot, a brief and a review in a folder of its own, asked and kept with odd things in them
+//   test matches <n>  n matches of a picture with a made-up body or another picture, asked and kept with odd things in them
 // run: cut 40
 // run: bodies 24
 // run: calls 400
+// run: matches 36
 // threads: cut 6
 // threads: bodies 4
 // threads: calls 27
+// threads: matches 4
 #include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -17,6 +20,7 @@
 #include "file/png.h"
 #include "review/apart.h"
 #include "review/brief.h"
+#include "review/match.h"
 #include "review/snap.h"
 #include "review/verdict.h"
 
@@ -210,7 +214,8 @@ static BodyOf *made_of(Mem *m, uint32_t seed, const char *name) {
     Mesh *a = room.p;
     BodyOf *b = all.p;
     uint32_t s = seed;
-    for (uint32_t k = 0; k < 3; k++) piece(m, &s, a, k);
+    for (uint32_t k = 0; k < 3 && seed; k++) piece(m, &s, a, k);
+    if (!seed) *a = mesh_of_tris(m, (V3s){0}, (Tris){0});
     *b = body_asset(m, name, a, MATS, 3, NULL, (Text){"", 0});
     for (int k = 0; k < 3; k++) { Material x = material_plain(); x.color = three(&s); material_ready(m, &x, 1); PUSH(m, b->looks, x); }
     return b;
@@ -224,8 +229,9 @@ static bool prints(const void *of, Mem *m, const char *rel, Text recipe, SnapPri
 }
 static bool thing(const void *of, Mem *m, const char *rel, const char *name, BriefBody *out, Doc **bad) {
     (void)of;
-    if (strncmp(name, "SM_", 3)) { *bad = folder_fail(m, rel); return false; }
-    *out = (BriefBody){made_of(m, 5, name), key_of(m, 5)};
+    if (!name || strncmp(name, "SM_", 3)) { *bad = folder_fail(m, rel); return false; }
+    uint32_t seed = strcmp(name, "SM_NONE") ? (uint32_t)strlen(name) : 0;
+    *out = (BriefBody){made_of(m, seed, name), key_of(m, seed)};
     return true;
 }
 static void gone(const char *path) {
@@ -239,11 +245,25 @@ static void gone(const char *path) {
     closedir(d);
     rmdir(path);
 }
+/// Puts something odd in the place of a value or more of a text of JSON.
+static void spoil(Mem *m, uint32_t *s, Bytes *b, int many) {
+    static const char *const ODD[] = {"null", "-1", "0", "1e300", "\"x\"", "[]", "{}", "true", "\"SM_1\"", "[1,2,3]", "\"\\u00e9\"", "\"\"", "18446744073709551615", "{\"a\":{\"part\":\"all\"}}"};
+    for (; many; many--) {
+        size_t from = next(s) % b->n, to = from;
+        while (from && !strchr(":,[", b->p[from - 1])) from--;
+        while (to < b->n && !strchr(",]}", b->p[to])) to++;
+        const char *odd = SPOT(ODD, next(s) % (sizeof ODD / sizeof *ODD));
+        Bytes c = {0};
+        bytes_put(m, &c, b->p, from);
+        bytes_put(m, &c, odd, strlen(odd));
+        if (to < b->n) bytes_put(m, &c, b->p + to, b->n - to);
+        *b = c;
+    }
+}
 static int calls(int n) {
     static const char *const ASKS[] = {"{\"path\":\"a.star\",\"label\":\"one\"}", "{\"path\":\"a.star\",\"meant\":[\"SM_0\",\"SM_9\"],\"against\":\"last\"}", "{\"path\":\"a.star\",\"against\":\"one\",\"keep\":false}", "{\"path\":\"a.star\",\"against\":\"3\"}",
         "{\"path\":\"a.star\",\"asset\":\"SM_0\",\"set\":{\"must\":[\"a gold lid\",\"a halo behind\"],\"size\":[1,2,3],\"tris\":9,\"clips\":[\"Walk\"],\"reference\":\"a.star\",\"score\":{\"all\":50}}}", "{\"path\":\"a.star\",\"asset\":\"SM_0\",\"met\":{\"lid\":{\"part\":\"Gold\"},\"2\":{\"material\":\"glass\"}}}",
         "{\"path\":\"a.star\",\"asset\":\"SM_0\",\"drop\":{\"halo\":\"the owner wants plain cloth, said on Monday\"}}", "{\"path\":\"a.star\"}", "{\"path\":\"a.star\",\"accept\":[{\"check\":\"z_fight\",\"of\":\"gold\",\"why\":\"the player never sees that lining under its lid\"}]}"};
-    static const char *const ODD[] = {"null", "-1", "0", "1e300", "\"x\"", "[]", "{}", "true", "\"SM_1\"", "[1,2,3]", "\"\\u00e9\"", "\"\"", "18446744073709551615", "{\"a\":{\"part\":\"all\"}}"};
     char top[] = "/tmp/art-review-XXXXXX", at[64];
     uint32_t s = 91;
     uint64_t h = 1;
@@ -257,21 +277,13 @@ static int calls(int n) {
         const char *a = SPOT(ASKS, which);
         Bytes b = {0};
         bytes_put(&m, &b, a, strlen(a));
-        for (int t = i / 9 % 3; t; t--) {
-            size_t from = next(&s) % b.n, to = from;
-            while (from && !strchr(":,[", b.p[from - 1])) from--;
-            while (to < b.n && !strchr(",]}", b.p[to])) to++;
-            const char *odd = SPOT(ODD, next(&s) % (sizeof ODD / sizeof *ODD));
-            Bytes c = {0};
-            bytes_put(&m, &c, b.p, from);
-            bytes_put(&m, &c, odd, strlen(odd));
-            if (to > from) bytes_put(&m, &c, b.p + to, b.n - to);
-            b = c;
-        }
+        spoil(&m, &s, &b, i / 9 % 3);
         if (i % 4 == 0) {
             FILE *f = fopen(at, "wb");
             for (uint32_t k = next(&s) % 60; f && k; k--) fputc('#', f);
             if (!f || fclose(f)) SAY("no file to be had\n");
+            // And what was kept is gone now and then, or once it is spoilt nothing would be answered any more.
+            if (i % 16 == 0) { unlink(ask_say(&m, "%s/art.brief.json", top)); unlink(ask_say(&m, "%s/.relay-art/snap/a/snaps.json", top)); }
         }
         // What is kept may be anything too.
         const char *file = i % 2 ? "art.brief.json" : ".relay-art/snap/a/snaps.json", *why = NULL;
@@ -310,8 +322,55 @@ static int calls(int n) {
     printf("%d of %d answered, %016llx\n", good, n, (unsigned long long)h);
     return 0;
 }
+static int matches(int n) {
+    static const char *const ASKS[] = {"{\"reference\":\"a.png\",\"path\":\"a.star\",\"asset\":\"SM_A\"}", "{\"reference\":\"b.png\",\"path\":\"a.star\",\"asset\":\"SM_AB\",\"turn\":20,\"against\":1}", "{\"reference\":\"a.png\",\"mine\":\"b.png\",\"mine_says\":{\"box\":[0.1,0.1,0.9,0.9]}}",
+        "{\"reference\":\"a.png\",\"path\":\"a.star\",\"asset\":\"SM_ABC\",\"landmarks\":{\"Gold\":[0.4,0.3],\"Glass\":[0.6,0.7],\"logo_hair\":[0.5,0.5]},\"tilt\":3}", "{\"reference\":\"b.png\",\"path\":\"a.star\",\"asset\":\"SM_NONE\",\"lens\":35}", "{\"reference\":\"b.png\",\"mine\":\"b.png\",\"mask\":\"a.png\",\"against\":false}"};
+    char top[] = "/tmp/art-match-XXXXXX";
+    uint32_t s = 7;
+    uint64_t h = 1;
+    int good = 0;
+    if (!mkdtemp(top)) SAY("no folder to be had\n");
+    for (int i = 0; i < n; i++) {
+        Mem m;
+        mem_open(&m);
+        Star *star = star_open(&m, NULL);
+        const char *a = SPOT(ASKS, (size_t)i % 6), *why;
+        Bytes b = {0};
+        bytes_put(&m, &b, a, strlen(a));
+        spoil(&m, &s, &b, i / 6 % 3 ? (int)(next(&s) % 2) : 0);
+        for (int k = 0; k < 2 && i % 6 == 0; k++) {
+            size_t w = 20 + next(&s) % 50, t = 20 + next(&s) % 50;
+            float cx = .3f + real(&s) * .4f, cy = .3f + real(&s) * .4f, r = .15f + real(&s) * .3f;
+            Rgba back = dyed(&s), own = dyed(&s);
+            Rgbas px = {0};
+            Bytes file;
+            Wrong bad;
+            PngAsk ask = {.wide = (uint32_t)w, .high = (uint32_t)t, .kind = PNG_RGBA, .bits = 8};
+            for (size_t p = 0; p < w * t; p++) { float x = ((float)(p % w) + .5f) / (float)w - cx, y = ((float)(p / w) + .5f) / (float)t - cy; bool is = x * x + y * y < r * r || (fabsf(x) < r * .3f && y > 0.f); Rgba c = is ? own : back; if (!is && k) c.c[3] = 0; PUSH(&m, px, c); }
+            if (!png_write(&m, &ask, px.p, w * t * 4, &file, &bad)) SAY("%s\n", bad.why);
+            if (!folder_write(&m, top, k ? "b.png" : "a.png", file.p, file.n, &why)) SAY("%s\n", why);
+        }
+        const char *kept = ask_say(&m, ".relay-art/match/%s.json", i % 2 ? "SM_AB" : "SM_A");
+        Bytes was;
+        if (i % 3 == 2 && folder_read(&m, top, kept, &was, &why) && was.n) { spoil(&m, &s, &was, 3); if (!folder_write(&m, top, kept, was.p, was.n, &why)) SAY("%s\n", why); }
+        Json j;
+        JsonWrong w;
+        if (json_read(&m, b.p, b.n, &j, &w)) {
+            const MatchMaker k = {NULL, thing};
+            Doc *d = match_call(&m, star, top, &j, &k, 1 + (unsigned)i % 4);
+            if (!stuff_doc_is(stuff_doc_get(d, "ok"), JSON_FALSE)) good++;
+            JsonOut o = json_out(&m, false);
+            stuff_doc_put(&o, d);
+            if (!memmem(o.to.p, o.to.n, top, strlen(top))) h = hashed(h, o.to.p, o.to.n);
+        }
+        mem_close(&m);
+    }
+    gone(top);
+    printf("%d of %d matched, %016llx\n", good, n, (unsigned long long)h);
+    return 0;
+}
 int main(int argc, char **argv) {
     if (argc < 3) return 2;
     int n = atoi(argv[2]);
-    return !strcmp(argv[1], "cut") ? cut(n) : !strcmp(argv[1], "bodies") ? bodies(n) : !strcmp(argv[1], "calls") ? calls(n) : 2;
+    return !strcmp(argv[1], "cut") ? cut(n) : !strcmp(argv[1], "bodies") ? bodies(n) : !strcmp(argv[1], "calls") ? calls(n) : !strcmp(argv[1], "matches") ? matches(n) : 2;
 }
