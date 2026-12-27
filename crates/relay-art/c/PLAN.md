@@ -213,7 +213,7 @@ render/scene.h (FxCharred to Charred, FxPin to V3[2]).
 Where the service is not the Rust, on purpose: **an asset is made in a process of its own** (built/work.c: this program again, `art worker`), and a recipe is run once in one before
 the daemon runs it; what stops it costs that call, which says so, and the recipe lies in `<cache>/stopped/<hash>.star` with a .txt that says which asset and how it ended. Checks, questions and what an
 export writes are still worked out in the daemon itself: a stop there ends it, and the next call starts another. `--local` makes everything in the one program. What is not in C yet is said by
-one table, service/later.c, in the words "not in C yet: ..": rig, film (but for a recipe's effect), convert, trace; and of the calls that are here, figures, lands, places, physics,
+one table, service/later.c, in the words "not in C yet: ..": trace; and of the calls that are here, figures, lands, places, physics,
 
 a .glb with bones or clips to be checked, an .fbx, a model's file as a body for review, match and snap (service/judge.c, `later`, says so and never passes over it). view, render, effect, grain,
 match, review, brief, snap and a diff's picture are joined in service/join.c, pictures.c and judge.c: what they draw is made in processes of its own too, but for what is painted smaller than it is (a draft)
@@ -269,7 +269,10 @@ in a clip at most, and a looped clip shorter than its look ahead goes round (the
 What two moments of a clip leave of a garment is added up in their order (`flex_shapes`); the Rust adds in the order of a hash map, not always the same itself.
 Handed in: the figure without its hair (`Figure::unhaired`) to broken_*, seem_*, judge_clip and judge_figure; names near a misspelt one (`NearAsk`); what a cloth's fall
 said (`judge_figure`); the figures of files (`JudgeFiles`); the body `judge_bare` asks for (fig/) and its clips (`made_clip`), of which `judge_soon` says what is told at once.
-The seam at a neck is human/seam.c's; what starts ffmpeg is view/film.c's. Not here: src/rig/calls.rs, whose `rig`, `film` and `convert` put these together for the service.
+The seam at a neck is human/seam.c's; what starts ffmpeg is view/film.c's. src/rig/calls.rs, whose `rig`, `film` and `convert` put these together, is
+service/figure.c (what is answered) and service/moves.c (where a recipe's figure comes from). On purpose there: no figure is kept from one call to the next (the Rust keeps four of
+files, and a recipe's in its cache), so `figure` asked for twice is made twice; and a figure is made in the program that was asked, not in a process of its own as an asset is:
+what stops it there ends the daemon, and the next call starts another.
 
 Where groom, shoe and glove are not the Rust, on purpose: nothing made is kept from one call to the next; the ground hair grows on (`GrowthGround`, by
 `skull_lore`) and a pair already measured are the caller's to keep. What hair is known again by (`near.h`) is the same keys, but the words that go into one,
@@ -288,7 +291,7 @@ Where figure is not the Rust, on purpose: where the Rust stops at a file or a re
 shapes than the body give 0 for the rest; an event of a file that lasts less than nothing lasts nothing; names end at a NUL; which of two mistakes in a
 clip is told first may differ (`act::soon`); what to write instead (`fix`) is not carried for a shape too thin and for physics; marks on a skin are known
 by the whole figure's recipe, so they are found again more often; what hangs on a figure is built for each figure anew. Not in C yet, and refused
-as such: hair in the colours of a beast's paint. The manifest (src/service.rs) and src/rig/calls.rs wait for film, view and the service.
+as such: hair in the colours of a beast's paint. The manifest (src/service.rs) waits for the service.
 Cloth and the bodies it falls on are made once a recipe and kept to its end (fig/cloths.h), one asker at a time: the Rust keeps six bodies and lets two
 be made at once. Of a figure whose cloth fails the first garment in the recipe's order is told.
 

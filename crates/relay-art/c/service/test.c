@@ -51,6 +51,8 @@ static const char *work_in(Mem *m, char dir[]) {
     put(fmt3(m, root, "more.star"), MORE_, sizeof MORE_ - 1);
     if (!file_load(m, "../tests/whole/crate.glb", 1 << 24, &b, &w)) SAY("%s\n", w.why);
     put(fmt3(m, root, "crate.glb"), b.p, b.n);
+    if (!file_load(m, "../tests/c_fig/body.fbx", 1 << 24, &b, &w)) SAY("%s\n", w.why);
+    put(fmt3(m, root, "body.fbx"), b.p, b.n);
     if (symlink("../else", fmt3(m, root, "link"))) SAY("no link\n");
     return root;
 }
@@ -74,6 +76,10 @@ static size_t walk(const char *dir, bool gone) {
     return n;
 }
 static const char *const ASKED[] = {
+    // What moves, of a file.
+    "{\"op\":\"rig\",\"path\":\"body.fbx\",\"clip\":\"Walk\",\"bones\":[\"Hips\",\"Leg\"],\"timing\":true,\"contacts\":[{\"a\":\"Hips\",\"b\":\"Leg\",\"within\":1}],\"root\":\"@\"}",
+    "{\"op\":\"film\",\"path\":\"body.fbx\",\"clip\":\"Walk\",\"frames\":2,\"size\":64,\"onion\":true,\"trails\":[\"Leg\"],\"near\":[\"Hips\",1],\"root\":\"@\"}",
+    "{\"op\":\"convert\",\"path\":\"body.fbx\",\"out\":\"body.glb\",\"turn\":90,\"clips\":[\"Walk\"],\"root\":\"@\"}",
     "{\"op\":\"build\",\"recipe\":\"crate.star\",\"root\":\"@\",\"id\":7}", "{\"op\":\"check\",\"path\":\"crate.glb\",\"root\":\"@\"}", "{\"op\":\"query\",\"recipe\":\"crate.star\",\"q\":{\"layout\":true},\"root\":\"@\"}",
     "{\"op\":\"query\",\"recipe\":\"crate.star\",\"q\":{\"clearance\":[\"SM_Crate\",\"SM_Pole\"]},\"root\":\"@\"}", "{\"op\":\"query\",\"recipe\":\"crate.star\",\"q\":{\"ray\":{\"from\":[1,0,9],\"dir\":[0,0,-1]}},\"root\":\"@\"}", "{\"op\":\"where\",\"recipe\":\"crate.star\",\"point\":[1,0,0.04],\"root\":\"@\"}",
     "{\"op\":\"export\",\"recipe\":\"crate.star\",\"dir\":\"out\",\"root\":\"@\"}", "{\"op\":\"export\",\"recipe\":\"crate.star\",\"dir\":\"game\",\"engine\":\"godot\",\"root\":\"@\"}", "{\"op\":\"show\",\"path\":\"crate.star\",\"title\":\"A crate\",\"pins\":[{\"at\":[0,0,1],\"text\":\"x\"}],\"root\":\"@\"}", "{\"op\":\"show\",\"path\":\"crate.glb\",\"root\":\"@\"}",
@@ -85,10 +91,10 @@ static const char *const ASKED[] = {
     "{\"op\":\"snap\",\"path\":\"crate.star\",\"label\":\"one\",\"root\":\"@\"}", "{\"op\":\"diff\",\"a\":\"crate.star\",\"b\":\"snap\",\"root\":\"@\"}", "{\"op\":\"diff\",\"a\":\"crate.star\",\"b\":\"more.star\",\"picture\":true,\"size\":64,\"root\":\"@\"}",
     "{\"op\":\"diff\",\"a\":\"crate.star\",\"b\":\"bad.star\",\"root\":\"@\"}", "{\"op\":\"spec\",\"topic\":\"show\"}", "{\"op\":\"stats\"}", "{\"op\":\"now\",\"recipe\":\"crate.star\"}", "{\"op\":\"ping\",\"id\":[1]}", "{\"op\":\"rig\",\"path\":\"crate.glb\",\"root\":\"@\"}", "{\"op\":\"match\",\"path\":\"crate.star\",\"asset\":\"SM_Pole\",\"reference\":\"ref.png\",\"root\":\"@\"}", "{\"op\":\"export\",\"recipe\":\"crate.star\",\"dir\":\"again\",\"root\":\"@\"}", "{\"op\":\"diff\",\"a\":\"crate.star\",\"b\":\"HEAD\",\"root\":\"@\"}",
 };
-enum { ALL = sizeof ASKED / sizeof *ASKED, WELL = 21 };
+enum { ALL = sizeof ASKED / sizeof *ASKED, WELL = 24 };
 /// One of them with its folder in it, and spoilt `k` times.
 static Text asked(Mem *m, uint32_t *s, size_t which, const char *root, uint32_t k) {
-    static const char *const WORDS[] = {"../else", "link", "link/x.star", "/etc", ".", "..", "", "crate.star", "SM_Pole", "\\u0000", "\xC3\xBC", "1e99", "op", "root", "recipe", "path", "build", "show", "a", "\"", "\":[\"", "\",\"id\":\"", "bad.star", "crate.glb/x"};
+    static const char *const WORDS[] = {"../else", "link", "link/x.star", "/etc", ".", "..", "", "crate.star", "SM_Pole", "\\u0000", "\xC3\xBC", "1e99", "op", "root", "recipe", "path", "build", "rig", "film", "convert", "clip", "Walk", "body.fbx", "show", "a", "\"", "\":[\"", "\",\"id\":\"", "bad.star", "crate.glb/x"};
     const char *q = ASKED[which], *at = strchr(q, '@');
     q = at ? jot_fmt(m, "%.*s%s%s", (int)(at - q), q, root, at + 1) : q;
     Bytes b = {0};

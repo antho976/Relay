@@ -123,7 +123,7 @@ static const char *stopped(void *of, Mem *m, const BuiltRecipe *r, const char *a
     return jot_fmt(m, "%s %s stopped the program that %s it (%s). This is a fault in relay-art, not in the recipe, and cost nothing but this call. %s. Change what that part of the recipe asks for, and report this line",
         asset ? "making" : "running", asset ? asset : r->file, asset ? "made" : "ran", how, why ? jot_fmt(m, "The recipe could not be kept: %s", why) : jot_fmt(m, "The recipe that did it is kept as %s", at));
 }
-static Tree *told(Mem *m, const char *file, const MakeWrong *w) {
+Tree *duty_told(Mem *m, const char *file, const MakeWrong *w) {
     Tree *v = jot_object(m), *e = jot_object(m);
     RSpan at = {.file = jot_t(w->line ? file : ""), .line = w->line, .col = w->col};
     jot_set(m, v, "ok", jot_bool(m, false));
@@ -159,7 +159,7 @@ bool duty_run(Duty *a, const char *rel, Made *out) {
         }
     }
     MakeWrong w = {0};
-    if (!built_read(a->tool, a->m, rel, text.p, text.n, &out->r, &w)) { a->wrong = told(a->m, rel, &w); return false; }
+    if (!built_read(a->tool, a->m, rel, text.p, text.n, &out->r, &w)) { a->wrong = duty_told(a->m, rel, &w); return false; }
     out->eval_ms = (service_clock() - begun) * 1e3;
     return true;
 }
@@ -208,7 +208,7 @@ bool duty_make(Duty *a, const char *rel, const Words *only, Made *out) {
     MakeWrong w;
     static const Words ALL;
     if (!only) only = &ALL;
-    if (!built_make(a->tool, a->m, &out->r, a->root, only->p, only->n, &how, &out->ones, &w)) { a->wrong = told(a->m, rel, &w); return false; }
+    if (!built_make(a->tool, a->m, &out->r, a->root, only->p, only->n, &how, &out->ones, &w)) { a->wrong = duty_told(a->m, rel, &w); return false; }
     return !unknown(a, out->r.recipe, only);
 }
 bool duty_later_in(Duty *a, const Made *of, const Words *only, bool level) {
