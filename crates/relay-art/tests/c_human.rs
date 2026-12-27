@@ -13,6 +13,8 @@ mod skins;
 mod heads;
 #[path = "c_human/casts.rs"]
 mod casts;
+#[path = "c_human/parts.rs"]
+mod parts;
 
 use rig::Rng;
 
@@ -60,3 +62,6 @@ fn scanned_heads() { assert!(heads::scanned(&mut Rng(9), many(40)) > 100_000) }
 
 #[test]
 fn heads_on_bodies() { assert!(casts::on_bodies(&mut Rng(10), many(60)) > 100_000) }
+
+#[test]
+fn flesh_laid_on() { assert!(parts::laid(&mut Rng(11), many(40)) > 100_000) }

@@ -31,7 +31,7 @@ type C = *const CCast;
 #[repr(C)] #[derive(Clone, Copy)] pub struct Own { is: Text, at: Text, much: f64 }
 extern "C" {
     fn cast_blocked(m: M, l: L, h: R, threads: u32) -> CHead;
-    fn cast_face(m: M, l: L, h: R, b: Bs, threads: u32) -> CFace;
+    pub fn cast_face(m: M, l: L, h: R, b: Bs, threads: u32) -> CFace;
     fn cast_parting(b: Bs, body: *const FleshField, cm: f32) -> f32;
     fn cast_new(m: M, l: L, h: R, b: Bs, body: *const FleshField, cut: Number, heavy: *const ChinHeavy, threads: u32) -> CCast;
     fn cast_sink(m: M, c: *mut CCast, f: *const FleshField, threads: u32);

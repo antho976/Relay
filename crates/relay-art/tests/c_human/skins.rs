@@ -22,7 +22,7 @@ type R = *mut Rind;
 type FF = *const FleshField;
 extern "C" {
     fn rind_of(m: M, f: FF, r: *const RindRoom, threads: u32) -> Rind;
-    fn rind_copy(m: M, r: *const Rind) -> Rind;
+    pub fn rind_copy(m: M, r: *const Rind) -> Rind;
     fn rind_rims(m: M, r: R) -> List<(u32, u32)>;
     fn rind_score(m: M, r: R, s: Number, snap: f32, over: *mut List<u8>, on: *mut List<u8>, threads: u32);
     fn rind_keep(m: M, r: R, s: Number, snap: f32, threads: u32);
