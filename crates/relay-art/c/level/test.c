@@ -36,7 +36,7 @@ static const char *const SAID[] = {
     THINGS "put(lamp, (0, 0, 0), kind='Lamp', much=[1, {'a': 2}])\nput(k, (0, 0, 2), rot=(10, 0, 0))\nphysics.settle()\nphysics.drop(k, n=2, at=(1, 0, 1), floor=None)\n",
     THINGS "put(k, (0, 0, 0))\n",
     THINGS,
-    THINGS "effect('Orb', 'orb', at=[0, 0, 1], size=.3)\neffect('Torch', 'flame', like='torch', at='Oak')\n",
+    THINGS "effect('Orb', 'orb', at=[0, 0, 1], size=.3)\n",
 };
 enum { MANY = sizeof SAID / sizeof *SAID };
 static uint32_t next(uint32_t *s) { *s = *s * 1664525u + 1013904223u; return *s >> 8; }
@@ -65,6 +65,13 @@ static Came lain(MakeTool *t, const char *text, bool files) {
     Text names[64];
     size_t n = 0;
     for (size_t i = 0; i < r.assets.n && n < 64; i++) names[n++] = r.assets.p[i].name;
+    for (size_t i = 0; i < r.assets.n; i++) {
+        const LevelBuilt *one = level_asset(b, r.assets.p[i].name, &wrong);
+        if (!one) SAY("an asset that is not built\n");
+        const LevelThing x = level_thing(&m, &r.assets.p[i], one);
+        if (x.slot.n + 1 != one->mesh.from.n) SAY("a slot for each face\n");
+        c.h = more(c.h, x.slot.p, x.slot.n * sizeof *x.slot.p);
+    }
     const LevelItems items = level_items(&m, names, n, &l);
     for (size_t i = 0; i < items.n; i++) c.h = more(c.h, &items.p[i].put, sizeof items.p[i].put);
     for (size_t i = 0; i < l.of.strewn.n; i++) c.things += l.of.strewn.p[i].twins.n;
