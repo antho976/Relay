@@ -42,20 +42,20 @@ size_t make_left(void) {
     return out > SIZE_MAX ? SIZE_MAX : (size_t)out;
 }
 
-static double seconds(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec + (double)t.tv_nsec * 1e-9; }
+double make_now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec + (double)t.tv_nsec * 1e-9; }
 void make_turns(MakeTurns *t) { *t = (MakeTurns){0}; if (pthread_mutex_init(&t->lock, NULL) || pthread_cond_init(&t->free, NULL)) give_up("no lock to be had"); }
 void make_turns_done(MakeTurns *t) { pthread_mutex_destroy(&t->lock); pthread_cond_destroy(&t->free); }
 /// Waits until there is room for `bytes` more beside what other calls are at. A call never waits for itself, nor anyone when nobody else is
 /// at work: what does not fit then would not fit later. No longer than `most`, seconds: whoever is before them may wait for something of theirs.
 void make_turn(MakeTurns *t, const void *who, size_t bytes, size_t (*left)(void), double most_) {
-    double from = seconds();
+    double from = make_now();
     pthread_mutex_lock(&t->lock);
     for (;;) {
         size_t theirs = 0;
         bool others = false;
         for (int i = 0; i < MAKE_AT_ONCE; i++) if (t->at[i].who) { theirs += t->at[i].bytes; others |= t->at[i].who != who; }
         // What the others took a moment ago is not all in use yet: as if none of it were.
-        if (!others || seconds() - from >= most_) break;
+        if (!others || make_now() - from >= most_) break;
         size_t l = left();
         if (l == SIZE_MAX || (theirs <= SIZE_MAX - bytes && theirs + bytes <= l / 4 * 3)) break;
         struct timespec until;

@@ -1,5 +1,6 @@
 // A recipe's assets and tiles made: src/engine.rs `make`, and what of src/service.rs names the files of an export.
 #include "make/in.h"
+#include "make/figure.h"
 #include "paint/again.h"
 
 MakeTool *make_open(const MakeSet *set) {
@@ -45,7 +46,16 @@ LIST(One, Ones);
 typedef struct { MakeTool *t; Mem *m; MakeNeeds *needs; Ones *all; const Ids *which; } Making1;
 static void make_some(void *of, size_t from, size_t to) {
     Making1 *w = of;
-    for (size_t k = from; k < to; k++) { One *o = &AT(*w->all, AT(*w->which, k)); o->why = make_asset(w->t, w->m, o->a, w->needs, &o->files, &o->at); }
+    for (size_t k = from; k < to; k++) {
+        One *o = &AT(*w->all, AT(*w->which, k));
+        double from_ = make_now();
+        ShelfKey key = {{0}};
+        bool kept = w->t->shelf.dir;
+        if (kept) { Mem own; mem_open(&own); key = make_key(&own, o->a, &w->needs->files); mem_close(&own); }
+        if (kept && !w->t->seen && make_had(w->m, &w->t->shelf, &key, &o->files)) continue;
+        o->why = make_asset(w->t, w->m, o->a, w->needs, &o->files, &o->at);
+        if (kept && !o->why && (make_now() - from_) * 1e3 >= w->t->shelf.worth) { Mem own; mem_open(&own); make_keep(&own, &w->t->shelf, &key, &o->files); mem_close(&own); }
+    }
 }
 static const One *bad(const Ones *l) { for (size_t i = 0; i < l->n; i++) if (l->p[i].why) return &l->p[i]; return NULL; }
 /// Two may write the same picture, if it is the same.
@@ -91,10 +101,11 @@ static bool make_in(MakeTool *t, Mem *m, Mem *own, MakeNeeds *needs, const MakeA
     }
     const RRecipe *r = &said.recipe;
     for (size_t i = 0; i < r->warnings.n; i++) PUSH(m, *notes, make_say(m, "line %u: %.*s: %.*s", r->warnings.p[i].at.line, (int)r->warnings.p[i].message.n, r->warnings.p[i].message.p, (int)r->warnings.p[i].fix.n, r->warnings.p[i].fix.p));
-    if (r->figures.n) PUSH(m, *notes, CALL_LATER "what only moves something (physics.sim)");
     if (r->effects.n) PUSH(m, *notes, CALL_LATER "the files of effects");
     if (r->lands.n) PUSH(m, *notes, CALL_LATER "the files of lands");
-    if (r->files.n) return told(m, wrong, r->files.p[0].b, CALL_LATER "a model that is read");
+    RSpan at = {0};
+    Why unread = make_files(own, ask->root, &r->files, &needs->files, &at);
+    if (unread) return told(m, wrong, at, unread);
     Ones all = {0};
     Ids plain = {0}, painted = {0};
     for (size_t i = 0; i < r->assets.n; i++) {
@@ -135,7 +146,7 @@ static bool make_in(MakeTool *t, Mem *m, Mem *own, MakeNeeds *needs, const MakeA
         if (end) { *end = 0; char *lod = strstr(name, "_LOD"); if (lod && !strncmp(name, all.p[i].name, strlen(all.p[i].name)) && (size_t)(lod - name) == strlen(all.p[i].name)) *lod = 0; if (!wanted(ask, name)) continue; }
         if (!put(m, out, f, wrong)) return false;
     }
-    return tiles(t, m, own, r, ask, out, wrong);
+    return make_figures(needs, m, own, &said, ask, out, notes, wrong) && tiles(t, m, own, r, ask, out, wrong);
 }
 bool make_recipe(MakeTool *t, Mem *m, const MakeAsk *ask, MakeFiles *out, MakeNotes *notes, MakeWrong *wrong) {
     Mem own;

@@ -1,0 +1,10 @@
+# A little of all that is made, for the tools that watch memory: c/make/test.c. Each asset is one line, so that a line can be spoilt.
+a = Asset("SM_A"); a.add(solid.box((.6, .4, .4), bev=.01).cut(solid.ball(.1, at=(.3, 0, .2))), "Wood", inside="Rust"); a.add(solid.cyl(.03, .5), "Steel"); a.hull((1, 1, 1)); a.done("boxes", lods=[.5], shatter=shatter(3, mat="Splinters"))
+a = Asset("SM_B"); a.add(solid.box((.2, .1, .1)), "Wood"); a.add(solid.tube([(0, 0, 0), (0, .1, .2), (.1, .1, .3)], .01), "Steel"); a.texture({"Wood": tex.like("wood"), "Steel": tex.like("steel")}, size=64).done("convex", lods="auto", shatter=shatter(2))
+a = Asset("SM_C"); a.add(solid.box((.2, .1, .1), bev=.004), "Wood"); a.texture({"Wood": tex.like("oak")}, size=64, light=True, out="png", high=solid.ball(.02, at=(0, -.05, 0)), sets={"One": ["Wood"]}).done("capsule")
+a = Asset("SM_D"); a.add(solid.lathe([(0, 0), (.05, 0), (.03, .1), (0, .1)]), "Clay"); a.texture({"Clay": tex.like("clay")}, size=64, out="dds").done("ball")
+a = Asset("SM_E"); a.add(solid.box((.03, .02, .02)).push(tex.noise("fbm", .01) * .001 * tex.ao(.01), fine=.0012), "Stone"); a.add(solid.box((.05, .05, .002), at=(0, 0, -.011)), "Wood"); a.texture({"Stone": tex.like("limestone"), "Wood": tex.like("wood")}, size=64).done(tris=600, lods=[.5])
+a = Asset("SM_F"); a.add(solid.openwork((.1, .1), .004, tris=2000), "Gilt"); a.add(solid.text("Ab", .05, .004), "Gilt"); a.done("mesh")
+a = Asset("SM_G"); a.add(solid.file("crate.glb"), "Clay"); a.add(solid.box((1, 1, 1)), "Rock"); tex.cover("Rock", "bark", size=256); a.done("none")
+a = Asset("SM_H"); a.add(solid.box((.1, .1, .1)), "Glass"); a.add(solid.box((.1, .1, .1), at=(.2, 0, 0)), "Lamp"); material("Glass", like="glass"); a.done()
+tex.tile("T_A", tex.like("brick"), size=64, metres=1, out="dds")
