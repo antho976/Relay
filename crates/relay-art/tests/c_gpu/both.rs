@@ -93,6 +93,9 @@ pub fn alike(what: &str, a: &Done, b: &Done) {
 }
 pub fn film(job: &Job) -> Result<Done, String> {
     use std::sync::atomic::Ordering::Relaxed;
+    // A film's pictures come from several threads at once, and each holds one card while it asks the other.
+    static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
     let what = format!("{}picture {} at {:?}", { let n = NOW.lock().unwrap(); if n.is_empty() { String::new() } else { format!("{n}, ") } }, DRAWN.fetch_add(1, Relaxed), job.shot.size);
     // Neither lets go of what it keeps, for want of work, while the other is at it: their stores stay alike.
     let mut w = [0u8; 240];
