@@ -11,9 +11,6 @@
 // A name that is a word of C ends in _ (long_). What is LATER comes with the bodies, and there is none of it till then.
 // Everything lies in the call's Mem. A thing that was put into a description is not changed any more: who wants it otherwise copies it first.
 
-LATER(RGroomRecipe, "GroomRecipe")   // src/groom.rs
-LATER(RHumanRecipe, "HumanRecipe")   // src/rig/human/build.rs
-
 // src/rig/beast/build.rs
 MANY(RTexts, Text)
 STRUCT(RBeastRecipe, "BeastRecipe",
@@ -1245,6 +1242,60 @@ STRUCT(RGarment, "Garment",
     F(RBoolOpt, rings, ANY)
     F(RSpan, span, OUT))
 ROW(RReal6, double, 6)
+
+// src/rig/human/fat.rs: flesh laid on past a body's weight (`fat()`)
+STRUCT(RHumanLobe, "Lobe",
+    F(RReal6, from, 0)
+    F(double, wide, 0)
+    F(double, drop, 0)
+    F(bool, both, 0))
+OPT(RHumanLobeOpt, RHumanLobe)
+STRUCT(RHumanFat, "Fat",
+    F(Text, at, 0)
+    F(double, much, 0)
+    F(double, sag, 0)
+    F(RU32Opt, folds, 0)
+    F(RHumanLobeOpt, lobe, ANY)
+    F(RSpan, span, OUT))
+MANY(RHumanFats, RHumanFat)
+// src/rig/human/build.rs
+STRUCT(RHumanHair, "Hair",
+    F(Text, style, 0)
+    F(Text, mat, 0)
+    F(RD3Opt, color, 0)
+    F(double, long_, 0)
+    F(double, thick, 0)
+    F(uint32_t, seed, 0)
+    F(double, beard, 0)
+    F(uint32_t, tris, 0))
+OPT(RHumanHairOpt, RHumanHair)
+// A body made whole (`human()`).
+STRUCT(RHumanRecipe, "HumanRecipe",
+    F(Text, kind, 0)
+    F(double, height, 0)
+    F(double, masc, 0)
+    F(double, muscle, 0)
+    F(double, weight, 0)
+    F(double, age, 0)
+    F(double, legs, 0)
+    F(double, arms, 0)
+    F(double, shoulders, 0)
+    F(double, hips, 0)
+    F(double, head, 0)
+    F(double, neck, 0)
+    F(double, hands, 0)
+    F(double, feet, 0)
+    F(double, hunch, ANY)
+    F(uint32_t, tris, 0)
+    F(Reals, face, 0)
+    F(bool, brows, 0)
+    F(uint32_t, seed, 0)
+    F(bool, bare_brow, ANY)
+    F(bool, bare_lid, ANY)
+    F(RHumanHairOpt, hair, 0)
+    F(RTexts, shapes, 0)
+    F(RHumanFats, fat, ANY)
+    F(RTexts, without, ANY))
 TUPLE(RReal6Bool, F(RReal6, a, 0) F(bool, b, 0))
 MANY(RReal6Bools, RReal6Bool)
 MANY(RReal6BoolsList, RReal6Bools)
@@ -3938,3 +3989,149 @@ STRUCT(RSewnRow, "Row",
     F(double, turn, 0)
     // As thick as the cloth when 0.
     F(double, t, 0))
+
+// src/groom/style.rs and src/groom/mod.rs: hair as strands (`groom()`). What is made of it: c/groom/groom.h.
+WORDS(RKnotIs, "Knot", LOWER,
+    U(KNOT_TAIL, "Tail")
+    U(KNOT_TAILS, "Tails")
+    U(KNOT_BUN, "Bun")
+    U(KNOT_BRAID, "Braid")
+    U(KNOT_BRAIDS, "Braids"))
+// Which way hair is combed where it lies on the head.
+ENUM(RComb, "Comb", LOWER,
+    // Away from a parting, down both sides.
+    U(COMB_PART, "Part")
+    // Round from the crown, forward in front, as short hair grows.
+    U(COMB_CROWN, "Crown")
+    // Off the face, over the head and down behind.
+    U(COMB_BACK, "Back")
+    // It stands.
+    U(COMB_UP, "Up")
+    // Drawn together at a place behind, or two.
+    V(COMB_KNOT, "Knot", RKnotIs, knot)
+    // In rows along the skull, from the forehead to the nape.
+    U(COMB_ROWS, "Rows")
+    // Down and along the skin: a beard, fur.
+    U(COMB_DOWN, "Down")
+    // Out along the brow, and out of the lids.
+    U(COMB_BROW, "Brow")
+    U(COMB_LASH, "Lash"))
+ROW(RU32Two, uint32_t, 2)
+// Lengths are in the head's own centimetres, so that a child and a giant wear the same cut.
+STRUCT(RStyle, "Style",
+    F(RComb, comb, 0)
+    F(float, long_, 0)
+    // How long the sides and the nape are, a share of the top.
+    F(float, fade, 0)
+    // The height a blunt cut ends it at, from the middle of the head; 99 where it is not cut.
+    F(float, cut, 0)
+    // How thick the hair lies on the head.
+    F(float, high, 0)
+    // How far from its root it still goes the way it grew; and how much that is out of the skin, 0 to 1.
+    F(float, stiff, 0)
+    F(float, lift, 0)
+    // How close it keeps to the head, 0 to 1.
+    F(float, cling, 0)
+    // How far the wave goes to each side, and how long one is; the same of curls.
+    F(V2, wave, 0)
+    F(V2, curl, 0)
+    // How much strands draw together to locks, large ones and small, 0 to 1; and from where on, a share of its length.
+    F(V2, clump, 0)
+    F(float, from, 0)
+    // How much locks end in a point, 0 to 1.
+    F(float, spike, 0)
+    // How far locks go apart from each other, and how unlike they wave.
+    F(float, loose, 0)
+    F(float, untidy, 0)
+    F(float, frizz, 0)
+    // How many strands go their own way, a share, and how far.
+    F(float, fly, 0)
+    F(float, stray, 0)
+    // How many small locks at the front hang in the face by themselves, a share.
+    F(float, wisps, 0)
+    // How much the ends turn in to the neck.
+    F(float, under, 0)
+    // How much shorter some strands are.
+    F(float, layers, 0)
+    // The parting: from -4.5 on its right to 4.5 on its left; and how far back it is combed there.
+    F(float, part, 0)
+    F(float, back, 0)
+    // How far down over the forehead a fringe hangs, 0 for none.
+    F(float, fringe, 0)
+    // How much the front stands up.
+    F(float, stand, 0)
+    // How much higher than usual it is drawn together, and how much of it is; the rest hangs.
+    F(float, knot, 0)
+    F(float, tied, 0)
+    // Half as thick as the ropes it is turned to are, 0 for none; and how long one crossing of a plait is, 0 for a plain rope.
+    F(float, rope, 0)
+    F(float, plait, 0)
+    // From what share of its length on it curls.
+    F(float, curls, 0)
+    // How wide the band is that a curl is wound of, a share of one turn.
+    F(float, band, 0)
+    F(uint32_t, strands, 0)
+    // Half as thick as a strand is, thousandths of a millimetre.
+    F(float, wide, 0)
+    // How many large locks a head has, and small ones in each.
+    F(RU32Two, locks, 0)
+    // Points a guide has, and how far apart guides grow.
+    F(size_t, points, 0)
+    F(float, apart, 0))
+TUPLE(RV3Real32, F(V3, a, 0) F(float, b, 0))
+OPT(RV3Real32Opt, RV3Real32)
+// What it looks like, apart from its shape.
+STRUCT(RLook, "Look",
+    // As it is seen in a white light, linear.
+    F(V3, color, 0)
+    // The call said it; else it is of the colour the paint has for hair, or on a beast the paint it grows on.
+    F(bool, said, 0)
+    // At the root and the tip, where another.
+    F(RV3Opt, root, 0)
+    F(RV3Opt, tip, 0)
+    // Locks of another colour, and how many of them.
+    F(RV3Real32Opt, streak, 0)
+    // The share of white hairs.
+    F(float, gray, 0)
+    // Light it gives itself, toward the tips and along its streaks: a colour and how strong.
+    F(RV3Real32Opt, glow, 0)
+    F(float, wet, 0)
+    // How sharp its shines are, 1 the usual.
+    F(float, shine, 0)
+    // How much a strand differs from the next.
+    F(float, vary, 0)
+    // How much each hair is banded in its own colour, a pale root and a dark tip, as a wild coat's is.
+    F(float, banded, 0))
+ROW(RRealOpt4, RRealOpt, 4)
+MANY(RV3sMany, V3s)
+STRUCT(RGroomRecipe, "GroomRecipe",
+    F(Text, kind, 0)
+    F(Text, mat, 0)
+    // The usual of its kind with what was said over it.
+    F(RStyle, style, 0)
+    // What was said in metres: how long it is, how far it stands off the head, how much higher it is tied, how low it is cut.
+    F(RRealOpt4, metres, 0)
+    F(RLook, look, 0)
+    // What it grows on, where that is not a head: a material.
+    F(RTextOpt, on, 0)
+    // Which parts of the scalp: top, sides, back, front, nape, left, right. All when empty.
+    F(RTexts, places, 0)
+    // Lines drawn by hand, in the model's metres, each from its root.
+    F(RV3sMany, lines, 0)
+    // How far round a drawn line hair goes by it, metres.
+    F(double, reach, 0)
+    // Which way fur lies, 0 for down.
+    F(D3, way, 0)
+    F(D3, wind, 0)
+    // As under water: no weight, slow turns.
+    F(bool, float_, 0)
+    // How far what hangs of it swings in clips, and on how many bones.
+    F(RSwingMay, swing, 0)
+    F(uint32_t, seed, 0)
+    // Triangles its game version is given, where that was said.
+    F(RU32Opt, tris, ANY)
+    // A beast's own, that nobody asked for: what is asked for takes its place.
+    F(bool, usual, OUT)
+    // Asked for by `hair()`: another call of it takes its place.
+    F(bool, hair, OUT)
+    F(RSpan, span, OUT))
