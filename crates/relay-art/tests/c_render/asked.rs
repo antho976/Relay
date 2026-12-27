@@ -7,7 +7,6 @@ use relay_art::render::light::{Light, World};
 use relay_art::render::scene::{Catch, Scene as Rust, Thing};
 use relay_art::render::shoot::{Film, Shot};
 use serde_json::{json, Value};
-use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
@@ -63,8 +62,10 @@ impl Room {
         let mut v = json!({"path": "a.star", "size": 48, "samples": 6, "seconds": 600, "fresh": true, "gpu": false});
         v.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
         *NOW.lock().unwrap() = more.to_string();
-        let left = RefCell::new(Default::default());
-        let a = self.1.render(&self.0, &v, true, &left);
+        // By its own name: the Service this one stands before has a `render` too, whose pictures nobody here sees.
+        let before = DRAWN.load(Relaxed);
+        let a = crate::service::Service::op_render(&self.1, &self.0, &v);
+        assert!(a.is_err() || DRAWN.load(Relaxed) > before, "{more}: drawn, and not here");
         match a { Ok(v) => v, Err(e) => panic!("{more}: {e}") }
     }
 }
@@ -116,7 +117,7 @@ pub fn skies() {
     all("skies", v);
 }
 pub fn effects() {
-    let v = relay_art::fx::ask::KINDS.iter().enumerate().map(|(i, k)| json!({"of": [{"of": "SK_Arm", "clip": "Swing", "time": 0.5}], "draft": true, "samples": 3, "shutter": if i % 2 == 0 { 0.5 } else { 0. }, "effects": [{"kind": k.0}]})).collect();
+    let v = relay_art::fx::ask::KINDS.iter().enumerate().map(|(i, k)| json!({"of": [{"of": "SK_Arm", "clip": "Swing", "time": 0.5}], "draft": true, "samples": 3, "shutter": if i % 2 == 0 { 0.5 } else { 0. }, "effects": [match k.0 { "trail" => json!({"kind": "trail", "on": "Steel"}), k => json!({"kind": k}) }]})).collect();
     all("effects", v);
 }
 pub fn recipes() {
