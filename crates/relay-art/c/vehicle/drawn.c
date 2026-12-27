@@ -60,7 +60,7 @@ D2s drawn_walked(Mem *mem, D2s o, double step) {
     return out;
 }
 
-bool drawn_within(D2 p, Loops loops) {
+bool drawn_within(D2 p, Outlines loops) {
     bool odd = false;
     for (size_t k = 0; k < loops.n; k++) {
         D2s l = AT(loops, k);
@@ -88,7 +88,7 @@ D3s drawn_curve(Mem *mem, D3s p, size_t per) {
 }
 
 // ---- cut into triangles
-static double far_from(D2 p, Loops loops) {
+static double far_from(D2 p, Outlines loops) {
     double far = 1.7976931348623157e308;
     for (size_t k = 0; k < loops.n; k++) for (size_t i = 0, n = AT(loops, k).n; i < n; i++) {
         D2 a = AT(AT(loops, k), i), b = AT(AT(loops, k), i + 1 < n ? i + 1 : 0), d = d2(b.c[0] - a.c[0], b.c[1] - a.c[1]);
@@ -126,7 +126,7 @@ static bool is_side(const Sides *s, uint32_t a, uint32_t b) {
     return false;
 }
 
-Tris drawn_parted(Mem *mem, Loops *loops, double step, D2s *all) {
+Tris drawn_parted(Mem *mem, Outlines *loops, double step, D2s *all) {
     D2 lo = d2(1.7976931348623157e308, 1.7976931348623157e308), hi = d2(-1.7976931348623157e308, -1.7976931348623157e308);
     D2s edge = AT(*loops, 0), inner = {0};
     for (size_t i = 0; i < edge.n; i++) for (int k = 0; k < 2; k++) { double x = AT(edge, i).c[k]; lo.c[k] = least(lo.c[k], x); hi.c[k] = most(hi.c[k], x); }

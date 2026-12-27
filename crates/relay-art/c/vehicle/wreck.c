@@ -1,9 +1,8 @@
 // What becomes of a vehicle that was run into something, burnt and left: sheet pushed in and creased, glass gone but for its shards,
 // tyres flat, doors hanging, planks stove in, sails in rags. The C of src/vehicle/wreck.rs.
 #include <float.h>
-#include "vehicle/hull.h"
+#include "vehicle/keel.h"
 #include "vehicle/parts.h"
-#include "vehicle/vehicle.h"
 
 typedef const char *Name;
 LIST(Name, Names);
@@ -94,11 +93,11 @@ static bool anywhere(const void *of, D3 p) { (void)of; (void)p; return true; }
 
 // ---- what is done to it
 /// All that is on some bones, or on all when none are named, moved by one rule: sheets, bones and points alike.
-static bool among(const Names *only, const char *n) { if (!only) return true; EACH(Name, x, *only) if (rig_is(x, n)) return true; return false; }
-static void moved(Rig *b, const Names *only, Bend3 f) {
+static bool among(const Names *only, const char *n) { if (!only) return true; EACH(Name, x, *only) if (craft_is(x, n)) return true; return false; }
+static void moved(Craft *b, const Names *only, Bend3 f) {
     for (size_t i = 0; i < b->parts.n; i++) if (among(only, AT(b->parts, i)->bone)) shell_bent(&AT(b->parts, i)->s, f);
-    for (size_t i = 0; i < b->bones.n; i++) { Bone *k = &AT(b->bones, i); if (among(only, k->name)) k->at = f.f(f.of, k->at); }
-    for (size_t i = 0; i < b->points.n; i++) { Hold *k = &AT(b->points, i); if (among(only, k->bone)) k->at = f.f(f.of, k->at); }
+    for (size_t i = 0; i < b->bones.n; i++) { VehicleBone *k = &AT(b->bones, i); if (among(only, k->name)) k->at = f.f(f.of, k->at); }
+    for (size_t i = 0; i < b->points.n; i++) { VehiclePoint *k = &AT(b->points, i); if (among(only, k->bone)) k->at = f.f(f.of, k->at); }
 }
 
 /// Something that ran into it: where, how wide, which way and how far it pushed.
@@ -123,7 +122,7 @@ static D3 pushed(const void *of, D3 p) {
     }
     return q;
 }
-static void hit(Rig *b, uint64_t seed, Blows blows) {
+static void hit(Craft *b, uint64_t seed, Blows blows) {
     EACH(PartAt, p, b->parts) {
         if (p->of == RUBBER || p->of == ROPE || p->of == SAIL || p->of == GLOW) continue;
         EACH(Blow, w, blows) { Ball near = {w.at, w.r * 1.05}; finer(&p->s, most(w.r * 0.11, 0.05) * b->coarse, (Which){in_ball, &near}); }
@@ -132,34 +131,34 @@ static void hit(Rig *b, uint64_t seed, Blows blows) {
     moved(b, NULL, (Bend3){pushed, &of});
 }
 
-typedef struct { Frame from, to; } Turned;
+typedef struct { Stand from, to; } Turned;
 static D3 turned(const void *of, D3 p) {
     const Turned *k = of;
     D3 d = dsub(p, k->from.o);
-    return frame_of(k->to, d3(ddot(d, k->from.x), ddot(d, k->from.y), ddot(d, k->from.z)));
+    return stand_of(k->to, d3(ddot(d, k->from.x), ddot(d, k->from.y), ddot(d, k->from.z)));
 }
 /// What hangs on a bone turned about its hinge, or about `about`, with all that hangs on that.
-static void turn(Rig *b, const char *bone, const D3 *about, double deg) {
-    const Bone *k = NULL;
-    for (size_t i = 0; i < b->bones.n && !k; i++) if (rig_is(AT(b->bones, i).name, bone)) k = &AT(b->bones, i);
+static void turn(Craft *b, const char *bone, const D3 *about, double deg) {
+    const VehicleBone *k = NULL;
+    for (size_t i = 0; i < b->bones.n && !k; i++) if (craft_is(AT(b->bones, i).name, bone)) k = &AT(b->bones, i);
     if (!k) return;
     Names all = {0};
     PUSH(b->mem, all, bone);
-    for (size_t i = 0; i < all.n; i++) EACH(Bone, x, b->bones) if (rig_is(x.parent, AT(all, i))) PUSH(b->mem, all, x.name);
-    Frame f = frame_along(k->at, about ? *about : k->about, d3(0.31, 0.92, 0.23));
-    Turned of = {f, frame_turn(f, 2, deg)};
+    for (size_t i = 0; i < all.n; i++) EACH(VehicleBone, x, b->bones) if (craft_is(x.parent, AT(all, i))) PUSH(b->mem, all, x.name);
+    Stand f = stand_along(k->at, about ? *about : k->about, d3(0.31, 0.92, 0.23));
+    Turned of = {f, stand_turn(f, 2, deg)};
     moved(b, &all, (Bend3){turned, &of});
 }
-static void swing(Rig *b, const char *bone, double deg) { turn(b, bone, NULL, deg); }
+static void swing(Craft *b, const char *bone, double deg) { turn(b, bone, NULL, deg); }
 static void none_of(Shell *s) { *s = (Shell){.mem = s->mem}; }
 /// `of`: NO_STUFF for all that is on it.
-static void gone(Rig *b, const char *bone, Stuff of) { EACH(PartAt, p, b->parts) if (rig_is(p->bone, bone) && (of == NO_STUFF || of == p->of)) none_of(&p->s); }
+static void gone(Craft *b, const char *bone, Stuff of) { EACH(PartAt, p, b->parts) if (craft_is(p->bone, bone) && (of == NO_STUFF || of == p->of)) none_of(&p->s); }
 
 enum { ON_PAINT = 1u << PAINT, ON_SECOND = 1u << SECOND, ON_WOOD = 1u << WOOD, ON_TRIM = 1u << TRIM, ON_STEEL = 1u << STEEL, ON_DECK = 1u << DECK, ON_LAMP = 1u << LAMP, ON_RUBBER = 1u << RUBBER };
 typedef struct { D3 at; double r; uint64_t seed; } Hole;
 static bool past_hole(const void *of, D3 p) { const Hole *k = of; return dlen(dsub(p, k->at)) > k->r * (1. + 0.42 * rags(p, k->r * 0.6, k->seed)); }
 /// Broken through: nothing of those stuffs left within about `r` of a place.
-static void hole(Rig *b, uint64_t seed, unsigned stuffs, D3 at, double r) {
+static void hole(Craft *b, uint64_t seed, unsigned stuffs, D3 at, double r) {
     Ball near = {at, r * 1.4};
     Hole h = {at, r, seed};
     EACH(PartAt, p, b->parts) if (stuffs >> p->of & 1) { finer(&p->s, r * 0.30, (Which){in_ball, &near}); keep(&p->s, (Which){past_hole, &h}); }
@@ -167,7 +166,7 @@ static void hole(Rig *b, uint64_t seed, unsigned stuffs, D3 at, double r) {
 typedef struct { double share; uint64_t seed; } Shards;
 static bool shard(const void *of, D3 p) { const Shards *k = of; return noise(p, 0.42, k->seed + 31) + 0.7 * noise(p, 0.11, k->seed + 32) < k->share; }
 /// Glass: here a pane gone, there its corners still in the frame.
-static void glass(Rig *b, uint64_t seed, double share) {
+static void glass(Craft *b, uint64_t seed, double share) {
     Shards of = {share, seed};
     EACH(PartAt, p, b->parts) if (p->of == GLASS) { finer(&p->s, 0.11 * b->coarse, (Which){anywhere, NULL}); keep(&p->s, (Which){shard, &of}); }
 }
@@ -183,10 +182,10 @@ static D3 sunk(const void *of, D3 p) {
     return d3(p.c[0] + (p.c[0] - k->wheel->c[0]) * press * 5.5, p.c[1] + (p.c[1] - k->wheel->c[1]) * press * 0.6, most(0.05 - press * 0.45, 0.002));
 }
 /// It stands lower; tyres are pressed flat on the floor and bulge there.
-static void sink(Rig *b, Lower f) {
+static void sink(Craft *b, Lower f) {
     EACH(PartAt, p, b->parts) {
         const D3 *w = NULL;
-        for (size_t i = 0; i < b->bones.n && !w; i++) { const Bone *k = &AT(b->bones, i); if (!strncmp(k->name, "wheel", 5) && rig_is(k->name, p->bone)) w = &k->at; }
+        for (size_t i = 0; i < b->bones.n && !w; i++) { const VehicleBone *k = &AT(b->bones, i); if (!strncmp(k->name, "wheel", 5) && craft_is(k->name, p->bone)) w = &k->at; }
         Sunk of = {f, w, p->of == RUBBER && w};
         shell_bent(&p->s, (Bend3){sunk, &of});
     }
@@ -199,11 +198,11 @@ static double truck_low(double x, double y) { return 0.10 - 0.035 * x + (y < 0. 
 static double carrier_low(double x, double y) { return 0.11 + (y < 0. ? -0.03 * y * (1. + 0.45 * x) : 0.); }
 static double bike_low(double x, double y) { (void)x; (void)y; return 0.045; }
 
-static D3 framed(const void *of, D3 p) { return frame_of(*(const Frame *)of, p); }
+static D3 framed(const void *of, D3 p) { return stand_of(*(const Stand *)of, p); }
 static D3 lowered(const void *of, D3 p) { return d3(p.c[0], p.c[1], p.c[2] - *(const double *)of); }
 /// Laid over by degrees about y and x, and down on the floor again.
-static void lay(Rig *b, double over, double fore) {
-    Frame f = frame_turn(frame_turn(HERE, 1, over), 0, fore);
+static void lay(Craft *b, double over, double fore) {
+    Stand f = stand_turn(stand_turn(HERE, 1, over), 0, fore);
     moved(b, NULL, (Bend3){framed, &f});
     double low = DBL_MAX;
     EACH(PartAt, p, b->parts) for (size_t i = 0; i < p->s.t.n; i++) for (int k = 0; k < 3; k++) low = least(low, AT(p->s.p, AT(p->s.t, i).v[k]).c[2]);
@@ -217,12 +216,12 @@ Fires wreck_burnt(const char *kind) {
         {"truck", 2, {{{{0.6, -3.4, 1.5}}, 1.7}, {{{0.2, 3.0, 2.0}}, 1.3}}}, {"armoured", 2, {{{{0., -0.2, 2.2}}, 1.6}, {{{0.9, 2.4, 1.6}}, 1.3}}},
         {"motorbike", 1, {{{{0., 0.0, 0.55}}, 0.55}}}, {"ship", 2, {{{{-3.0, -5.0, 6.8}}, 3.6}, {{{2.0, 8.0, 7.5}}, 3.0}}},
         {"hovercraft", 2, {{{{-0.5, 1.9, 1.3}}, 1.7}, {{{0.9, 3.0, 1.9}}, 0.9}}}, {"spaceship", 2, {{{{1.6, 2.6, 1.4}}, 1.9}, {{{-0.6, -3.8, 1.7}}, 1.0}}}};
-    for (size_t i = 0; i < sizeof FIRES / sizeof *FIRES; i++) if (rig_is(FIRES[i].kind, kind)) return (Fires){FIRES[i].at, FIRES[i].n};
+    for (size_t i = 0; i < sizeof FIRES / sizeof *FIRES; i++) if (craft_is(FIRES[i].kind, kind)) return (Fires){FIRES[i].at, FIRES[i].n};
     return (Fires){NULL, 0};
 }
 
 // ---- each kind
-static void car(Rig *b, uint64_t seed) {
+static void car(Craft *b, uint64_t seed) {
     hit(b, seed, THE(Blows, {{{0.62, -2.05, 0.62}}, 1.25, {{-0.16, 0.40, 0.02}}}, {{{-0.98, 0.35, 0.62}}, 0.62, {{0.17, 0.03, 0.}}}, {{{0.25, 0.25, 1.45}}, 0.75, {{0., 0., -0.13}}},
         {{{-0.55, 2.0, 0.70}}, 0.55, {{0.05, -0.14, 0.}}}));
     swing(b, "bonnet", -13.);
@@ -232,7 +231,7 @@ static void car(Rig *b, uint64_t seed) {
     glass(b, seed, -0.12);
     sink(b, car_low);
 }
-static void pickup(Rig *b, uint64_t seed) {
+static void pickup(Craft *b, uint64_t seed) {
     hit(b, seed, THE(Blows, {{{-0.5, -2.55, 0.85}}, 1.3, {{0.12, 0.42, -0.03}}}, {{{0.95, 1.6, 0.85}}, 0.70, {{-0.17, 0., 0.03}}}, {{{-0.2, 0.1, 1.78}}, 0.8, {{0., 0., -0.14}}},
         {{{-0.95, -0.4, 0.8}}, 0.6, {{0.13, 0., 0.}}}));
     swing(b, "bonnet", -20.);
@@ -242,7 +241,7 @@ static void pickup(Rig *b, uint64_t seed) {
     glass(b, seed, -0.12);
     sink(b, pickup_low);
 }
-static void truck(Rig *b, uint64_t seed) {
+static void truck(Craft *b, uint64_t seed) {
     hit(b, seed, THE(Blows, {{{0.75, -3.65, 1.25}}, 1.35, {{-0.14, 0.42, 0.04}}}, {{{-1.2, 1.2, 2.3}}, 1.5, {{0.26, 0., 0.}}}, {{{1.25, 2.6, 1.7}}, 1.0, {{-0.20, 0., 0.05}}},
         {{{-0.3, -2.7, 2.95}}, 0.9, {{0., 0., -0.14}}}));
     hole(b, seed, ON_SECOND | ON_PAINT, d3(-1.25, 0.9, 2.5), 0.42);
@@ -252,7 +251,7 @@ static void truck(Rig *b, uint64_t seed) {
     glass(b, seed, -0.10);
     sink(b, truck_low);
 }
-static void carrier(Rig *b, uint64_t seed) {
+static void carrier(Craft *b, uint64_t seed) {
     hit(b, seed, THE(Blows, {{{1.35, 0.6, 1.3}}, 0.9, {{-0.18, 0., 0.02}}}, {{{-0.7, -3.0, 1.25}}, 0.9, {{0.05, 0.20, 0.03}}}, {{{0.7, 0.2, 2.3}}, 0.6, {{-0.10, 0.03, -0.03}}}));
     hole(b, seed, ON_PAINT, d3(1.40, 0.75, 1.40), 0.42);
     hole(b, seed, ON_PAINT, d3(0.95, 0.3, 2.35), 0.17);
@@ -268,7 +267,7 @@ static void carrier(Rig *b, uint64_t seed) {
     gone(b, "wheel_front_l", NO_STUFF);
     sink(b, carrier_low);
 }
-static void motorbike(Rig *b, uint64_t seed) {
+static void motorbike(Craft *b, uint64_t seed) {
     hit(b, seed, THE(Blows, {{{0.10, -0.95, 0.45}}, 0.55, {{-0.09, 0.16, 0.}}}, {{{0.16, -0.18, 0.82}}, 0.24, {{-0.055, 0., -0.01}}}, {{{-0.12, 0.85, 0.70}}, 0.32, {{0.06, -0.06, -0.05}}}));
     hit(b, seed, THE(Blows, {{{0., -0.78, 0.33}}, 0.40, {{0.07, 0.10, 0.}}}, {{{0.30, -0.5, 1.02}}, 0.30, {{-0.05, 0.12, -0.06}}}));
     swing(b, "fork", 27.);
@@ -279,7 +278,7 @@ static void motorbike(Rig *b, uint64_t seed) {
     glass(b, seed, -0.3);
     sink(b, bike_low);
 }
-static void rowboat(Rig *b, uint64_t seed) {
+static void rowboat(Craft *b, uint64_t seed) {
     unsigned skin = ON_PAINT | ON_SECOND | ON_WOOD;
     hole(b, seed, skin, d3(0.60, -0.55, 0.30), 0.21);
     hole(b, seed, skin, d3(-0.50, 0.95, 0.22), 0.17);
@@ -304,20 +303,20 @@ static bool still_hangs(const void *of, D3 p) {
     double t = (p.c[2] - k->lo) / (k->hi - k->lo);
     return rags(d3(p.c[0], p.c[1] * 0.15, p.c[2] * 0.42), 1.15, k->seed + 77) + 0.55 < 0.35 + 1.15 * pow(t, 0.8);
 }
-static void ship(Rig *b, uint64_t seed) {
+static void ship(Craft *b, uint64_t seed) {
     ship_liner(b);
     unsigned skin = ON_PAINT | ON_SECOND | ON_WOOD | ON_TRIM;
-    Hull h = ship_hull(b->mem);
+    Keel h = ship_hull(b->mem);
     FOR(D3, q, {{-5.4, 4.7, 1.25}}, {{1.6, 2.6, 0.95}}, {{6.6, 5.4, 0.80}}, {{-1.4, 6.2, 0.65}}) {
         double y = q.c[0], z = q.c[1], r = q.c[2];
-        hole(b, seed, skin, d3(hull_reach(&h, y, z), y, z), r);
-        hole(b, seed, skin, d3(-hull_reach(&h, y + 1.3, z - 0.5), y + 1.3, z - 0.5), r * 0.8);
+        hole(b, seed, skin, d3(keel_reach(&h, y, z), y, z), r);
+        hole(b, seed, skin, d3(-keel_reach(&h, y + 1.3, z - 0.5), y + 1.3, z - 0.5), r * 0.8);
     }
     // The mainmast is gone above its first yard's head, and with it all that hung there.
     EACH(PartAt, p, b->parts) {
         const char *n = p->bone;
-        if (rig_is(n, "yard_main_topgallant") || rig_is(n, "yard_main_top") || rig_is(n, "jib_3") || rig_is(n, "yard_fore_topgallant")) { none_of(&p->s); continue; }
-        if (rig_is(n, "hull")) { Masts of = {seed, p->of == ROPE}; keep(&p->s, (Which){still_stands, &of}); }
+        if (craft_is(n, "yard_main_topgallant") || craft_is(n, "yard_main_top") || craft_is(n, "jib_3") || craft_is(n, "yard_fore_topgallant")) { none_of(&p->s); continue; }
+        if (craft_is(n, "hull")) { Masts of = {seed, p->of == ROPE}; keep(&p->s, (Which){still_stands, &of}); }
         if (p->of != SAIL) continue;
         finer(&p->s, 0.34, (Which){anywhere, NULL});
         Torn of = {seed, DBL_MAX, -DBL_MAX};
@@ -340,10 +339,10 @@ static D3 limp(const void *of, D3 p) {
     double o = 0.10 * (1. - t) + 0.05 * k * noise(p, 0.45, seed) + 0.035 * k * noise(d3(x, y, z * 2.), 0.16, seed + 3);
     return d3(x + x / r * o, y + y / r * o, most(z - DOWN * pow(t, 1.5) - 0.10 * k * (1. + 0.5 * noise(p, 0.6, seed + 1)), 0.004));
 }
-static void hovercraft(Rig *b, uint64_t seed) {
+static void hovercraft(Craft *b, uint64_t seed) {
     hit(b, seed, THE(Blows, {{{-1.0, -2.6, 1.9}}, 1.0, {{0.12, 0.26, -0.04}}}, {{{1.7, 3.0, 2.3}}, 0.75, {{-0.20, 0.03, -0.03}}}, {{{1.3, 0.2, 1.7}}, 0.7, {{-0.14, 0., 0.}}}));
     // The air is out of it: it lies on its hull with the skirt in folds about it.
-    EACH(PartAt, p, b->parts) shell_bent(&p->s, rig_is(p->bone, "hull") && p->of == RUBBER ? (Bend3){limp, &seed} : (Bend3){lowered, &DOWN});
+    EACH(PartAt, p, b->parts) shell_bent(&p->s, craft_is(p->bone, "hull") && p->of == RUBBER ? (Bend3){limp, &seed} : (Bend3){lowered, &DOWN});
     for (size_t i = 0; i < b->bones.n; i++) AT(b->bones, i).at.c[2] -= DOWN;
     for (size_t i = 0; i < b->points.n; i++) AT(b->points, i).at.c[2] -= DOWN;
     hole(b, seed, ON_RUBBER, d3(1.9, -1.2, 0.18), 0.30);
@@ -358,13 +357,13 @@ static void hovercraft(Rig *b, uint64_t seed) {
 
 static bool at_the_break(const void *of, D3 p) { (void)of; return fabs(p.c[0] + 4.05) < 0.5; }
 static bool inside_break(const void *of, D3 p) { return p.c[0] > -4.05 + 0.22 * rags(p, 0.5, *(const uint64_t *)of); }
-static void spaceship(Rig *b, uint64_t seed) {
+static void spaceship(Craft *b, uint64_t seed) {
     hit(b, seed, THE(Blows, {{{-0.3, -5.6, 1.7}}, 0.95, {{0.16, 0.20, 0.08}}}, {{{1.7, 4.4, 3.6}}, 0.8, {{-0.26, 0.05, -0.12}}}, {{{4.4, 3.0, 1.65}}, 1.1, {{-0.06, 0.05, 0.34}}},
         {{{1.9, 1.0, 2.2}}, 0.55, {{-0.10, 0., -0.12}}}));
     FOR(D4, q, {{0.75, -3.2, 2.0, 0.26}}, {{-0.8, 0.4, 2.3, 0.34}}, {{2.0, 1.6, 2.25, 0.30}}, {{3.1, 1.9, 1.85, 0.36}}, {{-3.4, 2.4, 1.8, 0.42}}, {{-1.1, 3.6, 2.9, 0.22}})
         hole(b, seed, ON_PAINT | ON_SECOND, d3(q.c[0], q.c[1], q.c[2]), q.c[3]);
     // One wing is off short of its tip.
-    EACH(PartAt, p, b->parts) if (rig_is(p->bone, "hull") || rig_is(p->bone, "flap_r")) { finer(&p->s, 0.16, (Which){at_the_break, NULL}); keep(&p->s, (Which){inside_break, &seed}); }
+    EACH(PartAt, p, b->parts) if (craft_is(p->bone, "hull") || craft_is(p->bone, "flap_r")) { finer(&p->s, 0.16, (Which){at_the_break, NULL}); keep(&p->s, (Which){inside_break, &seed}); }
     swing(b, "canopy", -34.);
     glass(b, seed, -0.05);
     swing(b, "flap_l", 24.);
@@ -374,8 +373,8 @@ static void spaceship(Rig *b, uint64_t seed) {
     lay(b, 12.5, 0.);
 }
 
-void wreck_of(Rig *b, const char *kind, uint64_t seed) {
-    static const struct { const char *kind; void (*to)(Rig *, uint64_t); } HOW[] = {{"car", car}, {"pickup", pickup}, {"truck", truck}, {"armoured", carrier}, {"motorbike", motorbike},
+void wreck_of(Craft *b, const char *kind, uint64_t seed) {
+    static const struct { const char *kind; void (*to)(Craft *, uint64_t); } HOW[] = {{"car", car}, {"pickup", pickup}, {"truck", truck}, {"armoured", carrier}, {"motorbike", motorbike},
         {"rowboat", rowboat}, {"ship", ship}, {"hovercraft", hovercraft}, {"spaceship", spaceship}};
-    for (size_t i = 0; i < sizeof HOW / sizeof *HOW; i++) if (rig_is(HOW[i].kind, kind)) HOW[i].to(b, seed);
+    for (size_t i = 0; i < sizeof HOW / sizeof *HOW; i++) if (craft_is(HOW[i].kind, kind)) HOW[i].to(b, seed);
 }

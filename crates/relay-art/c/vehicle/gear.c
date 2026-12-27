@@ -6,7 +6,7 @@ typedef struct { double a; bool b; } Mark;
 LIST(Mark, Marks);
 typedef struct { Marks a; double b; double c; double d; } Tup2;
 /// A tyre about a frame's z, which goes out of the vehicle. `flat`: how much of its height has gone out of it.
-static void tyre(Shell *s, Frame f, Wheel w, size_t pitches, size_t n) {
+static void tyre(Shell *s, Stand f, Wheel w, size_t pitches, size_t n) {
     Mem *mem = s->mem;
     double r = w.r, h = w.wide / 2., rim = w.rim, bulge = h * (w.tread == TREAD_BIKE ? 1. : 1.04), tall = r - rim;
     if (w.tread == TREAD_BIKE) {
@@ -34,7 +34,7 @@ static void tyre(Shell *s, Frame f, Wheel w, size_t pitches, size_t n) {
                     bool cut = l.b, cutting = (cut && t > 0.12 && t < 0.86) || j == 0;
                     double q = r - tall * 0.92 * (1. - cos(a)) - (cutting ? deep : 0.), c2 = c - side * t * 0.16;
                     D3 a2 = d3(q * cos(c2), q * sin(c2), side * h * sin(a));
-                    PUSH(mem, ring, frame_of(f, a2));
+                    PUSH(mem, ring, stand_of(f, a2));
                 }
                 PUSH(mem, rows, ring);
             }
@@ -86,7 +86,7 @@ static void tyre(Shell *s, Frame f, Wheel w, size_t pitches, size_t n) {
                 bool cut = l3.b;
                 double q = r - crown * x * x * x - (round_ || (cut && !inner) ? deep : 0.);
                 double c2 = c + on - side * x * skew * TAU / (double)pitches * 2.;
-                PUSH(mem, ring, frame_of(f, d3(q * cos(c2), q * sin(c2), side * x * h)));
+                PUSH(mem, ring, stand_of(f, d3(q * cos(c2), q * sin(c2), side * x * h)));
             }
             PUSH(mem, line, ring);
         }
@@ -99,13 +99,13 @@ static void tyre(Shell *s, Frame f, Wheel w, size_t pitches, size_t n) {
             bool cut = l2.b;
             double q = r - crown - deep * (cut ? 1.8 : 1.5);
             double c2 = c + on - side * AT(rows, last).a * skew * TAU / (double)pitches * 2.;
-            PUSH(mem, ring, frame_of(f, d3(q * cos(c2), q * sin(c2), side * h * (cut ? 0.965 : 1.015))));
+            PUSH(mem, ring, stand_of(f, d3(q * cos(c2), q * sin(c2), side * h * (cut ? 0.965 : 1.015))));
         }
         PUSH(mem, line, ring);
         D3s ring2 = {0};
         EACH(Mark, l3, col) {
             double c = l3.a, q = r - crown - deep * 2.6, c2 = c + on - side * AT(rows, last).a * skew * TAU / (double)pitches * 2.;
-            PUSH(mem, ring2, frame_of(f, d3(q * cos(c2), q * sin(c2), side * h * 0.97)));
+            PUSH(mem, ring2, stand_of(f, d3(q * cos(c2), q * sin(c2), side * h * 0.97)));
         }
         PUSH(mem, line, ring2);
         if (side < 0.) TURNED_ROUND(line);
@@ -128,10 +128,10 @@ static void tyre(Shell *s, Frame f, Wheel w, size_t pitches, size_t n) {
 typedef struct { double r; } RimBead;
 static D2 rim_bead(const RimBead *me, double z, double s) { return d2(me->r + 0.006, z * s); }
 
-typedef struct { double r; Frame f; } RimAt;
+typedef struct { double r; Stand f; } RimAt;
 static D3 rim_at(const RimAt *me, double t, double a, double z) {
     double q = mix(me->r * 0.20, me->r - 0.022, t);
-    return frame_of(me->f, d3(q * cos(a), q * sin(a), z));
+    return stand_of(me->f, d3(q * cos(a), q * sin(a), z));
 }
 
 typedef struct { double r; bool truck; double h; } RimZ;
@@ -152,14 +152,14 @@ static D2s rim_hole(const RimHole *me, size_t i) {
     return o;
 }
 
-typedef struct { Frame f; const RimZ *z; } RimS;
-static D3 rim_s(const void *of, D2 q) { const RimS *me = of; return frame_of(me->f, d3(q.c[0], q.c[1], rim_z(me->z, hypot(q.c[0], q.c[1])))); }
+typedef struct { Stand f; const RimZ *z; } RimS;
+static D3 rim_s(const void *of, D2 q) { const RimS *me = of; return stand_of(me->f, d3(q.c[0], q.c[1], rim_z(me->z, hypot(q.c[0], q.c[1])))); }
 
 /// The wheel alone, about a frame's z.
-static void rim(Rig *b, const char *bone, Frame f, Wheel w) {
+static void rim(Craft *b, const char *bone, Stand f, Wheel w) {
     Mem *mem = b->mem;
     double r = w.rim, h = w.wide / 2.;
-    size_t n = rig_sides(b, 44, 4);
+    size_t n = craft_sides(b, 44, 4);
     RimBead bead = {r};
     if (w.kind == RIM_ALLOY || w.kind == RIM_CAST) {
         bool bike = w.kind == RIM_CAST;
@@ -168,7 +168,7 @@ static void rim(Rig *b, const char *bone, Frame f, Wheel w) {
         D2s lip = KEPT(mem, D2s, rim_bead(&bead, h * 0.70, 1.), {{r + 0.008, h * 0.84}}, {{r + 0.002, h * 0.885}}, {{r - 0.010, h * 0.88}},
             {{r - 0.018, h * 0.80}}, {{r - 0.026, h * 0.55}}, {{r - 0.034, 0.}}, {{r - 0.030, -h * 0.6}}, {{r - 0.014, -h * 0.84}},
             {{r + 0.004, -h * 0.86}}, {{r + 0.008, -h * 0.80}}, rim_bead(&bead, -h * 0.7, 1.));
-        shell_hoop(rig_on(b, bone, METAL), f, lip, n);
+        shell_hoop(craft_on(b, bone, METAL), f, lip, n);
         size_t spokes = 5;
         for (size_t i = 0; i < spokes; i++) {
             double a = TAU * (double)i / (double)spokes;
@@ -187,50 +187,50 @@ static void rim(Rig *b, const char *bone, Frame f, Wheel w) {
                         rim_at(&at, t, mid + wide, top - 0.008), rim_at(&at, t, mid + wide * 0.66, top), rim_at(&at, t, mid - wide * 0.66, top),
                         rim_at(&at, t, mid - wide, top - 0.008)));
                 }
-                shell_loft(rig_on(b, bone, METAL), rings, true, false, false);
+                shell_loft(craft_on(b, bone, METAL), rings, true, false, false);
             }
         }
         double c = bike ? h * 0.72 : face - h * 0.10;
-        shell_turned(rig_on(b, bone, METAL), f, THE(D2s, {{r * 0.30, c - 0.055}}, {{r * 0.30, c - 0.012}}, {{r * 0.27, c - 0.002}}, {{r * 0.16, c}},
+        shell_turned(craft_on(b, bone, METAL), f, THE(D2s, {{r * 0.30, c - 0.055}}, {{r * 0.30, c - 0.012}}, {{r * 0.27, c - 0.002}}, {{r * 0.16, c}},
             {{r * 0.15, c - 0.008}}), n / 2);
-        shell_turned(rig_on(b, bone, TRIM), f, THE(D2s, {{r * 0.148, c - 0.012}}, {{r * 0.148, c - 0.002}}, {{r * 0.10, c + 0.002}},
+        shell_turned(craft_on(b, bone, TRIM), f, THE(D2s, {{r * 0.148, c - 0.012}}, {{r * 0.148, c - 0.002}}, {{r * 0.10, c + 0.002}},
             {{0., c + 0.003}}), n / 2);
         if (!bike) {
             for (size_t i2 = 0; i2 < 5; i2++) {
                 double a = TAU * ((double)i2 + 0.5) / 5.;
-                Frame o = frame_move(f, d3(r * 0.225 * cos(a), r * 0.225 * sin(a), c - 0.004));
-                shell_turned(rig_on(b, bone, STEEL), o, THE(D2s, {{0.0135, -0.006}}, {{0.0135, 0.001}}, {{0.0115, 0.0035}}, {{0.0085, 0.0035}},
+                Stand o = stand_move(f, d3(r * 0.225 * cos(a), r * 0.225 * sin(a), c - 0.004));
+                shell_turned(craft_on(b, bone, STEEL), o, THE(D2s, {{0.0135, -0.006}}, {{0.0135, 0.001}}, {{0.0115, 0.0035}}, {{0.0085, 0.0035}},
                     {{0.0085, 0.010}}, {{0.007, 0.012}}), 6);
             }
         }
         // Its valve.
-        Frame v = frame_move(f, d3(r - 0.026, 0., face * 0.6));
-        shell_rod(rig_on(b, bone, RUBBER), v.o, frame_of(v, d3(-0.012, 0., 0.030)), 0.0035, 6);
+        Stand v = stand_move(f, d3(r - 0.026, 0., face * 0.6));
+        shell_rod(craft_on(b, bone, RUBBER), v.o, stand_of(v, d3(-0.012, 0., 0.030)), 0.0035, 6);
     } else if (w.kind == RIM_STEEL || w.kind == RIM_TRUCK) {
         bool truck = w.kind == RIM_TRUCK;
         D2s lip = KEPT(mem, D2s, rim_bead(&bead, h * 0.70, 1.), {{r + 0.010, h * 0.86}}, {{r + 0.002, h * 0.90}}, {{r - 0.010, h * 0.88}},
             {{r - 0.020, h * 0.72}}, {{r - 0.040, h * 0.45}}, {{r - 0.050, 0.}}, {{r - 0.030, -h * 0.72}}, {{r + 0.004, -h * 0.88}},
             rim_bead(&bead, -h * 0.7, 1.));
-        shell_hoop(rig_on(b, bone, METAL), f, lip, n);
+        shell_hoop(craft_on(b, bone, METAL), f, lip, n);
         // A dished disc with holes to lift it by.
         RimZ z = {r, truck, h};
         size_t holes = truck ? 8 : 10;
         RimHole hole = {mem, holes, r, truck};
         RimS s = {f, &z};
         Lay l = (Lay){.step = r * 0.16 * b->coarse, .r = 0.003, .deep = 0.007, .back = true};
-        Loops all = {0};
+        Outlines all = {0};
         for (size_t i = 0; i < holes; i++) PUSH(mem, all, rim_hole(&hole, i));
         PUSH(mem, all, drawn_disc(mem, 0., 0., r * 0.24, 16));
-        shell_panel(rig_on(b, bone, METAL), (Skin){rim_s, &s}, drawn_disc(mem, 0., 0., r - (truck ? 0.046 : 0.034), n), all, l);
+        shell_panel(craft_on(b, bone, METAL), (Surf){rim_s, &s}, drawn_disc(mem, 0., 0., r - (truck ? 0.046 : 0.034), n), all, l);
         double c = rim_z(&z, 0.), hub = truck ? 0.075 * r / 0.28 : 0.03;
-        shell_turned(rig_on(b, bone, truck ? STEEL : TRIM), f, THE(D2s, {{r * 0.25, c - 0.05}}, {{r * 0.25, c + 0.004}}, {{r * 0.225,
+        shell_turned(craft_on(b, bone, truck ? STEEL : TRIM), f, THE(D2s, {{r * 0.25, c - 0.05}}, {{r * 0.25, c + 0.004}}, {{r * 0.225,
             c + hub * 0.75}}, {{r * 0.20, c + hub * 0.95}}, {{r * 0.12, c + hub}}, {{0., c + hub * 1.02}}), n / 2);
         size_t k = truck ? 10 : 5;
         for (size_t i2 = 0; i2 < k; i2++) {
             double a = TAU * (double)i2 / (double)k, q = r * (truck ? 0.36 : 0.31);
-            Frame o = frame_move(f, d3(q * cos(a), q * sin(a), rim_z(&z, q)));
+            Stand o = stand_move(f, d3(q * cos(a), q * sin(a), rim_z(&z, q)));
             double s2 = truck ? 1.35 : 1.;
-            shell_turned(rig_on(b, bone, STEEL), o, THE(D2s, {{0.0155 * s2, -0.004}}, {{0.0155 * s2, 0.002}}, {{0.012 * s2, 0.004}},
+            shell_turned(craft_on(b, bone, STEEL), o, THE(D2s, {{0.0155 * s2, -0.004}}, {{0.0155 * s2, 0.002}}, {{0.012 * s2, 0.004}},
                 {{0.012 * s2, 0.018}}, {{0.009 * s2, 0.021}}), 6);
         }
     } else {
@@ -238,28 +238,28 @@ static void rim(Rig *b, const char *bone, Frame f, Wheel w) {
 }
 
 /// A road wheel on `wheel_<name>`, which turns, on `hub_<name>`, which steers and springs. Its left: out is +x.
-void gear_wheel(Rig *b, const char *name, D3 at, Wheel w, bool twin) {
+void gear_wheel(Craft *b, const char *name, D3 at, Wheel w, bool twin) {
     Mem *mem = b->mem;
-    const char *hub = rig_name(mem, "hub_%s", name);
-    const char *bone = rig_name(mem, "wheel_%s", name);
-    Frame f = frame_axle(at);
-    size_t pitches = rig_sides(b, w.tread == TREAD_ROAD ? 46 : w.tread == TREAD_ROUGH ? 26 : w.tread == TREAD_BIKE ? 26 : 40, 2);
-    size_t n = rig_sides(b, 40, 4);
-    tyre(rig_on(b, bone, RUBBER), f, w, pitches, n);
+    const char *hub = craft_name(mem, "hub_%s", name);
+    const char *bone = craft_name(mem, "wheel_%s", name);
+    Stand f = stand_axle(at);
+    size_t pitches = craft_sides(b, w.tread == TREAD_ROAD ? 46 : w.tread == TREAD_ROUGH ? 26 : w.tread == TREAD_BIKE ? 26 : 40, 2);
+    size_t n = craft_sides(b, 40, 4);
+    tyre(craft_on(b, bone, RUBBER), f, w, pitches, n);
     rim(b, bone, f, w);
     if (twin) {
         // The one behind it, of a pair.
-        Frame g = frame_axle(d3(at.c[0] - w.wide * 1.12, at.c[1], at.c[2]));
-        tyre(rig_on(b, bone, RUBBER), g, w, pitches, n);
-        shell_hoop(rig_on(b, bone, METAL), g, THE(D2s, {{w.rim + 0.004, w.wide * 0.42}}, {{w.rim - 0.012, w.wide * 0.40}}, {{w.rim - 0.05, 0.}},
+        Stand g = stand_axle(d3(at.c[0] - w.wide * 1.12, at.c[1], at.c[2]));
+        tyre(craft_on(b, bone, RUBBER), g, w, pitches, n);
+        shell_hoop(craft_on(b, bone, METAL), g, THE(D2s, {{w.rim + 0.004, w.wide * 0.42}}, {{w.rim - 0.012, w.wide * 0.40}}, {{w.rim - 0.05, 0.}},
             {{w.rim - 0.012, -w.wide * 0.40}}, {{w.rim + 0.004, -w.wide * 0.42}}), n);
     }
     // Brake: a vented disc that turns with it, a caliper that does not.
     double d = w.disc;
     if (d > 0.) {
         double z = -w.wide * 0.10;
-        Frame g = frame_move(f, d3(0., 0., z));
-        Shell *steel = rig_on(b, bone, STEEL);
+        Stand g = stand_move(f, d3(0., 0., z));
+        Shell *steel = craft_on(b, bone, STEEL);
         shell_hoop(steel, g, THE(D2s, {{d * 0.42, 0.013}}, {{d * 0.42, -0.013}}), n / 2);
         FOR(D2, q, {{0.004, 0.013}}, {{-0.013, -0.004}}) {
             double a = q.c[0], c = q.c[1];
@@ -267,7 +267,7 @@ void gear_wheel(Rig *b, const char *name, D3 at, Wheel w, bool twin) {
                 {{d * 0.55, a}}), n);
         }
         shell_turned(steel, g, THE(D2s, {{d * 0.55, -0.02}}, {{d * 0.55, 0.030}}, {{d * 0.50, 0.040}}, {{d * 0.2, 0.040}}), n / 2);
-        Shell *cal = rig_on(b, hub, SECOND);
+        Shell *cal = craft_on(b, hub, SECOND);
         D2s o = {0}, l = drawn_arc(mem, 0., 0., d * 1.06, 148., 212., 7), l2 = drawn_arc(mem, 0., 0., d * 0.60, 208., 152., 6);
         EACH(D2, q2, l) PUSH(mem, o, q2);
         EACH(D2, q3, l2) PUSH(mem, o, q3);
@@ -277,14 +277,14 @@ void gear_wheel(Rig *b, const char *name, D3 at, Wheel w, bool twin) {
         EACH(D2, q4, l3) PUSH(mem, o2, q4);
         EACH(D2, q5, l4) PUSH(mem, o2, q5);
         shell_slab(cal, g, o2, -0.045, 0.040, 0.004);
-        shell_turned(rig_on(b, hub, STEEL), g, THE(D2s, {{d * 0.34, -0.11}}, {{d * 0.34, -0.03}}, {{d * 0.24, -0.02}}, {{d * 0.24, 0.}}), 12);
+        shell_turned(craft_on(b, hub, STEEL), g, THE(D2s, {{d * 0.34, -0.11}}, {{d * 0.34, -0.03}}, {{d * 0.24, -0.02}}, {{d * 0.24, 0.}}), 12);
     }
 }
 
 /// A coil spring round a damper, from its foot to its head.
 void gear_strut(Shell *s, Shell *coil, D3 a, D3 b, double r, double wire, double turns) {
     Mem *mem = s->mem;
-    Frame f = frame_along(a, dsub(b, a), d3(1., 0., 0.));
+    Stand f = stand_along(a, dsub(b, a), d3(1., 0., 0.));
     double l = dlen(dsub(b, a));
     shell_turned(s, f, THE(D2s, {{r * 0.42, 0.}}, {{r * 0.42, l * 0.46}}, {{r * 0.36, l * 0.48}}, {{r * 0.16, l * 0.48}}, {{r * 0.16, l}}), 12);
     shell_turned(s, f, THE(D2s, {{r * 1.12, l * 0.20}}, {{r * 1.16, l * 0.215}}, {{r * 0.4, l * 0.23}}), 14);
@@ -293,17 +293,17 @@ void gear_strut(Shell *s, Shell *coil, D3 a, D3 b, double r, double wire, double
     D3s line = {0};
     for (size_t i = 0; i <= n; i++) {
         double t = (double)i / (double)n, a2 = t * turns * TAU;
-        PUSH(mem, line, frame_of(f, d3(r * cos(a2), r * sin(a2), l * mix(0.225 + wire / l, 0.93 - wire / l, t))));
+        PUSH(mem, line, stand_of(f, d3(r * cos(a2), r * sin(a2), l * mix(0.225 + wire / l, 0.93 - wire / l, t))));
     }
     shell_tube(coil, line, wire, 6);
 }
 
 static double cushion_p(double x, double e) { return sign_of(x) * pow(fabs(x), e); }
 
-typedef struct { Frame f; D3 size; double e; } CushionAt;
+typedef struct { Stand f; D3 size; double e; } CushionAt;
 static D3 cushion_at(const CushionAt *me, double u, double v) {
     double a = u * TAU, c = (v - 0.5) * PI;
-    return frame_of(me->f, d3(me->size.c[0] / 2. * cushion_p(cos(c), me->e) * cushion_p(cos(a), me->e),
+    return stand_of(me->f, d3(me->size.c[0] / 2. * cushion_p(cos(c), me->e) * cushion_p(cos(a), me->e),
         me->size.c[1] / 2. * cushion_p(cos(c), me->e) * cushion_p(sin(a), me->e), me->size.c[2] / 2. * cushion_p(sin(c), me->e)));
 }
 
@@ -320,74 +320,74 @@ static D3 cushion_skin(const void *of, D2 at) {
 }
 
 /// Something stuffed: a block of a frame, `size` whole, rounder the more `k` (2 an egg, 6 a box).
-void gear_cushion(Shell *s, Frame f, D3 size, double k, size_t n) {
+void gear_cushion(Shell *s, Stand f, D3 size, double k, size_t n) {
     double e = 2. / k;
     CushionAt at = {f, size, e};
     // Angles closer where it is bent more.
     CushionSkin of_ = {&at};
-    shell_grid(s, (Skin){cushion_skin, &of_}, n, n * 3 / 4, true);
+    shell_grid(s, (Surf){cushion_skin, &of_}, n, n * 3 / 4, true);
 }
 
 /// A seat that looks to -y, its cushion's middle at a frame's origin.
-void gear_seat(Rig *b, const char *bone, Frame f, double w, bool bucket) {
-    size_t n = rig_sides(b, 24, 8), k = rig_sides(b, 12, 8);
-    Shell *s = rig_on(b, bone, SEAT);
-    Frame low = frame_turn(frame_move(f, d3(0., 0.02, 0.)), 0, -6.);
+void gear_seat(Craft *b, const char *bone, Stand f, double w, bool bucket) {
+    size_t n = craft_sides(b, 24, 8), k = craft_sides(b, 12, 8);
+    Shell *s = craft_on(b, bone, SEAT);
+    Stand low = stand_turn(stand_move(f, d3(0., 0.02, 0.)), 0, -6.);
     gear_cushion(s, low, d3(w * 0.72, 0.50, 0.15), 4., n);
-    Frame back = frame_turn(frame_move(f, d3(0., 0.27, 0.34)), 0, 14.);
+    Stand back = stand_turn(stand_move(f, d3(0., 0.27, 0.34)), 0, 14.);
     gear_cushion(s, back, d3(w * 0.70, 0.13, 0.62), 4., n);
     // Sewn across in channels.
-    for (size_t i = 0; i < 5; i++) gear_cushion(s, frame_move(low, d3(0., -0.185 + 0.082 * (double)i, 0.058)), d3(w * 0.54, 0.088, 0.060), 3.2, k);
+    for (size_t i = 0; i < 5; i++) gear_cushion(s, stand_move(low, d3(0., -0.185 + 0.082 * (double)i, 0.058)), d3(w * 0.54, 0.088, 0.060), 3.2, k);
     for (size_t i2 = 0; i2 < 6; i2++) {
-        gear_cushion(s, frame_move(back, d3(0., -0.050, -0.215 + 0.086 * (double)i2)), d3(w * 0.52, 0.056, 0.092), 3.2, k);
+        gear_cushion(s, stand_move(back, d3(0., -0.050, -0.215 + 0.086 * (double)i2)), d3(w * 0.52, 0.056, 0.092), 3.2, k);
     }
     if (bucket) {
         FOR(double, x, -1., 1.) {
-            gear_cushion(s, frame_turn(frame_turn(frame_move(f, d3(x * w * 0.40, 0.02, 0.025)), 0, -6.), 1, x * 14.), d3(w * 0.19, 0.50, 0.17), 3.,
+            gear_cushion(s, stand_turn(stand_turn(stand_move(f, d3(x * w * 0.40, 0.02, 0.025)), 0, -6.), 1, x * 14.), d3(w * 0.19, 0.50, 0.17), 3.,
                 n);
-            gear_cushion(s, frame_turn(frame_move(back, d3(x * w * 0.38, -0.035, -0.04)), 2, x * 16.), d3(w * 0.17, 0.16, 0.50), 3., n);
+            gear_cushion(s, stand_turn(stand_move(back, d3(x * w * 0.38, -0.035, -0.04)), 2, x * 16.), d3(w * 0.17, 0.16, 0.50), 3., n);
         }
     }
-    gear_cushion(s, frame_move(back, d3(0., 0., 0.42)), d3(w * 0.50, 0.10, 0.17), 3., n);
-    Shell *m = rig_on(b, bone, METAL);
-    FOR(double, x, -1., 1.) shell_rod(m, frame_of(back, d3(x * w * 0.13, 0., 0.28)), frame_of(back, d3(x * w * 0.13, 0., 0.37)), 0.006, 6);
-    Shell *t = rig_on(b, bone, CABIN);
+    gear_cushion(s, stand_move(back, d3(0., 0., 0.42)), d3(w * 0.50, 0.10, 0.17), 3., n);
+    Shell *m = craft_on(b, bone, METAL);
+    FOR(double, x, -1., 1.) shell_rod(m, stand_of(back, d3(x * w * 0.13, 0., 0.28)), stand_of(back, d3(x * w * 0.13, 0., 0.37)), 0.006, 6);
+    Shell *t = craft_on(b, bone, CABIN);
     shell_block(t, f, d3(-w * 0.36, -0.20, -0.15), d3(w * 0.36, 0.24, -0.06), 0.02);
-    shell_block(t, frame_move(back, d3(0., 0.055, 0.)), d3(-w * 0.31, 0., -0.27), d3(w * 0.31, 0.03, 0.27), 0.02);
+    shell_block(t, stand_move(back, d3(0., 0.055, 0.)), d3(-w * 0.31, 0., -0.27), d3(w * 0.31, 0.03, 0.27), 0.02);
 }
 
-typedef struct { Frame f; } DialRay;
-static Frame dial_ray(const DialRay *me, double a) {
+typedef struct { Stand f; } DialRay;
+static Stand dial_ray(const DialRay *me, double a) {
     double a2 = radians(a), s = sin(a2), c = cos(a2);
-    return (Frame){me->f.o, dadd(dmul(me->f.x, c), dmul(me->f.y, s)), dsub(dmul(me->f.y, c), dmul(me->f.x, s)), me->f.z};
+    return (Stand){me->f.o, dadd(dmul(me->f.x, c), dmul(me->f.y, s)), dsub(dmul(me->f.y, c), dmul(me->f.x, s)), me->f.z};
 }
 
 /// The face of a clock, seen from where its frame's z points, x to its right: marks round it, a needle, a small counter that is lit.
-void gear_dial(Rig *b, const char *bone, Frame f, double r, double says) {
-    size_t n = rig_sides(b, 28, 8);
-    shell_turned(rig_on(b, bone, TRIM), f, THE(D2s, {{r, 0.}}, {{r * 0.97, 0.0012}}, {{0., 0.0014}}), n);
+void gear_dial(Craft *b, const char *bone, Stand f, double r, double says) {
+    size_t n = craft_sides(b, 28, 8);
+    shell_turned(craft_on(b, bone, TRIM), f, THE(D2s, {{r, 0.}}, {{r * 0.97, 0.0012}}, {{0., 0.0014}}), n);
     DialRay ray = {f};
     for (size_t i = 0; i < 21; i++) {
         double long_ = i % 2 == 0 ? 0.22 : 0.11;
         Stuff m = i > 17 ? RED : PLATE;
-        shell_block(rig_on(b, bone, m), dial_ray(&ray, 222. - 13.2 * (double)i), d3(r * (0.91 - long_), -r * 0.016, 0.0010),
+        shell_block(craft_on(b, bone, m), dial_ray(&ray, 222. - 13.2 * (double)i), d3(r * (0.91 - long_), -r * 0.016, 0.0010),
             d3(r * 0.91, r * 0.016, 0.0021), 0.);
     }
-    shell_block(rig_on(b, bone, RED), dial_ray(&ray, 222. - 264. * says), d3(-r * 0.14, -r * 0.022, 0.0025), d3(r * 0.80, r * 0.022, 0.0036), 0.);
-    shell_turned(rig_on(b, bone, CABIN), f, THE(D2s, {{r * 0.11, 0.001}}, {{r * 0.10, 0.0050}}, {{0., 0.0054}}), 12);
-    shell_block(rig_on(b, bone, GLOW), f, d3(-r * 0.24, -r * 0.62, 0.0008), d3(r * 0.24, -r * 0.44, 0.0019), 0.);
+    shell_block(craft_on(b, bone, RED), dial_ray(&ray, 222. - 264. * says), d3(-r * 0.14, -r * 0.022, 0.0025), d3(r * 0.80, r * 0.022, 0.0036), 0.);
+    shell_turned(craft_on(b, bone, CABIN), f, THE(D2s, {{r * 0.11, 0.001}}, {{r * 0.10, 0.0050}}, {{0., 0.0054}}), 12);
+    shell_block(craft_on(b, bone, GLOW), f, d3(-r * 0.24, -r * 0.62, 0.0008), d3(r * 0.24, -r * 0.44, 0.0019), 0.);
 }
 
-typedef struct { Shell *s; Frame f; double up; } ScreenBar;
+typedef struct { Shell *s; Stand f; double up; } ScreenBar;
 static void screen_bar(const ScreenBar *me, double x, double y, double x1, double y1) {
     shell_block(me->s, me->f, d3(x, y, 0.0015), d3(x1, y1, me->up), 0.);
 }
 
 /// A screen, half as wide and high as said: a dark pane, and on it lit lines, a ring, bars, a row of keys.
-void gear_screen(Rig *b, const char *bone, Frame f, double w, double h) {
-    shell_block(rig_on(b, bone, TRIM), f, d3(-w, -h, -0.004), d3(w, h, 0.0022), 0.0015);
+void gear_screen(Craft *b, const char *bone, Stand f, double w, double h) {
+    shell_block(craft_on(b, bone, TRIM), f, d3(-w, -h, -0.004), d3(w, h, 0.0022), 0.0015);
     double u = least(w, h), up = 0.0032;
-    Shell *s = rig_on(b, bone, GLOW);
+    Shell *s = craft_on(b, bone, GLOW);
     ScreenBar bar = {s, f, up};
     double t = u * 0.035;
     screen_bar(&bar, -w * 0.90, h * 0.70, w * 0.90, h * 0.70 + t);
@@ -397,16 +397,16 @@ void gear_screen(Rig *b, const char *bone, Frame f, double w, double h) {
     // Bars at one side, a list at the other when it is a wide one.
     for (size_t i2 = 0; i2 < 6; i2++) {
         double x = w * 0.42 + w * 0.085 * (double)i2;
-        screen_bar(&bar, x, -h * 0.58, x + w * 0.05, -h * 0.58 + h * AT(THE(Reals, 0.35, 0.62, 0.50, 0.95, 0.74, 0.44), i2));
+        screen_bar(&bar, x, -h * 0.58, x + w * 0.05, -h * 0.58 + h * PICK(double, i2, 0.35, 0.62, 0.50, 0.95, 0.74, 0.44));
     }
     if (w > h * 1.3) {
         for (size_t i3 = 0; i3 < 4; i3++) {
             double y = h * (0.42 - 0.26 * (double)i3);
-            screen_bar(&bar, -w * 0.90, y, -w * AT(THE(Reals, 0.52, 0.60, 0.46, 0.64), i3), y + h * 0.09);
+            screen_bar(&bar, -w * 0.90, y, -w * PICK(double, i3, 0.52, 0.60, 0.46, 0.64), y + h * 0.09);
         }
     }
-    D3 o = frame_of(f, d3(w * (w > h * 1.3 ? 0. : -0.30), h * 0.04, 0.));
-    Frame ring = (Frame){o, f.x, f.y, f.z};
+    D3 o = stand_of(f, d3(w * (w > h * 1.3 ? 0. : -0.30), h * 0.04, 0.));
+    Stand ring = (Stand){o, f.x, f.y, f.z};
     FOR(D3, p, {{0.50, -30., 250.}}, {{0.36, 60., 330.}}) {
         double r = p.c[0], a = p.c[1], e = p.c[2];
         shell_part_turned(s, ring, THE(D2s, {{u * r, 0.0015}}, {{u * r, up}}, {{u * (r - 0.05), up}}), 20, a, e);
@@ -414,18 +414,18 @@ void gear_screen(Rig *b, const char *bone, Frame f, double w, double h) {
 }
 
 /// A steering wheel on a bone of its own that it turns about: its face looks along a frame's z.
-void gear_steering(Rig *b, const char *bone, Frame f, double r) {
+void gear_steering(Craft *b, const char *bone, Stand f, double r) {
     Mem *mem = b->mem;
-    size_t n = rig_sides(b, 56, 8), k = rig_sides(b, 10, 2);
-    Shell *s = rig_on(b, bone, SEAT);
+    size_t n = craft_sides(b, 56, 8), k = craft_sides(b, 10, 2);
+    Shell *s = craft_on(b, bone, SEAT);
     D2s o = {0};
     for (size_t i = 0; i <= k; i++) { double a = TAU * (double)i / (double)k - 1.; PUSH(mem, o, d2(r + 0.0145 * cos(a), 0.0165 * sin(a))); }
     shell_hoop(s, f, o, n);
-    Shell *c = rig_on(b, bone, CABIN);
-    gear_cushion(c, frame_move(f, d3(0., 0., -0.012)), d3(r * 0.72, r * 0.62, 0.055), 3.2, 16);
+    Shell *c = craft_on(b, bone, CABIN);
+    gear_cushion(c, stand_move(f, d3(0., 0., -0.012)), d3(r * 0.72, r * 0.62, 0.055), 3.2, 16);
     FOR(double, a, 180., 0., 270.) {
         double a2 = radians(a), sn = sin(a2), cs = cos(a2);
-        Frame g = (Frame){f.o, dadd(dmul(f.x, cs), dmul(f.y, sn)), dsub(dmul(f.y, cs), dmul(f.x, sn)), f.z};
+        Stand g = (Stand){f.o, dadd(dmul(f.x, cs), dmul(f.y, sn)), dsub(dmul(f.y, cs), dmul(f.x, sn)), f.z};
         double wide = a == 270. ? 0.026 : 0.021;
         Rings rings = {0};
         FOR(D3, p, {{0.24, -0.022, 1.2}}, {{0.6, -0.016, 1.}}, {{0.95, -0.002, 0.8}}) {
@@ -433,7 +433,7 @@ void gear_steering(Rig *b, const char *bone, Frame f, double r) {
             D3s ring = {0};
             FOR(D2, q, {{-wide * w, -0.007}}, {{wide * w, -0.007}}, {{wide * w, 0.005}}, {{wide * w * 0.7, 0.008}}, {{-wide * w * 0.7, 0.008}},
                 {{-wide * w, 0.005}}) {
-                PUSH(mem, ring, frame_of(g, d3(r * t, q.c[0], z + q.c[1])));
+                PUSH(mem, ring, stand_of(g, d3(r * t, q.c[0], z + q.c[1])));
             }
             PUSH(mem, rings, AGAIN(mem, ring));
         }
@@ -442,32 +442,32 @@ void gear_steering(Rig *b, const char *bone, Frame f, double r) {
         for (size_t j = rings2.n; j--;) PUSH(mem, rings3, AT(rings2, j));
         shell_loft(c, rings3, true, false, false);
     }
-    shell_turned(rig_on(b, bone, METAL), frame_move(f, d3(0., 0., 0.0145)), THE(D2s, {{0.026, 0.}}, {{0.026, 0.002}}, {{0.022, 0.0035}}, {{0.,
+    shell_turned(craft_on(b, bone, METAL), stand_move(f, d3(0., 0., 0.0145)), THE(D2s, {{0.026, 0.}}, {{0.026, 0.002}}, {{0.022, 0.0035}}, {{0.,
         0.004}}), 16);
 }
 
 /// Round lamps behind a cover: a bright bowl with its lens, looking along a frame's z.
-void gear_bowl(Rig *b, const char *bone, Frame f, double r, Stuff lit) {
+void gear_bowl(Craft *b, const char *bone, Stand f, double r, Stuff lit) {
     Mem *mem = b->mem;
-    size_t n = rig_sides(b, 24, 4);
+    size_t n = craft_sides(b, 24, 4);
     // Hollow: seen from in front.
     D2s prof = {0};
     for (size_t i = 0; i <= 6; i++) { double t = (double)i / 6.; PUSH(mem, prof, d2(mix(r * 0.18, r, sqrt(t)), r * (-0.75 + 0.75 * t))); }
     D2s o = {0};
     for (size_t j = prof.n; j--;) PUSH(mem, o, AT(prof, j));
-    shell_hoop(rig_on(b, bone, METAL), f, o, n);
-    shell_turned(rig_on(b, bone, lit), f, THE(D2s, {{r * 0.42, -r * 0.62}}, {{r * 0.42, -r * 0.40}}, {{r * 0.34, -r * 0.24}},
+    shell_hoop(craft_on(b, bone, METAL), f, o, n);
+    shell_turned(craft_on(b, bone, lit), f, THE(D2s, {{r * 0.42, -r * 0.62}}, {{r * 0.42, -r * 0.40}}, {{r * 0.34, -r * 0.24}},
         {{r * 0.18, -r * 0.14}}, {{0., -r * 0.11}}), n / 2);
-    shell_hoop(rig_on(b, bone, TRIM), f, THE(D2s, {{r * 1.00, -0.012}}, {{r * 1.09, -0.012}}, {{r * 1.10, 0.002}}, {{r * 1.04, 0.006}},
+    shell_hoop(craft_on(b, bone, TRIM), f, THE(D2s, {{r * 1.00, -0.012}}, {{r * 1.09, -0.012}}, {{r * 1.10, 0.002}}, {{r * 1.04, 0.006}},
         {{r * 0.99, 0.001}}, {{r * 0.985, -0.012}}), n);
 }
 
 /// A pipe's mouth: hollow, dark inside.
-void gear_mouth(Rig *b, const char *bone, Frame f, double r, double long_) {
-    size_t n = rig_sides(b, 20, 4);
-    shell_hoop(rig_on(b, bone, METAL), f, THE(D2s, {{r, -long_}}, {{r, -0.004}}, {{r * 0.985, 0.}}, {{r * 0.93, 0.}}, {{r * 0.915, -0.004}},
+void gear_mouth(Craft *b, const char *bone, Stand f, double r, double long_) {
+    size_t n = craft_sides(b, 20, 4);
+    shell_hoop(craft_on(b, bone, METAL), f, THE(D2s, {{r, -long_}}, {{r, -0.004}}, {{r * 0.985, 0.}}, {{r * 0.93, 0.}}, {{r * 0.915, -0.004}},
         {{r * 0.90, -long_ * 0.8}}), n);
-    shell_turned(rig_on(b, bone, TRIM), f, THE(D2s, {{r * 0.905, -long_ * 0.8 - 0.004}}, {{r * 0.905, -long_ * 0.8}}, {{0., -long_ * 0.8 + 0.0005}}),
+    shell_turned(craft_on(b, bone, TRIM), f, THE(D2s, {{r * 0.905, -long_ * 0.8 - 0.004}}, {{r * 0.905, -long_ * 0.8}}, {{0., -long_ * 0.8 + 0.0005}}),
         n);
 }
 
@@ -479,38 +479,38 @@ static D2s mirror_cut(const void *of, Mem *mem, double t) {
 
 static double mirror_e(double x, double p) { return sign_of(x) * pow(fabs(x), p); }
 
-typedef struct { Frame f; double s; } MirrorSkin;
+typedef struct { Stand f; double s; } MirrorSkin;
 static D3 mirror_skin(const void *of, D2 at) {
     const MirrorSkin *me = of;
     double u = at.c[0], v = at.c[1], a = u * TAU, t = v, q = sqrt(1. - power(1. - t, 2));
-    return frame_of(me->f, d3(0.115 * me->s * q * mirror_e(cos(a), 0.62), -0.075 * me->s * (1. - t) + 0.018 * me->s,
+    return stand_of(me->f, d3(0.115 * me->s * q * mirror_e(cos(a), 0.62), -0.075 * me->s * (1. - t) + 0.018 * me->s,
         -0.080 * me->s * q * mirror_e(sin(a), 0.66)));
 }
 
-typedef struct { Mem *mem; size_t n; Frame f; double s; } MirrorRing;
+typedef struct { Mem *mem; size_t n; Stand f; double s; } MirrorRing;
 static D3s mirror_ring(const MirrorRing *me, double r, double y) {
     D3s ring = {0};
     for (size_t i = 0; i < me->n; i++) {
         double a = TAU * (double)i / (double)me->n;
-        PUSH(me->mem, ring, frame_of(me->f, d3(0.115 * me->s * r * mirror_e(cos(a), 0.62), y * me->s, -0.080 * me->s * r * mirror_e(sin(a), 0.66))));
+        PUSH(me->mem, ring, stand_of(me->f, d3(0.115 * me->s * r * mirror_e(cos(a), 0.62), y * me->s, -0.080 * me->s * r * mirror_e(sin(a), 0.66))));
     }
     return ring;
 }
 
 /// A door mirror to the left: its housing on a stalk from `at` out.
-void gear_mirror(Rig *b, const char *bone, D3 at, double s, Stuff m) {
+void gear_mirror(Craft *b, const char *bone, D3 at, double s, Stuff m) {
     Mem *mem = b->mem;
-    size_t n = rig_sides(b, 20, 4);
+    size_t n = craft_sides(b, 20, 4);
     MirrorCut of_ = {s};
-    shell_swept_by(rig_on(b, bone, TRIM), drawn_curve(mem, THE(D3s, at, dadd(at, d3(0.05 * s, -0.005, 0.012 * s)),
+    shell_swept_by(craft_on(b, bone, TRIM), drawn_curve(mem, THE(D3s, at, dadd(at, d3(0.05 * s, -0.005, 0.012 * s)),
         dadd(at, d3(0.10 * s, 0., 0.035 * s))), 3), (Outline){mirror_cut, &of_}, d3(0., 0., 1.), false);
-    Frame f = frame_turn(frame_at(dadd(at, d3(0.165 * s, -0.012, 0.075 * s))), 2, -8.);
-    Shell *k = rig_on(b, bone, m);
+    Stand f = stand_turn(stand_at(dadd(at, d3(0.165 * s, -0.012, 0.075 * s))), 2, -8.);
+    Shell *k = craft_on(b, bone, m);
     // Its front round, its back open round the glass.
     MirrorSkin of2 = {f, s};
-    shell_grid(k, (Skin){mirror_skin, &of2}, n, 6, true);
+    shell_grid(k, (Surf){mirror_skin, &of2}, n, 6, true);
     MirrorRing ring = {mem, n, f, s};
     shell_loft(k, THE(Rings, mirror_ring(&ring, 1., 0.018), mirror_ring(&ring, 1., 0.028), mirror_ring(&ring, 0.955, 0.033),
         mirror_ring(&ring, 0.93, 0.031), mirror_ring(&ring, 0.90, 0.020)), true, false, false);
-    shell_loft(rig_on(b, bone, METAL), THE(Rings, mirror_ring(&ring, 0.91, 0.0195), mirror_ring(&ring, 0.90, 0.0205)), true, false, true);
+    shell_loft(craft_on(b, bone, METAL), THE(Rings, mirror_ring(&ring, 0.91, 0.0195), mirror_ring(&ring, 0.90, 0.0205)), true, false, true);
 }

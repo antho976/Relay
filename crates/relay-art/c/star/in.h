@@ -22,7 +22,7 @@ static inline Tuple *tuple_of(Val v) { return v.any; }
 static inline bool is_num(Val v) { return v.kind == V_INT || v.kind == V_NUM || v.kind == V_BIG; }
 static inline bool is_int(Val v) { return v.kind == V_INT || v.kind == V_BIG; }
 static inline bool in_32(Val v) { return v.kind == V_INT && v.i >= INT32_MIN && v.i <= INT32_MAX; }
-static inline Val val_of(Kind k, void *p) { return (Val){.kind = k, .any = p}; }
+static inline Val val_of(ValKind k, void *p) { return (Val){.kind = k, .any = p}; }
 static inline Text text_of(const Str *s) { return (Text){s->p, s->n}; }
 static inline bool same_text(Text a, Text b) { return a.n == b.n && (!a.n || memcmp(a.p, b.p, a.n) == 0); }
 static const Val WRONG = {.kind = V_WRONG}, UNSET = {.kind = V_UNSET};

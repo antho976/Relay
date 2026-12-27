@@ -1,22 +1,22 @@
 #include "vehicle/shell.h"
 
-Frame frame_at(D3 o) { Frame f = HERE; f.o = o; return f; }
-Frame frame_along(D3 o, D3 z, D3 x) {
+Stand stand_at(D3 o) { Stand f = HERE; f.o = o; return f; }
+Stand stand_along(D3 o, D3 z, D3 x) {
     z = dunit(z);
     x = dsub(x, dmul(z, ddot(x, z)));
     if (dlen(x) < 1e-6) { x = fabs(z.c[0]) < 0.9 ? d3(1., 0., 0.) : d3(0., 1., 0.); x = dsub(x, dmul(z, ddot(x, z))); }
     x = dunit(x);
-    return (Frame){o, x, dcross(z, x), z};
+    return (Stand){o, x, dcross(z, x), z};
 }
-Frame frame_axle(D3 o) { return (Frame){o, {{0., 1., 0.}}, {{0., 0., 1.}}, {{1., 0., 0.}}}; }
-Frame frame_turn(Frame f, int axis, double deg) {
+Stand stand_axle(D3 o) { return (Stand){o, {{0., 1., 0.}}, {{0., 0., 1.}}, {{1., 0., 0.}}}; }
+Stand stand_turn(Stand f, int axis, double deg) {
     double r = radians(deg), s = sin(r), c = cos(r);
     D3 *a = axis == 0 ? &f.y : axis == 1 ? &f.z : &f.x, *b = axis == 0 ? &f.z : axis == 1 ? &f.x : &f.y, was = *a;
     *a = dadd(dmul(was, c), dmul(*b, s));
     *b = dsub(dmul(*b, c), dmul(was, s));
     return f;
 }
-Frame frame_move(Frame f, D3 p) { f.o = frame_of(f, p); return f; }
+Stand stand_move(Stand f, D3 p) { f.o = stand_of(f, p); return f; }
 
 // ---- triangles
 static bool none(D3 n) { return n.c[0] == 0. && n.c[1] == 0. && n.c[2] == 0.; }
@@ -50,12 +50,12 @@ void shell_add(Shell *k, const Shell *o) {
     APPEND(k->mem, k->soft, o->soft);
 }
 
-Shell shell_put(const Shell *k, Frame f, D3 s) {
+Shell shell_put(const Shell *k, Stand f, D3 s) {
     Shell out = {.mem = k->mem};
     for (size_t i = 0; i < k->p.n; i++) {
         D3 p = AT(k->p, i), n = AT(k->n, i);
-        PUSH(k->mem, out.p, frame_of(f, d3(p.c[0] * s.c[0], p.c[1] * s.c[1], p.c[2] * s.c[2])));
-        PUSH(k->mem, out.n, none(n) ? n : dunit(frame_dir(f, d3(n.c[0] / s.c[0], n.c[1] / s.c[1], n.c[2] / s.c[2]))));
+        PUSH(k->mem, out.p, stand_of(f, d3(p.c[0] * s.c[0], p.c[1] * s.c[1], p.c[2] * s.c[2])));
+        PUSH(k->mem, out.n, none(n) ? n : dunit(stand_dir(f, d3(n.c[0] / s.c[0], n.c[1] / s.c[1], n.c[2] / s.c[2]))));
     }
     bool turn = s.c[0] * s.c[1] * s.c[2] * ddot(dcross(f.x, f.y), f.z) < 0.;
     for (size_t i = 0; i < k->t.n; i++) { Tri t = AT(k->t, i); PUSH(k->mem, out.t, turn ? (Tri){{t.v[0], t.v[2], t.v[1]}} : t); }
@@ -68,7 +68,7 @@ void shell_bent(Shell *k, Bend3 f) {
     for (size_t i = 0; i < k->p.n; i++) {
         D3 p = AT(k->p, i), n = AT(k->n, i), q = f.f(f.of, p);
         if (!none(n)) {
-            Frame at = frame_along(p, n, d3(1., 0., 0.));
+            Stand at = stand_along(p, n, d3(1., 0., 0.));
             const double e = 0.004;
             D3 a = dsub(f.f(f.of, dmad(p, at.x, e)), f.f(f.of, dmad(p, at.x, -e))), b = dsub(f.f(f.of, dmad(p, at.y, e)), f.f(f.of, dmad(p, at.y, -e)));
             D3 m = dcross(a, b);
@@ -83,23 +83,23 @@ void shell_bent(Shell *k, Bend3 f) {
 typedef struct { D3 p, way, out; } Rim;
 LIST(Rim, Rims);
 
-static D3 laid(Skin s, const Lay *l, D2 q) { return l->out == 0. ? skin_at(s, q) : dmad(skin_at(s, q), skin_way(s, q), l->out * (l->flip ? -1. : 1.)); }
+static D3 laid(Surf s, const Lay *l, D2 q) { return l->out == 0. ? surf_at(s, q) : dmad(surf_at(s, q), surf_way(s, q), l->out * (l->flip ? -1. : 1.)); }
 static D3 beside(D3 a, D3 b, D3 w) { return dunit(dcross(dsub(b, a), w)); }
-static Rims rim_of(Mem *mem, Skin s, const Lay *l, D2s o) {
+static Rims rim_of(Mem *mem, Surf s, const Lay *l, D2s o) {
     D3s p = {0};
     Rims out = {0};
     for (size_t i = 0; i < o.n; i++) PUSH(mem, p, laid(s, l, AT(o, i)));
     for (size_t i = 0, n = o.n; i < n; i++) {
-        D3 w = skin_way(s, AT(o, i)), at = AT(p, i), a = beside(AT(p, (i + n - 1) % n), at, w), b = beside(at, AT(p, (i + 1) % n), w);
+        D3 w = surf_way(s, AT(o, i)), at = AT(p, i), a = beside(AT(p, (i + n - 1) % n), at, w), b = beside(at, AT(p, (i + 1) % n), w);
         PUSH(mem, out, ((Rim){at, w, dmul(dadd(a, b), 1. / most(1. + ddot(a, b), 0.35))}));
     }
     return out;
 }
 /// How far to go over an unrolled surface to be so much away on it.
-static D2 over(Skin s, D2 q, D3 w) {
+static D2 over(Surf s, D2 q, D3 w) {
     const double e = 1e-3;
     double x = q.c[0], y = q.c[1];
-    D3 a = dmul(dsub(skin_at(s, d2(x + e, y)), skin_at(s, d2(x - e, y))), 0.5 / e), b = dmul(dsub(skin_at(s, d2(x, y + e)), skin_at(s, d2(x, y - e))), 0.5 / e);
+    D3 a = dmul(dsub(surf_at(s, d2(x + e, y)), surf_at(s, d2(x - e, y))), 0.5 / e), b = dmul(dsub(surf_at(s, d2(x, y + e)), surf_at(s, d2(x, y - e))), 0.5 / e);
     double aa = ddot(a, a) + 1e-9, ab = ddot(a, b), bb = ddot(b, b) + 1e-9, aw = ddot(a, w), bw = ddot(b, w), d = aa * bb - ab * ab;
     return d2(x + (aw * bb - bw * ab) / d, y + (bw * aa - aw * ab) / d);
 }
@@ -118,10 +118,10 @@ static void lip(Shell *k, Rims r, Ids last, double out, double in, double c, dou
     for (uint32_t i = 0; i < n; i++) AT(last, i) = first + i;
 }
 
-void shell_panel(Shell *k, Skin s, D2s outer, Loops holes, Lay l) {
+void shell_panel(Shell *k, Surf s, D2s outer, Outlines holes, Lay l) {
     Mem own;
     mem_open(&own);
-    Loops loops = {0};
+    Outlines loops = {0};
     PUSH(&own, loops, drawn_walked(&own, outer, l.step));
     for (size_t i = 0; i < holes.n; i++) PUSH(&own, loops, drawn_walked(&own, AT(holes, i), l.step));
     for (size_t i = 0; i < loops.n; i++) { double a = drawn_area(AT(loops, i)); if (i ? a > 0. : a < 0.) TURNED_ROUND(AT(loops, i)); }
@@ -136,7 +136,7 @@ void shell_panel(Shell *k, Skin s, D2s outer, Loops holes, Lay l) {
     D3s on = {0}, ways = {0};
     uint32_t first = (uint32_t)k->p.n;
     for (size_t i = 0; i < all.n; i++) {
-        PUSH(&own, ways, dmul(skin_way(s, AT(all, i)), up));
+        PUSH(&own, ways, dmul(surf_way(s, AT(all, i)), up));
         PUSH(&own, on, laid(s, &l, AT(all, i)));
         shell_own(k, AT(on, i), AT(ways, i));
     }
@@ -161,14 +161,14 @@ void shell_panel(Shell *k, Skin s, D2s outer, Loops holes, Lay l) {
 
 // ---- grids and rings
 static double part_of(double x) { return within(x, 0., 1.); }
-void shell_grid(Shell *k, Skin s, size_t nu, size_t nv, bool soft) {
+void shell_grid(Shell *k, Surf s, size_t nu, size_t nv, bool soft) {
     uint32_t first = (uint32_t)k->p.n, w = (uint32_t)nu + 1;
     for (size_t j = 0; j <= nv; j++) for (size_t i = 0; i <= nu; i++) {
         double x = (double)i / (double)nu, y = (double)j / (double)nv;
-        D3 p = skin_at(s, d2(x, y)), n = d3(0., 0., 0.);
+        D3 p = surf_at(s, d2(x, y)), n = d3(0., 0., 0.);
         if (soft) {
             const double e = 1e-3;
-            n = dcross(dsub(skin_at(s, d2(part_of(x + e), y)), skin_at(s, d2(part_of(x - e), y))), dsub(skin_at(s, d2(x, part_of(y + e))), skin_at(s, d2(x, part_of(y - e)))));
+            n = dcross(dsub(surf_at(s, d2(part_of(x + e), y)), surf_at(s, d2(part_of(x - e), y))), dsub(surf_at(s, d2(x, part_of(y + e))), surf_at(s, d2(x, part_of(y - e)))));
             n = dlen(n) > 1e-14 ? dunit(n) : d3(0., 0., 0.);
         }
         shell_own(k, p, n);
@@ -205,7 +205,7 @@ void shell_loft(Shell *k, Rings rings, bool shut, bool first, bool last) {
     }
 }
 
-void shell_part_turned(Shell *k, Frame f, D2s prof, size_t n, double a, double b) {
+void shell_part_turned(Shell *k, Stand f, D2s prof, size_t n, double a, double b) {
     bool all = fabs(b - a) >= 360. - 1e-9;
     size_t m = all ? n : n + 1;
     Mem own;
@@ -214,21 +214,21 @@ void shell_part_turned(Shell *k, Frame f, D2s prof, size_t n, double a, double b
     for (size_t j = 0; j < prof.n; j++) {
         double r = AT(prof, j).c[0], z = AT(prof, j).c[1];
         D3s ring = {0};
-        for (size_t i = 0; i < m; i++) { double t = radians(a + (b - a) * (double)i / (double)n); PUSH(&own, ring, frame_of(f, d3(r * cos(t), r * sin(t), z))); }
+        for (size_t i = 0; i < m; i++) { double t = radians(a + (b - a) * (double)i / (double)n); PUSH(&own, ring, stand_of(f, d3(r * cos(t), r * sin(t), z))); }
         PUSH(&own, rings, ring);
     }
     shell_loft(k, rings, all, AT(prof, 0).c[0] > 1e-6 && all, LAST(prof).c[0] > 1e-6 && all);
     mem_close(&own);
 }
-void shell_turned(Shell *k, Frame f, D2s prof, size_t n) { shell_part_turned(k, f, prof, n, 0., 360.); }
-void shell_hoop(Shell *k, Frame f, D2s prof, size_t n) {
+void shell_turned(Shell *k, Stand f, D2s prof, size_t n) { shell_part_turned(k, f, prof, n, 0., 360.); }
+void shell_hoop(Shell *k, Stand f, D2s prof, size_t n) {
     Mem own;
     mem_open(&own);
     Rings rings = {0};
     for (size_t j = 0; j < prof.n; j++) {
         double r = AT(prof, j).c[0], z = AT(prof, j).c[1];
         D3s ring = {0};
-        for (size_t i = 0; i < n; i++) { double t = TAU * (double)i / (double)n; PUSH(&own, ring, frame_of(f, d3(r * cos(t), r * sin(t), z))); }
+        for (size_t i = 0; i < n; i++) { double t = TAU * (double)i / (double)n; PUSH(&own, ring, stand_of(f, d3(r * cos(t), r * sin(t), z))); }
         PUSH(&own, rings, ring);
     }
     shell_loft(k, rings, true, false, false);
@@ -236,7 +236,7 @@ void shell_hoop(Shell *k, Frame f, D2s prof, size_t n) {
 }
 void shell_rod(Shell *k, D3 a, D3 b, double r, size_t n) {
     double l = dlen(dsub(b, a)), c = least(r * 0.22, l * 0.2);
-    shell_turned(k, frame_along(a, dsub(b, a), d3(1., 0., 0.)), THE(D2s, {{r - c, 0.}}, {{r, c}}, {{r, l - c}}, {{r - c, l}}), n);
+    shell_turned(k, stand_along(a, dsub(b, a), d3(1., 0., 0.)), THE(D2s, {{r - c, 0.}}, {{r, c}}, {{r, l - c}}, {{r - c, l}}), n);
 }
 
 void shell_swept_by(Shell *k, D3s line, Outline o, D3 up, bool round) {
@@ -272,17 +272,17 @@ static double always(const void *of, double t) { (void)t; return *(const double 
 void shell_tube(Shell *k, D3s line, double r, size_t n) { shell_tube_by(k, line, (Along){always, &r}, n); }
 
 // ---- plates
-void shell_block(Shell *k, Frame f, D3 lo, D3 hi, double c) {
+void shell_block(Shell *k, Stand f, D3 lo, D3 hi, double c) {
     c = most(least(c, least(least(hi.c[0] - lo.c[0], hi.c[1] - lo.c[1]), hi.c[2] - lo.c[2]) * 0.45), 0.);
     shell_slab(k, f, THE(D2s, {{lo.c[0], lo.c[1]}}, {{hi.c[0], lo.c[1]}}, {{hi.c[0], hi.c[1]}}, {{lo.c[0], hi.c[1]}}), lo.c[2], hi.c[2], c);
 }
 static D2 way_out(D2 a, D2 b) { double l = most(hypot(b.c[0] - a.c[0], b.c[1] - a.c[1]), 1e-12); return d2((b.c[1] - a.c[1]) / l, -(b.c[0] - a.c[0]) / l); }
-static void ring_at(Mem *mem, Rings *rings, Frame f, D2s l, double z) {
+static void ring_at(Mem *mem, Rings *rings, Stand f, D2s l, double z) {
     D3s ring = {0};
-    for (size_t i = 0; i < l.n; i++) PUSH(mem, ring, frame_of(f, d3(AT(l, i).c[0], AT(l, i).c[1], z)));
+    for (size_t i = 0; i < l.n; i++) PUSH(mem, ring, stand_of(f, d3(AT(l, i).c[0], AT(l, i).c[1], z)));
     PUSH(mem, *rings, ring);
 }
-void shell_slab(Shell *k, Frame f, D2s o, double z0, double z1, double c) {
+void shell_slab(Shell *k, Stand f, D2s o, double z0, double z1, double c) {
     Mem own;
     mem_open(&own);
     if (drawn_area(o) < 0.) o = drawn_reversed(&own, o);
@@ -317,12 +317,12 @@ void shell_slab(Shell *k, Frame f, D2s o, double z0, double z1, double c) {
     }
     mem_close(&own);
 }
-static D3 flat(const void *of, D2 q) { return frame_of(*(const Frame *)of, d3(q.c[0], q.c[1], 0.)); }
-void shell_plate(Shell *k, Frame f, D2s outer, Loops holes, double t, double r) {
-    shell_panel(k, (Skin){flat, &f}, outer, holes, (Lay){.step = INFINITY, .r = r, .deep = t - r, .back = true});
+static D3 flat(const void *of, D2 q) { return stand_of(*(const Stand *)of, d3(q.c[0], q.c[1], 0.)); }
+void shell_plate(Shell *k, Stand f, D2s outer, Outlines holes, double t, double r) {
+    shell_panel(k, (Surf){flat, &f}, outer, holes, (Lay){.step = INFINITY, .r = r, .deep = t - r, .back = true});
 }
 void shell_stud(Shell *k, D3 at, D3 out, double r, size_t n) {
-    Frame f = frame_along(at, out, d3(0.3, 0.5, 0.8));
+    Stand f = stand_along(at, out, d3(0.3, 0.5, 0.8));
     if (n <= 6) shell_turned(k, f, THE(D2s, {{r * 1.25, -r * 0.2}}, {{r * 1.25, r * 0.12}}, {{r, r * 0.14}}, {{r, r * 0.62}}, {{r * 0.84, r * 0.75}}), 6);
     else shell_turned(k, f, THE(D2s, {{r, -r * 0.2}}, {{r * 0.92, r * 0.25}}, {{r * 0.6, r * 0.5}}, {{0., r * 0.6}}), n);
 }

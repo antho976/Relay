@@ -29,7 +29,7 @@ typedef struct { bool wrong, at; uint32_t from, to, line, col; Text why; } StarW
 
 // ---- values
 typedef enum { V_UNSET, V_WRONG, V_NONE, V_BOOL, V_INT, V_NUM, V_BIG, V_TEXT, V_BYTES, V_LIST, V_TUPLE, V_DICT, V_RANGE, V_STRUCT,
-    V_DEF, V_NATIVE, V_BOUND, V_PARTIAL, V_SPACE, V_ELLIPSIS, V_TYPE, V_CHARS, V_HOST, V_CELL } Kind;
+    V_DEF, V_NATIVE, V_BOUND, V_PARTIAL, V_SPACE, V_ELLIPSIS, V_TYPE, V_CHARS, V_HOST, V_CELL } ValKind;
 typedef struct Str Str; typedef struct Big Big; typedef struct List List; typedef struct Dict Dict; typedef struct Host Host;
 typedef struct Val Val;
 struct Val { uint32_t kind; union { bool b; int64_t i; double d; Str *text; Big *big; List *list; Dict *dict; Host *host; void *any; }; };

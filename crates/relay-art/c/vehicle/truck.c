@@ -30,7 +30,7 @@ static Cab cab_new(Mem *mem) {
         }
         PUSH(mem, net, ring);
     }
-    return (Cab){.w = wrap_new(mem, net_new(mem, net, true, false), 6., 3.)};
+    return (Cab){.w = wrap_new(mem, lattice_new(mem, net, true, false), 6., 3.)};
 }
 static D3 cab_at(const Cab *k, D2 q) { D3 p = wrap_at(&k->w, d2(fabs(q.c[0]), q.c[1])); return q.c[0] < 0. ? d3(-p.c[0], p.c[1], p.c[2]) : p; }
 static bool cab_side_on(const void *of, D3 p) { (void)of; return p.c[0] > 0.98 && p.c[2] < 2.85; }
@@ -85,17 +85,17 @@ static D2s lorry_lamp(const LorryLamp *me, double x) {
 typedef struct { size_t i5; double h2; } LorryZ;
 static double lorry_z(const LorryZ *me, double t) { return 0.605 - 0.013 * (double)me->i5 + 0.13 * power(t * me->h2 / 0.62, 2); }
 
-static void inside(Rig *b);
-static void cargo(Rig *b);
+static void inside(Craft *b);
+static void cargo(Craft *b);
 
-void truck_lorry(Rig *b) {
+void truck_lorry(Craft *b) {
     Mem *mem = b->mem;
     const char *c = "chassis";
-    rig_bone(b, c, "root", d3(0., 0., 0.85), d3(0., 0., 1.));
+    craft_bone(b, c, "root", d3(0., 0., 0.85), d3(0., 0., 1.));
     Cab k = cab_new(mem);
     LorrySkin skin = {k};
-    rig_bone(b, "cab", c, d3(0., NOSE + 0.12, 0.72), d3(1., 0., 0.));
-    Lay l = rig_lay(b, 0.10);
+    craft_bone(b, "cab", c, d3(0., NOSE + 0.12, 0.72), d3(1., 0., 0.));
+    Lay l = craft_lay(b, 0.10);
     // ---- cab: a screen, a face under it, doors, corners, a roof
     double z0 = 1.74, z1 = 2.60, sx = 0.985;
     D2s screen = drawn_round(mem, THE(D3s, {{-cab_nose(&k, sx, z0).c[0], cab_nose(&k, 0., z0).c[1], 0.06}},
@@ -120,105 +120,105 @@ void truck_lorry(Rig *b) {
         {{-cab_nose(&k, 0.80, 1.2).c[0], cab_nose(&k, 0., 1.46).c[1], 0.05}}), 3);
     // Its face lifts as a flap; the frame round the screen is black.
     double face_x = cab_nose(&k, 0.93, 1.3).c[0];
-    shell_panel(rig_on(b, "cab", PAINT), (Skin){lorry_skin, &skin}, drawn_boxed(mem, -face_x, bump, face_x, mask, 0.03), THE(Loops, grille),
+    shell_panel(craft_on(b, "cab", PAINT), (Surf){lorry_skin, &skin}, drawn_boxed(mem, -face_x, bump, face_x, mask, 0.03), THE(Outlines, grille),
         (Lay){.step = l.step, .gap = l.gap, .r = l.r, .deep = 0.022, .out = l.out, .back = l.back, .flip = l.flip});
-    shell_panel(rig_on(b, "cab", TRIM), (Skin){lorry_skin, &skin}, grille, (Loops){0}, (Lay){.step = l.step, .out = -0.060, .back = l.back,
+    shell_panel(craft_on(b, "cab", TRIM), (Surf){lorry_skin, &skin}, grille, (Outlines){0}, (Lay){.step = l.step, .out = -0.060, .back = l.back,
         .flip = l.flip});
     Reals rows = {0};
     for (size_t i = 0; i < 6; i++) PUSH(mem, rows, mix(cab_nose(&k, 0., 1.065).c[1], cab_nose(&k, 0., 1.42).c[1], (double)i / 5.));
-    car_bars(b, "cab", (Skin){lorry_skin, &skin}, d2(-cab_nose(&k, 0.755, 1.2).c[0], cab_nose(&k, 0.755, 1.2).c[0]), rows, 0.012, 0.022, TRIM);
-    car_bars(b, "cab", (Skin){lorry_skin, &skin}, d2(-cab_nose(&k, 0.755, 1.2).c[0], cab_nose(&k, 0.755, 1.2).c[0]), THE(Reals, AT(rows, 5) + 0.015),
+    car_bars(b, "cab", (Surf){lorry_skin, &skin}, d2(-cab_nose(&k, 0.755, 1.2).c[0], cab_nose(&k, 0.755, 1.2).c[0]), rows, 0.012, 0.022, TRIM);
+    car_bars(b, "cab", (Surf){lorry_skin, &skin}, d2(-cab_nose(&k, 0.755, 1.2).c[0], cab_nose(&k, 0.755, 1.2).c[0]), THE(Reals, AT(rows, 5) + 0.015),
         0.002, 0.012, METAL);
-    shell_turned(rig_on(b, "cab", METAL), frame_along(cab_at(&k, d2(0., mix(AT(rows, 2), AT(rows, 3), 0.5))), d3(0., -1., 0.), d3(1., 0., 0.)),
+    shell_turned(craft_on(b, "cab", METAL), stand_along(cab_at(&k, d2(0., mix(AT(rows, 2), AT(rows, 3), 0.5))), d3(0., -1., 0.), d3(1., 0., 0.)),
         THE(D2s, {{0.085, -0.01}}, {{0.085, 0.006}}, {{0.075, 0.012}}, {{0.060, 0.012}}, {{0.058, 0.006}}, {{0., 0.008}}), 24);
     D2s corner_top = drawn_round(mem, THE(D3s, {{face_x, mask, 0.}}, {{cab_side(&k, NOSE + 0.60, 1.60).c[0], mask, 0.}},
         {{cab_side(&k, NOSE + 0.60, 1.60).c[0], bump, 0.}}, {{face_x, bump, 0.}}), 1);
     D2s l14 = lorry_door(&door, 1.2), l15 = lorry_door(&door, 1.2), l16 = lorry_door(&door, 1.2);
     D2s l17 = lorry_door(&door, 1.2), l18 = lorry_door(&door, 1.2), l19 = lorry_door(&door, 1.2);
-    shell_panel(rig_on(b, "cab", TRIM), (Skin){lorry_skin, &skin}, THE(D2s, {{-AT(l14, 0).c[0], mask}}, {{AT(l15, 0).c[0], mask}}, {{AT(l16, 0).c[0],
+    shell_panel(craft_on(b, "cab", TRIM), (Surf){lorry_skin, &skin}, THE(D2s, {{-AT(l14, 0).c[0], mask}}, {{AT(l15, 0).c[0], mask}}, {{AT(l16, 0).c[0],
         cab_side(&k, NOSE + 0.62, 1.86).c[1]}}, {{AT(l17, 0).c[0] + 0.13, dh}}, {{cab_nose(&k, sx, z1).c[0] + 0.02, dh}},
         {{-cab_nose(&k, sx, z1).c[0] - 0.02, dh}}, {{-AT(l18, 0).c[0] - 0.13, dh}}, {{-AT(l19, 0).c[0], cab_side(&k, NOSE + 0.62, 1.86).c[1]}}),
-        THE(Loops, screen), l);
-    car_glaze(b, "cab", (Skin){lorry_skin, &skin}, screen, 0.022, 0.20);
-    Rig *half = rig_half(b);
+        THE(Outlines, screen), l);
+    car_glaze(b, "cab", (Surf){lorry_skin, &skin}, screen, 0.022, 0.20);
+    Craft *half = craft_half(b);
     const char *cab = "cab";
-    shell_panel(rig_on(half, cab, PAINT), (Skin){lorry_skin, &skin}, corner_top, (Loops){0}, l);
+    shell_panel(craft_on(half, cab, PAINT), (Surf){lorry_skin, &skin}, corner_top, (Outlines){0}, l);
     // The wall behind the door and over it, with a rib.
     D2s y = lorry_door(&door, 1.2);
-    shell_panel(rig_on(half, cab, PAINT), (Skin){lorry_skin, &skin}, THE(D2s, {{AT(y, 0).c[0], bot}}, {{end, bot}}, {{end, top}}, {{cab_nose(&k, sx,
+    shell_panel(craft_on(half, cab, PAINT), (Surf){lorry_skin, &skin}, THE(D2s, {{AT(y, 0).c[0], bot}}, {{end, bot}}, {{end, top}}, {{cab_nose(&k, sx,
         z1).c[0] + 0.02, top}}, {{cab_nose(&k, sx, z1).c[0] + 0.02, dh}}, {{AT(y, 0).c[0] + 0.13, dh}}, {{AT(y, 1).c[0], dh}},
-        {{AT(y, 1).c[0], dl}}, {{AT(y, 0).c[0], dl}}), (Loops){0}, l);
-    rig_bone(half, "door_l", cab, d3(HALF, NOSE + 0.60, 1.8), d3(0., 0., 1.));
-    shell_panel(rig_on(half, "door_l", PAINT), (Skin){lorry_skin, &skin}, dq, THE(Loops, win),
+        {{AT(y, 1).c[0], dl}}, {{AT(y, 0).c[0], dl}}), (Outlines){0}, l);
+    craft_bone(half, "door_l", cab, d3(HALF, NOSE + 0.60, 1.8), d3(0., 0., 1.));
+    shell_panel(craft_on(half, "door_l", PAINT), (Surf){lorry_skin, &skin}, dq, THE(Outlines, win),
         (Lay){.step = l.step, .gap = l.gap, .r = l.r, .deep = 0.045, .out = l.out, .back = true, .flip = l.flip});
-    car_glaze(half, "door_l", (Skin){lorry_skin, &skin}, win, 0.016, 0.22);
+    car_glaze(half, "door_l", (Surf){lorry_skin, &skin}, win, 0.016, 0.22);
     D3 h = cab_at(&k, d2(AT(y, 1).c[0] - 0.10, wl - 0.10));
-    shell_block(rig_on(half, "door_l", TRIM), frame_at(h), d3(-0.004, -0.11, -0.035), d3(0.006, 0.055, 0.035), 0.003);
-    shell_tube(rig_on(half, "door_l", TRIM), drawn_curve(mem, THE(D3s, dadd(h, d3(0.002, -0.095, 0.)), dadd(h, d3(0.035, -0.08, 0.)),
+    shell_block(craft_on(half, "door_l", TRIM), stand_at(h), d3(-0.004, -0.11, -0.035), d3(0.006, 0.055, 0.035), 0.003);
+    shell_tube(craft_on(half, "door_l", TRIM), drawn_curve(mem, THE(D3s, dadd(h, d3(0.002, -0.095, 0.)), dadd(h, d3(0.035, -0.08, 0.)),
         dadd(h, d3(0.035, 0.03, 0.)), dadd(h, d3(0.002, 0.045, 0.))), 3), 0.009, 8);
     FOR(double, z, 1.15, 2.35) {
-        shell_rod(rig_on(half, cab, TRIM), d3(HALF - 0.002, NOSE + 0.60, z - 0.05), d3(HALF - 0.002, NOSE + 0.60, z + 0.05), 0.013, 8);
+        shell_rod(craft_on(half, cab, TRIM), d3(HALF - 0.002, NOSE + 0.60, z - 0.05), d3(HALF - 0.002, NOSE + 0.60, z + 0.05), 0.013, 8);
     }
     // Steps up to it, a rail to hold.
     FOR(D2, q, {{0.42, 0.06}}, {{0.70, 0.}}) {
         double z2 = q.c[0], x = q.c[1];
-        Frame f = frame_at(d3(HALF - 0.17 + x * 0.5, NOSE + 1.02, z2));
-        shell_block(rig_on(half, cab, STEEL), f, d3(-0.13, -0.24, -0.012), d3(0.13, 0.24, 0.012), 0.004);
+        Stand f = stand_at(d3(HALF - 0.17 + x * 0.5, NOSE + 1.02, z2));
+        shell_block(craft_on(half, cab, STEEL), f, d3(-0.13, -0.24, -0.012), d3(0.13, 0.24, 0.012), 0.004);
         for (size_t i2 = 0; i2 < 8; i2++) {
-            shell_block(rig_on(half, cab, STEEL), f, d3(-0.11, -0.215 + 0.0585 * (double)i2, 0.01), d3(0.11, -0.195 + 0.0585 * (double)i2, 0.020),
+            shell_block(craft_on(half, cab, STEEL), f, d3(-0.11, -0.215 + 0.0585 * (double)i2, 0.01), d3(0.11, -0.195 + 0.0585 * (double)i2, 0.020),
                 0.002);
         }
     }
-    shell_panel(rig_on(half, cab, TRIM), (Skin){lorry_skin2, NULL}, drawn_round(mem, THE(D3s, {{NOSE + 0.60, 0.36, 0.03}}, {{NOSE + 1.36, 0.36,
-        0.03}}, {{NOSE + 1.42, 0.93, 0.02}}, {{NOSE + 0.60, 0.93, 0.02}}), 2), THE(Loops, drawn_boxed(mem, NOSE + 0.75, 0.44, NOSE + 1.28, 0.60,
+    shell_panel(craft_on(half, cab, TRIM), (Surf){lorry_skin2, NULL}, drawn_round(mem, THE(D3s, {{NOSE + 0.60, 0.36, 0.03}}, {{NOSE + 1.36, 0.36,
+        0.03}}, {{NOSE + 1.42, 0.93, 0.02}}, {{NOSE + 0.60, 0.93, 0.02}}), 2), THE(Outlines, drawn_boxed(mem, NOSE + 0.75, 0.44, NOSE + 1.28, 0.60,
         0.03), drawn_boxed(mem, NOSE + 0.75, 0.715, NOSE + 1.28, 0.87, 0.03)), (Lay){.step = 0.3, .r = 0.006, .deep = 0.03, .out = l.out,
         .back = l.back, .flip = l.flip});
-    shell_tube(rig_on(half, cab, TRIM), drawn_curve(mem, THE(D3s, {{HALF - 0.01, NOSE + 1.57, 1.15}}, {{HALF + 0.045, NOSE + 1.57, 1.20}},
+    shell_tube(craft_on(half, cab, TRIM), drawn_curve(mem, THE(D3s, {{HALF - 0.01, NOSE + 1.57, 1.15}}, {{HALF + 0.045, NOSE + 1.57, 1.20}},
         {{HALF + 0.045, NOSE + 1.57, 2.05}}, {{HALF - 0.01, NOSE + 1.57, 2.10}}), 4), 0.014, 8);
     // Mirrors on an arm before the door.
     D3 a = cab_at(&k, d2(AT(y, 0).c[0] - 0.05, cab_side(&k, NOSE + 0.55, 2.52).c[1]));
-    shell_tube(rig_on(half, cab, TRIM), drawn_curve(mem, THE(D3s, a, dadd(a, d3(0.14, -0.08, 0.05)), dadd(a, d3(0.24, -0.10, -0.02)),
+    shell_tube(craft_on(half, cab, TRIM), drawn_curve(mem, THE(D3s, a, dadd(a, d3(0.14, -0.08, 0.05)), dadd(a, d3(0.24, -0.10, -0.02)),
         dadd(a, d3(0.24, -0.10, -0.62))), 4), 0.013, 8);
     FOR(D2, q2, {{-0.22, 0.17}}, {{-0.51, 0.095}}) {
         double z2 = q2.c[0], h2 = q2.c[1];
-        Frame f = frame_turn(frame_at(dadd(a, d3(0.25, -0.12, z2))), 2, -8.);
-        shell_slab(rig_on(half, cab, TRIM), (Frame){f.o, f.x, f.z, dmul(f.y, -1.)}, drawn_boxed(mem, -0.105, -h2, 0.105, h2, 0.035), -0.035, 0.035,
+        Stand f = stand_turn(stand_at(dadd(a, d3(0.25, -0.12, z2))), 2, -8.);
+        shell_slab(craft_on(half, cab, TRIM), (Stand){f.o, f.x, f.z, dmul(f.y, -1.)}, drawn_boxed(mem, -0.105, -h2, 0.105, h2, 0.035), -0.035, 0.035,
             0.018);
-        shell_slab(rig_on(half, cab, METAL), (Frame){f.o, f.x, f.z, dmul(f.y, -1.)}, drawn_boxed(mem, -0.092, -h2 + 0.014, 0.092, h2 - 0.014, 0.028),
+        shell_slab(craft_on(half, cab, METAL), (Stand){f.o, f.x, f.z, dmul(f.y, -1.)}, drawn_boxed(mem, -0.092, -h2 + 0.014, 0.092, h2 - 0.014, 0.028),
             -0.0385, -0.030, 0.001);
     }
     // Bumper corner with lamps.
-    rig_pair(b, half);
+    craft_pair(b, half);
     // Its roof, and a deflector on it that leads the air over the box.
-    shell_panel(rig_on(b, "cab", PAINT), (Skin){lorry_skin, &skin}, mirrored(mem, THE(D2s, {{0., top}}, {{wrap_col(&k.w, 3.), top}}, {{end, top}},
-        {{end, wrap_high(&k.w) - 0.004}}, {{0., wrap_high(&k.w) - 0.004}})), (Loops){0}, (Lay){.step = l.step * 1.3, .gap = l.gap, .r = l.r,
+    shell_panel(craft_on(b, "cab", PAINT), (Surf){lorry_skin, &skin}, mirrored(mem, THE(D2s, {{0., top}}, {{wrap_col(&k.w, 3.), top}}, {{end, top}},
+        {{end, wrap_high(&k.w) - 0.004}}, {{0., wrap_high(&k.w) - 0.004}})), (Outlines){0}, (Lay){.step = l.step * 1.3, .gap = l.gap, .r = l.r,
         .deep = l.deep, .out = l.out, .back = l.back, .flip = l.flip});
     // The brow between the screen and the roof.
     double brow = cab_nose(&k, sx, z1).c[0] + 0.02;
-    shell_panel(rig_on(b, "cab", PAINT), (Skin){lorry_skin, &skin}, THE(D2s, {{-brow, dh}}, {{brow, dh}}, {{brow, top}}, {{-brow, top}}), (Loops){0},
+    shell_panel(craft_on(b, "cab", PAINT), (Surf){lorry_skin, &skin}, THE(D2s, {{-brow, dh}}, {{brow, dh}}, {{brow, top}}, {{-brow, top}}), (Outlines){0},
         l);
-    shell_slab(rig_on(b, "cab", PAINT), (Frame){d3(0., BACK, 0.), d3(-1., 0., 0.), d3(0., 0., 1.), d3(0., 1., 0.)},
+    shell_slab(craft_on(b, "cab", PAINT), (Stand){d3(0., BACK, 0.), d3(-1., 0., 0.), d3(0., 0., 1.), d3(0., 1., 0.)},
         drawn_round(mem, THE(D3s, {{-HALF + 0.01, 0.64, 0.02}}, {{HALF - 0.01, 0.64, 0.02}}, {{HALF - 0.04, 2.70, 0.10}}, {{0.7, 2.885, 0.3}},
         {{-0.7, 2.885, 0.3}}, {{-HALF + 0.04, 2.70, 0.10}}), 3), -0.03, 0.006, 0.006);
     // A hatch before it, with a seal under its lid.
-    Frame lid = frame_turn(frame_at(d3(0., NOSE + 0.84, 2.900)), 0, 2.);
-    shell_block(rig_on(b, "cab", RUBBER), lid, d3(-0.335, -0.185, -0.03), d3(0.335, 0.185, 0.012), 0.010);
-    shell_block(rig_on(b, "cab", PAINT), lid, d3(-0.35, -0.20, 0.012), d3(0.35, 0.20, 0.036), 0.011);
-    shell_grid(rig_on(b, "cab", PAINT), (Skin){lorry_wind, NULL}, 16, 8, true);
+    Stand lid = stand_turn(stand_at(d3(0., NOSE + 0.84, 2.900)), 0, 2.);
+    shell_block(craft_on(b, "cab", RUBBER), lid, d3(-0.335, -0.185, -0.03), d3(0.335, 0.185, 0.012), 0.010);
+    shell_block(craft_on(b, "cab", PAINT), lid, d3(-0.35, -0.20, 0.012), d3(0.35, 0.20, 0.036), 0.011);
+    shell_grid(craft_on(b, "cab", PAINT), (Surf){lorry_wind, NULL}, 16, 8, true);
     FOR(double, s, -1., 1.) {
         Shell f = (Shell){.mem = mem};
         D2s o = {0};
         for (size_t i2 = 0; i2 <= 8; i2++) { D3 p = lorry_wind(NULL, d2(1., (double)i2 / 8.)); PUSH(mem, o, d2(p.c[1], p.c[2])); }
         D2 q4 = d2(NOSE + 1.77, 2.86);
         PUSH(mem, o, q4);
-        shell_slab(&f, (Frame){d3(0.915, 0., 0.), d3(0., 1., 0.), d3(0., 0., 1.), d3(1., 0., 0.)}, o, 0., 0.03, 0.008);
+        shell_slab(&f, (Stand){d3(0.915, 0., 0.), d3(0., 1., 0.), d3(0., 0., 1.), d3(1., 0., 0.)}, o, 0., 0.03, 0.008);
         Shell k2 = shell_put(&f, HERE, d3(s, 1., 1.));
-        shell_add(rig_on(b, "cab", PAINT), &k2);
+        shell_add(craft_on(b, "cab", PAINT), &k2);
     }
     FOR(double, x, -0.62, 0., 0.62) {
         D3 p = cab_at(&k, d2(wrap_col(&k.w, 0.0) + x * 0.9, wrap_row(&k.w, 10.9)));
         p = d3(x, p.c[1] + 0.05, 2.90);
-        shell_block(rig_on(b, "cab", AMBER), frame_at(p), d3(-0.05, -0.03, -0.02), d3(0.05, 0.03, 0.022), 0.012);
+        shell_block(craft_on(b, "cab", AMBER), stand_at(p), d3(-0.05, -0.03, -0.02), d3(0.05, 0.03, 0.022), 0.012);
     }
     // A sun visor over the screen, wipers.
     D3s vis = {0};
@@ -226,9 +226,9 @@ void truck_lorry(Rig *b) {
         D2 q4 = d2(mix(-cab_nose(&k, 0.93, 2.62).c[0], cab_nose(&k, 0.93, 2.62).c[0], (double)i2 / 14.), cab_nose(&k, 0., 2.655).c[1]);
         PUSH(mem, vis, dadd(cab_at(&k, q4), d3(0., -0.13, -0.01)));
     }
-    shell_swept(rig_on(b, "cab", TRIM), vis, THE(D2s, {{-0.10, -0.045}}, {{-0.09, -0.052}}, {{0.12, 0.028}}, {{0.12, 0.036}}, {{0.0, 0.004}}),
+    shell_swept(craft_on(b, "cab", TRIM), vis, THE(D2s, {{-0.10, -0.045}}, {{-0.09, -0.052}}, {{0.12, 0.028}}, {{0.12, 0.036}}, {{0.0, 0.004}}),
         d3(0., 0., 1.), false);
-    truck_wipers(b, "cab", (Skin){lorry_skin, &skin}, THE(D2s, {{-0.50, 0.42}}, {{0.10, 0.42}}, {{0.68, 0.36}}), cab_nose(&k, 0., z0 - 0.045).c[1],
+    truck_wipers(b, "cab", (Surf){lorry_skin, &skin}, THE(D2s, {{-0.50, 0.42}}, {{0.10, 0.42}}, {{0.68, 0.36}}), cab_nose(&k, 0., z0 - 0.045).c[1],
         0.62);
     // ---- bumper on the frame: a deep moulding with lamps let into it
     LorryS s2 = {k};
@@ -236,29 +236,29 @@ void truck_lorry(Rig *b) {
     D2s step = drawn_boxed(mem, -0.42, 0.40, 0.42, 0.50, 0.02);
     D2s h0 = lorry_lamp(&lamp, 0.86), h1 = truck_mirror_line(mem, lorry_lamp(&lamp, 0.86));
     double side_end = cab_side(&k, NOSE + 0.585, 1.2).c[0];
-    shell_panel(rig_on(b, c, PAINT), (Skin){lorry_s, &s2}, drawn_round(mem, THE(D3s, {{-side_end, 0.36, 0.03}}, {{side_end, 0.36, 0.03}}, {{side_end,
-        0.93, 0.02}}, {{-side_end, 0.93, 0.02}}), 3), THE(Loops, AGAIN(mem, h0), AGAIN(mem, h1), AGAIN(mem, step)),
+    shell_panel(craft_on(b, c, PAINT), (Surf){lorry_s, &s2}, drawn_round(mem, THE(D3s, {{-side_end, 0.36, 0.03}}, {{side_end, 0.36, 0.03}}, {{side_end,
+        0.93, 0.02}}, {{-side_end, 0.93, 0.02}}), 3), THE(Outlines, AGAIN(mem, h0), AGAIN(mem, h1), AGAIN(mem, step)),
         (Lay){.step = l.step, .gap = l.gap, .r = 0.008, .deep = 0.05, .out = l.out, .back = l.back, .flip = l.flip});
-    shell_panel(rig_on(b, c, TRIM), (Skin){lorry_s, &s2}, step, (Loops){0}, (Lay){.step = l.step, .out = -0.05, .back = l.back, .flip = l.flip});
+    shell_panel(craft_on(b, c, TRIM), (Surf){lorry_s, &s2}, step, (Outlines){0}, (Lay){.step = l.step, .out = -0.05, .back = l.back, .flip = l.flip});
     car_plate(b, c, dadd(lorry_s(&s2, d2(0., 0.68)), d3(0., -0.004, 0.)), d3(0., -1., 0.), 1.);
-    Rig *half2 = rig_half(b);
-    shell_panel(rig_on(half2, c, TRIM), (Skin){lorry_s, &s2}, h0, (Loops){0}, (Lay){.step = l.step, .out = -0.085, .back = l.back, .flip = l.flip});
+    Craft *half2 = craft_half(b);
+    shell_panel(craft_on(half2, c, TRIM), (Surf){lorry_s, &s2}, h0, (Outlines){0}, (Lay){.step = l.step, .out = -0.085, .back = l.back, .flip = l.flip});
     FOR(D2, q4, {{0.775, 0.072}}, {{0.955, 0.060}}) {
         double x2 = q4.c[0], r = q4.c[1];
-        D3 p = lorry_s(&s2, d2(x2, 0.655)), n = dunit(dadd(skin_way((Skin){lorry_s, &s2}, d2(x2, 0.655)), d3(0., -0.8, 0.)));
-        gear_bowl(half2, c, frame_along(dmad(p, n, -0.035), n, d3(1., 0., 0.)), r, LAMP);
+        D3 p = lorry_s(&s2, d2(x2, 0.655)), n = dunit(dadd(surf_way((Surf){lorry_s, &s2}, d2(x2, 0.655)), d3(0., -0.8, 0.)));
+        gear_bowl(half2, c, stand_along(dmad(p, n, -0.035), n, d3(1., 0., 0.)), r, LAMP);
     }
-    shell_panel(rig_on(half2, c, GLASS), (Skin){lorry_s, &s2}, h0, (Loops){0}, (Lay){.step = l.step, .gap = 0.002, .r = 0.003, .deep = 0.004,
+    shell_panel(craft_on(half2, c, GLASS), (Surf){lorry_s, &s2}, h0, (Outlines){0}, (Lay){.step = l.step, .gap = 0.002, .r = 0.003, .deep = 0.004,
         .out = 0.001, .back = l.back, .flip = l.flip});
     D3 q5 = lorry_s(&s2, d2(1.17, 0.655));
-    shell_block(rig_on(half2, c, AMBER), frame_at(q5), d3(-0.03, -0.05, -0.05), d3(0.012, 0.05, 0.05), 0.008);
-    rig_pair(b, half2);
+    shell_block(craft_on(half2, c, AMBER), stand_at(q5), d3(-0.03, -0.05, -0.05), d3(0.012, 0.05, 0.05), 0.008);
+    craft_pair(b, half2);
     // ---- inside the cab
     inside(b);
     // ---- frame: two channels with cross beams, and what hangs from it
     double y0 = NOSE + 0.12, y1 = 3.72;
-    Rig *half3 = rig_half(b);
-    Shell *s3 = rig_on(half3, c, STEEL);
+    Craft *half3 = craft_half(b);
+    Shell *s3 = craft_on(half3, c, STEEL);
     D2s ch = KEPT(mem, D2s, {{-0.045, -0.13}}, {{0.045, -0.13}}, {{0.045, -0.12}}, {{-0.034, -0.12}}, {{-0.034, 0.12}}, {{0.045, 0.12}},
         {{0.045, 0.13}}, {{-0.045, 0.13}});
     Rings rings = {0};
@@ -272,8 +272,8 @@ void truck_lorry(Rig *b) {
         double y3 = mix(y0 + 0.2, y1 - 0.15, (double)i3 / 21.);
         FOR(double, z2, 0.79, 0.93) shell_stud(s3, d3(0.466 - 0.079, y3, z2), d3(1., 0., 0.), 0.012, 6);
     }
-    rig_pair(b, half3);
-    Shell *s4 = rig_on(b, c, STEEL);
+    craft_pair(b, half3);
+    Shell *s4 = craft_on(b, c, STEEL);
     FOR(double, y3, -3.2, -2.1, -0.9, 0.3, 1.45, 2.75, 3.65) shell_block(s4, HERE, d3(-0.40, y3 - 0.05, 0.78), d3(0.40, y3 + 0.05, 0.94), 0.012);
     // Engine, gearbox, shaft, back axle.
     shell_block(s4, HERE, d3(-0.33, -3.05, 0.62), d3(0.33, -2.15, 1.18), 0.05);
@@ -283,33 +283,33 @@ void truck_lorry(Rig *b) {
     shell_rod(s4, d3(0., -1.5, 0.84), d3(0., 1.55, 0.66), 0.05, 14);
     FOR(D2, q6, {{-1.46, 0.838}}, {{0.02, 0.752}}, {{1.50, 0.665}}) {
         double y4 = q6.c[0], z2 = q6.c[1];
-        shell_turned(s4, (Frame){d3(0., y4, z2), d3(1., 0., 0.), d3(0., 0., 1.), d3(0., -1., 0.)},
+        shell_turned(s4, (Stand){d3(0., y4, z2), d3(1., 0., 0.), d3(0., 0., 1.), d3(0., -1., 0.)},
             THE(D2s, {{0.05, -0.08}}, {{0.085, -0.05}}, {{0.085, 0.05}}, {{0.05, 0.08}}), 12);
     }
     // Tank, battery box, air bottles, guards along the sides.
-    shell_slab(rig_on(b, c, METAL), (Frame){d3(-0.90, 0., 0.68), d3(1., 0., 0.), d3(0., 0., 1.), d3(0., -1., 0.)},
+    shell_slab(craft_on(b, c, METAL), (Stand){d3(-0.90, 0., 0.68), d3(1., 0., 0.), d3(0., 0., 1.), d3(0., -1., 0.)},
         drawn_boxed(mem, -0.27, -0.27, 0.27, 0.27, 0.09), -0.55, 0.95, 0.015);
     FOR(double, y4, -0.68, 0.0, 0.40) {
         D2s o = drawn_round(mem, THE(D3s, {{-0.278, -0.278, 0.09}}, {{0.278, -0.278, 0.09}}, {{0.278, 0.278, 0.09}}, {{-0.278, 0.278, 0.09}}), 4);
         D3s ring = {0};
         EACH(D2, q7, o) PUSH(mem, ring, d3(-0.90 + q7.c[0], y4, 0.68 + q7.c[1]));
-        shell_swept(rig_on(b, c, STEEL), ring, drawn_boxed(mem, -0.028, -0.004, 0.028, 0.004, 0.001), d3(0., 1., 0.), true);
+        shell_swept(craft_on(b, c, STEEL), ring, drawn_boxed(mem, -0.028, -0.004, 0.028, 0.004, 0.001), d3(0., 1., 0.), true);
     }
-    shell_turned(rig_on(b, c, TRIM), (Frame){d3(-1.12, -0.80, 0.93), d3(1., 0., 0.), d3(0., 1., 0.), d3(-0.35, 0., 0.94)},
+    shell_turned(craft_on(b, c, TRIM), (Stand){d3(-1.12, -0.80, 0.93), d3(1., 0., 0.), d3(0., 1., 0.), d3(-0.35, 0., 0.94)},
         THE(D2s, {{0.055, 0.}}, {{0.055, 0.03}}, {{0.045, 0.038}}, {{0., 0.04}}), 16);
-    shell_block(rig_on(b, c, TRIM), HERE, d3(0.62, -1.05, 0.44), d3(1.12, -0.35, 0.92), 0.02);
-    shell_block(rig_on(b, c, TRIM), HERE, d3(0.61, -1.06, 0.80), d3(1.13, -0.34, 0.94), 0.02);
+    shell_block(craft_on(b, c, TRIM), HERE, d3(0.62, -1.05, 0.44), d3(1.12, -0.35, 0.92), 0.02);
+    shell_block(craft_on(b, c, TRIM), HERE, d3(0.61, -1.06, 0.80), d3(1.13, -0.34, 0.94), 0.02);
     FOR(D2, q7, {{-0.02, 0.56}}, {{-0.02, 0.80}}) {
         double y5 = q7.c[0], z2 = q7.c[1];
-        shell_turned(rig_on(b, c, SECOND), (Frame){d3(0.88, y5 + 0.35, z2), d3(1., 0., 0.), d3(0., 0., 1.), d3(0., 1., 0.)},
+        shell_turned(craft_on(b, c, SECOND), (Stand){d3(0.88, y5 + 0.35, z2), d3(1., 0., 0.), d3(0., 0., 1.), d3(0., 1., 0.)},
             THE(D2s, {{0.03, -0.38}}, {{0.085, -0.365}}, {{0.108, -0.33}}, {{0.108, 0.33}}, {{0.085, 0.365}}, {{0.03, 0.38}}), 18);
     }
-    Rig *half4 = rig_half(b);
+    Craft *half4 = craft_half(b);
     FOR(double, z2, 0.50, 0.74) {
-        shell_swept(rig_on(half4, c, METAL), THE(D3s, {{1.20, 0.62, z2}}, {{1.20, 1.28, z2}}), drawn_boxed(mem, -0.012, -0.045, 0.012, 0.045, 0.005),
+        shell_swept(craft_on(half4, c, METAL), THE(D3s, {{1.20, 0.62, z2}}, {{1.20, 1.28, z2}}), drawn_boxed(mem, -0.012, -0.045, 0.012, 0.045, 0.005),
             d3(0., 0., 1.), false);
     }
-    FOR(double, y5, 0.72, 1.18) shell_block(rig_on(half4, c, STEEL), HERE, d3(1.165, y5 - 0.025, 0.42), d3(1.192, y5 + 0.025, 1.05), 0.004);
+    FOR(double, y5, 0.72, 1.18) shell_block(craft_on(half4, c, STEEL), HERE, d3(1.165, y5 - 0.025, 0.42), d3(1.192, y5 + 0.025, 1.05), 0.004);
     // Mudguards and flaps.
     FOR(D2, q8, {{-2.52, 0.60}}, {{2.02, 0.60}}) {
         double y6 = q8.c[0], a2 = q8.c[1];
@@ -321,7 +321,7 @@ void truck_lorry(Rig *b) {
         EACH(D2, q10, l20) PUSH(mem, ring2, d3(x2.c[1], q10.c[0], q10.c[1]));
         D3s ring3 = {0};
         EACH(D2, q11, l20) PUSH(mem, ring3, d3(x2.c[1] + 0.012, y6 + (q11.c[0] - y6) * 0.985, 0.50 + (q11.c[1] - 0.50) * 0.985 - 0.02));
-        shell_loft(rig_on(half4, y6 < 0. ? "cab" : c, TRIM), THE(Rings, ring, ring2, ring3), false, false, false);
+        shell_loft(craft_on(half4, y6 < 0. ? "cab" : c, TRIM), THE(Rings, ring, ring2, ring3), false, false, false);
         D3s ring4 = {0};
         for (size_t j = l20.n; j--;) {
             D2 q12 = AT(l20, j);
@@ -332,39 +332,39 @@ void truck_lorry(Rig *b) {
             D2 q12 = AT(l20, j2);
             PUSH(mem, ring5, d3(x2.c[1], y6 + (q12.c[0] - y6) * 0.99, 0.50 + (q12.c[1] - 0.50) * 0.99));
         }
-        shell_loft(rig_on(half4, y6 < 0. ? "cab" : c, TRIM), THE(Rings, ring4, ring5), false, false, false);
+        shell_loft(craft_on(half4, y6 < 0. ? "cab" : c, TRIM), THE(Rings, ring4, ring5), false, false, false);
     }
-    shell_block(rig_on(half4, c, RUBBER), HERE, d3(0.62, 2.70, 0.24), d3(1.20, 2.715, 0.72), 0.004);
+    shell_block(craft_on(half4, c, RUBBER), HERE, d3(0.62, 2.70, 0.24), d3(1.20, 2.715, 0.72), 0.004);
     // Lamps at the back.
-    Frame f = (Frame){d3(0.86, 3.80, 0.80), d3(-1., 0., 0.), d3(0., 0., 1.), d3(0., 1., 0.)};
-    shell_block(rig_on(half4, c, TRIM), f, d3(-0.24, -0.075, -0.05), d3(0.24, 0.075, 0.012), 0.010);
+    Stand f = (Stand){d3(0.86, 3.80, 0.80), d3(-1., 0., 0.), d3(0., 0., 1.), d3(0., 1., 0.)};
+    shell_block(craft_on(half4, c, TRIM), f, d3(-0.24, -0.075, -0.05), d3(0.24, 0.075, 0.012), 0.010);
     FOR(Tup1, k2, {-0.155, RED}, {0., AMBER}, {0.155, RED}) {
         double x2 = k2.a;
         Stuff m = k2.b;
-        shell_block(rig_on(half4, c, m), f, d3(x2 - 0.070, -0.058, 0.), d3(x2 + 0.070, 0.058, 0.026), 0.009);
+        shell_block(craft_on(half4, c, m), f, d3(x2 - 0.070, -0.058, 0.), d3(x2 + 0.070, 0.058, 0.026), 0.009);
     }
-    rig_pair(b, half4);
-    shell_block(rig_on(b, c, STEEL), HERE, d3(-1.15, 3.66, 0.44), d3(1.15, 3.76, 0.56), 0.015);
-    FOR(double, x2, -0.7, 0.7) shell_block(rig_on(b, c, STEEL), HERE, d3(x2 - 0.03, 3.60, 0.50), d3(x2 + 0.03, 3.67, 0.90), 0.006);
+    craft_pair(b, half4);
+    shell_block(craft_on(b, c, STEEL), HERE, d3(-1.15, 3.66, 0.44), d3(1.15, 3.76, 0.56), 0.015);
+    FOR(double, x2, -0.7, 0.7) shell_block(craft_on(b, c, STEEL), HERE, d3(x2 - 0.03, 3.60, 0.50), d3(x2 + 0.03, 3.67, 0.90), 0.006);
     car_plate(b, c, d3(0., 3.775, 0.80), d3(0., 1., 0.), 1.);
     // Exhaust behind the cab.
-    shell_turned(rig_on(b, c, METAL), frame_at(d3(-1.02, BACK + 0.17, 0.95)), THE(D2s, {{0.05, -0.3}}, {{0.05, 0.}}, {{0.095, 0.03}}, {{0.10, 0.06}},
+    shell_turned(craft_on(b, c, METAL), stand_at(d3(-1.02, BACK + 0.17, 0.95)), THE(D2s, {{0.05, -0.3}}, {{0.05, 0.}}, {{0.095, 0.03}}, {{0.10, 0.06}},
         {{0.10, 1.05}}, {{0.095, 1.08}}, {{0.055, 1.12}}, {{0.055, 1.80}}), 20);
-    gear_mouth(b, c, frame_along(d3(-1.02, BACK + 0.17, 2.90), d3(0., 0.35, 1.), d3(1., 0., 0.)), 0.056, 0.18);
+    gear_mouth(b, c, stand_along(d3(-1.02, BACK + 0.17, 2.90), d3(0., 0.35, 1.), d3(1., 0., 0.)), 0.056, 0.18);
     cargo(b);
     // ---- wheels
     Wheel w = (Wheel){.r = 0.50, .wide = 0.29, .rim = 0.292, .tread = TREAD_TRUCK, .kind = RIM_TRUCK, .disc = 0.20};
-    Rig *half5 = rig_half(b);
+    Craft *half5 = craft_half(b);
     FOR(Tup2, k3, {"front_l", 1.00, -2.52, false}, {"rear_l", 1.03, 2.02, true}) {
         const char *n = k3.a;
         double x3 = k3.b, y6 = k3.c;
         bool twin = k3.d;
-        const char *hub = rig_name(mem, "hub_%s", n);
-        rig_bone(half5, hub, c, d3(x3, y6, 0.50), d3(0., 0., 1.));
-        rig_bone(half5, rig_name(mem, "wheel_%s", n), hub, d3(x3, y6, 0.50), d3(1., 0., 0.));
+        const char *hub = craft_name(mem, "hub_%s", n);
+        craft_bone(half5, hub, c, d3(x3, y6, 0.50), d3(0., 0., 1.));
+        craft_bone(half5, craft_name(mem, "wheel_%s", n), hub, d3(x3, y6, 0.50), d3(1., 0., 0.));
         gear_wheel(half5, n, d3(x3, y6, 0.50), w, twin);
         // Leaves of a spring, bent, under the frame, and its clips.
-        Shell *s5 = rig_on(half5, c, STEEL);
+        Shell *s5 = craft_on(half5, c, STEEL);
         for (size_t i5 = 0; i5 < 5; i5++) {
             double h2 = 0.62 - 0.105 * (double)i5;
             LorryZ z3 = {i5, h2};
@@ -372,7 +372,7 @@ void truck_lorry(Rig *b) {
             for (size_t k4 = 0; k4 <= 8; k4++) { double t = (double)k4 / 4. - 1.; PUSH(mem, ring, d3(0.46, y6 + t * h2, lorry_z(&z3, t))); }
             shell_swept(s5, ring, drawn_boxed(mem, -0.036, -0.006, 0.036, 0.006, 0.002), d3(0., 0., 1.), false);
         }
-        FOR(double, d, -0.62, 0.62) shell_block(s5, frame_at(d3(0.46, y6 + d, 0.76)), d3(-0.045, -0.035, -0.05), d3(0.045, 0.035, 0.08), 0.01);
+        FOR(double, d, -0.62, 0.62) shell_block(s5, stand_at(d3(0.46, y6 + d, 0.76)), d3(-0.045, -0.035, -0.05), d3(0.045, 0.035, 0.08), 0.01);
         FOR(double, d2, -0.06, 0.06) {
             shell_tube(s5, THE(D3s, {{0.42, y6 + d2, 0.42}}, {{0.42, y6 + d2, 0.66}}), 0.011, 6);
             shell_tube(s5, THE(D3s, {{0.50, y6 + d2, 0.42}}, {{0.50, y6 + d2, 0.66}}), 0.011, 6);
@@ -380,16 +380,16 @@ void truck_lorry(Rig *b) {
         double hub_x = twin ? 0.70 : 0.86;
         shell_rod(s5, d3(0., y6, 0.50), d3(hub_x, y6, 0.50), twin ? 0.075 : 0.055, 14);
     }
-    rig_pair(b, half5);
-    Shell *s5 = rig_on(b, c, STEEL);
-    shell_turned(s5, (Frame){d3(0., 2.02, 0.50), d3(1., 0., 0.), d3(0., 0., 1.), d3(0., -1., 0.)},
+    craft_pair(b, half5);
+    Shell *s5 = craft_on(b, c, STEEL);
+    shell_turned(s5, (Stand){d3(0., 2.02, 0.50), d3(1., 0., 0.), d3(0., 0., 1.), d3(0., -1., 0.)},
         THE(D2s, {{0.05, -0.26}}, {{0.17, -0.21}}, {{0.23, -0.08}}, {{0.23, 0.06}}, {{0.14, 0.20}}, {{0.07, 0.36}}), 18);
 }
 
 D2s truck_mirror_line(Mem *mem, D2s l) { D2s o = {0}; for (size_t j = l.n; j--;) { D2 q = AT(l, j); PUSH(mem, o, d2(-q.c[0], q.c[1])); } return o; }
 
-typedef struct { Skin s; } WipersOn;
-static D3 wipers_on(const WipersOn *me, double a, double c, double o) { D2 q = d2(a, c); return dmad(skin_at(me->s, q), skin_way(me->s, q), o); }
+typedef struct { Surf s; } WipersOn;
+static D3 wipers_on(const WipersOn *me, double a, double c, double o) { D2 q = d2(a, c); return dmad(surf_at(me->s, q), surf_way(me->s, q), o); }
 
 static D2s wipers_cut(const void *of, Mem *mem, double t) {
     (void)of;
@@ -397,29 +397,29 @@ static D2s wipers_cut(const void *of, Mem *mem, double t) {
 }
 
 /// Wipers lying at the foot of a screen: where each turns, along the screen, and how long it is.
-void truck_wipers(Rig *b, const char *bone, Skin s, D2s at, double foot, double blade) {
+void truck_wipers(Craft *b, const char *bone, Surf s, D2s at, double foot, double blade) {
     Mem *mem = b->mem;
     EACH(D2, q, at) {
         double x = q.c[0], long_ = q.c[1];
         WipersOn on = {s};
-        Frame f = frame_along(wipers_on(&on, x, foot, 0.), skin_way(s, d2(x, foot)), d3(1., 0., 0.));
-        shell_turned(rig_on(b, bone, TRIM), f, THE(D2s, {{0.020, -0.01}}, {{0.020, 0.012}}, {{0.012, 0.024}}, {{0., 0.026}}), 10);
-        shell_swept_by(rig_on(b, bone, TRIM), THE(D3s, wipers_on(&on, x, foot, 0.020), wipers_on(&on, x - long_ * 0.5, foot + 0.045, 0.024),
-            wipers_on(&on, x - long_, foot + 0.075, 0.018)), (Outline){wipers_cut, NULL}, skin_way(s, d2(x, foot)), false);
+        Stand f = stand_along(wipers_on(&on, x, foot, 0.), surf_way(s, d2(x, foot)), d3(1., 0., 0.));
+        shell_turned(craft_on(b, bone, TRIM), f, THE(D2s, {{0.020, -0.01}}, {{0.020, 0.012}}, {{0.012, 0.024}}, {{0., 0.026}}), 10);
+        shell_swept_by(craft_on(b, bone, TRIM), THE(D3s, wipers_on(&on, x, foot, 0.020), wipers_on(&on, x - long_ * 0.5, foot + 0.045, 0.024),
+            wipers_on(&on, x - long_, foot + 0.075, 0.018)), (Outline){wipers_cut, NULL}, surf_way(s, d2(x, foot)), false);
         size_t n = 8;
         D3s ring = {0};
         for (size_t i = 0; i <= n; i++) {
             PUSH(mem, ring, wipers_on(&on, x - long_ + mix(-0.5, 0.5, (double)i / (double)n) * blade,
                 foot + 0.075 + 0.012 * ((double)i / (double)n - 0.5), 0.009));
         }
-        shell_swept(rig_on(b, bone, RUBBER), ring, THE(D2s, {{-0.006, 0.005}}, {{-0.002, -0.009}}, {{0.002, -0.009}}, {{0.006, 0.005}},
-            {{0., 0.010}}), skin_way(s, d2(x, foot)), false);
+        shell_swept(craft_on(b, bone, RUBBER), ring, THE(D2s, {{-0.006, 0.005}}, {{-0.002, -0.009}}, {{0.002, -0.009}}, {{0.006, 0.005}},
+            {{0., 0.010}}), surf_way(s, d2(x, foot)), false);
     }
 }
 
-static void inside(Rig *b) {
+static void inside(Craft *b) {
     Mem *mem = b->mem;
-    Shell *s = rig_on(b, "cab", CABIN);
+    Shell *s = craft_on(b, "cab", CABIN);
     shell_block(s, HERE, d3(-1.10, NOSE + 0.20, 1.02), d3(1.10, BACK - 0.03, 1.08), 0.01);
     shell_block(s, HERE, d3(-0.36, NOSE + 0.55, 1.08), d3(0.36, BACK - 0.05, 1.36), 0.05);
     D2s o = drawn_round(mem, THE(D3s, {{0.10, 1.66, 0.02}}, {{0.42, 1.68, 0.06}}, {{0.56, 1.60, 0.05}}, {{0.48, 1.42, 0.05}}, {{0.34, 1.20, 0.05}},
@@ -431,31 +431,31 @@ static void inside(Rig *b) {
         PUSH(mem, rings, ring);
     }
     shell_loft(s, rings, true, true, true);
-    shell_block(s, frame_turn(frame_at(d3(0.52, NOSE + 0.47, 1.73)), 0, -12.), d3(-0.23, -0.05, -0.04), d3(0.23, 0.05, 0.06), 0.03);
-    Frame g = frame_turn(frame_at(d3(0.52, NOSE + 0.525, 1.735)), 0, -12.);
-    g = (Frame){g.o, dmul(g.x, -1.), g.z, g.y};
-    shell_block(rig_on(b, "cab", TRIM), g, d3(-0.20, -0.040, -0.01), d3(0.20, 0.052, 0.002), 0.004);
+    shell_block(s, stand_turn(stand_at(d3(0.52, NOSE + 0.47, 1.73)), 0, -12.), d3(-0.23, -0.05, -0.04), d3(0.23, 0.05, 0.06), 0.03);
+    Stand g = stand_turn(stand_at(d3(0.52, NOSE + 0.525, 1.735)), 0, -12.);
+    g = (Stand){g.o, dmul(g.x, -1.), g.z, g.y};
+    shell_block(craft_on(b, "cab", TRIM), g, d3(-0.20, -0.040, -0.01), d3(0.20, 0.052, 0.002), 0.004);
     FOR(D2, q, {{-0.135, 0.}}, {{0.135, 0.3}}) {
         double x2 = q.c[0], says = q.c[1];
-        gear_dial(b, "cab", frame_move(g, d3(x2, 0.005, 0.002)), 0.043, says);
+        gear_dial(b, "cab", stand_move(g, d3(x2, 0.005, 0.002)), 0.043, says);
     }
-    gear_screen(b, "cab", frame_move(g, d3(0., 0.005, 0.003)), 0.078, 0.040);
-    Frame f = frame_along(d3(0.52, NOSE + 0.72, 1.60), d3(0., 0.50, 0.86), d3(1., 0., 0.));
-    rig_bone(b, "steering", "cab", f.o, f.z);
-    shell_turned(rig_on(b, "cab", CABIN), f, THE(D2s, {{0.05, -0.36}}, {{0.05, -0.05}}, {{0.04, -0.035}}), 12);
+    gear_screen(b, "cab", stand_move(g, d3(0., 0.005, 0.003)), 0.078, 0.040);
+    Stand f = stand_along(d3(0.52, NOSE + 0.72, 1.60), d3(0., 0.50, 0.86), d3(1., 0., 0.));
+    craft_bone(b, "steering", "cab", f.o, f.z);
+    shell_turned(craft_on(b, "cab", CABIN), f, THE(D2s, {{0.05, -0.36}}, {{0.05, -0.05}}, {{0.04, -0.035}}), 12);
     gear_steering(b, "steering", f, 0.235);
     FOR(Tup3, k, {"seat_l", 0.52}, {"seat_r", -0.52}) {
         const char *n = k.a;
         double x2 = k.b;
-        gear_seat(b, "cab", frame_at(d3(x2, NOSE + 1.22, 1.44)), 0.64, true);
-        shell_turned(rig_on(b, "cab", CABIN), frame_at(d3(x2, NOSE + 1.24, 1.08)), THE(D2s, {{0.20, 0.}}, {{0.18, 0.05}}, {{0.13, 0.10}}, {{0.16,
+        gear_seat(b, "cab", stand_at(d3(x2, NOSE + 1.22, 1.44)), 0.64, true);
+        shell_turned(craft_on(b, "cab", CABIN), stand_at(d3(x2, NOSE + 1.24, 1.08)), THE(D2s, {{0.20, 0.}}, {{0.18, 0.05}}, {{0.13, 0.10}}, {{0.16,
             0.24}}), 16);
-        rig_point(b, n, "cab", d3(x2, NOSE + 1.26, 1.52), d3(0., 0., 0.));
+        craft_point(b, n, "cab", d3(x2, NOSE + 1.26, 1.52), d3(0., 0., 0.));
     }
     FOR(Tup3, k2, {"hand_l", 1.}, {"hand_r", -1.}) {
         const char *n = k2.a;
         double s2 = k2.b;
-        rig_point(b, n, "steering", frame_of(f, d3(s2 * 0.235, 0., 0.)), d3(0., 0., 0.));
+        craft_point(b, n, "steering", stand_of(f, d3(s2 * 0.235, 0., 0.)), d3(0., 0., 0.));
     }
 }
 
@@ -488,82 +488,82 @@ static D3s cargo_row2(const CargoRow2 *me, double z) {
 }
 
 /// The box: ribbed walls in a frame of rails, a door in two halves with their locking bars.
-static void cargo(Rig *b) {
+static void cargo(Craft *b) {
     Mem *mem = b->mem;
     const char *c = "chassis";
     double x = 1.22, y0 = -1.52, y1 = 3.74, z0 = 1.10, z1 = 3.42;
     Stuff m = SECOND;
     // Floor on its bearers.
-    shell_block(rig_on(b, c, STEEL), HERE, d3(-x, y0, z0), d3(x, y1, z0 + 0.05), 0.006);
+    shell_block(craft_on(b, c, STEEL), HERE, d3(-x, y0, z0), d3(x, y1, z0 + 0.05), 0.006);
     for (size_t i = 0; i < 12; i++) {
         double y = mix(y0 + 0.12, y1 - 0.12, (double)i / 11.);
-        shell_block(rig_on(b, c, STEEL), HERE, d3(-x + 0.02, y - 0.025, z0 - 0.095), d3(x - 0.02, y + 0.025, z0 + 0.002), 0.006);
+        shell_block(craft_on(b, c, STEEL), HERE, d3(-x + 0.02, y - 0.025, z0 - 0.095), d3(x - 0.02, y + 0.025, z0 + 0.002), 0.006);
     }
     // Walls of pressed sheet: ribs stand out all along.
     CargoRibs ribs = {mem};
     FOR(double, s, 1., -1.) {
         D2s l = cargo_ribs(&ribs, 24, y1 - y0 - 0.16);
         CargoRow row = {mem, l, s, x, y0};
-        shell_loft(rig_on(b, c, m), THE(Rings, cargo_row(&row, z0 + 0.08), cargo_row(&row, z1 - 0.08)), false, false, false);
+        shell_loft(craft_on(b, c, m), THE(Rings, cargo_row(&row, z0 + 0.08), cargo_row(&row, z1 - 0.08)), false, false, false);
         FOR(double, z, z0 + 0.03, z1 - 0.04) {
-            shell_block(rig_on(b, c, METAL), HERE, d3(s > 0. ? x - 0.06 : -x - 0.012, y0 + 0.05, z - 0.055),
+            shell_block(craft_on(b, c, METAL), HERE, d3(s > 0. ? x - 0.06 : -x - 0.012, y0 + 0.05, z - 0.055),
                 d3(s > 0. ? x + 0.012 : -x + 0.06, y1 - 0.02, z + 0.055), 0.008);
         }
         // Reflectors along it.
         for (size_t i2 = 0; i2 < 4; i2++) {
             double y = mix(y0 + 0.5, y1 - 0.4, (double)i2 / 3.);
-            shell_block(rig_on(b, c, AMBER), HERE, d3(s > 0. ? x + 0.008 : -x - 0.018, y - 0.045, z0 + 0.015),
+            shell_block(craft_on(b, c, AMBER), HERE, d3(s > 0. ? x + 0.008 : -x - 0.018, y - 0.045, z0 + 0.015),
                 d3(s > 0. ? x + 0.018 : -x - 0.008, y + 0.045, z0 + 0.045), 0.003);
         }
     }
     D2s l = cargo_ribs(&ribs, 10, 2. * x - 0.16);
     CargoRow2 row = {mem, l, x, y0};
-    shell_loft(rig_on(b, c, m), THE(Rings, cargo_row2(&row, z0 + 0.08), cargo_row2(&row, z1 - 0.08)), false, false, false);
+    shell_loft(craft_on(b, c, m), THE(Rings, cargo_row2(&row, z0 + 0.08), cargo_row2(&row, z1 - 0.08)), false, false, false);
     FOR(D2, q, {{-x + 0.04, y0 + 0.04}}, {{x - 0.04, y0 + 0.04}}, {{-x + 0.04, y1 - 0.04}}, {{x - 0.04, y1 - 0.04}}) {
         double px = q.c[0], py = q.c[1];
-        shell_block(rig_on(b, c, METAL), HERE, d3(px - 0.055, py - 0.055, z0 - 0.03), d3(px + 0.055, py + 0.055, z1 + 0.02), 0.012);
+        shell_block(craft_on(b, c, METAL), HERE, d3(px - 0.055, py - 0.055, z0 - 0.03), d3(px + 0.055, py + 0.055, z1 + 0.02), 0.012);
         FOR(double, z, z0, z1 - 0.03) {
-            shell_block(rig_on(b, c, STEEL), frame_at(d3(px, py, z)), d3(-0.064, -0.064, -0.05), d3(0.064, 0.064, 0.05), 0.012);
+            shell_block(craft_on(b, c, STEEL), stand_at(d3(px, py, z)), d3(-0.064, -0.064, -0.05), d3(0.064, 0.064, 0.05), 0.012);
         }
     }
-    shell_block(rig_on(b, c, m), HERE, d3(-x + 0.01, y0 + 0.02, z1 - 0.02), d3(x - 0.01, y1 - 0.02, z1 + 0.012), 0.01);
+    shell_block(craft_on(b, c, m), HERE, d3(-x + 0.01, y0 + 0.02, z1 - 0.02), d3(x - 0.01, y1 - 0.02, z1 + 0.012), 0.01);
     for (size_t i2 = 0; i2 < 9; i2++) {
         double y = mix(y0 + 0.3, y1 - 0.3, (double)i2 / 8.);
-        shell_block(rig_on(b, c, m), HERE, d3(-x + 0.1, y - 0.03, z1 + 0.005), d3(x - 0.1, y + 0.03, z1 + 0.024), 0.008);
+        shell_block(craft_on(b, c, m), HERE, d3(-x + 0.1, y - 0.03, z1 + 0.005), d3(x - 0.1, y + 0.03, z1 + 0.024), 0.008);
     }
     FOR(double, z, z0 + 0.03, z1 - 0.04) {
-        shell_block(rig_on(b, c, METAL), HERE, d3(-x + 0.09, y1 - 0.09, z - 0.06), d3(x - 0.09, y1, z + 0.06), 0.008);
+        shell_block(craft_on(b, c, METAL), HERE, d3(-x + 0.09, y1 - 0.09, z - 0.06), d3(x - 0.09, y1, z + 0.06), 0.008);
     }
     FOR(double, px, -x + 0.14, x - 0.14) {
-        shell_block(rig_on(b, c, RED), HERE, d3(px - 0.05, y1, z1 - 0.055), d3(px + 0.05, y1 + 0.014, z1 - 0.025), 0.003);
+        shell_block(craft_on(b, c, RED), HERE, d3(px - 0.05, y1, z1 - 0.055), d3(px + 0.05, y1 + 0.014, z1 - 0.025), 0.003);
     }
-    Rig *half = rig_half(b);
+    Craft *half = craft_half(b);
     const char *d = "cargo_door_l";
-    rig_bone(half, d, c, d3(x - 0.085, y1 + 0.02, 2.2), d3(0., 0., 1.));
-    Frame f = (Frame){d3(0., y1 - 0.02, 0.), d3(-1., 0., 0.), d3(0., 0., 1.), d3(0., 1., 0.)};
+    craft_bone(half, d, c, d3(x - 0.085, y1 + 0.02, 2.2), d3(0., 0., 1.));
+    Stand f = (Stand){d3(0., y1 - 0.02, 0.), d3(-1., 0., 0.), d3(0., 0., 1.), d3(0., 1., 0.)};
     double a0 = -x + 0.10, a1 = -0.006, h0 = z0 + 0.10, h1 = z1 - 0.11;
-    shell_slab(rig_on(half, d, m), f, drawn_boxed(mem, a0, h0, a1, h1, 0.01), -0.02, 0.012, 0.005);
+    shell_slab(craft_on(half, d, m), f, drawn_boxed(mem, a0, h0, a1, h1, 0.01), -0.02, 0.012, 0.005);
     for (size_t i3 = 0; i3 < 3; i3++) {
         double u = mix(h0, h1, (double)i3 / 3.) + 0.06, v = mix(h0, h1, (double)(i3 + 1) / 3.) - 0.06;
-        shell_slab(rig_on(half, d, m), f, drawn_boxed(mem, a0 + 0.07, u, a1 - 0.07, v, 0.03), 0.010, 0.024, 0.008);
+        shell_slab(craft_on(half, d, m), f, drawn_boxed(mem, a0 + 0.07, u, a1 - 0.07, v, 0.03), 0.010, 0.024, 0.008);
     }
     D3s ring = {0};
     D2s l2 = drawn_boxed(mem, a0, h0, a1, h1, 0.01);
-    EACH(D2, q2, l2) PUSH(mem, ring, frame_of(f, d3(q2.c[0], q2.c[1], 0.008)));
-    shell_swept(rig_on(half, d, RUBBER), ring, drawn_boxed(mem, -0.012, -0.010, 0.012, 0.010, 0.004), f.z, true);
+    EACH(D2, q2, l2) PUSH(mem, ring, stand_of(f, d3(q2.c[0], q2.c[1], 0.008)));
+    shell_swept(craft_on(half, d, RUBBER), ring, drawn_boxed(mem, -0.012, -0.010, 0.012, 0.010, 0.004), f.z, true);
     FOR(double, u, a1 - 0.20, a1 - 0.72) {
-        shell_rod(rig_on(half, d, METAL), frame_of(f, d3(u, h0 - 0.05, 0.050)), frame_of(f, d3(u, h1 + 0.05, 0.050)), 0.017, 10);
+        shell_rod(craft_on(half, d, METAL), stand_of(f, d3(u, h0 - 0.05, 0.050)), stand_of(f, d3(u, h1 + 0.05, 0.050)), 0.017, 10);
         FOR(double, v, h0 + 0.02, h0 + 0.75, h1 - 0.75, h1 - 0.02) {
-            shell_block(rig_on(half, d, STEEL), f, d3(u - 0.045, v - 0.030, 0.012), d3(u + 0.045, v + 0.030, 0.070), 0.008);
+            shell_block(craft_on(half, d, STEEL), f, d3(u - 0.045, v - 0.030, 0.012), d3(u + 0.045, v + 0.030, 0.070), 0.008);
         }
-        shell_swept(rig_on(half, d, STEEL), THE(D3s, frame_of(f, d3(u, h0 + 0.62, 0.075)), frame_of(f, d3(u + 0.20, h0 + 0.615, 0.082)),
-            frame_of(f, d3(u + 0.42, h0 + 0.60, 0.075))), drawn_boxed(mem, -0.017, -0.006, 0.017, 0.006, 0.004), f.z, false);
-        shell_block(rig_on(half, d, STEEL), f, d3(u + 0.32, h0 + 0.565, 0.010), d3(u + 0.40, h0 + 0.65, 0.066), 0.006);
+        shell_swept(craft_on(half, d, STEEL), THE(D3s, stand_of(f, d3(u, h0 + 0.62, 0.075)), stand_of(f, d3(u + 0.20, h0 + 0.615, 0.082)),
+            stand_of(f, d3(u + 0.42, h0 + 0.60, 0.075))), drawn_boxed(mem, -0.017, -0.006, 0.017, 0.006, 0.004), f.z, false);
+        shell_block(craft_on(half, d, STEEL), f, d3(u + 0.32, h0 + 0.565, 0.010), d3(u + 0.40, h0 + 0.65, 0.066), 0.006);
     }
     for (size_t i4 = 0; i4 < 4; i4++) {
         double v = mix(h0 + 0.15, h1 - 0.15, (double)i4 / 3.);
-        shell_block(rig_on(half, d, STEEL), f, d3(a0 - 0.02, v - 0.035, 0.012), d3(a0 + 0.20, v + 0.035, 0.022), 0.003);
-        shell_rod(rig_on(half, d, STEEL), frame_of(f, d3(a0 - 0.012, v - 0.045, 0.022)), frame_of(f, d3(a0 - 0.012, v + 0.045, 0.022)), 0.016, 8);
+        shell_block(craft_on(half, d, STEEL), f, d3(a0 - 0.02, v - 0.035, 0.012), d3(a0 + 0.20, v + 0.035, 0.022), 0.003);
+        shell_rod(craft_on(half, d, STEEL), stand_of(f, d3(a0 - 0.012, v - 0.045, 0.022)), stand_of(f, d3(a0 - 0.012, v + 0.045, 0.022)), 0.016, 8);
     }
-    rig_pair(b, half);
+    craft_pair(b, half);
 }
