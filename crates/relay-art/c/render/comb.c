@@ -430,12 +430,13 @@ bool hair_new(Mem *m, const SceneTables *tables, const Tress *tresses, size_t n,
     mem_close(&own);
     return true;
 }
-void hair_name(const Hair *h, Material *mats, size_t n) {
+void hair_named(const Strips *named, size_t many, size_t kinds, Material *mats, size_t n) {
     for (size_t i = 0; i < n; i++) if (mats[i].hair) {
         mats[i].strips.kind = HAIR_NONE;
-        for (size_t k = 0; k < h->named.n; k++) if (alike(&h->named.p[k], &mats[i].strips) && h->named.p[k].kind == HAIR_NONE) { mats[i].strips.kind = (uint32_t)(h->kinds.n - h->named.n + k); break; }
+        for (size_t k = 0; k < many; k++) if (alike(&named[k], &mats[i].strips) && named[k].kind == HAIR_NONE) { mats[i].strips.kind = (uint32_t)(kinds - many + k); break; }
     }
 }
+void hair_name(const Hair *h, Material *mats, size_t n) { hair_named(h->named.p, h->named.n, h->kinds.n, mats, n); }
 /// Hair that bends by steps shines in patches: here it is smooth from one piece of a strip to the next.
 bool hair_combed(Mem *m, const Mesh *a, const Material *mats, size_t n, Mesh *out) {
     const Layer *uv = layer_of(a, "uv", OF_V2), *mat = layer_of(a, "mat", OF_U32), *normal = layer_of(a, "normal", OF_V3);
