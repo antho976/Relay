@@ -376,7 +376,7 @@ static Maps within_file(Mem *m, const Maps *x) {
     for (size_t i = 0; i < x->others.n; i++) PUSH(m, o.others, within_file(m, &x->others.p[i]));
     return o;
 }
-static bool asset_file(Duty *a, const Built *b, Bytes *out) {
+bool duty_file(Duty *a, const Built *b, Bytes *out) {
     Mem *m = a->m;
     const char *why = NULL;
     *out = b->glb;
@@ -428,7 +428,7 @@ static bool whole_file(Duty *a, const Shown *s, Bytes *out) {
         PUSH(m, p.stands, (PackedStand){.put = t->put});
         if (t->kind == SHOWN_ASSET) {
             const Built *b = t->one->built;
-            if (!asset_file(a, b, &p.glb)) return false;
+            if (!duty_file(a, b, &p.glb)) return false;
             if (many) { p.runs = PACKED_ALL; p.all = whole_part(m, table, t->name, "", at); }
             else {
                 Ids of = {0};
@@ -462,7 +462,7 @@ static bool whole_file(Duty *a, const Shown *s, Bytes *out) {
                 if (!o) continue;
                 size_t n = 0;
                 while (n < by.n && strcmp(by.p[n].name, name)) n++;
-                if (n == by.n) { PUSH(m, by, (PackedPiece){.name = name, .many = many}); PUSH(m, count, 0); if (!asset_file(a, o->built, &by.p[n].glb)) return false; }
+                if (n == by.n) { PUSH(m, by, (PackedPiece){.name = name, .many = many}); PUSH(m, count, 0); if (!duty_file(a, o->built, &by.p[n].glb)) return false; }
                 const char *called = ++count.p[n] > 1 ? jot_fmt(m, "%s %u", name, count.p[n]) : name;
                 uint32_t part = whole_part(m, table, called, jot_fmt(m, "line %u", q->span.line), at);
                 Xf by_ = xf_move(wide(t->put)), stands = xf_at(d3(q->at.c[0], q->at.c[1], q->at.c[2]), d3(q->rot.c[0], q->rot.c[1], q->rot.c[2]));

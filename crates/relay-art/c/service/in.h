@@ -52,7 +52,12 @@ typedef struct { BuiltRecipe r; BuiltOnes ones; double eval_ms; Bytes text; } Ma
 /// What `art.toml` says; false with `wrong`.
 bool duty_config(Duty *a, CheckConfig *out);
 bool duty_recipe(Duty *a, const char *rel, Made *out);                     // read and run, nothing made
+bool duty_run(Duty *a, const char *rel, Made *out);                        // the same of the text that `out` has
 bool duty_made(Duty *a, const char *rel, const Words *only, Made *out);
+bool duty_make(Duty *a, const char *rel, const Words *only, Made *out);    // of a recipe that was run
+bool duty_goes_on(void *of);                                              // whether anybody waits for a Duty's answer
+bool duty_file(Duty *a, const Built *b, Bytes *out);                       // show.c: its .glb with its pictures in it
+const char *duty_key(Duty *a, const Built *b);                            // what it is, 64 letters of 0 to f
 const BuiltOne *duty_one(const BuiltOnes *l, const char *name);           // NULL
 bool duty_tile(Duty *a, const RTile *t, Maps *out, bool *cached);
 /// Refuses what a recipe has that only C still to come could answer for: figures of these names, things that fall, a place.
@@ -91,6 +96,23 @@ Tree *duty_do_where(Duty *a);
 Tree *duty_do_export(Duty *a);
 Tree *duty_do_diff(Duty *a);
 Tree *duty_do_show(Duty *a);
+// pictures.c
+Tree *duty_do_view(Duty *a);
+Tree *duty_do_film(Duty *a);                      // of an effect; of a figure not yet
+Tree *duty_do_render(Duty *a);
+Tree *duty_do_effect(Duty *a);
+Tree *duty_do_grain(Duty *a);
+/// Two versions of a model beside each other, written: what `diff` says of it. NULL with `wrong`.
+Tree *duty_beside(Duty *a, const Built *x, const Built *y, uint32_t size);
+// judge.c
+Tree *duty_do_match(Duty *a);
+Tree *duty_do_review(Duty *a);
+Tree *duty_do_brief(Duty *a);
+Tree *duty_do_snap(Duty *a);
+Tree *duty_since(Duty *a, const char *rel, const char *with);              // a recipe now, against `last` or `HEAD`
+Tree *duty_measure(Duty *a, const char *rel, const Tree *q);
+/// What a brief asks for and is not there, as faults that hold an export back. False with `wrong`.
+bool duty_brief(Duty *a, const char *rel, const Words *only, Flaws *out);
 Tree *duty_do_later(Duty *a);                     // later.c
 Tree *duty_do_not_yet(Duty *a, const char *what);      // "not in C yet: .."
 void duty_do_shown_again(Duty *a, Tree *answer);

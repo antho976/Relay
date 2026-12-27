@@ -1,9 +1,9 @@
-# beside.py <the Rust's program> <the C's> <relay-art's folder> [words|lines|mcp|ends|stop ..]: beside.sh says what this is. Every program that is
+# beside.py <the Rust's program> <the C's> <relay-art's folder> [words|drawn|judged|seen|lines|mcp|ends|stop ..]: beside.sh says what this is. Every program that is
 # started here gets a home, a cache and a socket in a folder made with mkdtemp, and is ended by its own number.
-import json, os, random, re, shutil, signal, socket, stat, subprocess, sys, tempfile, time
+import base64, hashlib, json, os, random, re, shutil, signal, socket, stat, subprocess, sys, tempfile, time
 
 RUST, C, CRATE = sys.argv[1:4]
-WHICH = sys.argv[4:] or ["words", "lines", "mcp", "ends", "stop"]
+WHICH = sys.argv[4:] or ["words", "drawn", "judged", "seen", "lines", "mcp", "ends", "stop"]
 top = os.path.realpath(tempfile.mkdtemp(prefix="art-beside-"))
 CRATE_STAR = '''a = Asset("SM_Crate")
 a.box((0.6, 0.4, 0.04), (0, 0, 0.02), "Oak")
@@ -21,15 +21,21 @@ class Side:
         for f, t in (("art/crate.star", CRATE_STAR), ("fails.star", FAILS), ("bad.star", 'a = Asset("SM_X")\na.box((1, 1), (0, 0, 0), "Oak")\n')): open(os.path.join(self.root, f), "w").write(t)
         shutil.copy(os.path.join(CRATE, "tests/whole/crate.glb"), self.root)
         shutil.copytree(os.path.join(self.root, "art"), os.path.join(self.top, "other/art"))
-        self.env = {"PATH": "/usr/bin:/bin", "HOME": self.top + "/home", "XDG_CACHE_HOME": self.top + "/cache", "XDG_RUNTIME_DIR": self.top + "/run", "TMPDIR": self.top + "/tmp", "RELAY_ART_THREADS": "2", "USER": "somebody"}
+        self.env = {"PATH": "/usr/bin:/bin", "HOME": self.top + "/home", "XDG_CACHE_HOME": self.top + "/cache", "XDG_RUNTIME_DIR": self.top + "/run", "TMPDIR": self.top + "/tmp", "RELAY_ART_THREADS": "2", "RELAY_ART_GPU": "0", "USER": "somebody"}
         self.daemons = []
     def run(self, args, root=None, **env):
         r = subprocess.run([self.program, *args], cwd=root or self.root, env={**self.env, **env}, stdin=subprocess.DEVNULL, capture_output=True, timeout=120)
         return r.returncode, self.plain(r.stdout.decode()), self.plain(r.stderr.decode())
     def plain(self, s):
         s = s.replace(self.top, "{TOP}").replace(os.path.basename(self.program) + "-", "relay-art-")
-        s = re.sub(r'("(?:ms|eval_ms|paint_ms|uptime_s|memory_mb|in_use_mb|gb|pid|seconds|things)": ?)[-0-9.e+]+', r"\1", s)
+        s = re.sub(r'("(?:ms|eval_ms|paint_ms|uptime_s|draw_ms|encode_ms|render_ms|memory_mb|in_use_mb|gb|pid|seconds|things)": ?)[-0-9.e+]+', r"\1", s)
         s = re.sub(r'("(?:parts|assets)": ?\{"entries": ?)\d+(, ?"bytes": ?)\d+(, ?"hits": ?)\d+(, ?"misses": ?)\d+', r"\1\2\3\4", s)
+        # The Rust says that it was told to leave the card alone; the C knows of none.
+        s = re.sub(r'("drawn_by": ?"processor)[^"]*', r"\1", s)
+        # How much memory its scene takes is each program's own, and how long it is at a thing the machine's.
+        s = re.sub(r'("scene_mb": ?)[0-9.]+', r"\1", s)
+        s = re.sub(r"(?m)^relay-art: \d+ s, [0-9.]+ GB: .*\n", "", s)
+        s = re.sub(r',\s*"time": ?("[^"]*"|\{[^{}]*\})', "", s)       # told only of what took long
         return re.sub(r"relay-art-[0-9a-f]{8}\.sock", "relay-art-X.sock", s)
     def serve(self, sock="art.sock", *args, **env):
         path = os.path.join(self.top, "run", sock)
@@ -56,11 +62,17 @@ sides = [Side("rust", RUST), Side("in_c", C)]
 def alike(what, a, b):
     told.append(what)
     if os.environ.get("ALL"): print(what, "\n   ", str(b)[:400])
-    if a != b: bad.append(f"{what}\n    {str(a)[:900]}\n  C {str(b)[:900]}")
-LATER = [0]
+    if a != b:
+        # From a little before where they part.
+        x, y = str(a), str(b)
+        at = max(0, next((i for i, (p, q) in enumerate(zip(x, y)) if p != q), min(len(x), len(y))) - 200)
+        bad.append(f"{what}\n    {x[at:at + 900]}\n  C {y[at:at + 900]}")
+LATER, SAID, REFUSED = [0], [0], []
 def both(what, f):
     a, b = f(sides[0]), f(sides[1])
-    if "not in C yet" in str(b): LATER[0] += 1; return a, b
+    if '"ok":true' in str(a): SAID[0] += 1
+    elif '"ok":false' in str(a): REFUSED.append(what)
+    if "not in C yet" in str(b): LATER[0] += 1; print(f"not in C yet: {what}"); return a, b
     alike(what, a, b)
     return a, b
 
@@ -92,6 +104,100 @@ def words():
         alike(f"{s.name}: one socket, its owner's alone", (1, "0o600"), (len(socks), oct(stat.S_IMODE(os.stat(s.top + "/run/" + socks[0]).st_mode))))
     both("stop", lambda s: s.run(["stop"]))
     for s in sides: alike(f"{s.name}: its socket is gone", [], [f for f in os.listdir(s.top + "/run") if f.endswith(".sock")])
+
+THINGS = '''tex.tile("T_Weave", tex.like("cloth", weave="plain"), size=128, metres=.2)
+material("Pane", like="glass", color="#88ccee")
+effect("Fire", "flame", size=.3)
+a = Asset("SM_Jug")
+a.lathe([(0, 0), (.06, 0), (.07, .1), (.03, .16), (.03, .2), (0, .2)], "Clay")
+a.tube([(.06, 0, .15), (.1, 0, .14), (.1, 0, .06), (.065, 0, .04)], .008, "Clay")
+a.texture({"Clay": tex.like("terracotta")}, size=128)
+a.done(lods=[.5], shatter=shatter(3))
+b = Asset("SM_Lamp")
+b.box((.2, .2, .02), (0, 0, .01), "Oak")
+b.box((.1, .1, .2), (0, 0, .12), "Pane")
+b.lathe([(0, .06), (.02, .08), (0, .12)], "Glow_Heart")
+b.done()
+c = Asset("SM_Sign")
+c.box((.4, .03, .3), (0, 0, .15), "Pine")
+c.texture({"Pine": tex.like("wood")}, size=128, out="png")
+c.done()
+d = Asset("SM_Never")
+d.box((1, 1, 1), (0, 0, .5), "Oak")
+render("Still", of=["SM_Jug"], size=(96, 72), samples=4)
+render("Both", of=["SM_Jug", {"of": "SM_Lamp", "at": [.3, 0, 0]}], size=(96, 72), samples=4, camera=[{"name": "left", "turn": 30}, {"name": "right", "turn": -30}])
+'''
+def files_of(s):
+    out = {}
+    for d, ds, fs in os.walk(s.root):
+        ds[:] = [x for x in ds if x != ".git"]
+        for f in fs:
+            p = os.path.join(d, f)
+            if "state.json" in f: continue
+            b = open(p, "rb").read()
+            # What a build is called by, and a picture's key, are each program's own; what is made is not.
+            if f.endswith(".json"): b = re.sub(r'("(?:key|build|of_build|drawn_as)": ?)"[0-9a-f]{12,64}"', r'\1K', s.plain(b.decode()))
+            out[os.path.relpath(p, s.root)] = b
+    return out
+def same_files(what):
+    a, b = files_of(sides[0]), files_of(sides[1])
+    alike(f"{what}: which files", sorted(a), sorted(b))
+    for k in sorted(a):
+        if k in b: alike(f"{what}: {k}", a[k], b[k])
+    print(f"{what}: {len(a)} files, {sum(map(len, a.values())) >> 10} KB of them")
+def each(all):
+    for i, w in enumerate(all): both(" ".join(w), lambda s: s.run((["--local"] if LOCAL else []) + w))
+LOCAL = os.environ.get("DAEMON") is None
+def things():
+    for s in sides:
+        for n, t in (("things.star", THINGS), ("empty.star", 'a = Asset("SM_X")\na.box((1, 1, 1), (0, 0, 0), "Oak")\n'), ("text.png", "no picture")): open(f"{s.root}/{n}", "w").write(t)
+    def built(s):
+        r = s.run(["--local", "build", "things.star"])
+        return (r[0], re.sub(r'"cached":(true|false),', "", r[1]), r[2])         # said otherwise of what is on the shelf already (PLAN.md)
+    a, _ = both("the things to draw", built)
+    if a[2] or '"failed":0' not in a[1]: raise SystemExit(f"the recipe that all is drawn of makes nothing: {a}")
+def drawn():
+    things()
+    t = "things.star"
+    each([["view", t, "SM_Jug"], ["view", t, "SM_Jug", "--size", "200", "--views", "front"], ["view", t, "SM_Jug_S01", "--size", "128"], ["view", t, "SM_Jug_S01", "--overlay", "parts", "--size", "128"], ["view", t, "SM_Lamp", "--size", "200"], ["view", t, "SM_Lamp", "--overlay", "uv"], ["view", t, "SM_Lamp", "--overlay", "textured", "--size", "128", "--zoom", "3", "--at", "0,0,.1"],
+        *[["view", t, "SM_Jug", "--overlay", o, "--size", "160"] for o in ("materials", "wear", "dirt", "parts", "textured", "clay", "checker", "uv", "maps", "color", "normal", "orm", "ao", "rough", "metal", "height", "edge", "glow", "odd")],
+        ["view", t, "SM_Sign", "--size", "160"], ["view", t, "SM_Sign", "--turn", "200", "--tilt", "-10", "--views", "solid"], ["view", t, "SM_Jug", "--views", "back"], ["view", t, "T_Weave", "--size", "160"], ["view", t, "T_Weave", "--size", "160", "--turn", "20"], ["view", t, "T_Weave", "--overlay", "normal", "--size", "160"], ["view", t, "Fire", "--size", "128"],
+        ["view", t, "SM_Jag"], ["view", t, "SM_Never"], ["view", t], ["view", "none.star", "SM_Jug"], ["view", "bad.star", "SM_X"], ["view", "../x.star", "SM_X"], ["view", "crate.glb", "SM_Crate"], ["view", "empty.star", "SM_X"],
+        ["render", t], ["render", t, "name=Still"], ["render", t, "name=Still"], ["render", t, "name=Still", "fresh=true"], ["render", t, "name=Both"], ["render", t, "name=Stil"], ["render", t, '{"of": ["SM_Lamp"], "size": 64, "samples": 2, "light": "night"}'], ["render", t, '{"of": ["SM_Jug_S01"], "size": 64, "samples": 2}'], ["render", t, '{"of": ["SM_Sign"], "size": 64, "samples": 2, "out": "pic/sign.png"}'],
+        ["render", t, '{"of": ["SM_Jug"], "size": 64, "draft": true, "name": "quick"}'], ["render", t, '{"of": ["SM_Jug"], "size": 64, "samples": 2, "mats": {"Clay": {"tile": "T_Weave"}}, "floor": {"tile": "T_Weave"}}'], ["render", t, '{"of": ["SM_Jag"]}'], ["render", t, '{"of": ["SM_Jug"], "size": 9, "odd": 1}'], ["render", t, '{"of": ["SM_Jug"], "size": 64, "samples": 2, "out": "../x.png"}'], ["render", t, '{"of": ["SM_Jug"], "mats": {"Wood": {"rough": 1}}}'],
+        ["render", t, '{"of": ["SM_Jug"], "size": 64, "samples": 2, "mats": {"Clay": {"tile": "T_Weave"}}}'], ["render", t, '{"of": ["SM_Jug"], "size": 48, "samples": 1, "sheet": {"turns": 4}}'],
+        ["render", "crate.glb", "size=64", "samples=2"], ["render", "none.star"], ["render", "bad.star"], ["render", "text.png"], ["render"], ["render", t, '{"of": [{"of": "SM_Jug", "turns": 1}], "size": 48, "samples": 1, "sheet": {"frames": 3}}'], ["render", t, '{"effects": ["Fire"], "size": 64, "samples": 2, "of": []}'], ["render", t, '{"of": ["SM_Lamp"], "size": 48, "samples": 1, "video": {"seconds": 0.5}, "camera": {"spin": 90}}'],
+        ["film", t, "figure=Fire", "size=64", "frames=3"], ["film", t, "figure=Fire", "size=64", "video=true"], ["film", t], ["film", "none.star"], ["film"],
+        ["effect", "smoke", "out=fx/smoke.png", "frames=4", "size=256"], ["effect", "fire", "out=fx/fire.png", "frames=4", "size=256", "seed=3"], ["effect", "blast", "frames=4", "size=256"], ["effect", "smoke", "out=fx/six.png", "frames=4", "size=256", "sixway=true", "vectors=true"], ["effect", "smoke", "out=fx/film.png", "frames=4", "size=256", "video=true"], ["effect", "smok"], ["effect"], ["effect", "smoke", "out=../x.png"], ["effect", "smoke", "frames=x"], ["effect", "smoke", "odd=1"],
+        ["grain", "grains"], ["grain", "grains/more//", "--pictures"], ["grain", "../out"], ["grain", ""],
+        ["diff", t, "art/crate.star", "--picture"], ["diff", t, "changed.star"]])
+    for s in sides: open(s.root + "/changed.star", "w").write(THINGS.replace("(.03, .2), (0, .2)]", "(.04, .24), (0, .24)]").replace("(.1, .1, .2)", "(.1, .1, .25)"))
+    each([["diff", t, "changed.star"], ["diff", t, "changed.star", "--picture"], ["diff", "changed.star", t, "--picture"]])
+    same_files("drawn")
+
+def judged():
+    things()
+    t = "things.star"
+    each([["review", t], ["review", t, "asset=SM_Jug"], ["review", t, '{"assets": ["SM_Lamp", "SM_Sign"], "platform": "switch"}'], ["review", t, "platform=toaster"], ["review", t, "platform=mobile"], ["review", "fails.star"], ["review", "fails.star", '{"accept": [{"check": "inside_out", "of": "Lamp", "why": "one looks at it from within, as a well"}]}'], ["review", "fails.star", '{"accept": [{"check": 3}]}'],
+        ["review", "empty.star"], ["review", "bad.star"], ["review", "none.star"], ["review"], ["review", t, "asset=SM_Jag"], ["review", t, "asset=SM_Never"], ["review", t, "inline=true", "asset=SM_Lamp"], ["review", "art/crate.star"], ["review", "none.glb"],
+        ["query", t, '{"parts": "SM_Lamp"}'], ["query", t, '{"parts": true, "asset": "SM_Lamp"}'], ["query", t, '{"parts": "Oak"}'], ["query", "art/crate.star", '{"parts": "all"}'], ["query", "art/crate.star", '{"parts": "Oak"}'], ["query", t, '{"fit": ["Pane_box", "Oak_box"], "asset": "SM_Lamp"}'], ["query", t, '{"fit": ["Pane", "Oak"], "asset": "SM_Lamp"}'], ["query", t, '{"fit": ["Pane"], "asset": "SM_Lamp"}'], ["query", t, '{"fit": ["Pane", "Pine"], "asset": "SM_Lamp"}'],
+        ["query", t, '{"sym": "SM_Jug"}'], ["query", t, '{"see": "Oak", "asset": "SM_Lamp"}'], ["query", t, '{"see": "Oak", "asset": "SM_Lamp", "camera": {"turn": 40}}'], ["query", t, '{"sizes": "SM_Jug"}'], ["query", t, '{"sweep": ["Oak", "Pane"], "asset": "SM_Lamp"}'], ["query", t, '{"sizes": true}'], ["query", t, '{"parts": "SM_Jag"}'], ["query", "empty.star", '{"parts": "all"}'], ["query", t, '{"sym": 3, "asset": "SM_Jug"}'],
+        ["render", t, '{"of": ["SM_Jug"], "size": [200, 260], "samples": 6, "light": "product", "background": "#c8c8c8", "camera": {"turn": 25, "tilt": 10, "lens": 60}, "out": "ref.png"}'], ["render", t, '{"of": ["SM_Lamp"], "size": [200, 260], "samples": 6, "background": "#c8c8c8", "out": "other.png"}'],
+        ["match", t, '{"reference": "ref.png", "asset": "SM_Jug"}'], ["match", t, '{"reference": "ref.png", "asset": "SM_Jug"}'], ["match", t, '{"reference": "other.png", "asset": "SM_Jug"}'], ["match", t, '{"reference": "ref.png", "asset": "SM_Jug", "box": [0.1, 0.1, 0.9, 0.9], "inline": true}'], ["match", t, '{"reference": "ref.png"}'], ["match", t, "reference=none.png", "asset=SM_Jug"], ["match", t, "reference=text.png", "asset=SM_Jug"], ["match", t, "asset=SM_Jug"], ["match", t, "reference=ref.png", "asset=SM_Jag"], ["match", "none.star", "reference=ref.png"], ["match", "bad.star", "reference=ref.png"],
+        ["brief", t], ["brief", t, '{"asset": "SM_Jug", "set": {"must": ["a handle at the side", "a round belly"], "size": [0.2, 0.14, 0.2], "tris": 9000, "reference": "ref.png", "score": {"all": 20}}}'], ["brief", t], ["export", t, "out"], ["review", t, "asset=SM_Jug"], ["brief", t, '{"asset": "SM_Jug", "set": {"odd": 1}}'], ["brief", t, '{"asset": "SM_Jug", "set": {"score": 200}}'], ["brief", t, '{"asset": "SM_Jug", "set": {"reference": "none.png"}}'], ["brief", t, '{"asset": "SM_Jug", "set": 3}'],
+        ["brief", t, '{"asset": "SM_Jug", "met": {"a handle at the side": {"part": "Clay"}}}'], ["brief", t, '{"asset": "SM_Jug", "met": {"a handle at the side": {"part": "Gold"}}}'], ["brief", t, '{"asset": "SM_Jug", "met": {"wings": {"part": "Clay"}}}'], ["brief", t, '{"asset": "SM_Jug", "drop": {"a round belly": "ok"}}'], ["brief", t, '{"asset": "SM_Jug", "drop": {"a round belly": "the customer asked for a slim one on Tuesday"}}'], ["match", t, '{"reference": "ref.png", "asset": "SM_Jug"}'], ["brief", t], ["export", t, "out"], ["export", t, "out", "SM_Lamp"], ["export", t, "out", "SM_Jug"], ["review", t],
+        ["brief", "none.star"], ["brief", "../x.star"], ["brief", t, '{"set": {"must": ["a thing"]}}'], ["brief"],
+        ["snap", t], ["snap", t], ["snap", t, "label=first"], ["snap", t, "against=nothing"], ["snap", t, "against=HEAD"], ["snap", "none.star"], ["snap", "bad.star"], ["snap", "empty.star"], ["snap", "crate.glb"], ["snap"], ["diff", t, "snap"], ["diff", "HEAD", t], ["diff", "art/crate.star", "snap"]])
+    same_files("judged")
+    for s in sides:
+        for g in (["init", "-q"], ["add", "things.star"], ["-c", "user.name=x", "-c", "user.email=x@x", "commit", "-qm", "x"]): subprocess.run(["git", *g], cwd=s.root, env=s.env, check=True, capture_output=True)
+        open(s.root + "/things.star", "w").write(THINGS.replace("(.03, .2), (0, .2)]", "(.04, .24), (0, .24)]").replace("(.1, .1, .2)", "(.1, .1, .25)"))
+    each([["snap", t, "keep=false"], ["snap", t, "against=HEAD", 'meant=["SM_Jug"]'], ["snap", t, "against=first", "keep=false"], ["snap", t, "against=1"], ["diff", t, "HEAD"], ["diff", "snap", t], ["snap", t, "against=HEAD", "label=second"], ["snap", "art/crate.star", "against=HEAD"], ["match", t, '{"reference": "ref.png", "asset": "SM_Jug"}'], ["brief", t], ["review", t]])
+    for s in sides:
+        for f in ("snap/things/snaps.json",): open(f"{s.root}/.relay-art/{f}", "w").write("{[")
+        open(s.root + "/art.brief.json", "w").write("[1,")
+    each([["snap", t], ["brief", t], ["export", t, "out"], ["review", t, "asset=SM_Jug"], ["brief", t, '{"asset": "SM_Jug", "set": {"must": ["a thing"]}}']])
+    same_files("judged again")
 
 def lines():
     lin = []
@@ -184,6 +290,35 @@ def mcp():
     for s in sides: s.run(["stop", "force=true"])
 
 SLOW = 'import_ = 1\na = Asset("SM_Slow")\na.box((1, 1, 1), (0, 0, .5), "Stone")\na.texture({"Stone": tex.like("stone")}, size=2048)\na.done()\n'
+def seen():
+    """The pictures MCP sends: whole ones, one wider than an agent is sent, and what sends none."""
+    things()
+    t = "things.star"
+    calls = [("view", {"recipe": t, "asset": "SM_Lamp", "size": 96}), ("view", {"recipe": t, "asset": "SM_Lamp", "size": 3000, "views": "front"}), ("view", {"recipe": t, "asset": "SM_Jag"}), ("view", {}),
+        ("render", {"path": t, "of": ["SM_Lamp"], "size": 48, "samples": 1}), ("render", {"path": t, "name": "Both"}), ("render", {"path": t, "of": ["SM_Lamp"], "size": [2400, 64], "samples": 1}), ("render", {"path": "none.star"}),
+        ("effect", {"kind": "smoke", "out": "fx/smoke.png", "frames": 4, "size": 256}), ("effect", {"kind": "smok"}), ("film", {"path": t, "figure": "Fire", "size": 48, "frames": 3}),
+        ("diff", {"a": t, "b": "art/crate.star", "picture": True}), ("match", {"path": t, "asset": "SM_Lamp", "reference": ".relay-art/renders/SM_Lamp.png"}), ("match", {"path": t, "asset": "SM_Lamp", "reference": "none.png"}),
+        ("snap", {"path": t, "label": "one"}), ("review", {"path": t, "asset": "SM_Lamp"}), ("brief", {"path": t, "asset": "SM_Lamp"})]
+    text = b"".join(json.dumps({"jsonrpc": "2.0", "id": i, "method": "tools/call", "params": {"name": "art_" + n, "arguments": a}}).encode() + b"\n" for i, (n, a) in enumerate(calls))
+    said = []
+    for s in sides:
+        r = subprocess.run([s.program, "mcp"], cwd=s.root, env=s.env, input=text, capture_output=True, timeout=600)
+        said.append([json.loads(x) for x in r.stdout.decode().splitlines()])
+    alike("seen: every call is answered", (len(calls), len(calls)), tuple(map(len, said)))
+    sent, most = 0, 0
+    for (n, a), *two in zip(calls, *said):
+        each_ = [r.get("result", r).get("content", []) for r in two]
+        x, y = ([p["data"] for p in c if p.get("type") == "image"] for c in each_)
+        for p in x:
+            w = base64.b64decode(p)[16:24]; sent += 1; most = max(most, int.from_bytes(w[:4], "big"), int.from_bytes(w[4:], "big"))
+        alike(f"seen: {n} {a}: its pictures", [hashlib.sha256(p.encode()).hexdigest() for p in x], [hashlib.sha256(p.encode()).hexdigest() for p in y])
+        words = [s.plain(json.dumps([p for p in c if p.get("type") != "image"]).replace('\\"', '"')) for s, c in zip(sides, each_)]
+        alike(f"seen: {n} {a}", *words)
+    print(f"seen: {sent} pictures sent, the longest side {most}")
+    if not sent: raise SystemExit("seen: no picture was sent, so nothing was compared")
+    alike("seen: one was wider than is sent, and was made smaller", True, most == 2048 and "it at full size" in str(said[0]) and "it at full size" in str(said[1]))
+    for s in sides: s.run(["stop", "force=true"])
+
 def ends():
     # Whose is what: a stop ends its own folder's calls, and the daemon once the others have what they wait for.
     for s in sides: open(s.root + "/slow.star", "w").write(SLOW); open(s.top + "/other/slow.star", "w").write(SLOW)
@@ -298,7 +433,9 @@ try:
     for w in WHICH:
         t, n = time.time(), len(told)
         globals()[w]()
-        print(f"{w}: {len(told) - n} held side by side, {time.time() - t:.0f} s", flush=True)
+        print(f"{w}: {len(told) - n} held side by side, {time.time() - t:.0f} s; so far {SAID[0]} answered and {len(REFUSED)} refused alike", flush=True)
+        # Read these: what was meant to be answered and is not compares nothing but a mistake's words.
+        print("refused:\n  " + "\n  ".join(w[:150] for w in REFUSED)); REFUSED.clear()
 finally:
     for s in sides:
         for p in s.daemons:

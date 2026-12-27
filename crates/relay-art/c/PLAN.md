@@ -213,11 +213,14 @@ render/scene.h (FxCharred to Charred, FxPin to V3[2]).
 Where the service is not the Rust, on purpose: **an asset is made in a process of its own** (built/work.c: this program again, `art worker`), and a recipe is run once in one before
 the daemon runs it; what stops it costs that call, which says so, and the recipe lies in `<cache>/stopped/<hash>.star` with a .txt that says which asset and how it ended. Checks, questions and what an
 export writes are still worked out in the daemon itself: a stop there ends it, and the next call starts another. `--local` makes everything in the one program. What is not in C yet is said by
-one table, service/later.c, in the words "not in C yet: ..": view, rig, film, render, effect, convert, grain, match, trace, review, brief, snap; and of the calls that are here, figures, lands, places, physics,
-pictures of a diff, a .glb with bones or clips to be checked, an .fbx, an export whose recipe art.brief.json speaks of. A finished asset is kept whole, not its parts (`stats`: `parts` are zeros), and `cached` is said of
+one table, service/later.c, in the words "not in C yet: ..": rig, film (but for a recipe's effect), convert, trace; and of the calls that are here, figures, lands, places, physics,
+
+a .glb with bones or clips to be checked, an .fbx, a model's file as a body for review, match and snap (service/judge.c, `later`, says so and never passes over it). view, render, effect, grain,
+match, review, brief, snap and a diff's picture are joined in service/join.c, pictures.c and judge.c: what they draw is made in processes of its own too, but for what is painted smaller than it is (a draft)
+or for a game's own files, which the daemon makes itself. A render's `drawn_by`, `scene_mb` and key are the C's own. A finished asset is kept whole, not its parts (`stats`: `parts` are zeros), and `cached` is said of
 one from the disk too when it is painted or breaks. A request is one line of at most 256 MB, a file 2 GB (the Rust has no end); a `root` or a path with a zero in it is refused. A kept asset whose part numbers go past a million is taken for spoilt and made anew. A date in an
 art.toml that is no date is told of in fewer words. A daemon that is started is always this very program (the Rust looks for `relay-art` beside it first). `now`'s file, the socket's place and rights, `stop`, idling and a
-new build in the program's place are as they were. Joined later: a picture sent by MCP (mcp.c says where; it wants src/view.rs, `fit`).
+new build in the program's place are as they were. A picture goes with MCP's answer, at most 2048 a side.
 
 Where world, room and place are not the Rust, on purpose: how steep a land is is summed in two halves, as the Rust does on one thread (its sum over
 threads differs in the last bits); a room's piece of a size of 0 or less, or over 1,000 m, an age or fill outside 0 to 1 and an `open` that is

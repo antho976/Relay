@@ -1,9 +1,9 @@
 // `relay-art mcp`: src/mcp.rs. The art_* tools over MCP's JSON-RPC on stdin and stdout, each one call to the daemon with the server's worktree as
-// root. The Rust also sends the picture of a call that makes one; none of those calls is in C yet (later.c), and whoever joins them adds it
-// where `picture` stands below, a smaller copy of it with src/view.rs, `fit`.
+// root. The picture of a call that makes one goes with its answer, a smaller copy where it is larger than a model takes.
 #define _GNU_SOURCE
 #include "service/daemon.h"
 #include "service/in.h"
+#include "view/view.h"
 #include <errno.h>
 #include <signal.h>
 #include <stdio.h>
@@ -51,6 +51,27 @@ static bool held(Held *h) {
 }
 static void let_go(Held *h) { if (h->is) { client_close(&h->c); mem_close(&h->m); } h->is = false; }
 
+/// What its picture shows, of a call that made one.
+static void shown(Mem *m, Text name, const Tree *a, const char *root, Tree *content) {
+    static const char *const OF[] = {"art_view", "art_film", "art_render", "art_effect", "art_match", "art_trace", "art_review", "art_snap"};
+    enum { SIDE = 2048 };                   // MCP_SIDE
+    bool is = false;
+    Bytes b, small;
+    Text p;
+    uint32_t size[2];
+    for (size_t i = 0; i < sizeof OF / sizeof *OF; i++) is |= recipe_is(name, OF[i]);
+    if (!is || !jot_yes(jot_get(a, "ok")) || (!jot_word(jot_get(a, "preview"), &p) && !jot_word(jot_get(a, "path"), &p))) return;
+    if (service_read(m, p.n && p.p[0] == '/' ? jot_word_of(m, p) : jot_fmt(m, "%s/%.*s", root, TREE_T(p)), false, &b)) return;
+    if (view_fit(m, b.p, b.n, SIDE, 1, &small, size)) {
+        Tree *line = with(m, jot_object(m), "type", "text");
+        jot_set(m, line, "text", jot_say(m, "The picture is shown here at %u x %u; %.*s has it at full size.", size[0], size[1], TREE_T(p)));
+        jot_push(m, content, line);
+        b = small;
+    }
+    Tree *is_ = with(m, with(m, jot_object(m), "type", "image"), "mimeType", "image/png");
+    jot_set(m, is_, "data", jot_words(m, service_base64(m, b.p, b.n)));
+    jot_push(m, content, is_);
+}
 static Tree *call(Held *h, Mem *m, const Tree *msg, const char *root) {
     const Tree *params = jot_get(msg, "params"), *args = jot_get(params, "arguments"), *token = jot_get(jot_get(params, "_meta"), "progressToken");
     Text name = {"", 0}, t;
@@ -74,7 +95,7 @@ static Tree *call(Held *h, Mem *m, const Tree *msg, const char *root) {
     Tree *line = with(m, jot_object(m), "type", "text");
     jot_set(m, line, "text", jot_words(m, t));
     jot_push(m, content, line);
-    // picture: {"type": "image", "mimeType": "image/png", "data": service_base64(..)} of `preview` or `path` goes here
+    shown(m, name, a, root, content);
     jot_set(m, out, "content", content);
     jot_set(m, out, "isError", jot_bool(m, !jot_yes(jot_get(a, "ok"))));
     return out;
