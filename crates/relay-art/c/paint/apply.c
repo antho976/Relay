@@ -465,8 +465,7 @@ static void probe(Call *c, Mem *own, const Sheet *t, Baked *b, const Model *mode
     }
     mem_close(&b->probed);
     mem_open(&b->probed);
-    b->probed.all = next.all;                      // it goes over
-    next.all = NULL;
+    mem_over(&b->probed, &next);
     mem_close(&next);
     b->probes = list;
 }
