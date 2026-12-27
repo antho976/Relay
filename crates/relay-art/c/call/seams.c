@@ -106,6 +106,21 @@ bool call_line_look(CallRead *r, const RBoneRecipes *bones, Text said_, RReal6 *
     *out = both(p.at, way(p.axis, p.side, round_of(&p)));
     return true;
 }
+bool call_line_says(CallRead *r, const RBoneRecipes *bones, const char *name, D3 p, const char **out) {
+    CallLine a, b; char share_[REAL_ROOM], round_[REAL_ROOM];
+    if (!call_line_place(r, bones, recipe_words(rig_words(r->m, "%s:0@0", name)), 0, &a) || !call_line_place(r, bones, recipe_words(rig_words(r->m, "%s:1@0", name)), 0, &b)) return false;
+    const D3 e = dsub(b.at, a.at);
+    const double along = ddot(e, a.axis);
+    if (fabs(along) < 1e-6) return false;
+    const double share = round(ddot(dsub(p, a.at), a.axis) / along * 1e3) / 1e3;
+    const D3 off = dsub(p, on(a.at, e, share));
+    const double turn = atan2(ddot(off, way(a.axis, a.side, 90.)), ddot(off, way(a.axis, a.side, 0.))) * (180. / 3.14159265358979323846264338327950288);
+    size_t n = real_text(share, share_), k = real_text(round(turn * 10.) / 10., round_);
+    if (n > 2 && !memcmp(share_ + n - 2, ".0", 2)) n -= 2;
+    if (k > 2 && !memcmp(round_ + k - 2, ".0", 2)) k -= 2;
+    *out = rig_words(r->m, "%s:%.*s@%.*s", name, (int)n, share_, (int)k, round_);
+    return true;
+}
 typedef struct { NearAsk near; const RBoneRecipes *bones; } Asked;
 static bool ask_look(void *of, Mem *m, const char *at, D3 *from, D3 *to, const char **why) {
     const Asked *a = of; RReal6 l; CallRead r = {m, a->near, NULL};

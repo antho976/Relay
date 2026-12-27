@@ -1,5 +1,5 @@
 // `build` and `check`: a line for each model with what is wrong with it. src/service.rs, `duty_do_build`, `duty_do_check`, `line`.
-#include "service/in.h"
+#include "service/body.h"
 #include "mats/check.h"
 #include "model/model.h"
 #include "service/effect.h"
@@ -22,7 +22,7 @@ static Tree *line(Mem *m, const BuiltOne *o, const CheckSaid *c) {
 static bool bare(const RRecipe *r, const BuiltOne *o, const CheckRules *rules) {
     const Built *b = o->built;
     float size = 0.f;
-    for (int k = 0; k < 3; k++) size = fmaxf(size, b->report.hi.c[k] - b->report.lo.c[k]);
+    for (int k = 0; k < 3; k++) size = mostf(size, b->report.hi.c[k] - b->report.lo.c[k]);
     if (o->is_piece || b->painted || b->worn.n || net_marked(&b->mesh) || !(size >= 0.05f && size < 4.f) || (rules->has_close && !rules->close) || !strncmp(o->name, "SM_Near", 7)) return false;
     // Nobody sculpts grass, or water, or what came by itself.
     for (size_t i = 0; i < r->assets.n; i++) {
@@ -33,6 +33,25 @@ static bool bare(const RRecipe *r, const BuiltOne *o, const CheckRules *rules) {
         if (grown) return false;
     }
     return true;
+}
+/// What a figure's triangles cost, and what its pictures are and are not.
+static void painted(Mem *m, Tree *v, const DutyBody *b, const CheckRules *rules) {
+    Tree *much = service_budget(m, b->all.is, rules->name, rules->budget), *found = jot_there(v, "findings");
+    if (much && found && found->kind == JSON_LIST) jot_push(m, found, much);
+    if (!b->bare) return;
+    jot_set(m, v, "texture", duty_maps_told(m, b->bare));
+    // Its own skin's name is nobody's in the recipe, and needs none to say what it is.
+    JsonOut o = json_out(m, false);
+    recipe_json(&o, recipe_way_RFigureRecipe(), b->recipe);
+    const Text text = {(const char *)o.to.p, o.to.n};
+    RStuffs told = {0};
+    for (size_t i = 0; i < b->all.worn.n; i++) PUSH(m, told, b->all.worn.p[i]);
+    for (size_t i = 0; i <= b->bare->others.n; i++) {
+        const char *n = i ? b->bare->others.p[i - 1].material : b->bare->material;
+        if (jot_find(text, jot_fmt(m, "\"%s\"", n)) == SIZE_MAX) PUSH(m, told, ((RStuff){.name = jot_t(n)}));
+    }
+    const CheckFindings l = check_maps(m, b->bare, rules, false, &told);
+    if (l.n) jot_set(m, v, "texture_findings", check_findings(m, &l));
 }
 static Tree *build(Duty *a, const char *rel) {
     Mem *m = a->m;
@@ -54,7 +73,21 @@ static Tree *build(Duty *a, const char *rel) {
         flaw_in(m, o->name, NULL, jot_get(v, "findings"), &faults);
         if (bare(r, o, rules)) PUSH(m, rough, o->name);
     }
-    if (duty_later_in(a, &made, &only, !only.n)) return NULL;
+    DutyBodies bodies;
+    Tree *figures = jot_list(m);
+    if (!duty_bodies(a, rel, &made, &only, false, &bodies)) return NULL;
+    for (size_t i = 0; i < bodies.n; i++) {
+        const DutyBody *b = &bodies.p[i];
+        Tree *v = duty_measured(a, b);
+        // The tree is for `rig`: here it would be said again at each build.
+        jot_drop(v, "tree");
+        jot_set(m, v, "cached", jot_bool(m, false));
+        jot_set(m, v, "ms", jot_real(m, duty_round2(b->ms)));
+        painted(m, v, b, check_rules(&cfg, b->name));
+        jot_push(m, figures, v);
+        failed += !duty_sound(v);
+        duty_figure_faults(a, v, &faults);
+    }
     flaw_worst_first(m, &faults);
     Tree *v = jot_object(m);
     jot_set(m, v, "recipe", jot_words(m, jot_t(rel)));
@@ -62,6 +95,8 @@ static Tree *build(Duty *a, const char *rel) {
     jot_set(m, v, "failed", jot_whole(m, failed));
     // Before the lesser findings of each model, among which one that ruins the scene was once overlooked.
     if (faults.n) { Tree *l = jot_list(m); for (size_t i = 0; i < faults.n; i++) jot_push(m, l, jot_words(m, jot_t(flaw_line(m, &faults.p[i])))); jot_set(m, v, "fails", l); }
+    const char *hint = duty_body_hint(a, rel, &bodies);
+    if (hint) jot_set(m, v, "skill", jot_words(m, jot_t(hint)));
     // Once a build, not once a model: which are props a player may walk up to, only the agent knows.
     if (rough.n) {
         const char *l = "";
@@ -69,6 +104,7 @@ static Tree *build(Duty *a, const char *rel) {
         jot_set(m, v, "unfinished", jot_say(m, "%s%s: cut shapes with repeating tiles only. One that is seen close wants sculpting and its own pictures: art_spec(\"sculpt\"); art.toml close = false says a class is not", l, rough.n > 3 ? jot_fmt(m, " and %zu more", rough.n - 3) : ""));
     }
     jot_set(m, v, "assets", lines);
+    if (figures->n) jot_set(m, v, "figures", figures);
     Tree *tiles = jot_list(m), *effects = jot_list(m);
     for (size_t i = 0; i < r->tiles.n; i++) {
         const RTile *t = &r->tiles.p[i];
@@ -105,6 +141,19 @@ static Tree *build(Duty *a, const char *rel) {
         jot_push(m, effects, o);
     }
     if (effects->n) jot_set(m, v, "effects", effects);
+    if ((r->falls.n || r->place) && !only.n) {
+        const LevelAll *level;
+        Tree *place = jot_list(m), *physics = jot_list(m);
+        if (!duty_level(a, rel, &made, &level, NULL)) return NULL;
+        for (size_t i = 0; i < level->of.said.n; i++) {
+            JsonWrong w;
+            Tree *s = jot_read(m, level->of.said.p[i], &w);
+            if (!s) give_up("what a level says is no JSON");
+            jot_push(m, jot_there(s, "strew") || jot_there(s, "put") ? place : physics, s);
+        }
+        if (r->falls.n) jot_set(m, v, "physics", physics);
+        if (place->n) jot_set(m, v, "place", place);
+    }
     if (r->warnings.n) {
         Tree *l = jot_list(m);
         for (size_t i = 0; i < r->warnings.n; i++) {
@@ -165,10 +214,14 @@ static Tree *glb(Duty *a, const char *rel) {
     if (!p) return NULL;
     size_t n = strlen(rel);
     if ((why = service_read(m, p, false, &b))) return WRONG(a, "%s: %s", rel, why);
-    if (!strcasecmp(rel + n - 4, ".fbx")) return duty_do_not_yet(a, "a model that is no .glb");
-    bool moves;
-    if ((why = still(m, &b, &moves))) return WRONG(a, "%s: %s", rel, why);
-    if (moves) return duty_do_not_yet(a, "a file with bones or clips");
+    bool moves = !strcasecmp(rel + n - 4, ".fbx");
+    if (!moves && (why = still(m, &b, &moves))) return WRONG(a, "%s: %s", rel, why);
+    if (moves) {
+        FigureCall *k = duty_figures(a);
+        Tree *v = service_file_said(k, rel);
+        if (!v) a->wrong = k->wrong;
+        return v;
+    }
     const char *stem = strrchr(p, '/') + 1, *dot = strrchr(stem, '.');
     why = import_glb(m, b.p, b.n, (Named){stem, dot && dot != stem ? (size_t)(dot - stem) : strlen(stem)}, &f);
     if (why) return WRONG(a, "%s", why);

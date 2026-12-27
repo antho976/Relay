@@ -30,3 +30,14 @@ bool level_let_fall(Mem *m, RPlaceds stood, RFalls falls, const FallThing *thing
     for (size_t i = 0; i < l.said.n; i++) { JsonOut o = json_out(m, false); json_put(&o, &l.said.p[i]); PUSH(m, *said, (Text){(const char *)o.to.p, o.to.n}); }
     return true;
 }
+Json level_weighed(Mem *m, const FallThing *t, const double *mass, const char *of, unsigned threads) {
+    PhAsset made = {0};
+    Shop s = {t, 1, &made, m};
+    return phys_thing(m, built(&s, word(m, t->name)), &(PhMade){.has_mass = mass != NULL, .mass = mass ? *mass : 0., .of = of}, threads);
+}
+Json level_holds(Mem *m, RPlaceds placed, const FallThing *things, size_t n, double seconds, unsigned threads) {
+    size_t cap = 0;
+    Shop s = {things, n, mem_grow(m, NULL, &cap, n + 1, sizeof *s.made), m};
+    const PhShop shop = {.of = &s, .built = built};
+    return phys_holds(m, placed, &shop, seconds, threads);
+}

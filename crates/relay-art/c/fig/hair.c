@@ -104,7 +104,7 @@ bool fig_hair(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, Figu
 }
 void fig_hair_onto(Mem *m, const struct FigHair *h, Figure *f, Figure *lods, size_t many, FigMaps *maps) {
     for (size_t i = 0; i < h->of.n; i++) {
-        const GroomCards *c = &h->of.p[i]; FigMap k = {.material = c->mat, .within = true};
+        const GroomCards *c = &h->of.p[i]; FigMap k = {.material = c->mat, .size = c->size, .within = true, .drawings = c->drawings};
         groom_cards_onto(m, c, f, lods, many);
         for (size_t j = 0; j < c->files.n; j++) SPOT(k.file, c->files.p[j].is) = c->files.p[j].png;
         PUSH(m, *maps, k);

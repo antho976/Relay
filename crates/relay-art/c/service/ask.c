@@ -1,5 +1,6 @@
 // `query` and `where`: numbers instead of pictures. src/service.rs, `duty_do_query`, `duty_do_where`, `scene`, `one`.
-#include "service/in.h"
+#include "service/body.h"
+#include "level/fall.h"
 #include <float.h>
 
 /// The placed items of a recipe, or every asset at the origin when it places none.
@@ -8,12 +9,14 @@ static bool scene(Duty *a, const char *rel, Made *made, QueryItems *out) {
     *out = (QueryItems){0};
     if (!duty_made(a, rel, NULL, made)) return false;
     const RRecipe *r = made->r.recipe;
-    if (r->falls.n || r->place) { duty_do_not_yet(a, r->falls.n ? "physics" : "places"); return false; }
+    const LevelAll *level;
+    if (!duty_level(a, rel, made, &level, NULL)) return false;
+    const RPlaceds *placed = &level->placed;
     static const Xf STILL = {{{1.f, 0.f, 0.f, 0.f}, {0.f, 1.f, 0.f, 0.f}, {0.f, 0.f, 1.f, 0.f}}};
     unsigned threads = a->tool->threads;
-    if (!r->placed.n) for (size_t i = 0; i < made->ones.n; i++) { const BuiltOne *o = &made->ones.p[i]; PUSH(m, *out, query_item(m, o->name, o->built, duty_asset(r, o->name), &STILL, NULL, threads)); }
-    for (size_t i = 0; i < r->placed.n; i++) {
-        const RPlaced *p = &r->placed.p[i];
+    if (!placed->n) for (size_t i = 0; i < made->ones.n; i++) { const BuiltOne *o = &made->ones.p[i]; PUSH(m, *out, query_item(m, o->name, o->built, duty_asset(r, o->name), &STILL, NULL, threads)); }
+    for (size_t i = 0; i < placed->n; i++) {
+        const RPlaced *p = &placed->p[i];
         const char *name = jot_word_of(m, p->mesh);
         const BuiltOne *o = duty_one(&made->ones, name);
         if (o) PUSH(m, *out, query_placed(m, p, o->built, duty_asset(r, name), threads));
@@ -50,6 +53,62 @@ static Tree *box(Duty *a, const char *rel, const char *n) {
 }
 static const QueryItem *find(const QueryItems *l, const Tree *n) { for (size_t i = 0; i < l->n; i++) if (jot_is(n, l->p[i].asset) || jot_is(n, l->p[i].label)) return &l->p[i]; return NULL; }
 static Tree *none(Mem *m, const char *key, const char *why) { Tree *v = under(m, key, jot_null(m)); jot_set(m, v, "why", jot_words(m, jot_t(why))); return v; }
+
+static FallThing falls(Mem *m, const RRecipe *r, const BuiltOne *o) {
+    const RAssetRecipe *is = duty_asset(r, o->name);
+    const Built *b = o->built;
+    RTexts *mats = NEW(m, RTexts, {0});
+    struct { FallPiece *p; size_t n, cap; } pieces = {0};
+    for (size_t i = 0; i < b->mats.n; i++) PUSH(m, *mats, jot_t(b->mats.p[i]));
+    for (size_t i = 0; i < b->pieces.n; i++) {
+        RTexts *own = NEW(m, RTexts, {0});
+        for (size_t k = 0; k < b->pieces.p[i].is->mats.n; k++) PUSH(m, *own, jot_t(b->pieces.p[i].is->mats.p[k]));
+        PUSH(m, pieces, ((FallPiece){&b->pieces.p[i].is->mesh, own, b->pieces.p[i].at}));
+    }
+    return (FallThing){jot_t(o->name), &b->mesh, mats, pieces.p, pieces.n, is && is->done && (is->done->collide.is == COLLIDE_MESH || is->done->collide.is == COLLIDE_NO)};
+}
+static Tree *physics(Duty *a, const char *rel, const Tree *q) {
+    Mem *m = a->m;
+    const char *n = duty_said(a, q, "physics");
+    const unsigned threads = a->tool->threads;
+    Made made;
+    if (n) {
+        Words only = {0};
+        double mass;
+        const bool heavy = duty_number(q, "mass", &mass);
+        PUSH(m, only, n);
+        if (!duty_made(a, rel, &only, &made)) return NULL;
+        for (size_t i = 0; i < made.r.recipe->figures.n; i++) if (recipe_is(made.r.recipe->figures.p[i].name, n)) return WRONG(a, "%s has bones: rig says what its bodies weigh once a clip has c.ragdoll()", n);
+        if (!made.ones.n) return WRONG(a, "%s is not an asset of %s (or has no done())", n, rel);
+        const FallThing t = falls(m, made.r.recipe, &made.ones.p[0]);
+        const Json j = level_weighed(m, &t, heavy ? &mass : NULL, duty_said(a, q, "made_of"), threads);
+        return under(m, "physics", jot_of(m, &j));
+    }
+    // The level: where all came to rest, and whether it stays so.
+    const LevelAll *level;
+    if (!duty_made(a, rel, NULL, &made) || !duty_level(a, rel, &made, &level, NULL)) return NULL;
+    if (!level->placed.n) return WRONG(a, "the recipe places nothing: {\"physics\": \"SM_X\"} asks of one asset, put() or physics.pile() make a level");
+    struct { FallThing *p; size_t n, cap; } all = {0};
+    double seconds = 3.;
+    duty_number(q, "seconds", &seconds);
+    for (size_t i = 0; i < made.ones.n; i++) PUSH(m, all, falls(m, made.r.recipe, &made.ones.p[i]));
+    const Json j = level_holds(m, level->placed, all.p, all.n, least(most(seconds, 0.1), 30.), threads);
+    Tree *v = under(m, "physics", jot_of(m, &j));
+    if (jot_yes(jot_get(q, "places"))) {
+        Tree *l = jot_list(m);
+        for (size_t i = 0; i < level->placed.n; i++) {
+            const RPlaced *p = &level->placed.p[i];
+            Tree *o = jot_list(m), *at = jot_list(m), *rot = jot_list(m);
+            for (int k = 0; k < 3; k++) { jot_push(m, at, jot_real(m, p->at.c[k])); jot_push(m, rot, jot_real(m, p->rot.c[k])); }
+            jot_push(m, o, jot_words(m, p->mesh));
+            jot_push(m, o, at);
+            jot_push(m, o, rot);
+            jot_push(m, l, o);
+        }
+        jot_set(m, v, "places", l);
+    }
+    return v;
+}
 
 Tree *duty_do_query(Duty *a) {
     Mem *m = a->m;
@@ -95,7 +154,7 @@ Tree *duty_do_query(Duty *a) {
         float x, y, top = -FLT_MAX;
         if (v->kind != JSON_LIST || !real32(jot_at(v, 0), &x) || !real32(jot_at(v, 1), &y)) return WRONG(a, "height is [x, y]: how high the topmost thing there is");
         if (!scene(a, rel, &made, &items)) return NULL;
-        for (size_t k = 0; k < items.n; k++) top = fmaxf(top, items.p[k].box.hi.c[2]);
+        for (size_t k = 0; k < items.n; k++) top = mostf(top, items.p[k].box.hi.c[2]);
         V3 from = v3(x, y, top + 1.f);
         Tree *hit = query_ray(m, &items, from, v3(0.f, 0.f, -1.f), query_across(&items, from));
         if (!hit) return none(m, "height", query_missed(m, &items, made.r.recipe, NULL));
@@ -115,12 +174,12 @@ Tree *duty_do_query(Duty *a) {
         if (!duty_config(a, &cfg) || !scene(a, rel, &made, &items)) return NULL;
         if (!real32(jot_get(q, "gap"), &gap)) gap = cfg.has_gap ? cfg.gap : 0.002f;
         Tree *found = query_layout(m, &items, cfg.has_room ? cfg.room : NULL, gap, embeds, &cfg), *o = jot_object(m);
-        jot_set(m, o, "placed", jot_whole(m, made.r.recipe->placed.n ? (int64_t)items.n : 0));
+        jot_set(m, o, "placed", jot_whole(m, made.r.recipe->placed.n || made.r.recipe->falls.n || made.r.recipe->place ? (int64_t)items.n : 0));
         jot_set(m, o, "ok", jot_bool(m, !found->n));
         jot_set(m, o, "findings", found);
         return o;
     }
-    if (there(q, "physics")) return duty_do_not_yet(a, "physics");
+    if (there(q, "physics")) return physics(a, rel, q);
     static const char *const PARTS[] = {"fit", "sweep", "parts", "sizes", "sym", "see"};
     for (size_t k = 0; k < sizeof PARTS / sizeof *PARTS; k++) if (there(q, PARTS[k])) return duty_measure(a, rel, q);
     return WRONG(a, "q is one of bbox, clearance, section, ray, at, layout, physics, and of parts: fit, sweep, parts, sizes, sym, see");

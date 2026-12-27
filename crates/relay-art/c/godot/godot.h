@@ -1,9 +1,9 @@
 // What an export for Godot has beside its models, so that nothing there is left to set by hand: src/godot.rs, whose head says why it is done so.
 // A .tres for each material, a .import for each file, and the script that puts them on, told by the .glb's own `extras`. What a person changed
-// there is known by its hash in the manifest and left as it is. A figure's body (sockets, a ragdoll, clips) is still to come: `GodotModel` is
-// where it goes.
+// there is known by its hash in the manifest and left as it is. A figure's body (sockets, a ragdoll, clips) is body.h's.
 #pragma once
 #include "make/in.h"
+#include "godot/body.h"
 #include "tree/tree.h"
 
 typedef struct { const char *name; Bytes b; } GodotFile;
@@ -13,8 +13,9 @@ typedef struct GodotKit GodotKit;
 GodotKit *godot_kit(Mem *m, const char *dir, const char *recipe);
 /// A repeating picture as a material of its own, for walls and floors and for every slot of that name.
 void godot_tile(GodotKit *k, const char *name, const Maps *maps, double metres);
-/// `far`: its sparser versions by the names of their files. `whole`: of a broken piece, the whole, whose pictures it wears.
-typedef struct { const char *name; const Bytes *glb; GodotFiles far; const Maps *maps; const char *whole; } GodotModel;
+/// `far`: its sparser versions by the names of their files. `whole`: of a broken piece, the whole, whose pictures it wears. `body`: of a
+/// figure, what is on its bones; NULL for what stands still.
+typedef struct { const char *name; const Bytes *glb; GodotFiles far; const Maps *maps; const char *whole; const GodotBody *body; } GodotModel;
 /// Its files as Godot takes them, after those in `out`, and what its slots wear.
 Tree *godot_model(GodotKit *k, const GodotModel *of, GodotFiles *out);
 void godot_picture(GodotKit *k, const char *file);              // how it is imported, where nobody said so yet

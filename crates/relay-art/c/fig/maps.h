@@ -13,5 +13,7 @@ typedef struct {
     Bytes file[FIG_KINDS];
     bool grained; float metres, strength;   // of its fine tiles
     FigBesides beside;              // the files that go beside the model, by how their names end; none when all is within
+    const struct Maps *made;        // the set of c/paint it was painted as, with all that is said of it; NULL: pictures of hair, made of so many `drawings`
+    size_t drawings;
 } FigMap;
 LIST(FigMap, FigMaps);              // the model's own set first, then the others

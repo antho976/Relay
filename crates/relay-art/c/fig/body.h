@@ -62,11 +62,11 @@ bool fig_let_go(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, Fi
 bool fig_painted(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, FigMaps *maps, RSpan *at, const char **why);
 void fig_untinted(Mem *m, Mesh *mesh);
 
-// ---- thin.c: a figure with less of it, or elsewhere
+// ---- thin.c: a figure with less of it
 Figure fig_with(Mem *m, const Figure *f, Flags keep);                       // only these faces, with the points they use (with_faces)
 /// With about `tris` triangles, by how it goes in clips of the same bones. Points kept are points there were.
 bool fig_fewer(Mem *m, const Figure *f, Clips clips, size_t tris, unsigned threads, Figure *out, const char **why);
-Figure fig_turned(Mem *m, const Figure *f, float degrees, float scale);     // round Z, and made larger: bones, skin and clips alike (calls.rs)
+Figure judge_turned(Mem *m, const Figure *f, float degrees, float scale);   // judge/taken.c: round Z, and made larger
 void fig_raised(Mem *m, Figure *f);                                         // in its shoes it stands higher (fitted/mod.rs)
 Mesh fig_lent(Mem *m, const Mesh *of);                                      // the same values in a list of layers of its own
 /// build::join and finish::finish of what is put on a figure, `solid::fewer`, and UVs in metres.

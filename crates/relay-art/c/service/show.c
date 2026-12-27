@@ -1,6 +1,6 @@
 // `show`: what an agent puts before the person, in the Viewport tab of Relay's window. The tab reads `.relay-art/viewport/state.json` in the
 // chat's folder and draws the .glb files beside it, each named by what it was made of. src/show.rs, whose head says the rest.
-#include "service/in.h"
+#include "service/body.h"
 #include "paint/shot.h"
 #include "service/facts.h"
 #include "service/packed.h"
@@ -201,22 +201,45 @@ static bool state_write(Duty *a, Tree *steps) {
     return true;
 }
 
+/// An asset's file with its pictures in it, wherever the recipe puts them for the game.
+static Maps within_file(Mem *m, const Maps *x) {
+    Maps o = *x;
+    o.out = OUT_GLB;
+    o.others = (MapsList){0};
+    for (size_t i = 0; i < x->others.n; i++) PUSH(m, o.others, within_file(m, &x->others.p[i]));
+    return o;
+}
+
 // ---- the file that is drawn
-typedef enum { SHOWN_ASSET, SHOWN_SCENE, SHOWN_TILE, SHOWN_FILE } ShownKind;
-typedef struct { const char *name; V3 put; ShownKind kind; const BuiltOne *one; const RTile *tile; Mesh slab; const Maps *maps; Bytes file; const char *path; } Shown1;
+typedef enum { SHOWN_ASSET, SHOWN_SCENE, SHOWN_TILE, SHOWN_FILE, SHOWN_BODY } ShownKind;
+typedef struct { const char *name; V3 put; ShownKind kind; const BuiltOne *one; const RTile *tile; Mesh slab; const Maps *maps; Bytes file; const char *path; const DutyBody *body; const struct Figure *is; const FigMaps *worn; } Shown1;
 LIST(Shown1, Things);
 /// A part as the window names it, with the line that made it ("" for none).
 typedef struct { const char *name, *from; } PartSaid;
 LIST(PartSaid, PartsSaid);
-typedef struct { const char *key; Things things; Made made; } Shown;
+typedef struct { const char *key; Things things; Made made; const RPlaceds *placed; } Shown;
 static const char *file_of(Mem *m, const Shown *s) { return jot_fmt(m, "%s.glb", s->key); }
 
 static void box_of(const Shown *s, const Shown1 *t, V3 *lo, V3 *hi) {
-    Box3 b;
-    *lo = *hi = v3(0.f, 0.f, 0.f);
-    if (t->kind != SHOWN_ASSET && t->kind != SHOWN_TILE) return;
-    if (mesh_box(t->kind == SHOWN_ASSET ? &t->one->built->mesh : &t->slab, &b)) { *lo = b.lo; *hi = b.hi; }
-    (void)s;
+    Box3 b = {0};
+    const Mesh *of = t->kind == SHOWN_ASSET ? &t->one->built->mesh : t->kind == SHOWN_TILE ? &t->slab : t->kind == SHOWN_BODY ? service_mesh(t->is).mesh : NULL;
+    bool any = of && mesh_box(of, &b);
+    for (size_t i = 0; t->kind == SHOWN_SCENE && i < s->placed->n; i++) {
+        const RPlaced *p = &s->placed->p[i];
+        const BuiltOne *o = NULL;
+        for (size_t k = 0; k < s->made.ones.n && !o; k++) if (recipe_is(p->mesh, s->made.ones.p[k].name)) o = &s->made.ones.p[k];
+        Box3 own;
+        if (!o || !mesh_box(&o->built->mesh, &own)) continue;
+        const Xf at = xf_at(d3(p->at.c[0], p->at.c[1], p->at.c[2]), d3(p->rot.c[0], p->rot.c[1], p->rot.c[2]));
+        for (int c = 0; c < 8; c++) {
+            const V3 q = xf_point(&at, v3(c & 1 ? own.hi.c[0] : own.lo.c[0], c & 2 ? own.hi.c[1] : own.lo.c[1], c & 4 ? own.hi.c[2] : own.lo.c[2]));
+            if (!any) b = (Box3){q, q};
+            any = true;
+            for (int k = 0; k < 3; k++) { b.lo.c[k] = leastf(b.lo.c[k], q.c[k]); b.hi.c[k] = mostf(b.hi.c[k], q.c[k]); }
+        }
+    }
+    *lo = any ? b.lo : v3(0.f, 0.f, 0.f);
+    *hi = any ? b.hi : v3(0.f, 0.f, 0.f);
 }
 /// Rows of things that nothing places, a step between them, on one floor.
 static void side_by_side(Mem *m, const Shown *s, Things *l) {
@@ -231,14 +254,14 @@ static void side_by_side(Mem *m, const Shown *s, Things *l) {
         Box3 b;
         box_of(s, &l->p[i], &b.lo, &b.hi);
         PUSH(m, r, b);
-        mean += (double)fmaxf(SIZE(i, 0), SIZE(i, 1));
+        mean += (double)mostf(SIZE(i, 0), SIZE(i, 1));
         all_ += (double)SIZE(i, 0);
-        deep = fmaxf(deep, SIZE(i, 1));
-        widest = fmaxf(widest, SIZE(i, 0));
+        deep = mostf(deep, SIZE(i, 1));
+        widest = mostf(widest, SIZE(i, 0));
     }
-    float gap = fmaxf((float)mean / (float)n * 0.25f, 0.02f), all = (float)all_;
+    float gap = mostf((float)mean / (float)n * 0.25f, 0.02f), all = (float)all_;
     // About twice as wide as it is deep; a handful stays one row.
-    float wide_ = n <= 5 ? FLT_MAX : fmaxf(sqrtf((all + gap * (float)n) * (deep + gap) * 2.f), widest);
+    float wide_ = n <= 5 ? FLT_MAX : mostf(sqrtf((all + gap * (float)n) * (deep + gap) * 2.f), widest);
     for (size_t i = 0; i <= n; i++) {
         if (i == n || (x > 0.f && x + SIZE(i, 0) > wide_)) {
             for (size_t k = first; k < i; k++) l->p[k].put.c[0] -= (x - gap) / 2.f;
@@ -250,16 +273,28 @@ static void side_by_side(Mem *m, const Shown *s, Things *l) {
         V3 low = r.p[i].lo;
         l->p[i].put = v3(x - low.c[0], y - low.c[1], -low.c[2]);
         x += SIZE(i, 0) + gap;
-        row = fmaxf(row, SIZE(i, 1));
+        row = mostf(row, SIZE(i, 1));
     }
 }
 /// Its parts as a person points at them, and which of these each number of the mesh's `part` layer is: what one line of a recipe made of one
 /// material is one part.
 static PartsSaid parts_said(Mem *m, const RRecipe *r, const Shown1 *t, Ids *of) {
     PartsSaid l = {0};
-    if (t->kind != SHOWN_ASSET) return l;
-    const RAssetRecipe *a = duty_asset(r, t->one->built->name);
+    if (t->kind != SHOWN_ASSET && !t->body) return l;
+    const RAssetRecipe *a = t->body ? NULL : duty_asset(r, t->one->built->name);
     const RSpan *own = r->assets.n ? &r->assets.p[0].span : r->figures.n ? &r->figures.p[0].span : NULL;
+    if (t->body) {
+        const RWorns *worn = &t->body->recipe->parts;
+        const FigureParts all = service_parts(m, t->is, worn->n);
+        for (size_t i = 0; i < all.n; i++) {
+            const RSpan *at = all.p[i].worn < worn->n ? &worn->p[all.p[i].worn].part.span : NULL;
+            const PartSaid one = {all.p[i].name, !at ? "" : !own || recipe_alike(own->file, at->file) ? jot_fmt(m, "line %u", at->line) : jot_fmt(m, "%.*s:%u", TREE_T(at->file), at->line)};
+            size_t k = 0;
+            while (k < l.n && (strcmp(l.p[k].name, one.name) || strcmp(l.p[k].from, one.from))) k++;
+            if (k == l.n) PUSH(m, l, one);
+            PUSH(m, *of, (uint32_t)k);
+        }
+    }
     for (size_t i = 0; a && i < a->parts.n; i++) {
         const RPart *p = &a->parts.p[i];
         const char *line = !own || recipe_alike(own->file, p->span.file) ? jot_fmt(m, "line %u", p->span.line) : jot_fmt(m, "%.*s:%u", TREE_T(p->span.file), p->span.line);
@@ -296,20 +331,28 @@ static bool shown_file(Duty *a, const From *from, Shown *out) {
         const char *p = service_inside(m, a->root, jot_t(rel), &a->wrong);
         if (!p) return false;
         if ((why = service_read(m, p, false, &b))) return WRONG(a, "%s: %s", rel, why);
-        if (!strcasecmp(rel + strlen(rel) - 4, ".fbx")) { duty_do_not_yet(a, "a model that is no .glb"); return false; }
         bytes_put(m, &told, b.p, b.n);
-        PUSH(m, out->things, (Shown1){.name = name_of(m, from), .kind = SHOWN_FILE, .file = b, .path = p});
+        if (!strcasecmp(rel + strlen(rel) - 4, ".fbx")) {
+            FigureCall *k = duty_figures(a);
+            struct Figure *f = fig_room(k->own);
+            FigMaps *worn = NEW(m, FigMaps, {0});
+            static const FigWant ALL;
+            if (!service_figure(k, rel, NULL, &ALL, f, worn, NULL)) { a->wrong = k->wrong; return false; }
+            PUSH(m, out->things, ((Shown1){.name = name_of(m, from), .kind = SHOWN_BODY, .is = f, .worn = worn}));
+        } else PUSH(m, out->things, (Shown1){.name = name_of(m, from), .kind = SHOWN_FILE, .file = b, .path = p});
     } else {
         if (!jot_ends(jot_t(rel), ".star")) return WRONG(a, "%s: show takes a recipe (.star), a .glb or an .fbx", rel);
         if (!duty_made(a, rel, &from->of, &out->made)) return false;
         const RRecipe *r = out->made.r.recipe;
         const BuiltOnes *ones = &out->made.ones;
         JsonOut j = json_out(m, false);
-        if (duty_later_in(a, &out->made, &from->of, !from->of.n)) return false;
         // A recipe that places things is shown as it places them.
-        if (!from->of.n && r->placed.n) {
+        if (!from->of.n && (r->placed.n || r->falls.n || r->place)) {
+            const LevelAll *level;
+            if (!duty_level(a, rel, &out->made, &level, NULL)) return false;
+            out->placed = &level->placed;
             for (size_t i = 0; i < ones->n; i++) bytes_put(m, &told, ones->p[i].built->key, 32);
-            recipe_json(&j, recipe_way_RPlaceds(), &r->placed);
+            recipe_json(&j, recipe_way_RPlaceds(), out->placed);
             bytes_put(m, &told, j.to.p, j.to.n);
             PUSH(m, out->things, (Shown1){.name = name_of(m, from), .kind = SHOWN_SCENE});
         } else for (size_t i = 0; i < ones->n; i++) {
@@ -318,12 +361,21 @@ static bool shown_file(Duty *a, const From *from, Shown *out) {
             bytes_put(m, &told, o->built->key, 32);
             PUSH(m, out->things, (Shown1){.name = o->name, .kind = SHOWN_ASSET, .one = o});
         }
+        DutyBodies bodies;
+        if (!duty_bodies(a, rel, &out->made, &from->of, false, &bodies)) return false;
+        for (size_t i = 0; i < bodies.n; i++) {
+            const DutyBody *b = NEW(m, DutyBody, bodies.p[i]);
+            FigMaps *worn = NEW(m, FigMaps, {0});
+            if (b->maps) { const Maps in = within_file(m, b->maps); make_figure_maps(m, &in, worn, a->tool->threads); }
+            bytes_put(m, &told, b->all.key, 32);
+            PUSH(m, out->things, ((Shown1){.name = b->name, .kind = SHOWN_BODY, .body = b, .is = b->all.is, .worn = worn}));
+        }
         // Tiles are for painting with: one is shown when it is asked for, or there is nothing else.
         for (size_t i = 0; i < r->tiles.n; i++) {
             const RTile *t = &r->tiles.p[i];
             const char *name = jot_word_of(m, t->name);
             bool cached;
-            if (from->of.n ? !duty_among(&from->of, name) : ones->n > 0) continue;
+            if (from->of.n ? !duty_among(&from->of, name) : ones->n > 0 || bodies.n) continue;
             j = json_out(m, false);
             recipe_json(&j, recipe_way_RTile(), t);
             bytes_put(m, &told, j.to.p, j.to.n);
@@ -367,14 +419,6 @@ void service_guess(Text name, float color[3], float *metal, float *rough, float 
     *metal = g.metal;
     *rough = g.rough;
     *glass = g.glass;
-}
-/// An asset's file with its pictures in it, wherever the recipe puts them for the game.
-static Maps within_file(Mem *m, const Maps *x) {
-    Maps o = *x;
-    o.out = OUT_GLB;
-    o.others = (MapsList){0};
-    for (size_t i = 0; i < x->others.n; i++) PUSH(m, o.others, within_file(m, &x->others.p[i]));
-    return o;
 }
 bool duty_file(Duty *a, const Built *b, Bytes *out) {
     Mem *m = a->m;
@@ -438,6 +482,18 @@ static bool whole_file(Duty *a, const Shown *s, Bytes *out) {
                 if (of.n) { p.runs = PACKED_EACH; p.each = runs(m, &b->mesh, b->mats.n, &of, first); }
             }
             why = packed_add(into, &p);
+        } else if (t->kind == SHOWN_BODY) {
+            const FigureMesh is = service_mesh(t->is);
+            p.glb = service_glb(m, t->is, t->worn);
+            if (many) { p.runs = PACKED_ALL; p.all = whole_part(m, table, t->name, "", at); }
+            else {
+                Ids of = {0};
+                PartsSaid l = parts_said(m, r, t, &of);
+                uint32_t first = (uint32_t)table->n;
+                for (size_t k = 0; k < l.n; k++) jot_push(m, table, part_tree(m, l.p[k].name, l.p[k].from));
+                if (of.n) { p.runs = PACKED_EACH; p.each = runs(m, is.mesh, is.many, &of, first); }
+            }
+            why = packed_add(into, &p);
         } else if (t->kind == SHOWN_TILE) {
             Maps in = within_file(m, t->maps);
             Words mats = {0};
@@ -455,8 +511,8 @@ static bool whole_file(Duty *a, const Shown *s, Bytes *out) {
             LIST(PackedPiece, Pieces);
             Pieces by = {0};
             Ids count = {0};
-            for (size_t k = 0; k < r->placed.n; k++) {
-                const RPlaced *q = &r->placed.p[k];
+            for (size_t k = 0; k < s->placed->n; k++) {
+                const RPlaced *q = &s->placed->p[k];
                 const char *name = jot_word_of(m, q->mesh);
                 const BuiltOne *o = duty_one(&s->made.ones, name);
                 if (!o) continue;
@@ -605,7 +661,7 @@ Tree *duty_do_show(Duty *a) {
         if (!is) return no(a, "clip", w, facts.clips.p, facts.clips.n);
         jot_set(m, step, "clip", jot_words(m, jot_t(is)));
     }
-    if (finite_of(a->req, "time", &x)) jot_set(m, step, "time", jot_real(m, fmax(x, 0.)));
+    if (finite_of(a->req, "time", &x)) jot_set(m, step, "time", jot_real(m, most(x, 0.)));
     Tree *pinned = pins(a, &facts);
     if (!pinned) return NULL;
     if (pinned->n) jot_set(m, step, "pins", pinned);

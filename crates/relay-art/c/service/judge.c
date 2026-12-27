@@ -21,6 +21,12 @@ static bool body_of(Duty *a, const Made *made, const BuiltOne *o, BodyOf *out) {
     review_looks(m, out, glb.p, glb.n, &a->tool->tiles, a->tool->threads);
     return true;
 }
+/// Whether a figure is among what is asked for: c/review has no body with bones yet.
+static bool bones(Duty *a, const Made *of, const Words *only) {
+    const RRecipe *r = of->r.recipe;
+    for (size_t i = 0; i < r->figures.n; i++) if (!only || !only->n || duty_among(only, jot_word_of(a->m, r->figures.p[i].name))) { duty_do_not_yet(a, "a figure as a body (match, review, brief, snap, parts)"); return true; }
+    return false;
+}
 /// Whether that is so because something is not in C yet: then it is that answer, whatever is made of it.
 static bool not_yet(Bodies *k) {
     Text t;
@@ -58,7 +64,7 @@ static bool one_of(Bodies *k, const char *rel, const char *name, const Built **i
     }
     PUSH(m, only, name);
     if (!duty_make(a, rel, &only, &made)) return not_yet(k);
-    if (duty_later_in(a, &made, &only, false)) return not_yet(k);
+    if (bones(a, &made, &only)) return not_yet(k);
     if (!made.ones.n) return WRONG(a, "%s is not an asset of %s (or has no done())", name, rel);
     *is = made.ones.p[0].built;
     return body_of(a, &made, &made.ones.p[0], out);
@@ -77,7 +83,7 @@ static bool prints(const void *of, Mem *m, const char *rel, Text recipe, SnapPri
     Made made = {0};
     bytes_put(m, &made.text, recipe.p, recipe.n);
     if (!duty_run(k->a, rel, &made) || !duty_make(k->a, rel, NULL, &made)) return said_no(k, bad);
-    if (duty_later_in(k->a, &made, NULL, false)) { not_yet(k); return said_no(k, bad); }
+    if (bones(k->a, &made, NULL)) { not_yet(k); return said_no(k, bad); }
     for (size_t i = 0; i < made.ones.n; i++) {
         BodyOf b;
         if (!body_of(k->a, &made, &made.ones.p[i], &b)) return said_no(k, bad);
@@ -117,7 +123,7 @@ Tree *duty_do_review(Duty *a) {
     if ((one = duty_said(a, a->req, "asset")) || (one = duty_said(a, a->req, "figure"))) PUSH(m, only, one);
     if (!leave_read(m, star, req, &leaves, &why)) return WRONG(a, "%s", why);
     if (duty_figure_file(rel)) { Bodies k = {a, NULL}; const Built *is; BodyOf b; one_of(&k, rel, NULL, &is, &b); return NULL; }
-    if (!duty_config(a, &cfg) || !duty_made(a, rel, &only, &made) || duty_later_in(a, &made, &only, false)) return NULL;
+    if (!duty_config(a, &cfg) || !duty_made(a, rel, &only, &made) || bones(a, &made, &only)) return NULL;
     LIST(VerdictOf, Seens);
     Seens all = {0};
     BriefBodies bodies = {0};

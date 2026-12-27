@@ -152,11 +152,11 @@ static const char *material(Mem *m, const Tree *of, const Worn *worn) {
         D3 through = base, k;
         double far;
         if (jot_f64(jot_get(v, "attenuationDistance"), &far) && three(jot_get(v, "attenuationColor"), &k)) {
-            double deep = real(jot_get(v, "thicknessFactor"), 0.01) / fmax(far, 1e-6);
-            for (int i = 0; i < 3; i++) through.c[i] = pow(fmax(k.c[i], 1e-4), deep);
+            double deep = real(jot_get(v, "thicknessFactor"), 0.01) / most(far, 1e-6);
+            for (int i = 0; i < 3; i++) through.c[i] = pow(most(k.c[i], 1e-4), deep);
         }
         double least_ = 1.;
-        for (int i = 0; i < 3; i++) least_ = fmin(least_, through.c[i]);
+        for (int i = 0; i < 3; i++) least_ = least(least_, through.c[i]);
         double a = picture(worn, PIC_COLOR) ? 0.25 : held(1. - least_, 0.06, 0.75);
         for (int i = 0; i < 3; i++) through.c[i] = held((through.c[i] - (1. - a)) / a, 0., 1.);
         SET(&o, "transparency", "1");
@@ -200,7 +200,7 @@ static const char *material(Mem *m, const Tree *of, const Worn *worn) {
         // A nap on what is seen through or soft: its rim, which is bright in shadow too, so little of it. Godot's is three times what white cloth
         // in full light is.
         SET(&o, "rim_enabled", "true");
-        SET(&o, "rim", "%s", num(m, fmax(fmax(fmax(0., sheen.c[0]), sheen.c[1]), sheen.c[2]) * 0.2));
+        SET(&o, "rim", "%s", num(m, most(most(most(0., sheen.c[0]), sheen.c[1]), sheen.c[2]) * 0.2));
         SET(&o, "rim_tint", "0.5");
     }
     if (there < 1. || (soft > 0. && cut)) {
@@ -213,10 +213,10 @@ static const char *material(Mem *m, const Tree *of, const Worn *worn) {
         D3 under;
         if (!three(jot_get(own, "under"), &under)) under = d3(1., 1., 1.);
         SET(&o, "subsurf_scatter_enabled", "true");
-        SET(&o, "subsurf_scatter_strength", "%s", num(m, fmin(soft * 40., 1.)));
+        SET(&o, "subsurf_scatter_strength", "%s", num(m, least(soft * 40., 1.)));
         if (under.c[0] > under.c[1] * 1.4 && under.c[1] >= under.c[2]) SET(&o, "subsurf_scatter_skin_mode", "true");
         // What is thin lets light through from behind: a third of it is left after three times as far as it wanders.
-        double most_ = fmax(fmax(fmax(1e-3, under.c[0]), under.c[1]), under.c[2]);
+        double most_ = most(most(most(1e-3, under.c[0]), under.c[1]), under.c[2]);
         SET(&o, "subsurf_scatter_transmittance_enabled", "true");
         SET(&o, "subsurf_scatter_transmittance_color", "%s", color(m, d3(under.c[0] / most_, under.c[1] / most_, under.c[2] / most_), 1.));
         SET(&o, "subsurf_scatter_transmittance_depth", "%s", num(m, soft * 25.));
@@ -281,15 +281,21 @@ static Bytes lighter(Mem *m, Tree *doc, const uint8_t *bin, size_t n, const Ids 
     bytes_put(m, &out, data.p, data.n);
     return out;
 }
-/// A model's .glb as Godot's importer wants it, which reads names: a hull is a convex collision shape and not a thing to see. Its pictures that
+/// A model's .glb as Godot's importer wants it, which reads names: a hull is a convex collision shape and not a thing to see, and the clips in `loops` go round. Its pictures that
 /// lie beside it (`beside`) are named and not held twice, and `told` is for the script.
-static Bytes file_of(Mem *m, const Bytes *glb, const Words *beside, Tree *told) {
+static Bytes file_of(Mem *m, const Bytes *glb, const FigNotes *loops, const Words *beside, Tree *told) {
     static const char *const OF[] = {"nodes", "meshes"};
     Tree *doc = doc_of(m, glb), *l;
     if (!doc || doc->kind != JSON_OBJECT) return *glb;
     Text name;
     for (int k = 0; k < 2; k++) for (size_t i = 0; (l = jot_there(doc, OF[k])) && l->kind == JSON_LIST && i < l->n; i++)
         if (jot_word(jot_get(under(l, i), "name"), &name) && jot_starts(name, "UCX_")) jot_set(m, under(l, i), "name", jot_say(m, "%.*s-convcolonly", (int)(name.n - 4), name.p + 4));
+    for (size_t i = 0; loops && (l = jot_there(doc, "animations")) && l->kind == JSON_LIST && i < l->n; i++) {
+        if (!jot_word(jot_get(under(l, i), "name"), &name)) continue;
+        bool round_ = false;
+        for (size_t k = 0; k < loops->n; k++) round_ |= recipe_is(name, loops->p[k]);
+        if (round_) jot_set(m, under(l, i), "name", jot_say(m, "%.*s-loop", TREE_T(name)));
+    }
     Ids gone = {0};
     for (size_t i = 0; (l = jot_there(doc, "images")) && l->kind == JSON_LIST && i < l->n; i++) {
         uint64_t view;
@@ -426,14 +432,20 @@ void godot_tile(GodotKit *k, const char *name, const Maps *maps, double metres) 
     PUSH(k->m, k->tiles, (Tiled){slot, w});
 }
 /// How Godot is to import a file: said where it was never imported. What a person set there stays.
-static void told(GodotKit *k, const char *of) {
+static Text swapped(Mem *m, Text t, const char *was, const char *is) {
+    const size_t at = jot_find(t, was), n = strlen(was);
+    if (at == SIZE_MAX) return t;
+    return jot_t(jot_fmt(m, "%.*s%s%.*s", (int)at, t.p, is, (int)(t.n - at - n), t.p + at + n));
+}
+static void told(GodotKit *k, const char *of, const GodotBody *body) {
     Mem *m = k->m;
     const char *name = jot_fmt(m, "%s.import", of), *text;
     Bytes b;
 #define RUNS "import_script/path=\"" IMPORT "\""
-    // Its root keeps its name.
+    const bool moves = body && body->fps > 0.;
+    // Its root keeps its name, a figure's clips their own frames, and what moves is not lit as a wall.
     if (!load(m, beneath(k, name), &b) || utf8_good(b.p, b.n) != b.n) {
-        text = "[remap]\n\nimporter=\"scene\"\n\n[params]\n\n" RUNS "\ngltf/naming_version=2\n";
+        text = jot_fmt(m, "[remap]\n\nimporter=\"scene\"\n\n[params]\n\n" RUNS "\ngltf/naming_version=2\n%s", moves ? jot_fmt(m, "animation/fps=%s\nmeshes/light_baking=3\n", num(m, body->fps)) : "");
         freshen(k, name, text, strlen(text), false);
         return;
     }
@@ -466,7 +478,9 @@ static void told(GodotKit *k, const char *of) {
     bytes_put(m, &out, t.p, from);
     bytes_put(m, &out, in_, strlen(in_));
     bytes_put(m, &out, t.p + from + long_, t.n - from - long_);
-    freshen(k, name, out.p, out.n, false);
+    Text now = {(const char *)out.p, out.n};
+    if (moves && at != SIZE_MAX) now = swapped(m, swapped(m, now, "animation/fps=30\n", jot_fmt(m, "animation/fps=%s\n", num(m, body->fps))), "meshes/light_baking=1\n", "meshes/light_baking=3\n");
+    freshen(k, name, now.p, now.n, false);
 }
 static void beside_of(Mem *m, const Maps *x, Words *out) {
     Worn w = worn_of(m, jot_fmt(m, "T_%s", sheet_bare(x->material)), x, 0.);
@@ -475,7 +489,7 @@ static void beside_of(Mem *m, const Maps *x, Words *out) {
 Tree *godot_model(GodotKit *k, const GodotModel *of, GodotFiles *out) {
     Mem *m = k->m;
     k->models++;
-    Tree *wears = jot_object(m), *doc = doc_of(m, of->glb), *said_ = jot_object(m);
+    Tree *wears = jot_object(m), *doc = doc_of(m, of->glb), *said_ = of->body ? jot_copy(m, of->body->said) : jot_object(m), *worn_ = jot_object(m);
     const Tree *all = doc ? jot_get(doc, "materials") : jot_null(m);
     Text slot, name;
     for (size_t i = 0; all->kind == JSON_LIST && i < all->n; i++) {
@@ -496,14 +510,18 @@ Tree *godot_model(GodotKit *k, const GodotModel *of, GodotFiles *out) {
     // A script that is new makes the file new, and Godot imports what is new again.
     Bytes ours = {0};
     for (int i = 0; i < 3; i++) bytes_put(m, &ours, OURS[i].p, OURS[i].n);
-    jot_set(m, said_, "materials", jot_copy(m, wears));
-    jot_set(m, said_, "script", jot_words(m, jot_t(mark(m, ours.p, ours.n))));
+    for (size_t i = 0; of->body && i < of->body->spaces.n; i++) freshen(k, of->body->spaces.p[i].name, of->body->spaces.p[i].b.p, of->body->spaces.p[i].b.n, false);
+    jot_set(m, worn_, "materials", jot_copy(m, wears));
+    jot_set(m, worn_, "script", jot_words(m, jot_t(mark(m, ours.p, ours.n))));
+    for (size_t i = 0; i < worn_->n; i++) jot_set_text(m, said_, worn_->p[i].key, jot_copy(m, worn_->p[i].is));
     Words beside = {0};
     if (of->maps) { beside_of(m, of->maps, &beside); for (size_t i = 0; i < of->maps->others.n; i++) beside_of(m, &of->maps->others.p[i], &beside); }
     size_t from = out->n;
-    PUSH(m, *out, (GodotFile){jot_fmt(m, "%s.glb", of->name), file_of(m, of->glb, &beside, jot_copy(m, said_))});
-    for (size_t i = 0; i < of->far.n; i++) PUSH(m, *out, (GodotFile){of->far.p[i].name, file_of(m, &of->far.p[i].b, &beside, jot_copy(m, said_))});
-    for (size_t i = from; i < out->n; i++) told(k, out->p[i].name);
+    const FigNotes *loops = of->body ? &of->body->loops : NULL;
+    // A sparser version of a body has no clips: it is a skin for the same bones, and only wears what it wears.
+    PUSH(m, *out, (GodotFile){jot_fmt(m, "%s.glb", of->name), file_of(m, of->glb, loops, &beside, said_)});
+    for (size_t i = 0; i < of->far.n; i++) PUSH(m, *out, (GodotFile){of->far.p[i].name, file_of(m, &of->far.p[i].b, loops, &beside, jot_copy(m, worn_))});
+    for (size_t i = from; i < out->n; i++) told(k, out->p[i].name, of->body);
     return wears;
 }
 /// Packed for the card in the better way, with smaller copies, from the first time on. Left to itself Godot holds it unpacked until someone looks
