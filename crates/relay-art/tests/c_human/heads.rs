@@ -23,7 +23,7 @@ type M = *mut Mem;
 #[repr(C)] #[derive(Clone, Copy)] pub struct CEye { pub at: V3, pub size: f32, pub tilt: f32, pub open: f32 }
 #[repr(C)] #[derive(Clone, Copy)] pub struct CHead { pub on: List<V3>, pub eye: CEye }
 #[repr(C)] #[derive(Clone, Copy, Default)] pub struct ChinFat { has: bool, much: f32, sag: f32, folds: u32 }
-#[repr(C)] #[derive(Clone, Copy, Default)] pub struct ChinHeavy { chins: ChinFat, neck: ChinFat, jowls: ChinFat, brow: ChinFat, brief: bool }
+#[repr(C)] #[derive(Clone, Copy, Default)] pub struct ChinHeavy { pub chins: ChinFat, pub neck: ChinFat, pub jowls: ChinFat, pub brow: ChinFat, pub brief: bool }
 extern "C" {
     fn bust_base(m: M) -> CBase;
     fn bust_head(m: M, b: *const CBase, l: *const CLike) -> CHead;
@@ -39,7 +39,7 @@ extern "C" {
 }
 extern "C" fn ask_level(of: *const c_void, f: usize) -> usize { unsafe { (*of.cast::<&dyn Fn(usize) -> usize>())(f) } }
 pub extern "C" fn ask_face(of: *const c_void, n: Text) -> f32 { unsafe { (*of.cast::<&dyn Fn(&str) -> f32>())(CStr::from_ptr(n).to_str().unwrap()) } }
-fn same_v(what: &str, a: &[V3], c: &[V3]) {
+pub fn same_v(what: &str, a: &[V3], c: &[V3]) {
     if vs(a) != vs(c) { let i = a.iter().zip(c).position(|(a, b)| a.map(f32::to_bits) != b.map(f32::to_bits)); panic!("{what}: {} and {}, first at {i:?}: {:?} {:?}", a.len(), c.len(), i.map(|i| a[i]), i.map(|i| c[i])) }
 }
 fn same_base(b: &Base, c: &CBase) -> usize {
@@ -112,7 +112,7 @@ fn on_head(what: &str, b: &Base, c: &CBase, h: &Head, ch: &CHead, r: &mut Rng, m
     same_v(&format!("{what}: normals"), &cage::normals(&at, &tris), unsafe { cage_normals(m, ca, k.list(tris.clone())) }.get());
     on.len() + at.len() * 3 + t.len()
 }
-fn fat(r: &mut Rng, at: &str) -> (Option<Fat>, ChinFat) {
+pub fn fat(r: &mut Rng, at: &str) -> (Option<Fat>, ChinFat) {
     if r.f() < 0.35 { return (None, ChinFat::default()) }
     let f = Fat { at: at.into(), much: (r.f() * 1.2) as f64, sag: r.f() as f64, folds: if r.f() < 0.5 { None } else { Some(r.below(6) as u32) }, lobe: None, span: Default::default() };
     let c = ChinFat { has: true, much: f.much as f32, sag: f.sag as f32, folds: f.folds.unwrap_or(2) };
