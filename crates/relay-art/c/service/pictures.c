@@ -66,8 +66,9 @@ Tree *duty_beside(Duty *a, const Built *x, const Built *y, uint32_t size) {
     return v;
 }
 
+static uint64_t draws(Duty *a) { return service_doing(a->s, a->job, a->job ? a->job->file : "", "draws a picture"); }
 Tree *duty_do_render(Duty *a) {
-    uint64_t id = service_doing(a->s, a->job, a->job ? a->job->file : "", "a picture");
+    uint64_t id = draws(a);
     Tree *v = duty_answer(a, ask_render(a->m, &duty_ask(a)->tool, duty_json(a->m, a->req)));
     service_done(a->s, id);
     return v;
@@ -81,7 +82,11 @@ Tree *duty_do_film(Duty *a) {
     bool is;
     if (!rel) return WRONG(a, "film needs path: a .glb, an .fbx or a recipe");
     if (!ask_named(m, &k->tool, star_open(m, NULL), rel, duty_said(a, a->req, "figure"), &is, &fx, &no)) return duty_answer(a, no);
-    return is ? duty_answer(a, ask_look(m, &k->tool, rel, &fx, duty_json(m, a->req), true)) : duty_do_later(a);
+    if (!is) return duty_do_later(a);
+    uint64_t id = draws(a);
+    Tree *v = duty_answer(a, ask_look(m, &k->tool, rel, &fx, duty_json(m, a->req), true));
+    service_done(a->s, id);
+    return v;
 }
 Tree *duty_do_effect(Duty *a) {
     Mem *m = a->m;
