@@ -116,3 +116,4 @@ impl Two {
 #[test] fn smokes() { asks::smokes(ask_smoke) }
 #[test] fn views() { asks::views(ask_viewing) }
 #[test] fn recipes() { asks::recipes(ask_render) }
+#[test] fn worded() { asks::worded(ask_render) }

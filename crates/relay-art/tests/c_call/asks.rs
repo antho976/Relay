@@ -143,3 +143,12 @@ pub fn recipes(f: Call) {
     println!("not yet: {not:#?}");
     t.done("recipes");
 }
+/// What a recipe's own `render(..)` says is read as it runs, a place on the map as one in the air.
+pub fn worded(f: Call) {
+    let says = ["light=\"night\"", "light=\"nigth\"", "size=0", "camera={\"from\": [3, 2], \"up\": 1.7, \"to\": [0, 0]}", "camera={\"from\": [3], \"up\": 1.7}", "camera=[{\"name\": \"a\", \"from\": [3, 2], \"up\": 2}, {\"name\": \"b\", \"turn\": 20}]", "camera=[{\"name\": \"a b\"}]",
+        "camera={\"up\": 2}", "camera=\"left\"", "zzz=1", "mats={\"Oak\": {\"rough\": 7}}", "mats={\"Oak\": 3}", "samples=\"many\"", "camera={\"focus\": [1, 2], \"fstop\": 2}", "camera={\"focus\": [1, 2, 3, 4]}", "sheet={\"frames\": 0}", "times=[0, .5]", "background=\"#12\"", "exposure=None"];
+    let texts: Vec<(String, String)> = says.iter().enumerate().map(|(i, s)| (format!("w{i}.star"), format!("a = Asset(\"SM_A\")\na.box((1, 1, 1), mat=\"Oak\")\na.done()\nrender(\"x\", of=\"SM_A\", {s})\nrender(\"{}\", of=a)\n", if i % 4 == 0 { "x" } else { "y" }))).collect();
+    let mut t = Two::new("worded", &texts.iter().map(|x| (x.0.as_str(), x.1.as_str())).collect::<Vec<_>>());
+    for (n, _) in &texts { t.ask("render", f, &json!({"path": n, "name": "y", "size": 24, "samples": 1})) }
+    t.done("worded");
+}

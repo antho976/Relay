@@ -31,6 +31,8 @@ type Json = [u64; 5];
 #[repr(C)] #[derive(Clone, Copy)] struct CLight { turn: f32, tilt: f32, key: f32 }
 #[repr(C)] struct Text { p: *const u8, n: usize }
 #[repr(C)] struct Maker { of: *mut c_void, shelf: *mut c_void, recipe: unsafe extern "C" fn(*mut c_void, *mut Mem, *const c_char, *const u8, usize, *mut *const c_void, *mut [u64; 4]) -> bool, more: [*const c_void; 2] }
+#[repr(C)] struct COut { m: *mut Mem, to: L<u8>, pretty: bool, first: bool, keyed: bool, deep: u32 }
+#[repr(C)] #[derive(Clone, Copy)] struct CFault { check: *const c_char, worth: f32, stops: bool, part: *const c_char, text: *const c_char, fix: *const c_char, at_is: bool, at: [f32; 3], near: f32, sided: bool, way: [f32; 2] }
 #[repr(C)] struct Set { threads: u32, shelf: *const c_char }
 extern "C" {
     fn make_open(set: *const Set) -> *mut c_void;
@@ -43,6 +45,11 @@ extern "C" {
     fn body_find(m: *mut Mem, s: *mut c_void, b: *const CBody, what: *const c_char, out: *mut L<u32>, why: *mut *const c_char) -> bool;
     fn body_sprinkle(m: *mut Mem, tris: *const [[f32; 3]; 3], n: usize, most: usize) -> L<([f32; 3], [f32; 3], u32)>;
     fn body_size(s: *const CMesh) -> f32;
+    fn measure_ask(m: *mut Mem, star: *mut c_void, b: *const CBody, q: *const Json, threads: u32, why: *mut *const c_char) -> *const c_void;
+    fn fault_look(m: *mut Mem, b: *const CBody, lods: *const CMesh, n: usize, on: *const c_void, threads: u32, cost: *mut *const c_void) -> L<CFault>;
+    fn fault_on(m: *mut Mem, star: *mut c_void, name: *const c_char, why: *mut *const c_char) -> *const c_void;
+    fn fault_close(m: *mut Mem, b: *const CBody, f: *const CFault, w: usize, threads: u32, out: *mut CPhoto, on: *mut [f32; 2]) -> bool;
+    fn stuff_doc_put(o: *mut COut, d: *const c_void);
     fn see_eye(m: *mut Mem, s: *const CMesh, turn: f32, tilt: f32, size: *const [usize; 2], fill: f32) -> CCam;
     fn see_crop(c: *const CCam, b: *const [f32; 4]) -> CCam;
     fn see_seen(m: *mut Mem, s: *const CMesh, cam: *const CCam, size: *const [usize; 2], ask: *const c_void, threads: u32) -> CSeen;
@@ -57,7 +64,7 @@ extern "C" {
     fn see_clear(m: *mut Mem, p: *const CPhoto) -> L<u8>;
     fn mem_open(m: *mut Mem);
     fn mem_close(m: *mut Mem);
-    fn json_read(m: *mut Mem, text: *const u8, n: usize, out: *mut Json, w: *mut [u64; 8]) -> bool;
+    fn json_read(m: *mut Mem, text: *const u8, n: usize, out: *mut Json, w: *mut [u64; 22]) -> bool;
     fn plate_read(m: *mut Mem, file: *const u8, n: usize, side: usize, threads: u32, out: *mut CPlate, why: *mut *const c_char) -> bool;
     fn subject_of(m: *mut Mem, p: *const CPlate, says: *const Json, mask: *const u8, n: usize, threads: u32, out: *mut CCut, why: *mut *const c_char) -> bool;
     fn subject_bounds(c: *const CCut, out: *mut [usize; 4]);
@@ -141,7 +148,7 @@ fn subjects_cut_out() {
             let text = says.to_string();
             unsafe {
                 let (mut m, mut q, mut c, mut why): (Mem, CPlate, CCut, *const c_char) = (mem(), std::mem::zeroed(), std::mem::zeroed(), std::ptr::null());
-                let (mut js, mut w8) = ([0u64; 5], [0u64; 8]);
+                let (mut js, mut w8) = ([0u64; 5], [0u64; 22]);
                 assert!(json_read(&mut m, text.as_ptr(), text.len(), &mut js, &mut w8));
                 assert!(plate_read(&mut m, file.as_ptr(), file.len(), side, 3, &mut q, &mut why));
                 assert_eq!((p.w, p.h, p.by.to_bits()), (q.w, q.h, q.by.to_bits()));
@@ -152,6 +159,7 @@ fn subjects_cut_out() {
                 let t0 = std::time::Instant::now();
                 let b = subject_of(&mut m, &q, &js, mask.map_or(std::ptr::null(), |m| m.as_ptr()), mask.map_or(0, |m| m.len()), 3, &mut c, &mut why);
                 took[1] += t0.elapsed().as_secs_f64();
+                if std::env::var("SLOW").is_ok() { println!("{i} {j} {took:.2?} {text:.60}") }
                 match a {
                     Ok(a) => {
                         assert!(b, "{i} {j} {text}: {}", t(why));
@@ -375,4 +383,126 @@ fn bodies_seen() {
     }
     unsafe { make_close(make) };
     println!("bodies: {pictures} pictures alike, {seen} pixels of triangles, {finds} words looked up; seconds, the Rust and the C {took:.2?}");
+}
+
+unsafe fn doc(m: &mut Mem, d: *const c_void) -> Value {
+    let mut o = COut { m, to: L::none(), pretty: false, first: true, keyed: false, deep: 0 };
+    stuff_doc_put(&mut o, d);
+    serde_json::from_slice(o.to.get()).unwrap()
+}
+const FAULTY: &str = r##"
+a = Asset("SM_Cup")
+a.add(solid.box((0.5, 0.5, 0.6), at=(2, 0, 0.3)), "Gold")
+a.add(solid.box((0.5, 0.5, 0.6), at=(2, 0.5, 0.3)), "Oak")
+a.add(solid.box((0.3, 0.3, 0.6), at=(2, 0.1, 0.3)), "Iron")
+a.add(solid.ball(0.1, at=(2, 0, 0.3)), "Tin")
+a.add(solid.box((0.3, 0.3, 0.02), at=(2, 0, 0.61)), "Logo")
+a.done()
+b = Asset("SM_Grey")
+b.add(solid.box((0.4, 0.4, 0.4), at=(0, 0, 0.2)), "One")
+b.add(solid.box((0.4, 0.4, 0.4), at=(0, 0, 0.6)), "Two")
+b.add(solid.box((0.4, 0.4, 0.4), at=(0, 0, 1)), "Sign")
+b.texture({"One": tex.like("iron"), "Two": tex.like("iron"), "Sign": tex.like("wood")}, size=64)
+b.done()
+c = Asset("SM_Lit")
+c.add(solid.ball(0.2, at=(0, 0, 0.2)), "Glass")
+c.add(solid.ball(0.1, at=(0, 0, 0.2)), "Flame")
+c.done(lods=[0.5, 0.05])
+"##;
+#[test]
+fn faults_found() {
+    use relay_art::review::{measure, model};
+    let read = |n: &str| std::fs::read_to_string(format!("recipes/{n}")).unwrap();
+    let files = [("faulty.star", FAULTY.to_string(), 9), ("kit.star", KIT.to_string(), 9), ("textures.star", read("textures.star"), 2), ("home.star", read("home.star"), 2), ("modelling.star", read("modelling.star"), 2)];
+    let e = relay_art::engine::Engine::default();
+    let make = unsafe { make_open(&Set { threads: 3, shelf: std::ptr::null() }) };
+    let maker = unsafe { ask_maker(make) };
+    let (mut kinds, mut asked, mut wrong, mut close, mut took, mut turn) = (std::collections::BTreeMap::<String, usize>::new(), 0, 0, 0, [0.; 2], 0u8);
+    for (file, text, most) in &files {
+        if !std::env::var("ONLY").map_or(true, |o| file.contains(&o)) { continue }
+        let names: Vec<String> = e.recipe(file, text).unwrap().assets.iter().filter(|a| a.done.is_some()).map(|a| a.name.clone()).take(*most).collect();
+        let (r, built, _) = e.build(file, text, &names).unwrap();
+        for made in &built {
+            let b = &made.built;
+            let of = r.assets.iter().find(|a| a.name == b.finished.name);
+            // As it is, and spoilt: turned over in part, lit wrongly, its pictures unevenly laid, some of it no number.
+            for spoil in 0..6 {
+                turn += 1;
+                let mut mesh = b.finished.mesh.clone();
+                let part = mesh.u32s("part").unwrap().to_vec();
+                match spoil {
+                    1 => { let mut c = mesh.corner_verts.to_vec(); for t in (0..part.len()).filter(|t| part[*t] % 2 == 0) { c.swap(t * 3, t * 3 + 1) } mesh.corner_verts = std::sync::Arc::new(c); }
+                    2 => { let Some(n) = mesh.v3s("normal") else { continue }; let n: Vec<[f32; 3]> = n.iter().enumerate().map(|(i, n)| if i / 3 % 3 == 0 { [n[1], -n[2], n[0]] } else { *n }).collect(); mesh.set_layer("normal", Domain::Corner, Data::V3(std::sync::Arc::new(n))); }
+                    3 => { let Some(u) = mesh.v2s("uv") else { continue }; let u: Vec<[f32; 2]> = u.iter().enumerate().map(|(i, u)| if part[i / 3] == 0 { [0.5 - u[0] * 0.02, u[1] * 0.02] } else { [1. - u[0], u[1]] }).collect(); mesh.set_layer("uv", Domain::Corner, Data::V2(std::sync::Arc::new(u))); }
+                    4 => { let p: Vec<[f32; 3]> = mesh.positions.iter().map(|p| [p[0] * 11. + 3., p[1] * 0.2, p[2] * 7.]).collect(); mesh.positions = std::sync::Arc::new(p); }
+                    5 => { let p: Vec<[f32; 3]> = mesh.positions.iter().enumerate().map(|(i, p)| if i % 97 == 5 { [f32::NAN, p[1], f32::INFINITY] } else { *p }).collect(); mesh.positions = std::sync::Arc::new(p); }
+                    _ => {}
+                }
+                let f = relay_art::finish::Finished { mesh, ..b.finished.clone() };
+                let b = std::sync::Arc::new(relay_art::engine::Built { key: [turn; 32], finished: f, glb: b.glb.clone(), report: b.report.clone(), lods: b.lods.clone(), pieces: vec![], cloth: vec![], looks: vec![], stuffs: b.stuffs.clone() });
+                let what = format!("{file} {} {spoil}", b.finished.name);
+                let body = body::Body::asset(&b, of, text);
+                let (mesh, name, cfile) = (held(&b.finished.mesh), CString::new(b.finished.name.as_str()).unwrap(), CString::new(*file).unwrap());
+                let mats: Vec<CString> = b.finished.mats.iter().map(|m| CString::new(m.as_str()).unwrap()).collect();
+                let ptrs: Vec<*const c_char> = mats.iter().map(|m| m.as_ptr()).collect();
+                let lods: Vec<Mesh> = b.lods.iter().filter_map(|(_, g)| relay_art::gltf::import(g, &b.finished.name).ok().map(|f| f.mesh)).collect();
+                let clods: Vec<Held> = lods.iter().map(held).collect();
+                let clods: Vec<CMesh> = clods.iter().map(|h| h.mesh).collect();
+                unsafe {
+                    let mut m = mem();
+                    let star = star_open(&mut m, std::ptr::null());
+                    let (mut rec, mut asset, mut why) = (std::ptr::null(), std::ptr::null(), std::ptr::null());
+                    assert!((maker.recipe)(maker.of, &mut m, cfile.as_ptr(), text.as_ptr(), text.len(), &mut rec, &mut [0; 4]), "{file}");
+                    assert!(ask_known(&mut m, star, rec, name.as_ptr(), &mut asset, &mut why));
+                    let mut c = body_asset(&mut m, name.as_ptr(), &mesh.mesh, ptrs.as_ptr(), ptrs.len(), asset, Text { p: text.as_ptr(), n: text.len() });
+                    body_looks(&mut m, &mut c, b.glb.as_ptr(), b.glb.len(), maker.shelf, 3);
+                    c.painted = body.painted();
+                    let on = [None, Some("mobile"), Some("switch"), Some("console"), Some("pc"), Some("mobile")][spoil];
+                    let con = on.map_or(std::ptr::null(), |n| fault_on(&mut m, star, CString::new(n).unwrap().as_ptr(), &mut why));
+                    let t0 = std::time::Instant::now();
+                    let (x, cost) = model::look(&body, &lods, on.map(|n| model::Platform::by(n).unwrap())).unwrap();
+                    took[0] += t0.elapsed().as_secs_f64();
+                    let mut ccost = std::ptr::null();
+                    let t0 = std::time::Instant::now();
+                    let y = fault_look(&mut m, &c, clods.as_ptr(), clods.len(), con, 3, &mut ccost);
+                    took[1] += t0.elapsed().as_secs_f64();
+                    if std::env::var("SLOW").is_ok() { println!("{what} {took:.2?}") }
+                    let b3 = |v: [f32; 3]| v.map(|x| if x.is_nan() { 1 } else { x.to_bits() });
+                    let xs: Vec<_> = x.iter().map(|f| (f.check.clone(), f.worth.to_bits(), f.stops, f.part.clone(), f.text.clone(), f.fix.clone(), f.at.map(b3), if f.near.is_nan() { 1 } else { f.near.to_bits() }, f.way)).collect();
+                    let ys: Vec<_> = y.get().iter().map(|f| (t(f.check), f.worth.to_bits(), f.stops, t(f.part), t(f.text), t(f.fix), f.at_is.then(|| b3(f.at)), if f.near.is_nan() { 1 } else { f.near.to_bits() }, f.sided.then_some((f.way[0], f.way[1])))).collect();
+                    assert_eq!(xs, ys, "{what}");
+                    assert_eq!(cost, doc(&mut m, ccost), "{what}");
+                    for (i, f) in x.iter().enumerate() {
+                        *kinds.entry(f.check.clone()).or_default() += 1;
+                        if i > 3 { continue }
+                        let (mut p, mut on) = (CPhoto { w: 0, h: 0, px: L::none() }, [0.; 2]);
+                        let is = fault_close(&mut m, &c, &y.get()[i], 96, 3, &mut p, &mut on);
+                        let q = model::close_up(&body, f, 96);
+                        assert_eq!(q.is_some(), is, "{what}");
+                        if let Some((q, at)) = q { assert_eq!(bits(&at), bits(&on), "{what} {}", f.check); assert!(q.rgba == p.px.get(), "{what} {}", f.check); close += 1 }
+                    }
+                    let n: Vec<String> = body.parts.iter().map(|p| p.name.clone()).collect();
+                    let (a, z, k) = (&n[0], &n[n.len() - 1], &n[n.len() / 2]);
+                    let qs = [json!({"fit": [a, z]}), json!({"fit": [z, k]}), json!({"fit": [a, a]}), json!({"fit": [a]}), json!({"fit": [a, 3, z]}), json!({"fit": ["nothing", z]}), json!({"fit": [a, z], "clip": "walk"}), json!({"fit": false}), json!({"fit": null, "parts": true}), json!({"parts": a}), json!({"parts": "zzz"}),
+                        json!({"sizes": true}), json!({"sweep": [a, z]}), json!({"sweep": 1}), json!({"sym": true}), json!({"sym": k, "near": 0.05}), json!({"sym": "all", "x": 0.3}), json!({"sym": "nope"}), json!({"see": k}), json!({"see": z, "turn": 140, "tilt": -20, "lens": 9999}), json!({"see": a, "from": [3, 3, 1], "to": [0, 0, 0.2]}),
+                        json!({"see": [0, 0, 0.3]}), json!({"see": [2, 0, 0.3], "turn": 40}), json!({"see": [90, 0, 0]}), json!({"see": [1, 2]}), json!({"see": k, "time": 1}), json!({"see": true, "clip": "x"}), json!({"what": 1}), json!([1])];
+                    for q in &qs {
+                        let (j, mut cj) = (q.to_string(), [0u64; 5]);
+                        assert!(json_read(&mut m, j.as_ptr(), j.len(), &mut cj, &mut [0; 22]));
+                        why = std::ptr::null();
+                        let d = measure_ask(&mut m, star, &c, &cj, 3, &mut why);
+                        let y = if !d.is_null() { Some(Ok(doc(&mut m, d))) } else if !why.is_null() { Some(Err(t(why))) } else { None };
+                        let x = measure::ask(&body, q);
+                        assert_eq!(x.as_ref().map(|x| x.as_ref().map(|v| v.to_string())), y.as_ref().map(|x| x.as_ref().map(|v| v.to_string())), "{what} {q}");
+                        if matches!(x, Some(Ok(_))) { asked += 1 } else { wrong += 1 }
+                    }
+                    assert!(fault_on(&mut m, star, c"xbox \"1\"".as_ptr(), &mut why).is_null());
+                    assert_eq!(model::Platform::by("xbox \"1\"").err().unwrap(), t(why));
+                    mem_close(&mut m);
+                }
+            }
+        }
+    }
+    unsafe { make_close(make) };
+    println!("faults: {kinds:?}, {close} close by, {asked} questions answered and {wrong} refused alike; seconds, the Rust and the C {took:.2?}");
 }
