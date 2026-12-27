@@ -66,7 +66,7 @@ static bool is_any(const Making *k, size_t j, const char *const *all, size_t n) 
 }
 #define IS(k, j, ...) is_any((k), (j), (const char *const[]){__VA_ARGS__}, sizeof((const char *const[]){__VA_ARGS__}) / sizeof(char *))
 static size_t named(Making *k, Text name, const char **why) {
-    const char *n = limb_text(k->m, name);
+    const char *n = member_text(k->m, name);
     size_t j = rig_joint(k->f, n);
     if (j != NO_BONE) return j;
     Words all = {0};
@@ -85,7 +85,7 @@ LIST(Limb3, Limb3s);
 static Limb3s legs_of(Mem *m, const Figure *f) {
     Limb3s o = {0};
     Ats feet = motion_feet(m, f);
-    for (size_t i = 0; i < feet.n; i++) { Limb3 l; if (limb_of(f, feet.p[i], l.c)) PUSH(m, o, l); }
+    for (size_t i = 0; i < feet.n; i++) { Limb3 l; if (member_of(f, feet.p[i], l.c)) PUSH(m, o, l); }
     return o;
 }
 
@@ -171,11 +171,11 @@ static bool arcs(Making *k, Clip *c, const char **why) {
     for (size_t j = 0; j < f->joints.n; j++) if (IS(k, j, "spine_03", "spine_02", "spine")) { from = j; break; }
     for (size_t e = 0; e < ends.n; e++) {
         size_t j = ends.p[e], limb[3];
-        if (!limb_of(f, j, limb)) { *why = rig_words(m, "%s needs two bones above it for arcs()", f->joints.p[j].name); return false; }
+        if (!member_of(f, j, limb)) { *why = rig_words(m, "%s needs two bones above it for arcs()", f->joints.p[j].name); return false; }
         V3s own = {0};
         Pose at = {0}, trunk = {0};
         for (size_t i = 0; i < n; i++) {
-            Trs a = limb_at(f, k->given.frames.p[i], j), b = limb_at(f, k->given.frames.p[i], from);
+            Trs a = member_at(f, k->given.frames.p[i], j), b = member_at(f, k->given.frames.p[i], from);
             PUSH(m, at, a);
             PUSH(m, trunk, b);
             PUSH(m, own, trs_from(&a, &b).t);
@@ -191,8 +191,8 @@ static bool arcs(Making *k, Clip *c, const char **why) {
             V3 s = v3(0.f, 0.f, 0.f);
             for (int64_t q = -o.r; q <= o.r; q++) { float w = round_by(&o, q); s = add(s, mul(own.p[round_at(&o, i, q)], w)); all += w; }
             V3 to = trs_point(&trunk.p[i], lerp(own.p[i], mul(s, 1.f / all), by));
-            limb_bend(f, c->frames.p[i], limb, to, NULL, 1.f, 0.f);
-            limb_turned(f, c->frames.p[i], j, at.p[i].r, 1.f);
+            member_bend(f, c->frames.p[i], limb, to, NULL, 1.f, 0.f);
+            member_turned(f, c->frames.p[i], j, at.p[i].r, 1.f);
         }
     }
     return true;
@@ -234,8 +234,8 @@ static void push_on(void *of, size_t from, size_t to) {
         // The legs brought back to feet as they were in the world.
         for (size_t q = 0; q < o->legs.n; q++) {
             const size_t *l = o->legs.p[q].c;
-            limb_bend(f, p, l, AT(was, l[2]).t, NULL, 1.f, 0.f);
-            limb_turned(f, p, l[2], AT(was, l[2]).r, 1.f);
+            member_bend(f, p, l, AT(was, l[2]).t, NULL, 1.f, 0.f);
+            member_turned(f, p, l[2], AT(was, l[2]).r, 1.f);
         }
     }
     mem_close(m);
@@ -303,14 +303,14 @@ static void alive(Making *k, Clip *c) {
         for (size_t q = 0; q < body.n; q++) {
             V3 v;
             for (size_t a = 0; a < 3; a++) v.c[a] = to_radians(chance_wave(&waves.p[q * 3 + a], u) * SMALL[kind.p[q]] * by);
-            limb_give(k->rest, p, body.p[q], unarrow(v));
+            member_give(k->rest, p, body.p[q], unarrow(v));
         }
-        for (size_t q = 0; q < body.n; q++) if (kind.p[q] == 0) limb_give(k->rest, p, body.p[q], turn_by(XWAY, -1.3f * breath / up));
+        for (size_t q = 0; q < body.n; q++) if (kind.p[q] == 0) member_give(k->rest, p, body.p[q], turn_by(XWAY, -1.3f * breath / up));
         for (size_t q = 0; q < body.n; q++) {
             if (kind.p[q] != 2) continue;
             const char *name = f->joints.p[body.p[q]].name;
             size_t l = strlen(name);
-            limb_give(k->rest, p, body.p[q], turn_by(YWAY, -1.1f * breath * SIDE_OF(l >= 2 && !strcmp(name + l - 2, "_r"))));
+            member_give(k->rest, p, body.p[q], turn_by(YWAY, -1.1f * breath * SIDE_OF(l >= 2 && !strcmp(name + l - 2, "_r"))));
         }
     }
 }
@@ -396,13 +396,13 @@ static bool beat(Making *k, Mem *mem, Clip *c, const char **why) {
     bool is = p->at.is;
     for (size_t i = 0; !is && i < c->events.n; i++) if (!strcmp(c->events.p[i].name, "hit")) { hit = (double)(c->events.p[i].t + 0.03f); is = true; }
     if (!is) { *why = "beat() needs `at`, the time it lands: this clip has no hit of its own"; return false; }
-    if (!(hit >= 0. && hit <= whole_)) { *why = rig_words(k->m, "beat() `at` is %s s and the clip %.2f s long", limb_num(k->m, hit), whole_); return false; }
+    if (!(hit >= 0. && hit <= whole_)) { *why = rig_words(k->m, "beat() `at` is %s s and the clip %.2f s long", member_num(k->m, hit), whole_); return false; }
     Beaten b = {hit, p->seconds, p->seconds * (1. - CREEP_)};
     polish_again(mem, c, whole_ + b.lost, (AgainAsk){&b, beaten});
     JsonPairs did = {0};
-    limb_tell(mem, &did, "at", limb_real(mem, limb_near(hit, 100.)));
-    limb_tell(mem, &did, "stop", limb_real(mem, b.stop));
-    limb_did(mem, c, "beat", limb_object(did));
+    member_tell(mem, &did, "at", member_real(mem, limb_near(hit, 100.)));
+    member_tell(mem, &did, "stop", member_real(mem, b.stop));
+    member_did(mem, c, "beat", limb_object(did));
     return true;
 }
 typedef struct { double a, z, by; int how; } Slowed;    // how: 0 in, 1 out, 2 both or what else is said
@@ -415,7 +415,7 @@ static double slowed_at(const void *of, double u) {
 /// A stretch of it slow at its start (in), at its end (out) or at both, in the same time.
 static void slowed(Making *k, Mem *mem, Clip *c) {
     const RPolish *p = k->p;
-    const char *how = p->names.n ? limb_text(k->m, p->names.p[0]) : "both";
+    const char *how = p->names.n ? member_text(k->m, p->names.p[0]) : "both";
     double whole_ = (double)clip_length(c), much = clamp01(p->much);
     Slowed s = {p->start, p->end.is ? p->end.v : whole_, strcmp(how, "both") ? 0.65 * much : much, !strcmp(how, "in") ? 0 : !strcmp(how, "out") ? 1 : 2};
     polish_again(mem, c, whole_, (AgainAsk){&s, slowed_at});
@@ -424,7 +424,7 @@ static void slowed(Making *k, Mem *mem, Clip *c) {
 // ---- of other clips
 static const Clip *earlier(Making *k, const char **why) {
     if (!k->p->names.n || !k->help->earlier.get) { *why = "it needs the name of a clip"; return NULL; }
-    return k->help->earlier.get(k->help->earlier.of, k->m, limb_text(k->m, k->p->names.p[0]), why);
+    return k->help->earlier.get(k->help->earlier.of, k->m, member_text(k->m, k->p->names.p[0]), why);
 }
 /// A pose of another clip, held over this one.
 static bool copied(Making *k, Clip *c, const char **why) {
@@ -432,7 +432,7 @@ static bool copied(Making *k, Clip *c, const char **why) {
     const Clip *from = earlier(k, why);
     if (!from) return false;
     double at = p->at.is ? p->at.v : 0.;
-    if (!(at >= -1e-6 && at <= (double)clip_length(from) + 1e-3)) { *why = rig_words(k->m, "copy() `at` is %s s and %s %.2f s long", limb_num(k->m, at), limb_text(k->m, p->names.p[0]), (double)clip_length(from)); return false; }
+    if (!(at >= -1e-6 && at <= (double)clip_length(from) + 1e-3)) { *why = rig_words(k->m, "copy() `at` is %s s and %s %.2f s long", member_num(k->m, at), member_text(k->m, p->names.p[0]), (double)clip_length(from)); return false; }
     Pose q = {0};
     Ats tops = {0};
     clip_at(k->m, from, (float)at, &q);
@@ -529,7 +529,7 @@ bool polish_blend(Mem *mem, const Figure *f, const Clip *a, const Clip *b, float
         o.synced = p[0] == q[0] && p[1] == q[1] && p[2] == q[2];
         for (int k = 0; k < 4; k++) o.mean[k] = o.p[k] + (o.q[k] - o.p[k]) * x;
     }
-    o.out = limb_still(mem, f, n);
+    o.out = member_still(mem, f, n);
     share(n, 1, threads, blended, &o);
     Clip c = {.name = "", .fps = fps, .looped = looped && a->looped && b->looped, .frames = o.out};
     if (c.looped) copy(o.out.p[n - 1].p, o.out.p[0].p, f->joints.n * sizeof(Trs));
@@ -543,9 +543,9 @@ bool polish_blend(Mem *mem, const Figure *f, const Clip *a, const Clip *b, float
     // Two walks that could not be brought in step: their feet are half of one and half of the other.
     if (!o.synced && a->looped && b->looped && walks(m, f, a) && walks(m, f, b)) PUSH(mem, c.notes, OUT_OF_STEP ": they land in another order, or more than once, in the two clips blended");
     JsonPairs did = {0};
-    limb_tell(mem, &did, "much", limb_real32(mem, much));
-    limb_tell(mem, &did, "in_step", limb_flag(o.synced));
-    limb_did(mem, &c, "blend", limb_object(did));
+    member_tell(mem, &did, "much", member_real32(mem, much));
+    member_tell(mem, &did, "in_step", limb_flag(o.synced));
+    member_did(mem, &c, "blend", limb_object(did));
     mem_close(m);
     *out = c;
     return true;
@@ -604,7 +604,7 @@ static bool then(Making *k_, Mem *mem, Clip *c, const char **why) {
     bool air = !both.n && (clip_borne(c, c->frames.n - 1) != BORNE_NONE || clip_borne(&next, 0) != BORNE_NONE);
     Trs put = {v3(at.c[0], at.c[1], air ? at.c[2] : floor_ - begins), round, v3(1.f, 1.f, 1.f)};
     for (size_t j = 0; j < f->joints.n; j++) if (f->joints.p[j].parent == NO_BONE) PUSH(m, tops, j);
-    Poses moves = limb_copies(mem, next.frames);
+    Poses moves = member_copies(mem, next.frames);
     for (size_t i = 0; i < moves.n; i++) for (size_t t = 0; t < tops.n; t++) { Trs *o = &AT(moves.p[i], tops.p[t]); *o = trs_then(&put, o); }
     // Which feet have to step, and how long that wants.
     Pose there = rig_where(m, f, moves.p[0]);
@@ -632,7 +632,7 @@ static bool then(Making *k_, Mem *mem, Clip *c, const char **why) {
         for (size_t i = 0; i < next.free.n; i++) PUSH(m, frees, (Free){.side = next.free.p[i].side});
         for (size_t i = 0; i <= k; i++) {
             size_t q = i == k ? 0 : (i + many - k % many) % many;
-            PUSH(mem, to, limb_copy(mem, moves.p[q]));
+            PUSH(mem, to, member_copy(mem, moves.p[q]));
             PUSH(m, own, next.frames.p[q]);
             for (size_t e = 0; e < frees.n; e++) PUSH(m, frees.p[e].by, q < next.free.p[e].by.n ? next.free.p[e].by.p[q] : 0.f);
             if (next.morphs.n) PUSH(m, morphs, AT(next.morphs, q));
@@ -671,8 +671,8 @@ static bool then(Making *k_, Mem *mem, Clip *c, const char **why) {
                 turned = quat_slerp(a.r, z.r, e);
             } else if (is_on(&on, g, q, floor_)) { where = lerp(a.t, z.t, x); turned = quat_slerp(a.r, z.r, x); }
             else continue;
-            limb_bend(f, pose, l, where, NULL, 1.f, 0.f);
-            limb_turned(f, pose, l[2], turned, 1.f);
+            member_bend(f, pose, l, where, NULL, 1.f, 0.f);
+            member_turned(f, pose, l[2], turned, 1.f);
         }
     }
     size_t base = c->frames.n - 1;
@@ -721,9 +721,9 @@ static bool then(Making *k_, Mem *mem, Clip *c, const char **why) {
         c->morphs = morphs;
     }
     JsonPairs did = {0};
-    limb_tell(mem, &did, "then", limb_said(limb_text(mem, p->names.p[0])));
-    limb_tell(mem, &did, "from", limb_real32(mem, roundf(begin * 100.f) / 100.f));
-    limb_tell(mem, &did, "steps", limb_whole(mem, steps.n));
+    member_tell(mem, &did, "then", limb_said(member_text(mem, p->names.p[0])));
+    member_tell(mem, &did, "from", member_real32(mem, roundf(begin * 100.f) / 100.f));
+    member_tell(mem, &did, "steps", member_whole(mem, steps.n));
     ADDED(mem, c->did, limb_object(did));
     return true;
 }
@@ -732,12 +732,12 @@ static bool applied(Making *k, Mem *mem, Clip *c, const char **why) {
     const RPolish *p = k->p;
     double whole_ = (double)clip_length(c);
     if (p->start > whole_ + 1e-3 || (p->end.is && p->end.v <= p->start)) {
-        *why = rig_words(k->m, "it is from %s to %s s, the clip %.2f s long", limb_num(k->m, p->start), limb_num(k->m, p->end.is ? p->end.v : whole_), whole_);
+        *why = rig_words(k->m, "it is from %s to %s s, the clip %.2f s long", member_num(k->m, p->start), member_num(k->m, p->end.is ? p->end.v : whole_), whole_);
         return false;
     }
     RPolishHow how = p->how;
     if (c->frames.n < 3 && how != POLISH_HOW_CUE && how != POLISH_HOW_THEN) return true;
-    if (how == POLISH_HOW_OVERLAP || how == POLISH_HOW_ARCS || how == POLISH_HOW_EXAGGERATE || how == POLISH_HOW_ALIVE) { k->given = *c; k->given.frames = limb_copies(k->m, c->frames); }
+    if (how == POLISH_HOW_OVERLAP || how == POLISH_HOW_ARCS || how == POLISH_HOW_EXAGGERATE || how == POLISH_HOW_ALIVE) { k->given = *c; k->given.frames = member_copies(k->m, c->frames); }
     switch (how) {
     case POLISH_HOW_OVERLAP: if (!overlap(k, c, why)) return false; break;
     case POLISH_HOW_ARCS: if (!arcs(k, c, why)) return false; break;
@@ -750,7 +750,7 @@ static bool applied(Making *k, Mem *mem, Clip *c, const char **why) {
     case POLISH_HOW_CUE: {
         Event e = {.t = (float)p->start, .long_ = p->end.is ? (float)(p->end.v - p->start) : -1.f};
         if (p->bones.n) { size_t j = named(k, p->bones.p[0], why); if (j == NO_BONE) return false; e.bone = k->f->joints.p[j].name; }
-        e.name = p->names.n ? limb_text(mem, p->names.p[0]) : "";
+        e.name = p->names.n ? member_text(mem, p->names.p[0]) : "";
         ADDED(mem, c->events, e);
         return true;
     }

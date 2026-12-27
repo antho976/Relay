@@ -259,13 +259,6 @@ static void order(Star *s, RPlateRecipes *of) {
     }
     *of = out;
 }
-/// How tall a figure is against the usual, by where its head is.
-static double size_of(Star *s, const RFigureRecipe *f) {
-    if (f->human) { call_later(s, "how tall a human() is"); return 1.; }      // its height / 1.8, once recipe.h knows a HumanRecipe
-    for (size_t i = 0; i < f->bones.n; i++) if (IS(f->bones.p[i].name, "head")) { const RSpot *at = &f->bones.p[i].at; return at->is == SPOT_AT && at->at.c[2] > 0.1 ? at->at.c[2] / 1.545 : 1.; }
-    return 1.;
-}
-
 // ---- what a call says of a plate
 /// Whether the call has such an option and it was given.
 static bool gave(Bound *b, const char *n) { return star_has(b, n) && has(b, n); }
@@ -382,7 +375,7 @@ static void beneath(RFigureRecipe *f, Bound *b, const RTexts *which, RSpan at) {
 
 /// The plates a call on a figure adds: ready ones, or one's `own` by its name, and whether on both sides.
 static void made(RFigureRecipe *f, Bound *b, const RTexts *which, const Text *own, bool both, const char *what, RSpan at) {
-    Star *s = b->s; double k = size_of(s, f); RPlateRecipes out = {0};
+    Star *s = b->s; double k = call_size_of(f); RPlateRecipes out = {0};
     if (BAD) return;
     if (own) {
         RPlateRecipe p = blank(); p.name = *own;
@@ -470,7 +463,7 @@ void call_helmet(RFigureRecipe *f, Bound *b, RSpan at) {
         if (near) star_fail(s, "no kind of helmet named %q; did you mean %q?. Kinds: %t", kind, recipe_words(near), all); else star_fail(s, "no kind of helmet named %q. Kinds: %t", kind, all);
         return;
     }
-    double open = real(b, "open", 0.), k = size_of(s, f);
+    double open = real(b, "open", 0.), k = call_size_of(f);
     if (!among(open, 0., 60.)) star_fail(s, "helmet() `open` is how many degrees its visor is turned up, 0 to 60, not %g", open);
     size_t n = helm_plates(of, parts);
     for (size_t i = 0; i < n; i++) turns |= helm_turns(of, parts[i]);

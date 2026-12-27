@@ -37,3 +37,11 @@ typedef struct {
 } MadeHelp;
 /// The clip a recipe tells of. `stage`: what its scenes put round it; `done`: those before it; `at`: which act it was that failed.
 bool made_clip(Mem *m, const Figure *f, const RClipRecipe *r, const Stage *stage, Clips done, const MadeHelp *help, Clip *out, size_t *at, const char **why);
+
+// ---- told.c: what an agent reads of it
+extern const char moveset_ACTING[], moveset_MOVING[];
+
+// ---- moveset.c: a whole set of clips for a character that a player moves (set.rs)
+/// `name`: before each clip's name. `root`: the body goes on its own way in them, its root with it.
+typedef struct { const char *name; double walk; RRealOpt run; uint32_t ways; bool starts, turns, jump, root; RTextOpt style, stance; uint64_t seed; } SetAsk;
+void moveset_clips(Mem *m, const SetAsk *ask, RClipRecipes *clips, RBlendSamples *at);         // standing, walks and runs every way in step, starts, stops, turns, a jump; where each lies in a blend space

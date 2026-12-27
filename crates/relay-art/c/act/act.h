@@ -64,15 +64,15 @@ typedef struct { Ats line; Wanteds to; } Want;
 LIST(Want, Wants);
 /// How far from its shoulder each arm's place is, each frame, once the body is all there; the frames in which it helped a body that stood.
 typedef struct { FloatsList far; Flags stood; } HelpedBy;
-V2s whole_outline(Mem *m, V2s p);                                           // round points on the floor, as it goes round to the left; puts `p` in order
-float whole_outside(V2s line, V2 p);                                        // how far a point is outside it, below zero inside
+V2s entire_outline(Mem *m, V2s p);                                           // round points on the floor, as it goes round to the left; puts `p` in order
+float entire_outside(V2s line, V2 p);                                        // how far a point is outside it, below zero inside
 /// Moves the body of every frame so that one arm or two can be where they are to be, feet and other hands kept where the clip has them. The arms
-/// themselves are left for `whole_lead`. Says what it did.
-bool whole_help(Mem *m, const Figure *f, Clip *c, Wants arms, KeptOnes held, HelpedBy *out, const char **why);
+/// themselves are left for `entire_lead`. Says what it did.
+bool entire_help(Mem *m, const Figure *f, Clip *c, Wants arms, KeptOnes held, HelpedBy *out, const char **why);
 /// Leads a limb to a place, `by` of the way from how it is held to how it is held there. `pole`: NULL, and an elbow points out, back and down.
-void whole_lead(const Figure *f, Pose rest, Pose p, Ats line, V3 to, const V3 *pole, float by, float soft, float far);
+void entire_lead(const Figure *f, Pose rest, Pose p, Ats line, V3 to, const V3 *pole, float by, float soft, float far);
 /// The least the middle of the weight was inside the feet's outline, in centimetres, and when, over the frames `when` says.
-bool whole_balance(Mem *m, const Figure *f, const Clip *c, Flags when, float *cm, float *t);
+bool entire_balance(Mem *m, const Figure *f, const Clip *c, Flags when, float *cm, float *t);
 
 // ---- grab.c: a hand that takes something in a clip (`c.grip()`), and hand poses at a time (`c.hand()`)
 bool grab_take(Mem *m, const Figure *f, Clip *c, const RGrab *g, NearAsk near, unsigned threads, const char **why);
@@ -110,9 +110,9 @@ extern const char *const show_STRIKES[13], *const show_BLOCKS[6], *const show_DO
 /// pose it begins from when it goes on from something, else empty.
 bool show_play(Mem *m, const Figure *f, Clip *c, const RPlay *plays, size_t n, bool fresh, bool long_, Pose first, const PlayHelp *help, const char **why);
 float show_toward(V3 from, V3 to);                                          // the way from one place to another, degrees to the left of straight ahead
-bool beast_acts(Mem *m, const Figure *f);                                   // whether a body goes as a beast does
-bool beast_play(Mem *m, const Figure *f, Clip *c, const RPlay *plays, size_t n, bool fresh, bool long_, Pose first, const PlayHelp *help, const char **why);
-extern const char *const beast_STRIKES[3], *const beast_GESTURES[6];
+bool creature_acts(Mem *m, const Figure *f);                                   // whether a body goes as a beast does
+bool creature_play(Mem *m, const Figure *f, Clip *c, const RPlay *plays, size_t n, bool fresh, bool long_, Pose first, const PlayHelp *help, const char **why);
+extern const char *const creature_STRIKES[3], *const creature_GESTURES[6];
 
 // ---- weigh.c: hips brought over what carries a body (go.rs's `carried`)
 /// Adds to how far its hips go over, a frame; false where they are over it already. `w`, `slow`: how tall and slow it is; `may`: how much they may go.

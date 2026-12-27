@@ -31,17 +31,17 @@ typedef struct {
     float fore[2], seat, wide[2], shift;
     bool help;
 } GoPlan;
-void plan_hip(GoPlan *p, double t, float x, float y, float z);
-void plan_trunk(GoPlan *p, double t, float lean, float turned, float tip, float back, float wrung);
-void plan_see(GoPlan *p, double t, float down);
-void plan_foot(GoPlan *p, int k, double t, FootLies v);
-void plan_hand(GoPlan *p, int k, double t, V3 at);
-Key plan_last(const GoPlan *p, int k);
-void plan_put(GoPlan *p, const char *part, int k, double t);
-void plan_free(GoPlan *p, const char *part, int k, double t);
-void plan_rest(GoPlan *p, const char *part, double t);
-void plan_lift(GoPlan *p, const char *part, double t);
-void plan_stay_from(GoPlan *p, double t);
+void intent_hip(GoPlan *p, double t, float x, float y, float z);
+void intent_trunk(GoPlan *p, double t, float lean, float turned, float tip, float back, float wrung);
+void intent_see(GoPlan *p, double t, float down);
+void intent_foot(GoPlan *p, int k, double t, FootLies v);
+void intent_hand(GoPlan *p, int k, double t, V3 at);
+Key intent_last(const GoPlan *p, int k);
+void intent_put(GoPlan *p, const char *part, int k, double t);
+void intent_free(GoPlan *p, const char *part, int k, double t);
+void intent_rest(GoPlan *p, const char *part, double t);
+void intent_lift(GoPlan *p, const char *part, double t);
+void intent_stay_from(GoPlan *p, double t);
 Quat go_lay(V3 a, V3 b, V3 to_a, V3 to_b);                                  // the turn that takes one way and another across it to two others
 static inline V3 last3(Keys k, V3 or_) { const Key *l = k.n ? &k.p[k.n - 1] : NULL; return l ? v3(l->c[0], l->c[1], l->c[2]) : or_; }
 static inline FootLies last_foot(Keys k) { FootLies o = {{0.f}}; if (k.n) memcpy(&o, k.p[k.n - 1].c, sizeof o); return o; }

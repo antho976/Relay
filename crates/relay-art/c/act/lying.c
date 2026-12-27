@@ -41,7 +41,7 @@ void lying_put(const Lying *l, const Doll *d, Pose p, float floor, float much) {
     // Never in it, even as it only begins to be put down.
     off = off * (off < 0.f ? leastf(much * 5.f, 1.f) : much);
     size_t parent = AT(l->f->joints, d->pelvis).parent;
-    Trs up = parent == NO_BONE ? TRS_HERE : limb_at(l->f, p, parent), g = trs_then(&up, &AT(p, d->pelvis));
+    Trs up = parent == NO_BONE ? TRS_HERE : member_at(l->f, p, parent), g = trs_then(&up, &AT(p, d->pelvis));
     g.t.c[2] -= off;
     AT(p, d->pelvis) = trs_from(&g, &up);
     mem_close(&own);
@@ -54,8 +54,8 @@ static void out_of_it(const Lying *l, SkinAts skin, const size_t limb[3], Pose p
     for (int i = 0; i < 4; i++) {
         float under = floor - low(&own, l, skin, p);
         if (under < 0.001f) break;
-        V3 to = limb_at(l->f, p, limb[2]).t;
-        limb_bend(l->f, p, limb, v3(to.c[0], to.c[1], to.c[2] + under * 1.1f), NULL, 1.f, 0.f);
+        V3 to = member_at(l->f, p, limb[2]).t;
+        member_bend(l->f, p, limb, v3(to.c[0], to.c[1], to.c[2] + under * 1.1f), NULL, 1.f, 0.f);
     }
     mem_close(&own);
 }
@@ -68,7 +68,7 @@ void lying_arms(const Lying *l, const Doll *d, Pose p, float floor) {
         const size_t *a = d->arms[k];
         // Nowhere near it: nothing to look through.
         float high = floor + 0.22f * d->size;
-        if (limb_at(l->f, p, a[1]).t.c[2] > high && limb_at(l->f, p, a[2]).t.c[2] > high) continue;
+        if (member_at(l->f, p, a[1]).t.c[2] > high && member_at(l->f, p, a[2]).t.c[2] > high) continue;
         out_of_it(l, l->arms[k], a, p, floor);
     }
 }

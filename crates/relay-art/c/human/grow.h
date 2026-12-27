@@ -26,7 +26,7 @@ LIST(GrowLost, GrowLosts);
 typedef struct { Mesh mesh; size_t dropped; GrowLosts lost; } Grown;
 bool grow_skin(Mem *m, Lumps lumps, float cell, uint32_t soft, unsigned threads, Grown *out, const char **why);
 /// The surface where a grid goes from below zero to above: a point in each cell it passes and a quad across each edge it cuts.
-void grow_net(Mem *m, Floats grid, const size_t n[3], V3 lo, float cell, V3s *at, Quads *quads);
+void grow_net(Mem *m, Floats grid, const size_t n[3], V3 lo, float cell, V3s *at, Quads *quads, unsigned threads);
 /// Leaves the pieces of a fiftieth of the largest or more, and those round one of the places `meant`; how many it dropped.
 size_t grow_whole(Mem *m, V3s *at, Quads *quads, V3s meant);
 

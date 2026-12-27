@@ -69,14 +69,14 @@ RWalk gait_suits(const RWalk *w, double long_, double heels, bool person) {
 }
 
 // ---- laid over the body
-void gait_turn(const Figure *f, Pose p, size_t j, Quat q) { Quat r = limb_at(f, p, j).r; AT(p, j).r = quat_norm(quat_mul(quat_inv(limb_above(f, p, j)), quat_mul(q, r))); }
+void gait_turn(const Figure *f, Pose p, size_t j, Quat q) { Quat r = member_at(f, p, j).r; AT(p, j).r = quat_norm(quat_mul(quat_inv(member_above(f, p, j)), quat_mul(q, r))); }
 
 bool gait_body(Mem *m, const Figure *f, const RWalk *w, StandAsk stand, GaitBody *out, const char **why) {
     GaitBody b = {.has_stance = w->stance.is};
     Words names = moved_plains(m, f);
     if (b.has_stance) {
         if (!stand.stand) { *why = "nothing that knows a stance was handed in"; return false; }
-        if (!stand.stand(stand.of, m, f, limb_text(m, w->stance.v), &b.stance, why)) return false;
+        if (!stand.stand(stand.of, m, f, member_text(m, w->stance.v), &b.stance, why)) return false;
         b.at = rig_where(m, f, b.stance);
     }
     for (int i = 1; i <= 9; i++) { size_t j = moved_find(names, rig_words(m, "spine_%02d", i)); if (j != NO_BONE) PUSH(m, b.spine, j); }
@@ -113,14 +113,14 @@ static void lay_stance(const On *o, double beat) {
         Quat to = quat_mul(turn_by(ZWAY, (float)(1.5 * cos(beat))), quat_mul(turn_by(XWAY, (float)(1.2 * both(beat, 0.9))), AT(b->at, top).r));
         // Shared out along the back, so that the last of it is just there.
         for (size_t k = 0; k < n; k++) {
-            Quat left = quat_norm(quat_mul(to, quat_inv(limb_at(f, p, top).r)));
+            Quat left = quat_norm(quat_mul(to, quat_inv(member_at(f, p, top).r)));
             gait_turn(f, p, b->spine.p[k], quat_slerp(STILL, left, 1.f / (float)(n - k)));
         }
     }
     if (b->head != NO_BONE) {
         for (size_t k = 0; k < b->neck.n; k++) AT(p, b->neck.p[k]).r = AT(b->stance, b->neck.p[k]).r;
         AT(p, b->head).r = AT(b->stance, b->head).r;
-        gait_turn(f, p, b->head, quat_norm(quat_mul(AT(b->at, b->head).r, quat_inv(limb_at(f, p, b->head).r))));
+        gait_turn(f, p, b->head, quat_norm(quat_mul(AT(b->at, b->head).r, quat_inv(member_at(f, p, b->head).r))));
     }
     for (int s = 0; s < 2; s++) {
         for (int k = 0; k < 4; k++) if (b->arms[s][k] != NO_BONE) AT(p, b->arms[s][k]).r = AT(b->stance, b->arms[s][k]).r;

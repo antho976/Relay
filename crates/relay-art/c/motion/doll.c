@@ -213,7 +213,7 @@ void score_finger(Mem *m, Score *o, int k, double t, const Digits *d, float much
 }
 void score_fingers(const Score *o, int k, double t, float out[26]) {
     float v[28];
-    for (int i = 0; i < 4; i++) limb_along(o->fingers[k][i], 7, t, -1., v + 7 * i);
+    for (int i = 0; i < 4; i++) member_along(o->fingers[k][i], 7, t, -1., v + 7 * i);
     memcpy(out, v, 26 * sizeof *v);
 }
 void score_at(const Score *o, double t, const Doll *d, DollSet *s, DollBase *b) {
@@ -221,13 +221,13 @@ void score_at(const Score *o, double t, const Doll *d, DollSet *s, DollBase *b) 
     *s = doll_EASY;
     s->hips[0] = s->hips[1] = 0.f;
     s->hips[2] = hips.c[2] / d->leg;
-    limb_along(o->pelvis, 3, t, -1., s->pelvis);
-    limb_along(o->chest, 3, t, -1., s->chest);
-    limb_along(o->head, 3, t, -1., s->head);
+    member_along(o->pelvis, 3, t, -1., s->pelvis);
+    member_along(o->chest, 3, t, -1., s->chest);
+    member_along(o->head, 3, t, -1., s->head);
     for (int k = 0; k < 2; k++) {
-        limb_along(o->shoulder[k], 2, t, -1., s->shoulder[k]);
-        limb_along(o->arm[k], 4, t, -1., s->arm[k]);
-        limb_along(o->wrist[k], 3, t, -1., s->wrist[k]);
+        member_along(o->shoulder[k], 2, t, -1., s->shoulder[k]);
+        member_along(o->arm[k], 4, t, -1., s->arm[k]);
+        member_along(o->wrist[k], 3, t, -1., s->wrist[k]);
     }
     *b = (DollBase){v3(hips.c[0], hips.c[1], 0.f), limb_along1(o->yaw, t, -1.)};
 }
@@ -248,7 +248,7 @@ void doll_borne(const Doll *d, Pose o, V3 mid, Quat q, const float chest[3], flo
     // The hips are what is told: the pelvis's own joint is off them as at rest.
     Trs rest = AT(d->rest, d->pelvis), g = {add(mid, quat_turn(q, sub(rest.t, d->mid))), quat_norm(quat_mul(q, rest.r)), v3(1.f, 1.f, 1.f)};
     size_t up = AT(f->joints, d->pelvis).parent, n = d->spine.n;
-    if (up != NO_BONE) { Trs u = limb_at(f, o, up); g = trs_from(&g, &u); }
+    if (up != NO_BONE) { Trs u = member_at(f, o, up); g = trs_from(&g, &u); }
     AT(o, d->pelvis) = g;
     // The back shares it, the middle of it most; turns more in the chest, bends more in the loins.
     for (size_t i = 0; i < n; i++) {
@@ -263,10 +263,10 @@ void doll_borne(const Doll *d, Pose o, V3 mid, Quat q, const float chest[3], flo
             }
             by[w] = own / all;
         }
-        limb_give(d->rest, o, d->spine.p[i], quat_mul(turn_by(ZWAY, chest[1] * by[1]), quat_mul(turn_by(YWAY, chest[2] * by[0]), turn_by(LEFT_, chest[0] * by[0]))));
+        member_give(d->rest, o, d->spine.p[i], quat_mul(turn_by(ZWAY, chest[1] * by[1]), quat_mul(turn_by(YWAY, chest[2] * by[0]), turn_by(LEFT_, chest[0] * by[0]))));
     }
     for (int k = 0; k < 2; k++) if (d->clav[k] != NO_BONE)
-        limb_give(d->rest, o, d->clav[k], quat_mul(turn_by(YWAY, -shoulder[k][0] * SIDE_OF(k)), turn_by(ZWAY, -shoulder[k][1] * SIDE_OF(k))));
+        member_give(d->rest, o, d->clav[k], quat_mul(turn_by(YWAY, -shoulder[k][0] * SIDE_OF(k)), turn_by(ZWAY, -shoulder[k][1] * SIDE_OF(k))));
 }
 static void trunk(const Doll *d, Pose o, const DollSet *s, const DollBase *b, float tumble) {
     float lean = s->pelvis[0];
@@ -285,7 +285,7 @@ void doll_gaze(const Doll *d, Pose o, Quat want) {
     size_t n = d->neck.n;
     if (!n) return;
     size_t head = d->neck.p[n - 1], p = AT(d->f->joints, d->neck.p[0]).parent;
-    Quat up = p == NO_BONE ? STILL : quat_norm(quat_mul(limb_at(d->f, o, p).r, quat_inv(AT(d->rest, p).r))), q = quat_norm(quat_mul(quat_inv(up), want));
+    Quat up = p == NO_BONE ? STILL : quat_norm(quat_mul(member_at(d->f, o, p).r, quat_inv(AT(d->rest, p).r))), q = quat_norm(quat_mul(quat_inv(up), want));
     // No neck goes further than this.
     float far = quat_degrees(q);
     if (far > 78.f) q = quat_slerp(STILL, q, 78.f / far);
@@ -293,7 +293,7 @@ void doll_gaze(const Doll *d, Pose o, Quat want) {
         size_t j = d->neck.p[i];
         float to = j == head ? 1.f : 0.42f * (float)(i + 1) / (float)(n - 1);
         Quat r = quat_norm(quat_mul(up, quat_slerp(STILL, q, to)));
-        limb_turned(d->f, o, j, quat_mul(r, AT(d->rest, j).r), 1.f);
+        member_turned(d->f, o, j, quat_mul(r, AT(d->rest, j).r), 1.f);
     }
 }
 static void look(const Doll *d, Pose o, const DollSet *s, Quat yaw) {
@@ -306,7 +306,7 @@ static Quat bent_wrist(const void *of, V3 ahead) { const Bent *b = of; return do
 
 void doll_arm(const Doll *d, Pose o, int k, const DollSet *s, Quat yaw) {
     if (!d->has_arm[k]) return;
-    V3 w = quat_turn(yaw, doll_way(k, s->arm[k][0], s->arm[k][1])), from = limb_at(d->f, o, d->arms[k][0]).t, out = doll_pole(d, k, w, s->arm[k][3], yaw);
+    V3 w = quat_turn(yaw, doll_way(k, s->arm[k][0], s->arm[k][1])), from = member_at(d->f, o, d->arms[k][0]).t, out = doll_pole(d, k, w, s->arm[k][3], yaw);
     Bent b = {d, k, out, s->wrist[k]};
     doll_reach(d, o, k, add(from, mul(w, doll_long(d, k) * withinf(s->arm[k][2], 0.2f, 0.995f))), out, out, (Turning){&b, bent_wrist});
 }
@@ -314,7 +314,7 @@ void doll_swung(const Doll *d, Pose o, int k, const float how[4], const float wr
     if (!d->has_arm[k]) return;
     const size_t *arm = d->arms[k];
     float g = SIDE_OF(k), a = between_bones(d, arm[1], arm[0]), b = between_bones(d, arm[2], arm[1]);
-    V3 from = limb_at(d->f, o, arm[0]).t, down = v3(0.f, 0.f, -1.f);
+    V3 from = member_at(d->f, o, arm[0]).t, down = v3(0.f, 0.f, -1.f);
     Quat q = quat_mul(round, quat_mul(turn_by(LEFT_, -how[0]), turn_by(YWAY, -how[1] * g)));
     V3 upper = quat_turn(q, down), fore = quat_turn(quat_mul(q, quat_mul(turn_by(ZWAY, -how[3] * g), turn_by(LEFT_, -mostf(how[2], 4.f)))), down);
     V3 hand = add(mul(upper, a), mul(fore, b)), line = unit(hand), to = unit(sub(mul(upper, a), mul(line, a * dot(upper, line))));
@@ -335,13 +335,13 @@ V3 doll_pole(const Doll *d, int k, V3 way, float elbow, Quat yaw) {
 static void hinge(const Doll *d, Pose o, int k, V3 out, V3 fore) {
     const size_t *arm = d->arms[k];
     V3 at[3], was[3];
-    for (int i = 0; i < 3; i++) { at[i] = limb_at(d->f, o, arm[i]).t; was[i] = AT(d->rest, arm[i]).t; }
+    for (int i = 0; i < 3; i++) { at[i] = member_at(d->f, o, arm[i]).t; was[i] = AT(d->rest, arm[i]).t; }
     for (int i = 0; i < 2; i++) {
         // At rest the thumb is ahead of the arm and the elbow behind it.
         V3 now = unit(sub(at[i + 1], at[i])), then = unit(sub(was[i + 1], was[i]));
         Quat q = quat_between(then, now);
         V3 u = quat_turn(q, unit(flat_on(d->hands[k].thumb, then))), v = unit(flat_on(mul(i ? fore : out, -1.f), now));
-        limb_turned(d->f, o, arm[i], quat_norm(quat_mul(quat_mul(quat_axis(now, atan2f(dot(cross(u, v), now), dot(u, v))), q), AT(d->rest, arm[i]).r)), 1.f);
+        member_turned(d->f, o, arm[i], quat_norm(quat_mul(quat_mul(quat_axis(now, atan2f(dot(cross(u, v), now), dot(u, v))), q), AT(d->rest, arm[i]).r)), 1.f);
     }
 }
 void doll_reach(const Doll *d, Pose o, int k, V3 to, V3 out, V3 fore, Turning how) {
@@ -349,20 +349,20 @@ void doll_reach(const Doll *d, Pose o, int k, V3 to, V3 out, V3 fore, Turning ho
     const size_t *arm = d->arms[k];
     const Figure *f = d->f;
     // The upper arm first hangs from its own shoulder as the chest has it, so its roll goes with that.
-    V3 pole = add(limb_at(f, o, arm[0]).t, mul(out, 10.f * d->size));
-    limb_bend(f, o, arm, to, &pole, 1.f, 0.f);
+    V3 pole = add(member_at(f, o, arm[0]).t, mul(out, 10.f * d->size));
+    member_bend(f, o, arm, to, &pole, 1.f, 0.f);
     // The upper arm rolled so the elbow's own hinge is across the arm: the least turn may leave it twisted.
     hinge(d, o, k, out, fore);
-    Trs elbow = limb_at(f, o, arm[1]);
-    V3 ahead = unit(sub(limb_at(f, o, arm[2]).t, elbow.t));
+    Trs elbow = member_at(f, o, arm[1]);
+    V3 ahead = unit(sub(member_at(f, o, arm[2]).t, elbow.t));
     Quat q = how.turn(how.of, ahead);
     // Half of a forearm's roll is in the forearm.
     Quat easy = quat_norm(quat_mul(elbow.r, quat_inv(AT(d->rest, arm[1]).r))), r = quat_norm(quat_mul(quat_inv(easy), q));
     V3 line = unit(sub(AT(d->rest, arm[2]).t, AT(d->rest, arm[1]).t));
     float t = 2.f * atan2f(dot(v3(r.c[0], r.c[1], r.c[2]), line), r.c[3]);
     t = remf(t + PIf, TAUf) - PIf;
-    limb_turned(f, o, arm[1], quat_norm(quat_mul(quat_axis(ahead, t * 0.5f), elbow.r)), 1.f);
-    limb_turned(f, o, arm[2], quat_norm(quat_mul(q, AT(d->rest, arm[2]).r)), 1.f);
+    member_turned(f, o, arm[1], quat_norm(quat_mul(quat_axis(ahead, t * 0.5f), elbow.r)), 1.f);
+    member_turned(f, o, arm[2], quat_norm(quat_mul(q, AT(d->rest, arm[2]).r)), 1.f);
 }
 /// About the hand's own axes at rest; the same on both sides.
 static Quat bent(const Doll *d, int k, Quat easy, float flex, float dev, float roll) {
@@ -449,7 +449,7 @@ void doll_ease(const Doll *d, int k, DollSet *s, const DollSet *like) { point(d,
 void doll_carry(const Doll *d, Pose p) {
     if (d->two == NO_BONE) return;
     size_t top = d->spine.n ? d->spine.p[d->spine.n - 1] : d->pelvis;
-    Quat yaw = quat_yaw(quat_norm(quat_mul(limb_at(d->f, p, top).r, quat_inv(AT(d->rest, top).r))));
+    Quat yaw = quat_yaw(quat_norm(quat_mul(member_at(d->f, p, top).r, quat_inv(AT(d->rest, top).r))));
     DollSet s = stance_of("relaxed", d, "").set;
     if (d->two == 0) s = doll_mirrored(&s);
     doll_arm(d, p, (int)d->two, &s, yaw);
@@ -474,9 +474,9 @@ static void stand(const Doll *d, Pose o, const DollFoot feet[2]) {
         V3 ankle;
         Quat q, toe;
         doll_foot(d, k, &feet[k], &ankle, &q, &toe);
-        V3 hip = limb_at(f, o, leg[0]).t, w = unit(sub(ankle, hip));
+        V3 hip = member_at(f, o, leg[0]).t, w = unit(sub(ankle, hip));
         // The knee goes where the foot points, and a little where the hips do.
-        Quat hips = quat_norm(quat_mul(limb_at(f, o, d->pelvis).r, quat_inv(AT(d->rest, d->pelvis).r)));
+        Quat hips = quat_norm(quat_mul(member_at(f, o, d->pelvis).r, quat_inv(AT(d->rest, d->pelvis).r)));
         V3 to = quat_turn(turn_by(ZWAY, feet[k].c[5]), LEFT_), left = unit(add(mul(to, 0.65f), mul(quat_turn(hips, LEFT_), 0.35f))), fore = cross(w, left);
         if (len(fore) < 0.05f) fore = quat_turn(hips, v3(0.f, -1.f, 0.f));
         V3 pole = add(hip, mul(add(unit(fore), mul(left, 0.10f * SIDE_OF(k))), 20.f * d->size));
@@ -487,14 +487,14 @@ static void stand(const Doll *d, Pose o, const DollFoot feet[2]) {
         V3 ways[2] = {sub(knee, hip), sub(ankle, knee)};
         for (int i = 0; i < 2; i++) {
             V3 v = quat_turn(quat_inv(base), ways[i]);
-            limb_turned(f, o, leg[i], quat_mul(quat_mul(base, quat_axis(LEFT_, atan2f(v.c[1], -v.c[2]))), AT(d->rest, leg[i]).r), 1.f);
+            member_turned(f, o, leg[i], quat_mul(quat_mul(base, quat_axis(LEFT_, atan2f(v.c[1], -v.c[2]))), AT(d->rest, leg[i]).r), 1.f);
         }
-        limb_bend(f, o, leg, ankle, &pole, 1.f, 0.f);
+        member_bend(f, o, leg, ankle, &pole, 1.f, 0.f);
         float loose = clamp01f(feet[k].c[6]);
-        Quat shin = limb_at(f, o, leg[1]).r;
+        Quat shin = member_at(f, o, leg[1]).r;
         Quat hung = quat_norm(quat_mul(quat_mul(shin, quat_inv(AT(d->rest, leg[1]).r)), turn_by(LEFT_, (float)sole_worn(&d->soles[k], (double)feet[k].c[3]))));
-        limb_turned(f, o, leg[2], quat_mul(quat_slerp(q, hung, loose), AT(d->rest, leg[2]).r), 1.f);
-        if (d->toes[k] != NO_BONE) limb_turned(f, o, d->toes[k], quat_mul(quat_slerp(toe, hung, loose), AT(d->rest, d->toes[k]).r), 1.f);
+        member_turned(f, o, leg[2], quat_mul(quat_slerp(q, hung, loose), AT(d->rest, leg[2]).r), 1.f);
+        if (d->toes[k] != NO_BONE) member_turned(f, o, d->toes[k], quat_mul(quat_slerp(toe, hung, loose), AT(d->rest, d->toes[k]).r), 1.f);
     }
 }
 static void at_rest(const Doll *d, Pose o) { for (size_t j = 0; j < o.n; j++) o.p[j] = AT(d->f->joints, j).rest; }
@@ -510,7 +510,7 @@ void doll_pose(const Doll *d, const DollSet *told, const DollBase *b, const Doll
     for (size_t i = 0; i < d->neck.n; i++) {
         size_t j = d->neck.p[i];
         Trs own = AT(o, j);
-        if (tucked > 0.f) limb_give(d->rest, o, j, turn_by(LEFT_, s.head[0] / (float)d->neck.n));
+        if (tucked > 0.f) member_give(d->rest, o, j, turn_by(LEFT_, s.head[0] / (float)d->neck.n));
         SPOT(curled, i) = AT(o, j);
         o.p[j] = own;
     }
@@ -540,7 +540,7 @@ float doll_short(const Doll *d, const DollSet *s, const DollBase *b, const DollF
     for (int k = 0; k < 2; k++) {
         // A foot in the air is not stood on.
         if (!(feet[k].c[2] < 0.015f * d->size && feet[k].c[6] < 0.5f)) continue;
-        V3 a, hip = limb_at(d->f, o, d->legs[k][0]).t;
+        V3 a, hip = member_at(d->f, o, d->legs[k][0]).t;
         Quat q, toe;
         doll_foot(d, k, &feet[k], &a, &q, &toe);
         a.c[2] += rise[k];
@@ -565,7 +565,7 @@ V3 doll_shoulder(const Doll *d, int k, const DollSet *s, const DollBase *b) {
     if (!d->has_arm[k]) return b->at;
     Mem own;
     mem_open(&own);
-    V3 at = limb_at(d->f, trunk_alone(&own, d, s, b), d->arms[k][0]).t;
+    V3 at = member_at(d->f, trunk_alone(&own, d, s, b), d->arms[k][0]).t;
     mem_close(&own);
     return at;
 }

@@ -42,7 +42,7 @@ extern "C" {
     pub fn recipe_way_RLook() -> *const Way;
     pub fn recipe_way_RGroomRecipe() -> *const Way;
     pub fn recipe_way_RFigureRecipe() -> *const Way;
-    fn mem_grow(m: M, old: *mut c_void, cap: *mut usize, want: usize, size: usize) -> *mut c_void;
+    pub fn mem_grow(m: M, old: *mut c_void, cap: *mut usize, want: usize, size: usize) -> *mut c_void;
     pub fn groom_points(g: *const CGroom) -> usize;
     pub fn groom_posed(m: M, g: *const CGroom, moves: List<CXf>, amounts: List<f32>, points: usize, threads: u32) -> CPosed;
     pub fn groom_strands(m: M, g: *const CGroom, p: *const CPosed, of: usize, threads: u32) -> CStrands;
@@ -130,14 +130,16 @@ pub fn strands(what: &str, g: &Groom, cg: &CGroom, moves: &[Xf], amounts: &[f32]
 
 pub struct Body { pub what: String, pub recipe: Arc<Recipe>, pub f: Arc<Figure>, pub bare: Arc<Figure> }
 /// A figure of a recipe with no strips of hair and no grooms on it, and its skin whole.
-pub fn bodies(text: &str) -> Vec<Body> {
+pub fn bodies(text: &str) -> Vec<Body> { may_be(text).unwrap_or_else(|e| panic!("{text}: {e}")) }
+/// The same of what may be refused.
+pub fn may_be(text: &str) -> Result<Vec<Body>, String> {
     let e = Engine::default();
-    let recipe = e.recipe("t.star", text).unwrap_or_else(|e| panic!("{text}: {e}"));
-    e.figures(None, &recipe, &[]).unwrap_or_else(|e| panic!("{text}: {e}")).into_iter().map(|made| {
+    let recipe = e.recipe("t.star", text).map_err(|e| e.to_string())?;
+    Ok(e.figures(None, &recipe, &[]).map_err(|e| e.to_string())?.into_iter().map(|made| {
         let mut f = made.figure.in_strands();
         let bare = f.bare.clone().unwrap_or_else(|| { let mut b = f.clone(); b.grooms = Vec::new(); Arc::new(b) });
         f.grooms = Vec::new();
         Body { what: f.name.clone(), recipe: recipe.clone(), f: Arc::new(f), bare }
-    }).collect()
+    }).collect())
 }
 pub unsafe fn way_size(w: *const Way) -> usize { (*w).size }

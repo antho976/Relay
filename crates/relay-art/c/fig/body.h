@@ -1,0 +1,59 @@
+// A figure's body made from its recipe: src/rig/make.rs in C, and what src/engine.rs does with it until it is a figure with its clips. Bones, the
+// skin grown or a body made whole, clothes cut from it, shoes and gloves, things put on it, their weights, and shapes for its face.
+//
+//   if (!fig_body(m, recipe, &needs, &figure, &at, &why)) ..     // `at`: where in the recipe what is wrong was said
+//
+// Not in C yet, and refused in those words: cloth that falls, what swings, panels and cords, plates, rows of rings, what hangs plumb, and the light
+// makes of what is forged on a figure with pictures. They come where make.rs has them, between "clothes" and "what is covered".
+#pragma once
+#include "recipe/recipe.h"
+#include "fig/fig.h"
+#include "rig/rig.h"
+
+struct HeadLore; struct Hollows; struct HumanMore; struct WholeBody;
+/// What is made elsewhere. `part`: a part's mesh with all the layers a part has (shapes::part_mesh): `index` its number, `slot` its material's and
+/// `inner` that of what a cut made. `shape`: a shape alone, for what stands round a clip. `file`: a figure that was read, NULL for none.
+/// `lore`: what every person's head is made from (skull_lore), asked for only where there is a person.
+typedef struct {
+    void *of; unsigned threads; NearAsk near;
+    const struct HeadLore *(*lore)(void *of);
+    bool (*part)(void *of, Mem *m, const RPart *p, const char *asset, uint32_t index, uint32_t slot, uint32_t inner, Mesh *out, const char **why);
+    bool (*shape)(void *of, Mem *m, const RShape *s, Mesh *out, const char **why);
+    const Figure *(*file)(void *of, Text path);
+    struct Hollows *hollows;             // may be NULL
+} FigNeeds;
+#define FIG_LATER "not in C yet: "
+
+// ---- body.c
+bool fig_body(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *out, RSpan *at, const char **why);
+// ---- made.c: src/engine.rs, `figure_of`
+/// A figure with its clips, its sparser versions and what its materials are of, as it goes into files. What paints it is not in C yet.
+typedef struct { Figure figure; Figure *lods; size_t many; RStuffs worn; FigMaps maps; } FigMade;         // maps: the model's own, of its hair
+bool fig_made(Mem *m, const RFigureRecipe *r, const FigNeeds *n, FigMade *out, RSpan *at, const char **why);
+
+// ---- thin.c: a figure with less of it, or elsewhere
+Figure fig_with(Mem *m, const Figure *f, Flags keep);                       // only these faces, with the points they use (with_faces)
+/// With about `tris` triangles, by how it goes in clips of the same bones. Points kept are points there were.
+bool fig_fewer(Mem *m, const Figure *f, Clips clips, size_t tris, unsigned threads, Figure *out, const char **why);
+Figure fig_turned(Mem *m, const Figure *f, float degrees, float scale);     // round Z, and made larger: bones, skin and clips alike (calls.rs)
+void fig_raised(Mem *m, Figure *f);                                         // in its shoes it stands higher (fitted/mod.rs)
+Mesh fig_lent(Mem *m, const Mesh *of);                                      // the same values in a list of layers of its own
+/// build::join and finish::finish of what is put on a figure, `solid::fewer`, and UVs in metres.
+Mesh fig_finished(Mem *m, const char *name, const Mesh *const *of, size_t n, double ao, double sharp, struct Hollows *kept, unsigned threads);
+bool fig_thinned(Mem *m, const Mesh *of, size_t tris, Mesh *out, const char **why);
+void fig_box_uv(Mem *m, Mesh *mesh);
+
+// ---- people.c: what c/human, c/beast and c/graft make, asked in the recipe's words
+/// Whole bodies; false with why. fluff: how much of a beast is its coat.
+typedef struct { void *of; uint32_t (*slot)(void *of, const char *mat); } FigSlot;
+struct FigPerson;
+bool fig_person(Mem *m, const RFigureRecipe *r, const Figure *f, const void *lumps, Words mats, FigSlot slot, const FigNeeds *n, struct FigPerson **out, float *fluff, const char **why);
+size_t fig_person_meshes(const struct FigPerson *p);
+Mesh fig_person_mesh(const struct FigPerson *p, size_t i);
+Hang fig_person_held(Mem *m, const struct FigPerson *p, V3 at);
+void fig_person_finish(Mem *m, const struct FigPerson *p, Mesh *mesh, Ids part);
+Morphs fig_person_morphs(Mem *m, const struct FigPerson *p, const Mesh *mesh, Ids part);
+bool fig_moulded(const RHumanRecipe *h);
+bool fig_eyes(Mem *m, Figure *f, const char *mat, const char **why);
+bool fig_grafts(Mem *m, Figure *f, const RFigureRecipe *r, const FigNeeds *n, RSpan *at, const char **why);
+const char *fig_word(Mem *m, Text t);                                       // the same with a 0 behind it

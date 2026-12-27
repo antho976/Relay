@@ -355,6 +355,7 @@ typedef struct { const Bvh *tree; Tris shut; V3s at, up; Mold *far; PlaceNumber 
 static void off_some(void *of, size_t a, size_t to) {
     Off *o = of;
     const Mold *f = o->far;
+    size_t last = SIZE_MAX;
     for (size_t i = a; i < to; i++) {
         size_t n[3] = {i % f->n[0], i / f->n[0] % f->n[1], i / f->n[0] / f->n[1]};
         V3 q;
@@ -362,7 +363,10 @@ static void off_some(void *of, size_t a, size_t to) {
         // The right half is the left one's mirror.
         q.c[0] = fabsf(q.c[0]);
         Near near;
-        if (!bvh_nearest(o->tree, q, 1.f, &near)) { AT(f->far, i) = 1.f; continue; }
+        // It is no farther than what was nearest to the place before: so nothing beyond that is looked at.
+        float most_ = last == SIZE_MAX ? 1.f : leastf(len(sub(nearest_on(q, &AT(o->tree->tris, last)), q)) * 1.001f + 1e-6f, 1.f);
+        if (!bvh_nearest(o->tree, q, most_, &near)) { AT(f->far, i) = 1.f; continue; }
+        last = near.tri;
         Carried c = skull_shares(near.at, AT(o->shut, near.tri), o->at);
         float d = dot(sub(q, near.at), skull_carried(&c, o->up)) < 0.f ? -near.d : near.d;
         // It ends where the body begins: under its open rim nothing says which side is in.

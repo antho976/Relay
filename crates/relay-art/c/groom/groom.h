@@ -109,6 +109,8 @@ static inline bool groom_scalp(const RStyle *s) { return s->comb.is != COMB_DOWN
 /// How much strands are drawn to the middle of their lock, a share of the way along it.
 float groom_gathered(const RStyle *s, int size, float u);
 V2 groom_across(const RStyle *s, float x, float left, float turn, float deep, float third, V3 lumps);
+/// How many bytes the blank at `s` takes, 0 for none: as Rust's `trim` has it.
+size_t groom_blank(const char *s, size_t n);
 /// The colour of such a word; NULL, and why not.
 const char *groom_color(Mem *m, const char *said, const char **why);
 /// What is no one colour but two sorts of hair: the darker, and the share of white ones among it. false: it is one.

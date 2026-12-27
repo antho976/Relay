@@ -12,7 +12,7 @@
 // threads: troll 6
 #include <stdio.h>
 #include <stdlib.h>
-#include "human/head.h"
+#include "human/beside.h"
 
 static uint64_t sum = 14695981039346656037u;
 static void told(const void *p, size_t n) { const uint8_t *b = p; for (size_t i = 0; i < n; i++) sum = (sum ^ b[i]) * 1099511628211u; }
@@ -84,7 +84,7 @@ static void words(void) {
     static const char *const ODD[12] = {"slightly", "very", "", " ", ",", "\xc3\xa9\xc3\xa0", "\xff\xfe", "and", "aged", "old", "nobody", "a man with a very long nose"};
     Mem own, *m = &own;
     mem_open(m);
-    Words all = human_words(m);
+    RigWords all = human_words(m);
     size_t fine = 0, n = 3000;
     for (size_t i = 0; i < n; i++) {
         HumanRecipe h = of_kind(human_KINDS[die(HUMAN_KINDS)], 8000);

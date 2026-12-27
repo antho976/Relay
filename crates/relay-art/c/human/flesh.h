@@ -6,6 +6,7 @@
 //   PUSH(m, all, flesh_new(as_limb(limb), flesh_join(0.02f), part_of(PART_LEG)));
 //   FleshField f = flesh_field(m, all, threads);        float d = flesh_at(&f, p);
 #pragma once
+#include "human/four.h"
 #include "human/grow.h"
 
 /// How wide a limb is at a place along it: outward, inward, ahead and behind its line, how far that line lies outward and ahead of the
@@ -27,7 +28,7 @@ typedef struct { V3 at; float r[4], square; } PathNode;
 LIST(PathNode, PathNodes);
 typedef struct { V3 at, along, out, over; float r[4], square; } PathKnot;
 LIST(PathKnot, PathKnotList);
-typedef struct { PathKnotList knots; float ends[2], most; } Path;
+typedef struct { PathKnotList knots; LineFours line; float ends[2], most; } Path;
 /// `over`: which way is up from its line, anywhere along it; what is outward is then toward +x.
 const Path *path_new(Mem *m, PathNodes nodes, V3 over, const float ends[2]);
 const Path *path_laid(Mem *m, PathNodes nodes, V3s over, const float ends[2]);      // a way for each node
@@ -53,10 +54,11 @@ V3 roll_way(float degrees);                                        // straight o
 // ---- strand.rs: a muscle under the skin
 typedef struct { V3 at, side, out; float wide, high, deep; } StrandKnot;
 LIST(StrandKnot, StrandKnots);
-typedef struct { StrandKnots knots; float soft; } FleshStrand;
+typedef struct { StrandKnots knots; LineFours line; float soft; } FleshStrand;
 typedef struct { V3 at, out; float wide, high, deep; } StrandAt;
 LIST(StrandAt, StrandLine);
 const FleshStrand *strand_new(Mem *m, StrandLine line, float soft);
+void strand_line(Mem *m, FleshStrand *s);                                           // its line, out of its knots
 float strand_at(const FleshStrand *s, V3 p);
 /// Numbers told at a few places (`n` rows of `wide`), read smoothly between them.
 void strand_curve(const float *rows, size_t n, size_t wide, float x, float *out);

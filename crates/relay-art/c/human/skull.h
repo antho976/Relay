@@ -40,7 +40,7 @@ typedef struct {
     Ids hung;                   // of a point down the neck, the one on the jaw's edge or under the skull that it hangs from
     V3 ear;                     // an ear's middle height, its top, and how far back that is
 } Scan;
-typedef struct {
+typedef struct HeadLore {
     BustBase base;
     GrowthGround *ground;       // where hair grows on it
     Scan scan;

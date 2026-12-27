@@ -164,10 +164,11 @@ V3 roll_way(float degrees) {
 }
 
 // ---- a muscle under the skin
+void strand_line(Mem *m, FleshStrand *s) { for (size_t i = 0; i + 1 < s->knots.n; i++) line_put(m, &s->line, i, AT(s->knots, i).at, AT(s->knots, i + 1).at); }
 const FleshStrand *strand_new(Mem *m, StrandLine line, float soft) {
     LIST(FleshStrand, One);
     One one = {0};
-    PUSH(m, one, (FleshStrand){{0}, soft});
+    PUSH(m, one, ((FleshStrand){.soft = soft}));
     FleshStrand *s = &AT(one, 0);
     size_t n = line.n;
     for (size_t i = 0; i < n; i++) {
@@ -175,18 +176,12 @@ const FleshStrand *strand_new(Mem *m, StrandLine line, float soft) {
         V3 way = sub(AT(line, i + 1 < n ? i + 1 : n - 1).at, AT(line, i ? i - 1 : 0).at);
         PUSH(m, s->knots, (StrandKnot){l->at, unit(cross(l->out, way)), l->out, mostf(l->wide, 1e-4f), l->high, mostf(l->deep, 1e-3f)});
     }
+    strand_line(m, s);
     return s;
 }
 float strand_at(const FleshStrand *s, V3 p) {
-    float best = FLT_MAX, t = 0.f;
-    size_t i = 0, n = s->knots.n;
-    for (size_t k = 0; k + 1 < n; k++) {
-        V3 a = AT(s->knots, k).at, b = AT(s->knots, k + 1).at, d = sub(b, a);
-        float u = withinf(dot(sub(p, a), d) / mostf(dot(d, d), 1e-12f), 0.f, 1.f);
-        V3 v = sub(p, lerp(a, b, u));
-        float far = dot(v, v);
-        if (far < best) { best = far; i = k; t = u; }
-    }
+    float t;
+    size_t n = s->knots.n, i = line_nearest(s->line, p, false, &t);
     const StrandKnot *a = &AT(s->knots, i), *b = &AT(s->knots, i + 1);
     V3 v = sub(p, lerp(a->at, b->at, t));
     float wide_ = mix(a->wide, b->wide, t), u = dot(v, unit(lerp(a->side, b->side, t))) / wide_;

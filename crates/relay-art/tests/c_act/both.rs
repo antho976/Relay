@@ -88,7 +88,7 @@ pub fn grips(what: &str, f: &Figure, r: &mut Rng, times: usize, said: &mut Said)
     for name in ["hand_l", "hand_r"] {
         let (mut k, mut why) = (unsafe { std::mem::zeroed::<CHand>() }, null());
         let Ok(h) = hand::Hand::of(f, name, &[]) else { continue };
-        assert!(unsafe { hand_of(&mut *home as M, &cf, keep.text(name), none(), &mut k, &mut why) });
+        assert!(unsafe { fingers_of(&mut *home as M, &cf, keep.text(name), none(), &mut k, &mut why) });
         hands.push((h, keep.one(k)));
     }
     let mut n = 0;
@@ -276,11 +276,11 @@ pub fn holds(what: &str, f: &Figure, r: &mut Rng, times: usize, said: &mut Said)
 #[repr(C)] #[derive(Clone, Copy)] pub struct CWant { line: List<usize>, to: List<Wanted> }
 #[repr(C)] pub struct HelpedBy { far: List<List<f32>>, stood: List<u8> }
 extern "C" {
-    fn whole_outline(m: M, p: List<[f32; 2]>) -> List<[f32; 2]>;
-    fn whole_outside(line: List<[f32; 2]>, p: [f32; 2]) -> f32;
-    fn whole_help(m: M, f: *const CFigure, c: *mut CClip, arms: List<CWant>, held: List<KeptOne>, out: *mut HelpedBy, why: *mut Text) -> bool;
-    fn whole_lead(f: *const CFigure, rest: P, p: P, line: List<usize>, to: V3, pole: *const V3, by: f32, soft: f32, far: f32);
-    fn whole_balance(m: M, f: *const CFigure, c: *const CClip, when: List<u8>, cm: *mut f32, t: *mut f32) -> bool;
+    fn entire_outline(m: M, p: List<[f32; 2]>) -> List<[f32; 2]>;
+    fn entire_outside(line: List<[f32; 2]>, p: [f32; 2]) -> f32;
+    fn entire_help(m: M, f: *const CFigure, c: *mut CClip, arms: List<CWant>, held: List<KeptOne>, out: *mut HelpedBy, why: *mut Text) -> bool;
+    fn entire_lead(f: *const CFigure, rest: P, p: P, line: List<usize>, to: V3, pole: *const V3, by: f32, soft: f32, far: f32);
+    fn entire_balance(m: M, f: *const CFigure, c: *const CClip, when: List<u8>, cm: *mut f32, t: *mut f32) -> bool;
 }
 /// How much a thing is there over the frames: it comes, stays and goes; or now and then.
 fn comes(r: &mut Rng, n: usize) -> Vec<f32> {
@@ -294,11 +294,11 @@ pub fn wholes(what: &str, f: &Figure, r: &mut Rng, times: usize, said: &mut Said
         let (mut keep, mut mem) = (Keep::default(), Mem::new());
         let grid = r.below(2) == 0;
         let p: Vec<[f32; 2]> = (0..r.below(30)).map(|_| if grid { [r.below(4) as f32 * 0.1, r.below(4) as f32 * -0.1] } else { [r.f(), r.f() - 0.5] }).collect();
-        let c = unsafe { whole_outline(&mut *mem, keep.list(p.clone())) };
+        let c = unsafe { entire_outline(&mut *mem, keep.list(p.clone())) };
         let a = whole::outline(p);
         let two = |v: &[[f32; 2]]| v.iter().map(|x| x.map(b)).collect::<Vec<_>>();
         assert_eq!(two(&a), two(c.get()), "{what}: outline");
-        for _ in 0..4 { let q = [r.f() * 1.5 - 0.2, r.f() - 0.5]; assert_eq!(b(whole::outside(&a, q)), b(unsafe { whole_outside(c, q) }), "{what}: outside") }
+        for _ in 0..4 { let q = [r.f() * 1.5 - 0.2, r.f() - 0.5]; assert_eq!(b(whole::outside(&a, q)), b(unsafe { entire_outside(c, q) }), "{what}: outside") }
     }
     let all = arms(f);
     if all.is_empty() { return 0 }
@@ -342,7 +342,7 @@ pub fn wholes(what: &str, f: &Figure, r: &mut Rng, times: usize, said: &mut Said
         let weigh = |c: &Clip, k: &CClip, keep: &mut Keep| {
             let a = whole::balance(f, c, |i| when[i] > 0).map(|(x, y)| (b(x), b(y)));
             let (mut x, mut y) = (0., 0.);
-            let is = unsafe { whole_balance(m, &cf, k, keep.list(when.clone()), &mut x, &mut y) };
+            let is = unsafe { entire_balance(m, &cf, k, keep.list(when.clone()), &mut x, &mut y) };
             assert_eq!(a, is.then(|| (b(x), b(y))), "{label}: balance");
             a.is_some()
         };
@@ -350,7 +350,7 @@ pub fn wholes(what: &str, f: &Figure, r: &mut Rng, times: usize, said: &mut Said
         if weigh(&c, &k, &mut keep) { *said.entry("balance".into()).or_default() += 1 }
         let (mut o, mut why) = (HelpedBy { far: none(), stood: none() }, null());
         let a = whole::help(f, &mut c, &wants, &held);
-        let ok = unsafe { whole_help(m, &cf, &mut k, cw, ch, &mut o, &mut why) };
+        let ok = unsafe { entire_help(m, &cf, &mut k, cw, ch, &mut o, &mut why) };
         let key = match &a { Err(e) => { assert!(!ok, "{label}: it went, {e}"); assert_eq!(e, &text(why), "{label}"); e.split_whitespace().take(3).collect::<Vec<_>>().join(" ") }
             Ok(h) => {
                 assert!(ok, "{label}: {}", text(why));
@@ -366,7 +366,7 @@ pub fn wholes(what: &str, f: &Figure, r: &mut Rng, times: usize, said: &mut Said
             let (pole, by, soft, far) = ((r.below(3) == 0).then(|| r.v()), [0., 1., 0.97, r.f()][r.below(4)], [0., 0.03][r.below(2)], [f32::MAX, r.f() * size][r.below(2)]);
             let (mut a, cp) = (p.clone(), keep.pose(p));
             whole::lead(f, &g, &mut a, &w.line, w.to[0].0, pole, by, soft, far);
-            unsafe { whole_lead(&cf, keep.pose(&g), cp, keep.list(w.line.clone()), w.to[0].0, pole.as_ref().map_or(null(), |p| p), by, soft, far) };
+            unsafe { entire_lead(&cf, keep.pose(&g), cp, keep.list(w.line.clone()), w.to[0].0, pole.as_ref().map_or(null(), |p| p), by, soft, far) };
             assert!(pose_bits(&a) == c_bits(&cp), "{label}: lead {pole:?} {by} {soft} {far}");
         }
     }
@@ -818,6 +818,156 @@ pub fn roams(what: &str, f: &Figure, r: &mut Rng, times: usize, said: &mut Said)
             if ended.len() < 8 { ended.push(c.frames.last().unwrap().clone()) } else { let q = 1 + r.below(7); ended[q] = c.frames.last().unwrap().clone() }
             fresh = false;
         }
+    }
+    n
+}
+
+#[repr(C)] pub struct MadeHelp { act: ActHelp, roam: RoamHelp, of: *mut c_void, take: *const c_void, lives: *const c_void, girth: *const c_void, harness: *const c_void }
+unsafe extern "C" {
+    fn made_clip(m: M, f: *const CFigure, r: *const c_void, stage: *const c_void, done: List<CClip>, h: *const MadeHelp, out: *mut CClip, at: *mut usize, why: *mut Text) -> bool;
+    fn recipe_way_RClipRecipe() -> *const c_void;
+}
+/// Microseconds the Rust and the C took for the same clips; `THREADS` says on how many.
+pub static TOOK: (std::sync::atomic::AtomicU64, std::sync::atomic::AtomicU64) = (std::sync::atomic::AtomicU64::new(0), std::sync::atomic::AtomicU64::new(0));
+pub fn threads(n: u32) -> u32 { std::env::var("THREADS").map_or(n, |t| t.parse().unwrap()) }
+/// A body with nothing on it that another part puts right.
+fn plain(f: &Figure) -> Figure { let mut f = faceless(f); f.girth = None; f.slides.clear(); f.hung.clear(); f.clips.clear(); f }
+fn made(what: &str, f: &Figure, r: &relay_art::recipe::ClipRecipe, done: &mut Vec<Clip>, threads: u32, said: &mut Said) -> bool {
+    use relay_art::recipe::ClipRecipe;
+    let files = relay_art::solid::Files::new();
+    let scenes = ClipRecipe { seconds: Some(0.1), acts: r.acts.iter().filter(|a| matches!(a.0, Act::Scene { .. })).cloned().collect(), ..r.clone() };
+    let Ok(stage) = act::clip(f, &scenes, &[], &files) else { return false };
+    let (mut keep, mut mem) = (Keep::default(), Mem::new());
+    let m = &mut *mem as M;
+    let cf = body(&mut keep, f);
+    let ck: Vec<CClip> = done.iter().map(|c| said_full(m, &mut keep, c)).collect();
+    let cdone = keep.list(ck);
+    let bare = said_full(m, &mut keep, &stage);
+    let none = keep.one([0u128; 16]).cast::<c_void>();
+    let stood: *const c_void = if bare.stage.is_null() { none } else { bare.stage.cast() };
+    let given = read(m, &mut keep, unsafe { recipe_way_RClipRecipe() }, r);
+    let mut helped = Helped { f, keep: Keep::default() };
+    let roam = roam_help(&mut helped, f, threads);
+    let h = MadeHelp { act: ActHelp { near: roam.near, threads, of: null_mut(), fall: null(), face: null(), stand: roam.stand }, roam, of: null_mut(), take: null(), lives: null(), girth: null(), harness: null() };
+    let label = format!("{what}: {r:?}");
+    let label: String = label.chars().take(3000).collect();
+    let t = std::time::Instant::now();
+    let a = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match std::env::var("THREADS") { Ok(n) => rayon::ThreadPoolBuilder::new().num_threads(n.parse().unwrap()).build().unwrap().install(|| act::clip(f, r, done, &files)), _ => act::clip(f, r, done, &files) }));
+    TOOK.0.fetch_add(t.elapsed().as_micros() as u64, std::sync::atomic::Ordering::Relaxed);
+    let Ok(a) = a else { println!("PANIC {label}"); return false };
+    let (mut out, mut at, mut why): (CClip, usize, Text) = (unsafe { std::mem::zeroed() }, 0, null());
+    let t = std::time::Instant::now();
+    let ok = unsafe { made_clip(m, &cf, given, stood, cdone, &h, &mut out, &mut at, &mut why) };
+    TOOK.1.fetch_add(t.elapsed().as_micros() as u64, std::sync::atomic::Ordering::Relaxed);
+    match a {
+        Ok(c) => {
+            assert!(ok, "{label}: {}", text(why));
+            assert_eq!(c.name, text(out.name), "{label}");
+            same_whole(&label, &c, &out);
+            for (a, _) in &r.acts { *said.entry(format!("{a:?}").split(|c: char| !c.is_alphanumeric()).next().unwrap().into()).or_default() += 1 }
+            done.push(c);
+            true
+        }
+        Err(e) => { assert!(!ok, "{label}: it went, {}", e.message); assert_eq!(e.message, text(why), "{label}"); *said.entry(format!("no: {}", e.message.split_whitespace().take(5).collect::<Vec<_>>().join(" "))).or_default() += 1; false }
+    }
+}
+/// Things to stand about it, as a recipe has them.
+fn scene() -> Act {
+    static IT: std::sync::OnceLock<Act> = std::sync::OnceLock::new();
+    IT.get_or_init(|| {
+        let text = "f = Figure('A')\nf.human(tris=6000)\nf.done()\nc = f.clip('It', 1)\nc.scene({'table': solid.box((1, .5, .04), at=(0, -.62, .78)), 'cup': solid.cyl(.034, .1, at=(-.14, -.55, .85)), 'crate': solid.box((.4, .4, .3), at=(0, -.7, .15))})\n";
+        let r = relay_art::engine::Engine::default().recipe("t.star", text).unwrap_or_else(|e| panic!("{e}"));
+        r.figures[0].clips[0].acts[0].0.clone()
+    }).clone()
+}
+/// Whole clips: what a recipe might say one after another, those before it asked for by name.
+pub fn clips(what: &str, f: &Figure, r: &mut Rng, times: usize, said: &mut Said) -> usize {
+    use relay_art::recipe::ClipRecipe;
+    let f = &plain(f);
+    let beast = rig::acting::beast::is(f);
+    let k = rig::motion::scale_of(&rig::globals(&f.joints, &f.rest())) as f64;
+    let mut done: Vec<Clip> = Vec::new();
+    let mut n = 0;
+    for i in 0..times {
+        let name = if i < 2 { ["next", "Idle"][i].to_string() } else { format!("c{i}") };
+        let looped = r.below(3) == 0;
+        let long = 0.4 + 1.6 * r.f() as f64;
+        let mut acts: Vec<Act> = Vec::new();
+        let kind = if i < 2 { 0 } else { r.below(9) };
+        let things: Vec<String> = ["table", "cup", "crate"].map(String::from).into();
+        if kind == 6 || r.below(4) == 0 { acts.push(scene()) } else if r.below(5) == 0 { acts.push(Act::Scene { things: Vec::new(), floor: [None, Some(0.1)][r.below(2)] }) }
+        let before = |r: &mut Rng, done: &[Clip]| -> String { if done.is_empty() || r.below(3) > 0 { String::new() } else if r.below(20) == 0 { "nxt".into() } else { done[r.below(done.len())].name.clone() } };
+        match kind {
+            0 => for _ in 0..1 + r.below(3) { let mut p = any_play(f, r); p.start = before(r, &done); acts.push(Act::Play(Box::new(p))) },
+            1 => for _ in 0..1 + r.below(2) { let mut g = any_go(r); g.start = before(r, &done); acts.push(Act::Go(g)) },
+            2 | 3 => for _ in 0..1 + r.below(2) { let how = [rig::roam::How::Stairs, rig::roam::How::Ladder, rig::roam::How::Mantle, rig::roam::How::Hang, rig::roam::How::Swim, rig::roam::How::Fly, rig::roam::How::Vault][if beast { 5 } else { r.below(7) }]; let mut g = any_roam(r, how, k, looped, beast); g.start = before(r, &done); g.stop = before(r, &done); acts.push(Act::Roam(Box::new(g))) },
+            4 => acts.push(Act::Use { path: (r.below(12) == 0).then(|| "a.glb".to_string()), clip: (r.below(12) > 0).then(|| if done.is_empty() { "no".into() } else { done[r.below(done.len())].name.clone() }), feet: true, map: Vec::new() }),
+            5 => acts.push(Act::Polish(Box::new(rig::polish::Polish { how: rig::polish::How::Blend, names: (0..2).map(|_| if done.is_empty() { "no".into() } else { done[r.below(done.len())].name.clone() }).collect(), much: r.f() as f64, ..Default::default() }))),
+            6 => for _ in 0..1 + r.below(2) { acts.push(Act::Grab(Box::new(a_grab(f, r, long, &things)))) },
+            _ => {}
+        }
+        for q in 0..r.below(4) { acts.push(any_act(f, r, long, q)) }
+        if r.below(6) == 0 { let mut p = any_play(f, r); p.start = String::new(); acts.push(Act::Play(Box::new(p))) }
+        let seconds = if matches!(kind, 2 | 3 | 5) { (r.below(12) == 0).then_some(long) } else if kind > 6 { (r.below(4) > 0).then_some(long) } else { (r.below(2) == 0).then_some(long) };
+        let it = ClipRecipe { name, seconds, fps: [30., 24., 60.][r.below(3)], looped, acts: acts.into_iter().map(|a| (a, Default::default())).collect(), span: Default::default() };
+        if made(&format!("{what}: {i}"), f, &it, &mut done, threads(1 + (i % 2) as u32), said) { n += 1 }
+        if done.len() > 6 { let q = 2 + r.below(4); done.remove(q); }
+    }
+    n
+}
+/// The clips that the recipes of this tool ask for, each on its own body.
+pub fn asked(file: &str, said: &mut Said) -> (usize, usize) {
+    let e = relay_art::engine::Engine::default();
+    let mut all = (*e.recipe(file, &std::fs::read_to_string(format!("recipes/{file}")).unwrap()).unwrap()).clone();
+    for f in &mut all.figures { f.texture = None }
+    let bodies = e.figures(None, &all, &[]).unwrap_or_else(|e| panic!("{file}: {e}"));
+    let (mut n, mut left) = (0, 0);
+    for f in &all.figures {
+        let Some(b) = bodies.iter().find(|b| b.figure.name == f.name) else { continue };
+        let b = plain(&b.figure);
+        let mut done = Vec::new();
+        for (i, c) in f.clips.iter().enumerate() {
+            let mut c = c.clone();
+            // What a face does and what falls by its weight is of another part.
+            c.acts.retain(|a| !matches!(a.0, Act::Face2(_) | Act::Ragdoll(_)));
+            if made(&format!("{file}, {}: {}", f.name, c.name), &b, &c, &mut done, threads(1 + (i % 2) as u32), said) { n += 1 } else { left += 1; println!("not made: {} {}", f.name, c.name) }
+        }
+    }
+    (n, left)
+}
+#[repr(C)] #[derive(Clone, Copy)] pub struct TextOpt { is: bool, v: RText }
+#[repr(C)] #[derive(Clone, Copy)] pub struct RealOpt { is: bool, v: f64 }
+#[repr(C)] pub struct SetAsk { name: Text, walk: f64, run: RealOpt, ways: u32, starts: bool, turns: bool, jump: bool, root: bool, style: TextOpt, stance: TextOpt, seed: u64 }
+unsafe extern "C" {
+    fn moveset_clips(m: M, ask: *const SetAsk, clips: *mut List<u8>, at: *mut List<u8>);
+    fn recipe_debug(m: M, way: *const c_void, of: *const c_void) -> RText;
+    fn recipe_way_RBlendSamples() -> *const c_void;
+    fn recipe_way_RClipRecipes() -> *const c_void;
+    static moveset_ACTING: [std::ffi::c_char; 1]; static moveset_MOVING: [std::ffi::c_char; 1];
+}
+/// The whole set of f.locomotion(), as the words that tell all of it; and what an agent reads of acting and moving.
+pub fn sets(r: &mut Rng, times: usize) -> usize {
+    use rig::set::{clips, Ask};
+    unsafe {
+        assert!(text(moveset_ACTING.as_ptr()) == rig::acting::told::ACTING, "acting");
+        assert!(text(moveset_MOVING.as_ptr()) == rig::roam::told::MOVING, "moving");
+    }
+    let mut n = 0;
+    for _ in 0..times {
+        let (mut keep, mut mem) = (Keep::default(), Mem::new());
+        let m = &mut *mem as M;
+        let a = Ask { name: ["", "Sword_", "é "][r.below(3)].into(), walk: r.f() as f64 * 3., run: (r.below(3) > 0).then(|| 1. + r.f() as f64 * 6.), ways: [1, 4, 8, 3][r.below(4)], starts: r.below(2) == 0, turns: r.below(2) == 0, jump: r.below(2) == 0,
+            style: (r.below(2) == 0).then(|| "tired".into()), stance: (r.below(2) == 0).then(|| "sword".into()), root: r.below(2) == 0, seed: r.below(99) as u64 };
+        let mut say = |t: &Option<String>| TextOpt { is: t.is_some(), v: t.as_ref().map_or(RText { p: null(), n: 0 }, |t| RText { p: keep.text(t), n: t.len() }) };
+        let (style, stance) = (say(&a.style), say(&a.stance));
+        let ask = SetAsk { name: keep.text(&a.name), walk: a.walk, run: RealOpt { is: a.run.is_some(), v: a.run.unwrap_or(0.) }, ways: a.ways, starts: a.starts, turns: a.turns, jump: a.jump, root: a.root, style, stance, seed: a.seed };
+        let (mut c, mut at): (List<u8>, List<u8>) = unsafe { (std::mem::zeroed(), std::mem::zeroed()) };
+        unsafe { moveset_clips(m, &ask, &mut c, &mut at) };
+        let (clips, samples) = clips(&a, &Default::default());
+        let words = |t: RText| String::from_utf8(unsafe { std::slice::from_raw_parts(t.p.cast::<u8>(), t.n) }.to_vec()).unwrap();
+        assert_eq!(words(unsafe { recipe_debug(m, recipe_way_RClipRecipes(), (&raw const c).cast()) }), format!("{clips:?}"), "{a:?}");
+        assert_eq!(words(unsafe { recipe_debug(m, recipe_way_RBlendSamples(), (&raw const at).cast()) }), format!("{samples:?}"), "{a:?}");
+        n += clips.len();
     }
     n
 }
