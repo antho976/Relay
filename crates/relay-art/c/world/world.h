@@ -8,11 +8,13 @@
 typedef const char *Why;                    // NULL: nothing is wrong
 
 /// The two lands asked for last: a land's model, its water and what stands on it are asked for one by one, and raising it is the slow part.
-/// Any number of threads may ask with the same one at once.
+/// And the last six castles and ruins, all parts of each. Any number of threads may ask with the same one at once.
 typedef struct {
     pthread_mutex_t lock;
+    pthread_cond_t done;                    // one of those built is, or is not to be
     uint64_t asked;
     struct { Mem mem; Text name; void *land; uint64_t when; int held; bool open; } had[2];
+    struct { Mem mem; Text name; void *parts; uint64_t when; int held; bool open, making; } built[6];
 } WorldKept;
 void world_keep(WorldKept *k);
 void world_forget(WorldKept *k);

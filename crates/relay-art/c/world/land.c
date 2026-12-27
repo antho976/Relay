@@ -573,5 +573,3 @@ void ground_done(const WorldNeeds *needs, int held) {
     needs->kept->had[held].held--;
     pthread_mutex_unlock(&needs->kept->lock);
 }
-void world_keep(WorldKept *k) { *k = (WorldKept){0}; pthread_mutex_init(&k->lock, NULL); }
-void world_forget(WorldKept *k) { for (int i = 0; i < 2; i++) if (k->had[i].open) mem_close(&k->had[i].mem); pthread_mutex_destroy(&k->lock); }

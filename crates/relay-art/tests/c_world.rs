@@ -219,3 +219,11 @@ fn pavings() {
         });
     }
 }
+
+#[test]
+fn castles() {
+    let new = |m: &mut Made, what: &str, size: [f64; 3], n: u32| castle::Castle { what: what.into(), size, seed: m.seed(), n, roof: m.one(&castle::ROOFS).into(), root: if m.may(0.5) { 0. } else { m.real(0., 20.) }, tiers: m.upto(4) as u32, point: m.real(0.4, 1.5), lit: m.part(), on: None };
+    made("tower", 100, |m| { let (size, n) = ([m.real(2., 20.), 0., m.real(4., 70.)], 3 + m.upto(12) as u32); (Kind::Castle(Box::new(new(m, "tower", size, n))), 5) });
+    made("aqueduct", 60, |m| { let (size, n) = ([m.real(20., 200.), m.real(2., 9.), m.real(5., 50.)], m.upto(14) as u32); (Kind::Castle(Box::new(new(m, "aqueduct", size, n))), 5) });
+    made("castle", 24, |m| { let (size, n) = ([m.real(30., 200.), m.real(30., 200.), m.real(20., 160.)], m.upto(34) as u32); (Kind::Castle(Box::new(new(m, "castle", size, n))), 5) });
+}
