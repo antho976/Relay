@@ -116,7 +116,11 @@ pub struct Row_(Row);
 /// How many things were held against each other, and whether it was refused by both; none when the recipe is none.
 fn hold(e: &Engine, t: &Tool, name: &str, source: &str) -> Option<Result<(usize, usize, bool), String>> {
     let r: std::sync::Arc<Recipe> = match e.recipe(name, source) { Ok(r) => r, Err(x) => { if num("TOLD", 0) > 0 { println!("{name} is none: {}:{} {}", x.at.line, x.at.col, x.message) } return None } };
+    let told = |w: &str| if num("TOLD", 0) > 0 { eprintln!("{name}: {w}") };
+    if let Ok(d) = std::env::var("KEEP") { std::fs::write(format!("{d}/{}", name.replace('/', "_")), source).unwrap() }
+    told("by the Rust");
     let want = e.level(None, &r);
+    told("by the C");
     let a = of_rust(&want);
     let b = match in_c(t, name, source, |_, _, _, _, row| row.0) { Ok(b) => b, Err(e) => return Some(Err(format!("{name}: the C has no such recipe: {e}"))) };
     if num("TOLD", 0) > 0 { a.0.iter().filter(|l| l.starts_with("wrong") || l.starts_with("said")).for_each(|l| println!("{name} {l}")) }
@@ -144,8 +148,11 @@ fn fallen(seed: u32) -> String {
     let mut dice = seed.wrapping_mul(0x9e37_79b9) ^ 0x77a1;
     let mut roll = |n: usize| { dice = dice.wrapping_mul(1664525).wrapping_add(1013904223); (dice >> 8) as usize % n };
     let mut t = if roll(3) == 0 { made_place::made_up_place(seed) } else { more::more(seed) };
+    // Low and small: what is let go of inside a high hill sinks for minutes.
+    for h in [20, 130, 6, 40, 160] { t = t.replace(&format!(", {h}, \""), ", 4, \"") }
+    for w in [90, 300, 180, 320, 480, 900] { t = t.replace(&format!("world.terrain({w},"), "world.terrain(40,") }
     t += "crate = Asset(\"SM_Crate\")\ncrate.add(solid.box((.6, .5, .4)), \"Oak\")\ncrate.done(\"hull\")\njug = Asset(\"SM_Jug\")\njug.add(solid.ball(.2), \"Clay\")\njug.done(\"hull\")\n";
-    let where_ = |r: &mut dyn FnMut(usize) -> usize| format!("({}, {}, {})", r(20) as i32 - 10, r(20) as i32 - 10, r(9) + 3);
+    let where_ = |r: &mut dyn FnMut(usize) -> usize| format!("({}, {}, {})", r(20) as i32 - 10, r(20) as i32 - 10, r(4) + 5);
     if roll(2) == 0 { t += &format!("put(crate, {})\nput(jug, {}, rot=(20, 0, 5), sound=\"clink\")\n", where_(&mut roll), where_(&mut roll)) }
     for _ in 0..1 + roll(3) {
         let at = where_(&mut roll);
@@ -153,7 +160,7 @@ fn fallen(seed: u32) -> String {
             0 | 1 => format!("physics.drop([crate, jug], n={}, at={at}, seed={})\n", 1 + roll(4), roll(9)),
             2 | 3 => format!("physics.pile(crate, n={}, at={at}{})\n", 2 + roll(5), ["", ", floor=None", ", seed=4"][roll(3)]),
             4 => format!("physics.scatter([jug, crate], n={}, at={at}, wide=({}, 3))\n", 2 + roll(6), 1 + roll(5)),
-            5 => "physics.settle()\n".into(),
+            5 => "physics.settle([crate, jug])\n".into(),
             6 => "physics.settle(crate)\n".into(),
             7 => format!("physics.drop(jug, on={}, n=2)\n", ["Rock", "crate", "land", "jug"][roll(4)]),
             _ => format!("physics.drop(crate, n=3, at={at}, floor=0)\n"),
@@ -237,7 +244,7 @@ fn made_in_rust(e: &Engine, name: &str, source: &str, only: &[String]) -> Result
 }
 #[test]
 fn files_of_places_lands_and_effects() {
-    let lamp = "lamp = Asset(\"SM_Lamp\")\nlamp.add(solid.ball(.2), \"Glow\")\nlamp.add(solid.box((.1, .1, 2)).move(at=(0, 0, -1)), \"Oak\")\nlamp.material(\"Glow\", emit=\"#ffcc88\", power=30)\nlamp.done()\n";
+    let lamp = "lamp = Asset(\"SM_Lamp\")\nlamp.add(solid.ball(.2), \"Glow\")\nlamp.add(solid.box((.1, .1, 2)).move(at=(0, 0, -1)), \"Oak\")\nmaterial(\"Glow\", glow=\"#ffcc88\", power=30)\nlamp.done()\n";
     let log = "log = Asset(\"SM_Log\")\nlog.add(solid.box((1, .2, .2), at=(0, 0, .1)), \"Oak\")\nlog.add(solid.box((.2, 1, .2), at=(0, 0, .3)), \"Oak\")\nlog.done()\n";
     let own = [
         ("maps/old mill-2.star", format!("{THINGS}{lamp}p = world.place(land, eye=(0, -9), look=(0, 9))\np.put(lamp, at=(1, 2))\np.row([lamp], [(0, 0), (0, 20)], every=4)\np.strew(k, n=400)\np.mist((0, 5), r=6, much=.4)\np.sky(\"dusk\", sun=(30, 6), air=\"valley\")\nphysics.pile(k, n=5, at=(2, -2, 5))\n"), vec![]),
