@@ -144,5 +144,5 @@ V3 arm_same(const void *of, V3 p);                                          // w
 #define AS_IS ((ArmTo){arm_same, NULL})
 /// The one of some rows whose first number is nearest to `x`, the first of two as near.
 #define ROW_NEAR(rows, n, x) ({ size_t is_ = 0; for (size_t i_ = 1; i_ < (n); i_++) if (rank(fabsf((rows)[i_][0] - (x))) < rank(fabsf((rows)[is_][0] - (x)))) is_ = i_; is_; })
-extern const ArmTable arm_mace, arm_hammer, arm_spear, arm_halberd, arm_dagger;
+extern const ArmTable arm_mace, arm_hammer, arm_spear, arm_halberd, arm_dagger, arm_staff, arm_shield;
 extern const char *const arm_tops[];
