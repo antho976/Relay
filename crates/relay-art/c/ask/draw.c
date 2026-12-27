@@ -322,7 +322,7 @@ static Things things_at(Mem *m, const All *a, const DrawMoveds *there, const Mes
         x.sheen = v3(s->sheen, s->sheen, s->sheen);
         x.tint = s->tint;
         x.glass = s->glass;
-        x.ior = s->ior;
+        if (s->glass > 0.f) x.ior = s->ior;   // told of water alone
         x.absorb = s->absorb;
         PUSH(m, own, x);
         PUSH(m, o, (Thing){.mesh = &AT(s->meshes, k), .mats = own, .xf = xf_none(), .seen = true, .subject = !a->all.n});

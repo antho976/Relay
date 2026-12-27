@@ -127,6 +127,14 @@ void look_hex(V3 c, char out[8]) {
 
 // ---- a file's
 void look_kit(LookKit *k, Mem *m, void *shelf, unsigned threads) { *k = (LookKit){.m = m, .shelf = shelf, .threads = threads}; fx_tiles(k->coats); }
+bool look_grain(const LookKit *k, const void *png, size_t n, float metres, float strength, GrainAt *out) {
+    size_t cap = 0;
+    struct { GrainLaid laid; FineGrain fine; } *own = mem_grow(k->m, NULL, &cap, 1, sizeof *own);
+    if (!grain_laid(k->m, k->shelf, png, n, metres, strength, k->threads, &own->laid)) return false;
+    own->fine = (FineGrain){&own->laid, k->coats[3]};
+    *out = fine_grain(&own->fine, 1.f);
+    return true;
+}
 static float num(const Json *v, float or) { double x; return json_f64(v, &x) ? (float)x : or; }
 static V3 three(const Json *v, V3 or) {
     if (v->kind != JSON_LIST || v->n < 3) return or;
@@ -168,11 +176,7 @@ static void with_grain(Reading *r, const Json *g, Material *o) {
     uint64_t of, at;
     if (!json_u64(json_get(g, "library"), &of) || of > GRAIN_LIBRARY) return;
     if (!json_u64(json_get(g, "texture"), &of) || !json_u64(json_get(json_at(r->look->textures, of), "source"), &at) || at >= r->look->images.n) return;
-    size_t cap = 0;
-    struct { GrainLaid laid; FineGrain fine; } *own = mem_grow(r->k->m, NULL, &cap, 1, sizeof *own);
-    if (!grain_laid(r->k->m, r->k->shelf, r->look->images.p[at].p, r->look->images.p[at].n, num(json_get(g, "metres"), 0.f), num(json_get(g, "strength"), 1.f), r->k->threads, &own->laid)) return;
-    own->fine = (FineGrain){&own->laid, r->k->coats[3]};
-    o->grain = fine_grain(&own->fine, 1.f);
+    look_grain(r->k, r->look->images.p[at].p, r->look->images.p[at].n, num(json_get(g, "metres"), 0.f), num(json_get(g, "strength"), 1.f), &o->grain);
 }
 static Material of_file(Reading *r, const char *name, const Json *m) {
     static const V3 ONE = {{1.f, 1.f, 1.f}}, DARK = {{0}};
