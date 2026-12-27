@@ -1,5 +1,6 @@
 #include "fig/wear.h"
 #include "fig/say.h"
+#include "fig/lay.h"
 #include "dress/wear.h"
 #include "glove/glove.h"
 #include "human/grow.h"
@@ -16,13 +17,14 @@ bool fig_clothes(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, P
         for (size_t b = 0; b < c->bones.n; b++) PUSH(m, names, fig_word(m, c->bones.p[b]));
         if (!wear_clothed(m, f, names, n->near, &on, why)) return false;
         Floats s = wear_inside(m, f, g, &under->mesh, under->skin, on);
-        const Mesh *fine = NULL;
+        Mesh *fine = NULL;
         if (c->creases) {
             const RCreases *w = c->creases; size_t cap = 0; Mesh *own = mem_grow(m, NULL, &cap, 1, sizeof *own); Ats beside = {0};
-            wear_creased(m, &under->mesh, under->skin, s, (float)c->out, c->soft, f, &(CreaseAsk){(float)w->much, (float)w->wide, (float)c->out, w->fine, w->seams, w->pulls}, n->threads, &mesh, own, &beside);
+            wear_creased(m, &under->mesh, under->skin, s, (float)c->out, c->soft, f, &(CreaseAsk){(float)w->much, (float)w->wide, (float)c->out, r->plates.n > 8 && w->fine == 1 && r->texture && !(r->done && r->done->full) ? 0 : w->fine, w->seams, w->pulls}, n->threads, &mesh, own, &beside);
             fine = own;
             if (beside.n) { const char *all = ""; for (size_t b = 0; b < beside.n; b++) all = rig_words(m, "%s%sline %zu", all, b ? ", " : "", beside.p[b] + 1); PUSH(m, f->notes, rig_words(m, "%s: beside it, so they do nothing: pulls= %s", mat, all)); }
         } else mesh = wear_cut(m, &under->mesh, s, (float)c->out, c->soft);
+        fig_ringed(m, c, r->plates.n, &mesh, fine);
         if (!faces_of(&mesh)) { *why = rig_words(m, "%s covers no skin: none hangs on %s", mat, joined(m, c->bones)); return false; }
         uint32_t own = slot.slot(slot.of, mat);
         fig_box_uv(m, &mesh);

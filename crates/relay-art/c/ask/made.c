@@ -17,7 +17,7 @@ static bool recipe(void *of, Mem *m, const char *rel, const char *text, size_t n
 }
 static uint32_t least_(uint32_t a, uint32_t b) { return a < b ? a : b; }
 /// `Texture::small` of src/tex/mod.rs.
-static void small(Mem *m, RTexture *t, uint32_t most_) {
+static void shrunk(Mem *m, RTexture *t, uint32_t most_) {
     RTexSets sets = {0};
     bool other = t->size > most_ || t->auto_;
     for (size_t i = 0; i < t->sets.n; i++) {
@@ -45,7 +45,7 @@ static bool asset(void *of, Mem *m, const RAssetRecipe *a, const char *name, uin
     if (a->texture) {
         painted = *a->texture;
         painted.out = TEX_OUT_GLB;
-        if (quick) small(m, &painted, quick);
+        if (quick) shrunk(m, &painted, quick);
         one.texture = &painted;
     }
     if (a->done) { done = *a->done; done.lods = (Reals){0}; if (whole) done.shatter = NULL; one.done = &done; }

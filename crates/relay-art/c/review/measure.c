@@ -14,17 +14,17 @@ const char *measure_text(Mem *m, double x) {
 Tri3s measure_tris(Mem *m, const Mesh *s, const Ids *some) {
     Tri3s out = {0};
     SIZED(m, out, some->n);
-    for (size_t i = 0; i < some->n; i++) out.p[i] = body_tri(s, some->p[i]);
+    for (size_t i = 0; i < some->n; i++) out.p[i] = review_tri(s, some->p[i]);
     return out;
 }
 Box3 measure_box(const Mesh *s, const Ids *tris) {
     Box3 b = {{{FLT_MAX, FLT_MAX, FLT_MAX}}, {{-FLT_MAX, -FLT_MAX, -FLT_MAX}}};
-    for (size_t i = 0; i < tris->n; i++) { Tri3 t = body_tri(s, tris->p[i]); for (int k = 0; k < 3; k++) { b.lo = lower(b.lo, t.p[k]); b.hi = upper(b.hi, t.p[k]); } }
+    for (size_t i = 0; i < tris->n; i++) { Tri3 t = review_tri(s, tris->p[i]); for (int k = 0; k < 3; k++) { b.lo = lower(b.lo, t.p[k]); b.hi = upper(b.hi, t.p[k]); } }
     return b;
 }
 MeasureSide measure_side(Mem *m, const Mesh *s, Ids tris, size_t points, unsigned threads) {
     Tri3s t = measure_tris(m, s, &tris);
-    return (MeasureSide){.points = body_sprinkle(m, t.p, t.n, points), .round = winding_new(m, t, threads), .tree = bvh_new(m, t, threads), .tris = tris};
+    return (MeasureSide){.points = review_sprinkle(m, t.p, t.n, points), .round = winding_new(m, t, threads), .tree = bvh_new(m, t, threads), .tris = tris};
 }
 static Ids tris_of(Mem *m, const BodyOf *b, const Ids *parts) {
     Ids out = {0};
@@ -88,7 +88,7 @@ static MaybeV3 point(const Asked *a, const char *k) {
 }
 static bool has(const Asked *a, const char *k) { const Json *j = json_get(a->q, k); return j && j->kind != JSON_NULL && j->kind != JSON_FALSE; }
 static bool holds(const Ids *a, uint32_t x) { for (size_t i = 0; i < a->n; i++) if (a->p[i] == x) return true; return false; }
-static bool find(const Asked *a, const char *what, Ids *out) { *out = (Ids){0}; return body_find(a->m, a->star, a->b, what, out, a->why); }
+static bool find(const Asked *a, const char *what, Ids *out) { *out = (Ids){0}; return review_find(a->m, a->star, a->b, what, out, a->why); }
 /// Two parts, each by its name, that are not of one another.
 static bool two(const Asked *a, const char *k, const char *name[2], Ids of[2]) {
     const Json *j = json_get(a->q, k);
@@ -178,7 +178,7 @@ static Doc *sym(const Asked *a) {
         const BodyPiece *p = &AT(a->b->parts, want.p[i]);
         if (!p->tris.n) continue;
         Tri3s own = measure_tris(a->m, a->b->mesh, &p->tris);
-        BodySpots pts = body_sprinkle(a->m, own.p, own.n, 1500);
+        BodySpots pts = review_sprinkle(a->m, own.p, own.n, 1500);
         size_t n = 0, over = 0;
         Near worst = {0};
         for (size_t k = 0; k < pts.n; k++) {

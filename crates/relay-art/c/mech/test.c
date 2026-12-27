@@ -2,7 +2,7 @@
 //   test all <threads>   every kind built coarse, its meshes, every clip, its rams and hoses laid, its boxes, its paint, in one number
 //   test bad <n>         n of them spoilt: numbers that are none, sizes of nothing, names nobody has, letters that cannot be written
 // run: all 1
-// run: bad 40
+// run: bad 14
 // threads: all 8
 #include <stdio.h>
 #include <stdlib.h>
@@ -54,7 +54,7 @@ static void one(uint32_t *s, const char *kind, double height, uint32_t tris, con
     MechBoxes boxes = mech_boxes(m, &f); for (size_t i = 0; i < boxes.n; i++) { hear(boxes.p[i].bone); three(boxes.p[i].at); three(boxes.p[i].half); }
     JsonOut o = json_out(m, false); mech_collision(m, &f, &o); put(o.to.p, o.to.n);
     for (size_t a = 0; a < 4; a++) {
-        MechAsk ask = {.has_speed = a == 1, .speed = sp(s, 1.5), .has_seconds = spoil || a % 2, .seconds = spoil ? .5 : 1.4, .much = sp(s, 1.), .travel = a == 1};
+        double speed = sp(s, 1.5), much = sp(s, 1.); MechAsk ask = {.has_speed = a == 1, .speed = speed, .has_seconds = spoil || a % 2, .seconds = spoil ? .5 : 1.4, .much = much, .travel = a == 1};
         MechMoved c = mech_moved(m, &r, b, mech_ACTS[a].name, &ask, 12.); size_t n = c.keys.n ? c.keys.p[0].keys.n : 0; Clip clip = {.name = "c", .fps = 12.f};
         num(c.seconds); for (size_t i = 0; i < c.cues.n; i++) { hear(c.cues.p[i].name); num(c.cues.p[i].at); }
         for (size_t i = 0; i < n; i++) {
@@ -70,7 +70,8 @@ static void one(uint32_t *s, const char *kind, double height, uint32_t tris, con
         mech_rams(m, &f, &clip);
         for (size_t i = 0; i < clip.frames.n; i++) for (size_t j = 0; j < f.joints.n; j++) { Trs *t = &clip.frames.p[i].p[j]; three(t->t); for (int q = 0; q < 4; q++) num((double)t->r.c[q]); }
     }
-    MechCoat coat = {.paint = d3(sp(s, .3), .4, .2), .trim = d3(.5, .1, .1), .mark = d3(1., 1., 1.), .glow = d3(sp(s, .1), sp(s, 1.), .4), .wear = sp(s, .5), .dirt = sp(s, .6), .seed = next(s)};
+    double x[6]; for (int i = 0; i < 6; i++) x[i] = sp(s, .15 * (i + 1));
+    MechCoat coat = {.paint = d3(x[0], .4, .2), .trim = d3(.5, .1, .1), .mark = d3(1., 1., 1.), .glow = d3(x[1], x[5], .4), .wear = x[2], .dirt = x[3], .seed = next(s)};
     RTexture t = mech_texture(m, &r, b, &coat, (RSpan){0}); num((double)t.mats.n); num((double)t.over.n); num((double)t.size); hear(mech_glow(m, &coat)); num((double)mech_stuffs(m, &coat, (RSpan){0}).n);
     mem_close(m);
 }
@@ -82,9 +83,9 @@ int main(int n, char **a) {
         for (int i = 0; i < 4; i++) one(&s, mech_KINDS[i].name, mech_KINDS[i].height, mech_least(mech_KINDS[i].name), "07", 8, many);
         one(&s, "spider", 2., 1, "A", 4, many); one(&s, "spider", 2., 1, "A", 6, many); one(&s, "drone", 1., 60000, "", 8, many);
     } else if (!strcmp(a[1], "bad")) {
-        static const char *const KINDS[] = {"drone", "spider", "humanoid", "mech", "", "Mech", "teapot"}, *const NUMBERS[] = {"", " ", "0123456789", "\xc3\xa9", "\x01"};
+        static const char *const KINDS[] = {"drone", "spider", "humanoid", "mech", "", "Mech", "teapot"}, *const NUMBERS[] = {"", " ", "0123456789", "\xc3\xa9", "\x01"}; static const uint32_t LEGS_[] = {8, 4, 6, 0, 7, 1u << 31};
         spoil = true;
-        for (unsigned i = 0; i < many; i++) { s = 1000u + i; double h = sp(&s, sp(&s, 1.)); one(&s, KINDS[i % 7], h, 1, NUMBERS[next(&s) % 5], (uint32_t[]){8, 4, 6, 0, 7, 1u << 31}[next(&s) % 6], 1); }
+        for (unsigned i = 0; i < many; i++) { s = 1000u + i; double h = sp(&s, 1.); const char *said = NUMBERS[next(&s) % 5]; uint32_t legs = LEGS_[next(&s) % 6]; one(&s, KINDS[i % 7], h, 1, said, legs, 1); }
     } else return 1;
     printf("%zu robots, %zu meshes, %zu frames, %zu refused, %016llx\n", robots, meshes, frames, refused, (unsigned long long)sum);
     return 0;

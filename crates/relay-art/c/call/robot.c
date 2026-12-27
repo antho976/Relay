@@ -114,7 +114,7 @@ void call_robot(RFigureRecipe *f, Bound *b, RSpan at) {
 }
 
 static RRealOpt some(Bound *b, const char *n, double lo, double hi) { return has(b, n) ? (RRealOpt){true, forged_within(b, n, 1., lo, hi)} : (RRealOpt){0}; }
-bool call_robot_act(RFigureRecipe *f, size_t clip, Bound *b, Val self, bool (*add)(Star *s, Val self, RAct a)) {
+bool call_robot_act(RFigureRecipe *f, size_t clip, Bound *b, Val self, bool (*add)(Star *s, Val self, const RAct *a)) {
     Star *s = b->s; Text word = text(b, "act", ""); const char *what = NULL, *all[COUNT(mech_ACTS)], *near[4 * COUNT(mech_ACTS)]; size_t many = 0; const RRobot *r = NULL;
     if (BAD) return false;
     for (size_t i = 0; i < COUNT(mech_ACTS); i++) {
@@ -138,12 +138,12 @@ bool call_robot_act(RFigureRecipe *f, size_t clip, Bound *b, Val self, bool (*ad
     for (size_t i = 0; i < o.keys.n && good; i++) {
         const MechTrack *t = &o.keys.p[i]; RKeyAts keys = {0}; LONG(keys, t->keys.n);
         for (size_t k = 0; k < t->keys.n; k++) { const MechKey *x = &t->keys.p[k]; keys.p[k] = (RKeyAt){.t = x->t, .rot = {x->turns, x->rot}, .at = {x->goes, x->at}, .ease = EASE_LINEAR}; }
-        good = add(s, self, (RAct){.is = ACT_KEY, .key = {kept(s, t->bone), keys, false}});
+        good = add(s, self, &(RAct){.is = ACT_KEY, .key = {kept(s, t->bone), keys, false}});
     }
     for (size_t i = 0; i < o.cues.n && good; i++) {
         const MechCue *q = &o.cues.p[i]; RPolish p = {.how = POLISH_HOW_CUE, .much = 1., .start = q->at, .end = {q->lasts, q->at + q->long_}, .fade = 0.15, .seed = 1};
         ADD(p.names, kept(s, q->name)); ADD(p.bones, kept(s, q->bone));
-        good = add(s, self, (RAct){.is = ACT_POLISH, .polish = NEW(RPolish, p)});
+        good = add(s, self, &(RAct){.is = ACT_POLISH, .polish = NEW(RPolish, p)});
     }
     mem_close(m);
     return good;

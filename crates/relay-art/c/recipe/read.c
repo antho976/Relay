@@ -122,7 +122,8 @@ static bool one(Read *r, const Way *w, void *out) {
             memcpy(out, &is, sizeof is);
             return !is || (eat(r, "Some(") && a_way(r, w->of(), part(out, w->v)) && eat(r, ")"));
         }
-        case WAY_JSON: case WAY_JSON_MAP: case WAY_LATER: case WAY_KEYED: case WAY_MADE: return false;
+        case WAY_JSON_MAP: { Json none = {.kind = JSON_OBJECT}; memcpy(out, &none, sizeof none); return eat(r, "{}"); }      // one that says nothing
+        case WAY_JSON: case WAY_LATER: case WAY_KEYED: case WAY_MADE: return false;
     }
     return false;
 }

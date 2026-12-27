@@ -31,7 +31,7 @@ static Held held_of(Mem *m, const Figure *f) {
         if (k != NO_BONE) PUSH(m, h.rams, ((Ram){i, k}));
     }
     for (size_t i = 0; i < j->n; i++) {
-        uint32_t n, which; if (!kit_hosed(j->p[i].name, &n, &which) || which != 1) continue;
+        uint32_t n, which; if (!chassis_hosed(j->p[i].name, &n, &which) || which != 1) continue;
         Hose o; bool all = true; V3 p[M];
         for (uint32_t k = 0; k < M; k++) { o.links[k] = found(j, rig_words(m, "hose_%u_%u", n, k + 1)); all = all && o.links[k] != NO_BONE; }
         if (!all) continue;
@@ -39,12 +39,12 @@ static Held held_of(Mem *m, const Figure *f) {
         o.ways[0] = leaving(p[0], p[1], p[2]); o.ways[1] = leaving(p[M - 1], p[M - 2], p[M - 3]); o.long_ = chords(p);
         // The ways and the length that lay it where its bones are.
         for (int r = 0; r < 24; r++) {
-            V3s l = kit_bow(m, p[0], o.ways[0], p[M - 1], o.ways[1], o.long_, M); if (l.n < M) give_up("a hose of too few places");
+            V3s l = chassis_bow(m, p[0], o.ways[0], p[M - 1], o.ways[1], o.long_, M); if (l.n < M) give_up("a hose of too few places");
             o.ways[0] = unit(add(o.ways[0], sub(unit(sub(p[1], p[0])), unit(sub(l.p[1], l.p[0])))));
             o.ways[1] = unit(add(o.ways[1], sub(unit(sub(p[M - 2], p[M - 1])), unit(sub(l.p[M - 2], l.p[M - 1])))));
             o.long_ *= chords(p) / chords(l.p);
         }
-        o.line = kit_bow(m, p[0], o.ways[0], p[M - 1], o.ways[1], o.long_, M); if (o.line.n < M) give_up("a hose of too few places");
+        o.line = chassis_bow(m, p[0], o.ways[0], p[M - 1], o.ways[1], o.long_, M); if (o.line.n < M) give_up("a hose of too few places");
         PUSH(m, h.hoses, o);
     }
     return h;
@@ -67,7 +67,7 @@ static void lay(Mem *m, const Held *h, Pose p) {
         const Hose *s = &h->hoses.p[k]; Trs on[2]; Quat by[2], was[M], now[M];
         // Its first and last bone go with what they are on.
         for (int e = 0; e < 2; e++) { size_t b = s->links[e ? M - 1 : 0], u = j->p[b].parent; on[e] = u == NO_BONE ? j->p[b].rest : trs_then(&g.p[u], &j->p[b].rest); by[e] = quat_norm(quat_mul(on[e].r, quat_inv(h->rest.p[b].r))); }
-        V3s line = kit_bow(m, on[0].t, quat_turn(by[0], s->ways[0]), on[1].t, quat_turn(by[1], s->ways[1]), s->long_, M); if (line.n < M) give_up("a hose of too few places");
+        V3s line = chassis_bow(m, on[0].t, quat_turn(by[0], s->ways[0]), on[1].t, quat_turn(by[1], s->ways[1]), s->long_, M); if (line.n < M) give_up("a hose of too few places");
         // How it is turned at each bone: carried along it from its first end, as it is at rest and as it is now, with what is left to its
         // other end's own turn shared out about it.
         along(s->line.p, was); along(line.p, now);

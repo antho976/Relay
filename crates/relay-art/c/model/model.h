@@ -10,27 +10,9 @@
 #pragma once
 #include "solid/solid.h"
 #include "solid/sculpt.h"
+#include "model/skin.h"
 
-// ---- lines, and what runs along them (curve.c). A line is a list of points.
-D3s curve_clean(Mem *mem, D3s p);                               // no point on top of the one before
-double curve_long(D3s p, bool closed);
-D3s curve_even(Mem *mem, D3s p, size_t n, bool closed);         // in `n` equal steps: n + 1 points, or n when closed
-D3s curve_spline(Mem *mem, D3s p, bool closed, size_t each);    // smooth through points, `each` steps between two
-D3s curve_fair(Mem *mem, D3s p, bool closed, size_t each);      // the same with its bend running on, for what shines
-D2s curve_eased(Mem *mem, D2s p, double sharp);                 // an outline's corners up to `sharp` degrees gone round in arcs
-D3s curve_hang(Mem *mem, D3 a, D3 b, double slack, size_t n);
-D3s curve_helix(Mem *mem, double r, double r2, double turns, double h, size_t each);
-/// A place on a line: which way it goes, what is right and what is up there, how far along it is; at a corner which way it turns and
-/// how much wider a section is that lies in the mitre.
-typedef struct { D3 at, t, x, y; double run; D3 bend; double much; } Frame;
-LIST(Frame, Frames);
-D3 frame_put(const Frame *f, double x, double y);
-/// Frames that turn no more than the line does. `up` (may be NULL): what is up all the way.
-Frames curve_frames(Mem *mem, D3s p, bool closed, const D3 *up);
-extern const char *const CURVE_SECTIONS[21];
-/// A section by name, `w` across and `h` high, counter-clockwise; none for a name that is none.
-D2s curve_section(Mem *mem, const char *name, double w, double h, size_t seg);
-
+// ---- sweeps, ropes, chains, threads along lines (curve.c)
 typedef struct {
     D3s path;
     Flats sections;                         // one for all of the way, or one for each point
@@ -163,35 +145,6 @@ bool model_is_fine(const Shape *s);                             // for `Makers.f
 uint32_t model_usual(const Shape *s);
 bool model_own_sides(const Shape *s);                           // how many sides it has is its generator's choice
 bool model_at_level(Mem *mem, const Shape *s, uint8_t level, Shape *out);     // its `level`th sparser version; false: it has none
-
-// ---- triangles being put together, each corner with its UV (skin.c)
-#define WIND_LAYER "mark:wind"
-typedef struct {
-    V3s p;
-    Tris tris;
-    V2s uv;
-    Floats wear, wind, softs;               // a triangle; a point, where wind moves any; a triangle
-    bool soft, hard;                        // of what is put in now: round however few its sides; each side flat
-} Skin;
-uint32_t skin_point(Mem *mem, Skin *k, V3 p);
-uint32_t skin_blown(Mem *mem, Skin *k, V3 p, float wind);
-void skin_tri(Mem *mem, Skin *k, const uint32_t v[3], const V2 uv[3]);
-void skin_quad(Mem *mem, Skin *k, const uint32_t v[4], const V2 uv[4]);
-/// Loops of equal length joined one to the next; a loop of one point is a tip. `us` along, `vs` round, one more than there are points.
-void skin_rings(Mem *mem, Skin *k, const V3s *rings, size_t n, Floats us, Floats vs, bool closed);
-void skin_cap(Mem *mem, Skin *k, V3s ring, D2s flat, bool end);
-void skin_copy(Mem *mem, Skin *k, const Skin *of, V3 (*at)(void *to, V3 p), void *to);      // `at` NULL: where they are
-Mesh skin_mesh(Mem *mem, Skin *k);                               // points on each other made one
-/// Triangles of no width given one by turning the line they share with the next.
-Mesh skin_unslivered(Mem *mem, const Mesh *m);
-/// The same numbers from the same seed.
-typedef struct { uint64_t at; } Rolls;
-Rolls rolls_new(uint64_t seed, uint64_t k);
-double rolls_next(Rolls *r);
-double rolls_from(Rolls *r, double a, double b);
-double rolls_about(Rolls *r, double a, double by);
-size_t rolls_below(Rolls *r, size_t n);
-size_t rolls_pick(Rolls *r, Reals sums);                         // each as likely as its share of the running sums
 
 // ---- an asset finished (finish.c, hollow.c, mend.c)
 typedef enum { COLLIDE_HULL, COLLIDE_BOXES, COLLIDE_MESH, COLLIDE_BOX, COLLIDE_BALL, COLLIDE_CAPSULE, COLLIDE_CONVEX, COLLIDE_NO } Collide;

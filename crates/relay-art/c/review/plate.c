@@ -18,14 +18,14 @@ static void shrink_some(void *of, size_t from, size_t to) {
         s->to[i] = a ? (Rgba){{(uint8_t)(c[0] / a), (uint8_t)(c[1] / a), (uint8_t)(c[2] / a), (uint8_t)(a / (n ? n : 1))}} : (Rgba){{0}};
     }
 }
-Rgbas plate_shrink(Mem *m, size_t w, size_t h, const Rgba *px, const size_t to[2], unsigned threads) {
+Rgbas snap_shrink(Mem *m, size_t w, size_t h, const Rgba *px, const size_t to[2], unsigned threads) {
     Rgbas out = {0};
     SIZED(m, out, to[0] * to[1]);
     if (to[0] == w && to[1] == h) copy(out.p, px, out.n * sizeof *px);
     else share(out.n, 512, threads, shrink_some, &(Shrink){w, h, to[0], to[1], px, out.p});
     return out;
 }
-bool plate_read(Mem *m, const void *file, size_t n, size_t side, unsigned threads, PlateOf *out, const char **why) {
+bool snap_read(Mem *m, const void *file, size_t n, size_t side, unsigned threads, PlateOf *out, const char **why) {
     Mem own;
     mem_open(&own);
     Picture p;
@@ -37,7 +37,7 @@ bool plate_read(Mem *m, const void *file, size_t n, size_t side, unsigned thread
         float k = mostf((float)(p.wide > p.high ? p.wide : p.high) / (float)side, 1.f);
         size_t to[2] = {place((double)roundf((float)p.wide / k)), place((double)roundf((float)p.high / k))};
         for (int i = 0; i < 2; i++) if (!to[i]) to[i] = 1;
-        *out = (PlateOf){to[0], to[1], plate_shrink(m, p.wide, p.high, p.px, to, threads), (float)p.wide / (float)to[0]};
+        *out = (PlateOf){to[0], to[1], snap_shrink(m, p.wide, p.high, p.px, to, threads), (float)p.wide / (float)to[0]};
     }
     mem_close(&own);
     return good;

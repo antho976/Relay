@@ -148,7 +148,7 @@ static const char *unproven(Mem *m, Star *s, const char *root, const BriefBody *
         static const size_t SIZE[2] = {256, 256};
         Ids is = {0};
         Flags on = {0};
-        if (part) { if (!body_find(m, s, b, name, &is, &why)) return why; }
+        if (part) { if (!review_find(m, s, b, name, &is, &why)) return why; }
         else for (size_t i = 0; i < b->parts.n; i++) if (!strcasecmp(b->parts.p[i].mat, name)) PUSH(m, is, (uint32_t)i);
         if (!is.n || !strcmp(name, "all") || !strcmp(name, "body")) return ask_say(m, "%s has no %s %s: it has %s", b->name, k, quoted(m, s, name), there(m, b, part));
         SIZED(m, on, b->parts.n);

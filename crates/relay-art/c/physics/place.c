@@ -31,6 +31,8 @@ static double lay(World *w, const PhBody *b, const Ats *near, double low_) {
     PhBody o = *b;
     o.at = (DPose){d3(b->at.x.c[0], b->at.x.c[1], over), b->at.q};
     size_t i = phworld_add(w, o); double step = phbody_far(b) * 0.2, z = over, free = 0., met = step;
+    // Over nothing at all it would be felt for down to the last number there is (the Rust never comes back): it is left there, and is lost.
+    if (!(over - low_ < step * 1e6)) { w->bodies.n--; return low_; }
 #define CLEAR(to) ({ w->bodies.p[i].at.x.c[2] = (to); phworld_sunk(w, i, near) <= 0.; })
     while (z > low_ && CLEAR(z - step)) z -= step;
     for (int k = 0; k < 5; k++) { double half = (free + met) / 2.; if (CLEAR(z - half)) free = half; else met = half; }

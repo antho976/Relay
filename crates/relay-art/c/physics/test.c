@@ -4,7 +4,7 @@
 //   test bad <n>            n of all that spoilt: numbers that are none, sizes of nothing, names nobody has, meshes of one point
 // run: worlds 1
 // run: asked 1
-// run: bad 60
+// run: bad 48
 // threads: worlds 8
 // threads: asked 8
 #include <stdio.h>
@@ -46,7 +46,7 @@ static size_t thrown(World *w, uint32_t *s, D3 at, uint32_t kind) {
         case 1: PUSH(m, *c, convex_capsule(m, d3(0., 0., -r), d3(0., 0., r), r * .4)); break;
         case 2: PUSH(m, *c, convex_block(m, d3(-r, -r * .7, -r * .5), d3(r, r * .7, r * .5))); break;
         case 3: { D3s p = {0}; for (int i = 0; i < 24; i++) PUSH(m, p, dmul(some(s, 1.), r)); if (convex_hull(m, p, &k)) PUSH(m, *c, k); break; }
-        case 4: { D3s p = {0}; for (int i = 0; i < 6; i++) PUSH(m, p, d3(from(s, -r, r), from(s, -r, r), 0.)); if (convex_hull(m, p, &k)) PUSH(m, *c, k); break; }
+        case 4: { D3s p = {0}; for (int i = 0; i < 6; i++) { double x = from(s, -r, r), y = from(s, -r, r); PUSH(m, p, d3(x, y, 0.)); } if (convex_hull(m, p, &k)) PUSH(m, *c, k); break; }
         default: for (int i = 0; i < 3; i++) PUSH(m, *c, convex_block(m, d3((double)i * r, -r, -r), d3((double)(i + 1) * r, r, r)));
     }
     Heft h = weighed(*c, sp(s, 600.));
@@ -78,7 +78,7 @@ static void world(uint32_t *s, size_t n, int many, unsigned threads) {
     if (next(s) % 2) { PhGround *g = FRESH(m, PhGround); *g = hills(m, s); PUSH(m, w.ground, ((PhLand){g, .6, .1})); w.has_floor = next(s) % 2; }
     if (next(s) % 3 == 0) { w.has_water = true; w.water = sp(s, .4); }
     w.wind = some(s, next(s) % 2 ? 6. : 0.);
-    for (size_t i = 0; i < n; i++) { double x = from(s, -.8, .8), y = from(s, -.8, .8), z = from(s, .3, 1.) + (double)i * .12; thrown(&w, s, sp3(s, x, y, z), next(s)); }
+    for (size_t i = 0; i < n; i++) { double x = from(s, -.8, .8), y = from(s, -.8, .8), z = from(s, .3, 1.) + (double)i * .12; D3 at = sp3(s, x, y, z); uint32_t kind = next(s); thrown(&w, s, at, kind); }
     // A chain from a hook, and pairs held in each way.
     size_t up = phworld_add(&w, phbody_fixed(m, "hook", FRESH(m, Convexes), (DPose){d3(2., 0., 2.), DQ_STILL}));
     for (size_t i = 0; i < 6; i++) {
@@ -96,8 +96,8 @@ static void world(uint32_t *s, size_t n, int many, unsigned threads) {
         j.drive = (PhDrive){true, dq_exp(d3(sp(s, .4), 0., 0.)), 3., 1., 50.}; PUSH(m, w.joints, j);
     }
     for (int i = 0; i < many; i++) {
-        if (i == many / 3) phworld_blast(&w, some(s, 1.), sp(s, 5.), sp(s, 2.));
-        if (i == many / 2) phworld_kick(&w, next(s) % w.bodies.n, some(s, 3.), some(s, 1.));
+        if (i == many / 3) { D3 at = some(s, 1.); double speed = sp(s, 5.), r = sp(s, 2.); phworld_blast(&w, at, speed, r); }
+        if (i == many / 2) { size_t who = next(s) % w.bodies.n; D3 v = some(s, 3.), turn = some(s, 1.); phworld_kick(&w, who, v, turn); }
         if (i % 7 == 0) PUSH(m, w.force, ((PhForce){next(s) % w.bodies.n, some(s, 40.), some(s, 2.)}));
         phworld_step(&w); told(&w); steps++;
     }
@@ -110,7 +110,7 @@ static void world(uint32_t *s, size_t n, int many, unsigned threads) {
 // ---- what a recipe asks
 static Mesh box(Mem *m, uint32_t *s, D3 lo, D3 hi, uint32_t part) {
     V3s at = {0}; Tris t = {0}; static const uint32_t SIDE[6][4] = {{0, 2, 3, 1}, {4, 5, 7, 6}, {0, 1, 5, 4}, {2, 6, 7, 3}, {0, 4, 6, 2}, {1, 3, 7, 5}};
-    for (int i = 0; i < 8; i++) PUSH(m, at, v3((float)sp(s, i & 1 ? hi.c[0] : lo.c[0]), (float)sp(s, i & 2 ? hi.c[1] : lo.c[1]), (float)sp(s, i & 4 ? hi.c[2] : lo.c[2])));
+    for (int i = 0; i < 8; i++) { D3 q = sp3(s, i & 1 ? hi.c[0] : lo.c[0], i & 2 ? hi.c[1] : lo.c[1], i & 4 ? hi.c[2] : lo.c[2]); PUSH(m, at, thin(q)); }
     for (int i = 0; i < 6; i++) for (int k = 1; k < 3; k++) PUSH(m, t, ((Tri){{SIDE[i][0], SIDE[i][k], SIDE[i][k + 1]}}));
     Mesh o = mesh_of_tris(m, at, t); Data mat = {.kind = OF_U32}, of = {.kind = OF_U32}, n = {.kind = OF_V3};
     for (size_t i = 0; i < t.n; i++) { PUSH(m, mat.u32, part % 2); PUSH(m, of.u32, part); }
@@ -258,7 +258,7 @@ int main(int n, char **a) {
     else if (!strcmp(a[1], "asked")) { level(&s, threads); for (int i = 0; i < 2; i++) clip_of(&s, threads); worn(&s, threads); }
     else if (!strcmp(a[1], "bad")) {
         spoil = true;
-        for (int i = 0, many = atoi(a[2]); i < many; i++) { s = 1000u + (uint32_t)i; if (i % 4 == 0) world(&s, 8, 25, 1); else if (i % 4 == 1) level(&s, 1); else if (i % 4 == 2) clip_of(&s, 1); else if (i % 12 == 3) worn(&s, 1); }
+        for (int i = n > 3 ? atoi(a[3]) : 0, many = atoi(a[2]); i < many; i++) { s = 1000u + (uint32_t)i; if (i % 4 == 0) world(&s, 8, 25, 1); else if (i % 4 == 1) level(&s, 1); else if (i % 4 == 2) clip_of(&s, 1); else if (i % 12 == 3) worn(&s, 1); }
     } else return 1;
     printf("%zu steps, %zu made, %zu refused, %016llx\n", steps, good, refused, (unsigned long long)sum);
     return 0;

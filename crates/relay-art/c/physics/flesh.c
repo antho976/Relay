@@ -257,8 +257,9 @@ Limbs flop_limbs(Mem *mem, const Figure *f) {
         in_order(m, &far);
         double most_ = AT(far, far.n * 9 / 10) * 1.35;
         for (size_t k = 0; k < p.n; k++) if (dlen(dsub(p.p[k], mid)) <= most_) PUSH(m, kept, p.p[k]);
+        // Skin at no numbers is near nothing: the Rust stops there.
+        if (!kept.n) { l->shape = convex_ball(mem, D0, 0.02 * tall); continue; }
         // The farthest point each of many ways: round enough, and quick.
-        if (!kept.n) give_up("a limb with no skin near its middle");
         for (size_t w = 0; w < 42; w++) {
             D3 u = way(w, 42); size_t best = 0; int64_t d = 0;
             for (size_t k = 0; k < kept.n; k++) { int64_t x = drank(ddot(kept.p[k], u)); if (!k || x >= d) { best = k; d = x; } }

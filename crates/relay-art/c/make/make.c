@@ -1,5 +1,6 @@
 // A recipe's assets and tiles made: src/engine.rs `make`, and what of src/service.rs names the files of an export.
 #include "make/in.h"
+#include "place/place.h"
 #include "make/figure.h"
 #include "paint/again.h"
 
@@ -15,11 +16,14 @@ MakeTool *make_open(const MakeSet *set) {
     t->flat = flat_work(t->threads);
     t->fonts = make_fonts;
     make_turns(&t->turns);
+    wild_keep(&t->grown);
     t->help = make_help;
+    stead_help(&t->help);
     return t;
 }
 void make_close(MakeTool *t) {
     make_turns_done(&t->turns);
+    wild_forget(&t->grown);
     sheet_kept_done(t->kept);
     hollow_close(t->hollows);
     scan_close(t->kit.scans);
