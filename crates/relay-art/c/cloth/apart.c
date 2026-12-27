@@ -395,7 +395,7 @@ static bool look(Apart *a, D3s x, bool part) {
     share(a->edges.n, MANY, a->threads, box_edges, &l);
     if (!in_boxes(&l)) return false;
     size_t heaps = a->used.n ? (a->used.n - 1) / CELLS + 1 : 0;
-    SIZED(mem, a->heaps, heaps);
+    while (a->heaps.n < heaps) PUSH(mem, a->heaps, (Pairs){0});     // never fewer: the lists in it are kept to be filled again
     share(a->used.n, CELLS, a->threads, in_cells, &l);
     D3 whole = mean(x);
     a->soon_for = 0.;
@@ -572,7 +572,7 @@ Pierceds apart_through(Mem *m, Apart *a, D3s x) {
     Looking l = {.a = a, .x = x, .cuts = true};
     if (!in_boxes(&l)) return o;
     size_t heaps = a->used.n ? (a->used.n - 1) / CELLS + 1 : 0;
-    SIZED(a->mem, a->cuts, heaps);
+    while (a->cuts.n < heaps) PUSH(a->mem, a->cuts, (Pierceds){0});
     share(a->used.n, CELLS, a->threads, in_cells, &l);
     for (size_t h = 0; h < heaps; h++) for (size_t i = 0; i < AT(a->cuts, h).n; i++) PUSH(m, o, AT(AT(a->cuts, h), i));
     return o;

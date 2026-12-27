@@ -64,6 +64,14 @@ static Why first_laid(Mem *m, const ClothFalls *o, const RClothFall *f, ClothWal
     size_t n[2], first;
     const RCut *c = &f->cut;
     ClothWall *last = walls.n ? walls.p[walls.n - 1] : NULL;
+    double w = 0., h = 0.;
+    if (c->is == CUT_RECT) { w = c->rect.w; h = c->rect.h; }
+    if (c->is == CUT_PILLOW) { w = c->pillow.w; h = c->pillow.h; }
+    if (c->is == CUT_CURTAIN) { w = c->curtain.w; h = c->curtain.h; }
+    if (c->is == CUT_CUSHION) { w = most(c->cushion.w, c->cushion.h); h = most(c->cushion.d, c->cushion.h); }
+    if (c->is == CUT_SHEET) for (size_t i = 0; i < c->sheet.outer.n; i++) for (size_t k = 0; k < 2; k++) { const double x = fabs(AT(c->sheet.outer, i).c[k] - AT(c->sheet.outer, 0).c[k]); if (!(x <= 1e4)) return "an outline of cloth is within a few metres"; if (k) h = most(h, x * 2.); else w = most(w, x * 2.); }
+    Why why = cloth_too_large(m, w, h, f->step);
+    if (why) return why;
     switch (c->is) {
         case CUT_RECT:
             *p = cloth_rect(m, c->rect.w, c->rect.h, f->step, n);
@@ -71,7 +79,7 @@ static Why first_laid(Mem *m, const ClothFalls *o, const RClothFall *f, ClothWal
             for (size_t i = 0; i < p->at.n; i++) { D3 q = AT(p->at, i); AT(p->at, i) = d3(q.c[0] - c->rect.w / 2., q.c[1] - c->rect.h / 2., 0.); }
             return NULL;
         case CUT_SHEET: {
-            Why why = cloth_outline(m, c->sheet.outer, c->sheet.holes.p, c->sheet.holes.n, f->step, p, &first);
+            why = cloth_outline(m, c->sheet.outer, c->sheet.holes.p, c->sheet.holes.n, f->step, p, &first);
             return why || !c->sheet.lay.is ? why : lay_on(m, p, c->sheet.lay.v);
         }
         case CUT_PILLOW: *p = cloth_pillow(m, c->pillow.w, c->pillow.h, f->step, c->pillow.fill, c->pillow.pucker); return NULL;

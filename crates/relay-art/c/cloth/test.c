@@ -2,13 +2,23 @@
 //   test falls        cloths of several kinds on one thread and on eight: the same to the last bit
 //   test fuzz <n>     n cloths spoilt at random: each falls, or is refused, or bursts, and no memory is touched that is not its own
 //   test race <n>     n falls at once from as many threads
+//   test wear <n>     clothes on a made-up body on n threads: each kind cut, let fall, trimmed with all there is, and swaying
+//   test spoilt <n>   the same coarse and in a hurry, with numbers and words no recipe would let through: each is made or told what is wrong
+//   test sewn         cloth in every fold there is, and rows, ribbons and straps along it
 // run: falls
 // run: fuzz 600
+// run: wear 1
+// run: spoilt 24
+// run: sewn
 // threads: race 4
+// threads: wear 8
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "cloth/cloth.h"
+#include "cloth/make.h"
+#include "cloth/sew.h"
+#include "cloth/sway.h"
+
 
 static uint32_t next(uint32_t *s) { *s = *s * 1664525u + 1013904223u; return *s >> 8; }
 static double real(uint32_t *s) { return next(s) / 16777216.; }
@@ -143,9 +153,290 @@ static int race(unsigned n) {
     return !same;
 }
 
+
+// ------------------------------------------------------------------ clothes
+
+static uint64_t SUM(uint64_t h, const void *p, size_t n) { const unsigned char *b = p; for (size_t i = 0; i < n; i++) h = (h ^ b[i]) * 1099511628211u; return h; }
+static uint64_t sum_of(const Mesh *m) { uint64_t h = SUM(1469598103934665603u, m->at.p, m->at.n * sizeof *m->at.p); return SUM(h, m->corners.p, m->corners.n * sizeof *m->corners.p); }
+static Text said(const char *s) { return (Text){s, strlen(s)}; }
+static Why at_bone(void *of, Mem *m, const Figure *f, Pose g, Text name, V3 *out) {
+    (void)of;
+    Words names = moved_plains(m, f);
+    for (size_t i = 0; i < names.n; i++) { size_t n = strlen(AT(names, i)); if (name.n >= n && !memcmp(AT(names, i), name.p, n) && (name.n == n || !strchr("abcdefghijklmnopqrstuvwxyz_0123456789", name.p[n]))) { *out = add(AT(g, i).t, v3(0.f, 0.f, 0.02f)); return NULL; } }
+    return "no such place";
+}
+/// A person of tubes, one on each bone.
+static Figure person(Mem *m, unsigned round_) {
+    Build b = {1.75, 1., 1., 1., 1., 1., 1., false, 0};
+    SkelBones bones;
+    Figure f = {.name = "person"};
+    const char *why;
+    if (!skel_template(m, skel_KINDS[0], &b, (NearAsk){0}, &bones, &why) || !skel_hang(m, bones, (NearAsk){0}, &f.joints, &why)) give_up(why);
+    Pose g = rig_stands(m, &f);
+    V3s at = {0};
+    Tris tris = {0};
+    for (size_t j = 1; j < f.joints.n; j++) {
+        const size_t up = AT(f.joints, j).parent;
+        if (up == NO_BONE) continue;
+        const char *n = AT(f.joints, j).name;
+        const V3 a = AT(g, up).t, e = AT(g, j).t;
+        const float long_ = len(sub(e, a));
+        if (long_ < 0.01f) continue;
+        const bool trunk = strstr(n, "spine") || strstr(n, "neck_01") || strstr(n, "clavicle") || strstr(n, "thigh");
+        const float r = trunk ? 0.13f : strstr(n, "calf") ? 0.075f : strstr(n, "foot") ? 0.05f : strstr(n, "head") ? 0.06f : strstr(n, "lowerarm") ? 0.05f : strstr(n, "hand") ? 0.036f : 0.02f;
+        const V3 way = unit(sub(e, a)), side = unit(cross(way, fabsf(way.c[1]) > 0.9f ? v3(1.f, 0.f, 0.f) : v3(0.f, 1.f, 0.f))), fore = cross(way, side);
+        const uint32_t from = (uint32_t)at.n, rows = 4;
+        for (uint32_t i = 0; i <= rows; i++) for (uint32_t k = 0; k < round_; k++) {
+            const float w = (float)k / (float)round_ * 6.2831853f, t = (float)i / (float)rows, d = i == 0 || i == rows ? 0.6f * r : r;
+            PUSH(m, at, add(lerp(a, e, t), add(mul(side, cosf(w) * d), mul(fore, sinf(w) * d))));
+            PUSH(m, f.skin, rig_whole(up));
+        }
+        for (uint32_t i = 0; i < rows; i++) for (uint32_t k = 0; k < round_; k++) {
+            const uint32_t p = from + i * round_ + k, q = from + i * round_ + (k + 1) % round_;
+            PUSH(m, tris, ((Tri){{p, q, q + round_}}));
+            PUSH(m, tris, ((Tri){{p, q + round_, p + round_}}));
+        }
+        for (uint32_t k = 1; k + 1 < round_; k++) { PUSH(m, tris, ((Tri){{from, from + k + 1, from + k}})); PUSH(m, tris, ((Tri){{from + rows * round_, from + rows * round_ + k, from + rows * round_ + k + 1}})); }
+    }
+    f.mesh = mesh_of_tris(m, at, tris);
+    return f;
+}
+static const RFabric COTTON = {.weight = 0.18, .stretch = 3000., .shear = 60., .bend = 1.5e-5, .air = 1.2};
+static RClothFall fall_of(RCut cut, double step) { return (RClothFall){.cut = cut, .fabric = COTTON, .step = step, .friction = 0.5, .gravity = 1., .time = 0.12, .gap = 0.004, .least = 0.0015, .seed = 3, .layers = true, .quick = true}; }
+static const char *const KINDS_[] = {"shirt", "coat", "trousers", "skirt", "dress", "cowl", "apron", "shawl", "neckcloth", "neckerchief"};
+static const char *const POCKETS_[] = {"hip", "chest", "front", "back"}, *const OUTFIT[] = {"facing", "lace", "epaulettes", "cords", "baldric", "plate", "sash", "braces", "lacing", "underskirt", "patches", "wings", "none"};
+static RTextText pair(const char *a, const char *b) { return (RTextText){said(a), said(b)}; }
+static RWear wear_of(Mem *m, const char *kind) {
+    #define IS(k) (!strcmp(kind, k))
+    const bool low = IS("trousers") || IS("skirt"), fit = IS("shirt") || IS("coat") || IS("trousers") || IS("dress");
+    RWear w = {.kind = said(kind), .sleeve = IS("dress") ? 0.2 : IS("cowl") ? 0.45 : 0.9, .leg = low || IS("coat") || IS("dress") ? 0.55 : 0.05, .neck = 0.1, .ease = 0.01, .long_ = 1.02, .wide = 1.06, .folds = 1.};
+    if (IS("skirt") || IS("dress") || IS("coat") || IS("apron") || IS("shawl")) w.skirt = (RRealOpt){true, 0.2};
+    if (IS("coat")) { w.open = (RRealOpt){true, 0.05}; w.vee = true; }
+    if (fit) { w.fit = ONE(m, RClothFit); *w.fit = (RClothFit){.ease = 0.012, .straight = 0.4, .cuff = 0.02, .hem = 0.02, .wide = 1.06, .long_ = 1.02, .spare = 1.}; }
+    PUSH(m, w.hold, said(low ? "waist" : "neck"));
+    #undef IS
+    return w;
+}
+static Why no_strap(void *of, Mem *m, const RGirth *g, const ClothStrap *lines, size_t many, Mesh *out) {
+    (void)of; (void)g;
+    V3s at = {0};
+    Tris tris = {0};
+    for (size_t i = 0; i < many; i++) for (size_t k = 0; k < lines[i].line.n; k++) { PUSH(m, at, add(AT(lines[i].line, k), mul(AT(lines[i].up, k), lines[i].buckle * 0.01f))); if (at.n > 2) PUSH(m, tris, ((Tri){{(uint32_t)at.n - 3, (uint32_t)at.n - 2, (uint32_t)at.n - 1}})); }
+    *out = mesh_of_tris(m, at, tris);
+    return NULL;
+}
+/// Everything there is to put on a cloth that lies, each by itself; how many could be.
+static size_t trimmed(const RCloth *c, const ClothPattern *p, const Figure *f, unsigned threads, uint32_t *s, uint64_t *sum) {
+    size_t good = 0;
+    for (int i = 0; i < 40; i++) {
+        if (s && next(s) % 5) continue;
+        Mem own;
+        mem_open(&own);
+        Mem *m = &own;
+        RCloth x = *c;
+        RGarmentTrim *t = ONE(m, RGarmentTrim);
+        RExtra *e = ONE(m, RExtra);
+        RSewnRow *r = ONE(m, RSewnRow);
+        *t = (RGarmentTrim){0};
+        *e = (RExtra){0};
+        *r = (RSewnRow){.along = said(i % 2 ? "hem" : "top"), .size = s ? odd(s) : 0.03, .turn = 20.};
+        #define W(x) (s && next(s) % 4 == 0 ? odd(s) : (x))
+        if (i == 1) { t->collar = W(0.055); t->cuffs = W(0.05); t->band = W(0.04); t->placket = W(0.032); }
+        if (i == 2) { t->collar = W(0.055); t->lapels = W(0.08); t->faced = true; t->under = true; t->cuffs = W(0.08); PUSH(m, t->outfit, pair("facing", "wool")); }
+        if (i == 3) t->hood = true;
+        if (i == 4) { t->rolled = true; t->cuffs = W(0.064); }
+        if (i >= 5 && i < 9) { t->flaps = i % 2; t->yoke = i == 8; PUSH(m, t->pockets, said(POCKETS_[i - 5])); }
+        if (i == 9) t->fly = t->yoke = t->loops = true;
+        if (i > 0 && i < 10) x.trim = t;
+        x.extra = i >= 10 ? e : NULL;
+        if (i == 10) { e->is = EXTRA_BUTTONS; e->buttons.n = 6; e->buttons.r = W(0.008); }
+        if (i == 11) { e->is = EXTRA_ZIP; e->zip.w = W(0.006); }
+        if (i == 12) { e->is = EXTRA_BELT; e->belt.w = W(0.036); e->belt.t = W(0.0035); }
+        if (i == 13) { e->is = EXTRA_BUCKLE; e->buckle.w = W(0.036); }
+        if (i >= 14 && i < 27) { e->is = EXTRA_DRESS; e->dress.what = said(OUTFIT[i - 14]); e->dress.w = W(0.05); }
+        if (i >= 27 && i < 33) { e->is = EXTRA_ROW; e->row = r; r->t = W(0.); if (!cloth_shape(m, said(cloth_SHAPES[i % 5]), &r->outline)) return 0; if (i == 30) r->n = 5; if (i == 31) r->every = W(0.07); }
+        if (i >= 33 && i < 35) { e->is = EXTRA_RIBBON; e->ribbon.along = r->along; e->ribbon.w = W(0.02); e->ribbon.up = W(0.005); }
+        if (i >= 35 && i < 37) { e->is = EXTRA_STRAP; e->strap = (RGirth){.w = W(0.028), .thick = 0.002, .buckle = {i == 35, 20.}, .sewn = true}; }
+        if (i == 37) { x.extra = NULL; x.cord = (RCordOnRealOpt){true, {{.is = CORD_ON_NAMED, .named = said("hem")}, W(0.003)}}; }
+        if (i == 38) { x.extra = NULL; x.trim = t; x.holes.is = true; x.holes.v.a = 5; x.holes.v.b = W(0.008); }
+        if (i == 39) { x.extra = NULL; x.tris = 300; }
+        #undef W
+        ClothMake a = {.c = &x, .p = p, .body = f, .strap = no_strap, .threads = threads};
+        Mesh out = {0};
+        if (!cloth_made(m, &a, &out)) { good++; *sum = *sum * 31 + sum_of(&out); }
+        if (i == 0 && !cloth_detailed(m, &a, &out)) *sum = *sum * 31 + sum_of(&out);
+        mem_close(&own);
+    }
+    return good;
+}
+static int wear(unsigned threads) {
+    uint64_t sum = 7;
+    size_t fell = 0, good = 0;
+    for (size_t i = 0; i < 13; i++) {
+        Mem mem;
+        mem_open(&mem);
+        Mem *m = &mem;
+        const Figure f = person(m, 12);
+        RCut cut = {.is = CUT_WEAR};
+        RWear w = {0};
+        RHang h = {.h = 0.4, .flare = 0.2};
+        RScarf k = {.h = 0.24, .at = said("neck_01"), .folds = 2};
+        if (i < 10) { w = wear_of(m, KINDS_[i]); cut.wear = &w; }
+        else if (i < 12) { cut.is = CUT_HANG; cut.hang = &h; PUSH(m, h.along, said("upperarm_l")); PUSH(m, h.along, said("neck_01")); PUSH(m, h.along, said("upperarm_r")); if (i == 11) h.face = (RD3Opt){true, d3(0., 1., 0.)}; }
+        else { cut.is = CUT_SCARF; cut.scarf = &k; }
+        const RClothFall fall = fall_of(cut, 0.045);
+        const uint8_t worn = 1;
+        const ClothFalls o = {.f = &fall, .on = &f.mesh, .worn = &worn, .n = i < 10 ? 0 : 1, .body = &f, .whole = &f.mesh, .ask = {.place = at_bone, .spot = at_bone, .threads = threads}};
+        ClothFallen out;
+        Why why = cloth_fallen(m, &o, &out);
+        if (why) printf("%zu: %s\n", i, why);
+        else {
+            fell++;
+            sum = SUM(sum, out.pattern.at.p, out.pattern.at.n * sizeof(D3));
+            RCloth c = {.fall = fall, .t = 0.0012, .hem = 0.01};
+            good += trimmed(&c, &out.pattern, &f, threads, NULL, &sum);
+            // Pressed in below its middle, and let out above.
+            V3s at = {0}, loose;
+            Flags under = {0};
+            double lo = 1e9, hi = -1e9;
+            for (size_t v = 0; v < out.pattern.at.n; v++) { D3 p = AT(out.pattern.at, v); lo = least(lo, p.c[2]); hi = most(hi, p.c[2]); PUSH(m, at, thin3(p)); }
+            for (size_t v = 0; v < at.n; v++) PUSH(m, under, AT(out.pattern.at, v).c[2] < lo + (hi - lo) * 0.3);
+            if (!cloth_loosened(m, &o, &out.pattern, at, under, &loose)) sum = SUM(sum, loose.p, loose.n * sizeof(V3));
+        }
+        mem_close(&mem);
+    }
+    printf("%zu of 13 clothes fell, %zu things put on them, %016llx\n", fell, good, (unsigned long long)sum);
+    return fell < 10 || good < 100;
+}
+static int spoilt(unsigned n) {
+    size_t fell = 0, good = 0;
+    uint64_t sum = 7;
+    for (unsigned i = 0; i < n; i++) {
+        uint32_t s = i * 2654435761u + 9;
+        Mem mem;
+        mem_open(&mem);
+        Mem *m = &mem;
+        Figure f = person(m, 10);
+        RWear w = wear_of(m, i % 13 == 12 ? "toga" : KINDS_[i % 10]);
+        RHang h = {.h = 0.4, .w = 0.5, .flare = 0.2};
+        RCut cut = {.is = CUT_WEAR, .wear = &w};
+        PUSH(m, h.along, said("upperarm_l"));
+        PUSH(m, h.along, said(next(&s) % 3 ? "upperarm_r" : "nowhere"));
+        const uint32_t kind = next(&s) % 12;
+        const D2 square[4] = {{{0., 0.}}, {{0.5, 0.}}, {{0.5, 0.5}}, {{0., 0.5}}};
+        if (kind == 6) { cut.is = CUT_HANG; cut.hang = &h; }
+        if (kind == 7) { cut.is = CUT_RECT; cut.rect = (RCutRect){.w = 0.5, .h = 0.5}; }
+        if (kind == 8) { cut.is = CUT_SHEET; cut.sheet = (RCutSheet){0}; for (int k = 0; k < 4; k++) PUSH(m, cut.sheet.outer, square[next(&s) % 5 ? k : 1]); }
+        if (kind == 9) { cut.is = CUT_PILLOW; cut.pillow = (RCutPillow){.w = 0.4, .h = 0.3, .fill = 0.8, .pucker = 0.1}; }
+        if (kind == 10) { cut.is = CUT_CUSHION; cut.cushion = (RCutCushion){.w = 0.4, .d = 0.3, .h = 0.1, .r = 0.03, .fill = 1.1, .pucker = 0.03}; }
+        if (kind == 11) { cut.is = CUT_CURTAIN; cut.curtain = (RCutCurtain){.w = 0.8, .h = 0.5, .span = 0.4, .folds = 4}; }
+        RClothFall fall = fall_of(cut, 0.05);
+        for (uint32_t k = next(&s) % 4; k; k--) {
+            const uint32_t which = next(&s) % 18, at = next(&s);
+            const double x = odd(&s), near = real(&s) * 1.4 - 0.2;
+            switch (which) {
+                case 0: w.sleeve = near; break;
+                case 1: w.leg = near; break;
+                case 2: w.neck = near * 2. - 1.; break;
+                case 3: w.wide = x; break;
+                case 4: w.ease = x; break;
+                case 5: w.skirt = (RRealOpt){true, x}; break;
+                case 6: w.open = (RRealOpt){true, x}; break;
+                case 7: w.torn = near; break;
+                case 8: w.folds = near * 3.; break;
+                case 9: AT(f.mesh.at, at % f.mesh.at.n).c[at % 3] = (float)x; break;
+                case 10: fall.gap = x; break;
+                case 11: fall.fabric.bend = x; break;
+                case 12: fall.fabric.weight = x; break;
+                case 13: AT(f.joints, at % f.joints.n).name = "gone"; break;
+                case 14: h.h = x; break;
+                case 15: fall.slack = near; fall.rumple = near; fall.floor = (RRealOpt){true, near}; break;
+                case 16: { RPin p = {.is = PIN_LINE, .line = said(next(&s) % 2 ? "corners" : "hem")}; PUSH(m, fall.pin, p); break; }
+                default: { RCutOff c = {.name = said("hem"), .at = {.is = SPOT_ON, .on = said("spine_01")}, .way = d3(x, 0., -1.)}; PUSH(m, w.cuts, c); }
+            }
+        }
+        const uint8_t worn = (uint8_t)(next(&s) % 3);
+        const ClothFalls o = {.f = &fall, .on = &f.mesh, .worn = &worn, .n = cut.is == CUT_WEAR ? 0 : 1, .body = cut.is == CUT_WEAR || cut.is == CUT_HANG ? &f : NULL, .whole = &f.mesh, .ask = {.place = at_bone, .spot = at_bone, .threads = 1 + next(&s) % 3}};
+        ClothFallen out;
+        if (!cloth_fallen(m, &o, &out)) {
+            fell++;
+            RCloth c = {.fall = fall, .t = 0.0012, .hem = 0.01};
+            good += trimmed(&c, &out.pattern, o.body, 1, &s, &sum);
+        }
+        mem_close(&mem);
+    }
+    printf("%u spoilt clothes: %zu fell, %zu things could be put on them\n", n, fell, good);
+    return 0;
+}
+/// A ring round the body at a height, looking out.
+static SeamLine ring_at(Mem *m, D3 c, double r) {
+    SeamLine l = {.closed = true};
+    for (int i = 0; i <= 48; i++) { const double a = (double)(i % 48) / 48. * TAU; const D3 out = d3(cos(a), sin(a), 0.); PUSH(m, l.l, ((SeamLook){dadd(c, dmul(out, r)), out})); }
+    return l;
+}
+static int sewn(void) {
+    uint64_t sum = 7;
+    size_t made = 0, not = 0, good = 0;
+    for (uint32_t i = 0; i < 60; i++) {
+        uint32_t s = i * 2654435761u + 21;
+        Mem mem;
+        mem_open(&mem);
+        Mem *m = &mem;
+        const Figure f = person(m, 16);
+        RSewing w = {.folds = said(cloth_FOLDS[i % 8][0]), .hem = said(cloth_HEMS[i % 3]), .points = 8, .deep = 0.02, .h = 0.2, .full = 1.8, .flare = 0.3, .stand = 20., .tiers = 1 + i % 3, .lap = 0.3, .uneven = 0.5, .band = i % 4 ? 0. : 0.02, .head = i % 5 ? 0. : 0.01, .sewn = i % 6 ? 0. : 0.05, .free = i % 2};
+        PUSH(m, w.along, said("somewhere"));
+        const RCut cut = {.is = CUT_SEWN, .sewn = &w};
+        RClothFall fall = fall_of(cut, 0.01);
+        const RShape any = {0};
+        PUSH(m, fall.on, any);
+        SeamLines along = {0}, to = {0};
+        const Pose g = rig_stands(m, &f);
+        const D3 hip = wide(AT(g, 1).t);
+        if (i % 7 == 3) {
+            const size_t a = rig_joint(&f, "thigh_l"), b = rig_joint(&f, "calf_l");
+            if (a == NO_BONE || b == NO_BONE) return 1;
+            const D3 p = wide(AT(g, a).t), q = wide(AT(g, b).t), d = dsub(q, p);
+            PUSH(m, along, ring_at(m, dadd(p, dmul(d, 0.5)), 0.05));
+            PUSH(m, to, ring_at(m, dadd(p, dmul(d, 0.8)), 0.05));
+            w.to = (RTextOpt){true, said("lower")};
+        } else {
+            SeamLine l = ring_at(m, dadd(hip, d3(0., 0., 0.05)), 0.1);
+            if (i % 7 == 5) { l.closed = false; l.l.n = 20; }
+            PUSH(m, along, l);
+        }
+        if (i >= 30) for (uint32_t k = 1 + next(&s) % 3; k; k--) switch (next(&s) % 10) {
+            case 0: w.full = odd(&s); break;
+            case 1: w.wide = odd(&s); break;
+            case 2: w.h = odd(&s); break;
+            case 3: w.flare = odd(&s); break;
+            case 4: w.train = real(&s); w.slant = real(&s) - 0.5; break;
+            case 5: w.uneven = odd(&s); break;
+            case 6: w.sewn = odd(&s); break;
+            case 7: w.points = 0; break;
+            case 8: { const double x = odd(&s); const uint32_t at = next(&s); if (AT(along, 0).l.n) AT(AT(along, 0).l, at % AT(along, 0).l.n).at.c[0] = x; break; }
+            default: { const size_t few = next(&s) % 5; if (few < AT(along, 0).l.n) AT(along, 0).l.n = few; }
+        }
+        const ClothSewing o = {.f = &fall, .body = &f, .along = along, .to = to, .threads = 1 + i % 3};
+        ClothFallen out;
+        Why why = cloth_sewn(m, &o, &out);
+        if (why) { not++; mem_close(&mem); continue; }
+        made++;
+        const RideWith with = cloth_ride_with(m, out.pattern.ride, 2);
+        sum = SUM(SUM(sum, out.pattern.at.p, out.pattern.at.n * sizeof(D3)), &with.n, sizeof with.n);
+        RCloth c = {.fall = fall, .t = 0.0012, .hem = 0.01};
+        if (i < 8) { good += trimmed(&c, &out.pattern, &f, 2, NULL, &sum); }
+        mem_close(&mem);
+    }
+    printf("%zu sewn, %zu could not be, %zu things put on them, %016llx\n", made, not, good, (unsigned long long)sum);
+    return made < 25;
+}
+
 int main(int n, char **arg) {
     if (n > 1 && !strcmp(arg[1], "falls")) return falls();
     if (n > 2 && !strcmp(arg[1], "fuzz")) return fuzz((unsigned)atoi(arg[2]));
     if (n > 2 && !strcmp(arg[1], "race")) return race((unsigned)atoi(arg[2]));
+    if (n > 2 && !strcmp(arg[1], "wear")) return wear((unsigned)atoi(arg[2]));
+    if (n > 2 && !strcmp(arg[1], "spoilt")) return spoilt((unsigned)atoi(arg[2]));
+    if (n > 1 && !strcmp(arg[1], "sewn")) return sewn();
     return 2;
 }

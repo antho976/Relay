@@ -33,7 +33,7 @@ static void riding_in(void *of, size_t from, size_t to) {
         float by[2][3];
         for (int k = 0; k < 2; k++) {
             float i = withinf(roundf(s.at[k]), 0.f, (float)g.n[k]), t = s.at[k] - i, a = 0.5f - t, b = 0.5f + t;
-            at[k] = (int64_t)i;
+            at[k] = i == i ? (int64_t)i : 0;
             by[k][0] = 0.5f * (a * a);
             by[k][1] = 0.75f - t * t;
             by[k][2] = 0.5f * (b * b);
@@ -747,6 +747,11 @@ static Why sewn_all(Mem *m, Mem *to, const ClothSewing *o, ClothFallen *out, Clo
     for (size_t i = 0; i < g.n; i++) PUSH(m, body.at, wide(AT(g, i).t));
     const RSewing *s = f->cut.sewn;
     if (!(s->h > 0.) || !s->tiers || (!s->points && !recipe_is(s->hem, "straight"))) return "cloth sewn in folds is so long, in a tier or more, and has a point or more to a hem cut in them";
+    // No recipe can say these: they are kept from asking for more memory than there is.
+    const double sizes[] = {s->h, s->head, s->band, s->full, s->wide, s->sewn, s->flare, s->stand / 10., s->bulge, s->deep, s->lap, s->train, s->slant, s->out, s->uneven};
+    for (size_t i = 0; i < sizeof sizes / sizeof *sizes; i++) if (!(fabs(sizes[i]) <= 20.)) return "a length of cloth sewn in folds is no more than some metres";
+    if (s->tiers > 1000 || s->points > 100000) return "cloth sewn in folds has no more than some tiers and points";
+    for (int k = 0; k < 2; k++) { const SeamLines *l = k ? &o->to : &o->along; for (size_t i = 0; i < l->n; i++) for (size_t v = 0; v < AT(*l, i).l.n; v++) for (int c = 0; c < 3; c++) if (!(fabs(AT(AT(*l, i).l, v).at.c[c]) <= 1000.)) return "a line cloth is sewn on is near the body"; }
     Lines all = {0};
     PLACED(lines_of(m, o, &body, s, &all));
     once(m, &all);

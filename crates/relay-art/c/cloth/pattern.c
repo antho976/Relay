@@ -174,6 +174,11 @@ void cloth_uneven(Mem *m, ClothPattern *p, double by) {
     for (size_t i = 0; i < p->at.n; i++) if (!AT(held, i)) AT(p->at, i) = dadd(AT(p->at, i), d3(off_even(i, 0) * by, off_even(i, 1) * by, off_even(i, 2) * by));
 }
 
+/// What no recipe can ask for and no memory holds: the Rust runs out of it there. Asked of a piece's two sides before it is laid.
+Why cloth_too_large(Mem *m, double w, double h, double step) {
+    const double n = most(w / step, 2.) * most(h / step, 2.);
+    return n < 4e6 && w < 1e4 && h < 1e4 ? NULL : cloth_why(m, "%s by %s m of cloth is more points %s m apart than cloth is worked with: use a larger step", solid_real(m, w), solid_real(m, h), solid_real(m, step));
+}
 ClothPattern cloth_rect(Mem *m, double w, double h, double step, size_t many[2]) {
     size_t nx = place(round(w / step)), ny = place(round(h / step));
     if (nx < 2) nx = 2;

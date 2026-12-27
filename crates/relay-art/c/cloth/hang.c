@@ -234,6 +234,8 @@ Why cloth_hung(Mem *m, const RHang *h, const Figure *body, ClothWalls walls, dou
     if (why) return why;
     double line = t.used, w = h->w > 0. ? h->w : line * 1.12;
     size_t many[2];
+    Why large = cloth_too_large(m, w, h->h, step);
+    if (large) return large;
     ClothPattern p = cloth_rect(m, w, h->h, step, many);
     size_t nx = many[0], ny = many[1];
     if ((why = top(m, h, body, &things, nx, gap, h->w, ask, &t))) return why;

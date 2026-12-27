@@ -65,6 +65,7 @@ Side3 cloth_sides(const ClothPattern *p, size_t t);
 ClothSewn cloth_body(Mem *m, const ClothPattern *p, const RFabric *f, double step, double extra);
 void cloth_rumple(ClothPattern *p, double by, uint64_t seed);
 void cloth_uneven(Mem *m, ClothPattern *p, double by);
+Why cloth_too_large(Mem *m, double w, double h, double step);
 ClothPattern cloth_rect(Mem *m, double w, double h, double step, size_t n[2]);
 /// The first `n` points are the outline's.
 Why cloth_outline(Mem *m, D2s outer, const D2s *holes, size_t many, double step, ClothPattern *out, size_t *n);
