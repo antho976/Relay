@@ -66,3 +66,4 @@ mod covers;
 #[path = "c_render/rests.rs"]
 mod rests;
 #[test] fn things_put_down_and_times_told() { run("put down", rests::rests) }
+#[test] fn fine_tiles_of_a_material() { run("fine tiles", covers::grains) }
