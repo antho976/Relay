@@ -399,6 +399,40 @@ const Native call_ON_SOLID[] = {{"cut", do_cut, PARAMS(WITH), NULL, NULL}, {"joi
     {"add", call_on_add, PARAMS(WITH), NULL, NULL}, {"blend", call_on_blend, call_OPTIONS, 2, NULL, NULL}, {"bounds", call_on_bounds, NULL, 0, NULL, NULL}};
 const size_t call_N_ON_SOLID = COUNT(call_ON_SOLID);
 const HostType call_SOLID = {.name = "solid", .methods = call_ON_SOLID, .n = COUNT(call_ON_SOLID), .attr = call_missing_on_solid, .show = show_solid};
-const Native call_SOLIDS[] = {TAKES("box", do_box), TAKES("cyl", do_cyl), TAKES("ball", do_ball), TAKES("sheet", do_sheet), TAKES("lathe", do_lathe), TAKES("tube", do_tube), TAKES("loft", do_loft), TAKES("surface", do_surface),
+/// openwork(): a number for a round one, (wide, high), or an outline.
+static D2s outline(Star *s, Val v, const char *what) {
+    D2s o = {0}; double z[2];
+    if (numeric(v)) {
+        double d = num(s, v, what);
+        if (d <= 0.) star_fail(s, "%s should be above zero, is %g", what, d);
+        for (int i = 0; i < 128; i++) { double a = (double)i / 128. * (2. * M_PI); ADD(o, ((D2){{cos(a) * d / 2., sin(a) * d / 2.}})); }
+        return o;
+    }
+    if (call_tried(s, v, z, 2)) { const double w = z[0], h = z[1]; ADD(o, ((D2){{-w / 2., -h / 2.}})); ADD(o, ((D2){{w / 2., -h / 2.}})); ADD(o, ((D2){{w / 2., h / 2.}})); ADD(o, ((D2){{-w / 2., h / 2.}})); return o; }
+    o = call_points2(s, v, what);
+    if (o.n < 3) star_fail(s, "%s is a number for a round one, (wide, high), or an outline of three points or more", what);
+    return o;
+}
+CALL(do_openwork) {
+    UNUSED_;
+    OPTIONS(b, "solid.openwork", 2, "across", "t", "hole", "tris", "at", "rot", "m", "fill", "border", "centre", "line", "size", "wide", "gap", "round", "high", "seed");
+    ROpenwork *o = NEW(ROpenwork, (ROpenwork){0}); double lo[2] = {0x1.fffffffffffffp1023, 0x1.fffffffffffffp1023}, hi[2] = {-0x1.fffffffffffffp1023, -0x1.fffffffffffffp1023};
+    D2s first = outline(s, got(&b, "across"), "openwork() `across`");
+    ADD(o->loops, first);
+    if (has(&b, "hole")) { D2s hole = outline(s, got(&b, "hole"), "openwork() `hole`"); ADD(o->loops, hole); }
+    double tris = real(&b, "tris", 48000.);
+    if (!among(tris, 200., 400000.)) star_fail(s, "openwork() `tris` is how many triangles at most, 200 to 400000, not %g", tris);
+    o->t = real(&b, "t", 0.);
+    if (o->t <= 0.) star_fail(s, "openwork() `t` is how thick it is, above zero, not %g", o->t);
+    if (BAD) return WRONG_;
+    for (size_t i = 0; i < first.n; i++) for (int k = 0; k < 2; k++) { lo[k] = least(lo[k], first.p[i].c[k]); hi[k] = most(hi[k], first.p[i].c[k]); }
+    double small = least(hi[0] - lo[0], hi[1] - lo[1]);
+    RDesign usual = {.fill = {true, recipe_words("filigree")}, .line = most(small * 0.014, 0.0008), .size = small * 0.28, .wide = small * 0.08, .high = -1., .seed = 1};
+    ADD(usual.border, recipe_words("line"));
+    o->design = call_design(&b, usual);
+    o->tris = (uint32_t)tris;
+    return call_set(s, solid_of(s, (RSolid){.is = SOLID_OPENWORK, .openwork = o}), &b);
+}
+const Native call_SOLIDS[] = {TAKES("openwork", do_openwork), TAKES("box", do_box), TAKES("cyl", do_cyl), TAKES("ball", do_ball), TAKES("sheet", do_sheet), TAKES("lathe", do_lathe), TAKES("tube", do_tube), TAKES("loft", do_loft), TAKES("surface", do_surface),
     {"mesh", do_mesh, PARAMS(MESH), NULL, NULL}, TAKES("file", do_file)};
 const size_t call_N_SOLIDS = COUNT(call_SOLIDS);

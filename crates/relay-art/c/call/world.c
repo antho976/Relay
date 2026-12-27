@@ -20,12 +20,12 @@ static bool sides(D3 v, double lo, double hi) { return among(v.c[0], lo, hi) && 
 static Text shown3(Star *s, D3 v) { return show(s, recipe_way_D3(), &v); }
 
 // ---- kits
-static Text names_of(Star *s, const CallKit *k) {
+Text call_kit_names(Star *s, const CallKit *k) {
     Bytes b = {0};
     for (size_t i = 0; i < k->parts.n; i++) { if (i) bytes_put(store(s)->m, &b, ", ", 2); bytes_put(store(s)->m, &b, k->parts.p[i].name.p, k->parts.p[i].name.n); }
     return (Text){(const char *)b.p, b.n};
 }
-static Text show_kit(Star *s, Val v) { Text n = names_of(s, v.host->of); const char *t = call_say(s, "kit(%.*s)", (int)n.n, n.p); return recipe_words(t); }
+static Text show_kit(Star *s, Val v) { Text n = call_kit_names(s, v.host->of); const char *t = call_say(s, "kit(%.*s)", (int)n.n, n.p); return recipe_words(t); }
 Val call_kit(Star *s, CallKit k) { return BAD ? WRONG_ : star_host(s, &call_KIT, NEW(CallKit, k)); }
 static RShape grown_of(Star *s, const RGrownKind *what, uint8_t part) { return solid_of(s, (RSolid){.is = SOLID_MODEL, .model = NEW(ROp, (ROp){.is = OP_GROWN, .grown = {.what = *what, .part = part}})}); }
 /// Its parts in order, each of the material named.
@@ -56,7 +56,7 @@ static const CallPart *part_named(const CallKit *k, Text name) { for (size_t i =
 CALL(kit_solid) {
     UNUSED_;
     const CallKit *k = self.host->of; const CallPart *p = part_named(k, said(a[0]));
-    if (!p) STOP("solid(): it has no %q; it is of %t", said(a[0]), names_of(s, k));
+    if (!p) STOP("solid(): it has no %q; it is of %t", said(a[0]), call_kit_names(s, k));
     return call_solid(s, p->shape);
 }
 CALL(kit_move) {
@@ -95,12 +95,12 @@ int call_added(Star *s, Val self, const Val *a) {
     for (size_t i = 0; i < k->parts.n; i++) to[i] = k->parts.p[i].name;
     if (is_text(v) && k->parts.n) to[0] = said(v);        // one name alone is of what most of it is
     else if (given(v)) {
-        if (v.kind != V_DICT) { star_fail(s, "add() `mats` of a kit should be a dict from its own names (%t) to yours, not %v", names_of(s, k), v); return -1; }
+        if (v.kind != V_DICT) { star_fail(s, "add() `mats` of a kit should be a dict from its own names (%t) to yours, not %v", call_kit_names(s, k), v); return -1; }
         if (!star_items(s, v, &p, &n)) return -1;
         for (size_t i = 0; i < n; i++) {
             Val now = star_get(s, v, p[i]); const CallPart *is = part_named(k, said(p[i]));
             if (!is_text(now)) { star_fail(s, "add() `mats`: a material's name is text"); return -1; }
-            if (!is) { star_fail(s, "add() `mats`: it has no %q; it is of %t", said(p[i]), names_of(s, k)); return -1; }
+            if (!is) { star_fail(s, "add() `mats`: it has no %q; it is of %t", said(p[i]), call_kit_names(s, k)); return -1; }
             to[is - k->parts.p] = said(now);
         }
     }

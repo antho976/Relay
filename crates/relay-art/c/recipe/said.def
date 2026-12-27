@@ -4,16 +4,39 @@
 //
 //   STRUCT(name, Rust's name, F(type, name, when JSON leaves it out) ..)     ENUM(name, Rust's name, how JSON has it, V(..) U(..)) one of several, `is` says which;
 //   WORDS an enum of words alone; FIELDS and SPREAD what one of an ENUM holds, by name or by place; TUPLE, WRAP a struct whose parts have no names;
+//   MADE what is made (c/beast) from the thing it holds, which alone is compared and told: Rust's name(kind); `made` is NULL till then;
+//   KEYED what is made (c/hide) from what its key says: two with one key are one, and JSON has the key alone; `made` is NULL till then;
 //   MANY a list, ROW an array, BOX a pointer, MAY a pointer or NULL, OPT {is, v}, MAP a list of pairs in order of their keys.
 //
 // A name that is a word of C ends in _ (long_). What is LATER comes with the bodies, and there is none of it till then.
 // Everything lies in the call's Mem. A thing that was put into a description is not changed any more: who wants it otherwise copies it first.
 
-LATER(RBeast, "Beast")   // src/tex/hide.rs
-LATER(RHideMarks, "Marks")   // src/hide/marks.rs
-LATER(RInkRecipe, "InkRecipe")   // src/hide/ink.rs
-LATER(RBeastRecipe, "BeastRecipe")   // src/rig/beast/build.rs
-LATER(RHumanRecipe, "HumanRecipe")   // src/rig/human/build.rs
+// src/rig/beast/build.rs
+MANY(RTexts, Text)
+STRUCT(RBeastRecipe, "BeastRecipe",
+    F(Text, kind, 0)
+    F(double, height, 0)
+    F(double, bulk, 0)
+    F(double, muscle, 0)
+    F(double, age, 0)
+    F(double, legs, 0)
+    F(double, neck, 0)
+    F(double, head, 0)
+    F(double, muzzle, 0)
+    F(double, ears, 0)
+    F(double, tail, 0)
+    F(double, claws, 0)
+    F(double, fur, 0)
+    F(double, horns, 0)
+    F(double, wings, 0)
+    F(uint32_t, tris, 0)
+    F(uint32_t, seed, 0)
+    F(RTexts, shapes, 0)
+    F(bool, strands, ANY)
+    F(bool, solid, OUT))
+BOX(RBeastRecipeBox, RBeastRecipe)
+// src/tex/hide.rs
+MADE(RBeast, "Beast", RBeastRecipe)
 
 // src/tex/skin.rs, src/tex/visage.rs, src/hide/marks.rs and src/rig/human/head.rs: a face, and what paint is told of it. What each word is: c/stuff/face.h.
 WORDS(RFaceIs, "FaceIs", LOWER,
@@ -424,7 +447,6 @@ STRUCT(RSpan, "Span",
     F(uint32_t, col, 0))
 TUPLE(RTextSpan, F(Text, a, 0) F(RSpan, b, 0))
 MANY(RTextSpans, RTextSpan)
-MANY(RTexts, Text)
 MANY(RWarnings, RWarning)
 
 // Everything a recipe file said.
@@ -981,6 +1003,8 @@ FIELDS(RFieldHairs,
     F(double, long_, 0)
     F(uint32_t, seed, 0))
 BOX(RVisageBox, RVisage)
+// src/hide/marks.rs
+KEYED(RHideMarks, "Marks")
 MAY(RHideMarksMay, RHideMarks)
 FIELDS(RFieldHide,
     F(RHideMarksMay, of, 0)
@@ -1218,6 +1242,60 @@ STRUCT(RGarment, "Garment",
     F(RBoolOpt, rings, ANY)
     F(RSpan, span, OUT))
 ROW(RReal6, double, 6)
+
+// src/rig/human/fat.rs: flesh laid on past a body's weight (`fat()`)
+STRUCT(RHumanLobe, "Lobe",
+    F(RReal6, from, 0)
+    F(double, wide, 0)
+    F(double, drop, 0)
+    F(bool, both, 0))
+OPT(RHumanLobeOpt, RHumanLobe)
+STRUCT(RHumanFat, "Fat",
+    F(Text, at, 0)
+    F(double, much, 0)
+    F(double, sag, 0)
+    F(RU32Opt, folds, 0)
+    F(RHumanLobeOpt, lobe, ANY)
+    F(RSpan, span, OUT))
+MANY(RHumanFats, RHumanFat)
+// src/rig/human/build.rs
+STRUCT(RHumanHair, "Hair",
+    F(Text, style, 0)
+    F(Text, mat, 0)
+    F(RD3Opt, color, 0)
+    F(double, long_, 0)
+    F(double, thick, 0)
+    F(uint32_t, seed, 0)
+    F(double, beard, 0)
+    F(uint32_t, tris, 0))
+OPT(RHumanHairOpt, RHumanHair)
+// A body made whole (`human()`).
+STRUCT(RHumanRecipe, "HumanRecipe",
+    F(Text, kind, 0)
+    F(double, height, 0)
+    F(double, masc, 0)
+    F(double, muscle, 0)
+    F(double, weight, 0)
+    F(double, age, 0)
+    F(double, legs, 0)
+    F(double, arms, 0)
+    F(double, shoulders, 0)
+    F(double, hips, 0)
+    F(double, head, 0)
+    F(double, neck, 0)
+    F(double, hands, 0)
+    F(double, feet, 0)
+    F(double, hunch, ANY)
+    F(uint32_t, tris, 0)
+    F(Reals, face, 0)
+    F(bool, brows, 0)
+    F(uint32_t, seed, 0)
+    F(bool, bare_brow, ANY)
+    F(bool, bare_lid, ANY)
+    F(RHumanHairOpt, hair, 0)
+    F(RTexts, shapes, 0)
+    F(RHumanFats, fat, ANY)
+    F(RTexts, without, ANY))
 TUPLE(RReal6Bool, F(RReal6, a, 0) F(bool, b, 0))
 MANY(RReal6Bools, RReal6Bool)
 MANY(RReal6BoolsList, RReal6Bools)
@@ -1459,6 +1537,36 @@ STRUCT(RStainRecipe, "StainRecipe",
     F(bool, both, 0)
     F(uint32_t, seed, 0)
     // The materials it lies on, when not all.
+    F(RTexts, on, 0)
+    F(RSpan, span, OUT))
+
+// src/hide/ink.rs
+FIELDS(RInkText,
+    F(Text, text, 0)
+    F(Text, font, 0))
+ENUM(RInkWhat, "What", AS_IS,
+    V(INK_WHAT_NAMED, "Named", Text, named)
+    V(INK_WHAT_PATH, "Path", Text, path)
+    V(INK_WHAT_TEXT, "Text", RInkText, text))
+// `f.ink(what, at, ...)`.
+STRUCT(RInkRecipe, "InkRecipe",
+    F(RInkWhat, what, 0)
+    F(Text, at, 0)
+    F(Text, kind, 0)
+    // Metres along its longer side; how tall a band is.
+    F(RRealOpt, size, 0)
+    // Degrees, as a clock's hand goes.
+    F(double, turn, 0)
+    // All round the limb.
+    F(bool, round, 0)
+    F(RD3Opt, color, 0)
+    F(double, much, 0)
+    // 0 fresh, 1 old: blurred and pale; of paint, rubbed off.
+    F(double, worn, 0)
+    // It shines by itself, this much.
+    F(double, glow, 0)
+    F(bool, both, 0)
+    F(uint32_t, seed, 0)
     F(RTexts, on, 0)
     F(RSpan, span, OUT))
 
