@@ -18,4 +18,6 @@ typedef struct {
     bool (*regions)(void *of, Mem *m, FigLoops loops, FigLoops *out);
     bool (*svg)(void *of, Mem *m, const char *path, FigLoops *out, const char **why);
     bool (*text)(void *of, Mem *m, const char *words, const char *font, FigLoops *out, const char **why);
+    /// The parts of `texture(high=)`, as fine as they are; `names`: what its slots are called, those of `mats` first. Their `part` is by their order.
+    bool (*high)(void *of, Mem *m, const char *name, const RTexture *t, const FigNotes *mats, double sharp, Mesh *out, FigNotes *names, RSpan *at, const char **why);
 } FigPaint;

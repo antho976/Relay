@@ -248,7 +248,6 @@ bool fig_painted(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, F
     bool is_person = !t->light && !t->plain && r->human && px >= 2048;
     *at = t->span;
     if (!n->paint) { *why = FIG_LATER "texture() on a figure"; return false; }
-    if (t->high.n) { *why = FIG_LATER "texture(high=) on a figure"; return false; }
     bool sculpted = false;
     for (size_t i = 0; i < r->parts.n; i++) { RShape s; sculpted |= fine_of(m, &r->parts.p[i].part.shape, &s); }
     const Ids *part = u32s(&f->mesh, "part");
@@ -261,6 +260,20 @@ bool fig_painted(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, F
     } else if (is_person) { if (!muscled(m, r, n, f, &high, at, why)) return false; }
     else if (sculpted && !wholly(m, r, n, &high, at, why)) return false;
     if (f->fine.n) finer(m, f, &high);
+    if (t->high.n) {
+        // Laid over the figure itself, where nothing finer is there to be laid over.
+        if (!high.is) high = (High){f->mesh, f->skin, f->mats, true};
+        Mesh more, all = mesh_copy(m, &high.mesh); FigNotes had = {0}, names = {0}; Words mats = {0}; Data d = {.kind = OF_U32};
+        for (size_t i = 0; i < high.mats.n; i++) PUSH(m, had, high.mats.p[i]);
+        if (!n->paint->high(n->paint->of, m, f->name, t, &had, r->done ? r->done->sharp : 60., &more, &names, at, why)) return false;
+        const Ids *of = u32s(&more, "part");
+        for (size_t i = 0; i < faces_of(&more); i++) PUSH(m, d.u32, at_or(of, i, 0) + own);
+        if (!mesh_set(m, &more, "part", BY_FACE, &d)) give_up("a layer of another length");
+        mesh_add(m, &all, &more);
+        for (size_t i = 0; i < names.n; i++) PUSH(m, mats, names.p[i]);
+        high.mesh = all;
+        high.mats = mats;
+    }
     *at = t->span;
     f->mesh = fig_lent(m, &f->mesh);
     // What a camera can look at by its name once all of it is one picture.

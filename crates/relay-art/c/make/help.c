@@ -152,6 +152,7 @@ static bool bounds(Star *s, const RShape *of, D3 corners[2]) {
     Mem own;
     mem_open(&own);
     make_needs(&n, t, t->threads);
+    make_cloths(&n, STORE(s));
     Shape shape = make_shape(&own, of, &t->kit);
     Mesh m;
     Why why = shape_mesh(&own, &shape, &n.by, &m);

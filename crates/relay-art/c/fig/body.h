@@ -3,8 +3,7 @@
 //
 //   if (!fig_body(m, recipe, &needs, &figure, &at, &why)) ..     // `at`: where in the recipe what is wrong was said
 //
-// Not in C yet, and refused in those words: cloth that falls, what swings, panels and cords, plates, rows of rings, what hangs plumb, and the light
-// makes of what is forged on a figure with pictures. They come where make.rs has them, between "clothes" and "what is covered".
+// Cloth on it is garb.c's, and what it falls on fallen.c's.
 #pragma once
 #include "recipe/recipe.h"
 #include "fig/fig.h"
@@ -14,7 +13,7 @@
 #include "fig/paint.h"
 #include "fig/built.h"
 #include "stuff/stuff.h"
-struct HeadLore; struct Hollows; struct HumanMore; struct WholeBody;
+struct HeadLore; struct Hollows; struct HumanMore; struct WholeBody; struct FigCloths;
 /// What is made elsewhere. `part`: a part's mesh with all the layers a part has (shapes::part_mesh): `index` its number, `slot` its material's and
 /// `inner` that of what a cut made. `shape`: a shape alone, for what stands round a clip. `file`: a figure that was read, NULL for none.
 /// `lore`: what every person's head is made from (skull_lore), asked for only where there is a person.
@@ -29,15 +28,23 @@ typedef struct {
     const FigShop *shop;                 // may be NULL where nothing hangs or falls
     const StuffHelp *stuffs;
     uint8_t key[32];                     // of all the figure is made from
+    struct FigCloths *cloths;
 } FigNeeds;
 #define FIG_LATER "not in C yet: "
 
 // ---- body.c
 bool fig_body(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *out, RSpan *at, const char **why);
+/// What hangs plumb from a belt, all of it there: put among what hangs on the figure (hang.c).
+void fig_plumb(Mem *m, Figure *f, size_t joint, size_t up, V3 at, V3 side, V3s pts);
+/// `ask`s way of making the bodies a figure is on: what it needs, before any of it is made. False with what a file is wrong in.
+struct FigAsk;
+bool fig_needs(Mem *m, const RFigureRecipe *r, const struct FigAsk *ask, FigNeeds *out, const char **why);
 // ---- made.c: src/engine.rs, `figure_of`
 /// A figure with its clips, its sparser versions and what its materials are of, as it goes into files. What paints it is not in C yet.
-typedef struct { Figure figure; Figure *lods; size_t many; RStuffs worn; FigMaps maps, *lent; } FigMade;         // maps: the model's own, of its hair; lent: what a sparser one has, of what hangs on it; NULL: nothing
-bool fig_made(Mem *m, const RFigureRecipe *r, const FigNeeds *n, FigMade *out, RSpan *at, const char **why);
+typedef struct { Figure figure; Figure *lods; size_t many; RStuffs worn; FigMaps maps, *lent;     Words unmade;                        // clips left out, for none asked for them
+} FigMade;         // maps: the model's own, of its hair; lent: what a sparser one has, of what hangs on it; NULL: nothing
+/// `still`, `clip`: which clips, as FigWant of ask.h has them.
+bool fig_made(Mem *m, const RFigureRecipe *r, const FigNeeds *n, bool still, const char *clip, FigMade *out, RSpan *at, const char **why);
 
 const LevelAsk *fig_levels(Mem *m, Clips clips);                            // the ground of each
 /// Its lists of bones, chains and frames made its own: they may grow, and a sparser version shares them.

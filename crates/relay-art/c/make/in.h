@@ -52,12 +52,22 @@ Shape make_shape(Mem *m, const RShape *s, const StuffKit *kit);
 /// A model that was read, by the name a recipe has for it.
 typedef struct { Text path; RecipeKey key; Mesh mesh; const char *const *mats; size_t n; Bytes bytes; const char *name; } MakeRead;       // name: the file's own, for a body in it
 LIST(MakeRead, MakeReads);
-struct MakeCrafts;
-typedef struct { MakeTool *tool; Mem mem; struct MakeCrafts *crafts; ModelNeeds model; struct SculptNeeds sculpt; MakeReads files; Makers by; } MakeNeeds;
+struct MakeCrafts; struct FigCloths; struct MakeCloth;
+typedef struct { MakeTool *tool; Mem mem; struct MakeCrafts *crafts; struct MakeCloth *cloth; ModelNeeds model; struct SculptNeeds sculpt; MakeReads files; Makers by; } MakeNeeds;
 /// `n` stays where it is as long as anything is made by it.
 void make_needs(MakeNeeds *n, MakeTool *t, unsigned threads);
 void make_needs_done(MakeNeeds *n);
 WorldNeeds make_world(MakeNeeds *n, unsigned threads);           // what a world grown for it asks
+/// Cloth, and bodies it falls on, for `said`'s assets and figures (figure.c); not before `n` has its files.
+void make_cloths(MakeNeeds *n, const CallStore *said);
+void make_cloths_done(MakeNeeds *n);
+/// What `texture(high=)` lays over a figure, one mesh of all of it (asset.c). `names`: the slots, those of `mats` first.
+Why make_high(MakeTool *t, Mem *m, MakeNeeds *needs, const char *name, const RTexture *tex, const Words *mats, double sharp, Mesh *out, Words *names, RSpan *at);
+/// A hat, made to the head of the body it is for.
+Why make_hat(MakeNeeds *n, Mem *m, const RHat *h, unsigned threads, Mesh *out);
+/// One more file; false with what is wrong where another of that name is another.
+bool make_put(Mem *m, MakeFiles *out, const MakeFile *f, MakeWrong *wrong);
+Why make_cloth(MakeNeeds *n, Mem *m, const Shape *s, Mesh *out);
 
 // ---- files.c: the models a recipe reads, from under `root` alone
 Why make_files(Mem *m, const char *root, const RTextSpans *files, MakeReads *out, RSpan *at);

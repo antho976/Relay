@@ -2,7 +2,7 @@
 //! what is wrong with one told in the same words at the same place.
 //!
 //! `FIGURE=<word>` for the texts with that in their names (else tests/c_figure/ and the figures quoted in the tool's own tests), `ONE=<word>` for some
-//! figures, `THREADS=` for the C (2), `TOLD=1` says each; `TEXT=<file>` for one recipe alone. One that ends in "not in C yet" is counted and named; it is made by the Rust no more.
+//! figures, `SAVE=<folder>` for the files of both, `THREADS=` for the C (2), `TOLD=1` says each; `TEXT=<file>` for one recipe alone. One that ends in "not in C yet" is counted and named; it is made by the Rust no more.
 
 use relay_art as art;
 use std::collections::BTreeMap;
@@ -16,11 +16,13 @@ impl<T> List<T> { fn get(&self) -> &[T] { if self.n == 0 { &[] } else { unsafe {
 #[repr(C)] struct File { name: *const c_char, b: List<u8> }
 #[repr(C)] struct Wrong { line: u32, col: u32, message: *const c_char, fix: *const c_char }
 #[repr(C)] struct Ask { file: *const c_char, text: *const c_char, n: usize, root: *const c_char, only: *const *const c_char, many: usize }
+#[repr(C)] struct Want { still: bool, clip: *const c_char }
 extern "C" {
     fn mem_open(m: *mut Mem);
     fn mem_close(m: *mut Mem);
     fn make_open(set: *const Set) -> *mut c_void;
     fn make_close(t: *mut c_void);
+    fn make_looked(t: *mut c_void, m: *mut Mem, ask: *const Ask, name: *const c_char, want: *const Want, glb: *mut List<u8>, unmade: *mut List<*const c_char>, wrong: *mut Wrong) -> bool;
     fn make_recipe(t: *mut c_void, m: *mut Mem, ask: *const Ask, out: *mut List<File>, notes: *mut List<*const c_char>, wrong: *mut Wrong) -> bool;
 }
 const FILE: &str = "recipe.star";
@@ -146,6 +148,8 @@ fn in_rust(e: &art::engine::Engine, root: &str, recipe: &art::recipe::Recipe, na
     for m in &made {
         out.insert(format!("{name}.glb"), art::rig::glb::write(&m.figure));
         for (i, l) in m.lods.iter().enumerate() { out.insert(format!("{name}_LOD{}.glb", i + 1), art::rig::glb::write(l)); }
+        // Pictures that go beside it, as src/service.rs names them.
+        for x in m.figure.maps.iter().flat_map(|x| x.all()).filter(|x| x.out != art::tex::Out::Glb) { for (end, b) in x.beside(false) { out.insert(format!("T_{}_{end}", art::tex::bare(&x.material)), b.to_vec()); } }
     }
     Ok(out)
 }
@@ -192,6 +196,7 @@ fn every_figure_is_the_same() {
                 (c, r) => { let u = format!("{name} {}: {:?}\n  C {:?}", f.name, r.map(|f| f.len()), c.map(|f| f.len())); println!("BAD  {u}"); bad.push(u); continue }
             };
             let mut unlikes = Vec::new();
+            if let Some(d) = said("SAVE") { for (of, l) in [("rust", &r), ("c", &c)] { std::fs::create_dir_all(format!("{d}/{of}")).unwrap(); l.iter().for_each(|(n, b)| std::fs::write(format!("{d}/{of}/{n}"), b).unwrap()) } }
             if r.keys().ne(c.keys()) { unlikes.push(format!("files {:?}\n  C {:?}", r.keys(), c.keys())) }
             for (f, b) in &r { let Some(k) = c.get(f) else { continue }; files += 1; bytes += b.len(); if k != b { unlikes.push(unlike(f, b, k)) } }
             all_c += c_s; all_r += r_s;
@@ -202,4 +207,36 @@ fn every_figure_is_the_same() {
     println!("{met} figures of {} texts: {good} the same, {files} files, {bytes} bytes; {wrongs} wrong ones told the same; {} unlike; C {all_c:.1} s, Rust {all_r:.1} s", all.len(), bad.len());
     later.iter().for_each(|(w, n)| println!("  {n:4} {w}"));
     assert!(bad.is_empty() && good + wrongs > 0, "{} unlike:\n{}", bad.len(), bad.join("\n"));
+}
+
+/// A figure as it stands and in one clip, with what of it was left out (src/want.rs).
+#[test]
+fn only_what_is_asked_for_is_made() {
+    use art::want::Want as W;
+    let body = "f = Figure('A')\nf.human(tris=5000)\nf.shoes('ankle', 'Leather')\n";
+    let cape = "f.add(cloth.cape(.9, on=f, fabric='silk'), 'Veil', bone='spine_05', swing=True)\n";
+    let clips = "f.done()\nf.clip('Ease', loop=True).idle(.5)\nf.clip('Go').use(clip='Ease')\nf.clip('Kneel').go('kneel', knees=1)\n";
+    let hair = "f.hair('long', '#5b3a21')\n";
+    for text in [format!("{body}{clips}"), format!("{body}{cape}{clips}"), format!("{body}{hair}{clips}")] {
+        let engine = art::engine::Engine::default();
+        let recipe = engine.recipe(FILE, &text).unwrap_or_else(|e| panic!("{}: {}", e.at.line, e.message));
+        let tool = Tool::new(2);
+        for clip in [None, Some("Go"), Some("Run")] {
+            let mut r = engine.figures_for(None, &recipe, &[], &W::of(clip)).unwrap();
+            let r = r.remove(0);
+            unsafe {
+                let mut m = Mem([0; 128]);
+                mem_open(&mut m);
+                let (file, root, name, clip_) = (CString::new(FILE).unwrap(), CString::new("").unwrap(), CString::new("A").unwrap(), clip.map(|c| CString::new(c).unwrap()));
+                let ask = Ask { file: file.as_ptr(), text: text.as_ptr().cast(), n: text.len(), root: root.as_ptr(), only: std::ptr::null(), many: 0 };
+                let want = Want { still: clip.is_none(), clip: clip_.as_ref().map_or(std::ptr::null(), |c| c.as_ptr()) };
+                let (mut glb, mut unmade, mut wrong) = (List::none(), List::none(), std::mem::zeroed::<Wrong>());
+                assert!(make_looked(tool.0, &mut m, &ask, name.as_ptr(), &want, &mut glb, &mut unmade, &mut wrong), "{clip:?}: {}", CStr::from_ptr(wrong.message).to_string_lossy());
+                assert_eq!(unmade.get().iter().map(|n| CStr::from_ptr(*n).to_string_lossy().to_string()).collect::<Vec<_>>(), r.unmade, "{clip:?} of {text}");
+                let b = art::rig::glb::write(&r.figure);
+                assert!(b == glb.get(), "{clip:?} of {text}: {}", unlike("A.glb", &b, glb.get()));
+                mem_close(&mut m);
+            }
+        }
+    }
 }
