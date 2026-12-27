@@ -7,6 +7,8 @@ mod made_place;
 mod more;
 #[path = "c_level/asks.rs"]
 mod asks;
+#[path = "c_level/lines.rs"]
+mod lines;
 use relay_art::engine::Engine;
 use relay_art::physics::place::Level;
 use relay_art::Recipe;
@@ -142,7 +144,7 @@ fn fallen(seed: u32) -> String {
     let mut dice = seed.wrapping_mul(0x9e37_79b9) ^ 0x77a1;
     let mut roll = |n: usize| { dice = dice.wrapping_mul(1664525).wrapping_add(1013904223); (dice >> 8) as usize % n };
     let mut t = if roll(3) == 0 { made_place::made_up_place(seed) } else { more::more(seed) };
-    t += "crate = Asset(\"SM_Crate\")\ncrate.add(solid.box((.6, .5, .4)), \"Oak\")\ncrate.done(\"hull\")\njug = Asset(\"SM_Jug\")\njug.add(solid.sphere(.2), \"Clay\")\njug.done(\"hull\")\n";
+    t += "crate = Asset(\"SM_Crate\")\ncrate.add(solid.box((.6, .5, .4)), \"Oak\")\ncrate.done(\"hull\")\njug = Asset(\"SM_Jug\")\njug.add(solid.ball(.2), \"Clay\")\njug.done(\"hull\")\n";
     let where_ = |r: &mut dyn FnMut(usize) -> usize| format!("({}, {}, {})", r(20) as i32 - 10, r(20) as i32 - 10, r(9) + 3);
     if roll(2) == 0 { t += &format!("put(crate, {})\nput(jug, {}, rot=(20, 0, 5), sound=\"clink\")\n", where_(&mut roll), where_(&mut roll)) }
     for _ in 0..1 + roll(3) {
@@ -179,6 +181,8 @@ fn small_and_wrong_levels() {
 }
 #[test]
 fn cameras_stand_the_same() { asks::cameras() }
+#[test]
+fn lines_and_cameras_of_a_picture() { lines::lines() }
 #[test]
 fn asks_of_a_place() { asks::asked() }
 
@@ -233,7 +237,7 @@ fn made_in_rust(e: &Engine, name: &str, source: &str, only: &[String]) -> Result
 }
 #[test]
 fn files_of_places_lands_and_effects() {
-    let lamp = "lamp = Asset(\"SM_Lamp\")\nlamp.add(solid.sphere(.2), \"Glow\")\nlamp.add(solid.box((.1, .1, 2)).move(at=(0, 0, -1)), \"Oak\")\nlamp.material(\"Glow\", emit=\"#ffcc88\", power=30)\nlamp.done()\n";
+    let lamp = "lamp = Asset(\"SM_Lamp\")\nlamp.add(solid.ball(.2), \"Glow\")\nlamp.add(solid.box((.1, .1, 2)).move(at=(0, 0, -1)), \"Oak\")\nlamp.material(\"Glow\", emit=\"#ffcc88\", power=30)\nlamp.done()\n";
     let log = "log = Asset(\"SM_Log\")\nlog.add(solid.box((1, .2, .2), at=(0, 0, .1)), \"Oak\")\nlog.add(solid.box((.2, 1, .2), at=(0, 0, .3)), \"Oak\")\nlog.done()\n";
     let own = [
         ("maps/old mill-2.star", format!("{THINGS}{lamp}p = world.place(land, eye=(0, -9), look=(0, 9))\np.put(lamp, at=(1, 2))\np.row([lamp], [(0, 0), (0, 20)], every=4)\np.strew(k, n=400)\np.mist((0, 5), r=6, much=.4)\np.sky(\"dusk\", sun=(30, 6), air=\"valley\")\nphysics.pile(k, n=5, at=(2, -2, 5))\n"), vec![]),
