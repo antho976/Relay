@@ -127,6 +127,7 @@ void roamed_floor(Mem *mem, const Figure *f, Clip *c, const Trs *base, Poses on,
     }
     stage_give(mem, c, &s);
     c->roam.under = UNDER_SCENE;
+    c->roam.slope[0] = c->roam.slope[1] = 0.f;
     mem_close(m);
 }
 /// What a clip goes over and holds, had by one that goes on with it from `begin` seconds, all of it `put` there.
