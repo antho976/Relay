@@ -486,9 +486,9 @@ static uint64_t rests(uint32_t many) {
         float up = real(&s);
         if (lain_down(&a, &put, turned, own_hull, &down)) take_v(&sum, xf_point(&down, v3(1.f, 2.f, 3.f)));
         if (lain_wrong(&a, &put, turned, 1.f, i % 2 ? &up : NULL, own_hull, &said)) take(&sum, strlen(said.c));
-        Mesh b = beside_mesh(m, &a, 1 + i % 3);
-        Box3 x = beside_box(&b.at, &put), y = beside_box(&a.at, &put);
-        take(&sum, b.corners.n + beside_same(&x, &y));
+        Mesh b = around_mesh(m, &a, 1 + i % 3);
+        Box3 x = around_box(&b.at, &put), y = around_box(&a.at, &put);
+        take(&sum, b.corners.n + around_same(&x, &y));
         Took t;
         took_open(&t, m);
         share(20, 1, 1 + i % 4, adds, &t);

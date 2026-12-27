@@ -3,19 +3,19 @@
 #include <float.h>
 #include <math.h>
 
-Box3 beside_box(const V3s *at, const Xf *put) {
+Box3 around_box(const V3s *at, const Xf *put) {
     Box3 o = {v3(FLT_MAX, FLT_MAX, FLT_MAX), v3(-FLT_MAX, -FLT_MAX, -FLT_MAX)};
     for (size_t i = 0; i < at->n; i++) { V3 p = xf_point(put, at->p[i]); o.lo = lower(o.lo, p); o.hi = upper(o.hi, p); }
     return o;
 }
 static float size_of(const Box3 *x) { float o = 1.f; for (int k = 0; k < 3; k++) o *= mostf(x->hi.c[k] - x->lo.c[k], 0.f) + .02f; return o; }
-bool beside_same(const Box3 *a, const Box3 *b) {
+bool around_same(const Box3 *a, const Box3 *b) {
     float both = 1.f;
     for (int k = 0; k < 3; k++) both *= mostf(leastf(a->hi.c[k], b->hi.c[k]) - mostf(a->lo.c[k], b->lo.c[k]) + .02f, 0.f);
     return both / leastf(size_of(a), size_of(b)) > .5f;
 }
 
-Mesh beside_mesh(Mem *m, const Mesh *a, unsigned threads) {
+Mesh around_mesh(Mem *m, const Mesh *a, unsigned threads) {
     Mem own;
     mem_open(&own);
     Mesh o = mesh_weld(m, a, 1e-6f, threads);
