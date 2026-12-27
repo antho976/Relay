@@ -13,9 +13,9 @@ use relay_mesh::math::{add, mul, sub, unit, Xf, V3};
 use relay_mesh::{Data, Domain};
 use std::sync::Arc;
 
-#[repr(C)] #[derive(Clone, Copy)] struct CLook { color: V3, root: MaybeV3, tip: MaybeV3, streak: MaybeV3, streaks: f32, gray: f32, glow: MaybeV3, glows: f32, wet: f32, shine: f32, vary: f32, banded: f32 }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CLook { color: V3, root: MaybeV3, tip: MaybeV3, streak: MaybeV3, streaks: f32, gray: f32, glow: MaybeV3, glows: f32, wet: f32, shine: f32, vary: f32, banded: f32 }
 #[repr(C)] #[derive(Clone, Copy)] struct Tint { streak: bool, gray: f32, bright: f32, own: MaybeV3 }
-#[repr(C)] #[derive(Clone, Copy)] struct CTress { points: usize, at: List<V3>, wide: List<f32>, which: List<u32>, lock: List<u32>, look: CLook, tones: List<V3>, seed: u32, thin: f32 }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CTress { points: usize, at: List<V3>, wide: List<f32>, which: List<u32>, lock: List<u32>, look: CLook, tones: List<V3>, seed: u32, thin: f32 }
 #[repr(C)] #[derive(Clone, Copy)] struct CSheaf { mesh: *const CMesh, xf: [[f64; 4]; 3], mats: List<c::Material> }
 type Spread = [f32; 4];
 #[repr(C)] #[derive(Clone, Copy)] struct Lobes { v: [[f32; 4]; 4], s: f32, round: f32, tilt: [[f32; 2]; 3], glance: f32, low: f32, all: f32 }
@@ -56,7 +56,7 @@ fn look(r: &mut Luck) -> Look {
     Look { color: r.part3().map(|x| 0.01 + x * 0.8), said: true, root: r.odd(3).then(|| r.part3()), tip: r.odd(3).then(|| r.part3()), streak: r.odd(3).then(|| (r.part3(), r.one())), gray: if r.odd(3) { r.one() } else { 0. }, glow: r.odd(5).then(|| (r.part3(), r.one())), wet: if r.odd(3) { r.part() } else { 0. }, shine: r.by(0.02, 2.), vary: r.one(), banded: if r.odd(4) { r.part() } else { 0. } }
 }
 fn c_look(l: &Look) -> CLook { CLook { color: l.color, root: l.root.into(), tip: l.tip.into(), streak: l.streak.map(|s| s.0).into(), streaks: l.streak.map_or(0., |s| s.1), gray: l.gray, glow: l.glow.map(|s| s.0).into(), glows: l.glow.map_or(0., |s| s.1), wet: l.wet, shine: l.shine, vary: l.vary, banded: l.banded } }
-fn c_tress(t: &Tress) -> CTress { CTress { points: t.strands.n, at: List::of(&t.strands.at), wide: List::of(&t.strands.wide), which: List::of(&t.strands.which), lock: List::of(t.lock), look: c_look(t.look), tones: List::of(t.tones), seed: t.seed, thin: t.thin } }
+pub fn c_tress(t: &Tress) -> CTress { CTress { points: t.strands.n, at: List::of(&t.strands.at), wide: List::of(&t.strands.wide), which: List::of(&t.strands.which), lock: List::of(t.lock), look: c_look(t.look), tones: List::of(t.tones), seed: t.seed, thin: t.thin } }
 
 fn made(what: &str, a: &Hair, b: &CHair) {
     same!(a.nodes.iter().map(|n| (n.lo, n.hi, n.to)).collect::<Vec<_>>(), b.nodes.get().iter().map(|n| (n.lo, n.hi, n.to)).collect::<Vec<_>>(), "{what}: the tree");

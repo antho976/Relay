@@ -1,23 +1,24 @@
 // What a recipe does to a clip of a figure: the second half of src/star_figure.rs. Every call is one more thing done to it, in the order written.
 #include "call/figure.h"
+#include "call/robot.h"
 #include <float.h>
 
 static CallClip *clip_of(Star *s, Val self) { CallClip *c = held(self, &call_CLIP); if (!c) star_fail(s, "not a clip"); return c; }
-bool call_act(Star *s, Val self, RAct a) {
+bool call_act(Star *s, Val self, const RAct *a) {
     const CallClip *c = BAD ? NULL : clip_of(s, self);
     if (!c) return false;
     RActNoSpans *acts = &AT(AT(store(s)->recipe.figures, c->figure).clips, c->index).acts;
     // Keys of one bone given one by one are one curve, until something else is done.
-    if (a.is == ACT_KEY) for (size_t i = acts->n; i-- && AT(*acts, i).a.is == ACT_KEY;) {
+    if (a->is == ACT_KEY) for (size_t i = acts->n; i-- && AT(*acts, i).a.is == ACT_KEY;) {
         RActKey *k = &AT(*acts, i).a.key;
-        if (k->add != a.key.add || !recipe_alike(k->bone, a.key.bone)) continue;
-        for (size_t j = 0; j < a.key.keys.n; j++) ADD(k->keys, AT(a.key.keys, j));
+        if (k->add != a->key.add || !recipe_alike(k->bone, a->key.bone)) continue;
+        for (size_t j = 0; j < a->key.keys.n; j++) ADD(k->keys, AT(a->key.keys, j));
         return true;
     }
-    ADD(*acts, (RActNoSpan){a, {here(s)}});
+    ADD(*acts, (RActNoSpan){*a, {here(s)}});
     return true;
 }
-#define ACT(kind, field, ...) (call_act(s, self, (RAct){.is = kind, .field = __VA_ARGS__}) ? self : WRONG_)
+#define ACT(kind, field, ...) (call_act(s, self, &(RAct){.is = kind, .field = __VA_ARGS__}) ? self : WRONG_)
 #define DO(name, called, required, ...) CALL(name) { UNUSED_; OPTIONS(b, called, required, __VA_ARGS__);
 static Val or_none(Bound *b, const char *n) { Val v = got(b, n); return given(v) ? v : star_none(); }
 static RD3Opt maybe_three(Bound *b, const char *n) { return has(b, n) ? (RD3Opt){true, three(b, n, d3(0., 0., 0.))} : (RD3Opt){0}; }
@@ -30,7 +31,7 @@ static Val key(Star *s, Val self, Text bone, RKeyAts keys, bool add, bool both) 
         RTextOpt o = call_twin(s, bone); RKeyAts l = {0};
         if (!o.is) STOP("both=True needs a bone that says its side, such as upperarm_l, not %t", bone);
         for (size_t i = 0; i < keys.n; i++) { RKeyAt k = AT(keys, i); D3 *r = &k.rot.v, *at = &k.at.v; if (k.rot.is) *r = d3(r->c[0], -r->c[1], -r->c[2]); if (k.at.is) at->c[0] = -at->c[0]; ADD(l, k); }
-        if (!call_act(s, self, (RAct){.is = ACT_KEY, .key = {o.v, l, add}})) return WRONG_;
+        if (!call_act(s, self, &(RAct){.is = ACT_KEY, .key = {o.v, l, add}})) return WRONG_;
     }
     return ACT(ACT_KEY, key, {bone, keys, add});
 }
@@ -262,14 +263,20 @@ DO(do_expect, "expect", 1, "bone", "near", "still", "above", "below", "within", 
 CALL(do_ragdoll) { UNUSED_; RRagdoll r = call_said_ragdoll(s, a); return ACT(ACT_RAGDOLL, ragdoll, r); }
 CALL(do_speed) { UNUSED_; double by = within(call_over_none(s, num(s, a[0], "speed()"), "speed()"), 0.02, 50.); return ACT(ACT_SPEED, speed, {by}); }
 CALL(do_trim) { UNUSED_; double from = num(s, a[0], "trim() start"), to = BAD ? 0. : num(s, a[1], "trim() end"); return ACT(ACT_TRIM, trim, {from, to}); }
-CALL(do_reverse) { UNUSED_; return call_act(s, self, (RAct){.is = ACT_REVERSE}) ? self : WRONG_; }
-CALL(do_mirror) { UNUSED_; return call_act(s, self, (RAct){.is = ACT_MIRROR}) ? self : WRONG_; }
+CALL(do_reverse) { UNUSED_; return call_act(s, self, &(RAct){.is = ACT_REVERSE}) ? self : WRONG_; }
+CALL(do_mirror) { UNUSED_; return call_act(s, self, &(RAct){.is = ACT_MIRROR}) ? self : WRONG_; }
 CALL(do_root_motion) { UNUSED_; return ACT(ACT_ROOT_MOTION, root_motion, {given(a[0]) && a[0].b}); }
 CALL(do_in_place) { UNUSED_; return ACT(ACT_IN_PLACE, in_place, {given(a[0]) && a[0].b}); }
 
 #define X(name) TAKES(#name, call_act_##name),
 static const Param AMOUNT[] = {{"name", P_TEXT}, {"amount", P_ANY}}, BLEND[] = {{"blend", P_ANY | P_OPT}}, BY[] = {{"by", P_ANY}}, ENDS[] = {{"start", P_ANY}, {"end", P_ANY}}, TURN[] = {{"turn", P_BOOL | P_OPT}};
-static const Native ON_CLIP[] = {CALL_ON_CLIP(X) TAKES("key", do_key), TAKES("keys", do_keys), TAKES("pose", do_pose), {"face", do_face, PARAMS(AMOUNT), NULL, NULL}, TAKES("reach", do_reach), TAKES("aim", do_aim),
+CALL(do_robot) {
+    UNUSED_; BOUND(b);
+    if (!star_bind(s, &b, "robot", call_ROBOT_ACT, COUNT(call_ROBOT_ACT), 1, a[0], a[1])) return WRONG_;
+    const CallClip *c = clip_of(s, self);
+    return c && call_robot_act(&AT(store(s)->recipe.figures, c->figure), c->index, &b, self, call_act) ? self : WRONG_;
+}
+static const Native ON_CLIP[] = {TAKES("robot", do_robot), CALL_ON_CLIP(X) TAKES("key", do_key), TAKES("keys", do_keys), TAKES("pose", do_pose), {"face", do_face, PARAMS(AMOUNT), NULL, NULL}, TAKES("reach", do_reach), TAKES("aim", do_aim),
     TAKES("plant", do_plant), TAKES("touch", do_touch), TAKES("go", do_go), TAKES("scene", do_scene), TAKES("walk", do_walk), TAKES("turn", do_turn), TAKES("use", do_use), TAKES("layer", do_layer), TAKES("spring", do_spring),
     TAKES("clean", do_clean), {"loop", do_loop, PARAMS(BLEND), NULL, NULL}, TAKES("expect", do_expect), TAKES("ragdoll", do_ragdoll), {"speed", do_speed, PARAMS(BY), NULL, NULL}, {"trim", do_trim, PARAMS(ENDS), NULL, NULL},
     {"reverse", do_reverse, NULL, 0, NULL, NULL}, {"mirror", do_mirror, NULL, 0, NULL, NULL}, {"root_motion", do_root_motion, PARAMS(TURN), NULL, NULL}, {"in_place", do_in_place, PARAMS(TURN), NULL, NULL}};

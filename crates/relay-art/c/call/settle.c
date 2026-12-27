@@ -3,6 +3,7 @@
 // (star_place.rs) sets going: they come with its calls.
 #include <math.h>
 #include "call/figure.h"
+#include "call/robot.h"
 #include "stuff/stuff.h"
 #include "vehicle/vehicle.h"
 
@@ -179,7 +180,7 @@ static void also_painted(Star *s, RTexture **on, RTextMat one) {
 static void strapped(Star *s) {
     EVERY_PART(a, p) {
         if (!a->texture || !forge_strapped(&p->shape) || painted(a->texture, p->mat) || stuff_of(s, p->mat)) continue;
-        const char *like = forge_like(store(s)->m, &p->shape, NULL); CallLook l = call_LOOK; RLayers of = {0};
+        const char *like = call_robot_like(s, p); CallLook l = call_LOOK; RLayers of = {0};
         l.wear = l.dirt = 0.35;
         if (!like || !store(s)->help->paint(s, recipe_words(like), &l, &of)) continue;
         also_painted(s, &a->texture, (RTextMat){p->mat, {of}});
@@ -210,7 +211,7 @@ static void dressed(Star *s) {
     RFigureRecipes *all = &recipe(s)->figures;
     for (size_t i = 0; i < all->n; i++) {
         const RFigureRecipe *f = &all->p[i];
-        for (size_t k = 0; k < f->parts.n; k++) carried(s, f, f->parts.p[k].part.mat, forge_like(store(s)->m, &f->parts.p[k].part.shape, NULL), f->parts.p[k].part.span);
+        for (size_t k = 0; k < f->parts.n; k++) carried(s, f, f->parts.p[k].part.mat, call_robot_like(s, &f->parts.p[k].part), f->parts.p[k].part.span);
         for (size_t k = 0; k < f->plates.n; k++) if (f->plates.p[k].straps) carried(s, f, f->plates.p[k].straps->mat, "leather", f->plates.p[k].span);
     }
     // Shoes and gloves bring thread, rubber and buckles that nobody named: painted with the rest, not left as draws of their own.
@@ -337,7 +338,7 @@ bool call_settled(Star *s, CallWrong *wrong) {
     // Leaves nothing is said of are leaves all the same.
     EVERY_PART(a, p) {
         const char *like = recipe_leafy(&p->shape); RStuff o = {0};
-        if (!like) like = forge_like(store(s)->m, &p->shape, NULL);
+        if (!like) like = call_robot_like(s, p);
         if (!like || painted(a->texture, p->mat) || stuff_of(s, p->mat) || tiled(s, p->mat) || !ready(s, like, &o)) continue;
         o.name = p->mat; o.span = p->span;
         say(s, o);

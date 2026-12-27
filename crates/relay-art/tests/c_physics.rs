@@ -564,3 +564,29 @@ fn worlds_step_by_step() {
     all.iter().for_each(|s| println!("{s}"));
     assert!(!all.is_empty() || std::env::var("PHYS").is_ok(), "nothing stepped");
 }
+
+/// How long the C takes beside the Rust, on one thread and on eight: `c/against.sh physics speed --ignored --nocapture`. PHYS names scenes.
+#[test]
+#[ignore]
+fn speed() {
+    let pool = |n: usize| rayon::ThreadPoolBuilder::new().num_threads(n).build().expect("threads");
+    for s in scenes() {
+        let mut said = format!("{:18}", s.name);
+        for th in [1u32, 8] {
+            let (mut rust, mut c, pool) = (f64::MAX, f64::MAX, pool(th as usize));
+            for _ in 0..3 {
+                let mut w = s.w.clone();
+                let t = std::time::Instant::now();
+                pool.install(|| for _ in 0..s.steps.min(120) { w.step() });
+                rust = rust.min(t.elapsed().as_secs_f64() * 1e3);
+                let (mut m, mut k) = (Mem::new(), Keep::default());
+                let mut w = give_world(&mut *m, &mut k, &s.w, th);
+                let t = std::time::Instant::now();
+                for _ in 0..s.steps.min(120) { unsafe { phworld_step(&mut w) } }
+                c = c.min(t.elapsed().as_secs_f64() * 1e3);
+            }
+            said += &format!("  {th} threads: Rust {rust:7.1} ms, C {c:7.1}, {:3.0} %", c / rust * 100.);
+        }
+        println!("{said}");
+    }
+}

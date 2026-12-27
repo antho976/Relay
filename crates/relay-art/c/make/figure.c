@@ -1,10 +1,14 @@
 // Whole figures: c/fig is asked for each a recipe has, with the parts and shapes that are made as an asset's are. src/engine.rs, `figures`.
 #include "make/in.h"
 #include "fig/ask.h"
+#include "stuff/asks.h"
 #include "make/figure.h"
 
 const struct HeadLore *skull_lore(Mem *m, unsigned threads);     // human/skull.h, whose names and all.h's do not go together
-typedef struct { MakeNeeds *needs; const struct HeadLore *lore; Mem *m; } Ask;
+const Pelt *beast_pelt(const void *bodies, const RBeast *of);   // beast/pelt.h, the same
+const void *beast_strew(const void *bodies, Mem *m, const RBeast *of, PeltRow row, V3s at, Tris tris, Floats px, unsigned threads);
+const GrowthGround *fig_ground(const struct HeadLore *l);       // fig/people.c
+typedef struct { MakeNeeds *needs; const RAssetRecipes *assets; const struct HeadLore *lore; Mem *m; StuffKit kit; Stuffs stuffs; bool ground; } Ask;
 
 static const struct HeadLore *lore(void *of) { Ask *a = of; if (!a->lore) a->lore = skull_lore(a->m, a->needs->tool->threads); return a->lore; }
 static bool shape(void *of, Mem *m, const RShape *s, Mesh *out, const char **why) {
@@ -18,9 +22,123 @@ static bool part(void *of, Mem *m, const RPart *p, const char *asset, uint32_t i
     solid_placed(m, out, &at, asset, index, slot, inner);
     return true;
 }
+
+// ---- paint
+static const Marked *marked(const void *bodies, const RHideMarks *of) { (void)bodies; return of ? of->made : NULL; }
+static void kitted(Ask *a, bool person) {
+    if (person && !a->ground) { a->kit.ground = fig_ground(lore(a)); a->ground = true; }
+}
+static void taken(Mem *m, const Maps *x, FigMaps *out) {
+    FigMap k = {.material = x->material, .within = x->out == OUT_GLB || x->out == OUT_BOTH, .grained = x->grained, .metres = x->metres, .strength = x->strength};
+    static const PicIs is[FIG_KINDS] = {PIC_COLOR, PIC_NORMAL, PIC_ORM, PIC_GLOW, PIC_GRAIN};
+    for (int i = 0; i < FIG_KINDS; i++) { const Bytes *b = sheet_pic(x, is[i]); if (b) k.file[i] = *b; }
+    PUSH(m, *out, k);
+}
+static bool paint(void *of, Mem *m, const char *name, Mesh *mesh, FigNotes *mats, const RTexture *t, const FigHigh *high, double shade, FigMaps *out, const char **why) {
+    Ask *a = of; MakeTool *tool = a->needs->tool; Maps maps = {0}; Words names = {0}; SheetHigh from = {0};
+    kitted(a, true);
+    Sheet s = make_sheet(m, t, &a->kit); SheetWith with = {.stuffs = &a->stuffs, .kept = tool->kept, .threads = tool->threads};
+    for (size_t i = 0; i < mats->n; i++) PUSH(m, names, mats->p[i]);
+    if (high) { from.mesh = high->mesh; from.own = high->own; for (size_t i = 0; i < high->mats->n; i++) PUSH(m, from.names, high->mats->p[i]); }
+    const char *bad = sheet_apply(m, name, mesh, &names, high ? &from : NULL, (SheetPaint){.t = &s}, shade, &with, &maps);
+    if (bad) { *why = bad; return false; }
+    *mats = (FigNotes){0};
+    for (size_t i = 0; i < names.n; i++) PUSH(m, *mats, names.p[i]);
+    taken(m, &maps, out);
+    for (size_t i = 0; i < maps.others.n; i++) taken(m, &maps.others.p[i], out);
+    return true;
+}
+static bool tones(void *of, Mem *m, const RMat *mat, const Mesh *mesh, V3s at, V3s up, V3s *out) {
+    Ask *a = of; Coats coats = stuff_coats(m, &mat->layers, &a->kit);
+    SIZED(m, *out, at.n);
+    return !tone_at(coats, paint_frames(m, mesh), &a->stuffs.above, &a->stuffs.scans, 0, at, up, a->needs->tool->threads, *out);
+}
+static bool tone(void *of, const RMat *mat, D3 *out) {
+    Ask *a = of; Mem own; bool is = false;
+    mem_open(&own);
+    Coats coats = stuff_coats(&own, &mat->layers, &a->kit);
+    for (size_t i = 0; i < coats.n && !is; i++) {
+        const Paint *p = &coats.p[i].color;
+        if (p->is == PAINT_ONE) { *out = p->one; is = true; }
+        else if (p->is == PAINT_RAMP) { *out = AT(p->colours, p->colours.n / 2); is = true; }
+        else if (p->is == PAINT_SCAN) { const ScanAsk *k = p->scan; *out = scan_plain(&k->tint, k->number); is = true; }
+    }
+    mem_close(&own);
+    return is;
+}
+static void loops(Mem *m, const Letters *l, FigLoops *out) { for (size_t i = 0; i < l->n; i++) { PUSH(m, *out, l->p[i].outer); for (size_t k = 0; k < l->p[i].holes.n; k++) PUSH(m, *out, l->p[i].holes.p[k]); } }
+static bool regions(void *of, Mem *m, FigLoops in, FigLoops *out) {
+    Ask *a = of; Flats l = {0};
+    for (size_t i = 0; i < in.n; i++) PUSH(m, l, in.p[i]);
+    Letters all = letter_regions(m, l, &a->needs->tool->flat);
+    loops(m, &all, out);
+    return true;
+}
+static bool svg(void *of, Mem *m, const char *path, FigLoops *out, const char **why) {
+    Flats l = {0}; Why bad = letter_svg(m, path, NULL, &l);
+    (void)of;
+    for (size_t i = 0; !bad && i < l.n; i++) PUSH(m, *out, l.p[i]);
+    *why = bad;
+    return !bad;
+}
+static bool text(void *of, Mem *m, const char *words, const char *font, FigLoops *out, const char **why) {
+    Ask *a = of; Letters l = {0}; Why bad = letter_written(m, words, 1., font, 1., 0., 0.10, &make_fonts, &a->needs->tool->flat, &l);
+    if (!bad) loops(m, &l, out);
+    *why = bad;
+    return !bad;
+}
+static bool bytes(void *of, Text path, Bytes *out, const char **name) {
+    const MakeReads *l = &((const Ask *)of)->needs->files;
+    for (size_t i = 0; i < l->n; i++) if (recipe_alike(l->p[i].path, path)) { *out = l->p[i].bytes; *name = l->p[i].name; return true; }
+    return false;
+}
+// ---- the recipe's own assets, for what hangs and what falls
+static void handed(Mem *m, const MakeBuilt *b, const char *name, FigBuilt *out) {
+    *out = (FigBuilt){.name = name, .mesh = b->mesh, .worn = b->worn};
+    for (size_t i = 0; i < b->mats.n; i++) PUSH(m, out->mats, b->mats.p[i]);
+    for (size_t i = 0; i < b->pieces.n; i++) {
+        FigPiece p = {.mesh = b->pieces.p[i].mesh, .at = b->pieces.p[i].at};
+        for (size_t k = 0; k < b->pieces.p[i].mats.n; k++) PUSH(m, p.mats, b->pieces.p[i].mats.p[k]);
+        PUSH(m, out->pieces, p);
+    }
+    if (!b->painted) return;
+    taken(m, &b->maps, &out->maps);
+    for (size_t i = 0; i < b->maps.others.n; i++) taken(m, &b->maps.others.p[i], &out->maps);
+}
+static bool built(void *of, Mem *m, const char *name, FigBuilt *out, RSpan *at, const char **why) {
+    Ask *a = of; MakeBuilt b;
+    for (size_t i = 0; i < a->assets->n; i++) {
+        const RAssetRecipe *r = &a->assets->p[i];
+        if (!r->done || !recipe_is(r->name, name)) continue;
+        Why bad = make_built(a->needs->tool, m, r, a->needs, &b, at);
+        if (bad) { *why = bad; return false; }
+        handed(m, &b, name, out);
+        out->level = r->done->collide.is == R_COLLIDE_MESH || r->done->collide.is == R_COLLIDE_NO;
+        return true;
+    }
+    return false;
+}
+static bool linked(void *of, Mem *m, const char *name, Text mat, D3s pts, double r, uint32_t seg, bool closed, FigBuilt *out, const char **why) {
+    Ask *a = of; MakeBuilt b; RSpan at; Reals radii = {0};
+    for (size_t i = 0; i < pts.n; i++) PUSH(m, radii, r);
+    RParts parts = {0};
+    PUSH(m, parts, ((RPart){.shape = {.is = R_SHAPE_TUBE, .tube = {.pts = pts, .radii = radii, .seg = seg, .cap = true, .closed = closed}}, .mat = mat, .xf = xf_none(), .uv = UV_KEPT, .uvscale = 1.}));
+    RDone done = {.collide = {.is = R_COLLIDE_HULL}, .ao = 0., .sharp = 50.};
+    const RAssetRecipe one = {.name = {name, strlen(name)}, .parts = parts, .done = &done};
+    Why bad = make_built(a->needs->tool, m, &one, a->needs, &b, &at);
+    if (bad) { *why = bad; return false; }
+    handed(m, &b, name, out);
+    return true;
+}
 bool make_figures(MakeNeeds *needs, Mem *m, Mem *own, const CallStore *said, const MakeAsk *ask, MakeFiles *out, MakeNotes *notes, MakeWrong *wrong) {
-    Ask a = {.needs = needs, .lore = said->lore, .m = own};
-    const FigAsk with = {.of = &a, .threads = needs->tool->threads, .run = said->run, .lore = lore, .part = part, .shape = shape, .hollows = needs->tool->hollows, .stuffs = &make_stuffs};
+    Ask a = {.needs = needs, .assets = &said->recipe.assets, .lore = said->lore, .m = own, .kit = needs->tool->kit};
+    a.kit.marked = marked;
+    a.kit.pelt = beast_pelt;
+    a.kit.strew = beast_strew;
+    a.stuffs = stuff_ways(&a.kit);
+    const FigPaint painting = {&a, paint, tones, tone, regions, svg, text};
+    const FigShop shop = {&a, built, linked};
+    const FigAsk with = {.of = &a, .threads = needs->tool->threads, .run = said->run, .lore = lore, .part = part, .shape = shape, .bytes = bytes, .hollows = needs->tool->hollows, .stuffs = &make_stuffs, .paint = &painting, .shop = &shop};
     for (size_t i = 0; i < said->recipe.figures.n; i++) {
         const RFigureRecipe *r = &said->recipe.figures.p[i]; FigFiles files = {0}; FigNotes told = {0}; RSpan at = {0}; const char *why = NULL, *name = make_word(m, r->name); bool is = !ask->many; Mem one;
         for (size_t k = 0; k < ask->many; k++) is |= !strcmp(ask->only[k], name);

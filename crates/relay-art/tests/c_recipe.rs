@@ -403,6 +403,8 @@ fn before(line: &str) -> String {
     if on(&["h.", "c.", "tex.body(h", "tex.body(on=h"]) || line.contains("=h") || line.contains("(h,") || line.contains(", h") { out += "h = Figure(\"SK_H\").human()\n" }
     if on(&["b.", "tex.body(b"]) { out += "b = Figure(\"SK_B\").beast(\"wolf\")\n" }
     if on(&["c."]) { out += "c = h.clip(\"Own\")\n" }
+    if on(&["r."]) { out += "r = Figure(\"SK_R\")\n" }
+    if on(&["m.robot("]) { out += "m = Figure(\"SK_M\").robot(\"drone\", tris=13000, number=\"\").clip(\"Own\", fps=10)\n" }
     if line.contains("(kit") { out += "kit = forge.chest((.6, .4, .4))\n" }
     out
 }
@@ -490,15 +492,15 @@ fn share(all: Vec<(String, String)>) -> Vec<(String, String)> {
     all.into_iter().enumerate().filter(|x| x.0 % is("PARTS", 1) == is("PART", 0)).map(|x| x.1).collect()
 }
 #[test]
-fn wrong_uses_of_cloth() { 
+fn wrong_uses_of_cloth() {
     // A cloth laid out point by point that is a thousand kilometres wide the Rust has no room for; the C says so in words.
     let huge = |t: &str| t.contains("lay=") && ["1e9", "1e300", "9999", "100000", "\"inf\""].iter().any(|x| t[BEFORE.len()..].contains(x));
     let all = share(wrong_uses(&cloths(), std::env::var("RECIPE_SEED").ok().and_then(|s| s.parse().ok()).unwrap_or(7)));
     let (large, all): (Vec<_>, Vec<_>) = all.into_iter().partition(|x| huge(&x.1));
     for (n, t) in &large { assert!(c(t).is_err(), "{n} runs in C") }
     println!("{} ask for more cloth than there is room for, told in C", large.len());
-    hold(all, "wrong uses of cloth")
- }
+   hold(all, "wrong uses of cloth")
+}
 /// Every garment by every word for it, of every rank, with each thing a tailor may put on it said to be there, not to be there, or in a colour.
 #[test]
 fn every_garment() {
@@ -511,6 +513,24 @@ fn every_garment() {
         for who in ["officer's ", "naval ", "old_soldier's-", "The Admiral's ", "infantry ", "dress coat ", "plain "] { for more in ["", ", trim=False", ", trim=True", ", trim=\"silver\"", ", trim=\"#112233\", sash=False", ", belted=\"white\", epaulettes=False, plain=True"] { put(format!("cloth.wear(\"{who}{kind}\", on=h{more}")) } }
     }
     hold(share(out), "garments");
+}
+/// Robots, on a figure, in a clip and by themselves (robot.c).
+fn robots() -> String { include_str!("c_recipe/robots.txt").to_string() }
+#[test]
+fn wrong_uses_of_robots() { hold(wrong_uses(&robots(), std::env::var("RECIPE_SEED").ok().and_then(|s| s.parse().ok()).unwrap_or(7)), "wrong uses of robots") }
+/// Every kind by each of its names, in each paint and light, and all that each does.
+#[test]
+fn every_robot() {
+    let mut out = Vec::new();
+    let mut put = |t: String| { let k = out.len(); out.push((format!("robot {k}"), format!("{BEFORE}{t}\nkeep(1)\n"))) };
+    for kind in "drone quad flier spider crawler humanoid android soldier mech walker Drone robot".split(' ') { put(format!("r = Figure(\"SK_R\").robot({kind:?}, tris=31000)\nkeep(forge.robot({kind:?}, tris=31000))")) }
+    for paint in "olive sand white grey navy red yellow orange black teal #123456 pink".split(' ') { for glow in "cyan amber red green white violet #0f0".split(' ').take(if paint == "olive" { 9 } else { 1 }) { put(format!("r = Figure(\"SK_R\").robot(\"quad\", tris=13000, paint={paint:?}, glow={glow:?})\nq = Figure(\"SK_Q\").robot(\"drone\", tris=13000, trim={paint:?}, mark={paint:?}, glow=\"amber\")")) } }
+    for kind in ["drone", "spider", "humanoid", "mech"] { for act in "idle hover stand walk fly run attack fire strike shut_down shutdown power_down off".split(' ') {
+        put(format!("r = Figure(\"SK_R\").robot({kind:?}, tris=31000)\nc = r.clip(\"A\", fps=8).robot({act:?})\nd = r.clip(\"B\", seconds=1.3, loop=True, fps=8).key(\"root\", 0, rot=(0, 0, 1)).robot({act:?}, much=.4).robot(\"walk\", travel=True, seconds=1)"));
+    } }
+    put("r = Figure(\"SK_R\")\nr.bone(\"a\")\nr.robot(\"mech\")".into());
+    put("r = Figure(\"SK_R\")\nc = r.clip(\"A\").robot(\"idle\")".into());
+    hold(out, "robots");
 }
 /// Every ready piece, alone and with others, on a tall and a small one; every helmet and hat; every weapon in each hand and on bones of its own.
 #[test]

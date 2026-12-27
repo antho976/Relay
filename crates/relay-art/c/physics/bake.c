@@ -215,8 +215,9 @@ static bool joint(Sim *k, const RSimJoint *j) {
     PUSH(m, w->joints, made);
     return true;
 }
-/// Where every bone there may be is by now: each piece of each thing, then the links.
-static DPoses looks(Mem *m, const Sim *k) {
+/// Where every bone there may be is by now: each piece of each thing, then the links. Of a piece with no shape that holds (bad numbers: the
+/// Rust stops there) it says so.
+static bool looks(Mem *m, Sim *k, DPosesList *all) {
     const World *w = &k->world; DPoses out = {0};
     for (size_t i = 0; i < k->whole.n; i++) {
         size_t of = k->whole.p[i].thing; uint32_t p = k->whole.p[i].piece; const PhThing *t = k->things.p[of].t; const PhBody *b = NULL;
@@ -228,13 +229,14 @@ static DPoses looks(Mem *m, const Sim *k) {
             for (size_t s = 0; o->bonds && s < o->bonds->piece.n && !has; s++) has = o->bonds->piece.p[s] == p;
             if (has) b = o;
         }
-        if (!b) give_up("a piece of nothing");
+        if (!b) return no(k, k->s->bodies.p[of].span, rig_words(m, "a piece of %s is of no size that falls", k->names.p[of]), "look at its numbers");
         // Where the asset's origin is in the body's own space.
         D3 origin = b->bonds && p < t->own.n ? dsub(AT(b->bonds->own, p).at, t->own.p[p].at) : dmul(t->heft.at, -1.);
         PUSH(m, out, (DPose){dpose_point(&b->at, origin), b->at.q});
     }
     for (size_t l = 0; l < k->lines.n; l++) for (size_t i = 0; i < k->lines.p[l].links.n; i++) PUSH(m, out, phys_top(&AT(w->bodies, k->lines.p[l].links.p[i]).at, k->lines.p[l].step));
-    return out;
+    PUSH(m, *all, out);
+    return true;
 }
 static Named stuff_of(const Sim *k, size_t i) {
     if (i == PH_FLOOR) return (Named){"floor", "floor"};
@@ -320,7 +322,7 @@ bool phys_figure(Mem *mem, Text name, RSpan at, const RSim *s, const PhShop *sho
     double later = 0., last_cut = 0.;
     for (size_t i = 0; i < s->forces.n; i++) later = most(later, starts_at(&s->forces.p[i]));
     for (size_t i = 0; i < s->joints.n; i++) if (s->joints.p[i].until.is) last_cut = most(last_cut, s->joints.p[i].until.v);
-    PUSH(mem, poses, looks(mem, k));
+    if (!looks(mem, k, &poses)) return false;
     for (size_t frame = 0; frame < frames; frame++) {
         for (size_t sub = 0; sub < every; sub++) {
             double now = (double)(frame * every + sub) * w->dt; size_t left = 0;
@@ -357,7 +359,7 @@ bool phys_figure(Mem *mem, Text name, RSpan at, const RSim *s, const PhShop *sho
                 PUSH(mem, heard, (Struck){phys_round(h->t, 1e3), d3(phys_round(p.c[0], 1e3), phys_round(p.c[1], 1e3), phys_round(p.c[2], 1e3)), bone.name, on.name, {bone.stuff, on.stuff}, phys_round(h->speed, 100.), phys_round(h->push, 100.)});
             }
         }
-        PUSH(mem, poses, looks(mem, k));
+        if (!looks(mem, k, &poses)) return false;
         // Still to the eye is still: where it was a third of a second ago.
         size_t third = 1 + place(fps / 3.); const DPoses *ago = &AT(poses, poses.n > third ? poses.n - third : 0), *is = &poses.p[poses.n - 1]; bool still = w->time > 0.5;
         for (size_t i = 0; i < is->n && still; i++) still = dlen(dsub(ago->p[i].x, is->p[i].x)) < 0.003 && dlen(dq_log(dq_mul(is->p[i].q, dq_inv(ago->p[i].q)))) < 0.02;

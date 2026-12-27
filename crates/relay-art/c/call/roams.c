@@ -3,7 +3,7 @@
 
 #define DO(name, called, required, ...) Val call_act_##name(CALL_ARGS) { UNUSED_; OPTIONS(b, called, required, __VA_ARGS__);
 static bool there(Bound *b, const char *n) { return star_has(b, n) && has(b, n); }
-static Val roamed(Star *s, Val self, RRoam o) { return call_act(s, self, (RAct){.is = ACT_ROAM, .roam = NEW(RRoam, o)}) ? self : WRONG_; }
+static Val roamed(Star *s, Val self, RRoam o) { return call_act(s, self, &(RAct){.is = ACT_ROAM, .roam = NEW(RRoam, o)}) ? self : WRONG_; }
 static RRealOpt over(Bound *b, const char *n, double most_) {
     Star *s = b->s;
     if (!there(b, n)) return (RRealOpt){0};
