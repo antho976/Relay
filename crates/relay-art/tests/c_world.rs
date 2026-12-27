@@ -37,6 +37,20 @@ fn found(s: &Shape, out: &mut Vec<Grown>) {
 }
 #[test]
 fn recipes() {
+    let all = every();
+    tell(all.par_iter().map(|g| (named(g), "a recipe's".into(), both::grown(g, 1))).collect());
+}
+/// SPEED=1 THREADS=n: seconds of each kind, one shape after another, the least of three.
+#[test]
+fn speed() {
+    if std::env::var_os("SPEED").is_none() { return }
+    let threads: u32 = std::env::var("THREADS").ok().and_then(|n| n.parse().ok()).unwrap_or(1);
+    let mut of = std::collections::BTreeMap::<String, [f64; 2]>::new();
+    let pool = rayon::ThreadPoolBuilder::new().num_threads(threads as usize).build().unwrap();
+    for g in every() { let t = pool.install(|| both::seconds(&g, threads)); let o = of.entry(named(&g)).or_default(); (0..2).for_each(|i| o[i] += t[i]); if std::env::var_os("EACH").is_some() { println!("{:.1} ms, in C {:.1}: {:.200}", t[0] * 1e3, t[1] * 1e3, format!("{g:?}")) } }
+    for (k, t) in of { println!("{k}: {:.3} s in Rust, {:.3} s in C, {:.0} %", t[0], t[1], t[1] / t[0] * 100.) }
+}
+fn every() -> Vec<Grown> {
     let e = Engine::default();
     let only = std::env::var("RECIPE").unwrap_or_default();
     let kind = std::env::var("KIND").unwrap_or_default();
@@ -49,7 +63,7 @@ fn recipes() {
     }
     let mut seen = std::collections::HashSet::new();
     all.retain(|g| named(g).contains(&kind) && seen.insert(format!("{g:?}")));
-    tell(all.par_iter().map(|g| (named(g), "a recipe's".into(), both::grown(g, 1))).collect());
+    all
 }
 
 struct Made(Rng);

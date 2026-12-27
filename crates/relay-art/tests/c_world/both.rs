@@ -64,6 +64,23 @@ fn timed<T>(who: &'static str, g: &Grown, f: impl FnOnce() -> T) -> T {
     NOW.lock().unwrap().retain(|l| l.0 != t);
     x
 }
+/// Neither remembers a land or a castle here but what itself made just before: each shape is another.
+#[allow(dead_code)]
+pub fn seconds(g: &Grown, threads: u32) -> [f64; 2] {
+    let (needs, said) = (needs(std::slice::from_ref(g), threads), format!("{g:?}"));
+    let mut least = [f64::MAX; 2];
+    for _ in 0..if matches!(g.what, relay_art::world::Kind::Land(_) | relay_art::world::Kind::Castle(_) | relay_art::world::Kind::Ruin(_)) { 1 } else { 3 } {
+        let t = std::time::Instant::now();
+        let _x = quiet(|| relay_art::world::grow(g));
+        least[0] = least[0].min(t.elapsed().as_secs_f64());
+        let mut mem = Mem::new(); let mut room = vec![0u128; 256]; let mut out: CMesh = unsafe { std::mem::zeroed() };
+        assert!(unsafe { recipe_read(&mut *mem, recipe_way_RGrown(), Text::of(&said), room.as_mut_ptr().cast()) });
+        let t = std::time::Instant::now();
+        unsafe { room_grow(&mut *mem, room.as_ptr().cast(), needs, &mut out) };
+        least[1] = least[1].min(t.elapsed().as_secs_f64());
+    }
+    least
+}
 /// How many numbers were held against each other; what the Rust gives up on (a list index, a sort of NaN) is not told to the C.
 pub fn grown(g: &Grown, threads: u32) -> Result<usize, String> {
     // DUMP=1: what c/world/said.h and c/room/said.h are made of (tests/c_world/said.py).

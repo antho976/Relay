@@ -64,6 +64,7 @@ static size_t cut_at(Mem *m, const Halved *h, float most_, Tris *out) {
 /// About so many triangles, no more.
 static Tris so_many(Mem *m, const Halved *h, size_t count) {
     float lo = 0.f, hi = 0.f; Tris out = {0};
+    if (!h->off.p) return out;
     for (size_t i = 0; i < h->off.n; i++) hi = mostf(hi, h->off.p[i]);
     if (cut_at(m, h, 0.f, NULL) > count) for (int i = 0; i < 18; i++) { float e = (lo + hi) / 2.f; if (cut_at(m, h, e, NULL) > count) lo = e; else hi = e; }
     else hi = 0.f;
