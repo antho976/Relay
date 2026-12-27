@@ -1,11 +1,12 @@
 // Smoke, fire and blasts for a game: a real simulation (c/fluid) drawn as a sheet of frames, lit from six sides at once so that a
 // game can light it as it likes, and once by a lamp of our own for one that does not. The C of src/effect.
 //
-// Not here: reading what is asked for (`Ask::read` goes by render/ask.rs) and writing the files and the film (`op_effect`: the
-// service's, and video.rs). Whoever reads fills an `EffectAsk` within the limits said at its parts.
+// Not here: writing the files and the film (`op_effect`: the service's, and video.rs). Whoever fills an `EffectAsk` without `effect_read`
+// keeps within the limits said at its parts.
 #pragma once
 #include "file/bytes.h"
 #include "fluid/fluid.h"
+#include "file/json.h"
 
 typedef struct {
     Text kind;                   // one of plume_kinds, or "blast"
@@ -22,6 +23,9 @@ typedef struct {
 /// What a kind is when nothing more is said: `fills` is what of its box it is ever seen in: how far to a side, up and down.
 typedef struct { V3 color, fire[2]; float pace; bool looped; float thick, glow, fills[3]; } EffectUsual;
 EffectUsual effect_usual(Text kind);
+EffectAsk effect_plain(Text kind);                                       // one of which nothing is said but its kind
+/// Reads an ask (read.c); `out`: the path of the first picture, a .png. False: what is wrong was told to `s`.
+bool effect_read(Star *s, const Json *v, EffectAsk *ask, Text *out);
 bool effect_plume(const EffectAsk *ask, size_t high, Plume *out);        // what makes it, for frames so many pixels high; false: no such kind
 
 typedef struct { const char *end; Bytes png; } EffectPicture;
@@ -40,5 +44,5 @@ bool effect_draw(Mem *mem, const EffectAsk *ask, unsigned threads, EffectMade *o
 /// eye gets to it, its own light hot and warm, how much of it is there; half as large, how much light gets to it from four sides; and a
 /// quarter as large, how far it goes until the next, `goes` of a picture at the most. `on`: how much of it is left in a picture.
 typedef float (*EffectOn)(void *of, size_t i);
-bool effect_numbers(Mem *mem, const EffectAsk *ask, Steps steps, size_t cols, size_t one, float goes, EffectOn on, void *of, unsigned threads, Bytes out[3]);
+bool effect_numbers(Mem *mem, const EffectAsk *ask, PlumeSteps steps, size_t cols, size_t one, float goes, EffectOn on, void *of, unsigned threads, Bytes out[3]);
 void effect_card(const EffectAsk *ask, float out[3]);                    // how wide a square picture is, how high, how far under its source
