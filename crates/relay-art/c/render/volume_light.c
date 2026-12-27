@@ -88,6 +88,7 @@ static V3 floating(const RenderScene *s, V3 p, const V3 *to, float g, uint32_t s
     }
     return mul(sum, 1.f / (float)many);
 }
+V3 volume_float(const void *scene, V3 p, V3 to, float g, uint32_t seed, uint32_t many) { return floating(scene, p, &to, g, seed, many); }
 
 // ---- what each place sees all round it
 typedef struct { V3 d; float far; V3 light; } Ray;
