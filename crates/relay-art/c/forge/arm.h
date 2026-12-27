@@ -146,3 +146,11 @@ V3 arm_same(const void *of, V3 p);                                          // w
 #define ROW_NEAR(rows, n, x) ({ size_t is_ = 0; for (size_t i_ = 1; i_ < (n); i_++) if (rank(fabsf((rows)[i_][0] - (x))) < rank(fabsf((rows)[is_][0] - (x)))) is_ = i_; is_; })
 extern const ArmTable arm_mace, arm_hammer, arm_spear, arm_halberd, arm_dagger, arm_staff, arm_shield;
 extern const char *const arm_tops[];
+
+// ---- arm_bow.c: bows and arrows
+extern const ArmTable arm_bow, arm_arrow, arm_crossbow;
+typedef enum { NO_ARROW, BODKIN, BROADHEAD, BARBED, BLUNT, FIRE, BOLT } ArmArrow;
+/// One whose nock is at the origin and that points up z, put where `to` says.
+void arm_shaft(const RArm *a, ArmMake *o, const char *on, ArmArrow kind, float length, float r, float vane, ArmTo to);
+/// Between two numbers, where what the expression says of `x` turns from true to false.
+#define UNTIL(a, b, x, ...) ({ float a_ = (a), b_ = (b); for (int i_ = 0; i_ < 40; i_++) { float x = (a_ + b_) / 2.f; if (__VA_ARGS__) a_ = x; else b_ = x; } (a_ + b_) / 2.f; })
