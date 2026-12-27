@@ -21,6 +21,7 @@ struct Service {
     const char *shelf;
     void (*told)(void *of, uint64_t id, const char *what);
     size_t (*down)(void *of, size_t bytes, bool all);
+    const char *(*rest)(void *of);
     void *of;
     unsigned most;
     int locks_in, note;
@@ -40,6 +41,8 @@ struct Service {
     KeptThing *kept, *oldest;                    // the last used first
     size_t held, keep, entries, hits, misses;
     pthread_mutex_t locks[SERVICE_LOCKS];   // one export writes what was accepted at a time, one call what is shown
+    pthread_mutex_t rests;                  // of `card`: how the graphics card was left, once the end has begun
+    const char *card;
 };
 
 /// NULL to give back where something is wrong.

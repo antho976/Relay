@@ -98,6 +98,10 @@ bool gpu_name(char out[256], Wrong *w);
 /// Lets no more work to the card, waits for what it is at and lets go of it; how it was left. The first thing at the end of a program, which
 /// does it by itself when it ends by `exit` or by main's return.
 const char *gpu_rest(void);
+/// Whether the card is open: then what this program sent may be at work there. Of nothing but one look, for whoever has no time for more.
+bool gpu_open(void);
+/// Other programs of ours draw too, one at a time: whoever has the card has a lock on this file, which also knows how often it was lost. 0: none.
+void gpu_shared(int file);
 /// Where programs as the driver made them are kept from one run to the next, which saves it seconds; null for nowhere, as it is at first.
 void gpu_keep_in(const char *dir);
 /// Another way to Vulkan than the system's library, for tests: a vkGetInstanceProcAddr; null for that one again. The card that was open is let go of.

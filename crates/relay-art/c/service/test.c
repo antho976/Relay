@@ -258,7 +258,7 @@ static int line_to(const char *path) {
     snprintf(at.sun_path, sizeof at.sun_path, "%s", path);
     for (int i = 0; i < 1000; i++) {
         int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
-        if (!connect(fd, (struct sockaddr *)&at, sizeof at)) { setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &(struct timeval){.tv_sec = 100}, sizeof(struct timeval)); return fd; }
+        if (!connect(fd, (struct sockaddr *)&at, sizeof at)) { setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &(struct timeval){.tv_sec = 280}, sizeof(struct timeval)); return fd; }
         close(fd);
         nanosleep(&(struct timespec){.tv_nsec = 10000000}, NULL);
     }
@@ -313,11 +313,13 @@ static void daemon_(int many) {
         if (i % 25 == 24) t = (Text){"\xFF\xFE", 2};
         // Another folder's root is asked about by the comparison, not here.
         if (jot_find(t, "\"root\":\"/") != SIZE_MAX && jot_find(t, dir) == SIZE_MAX) t = (Text){"[", 1};
+        if (getenv("SAY")) fprintf(stderr, "%d %.*s\n", i, (int)(t.n < 300 ? t.n : 300), t.p);
         tell(fd, t);
         tell(fd, jot_t(jot_fmt(&own, "\n{\"op\":\"now\",\"recipe\":\"\",\"id\":\"n%d.\"}\n", i)));
         const int n = until(&own, fd, jot_fmt(&own, "\"n%d.\"", i), &last);
         if (n < 0) { closed++; close(fd); fd = line_to(path); } else answers += n;
-        if (i % 9 == 8) { int more = line_to(path); tell(more, asked(&own, &s, i % 2 ? 0 : 14, root, 0)); if (i % 2) tell(more, jot_t("\n")); close(more); }
+        // One who goes away while it is made: a build (3) and a question (17).
+        if (i % 9 == 8) { int more = line_to(path); tell(more, asked(&own, &s, i % 2 ? 3 : 17, root, 0)); if (i % 2) tell(more, jot_t("\n")); close(more); }
         // The last line may have no end.
         if (i % 9 == 4) { int more = line_to(path); tell(more, jot_t("{\"op\":\"ping\",\"id\":\"last\"}")); shutdown(more, SHUT_WR); if (until(&own, more, "\"last\"", &last) != 1) SAY("a line without its end has no answer\n"); close(more); }
         mem_close(&own);
@@ -504,6 +506,8 @@ static void sweep(int many) {
     printf("%d files, %zu halves taken away\n", many, halves_);
 }
 int main(int argc, char **argv) {
+    // The real card belongs to who works at this machine: none of what is made up here goes to it.
+    setenv("RELAY_ART_GPU", "0", 1);
     if (argc > 1 && !strcmp(argv[1], "asks")) return guard_work(argc - 2, argv + 2);
     if (argc != 3) return 2;
     if (!strcmp(argv[1], "calls")) calls(atoi(argv[2]), 41);

@@ -81,6 +81,20 @@ pub fn dressed(what: &str, f: &Figure, r: &mut Rng) -> usize {
             n += a.frames.iter().zip(&was).filter(|(a, b)| a != b).count();
         } }
     }
+    // How far out what is worn has to stand before arms make way for it: taken in and let out bit by bit.
+    if let Some(worn) = f.mesh.u32s("worn").map(<[u32]>::to_vec) {
+        let mut seen = [0; 2];
+        for i in -60..60 {
+            let (mut k, mut mem, mut g) = (Keep::default(), Mem::new(), f.clone());
+            let out = |p: V3| { let l = p[0].hypot(p[1]).max(1e-6); let to = (l + i as f32 * 0.003).max(0.) / l; [p[0] * to, p[1] * to, p[2]] };
+            g.mesh.positions = Arc::new(f.mesh.positions.iter().zip(&worn).map(|(p, w)| if *w > 0 { out(*p) } else { *p }).collect());
+            let (a, mut c): (_, CGirth) = (girth::Girth::needed(&g, false).is_some(), unsafe { std::mem::zeroed() });
+            assert_eq!(a, unsafe { hoop_needed(&mut *mem, &k.figure(&g), false, &mut c) }, "{what}: girth, let out by {} mm", i * 3);
+            seen[usize::from(a)] += 1;
+        }
+        println!("let out, arms make way {} times and {} times not", seen[1], seen[0]);
+        n += 120;
+    }
     // ---- before its face
     for wall in [Figure { joints: f.joints.clone(), ..Default::default() }, Figure { joints: f.joints.clone(), mesh: f.mesh.clone(), skin: f.skin.clone(), ..Default::default() }] {
         let cw = k.figure(&wall);
@@ -110,6 +124,40 @@ pub fn dressed(what: &str, f: &Figure, r: &mut Rng) -> usize {
         assert_eq!(a.iter().map(|t| (t.garment.clone(), t.bone.clone(), bits(t.mm, t.cm2, t.time, t.at))).collect::<Vec<_>>(), c.get().iter().map(|t| (text(t.garment), text(t.bone), bits(t.mm, t.cm2, t.time, t.at))).collect::<Vec<_>>(), "{what}: {}", clip.name);
         n += a.len() + 1;
     }
+    // Linings that lie anywhere up to a centimetre out of where they are: each point pushed about by itself.
+    let (mut outside, size) = (0, relay_art::rig::poke::size(f));
+    for i in 0..12 {
+        let far = 0.010 * size * (i + 1) as f32 / 12.;
+        let at: Vec<V3> = f.mesh.positions.iter().map(|p| p.map(|x| x + (r.f() * 2. - 1.) * far)).collect();
+        let (a, c) = (lining::out(f, &at), unsafe { lining_out(m, &cf, k.list(at.clone()), threads()) });
+        assert_eq!(a.iter().map(|t| *t as u32).collect::<Vec<_>>(), c.get(), "{what}: pushed about {i}, a lining outside");
+        outside += a.len();
+    }
+    // Limbs drawn out until what is on them tears, and its garments numbered from the last to the first.
+    let mut torn = [0; 2];
+    for back in [false, true] {
+        let mut g = f.clone();
+        if let Some(w) = f.mesh.u32s("worn").filter(|_| back).map(<[u32]>::to_vec) {
+            let most = w.iter().max().map_or(0, |x| x / 2) + 1;
+            g.mesh.set_layer("worn", relay_mesh::Domain::Face, relay_mesh::Data::U32(Arc::new(w.iter().map(|x| if *x > 0 { 2 * most - x.min(&(2 * most - 1)) } else { 0 }).collect())));
+        }
+        let (cg, looks) = (k.figure(&g), look::Worn::new(&g));
+        let of = looks.as_ref().map_or(std::ptr::null(), |l| std::ptr::from_ref(l).cast());
+        for long in [1.15f32, 1.4, 1.9] {
+            let mut clip = f.clips[0].clone();
+            clip.frames.truncate(3);
+            for (i, p) in clip.frames.iter_mut().enumerate() { for (j, p) in f.joints.iter().zip(p) {
+                if ["lowerarm", "hand", "calf", "foot", "spine_03", "spine_04", "thigh"].iter().any(|b| j.name.starts_with(b)) { p.t = p.t.map(|x| x * (1. + (long - 1.) * (i + 1) as f32 / 3.)) }
+            } }
+            let c = unsafe { tear_of(m, &cg, &k.clip(&clip), &CLook { of, has: looks.is_some(), sides: look::sides().len(), shown }, threads()) };
+            let a = tear::tears(&g, &clip);
+            let bits = |mm: f32, cm2: f32, time: f32, at: V3| (mm.to_bits(), cm2.to_bits(), time.to_bits(), b3(at));
+            assert_eq!(a.iter().map(|t| (t.garment.clone(), t.bone.clone(), bits(t.mm, t.cm2, t.time, t.at))).collect::<Vec<_>>(), c.get().iter().map(|t| (text(t.garment), text(t.bone), bits(t.mm, t.cm2, t.time, t.at))).collect::<Vec<_>>(), "{what}: drawn out {long}, numbered {}", if back { "back" } else { "on" });
+            torn[usize::from(back)] += a.len();
+        }
+    }
+    println!("{outside} faces of linings outside, {torn:?} garments torn");
+    n += outside + torn[0] + torn[1];
     // ---- the inner side of what is stiff, once it is thinned
     let shod = f.dress + f.cut..f.sewn;
     for part in [2, 4] {
@@ -124,12 +172,14 @@ pub fn dressed(what: &str, f: &Figure, r: &mut Rng) -> usize {
         let k_ = relay_art::rig::poke::size(f);
         let mut c = k.mesh(&a);
         let (w, l) = (k.list(from.clone()), poses.iter().map(|p| k.list(p.clone())).collect::<Vec<_>>());
-        let before = vs(&a.positions);
+        let (before, given) = (vs(&a.positions), c.at);
         lining::under(&mut a, &f.mesh, &from, shod.clone(), &poses, k_);
         unsafe { lining_under(m, &mut c, &cf.mesh, w, [shod.start, shod.end].as_ptr(), l.as_ptr(), l.len(), k_, threads()) }
         same(&format!("{what}: thinned to 1/{part}"), &a, &take(&c));
+        assert!(vs(given.get()) == before, "{what}: thinned to 1/{part}: its points after it was made from");
         n += vs(&a.positions).iter().zip(&before).filter(|(a, b)| a != b).count();
     }
+    super::swings::stays(what, f, &cf);
     n
 }
 /// The ways through a sheet of cloth.

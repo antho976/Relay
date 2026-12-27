@@ -66,6 +66,10 @@ static const char *stem(Mem *m, const char *path) {
     return jot_word_of(m, (Text){name, dot && dot != name ? (size_t)(dot - name) : strlen(name)});
 }
 bool service_figure(FigureCall *k, const char *rel, const char *name, const FigWant *want, Figure *out, FigMaps *maps, FigNotes *unmade) {
+    FigMaps no_maps;
+    FigNotes none;
+    if (!maps) maps = &no_maps;
+    if (!unmade) unmade = &none;
     *maps = (FigMaps){0};
     *unmade = (FigNotes){0};
     if (!is_file(rel)) return k->made(k->of, rel, name, want, out, maps, unmade, &k->wrong);
@@ -509,7 +513,7 @@ Tree *service_convert(FigureCall *k) {
     const Bytes b = fig_write(own, &f, &maps, true);
     if (!written(k, out, &b)) return NULL;
     Tree *v = service_figure_said(k, &f, false);
-    jot_drop(v, "tree");
+    jot_out(v, "tree");
     jot_set(m, v, "written", jot_words(m, jot_t(out)));
     jot_set(m, v, "bytes", jot_whole(m, (int64_t)b.n));
     return v;

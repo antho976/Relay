@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use more::{mem_close, mem_open, recipes, said, jot_text, Mem, Text};
 
 /// ServiceSet (c/service/service.h).
-#[repr(C)] struct Set { threads: u32, shelf: *const c_char, keep: usize, left: Option<extern "C" fn() -> usize>, told: *const c_void, down: *const c_void, of: *const c_void, most: u32, locks: i32, note: i32 }
+#[repr(C)] struct Set { threads: u32, shelf: *const c_char, keep: usize, left: Option<extern "C" fn() -> usize>, told: *const c_void, down: *const c_void, rest: *const c_void, of: *const c_void, most: u32, locks: i32, note: i32 }
 extern "C" {
     fn service_open(s: *const Set) -> *mut c_void;
     fn service_close(s: *mut c_void);
@@ -24,7 +24,7 @@ unsafe impl Sync for C {}
 impl C {
     fn new() -> C {
         let n = std::ptr::null();
-        C(unsafe { service_open(&Set { threads: 2, shelf: std::ptr::null(), keep: 0, left: None, told: n, down: n, of: n, most: 0, locks: 0, note: 0 }) })
+        C(unsafe { service_open(&Set { threads: 2, shelf: std::ptr::null(), keep: 0, left: None, told: n, down: n, rest: n, of: n, most: 0, locks: 0, note: 0 }) })
     }
     fn ask(&self, req: &str) -> String {
         unsafe {

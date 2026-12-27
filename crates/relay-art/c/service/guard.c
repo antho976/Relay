@@ -24,11 +24,12 @@ extern char **environ;
 /// it. IDLE: after so many unused all go but the last; IDLE_HELD: what they may hold together. REPORTS: of so many that stopped something is kept.
 enum { READERS = 4, REPORTS = 20, SAID_MOST = 60000, ASK_MOST = 60000 };
 #define LEAVE 2.
+#define LEAVE_CARD 12.                      // it is at the graphics card: what goes away under that is a fault of the desktop's too
 #define IDLE 60.
 #define IDLE_HELD ((size_t)1 << 30)
 
 typedef struct Proc Proc;
-struct Proc { Proc *next; pid_t pid; int line, said, note; bool free; double used; ShelfKey last; uint64_t kept[4]; };
+struct Proc { Proc *next; pid_t pid; int line, said, note; bool free, card; double used; ShelfKey last; uint64_t kept[4]; };
 struct Guard {
     int low[5];                             // held so that nothing else is there
     GuardSet set;
@@ -223,14 +224,20 @@ static void out_of(Guard *g, Proc *p) {
     g->misses += p->kept[3];
     pthread_cond_broadcast(&g->back);
 }
-/// Ends it with all it started, and waits until it is gone. Its place is free after `forgotten`.
-static void ended(Guard *g, Proc *p, int *status, struct rusage *used) {
+/// Ends it with all it started, `hard`: at once, and waits until it is gone. Its place is free after `forgotten`.
+static void ended(Guard *g, Proc *p, bool hard, int *status, struct rusage *used) {
     HOLD(g);
     out_of(g, p);
     FREE(g);
     // One that has ended keeps how it did: its number is nobody else's until it is waited for.
-    kill(-p->pid, SIGKILL);
+    // One that has the card lets go of that first, when it sees that nobody is here (guard_in.c).
     close(p->line);
+    for (int i = 0; p->card && !hard && i < 1600; i++) {
+        siginfo_t is = {0};
+        if (waitid(P_PID, (id_t)p->pid, &is, WEXITED | WNOWAIT | WNOHANG) || is.si_pid) break;
+        nanosleep(&(struct timespec){.tv_nsec = 5000000}, NULL);
+    }
+    kill(-p->pid, SIGKILL);
     while (wait4(p->pid, status, 0, used) < 0) if (errno != EINTR) { *status = 0; break; }
 }
 static void forgotten(Guard *g, Proc *p) {
@@ -241,7 +248,7 @@ static void forgotten(Guard *g, Proc *p) {
     g->spare = p;
     FREE(g);
 }
-static void let_go(Guard *g, Proc *p) { int status; struct rusage used; ended(g, p, &status, &used); forgotten(g, p); }
+static void let_go(Guard *g, Proc *p) { int status; struct rusage used; ended(g, p, false, &status, &used); forgotten(g, p); }
 /// The one unused for longest, taken: but for the last of all, if `one` is to stay.
 static Proc *oldest(Guard *g, bool one, double before) {
     Proc *old = NULL, *last = NULL;
@@ -267,7 +274,8 @@ static size_t down(void *of, size_t bytes, bool all) {
     for (Proc *p; gone < bytes && (p = oldest(g, false, INFINITY));) { gone += service_resident_of(p->pid); let_go(g, p); }
     return gone;
 }
-static Proc *take(Guard *g, Mem *m, const ShelfKey *key, const char **why) {
+/// `card`: it is of the kind that is drawn by the graphics card.
+static Proc *take(Guard *g, Mem *m, const ShelfKey *key, bool card, const char **why) {
     *why = "the program ends";
     HOLD(g);
     while (!g->over) {
@@ -275,7 +283,8 @@ static Proc *take(Guard *g, Mem *m, const ShelfKey *key, const char **why) {
         for (Proc *p = g->all; p; p = p->next) {
             if (!p->free) continue;
             // The one that had this recipe before has it still; else the one used last.
-            const bool a = key && !memcmp(&p->last, key, sizeof *key), b = best && key && !memcmp(&best->last, key, sizeof *key);
+            // And one that has the graphics card has all its programs and meshes there.
+            const int a = (key && !memcmp(&p->last, key, sizeof *key)) + 2 * (card && p->card), b = best ? (key && !memcmp(&best->last, key, sizeof *key)) + 2 * (card && best->card) : 0;
             if (!best || a > b || (a == b && p->used > best->used)) best = p;
         }
         if (best) {
@@ -387,6 +396,13 @@ static Tree *told(Guard *g, Mem *m, const Fall *f, const char *call, const char 
 
 // ---- an ask
 enum { CAME, NOT_BEGUN, FELL, LEFT };
+static bool cards(Guard *g, Proc *p, int is) {
+    HOLD(g);
+    if (is >= 0) p->card = is;
+    const bool had = p->card;
+    FREE(g);
+    return had;
+}
 static int talk(Guard *g, Mem *m, Proc *p, uint32_t kind, int line, bool whole, ServiceJob *j, int client, GuardHead *h, Text t[], int *file) {
     typedef struct { uint64_t theirs, own; } Pair;
     LIST(Pair, Pairs);
@@ -397,7 +413,7 @@ static int talk(Guard *g, Mem *m, Proc *p, uint32_t kind, int line, bool whole, 
     for (;;) {
         const bool on = j ? service_goes_on(g->s, j) : !gone && service_goes_on(g->s, NULL);
         if (!on && said == 0.) { said = service_clock(); guard_send(p->line, &(GuardHead){.kind = GUARD_LEAVE}, NULL, -1); }
-        if (said != 0. && service_clock() - said > LEAVE) return LEFT;
+        if (said != 0. && service_clock() - said > (cards(g, p, -1) ? LEAVE_CARD : LEAVE)) return LEFT;
         struct pollfd f[2] = {{.fd = p->line, .events = POLLIN}, {.fd = client}};
         if (poll(f, client >= 0 && !gone ? 2 : 1, 100) <= 0) continue;
         // One that only has no more to ask still waits.
@@ -407,6 +423,7 @@ static int talk(Guard *g, Mem *m, Proc *p, uint32_t kind, int line, bool whole, 
         mem_open(&own);
         const int k = guard_hear(p->line, &own, h, t, file);
         if (k == 1 && h->kind == GUARD_HAS) has = true;
+        else if (k == 1 && h->kind == GUARD_CARD) cards(g, p, 1);
         else if (k == 1 && h->kind == GUARD_DOING && j) PUSH(m, at, ((Pair){h->n[0], service_doing(g->s, j, j->file, t[GUARD_OF].p)}));
         else if (k == 1 && h->kind == GUARD_DONE && j) {
             size_t i = 0;
@@ -415,7 +432,7 @@ static int talk(Guard *g, Mem *m, Proc *p, uint32_t kind, int line, bool whole, 
         }
         else {
             const bool good = k == 1 && has && (h->kind == GUARD_IS || (h->kind == GUARD_ANSWER && *file >= 0));
-            if (good) { mem_over(m, &own); mem_close(&own); if (h->kind == GUARD_ANSWER) memcpy(p->kept, h->n, sizeof p->kept); return CAME; }
+            if (good) { mem_over(m, &own); mem_close(&own); if (h->kind == GUARD_ANSWER) { HOLD(g); memcpy(p->kept, h->n, sizeof p->kept); p->card = h->what & GUARD_HELD; FREE(g); } return CAME; }
             mem_close(&own);
             if (*file >= 0) close(*file);
             *file = -1;
@@ -426,10 +443,10 @@ static int talk(Guard *g, Mem *m, Proc *p, uint32_t kind, int line, bool whole, 
     }
 }
 /// Hands it to a process and hears what comes. `more`: one that is at it already goes on, `*by`.
-static int asked(Guard *g, Mem *m, uint32_t kind, int line, bool whole, ServiceJob *j, int client, const ShelfKey *key, GuardHead *h, Text t[], int *file, Proc **by, Fall *f, const char **why) {
+static int asked(Guard *g, Mem *m, uint32_t kind, int line, bool whole, ServiceJob *j, int client, const ShelfKey *key, bool card, GuardHead *h, Text t[], int *file, Proc **by, Fall *f, const char **why) {
     const double begun = service_clock();
     for (int i = 0;; i++) {
-        Proc *p = kind ? take(g, m, key, why) : *by;
+        Proc *p = kind ? take(g, m, key, card, why) : *by;
         if (!p) return NOT_BEGUN;
         if (kind) (void)!(ftruncate(p->said, 0) + ftruncate(p->note, 0));
         const int came = talk(g, m, p, kind, line, whole, j, client, h, t, file);
@@ -439,7 +456,7 @@ static int asked(Guard *g, Mem *m, uint32_t kind, int line, bool whole, ServiceJ
         if (came == NOT_BEGUN && i < 3) { let_go(g, p); continue; }
         struct rusage used = {0};
         *f = (Fall){.secs = service_clock() - begun, .pid = p->pid};
-        ended(g, p, &f->status, &used);
+        ended(g, p, came == LEFT, &f->status, &used);
         f->bytes = (uint64_t)used.ru_maxrss << 10;
         f->said = text_in(m, p->said, SAID_MOST, true);
         const Text r = text_in(m, p->note, (size_t)16 << 20, false);
@@ -475,7 +492,7 @@ void guard_ask(Guard *g, Mem *m, int line, bool whole, int client, GuardSaid *ou
     const char *why = NULL;
     const Text none = {"", 0};
     *out = (GuardSaid){.fd = -1, .text = none, .id = none};
-    int came = asked(g, m, GUARD_READ, line, whole, NULL, client, NULL, &h, t, &file, &p, &f, &why);
+    int came = asked(g, m, GUARD_READ, line, whole, NULL, client, NULL, false, &h, t, &file, &p, &f, &why);
     // Of an MCP server the same process goes on with what it has read.
     if (g->set.mcp) {
         Text id = {"null", 4};
@@ -483,7 +500,7 @@ void guard_ask(Guard *g, Mem *m, int line, bool whole, int client, GuardSaid *ou
         if (came == CAME && h.kind == GUARD_IS && h.what == GUARD_CALL) {
             id = t[GUARD_ID];
             call = t[GUARD_OF].p;
-            came = asked(g, m, 0, line, whole, NULL, client, NULL, &h, t, &file, &p, &f, &why);
+            came = asked(g, m, 0, line, whole, NULL, client, NULL, false, &h, t, &file, &p, &f, &why);
         }
         if (came == CAME) {
             give(g, p, NULL);
@@ -523,11 +540,12 @@ void guard_ask(Guard *g, Mem *m, int line, bool whole, int client, GuardSaid *ou
     key = shelf_key_with(&key, t[GUARD_FILE].p, t[GUARD_FILE].n);
     ServiceJob j;
     service_begin_of(g->s, &j, m, call, t[GUARD_FILE].p, root, client);
-    came = service_room(g->s, &j) ? asked(g, m, GUARD_WORK, line, whole, &j, client, &key, &h, t, &file, &p, &f, &why) : LEFT;
+    came = service_room(g->s, &j) ? asked(g, m, GUARD_WORK, line, whole, &j, client, &key, h.n[1], &h, t, &file, &p, &f, &why) : LEFT;
+    if (came == NOT_BEGUN && !service_goes_on(g->s, &j)) came = LEFT;
     if (came == CAME) {
         give(g, p, &key);
         // It was told to end and did: why, this knows.
-        if (h.what && !service_goes_on(g->s, &j)) { close(file); came = LEFT; } else out->fd = file;
+        if (h.what & GUARD_ENDED && !service_goes_on(g->s, &j)) { close(file); came = LEFT; } else out->fd = file;
     } else if (came == LEFT && f.pid && root[0] == '/') service_swept(m, jot_fmt(m, "%s/.relay-art", root), 4, f.pid);
     if (came == LEFT) answer(m, service_ended(m, service_why(g->s, m, &j)), none, out);
     else if (came != CAME) {
@@ -539,6 +557,38 @@ void guard_ask(Guard *g, Mem *m, int line, bool whole, int client, GuardSaid *ou
 }
 
 Service *guard_calls(Guard *g) { return g->s; }
+/// The calls are told to end by now (service_rest).
+static const char *at_rest(void *of) {
+    Guard *g = of;
+    const double begun = service_clock();
+    bool any = false;
+    HOLD(g);
+    g->over = true;
+    pthread_cond_broadcast(&g->back);
+    FREE(g);
+    for (;;) {
+        bool busy = false, card = false;
+        HOLD(g);
+        for (const Proc *p = g->all; p; p = p->next) { any |= p->card; if (!p->free) { busy = true; card |= p->card; } }
+        FREE(g);
+        // One that has the card says so as soon as it is told to end.
+        const double t = service_clock() - begun;
+        if (!busy || t > LEAVE_CARD || (!card && t > .25)) break;
+        nanosleep(&(struct timespec){.tv_nsec = 5000000}, NULL);
+    }
+    if (!any) return "not in use";
+    for (;;) {
+        Proc *p = NULL;
+        HOLD(g);
+        for (Proc *q = g->all; q; q = q->next) if (q->card && q->free) p = q;
+        if (p) p->free = false;
+        bool left = false;
+        for (const Proc *q = g->all; q; q = q->next) left |= q->card && q != p;
+        FREE(g);
+        if (!p) return left ? "still at work after 12 s" : "let go of";
+        let_go(g, p);
+    }
+}
 Guard *guard_open(const GuardSet *set) {
     size_t cap = 0;
     Mem m;
@@ -551,7 +601,7 @@ Guard *guard_open(const GuardSet *set) {
     if (!g->set.most) g->set.most = 1;
     if (g->locks < 0 || pthread_mutex_init(&g->lock, NULL) || pthread_cond_init(&g->back, NULL)) give_up("no lock to be had");
     g->m = m;
-    g->s = service_open(&(ServiceSet){.shelf = set->shelf, .left = set->left, .most = g->set.most, .down = down, .of = g});
+    g->s = service_open(&(ServiceSet){.shelf = set->shelf, .left = set->left, .most = g->set.most, .down = down, .rest = at_rest, .of = g});
     return g;
 }
 void guard_end(Guard *g) {
@@ -559,7 +609,7 @@ void guard_end(Guard *g) {
     g->over = true;
     pthread_cond_broadcast(&g->back);
     // Whoever has one waits for its end itself, and sees it now.
-    for (const Proc *p = g->all; p; p = p->next) kill(-p->pid, SIGKILL);
+    for (const Proc *p = g->all; p; p = p->next) if (!p->card || !p->free) kill(-p->pid, SIGKILL);
     FREE(g);
     for (Proc *p; (p = oldest(g, false, INFINITY));) let_go(g, p);
     for (int i = 0; i < 200; i++) {

@@ -4,6 +4,7 @@
 #include "service/guard.h"
 #include "service/daemon.h"
 #include "service/in.h"
+#include "gpu/gpu.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <link.h>
@@ -81,6 +82,8 @@ static void fell(int sig, siginfo_t *info, void *of) {
     }
     word(&o, "\n");
     (void)!write(SAID, o.b, o.n);
+    // What it gave the graphics card ends in some hundredths of a second, if it may: a program taken away under that is a fault of the desktop's too.
+    if (gpu_open()) nanosleep(&(struct timespec){.tv_nsec = 400000000}, NULL);
     // Nobody wants the whole of its memory on the disk; and then it ends by what it fell over.
     prctl(PR_SET_DUMPABLE, 0);
     signal(sig, SIG_DFL);
@@ -124,8 +127,13 @@ static void *hears(void *of) {
         mem_open(&m);
         const int k = guard_hear(LINE, &m, &h, t, &file);
         mem_close(&m);
-        if (k != 1) _exit(0);
-        if (h.kind == GUARD_LEAVE) { if (in->s) service_nobody(in->s, true); continue; }
+        // What the graphics card is at has to end first: its programs go with this one.
+        if (k != 1) { if (in->s) service_nobody(in->s, true); gpu_rest(); _exit(0); }
+        if (h.kind == GUARD_LEAVE) {
+            if (in->s) service_nobody(in->s, true);
+            if (gpu_open()) guard_send(LINE, &(GuardHead){.kind = GUARD_CARD}, NULL, -1);
+            continue;
+        }
         // Said before it is looked at: from here on it is this ask that ends the process, if any does.
         guard_send(LINE, &(GuardHead){.kind = GUARD_HAS}, NULL, -1);
         if (in->s) service_nobody(in->s, false);
@@ -172,9 +180,9 @@ static bool line_in(Mem *m, int file, bool whole, Text *out) {
     *out = (Text){(const char *)b.p, b.n};
     return utf8_good(b.p, b.n) == b.n;
 }
-static void is(uint32_t what, uint64_t n, const Text t[GUARD_TEXTS]) { guard_send(LINE, &(GuardHead){.kind = GUARD_IS, .what = what, .n = {n}}, t, -1); }
+static void is(uint32_t what, uint64_t n, const Text t[GUARD_TEXTS]) { guard_send(LINE, &(GuardHead){.kind = GUARD_IS, .what = what, .n = {n & 1, n >> 1}}, t, -1); }
 static void answered(Mem *m, Service *s, const Tree *a) {
-    GuardHead h = {.kind = GUARD_ANSWER, .what = jot_get(a, "ended")->kind == JSON_TEXT};
+    GuardHead h = {.kind = GUARD_ANSWER, .what = (jot_get(a, "ended")->kind == JSON_TEXT ? GUARD_ENDED : 0) | (gpu_open() ? GUARD_HELD : 0)};
     if (s) { pthread_mutex_lock(&s->kept_lock); for (int i = 0; i < 4; i++) h.n[i] = (uint64_t[]){s->entries, s->held, s->hits, s->misses}[i]; pthread_mutex_unlock(&s->kept_lock); }
     Text t = guard_text(m, a, (Text){"", 0});
     int file = guard_file(t.p, t.n);
@@ -211,7 +219,7 @@ static bool looked(Mem *m, Service *s, const char *shelf, const Tree *req) {
     t[GUARD_FILE] = work ? jot_t(file ? jot_word_of(m, jot_t(file)) : "") : said ? recipe : (Text){"", 0};
     t[GUARD_ROOT] = jot_t(root ? root : "");
     t[GUARD_ID] = id;
-    is(work ? GUARD_CALL : jot_is(op, "ping") ? GUARD_PING : jot_is(op, "stats") ? GUARD_STATS : GUARD_NOW, said, t);
+    is(work ? GUARD_CALL : jot_is(op, "ping") ? GUARD_PING : jot_is(op, "stats") ? GUARD_STATS : GUARD_NOW, said | jot_is(op, "render") << 1, t);
     return true;
 }
 static void calls(Post *in, const char *shelf) {

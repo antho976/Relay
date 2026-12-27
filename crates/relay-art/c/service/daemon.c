@@ -181,7 +181,7 @@ static Tree *stop(Server *v, Mem *m, const GuardSaid *asked, int fd) {
     jot_set(m, a, "ok", jot_bool(m, true));
     jot_set(m, a, "stopping", jot_bool(m, true));
     jot_set(m, a, "left", service_calls(v->s, m));
-    jot_set(m, a, "card", jot_words(m, jot_t("not in use")));
+    jot_set(m, a, "card", jot_words(m, jot_t(service_rest(v->s))));
     guard_say(fd, &(GuardSaid){.fd = -1, .text = guard_text(m, a, asked->id)});
     quit(v);
 }

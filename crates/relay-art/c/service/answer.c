@@ -1,5 +1,6 @@
 // One request answered: src/service.rs, `handle` and `answer`. Who may ask, what is asked, and which part answers.
 #include "service/in.h"
+#include "gpu/gpu.h"
 #include <malloc.h>
 #include <unistd.h>
 
@@ -13,10 +14,12 @@ Service *service_open(const ServiceSet *set) {
     Mem said;
     mem_open(&said);
     Service *s = mem_grow(&said, NULL, &cap, 1, sizeof *s);
-    *s = (Service){.threads = set->threads, .told = set->told, .down = set->down, .of = set->of, .most = set->most, .locks_in = set->locks, .note = set->note, .keep = set->keep ? set->keep : (size_t)256 << 20, .started = service_clock(), .left = set->left ? set->left : make_left};
+    *s = (Service){.threads = set->threads, .told = set->told, .down = set->down, .rest = set->rest, .of = set->of, .most = set->most, .locks_in = set->locks, .note = set->note, .keep = set->keep ? set->keep : (size_t)256 << 20, .started = service_clock(), .left = set->left ? set->left : make_left};
     if (set->shelf) s->shelf = jot_word_of(&said, jot_t(set->shelf));
-    if (pthread_mutex_init(&s->lock, NULL) || pthread_cond_init(&s->ended, NULL) || pthread_mutex_init(&s->kept_lock, NULL)) give_up("no lock to be had");
+    if (pthread_mutex_init(&s->lock, NULL) || pthread_cond_init(&s->ended, NULL) || pthread_mutex_init(&s->kept_lock, NULL) || pthread_mutex_init(&s->rests, NULL)) give_up("no lock to be had");
     for (int i = 0; i < SERVICE_LOCKS; i++) if (pthread_mutex_init(&s->locks[i], NULL)) give_up("no lock to be had");
+    if (s->shelf) gpu_keep_in(jot_fmt(&said, "%s/gpu", s->shelf));
+    if (s->locks_in) gpu_shared(s->locks_in);
     s->said = said;
     return s;
 }
@@ -27,6 +30,7 @@ void service_close(Service *s) {
     pthread_cond_destroy(&s->ended);
     pthread_mutex_destroy(&s->kept_lock);
     for (int i = 0; i < SERVICE_LOCKS; i++) pthread_mutex_destroy(&s->locks[i]);
+    pthread_mutex_destroy(&s->rests);
     Mem said = s->said;                     // it stands in that itself
     mem_close(&said);
 }

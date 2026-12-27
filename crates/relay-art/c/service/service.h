@@ -19,6 +19,7 @@ typedef struct {
     // For what answers in a process of its own (guard.h), each 0 for none:
     void (*told)(void *of, uint64_t id, const char *what);     // what it begins to make; `what` NULL: that is over
     size_t (*down)(void *of, size_t bytes, bool all);          // lets go of so much that others keep, as kept_down does; what went
+    const char *(*rest)(void *of);                             // others let go of the graphics card; how it was left
     void *of;
     unsigned most;                          // so many calls at work at once
     int locks, note;                        // a file whose first bytes are locked where only one process may write; one that gets the recipe at work
@@ -63,6 +64,9 @@ const char *service_why(Service *s, Mem *m, const ServiceJob *j);       // why a
 const char *service_at(Service *s, Mem *m, const ServiceJob *j);        // what a call is making: the two begun last; NULL
 /// Why the program ends, the first heard; and that it does: every call ends where it next asks.
 void service_because(Service *s, const char *why);
+/// The first thing of that end: no call goes on, the graphics card gets no more work, what it is at is waited for and it is let go of. How it was
+/// left. Whoever comes second waits for the first.
+const char *service_rest(Service *s);
 void service_over(Service *s, void (*tell)(void *of, int line, const Tree *answer), void *of);
 void service_leave_soon(Service *s);
 bool service_leaving(Service *s);

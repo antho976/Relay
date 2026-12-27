@@ -62,6 +62,8 @@ typedef struct { HairNodes nodes; HairPacks packs; HairOwns own; HairKinds kinds
 bool hair_new(Mem *m, const SceneTables *t, const Tress *tresses, size_t n, const Sheaf *sheaves, size_t many, bool exact, unsigned threads, Hair *out);
 /// The same for the graphics card, which has a tree of its own: without one, and with the parts it would be over. gpu/told.c makes lists of it.
 bool hair_combs(Mem *m, const SceneTables *t, const Tress *tresses, size_t n, const Sheaf *sheaves, size_t many, unsigned threads, Hair *out, HairParts *parts);
+/// And then the tree after all, as hair_new has it: for a picture the card did not draw.
+void hair_grown(Mem *m, Hair *h, HairParts parts, bool exact, unsigned threads);
 /// Tells each material that is strips of hair which kind of this hair it is.
 void hair_name(const Hair *h, Material *mats, size_t n);
 /// The same with what is asked of the hair: its `many` strips, which are the last of its `kinds`.

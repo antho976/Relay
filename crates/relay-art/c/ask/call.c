@@ -1,5 +1,6 @@
 // See call.h.
 #include "ask/call.h"
+#include "gpu/gpu.h"
 #include "ask/thing.h"
 #include "forge/forge.h"
 #include "other/blake3/blake3.h"
@@ -13,7 +14,7 @@
 #include <stdlib.h>
 
 /// Said to the key of a picture, so one drawn by another version is drawn again.
-#define DRAWN_BY "render in C 1"
+#define DRAWN_BY "render in C 2"
 /// The longer side of what an agent is shown, in pixels: about 800 tokens.
 enum { SHOWN = 768 };
 
@@ -712,6 +713,18 @@ static Notes broken_in(const Set *s, const Ask *ask) {
     }
     return all;
 }
+/// In which order things are said, and what was taken out of the ask, is nothing to the picture.
+static int by_key(const void *a, const void *b) { return strcmp(((const DocPart *)a)->key, ((const DocPart *)b)->key); }
+/// What was read is in it already: the texts of the recipes, and every file. `by`: who drew it.
+static const char *key_by(const Set *s, const char *name, const char *out, const char *by) {
+    blake3_hasher h = s->r->seen;
+    blake3_hasher_update(&h, DRAWN_BY, sizeof DRAWN_BY);
+    blake3_hasher_update(&h, by, strlen(by) + 1);
+    blake3_hasher_update(&h, name, strlen(name) + 1);
+    blake3_hasher_update(&h, out, strlen(out) + 1);
+    blake3_hasher_update(&h, s->said.p, s->said.n);
+    return hex(s->r->m, &h);
+}
 static Doc *taken(Set *s, const Ask *ask, const char *name, Notes notes) {
     Reader *r = s->r;
     Mem *m = r->m;
@@ -725,22 +738,19 @@ static Doc *taken(Set *s, const Ask *ask, const char *name, Notes notes) {
     World world;
     bool lit;
     if (!surround(r, ask, &world, &lit)) return NULL;
-    // What was read is in it already: the texts of the recipes, and every file.
-    blake3_hasher h = r->seen;
-    blake3_hasher_update(&h, DRAWN_BY, sizeof DRAWN_BY);
-    blake3_hasher_update(&h, name, strlen(name) + 1);
-    blake3_hasher_update(&h, out, strlen(out) + 1);
-    blake3_hasher_update(&h, s->said.p, s->said.n);
-    const char *key = hex(m, &h);
-    if (!s->fresh) { Doc *v = same_as(r, kept, key); if (v) return v; }
+    // One the processor drew is as good as the card's: only one that was asked of it alone is not taken for the other.
+    const char *keys[2] = {key_by(s, name, out, "processor"), key_by(s, name, out, GPU_CARD)};
+    for (int by = ask->gpu; !s->fresh && by >= 0; by--) { Doc *v = same_as(r, kept, keys[by]); if (v) return v; }
 
     double asked = s->asked, now = shoot_now(), made = now - asked;
     s->asked = now;
-    DrawKit kit = {.star = r->star, .tables = &r->tables, .threads = r->t->threads, .stop = r->t->stop};
+    DrawKit kit = {.star = r->star, .tables = &r->tables, .threads = r->t->threads, .stop = r->t->stop, .shelf = r->t->maker->shelf};
     DrawOut d;
     if (!draw_ask(m, &kit, s->given.p, s->given.n, s->fx.p, s->fx.n, ask, lit ? &world : NULL, s->floor, &d, &why)) { fail(r, why); return NULL; }
     Doc *found = stuff_doc_get(d.report, "findings");
     if (stuff_doc_is(found, JSON_LIST)) { const Notes l = broken_in(s, ask); for (size_t i = 0; i < l.n; i++) stuff_doc_add(m, found, stuff_doc_text(m, l.p[i])); }
+    const Doc *who = stuff_doc_get(d.report, "drawn_by");
+    const char *key = keys[who->n >= strlen(GPU_CARD) && !memcmp(who->text, GPU_CARD, strlen(GPU_CARD))];
     Text slow;
     if (took_said(m, &d.took, shoot_now() - asked, made, NULL, 0, ask->draft, &slow)) set_text(m, d.report, "time", word(m, slow));
     took_close(&d.took);
@@ -1151,6 +1161,10 @@ static Doc *render(Reader *r, const Json *req, double asked) {
         for (size_t i = 0; i < ask.cameras.n; i++) all &= all_seen(&ask.cameras.p[i]);
         if (all) r->shown = ask.size[0] > ask.size[1] ? ask.size[0] : ask.size[1];
     }
+    // Who is to draw it is no part of what it is.
+    stuff_doc_take(said, "gpu");
+    if (said->of.n > 1) qsort(said->of.p, said->of.n, sizeof *said->of.p, by_key);
+    b = folder_text(m, said);
 
     Set s = {.r = r, .fresh = json_get(req, "fresh")->kind == JSON_TRUE, .asked = asked, .said = {(const char *)b.p, b.n}};
     Stands things = {0}, crowds = {0};

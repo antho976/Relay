@@ -1,5 +1,5 @@
 // From what is asked for to a picture and what is to be said of it. See draw.h; the C of `draw` of src/render/draw.rs.
-#include "ask/draw.h"
+#include "ask/card.h"
 #include "base/sort.h"
 #include "render/far.h"
 #include "render/pool.h"
@@ -75,9 +75,9 @@ static bool shows_hair(const Given *g, int clip, const DrawCell *c, const Eye *e
 /// A number by which floats sort as they are, and back.
 static uint64_t in_order(float x) { return (uint64_t)((int64_t)rank(x) + INT64_C(2147483648)); }
 static float of_order(uint64_t k) { int32_t b = (int32_t)((int64_t)k - INT64_C(2147483648)); float x; b ^= (int32_t)((uint32_t)(b >> 31) >> 1); memcpy(&x, &b, 4); return x; }
-/// All the hair of a picture, as fine as a pixel shows: where strands are far thinner than that, fewer and thicker ones that cover as much, so
+/// All the hair of a picture with no tree over its `parts` yet, as fine as a pixel shows: where strands are far thinner than that, fewer and thicker ones that cover as much, so
 /// that they do not glitter and cost less. And what strips there are for it, which are among the `things`.
-static bool hair(Mem *m, const DrawSet *all, const Things *things, const DrawCell *c, const Eye *eye, uint32_t across, bool exact, unsigned threads, Hair *out) {
+static bool hair(Mem *m, const DrawSet *all, const Things *things, const DrawCell *c, const Eye *eye, uint32_t across, bool exact, unsigned threads, Hair *out, HairParts *parts) {
     LIST(Tress, Tresses);
     LIST(Sheaf, Sheaves);
     Tresses made = {0};
@@ -113,7 +113,7 @@ static bool hair(Mem *m, const DrawSet *all, const Things *things, const DrawCel
         for (size_t k = 0; k < t->mats.n; k++) strips |= t->mats.p[k].hair;
         if (strips && !t->many.n) PUSH(m, sheaves, (Sheaf){t->mesh, t->xf, t->mats});
     }
-    return hair_new(m, all->kit->tables, made.p, made.n, sheaves.p, sheaves.n, exact, threads, out);
+    return hair_combs(m, all->kit->tables, made.p, made.n, sheaves.p, sheaves.n, threads, out, parts);
 }
 
 // ---- what fills the picture
@@ -227,7 +227,7 @@ static bool cells_of(Mem *m, const DrawSet *all, const FxAsk *fx, size_t fxs, co
 }
 
 // ---- one picture of them
-typedef struct { Print print, glow; RenderRelief relief; DrawSaid said; Notes notes; float blur; MeterLook look; const char *why; } Made;
+typedef struct { Print print, glow; RenderRelief relief; DrawSaid said; Notes notes; float blur; MeterLook look; const char *why, *by_hand; } Made;     // by_hand: why the card did not draw it, or NULL
 /// All that is the same in every picture.
 typedef struct {
     Mem *m;
@@ -294,9 +294,11 @@ static bool sees(const void *of, const Hangs *h, Mote *out) { return mood_mote(o
 // ---- one picture
 static void note(Mem *m, Made *o, const char *what) { PUSH(m, o->notes, what); }
 static float wide_at(const float at[2]) { return mostf(at[0], at[1]); }
+/// Pixels of a picture that goes with its Mem, for one that stays.
+static Print print_kept(Mem *m, const Print *p) { Print o = {0}; o.size[0] = p->size[0]; o.size[1] = p->size[1]; SIZED(m, o.px, p->px.n); copy(o.px.p, p->px.p, p->px.n * sizeof *o.px.p); return o; }
 static size_t bytes_of(const RenderScene *s, const Air *air) { return s->tree.nodes.n * sizeof *s->tree.nodes.p + s->tris.n * sizeof *s->tris.p + s->faces.n * sizeof *s->faces.p + s->crowd.put.n * sizeof *s->crowd.put.p + (s->pool ? s->pool->table.n * sizeof(PoolPatch) : 0) + (air ? volume_bytes(air) : 0) + (s->plate ? ((const Plate *)s->plate->of)->px.n * sizeof(V3) : 0); }
 static Rules rules_of(const Ask *a, float exposure) { return (Rules){.depth = a->depth, .caustics = a->caustics, .clamp = 6.f / exposure, .world = a->back == BACK_WORLD, .behind = a->back == BACK_COLOR ? a->back_color : v3(.4f, .4f, .4f)}; }
-static Shot shot_of(const Ask *a, MeterLook more, double until) {
+Shot draw_shot(const Ask *a, MeterLook more, double until) {
     float e = exp2f(a->exposure + more.stops);
     return (Shot){.size = {a->size[0], a->size[1]}, .samples = a->samples, .noise = a->noise, .until = until, .seed = a->seed, .rules = rules_of(a, e), .exposure = e, .clean = a->denoise};
 }
@@ -406,86 +408,116 @@ static bool drawn(Mem *m, const All *a, size_t which, unsigned threads, Made *ou
     meter_small(a->whole, glance);
     float plain_ = exp2f(ask->exposure);
     Hair combed;
-    bool hairy = hair(m, &a->all, middle, c, &eye, ask->size[0], ask->exact, threads, &combed);
+    HairParts parts;
+    bool hairy = hair(m, &a->all, middle, c, &eye, ask->size[0], ask->exact, threads, &combed, &parts);
     Plate plate = {0};
     if (a->has_weather) { uint32_t size[2] = {ask->draft ? (ask->size[0] + 1) / 2 : ask->size[0], ask->draft ? (ask->size[1] + 1) / 2 : ask->size[1]}; plate = sky_plate(m, a->weather, &eye, size, threads); }
+    Sprays sprays = {0};
+    for (size_t i = 0; i < ask->spray.n; i++) PUSH(m, sprays, (Spray){ask->spray.p[i].at, ask->spray.p[i].r, ask->spray.p[i].much});
+    Shot quick = draw_shot(ask, (MeterLook){0}, 0.);
+    quick.size[0] = glance[0];
+    quick.size[1] = glance[1];
+    quick.samples = METER_SAMPLES;
+    quick.noise = 0.f;
+    quick.seed = 0;
+    quick.clean = false;
+    const Stop *stop = a->kit->stop.stop ? &a->kit->stop : NULL;
     lap(a->took, TOOK_SET_UP, &from);
-
-    RenderScene scene = scene_new(m, tables, moments, least, lights, a->world, a->catch_, threads);
-    Glowing glowing = {.of = glows};
-    SceneGlows of_glows = {.of = &glowing, .of_tile = of_tile, .on = chars_on, .along = glow_along, .share = glow_share};
-    if (glows) {
-        fx_tiles(glowing.tiles);
-        glowing.chars = fx_glows_chars(glows);
-        of_glows.moves = fx_glows_move(glows);
-        of_glows.chars = glowing.chars.n;
-        scene.glows = &of_glows;
-    }
+    // The card draws it where it can; where not, the processor all of it.
+    const CardAsk card = {.kit = a->kit, .ask = ask, .moments = &moments, .least = least, .strands = strands > 0, .air = air, .hair = hairy ? &combed : NULL, .parts = parts, .glows = glows, .lights = &lights, .world = a->world, .catch_ = a->catch_,
+        .weather = a->has_weather ? a->weather : NULL, .plate = &plate, .sprays = &sprays, .eye = &eye, .whole = &whole, .quick = &quick, .look = a->metered ? &a->look : NULL, .until = a->until, .lowest = a->lowest, .span = {a->span[0], a->span[1]},
+        .time = c->time, .open = a->open, .mid = a->mid, .r = a->r, .burn = &burn};
+    CardDrawn by;
+    const char *no;
+    const bool by_card = draw_by_card(m, &card, &by, &no);
+    if (stop && stop->stop(stop->of)) { *why = "stopped"; return false; }
+    MeterLook more = a->look;
+    Film film;
+    size_t bytes;
+    bool moves;
+    Notes notes;
+    // What a scene looks at, which is asked of it once more when it is drawn.
+    RenderScene scene;
+    Glowing glowing;
+    SceneGlows of_glows;
     SceneHair of_hair;
-    if (hairy) { hair_name(&combed, scene.mats.p, scene.mats.n); of_hair = hair_hooks(&combed); scene.hair = &of_hair; }
-    if (!volume_empty(air)) {
-        Rules rules = rules_of(ask, plain_);
-        scene.air = volume_told(air);
-        volume_light(air, &scene, &eye, ask->size, &rules, ask->seed);
-    }
-    if (glows) {
-        Lit_ by = {&scene, eye.at, ask->seed};
-        scene.glows = NULL;
-        fx_lit(glows, lit_by, &by, threads);
-        scene.glows = &of_glows;
-    }
-    lap(a->took, TOOK_SET_UP, &from);
-    // How much air a wide view has, and what is seen past all of it.
     FarAir far;
     SceneWide of_far = {&far, far_along};
     Plate small;
     ScenePlate of_small = {&small, plate_see}, of_plate = {&plate, plate_see};
-    const AirAsk *aired = a->has_weather && a->weather->ask.aired ? &a->weather->ask.air : NULL;
-    Sprays sprays = {0};
-    for (size_t i = 0; i < ask->spray.n; i++) PUSH(m, sprays, (Spray){ask->spray.p[i].at, ask->spray.p[i].r, ask->spray.p[i].much});
-    MeterLook more = a->look;
-    const Stop *stop = a->kit->stop.stop ? &a->kit->stop : NULL;
-    if (!a->metered) {
-        Shot quick = shot_of(ask, (MeterLook){0}, 0.);
-        quick.size[0] = glance[0];
-        quick.size[1] = glance[1];
-        quick.samples = METER_SAMPLES;
-        quick.noise = 0.f;
-        quick.seed = 0;
-        quick.clean = false;
-        eye_pixels(&whole, glance[0], scene.pixel);
-        if (a->has_weather) {
-            small = sky_plate(m, a->weather, &whole, glance, threads);
-            scene.plate = &of_small;
-            if (aired) { far_new(m, &scene, a->weather, aired, &whole, glance, a->lowest, a->span, .5f, sprays.p, sprays.n, threads, &far); scene.wide = &of_far; }
+    if (by_card) {
+        more = by.look;
+        film = by.done.film;
+        bytes = by.done.bytes;
+        moves = by.done.moves;
+        notes = by.done.notes;
+        if (ask->relief) out->relief = (RenderRelief){print_kept(a->m, &by.done.relief.normal), print_kept(a->m, &by.done.relief.depth)};
+        lap(a->took, TOOK_CARD, &from);
+    } else {
+        out->by_hand = ask_say(a->m, "%s", no);
+        scene = scene_new(m, tables, moments, least, lights, a->world, a->catch_, threads);
+        glowing = (Glowing){.of = glows};
+        of_glows = (SceneGlows){.of = &glowing, .of_tile = of_tile, .on = chars_on, .along = glow_along, .share = glow_share};
+        if (glows) {
+            fx_tiles(glowing.tiles);
+            glowing.chars = fx_glows_chars(glows);
+            of_glows.moves = fx_glows_move(glows);
+            of_glows.chars = glowing.chars.n;
+            scene.glows = &of_glows;
         }
-        Film f = shoot_develop(m, &scene, &whole, &quick, false, stop, threads);
-        more = meter_look(m, &f, plain_, ask->meter);
-        scene.wide = NULL;
+        if (hairy) { hair_grown(m, &combed, parts, ask->exact, threads); hair_name(&combed, scene.mats.p, scene.mats.n); of_hair = hair_hooks(&combed); scene.hair = &of_hair; }
+        if (!volume_empty(air)) {
+            Rules rules = rules_of(ask, plain_);
+            scene.air = volume_told(air);
+            volume_light(air, &scene, &eye, ask->size, &rules, ask->seed);
+        }
+        if (glows) {
+            Lit_ by = {&scene, eye.at, ask->seed};
+            scene.glows = NULL;
+            fx_lit(glows, lit_by, &by, threads);
+            scene.glows = &of_glows;
+        }
+        lap(a->took, TOOK_SET_UP, &from);
+        // How much air a wide view has, and what is seen past all of it.
+        const AirAsk *aired = a->has_weather && a->weather->ask.aired ? &a->weather->ask.air : NULL;
+        if (!a->metered) {
+            eye_pixels(&whole, glance[0], scene.pixel);
+            if (a->has_weather) {
+                small = sky_plate(m, a->weather, &whole, glance, threads);
+                scene.plate = &of_small;
+                if (aired) { far_new(m, &scene, a->weather, aired, &whole, glance, a->lowest, a->span, .5f, sprays.p, sprays.n, threads, &far); scene.wide = &of_far; }
+            }
+            Film f = shoot_develop(m, &scene, &whole, &quick, false, stop, threads);
+            more = meter_look(m, &f, plain_, ask->meter);
+            scene.wide = NULL;
+        }
+        lap(a->took, TOOK_METER, &from);
+        Shot shot = draw_shot(ask, more, a->until);
+        eye_pixels(&eye, ask->size[0], scene.pixel);
+        if (a->has_weather) {
+            scene.plate = &of_plate;
+            if (aired) { far_new(m, &scene, a->weather, aired, &eye, ask->size, a->lowest, a->span, ask->draft ? .5f : 1.f, sprays.p, sprays.n, threads, &far); scene.wide = &of_far; }
+        }
+        if (!ask->exact) pool_fill(m, &scene, &eye, &shot, a->mid, a->r, threads);
+        lap(a->took, TOOK_LIGHT, &from);
+        film = shoot_develop(m, &scene, &eye, &shot, ask->glow, stop, threads);
+        if (stop && stop->stop(stop->of)) { *why = "stopped"; return false; }
+        lap(a->took, TOOK_FINISH, &from);
+        took_add(a->took, TOOK_FINISH, -film.took[0] - film.took[1]);
+        took_add(a->took, TOOK_RAYS, film.took[0]);
+        took_add(a->took, TOOK_CLEAN, film.took[1]);
+        LIST(Text, Texts);
+        Texts names = {0};
+        for (size_t i = 0; i < scene.whose.n; i++) { size_t g = scene.whose.p[i]; const ThingAsk *t = g < a->all.n ? &a->all.given[g].ask : NULL; PUSH(m, names, text(!t ? "the floor" : t->figure ? t->figure : t->of)); }
+        took_met(a->took, film.spent.p, names.p, names.n);
+        if (ask->relief) out->relief = sprite_of(a->m, &scene, &eye, ask->size, ask->seed, a->span, threads);
+        bytes = bytes_of(&scene, air);
+        moves = scene_moves(&scene);
+        notes = scene.notes;
     }
-    lap(a->took, TOOK_METER, &from);
-    Shot shot = shot_of(ask, more, a->until);
-    eye_pixels(&eye, ask->size[0], scene.pixel);
-    if (a->has_weather) {
-        scene.plate = &of_plate;
-        if (aired) { far_new(m, &scene, a->weather, aired, &eye, ask->size, a->lowest, a->span, ask->draft ? .5f : 1.f, sprays.p, sprays.n, threads, &far); scene.wide = &of_far; }
-    }
-    if (!ask->exact) pool_fill(m, &scene, &eye, &shot, a->mid, a->r, threads);
-    lap(a->took, TOOK_LIGHT, &from);
-    Film film = shoot_develop(m, &scene, &eye, &shot, ask->glow, stop, threads);
-    if (stop && stop->stop(stop->of)) { *why = "stopped"; return false; }
-    lap(a->took, TOOK_FINISH, &from);
-    took_add(a->took, TOOK_FINISH, -film.took[0] - film.took[1]);
-    took_add(a->took, TOOK_RAYS, film.took[0]);
-    took_add(a->took, TOOK_CLEAN, film.took[1]);
-    LIST(Text, Texts);
-    Texts names = {0};
-    for (size_t i = 0; i < scene.whose.n; i++) { size_t g = scene.whose.p[i]; const ThingAsk *t = g < a->all.n ? &a->all.given[g].ask : NULL; PUSH(m, names, text(!t ? "the floor" : t->figure ? t->figure : t->of)); }
-    took_met(a->took, film.spent.p, names.p, names.n);
-    if (ask->relief) out->relief = sprite_of(a->m, &scene, &eye, ask->size, ask->seed, a->span, threads);
-    for (size_t i = 0; i < scene.notes.n; i++) note(a->m, out, ask_say(a->m, "%s", scene.notes.p[i]));
-    if (a->open > 0.f && scene_moves(&scene) && strands) note(a->m, out, "shutter: hair as strands is not blurred, it is drawn as it is half way through");
-    if (a->open > 0.f && !scene_moves(&scene) && !eye.goes && !a->smokes_n && !ask->mood.motes.n) note(a->m, out, "shutter: nothing goes about in the picture, so nothing is blurred: say a clip and its time, a thing's `speed` or `spin`, or the camera's");
+    for (size_t i = 0; i < notes.n; i++) note(a->m, out, ask_say(a->m, "%s", notes.p[i]));
+    if (a->open > 0.f && moves && strands) note(a->m, out, "shutter: hair as strands is not blurred, it is drawn as it is half way through");
+    if (a->open > 0.f && !moves && !eye.goes && !a->smokes_n && !ask->mood.motes.n) note(a->m, out, "shutter: nothing goes about in the picture, so nothing is blurred: say a clip and its time, a thing's `speed` or `spin`, or the camera's");
     for (size_t i = 0; i < unseen.n; i++) note(a->m, out, unseen.p[i]);
     if (ask->mood.has_behind) {
         float on[2];
@@ -495,9 +527,8 @@ static bool drawn(Mem *m, const All *a, size_t which, unsigned threads, Made *ou
     for (size_t i = 0; i < ask->mood.motes.n; i++) {
         MotesAsk x = ask->mood.motes.p[i];
         x.fires = burn;
-        mood_over(&x, &film, sees, &scene, &whole, ask->part, a->r, c->time, a->open, threads);
+        mood_over(&x, &film, by_card ? draw_card_sees : sees, by_card ? (const void *)&by.motes : &scene, &whole, ask->part, a->r, c->time, a->open, threads);
     }
-    size_t bytes = bytes_of(&scene, air);
     float exposure = exp2f(ask->exposure + more.stops), long_ = wide_at(ask->whole);
     if (ask->bloom > 0.f) shoot_bloom(&film, ask->bloom, exposure, long_, threads);
     const Grade *grade = ask->mood.has_grade ? &ask->mood.grade : NULL;
@@ -574,14 +605,14 @@ static bool on_fires(Mem *m, const DrawSet *all, const DrawFires *burns, const D
     }
     return true;
 }
-static Doc *report_of(Mem *m, const All *a, const DrawSaid *said, size_t n, const Times *t, double start, size_t tris, size_t strands, Notes *notes, float blur, const DrawClip *lead) {
+static Doc *report_of(Mem *m, const All *a, const DrawSaid *said, size_t n, const Times *t, double start, size_t tris, size_t strands, Notes *notes, float blur, const DrawClip *lead, const char *who) {
     const Ask *ask = a->ask;
     DrawSaid all = said_all(said, n);
     Doc *o = said_told(m, &all, ask);
     stuff_doc_set(m, o, "render_ms", stuff_doc_real(m, draw_round((float)(shoot_now() - start) * 1e3f, 10.f)));
     stuff_doc_set(m, o, "tris", stuff_doc_whole(m, tris));
     if (ask->meter > 0.f) stuff_doc_set(m, o, "metered", stuff_doc_real(m, opts_short(a->look.stops)));
-    stuff_doc_set(m, o, "drawn_by", stuff_doc_text(m, "processor"));
+    stuff_doc_set(m, o, "drawn_by", stuff_doc_text(m, who));
     if (strands) {
         stuff_doc_set(m, o, "strands", stuff_doc_whole(m, strands));
         // A game does not get this everywhere, and nobody is to learn that from the game.
@@ -835,9 +866,10 @@ bool draw_ask(Mem *m, const DrawKit *kit, const Given *given, size_t n, const Fx
     a.made = made;
     LIST(DrawSaid, SaidList);
     SaidList said = {0};
+    DrawNames by_hand = {0};
     float blur = 0.f;
-    for (size_t i = 0; i < all; i++) { PUSH(m, said, made[i].said); blur = mostf(blur, made[i].blur); for (size_t k = 0; k < made[i].notes.n; k++) PUSH(m, notes, made[i].notes.p[k]); }
-    out->report = report_of(m, &a, said.p, said.n, &t, start, tris, strands, &notes, blur, lead);
+    for (size_t i = 0; i < all; i++) { PUSH(m, said, made[i].said); PUSH(m, by_hand, made[i].by_hand); blur = mostf(blur, made[i].blur); for (size_t k = 0; k < made[i].notes.n; k++) PUSH(m, notes, made[i].notes.p[k]); }
+    out->report = report_of(m, &a, said.p, said.n, &t, start, tris, strands, &notes, blur, lead, draw_who(m, by_hand.p, by_hand.n));
     if (ask->has_video) {
         for (size_t i = 0; i < all; i++) PUSH(m, out->film, made[i].print);
         out->print = made[0].print;

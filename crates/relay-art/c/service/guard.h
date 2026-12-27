@@ -51,7 +51,8 @@ void guard_trial(const char *where, Tree *req) __attribute__((weak, visibility("
 
 // ---- between the two (guard.c, guard_in.c): a message over a socket that keeps them apart, some with a file
 enum { GUARD_READ = 1, GUARD_WORK, GUARD_LEAVE,                 // to it: what is this; answer it; nobody waits any more
-       GUARD_HAS, GUARD_IS, GUARD_DOING, GUARD_DONE, GUARD_ANSWER };     // from it: it has the ask; what it is; what it makes; the answer
+       GUARD_HAS, GUARD_IS, GUARD_DOING, GUARD_DONE, GUARD_ANSWER, GUARD_CARD };     // from it: it has the ask; what it is; what it makes; the answer; it has the graphics card
+enum { GUARD_ENDED = 1, GUARD_HELD };         // of an answer: that it was ended; that it has the graphics card
 enum { GUARD_NOTHING, GUARD_CLOSE, GUARD_PING, GUARD_STATS, GUARD_NOW, GUARD_STOP, GUARD_FORCE, GUARD_CALL };        // what an ask is
 enum { GUARD_OF, GUARD_FILE, GUARD_ROOT, GUARD_ID, GUARD_TEXTS, GUARD_LONG = 4000, GUARD_ID_LONG = 65536, GUARD_ROOM = 90000 };
 typedef struct { uint32_t kind, what; uint64_t n[4]; uint32_t len[GUARD_TEXTS]; } GuardHead;
