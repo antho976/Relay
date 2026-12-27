@@ -27,7 +27,7 @@ a change is built in about a second, with the same models, pictures and files as
 - C has one name for one thing in the whole program: what others see is called `word_rest`, no two parts share a first word, the rest is `static`
   (`names.sh`, part of check.sh; two parts both had a `room`, and only linking them together told).
 - Threads only through `share`, each piece writing only its own; the result is the same on one thread and on many.
-- Every part passes: two compilers with warnings as errors, gcc's analyzer, the address, undefined and thread checkers, and spoilt input.
+- Every part passes: two compilers with warnings as errors, gcc's analyzer, the address, unwritten, undefined and thread checkers, and spoilt input.
 
 ## Numbers
 `-ffp-contract=off`, no fast-math; float stays float (`1.f`), sums in the Rust's order, `least`/`most`/`within` for min, max and clamp (what
@@ -53,6 +53,18 @@ Waves follow each other without waiting for a word; what the user is asked is on
 ## Comparing (against.sh, key/)
 `c/against.sh <part>` runs tests/c_<part>.rs on a Rust built once with everything in it public (`key/make.sh`): seconds, no cargo. Private
 functions and fields can be called from the test. The Rust's sources are never changed for a comparison.
+
+## When there is no Rust to hold it against
+The Rust finds wrong results; memory bugs are found without it, and all of that stays:
+1. **Every change**: check.sh (address, unwritten memory, undefined arithmetic, threads, two compilers, analyzer, spoilt input), before it is joined.
+2. **Every night or before a release**: libFuzzer on all that reads from outside (recipes, .glb, PNG, JSON, .stl, .fbx, .exr, fonts, requests, kept files), its finds kept as tests for good;
+   every recipe of the repository, whole, under the address and the unwritten checker.
+3. **The tool in use is guarded too** (measured 27 Dec: 1 to 5 % slower, textures' inner loops 40 %, so those are built plain): `AT` always; `-ftrivial-auto-var-init=zero -D_FORTIFY_SOURCE=3
+   -fstack-protector-strong -fsanitize=bounds,null,integer-divide-by-zero,object-size -fsanitize-trap=all`. A place outside a list then stops the job, it does not write over something else.
+4. **A stop costs one job**: what makes an asset runs in a process of its own; the daemon says what happened, keeps the recipe that did it as a test, and goes on. Files are only ever replaced whole (saving, file/save.c).
+5. **Every bug found becomes a test** that fails without its mending, and if it is a kind, a rule here or a line in check.sh.
+6. **Answers kept**: before the switch the Rust's answers for every recipe and test are written down (hashes, and the numbers for small ones), so later changes are still held against them. The last Rust stays in git under a tag and can always be built.
+What planted bugs showed (27 Dec): reading a freed list and reading leftovers in a list used again are caught by the checkers only, not by the guards in use: hence 1 and 2 are never skipped, and all memory of a call goes at once.
 
 ## State
 | Part | Rust lines | C | Compared | Checks | Speed |
