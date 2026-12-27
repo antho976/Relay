@@ -7,8 +7,8 @@ static const double NEAR = 0.0012;   // how far a point near a wall moves before
 static const float FAR = 0.25f;      // past this nothing is looked for
 
 /// What a point knows of a wall.
-typedef struct { V at; double good; V q, n; float far; bool plane; } Near;
-typedef struct { double deep; V way; bool is; } Hit;
+typedef struct { D3 at; double good; D3 q, n; float far; bool plane; } Near;
+typedef struct { double deep; D3 way; bool is; } Hit;
 typedef struct { Hit at[3]; } Hits;
 LIST(Near, Nears);
 LIST(Hits, AllHits);
@@ -18,7 +18,7 @@ LIST(Tether, Tethers);
 
 typedef struct {
     const ClothRules *r;
-    Points x, was;
+    D3s x, was;
     Reals w;
     Nears near, mid;
     AllHits hits;
@@ -26,29 +26,29 @@ typedef struct {
     size_t step;
 } Fall;
 
-static bool touch(const ClothRules *r, size_t wall, V p, Near *near, double gap, double *deep, V *way) {
-    V m = sub(p, near->at);
-    if (dot(m, m) > near->good * near->good || near->good < 0.) {
+static bool touch(const ClothRules *r, size_t wall, D3 p, Near *near, double gap, double *deep, D3 *way) {
+    D3 m = dsub(p, near->at);
+    if (ddot(m, m) > near->good * near->good || near->good < 0.) {
         float far = FAR;
-        if (!(near->good < 0.)) { far = near->far + (float)len(m) * 1.001f + 1e-5f; if (!(far < FAR)) far = FAR; }
+        if (!(near->good < 0.)) { far = near->far + (float)dlen(m) * 1.001f + 1e-5f; if (!(far < FAR)) far = FAR; }
         double d;
-        V q, n;
+        D3 q, n;
         if (!r->look(r->of, wall, &p, far, &d, &q, &n)) *near = (Near){.at = p, .good = (double)FAR - gap - NEAR, .far = FAR};
         else if (d > gap + 2. * NEAR) *near = (Near){.at = p, .good = d - gap - NEAR, .far = (float)d};
         else *near = (Near){.at = p, .good = NEAR, .plane = true, .q = q, .n = n, .far = (float)fabs(d)};
     }
     if (!near->plane) return false;
-    *deep = gap - dot(sub(p, near->q), near->n);
+    *deep = gap - ddot(dsub(p, near->q), near->n);
     *way = near->n;
     return *deep > 0.;
 }
 
-static void push(V *p, V before, double deep, V n, double share, double friction) {
-    *p = add(*p, mul(n, deep * share));
+static void push(D3 *p, D3 before, double deep, D3 n, double share, double friction) {
+    *p = dadd(*p, dmul(n, deep * share));
     // What rubs holds back as much of the slide as the push is hard.
-    V d = sub(*p, before), slide = sub(d, mul(n, dot(d, n)));
-    double l = len(slide);
-    if (l > 1e-12) *p = sub(*p, mul(slide, least(friction * deep / l, 1.) * share));
+    D3 d = dsub(*p, before), slide = dsub(d, dmul(n, ddot(d, n)));
+    double l = dlen(slide);
+    if (l > 1e-12) *p = dsub(*p, dmul(slide, least(friction * deep / l, 1.) * share));
 }
 
 enum { MANY_TIES = 4096, MANY_POINTS = 2048 };
@@ -65,9 +65,9 @@ static void ties_on_walls(void *of, size_t from, size_t to) {
         const uint32_t *v = AT(f->ties, i).v;
         for (size_t j = 0; j < k; j++) {
             const Near *a = &AT(f->near, v[0] * k + j), *b = &AT(f->near, v[1] * k + j);
-            int many = a->plane && b->plane && dot(a->n, b->n) < 0.8 ? 3 : 1;
+            int many = a->plane && b->plane && ddot(a->n, b->n) < 0.8 ? 3 : 1;
             for (int s = 0; s < many; s++) {
-                V m = add(mul(AT(f->x, v[0]), 1. - SHARES[s]), mul(AT(f->x, v[1]), SHARES[s])), way;
+                D3 m = dadd(dmul(AT(f->x, v[0]), 1. - SHARES[s]), dmul(AT(f->x, v[1]), SHARES[s])), way;
                 double deep;
                 if (touch(f->r, j, m, &AT(f->mid, (i * k + j) * 3 + (size_t)s), f->r->least, &deep, &way) && (!out->at[s].is || deep > out->at[s].deep)) out->at[s] = (Hit){deep, way, true};
             }
@@ -79,7 +79,7 @@ static void points_on_walls(void *of, size_t from, size_t to) {
     size_t k = f->r->walls;
     for (size_t i = from; i < to; i++) if (AT(f->w, i) > 0.) for (size_t j = 0; j < k; j++) {
         double deep;
-        V way;
+        D3 way;
         if (touch(f->r, j, AT(f->x, i), &AT(f->near, i * k + j), f->r->gap, &deep, &way)) push(&AT(f->x, i), AT(f->was, i), deep, way, 1., f->r->friction);
     }
 }
@@ -111,9 +111,9 @@ static void grouped(Mem *mem, void *all, size_t n, size_t size, size_t points, s
     for (size_t i = 0; i < n; i++) memcpy((unsigned char *)all + count[AT(group, i)]++ * size, &AT(copy, i * size), size);
 }
 
-static double volume(Points x, Tris tris) {
+static double volume(D3s x, Tris tris) {
     double s = 0.;
-    for (size_t t = 0; t < tris.n; t++) { Tri f = AT(tris, t); s += dot(AT(x, f.v[0]), cross(AT(x, f.v[1]), AT(x, f.v[2]))); }
+    for (size_t t = 0; t < tris.n; t++) { Tri f = AT(tris, t); s += ddot(AT(x, f.v[0]), dcross(AT(x, f.v[1]), AT(x, f.v[2]))); }
     return s / 6.;
 }
 
@@ -150,7 +150,7 @@ ClothFell cloth_fall(const ClothBody *b, const ClothRules *r) {
     Bends bends = GIVEN(Bends, b->bends, b->n_bends);
     Edges seams = GIVEN(Edges, b->seams, b->n_seams);
     Tethers tethers = GIVEN(Tethers, b->tethers, b->n_tethers);
-    Points x = GIVEN(Points, b->at, n), pull = GIVEN(Points, b->pull, b->n_pull), v = {0}, was = {0}, marked = {0}, g = {0};
+    D3s x = GIVEN(D3s, b->at, n), pull = GIVEN(D3s, b->pull, b->n_pull), v = {0}, was = {0}, marked = {0}, g = {0};
     Reals w = {0}, tie_a = {0}, bend_a = {0}, bend_w = {0}, speeds = {0};
     SIZED(&mem, w, n);
     for (size_t i = 0; i < n; i++) AT(w, i) = b->held[i] ? 0. : 1. / b->mass[i];
@@ -158,7 +158,7 @@ ClothFell cloth_fall(const ClothBody *b, const ClothRules *r) {
     SIZED(&mem, was, n);
     SIZED(&mem, marked, n);
     SIZED(&mem, speeds, n);
-    memcpy(marked.p, x.p, n * sizeof(V));
+    memcpy(marked.p, x.p, n * sizeof(D3));
     SIZED(&mem, tie_a, ties.n);
     for (size_t i = 0; i < ties.n; i++) AT(tie_a, i) = 1. / (AT(ties, i).k * dt * dt);
     SIZED(&mem, bend_a, bends.n);
@@ -192,75 +192,75 @@ ClothFell cloth_fall(const ClothBody *b, const ClothRules *r) {
             double gust = least(t, 1.) * (1. + 0.35 * sin(t * 2.3) + 0.2 * sin(t * 5.1 + 1.));
             for (size_t i = 0; i < tris.n; i++) {
                 Tri q = AT(tris, i);
-                V area2 = cross(sub(AT(x, q.v[1]), AT(x, q.v[0])), sub(AT(x, q.v[2]), AT(x, q.v[0])));
-                double l = len(area2);
+                D3 area2 = dcross(dsub(AT(x, q.v[1]), AT(x, q.v[0])), dsub(AT(x, q.v[2]), AT(x, q.v[0])));
+                double l = dlen(area2);
                 if (l < 1e-14) continue;
-                V up = mul(area2, 1. / l);
-                V blow = sub(mul(r->wind, gust), mul(add(add(AT(v, q.v[0]), AT(v, q.v[1])), AT(v, q.v[2])), 1. / 3.));
-                double at = dot(blow, up);
-                V by = mul(up, 0.6 * 1.2 * at * fabs(at) * l * 0.5 / 3. * dt * 4.);
-                for (int j = 0; j < 3; j++) AT(v, q.v[j]) = add(AT(v, q.v[j]), mul(by, AT(w, q.v[j])));
+                D3 up = dmul(area2, 1. / l);
+                D3 blow = dsub(dmul(r->wind, gust), dmul(dadd(dadd(AT(v, q.v[0]), AT(v, q.v[1])), AT(v, q.v[2])), 1. / 3.));
+                double at = ddot(blow, up);
+                D3 by = dmul(up, 0.6 * 1.2 * at * fabs(at) * l * 0.5 / 3. * dt * 4.);
+                for (int j = 0; j < 3; j++) AT(v, q.v[j]) = dadd(AT(v, q.v[j]), dmul(by, AT(w, q.v[j])));
             }
         }
         for (size_t i = 0; i < n; i++) {
             AT(was, i) = AT(x, i);
             if (AT(w, i) == 0.) continue;
-            if (i < pull.n) AT(v, i) = add(AT(v, i), mul(AT(pull, i), r->gravity * dt)); else AT(v, i).c[2] -= r->gravity * dt;
-            V m = mul(AT(v, i), slow);
-            double l = len(m);
-            if (l > fastest) m = mul(m, fastest / l);
-            AT(x, i) = add(AT(x, i), mul(m, dt));
+            if (i < pull.n) AT(v, i) = dadd(AT(v, i), dmul(AT(pull, i), r->gravity * dt)); else AT(v, i).c[2] -= r->gravity * dt;
+            D3 m = dmul(AT(v, i), slow);
+            double l = dlen(m);
+            if (l > fastest) m = dmul(m, fastest / l);
+            AT(x, i) = dadd(AT(x, i), dmul(m, dt));
         }
         // ---- lengths and bends
         for (size_t i = 0; i < ties.n; i++) {
             const Tie *q = &AT(ties, i);
-            V *a = &AT(x, q->v[0]), *c = &AT(x, q->v[1]);
+            D3 *a = &AT(x, q->v[0]), *c = &AT(x, q->v[1]);
             double wa = AT(w, q->v[0]), wc = AT(w, q->v[1]), s = wa + wc;
-            V d = sub(*a, *c);
-            double l = len(d);
+            D3 d = dsub(*a, *c);
+            double l = dlen(d);
             if (s == 0. || l < 1e-12) continue;
-            V by = mul(d, (q->rest - l) / ((s + AT(tie_a, i)) * l));
-            *a = add(*a, mul(by, wa));
-            *c = sub(*c, mul(by, wc));
+            D3 by = dmul(d, (q->rest - l) / ((s + AT(tie_a, i)) * l));
+            *a = dadd(*a, dmul(by, wa));
+            *c = dsub(*c, dmul(by, wc));
         }
         for (size_t i = 0; i < bends.n; i++) {
             const Bend *e = &AT(bends, i);
             double s = AT(bend_w, i);
             if (s == 0.) continue;
-            V c = vec(0., 0., 0.);
-            for (int j = 0; j < 4; j++) c = add(c, mul(AT(x, e->v[j]), e->w[j]));
-            V by = mul(c, -1. / (s + AT(bend_a, i)));
-            for (int j = 0; j < 4; j++) AT(x, e->v[j]) = add(AT(x, e->v[j]), mul(by, e->w[j] * AT(w, e->v[j])));
+            D3 c = d3(0., 0., 0.);
+            for (int j = 0; j < 4; j++) c = dadd(c, dmul(AT(x, e->v[j]), e->w[j]));
+            D3 by = dmul(c, -1. / (s + AT(bend_a, i)));
+            for (int j = 0; j < 4; j++) AT(x, e->v[j]) = dadd(AT(x, e->v[j]), dmul(by, e->w[j] * AT(w, e->v[j])));
         }
         for (size_t i = 0; i < tethers.n; i++) {
             Tether q = AT(tethers, i);
-            V d = sub(AT(x, q.p), AT(x, q.held));
-            double l = len(d);
-            if (l > q.far) AT(x, q.p) = add(AT(x, q.held), mul(d, q.far / l));
+            D3 d = dsub(AT(x, q.p), AT(x, q.held));
+            double l = dlen(d);
+            if (l > q.far) AT(x, q.p) = dadd(AT(x, q.held), dmul(d, q.far / l));
         }
         // ---- seams drawn together over the first half second
         for (size_t i = 0; i < seams.n; i++) {
             Edge s = AT(seams, i);
             double sum = AT(w, s.v[0]) + AT(w, s.v[1]);
-            V d = sub(AT(x, s.v[0]), AT(x, s.v[1]));
-            double l = len(d);
+            D3 d = dsub(AT(x, s.v[0]), AT(x, s.v[1]));
+            double l = dlen(d);
             if (sum == 0. || l < 1e-9) continue;
             double by = least(l, 1.5 * dt) / l / sum;
-            AT(x, s.v[0]) = sub(AT(x, s.v[0]), mul(d, by * AT(w, s.v[0])));
-            AT(x, s.v[1]) = add(AT(x, s.v[1]), mul(d, by * AT(w, s.v[1])));
+            AT(x, s.v[0]) = dsub(AT(x, s.v[0]), dmul(d, by * AT(w, s.v[0])));
+            AT(x, s.v[1]) = dadd(AT(x, s.v[1]), dmul(d, by * AT(w, s.v[1])));
         }
         // ---- air
         if (b->blown) {
             double c = volume(x, tris) - (air_from + (b->air - air_from) * least(t / 0.4, 1.)), s = 0.;
             SIZED(&mem, g, n);
-            FILL(g, vec(0., 0., 0.));
+            FILL(g, d3(0., 0., 0.));
             for (size_t i = 0; i < tris.n; i++) {
                 Tri q = AT(tris, i);
-                for (int j = 0; j < 3; j++) AT(g, q.v[j]) = add(AT(g, q.v[j]), mul(cross(AT(x, q.v[(j + 1) % 3]), AT(x, q.v[(j + 2) % 3])), 1. / 6.));
+                for (int j = 0; j < 3; j++) AT(g, q.v[j]) = dadd(AT(g, q.v[j]), dmul(dcross(AT(x, q.v[(j + 1) % 3]), AT(x, q.v[(j + 2) % 3])), 1. / 6.));
             }
-            for (size_t i = 0; i < n; i++) s += dot(AT(g, i), AT(g, i)) * AT(w, i);
+            for (size_t i = 0; i < n; i++) s += ddot(AT(g, i), AT(g, i)) * AT(w, i);
             double by = most(-0.1 * c / most(s, 1e-30), 0.);
-            for (size_t i = 0; i < n; i++) AT(x, i) = add(AT(x, i), mul(AT(g, i), by * AT(w, i)));
+            for (size_t i = 0; i < n; i++) AT(x, i) = dadd(AT(x, i), dmul(AT(g, i), by * AT(w, i)));
         }
         // ---- the cloth on itself
         if (own) {
@@ -284,27 +284,27 @@ ClothFell cloth_fall(const ClothBody *b, const ClothRules *r) {
         }
         if (r->floored) for (size_t i = 0; i < n; i++) {
             double deep = r->floor + r->gap - AT(x, i).c[2];
-            if (deep > 0. && AT(w, i) > 0.) push(&AT(x, i), AT(was, i), deep, vec(0., 0., 1.), 1., r->friction);
+            if (deep > 0. && AT(w, i) > 0.) push(&AT(x, i), AT(was, i), deep, d3(0., 0., 1.), 1., r->friction);
         }
         // ---- and no further than until it touches itself
         if (own) apart_stop(own, was, x);
         // ---- how fast that was
-        for (size_t i = 0; i < n; i++) AT(v, i) = step < still ? vec(0., 0., 0.) : mul(sub(AT(x, i), AT(was, i)), 1. / dt);
+        for (size_t i = 0; i < n; i++) AT(v, i) = step < still ? d3(0., 0., 0.) : dmul(dsub(AT(x, i), AT(was, i)), 1. / dt);
         // Small shivers die out: ends of a thread come to move alike.
         if (step % 3 == 0) for (size_t i = 0; i < ties.n; i++) {
             const uint32_t *q = AT(ties, i).v;
             double wa = AT(w, q[0]), wc = AT(w, q[1]), s = wa + wc;
             if (!(s > 0.)) continue;
-            V *a = &AT(v, q[0]), *c = &AT(v, q[1]), d = mul(sub(*a, *c), (0.04 + 0.1 * late) / s);
-            *a = sub(*a, mul(d, wa));
-            *c = add(*c, mul(d, wc));
+            D3 *a = &AT(v, q[0]), *c = &AT(v, q[1]), d = dmul(dsub(*a, *c), (0.04 + 0.1 * late) / s);
+            *a = dsub(*a, dmul(d, wa));
+            *c = dadd(*c, dmul(d, wc));
         }
         // ---- thirty times a second: is it whole, is it still
         if ((step + 1) % per) continue;
         double over = (double)per * dt, sum = 0.;
         bool whole = true;
-        for (size_t i = 0; i < n; i++) { double s = len(sub(AT(x, i), AT(marked, i))) / over; AT(speeds, i) = s; whole &= isfinite(s) != 0; }
-        memcpy(marked.p, x.p, n * sizeof(V));
+        for (size_t i = 0; i < n; i++) { double s = dlen(dsub(AT(x, i), AT(marked, i))) / over; AT(speeds, i) = s; whole &= isfinite(s) != 0; }
+        memcpy(marked.p, x.p, n * sizeof(D3));
         if (r->every && (step + 1) % (per * r->every) == 0) r->mark(r->of, x.p, n);
         if (!whole) { out.what = BURST; out.t = t; break; }
         double by = -1.;
@@ -312,7 +312,7 @@ ClothFell cloth_fall(const ClothBody *b, const ClothRules *r) {
         for (size_t i = 0; i < ties.n; i++) {
             const Tie *q = &AT(ties, i);
             if (b->held[q->v[0]] && b->held[q->v[1]]) continue;
-            double s = len(sub(AT(x, q->v[0]), AT(x, q->v[1]))) / most(q->rest, b->step * 0.4);
+            double s = dlen(dsub(AT(x, q->v[0]), AT(x, q->v[1]))) / most(q->rest, b->step * 0.4);
             if (s >= by) { by = s; torn = q->v[0]; }
         }
         if (by > 4. && !seams.n) { out.what = TORN; out.t = t; out.by = by; out.where = AT(x, torn); break; }

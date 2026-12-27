@@ -8,6 +8,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 
 typedef struct Block Block;
 typedef struct { pthread_mutex_t lock; Block *all; } Mem;
@@ -21,6 +22,8 @@ _Noreturn void give_up(const char *why);
 
 #define LIST(T, Name) typedef struct { T *p; size_t n, cap; } Name
 #define AT(list, i) (*({ __auto_type l_ = &(list); size_t i_ = (size_t)(i); if (__builtin_expect(i_ >= l_->n, 0)) out_of_list(__FILE__, __LINE__, i_, l_->n); &l_->p[i_]; }))
+/// The same for an array of a size told where it is made, such as a stack of places still to look at.
+#define SPOT(array, i) (*({ size_t s_ = (size_t)(i); if (__builtin_expect(s_ >= sizeof(array) / sizeof *(array), 0)) out_of_list(__FILE__, __LINE__, s_, sizeof(array) / sizeof *(array)); &(array)[s_]; }))
 #define PUSH(mem, list, ...) do { __auto_type q_ = &(list); if (q_->n == q_->cap) q_->p = mem_grow(mem, q_->p, &q_->cap, q_->n + 1, sizeof *q_->p); q_->p[q_->n++] = (__VA_ARGS__); } while (0)
 /// Makes a list `want` long, one of none included: it has a place, so a copy of nothing into it is one. What was in it stays, what
 /// is new is not to be read before it is written.
@@ -31,6 +34,13 @@ _Noreturn void give_up(const char *why);
 #define FILL(list, value) do { __auto_type q_ = &(list); for (size_t f_ = 0; f_ < q_->n; f_++) q_->p[f_] = (value); } while (0)
 
 static inline size_t place(double x) { return x >= 9007199254740992. ? (size_t)1 << 53 : x > 0. ? (size_t)x : 0; }
+
+/// What memcpy does, and nothing for none: an empty list has no memory, and memcpy may not be told of that.
+static inline void copy(void *to, const void *from, size_t bytes) {
+    if (!bytes) return;
+    if (!to || !from) give_up("a list with a length and no memory");
+    memcpy(to, from, bytes);
+}
 
 /// Work shared out over threads in pieces of `grain`: `job` gets each piece once. Which thread does which is not told, so
 /// a job writes only to what is its piece's own.

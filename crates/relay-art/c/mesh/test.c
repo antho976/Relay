@@ -1,0 +1,303 @@
+// The meshes and trees by themselves, with no Rust round them, for the tools that find memory errors and threads that clash (check.sh).
+//   test true         what must hold of a ball, and of any soup when each triangle is asked in turn; one thread and eight the same
+//   test fuzz <n>     n meshes spoilt at random: each is refused, or gone through whole
+//   test cut <n>      n outlines, holes and places for holes that make no sense among them
+//   test race <n>     n threads at once, each with a large mesh of its own and all asking one tree
+// run: true
+// run: fuzz 1500
+// run: cut 4000
+// threads: race 4
+#include <float.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include "mesh/bvh.h"
+#include "mesh/winding.h"
+
+static uint32_t next(uint32_t *s) { *s = *s * 1664525u + 1013904223u; return *s >> 8; }
+static float real(uint32_t *s) { return (float)next(s) / 16777216.f; }
+static V3 some(uint32_t *s, float size) { V3 p; for (int k = 0; k < 3; k++) p.c[k] = (real(s) - 0.5f) * size; return p; }
+
+/// All that came out, as one number: the same from both compilers and on any number of threads. A NaN is a NaN, whichever.
+typedef struct { uint64_t h; } Sum;
+static void take(Sum *s, uint64_t x) { s->h = (s->h ^ x) * 0x100000001B3u; s->h ^= s->h >> 29; }
+static void take_f(Sum *s, float x) { uint32_t b = 1; if (x == x) memcpy(&b, &x, 4); take(s, b); }
+static void take_v(Sum *s, V3 v) { for (int k = 0; k < 3; k++) take_f(s, v.c[k]); }
+static void take_ids(Sum *s, Ids l) { take(s, l.n); for (size_t i = 0; i < l.n; i++) take(s, AT(l, i)); }
+static void take_mesh(Sum *s, const Mesh *m) {
+    for (size_t v = 0; v < m->at.n; v++) take_v(s, AT(m->at, v));
+    take_ids(s, m->from); take_ids(s, m->corners);
+    for (size_t l = 0; l < m->layers.n; l++) {
+        const Layer *y = &AT(m->layers, l);
+        take(s, y->by); take(s, strlen(y->name)); take(s, data_len(&y->data));
+        if (y->data.kind == OF_U32) take_ids(s, y->data.u32);
+        if (y->data.kind == OF_V3) for (size_t i = 0; i < y->data.v3.n; i++) take_v(s, AT(y->data.v3, i));
+    }
+}
+
+static void dress(Mem *mem, Mesh *m) {
+    uint32_t s = 5;
+    Data part = {.kind = OF_U32}, normal = {.kind = OF_V3}, colour = {.kind = OF_RGBA8};
+    memset(&part.u32, 0, sizeof part.u32); memset(&normal.v3, 0, sizeof normal.v3); memset(&colour.rgba, 0, sizeof colour.rgba);
+    for (size_t f = 0; f < faces_of(m); f++) PUSH(mem, part.u32, (uint32_t)f);
+    for (size_t c = 0; c < m->corners.n; c++) { V3 v = some(&s, 2.f); PUSH(mem, normal.v3, v); }
+    for (size_t v = 0; v < m->at.n; v++) PUSH(mem, colour.rgba, ((Rgba){{(uint8_t)v, 2, 3, 4}}));
+    if (!mesh_set(mem, m, "part", BY_FACE, &part) || !mesh_set(mem, m, "normal", BY_CORNER, &normal) || !mesh_set(mem, m, "color", BY_POINT, &colour)) give_up("a layer that fits was not taken");
+    if (mesh_set(mem, m, "part", BY_POINT, &normal) && m->at.n != m->corners.n) give_up("a layer that does not fit was taken");
+}
+
+static Mesh ball(Mem *mem, uint32_t n, float r) {
+    V3s at = {0};
+    Ids from = {0}, corners = {0};
+    PUSH(mem, at, v3(0.f, 0.f, r));
+    for (uint32_t j = 1; j < n; j++) for (uint32_t i = 0; i < 2 * n; i++) {
+        double a = (double)i / n * 3.141592653589793, e = (double)j / n * 3.141592653589793;
+        PUSH(mem, at, v3(r * (float)(sin(e) * cos(a)), r * (float)(sin(e) * sin(a)), r * (float)cos(e)));
+    }
+    PUSH(mem, at, v3(0.f, 0.f, -r));
+    uint32_t w = 2 * n, last = (uint32_t)at.n - 1;
+    PUSH(mem, from, 0);
+    for (uint32_t j = 0; j < n; j++) for (uint32_t i = 0; i < w; i++) {
+        uint32_t k = (i + 1) % w, a = 1 + (j - 1) * w + i, b = 1 + (j - 1) * w + k, c = 1 + j * w + i, d = 1 + j * w + k;
+        if (j == 0) { PUSH(mem, corners, 0); PUSH(mem, corners, c); PUSH(mem, corners, d); }
+        else if (j == n - 1) { PUSH(mem, corners, a); PUSH(mem, corners, last); PUSH(mem, corners, b); }
+        else { PUSH(mem, corners, a); PUSH(mem, corners, c); PUSH(mem, corners, d); PUSH(mem, corners, b); }
+        PUSH(mem, from, (uint32_t)corners.n);
+    }
+    Mesh m = mesh_of_faces(mem, at, from, corners);
+    dress(mem, &m);
+    return m;
+}
+/// Faces of one to nine corners over points taken at random.
+static Mesh soup(Mem *mem, uint32_t *s, size_t points, size_t faces) {
+    V3s at = {0};
+    Ids from = {0}, corners = {0};
+    for (size_t v = 0; v < points; v++) { V3 p = some(s, 2.f); PUSH(mem, at, p); }
+    PUSH(mem, from, 0);
+    for (size_t f = 0; f < faces && points; f++) {
+        for (uint32_t k = next(s) % 4 ? 3 : 1 + next(s) % 9; k; k--) PUSH(mem, corners, next(s) % (uint32_t)points);
+        PUSH(mem, from, (uint32_t)corners.n);
+    }
+    Mesh m = mesh_of_faces(mem, at, from, corners);
+    dress(mem, &m);
+    return m;
+}
+
+static bool every_third(void *of, const Met *m) { take_f(of, m->t); take(of, m->tri); return m->tri % 3 == 0; }
+static float boxes_met(void *of, uint32_t box, float far) { take(of, box); return far * 0.9f; }
+
+/// Everything there is, done to one mesh.
+static uint64_t whole_of(const Mesh *m, float dist, size_t asks, unsigned threads, uint32_t s) {
+    Mem mem;
+    mem_open(&mem);
+    Sum o = {1469598103934665603u};
+    Mesh w = mesh_weld(&mem, m, dist, threads), c = mesh_compact(&mem, &w), t = mesh_triangulate(&mem, m);
+    take_mesh(&o, &w); take_mesh(&o, &c); take_mesh(&o, &t);
+    Flags keep = {0};
+    for (size_t f = 0; f < faces_of(m); f++) PUSH(&mem, keep, f % 5 != 2);
+    Mesh k = mesh_keep(&mem, m, keep);
+    Xf by = xf_at(d3(1., 2., 3.), d3(10., 20., 30.)), half = xf_scale(d3(-0.5, 1., 1.));
+    by = xf_after(&by, &half);
+    mesh_move(&mem, &k, &by);
+    mesh_add(&mem, &k, &w);
+    mesh_add(&mem, &k, &k);
+    if (mesh_wrong(&k) || mesh_wrong(&c) || mesh_wrong(&t)) give_up("a mesh made of a good one is not good");
+    take_mesh(&o, &k); take(&o, mesh_bytes(&k));
+    EdgeMap e = edges_of(&mem, m, threads);
+    Report r = mesh_report(m, threads), q = mesh_report_with(m, &e, threads);
+    if (r.open != q.open || r.flipped != q.flipped || r.crowded != q.crowded || r.shells != q.shells) give_up("two counts of the same edges differ");
+    take(&o, r.open); take(&o, r.shells); take(&o, r.flat); take_f(&o, (float)r.volume); take_v(&o, r.leak); take_ids(&o, e.corners);
+    for (size_t i = 0; i < e.ends.n; i++) { uint32_t two[2] = {0, 0}; take(&o, edge_twins(&e, i, two)); take(&o, two[1]); }
+    // Trees.
+    Tri3s tris = mesh_tri3s(&mem, t.at, t.corners);
+    Bvh b = bvh_new(&mem, tris, threads);
+    Box3s boxes = {0};
+    for (size_t i = 0; i < tris.n; i++) { const Tri3 *x = &AT(tris, i); PUSH(&mem, boxes, ((Box3){lower(lower(x->p[0], x->p[1]), x->p[2]), upper(upper(x->p[0], x->p[1]), x->p[2])})); }
+    Boxes bx = boxes_new(&mem, boxes, threads);
+    Tri3s twice = {0};
+    for (int at = 0; at < 2; at++) for (size_t i = 0; i < tris.n; i++) { Tri3 x = AT(tris, i); for (int p = 0; p < 3; p++) x.p[p].c[0] += (float)at * 0.1f; PUSH(&mem, twice, x); }
+    Moving mv;
+    if (!moving_new(&mem, twice, 2, threads, &mv)) give_up("two moments are enough");
+    Winding in = winding_of(&mem, m, threads);
+    Ids near = {0};
+    for (int turn = 0; turn < 2; turn++) {
+        Wide wd = bvh_wide(&mem, &b, threads);
+        for (size_t i = 0; i < asks; i++) {
+            V3 p = some(&s, 3.f), d = some(&s, 2.f);
+            if (i % 5 == 0 && tris.n) p = AT(tris, next(&s) % tris.n).p[0];
+            if (i % 7 == 0) d.c[i % 3] = 0.f;
+            if (i % 97 == 0) p.c[i % 3] = NAN;
+            if (i % 89 == 0) d.c[i % 3] = INFINITY;
+            float far = i % 3 ? FLT_MAX : 1.f;
+            Hit h; Near n; Met x; Box3 four[4]; uint32_t kids[4]; float fan[FAN];
+            bool a = bvh_ray(&b, p, d, far, &h);
+            if (a) { take_f(&o, h.t); take(&o, h.tri); }
+            if (a != bvh_meets(&b, p, d, far)) give_up("a ray that meets something meets nothing");
+            if (wide_ray(&wd, p, d, far, &h)) take(&o, h.tri);
+            if (bvh_between(&b, p, d, &h)) take(&o, h.tri);
+            if (bvh_nearest(&b, p, 1e9f, &n)) { take_f(&o, n.d); take_v(&o, n.at); take(&o, n.tri); }
+            if (wide_first(&wd, 0, p, d, far, every_third, &o, &x)) take_f(&o, x.u);
+            take(&o, wide_passes(&wd, 0, p, d, far, every_third, &o));
+            take(&o, (uint64_t)(int64_t)wide_under(&wd, next(&s) % 64, kids, four));
+            if (wide_fan(&mem, &wd, p, unit(d), &d, 1, 0.5f, 200, &near, fan)) take_f(&o, fan[0]);
+            boxes_walk(&bx, p, d, 3.f, boxes_met, &o);
+            float when = i % 11 ? real(&s) : NAN;
+            if (moving_first(&mv, p, d, far, when, every_third, &o, &x)) take_f(&o, x.v);
+            take(&o, moving_passes(&mv, p, d, far, when, every_third, &o));
+            if (tris.n) take_v(&o, moving_tri(&mv, next(&s) % (uint32_t)tris.n, when).p[2]);
+            take_f(&o, winding_at(&in, p));
+        }
+        Box3 box;
+        if (wide_box(&wd, &box)) take_v(&o, box.hi);
+        if (moving_box(&mv, &box)) take_v(&o, box.lo);
+        bvh_moved(&b, (Tri3s){twice.p ? twice.p + tris.n : NULL, tris.n, tris.n});
+    }
+    take(&o, bvh_bytes(&b) + winding_bytes(&in) + moving_bytes(&mv));
+    mem_close(&mem);
+    return o.h;
+}
+
+static int truths(void) {
+    Mem mem;
+    mem_open(&mem);
+    uint32_t s = 11;
+    // A ball: closed, of one piece, right side out, and its middle inside it.
+    Mesh m = ball(&mem, 24, 1.f);
+    Report r = mesh_report(&m, 4);
+    if (!r.closed || r.genus || r.shells != 1 || r.inside_out || fabs(r.volume - 4.1887902) > 0.05) return printf("the ball is none: volume %f\n", r.volume), 1;
+    mesh_flip(&mem, &m);
+    if (mesh_report(&m, 1).inside_out != 1) return puts("turned over it is not inside out"), 1;
+    mesh_flip(&mem, &m);
+    Winding in = winding_of(&mem, &m, 4);
+    for (int i = 0; i < 2000; i++) { V3 p = some(&s, 3.f); float l = len(p); if (l < 0.95f || l > 1.05f) if (winding_inside(&in, p) != (l < 1.f)) return puts("inside is outside"), 1; }
+    // Each triangle asked in turn, against the trees.
+    Mesh t = soup(&mem, &s, 300, 500);
+    t = mesh_triangulate(&mem, &t);
+    Tri3s tris = mesh_tri3s(&mem, t.at, t.corners);
+    Bvh b = bvh_new(&mem, tris, 4);
+    Wide w = bvh_wide(&mem, &b, 4);
+    size_t met = 0;
+    for (int i = 0; i < 3000; i++) {
+        V3 p = some(&s, 3.f), d = some(&s, 2.f);
+        float best = FLT_MAX;
+        for (size_t k = 0; k < tris.n; k++) best = leastf(best, len(sub(nearest_on(p, &AT(tris, k)), p)));
+        Near n;
+        if (!bvh_nearest(&b, p, 100.f, &n) || fabsf(n.d - best) > 1e-6f) return printf("nearest %g, not %g\n", (double)n.d, (double)best), 1;
+        Hit x = {0}, y = {0};
+        bool a = bvh_ray(&b, p, d, FLT_MAX, &x), c = wide_ray(&w, p, d, FLT_MAX, &y);
+        if (a != c || (a && fabsf(x.t - y.t) > 1e-3f * (1.f + x.t))) return printf("two trees, two answers: %g and %g\n", (double)x.t, (double)y.t), 1;
+        met += a;
+    }
+    printf("a ball, and 3000 questions, %zu rays met; ", met);
+    // One thread and eight.
+    uint64_t all = 0;
+    for (int kind = 0; kind < 4; kind++) {
+        Mesh k = kind == 0 ? ball(&mem, 9, 1.f) : kind == 1 ? ball(&mem, 60, 1.f) : kind == 2 ? soup(&mem, &s, 0, 0) : soup(&mem, &s, 40000, 70000);
+        uint64_t one = whole_of(&k, 0.01f, 150, 1, 3), eight = whole_of(&k, 0.01f, 150, 8, 3);
+        if (one != eight) return printf("mesh %d is not the same on eight threads\n", kind), 1;
+        all = all * 31 + one;
+    }
+    printf("one thread and eight the same, %016llx\n", (unsigned long long)all);
+    mem_close(&mem);
+    return 0;
+}
+
+static float odd(uint32_t *s) {
+    static const float O[] = {0.f, -0.f, 1e38f, -1e38f, 1e-40f, 1e9f, NAN, INFINITY, -INFINITY, 0.5f};
+    return O[next(s) % 10];
+}
+static int fuzz(unsigned n) {
+    unsigned refused = 0, whole_ = 0;
+    uint64_t all = 0;
+    for (unsigned i = 0; i < n; i++) {
+        uint32_t s = i * 2654435761u + 5;
+        Mem mem;
+        mem_open(&mem);
+        size_t points = 1 + next(&s) % 60, faces = next(&s) % 90;
+        Mesh m = next(&s) % 4 ? soup(&mem, &s, points, faces) : ball(&mem, 3 + (uint32_t)points % 8, 1.f);
+        float dist = next(&s) % 4 ? 0.05f : odd(&s);
+        for (uint32_t k = next(&s) % 5; k; k--) {
+            uint32_t at = next(&s);
+            size_t c = m.corners.n ? at % m.corners.n : 0;
+            switch (next(&s) % 10) {
+                case 0: case 1: AT(m.at, at % m.at.n).c[at % 3] = odd(&s); break;
+                case 2: if (m.corners.n) AT(m.corners, c) = next(&s) % 2 ? next(&s) : next(&s) % (uint32_t)m.at.n; break;
+                case 3: AT(m.from, at % m.from.n) = next(&s) % 2 ? UINT32_MAX : next(&s) % 40; break;
+                case 4: if (m.corners.n) m.corners.n = c; break;
+                case 5: m.from.n = at % (m.from.n + 1); break;
+                case 6: m.at.n = 1 + at % m.at.n; break;
+                case 7: for (size_t v = 0; v < m.at.n; v++) AT(m.at, v).c[at % 3] = 0.f; break;
+                case 8: { Data *d = &AT(m.layers, at % m.layers.n).data; if (next(&s) % 2) d->kind = OF_U32 + 1 + at % 9; else if (d->kind == OF_V3) d->v3.n /= 2; break; }
+                case 9: if (m.from.n > 2) AT(m.from, at % (m.from.n - 1)) = AT(m.from, at % (m.from.n - 1) + 1); break;
+            }
+        }
+        if (mesh_wrong(&m)) refused++; else { unsigned threads = 1 + next(&s) % 4; all = all * 31 + whole_of(&m, dist, 12, threads, s); whole_++; }
+        mem_close(&mem);
+    }
+    printf("%u spoilt meshes: %u refused, %u gone through, %016llx\n", n, refused, whole_, (unsigned long long)all);
+    return 0;
+}
+
+static int cut(unsigned n) {
+    size_t tris = 0, none = 0;
+    for (unsigned i = 0; i < n; i++) {
+        uint32_t s = i * 2654435761u + 9;
+        Mem mem;
+        mem_open(&mem);
+        D2s at = {0};
+        Ids holes = {0};
+        uint32_t points = next(&s) % 130, grid = next(&s) % 2;
+        for (uint32_t k = 0; k < points; k++) {
+            double a = k * 6.283185307179586 / points, r = 1. + (double)real(&s);
+            D2 p = {{r * cos(a), r * sin(a)}};
+            if (grid) p = (D2){{floor(p.c[0] * 4.), floor(p.c[1] * 4.)}};
+            if (next(&s) % 300 == 0) p.c[k % 2] = (double)odd(&s);
+            PUSH(&mem, at, p);
+        }
+        for (uint32_t k = next(&s) % 4; k; k--) { uint32_t h = next(&s) % (points + 3); PUSH(&mem, holes, h); }
+        Tris t = polygon(&mem, at, holes);
+        for (size_t k = 0; k < t.n; k++) for (int c = 0; c < 3; c++) if (AT(t, k).v[c] >= at.n) return puts("a corner that is not of the outline"), 1;
+        tris += t.n; none += !t.n;
+        mem_close(&mem);
+    }
+    printf("%u outlines: %zu triangles, %zu could not be cut\n", n, tris, none);
+    return 0;
+}
+
+typedef struct { const Bvh *b; uint64_t out; } Racer;
+static void *racer(void *of) {
+    Racer *r = of;
+    Mem mem;
+    mem_open(&mem);
+    uint32_t s = 4;
+    Mesh m = soup(&mem, &s, 30000, 70000);
+    r->out = whole_of(&m, 0.01f, 20, 4, 3);
+    Sum o = {1};
+    for (int i = 0; i < 2000; i++) { Near n; if (bvh_nearest(r->b, some(&s, 2.f), 9.f, &n)) take(&o, n.tri); }
+    r->out += o.h;
+    mem_close(&mem);
+    return NULL;
+}
+static int race(unsigned n) {
+    pthread_t t[16];
+    Racer r[16];
+    if (n > 16) n = 16;
+    Mem mem;
+    mem_open(&mem);
+    Mesh m = ball(&mem, 40, 1.f), w = mesh_triangulate(&mem, &m);
+    Bvh b = bvh_new(&mem, mesh_tri3s(&mem, w.at, w.corners), 4);
+    for (unsigned i = 0; i < n; i++) { r[i] = (Racer){&b, 0}; if (pthread_create(&t[i], NULL, racer, &r[i])) return 1; }
+    for (unsigned i = 0; i < n; i++) pthread_join(t[i], NULL);
+    bool same = true;
+    for (unsigned i = 1; i < n; i++) same &= r[i].out == r[0].out;
+    mem_close(&mem);
+    printf("%u at once: %s\n", n, same ? "all the same" : "NOT THE SAME");
+    return !same;
+}
+
+int main(int n, char **arg) {
+    if (n > 1 && !strcmp(arg[1], "true")) return truths();
+    if (n > 2 && !strcmp(arg[1], "fuzz")) return fuzz((unsigned)atoi(arg[2]));
+    if (n > 2 && !strcmp(arg[1], "cut")) return cut((unsigned)atoi(arg[2]));
+    if (n > 2 && !strcmp(arg[1], "race")) return race((unsigned)atoi(arg[2]));
+    return 2;
+}

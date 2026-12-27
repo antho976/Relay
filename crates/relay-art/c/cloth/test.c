@@ -14,21 +14,21 @@ static uint32_t next(uint32_t *s) { *s = *s * 1664525u + 1013904223u; return *s 
 static double real(uint32_t *s) { return next(s) / 16777216.; }
 
 /// A ball and a slab, as the tool's bodies answer.
-static bool look(void *of, size_t wall, const V *p, float far, double *d, V *at, V *way) {
+static bool look(void *of, size_t wall, const D3 *p, float far, double *d, D3 *at, D3 *way) {
     (void)of;
-    V c = wall % 2 ? vec(0.12, 0.05, 0.1) : vec(0., 0., 0.), from = sub(*p, c);
-    double l = len(from), r = 0.15;
+    D3 c = wall % 2 ? d3(0.12, 0.05, 0.1) : d3(0., 0., 0.), from = dsub(*p, c);
+    double l = dlen(from), r = 0.15;
     if (l < 1e-9 || fabs(l - r) > (double)far) return false;
-    *way = mul(from, 1. / l); *d = l - r; *at = add(c, mul(*way, r));
+    *way = dmul(from, 1. / l); *d = l - r; *at = dadd(c, dmul(*way, r));
     return true;
 }
 static bool on(void *of) { (void)of; return true; }
 static bool soon_not(void *of) { return --*(int *)of > 0; }
 /// Reads all it is handed; a cloth that has burst is handed over too, as the Rust does.
-static void mark(void *of, const V *at, size_t n) { (void)of; volatile double s = 0.; for (size_t i = 0; i < n; i++) s = s + at[i].c[0]; }
+static void mark(void *of, const D3 *at, size_t n) { (void)of; volatile double s = 0.; for (size_t i = 0; i < n; i++) s = s + at[i].c[0]; }
 
 LIST(Tie, Ties); LIST(Bend, Bends); LIST(Tether, Tethers);
-typedef struct { Mem mem; ClothBody b; ClothRules r; Points at; Tris tris; Ties ties; Bends bends; Reals mass; Flags held; Edges seams; Tethers tethers; int asked; } Case;
+typedef struct { Mem mem; ClothBody b; ClothRules r; D3s at; Tris tris; Ties ties; Bends bends; Reals mass; Flags held; Edges seams; Tethers tethers; int asked; } Case;
 
 /// `layers` squares of `m` cells a side, one over another, each crumpled a little.
 static void lay(Case *c, size_t m, int layers, uint32_t seed, unsigned threads, bool more) {
@@ -38,7 +38,7 @@ static void lay(Case *c, size_t m, int layers, uint32_t seed, unsigned threads, 
     for (int l = 0; l < layers; l++) {
         uint32_t from = (uint32_t)c->at.n, w = (uint32_t)m + 1;
         for (uint32_t j = 0; j < w; j++) for (uint32_t i = 0; i < w; i++) {
-            PUSH(&c->mem, c->at, vec(i * step - 0.25 + l * 0.003, j * step - 0.25, 0.2 + l * 0.02 + real(&seed) * step * 0.1));
+            PUSH(&c->mem, c->at, d3(i * step - 0.25 + l * 0.003, j * step - 0.25, 0.2 + l * 0.02 + real(&seed) * step * 0.1));
             PUSH(&c->mem, c->mass, 0.2 * step * step);
             PUSH(&c->mem, c->held, more && l == 0 && j == 0 && i % 8 == 0);
         }
@@ -59,7 +59,7 @@ static void lay(Case *c, size_t m, int layers, uint32_t seed, unsigned threads, 
     c->b = (ClothBody){.n = c->at.n, .at = c->at.p, .n_tris = c->tris.n, .tris = c->tris.p, .n_ties = c->ties.n, .ties = c->ties.p, .n_bends = c->bends.n, .bends = c->bends.p,
         .mass = c->mass.p, .held = c->held.p, .n_seams = c->seams.n, .seams = c->seams.p, .n_tethers = c->tethers.n, .tethers = c->tethers.p, .step = step, .blown = more && layers == 2, .air = 0.01};
     c->r = (ClothRules){.look = look, .go_on = on, .mark = mark, .walls = more ? 2 : 1, .every = 3, .floor = -0.1, .gap = 0.004, .least = 0.002, .apart = 0.005, .friction = 0.4, .gravity = 9.81,
-        .wind = more ? vec(1., 0.5, 0.) : vec(0., 0., 0.), .air = 0.5, .time = 1.2, .rate = 1000., .easy = 1., .threads = threads, .floored = true};
+        .wind = more ? d3(1., 0.5, 0.) : d3(0., 0., 0.), .air = 0.5, .time = 1.2, .rate = 1000., .easy = 1., .threads = threads, .floored = true};
 }
 
 static int falls(void) {
@@ -70,7 +70,7 @@ static int falls(void) {
         lay(&b, m, 1 + kind % 2 * 2, 7, 8, kind % 2);
         a.r.time = b.r.time = kind < 2 ? 1.2 : 0.4;
         ClothFell f = cloth_fall(&a.b, &a.r), g = cloth_fall(&b.b, &b.r);
-        bool same = f.what == g.what && f.steps == g.steps && !memcmp(a.at.p, b.at.p, a.at.n * sizeof(V));
+        bool same = f.what == g.what && f.steps == g.steps && !memcmp(a.at.p, b.at.p, a.at.n * sizeof(D3));
         printf("kind %d: %zu points, %zu steps, ended %u, one thread and eight %s\n", kind, a.at.n, f.steps, f.what, same ? "the same" : "NOT THE SAME");
         mem_close(&a.mem); mem_close(&b.mem);
         if (!same || f.what != FELL) return 1;
@@ -137,7 +137,7 @@ static int race(unsigned n) {
     for (unsigned i = 0; i < n; i++) if (pthread_create(&t[i], NULL, one, &c[i])) return 1;
     for (unsigned i = 0; i < n; i++) pthread_join(t[i], NULL);
     bool same = true;
-    for (unsigned i = 1; i < n; i++) same &= !memcmp(c[0].at.p, c[i].at.p, c[0].at.n * sizeof(V));
+    for (unsigned i = 1; i < n; i++) same &= !memcmp(c[0].at.p, c[i].at.p, c[0].at.n * sizeof(D3));
     for (unsigned i = 0; i < n; i++) mem_close(&c[i].mem);
     printf("%u falls at once: %s\n", n, same ? "all the same" : "NOT THE SAME");
     return !same;
