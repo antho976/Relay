@@ -79,3 +79,21 @@ double grab_needs(const RGrab *const *all, size_t n);                       // h
 typedef struct { size_t of; Trs at; } GrabMoved;
 LIST(GrabMoved, GrabMoveds);
 GrabMoveds grab_moved(Mem *m, const Clip *c, float time);                   // where each thing of the scene is at a time, for those that are carried
+
+// ---- act.c: what a recipe does to a clip, step by step
+/// What is written elsewhere and handed in: weight and the face (`fall`, `face`; NULL: such a step is refused).
+typedef struct {
+    NearAsk near; unsigned threads;
+    void *of;
+    bool (*fall)(void *of, Mem *m, const Figure *f, Clip *c, const RRagdoll *how, const char **why);
+    bool (*face)(void *of, Mem *m, const Figure *f, Clip *c, const RFaceAct *how, const char **why);
+    StandAsk stand;
+} ActHelp;
+float act_there(double t, double start, double end, double fade, double whole_);           // how much of an act there is at `t` (act::hold)
+bool act_bone(Mem *m, const Figure *f, const char *name, NearAsk near, size_t *out, const char **why);
+bool act_earlier(Mem *m, const Figure *f, Clips done, const char *name, NearAsk near, const Clip **out, const char **why);      // a clip made before this one
+RWalk act_on_the_spot(double by);                                           // a walk that goes nowhere, in as many cycles as a turn takes
+bool act_path(Mem *m, const Figure *f, const RWalk *w, NearAsk near, RWalk *out, double *seconds, const char **why);        // the walk of a path
+bool act_stood(Mem *m, const Figure *f, const RWalk *w, const char *name, Clips done, const ActHelp *help, Pose *out, const char **why);
+/// One step of a clip that is there already; those that make it (use, play, go, roam, scene) do nothing here.
+bool act_work(Mem *m, const Figure *f, Clip *c, size_t nth, RActNoSpans acts, Clips done, const ActHelp *help, const char **why);

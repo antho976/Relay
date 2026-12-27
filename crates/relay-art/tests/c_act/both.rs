@@ -471,3 +471,106 @@ pub fn grabs(what: &str, f: &Figure, r: &mut Rng, times: usize, said: &mut Said)
     }
     n
 }
+
+// ---- a recipe's steps
+use relay_art::recipe::{Act, KeyAt, NoSpan, Spot};
+#[repr(C)] #[derive(Clone, Copy)] pub struct ActHelp { pub near: NearAsk, pub threads: u32, pub of: *mut c_void, pub fall: *const c_void, pub face: *const c_void, pub stand: StandAsk }
+extern "C" {
+    fn act_work(m: M, f: *const CFigure, c: *mut CClip, nth: usize, acts: List<[u64; 1]>, done: List<CClip>, help: *const ActHelp, why: *mut Text) -> bool;
+    fn recipe_way_RActNoSpans() -> *const c_void;
+}
+pub const FACE: [f64; 3] = [0., 0., 0.];
+fn ends(f: &Figure, r: &mut Rng) -> String {
+    let all: Vec<&str> = f.joints.iter().map(|j| j.name.as_str()).filter(|n| ["hand_l", "hand_r", "foot_l", "foot_r", "head", "forefoot_l", "ball_l", "lowerarm_r"].contains(n)).collect();
+    if r.below(40) == 0 { "hnd_l".into() } else if all.is_empty() || r.below(10) == 0 { f.joints[r.below(f.joints.len())].name.clone() } else { all[r.below(all.len())].into() }
+}
+pub fn any_act(f: &Figure, r: &mut Rng, long: f64, nth: usize) -> Act {
+    let g = rig::globals(&f.joints, &f.rest());
+    let k = rig::motion::scale_of(&g) as f64;
+    let t = |r: &mut Rng| r.f() as f64 * long;
+    let end = |r: &mut Rng, s: f64| (r.below(2) == 0).then(|| s + r.f() as f64 * (long - s));
+    let fade = [0., 0.1, 0.25][r.below(3)];
+    let start = if r.below(2) == 0 { 0. } else { t(r) * 0.6 };
+    let near = |r: &mut Rng, b: &str, wide: f64| {
+        let p = f.joint(b).map_or([0.; 3], |j| g[j].t);
+        let q: V3 = r.v();
+        if r.below(4) == 0 { let on = &f.joints[r.below(f.joints.len())].name; Spot::On(match r.below(8) { 0 => format!("{on}+0,.05,.1"), 1 => format!("{on}^.1,0,.1"), 2 => "nobody".into(), _ => on.clone() }) } else { Spot::At(std::array::from_fn(|i| p[i] as f64 + (q[i] as f64) * wide * k)) }
+    };
+    let mut keys = |r: &mut Rng, b: &str| -> Vec<(f64, Spot)> { let w = [0.1, 0.4, 1.][r.below(3)]; (0..1 + r.below(3)).map(|_| (t(r), near(r, b, w))).collect() };
+    let of = |r: &mut Rng| f.joints[r.below(f.joints.len())].name.clone();
+    let d3 = |r: &mut Rng, by: f64| -> [f64; 3] { r.v().map(|x| x as f64 * by) };
+    match r.below(20) {
+        0 | 1 => { let bone = of(r); Act::Key { bone, keys: (0..1 + r.below(4)).map(|_| KeyAt { t: if r.below(60) == 0 { long + 1. } else { t(r) }, rot: (r.below(4) > 0).then(|| d3(r, 90.)), at: (r.below(3) == 0).then(|| d3(r, 0.1)), ease: [Ease::Smooth, Ease::Stop, Ease::Linear, Ease::Hold, Ease::In, Ease::Out][r.below(6)] }).collect(), add: r.below(2) == 0 } }
+        2 => Act::Face { name: if f.morphs.is_empty() || r.below(8) == 0 { "smle".into() } else { f.morphs[r.below(f.morphs.len())].name.clone() }, keys: (0..1 + r.below(4)).map(|_| (t(r), r.f() as f64)).collect() },
+        3..=8 => {
+            let bone = ends(f, r);
+            let to = keys(r, &bone);
+            Act::Reach { to, pole: (r.below(4) == 0).then(|| near(r, &bone, 1.)), start, end: end(r, start), fade, rot: (r.below(4) == 0).then(|| d3(r, 90.)), held: (r.below(4) == 0 && bone.starts_with("hand")).then(|| rig::palm::Held { palm: Some(d3(r, 1.)), fingers: (r.below(2) == 0).then(|| d3(r, 1.)) }), chain: if r.below(6) == 0 { 1 + r.below(5) as u32 } else { 2 }, body: nth % 3 > 0 && r.below(2) == 0, bone }
+        }
+        9 => { let bone = if f.joint("head").is_some() { "head".into() } else { of(r) }; Act::Aim { to: keys(r, &bone), start, end: end(r, start), fade, most: [30., 70., 180.][r.below(3)], bone } }
+        10 => Act::Plant { bones: (0..r.below(3)).map(|_| ends(f, r)).collect(), start, end: end(r, start), fade },
+        11 => Act::Touch { parts: ["hands", "hand_l", "feet", "seat"].iter().filter(|_| r.below(4) == 0).map(|s| s.to_string()).collect(), start, end: end(r, start), fade: some(r, 2, fade) },
+        12 => Act::Layer { clip: if r.below(12) == 0 { "nxt".into() } else { "next".into() }, bones: (0..r.below(3)).map(|_| of(r)).collect(), weight: [1., 0.5][r.below(2)], start, fade, add: r.below(2) == 0 },
+        13 => Act::Spring { bone: of(r), stiff: [200., 60.][r.below(2)], damp: [10., 3.][r.below(2)], heavy: [0., 1.][r.below(2)] },
+        14 => [Act::Loop { blend: 0.02 + r.f() as f64 * 0.3 }, Act::Speed { by: 0.5 + r.f() as f64 }][r.below(2)].clone(),
+        15 => { let a = t(r) * 0.5; Act::Trim { start: a, end: if r.below(8) == 0 { long * 2. } else { a + (long - a) * (0.4 + 0.6 * r.f() as f64) } } }
+        16 => [Act::Reverse, Act::Mirror][r.below(2)].clone(),
+        17 => { let turn = r.below(2) == 0; [Act::RootMotion { turn }, Act::InPlace { turn }][r.below(2)].clone() }
+        18 => Act::Turn { by: r.s() as f64 * 170., stand: ["", "next", "nxt"][[0, 0, 0, 1, 1, 2][r.below(6)]].into() },
+        _ => {
+            let legs = act::gait(f, &a_walk()).map_or(0.9, |g| g.2);
+            let mut w = any_walk(f, r, legs);
+            if r.below(3) == 0 { w.path = (0..1 + r.below(2)).map(|k| [r.s() as f64 * legs, -(k as f64 * 2. + 1.) * legs]).collect() }
+            if r.below(3) == 0 { w.turn = r.s() as f64 * 90. }
+            if r.below(3) == 0 { w.start = Some(if r.below(2) == 0 { String::new() } else { "next".into() }) }
+            if r.below(3) == 0 { w.stop = Some(String::new()) }
+            if r.below(8) == 0 { w.over = Some(if r.below(2) == 0 { Vec::new() } else { vec!["table".into()] }) }
+            Act::Walk(Box::new(w))
+        }
+    }
+}
+pub fn works(what: &str, f: &Figure, r: &mut Rng, times: usize, said: &mut Said) -> usize {
+    let mut n = 0;
+    let mut f = f.clone();
+    if f.morphs.is_empty() { f.morphs = ["smile", "blink_l"].iter().map(|n| rig::Morph { name: n.to_string(), moves: Vec::new() }).collect() }
+    let f = &f;
+    for i in 0..times {
+        let (mut keep, mut mem) = (Keep::default(), Mem::new());
+        let m = &mut *mem as M;
+        let cf = body(&mut keep, f);
+        let mut next = any_clip(f, r);
+        next.name = "next".into();
+        let cn = keep.clip(&next);
+        let (done, cdone) = (vec![next], keep.list(vec![cn]));
+        let mut c = match i % 3 { 0 => said_clip(f, r), 1 => low_clip(f, r), _ => { let mut c = any_clip(f, r); if r.below(2) == 0 { c.stage = laid(f, r) } if r.below(2) == 0 && !f.morphs.is_empty() { c.morphs = vec![vec![0.; f.morphs.len()]; c.frames.len()] } c } };
+        c.props.clear();
+        let mut k = said_full(m, &mut keep, &c);
+        let mut helped = Helped { f, keep: Keep::default() };
+        let h = helped.help(1);
+        let help = ActHelp { near: h.near, threads: 1 + (i % 2) as u32, of: null_mut(), fall: null(), face: null(), stand: h.stand };
+        let acts: Vec<(Act, NoSpan)> = (0..1 + r.below(5)).map(|k| (any_act(f, r, c.length() as f64, k), NoSpan::default())).collect();
+        let ways = read(m, &mut keep, unsafe { recipe_way_RActNoSpans() }, &acts).cast::<List<[u64; 1]>>();
+        for nth in 0..acts.len() {
+            if c.frames.len() < 3 { break }
+            let label = format!("{what}: {i}, {nth} of {acts:?}");
+            // As it goes for a whole clip: a walk that has a length of its own is given that much.
+            if let Act::Walk(w) = &acts[nth].0 {
+                let long = if w.path.is_empty() { act::stride(f, w).map(|s| s / w.speed * rig::turning::beats(w)) } else { act::along_path(f, w).map(|x| x.1) };
+                if let Ok(s) = long { let n = ((s * c.fps as f64).round() as usize).clamp(3, 200) + 1; c = Clip { fps: c.fps, looped: c.looped && w.start.is_none() && w.stop.is_none(), frames: vec![f.rest(); n], stage: c.stage.clone(), ..Clip::default() }; k = said_full(m, &mut keep, &c) }
+            }
+            let a = act::work(f, &mut c, nth, &acts, &done);
+            let mut why = null();
+            let ok = unsafe { act_work(m, &cf, &mut k, nth, *ways, cdone, &help, &mut why) };
+            let word = format!("{:?}", acts[nth].0).split(|c: char| !c.is_alphanumeric()).next().unwrap().to_string();
+            match &a {
+                Ok(()) => { assert!(ok, "{label}: {}", text(why)); n += 1; *said.entry(word).or_default() += 1; if c.notes.iter().any(|n| n.contains("short of its place")) { *said.entry("short".into()).or_default() += 1 } }
+                Err(e) => { assert!(!ok, "{label}: it went, {e}"); assert_eq!(e, &text(why), "{label}"); *said.entry(format!("{word}: no")).or_default() += 1 }
+            }
+            // What is refused half way is thrown away.
+            if a.is_err() { break }
+            same_whole(&label, &c, &k);
+            assert_eq!(c.expects.len(), k.expects.n, "{label}");
+        }
+    }
+    n
+}
