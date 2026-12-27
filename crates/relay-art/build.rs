@@ -10,5 +10,5 @@ fn main() {
     }
     files.sort();
     // No fused multiply-adds: the same numbers as the Rust, to the last bit.
-    b.files(&files).include("c").std("gnu11").opt_level(3).warnings(true).extra_warnings(true).flag("-ffp-contract=off").flag("-fno-math-errno").compile("relay_art_c");
+    b.files(&files).include("c").flag("-isystem").flag("c/other/webp").std("gnu11").opt_level(3).warnings(true).extra_warnings(true).flag("-ffp-contract=off").flag("-fno-math-errno").compile("relay_art_c");
 }
