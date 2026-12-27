@@ -158,7 +158,25 @@ typedef struct { uint32_t times; float wide; V3s points; Near3s near; } FxCells;
 FxCells *fx_cells(Mem *mem, float many, unsigned threads);
 float fx_cells_at(const FxCells *c, V3 q, uint32_t *who);                 // how far off the wall between two is, in the size of a cell, and which it is
 
+// ---- flame.c: fire and smoke in boxes
+typedef struct { V3 at[33]; } Axis;                                       // how far aside of the wick it is, sixteen places to its height
+/// FxBoxes with how deep in what burns each is (1 in its middle, 0 at its edge, less outside), how far up it, and how much of a thread of fire
+/// there is; in its own height, from its foot.
+typedef struct { V3 lo; float wide; size_t n[3]; V3s v; } FxBoxes;
+FxBoxes *fx_boxes(Mem *mem, V3 lo, V3 hi, float wide);                      // none of them filled
+V3 fx_boxes_hi(const FxBoxes *b);
+extern const V3 fx_torn[3];                                               // the colours of a fire that is torn: it is no white anywhere, but yellow, and red where it goes out
+/// Smoke or dust that lies in boxes, in heights of `h` from its foot: how thick it is at a place, and how high over a fire, which says how
+/// much of the light of a fire gets to it: `lit` is what it shows without and what with that. `much`: what a height of it hides.
+FxBall fx_veiled(Mem *mem, V3 foot, float h, V3 speed, V3 dark, V3 warm, float much, const FxBoxes *boxes);
+
+// ---- bed.c: what a fire of wood lies on
+bool fx_bed(Mem *mem, const FxNow *n, V3 foot, const V3 ramp[3], FxBall *out);
+bool fx_bed_chars(const FxNow *n, V3 foot, const V3 ramp[3], FxChar *out);
+
 // ---- the kinds
+FxGlow fx_flame(Mem *mem, const FxNow *n);
+FxGlow fx_blast(Mem *mem, const FxNow *n);
 FxGlow fx_orb(Mem *mem, const FxNow *n);
 FxGlow fx_beam(Mem *mem, const FxNow *n);
 FxGlow fx_lightning(Mem *mem, const FxNow *n);

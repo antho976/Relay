@@ -35,6 +35,9 @@ typedef struct {
     float casts;                 // how much more it lights than it is drawn: one that stands before a wall would else be drawn on white
     float gives;                 // how bright it is drawn, all through its middle: more, and it is no yellow any more but pale
 } FxLike;
+enum { FX_LIKES = 5 };
+extern const FxLike fx_likes[FX_LIKES];
+float fx_climbs(float size);                                              // seconds until what leaves the wick is at its tip
 LIST(Spot, Spots);
 typedef struct {
     Text name;
@@ -187,3 +190,11 @@ void fx_lit(FxGlows *g, V3 (*light)(void *of, V3 p), void *of, unsigned threads)
 V3 fx_along(const FxGlows *g, V3 o, V3 d, float far, float when, const FxPin *pin, FxDim dim, void *of, float *lets);
 /// What a path that aimed for the lights where it came from counts of it: `odds` of each of the picture's lights there.
 V3 fx_share(const FxGlows *g, V3 o, V3 d, float far, const float *odds, float pdf, FxDim dim, void *of);
+
+// ---- for a game: films and maps, from flame.c, blast.c, flying.c, water.c and maps.c
+/// How many pictures a side a flame's film has, and how many pixels wide each is; what one of them shows, in its height: how wide, how high,
+/// and how much of that is below its place. `light` makes a byte of how much core, main colour, edge (0, 1, 2) and blue (3) a place has.
+enum { FX_FLAME_SIDE = 8, FX_FLAME_WIDE = 256 };
+void fx_flame_card(const FxLike *like, float wide, float out[3]);
+typedef uint8_t (*FxLight)(void *of, size_t which, float much);
+Bytes fx_flame_film(Mem *mem, const FxAsk *ask, const Eye *eye, FxLight light, void *of, unsigned threads);

@@ -269,15 +269,21 @@ fn kinds(which: &[&str]) {
             if i > 2 { v["speed"] = json!(0.3 + 2. * u(0)); v["loop"] = json!(1. + 6. * u(1)); v["glow"] = json!(3. * u(2)); }
             if i % 4 == 3 { v["size"] = json!(0.05 + 1.5 * u(3)); }
             if i % 5 == 4 { v["sparks"] = json!(2.5 * u(4)); v["color"] = json!((["void", "#3080ff", "moon"][i as usize / 5])); }
-            let more: &[(&str, f32, f32)] = match *kind { "orb" => &[("wisps", 0., 2.), ("rings", 0., 6.)], "beam" | "stream" => &[("many", 0., 2.), ("twist", -4., 4.), ("bend", -1., 1.)], "lightning" => &[("many", 0., 2.), ("rate", 0.2, 8.), ("bend", -1., 1.)], "ring" => &[("rings", 0., 7.), ("runes", 0., 2.), ("points", 0., 9.)], "trail" => &[("many", 0., 2.)], "aura" => &[("wisps", 0., 2.), ("rise", 0., 2.)], "shield" => &[("cells", 0., 2.5), ("rings", 0., 6.)], _ => &[] };
+            let more: &[(&str, f32, f32)] = match *kind { "orb" => &[("wisps", 0., 2.), ("rings", 0., 6.)], "beam" | "stream" => &[("many", 0., 2.), ("twist", -4., 4.), ("bend", -1., 1.)], "lightning" => &[("many", 0., 2.), ("rate", 0.2, 8.), ("bend", -1., 1.)], "ring" => &[("rings", 0., 7.), ("runes", 0., 2.), ("points", 0., 9.)], "trail" => &[("many", 0., 2.)], "flame" => &[("wide", 0.4, 2.5), ("smoke", 0., 2.)], "explosion" => &[("many", 0., 2.), ("smoke", 0., 2.), ("dust", 0., 3.)], "aura" => &[("wisps", 0., 2.), ("rise", 0., 2.)], "shield" => &[("cells", 0., 2.5), ("rings", 0., 6.)], _ => &[] };
             if i > 1 { for (j, (k, lo, hi)) in more.iter().enumerate() { v[*k] = json!(lo + (hi - lo) * u(10 + j as u32)); } }
             if i % 6 == 5 && *kind == "ring" { v["facing"] = json!((["eye", "front"][i as usize / 6 % 2])); }
             if i % 3 == 2 && matches!(*kind, "beam" | "lightning" | "stream") { v["strike"] = json!(false); v["source"] = json!(i % 2 == 0); }
+            if *kind == "flame" {
+                v["like"] = json!((["candle", "torch", "campfire", "lantern", "brazier"][i as usize % 5]));
+                if i > 6 { v["wind"] = json!([2. * u(20) - 1., u(21), 0.2 * u(22)]); }
+                if i % 6 == 2 { v["coals"] = json!(0); }
+                if i % 3 != 2 { v["smoke"] = json!(0); }
+            }
             let a = ask(v);
             let moments = [1, 1, 3, 5][i as usize % 4];
             let places: Vec<V3> = if two { let mut p = vec![[-0.9, 0.1, 1.6], [0.8, -0.2, 0.3 + 1.5 * u(6)]]; if i % 5 == 1 { p.insert(1, [0.1, 0.7, 1.9]); p.push([1., -0.4, -0.2]) } p } else { vec![[0.1, -0.05, 1.]] };
             let c = Case {
-                time: 0.61 * i as f32, open: if moments > 1 { 0.02 + 0.05 * u(7) } else { 0. }, here: heres(&places, moments, [0.12, 0.05, -0.03], if *kind == "trail" { 9 } else { 0 }, i % 2 == 1), body: if *kind == "aura" { body() } else { Vec::new() },
+                time: 0.61 * i as f32, open: if moments > 1 { 0.02 + 0.05 * u(7) } else { 0. }, here: heres(&places, moments, [0.12, 0.05, -0.03], if *kind == "trail" || *kind == "flame" && i % 3 == 1 { 9 } else { 0 }, i % 2 == 1), body: if *kind == "aura" { body() } else { Vec::new() },
                 eye: eye([0.4, -4. + 1.5 * u(8), 1.3 + u(9)], [0., 0., 0.9], i % 7 == 6, if i % 3 == 1 { 0.03 } else { 0. }), across: [200, 480, 96][i as usize % 3], exposure: [1., 0.6, 7.][i as usize / 2 % 3], film: i % 2 == 0, ask: a,
             };
             case(&c, &format!("{kind} {i}"), &mut n);
@@ -293,3 +299,5 @@ fn kinds(which: &[&str]) {
 fn balls_and_places_from_one_to_another() { kinds(&["orb", "beam", "lightning", "stream"]) }
 #[test]
 fn rings_shields_and_bodies() { kinds(&["ring", "trail", "shield", "aura"]) }
+#[test]
+fn flames() { kinds(&["flame"]) }
