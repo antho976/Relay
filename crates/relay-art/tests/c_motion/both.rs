@@ -723,4 +723,99 @@ pub fn feet(what: &str, f: &Figure, r: &mut Rng, times: usize) -> usize {
     }
     n
 }
+
+// ---- what is told of a clip
+#[repr(C)] #[derive(Clone, Copy)] pub struct CJson { kind: u8, log: u8, n: usize, p: *const c_void }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CJsonPair { key: *const u8, len: usize, is: CJson }
+pub fn json(j: &CJson) -> serde_json::Value {
+    use serde_json::Value as V;
+    unsafe {
+        let t = |p: *const u8, n: usize| String::from_utf8(std::slice::from_raw_parts(p, n).to_vec()).unwrap();
+        match j.kind {
+            0 => V::Null, 1 => V::Bool(false), 2 => V::Bool(true),
+            3 => serde_json::from_str(&t(j.p.cast(), j.n)).unwrap(),
+            4 => V::String(if j.n == 0 { String::new() } else { t(j.p.cast(), j.n) }),
+            5 => V::Array((0..j.n).map(|i| json(&*j.p.cast::<CJson>().add(i))).collect()),
+            _ => V::Object((0..j.n).map(|i| { let p = &*j.p.cast::<CJsonPair>().add(i); (t(p.key, p.len), json(&p.is)) }).collect()),
+        }
+    }
+}
+/// Told in the very same letters.
+pub fn same_did(what: &str, a: &Clip, k: &CClip) {
+    let l = List::<CJson> { p: k.did.p.cast(), n: k.did.n, cap: k.did.cap };
+    assert_eq!(a.did.iter().map(|d| d.to_string()).collect::<Vec<_>>(), l.get().iter().map(|j| json(j).to_string()).collect::<Vec<_>>(), "{what}: told");
+}
+
+// ---- steps that turn, start, stop, follow a path
+#[repr(C)] #[derive(Clone, Copy)] pub struct TurnPlan { walk: *const c_void, turn: f64, start: P, stop: P, ground: *const CLand }
+extern "C" {
+    fn turning_needed(w: *const c_void) -> bool;
+    fn turning_beats(w: *const c_void) -> f64;
+    fn turning_length(path: List<[f64; 2]>, out: *mut f64, why: *mut Text) -> bool;
+    fn turning_standing(m: M, f: *const CFigure, w: *const c_void, h: *const WalkHelp, out: *mut P, why: *mut Text) -> bool;
+    fn turning_go(m: M, f: *const CFigure, c: *mut CClip, p: *const TurnPlan, h: *const WalkHelp, why: *mut Text) -> bool;
+    fn turning_heading(m: M, f: *const CFigure, c: *mut CClip, out: bool, why: *mut Text) -> bool;
+}
+pub fn turns(what: &str, f: &Figure, r: &mut Rng, times: usize) -> [usize; 3] {
+    use rig::{roam::ground::Ground, turning};
+    let mut keep = Keep::default();
+    let cf = body(&mut keep, f);
+    let long = relay_art::rig::act::gait(f, &a_walk()).map_or(0.9, |g| g.2);
+    let (mut fine, mut refused, mut frames) = (0, 0, 0);
+    for i in 0..times {
+        let (mut keep, mut mem) = (Keep::default(), Mem::new());
+        let m = &mut *mem as M;
+        let mut helped = Helped { f, keep: Keep::default() };
+        let help = helped.help(1 + (i % 2) as u32);
+        let kind = r.below(5);
+        let mut w = any_walk(f, r, long);
+        w.legs.clear();
+        if kind < 4 && r.below(3) > 0 { w.slope = [0.; 2] }
+        w.cycles = 1 + r.below(3) as u32;
+        let mut turn = 0.;
+        if kind == 0 { let by = r.s() as f64 * 200.; w = relay_art::recipe::Walk { style: w.style, slope: w.slope, ..act::on_the_spot(by) }; turn = by }
+        let start = r.below(2) == 0;
+        let stop = r.below(2) == 0;
+        if kind > 0 { w.start = start.then(String::new); w.stop = stop.then(String::new) }
+        if kind == 1 { turn = r.s() as f64 * 90. }
+        if kind == 2 { w.path = (0..1 + r.below(3)).map(|k| [r.s() as f64 * 1.5 * long, -(k as f64 * 2. + 1. + r.f() as f64) * long * 1.5]).collect() }
+        w.turn = turn;
+        let said = format!("{what}: {i}: {w:?}");
+        let mut seconds = None;
+        if kind == 2 {
+            let cp = keep.list(w.path.clone());
+            let (mut out, mut why) = (0., null());
+            let ok = unsafe { turning_length(cp, &mut out, &mut why) };
+            assert!(ok);
+            assert_eq!(d(turning::length(&w.path).unwrap()), d(out), "{said}: length");
+            if let Ok((v, s)) = act::along_path(f, &w) { w = v; seconds = Some(s) } else { refused += 1; continue }
+        }
+        let cw = walk(m, &mut keep, &w);
+        assert_eq!((turning::Plan::needed(&w), d(turning::beats(&w))), unsafe { (turning_needed(cw), d(turning_beats(cw))) }, "{said}");
+        let (mut p, mut why) = (none(), null());
+        let ok = unsafe { turning_standing(m, &cf, cw, &help, &mut p, &mut why) };
+        let stood = match turning::standing(f, &w) { Ok(a) => { assert!(ok, "{said}: {}", text(why)); assert!(pose_bits(&a) == c_bits(&p), "{said}: standing"); a } Err(e) => { assert!(!ok); assert_eq!(e, text(why)); refused += 1; continue } };
+        let other = stirred(f, r, 0.05);
+        let pose = |is: bool, r: &mut Rng| is.then(|| if r.below(4) == 0 { other.clone() } else { stood.clone() });
+        let (start, stop) = (pose(w.start.is_some(), r), pose(w.stop.is_some(), r));
+        let seconds = seconds.unwrap_or_else(|| if w.speed > 0. { act::stride(f, &w).unwrap_or(1.) / w.speed * turning::beats(&w) } else { turning::beats(&w) * (0.6 + r.f() as f64) }) * if r.below(12) == 0 { 1.2 } else { 1. };
+        let fps = [30f32, 24., 60.][r.below(3)];
+        let mut a = Clip { fps, looped: w.start.is_none() && w.stop.is_none() && r.below(2) == 0, frames: vec![f.rest(); ((seconds * fps as f64).round() as usize).max(2) + 1], ..Clip::default() };
+        let mut c = keep.clip(&a);
+        let (stage, cs) = stages(&mut keep, m, r, long as f32 * 3.);
+        let scene = kind == 4;
+        let (ground, mut land) = (if scene { Ground::scene(&stage, &[]).unwrap() } else { Ground::slope(w.slope) }, unsafe { std::mem::zeroed::<CLand>() });
+        if scene { assert!(unsafe { ground_scene(m, cs, none(), help.near, &mut land, &mut why) }) } else { land.tilt = CQuat(ground.tilt) }
+        let cp = TurnPlan { walk: cw, turn, start: start.as_ref().map_or(none(), |p| keep.pose(p)), stop: stop.as_ref().map_or(none(), |p| keep.pose(p)), ground: &land };
+        let ok = unsafe { turning_go(m, &cf, &mut c, &cp, &help, &mut why) };
+        match turning::go(f, &mut a, &turning::Plan { walk: &w, turn, start, stop, ground }) {
+            Ok(()) => { assert!(ok, "{said}: {}", text(why)); same_clip(&said, &a, &c); same_roam(&said, &a.roam, &c.roam); same_did(&said, &a, &c); fine += 1; frames += a.frames.len() }
+            Err(e) => { assert!(!ok, "{said}: {e}"); assert_eq!(e, text(why), "{said}"); refused += 1; continue }
+        }
+        let out = r.below(2) == 0;
+        let ok = unsafe { turning_heading(m, &cf, &mut c, out, &mut why) };
+        match turning::heading_to_root(f, &mut a, out) { Ok(()) => { assert!(ok); same_clip(&format!("{said}: heading"), &a, &c) } Err(e) => { assert!(!ok); assert_eq!(e, text(why)) } }
+    }
+    [fine, refused, frames]
+}
 #[allow(unused)] fn unused(_: &Clip) { let _: *mut c_void = null_mut(); }

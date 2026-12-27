@@ -56,3 +56,10 @@ fn walks() {
 fn grounds() { println!("{}", both::grounds(&bodies()[0].1, &mut Rng(6), 150)) }
 #[test]
 fn feet() { let mut r = Rng(7); for (what, f) in bodies() { println!("{what}: {}", both::feet(what, f, &mut r, 6)) } }
+
+#[test]
+fn turns() {
+    let mut r = Rng(8);
+    let times = std::env::var("TIMES").map_or(20, |t| t.parse().unwrap());
+    for (what, f) in bodies() { println!("{what}: turns, refused, frames {:?}", both::turns(what, f, &mut r, times)) }
+}

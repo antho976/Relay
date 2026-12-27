@@ -201,3 +201,23 @@ bool limb_knee_back(const size_t limb[3], Pose rest) {
     V3 up = AT(rest, limb[0]).t, l = unit(sub(AT(rest, limb[2]).t, up)), knee = sub(AT(rest, limb[1]).t, up);
     return sub(knee, mul(l, dot(knee, l))).c[1] > 0.005f;
 }
+
+// ---- told
+void limb_tell(Mem *m, JsonPairs *o, const char *key, Json is) { PUSH(m, *o, (JsonPair){key, strlen(key), is}); }
+static Json number(Mem *m, const char *t, size_t n) {
+    Bytes b = {0};
+    SIZED(m, b, n);
+    copy(b.p, t, n);
+    return (Json){.kind = JSON_NUMBER, .n = n, .text = (const char *)b.p};
+}
+Json limb_real(Mem *m, double x) {
+    char t[REAL_ROOM];
+    if (!isfinite(x)) return (Json){.kind = JSON_NULL};
+    return number(m, t, real_text(x, t));
+}
+Json limb_whole(Mem *m, uint64_t x) { const char *t = rig_words(m, "%llu", (unsigned long long)x); return number(m, t, strlen(t)); }
+void limb_did(Mem *m, Clip *c, const char *what, Json is) {
+    JsonPairs o = {0};
+    limb_tell(m, &o, what, is);
+    PUSH(m, c->did, limb_object(o));
+}

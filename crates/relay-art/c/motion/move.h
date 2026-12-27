@@ -64,6 +64,17 @@ void limb_along(Keys k, size_t wide, double t, double round, float *out);
 static inline float limb_along1(Keys k, double t, double round) { float o; limb_along(k, 1, t, round, &o); return o; }
 static inline V3 limb_along3(Keys k, double t, double round) { V3 o; limb_along(k, 3, t, round, o.c); return o; }
 
+/// What was done to a clip, for its `did`: an object of one key made of what is told, thing by thing.
+LIST(JsonPair, JsonPairs);
+void limb_tell(Mem *m, JsonPairs *o, const char *key, Json is);
+Json limb_real(Mem *m, double x);                                           // as serde_json's `json!` has it: null for what is no number
+Json limb_whole(Mem *m, uint64_t x);
+static inline Json limb_said(const char *s) { return (Json){.kind = JSON_TEXT, .n = strlen(s), .text = s}; }
+static inline Json limb_flag(bool is) { return (Json){.kind = is ? JSON_TRUE : JSON_FALSE}; }
+static inline Json limb_object(JsonPairs o) { return (Json){.kind = JSON_OBJECT, .n = o.n, .pairs = o.p}; }
+void limb_did(Mem *m, Clip *c, const char *what, Json is);
+static inline double limb_near(double x, double by) { return round(x * by) / by; }
+
 // ---- manner.c
 typedef struct {
     double long_; RRealOpt stand; double lift, bob, sway, twist, list, turn, roll, swing; RRealOpt narrow; double crouch, strike, push; RRealOpt lands;
@@ -399,3 +410,15 @@ void walk_swung(double p, double strike, double push, double *tip, double *with)
 float walk_round(const Leg *l, double long_, double p);
 FootAt walk_foot(const WalkSteps *s, const Leg *l, double at);
 bool walk_lay(Mem *m, const Figure *f, Clip *c, const RWalk *w, const WalkHelp *help, const char **why);
+
+// ---- turning.c: steps round a curve or along a path, that start or stop, and turning on the spot
+/// What the steps are to do. `turn`: degrees to its left through the whole clip, on the spot where it does not walk; `start`, `stop`: poses it
+/// starts from and comes to, none for one that is walking already.
+typedef struct { const RWalk *walk; double turn; Pose start, stop; const Land *ground; } TurnPlan;
+bool turning_needed(const RWalk *w);                                        // whether the plain walk will not do
+double turning_beats(const RWalk *w);                                       // how many cycles a clip is long, with its coming to rest
+bool turning_length(D2s path, double *out, const char **why);
+bool turning_standing(Mem *m, const Figure *f, const RWalk *w, const WalkHelp *help, Pose *out, const char **why);
+bool turning_go(Mem *m, const Figure *f, Clip *c, const TurnPlan *plan, const WalkHelp *help, const char **why);
+/// The way the trunk faces given to the root, smoothed; or, with `take_out`, taken out of the clip.
+bool turning_heading(Mem *m, const Figure *f, Clip *c, bool take_out, const char **why);
