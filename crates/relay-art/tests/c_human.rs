@@ -11,6 +11,8 @@ mod both;
 mod skins;
 #[path = "c_human/heads.rs"]
 mod heads;
+#[path = "c_human/casts.rs"]
+mod casts;
 
 use rig::Rng;
 
@@ -52,3 +54,9 @@ fn cages_and_busts() { assert!(heads::made_up(&mut Rng(7), many(60)) > 100_000) 
 
 #[test]
 fn chins() { assert!(heads::heavy(&mut Rng(8), many(12)) > 100_000) }
+
+#[test]
+fn scanned_heads() { assert!(heads::scanned(&mut Rng(9), many(40)) > 100_000) }
+
+#[test]
+fn heads_on_bodies() { assert!(casts::on_bodies(&mut Rng(10), many(60)) > 100_000) }
