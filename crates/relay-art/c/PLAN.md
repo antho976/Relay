@@ -323,6 +323,8 @@ shapes than the body give 0 for the rest; an event of a file that lasts less tha
 clip is told first may differ (`act::soon`); what to write instead (`fix`) is not carried for a shape too thin and for physics; marks on a skin are known
 by the whole figure's recipe, so they are found again more often; what hangs on a figure is built for each figure anew. Not in C yet, and refused
 as such: hair in the colours of a beast's paint. The manifest (src/service.rs) and src/rig/calls.rs wait for film, view and the service.
+A slip of the Rust kept as it is (src/rig/make.rs, where `pressed` is laid on what `cloth::detailed` makes): an inner `i` hides the outer one, so a painted
+garment's fine make is pressed by the thickness of the first part of the figure, not its own. To be put right in both at once.
 Cloth and the bodies it falls on are made once a recipe and kept to its end (fig/cloths.h), one asker at a time: the Rust keeps six bodies and lets two
 be made at once. Of a figure whose cloth fails the first garment in the recipe's order is told.
 

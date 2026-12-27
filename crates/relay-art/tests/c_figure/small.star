@@ -285,3 +285,13 @@ f.grip("hand_r")
 f.shoes("ankle", "Leather")
 f.done()
 f.clip("Walk", loop=True).walk(speed=1.2)
+
+# --- light plates on painted cloth, and a jewel mounted on what was thinned
+f = Figure("SK_Plated")
+f.human(tris=6000)
+f.add(cloth.wear("trousers", on=f), "Denim")
+f.add(cloth.wear("shirt", on=f), "Linen")
+f.armor(["breastplate", "backplate", "belt", "greave"], "Steel", trim="Brass")
+f.add(solid.ball(.02), "Jewel", at="spine_03@0", bone="spine_03")
+f.texture({"Skin": tex.like("skin"), "Steel": tex.like("steel"), "Linen": tex.like("linen")}, size=512)
+f.done(lods=[.4])
