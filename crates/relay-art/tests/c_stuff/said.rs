@@ -151,7 +151,14 @@ impl Read<'_> {
             20 => if !self.is("None") { self.want("Some("); to.write(1); self.walk(inner(), to.add(w.v)); self.want(")") },
             21 => { self.want("{"); let of = inner(); let two = std::slice::from_raw_parts(of.parts, 2); self.list(of, to, "}", |s, p| { s.walk(&*(two[0].of.unwrap())(), p.add(two[0].at)); s.want(": "); s.walk(&*(two[1].of.unwrap())(), p.add(two[1].at)) }) }
             // What is to come, a skin's marks and a beast: told by the Rust in words that cannot be read again.
-            22..=24 => self.pass(),
+            22 | 24 => self.pass(),
+            // Known by its key alone: whose marks they are the C asks for.
+            23 => {
+                let from = self.at;
+                if self.is("Marks { key: [") { for i in 0..32 { if i > 0 { self.want(", ") } let x = self.word(); to.add(i).write(x.parse().unwrap()) } }
+                self.at = from;
+                self.pass()
+            }
             other => panic!("a way of kind {other}"),
         }
     }
