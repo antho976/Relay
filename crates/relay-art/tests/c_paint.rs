@@ -849,3 +849,99 @@ fn what_is_kept_on_the_disk_is_the_same() {
     }
     println!("from the disk: {} MB the same, {spoilt} spoilt files passed over", n >> 20);
 }
+
+// ---- pictures of painted models
+#[repr(C)] #[derive(Clone, Copy)] struct CEye { turn: f32, tilt: f32, zoom: f32, is_at: bool, at: V3 }
+#[repr(C)] #[derive(Clone, Copy)] struct CShotStuff { is: bool, color: [f64; 3], glow: [f64; 3], rough: f64, metal: f64, power: f64, sheer: f64, glass: f64, cut: f64 }
+#[repr(C)] struct CShotOf { mesh: *const CMesh, mats: List<*const c_char>, maps: *const CMaps, stuffs: List<CShotStuff> }
+#[repr(C)] #[derive(Clone, Copy)] struct CPane { view: *const c_char, flat: bool, across: f32, up: f32, area: [u32; 4] }
+#[repr(C)] struct CPicture { wide: u32, high: u32, rgba: List<u8>, panes: List<CPane> }
+extern "C" {
+    fn shot_lit(m: *mut Mem, f: *const CShotOf, show: u32, views: u32, size: u32, eye: CEye, threads: u32, out: *mut CPicture) -> *const c_char;
+    fn shot_maps(m: *mut Mem, maps: *const CMaps, show: u32, size: u32, threads: u32, out: *mut CPicture) -> *const c_char;
+    fn shot_layout(m: *mut Mem, f: *const CShotOf, size: u32, threads: u32, out: *mut CPicture) -> *const c_char;
+    fn shot_slab(m: *mut Mem, metres: f32) -> CMesh;
+}
+/// The Rust's own pictures, as the C has a model's.
+fn maps_c(r: &relay_art::tex::Maps, k: &mut field::Kept) -> CMaps {
+    let mut c: CMaps = unsafe { std::mem::zeroed() };
+    (c.size, c.material) = (r.size, k.text(&r.material));
+    let files = k.list(r.files.iter().map(|f| CPic { is: f.0 as u32, png: List::of(&f.1[..]) }).collect::<Vec<_>>());
+    c.files = List { p: files.p, n: files.n, cap: files.cap };
+    let others: Vec<CMaps> = r.others.iter().map(|m| maps_c(m, k)).collect();
+    let others = k.list(others);
+    c.others = List { p: others.p, n: others.n, cap: others.cap };
+    c
+}
+fn same_picture(what: &str, r: Result<relay_art::view::Sheet, String>, f: impl FnOnce(*mut Mem, *mut CPicture) -> *const c_char) -> usize {
+    let (mut m, mut out): (_, CPicture) = (Mem::new(), unsafe { std::mem::zeroed() });
+    let why = f(&mut *m, &mut out);
+    let r = match r { Ok(r) => r, Err(e) => { assert!(!why.is_null(), "{what}: {e}"); assert_eq!(text(why), e); return 0 } };
+    assert!(why.is_null(), "{what}: {}", text(why));
+    assert_eq!((r.width, r.height), (out.wide, out.high), "{what}");
+    if let Some(i) = r.rgba.iter().zip(out.rgba.get()).position(|(a, b)| a != b) {
+        let n = r.rgba.iter().zip(out.rgba.get()).filter(|(a, b)| a != b).count();
+        panic!("{what}: {n} of {} apart, the first at {}, {}: {} {}", r.rgba.len(), i / 4 % r.width as usize, i / 4 / r.width as usize, r.rgba[i], out.rgba.get()[i])
+    }
+    let panes: Vec<_> = r.panes.iter().map(|p| (p.view.clone(), p.across.map(b), p.up.map(b), p.area)).collect();
+    assert_eq!(panes, out.panes.get().iter().map(|p| (text(p.view), p.flat.then_some(b(p.across)), p.flat.then_some(b(p.up)), p.area)).collect::<Vec<_>>(), "{what}");
+    r.rgba.len()
+}
+#[test]
+fn pictures_of_models_are_the_same() {
+    use relay_art::tex::{shot, stuff::Stuff};
+    use relay_art::view::Views;
+    use shot::Show;
+    const SHOWS: [Show; 14] = [Show::Textured, Show::Clay, Show::Checker, Show::Uv, Show::Maps, Show::Color, Show::Normal, Show::Orm, Show::Ao, Show::Rough, Show::Metal, Show::Height, Show::Edge, Show::Glow];
+    const VIEWS: [Views; 5] = [Views::Sheet, Views::Front, Views::Side, Views::Top, Views::Solid];
+    let mut r = Rng(5);
+    let (mut n, mut time, mut many) = (0, [0.; 2], 0);
+    let all: Vec<Thing> = things(&every_stuff(), "stuffs").into_iter().chain(wild_things(11)).chain(wild_things(12)).chain(things(&std::fs::read_to_string("recipes/textures.star").unwrap(), "textures.star").into_iter().take(3)).collect();
+    for (i, x) in all.iter().enumerate() {
+        let mut t = x.t.clone();
+        for m in &mut t.mats { if (r.next() % (3)) == 0 { if let Some(l) = m.1.layers.last_mut() { l.alpha = Some(Field::Ao(0.05)) } } }
+        if i % 3 == 1 { t.mats.pop(); }
+        if i % 4 == 2 && x.f.mats.len() > 2 { t.sets = (1..3).map(|k| relay_art::tex::Set { name: format!("Set{k}"), mats: vec![x.f.mats[k].clone()], size: 100, margin: 3 }).collect() }
+        t.size = t.size.min(1024);
+        let mut f = x.f.clone();
+        if i % 7 != 6 { relay_art::tex::apply(&mut f, x.high.clone(), x.own, &t, x.shade, &relay_art::tex::Kept::default()).unwrap(); }
+        // What some of them are said to be: glass, gauze, a lamp, or no more than a colour.
+        let stuffs: Vec<Stuff> = f.mats.iter().filter_map(|m| ((r.next() % (3)) > 0).then(|| {
+            let mut s = Stuff::like(["glass", "veil", "lamp", "steel", "ember", "foliage"][(r.next() % (6)) as usize]).unwrap_or_default();
+            s.name = m.clone();
+            if (r.next() % (4)) == 0 { s.cut = Some(0.3) }
+            s
+        })).collect();
+        let told: Vec<CShotStuff> = f.mats.iter().map(|m| stuffs.iter().find(|s| s.name == *m).map_or(CShotStuff { is: false, color: [0.; 3], glow: [0.; 3], rough: 0., metal: 0., power: 0., sheer: 0., glass: 0., cut: 0. }, |s| {
+            let g = s.guess();
+            CShotStuff { is: true, color: g.0, glow: s.glow.unwrap_or_default(), rough: g.1, metal: g.2, power: s.power.unwrap_or(1.), sheer: s.sheer, glass: s.glass, cut: s.cut.unwrap_or(0.5) }
+        })).collect();
+        let mut k = field::Kept::default();
+        let names: Vec<_> = f.mats.iter().map(|n| k.text(n)).collect();
+        let maps = f.maps.as_ref().map(|m| maps_c(m, &mut k));
+        let g = give(&f.mesh);
+        let of = CShotOf { mesh: &g.m, mats: List::of(&names), maps: maps.as_ref().map_or(std::ptr::null(), std::ptr::from_ref), stuffs: List::of(&told) };
+        for j in 0..5usize {
+            let (show, views, size) = (if j < 3 { 0 } else { j - 2 }, (i + j) % 5, [200, 131, 60][j % 3]);
+            let threads = [8, 1][j % 2];
+            let mut e = shot::Eye { turn: (r.next() % (360)) as f32, tilt: (r.next() % (200)) as f32 - 100., zoom: [1., 3., 0.][j % 3], at: None };
+            if j == 2 { e.at = Some(f.mesh.positions[(r.next() % (f.mesh.positions.len() as u32)) as usize]) }
+            let ce = CEye { turn: e.turn, tilt: e.tilt, zoom: e.zoom, is_at: e.at.is_some(), at: e.at.unwrap_or_default() };
+            let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
+            let at = Instant::now();
+            let want = pool.install(|| shot::lit(&f, &stuffs, SHOWS[show], VIEWS[views], size, e));
+            time[0] += at.elapsed().as_secs_f64();
+            n += same_picture(&format!("{} lit {j}", x.name), Ok(want), |m, out| { let at = Instant::now(); let why = unsafe { shot_lit(m, &of, show as u32, views as u32, size, ce, threads as u32, out) }; time[1] += at.elapsed().as_secs_f64(); why });
+            many += 1;
+        }
+        if let (Some(m), Some(c)) = (&f.maps, &maps) {
+            for show in 4..14 { for size in [90, 700] { n += same_picture(&format!("{} maps {show}", x.name), shot::maps(m, SHOWS[show], size), |m, out| unsafe { shot_maps(m, c, show as u32, size, 8, out) }); many += 1 } }
+        }
+        if f.mesh.v2s("uv").is_some() { for size in [50, 640] { n += same_picture(&format!("{} layout", x.name), Ok(shot::layout(&f, size)), |m, out| unsafe { shot_layout(m, &of, size, 8, out) }); many += 1 } }
+        if let Some(m) = f.maps.as_ref().filter(|_| i < 2) {
+            let mut own = Mem::new();
+            both::same("slab", &shot::slab(m, 0.7).mesh, &both::take(&unsafe { shot_slab(&mut *own, 0.7) }));
+        }
+    }
+    println!("{many} pictures of {} models, {} MB the same; lit: Rust {:.2} s, C {:.2} s", all.len(), n >> 20, time[0], time[1]);
+}
