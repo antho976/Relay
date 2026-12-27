@@ -1,7 +1,6 @@
 // What a recipe says of a surface: src/tex/field.rs in C (patterns are in pattern.c), where it is told why each is done so.
 #include <float.h>
-#include <stdlib.h>
-#include "tex/eight.h"
+#include <string.h>
 #include "tex/field.h"
 
 // ------------------------------------------------------------------ to write them down
@@ -258,9 +257,13 @@ static float outside(V2 p, Loops loops, float w, float h) {
     bool within = false;
     for (size_t l = 0; l < loops.n; l++) {
         D2s loop = AT(loops, l);
+        const D2 *q = SPAN(loop, 0, loop.n);
+        float b[2];
+        if (loop.n) { b[0] = (float)q[0].c[0] * w; b[1] = (float)q[0].c[1] * h; }
         for (size_t i = 0; i < loop.n; i++) {
-            D2 q = AT(loop, i), r = AT(loop, i + 1 < loop.n ? i + 1 : 0);
-            float a[2] = {(float)q.c[0] * w, (float)q.c[1] * h}, b[2] = {(float)r.c[0] * w, (float)r.c[1] * h};
+            const D2 *r = &q[i + 1 < loop.n ? i + 1 : 0];
+            float a[2] = {b[0], b[1]};
+            b[0] = (float)r->c[0] * w; b[1] = (float)r->c[1] * h;
             float e[2] = {b[0] - a[0], b[1] - a[1]}, v[2] = {p.c[0] - a[0], p.c[1] - a[1]};
             float t = fwithin((v[0] * e[0] + v[1] * e[1]) / at_least(e[0] * e[0] + e[1] * e[1], 1e-12f), 0.f, 1.f);
             d = fleast(d, hypotf(v[0] - e[0] * t, v[1] - e[1] * t));
@@ -273,13 +276,14 @@ static float outside(V2 p, Loops loops, float w, float h) {
 static void stamped(const Field *f, const Batch *b, const Scene *s, Floats out) {
     const Put *put = NULL;
     for (size_t i = 0; i < s->stamps.n && !put; i++) if (field_same(&AT(s->stamps, i).f, f)) put = &AT(s->stamps, i);
-    if (!put) { FILL(out, 0.f); return; }
+    if (!put) { row_fill(out, 0.f); return; }
     const Stamp *t = f->stamp;
-    float w = (float)t->size.c[0] / 2.f, h = (float)t->size.c[1] / 2.f, soft = fmost((float)t->soft, b->px), ring = (float)t->ring;
+    const V3 at = put->at, ax = put->ways[0], ay = put->ways[1], az = put->ways[2], *p = SPAN(b->p, 0, b->p.n), *face = SPAN(b->n, 0, b->p.n);
+    const float deep = (float)t->deep, w = (float)t->size.c[0] / 2.f, h = (float)t->size.c[1] / 2.f, soft = fmost((float)t->soft, b->px), ring = (float)t->ring;
     for (size_t i = 0; i < b->p.n; i++) {
-        V3 d = v_sub(AT(b->p, i), put->at);
-        float x = v_dot(d, put->ways[0]) / w, y = v_dot(d, put->ways[1]) / h;
-        if (fabsf(v_dot(d, put->ways[2])) > (float)t->deep || v_dot(AT(b->n, i), put->ways[2]) < 0.1f || fabsf(x) > 1.3f || fabsf(y) > 1.3f) { AT(out, i) = 0.f; continue; }
+        V3 d = v_sub(p[i], at);
+        float x = v_dot(d, ax) / w, y = v_dot(d, ay) / h;
+        if (fabsf(v_dot(d, az)) > deep || v_dot(face[i], az) < 0.1f || fabsf(x) > 1.3f || fabsf(y) > 1.3f) { AT(out, i) = 0.f; continue; }
         float by = t->loops.n ? outside((V2){{x * w, y * h}}, t->loops, w, h) : (hypotf(x, y) - 1.f) * fleast(w, h);
         if (t->ring > 0.) by = fabsf(by + ring / 2.f) - ring / 2.f;
         AT(out, i) = smoothstep(0.5f - by / soft);
@@ -296,27 +300,13 @@ static void near_points(const Field *f, Batch *b, Floats out) {
     mid = v_mul(mid, 1.f / (float)(b->p.n ? b->p.n : 1));
     for (size_t i = 0; i < b->p.n; i++) far = fmost(far, v_len(v_sub(p[i], mid)));
     far += (float)f->a;
-    FILL(out, 0.f);
+    row_fill(out, 0.f);
     for (size_t k = 0; k < f->points.n; k++) {
         V3 q = narrow(AT(f->points, k));
         if (!(v_len(v_sub(q, mid)) < far)) continue;
-        for (size_t i = 0; i < b->p.n; i++) { V3 d = v_sub(p[i], q); o[i] = fmost(o[i], at_least(1.f - v_dot(d, d) * by, 0.f)); }
+        for (size_t i = 0; i < b->p.n; i++) { V3 d = v_sub(p[i], q); o[i] = at_least(o[i], at_least(1.f - v_dot(d, d) * by, 0.f)); }
     }
     for (size_t i = 0; i < b->p.n; i++) o[i] *= o[i];
-}
-
-HOT void joined(How how, float *a, const float *b, size_t n) {
-#define JOIN(with8, with1) do { size_t i = 0; \
-        for (; i + LANES <= n; i += LANES) { F8 x, y; load8(a + i, &x); load8(b + i, &y); x = (with8); store8(&x, a + i); } \
-        for (; i < n; i++) { float x = a[i], y = b[i]; a[i] = (with1); } } while (0)
-    switch (how) {
-        case ADD: JOIN(x + y, x + y); break;
-        case SUB: JOIN(x - y, x - y); break;
-        case MUL: JOIN(x * y, x * y); break;
-        case MIN: JOIN(LEAST8(x, y), fleast(x, y)); break;
-        case MAX: JOIN(MOST8(x, y), fmost(x, y)); break;
-    }
-#undef JOIN
 }
 
 void field_run(const Field *f, Batch *b, const Scene *s, Floats out) {
@@ -325,19 +315,19 @@ void field_run(const Field *f, Batch *b, const Scene *s, Floats out) {
     if (!n) return;
     float *o = out.p;
     switch (f->is) {
-        case F_NUM: FILL(out, (float)f->a); break;
+        case F_NUM: row_fill(out, (float)f->a); break;
         case F_NOISE: batch_pattern(b, s, &f->noise, out); break;
         case F_AO: case F_EDGE: case F_CAVITY: case F_THIN: case F_PROUD: case F_BESIDE: {
             const Small *p = NULL;
             for (size_t i = 0; i < s->probes.n && !p; i++) if (field_same(&AT(s->probes, i).f, f)) p = &AT(s->probes, i).small;
-            if (!p) { FILL(out, f->is == F_AO ? 1.f : 0.f); break; }
+            if (!p) { row_fill(out, f->is == F_AO ? 1.f : 0.f); break; }
             for (size_t i = 0; i < n; i++) { V2 at = AT(b->uv, i); o[i] = small_at(p, at.c[0], at.c[1]); }
             break;
         }
         case F_RAISED: case F_SUNK: {
             const Relief *r = NULL;
             for (size_t i = 0; i < s->relief.n && !r; i++) if (AT(s->relief, i).wide == f->a) r = &AT(s->relief, i).r;
-            if (!r) { FILL(out, 0.f); break; }
+            if (!r) { row_fill(out, 0.f); break; }
             float up = f->is == F_RAISED ? 1.f : -1.f, by = (float)f->b;
             for (size_t i = 0; i < n; i++) o[i] = fwithin(up * ((float)AT(r->v, AT(b->at, i)) * r->by) / by, 0.f, 1.f);
             break;
@@ -354,15 +344,10 @@ void field_run(const Field *f, Batch *b, const Scene *s, Floats out) {
         }
         case F_TOWARD: {
             V3 p = narrow(f->p), e = v_sub(narrow(f->q), p);
-            float l = at_least(v_dot(e, e), 1e-12f);
-            for (size_t i = 0; i < n; i++) o[i] = fwithin(v_dot(v_sub(b->p.p[i], p), e) / l, 0.f, 1.f);
+            row_toward(b->p, p, e, at_least(v_dot(e, e), 1e-12f), out);
             break;
         }
-        case F_BALL: {
-            V3 at = narrow(f->p), r = narrow(f->q);
-            for (size_t i = 0; i < n; i++) { V3 d = v_sub(b->p.p[i], at); o[i] = v_len(v3(d.c[0] / r.c[0], d.c[1] / r.c[1], d.c[2] / r.c[2])); }
-            break;
-        }
+        case F_BALL: row_ball(b->p, narrow(f->p), narrow(f->q), out); break;
         case F_ROOM: {
             V3 p = narrow(f->p), q = narrow(f->q);
             for (size_t i = 0; i < n; i++) {
@@ -374,13 +359,13 @@ void field_run(const Field *f, Batch *b, const Scene *s, Floats out) {
         }
         case F_LINE: {
             Offs l;
-            if (!batch_line(b, s, f->line, &l)) { FILL(out, 1.f); break; }
+            if (!batch_line(b, s, f->line, &l)) { row_fill(out, 1.f); break; }
             for (size_t i = 0; i < n; i++) { Off x = AT(l, i); o[i] = f->k == LINE_OFF ? x.off : f->k == LINE_SIDE ? x.off * x.side : x.along; }
             break;
         }
         case F_STITCH: {
             Offs l;
-            if (!batch_line(b, s, f->line, &l)) { FILL(out, 0.f); break; }
+            if (!batch_line(b, s, f->line, &l)) { row_fill(out, 0.f); break; }
             float length = (float)f->stitch.length, gap = (float)f->stitch.gap, off = (float)f->stitch.off, thick = fmost((float)f->stitch.wide / 2.f, b->px * 0.8f);
             for (size_t i = 0; i < n; i++) {
                 Off q = AT(l, i);
@@ -404,7 +389,7 @@ void field_run(const Field *f, Batch *b, const Scene *s, Floats out) {
             }
             break;
         case F_MARK: {
-            FILL(out, 0.f);
+            row_fill(out, 0.f);
             const Mark *m = NULL;
             for (size_t i = 0; i < s->marks.n && !m; i++) if (!strcmp(AT(s->marks, i).name, f->name)) m = &AT(s->marks, i);
             if (m) for (size_t i = 0; i < n && i < b->of.n; i++) {
@@ -416,7 +401,7 @@ void field_run(const Field *f, Batch *b, const Scene *s, Floats out) {
         case F_OP: {
             // Of two multiplied the cheaper goes first: where it is nothing the other is not worked out, and the product is the same.
             size_t many = f->of.n, had = batch_rows(b);
-            if (!many) { FILL(out, 0.f); break; }
+            if (!many) { row_fill(out, 0.f); break; }
             bool swap = f->k == MUL && many == 2 && dear(&AT(f->of, 1), s) * 2 < dear(&AT(f->of, 0), s);
             field_run(&AT(f->of, swap ? 1 : 0), b, s, out);
             Floats two = batch_row(b, 1);
@@ -425,15 +410,14 @@ void field_run(const Field *f, Batch *b, const Scene *s, Floats out) {
                 // Nothing times anything is nothing: a mark the shape does not have costs no noise.
                 if (f->k == MUL) { size_t i = 0; while (i < n && o[i] == 0.f) i++; if (i == n) break; }
                 field_run(g, b, s, two);
-                joined((How)f->k, o, SPAN(two, 0, n), n);
+                row_join((How)f->k, out, two);
             }
             batch_give(b, had);
             break;
         }
         case F_STEP: {
             field_run(&AT(f->of, 0), b, s, out);
-            const float a = (float)f->a, by = 1.f / (float)(f->b - f->a);
-            EACH(o, n, ({ F8 t = WITHIN8((v - a) * by, 0.f, 1.f); t * t * (3.f - 2.f * t); }), smoothstep((v - a) * by));
+            row_step(out, (float)f->a, 1.f / (float)(f->b - f->a));
             break;
         }
         case F_CURVE: {

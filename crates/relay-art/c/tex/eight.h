@@ -2,7 +2,7 @@
 // lanes up and works them out one by one. They are handed over by their address: how one goes by value depends on the processor.
 #pragma once
 #include <string.h>
-#include "base/safe.h"
+#include "tex/vec.h"
 
 #define HOT static inline __attribute__((always_inline))
 /// `name` twice, for a processor that works eight at a time and for one that does not, and picked when it is called.
@@ -26,14 +26,23 @@ typedef uint32_t U8 __attribute__((vector_size(32)));
 #define ABS8(a) ((F8)((U8)(a) & 0x7fffffffu))
 HOT void load8(const float *from, F8 *to) { memcpy(to, from, sizeof *to); }
 HOT void store8(const F8 *from, float *to) { memcpy(to, from, sizeof *from); }
-/// Every number `x` of a row of `n` made anew, eight at a time and then the rest: `with8` and `with1` say how, of `v`.
-#define EACH(x, n, with8, with1) do { \
-        float *x_ = (x); size_t n_ = (n), i = 0; \
-        for (; i + LANES <= n_; i += LANES) { F8 v; load8(x_ + i, &v); v = (with8); store8(&v, x_ + i); } \
-        for (; i < n_; i++) { float v = x_[i]; x_[i] = (with1); } } while (0)
 /// Rust's clamp, min and max of eights: what is no number stays one in a clamp, and loses in the others.
 #define WITHIN8(x, lo, hi) ({ F8 w_ = (x); PICK(w_ < (lo), ALL8(lo), PICK(w_ > (hi), ALL8(hi), w_)); })
 #define MOST8(a, b) ({ F8 p_ = (a), q_ = (b); PICK((p_ > q_) | (q_ != q_), p_, q_); })
 #define LEAST8(a, b) ({ F8 p_ = (a), q_ = (b); PICK((p_ < q_) | (q_ != q_), p_, q_); })
-/// The same against a number written in the code.
-#define AT_LEAST8(x, k) ({ F8 p_ = (x); PICK(p_ > (k), p_, ALL8(k)); })
+
+typedef struct { F8 c[3]; } P8;        // eight places
+/// Eight places from `from` on; past the end they are nowhere, and nobody asks what is found there.
+HOT void eight(const V3 *p, size_t from, size_t n, P8 *out) {
+    if (n - from >= LANES) {
+        p += from;
+        for (int k = 0; k < 3; k++) out->c[k] = (F8){p[0].c[k], p[1].c[k], p[2].c[k], p[3].c[k], p[4].c[k], p[5].c[k], p[6].c[k], p[7].c[k]};
+        return;
+    }
+    *out = (P8){0};
+    for (size_t l = 0; l < n - from; l++) for (int k = 0; k < 3; k++) out->c[k][l] = p[from + l].c[k];
+}
+HOT void put(const F8 *v, float *out, size_t from, size_t n) {
+    if (n - from >= LANES) { memcpy(out + from, v, sizeof *v); return; }
+    for (size_t l = 0; l < n - from; l++) out[from + l] = (*v)[l];
+}

@@ -861,7 +861,7 @@ fn how_fast() {
     let sc = SceneC::new(&st);
     let scene = std::ptr::from_ref(&sc.s) as usize;
     let time = |name: String, f: &Field| {
-        if !name.contains(&only) { return }
+        if !only.is_empty() && !only.split(',').any(|o| name.contains(o)) { return }
         let mut k = Kept::default();
         let cf = field_c(f, &mut k);
         let cfp = std::ptr::from_ref(&cf) as usize;
@@ -916,11 +916,50 @@ fn how_fast() {
         ("normal", Of::Normal, (0..LARGE * LARGE).map(|i| { let p = [(i % LARGE) as f32 * 0.02, (i / LARGE) as f32 * 0.02, 0.]; unit([noise::smooth(p, 1, [0; 3]), noise::smooth(p, 2, [0; 3]), 1.]).map(|x| x * 127.5 + 127.5) }).collect()),
     ] {
         let name = format!("dds {name} 2048");
-        if !name.contains(&only) { continue }
+        if !only.is_empty() && !only.split(',').any(|o| name.contains(o)) { continue }
         let [one, eight] = [0, 1].map(|k| { let mut px2 = None; race(|| { let p = px2.take().unwrap_or_else(|| px.clone()); pools[k].install(|| std::hint::black_box(bc::dds(p, LARGE, of))); }, || { std::hint::black_box(dds_c(&px, LARGE, of, [1, 8][k])); }) });
         say(&name, one, eight);
     }
 }
+/// A whole picture of each kind of pattern, row by row, once as it usually is and once with all it can have.
+#[test]
+fn whole_pictures_are_the_same() {
+    const SIDE: usize = 1024;
+    for tile in [None, Some(SIDE as f32 * 0.0005)] {
+        let st = stage(tile, SIDE);
+        KINDS.par_iter().for_each(|kind| {
+            let (mut sc, mut c) = (SceneC::new(&st), BatchC::new());
+            let usual = Pattern { wide: 0.4, shift: 0.5, ..Pattern::new(*kind, 0.03) };
+            let fields = [Field::Noise(usual.clone()), Field::Noise(Pattern { octaves: 0, rough: 0.65, warp: 0.4, boards: 0.1, stretch: [3., 1., 1.], ..usual })];
+            let mut b = batch(&st, &mut Dice(1), 256, 0, 0.0005);
+            for k in 0..SIDE * SIDE / 256 {
+                let mut new = Batch::default();
+                (new.px, new.n, new.of, new.wood) = (b.px, b.n, b.of, b.wood);
+                for i in 0..256 {
+                    let (x, y) = ((k * 256 + i) % SIDE, (k * 256 + i) / SIDE);
+                    let p = [x as f32 * 0.0005 - 0.25, y as f32 * 0.0005 - 0.25, 0.3];
+                    new.p.push(p);
+                    new.flat.push([p[0], p[1]]);
+                    new.part.push((x / 400) as u32);
+                    new.uv.push([x as f32 / 1024., y as f32 / 1024.]);
+                    new.at.push((k * 256 + i) as u32);
+                }
+                b = new;
+                c.of(&b);
+                let h = Host { s: &st.s, b: &b };
+                sc.s.above = above(&h);
+                for f in &fields {
+                    let (mut rust, mut is) = ([0f32; 256], [7f32; 256]);
+                    f.run(&b, &st.s, &mut rust);
+                    run_c(&field_c(f, &mut Kept::default()), &mut c, &sc.s, &mut is);
+                    same(&|| format!("piece {k} of a picture, tile {tile:?}: {f:?}"), &rust, &is);
+                }
+            }
+        });
+    }
+    told("whole pictures");
+}
+
 struct BatchHeld(BatchC);
 // SAFETY: made and used by one thread at a time.
 unsafe impl Send for BatchHeld {}

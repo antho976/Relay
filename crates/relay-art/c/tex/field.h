@@ -3,6 +3,7 @@
 // scans, how a carpenter or a mason would lay a part, lines laid on the shape) is handed in: `Above`.
 #pragma once
 #include "tex/noise.h"
+#include "tex/row.h"
 
 /// What each is: src/tex/field.rs, `Kind`.
 typedef enum {
@@ -49,7 +50,6 @@ typedef enum {
     F_ABOVE,                                            // what; k: how much work it is (`dear` in the Rust)
     F_KINDS
 } FieldIs;
-typedef enum { ADD, SUB, MUL, MIN, MAX } How;
 typedef enum { LINE_OFF, LINE_SIDE, LINE_ALONG } LineIs;
 
 LIST(D2s, Loops);

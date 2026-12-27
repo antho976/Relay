@@ -28,7 +28,8 @@ static inline float fmost(float a, float b) { return a > b || b != b ? a : b; }
 /// The same against a number that is written in the code.
 static inline float at_least(float x, float k) { return x > k ? x : k; }
 static inline float at_most(float x, float k) { return x < k ? x : k; }
-static inline float fwithin(float x, float lo, float hi) { return x < lo ? lo : x > hi ? hi : x; }
+/// Written so that it is two steps of the processor and no branch.
+static inline float fwithin(float x, float lo, float hi) { x = lo > x ? lo : x; return hi < x ? hi : x; }
 
 /// Rust's casts: what does not fit is the nearest that does, what is no number is 0.
 static inline int32_t to_i32(float x) {

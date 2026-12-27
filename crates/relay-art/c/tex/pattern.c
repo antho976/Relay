@@ -1,5 +1,5 @@
 // A pattern at every place of a batch: `Pattern::work` of src/tex/field.rs in C, where it is told why each is done so.
-#include "tex/eight.h"
+#include <string.h>
 #include "tex/field.h"
 
 static const Frame NO_FRAME = {.axes = {{{1.f, 0.f, 0.f}}, {{0.f, 1.f, 0.f}}, {{0.f, 0.f, 1.f}}}, .ends = {0.f, 1.f}};
@@ -56,7 +56,7 @@ static float fit(const Ask *a, float size, float stretch, int32_t *many) {
 /// A pattern finer than the picture can show is its own middle: anything else would shimmer.
 static float shown(const Ask *a, float size) { return smoothstep((size / at_least(a->b->px, 1e-9f) - 2.f) / 2.f); }
 /// Half lies over .5, a sixth over .66, one in forty over .82.
-static void even(Floats x) { EACH(x.p, x.n, WITHIN8(0.5f + 0.16f * v, 0.f, 1.f), fwithin(0.5f + 0.16f * v, 0.f, 1.f)); }
+static void even(Floats x) { row_even(x, 0.5f, 0.16f, false); }
 
 /// Along the grain of its piece and across it, each piece from another place of the noise.
 static V3 lies(const Ask *a, size_t i) {
@@ -140,11 +140,8 @@ static void fibres(const Ask *a, uint32_t octaves, bool much, Rich rich, V3s at,
         rich.seed = seed;
         if (much) noise_rich(here, rich, wrap, there); else noise_fbm(here, octaves, seed, wrap, there);
     }
-    if (much) even(out); else EACH(out.p, out.n, WITHIN8(0.5f + 0.5f * v, 0.f, 1.f), fwithin(0.5f + 0.5f * v, 0.f, 1.f));
+    if (much) even(out); else row_even(out, 0.5f, 0.5f, false);
 }
-
-/// `mean` where a pattern is too fine to be seen, more of it the larger it is: `much` is how much.
-static void fade_to(Floats x, float mean, float much) { EACH(x.p, x.n, mean + (v - mean) * much, mean + (v - mean) * much); }
 
 void pattern_run(const Pattern *p, Batch *b, const Scene *s, Floats out) {
     size_t n = b->p.n, had = batch_rows(b);
@@ -155,7 +152,7 @@ void pattern_run(const Pattern *p, Batch *b, const Scene *s, Floats out) {
         if (p->kind == P_WARP) mean = over / (over + 1.f);
         if (p->kind == P_KNIT || p->kind == P_CELLS) mean = 0.55f;
         if (p->kind == P_CRACKS) mean = 0.25f;
-        FILL(out, mean);
+        row_fill(out, mean);
         return;
     }
     Ask a = {.p = p, .b = b, .s = s, .size = (float)p->size};
@@ -191,35 +188,34 @@ void pattern_run(const Pattern *p, Batch *b, const Scene *s, Floats out) {
             if (much) {
                 if (kind == P_SMOOTH) rich.octaves = 1;
                 noise_rich(at, rich, a.wrap, out);
-                if (kind == P_RIDGE) EACH(out.p, n, AT_LEAST8(1.f - 0.5f * ABS8(v), 0.f), at_least(1.f - 0.5f * fabsf(v), 0.f)); else even(out);
-            } else if (!octaves) FILL(out, 0.5f);
+                if (kind == P_RIDGE) for (size_t i = 0; i < n; i++) out.p[i] = at_least(1.f - 0.5f * fabsf(out.p[i]), 0.f); else even(out);
+            } else if (!octaves) row_fill(out, 0.5f);
             else if (kind == P_SMOOTH) {
                 noise_smooth_all(at, seed, a.wrap, out);
-                EACH(out.p, n, 0.5f + 0.62f * v, 0.5f + 0.62f * v);
+                for (size_t i = 0; i < n; i++) out.p[i] = 0.5f + 0.62f * out.p[i];
             } else {
                 noise_fbm(at, octaves, seed, a.wrap, out);
-                if (kind == P_RIDGE) EACH(out.p, n, WITHIN8(1.f - 2.f * ABS8(v), 0.f, 1.f), fwithin(1.f - 2.f * fabsf(v), 0.f, 1.f));
-                else EACH(out.p, n, WITHIN8(0.5f + 0.5f * v, 0.f, 1.f), fwithin(0.5f + 0.5f * v, 0.f, 1.f));
+                row_even(out, kind == P_RIDGE ? 1.f : 0.5f, kind == P_RIDGE ? -2.f : 0.5f, kind == P_RIDGE);
             }
             break;
         case P_GRIT: noise_grit(at, share, px / size, seed, a.wrap, out); break;
-        case P_CRYSTALS: noise_crystals(at, px / size, seed, a.wrap, out); fade_to(out, 0.5f, shown(&a, size)); break;
-        case P_FACETS: noise_facets(at, seed, a.wrap, out); fade_to(out, 0.5f, shown(&a, size)); break;
-        case P_CELLS: noise_cells(at, seed, a.wrap, out, (Floats){0}, (Numbers){0}); fade_to(out, 0.55f, shown(&a, size)); break;
+        case P_CRYSTALS: noise_crystals(at, px / size, seed, a.wrap, out); row_fade(out, 0.5f, shown(&a, size)); break;
+        case P_FACETS: noise_facets(at, seed, a.wrap, out); row_fade(out, 0.5f, shown(&a, size)); break;
+        case P_CELLS: noise_cells(at, seed, a.wrap, out, (Floats){0}, (Numbers){0}); row_fade(out, 0.55f, shown(&a, size)); break;
         case P_CRACKS: {
             Floats two = batch_row(b, 1);
             noise_cells(at, seed, a.wrap, out, two, (Numbers){0});
             for (size_t i = 0; i < n; i++) out.p[i] = at_most(AT(two, i) - out.p[i], 1.f);
-            fade_to(out, 0.25f, shown(&a, size));
+            row_fade(out, 0.25f, shown(&a, size));
             break;
         }
-        case P_SPOTS: noise_spots(at, share, seed, a.wrap, out); fade_to(out, 0.12f * share, shown(&a, size)); break;
+        case P_SPOTS: noise_spots(at, share, seed, a.wrap, out); row_fade(out, 0.12f * share, shown(&a, size)); break;
         case P_FIBRES:
-            if (!octaves && !much) FILL(out, 0.5f); else fibres(&a, octaves, much, rich, batch_places(b, 1), out);
+            if (!octaves && !much) row_fill(out, 0.5f); else fibres(&a, octaves, much, rich, batch_places(b, 1), out);
             break;
         case P_WOOD:
             for (size_t i = 0; i < n; i++) { Own o = own(&a, i); out.p[i] = noise_wood(o.p, size, share * 2.f, seed ^ o.seed); }
-            fade_to(out, 0.2f, shown(&a, size));
+            row_fade(out, 0.2f, shown(&a, size));
             break;
         case P_RINGS: case P_KNOTS:
             for (size_t i = 0; i < n; i++) {
@@ -229,10 +225,10 @@ void pattern_run(const Pattern *p, Batch *b, const Scene *s, Floats out) {
                 else { Own o = own(&a, i); l = noise_log(o.p, size, share * 2.f, wide, seed ^ o.seed, 0.f); }
                 out.p[i] = kind == P_KNOTS ? l.knot : l.dark;
             }
-            if (kind == P_RINGS) fade_to(out, 0.22f, shown(&a, size));
+            if (kind == P_RINGS) row_fade(out, 0.22f, shown(&a, size));
             break;
         case P_JOINT: {
-            if (!a.joined) { FILL(out, 0.f); break; }
+            if (!a.joined) { row_fill(out, 0.f); break; }
             float r = fmost(0.004f, px * 2.5f), k = at_most(0.004f / at_least(px * 2.5f, 1e-9f), 1.f);
             for (size_t i = 0; i < n; i++) out.p[i] = at_least(1.f - AT(a.boards, i).off / r, 0.f) * k;
             break;
@@ -256,7 +252,7 @@ void pattern_run(const Pattern *p, Batch *b, const Scene *s, Floats out) {
             whole = at_least(sqrtf(whole), 1e-6f);
             noise_strokes(at, b->n, (Floats){layers, used, 0}, seed, a.wrap, out);
             const float first = layers[0];
-            EACH(out.p, n, v / whole * 3.2f * first, v / whole * 3.2f * first);
+            for (size_t i = 0; i < n; i++) out.p[i] = out.p[i] / whole * 3.2f * first;
             even(out);
             break;
         }
@@ -271,10 +267,10 @@ void pattern_run(const Pattern *p, Batch *b, const Scene *s, Floats out) {
             // Of few pixels a thread it beats with them, as lines across the cloth: its fine tile has those threads.
             int32_t over = (int32_t)most;
             noise_weave(flats(&a, batch_flats(b)), over, kind == P_WARP, out);
-            fade_to(out, kind == P_WEAVE ? 0.6f : (float)over / (float)plus(over, 1), smoothstep((size / at_least(px, 1e-9f) - 5.f) / 4.f));
+            row_fade(out, kind == P_WEAVE ? 0.6f : (float)over / (float)plus(over, 1), smoothstep((size / at_least(px, 1e-9f) - 5.f) / 4.f));
             break;
         }
-        case P_KNIT: noise_knit(flats(&a, batch_flats(b)), out); fade_to(out, 0.55f, shown(&a, size)); break;
+        case P_KNIT: noise_knit(flats(&a, batch_flats(b)), out); row_fade(out, 0.55f, shown(&a, size)); break;
         case P_VEINS: {
             // On a tile all of it repeats with the cells, so there the slower noises go as fast as they.
             const float slow = tile ? 1.f : 0.6f, slower = tile ? 1.f : 0.38f;

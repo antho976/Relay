@@ -3,8 +3,6 @@
 #include "tex/eight.h"
 #include "tex/noise.h"
 
-typedef struct { F8 c[3]; } P8;        // eight places
-
 HOT int32_t around(int32_t x, int32_t n) {
     if (n <= 0) return x;
     int32_t r = x % n;
@@ -99,21 +97,6 @@ HOT void smooth8(const P8 *p, uint32_t seed, Wrap w, F8 *out) {
         corner8(&h, &x, &y, &z, &g[c]);
     }
     blend(g, ease, out);
-}
-
-/// Eight places from `from` on; past the end they are nowhere, and nobody asks what is found there.
-HOT void eight(const V3 *p, size_t from, size_t n, P8 *out) {
-    if (n - from >= LANES) {
-        p += from;
-        for (int k = 0; k < 3; k++) out->c[k] = (F8){p[0].c[k], p[1].c[k], p[2].c[k], p[3].c[k], p[4].c[k], p[5].c[k], p[6].c[k], p[7].c[k]};
-        return;
-    }
-    *out = (P8){0};
-    for (size_t l = 0; l < n - from; l++) for (int k = 0; k < 3; k++) out->c[k][l] = p[from + l].c[k];
-}
-HOT void put(const F8 *v, float *out, size_t from, size_t n) {
-    if (n - from >= LANES) { memcpy(out + from, v, sizeof *v); return; }
-    for (size_t l = 0; l < n - from; l++) out[from + l] = (*v)[l];
 }
 
 HOT void noise_smooth_all_body(V3s p, uint32_t seed, Wrap w, Floats out) {
@@ -290,6 +273,9 @@ HOT float grit(V3 p, float share, float px, uint32_t seed0, Wrap wrap) {
             if (noise_unit(noise_mix(h ^ 0x55)) >= share) continue;
             float d[3] = {(float)i + nth(h, 1) - c.f[0], (float)j + nth(h, 2) - c.f[1], (float)l + nth(h, 3) - c.f[2]};
             float r = 0.16f + 0.34f * nth(h, 4) * nth(h, 5);
+            // Below, `round` is no less than the way there and `box` no less than 0.72 of it: 0.888 in all. Further off than that it is
+            // nothing, and most are: known before the sine and cosine are asked for.
+            if (square(d[0]) + square(d[1]) + square(d[2]) > square(r / 0.88f)) continue;
             // Longer one way than another, and with a corner or two.
             float a = nth(h, 6) * 6.28318530717958647692f, b = nth(h, 7) * 2.f - 1.f, s = sqrtf(1.f - b * b);
             float way[3] = {cosf(a) * s, sinf(a) * s, b}, e[3];

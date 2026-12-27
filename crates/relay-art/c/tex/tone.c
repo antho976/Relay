@@ -1,9 +1,8 @@
 // The colour of a few places: src/tex/tone.rs, and `cover` and `colour` of src/tex/paint.rs, in C.
-#include "tex/eight.h"
 #include "tex/tone.h"
 
 bool coat_cover(const Layer *l, Batch *b, const Scene *s, Floats out) {
-    if (!l->mask) { FILL(out, 1.f); return true; }
+    if (!l->mask) { row_fill(out, 1.f); return true; }
     field_run(l->mask, b, s, out);
     bool any = false;
     for (size_t i = 0; i < out.n; i++) { out.p[i] = fwithin(out.p[i], 0.f, 1.f); any |= out.p[i] > 1e-3f; }
