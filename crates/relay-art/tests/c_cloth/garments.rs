@@ -133,6 +133,7 @@ fn wrapped(what: &str, m: M, k: &mut Keep, mesh: &Mesh, over: f64, legs: Option<
 #[repr(C)] #[derive(Clone, Copy)] pub struct CFinding { message: Text, fix: Text, bad: bool }
 #[repr(C)] pub struct CSaid { points: usize, seconds: f64, settled: bool, speed_mm: f64, stretch: f64, inside_mm: f64, crossings: usize, findings: List<CFinding> }
 #[repr(C)] pub struct CFallen { pub pattern: CPattern, said: CSaid }
+impl CFallen { pub fn sewn_said(&self) -> (usize, bool, usize) { (self.said.points, self.said.settled, self.said.crossings) } }
 static TIMES: std::sync::Mutex<[f64; 2]> = std::sync::Mutex::new([0.; 2]);
 pub fn times() -> [f64; 2] { *TIMES.lock().unwrap() }
 

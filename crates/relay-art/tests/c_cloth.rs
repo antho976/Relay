@@ -14,6 +14,8 @@ mod both;
 #[allow(dead_code)]
 mod garments;
 
+#[path = "c_cloth/folded.rs"]
+mod folded;
 #[path = "c_cloth/moving.rs"]
 mod moving;
 
@@ -136,4 +138,34 @@ fn sways() {
     }
     println!("{n} places, Rust {:.2} s, C {:.2} s", t[0], t[1]);
     assert!(n > 100_000);
+}
+
+/// Cloth sewn in folds: every fold, hem and place, tiers, heads, bands, puffs and frills on garments.
+const SEWN: &[&str] = &[
+    "cloth.skirt(on=f)", "cloth.skirt(.6, on=f, folds='box')", "cloth.skirt(.5, on=f, folds='inverted', uneven=1)", "cloth.skirt(.3, on=f, folds='accordion', floor=.5)", "cloth.skirt(1.05, on=f, folds='gathered', flare=1.2)", "cloth.skirt(1.1, on=f, folds='draped', train=.5, slant=.1)",
+    "cloth.skirt(.5, on=f, folds='flounce', tiers=4, lap=.5, seed=7)", "cloth.skirt(.5, on=f, folds='flat', slant=-.2)", "cloth.skirt(.5, on=f, folds='knife', tiers=3, cut='scallops', points=20, deep=.03)", "cloth.skirt(.5, on=f, wide=.0004)", "cloth.skirt(.5, on=f, folds='gathered', full=6)",
+    "cloth.frill('neck', on=f)", "cloth.frill('neck', on=f, up=True, h=.07, folds='box')", "cloth.frill('neck', on=f, folds='flat', h=.03)", "cloth.frill('cuff', on=f, head=.01, tiers=2)", "cloth.frill('thigh:.3', on=f, h=.1, band=.01, seed=3)", "cloth.frill('thigh:.3', on=f, h=.1, up=True, cut='points')", "cloth.frill('waist', on=f, h=.12, stand=80, uneven=1)",
+    "cloth.frill(['spine_05@0', 'spine_03@10', 'pelvis@20'], on=f, h=.05)", "cloth.frill(['neck_01+0,-.1,0', 'spine_03+0,-.2,0', 'pelvis+0,-.2,0'], on=f, h=.05, folds='knife', slant=.02, tiers=2)", "cloth.band('upperarm:.5', on=f, h=.04)", "cloth.band('waist', on=f, h=.05, out=.01)", "cloth.drape('waist', on=f, h=.7, tiers=3)", "cloth.drape('upperarm:.2', on=f, h=.3, cut='scallops', points=5)",
+    "cloth.puff(on=f)", "cloth.puff(on=f, bulge=.12, full=3, seed=5)", "cloth.puff(along='thigh:.2', to='thigh:.8', on=f, folds='draped')", "cloth.puff(along='upperarm:.3', to='upperarm:.31', on=f)", "cloth.puff(along='waist', to='thigh:.5', on=f)", "cloth.puff(along='upperarm:.2', to='upperarm:.6', on=f, folds='flat')", "cloth.puff(along='upperarm:.2', to='lowerarm:.4', on=f, folds='knife')",
+    "cloth.wear('tshirt', on=f, step=.03, time=.3).frill('hem', h=.08)", "cloth.wear('tshirt', on=f, step=.03, time=.3).frill('cuff', h=.05, folds='knife')", "cloth.wear('tshirt', on=f, step=.03, time=.3).frill('neck', h=.03, folds='box', tiers=2)", "cloth.wear('tshirt', on=f, step=.03, time=.3).frill('nowhere')", "cloth.wear('coat', on=f, step=.035, time=.3).frill('front', h=.04)",
+];
+#[test]
+fn sewn() {
+    let only = |k: &str| std::env::var(k).ok();
+    let (e, mut n, mut bad, mut t) = (Engine::default(), 0, Vec::new(), [0.; 2]);
+    for (b, body) in BODIES.iter().enumerate() {
+        if only("BODY").is_some_and(|x| x != b.to_string()) { continue }
+        for g in SEWN {
+            if only("GARMENTS").is_some_and(|x| !x.split(';').any(|x| g.contains(x))) { continue }
+            let text = format!("f = Figure('SK_One')\n{body}\nf.add({g}, 'Cotton')\nf.done()");
+            let r = match e.recipe("t.star", &text) { Ok(r) => r, Err(x) => { bad.push(format!("{g}: {x}")); continue } };
+            let f = relay_art::cloth::fall_of(&r.figures[0].parts[0].part.shape).expect("cloth");
+            let what = format!("{g} on {b}");
+            let Ok(k) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| folded::sewn(&what, f, &mut t))) else { bad.push(what); continue };
+            println!("{b} {g}: {k} the same");
+            n += k;
+        }
+    }
+    println!("{n} the same, Rust {:.1} s, C {:.1} s", t[0], t[1]);
+    assert!(bad.is_empty(), "{bad:#?}");
 }
