@@ -21,7 +21,7 @@ static bool mostly(const Hang *h, Floats on) {
     return h->c[b].by > 0.f && AT(on, h->c[b].bone) > 0.f;
 }
 static const PlateMade *plate_of(const FigPlates *l, size_t i) { if (i >= l->n) give_up("a plate that is not there"); return (const PlateMade *)l->made + i; }
-bool fig_plated(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const PlaceAsk *places, float size, Figure *f, Pose g, const Figure *under, FigSlot slot, FigMeshes *meshes, Flags on, FigPlates *out, RSpan *at, const char **why) {
+bool fig_plated(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const PlaceAsk *places, float size, Figure *f, Pose g, const Figure *under, FigSlot slot, FigMeshes *meshes, Flags on, FigWholes *whole, FigPlates *out, RSpan *at, const char **why) {
     *out = (FigPlates){.first = meshes->n, .size = size};
     if (!r->plates.n) return true;
     Bodies body = {0}; SlotsList slots = {0}; Ids straps = {0}; Before before = {0}; Lents lent = {0}; Ats every = {0}; size_t which = 0;
@@ -47,7 +47,7 @@ bool fig_plated(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const PlaceAs
     const PlateAsk ask = {n->near, places}; const PlateSkins none[2] = {{NULL, 0}, {NULL, 0}};
     bool gorget = false; PlatesMade made_ = {0};
     for (size_t i = 0; i < r->plates.n; i++) gorget |= recipe_is(r->plates.p[i].name, "gorget");
-    if (!plate_all(m, r->plates, f, g, (PlateSkins){body.p, body.n}, none, slots.p, false, &ask, n->threads, &made_, &which, why)) { *at = r->plates.p[which].span; *why = rig_words(m, "%s: %s", fig_word(m, r->plates.p[which].name), *why); return false; }
+    if (!plate_all(m, r->plates, f, g, (PlateSkins){body.p, body.n}, none, slots.p, fig_spares(r), &ask, n->threads, &made_, &which, why)) { *at = r->plates.p[which].span; *why = rig_words(m, "%s: %s", fig_word(m, r->plates.p[which].name), *why); return false; }
     out->made = made_.p; out->n = made_.n;
     for (size_t i = 0; i < r->plates.n; i++) {
         const RPlateRecipe *p = &r->plates.p[i]; PlateMade *made = &AT(made_, i); const uint32_t k = (uint32_t)meshes->n; const char *name = fig_word(m, p->name);
@@ -66,10 +66,23 @@ bool fig_plated(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const PlaceAs
             if (strap_make(m, p, made, before.p, before.n, gorget, near, size, (uint32_t[2]){straps.p[i], slots.p[i].trim}, n->threads, &s)) {
                 fig_all(m, &s.mesh, "part", k);
                 mesh_add(m, &made->mesh, &s.mesh);
+                if (made->has_light) {
+                    const Mesh less = spare_fewer(m, &s.mesh, LIGHT_OFF), *a = &s.mesh, *b = &less; const bool may = true; Flags keep = {0};
+                    // Its rivets are the plate's own part: its pictures find them there.
+                    const LightGones gone = spare_laid(m, &a, &b, &may, NULL, 1, n->threads);
+                    for (size_t t = 0; t < faces_of(&less); t++) PUSH(m, keep, !AT(AT(gone, 0).light, t));
+                    const Mesh rest = mesh_keep(m, &less, keep);
+                    mesh_add(m, &made->light, &rest);
+                }
                 PUSH(m, lent, ((Lent){i, s.other}));
             }
         }
-        PUSH(m, *meshes, made->mesh);
+        if (made->has_light) {
+            fig_box_uv(m, &made->light);
+            fig_all(m, &made->light, "part", k);
+            PUSH(m, *whole, ((FigWhole){k, made->mesh}));
+            PUSH(m, *meshes, made->light);
+        } else PUSH(m, *meshes, made->mesh);
         PUSH(m, before, ((StrapPlate){name, made}));
     }
     // Then the bones that carry them; what hangs on the edge of another hangs from it.
