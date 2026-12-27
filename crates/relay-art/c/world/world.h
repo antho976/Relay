@@ -7,10 +7,21 @@
 
 typedef const char *Why;                    // NULL: nothing is wrong
 
+/// The two lands asked for last: a land's model, its water and what stands on it are asked for one by one, and raising it is the slow part.
+/// Any number of threads may ask with the same one at once.
+typedef struct {
+    pthread_mutex_t lock;
+    uint64_t asked;
+    struct { Mem mem; Text name; void *land; uint64_t when; int held; bool open; } had[2];
+} WorldKept;
+void world_keep(WorldKept *k);
+void world_forget(WorldKept *k);
+
 /// What it needs of those above it.
 typedef struct {
     void *of;                               // handed back to each of these
     unsigned threads;
+    WorldKept *kept;                        // may be NULL: raised anew each time
     /// The mesh of another shape as `model::thinned` has it: what ivy climbs, a castle stands on, water comes down, a ruin was. `most`:
     /// at most so many triangles of what is sculpted.
     Why (*thinned)(void *of, Mem *m, const RShape *s, size_t most, Mesh *out);

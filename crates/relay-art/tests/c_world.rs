@@ -152,3 +152,40 @@ fn rocks() {
         (Kind::Massif(massif::Massif { size, kind: kind.into(), seed: m.seed(), rough: m.part(), beds: m.real(0., 2.), bed: if m.may(0.6) { 0. } else { m.real(1., 9.) }, scree: if m.may(0.5) { massif::scree(kind) } else { m.part() * 0.5 }, hollows, fine: 24 + m.upto(90) as u32 }), 1)
     });
 }
+
+fn a_land(m: &mut Made, marked: bool) -> land::Land {
+    let size = m.real(60., 900.);
+    let half = size / 2.;
+    let res = [33, 65, 100, 129, 200, 257, 257, 513][m.upto(if marked { 7 } else { 8 })];
+    let least = size / res as f64 * 2.6;
+    let at = |m: &mut Made, k: f64| [m.real(-half * k, half * k), m.real(-half * k, half * k)];
+    let mut marks = course::Marks::default();
+    if marked {
+        for _ in 0..1 + m.upto(2) { let n = [1, 2, 3, 5][m.upto(4)]; let w = m.real(least * 0.95, least * 5.); marks.streams.push(course::Stream { at: (0..n).map(|_| at(m, 0.95)).collect(), width: w, depth: m.real(0.1, w * 0.3), falls: if m.may(0.5) { None } else { Some(m.upto(9) as u32) }, stones: [0., 1., 1., 0.3, 2.5][m.upto(5)] }) }
+        for _ in 0..m.upto(3) { marks.pools.push(course::Pool { at: at(m, 0.9), r: m.real(least * 0.5, least * 6.), depth: m.real(0.2, 6.) }) }
+        for _ in 0..m.upto(3) { let n = 1 + m.upto(4); marks.paths.push(course::Path { at: (0..n).map(|_| at(m, 1.)).collect(), width: m.real(least, least * 3.) }) }
+        if m.may(0.3) { marks.lake = Some(m.real(0., 20.)) }
+    }
+    let plan = if m.may(0.2) { let n = 2 + m.upto(7); Some((n as u32, (0..n * n).map(|_| m.part() as f32).collect())) } else { None };
+    let pads = (0..m.upto(3)).map(|_| { let p = at(m, 0.8); [p[0], p[1], m.real(2., 40.), m.real(0., 40.)] }).collect();
+    land::Land { size, high: m.real(3., size * 0.5), kind: m.one(&land::KINDS).into(), seed: m.seed(), res, erode: [1., 1., 0., 0.4, 3.][m.upto(5)], plan, pads, marks, tris: [200, 3000, 20_000, 60_000][m.upto(4)] }
+}
+#[test]
+fn lands() {
+    made("land", 60, |m| (Kind::Land(a_land(m, false)), 1));
+    made("land with water", 60, |m| (Kind::Land(a_land(m, true)), 1));
+}
+#[test]
+fn waters() {
+    made("a land's", 90, |m| (Kind::Water(Box::new(water::Water::Of(a_land(m, true)))), 3));
+    made("falls", 160, |m| {
+        let high = m.real(1., 60.);
+        let on = if m.may(0.5) { None } else { let big = m.real(1., 1.6) * high; Some(Shape::Solid(Box::new(Solid::Model(Box::new(Op::Grown(Grown { what: Kind::Rock(rock::Rock { size: [big, big * 0.8, big], kind: m.one(&rock::KINDS).into(), seed: m.seed(), rough: m.part(), fine: 24 }), part: 0, level: 0 })))))) };
+        (Kind::Water(Box::new(water::Water::Falls(water::Falls { high, wide: m.real(0.2, high * 0.5), seed: m.seed(), on, face: m.real(-180., 180.), low: if m.may(0.7) { 0. } else { m.real(-1., high * 0.3) }, out: m.real(0., 4.) }))), 1)
+    });
+    made("terraces", 120, |m| (Kind::Water(Box::new(water::Water::Terraces(water::Terraces { wide: m.size(2., 40.), drop: m.real(0., 12.), run: m.size(2., 40.), n: m.upto(30) as u32, size: m.real(0.5, 6.), seed: m.seed() }))), 3));
+    made("steps", 300, |m| {
+        let size = [m.real(1., 8.), m.real(0.5, 9.), m.real(0.2, 6.)];
+        (Kind::Water(Box::new(water::Water::Down(water::Down { size, n: m.upto(16) as u32, wide: m.real(0.1, size[0]), at: m.real(0., size[0]), low: m.real(0., 2.), pool: if m.may(0.5) { None } else { Some(m.real(0., size[2])) }, seed: m.seed() }))), 2)
+    });
+}

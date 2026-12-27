@@ -9,7 +9,7 @@ use std::ffi::{c_char, c_void, CString};
 #[repr(C)] #[derive(Clone, Copy)] pub struct Text { pub p: *const c_char, pub n: usize }
 impl Text { pub fn of(s: &str) -> Text { Text { p: s.as_ptr().cast(), n: s.len() } } }
 #[repr(C)] pub struct Way([u8; 0]);
-#[repr(C)] struct Needs { of: *mut c_void, threads: u32, thinned: extern "C" fn(*mut c_void, *mut Mem, *const c_void, usize, *mut CMesh) -> Why }
+#[repr(C)] struct Needs { of: *mut c_void, threads: u32, kept: *mut c_void, thinned: extern "C" fn(*mut c_void, *mut Mem, *const c_void, usize, *mut CMesh) -> Why }
 extern "C" {
     fn recipe_read(m: *mut Mem, way: *const Way, from: Text, out: *mut c_void) -> bool;
     fn recipe_debug(m: *mut Mem, way: *const Way, of: *const c_void) -> Text;
@@ -42,13 +42,14 @@ pub fn quiet<T>(f: impl FnOnce() -> T) -> Result<T, String> {
     QUIET.set(false);
     x.map_err(|_| "it panics".into())
 }
+fn long() -> u64 { std::env::var("LONG").ok().and_then(|n| n.parse().ok()).unwrap_or(40) }
 /// What is being made, so that one which never ends is named and not waited for.
 static NOW: std::sync::Mutex<Vec<(std::time::Instant, &str, String)>> = std::sync::Mutex::new(Vec::new());
 fn timed<T>(who: &'static str, g: &Grown, f: impl FnOnce() -> T) -> T {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| { std::thread::spawn(|| loop {
         std::thread::sleep(std::time::Duration::from_secs(1));
-        if let Some(l) = NOW.lock().unwrap().iter().find(|l| l.0.elapsed().as_secs() > 40) { println!("== forty seconds and not done, {}: {}", l.1, l.2); std::process::exit(9) }
+        if let Some(l) = NOW.lock().unwrap().iter().find(|l| l.0.elapsed().as_secs() > long()) { println!("== too long and not done, {}: {}", l.1, l.2); std::process::exit(9) }
     }); });
     let t = std::time::Instant::now();
     NOW.lock().unwrap().push((t, who, format!("{g:?}")));
@@ -65,7 +66,7 @@ pub fn grown(g: &Grown, threads: u32) -> Result<usize, String> {
     let read = unsafe { recipe_read(&mut *mem, recipe_way_RGrown(), Text::of(&said), room.as_mut_ptr().cast()) };
     if !read { return Err(format!("the C cannot read {said}")) }
     let mut of = Of { shapes: shapes(g).into_iter().flat_map(|s| [s.clone(), relay_art::world::coarser(s, 2)]).map(|s| (format!("{s:?}"), s)).collect() };
-    let needs = Needs { of: (&raw mut of).cast(), threads, thinned };
+    let needs = Needs { of: (&raw mut of).cast(), threads, kept: std::ptr::null_mut(), thinned };
     let mut out: CMesh = unsafe { std::mem::zeroed() };
     let why = timed("the C", g, || unsafe { world_grow(&mut *mem, room.as_ptr().cast(), &needs, &mut out) });
     alike(&x, why, &out).map_err(|e| format!("{e}\n    {said}"))
