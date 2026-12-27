@@ -121,6 +121,8 @@ static bool part(To *to, void *of, size_t i, const Toml *t) {
     }
 }
 const char *check_config(Mem *m, Text in, CheckConfig *out) {
+    // The words for what is wrong are put together letter by letter, and so of letters only.
+    if (utf8_good((const uint8_t *)in.p, in.n) != in.n) return "stream did not contain valid UTF-8";
     TomlWrong w = {0};
     To to = {m, &w};
     uint32_t seen = 0;

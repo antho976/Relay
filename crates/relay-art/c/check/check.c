@@ -254,7 +254,7 @@ static const char *heavy(Mem *m, const Mesh *of, const RAssetRecipe *recipe, uin
 // ---- pictures
 static bool told_of(const void *of, const char *name) { const RStuffs *s = of; for (size_t i = 0; i < s->n; i++) if (recipe_is(s->p[i].name, name)) return true; return false; }
 static V3 color_of(const void *of, const char *name) { (void)of; StuffGuess g = make_guess(NULL, tree_t(name)); return v3(g.color[0], g.color[1], g.color[2]); }
-CheckFindings check_pictures(Mem *m, const MatsFindings *of) { CheckFindings o = {0}; for (size_t i = 0; i < of->n; i++) PUSH(m, o, (CheckFinding){of->p[i].check, of->p[i].error, of->p[i].message, of->p[i].fix, false, {0}}); return o; }
+CheckFindings check_pictures(Mem *m, const MatsFindings *of) { CheckFindings o = {0}; for (size_t i = 0; i < of->n; i++) PUSH(m, o, (CheckFinding){.check = of->p[i].check, .error = of->p[i].error, .message = of->p[i].message, .fix = of->p[i].fix}); return o; }
 CheckFindings check_maps(Mem *m, const Maps *maps, const CheckRules *rules, bool tile, const RStuffs *stuffs) {
     MatsRules r = {.name = rules->name, .texels = {rules->texels[0], rules->texels[1]}, .texture_max = rules->texture_max, .texture_mb = rules->texture_mb};
     static const RStuffs UNSAID = {0};
@@ -270,7 +270,7 @@ CheckFindings check_file(Mem *m, const uint8_t *glb, size_t n, const CheckRules 
 // ---- all of it
 typedef struct { Mem *m; const Mesh *of; const RAssetRecipe *recipe; CheckFindings out; } Told;
 static void tell(Told *t, const char *check, bool error, const char *message, const char *fix, size_t face) {
-    CheckFinding f = {check, error, message, fix, false, {0}};
+    CheckFinding f = {.check = check, .error = error, .message = message, .fix = fix};
     const Data *part = layer_of(t->of, "part", OF_U32);
     if (face != SIZE_MAX && part && t->recipe) { uint32_t p = AT(part->u32, face); if (p < t->recipe->parts.n) { f.has_at = true; f.at = t->recipe->parts.p[p].span; } }
     PUSH(t->m, t->out, f);

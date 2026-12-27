@@ -12,7 +12,9 @@ static Bytes caught_glb(Mem *m, const char *name, const Mesh *mesh, Words mats, 
 static Why caught_shatter(Mem *mem, const Mesh *const *parts, size_t many, size_t n, uint64_t seed, D3 along, uint32_t slot, unsigned threads, Meshes *out, V3s *middles);
 #define make_glb caught_glb
 #define solid_shatter caught_shatter
-#define make_asset static __attribute__((unused)) asset_in_files
+#define make_asset asset_in_files
+// Of this file alone, and never called.
+static Why asset_in_files(MakeTool *t, Mem *m, const RAssetRecipe *a, MakeNeeds *needs, MakeFiles *out, RSpan *at) __attribute__((unused));
 #include "make/asset.c"
 #undef make_glb
 #undef solid_shatter
