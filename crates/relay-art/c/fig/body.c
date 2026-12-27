@@ -21,7 +21,7 @@ typedef struct { Mem *m; Words names; } Slots;
 
 static uint32_t slot(Slots *s, const char *mat) {
     for (size_t i = 0; i < s->names.n; i++) if (!strcmp(s->names.p[i], mat)) return (uint32_t)i;
-    PUSH(s->m, s->names, mat);
+    PUSH(s->m, s->names, rig_words(s->m, "%s", mat));                    // who asks may have it in memory that goes sooner
     return (uint32_t)s->names.n - 1;
 }
 static uint32_t slot_asked(void *of, const char *mat) { return slot(of, mat); }
