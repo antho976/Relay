@@ -13,6 +13,9 @@ mod both;
 #[path = "c_room/pieces.rs"]
 #[allow(dead_code)]
 mod pieces;
+#[path = "c_room/painted.rs"]
+#[allow(dead_code)]
+mod painted;
 use pieces::*;
 use rayon::prelude::*;
 use relay_art::world::room::{cook, light, seat, shell, shop::Only, small, soft, store, table, Piece, STYLES};
@@ -75,3 +78,25 @@ fn run(n: u32) {
 fn usual_ones() { run(1) }
 #[test]
 fn made_up() { run(6) }
+
+/// Every stuff in every style, on what it may be on, new and old.
+#[test]
+fn paints() {
+    const NAMES: [&str; 84] = ["Glass", "Liquid", "Ink", "Straw", "Bubble", "Bottle", "Water", "Wax", "Flame", "Bulb", "Frosted", "Glow", "Drape", "Shade", "Rug", "Hide", "Blanket", "Accent", "Banner", "Fire", "Ember", "Crystal", "Lacquer", "Wood", "Trim", "Painted", "Panel", "Tin", "Enamel", "Dark", "Gloss", "Rubber", "Iron", "Steel", "Brass", "Pewter", "Cloth", "Leather", "Linen", "Sacking", "Ticking", "Foam", "Stone", "Rock", "Mortar", "Plaster", "Flag", "Brick", "Lead", "Floor", "Concrete", "Panelfloor", "Skirt", "Tile", "Trimtile", "Ceil", "Soot", "Clay", "Ceramic", "Paper", "Charred", "Ash", "Broth", "Wick", "Fringe", "Screen", "Crust", "Print", "Leaf", "Soil", "Brassleaf", "Beige", "Keys", "Canvas", "Books", "rug", "", "Nothing", "Books", "Tile", "Rug", "Rug", "Screen", "Plaster"];
+    let jobs: Vec<_> = (0..12u32).flat_map(|i| NAMES.iter().enumerate().flat_map(move |(k, n)| STYLES.into_iter().chain(["none"]).map(move |s| (i, k as u32, *n, s)))).collect();
+    tell(jobs.par_iter().map(|&(i, k, name, style)| {
+        let mut m = Made(both::Rng((i * 5000 + k * 7 + style.len() as u32).wrapping_mul(2_654_435_761) | 1));
+        let c = |m: &mut Made| if i > 1 && m.may(0.3) { Some([m.share(), m.share(), m.share()]) } else { None };
+        let kind = ["wall", "floor", "ceiling", "corner", "dining", "round", "coffee", "woven", "plain", "hide", "tank", "chair"][if i < 12 { (i as usize + k as usize) % 12 } else { m.upto(12) }];
+        let l = relay_art::world::room::paint::Looks { style: style.into(), color: c(&mut m), cloth: c(&mut m), glow: c(&mut m), age: if i == 0 { 0. } else { m.real(-0.2, 1.2) }, seed: m.upto(1000) as u32, half: [m.real(0.1, 2.), m.real(0.1, 2.)], kind: kind.into() };
+        (name.to_string(), String::new(), painted::painted(name, &l))
+    }).collect());
+}
+#[test]
+fn wholes() {
+    let jobs: Vec<_> = relay_art::world::room::plan::WHOLE.into_iter().flat_map(|k| (0..6u64).map(move |i| (k, i))).collect();
+    tell(jobs.par_iter().map(|&(kind, i)| {
+        let least = relay_art::world::room::plan::usual(kind);
+        (kind.to_string(), String::new(), painted::whole(kind, [least[0] + 2. * (i % 3) as f64, least[1] + 2. * (i / 2) as f64], 1 + i * 37))
+    }).collect());
+}

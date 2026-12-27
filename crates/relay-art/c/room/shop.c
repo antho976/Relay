@@ -17,7 +17,7 @@ Text shop_say(Mem *m, const char *how, ...) {
 }
 Text shop_with(RTexts with, size_t i, const char *usual) { return i < with.n ? with.p[i] : recipe_words(usual); }
 
-static D3 go(const void *of, D3 p) { const Xf *x = of; D3 o; for (int k = 0; k < 3; k++) o.c[k] = x->m[k][0] * p.c[0] + x->m[k][1] * p.c[1] + x->m[k][2] * p.c[2] + x->m[k][3]; return o; }
+D3 shop_go(const void *of, D3 p) { const Xf *x = of; D3 o; for (int k = 0; k < 3; k++) o.c[k] = x->m[k][0] * p.c[0] + x->m[k][1] * p.c[1] + x->m[k][2] * p.c[2] + x->m[k][3]; return o; }
 
 Xf shop_about(D3 at, D3 axis, double degrees) {
     double l = most(sqrt(axis.c[0] * axis.c[0] + axis.c[1] * axis.c[1] + axis.c[2] * axis.c[2]), 1e-12), x = axis.c[0] / l, y = axis.c[1] / l, z = axis.c[2] / l;
@@ -123,7 +123,7 @@ static int longest(D3 lo, D3 hi, int but) { int at = -1; for (int k = 0; k < 3; 
 void shop_block(Shop *s, const char *mat, D3 lo, D3 hi, Cut c) {
     size_t g = group(s, mat); Xf x = pose(s);
     c.grain = longest(lo, hi, -1);
-    mason_block(&s->w, g, lo, hi, &c, (Map){go, &x});
+    mason_block(&s->w, g, lo, hi, &c, (Map){shop_go, &x});
 }
 void shop_board(Shop *s, const char *mat, D3 lo, D3 hi) { shop_block(s, mat, lo, hi, s->cut); }
 void shop_boards(Shop *s, const char *mat, D3 lo, D3 hi, size_t across, size_t n, double gap, double off) {
@@ -196,7 +196,7 @@ void shop_turned(Shop *s, const char *mat, D2s prof, size_t seg) {
     if (a.c[0] > 1e-6) PUSH(m, p, d2(0., a.c[1]));
     for (size_t i = 0; i < prof.n; i++) PUSH(m, p, prof.p[i]);
     if (b.c[0] > 1e-6) PUSH(m, p, d2(0., b.c[1]));
-    mason_turned(&s->w, g, p, seg, (Swell){0}, (Map){go, &x});
+    mason_turned(&s->w, g, p, seg, (Swell){0}, (Map){shop_go, &x});
 }
 
 static double same(const void *of, double t) { (void)t; return *(const double *)of; }
@@ -300,10 +300,10 @@ void shop_ring_of(Shop *s, const char *mat, double r0, double r1, double z0, dou
     Mem *m = s->w.m; size_t n = shop_seg(s, 48); D2s in = shop_disc(m, r0, n), out = shop_disc(m, r1, n);
     shop_tube_of(s, mat, ROWS3(level_(m, in, z0), level_(m, out, z0), level_(m, out, z1), level_(m, in, z1)));
 }
-void shop_shines(Shop *s, D3 p, double watts, bool flame) { if (s->lit) { Xf x = pose(s); D3 at = go(&x, p); PUSH(s->w.m, s->lights, (RoomLight){at, watts, flame}); } }
+void shop_shines(Shop *s, D3 p, double watts, bool flame) { if (s->lit) { Xf x = pose(s); D3 at = shop_go(&x, p); PUSH(s->w.m, s->lights, (RoomLight){at, watts, flame}); } }
 
 /// The outline lies on x and y here, where a wall's is over x and z.
-static D3 lain(const void *of, D3 p) { return go(of, d3(p.c[0], p.c[2], -p.c[1])); }
+static D3 lain(const void *of, D3 p) { return shop_go(of, d3(p.c[0], p.c[2], -p.c[1])); }
 void shop_holed(Shop *s, const char *mat, D2s outer, D2Rows holes, double z0, double z1) {
     size_t g = group(s, mat); Xf x = pose(s); D2Rows loops = {0};
     PUSH(s->w.m, loops, outer);

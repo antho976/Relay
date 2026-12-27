@@ -95,6 +95,7 @@ void shop_taper(Shop *s, const char *mat, D3s pts, Curve r, size_t seg);
 void shop_hoop(Shop *s, const char *mat, D3s pts, double r, size_t seg);
 void shop_limb(Shop *s, const char *mat, D3s pts, D2s size, double round, D3 up);
 void shop_shell(Shop *s, const char *mat, D3Rows lines);
+D3 shop_go(const void *xf, D3 p);                                                   // where a place comes to
 void shop_shines(Shop *s, D3 p, double watts, bool flame);
 void shop_tube_of(Shop *s, const char *mat, D3Rows lines);
 void shop_ring_of(Shop *s, const char *mat, double r0, double r1, double z0, double z1);
