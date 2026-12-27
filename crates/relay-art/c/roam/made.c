@@ -1,0 +1,272 @@
+#include <float.h>
+#include "roam/roam.h"
+
+// A clip as its recipe tells it, act by act: those that make one, those that go on from it, and what is done to all of it at the end.
+
+/// What a clip goes over and holds where it is played for so many seconds: again and again (`round`), or once and held at its end.
+typedef struct { float long_, seconds, by; bool round; } Round;
+static bool in_round(const void *of, const float a[2], float out[2]) {
+    const Round *r = of;
+    const float from = a[0] + r->by * r->long_, to = a[1] + r->by * r->long_;
+    if (!(from < r->seconds)) return false;
+    out[0] = from;
+    out[1] = to >= r->long_ && !r->round ? r->seconds : leastf(to, r->seconds);
+    return true;
+}
+static Roamed rounds(Mem *m, const Clip *c, float seconds, bool round) {
+    Round r = {clip_length(c), seconds, 0.f, round};
+    const size_t n = round ? place((double)mostf(ceilf(seconds / r.long_ - 1e-3f), 1.f)) : 1;
+    Roamed out = roamed_timed(m, &c->roam, (WhenAsk){&r, in_round});
+    for (size_t k = 1; k < n; k++) {
+        r.by = (float)k;
+        Roamed more = roamed_timed(m, &c->roam, (WhenAsk){&r, in_round});
+        for (size_t i = 0; i < more.borne.n; i++) PUSH(m, out.borne, more.borne.p[i]);
+        for (size_t i = 0; i < more.grips.n; i++) PUSH(m, out.grips, more.grips.p[i]);
+    }
+    for (int k = 0; k < 3; k++) out.goes.c[k] = c->roam.goes.c[k] * (round ? seconds / r.long_ : leastf(seconds / r.long_, 1.f));
+    return out;
+}
+static Clip still(Mem *m, const Figure *f, const RClipRecipe *r, double seconds) {
+    size_t n = place(round(seconds * r->fps));
+    n = (n > 1 ? n : 1) + 1;
+    Clip c = {.name = limb_text(m, r->name), .fps = (float)r->fps, .looped = r->looped, .frames = limb_still(m, f, n)};
+    if (f->morphs.n) for (size_t i = 0; i < n; i++) { Floats none = {0}; SIZED(m, none, f->morphs.n); for (size_t k = 0; k < none.n; k++) none.p[k] = 0.f; PUSH(m, c.morphs, none); }
+    return c;
+}
+/// One of a single frame, for a move that says itself how long it is.
+static Clip begun(Mem *m, const Figure *f, const RClipRecipe *r) { Clip c = still(m, f, r, 1. / r->fps); c.frames = limb_still(m, f, 1); return c; }
+static bool before_all(RActNoSpans acts, size_t nth) {                      // whether nothing before it moves the body
+    for (size_t i = 0; i < nth; i++) if (acts.p[i].a.is != ACT_SCENE && acts.p[i].a.is != ACT_EXPECT) return false;
+    return true;
+}
+static bool used(Mem *m, const Figure *f, const RActUse *use, const RClipRecipe *r, Clips done, const MadeHelp *help, Clip *out, const char **why) {
+    if (use->path.is) {
+        if (!help->take) { *why = rig_words(m, "%s was not read", limb_text(m, use->path.v)); return false; }
+        return help->take(help->of, m, f, use, r, out, why);
+    }
+    if (!use->clip.is) { *why = "use() needs a file or a clip"; return false; }
+    const Clip *c;
+    if (!act_earlier(m, f, done, limb_text(m, use->clip.v), help->act.near, &c, why)) return false;
+    *out = *c;
+    if (c->looped && !r->looped && c->frames.n > 2) out->before = c->frames.p[c->frames.n - 2];
+    return true;
+}
+/// The clip so far: what stands round it goes from act to act beside it, as acts that are no moves leave it alone.
+typedef struct { Mem *m; const Figure *f; const RClipRecipe *r; const MadeHelp *help; Clips done; Clip c; bool is; Stage stage; } Making;
+static bool named(Making *k, Text name, Pose *out, const char **why) {
+    RWalk w = act_on_the_spot(90.);
+    return act_stood(k->m, k->f, &w, limb_text(k->m, name), k->done, &k->help->act, out, why);
+}
+static Clip taken(Making *k) {                                              // the clip as far as it is, or one that has yet to be
+    Clip own = k->is ? k->c : begun(k->m, k->f, k->r);
+    stage_give(k->m, &own, &k->stage);
+    return own;
+}
+static void keep(Making *k, const Clip *own) { k->c = *own; k->is = true; k->stage = *stage_of(own); }
+static bool goes(Making *k, size_t nth, const char **why) {
+    const RActNoSpans acts = k->r->acts;
+    LIST(RGo, Moves);
+    Moves all = {0};
+    for (size_t i = nth; i < acts.n && acts.p[i].a.is == ACT_GO; i++) PUSH(k->m, all, acts.p[i].a.go);
+    const bool fresh = before_all(acts, nth), long_ = !k->is || !fresh;
+    Pose first;
+    if (k->is && !fresh) first = k->c.frames.p[k->c.frames.n - 1];
+    else if (!named(k, all.p[0].start, &first, why)) return false;
+    Clip own = taken(k);
+    if (!go_moves(k->m, k->f, &own, all.p, all.n, fresh && !long_, first, &k->help->roam, why)) return false;
+    keep(k, &own);
+    return true;
+}
+static bool roams(Making *k, size_t nth, const char **why) {
+    const RRoam *g = k->r->acts.p[nth].a.roam;
+    const bool fresh = before_all(k->r->acts, nth);
+    if (fresh && k->is) { *why = rig_words(k->m, "%s says itself how long it takes: give the clip no length, and `seconds` or `speed` here", roam_word(g)); return false; }
+    Pose first = {0}, last = {0};
+    if (k->is) { if (k->c.frames.n) first = k->c.frames.p[k->c.frames.n - 1]; } else if (g->start.n && !named(k, g->start, &first, why)) return false;
+    if (g->stop.n && !named(k, g->stop, &last, why)) return false;
+    Clip own = taken(k);
+    if (!roam_go(k->m, k->f, &own, g, fresh, first, last, k->help->roam.threads, why)) return false;
+    keep(k, &own);
+    return true;
+}
+static PlayHelp play_help(const MadeHelp *h) { return (PlayHelp){h->act.near, h->act.threads, h->of, h->lives}; }
+static bool plays(Making *k, size_t nth, const char **why) {
+    Mem *m = k->m;
+    const Figure *f = k->f;
+    const RActNoSpans acts = k->r->acts;
+    LIST(RPlay, Plays);
+    Plays all = {0};
+    for (size_t i = nth; i < acts.n && acts.p[i].a.is == ACT_PLAY; i++) PUSH(m, all, *acts.p[i].a.play);
+    const bool fresh = before_all(acts, nth), long_ = k->is;
+    Pose first = {0};
+    if (k->is && !fresh) first = k->c.frames.p[k->c.frames.n - 1];
+    else if (all.p[0].start.n && !named(k, all.p[0].start, &first, why)) return false;
+    Clip own = taken(k);
+    const size_t from = own.frames.n ? own.frames.n - 1 : 0;
+    const bool has = own.frames.n > 0;
+    const Trs root = has ? AT(own.frames.p[from], 0) : TRS_HERE;
+    const PlayHelp help = play_help(k->help);
+    if (!show_play(m, f, &own, all.p, all.n, fresh, long_, first, &help, why)) return false;
+    // One that lies in the end lies on the floor with all that rests on it.
+    if (all.p[all.n - 1].what == PLAY_WHAT_FALL) {
+        const float end = clip_length(&own), size = sqrtf(motion_scale(rig_stands(m, f)));
+        float land = 0.f;
+        for (size_t i = own.events.n; i-- > 0;) if (!strcmp(own.events.p[i].name, "land")) { land = own.events.p[i].t; break; }
+        land = mostf(land, (float)from / own.fps);
+        const TouchAsk ask = {.start = leastf(land + 0.30f * size, end), .end = end, .fade = 0.25f * size};
+        Clip laid = own;
+        const char *none;
+        laid.frames = limb_copies(m, own.frames);
+        if (touch_lay(m, f, &laid, &ask, k->help->act.threads, &none)) own = laid;
+    }
+    // Up on something its root is up there with it, and stays.
+    if (!fresh && own.roam.has_stands && has) {
+        own.frames = limb_copies(m, own.frames);
+        for (size_t i = from; i < own.frames.n; i++) {
+            Pose p = own.frames.p[i];
+            for (size_t j = 1; j < p.n; j++) if (f->joints.p[j].parent == 0) { Trs at = trs_then(&p.p[0], &p.p[j]); p.p[j] = trs_from(&at, &root); }
+            p.p[0] = root;
+        }
+    }
+    keep(k, &own);
+    return true;
+}
+/// A hand that takes something where nothing else is told: the rest of it stands and breathes.
+static void breathes(Making *k) {
+    Mem *m = k->m;
+    const bool long_ = k->is;
+    Clip own = taken(k);
+    const Clip was = own;
+    LIST(const RGrab *, Grabs);
+    Grabs all = {0};
+    for (size_t i = 0; i < k->r->acts.n; i++) if (k->r->acts.p[i].a.is == ACT_GRAB) PUSH(m, all, k->r->acts.p[i].a.grab);
+    const double seconds = long_ ? (double)clip_length(&own) : grab_needs(all.p, all.n);
+    const RPlay idle = {.what = PLAY_WHAT_IDLE, .seconds = {true, seconds}, .power = 1., .seed = 1, .count = 1};
+    const PlayHelp help = play_help(k->help);
+    const char *none;
+    if (show_play(m, k->f, &own, &idle, 1, true, long_, (Pose){0}, &help, &none)) k->c = own;
+    else if (long_) k->c = was;
+    else { k->c = still(m, k->f, k->r, seconds); stage_give(m, &k->c, &k->stage); }
+    k->is = true;
+}
+static bool making(Making *k, size_t nth, const char **why) {
+    Mem *m = k->m;
+    const Figure *f = k->f;
+    const RClipRecipe *r = k->r;
+    const ActHelp *help = &k->help->act;
+    const RActNoSpans acts = r->acts;
+    const RAct *a = &acts.p[nth].a;
+    if (a->is == ACT_USE) {
+        Clip made;
+        if (!used(m, f, &a->use, r, k->done, k->help, &made, why)) return false;
+        // What a move of that clip goes on comes with it.
+        const Stage *there = stage_of(&made);
+        bool any = false;
+        for (size_t i = 0; i < there->things.n; i++) any |= there->things.p[i]->made;
+        if (!a->use.path.is && any) {
+            Stage s = stage_copy(m, &k->stage);
+            for (size_t i = 0; i < there->things.n; i++) if (there->things.p[i]->made) PUSH(m, s.things, there->things.p[i]);
+            s.floored = there->floored;
+            s.floor = there->floor;
+            k->stage = s;
+        }
+        if (!k->is) { made.name = limb_text(m, r->name); made.looped = r->looped; k->c = made; k->is = true; return true; }
+        // A length of its own: the clip runs that long, again and again or held.
+        const size_t n = k->c.frames.n, l = made.frames.n;
+        Poses frames = {0};
+        FloatsList morphs = {0};
+        for (size_t i = 0; i < n; i++) {
+            const size_t of = r->looped && l > 1 ? i % (l - 1) : i < l - 1 ? i : l - 1;
+            PUSH(m, frames, AT(made.frames, of));
+            if (made.morphs.n) PUSH(m, morphs, AT(made.morphs, of));
+        }
+        const float long_ = clip_length(&k->c);
+        k->c.frames = frames;
+        if (made.morphs.n) k->c.morphs = morphs;
+        k->c.roam = rounds(m, &made, long_, r->looped && l > 1);
+        return true;
+    }
+    if (a->is == ACT_SCENE) return true;
+    // One go() after another is one performance; so is one act.
+    if (a->is == ACT_GO) return (nth && acts.p[nth - 1].a.is == ACT_GO) || goes(k, nth, why);
+    if (a->is == ACT_ROAM) return roams(k, nth, why);
+    if (a->is == ACT_PLAY) return (nth && acts.p[nth - 1].a.is == ACT_PLAY) || plays(k, nth, why);
+    if (a->is == ACT_GRAB && before_all(acts, nth)) breathes(k);
+    if (a->is == ACT_POLISH && a->polish->how == POLISH_HOW_BLEND) {
+        if (k->is) { *why = "blend() makes the whole clip: give the clip no length, and let nothing come before"; return false; }
+        const Clip *of[2];
+        Clip made;
+        for (int i = 0; i < 2; i++) if (!act_earlier(m, f, k->done, limb_text(m, AT(a->polish->names, i)), help->near, &of[i], why)) return false;
+        if (!polish_blend(m, f, of[0], of[1], (float)a->polish->much, (float)r->fps, r->looped, help->threads, &made, why)) return false;
+        made.name = limb_text(m, r->name);
+        k->c = made;
+        return k->is = true;
+    }
+    if (!k->is && a->is == ACT_WALK) {
+        const RWalk *w = a->walk;
+        double seconds;
+        RWalk path;
+        if (w->path.n) { if (!act_path(m, f, w, help->near, &path, &seconds, why)) return false; }
+        else if (!tread_stride(m, f, w, help->near, &seconds, why)) return false;
+        else seconds = seconds / w->speed * turning_beats(w);
+        k->c = still(m, f, r, seconds);
+        k->is = true;
+    }
+    if (!k->is && a->is == ACT_TURN) {
+        const RWalk w = act_on_the_spot(a->turn.by);
+        Beats legs;
+        bool run;
+        double long_;
+        if (!tread_gait(m, f, &w, help->near, &legs, &run, &long_, why)) return false;
+        k->c = still(m, f, r, turning_beats(&w) * 0.95 * sqrt(long_ / 0.86));
+        k->is = true;
+    }
+    if (!k->is) { *why = "say how long the clip is, clip(name, seconds), or start it with use()"; return false; }
+    stage_give(m, &k->c, &k->stage);
+    if (a->is == ACT_WALK || a->is == ACT_TURN) for (size_t i = nth; i-- > 0;) if (acts.p[i].a.is == ACT_ROAM) {
+        *why = rig_words(m, "walk() and turn() make the whole clip, and what %s did before is gone: give each a clip of its own, and one after the other with then()", roam_word(acts.p[i].a.roam));
+        return false;
+    }
+    if (!act_work(m, f, &k->c, nth, acts, k->done, help, why)) return false;
+    k->stage = *stage_of(&k->c);
+    return true;
+}
+bool made_clip(Mem *m, const Figure *f, const RClipRecipe *r, const Stage *stage, Clips done, const MadeHelp *help, Clip *out, size_t *at, const char **why) {
+    Making k = {.m = m, .f = f, .r = r, .help = help, .done = done, .stage = *stage};
+    if (r->seconds.is) { k.c = still(m, f, r, r->seconds.v); k.is = true; }
+    for (size_t nth = 0; nth < r->acts.n; nth++) if (!making(&k, nth, why)) { *at = nth; return false; }
+    Clip c = k.is ? k.c : still(m, f, r, 1.);
+    Props props = {0};
+    for (size_t i = 0; i < c.props.n; i++) { const Prop *p = &c.props.p[i]; if (p->thing == NO_BONE || (p->thing < k.stage.things.n && !strcmp(k.stage.things.p[p->thing]->name, p->name))) PUSH(m, props, *p); }
+    c.props = props;
+    stage_give(m, &c, &k.stage);
+    float fist = 0.f;
+    bool acted = false;
+    for (size_t i = 0; i < r->acts.n; i++) acted |= r->acts.p[i].a.is == ACT_PLAY;
+    for (size_t i = 0; i < r->acts.n; i++) {
+        if (r->acts.p[i].a.is != ACT_WALK) continue;
+        Beats legs;
+        bool run;
+        double long_;
+        const char *none;
+        if (tread_gait(m, f, r->acts.p[i].a.walk, help->act.near, &legs, &run, &long_, &none)) { fist = stride_fist(r->acts.p[i].a.walk, run, long_); break; }
+    }
+    // From here on its frames are its own.
+    c.frames = limb_copies(m, c.frames);
+    hold_drive(m, f, &c, acted, fist);
+    if (help->girth) help->girth(help->of, m, f, &c);
+    rig_drive(m, f, &c);
+    if (help->harness) help->harness(help->of, m, f, &c);
+    // A quaternion and its opposite are one turn; a file's blending wants neighbours alike.
+    for (size_t i = 0; i < c.frames.n; i++) for (size_t j = 0; j < c.frames.p[i].n; j++) {
+        Trs *q = &c.frames.p[i].p[j];
+        q->r = quat_norm(q->r);
+        if (!i) continue;
+        const Quat p = AT(c.frames.p[i - 1], j).r;
+        float all = -0.f;
+        for (int n = 0; n < 4; n++) all += p.c[n] * q->r.c[n];
+        if (all < 0.f) for (int n = 0; n < 4; n++) q->r.c[n] = -q->r.c[n];
+    }
+    *out = c;
+    return true;
+}
