@@ -74,16 +74,35 @@ What planted bugs showed (27 Dec): reading a freed list and reading leftovers in
 | file: JSON, PNG, .glb, saving | 950, and what is used of serde_json, png and fdeflate | file/, other/miniz | 160,000 texts, 120,000 pictures, 81,000 .glb files (made up and spoilt) and the repository's own, bit for bit; small PNGs the same pixels, not always the same bytes | clean; ten minutes of libFuzzer a reader (`file/fuzz.sh`) | JSON read 27 %, .glb 65 to 75 %, PNG 95 to 103 % of the Rust's time |
 | mesh: points and faces, weld, triangles, edges, report, winding, the four trees | 2,870, and 1,080 of earcutr | mesh/, base/vec, base/sort | 862 meshes of the recipes (14.5 million faces), and made up ones: 24 million answers, bit for bit | clean | weld 53 to 88 %, trees 63 to 107 %, nearest 92 to 106 %, rays 80 to 89 %, wide rays 97 to 111 % |
 | star: the recipe language | crates starlark, starlark_syntax | star/ | 96 recipes (stand-ins for the tool's calls), 1,214 small programs, 200,000 made or spoilt: the same but for what tests/c_star.rs names and counts | clean | saint.star 79 %, sculpt.star 106 % (0.1 ms), the other 16 recipes less than the Rust, a loop-heavy program 111 % |
-| paint: textures' machinery: UV layout and packing, baking, painting, what is kept, files, tiles, pictures of models | 5,300 of src/tex, src/shelf.rs and src/cache.rs as far as they need it | paint/ | layouts of 2.5 million faces, 32 whole ways through with every file (.png, .dds), 184 tiles, 872 pictures of models, the disk with 163 spoilt files, bit for bit | its runs clean; names.sh: `face_` is of mesh and of stuff | whole sets of textures.star and world.star, one thread 57 and 44 %, eight 65 and 71 %; tangents 32 %, tiles 24 to 60 %, layouts 103 % (a busy machine), pictures of models 60 %; small models on eight threads the first time 93 to 189 %, still to be mended |
-| mats: the ready materials, the words for a stuff, checks of pictures | 2,400: src/tex/mats, words, check, rig/graft/paint.rs | mats/ | 6,829 materials, 1,009 words, 53,651 findings, word for word | clean | 15 us a material, the Rust 5: a recipe asks for some tens |
+| paint: textures' machinery: UV layout and packing, baking, painting, what is kept, files, tiles, pictures of models | 5,300 of src/tex, src/shelf.rs and src/cache.rs as far as they need it | paint/ | layouts of 2.5 million faces, 32 whole ways through with every file (.png, .dds), 184 tiles, 872 pictures of models, the disk with 163 spoilt files, bit for bit | clean | whole sets of textures.star and world.star, one thread 57 and 44 %, eight 65 and 71 %; tangents 32 %, tiles 24 to 60 %, layouts 103 % (a busy machine), pictures of models 60 %; small models the first time 41 to 51 % on eight threads |
+| mats: the ready materials, the words for a stuff, checks of pictures | 2,400: src/tex/mats, words, check, rig/graft/paint.rs | mats/ | 6,829 materials, 1,009 words, 53,651 findings, word for word | clean | 4.4 us a material, 76 % |
+| stuff: the special surfaces: grain, scans, boards, bricks, seams, leaves, water, ready grounds and stuffs, covers, faces, persons' and beasts' coats, hides, skins' marks, ornament; a recipe's coats to what paints | 5,607 | stuff/, other/webp | fine tiles, scans, leaves, 105,688 coats of beasts, 22,442 of persons, 5.3 million numbers of skins, 1,673 panels; whole pictures of the recipes, every ready stuff, 10 ornaments, 79 tiles, 4 beasts, 3 persons, each painted anew with other colours and heights: bit for bit | clean | whole pictures, one thread and six: recipes 58 and 57 %, ready stuffs 76 and 62 %, ornament 56 and 64 %, persons 57 and 72 % of the Rust's time |
 | recipe, call: what a recipe says, and what it can call (starlib, star_physics, _solid, _model, _tex, _vehicle, _room, _world; `eval`; the cache's keys) | 7,280, and what they use of world, tex, room, vehicle | recipe/, call/, other/blake3 | the finished recipe, settled and not, as `{:?}`, as JSON and its keys: 68 of the repository's 96 recipes (21 want Figure, 7 tex.cover), 3,741 quoted or made ones, 52 written for it; 94,935 wrong uses the same words and place | clean | one thread about 70 % of the Rust's time; eight 107 % at best on a busy machine (81 to 243 %): to be read again on a quiet one |
+| solid: shapes, solids cut and joined, bevels, fewer triangles, hulls, sculpting, what broke, burst or was spilled | 4,775, and what is reached of manifold-rust (69,000) | solid/, other/meshoptimizer | 925 of the 2,923 shapes of the recipes, all 24 sculptings among them (the others have cloth, bodies or models in them, which are not of this part); made up: 20,000 cuts and bevels, 3,000 shops of bodies, 6,000 grids, 6,000 steps, 4,000 thinnings, 292 sculptings, 600 hulls, 1,500 models that were read, 6,000 broken, burst or spilled: bit for bit | clean | one thread 43 to 108 % of the Rust's time (sculptings 74 %), eight threads 43 to 108 % (sculptings 70 %); a cut of twice 5,000 triangles into 575,000 69 % |
 | vehicle: nine kinds drawn, wrecked, made into meshes, painted, their clips; delaunay (the crate delaunator, and what it takes of robust) | 5,088, and the crates | vehicle/, delaunay/ | 21 million triangles, 6,277 meshes, 25 million letters of layers, clips and settled recipes, 610,195 triangles of strewn points, bit for bit | clean | 64 % of the Rust's time |
 | fluid: moving air, what stands in its way, smoke, fire's film | 2,300 | fluid/ | the air at every step (262 million numbers), 60 small plumes and 2 as large as they are, each at 3 to 23 of its steps (516 million), walls, films, on one thread and on eight, bit for bit | clean | of the Rust's time, the PC busy: smoke on one thread 55 to 72 %, on eight 72 to 78 %; fire's film 43 to 52 % and 62 to 104 % |
 | effect: sheets of frames for a game | 600 | effect/ | 30 sheets, 151 million bytes of pixels, every file alike to the byte; what a shader reads of ten kinds | clean | one thread 40 to 58 % of the Rust's time, eight 35 % (one sheet of dust) |
+| orn: ornament for a border, a field, a rank's plates, openwork | 1,757 | orn/ | 527 panels of the recipes and made up ones: 3,117 million numbers, bit for bit | clean | one thread 86 to 106 % of the Rust's time, eight mostly 54 to 95 % |
+| model: twenty steps on bodies (copies, sweeps, rope, wrap, fuse, mend ..), letters and drawn paths, finishing (normals, dirt, hulls), tangents, .glb and .stl read | 3,770; the crates bevy_mikktspace (1,000) and of ttf-parser what a letter needs | model/ | **347 assets of the recipes made, joined and finished by the C: 2,260 million numbers**, 4,000 made up steps, 2,500 bodies finished, tangents of 48 assets and 4,000 made up ones, 20,000 .glb and 6,000 .stl (whole and spoilt), fonts and paths: bit for bit | clean | steps 15 to 90 % on one thread, finishing 39 to 66 % (one of three 130 % in pieces), eight threads 18 to 83 %; tangents 34 % |
+| render: the picture maker: samples, eyes, lights and many lamps, moods, skies and clouds, .exr and .hdr, materials, surfaces, scenes, crowds, paths, kept light, metering, cleaning and printing, hair by the strand, the air of a wide view, a thing put down | 9,700 | render/ | the inner steps on random input, and whole pictures on one thread and on eight: every mood, light, sky, air and effect (91 pictures), 60 made up scenes, and saint (Mist), rooms (Chairs, Corner), brook, dusk of the recipes at 64 x 36: some 900 million numbers, bit for bit, clang (gcc without the recipes) | clean | of the Rust's time: rays 75 to 76 % on one thread, 60 to 73 % on eight; kept light 70 to 80 % and 70 to 114 %; cleaning 75 to 91 % and 75 to 101 %; an eye's sky 36 to 44 %, on eight 47 to 113 %; hair made ready 69 and 94 %, its rays 81 and 95 % |
+| fx: the effects of a picture and what a game gets of them; of render the air, covers, water, flames, a sky told to an engine | 8,245 (with the parts for the graphics card, which are not here) | fx/, render/volume, cover, water, flame, opts, aloft; effect/read, keep | 46 effects of the repository and some hundreds made up, by every number and 1.8 million rays; films and pictures by the byte; 24 airs, 457 covers, 305 waters, 600 skies told, 550 million numbers of kept smoke | clean | of the Rust's time, the PC busy: effects made 42 to 47 % on one thread, 45 to 49 % on eight; the air lit 54 to 78 %; covers and water not read |
+| rig: skeletons, skins and clips: poses, normals, two skeletons matched, a clip onto another body, what rests, parts, put on a body, feet and size | 2,189 of src/rig, and of motion.rs what measures | rig/ | the figures and clips of acting, physics and robots.star, made up ones: 2.1 million answers (each a point, a skin or a pose), bit for bit | clean | of the Rust's time, the PC busy, one thread and six: the skin in 60 poses 77 and 74 %, with its normals 29 and 21 %, a clip onto a body 44 and 49 % |
+| human: people: flesh, muscle, fat, the skin's net, head, face, eyes, teeth, lids, hair, hands, feet, what grows, what moves, the seam at a neck | 10,681 of src/rig/human, grow.rs, neck.rs, `add_eyes` | human/ | 70 whole people of all ten kinds (60 million answers), 45 bodies below the head, 80 laid with flesh, 40 heads (1,500 once), 36 that cannot be (16 refused, in the same words), 7 people of the recipes through figure, finish and morphs, bit for bit | clean | of the Rust's time, the PC busy, six threads: human, child, elf, dwarf, goblin, giant 60 to 97 % (76 % in all), **toon, ogre, orc, troll 109 to 172 % (133 % in all; 0.3 to 3 s each)**; one thread 61 to 99 % (toon not measured since the last quickening) |
+| hide, graft, beast: a skin's lines, veins, scars, spots, stains and drawings; horns, maws, eyes and crusts put on a body; the twelve kinds of beast, their hides, coats, what is strewn on them, their flight; `f.skin`, `ink`, `stain`, `maw`, `eye`, `crust`, `horn`, `fat`, `forge.beast`, a beast's looks | 9,670: src/hide, rig/graft, rig/beast but for motion.rs's strides, star_beast, star_flesh | hide/, graft/, beast/, call/flesh, beast, lists | every kind of mark, stain and drawing at places all over three bodies (1,663 million numbers on one of them alone), 72 graftings on six bodies, 72 beasts whole with sliders at random and 480 plans and heads, hides asked and strewn on for all twelve (93 million), 600 flights, 74,500 calls good and wrong; marked skins and beasts' coats as whole pictures, bit for bit | clean | of the Rust's time, the PC busy: marks 55 to 62 % on one core, 50 to 118 % on many; grafts 73 %; beasts 86 % and 94 % |
 
 Where mesh is not the Rust, on purpose: a mesh with places that are not there is refused by `mesh_wrong` (the Rust stops at it); a face of
 five corners or more whose corners are no numbers is cut as a fan (the Rust's cutter stops); a point as far off as cells can be
 counted has none beside it (the Rust's weld stops, or wraps round); a face of no corners stays as it is when turned over (the Rust gives it one). No hash map's order shows in what relay-mesh makes: it has none. A NaN is a NaN, whichever.
+
+Where stuff is not the Rust, on purpose: ornament, strokes and what is strewn on a beast are kept with the painting they were found for, not for
+the whole program (the Rust keeps 192 MB of ornament); pictures of leaves are drawn anew each time they are asked for; all scans a painting asks for
+are unpacked before its first pixel, by all its threads.
+
+Where paint is not the Rust, on purpose: kept files are in a format of the C's own, under other names, so neither reads the other's, and they are
+written at once and not by a thread beside; a mesh that is not of triangles, a size outside 1 to 32768 and a packing of what is no number are refused with a reason (the
+Rust stops); an edge so long that its rim covers over 2^26 cells is no rim, nor is one drawn in a layout's picture; stopping is told by a flag; sets are painted one after
+another, each with all threads. Not here: `Maps::put` (pictures inside a .glb), waiting
+for memory another call uses (src/mem.rs), and src/jobs.rs (the service's).
 
 Where recipe and call are not the Rust, on purpose: a loop that never ends is told at the statement the C is at (star's own count, not the
 Rust's bytecode); of several names equally near a misspelt one, "did you mean" takes the first in the order of the table (the Rust's comes
@@ -106,6 +125,60 @@ Rust stops); an edge so long that its rim covers over 2^26 cells is no rim, nor 
 another, each with all threads. Not here: `lighter` and `plainer` (they change a recipe's shapes), `Maps::put` (pictures inside a .glb), waiting
 for memory another call uses (src/mem.rs), src/jobs.rs (the service's), and `words::fabric` (the cloth's).
 
+
+Where solid is not the Rust, on purpose: solids are cut by a port of the crate manifold-rust, not by the C++ Manifold it was itself ported
+from (the crate's notes tell of places where the two do not give the same triangles). Where the crate or the Rust stops, or never comes
+back, there is an answer: a cut that comes to a place that is not there, a body with a place that is no number or all gone before the last step (sculpting it: "nothing is
+left of it"), something to burst so large that a length squared is no number any more, a shape with no point, no step or no side. A net's
+area and room are summed one after another (the Rust's sum is by threads, and differs in the last bits of a double before it is made a
+float). `net_thin` cuts a mesh that is not all triangles into them first. What other parts make or know is handed in: `Makers` in solid.h
+(cloth, bodies, openwork, models, files that were read) and `SculptNeeds.numbers` in sculpt.h (the paint's fields at a net's points).
+
+Where orn is not the Rust, on purpose: a panel with a number that is none, or endless, is refused; openwork's strips are laid before its
+points are made one, which takes them along; of two sewn seams as near as each other the first is taken. Handed in: `Thin`, fewer triangles.
+
+Where model is not the Rust, on purpose. Refused in words, where the Rust stops or never comes back: sections of different lengths in one
+sweep, a thread of more turns than there is room for, wrap() of or on what has no measure, greeble() with a size of 0 or less, text that is
+no UTF-8, a chain along no path. A .glb with a corner past its own surface's points, or more things than bytes, is "out of range" (the Rust
+stops, or takes another surface's point). Of fonts only single files with a cmap of format 4 are read (both of ours). The faces round an
+.stl's point are summed in the file's order (the Rust's sort leaves like ones in any order: where more than twenty corners meet, a last bit
+may differ; held against the Rust with its sort made steady). Letters no screen shows stand in a message as they are. A mesh that is not all
+triangles, or has a place that is no number, has (1, 0, 0, 1) for its tangents; a grid of leaves over 1e9 cells is left out.
+Handed in: `Flatwork` (outlines grown, cut and sliced: the crate's CrossSection), `ModelNeeds.other` (what world, forge, vehicle and
+figures make), `SculptNeeds.numbers`, the fonts' bytes, and `Hollows`, the memory of what is shut in, which the caller opens and closes.
+Rust's `atanh` is `0.5 * log1p(2x / (1 - x))`, not C's: whoever ports one writes it so.
+
+Where render is not the Rust, on purpose: the tables of shine and of linear light, and the sky's grain, are made by whoever draws and handed
+in (`SceneTables`, `SkyGrain`), where the Rust makes them once for a program; after `shoot_develop` a film no longer has the lists its cleaning
+went by. A .hdr whose header is parted by other than ASCII white space, or that leaves no rows, is refused; an .exr's message tells 160 bytes
+of its channels at most, and no more room is made for a block than its bytes can hold. An unknown name of a mood's step or a sky is `false`
+(the Rust stops, or takes the first). `aloft_picture` wants an even width (the Rust writes a broken file of an odd one, which nobody asks for).
+Handed in: the air (`SceneAir`: volume.h has it), what glows (`SceneGlows`), a flame as a lamp (`LampFire`), a set's fine tiles (fine.h joins
+stuff/grain.h), a hull for a thing put down (`RestHull`: `hull_sound` of solid/ fits but for its last argument), JPEG and WebP pictures as
+pixels, `Stop` in place of jobs::go_on. Not here: what reads moods, skies and airs from an ask (mood.rs, sky.rs, material.rs `of_look`, `by_name`);
+early.rs, keep.rs and the carried things of around.rs, which go with ask, calls and draw.
+
+Where fx is not the Rust, on purpose: what is kept on the shelf goes by the C's own words for it, so neither reads the other's files, and it is
+kept picture by picture (the Rust keeps a whole effect's facts.json too). Not here: `Service::effect_named` and `effect_look` (the service's),
+what goes to the graphics card, mod.rs's text for the reader. Still to be joined, by whoever writes draw.rs: `FxGlows` to the `SceneGlows` of
+render/scene.h (FxCharred to Charred, FxPin to V3[2]).
+
+Where hide, graft and beast are not the Rust, on purpose: marks on a skin are printed as their key (the Rust prints all of them); graft_add on a
+figure that is not of triangles stops; more than 2^32 marks on a skin stop. As in the Rust, a mark as wide as a hand among fine ones is held by
+millions of boxes, some gigabytes: worth a limit (Later). Handed in: a head's face (`HideFace`), what a human() body has (`HidePerson`), places
+on bones (`PlaceAsk`), letters and paths (`HidePen`), and to the calls a figure with its human and places (`FleshOf`). A flight's bones
+(`FlightGear`: motion/wings.c's `Gear`) and how a leg is bent (limb_bend) are handed in too. A flight that goes on from a clip of no frames begins
+one (the Rust stops). Not here: the rest of motion.rs, which is motion/wings.c; the methods of Figure that end in these calls (src/star_figure.rs). hide.h and beast.h each have a `HideLine`, beast.h and
+paint/bake.h a `Spot`: not to be read by one file.
+
+Where rig and human are not the Rust, on purpose: a sole with nothing on it is empty; `moved_onto` refuses a clip of more frames than 2^24 (fps 0);
+`rind_count` sums one after another (the Rust's sum is by threads); a skin of no triangles, or in too many blocks, stops. The head everyone is made
+from (`HeadLore`, by `skull_lore`) is made once by the caller and handed to all; that the last bodies made are kept, in memory or on the disk, is
+the caller's too. The nearest triangle in stand.c is looked for four at a time, by the same sums in the same order of boxes. human/head.h includes
+recipe/recipe.h, so it cannot stand beside solid.h or tex/field.h; human.h, make.h and rind.h can. Not here: hand, palm, elbow and feet (motion/).
+
 ## Later (ideas, not now)
+- Of two beasts painted in one stuff the places keep what the first said (`Batch.hides` goes by the row alone). The same in both.
 - `Bvh::ray` and `meets` given `f32::MAX` as the limit go through the whole tree where nothing is met: a box that is missed is
   "at" f32::MAX, which is not past the limit. 340 us a ray in place of under one, at 30,000 triangles. The same in both; the Rust could have it mended too.
+- `whole_body`, `whole_finish` and `whole_morphs` do for beasts too, and `facial_hairline` for groom: one of each is enough.

@@ -593,7 +593,10 @@ fn sheet_c(t: &Texture, k: &mut field::Kept) -> CSheet {
 fn leak<T>(x: T) -> &'static T { Box::leak(Box::new(x)) }
 /// What the parts above find for each picture of a model, from the Rust: as `lay` in src/tex/mod.rs comes to it.
 fn hosts(x: &Thing, t: &Texture) -> Vec<&'static host::Host<'static>> {
-    // The fine tiles are drawn once a program, and the C has them from the Rust: whoever asked first would pay for both (3 s).
+    // The fine tiles are drawn, and a scan unpacked, when first asked for, and the C has both from the Rust here: whoever goes first would pay for
+    // both, seconds of it. So they are there before any clock runs.
+    let said = format!("{t:?}");
+    relay_art::tex::scan::all().iter().filter(|p| said.contains(p.word)).for_each(|p| { relay_art::tex::scan::get(p.word); });
     static DRAWN: std::sync::Once = std::sync::Once::new();
     DRAWN.call_once(|| relay_art::tex::grain::ready(&(1..=255).collect::<Vec<u8>>()));
     let (f, t) = (leak(x.f.clone()), leak(t.clone()));
@@ -1049,7 +1052,7 @@ fn speed_of_small_models() {
                 let names = |n: &[String]| -> Vec<*const c_char> { n.iter().map(|n| k.borrow_mut().text(n)).collect() };
                 let (mats, high, name) = (names(&x.f.mats), x.high.as_ref().map_or(Vec::new(), |h| names(&h.1)), names(&[x.f.name.clone()])[0]);
                 let ch = h.as_ref().map(|h| CSheetHigh { mesh: &h.m, names: List::of(&high), own: x.own, later: std::ptr::null() });
-                let mut least = [f64::MAX; 2];
+                let (mut least, before) = ([f64::MAX; 2], once);
                 for round in 0..rounds { for who in if round % 2 == usize::from(late) { [1, 0] } else { [0, 1] } {
                     if who == 0 && only != "c" {
                         let (mut f, kept, high) = (x.f.clone(), relay_art::tex::Kept::default(), x.high.clone());
@@ -1071,6 +1074,7 @@ fn speed_of_small_models() {
                         unsafe { sheet_kept_done(kept) }
                     }
                 } }
+                if std::env::var("EACH").is_ok() { println!("  {}: first Rust {:.0}, C {:.0} ms; least {:.0} and {:.0}", x.name, (once[0] - before[0]) * 1e3, (once[1] - before[1]) * 1e3, least[0] * 1e3, least[1] * 1e3) }
                 (0..2).for_each(|k| sum[k] += least[k]);
                 if least[1] / least[0] > worst.0 { worst = (least[1] / least[0], format!("{} {:.0} against {:.0} ms", x.name, least[1] * 1e3, least[0] * 1e3)) }
             }

@@ -130,7 +130,7 @@ Text plume_told(Mem *mem, const Plume *p);                              // as th
 typedef Tri3s (*PlumeTris)(void *of, Mem *mem);
 typedef struct { size_t from; uint8_t key[32]; void *of; PlumeTris tris, was; float steps; V3 drift; } PlumeStand;
 LIST(PlumeStand, PlumeStands);
-LIST(size_t, Steps);
+LIST(size_t, PlumeSteps);
 
 /// A point of smoke: where it is, when it was let go, how it last went, which way it strays, and how long it lasts, over the usual.
 typedef struct { V3 at; float born; V3 went, off; float lasts, lives; } PlumePoint;
@@ -140,7 +140,7 @@ typedef struct { const Plume *of; PlumePoints points; size_t step; unsigned thre
 /// The cloud is there only as long as this is not done: `cloud_copy` keeps it.
 typedef void (*PlumeEach)(void *of, size_t i, const Cloud *cloud, const PlumeMoved *moved);
 /// Lets it rise, and hands over the smoke at each of `steps` (rising numbers).
-void plume_blow(const Plume *p, Steps steps, PlumeStands stands, unsigned threads, PlumeEach each, void *of);
+void plume_blow(const Plume *p, PlumeSteps steps, PlumeStands stands, unsigned threads, PlumeEach each, void *of);
 /// Sums over all points there still are: `to` is told where one is and how fast it goes in a step, by the cloud's own measure, and
 /// how much of it is left, and says which of `n` sums it adds to; false for none. Asked from many threads.
 typedef bool (*PlumeTo)(void *of, V3 at, V3 went, float much, size_t *i, int64_t v[3]);
@@ -160,7 +160,7 @@ typedef struct {
 } PlumeKeep;
 LIST(Cloud, Clouds);
 /// The smoke at each of these steps, made once and kept.
-Clouds plume_at(Mem *mem, const Plume *p, Steps steps, PlumeStands stands, unsigned threads, const PlumeKeep *keep);
+Clouds plume_at(Mem *mem, const Plume *p, PlumeSteps steps, PlumeStands stands, unsigned threads, const PlumeKeep *keep);
 
 // inside plume.c and laid.c
 float plume_tall_in(const Plume *p);
@@ -181,4 +181,4 @@ typedef struct {
 typedef struct { float c[4], way[2]; } BurnSeen;
 LIST(BurnSeen, BurnSeens);
 typedef void (*BurnEach)(void *of, size_t i, BurnSeens seen);           // there only as long as this is not done
-void burn_looks(const Burn *b, Steps steps, const float lo[2], const float wide[2], const size_t size[2], unsigned threads, BurnEach each, void *of);
+void burn_looks(const Burn *b, PlumeSteps steps, const float lo[2], const float wide[2], const size_t size[2], unsigned threads, BurnEach each, void *of);

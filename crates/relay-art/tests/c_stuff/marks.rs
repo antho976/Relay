@@ -40,6 +40,9 @@ fn a_skins_marks_are_the_same() {
         let h = ink::InkRecipe { what: ink::What::Text { text: "Mark".into(), font: String::new() }, at: at.into(), kind: kind.into(), size: None, turn: 20., round, color: None, much: 1., worn: 0.4, glow: 0., both: false, seed: 1, on: vec![], span: Default::default() };
         match ink::made(&f, &f.mesh, &f.skin, human, &h, [3; 32], |_| true) { Ok(m) => all.push(m), Err(e) => println!("{at}: {}", e.1) }
     }
+    // Two drawings that lie over each other.
+    let both = { let mut one = marks::Marks::named([5; 32]); one.s = 1.; one.charts = all[3].charts.iter().chain(&all[5].charts).cloned().collect(); one };
+    all.push(both);
     println!("skins {:?}", all.iter().map(|m| (m.skin.len(), m.charts.len(), m.count())).collect::<Vec<_>>());
     assert!(all.iter().any(|m| !m.charts.is_empty()) && all.iter().any(|m| !m.skin.is_empty()));
     let tris: Vec<[u32; 3]> = (0..f.mesh.faces()).map(|i| { let c = f.mesh.face_offsets[i] as usize; [0, 1, 2].map(|k| f.mesh.corner_verts[c + k]) }).collect();

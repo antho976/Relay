@@ -287,7 +287,7 @@ fn same_stands(what: &str, a: &(Vec<rig::feet::Stand>, V3), k: &List<Stand>, way
     assert!(r == k, "{what}: {r:?}\n{k:?}");
 }
 extern "C" fn flat(of: *const c_void, p: V3f) -> V3f { V3f(unsafe { &*of.cast::<rig::roam::ground::Height>() }.flat(p.0)) }
-extern "C" fn near(of: *mut c_void, name: Text, names: *const Text, n: usize) -> Text {
+pub extern "C" fn near(of: *mut c_void, name: Text, names: *const Text, n: usize) -> Text {
     let names: Vec<String> = (0..n).map(|i| text(unsafe { *names.add(i) })).collect();
     relay_art::nearest(&text(name), &names.iter().map(String::as_str).collect::<Vec<_>>()).map_or(null(), |s| unsafe { &mut *of.cast::<Keep>() }.text(s))
 }
@@ -580,4 +580,31 @@ pub fn words(r: &mut Rng) -> usize {
         }
     }
     70_000
+}
+/// The best of a few runs of each, in milliseconds: the Rust's and the C's.
+pub fn times(f: &Figure, threads: u32) {
+    let (mut keep, mut mem) = (Keep::default(), Mem::new());
+    let (m, k) = (&mut *mem as M, keep.figure(f));
+    let best = |go: &mut dyn FnMut()| (0..5).map(|_| { let t = std::time::Instant::now(); go(); t.elapsed().as_secs_f64() * 1e3 }).fold(f64::MAX, f64::min);
+    let say = |what: &str, a: f64, c: f64| println!("{what}, {threads} threads: Rust {a:.2} ms, C {c:.2} ms, {:.0} %", c / a * 100.);
+    let clip = f.clips.iter().zip(k.clips.get()).max_by_key(|c| c.0.frames.len()).expect("a clip");
+    let poses: Vec<_> = clip.0.frames.iter().take(60).map(|p| keep.pose(p)).collect();
+    let amounts = vec![0.3; f.morphs.len()];
+    let ca = keep.list(amounts.clone());
+    let a = best(&mut || for p in clip.0.frames.iter().take(60) { std::hint::black_box(f.posed(p, &amounts)); });
+    let c = best(&mut || for p in &poses { let mut own = Mem::new(); std::hint::black_box(unsafe { rig_posed(&mut *own, &k, *p, ca, threads) }); });
+    say(&format!("the skin in {} poses", poses.len()), a, c);
+    let a = best(&mut || for p in clip.0.frames.iter().take(60) { std::hint::black_box(f.posed_mesh(p, &amounts)); });
+    let c = best(&mut || for p in &poses { let mut own = Mem::new(); std::hint::black_box(unsafe { rig_posed_mesh(&mut *own, &k, *p, ca, threads) }); });
+    say("and with its normals", a, c);
+    let a = best(&mut || { std::hint::black_box(rig::moved::onto(f, clip.0, f, 30., &[]).is_ok()); });
+    let c = best(&mut || unsafe { let mut own = Mem::new(); let (mut o, mut why): (CClip, Text) = (std::mem::zeroed(), null()); std::hint::black_box(moved_onto(&mut *own, &k, clip.1, &k, 30., none(), &mut o, &mut why)); });
+    say(&format!("a clip of {} frames onto a body", clip.0.frames.len()), a, c);
+    let a = best(&mut || { std::hint::black_box(rig::parts::of(f)); });
+    let c = best(&mut || { let mut own = Mem::new(); std::hint::black_box(unsafe { rest_parts(&mut *own, &k) }); });
+    say("its parts", a, c);
+    let a = best(&mut || { let mut x = f.mesh.clone(); rig::seen(f, &mut x); std::hint::black_box(x); });
+    let c = best(&mut || unsafe { let mut own = Mem::new(); let mut x = super::mesh::c::mesh_copy(&mut *own, &k.mesh); rig_seen(&mut *own, &k, &mut x, threads); std::hint::black_box(&x); });
+    say("what is seen of it", a, c);
+    let _ = m;
 }

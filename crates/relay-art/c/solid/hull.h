@@ -7,4 +7,5 @@ typedef struct { V3s at; Tris tris; } Hull;
 bool hull_plain(Mem *mem, V3s points, Hull *out);
 bool hull_sound(Mem *mem, V3s points, Hull *out);      // of any points, many or nearly in one plane
 bool hull_game(Mem *mem, V3s points, Hull *out);       // its corners thinned, 255 at most as a rule
+/// A mesh of triangles.
 Mesh *hull_pieces(Mem *mem, const Mesh *m, unsigned threads, size_t *n);

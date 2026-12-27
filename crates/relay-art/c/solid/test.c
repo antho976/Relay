@@ -1,0 +1,237 @@
+// The C by itself, with no Rust round it, for the tools that find memory errors and threads that clash (check.sh).
+//   test made <n>     n made up shapes, bodies cut and joined, hulls and what broke, on one thread and on several: the same to the last
+//                     bit; it prints a number of what came out, which has to be the same for every compiler
+//   test fuzz <n>     the same with numbers that are none, endless, nothing or huge: made or refused with a reason, and no memory
+//                     touched that is not its own
+//   test race <n>     n threads that each make shapes, and work bodies of one shop, at once
+// run: made 300
+// run: fuzz 450
+// threads: race 4
+#include <stdio.h>
+#include <stdlib.h>
+#include "solid/body.h"
+#include "solid/hull.h"
+#include "solid/sculpt.h"
+
+typedef struct { uint32_t s; bool odd; Mem *mem; } Luck;
+static uint32_t next(Luck *g) { g->s = g->s * 1664525u + 1013904223u; return g->s >> 8; }
+static double from(Luck *g, double a, double b) {
+    static const double ODD[] = {0., -0., (double)NAN, (double)INFINITY, -(double)INFINITY, 1e30, -1e30, 1e-30, 1e-9, -1., 1e6, 1e300};
+    double x = (double)next(g) / 16777216.;
+    if (g->odd && next(g) % 40 == 0) return ODD[next(g) % (sizeof ODD / sizeof *ODD)];
+    return a + (b - a) * x;
+}
+static uint32_t count(Luck *g, uint32_t a, uint32_t b) {
+    static const uint32_t ODD[] = {0, 1, 2, 3, 200};
+    uint32_t x = next(g);
+    if (g->odd && next(g) % 20 == 0) return ODD[next(g) % 5];
+    return a + x % (b - a + 1);
+}
+static D3 from3(Luck *g, double a, double b) { D3 d; for (int k = 0; k < 3; k++) d.c[k] = from(g, a, b); return d; }
+static Maybe maybe(Luck *g, double a, double b) { Maybe m = {next(g) % 2, 0.}; m.x = from(g, a, b); return m; }
+static uint64_t hashed(uint64_t h, const void *p, size_t n) { const uint8_t *b = p; for (size_t i = 0; i < n; i++) h = (h ^ b[i]) * 1099511628211u; return h; }
+/// What is no number is written in more ways than one.
+static uint64_t floats(uint64_t h, const float *p, size_t n) { for (size_t i = 0; i < n; i++) { float x = p[i] != p[i] ? NAN : p[i]; uint32_t b; memcpy(&b, &x, 4); b = p[i] != p[i] ? 1u : b; h = hashed(h, &b, 4); } return h; }
+static uint64_t meshed(uint64_t h, const Mesh *m) {
+    const char *bad = mesh_wrong(m);
+    if (bad) { printf("a mesh that is none: %s\n", bad); exit(1); }
+    h = floats(h, m->at.n ? m->at.p[0].c : NULL, m->at.n * 3);
+    h = hashed(hashed(h, m->from.p, m->from.n * 4), m->corners.p, m->corners.n * 4);
+    for (size_t l = 0; l < m->layers.n; l++) {
+        const Layer *y = &m->layers.p[l];
+        h = hashed(h, y->name, strlen(y->name));
+        if (y->data.kind == OF_F32) h = floats(h, y->data.f32.p, y->data.f32.n);
+        if (y->data.kind == OF_V2) h = floats(h, y->data.v2.n ? y->data.v2.p[0].c : NULL, y->data.v2.n * 2);
+        if (y->data.kind == OF_U32) h = hashed(h, y->data.u32.p, y->data.u32.n * 4);
+    }
+    return h;
+}
+
+// ---- made up shapes
+static Shape *put(Luck *g, Shape s) { Shapes one = {0}; PUSH(g->mem, one, s); return one.p; }
+static D2s ring(Luck *g, double r, uint32_t n) {
+    D2s o = {0};
+    for (uint32_t k = 0; k < n; k++) { double a = (double)k * 6.283185307179586 / (double)n, l = r * from(g, 0.6, 1.); PUSH(g->mem, o, (D2){{l * cos(a), l * sin(a)}}); }
+    return o;
+}
+static Shape simple(Luck *g) {
+    Shape s = {.is = SHAPE_BOX};
+    switch (next(g) % 6) {
+        case 0: s.is = SHAPE_SHEET; s.sheet.outer = ring(g, 0.5, count(g, 3, 12)); if (next(g) % 2) { D2s hole = ring(g, 0.2, 5); PUSH(g->mem, s.sheet.holes, hole); } s.sheet.t = from(g, 0., 0.2); s.sheet.bev = from(g, 0., 0.02); s.sheet.seg = count(g, 1, 3); break;
+        case 1: s.is = SHAPE_LATHE; for (uint32_t k = count(g, 2, 7), i = 0; i < k; i++) { double r = i && i + 1 < k ? from(g, 0.1, 0.5) : 0., z = (double)i * 0.1; PUSH(g->mem, s.lathe.prof, (D2){{r, z}}); } s.lathe.seg = count(g, 3, 24); break;
+        case 2: s.is = SHAPE_TUBE; for (uint32_t k = count(g, 2, 6); k; k--) { D3 p = from3(g, -0.5, 0.5); double r = from(g, 0.02, 0.1); PUSH(g->mem, s.tube.pts, p); PUSH(g->mem, s.tube.radii, r); } s.tube.seg = count(g, 3, 12); s.tube.cap = next(g) % 2; s.tube.closed = next(g) % 4 == 0; break;
+        case 3: {
+            uint32_t n = count(g, 3, 9), k = count(g, 2, 5);
+            s.is = SHAPE_LOFT;
+            for (uint32_t l = 0; l < k; l++) { D3s o = {0}; D2s r = ring(g, 0.4, n); double z = (double)l * 0.2; for (size_t i = 0; i < r.n; i++) PUSH(g->mem, o, d3(r.p[i].c[0], r.p[i].c[1], z)); if (g->odd && next(g) % 20 == 0 && o.n) o.n--; PUSH(g->mem, s.loft.loops, o); }
+            s.loft.cap[0] = s.loft.cap[1] = next(g) % 4;
+            break;
+        }
+        default: s.box.size = from3(g, 0.2, 1.); s.box.bev = from(g, 0., 0.05); s.box.seg = count(g, 1, 3); break;
+    }
+    return s;
+}
+static Shape shape(Luck *g, int deep);
+static Shape sculpted(Luck *g, int deep) {
+    typedef struct { Sculpt *p; size_t n, cap; } One;
+    static const int A_FIELD = 0;
+    static const char *const NAME[] = {"moss", "broken", "low", "edge"};
+    One one = {0};
+    Sculpt x = {.share = 1 + next(g) % 300};
+    double fine = from(g, 0.03, 0.08);
+    x.fine = (Maybe){true, fine > 0.01 && fine < 1e6 ? fine : 0.05};      // finer than this it is only slower
+    for (uint32_t k = 1 + next(g) % 3; k; k--) {
+        Step s = {.is = (StepIs)(next(g) % (STEP_WEATHER + 1))};
+        s.seed = next(g);
+        s.by = (const struct Field *)&A_FIELD;
+        s.name = NAME[next(g) % 4];
+        for (uint32_t m = s.is == STEP_PUSH ? next(g) % 3 : 0; m; m--) PUSH(g->mem, s.marks, (StepMark){NAME[m], s.by});
+        s.r = maybe(g, 0.01, 0.1); s.size = maybe(g, 0.02, 0.2); s.deep = maybe(g, 0.001, 0.03); s.wide = maybe(g, 0.02, 0.2); s.rough = maybe(g, 0.001, 0.03);
+        s.uneven = from(g, 0., 1.); s.share = from(g, 0., 1.); s.length = from(g, 0., 1.2); s.pool = next(g) % 2 ? 0. : from(g, 0.02, 0.2); s.age = from(g, 0., 1.); s.scale = from(g, 0.5, 2.);
+        s.has_n = next(g) % 2; s.n = count(g, 0, 20); s.has_grain = next(g) % 2; s.grain = count(g, 0, 2);
+        s.at = from3(g, -0.2, 0.2); s.way = from3(g, -1., 1.); s.what = (WeatherOf)(next(g) % 4);
+        PUSH(g->mem, x.steps, s);
+    }
+    PUSH(g->mem, one, x);
+    bool was = g->odd;
+    g->odd = was && next(g) % 8 == 0;
+    Shape in = shape(g, deep - 1), s = {.is = SHAPE_SCULPT, .of = put(g, in)};
+    g->odd = was;
+    s.sculpt = one.p;
+    return s;
+}
+static Shape shape(Luck *g, int deep) {
+    if (!deep || next(g) % 5 == 0) return simple(g);
+    ShapeIs is = (ShapeIs)(SHAPE_MIX + next(g) % (SHAPE_MODEL - SHAPE_MIX + 1));
+    if (is >= SHAPE_FILE) is = next(g) % 6 ? SHAPE_MIX : is;
+    if (is == SHAPE_SCULPT) return sculpted(g, deep);
+    Shape s = {.is = is};
+    // Many triangles each as large as the whole, as an endless number makes them, would be cut into millions before they are blown up.
+    if (is <= SHAPE_BURST) { Shape in = is == SHAPE_BURST && g->odd ? simple(g) : shape(g, deep - 1); s.of = put(g, in); }
+    switch (is) {
+        case SHAPE_MIX: s.mix.how = (MixHow)(next(g) % 3); for (uint32_t k = 1 + next(g) % 2; k; k--) { Shape in = shape(g, deep - 1); PUSH(g->mem, s.mix.with, in); } break;
+        case SHAPE_MOVED: for (int r = 0; r < 3; r++) for (int c = 0; c < 4; c++) s.moved.m[r][c] = from(g, -1., 1.) + (r == c); break;
+        case SHAPE_BEVEL: s.bevel.r = from(g, 0.001, 0.05); s.bevel.seg = count(g, 1, 3); s.bevel.sharp = from(g, 10., 60.); s.bevel.boxed = next(g) % 3 == 0; s.bevel.lo = from3(g, -0.5, 0.); s.bevel.hi = from3(g, 0., 0.5); break;
+        case SHAPE_THICKEN: s.thicken = from(g, -0.05, 0.05); break;
+        case SHAPE_SMOOTH: s.smooth.steps = next(g) % 3; s.smooth.sharp = from(g, 10., 60.); break;
+        case SHAPE_FEWER: s.fewer.tris = count(g, 0, 300); s.fewer.error = from(g, 0., 0.02); break;
+        case SHAPE_DENSE: { double e = from(g, 0.1, 0.4); s.dense = e < 0.05 && e > 0. ? 0.05 : e; break; }
+        case SHAPE_WARP: s.warp.how = (WarpHow)(next(g) % 3); s.warp.amount = from(g, -90., 90.); s.warp.axis = next(g) % 3; s.warp.has_from = next(g) % 2; s.warp.has_to = next(g) % 2; s.warp.from = from(g, -0.5, 0.); s.warp.to = from(g, 0., 0.5); break;
+        case SHAPE_ROUGH: s.rough.amount = from(g, 0., 0.03); s.rough.size = from(g, 0.05, 0.5); s.rough.seed = next(g); break;
+        case SHAPE_BURST: s.burst.open = from(g, 10., 100.); s.burst.petals = next(g) % 10; s.burst.start = from(g, 0.2, 0.8); s.burst.seed = next(g); s.burst.piece = next(g) % 4; break;
+        case SHAPE_SPILL: { Shape in = shape(g, deep - 1); PUSH(g->mem, s.spill.on, in); s.spill.how.at = from3(g, -0.3, 0.8); s.spill.how.runs = count(g, 1, 6); s.spill.how.wide = from(g, 0.02, 0.08); s.spill.how.length = from(g, 0.1, 1.); s.spill.how.pool = from(g, 0., 0.3); s.spill.how.seed = next(g); break; }
+        case SHAPE_FILE: s.file.path = "none.glb"; break;
+        default: break;
+    }
+    return s;
+}
+
+// ---- what the parts above would answer
+static Why numbers(void *of, Mem *mem, const Net *n, V3s normals, const struct Field *const *fields, size_t many, float cell, unsigned threads, Floats *out) {
+    (void)of; (void)fields; (void)threads;
+    for (size_t k = 0; k < many; k++) {
+        SIZED(mem, out[k], n->p.n);
+        for (size_t i = 0; i < n->p.n; i++) out[k].p[i] = AT(normals, i).c[k % 3] * cell * 6.f * (AT(n->p, i).c[0] > 0.f ? 1.f : 0.2f);
+    }
+    return NULL;
+}
+static const struct SculptNeeds NEEDS = {NULL, numbers};
+static uint64_t made(uint32_t s, bool odd, unsigned threads, bool *well) {
+    Mem mem;
+    mem_open(&mem);
+    Luck g = {s, odd, &mem};
+    Makers by = {.threads = threads, .sculpt = &NEEDS};
+    Shape x = shape(&g, 3);
+    Mesh m = {0};
+    Why bad = shape_mesh(&mem, &x, &by, &m);
+    uint64_t h = 14695981039346656037u;
+    *well = !bad;
+    if (bad) { h = hashed(h, bad, strlen(bad)); mem_close(&mem); return h; }
+    h = meshed(h, &m);
+    // What is asked of it further.
+    Mesh thin = {0};
+    size_t aim = next(&g) % 400;
+    if (!(bad = solid_fewer(&mem, &m, aim, 0.f, &thin))) h = meshed(h, &thin);
+    if (net_marked(&m)) { thin = net_thin(&mem, &m, aim + 20, aim % 2, threads); h = meshed(h, &thin); }
+    if (m.at.n < 700) {
+        Hull u;
+        if (hull_plain(&mem, m.at, &u)) h = floats(h, u.at.p[0].c, u.at.n * 3);
+        if (hull_game(&mem, m.at, &u)) h = floats(h, u.at.p[0].c, u.at.n * 3);
+    }
+    if (faces_of(&m) < 3000) {
+        const Mesh *part = &m;
+        size_t many = 2 + next(&g) % 5;
+        Meshes pieces = {0};
+        V3s middles = {0};
+        if (!solid_shatter(&mem, &part, 1, many, next(&g), d3(1., 1., 1.), 3, threads, &pieces, &middles)) for (size_t i = 0; i < pieces.n; i++) h = meshed(h, &pieces.p[i]);
+        Mesh t = mesh_triangulate(&mem, &m);
+        size_t n;
+        const Mesh *p = hull_pieces(&mem, &t, threads, &n);
+        for (size_t i = 0; i < n; i++) h = meshed(h, &p[i]);
+    }
+    Placing at = {.xf = {{{1., 0., 0., 0.5}, {0., -1., 0., 0.}, {0., 0., 1., 0.2}}}, .uvscale = 1., .wear_all = 0.3, .offset = true};
+    at.grain = next(&g) % 3;
+    at.box_uv = next(&g) % 2;
+    solid_placed(&mem, &m, &at, "a thing", 3, 1, 2);
+    h = meshed(h, &m);
+    mem_close(&mem);
+    return h;
+}
+
+static int several(unsigned n, bool odd) {
+    uint64_t all = 1;
+    unsigned well = 0;
+    for (unsigned i = 0; i < n; i++) {
+        bool a, b;
+        uint32_t s = i * 2654435761u + (odd ? 5 : 1);
+        uint64_t x = made(s, odd, 1, &a);
+        if (!odd || i % 8 == 0) { uint64_t y = made(s, odd, 6, &b); if (x != y) return printf("%u: not the same on six threads\n", i), 1; }
+        all = all * 31 + x;
+        well += a;
+    }
+    // Of numbers that are none a processor's answers are its own affair: only that it goes well is told.
+    printf("%u shapes: %u made, %u refused, %016llx\n", n, well, n - well, odd ? 0ull : (unsigned long long)all);
+    return 0;
+}
+
+typedef struct { Shop *shop; Body a, b; uint32_t s; uint64_t shapes; double out; } Racer;
+static void *racer(void *of) {
+    Racer *r = of;
+    bool well;
+    for (uint32_t i = 0; i < 12; i++) r->shapes = r->shapes * 31 + made(i * 77 + 1, false, 2, &well);
+    for (int i = 0; i < 30; i++) {
+        Body c = shop_mix(r->shop, r->a, r->b, (BodyOp)(i % 3)), half[2];
+        shop_split(r->shop, c, d3(0., 0., 1.), 0.1, half);
+        r->out += shop_volume(r->shop, half[0]) * (i + 1) + shop_volume(r->shop, half[1]);
+        shop_drop(r->shop, c);
+    }
+    return NULL;
+}
+static int race(unsigned n) {
+    pthread_t t[16];
+    Racer r[16];
+    if (n > 16) n = 16;
+    Mem mem;
+    mem_open(&mem);
+    Makers by = {.threads = 1};
+    Shape x[2] = {{.is = SHAPE_BOX, .box = {{{1., 1., 1.}}, 0.1, 3}}, {.is = SHAPE_BOX, .box = {{{0.4, 0.5, 3.}}, 0.05, 2}}};
+    Mesh m[2] = {0};
+    Shop *shop = shop_open(&mem, 2);
+    Body b[2];
+    for (int k = 0; k < 2; k++) if (shape_mesh(&mem, &x[k], &by, &m[k]) || shop_body(shop, &m[k], k, "a box", &b[k])) return puts("no body"), 1;
+    for (unsigned i = 0; i < n; i++) { r[i] = (Racer){shop, b[0], b[1], i, 0, 0.}; if (pthread_create(&t[i], NULL, racer, &r[i])) return 1; }
+    for (unsigned i = 0; i < n; i++) pthread_join(t[i], NULL);
+    bool same = true;
+    for (unsigned i = 1; i < n; i++) same &= r[i].shapes == r[0].shapes && r[i].out == r[0].out;
+    shop_close(shop);
+    mem_close(&mem);
+    printf("%u at once: %s\n", n, same ? "all the same" : "NOT THE SAME");
+    return !same;
+}
+
+int main(int n, char **arg) {
+    if (n > 2 && !strcmp(arg[1], "made")) return several((unsigned)atoi(arg[2]), false);
+    if (n > 2 && !strcmp(arg[1], "fuzz")) return several((unsigned)atoi(arg[2]), true);
+    if (n > 2 && !strcmp(arg[1], "race")) return race((unsigned)atoi(arg[2]));
+    return 2;
+}

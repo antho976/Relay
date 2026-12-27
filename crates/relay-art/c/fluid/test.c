@@ -142,7 +142,7 @@ static void smoke(void) {
         p.clumps[1] = 5.f;
         p.shutter = i % 3 == 0 ? 2.f : 0.f;
         PlumeStand s[2] = {{.from = 0, .of = &zero, .tris = i % 2 ? none : bar}, {.from = 6, .of = &some, .tris = bar, .was = bar, .steps = 2.f, .drift = v3(0.01f, 0.f, 0.f)}};
-        plume_blow(&p, (Steps){steps, 4, 4}, (PlumeStands){s, 2, 2}, THREADS, seen, NULL);
+        plume_blow(&p, (PlumeSteps){steps, 4, 4}, (PlumeStands){s, 2, 2}, THREADS, seen, NULL);
         Tri3s over = {0};
         block(&m, &over, v3(-9.f, -9.f, 0.3f), v3(9.f, 9.f, 0.4f));
         float roofs[PLUME_WIDTHS];
@@ -161,7 +161,7 @@ static void smoke(void) {
     Shelf shelf = {.m = &m};
     PlumeKeep keep = {&shelf, sign, had, put, had, put_disk};
     for (int go = 0; go < 2; go++) for (size_t n = 1; n < 4; n += 2) {
-        Clouds c = plume_at(&m, &p, (Steps){steps + 1, n, n}, (PlumeStands){0}, THREADS, &keep);
+        Clouds c = plume_at(&m, &p, (PlumeSteps){steps + 1, n, n}, (PlumeStands){0}, THREADS, &keep);
         bad += c.n != n;
         for (size_t i = 0; i < c.n; i++) floats(AT(c, i).thick.p, AT(c, i).thick.n);
     }
@@ -172,7 +172,7 @@ static void film(void *of, size_t i, BurnSeens s) { (void)of; (void)i; floats(s.
 static void fire(void) {
     size_t steps[] = {0, 3, 12}, size[2] = {20, 30};
     Burn b = {.base = 0.25f, .slim = 0.12f, .side = 0.5f, .high = 0.9f, .low = 0.1f, .churn = 1.f, .cells = 16.f, .burns = 20.f, .seed = 3};
-    burn_looks(&b, (Steps){steps, 3, 3}, (float[2]){-0.5f, -0.1f}, (float[2]){1.f, 1.1f}, size, THREADS, film, NULL);
+    burn_looks(&b, (PlumeSteps){steps, 3, 3}, (float[2]){-0.5f, -0.1f}, (float[2]){1.f, 1.1f}, size, THREADS, film, NULL);
 }
 static void broken_ones(void) {
     static float zero = 0.f;
@@ -205,8 +205,8 @@ static void broken_ones(void) {
         if (i == 19) p.burst = 0;
         if (i == 20) p.burns = false, p.cools = 5.f;
         PlumeStand s[2] = {{.from = 1, .of = &zero, .tris = broken, .was = bar, .steps = 0.f}, {.from = 3, .of = &zero, .tris = bar, .was = none, .drift = v3(NAN, 0.f, 1e30f)}};
-        plume_blow(&p, i == 21 ? (Steps){back, 3, 3} : (Steps){steps, 3, 3}, i % 3 && i != 16 ? (PlumeStands){s, 2, 2} : (PlumeStands){0}, THREADS, seen, NULL);
-        plume_blow(&p, (Steps){0}, (PlumeStands){0}, 1, seen, NULL);
+        plume_blow(&p, i == 21 ? (PlumeSteps){back, 3, 3} : (PlumeSteps){steps, 3, 3}, i % 3 && i != 16 ? (PlumeStands){s, 2, 2} : (PlumeStands){0}, THREADS, seen, NULL);
+        plume_blow(&p, (PlumeSteps){0}, (PlumeStands){0}, 1, seen, NULL);
         float roofs[PLUME_WIDTHS];
         plume_roofs(&p, (Tri3s){0}, 1, roofs);
         p = plume_under(&p, roofs);
@@ -221,8 +221,8 @@ static void broken_ones(void) {
     size_t size[2] = {9, 7}, no[2] = {0, 0};
     for (int i = 0; i < 6; i++) {
         Burn b = {.base = i == 0 ? 0.f : 0.25f, .slim = i == 1 ? 0.f : 0.2f, .side = 0.5f, .high = 0.9f, .low = i == 2 ? 0.f : 0.1f, .churn = i == 3 ? NAN : 1.f, .cells = 12.f, .burns = i == 4 ? 0.f : 20.f, .seed = 3};
-        burn_looks(&b, (Steps){steps, 3, 3}, (float[2]){-0.5f, i == 5 ? NAN : -0.1f}, (float[2]){1.f, 1.1f}, size, THREADS, film, NULL);
-        if (!i) burn_looks(&b, (Steps){steps, 1, 1}, (float[2]){0.f, 0.f}, (float[2]){1.f, 1.f}, no, THREADS, film, NULL);
+        burn_looks(&b, (PlumeSteps){steps, 3, 3}, (float[2]){-0.5f, i == 5 ? NAN : -0.1f}, (float[2]){1.f, 1.1f}, size, THREADS, film, NULL);
+        if (!i) burn_looks(&b, (PlumeSteps){steps, 1, 1}, (float[2]){0.f, 0.f}, (float[2]){1.f, 1.f}, no, THREADS, film, NULL);
     }
 }
 
