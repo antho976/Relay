@@ -16,10 +16,10 @@ LIST(const char *, BodyNames);
 /// `part`, `region`: of each triangle. `looks`: its materials, ready; `painted`: its recipe painted it, so its colour layer is no colour.
 typedef struct { const char *name; const Mesh *mesh; BodyPieces parts; Ids part; Flags region; BodyNames regions, mats; Materials looks; bool painted; } BodyOf;
 /// `r`: its recipe, or NULL for a model of a file; `text`: the recipe's.
-BodyOf body_asset(Mem *m, const char *name, const Mesh *mesh, const char *const *mats, size_t n, const RAssetRecipe *r, Text text);
+BodyOf review_asset(Mem *m, const char *name, const Mesh *mesh, const char *const *mats, size_t n, const RAssetRecipe *r, Text text);
 /// Its looks, off the .glb it is made into, whose pictures lie in it: that file has to live as long. `shelf`: a GrainShelf.
-void body_looks(Mem *m, BodyOf *b, const void *glb, size_t n, void *shelf, unsigned threads);
-static inline Tri3 body_tri(const Mesh *s, size_t t) {
+void review_looks(Mem *m, BodyOf *b, const void *glb, size_t n, void *shelf, unsigned threads);
+static inline Tri3 review_tri(const Mesh *s, size_t t) {
     Tri3 o;
     for (size_t k = 0; k < 3; k++) o.p[k] = AT(s->at, AT(s->corners, t * 3 + k));
     return o;
@@ -27,7 +27,7 @@ static inline Tri3 body_tri(const Mesh *s, size_t t) {
 /// Points spread evenly over triangles, the same each time, each with its triangle's way out.
 typedef struct { V3 at, way; uint32_t tri; } BodySpot;
 LIST(BodySpot, BodySpots);
-BodySpots body_sprinkle(Mem *m, const Tri3 *tris, size_t n, size_t most_);
+BodySpots review_sprinkle(Mem *m, const Tri3 *tris, size_t n, size_t most_);
 /// The parts a word means: a part's name, a material's, `body` (its own skin), `line 12`, or `all`. False: `why`.
-bool body_find(Mem *m, Star *s, const BodyOf *b, const char *what, Ids *out, const char **why);
-float body_size(const Mesh *s);                                 // its longest side
+bool review_find(Mem *m, Star *s, const BodyOf *b, const char *what, Ids *out, const char **why);
+float review_size(const Mesh *s);                                 // its longest side

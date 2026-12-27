@@ -46,11 +46,11 @@ extern "C" {
     fn ask_maker(t: *mut c_void) -> Maker;
     fn star_open(m: *mut Mem, set: *const c_void) -> *mut c_void;
     fn ask_known(m: *mut Mem, s: *mut c_void, of: *const c_void, name: *const c_char, out: *mut *const c_void, why: *mut *const c_char) -> bool;
-    fn body_asset(m: *mut Mem, name: *const c_char, mesh: *const CMesh, mats: *const *const c_char, n: usize, r: *const c_void, text: Text) -> CBody;
-    fn body_looks(m: *mut Mem, b: *mut CBody, glb: *const u8, n: usize, shelf: *mut c_void, threads: u32);
-    fn body_find(m: *mut Mem, s: *mut c_void, b: *const CBody, what: *const c_char, out: *mut L<u32>, why: *mut *const c_char) -> bool;
-    fn body_sprinkle(m: *mut Mem, tris: *const [[f32; 3]; 3], n: usize, most: usize) -> L<([f32; 3], [f32; 3], u32)>;
-    fn body_size(s: *const CMesh) -> f32;
+    fn review_asset(m: *mut Mem, name: *const c_char, mesh: *const CMesh, mats: *const *const c_char, n: usize, r: *const c_void, text: Text) -> CBody;
+    fn review_looks(m: *mut Mem, b: *mut CBody, glb: *const u8, n: usize, shelf: *mut c_void, threads: u32);
+    fn review_find(m: *mut Mem, s: *mut c_void, b: *const CBody, what: *const c_char, out: *mut L<u32>, why: *mut *const c_char) -> bool;
+    fn review_sprinkle(m: *mut Mem, tris: *const [[f32; 3]; 3], n: usize, most: usize) -> L<([f32; 3], [f32; 3], u32)>;
+    fn review_size(s: *const CMesh) -> f32;
     fn measure_ask(m: *mut Mem, star: *mut c_void, b: *const CBody, q: *const Json, threads: u32, why: *mut *const c_char) -> *const c_void;
     fn fault_look(m: *mut Mem, b: *const CBody, lods: *const CMesh, n: usize, on: *const c_void, threads: u32, cost: *mut *const c_void) -> L<CFault>;
     fn fault_on(m: *mut Mem, star: *mut c_void, name: *const c_char, why: *mut *const c_char) -> *const c_void;
@@ -337,28 +337,28 @@ fn bodies_seen() {
                     let (mut rec, mut asset, mut why) = (std::ptr::null(), std::ptr::null(), std::ptr::null());
                     assert!((maker.recipe)(maker.of, &mut m, cfile.as_ptr(), text.as_ptr(), text.len(), &mut rec, &mut [0; 4]), "{file}");
                     if !bare && of.is_some() { assert!(ask_known(&mut m, star, rec, name.as_ptr(), &mut asset, &mut why)) }
-                    let mut c = body_asset(&mut m, name.as_ptr(), &mesh.mesh, ptrs.as_ptr(), ptrs.len(), asset, Text { p: text.as_ptr(), n: text.len() });
+                    let mut c = review_asset(&mut m, name.as_ptr(), &mesh.mesh, ptrs.as_ptr(), ptrs.len(), asset, Text { p: text.as_ptr(), n: text.len() });
                     let what = format!("{file} {} {bare}", b.finished.name);
                     assert_eq!(body.part, c.part.get(), "{what}");
                     assert_eq!(body.region, c.region.get(), "{what}");
                     assert_eq!(body.regions, c.regions.get().iter().map(|x| t(*x)).collect::<Vec<_>>());
                     assert_eq!(body.parts.iter().map(|p| (p.name.clone(), p.mat.clone(), p.span.as_ref().map_or(0, |s| s.line), p.tris.clone())).collect::<Vec<_>>(), c.parts.get().iter().map(|p| (t(p.name), t(p.mat), p.line, p.tris.get().to_vec())).collect::<Vec<_>>(), "{what}");
-                    assert_eq!(body.size().to_bits(), body_size(&mesh.mesh).to_bits());
+                    assert_eq!(body.size().to_bits(), review_size(&mesh.mesh).to_bits());
                     if i == 0 && !bare { println!("{what}: {:?}", body.parts.iter().map(|p| p.name.as_str()).take(12).collect::<Vec<_>>()) }
                     let some: Vec<String> = body.parts.iter().take(6).flat_map(|p| [p.name.clone(), p.mat.to_uppercase(), p.name[..p.name.len() / 2].to_string(), format!("Line {}", p.span.as_ref().map_or(1, |s| s.line)), format!(" {}x ", p.name)]).chain(["all", "body", "", "line", "line: 4", "plate", "É", "_l"].map(String::from)).collect();
                     for w in &some {
                         let (mut o, cw) = (L::none(), CString::new(w.as_str()).unwrap());
-                        let is = body_find(&mut m, star, &c, cw.as_ptr(), &mut o, &mut why);
+                        let is = review_find(&mut m, star, &c, cw.as_ptr(), &mut o, &mut why);
                         assert_eq!(body.find(w), if is { Ok(o.get().iter().map(|i| *i as usize).collect::<Vec<_>>()) } else { Err(t(why)) }, "{what} {w:?}");
                         finds += 1;
                     }
                     let all: Vec<[[f32; 3]; 3]> = (0..body.part.len()).map(|k| s.tri(k)).collect();
                     for n in [0, 1, 77, 3000] {
-                        let (x, y) = (body::sprinkle(&all, n), body_sprinkle(&mut m, all.as_ptr(), all.len(), n));
+                        let (x, y) = (body::sprinkle(&all, n), review_sprinkle(&mut m, all.as_ptr(), all.len(), n));
                         assert_eq!(x.iter().map(|p| (p.0.map(f32::to_bits), p.1.map(f32::to_bits), p.2)).collect::<Vec<_>>(), y.get().iter().map(|p| (p.0.map(f32::to_bits), p.1.map(f32::to_bits), p.2)).collect::<Vec<_>>(), "{what}");
                     }
                     if bare { mem_close(&mut m); continue }
-                    body_looks(&mut m, &mut c, b.glb.as_ptr(), b.glb.len(), maker.shelf, 3);
+                    review_looks(&mut m, &mut c, b.glb.as_ptr(), b.glb.len(), maker.shelf, 3);
                     c.painted = body.painted();
                     for (j, (turn, tilt, size, fill, crop)) in [(0., 0., [120, 160], 0.9, None), (35., 25., [200, 140], 0.8, Some([0.3, 0.2, 0.7, 0.6])), (180., -20., [64, 97], 1.4, None), (-90., 80., [90, 90], 0.9, Some([-0.2, 0.1, 0.5, 1.2])), (20., 5., [80, 80], 14., None)].into_iter().enumerate() {
                         let (mut p, mut q) = (see::eye(&s, turn, tilt, size, fill), see_eye(&mut m, &mesh.mesh, turn, tilt, &size, fill));
@@ -470,8 +470,8 @@ fn faults_found() {
                     let (mut rec, mut asset, mut why) = (std::ptr::null(), std::ptr::null(), std::ptr::null());
                     assert!((maker.recipe)(maker.of, &mut m, cfile.as_ptr(), text.as_ptr(), text.len(), &mut rec, &mut [0; 4]), "{file}");
                     assert!(ask_known(&mut m, star, rec, name.as_ptr(), &mut asset, &mut why));
-                    let mut c = body_asset(&mut m, name.as_ptr(), &mesh.mesh, ptrs.as_ptr(), ptrs.len(), asset, Text { p: text.as_ptr(), n: text.len() });
-                    body_looks(&mut m, &mut c, b.glb.as_ptr(), b.glb.len(), maker.shelf, 3);
+                    let mut c = review_asset(&mut m, name.as_ptr(), &mesh.mesh, ptrs.as_ptr(), ptrs.len(), asset, Text { p: text.as_ptr(), n: text.len() });
+                    review_looks(&mut m, &mut c, b.glb.as_ptr(), b.glb.len(), maker.shelf, 3);
                     c.painted = body.painted();
                     let on = [None, Some("mobile"), Some("switch"), Some("console"), Some("pc"), Some("mobile")][spoil];
                     let con = on.map_or(std::ptr::null(), |n| fault_on(&mut m, star, CString::new(n).unwrap().as_ptr(), &mut why));
@@ -574,8 +574,8 @@ fn verdicts_given() {
                     let ptrs: Vec<*const c_char> = mats.iter().map(|m| m.as_ptr()).collect();
                     let mut asset = std::ptr::null();
                     assert!(ask_known(&mut m, star, rec, name.as_ptr(), &mut asset, &mut why));
-                    let mut c = Box::new(body_asset(&mut m, name.as_ptr(), &mesh.mesh, ptrs.as_ptr(), ptrs.len(), asset, Text { p: text.as_ptr(), n: text.len() }));
-                    body_looks(&mut m, &mut *c, b.glb.as_ptr(), b.glb.len(), maker.shelf, 3);
+                    let mut c = Box::new(review_asset(&mut m, name.as_ptr(), &mesh.mesh, ptrs.as_ptr(), ptrs.len(), asset, Text { p: text.as_ptr(), n: text.len() }));
+                    review_looks(&mut m, &mut *c, b.glb.as_ptr(), b.glb.len(), maker.shelf, 3);
                     c.painted = body::Body::asset(b, of, text).painted();
                     let lods: Vec<Mesh> = b.lods.iter().filter_map(|(_, g)| relay_art::gltf::import(g, &b.finished.name).ok().map(|f| f.mesh)).collect();
                     let clods: Vec<Held> = lods.iter().map(held).collect();
@@ -632,9 +632,9 @@ unsafe fn body_of(k: &Snapper, m: *mut Mem, r: &relay_art::recipe::Recipe, made:
         assert!((k.maker.recipe)(k.maker.of, m, crel.as_ptr(), own.as_ptr(), own.len(), &mut rec, &mut [0; 4]));
         assert!(ask_known(m, k.star, rec, name, &mut asset, &mut why));
         let ptrs: &'static Vec<_> = Box::leak(Box::new(ptrs));
-        let c = Box::leak(Box::new(body_asset(m, name, &mesh.mesh, ptrs.as_ptr(), ptrs.len(), asset, Text { p: own.as_ptr(), n: own.len() })));
+        let c = Box::leak(Box::new(review_asset(m, name, &mesh.mesh, ptrs.as_ptr(), ptrs.len(), asset, Text { p: own.as_ptr(), n: own.len() })));
         let glb: &'static Vec<u8> = Box::leak(Box::new(b.glb.to_vec()));
-        body_looks(m, c, glb.as_ptr(), glb.len(), k.maker.shelf, 3);
+        review_looks(m, c, glb.as_ptr(), glb.len(), k.maker.shelf, 3);
         c.painted = body::Body::asset(b, of, text).painted();
         let key: String = b.key.iter().map(|x| format!("{x:02x}")).collect();
         (c, CString::new(key).unwrap().into_raw())

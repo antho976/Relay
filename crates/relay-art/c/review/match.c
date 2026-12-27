@@ -148,7 +148,7 @@ static bool pins_of(Mem *m, Star *s, const BodyOf *b, const PlateOf *p, const Js
         V2 q = plate_place(p, raw.p[i], shares);
         Ids parts = {0}, tris = {0};
         if (!isfinite(q.c[0]) || !isfinite(q.c[1]) || q.c[0] < 0.f || q.c[1] < 0.f || q.c[0] > (float)p->w || q.c[1] > (float)p->h) { *why = ask_say(m, "landmark %s is outside the reference: say it in the file's pixels, or in shares of it from 0 to 1", name); return false; }
-        if (!body_find(m, s, b, name, &parts, &not_)) { *why = ask_say(m, "no landmark %s: a body has none; a bone or a part of the model does too", quoted(m, s, name)); return false; }
+        if (!review_find(m, s, b, name, &parts, &not_)) { *why = ask_say(m, "no landmark %s: a body has none; a bone or a part of the model does too", quoted(m, s, name)); return false; }
         for (size_t k = 0; k < parts.n; k++) { const Ids *t = &AT(b->parts, parts.p[k]).tris; for (size_t j = 0; j < t->n; j++) PUSH(m, tris, t->p[j]); }
         Box3 box = measure_box(b->mesh, &tris);
         bool limb = false;

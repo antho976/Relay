@@ -76,7 +76,7 @@ static void name_them(Mem *m, BodyOf *b, Text text) {
         const char *n = AT(plain_, i), *side = "";
         if (p->tris.n && same(b, &plain_, b->parts.n, n) > 1) {
             Box3 box = {v3(FLT_MAX, FLT_MAX, FLT_MAX), v3(-FLT_MAX, -FLT_MAX, -FLT_MAX)};
-            for (size_t j = 0; j < p->tris.n; j++) { Tri3 t = body_tri(b->mesh, p->tris.p[j]); for (int k = 0; k < 3; k++) { box.lo = lower(box.lo, t.p[k]); box.hi = upper(box.hi, t.p[k]); } }
+            for (size_t j = 0; j < p->tris.n; j++) { Tri3 t = review_tri(b->mesh, p->tris.p[j]); for (int k = 0; k < 3; k++) { box.lo = lower(box.lo, t.p[k]); box.hi = upper(box.hi, t.p[k]); } }
             side = side_of(box);
         }
         size_t len_ = strlen(n);
@@ -98,14 +98,14 @@ static void thirds(Mem *m, BodyOf *b) {
     for (int i = 0; i < 3; i++) PUSH(m, b->regions, NAMES[k][i]);
     SIZED(m, b->region, b->part.n);
     for (size_t t = 0; t < b->part.n; t++) {
-        Tri3 q = body_tri(b->mesh, t);
+        Tri3 q = review_tri(b->mesh, t);
         float c = (-0.f + q.p[0].c[k] + q.p[1].c[k] + q.p[2].c[k]) / 3.f;
         size_t at = place((double)((c - box.lo.c[k]) / mostf(size.c[k], 1e-9f) * 3.f));
         b->region.p[t] = (uint8_t)(at < 2 ? at : 2);
     }
 }
 static const Ids *numbers(const Mesh *s, const char *name) { const Layer *l = mesh_layer(s, name); return l && l->data.kind == OF_U32 ? &l->data.u32 : NULL; }
-BodyOf body_asset(Mem *m, const char *name, const Mesh *mesh, const char *const *mats, size_t many, const RAssetRecipe *r, Text text) {
+BodyOf review_asset(Mem *m, const char *name, const Mesh *mesh, const char *const *mats, size_t many, const RAssetRecipe *r, Text text) {
     BodyOf b = {.name = name, .mesh = mesh};
     size_t faces = mesh->corners.n / 3, n = r ? r->parts.n : 0;
     const Ids *part = numbers(mesh, "part"), *slot = numbers(mesh, "mat");
@@ -133,7 +133,7 @@ BodyOf body_asset(Mem *m, const char *name, const Mesh *mesh, const char *const 
     return b;
 }
 static float part_of_one(float x) { return x - truncf(x); }
-BodySpots body_sprinkle(Mem *m, const Tri3 *tris, size_t n, size_t most_) {
+BodySpots review_sprinkle(Mem *m, const Tri3 *tris, size_t n, size_t most_) {
     BodySpots out = {0};
     double all = 0., run = 0.;
     for (size_t i = 0; i < n; i++) all += (double)(len(cross(sub(tris[i].p[1], tris[i].p[0]), sub(tris[i].p[2], tris[i].p[0]))) / 2.f);
@@ -152,7 +152,7 @@ BodySpots body_sprinkle(Mem *m, const Tri3 *tris, size_t n, size_t most_) {
     }
     return out;
 }
-float body_size(const Mesh *s) {
+float review_size(const Mesh *s) {
     Box3 b;
     float o = 0.f;
     if (mesh_box(s, &b)) for (int k = 0; k < 3; k++) o = mostf(o, b.hi.c[k] - b.lo.c[k]);
@@ -177,7 +177,7 @@ static bool line_of(Text low, uint32_t *out) {
     *out = (uint32_t)x;
     return low.n > 0;
 }
-bool body_find(Mem *m, Star *s, const BodyOf *b, const char *what, Ids *out, const char **why) {
+bool review_find(Mem *m, Star *s, const BodyOf *b, const char *what, Ids *out, const char **why) {
     Text low = open_start(as_text(what));
     uint32_t line = 0;
     while (low.n && space(low.p[low.n - 1])) low.n--;

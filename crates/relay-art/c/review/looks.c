@@ -3,7 +3,7 @@
 #include "ask/look.h"
 #include "ask/thing.h"
 
-void body_looks(Mem *m, BodyOf *b, const void *glb, size_t n, void *shelf, unsigned threads) {
+void review_looks(Mem *m, BodyOf *b, const void *glb, size_t n, void *shelf, unsigned threads) {
     DrawModel model;
     Look look;
     Notes notes = {0};

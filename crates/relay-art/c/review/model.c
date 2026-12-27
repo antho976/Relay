@@ -20,7 +20,7 @@ static const Ids *slots(const Round *r) { static const Ids NONE = {0}; const Lay
 /// What a triangle is made of; NULL where that is not known.
 static const Material *stuff(const Round *r, const Ids *slot, size_t t) { size_t k = t < slot->n ? slot->p[t] : 0; return k < r->b->looks.n ? &r->b->looks.p[k] : NULL; }
 static bool clear(const Material *m) { return m->glass > 0.f || m->alpha < 0.99f || m->holes != HOLES_NONE; }
-static V3 middle_of(const Mesh *s, uint32_t t) { Tri3 x = body_tri(s, t); return mul(add(add(x.p[0], x.p[1]), x.p[2]), 1.f / 3.f); }
+static V3 middle_of(const Mesh *s, uint32_t t) { Tri3 x = review_tri(s, t); return mul(add(add(x.p[0], x.p[1]), x.p[2]), 1.f / 3.f); }
 /// Out of a triangle, as long as twice its area.
 static V3 out_of(const Tri3 *t) { return cross(sub(t->p[1], t->p[0]), sub(t->p[2], t->p[0])); }
 
@@ -107,7 +107,7 @@ static void behind(Round *r) {
         const SeeSeen *g = &r->seen[v];
         uint32_t t = g->tri.p[i];
         if (t == SEE_NONE) continue;
-        Tri3 p = body_tri(r->s, t);
+        Tri3 p = review_tri(r->s, t);
         V3 n = out_of(&p), o, d;
         see_ray(&r->cam[v], ((float)(i % g->w) + 0.5f) / (float)g->w, ((float)(i / g->w) + 0.5f) / (float)g->h, &o, &d);
         if (dot(n, d) > 0.02f * len(n)) back.p[t]++;
@@ -162,9 +162,9 @@ static void fights(Round *r) {
     Tri3s tris = measure_tris(r->m, r->s, &shown);
     float area = 0.f;
     for (size_t i = 0; i < tris.n; i++) area += len(out_of(&tris.p[i])) / 2.f;
-    BodySpots points = body_sprinkle(r->m, tris.p, tris.n, 24000);
+    BodySpots points = review_sprinkle(r->m, tris.p, tris.n, 24000);
     if (!points.n) return;
-    float each = area / (float)points.n, size = mostf(body_size(r->b->mesh), 1e-3f), thin = withinf(size * 1.5e-5f, 2e-5f, 1e-3f);
+    float each = area / (float)points.n, size = mostf(review_size(r->b->mesh), 1e-3f), thin = withinf(size * 1.5e-5f, 2e-5f, 1e-3f);
     // Every part by itself, so that a point does not meet its own.
     Bvhs trees = {0};
     Box3s boxes = {0};
@@ -203,7 +203,7 @@ static void broken(Round *r) {
     FILL(bad, 0);
     for (size_t t = 0; t < r->px.n; t++) {
         if (r->px.p[t] <= 2) continue;
-        Tri3 p = body_tri(r->s, t);
+        Tri3 p = review_tri(r->s, t);
         V3 f = unit(out_of(&p)), mean = {{0.f, 0.f, 0.f}};
         bool off = false;
         for (size_t k = 0; k < 3; k++) { V3 n = AT(l->data.v3, t * 3 + k); mean = add(mean, n); off |= dot(f, n) < 0.4f; }
@@ -241,7 +241,7 @@ static bool dense(const Round *r, const V2s *uv, float size, const Ids *some, fl
     for (size_t i = 0; i < (some ? some->n : r->px.n); i++) {
         size_t t = some ? some->p[i] : i;
         if (!AT(r->px, t)) continue;
-        Tri3 p = body_tri(r->s, t);
+        Tri3 p = review_tri(r->s, t);
         float area = len(out_of(&p));
         V2 a = AT(*uv, t * 3), b = AT(*uv, t * 3 + 1), c = AT(*uv, t * 3 + 2);
         float on = fabsf((b.c[0] - a.c[0]) * (c.c[1] - a.c[1]) - (c.c[0] - a.c[0]) * (b.c[1] - a.c[1]));
@@ -363,7 +363,7 @@ static BodyNames words(Mem *m, const char *name) {
 /// A cup half a metre tall, and a thing that turns about a place outside itself.
 static void sized(Round *r) {
     Box3 b = {0};
-    float size = body_size(r->b->mesh), by = 0.f;
+    float size = review_size(r->b->mesh), by = 0.f;
     mesh_box(r->s, &b);
     BodyNames w = words(r->m, r->b->name);
     // Only a name that is it and what it is made of: a table lamp is no table, an oven door no door.
@@ -419,7 +419,7 @@ static void sparser(Round *r, const Mesh *lods, size_t n) {
         Fault *f = found(r, "lod_outline", 14.f + far * 2.f, part, SAY("LOD%zu (%zu triangles) at %zu pixels: %s, so it is seen to jump", i + 1, faces_of(&lods[i]), px, what), "more triangles for that LOD: done(lods=[.5, .25]), or fewer LODs");
         float no;
         if (tri != SEE_NONE) { Showns one = {0}; PUSH(r->m, one, ((Shown){tri, 1})); f->at = (MaybeV3){true, middle(r, &one, &no)}; }
-        f->near = body_size(r->b->mesh) * 0.12f;
+        f->near = review_size(r->b->mesh) * 0.12f;
     }
 }
 
@@ -563,7 +563,7 @@ Faults fault_look(Mem *m, const BodyOf *b, const Mesh *lods, size_t n, const Fau
 }
 bool fault_close(Mem *m, const BodyOf *b, const Fault *f, size_t w, unsigned threads, SeePhoto *out, V2 *on) {
     if (!f->at.is) return false;
-    float size = body_size(b->mesh), r = withinf(f->near * 1.5f, size * 0.06f, size * 0.45f);
+    float size = review_size(b->mesh), r = withinf(f->near * 1.5f, size * 0.06f, size * 0.45f);
     V3 at = f->at.at, corners[8];
     size_t most_ = 0;
     View v = eye_view();
