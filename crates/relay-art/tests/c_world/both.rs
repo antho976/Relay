@@ -1,0 +1,72 @@
+//! What of the world is told to the C, by what `{:?}` writes of it, and the two meshes held against each other bit by bit.
+
+use crate::solids;
+pub use crate::solids::{alike, said, CMesh, List, Mem, Rng, Why};
+use relay_art::recipe::Shape;
+use relay_art::world::Grown;
+use std::ffi::{c_char, c_void, CString};
+
+#[repr(C)] #[derive(Clone, Copy)] pub struct Text { pub p: *const c_char, pub n: usize }
+impl Text { pub fn of(s: &str) -> Text { Text { p: s.as_ptr().cast(), n: s.len() } } }
+#[repr(C)] pub struct Way([u8; 0]);
+#[repr(C)] struct Needs { of: *mut c_void, threads: u32, thinned: extern "C" fn(*mut c_void, *mut Mem, *const c_void, usize, *mut CMesh) -> Why }
+extern "C" {
+    fn recipe_read(m: *mut Mem, way: *const Way, from: Text, out: *mut c_void) -> bool;
+    fn recipe_debug(m: *mut Mem, way: *const Way, of: *const c_void) -> Text;
+    fn recipe_way_RGrown() -> *const Way;
+    fn recipe_way_RShape() -> *const Way;
+    fn world_grow(m: *mut Mem, g: *const c_void, needs: *const Needs, out: *mut CMesh) -> Why;
+}
+/// Every shape in a thing, to be known again by its words.
+pub fn shapes(g: &Grown) -> Vec<&Shape> {
+    use relay_art::world::{water::Water, Kind};
+    match &g.what { Kind::Plant(p) => p.on.iter().collect(), Kind::Castle(c) => castle(c), Kind::Water(w) => match &**w { Water::Falls(f) => f.on.iter().collect(), _ => vec![] }, Kind::Ruin(r) => ruin(r), _ => vec![] }
+}
+fn castle(c: &relay_art::world::castle::Castle) -> Vec<&Shape> { c.on.iter().collect() }
+fn ruin(r: &relay_art::world::ruin::Ruin) -> Vec<&Shape> { r.of.iter().collect() }
+
+struct Of { shapes: Vec<(String, Shape)> }
+extern "C" fn thinned(of: *mut c_void, mem: *mut Mem, s: *const c_void, most: usize, out: *mut CMesh) -> Why {
+    let of = unsafe { &*of.cast::<Of>() };
+    let t = unsafe { let t = recipe_debug(mem, recipe_way_RShape(), s); std::str::from_utf8(std::slice::from_raw_parts(t.p.cast(), t.n)).unwrap() };
+    let s = of.shapes.iter().find(|x| x.0 == t).map(|x| &x.1).expect("a shape it was given");
+    match relay_art::model::thinned(s, &Default::default(), most) { Ok(m) => { solids::put(mem, &m, out); std::ptr::null() } Err(e) => Box::leak(Box::new(CString::new(e).unwrap())).as_ptr() }
+}
+thread_local! { static QUIET: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
+/// What the Rust makes, or that it gives up.
+pub fn quiet<T>(f: impl FnOnce() -> T) -> Result<T, String> {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| { let was = std::panic::take_hook(); std::panic::set_hook(Box::new(move |i| if !QUIET.get() { was(i) })) });
+    QUIET.set(true);
+    let x = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
+    QUIET.set(false);
+    x.map_err(|_| "it panics".into())
+}
+/// What is being made, so that one which never ends is named and not waited for.
+static NOW: std::sync::Mutex<Vec<(std::time::Instant, &str, String)>> = std::sync::Mutex::new(Vec::new());
+fn timed<T>(who: &'static str, g: &Grown, f: impl FnOnce() -> T) -> T {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| { std::thread::spawn(|| loop {
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        if let Some(l) = NOW.lock().unwrap().iter().find(|l| l.0.elapsed().as_secs() > 40) { println!("== forty seconds and not done, {}: {}", l.1, l.2); std::process::exit(9) }
+    }); });
+    let t = std::time::Instant::now();
+    NOW.lock().unwrap().push((t, who, format!("{g:?}")));
+    let x = f();
+    NOW.lock().unwrap().retain(|l| l.0 != t);
+    x
+}
+/// How many numbers were held against each other; what the Rust gives up on (a list index, a sort of NaN) is not told to the C.
+pub fn grown(g: &Grown, threads: u32) -> Result<usize, String> {
+    let Ok(x) = timed("the Rust", g, || quiet(|| relay_art::world::grow(g))) else { return Ok(0) };
+    let said = format!("{g:?}");
+    let mut mem = Mem::new();
+    let mut room = vec![0u128; 256];
+    let read = unsafe { recipe_read(&mut *mem, recipe_way_RGrown(), Text::of(&said), room.as_mut_ptr().cast()) };
+    if !read { return Err(format!("the C cannot read {said}")) }
+    let mut of = Of { shapes: shapes(g).into_iter().flat_map(|s| [s.clone(), relay_art::world::coarser(s, 2)]).map(|s| (format!("{s:?}"), s)).collect() };
+    let needs = Needs { of: (&raw mut of).cast(), threads, thinned };
+    let mut out: CMesh = unsafe { std::mem::zeroed() };
+    let why = timed("the C", g, || unsafe { world_grow(&mut *mem, room.as_ptr().cast(), &needs, &mut out) });
+    alike(&x, why, &out).map_err(|e| format!("{e}\n    {said}"))
+}

@@ -327,10 +327,7 @@ Why curve_sweep(Mem *mem, const Sweep *s, Mesh *out) {
     return NULL;
 }
 
-/// A round bar's rings down a line: where, right and up at each place, and how thick it is there.
-typedef struct { D3 at, x, y; } Bar;
-LIST(Bar, Bars);
-static void bar(Mem *mem, Skin *k, const Bar *f, const double *r, size_t n, size_t seg, Floats us, float v0, bool caps, bool closed) {
+void curve_bar(Mem *mem, Skin *k, const Bar *f, const double *r, size_t n, size_t seg, Floats us, float v0, bool caps, bool closed) {
     V3s *rings = NULL;
     size_t cap = 0;
     rings = mem_grow(mem, rings, &cap, n, sizeof *rings);
@@ -415,7 +412,7 @@ Why curve_rope(Mem *mem, const Rope *s, Mesh *out) {
             y = dway(dsub(y, dmul(t, ddot(y, t))));
             AT(own, j) = (Bar){here, dmul(dcross(t, y), s->how == ROPE_LAID ? 1. : 1.08), y};       // strands press each other flat a little
         }
-        bar(mem, &k, own.p, thick.p, m, upper_n(seg, 3), us, (float)i * 0.37f * (float)rs, true, s->closed);
+        curve_bar(mem, &k, own.p, thick.p, m, upper_n(seg, 3), us, (float)i * 0.37f * (float)rs, true, s->closed);
     }
     if (s->bound && !s->closed) {
         double t = s->r * 0.16, thin[20];
@@ -428,7 +425,7 @@ Why curve_rope(Mem *mem, const Rope *s, Mesh *out) {
                 D3 at = dadd(c.at, dmul(c.t, (end ? -1. : 1.) * (t + (double)j * t * 1.9)));
                 Bar ring[20];
                 for (int q = 0; q < 20; q++) { double a = TAU64 * (double)q / 20.; D3 o = dadd(dmul(c.x, cos(a)), dmul(c.y, sin(a))); ring[q] = (Bar){dadd(at, dmul(o, s->r * 0.99)), c.t, o}; }
-                bar(mem, &k, ring, thin, 20, 6, along, 0.f, false, true);
+                curve_bar(mem, &k, ring, thin, 20, 6, along, 0.f, false, true);
             }
         }
     }
@@ -456,7 +453,7 @@ static void link_of(Mem *mem, const Chain *s, Skin *k) {
     Floats us = {0};
     for (size_t i = 0; i < f.n; i++) { Frame g = AT(f, i); PUSH(mem, own, (Bar){g.at, g.x, g.y}); PUSH(mem, thick, w); PUSH(mem, us, (float)g.run); }
     PUSH(mem, us, (float)curve_long(p, true));
-    if (own.n) bar(mem, k, own.p, thick.p, own.n, seg, us, 0.f, false, true);
+    if (own.n) curve_bar(mem, k, own.p, thick.p, own.n, seg, us, 0.f, false, true);
     if (s->how == LINK_STUD) {
         Bar g[7];
         double t[7];
@@ -467,7 +464,7 @@ static void link_of(Mem *mem, const Chain *s, Skin *k) {
             t[i] = w * (0.72 + 0.5 * (x * x));
             PUSH(mem, on, (float)(2. * b * (double)i / 6.));
         }
-        bar(mem, k, g, t, 7, seg, on, 0.f, true, false);
+        curve_bar(mem, k, g, t, 7, seg, on, 0.f, true, false);
     }
 }
 /// The joints lie on the path, each `step` from the last as the crow flies: at most `n` of them after the first; answers how far the

@@ -1,0 +1,92 @@
+//! `c/world` beside `src/world`: every shape the repository's recipes ask of it, and made-up ones of every kind with every word it can
+//! be given, impossible ones too. N=, SEED= as in the other parts' tests.
+
+#[path = "c_solid/both.rs"]
+#[allow(dead_code)]
+mod solids;
+#[path = "c_solid/sculpted.rs"]
+#[allow(dead_code)]
+mod sculpted;
+#[path = "c_world/both.rs"]
+#[allow(dead_code)]
+mod both;
+use both::Rng;
+use rayon::prelude::*;
+use relay_art::engine::Engine;
+use relay_art::model::Op;
+use relay_art::recipe::{Shape, Solid};
+use relay_art::world::*;
+use std::collections::BTreeMap;
+
+fn tell(done: Vec<(String, String, Result<usize, String>)>) {
+    let mut by: BTreeMap<String, [usize; 3]> = BTreeMap::new();
+    let mut bad: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for (kind, name, r) in done {
+        match r { Ok(n) => { let k = by.entry(kind).or_default(); *k = [k[0] + 1, k[1] + n, k[2] + (n == 0) as usize] } Err(e) => bad.entry(kind).or_default().push(format!("{name}: {e}")) }
+    }
+    println!("shapes, numbers alike, given up by the Rust: {by:?}");
+    for (k, l) in &bad { println!("== {k}: {} part", l.len()); l.iter().take(3).for_each(|e| println!("  {}", e.chars().take(900).collect::<String>())); }
+    assert!(bad.is_empty());
+}
+fn named(g: &Grown) -> String { let s = format!("{:?}", g.what); s.split('(').next().unwrap().to_string() }
+
+/// All that is grown in a shape and in what it is made of.
+fn found(s: &Shape, out: &mut Vec<Grown>) {
+    if let Shape::Solid(o) = s { if let Solid::Model(m) = &**o { if let Op::Grown(g) = &**m { out.push(g.clone()) } } }
+    solids::below(s).into_iter().for_each(|s| found(s, out));
+}
+#[test]
+fn recipes() {
+    let e = Engine::default();
+    let only = std::env::var("RECIPE").unwrap_or_default();
+    let kind = std::env::var("KIND").unwrap_or_default();
+    let mut all: Vec<Grown> = Vec::new();
+    for f in std::fs::read_dir("recipes").unwrap().map(|f| f.unwrap().path()) {
+        let file = f.file_name().unwrap().to_str().unwrap().to_string();
+        if !file.ends_with(".star") || !file.contains(&only) { continue }
+        let Ok(r) = e.recipe(&file, &std::fs::read_to_string(&f).unwrap()) else { println!("{file} is not read"); continue };
+        for a in &r.assets { for p in &a.parts { found(&p.shape, &mut all) } }
+    }
+    let mut seen = std::collections::HashSet::new();
+    all.retain(|g| named(g).contains(&kind) && seen.insert(format!("{g:?}")));
+    tell(all.par_iter().map(|g| (named(g), "a recipe's".into(), both::grown(g, 1))).collect());
+}
+
+struct Made(Rng);
+impl Made {
+    fn real(&mut self, a: f64, b: f64) -> f64 { a + (b - a) * self.0.f() as f64 }
+    fn upto(&mut self, n: usize) -> usize { self.0.next() as usize % n }
+    fn may(&mut self, share: f64) -> bool { (self.0.f() as f64) < share }
+    fn one<'a>(&mut self, of: &[&'a str]) -> &'a str { of[self.upto(of.len())] }
+    /// Mostly a likely one; now and then one that is none, but not 0: the Rust lays stones without end there.
+    fn size(&mut self, a: f64, b: f64) -> f64 { match self.upto(60) { 0 => a * 0.03, 1 => -self.real(a, b), 2 => a * 0.1, 3 => b * 2.5, _ => self.real(a, b) } }
+    fn part(&mut self) -> f64 { match self.upto(8) { 0 => 0., 1 => 1., _ => self.real(0., 1.) } }
+    fn seed(&mut self) -> u64 { match self.upto(6) { 0 => 0, 1 => u64::MAX - self.0.next() as u64, _ => self.0.next() as u64 % 500 } }
+    fn level(&mut self) -> u8 { [0, 0, 0, 1, 1, 2, 3][self.upto(7)] }
+}
+fn made(what: &str, n: u32, make: impl Fn(&mut Made) -> (Kind, u8) + Sync) {
+    let n: u32 = std::env::var("N").ok().and_then(|n| n.parse().ok()).unwrap_or(n);
+    let seed: Option<u32> = std::env::var("SEED").ok().and_then(|n| n.parse().ok());
+    let done = (0..n).into_par_iter().filter(|i| seed.is_none_or(|s| *i == s)).map(|i| {
+        let mut m = Made(Rng(i.wrapping_mul(2_654_435_761) | 1));
+        let (k, parts) = make(&mut m);
+        let level = m.level();
+        let mut all = 0;
+        for part in 0..parts { match both::grown(&Grown { what: k.clone(), part, level }, [1, 4][i as usize % 2]) { Ok(n) => all += n, Err(e) => return (what.to_string(), format!("made up {i}, part {part}"), Err(e)) } }
+        (what.to_string(), String::new(), Ok(all))
+    }).collect();
+    tell(done);
+}
+
+#[test]
+fn kits() {
+    made("kit", 1500, |m| {
+        let (what, kinds): (&str, &[&str]) = [("wall", &kit::WALLS[..]), ("arch", &[""]), ("column", &kit::COLUMNS), ("stairs", &kit::STAIRS), ("roof", &kit::ROOFS), ("floor", &kit::FLOORS), ("fence", &kit::FENCES), ("wall", &kit::WALLS)][m.upto(8)];
+        let kind = m.one(kinds);
+        let size = match what { "floor" => [m.size(0.5, 6.), m.size(0.5, 6.), m.size(0.03, 0.3)], "column" => [m.size(0.2, 1.4), m.size(0.2, 1.4), m.size(0.8, 7.)], "fence" => [m.size(0.5, 7.), m.size(0.04, 0.2), m.size(0.5, 2.2)], "wall" => [m.size(0.6, 8.), m.size(0.1, 0.9), m.size(0.8, 5.)], _ => [m.size(0.6, 6.), m.size(0.3, 5.), m.size(0.5, 5.)] };
+        let open = (0..if what == "wall" { m.upto(4) } else { 0 }).map(|_| [m.real(0., size[0].abs().max(0.1)), m.size(0.4, 1.6), m.size(0.5, 2.4), if m.may(0.5) { 0. } else { m.real(0., 1.5) }]).collect();
+        let k = kit::Kit { what: what.into(), kind: kind.into(), size, seed: m.seed(), age: m.part(), n: if m.may(0.7) { 0 } else { m.upto(30) as u32 }, open, round: m.may(0.4), gable: if m.may(0.7) { 0. } else { m.real(0., size[2].abs()) }, end: m.may(0.5), grime: if m.may(0.5) { 0. } else { m.part() }, foot: m.may(0.5) };
+        let parts = kit::mats(what, kind).len() as u8;
+        (Kind::Kit(k), parts)
+    });
+}
