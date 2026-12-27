@@ -6,16 +6,30 @@
 enum { MOST = 8000000 };
 
 typedef struct { Mem *mem; const Mesh *of; const Put *at; Mesh *to; } Putting;
-static void put_some(void *of, size_t from, size_t to) {
-    Putting *p = of;
-    for (size_t i = from; i < to; i++) { p->to[i] = mesh_copy(p->mem, &p->of[p->at[i].which]); mesh_move(p->mem, &p->to[i], &p->at[i].xf); }
+/// Moved, with only what moves its own: the rest is read from the one it is of.
+static Mesh put_down(Mem *mem, const Mesh *of, const Xf *by) {
+    Mesh o = *of;
+    if (xf_size(by) < 0.) o = mesh_copy(mem, of);     // turned inside out, all of it changes
+    else {
+        o.at = (V3s){0};
+        o.layers = (Layers){0};
+        SIZED(mem, o.at, of->at.n);
+        copy(o.at.p, of->at.p, of->at.n * sizeof *of->at.p);
+        for (size_t l = 0; l < of->layers.n; l++) { Layer y = AT(of->layers, l); if (y.data.kind == OF_V3 && !strcmp(y.name, "normal")) { V3s n = {0}; SIZED(mem, n, y.data.v3.n); copy(n.p, y.data.v3.p, n.n * sizeof *n.p); y.data.v3 = n; } PUSH(mem, o.layers, y); }
+    }
+    mesh_move(mem, &o, by);
+    return o;
 }
+static void put_some(void *of, size_t from, size_t to) { Putting *p = of; for (size_t i = from; i < to; i++) p->to[i] = put_down(p->mem, &p->of[p->at[i].which], &p->at[i].xf); }
 Mesh form_joined(Mem *mem, const Mesh *of, size_t n) {
-    const Mesh **all = NULL;
-    size_t cap = 0;
-    all = mem_grow(mem, all, &cap, n + 1, sizeof *all);
-    for (size_t i = 0; i < n; i++) all[i] = &of[i];
-    return solid_joined(mem, all, n);
+    // Room for all of it at once: lists that grow as they are filled are moved again and again.
+    size_t points = 0, faces = 0, corners = 0;
+    for (size_t i = 0; i < n; i++) { points += of[i].at.n; faces += of[i].from.n; corners += of[i].corners.n; }
+    Mesh out = {0};
+    SIZED(mem, out.at, points); SIZED(mem, out.from, faces + 1); SIZED(mem, out.corners, corners);
+    out.at.n = out.from.n = out.corners.n = 0;
+    for (size_t i = 0; i < n; i++) mesh_add(mem, &out, &of[i]);
+    return out;
 }
 Why place_copies(Mem *mem, const Mesh *of, size_t n, Puts at, unsigned threads, Mesh *out) {
     size_t all = 0, cap = 0, cap2 = 0;

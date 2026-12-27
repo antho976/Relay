@@ -429,11 +429,10 @@ fn the_way_through() {
     let mut all = vec![];
     for (f, r) in &r { for a in &r.assets {
         let foreign = |s: &Shape| solids::has(s, &|s| matches!(s, Solid::File { .. }));
-        let fine = a.parts.iter().any(|p| relay_art::sculpt::is_fine(&p.shape) || relay_art::sculpt::fine(&p.shape).is_some());
-        if a.done.is_none() || a.parts.is_empty() || (fine && std::env::var("FINE").is_err()) || a.parts.iter().any(|p| foreign(&p.shape)) || !seen.insert(format!("{:?}", a.parts)) { continue }
+        if a.done.is_none() || a.parts.is_empty() || a.parts.iter().any(|p| foreign(&p.shape)) || !seen.insert(format!("{:?}", a.parts)) { continue }
         all.push((f, a));
     } }
-    let most: usize = std::env::var("MOST").ok().and_then(|n| n.parse().ok()).unwrap_or(400);
+    let most: usize = std::env::var("MOST").ok().and_then(|n| n.parse().ok()).unwrap_or(90);              // MOST=400: all of them, seven minutes
     let step = (all.len() / most).max(1);
     println!("{} assets, one in {step} of them", all.len());
     // One memory of what was shut in, shared by all: it changes nothing.
@@ -711,9 +710,12 @@ fn speed() {
     let files = Default::default();
     let best = |n: usize, f: &mut dyn FnMut(usize)| (0..n).map(|i| { let t = std::time::Instant::now(); f(i); t.elapsed().as_secs_f64() * 1e3 }).fold(f64::MAX, f64::min);
     let mut ops: Vec<&Op> = vec![];
+    // What is handed in is the Rust's on both sides, and of no use here.
+    let foreign = |o: &Op| { let s = format!("{o:?}"); ["Grown(", "Forged(", "Tied(", "Vehicle(", "Fasten(", "Hat("].iter().any(|w| s.contains(w)) };
     let mut seen = std::collections::HashSet::new();
-    for (_, r) in &every { for a in &r.assets { for p in &a.parts { let mut l = vec![]; steps(&p.shape, &mut l); for o in l { if !matches!(named(o).as_str(), "Grown" | "Forged" | "Tied" | "Vehicle" | "Fasten" | "Hat") && seen.insert(format!("{o:?}")) { ops.push(o) } } } } }
-    for kind in 0..20 { if kind != 13 { let mut g = Rng(77 * kind + 1); for _ in 0..12 { ops.push(Box::leak(Box::new(op(&mut g, kind)))) } } }
+    let only = std::env::var("ONLY").unwrap_or_default();      // a kind of step, and no more than that
+    for (_, r) in &every { for a in &r.assets { for p in &a.parts { let mut l = vec![]; steps(&p.shape, &mut l); for o in l { if !foreign(o) && seen.insert(format!("{o:?}")) { ops.push(o) } } } } }
+    for kind in 0..20 { let mut g = Rng(77 * kind + 1); for _ in 0..12 { ops.push(Box::leak(Box::new(op(&mut g, kind)))) } }
     let mut by: BTreeMap<String, Vec<&Op>> = BTreeMap::new();
     for o in ops { by.entry(named(o)).or_default().push(o) }
     let mut meshes: Vec<(String, Mesh)> = every.iter().flat_map(|(_, r)| &r.assets).filter(|a| a.done.is_some() && !a.parts.is_empty()).step_by(6).filter_map(|a| Some((a.name.clone(), quiet(|| relay_art::build::assemble(a)).ok()?.ok()?.mesh))).filter(|m| m.1.faces() < 400_000).collect();
@@ -722,16 +724,16 @@ fn speed() {
     meshes.dedup_by_key(|m| m.0.clone());
     for threads in [1usize, 8] {
         let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
-        for (kind, l) in &by {
+        for (kind, l) in by.iter().filter(|(k, _)| only.is_empty() || **k == only) {
             let r = best(5, &mut |_| pool.install(|| for o in l { let _ = std::hint::black_box(quiet(|| relay_art::model::work(o, &files))); }));
             let c = best(5, &mut |_| for o in l { both::run(o, &files, threads as u32) });
             println!("{kind}, {} of them, {threads} threads: Rust {r:.1} ms, C {c:.1} ms, {:.0} %", l.len(), c / r * 100.);
         }
-        for (name, m) in &meshes {
-            for (what, collide) in [("normals, dirt, colour", Collide::No), ("with a hull", Collide::Hull), ("in pieces", Collide::Convex(8))] {
+        for (name, m) in meshes.iter().filter(|_| only.is_empty()) {
+            for (nth, what, collide) in [(1, "normals, dirt, colour", Collide::No), (2, "with a hull", Collide::Hull), (3, "in pieces", Collide::Convex(8))] {
                 // Another size each time: what is shut in is remembered by the Rust, and here by neither.
                 let d = Done { collide, ..plain() };
-                let sized = |i: usize| { let mut m = m.clone(); m.transform(&Xf::scale([1. + i as f64 * 1e-3 + threads as f64 * 0.01; 3])); m };
+                let sized = |i: usize| { let mut m = m.clone(); m.transform(&Xf::scale([1. + i as f64 * 1e-3 + threads as f64 * 0.01 + nth as f64 * 0.1; 3])); m };
                 let all: Vec<Mesh> = (0..3).map(sized).collect();
                 let given: Vec<_> = all.iter().map(solids::give).collect();
                 let r = best(3, &mut |i| { pool.install(|| std::hint::black_box(relay_art::finish::finish("a", relay_art::build::Assembled { mesh: all[i].clone(), mats: vec![] }, &d, &[]))); });
@@ -740,7 +742,9 @@ fn speed() {
             }
         }
     }
-    let m = &meshes[0].1.triangulate();
+    let mut m = meshes[0].1.triangulate();
+    m.layers.retain(|l| l.name != "normal");
+    let m = &m;
     let uv: Vec<[f32; 2]> = m.corner_verts.iter().map(|v| { let p = m.positions[*v as usize]; [p[0] + p[2], p[1]] }).collect();
     let r = best(5, &mut |_| { std::hint::black_box(relay_art::tex::bake::tangents(m, &uv)); });
     let k = solids::give(m);
