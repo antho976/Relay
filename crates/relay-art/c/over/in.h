@@ -11,7 +11,6 @@ static inline Bvh spots_tree(Mem *m, V3s p, unsigned threads) {
     return bvh_new(m, t, threads);
 }
 static inline V3 middle3(const Tri3 *t) { return mul(add(add(t->p[0], t->p[1]), t->p[2]), 1.f / 3.f); }
-static inline bool begins(const char *s, const char *with) { return !strncmp(s, with, strlen(with)); }
 /// The Rust's `n.div_ceil(times).max(1)`: how far apart the frames are that are looked at, and how many that makes.
 static inline size_t every_of(size_t n, size_t times) { size_t s = n / times + (n % times != 0); return s ? s : 1; }
 static inline size_t looks_of(size_t n, size_t step) { return n / step + (n % step != 0); }
