@@ -16,6 +16,8 @@ typedef struct MakeTool MakeTool;
 /// What is kept from one recipe to the next. One recipe at a time.
 MakeTool *make_open(const MakeSet *set);
 void make_close(MakeTool *t);
+/// What the calls of a recipe are answered with (call/call.h), for a test that reads recipes and makes nothing.
+void *make_helped(MakeTool *t);
 
 typedef struct { const char *name; Bytes b; } MakeFile;
 LIST(MakeFile, MakeFiles);
