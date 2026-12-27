@@ -2,13 +2,13 @@
 #include <stdlib.h>
 #include "motion/move.h"
 
-void seen_say(Mem *m, RigFindings *out, const char *check, bool error, const char *said, const char *fix) { PUSH(m, *out, (RigFinding){.check = check, .error = error, .message = said, .fix = fix}); }
+void gaze_say(Mem *m, RigFindings *out, const char *check, bool error, const char *said, const char *fix) { PUSH(m, *out, (RigFinding){.check = check, .error = error, .message = said, .fix = fix}); }
 
 /// What of a body is looked at: the first bone of these there is, by its plain name.
 typedef struct { Mem *m; const Seen *s; const Figure *f; const Clip *c; Words plain; float scale; RigFindings *out; Mem *to; } Eye;
-static size_t first_of(const Eye *e, const char *const *names, size_t n) { for (size_t i = 0; i < n; i++) { size_t j = limb_find(e->plain, names[i]); if (j != NO_BONE) return j; } return NO_BONE; }
+static size_t first_of(const Eye *e, const char *const *names, size_t n) { for (size_t i = 0; i < n; i++) { size_t j = member_find(e->plain, names[i]); if (j != NO_BONE) return j; } return NO_BONE; }
 #define FIRST(e, ...) first_of((e), (const char *const[]){__VA_ARGS__}, sizeof((const char *const[]){__VA_ARGS__}) / sizeof(char *))
-static void tell(const Eye *e, const char *check, const char *said, const char *fix) { seen_say(e->to, e->out, check, false, said, fix); }
+static void tell(const Eye *e, const char *check, const char *said, const char *fix) { gaze_say(e->to, e->out, check, false, said, fix); }
 /// Planned by an act of its own: it is meant to be as it is where a body does one thing with both arms or stands to attention.
 static bool acted(const Clip *c) {
     static const char *const ACTS[3] = {"acts", "moves", "touch"};
@@ -63,7 +63,7 @@ void watch_through(Mem *m, const Seen *s, RigFindings *out) {
         if (hand == NO_BONE || rank(d) >= rank(far)) { hand = h->hand->joint; far = d; when = i; into = b; }
     }
     if (hand == NO_BONE) return;
-    seen_say(m, out, "held", far > 0.03f * motion_scale(s->rest), rig_words(m, "what %s holds goes %.1f cm into the body near %s at %s s", AT(s->f->joints, hand).name, (double)(far * 100.f), AT(s->f->joints, into).name, rig_num(m, seen_time(s, when))),
+    gaze_say(m, out, "held", far > 0.03f * motion_scale(s->rest), rig_words(m, "what %s holds goes %.1f cm into the body near %s at %s s", AT(s->f->joints, hand).name, (double)(far * 100.f), AT(s->f->joints, into).name, rig_num(m, seen_time(s, when))),
         "move the hand that holds it, or turn it away from the body at that time");
 }
 
@@ -82,7 +82,7 @@ static void from_nothing(const Eye *e) {
     float fast = 0.f, drawn = 0.f;
     // A kick is drawn up, not back.
     for (int side = 0; side < 2; side++) {
-        size_t j = limb_find(e->plain, side ? "hand_r" : "hand_l");
+        size_t j = member_find(e->plain, side ? "hand_r" : "hand_l");
         if (j == NO_BONE) continue;
         for (size_t i = 1; i < g.n; i++) {
             float t = (float)i / fps;
@@ -143,7 +143,7 @@ static Paceds paced(const Eye *e, Poses frames, float fps) {
         }
     }
     for (size_t j = f->joints.n; j-- > 0;) {
-        if (!limb_has(f->joints.p[j].name, "tail")) continue;
+        if (!member_has(f->joints.p[j].name, "tail")) continue;
         V3s at = {0};
         for (size_t i = 0; i < frames.n; i++) PUSH(m, at, AT(frames.p[i], j).t);
         pace(m, &out, "tail", at, fps, false);
@@ -184,7 +184,7 @@ static void corners(const Eye *e) {
     float fps = c->fps, most_ = 0.f;
     size_t chest = FIRST(e, "spine_03", "spine_02", "spine_01"), bone = NO_BONE, when = 0;
     for (int side = 0; side < 2; side++) {
-        size_t j = limb_find(e->plain, side ? "hand_r" : "hand_l");
+        size_t j = member_find(e->plain, side ? "hand_r" : "hand_l");
         if (j == NO_BONE) continue;
         V3s at = {0}, v = {0};
         for (size_t i = 0; i < e->s->frames.n; i++) { Pose g = e->s->frames.p[i]; PUSH(e->m, at, chest == NO_BONE ? AT(g, j).t : trs_from(&AT(g, j), &AT(g, chest)).t); }
@@ -205,7 +205,7 @@ static void corners(const Eye *e) {
 /// Both arms doing the same in the same frames, mirrored: nobody does, but for a swimmer or one who jumps for a ledge.
 static void twins(const Eye *e) {
     const Clip *cl = e->c;
-    size_t hand[2] = {limb_find(e->plain, "hand_l"), limb_find(e->plain, "hand_r")}, c = FIRST(e, "spine_03", "spine_02", "pelvis"), n = e->s->frames.n;
+    size_t hand[2] = {member_find(e->plain, "hand_l"), member_find(e->plain, "hand_r")}, c = FIRST(e, "spine_03", "spine_02", "pelvis"), n = e->s->frames.n;
     if (e->s->walks || acted(cl) || cl->tossed.n || cl->roam.borne.n || hand[0] == NO_BONE || hand[1] == NO_BONE || c == NO_BONE) return;
     V3s at[2] = {{0}, {0}};
     float far[2] = {-0.f, -0.f}, off = -0.f;
@@ -237,7 +237,7 @@ static void post(const Eye *e) {
     float back = turned_most(e, c), hips = turned_most(e, h);
     if (back > 2.5f || hips > 2.5f) return;
     for (int side = 0; side < 2; side++) {
-        size_t j = limb_find(e->plain, side ? "hand_r" : "hand_l");
+        size_t j = member_find(e->plain, side ? "hand_r" : "hand_l");
         if (j == NO_BONE) continue;
         float v = 0.f;
         for (size_t i = 1; i < g.n; i++) v = mostf(v, len(sub(AT(g.p[i], j).t, AT(g.p[i - 1], j).t)) * e->c->fps);

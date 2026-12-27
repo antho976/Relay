@@ -251,7 +251,7 @@ static float side_or(const Side *s, V3 p, float most_, float other) { float d; r
 static float least_of(const Gripped *s, Ids of, const HandMoves *m, const Side *more) {
     float most_ = 0.03f * s->h->k, o = most_;
     for (size_t i = 0; i < of.n; i++) {
-        V3 p = hand_point(s->h, of.p[i], m);
+        V3 p = fingers_point(s->h, of.p[i], m);
         float a = sees_or(s, p, most_, most_);
         if (more) a = leastf(a, side_or(more, p, most_, most_));
         o = leastf(o, a);
@@ -289,12 +289,12 @@ static Trs press(const Hand *h, const GripThing *t, Trs held, GripKind kind) {
 /// The open thumb put out of the way of a handle that comes into the palm, and of its own way round it.
 typedef struct { const Hand *h; const GripThing *t; const Trs *held; const Digits *open, *shut; Ids few; float need; } Aside;
 static float aside_gap(const Aside *s, const Digits *d, float out) {
-    HandMoves m = hand_moves(s->h, d);
+    HandMoves m = fingers_moves(s->h, d);
     Trs at = *s->held, back;
     at.t = add(at.t, mul(s->h->palm, out));
     back = trs_from(&TRS_HERE, &at);
     float o = s->need, x;
-    for (size_t i = 0; i < s->few.n; i++) if (grip_far(s->t, trs_point(&back, hand_point(s->h, s->few.p[i], &m)), s->need * 2.f, &x)) o = leastf(o, x);
+    for (size_t i = 0; i < s->few.n; i++) if (grip_far(s->t, trs_point(&back, fingers_point(s->h, s->few.p[i], &m)), s->need * 2.f, &x)) o = leastf(o, x);
     return o;
 }
 /// How near it comes to the thing on its way in, and then as it closes.
@@ -304,7 +304,7 @@ static float aside_near(const Aside *s, const float own[5]) {
     copy(d.c[0], own, sizeof d.c[0]);
     float way = s->need, in = s->need;
     for (int i = 0; i < 5; i++) way = leastf(way, aside_gap(s, &d, OUT[i] * s->h->k));
-    for (int i = 0; i < 2; i++) { Digits q = hand_mix(&d, s->shut, SHUT[i]); in = leastf(in, aside_gap(s, &q, 0.f)); }
+    for (int i = 0; i < 2; i++) { Digits q = fingers_mix(&d, s->shut, SHUT[i]); in = leastf(in, aside_gap(s, &q, 0.f)); }
     return leastf(way, in);
 }
 static void aside(Mem *m, const Hand *h, const GripThing *t, const Trs *held, Digits *open, const Digits *shut) {
@@ -363,12 +363,12 @@ static Trs lie(Mem *mem, const Hand *h, const GripThing *t, const GripShape *s, 
     case GRIP_FLAT: default: {
         static const float WIDE[4] = {5.f, 0.f, 4.f, 9.f}, THUMB[5] = {4.f, -8.f, 0.f, -2.f, -4.f};
         d = (Digits){0};
-        hand_ready("flat", &d);
+        fingers_ready("flat", &d);
         for (int i = 0; i < 4; i++) { d.c[i + 1][0] = -14.f; d.c[i + 1][1] = WIDE[i]; }
         copy(d.c[0], THUMB, sizeof THUMB);
     }
     }
-    hand_held_in(&d);
+    fingers_held_in(&d);
     *open = d;
     Trs now = ask->now;
     if (!ask->seat) return now;
@@ -393,10 +393,10 @@ static Trs lie(Mem *mem, const Hand *h, const GripThing *t, const GripShape *s, 
     }
     // It lies on the pad of the first finger: bent as it is, that is where it is.
     float thin = s->half[2];
-    HandMoves m = hand_moves(h, &d);
+    HandMoves m = fingers_moves(h, &d);
     V3 tip, feels, tip2, feels2;
-    bool two = hand_tip(h, 2, &m, &tip2, &feels2);
-    if (!hand_tip(h, 1, &m, &tip, &feels)) {
+    bool two = fingers_tip(h, 2, &m, &tip2, &feels2);
+    if (!fingers_tip(h, 1, &m, &tip, &feels)) {
         if (!two) return led_to(s, ask, across(h, r), NULL, add(mul(h->ahead, h->long_), mul(h->palm, 0.03f * k)));
         tip = tip2;
         feels = feels2;
@@ -425,7 +425,7 @@ static Trs lie(Mem *mem, const Hand *h, const GripThing *t, const GripShape *s, 
     }
     if (slab(s, k)) {
         Ids all = {0};
-        for (size_t i = 0; i < h->skin.n; i++) { size_t q = hand_most(&h->skin.p[i]); if (q < 1 || q > 3) PUSH(mem, all, (uint32_t)i); }
+        for (size_t i = 0; i < h->skin.n; i++) { size_t q = fingers_most(&h->skin.p[i]); if (q < 1 || q > 3) PUSH(mem, all, (uint32_t)i); }
         V3 w_ = quat_turn(held.r, s->ways[1]), out = dot(w_, sub(trs_point(&held, s->at), mul(h->ahead, h->long_ * 0.8f))) > 0.f ? w_ : mul(w_, -1.f);
         for (int i = 0; i < 30; i++) {
             Gripped see = seen_from(mem, h, t, &held);
@@ -443,7 +443,7 @@ static float parallel(const Hand *h, int i) {
     if (!h->digits[i].is || !h->digits[2].is) return 0.f;
     V3 a = flat_of(h, &h->digits[i]), b = flat_of(h, &h->digits[2]), out = i < 2 ? h->thumb : mul(h->thumb, -1.f);
     float now = asinf(withinf(dot(a, out), -1.f, 1.f)) - asinf(withinf(dot(b, out), -1.f, 1.f));
-    return withinf(to_degrees(-now), hand_LEAST.c[i][1], hand_MOST.c[i][1]);
+    return withinf(to_degrees(-now), fingers_LEAST.c[i][1], fingers_MOST.c[i][1]);
 }
 /// One finger, or several that go as one. Which of a finger's numbers bends each of its joints:
 static const int OF[3] = {0, 2, 3};
@@ -452,13 +452,13 @@ static void bend_set(const Bend *b, Digits *d, int k, float x) { for (int q = 0;
 /// What of it a bend of joint `k` moves, and how near that is to anything it may not go into.
 static void bend_near(const Bend *b, const Digits *d, size_t from, float out[3]) {
     const Hand *h = b->seen->h;
-    HandMoves m = hand_moves(h, d);
+    HandMoves m = fingers_moves(h, d);
     for (size_t k = 0; k < 3; k++) {
         float a = 1.f;
         if (k >= from && k < b->n) {
             a = least_of(b->seen, b->skin[k], &m, b->more);
             float most_ = 0.03f * h->k;
-            if (k) for (size_t i = 0; i < b->skin[k].n; i++) a = leastf(a, side_or(b->palm, hand_point(h, b->skin[k].p[i], &m), most_, most_));
+            if (k) for (size_t i = 0; i < b->skin[k].n; i++) a = leastf(a, side_or(b->palm, fingers_point(h, b->skin[k].p[i], &m), most_, most_));
         }
         out[k] = a + b->lies[k];
     }
@@ -477,7 +477,7 @@ static void bent(const Gripped *seen, const int *of, int many, Digits *d, GripKi
     static const float RATES[4][3] = {{0.35f, 1.2f, 0.8f}, {1.f, 0.7f, 0.5f}, {0.9f, 1.f, 0.7f}, {1.f, 1.15f, 0.7f}};
     const float *rate = RATES[kind == GRIP_HOOK ? 0 : kind == GRIP_FLAT ? 1 : kind == GRIP_BALL ? 2 : 3];
     float was[3], open[3], got[3], step = 4.f, *own = d->c[i];
-    const float *low = hand_LEAST.c[i];
+    const float *low = fingers_LEAST.c[i];
     bend_near(&b, d, 0, was);
     // Skin by the knuckle that lies in it a little however the finger goes, where it lies in the palm, is let be.
     Digits o = *d;
@@ -498,7 +498,7 @@ static void bent(const Gripped *seen, const int *of, int many, Digits *d, GripKi
         Digits next = *d, at = *d;
         bool moved = false;
         for (size_t k = free_; k < n; k++) {
-            float x = leastf(own[OF[k]] + step * rate[k], kind == GRIP_HOOK && k == 0 ? 48.f : hand_MOST.c[i][OF[k]]);
+            float x = leastf(own[OF[k]] + step * rate[k], kind == GRIP_HOOK && k == 0 ? 48.f : fingers_MOST.c[i][OF[k]]);
             moved |= x > own[OF[k]] + 1e-3f;
             bend_set(&b, &next, OF[k], x);
         }
@@ -539,9 +539,9 @@ static void thumb_cost(const Thumb *t, const float x[5], bool led, Floats *out) 
     out->n = 0;
     Digits q = *t->d;
     copy(q.c[0], x, sizeof q.c[0]);
-    HandMoves m = hand_moves(h, &q);
+    HandMoves m = fingers_moves(h, &q);
     for (size_t i = 0; i < t->skin.n; i++) {
-        V3 p = hand_point(h, t->skin.p[i], &m);
+        V3 p = fingers_point(h, t->skin.p[i], &m);
         float a = sees_or(t->seen, p, most_, most_), b = side_or(t->fingers, p, 0.012f * k, most_);
         if (t->other && side_far(t->other, p, 0.012f * k, &d)) b = leastf(b, d);
         // In something: metres times much.
@@ -549,7 +549,7 @@ static void thumb_cost(const Thumb *t, const float x[5], bool led, Floats *out) 
     }
     V3 mid = v3(0.f, 0.f, 0.f), at, feels;
     for (size_t i = 0; i < t->pad.n; i++) {
-        V3 p = hand_point(h, t->pad.p[i], &m);
+        V3 p = fingers_point(h, t->pad.p[i], &m);
         mid = add(mid, p);
         d = leastf(sees_or(t->seen, p, most_, most_), side_or(t->fingers, p, most_, most_));
         near = leastf(near, d);
@@ -563,13 +563,13 @@ static void thumb_cost(const Thumb *t, const float x[5], bool led, Floats *out) 
     PUSH(mem, *out, led || t->kind != GRIP_POWER ? 0.f : lies / many * 260.f / k);
     V3 off = sub(mid, t->goal);
     for (int c = 0; c < 3; c++) PUSH(mem, *out, off.c[c] * 60.f * pull / k);
-    if (hand_tip(h, 0, &m, &at, &feels)) PUSH(mem, *out, (1.f - dot(feels, t->looks)) * 1.1f * pull);
+    if (fingers_tip(h, 0, &m, &at, &feels)) PUSH(mem, *out, (1.f - dot(feels, t->looks)) * 1.1f * pull);
     // As easily as a thumb goes. One that presses is bent at its end; bent back there it only points.
     static const float EASY[5] = {46.f, 30.f, 34.f, 34.f, 24.f}, FROM[2][5] = {{30.f, 4.f, 14.f, 14.f, 16.f}, {34.f, 8.f, 18.f, 22.f, 32.f}};
     for (int c = 0; c < 5; c++) {
         PUSH(mem, *out, (x[c] - FROM[t->kind == GRIP_POWER][c]) / EASY[c] * 0.32f);
-        PUSH(mem, *out, mostf(hand_LEAST.c[0][c] - x[c], 0.f) * 0.6f);
-        PUSH(mem, *out, mostf(x[c] - hand_MOST.c[0][c], 0.f) * 0.6f);
+        PUSH(mem, *out, mostf(fingers_LEAST.c[0][c] - x[c], 0.f) * 0.6f);
+        PUSH(mem, *out, mostf(x[c] - fingers_MOST.c[0][c], 0.f) * 0.6f);
         if (c > 2) PUSH(mem, *out, t->kind == GRIP_POWER ? mostf(12.f - x[c], 0.f) * 0.12f : 0.f);
     }
 }
@@ -615,7 +615,7 @@ static float thumb_led(const Thumb *t, float x[5], bool led) {
             memcpy(b, a, sizeof b);
             for (int r = 0; r < 5; r++) b[r][r] += (double)damp * (b[r][r] + 1e-4);
             grip_solve(b, step);
-            for (int c = 0; c < 5; c++) y[c] = withinf(x[c] + withinf((float)step[c], -18.f, 18.f), hand_LEAST.c[0][c] - 4.f, hand_MOST.c[0][c] + 4.f);
+            for (int c = 0; c < 5; c++) y[c] = withinf(x[c] + withinf((float)step[c], -18.f, 18.f), fingers_LEAST.c[0][c] - 4.f, fingers_MOST.c[0][c] + 4.f);
             thumb_cost(t, y, led, &e1);
             float s = squares(e1);
             if (s < now) {
@@ -642,7 +642,7 @@ static void thumb(const Gripped *seen, const GripShape *s, GripKind kind, const 
     const Finger *f = &h->digits[0];
     if (kind == GRIP_FLAT) return;
     if (kind == GRIP_HOOK) { static const float LOOSE[5] = {14.f, 14.f, 10.f, 12.f, 18.f}; copy(d->c[0], LOOSE, sizeof LOOSE); return; }
-    HandMoves m = hand_moves(h, d);
+    HandMoves m = fingers_moves(h, d);
     Side fingers = side_hand(mem, h, &m, 0xFFF0u, NULL);
     V3 c = trs_point(held, s->at), a = quat_turn(held->r, s->ways[0]), along = dot(a, h->thumb) < 0.f ? mul(a, -1.f) : a;
     Ids all = skin_of(mem, f, 1);
@@ -662,7 +662,7 @@ static void thumb(const Gripped *seen, const GripShape *s, GripKind kind, const 
     } else if (kind == GRIP_PINCH || kind == GRIP_TRIPOD) {
         V3 tip = v3(0.f, 0.f, 0.f), way = tip, x, y;
         float many = 0.f, deep = 2.f * s->half[2], q;
-        for (size_t i = 1; i < 3; i++) if (hand_tip(h, i, &m, &x, &y)) { tip = add(tip, x); way = add(way, y); many += 1.f; }
+        for (size_t i = 1; i < 3; i++) if (fingers_tip(h, i, &m, &x, &y)) { tip = add(tip, x); way = add(way, y); many += 1.f; }
         if (many == 0.f) return;
         tip = mul(tip, 1.f / many);
         way = unit(way);
@@ -698,12 +698,12 @@ static void thumb(const Gripped *seen, const GripShape *s, GripKind kind, const 
         if (!i || e < now) { now = e; copy(best, x, sizeof best); }
     }
     copy(d->c[0], best, sizeof best);
-    hand_held_in(d);
+    fingers_held_in(d);
     // Found by some of its skin; what of the rest is still in the thing comes out as the thumb opens a little.
     if (kind == GRIP_POWER) for (int i = 0; i < 8; i++) {
-        m = hand_moves(h, d);
+        m = fingers_moves(h, d);
         if (least_of(seen, all, &m, NULL) > -0.0016f * k) break;
-        for (int q = 2; q < 5; q++) d->c[0][q] = mostf(d->c[0][q] - 1.5f, hand_LEAST.c[0][q]);
+        for (int q = 2; q < 5; q++) d->c[0][q] = mostf(d->c[0][q] - 1.5f, fingers_LEAST.c[0][q]);
     }
     // What does not hold is folded a little more than what does.
     if ((kind == GRIP_PINCH && !slab(s, k)) || kind == GRIP_TRIPOD) {
@@ -716,14 +716,14 @@ static void thumb(const Gripped *seen, const GripShape *s, GripKind kind, const 
             if (!h->digits[i].is) continue;
             Ids own = skin_of(mem, &h->digits[i], 0);
             // Round it or under it, whichever is clear.
-            m = hand_moves(h, d);
+            m = fingers_moves(h, d);
             bool found = least_of(seen, own, &m, NULL) > -GIVES;
             for (int turn = 1; turn < 14 && !found; turn++) for (int w = 0; w < 2 && !found; w++) {
                 Digits o = *d;
                 float by = (w ? -1.f : 1.f) * 5.f * (float)turn;
-                o.c[i][0] = withinf(d->c[i][0] + by, hand_LEAST.c[i][0], 88.f);
+                o.c[i][0] = withinf(d->c[i][0] + by, fingers_LEAST.c[i][0], 88.f);
                 o.c[i][2] = withinf(d->c[i][2] + by, 0.f, 104.f);
-                m = hand_moves(h, &o);
+                m = fingers_moves(h, &o);
                 if (least_of(seen, own, &m, NULL) > -GIVES) { *d = o; found = true; }
             }
         }
@@ -740,7 +740,7 @@ static Digits closed(Mem *m, const Hand *h, const GripThing *t, const GripShape 
     if (ask->other) {
         // The other hand as it lies on the thing, seen from this one.
         const Hold *o = ask->other;
-        HandMoves by = hand_moves(o->hand, &o->digits);
+        HandMoves by = fingers_moves(o->hand, &o->digits);
         Trs back = trs_from(&TRS_HERE, &o->grip.held);
         back = trs_then(held, &back);
         more = side_hand(m, o->hand, &by, 0xFFFFu, &back);
@@ -764,7 +764,7 @@ static Digits closed(Mem *m, const Hand *h, const GripThing *t, const GripShape 
             copy(d.c[i], own, sizeof own);
             Ids all = skin_of(m, &h->digits[i], 0);
             // Beside it, not in it.
-            for (int q = 0; q < 30; q++) { HandMoves by = hand_moves(h, &d); if (least_of(&seen, all, &by, NULL) > -GIVES * 2.f || d.c[i][0] <= hand_LEAST.c[i][0]) break; d.c[i][0] -= 1.5f; }
+            for (int q = 0; q < 30; q++) { HandMoves by = fingers_moves(h, &d); if (least_of(&seen, all, &by, NULL) > -GIVES * 2.f || d.c[i][0] <= fingers_LEAST.c[i][0]) break; d.c[i][0] -= 1.5f; }
             continue;
         }
         // Those that do not hold are folded in after the others.
@@ -778,7 +778,7 @@ static Digits closed(Mem *m, const Hand *h, const GripThing *t, const GripShape 
 static void told(Mem *m, const Hand *h, const GripThing *t, GripKind kind, const Trs *held, const Digits *d, GripOff off[5]) {
     static const uint8_t WITH[7] = {31, 29, 30, 7, 7, 31, 30};
     Gripped seen = seen_from(m, h, t, held);
-    HandMoves by = hand_moves(h, d);
+    HandMoves by = fingers_moves(h, d);
     Side fingers = {0};
     if (kind == GRIP_POWER) fingers = side_hand(m, h, &by, 0xFFF0u, NULL);
     for (int i = 0; i < 5; i++) {
@@ -787,10 +787,10 @@ static void told(Mem *m, const Hand *h, const GripThing *t, GripKind kind, const
         if (!f->is || !(WITH[kind] >> i & 1)) continue;
         Ids all = skin_of(m, f, 0);
         float least_ = FLT_MAX, x;
-        for (size_t q = 0; q < all.n; q++) least_ = leastf(least_, sees_or(&seen, hand_point(h, all.p[q], &by), 0.08f * h->k, 0.08f * h->k));
+        for (size_t q = 0; q < all.n; q++) least_ = leastf(least_, sees_or(&seen, fingers_point(h, all.p[q], &by), 0.08f * h->k, 0.08f * h->k));
         float gap = least_;
         // A thumb that lies over the fingers holds too.
-        if (kind == GRIP_POWER && i == 0 && least_ > 0.f) for (size_t q = 0; q < f->pad.n; q++) if (side_far(&fingers, hand_point(h, f->pad.p[q], &by), 0.05f, &x)) gap = leastf(gap, x);
+        if (kind == GRIP_POWER && i == 0 && least_ > 0.f) for (size_t q = 0; q < f->pad.n; q++) if (side_far(&fingers, fingers_point(h, f->pad.p[q], &by), 0.05f, &x)) gap = leastf(gap, x);
         off[i] = (GripOff){true, mostf(gap, 0.f), mostf(-least_, 0.f)};
     }
 }
@@ -819,7 +819,7 @@ Grip grip_close(Mem *mem, const Hand *h, const GripThing *t, const GripAsk *ask)
     Digits digits = closed(m, h, t, &s, kind, &held, &open, ask);
     // Skin at a finger's root folds into a handle as the finger bends round it. More than it gives, and the thing goes out by that.
     if (ask->seat && kind == GRIP_POWER) for (int n = 0; n < 3; n++) {
-        HandMoves by = hand_moves(h, &digits);
+        HandMoves by = fingers_moves(h, &digits);
         Gripped see = seen_from(m, h, t, &held);
         float deep = 0.f;
         for (int i = 1; i < 5; i++) if (h->digits[i].is) deep = leastf(deep, least_of(&see, h->digits[i].skin[0], &by, NULL));
@@ -852,8 +852,8 @@ const char *grip_wrong(Mem *m, const Grip *g, float k) {
         const GripOff *o = &g->off[i];
         if (!o->is) continue;
         all++;
-        if (o->deep > 0.0022f * mostf(k, 0.6f)) in = rig_words(m, "%s%s%s %.1f mm in", in, deep++ ? ", " : "", hand_DIGITS[i], (double)(o->deep * 1000.f));
-        if (o->near > 0.004f * mostf(k, 0.6f)) { off = rig_words(m, "%s%s%s %.1f mm off", off, far++ ? ", " : "", hand_DIGITS[i], (double)(o->near * 1000.f)); thumb_ |= i == 0; }
+        if (o->deep > 0.0022f * mostf(k, 0.6f)) in = rig_words(m, "%s%s%s %.1f mm in", in, deep++ ? ", " : "", fingers_DIGITS[i], (double)(o->deep * 1000.f));
+        if (o->near > 0.004f * mostf(k, 0.6f)) { off = rig_words(m, "%s%s%s %.1f mm off", off, far++ ? ", " : "", fingers_DIGITS[i], (double)(o->near * 1000.f)); thumb_ |= i == 0; }
     }
     // A hand laid on something round or small has fingers past it.
     if (g->kind == GRIP_FLAT) return deep ? in : NULL;

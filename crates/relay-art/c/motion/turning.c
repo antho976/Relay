@@ -127,7 +127,7 @@ static RRealOpt real_(double v) { return (RRealOpt){.is = true, .v = v}; }
 bool turning_standing(Mem *mem, const Figure *f, const RWalk *w, const WalkHelp *help, Pose *out, const char **why) {
     Mem own, *m = &own;
     mem_open(m);
-    Clip c = {.fps = 30.f, .looped = true, .frames = limb_still(m, f, 2)};
+    Clip c = {.fps = 30.f, .looped = true, .frames = member_still(m, f, 2)};
     RWalk still = *w;
     still.speed = 0.02;
     still.cycles = 1;
@@ -149,7 +149,7 @@ bool turning_standing(Mem *mem, const Figure *f, const RWalk *w, const WalkHelp 
         }
         size_t pelvis = moved_find(names, "pelvis");
         if (pelvis == NO_BONE) { ok = false; said = "walk() needs a pelvis"; }
-        else { AT(p, pelvis) = AT(rest, pelvis); *out = limb_copy(mem, p); }
+        else { AT(p, pelvis) = AT(rest, pelvis); *out = member_copy(mem, p); }
     }
     if (!ok) *why = rig_words(mem, "%s", said);
     mem_close(m);
@@ -427,6 +427,7 @@ static Prints put_down(Mem *m, const Going *g, const WalkSteps *s, const Leg *l,
 /// Each put on what is there; when each foot is passed over, and how high it stands then: the body goes along between those.
 static void put_on(Mem *m, Going *g, const WalkSteps *s, Prints *prints, double spare) {
     const Land *ground = g->ground;
+    if (!prints) return;                                                    // no feet
     size_t legs = s->legs.n;
     LIST(V3s, V3Lists);
     typedef struct { size_t k, i; } Which;
@@ -483,7 +484,7 @@ static float edge_much(const void *of, size_t side, size_t i) {
     size_t last = e->past[0] + e->own - 1;
     return near_edge(i > e->past[0] ? i - e->past[0] : 0, e->past[0], e->more) * near_edge(last > i ? last - i : 0, e->past[1], e->more);
 }
-static void pelvis_to(const Figure *f, Pose p, size_t j, Trs q) { limb_global(f, p, j, &q); }
+static void pelvis_to(const Figure *f, Pose p, size_t j, Trs q) { member_global(f, p, j, &q); }
 static float share_of(size_t k) { return 1.f / (float)(k ? k : 1); }
 static Quat x_turn(float radians) { return quat_axis(XWAY, radians); }
 static void turn_it(Quat *q, Quat by) { *q = quat_norm(quat_mul(by, *q)); }
@@ -514,7 +515,7 @@ static bool steps_laid(Mem *mem, Mem *m, const Figure *f, Clip *c, const TurnPla
     // One cycle of the plain walk for how the body goes, frame by frame what the walk's own loop is: one leads into the other.
     size_t fine = place(round(cycle * fps));
     if (fine < 12) fine = 12;
-    Clip stride = {.fps = (float)((double)fine / cycle), .looped = true, .frames = limb_still(m, f, fine + 1)};
+    Clip stride = {.fps = (float)((double)fine / cycle), .looped = true, .frames = member_still(m, f, fine + 1)};
     if (!tread_lay(m, f, &stride, &steady, help, why)) return false;
 
     g.long_ = s.long_;
@@ -524,7 +525,7 @@ static bool steps_laid(Mem *mem, Mem *m, const Figure *f, Clip *c, const TurnPla
     g.before = 2. * cycle;
     double end = g.end, after = whole_ + 2. * cycle;
     PUSH(m, g.far, 0.);
-    g.count = place(ceil((after + g.before) / g.dt));
+    g.count = place(most(ceil((after + g.before) / g.dt), 1.));
     for (size_t i = 0; i < g.count; i++) PUSH(m, g.far, g.far.p[i] + pace_at(&g, ((double)i + 0.5) * g.dt - g.before) * most(w->speed, 0.) * g.dt);
     g.zero = read_far(&g, begin);
     double total = gone_at(&g, whole_);
@@ -595,7 +596,7 @@ static bool steps_laid(Mem *mem, Mem *m, const Figure *f, Clip *c, const TurnPla
     for (int k = 0; k < 2; k++) if (!(k ? g.stops : g.starts) && person && !c->looped && !on_spot && !scene && c->frames.n > 1) edge.past[k] = edge.more;
     size_t n = edge.own + edge.past[0] + edge.past[1];
     double first = begin - (double)edge.past[0] / fps;
-    Poses frames = limb_still(m, f, n);
+    Poses frames = member_still(m, f, n);
     // How each foot gets over what lies between where it stands and where it stands next.
     LIST(Overs, OverLists);
     OverLists ways = {0};
@@ -642,7 +643,7 @@ static bool steps_laid(Mem *mem, Mem *m, const Figure *f, Clip *c, const TurnPla
             over += -air * (double)AT(rest, s.legs.p[k].limb[2]).t.c[0];
         }
         over = over * 0.45 * (1. - much) * (1. - still_at(&g, t));
-        Trs q = limb_at(f, pose, pelvis);
+        Trs q = member_at(f, pose, pelvis);
         double brace = braced_at(&g, t);
         turn_it(&q.r, x_turn((float)brace * 0.4f));
         // Its hips go that way too, and its knees give when it has to be held.
@@ -656,24 +657,24 @@ static bool steps_laid(Mem *mem, Mem *m, const Figure *f, Clip *c, const TurnPla
             // The back bends round the curve, straightens a little out of the lean, and leads the turn.
             float a = (float)(person ? ahead * 0.3 : bends * (double)back);
             Quat turned = quat_mul(quat_axis(ZWAY, a * each), quat_axis(YWAY, -(float)lean * 0.2f * each));
-            limb_give(rest, pose, spine.p[k], quat_mul(x_turn((float)brace * 0.6f * each), turned));
+            member_give(rest, pose, spine.p[k], quat_mul(x_turn((float)brace * 0.6f * each), turned));
         }
         for (size_t k = 0; k < head.n; k++) {
             // Its eyes stay on where it goes.
             Quat turned = quat_mul(quat_axis(ZWAY, (float)ahead * 0.45f * top), quat_axis(YWAY, -(float)lean * 0.5f * top));
-            limb_give(rest, pose, head.p[k], quat_mul(x_turn(-(float)brace * 0.65f * top), turned));
+            member_give(rest, pose, head.p[k], quat_mul(x_turn(-(float)brace * 0.65f * top), turned));
         }
         // Up a hill it is bent into it from the hips, and its hips are behind its feet; down it, it stays upright.
         double hill = steep_at(&g, t) * much;
         if (hill != 0.) {
             double told = scene ? hill : hill - ground_grade(w);
             float bent = (float)(told > 0. ? 0.8 * told : 0.28 * told);
-            q = limb_at(f, pose, pelvis);
+            q = member_at(f, pose, pelvis);
             turn_it(&q.r, x_turn(to_radians(bent * 0.3f)));
             if (scene) q.t = add(q.t, v3(0.f, (float)(0.0016 * most(hill, 0.) * s.long_), 0.f));
             pelvis_to(f, pose, pelvis, q);
-            for (size_t k = 0; k < spine.n; k++) limb_give(rest, pose, spine.p[k], x_turn(to_radians(bent * 0.7f * each)));
-            for (size_t k = 0; k < head.n; k++) limb_give(rest, pose, head.p[k], x_turn(to_radians(-bent * 0.6f * top)));
+            for (size_t k = 0; k < spine.n; k++) member_give(rest, pose, spine.p[k], x_turn(to_radians(bent * 0.7f * each)));
+            for (size_t k = 0; k < head.n; k++) member_give(rest, pose, head.p[k], x_turn(to_radians(-bent * 0.6f * top)));
         }
         copy(frames.p[i].p, pose.p, pose.n * sizeof(Trs));
         // The feet as they are on the ground, seen from the root.
@@ -724,15 +725,15 @@ static bool steps_laid(Mem *mem, Mem *m, const Figure *f, Clip *c, const TurnPla
     for (size_t i = 0; i < n; i++) {
         Pose p = frames.p[i];
         double t = first + (double)i / fps, still = still_at(&g, t);
-        Trs to = limb_at(f, p, pelvis);
+        Trs to = member_at(f, p, pelvis);
         to.t = add(to.t, v3(0.f, 0.f, -down.p[i]));
         pelvis_to(f, p, pelvis, to);
         for (size_t k = 0; k < legs; k++) {
             const Leg *l = &s.legs.p[k];
             Put q = put.p[i * legs + k];
-            V3 up = limb_at(f, p, l->limb[0]).t;
+            V3 up = member_at(f, p, l->limb[0]).t;
             // The knee points between the way the hips face and the way the foot does.
-            V3 out = quat_turn(yaw_(q.yaw * 0.5), v3(0.f, limb_knee_back(l->limb, rest) ? 9.f : -9.f, 0.f));
+            V3 out = quat_turn(yaw_(q.yaw * 0.5), v3(0.f, member_knee_back(l->limb, rest) ? 9.f : -9.f, 0.f));
             Pose own = poses[t > whole_ / 2.];
             if (own.n) {
                 // Standing, just where the pose has it.
@@ -742,7 +743,7 @@ static bool steps_laid(Mem *mem, Mem *m, const Figure *f, Clip *c, const TurnPla
             V3 pole = add(up, out);
             Quat was[3];
             for (int j = 0; j < 3; j++) was[j] = AT(p, l->limb[j]).r;
-            limb_bend(f, p, l->limb, q.at, &pole, 1.f, 0.f);
+            member_bend(f, p, l->limb, q.at, &pole, 1.f, 0.f);
             // A solved knee is never quite straight; one that stands may be.
             float keep = (float)soft01(clamp01((still - 0.85) / 0.15));
             if (keep > 0.f && flat) for (int j = 0; j < 3; j++) { Quat *r = &AT(p, l->limb[j]).r; *r = quat_slerp(*r, was[j], keep); }
@@ -750,7 +751,7 @@ static bool steps_laid(Mem *mem, Mem *m, const Figure *f, Clip *c, const TurnPla
                 size_t j = toe ? l->toe : l->limb[2];
                 Quat tipped = quat_mul(yaw_(q.yaw), turn_by(XWAY, (float)(toe && q.tip > 0. ? q.tip * q.with : q.tip)));
                 if (!flat) tipped = quat_mul(q.tilt, tipped);
-                limb_turned(f, p, j, quat_mul(tipped, AT(rest, j).r), 1.f);
+                member_turned(f, p, j, quat_mul(tipped, AT(rest, j).r), 1.f);
             }
         }
         if (w->travel || on_spot || g.starts || g.stops || path) { Trs r = root_at(&g, t); AT(p, 0) = trs_then(&r, &f->joints.p[0].rest); }
@@ -771,16 +772,16 @@ static bool steps_laid(Mem *mem, Mem *m, const Figure *f, Clip *c, const TurnPla
     }
     double headed = way_at(&g, whole_) - way_at(&g, begin);
     JsonPairs did = {0};
-    limb_tell(mem, &did, "turned", limb_real(mem, limb_near(dto_degrees(headed), 10.)));
-    limb_tell(mem, &did, "goes", limb_real(mem, limb_near(total, 100.)));
-    limb_tell(mem, &did, "cycle_s", limb_real(mem, limb_near(cycle, 1000.)));
+    member_tell(mem, &did, "turned", member_real(mem, limb_near(dto_degrees(headed), 10.)));
+    member_tell(mem, &did, "goes", member_real(mem, limb_near(total, 100.)));
+    member_tell(mem, &did, "cycle_s", member_real(mem, limb_near(cycle, 1000.)));
     if (fabs(headed) > 0.02 && total > 0.01) {
         double tight = 0.;
         for (int i = 0; i <= 60; i++) { double at_ = total * (double)i / 60.; tight = most(tight, fabs(line_get(&g.line, at_ + 0.05).way - line_get(&g.line, at_ - 0.05).way) / 0.1); }
-        limb_tell(mem, &did, "tightest_m", limb_real(mem, limb_near(1. / most(tight, 1e-6), 100.)));
-        limb_tell(mem, &did, "lean", limb_real(mem, limb_near(dto_degrees(atan(w->speed * w->speed * tight / 9.81)), 10.)));
+        member_tell(mem, &did, "tightest_m", member_real(mem, limb_near(1. / most(tight, 1e-6), 100.)));
+        member_tell(mem, &did, "lean", member_real(mem, limb_near(dto_degrees(atan(w->speed * w->speed * tight / 9.81)), 10.)));
     }
-    limb_did(mem, c, "steps", limb_object(did));
+    member_did(mem, c, "steps", limb_object(did));
     return true;
 }
 bool turning_go(Mem *mem, const Figure *f, Clip *c, const TurnPlan *plan, const WalkHelp *help, const char **why) {

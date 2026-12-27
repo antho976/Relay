@@ -97,7 +97,7 @@ static int by_two(const void *a, const void *b) {
     return (x > y) - (x < y);
 }
 static float turn_of(V2 a, V2 b, V2 c) { return (b.c[0] - a.c[0]) * (c.c[1] - a.c[1]) - (b.c[1] - a.c[1]) * (c.c[0] - a.c[0]); }
-V2s whole_outline(Mem *m, V2s p) {
+V2s entire_outline(Mem *m, V2s p) {
     if (p.n) qsort(p.p, p.n, sizeof *p.p, by_two);
     size_t kept = 0;
     for (size_t i = 0; i < p.n; i++) if (!kept || p.p[kept - 1].c[0] != p.p[i].c[0] || p.p[kept - 1].c[1] != p.p[i].c[1]) p.p[kept++] = p.p[i];
@@ -115,7 +115,7 @@ V2s whole_outline(Mem *m, V2s p) {
     }
     return o;
 }
-float whole_outside(V2s line, V2 p) {
+float entire_outside(V2s line, V2 p) {
     float near = FLT_MAX;
     bool inside = line.n > 2;
     for (size_t i = 0; i < line.n; i++) {
@@ -151,7 +151,7 @@ static bool within_line(Ats l, size_t j) { for (size_t i = 0; i < l.n; i++) if (
 static float line_long(Pose rest, Ats line) { float s = -0.f; for (size_t i = 0; i + 1 < line.n; i++) s += len(sub(AT(rest, line.p[i]).t, AT(rest, line.p[i + 1]).t)); return s; }
 static bool trunk_new(Mem *m, const Figure *f, Pose rest, Wants arms, Trunk *out, const char **why) {
     Words plain = moved_plains(m, f);
-    Trunk t = {.pelvis = limb_find(plain, "pelvis")};
+    Trunk t = {.pelvis = member_find(plain, "pelvis")};
     if (t.pelvis == NO_BONE) { *why = "body=True needs a pelvis"; return false; }
     for (size_t i = 0; i < arms.n; i++) {
         Ats line = arms.p[i].line, up = {0}, back = {0};
@@ -174,7 +174,7 @@ static bool trunk_new(Mem *m, const Figure *f, Pose rest, Wants arms, Trunk *out
         bool reaches = false;
         for (size_t k = 0; k < arms.n; k++) reaches |= within_line(arms.p[k].line, j);
         Stander l = {.toe = NO_BONE};
-        if (reaches || !limb_of(f, j, l.limb)) continue;
+        if (reaches || !member_of(f, j, l.limb)) continue;
         for (size_t k = 0; k < f->joints.n && l.toe == NO_BONE; k++) if (f->joints.p[k].parent == j && rest.p[k].t.c[2] < rest.p[j].t.c[2]) l.toe = k;
         l.sole = sole_new(m, f, rest, j, l.toe);
         l.skin = motion_skin(m, f, j, rest, 300);
@@ -266,7 +266,7 @@ static Before before(Mem *m, const Trunk *t, const Figure *f, Pose rest, Pose po
         Stood s = {.ankle = {g.p[end].t, turned, v3(1.f, 1.f, 1.f)}, .far = len(sub(AT(g, up).t, g.p[end].t))};
         V2s near = {0};
         for (size_t k = 0; k < sole.n; k++) if (sole.p[k].c[2] < low + TOUCH * scale) PUSH(m, near, (V2){{sole.p[k].c[0], sole.p[k].c[1]}});
-        V2s line = whole_outline(m, near);
+        V2s line = entire_outline(m, near);
         if (low < TOUCH * scale) for (size_t k = 0; k < line.n; k++) {
             // Behind the ball it leaves the floor as the heel does.
             V2 p = line.p[k];
@@ -285,7 +285,7 @@ static Before before(Mem *m, const Trunk *t, const Figure *f, Pose rest, Pose po
     // On the leg that is left it is to stand, however it stood on two.
     bool leg = false;
     for (size_t i = 0; i < t->arms.n; i++) leg |= t->arms.p[i].leg;
-    o.out = leg ? -0.01f * t->long_ / 0.86f : whole_outside(whole_outline(m, feet), (V2){{mid.c[0], mid.c[1]}});
+    o.out = leg ? -0.01f * t->long_ / 0.86f : entire_outside(entire_outline(m, feet), (V2){{mid.c[0], mid.c[1]}});
     return o;
 }
 
@@ -367,7 +367,7 @@ static void against(Against *q, const Help *x, Floats *out) {
         Mem own;
         mem_open(&own);
         // A little inside, or no further out than the clip had it.
-        float out_ = whole_outside(whole_outline(&own, q->line), (V2){{mid.c[0], mid.c[1]}});
+        float out_ = entire_outside(entire_outline(&own, q->line), (V2){{mid.c[0], mid.c[1]}});
         mem_close(&own);
         SAY(over(out_ - mostf(b->out, -0.03f * t->long_ / 0.86f)) / 0.002f);
     }
@@ -452,8 +452,8 @@ static Help help_at(Befores all, int64_t i, bool looped) {
 static float tenth(float x) { return roundf(x * 10.f) / 10.f; }
 static void did(Mem *mem, Clip *c, const char *who, Json body) {
     JsonPairs o = {0};
-    limb_tell(mem, &o, "reach", limb_said(who));
-    limb_tell(mem, &o, "body", body);
+    member_tell(mem, &o, "reach", limb_said(who));
+    member_tell(mem, &o, "body", body);
     ADDED(mem, c->did, limb_object(o));
 }
 static bool helped(Mem *mem, Mem *m, const Figure *f, Clip *c, Wants arms, KeptOnes held, HelpedBy *out, const char **why) {
@@ -596,7 +596,7 @@ static bool helped(Mem *mem, Mem *m, const Figure *f, Clip *c, Wants arms, KeptO
         for (size_t k = 0; k < t.groups.n; k++) {
             size_t j = t.groups.p[k];
             Trs now = {SPOT(g.at, k).t, quat_norm(quat_mul(g.at[k].r, b->g.p[j].r)), b->g.p[j].s};
-            limb_global(f, p, j, &now);
+            member_global(f, p, j, &now);
         }
         // An arm that does nothing hangs on, a little away from the body that leans, and the head stays nearer to level than the chest.
         Quat chest = SPOT(g.at, t.spine.n).r, upright = quat_yaw(chest);
@@ -607,7 +607,7 @@ static bool helped(Mem *mem, Mem *m, const Figure *f, Clip *c, Wants arms, KeptO
                 float away = leastf(quat_degrees(chest) / 50.f, 1.f) * 14.f * signf(rest.p[j].t.c[0]);
                 back = quat_mul(quat_axis(quat_turn(quat_mul(chest, b->face), v3(0.f, -1.f, 0.f)), to_radians(away)), back);
             }
-            limb_turned(f, p, j, quat_mul(back, limb_at(f, p, j).r), 1.f);
+            member_turned(f, p, j, quat_mul(back, member_at(f, p, j).r), 1.f);
         }
         V3 ahead = quat_turn(b->face, v3(0.f, -30.f, 0.f));
         for (size_t k = 0; k < t.legs.n; k++) {
@@ -617,25 +617,25 @@ static bool helped(Mem *mem, Mem *m, const Figure *f, Clip *c, Wants arms, KeptO
             V3 foot = ankle(l, s, y.c[9], &tip);
             // The knee keeps to its own side, over the toes the more it bends.
             V3 knee = lerp(AT(b->g, l->limb[1]).t, AT(b->g, l->limb[0]).t, 0.5f), toward = quat_turn(quat_yaw(s->ankle.r), v3(0.f, -30.f, 0.f)), pole = add(knee, lerp(ahead, toward, 0.7f));
-            float bent = 1.f - len(sub(foot, limb_at(f, p, l->limb[0]).t)) / (l->upper + l->lower);
-            limb_bend(f, p, l->limb, foot, !limb_knee_back(l->limb, rest) && bent > 0.02f ? &pole : NULL, 1.f, 0.f);
-            limb_turned(f, p, l->limb[2], quat_mul(tip, AT(b->g, l->limb[2]).r), 1.f);
-            if (l->toe != NO_BONE) limb_turned(f, p, l->toe, AT(b->g, l->toe).r, 1.f);
+            float bent = 1.f - len(sub(foot, member_at(f, p, l->limb[0]).t)) / (l->upper + l->lower);
+            member_bend(f, p, l->limb, foot, !member_knee_back(l->limb, rest) && bent > 0.02f ? &pole : NULL, 1.f, 0.f);
+            member_turned(f, p, l->limb[2], quat_mul(tip, AT(b->g, l->limb[2]).r), 1.f);
+            if (l->toe != NO_BONE) member_turned(f, p, l->toe, AT(b->g, l->toe).r, 1.f);
         }
         for (size_t k = 0; k < t.arms.n; k++) {
             const Arm *a = &t.arms.p[k];
             // Until it is lifted it stands where it stood.
             if (!a->leg || a->line.n != 3) continue;
             size_t end = a->line.p[0], limb[3] = {a->line.p[2], a->line.p[1], end};
-            limb_bend(f, p, limb, AT(kept.p[i], end).t, NULL, 1.f, 0.f);
-            limb_turned(f, p, end, kept.p[i].p[end].r, 1.f);
+            member_bend(f, p, limb, AT(kept.p[i], end).t, NULL, 1.f, 0.f);
+            member_turned(f, p, end, kept.p[i].p[end].r, 1.f);
         }
         for (size_t k = 0; k < held.n; k++) {
             const KeptOne *h = &held.p[k];
             if (!(AT(h->by, i) > 0.f)) continue;
             size_t end = h->line.p[0];
-            whole_lead(f, rest, p, h->line, AT(kept.p[i], end).t, NULL, h->by.p[i], 0.f, FLT_MAX);
-            limb_turned(f, p, end, kept.p[i].p[end].r, h->by.p[i]);
+            entire_lead(f, rest, p, h->line, AT(kept.p[i], end).t, NULL, h->by.p[i], 0.f, FLT_MAX);
+            member_turned(f, p, end, kept.p[i].p[end].r, h->by.p[i]);
         }
         float size = -0.f;
         for (int z = 0; z < N; z++) { float e = y.c[z] / EASY[z]; size += e * e; }
@@ -643,18 +643,18 @@ static bool helped(Mem *mem, Mem *m, const Figure *f, Clip *c, Wants arms, KeptO
     }
     JsonPairs o = {0};
     const float *y = much.c;
-    limb_tell(mem, &o, "most_at", limb_real32(mem, tenth((float)when / c->fps * 10.f) / 10.f));
-    limb_tell(mem, &o, "lean", limb_real32(mem, tenth(y[3] + y[6])));
-    limb_tell(mem, &o, "turn", limb_real32(mem, tenth(y[5] + y[8])));
-    limb_tell(mem, &o, "side_lean", limb_real32(mem, tenth(y[4] + y[7])));
-    limb_tell(mem, &o, "hips_down_cm", limb_real32(mem, tenth(-y[2] * scale * 100.f)));
-    limb_tell(mem, &o, "hips_back_cm", limb_real32(mem, tenth(y[1] * scale * 100.f)));
-    limb_tell(mem, &o, "hips_side_cm", limb_real32(mem, tenth(y[0] * scale * 100.f)));
-    limb_tell(mem, &o, "heels_up", limb_real32(mem, tenth(y[9])));
+    member_tell(mem, &o, "most_at", member_real32(mem, tenth((float)when / c->fps * 10.f) / 10.f));
+    member_tell(mem, &o, "lean", member_real32(mem, tenth(y[3] + y[6])));
+    member_tell(mem, &o, "turn", member_real32(mem, tenth(y[5] + y[8])));
+    member_tell(mem, &o, "side_lean", member_real32(mem, tenth(y[4] + y[7])));
+    member_tell(mem, &o, "hips_down_cm", member_real32(mem, tenth(-y[2] * scale * 100.f)));
+    member_tell(mem, &o, "hips_back_cm", member_real32(mem, tenth(y[1] * scale * 100.f)));
+    member_tell(mem, &o, "hips_side_cm", member_real32(mem, tenth(y[0] * scale * 100.f)));
+    member_tell(mem, &o, "heels_up", member_real32(mem, tenth(y[9])));
     did(mem, c, who, limb_object(o));
     return true;
 }
-bool whole_help(Mem *mem, const Figure *f, Clip *c, Wants arms, KeptOnes held, HelpedBy *out, const char **why) {
+bool entire_help(Mem *mem, const Figure *f, Clip *c, Wants arms, KeptOnes held, HelpedBy *out, const char **why) {
     Mem own;
     mem_open(&own);
     const char *said = "";
@@ -669,28 +669,28 @@ bool whole_help(Mem *mem, const Figure *f, Clip *c, Wants arms, KeptOnes held, H
 
 /// Led straight there, a hanging arm would snap to its full length at once: a hand swings to its place as arms do. `far`: how far away the
 /// place will be once the body has come all the way; until then the arm is bent as it will be there, instead of straight till the last moment.
-void whole_lead(const Figure *f, Pose rest, Pose pose, Ats line, V3 to, const V3 *pole, float by, float soft, float far) {
+void entire_lead(const Figure *f, Pose rest, Pose pose, Ats line, V3 to, const V3 *pole, float by, float soft, float far) {
     Mem own;
     mem_open(&own);
-    Pose there = limb_copy(&own, pose);
+    Pose there = member_copy(&own, pose);
     if (line.n == 3) {
         size_t end = line.p[0], up = line.p[2], limb[3] = {up, line.p[1], end}, above = f->joints.p[up].parent, chest = above == NO_BONE ? NO_BONE : f->joints.p[above].parent;
-        V3 root = limb_at(f, pose, up).t, out;
+        V3 root = member_at(f, pose, up).t, out;
         float x = clamp01f((by - 0.96f) / 0.04f), d = len(sub(to, root));
         if (d > far) to = add(root, mul(sub(to, root), (far + (d - far) * x) / d));
         if (!pole && chest != NO_BONE && !within_line(motion_feet(&own, f), end)) {
             float side = signf(AT(rest, up).t.c[0]);
-            out = add(root, quat_turn(quat_mul(limb_at(f, pose, chest).r, quat_inv(AT(rest, chest).r)), v3(6.f * side, 3.5f, -7.f)));
+            out = add(root, quat_turn(quat_mul(member_at(f, pose, chest).r, quat_inv(AT(rest, chest).r)), v3(6.f * side, 3.5f, -7.f)));
             pole = &out;
         }
-        limb_bend(f, there, limb, to, pole, 1.f, soft);
+        member_bend(f, there, limb, to, pole, 1.f, soft);
         // The hand goes on as it sits on its forearm.
         there.p[end].r = AT(pose, end).r;
-    } else limb_curl(f, there, line, to, 1.f);
+    } else member_curl(f, there, line, to, 1.f);
     for (size_t i = 0; i < line.n; i++) { size_t j = line.p[i]; AT(pose, j).r = quat_slerp(pose.p[j].r, there.p[j].r, by); }
     mem_close(&own);
 }
-bool whole_balance(Mem *mem, const Figure *f, const Clip *c, Flags when, float *cm, float *t) {
+bool entire_balance(Mem *mem, const Figure *f, const Clip *c, Flags when, float *cm, float *t) {
     (void)mem;
     Mem own, *m = &own;
     mem_open(m);
@@ -706,10 +706,10 @@ bool whole_balance(Mem *mem, const Figure *f, const Clip *c, Flags when, float *
         if (!AT(when, i)) continue;
         V2s on = {0};
         for (size_t k = 0; k < soles.n; k++) { V3s at = motion_skin_at(m, &soles.p[k], f, c->frames.p[i]); for (size_t q = 0; q < at.n; q++) if (at.p[q].c[2] < TOUCH * scale) PUSH(m, on, (V2){{at.p[q].c[0], at.p[q].c[1]}}); }
-        V2s line = whole_outline(m, on);
+        V2s line = entire_outline(m, on);
         if (line.n < 3) continue;
         V3 mid = middle_of(w, rig_where(m, f, c->frames.p[i]));
-        float o = -whole_outside(line, (V2){{mid.c[0], mid.c[1]}}) * 100.f;
+        float o = -entire_outside(line, (V2){{mid.c[0], mid.c[1]}}) * 100.f;
         if (!is || rank(o) < rank(*cm)) { *cm = o; *t = (float)i / c->fps; }
         is = true;
     }

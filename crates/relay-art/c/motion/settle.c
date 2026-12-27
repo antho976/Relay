@@ -40,7 +40,7 @@ static size_t sided(const Laying *l, const char *name, int side) {
     if (n + 3 > sizeof w) return NO_BONE;
     memcpy(w, name, n);
     memcpy(w + n, side ? "_r" : "_l", 3);
-    return limb_find(l->names, w);
+    return member_find(l->names, w);
 }
 static size_t child(const Laying *l, size_t of, const char *with) {
     const Figure *f = l->o->f;
@@ -102,7 +102,7 @@ static void leg_gives(Laying *l, int side) {
     put(l, a, OWN, 3, EASES(15.f, 10.f, 9.f), ENDS({-138.f, 28.f}, {-48.f, 48.f}, {-50.f, 50.f}));
     // A leg that bends the other way, as a beast's does, bends that way here too.
     V3 axes[3];
-    hinged(v3(limb_knee_back((const size_t[3]){a, b, c}, o->rest) ? -1.f : 1.f, 0.f, 0.f), toward(l, b, c), axes);
+    hinged(v3(member_knee_back((const size_t[3]){a, b, c}, o->rest) ? -1.f : 1.f, 0.f, 0.f), toward(l, b, c), axes);
     put(l, b, axes, 3, EASES(22.f, 5.f, 0.8f), ENDS({-2.f, 158.f}, {-28.f, 28.f}, {-4.f, 4.f}));
     put(l, c, OWN, 3, EASES(16.f, 8.f, 8.f), ENDS({-42.f - f->pitch, 68.f - f->pitch}, {-28.f, 28.f}, {-30.f, 30.f}));
     size_t ball = child(l, c, "ball");
@@ -122,7 +122,7 @@ static void flesh_of(const Laying *l) {
     Mem own, *m = &own;
     mem_open(m);
     for (int q = 0; q < 6; q++) {
-        size_t a = limb_find(l->names, LINES[q][0]), b = limb_find(l->names, LINES[q][1]);
+        size_t a = member_find(l->names, LINES[q][0]), b = member_find(l->names, LINES[q][1]);
         if (a == NO_BONE || b == NO_BONE) continue;
         Flags on = {0};
         for (size_t j = 0; j < f->joints.n; j++) {
@@ -153,9 +153,9 @@ bool settle_new(Mem *m, const Figure *f, RestParts parts, Settling *out, const c
     Settling o = {.f = f, .rest = rig_stands(m, f)};
     Laying l = {m, &o, moved_plains(m, f)};
     size_t many = f->joints.n;
-    o.pelvis = limb_find(l.names, "pelvis");
+    o.pelvis = member_find(l.names, "pelvis");
     if (o.pelvis == NO_BONE) { *why = "a body with a pelvis is needed"; return false; }
-    o.head = limb_find(l.names, "head");
+    o.head = member_find(l.names, "head");
     o.size = motion_scale(o.rest);
     for (int k = 0; k < 3; k++) { PUSH(m, o.ease, 0.07f * o.size); PUSH(m, o.finger, 0); }
     put(&l, o.pelvis, OWN, 3, EASES(12.f, 7.f, 8.f), LOOSE);
@@ -163,7 +163,7 @@ bool settle_new(Mem *m, const Figure *f, RestParts parts, Settling *out, const c
     for (size_t j = 0; j < many; j++) { const char *n = l.names.p[j]; if (starts_with(n, "spine_") && strlen(n) == 8 && rig_under(f, j, o.pelvis)) PUSH(m, spine, j); }
     float k = sqrtf((float)(spine.n ? spine.n : 1));
     for (size_t i = 0; i < spine.n; i++) put(&l, spine.p[i], OWN, 3, EASES(13.f / k, 6.f / k, 7.f / k), ENDS({-14.f, 24.f}, {-10.f, 10.f}, {-14.f, 14.f}));
-    for (int i = 0; i < 2; i++) { size_t j = i ? o.head : limb_find(l.names, "neck_01"); if (j != NO_BONE) put(&l, j, OWN, 3, EASES(9.f, 5.f, 6.f), ENDS({-40.f, 45.f}, {-30.f, 30.f}, {-50.f, 50.f})); }
+    for (int i = 0; i < 2; i++) { size_t j = i ? o.head : member_find(l.names, "neck_01"); if (j != NO_BONE) put(&l, j, OWN, 3, EASES(9.f, 5.f, 6.f), ENDS({-40.f, 45.f}, {-30.f, 30.f}, {-50.f, 50.f})); }
     for (int side = 0; side < 2; side++) { arm_gives(&l, side); leg_gives(&l, side); }
     o.n = o.ease.n;
     for (size_t j = 0; j < many; j++) {
@@ -207,7 +207,7 @@ void settle_pose(const Settling *j, Pose from, const float *x, Pose out) {
         for (size_t k = 0; k < g->n; k++) v = add(v, mul(g->axes[k], x[g->from + k]));
         AT(out, g->joint).r = quat_norm(quat_mul(turned_by(v), AT(from, g->joint).r));
     }
-    AT(out, j->pelvis).t = add(AT(from, j->pelvis).t, quat_turn(quat_inv(limb_above(f, from, j->pelvis)), v3(x[0], x[1], x[2])));
+    AT(out, j->pelvis).t = add(AT(from, j->pelvis).t, quat_turn(quat_inv(member_above(f, from, j->pelvis)), v3(x[0], x[1], x[2])));
     for (size_t i = 0; i < f->driven.n; i++) {
         size_t of = rig_follows(&f->driven.p[i]).joint;
         if (of < out.n) out.p[of] = rig_driven(&f->driven.p[i], f, out);
@@ -223,7 +223,7 @@ static void slid(const struct Slide *s, Pose g, Pose rest) {
 Xfs settle_moves(Mem *m, const Settling *j, Pose g) {
     const Figure *f = j->f;
     Xfs o = {0};
-    if (f->slides.n && g.n == j->rest.n) { g = limb_copy(m, g); for (size_t i = 0; i < f->slides.n; i++) slid(&f->slides.p[i], g, j->rest); }
+    if (f->slides.n && g.n == j->rest.n) { g = member_copy(m, g); for (size_t i = 0; i < f->slides.n; i++) slid(&f->slides.p[i], g, j->rest); }
     SIZED(m, o, g.n);
     for (size_t i = 0; i < g.n; i++) { Xf x = trs_xf(&g.p[i]); o.p[i] = xf_after(&x, &AT(j->rest_moves, i)); }
     return o;
@@ -497,7 +497,7 @@ void settle_least(const Settling *j, Pose from, float *x, RestParts parts, const
     mem_open(m);
     size_t n = j->n;
     Search s = {.m = m, .j = j, .from = from, .parts = parts, .stage = stage, .ask = ask, .near = near, .hard = hard, .sum.n = n};
-    if (j->head != NO_BONE) s.head = limb_at(j->f, from, j->head).r;
+    if (j->head != NO_BONE) s.head = member_at(j->f, from, j->head).r;
     SIZED(m, s.pose, from.n);
     SIZED(m, s.g, from.n);
     SIZED(m, s.by, from.n);

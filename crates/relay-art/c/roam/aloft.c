@@ -3,12 +3,12 @@
 // A body that is not on a floor, moment by moment: its limbs told round their own joints or held to a place, or going from one hold to the next.
 // Where a limb would not reach what it holds the hips give way, softly, over the frames round it.
 
-double aloft_ease(double x) { x = clamp01(x); return x * x * x * (x * (6. * x - 15.) + 10.); }
-static inline float ease(double x) { return (float)aloft_ease(x); }
+double airborne_ease(double x) { x = clamp01(x); return x * x * x * (x * (6. * x - 15.) + 10.); }
+static inline float ease(double x) { return (float)airborne_ease(x); }
 static inline float square(float x) { return x * x; }
-Quat aloft_turned(const float v[3]) { return quat_norm(quat_mul(turn_by(ZWAY, v[1]), quat_mul(turn_by(YWAY, v[2]), turn_by(XWAY, v[0])))); }
+Quat airborne_turned(const float v[3]) { return quat_norm(quat_mul(turn_by(ZWAY, v[1]), quat_mul(turn_by(YWAY, v[2]), turn_by(XWAY, v[0])))); }
 /// The turn that takes one way to another and what is across it along.
-Quat aloft_framed(V3 d0, V3 l0, V3 d, V3 l) {
+Quat airborne_framed(V3 d0, V3 l0, V3 d, V3 l) {
     d0 = unit(d0);
     d = unit(d);
     Quat q = quat_between(d0, d);
@@ -18,12 +18,12 @@ Quat aloft_framed(V3 d0, V3 l0, V3 d, V3 l) {
     v = unit(v);
     return quat_norm(quat_mul(quat_axis(d, atan2f(dot(cross(u, v), d), dot(u, v))), q));
 }
-V3 aloft_across(V3 v, V3 along) {
+V3 airborne_across(V3 v, V3 along) {
     V3 s = flat_on(v, along);
     if (len(s) < 1e-4f) return unit(flat_on(fabsf(along.c[0]) < 0.9f ? XWAY : ZWAY, along));
     return unit(s);
 }
-void aloft_put(Mem *m, Keys *k, double t, const float *v, size_t wide, REase e) {
+void airborne_put(Mem *m, Keys *k, double t, const float *v, size_t wide, REase e) {
     size_t i = 0;
     for (size_t j = 0; j < k->n; j++) i += k->p[j].t < t - 1e-6;
     Key key = {.t = t, .ease = e};
@@ -48,7 +48,7 @@ static V3 knee_of(const Foothold *s, int k) { return quat_turn(turn_by(ZWAY, s->
 Trs foothold_flat(const Foothold *s, const Doll *d, int k) { return (Trs){tipped(s, d, k, 0.f), foot_turned(s, 0.f), {{1.f, 1.f, 1.f}}}; }
 static Cling stood(const Foothold *s, const Doll *d, int k, double t) {
     double p = clamp01((t - s->from) / most(s->to - s->from, 1e-6)), land = least(0.13 * d->slow / most(s->to - s->from, 0.2), 0.25);
-    float tip = p < land ? s->strike * (float)(1. - aloft_ease(p / land)) : p > s->heel ? s->push * (float)aloft_ease((p - s->heel) / (1. - s->heel) * 0.5) * 2.f : 0.f;
+    float tip = p < land ? s->strike * (float)(1. - airborne_ease(p / land)) : p > s->heel ? s->push * (float)airborne_ease((p - s->heel) / (1. - s->heel) * 0.5) * 2.f : 0.f;
     Cling h = cling_new(s->from, s->to, (Trs){tipped(s, d, k, tip), foot_turned(s, tip), {{1.f, 1.f, 1.f}}}, knee_of(s, k));
     h.bent = s->has_edge ? 0.f : mostf(tip, 0.f);
     return h;
@@ -85,7 +85,7 @@ static Cling stepped(const Foothold *s, const Doll *d, int k, const Foothold *n,
 // ---- a performance at one moment
 /// It and all that its limbs hold, those before and after of what goes round too.
 typedef struct { const Feat *p; const Doll *d; const Hand *const *hands; Clings all[4]; Footholds stands[2]; unsigned threads; double fps; } Played;
-Clings aloft_held(Mem *m, const Feat *p, int limb) {
+Clings airborne_held(Mem *m, const Feat *p, int limb) {
     Clings o = {0}, h = p->holds[limb];
     for (int n = p->round ? -1 : 0; n <= (p->round ? 1 : 0); n++)
         for (size_t i = 0; i < h.n; i++) {
@@ -107,11 +107,11 @@ static Footholds all_stands(Mem *m, const Feat *p, int k) {
 }
 static Played played(Mem *m, const Feat *p, const Doll *d, const Hand *const *hands, unsigned threads) {
     Played o = {.p = p, .d = d, .hands = hands, .threads = threads};
-    for (int l = 0; l < 4; l++) o.all[l] = aloft_held(m, p, l);
+    for (int l = 0; l < 4; l++) o.all[l] = airborne_held(m, p, l);
     for (int k = 0; k < 2; k++) o.stands[k] = all_stands(m, p, k);
     return o;
 }
-static void told(const Feat *p, Keys k, double t, float *out, size_t wide) { if (k.n) limb_along(k, wide, t, p->round ? p->seconds : -1., out); }
+static void told(const Feat *p, Keys k, double t, float *out, size_t wide) { if (k.n) member_along(k, wide, t, p->round ? p->seconds : -1., out); }
 /// The same of a place, which a loop moves on.
 static V3 place_at(Mem *m, const Feat *p, Keys k, double t) {
     if (!k.n) return v3(0.f, 0.f, 0.f);
@@ -147,7 +147,7 @@ static bool step_at(const Played *q, int k, double t, Grips1 *o) {
     const Foothold *a = &all.p[i], *n = i + 1 < all.n ? a + 1 : NULL;
     if (t <= a->to) { *o = (Grips1){stood(a, q->d, k, t), 1.f}; return true; }
     if (a->has_free) {
-        double near = a->free, off = 1. - aloft_ease((t - a->to) / near), on = n ? aloft_ease(1. - (n->from - t) / near) : 0.;
+        double near = a->free, off = 1. - airborne_ease((t - a->to) / near), on = n ? airborne_ease(1. - (n->from - t) / near) : 0.;
         if (off > on) *o = (Grips1){stood(a, q->d, k, a->to), (float)off};
         else if (n) *o = (Grips1){stood(n, q->d, k, n->from), (float)on};
         else return false;
@@ -165,14 +165,14 @@ static bool hold_at(const Played *q, int limb, double t, Grips1 *o) {
     size_t nth = k == NO_BONE ? 0 : k + 1;
     const Cling *b = nth < all.n ? &all.p[nth] : NULL;
     double much;
-    if (k == NO_BONE) { if (!b) return false; *o = onto(b, much = aloft_ease(1. - (b->from - t) / b->near)); return much > 0.; }
+    if (k == NO_BONE) { if (!b) return false; *o = onto(b, much = airborne_ease(1. - (b->from - t) / b->near)); return much > 0.; }
     const Cling *a = &all.p[k];
     if (t <= a->to) { *o = (Grips1){*a, 1.f}; return true; }
-    if (!b) { *o = left(a, much = 1. - aloft_ease((t - a->to) / a->near)); return much > 0.; }
+    if (!b) { *o = left(a, much = 1. - airborne_ease((t - a->to) / a->near)); return much > 0.; }
     double x = (t - a->to) / most(b->from - a->to, 1e-6);
     if (a->loose) {
         // Off it, round its own joint, and onto the next.
-        double half = (b->from - a->to) * 0.5, off = 1. - aloft_ease((t - a->to) / least(a->near, half)), on = aloft_ease(1. - (b->from - t) / least(b->near, half));
+        double half = (b->from - a->to) * 0.5, off = 1. - airborne_ease((t - a->to) / least(a->near, half)), on = airborne_ease(1. - (b->from - t) / least(b->near, half));
         *o = off > on ? left(a, off) : onto(b, on);
         return (off > on ? off : on) > 0.;
     }
@@ -195,26 +195,26 @@ static Digits fingers(const Played *q, int k, double t) {
     const Feat *p = q->p;
     Digits own;
     if (p->has_open[k]) own = p->open[k];
-    else if (!hand_ready("relaxed", &own)) own = (Digits){0};
+    else if (!fingers_ready("relaxed", &own)) own = (Digits){0};
     for (size_t i = 0; i < q->all[k].n; i++) {
         const Cling *h = &q->all[k].p[i];
         if (!h->has_fingers && !p->has_shut[k]) continue;
         const Digits *shut = h->has_fingers ? &h->shut : &p->shut[k], *wide = h->has_fingers ? &h->open : &p->wide[k];
         double from = (t - h->from) / h->near, to = (h->to - t) / h->near;
-        float on = (float)(aloft_ease(1.3 * (1. + from)) * aloft_ease(1.3 * (1. + to)));
+        float on = (float)(airborne_ease(1.3 * (1. + from)) * airborne_ease(1.3 * (1. + to)));
         if (on <= 0.f) continue;
-        own = hand_mix(&own, wide, on);
-        own = hand_mix(&own, shut, h->bent * (float)least(aloft_ease((t - h->from + 0.02) / 0.13), 1. - aloft_ease((t - h->to + 0.09) / 0.13)));
+        own = fingers_mix(&own, wide, on);
+        own = fingers_mix(&own, shut, h->bent * (float)least(airborne_ease((t - h->from + 0.02) / 0.13), 1. - airborne_ease((t - h->to + 0.09) / 0.13)));
     }
     return own;
 }
-float aloft_busy(Mem *m, const Feat *p, int k, double t) {
-    Clings all = aloft_held(m, p, k);
+float airborne_busy(Mem *m, const Feat *p, int k, double t) {
+    Clings all = airborne_held(m, p, k);
     float o = 0.f;
-    for (size_t i = 0; i < all.n; i++) { const Cling *h = &all.p[i]; o = mostf(o, (float)(aloft_ease(1.3 * (1. + (t - h->from) / h->near)) * aloft_ease(1.3 * (1. + (h->to - t) / h->near)))); }
+    for (size_t i = 0; i < all.n; i++) { const Cling *h = &all.p[i]; o = mostf(o, (float)(airborne_ease(1.3 * (1. + (t - h->from) / h->near)) * airborne_ease(1.3 * (1. + (h->to - t) / h->near)))); }
     return o;
 }
-void aloft_cleared(Mem *m, Feat *p, const Doll *d, const Land *ground) {
+void airborne_cleared(Mem *m, Feat *p, const Doll *d, const Land *ground) {
     for (int k = 0; k < 2; k++) {
         Footholds all = all_stands(m, p, k);
         size_t own = p->steps[k].n, first = p->round ? own : 0;
@@ -250,11 +250,11 @@ static Now now_at(Mem *m, const Played *q, double t) {
     told(p, p->pelvis, t, v, 3);
     told(p, p->yaw, t, &yaw, 1);
     told(p, p->head, t, gaze, 3);
-    Now o = {.root = {place_at(m, p, p->root, t), turn_by(ZWAY, yaw), {{1.f, 1.f, 1.f}}}, .hips = place_at(m, p, p->hips, t), .pelvis = aloft_turned(v), .gaze = aloft_turned(gaze),
+    Now o = {.root = {place_at(m, p, p->root, t), turn_by(ZWAY, yaw), {{1.f, 1.f, 1.f}}}, .hips = place_at(m, p, p->hips, t), .pelvis = airborne_turned(v), .gaze = airborne_turned(gaze),
         .told = {{HANGS}, {HANGS}}, .wrist = {{8.f, 0.f, 10.f}, {8.f, 0.f, 10.f}}};
     told(p, p->chest, t, o.chest, 3);
     SIZED(m, o.more, p->more.n);
-    for (size_t i = 0; i < p->more.n; i++) { float b[3] = {0}; told(p, p->more.p[i].by, t, b, 3); o.more.p[i] = aloft_turned(b); }
+    for (size_t i = 0; i < p->more.n; i++) { float b[3] = {0}; told(p, p->more.p[i].by, t, b, 3); o.more.p[i] = airborne_turned(b); }
     for (int k = 0; k < 2; k++) {
         told(p, p->shoulder[k], t, o.shoulder[k], 2);
         told(p, p->arm[k], t, o.told[k], 4);
@@ -276,7 +276,7 @@ static Swung leg_swung(const Doll *d, int k, V3 hip, Quat pelvis, const float v[
     V3 thigh = quat_turn(q, v3(0.f, 0.f, -1.f)), front = quat_turn(q, v3(0.f, -1.f, 0.f)), left_ = quat_turn(q, XWAY);
     float a = to_radians(mostf(v[3], 1.f)), s = sinf(a), c = cosf(a);
     V3 shin = add(mul(thigh, c), mul(front, -s)), at = add(hip, mul(thigh, d->thigh));
-    return (Swung){at, add(at, mul(shin, d->leg - d->thigh)), quat_norm(quat_mul(aloft_framed(v3(0.f, 0.f, -1.f), XWAY, shin, left_), turn_by(XWAY, v[4]))), withinf(-v[4] * 0.3f, -8.f, 8.f)};
+    return (Swung){at, add(at, mul(shin, d->leg - d->thigh)), quat_norm(quat_mul(airborne_framed(v3(0.f, 0.f, -1.f), XWAY, shin, left_), turn_by(XWAY, v[4]))), withinf(-v[4] * 0.3f, -8.f, 8.f)};
 }
 static V3 leg_place(const Doll *d, int k, Quat pelvis, const float v[5], bool foot) { Swung s = leg_swung(d, k, v3(0.f, 0.f, 0.f), pelvis, v); return foot ? s.ankle : s.knee; }
 /// A leg told round its hip, told so that its knee or its foot is so far off: by the thigh, and for a foot the knee, each as much as it does for that.
@@ -292,7 +292,7 @@ static void leg_moved(const Doll *d, int k, Quat pelvis, float v[5], bool foot, 
 }
 /// Which way a forearm points, with the hand so far along a way from the shoulder and the elbow out to that side, and which way is out of the
 /// elbow as the forearm has it.
-void aloft_fore(const Doll *d, int k, V3 along, float far, V3 out, V3 *fore, V3 *side) {
+void airborne_fore(const Doll *d, int k, V3 along, float far, V3 out, V3 *fore, V3 *side) {
     if (!d->has_arm[k]) { *fore = along; *side = out; return; }
     const size_t *arm = d->arms[k];
 #define REST(j) AT(d->rest, j).t
@@ -307,13 +307,13 @@ static V3 turnable(const Doll *d, int k, V3 out, V3 v, float far, Quat hand) {
     V3 along = unit(v);
     for (int i = 0; i < 4; i++) {
         V3 fore, side;
-        aloft_fore(d, k, along, far, out, &fore, &side);
+        airborne_fore(d, k, along, far, out, &fore, &side);
         Quat r = quat_norm(quat_mul(quat_inv(doll_easy(d, k, fore, side)), hand));
         float turn = 2.f * atan2f(dot(v3(r.c[0], r.c[1], r.c[2]), d->hands[k].ahead), r.c[3]) * SIDE_OF(k);
         // Past half a turn it is the palm turned down and on that is meant, which goes further than up.
         float t = remf(turn + 2.2f, TAUf) - 2.2f, over = t - withinf(t, -1.6f, 1.8f);
         if (fabsf(over) < 0.01f) break;
-        out = aloft_across(quat_turn(quat_axis(along, over * SIDE_OF(k) / mostf(dot(fore, along), 0.4f)), out), along);
+        out = airborne_across(quat_turn(quat_axis(along, over * SIDE_OF(k) / mostf(dot(fore, along), 0.4f)), out), along);
     }
     return out;
 }
@@ -326,16 +326,16 @@ static void pose_arm(const Played *q, Pose o, int k, const Now *w, Quat chest) {
     if (!d->has_arm[k]) return;
     const size_t *arm = d->arms[k];
     const float *v = w->told[k], *elbow = w->elbow[k];
-    V3 from = limb_at(d->f, o, arm[0]).t;
+    V3 from = member_at(d->f, o, arm[0]).t;
     float af = to_radians(v[0]), ao = to_radians(v[1]), sf = sinf(af), cf = cosf(af), so = sinf(ao), co = cosf(ao);
     V3 to = quat_turn(chest, v3(so * SIDE_OF(k), -co * sf, -co * cf)), own = doll_pole(d, k, to, v[3], chest);
-    V3 out = elbow[3] > 0.f ? aloft_across(lerp(own, quat_turn(chest, unit(v3(elbow[0], elbow[1], elbow[2]))), leastf(elbow[3], 1.f)), to) : own;
+    V3 out = elbow[3] > 0.f ? airborne_across(lerp(own, quat_turn(chest, unit(v3(elbow[0], elbow[1], elbow[2]))), leastf(elbow[3], 1.f)), to) : own;
     V3 at = add(from, mul(to, doll_long(d, k) * withinf(v[2], 0.2f, 0.995f)));
     float much = w->has[k] ? w->held[k].much : 0.f;
     Trs free = TRS_HERE;
     if (much < 1.f) {
         V3 way, fore;
-        aloft_fore(d, k, to, len(sub(at, from)), out, &way, &fore);
+        airborne_fore(d, k, to, len(sub(at, from)), out, &way, &fore);
         Quat was = STILL;
         doll_reach(d, o, k, at, out, fore, (Turning){&(Wrists){d, k, fore, w->wrist[k], &was}, its_wrist});
         free = (Trs){at, was, {{1.f, 1.f, 1.f}}};
@@ -357,17 +357,17 @@ static void pose_arm(const Played *q, Pose o, int k, const Now *w, Quat chest) {
         V3 n = sub(there.t, from), way, fore;
         float far = leastf(len(n), doll_long(d, k) * 0.998f);
         V3 hand = add(from, mul(unit(n), far));
-        out = aloft_across(much < 1.f ? lerp(out, h->out, much) : h->out, unit(n));
+        out = airborne_across(much < 1.f ? lerp(out, h->out, much) : h->out, unit(n));
         out = turnable(d, k, out, n, far, there.r);
-        aloft_fore(d, k, unit(n), far, out, &way, &fore);
+        airborne_fore(d, k, unit(n), far, out, &way, &fore);
         doll_reach(d, o, k, hand, out, fore, (Turning){&there.r, held_so});
     }
-    if (q->hands[k]) hand_onto(q->hands[k], d->f, d->rest, o, &w->digits[k], (const float[5]){1.f, 1.f, 1.f, 1.f, 1.f});
+    if (q->hands[k]) fingers_onto(q->hands[k], d->f, d->rest, o, &w->digits[k], (const float[5]){1.f, 1.f, 1.f, 1.f, 1.f});
 }
 static void pose_leg(const Played *q, Pose o, int k, const Now *w) {
     const Doll *d = q->d;
     const size_t *leg = d->legs[k];
-    V3 hip = limb_at(d->f, o, leg[0]).t;
+    V3 hip = member_at(d->f, o, leg[0]).t;
     Swung s = leg_swung(d, k, hip, w->pelvis, w->leg[k]);
     V3 front = sub(s.knee, hip);
     if (w->has[2 + k]) {
@@ -391,16 +391,16 @@ static void pose_leg(const Played *q, Pose o, int k, const Now *w) {
     }
     V3 v = sub(s.ankle, hip);
     float a = d->thigh, b = d->leg - d->thigh, far = withinf(len(v), fabsf(a - b) + 1e-3f, (a + b) * 0.9995f);
-    V3 way = unit(v), side = aloft_across(front, way);
+    V3 way = unit(v), side = airborne_across(front, way);
     float x = (a * a - b * b + far * far) / (2.f * far);
     V3 knee = add(hip, add(mul(way, x), mul(side, sqrtf(mostf(a * a - x * x, 0.f))))), ankle = add(hip, mul(way, far));
     // Knees bend across the leg: thigh and shin are rolled with that.
     V3 left_ = cross(side, way), ways[2] = {sub(knee, hip), sub(ankle, knee)};
-    for (int i = 0; i < 2; i++) limb_turned(d->f, o, leg[i], quat_mul(aloft_framed(sub(REST(leg[i + 1]), REST(leg[i])), XWAY, ways[i], left_), AT(d->rest, leg[i]).r), 1.f);
+    for (int i = 0; i < 2; i++) member_turned(d->f, o, leg[i], quat_mul(airborne_framed(sub(REST(leg[i + 1]), REST(leg[i])), XWAY, ways[i], left_), AT(d->rest, leg[i]).r), 1.f);
     V3 pole = add(hip, mul(side, 20.f * d->size));
-    limb_bend(d->f, o, leg, ankle, &pole, 1.f, 0.f);
-    limb_turned(d->f, o, leg[2], quat_norm(quat_mul(s.foot, AT(d->rest, leg[2]).r)), 1.f);
-    if (d->toes[k] != NO_BONE) limb_turned(d->f, o, d->toes[k], quat_norm(quat_mul(quat_mul(s.foot, turn_by(XWAY, -s.toe)), AT(d->rest, d->toes[k]).r)), 1.f);
+    member_bend(d->f, o, leg, ankle, &pole, 1.f, 0.f);
+    member_turned(d->f, o, leg[2], quat_norm(quat_mul(s.foot, AT(d->rest, leg[2]).r)), 1.f);
+    if (d->toes[k] != NO_BONE) member_turned(d->f, o, d->toes[k], quat_norm(quat_mul(quat_mul(s.foot, turn_by(XWAY, -s.toe)), AT(d->rest, d->toes[k]).r)), 1.f);
 }
 static Pose hipped(Mem *m, const Played *q, const Now *w) {
     const Doll *d = q->d;
@@ -420,9 +420,9 @@ static Pose pose_of(Mem *m, const Played *q, const Now *w) {
     doll_gaze(d, o, w->gaze);
     for (int k = 0; k < 2; k++) pose_leg(q, o, k, w);
     size_t top = d->spine.n ? d->spine.p[d->spine.n - 1] : d->pelvis;
-    Quat chest = quat_norm(quat_mul(limb_at(d->f, o, top).r, quat_inv(AT(d->rest, top).r)));
+    Quat chest = quat_norm(quat_mul(member_at(d->f, o, top).r, quat_inv(AT(d->rest, top).r)));
     for (int k = 0; k < 2; k++) pose_arm(q, o, k, w, chest);
-    for (size_t i = 0; i < q->p->more.n; i++) limb_give(d->rest, o, q->p->more.p[i].bone, w->more.p[i]);
+    for (size_t i = 0; i < q->p->more.n; i++) member_give(d->rest, o, q->p->more.p[i].bone, w->more.p[i]);
     return o;
 }
 /// Which way and how far the hips must go for all that is held to be in reach.
@@ -434,8 +434,8 @@ static V3 short_of(Mem *m, const Played *q, const Now *w) {
     float long_[4];
     int n = 0;
     for (int k = 0; k < 2; k++) {
-        if (w->has[k] && d->has_arm[k] && w->held[k].much > 0.98f) { from[n] = limb_at(d->f, o, d->arms[k][0]).t; to[n] = w->held[k].h.at.t; long_[n++] = doll_long(d, k) * q->p->most[0]; }
-        if (w->has[2 + k] && w->held[2 + k].much > 0.98f) { from[n] = limb_at(d->f, o, d->legs[k][0]).t; to[n] = w->held[2 + k].h.at.t; long_[n++] = d->leg * q->p->most[1]; }
+        if (w->has[k] && d->has_arm[k] && w->held[k].much > 0.98f) { from[n] = member_at(d->f, o, d->arms[k][0]).t; to[n] = w->held[k].h.at.t; long_[n++] = doll_long(d, k) * q->p->most[0]; }
+        if (w->has[2 + k] && w->held[2 + k].much > 0.98f) { from[n] = member_at(d->f, o, d->legs[k][0]).t; to[n] = w->held[2 + k].h.at.t; long_[n++] = d->leg * q->p->most[1]; }
     }
     for (int i = 0; i < 12; i++)
         for (int l = 0; l < n; l++) {
@@ -552,12 +552,12 @@ static Poses all_poses(Mem *m, const Played *q, const Stage *solid) {
             reach(m, &w);
         }
     }
-    w.out = limb_still(m, d->f, n);
+    w.out = member_still(m, d->f, n);
     share(n, 4, q->threads, make_pose, &w);
-    if (p->round) { Trs root = AT(w.out.p[n - 1], 0); w.out.p[n - 1] = limb_copy(m, w.out.p[0]); AT(w.out.p[n - 1], 0) = root; }
+    if (p->round) { Trs root = AT(w.out.p[n - 1], 0); w.out.p[n - 1] = member_copy(m, w.out.p[0]); AT(w.out.p[n - 1], 0) = root; }
     return w.out;
 }
-void aloft_onto(Mem *m, const Doll *d, Clip *c, const Feat *p, const Hand *const hands[2], bool spot, const Pose ends[2], const Stage *solid, unsigned threads) {
+void airborne_onto(Mem *m, const Doll *d, Clip *c, const Feat *p, const Hand *const hands[2], bool spot, const Pose ends[2], const Stage *solid, unsigned threads) {
     Played q = played(m, p, d, hands, threads);
     const Figure *f = d->f;
     q.fps = (double)c->fps;
@@ -569,14 +569,14 @@ void aloft_onto(Mem *m, const Doll *d, Clip *c, const Feat *p, const Hand *const
         for (size_t i = 0; i < lead; i++) {
             size_t at = end ? n - 1 - i : i;
             float much = 1.f - ease((double)i / (double)lead);
-            Pose was = AT(made, at), g = rig_where(m, f, was), o = limb_copy(m, was);
+            Pose was = AT(made, at), g = rig_where(m, f, was), o = member_copy(m, was);
             for (size_t j = 1; j < o.n; j++) o.p[j] = trs_mix(&was.p[j], &AT(ends[end], j), much);
             // Its feet stay where they stand.
             for (int k = 0; k < 2; k++) {
                 const size_t *l = d->legs[k];
-                V3 hip = limb_at(f, o, l[0]).t, pole = add(hip, mul(sub(lerp(limb_at(f, o, l[1]).t, AT(g, l[1]).t, 1.f - much), hip), 20.f));
-                limb_bend(f, o, l, AT(g, l[2]).t, &pole, 1.f, 0.f);
-                limb_turned(f, o, l[2], AT(g, l[2]).r, 1.f);
+                V3 hip = member_at(f, o, l[0]).t, pole = add(hip, mul(sub(lerp(member_at(f, o, l[1]).t, AT(g, l[1]).t, 1.f - much), hip), 20.f));
+                member_bend(f, o, l, AT(g, l[2]).t, &pole, 1.f, 0.f);
+                member_turned(f, o, l[2], AT(g, l[2]).r, 1.f);
             }
             made.p[at] = o;
         }

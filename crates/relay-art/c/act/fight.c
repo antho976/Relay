@@ -104,7 +104,7 @@ static void mine(const Meet *q, const DollSet *set, V3 *hand, V3 *on) {
     DollSet own = show_own(s, set);
     own.hips[2] -= doll_short(d, &own, &s->base, foot, (float[2]){0.f, 0.f}) / d->leg;
     doll_pose(d, &own, &s->base, foot, 0.f, q->pose);
-    Trs h = limb_at(d->f, q->pose, q->j);
+    Trs h = member_at(d->f, q->pose, q->j);
     *hand = h.t;
     // The bone's own turn since rest, carrying the point.
     *on = quat_turn(quat_norm(quat_mul(h.r, quat_inv(AT(d->rest, q->j).r))), q->from);
@@ -307,7 +307,7 @@ static void eased_like(const Show *s, int k, BlowPoses l, bool back, DollSet nea
 }
 bool fight_strike(Show *s, const RPlay *p, const char **why) {
     const Doll *d = &s->d;
-    const char *kind = limb_text(s->m, p->kind);
+    const char *kind = member_text(s->m, p->kind);
     // One blow into the next: no coming back between them, and the feet where they are.
     bool chained = s->after.is, foot = ONE_OF(kind, "kick", "roundhouse", "knee");
     s->after.is = false;
@@ -491,7 +491,7 @@ void fight_block(Show *s, const RPlay *p) {
     const Doll *d = &s->d;
     DollSet g = s->stance.set, b = g;
     bool armed = doll_armed(d, show_side(s, 1));
-    const char *kind = limb_text(s->m, p->kind);
+    const char *kind = member_text(s->m, p->kind);
     if (!*kind) kind = eq(s->stance.name, "shield") ? "shield" : armed ? "high" : "arms";
     PUTS(b.hips, g.hips[0], g.hips[1] + 0.03f, g.hips[2] - 0.05f);
     b.chest[0] += 5.f;
@@ -553,7 +553,7 @@ void fight_block(Show *s, const RPlay *p) {
         KEY(t + 0.24 * pace, &b, &LED);
     } else {
         JsonPairs o = {0};
-        limb_tell(s->keep, &o, "parry", limb_said("recorded"));
+        member_tell(s->keep, &o, "parry", limb_said("recorded"));
         PUSH(s->keep, s->did, limb_object(o));
         s->parried = true;
         double from = seen.p[0].at;
@@ -616,7 +616,7 @@ static void tumbles(Show *s, const RPlay *p);
 /// Out of the way: a hop, a step, a roll, down under it, or the head aside.
 void fight_dodge(Show *s, const RPlay *p) {
     const Doll *d = &s->d;
-    const char *kind = limb_text(s->m, p->kind);
+    const char *kind = member_text(s->m, p->kind);
     if (!*kind) kind = "hop";
     if (eq(kind, "roll")) { tumbles(s, p); return; }
     DollSet g = s->stance.set, o;
@@ -823,7 +823,7 @@ void fight_jump(Show *s, const RPlay *p) {
     float leg = d->leg, far = real_or(p->far, 0.), ahead = far / leg, high_ = (float)high / leg;
     V3 u = quat_turn(base_turn(&s->base), quat_turn(turn_by(ZWAY, real_or(p->way, 0.)), v3(0.f, -1.f, 0.f)));
     float deep = leastf(0.20f + 0.12f * high_, 0.36f);
-    const char *part = limb_text(s->m, p->kind);
+    const char *part = member_text(s->m, p->kind);
     bool whole = !*part, start = eq(part, "start"), land = eq(part, "land"), loop = eq(part, "loop"), has_left = false;
     // The further it goes, the less its two sides do the same.
     float odd = leastf(0.25f + fabsf(ahead) * 0.5f, 1.f), ankle[2];
@@ -950,7 +950,7 @@ void fight_hurt(Show *s, const RPlay *p) {
     // The way it is thrown: to its left, and ahead.
     float side = u.c[0] * (s->other ? -1.f : 1.f), ahead = -u.c[1];
     double pace = p->seconds.is ? p->seconds.v / (f < 0.7f ? 0.86 : 1.18) : d->slow;
-    bool head = eq(limb_text(s->m, p->kind), "head"), free_[2] = {true, !s->stance.aims[1]};
+    bool head = eq(member_text(s->m, p->kind), "head"), free_[2] = {true, !s->stance.aims[1]};
     // From the front, from behind it, or from its sides: how much of each.
     static const char *const PARTS[3] = {"hit_front", "hit_back", "hit_side"};
     written_blend(s->m, &g, head ? "_head" : "", PARTS, (float[3]){mostf(-ahead, 0.f) * much, mostf(ahead, 0.f) * much, side * much}, free_, posed);
@@ -1007,7 +1007,7 @@ void fight_fall(Show *s, const RPlay *p) {
     DollSet g = s->stance.set;
     double t = s->now, pace = p->seconds.is ? p->seconds.v / 1.9 : d->slow;
     float leg = d->leg, mid = d->mid.c[2];
-    const char *kind = limb_text(m, p->kind);
+    const char *kind = member_text(m, p->kind);
     if (!*kind) kind = "back";
     Written w;
     if (written_of(m, rig_words(m, "fall_%s", kind), &w)) {

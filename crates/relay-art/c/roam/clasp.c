@@ -22,7 +22,7 @@ Clasp clasp_round(const Perch *s, int k, V3 along, float r, Lays lay) {
     V3 fingers, palm;
     ways(k, along, lay, &fingers, &palm);
     // How the hand is turned from rest for its fingers to go so and its palm to face so.
-    Quat q = aloft_framed(h->ahead, h->palm, fingers, palm), own = quat_inv(q);
+    Quat q = airborne_framed(h->ahead, h->palm, fingers, palm), own = quat_inv(q);
     Mesh bar = roamed_bar(s->m, mul(along, -0.25f * s->d->size), mul(along, 0.25f * s->d->size), r);
     GripThing t;
     if (!grip_thing(s->m, &bar, &t)) return o;
@@ -39,11 +39,11 @@ Clasp clasp_hooked(const Perch *s, int k) {
     const Hand *h = s->hands[k];
     Clasp o = {0};
     Digits d;
-    if (!h || !hand_ready("flat", &d)) return o;
+    if (!h || !fingers_ready("flat", &d)) return o;
     for (int i = 1; i < 5; i++) { d.c[i][0] = 14.f; d.c[i][2] = 40.f; d.c[i][3] = 12.f; }
-    Quat q = aloft_framed(h->ahead, h->palm, unit(v3(0.f, -0.18f, 1.f)), v3(0.f, -1.f, -0.18f));
+    Quat q = airborne_framed(h->ahead, h->palm, unit(v3(0.f, -0.18f, 1.f)), v3(0.f, -1.f, -0.18f));
     // The middle joint of the shortest finger is just over the edge, the others arch over it.
-    HandMoves bent = hand_moves(h, &d);
+    HandMoves bent = fingers_moves(h, &d);
     float low = 3.40282347e+38f, thick = 0.f, front = 3.40282347e+38f;
     for (int i = 1; i < 5; i++) {
         const Finger *f = &h->digits[i];
@@ -52,7 +52,7 @@ Clasp clasp_hooked(const Perch *s, int k) {
         if (f->joints.n < 2) continue;
         V3 sum = v3(0.f, 0.f, 0.f);
         Ids v = f->skin[1];
-        for (size_t j = 0; j < v.n; j++) sum = add(sum, quat_turn(q, hand_point(h, v.p[j], &bent)));
+        for (size_t j = 0; j < v.n; j++) sum = add(sum, quat_turn(q, fingers_point(h, v.p[j], &bent)));
         low = leastf(low, mul(sum, 1.f / (float)(v.n ? v.n : 1)).c[2]);
     }
     // The palm against the face.
@@ -64,9 +64,9 @@ Clasp clasp_hooked(const Perch *s, int k) {
         for (int step = 0; step < 70; step++) {
             d.c[i][2] = 40.f + (float)step;
             d.c[i][3] = d.c[i][2] * 0.32f;
-            HandMoves by = hand_moves(h, &d);
+            HandMoves by = fingers_moves(h, &d);
             float end = 3.40282347e+38f;
-            for (int l = 1; l < 3; l++) for (size_t j = 0; j < f->skin[l].n; j++) { V3 p = add(quat_turn(q, hand_point(h, f->skin[l].p[j], &by)), at); if (p.c[1] < -0.004f * h->k) end = leastf(end, p.c[2]); }
+            for (int l = 1; l < 3; l++) for (size_t j = 0; j < f->skin[l].n; j++) { V3 p = add(quat_turn(q, fingers_point(h, f->skin[l].p[j], &by)), at); if (p.c[1] < -0.004f * h->k) end = leastf(end, p.c[2]); }
             if (end < 0.001f * h->k) break;
         }
     }
@@ -80,10 +80,10 @@ Clasp clasp_flat(const Perch *s, int k, float inward) {
     Clasp o = {0};
     if (!h) return o;
     float a = to_radians(inward), low = 0.01f * h->k;
-    o.q = aloft_framed(h->ahead, h->palm, unit(v3(-sinf(a) * SIDE_OF(k), -cosf(a), 0.f)), v3(0.f, 0.f, -1.f));
+    o.q = airborne_framed(h->ahead, h->palm, unit(v3(-sinf(a) * SIDE_OF(k), -cosf(a), 0.f)), v3(0.f, 0.f, -1.f));
     for (size_t i = 0; i < h->inside.n; i++) low = mostf(low, dot(AT(h->skin, h->inside.p[i]).p, h->palm));
     o.at = mul(quat_turn(o.q, add(mul(h->ahead, h->long_ * 0.5f), mul(h->palm, low))), -1.f);
-    o.is = hand_ready("flat", &o.shut) && hand_ready("open", &o.open);
+    o.is = fingers_ready("flat", &o.shut) && fingers_ready("open", &o.open);
     return o;
 }
 /// Where the ankle is with a rung or an edge under the ball of a foot: over and behind that place, the foot tipped heel up by `tip` degrees and its

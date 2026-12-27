@@ -20,7 +20,7 @@ bool tread_gait(Mem *m, const Figure *f, const RWalk *w, NearAsk near, Beats *ou
     Words names = moved_plains(m, f);
     Beats legs = {0};
     for (size_t i = 0; i < w->legs.n; i++) {
-        size_t j = bone(m, f, limb_text(m, w->legs.p[i].a), near, why);
+        size_t j = bone(m, f, member_text(m, w->legs.p[i].a), near, why);
         if (j == NO_BONE) return false;
         PUSH(m, legs, (Beat){j, w->legs.p[i].b});
     }
@@ -32,7 +32,7 @@ bool tread_gait(Mem *m, const Figure *f, const RWalk *w, NearAsk near, Beats *ou
         PUSH(m, legs, (Beat){r, 0.5});
     }
     size_t leg[3];
-    if (!limb_of(f, legs.p[0].foot, leg)) { *why = "a foot needs two bones above it"; return false; }
+    if (!member_of(f, AT(legs, 0).foot, leg)) { *why = "a foot needs two bones above it"; return false; }
     double high = (double)AT(rest, leg[0]).t.c[2], l = (double)(len(sub(AT(rest, leg[0]).t, AT(rest, leg[1]).t)) + len(sub(AT(rest, leg[1]).t, AT(rest, leg[2]).t)));
     // The feet of a limp: the hurt one lands early after the other and is soon off the ground again.
     if (!w->legs.n && gait_style(w, "limp") && legs.n == 2) legs.p[1].when = 0.44;
@@ -98,7 +98,7 @@ bool tread_steps(Mem *m, const Figure *f, Pose rest, const RWalk *told, double c
     for (size_t i = 0; i < feet.n; i++) {
         size_t j = feet.p[i].foot;
         Leg l = {.phase = feet.p[i].when, .toe = NO_BONE};
-        if (!limb_of(f, j, l.limb)) { *why = rig_words(m, "%s needs two bones above it", AT(f->joints, j).name); return false; }
+        if (!member_of(f, j, l.limb)) { *why = rig_words(m, "%s needs two bones above it", AT(f->joints, j).name); return false; }
         V3 up = AT(rest, l.limb[0]).t, mid = AT(rest, l.limb[1]).t, a = AT(rest, j).t;
         for (size_t k = f->joints.n; k-- > 0;) if (f->joints.p[k].parent == j && AT(rest, k).t.c[2] < a.c[2]) l.toe = k;
         bool fore = starts_with(AT(names, j), "forefoot");
@@ -420,8 +420,8 @@ bool tread_lay(Mem *mem, const Figure *f, Clip *c, const RWalk *told, const Walk
             else lay_body(&t, p, at, (double)i / last, sink, behind);
             // A beast is all as the hill is.
             if (!s.person && !level) {
-                Trs b = limb_at(f, p, t.body), to = {quat_turn(s.tilt, b.t), quat_norm(quat_mul(s.tilt, b.r)), b.s};
-                if (above != NO_BONE) { Trs u = limb_at(f, p, above); to = trs_from(&to, &u); }
+                Trs b = member_at(f, p, t.body), to = {quat_turn(s.tilt, b.t), quat_norm(quat_mul(s.tilt, b.r)), b.s};
+                if (above != NO_BONE) { Trs u = member_at(f, p, above); to = trs_from(&to, &u); }
                 AT(p, t.body) = to;
             }
             rig_globals(m, &f->joints, p, &g);
@@ -447,12 +447,12 @@ bool tread_lay(Mem *mem, const Figure *f, Clip *c, const RWalk *told, const Walk
                 }
                 Quat toes = l->toes == 0.f ? gait_toe_turn(&s.way) : quat_mul(gait_toe_turn(&s.way), quat_axis(ZWAY, l->toes));
                 if (!s.person && !foot.down) to = let_out(&t, l, hip, to, &tip, foot.with, at);
-                V3 pole = add(l->hip, quat_turn(toes, v3(0.f, limb_knee_back(l->limb, rest) ? 9.f : -9.f, two && !s.person ? -3.5f : 0.f)));
-                limb_bend(f, p, l->limb, to, &pole, 1.f, 0.f);
+                V3 pole = add(l->hip, quat_turn(toes, v3(0.f, member_knee_back(l->limb, rest) ? 9.f : -9.f, two && !s.person ? -3.5f : 0.f)));
+                member_bend(f, p, l->limb, to, &pole, 1.f, 0.f);
                 if (!level) toes = quat_mul(s.tilt, toes);
-                limb_turned(f, p, l->limb[2], quat_mul(quat_mul(toes, degd(tip, XWAY)), AT(rest, l->limb[2]).r), 1.f);
+                member_turned(f, p, l->limb[2], quat_mul(quat_mul(toes, degd(tip, XWAY)), AT(rest, l->limb[2]).r), 1.f);
                 // The toes stay flat as the heel comes up, and catch up in the air.
-                if (l->toe != NO_BONE) limb_turned(f, p, l->toe, quat_mul(toes, quat_mul(degd(tip > 0. || l->has_digit ? tip * foot.with : tip, XWAY), AT(rest, l->toe).r)), 1.f);
+                if (l->toe != NO_BONE) member_turned(f, p, l->toe, quat_mul(toes, quat_mul(degd(tip > 0. || l->has_digit ? tip * foot.with : tip, XWAY), AT(rest, l->toe).r)), 1.f);
             }
             if (pass == 0 || !w->travel) continue;
             float d = (float)-(w->speed * (double)i / (double)c->fps), a = to_radians((float)w->way);

@@ -11,7 +11,7 @@ static V3 corner_at(const Mesh *m, size_t t, size_t k) { return AT(m->at, AT(m->
 /// How thick what is of each material is, all told: what it holds inside by its surface. A man is some centimetres, a cape under two
 /// millimetres: square metres of silk, and next to no weight.
 static Floats thickness(Mem *m, const Figure *f) {
-    const Ids *mat = limb_layer(&f->mesh, "mat");
+    const Ids *mat = member_layer(&f->mesh, "mat");
     Floats out = {0};
     if (!mat) return out;
     // From a place in it, so that what is open somewhere comes out nearly right.
@@ -42,7 +42,7 @@ static Weights masses(Mem *m, const Figure *f, Pose rest) {
     // Cloth and thin plate are none of it, a finger is.
     Floats thick = thickness(m, f);
     float scale = motion_scale(rest);
-    const Ids *mat = limb_layer(&f->mesh, "mat");
+    const Ids *mat = member_layer(&f->mesh, "mat");
     for (size_t t = 0; t < faces; t++) {
         float a = len(face_way(&f->mesh, t)) / 3.f * (mat && AT(*mat, t) < thick.n ? clamp01f((thick.p[mat->p[t]] / scale - 0.003f) / 0.007f) : 1.f);
         for (size_t k = f->mesh.from.p[t]; k < f->mesh.from.p[t + 1]; k++) {
@@ -150,8 +150,8 @@ static Leants past(Mem *mem, const Seen *s, V3s middle) {
     for (size_t i = 0; i < f->skin.n && i < f->mesh.at.n; i++) { size_t j = f->skin.p[i].c[0].bone; const char *n = AT(plain, j); if (!strcmp(n, "pelvis") || starts_with(n, "spine")) PUSH(m, trunk, (OnBone){j, f->mesh.at.p[i]}); }
     for (size_t i = 0, step = trunk.n / 400 ? trunk.n / 400 : 1; i < trunk.n; i += step) { OnBone o = trunk.p[i]; Xf x = trs_xf(&AT(s->rest, o.bone)); x = trs_invert(&x); o.at = xf_point(&x, o.at); PUSH(m, belly, o); }
     // One that lies along the floor is held by it a hand's breadth up too, as it hitches itself on: it has nowhere to fall.
-    size_t a = limb_find(plain, "pelvis"), b = limb_find(plain, "upperarm_l"), soon = place((double)roundf(0.12f * sqrtf(mostf(scale, 1.f)) * c->fps));
-    if (b == NO_BONE) b = limb_find(plain, "spine_05");
+    size_t a = member_find(plain, "pelvis"), b = member_find(plain, "upperarm_l"), soon = place((double)roundf(0.12f * sqrtf(mostf(scale, 1.f)) * c->fps));
+    if (b == NO_BONE) b = member_find(plain, "spine_05");
     for (size_t i = 0; i < s->frames.n && i < middle.n; i++) {
         Pose g = s->frames.p[i];
         Leant o = {0};
@@ -221,7 +221,7 @@ static void balance(const Sensing *o) {
     if (!best.is) return;
     // A figure faces -Y.
     const char *side = fabsf(best.way[1]) >= fabsf(best.way[0]) ? (best.way[1] < 0.f ? "in front of" : "behind") : best.way[0] > 0.f ? "to the +x side of" : "to the -x side of";
-    seen_say(o->to, o->out, "balance", best.w > 0.15f * scale, rig_words(o->to, "its weight is %.0f cm %s its feet from %s to %s s: it would fall", (double)(best.w * 100.f), side, time_of(o, best.from), time_of(o, best.to)), "move the hips over the feet, or put a foot out under the weight");
+    gaze_say(o->to, o->out, "balance", best.w > 0.15f * scale, rig_words(o->to, "its weight is %.0f cm %s its feet from %s to %s s: it would fall", (double)(best.w * 100.f), side, time_of(o, best.from), time_of(o, best.to)), "move the hips over the feet, or put a foot out under the weight");
 }
 /// The fastest a hand or a foot goes, and whether the body's middle went its way just before: a blow with the weight still behind it reads as weak.
 static void blow(const Sensing *o) {
@@ -260,7 +260,7 @@ static void blow(const Sensing *o) {
     V3 a = hips == f->joints.n ? AT(o->middle, from) : AT(g.p[from], hips).t, b = hips == f->joints.n ? AT(o->middle, when) : AT(g.p[when], hips).t;
     float moved = dot(sub(b, a), way);
     if (moved < 0.02f * o->scale)
-        seen_say(o->to, o->out, "weight", false, rig_words(o->to, "%s strikes at %.1f m/s at %s s with the weight still: the hips move %.1f cm its way in the %.2f s before", f->joints.p[bone].name, (double)fast, time_of(o, when), (double)(moved * 100.f), (double)((float)back / c->fps)),
+        gaze_say(o->to, o->out, "weight", false, rig_words(o->to, "%s strikes at %.1f m/s at %s s with the weight still: the hips move %.1f cm its way in the %.2f s before", f->joints.p[bone].name, (double)fast, time_of(o, when), (double)(moved * 100.f), (double)((float)back / c->fps)),
             "shift the hips, or step, toward the blow just before it lands");
 }
 
@@ -286,11 +286,11 @@ static void lifeless(const Sensing *o) {
     }
     float moved = len(sub(AT(o->s->frames.p[n - 1], 0).t, AT(o->s->frames.p[0], 0).t));
     if (most_ < 3.f && moved < 0.02f * o->scale && secs >= 1.5f && !LIMB_HAS(c->name, "still", "pose", "rest")) {
-        seen_say(o->to, o->out, "lifeless", false, rig_words(o->to, "nothing turns more than %.1f degrees a second in %.1f s", (double)most_, (double)secs), "even standing, a body breathes and shifts its weight: key the chest and hips a little");
+        gaze_say(o->to, o->out, "lifeless", false, rig_words(o->to, "nothing turns more than %.1f degrees a second in %.1f s", (double)most_, (double)secs), "even standing, a body breathes and shifts its weight: key the chest and hips a little");
         return;
     }
     if (o->s->walks && spine && all)
-        seen_say(o->to, o->out, "lifeless", false, rig_words(o->to, "the spine, neck and head turn at most %.1f degrees a second while it walks", (double)still), "give walk() twist= and sway=, or key the chest against the hips");
+        gaze_say(o->to, o->out, "lifeless", false, rig_words(o->to, "the spine, neck and head turn at most %.1f degrees a second while it walks", (double)still), "give walk() twist= and sway=, or key the chest against the hips");
 }
 
 // ---- what is held
@@ -298,7 +298,7 @@ static size_t parts_in(const Ids *part) { size_t n = 0; for (size_t i = 0; i < p
 /// Each part that hangs on one bone alone, with that bone; none when every part does.
 static PartOns rigid_parts(Mem *m, const Figure *f) {
     PartOns out = {0};
-    const Ids *part = limb_layer(&f->mesh, "part");
+    const Ids *part = member_layer(&f->mesh, "part");
     if (!part || f->skin.n != f->mesh.at.n) return out;
     enum { UNSEEN = -2, MIXED = -1 };
     LIST(int32_t, Ones);
@@ -317,7 +317,7 @@ static PartOns rigid_parts(Mem *m, const Figure *f) {
 }
 static PartOns of_hands(Mem *m, const Figure *f, PartOns rigid) {
     // A gauntlet is on the hand, not in it.
-    const Ids *plate = limb_layer(&f->mesh, "plate"), *part = limb_layer(&f->mesh, "part");
+    const Ids *plate = member_layer(&f->mesh, "plate"), *part = member_layer(&f->mesh, "part");
     Flags plates = {0};
     PartOns out = {0};
     if (plate && part) {
@@ -330,7 +330,7 @@ static PartOns of_hands(Mem *m, const Figure *f, PartOns rigid) {
     for (size_t i = 0; i < rigid.n; i++) {
         PartOn r = rigid.p[i];
         bool hand = false;
-        for (size_t j = r.bone; j != NO_BONE && !hand; j = AT(f->joints, j).parent) hand = limb_has(AT(f->joints, j).name, "hand");
+        for (size_t j = r.bone; j != NO_BONE && !hand; j = AT(f->joints, j).parent) hand = member_has(AT(f->joints, j).name, "hand");
         if (!(r.part < plates.n && plates.p[r.part]) && hand && !AT(hung, r.bone)) PUSH(m, out, r);
     }
     return out;
@@ -353,7 +353,7 @@ static bool held(const Sensing *o) {
     const Clip *c = o->c;
     const Mesh *mesh = &f->mesh;
     Mem *m = o->m;
-    const Ids *part = limb_layer(mesh, "part"), *plate = limb_layer(mesh, "plate");
+    const Ids *part = member_layer(mesh, "part"), *plate = member_layer(mesh, "plate");
     if (!part) return false;
     PartOns all = rigid_parts(m, f), rigid = of_hands(m, f, all);
     if (!rigid.n) return false;
@@ -442,7 +442,7 @@ static bool held(const Sensing *o) {
     const char *thing = of < f->parts.n ? f->parts.p[of] : rig_words(m, "part %zu", of), *into = AT(f->joints, AT(f->skin, CORNER(face, 0)).c[0].bone).name;
     const char *said = rig_words(o->to, "%s goes %.1f cm into the body near %s at %s s", thing, (double)(worst * 100.f), into, time_of(o, when));
     if (watch_gripped(o->s, said)) return false;
-    seen_say(o->to, o->out, "held", worst > 0.03f * o->scale, said, "move the hand that holds it, or turn it away from the body at that time");
+    gaze_say(o->to, o->out, "held", worst > 0.03f * o->scale, said, "move the hand that holds it, or turn it away from the body at that time");
     return true;
 }
 
@@ -453,9 +453,9 @@ static void expected(const Sensing *o) {
     Mem *m = o->m;
     for (size_t q = 0; q < c->expects.n; q++) {
         const RExpect *e = &c->expects.p[q];
-        const char *bone = limb_text(o->to, e->bone), *what = NULL;
+        const char *bone = member_text(o->to, e->bone), *what = NULL;
         size_t j = rig_joint(o->f, bone), last = g.n - 1, when = 0;
-        if (j == NO_BONE) { seen_say(o->to, o->out, "expect", true, rig_words(o->to, "expect() names no bone %s", bone), "name a bone of the figure"); continue; }
+        if (j == NO_BONE) { gaze_say(o->to, o->out, "expect", true, rig_words(o->to, "expect() names no bone %s", bone), "name a bone of the figure"); continue; }
         size_t from = place(round(e->start * (double)c->fps)), to = e->end.is ? place(round(e->end.v * (double)c->fps)) : last;
         if (from > last) from = last;
         if (to > last) to = last;
@@ -468,14 +468,14 @@ static void expected(const Sensing *o) {
             V3 p = AT(g.p[i], j).t, at;
             if (e->near.n) {
                 const char *why = "";
-                if (!limb_target(m, o->f, o->s->rest, AT(c->frames, i), e->near, (double)i / (double)c->fps, o->s->near, &at, &why)) { seen_say(o->to, o->out, "expect", true, rig_words(o->to, "expect() %s: %s", bone, why), "name a place on the figure"); return; }
+                if (!member_target(m, o->f, o->s->rest, AT(c->frames, i), e->near, (double)i / (double)c->fps, o->s->near, &at, &why)) { gaze_say(o->to, o->out, "expect", true, rig_words(o->to, "expect() %s: %s", bone, why), "name a place on the figure"); return; }
                 MISS(len(sub(p, at)) - w, "from where it should be");
             }
             if (e->still) MISS(len(sub(p, first)) - w, rig_words(m, "from where it was at %s s", time_of(o, from)));
-            if (e->above.is) MISS((float)e->above.v - w - p.c[2], rig_words(m, "under %s m", limb_num(m, e->above.v)));
-            if (e->below.is) MISS(p.c[2] - (float)e->below.v - w, rig_words(m, "over %s m", limb_num(m, e->below.v)));
+            if (e->above.is) MISS((float)e->above.v - w - p.c[2], rig_words(m, "under %s m", member_num(m, e->above.v)));
+            if (e->below.is) MISS(p.c[2] - (float)e->below.v - w, rig_words(m, "over %s m", member_num(m, e->below.v)));
         }
-        if (what) seen_say(o->to, o->out, "expect", true, rig_words(o->to, "%s is %.1f cm %s at %s s, past the %.1f cm asked", bone, (double)(worst * 100.f + w * 100.f), what, time_of(o, when), (double)(w * 100.f)), "move the bone there over that time (reach(), plant()), or ask for what is meant");
+        if (what) gaze_say(o->to, o->out, "expect", true, rig_words(o->to, "%s is %.1f cm %s at %s s, past the %.1f cm asked", bone, (double)(worst * 100.f + w * 100.f), what, time_of(o, when), (double)(w * 100.f)), "move the bone there over that time (reach(), plant()), or ask for what is meant");
     }
 }
 void sense_all(Mem *mem, const Seen *s, RigFindings *out) {

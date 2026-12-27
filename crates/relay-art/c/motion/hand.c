@@ -2,14 +2,14 @@
 #include <strings.h>
 #include "motion/move.h"
 
-const char *const hand_DIGITS[5] = {"thumb", "index", "middle", "ring", "pinky"};
-const Digits hand_LEAST = {{{-12.f, -28.f, -20.f, -12.f, -12.f}, {-22.f, -16.f, 0.f, 0.f, 0.f}, {-22.f, -10.f, 0.f, 0.f, 0.f}, {-22.f, -16.f, 0.f, 0.f, 0.f}, {-22.f, -24.f, 0.f, 0.f, 0.f}}};
-const Digits hand_MOST = {{{56.f, 34.f, 62.f, 58.f, 76.f}, {92.f, 16.f, 108.f, 74.f, 0.f}, {92.f, 10.f, 108.f, 74.f, 0.f}, {92.f, 16.f, 108.f, 74.f, 0.f}, {92.f, 24.f, 108.f, 74.f, 0.f}}};
+const char *const fingers_DIGITS[5] = {"thumb", "index", "middle", "ring", "pinky"};
+const Digits fingers_LEAST = {{{-12.f, -28.f, -20.f, -12.f, -12.f}, {-22.f, -16.f, 0.f, 0.f, 0.f}, {-22.f, -10.f, 0.f, 0.f, 0.f}, {-22.f, -16.f, 0.f, 0.f, 0.f}, {-22.f, -24.f, 0.f, 0.f, 0.f}}};
+const Digits fingers_MOST = {{{56.f, 34.f, 62.f, 58.f, 76.f}, {92.f, 16.f, 108.f, 74.f, 0.f}, {92.f, 10.f, 108.f, 74.f, 0.f}, {92.f, 16.f, 108.f, 74.f, 0.f}, {92.f, 24.f, 108.f, 74.f, 0.f}}};
 /// How human()'s thumb is at rest: its first bone out of the palm and away from the fingers, then the bends of the other two.
 static const float OWN[4] = {-4.5f, 33.f, 0.f, 0.f};
 enum { NO_SLOT = 255 };
 
-int hand_side(const char *name) {
+int fingers_side(const char *name) {
     static const char *const WORD[2][3] = {{"l", "left", "hand_l"}, {"r", "right", "hand_r"}};
     for (int s = 0; s < 2; s++) for (int k = 0; k < 3; k++) if (!strcasecmp(name, WORD[s][k])) return s;
     Mem own;
@@ -19,7 +19,7 @@ int hand_side(const char *name) {
     mem_close(&own);
     return o;
 }
-Flags hand_slots(Mem *m, const Figure *f, size_t hand, const Finger digits[5]) {
+Flags fingers_slots(Mem *m, const Figure *f, size_t hand, const Finger digits[5]) {
     Flags o = {0};
     SIZED(m, o, f->joints.n);
     for (size_t j = 0; j < o.n; j++) {
@@ -31,7 +31,7 @@ Flags hand_slots(Mem *m, const Figure *f, size_t hand, const Finger digits[5]) {
     }
     return o;
 }
-size_t hand_most(const HandPoint *p) {
+size_t fingers_most(const HandPoint *p) {
     SlotBy o = {0, -1.f};
     for (int k = 0; k < 4; k++) if (p->by[k].by > o.by) o = p->by[k];
     return o.slot;
@@ -52,7 +52,7 @@ static void sort(Mem *m, Hand *h) {
     Ids of = {0};
     Floats r = {0};
     SIZED(m, of, h->skin.n);
-    for (size_t i = 0; i < of.n; i++) of.p[i] = (uint32_t)hand_most(&h->skin.p[i]);
+    for (size_t i = 0; i < of.n; i++) of.p[i] = (uint32_t)fingers_most(&h->skin.p[i]);
     for (size_t d = 0; d < 5; d++) {
         Finger *f = &h->digits[d];
         if (!f->is) continue;
@@ -128,8 +128,8 @@ static uint32_t point(Mem *m, Hand *h, const Hang *on, const Flags *slot, V3 at)
     PUSH(m, h->skin, p);
     return (uint32_t)(h->skin.n - 1);
 }
-bool hand_of(Mem *m, const Figure *f, const char *name, Ids but, Hand *out, const char **why) {
-    int side = hand_side(name);
+bool fingers_of(Mem *m, const Figure *f, const char *name, Ids but, Hand *out, const char **why) {
+    int side = fingers_side(name);
     if (side < 0) { *why = rig_words(m, "which hand? \"hand_l\" or \"hand_r\", not %s", rig_quoted(m, name)); return false; }
     const char *s = side ? "_r" : "_l";
     Words names = moved_plains(m, f);
@@ -140,7 +140,7 @@ bool hand_of(Mem *m, const Figure *f, const char *name, Ids but, Hand *out, cons
     V3 wrist = g.p[joint].t, knuckle[5];
     for (size_t d = 0; d < 5; d++) {
         Finger *q = &h.digits[d];
-        for (int i = 1; i <= 3; i++) { size_t j = moved_find(names, rig_words(m, "%s_%02d%s", hand_DIGITS[d], i, s)); if (j != NO_BONE) PUSH(m, q->joints, j); }
+        for (int i = 1; i <= 3; i++) { size_t j = moved_find(names, rig_words(m, "%s_%02d%s", fingers_DIGITS[d], i, s)); if (j != NO_BONE) PUSH(m, q->joints, j); }
         q->is = q->joints.n > 0;
         knuckle[d] = q->is ? sub(g.p[q->joints.p[0]].t, wrist) : v3(0.f, 0.f, 0.f);
     }
@@ -169,7 +169,7 @@ bool hand_of(Mem *m, const Figure *f, const char *name, Ids but, Hand *out, cons
         q->flex = unit(cross(unit(sub(end, q->at.p[0])), faces));
         q->thick = 0.008f * h.long_ / 0.086f;
     }
-    Flags slot = hand_slots(m, f, joint, h.digits);
+    Flags slot = fingers_slots(m, f, joint, h.digits);
     const Mesh *mesh = &f->mesh;
     const Layer *l = mesh_layer(mesh, "part");
     const Ids *part = l && l->data.kind == OF_U32 ? &l->data.u32 : NULL;
@@ -208,14 +208,14 @@ bool hand_of(Mem *m, const Figure *f, const char *name, Ids but, Hand *out, cons
     return true;
 }
 
-bool hand_has_fingers(const Hand *h) { return h->digits[1].is || h->digits[2].is || h->digits[3].is || h->digits[4].is; }
-bool hand_straight(const Hand *h) {
+bool fingers_has_fingers(const Hand *h) { return h->digits[1].is || h->digits[2].is || h->digits[3].is || h->digits[4].is; }
+bool fingers_straight(const Hand *h) {
     float all = -0.f;
     int n = 0;
     for (int d = 1; d < 5; d++) if (h->digits[d].is) { const float *r = h->digits[d].rest; all += r[0] + r[2] + r[3]; n++; }
     return n && all / (float)n < 42.f;
 }
-void hand_turns(const Hand *h, size_t digit, const float to[5], Quat out[3]) {
+void fingers_turns(const Hand *h, size_t digit, const float to[5], Quat out[3]) {
     const Finger *f = &SPOT(h->digits, digit);
     out[0] = out[1] = out[2] = STILL;
     if (!f->is) return;
@@ -239,14 +239,14 @@ void hand_turns(const Hand *h, size_t digit, const float to[5], Quat out[3]) {
     out[1] = turn_by(f->flex, d[2]);
     out[2] = turn_by(f->flex, d[3]);
 }
-HandMoves hand_moves(const Hand *h, const Digits *d) {
+HandMoves fingers_moves(const Hand *h, const Digits *d) {
     HandMoves o;
     for (int i = 0; i < SLOTS; i++) o.c[i] = TRS_HERE;
     for (size_t k = 0; k < 5; k++) {
         const Finger *f = &h->digits[k];
         if (!f->is) continue;
         Quat q[3];
-        hand_turns(h, k, d->c[k], q);
+        fingers_turns(h, k, d->c[k], q);
         Trs m = TRS_HERE;
         for (size_t i = 0; i < 3 && i < f->joints.n; i++) {
             V3 p = AT(f->at, i);
@@ -257,13 +257,13 @@ HandMoves hand_moves(const Hand *h, const Digits *d) {
     }
     return o;
 }
-V3 hand_point(const Hand *h, size_t i, const HandMoves *m) {
+V3 fingers_point(const Hand *h, size_t i, const HandMoves *m) {
     const HandPoint *p = &AT(h->skin, i);
     V3 o = mul(p->p, p->by[0].by);
     for (int k = 1; k < 4; k++) if (p->by[k].by > 0.f) o = add(o, mul(trs_point(&SPOT(m->c, p->by[k].slot), p->p), p->by[k].by));
     return o;
 }
-bool hand_tip(const Hand *h, size_t digit, const HandMoves *m, V3 *at, V3 *feels) {
+bool fingers_tip(const Hand *h, size_t digit, const HandMoves *m, V3 *at, V3 *feels) {
     const Finger *f = &SPOT(h->digits, digit);
     if (!f->is) return false;
     size_t n = f->joints.n;
@@ -273,12 +273,12 @@ bool hand_tip(const Hand *h, size_t digit, const HandMoves *m, V3 *at, V3 *feels
     *feels = quat_turn(by->r, way);
     return true;
 }
-void hand_onto(const Hand *h, const Figure *f, Pose rest, Pose p, const Digits *d, const float by[5]) {
+void fingers_onto(const Hand *h, const Figure *f, Pose rest, Pose p, const Digits *d, const float by[5]) {
     for (size_t k = 0; k < 5; k++) {
         const Finger *q = &h->digits[k];
         if (!q->is || by[k] <= 0.f) continue;
         Quat turns[3];
-        hand_turns(h, k, d->c[k], turns);
+        fingers_turns(h, k, d->c[k], turns);
         for (size_t i = 0; i < 3 && i < q->joints.n; i++) {
             size_t j = q->joints.p[i];
             Quat r = AT(rest, j).r, own = quat_norm(quat_mul(AT(f->joints, j).rest.r, quat_mul(quat_inv(r), quat_mul(turns[i], r))));
@@ -327,11 +327,11 @@ Side side_hand(Mem *m, const Hand *h, const HandMoves *by, uint32_t slots, const
     V3s at = {0};
     Tri3s tris = {0};
     SIZED(m, at, h->skin.n);
-    for (size_t i = 0; i < at.n; i++) { V3 p = hand_point(h, i, by); at.p[i] = to ? trs_point(to, p) : p; }
+    for (size_t i = 0; i < at.n; i++) { V3 p = fingers_point(h, i, by); at.p[i] = to ? trs_point(to, p) : p; }
     for (size_t i = 0; i < h->tris.n; i++) {
         const uint32_t *v = h->tris.p[i].v;
         bool all = true;
-        for (int k = 0; k < 3; k++) all &= slots >> hand_most(&h->skin.p[v[k]]) & 1;
+        for (int k = 0; k < 3; k++) all &= slots >> fingers_most(&h->skin.p[v[k]]) & 1;
         if (all) PUSH(m, tris, (Tri3){{at.p[v[0]], at.p[v[1]], at.p[v[2]]}});
     }
     return side_new(m, tris);
@@ -357,7 +357,7 @@ bool side_far(const Side *s, V3 p, float most, float *out) {
 }
 
 // ---- the poses a hand takes by itself
-const char *const hand_READY[12] = {"relaxed", "open", "fist", "point", "claw", "flat", "salute", "hip", "thumb_up", "pray", "cup", "spread"};
+const char *const fingers_READY[12] = {"relaxed", "open", "fist", "point", "claw", "flat", "salute", "hip", "thumb_up", "pray", "cup", "spread"};
 /// A finger curls more than the one before it from the index out, as they do: at the knuckle, spread, at the second joint, at the third; the thumb.
 static const struct { float c[4], spread[4], pip[4], dip[4], thumb[5]; } POSES[12] = {
     {{13.f, 19.f, 26.f, 33.f}, {-2.f, 0.f, -2.5f, -5.f}, {25.f, 30.f, 35.f, 39.f}, {11.f, 13.f, 15.f, 17.f}, {18.f, 8.f, 14.f, 11.f, 16.f}},
@@ -373,29 +373,29 @@ static const struct { float c[4], spread[4], pip[4], dip[4], thumb[5]; } POSES[1
     {{22.f, 26.f, 28.f, 30.f}, {-3.f, 0.f, -3.f, -8.f}, {24.f, 28.f, 30.f, 32.f}, {14.f, 16.f, 18.f, 18.f}, {30.f, 18.f, 24.f, 10.f, 14.f}},
     {{-12.f, -12.f, -12.f, -12.f}, {15.f, 0.f, 13.f, 24.f}, {0.f, 0.f, 0.f, 0.f}, {0.f, 0.f, 0.f, 0.f}, {18.f, -26.f, 0.f, -6.f, -8.f}},
 };
-bool hand_ready(const char *name, Digits *out) {
+bool fingers_ready(const char *name, Digits *out) {
     for (int i = 0; i < 12; i++) {
-        if (strcmp(name, hand_READY[i])) continue;
+        if (strcmp(name, fingers_READY[i])) continue;
         for (int d = 0; d < 5; d++) for (int k = 0; k < 5; k++)
             out->c[d][k] = d == 0 ? POSES[i].thumb[k] : k == 0 ? POSES[i].c[d - 1] : k == 1 ? POSES[i].spread[d - 1] : k == 2 ? POSES[i].pip[d - 1] : k == 3 ? POSES[i].dip[d - 1] : 0.f;
         return true;
     }
     return false;
 }
-Digits hand_mix(const Digits *a, const Digits *b, float x) {
+Digits fingers_mix(const Digits *a, const Digits *b, float x) {
     Digits o;
     for (int d = 0; d < 5; d++) for (int k = 0; k < 5; k++) o.c[d][k] = a->c[d][k] + (b->c[d][k] - a->c[d][k]) * x;
     return o;
 }
-Digits hand_resting(Mem *m, const Figure *f) {
+Digits fingers_resting(Mem *m, const Figure *f) {
     static const Digits HEAVY = {{{30.f, 14.f, 24.f, 18.f, 20.f}, {30.f, 0.f, 44.f, 24.f, 0.f}, {35.f, 0.f, 48.f, 26.f, 0.f}, {41.f, -1.f, 52.f, 28.f, 0.f}, {47.f, -3.f, 55.f, 30.f, 0.f}}};
     Digits usual;
-    hand_ready("relaxed", &usual);
+    fingers_ready("relaxed", &usual);
     size_t wrist = rig_joint(f, "hand_l"), middle = rig_joint(f, "middle_01_l"), head = rig_joint(f, "head");
     if (wrist == NO_BONE || middle == NO_BONE || head == NO_BONE) return usual;
     // The palm beside a person's of that height.
     Pose g = rig_stands(m, f);
     float great = len(sub(g.p[middle].t, g.p[wrist].t)) / (0.0525f * mostf(fabsf(g.p[head].t.c[2]), 1e-3f));
-    return hand_mix(&usual, &HEAVY, clamp01f((great - 1.2f) / 0.3f));
+    return fingers_mix(&usual, &HEAVY, clamp01f((great - 1.2f) / 0.3f));
 }
-void hand_held_in(Digits *d) { for (int i = 0; i < 5; i++) for (int k = 0; k < 5; k++) d->c[i][k] = withinf(d->c[i][k], hand_LEAST.c[i][k], hand_MOST.c[i][k]); }
+void fingers_held_in(Digits *d) { for (int i = 0; i < 5; i++) for (int k = 0; k < 5; k++) d->c[i][k] = withinf(d->c[i][k], fingers_LEAST.c[i][k], fingers_MOST.c[i][k]); }
