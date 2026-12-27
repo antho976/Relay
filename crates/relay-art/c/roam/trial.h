@@ -212,6 +212,13 @@ static inline RAct step_of(Trial *t, const Figure *f, Clips done, double long_) 
 /// `makes` puts what makes a clip in its recipe; steps on it follow. All of them made and summed, `n` clips on each of the bodies.
 typedef void (*MakesAsk)(Trial *t, const Figure *f, Clips done, bool beast, RClipRecipe *r, double long_);
 static inline void act_on(Trial *t, RClipRecipe *r, RAct a) { PUSH(t->m, r->acts, ((RActNoSpan){.a = a})); turn(t); }
+/// What a clip is, as one number: one that is made of another leaves that as it was.
+static inline uint64_t clip_sum(const Clip *c) {
+    Trial t = {.sum = 14695981039346656037u};
+    for (size_t k = 0; k < c->frames.n; k++) for (size_t j = 0; j < c->frames.p[k].n; j++) { const Trs *p = &c->frames.p[k].p[j]; for (int q = 0; q < 3; q++) num(&t, p->t.c[q]); for (int q = 0; q < 4; q++) num(&t, p->r.c[q]); }
+    for (size_t k = 0; k < c->morphs.n; k++) for (size_t j = 0; j < c->morphs.p[k].n; j++) num(&t, c->morphs.p[k].p[j]);
+    return t.sum;
+}
 static inline void trial_clips(Trial *t, MakesAsk makes, int kind, size_t n, unsigned threads) {
     Mem own;
     mem_open(&own);
@@ -222,13 +229,25 @@ static inline void trial_clips(Trial *t, MakesAsk makes, int kind, size_t n, uns
     const NearAsk near = {NULL, near_any};
     const MadeHelp help = {.act = {.near = near, .threads = threads, .stand = stand}, .roam = {near, stand, {NULL, lap_thighs, lap_flat, lap_calm}, threads}};
     Clips done = {0};
-    for (size_t i = 0; i < n; i++) {
+    LIST(uint64_t, Sums);
+    Sums sums = {0};
+    for (size_t i = 0; i <= n; i++) {
         turn(t);
         const double long_ = .4 + 1.2 * real(t);
         RClipRecipe r = {.name = said(rig_words(&own, "c%zu", i)), .fps = (const double[]){30., 24., 60.}[any(t, 3)], .looped = any(t, 3) == 0};
         const Stage stage = trial_stage(t);
-        makes(t, &f, done, beast, &r, long_);
-        for (uint32_t k = 0, e = any(t, 3); k < e; k++) act_on(t, &r, step_of(t, &f, done, long_));
+        if (i == n) {
+            // The last holds another beyond its end, and a bone of it swings: each of the frames held has to be its own.
+            if (!done.n) break;
+            const Clip *of = &done.p[done.n - 1];
+            r.seconds = (RRealOpt){true, (double)clip_length(of) * 2. + .5};
+            r.looped = false;
+            act_on(t, &r, (RAct){.is = ACT_USE, .use = {.clip = {true, said(of->name)}}});
+            act_on(t, &r, (RAct){.is = ACT_SPRING, .spring = {said(f.joints.p[f.joints.n / 2].name), 200., 3., 0.}});
+        } else {
+            makes(t, &f, done, beast, &r, long_);
+            for (uint32_t k = 0, e = any(t, 3); k < e; k++) act_on(t, &r, step_of(t, &f, done, long_));
+        }
         Clip c = {0};
         size_t at = 0;
         const char *why = "";
@@ -238,12 +257,15 @@ static inline void trial_clips(Trial *t, MakesAsk makes, int kind, size_t n, uns
                 if (a->is == ACT_ROAM) fprintf(stderr, "(%s %.*s %.*s)", roam_word(a->roam), (int)a->roam->part.n, a->roam->part.p, (int)a->roam->way.n, a->roam->way.p); }
             fprintf(stderr, "\n");
         }
-        if (!made_clip(&own, &f, &r, &stage, done, &help, &c, &at, &why)) { words(t, why); t->refused++; continue; }
+        const bool went = made_clip(&own, &f, &r, &stage, done, &help, &c, &at, &why);
+        for (size_t k = 0; k < done.n; k++) if (clip_sum(&done.p[k]) != sums.p[k]) { printf("body %d, clip %zu: %s is no more what it was\n", kind, i, done.p[k].name); exit(1); }
+        if (!went) { words(t, why); t->refused++; continue; }
         t->made++;
         for (size_t k = 0; k < c.frames.n; k++) for (size_t j = 0; j < c.frames.p[k].n; j++) { const Trs *p = &c.frames.p[k].p[j]; for (int q = 0; q < 3; q++) num(t, p->t.c[q]); for (int q = 0; q < 4; q++) num(t, p->r.c[q]); }
         for (size_t k = 0; k < c.notes.n; k++) words(t, c.notes.p[k]);
         for (size_t k = 0; k < c.events.n; k++) { words(t, c.events.p[k].name); num(t, c.events.p[k].t); }
         PUSH(&own, done, c);
+        PUSH(&own, sums, clip_sum(&c));
     }
     mem_close(&own);
     t->m = NULL;
