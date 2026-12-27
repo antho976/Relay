@@ -8,6 +8,8 @@ mod mesh;
 mod rig;
 #[path = "c_beast/both.rs"]
 mod both;
+#[path = "c_beast/fly.rs"]
+mod fly;
 #[path = "c_beast/hides.rs"]
 mod hides;
 
@@ -46,4 +48,13 @@ fn whole() {
         println!("{what} +{}: {} the Rust {t0:.2?}, the C and all {:.2?}", more.len(), match &a { Ok(a) => format!("{} parts, {} points", a.parts.len(), a.parts.iter().map(|g| g.at.len()).sum::<usize>()), Err(e) => e.clone() }, t.elapsed());
     }
     println!("{n} numbers");
+}
+
+#[test]
+fn flights() {
+    let (mut r, mut n) = (rig::Rng(9), [0; 2]);
+    let all = fly::figures();
+    for i in 0..many(400) { fly::flown(&all[if i % 20 == 19 { 2 } else { i % 2 }], &mut r, &mut n) }
+    println!("{} flights the same, {} refused the same", n[0], n[1]);
+    assert!(n[0] > n[1] / 2);
 }

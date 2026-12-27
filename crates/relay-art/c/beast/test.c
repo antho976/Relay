@@ -1,6 +1,7 @@
 // Beasts by themselves, with no Rust round them, for the tools check.sh has: some made whole, their hides asked and strewn on, and then what
 // nobody should say of a beast.
 //   test made <threads> <from> <to>   those kinds      test odd <threads> <n>   n of them with sliders past their ends
+//   test fly <threads> <n>   flights of a wyvern and a dragon, right and wrong
 // run: made 1 0 2
 // run: made 2 2 4
 // run: made 1 4 6
@@ -8,10 +9,12 @@
 // run: made 1 8 10
 // run: made 2 10 12
 // run: odd 1 5
+// run: fly 1 60
 // threads: made 4 4 6
 #include <stdio.h>
 #include <stdlib.h>
 #include "beast/pelt.h"
+#include "beast/flight.h"
 
 static uint64_t sum = 14695981039346656037u;
 static void put(const void *p, size_t n) { const uint8_t *b = p; for (size_t i = 0; i < n; i++) sum = (sum ^ b[i]) * 1099511628211u; }
@@ -66,9 +69,49 @@ static void made(const RBeastRecipe *r, HumanMores more, unsigned threads, bool 
     printf("%.*s: %zu triangles in %zu groups, %016llx\n", (int)r->kind.n, r->kind.p, tris, o.parts.n, (unsigned long long)sum);
     mem_close(m);
 }
+static void bend(const Figure *f, Pose p, const size_t limb[3], V3 to, const V3 *pole, float by, float soft) {
+    (void)f; (void)pole; (void)soft;
+    AT(p, limb[1]).r = quat_norm(quat_mul(AT(p, limb[1]).r, quat_axis(v3(1.f, 0.f, 0.f), to.c[2] * by)));
+}
+static void fly(int many) {
+    Mem own, *m = &own;
+    mem_open(m);
+    static const char *const PARTS[8] = {"hover", "flap", "glide", "take_off", "land", "forward", "backward", ""};
+    size_t good = 0;
+    for (int i = 0; i < many; i++) {
+        RBeastRecipe r;
+        SkelBones b;
+        Figure f = {.name = "body"};
+        const char *why = "";
+        if (!beast_of(die(9) ? die(2) ? "dragon" : "wyvern" : "dog", &r) || !beast_bones(m, &r, &b, &why) || !skel_hang(m, b, (NearAsk){0}, &f.joints, &why)) { puts(why); exit(1); }
+        FlightGear g = {.rest = rig_stands(m, &f), .head = rig_joint(&f, "head"), .bend = bend};
+        for (size_t j = 0; j < f.joints.n; j++) {
+            const char *name = AT(f.joints, j).name;
+            if (!strncmp(name, "spine", 5)) PUSH(m, g.spine, j);
+            if (!strncmp(name, "neck", 4)) PUSH(m, g.neck, j);
+            if (!strncmp(name, "tail", 4)) PUSH(m, g.tail, j);
+            if (!strncmp(name, "wing_", 5)) PUSH(m, g.wings, ((FlightWing){j, strstr(name, "_r") ? -1.f : 1.f, (FlightPart)(g.wings.n % 4), quat_axis(v3(0.f, 1.f, 0.f), .7f)}));
+        }
+        Clip c = {.name = "fly", .fps = 24.f, .looped = die(2)};
+        for (uint32_t k = die(4); k; k--) { Floats w = {0}; PUSH(m, w, .5f); PUSH(m, c.morphs, w); PUSH(m, c.frames, rig_rest(m, &f)); }
+        const char *word = PARTS[die(8)];
+        RRoam how = {.how = ROAM_HOW_FLY, .part = {word, strlen(word)}, .travel = die(2)};
+        if (!die(3)) { how.seconds.is = true; how.seconds.v = 9. * part(); }
+        if (!die(3)) { how.high.is = true; how.high.v = 20. * part(); }
+        if (!die(9)) { how.bank.is = true; how.bank.v = (double)NAN; }
+        if (flight_fly(m, &f, &g, &c, &how, die(2), &why)) {
+            good++;
+            for (size_t k = 0; k < c.frames.n; k++) for (size_t j = 0; j < f.joints.n; j++) { nums(AT(AT(c.frames, k), j).t.c, 3); nums(AT(AT(c.frames, k), j).r.c, 4); }
+            if (c.morphs.n && c.morphs.n != c.frames.n) { puts("a frame without its morphs"); exit(1); }
+        } else put(why, strlen(why));
+    }
+    mem_close(m);
+    printf("%zu of %d flown, %016llx\n", good, many, (unsigned long long)sum);
+}
 int main(int n, char **a) {
     if (n < 4) return 1;
     unsigned threads = (unsigned)atoi(a[2]);
+    if (!strcmp(a[1], "fly")) { fly(atoi(a[3])); return 0; }
     Mem own, *m = &own;
     mem_open(m);
     RBeastRecipe r;
