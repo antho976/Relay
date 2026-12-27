@@ -903,7 +903,8 @@ pub fn loose(what: &str, f: &Figure, r: &mut Rng, times: usize) -> usize {
 #[repr(C)] #[derive(Clone, Copy)] pub struct EarlierAsk { of: *const c_void, get: extern "C" fn(*const c_void, M, Text, *mut Text) -> *const CClip }
 #[repr(C)] #[derive(Clone, Copy)] pub struct PolishHelp { near: NearAsk, earlier: EarlierAsk, threads: u32 }
 #[repr(C)] #[derive(Clone, Copy)] pub struct AgainAsk { of: *const c_void, at: extern "C" fn(*const c_void, f64) -> f64 }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CProp { name: Text, thing: usize, at: P, by: List<u64>, led: List<u64> }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CProp { name: Text, thing: usize, at: P, by: List<u64>, led: List<CLed> }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CLed { limb: [usize; 3], by: List<f32> }
 #[repr(C)] #[derive(Clone, Copy)] pub struct CWaves([[f32; 3]; 4]);
 extern "C" {
     fn recipe_way_RPolish() -> *const c_void;
@@ -968,7 +969,7 @@ pub fn said_clip(f: &Figure, r: &mut Rng) -> Clip {
 /// One given to the C with that too.
 pub fn said_full(m: M, keep: &mut Keep, a: &Clip) -> CClip {
     let mut c = full(m, keep, a);
-    let props = a.props.iter().map(|p| CProp { name: keep.text(&p.name), thing: p.thing.unwrap_or(usize::MAX), at: keep.pose(&p.at), by: none(), led: none() }).collect();
+    let props = a.props.iter().map(|p| CProp { name: keep.text(&p.name), thing: p.thing.unwrap_or(usize::MAX), at: keep.pose(&p.at), by: none(), led: { let v = p.led.iter().map(|(limb, by)| CLed { limb: *limb, by: keep.list(by.clone()) }).collect(); keep.list(v) } }).collect();
     let l = keep.list(props);
     c.props = List { p: l.p.cast(), n: l.n, cap: l.cap };
     c
@@ -1039,5 +1040,78 @@ pub fn dice(r: &mut Rng) -> usize {
         super::mesh::same("block", &rig::roam::build::block(p, q), &super::mesh::take(&unsafe { roamed_block(&mut *mem, V3f(p), V3f(q)) }));
     }
     400
+}
+
+// ---- what rests on what
+#[repr(C)] #[derive(Clone, Copy)] pub struct CKept { bone: usize, by: List<f32> }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CTouch { parts: List<Text>, start: f32, end: f32, fade: f32, held: List<CKept> }
+extern "C" {
+    fn touch_lay(m: M, f: *const CFigure, c: *mut CClip, ask: *const CTouch, threads: u32, why: *mut Text) -> bool;
+    fn touch_wrong(m: M, f: *const CFigure, c: *const CClip, threads: u32) -> List<super::rig::RigFinding>;
+    fn touch_carriers(m: M, f: *const CFigure, c: *const CClip, near: f32, threads: u32) -> List<List<[f32; 2]>>;
+}
+/// A clip that lies, kneels or sits about for part of its time, on the floor and on what stands there.
+pub fn low_clip(f: &Figure, r: &mut Rng) -> Clip {
+    let mut a = said_clip(f, r);
+    a.frames.truncate(26);
+    let n = a.frames.len();
+    a.free.clear(); a.props.clear(); a.morphs.clear();
+    if r.below(3) == 0 { let hands: Vec<_> = f.joints.iter().enumerate().filter(|(_, j)| j.name.contains("hand_")).map(|(k, _)| k).collect(); let t = usize::from(!a.stage.things.is_empty()).checked_sub(1); a.props.push(rig::grab::Prop { name: "cup".into(), thing: t, at: vec![Trs::HERE; n], by: Vec::new(), led: hands.iter().map(|h| ([*h; 3], (0..n).map(|_| [0., 0.5][r.below(2)]).collect())).collect() }) }
+    let one = if r.below(3) == 0 { f.rest() } else { stirred(f, r, 0.25) };
+    let (lie, down) = (if r.below(2) == 0 { math::axis([1., 0., 0.], [1.5, -1.5, 0.8][r.below(3)]) } else { math::STILL }, r.f());
+    // Still for a part of it, and moving in the rest.
+    let (from, to) = (r.below(n), r.below(n));
+    let still = |i: usize| if from < to { i >= from && i <= to } else { true };
+    for (i, p) in a.frames.iter_mut().enumerate() {
+        if still(i) { p.clone_from(&one); let k = 1 + i % (p.len() - 1); p[k].r = math::norm(math::qmul(math::axis([0., 1., 0.], 0.01), p[k].r)) }
+        p[0].r = math::norm(math::qmul(lie, p[0].r));
+    }
+    // Down until the lowest of it is about on the floor.
+    let low = a.frames.iter().map(|p| rig::globals(&f.joints, p).iter().map(|t| t.t[2]).fold(f32::MAX, f32::min)).fold(f32::MAX, f32::min);
+    let size = rig::motion::scale_of(&rig::globals(&f.joints, &f.rest()));
+    for p in &mut a.frames { p[0].t[2] -= low - 0.09 * down * size }
+    a
+}
+pub fn findings(k: &[super::rig::RigFinding]) -> Vec<(String, bool, String, String)> { k.iter().map(|k| (text(k.check), k.error, text(k.message), text(k.fix))).collect() }
+pub fn touches(what: &str, f: &Figure, r: &mut Rng, times: usize) -> [usize; 4] {
+    use rig::touch;
+    let mut keep = Keep::default();
+    let cf = body(&mut keep, f);
+    let (mut fine, mut refused, mut wrong, mut borne) = (0, 0, 0, 0);
+    let names: Vec<String> = rig::parts::of(f).iter().map(|p| p.name.clone()).collect();
+    for i in 0..times {
+        let (mut keep, mut mem) = (Keep::default(), Mem::new());
+        let m = &mut *mem as M;
+        let mut a = low_clip(f, r);
+        let mut c = said_full(m, &mut keep, &a);
+        let threads = 1 + (i % 3) as u32;
+        let said = format!("{what}: {i}: {} frames, looped {}", a.frames.len(), a.looped);
+        let look = |a: &Clip, c: &CClip, n: &mut [usize; 2]| {
+            let mut own = Vec::new();
+            touch::wrong(f, a, &mut |check, how, said, fix| own.push((check.to_string(), matches!(how, relay_art::check::Severity::Error), said, fix.to_string())));
+            assert_eq!(own, findings(unsafe { touch_wrong(m, &cf, c, threads) }.get()), "{said}");
+            n[0] += own.len();
+            let (x, y) = (touch::carriers(f, a, 0.02), unsafe { touch_carriers(m, &cf, c, 0.02, threads) });
+            let bits = |v: &[[f32; 2]]| v.iter().map(|p| p.map(b)).collect::<Vec<_>>();
+            assert_eq!(x.iter().map(|v| bits(v)).collect::<Vec<_>>(), y.get().iter().map(|v| bits(v.get())).collect::<Vec<_>>(), "{said}: carriers");
+            n[1] += x.iter().map(Vec::len).sum::<usize>();
+        };
+        let mut n = [0; 2];
+        look(&a, &c, &mut n);
+        let l = a.length();
+        let parts: Vec<String> = if r.below(3) == 0 && !names.is_empty() { (0..1 + r.below(3)).map(|_| [names[r.below(names.len())].as_str(), "knees", "hand", "feet", "nose"][if r.below(4) == 0 { 1 + r.below(4) } else { 0 }].to_string()).collect() } else { Vec::new() };
+        let (start, end) = if r.below(3) == 0 { (r.f() * l * 0.5, l * (0.4 + r.f() * 0.7)) } else { (0., l) };
+        let held: Vec<(usize, Vec<f32>)> = if r.below(3) == 0 { vec![(r.below(f.joints.len()), (0..a.frames.len()).map(|_| r.f()).collect())] } else { Vec::new() };
+        let ask = touch::Touch { parts: &parts, start, end, fade: [0.25, 0.1, 0.5][r.below(3)], held: held.clone() };
+        let ck = CTouch { parts: keep.texts(&parts), start, end, fade: ask.fade, held: { let v = held.iter().map(|(b, v)| CKept { bone: *b, by: keep.list(v.clone()) }).collect(); keep.list(v) } };
+        let mut why = null();
+        let ok = unsafe { touch_lay(m, &cf, &mut c, &ck, threads, &mut why) };
+        match touch::touch(f, &mut a, &ask) {
+            Ok(()) => { assert!(ok, "{said}: {}", text(why)); same_whole(&format!("{said}: {parts:?} {start} {end}"), &a, &c); fine += 1; look(&a, &c, &mut n) }
+            Err(e) => { assert!(!ok, "{said}: {e}"); assert_eq!(e, text(why), "{said}"); refused += 1 }
+        }
+        wrong += n[0]; borne += n[1];
+    }
+    [fine, refused, wrong, borne]
 }
 #[allow(unused)] fn unused(_: &Clip) { let _: *mut c_void = null_mut(); }

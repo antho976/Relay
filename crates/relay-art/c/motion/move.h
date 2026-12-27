@@ -475,3 +475,62 @@ typedef struct { const void *of; double (*at)(const void *of, double t); } Again
 void polish_again(Mem *m, Clip *c, double seconds, AgainAsk at);
 #define OUT_OF_STEP "feet out of step"
 bool polish_blend(Mem *m, const Figure *f, const Clip *a, const Clip *b, float much, float fps, bool looped, unsigned threads, Clip *out, const char **why);
+
+// ---- settle.c: a pose changed as little as may be until what is asked of its skin holds
+/// A joint that gives about up to three axes, each one number of the search.
+typedef struct { size_t joint, from, n; V3 axes[3]; float ends[3][2]; } SettleGive;
+LIST(SettleGive, SettleGives);
+typedef struct { size_t give; float by; } SettleLed;
+LIST(SettleLed, SettleLeds);
+LIST(SettleLeds, SettleLedLists);
+typedef struct { size_t bone; Ats fingers; } SettleHand;
+typedef struct { size_t from, to; float thick[2]; } Flesh;
+typedef struct {
+    const Figure *f;
+    size_t pelvis, n, head;
+    SettleGives gives;
+    SettleLedLists lead;        // for each bone, the joints that move it and how much of their turn it has
+    Xfs rest_moves; Pose rest;
+    float size;
+    Floats ease;
+    SettleHand hands[2]; size_t many;
+    Flags need, finger;         // finger: of each number, whether it bends one
+    Flesh flesh[6]; size_t thick;
+} Settling;
+typedef struct { size_t at; V3 to; } Pin;
+/// One part at rest on a surface; settle.rs says what each number is.
+typedef struct { size_t part, on; float by; Pin pins[3]; size_t many; float flat, less, high, grip; } SettleRest;
+LIST(SettleRest, SettleRests);
+typedef struct { size_t of; float by; } Much;
+LIST(Much, Muches);
+typedef struct { size_t bone; V3 at; Quat turn; float by; } Kept;
+LIST(Kept, Kepts);
+typedef struct { SettleRests rests; Ats near; float clear; Muches lift, beside; Kepts hold; } SettleAsk;
+bool settle_new(Mem *m, const Figure *f, RestParts parts, Settling *out, const char **why);
+void settle_pose(const Settling *j, Pose from, const float *x, Pose out);
+Xfs settle_moves(Mem *m, const Settling *j, Pose globals);
+V3 settle_flesh(const Settling *j, Pose globals, V3s at, V3 by);           // how far points of a hand are in the legs or the trunk, and the way out along the ground
+void settle_least(const Settling *j, Pose from, float *x, RestParts parts, const Stage *stage, const SettleAsk *ask, const float *near, float hard, int steps);
+float settle_looks(const RestPart *part, const Settling *j, Pose globals, V3 out);
+float settle_flat(const RestPart *part, float looks);
+
+// ---- touch.c: hands, knees, elbows, seat and feet put on what they rest on and kept there
+typedef struct { size_t bone; Floats by; } TouchHeld;                       // a bone and how much each frame has it where an earlier step put it
+LIST(TouchHeld, TouchHelds);
+typedef struct { Words parts; float start, end, fade; TouchHelds held; } TouchAsk;     // parts: all of them when empty
+/// One stay of a part on a surface, both frames in it; past a loop's end it goes on from its start.
+typedef struct { size_t part, on, from, to; } Stay;
+LIST(Stay, Stays);
+typedef struct { bool is; float far; size_t of, at; V3 out; } Lowest;       // the nearest surface to a part, and the point of its skin that is
+LIST(Lowest, Lowests);
+LIST(V3s, V3Lists);
+typedef struct { Lowests low; V3Lists at; } Lie;                        // how a body's parts lie to what is round them, a frame
+LIST(Lie, Lies);
+Lies touch_lie(Mem *m, const Settling *j, const Clip *c, RestParts parts, const Stage *stage, bool fine, unsigned threads);
+Stays touch_stays(Mem *m, Lies lies, RestParts parts, const Stage *stage, float size, float fps, float loose, bool round);
+bool touch_lay(Mem *m, const Figure *f, Clip *c, const TouchAsk *ask, unsigned threads, const char **why);
+void touch_settle(Mem *m, Clip *c, const Settling *j, RestParts parts, const Stage *stage, Stays runs, const TouchAsk *ask, int times, unsigned threads);
+RigFindings touch_wrong(Mem *m, const Figure *f, const Clip *c, unsigned threads);
+LIST(V2s, V2Lists);
+V2Lists touch_carriers(Mem *m, const Figure *f, const Clip *c, float near, unsigned threads);    // where hands, knees, a seat carry it, a frame; empty: only feet may
+bool prop_busy(const Clip *c, Ats bones, size_t of, float t);               // whether a hand is busy with a thing of the scene (from 1) at a time (grab::busy)
