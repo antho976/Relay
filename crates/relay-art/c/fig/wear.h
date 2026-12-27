@@ -1,5 +1,5 @@
 // What is cut to a body or made on it: garments cut from its skin, shoes and gloves (make.rs, its parts "clothes" and "gloves", and what comes of
-// them later on). Cloth that is let fall is not in C here yet.
+// them later on).
 #pragma once
 #include "fig/body.h"
 #include "dress/fitted.h"
@@ -13,6 +13,8 @@ bool fig_fitted(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, Po
 bool fig_boot_top(Mem *m, const RFigureRecipe *r, const Figure *f, Pose g, float out[2]);
 void fig_boot_finer(Mem *m, Figure *f, const float near[2]);
 SharesList fig_fit_held(Mem *m, const Fits *fits, size_t which, const Mesh *mesh, Ats own);
-/// The skin in shoes and gloves gives way to them and is covered by them; parts from `shod` on are theirs.
-void fig_shod(Mem *m, const Fits *fits, Figure *f, Mesh *mesh, Hangs *skin, Ids part, uint32_t shod, Flags *covered);
-void fig_fit_marks(Mem *m, const Fits *fits, Figure *f, Mesh *mesh, Ids part, Ids side, uint32_t shod);
+/// A garment, by its mesh: how many parts were on when it was put on, how thick it is, whether it hides what is under it.
+typedef struct { size_t mesh, nth; float thick; bool hide; } FigWorn;
+LIST(FigWorn, FigWorns);
+/// The skin in shoes and gloves gives way to them and is covered by them; parts from `shod` on are theirs. Trousers go into a boot or lie over a shoe.
+void fig_shod(Mem *m, const Fits *fits, FigWorns worn, Figure *f, Mesh *mesh, Hangs *skin, Ids part, uint32_t shod, Flags *covered, unsigned threads);

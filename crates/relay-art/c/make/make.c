@@ -110,6 +110,7 @@ static bool make_in(MakeTool *t, Mem *m, Mem *own, MakeNeeds *needs, const MakeA
     RSpan at = {0};
     Why unread = make_files(own, ask->root, &r->files, &needs->files, &at);
     if (unread) return told(m, wrong, at, unread);
+    make_cloths(needs, &said);
     Ones all = {0};
     Ids plain = {0}, painted = {0};
     for (size_t i = 0; i < r->assets.n; i++) {
@@ -150,7 +151,7 @@ static bool make_in(MakeTool *t, Mem *m, Mem *own, MakeNeeds *needs, const MakeA
         if (end) { *end = 0; char *lod = strstr(name, "_LOD"); if (lod && !strncmp(name, all.p[i].name, strlen(all.p[i].name)) && (size_t)(lod - name) == strlen(all.p[i].name)) *lod = 0; if (!wanted(ask, name)) continue; }
         if (!put(m, out, f, wrong)) return false;
     }
-    return make_figures(needs, m, own, &said, ask, out, notes, wrong) && tiles(t, m, own, r, ask, out, wrong);
+    return make_figures(needs, m, &said, ask, out, notes, wrong) && tiles(t, m, own, r, ask, out, wrong);
 }
 bool make_recipe(MakeTool *t, Mem *m, const MakeAsk *ask, MakeFiles *out, MakeNotes *notes, MakeWrong *wrong) {
     Mem own;

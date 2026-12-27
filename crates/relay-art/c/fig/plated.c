@@ -5,6 +5,8 @@
 #include "dress/wear.h"
 #include "fig/say.h"
 #include "human/grow.h"
+#include "dress/press.h"
+bool call_garb_cord(const RShape *of), call_garb_worn(const RShape *of);      // call/figure.h, which has other words for what a body is
 #include "over/over.h"
 
 LIST(const Figure *, Bodies);
@@ -21,6 +23,11 @@ static bool mostly(const Hang *h, Floats on) {
     return h->c[b].by > 0.f && AT(on, h->c[b].bone) != WEAR_NOT;
 }
 static const PlateMade *plate_of(const FigPlates *l, size_t i) { if (i >= l->n) give_up("a plate that is not there"); return (const PlateMade *)l->made + i; }
+static Figure on_skin(Mem *m, const Mesh *mesh, const Figure *under, Ats every, unsigned threads) {
+    Figure o = {.mesh = mesh_triangulate(m, mesh)}; const SharesList w = grow_copied(m, o.mesh.at, under, every, (Flags){0}, threads);
+    for (size_t v = 0; v < w.n; v++) PUSH(m, o.skin, rig_hang_on(w.p[v], 4));
+    return o;
+}
 bool fig_plated(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const PlaceAsk *places, float size, Figure *f, Pose g, const Figure *under, FigSlot slot, FigMeshes *meshes, Flags on, FigWholes *whole, FigPlates *out, RSpan *at, const char **why) {
     *out = (FigPlates){.first = meshes->n, .size = size};
     if (!r->plates.n) return true;
@@ -30,24 +37,47 @@ bool fig_plated(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const PlaceAs
     // The whole skin, what is hidden of it too: a plate over a hidden chest is as far out as over a bare one.
     for (size_t i = 0; under && i < meshes->n; i++) if (AT(on, i)) {
         size_t cap = 0; Figure *b = mem_grow(m, NULL, &cap, 1, sizeof *b);
-        *b = (Figure){.mesh = mesh_triangulate(m, &meshes->p[i])};
-        SharesList w = grow_copied(m, b->mesh.at, under, every, (Flags){0}, n->threads);
-        for (size_t v = 0; v < w.n; v++) PUSH(m, b->skin, rig_hang_on(w.p[v], 4));
+        *b = on_skin(m, &meshes->p[i], under, every, n->threads);
         PUSH(m, body, b);
     }
+    Bodies worn = {0}, tight = {0}; bool dressed = false; size_t many = 0;
+    SIZED(m, worn, r->parts.n);
+    FILL(worn, NULL);
     for (size_t i = 0; i < r->plates.n; i++) {
         const RPlateRecipe *p = &r->plates.p[i];
         *at = p->span;
         if (!under) { *why = rig_words(m, "%s: a plate needs a body: human(), grown muscles or a base()", fig_word(m, p->name)); return false; }
+        for (; many < p->after && many < r->parts.n; many++) {
+            const RPart *w = &r->parts.p[many].part; Mesh made; size_t cap = 0;
+            if (!call_garb_worn(&w->shape) || call_garb_cord(&w->shape)) continue;
+            *at = w->span;
+            if (!n->part(n->of, m, w, f->name, 0, 0, 0, &made, why)) { *why = rig_words(m, "%s: %s", fig_word(m, w->mat), *why); return false; }
+            Figure *b = mem_grow(m, NULL, &cap, 1, sizeof *b);
+            *b = on_skin(m, &made, under, every, n->threads);
+            worn.p[many] = b;
+            dressed = true;
+        }
         PlateSlots s; s.mat = slot.slot(slot.of, fig_word(m, p->mat)); s.trim = s.mat;
         if (p->trim.is) s.trim = slot.slot(slot.of, fig_word(m, p->trim.v));
         PUSH(m, slots, s);
         PUSH(m, straps, p->straps ? slot.slot(slot.of, fig_word(m, p->straps->mat)) : UINT32_MAX);
     }
-    const PlateAsk ask = {n->near, places}; const PlateSkins none[2] = {{NULL, 0}, {NULL, 0}};
+    const PlateAsk ask = {n->near, places}; const PlateSkins both[2] = {{worn.p, worn.n}, {NULL, 0}}; PlateSkins lies[2];
+    if (dressed) {
+        // Under what is strapped over them clothes lie flat; what hangs from a belt hangs over them as they fall.
+        Tri3s all = {0};
+        for (size_t i = 0; i < body.n; i++) for (size_t t = 0; t < faces_of(&body.p[i]->mesh); t++) PUSH(m, all, corners(&body.p[i]->mesh, t));
+        const Bvh skin = bvh_new(m, all, n->threads);
+        for (size_t i = 0; i < worn.n; i++) {
+            size_t cap = 0; Figure *b = NULL;
+            if (worn.p[i]) { b = mem_grow(m, NULL, &cap, 1, sizeof *b); *b = *worn.p[i]; b->mesh.at = press_drawn(m, b->mesh.at, &skin, 0.007f * size, n->threads); }
+            PUSH(m, tight, b);
+        }
+    }
+    lies[0] = both[0]; lies[1] = (PlateSkins){tight.p, tight.n};
     bool gorget = false; PlatesMade made_ = {0};
     for (size_t i = 0; i < r->plates.n; i++) gorget |= recipe_is(r->plates.p[i].name, "gorget");
-    if (!plate_all(m, r->plates, f, g, (PlateSkins){body.p, body.n}, none, slots.p, fig_spares(r), &ask, n->threads, &made_, &which, why)) { *at = r->plates.p[which].span; *why = rig_words(m, "%s: %s", fig_word(m, r->plates.p[which].name), *why); return false; }
+    if (!plate_all(m, r->plates, f, g, (PlateSkins){body.p, body.n}, lies, slots.p, fig_spares(r), &ask, n->threads, &made_, &which, why)) { *at = r->plates.p[which].span; *why = rig_words(m, "%s: %s", fig_word(m, r->plates.p[which].name), *why); return false; }
     out->made = made_.p; out->n = made_.n;
     for (size_t i = 0; i < r->plates.n; i++) {
         const RPlateRecipe *p = &r->plates.p[i]; PlateMade *made = &AT(made_, i); const uint32_t k = (uint32_t)meshes->n; const char *name = fig_word(m, p->name);
@@ -59,8 +89,11 @@ bool fig_plated(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const PlaceAs
             for (size_t o = 0; o < p->over.n; o++) { bool held = false; for (size_t h = 0; h < p->hold.c[1].n; h++) held |= recipe_alike(p->hold.c[1].p[h].a, p->over.p[o]); if (held) PUSH(m, round, fig_word(m, p->over.p[o])); }
             if (!round.n) for (size_t o = 0; o < p->over.n; o++) PUSH(m, round, fig_word(m, p->over.p[o]));
             if (!wear_bones(m, f, round, n->near, &of, why)) { *at = p->span; *why = rig_words(m, "%s: %s", name, *why); return false; }
-            for (size_t b = 0; b < body.n; b++) for (size_t t = 0; t < faces_of(&body.p[b]->mesh); t++) {
-                const Figure *u = body.p[b]; const uint32_t *v = &AT(u->mesh.corners, u->mesh.from.p[t]);
+            Bodies all = {0}; const Bodies *beside = p->hang ? &worn : &tight;
+            for (size_t b = 0; b < body.n; b++) PUSH(m, all, body.p[b]);
+            for (size_t b = 0; b < beside->n && b < p->after; b++) if (beside->p[b]) PUSH(m, all, beside->p[b]);
+            for (size_t b = 0; b < all.n; b++) for (size_t t = 0; t < faces_of(&all.p[b]->mesh); t++) {
+                const Figure *u = all.p[b]; const uint32_t *v = &AT(u->mesh.corners, u->mesh.from.p[t]);
                 if (mostly(&AT(u->skin, v[0]), of) && mostly(&AT(u->skin, v[1]), of) && mostly(&AT(u->skin, v[2]), of)) PUSH(m, near, corners(&u->mesh, t));
             }
             if (strap_make(m, p, made, before.p, before.n, gorget, near, size, (uint32_t[2]){straps.p[i], slots.p[i].trim}, n->threads, &s)) {
@@ -111,9 +144,15 @@ SharesList fig_plate_held(Mem *m, const FigPlates *l, size_t which, const Mesh *
     for (size_t i = 0; i < own.n; i++) PUSH(m, of, on ? AT(on->data.f32, own.p[i]) : 0.f);
     return plate_held(m, of, plate_of(l, which)->lames);
 }
-Flags fig_plate_pressed(Mem *m, const RFigureRecipe *r, const FigPlates *l, const Figure *f, const Mesh *mesh, Hangs *skin, Flags of, unsigned threads) {
-    Ats after = {0}; OverStraps on = {0};
-    for (size_t v = 0; v < of.n; v++) PUSH(m, after, of.p[v] ? 0 : NO_BONE);
+Tri3s fig_plate_strapped(Mem *m, const RFigureRecipe *r, const FigPlates *l, size_t after) {
+    Tri3s o = {0};
+    for (size_t i = 0; i < l->n; i++) { const RPlateRecipe *p = &r->plates.p[i]; if (p->after > after && !p->hang && !p->helm.is) for (size_t t = 0; t < plate_of(l, i)->outer.n; t++) PUSH(m, o, plate_of(l, i)->outer.p[t]); }
+    return o;
+}
+Tri3s fig_plate_outer(const FigPlates *l, size_t which) { return plate_of(l, which)->outer; }
+size_t fig_plate_named(const RFigureRecipe *r, const char *name) { for (size_t i = 0; i < r->plates.n; i++) if (recipe_is(r->plates.p[i].name, name)) return i; return NO_BONE; }
+Flags fig_plate_pressed(Mem *m, const RFigureRecipe *r, const FigPlates *l, const Figure *f, const Mesh *mesh, Hangs *skin, Ats after, unsigned threads) {
+    OverStraps on = {0};
     for (size_t i = 0; i < l->n; i++) {
         const PlateMade *x = plate_of(l, i); const RPlateRecipe *p = &r->plates.p[i];
         if (!p->hang && !p->helm.is && AT(x->lames, 0).n == 1 && x->frames.n == 1 && x->outer.n && x->rim.n) PUSH(m, on, over_strap(m, x->lames.p[0].p[0].bone, p->after, x->outer, x->rim, threads));
@@ -138,7 +177,7 @@ static void ways(Mem *m, const Figure *f, Flags *left, Flags *clavicle, Flags *b
         PUSH(m, *below, h);
     }
 }
-void fig_plate_hides(Mem *m, const RFigureRecipe *r, const FigPlates *l, const Figure *f, const Mesh *mesh, Hangs skin, Ids part, Ids side, size_t shod, Flags *covered, unsigned threads) {
+void fig_plate_hides(Mem *m, const RFigureRecipe *r, const FigPlates *l, const Figure *f, const Mesh *mesh, Hangs skin, Ids part, Ids side, Ats below_, Floats turned, Flags *covered, unsigned threads) {
     bool any = false;
     for (size_t i = 0; i < r->plates.n; i++) any |= r->plates.p[i].hide;
     if (!any) return;
@@ -153,7 +192,7 @@ void fig_plate_hides(Mem *m, const RFigureRecipe *r, const FigPlates *l, const F
         const uint8_t not = one && of ? (uint8_t)(3 - of) : 0;
 #define OTHER(me, sk, t) ({ bool o_ = false; for (uint32_t c_ = (me)->from.p[t]; not && c_ < (me)->from.p[(t) + 1]; c_++) o_ |= AT(left, AT(sk, AT((me)->corners, c_)).c[0].bone) == not; o_; })
         for (size_t t = 0; t < was; t++) PUSH(m, a, OTHER(&f->mesh, f->skin, t) ? 0.f : 1.f);
-        for (size_t t = 0; t < part.n; t++) PUSH(m, b, part.p[t] < shod && !OTHER(mesh, skin, t) ? 1.f : 0.f);
+        for (size_t t = 0; t < part.n; t++) PUSH(m, b, AT(below_, part.p[t]) != NO_BONE && r->plates.p[i].after >= below_.p[part.p[t]] && !OTHER(mesh, skin, t) ? AT(turned, t) : 0.f);
         const Bvh tree = bvh_new(m, tris, threads);
         Ids gone = over_under(m, &own, &tree, x->rim, (Floats){0}, a, threads);
         for (size_t t = 0; t < gone.n; t++) AT(*covered, gone.p[t]) = 1;
@@ -186,4 +225,9 @@ void fig_plate_stiff(Mem *m, const RFigureRecipe *r, Figure *f) {
         if (!mesh_set(m, &f->mesh, "leather", BY_FACE, &d)) give_up("a layer of another length");
     }
     harness_stiffen(m, f);
+}
+const char *fig_placed(Mem *m, const Figure *f, Pose g, const char *said, NearAsk near, const PlaceAsk *places, unsigned threads, V3 *out);
+const char *fig_placed(Mem *m, const Figure *f, Pose g, const char *said, NearAsk near, const PlaceAsk *places, unsigned threads, V3 *out) {
+    const PlateAsk ask = {near, places}; const char *why = NULL;
+    return plate_place(m, f, g, said, &ask, threads, out, &why) ? NULL : why;
 }

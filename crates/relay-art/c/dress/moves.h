@@ -14,9 +14,6 @@ struct Girth { GirthHalf half[2]; float size; };             // that of the hips
 bool hoop_needed(Mem *m, const Figure *f, bool wide, struct Girth *out);
 /// Turns each upper arm of a clip out until its elbow, forearm and hand are clear, evenly over the frames about it. The poses are changed.
 void hoop_clear(Mem *m, const Figure *f, Clip *c);
-/// What c/fig calls them until it says hoop_ too: girth_ is c/forge's word.
-#define girth_needed hoop_needed
-#define girth_clear hoop_clear
 
 // ---- veil.c
 /// The wall with that before the face of `f`, for hair to swing on; as it was for one who has no such head.

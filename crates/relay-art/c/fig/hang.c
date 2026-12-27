@@ -1,5 +1,6 @@
 // What hangs on a figure and what is let go, with the assets of the recipe they are made of: what src/engine.rs hands to src/physics
 // (`assets_of`, `simulated` and the hung of `figure_of`), and the paint that comes with an asset (`put_on` of src/physics/bake.rs).
+#include "dress/harness.h"
 #include "physics/physics.h"
 #include "fig/body.h"
 #include "fig/say.h"
@@ -92,3 +93,4 @@ bool fig_let_go(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, Fi
 bool fig_fallen(Mem *m, const Figure *f, Clip *c, const RRagdoll *want, NearAsk near, const LevelAsk *level, unsigned threads, const char **why) {
     return phys_ragdoll(m, f, f, c, want, near, level, threads, why);       // no hair has grown yet
 }
+void fig_plumb(Mem *m, Figure *f, size_t joint, size_t up, V3 at, V3 side, V3s pts) { PUSH(m, f->hung, harness_plumb(m, f->joints, joint, up, at, side, pts)); }
