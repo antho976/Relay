@@ -15,9 +15,9 @@ type Hull = extern "C" fn(M, List<V3>, *mut List<V3>, *mut List<[u32; 3]>) -> bo
 extern "C" {
     fn lain_down(a: *const CMesh, put: *const [[f64; 4]; 3], turned: V3_, hull: Hull, out: *mut [[f64; 4]; 3]) -> bool;
     fn lain_wrong(a: *const CMesh, put: *const [[f64; 4]; 3], turned: V3_, scale: f32, up: *const f32, hull: Hull, out: *mut [u8; 160]) -> bool;
-    fn beside_same(a: *const [V3; 2], b: *const [V3; 2]) -> bool;
-    fn beside_box(at: *const List<V3>, put: *const [[f64; 4]; 3]) -> [V3; 2];
-    fn beside_mesh(m: M, a: *const CMesh, threads: u32) -> CMesh;
+    fn around_same(a: *const [V3; 2], b: *const [V3; 2]) -> bool;
+    fn around_box(at: *const List<V3>, put: *const [[f64; 4]; 3]) -> [V3; 2];
+    fn around_mesh(m: M, a: *const CMesh, threads: u32) -> CMesh;
     fn took_open(t: *mut CTook, m: M);
     fn took_close(t: *mut CTook);
     fn took_add(t: *mut CTook, lap: u32, seconds: f64);
@@ -81,7 +81,7 @@ pub fn rests() {
         let mut a = if i % 2 == 0 { scenes::shape(&mut r, 1 + i % 3) } else { thing(&mut r, i) };
         a.layers.clear();
         let b = a.weld(1e-6);
-        let c = unsafe { beside_mesh(&mut *m, mesh(&a, &mut k), 1 + i as u32 % 4) };
+        let c = unsafe { around_mesh(&mut *m, mesh(&a, &mut k), 1 + i as u32 % 4) };
         same!((&*b.positions, &*b.face_offsets, &*b.corner_verts), (c.at, c.from, c.corners), "beside {i}");
         let l = |n: &[u8]| c.layers.get().iter().find(|l| unsafe { std::ffi::CStr::from_ptr(l.name) }.to_bytes() == n).unwrap().data.list;
         let n = l(b"normal");
@@ -89,12 +89,12 @@ pub fn rests() {
         same!(vec![0u32; b.faces()], l(b"mat"), "beside {i}: materials");
         let xf = Xf::at_rot(r.v3(3.).map(f64::from), r.v3(180.).map(f64::from));
         let x = around::boxed(a.positions.iter().map(|p| xf.point(*p)));
-        same!(x, unsafe { beside_box(&List::of(&a.positions), &xf.0) }, "beside {i}: its box");
+        same!(x, unsafe { around_box(&List::of(&a.positions), &xf.0) }, "beside {i}: its box");
         for _ in 0..200 {
             let (lo, size) = (r.v3(0.7), r.v3(0.6));
             let y: [V3; 2] = [std::array::from_fn(|k| x[0][k] + lo[k] * 0.4), std::array::from_fn(|k| x[1][k] + size[k] * 0.4)];
             one += (around::shared(&x, &y) > 0.5) as usize;
-            same!(around::shared(&x, &y) > 0.5, unsafe { beside_same(&x, &y) }, "beside {i}: one thing");
+            same!(around::shared(&x, &y) > 0.5, unsafe { around_same(&x, &y) }, "beside {i}: one thing");
         }
     }
     println!("beside: {one} of 80000 are one thing");
