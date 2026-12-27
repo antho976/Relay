@@ -234,6 +234,7 @@ def ends():
         was, s.program = s.program, d + "/relay-art"
         p, path, l = s.serve("new.sock")
         s.program = was
+        l.ask({"op": "ping"}); time.sleep(2.5)      # it has looked at its own file once: only after that is another one new
         shutil.copy2(was, d + "/new"); os.replace(d + "/new", d + "/relay-art")
         out.append((p.wait(20), os.path.exists(path)))
     alike("replaced", *out)
@@ -249,7 +250,9 @@ def ends():
         p = subprocess.Popen([s.program, "--local", "build", "slow.star"], cwd=s.root, env={**s.env, "RELAY_ART_THREADS": "1"}, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         time.sleep(.4); p.send_signal(signal.SIGTERM)
         o, e = p.communicate(timeout=30)
-        out.append((p.returncode, o, re.sub(r"after about \d+ s, at: .*?\. It", "after about S s, at: W. It", s.plain(e.decode()))))
+        # Its call may come to its end, and print that nobody waited, in the moment before the program goes: either may, in both programs.
+        end = (143, b"") if p.returncode == 1 and b'"ended":"nobody waited for it any more"' in o else (p.returncode, o)
+        out.append((*end, re.sub(r"after about \d+ s, at: .*?\. It", "after about S s, at: W. It", s.plain(e.decode()))))
     alike("told to end", *out)
 
 def children(pid):
