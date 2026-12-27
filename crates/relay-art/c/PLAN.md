@@ -29,7 +29,12 @@ a change is built in about a second, with the same models, pictures and files as
 
 ## Numbers
 `-ffp-contract=off`, no fast-math; float stays float (`1.f`), sums in the Rust's order, `least`/`most`/`within` for min, max and clamp (what
-Rust does with a NaN), Rust's saturating casts through helpers. sin, exp and the like are the system's, as the Rust's are.
+Rust does with a NaN; of 0 and -0 the second of the two, which Rust leaves open and rustc 1.100 does), Rust's saturating casts through helpers. sin, exp and the like are the system's, as the Rust's are.
+
+What every part shares is in `base/vec.h` (points, triangles, plain lists, V3 with the short names, D3 with a d before them, `Xf`,
+`rank` for Rust's `total_cmp`, `whole` for its `as i64`) and `base/sort.h`. Where the order a Rust sort leaves is part of the answer its
+steps are carried over: `select_nth_unstable_by` is (mesh/winding.c), as it is in core 1.100; a newer Rust may change it.
+A list that is written byte by byte in a hot loop: take the lists into locals first, or all of them are read again after each byte.
 
 ## The order
 | Wave | Parts | Why now |
@@ -49,5 +54,12 @@ and the recipe language runs every recipe of the repository as the Rust's does. 
 | Part | Rust lines | C | Compared | Checks | Speed |
 |---|---|---|---|---|---|
 | cloth: the fall, layers, contact | 1,240 | cloth/ | 213 real falls, bit for bit | clean | 79 to 86 % of the Rust's time |
+| mesh: points and faces, weld, triangles, edges, report, winding, the four trees | 2,870, and 1,080 of earcutr | mesh/, base/vec, base/sort | MESHLINE | clean | weld 54 to 91 %, trees 90 to 99 %, rays 71 to 107 % |
+
+Where mesh is not the Rust, on purpose: a mesh with places that are not there is refused by `mesh_wrong` (the Rust stops at it); a face of
+five corners or more whose corners are no numbers is cut as a fan (the Rust's cutter stops); a point as far off as cells can be counted has none beside it (the Rust's weld stops, or wraps round); a face of no corners stays as it is
+when turned over (the Rust gives it one). No hash map's order shows in what relay-mesh makes: it has none. A NaN is a NaN, whichever.
 
 ## Later (ideas, not now)
+- `Bvh::ray` and `meets` given `f32::MAX` as the limit go through the whole tree where nothing is met: a box that is missed is
+  "at" f32::MAX, which is not past the limit. 340 us a ray in place of under one, at 30,000 triangles. The same in both; the Rust could have it mended too.

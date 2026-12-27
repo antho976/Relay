@@ -35,13 +35,21 @@ fn what_the_recipes_make() {
     let e = Engine::default();
     let (mut meshes, mut faces, mut n) = (0, 0, 0);
     let mut look = |name: String, m: &Mesh| {
-        let threads = [1, 8][meshes % 2];
-        n += both::mesh_ops(&name, m, threads) + both::trees(&name, &both::tris_of(m), threads, 60);
+        let (threads, t) = ([1, 8][meshes % 2], std::time::Instant::now());
+        n += both::mesh_ops(&name, m, threads);
+        // Of the largest every eighth: a tree is held against another by its writing, which is slow.
+        if m.faces() < 20_000 || m.faces() < 250_000 && meshes % 8 == 0 { n += both::trees(&name, &both::tris_of(m), threads, 60); }
+        if t.elapsed().as_secs() > 5 { println!("{name}: {} faces, {:.0} s", m.faces(), t.elapsed().as_secs_f64()); }
         (meshes, faces) = (meshes + 1, faces + m.faces());
     };
-    for (file, only) in [("home.star", &[][..]), ("modelling.star", &[]), ("sculpt.star", &[]), ("physics.star", &[]), ("robots.star", &[])] {
+    for file in ["home.star", "modelling.star", "sculpt.star", "physics.star", "robots.star"] {
         let text = std::fs::read_to_string(format!("recipes/{file}")).expect("a recipe");
-        let (r, out, _) = e.build(file, &text, only).unwrap_or_else(|e| panic!("{file}: {e}"));
+        let t = std::time::Instant::now();
+        // Unpainted: it is the shapes that are asked about, and painting them takes minutes.
+        let mut r = (*e.recipe(file, &text).unwrap_or_else(|e| panic!("{file}: {e}"))).clone();
+        for a in &mut r.assets { a.texture = None; }
+        let out = e.make(None, &r, &[]).unwrap_or_else(|e| panic!("{file}: {e}"));
+        println!("{file}: {} made in {:.0} s", out.len(), t.elapsed().as_secs_f64());
         for a in r.assets.iter().filter(|a| a.done.is_some()) {
             // A part that wants a file is seen in its asset below.
             for (i, m) in relay_art::build::part_meshes(a, &Default::default()).unwrap_or_default().iter().enumerate() { look(format!("{file}, {} part {i}", a.name), m); }
