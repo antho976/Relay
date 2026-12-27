@@ -78,7 +78,9 @@ fn all(name: &str, asks: Vec<Value>) {
     let only = std::env::var("ONLY").unwrap_or_default();
     for a in asks { if a.to_string().contains(&only) { let t = std::time::Instant::now(); let what = a.to_string(); r.ask(a); if t.elapsed().as_secs() > 5 { println!("{what}: {:.0?}", t.elapsed()) } } }
     let met: Vec<usize> = MET.iter().map(|m| m.swap(0, Relaxed)).collect();
-    println!("{name}: {} pictures: with hair {}, glows {}, air {}, a sky {}, a view {}, on their way {}, crowds {}, pools {}; seconds {:.2?}", DRAWN.swap(0, Relaxed), met[0], met[1], met[2], met[3], met[4], met[5], met[6], met[7], std::mem::take(&mut *TOOK.lock().unwrap()));
+    let drawn = DRAWN.swap(0, Relaxed);
+    assert!(drawn > 0, "{name}: nothing was drawn, so nothing was held against anything");
+    println!("{name}: {} pictures: with hair {}, glows {}, air {}, a sky {}, a view {}, on their way {}, crowds {}, pools {}; seconds {:.2?}", drawn, met[0], met[1], met[2], met[3], met[4], met[5], met[6], met[7], std::mem::take(&mut *TOOK.lock().unwrap()));
 }
 
 const THINGS: &str = r##"
