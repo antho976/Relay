@@ -279,7 +279,7 @@ fn armed() {
 const SUITS: &[&str] = &[
     "f.human(masc=.9, tris=6000)\nf.armor(['pauldron', 'poleyn', 'gauntlet', 'breastplate', 'faulds', 'tasset', 'sabaton', 'cuisse', 'greave'], 'Steel', straps=2, strap='Leather')",
     "f.human(masc=.2, height=1.6, tris=6000)\nf.armor(['breastplate', 'backplate', 'gorget', 'rerebrace', 'pauldron', 'vambrace', 'couter', 'faulds', 'tasset', 'helm'], 'Steel', trim='Brass', straps=2, strap='Leather')",
-    "f.human(masc=.6, height=2.1, tris=6000)\nf.armor(['breastplate', 'gorget_back', 'gorget', 'besagew', 'poleyn', 'sabaton', 'pauldron', 'gauntlet'], 'Steel', flutes=5, border=.008, step=.0008, straps=1, strap='Leather')",
+    "f.human(masc=.6, height=2.1, tris=6000)\nf.armor(['breastplate', 'backplate', 'plackart', 'gorget', 'poleyn', 'sabaton', 'pauldron', 'gauntlet'], 'Steel', flutes=5, border=.008, step=.0008, straps=1, strap='Leather')",
 ];
 /// Every plate and its straps on bare skin and over clothes; those with other numbers; and the words of a place.
 #[test]

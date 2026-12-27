@@ -476,6 +476,13 @@ static struct Sway smaller(Mem *m, const struct Sway *s, float k) {
 static void sized(const Joint *j, Trs *t, float k) { t->t = mul(t->t, k); if (j->parent == NO_BONE) { t->t = quat_turn(STILL, t->t); t->r = quat_mul(STILL, t->r); } }
 static inline float mm(float x, float k) { return roundf(x * k * 10.f) / 10.f; }
 Why swing_all(Mem *m, const Figure *f, Sways sways, Clips clips, const LevelAsk *levels, bool quick, unsigned threads, Swings *out) {
+    // With no point that is free there is nowhere to put a bone; the Rust stops at that.
+    for (size_t i = 0; i < sways.n; i++) {
+        const struct Sway *of = &sways.p[i];
+        bool any = of->rope;
+        for (size_t v = 0; v < of->s.free.n && !any; v++) any = of->s.free.p[v] > 0.f;
+        if (!any) return "it is held all over, so nothing of it hangs free to swing: pin one side of it only (pin=\"top\"), or leave out swing=";
+    }
     const float k = swing_big(m, f);
     if (k == 1.f) return swung_at(m, f, sways, clips, levels, 1.f, quick, threads, out);
     // One much larger than a person is made and moved at a person's size, and brought back.
