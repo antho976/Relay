@@ -1,0 +1,226 @@
+// A body with all its recipe asks of it done: sparser versions, its clips, what its materials are, and the files of it. src/engine.rs `figure_of`,
+// with `take` of src/rig/act.rs.
+#include "fig/ask.h"
+#include "fig/body.h"
+#include "fig/fig.h"
+#include "fig/say.h"
+#include "dress/moves.h"
+#include "roam/roam.h"
+
+NearAsk call_near(Star *s);                                       // call/figure.h, which has other words for what a body moves by
+/// What a clip needs that is not here is told of it when it is made, as those who are asked for it cannot fail.
+typedef struct { const FigNeeds *n; const char *lacks; } Clipping;
+
+// ---- what a clip asks for
+static bool stands(void *of, Mem *m, const Figure *f, const char *stance, Pose *out, const char **why) {
+    Clipping *k = of; Clip c = {.fps = 30.f, .frames = member_still(m, f, 1)};
+    const RPlay p = {.what = PLAY_WHAT_STANCE, .kind = recipe_words(stance), .seconds = {true, .1}, .power = 1., .seed = 1, .count = 1}; const PlayHelp h = {k->n->near, 1, NULL, NULL};
+    if (!show_play(m, f, &c, &p, 1, true, false, (Pose){0}, &h, why)) return false;
+    *out = c.frames.p[0];
+    return true;
+}
+static void lives(void *of, Mem *m, const Figure *f, Clip *c, const RPlay *plays, size_t n, Jsons did, double begin) {
+    Words plain = moved_plains(m, f);
+    (void)c; (void)plays; (void)n; (void)did; (void)begin;
+    if (f->morphs.n || moved_find(plain, "eye_l") != NO_BONE || moved_find(plain, "eye_r") != NO_BONE) ((Clipping *)of)->lacks = "a face that lives as its body acts";
+}
+static bool any_much(const Floats much[2], size_t many) { for (size_t a = 0; a < many && a < 2; a++) for (size_t i = 0; i < much[a].n; i++) if (much[a].p[i] > 1e-3f) return true; return false; }
+static void on_thighs(void *of, Mem *m, const Figure *f, Pose rest, Poses p, const size_t (*arms)[3], size_t many, const Floats much[2], bool fell, float fps) {
+    (void)m; (void)f; (void)rest; (void)p; (void)arms; (void)fell; (void)fps;
+    if (any_much(much, many)) ((Clipping *)of)->lacks = "hands laid on thighs";
+}
+static void lies_flat(void *of, Mem *m, const Figure *f, Pose rest, Poses p, const size_t (*arms)[3], size_t many, const Floats much[2]) {
+    (void)rest; (void)p;
+    for (size_t a = 0; a < many && a < 2; a++) {
+        Hand h; const char *why; bool any = false;
+        for (size_t i = 0; i < much[a].n; i++) any |= much[a].p[i] > 1e-3f;
+        if (any && fingers_of(m, f, f->joints.p[arms[a][2]].name, (Ids){0}, &h, &why) && fingers_has_fingers(&h)) ((Clipping *)of)->lacks = "hands that lie flat";
+    }
+}
+static void calm(void *of, Mem *m, Poses p, const size_t (*arms)[3], size_t many, const Floats held[2], float most_) {
+    (void)m; (void)held;
+    for (size_t a = 0; a < many; a++) for (int k = 0; k < 3; k++) for (size_t i = 1; i < p.n; i++) {
+        size_t j = arms[a][k];
+        if (!(quat_degrees(quat_mul(quat_inv(AT(p.p[i - 1], j).r), AT(p.p[i], j).r)) <= most_)) { ((Clipping *)of)->lacks = "arms calmed on their way to a lap"; return; }
+    }
+}
+static void girth(void *of, Mem *m, const Figure *f, Clip *c) { (void)of; girth_clear(m, f, c); }
+
+/// The clips an act needs that come before it.
+static void needs(const RAct *a, RTexts *out, Mem *m) {
+#define MORE(t) do { Text t_ = (t); if (t_.n) PUSH(m, *out, t_); } while (0)
+    switch (a->is) {
+        case ACT_USE: if (!a->use.path.is && a->use.clip.is) PUSH(m, *out, a->use.clip.v); break;
+        case ACT_LAYER: PUSH(m, *out, a->layer.clip); break;
+        case ACT_WALK: if (a->walk->start.is) MORE(a->walk->start.v); if (a->walk->stop.is) MORE(a->walk->stop.v); break;
+        case ACT_TURN: MORE(a->turn.stand); break;
+        case ACT_GO: MORE(a->go.start); break;
+        case ACT_PLAY: MORE(a->play->start); break;
+        case ACT_POLISH: if (a->polish->how != POLISH_HOW_CUE) for (size_t i = 0; i < a->polish->names.n; i++) PUSH(m, *out, a->polish->names.p[i]); break;
+        case ACT_ROAM: MORE(a->roam->start); MORE(a->roam->stop); break;
+        default: break;
+    }
+#undef MORE
+}
+static bool staged(Mem *m, const RClipRecipe *r, const FigNeeds *n, Stage *out, RSpan *at, const char **why) {
+    *out = (Stage){0};
+    for (size_t i = 0; i < r->acts.n; i++) {
+        const RActNoSpan *a = &r->acts.p[i];
+        if (a->a.is != ACT_SCENE) continue;
+        out->floored = a->a.scene.floor.is;
+        out->floor = (float)a->a.scene.floor.v;
+        for (size_t k = 0; k < a->a.scene.things.n; k++) {
+            const RTextShape *t = &a->a.scene.things.p[k]; Mesh mesh; const char *bad = NULL, *name = fig_word(m, t->a);
+            if (!n->shape(n->of, m, &t->b, &mesh, &bad)) { *at = a->b.a; *why = strstr(bad, FIG_LATER) ? bad : rig_words(m, "scene(): %s: %s", name, bad); return false; }
+            stage_put(m, out, name, &mesh, false);
+        }
+    }
+    return true;
+}
+static bool clipped(Mem *m, const Figure *f, const RClipRecipe *r, Clips done, const FigNeeds *n, Clip *out, RSpan *at, const char **why) {
+    Clipping k = {n, NULL}; Stage stage; size_t which = 0; const StandAsk stand = {&k, stands};
+    const MadeHelp help = {.act = {.near = n->near, .threads = n->threads, .stand = stand}, .roam = {n->near, stand, {&k, on_thighs, lies_flat, calm}, n->threads}, .of = &k, .lives = lives, .girth = girth};
+    *at = r->span;
+    for (size_t i = 0; i < r->acts.n; i++) {
+        const RAct *a = &r->acts.p[i].a; const char *what = a->is == ACT_RAGDOLL ? "ragdoll()" : a->is == ACT_FACE || a->is == ACT_FACE2 ? "a face that moves" : a->is == ACT_USE && a->use.path.is ? "a clip out of a file" : NULL;
+        if (what) { *at = r->acts.p[i].b.a; *why = rig_words(m, FIG_LATER "%s", what); return false; }
+    }
+    if (!staged(m, r, n, &stage, at, why)) return false;
+    bool ok = made_clip(m, f, r, &stage, done, &help, out, &which, why);
+    // What it would have had of those that lack may be all that is wrong with it.
+    if (k.lacks) { *why = rig_words(m, FIG_LATER "%s", k.lacks); return false; }
+    if (!ok && which < r->acts.n) *at = r->acts.p[which].b.a;
+    return ok;
+}
+/// Those that need no other first, then the rest as soon as what they start from is there; every one knows only those before it.
+static bool clips(Mem *m, const Figure *f, const RClipRecipes *all, const FigNeeds *n, Clips *out, RSpan *at, const char **why) {
+    Clips made = {0}; Flags is = {0}; size_t left = all->n; bool first = true;
+    SIZED(m, made, all->n);
+    SIZED(m, is, all->n);
+    FILL(is, 0);
+    while (left) {
+        Flags now = {0};
+        for (size_t i = 0; i < all->n; i++) {
+            RTexts of = {0}; bool there = !is.p[i];
+            for (size_t a = 0; a < all->p[i].acts.n; a++) needs(&all->p[i].acts.p[a].a, &of, m);
+            if (first && of.n) there = false;
+            for (size_t k = 0; k < of.n && !first; k++) for (size_t j = 0; j < i; j++) if (recipe_alike(all->p[j].name, of.p[k])) { there &= is.p[j]; break; }
+            PUSH(m, now, there);
+        }
+        Clips before = {0}; Ats from = {0};
+        for (size_t i = 0; i < all->n; i++) { PUSH(m, from, before.n); if (is.p[i]) PUSH(m, before, made.p[i]); }
+        for (size_t i = 0; i < all->n; i++) {
+            if (!now.p[i]) continue;
+            // The very list, as far as those that come before it.
+            Clips done = {before.p, first ? 0 : from.p[i], first ? 0 : from.p[i]};
+            if (!clipped(m, f, &all->p[i], done, n, &made.p[i], at, why)) return false;
+            left--;
+        }
+        for (size_t i = 0; i < all->n; i++) is.p[i] |= now.p[i];
+        first = false;
+    }
+    *out = made;
+    return true;
+}
+/// The body as it is before anything is made of what it is of.
+bool fig_made(Mem *m, const RFigureRecipe *r, const FigNeeds *n, FigMade *out, RSpan *at, const char **why) {
+    Figure f; size_t shares = r->done ? r->done->lods.n : 0, cap = 0; Clips made, all = {0};
+    *out = (FigMade){0};
+    if (r->texture) { *at = r->span; *why = FIG_LATER "texture() on a figure"; return false; }
+    // Brows and lashes that `groom()` grows.
+    if ((r->human && r->human->brows && (r->human->bare_brow || r->human->bare_lid)) || r->hairs.is) { *at = r->span; *why = FIG_LATER "hair that grows on a figure"; return false; }
+    if (!fig_body(m, r, n, &f, at, why)) return false;
+    out->many = shares;
+    out->lods = mem_grow(m, NULL, &cap, shares + 1, sizeof *out->lods);
+    *at = r->span;
+    for (size_t i = 0; i < shares; i++) {
+        size_t tris = place((double)faces_of(&f.mesh) * r->done->lods.p[i]);
+        if (!fig_fewer(m, &f, f.clips, tris > 4 ? tris : 4, n->threads, &out->lods[i], why)) return false;
+        out->lods[i].clips = (Clips){0};
+    }
+    if (r->hides.n || r->stains.n || r->inks.n) PUSH(m, f.notes, "skin(), stain() and ink() are painted by texture(), and it has none: nothing of them is there");
+    // In its shoes it stands higher: only now, for all that was fitted was so barefoot.
+    if (f.lift != 0.f) { fig_raised(m, &f); for (size_t i = 0; i < shares; i++) fig_raised(m, &out->lods[i]); }
+    if (!clips(m, &f, &r->clips, n, &made, at, why)) return false;
+    for (size_t j = 0; j < f.joints.n && made.n; j++) if (!strncmp(f.joints.p[j].name, "light_", 6)) { *at = r->span; *why = FIG_LATER "a robot's clips"; return false; }
+    f.blend = (Blends){0};
+    for (size_t i = 0; i < r->blend.n; i++) {
+        Blend b = {fig_word(m, r->blend.p[i].a), {0}};
+        for (size_t k = 0; k < r->blend.p[i].b.n; k++) { const RBlendSample *s = &r->blend.p[i].b.p[k]; PUSH(m, b.of, ((Sample){fig_word(m, s->clip), s->speed, s->direction})); }
+        PUSH(m, f.blend, b);
+    }
+    for (size_t i = 0; i < f.clips.n; i++) PUSH(m, all, f.clips.p[i]);
+    for (size_t i = 0; i < made.n; i++) {
+        // One named as the body's own takes its place.
+        size_t k = 0;
+        for (size_t j = 0; j < all.n; j++) if (strcmp(all.p[j].name, made.p[i].name)) all.p[k++] = all.p[j];
+        all.n = k;
+        PUSH(m, all, made.p[i]);
+    }
+    f.clips = all;
+    // Clothes in deep poses, by all that the clips made of them.
+    const Layer *worn = mesh_layer(&f.mesh, "worn");
+    bool any = false;
+    for (size_t t = 0; worn && f.clips.n && t < worn->data.u32.n; t++) any |= worn->data.u32.p[t] != 0;
+    if (any) { *at = r->span; *why = FIG_LATER "what is worn, mended for its clips"; return false; }
+    if (r->done && r->done->tris.is) {
+        size_t many = r->done->tris.v > 100 ? r->done->tris.v : 100;
+        *at = r->span;
+        if (faces_of(&f.mesh) > many) {
+            Figure low; Clips by = f.clips;
+            if (!fig_fewer(m, &f, by, many > 4 ? many : 4, n->threads, &low, why)) return false;
+            f = low;
+            for (size_t i = 0; i < shares; i++) { size_t tris = place((double)many * r->done->lods.p[i]); if (!fig_fewer(m, &out->lods[i], by, tris > 4 ? tris : 4, n->threads, &low, why)) return false; out->lods[i] = low; }
+        }
+    }
+    out->figure = f;
+    out->worn = stuff_worn(m, r->name, NULL, &r->stuffs);
+    for (size_t i = 0; i < out->worn.n; i++) { RStuff *s = &out->worn.p[i]; if (s->two_sided.is && s->two_sided.v && lining_all(&f, fig_word(m, s->name))) s->two_sided.v = false; }
+    return true;
+}
+
+// ---- its files
+static void looked(Mem *m, Figure *f, const RStuffs *worn, const StuffHelp *help) {
+    Jsons all = {0};
+    if (!worn->n) return;
+    for (size_t i = 0; i < f->mats.n; i++) {
+        Json is = f->look.materials.n == f->mats.n ? f->look.materials.p[i] : fig_plain(m, f->mats.p[i]); const RStuff *s = NULL;
+        for (size_t k = 0; k < worn->n && !s; k++) if (recipe_is(worn->p[k].name, f->mats.p[i])) s = &worn->p[k];
+        if (s) {
+            Doc *d = stuff_doc(m, &is); JsonOut o = json_out(m, false); JsonWrong w;
+            stuff_onto(m, s, help, d);
+            stuff_doc_put(&o, d);
+            if (!json_read(m, o.to.p, o.to.n, &is, &w)) give_up("what was written cannot be read");
+        }
+        PUSH(m, all, is);
+    }
+    f->look.materials = all;
+}
+typedef struct { Text path; Figure f; } Read;
+LIST(Read, Reads);
+typedef struct { const FigAsk *ask; Reads read; } Asking;
+static const struct HeadLore *lore(void *of) { const FigAsk *a = ((Asking *)of)->ask; return a->lore(a->of); }
+static bool part(void *of, Mem *m, const RPart *p, const char *asset, uint32_t index, uint32_t slot, uint32_t inner, Mesh *out, const char **why) { const FigAsk *a = ((Asking *)of)->ask; return a->part(a->of, m, p, asset, index, slot, inner, out, why); }
+static bool shape(void *of, Mem *m, const RShape *s, Mesh *out, const char **why) { const FigAsk *a = ((Asking *)of)->ask; return a->shape(a->of, m, s, out, why); }
+static const Figure *file(void *of, Text path) { const Reads *l = &((Asking *)of)->read; for (size_t i = 0; i < l->n; i++) if (recipe_alike(l->p[i].path, path)) return &l->p[i].f; return NULL; }
+static bool read_in(Mem *m, Asking *a, Text path, const char **why) {
+    Read r = {path, {0}}; Bytes b = {0}; const char *name = fig_word(m, path), *slash = strrchr(name, '/'), *bad = NULL;
+    if (file(a, path) || !a->ask->bytes || !a->ask->bytes(a->ask->of, path, &b)) return true;
+    if (!fig_read(m, b.p, b.n, slash ? slash + 1 : name, a->ask->threads, &r.f, &bad)) { *why = rig_words(m, "%s: %s", name, bad); return false; }
+    PUSH(m, a->read, r);
+    return true;
+}
+bool fig_files(Mem *m, const RFigureRecipe *r, const FigAsk *ask, FigFiles *out, FigNotes *notes, RSpan *at, const char **why) {
+    Asking a = {ask, {0}}; FigMade made; const char *name = fig_word(m, r->name);
+    const FigNeeds n = {.of = &a, .threads = ask->threads, .near = ask->run ? call_near(ask->run) : (NearAsk){0}, .lore = lore, .part = part, .shape = shape, .file = file, .hollows = ask->hollows};
+    *at = r->base ? r->base->span : r->span;
+    if ((r->base && !read_in(m, &a, r->base->path, why)) || (r->weights.is && !read_in(m, &a, r->weights.v, why))) return false;
+    if (!fig_made(m, r, &n, &made, at, why)) return false;
+    for (size_t i = 0; i <= made.many; i++) {
+        Figure *f = i ? &made.lods[i - 1] : &made.figure;
+        looked(m, f, &made.worn, ask->stuffs);
+        PUSH(m, *out, ((FigFile){i ? rig_words(m, "%s_LOD%zu.glb", name, i) : rig_words(m, "%s.glb", name), fig_write(m, f, &(FigMaps){0}, true)}));
+    }
+    for (size_t i = 0; i < made.figure.notes.n; i++) PUSH(m, *notes, made.figure.notes.p[i]);
+    return true;
+}
