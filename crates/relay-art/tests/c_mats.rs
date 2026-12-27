@@ -27,6 +27,15 @@ extern "C" {
     fn mats_burnt(m: *mut CMem, seed: u32, out: *mut L<u8>);
     fn mats_lace(m: *mut CMem, c: P3d, all: bool, out: *mut L<u8>);
     fn mats_grown(m: *mut CMem, kind: Text, l: *const CLook, out: *mut L<u8>) -> bool;
+    fn mats_paint(m: *mut CMem, name: Text, l: *const CLook, out: *mut L<u8>) -> bool;
+    fn mats_stuff(m: *mut CMem, name: Text, out: *mut c_void) -> bool;
+    fn mats_tile(m: *mut CMem, name: Text) -> i32;
+    fn mats_all(m: *mut CMem) -> L<Text>;
+    fn mats_named(m: *mut CMem, name: Text, told: *const c_void, out: *mut L<u8>) -> bool;
+    fn mats_dyed(m: *mut CMem, s: Text) -> Opt<Text>;
+    fn mats_stock(m: *mut CMem) -> L<u8>;
+    fn recipe_way_RTextMats() -> *const Way;
+    fn recipe_way_RStuff() -> *const Way;
     fn mats_crusted(m: *mut CMem, color: Opt<P3d>, seed: u32, out: *mut L<u8>);
 }
 extern "C" {
@@ -38,7 +47,7 @@ extern "C" {
 #[repr(C)] #[derive(Clone, Copy, Default)] struct P3d([f64; 3]);
 #[repr(C)] #[derive(Clone, Copy)] struct Opt<T> { is: bool, v: T }
 #[repr(C)] #[derive(Clone, Copy)]
-struct CLook { kind: Opt<Text>, color: Opt<P3d>, wear: f64, dirt: f64, age: f64, moss: Opt<f64>, damp: f64, rough: Opt<f64>, scale: f64, seed: u32, rust: Opt<f64>, heat: f64, weave: Text, under: Text, boards: Opt<f64> }
+struct CLook { kind: Opt<Text>, color: Opt<P3d>, wear: f64, dirt: f64, age: f64, moss: Opt<f64>, damp: f64, rough: Opt<f64>, scale: f64, seed: u32, rust: Opt<f64>, heat: f64, boards: Opt<f64>, weave: Text, under: Text }
 fn opt(x: Option<f64>) -> Opt<f64> { Opt { is: x.is_some(), v: x.unwrap_or(f64::NAN) } }
 fn look(l: &mats::Look) -> CLook {
     CLook { kind: Opt { is: l.kind.is_some(), v: t(l.kind.as_deref().unwrap_or("")) }, color: Opt { is: l.color.is_some(), v: P3d(l.color.unwrap_or([f64::NAN; 3])) }, wear: l.wear, dirt: l.dirt, age: l.age, moss: opt(l.moss), damp: l.damp, rough: opt(l.rough), scale: l.scale, seed: l.seed, rust: opt(l.rust), heat: l.heat, weave: t(&l.weave), under: t(&l.under), boards: opt(l.boards) }
@@ -135,6 +144,53 @@ fn the_rest_is_the_same() {
     }
     let _ = sewn::loose;
     println!("{said} letters the same");
+}
+
+#[test]
+fn every_word_is_the_same() {
+    use art::tex::words;
+    let d = &mut Dice(21);
+    let mut said = 0;
+    let mut m = CMem::new();
+    assert_eq!(unsafe { mats_all(&mut *m) }.get().iter().map(|t| t.get()).collect::<Vec<_>>(), words::all());
+    let grown: Vec<String> = words::all().into_iter().chain(art::tex::grain::names()).chain(mats::WEAVES).map(str::to_string)
+        .flat_map(|w| [w.to_uppercase(), w.replace('k', "\u{212a}"), format!("{w} "), w[..w.len() - 1].to_string(), w]).chain(["".into(), "None".into(), "É".into(), "x\0y".into()]).collect();
+    for w in &grown {
+        for i in 0..4 {
+            let l = some(d, i == 0);
+            let (mut m, mut out) = (CMem::new(), L::default());
+            let had = unsafe { mats_paint(&mut *m, t(w), &look(&l), &mut out) };
+            let r = words::paint(w, &l);
+            assert_eq!(had, r.is_some(), "{w}");
+            if let Some(r) = r { said += hold(w, &r.layers, &out, &mut m) }
+        }
+        let mut m = CMem::new();
+        let way = unsafe { recipe_way_RStuff() };
+        let out = of(&mut m, way, &art::tex::stuff::Stuff::default());
+        let (had, r) = (unsafe { mats_stuff(&mut *m, t(w), out) }, words::stuff(w));
+        assert_eq!(had, r.is_some(), "{w}");
+        if let Some(r) = r { let c = debug(&mut m, way, out); let r = of(&mut m, way, &r); assert_eq!(debug(&mut m, way, r), c, "{w}") }
+        assert_eq!(unsafe { mats_tile(&mut *m, t(w)) }, words::tile(w).map_or(-1, i32::from), "{w}");
+    }
+    let told: Vec<(String, art::tex::Mat)> = words::stock().into_iter().map(|(n, m)| (n.to_string(), m)).chain([("".to_string(), words::paint("oak", &mats::Look::default()).unwrap()), ("A_b".to_string(), words::paint("wool", &mats::Look::default()).unwrap())]).collect();
+    let way = unsafe { recipe_way_RTextMats() };
+    let c_told = of(&mut m, way, &told);
+    let part = ["Wool", "Braid", "laced", "8e2622", "c9a24a", "+12345", "Steel", "A", "b", "", "nothing", "fff", "12345g", "Linen", "ébcde", "+", "A_b_laced_c9a24a", "laced_c9a24a"];
+    for k in 0..6000 {
+        let n = (0..1 + d.below(5)).map(|_| part[d.below(part.len())]).collect::<Vec<_>>().join("_");
+        let mut out = L::default();
+        let (had, r) = (unsafe { mats_named(&mut *m, t(&n), c_told, &mut out) }, words::named(&n, &told));
+        assert_eq!(had, r.is_some(), "{n} {k}");
+        if let Some(r) = r { said += hold(&n, &r.layers, &out, &mut m) }
+    }
+    for w in ["red", " Navy\t", "#AABBCC", "#+abcde", "#abcde", "#abcdeg", "\u{2003}GOLD\u{85}", "", " ", "blac\u{212a}", "\u{3000}#123456\u{a0}", "#", "É", "#ééé"] {
+        let c = unsafe { mats_dyed(&mut *m, t(w)) };
+        assert_eq!(c.is.then(|| c.v.get().to_string()), words::dyed(w), "{w:?}");
+    }
+    let c = unsafe { mats_stock(&mut *m) };
+    let r = of(&mut m, way, &words::stock());
+    assert_eq!(debug(&mut m, way, &c), debug(&mut m, way, r));
+    println!("{} words, {said} letters the same", grown.len());
 }
 
 #[test]

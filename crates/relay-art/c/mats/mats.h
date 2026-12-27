@@ -4,7 +4,7 @@
 #pragma once
 #include "recipe/recipe.h"
 
-/// What every ready material may be told. What is not there (`is` false) is its own way.
+/// What every ready material may be told; c/call's `CallLook` has the same in the same order. What is not there (`is` false) is its own way.
 typedef struct {
     RTextOpt kind;          // which stone, wood or clay: `mats_kinds`
     RD3Opt color;
@@ -16,8 +16,8 @@ typedef struct {
     uint32_t seed;
     RRealOpt rust;          // on iron and steel; the green or brown on copper, brass and bronze
     double heat;            // the colours fire leaves on steel
-    Text weave, under;      // cloth: `mats_weaves`; what shows where paint is gone: another material's name
     RRealOpt boards;        // wood: how wide the boards are that a wide thing is joined of, in metres; 0 for one of a piece
+    Text weave, under;      // cloth: `mats_weaves`; what shows where paint is gone: another material's name
 } MatsLook;
 /// As it is when nothing is said.
 MatsLook mats_usual(void);
@@ -50,3 +50,21 @@ RLayers mats_sewn(Mem *m, const MatsSewn *w, D3 dark);
 /// and seed count. And what a crust is on the skin it grows out of.
 bool mats_grown(Mem *m, Text kind, const MatsLook *l, RLayers *out);
 void mats_crusted(Mem *m, RD3Opt color, uint32_t seed, RLayers *out);
+
+// ---- src/tex/words.rs: one word for a stuff wherever it is said, in large or small letters
+/// The coats of anything there is a word for: a name of `mats_names`, a word people use for one of them in a colour, or a word of
+/// `stuff_names`. What the word says of its colour gives way to what the call says. False: there is none.
+bool mats_paint(Mem *m, Text name, const MatsLook *l, RLayers *out);
+/// What a material said to be like it is.
+bool mats_stuff(Mem *m, Text name, RStuff *out);
+/// The fine tile that is on it (stuff/grain.h); -1 for no such word.
+int mats_tile(Mem *m, Text name);
+/// Every word there is a paint for.
+RTexts mats_all(Mem *m);
+/// The paint of what a garment brings along, told by its own name: `Wool_8e2622`, a stuff in a colour; `Wool_8e2622_c9a24a`, that with lace
+/// of the second sewn in from its edges; `Coat_laced_c9a24a`, what `Coat` is painted with, laced so; `Braid_c9a24a`, all lace.
+bool mats_named(Mem *m, Text name, const RTextMats *told, RLayers *out);
+/// A colour by its name as people say it of cloth, or `#rrggbb`: six letters without the #. Not there: it is none.
+RTextOpt mats_dyed(Mem *m, Text s);
+/// What ready-made shoes and gloves bring besides what they are asked to be of, painted.
+RTextMats mats_stock(Mem *m);
