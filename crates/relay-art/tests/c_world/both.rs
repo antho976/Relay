@@ -32,6 +32,11 @@ extern "C" fn thinned(of: *mut c_void, mem: *mut Mem, s: *const c_void, most: us
     let s = of.shapes.iter().find(|x| x.0 == t).map(|x| &x.1).expect("a shape it was given");
     match relay_art::model::thinned(s, &Default::default(), most) { Ok(m) => { solids::put(mem, &m, out); std::ptr::null() } Err(e) => Box::leak(Box::new(CString::new(e).unwrap())).as_ptr() }
 }
+/// What the C needs to grow any of these, kept for good.
+pub fn needs(all: &[Grown], threads: u32) -> &'static Needs {
+    let of = Box::leak(Box::new(Of { shapes: all.iter().flat_map(shapes).flat_map(|s| [Some(s.clone()), Some(relay_art::world::coarser(s, 2))]).flatten().map(|s| (format!("{s:?}"), s)).collect() }));
+    Box::leak(Box::new(Needs { of: (of as *mut Of).cast(), threads, kept: std::ptr::null_mut(), thinned }))
+}
 thread_local! { static QUIET: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
 /// What the Rust makes, or that it gives up.
 pub fn quiet<T>(f: impl FnOnce() -> T) -> Result<T, String> {

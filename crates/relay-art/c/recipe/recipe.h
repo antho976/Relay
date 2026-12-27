@@ -129,7 +129,7 @@ const Way *recipe_way_double(void); const Way *recipe_way_D2(void); const Way *r
 void recipe_say(Mem *m, Bytes *to, const Way *w, const void *of);
 Text recipe_debug(Mem *m, const Way *w, const void *of);
 /// The thing again from what `{:?}` printed of it: how a part whose C is not there yet can be answered by the Rust. False: it is no such
-/// text, or holds JSON.
+/// text, or holds JSON that says something.
 bool recipe_read(Mem *m, const Way *w, Text from, void *out);
 /// As serde writes it, which is what the keys of the cache are made from.
 void recipe_json(JsonOut *to, const Way *w, const void *of);
