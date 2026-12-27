@@ -760,7 +760,6 @@ CALL(do_outlines) {
     }
     return star_list(s, o, l.n);
 }
-int call_added(Star *s, Val self, const Val *a) { (void)s; (void)self; (void)a; return 0; }
 
 const Native call_MODELS[] = {TAKES("sweep", do_sweep), TAKES("rope", do_rope), TAKES("braid", do_braid), TAKES("chain", do_chain), TAKES("spring", do_spring), TAKES("thread", do_thread), TAKES("bolt", do_bolt), TAKES("nut", do_nut),
     TAKES("rivet", do_rivet), TAKES("gear", do_gear), TAKES("grille", do_grille), TAKES("text", do_text), TAKES("svg", do_svg), TAKES("scatter", do_strewn), TAKES("blend", do_melted)};

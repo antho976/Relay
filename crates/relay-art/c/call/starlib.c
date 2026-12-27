@@ -362,7 +362,7 @@ CALL(do_used) {
     if (!line.n) star_fail(s, "used() `at` is a point, or points of a line it is held along");
     if (BAD) return WRONG_;
     // Near enough to one another that it is a line and no row of spots.
-    ADD(points, line.p[0]);
+    ADD(points, AT(line, 0));
     for (size_t w = 0; w + 1 < line.n; w++) {
         const double *p = line.p[w].c, *q = line.p[w + 1].c; double sum = 0.;
         for (int k = 0; k < 3; k++) sum += (q[k] - p[k]) * (q[k] - p[k]);
@@ -388,38 +388,13 @@ CALL(do_texture) {
 }
 
 // ---- where hands rub: `Layer::used`
-static RField *rubbed_at(Star *s, const RField *f, const RField *by);
-static RField rubbed(Star *s, const RField *f, const RField *by) {
-    RField o = *f;
-    switch (f->is) {
-        case FIELD_MARK: if (recipe_is(f->mark, "use")) { RFields of = {0}; ADD(of, *f); ADD(of, *by); o = (RField){.is = FIELD_OP, .op = {FIELD_HOW_MAX, of}}; } break;
-        case FIELD_OP: o.op.of = (RFields){0}; for (size_t i = 0; i < f->op.of.n; i++) ADD(o.op.of, rubbed(s, &f->op.of.p[i], by)); break;
-        case FIELD_STEP: o.step.of = rubbed_at(s, f->step.of, by); break;
-        case FIELD_CURVE: o.curve.of = rubbed_at(s, f->curve.of, by); break;
-        case FIELD_WAVE: o.wave.of = rubbed_at(s, f->wave.of, by); break;
-        case FIELD_POW: o.pow.of = rubbed_at(s, f->pow.of, by); break;
-        default: break;
-    }
-    return o;
+static RField rubbed(Star *s, const RField *f, const void *by) {
+    if (f->is != FIELD_MARK || !recipe_is(f->mark, "use")) return *f;
+    RFields of = {0}; const RField *also = by;
+    ADD(of, *f); ADD(of, *also);
+    return (RField){.is = FIELD_OP, .op = {FIELD_HOW_MAX, of}};
 }
-static RField *rubbed_at(Star *s, const RField *f, const RField *by) { return f ? NEW(RField, rubbed(s, f, by)) : NULL; }
-static RPaint *rubbed_paint(Star *s, RPaint *p, const RField *by) {
-    if (!p || p->is != PAINT_RAMP) return p;
-    RPaint *o = NEW(RPaint, *p);
-    o->ramp.a = rubbed(s, &p->ramp.a, by);
-    return o;
-}
-static RLayers rubbed_layers(Star *s, const RLayers *l, const RField *by) {
-    RLayers o = {0};
-    for (size_t i = 0; i < l->n; i++) {
-        RLayer x = l->p[i];
-        x.rough = rubbed_at(s, x.rough, by); x.metal = rubbed_at(s, x.metal, by); x.height = rubbed_at(s, x.height, by); x.mask = rubbed_at(s, x.mask, by); x.alpha = rubbed_at(s, x.alpha, by);
-        x.color = rubbed_paint(s, x.color, by); x.glow = rubbed_paint(s, x.glow, by);
-        if (x.lean) { x.lean = NEW(RField3, *x.lean); for (int k = 0; k < 3; k++) x.lean->c[k] = rubbed(s, &x.lean->c[k], by); }
-        ADD(o, x);
-    }
-    return o;
-}
+static RLayers rubbed_layers(Star *s, const RLayers *l, const RField *by) { return call_layers_with(s, l, rubbed, by); }
 
 // ---- done
 /// What runs over sculpted stone lies on it as the game gets it, thinned: so each sculpted part's share of the triangles is said here.
@@ -659,6 +634,85 @@ static Json words(Star *s, Val dict, const char *who) {
     all.n = n; all.pairs = p;
     return all;
 }
+/// What a picture or an effect is asked for, as JSON: `first` before the rest. Assets go in by their names.
+static Json asked(Star *s, Val dict, const char *who, JsonPair *first) {
+    size_t n = 0, k = 0; const Val *keys; Json all = {.kind = JSON_OBJECT};
+    if (!star_items(s, dict, &keys, &n)) return all;
+    JsonPair *p = star_room(s, (n + 1) * sizeof *p);
+    if (first) p[k++] = *first;
+    for (size_t i = 0; i < n; i++) {
+        Text key = said(keys[i]); Val v = star_get(s, dict, keys[i]); const Handle *h = held(v, &call_ASSET); Json to = {0};
+        if (h) to = (Json){.kind = JSON_TEXT, .n = h->name.n, .text = h->name.p}; else to = call_json(s, v);
+        if (BAD) {
+            Text why = recipe_words(call_say(s, "%.*s", (int)star_wrong(s)->why.n, star_wrong(s)->why.p));
+            star_forgive(s);
+            star_fail(s, "%s `%t` cannot be written out: %t (assets and figures go in by their names)", who, key, why);
+            return all;
+        }
+        p[k++] = (JsonPair){key.p, key.n, to};
+    }
+    all.n = k; all.pairs = p;
+    return all;
+}
+static Text written(Star *s, const Json *j) { JsonOut o = json_out(store(s)->m, false); json_put(&o, j); return (Text){(const char *)o.to.p, o.to.n}; }
+CALL(do_render) {
+    UNUSED_;
+    RRenderRecipe r = {.name = said(a[0]), .ask = asked(s, a[1], "render()", NULL), .span = here(s)}; RRenderRecipes *all = &store(s)->recipe.renders;
+    if (BAD) return WRONG_;
+    if (!store(s)->help->render) return call_later(s, "render");
+    if (!store(s)->help->render(s, written(s, &r.ask))) return WRONG_;
+    for (size_t i = 0; i < all->n; i++) if (recipe_alike(all->p[i].name, r.name)) STOP("two renders are named %q: each needs its own name", r.name);
+    ADD(*all, r);
+    return star_none();
+}
+/// What is left of a thing an effect bursts, each an asset of its own: from the thing's body, its first part, as it is painted, and burnt.
+static void shards(Star *s, Text of, Text effect, RSpan span) {
+    static const char *const LEFT[] = {"Torn", "Lid", "Scrap1", "Scrap2", "Scrap3"};
+    RAssetRecipes *all = &store(s)->recipe.assets; const RAssetRecipe *found = NULL; size_t had = all->n;
+    for (size_t i = 0; i < had && !found; i++) if (recipe_alike(all->p[i].name, of) && all->p[i].done) found = &all->p[i];
+    if (!found) { star_fail(s, "effect(%q) `bursts` names an asset that is done before it, such as a drum, not %q", effect, of); return; }
+    if (!store(s)->help->burnt) { call_later(s, "effect"); return; }
+    const RAssetRecipe whole = *found; Text bare = of;
+    static const char *const HEAD[] = {"SM_", "SK_", "S_", "M_"};
+    for (int i = 0; i < 4 && bare.n == of.n; i++) { size_t k = strlen(HEAD[i]); if (of.n >= k && !memcmp(of.p, HEAD[i], k)) bare = (Text){of.p + k, of.n - k}; }
+    for (uint32_t i = 0; i < 5; i++) {
+        RAssetRecipe one = whole; bool there = false;
+        one.name = recipe_words(call_say(s, "SM_%.*s_%s", (int)bare.n, bare.p, LEFT[i]));
+        for (size_t k = 0; k < had; k++) there |= recipe_alike(all->p[k].name, one.name);
+        if (there) continue;
+        one.parts = (RParts){0}; one.hulls = (RHullBoxs){0};
+        if (whole.parts.n) { RPart p = whole.parts.p[0]; p.shape = solid_of(s, (RSolid){.is = SOLID_BURST, .burst = {p.shape, {.open = 95., .petals = 7, .start = 0.30, .seed = 3, .piece = i}}}); ADD(one.parts, p); }
+        if (whole.texture) {
+            RTexture t = *whole.texture; RLayers burnt = {0};
+            t.mats = (RTextMats){0}; t.over = (RLayers){0};
+            for (size_t k = 0; k < whole.texture->mats.n; k++) if (one.parts.n && recipe_alike(whole.texture->mats.p[k].a, one.parts.p[0].mat)) ADD(t.mats, whole.texture->mats.p[k]);
+            for (size_t k = 0; k < whole.texture->over.n; k++) ADD(t.over, whole.texture->over.p[k]);
+            store(s)->help->burnt(s, i * 31 + 5, &burnt);
+            for (size_t k = 0; k < burnt.n; k++) ADD(t.over, burnt.p[k]);
+            if (i && t.size > 1024) t.size = 1024;
+            one.texture = NEW(RTexture, t);
+        }
+        RDone d = *whole.done;
+        d.shatter = NULL; d.collide = (RCollide){.is = COLLIDE_HULL};
+        one.done = NEW(RDone, d); one.span = span;
+        ADD(*all, one);
+    }
+}
+CALL(do_effect) {
+    UNUSED_;
+    Text kind = said(a[1]); JsonPair first = {"kind", 4, {.kind = JSON_TEXT, .n = kind.n, .text = kind.p}};
+    REffectRecipe e = {.name = said(a[0]), .ask = asked(s, a[2], "effect()", &first), .span = here(s)}; REffectRecipes *all = &store(s)->recipe.effects; bool there = call_taken(s, e.name);
+    if (BAD) return WRONG_;
+    if (!store(s)->help->effect) return call_later(s, "effect");
+    if (!store(s)->help->effect(s, written(s, &e.ask), e.name)) return WRONG_;
+    for (size_t i = 0; i < all->n; i++) there |= recipe_alike(all->p[i].name, e.name);
+    if (there) STOP("two things are named %q: an effect needs its own name", e.name);
+    const Json *bursts = json_get(&e.ask, "bursts");
+    if (bursts && bursts->kind == JSON_TEXT) shards(s, (Text){bursts->text, bursts->n}, e.name, e.span);
+    if (BAD) return WRONG_;
+    ADD(*all, e);
+    return star_none();
+}
 CALL(do_put) {
     UNUSED_;
     RPlaced p = {.kind = given(a[3]) ? said(a[3]) : T("Static")};
@@ -684,6 +738,7 @@ CALL(do_material) {
 CALL(do_print) {
     UNUSED_;
     const Val *p; size_t n; Bytes line = {0}; Mem *m = store(s)->m;
+    line.p = mem_grow(m, NULL, &line.cap, 16, 1);
     if (!star_items(s, a[0], &p, &n)) return WRONG_;
     for (size_t i = 0; i < n; i++) { Text t = star_str(s, p[i]); if (i) bytes_put(m, &line, " ", 1); bytes_put(m, &line, t.p, t.n); }
     if (BAD) return WRONG_;
@@ -693,7 +748,7 @@ CALL(do_print) {
 static const Param NAME[] = {{"name", P_TEXT}}, SEED[] = {{"seed", P_TEXT}}, RR[] = {{"w", P_ANY}, {"h", P_ANY}, {"r", P_ANY}, {"seg", P_INT | P_OPT}, {"cx", P_ANY | P_OPT}, {"cy", P_ANY | P_OPT}},
     RECT[] = {{"x1", P_ANY}, {"y1", P_ANY}, {"x2", P_ANY}, {"y2", P_ANY}}, ARC[] = {{"cx", P_ANY}, {"cy", P_ANY}, {"r", P_ANY}, {"a0", P_ANY}, {"a1", P_ANY}, {"n", P_INT | P_OPT}},
     FLAT[] = {{"outline", P_ANY}, {"z", P_ANY}}, XF[] = {{"at", P_ANY | P_OPT}, {"rot", P_ANY | P_OPT}}, SHATTER[] = {{"n", P_INT}, {"seed", P_INT | P_OPT}, {"along", P_ANY | P_OPT}, {"mat", P_TEXT | P_OPT}},
-    PUT[] = {{"mesh", P_ANY}, {"at", P_ANY}, {"yaw", P_ANY | P_OPT}, {"kind", P_TEXT | P_OPT}, {"rot", P_ANY | P_OPT}, {"props", P_WORDS}}, REST[] = {{"args", P_REST}};
-const Native call_ALONES[] = {{"Asset", do_Asset, PARAMS(NAME), NULL, NULL}, {"rr", do_rr, PARAMS(RR), NULL, NULL}, {"rect", do_rect, PARAMS(RECT), NULL, NULL}, {"arc", do_arc, PARAMS(ARC), NULL, NULL}, {"flat", do_flat, PARAMS(FLAT), NULL, NULL},
+    PUT[] = {{"mesh", P_ANY}, {"at", P_ANY}, {"yaw", P_ANY | P_OPT}, {"kind", P_TEXT | P_OPT}, {"rot", P_ANY | P_OPT}, {"props", P_WORDS}}, REST[] = {{"args", P_REST}}, RENDER[] = {{"name", P_TEXT}, {"ask", P_WORDS}}, EFFECT[] = {{"name", P_TEXT}, {"kind", P_TEXT}, {"ask", P_WORDS}};
+const Native call_ALONES[] = {{"render", do_render, PARAMS(RENDER), NULL, NULL}, {"effect", do_effect, PARAMS(EFFECT), NULL, NULL}, {"Asset", do_Asset, PARAMS(NAME), NULL, NULL}, {"rr", do_rr, PARAMS(RR), NULL, NULL}, {"rect", do_rect, PARAMS(RECT), NULL, NULL}, {"arc", do_arc, PARAMS(ARC), NULL, NULL}, {"flat", do_flat, PARAMS(FLAT), NULL, NULL},
     {"xf", do_xf, PARAMS(XF), NULL, NULL}, {"Rng", do_Rng, PARAMS(SEED), NULL, NULL}, {"shatter", do_shatter, PARAMS(SHATTER), NULL, NULL}, {"put", do_put, PARAMS(PUT), NULL, NULL}, TAKES("material", do_material), {"print", do_print, PARAMS(REST), NULL, NULL}};
 const size_t call_N_ALONES = COUNT(call_ALONES);

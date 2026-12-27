@@ -61,6 +61,9 @@ void star_give_in(Star *s, Val space, const char *name, Val v);
 Text star_repr(Star *s, Val v);                                      // as repr() and as str(): both hold as long as the run
 Text star_str(Star *s, Val v);
 bool star_escaped(uint32_t c);                                        // a letter that the Rust's {:?} writes as \u{..}
+Text star_lower(Star *s, Text t);                                     // in small letters, as the Rust has them
+Text star_upper(Star *s, Text t);
+bool star_plain_name(Text t, const char *also);                       // letters and digits of any script, or one of `also`; at least one
 bool star_one_letter(Text t);                                         // one letter alone, once the spaces round it are off
 bool star_tie_below(double d, int64_t decimals);                         // exactly halfway up from its own even digits of so many decimals: serde writes those, {:?} the next
 const char *star_type(Val v);                                        // "int", "list", "Asset"

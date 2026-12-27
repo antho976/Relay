@@ -586,3 +586,9 @@ bool star_one_letter(Text t) {
     while (p < end) { if (is_space(star_in_letter(&p, end))) { if (n) after++; } else { if (n && after) return false; n++; } }
     return n == 1;
 }
+bool star_plain_name(Text t, const char *also) {
+    for (const char *p = t.p, *end = t.p + t.n; p < end;) { uint32_t c = star_in_letter(&p, end); if (!is_alnum(c) && !(c < 0x80 && c && strchr(also, (int)c))) return false; }
+    return t.n > 0;
+}
+Text star_lower(Star *s, Text t) { return text_low(s, t); }
+Text star_upper(Star *s, Text t) { Val v = t_upper(s, val_of(V_TEXT, str_make(s, t)), NULL, NULL); return wrong(v) ? (Text){0} : text_of(v.text); }

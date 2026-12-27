@@ -322,7 +322,7 @@ static bool bind_quickly(const Native *n, const Given *g, Val *a) {
     put_at(&a[n->n], UNSET);
     return true;
 }
-Val call_native(Star *s, const Native *n, Val self, const Given *g) {
+Val star_in_native(Star *s, const Native *n, Val self, const Given *g) {
     if (!enter(s)) return WRONG;
     Mark m = mark(s);
     Val v = WRONG;
@@ -344,8 +344,8 @@ Val call_native(Star *s, const Native *n, Val self, const Given *g) {
 Val star_in_call(Star *s, Val f, const Given *g) {
     switch (f.kind) {
         case V_DEF: return call_def(s, f.any, g);
-        case V_NATIVE: return call_native(s, f.any, UNSET, g);
-        case V_BOUND: { const BoundTo *b = f.any; return call_native(s, b->of, b->self, g); }
+        case V_NATIVE: return star_in_native(s, f.any, UNSET, g);
+        case V_BOUND: { const BoundTo *b = f.any; return star_in_native(s, b->of, b->self, g); }
         case V_PARTIAL: {
             // What was given first, then what is given now; a name given again counts.
             const Partial *p = f.any; Given o = {0}; Dict *d, *all = dict_new(s, 0).dict; const Val *rest = NULL; size_t m = 0;
@@ -423,7 +423,7 @@ static Val ev_call(Star *s, const Node *n, Val *f) {
             fn = get_attr(s, self, to->name, &method);
             if (method) { Node *w = (Node *)(uintptr_t)n; w->seen = kind; w->method = method; }
         }
-        if (method) { v = call_native(s, method, self, &g); goto end; }
+        if (method) { v = star_in_native(s, method, self, &g); goto end; }
         if (!given(fn)) { no_attr(s, self, to->name); goto end; }
         if (wrong(fn)) goto end;
     }
@@ -683,6 +683,11 @@ static bool begin(Star *s, const char *text, size_t n, Node **tree, Def *module)
     StarWrong too = {0};
     s->text = (Text){text, n}; s->failed = false; s->wrong = (StarWrong){0}; s->steps = 0; s->until = 0.;
     s->floor = (const char *)__builtin_frame_address(0) - s->rules.stack;
+    s->line_n = 1;
+    for (size_t i = 0; i < n; i++) s->line_n += text[i] == '\n';
+    s->line_at = star_in_room(s, s->line_n * sizeof *s->line_at);
+    s->line_at[0] = 0;
+    for (size_t i = 0, k = 1; i < n && k < s->line_n; i++) if (text[i] == '\n') s->line_at[k++] = (uint32_t)i + 1;
     *tree = star_in_parse(s, &too);
     if (*tree && too.wrong) { s->wrong = too; s->failed = true; }
     return *tree && !s->failed && star_in_check(s, *tree, module);
@@ -712,8 +717,10 @@ const StarWrong *star_wrong(const Star *s) { return &s->wrong; }
 void star_here(const Star *s, uint32_t *line, uint32_t *col) {
     *line = *col = 0;
     if (!s->now) return;
-    *line = *col = 1;
-    for (uint32_t i = 0; i < s->now->from; i++) if (s->text.p[i] == '\n') { ++*line; *col = 1; } else *col += ((uint8_t)s->text.p[i] & 0xC0) != 0x80;
+    size_t lo = 0, hi = s->line_n;            // the last line that begins no later is in lo .. hi
+    while (hi - lo > 1) { size_t mid = lo + (hi - lo) / 2; if (s->line_at[mid] <= s->now->from) lo = mid; else hi = mid; }
+    *line = (uint32_t)lo + 1; *col = 1;
+    for (uint32_t i = s->line_at[lo]; i < s->now->from; i++) *col += ((uint8_t)s->text.p[i] & 0xC0) != 0x80;
 }
 size_t star_steps(const Star *s) { return s->steps; }
 void *star_of(Star *s) { return s->of; }

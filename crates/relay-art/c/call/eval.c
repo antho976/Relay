@@ -6,7 +6,7 @@ static Val later(Star *s, Val self, const Val *a, const Native *of) {
     return call_later(s, of->more ? call_say(s, "%s.%s", (const char *)of->more, of->name) : of->name);
 }
 typedef struct { const char *space; const Native *of; const size_t *n; } Filled;
-static const Filled FILLED[] = {{"solid", call_SOLIDS, &call_N_SOLIDS}, {"physics", call_PHYSICS, &call_N_PHYSICS}, {"tex", call_TEXS, &call_N_TEXS}, {"solid", call_MODELS, &call_N_MODELS}, {"path", call_PATHS, &call_N_PATHS}};
+static const Filled FILLED[] = {{"solid", call_SOLIDS, &call_N_SOLIDS}, {"physics", call_PHYSICS, &call_N_PHYSICS}, {"tex", call_TEXS, &call_N_TEXS}, {"solid", call_MODELS, &call_N_MODELS}, {"path", call_PATHS, &call_N_PATHS}, {"world", call_WORLDS, &call_N_WORLDS}, {"room", call_ROOMS, &call_N_ROOMS}, {"forge", call_FORGES, &call_N_FORGES}};
 
 static void give(Star *s) {
     for (size_t i = 0; i < call_ALONE.n; i++) {
@@ -77,6 +77,7 @@ bool call_run(Mem *m, const StarRules *rules, const char *text, size_t n, const 
     size_t cap = 0; CallStore *in = mem_grow(m, NULL, &cap, 1, sizeof *in);          // the run may outlive this call's own frame in what it keeps
     *in = (CallStore){.m = m, .file = recipe_words(r.file), .help = help ? help : &NONE};
     Star *s = star_open(m, &r);
+    in->run = s;
     star_keep(s, in);
     give(s);
     Text source = {text, n}; const char *call, *option; uint32_t at;
@@ -84,6 +85,15 @@ bool call_run(Mem *m, const StarRules *rules, const char *text, size_t n, const 
     *said = *in;
     if ((ok || (w.why.n >= sizeof STAR_STOPPED - 1 && !memcmp(w.why.p, STAR_STOPPED, sizeof STAR_STOPPED - 1))) && star_unread(s, &call, &option, &at)) { *wrong = unread(s, source, call, option, at); return false; }
     if (!ok) *wrong = told(s, source, &w, !star_steps(s));
+    return ok;
+}
+
+bool call_settle(CallStore *said, CallWrong *wrong) {
+    Star *s = said->run;
+    *store(s) = *said;
+    bool ok = call_settled(s, wrong);
+    if (ok && BAD) { ok = false; *wrong = (CallWrong){{said->file, 0, 0}, star_wrong(s)->why, {0}}; }
+    *said = *store(s);
     return ok;
 }
 

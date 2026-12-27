@@ -24,19 +24,76 @@ double recipe_shade(const RShape *s) {
 }
 /// `Water::stuff(part) == "wet"`: the stones the steps of one are of.
 static bool wet(const RGrownWater *w, uint8_t part) { return w->is == GROWN_WATER_DOWN && part % 2 == 1; }
-bool recipe_leafy(const RShape *s) {
+/// What a tree's leaves are: tufts of needles, none, or leaves. world::tree `habit`, as far as that goes.
+typedef enum { TUFT, NONE, LEAF } Leaf;
+static Leaf leaves(const RTree *t) {
+    if (t->own.leaf.is) return recipe_is(t->own.leaf.v, "needles") ? TUFT : recipe_is(t->own.leaf.v, "none") ? NONE : LEAF;
+    return ONE_OF(t->kind, "pine", "umbrella", "cloud") ? TUFT : ONE_OF(t->kind, "dead", "giant") ? NONE : LEAF;
+}
+const char *recipe_leafy(const RShape *s) {
+    const RGrown *g = recipe_grown(s);
+    if (!g) return NULL;
+    switch (g->what.is) {
+        case GROWN_KIND_TREE: return g->part != 1 ? NULL : recipe_is(g->what.tree.kind, "spruce") || leaves(&g->what.tree) == TUFT ? "needles" : "foliage";
+        case GROWN_KIND_WATER: return wet(g->what.water, g->part) ? "wet" : NULL;
+        case GROWN_KIND_PROP: return recipe_is(g->what.prop.what, "sack") ? "hemp" : !recipe_is(g->what.prop.what, "tent") || g->part > 1 ? NULL : g->part ? "hemp" : "tent cloth";
+        case GROWN_KIND_PLANT: {
+            Text k = g->what.plant.kind;
+            if (ONE_OF(k, "grass", "reed") || (g->part == 0 && ONE_OF(k, "meadow", "flowers")) || (g->part == 1 && ONE_OF(k, "vines"))) return "foliage";
+            if (ONE_OF(k, "fern")) return "fern";
+            if (ONE_OF(k, "moss")) return "cushion";
+            if (g->part == 0) return ONE_OF(k, "litter") ? "fallen" : NULL;
+            return g->part != 1 ? NULL : ONE_OF(k, "ivy") ? "ivy" : ONE_OF(k, "flowers") ? "petals" : ONE_OF(k, "meadow") ? "straw" : NULL;
+        }
+        default: return NULL;
+    }
+}
+RLeafageOpt recipe_leafage(const RShape *s) {
+    const RGrown *g = recipe_grown(s); const RLeafageOpt none = {0};
+    if (!g) return none;
+    if (g->what.is == GROWN_KIND_TREE && g->part == 1) {
+        const RTree *t = &g->what.tree;
+        if (recipe_is(t->kind, "spruce")) return (RLeafageOpt){true, LEAFAGE_SPRUCE};
+        if (recipe_is(t->kind, "palm") || leaves(t) == NONE) return none;
+        return (RLeafageOpt){true, leaves(t) == TUFT ? LEAFAGE_PINE : LEAFAGE_BROAD};
+    }
+    if (g->what.is != GROWN_KIND_PLANT) return none;
+    Text k = g->what.plant.kind;
+    if (g->part == 1 && ONE_OF(k, "ivy", "vines")) return (RLeafageOpt){true, LEAFAGE_IVY};
+    if (g->part == 0 && ONE_OF(k, "fern")) return (RLeafageOpt){true, LEAFAGE_FERN};
+    return g->part == 0 && ONE_OF(k, "litter") ? (RLeafageOpt){true, LEAFAGE_FALLEN} : none;
+}
+/// The names of a water's parts.
+static const char *water_part(const RGrownWater *w, uint8_t part, bool round) {
+    static const char *const STREAM[] = {"Water", "Falls", "Stone"}, *const DOWN[] = {"Water", "Wet"}, *const FALLS[] = {"Falls"}, *const TERRACES[] = {"Stone", "Water", "Falls"};
+    const char *const *all = STREAM; size_t n = 3;
+    if (w->is == GROWN_WATER_OF && !w->of.marks.streams.n) n = 1;
+    if (w->is == GROWN_WATER_DOWN) { all = DOWN; n = 2; }
+    if (w->is == GROWN_WATER_FALLS) { all = FALLS; n = 1; }
+    if (w->is == GROWN_WATER_TERRACES) all = TERRACES;
+    return round ? all[part % n] : part < n ? all[part] : "";
+}
+bool recipe_watery(const RShape *s, bool *falls) {
+    const RGrown *g = recipe_grown(s);
+    if (!g || g->what.is != GROWN_KIND_WATER) return false;
+    const char *n = water_part(g->what.water, g->part, true);
+    *falls = !strcmp(n, "Falls");
+    return *falls || !strcmp(n, "Water");
+}
+const char *recipe_stony(const RShape *s) {
+    const RGrown *g = recipe_grown(s);
+    if (!g || g->what.is != GROWN_KIND_WATER || strcmp(water_part(g->what.water, g->part, false), "Stone") != 0) return NULL;
+    return g->what.water->is == GROWN_WATER_OF ? "river rock" : "travertine";
+}
+bool recipe_shines(const RShape *s) { const RGrown *g = recipe_grown(s); return g && (g->what.is == GROWN_KIND_GOTHIC || g->what.is == GROWN_KIND_CASTLE || (g->what.is == GROWN_KIND_TREE && g->part == 2)); }
+bool recipe_large(const RShape *s) {
     const RGrown *g = recipe_grown(s);
     if (!g) return false;
     switch (g->what.is) {
-        case GROWN_KIND_TREE: return g->part == 1;
-        case GROWN_KIND_WATER: return wet(g->what.water, g->part);
-        case GROWN_KIND_PROP: return recipe_is(g->what.prop.what, "sack") || (recipe_is(g->what.prop.what, "tent") && g->part < 2);
-        case GROWN_KIND_PLANT: {
-            Text k = g->what.plant.kind;
-            if (ONE_OF(k, "grass", "reed", "fern", "moss")) return true;
-            if (g->part == 0) return ONE_OF(k, "meadow", "flowers", "litter");
-            return g->part == 1 && ONE_OF(k, "vines", "ivy", "flowers", "meadow");
-        }
+        case GROWN_KIND_LAND: case GROWN_KIND_WATER: case GROWN_KIND_MASSIF: case GROWN_KIND_HOUSE: case GROWN_KIND_GOTHIC: return true;
+        case GROWN_KIND_TREE: return g->what.tree.high > 20.;
+        case GROWN_KIND_CASTLE: return most(g->what.castle->size.c[2], g->what.castle->size.c[0]) > 20.;
+        case GROWN_KIND_RUIN: for (size_t i = 0; i < g->what.ruin.of.n; i++) if (recipe_large(&g->what.ruin.of.p[i])) return true; return false;
         default: return false;
     }
 }

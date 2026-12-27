@@ -240,6 +240,21 @@ void recipe_json(JsonOut *o, const Way *w, const void *of) {
     }
 }
 
+void recipe_json_unplaced(JsonOut *o, const Way *w, const void *of) {
+    json_open(o, '{');
+    for (size_t i = 0; i < w->n; i++) {
+        const WayPart *p = &w->parts[i];
+        if (!strcmp(p->name, "span")) continue;
+        Way one = *w; one.n = 1; one.parts = p;
+        if (strcmp(p->name, "high") != 0) { fields(o, &one, of); continue; }
+        RParts a; memcpy(&a, inside(of, p->at), sizeof a);
+        json_key(o, "high"); json_open(o, '[');
+        for (size_t k = 0; k < a.n; k++) recipe_json_unplaced(o, recipe_way_RPart(), &a.p[k]);
+        json_close(o, ']');
+    }
+    json_close(o, '}');
+}
+
 // ---- the same
 static bool json_same(const Json *a, const Json *b) {
     if (a->kind != b->kind || a->n != b->n) return false;
