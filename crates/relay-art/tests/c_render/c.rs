@@ -107,7 +107,7 @@ pub struct Air { pub of: P, pub ready: bool, pub lets: extern "C" fn(P, V3_, V3_
 pub type Dim = Option<extern "C" fn(P, f32) -> f32>;
 #[repr(C)] #[derive(Clone, Copy)]
 pub struct Glows {
-    pub of: P, pub moves: bool, pub chars: usize, pub of_tile: extern "C" fn(u8) -> u8,
+    pub of: P, pub moves: bool, pub chars: usize, pub of_tile: extern "C" fn(P, u8) -> u8,
     pub on: extern "C" fn(P, usize, V3_, V3_, u8, V3_, f32, f32, bool, *mut Charred) -> bool,
     pub along: extern "C" fn(P, V3_, V3_, f32, f32, *const [V3; 2], Dim, P, *mut f32) -> V3_,
     pub share: extern "C" fn(P, V3_, V3_, f32, *const Odds, f32, Dim, P) -> V3_,
