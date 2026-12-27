@@ -131,3 +131,18 @@ void haft_band(ArmBody *b, const Stem *s, float z, const RArm *a, int fine);
 void haft_langets(ArmMake *o, const Stem *s, const RArm *a, float from, float to, float wide);
 void haft_tassel(ArmMake *o, const Stem *s, const RArm *a, float z, float length);
 void arm_spike(ArmBody *b, V3s line, V3 side, V2 r, float belly);
+
+// ---- arm_pole.c: spears, halberds; and blades with a ridge down their middle, which daggers and arrows have too
+/// A blade along a line of its own: at each share of its length the place of the ridge, how far it goes to its lower (left) and upper (right)
+/// side, and half its thickness at the ridge. `level`: straight up from it, or square to its own line; `hollow`: how the flat goes from the ridge
+/// to the bevel, 0 straight, 1 hollow; `back`: the left side is not ground but as thick as this share of the ridge.
+typedef struct { V2 (*mid)(const void *of, float u); float (*left)(const void *of, float u), (*right)(const void *of, float u), (*thick)(const void *of, float u); const void *of; bool level, has_back, has_room; float ground, hollow, back; Floats us; V2 room; float leaf; int kin; } ArmLeaf;
+void arm_leaf(const ArmLeaf *l, ArmBody *o, size_t across);
+Floats arm_along(Mem *m, size_t n);                                         // stations from a root to a point, closer to its end
+void arm_barbed(ArmBody *b, float x, float root, float top, float broad, float sweep, float thick, size_t n);
+V3 arm_same(const void *of, V3 p);                                          // where it is
+#define AS_IS ((ArmTo){arm_same, NULL})
+/// The one of some rows whose first number is nearest to `x`, the first of two as near.
+#define ROW_NEAR(rows, n, x) ({ size_t is_ = 0; for (size_t i_ = 1; i_ < (n); i_++) if (rank(fabsf((rows)[i_][0] - (x))) < rank(fabsf((rows)[is_][0] - (x)))) is_ = i_; is_; })
+extern const ArmTable arm_mace, arm_hammer, arm_spear, arm_halberd, arm_dagger;
+extern const char *const arm_tops[];

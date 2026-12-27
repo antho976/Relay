@@ -1,12 +1,13 @@
 // src/forge/arms/axe.rs in C: a haft through an eye, cheeks drawn thin to a crescent, and an edge ground on both sides.
 #include "forge/arm.h"
 
-static const char *const POLLS[] = {"flat", "hammer", "spike", "none", NULL}, *const TOPS[] = {"none", "cap", "spike", NULL};
+static const char *const POLLS[] = {"flat", "hammer", "spike", "none", NULL};
+const char *const arm_tops[] = {"none", "cap", "spike", NULL};
 static void make(const RArm *a, ArmMake *o);
 const ArmTable arm_axe = {
     .weapon = "axe",
     .nums = {{"long", 0.2, 2.2}, {"edge", 0.04, 0.5}, {"reach", 0.04, 0.4}, {"thick", 0.016, 0.06}, {"ground", 0.002, 0.04}},
-    .words = {{"haft", arm_stuffs}, {"wrap", arm_wraps}, {"poll", POLLS}, {"top", TOPS}},
+    .words = {{"haft", arm_stuffs}, {"wrap", arm_wraps}, {"poll", POLLS}, {"top", arm_tops}},
     .sorts = (const ArmSort[]){
         {"hatchet", {"hand"}, {0.40, 0.092, 0.105, 0.030, 0.011}, {"wood", "none", "hammer", "none"}},
         {"bearded", {"viking", "skeggox"}, {0.72, 0.185, 0.135, 0.032, 0.013}, {"wood", "leather", "flat", "none"}},

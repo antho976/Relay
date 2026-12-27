@@ -4,7 +4,7 @@
 
 /// Every stuff a weapon may be of, in the order its parts are numbered.
 static const char *const STUFF[] = {"Blade", "Edge", "Steel", "Iron", "Wood", "Grip", "Brass", "Wire", "Thread", "String", "Feather", "Horn", "Gem", "Cloth", "Face", "Strap", "Back", "Block"};
-static const ArmTable *const TABLES[] = {&arm_axe};
+static const ArmTable *const TABLES[] = {&arm_axe, &arm_mace, &arm_hammer, &arm_spear, &arm_halberd, &arm_dagger};
 static const ArmTable *table(Text weapon) { for (size_t i = 0; i < COUNT(TABLES); i++) if (recipe_is(weapon, TABLES[i]->weapon)) return TABLES[i]; return NULL; }
 
 static bool like(const char *a, const char *b) { return !strcmp(a, b); }
