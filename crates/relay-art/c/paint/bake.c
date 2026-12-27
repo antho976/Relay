@@ -661,12 +661,15 @@ static void smooth_rows(void *of, size_t from, size_t to) {
     Probing *w = of;
     size_t side = w->side, n = w->n;
     const uint32_t *piece = w->model->layout->piece.p;
-    FieldIs is[64];
-    for (size_t k = 0; k < n; k++) SPOT(is, k) = w->rays->wanted.p[k].is;
+    Mem own_;
+    mem_open(&own_);
+    Floats sums = {0};
+    SIZED(&own_, sums, n);
+    float *sum = sums.p;
     for (size_t y = from; y < to; y++) {
         for (size_t x = 0; x < side; x++) {
             uint32_t face = w->faces.p[y * side + x], own = face == NONE ? NONE : piece[face];
-            float sum[64], all = 0.f;
+            float all = 0.f;
             for (size_t k = 0; k < n; k++) sum[k] = 0.f;
             for (size_t j = y ? y - 1 : 0; j <= y + 1 && j < side; j++) for (size_t i = x ? x - 1 : 0; i <= x + 1 && i < side; i++) {
                 uint32_t g = w->faces.p[j * side + i];
@@ -676,14 +679,14 @@ static void smooth_rows(void *of, size_t from, size_t to) {
                 for (size_t k = 0; k < n; k++) sum[k] += f[k];
                 all += 1.f;
             }
-            for (size_t k = 0; k < n; k++) w->out->p[k].small.v.p[y * side + x] = rays_told(is[k], all > 0.f ? sum[k] / all : 0.f);
+            for (size_t k = 0; k < n; k++) w->out->p[k].small.v.p[y * side + x] = rays_told(w->rays->wanted.p[k].is, all > 0.f ? sum[k] / all : 0.f);
         }
     }
+    mem_close(&own_);
 }
 Probes bake_probes(Mem *mem, const Model *model, const High *high, Fields wanted, size_t side, unsigned threads) {
     Probes out = {0};
     if (!wanted.n) return out;
-    if (wanted.n > 64) give_up("more fields that ask for rays than anyone writes");
     Mem own;
     mem_open(&own);
     size_t twice;

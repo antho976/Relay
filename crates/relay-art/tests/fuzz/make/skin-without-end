@@ -1,0 +1,1 @@
+a = Asset("x"); a.add(solid.box((1e9, .02, .02)).push(tex.noise("fbm", .01) * .001, fine=.0012), "Stone"); a.done()

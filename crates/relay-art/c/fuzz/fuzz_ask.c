@@ -1,0 +1,23 @@
+// What a picture is asked for with: JSON, read as `render` does, and its lamps and world.
+#include "fuzz/fuzz_text.h"
+#include "ask/ask.h"
+int LLVMFuzzerTestOneInput(const uint8_t *p, size_t n) {
+    Mem m;
+    mem_open(&m);
+    Json j;
+    JsonWrong w;
+    StarRules r = star_rules();
+    if (json_read(&m, p, n, &j, &w)) {
+        Star *s = star_open(&m, &r);
+        Ask a;
+        if (ask_read(s, &j, &a)) {
+            Lamps lamps = {0};
+            World world;
+            ask_lights(&m, &a.light, v3(0.f, 0.f, 0.f), 1.f, v3(0.f, -1.f, 0.f), &lamps, &world);
+            for (size_t i = 0; i < a.lights.n; i++) (void)ask_light(&a.lights.p[i], v3(0.f, 0.f, 0.f));
+            if (a.has_env && a.env.kind != ENV_FILE) (void)ask_world(&m, &a.env);
+        } else if (!star_wrong(s)->why.n) give_up("refused without a reason");
+    }
+    mem_close(&m);
+    return 0;
+}

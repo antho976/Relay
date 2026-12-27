@@ -98,19 +98,23 @@ void shelf_put(Shelf *s, const char *kind, const ShelfKey *key, const Bytes *b) 
     mem_close(&m);
 }
 
-typedef struct { int64_t sec, ns; uint64_t n; const char *path; bool top; } Lying;
+typedef struct { int64_t sec, ns; uint64_t n; const char *path; } Lying;
 LIST(Lying, Lyings);
-static void walk(Mem *m, const char *dir, unsigned deep, Lyings *out) {
-    DIR *d = deep < 16 ? opendir(dir) : NULL;
+/// A name `path_of` gives, or one of a file being written (file_save), which whoever was stopped at it leaves behind.
+static bool our_name(const char *n) {
+    return strspn(n, "0123456789abcdef") == 16 && n[16] == '-' && strspn(n + 17, "0123456789abcdef") == 40 && (!n[57] || !strncmp(n + 57, ".part-", 6));
+}
+/// Only what `shelf_put` wrote: the folder is whatever somebody named, their own files may lie in it, and none of those is ever touched.
+static void walk(Mem *m, const char *dir, bool kind, Lyings *out) {
+    DIR *d = opendir(dir);
     if (!d) return;
     for (struct dirent *e; (e = readdir(d));) {
-        // A file being written goes in under a name with a dot first: left alone.
-        if (e->d_name[0] == '.') continue;
+        if (e->d_name[0] == '.' || (kind && !our_name(e->d_name))) continue;
         const char *path = said(m, dir, "/", e->d_name);
         struct stat s;
         if (lstat(path, &s)) continue;
-        if (S_ISDIR(s.st_mode)) walk(m, path, deep + 1, out);
-        else if (S_ISREG(s.st_mode)) PUSH(m, *out, (Lying){s.st_mtim.tv_sec, s.st_mtim.tv_nsec, (uint64_t)s.st_size, path, !deep});
+        if (S_ISDIR(s.st_mode) && !kind) walk(m, path, true, out);
+        else if (S_ISREG(s.st_mode) && kind) PUSH(m, *out, (Lying){s.st_mtim.tv_sec, s.st_mtim.tv_nsec, (uint64_t)s.st_size, path});
     }
     closedir(d);
 }
@@ -121,24 +125,15 @@ static int older(const void *a_, const void *b_) {
     if (a->n != b->n) return a->n < b->n ? -1 : 1;
     return strcmp(a->path, b->path);
 }
-static bool old_glb(const Lying *f) {
-    const char *name = strrchr(f->path, '/') + 1;
-    return f->top && strlen(name) == 68 && strspn(name, "0123456789abcdefABCDEF") == 64 && !strcmp(name + 64, ".glb");
-}
 size_t shelf_trim(const char *dir, uint64_t cap, uint64_t *freed) {
     Mem m;
     mem_open(&m);
-    Lyings files = {0}, left = {0};
+    Lyings left = {0};
     size_t gone = 0;
     uint64_t held = 0;
     *freed = 0;
-    walk(&m, dir, 0, &files);
-    for (size_t i = 0; i < files.n; i++) {
-        const Lying *f = &files.p[i];
-        if (old_glb(f) && !unlink(f->path)) { gone++; *freed += f->n; continue; }
-        held += f->n;
-        PUSH(&m, left, *f);
-    }
+    walk(&m, dir, false, &left);
+    for (size_t i = 0; i < left.n; i++) held += left.p[i].n;
     if (left.n) qsort(left.p, left.n, sizeof *left.p, older);
     for (size_t i = 0; i < left.n && held > cap; i++) if (!unlink(left.p[i].path)) { held -= left.p[i].n; gone++; *freed += left.p[i].n; }
     mem_close(&m);

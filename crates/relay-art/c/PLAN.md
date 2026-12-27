@@ -18,6 +18,13 @@ a change is built in about a second, with the same models, pictures and files as
 ## The memory rules (base/safe.h)
 - All memory of a call belongs to one `Mem` and goes with it at once. No malloc, realloc or free anywhere but base/safe.c.
 - Lists know their length; `AT` checks each place, in the released build too. `place()` for a number that becomes a place.
+- A list is grown by the `Mem` it began in: by another, or when it begins inside somebody else's memory (`(List){p, n, n}`), the program stops there (`mem_grow`).
+  What one `Mem` holds goes to another by `mem_over`, never by hand.
+- `X b = *a` has a's lists, not lists of its own as the Rust's `clone()` has: what is written into b's is written into a's, and a `PUSH` onto both
+  puts two things in one place. No checker sees it. What is going to be changed is copied whole first (`member_clip`, `mesh_copy`), or its list set
+  to nothing and made anew; one more thing on a list that may be shared goes on with `ADDED`. One element put in a list twice is one list twice too.
+  A test that makes b from a looks whether a is as it was (roam/test.c, `apart`).
+- What deletes files deletes by the names it gives itself, never all there is in a folder: somebody named that folder, and their own files may lie in it.
 - What comes from outside (a file, a recipe, a request) is checked before anything is made of it. File readers get random files.
 - A mistake in a recipe or a file is an answer with its reason, never a crash. `give_up` is for what cannot be.
 - A saved file is written beside the old one, read back and checked, and only then takes its place.
@@ -57,7 +64,8 @@ functions and fields can be called from the test. The Rust's sources are never c
 ## When there is no Rust to hold it against
 The Rust finds wrong results; memory bugs are found without it, and all of that stays:
 1. **Every change**: check.sh (address, unwritten memory, undefined arithmetic, threads, two compilers, analyzer, spoilt input), before it is joined.
-2. **Every night or before a release**: libFuzzer on all that reads from outside (recipes, .glb, PNG, JSON, .stl, .fbx, .exr, fonts, requests, kept files), its finds kept as tests for good;
+2. **Every night or before a release**: libFuzzer on all that reads from outside (recipes, .glb, PNG, JSON, .stl, .fbx, .exr, fonts, requests, kept files), its finds kept as tests for good:
+   `c/fuzz/run.sh all 600`, one process, about three hours for all; tests/fuzz/<target>/ is played again by `check.sh fuzz`;
    every recipe of the repository, whole, under the address and the unwritten checker.
 3. **The tool in use is guarded too** (measured 27 Dec: 1 to 5 % slower, textures' inner loops 40 %, so those are built plain): `AT` always; `-ftrivial-auto-var-init=zero -D_FORTIFY_SOURCE=3
    -fstack-protector-strong -fsanitize=bounds,null,integer-divide-by-zero,object-size -fsanitize-trap=all`. A place outside a list then stops the job, it does not write over something else.
@@ -334,4 +342,11 @@ be made at once. Of a figure whose cloth fails the first garment in the recipe's
   there. The C answers. And both lay stones without end for a size of 0.
 - `whole_body`, `whole_finish` and `whole_morphs` do for beasts too, and `facial_hairline` for groom: one of each is enough.
 - A write that fails leaves the Rust's .tmp file behind. A kept match gets the last one's number and one, so two of them may have the same. (The C does the second too.)
+- `file()` of a .glb whose surfaces share one list of points reads it again for each: a small file asks for any amount of memory. The C stops after its own
+  size and 128 million numbers more ("too many points"); the Rust does not.
+- The Rust's `trim_disk` counts and deletes any file in the folder it is given, whoever's it is. The C's touches only its own names.
+- A ray that goes on from each face it met by a hair (`way.rs`, `ground::through`; the pieces' `apart`) stands still for good hundreds of metres out, where
+  a hair more is no more; and `stairs()` with a `rise` and `tread` of next to nothing counts how many are taken at a time without end. The C ends; the Rust does not.
+- `.push()` and `mark` halve a skin's sides until none is longer than `fine`, whatever the body's size: a box 10^9 metres long takes all memory. The C refuses, with
+  the size that fits, what has 5*10^7 faces at the very least; the Rust goes on. A box a kilometre long at 1.2 mm is let through by both, and wants more than 6 GB.
 - Hair tied at a place (`knot`) whose tie has but two points may be read past them; the C would stop there, as the Rust would. Read, not seen.

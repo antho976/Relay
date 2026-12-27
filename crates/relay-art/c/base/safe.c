@@ -4,7 +4,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-struct Block { Block *before, *after; _Alignas(16) unsigned char room[]; };
+/// `of`: whose it is. A list grown by another `Mem` than its own, or one that begins within somebody else's memory, would spoil the chain
+/// of both and be freed twice: it stops the program here, before anything is written.
+struct Block { Block *before, *after; Mem *of; _Alignas(16) unsigned char room[]; };
 
 void mem_open(Mem *m) { m->all = NULL; if (pthread_mutex_init(&m->lock, NULL)) give_up("no lock to be had"); }
 
@@ -14,11 +16,24 @@ void mem_close(Mem *m) {
     pthread_mutex_destroy(&m->lock);
 }
 
+void mem_over(Mem *to, Mem *from) {
+    Block *all = from->all, *last = NULL;
+    from->all = NULL;
+    for (Block *b = all; b; b = b->after) { b->of = to; last = b; }
+    if (!last) return;
+    pthread_mutex_lock(&to->lock);
+    last->after = to->all;
+    if (to->all) to->all->before = last;
+    to->all = all;
+    pthread_mutex_unlock(&to->lock);
+}
+
 void *mem_grow(Mem *m, void *old, size_t *cap, size_t want, size_t size) {
     size_t more = *cap < 8 ? 16 : *cap * 2, bytes;
     if (more < want) more = want;
     if (__builtin_mul_overflow(more, size, &bytes) || bytes > SIZE_MAX / 2) give_up("a list longer than memory");
     Block *was = old ? (Block *)((unsigned char *)old - offsetof(Block, room)) : NULL;
+    if (was && was->of != m) give_up("a list grown in another memory than its own");
     // The new one is made and known before the old one goes, so a list is never without its memory.
     // With nothing to carry over the zeroes come from the system, which for a long list has them ready.
     Block *b = was ? malloc(sizeof(Block) + bytes) : calloc(1, sizeof(Block) + bytes);
@@ -33,6 +48,7 @@ void *mem_grow(Mem *m, void *old, size_t *cap, size_t want, size_t size) {
         if (was->before) was->before->after = was->after; else m->all = was->after;
         if (was->after) was->after->before = was->before;
     }
+    b->of = m;
     b->before = NULL;
     b->after = m->all;
     if (m->all) m->all->before = b;
@@ -85,6 +101,7 @@ static void *work(void *none) {
 
 void share(size_t n, size_t grain, unsigned threads, Job job, void *of) {
     if (!n) return;
+    if (!grain) grain = 1;
     size_t all = (n - 1) / grain + 1;
     if (threads > MOST) threads = MOST;
     if (all < 2 || threads < 2 || pthread_mutex_trylock(&turn)) {

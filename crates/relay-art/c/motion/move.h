@@ -47,6 +47,9 @@ void member_global(const Figure *f, Pose p, size_t j, const Trs *to);         //
 Poses member_still(Mem *m, const Figure *f, size_t n);                        // n frames of its rest
 Pose member_copy(Mem *m, Pose p);
 Poses member_copies(Mem *m, Poses p);                                         // each a list of its own
+FloatsList member_faces(Mem *m, FloatsList v);                                // the same of a clip's faces
+/// A clip whose frames, faces and things are its own. `Clip b = *a` has a's: what is then done to b's is done to a's.
+Clip member_clip(Mem *m, const Clip *c);
 size_t member_find(Words plains, const char *name);                           // the first bone called so by its plain name, or NO_BONE
 const char *member_text(Mem *m, Text t);                                      // with a 0 at its end
 bool member_of(const Figure *f, size_t end, size_t out[3]);                   // the two bones above one and itself; false: there are not so many

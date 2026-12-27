@@ -16,6 +16,8 @@ void mem_open(Mem *m);
 void mem_close(Mem *m);
 /// Room for at least `want` things of `size` bytes where `old` was; what is new of it is zero.
 void *mem_grow(Mem *m, void *old, size_t *cap, size_t want, size_t size);
+/// All that is `from`'s goes over to `to`, where it stays as it lies; `from` is left open and empty. While nobody else is at `from`.
+void mem_over(Mem *to, Mem *from);
 
 _Noreturn void out_of_list(const char *file, int line, size_t at, size_t n);
 _Noreturn void give_up(const char *why);

@@ -718,7 +718,7 @@ static bool then(Making *k_, Mem *mem, Clip *c, const char **why) {
             for (size_t q = 0; q < a.n && q < was.n; q++) PUSH(mem, v, was.p[q] + (a.p[q] - was.p[q]) * x);
             PUSH(mem, morphs, v);
         }
-        c->morphs = morphs;
+        c->morphs = member_faces(mem, morphs);
     }
     JsonPairs did = {0};
     member_tell(mem, &did, "then", limb_said(member_text(mem, p->names.p[0])));
