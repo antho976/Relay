@@ -1,0 +1,187 @@
+// The looking of a review by itself, with no Rust round it, for the tools that find memory errors and threads that clash (check.sh).
+//   test cut <n>      n made-up pictures, their subject cut out by what is said of it, some of that odd: and two of them told apart
+//   test bodies <n>   n made-up bodies, some with points that are no numbers and parts of nothing: seen, asked of, and found fault with
+// run: cut 40
+// run: bodies 24
+// threads: cut 6
+// threads: bodies 4
+#include <stdio.h>
+#include <stdlib.h>
+#include "file/png.h"
+#include "review/apart.h"
+#include "review/model.h"
+
+#define SAY(...) do { printf(__VA_ARGS__); exit(1); } while (0)
+static uint32_t next(uint32_t *s) { *s = *s * 1664525u + 1013904223u; return *s >> 8; }
+static float real(uint32_t *s) { return (float)next(s) / 16777216.f; }
+static uint64_t hashed(uint64_t h, const void *p, size_t n) { const uint8_t *b = p; for (size_t i = 0; i < n; i++) h = (h ^ b[i]) * 1099511628211u; return h; }
+/// A NaN is a NaN, whichever.
+static uint64_t floats(uint64_t h, const float *p, size_t n) { for (size_t i = 0; i < n; i++) { uint32_t b = 1; if (p[i] == p[i]) memcpy(&b, &p[i], 4); h = hashed(h, &b, 4); } return h; }
+
+static bool always(const void *of, uint32_t part, ApartWay way) { (void)of; return part == 1 && way < 2; }
+static int cut(int n) {
+    static const char *const SAID[] = {"null", "{\"box\":[0.2,0.1,0.8,0.95]}", "{\"box\":[8,4,40,44]}", "{\"polygon\":[[0.2,0.2],[0.8,0.2],[0.5,0.9]]}", "{\"landmarks\":{\"head_top\":[0.5,0.1],\"pelvis\":[0.5,0.5],\"sole_l\":[0.55,0.9]}}",
+        "{\"box\":[1e30,-1e30,2,3]}", "{\"polygon\":[[1e30,0],[0,1e30],[-1e30,3]]}", "{\"box\":[0,0,0,0]}", "{\"landmarks\":{\"chin\":[1e20,-4],\"neck\":[\"a\"]}}", "{\"polygon\":[[0,0],[0,0],[0,0]]}", "[]", "{\"box\":3}"};
+    uint32_t s = 17;
+    uint64_t h = 1;
+    int good = 0;
+    for (int i = 0; i < n; i++) {
+        Mem m;
+        mem_open(&m);
+        size_t w = 1 + next(&s) % 70, t = 1 + next(&s) % 70;
+        Rgbas px[2] = {{0}, {0}};
+        Flags on[2] = {{0}, {0}};
+        Rgba back = {{(uint8_t)next(&s), (uint8_t)next(&s), (uint8_t)next(&s), 255}}, own = {{(uint8_t)next(&s), (uint8_t)next(&s), (uint8_t)next(&s), 255}};
+        bool clear = next(&s) % 4 == 0;
+        for (int k = 0; k < 2; k++) {
+            float cx = .3f + real(&s) * .4f, cy = .3f + real(&s) * .4f, r = .1f + real(&s) * .4f;
+            for (size_t p = 0; p < w * t; p++) {
+                float x = ((float)(p % w) + .5f) / (float)w - cx, y = ((float)(p / w) + .5f) / (float)t - cy;
+                bool is = x * x + y * y < r * r || (fabsf(x) < r * .3f && y > 0.f);
+                Rgba c = is ? own : back;
+                for (int j = 0; j < 3; j++) c.c[j] = (uint8_t)(c.c[j] ^ (next(&s) & 7));
+                if (clear && !is) c.c[3] = 0;
+                PUSH(&m, px[k], c);
+                PUSH(&m, on[k], is);
+            }
+        }
+        Bytes file;
+        Wrong bad;
+        PngAsk ask = {.wide = (uint32_t)w, .high = (uint32_t)t, .kind = PNG_RGBA, .bits = 8};
+        if (!png_write(&m, &ask, px[0].p, w * t * 4, &file, &bad)) SAY("%s\n", bad.why);
+        PlateOf p;
+        CutOf a, b;
+        const char *why = NULL;
+        const char *said = SPOT(SAID, (size_t)i % (sizeof SAID / sizeof *SAID));
+        Json j;
+        JsonWrong jw;
+        if (!json_read(&m, said, strlen(said), &j, &jw)) SAY("%s\n", jw.why);
+        if (!plate_read(&m, file.p, file.n, 1 + next(&s) % 90, 2, &p, &why)) SAY("%s\n", why);
+        bool mask = i % 5 == 4, one = subject_of(&m, &p, &j, mask ? file.p : NULL, mask ? file.n : 0, 1, &a, &why), two = subject_of(&m, &p, &j, mask ? file.p : NULL, mask ? file.n : 0, 4, &b, &why);
+        if (one != two || (one && (a.mask.n != b.mask.n || memcmp(a.mask.p, b.mask.p, a.mask.n)))) SAY("four threads cut another\n");
+        if (one) { size_t box[4]; subject_bounds(&a, box); h = hashed(hashed(h, a.mask.p, a.mask.n), box, sizeof box); good++; } else h = hashed(h, why, strlen(why));
+        for (uint32_t k = 0; k < 4; k++) AT(file, next(&s) % file.n) = (uint8_t)next(&s);
+        plate_read(&m, file.p, next(&s) % 2 ? file.n : next(&s) % file.n, 40, 2, &p, &why);
+        // The two pictures beside each other.
+        ApartGround g = {w, t, sides_side(&m, px[0], on[0], 2), sides_side(&m, px[1], on[1], 2), 3};
+        ApartKnown k = {0};
+        for (size_t q = 0; q < w * t; q++) { PUSH(&m, k.part, on[1].p[q] ? (uint32_t)(q % w * 3 / w) : UINT32_MAX); PUSH(&m, k.region, on[1].p[q] ? (uint32_t)(q / w * 4 / t) : UINT32_MAX); PUSH(&m, k.metre, .01f); }
+        Flags apart;
+        ApartOnlys only = sides_only(&m, &g, &k, .01f, &apart);
+        ApartOffs off = sides_outline(&m, &g, &k, &apart, always, NULL);
+        ApartWides wide_ = sides_widths(&m, &g, 7);
+        Ids spread = sides_spread(&m, &g, &k.region);
+        Floats detail[3];
+        sides_mend(&g);
+        sides_detail(&m, &g.want, w, t, 3, detail);
+        ApartColours c = sides_colours(&m, &g.want.lab, 4);
+        float f[2] = {sides_meets(&g), sides_moved(&g.want.lab, &g.mine.lab)};
+        for (size_t q = 0; q < off.n; q++) h = floats(h, &off.p[q].by, 1);
+        for (size_t q = 0; q < only.n; q++) h = floats(h, only.p[q].size.c, 2);
+        for (size_t q = 0; q < wide_.n; q++) h = floats(h, &wide_.p[q].at, 3);
+        for (size_t q = 0; q < c.n; q++) h = floats(h, c.p[q].lab.c, 3);
+        for (int q = 0; q < 3; q++) h = floats(h, detail[q].p, detail[q].n);
+        h = floats(hashed(h, spread.p, spread.n * 4), f, 2);
+        mem_close(&m);
+    }
+    printf("%d of %d cut out, %016llx\n", good, n, (unsigned long long)h);
+    return 0;
+}
+
+/// A box or a ball of triangles, some of them turned over.
+static void piece(Mem *m, uint32_t *s, Mesh *to, uint32_t part) {
+    static const uint32_t SIDES6[12][3] = {{0, 2, 1}, {1, 2, 3}, {4, 5, 6}, {5, 7, 6}, {0, 1, 4}, {1, 5, 4}, {2, 6, 3}, {3, 6, 7}, {0, 4, 2}, {2, 4, 6}, {1, 3, 5}, {3, 7, 5}};
+    V3s at = {0}, way = {0};
+    V2s uv = {0};
+    Tris t = {0};
+    Ids mat = {0}, of = {0};
+    V3 mid = v3(real(s) - .5f, real(s) * .5f, real(s)), size = v3(.1f + real(s) * .3f, next(s) % 5 ? .1f + real(s) * .3f : 0.f, .1f + real(s) * .3f);
+    bool turned = next(s) % 4 == 0;
+    for (int i = 0; i < 8; i++) PUSH(m, at, v3(mid.c[0] + (i & 1 ? size.c[0] : -size.c[0]), mid.c[1] + (i & 2 ? size.c[1] : -size.c[1]), mid.c[2] + (i & 4 ? size.c[2] : -size.c[2])));
+    if (next(s) % 9 == 0) at.p[next(s) % 8].c[next(s) % 3] = next(s) % 2 ? NAN : INFINITY;
+    for (int i = 0; i < 12; i++) {
+        Tri x = {{SIDES6[i][0], SIDES6[i][turned ? 2 : 1], SIDES6[i][turned ? 1 : 2]}};
+        Tri3 p = {{at.p[x.v[0]], at.p[x.v[1]], at.p[x.v[2]]}};
+        V3 n = unit(cross(sub(p.p[1], p.p[0]), sub(p.p[2], p.p[0])));
+        PUSH(m, t, x);
+        PUSH(m, mat, part % 3);
+        PUSH(m, of, part);
+        for (int k = 0; k < 3; k++) { PUSH(m, way, i % 5 ? n : v3(n.c[1], n.c[2], n.c[0])); PUSH(m, uv, ((V2){{real(s), real(s)}})); }
+    }
+    Mesh x = mesh_of_tris(m, at, t);
+    mesh_set(m, &x, "normal", BY_CORNER, &(Data){.kind = OF_V3, .v3 = way});
+    mesh_set(m, &x, "uv", BY_CORNER, &(Data){.kind = OF_V2, .v2 = uv});
+    mesh_set(m, &x, "mat", BY_FACE, &(Data){.kind = OF_U32, .u32 = mat});
+    mesh_set(m, &x, "part", BY_FACE, &(Data){.kind = OF_U32, .u32 = of});
+    if (to->at.n) mesh_add(m, to, &x); else *to = x;
+}
+static uint64_t said(Mem *m, uint64_t h, const Doc *d) { JsonOut o = json_out(m, false); stuff_doc_put(&o, d); return hashed(h, o.to.p, o.to.n); }
+static int bodies(int n) {
+    static const char *const NAMES[] = {"SM_Cup", "Sm_Wood_Table_02", "\xc3\x89t", "x"}, *const MATS[] = {"Gold", "Logo_Hair", "Glass"};
+    static const char *const ASKS[] = {"{\"fit\":[\"Gold\",\"Glass\"]}", "{\"parts\":true}", "{\"sym\":true}", "{\"see\":\"Gold\"}", "{\"see\":[0,0,0.5],\"turn\":400}", "{\"see\":[1e38,-1e38,0]}", "{\"sym\":\"all\",\"x\":1e30,\"near\":-1}", "{\"fit\":3}", "{\"see\":\"Glass\",\"from\":[0,0,0],\"to\":[0,0,0]}", "{\"sizes\":1}", "7"};
+    static Rgba dots[64];
+    static const Picture picture = {8, 8, dots};
+    uint32_t s = 41;
+    uint64_t h = 1;
+    size_t faults = 0;
+    for (int i = 0; i < 64; i++) dots[i] = (Rgba){{(uint8_t)(i * 4), (uint8_t)(i % 8 * 30), 90, 255}};
+    for (int i = 0; i < n; i++) {
+        Mem m;
+        mem_open(&m);
+        Star *star = star_open(&m, NULL);
+        Mesh a = {0}, less = {0};
+        for (uint32_t k = 0, many = i % 11 == 10 ? 0 : 1 + next(&s) % 6; k < many; k++) piece(&m, &s, &a, k + next(&s) % 2);
+        if (!a.at.n) a = mesh_of_tris(&m, (V3s){0}, (Tris){0});
+        for (int k = 0; k < 2; k++) piece(&m, &s, &less, 0);
+        BodyOf b = body_asset(&m, NAMES[i % 4], &a, MATS, 3, NULL, (Text){"", 0});
+        for (int k = 0; k < 3; k++) {
+            Material x = material_plain();
+            x.color = v3(real(&s), real(&s), real(&s));
+            x.rough = real(&s);
+            if (k == 2) x.glass = .9f;
+            if (i % 2) x.color_map = x.orm_map = material_laid(&picture, 1.f);
+            material_ready(&m, &x, 2);
+            PUSH(&m, b.looks, x);
+        }
+        b.painted = i % 2;
+        Doc *cost[2];
+        const char *why;
+        Faults f = fault_look(&m, &b, &less, 1, fault_on(&m, star, "mobile", &why), 1, &cost[0]), g = fault_look(&m, &b, &less, 1, NULL, 4, &cost[1]);
+        if (f.n < g.n) SAY("four threads find more\n");
+        for (size_t k = 0; k < g.n; k++) if (strcmp(f.p[k].text, g.p[k].text) || strcmp(f.p[k].check, g.p[k].check)) SAY("four threads find another: %s\n", g.p[k].text);
+        for (size_t k = 0; k < f.n; k++) {
+            SeePhoto p;
+            V2 on;
+            h = hashed(floats(h, &f.p[k].worth, 1), f.p[k].text, strlen(f.p[k].text));
+            if (k < 3 && fault_close(&m, &b, &f.p[k], 24, 2, &p, &on)) h = floats(hashed(h, p.px.p, p.px.n * 4), on.c, 2);
+        }
+        faults += f.n;
+        h = said(&m, h, cost[0]);
+        for (int k = 0; k < 3; k++) {
+            const char *q = SPOT(ASKS, next(&s) % (sizeof ASKS / sizeof *ASKS));
+            Json j;
+            JsonWrong w;
+            if (!json_read(&m, q, strlen(q), &j, &w)) SAY("%s\n", w.why);
+            const Doc *d = measure_ask(&m, star, &b, &j, 2, &why);
+            h = d ? said(&m, h, d) : why ? hashed(h, why, strlen(why)) : h;
+        }
+        SeePaper paper = see_paper(&m, 60, 30);
+        size_t small[2] = {20, 14};
+        SeeCam cam = see_eye(&m, &a, real(&s) * 400.f, real(&s) * 90.f, small, 2.f * real(&s));
+        SeePhoto p = see_photo(&m, &b, &a, &cam, small, 1 + (size_t)i % 3, SEE_LIGHT, 3);
+        see_put(&paper, &p, next(&s) % 80, next(&s) % 40);
+        see_fill(&paper, next(&s) % 80, next(&s) % 40, 9, 90, (Rgba){{1, 2, 3, 4}});
+        see_frame(&paper, (int64_t)(next(&s) % 90) - 20, -3, 30, 300, (Rgba){{1, 2, 3, 255}});
+        see_say(&paper, NAMES[i % 4], (int64_t)(next(&s) % 90) - 20, 9, 1 + i % 3, (Rgba){{255, 255, 255, 255}});
+        Bytes png = see_png(&m, &paper);
+        h = hashed(h, png.p, png.n);
+        mem_close(&m);
+    }
+    printf("%d bodies, %zu faults, %016llx\n", n, faults, (unsigned long long)h);
+    return 0;
+}
+int main(int argc, char **argv) {
+    if (argc < 3) return 2;
+    int n = atoi(argv[2]);
+    return !strcmp(argv[1], "cut") ? cut(n) : !strcmp(argv[1], "bodies") ? bodies(n) : 2;
+}

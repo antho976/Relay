@@ -73,7 +73,7 @@ static void name_them(Mem *m, BodyOf *b, Text text) {
     // Of several of one name each says its side: `both=True` puts a `plate_l` on the right too.
     for (size_t i = 0; i < b->parts.n; i++) {
         const BodyPiece *p = &b->parts.p[i];
-        const char *n = plain_.p[i], *side = "";
+        const char *n = AT(plain_, i), *side = "";
         if (p->tris.n && same(b, &plain_, b->parts.n, n) > 1) {
             Box3 box = {v3(FLT_MAX, FLT_MAX, FLT_MAX), v3(-FLT_MAX, -FLT_MAX, -FLT_MAX)};
             for (size_t j = 0; j < p->tris.n; j++) { Tri3 t = body_tri(b->mesh, p->tris.p[j]); for (int k = 0; k < 3; k++) { box.lo = lower(box.lo, t.p[k]); box.hi = upper(box.hi, t.p[k]); } }
@@ -83,8 +83,10 @@ static void name_them(Mem *m, BodyOf *b, Text text) {
         if (*side && len_ > 1 && n[len_ - 2] == '_' && (n[len_ - 1] == 'l' || n[len_ - 1] == 'r')) len_ -= 2;
         PUSH(m, sided, *side ? ask_say(m, "%.*s%s", (int)len_, n, side) : n);
     }
-    for (size_t i = 0; i < b->parts.n; i++)
-        b->parts.p[i].name = b->parts.p[i].tris.n && same(b, &sided, b->parts.n, sided.p[i]) > 1 ? ask_say(m, "%s#%zu", sided.p[i], same(b, &sided, i, sided.p[i]) + 1) : sided.p[i];
+    for (size_t i = 0; i < b->parts.n; i++) {
+        const char *n = AT(sided, i);
+        b->parts.p[i].name = b->parts.p[i].tris.n && same(b, &sided, b->parts.n, n) > 1 ? ask_say(m, "%s#%zu", n, same(b, &sided, i, n) + 1) : n;
+    }
 }
 /// An asset's thirds, along its longest side.
 static void thirds(Mem *m, BodyOf *b) {

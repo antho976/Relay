@@ -278,7 +278,7 @@ static float span(const Flags *on, size_t w, size_t y) {
 }
 /// Over a few rows, so that one stray pixel is no width.
 static float mid_span(const ApartGround *g, const Flags *on, size_t y) {
-    float v[5];
+    float v[5] = {0.f};
     size_t n = 0;
     for (size_t q = less(y, 2); q <= y + 2 && q < g->h; q++) {
         size_t j = n++;

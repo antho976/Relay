@@ -90,7 +90,7 @@ FilmCame film_run(void *of, Mem *m, const FilmOf *f, const char *codec, const ch
     LIST(char *, Args);
     Args args = {0};
     for (size_t i = 0; i < w.n; i++) { char *a = NULL; size_t c = 0; if (w.p[i]) { a = mem_grow(m, NULL, &c, strlen(w.p[i]) + 1, 1); copy(a, w.p[i], strlen(w.p[i]) + 1); } PUSH(m, args, a); }
-    int e = posix_spawnp(&child, "ffmpeg", &files, &ways, args.p, environ);
+    int e = posix_spawnp(&child, "ffmpeg", &files, &ways, &AT(args, 0), environ);
     posix_spawnattr_destroy(&ways);
     posix_spawn_file_actions_destroy(&files);
     close(to[0]);

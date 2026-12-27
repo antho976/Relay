@@ -1,0 +1,157 @@
+// Views and films by themselves, with no Rust round them, for the tools that find memory errors and threads that clash (check.sh).
+//   test shapes <n>   n made-up meshes, some with points that are no numbers and faces of no size, in every view and colouring: with one
+//                     thread and with four the same; as a file, read again smaller, and two beside each other
+//   test films <n>    n films of a few small frames: one that moves, side by side, on a colour
+//   test paths <n>    n paths, straight and crooked: what is written is read again, and nothing outside the folder is reached
+// run: shapes 60
+// run: films 120
+// run: paths 4000
+// threads: shapes 8
+// threads: films 20
+#include <dirent.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include "view/film.h"
+#include "view/folder.h"
+#include "view/view.h"
+
+#define SAY(...) do { printf(__VA_ARGS__); exit(1); } while (0)
+static uint32_t next(uint32_t *s) { *s = *s * 1664525u + 1013904223u; return *s >> 8; }
+static float real(uint32_t *s) { return (float)next(s) / 16777216.f; }
+static uint64_t hashed(uint64_t h, const void *p, size_t n) { const uint8_t *b = p; for (size_t i = 0; i < n; i++) h = (h ^ b[i]) * 1099511628211u; return h; }
+
+static Mesh shape(Mem *m, uint32_t *s, size_t n) {
+    V3s at = {0}, way = {0};
+    Tris t = {0};
+    Ids mat = {0}, part = {0};
+    Rgbas color = {0};
+    float size = powf(10.f, real(s) * 6.f - 3.f);
+    for (size_t i = 0; i < n + 3; i++) PUSH(m, at, v3((real(s) - .5f) * size, (real(s) - .5f) * size, real(s) * size));
+    if (next(s) % 4 == 0) at.p[next(s) % at.n].c[next(s) % 3] = next(s) % 2 ? NAN : INFINITY;
+    for (size_t i = 0; i < n; i++) {
+        PUSH(m, t, ((Tri){{next(s) % (uint32_t)at.n, next(s) % (uint32_t)at.n, next(s) % (uint32_t)at.n}}));
+        PUSH(m, mat, next(s) % 4);
+        PUSH(m, part, next(s) % 5);
+        for (int k = 0; k < 3; k++) { PUSH(m, way, unit(v3(real(s) - .5f, real(s) - .5f, real(s) - .5f))); PUSH(m, color, ((Rgba){{(uint8_t)next(s), (uint8_t)next(s), (uint8_t)next(s), 255}})); }
+    }
+    Mesh out = mesh_of_tris(m, at, t);
+    if (next(s) % 5) mesh_set(m, &out, "normal", BY_CORNER, &(Data){.kind = OF_V3, .v3 = way});
+    if (next(s) % 2) mesh_set(m, &out, "color", BY_CORNER, &(Data){.kind = OF_RGBA8, .rgba = color});
+    if (next(s) % 5) mesh_set(m, &out, "mat", BY_FACE, &(Data){.kind = OF_U32, .u32 = mat});
+    if (next(s) % 5) mesh_set(m, &out, "part", BY_FACE, &(Data){.kind = OF_U32, .u32 = part});
+    return out;
+}
+static int shapes(int n) {
+    static const char *const MATS[] = {"Gold", "Oak", "Glass"};
+    uint32_t s = 9;
+    uint64_t h = 1;
+    int none = 0;
+    for (int i = 0; i < n; i++) {
+        Mem m;
+        mem_open(&m);
+        Mesh a = shape(&m, &s, i % 9 ? 1 + next(&s) % 200 : 0);
+        ViewOverlay o = (ViewOverlay)(next(&s) % VIEW_OVERLAYS);
+        ViewOf v = (ViewOf)(next(&s) % VIEW_VIEWS);
+        float turn = real(&s) * 720.f - 360.f, tilt = real(&s) * 200.f - 100.f;
+        ViewSheet x, y, both;
+        bool is = view_picture(&m, &a, MATS, next(&s) % 4, o, v, 96, turn, tilt, 1, &x), too = view_picture(&m, &a, MATS, 3, o, v, 96, turn, tilt, 4, &y);
+        if (is != too) SAY("drawn on one thread and not on four\n");
+        if (!is) { none++; mem_close(&m); continue; }
+        if (!view_picture(&m, &a, MATS, 3, o, v, 96, turn, tilt, 1, &x) || x.rgba.n != y.rgba.n || memcmp(x.rgba.p, y.rgba.p, x.rgba.n)) SAY("four threads draw another\n");
+        h = hashed(h, x.rgba.p, x.rgba.n);
+        Bytes png = view_png(&m, &x, 3), small;
+        uint32_t size[2];
+        if (view_fit(&m, png.p, png.n, 1 + next(&s) % 120, 2, &small, size)) h = hashed(h, small.p, small.n);
+        for (uint32_t t = 1 + next(&s) % 3; t; t--) AT(png, next(&s) % png.n) = (uint8_t)next(&s);
+        view_fit(&m, png.p, next(&s) % 2 ? png.n : next(&s) % png.n, 40, 2, &small, size);
+        Mesh b = shape(&m, &s, 40);
+        if (view_picture(&m, &b, MATS, 3, o, v, 64 + next(&s) % 60, turn, tilt, 2, &y)) { float d = view_compare(&m, &x, &y, &both); h = hashed(h, &d, 4); h = hashed(h, both.rgba.p, both.rgba.n); }
+        mem_close(&m);
+    }
+    printf("%d shapes, %d of them nothing to draw, %016llx\n", n, none, (unsigned long long)h);
+    return 0;
+}
+static int films(int n) {
+    uint32_t s = 21;
+    uint64_t h = 1;
+    for (int i = 0; i < n; i++) {
+        Mem m;
+        mem_open(&m);
+        size_t many = 1 + next(&s) % 6, w = 1 + next(&s) % 40, t = 1 + next(&s) % 30, size[2];
+        LIST(const uint8_t *, Frames);
+        Frames f = {0};
+        for (size_t k = 0; k < many; k++) {
+            Bytes b = {0};
+            SIZED(&m, b, w * t * 4);
+            for (size_t j = 0; j < b.n; j++) b.p[j] = (uint8_t)(next(&s) % 3 ? j : next(&s));
+            PUSH(&m, f, film_flat(&m, b.p, w * t, (uint8_t[3]){9, 99, 200}, 1 + (unsigned)k % 3).p);
+        }
+        FilmOf of = {f.p, f.n, {w, t}, (float)(1 + next(&s) % 60)};
+        Bytes a = film_moving(&m, &of, 1), b = film_moving(&m, &of, 4);
+        if (a.n != b.n || memcmp(a.p, b.p, a.n)) SAY("four threads write another film\n");
+        FilmMade made = film_encode(&m, &of, next(&s) % 2, NULL, 2);
+        Bytes strip = film_strip(&m, &of, 1 + next(&s) % 9, 1 + next(&s) % 100, size);
+        Bytes png = film_png(&m, strip.p, size);
+        h = hashed(hashed(hashed(h, a.p, a.n), made.bytes.p, made.bytes.n), png.p, png.n);
+        mem_close(&m);
+    }
+    printf("%d films, %016llx\n", n, (unsigned long long)h);
+    return 0;
+}
+static void gone(const char *path) {
+    DIR *d = opendir(path);
+    if (!d) return;
+    for (struct dirent *e; (e = readdir(d));) {
+        char at[4096];
+        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..") || snprintf(at, sizeof at, "%s/%s", path, e->d_name) >= (int)sizeof at) continue;
+        if (e->d_type == DT_DIR) gone(at); else unlink(at);
+    }
+    closedir(d);
+    rmdir(path);
+}
+static int paths(int n) {
+    static const char *const BITS[] = {"a", "b.png", "..", ".", "", "c d", "\xc3\xa9", "out", "x.glb", "~", "a.b.c"};
+    char top[] = "/tmp/art-view-XXXXXX", root[64], at[64];
+    uint32_t s = 33;
+    int good = 0, bad = 0;
+    uint64_t h = 1;
+    if (!mkdtemp(top)) SAY("no folder to be had\n");
+    snprintf(root, sizeof root, "%s/in", top);
+    snprintf(at, sizeof at, "%s/in/out", top);
+    // `out` leads out of the folder.
+    if (mkdir(root, 0700) || symlink("..", at)) SAY("no folder to be had\n");
+    for (int i = 0; i < n; i++) {
+        Mem m;
+        mem_open(&m);
+        char rel[128] = "";
+        size_t k = next(&s) % 5;
+        for (size_t j = 0; j <= k; j++) { strcat(rel, SPOT(BITS, next(&s) % 11)); if (j < k) strcat(rel, "/"); }
+        const char *why = NULL, *real_;
+        Bytes b;
+        bool in = folder_inside(&m, root, rel, &real_, &why);
+        if (folder_write(&m, root, rel, rel, strlen(rel), &why)) {
+            if (!in) SAY("written outside: %s\n", rel);
+            if (!folder_read(&m, root, rel, &b, &why) || b.n != strlen(rel) || memcmp(b.p, rel, b.n)) SAY("not what was written: %s\n", rel);
+            good++;
+        } else { if (!why || !*why) SAY("refused without a reason\n"); bad++; }
+        const char *beside = folder_beside(&m, rel, "x");
+        h = hashed(h, beside, strlen(beside));
+        h += folder_figure(rel);
+        mem_close(&m);
+    }
+    struct stat st;
+    snprintf(at, sizeof at, "%s/a", top);
+    if (!stat(at, &st)) SAY("something came out of the folder\n");
+    snprintf(at, sizeof at, "%s/in/out", top);
+    unlink(at);
+    gone(top);
+    printf("%d written, %d refused, %016llx\n", good, bad, (unsigned long long)h);
+    return 0;
+}
+int main(int argc, char **argv) {
+    if (argc < 3) return 2;
+    int n = atoi(argv[2]);
+    return !strcmp(argv[1], "shapes") ? shapes(n) : !strcmp(argv[1], "films") ? films(n) : !strcmp(argv[1], "paths") ? paths(n) : 2;
+}

@@ -33,6 +33,7 @@ type Json = [u64; 5];
 #[repr(C)] struct Maker { of: *mut c_void, shelf: *mut c_void, recipe: unsafe extern "C" fn(*mut c_void, *mut Mem, *const c_char, *const u8, usize, *mut *const c_void, *mut [u64; 4]) -> bool, more: [*const c_void; 2] }
 #[repr(C)] struct COut { m: *mut Mem, to: L<u8>, pretty: bool, first: bool, keyed: bool, deep: u32 }
 #[repr(C)] #[derive(Clone, Copy)] struct CFault { check: *const c_char, worth: f32, stops: bool, part: *const c_char, text: *const c_char, fix: *const c_char, at_is: bool, at: [f32; 3], near: f32, sided: bool, way: [f32; 2] }
+#[repr(C)] struct CSaid { body: *const CBody, found: L<CFault>, cost: *const c_void }
 #[repr(C)] struct Set { threads: u32, shelf: *const c_char }
 extern "C" {
     fn make_open(set: *const Set) -> *mut c_void;
@@ -49,6 +50,9 @@ extern "C" {
     fn fault_look(m: *mut Mem, b: *const CBody, lods: *const CMesh, n: usize, on: *const c_void, threads: u32, cost: *mut *const c_void) -> L<CFault>;
     fn fault_on(m: *mut Mem, star: *mut c_void, name: *const c_char, why: *mut *const c_char) -> *const c_void;
     fn fault_close(m: *mut Mem, b: *const CBody, f: *const CFault, w: usize, threads: u32, out: *mut CPhoto, on: *mut [f32; 2]) -> bool;
+    fn verdict_known(m: *mut Mem, found: *const Json, out: *mut L<CFault>);
+    fn verdict_of(m: *mut Mem, root: *const c_char, rel: *const c_char, file: bool, all: *const CSaid, n: usize, leaves: *const [u64; 3], brief: *const c_void, inline: bool, threads: u32) -> *const c_void;
+    fn leave_read(m: *mut Mem, star: *mut c_void, req: *const Json, out: *mut [u64; 3], why: *mut *const c_char) -> bool;
     fn stuff_doc_put(o: *mut COut, d: *const c_void);
     fn see_eye(m: *mut Mem, s: *const CMesh, turn: f32, tilt: f32, size: *const [usize; 2], fill: f32) -> CCam;
     fn see_crop(c: *const CCam, b: *const [f32; 4]) -> CCam;
@@ -505,4 +509,86 @@ fn faults_found() {
     }
     unsafe { make_close(make) };
     println!("faults: {kinds:?}, {close} close by, {asked} questions answered and {wrong} refused alike; seconds, the Rust and the C {took:.2?}");
+}
+
+/// The whole call beside the C, which is handed what the Rust's `check` finds: the answer and the sheet.
+#[test]
+fn verdicts_given() {
+    let read = |n: &str| std::fs::read_to_string(format!("recipes/{n}")).unwrap();
+    let files = [("faulty.star", FAULTY.to_string()), ("kit.star", KIT.to_string()), ("one.star", "a = Asset(\"SM_Block\")\na.add(solid.box((.3, .3, .3), at=(0, 0, .15)), \"Gold\")\na.done()\n".to_string()), ("textures.star", read("textures.star"))];
+    let service = relay_art::service::Service::new(Default::default());
+    let e = relay_art::engine::Engine::default();
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("target/against/room-review-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let make = unsafe { make_open(&Set { threads: 3, shelf: std::ptr::null() }) };
+    let maker = unsafe { ask_maker(make) };
+    let (mut same, mut refused, mut bytes) = (0, 0, 0);
+    let good = "the player never sees that lining under its lid";
+    for (file, text) in &files {
+        std::fs::write(root.join(file), text).unwrap();
+        let names: Vec<String> = e.recipe(file, text).unwrap().assets.iter().filter(|a| a.done.is_some()).map(|a| a.name.clone()).collect();
+        let mut asks = vec![json!({}), json!({"asset": names[0]}), json!({"assets": names, "platform": "mobile"}), json!({"asset": names[names.len() - 1], "inline": true, "accept": [{"check": "z_fight", "of": "gold", "why": good}, {"check": "platform", "why": good}]}),
+            json!({"asset": names[0], "accept": {"check": "back_faces", "of": names[0].to_lowercase(), "why": good}}), json!({"asset": names[0], "accept": [{"check": "real_size", "why": good}, {"check": "pivot_off", "of": "nothing", "why": good}]})];
+        if *file == "one.star" { asks.extend([json!({"accept": 3}), json!({"accept": [{"check": "poke", "off": "x", "why": good}]}), json!({"accept": [{"of": "x", "why": good}]}), json!({"accept": [{"check": " poke ", "why": "it is fine as it is"}]}), json!({"accept": [{"check": "poke", "why": "ok"}]}), json!({"accept": [{"check": "poke"}]}), json!({"accept": [3]}), json!({"accept": []}), json!({"accept": null})]) }
+        for a in &asks {
+            let mut req = a.clone();
+            (req["op"], req["root"], req["path"]) = (json!("review"), json!(root), json!(file));
+            let png = root.join(format!(".relay-art/review/{}.png", file.trim_end_matches(".star")));
+            let mut x = service.handle(&req);
+            x.as_object_mut().unwrap().shift_remove("ms");
+            if x["ok"] == json!(true) { x.as_object_mut().unwrap().shift_remove("ok"); }
+            let want = std::fs::read(&png).unwrap_or_default();
+            let _ = std::fs::remove_file(&png);
+            let what = format!("{file} {a}");
+            unsafe {
+                let mut m = mem();
+                let star = star_open(&mut m, std::ptr::null());
+                let (mut leaves, mut why, mut cj, j) = ([0u64; 3], std::ptr::null(), [0u64; 5], req.to_string());
+                assert!(json_read(&mut m, j.as_ptr(), j.len(), &mut cj, &mut [0; 22]));
+                if !leave_read(&mut m, star, &cj, &mut leaves, &mut why) { assert_eq!(x["error"]["message"], json!(t(why)), "{what}"); refused += 1; mem_close(&mut m); continue }
+                assert!(x["error"].is_null(), "{what}: {x}");
+                let mut only: Vec<String> = a["assets"].as_array().into_iter().flatten().map(|x| x.as_str().unwrap().to_string()).collect();
+                only.extend(a["asset"].as_str().map(str::to_string));
+                let (r, built, _) = e.build(file, text, &only).unwrap();
+                let cfile = CString::new(*file).unwrap();
+                let (mut rec, mut words, mut held_all, mut all) = (std::ptr::null(), Vec::new(), Vec::new(), Vec::new());
+                assert!((maker.recipe)(maker.of, &mut m, cfile.as_ptr(), text.as_ptr(), text.len(), &mut rec, &mut [0; 4]));
+                let on = a["platform"].as_str().map_or(std::ptr::null(), |n| fault_on(&mut m, star, CString::new(n).unwrap().as_ptr(), &mut why));
+                for made in &built {
+                    let b = &made.built;
+                    let of = r.assets.iter().find(|a| a.name == b.finished.name);
+                    let (mesh, name) = (Box::new(held(&b.finished.mesh)), CString::new(b.finished.name.as_str()).unwrap());
+                    let mats: Vec<CString> = b.finished.mats.iter().map(|m| CString::new(m.as_str()).unwrap()).collect();
+                    let ptrs: Vec<*const c_char> = mats.iter().map(|m| m.as_ptr()).collect();
+                    let mut asset = std::ptr::null();
+                    assert!(ask_known(&mut m, star, rec, name.as_ptr(), &mut asset, &mut why));
+                    let mut c = Box::new(body_asset(&mut m, name.as_ptr(), &mesh.mesh, ptrs.as_ptr(), ptrs.len(), asset, Text { p: text.as_ptr(), n: text.len() }));
+                    body_looks(&mut m, &mut *c, b.glb.as_ptr(), b.glb.len(), maker.shelf, 3);
+                    c.painted = body::Body::asset(b, of, text).painted();
+                    let lods: Vec<Mesh> = b.lods.iter().filter_map(|(_, g)| relay_art::gltf::import(g, &b.finished.name).ok().map(|f| f.mesh)).collect();
+                    let clods: Vec<Held> = lods.iter().map(held).collect();
+                    let clods: Vec<CMesh> = clods.iter().map(|h| h.mesh).collect();
+                    let mut cost = std::ptr::null();
+                    let mut found = fault_look(&mut m, &*c, clods.as_ptr(), clods.len(), on, 3, &mut cost);
+                    let checked = serde_json::to_string(&relay_art::check::check(b, of, &Default::default()).findings).unwrap();
+                    let mut k = [0u64; 5];
+                    assert!(json_read(&mut m, checked.as_ptr(), checked.len(), &mut k, &mut [0; 22]));
+                    verdict_known(&mut m, &k, &mut found);
+                    all.push(CSaid { body: &*c, found, cost });
+                    words.push((name, mats, checked));
+                    held_all.push((mesh, c));
+                }
+                let croot = CString::new(root.to_str().unwrap()).unwrap();
+                let y = verdict_of(&mut m, croot.as_ptr(), cfile.as_ptr(), false, all.as_ptr(), all.len(), &leaves, std::ptr::null(), a["inline"] == json!(true), 3);
+                assert_eq!(x.to_string(), doc(&mut m, y).to_string(), "{what}");
+                assert!(!want.is_empty() && want == std::fs::read(&png).unwrap(), "{what}: the sheet");
+                (same, bytes) = (same + 1, bytes + want.len());
+                mem_close(&mut m);
+            }
+        }
+    }
+    std::fs::remove_dir_all(&root).unwrap();
+    unsafe { make_close(make) };
+    assert!(same > 15);
+    println!("verdicts: {same} answers and sheets alike, {bytes} bytes, {refused} refused alike");
 }

@@ -64,7 +64,7 @@ static Doc *paned(Mem *m, const char *view, bool flat, float across, float up, c
     stuff_doc_set(m, p, "area", a);
     return p;
 }
-static Doc *base64(Mem *m, const Bytes *b) {
+Doc *view_base64(Mem *m, const Bytes *b) {
     static const char T[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     Bytes o = {0};
     for (size_t i = 0; i < b->n; i += 3) {
@@ -105,7 +105,7 @@ static Doc *textured(Mem *m, const char *root, unsigned threads, const ViewAsk *
     Doc *v = told(m, root, name, shot_shows[show], &png, p.wide, p.high, NULL, panes, &is);
     if (!is) return v;
     stuff_doc_set(m, v, "draw_ms", stuff_doc_real(m, drawn));
-    if (a->inline_) stuff_doc_set(m, v, "png_base64", base64(m, &png));
+    if (a->inline_) stuff_doc_set(m, v, "png_base64", view_base64(m, &png));
     return v;
 }
 Doc *view_tile(Mem *m, const char *root, unsigned threads, const ViewAsk *a, const char *name, double metres, const Maps *maps) {
@@ -134,6 +134,6 @@ Doc *view_model(Mem *m, const char *root, unsigned threads, const ViewAsk *a, co
     if (!is) return v;
     stuff_doc_set(m, v, "draw_ms", stuff_doc_real(m, drawn));
     stuff_doc_set(m, v, "encode_ms", stuff_doc_real(m, packed));
-    if (a->inline_) stuff_doc_set(m, v, "png_base64", base64(m, &png));
+    if (a->inline_) stuff_doc_set(m, v, "png_base64", view_base64(m, &png));
     return v;
 }

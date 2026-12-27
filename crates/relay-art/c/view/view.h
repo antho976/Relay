@@ -4,6 +4,7 @@
 #pragma once
 #include "file/bytes.h"
 #include "mesh/mesh.h"
+#include "stuff/doc.h"
 
 typedef enum { VIEW_MATERIALS, VIEW_WEAR, VIEW_DIRT, VIEW_PARTS, VIEW_OVERLAYS } ViewOverlay;
 extern const char *const view_overlays[VIEW_OVERLAYS];
@@ -24,3 +25,4 @@ Bytes view_png(Mem *m, const ViewSheet *s, unsigned threads);
 /// A PNG scaled down until neither side is over `side`; false when it fits already, or is none that is read.
 bool view_fit(Mem *m, const void *png, size_t n, uint32_t side, unsigned threads, Bytes *out, uint32_t size[2]);
 uint32_t view_tokens(uint32_t wide, uint32_t high);
+Doc *view_base64(Mem *m, const Bytes *b);          // as an answer has a picture in its words
