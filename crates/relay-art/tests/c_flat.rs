@@ -318,6 +318,27 @@ fn step(g: &mut Rng, kind: u32) -> Op {
         _ => Op::Greeble(form::Greeble { on: body(g), side, size: r(g, 0.05, 0.4), high: r(g, 0.01, 0.1), inset: r(g, 0., 0.05), share: r(g, 0.4, 1.), seed: g.next() as u64, within }),
     }
 }
+/// Many small outlines of a few steps of the grid, and large ones whose points lie a few steps apart: what is only a matter of rounding.
+fn close(g: &mut Rng) -> Loops {
+    let (step, wide) = (if chance(g, 5) { 1e-8 } else { 1. / 134217728. }, [4, 9, 30, 100, 1000][g.next() as usize % 5]);
+    let far: Vec<[i64; 2]> = (0..1 + g.next() % 4).map(|_| { let k = [1i64, 3000, 1 << 24, 1 << 38, 1 << 50][g.next() as usize % 5]; [(g.next() as i64 % 2001 - 1000) * k, (g.next() as i64 % 2001 - 1000) * k] }).collect();
+    let spread = chance(g, 2);
+    (0..1 + g.next() % 4).map(|_| { let mut at = far[g.next() as usize % far.len()]; (0..3 + g.next() % [2, 6, 24][g.next() as usize % 3]).map(|_| { if spread { at = far[g.next() as usize % far.len()] } [(at[0] + g.next() as i64 % wide) as f64 * step, (at[1] + g.next() as i64 % wide) as f64 * step] }).collect() }).collect()
+}
+#[test]
+fn close_by() {
+    std::panic::set_hook(Box::new(|_| {}));
+    let seed = told_number("SEED", 0) as u32;
+    for part in 0..told_number("MORE", 1) as u32 {
+        hold((0..60_000u32).into_par_iter().flat_map_iter(|i| {
+            let mut g = Rng((i + 60_000 * (part + seed * 100)) * 2 + 3);
+            let (a, b) = (close(&mut g), close(&mut g));
+            let by = r(&mut g, -300., 300.) * 1e-8;
+            [Ask::Clean(a.clone()), Ask::Apart(a.clone()), Ask::Less(a.clone(), b.clone()), Ask::Plain(b, by.abs() / 9.), Ask::Grown(a, by, i % 2 == 0, 2.)].map(|a| ("close", a))
+        }).collect());
+    }
+}
+
 /// Bodies cut level, at heights between and just at their points.
 #[test]
 fn bodies() {
