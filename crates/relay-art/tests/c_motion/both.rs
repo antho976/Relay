@@ -1114,4 +1114,80 @@ pub fn touches(what: &str, f: &Figure, r: &mut Rng, times: usize) -> [usize; 4] 
     }
     [fine, refused, wrong, borne]
 }
+
+// ---- as an eye would have it
+#[repr(C)] pub struct CSeen { f: *const CFigure, c: *const CClip, rest: P, frames: List<P>, walks: bool, near: NearAsk, threads: u32 }
+extern "C" {
+    fn sense_all(m: M, s: *const CSeen, out: *mut List<super::rig::RigFinding>);
+    fn sense_weight(m: M, f: *const CFigure, rest: P, joint: usize) -> f32;
+    fn sense_leans(m: M, f: *const CFigure, c: *const CClip, rest: P, threads: u32) -> List<CLeant>;
+    fn sense_in_hand(m: M, f: *const CFigure) -> List<[usize; 2]>;
+    fn watch_events(m: M, f: *const CFigure, c: *const CClip) -> List<CEvent>;
+    fn watch_moments(m: M, f: *const CFigure, c: *const CClip, many: usize) -> List<f32>;
+    fn watch_timing(m: M, f: *const CFigure, c: *const CClip) -> List<Text>;
+    fn watch_tip(m: M, f: *const CFigure, j: usize, bone: *mut usize, at: *mut V3f) -> bool;
+    fn recipe_way_RExpect() -> *const c_void;
+}
+#[repr(C)] #[derive(Clone, Copy)] pub struct CLeant { is: bool, far: f32, way: [f32; 2] }
+pub fn event_bits(v: &[rig::acting::Event]) -> Vec<(String, u32, Option<u32>, Option<String>)> { v.iter().map(|e| (e.name.clone(), b(e.t), e.long.map(|l| b(l + 0.)), e.bone.clone())).collect() }
+pub fn c_event_bits(v: &List<CEvent>) -> Vec<(String, u32, Option<u32>, Option<String>)> { v.get().iter().map(|e| (text(e.name), b(e.t), (e.long >= 0.).then(|| b(e.long + 0.)), (!e.bone.is_null()).then(|| text(e.bone)))).collect() }
+pub fn senses(what: &str, f: &Figure, r: &mut Rng, times: usize, said: &mut std::collections::BTreeMap<String, usize>) -> usize {
+    use rig::{sense, watch};
+    let mut keep = Keep::default();
+    let cf = body(&mut keep, f);
+    let rest = rig::globals(&f.joints, &f.rest());
+    let mut n = 0;
+    { let mut mem = Mem::new(); let m = &mut *mem as M;
+      assert_eq!(sense::in_hand(f), unsafe { sense_in_hand(m, &cf) }.get().iter().map(|p| (p[0], p[1])).collect::<Vec<_>>(), "{what}: held");
+      for j in 0..f.joints.len() {
+          assert_eq!(b(sense::weight_of(f, &rest, j)), b(unsafe { sense_weight(m, &cf, keep.pose(&rest), j) }), "{what}: weight of {j}");
+          let (mut k, mut at) = (0, V3f([0.; 3]));
+          let is = unsafe { watch_tip(m, &cf, j, &mut k, &mut at) };
+          assert_eq!(watch::tip(f, j).map(|t| (t.0, b3(t.1))), is.then_some((k, b3(at.0))), "{what}: tip of {j}");
+      } }
+    for i in 0..times {
+        let (mut keep, mut mem) = (Keep::default(), Mem::new());
+        let m = &mut *mem as M;
+        let mut a = if i % 3 == 0 { low_clip(f, r) } else { said_clip(f, r) };
+        a.free.clear(); a.props.clear();
+        a.name = ["walk", "still", "a pose", "it"][r.below(4)].into();
+        // Limbs thrown about in a frame or two, all at once or not; both alike; hands that hit.
+        let size = rig::motion::scale_of(&rest);
+        let limbs: Vec<usize> = f.joints.iter().enumerate().filter(|(_, j)| ["upperarm_", "thigh_", "spine_0", "tail"].iter().any(|n| j.name.contains(n))).map(|(k, _)| k).collect();
+        if !limbs.is_empty() && r.below(2) == 0 {
+            if r.below(2) == 0 { a.events.clear(); a.tossed.clear(); a.did.clear(); a.roam = Default::default(); a.looped = false; for p in &mut a.frames { *p = f.rest() } }
+            let at = r.below(a.frames.len());
+            for _ in 0..1 + r.below(5) {
+                let (j, q, over) = (limbs[r.below(limbs.len())], math::axis([1., r.s(), r.s()], 0.5 + r.f() * 2.), 1. + r.below(4) as f32);
+                for (k, p) in a.frames.iter_mut().enumerate() { let u = ((k as f32 - at as f32) / over).clamp(0., 1.); p[j].r = math::norm(math::qmul(math::slerp(math::STILL, q, u), p[j].r)) }
+            }
+            let hands: Vec<String> = f.joints.iter().filter(|j| j.name.starts_with("hand_")).map(|j| j.name.clone()).collect();
+            if r.below(2) == 0 && !hands.is_empty() { a.events.push(rig::acting::Event { name: "hit".into(), t: at as f32 / a.fps, long: None, bone: Some(hands[r.below(hands.len())].clone()) }) }
+        }
+        let j = r.below(f.joints.len());
+        let mut e = relay_art::recipe::Expect { bone: if r.below(8) == 0 { "nobody".into() } else { f.joints[j].name.clone() }, near: Vec::new(), still: r.below(3) == 0, above: some(r, 3, 0.5), below: some(r, 3, 0.75), within: 0.03, start: r.f() as f64 * 0.5, end: some(r, 2, 0.6) };
+        if r.below(2) == 0 { for k in 0..1 + r.below(2) { let other = &f.joints[r.below(f.joints.len())].name; e.near.push((k as f64 * 0.4, match r.below(5) { 0 => relay_art::recipe::Spot::At([0.1, -0.3, 1.2]), 1 => relay_art::recipe::Spot::On(format!("{other}+0.1,x,0,-0.05")), 2 => relay_art::recipe::Spot::On(format!("{other}^0,0,.15")), 3 => relay_art::recipe::Spot::On(["hand_x", "pelvis+1,2", "pelvis^1,2"][r.below(3)].into()), _ => relay_art::recipe::Spot::On(other.clone()) })) } }
+        a.expects = vec![e];
+        let mut c = said_full(m, &mut keep, &a);
+        c.expects = List { p: read(m, &mut keep, unsafe { recipe_way_RExpect() }, &a.expects[0]).cast_mut().cast(), n: 1, cap: 1 };
+        let frames: Vec<Vec<Trs>> = a.frames.iter().map(|p| rig::globals(&f.joints, p)).collect();
+        let walks = r.below(4) == 0;
+        let mut own = Vec::new();
+        sense::all(&sense::Seen { f, c: &a, rest: &rest, frames: &frames, walks }, &mut |check, how, said, fix| own.push((check.to_string(), matches!(how, relay_art::check::Severity::Error), said, fix.to_string())));
+        let mut helped = Helped { f, keep: Keep::default() };
+        let threads = 1 + (i % 3) as u32;
+        let s = CSeen { f: &cf, c: &c, rest: keep.pose(&rest), frames: { let v = frames.iter().map(|p| keep.pose(p)).collect(); keep.list(v) }, walks, near: helped.help(1).near, threads };
+        let mut out = none();
+        unsafe { sense_all(m, &s, &mut out) };
+        assert_eq!(own, findings(out.get()), "{what}: {i}: scale {size}");
+        own.iter().for_each(|o| *said.entry(o.0.clone()).or_default() += 1);
+        n += own.len();
+        let leans = unsafe { sense_leans(m, &cf, &c, keep.pose(&rest), threads) };
+        assert_eq!(sense::leans(f, &a, &rest).iter().map(|o| o.map(|(d, w)| (b(d), w.map(b)))).collect::<Vec<_>>(), leans.get().iter().map(|o| o.is.then(|| (b(o.far), o.way.map(b)))).collect::<Vec<_>>(), "{what}: {i}: leans");
+        assert_eq!(event_bits(&watch::events(f, &a)), c_event_bits(&unsafe { watch_events(m, &cf, &c) }), "{what}: {i}: events");
+        assert_eq!(watch::timing(f, &a), unsafe { watch_timing(m, &cf, &c) }.get().iter().map(|t| text(*t)).collect::<Vec<_>>(), "{what}: {i}: timing");
+        for many in [1, 6, 12] { assert_eq!(fs(&watch::moments(f, &a, many)), fs(unsafe { watch_moments(m, &cf, &c, many) }.get()), "{what}: {i}: {many} moments") }
+    }
+    n
+}
 #[allow(unused)] fn unused(_: &Clip) { let _: *mut c_void = null_mut(); }

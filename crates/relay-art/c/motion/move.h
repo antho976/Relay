@@ -67,6 +67,14 @@ void limb_along(Keys k, size_t wide, double t, double round, float *out);
 static inline float limb_along1(Keys k, double t, double round) { float o; limb_along(k, 1, t, round, &o); return o; }
 static inline V3 limb_along3(Keys k, double t, double round) { V3 o; limb_along(k, 3, t, round, o.c); return o; }
 
+bool limb_has(const char *name, const char *word);                          // whether a name has a word in it, in letters large or small; the word in small ones
+#define LIMB_HAS(name, ...) limb_has_any((name), (const char *const[]){__VA_ARGS__}, sizeof((const char *const[]){__VA_ARGS__}) / sizeof(char *))
+bool limb_has_any(const char *name, const char *const *words, size_t n);
+const Ids *limb_layer(const Mesh *m, const char *name);                     // a layer of whole numbers, or NULL
+/// A place on a figure (motion::place): a bone's name, `bone+x,y,z` turned with it, `bone^x,y,z` in the world's axes. `g`, `rest`: globals.
+bool limb_place(Mem *m, const Figure *f, Pose g, Pose rest, const char *what, NearAsk near, V3 *out, const char **why);
+bool limb_target(Mem *m, const Figure *f, Pose rest, Pose pose, RRealSpots keys, double t, NearAsk near, V3 *out, const char **why);   // where a moving target is
+
 /// What was done to a clip, for its `did`: an object of one key made of what is told, thing by thing.
 LIST(JsonPair, JsonPairs);
 void limb_tell(Mem *m, JsonPairs *o, const char *key, Json is);
@@ -534,3 +542,26 @@ RigFindings touch_wrong(Mem *m, const Figure *f, const Clip *c, unsigned threads
 LIST(V2s, V2Lists);
 V2Lists touch_carriers(Mem *m, const Figure *f, const Clip *c, float near, unsigned threads);    // where hands, knees, a seat carry it, a frame; empty: only feet may
 bool prop_busy(const Clip *c, Ats bones, size_t of, float t);               // whether a hand is busy with a thing of the scene (from 1) at a time (grab::busy)
+
+// ---- watch.c: a clip judged as an animator's eye would, its timing in words, and what the game is told of it
+/// What the checks share: the clip's poses, each joint in the figure's space. `walks`: its weight is meant to fall from foot to foot.
+typedef struct { const Figure *f; const Clip *c; Pose rest; Poses frames; bool walks; NearAsk near; unsigned threads; } Seen;
+static inline float seen_time(const Seen *s, size_t i) { return roundf((float)i / s->c->fps * 100.f) / 100.f; }
+void seen_say(Mem *m, RigFindings *out, const char *check, bool error, const char *said, const char *fix);
+bool watch_tip(Mem *m, const Figure *f, size_t j, size_t *bone, V3 *at);    // the farthest point of what a hand holds; false when that is nothing long
+void watch_all(Mem *m, const Seen *s, RigFindings *out);
+bool watch_gripped(const Seen *s, const char *said);
+void watch_through(Mem *m, const Seen *s, RigFindings *out);
+Events watch_events(Mem *m, const Figure *f, const Clip *c);
+Floats watch_moments(Mem *m, const Figure *f, const Clip *c, size_t many);
+Words watch_timing(Mem *m, const Figure *f, const Clip *c);
+
+// ---- sense.c: what one would see watching it: weight, life, what is held, what was asked
+typedef struct { bool is; float far, way[2]; } Leant;                       // how far the body's middle is past what carries it, and which way
+LIST(Leant, Leants);
+void sense_all(Mem *m, const Seen *s, RigFindings *out);
+float sense_weight(Mem *m, const Figure *f, Pose rest, size_t joint);       // the share of a body's weight that is of this joint and what hangs on it
+Leants sense_leans(Mem *m, const Figure *f, const Clip *c, Pose rest, unsigned threads);
+typedef struct { size_t part, bone; } PartOn;
+LIST(PartOn, PartOns);
+PartOns sense_in_hand(Mem *m, const Figure *f);                             // the parts a hand holds, with their bones

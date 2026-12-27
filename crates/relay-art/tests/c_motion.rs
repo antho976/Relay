@@ -73,3 +73,5 @@ fn dice() { println!("{}", both::dice(&mut Rng(10))) }
 fn polish() { let mut r = Rng(11); for (what, f) in bodies() { println!("{what}: done, refused, frames {:?}", both::polishes(what, f, &mut r, 48)) } }
 #[test]
 fn touch() { let mut r = Rng(12); for (what, f) in bodies() { let t = std::time::Instant::now(); println!("{what}: laid, refused, findings, places {:?} in {:.1} s", both::touches(what, f, &mut r, std::env::var("TIMES").map_or(10, |t| t.parse().unwrap())), t.elapsed().as_secs_f64()) } }
+#[test]
+fn senses() { let (mut r, mut said) = (Rng(13), Default::default()); for (what, f) in bodies() { println!("{what}: {}", both::senses(what, f, &mut r, std::env::var("TIMES").map_or(30, |t| t.parse().unwrap()), &mut said)) } println!("{said:?}") }

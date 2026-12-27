@@ -226,3 +226,59 @@ void limb_did(Mem *m, Clip *c, const char *what, Json is) {
     limb_tell(m, &o, what, is);
     ADDED(m, c->did, limb_object(o));
 }
+
+// ---- names and places
+bool limb_has(const char *name, const char *word) {
+    for (; ; name++) {
+        size_t i = 0;
+        while (word[i] && (name[i] >= 'A' && name[i] <= 'Z' ? name[i] + 32 : name[i]) == word[i]) i++;
+        if (!word[i]) return true;
+        if (!*name) return false;
+    }
+}
+bool limb_has_any(const char *name, const char *const *words, size_t n) { for (size_t i = 0; i < n; i++) if (limb_has(name, words[i])) return true; return false; }
+const Ids *limb_layer(const Mesh *m, const char *name) { const Layer *l = mesh_layer(m, name); return l && l->data.kind == OF_U32 ? &l->data.u32 : NULL; }
+bool limb_place(Mem *m, const Figure *f, Pose g, Pose rest, const char *what, NearAsk near, V3 *out, const char **why) {
+    const char *up = strchr(what, '^'), *off = strchr(what, '+');
+    V3 v;
+    if (up) {
+        if (!limb_place(m, f, g, rest, rig_words(m, "%.*s", (int)(up - what), what), near, out, why)) return false;
+        if (!rig_upright(up + 1, &v)) { *why = rig_words(m, "%s: after ^ go three numbers, in metres", what); return false; }
+        *out = add(*out, v);
+        return true;
+    }
+    const char *bone = off ? rig_words(m, "%.*s", (int)(off - what), what) : what;
+    size_t j = rig_joint(f, bone), many = 0;
+    if (j == NO_BONE) {
+        Words all = {0};
+        for (size_t i = 0; i < f->joints.n; i++) PUSH(m, all, f->joints.p[i].name);
+        const char *is = near.near ? near.near(near.of, bone, all.p, all.n) : NULL;
+        *why = rig_words(m, "no bone named %s%s%s%s", bone, is ? "; did you mean " : "", is ? is : "", is ? "?" : "");
+        return false;
+    }
+    if (!off) { *out = AT(g, j).t; return true; }
+    // What is no number is passed over, and three are left or it is no place.
+    for (off++; ; off++) {
+        size_t n = strcspn(off, ",");
+        float x;
+        if (rig_number(off, n, &x)) { if (many < 3) v.c[many] = x; many++; }
+        off += n;
+        if (!*off) break;
+    }
+    if (many != 3) { *why = rig_words(m, "%s: after + go three numbers, in metres", what); return false; }
+    *out = trs_point(&AT(g, j), quat_turn(quat_inv(AT(rest, j).r), v));
+    return true;
+}
+bool limb_target(Mem *m, const Figure *f, Pose rest, Pose pose, RRealSpots keys, double t, NearAsk near, V3 *out, const char **why) {
+    Pose g = rig_where(m, f, pose);
+    Keys at = {0};
+    for (size_t i = 0; i < keys.n; i++) {
+        const RSpot *s = &keys.p[i].b;
+        V3 p;
+        if (s->is == SPOT_AT) p = v3((float)s->at.c[0], (float)s->at.c[1], (float)s->at.c[2]);
+        else if (!limb_place(m, f, g, rest, limb_text(m, s->on), near, &p, why)) return false;
+        PUSH(m, at, (Key){keys.p[i].a, EASE_SMOOTH, {p.c[0], p.c[1], p.c[2]}});
+    }
+    *out = limb_along3(at, t, -1.);
+    return true;
+}
