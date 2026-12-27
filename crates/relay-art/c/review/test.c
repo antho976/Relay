@@ -1,15 +1,24 @@
 // The looking of a review by itself, with no Rust round it, for the tools that find memory errors and threads that clash (check.sh).
 //   test cut <n>      n made-up pictures, their subject cut out by what is said of it, some of that odd: and two of them told apart
 //   test bodies <n>   n made-up bodies, some with points that are no numbers and parts of nothing: seen, asked of, and found fault with
+//   test calls <n>    n calls of a snapshot, a brief and a review in a folder of its own, asked and kept with odd things in them
 // run: cut 40
 // run: bodies 24
+// run: calls 400
 // threads: cut 6
 // threads: bodies 4
+// threads: calls 27
+#include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <unistd.h>
+#include "ask/look.h"
+#include "view/folder.h"
 #include "file/png.h"
 #include "review/apart.h"
-#include "review/model.h"
+#include "review/brief.h"
+#include "review/snap.h"
+#include "review/verdict.h"
 
 #define SAY(...) do { printf(__VA_ARGS__); exit(1); } while (0)
 static uint32_t next(uint32_t *s) { *s = *s * 1664525u + 1013904223u; return *s >> 8; }
@@ -189,8 +198,120 @@ static int bodies(int n) {
     printf("%d bodies, %zu faults, %016llx\n", n, faults, (unsigned long long)h);
     return 0;
 }
+/// What stands in for whoever builds a recipe: bodies by its text's length.
+static BodyOf *made_of(Mem *m, uint32_t seed, const char *name) {
+    static const char *const MATS[] = {"Gold", "Logo_Hair", "Glass"};
+    LIST(Mesh, Shapes);
+    LIST(BodyOf, Bodies);
+    Shapes room = {0};
+    Bodies all = {0};
+    PUSH(m, room, (Mesh){0});
+    PUSH(m, all, (BodyOf){0});
+    Mesh *a = room.p;
+    BodyOf *b = all.p;
+    uint32_t s = seed;
+    for (uint32_t k = 0; k < 3; k++) piece(m, &s, a, k);
+    *b = body_asset(m, name, a, MATS, 3, NULL, (Text){"", 0});
+    for (int k = 0; k < 3; k++) { Material x = material_plain(); x.color = three(&s); material_ready(m, &x, 1); PUSH(m, b->looks, x); }
+    return b;
+}
+static const char *key_of(Mem *m, uint32_t n) { return ask_say(m, "%064x", n); }
+static bool prints(const void *of, Mem *m, const char *rel, Text recipe, SnapPrints *out, Doc **bad) {
+    (void)of;
+    if (recipe.n % 7 == 6) { *bad = folder_fail(m, rel); return false; }
+    for (uint32_t i = 0; i < recipe.n % 7; i++) PUSH(m, *out, snap_print(m, made_of(m, (uint32_t)recipe.n / 9 + i, ask_say(m, "SM_%u", i)), key_of(m, (uint32_t)recipe.n), 2));
+    return true;
+}
+static bool thing(const void *of, Mem *m, const char *rel, const char *name, BriefBody *out, Doc **bad) {
+    (void)of;
+    if (strncmp(name, "SM_", 3)) { *bad = folder_fail(m, rel); return false; }
+    *out = (BriefBody){made_of(m, 5, name), key_of(m, 5)};
+    return true;
+}
+static void gone(const char *path) {
+    DIR *d = opendir(path);
+    if (!d) return;
+    for (struct dirent *e; (e = readdir(d));) {
+        char at[4096];
+        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..") || snprintf(at, sizeof at, "%s/%s", path, e->d_name) >= (int)sizeof at) continue;
+        if (e->d_type == DT_DIR) gone(at); else unlink(at);
+    }
+    closedir(d);
+    rmdir(path);
+}
+static int calls(int n) {
+    static const char *const ASKS[] = {"{\"path\":\"a.star\",\"label\":\"one\"}", "{\"path\":\"a.star\",\"meant\":[\"SM_0\",\"SM_9\"],\"against\":\"last\"}", "{\"path\":\"a.star\",\"against\":\"one\",\"keep\":false}", "{\"path\":\"a.star\",\"against\":\"3\"}",
+        "{\"path\":\"a.star\",\"asset\":\"SM_0\",\"set\":{\"must\":[\"a gold lid\",\"a halo behind\"],\"size\":[1,2,3],\"tris\":9,\"clips\":[\"Walk\"],\"reference\":\"a.star\",\"score\":{\"all\":50}}}", "{\"path\":\"a.star\",\"asset\":\"SM_0\",\"met\":{\"lid\":{\"part\":\"Gold\"},\"2\":{\"material\":\"glass\"}}}",
+        "{\"path\":\"a.star\",\"asset\":\"SM_0\",\"drop\":{\"halo\":\"the owner wants plain cloth, said on Monday\"}}", "{\"path\":\"a.star\"}", "{\"path\":\"a.star\",\"accept\":[{\"check\":\"z_fight\",\"of\":\"gold\",\"why\":\"the player never sees that lining under its lid\"}]}"};
+    static const char *const ODD[] = {"null", "-1", "0", "1e300", "\"x\"", "[]", "{}", "true", "\"SM_1\"", "[1,2,3]", "\"\\u00e9\"", "\"\"", "18446744073709551615", "{\"a\":{\"part\":\"all\"}}"};
+    char top[] = "/tmp/art-review-XXXXXX", at[64];
+    uint32_t s = 91;
+    uint64_t h = 1;
+    int good = 0;
+    if (!mkdtemp(top) || snprintf(at, sizeof at, "%s/a.star", top) >= (int)sizeof at) SAY("no folder to be had\n");
+    for (int i = 0; i < n; i++) {
+        Mem m;
+        mem_open(&m);
+        Star *star = star_open(&m, NULL);
+        size_t which = (size_t)i % 9;
+        const char *a = SPOT(ASKS, which);
+        Bytes b = {0};
+        bytes_put(&m, &b, a, strlen(a));
+        for (int t = i / 9 % 3; t; t--) {
+            size_t from = next(&s) % b.n, to = from;
+            while (from && !strchr(":,[", b.p[from - 1])) from--;
+            while (to < b.n && !strchr(",]}", b.p[to])) to++;
+            const char *odd = SPOT(ODD, next(&s) % (sizeof ODD / sizeof *ODD));
+            Bytes c = {0};
+            bytes_put(&m, &c, b.p, from);
+            bytes_put(&m, &c, odd, strlen(odd));
+            if (to > from) bytes_put(&m, &c, b.p + to, b.n - to);
+            b = c;
+        }
+        if (i % 4 == 0) {
+            FILE *f = fopen(at, "wb");
+            for (uint32_t k = next(&s) % 60; f && k; k--) fputc('#', f);
+            if (!f || fclose(f)) SAY("no file to be had\n");
+        }
+        // What is kept may be anything too.
+        const char *file = i % 2 ? "art.brief.json" : ".relay-art/snap/a/snaps.json", *why = NULL;
+        Bytes was;
+        if (i % 11 == 10 && folder_read(&m, top, file, &was, &why) && was.n) {
+            for (int t = 0; t < 3; t++) { size_t q = next(&s) % was.n; was.p[q] = (uint8_t)(next(&s) % 2 ? '0' + next(&s) % 10 : next(&s)); }
+            if (!folder_write(&m, top, file, was.p, was.n, &why)) SAY("%s\n", why);
+        }
+        Json j;
+        JsonWrong w;
+        if (json_read(&m, b.p, b.n, &j, &w)) {
+            const SnapMaker snaps = {NULL, prints};
+            const BriefMaker briefs = {NULL, thing};
+            Doc *d;
+            if (which < 4) d = snap_call(&m, star, top, &j, &snaps);
+            else if (which < 8) d = brief_call(&m, star, top, &j, &briefs, 2);
+            else {
+                Leaves l;
+                if (!leave_read(&m, star, &j, &l, &why)) d = folder_fail(&m, why);
+                else {
+                    VerdictOf of[2];
+                    for (uint32_t k = 0; k < 2; k++) { Doc *cost; of[k].body = made_of(&m, (uint32_t)i + k, k ? "SM_B" : "SM_A"); of[k].found = fault_look(&m, of[k].body, NULL, 0, NULL, 2, &cost); of[k].cost = cost; }
+                    d = verdict_of(&m, top, "a.star", i % 2, of, 1 + (size_t)i / 9 % 2, &l, NULL, false, 3);
+                }
+            }
+            bool no = stuff_doc_is(stuff_doc_get(d, "ok"), JSON_FALSE);
+            if (!no) good++;
+            // (Whose folder it is is in some of its words.)
+            JsonOut o = json_out(&m, false);
+            stuff_doc_put(&o, d);
+            if (!memmem(o.to.p, o.to.n, top, strlen(top))) h = hashed(h, o.to.p, o.to.n);
+        }
+        mem_close(&m);
+    }
+    gone(top);
+    printf("%d of %d answered, %016llx\n", good, n, (unsigned long long)h);
+    return 0;
+}
 int main(int argc, char **argv) {
     if (argc < 3) return 2;
     int n = atoi(argv[2]);
-    return !strcmp(argv[1], "cut") ? cut(n) : !strcmp(argv[1], "bodies") ? bodies(n) : 2;
+    return !strcmp(argv[1], "cut") ? cut(n) : !strcmp(argv[1], "bodies") ? bodies(n) : !strcmp(argv[1], "calls") ? calls(n) : 2;
 }
