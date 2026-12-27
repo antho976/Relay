@@ -17,7 +17,7 @@ impl Text { pub fn str(&self) -> &'static str { if self.n == 0 { "" } else { std
 #[repr(C)] #[derive(Clone, Copy)] pub struct StarWrong { wrong: bool, at: bool, from: u32, to: u32, line: u32, col: u32, pub why: Text }
 #[repr(C)] #[derive(Clone, Copy)] struct MaybeOn { is: bool, on: bool }
 #[repr(C)] #[derive(Clone, Copy)]
-struct CMat { like: Name, color: MaybeV3, nums: [MaybeF; 7], thin: MaybeOn, emit: MaybeV3, more: [MaybeF; 6], wear: MaybeV3, dirt: MaybeV3, maps: [Name; 4], tile: Name, uvscale: MaybeF }
+pub struct CMat { like: Name, color: MaybeV3, nums: [MaybeF; 7], thin: MaybeOn, emit: MaybeV3, more: [MaybeF; 6], wear: MaybeV3, dirt: MaybeV3, maps: [Name; 4], tile: Name, uvscale: MaybeF }
 #[repr(C)] #[derive(Clone, Copy)] struct CNamed { name: Name, mat: CMat }
 #[repr(C)] #[derive(Clone, Copy)]
 struct CThing { of: Name, at: V3, rot: V3, scale: f32, clip: Name, time: f32, mats: List<CNamed>, seen: bool, rest: bool, cards: MaybeOn, figure: Name, speed: V3, spin: V3, scene: bool }
@@ -46,11 +46,11 @@ struct CAsk {
     beside: Name, sizes: List<u32>, floor: CFloor, floor_z: MaybeF, back: u32, back_color: V3, exposure: f32, meter: f32, tone: u32, own_tone: bool, bloom: f32, samples: u32, noise: f32, seconds: MaybeF, seed: u32, denoise: bool, caustics: bool,
     depth: u32, exact: bool, gpu: bool, glow: bool, relief: u32, deep: bool, has_sheet: bool, has_video: bool, sheet: CSheet, video: CVideo, out: Name, mood: CMood, effects: List<u8>, draft: bool, shutter: f32,
 }
-enum Star {}
+pub enum Star {}
 extern "C" {
-    fn star_open(m: *mut CMem, r: *const c_void) -> *mut Star;
-    fn star_wrong(s: *const Star) -> *const StarWrong;
-    fn json_read(m: *mut CMem, text: *const u8, n: usize, out: *mut CJson, w: *mut JsonWrong) -> bool;
+    pub fn star_open(m: *mut CMem, r: *const c_void) -> *mut Star;
+    pub fn star_wrong(s: *const Star) -> *const StarWrong;
+    pub fn json_read(m: *mut CMem, text: *const u8, n: usize, out: *mut CJson, w: *mut JsonWrong) -> bool;
     fn ask_read(s: *mut Star, v: *const CJson, out: *mut CAsk) -> bool;
     fn ask_lights(m: *mut CMem, r: *const CRig, mid: V3_, reach: f32, back: V3_, lamps: *mut List<c::Light>, world: *mut c::World);
     fn ask_light(l: *const CLightAsk, mid: V3_) -> c::Light;
@@ -64,7 +64,7 @@ fn v(m: MaybeV3) -> Option<V3> { m.is.then_some(m.at) }
 fn on(m: MaybeOn) -> Option<bool> { m.is.then_some(m.on) }
 fn spot(s: &CSpot) -> Spot { match name(s.of) { Some(n) => Spot::Of(n, s.at), None => Spot::At(s.at) } }
 fn gobo(g: u32) -> Gobo { [Gobo::None, Gobo::Window, Gobo::Slats, Gobo::Leaves, Gobo::Rays][g as usize] }
-fn mat(m: &CMat) -> MatAsk {
+pub fn mat(m: &CMat) -> MatAsk {
     let [rough, metal, coat, coat_rough, glass, ior, depth] = m.nums.map(f);
     let [power, soft, sheer, sheen, shine, alpha] = m.more.map(f);
     MatAsk { like: name(m.like), color: v(m.color), rough, metal, coat, coat_rough, glass, ior, depth, thin: on(m.thin), emit: v(m.emit), power, soft, sheer, sheen, shine, alpha, wear: v(m.wear), dirt: v(m.dirt), maps: m.maps.map(name), tile: name(m.tile), uvscale: f(m.uvscale) }
