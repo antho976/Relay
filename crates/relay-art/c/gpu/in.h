@@ -94,6 +94,8 @@ const void *gpu_read(GpuCard *c, GpuWhat name, const GpuPart *parts, size_t n);
 /// Only for tests: the card as it is held, or null and why.
 GpuCard *gpu_hold(const Stop *stop, Wrong *w);
 void gpu_let(GpuCard *c);
+/// Only for tests: a list as the last picture left it, `which` of GpuWhat or the heap past them. Its bytes; put there when `room` is them all.
+uint64_t gpu_seen(uint32_t which, uint64_t room, uint8_t *out);
 
 void gpu_store_open(GpuCard *c);
 void gpu_store_empty(GpuCard *c);

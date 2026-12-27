@@ -37,7 +37,7 @@ pub fn mesh(m: &Mesh, k: &mut Keep) -> *const CMesh {
     k.put(CMesh { at: List::of(&m.positions), from: List::of(&m.face_offsets), corners: List::of(&m.corner_verts), layers: List::of(layers) })
 }
 fn kept<T: 'static>(k: &mut Keep, v: Vec<T>) -> List<T> { List::of(unsafe { &*k.put(v) }) }
-fn thing(t: &Thing, k: &mut Keep) -> c::Thing {
+pub fn thing(t: &Thing, k: &mut Keep) -> c::Thing {
     let mats: Vec<c::Material> = t.mats.iter().map(|m| parts::material(m, k)).collect();
     let many: Vec<c::Twin> = t.many.iter().map(|w| c::Twin { xf: w.xf, tint: w.tint }).collect();
     c::Thing { mesh: mesh(t.mesh, k), mats: kept(k, mats), xf: t.xf.0, seen: t.seen, subject: t.subject, many: kept(k, many) }

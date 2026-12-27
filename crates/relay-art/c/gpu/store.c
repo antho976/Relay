@@ -18,7 +18,7 @@ GpuKey gpu_key(const void *a, size_t an, const void *b, size_t bn) {
     return k;
 }
 #define FIND(list, k) ({ __auto_type l_ = &(list); size_t f_ = SIZE_MAX; for (size_t i_ = 0; i_ < l_->n; i_++) if (!memcmp(&l_->p[i_].key, (k), sizeof(GpuKey))) { f_ = i_; break; } f_; })
-#define DROP(list, i) do { __auto_type l_ = &(list); AT(*l_, i) = l_->p[l_->n - 1]; l_->n--; } while (0)
+#define DROP(list, i) do { __auto_type of_ = &(list); AT(*of_, i) = of_->p[of_->n - 1]; of_->n--; } while (0)
 
 static bool full(GpuCard *c) { return gpu_no(c, "the scene needs more than the %llu MB that are to be had of the graphics card's memory", (unsigned long long)(c->store.most >> 20)); }
 void gpu_store_open(GpuCard *c) {

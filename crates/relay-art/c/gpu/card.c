@@ -94,7 +94,7 @@ static Vk *open_;                  // under `door`
 static pthread_mutex_t slot = PTHREAD_MUTEX_INITIALIZER;
 static struct { enum { NEW, NONE, OPEN } is; Wrong why; GpuCard *card; double used; int lost; bool quiet; PFN_vkGetInstanceProcAddr start; } all;
 
-static GpuCard *given_up;
+static GpuCard *volatile given_up;
 static void card_close(GpuCard *c) {
     pthread_mutex_lock(&door);
     open_ = NULL;
@@ -266,4 +266,17 @@ bool gpu_film(Mem *m, const GpuJob *job, GpuDone *out, Wrong *w) {
     if (!ok) *out = (GpuDone){0};
     gpu_let(c);
     return ok;
+}
+uint64_t gpu_seen(uint32_t which, uint64_t room, uint8_t *out) {
+    Wrong w;
+    GpuCard *c = gpu_hold(NULL, &w);
+    if (!c) return 0;
+    VkRoom of = which < ROOMS ? c->rooms[which] : c->store.heap;
+    uint64_t n = of.size;
+    if (n && room == n) {
+        const void *got = gpu_read(c, ROOM_READ, &(GpuPart){of, 0, n}, 1);
+        if (got) memcpy(out, got, n); else n = 0;
+    }
+    gpu_let(c);
+    return n;
 }
