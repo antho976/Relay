@@ -143,7 +143,7 @@ static SharesList hangs_so(Mem *m, Figure *f, const char *name, SharesList lames
         V3 d = sub(mul(c, 1.f / (float)fr->inner.n), AT(g, main_bone(&AT(lames, 0))).t), out_ = unit(v3(d.c[0], d.c[1], 0.f));
         if (dot(cross(about, sub(fr->low, at)), out_) < 0.f) about = mul(about, -1.f);
         size_t up = l ? first + l - 1 : base;
-        Trs here = trs_at(at), above = up < g.n ? g.p[up] : limb_at(f, rig_rest(m, f), up);
+        Trs here = trs_at(at), above = up < g.n ? g.p[up] : member_at(f, rig_rest(m, f), up);
         PUSH(m, f->joints, (Joint){title_of(m, name, l, true), up, trs_from(&here, &above)});
         V3 low = sub(fr->low, at), lap = v3(0.f, 0.f, 0.f);
         if (l) { V3 down = unit(low); lap = mul(down, mostf(dot(sub(frames.p[l - 1].low, at), down), 0.f)); }
@@ -321,7 +321,7 @@ static bool wall_far(const LegWall *w, V3 q, float *out) {
     if (!bvh_ray(&w->tree, add(q, mul(o, 0.06f)), mul(o, -1.f), 0.06f, &h)) *out = n.d;
     return true;
 }
-static const Ids *layer(const Mesh *m, const char *name) { return limb_layer(m, name); }
+static const Ids *layer(const Mesh *m, const char *name) { return member_layer(m, name); }
 /// The legs, a bone at a time: what goes with each as if it were stiff. A plate over the knee has a bone of its own, and rises as that bends.
 static LegWalls walls_of(Mem *m, const Figure *f, Words plains, Pose rest, unsigned threads) {
     const size_t n = f->joints.n;
@@ -613,7 +613,7 @@ static void hanging(const Figure *f, Clip *c, const struct Hung *h, Words plains
             for (size_t i = 0; i < n; i++) PUSH(m, now, stands_at(&o, i, angles.p[i], offs.p[i]));
             o.above = now;
             for (size_t i = 0; i < n; i++) {
-                Trs from = k ? limb_at(f, c->frames.p[i], h->leaves.p[k - 1].joint) : AT(o.all.p[i], h->base), to = trs_from(&now.p[i], &from);
+                Trs from = k ? member_at(f, c->frames.p[i], h->leaves.p[k - 1].joint) : AT(o.all.p[i], h->base), to = trs_from(&now.p[i], &from);
                 to.s = o.own.s;
                 AT(c->frames.p[i], l->joint) = to;
             }
