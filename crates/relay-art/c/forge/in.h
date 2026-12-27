@@ -270,3 +270,15 @@ const char *solid_real32(Mem *mem, float x);
 Why tie_make(Mem *m, const RTie *t, const Mesh *on, unsigned threads, Mesh *out);
 D3s tie_hung(Mem *m, D3s pts, double sag);
 Why fasten_make(Mem *m, const RFasten *f, const Mesh *a, const Mesh *b, unsigned threads, Mesh *out);
+
+// ---- horned.c, charm.c, carve.c: metal that sweeps out of what it is on, what hangs from it, carving in wood
+extern const char *const HORN_MATS[2];
+RHornBlade horn_new(Text kind, double length);
+void horn_onto(const RHornBlade *b, Loft *to);
+void horn_gem(Text kind, float r, V3 at, Loft *metal, Loft *stone, float fine);
+void horn_cluster(const RHornCluster *c, Loft o[2]);
+void horn_wing(const RHornWing *w, Loft *out);
+size_t charm_mats(const RCharm *c, const char *const **out);
+void charm_parts(const RCharm *c, Loft o[2]);
+double carve_usual(Text kind, double size);
+void carve_skin(const RCarving *c, unsigned threads, Loft *out);

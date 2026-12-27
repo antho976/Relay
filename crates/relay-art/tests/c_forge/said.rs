@@ -114,6 +114,13 @@ pub const CALLS: &[Call] = &[
     ("switch", &["", "\"MAINS\""], &[("up", YES), ("r", Num(0.001, 0.05)), ("font", FONT)]),
     ("nameplate", &["\"SIGNAL CORPS\\nR-1043\"", "\"x\"", "\"One\\n\\nthree lines, the last long\""], &[("wide", Num(0.02, 0.4)), ("tall", Num(0.01, 0.2)), ("head", HEADS), ("font", FONT)]),
     ("strap", &["[(0, 0, 0), (0.3, 0, 0.1), (0.5, 0.1, 0)]", "[(0, 0, 0), (0, 0, 0.4)]", "[(0.2, 0, 0), (0, 0.2, 0), (-0.2, 0, 0), (0, -0.2, 0.05), (0.19, -0.02, 0.05)]"], &[("wide", Num(0.004, 0.08)), ("thick", Num(0.0004, 0.01)), ("ends", Of(&["\"loops\"", "\"rivets\"", "\"plain\""])), ("ring", Num(0.0005, 0.02)), ("buckle", Num(0.12, 0.88)), ("out", Row(&[(-1., 1.), (-1., 1.), (-1., 1.)])), ("sewn", YES), ("sag", Num(0., 0.2)), ("of", Of(&["\"leather\"", "\"webbing\""]))]),
+    ("blade", &["\"horn\"", "\"thorn\"", "\"leaf\"", "\"flame\"", "\"sickle\"", "\"feather\"", "\"crescent\"", "\"spike\""], &[("long", Num(0.01, 2.)), ("turn", Num(-360., 360.)), ("bend", Num(-720., 720.)), ("lift", Num(-120., 180.)), ("twist", Num(-720., 720.)), ("barbs", Int(0, 9)), ("at", Row(&[(-1., 1.), (-1., 1.), (-1., 1.)])), ("mirror", YES), ("fine", Num(0.3, 2.))]),
+    ("blade", &["\"leaf\", outline=[(-0.02, 0), (0.02, 0), (0.05, 0.1), (0.03, 0.1), (0, 0.2), (-0.03, 0.08)]", "\"feather\", spine=[(0, 0, 0), (0.1, 0.1, 0.02), (0.1, 0.3, 0.1)]", "\"horn\", spine=[(0, 0, 0), (0, 0.2, 0)], outline=[(-0.05, -0.01), (0.04, 0), (0.05, 0.12), (0, 0.21), (-0.03, 0.08)]"], &[("twist", Num(-90., 90.)), ("barbs", Int(0, 5)), ("mirror", YES), ("fine", Num(0.3, 2.))]),
+    ("ornament", &["\"crest\"", "\"wings\"", "\"wing\"", "\"horns\"", "\"pauldron\"", "\"clasp\"", "\"thorns\"", "\"flames\"", "\"star\"", "\"crescent\""], &[("size", Num(0.01, 2.)), ("gem", Of(&["\"oval\"", "\"round\"", "\"drop\"", "\"kite\"", "\"none\""])), ("many", Int(1, 16)), ("lift", Num(-60., 90.)), ("high", Num(0.2, 4.)), ("fine", Num(0.3, 2.))]),
+    ("wing", &[""], &[("long", Num(0.02, 4.)), ("many", Int(3, 40)), ("rows", Int(1, 4)), ("open", Num(0., 1.)), ("of", Of(&["\"feather\"", "\"sickle\""])), ("pair", YES), ("high", Num(0.2, 4.)), ("fine", Num(0.3, 2.))]),
+    ("tassel", &[""], &[("size", Num(0.01, 2.)), ("fine", Num(0.3, 2.))]),
+    ("medallion", &[""], &[("size", Num(0.01, 1.)), ("chains", Int(0, 9)), ("drop", Num(0.02, 0.08)), ("crescent", YES), ("gem", Of(&["\"oval\"", "\"round\"", "\"drop\"", "\"kite\"", "\"none\""])), ("fine", Num(0.3, 2.))]),
+    ("carving", &["\"panel\"", "\"crest\"", "\"rosette\"", "\"drop\"", "\"frieze\"", "\"leaf\"", "\"corner\""], &[("size", Num(0.01, 3.)), ("high", Num(0.01, 0.1)), ("back", Num(0.0002, 0.01)), ("fine", Num(0.3, 1.5))]),
 ];
 
 struct Lot(u64);

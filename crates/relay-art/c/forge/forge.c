@@ -4,7 +4,7 @@
 
 static const char *const SWORD[] = {"Blade", "Steel", "Grip", "Wire", "Brass"}, *const FITTING[] = {"Iron", "Brass"},
     *const SCABBARD[] = {"Scabbard", "Brass", "Strap", "Thread", "Blade", "Steel", "Grip", "Wire"},
-    *const HIDE[] = {"Strap", "Brass", "Thread"}, *const WEB[] = {"Webbing", "Steel", "Thread"};
+    *const HIDE[] = {"Strap", "Brass", "Thread"}, *const WEB[] = {"Webbing", "Steel", "Thread"}, *const CARVED[] = {"Wood"};
 
 /// Its stuffs by name, whether there is anything of them or not.
 static size_t names(const RForgedThing *t, const char *const **out) {
@@ -16,6 +16,10 @@ static size_t names(const RForgedThing *t, const char *const **out) {
     case FORGED_THING_GAUGE: return gauge_mats(&t->gauge, out);
     case FORGED_THING_CARRY: return carry_mats(&t->carry, out);
     case FORGED_THING_STRAP: *out = t->strap->web ? WEB : HIDE; return 3;
+    case FORGED_THING_BLADE: case FORGED_THING_WING: *out = HORN_MATS; return 1;
+    case FORGED_THING_CLUSTER: *out = HORN_MATS; return IS(t->cluster.gem, "none") || IS(t->cluster.kind, "crescent") ? 1 : 2;
+    case FORGED_THING_CHARM: return charm_mats(&t->charm, out);
+    case FORGED_THING_CARVING: *out = CARVED; return 1;
     case FORGED_THING_WORKS: return works_mats(&t->works, out);
     default: return 0;
     }
@@ -56,6 +60,7 @@ ForgeMats forge_mats(Mem *m, const RForgedThing *t) {
 
 const char *forge_hangs(const RForgedThing *t) {
     if (t->is == FORGED_THING_CARRY) return t->carry.is == CARRY_POUCH ? "pouch" : t->carry.is == CARRY_FLASK ? "flask" : "quiver";
+    if (t->is == FORGED_THING_CHARM) return IS(t->charm.kind, "tassel") ? "tassel" : "medallion";
     return t->is == FORGED_THING_SCABBARD && !IS(t->scabbard->hang, "none") ? "scabbard" : NULL;
 }
 
@@ -78,12 +83,17 @@ const char *forge_make(Mem *m, const RForged *f, const ForgeNeeds *by, Mesh *out
     case FORGED_THING_CARRY: carry_parts(&t->carry, o); break;
     case FORGED_THING_STRAP: lash_parts(t->strap, o); break;
     case FORGED_THING_WORKS: works_parts(&t->works, by, o); break;
+    case FORGED_THING_BLADE: horn_onto(t->blade, o); break;
+    case FORGED_THING_WING: horn_wing(&t->wing, o); break;
+    case FORGED_THING_CLUSTER: n = 2; horn_cluster(&t->cluster, o); break;      // its stone is asked for even when it has none
+    case FORGED_THING_CHARM: charm_parts(&t->charm, o); break;
+    case FORGED_THING_CARVING: carve_skin(&t->carving, by->threads, o); break;
     default: return "not in C yet";
     }
     if (part >= n) return "no such part";
     if (loft_none(&o[part])) return "there is nothing of it in that stuff";
     *out = loft_mesh(&o[part], by->threads);
-    const char *stuff = there(t, all[part]) ? all[part] : "", *mark = !strcmp(stuff, "Blade") ? "mark:ground" : t->is == FORGED_THING_GAUGE && (!strcmp(stuff, "Ink") || !strcmp(stuff, "White")) ? "mark:print" : NULL;
+    const char *stuff = part < names(t, &all) && there(t, all[part]) ? all[part] : "", *mark = !strcmp(stuff, "Blade") ? "mark:ground" : t->is == FORGED_THING_GAUGE && (!strcmp(stuff, "Ink") || !strcmp(stuff, "White")) ? "mark:print" : NULL;
     if (mark) mesh_set(m, out, mark, BY_POINT, &(Data){.kind = OF_F32, .f32 = FLOATS(out->at.n, i, 1.f)});
     return NULL;
 }
