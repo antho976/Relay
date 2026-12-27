@@ -26,6 +26,8 @@ mod beasts;
 mod gilt;
 #[path = "c_stuff/whole.rs"]
 mod whole;
+#[path = "c_stuff/marks.rs"]
+mod marks;
 
 // ------------------------------------------------------------------ the C's own words
 
