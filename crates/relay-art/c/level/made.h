@@ -9,6 +9,7 @@
 
 typedef struct LevelMade LevelMade;
 /// `root`: where the files the recipe reads are; NULL for none. NULL and `wrong`: one of those cannot be read. `r` stays as long as it is asked.
+/// `r`: what a run said, itself and no copy of it (call_store_of).
 LevelMade *level_made(Mem *m, MakeTool *t, const char *root, const RRecipe *r, LevelWrong *wrong);
 void level_made_done(LevelMade *b);
 const WorldNeeds *level_made_world(const LevelMade *b);

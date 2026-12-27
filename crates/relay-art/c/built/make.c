@@ -87,6 +87,7 @@ bool built_make(MakeTool *t, Mem *m, const BuiltRecipe *r, const char *root, con
     make_needs(&needs, t, t->threads);
     Why unread = make_files(m, root, &r->recipe->files, &needs.files, &at);
     if (unread) { make_needs_done(&needs); return told(m, wrong, at, unread); }
+    make_cloths(&needs, &r->said);
     Job1 job = {t, m, r, root, &needs, how, &all, &plain, t->threads};
     // Side by side where there are more of them than threads; a few are made one after another, each on all threads.
     if (plain.n > t->threads) { job.each = 1; share(plain.n, 1, t->threads, make_some, &job); job.each = t->threads; }

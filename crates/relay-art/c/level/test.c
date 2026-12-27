@@ -56,27 +56,26 @@ static Came lain(MakeTool *t, const char *text, bool files) {
     LevelMade *b = NULL;
     const AskMaker maker = ask_maker(t);
     if (!maker.recipe(maker.of, &m, "maps/old mill.star", text, strlen(text), &read, &not_read)) { c.h = words(c.h, not_read.message); snprintf(c.why, sizeof c.why, "%s", not_read.message); mem_close(&m); return c; }
-    const RRecipe r = *read;
-    if (!(b = level_made(&m, t, NULL, &r, &wrong)) || !level_make(&m, b, &r, &l, &wrong)) { c.h = more(c.h, wrong.message.p, wrong.message.n); snprintf(c.why, sizeof c.why, "%.*s", (int)wrong.message.n, wrong.message.p); if (!wrong.message.n) SAY("refused and no word of why\n"); level_made_done(b); mem_close(&m); return c; }
+    if (!(b = level_made(&m, t, NULL, read, &wrong)) || !level_make(&m, b, read, &l, &wrong)) { c.h = more(c.h, wrong.message.p, wrong.message.n); snprintf(c.why, sizeof c.why, "%.*s", (int)wrong.message.n, wrong.message.p); if (!wrong.message.n) SAY("refused and no word of why\n"); level_made_done(b); mem_close(&m); return c; }
     c.laid = true;
     c.things = l.placed.n;
     JsonOut o = json_out(&m, false);
     level_placed(&o, &l.placed);
     Text names[64];
     size_t n = 0;
-    for (size_t i = 0; i < r.assets.n && n < 64; i++) names[n++] = r.assets.p[i].name;
-    for (size_t i = 0; i < r.assets.n; i++) {
-        const LevelBuilt *one = level_asset(b, r.assets.p[i].name, &wrong);
+    for (size_t i = 0; i < read->assets.n && n < 64; i++) names[n++] = read->assets.p[i].name;
+    for (size_t i = 0; i < read->assets.n; i++) {
+        const LevelBuilt *one = level_asset(b, read->assets.p[i].name, &wrong);
         if (!one) SAY("an asset that is not built\n");
-        const LevelThing x = level_thing(&m, &r.assets.p[i], one);
+        const LevelThing x = level_thing(&m, &read->assets.p[i], one);
         if (x.slot.n + 1 != one->mesh.from.n) SAY("a slot for each face\n");
         c.h = more(c.h, x.slot.p, x.slot.n * sizeof *x.slot.p);
     }
     const LevelItems items = level_items(&m, names, n, &l);
     for (size_t i = 0; i < items.n; i++) c.h = more(c.h, &items.p[i].put, sizeof items.p[i].put);
     for (size_t i = 0; i < l.of.strewn.n; i++) c.things += l.of.strewn.p[i].twins.n;
-    if (r.place) {
-        const LevelBuilt *land = level_asset(b, r.place->land, &wrong);
+    if (read->place) {
+        const LevelBuilt *land = level_asset(b, read->place->land, &wrong);
         if (!land) SAY("a level and no land\n");
         // From three other places, one of them under the ground, one off the land.
         for (int i = 0; i < 3; i++) {
@@ -85,13 +84,13 @@ static Came lain(MakeTool *t, const char *text, bool files) {
             for (int k = 0; k < 2; k++) stuff_doc_add(&m, at, stuff_doc_real(&m, AT[i][k]));
             stuff_doc_set(&m, camera, "from", at);
             stuff_doc_set(&m, said, "camera", camera);
-            if (r.place->eye) level_own_eye(&m, said, r.place->eye);
+            if (read->place->eye) level_own_eye(&m, said, read->place->eye);
             level_on_ground(&m, said, &land->mesh, 1.7);
             stuff_doc_put(&o, said);
             View v = {.lens = 35.f, .fill = 0.9f};
             v.from = (MaybeV3){true, v3((float)AT[i][0], (float)AT[i][1], i == 1 ? -30.f : 2.f)};
             v.to = (MaybeV3){true, v3(0.f, 9.f, 1.f)};
-            LevelOn on = {.is = i == 2, .named = true, .name = r.place->land};
+            LevelOn on = {.is = i == 2, .named = true, .name = read->place->land};
             RPlaceEye eye;
             RPlaceEyes eyes = {0};
             RRecipe other;
@@ -100,7 +99,7 @@ static Came lain(MakeTool *t, const char *text, bool files) {
             if (!level_settle(&m, &v, &on, &l, &land->mesh, (uint32_t[2]){160, 90}, &eye, &note)) continue;
             if (note) c.h = words(c.h, note);
             PUSH(&m, eyes, eye);
-            if (!level_seen_from(&m, &r, &eyes, &other)) continue;
+            if (!level_seen_from(&m, read, &eyes, &other)) continue;
             if (!level_make(&m, b, &other, &seen, &wrong)) SAY("seen from elsewhere it is refused: %.*s\n", (int)wrong.message.n, wrong.message.p);
             c.h = more(c.h, &seen.of.strewn.n, sizeof seen.of.strewn.n);
         }
