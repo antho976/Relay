@@ -22,6 +22,8 @@ mod calls;
 mod sways;
 #[path = "c_groom/nears.rs"]
 mod nears;
+#[path = "c_groom/spent.rs"]
+mod spent;
 
 use rig::Rng;
 
@@ -197,4 +199,54 @@ fn hair_that_is_there() {
     }
     println!("{n} answers");
     assert!(n > 100_000);
+}
+
+/// Not a comparison: the time and memory of one of the two, by itself.
+#[test]
+fn time_and_memory() {
+    let Ok(kind) = std::env::var("KIND") else { return };
+    let body = hair::bodies("f = Figure('H')\nf.human(tris=9000, brows=False)\nf.done()\n").remove(0);
+    let r = made(&format!("f = Figure('H')\nf.human(tris=9000, brows=False)\nf.groom('{kind}')\nf.done()\n")).unwrap();
+    spent::one(&body, &r.figures[0].grooms[0]);
+}
+/// All the hair the repository's tests ask for, on the usual person; and all of its figures with what grows on them by itself.
+#[test]
+fn hair_of_the_repository() {
+    let mut calls = std::collections::BTreeSet::new();
+    for dir in ["tests", "src", "src/rig", "src/groom", "src/render", "src/review", "src/tex"] {
+        for file in std::fs::read_dir(dir).unwrap().flatten().filter(|f| f.path().extension().is_some_and(|x| x == "rs") && !f.file_name().to_string_lossy().starts_with("c_")) {
+            let text = std::fs::read_to_string(file.path()).unwrap().replace("{{", "\u{1}").replace("}}", "\u{2}");
+            for (at, _) in text.match_indices("f.groom('").chain(text.match_indices("f.hair('")) {
+                let mut deep = 0;
+                let Some(end) = text[at..].char_indices().find(|(_, c)| { deep += (*c == '(') as i32 - (*c == ')') as i32; *c == ')' && deep == 0 }) else { continue };
+                let call = &text[at..at + end.0 + 1];
+                if !call.contains(['{', '"', '\\', '\n']) { calls.insert(call.replace('\u{1}', "{").replace('\u{2}', "}")); }
+            }
+        }
+    }
+    let body = hair::bodies("f = Figure('H')\nf.human(tris=9000, brows=False)\nf.done()\n").remove(0);
+    let (mut n, mut some) = (0, 0);
+    for c in &calls {
+        let Some(x) = made(&format!("f = Figure('H')\nf.human(tris=9000, brows=False)\n{c}\nf.done()\n")) else { println!("no: {c}"); continue };
+        let all = relay_art::groom::all_of(&x.figures[0]);
+        n += grown::grown(&body, &all, true);
+        some += all.len();
+    }
+    for file in ["recipes/saint.star", "tests/c_motion/bodies.star"] {
+        let e = relay_art::engine::Engine::default();
+        let whole = e.recipe(file, &std::fs::read_to_string(file).unwrap()).unwrap_or_else(|x| panic!("{x}"));
+        let mut own = (*whole).clone();
+        for f in &mut own.figures { f.shoes.clear(); f.gloves.clear(); f.clothes.clear(); f.grooms.clear(); f.texture = None }
+        for made in e.figures(None, &std::sync::Arc::new(own), &[]).unwrap_or_else(|x| panic!("{x}")) {
+            let mut f = made.figure.in_strands();
+            let bare = f.bare.clone().unwrap_or_else(|| { let mut b = f.clone(); b.grooms = Vec::new(); std::sync::Arc::new(b) });
+            f.grooms = Vec::new();
+            let all = relay_art::groom::all_of(whole.figures.iter().find(|x| x.name == f.name).unwrap());
+            println!("{file}: {}, {} grooms", f.name, all.len());
+            n += grown::grown(&hair::Body { what: f.name.clone(), recipe: whole.clone(), f: std::sync::Arc::new(f), bare }, &all, true);
+            some += all.len();
+        }
+    }
+    println!("{n} answers of {some} grooms from {} calls", calls.len());
+    assert!(some > 20);
 }
