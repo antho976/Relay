@@ -693,6 +693,7 @@ fn whole_way(all: &[Thing], what: &str, plain: bool) {
     for (i, x) in all.iter().enumerate() {
         for threads in if plain { vec![1, 8] } else { vec![[8, 1][i % 2]] } {
             let mut t = x.t.clone();
+            if !plain && i % 3 > 0 { t.sets.clear() }
             if !plain { match i % 8 {
                 1 => (t.out, t.lightmap) = (relay_art::tex::Out::Png16, true),
                 2 => (t.rough, t.grain) = (true, 0.),
@@ -725,3 +726,126 @@ fn whole_way(all: &[Thing], what: &str, plain: bool) {
 fn a_whole_set_of_every_stuff_is_the_same() { whole_way(&things(&every_stuff(), "stuffs"), "ready stuffs, the whole way", false); whole_way(&wild_things(7), "coats by lot, the whole way", false) }
 #[test]
 fn whole_sets_of_recipes_are_the_same() { for file in ["textures.star", "world.star"] { let text = std::fs::read_to_string(format!("recipes/{file}")).unwrap(); whole_way(&things(&text, file), &format!("{file}, the whole way"), true) } }
+
+fn tiles_of(all: &[Thing], seed: u32) -> Vec<relay_art::tex::Tile> {
+    use relay_art::tex::{Green, Out, Tile};
+    all.iter().flat_map(|x| &x.t.mats).enumerate().map(|(i, m)| Tile { name: m.0.clone(), size: [128, 256, 200][i % 3], metres: [0.5, 2., 0.05][(i + seed as usize) % 3], layers: m.1.layers.clone(), green: Green::Unreal, out: [Out::Glb, Out::Dds][i % 2], span: Default::default() }).collect()
+}
+#[test]
+fn pictures_that_repeat_are_the_same() {
+    let (all, wild) = (things(&every_stuff(), "stuffs"), wild_things(3));
+    let (mut n, mut time) = (0, [0.; 2]);
+    let tiles: Vec<_> = tiles_of(&all, 0).into_iter().chain(tiles_of(&wild, 1)).chain(tiles_of(&wild, 2)).collect();
+    for (i, t) in tiles.iter().enumerate() {
+        let threads = [8, 1][i % 2];
+        let at = Instant::now();
+        let r = relay_art::tex::tile(t);
+        time[0] += at.elapsed().as_secs_f64();
+        // What the parts above find of a square.
+        let m = t.metres as f32;
+        let mut mesh = Mesh::from_triangles(vec![[0., 0., 0.], [m, 0., 0.], [m, m, 0.], [0., m, 0.]], &[[0, 1, 2], [0, 2, 3]]);
+        let uv: Vec<V2> = vec![[0., 0.], [1., 0.], [1., 1.], [0., 0.], [1., 1.], [0., 1.]];
+        mesh.set_layer("normal", Domain::Corner, Data::V3(Arc::new(vec![[0., 0., 1.]; 6])));
+        let l = uv::Layout { flat: uv.iter().map(|u| u.map(|x| x * m)).collect(), uv, piece: vec![0, 0], said: Default::default() };
+        let tangent = vec![[1., 0., 0., 1.]; 6];
+        let (faces, _) = bake::raster(&l, t.size as usize, 0);
+        let model = bake::Model::new(&mesh, &l, &tangent);
+        let fine = m / t.size as f32 > 4e-4;
+        // A coat told flat has other fields than its own, and the C tells it so by itself: only the special ones are pointed at.
+        let mut layers: Vec<Layer> = t.layers.iter().map(paint::flat_layer).collect();
+        if !fine { layers.iter_mut().for_each(Layer::whole) }
+        let ask = paint::Ask { model: &model, high: None, faces: &faces, hits: &[], side: t.size as usize, margin: 0, names: vec![t.name.clone()], layers: vec![Some(layers.iter().collect())], over: Vec::new(), shade: None, tile: Some(m), deep: t.out.deep(), worked: Vec::new(), grain: fine.then_some(t.size as f32 / m), last: None };
+        let h = host::Host { found: host::found(&ask), ask: &ask, kept: Default::default(), more: Vec::new() };
+        let stuffs = host::stuffs(&h);
+        let mut k = field::Kept::default();
+        let coats: Vec<_> = t.layers.iter().map(|l| field::coat_c(l, &mut k)).collect();
+        let ct = CTile { name: k.text(&t.name), size: t.size, metres: t.metres, coats: List::of(&coats), green: 0, out: if t.out == relay_art::tex::Out::Dds { 4 } else { 0 } };
+        let mut mem = Mem::new();
+        let mut out: CMaps = unsafe { std::mem::zeroed() };
+        let at = Instant::now();
+        assert!(unsafe { sheet_tile(&mut *mem, &ct, &CWith { stuffs: &stuffs, kept: std::ptr::null_mut(), stop: std::ptr::null(), threads }, &mut out) });
+        time[1] += at.elapsed().as_secs_f64();
+        n += same_maps(&format!("tile {i} {}", t.name), &r, &out);
+    }
+    println!("{} tiles, {} MB the same: Rust (all threads) {:.2} s, C (eight and one by turns) {:.2} s", tiles.len(), n >> 20, time[0], time[1]);
+}
+#[test]
+fn how_large_a_picture_is_is_the_same() {
+    let r = &mut Rng(5);
+    let mut n = [0; 3];
+    for (name, m) in models().iter().take(24) {
+        for _ in 0..40 {
+            let mut m = m.clone();
+            let by = 10f32.powf(r.f() * 5. - 3.);
+            Arc::make_mut(&mut m.positions).iter_mut().for_each(|p| *p = p.map(|x| x * by));
+            let names: Vec<String> = ["Wood", "SM_laced_A", "Coat_laced_gold", "Coat_aabbcc_00FF12", "Coat_aabbcc_00FF1", "a_b_c_d", "x_laced_"].iter().map(|s| s.to_string()).collect();
+            let mut t = things_texture();
+            (t.size, t.margin, t.auto, t.quick, t.shown) = ([256, 1024, 4096][r.next() as usize % 3], r.next() % 9, r.next() % 3 == 0, (r.next() % 2 == 0).then_some(512), (r.next() % 4 > 0).then_some(1 + r.next() % 2000));
+            if r.next() % 2 == 0 { t.margin = (t.size / 256).max(2) }
+            if r.next() % 2 == 0 { t.sets = vec![relay_art::tex::Set { name: "A".into(), mats: vec![], size: 1024, margin: r.next() % 8 }] }
+            if r.next() % 2 == 0 { t.dense = vec![("Wood".into(), 0.3), ("a_b_c_d".into(), 5.)] }
+            let mut k = field::Kept::default();
+            let c = sheet_c(&t, &mut k);
+            let g = give(&m);
+            let mut mem = Mem::new();
+            let cn: Vec<_> = names.iter().map(|n| k.text(n)).collect();
+            let of = |t: &Texture| (t.size, t.margin, t.auto, t.quick.unwrap_or(0), t.shown.unwrap_or(0), t.sets.iter().map(|s| (s.size, s.margin)).collect::<Vec<_>>());
+            let to = |t: &CSheet| (t.size, t.margin, t.is_auto, t.quick, t.shown, t.sets.get().iter().map(|s| (s.size, s.margin)).collect::<Vec<_>>());
+            assert_eq!(of(&relay_art::tex::sized(&t, &m)), to(&unsafe { sheet_sized(&c, &g.m) }), "{name}");
+            let mut out = c;
+            let is = unsafe { sheet_small(&mut *mem, &c, &mut out) };
+            assert_eq!(t.small().map(|t| of(&t)), is.then(|| to(&out)), "{name}");
+            let is = unsafe { sheet_enough(&mut *mem, &c, &g.m, List::of(&cn), &mut out) };
+            let want = t.enough(&m, &names);
+            assert_eq!(want.as_ref().map(&of), is.then(|| to(&out)), "{name}");
+            n[usize::from(is) + usize::from(want.is_some_and(|t| t.size == 1024))] += 1;
+        }
+    }
+    println!("sizes the same: not smaller {}, 2048 or less {}, 1024 {}", n[0], n[1], n[2]);
+}
+fn things_texture() -> Texture { static T: OnceLock<Texture> = OnceLock::new(); T.get_or_init(|| things("a = Asset('A')\na.box((1, 1, 1), mat='W')\na.texture({'W': tex.like('oak')}, size=256).done()\n", "one")[0].t.clone()).clone() }
+
+/// What is kept on the disk: read back by another program's worth of memory, in part, and spoilt.
+#[test]
+fn what_is_kept_on_the_disk_is_the_same() {
+    let dir = std::path::PathBuf::from(format!("{}/target/against/paint-shelf-{}", env!("CARGO_MANIFEST_DIR"), std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let name = std::ffi::CString::new(dir.to_str().unwrap()).unwrap();
+    let mut time = [0.; 2];
+    let files = || -> Vec<std::path::PathBuf> { std::fs::read_dir(&dir).into_iter().flatten().flatten().flat_map(|d| std::fs::read_dir(d.path()).unwrap().flatten().map(|e| e.path()).collect::<Vec<_>>()).collect() };
+    let kinds = || { let mut n = std::collections::BTreeMap::new(); for f in files() { *n.entry(f.parent().unwrap().file_name().unwrap().to_str().unwrap().to_string()).or_insert(0) += 1 } n };
+    let mut r = Rng(3);
+    let (mut spoilt, mut n) = (0, 0);
+    for (i, x) in wild_things(9).iter().chain(&things(&every_stuff(), "stuffs")).enumerate().filter(|x| x.0 % 3 == 0) {
+        let mut shelf = CShelf { dir: name.as_ptr(), worth: 0., cap: 1 << 32, since: 0 };
+        let mut run = |what: &str, t: &Texture| -> usize {
+            let kept = (relay_art::tex::Kept::default(), unsafe { sheet_kept_new(&mut shelf) });
+            let a = applied(&format!("{} {what}", x.name), x, t, (&kept.0, kept.1), 8, &mut time, false).0;
+            unsafe { sheet_kept_done(kept.1) };
+            a
+        };
+        n += run("written down", &x.t);
+        assert!(["baked", "maps", "painted", "probes"].iter().all(|k| kinds().contains_key(*k)), "{:?}", kinds());
+        let had = files().len();
+        n += run("read back", &x.t);
+        assert_eq!(files().len(), had, "it was made again");
+        // Without the pictures themselves, which are painted again from what else there is; then in another colour.
+        std::fs::remove_dir_all(dir.join("maps")).unwrap();
+        n += run("from its bake", &x.t);
+        let mut t = x.t.clone();
+        for m in t.mats.iter_mut().step_by(2) { for l in &mut m.1.layers { if let Some(relay_art::tex::Paint::One(c)) = &mut l.color { c[1] = c[1] * 0.5 + 0.1 } } }
+        n += run("another colour from the disk", &t);
+        // Every file cut, bent, emptied, or another in its place.
+        for f in files() {
+            let mut b = std::fs::read(&f).unwrap();
+            let at = r.next() as usize % b.len();
+            match r.next() % 5 { 0 => b.truncate(at), 1 => b.clear(), 2 => b.extend([0; 7]), 3 => b = std::fs::read(&files()[0]).unwrap().into_iter().rev().collect(), _ => b[at] ^= 1 << (r.next() % 8) }
+            std::fs::write(&f, &b).unwrap();
+            spoilt += 1;
+        }
+        n += run("over spoilt files", &x.t) + run("and read once more", &x.t);
+        std::fs::remove_dir_all(&dir).unwrap();
+        let _ = i;
+    }
+    println!("from the disk: {} MB the same, {spoilt} spoilt files passed over", n >> 20);
+}

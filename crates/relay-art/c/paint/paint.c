@@ -474,7 +474,8 @@ static void colour_run(void *of, Batch *b, const CoatRefs *coats, size_t from) {
             marks[(from + i) / 2] = c->w->stuffs->mark(r->ofs.p, r->ofs.n);
         }
     }
-    field_run(&ask->shade, b, s, v);
+    if (ask->shaded) field_run(&ask->shade, b, s, v);
+    else FILL(v, 1.f);
     Sum *sum = &AT(c->sums, r->y * (c->many + 1) + (b->mat < c->many ? b->mat : c->many));
     uint8_t *color = SPAN(c->color, row * 3, n * 3), *orm = SPAN(c->orm, row * 3, n * 3), *glow = c->glows ? SPAN(c->glow, row * 3, n * 3) : NULL, kind = b->mat < NOTHING ? (uint8_t)b->mat : NOTHING;
     // Teeth and mouth are painted shut in behind lips that will part.
@@ -869,7 +870,7 @@ static Found *find(Mem *own, const PaintAsk *ask, const Stuffs *st, Floats metre
     for (size_t i = 0; i < coats.n; i++) again_coat(coats.p[i], name_one, &w);
     double reach = ask->tiled ? 0. : w.rim;
     w.named = NULL;
-    again_any(&ask->shade, name_one, &w);
+    if (ask->shaded) again_any(&ask->shade, name_one, &w);
     // What the shape was marked with, off the mesh the pictures are made from.
     for (size_t i = 0; i < marks.n; i++) {
         char name[256];
