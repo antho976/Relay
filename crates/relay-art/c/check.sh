@@ -5,7 +5,7 @@
 cd "$(dirname "$0")" || exit 1
 [ $# = 0 ] && set -- $(for t in */test.c; do dirname "$t"; done)
 o=$(mktemp -d); trap 'rm -rf "$o"' EXIT
-base="-std=gnu11 -Wall -Wextra -Wconversion -Wno-sign-conversion -Werror -ffp-contract=off -fno-math-errno -pthread -I."
+base="-std=gnu11 -Wall -Wextra -Wconversion -Wno-sign-conversion -Werror -ffp-contract=off -fno-math-errno -pthread -I. -isystem other/webp"
 all=$(ls */*.c | grep -v '/test'); bad=0
 one() { # one <name> <program> <words>: its last line, or its head if it fails
   if timeout 300 "$2" $3 > "$o/$1" 2>&1; then echo "ok   $1 $3: $(tail -1 "$o/$1" | cut -c1-140)"; else echo "BAD  $1 $3"; head -30 "$o/$1"; touch "$o/bad"; fi; }
