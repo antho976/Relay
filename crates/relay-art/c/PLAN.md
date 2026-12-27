@@ -165,10 +165,6 @@ before is asked of a `PlumeKeep` (cache, shelf and blake3 are handed in); `Walls
 cells a side at most (the Rust stops at such rows too). effect: `Ask::read` waits for render's ask, `op_effect` for the service and the film
 writer; an ask out of its limits is refused in words. A NaN there is passed over, where the Rust's place for it is 0.
 
-another, each with all threads. Not here: `lighter` and `plainer` (they change a recipe's shapes), `Maps::put` (pictures inside a .glb), waiting
-for memory another call uses (src/mem.rs), src/jobs.rs (the service's), and `words::fabric` (the cloth's).
-
-
 Where solid is not the Rust, on purpose: solids are cut by a port of the crate manifold-rust, not by the C++ Manifold it was itself ported
 from (the crate's notes tell of places where the two do not give the same triangles). Where the crate or the Rust stops, or never comes
 back, there is an answer: a cut that comes to a place that is not there, a body with a place that is no number or all gone before the last step (sculpting it: "nothing is
@@ -196,6 +192,7 @@ falls over in a nameplate's letters. Handed in: how letters are written (`ForgeN
 hat or a helmet is made for and its points, what a tie or a fastening is on, a robot's stuffs (`ForgeRobotLike`). c/call/figure.c is as much of a
 Figure as the forge needs; a human's height and hair, and `forge.robot`, wait for what makes those. Names: `smith_..` is sheet metal, as
 `sheet_..` is paint's, `spare_..` a light make, `wick_..` a lamp.
+
 Where rig and human are not the Rust, on purpose: a sole with nothing on it is empty; `moved_onto` refuses a clip of more frames than 2^24 (fps 0);
 `rind_count` sums one after another (the Rust's sum is by threads); a skin of no triangles, or in too many blocks, stops. The head everyone is made
 from (`HeadLore`, by `skull_lore`) is made once by the caller and handed to all; that the last bodies made are kept, in memory or on the disk, is
@@ -229,17 +226,18 @@ service's; hair kept on the disk has a format of its own; the key of a kept leve
 **A test beside the Rust shares the Rust's own maths.** Rust's library has a `cbrt` (rounded right) of its own, and in one program with it the C's `cbrt` is
 that one. The program art took glibc's, a last bit off now and then, and a heap of seven crates fell otherwise. base/vec.h has `cube_root` now, and `cbrt` means it.
 Of what else the C alone takes from glibc all is exact (floor, round, fma, fmod ..): `nm -D` of both programs, compared, says so. Hold the *programs* against each other too.
+
 Where the service is not the Rust, on purpose: **an asset is made in a process of its own** (built/work.c: this program again, `art worker`), and a recipe is run once in one before
 the daemon runs it; what stops it costs that call, which says so, and the recipe lies in `<cache>/stopped/<hash>.star` with a .txt that says which asset and how it ended. Checks, questions and what an
-export writes are still worked out in the daemon itself: a stop there ends it, and the next call starts another. `--local` makes everything in the one program. What is not in C yet is said by
-one table, service/later.c, in the words "not in C yet: ..": trace; and of the calls that are here, figures, lands, places, physics,
-
-a .glb with bones or clips to be checked, an .fbx, a model's file as a body for review, match and snap (service/judge.c, `later`, says so and never passes over it). view, render, effect, grain,
+export writes are still worked out in the daemon itself: a stop there ends it, and the next call starts another. `--local` makes everything in the one program. What is not in C yet says so in the words "not in C yet: ..": a figure, or a model's file,
+as a body for review, match, brief, snap and what `query` measures of parts (service/judge.c, `bones`: c/review has no body with bones). Figures and a level are made in the
+daemon's own program, one after another, and let go of when the call is over (service/body.c). A draft's cloth that fell before is not known to fall as it did, so all of it falls coarser. view, render, effect, grain,
 match, review, brief, snap and a diff's picture are joined in service/join.c, pictures.c and judge.c: what they draw is made in processes of its own too, but for what is painted smaller than it is (a draft)
 or for a game's own files, which the daemon makes itself. A render's `drawn_by`, `scene_mb` and key are the C's own. A finished asset is kept whole, not its parts (`stats`: `parts` are zeros), and `cached` is said of
 one from the disk too when it is painted or breaks. A request is one line of at most 256 MB, a file 2 GB (the Rust has no end); a `root` or a path with a zero in it is refused. A kept asset whose part numbers go past a million is taken for spoilt and made anew. A date in an
 art.toml that is no date is told of in fewer words. A daemon that is started is always this very program (the Rust looks for `relay-art` beside it first). `now`'s file, the socket's place and rights, `stop`, idling and a
 new build in the program's place are as they were. A picture goes with MCP's answer, at most 2048 a side.
+
 Where gpu is not the Rust, on purpose: it asks Vulkan 1.3 itself (libvulkan.so.1, opened with dlopen), so a driver older than that is "there is no
 graphics card"; what wgpu saw to is in vk.c: lists begin as noughts, a barrier stands before every step, sizes are held to the card's, no wait
 is longer than 20 s. A list is always known by what is in it (the Rust remembers where one lay, too, which is only faster). It does not say
@@ -262,19 +260,7 @@ no number are refused; so is a ruin that says of fewer things than it has whethe
 remembered in a `WorldKept` which the caller opens and closes. Handed in: `WorldNeeds.thinned` (what ivy climbs, a castle stands on, a ruin was:
 c/model's), and to `stead_lay` the meshes of what is put and the sky as it was read. For the whole tool: `stead_help(CallHelp *)` answers
 rooms, skies and places for a recipe's calls, and `room_grow` is `ModelNeeds.other` for all of world and room.
-## Left to chance in the Rust
-- src/world/land.rs, `mesh`: how steep a land is is a sum of floats over threads, so how finely crags are cut may differ between two runs: dusk's land has 357,183 points or 357,185.
-  The C has what one thread gives.
-- src/rig/glove.rs, `keep`: where an edge of the leather touches itself, which way its ring goes on is the last of a `HashSet`'s, so another from one run to the next (a fingerless
-  glove on a giant: 6,798 or 6,830 points, about half of the times each). The C always takes the last triangle's. tests/c_shoe/both.rs asks the Rust again, and says so.
-  A comparison that fails one time and not the next: make it a dozen times on each side first, and look for a hash map gone through in its own order.
 
-## Slower than the Rust, for later
-- Places, whole programs: dawn's picture takes 6.6 GB where the Rust takes 3.9, valley 6.4 (3.8), wood 5.1 (3.0): assets are built for the level and once more, painted, for the
-  picture, where the Rust's cache has one mesh for both. Their times 1.7 to 3.7 times the Rust's (the two not at once, the PC full), exports of dusk and wood 2.2 times.
-- human, toon (the lightest body): 82 % of the Rust's time in the least of 20 readings by turns, but 105 % in 9 of them, both on six threads and the PC busy: about a third goes to
-  closing and turning edges (rind.c, one thread's work; the Rust does the parts of a body side by side), the rest to `of_some`, `strand_at` and `flesh_far`. Troll, orc and ogre were slower and are not now.
-- figure, dressed (read once each on a crowded PC, so a hint only): with clothes that swing or many garments 1.2 to 1.5 times the Rust's time, with a shirt or trousers alone about the same.
 Where hide, graft and beast are not the Rust, on purpose: marks on a skin are printed as their key (the Rust prints all of them); graft_add on a
 figure that is not of triangles stops; more than 2^32 marks on a skin stop. As in the Rust, a mark as wide as a hand among fine ones is held by
 millions of boxes, some gigabytes: worth a limit (Later). Handed in: a head's face (`HideFace`), what a human() body has (`HidePerson`), places
@@ -282,19 +268,11 @@ on bones (`PlaceAsk`), letters and paths (`HidePen`), and to the calls a figure 
 (`FlightGear`: motion/wings.c's `Gear`) and how a leg is bent (limb_bend) are handed in too. A flight that goes on from a clip of no frames begins
 one (the Rust stops). Not here: the rest of motion.rs, which is motion/wings.c; the methods of Figure that end in these calls (src/star_figure.rs). hide.h and beast.h each have a `HideLine`, beast.h and
 paint/bake.h a `Spot`: not to be read by one file.
-Where rig and human are not the Rust, on purpose: a sole with nothing on it is empty; `moved_onto` refuses a clip of more frames than 2^24 (fps 0);
-`rind_count` sums one after another (the Rust's sum is by threads); a skin of no triangles, or in too many blocks, stops. The head everyone is made
-from (`HeadLore`, by `skull_lore`) is made once by the caller and handed to all; that the last bodies made are kept, in memory or on the disk, is
-the caller's too. The nearest triangle in stand.c is looked for four at a time, by the same sums in the same order of boxes. human/head.h includes
-recipe/recipe.h, so it cannot stand beside solid.h or tex/field.h; human.h, make.h and rind.h can. Not here: hand, palm, elbow and feet (motion/).
 
-- service: a layout is worked out anew by every call that asks of it (the Rust keeps the last); a build costs the start of a program for each asset, some milliseconds. One asset with a 1024 px texture, `--local`, one thread: 1.36 s, the Rust 3.0 s.
 Where make is not the Rust, on purpose: whole finished assets are kept on the shelf (the Rust keeps their parts and meshes); a few messages name another
 equally near word; `render` in a recipe is not checked until ask/ is joined. What is not in C yet ends the recipe with "not in C yet: " and its name.
 A disk that is full, a folder that may not be written in: the file's name and the reason, and only whole files are left.
-- A whole marked skin on many threads, 112 %. A rifle with a scope on one thread, 120 % (mostly solid/'s cuts). A torch as a game's files, 145 % on unequal threads: read again.
-- recipe and call on eight threads, 81 to 243 % on a busy PC: read again; look first whether the test has the Rust answer for a part.
-- view: 21 views 3.5 s for 2.7 s (130 %); not looked into.
+
 Where motion, act and roam are not the Rust, on purpose: a clip of over a million frames is refused (the Rust asks for all the memory there is); a hand
 asked to hold by the name of a material on a mesh that names none finds nothing (the Rust stops); a trunk of over 40 bones is refused; an event's length is never
 below zero; a move told on no numbers goes on (the Rust's clamp stops); a clip that is refused half way may be left less changed. The mean way of a mesh's
@@ -302,6 +280,7 @@ faces is added up by one thread (the Rust's sum of 4,096 triangles or more is by
 Sines of constants: the Rust's compiler works them out itself, and rightly rounded, where glibc's sinf is a last bit off (half of 26, 38, 44 and 85 degrees among
 others): roam/ledge.c has such as numbers. Whoever writes `turn_by(axis, <a number>)` and sees a last bit differ looks there first.
 Handed in: `MadeHelp`, `LapAsk` (roam/roam.h). What was left of src/rig (pend, motion's measuring, check, names, `soon`, `take`) is over/ and judge/.
+
 Where over, talk, reel and judge are not the Rust, on purpose: how often a thing that hangs or a poke is tried ends at a number of its own; a face blinks 100,000 times
 in a clip at most, and a looped clip shorter than its look ahead goes round (the Rust stops); a clip of no frames is drawn as the figure stands (the Rust stops).
 What two moments of a clip leave of a garment is added up in their order (`flex_shapes`); the Rust adds in the order of a hash map, not always the same itself.
@@ -319,6 +298,7 @@ The lists of a figure that strips and bones are put on (`groom_cards_onto`, `gro
 other figure shares them. Handed in: a beast's hide (`GroomHide`), fewer triangles of a skin (`GroomCardsWith.fewer`), how rows fall (`GroomFall`), a
 figure's paint as one colour (`GroomPaint`), the number of a material (`FittedSlot`). A strand's own colours: `groom_places`, then tone_at, then `groom_painted`.
 groom/look.h and groom/maps.h stand by themselves: render's and paint's headers cannot be read beside rig's.
+
 Where physics and mech are not the Rust, on purpose: skin of a figure at places that are no numbers gives a small ball, and a broken thing with a piece of no
 size is refused in words (the Rust stops at both); a thing let fall where there is nothing under it but other things is lost at once (the Rust feels for the ground for ever); a robot's clip of over a million frames is refused (the Rust asks for all the memory there is); the last four robots
 built are not kept: whoever calls keeps the `MechBuilt`, so a clip asked by itself builds the robot again. Handed in: the letters of a number (`ForgeNeeds.written`); the assets of a
@@ -329,12 +309,29 @@ Where figure is not the Rust, on purpose: where the Rust stops at a file or a re
 shapes than the body give 0 for the rest; an event of a file that lasts less than nothing lasts nothing; names end at a NUL; which of two mistakes in a
 clip is told first may differ (`act::soon`); what to write instead (`fix`) is not carried for a shape too thin and for physics; marks on a skin are known
 by the whole figure's recipe, so they are found again more often; what hangs on a figure is built for each figure anew. Not in C yet, and refused
-as such: hair in the colours of a beast's paint. The manifest (src/service.rs) and src/rig/calls.rs wait for film, view and the service.
+as such: hair in the colours of a beast's paint.
 A slip of the Rust kept as it is (src/rig/make.rs, where `pressed` is laid on what `cloth::detailed` makes): an inner `i` hides the outer one, so a painted
 garment's fine make is pressed by the thickness of the first part of the figure, not its own. To be put right in both at once.
-as such: hair in the colours of a beast's paint. The manifest (src/service.rs) waits for the service.
 Cloth and the bodies it falls on are made once a recipe and kept to its end (fig/cloths.h), one asker at a time: the Rust keeps six bodies and lets two
 be made at once. Of a figure whose cloth fails the first garment in the recipe's order is told.
+
+## Left to chance in the Rust
+- src/world/land.rs, `mesh`: how steep a land is is a sum of floats over threads, so how finely crags are cut may differ between two runs: dusk's land has 357,183 points or 357,185.
+  The C has what one thread gives.
+- src/rig/glove.rs, `keep`: where an edge of the leather touches itself, which way its ring goes on is the last of a `HashSet`'s, so another from one run to the next (a fingerless
+  glove on a giant: 6,798 or 6,830 points, about half of the times each). The C always takes the last triangle's. tests/c_shoe/both.rs asks the Rust again, and says so.
+  A comparison that fails one time and not the next: make it a dozen times on each side first, and look for a hash map gone through in its own order.
+
+## Slower than the Rust, for later
+- Places, whole programs: dawn's picture takes 6.6 GB where the Rust takes 3.9, valley 6.4 (3.8), wood 5.1 (3.0): assets are built for the level and once more, painted, for the
+  picture, where the Rust's cache has one mesh for both. Their times 1.7 to 3.7 times the Rust's (the two not at once, the PC full), exports of dusk and wood 2.2 times.
+- human, toon (the lightest body): 82 % of the Rust's time in the least of 20 readings by turns, but 105 % in 9 of them, both on six threads and the PC busy: about a third goes to
+  closing and turning edges (rind.c, one thread's work; the Rust does the parts of a body side by side), the rest to `of_some`, `strand_at` and `flesh_far`. Troll, orc and ogre were slower and are not now.
+- figure, dressed (read once each on a crowded PC, so a hint only): with clothes that swing or many garments 1.2 to 1.5 times the Rust's time, with a shirt or trousers alone about the same.
+- service: a layout is worked out anew by every call that asks of it (the Rust keeps the last); a build costs the start of a program for each asset, some milliseconds. One asset with a 1024 px texture, `--local`, one thread: 1.36 s, the Rust 3.0 s.
+- A whole marked skin on many threads, 112 %. A rifle with a scope on one thread, 120 % (mostly solid/'s cuts). A torch as a game's files, 145 % on unequal threads: read again.
+- recipe and call on eight threads, 81 to 243 % on a busy PC: read again; look first whether the test has the Rust answer for a part.
+- view: 21 views 3.5 s for 2.7 s (130 %); not looked into.
 
 ## Later (ideas, not now)
 - over/panel.c has its own of what dress/crease.c does too (`finer`, what lies over what); reel/strip.c its own colours for bones. One of each is enough.

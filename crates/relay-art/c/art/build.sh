@@ -9,3 +9,5 @@ cxx=clang++; [ "$1" = gcc ] && cxx=g++; cc=$1; shift
 objs=$(ls */*.c | grep -vE '/(test|fuzz)|^art/' | ./kept.sh $f)
 more=$(other/build.sh $cxx "$@")
 $f -DART_PROGRAM art/main.c $objs $more -o "$to" -lm
+# The checkers bring much of their own along.
+[[ " $* " = *" -fsanitize"* ]] || ./art/outside.sh "$to"
