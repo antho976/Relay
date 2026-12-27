@@ -1,7 +1,7 @@
 // The cloth solver: src/cloth/solve.rs in C, where it is told why each step is done so.
 #include <stdlib.h>
 #include <string.h>
-#include "cloth.h"
+#include "cloth/cloth.h"
 
 static const double NEAR = 0.0012;   // how far a point near a wall moves before it asks again
 static const float FAR = 0.25f;      // past this nothing is looked for

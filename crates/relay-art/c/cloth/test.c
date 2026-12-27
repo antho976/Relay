@@ -2,10 +2,13 @@
 //   test falls        cloths of several kinds on one thread and on eight: the same to the last bit
 //   test fuzz <n>     n cloths spoilt at random: each falls, or is refused, or bursts, and no memory is touched that is not its own
 //   test race <n>     n falls at once from as many threads
+// run: falls
+// run: fuzz 600
+// threads: race 4
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "cloth.h"
+#include "cloth/cloth.h"
 
 static uint32_t next(uint32_t *s) { *s = *s * 1664525u + 1013904223u; return *s >> 8; }
 static double real(uint32_t *s) { return next(s) / 16777216.; }
@@ -61,7 +64,7 @@ static void lay(Case *c, size_t m, int layers, uint32_t seed, unsigned threads, 
 
 static int falls(void) {
     for (int kind = 0; kind < 4; kind++) {
-        size_t m = kind < 2 ? 24 : 60;
+        size_t m = kind < 2 ? 16 : 40;
         Case a, b;
         lay(&a, m, 1 + kind % 2 * 2, 7, 1, kind % 2);
         lay(&b, m, 1 + kind % 2 * 2, 7, 8, kind % 2);

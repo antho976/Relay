@@ -1,7 +1,7 @@
 // Cloth that cannot go through itself: src/cloth/apart.rs in C, where it is told why it is done so.
 #include <stdlib.h>
 #include <string.h>
-#include "cloth.h"
+#include "cloth/cloth.h"
 
 #define NONE UINT32_MAX
 static const double LEAST = 1e-4;

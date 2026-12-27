@@ -1,7 +1,7 @@
 // The cloth solver of src/cloth/solve.rs, in C: the same steps in the same order, to the last bit.
 #pragma once
 #include <math.h>
-#include "safe.h"
+#include "base/safe.h"
 
 typedef struct { double c[3]; } V;
 typedef struct { uint32_t v[3]; } Tri;
