@@ -489,7 +489,7 @@ Val get_at(Star *s, Val of, Val at) {
         }
         default: {
             Val t = type_index(s, of, at, UNSET);
-            return given(t) ? t : no_op(s, "[]", of, UNSET);
+            return given(t) ? t : no_op(s, "[]", of, of.kind == V_NATIVE ? UNSET : at);
         }
     }
 }

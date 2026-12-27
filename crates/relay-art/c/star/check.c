@@ -195,7 +195,7 @@ static bool function(Names *w, Node *n) {
     d->name = d->lambda ? str_word(s, T("lambda")) : n->name;
     Buf b = {.s = s};
     put(&b, s->file->p, s->file->n); put_c(&b, '.'); put(&b, d->name->p, d->name->n);
-    d->full = d->lambda ? text_of(d->name) : buf_text(&b);
+    d->full = buf_text(&b);
     d->params = room(s, (n->n + 1) * sizeof *d->params);
     bool named = false;
     for (uint32_t i = 0; i < n->n; i++) {
@@ -205,7 +205,7 @@ static bool function(Names *w, Node *n) {
         else if (p->kind == N_KWARGS) d->words = d->n_params;
         else if (!named) d->n_places++;
         if (p->b) d->typed = true;
-        d->params[d->n_params++] = (Slot){.name = p->name, .deflt = p->a, .type = p->b, .named = named};
+        d->params[d->n_params++] = (Slot){.name = p->name, .deflt = p->a, .type = p->b, .from = p->from, .named = named};
     }
     if (d->ret) d->typed = true;
     // What stands in the head is meant where the function is made.
@@ -263,6 +263,7 @@ static bool meant(Names *w, Node *n, bool in_type) {
     Star *s = w->s;
     if (!n) return true;
     if (low(s) || !tick(s)) return false;
+    if (n->kind == N_DOT) n->op = in_type;
     switch (n->kind) {
         case N_NAME: return ident(w, n, in_type);
         case N_DEF: return function(w, n) && meant(w, n->a, false);

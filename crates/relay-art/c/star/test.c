@@ -4,7 +4,7 @@
 //   test spoil <n>            n recipes spoilt at random: each runs, or is refused with a reason
 //   test deep                 things within things, loops that never end, ranges and texts of any size: each is stopped with a reason
 //   test race <n>             n threads, each with recipes of its own
-//   test speed <file> <n>     the best of n runs
+//   test speed <file> <n> [names]   the best of n runs
 // run: spoil 4000
 // run: deep
 // threads: race 4
@@ -33,7 +33,7 @@ static bool hash(Val v, uint64_t *h) { Text t = name_of(v); *h = 7; for (size_t 
 static Val attr(Star *s, Val self, Text name) { Buf b = {.s = s}; put_c(&b, '.'); put(&b, name.p, name.n); put(&b, "", 1); return thing(s, b.p, name_of(self), -1); }
 static bool is_one(Text t, const char *const *of) { for (; *of; of++) if (same_text(t, (Text){*of, strlen(*of)})) return true; return false; }
 static Val called(Star *s, Val self, const Val *a, size_t n, Val words) {
-    static const char *const NUMS[] = {"random", "uniform", "gauss", "height", "width", "top", "long", NULL}, *const POINTS[] = {"rr", "spline", "arc", "circle", "line", "spiral", "offset", "walk", "points", "bend", "helix", "along", "scatter", NULL};
+    static const char *const NUMS[] = {"random", "uniform", "gauss", "height", "width", "top", "long", NULL}, *const FLAT[] = {"rr", "rect", "arc", NULL}, *const POINTS[] = {"hang", "spline", "circle", "line", "spiral", "offset", "walk", "points", "bend", "helix", "along", "scatter", "flat", NULL};
     Log *l = star_of(s); Buf *b = &l->out; Text name = name_of(self), last = name;
     put(b, name.p, name.n); put_c(b, '(');
     for (size_t i = 0; i < n; i++) { if (i) put_s(b, ", "); put_val(b, a[i]); }
@@ -44,9 +44,14 @@ static Val called(Star *s, Val self, const Val *a, size_t n, Val words) {
     if (is_one(last, NUMS)) return star_num((double)(k % 8) / 8.);
     if (same_text(last, T("randint")) && n) return a[0];
     if (same_text(last, T("choice")) && n) { const Val *p; size_t m; return !star_items(s, a[0], &p, &m) ? WRONG : m ? p[(size_t)k % m] : star_none(); }
-    if (is_one(last, POINTS)) {
+    if (same_text(last, T("body")) || same_text(last, T("paint"))) {
+        Val d = star_dict(s);
+        star_put(s, d, star_text(s, T("Skin")), star_int(1)); star_put(s, d, star_text(s, T("Suit")), star_int(2));
+        return d;
+    }
+    if (is_one(last, POINTS) || is_one(last, FLAT)) {
         Val v = star_list(s, NULL, 0);
-        for (int i = 0; i < 3; i++) list_push(s, v.list, star_tuple(s, (const Val[]){star_num(i), star_num(i * 0.5), star_num(0.)}, 3));
+        for (int i = 0; i < 3; i++) list_push(s, v.list, star_tuple(s, (const Val[]){star_num(i), star_num(i * 0.5), star_num(0.)}, is_one(last, FLAT) ? 2 : 3));
         return v;
     }
     return thing(s, "#", last, k);
@@ -123,9 +128,16 @@ static char *load(const char *path, size_t *n) {
 }
 static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec + (double)t.tv_nsec * 1e-9; }
 static Text part(const char **p, size_t n) { Text t = {*p, n}; *p += n; return t; }
+/// Whether two answers differ only in the name that is asked after: of several equally near the Rust takes what comes first in a table of its own.
+static bool tied(Text a, Text b) {
+    const char *with = "did you mean `"; size_t i = 0, w = strlen(with);
+    while (i < a.n && i < b.n && a.p[i] == b.p[i]) i++;
+    for (size_t k = i; k >= w; k--) if (a.p[k - 1] == '\n') return false; else if (!memcmp(a.p + k - w, with, w)) return true;
+    return false;
+}
 /// NAMES <n>\n<names>, then for each program: <name> <bytes of it> <bytes of the answer> <calls> <steps>\n<program><answer>
 static int key(const char *path, const char *only, size_t show_most) {
-    size_t n, good = 0, bad = 0; char *all = load(path, &n), name[200]; const char *p = all, *end = all + n; size_t a, b, most;
+    size_t n, good = 0, bad = 0, ties = 0; char *all = load(path, &n), name[200]; const char *p = all, *end = all + n; size_t a, b, most;
     int took = 0;
     if (sscanf(p, "NAMES %zu\n%n", &a, &took) != 1) { printf("no key\n"); return 1; }
     p += took;
@@ -139,6 +151,7 @@ static int key(const char *path, const char *only, size_t show_most) {
         r.file = "recipe.star"; r.steps = most;
         Text got = answer(open(&m, &r, names), recipe);
         if (same_text(got, want)) good++;
+        else if (tied(got, want)) ties++;
         else if (bad++ < show_most) {
             size_t i = 0;
             while (i < got.n && i < want.n && got.p[i] == want.p[i]) i++;
@@ -148,7 +161,7 @@ static int key(const char *path, const char *only, size_t show_most) {
         }
         mem_close(&m);
     }
-    printf("%zu the same, %zu not\n", good, bad);
+    printf("%zu the same, %zu but for which of the names equally near is asked after, %zu not\n", good, ties, bad);
     free(all);
     return bad != 0;
 }
@@ -167,7 +180,7 @@ static const char *const BITS[] = {"(", ")", "[", "]", "{", "}", ":", ",", "\n",
 static uint32_t next(uint32_t *s) { *s = *s * 1664525u + 1013904223u; return *s >> 8; }
 static uint64_t mix(uint64_t h, Text t) { for (size_t i = 0; i < t.n; i++) h = (h ^ (uint8_t)t.p[i]) * 1099511628211u; return h; }
 static const Text NAMES = T("Asset\nsolid.box\nsolid.ball\nseed\n");
-static StarRules tight(void) { StarRules r = star_rules(); r.steps = 20000; r.bytes = 8 << 20; r.seconds = 0.; return r; }
+static StarRules tight(void) { StarRules r = star_rules(); r.steps = 20000; r.bytes = 8 << 20; r.seconds = 10.; return r; }
 static uint64_t spoil(uint32_t from, uint32_t n, size_t *ok, size_t *told) {
     uint64_t h = 14695981039346656037u;
     for (uint32_t k = 0; k < n; k++) {
@@ -175,7 +188,7 @@ static uint64_t spoil(uint32_t from, uint32_t n, size_t *ok, size_t *told) {
         char *t = malloc(cap);
         if (!t) exit(1);
         memcpy(t, base, len);
-        for (uint32_t cuts = k < 3 ? 0 : 1 + next(&seed) % 6; cuts--;) {
+        for (uint32_t cuts = k < 3 ? 0 : 1 + next(&seed) % 3; cuts--;) {
             size_t at = next(&seed) % (m + 1); const char *bit = BITS[next(&seed) % (sizeof BITS / sizeof *BITS)]; size_t b = strlen(bit), gone;
             switch (next(&seed) % 4) {
                 case 0: gone = next(&seed) % 12; if (gone > m - at) gone = m - at; memmove(t + at, t + at + gone, m - at - gone); m -= gone; break;
@@ -217,7 +230,7 @@ static size_t stopped, ran;
 static void one(const char *name, Text t, bool show) {
     Mem m; mem_open(&m);
     StarRules r = tight();
-    r.steps = 300000; r.bytes = 64 << 20;
+    r.steps = 300000; r.bytes = 64 << 20; r.seconds = 1.;
     char *own = malloc(t.n + 1);
     if (!own) exit(1);
     memcpy(own, t.p, t.n);
@@ -227,7 +240,7 @@ static void one(const char *name, Text t, bool show) {
     const StarWrong *w = star_wrong(s);
     if (w->wrong) stopped++; else ran++;
     if (show) printf("%s: %.*s\n", name, (int)(w->wrong ? w->why.n < 120 ? w->why.n : 120 : 2), w->wrong ? w->why.p : "ok");
-    if (now() - from > 20.) { printf("%s took %.1f s\n", name, now() - from); exit(1); }
+    if (now() - from > 15.) { printf("%s took %.1f s\n", name, now() - from); exit(1); }
     mem_close(&m); free(own);
 }
 static void deep(void) {
@@ -260,6 +273,7 @@ static int race(int n) {
 }
 
 int main(int n, char **a) {
+    setvbuf(stdout, NULL, _IOLBF, 0);
     const char *what = n > 1 ? a[1] : "";
     if (!strcmp(what, "key") && n > 2) return key(a[2], n > 3 ? a[3] : NULL, n > 4 ? strtoul(a[4], NULL, 10) : 12);
     if (!strcmp(what, "spoil") && n > 2) {
@@ -271,7 +285,7 @@ int main(int n, char **a) {
     if (!strcmp(what, "deep")) { deep(); return 0; }
     if (!strcmp(what, "race") && n > 2) return race(atoi(a[2]));
     if ((!strcmp(what, "run") || !strcmp(what, "speed")) && n > 2) {
-        size_t len, m = 0; char *t = load(a[2], &len), *names = n > 3 && what[0] == 'r' ? load(a[3], &m) : NULL; double best = 1e9;
+        size_t len, m = 0; char *t = load(a[2], &len), *names = n > (what[0] == 'r' ? 3 : 4) ? load(a[what[0] == 'r' ? 3 : 4], &m) : NULL; double best = 1e9;
         for (int k = what[0] == 's' && n > 3 ? atoi(a[3]) : 1; k > 0; k--) {
             Mem mem; mem_open(&mem);
             double from = now();

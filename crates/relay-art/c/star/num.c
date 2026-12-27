@@ -438,7 +438,12 @@ Val num_op(Star *s, uint32_t op, Val a, Val b) {
     double x = 0., y = 0.;
     if (op == OP_DIV) {
         num_of(a, &x); num_of(b, &y);
-        return y == 0. ? star_fail(s, "float division by zero: %v / %v", a, b) : star_num(x / y);
+        if (y != 0.) return star_num(x / y);
+        Buf t = {.s = s};
+        if (a.kind == V_NUM) put_short(&t, a.d); else put_int(&t, a, 10, false);
+        put_s(&t, " / ");
+        if (b.kind == V_NUM) put_short(&t, b.d); else put_int(&t, b, 10, false);
+        return star_fail(s, "float division by zero: %t", buf_text(&t));
     }
     if (is_int(a) && is_int(b)) {
         if (op == OP_SHL || op == OP_SHR) return shift(s, op == OP_SHL, a, b);

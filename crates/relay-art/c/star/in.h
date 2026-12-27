@@ -45,7 +45,7 @@ struct Node {
     Str *name, **names; Val val; Def *def;   // names: of the arguments given by name, which come after the `slot` ones given by place
     const void *seen; const Native *method;  // the kind of thing whose method was found here last, and the method
 };
-typedef struct { Str *name; Node *deflt, *type; bool named; } Slot;       // a parameter; its value is in the slot of the same number. named: only by its name
+typedef struct { Str *name; Node *deflt, *type; uint32_t from; bool named; } Slot;       // a parameter; its value is in the slot of the same number. named: only by its name
 struct Def {
     Str *name; Text full; const Node *node; Node *body, *ret; bool typed, lambda;
     Slot *params; uint32_t n_params, n_places, rest, words;      // how many can be given by place; which are *args and **kwargs, or NO
@@ -68,7 +68,7 @@ struct Star {
     Dict globals; Val *module; Str **module_names; size_t n_module;
     Val *stack, *stack_end, *spare, *spare_end;   // values of the calls that run
     uint32_t calls, deep;
-    const Node *now;                         // the call that runs
+    const Node *now, *back;                  // the call that runs; the `return` that was come to last
     const struct Shown { const struct Shown *up; const void *p; } *shown;   // the things that are being printed now, each in the last
     void *of; Str *empty, *letters[128]; 
     Dict words;                              // every name of the text once

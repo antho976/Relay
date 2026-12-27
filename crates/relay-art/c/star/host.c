@@ -136,7 +136,7 @@ bool bound_count(Star *s, const Bound *b, const char *name, uint32_t least, uint
 typedef enum { SIN, COS, TAN, ASIN, ACOS, ATAN, SQRT, RADIANS, DEGREES, FLOOR, CEIL, FABS, EXP, LOG, ATAN2, HYPOT, COPYSIGN, POW } Math;
 static Val do_math(Star *s, Val self, const Val *a, const Native *of) {
     (void)self;
-    double x, y = 0.;
+    double x = 0., y = 0.;
     if (!star_a_num(s, a[0], of->params[0].name, &x) || (of->n > 1 && !star_a_num(s, a[1], of->params[1].name, &y))) return WRONG;
     switch (*(const Math *)of->more) {
         case SIN: return star_num(sin(x));

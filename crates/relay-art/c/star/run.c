@@ -54,32 +54,37 @@ static bool set(Star *s, const Node *to, Val v, Val *f) {
 }
 
 // ---- functions
+static Val wrong_type(Star *s, const Type *t, Val v, Str *name) {
+    Buf b = {.s = s};
+    put_type(&b, t);
+    if (name) return star_fail(s, "Value `%t` of type `%y` does not match the type annotation `%t` for argument `%t`", star_str(s, v), v, buf_text(&b), text_of(name));
+    return star_fail(s, "Value `%t` of type `%y` does not match the type annotation `%t` for return type", star_str(s, v), v, buf_text(&b));
+}
+/// The type that a text's `: list[int]` says.
+static const Type *type_at(Star *s, const Node *n, Val *f) {
+    Val v = ev(s, n, f);
+    const Type *t = wrong(v) ? NULL : type_new(s, v);
+    if (!t) told(s, n);
+    return t;
+}
 static bool def_at(Star *s, const Node *n, Val *f, Val *out) {
     Def *d = n->def;
     Fun *fun = room(s, sizeof *fun);
     fun->def = d;
     fun->deflt = room(s, (d->n_params + 1) * sizeof(Val));
-    if (d->typed) fun->types = room(s, (d->n_params + 1) * sizeof *fun->types);
+    if (d->typed) {
+        fun->types = room(s, (d->n_params + 1) * sizeof *fun->types);
+        for (uint32_t i = 0; i < d->n_params; i++) if (d->params[i].type && !(fun->types[i] = type_at(s, d->params[i].type, f))) return false;
+        if (d->ret && !(fun->ret = type_at(s, d->ret, f))) return false;
+    }
     for (uint32_t i = 0; i < d->n_params; i++) {
         const Slot *p = &d->params[i];
-        if (p->type) {
-            Val t = ev(s, p->type, f);
-            if (wrong(t)) return false;
-            fun->types[i] = type_new(s, t);
-            if (!fun->types[i]) { told(s, p->type); return false; }
-        }
         if (p->deflt) {
             Val v = ev(s, p->deflt, f);
             if (wrong(v)) return false;
-            if (p->type && !type_check(s, fun->types[i], v)) { star_fail(s, "Value `%t` of type `%y` does not match the type annotation `%t` for %s", star_repr(s, v), v, (Text){"", 0}, "default"); told(s, p->deflt); return false; }
+            if (p->type && !type_check(s, fun->types[i], v)) { wrong_type(s, fun->types[i], v, p->name); tell_at(s, p->from, p->deflt->to); return false; }
             fun->deflt[i] = v;
         }
-    }
-    if (d->ret) {
-        Val t = ev(s, d->ret, f);
-        if (wrong(t)) return false;
-        fun->ret = type_new(s, t);
-        if (!fun->ret) { told(s, d->ret); return false; }
     }
     if (d->n_outer) {
         fun->outer = room(s, d->n_outer * sizeof(Val));
@@ -88,16 +93,10 @@ static bool def_at(Star *s, const Node *n, Val *f, Val *out) {
     *out = val_of(V_DEF, fun);
     return true;
 }
-static Val wrong_type(Star *s, const Type *t, Val v, const char *what, Str *name) {
-    Buf b = {.s = s};
-    put_type(&b, t);
-    if (name) return star_fail(s, "Value `%t` of type `%y` does not match the type annotation `%t` for %s `%t`", star_str(s, v), v, buf_text(&b), what, text_of(name));
-    return star_fail(s, "Value `%t` of type `%y` does not match the type annotation `%t` for %s", star_str(s, v), v, buf_text(&b), what);
-}
 /// The arguments of a call put where the parameters are. Same steps as `collect_slow` of the Rust, so that of two mistakes the same one is told.
 static bool bind(Star *s, const Fun *fun, const Given *g, Val *f) {
     const Def *d = fun->def;
-    Text name = d->lambda ? text_of(d->name) : d->full;
+    Text name = d->full;
     List rest = {0}; Dict *words = NULL; uint32_t next = 0; size_t lowest = SIZE_MAX;
     for (size_t i = 0; i < g->n; i++) { if (next < d->n_places) f[next++] = g->pos[i]; else if (!list_push(s, &rest, g->pos[i])) return false; }
     for (size_t i = 0; i < g->n_named; i++) {
@@ -139,7 +138,7 @@ static bool bind(Star *s, const Fun *fun, const Given *g, Val *f) {
     if (d->words != NO) f[d->words] = words ? val_of(V_DICT, words) : dict_new(s, 0);
     else if (words) {
         Buf b = {.s = s};
-        for (size_t i = 0; i < words->n; i++) { if (i) put_c(&b, ' '); put(&b, words->p[i].key.text->p, words->p[i].key.text->n); }
+        for (size_t i = 0; i < words->n; i++) { if (i) put_s(&b, "` `"); put(&b, words->p[i].key.text->p, words->p[i].key.text->n); }
         star_fail(s, "Found `%t` extra named parameter(s) for call to %t", buf_text(&b), name);
         return false;
     }
@@ -154,17 +153,7 @@ static bool enter(Star *s) {
 /// Runs a function whose parameters are in place at `f`, the rest of its frame unset.
 static Val body(Star *s, const Fun *fun, Val *f) {
     const Def *d = fun->def; Val out = star_none();
-    if (d->typed) for (uint32_t i = 0; i < d->n_params; i++) {
-        if (!fun->types[i]) continue;
-        const Val *p = &f[i]; size_t n = 1;
-        if (i == d->rest) { p = tuple_of(f[i])->p; n = tuple_of(f[i])->n; }
-        if (i == d->words) {
-            const Dict *w = f[i].dict;
-            for (size_t k = 0; k < w->n; k++) if (!type_check(s, fun->types[i], w->p[k].value)) { wrong_type(s, fun->types[i], w->p[k].value, "argument", d->params[i].name); tell_at(s, d->params[i].type->from, d->params[i].type->to); return WRONG; }
-            continue;
-        }
-        for (size_t k = 0; k < n; k++) if (!type_check(s, fun->types[i], p[k])) { wrong_type(s, fun->types[i], p[k], "argument", d->params[i].name); return WRONG; }
-    }
+    if (d->typed) for (uint32_t i = 0; i < d->n_params; i++) if (fun->types[i] && !type_check(s, fun->types[i], f[i])) return wrong_type(s, fun->types[i], f[i], d->params[i].name);
     for (uint32_t i = 0; i < d->n_cells; i++) {
         Val *c = room(s, sizeof *c);
         *c = f[d->cells[i]];
@@ -175,7 +164,7 @@ static Val body(Star *s, const Fun *fun, Val *f) {
     Flow how = run(s, d->body, f, &out);
     if (how == FAILED) return WRONG;
     if (how != BACK) out = star_none();
-    if (fun->ret && !type_check(s, fun->ret, out)) return wrong_type(s, fun->ret, out, "return type", NULL);
+    if (fun->ret && !type_check(s, fun->ret, out)) { wrong_type(s, fun->ret, out, NULL); return how == BACK && s->back ? told(s, s->back) : WRONG; }
     return out;
 }
 static Val call_def(Star *s, const Fun *fun, const Given *g) {
@@ -252,14 +241,14 @@ static bool bind_native(Star *s, const Native *n, const Given *g, Val *a) {
         if (how & P_REST) rest = i;
         else if (how & P_WORDS) words = i;
         else if (!(how & P_NAMED)) { places++; if (!(how & P_OPT)) least = places; }
-        if (!(how & (P_POS | P_WORDS))) plain = false;
+        if (!(how & (P_POS | P_WORDS)) || (how & P_REST)) plain = false;
     }
     if (plain) {
         if (words == NO) {
             if (g->n_named || (given(g->words) && !(g->words.kind == V_DICT && !g->words.dict->n))) {
                 Dict *d; Buf b = {.s = s};
                 if (!given_words(s, g, &d)) return false;
-                for (size_t i = 0; i < d->n; i++) { if (i) put_c(&b, ' '); put(&b, d->p[i].key.text->p, d->p[i].key.text->n); }
+                for (size_t i = 0; i < d->n; i++) { if (i) put_s(&b, "` `"); put(&b, d->p[i].key.text->p, d->p[i].key.text->n); }
                 star_fail(s, "Found `%t` extra named parameter(s) for call to function", buf_text(&b));
                 return false;
             }
@@ -307,7 +296,7 @@ static bool bind_native(Star *s, const Native *n, const Given *g, Val *a) {
     if (words != NO) a[words] = named ? val_of(V_DICT, named) : dict_new(s, 0);
     else if (named) {
         Buf b = {.s = s};
-        for (size_t i = 0; i < named->n; i++) { if (i) put_c(&b, ' '); put(&b, named->p[i].key.text->p, named->p[i].key.text->n); }
+        for (size_t i = 0; i < named->n; i++) { if (i) put_s(&b, "` `"); put(&b, named->p[i].key.text->p, named->p[i].key.text->n); }
         star_fail(s, "Found `%t` extra named parameter(s) for call to %t", buf_text(&b), name);
         return false;
     }
@@ -500,6 +489,8 @@ static Val ev_slow(Star *s, const Node *n, Val *f) {
             if (wrong(a)) return a;
             Val v = get_attr(s, a, n->name, &m);
             if (m) { BoundTo *b = room(s, sizeof *b); b->of = m; b->self = a; return val_of(V_BOUND, b); }
+            // `op`: it stands in a type.
+            if (!given(v) && n->op) { star_fail(s, "Operation `.%t` not supported on type `%y`", text_of(n->name), a); tell_at(s, n->to - (uint32_t)n->name->n, n->to); return WRONG; }
             if (!given(v)) v = no_attr(s, a, n->name);
             return wrong(v) ? told(s, n) : v;
         }
@@ -604,9 +595,8 @@ static Flow run(Star *s, const Node *n, Val *f, Val *out) {
             Val v = ev(s, n->b, f);
             if (wrong(v)) return FAILED;
             if (n->c) {
-                Val t = ev(s, n->c, f);
-                const Type *ty = wrong(t) ? NULL : type_new(s, t);
-                if (ty && !type_check(s, ty, v)) { wrong_type(s, ty, v, "local variable", NULL); ty = NULL; }
+                const Type *ty = type_at(s, n->c, f);
+                if (ty && !type_check(s, ty, v)) { wrong_type(s, ty, v, NULL); ty = NULL; }
                 if (!ty) { told(s, n->c); return FAILED; }
             }
             return set(s, n->a, v, f) ? GO : FAILED;
@@ -633,10 +623,10 @@ static Flow run(Star *s, const Node *n, Val *f, Val *out) {
             return how;
         }
         case N_DEF: { Val v; return def_at(s, n, f, &v) && set(s, n->a, v, f) ? GO : FAILED; }
-        case N_RETURN: *out = n->a ? ev(s, n->a, f) : star_none(); return wrong(*out) ? FAILED : BACK;
+        case N_RETURN: s->back = n; *out = n->a ? ev(s, n->a, f) : star_none(); return wrong(*out) ? FAILED : BACK;
         case N_BREAK: return BROKE;
         case N_CONTINUE: return NEXT;
-        case N_LOAD: star_fail(s, "Cannot load `%v`", n->a->val); told(s, n); return FAILED;
+        case N_LOAD: star_fail(s, "No imports are available, you tried `%t` (no call to `Evaluator.set_loader`)", text_of(n->a->val.text)); told(s, n); return FAILED;
         default: give_up("a part of a recipe's tree that does nothing");
     }
 }

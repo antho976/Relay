@@ -140,8 +140,9 @@ static const Type *type_try(Star *s, Val v) {
 const Type *type_new(Star *s, Val v) {
     const Type *t = low(s) ? NULL : type_try(s, v);
     if (t || s->failed) return t;
-    if (v.kind == V_LIST && v.list->n == 1) star_fail(s, "`[X]` cannot be used as type, perhaps you meant `list[X]`");
-    else if (v.kind == V_DICT && v.dict->n == 1) star_fail(s, "`{A: B}` cannot be used as type, perhaps you meant `dict[A, B]`");
+    if (v.kind == V_TEXT) star_fail(s, "String literals are not allowed in type expressions: `%v`", v);
+    else if (v.kind == V_LIST) star_fail(s, "`[X]` cannot be used as type, perhaps you meant `list[X]`");
+    else if (v.kind == V_DICT) star_fail(s, "`{A: B}` cannot be used as type, perhaps you meant `dict[A, B]`");
     else star_fail(s, "Type `%v` is not a valid type annotation", v);
     return NULL;
 }
@@ -151,7 +152,7 @@ bool type_check(Star *s, const Type *t, Val v) {
         case TY_ANY: return true;
         case TY_BOOL: return v.kind == V_BOOL;
         case TY_INT: return is_int(v);
-        case TY_FLOAT: return is_num(v);
+        case TY_FLOAT: return v.kind == V_NUM;
         case TY_STR: return v.kind == V_TEXT;
         case TY_NONE: return v.kind == V_NONE;
         case TY_STRUCT: return v.kind == V_STRUCT;
@@ -171,7 +172,7 @@ bool type_check(Star *s, const Type *t, Val v) {
 }
 void put_type(Buf *b, const Type *t) {
     static const char *const NAME[] = {[TY_ANY] = "typing.Any", [TY_BOOL] = "bool", [TY_INT] = "int", [TY_FLOAT] = "float", [TY_STR] = "str", [TY_NONE] = "None", [TY_LIST] = "list", [TY_DICT] = "dict", [TY_TUPLE] = "(", [TY_TUPLE_OF] = "tuple",
-        [TY_FN] = "typing.Callable", [TY_OTHER] = "", [TY_UNION] = "", [TY_STRUCT] = "struct", [TY_TYPE] = "type"};
+        [TY_FN] = "typing.Callable", [TY_OTHER] = "", [TY_UNION] = "", [TY_STRUCT] = "struct(..)", [TY_TYPE] = "type"};
     if (t->what == TY_OTHER) { put_s(b, t->name); return; }
     put_s(b, NAME[t->what]);
     if (!t->n) { if (t->what == TY_TUPLE) put_c(b, ')'); return; }
@@ -181,10 +182,17 @@ void put_type(Buf *b, const Type *t) {
     if (t->what == TY_TUPLE_OF) put_s(b, ", ...");
     if (t->what == TY_TUPLE) put_s(b, t->n == 1 ? ",)" : ")"); else if (t->what != TY_UNION) put_c(b, ']');
 }
+/// Where a type stands in `A | B`, which is always told in the same order.
+static int rank(const Type *t) { static const int AT[] = {[TY_ANY] = 0, [TY_NONE] = 1, [TY_BOOL] = 2, [TY_FLOAT] = 3, [TY_INT] = 4, [TY_STR] = 5, [TY_OTHER] = 6, [TY_FN] = 7, [TY_TYPE] = 8, [TY_LIST] = 9, [TY_TUPLE_OF] = 10, [TY_TUPLE] = 10, [TY_DICT] = 11, [TY_STRUCT] = 12, [TY_UNION] = 13}; return AT[t->what]; }
+static bool alike(const Type *a, const Type *b) { if (a == b) return true; if (a->what != b->what || a->n != b->n || a->name != b->name) return false; for (size_t i = 0; i < a->n; i++) if (!alike(a->of[i], b->of[i])) return false; return true; }
 static void joins(Type *u, const Type *t) {
     if (t->what == TY_UNION) { for (size_t i = 0; i < t->n; i++) joins(u, t->of[i]); return; }
-    for (size_t i = 0; i < u->n; i++) if (u->of[i] == t) return;
-    if (u->n < 8) u->of[u->n++] = t; else { u->of[0] = &ANY; }
+    if (t->what == TY_ANY || (u->n && u->of[0]->what == TY_ANY) || u->n == 8) { u->of[0] = &ANY; u->n = 1; return; }
+    size_t at = u->n;
+    for (size_t i = 0; i < u->n; i++) if (alike(u->of[i], t)) return;
+    u->n++;
+    for (; at && rank(u->of[at - 1]) > rank(t); at--) u->of[at] = u->of[at - 1];
+    u->of[at] = t;
 }
 static bool is_type(Val v) { return v.kind == V_TYPE || (v.kind == V_NATIVE && ((const Native *)v.any)->type); }
 Val type_or(Star *s, Val a, Val b) {
@@ -216,8 +224,6 @@ FN(y_matches) {
     put_type(&b, self.any);
     return star_fail(s, "Value of type `%y` does not match type `%t`: %v", a[0], buf_text(&b), a[0]);
 }
-FN(f_eval_type) { UNUSED; const Type *t = type_new(s, a[0]); return t ? val_of(V_TYPE, (void *)(uintptr_t)t) : WRONG; }
-FN(f_isinstance) { UNUSED; const Type *t = type_new(s, a[1]); return t ? star_bool(type_check(s, t, a[0])) : WRONG; }
 
 // ---- functions
 FN(f_fail) { UNUSED; Buf b = {.s = s}; const Tuple *t = tuple_of(a[0]); put_s(&b, "fail:"); for (size_t i = 0; i < t->n; i++) { put_c(&b, ' '); put_str(&b, t->p[i]); } return star_fail(s, "%t", buf_text(&b)); }
@@ -282,10 +288,15 @@ static bool before(Sort *o, const Pair *x, const Pair *y) {
 }
 FN(f_sorted) {
     UNUSED;
-    const Val *p; size_t n;
-    if (!star_items(s, a[0], &p, &n) || !afford(s, n + 1, 2 * sizeof(Pair))) return WRONG;
+    // The list is held while its things are asked for their keys: what asks cannot change it.
+    Walk w; Val v; size_t n = 0; List keys = {0}, all = {0};
+    if (!walk(s, &w, a[0])) return WRONG;
+    while (walk_next(s, &w, &v)) { Val k = given(a[1]) ? star_call(s, a[1], &v, 1) : v; if (wrong(k) || !list_push(s, &all, v) || !list_push(s, &keys, k)) break; }
+    walk_end(&w);
+    n = keys.n;
+    if (s->failed || !afford(s, n + 1, 2 * sizeof(Pair))) return WRONG;
     Pair *x = room(s, (n + 1) * sizeof *x), *y = room(s, (n + 1) * sizeof *y);
-    for (size_t i = 0; i < n; i++) { x[i].key = p[i]; x[i].value = given(a[1]) ? star_call(s, a[1], &p[i], 1) : p[i]; if (wrong(x[i].value)) return WRONG; }
+    for (size_t i = 0; i < n; i++) { x[i].key = all.p[i]; x[i].value = keys.p[i]; }
     Sort o = {.s = s, .back = given(a[2]) && a[2].b};
     for (size_t from = 0; from < n; from += 20) {
         size_t to = from + 20 < n ? from + 20 : n;
@@ -300,24 +311,23 @@ FN(f_sorted) {
         Pair *t = x; x = y; y = t;
     }
     if (o.had) { s->failed = true; s->wrong = o.last; return WRONG; }
-    Val v = star_list(s, NULL, 0);
+    v = star_list(s, NULL, 0);
     for (size_t i = 0; i < n; i++) if (!list_push(s, v.list, x[i].key)) return WRONG;
     return v;
 }
 FN(f_type) { UNUSED; const char *t = star_type(a[0]); return star_text(s, (Text){t, strlen(t)}); }
 FN(f_max) {
     UNUSED;
-    const Tuple *t = tuple_of(a[0]); const Val *p = t->p; size_t n = t->n; int want = of->name[1] == 'i' ? 1 : -1, is = 0;
-    if (n == 1 && !star_items(s, t->p[0], &p, &n)) return WRONG;
-    if (!n) return star_fail(s, "Argument is an empty iterable, max() expect a non empty iterable");
-    Val best = p[0], key = given(a[1]) ? star_call(s, a[1], &best, 1) : best;
-    if (wrong(key)) return key;
-    for (size_t i = 1; i < n; i++) {
-        Val k = given(a[1]) ? star_call(s, a[1], &p[i], 1) : p[i];
-        if (wrong(k) || !order(s, key, k, &is)) return WRONG;
-        if (is == want) { best = p[i]; key = k; }
+    const Tuple *t = tuple_of(a[0]); int want = of->name[1] == 'i' ? 1 : -1, is = 0; Walk w; Val v, best = UNSET, key = UNSET;
+    if (!walk(s, &w, t->n == 1 ? t->p[0] : a[0])) return WRONG;
+    while (walk_next(s, &w, &v)) {
+        Val k = given(a[1]) ? star_call(s, a[1], &v, 1) : v;
+        if (wrong(k) || (given(best) && !order(s, key, k, &is))) break;
+        if (!given(best) || is == want) { best = v; key = k; }
     }
-    return best;
+    walk_end(&w);
+    if (s->failed) return WRONG;
+    return given(best) ? best : star_fail(s, "Argument is an empty iterable, max() expect a non empty iterable");
 }
 FN(f_zip) {
     UNUSED;
@@ -446,7 +456,7 @@ static bool put_json(Buf *b, Val v) {
         case V_BOOL: put_s(b, v.b ? "true" : "false"); return true;
         case V_INT: case V_BIG: put_int(b, v, 10, false); return true;
         case V_NUM: {
-            // As serde_json has it: 1.0, 0.00001, 1e-6, 1e16.
+            // As serde_json has it: 1.0, 0.00001, 1e-6, 1e+16.
             if (!isfinite(v.d)) { put_s(b, "null"); return true; }
             double x = fabs(v.d);
             if (x == 0. || (x >= 1e-5 && x < 1e16)) { put_short(b, v.d); if (floor(x) == x) put_s(b, ".0"); return true; }
@@ -460,7 +470,7 @@ static bool put_json(Buf *b, Val v) {
             if (v.d < 0.) put_c(b, '-');
             put_c(b, d[lead]);
             if (n > lead + 1) { put_c(b, '.'); put(b, d + lead + 1, n - lead - 1); }
-            put_c(b, 'e'); put_int(b, star_int(ex), 10, false);
+            put_s(b, ex < 0 ? "e" : "e+"); put_int(b, star_int(ex), 10, false);
             return true;
         }
         case V_TEXT: {
@@ -473,7 +483,7 @@ static bool put_json(Buf *b, Val v) {
             }
             put_c(b, '"'); return true;
         }
-        case V_LIST: case V_TUPLE: case V_RANGE: {
+        case V_LIST: case V_TUPLE: {
             const Val *p; size_t n;
             if (!star_items(s, v, &p, &n)) return false;
             put_c(b, '[');
@@ -495,7 +505,8 @@ static bool put_json(Buf *b, Val v) {
             }
             put_c(b, '}'); return true;
         }
-        default: star_fail(s, "Value of type `%y` cannot be written as json", v); return false;
+        case V_BYTES: put_c(b, '['); for (size_t i = 0; i < v.text->n; i++) { if (i) put_c(b, ','); put_int(b, star_int((uint8_t)v.text->p[i]), 10, false); } put_c(b, ']'); return true;
+        default: star_fail(s, "Operation `serde::serialize` not supported on type `%y`", v); return false;
     }
 }
 FN(f_encode) { UNUSED; Buf b = {.s = s}; return put_json(&b, a[0]) && !s->failed ? star_text(s, buf_text(&b)) : WRONG; }
@@ -618,13 +629,13 @@ FN(f_decode) {
 #define ONE(what, name, how) static const Param what[] = {{name, how}}
 ONE(EL, "el", P_ANY | P_POS); ONE(OTHER, "other", P_ANY | P_POS); ONE(NEEDLE, "needle", P_ANY | P_POS); ONE(X, "x", P_ANY | P_POS); ONE(MAYBE_X, "x", P_ANY | P_OPT | P_POS); ONE(A, "a", P_ANY | P_POS); ONE(MAYBE_A, "a", P_ANY | P_OPT | P_POS);
 ONE(POP, "index", P_INT | P_OPT | P_POS); ONE(ARGS, "args", P_REST); ONE(ITER, "args", P_REST | P_POS); ONE(TEXT_A, "a", P_TEXT | P_POS); ONE(TEXT_X, "x", P_TEXT | P_POS); ONE(NUM_X, "x", P_NUM | P_POS); ONE(CHR, "i", P_INT | P_POS); ONE(VALUE, "value", P_ANY | P_POS);
-ONE(FLOATS, "a", P_NUM | P_BOOL | P_TEXT | P_OPT | P_POS); ONE(TY_, "ty", P_ANY | P_POS);
+ONE(FLOATS, "a", P_NUM | P_BOOL | P_TEXT | P_OPT | P_POS);
 static const Param FIND[] = {{"needle", P_ANY | P_POS}, {"start", P_INT | P_NONE | P_OPT | P_POS}, {"end", P_INT | P_NONE | P_OPT | P_POS}}, INSERT[] = {{"index", P_INT | P_POS}, {"el", P_ANY | P_POS}},
     KEY[] = {{"key", P_ANY | P_POS}, {"default", P_ANY | P_OPT | P_POS}}, DPOP[] = {{"key", P_ANY | P_POS}, {"default", P_ANY | P_OPT}}, UPDATE[] = {{"pairs", P_ANY | P_OPT | P_POS}, {"kwargs", P_WORDS}},
     ENUM[] = {{"it", P_ANY | P_POS}, {"start", P_INT | P_OPT}}, GETATTR[] = {{"a", P_ANY | P_POS}, {"attr", P_TEXT | P_POS}, {"default", P_ANY | P_OPT | P_POS}}, HASATTR[] = {{"a", P_ANY | P_POS}, {"attr", P_TEXT | P_POS}},
     SORTED[] = {{"x", P_ANY | P_POS}, {"key", P_ANY | P_OPT | P_NAMED}, {"reverse", P_BOOL | P_OPT | P_NAMED}}, MAX[] = {{"args", P_REST}, {"key", P_ANY | P_OPT | P_NAMED}}, MAP[] = {{"func", P_CALL | P_POS}, {"seq", P_ANY | P_POS}},
     FILTER[] = {{"func", P_CALL | P_NONE | P_POS}, {"seq", P_ANY | P_POS}}, RANGE[] = {{"a1", P_INT | P_POS}, {"a2", P_INT | P_OPT | P_POS}, {"step", P_INT | P_OPT | P_POS}},
-    INTS[] = {{"a", P_NUM | P_BOOL | P_TEXT | P_OPT | P_POS}, {"base", P_INT | P_OPT}}, PARTIAL[] = {{"func", P_ANY | P_POS}, {"args", P_REST}, {"kwargs", P_WORDS}}, ISINSTANCE[] = {{"value", P_ANY | P_POS}, {"ty", P_ANY | P_POS}};
+    INTS[] = {{"a", P_NUM | P_BOOL | P_TEXT | P_OPT | P_POS}, {"base", P_INT | P_OPT}}, PARTIAL[] = {{"func", P_ANY | P_POS}, {"args", P_REST}, {"kwargs", P_WORDS}};
 const Native LIST_METHODS[] = {{"append", l_append, PARAMS(EL), NULL, NULL}, {"clear", l_clear, NULL, 0, NULL, NULL}, {"extend", l_extend, PARAMS(OTHER), NULL, NULL}, {"index", l_index, PARAMS(FIND), NULL, NULL}, {"insert", l_insert, PARAMS(INSERT), NULL, NULL},
     {"pop", l_pop, PARAMS(POP), NULL, NULL}, {"remove", l_remove, PARAMS(NEEDLE), NULL, NULL}};
 const Native DICT_METHODS[] = {{"clear", d_clear, NULL, 0, NULL, NULL}, {"get", d_get, PARAMS(KEY), NULL, NULL}, {"items", d_list, NULL, 0, NULL, NULL}, {"keys", d_list, NULL, 0, NULL, NULL}, {"pop", d_pop, PARAMS(DPOP), NULL, NULL},
@@ -640,7 +651,7 @@ static const Native FUNCTIONS[] = {
     {"range", f_range, PARAMS(RANGE), NULL, "range"}, {"abs", f_abs, PARAMS(NUM_X), NULL, NULL}, {"bool", f_bool, PARAMS(MAYBE_X), NULL, "bool"}, {"int", f_int, PARAMS(INTS), NULL, "int"}, {"float", f_float, PARAMS(FLOATS), NULL, "float"},
     {"str", f_str, PARAMS(A), NULL, "string"}, {"repr", f_str, PARAMS(A), NULL, NULL}, {"chr", f_chr, PARAMS(CHR), NULL, NULL}, {"ord", f_ord, PARAMS(A), NULL, NULL}, {"tuple", f_list, PARAMS(MAYBE_A), NULL, "tuple"},
     {"list", f_list, PARAMS(MAYBE_A), NULL, "list"}, {"dict", f_dict, NULL, 0, &RAW, "dict"}, {"bytes", f_bytes, PARAMS(X), NULL, "bytes"}, {"struct", f_struct, NULL, 0, &RAW, "struct"}, {"map", f_map, PARAMS(MAP), NULL, NULL},
-    {"filter", f_map, PARAMS(FILTER), NULL, NULL}, {"partial", f_partial, PARAMS(PARTIAL), NULL, NULL}, {"isinstance", f_isinstance, PARAMS(ISINSTANCE), NULL, NULL}, {"eval_type", f_eval_type, PARAMS(TY_), NULL, NULL}};
+    {"filter", f_map, PARAMS(FILTER), NULL, NULL}, {"partial", f_partial, PARAMS(PARTIAL), NULL, NULL}};
 static const Native ENCODE = {"encode", f_encode, PARAMS(X), NULL, NULL}, DECODE = {"decode", f_decode, PARAMS(TEXT_X), NULL, NULL};
 void lib_give(Star *s) {
     star_give(s, "None", star_none()); star_give(s, "True", star_bool(true)); star_give(s, "False", star_bool(false));
