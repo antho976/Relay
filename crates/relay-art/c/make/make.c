@@ -3,6 +3,7 @@
 #include "place/place.h"
 #include "make/figure.h"
 #include "paint/again.h"
+#include "level/made.h"
 
 MakeTool *make_open(const MakeSet *set) {
     MakeTool *t = again_memory(sizeof *t, offsetof(MakeTool, mem));
@@ -17,6 +18,7 @@ MakeTool *make_open(const MakeSet *set) {
     t->fonts = make_fonts;
     make_turns(&t->turns);
     wild_keep(&t->grown);
+    t->levels = level_kept_new(&t->mem);
     t->help = make_help;
     stead_help(&t->help);
     return t;
@@ -24,6 +26,7 @@ MakeTool *make_open(const MakeSet *set) {
 void make_close(MakeTool *t) {
     make_turns_done(&t->turns);
     wild_forget(&t->grown);
+    level_kept_done(t->levels);
     sheet_kept_done(t->kept);
     hollow_close(t->hollows);
     scan_close(t->kit.scans);
@@ -129,8 +132,6 @@ static bool make_in(MakeTool *t, Mem *m, Mem *own, MakeNeeds *needs, const MakeA
     if (!told_all(t, m, own, needs, ask, &said, wrong)) return false;
     const RRecipe *r = &said.recipe;
     for (size_t i = 0; i < r->warnings.n; i++) PUSH(m, *notes, make_say(m, "line %u: %.*s: %.*s", r->warnings.p[i].at.line, (int)r->warnings.p[i].message.n, r->warnings.p[i].message.p, (int)r->warnings.p[i].fix.n, r->warnings.p[i].fix.p));
-    if (r->effects.n) PUSH(m, *notes, CALL_LATER "the files of effects");
-    if (r->lands.n) PUSH(m, *notes, CALL_LATER "the files of lands");
     Ones all = {0};
     Ids plain = {0}, painted = {0};
     for (size_t i = 0; i < r->assets.n; i++) {
@@ -162,8 +163,10 @@ static bool make_in(MakeTool *t, Mem *m, Mem *own, MakeNeeds *needs, const MakeA
     }
     const One *no = bad(&all);
     if (no) return told(m, wrong, no->at, no->why);
+    MakeFiles made = {0};
     for (size_t i = 0; i < all.n; i++) for (size_t k = 0; k < all.p[i].files.n; k++) {
         const MakeFile *f = &all.p[i].files.p[k];
+        PUSH(own, made, *f);
         // The whole or some pieces of it, whichever were named; its pictures go with either.
         char name[512];
         if (snprintf(name, sizeof name, "%s", f->name) >= (int)sizeof name) return told(m, wrong, all.p[i].a->span, "a name too long for a file");
@@ -171,7 +174,7 @@ static bool make_in(MakeTool *t, Mem *m, Mem *own, MakeNeeds *needs, const MakeA
         if (end) { *end = 0; char *lod = strstr(name, "_LOD"); if (lod && !strncmp(name, all.p[i].name, strlen(all.p[i].name)) && (size_t)(lod - name) == strlen(all.p[i].name)) *lod = 0; if (!wanted(ask, name)) continue; }
         if (!make_put(m, out, f, wrong)) return false;
     }
-    return make_figures(needs, m, &said, ask, out, notes, wrong) && tiles(t, m, own, r, ask, out, wrong);
+    return make_figures(needs, m, &said, ask, out, notes, wrong) && tiles(t, m, own, r, ask, out, wrong) && make_whole(t, m, own, r, ask, &made, out, wrong);
 }
 bool make_recipe(MakeTool *t, Mem *m, const MakeAsk *ask, MakeFiles *out, MakeNotes *notes, MakeWrong *wrong) {
     Mem own;

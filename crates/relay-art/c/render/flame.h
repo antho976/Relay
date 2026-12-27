@@ -33,6 +33,8 @@ typedef struct { float c[FLAME_PARTS]; } FlamePicks;
 /// `burns`: what a metre of each place of a box gives, `n` places of `wide` a side from `lo` on. NULL when nothing burns.
 Flame *flame_new(Mem *mem, V3 lo, float wide, const size_t n[3], V3s burns);
 size_t flame_bytes(const Flame *f);
+/// All of it as numbers one after another, as the graphics card reads it (air.wgsl).
+Ids flame_words(Mem *mem, const Flame *f);
 float flame_worth(const Flame *f, V3 p, const V3 *n);        // how much light it can give a place that faces `n`, or every way
 FlamePicks flame_picks(const Flame *f, V3 p);                // the chance of each of its parts being aimed for from a point
 /// The chance of a point in it, by a cubic metre, from where its parts have those of `picks`.

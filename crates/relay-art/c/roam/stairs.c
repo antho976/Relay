@@ -139,7 +139,8 @@ bool stairs_go(const Perch *s, const RRoam *r, Made *o, const char **why) {
     f->long_ = f->ends[0][1] - f->ends[0][0];
     // Steps too short for its feet and low for its legs a big one takes several at a time, as it does rungs.
     int64_t by = (int64_t)r->by;
-    if (!by) { by = 1; while (tread * (float)by < 0.84f * f->long_ && rise * (float)(by + 1) <= 0.30f * d->leg) by++; }
+    // (Of steps that would take a thousand each is too short for a foot: said below, whatever the number.)
+    if (!by) { by = 1; while (by < 1000 && tread * (float)by < 0.84f * f->long_ && rise * (float)(by + 1) <= 0.30f * d->leg) by++; }
     f->by = by;
     const float up = rise * (float)by, deep = tread * (float)by;
     const bool down = f->down = r->way.n == 4 && !memcmp(r->way.p, "down", 4);

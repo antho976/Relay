@@ -27,6 +27,7 @@ type Spread = [f32; 4];
 #[repr(C)] #[derive(Clone, Copy)] struct CHair { nodes: List<Node>, packs: List<Pack>, own: List<Own>, kinds: List<Kind>, named: List<c::Strips>, grid: Grid, under: V3, exact: bool }
 #[allow(improper_ctypes)]
 extern "C" {
+    fn hair_combs(m: M, t: *const Tables, tresses: *const CTress, n: usize, sheaves: *const CSheaf, many: usize, threads: u32, out: *mut CHair, parts: *mut List<[u32; 11]>) -> bool;
     fn hair_new(m: M, t: *const Tables, tresses: *const CTress, n: usize, sheaves: *const CSheaf, many: usize, exact: bool, threads: u32, out: *mut CHair) -> bool;
     fn hair_name(h: *const CHair, mats: *mut c::Material, n: usize);
     fn hair_combed(m: M, a: *const CMesh, mats: *const c::Material, n: usize, out: *mut CMesh) -> bool;
@@ -119,6 +120,9 @@ pub fn hairs() {
         }
         let Some(a) = a else { continue };
         made(&what, &a, &b);
+        let (mut bare, mut parts): (CHair, List<[u32; 11]>) = unsafe { std::mem::zeroed() };
+        assert!(unsafe { hair_combs(&mut *m, tables(), ct.as_ptr(), ct.len(), cs.as_ptr(), cs.len(), 1 + i as u32 % 8, &mut bare, &mut parts) });
+        crate::lists::told_hair(&what, &Comb::new(&tresses, &sheaves).unwrap(), &raw mut *m, (&raw const bare).cast(), parts.p.cast_const().cast(), parts.n);
         for ((_, mats), cm) in things.iter().zip(&cmats) {
             let (mut x, mut y) = (mats.clone(), cm.clone());
             a.name(x.iter_mut());
@@ -182,7 +186,7 @@ pub fn hairs() {
         two.picture(&what, &eye, &shot, (i % 8 == 1).then_some(([0.; 3], size * 2.)), 1 + i as u32 % 8);
         met[2] += 1;
     }
-    println!("hair: {} ways in its shade, {} strands, {} pictures", met[0], met[1], met[2]);
+    println!("hair: {} ways in its shade, {} strands, {} pictures; {}", met[0], met[1], met[2], crate::lists::told());
     assert!(met[0] > 5000 && met[1] > 20000 && met[2] > 10, "{met:?}");
 }
 

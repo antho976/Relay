@@ -113,7 +113,8 @@ bool file_save(const char *path, const void *bytes, size_t n, Wrong *w) {
 }
 
 bool file_load(Mem *m, const char *path, size_t most, Bytes *out, Wrong *w) {
-    int f = open(path, O_RDONLY | O_CLOEXEC);
+    // Not waiting: a pipe by this name would be waited for without end before it could be told that it is no file.
+    int f = open(path, O_RDONLY | O_CLOEXEC | O_NONBLOCK);
     if (f < 0) return file_wrong(w, "%s: %s", path, strerror(errno));
     struct stat s;
     if (fstat(f, &s) || !S_ISREG(s.st_mode)) { close(f); return file_wrong(w, "%s: not a file", path); }

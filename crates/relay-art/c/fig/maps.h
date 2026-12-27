@@ -8,6 +8,7 @@ typedef struct { const char *end; Bytes b; } FigBeside;
 LIST(FigBeside, FigBesides);
 typedef struct {
     const char *material;
+    uint32_t size;                  // how many pixels each side of them has
     bool within;                    // they go in the .glb: if not, it names the material alone
     Bytes file[FIG_KINDS];
     bool grained; float metres, strength;   // of its fine tiles

@@ -1,7 +1,7 @@
 // One asset made, and kept as the model it is and not only as its files (built.h): `Engine::asset` of src/engine.rs.
 //
-// c/make/asset.c makes it, the very same text: it is read into this file with another name for its doors (`make_built` and `make_high` only so
-// that there is one of each in the program) and for `make_glb`, which is handed each finished model on its way to a file, `solid_shatter`, which knows where the pieces stood, and `make_asset`, whose place built_asset takes. So
+// c/make/asset.c makes it, the very same text: it is read into this file with another name for its doors, `make_glb`, which is handed each
+// finished model on its way to a file, `solid_shatter`, which knows where the pieces stood, and `make_asset`, whose place built_asset takes. So
 // there is one way an asset is made, and what is checked and measured is what is written.
 #include "built/built.h"
 
@@ -16,6 +16,8 @@ static Why caught_shatter(Mem *mem, const Mesh *const *parts, size_t many, size_
 #define make_built asset_as_built
 #define make_high asset_high
 // Of this file alone, and never called.
+static Why asset_high(MakeTool *t, Mem *m, MakeNeeds *needs, const char *name, const RTexture *tex, const Words *mats, double sharp, Mesh *out, Words *names, RSpan *at) __attribute__((unused));
+static Why asset_as_built(MakeTool *t, Mem *m, const RAssetRecipe *a, MakeNeeds *needs, MakeBuilt *out, RSpan *at) __attribute__((unused));
 static Why asset_in_files(MakeTool *t, Mem *m, const RAssetRecipe *a, MakeNeeds *needs, MakeFiles *out, RSpan *at) __attribute__((unused));
 static Why asset_as_built(MakeTool *t, Mem *m, const RAssetRecipe *a, MakeNeeds *needs, MakeBuilt *out, RSpan *at) __attribute__((unused));
 static Why asset_high(MakeTool *t, Mem *m, MakeNeeds *needs, const char *name, const RTexture *tex, const Words *mats, double sharp, Mesh *out, Words *names, RSpan *at) __attribute__((unused));

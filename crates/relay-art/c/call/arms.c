@@ -112,7 +112,7 @@ static void gem(Star *s, Bound *b, const RArm *a) {
     bool staff = FOR("staff"), lit = staff && fine_of(a) > 0 && (KIND("orb") || KIND("crescent")); RStuffs *all = &store(s)->stuffs; RSpan span = here(s); RStuff o = {0};
     RD3Opt glow = hue(b, "glow"); if (!glow.is && lit) glow = hexed("#1d6fae");
     RD3Opt tone = hue(b, "gem");
-    if (!tone.is && glow.is) { tone = glow; for (int k = 0; k < 3; k++) tone.v.c[k] = fmin(glow.v.c[k] * 0.9 + 0.05, 1.); }
+    if (!tone.is && glow.is) { tone = glow; for (int k = 0; k < 3; k++) tone.v.c[k] = least(glow.v.c[k] * 0.9 + 0.05, 1.); }
     if (!tone.is) tone = hexed(staff ? "#58b4ec" : "#c4142c");
     RRealOpt power = {0}; if (glow.is) power = (RRealOpt){true, real(b, "power", has(b, "glow") ? 2.5 : 0.7)};
     if (BAD) return;

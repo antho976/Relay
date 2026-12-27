@@ -156,3 +156,31 @@ bool flame_aim(const Flame *f, V3 p, const float u[2], Aim *out) {
     *out = (Aim){mul(to, 1.f / far), far, mul(some[i].glow, flame_counts(f, far)), picks.c[k] * odds * far * far, false, f->deep};
     return true;
 }
+
+Ids flame_words(Mem *mem, const Flame *f) {
+    Ids o = {0};
+    size_t odds = 12 + 8 * f->parts, places = odds + 2 * f->odds.n, all = places + 7 * f->places.n, at = 0;
+    if (all > UINT32_MAX) give_up("a fire of more numbers than the card counts");
+    SIZED(mem, o, all);
+#define N(x) (AT(o, at) = (uint32_t)(x), at++)
+#define F(x) do { float f_ = (x); uint32_t u_; memcpy(&u_, &f_, 4); N(u_); } while (0)
+    for (int k = 0; k < 3; k++) F(f->lo.c[k]);
+    F(f->wide);
+    for (int k = 0; k < 3; k++) N(f->n[k]);
+    F(f->deep); N(f->parts); N(odds); N(places); F(f->soft);
+    for (size_t i = 0; i < f->parts; i++) {
+        const FlamePart *p = &f->part[i];
+        for (int k = 0; k < 3; k++) F(p->at.c[k]);
+        F(p->r2); F(p->gives); N(p->from); N(p->to); N(0);
+    }
+    for (size_t i = 0; i < f->odds.n; i++) { F(f->odds.p[i].odds); N(f->odds.p[i].part); }
+    for (size_t i = 0; i < f->places.n; i++) {
+        const FlamePlace *p = &f->places.p[i];
+        for (int k = 0; k < 3; k++) F(p->lo.c[k]);
+        for (int k = 0; k < 3; k++) F(p->glow.c[k]);
+        F(p->sum);
+    }
+#undef F
+#undef N
+    return o;
+}

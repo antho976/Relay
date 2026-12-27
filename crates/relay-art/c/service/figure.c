@@ -277,7 +277,7 @@ static Tree *rig(FigureCall *k, const FigWant *want, FigNotes *unmade, bool *fol
 }
 Tree *service_rig(FigureCall *k) {
     const char *clip = said(k, "clip");
-    return enough(k, (FigWant){.clip = clip}, rig);
+    return enough(k, (FigWant){.clips = &clip, .many = clip != NULL}, rig);
 }
 
 // ---- film
@@ -478,7 +478,7 @@ static Tree *film(FigureCall *k, const FigWant *want, FigNotes *unmade, bool *fo
 }
 Tree *service_film(FigureCall *k) {
     const char *clip = said(k, "clip");
-    return enough(k, (FigWant){.still = !clip && yes(k, "rest"), .clip = clip}, film);
+    return enough(k, (FigWant){.still = !clip && yes(k, "rest"), .clips = &clip, .many = clip != NULL}, film);
 }
 
 // ---- convert

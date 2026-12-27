@@ -157,13 +157,16 @@ static bool clipped(Mem *m, const Figure *f, const RClipRecipe *r, Clips done, c
 }
 /// Those that need no other first, then the rest as soon as what they start from is there; every one knows only those before it.
 /// Which of a recipe's clips are asked for, each with those it starts from. One the recipe has not is looked for among all.
-static Flags wanted(Mem *m, const RClipRecipes *all, bool still, const char *clip) {
-    Flags on = {0}; Ats todo = {0}; size_t first = 0;
-    while (clip && !still && first < all->n && !recipe_is(all->p[first].name, clip)) first++;
+static Flags wanted(Mem *m, const RClipRecipes *all, const FigWant *want) {
+    Flags on = {0}; Ats todo = {0}; bool every = !want->still && !want->many;
+    for (size_t k = 0; !want->still && k < want->many; k++) {
+        size_t i = 0;
+        while (i < all->n && !recipe_is(all->p[i].name, want->clips[k])) i++;
+        if (i == all->n) every = true; else PUSH(m, todo, i);
+    }
     SIZED(m, on, all->n);
-    FILL(on, !still && (!clip || first == all->n));
-    if (still || !clip || first == all->n) return on;
-    PUSH(m, todo, first);
+    FILL(on, every);
+    if (every || want->still) return on;
     while (todo.n) {
         const size_t i = todo.p[--todo.n]; RTexts of = {0};
         if (on.p[i]) continue;
@@ -269,8 +272,8 @@ static void crossed(Mem *m, const RFigureRecipe *r, Figure *f, unsigned threads)
     if (cross_hung(m, f, all.p, all.n, &said, threads)) PUSH(m, f->cloth, ((struct FallSaid){said}));
 }
 
-bool fig_made(Mem *m, const RFigureRecipe *r, const FigNeeds *n, bool still, const char *clip, FigMade *out, RSpan *at, const char **why) {
-    Figure f; size_t shares = r->done ? r->done->lods.n : 0, cap = 0; Clips made = {0}, all = {0}; Flags on;
+bool fig_made(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const FigWant *want, FigMade *out, RSpan *at, const char **why) {
+    const bool still = want->still; Figure f; size_t shares = r->done ? r->done->lods.n : 0, cap = 0; Clips made = {0}, all = {0}; Flags on;
     *out = (FigMade){0};
     if (!fig_body(m, r, n, &f, at, why)) return false;
     if (r->texture && !fig_painted(m, r, n, &f, &out->maps, at, why)) return false;
@@ -287,8 +290,8 @@ bool fig_made(Mem *m, const RFigureRecipe *r, const FigNeeds *n, bool still, con
     // In its shoes it stands higher: only now, for all that was fitted was so barefoot.
     if (f.lift != 0.f) { fig_raised(m, &f); for (size_t i = 0; i < shares; i++) fig_raised(m, &out->lods[i]); }
     // Where cloth swings, how it does in one is worked out with all the others.
-    on = wanted(m, &r->clips, still, clip);
-    if (clip && !still && ((r->draft != DRAFT_IS && f.sways.n) || f.clips.n)) FILL(on, 1);
+    on = wanted(m, &r->clips, want);
+    if (want->many && !still && ((r->draft != DRAFT_IS && f.sways.n) || f.clips.n)) FILL(on, 1);
     if (!clips(m, &f, &r->clips, on, n, &made, at, why)) return false;
     f.blend = (Blends){0};
     for (size_t i = 0; i < r->blend.n; i++) {
@@ -333,7 +336,7 @@ bool fig_made(Mem *m, const RFigureRecipe *r, const FigNeeds *n, bool still, con
     struct FigHair *hair = NULL; size_t strips = 0;
     if (fig_hairy(r) && !fig_hair(m, r, n, &f, out->lods, shares, &hair, &strips, at, why)) return false;
     // So is hair, and whether it swings is known now that it has grown.
-    if (out->unmade.n && f.clips.n) for (size_t i = 0; i < f.grooms.n; i++) if (groom_swings(f.grooms.p[i])) return fig_made(m, r, n, false, NULL, out, at, why);
+    if (out->unmade.n && f.clips.n) for (size_t i = 0; i < f.grooms.n; i++) if (groom_swings(f.grooms.p[i])) return fig_made(m, r, n, &(FigWant){0}, out, at, why);
     if (r->done && r->done->tris.is) {
         size_t many = r->done->tris.v > strips + 100 ? r->done->tris.v - strips : 100;
         *at = r->span;
@@ -420,9 +423,10 @@ static bool all_of(Mem *m, const RFigureRecipe *r, const FigAsk *ask, const FigW
     if (r->sim) {
         *made = (FigMade){.worn = r->stuffs};
         if (!fig_let_go(m, r, &n, &made->figure, &made->maps, at, why)) return false;
-    } else if (!fig_made(m, r, &n, want->still, want->clip, made, at, why)) return false;
+    } else if (!fig_made(m, r, &n, want, made, at, why)) return false;
     return true;
 }
+struct Figure *fig_room(Mem *m) { size_t cap = 0; return mem_grow(m, NULL, &cap, 1, sizeof(Figure)); }
 bool fig_whole(Mem *m, const RFigureRecipe *r, const FigAsk *ask, const FigWant *want, Figure *out, FigMaps *maps, FigNotes *unmade, RSpan *at, const char **why) {
     FigMade made;
     if (!all_of(m, r, ask, want, &made, at, why)) return false;

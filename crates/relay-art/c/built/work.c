@@ -75,7 +75,7 @@ int built_work(int in, int out) {
     else if (index >= recipe.recipe->assets.n) why = "there is no such asset";
     else {
         why = make_files(&m, root_n ? root : NULL, &recipe.recipe->files, &needs.files, &at);
-        if (!why) b = built_asset(t, &m, &recipe.recipe->assets.p[index], &needs, &at, &why);
+        if (!why) { make_cloths(&needs, &recipe.said); b = built_asset(t, &m, &recipe.recipe->assets.p[index], &needs, &at, &why); }
     }
     uint8_t ok = b != NULL;
     SHELF_ONE(&m, &said, ok);

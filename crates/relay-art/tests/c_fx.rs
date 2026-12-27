@@ -2,6 +2,8 @@
 //! finds of its balls and its mist, what all of a picture's glows give a ray and count of it, and the flames that paths aim for.
 //! Run by `c/against.sh fx`.
 
+#[path = "c_gpu/lists.rs"]
+mod lists;
 #[path = "c_mesh/both.rs"]
 #[allow(dead_code)]
 mod both;
@@ -269,6 +271,7 @@ fn picture(rust: Vec<Glow>, c: &[CGlow], eye: &Eye, across: u32, threads: u32, n
     assert_eq!((a.is_empty(), a.moves(), lights.len() - first), unsafe { (fx_glows_none(b), fx_glows_move(b), flames.n) }, "{name}");
     a.lit(|p| lamp(std::ptr::null_mut(), V3f(p)).0);
     unsafe { fx_lit(b, lamp, std::ptr::null_mut(), threads) };
+    lists::told_glows(name, &a, &raw mut *m, b.cast_const().cast());
     for (l, f) in lights[first..].iter().zip(flames.get()) {
         let Shape::Fire(a) = &l.shape else { panic!() };
         flame(a, *f, mid.0, mid.1, name, n);
@@ -414,7 +417,7 @@ fn kinds(which: &[&str]) {
         println!("{kind}: {left} moments, {:.1} s", from.elapsed().as_secs_f32());
         some += 14;
     }
-    println!("{some} effects, {} million numbers and {} rays alike; made in {:.2} s by the Rust, {:.2} s by the C on one thread, {:.2} s on eight", n.numbers / 1_000_000, n.rays, n.rust, n.one, n.eight);
+    println!("{}; {some} effects, {} million numbers and {} rays alike; made in {:.2} s by the Rust, {:.2} s by the C on one thread, {:.2} s on eight", lists::told(), n.numbers / 1_000_000, n.rays, n.rust, n.one, n.eight);
 }
 
 #[test]
@@ -693,7 +696,7 @@ fn effects_of_the_repository() {
         case(&Case { time: a.time, open: 0., here: heres(&places, 1, [0.; 3], if trail { 9 } else { 0 }, false), body, eye: eye([0.4, -4., 1.9], [0., 0., 0.9], false, 0.), across: 480, exposure: 1., film: i % 2 == 0, ask: a }, t, &mut n);
         all += 1;
     }
-    println!("{all} effects of the repository, {} numbers and {} rays alike; {wrong} more refused in the same words", n.numbers, n.rays);
+    println!("{}; {all} effects of the repository, {} numbers and {} rays alike; {wrong} more refused in the same words", lists::told(), n.numbers, n.rays);
     assert!(all > 20);
 }
 

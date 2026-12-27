@@ -40,7 +40,7 @@ static Cell4 laid(const void *of, V3 d) {
     return (Cell4){{high, glow, ash, 0.5f + 0.5f * fx_noise_cloudy(still, v3(x * 7.3f, y * 7.3f, 6.5f), 3)}};
 }
 
-typedef struct { const FxSkin *on; V3 ramp[3]; } Bed;
+typedef struct { const FxSkin *on; V3 ramp[3]; float px; } Bed;
 /// What a ray meets of it.
 static void paint(const void *of, const FxPass *p, float to[4]) {
     const Bed *w = of;
@@ -107,6 +107,7 @@ bool fx_bed(Mem *mem, const FxNow *n, V3 foot, const V3 ramp[3], FxBall *out) {
     Coals w = {fx_noise(mem, a->seed ^ 0xbed, fx_phase(n), times_of(n, 0.6f)), fx_noise(mem, a->seed ^ 0xc0a1, 0.f, 1.f)};
     Bed *b = one_of(mem, sizeof *b);
     memcpy(b->ramp, ramp, sizeof b->ramp);
+    b->px = px;
     // Half of the table is on this side of the floor, both ways: twice as fine as a ball would have it.
     b->on = fx_skin_for(mem, 1.f / px, laid, &w, n->threads);
     V3s glows = {0};
@@ -116,5 +117,15 @@ bool fx_bed(Mem *mem, const FxNow *n, V3 foot, const V3 ramp[3], FxBall *out) {
         PUSH(mem, glows, add(foot, v3(t.c * k, t.s * k, HEAP * r)));
     }
     *out = (FxBall){.at = foot, .speed = fx_speed(n, 0), .r = r, .reach = 1.f, .glows = glows, .paint = paint, .of = b, .by = 1.f};
+    return true;
+}
+
+bool fx_bed_told(const FxBall *b, GpuBall *out) {
+    if (b->paint != paint) return false;
+    const Bed *w = b->of;
+    out->kind = GPU_BED;
+    memcpy(out->ramp, w->ramp, sizeof w->ramp);
+    out->px = w->px; out->rims = 1;
+    out->skins[0] = (GpuSkin){w->on->n, w->on->v.p, w->on->v.n};
     return true;
 }

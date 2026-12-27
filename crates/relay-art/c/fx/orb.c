@@ -233,3 +233,16 @@ FxGlow fx_orb(Mem *mem, const FxNow *n) {
     }
     return g;
 }
+
+bool fx_orb_told(const FxBall *b, GpuBall *out) {
+    if (b->paint != paint) return false;
+    const Orb *w = b->of;
+    out->kind = GPU_ORB;
+    memcpy(out->ramp, w->ramp, sizeof w->ramp);
+    out->px = w->px; out->wild = w->wild; out->rise = w->rise; out->rims = w->rims;
+    memcpy(out->licks, w->licks, sizeof w->licks);
+    for (int k = 0; k < 3; k++) out->skins[k] = (GpuSkin){w->skins[k]->n, w->skins[k]->v.p, w->skins[k]->v.n};
+    out->noises[0] = (GpuNoise){w->slow->seed, w->slow->slopes, FX_SLOPES};
+    out->noises[1] = (GpuNoise){w->fast->seed, w->fast->slopes, FX_SLOPES};
+    return true;
+}

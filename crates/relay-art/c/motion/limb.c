@@ -29,6 +29,20 @@ Poses member_copies(Mem *m, Poses p) {
     for (size_t i = 0; i < p.n; i++) o.p[i] = member_copy(m, p.p[i]);
     return o;
 }
+FloatsList member_faces(Mem *m, FloatsList v) {
+    FloatsList o = {0};
+    SIZED(m, o, v.n);
+    for (size_t i = 0; i < v.n; i++) { o.p[i] = (Floats){0}; SIZED(m, o.p[i], v.p[i].n); copy(o.p[i].p, v.p[i].p, v.p[i].n * sizeof(float)); }
+    return o;
+}
+Clip member_clip(Mem *m, const Clip *c) {
+    Clip o = *c;
+    o.frames = member_copies(m, c->frames);
+    o.morphs = member_faces(m, c->morphs);
+    o.props = (Props){0};
+    for (size_t i = 0; i < c->props.n; i++) PUSH(m, o.props, c->props.p[i]);
+    return o;
+}
 size_t member_find(Words plains, const char *name) { return moved_find(plains, name); }
 const char *member_text(Mem *m, Text t) {
     size_t cap = 0;

@@ -4,6 +4,8 @@
 #[path = "c_render/c.rs"]
 #[macro_use]
 mod c;
+#[path = "c_gpu/lists.rs"]
+mod lists;
 #[path = "c_render/parts.rs"]
 mod parts;
 
@@ -98,6 +100,7 @@ fn what_lies_on_things() {
         let a = Cover::new(r, tiles.iter().map(|t| t.0.clone()).collect());
         let b = unsafe { &*laid_cover(&mut *mem, &q, all.as_ptr(), all.len()) };
         same!(a.follows(), b.follows, "cover {n} follows");
+        lists::told_cover(&format!("cover {n}"), &a, &raw mut *mem, (b as *const c::Cover).cast());
         for i in 0..1500 {
             let (p, w) = ([l.by(-40., 40.), l.by(-40., 40.), l.by(-4., 4.)], way(&mut l, i));
             let mut marks = [0; 5].map(|_| l.one());
@@ -112,7 +115,7 @@ fn what_lies_on_things() {
             if i % 10 == 0 { let mut d = [0f32; 2]; unsafe { laid_dry(&q, V3_(p), &mut d) }; same!(dry_at(r, p), d, "how dry cover {n} is") }
         }
     }
-    println!("{} covers, {known} of them of recipes: {} numbers alike", covers.len(), c::held());
+    println!("{} covers, {known} of them of recipes: {} numbers alike; {}", covers.len(), c::held(), lists::told());
 }
 #[test]
 fn water_as_it_is_seen() {
@@ -126,6 +129,7 @@ fn water_as_it_is_seen() {
         let q = CWater { name: NONE, falls: r.falls, color: r.color, clear: r.clear, murk: r.murk, ripple: r.ripple, foam: r.foam, speed: r.speed, ripples: NONE, white: NONE, metres: r.metres, span: NOWHERE };
         let (a, b) = (Water::new(r, ripples.0.clone(), white.0.clone()), unsafe { &*laid_water(&mut *mem, &q, ripples.1, white.1) });
         same!((a.falls, a.murk.map(|m| m.0), a.murk.map_or(0., |m| m.1)), (b.falls, b.murk, b.per), "water {n}: {r:?}");
+        lists::told_water(&format!("water {n}"), &a, &raw mut *mem, (b as *const c::Water).cast());
         for i in 0..2000 {
             let (uv, foot) = ([l.by(-30., 30.), l.by(-30., 30.)], l.one().powi(4) * 5.);
             let marks = [0; 3].map(|_| if i % 5 == 0 { l.of(2) as f32 } else { l.one() });
@@ -135,5 +139,5 @@ fn water_as_it_is_seen() {
             same!(a.there(uv, marks, foot), (b.there)(b.of, V2_(uv), V3_(marks), foot), "how much of water {n} is at {uv:?}");
         }
     }
-    println!("{} waters, {known} of them of recipes: {} numbers alike", waters.len(), c::held());
+    println!("{} waters, {known} of them of recipes: {} numbers alike; {}", waters.len(), c::held(), lists::told());
 }

@@ -106,6 +106,25 @@ static RGroomRecipe usual(Mem *m, const char *kind, float thick) {
     if (!strcmp(kind, "fur")) { r.on = (RTextOpt){true, text_of("Skin")}; r.style.strands = 3000; r.metres.c[0] = (RRealOpt){true, 0.02}; }
     return r;
 }
+/// Hair as it is kept on the disk: the same again, and cut short or changed it is none, or another.
+static void shelved(const Groom *g) {
+    Mem own;
+    mem_open(&own);
+    Bytes a = {0}, b = {0};
+    Groom *now;
+    groom_near_pack(&own, &a, g);
+    if (!groom_near_unpack(&own, &a, &now)) bad("hair that was written down");
+    groom_near_pack(&own, &b, now);
+    if (a.n != b.n || memcmp(a.p, b.p, a.n)) bad("the same hair again");
+    for (int i = 0; i < 8; i++) {
+        size_t cap = 0;
+        Bytes x = {mem_grow(&own, NULL, &cap, a.n, 1), a.n, a.n};
+        memcpy(x.p, a.p, a.n);
+        if (i % 2) x.n = (size_t)((float)a.n * chance()) % a.n; else x.p[(size_t)((float)(i % 4 ? a.n : 700) * chance()) % a.n] ^= (uint8_t)(1 << i);
+        if (groom_near_unpack(&own, &x, &now) && i % 2) bad("hair cut short is none");
+    }
+    mem_close(&own);
+}
 static void one(const Figure *f, const HumanRecipe *h, const RGroomRecipe *r, const GroomWith *with, bool may_fail, bool game) {
     Mem own;
     mem_open(&own);
@@ -116,6 +135,7 @@ static void one(const Figure *f, const HumanRecipe *h, const RGroomRecipe *r, co
         Grooms all = {0};
         PUSH(&own, all, g);
         asked(&own, f, all, with->threads, game);
+        shelved(g);
         made++;
     } else {
         refused++;
