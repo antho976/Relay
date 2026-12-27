@@ -11,6 +11,8 @@ mod scenes;
 #[path = "c_render/skies.rs"]
 mod skies;
 // ------------------------------------------------------------------ as they are asked for
+#[path = "c_render/hairs.rs"]
+mod hairs;
 #[path = "c_render/asked.rs"]
 mod asked;
 #[allow(unused_imports)]
