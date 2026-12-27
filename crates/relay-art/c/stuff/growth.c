@@ -88,8 +88,7 @@ V3 growth_brow_at(const GrowthGround *g, float t, float masc) {
 float growth_brow_wide(float t, float masc) {
     return (0.13f + 0.19f * ease(t / 0.28f)) * (1.f - (0.72f - 0.08f * masc) * ease((t - 0.36f) / 0.60f)) * (0.92f + 0.40f * masc);
 }
-float growth_brow(const GrowthGround *g, V3 at_, float masc) {
-    if (at_.c[1] > -5.f || at_.c[2] < 0.4f || at_.c[2] > 4.f) return 0.f;
+float growth_off_brow(const GrowthGround *g, V3 at_, float masc, float *along) {
     float m = fwithin(masc, 0.f, 1.f), best = FLT_MAX, at = 0.f;
     // A long triangle cuts under the round of the temple by more than a brow is wide there: asked for at the skin over the place.
     V3 q = growth_onto(g, mirrored(at_)), from = lerp(g->brow[0][0], g->brow[1][0], m);
@@ -99,6 +98,12 @@ float growth_brow(const GrowthGround *g, V3 at_, float masc) {
         if (off < best) { best = off; at = ((float)i + t) / 32.f; }
         from = to;
     }
+    *along = at;
+    return best;
+}
+float growth_brow(const GrowthGround *g, V3 at_, float masc) {
+    if (at_.c[1] > -5.f || at_.c[2] < 0.4f || at_.c[2] > 4.f) return 0.f;
+    float at, best = growth_off_brow(g, at_, masc, &at);
     // Closest along its middle, thinning out to its edges and more so at the nose: no edge is drawn.
     return ease((1.25f - best / growth_brow_wide(at, masc)) / 0.85f) * (0.14f + 0.86f * ease(at / 0.30f)) * (1.f - 0.45f * ease((at - 0.72f) / 0.28f));
 }
@@ -110,7 +115,7 @@ static const V2 *piece(const V2 *line, int n, float x) {
     while (k < n - 2 && !(x < line[k + 1].c[0])) k++;
     return line + k;
 }
-static float hairline(V3 q) {
+float growth_hairline(V3 q) {
     // Round the head from the forehead: high in front, in at the temples, down before the ear, over it, and to the nape.
     static const V2 LINE[10] = {{{0.f, 6.9f}}, {{0.35f, 7.0f}}, {{0.62f, 5.8f}}, {{0.85f, 3.8f}}, {{1.12f, 2.4f}}, {{1.30f, -1.2f}}, {{1.55f, 1.8f}}, {{1.95f, -0.6f}}, {{2.4f, -4.4f}}, {{3.2f, -5.6f}}};
     float round = atan2f(fabsf(q.c[0]), 1.f - q.c[1]);
@@ -118,7 +123,7 @@ static float hairline(V3 q) {
     float t = fwithin((round - k[0].c[0]) / (k[1].c[0] - k[0].c[0]), 0.f, 1.f);
     return q.c[2] - (k[0].c[1] + (k[1].c[1] - k[0].c[1]) * ease(t));
 }
-float growth_scalp(V3 q, float ear) { return ease(hairline(q) / 2.4f + 0.30f) * (1.f - ease(ear / 0.25f)); }
+float growth_scalp(V3 q, float ear) { return ease(growth_hairline(q) / 2.4f + 0.30f) * (1.f - ease(ear / 0.25f)); }
 static float bare(V3 q, V3 at, float r, float much) { return 1.f - much * ease(1.2f - len(sub(q, at)) / r); }
 float growth_beard(V3 q, float lip, float ear) {
     static const V2 TOP[8] = {{{0.f, -5.15f}}, {{1.2f, -5.1f}}, {{2.1f, -5.3f}}, {{3.2f, -5.7f}}, {{4.3f, -4.7f}}, {{5.3f, -3.2f}}, {{6.2f, -1.2f}}, {{6.8f, 0.6f}}};
