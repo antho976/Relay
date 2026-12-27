@@ -102,16 +102,28 @@ fn model(g: &Given, f: &std::sync::Arc<relay_art::rig::Figure>, k: &mut Keep) ->
 pub static SAME: AtomicUsize = AtomicUsize::new(0);
 pub static NOW: Mutex<String> = Mutex::new(String::new());
 pub static TOOK: Mutex<[f64; 2]> = Mutex::new([0.; 2]);
+/// Asked for of the graphics card, by both: `CARD=1 c/against.sh draw`.
+pub fn by_card() -> bool { std::env::var("CARD").is_ok() }
+pub static ODD: AtomicUsize = AtomicUsize::new(0);
+/// Pictures of the card's, and of the processor's.
+pub static WHO: [AtomicUsize; 2] = [AtomicUsize::new(0), AtomicUsize::new(0)];
 fn told(m: S, d: P) -> Value { unsafe { let mut o: JsonOut = std::mem::zeroed(); (o.m, o.first) = (m, true); stuff_doc_put(&mut o, d); serde_json::from_slice(o.to.get()).unwrap() } }
 fn print(what: &str, a: &relay_art::render::shoot::Print, b: &c::Print) {
     assert_eq!(a.size, b.size, "{what}: its size");
     let off = a.px.iter().zip(b.px.get()).filter(|(a, b)| a.map(f32::to_bits) != b.map(f32::to_bits)).count();
+    // By the card a shadow's share and a relief have other last bits now and then, as the Rust's own have (PLAN.md, gpu).
+    if off > 0 && by_card() {
+        let most = a.px.iter().zip(b.px.get()).flat_map(|(a, b)| (0..4).map(move |i| (a[i] - b[i]).abs())).fold(0., f32::max);
+        if most <= 1e-5 { ODD.fetch_add(1, Relaxed); println!("{what}: {off} of {} pixels apart by at most {most:e}", a.px.len()); return }
+    }
     if off > 0 { let i = a.px.iter().zip(b.px.get()).position(|(a, b)| a.map(f32::to_bits) != b.map(f32::to_bits)).unwrap(); panic!("{what}: {off} of {} pixels, the first {}, {}: {:?} and {:?}", a.px.len(), i % a.size[0], i / a.size[0], a.px[i], b.px.get()[i]) }
     SAME.fetch_add(a.px.len() * 4, Relaxed);
 }
 fn texts(what: &str, mut a: Value, mut b: Value) {
     // A clock's, and the memory each has.
-    for k in ["render_ms", "scene_mb", "drawn_by"] { for v in [&mut a, &mut b] { if let Some(x) = v.get_mut(k) { *x = Value::Null } } }
+    let who = a["drawn_by"].as_str().unwrap_or("").to_string();
+    if by_card() && !who.is_empty() { WHO[usize::from(who.starts_with("processor"))].fetch_add(1, Relaxed); if who != "graphics card" { println!("{what}: {who}") } }
+    for k in ["render_ms", "scene_mb", if by_card() { "" } else { "drawn_by" }] { for v in [&mut a, &mut b] { if let Some(x) = v.get_mut(k) { *x = Value::Null } } }
     let (a, b) = (a.to_string(), b.to_string());
     if a != b { let i = a.bytes().zip(b.bytes()).position(|p| p.0 != p.1).unwrap_or(a.len().min(b.len())); let mut i = i.saturating_sub(80); while !a.is_char_boundary(i) || !b.is_char_boundary(i) { i -= 1 } panic!("{what}: told otherwise\n  Rust ..{}\n  C    ..{}", a[i..].chars().take(300).collect::<String>(), b[i..].chars().take(300).collect::<String>()) }
 }

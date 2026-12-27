@@ -596,6 +596,8 @@ static bool surround(Reader *r, const Ask *ask, World *out, bool *is) {
     world_turn(out, ask->env.turn, ask->env.power);
     return true;
 }
+/// In which order things are said, and what was taken out of the ask, is nothing to the picture.
+static int by_key(const void *a, const void *b) { return strcmp(((const DocPart *)a)->key, ((const DocPart *)b)->key); }
 /// What was read is in it already: the texts of the recipes, and every file. `by`: who drew it.
 static const char *key_by(const Set *s, const char *name, const char *out, const char *by) {
     blake3_hasher h = s->r->seen;
@@ -894,6 +896,7 @@ static Doc *render(Reader *r, const Json *req, double asked) {
     r->small = ask.draft;
     // Who is to draw it is no part of what it is.
     stuff_doc_take(said, "gpu");
+    if (said->of.n > 1) qsort(said->of.p, said->of.n, sizeof *said->of.p, by_key);
     b = folder_text(m, said);
 
     Set s = {.r = r, .fresh = json_get(req, "fresh")->kind == JSON_TRUE, .asked = asked, .said = {(const char *)b.p, b.n}};

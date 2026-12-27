@@ -25,7 +25,7 @@ const GpuAir *gpu_told_air(Mem *m, const Air *a) {
         if (h->fire) fire = flame_words(m, h->fire);
         PUSH(m, clouds, (GpuCloud){&h->puff, h->soft.p, {h->soft_n[0], h->soft_n[1], h->soft_n[2]}, h->lo, h->hi, h->step, places(&h->eye), places(&h->lamps), h->fire ? h->light : SIZE_MAX, fire.p, fire.n});
     }
-    PUSH(m, o, (GpuAir){.haze = a->hazy ? &a->haze : NULL, .clouds = clouds.p, .n = clouds.n, .stir = a->stir->v, .stirs = STIR_ALL, .fine = a->fine, .rounds = air_rounds(a)});
+    PUSH(m, o, (GpuAir){.haze = a->hazy ? &a->haze : NULL, .clouds = clouds.p, .n = clouds.n, .stir = a->stir->v, .stirs = STIR_ALL, .fine = a->fine, .rounds = haze_rounds(a)});
     if (a->hazy) o.p->places = places(&a->lamps);
     return o.p;
 }

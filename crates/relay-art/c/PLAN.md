@@ -186,7 +186,7 @@ stuff/grain.h), a hull for a thing put down (`RestHull`), `Stop` in place of job
 also reads moods, skies, airs, JPEG and WebP.
 
 Where ask, view and review are not the Rust, on purpose: nothing is kept from one call to the next (keep.rs, the cut references and the seen bodies of
-a review). A picture on the graphics card is not asked for: `drawn_by` is always the processor. A broken PNG, JPEG or WebP is refused in words of the C's
+a review). A broken PNG, JPEG or WebP is refused in words of the C's
 own; of spoilt JPEGs the Rust mends about half (a stretch it cannot read is grey) where the C refuses them, and a progressive one spoilt within its
 numbers, yet readable, may differ in its pixels. Letters that are not ASCII stay in the names of files as they are, and in the capitals of a sheet. Where
 the Rust stops there is an answer: a trail on a thing with one place, a match so narrow that its numbers find no room, a match kept with an empty
@@ -211,8 +211,8 @@ driver is taken to have more than one machine code for a program and to change t
 tests/c_gpu lets these two be 1e-5 apart, counts and tells it.
 The programs themselves are the Rust's shaders as wgpu gives them to the card, in gpu/spirv/ with the hash of the WGSL each is of:
 `c/against.sh spirv` says when they are not those of the WGSL any more. Handed in: all lists of gpu.h; gpu/told.h, fx.h (`fx_told`) and far.h
-(`far_told`) make them of what the C has, hair with `hair_combs`. Whoever writes draw.rs calls `gpu_rest` before the program ends another way
-than by `exit` or main's return.
+(`far_told`) make them of what the C has, hair with `hair_combs`. ask/card.c asks for a picture by it (nothing else does,
+as in the Rust); why the processor drew instead stands in `drawn_by`, in the Rust's words. `service_rest` calls `gpu_rest` before a daemon ends, and `stop` tells what it said.
 Where the service is not the Rust, on purpose: **an asset is made in a process of its own** (built/work.c: this program again, `art worker`), and a recipe is run once in one before
 the daemon runs it; what stops it costs that call, which says so, and the recipe lies in `<cache>/stopped/<hash>.star` with a .txt that says which asset and how it ended. Checks, questions and what an
 export writes are still worked out in the daemon itself: a stop there ends it, and the next call starts another. `--local` makes everything in the one program. What is not in C yet is said by
@@ -220,7 +220,7 @@ one table, service/later.c, in the words "not in C yet: ..": rig, film (but for 
 
 a .glb with bones or clips to be checked, an .fbx, a model's file as a body for review, match and snap (service/judge.c, `later`, says so and never passes over it). view, render, effect, grain,
 match, review, brief, snap and a diff's picture are joined in service/join.c, pictures.c and judge.c: what they draw is made in processes of its own too, but for what is painted smaller than it is (a draft)
-or for a game's own files, which the daemon makes itself. A render's `drawn_by`, `scene_mb` and key are the C's own. A finished asset is kept whole, not its parts (`stats`: `parts` are zeros), and `cached` is said of
+or for a game's own files, which the daemon makes itself. A render's `scene_mb` and key are the C's own. A finished asset is kept whole, not its parts (`stats`: `parts` are zeros), and `cached` is said of
 one from the disk too when it is painted or breaks. A request is one line of at most 256 MB, a file 2 GB (the Rust has no end); a `root` or a path with a zero in it is refused. A kept asset whose part numbers go past a million is taken for spoilt and made anew. A date in an
 art.toml that is no date is told of in fewer words. A daemon that is started is always this very program (the Rust looks for `relay-art` beside it first). `now`'s file, the socket's place and rights, `stop`, idling and a
 new build in the program's place are as they were. A picture goes with MCP's answer, at most 2048 a side.

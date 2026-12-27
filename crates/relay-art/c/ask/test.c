@@ -257,7 +257,7 @@ static void *shown(void *of) {
     Maker k = maker(2);
     AskTool t = {.root = o->root, .maker = &k.maker, .threads = 2};
     if (o->stop) t.stop = (Stop){ends, o->stop};
-    const char *ask = ask_say(&m, "%.*s%s%s}", (int)strlen(o->ask) - 1, o->ask, o->fresh ? ",\"fresh\":true" : "", o->by_hand ? ",\"gpu\":false" : "");
+    const char *ask = ask_say(&m, "{%s%.*s%s}", o->by_hand ? "\"gpu\":false," : "", (int)strlen(o->ask) - 2, o->ask + 1, o->fresh ? ",\"fresh\":true" : "");
     Json j;
     JsonWrong w;
     if (!json_read(&m, ask, strlen(ask), &j, &w)) SAY("%s: %s\n", ask, w.why);

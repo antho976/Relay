@@ -268,7 +268,7 @@ static double more_in(const Cell4s *x, const Cell4s *y) {
     return sum;
 }
 static void cells_like(Mem *mem, Cell4s *to, const Cell4s *from) { SIZED(mem, *to, from->n); copy(to->p, from->p, from->n * sizeof(Cell4)); }
-size_t air_rounds(const Air *a) {
+size_t haze_rounds(const Air *a) {
     enum { MOST = 28 };
     float deep = 0.f;
     if (a->hazy) deep = -logf(mostf(haze_lets(&a->haze, sub(a->haze.mid, v3(a->haze.reach, 0.f, 0.f)), v3(1.f, 0.f, 0.f), FLT_MAX), 1e-9f));
@@ -304,7 +304,7 @@ void volume_light(Air *a, const RenderScene *s, const Eye *eye, const uint32_t s
         share(room->v.n, 16, a->threads, solve_some, &(Solve){a, s, rules, room, k ? HUNG(k) : NULL, o, seed, (uint32_t)k + 1, many, rays});
     }
     // Round and round: each place gets what the others threw on in the round before.
-    size_t rounds = air_rounds(a);
+    size_t rounds = haze_rounds(a);
     for (size_t k = !a->hazy; k < rooms; k++) {
         AirRoom *room = LAMPS(k);
         copy(room->v.p, AT(all, k).v.p, room->v.n * sizeof(Cell4));
