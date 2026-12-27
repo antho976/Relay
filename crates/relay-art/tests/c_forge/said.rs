@@ -153,3 +153,46 @@ pub fn made_up(many: usize) -> Vec<(String, String)> {
     }
     out.into_iter().map(|s| (s.lines().nth(1).unwrap().to_string(), s)).collect()
 }
+
+/// One thing held to another: what lies on what, and lines between places on a thing.
+pub fn joints(many: usize) -> Vec<(String, String)> {
+    const PAIRS: &[(&str, &str)] = &[
+        ("solid.box((.05, .004, .4), at=(.25, -.227, .2), bev=.001)", "solid.box((.8, .45, .4), at=(0, 0, .2), bev=.004)"),
+        ("solid.box((.3, .02, .06), at=(0, -.02, 0))", "solid.box((.06, .02, .3), at=(-.1, 0, 0)).add(solid.box((.06, .02, .3), at=(.09, 0, 0)))"),
+        ("solid.cyl(.08, .006, at=(0, 0, .103))", "solid.box((.4, .3, .1), at=(0, 0, .05))"),
+        ("solid.box((.2, .12, .006), at=(0, 0, .103), bev=.002).cut(solid.cyl(.03, .05, at=(.02, 0, .1)))", "solid.box((.4, .3, .1), at=(0, 0, .05))"),
+        ("solid.cyl(.02, .2, at=(0, 0, .15))", "solid.box((.4, .3, .1), at=(0, 0, .05))"),
+        ("solid.box((.1, .1, .1), at=(.1, 0, .13)).move(rot=(20, 30, 0))", "solid.box((.4, .3, .1), at=(0, 0, .05))"),
+        ("solid.ball(.06, at=(0, 0, .12))", "solid.box((.4, .3, .1), at=(0, 0, .05))"),
+        ("solid.box((.1, .1, .004), at=(0, 0, .3))", "solid.box((.4, .3, .1), at=(0, 0, .05))"),
+        ("solid.box((.3, .003, .02), at=(0, -.0515, 0))", "solid.cyl(.05, .6, at=(0, 0, 0))"),
+        ("forge.boards((.4, .3), many=3)", "solid.box((.4, .1, .3), at=(0, .075, .15))"),
+    ];
+    const ON: &[&str] = &["solid.box((.4, .3, .1), at=(0, 0, .05), bev=.01)", "solid.ball(.12, at=(0, 0, 0))", "solid.cyl(.1, .1, at=(0, 0, .05))", "solid.box((.1, .1, .1), at=(-.15, 0, .05)).add(solid.box((.1, .1, .1), at=(.15, 0, .05)))"];
+    const LINES: &[&str] = &["[(-.15, 0, .1), (-.1, 0, .2), (.1, 0, .2), (.15, 0, .1)]", "[(-.12, .02, .12), (0, 0, .3), (.12, -.02, .13)]", "[(-.1, 0, .05), (-.12, 0, .2), (0, .03, .26), (.1, 0, .2), (.09, 0, .04)]", "[(-.2, -.1, .11), (.2, .1, .11)]", "[(0, 0, .5), (0, .1, .6)]", "[(-.1, 0, .12), (.0, 0, .13)]"];
+    let mut out = vec![];
+    let text = |s: String| (s.clone(), format!("a = Asset(\"SM_M\")\na.add({s}{})\n", if s.starts_with("forge.fasten") { ", \"M\"" } else { "" }));
+    for (a, b) in PAIRS { for k in art::forge::fasten::KINDS { out.push(text(format!("forge.fasten({a}, {b}, {k:?})"))) } }
+    for on in ON { for l in LINES {
+        for e in art::forge::tie::ENDS { out.push(text(format!("forge.wire({l}, {on}, ends={e:?})"))) }
+        out.push(text(format!("forge.strap({l}, on={on})")));
+    } }
+    let mut r = Lot(77);
+    let pick = |r: &mut Lot, l: &[&'static str]| l[r.next() as usize % l.len()];
+    for _ in 0..many * 12 {
+        let (a, b) = PAIRS[r.next() as usize % PAIRS.len()];
+        let mut s = format!("forge.fasten({a}, {b}, {:?}", art::forge::fasten::KINDS[r.next() as usize % 8]);
+        for (n, lo, hi) in [("every", 0.006, 0.2), ("r", 0.0005, 0.02), ("inset", 0.0005, 0.05)] { if r.next() % 3 == 0 { s += &format!(", {n}={}", r.word(Num(lo, hi))) } }
+        if r.next() % 9 == 0 { s += &format!(", at=[{}, {}]", r.word(Row(&[(-0.2, 0.2), (-0.2, 0.2), (0., 0.3)])), r.word(Row(&[(-0.2, 0.2), (-0.2, 0.2), (0., 0.3)]))) }
+        out.push(text(s + ")"));
+        let line = format!("[{}, {}, {}]", r.word(Row(&[(-0.22, -0.05), (-0.12, 0.12), (0.05, 0.16)])), r.word(Row(&[(-0.1, 0.1), (-0.1, 0.1), (0.15, 0.4)])), r.word(Row(&[(0.05, 0.22), (-0.12, 0.12), (0.05, 0.16)])));
+        let on = pick(&mut r, ON);
+        let mut s = format!("forge.wire({line}, {on}, r={}, ends={:?}", r.word(Num(0.0005, 0.007)), art::forge::tie::ENDS[r.next() as usize % 4]);
+        if r.next() % 3 == 0 { s += &format!(", sag={}", r.word(Num(0., 0.1))) }
+        out.push(text(s + ")"));
+        let mut s = format!("forge.strap({line}, on={on}, wide={}", r.word(Num(0.006, 0.08)));
+        for (n, a) in [("thick", Num(0.0006, 0.006)), ("ring", Num(0.0005, 0.01)), ("buckle", Num(0.12, 0.88)), ("sewn", YES), ("of", Of(&["\"leather\"", "\"webbing\""])), ("sag", Num(0., 0.1))] { if r.next() % 3 == 0 { s += &format!(", {n}={}", r.word(a)) } }
+        out.push(text(s + ")"));
+    }
+    out
+}

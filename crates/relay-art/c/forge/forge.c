@@ -87,3 +87,6 @@ const char *forge_make(Mem *m, const RForged *f, const ForgeNeeds *by, Mesh *out
     if (mark) mesh_set(m, out, mark, BY_POINT, &(Data){.kind = OF_F32, .f32 = FLOATS(out->at.n, i, 1.f)});
     return NULL;
 }
+
+const char *forge_tied(Mem *m, const RTie *t, const Mesh *on, const ForgeNeeds *by, Mesh *out) { return tie_make(m, t, on, by->threads, out); }
+const char *forge_fastened(Mem *m, const RFasten *f, const Mesh *a, const Mesh *b, const ForgeNeeds *by, Mesh *out) { return fasten_make(m, f, a, b, by->threads, out); }

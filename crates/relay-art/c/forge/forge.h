@@ -28,3 +28,8 @@ ForgeMats forge_mats(Mem *m, const RForgedThing *t);
 /// What it is called where it hangs from a belt; NULL if it does not.
 const char *forge_hangs(const RForgedThing *t);
 const char *forge_make(Mem *m, const RForged *f, const ForgeNeeds *by, Mesh *out);
+
+/// A wire or a strap and its two ends, on what they are fastened to; what holds `a` to `b`. Those meshes are handed in, as they are in
+/// the Rust's `model::work`.
+const char *forge_tied(Mem *m, const RTie *t, const Mesh *on, const ForgeNeeds *by, Mesh *out);
+const char *forge_fastened(Mem *m, const RFasten *f, const Mesh *a, const Mesh *b, const ForgeNeeds *by, Mesh *out);

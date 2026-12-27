@@ -250,3 +250,23 @@ size_t works_mats(const RWorks *w, const char *const **out);
 void works_parts(const RWorks *w, const ForgeNeeds *by, Loft o[3]);
 size_t carry_mats(const RCarry *c, const char *const **out);
 void carry_parts(const RCarry *c, Loft o[5]);
+
+// ---- what c/solid has for words (solid/in.h, which cannot stand beside recipe.h): written as printf does; a number as the Rust's `{}`
+const char *solid_why(Mem *mem, const char *how, ...) __attribute__((format(printf, 2, 3)));
+const char *solid_real(Mem *mem, double x);
+const char *solid_real32(Mem *mem, float x);
+
+/// Sorts a list so that what is alike stays in its order: the expression says that `b` comes before `a`.
+#define SORTED(list, a, b, ...) do { __auto_type s_ = &(list); __auto_type o_ = AGAIN(*s_); \
+    for (size_t w_ = 1; w_ < s_->n; w_ *= 2) { \
+        for (size_t f_ = 0; f_ < s_->n; f_ += 2 * w_) { \
+            size_t x_ = f_, m_ = least_of(f_ + w_, s_->n), y_ = m_, e_ = least_of(m_ + w_, s_->n), t_ = f_; \
+            while (x_ < m_ && y_ < e_) { const __typeof__(*s_->p) *a = &s_->p[x_], *b = &s_->p[y_]; if (__VA_ARGS__) o_.p[t_++] = s_->p[y_++]; else o_.p[t_++] = s_->p[x_++]; } \
+            while (x_ < m_) o_.p[t_++] = s_->p[x_++]; \
+            while (y_ < e_) o_.p[t_++] = s_->p[y_++]; } \
+        __typeof__(*s_) z_ = *s_; *s_ = o_; o_ = z_; } } while (0)
+
+// ---- tie.c, fasten.c
+Why tie_make(Mem *m, const RTie *t, const Mesh *on, unsigned threads, Mesh *out);
+D3s tie_hung(Mem *m, D3s pts, double sag);
+Why fasten_make(Mem *m, const RFasten *f, const Mesh *a, const Mesh *b, unsigned threads, Mesh *out);

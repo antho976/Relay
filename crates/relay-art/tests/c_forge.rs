@@ -22,7 +22,7 @@ use relay_art::model::Op;
 use relay_art::recipe::{Shape, Solid};
 use said::{made_up, recipes, run};
 use solids::mesh::c::{CMesh, List, Mem};
-use solids::mesh::{same, take};
+use solids::mesh::{give, same, take};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::ffi::{c_char, c_void, CStr};
@@ -41,6 +41,10 @@ extern "C" {
     fn forge_written();
     fn forge_mats(m: *mut Mem, t: *const c_void) -> List<CMat>;
     fn forge_make(m: *mut Mem, f: *const c_void, by: *const Needs, out: *mut CMesh) -> *const c_char;
+    fn recipe_way_RTie() -> *const Way;
+    fn recipe_way_RFasten() -> *const Way;
+    fn forge_tied(m: *mut Mem, t: *const c_void, on: *const CMesh, by: *const Needs, out: *mut CMesh) -> *const c_char;
+    fn forge_fastened(m: *mut Mem, t: *const c_void, a: *const CMesh, b: *const CMesh, by: *const Needs, out: *mut CMesh) -> *const c_char;
     fn forge_hangs(t: *const c_void) -> *const c_char;
 }
 fn words(p: *const c_char) -> String { if p.is_null() { String::new() } else { unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned() } }
@@ -102,6 +106,43 @@ fn hold(t: &Thing, threads: u32) -> Result<usize, String> {
     if hangs != t.hangs().unwrap_or("") { return Err(format!("hangs as {:?}, and the C {hangs:?}", t.hangs())) }
     Ok(n)
 }
+
+/// What one of them says or makes beside the other.
+fn beside(rust: impl FnOnce() -> Result<relay_mesh::Mesh, String>, c: impl FnOnce(&mut Mem, &mut CMesh) -> *const c_char) -> Result<usize, String> {
+    let mut mem = Mem::new();
+    let mut out: CMesh = unsafe { std::mem::zeroed() };
+    let why = words(c(&mut mem, &mut out));
+    let Ok(rust) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(rust)) else { FELL.fetch_add(1, Relaxed); return Ok(0) };
+    match rust {
+        Ok(x) => { if !why.is_empty() { return Err(format!("the C says {why}")) } apart(&x, &take(&out)).map_or(Ok(()), Err)?; same("", &x, &take(&out)); Ok(x.vertices()) }
+        Err(e) => if e == why { Ok(0) } else { Err(format!("{e:?}, and the C {why:?}")) },
+    }
+}
+/// What is fastened to something: a wire, a strap, or what holds two together.
+fn hold_on(o: &Op, threads: u32) -> Result<usize, String> {
+    let made = |s: &Shape| art::model::mesh_of(s, &art::solid::Files::default());
+    match o {
+        Op::Tied(t) => { let on = made(&t.on)?; let (g, c) = (give(&on), told(unsafe { recipe_way_RTie() }, &format!("{t:?}"))); beside(|| art::forge::tie::make(t, &on), |m, out| unsafe { forge_tied(m, c.at(), &g.m, &needs(threads), out) }) }
+        Op::Fasten(f) => { let (a, b) = (made(&f.a)?, made(&f.b)?); let (ga, gb, c) = (give(&a), give(&b), told(unsafe { recipe_way_RFasten() }, &format!("{f:?}"))); beside(|| art::forge::fasten::make(f, &a, &b), |m, out| unsafe { forge_fastened(m, c.at(), &ga.m, &gb.m, &needs(threads), out) }) }
+        _ => unreachable!(),
+    }
+}
+fn held_on(of: Vec<(String, String)>) {
+    if std::env::var("SAY").is_err() { std::panic::set_hook(Box::new(|_| {})) }
+    let only = std::env::var("ONLY").unwrap_or_default();
+    let all: Vec<(String, String, Op)> = of.par_iter().flat_map_iter(|(name, source)| all_steps(source).into_iter().filter(|o| matches!(o, Op::Tied(_) | Op::Fasten(_))).map(|o| (format!("{o:?}"), name.clone(), o)).collect::<Vec<_>>()).collect();
+    let mut seen = BTreeSet::new();
+    let all: Vec<_> = all.into_iter().map(|(k, n, o)| (k, n, match &o { Op::Tied(t) => match &t.what { art::forge::tie::Line::Wire { ends, .. } => format!("wire {ends}"), _ => "strap".into() }, Op::Fasten(f) => f.kind.clone(), _ => String::new() }, o)).filter(|(k, _, what, _)| what.contains(&only) && seen.insert(k.clone())).collect();
+    println!("{} things", all.len());
+    tell(all.par_iter().enumerate().map(|(i, (_, n, what, o))| {
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| hold_on(o, [1, 8][i % 2])));
+        (what.clone(), n.clone(), r.unwrap_or_else(|e| Err(e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_default())))
+    }).collect());
+}
+#[test]
+fn the_recipes_joints() { held_on(recipes()) }
+#[test]
+fn made_up_joints() { held_on(said::joints(std::env::var("MANY").ok().and_then(|n| n.parse().ok()).unwrap_or(40))) }
 
 /// Every step in a shape, the lowest first.
 fn steps(s: &Shape, out: &mut Vec<Op>) {
