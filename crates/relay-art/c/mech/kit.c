@@ -119,7 +119,7 @@ static KitOn lit(Kit *k) {
     for (size_t i = 0; i < COUNT(MORE); i++) {
         const char *name = rig_words(k->m, "light_%s%s", MORE[i], k->on.bone); const MechBone *b = bone_named(k, name);
         if (b && len(sub(b->sink, sink)) > 1e-5f) continue;
-        if (!b) { const MechBone *host = bone_named(k, k->on.bone); if (!host) give_up("a robot: a light on no bone"); PUSH(k->m, k->bones, ((MechBone){name, k->on.bone, host->at, true, sink})); }
+        if (!b) { const MechBone *host = bone_named(k, k->on.bone); if (!host) give_up("a robot: a light on no bone"); V3 at = host->at; PUSH(k->m, k->bones, ((MechBone){name, k->on.bone, at, true, sink})); }
         return (KitOn){name, 0};
     }
     give_up("a robot: too many lights on one bone");

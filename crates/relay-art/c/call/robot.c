@@ -38,9 +38,9 @@ static bool robot(Bound *b, RRobot *out) {
     }
     uint32_t legs = count(b, "legs", 8, 1), least_ = mech_least(k->name);
     if (has(b, "legs") && strcmp(k->name, "spider") != 0) star_fail(s, "%s is for a spider: a %s has the legs it has", call_what(b, "legs"), k->name);
-    if (legs != 4 && legs != 6 && legs != 8) star_fail(s, "%s is 4, 6 or 8, not %u", call_what(b, "legs"), legs);
+    if (legs != 4 && legs != 6 && legs != 8) star_fail(s, "%s is 4, 6 or 8, not %i", call_what(b, "legs"), (int64_t)legs);
     double tris = real(b, "tris", (double)k->tris);
-    if (tris < (double)least_) star_fail(s, "%s is %u at least for a %s: for fewer, done(lods=[.3]) thins the whole", call_what(b, "tris"), least_, k->name);
+    if (tris < (double)least_) star_fail(s, "%s is %i at least for a %s: for fewer, done(lods=[.3]) thins the whole", call_what(b, "tris"), (int64_t)least_, k->name);
     *out = (RRobot){.kind = recipe_words(k->name), .number = number, .legs = legs, .tris = tris < 400000. ? (uint32_t)most(tris, 0.) : 400000};
     out->height = forged_within(b, "height", k->height, k->height * 0.1, k->height * 10.);
     return !BAD;
@@ -48,6 +48,8 @@ static bool robot(Bound *b, RRobot *out) {
 /// How the letters on it are written: as this recipe has them written.
 static const char *written(void *of, Mem *m, const char *text_, double size, const char *font, double spacing, double align, double wide, void *out) {
     Star *s = of; const CallHelp *h = store(s)->help; CallRegions r = {0}; ForgeLetters l = {0};
+    // No letters are none, which is no mistake here.
+    if (!forged_bare(recipe_words(text_)).n) return "there is nothing to write";
     if (!h->text || !h->text(s, recipe_words(text_), size, recipe_words(font), spacing, align, wide, &r)) return "it cannot be written";
     for (size_t i = 0; i < r.n; i++) {
         ForgeLetter a = {.outer = r.p[i].outer};
@@ -84,7 +86,7 @@ void call_robot(RFigureRecipe *f, Bound *b, RSpan at) {
     for (size_t i = 0; i < N && !own; i++) if (!strcmp(mech_COATS[i].name, usual)) own = &mech_COATS[i];
     if (!own) give_up("a robot: no paint of that name");
     MechCoat c = {.size = count(b, "size", 0, 0), .has_size = has(b, "size")};
-    if (c.has_size && c.size != 256 && c.size != 512 && c.size != 1024 && c.size != 2048 && c.size != 4096) star_fail(s, "%s is 256, 512, 1024, 2048 or 4096, not %u", call_what(b, "size"), c.size);
+    if (c.has_size && c.size != 256 && c.size != 512 && c.size != 1024 && c.size != 2048 && c.size != 4096) star_fail(s, "%s is 256, 512, 1024, 2048 or 4096, not %i", call_what(b, "size"), (int64_t)c.size);
     c.paint = hue(b, "paint", own->paint, words, N);
     c.trim = hue(b, "trim", own->trim, words, N);
     c.mark = hue(b, "mark", own->mark, words, N);
@@ -162,3 +164,10 @@ CALL(robot_kit) {
 }
 const Native call_ROBOTS[1] = {TAKES("robot", robot_kit)};
 const size_t call_N_ROBOTS = COUNT(call_ROBOTS);
+
+const char *call_robot_like(Star *s, const RPart *p) {
+    const RForged *f = forge_of(&p->shape);
+    if (!f || f->what.is != FORGED_THING_ROBOT) return forge_like(store(s)->m, &p->shape, NULL);
+    // A part on a figure's bone is called what it is of; to know it by its number the robot would be built again.
+    return mech_plain(f->what.robot->piece < MECH_WHOLE ? call_say(s, "%.*s", (int)p->mat.n, p->mat.p) : mech_made_of(f->what.robot, NULL));
+}

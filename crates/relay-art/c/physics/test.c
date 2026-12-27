@@ -80,7 +80,7 @@ static void world(uint32_t *s, size_t n, int many, unsigned threads) {
     w.wind = some(s, next(s) % 2 ? 6. : 0.);
     for (size_t i = 0; i < n; i++) { double x = from(s, -.8, .8), y = from(s, -.8, .8), z = from(s, .3, 1.) + (double)i * .12; thrown(&w, s, sp3(s, x, y, z), next(s)); }
     // A chain from a hook, and pairs held in each way.
-    size_t up = phworld_add(&w, phbody_fixed(m, "hook", NULL, (DPose){d3(2., 0., 2.), DQ_STILL}));
+    size_t up = phworld_add(&w, phbody_fixed(m, "hook", FRESH(m, Convexes), (DPose){d3(2., 0., 2.), DQ_STILL}));
     for (size_t i = 0; i < 6; i++) {
         D3 at = d3(2. + (double)i * .1, 0., 2.); size_t b = thrown(&w, s, at, 1);
         PhJoint j = phworld_joint(&w, up, b, (DPose){at, DQ_STILL});
@@ -221,7 +221,7 @@ static Figure body(Mem *m, uint32_t *s) {
     mesh_set(m, &f.mesh, "mat", BY_FACE, &mat); mesh_set(m, &f.mesh, "part", BY_FACE, &part);
     PUSH(m, f.mats, "Skin"); PUSH(m, f.parts, "");
     for (int c = 0; c < 2; c++) {
-        Clip k = {.name = c ? "Walk" : "Stand", .fps = 30.f, .looped = c, .stage = stage_of(NULL)};
+        Clip k = {.name = c ? "Walk" : "Stand", .fps = 30.f, .looped = c, .stage = &stage_NONE};
         for (size_t i = 0; i < 13; i++) { Pose p = rig_rest(m, &f); for (size_t j = 1; j < p.n; j++) p.p[j].r = quat_norm(quat_mul(quat_axis(v3(1.f, 0.f, 0.f), (float)sp(s, (double)(sinf((float)i * .5236f + (float)j) * .15f))), p.p[j].r)); PUSH(m, k.frames, p); }
         PUSH(m, f.clips, k);
     }

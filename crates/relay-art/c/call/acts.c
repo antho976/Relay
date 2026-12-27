@@ -9,7 +9,7 @@ bool call_word(Star *s, Text w, const char *const *all, size_t n, const char *wh
     star_fail(s, "%s is %t, not %q%s", what, call_listed(s, all, n), w, near ? call_say(s, "; did you mean %s?", near) : "");
     return false;
 }
-static int side_of(Star *s, Text t) { return hand_side(call_ended(s, t)); }
+static int side_of(Star *s, Text t) { return fingers_side(call_ended(s, t)); }
 static Text hand_named(Bound *b, const char *n) { Star *s = b->s; Text h = text(b, n, "hand_r"); if (!BAD && side_of(s, h) < 0) star_fail(s, "%s is \"hand_l\" or \"hand_r\", not %q", call_what(b, n), h); return h; }
 static RGripKindOpt kind_of(Bound *b) {
     Star *s = b->s;
@@ -39,7 +39,7 @@ Val call_hold_hand(CALL_ARGS) {
     UNUSED_;
     OPTIONS(b, "hand", 2, "hand", "pose", "both");
     RFigureRecipe *f = call_figure(s, self); Text hand = hand_named(&b, "hand"), pose = text(&b, "pose", ""); RSpan at = here(s);
-    if (BAD || !WORD(pose, hand_READY, "hand() `pose`")) return WRONG_;
+    if (BAD || !WORD(pose, fingers_READY, "hand() `pose`")) return WRONG_;
     RTexts all = hands(&b, hand);
     if (!f || BAD) return WRONG_;
     for (size_t i = 0; i < all.n; i++) ADD(f->holds, (RHoldRecipe){.hand = AT(all, i), .seat = true, .pose = {true, pose}, .span = at});
@@ -105,8 +105,8 @@ DO(look, "look", 0, "at", "way", "up", WITH)
     return play(&b, self, o);
 }
 DO(strike, "strike", 0, "kind", "at", "hand", "far", "high", WITH)
-    RPlay o = played(PLAY_WHAT_STRIKE); const char *all[COUNT(show_STRIKES) + COUNT(beast_STRIKES)];
-    for (size_t i = 0; i < COUNT(all); i++) all[i] = i < COUNT(show_STRIKES) ? show_STRIKES[i] : beast_STRIKES[i - COUNT(show_STRIKES)];
+    RPlay o = played(PLAY_WHAT_STRIKE); const char *all[COUNT(show_STRIKES) + COUNT(creature_STRIKES)];
+    for (size_t i = 0; i < COUNT(all); i++) all[i] = i < COUNT(show_STRIKES) ? show_STRIKES[i] : creature_STRIKES[i - COUNT(show_STRIKES)];
     o.kind = text(&b, "kind", "slash");
     if (BAD || !WORD(o.kind, all, "strike() `kind`")) return WRONG_;
     if (!recipe_is(o.kind, "pounce")) for (int i = 0; i < 2; i++) if (has(&b, i ? "high" : "far")) STOP("strike() `%s` is of a \"pounce\", in metres; %q has at= what it hits", i ? "high" : "far", o.kind);
@@ -125,8 +125,8 @@ DO(jump, "jump", 0, "high", "far", "way", "part", WITH)
 DO(hurt, "hurt", 0, "way", "kind", "far", WITH) NAMES(PARTS, "body", "head") RPlay o = played(PLAY_WHAT_HIT); o.kind = text(&b, "kind", "body"); WORD(o.kind, PARTS, "hurt() `kind`"); o.way = way(&b, "way", (RRealOpt){true, 0.}); o.far = maybe(&b, "far"); return play(&b, self, o); }
 DO(fall, "fall", 0, "kind", "side", WITH) RPlay o = played(PLAY_WHAT_FALL); o.kind = text(&b, "kind", "back"); WORD(o.kind, show_FALLS, "fall() `kind`"); o.side = side(&b, "side"); return play(&b, self, o); }
 DO(gesture, "gesture", 1, "kind", "at", "hand", "way", "up", "count", WITH)
-    RPlay o = played(PLAY_WHAT_GESTURE); const char *all[COUNT(show_GESTURES) + COUNT(beast_GESTURES)];
-    for (size_t i = 0; i < COUNT(all); i++) all[i] = i < COUNT(show_GESTURES) ? show_GESTURES[i] : beast_GESTURES[i - COUNT(show_GESTURES)];
+    RPlay o = played(PLAY_WHAT_GESTURE); const char *all[COUNT(show_GESTURES) + COUNT(creature_GESTURES)];
+    for (size_t i = 0; i < COUNT(all); i++) all[i] = i < COUNT(show_GESTURES) ? show_GESTURES[i] : creature_GESTURES[i - COUNT(show_GESTURES)];
     o.kind = text(&b, "kind", ""); WORD(o.kind, all, "gesture() `kind`");
     o.at = spot_may(&b, "at", "gesture() `at`"); o.side = side(&b, "hand"); o.way = way(&b, "way", (RRealOpt){0}); o.high = maybe(&b, "up"); o.count = count(&b, "count", 1, 1); if (o.count > 200) o.count = 200;
     return play(&b, self, o);
@@ -204,7 +204,7 @@ DO(grip, "grip", 2, "hand", "what", "start", "end", "to", "carry", "at", "axis",
 }
 DO(hand, "hand", 2, "hand", "pose", "start", "end", "fade", "much", "both")
     Text hand = hand_named(&b, "hand"), pose = text(&b, "pose", ""); RGrab o = {.what = T(""), .pose = {true, pose}};
-    if (BAD || !WORD(pose, hand_READY, "hand() `pose`")) return WRONG_;
+    if (BAD || !WORD(pose, fingers_READY, "hand() `pose`")) return WRONG_;
     RTexts all = hands(&b, hand);
     o.start = most(real(&b, "start", 0.), 0.); o.end = maybe(&b, "end");
     if (has(&b, "fade")) o.reach = (RRealOpt){true, call_over_none(s, real(&b, "fade", 0.18), "hand() `fade`")};
