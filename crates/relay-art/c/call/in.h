@@ -136,3 +136,6 @@ Val call_missing(Star *s, const char *kind, Text name);
 Val call_missing_on_solid(Star *s, Val v, Text name);
 extern const Param call_OPTIONS[2];                           // *args, **kwargs
 #define TAKES(name, fn) {name, fn, call_OPTIONS, 2, NULL, NULL}
+
+extern const char *const call_VEHICLE[8];                                   // the words of f.vehicle(); forge.vehicle() has all but the last
+void call_vehicle(Bound *b, RVehicleSpec *out);                             // src/star_vehicle.rs `spec`, in room.c. What is wrong is told

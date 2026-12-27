@@ -1,6 +1,9 @@
 // `Figure(name)` in a recipe: src/star_figure.rs, all it says of the figure itself; what it says of a clip is in clip.c. Calls are only noted
 // here, as those of an asset are. What the forge does to a figure is in worn.c, flesh and beasts in flesh.c and beast.c.
 #include "call/figure.h"
+#include "call/hair.h"
+#include "groom/groom.h"
+#include "vehicle/vehicle.h"
 #include "beast/beast.h"
 #include "human/head.h"
 
@@ -403,10 +406,9 @@ CALL(do_texture) {
     UNUSED_;
     RFigureRecipe *f = call_figure(s, self); RTexture *t = f ? call_texture(s, a) : NULL;
     if (!t) return WRONG_;
-    // star_groom `usual`: the fur a beast has unasked.
-    if (f->beast && !f->beast->strands) return call_later(s, "the texture() of a beast");
     f->texture = t;
-    return self;
+    call_coat_usual(s, f);
+    return BAD ? WRONG_ : self;
 }
 CALL(do_body) { UNUSED_; const RFigureRecipe *f = call_figure(s, self); RShape o; return f && call_body_of(s, f, &o) ? call_solid(s, o) : WRONG_; }
 NAMES(DONE, "ao", "sharp", "lods", "full", "tris")
@@ -437,19 +439,75 @@ CALL(do_clip) {
     return star_host(s, &call_CLIP, NEW(CallClip, (CallClip){((const Handle *)self.host->of)->index, f->clips.n - 1, o.name}));
 }
 
+// ---- hair
+CALL(do_hair) {
+    UNUSED_;
+    BOUND(b);
+    if (!star_bind(s, &b, "hair", call_HAIR, COUNT(call_HAIR), 1, a[0], a[1])) return WRONG_;
+    call_hair_named(&b);
+    RFigureRecipe *f = BAD ? NULL : call_figure(s, self); RSpan at = here(s);
+    if (!f) return WRONG_;
+    RHumanRecipe *h = f->human; size_t n = 0; RGroomRecipes grown = {0};
+    if (!h) STOP("hair() grows on a human() body; on another, groom() with lines=, or add() a solid");
+    bool toon = recipe_is(h->kind, "toon"), solid = flag(&b, "solid", toon), brows = false, lashes = false, plain = solid || toon;
+    if (BAD) return WRONG_;
+    for (size_t i = 0; i < f->grooms.n; i++) if (!f->grooms.p[i].hair) f->grooms.p[n++] = f->grooms.p[i];
+    f->grooms.n = n;
+    RD3Opt color = call_hair_said(&b);
+    if (BAD) return WRONG_;
+    // The paint of thick locks is the body's: made already, it cannot have a colour that is said only now.
+    if (solid && color.is && f->hairs.is) STOP("hair() says a colour after tex.body() has painted %t: call hair() before texture(), or say tex.body(f, hair=...)", f->name);
+    h->hair = (RHumanHairOpt){0};
+    if (solid) h->hair = (RHumanHairOpt){true, call_human_hair(&b, color)};
+    if (BAD) return WRONG_;
+    for (size_t i = 0; i < f->grooms.n; i++) { brows |= recipe_is(f->grooms.p[i].kind, "brows"); lashes |= recipe_is(f->grooms.p[i].kind, "lashes"); }
+    h->bare_brow = !plain || brows; h->bare_lid = !plain || lashes;
+    if (!solid) grown = call_hair(&b, at);
+    for (size_t i = 0; i < grown.n; i++) ADD(f->grooms, grown.p[i]);
+    return BAD ? WRONG_ : self;
+}
+METHOD(do_groom, "groom", call_GROOM, 0,
+    RGroomRecipe g = call_groom(&b, at, NULL, f->beast != NULL); RHumanRecipe *h = f->human;
+    if (BAD) return WRONG_;
+    if (f->beast && !g.on.is && !g.lines.n && (recipe_is(g.kind, "fur") || recipe_is(g.kind, "mane"))) { call_coat(s, f, &g); return BAD ? WRONG_ : self; }
+    if (h && h->hair.is && groom_scalp(&g.style) && !g.on.is) STOP("%t has hair(solid=True) already, thick locks as plain mesh: groom() is instead of it", f->name);
+    if (h) { h->bare_brow |= recipe_is(g.kind, "brows"); h->bare_lid |= recipe_is(g.kind, "lashes"); }
+    ADD(f->grooms, g);)
+
+// ---- a vehicle whole: its parts, a bone for each that moves, points to hold on to, its paint and its clips (src/star_vehicle.rs)
+METHOD(do_vehicle, "vehicle", call_VEHICLE, 1,
+    RVehicleSpec v = {0}; call_vehicle(&b, &v); bool clips = flag(&b, "clips", !v.wrecked); Mem *m = store(s)->m;
+    if (BAD) return WRONG_;
+    if (f->base || f->bones.n) STOP("vehicle() comes first: it makes the bones, and %t already has some", f->name);
+    const Craft *rig = vehicle_built(m, &v); VehicleBones bones = vehicle_bones(rig); VehiclePoints points = vehicle_points(rig);
+    ADD(f->bones, (RBoneRecipe){.name = recipe_words("root"), .at = {.is = SPOT_AT}, .span = at});
+    for (size_t i = 0; i < bones.n; i++) { const VehicleBone *x = &bones.p[i]; ADD(f->bones, (RBoneRecipe){.name = recipe_words(x->name), .parent = {true, recipe_words(x->parent)}, .at = {.is = SPOT_AT, .at = x->at}, .span = at}); }
+    for (size_t i = 0; i < points.n; i++) { const VehiclePoint *x = &points.p[i]; ADD(f->bones, (RBoneRecipe){.name = recipe_words(x->name), .parent = {true, recipe_words(x->bone)}, .at = {.is = SPOT_AT, .at = x->at}, .rot = x->rot, .socket = true, .span = at}); }
+    for (size_t i = 0; i < vehicle_parts(rig); i++) {
+        VehiclePart p = vehicle_part(rig, i, v.kind, v.look.state); RWorn w = {0};
+        if (!p.tris) continue;
+        w.part = (RPart){.mat = recipe_words(p.mat), .xf = xf_scale(d3(1., 1., 1.)), .grain = p.grain, .uv = UV_BOX, .uvscale = 1., .span = at};
+        w.part.shape = solid_of(s, (RSolid){.is = SOLID_MODEL, .model = NEW(ROp, (ROp){.is = OP_VEHICLE, .vehicle = {v, (uint16_t)i}})});
+        w.bone = (RTextOpt){true, recipe_words(p.bone)}; ADD(f->parts, w);
+    }
+    if (clips) { RClipRecipes c = vehicle_clips(m, rig, v.kind, at); for (size_t i = 0; i < c.n; i++) ADD(f->clips, c.p[i]); }
+    // Smoother from farther off, unless done() says how.
+    if (!f->done) { RFinish o = {.ao = 0.1, .sharp = 40.}; ADD(o.lods, 0.5); ADD(o.lods, 0.2); ADD(o.lods, 0.06); f->done = NEW(RFinish, o); })
+
 METHOD(do_plate, "plate", call_PLATE, 2, call_plate(f, &b, at);)
 METHOD(do_armor, "armor", call_ARMOR, 2, call_armor(f, &b, at);)
 METHOD(do_helmet, "helmet", call_HELMET, 2, call_helmet(f, &b, at);)
 METHOD(do_gun, "gun", call_GUN, 0, call_gun(f, &b, at);)
 METHOD(do_hat, "hat", call_HAT, 2, RShape on; if (call_body_of(s, f, &on)) call_hat(f, &b, &on, at);)
 
-// Not here yet, and so told as such: strap, shoes, gloves, hair, groom, robot and vehicle.
+// Not here yet, and so told as such: strap, shoes, gloves and robot.
 static const Param PLACE[] = {{"place", P_TEXT}}, PATH[] = {{"path", P_TEXT}}, REST[] = {{"args", P_REST}};
 static const Native ON_FIGURE[] = {TAKES("bone", do_bone), TAKES("socket", do_socket), TAKES("plate", do_plate), TAKES("armor", do_armor), TAKES("helmet", do_helmet), TAKES("gun", do_gun), TAKES("hat", do_hat),
     TAKES("skeleton", do_skeleton), TAKES("human", do_human), TAKES("beast", do_beast), TAKES("fat", do_fat), TAKES("maw", do_maw), TAKES("eye", do_eye), TAKES("crust", do_crust), TAKES("horn", do_horn), TAKES("skin", do_skin),
     TAKES("stain", do_stain), TAKES("ink", do_ink), TAKES("twist", do_twist), TAKES("base", do_base), {"at", do_at, PARAMS(PLACE), NULL, NULL}, TAKES("line", do_line), TAKES("ring", do_ring), {"seams", do_seams, PARAMS(REST), NULL, NULL},
     TAKES("cap", do_cap), TAKES("egg", do_egg), TAKES("grow", do_grow), TAKES("add", do_add), TAKES("wear", do_wear), TAKES("panel", do_panel), TAKES("cord", do_cord), TAKES("chain", do_chain), TAKES("necklace", do_necklace),
     {"weights", do_weights, PARAMS(PATH), NULL, NULL}, TAKES("face", do_face), TAKES("eyes", do_eyes), TAKES("texture", do_texture), {"body", do_body, NULL, 0, NULL, NULL}, TAKES("done", do_done), TAKES("clip", do_clip),
+    TAKES("hair", do_hair), TAKES("groom", do_groom), TAKES("vehicle", do_vehicle),
     TAKES("grip", call_hold_grip), TAKES("hand", call_hold_hand), TAKES("locomotion", call_locomotion)};
 static Text show_figure(Star *s, Val v) { const Handle *h = v.host->of; Text t = show(s, recipe_way_Text(), &h->name); return SAY("Figure(%.*s)", TX(t)); }
 static Val attr_figure(Star *s, Val v, Text name) { return recipe_is(name, "name") ? star_text(s, ((const Handle *)v.host->of)->name) : call_missing(s, "Figure", name); }

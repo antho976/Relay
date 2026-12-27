@@ -391,15 +391,21 @@ m = physics.sim("AN_M")
 "#;
 /// Figures for what the forge puts on one: with nothing yet, with bones and a plate, with a gun for a body.
 const FIGURES: &str = r#"
-kit = forge.chest((.6, .4, .4))
-h = Figure("SK_H").human()
-b = Figure("SK_B").beast("wolf")
-c = h.clip("Own")
 f = Figure("SK_F")
 g = Figure("SK_G")
 g.bone("pelvis", at=(0, 0, 1)).bone("head", "pelvis", at=(0, 0, 1.2)).bone("hand_l", "pelvis", at=(.5, 0, 1)).bone("foot_l", "pelvis", at=(.1, 0, .1)).plate("backplate", "Bronze")
 w = Figure("SK_W").gun("revolver").socket("grip_z", "gun").armor(["vambrace", "gauntlet"], "Steel")
 "#;
+/// What a call needs before it: all of it before each took most of the time.
+fn before(line: &str) -> String {
+    let on = |all: &[&str]| all.iter().any(|x| line.starts_with(x));
+    let mut out = if on(&["f.", "g.", "w.", "Figure", "forge.hold", "forge.rig"]) { FIGURES.to_string() } else { String::new() };
+    if on(&["h.", "c."]) { out += "h = Figure(\"SK_H\").human()\n" }
+    if on(&["b."]) { out += "b = Figure(\"SK_B\").beast(\"wolf\")\n" }
+    if on(&["c."]) { out += "c = h.clip(\"Own\")\n" }
+    if line.contains("(kit") { out += "kit = forge.chest((.6, .4, .4))\n" }
+    out
+}
 /// What is put in place of an argument: too little, too much, of every wrong kind, and words nobody knows.
 const INSTEAD: &[&str] = &["None", "True", "0", "-1", "1", "2", "7", "100000", "0.5", "-0.25", "1e9", "1e300", "float(\"nan\")", "float(\"inf\")", "99999999999999999999", "\"\"", "\"x\"", "\"zz\"", "\"stel\"", "\"a/b\"", "()", "[]", "(1, 2)", "(1, 2, 3)", "(0, 0, 0)",
     "[(0, 0), (1, 1)]", "[(0, 0, 0), (1, 1, 1)]", "[(0, 0), (1, 0), (1, 1), (0, 1)]", "[(0, 0, 0), (1, 0, 0), (1, 1, 0), (1, 1, 1)]", "(1, \"x\")", "{}", "{\"a\": 1}", "lambda x: x", "lambda x, y: \"w\"", "lambda: 1", "a", "s", "xf()", "rng", "len", "solid", "[1, [2, 3]]", "\"\\u00e9\\n\"", "s.push(.01)"];
@@ -433,7 +439,7 @@ fn wrong_uses(calls: &str, seed: u32) -> Vec<(String, String)> {
     for (l, line) in calls.lines().enumerate().filter(|x| !x.1.trim().is_empty() && !x.1.starts_with('#')) {
         let (of, args) = pieces(line);
         let split = |a: &String| a.split_once('=').filter(|x| !x.0.contains(['(', '"', '[', ' '])).map(|x| (x.0.to_string(), x.1.to_string()));
-        let mut put = |args: &[String]| { let k = out.len(); out.push((format!("call {}.{k}", l + 1), format!("{BEFORE}{}keep({of}({}))\nkeep(1)\n", if ["f.", "g.", "w.", "h.", "b.", "c.", "Figure", "forge.hold", "forge.rig"].iter().any(|x| of.starts_with(x)) { FIGURES } else { "" }, args.join(", ")))) };
+        let mut put = |args: &[String]| { let k = out.len(); out.push((format!("call {}.{k}", l + 1), format!("{BEFORE}{}keep({of}({}))\nkeep(1)\n", before(line), args.join(", ")))) };
         put(&args);
         let with = |i: usize, v: String| { let mut a = args.clone(); a[i] = v; a };
         for i in 0..args.len() {
@@ -459,7 +465,7 @@ fn wrong_uses(calls: &str, seed: u32) -> Vec<(String, String)> {
 #[test]
 fn the_calls_themselves_are_right() {
     let whole = |t: String| t.lines().take_while(|l| *l != "# wrong as they stand").map(str::to_string).collect::<Vec<_>>();
-    let bad: Vec<_> = [whole(calls()), whole(forged()), whole(worn()), whole(bodies()), whole(clips())].concat().iter().filter(|l| !l.trim().is_empty() && !l.starts_with('#')).filter_map(|l| in_rust(&format!("{BEFORE}{FIGURES}keep({l})\n")).err().map(|e| format!("{l}: {}", e.message))).collect();
+    let bad: Vec<_> = [whole(calls()), whole(forged()), whole(worn()), whole(bodies()), whole(clips())].concat().iter().filter(|l| !l.trim().is_empty() && !l.starts_with('#')).filter_map(|l| in_rust(&format!("{BEFORE}{}keep({l})\n", before(l))).err().map(|e| format!("{l}: {}", e.message))).collect();
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 /// Weapons, guns and fittings (c/call/forge.c, arms.c, guns.c).
