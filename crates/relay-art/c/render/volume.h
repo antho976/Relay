@@ -24,7 +24,7 @@ size_t volume_bytes(const Air *a);
 /// Fire lights what is round it: put among the lights, as long as there are fewer than `most`, for paths to aim at.
 void volume_lamps(Air *a, Lamps *lights, size_t most);
 /// Works out the light in the air, once for the whole picture. `s` has this air as its own.
-void volume_light(Air *a, const Scene *s, const Eye *eye, const uint32_t size[2], const Rules *rules, uint32_t seed);
+void volume_light(Air *a, const RenderScene *s, const Eye *eye, const uint32_t size[2], const Rules *rules, uint32_t seed);
 /// For a scene to be handed: the same one before and after there is light in it.
 const SceneAir *volume_told(const Air *a);
 /// How much of a lamp's light gets from one end to the other.

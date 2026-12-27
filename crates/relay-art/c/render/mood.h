@@ -8,7 +8,7 @@
 #include "render/shoot.h"
 
 /// A place: three numbers, or the name of a thing, a material or a bone in the picture and how far off it.
-typedef struct { const char *of; V3 at; } Spot;
+typedef struct { const char *of; V3 at; } MoodSpot;
 
 typedef struct {
     float much;
@@ -21,7 +21,7 @@ typedef struct {
 } HazeAsk;
 
 typedef struct {
-    Spot from;
+    MoodSpot from;
     const char *kind;
     MaybeF size;
     float much;
@@ -39,7 +39,7 @@ typedef struct {
 typedef struct { V3 foot; float tall; } MoodFire;
 LIST(MoodFire, MoodFires);
 typedef struct { const char *kind; uint32_t many; float size; MaybeV3 color; float glow, blur; uint32_t seed; MoodFires fires; } MotesAsk;      // fires: where embers rise from
-typedef struct { bool placed; Spot at; MaybeF r; float width; V3 color; float power; const char *style; } HaloAsk;                             // placed: `at` is said
+typedef struct { bool placed; MoodSpot at; MaybeF r; float width; V3 color; float power; const char *style; } HaloAsk;                             // placed: `at` is said
 typedef struct { MaybeV3 from, to; float angle; Gobo gobo; V3 color; float power; } RaysAsk;
 typedef struct { const char *mood; V3 color, dark; float power; bool placed; float at[2]; uint32_t seed; } Behind;
 typedef struct { float warm, contrast, colour; V3 shadows, lights; float local; } Grade;
@@ -77,7 +77,7 @@ LIST(Hangs, Hangings);
 typedef struct { float lets; V3 light; } Mote;
 /// The light of all lamps that gets to `p` in the air, as much of it as goes on toward `to`, `g` of it ahead.
 typedef V3 (*MoodFloat)(const void *of, V3 p, V3 to, float g, uint32_t seed, uint32_t many);
-bool mood_mote(const Scene *s, const Hangs *h, MoodFloat floats, const void *of, Mote *out);
+bool mood_mote(const RenderScene *s, const Hangs *h, MoodFloat floats, const void *of, Mote *out);
 /// What mood_over will ask, one after another.
 Hangings mood_asks(Mem *m, const MotesAsk *a, const size_t size[2], const Eye *eye, const float part[4], float r, float t, float open);
 typedef bool (*MoodSees)(const void *of, const Hangs *h, Mote *out);

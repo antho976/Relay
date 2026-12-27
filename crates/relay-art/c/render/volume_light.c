@@ -62,7 +62,7 @@ static float goes_on(float g, float cos) {
 }
 /// The light of all lamps that gets to `p` in the air: with `to`, as much of it as goes on that way (`g` of it ahead); without, all of it over
 /// all ways.
-static V3 floating(const Scene *s, V3 p, const V3 *to, float g, uint32_t seed, uint32_t many) {
+static V3 floating(const RenderScene *s, V3 p, const V3 *to, float g, uint32_t seed, uint32_t many) {
     Odds odds;
     light_odds(&s->lights, p, NULL, &odds);
     V3 sum = {{0.f, 0.f, 0.f}};
@@ -73,7 +73,7 @@ static V3 floating(const Scene *s, V3 p, const V3 *to, float g, uint32_t seed, u
         V2 u = draw_two(&r);
         // Lamps are taken in turn, each as often as it is worth.
         float pick = ((float)i + draw_one(&r)) / (float)many;
-        Found f;
+        LampFound f;
         if (!trace_aim(s, p, &odds, leastf(pick, 0.999999f), u, r.when, &f)) continue;
         float far = f.aim.far == FLT_MAX ? FLT_MAX : f.aim.far * 0.9998f, k = to ? goes_on(g, -dot(f.aim.way, *to)) : all, share_ = 1.f;
         bool glass;
@@ -94,7 +94,7 @@ typedef struct { V3 d; float far; V3 light; } Ray;
 LIST(Ray, Rays);
 /// Of a room: the lamps' light at each place, and `rays` ways out of it, for those places that have any (`has`).
 typedef struct { Cell4s v; Rays rays; Flags has; } Solved;
-typedef struct { const Air *a; const Scene *s; const Rules *rules; const AirRoom *room; const AirHung *h; Solved *out; uint32_t seed, id, many; size_t rays; } Solve;
+typedef struct { const Air *a; const RenderScene *s; const Rules *rules; const AirRoom *room; const AirHung *h; Solved *out; uint32_t seed, id, many; size_t rays; } Solve;
 static bool some_of(const Solve *w, V3 p) {
     if (!w->h) return haze_even(&w->a->haze, p) > 0.f;
     // A place of the coarse net is worth something when any of its smoke is near.
@@ -152,18 +152,18 @@ static void gather_some(void *of, size_t from, size_t to) {
 }
 
 // ---- what of the lamps goes on to the eye, finely
-static V3 net_place(const AirNet *n, size_t i) {
+static V3 airnet_place(const AirNet *n, size_t i) {
     size_t w = n->n[0], h = n->n[1];
     float deep = n->near + (n->far - n->near) * (((float)(i / (w * h)) + 0.5f) / (float)n->n[2]), s[2], k = n->eye.flat ? 1.f : deep;
     eye_slope(&n->eye, ((float)(i % w) + 0.5f) / (float)w, ((float)(i / w % h) + 0.5f) / (float)h, s);
     return add(add(n->eye.at, mul(n->eye.back, -deep)), add(mul(n->eye.right, s[0] * k), mul(n->eye.up, s[1] * k)));
 }
-typedef struct { Air *a; const Scene *s; const Eye *eye; const AirHung *h; Cell4s *to; uint32_t seed, some, id; } ToEye;
+typedef struct { Air *a; const RenderScene *s; const Eye *eye; const AirHung *h; Cell4s *to; uint32_t seed, some, id; } ToEye;
 static V3 to_eye(const Eye *e, V3 p) { return e->flat ? e->back : unit(sub(e->at, p)); }
-static void net_some(void *of, size_t from, size_t to) {
+static void airnet_some(void *of, size_t from, size_t to) {
     const ToEye *w = of;
     for (size_t i = from; i < to; i++) {
-        V3 p = net_place(&w->a->net, i), way = to_eye(w->eye, p);
+        V3 p = airnet_place(&w->a->net, i), way = to_eye(w->eye, p);
         if (haze_even(&w->a->haze, p) <= 0.f) continue;
         V3 l = floating(w->s, p, &way, w->a->haze.ahead, strewn(w->seed ^ strewn((uint32_t)i ^ 0x6579)), w->some);
         AT(*w->to, i) = (Cell4){{l.c[0], l.c[1], l.c[2], 1.f}};
@@ -209,7 +209,7 @@ static void sum_some(void *of, size_t from, size_t to) {
         float long_ = deep * (n->eye.flat ? 1.f : sqrtf(1.f + s[0] * s[0] + s[1] * s[1]));
         for (size_t z = 0; z < d; z++) {
             size_t i = c + w * hi * z;
-            V3 p = net_place(n, i);
+            V3 p = airnet_place(n, i);
             float within = haze_within(h, p);
             if (within > 0.f) {
                 const Cell4 *b = &AT(n->v, i);
@@ -232,7 +232,7 @@ static void sum_some(void *of, size_t from, size_t to) {
         }
     }
 }
-static void net_lit(Air *a, const Scene *s, const Eye *eye, const uint32_t size[2], uint32_t seed, uint32_t some) {
+static void airnet_lit(Air *a, const RenderScene *s, const Eye *eye, const uint32_t size[2], uint32_t seed, uint32_t some) {
     const Haze *h = &a->haze;
     // As deep as the ball of haze is, from the eye on.
     float mid = -dot(sub(h->mid, eye->at), eye->back), near = mostf(mid - h->reach, h->reach * 1e-3f), far = mid + h->reach;
@@ -247,7 +247,7 @@ static void net_lit(Air *a, const Scene *s, const Eye *eye, const uint32_t size[
     size_t cols = n->n[0] * n->n[1];
     AirRoom room = {.n = {n->n[0], n->n[1], n->n[2]}};
     SIZED(&own, room.v, cols * n->n[2]);
-    share(room.v.n, 256, a->threads, net_some, &(ToEye){.a = a, .s = s, .eye = eye, .to = &room.v, .seed = seed, .some = some});
+    share(room.v.n, 256, a->threads, airnet_some, &(ToEye){.a = a, .s = s, .eye = eye, .to = &room.v, .seed = seed, .some = some});
     // What luck there was in single places goes; the edge of a beam is wider than that.
     settled(&room, a->threads);
     n->v = room.v;
@@ -267,7 +267,7 @@ static double more_in(const Cell4s *x, const Cell4s *y) {
     return sum;
 }
 static void cells_like(Mem *mem, Cell4s *to, const Cell4s *from) { SIZED(mem, *to, from->n); copy(to->p, from->p, from->n * sizeof(Cell4)); }
-void volume_light(Air *a, const Scene *s, const Eye *eye, const uint32_t size[2], const Rules *rules, uint32_t seed) {
+void volume_light(Air *a, const RenderScene *s, const Eye *eye, const uint32_t size[2], const Rules *rules, uint32_t seed) {
     enum { MOST = 28 };
     float fine = a->fine;
     // What the lamps give, all ways alike, and what each place sees all round it.
@@ -330,7 +330,7 @@ void volume_light(Air *a, const Scene *s, const Eye *eye, const uint32_t size[2]
 #undef REST
 #undef LAMPS
 #undef HUNG
-    if (a->hazy) net_lit(a, s, eye, size, seed, some);
+    if (a->hazy) airnet_lit(a, s, eye, size, seed, some);
     for (size_t k = 0; k < a->hung.n; k++) {
         AirHung *h = &a->hung.p[k];
         AirRoom room = h->eye;

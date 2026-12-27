@@ -29,10 +29,10 @@
 #include <stdlib.h>
 #include "render/aloft.h"
 #include "render/beside.h"
+#include "render/cover.h"
 #include "render/exr.h"
 #include "render/far.h"
 #include "render/hair.h"
-#include "render/lie.h"
 #include "render/rest.h"
 #include "render/took.h"
 #include "render/mood.h"
@@ -108,7 +108,7 @@ static Material stuff(Mem *m, uint32_t kind, uint32_t *s) {
 }
 
 LIST(Mesh, Meshes);
-typedef struct { Scene scene; World world; Eye eye; Shot shot; V3 mid; } Set;
+typedef struct { RenderScene scene; World world; Eye eye; Shot shot; V3 mid; } Set;
 /// `odd`: with what no recipe makes. `s` says all of it.
 static void set(Mem *m, Set *o, uint32_t *s, bool odd, unsigned threads) {
     Things things = {0}, later = {0};
@@ -181,7 +181,7 @@ static uint64_t drawn(uint32_t seed, bool odd, unsigned threads) {
     float long_ = (float)o.shot.size[0];
     shoot_bloom(&f, .1f, 1.f, long_, threads);
     meter_even(&f, .4f, 1.f, long_, threads);
-    Look look = meter_look(m, &f, 1.f, .7f);
+    MeterLook look = meter_look(m, &f, 1.f, .7f);
     take_f(&sum, look.stops); take_f(&sum, look.hold);
     for (size_t i = 0; i < f.light.n; i++) { take_v(&sum, AT(f.light, i)); take_f(&sum, AT(f.clear, i)); take_v(&sum, AT(f.glow, i)); }
     Print p = print_of(m, &f, (Tone)(seed % 4), 1.f, NULL, .5f, threads);
@@ -189,7 +189,7 @@ static uint64_t drawn(uint32_t seed, bool odd, unsigned threads) {
     Bytes b = print_png(m, &p, seed % 3 == 0, seed % 5 == 0, threads);
     for (size_t i = 0; i < b.n; i++) take(&sum, AT(b, i));
     float span[2] = {.5f, 5.f};
-    Relief r = sprite_of(m, &o.scene, &o.eye, o.shot.size, 3, span, threads);
+    RenderRelief r = sprite_of(m, &o.scene, &o.eye, o.shot.size, 3, span, threads);
     for (size_t i = 0; i < r.depth.px.n; i++) for (int k = 0; k < 4; k++) { take_f(&sum, AT(r.depth.px, i).c[k]); take_f(&sum, AT(r.normal.px, i).c[k]); }
     mem_close(m);
     return sum.h;
@@ -211,7 +211,7 @@ static void furnace(void) {
     Moments one = {0};
     PUSH(m, one, things);
     World w = world_even(m, v3(1.f, 1.f, 1.f));
-    Scene s = scene_new(m, &tables, one, 0.f, (Lamps){0}, &w, (Catch){0}, 2);
+    RenderScene s = scene_new(m, &tables, one, 0.f, (Lamps){0}, &w, (Catch){0}, 2);
     View v = eye_view();
     uint32_t px[2] = {16, 16};
     Eye eye = eye_fit(&v, px, b.at.p, b.at.n, v3(0.f, 0.f, 0.f), 1.f);
@@ -339,7 +339,7 @@ static uint64_t weathers(uint32_t many) {
         set(m, &o, &s2, i % 4 == 3, 2);
         Spray spray = {some(&s, 2.f), .5f + real(&s), real(&s)};
         float span[2] = {.5f, 40.f};
-        Far far;
+        FarAir far;
         far_new(m, &o.scene, &w, &air, &o.eye, o.shot.size, -1.f, span, .3f, &spray, i % 2, 1 + i % 4, &far);
         JsonOut told = json_out(m, false);
         w.ask.aired = i % 3 > 0; w.ask.air = air;
@@ -400,7 +400,7 @@ static uint64_t hairs(uint32_t many) {
         World w = world_even(m, v3(1.f, 1.f, 1.f));
         Lamps lights = {0};
         PUSH(m, lights, light_ball(v3(.3f, -.4f, .3f), .05f, v3(3.f, 3.f, 3.f)));
-        Scene scene = scene_new(m, &tables, moments, 0.f, lights, &w, (Catch){0}, 2);
+        RenderScene scene = scene_new(m, &tables, moments, 0.f, lights, &w, (Catch){0}, 2);
         scene.hair = &hooks;
         hair_name(&h, scene.mats.p, scene.mats.n);
         V3 box[2] = {v3(-.08f, -.08f, -.08f), v3(.08f, .08f, .08f)};
@@ -423,7 +423,7 @@ static uint64_t covers(uint32_t many) {
         uint32_t s = i + 90;
         RCover of = {.along = i % 3 == 1, .bands = i % 2 ? .5 : 0., .band = 2., .streaks = i % 4 ? .6 : 0., .stain = {{.2, .1, .1}}, .uneven = .5, .wear = .5, .dirt = .5, .wet = {i % 5 == 0, 0.}, .rain = {i % 2 == 0, 1.}, .seed = i};
         size_t n = 1 + i % 4;
-        LieTile tiles[4];
+        const Tile *tiles[4];
         for (size_t k = 0; k < n; k++) {
             // One draw of luck at a time: in what order several in one list are made is the compiler's own.
             double low = (double)real(&s), high = (double)real(&s);
@@ -437,17 +437,16 @@ static uint64_t covers(uint32_t many) {
                 p[j] = (Picture){side, side, px.p};
             }
             uint32_t x = next(&s);
-            tiles[k] = lie_tile(m, &p[0], x % 4 ? &p[1] : NULL, x % 8 < 4 ? &p[2] : NULL, i % 5 == 4);
+            tiles[k] = laid_tile(m, &p[0], x % 4 ? &p[1] : NULL, x % 8 < 4 ? &p[2] : NULL, i % 5 == 4);
         }
-        LieCover made = lie_cover(m, &of, tiles, n);
-        Cover hooks = lie_hooks(&made);
+        const Cover *made = laid_cover(m, &of, tiles, n);
         Set o;
         set(m, &o, &s, i % 6 == 5, 2);
-        for (size_t k = 0; k < o.scene.mats.n; k += 2) o.scene.mats.p[k].cover = &hooks;
+        for (size_t k = 0; k < o.scene.mats.n; k += 2) o.scene.mats.p[k].cover = made;
         Film f = shoot_film(m, &o.scene, &o.eye, &o.shot, NULL, 1 + i % 3);
         for (size_t k = 0; k < f.light.n; k++) take_v(&sum, f.light.p[k]);
         float dry[2];
-        lie_dry(&of, some(&s, 9.f), dry);
+        laid_dry(&of, some(&s, 9.f), dry);
         take(&sum, dry[0] > dry[1]);
         mem_close(m);
     }

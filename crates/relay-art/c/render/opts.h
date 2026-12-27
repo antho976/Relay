@@ -19,7 +19,7 @@ bool opts_v3(const Opts *o, const char *k, V3 *out);
 bool opts_nums(const Json *v, float *out, size_t n);                   // a list of just so many numbers
 bool opts_hex(Text s, V3 *out);                                        // "#ff8800", as a screen has it, in linear light
 V3 opts_a_color(Star *s, const Json *v, Text what);                    // the same, or three numbers of linear light
-Spot opts_a_spot(Star *s, const Json *v, Text what);                   // [x, y, z], a name, or "name^x,y,z"
+MoodSpot opts_a_spot(Star *s, const Json *v, Text what);                   // [x, y, z], a name, or "name^x,y,z"
 Text opts_say(Star *s, const char *how, ...) __attribute__((format(printf, 2, 3)));      // printf, in the run's own room
 Text opts_quoted(Star *s, Text t);                                     // as the Rust's {:?} has it
 Text opts_json(Star *s, const Json *v);                                // as it is written

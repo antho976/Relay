@@ -238,7 +238,7 @@ static void looked(void *of, size_t from, size_t to) {
 }
 
 static size_t sixteens(float cells) { return (whole_of(ceilf(cells)) + 15) / 16 * 16; }
-void burn_looks(const Burn *b, Steps steps, const float lo[2], const float wide_[2], const size_t size[2], unsigned threads, BurnEach each, void *of) {
+void burn_looks(const Burn *b, PlumeSteps steps, const float lo[2], const float wide_[2], const size_t size[2], unsigned threads, BurnEach each, void *of) {
     Mem own;
     mem_open(&own);
     Fire g = {.b = b, .base = b->base * b->cells, .slim = b->slim * b->cells, .most = 4.4f * b->cells / 77.f};

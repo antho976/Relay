@@ -57,14 +57,14 @@ static void prints(void *of, size_t from, size_t to) {
         float there = withinf(1.f - clear + clear * dark, 0.f, 1.f);
         // Light with nothing behind it (a glint on clear glass, a halo) brings its own cover.
         there = mostf(there, leastf(mostf(mostf(l.c[0], l.c[1]), l.c[2]), 1.f));
-        V4 *o = &AT(a->out->px, i);
+        RenderPixel *o = &AT(a->out->px, i);
         const V3 *b = a->on;
-        if (there < 1e-4f) { *o = b ? (V4){{b->c[0], b->c[1], b->c[2], 1.f}} : (V4){{0.f}}; continue; }
+        if (there < 1e-4f) { *o = b ? (RenderPixel){{b->c[0], b->c[1], b->c[2], 1.f}} : (RenderPixel){{0.f}}; continue; }
         V3 c = mul(print_tone(a->tone, mul(l, 1.f / there)), there);
-        *o = b ? (V4){{c.c[0] + b->c[0] * (1.f - there), c.c[1] + b->c[1] * (1.f - there), c.c[2] + b->c[2] * (1.f - there), 1.f}} : (V4){{c.c[0], c.c[1], c.c[2], there}};
+        *o = b ? (RenderPixel){{c.c[0] + b->c[0] * (1.f - there), c.c[1] + b->c[1] * (1.f - there), c.c[2] + b->c[2] * (1.f - there), 1.f}} : (RenderPixel){{c.c[0], c.c[1], c.c[2], there}};
     }
 }
-Print print_empty(Mem *m, size_t wide_, size_t high) { Print p = {.size = {wide_, high}}; SIZED(m, p.px, wide_ * high); FILL(p.px, ((V4){{0.f}})); return p; }
+Print print_empty(Mem *m, size_t wide_, size_t high) { Print p = {.size = {wide_, high}}; SIZED(m, p.px, wide_ * high); FILL(p.px, ((RenderPixel){{0.f}})); return p; }
 Print print_of(Mem *m, const Film *f, Tone tone, float exposure, const V3 *on, float shadow, unsigned threads) {
     Print p = {.size = {f->size[0], f->size[1]}};
     if (f->light.n != p.size[0] * p.size[1]) give_up("a film without its light");
@@ -77,7 +77,7 @@ Print print_glow(Mem *m, const Film *f) {
     Print p = {.size = {f->size[0], f->size[1]}};
     size_t n = f->glow.n < f->light.n ? f->glow.n : f->light.n;
     SIZED(m, p.px, n);
-    for (size_t i = 0; i < n; i++) { V3 g = f->glow.p[i]; p.px.p[i] = (V4){{g.c[0], g.c[1], g.c[2], leastf(mostf(mostf(g.c[0], g.c[1]), g.c[2]), 1.f)}}; }
+    for (size_t i = 0; i < n; i++) { V3 g = f->glow.p[i]; p.px.p[i] = (RenderPixel){{g.c[0], g.c[1], g.c[2], leastf(mostf(mostf(g.c[0], g.c[1]), g.c[2]), 1.f)}}; }
     return p;
 }
 
@@ -115,7 +115,7 @@ Print print_smaller(Mem *m, const Print *p, size_t wide_, size_t high, unsigned 
 }
 void print_put(Print *to, const Print *p, size_t x, size_t y) {
     size_t w = p->size[0];
-    for (size_t r = 0; w && r < p->size[1]; r++) copy(SPAN(to->px, (y + r) * to->size[0] + x, w), SPAN(p->px, r * w, w), w * sizeof(V4));
+    for (size_t r = 0; w && r < p->size[1]; r++) copy(SPAN(to->px, (y + r) * to->size[0] + x, w), SPAN(p->px, r * w, w), w * sizeof(RenderPixel));
 }
 
 /// Half a step of even unevenness, so a slow change of shade shows no bands. 16 bits with the high byte first; without how much is there
@@ -127,7 +127,7 @@ static void values(void *of, size_t from, size_t to) {
     size_t w = v->p->size[0], many = v->solid ? 3 : 4, step = v->deep ? 2 : 1;
     float top = v->deep ? 65535.f : 255.f;
     for (size_t i = from; i < to; i++) {
-        const V4 *p = &AT(v->p->px, i);
+        const RenderPixel *p = &AT(v->p->px, i);
         uint8_t *q = SPAN(*v->out, i * many * step, many * step);
         float a = withinf(p->c[3], 0.f, 1.f), o[4] = {0.f};
         if (a > 0.f) {
@@ -164,7 +164,7 @@ Bytes print_png(Mem *m, const Print *p, bool deep, bool soon, unsigned threads) 
 // ------------------------------------------------------------------ what its shape was
 /// Rays a pixel.
 #define RAYS 16
-typedef struct { const Scene *s; const Eye *eye; uint32_t seed; float from, deep; Relief *out; } Reliefs;
+typedef struct { const RenderScene *s; const Eye *eye; uint32_t seed; float from, deep; RenderRelief *out; } Reliefs;
 static void reliefs(void *of, size_t from, size_t to) {
     const Reliefs *a = of;
     const Eye *e = a->eye;
@@ -185,29 +185,29 @@ static void reliefs(void *of, size_t from, size_t to) {
             near += 1.f - withinf((off - a->from) / a->deep, 0.f, 1.f);
             on += 1.f;
         }
-        V4 *p = &AT(a->out->normal.px, i), *q = &AT(a->out->depth.px, i);
-        if (on == 0.f) { *p = *q = (V4){{0.f}}; continue; }
+        RenderPixel *p = &AT(a->out->normal.px, i), *q = &AT(a->out->depth.px, i);
+        if (on == 0.f) { *p = *q = (RenderPixel){{0.f}}; continue; }
         float there = on / (float)RAYS, dn = near / (float)RAYS;
         n = dot(n, n) > 1e-12f ? unit(n) : v3(0.f, 0.f, 1.f);
         // As a picture holds it, 0 to 1, times how much of it there is.
         for (int k = 0; k < 3; k++) p->c[k] = (n.c[k] * .5f + .5f) * there;
         p->c[3] = (1.f * .5f + .5f) * there;
-        *q = (V4){{dn, dn, dn, p->c[3]}};
+        *q = (RenderPixel){{dn, dn, dn, p->c[3]}};
     }
 }
-Relief sprite_of(Mem *m, const Scene *s, const Eye *eye, const uint32_t size[2], uint32_t seed, const float span[2], unsigned threads) {
-    Relief r = {print_empty(m, size[0], size[1]), print_empty(m, size[0], size[1])};
+RenderRelief sprite_of(Mem *m, const RenderScene *s, const Eye *eye, const uint32_t size[2], uint32_t seed, const float span[2], unsigned threads) {
+    RenderRelief r = {print_empty(m, size[0], size[1]), print_empty(m, size[0], size[1])};
     share(r.normal.px.n, 256, threads, reliefs, &(Reliefs){s, eye, seed, span[0], mostf(span[1] - span[0], 1e-9f), &r});
     return r;
 }
-Relief sprite_smaller(Mem *m, const Relief *r, size_t wide_, size_t high, unsigned threads) { return (Relief){print_smaller(m, &r->normal, wide_, high, threads), print_smaller(m, &r->depth, wide_, high, threads)}; }
+RenderRelief sprite_smaller(Mem *m, const RenderRelief *r, size_t wide_, size_t high, unsigned threads) { return (RenderRelief){print_smaller(m, &r->normal, wide_, high, threads), print_smaller(m, &r->depth, wide_, high, threads)}; }
 /// Numbers from 0 to 1 as a picture that says nothing of light: they are not to be taken for a colour.
 static void number(Mem *m, Bytes *b, float x, bool deep) {
     unsigned v = (unsigned)(mostf(withinf(x, 0.f, 1.f), 0.f) * (deep ? 65535.f : 255.f) + .5f);
     if (deep) PUSH(m, *b, (uint8_t)(v >> 8));
     PUSH(m, *b, (uint8_t)v);
 }
-void sprite_files(Mem *m, const Relief *r, bool bits16, bool down, Bytes out[2]) {
+void sprite_files(Mem *m, const RenderRelief *r, bool bits16, bool down, Bytes out[2]) {
     Bytes a = {0}, b = {0};
     for (size_t i = 0; i < r->normal.px.n; i++) {
         const float *p = r->normal.px.p[i].c;

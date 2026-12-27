@@ -96,7 +96,7 @@ static Lobes lobes_of(float rough, float uneven) {
     Lobes l = {.v = {stray_of(v0), stray_of(.25f * v0), stray_of(4.f * v0), stray_of(4.f * v0)}, .glance = 1.f, .round = 1.f};
     l.s = mostf(sqrtf(PI_F / 8.f) * (.265f * uneven + 1.194f * uneven * uneven + 5.372f * power(uneven, 22)), .01f);
     // The scales on a hair stand off it, toward the tip.
-    l.tilt[0][0] = sinf(radians(SCALES)); l.tilt[0][1] = cosf(radians(SCALES));
+    l.tilt[0][0] = sinf(to_radians(SCALES)); l.tilt[0][1] = cosf(to_radians(SCALES));
     for (int i = 1; i < 3; i++) { float a = l.tilt[i - 1][0], b = l.tilt[i - 1][1]; l.tilt[i][0] = 2.f * b * a; l.tilt[i][1] = b * b - a * a; }
     l.low = whole_to(-PI_F, l.s);
     l.all = whole_to(PI_F, l.s) - l.low;

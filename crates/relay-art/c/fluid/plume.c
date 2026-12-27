@@ -403,7 +403,7 @@ static bool stands_now(Blow *g, const PlumeStand *stand, Mem *ours, unsigned thr
     return lost;
 }
 
-void plume_blow(const Plume *p, Steps steps, PlumeStands stands, unsigned threads, PlumeEach each, void *of) {
+void plume_blow(const Plume *p, PlumeSteps steps, PlumeStands stands, unsigned threads, PlumeEach each, void *of) {
     if (!p->fine || p->points > UINT32_MAX) give_up("a plume that is none");
     Mem own, ours, mine;
     mem_open(&own);
@@ -516,7 +516,7 @@ static void kept(void *of, size_t i, const Cloud *c, const PlumeMoved *moved) {
     g->keep->put(g->keep->of, SPAN(g->keys, i * 32, 32), c);
     PUSH(g->mem, g->out, cloud_copy(g->mem, c));
 }
-Clouds plume_at(Mem *mem, const Plume *p, Steps steps, PlumeStands stands, unsigned threads, const PlumeKeep *keep) {
+Clouds plume_at(Mem *mem, const Plume *p, PlumeSteps steps, PlumeStands stands, unsigned threads, const PlumeKeep *keep) {
     Keeping g = {.mem = mem, .keep = keep};
     Text told = plume_told(mem, p);
     // It is what stood there up to its step that made it so.

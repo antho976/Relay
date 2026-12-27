@@ -6,11 +6,11 @@
 void scene_tables(SceneTables *out) { surface_shine(&out->shine); material_linear(&out->linear); }
 
 // ------------------------------------------------------------------ what is asked of it
-static inline bool about(const Scene *s, uint32_t tri) { return s->goes.is && tri >= s->goes.first; }
+static inline bool about(const RenderScene *s, uint32_t tri) { return s->goes.is && tri >= s->goes.first; }
 
 /// Where a triangle is at a moment, 0 to 1 through the time the picture takes.
-Tri3 scene_corners(const Scene *s, uint32_t tri, float when) { return about(s, tri) ? moving_tri(&s->goes.tree, tri - s->goes.first, when) : AT(s->tris, tri); }
-Tri3 scene_corners_of(const Scene *s, const On *m, float when) { return m->of == ONCE ? scene_corners(s, m->tri, when) : crowd_corners(&s->crowd, m->of, &AT(s->tris, m->tri)); }
+Tri3 scene_corners(const RenderScene *s, uint32_t tri, float when) { return about(s, tri) ? moving_tri(&s->goes.tree, tri - s->goes.first, when) : AT(s->tris, tri); }
+Tri3 scene_corners_of(const RenderScene *s, const CrowdMet *m, float when) { return m->of == ONCE ? scene_corners(s, m->tri, when) : crowd_corners(&s->crowd, m->of, &AT(s->tris, m->tri)); }
 
 static __attribute__((noinline)) Tri3 ways_then(const SceneGoes *g, uint32_t tri, float when) {
     // The last moment before, and how far on to the next: as `Moving` has it.
@@ -23,11 +23,11 @@ static __attribute__((noinline)) Tri3 ways_then(const SceneGoes *g, uint32_t tri
     for (int c = 0; c < 3; c++) { V3 a = scene_unpacked(n[0].v[c]), b = scene_unpacked(n[1].v[c]); o.p[c] = lerp(a, b, t); }
     return o;
 }
-Tri3 scene_ways_of(const Scene *s, const On *m, float when) {
+Tri3 scene_ways_of(const RenderScene *s, const CrowdMet *m, float when) {
     if (m->of != ONCE) return crowd_ways(&s->crowd, m->of, &AT(s->faces, m->tri).normal);
     return about(s, m->tri) ? ways_then(&s->goes, m->tri - s->goes.first, when) : AT(s->faces, m->tri).normal;
 }
-bool scene_tint(const Scene *s, const On *m, V3 *out) {
+bool scene_tint(const RenderScene *s, const CrowdMet *m, V3 *out) {
     if (m->of == ONCE) return false;
     const uint8_t *t = AT(s->crowd.put, m->of).tint.c;
     if ((t[0] & t[1] & t[2] & t[3]) == 255) return false;
@@ -35,30 +35,30 @@ bool scene_tint(const Scene *s, const On *m, V3 *out) {
     return true;
 }
 static float twice(const Tri3 *t) { return len(cross(sub(t->p[1], t->p[0]), sub(t->p[2], t->p[0]))); }
-bool scene_shrunk(const Scene *s, uint32_t tri, const Tri3 *now, float *out) {
+bool scene_shrunk(const RenderScene *s, uint32_t tri, const Tri3 *now, float *out) {
     if (!about(s, tri)) return false;
     *out = twice(&AT(s->tris, tri)) / mostf(twice(now), 1e-20f);
     return true;
 }
 
 typedef struct { OnSees sees; void *of; uint32_t by; } Ask;
-static bool ask(void *of, const Met *m) { const Ask *a = of; On o = {m->t, m->u, m->v, m->tri + a->by, ONCE}; return a->sees(a->of, &o); }
+static bool ask(void *of, const Met *m) { const Ask *a = of; CrowdMet o = {m->t, m->u, m->v, m->tri + a->by, ONCE}; return a->sees(a->of, &o); }
 /// The nearest triangle a ray meets at a moment, of those `sees` says yes to.
-bool scene_first(const Scene *s, V3 o, V3 d, float far, float when, OnSees sees, void *of, On *out) {
+bool scene_first(const RenderScene *s, V3 o, V3 d, float far, float when, OnSees sees, void *of, CrowdMet *out) {
     Ask a = {sees, of, 0};
     Met m;
     bool met = wide_first(&s->tree, 0, o, d, far, ask, &a, &m);
-    if (met) *out = (On){m.t, m.u, m.v, m.tri, ONCE};
+    if (met) *out = (CrowdMet){m.t, m.u, m.v, m.tri, ONCE};
     if (s->goes.is) {
         a.by = s->goes.first;
-        if (moving_first(&s->goes.tree, o, d, met ? out->t : far, when, ask, &a, &m)) { *out = (On){m.t, m.u, m.v, m.tri + a.by, ONCE}; met = true; }
+        if (moving_first(&s->goes.tree, o, d, met ? out->t : far, when, ask, &a, &m)) { *out = (CrowdMet){m.t, m.u, m.v, m.tri + a.by, ONCE}; met = true; }
     }
-    On c;
+    CrowdMet c;
     if (s->crowd.put.n && crowd_first(&s->crowd, o, d, met ? out->t : far, sees, of, &c)) { *out = c; met = true; }
     return met;
 }
 /// Whether a ray gets through at a moment: `lets` is asked about each triangle on the way until it says no.
-bool scene_passes(const Scene *s, V3 o, V3 d, float far, float when, OnSees lets, void *of) {
+bool scene_passes(const RenderScene *s, V3 o, V3 d, float far, float when, OnSees lets, void *of) {
     Ask a = {lets, of, 0};
     if (!wide_passes(&s->tree, 0, o, d, far, ask, &a)) return false;
     a.by = s->goes.first;
@@ -66,8 +66,8 @@ bool scene_passes(const Scene *s, V3 o, V3 d, float far, float when, OnSees lets
     return !s->crowd.put.n || crowd_passes(&s->crowd, o, d, far, lets, of);
 }
 static bool none(void *of, const Met *m) { (void)of; (void)m; return false; }
-static bool none_on(void *of, const On *m) { (void)of; (void)m; return false; }
-bool scene_clear(const Scene *s, V3 o, V3 d, float far, float when) {
+static bool none_on(void *of, const CrowdMet *m) { (void)of; (void)m; return false; }
+bool scene_clear(const RenderScene *s, V3 o, V3 d, float far, float when) {
     return wide_passes(&s->tree, 0, o, d, far, none, NULL) && (!s->goes.is || moving_passes(&s->goes.tree, o, d, far, when, none, NULL)) && (!s->crowd.put.n || crowd_passes(&s->crowd, o, d, far, none_on, NULL));
 }
 
@@ -247,11 +247,11 @@ LIST(Glow, Glowing);
 typedef struct { size_t from, to; const Thing *t; } Kind_;
 LIST(Kind_, Kinds);
 
-Scene scene_new(Mem *m, const SceneTables *tables, Moments moments, float least_, Lamps list, const World *world, Catch catch_, unsigned threads) {
+RenderScene scene_new(Mem *m, const SceneTables *tables, Moments moments, float least_, Lamps list, const World *world, Catch catch_, unsigned threads) {
     if (moments.n % 2 != 1) give_up("the same things, at an odd number of moments");
     for (size_t k = 0; k < moments.n; k++) if (AT(moments, k).n != AT(moments, 0).n) give_up("the same things, at an odd number of moments");
     const Things things = AT(moments, moments.n / 2);
-    Scene s = {.tables = tables, .catch_ = catch_};
+    RenderScene s = {.tables = tables, .catch_ = catch_};
     Going going = {0}; Glowing glows = {0}; Kinds kinds = {0};
     const Xf stays = xf_none();
     // What is there many times comes after all that is there once, in its own space.

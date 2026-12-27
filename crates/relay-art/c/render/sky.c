@@ -51,7 +51,7 @@ bool sky_air(const char *s, AirAsk *o) {
     return true;
 }
 V3 sky_way(const SkyAsk *a) {
-    float t = radians(a->sun[0] + a->ahead), u = radians(a->sun[1]), z = sinf(u), h = cosf(u);
+    float t = to_radians(a->sun[0] + a->ahead), u = to_radians(a->sun[1]), z = sinf(u), h = cosf(u);
     return v3(sinf(t) * h, cosf(t) * h, z);
 }
 
@@ -360,7 +360,7 @@ void sky_weather(Mem *m, const SkyAsk *a, const SkyGrain *g, unsigned threads, W
     *w = (Weather){.ask = *a, .grain = g, .way = sky_way(a), .moon = moon};
     w->air = skyward(m, k.dust * a->hazy, threads);
     w->turn = atan2f(w->way.c[0], w->way.c[1]);
-    float wind = radians(a->wind), lucks[7];
+    float wind = to_radians(a->wind), lucks[7];
     for (uint32_t i = 0; i < 7; i++) lucks[i] = luck_of(a->seed ^ 0xc10du ^ i * 0x9e3779b9u);
     if (k.heaps > 0.f && a->clouds > 0.f) {
         Mem own;
@@ -655,7 +655,7 @@ static V3 below(const Weather *w, V3 d, float fine) {
 static float soft(float x) { x = withinf(x, 0.f, 1.f); return x * x * (3.f - 2.f * x); }
 /// Ice, drawn out by the wind: too thin to have a side.
 static V3 iced(const Weather *w, V3 d, float cos, V3 l) {
-    float t = 8200.f / (d.c[2] + .035f), turn = radians(w->ask.wind + 24.f), s = sinf(turn), c = cosf(turn), x = d.c[0] * t, y = d.c[1] * t;
+    float t = 8200.f / (d.c[2] + .035f), turn = to_radians(w->ask.wind + 24.f), s = sinf(turn), c = cosf(turn), x = d.c[0] * t, y = d.c[1] * t;
     float a = (x * s + y * c) / 46000.f + (float)w->ask.seed * .37f, b = (y * s - x * c) / 6200.f;
     const SkyGrain *g = w->grain;
     V2 m = grain(g, a * .5f, b * .35f, .17f);
@@ -683,10 +683,10 @@ V3 sky_seen(const Weather *w, V3 d, float fine, float u, bool stars, bool disc) 
         l = add(l, v3(s * .9f, s * .95f, s * 1.1f));
     }
     float cos = dot(d, w->way);
-    if (disc && cos > .9999f) { float edge = cosf(radians(.27f)), wide_ = cosf(radians(.36f)); l = add(l, mul(sky_disc(w), withinf((cos - wide_) / (edge - wide_), 0.f, 1.f))); }
+    if (disc && cos > .9999f) { float edge = cosf(to_radians(.27f)), wide_ = cosf(to_radians(.36f)); l = add(l, mul(sky_disc(w), withinf((cos - wide_) / (edge - wide_), 0.f, 1.f))); }
     if (disc && cos > .6f) {
         // The air and the eye throw some of it about: a disc with a sharp edge on an even sky is no sun.
-        float a = degrees(acosf(withinf(cos, -1.f, 1.f)));
+        float a = to_degrees(acosf(withinf(cos, -1.f, 1.f)));
         float much = (.60f * expf(-a / .9f) + .17f * expf(-a / 4.f) + .040f * expf(-a / 13.f)) * (.6f + .4f * leastf(w->air.dust, 2.5f)) * (w->moon ? .35f : 1.f) * (1.f - sky_hid(w));
         l = add(l, mul(w->sun, much));
     }

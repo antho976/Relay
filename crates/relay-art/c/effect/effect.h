@@ -44,5 +44,5 @@ bool effect_draw(Mem *mem, const EffectAsk *ask, unsigned threads, EffectMade *o
 /// eye gets to it, its own light hot and warm, how much of it is there; half as large, how much light gets to it from four sides; and a
 /// quarter as large, how far it goes until the next, `goes` of a picture at the most. `on`: how much of it is left in a picture.
 typedef float (*EffectOn)(void *of, size_t i);
-bool effect_numbers(Mem *mem, const EffectAsk *ask, Steps steps, size_t cols, size_t one, float goes, EffectOn on, void *of, unsigned threads, Bytes out[3]);
+bool effect_numbers(Mem *mem, const EffectAsk *ask, PlumeSteps steps, size_t cols, size_t one, float goes, EffectOn on, void *of, unsigned threads, Bytes out[3]);
 void effect_card(const EffectAsk *ask, float out[3]);                    // how wide a square picture is, how high, how far under its source

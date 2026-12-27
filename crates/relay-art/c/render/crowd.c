@@ -137,8 +137,8 @@ Crowd crowd_new(Mem *m, CrowdManys of, size_t more, unsigned threads) {
     return c;
 }
 
-typedef struct { const Crowd *c; V3 o, d; OnSees sees; void *of; uint32_t i, first; bool met; On best; } Walk;
-static bool asked(void *of, const Met *m) { Walk *w = of; On q = {m->t, m->u, m->v, m->tri + w->first, w->i}; return w->sees(w->of, &q); }
+typedef struct { const Crowd *c; V3 o, d; OnSees sees; void *of; uint32_t i, first; bool met; CrowdMet best; } Walk;
+static bool asked(void *of, const Met *m) { Walk *w = of; CrowdMet q = {m->t, m->u, m->v, m->tri + w->first, w->i}; return w->sees(w->of, &q); }
 static inline const CrowdKind *at_box(Walk *w, uint32_t box, uint32_t *node, V3 *o, V3 *d) {
     Edge e = AT(w->c->parts, box);
     const CrowdPut *p = &AT(w->c->put, e.v[0]);
@@ -151,10 +151,10 @@ static float to_first(void *of, uint32_t box, float limit) {
     Walk *w = of; V3 o, d; uint32_t node; Met m;
     const CrowdKind *k = at_box(w, box, &node, &o, &d);
     if (!wide_first(&k->tree, node, o, d, limit, asked, w, &m)) return FLT_MAX;
-    w->met = true; w->best = (On){m.t, m.u, m.v, m.tri + w->first, w->i};
+    w->met = true; w->best = (CrowdMet){m.t, m.u, m.v, m.tri + w->first, w->i};
     return m.t;
 }
-bool crowd_first(const Crowd *c, V3 o, V3 d, float far, OnSees sees, void *of, On *out) {
+bool crowd_first(const Crowd *c, V3 o, V3 d, float far, OnSees sees, void *of, CrowdMet *out) {
     Walk w = {.c = c, .o = o, .d = d, .sees = sees, .of = of};
     boxes_walk(&c->tree, o, d, far, to_first, &w);
     if (w.met) *out = w.best;

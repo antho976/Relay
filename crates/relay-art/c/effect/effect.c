@@ -468,7 +468,7 @@ static bool drawn(Mem *mem, Sheet *g, EffectMade *out, Wrong *wrong_) {
     // One that goes round begins when it has settled, and its last frames give way to those before its first.
     size_t over = 0, first = ask->looped ? plume.full : 1;
     if (ask->looped) { over = n * 3 / 8; over = over < 1 ? 1 : over; }
-    Steps steps = {0};
+    PlumeSteps steps = {0};
     for (size_t i = 0; i < n + over; i++) PUSH(g->own, steps, first + whole_of(roundf((float)i * ask->pace)));
     if (n > 1) for (size_t i = 1; i < steps.n; i++) if (AT(steps, i) == AT(steps, i - 1)) return file_wrong(wrong_, "effect `speed` is so low that frames repeat: 0.6 or more, or fewer frames");
     plume_blow(&plume, steps, (PlumeStands){0}, g->threads, taken, g);
@@ -520,7 +520,7 @@ bool effect_draw(Mem *mem, const EffectAsk *ask, unsigned threads, EffectMade *o
 }
 
 // ---- for a game's own shader
-typedef struct { Mem *mem; const EffectAsk *ask; Window win; Steps steps; size_t cols, one; float goes; EffectOn on; void *of; unsigned threads; Bytes *out; } Numbers;
+typedef struct { Mem *mem; const EffectAsk *ask; Window win; PlumeSteps steps; size_t cols, one; float goes; EffectOn on; void *of; unsigned threads; Bytes *out; } Numbers;
 static void four(Bytes *to, size_t at, float a, float b, float c, float d) { uint8_t *o = SPAN(*to, at * 4, 4); o[0] = byte(a); o[1] = byte(b); o[2] = byte(c); o[3] = byte(d); }
 static void counted(void *of, size_t i, const Cloud *cloud, const PlumeMoved *moved) {
     const Numbers *g = of;
@@ -551,7 +551,7 @@ static void counted(void *of, size_t i, const Cloud *cloud, const PlumeMoved *mo
     }
     mem_close(&own);
 }
-bool effect_numbers(Mem *mem, const EffectAsk *ask, Steps steps, size_t cols, size_t one, float goes, EffectOn on, void *of, unsigned threads, Bytes out[3]) {
+bool effect_numbers(Mem *mem, const EffectAsk *ask, PlumeSteps steps, size_t cols, size_t one, float goes, EffectOn on, void *of, unsigned threads, Bytes out[3]) {
     size_t shape[2];
     Plume p;
     // A game shows it larger than it is: places finer than two of its pixels are not seen.

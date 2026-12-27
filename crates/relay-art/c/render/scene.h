@@ -75,10 +75,10 @@ typedef struct {
 /// The air of a wide view, and the sky as the eye has it.
 typedef struct { const void *of; float (*along)(const void *of, V3 o, V3 d, float far, V3 *light); } SceneWide;
 typedef struct { const void *of; bool (*see)(const void *of, V3 d, V3 *out); } ScenePlate;
-typedef struct { uint64_t key; V3 light; } Patch;
-LIST(Patch, Patches);
+typedef struct { uint64_t key; V3 light; } PoolPatch;
+LIST(PoolPatch, PoolPatches);
 /// Light kept and shared between pixels (render/pool.h): a table with room, each patch where its key sends it or just after.
-typedef struct { V3 mid; float reach; size_t mask; Patches table; size_t patches; } Pool;
+typedef struct { V3 mid; float reach; size_t mask; PoolPatches table; size_t patches; } LightPool;
 
 
 /// What is worked out once for all pictures: what a white surface gives back, and how bright each step of a picture is.
@@ -102,33 +102,33 @@ typedef struct {
     Catch catch_;
     bool asks;
     Notes notes;
-    const Pool *pool;     // or null; it is kept in the scene's memory
+    const LightPool *pool;     // or null; it is kept in the scene's memory
     const SceneAir *air;
     const ScenePlate *plate;
     const SceneWide *wide;
     const SceneHair *hair;
     const SceneGlows *glows;
     float pixel[2];
-} Scene;
+} RenderScene;
 
 LIST(Things, Moments);
 /// The same things at each of an odd number of moments, evenly through the time the picture takes; between two of them all goes
 /// straight. A point that never gets `least` metres from its middle place stands still.
-Scene scene_new(Mem *m, const SceneTables *tables, Moments moments, float least, Lamps list, const World *world, Catch catch_, unsigned threads);
+RenderScene scene_new(Mem *m, const SceneTables *tables, Moments moments, float least, Lamps list, const World *world, Catch catch_, unsigned threads);
 /// What flames drawn as things cast: no more than `room` lights.
 Lamps scene_cast(Mem *m, const SceneTables *tables, Things things, size_t room);
-static inline bool scene_moves(const Scene *s) { return s->goes.is || (s->glows && s->glows->moves); }
-Tri3 scene_corners(const Scene *s, uint32_t tri, float when);
-Tri3 scene_corners_of(const Scene *s, const On *m, float when);
-Tri3 scene_ways_of(const Scene *s, const On *m, float when);
+static inline bool scene_moves(const RenderScene *s) { return s->goes.is || (s->glows && s->glows->moves); }
+Tri3 scene_corners(const RenderScene *s, uint32_t tri, float when);
+Tri3 scene_corners_of(const RenderScene *s, const CrowdMet *m, float when);
+Tri3 scene_ways_of(const RenderScene *s, const CrowdMet *m, float when);
 /// What the colours there are times, for a copy that has a tint of its own.
-bool scene_tint(const Scene *s, const On *m, V3 *out);
+bool scene_tint(const RenderScene *s, const CrowdMet *m, V3 *out);
 /// How large a triangle was in the middle over how large it is then; false where it does not go about.
-bool scene_shrunk(const Scene *s, uint32_t tri, const Tri3 *now, float *out);
-bool scene_first(const Scene *s, V3 o, V3 d, float far, float when, OnSees sees, void *of, On *out);
-bool scene_passes(const Scene *s, V3 o, V3 d, float far, float when, OnSees lets, void *of);
+bool scene_shrunk(const RenderScene *s, uint32_t tri, const Tri3 *now, float *out);
+bool scene_first(const RenderScene *s, V3 o, V3 d, float far, float when, OnSees sees, void *of, CrowdMet *out);
+bool scene_passes(const RenderScene *s, V3 o, V3 d, float far, float when, OnSees lets, void *of);
 /// Whether nothing at all is on the way.
-bool scene_clear(const Scene *s, V3 o, V3 d, float far, float when);
+bool scene_clear(const RenderScene *s, V3 o, V3 d, float far, float when);
 uint32_t scene_packed(V3 n);
 V3 scene_unpacked(uint32_t p);
 /// All triangles of a thing, `own` of which are of a material: whether that closes round an inside.
@@ -140,7 +140,7 @@ bool scene_closes(Mem *m, const Tri3 *tris, const bool *own, size_t n, float rea
 /// behind the subject, not nothing. `behind`: what is behind clear glass, for its stain to show on.
 typedef struct { uint32_t depth; bool caustics; float clamp; bool world; V3 behind; } Rules;
 /// What one path found: src/render/trace.rs, Seen.
-typedef struct { V3 light; float clear, subject, shade[2]; V3 color, normal; float dull; V3 hair, glow, air; float veil; uint32_t of; } Seen;
+typedef struct { V3 light; float clear, subject, shade[2]; V3 color, normal; float dull; V3 hair, glow, air; float veil; uint32_t of; } PathSeen;
 /// The glass a path is in, innermost last.
 typedef struct { uint32_t mats[4]; uint32_t n; } Inside;
 /// A matte place a path came by at second hand: its light is worth keeping for others.
@@ -148,14 +148,14 @@ typedef struct { V3 at, n, lift; Inside inside; } Matte;
 typedef struct { Matte p[4]; size_t n; } Mattes;
 
 /// `pin`: through a lens, the ray of that place of the picture from the middle of it; or null.
-Seen trace_path(const Scene *s, V3 o, V3 d, const V3 pin[2], const Rules *rules, Sampler *r);
-void trace_scout(const Scene *s, V3 o, V3 d, const Rules *rules, Sampler *r, Mattes *places);
-V3 trace_falls(const Scene *s, const Matte *p, const Rules *rules, Sampler *r);
+PathSeen trace_path(const RenderScene *s, V3 o, V3 d, const V3 pin[2], const Rules *rules, Sampler *r);
+void trace_scout(const RenderScene *s, V3 o, V3 d, const Rules *rules, Sampler *r, Mattes *places);
+V3 trace_falls(const RenderScene *s, const Matte *p, const Rules *rules, Sampler *r);
 /// What a place in the air sees one way: how far off it is, the light that comes from there, and whether that is the front of it.
-float trace_around(const Scene *s, V3 p, V3 d, const Odds *odds, const Rules *rules, Sampler *r, V3 *light, bool *front);
+float trace_around(const RenderScene *s, V3 p, V3 d, const Odds *odds, const Rules *rules, Sampler *r, V3 *light, bool *front);
 /// What of a light gets from `o` along `d`, and whether glass was on the way that a path would not go straight through.
-V3 trace_open(const Scene *s, V3 o, V3 d, float far, bool caustics, float when, bool *glass);
-bool trace_aim(const Scene *s, V3 p, const Odds *odds, float pick, V2 u, float when, Found *out);
+V3 trace_open(const RenderScene *s, V3 o, V3 d, float far, bool caustics, float when, bool *glass);
+bool trace_aim(const RenderScene *s, V3 p, const Odds *odds, float pick, V2 u, float when, LampFound *out);
 /// The first of the subject's surfaces a camera's ray meets: the way it faces, and how far off; and of all there is, how far off.
-bool trace_front(const Scene *s, V3 o, V3 d, Sampler *r, V3 *way, float *far);
-bool trace_nearest(const Scene *s, V3 o, V3 d, Sampler *r, float *far);
+bool trace_front(const RenderScene *s, V3 o, V3 d, Sampler *r, V3 *way, float *far);
+bool trace_nearest(const RenderScene *s, V3 o, V3 d, Sampler *r, float *far);
