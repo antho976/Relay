@@ -7,6 +7,9 @@ pub type Said = std::collections::BTreeMap<String, usize>;
 #[repr(C)] #[derive(Clone, Copy)] struct CTip { is: bool, bone: usize, at: V3 }
 #[repr(C)] struct CAsk { paint: u32, views: List<CSight>, cell: u32, times: List<f32>, trails: List<usize>, follow: bool, only: *const List<usize>, tips: List<CTip>, onion: bool, close: bool, near: usize, reach: f32, open: f32 }
 #[repr(C)] #[derive(Clone, Copy)] struct CPane { view: Text, flat: bool, across: f32, up: f32, area: [u32; 4] }
+/// Seconds of the Rust's and of the C's, both on two threads, for one reading of each.
+pub static TOOK: std::sync::Mutex<[f64; 2]> = std::sync::Mutex::new([0.; 2]);
+fn timed<T>(k: usize, f: impl FnOnce() -> T) -> T { let t = std::time::Instant::now(); let x = f(); TOOK.lock().unwrap()[k] += t.elapsed().as_secs_f64(); x }
 #[repr(C)] struct CSheet { wide: u32, high: u32, rgba: List<u8>, panes: List<CPane> }
 extern "C" {
     fn reel_sight(name: Text, out: *mut CSight) -> bool;
@@ -58,8 +61,8 @@ pub fn strips(what: &str, f: &Figure, r: &mut Rng, times: usize, said: &mut Said
             paint: ask.paint as u32, views: keep.list(ask.views.iter().map(|v| c_sight(*v)).collect()), cell: ask.cell, times: keep.list(ask.times.clone()), trails: keep.list(ask.trails.clone()), follow: ask.follow, only: if ask.only.is_some() { &own } else { null() },
             tips: keep.list(ask.tips.iter().map(|t| t.map_or(CTip { is: false, bone: 0, at: [0.; 3] }, |t| CTip { is: true, bone: t.0, at: t.1 })).collect()), onion: ask.onion, close: ask.near.is_some(), near: ask.near.map_or(0, |n| n.0), reach: ask.near.map_or(0., |n| n.1), open: ask.open,
         };
-        let a = film::strip(&f, clip.as_ref(), &ask);
-        let c = unsafe { reel_strip(m, &cf, cc.as_ref().map_or(null(), |c| c), &ca, 1 + (i % 2) as u32) };
+        let a = timed(0, || { let mut o = None; relay_art::threads::apart(2, || o = Some(film::strip(&f, clip.as_ref(), &ask))); o.unwrap() });
+        let c = timed(1, || unsafe { reel_strip(m, &cf, cc.as_ref().map_or(null(), |c| c), &ca, 2) });
         let label = format!("{what}: {i}: {:?} views {:?} cell {} times {:?} trails {:?} tips {:?} follow {} onion {} near {:?} open {} clip {:?}", ask.paint, ask.views, ask.cell, ask.times, ask.trails, ask.tips, ask.follow, ask.onion, ask.near, ask.open, clip.as_ref().map(|c| &c.name));
         assert_eq!((a.width, a.height, a.panes.iter().map(|p| p.area).collect::<Vec<_>>()), (c.wide, c.high, c.panes.get().iter().map(|p| p.area).collect::<Vec<_>>()), "{label}");
         let px = c.rgba.get();

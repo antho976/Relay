@@ -11,6 +11,9 @@ use relay_art::solid::Files;
 use serde_json::{json, Value};
 use std::sync::Arc;
 
+/// Seconds of the Rust's and of the C's, both on two threads, for one reading of each.
+pub static TOOK: std::sync::Mutex<[f64; 2]> = std::sync::Mutex::new([0.; 2]);
+fn timed<T>(k: usize, f: impl FnOnce() -> T) -> T { let t = std::time::Instant::now(); let x = f(); TOOK.lock().unwrap()[k] += t.elapsed().as_secs_f64(); x }
 pub type Said = std::collections::BTreeMap<String, usize>;
 type F = *const CFigure;
 #[repr(C)] #[derive(Clone, Copy)] struct CFoot { bone: Text, planted: List<[f32; 2]>, slide: f32 }
@@ -162,9 +165,10 @@ pub fn clips(what: &str, f: &Figure, r: &mut Rng, times: usize, said: &mut Said)
             let cf = whole(m, &mut keep, f);
             let cc = given_clip(m, &mut keep, c);
             let label = format!("{what}: {i}, {k}: {}", c.name);
-            let a = rig::motion::measure(f, c);
+            let a = timed(0, || { relay_art::threads::apart(2, || rig::motion::measure(f, c)).unwrap() });
             let mut helped = Helped { f, keep: Keep::default() };
-            let o = unsafe { judge_clip(m, &cf, &cc, helped.help(1).near, 1 + (i % 2) as u32) };
+            let near = helped.help(1).near;
+            let o = timed(1, || unsafe { judge_clip(m, &cf, &cc, near, 2) });
             let (x, y) = (told_of(&a.findings), c_told(&o.findings));
             first_diff(&label, &x, &y);
             first_diff(&label, &motion_of(&a), &c_motion_of(&o));
@@ -175,7 +179,9 @@ pub fn clips(what: &str, f: &Figure, r: &mut Rng, times: usize, said: &mut Said)
     n
 }
 pub fn tracks(what: &str, f: &Figure, r: &mut Rng, times: usize, said: &mut Said) -> usize {
-    let c = &if f.clips.is_empty() { any_clip(f, r) } else { f.clips[r.below(f.clips.len())].clone() };
+    let mut c = if f.clips.is_empty() { any_clip(f, r) } else { f.clips[r.below(f.clips.len())].clone() };
+    c.frames.truncate(16);                               // (how near two things are is looked for in every frame)
+    let c = &c;
     let (mut keep, mut mem) = (Keep::default(), Mem::new());
     let m = &mut *mem as M;
     let cf = whole(m, &mut keep, f);

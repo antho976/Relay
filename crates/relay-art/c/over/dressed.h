@@ -18,7 +18,7 @@ static inline Figure trial_dressed(Trial *t) {
     for (uint32_t layer = 0; layer < 5; layer++) {
         turn(t);
         const uint32_t from = (uint32_t)at.n, skip = layer == 3 ? 40 : 1 + any(t, 3);
-        const float out = (float)odd(t, layer == 4 ? .05 : .004 * layer);
+        const float far = (float)odd(t, layer == 4 ? .05 : .004 * layer), out = fabsf(far) > 1.f ? 1.f : far;       // (pictures of a body are as large as it is)
         if (layer) for (size_t v = 0; v < points; v++) {
             const V3 p = f.mesh.at.p[v];
             const uint32_t k = (uint32_t)v % 6;

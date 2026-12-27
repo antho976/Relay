@@ -26,7 +26,7 @@ fn acting() -> &'static Vec<(String, Figure)> {
         let e = relay_art::engine::Engine::default();
         let mut out = Vec::new();
         for (n, t) in [
-            ("a face", "f.human(tris=5000)\nf.eyes()\nf.wear('Suit', ['spine', 'pelvis', 'thigh'], out=.004)\nf.done()\nf.clip('Walk', loop=True).walk(1.4)\nf.clip('Say', 1).say('Hold the gate!')\nf.clip('Jump').jump(high=.4)\nf.clip('Mantle').climb('mantle', high=.8)\nc = f.clip('Sit', 1.2)\nc.scene({'bench': solid.box((1.2, .45, .46), at=(0, .25, .23)), 'cup': solid.cylinder(.04, .1, at=(.2, -.35, .95))})\nc.key(0, 'thigh_l', rot=(-70, 0, 0))"),
+            ("a face", "f.human(tris=5000)\nf.eyes()\nf.wear('Suit', ['spine', 'pelvis', 'thigh'], out=.004)\nf.done()\nf.clip('Walk', loop=True).walk(1.4)\nf.clip('Say', 1).say('Hold the gate!')\nf.clip('Jump').jump(high=.4)\nf.clip('Mantle').climb('mantle', high=.8)\nc = f.clip('Sit', 1.2)\nc.scene({'bench': solid.box((1.2, .45, .46), at=(0, .25, .23)), 'cup': solid.cyl(.04, .1, at=(.2, -.35, .95))})\nc.key(0, 'thigh_l', rot=(-70, 0, 0))"),
             ("a sword", "f.human(tris=4000)\nf.add(forge.sword(), at='hand_r')\nf.done()\nf.clip('Cut').strike('slash')"),
         ] {
             match e.recipe("t.star", &format!("f = Figure('SK_One')\n{t}")) {
@@ -45,6 +45,6 @@ fn sights() { let n = both::sights(&mut Rng(71), times(5000)); println!("sights:
 fn strips() {
     let (mut r, mut said, mut n) = (Rng(72), Default::default(), 0);
     for (what, f) in acting() { n += both::strips(what, f, &mut r, times(60), &mut said) }
-    println!("strips: {n} pixels the same, {said:?}");
+    println!("strips: {n} pixels the same, {said:?}; seconds, Rust and C: {:.1?}", both::TOOK.lock().unwrap());
     assert!(n > 100_000);
 }

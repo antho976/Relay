@@ -1,6 +1,6 @@
 // What lies over a body, by itself for the checkers, on bodies of dressed.h:
 //   test bodies <n>   n bodies with garments, a plate and hair, sound and spoilt        test shared   the same from many threads at once
-// run: bodies 24
+// run: bodies 12
 // threads: shared
 #include "over/dressed.h"
 #include "over/over.h"

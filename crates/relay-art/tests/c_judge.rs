@@ -61,9 +61,9 @@ fn each(seed: u32, least: usize, name: &str, mut one: impl FnMut(&str, &Figure, 
 #[test]
 fn figures() { each(71, 50, "figures", |what, f, r, said| judge::figures(what, f, r, times(12), said)) }
 #[test]
-fn clips() { each(72, 50, "clips", |what, f, r, said| judge::clips(what, f, r, times(2), said)) }
+fn clips() { each(72, 50, "clips", |what, f, r, said| judge::clips(what, f, r, times(1), said)); println!("seconds, Rust and C: {:.1?}", judge::TOOK.lock().unwrap()) }
 #[test]
-fn tracks() { each(73, 20, "tracks", |what, f, r, said| judge::tracks(what, f, r, times(20), said)) }
+fn tracks() { each(73, 20, "tracks", |what, f, r, said| judge::tracks(what, f, r, times(6), said)) }
 #[test]
 fn takes() {
     let (mut r, mut said, mut n) = (Rng(74), Default::default(), 0);

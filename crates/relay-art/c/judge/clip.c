@@ -409,7 +409,7 @@ bool judge_track(Mem *m, const Figure *f, const Clip *c, Words bones, Floats tim
     Pose rest = rig_stands(m, f);
     Jsons rows = {0}, said = {0};
     for (size_t i = 0; i < times.n; i++) {
-        Pose p;
+        Pose p = {0};                                       // (clip_at sizes the list it is given)
         clip_at(m, c, times.p[i], &p);
         Pose g = rig_where(m, f, p);
         JsonPairs row = {0};
