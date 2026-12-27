@@ -1,0 +1,3639 @@
+print(repr(1))
+print(repr(-1))
+print(repr(0))
+print(repr(1.0))
+print(repr(-0.0))
+print(repr(0.1))
+print(repr(1e3))
+print(repr(1e16))
+print(repr(1e17))
+print(repr(123456789.0))
+print(repr(1e-4))
+print(repr(1e-5))
+print(repr(1.5e-7))
+print(repr(1e22))
+print(repr(1e300))
+print(repr(1e-300))
+print(repr(5e-324))
+print(repr(1.7976931348623157e308))
+print(repr(0.30000000000000004))
+print(repr(1/3))
+print(repr(2/3))
+print(repr(100.0/3))
+print(repr(1e15))
+print(repr(123456789012345678.0))
+print(repr(12345.678901234567))
+print(repr(3.14159265358979))
+print(repr(1e100))
+print(repr(0xff))
+print(repr(0o17))
+print(repr(0b101))
+print(repr(0XFF))
+print(repr(10))
+=====
+print(repr(7/2))
+print(repr(7//2))
+print(repr(-7//2))
+print(repr(7//-2))
+print(repr(7%3))
+print(repr(-7%3))
+print(repr(7%-3))
+print(repr(-7%-3))
+print(repr(7.5//2))
+print(repr(-7.5//2))
+print(repr(7.5%2))
+print(repr(-7.5%2))
+print(repr(7.5%-2))
+print(repr(1.0*3))
+print(repr(2*3.5))
+print(repr(1+2.5))
+print(repr(1-2.5))
+print(repr(2.0-1))
+print(repr(True and 1))
+print(repr(1 or 2))
+print(repr(0 or []))
+print(repr(not 1))
+print(repr(not []))
+print(repr(1 if [] else 2))
+print(repr(-(-5)))
+print(repr(+5))
+print(repr(~5))
+print(repr(~-1))
+print(repr(5&3))
+print(repr(5|3))
+print(repr(5^3))
+print(repr(1<<10))
+print(repr(1024>>3))
+print(repr(-1>>3))
+print(repr(-5&3))
+print(repr(-5|3))
+print(repr(-5^3))
+=====
+print(repr(1<<31))
+print(repr(1<<32))
+print(repr(1<<62))
+print(repr(1<<63))
+print(repr(1<<64))
+print(repr(1<<100))
+print(repr(-(1<<63)))
+print(repr((1<<64)-1))
+print(repr((1<<100)//3))
+print(repr((1<<100)%1000))
+print(repr(-(1<<100)//7))
+print(repr(-(1<<100)%7))
+print(repr((1<<100)//-7))
+print(repr((1<<100)%-7))
+print(repr((1<<100)>>90))
+print(repr(-(1<<100)>>90))
+print(repr((1<<100)*(1<<100)))
+print(repr((1<<100)+1))
+print(repr((1<<100)-(1<<100)))
+print(repr((1<<100)&((1<<70)-1)))
+print(repr(-(1<<100)&((1<<70)-1)))
+print(repr((1<<100)|1))
+print(repr(-(1<<100)|1))
+print(repr((1<<100)^-1))
+print(repr(~(1<<100)))
+print(repr(9223372036854775807+1))
+print(repr(-9223372036854775807-2))
+print(repr(9223372036854775807*9223372036854775807))
+print(repr(99999999999999999999999999))
+print(repr(0xffffffffffffffffffffff))
+print(repr((1<<100)/3))
+print(repr((1<<100)*1.5))
+print(repr((1<<100)==1e30))
+print(repr((1<<100)==float(1<<100)))
+print(repr((1<<100)<1e31))
+print(repr((1<<100)>5))
+print(repr(5<(1<<100)))
+print(repr(abs(-(1<<100))))
+print(repr(abs(-5)))
+print(repr(abs(-5.5)))
+print(repr(abs(5)))
+print(repr(2147483647+1))
+print(repr(-2147483648-1))
+print(repr(2147483648*2))
+=====
+print(repr(1==1.0))
+print(repr(1<1.5))
+print(repr(1.5<2))
+print(repr(1<=1))
+print(repr(1>=2))
+print(repr(2>1))
+print(repr(1!=1.0))
+print(repr(1!=2))
+print(repr(float('nan')==float('nan')))
+print(repr(float('nan')<1))
+print(repr(float('nan')>1))
+print(repr(1<float('nan')))
+print(repr(float('inf')>1<<100))
+print(repr(float('inf')))
+print(repr(-float('inf')))
+print(repr(float('nan')))
+print(repr(float('-inf')))
+print(repr(float('+inf')))
+print(repr(float('Infinity')))
+print(repr(float('NaN')))
+print(repr(float(' 1' .strip())))
+print(repr(float('1e5')))
+print(repr(float('.5')))
+print(repr(float('5.')))
+print(repr(float('-1.25')))
+print(repr(float('10')))
+print(repr(float()))
+print(repr(float(True)))
+print(repr(float(1<<80)))
+print(repr(float(5)))
+=====
+print(repr(int()))
+print(repr(int(5.9)))
+print(repr(int(-5.9)))
+print(repr(int('12')))
+print(repr(int('-12')))
+print(repr(int('+12')))
+print(repr(int('0x1f',16)))
+print(repr(int('1f',16)))
+print(repr(int('0x1f',0)))
+print(repr(int('0b11',0)))
+print(repr(int('0o17',0)))
+print(repr(int('0B11',2)))
+print(repr(int('17',8)))
+print(repr(int('zz',36)))
+print(repr(int(True)))
+print(repr(int(False)))
+print(repr(int(1e30)))
+print(repr(int(1<<70)))
+print(repr(int('123456789012345678901234567890')))
+print(repr(int('-0xFF',0)))
+print(repr(int('ff',base=16)))
+print(repr(int('0',0)))
+print(repr(int('007')))
+print(repr(int(1e18)))
+print(repr(int(-1e19)))
+=====
+int('')
+=====
+int('x')
+=====
+int('1.5')
+=====
+int('--1')
+=====
+int('+-1')
+=====
+int('12',1)
+=====
+int('12',37)
+=====
+int('12',-1)
+=====
+int('9',8)
+=====
+int(5,10)
+=====
+int(None)
+=====
+int([1])
+=====
+int(float('nan'))
+=====
+int(float('inf'))
+=====
+int(-float('inf'))
+=====
+int('12',base='x')
+=====
+int('1',base=1<<40)
+=====
+int(' 1')
+=====
+int('1 ')
+=====
+int('0x')
+=====
+int('-')
+=====
+int('1','2','3')
+=====
+float('')
+=====
+float('x')
+=====
+float('1e999')
+=====
+float('-1e999')
+=====
+float([])
+=====
+float(None)
+=====
+float('1 ')
+=====
+float('0x10')
+=====
+float('infx')
+=====
+float(1,2)
+=====
+float(x=1)
+=====
+float('é')
+=====
+float('a"b')
+=====
+1/0
+=====
+1//0
+=====
+1%0
+=====
+1.0/0
+=====
+1.0//0.0
+=====
+1.0%0.0
+=====
+(1<<80)//0
+=====
+(1<<80)%0
+=====
+0/0
+=====
+1<<-1
+=====
+1>>-1
+=====
+1<<(1<<40)
+=====
+1<<100000
+=====
+(1<<70)>>(1<<70)
+=====
+1<<1.0
+=====
+1.0<<1
+=====
+1.0&1
+=====
+~1.0
+=====
+-'a'
+=====
++'a'
+=====
+-[1]
+=====
+~'a'
+=====
+not_there
+=====
+1+'a'
+=====
+'a'+1
+=====
+[1]+(1,)
+=====
+(1,)+[1]
+=====
+{}+{}
+=====
+None+1
+=====
+1-None
+=====
+'a'-'b'
+=====
+[1]-[1]
+=====
+1*None
+=====
+1.5*'a'
+=====
+'a'*1.5
+=====
+'a'*'b'
+=====
+[1]*[1]
+=====
+{}*2
+=====
+1/'a'
+=====
+1//'a'
+=====
+1%'a'
+=====
+True+1
+=====
+True*2
+=====
+-True
+=====
+1<'a'
+=====
+'a'<1
+=====
+[1]<(1,)
+=====
+None<None
+=====
+{}<{}
+=====
+1<None
+=====
+[1]<['a']
+=====
+(1,2)<(1,'a')
+=====
+True<False
+=====
+True<1
+=====
+print(True<False,False<True)
+=====
+print(repr('a'<'b'))
+print(repr('a'<'ab'))
+print(repr('é'<'z'))
+print(repr([1,2]<[1,3]))
+print(repr([1]<[1,0]))
+print(repr([]<[1]))
+print(repr((1,2)<(1,3)))
+print(repr((1,)<=(1,)))
+print(repr([1,2]==[1,2]))
+print(repr([1,2]==(1,2)))
+print(repr((1,2)==(1,2)))
+print(repr({1:2,3:4}=={3:4,1:2}))
+print(repr({1:2}=={1:3}))
+print(repr({}=={}))
+print(repr(None==None))
+print(repr(None==0))
+print(repr(True==1))
+print(repr(1==True))
+print(repr(''==False))
+print(repr('a'=='a'))
+print(repr([1,'a',[2]]==[1,'a',[2]]))
+print(repr(range(3)==range(3)))
+print(repr(range(0,3)==range(0,3,1)))
+print(repr(range(0)==range(5,1)))
+print(repr(range(0,5,2)==range(0,6,2)))
+print(repr(struct(a=1)==struct(a=1)))
+print(repr(struct(a=1)==struct(a=2)))
+print(repr(struct(a=1,b=2)==struct(b=2,a=1)))
+print(repr(len==len))
+print(repr(len==max))
+print(repr(1 in [1,2]))
+print(repr(3 in [1,2]))
+print(repr(3 not in [1,2]))
+print(repr('a' in 'cat'))
+print(repr('' in ''))
+print(repr('x' not in 'cat'))
+print(repr(1 in {1:2}))
+print(repr(2 in {1:2}))
+print(repr(1 in (1,)))
+print(repr(2 in range(5)))
+print(repr(5 in range(5)))
+print(repr(3 in range(0,10,2)))
+print(repr(1.0 in [1]))
+print(repr(1.0 in {1:1}))
+print(repr(1.0 in range(3)))
+print(repr('1' in range(3)))
+=====
+1 in 5
+=====
+1 in 'abc'
+=====
+[1] in {}
+=====
+1 in None
+=====
+{} in {}
+=====
+'a' in b'abc'
+=====
+[1] in [[1]]
+print([1] in [[1]])
+=====
+print(1 in struct(a=1))
+=====
+print(repr('a'))
+print(repr('a\'b'))
+print(repr('a"b'))
+print(repr('a\nb\tc\rd'))
+print(repr('\\'))
+print(repr('\001'))
+print(repr('é'))
+print(repr('日本'))
+print(repr('😀'))
+print(repr('\u00e9'))
+print(repr('\U0001F600'))
+print(repr('\u200b'))
+print(repr('\u0301'))
+print(repr('\u00a0'))
+print(repr('\177'))
+print(repr(r'a\nb'))
+print(repr('''a
+b'''))
+print(repr("""a'"b"""))
+print(repr('ab'))
+print(repr(b'abc'))
+print(repr(b'a\xffb'))
+print(repr(b'\n\''))
+print(repr(['a',b'b',1.0,None,True]))
+print(repr(('a',)))
+print(repr(()))
+print(repr([]))
+print(repr({}))
+print(repr({'a':[1,(2,)]}))
+print(repr('\a\b\f\v'))
+print(repr('\0'))
+print(repr('\7x'))
+print(repr('\x41'))
+print(repr('\ufeff'))
+print(repr('\u2028'))
+print(repr('\r\n'))
+=====
+print('a' 'b')
+=====
+'\x80'
+=====
+'\xzz'
+=====
+'\u12'
+=====
+'\ud800'
+=====
+'\U00110000'
+=====
+'\400'
+=====
+'\q'
+print('\q','\w')
+=====
+print('\8')
+=====
+print('a\
+b')
+=====
+'abc
+=====
+'abc
+'
+=====
+'''abc
+=====
+r'\'
+=====
+b'é'
+=====
+b'\u00e9'
+=====
+b'\400'
+=====
+x = 'a	b'
+print(x)
+=====
+f'{1}'
+=====
+f'a'
+=====
+0x
+=====
+0b2
+=====
+0o8
+=====
+012
+=====
+1a
+=====
+1.a
+=====
+1e
+=====
+1e+
+=====
+0b
+=====
+00
+=====
+print(00)
+=====
+1__0
+=====
+1_0
+=====
+.5
+print(.5, 5., 1.e2, .5e-1)
+=====
+1..x
+=====
+1.real
+=====
+print(repr('Hello World'.lower()))
+print(repr('Hello World'.upper()))
+print(repr('hello world'.title()))
+print(repr('hello wORLD'.capitalize()))
+print(repr('ß'.upper()))
+print(repr('İ'.lower()))
+print(repr('ΑΣ'.lower()))
+print(repr('ﬁx'.title()))
+print(repr('ﬁx'.capitalize()))
+print(repr('a1b2'.title()))
+print(repr("they're".title()))
+print(repr(''.capitalize()))
+print(repr('ǆ'.title()))
+print(repr('ǆ'.upper()))
+=====
+print(repr('abcabc'.find('c')))
+print(repr('abcabc'.find('x')))
+print(repr('abcabc'.rfind('c')))
+print(repr('abcabc'.find('c',3)))
+print(repr('abcabc'.find('c',-1)))
+print(repr('abcabc'.find('c',0,2)))
+print(repr('abcabc'.find('')))
+print(repr('abcabc'.rfind('')))
+print(repr('abc'.find('',10)))
+print(repr('abc'.find('',3)))
+print(repr('abcabc'.index('b')))
+print(repr('abcabc'.rindex('b')))
+print(repr('abcabc'.count('bc')))
+print(repr('aaaa'.count('aa')))
+print(repr('abc'.count('')))
+print(repr('abc'.count('b',2)))
+print(repr('é日é'.find('é',1)))
+print(repr('é日é'.rfind('é')))
+print(repr('abc'.find('b',None,None)))
+print(repr('abc'.rfind('b',0,1)))
+=====
+print(repr(' a b '.strip()))
+print(repr(' a b '.lstrip()))
+print(repr(' a b '.rstrip()))
+print(repr('xxaxx'.strip('x')))
+print(repr('xyaxy'.strip('yx')))
+print(repr('abc'.lstrip('a')))
+print(repr('abc'.rstrip('c')))
+print(repr('abc'.strip('')))
+print(repr('\t\na\u00a0'.strip()))
+print(repr('aXb'.strip(None)))
+=====
+print(repr('a,b,,c'.split(',')))
+print(repr('a b  c '.split()))
+print(repr(' a b  c '.split(None,1)))
+print(repr('a,b,c'.split(',',1)))
+print(repr('a,b,c'.split(',',0)))
+print(repr('a,b,c'.split(',',-1)))
+print(repr('a,b,c'.rsplit(',',1)))
+print(repr(' a b  c '.rsplit(None,1)))
+print(repr(' a b '.rsplit()))
+print(repr(''.split()))
+print(repr(''.split(',')))
+print(repr('abc'.split('abc')))
+print(repr('a\nb\r\nc\n'.splitlines()))
+print(repr('a\nb\r\nc\n'.splitlines(True)))
+print(repr(''.splitlines()))
+print(repr('a\rb'.splitlines()))
+print(repr('\n'.splitlines()))
+print(repr('a\x0bb\x0cc'.splitlines()))
+print(repr('  a  b  '.split(' ')))
+print(repr('a b c'.split(None,0)))
+print(repr('  a b'.rsplit(None,0)))
+=====
+print(repr('a-b-c'.partition('-')))
+print(repr('a-b-c'.rpartition('-')))
+print(repr('abc'.partition('x')))
+print(repr('abc'.rpartition('x')))
+print(repr('abc'.replace('b','X')))
+print(repr('aaa'.replace('a','b',2)))
+print(repr('abc'.replace('','-')))
+print(repr('abc'.replace('','-',2)))
+print(repr('aaa'.replace('aa','b')))
+print(repr('aaa'.replace('a','b',0)))
+print(repr('abc'.removeprefix('a')))
+print(repr('abc'.removeprefix('x')))
+print(repr('abc'.removesuffix('c')))
+print(repr('abc'.removesuffix('x')))
+print(repr('abc'.startswith('a')))
+print(repr('abc'.startswith(('x','a'))))
+print(repr('abc'.endswith('c')))
+print(repr('abc'.endswith(('x',))))
+print(repr('abc'.startswith('')))
+print(repr('abc'.startswith(())))
+=====
+print(repr('abc'.isalpha()))
+print(repr('ab1'.isalnum()))
+print(repr('12'.isdigit()))
+print(repr(''.isdigit()))
+print(repr('abc'.islower()))
+print(repr('ABC'.isupper()))
+print(repr('aB'.islower()))
+print(repr('12'.islower()))
+print(repr(' \t'.isspace()))
+print(repr(''.isspace()))
+print(repr('Ab Cd'.istitle()))
+print(repr('AB'.istitle()))
+print(repr(''.istitle()))
+print(repr('é'.isalpha()))
+print(repr('٣'.isdigit()))
+print(repr('½'.isalnum()))
+print(repr('ab'.join(['1','2','3'])))
+print(repr(','.join([])))
+print(repr(','.join(('a',))))
+print(repr('-'.join({'a':1,'b':2})))
+print(repr('-'.join('ab'.elems())))
+print(repr(list('abé'.elems())))
+print(repr(list('abé'.codepoints())))
+print(repr('ab'.elems()))
+print(repr('ab'.codepoints()))
+print(repr(len('abé日')))
+print(repr(len('')))
+=====
+print(repr('abcdef'[0]))
+print(repr('abcdef'[-1]))
+print(repr('abcdef'[1:3]))
+print(repr('abcdef'[:3]))
+print(repr('abcdef'[3:]))
+print(repr('abcdef'[::2]))
+print(repr('abcdef'[::-1]))
+print(repr('abcdef'[5:1:-2]))
+print(repr('abcdef'[-3:]))
+print(repr('abcdef'[:-3]))
+print(repr('abcdef'[10:]))
+print(repr('abcdef'[-10:2]))
+print(repr('abcdef'[3:1]))
+print(repr('éa日b'[1:3]))
+print(repr('éa日b'[2]))
+print(repr('éa日b'[-2]))
+print(repr('éa日b'[::-1]))
+print(repr('abc'[None:None:None]))
+print(repr('abc'[0:2:1]))
+print(repr('abc'[2:0:-1]))
+print(repr('abc'[-1:-10:-1]))
+print(repr('abc'[:-1:-1]))
+=====
+'abc'[3]
+=====
+'abc'[-4]
+=====
+'abc'['a']
+=====
+'abc'[1.0]
+=====
+'abc'[None]
+=====
+'abc'[::0]
+=====
+'abc'['a':]
+=====
+'abc'[1.0:]
+=====
+'abc'[1<<40]
+=====
+'abc'[1<<40:]
+=====
+'abc'[0]='x'
+=====
+'abc'.nothing()
+=====
+'abc'.uper()
+=====
+'abc'.index('x')
+=====
+'abc'.rindex('x')
+=====
+'abc'.index('a',5)
+=====
+'a'.join([1])
+=====
+'a'.join(5)
+=====
+'a'.join('abc')
+=====
+'abc'.split('')
+=====
+'abc'.split(1)
+=====
+'abc'.rsplit('')
+=====
+'abc'.partition('')
+=====
+'abc'.rpartition('')
+=====
+'abc'.startswith(1)
+=====
+'abc'.startswith((1,))
+=====
+'abc'.startswith(['a'])
+=====
+'abc'.strip(1)
+=====
+'abc'.replace('a')
+=====
+'abc'.replace('a','b',-1)
+print('abc'.replace('a','b',-1))
+=====
+'abc'.replace(old='a',new='b')
+=====
+'abc'.upper(1)
+=====
+'abc'.find()
+=====
+'abc'.find('a','b')
+=====
+'abc'.find('a',1<<40)
+=====
+'abc'.elems().x
+=====
+for c in 'abc': pass
+=====
+list('abc')
+=====
+[c for c in 'abc']
+=====
+x,y='ab'
+=====
+'abc'.splitlines(1)
+=====
+'abc'.format
+=====
+print('abc'.upper)
+=====
+print('abc'.elems)
+=====
+len('ab'.elems())
+=====
+print('a' in 'ab'.elems())
+=====
+print(repr('{}'.format(1)))
+print(repr('{} {}'.format(1,'a')))
+print(repr('{0} {1} {0}'.format(1,2)))
+print(repr('{a} {b}'.format(a=1,b='x')))
+print(repr('{{}}'.format()))
+print(repr('{{{}}}'.format(5)))
+print(repr('{!r}'.format('a')))
+print(repr('{!s}'.format('a')))
+print(repr('{0!r}'.format('a')))
+print(repr('{a!r}'.format(a='b')))
+print(repr('{}'.format([1,'a'])))
+print(repr('{}'.format(1.0)))
+print(repr(''.format()))
+print(repr('x'.format(1,2)))
+print(repr('{0}'.format(*[1,2])))
+print(repr('{a}'.format(**{'a':1})))
+=====
+'{}'.format()
+=====
+'{} {}'.format(1)
+=====
+'{1}'.format(1)
+=====
+'{a}'.format(b=1)
+=====
+'{0} {}'.format(1,2)
+=====
+'{} {0}'.format(1,2)
+=====
+'{'.format()
+=====
+'}'.format()
+=====
+'{!x}'.format(1)
+=====
+'{a.b}'.format(a=1)
+=====
+'{a[0]}'.format(a=1)
+=====
+'{:5}'.format(1)
+=====
+'{0:5}'.format(1)
+=====
+'{ a }'.format(a=1)
+=====
+'{a b}'.format(a=1)
+=====
+'{!}'.format(1)
+=====
+'{-1}'.format(1)
+=====
+'{01}'.format(1,2)
+=====
+'{0!r:5}'.format(1)
+=====
+'{{}'.format(1)
+=====
+'{}}'.format(1)
+=====
+'{99999999999999999999}'.format(1)
+=====
+'{a!r}{}'.format(1,a=2)
+print('{a!r}{}'.format(1,a=2))
+=====
+print(repr('%s' % 1))
+print(repr('%s' % 'a'))
+print(repr('%r' % 'a'))
+print(repr('%s %s' % (1,2)))
+print(repr('%d' % 5))
+print(repr('%d' % 5.7))
+print(repr('%d' % -5.7))
+print(repr('%x' % 255))
+print(repr('%X' % 255))
+print(repr('%x' % -255))
+print(repr('%o' % 8))
+print(repr('%%'%()))
+print(repr('%s%%' % 5))
+print(repr('%s' % (1,)))
+print(repr('%s' % [1,2]))
+print(repr('%e' % 1.5))
+print(repr('%E' % 1.5))
+print(repr('%f' % 1.5))
+print(repr('%g' % 1.5))
+print(repr('%G' % 1e100))
+print(repr('%e' % 0.0))
+print(repr('%f' % 1e10))
+print(repr('%g' % 1e-10))
+print(repr('%g' % 100000.0))
+print(repr('%g' % 1e20))
+print(repr('%g' % 123456789.123))
+print(repr('%f' % 3))
+print(repr('%g' % 3))
+print(repr('%e' % 12345))
+print(repr('%c' % 65))
+print(repr('%c' % 'a'))
+print(repr('%s' % None))
+print(repr('%(a)s' % {'a':1}))
+print(repr('%(a)s %(b)r' % {'a':1,'b':'c'}))
+print(repr('%s' % {'a':1}))
+print(repr('%s' % ((1,2),)))
+print(repr('%d' % (1<<80)))
+print(repr('%x' % (1<<80)))
+print(repr('%o' % (1<<80)))
+print(repr('%f' % float('nan')))
+print(repr('%f' % float('inf')))
+print(repr('%g' % float('-inf')))
+print(repr('%s' % True))
+print(repr(1))
+print(repr('%f' % 0.1))
+print(repr('%f' % 2.5e-7))
+print(repr('%f' % 123456.7890125))
+print(repr('%e' % 9.9999999))
+print(repr('%e' % 1e-300))
+print(repr('%g' % 0.0001))
+print(repr('%g' % 0.00001))
+print(repr('%g' % 1e15))
+print(repr('%g' % 1e17))
+print(repr('%f' % (1<<80)))
+print(repr('%g'%-0.0))
+print(repr('%f'%-0.0))
+print(repr('%e'%-0.0))
+=====
+'%s' % ()
+=====
+'%s %s' % 1
+=====
+'%s' % (1,2)
+=====
+'%d' % 'a'
+=====
+'%x' % 1.5
+=====
+'%x' % 'a'
+=====
+'%f' % 'a'
+=====
+'%z' % 1
+=====
+'%' % 1
+=====
+'%5d' % 1
+=====
+'%.2f' % 1.5
+=====
+'%-5s' % 'a'
+=====
+'%(a)s' % 1
+=====
+'%(a)s' % {'b':1}
+=====
+'%(a' % {'a':1}
+=====
+'%(a)' % {'a':1}
+=====
+'%c' % 'ab'
+=====
+'%c' % -1
+=====
+'%d' % float('nan')
+=====
+'%d' % float('inf')
+=====
+'%d' % None
+=====
+'%d' % True
+=====
+'abc' % 1
+=====
+'abc' % ()
+print('abc' % ())
+=====
+'%e' % 'x'
+=====
+'%o' % 'x'
+=====
+'%c' % 1.0
+=====
+'%c' % 0xd800
+=====
+'%c' % (1<<40)
+=====
+'%s %(a)s' % {'a':1}
+=====
+'%s' % {}
+print('%s' % {})
+=====
+'a' % {}
+=====
+'%(a)d' % {'a':'x'}
+=====
+x=[3,1,2]
+x.append(4)
+x.extend([5,6])
+x.extend((7,))
+x.extend(range(2))
+x.insert(0,9)
+x.insert(-1,8)
+x.insert(100,7)
+x.insert(-100,6)
+print(x, x.pop(), x.pop(0), x, x.index(1), len(x))
+x.remove(5)
+print(x)
+x.clear()
+print(x)
+=====
+x=[1,2,3,2]
+print(x.index(2), x.index(2,2), x.index(2,-1), x.index(2,None,2), x.index(3,start=1) if False else 0)
+=====
+x=[1]
+x.index(5)
+=====
+x=[1,2]
+x.index(1,1)
+=====
+x=[1]
+x.remove(5)
+=====
+[].pop()
+=====
+[1].pop(1)
+=====
+[1].pop(-1)
+=====
+[1,2].pop(5)
+=====
+[1].pop('a')
+=====
+[1].pop(None)
+=====
+[1].insert('a',1)
+=====
+[1].insert(1)
+=====
+[1].append()
+=====
+[1].append(1,2)
+=====
+[1].append(x=1)
+=====
+[1].extend(5)
+=====
+[1].extend('ab')
+=====
+[1].nope
+=====
+[1].apend(2)
+=====
+x=[1,2]
+x.extend(x)
+print(x)
+=====
+x=[1,2]
+x+=x
+print(x)
+=====
+x=[1]
+y=x
+y+=[2]
+print(x)
+=====
+x=[1]
+y=x
+y=y+[2]
+print(x,y)
+=====
+x=[1]
+x+=(2,3)
+print(x)
+=====
+x=[1]
+x+='ab'
+=====
+x=[1]
+x+=5
+=====
+x=[1]
+x+={3:4}
+print(x)
+=====
+x=(1,)
+x+=[1]
+=====
+x=[1]*3
+x*=2
+print(x, [0]*0, [0]*-1, 2*[1,2], (1,)*2, 2*(1,), ()*5, 'ab'*2, 3*'x', 'a'*-1)
+=====
+x=[[0]*2]*2
+x[0][0]=1
+print(x)
+=====
+x=[1,2,3]
+x[0]=5
+x[-1]=6
+x[1]+=10
+print(x)
+=====
+x=[1]
+x[1]=2
+=====
+x=[1]
+x[-2]=2
+=====
+x=[1]
+x['a']=2
+=====
+x=[1]
+x[1<<40]=2
+=====
+x=[1]
+x[1]
+=====
+x=[1]
+x[-2]
+=====
+x=[1]
+x['a']
+=====
+x=[1]
+x[1.0]
+=====
+x=[1]
+x[True]
+=====
+x=(1,2)
+x[0]=1
+=====
+x=(1,2)
+x[5]
+=====
+x=(1,2)
+print(x[0],x[-1],x[:1],x[::-1])
+=====
+x=[1,2]
+x[0:1]=[3]
+=====
+x=[1,2,3]
+print(x[1:],x[:1],x[::2],x[::-1],x[-2:],x[5:],x[2:0:-1],x[:])
+=====
+[1,2][::0]
+=====
+x=[1]
+for i in x:
+    x.append(2)
+=====
+x=[1]
+for i in x:
+    x[0]=2
+=====
+x=[1,2]
+for i in x:
+    x.clear()
+=====
+x=[1,2]
+for i in x:
+    x+=[1]
+=====
+x=[1,2]
+[x.pop() for i in x]
+=====
+x=[1,2]
+for i in x: pass
+x.append(3)
+print(x)
+=====
+x=[1,2,3]
+for i in x:
+    if i==2: break
+x.append(4)
+print(x)
+=====
+def f(x):
+    for i in x:
+        return i
+x=[1,2]
+f(x)
+x.append(3)
+print(x)
+=====
+x=[1,2]
+for i in list(x):
+    x.append(i)
+print(x)
+=====
+x=[1,2]
+for i in x:
+    for j in x: pass
+    x.append(1)
+=====
+x=[]
+x.append(x)
+print(x)
+print([x])
+=====
+x=[1,[2,[3]]]
+print(x, str(x), repr(x))
+=====
+list(5)
+=====
+list(1,2)
+=====
+list(None)
+=====
+print(list(), list((1,2)), list({1:2}), list(range(3)))
+=====
+tuple(5)
+=====
+print(tuple(), tuple([1]), tuple({1:2}))
+=====
+x=[1,2]
+y=list(x)
+y.append(3)
+print(x,y)
+=====
+x=[1]
+x.append(len)
+print(x)
+=====
+x={'a':1}
+x['b']=2
+x['a']+=5
+print(x, x.get('a'), x.get('z'), x.get('z',9), 'a' in x, len(x), x.keys(), x.values(), x.items())
+print(x.pop('a'), x, x.setdefault('q',3), x.setdefault('q',4), x.setdefault('n'), x)
+x.update({'b':7,'z':1})
+x.update([('k',1),['l',2]],m=3)
+x.update(n=5)
+x.update()
+print(x, x.popitem(), x)
+x.clear()
+print(x)
+=====
+{'a':1}['b']
+=====
+{}[1]
+=====
+{1:2}[[1]]
+=====
+x={}
+x[[1]]=1
+=====
+x={}
+x[{}]=1
+=====
+{[1]:2}
+=====
+{1:2,1:3}
+=====
+{'a':1,'b':2,'a':3}
+=====
+{1:1,1.0:2}
+=====
+{True:1,1:2}
+print({True:1,1:2})
+=====
+{(1,[2]):1}
+=====
+{(1,2):3}[(1,2)]
+print({(1,2):3}[(1,2)])
+=====
+{}.pop('a')
+=====
+{}.pop('a',None)
+print({}.pop('a',None),{}.pop('a',5),{}.pop('a',default=6))
+=====
+{}.popitem()
+=====
+{}.get()
+=====
+{}.get([1])
+=====
+{}.setdefault([1])
+=====
+{}.update(5)
+=====
+{}.update([1])
+=====
+{}.update([(1,2,3)])
+=====
+{}.update(['ab'])
+=====
+{}.update([([1],2)])
+=====
+{}.update({},{})
+=====
+{}.nope
+=====
+{1:2}.kees()
+=====
+x={1:2}
+for k in x:
+    x[2]=3
+=====
+x={1:2}
+for k in x:
+    x[1]=3
+print(x)
+=====
+x={1:2}
+for k in x:
+    x.pop(1)
+=====
+x={1:2,2:3}
+for k in x.keys():
+    x.pop(k)
+print(x)
+=====
+x={1:2}
+for k,v in x.items():
+    x[5]=v
+print(x)
+=====
+x={}
+x['a']=x
+print(x)
+=====
+print(dict(), dict([(1,2)]), dict({1:2}), dict(a=1), dict([(1,2)],a=3), dict({'a':1},a=2), dict([[1,2]]))
+=====
+dict(5)
+=====
+dict([1])
+=====
+dict([(1,)])
+=====
+dict([(1,2,3)])
+=====
+dict(1,2)
+=====
+dict([([],1)])
+=====
+dict(['ab'])
+=====
+x={1:'a'}|{2:'b'}
+print(x)
+=====
+{1:2}|{1:3}
+print({1:2,3:4}|{1:3})
+=====
+{1:2}|[1]
+=====
+x={1:2}
+x|={3:4}
+print(x)
+=====
+x={1:2}
+y=x
+y|={3:4}
+print(x,y)
+=====
+x={3:1,1:2,2:3}
+x.pop(1)
+x[1]=9
+print(x)
+for k in x: print(k)
+=====
+x={i:i*i for i in range(30)}
+for i in range(0,30,3): x.pop(i)
+x[0]='n'
+print(x, len(x), 3 in x, 4 in x, x[29])
+=====
+x={1:2}
+x[1,2]=3
+print(x)
+=====
+x={'a':{'b':[1]}}
+x['a']['b'][0]+=1
+print(x)
+=====
+print({1:2}=={1:2}, {1:2}!={1:2}, bool({}), bool({1:1}))
+=====
+{len:1}
+print({len:1})
+=====
+print({None:1,'':2,():3,0:4,False:5})
+=====
+{struct(a=1):1}
+print({struct(a=1):1}[struct(a=1)])
+=====
+{struct(a=[]):1}
+=====
+{range(3):1}
+=====
+{lambda:1:1}
+=====
+print({(1,(2,'a')):1})
+=====
+{b'a':1}
+print({b'a':1}[b'a'])
+=====
+x={1:1}
+del x[1]
+=====
+for i in range(3): print(i)
+=====
+for i in range(5):
+    if i==1: continue
+    if i==3: break
+    print(i)
+print(i)
+=====
+for i in []: pass
+print(i)
+=====
+x=0
+for i in range(3):
+    for j in range(3):
+        if j==i: break
+        x+=j
+print(x)
+=====
+if 1: print('a')
+elif 2: print('b')
+else: print('c')
+=====
+if 0:
+    x=1
+print(x)
+=====
+if 0:
+    print(1)
+elif []:
+    print(2)
+elif '':
+    print(3)
+else:
+    print(4)
+=====
+break
+=====
+continue
+=====
+return 1
+=====
+return
+=====
+def f():
+    break
+=====
+def f():
+    for i in [1]:
+        def g():
+            break
+=====
+for i in 5: pass
+=====
+for i in None: pass
+=====
+for i,j in [(1,2),(3,4)]: print(i,j)
+=====
+for i,j in [1]: pass
+=====
+for (i,(j,k)) in [(1,(2,3))]: print(i,j,k)
+=====
+for [i,j] in [(1,2)]: print(i,j)
+=====
+for x[0] in [1]: pass
+=====
+x=[0]
+for x[0] in [1,2]: pass
+print(x)
+=====
+for i.a in [1]: pass
+=====
+for 1 in [1]: pass
+=====
+for f() in [1]: pass
+=====
+while True: pass
+=====
+for i in {'a':1,'b':2}: print(i)
+=====
+for i in range(10,0,-3): print(i)
+=====
+pass
+pass
+=====
+if True: pass
+else: pass
+=====
+x = 1 if True else 1/0
+print(x)
+=====
+print(0 and 1/0, 1 or 1/0)
+=====
+1/0 if True else 1
+=====
+for i in range(3):
+    pass
+else:
+    pass
+=====
+try:
+    pass
+=====
+class A: pass
+=====
+import x
+=====
+x: int = 5
+print(x)
+=====
+x: int = 'a'
+=====
+x: 5 = 1
+=====
+assert 1
+=====
+1 = 2
+=====
+x + 1 = 2
+=====
+f() = 1
+=====
+() = 1
+=====
+[] = []
+=====
+() = ()
+print(1)
+=====
+(x) = 5
+print(x)
+=====
+x, = [5]
+print(x)
+=====
+(x,) = [5]
+print(x)
+=====
+x,y = 1,2
+x,y = y,x
+print(x,y)
+=====
+x,y = 1
+=====
+x,y = 1,2,3
+=====
+x,y = [1]
+=====
+a,(b,c),[d] = 1,(2,3),[4]
+print(a,b,c,d)
+=====
+x=y=1
+=====
+x,y += 1
+=====
+(x,y) += (1,2)
+=====
+x += 1
+=====
+x = 5
+x -= 1
+x *= 3
+x //= 2
+x %= 4
+print(x)
+x <<= 3
+x >>= 1
+x |= 1
+x &= 7
+x ^= 2
+print(x)
+x /= 2
+print(x)
+=====
+x='a'
+x+='b'
+x*=2
+print(x)
+x+=1
+=====
+x=1
+x+='a'
+=====
+x **= 2
+=====
+x = 2 ** 3
+=====
+x := 5
+=====
+*a, b = [1,2]
+=====
+x = [1,2]
+x[0], x[1] = x[1], x[0]
+print(x)
+=====
+{} = 1
+=====
+'a' = 1
+=====
+None = 1
+=====
+True = 1
+=====
+x = None = 1
+=====
+lambda = 1
+=====
+len = 5
+print(len)
+=====
+print = 5
+=====
+def len(x): return 7
+print(len([]))
+=====
+print(y)
+y=1
+=====
+y=1
+def f():
+    print(y)
+    y=2
+f()
+=====
+y=1
+def f():
+    return y
+y=2
+print(f())
+=====
+def f():
+    return z
+f()
+z=1
+=====
+def f():
+    return z
+z=1
+print(f())
+=====
+def f():
+    return nope
+=====
+nope()
+=====
+prin('a')
+=====
+lenn([])
+=====
+x=[1]
+prnt(x)
+=====
+def outer(value):
+    return valu
+=====
+xyz = 1
+print(xyzz)
+=====
+def f(a,b=2): return a,b
+print(f(1), f(1,3), f(1,b=4), f(a=1), f(b=1,a=2), f(*[1,2]), f(*[1],**{'b':5}), f(**{'a':1}))
+=====
+def f(a,b=2): return a
+f()
+=====
+def f(a,b=2): return a
+f(1,2,3)
+=====
+def f(a,b=2): return a
+f(1,2,3,4)
+=====
+def f(a,b=2): return a
+f(1,c=3)
+=====
+def f(a,b=2): return a
+f(1,c=3,d=4)
+=====
+def f(a,b=2): return a
+f(1,a=1)
+=====
+def f(a,b=2): return a
+f(b=1)
+=====
+def f(a,b=2): return a
+f(1,**{'a':2})
+=====
+def f(a,b=2): return a
+f(1,*[2,3])
+=====
+def f(a,b=2): return a
+f(*5)
+=====
+def f(a,b=2): return a
+f(**5)
+=====
+def f(a,b=2): return a
+f(**{1:2})
+=====
+def f(a,b=2): return a
+f(*'ab')
+=====
+def f(*a): return a
+print(f(), f(1), f(1,2), f(*[1,2]), f(1,*[2]))
+=====
+def f(**k): return k
+print(f(), f(a=1), f(**{'a':1}), f(b=2,**{'a':1}))
+=====
+def f(**k): return k
+f(1)
+=====
+def f(**k): return k
+f(a=1,**{'a':2})
+=====
+def f(*a): return a
+f(x=1)
+=====
+def f(a,*b,c,d=4,**e): return a,b,c,d,e
+print(f(1,c=3), f(1,2,3,c=4,d=5,e=6))
+f(1,2)
+=====
+def f(a,*,b): return a,b
+print(f(1,b=2))
+f(1,2)
+=====
+def f(a,*,b): return a,b
+f(1)
+=====
+def f(*,a=1): return a
+print(f())
+f(1)
+=====
+def f(a,b,c): return 1
+f(1)
+=====
+def f(a,a): pass
+=====
+def f(a=1,b): pass
+=====
+def f(*a,*b): pass
+=====
+def f(**a,b): pass
+=====
+def f(**a,*b): pass
+=====
+def f(*): pass
+=====
+def f(*,**k): pass
+=====
+def f(a,/,b): return a
+=====
+def f(a=[]):
+    a.append(1)
+    return a
+print(f(),f())
+=====
+x=1
+def f(a=x): return a
+x=2
+print(f())
+=====
+def f(a=1/0): pass
+=====
+def f(a=g()): pass
+=====
+f(a=1,a=2)
+=====
+f(a=1,2)
+=====
+f(*a,1)
+=====
+f(**a,*b)
+=====
+f(**a,b=1)
+=====
+f(*a,b=1)
+def f(*a): pass
+=====
+print(1,)
+=====
+def f(a,): return a
+print(f(1,))
+=====
+def f(): pass
+print(f())
+=====
+def f():
+    return
+print(f())
+=====
+def f():
+    'doc'
+print(f())
+=====
+def f(): return 1,
+print(f())
+=====
+def f(): pass
+print(f, str(f), repr(f), type(f))
+=====
+print(lambda x: x)
+=====
+print(len, type(len), print, struct, range)
+=====
+print([].append, type([].append))
+=====
+f=lambda: 1
+print(f())
+=====
+f=lambda x,y=2,*z,**w: (x,y,z,w)
+print(f(1), f(1,2,3,a=4))
+f()
+=====
+f=lambda x: x
+f(1,2)
+=====
+f=lambda x: x
+f(y=2)
+=====
+print((lambda x: x*2)(5))
+=====
+fs=[lambda: i for i in range(3)]
+print([f() for f in fs])
+=====
+fs=[]
+for i in range(3):
+    fs.append(lambda: i)
+print([f() for f in fs])
+=====
+def f():
+    fs=[]
+    for i in range(3):
+        fs.append(lambda: i)
+    return [g() for g in fs]
+print(f())
+=====
+def f():
+    fs=[]
+    for i in range(3):
+        fs.append(lambda i=i: i)
+    return [g() for g in fs]
+print(f())
+=====
+def f(n):
+    x=[n]
+    def g(m):
+        x.append(m)
+        def h():
+            return x,n,m
+        return h
+    return g
+print(f(1)(2)())
+=====
+def f():
+    def g(): return x
+    x=5
+    return g()
+print(f())
+=====
+def f():
+    def g(): return x
+    y=g()
+    x=5
+f()
+=====
+def f(x):
+    def g():
+        x=5
+    g()
+    return x
+print(f(1))
+=====
+def f(x):
+    def g():
+        x+=5
+    g()
+f(1)
+=====
+def fact(n): return 1 if n<2 else n*fact(n-1)
+print(fact(25))
+=====
+def f(n): return f(n+1)
+f(0)
+=====
+def f(n):
+    if n==0: return 0
+    return 1+f(n-1)
+print(f(150))
+=====
+def f(n):
+    if n==0: return 0
+    return 1+f(n-1)
+print(f(197))
+=====
+def f(n):
+    if n==0: return 0
+    return 1+f(n-1)
+print(f(198))
+=====
+def f(n):
+    if n==0: return 0
+    return 1+f(n-1)
+print(f(199))
+=====
+def f(n):
+    if n==0: return 0
+    return max(1,f(n-1))
+print(f(98))
+print(f(99))
+print(f(100))
+=====
+def f(n):
+    return sorted([n],key=lambda x: f(x+1))
+f(0)
+=====
+5()
+=====
+None()
+=====
+'a'()
+=====
+[1]()
+=====
+{}()
+=====
+(1,)()
+=====
+struct(a=1)()
+=====
+struct(a=1).a()
+=====
+struct(f=lambda x: x+1).f(2)
+print(struct(f=lambda x: x+1).f(2))
+=====
+x=[len]
+print(x[0]('abc'))
+=====
+print(len(x='a'))
+=====
+len()
+=====
+len(1,2)
+=====
+len(5)
+=====
+len(None)
+=====
+def f(a):
+    a=a+1
+    return a
+x=1
+print(f(x),x)
+=====
+def f(): return g()
+def g(): return 3
+print(f())
+=====
+def f(a,b): return a-b
+print(f(b=1,a=5))
+=====
+def f():
+    x=1
+    return x
+    y=2
+print(f())
+=====
+def f(x):
+    if x: return 'yes'
+print(f(1),f(0))
+=====
+def f(a, b):
+  return a[b]
+f([1],
+  5)
+=====
+def f():
+    1/0
+def g():
+    f()
+g()
+=====
+def deco(): pass
+@deco
+def f(): pass
+=====
+def f(x)
+    pass
+=====
+def f(x):
+pass
+=====
+def f(x): return x
+f(1)(2)
+=====
+def (x): pass
+=====
+def f(1): pass
+=====
+lambda x=: 1
+=====
+def f(a:int)->str: return 'a'
+print(f(1))
+=====
+def f(a:int): return a
+f('x')
+=====
+def f(a:int=3): return a
+print(f())
+=====
+def f(a:int='x'): return a
+=====
+def f()->int: return 'a'
+f()
+=====
+def f(*a:int): return a
+print(f(1,2))
+f(1,'a')
+=====
+def f(**a:int): return a
+print(f(a=1))
+f(a='a')
+=====
+def f(a:list[int]): return a
+print(f([1]))
+f(['a'])
+=====
+def f(a:dict[str,int]): return a
+print(f({'a':1}))
+f({1:1})
+=====
+def f(a:tuple[int,...]): return a
+print(f((1,)))
+f(('a',))
+=====
+def f(a:int|None): return a
+print(f(1),f(None))
+f('a')
+=====
+def f(a:None|int): return a
+f('a')
+=====
+def f(a:(int,str)): return a
+print(f((1,'a')))
+f((1,2))
+=====
+def f(a:float): return a
+print(f(1),f(1.5))
+f('a')
+=====
+def f(a:bool): return a
+f(1)
+=====
+def f(a:list): return a
+f(())
+=====
+def f(a:dict): return a
+f(1)
+=====
+def f(a:tuple): return a
+f(1)
+=====
+def f(a:struct): return a
+f(1)
+=====
+def f(a:[int]): return a
+=====
+def f(a:{int:str}): return a
+=====
+def f(a:'int'): return a
+=====
+def f(a:5): return a
+=====
+def f(a:str.x): return a
+=====
+def f(a:foo): return a
+=====
+def f(a:type): return a
+print(f(int))
+f(1)
+=====
+def f(a:range): return a
+print(f(range(2)))
+f(1)
+=====
+print([x*2 for x in range(4)], [x for x in range(9) if x%2 if x>3], [(x,y) for x in range(2) for y in range(x+1)], {x:x*x for x in range(3)}, {k:v for k,v in [(1,2)]})
+=====
+x=5
+print([x for x in range(3)], x)
+=====
+[x for x in 5]
+=====
+[x for x in range(3) if y]
+=====
+[y for x in range(3)]
+=====
+[x for x in [1] for y in x]
+=====
+{x:1 for x in [[1]]}
+=====
+{1:x for x in range(3)}
+print({1:x for x in range(3)})
+=====
+[1/x for x in [1,0]]
+=====
+[x for x,y in [(1,2),(3,4)]]
+print([x for x,y in [(1,2),(3,4)]])
+=====
+[x for x,y in [1]]
+=====
+x=[1,2]
+print([x for x in x])
+=====
+print([[j for j in range(i)] for i in range(3)])
+=====
+def f():
+    y=10
+    return [x+y for x in range(3)]
+print(f())
+=====
+def f(n):
+    return [[i*j*n for i in range(2)] for j in range(2)]
+print(f(3))
+=====
+[for x in y]
+=====
+[x for x]
+=====
+[x for x in]
+=====
+[x if x for x in [1]]
+=====
+[x for x in 1,2]
+=====
+print([x for x in (1,2)])
+=====
+print([x for x in [1,2] if x == 1 or x == 2])
+=====
+print([a+b for a in 'xy'.elems() for b in 'pq'.elems()])
+=====
+{x for x in [1]}
+=====
+{1,2}
+=====
+(x for x in [1])
+=====
+f(x for x in [1])
+=====
+[*a]
+=====
+{**a}
+=====
+print([lambda: x for x in range(2)][0]())
+=====
+print([x for x in range(3) if [y for y in range(x) if y]])
+=====
+[x.append(1) for x in [[1]]]
+print([x.append(1) for x in [[1]]])
+=====
+print(repr(len([1,2])))
+print(repr(len({1:2})))
+print(repr(len((1,))))
+print(repr(len(range(5))))
+print(repr(len(range(0,10,3))))
+print(repr(len(range(10,0,-3))))
+print(repr(range(3)))
+print(repr(range(1,3)))
+print(repr(range(1,10,2)))
+print(repr(range(0)))
+print(repr(range(5,0)))
+print(repr(list(range(5,0,-2))))
+print(repr(range(5)[2]))
+print(repr(range(5)[-1]))
+print(repr(range(10)[2:5]))
+print(repr(range(10)[::2]))
+print(repr(range(10)[::-1]))
+print(repr(list(range(10)[::-1])))
+print(repr(range(0,10,2)[1:3]))
+print(repr(bool(range(0))))
+print(repr(sorted([3,1,2])))
+print(repr(sorted([3,1,2],reverse=True)))
+print(repr(sorted(['b','A','a'])))
+print(repr(sorted([(1,'b'),(1,'a')])))
+print(repr(sorted(['bb','a','ccc'],key=len)))
+print(repr(sorted(['bb','a','cc','d'],key=len,reverse=True)))
+print(repr(sorted({3:1,1:2})))
+print(repr(sorted([])))
+print(repr(sorted([1.5,1,2.5,-1])))
+print(repr(reversed([1,2,3])))
+print(repr(reversed((1,2))))
+print(repr(reversed(range(3))))
+print(repr(enumerate(['a','b'])))
+print(repr(enumerate(['a'],5)))
+print(repr(enumerate(['a'],start=2)))
+print(repr(zip([1,2],[3,4])))
+print(repr(zip([1,2],'ab'.elems())))
+print(repr(zip([1,2,3],[1])))
+print(repr(zip()))
+print(repr(zip([1])))
+print(repr(max(1,2)))
+print(repr(max([1,2])))
+print(repr(min(1,2)))
+print(repr(min([3,1])))
+print(repr(max('a','b')))
+print(repr(max([1,2],key=lambda x:-x)))
+print(repr(min(['aa','b'],key=len)))
+print(repr(max(1,1.0)))
+print(repr(max(1.0,1)))
+print(repr(min(1,1.0)))
+print(repr(any([])))
+print(repr(any([0,1])))
+print(repr(all([])))
+print(repr(all([1,0])))
+print(repr(bool()))
+print(repr(bool(0)))
+print(repr(bool('')))
+print(repr(bool('a')))
+print(repr(bool(None)))
+print(repr(bool(0.0)))
+print(repr(bool([0])))
+print(repr(str(1)))
+print(repr(str('a')))
+print(repr(str(None)))
+print(repr(str([1,'a'])))
+print(repr(str(1.5)))
+print(repr(repr('a')))
+print(repr(repr(1)))
+print(repr(type(1)))
+print(repr(type('a')))
+print(repr(type(1.0)))
+print(repr(type(None)))
+print(repr(type([])))
+print(repr(type(())))
+print(repr(type({})))
+print(repr(type(True)))
+print(repr(type(len)))
+print(repr(type(range(1))))
+print(repr(type(struct())))
+print(repr(type(lambda:1)))
+print(repr(type(b'')))
+print(repr(type(1<<100)))
+print(repr(hash('')))
+print(repr(hash('abc')))
+print(repr(hash('é日😀')))
+print(repr(hash('a long text that overflows')))
+print(repr(chr(65)))
+print(repr(chr(233)))
+print(repr(chr(128512)))
+print(repr(chr(0)))
+print(repr(ord('a')))
+print(repr(ord('é')))
+print(repr(ord(b'a')))
+print(repr(dir([])))
+print(repr(dir({})))
+print(repr(dir('')))
+print(repr(dir(struct(b=1,a=2))))
+print(repr(dir(1)))
+print(repr(dir(None)))
+print(repr(dir(b'')))
+print(repr(hasattr([],'append')))
+print(repr(hasattr([],'x')))
+print(repr(hasattr(struct(a=1),'a')))
+print(repr(getattr(struct(a=1),'a')))
+print(repr(getattr(struct(a=1),'b',5)))
+print(repr(getattr('a','upper')()))
+print(repr(tuple([1,2])))
+print(repr(map(lambda x:x+1,[1,2])))
+print(repr(filter(lambda x:x>1,[1,2,3])))
+print(repr(filter(None,[1,None,0])))
+print(repr(list(map(str,[1,2]))))
+print(repr(bytes('abé')))
+print(repr(bytes([1,2])))
+print(repr(bytes(b'a')))
+print(repr(bytes([])))
+print(repr(b'abc'[1]))
+print(repr(b'abc'[0:2]))
+print(repr(b'abc'[::-1]))
+print(repr(len(b'abc')))
+print(repr(b'a'+b'b'))
+print(repr(b'ab'*2))
+print(repr(b'a'<b'b'))
+print(repr(b'a'==b'a'))
+print(repr(b'abc'.elems()))
+print(repr(98 in b'abc'))
+print(repr(b'a' in b'abc'))
+print(repr(list(b'ab'.elems())))
+print(repr(bool(b'')))
+=====
+sorted(5)
+=====
+sorted([1,'a'])
+=====
+sorted([1,'a',None,[]])
+=====
+sorted([3,1,2],True)
+=====
+sorted([1],key=5)
+=====
+sorted([1],reverse=5)
+=====
+sorted([1],foo=1)
+=====
+sorted()
+=====
+sorted([2,1],key=lambda x: 1/0)
+=====
+sorted([2,1],key=lambda: 1)
+=====
+sorted([[1],['a'],[2]])
+=====
+sorted([None])
+print(sorted([None]))
+=====
+sorted([None,None])
+=====
+sorted([{},{}])
+=====
+print(sorted([5,3,8,1,9,2,7,3,5,8,1,6,4,2,9,0,3,7,5,1,8,6,2,4,9,3], key=lambda x: x%5))
+=====
+print(sorted([(i*7%13, i) for i in range(60)], key=lambda t: t[0], reverse=True))
+=====
+reversed(5)
+=====
+reversed({1:2})
+print(reversed({1:2}))
+=====
+enumerate(5)
+=====
+enumerate([1],'a')
+=====
+zip(5)
+=====
+zip([1],5)
+=====
+zip(a=1)
+=====
+max()
+=====
+max([])
+=====
+min([])
+=====
+max(5)
+=====
+max(1,'a')
+=====
+max([1,'a'])
+=====
+max(1,2,key=5)
+=====
+max([1],[2])
+print(max([1],[2]))
+=====
+max(1,2,foo=3)
+=====
+any(5)
+=====
+all(5)
+=====
+any()
+=====
+any(1,2)
+=====
+str()
+=====
+str(1,2)
+=====
+repr()
+=====
+type()
+=====
+hash(5)
+=====
+hash()
+=====
+chr(-1)
+=====
+chr(0x110000)
+=====
+chr(0xd800)
+=====
+chr('a')
+=====
+chr(1.0)
+=====
+chr(1<<40)
+=====
+ord('')
+=====
+ord('ab')
+=====
+ord(5)
+=====
+ord(b'ab')
+=====
+range()
+=====
+range('a')
+=====
+range(1.0)
+=====
+range(1,2,0)
+=====
+range(1,2,3,4)
+=====
+range(1<<40)
+=====
+range(None)
+=====
+range(stop=5)
+=====
+range(5)[5]
+=====
+range(5)[-6]
+=====
+range(5)['a']
+=====
+range(5)[0]=1
+=====
+range(5).x
+=====
+len(range(-2147483648,2147483647))
+=====
+print(len(range(0,2147483647)))
+=====
+print(range(2147483646,2147483647,5)[0])
+=====
+for i in range(2147483645,2147483647,5): print(i)
+=====
+abs('a')
+=====
+abs(None)
+=====
+abs()
+=====
+abs(True)
+=====
+dir()
+=====
+getattr(5,'x')
+=====
+getattr([],'x')
+=====
+getattr([],'x',None)
+print(getattr([],'x',None))
+=====
+getattr([],5)
+=====
+getattr([])
+=====
+hasattr([])
+=====
+getattr(struct(a=1),'aa')
+=====
+map(5,[1])
+=====
+map(len,5)
+=====
+map(len)
+=====
+map(lambda x: x+'a',[1])
+=====
+filter(5,[1])
+=====
+filter(lambda x: 1/0,[1])
+=====
+fail('a',1,[2],'b c')
+=====
+fail()
+=====
+fail('a\nb')
+=====
+fail('x',sep=1)
+=====
+tuple(1,2)
+=====
+bool(1,2)
+=====
+bytes(5)
+=====
+bytes(['a'])
+=====
+bytes([256])
+=====
+bytes([-1])
+=====
+bytes([1.0])
+=====
+bytes()
+=====
+b'abc'[5]
+=====
+b'abc'['a']
+=====
+b'a'+'b'
+=====
+'a'+b'b'
+=====
+for x in b'ab': pass
+=====
+b'a'.x
+=====
+256 in b'a'
+=====
+'a' in b'a'
+=====
+print(b'a', str(b'ab'), repr(b'ab'), str(b'\xff'))
+=====
+print(1,'a',[1,'a'],None,1.0)
+=====
+print()
+=====
+print('')
+=====
+print(1,sep='')
+=====
+print('a\nb')
+=====
+isinstance(1,int)
+print(isinstance(1,int),isinstance('a',int),isinstance([1],list[int]),isinstance(['a'],list[int]),isinstance(None,None),isinstance(1,int|str))
+=====
+isinstance(1,5)
+=====
+isinstance(1)
+=====
+eval_type(int)
+print(eval_type(int),eval_type(list[int]),eval_type(int|str),eval_type(dict[str,int]),eval_type(tuple[int,...]),eval_type(None),type(eval_type(int)))
+=====
+eval_type(int).matches(1)
+print(eval_type(int).matches(1),eval_type(int).matches('a'))
+=====
+eval_type(5)
+=====
+int|5
+=====
+5|int
+=====
+print(int|str, int|None, int|str|int, list[int]|None|float|bool, range|str, dict[int,str]|list[int], None|str|int)
+=====
+list[5]
+=====
+list[int,str]
+=====
+dict[int]
+=====
+tuple[int]
+=====
+tuple[int,int]
+=====
+str[int]
+=====
+int[int]
+=====
+list['int']
+=====
+print(list[int], dict[str,int], tuple[int,...], list[list[int]])
+=====
+print(json.encode([b'ab', 1e16, 1e15, 1e-5, 1e-6, 123456789012345680000.0, 1.5e300, -1e20]))
+=====
+open('x')
+=====
+exec('x')
+=====
+input()
+=====
+debug(1)
+=====
+pprint(1)
+=====
+load('a.star','x')
+=====
+load('a.star',x='y')
+x
+=====
+load('a.star')
+=====
+load(5,'x')
+=====
+def f():
+    load('a','b')
+=====
+record(a=int)
+=====
+enum('a')
+=====
+x=struct(a=1,b='c')
+print(x, x.a, x.b, repr(x), str(x), dir(x), type(x))
+=====
+struct(a=1).b
+=====
+struct(aaa=1).aab
+=====
+struct(a=1).a=5
+=====
+x=struct(a=1)
+x.a=5
+=====
+x=struct(a=1)
+x.a+=5
+=====
+x=struct(a=1)
+x.b+=5
+=====
+struct(1)
+=====
+struct(**{'a':1})
+print(struct(**{'a':1,'b':[1]}))
+=====
+struct(a=1,**{'a':2})
+=====
+struct(a=1)['a']
+=====
+struct(a=1)<struct(a=2)
+print(struct(a=1)<struct(a=2))
+=====
+struct(a=1)<struct(b=2)
+=====
+struct(a=1)<5
+=====
+for i in struct(a=1): pass
+=====
+len(struct(a=1))
+=====
+print(bool(struct()))
+=====
+struct(a=1)+struct(b=1)
+=====
+print(struct(b=1,a=2), struct())
+=====
+[1].x=5
+=====
+'a'.x=5
+=====
+x={}
+x.a=5
+=====
+len.x
+=====
+None.x
+=====
+(1).x
+=====
+1.5.x
+=====
+True.x
+=====
+math.x
+=====
+math.sine(1)
+=====
+print(type(math))
+=====
+print(type(math), dir(vec))
+=====
+math.pi=3
+=====
+print(math.pi, math.tau, math.sqrt(2), math.hypot(3,4), math.atan2(1,2), math.pow(2,0.5), math.exp(1), math.log(10), math.floor(1.5), math.ceil(1.2), math.radians(90), math.degrees(1), math.fabs(-1), math.copysign(1,-0.0), math.tan(1), math.asin(1), math.acos(0.5), math.atan(1))
+=====
+math.sqrt('a')
+=====
+math.sqrt()
+=====
+math.sqrt(1,2)
+=====
+math.sqrt(x=4)
+print(math.sqrt(x=4))
+=====
+math.sqrt(y=4)
+=====
+math.sqrt(1<<40)
+=====
+math.sqrt(None)
+=====
+math.sqrt(float('nan'))
+=====
+print(math.sqrt(-1), math.log(0), math.log(-1))
+=====
+print(math.sqrt(True))
+=====
+math.atan2(1)
+=====
+math.pow(1,'a')
+=====
+print(vec.add((1,2,3),[4,5,6]), vec.sub((1,2,3),(1,1,1)), vec.mul((1,2,3),2), vec.dot((1,2,3),(4,5,6)), vec.cross((1,0,0),(0,1,0)), vec.length((3,4,0)), vec.norm((0,0,5)), vec.lerp((0,0,0),(1,2,3),0.5), vec.norm((0,0,0)))
+=====
+vec.add((1,2),(1,2,3))
+=====
+vec.add(1,2)
+=====
+vec.add('abc',(1,2,3))
+=====
+vec.add((1,2,'a'),(1,2,3))
+=====
+vec.add(a=(1,2,3),b=(1,2,3),c=1)
+=====
+vec.mul((1,2,3),(1,2,3))
+=====
+vec.lerp((1,2,3),(1,2,3))
+=====
+print(vec.length({1:1,2:2,3:3}))
+=====
+print(json.encode({'a':[1,2.5,None,True,'x\n"\\'],'b':(1,)}), json.encode(struct(a=1)), json.encode(1e100), json.encode(1.0), json.encode(1e16), json.encode(1e-7), json.encode(0.1), json.encode('é\001'), json.encode(1<<80), json.encode({}), json.encode([]))
+=====
+json.encode(len)
+=====
+json.encode({(1,):2})
+=====
+json.encode({1:2})
+print(json.encode({1:2,True:3,None:4}))
+=====
+json.encode({None:1})
+=====
+json.encode(range(3))
+print(json.encode(range(3)))
+=====
+json.encode(float('nan'))
+print(json.encode(float('nan')))
+=====
+json.encode(b'a')
+=====
+print(json.encode({1.5:2}))
+=====
+print(json.decode('{"a":[1,2.5,null,true,"\\u00e9\\n"],"b":{}}'), json.decode('1'), json.decode('-5'), json.decode('1e3'), json.decode('123456789012345678901234567890'), json.decode('18446744073709551615'), json.decode('"a"'), json.decode(' [ ] '))
+=====
+json.decode('')
+=====
+json.decode('{')
+=====
+json.decode('[1,]')
+=====
+json.decode('[1 2]')
+=====
+json.decode('{"a" 1}')
+=====
+json.decode('{a:1}')
+=====
+json.decode('nul')
+=====
+json.decode('01')
+=====
+json.decode('1 2')
+=====
+json.decode('"abc')
+=====
+json.decode('"\\x"')
+=====
+json.decode('-')
+=====
+json.decode('1.')
+=====
+json.decode('1e')
+=====
+json.decode('[\n1,\n x]')
+=====
+json.decode(5)
+=====
+json.decode('1e999')
+=====
+print(json.decode('{"b":1,"a":2,"b":3}'))
+=====
+print(json.decode('-0'), json.decode('0.10'), json.decode('1E5'), json.decode('-0.0'), json.decode('1.0'))
+=====
+def f(a,b,c=3): return a,b,c
+p=partial(f,1)
+print(p(2), p(2,3), p(b=5), partial(f,1,c=9)(2), partial(f,b=1)(7))
+print(p, type(p))
+=====
+partial(5)
+print(partial(5))
+=====
+partial(5)()
+=====
+partial()
+=====
+def f(a): return a
+partial(f,a=1)(a=2)
+=====
+def f(a): return a
+partial(f,1)(2)
+=====
+print(partial(len)([1]))
+=====
+x = (1,
+ 2,
+ 3)
+print(x)
+=====
+x = [
+1,
+2,
+]
+print(x)
+=====
+print(1); print(2)
+=====
+print(1);
+=====
+x = 1 \
+  + 2
+print(x)
+=====
+# only a comment
+=====
+
+=====
+
+=====
+   
+=====
+  x = 1
+=====
+x = 1
+  y = 2
+=====
+if 1:
+  x = 1
+ y = 2
+=====
+if 1:
+	x = 1
+=====
+if 1:
+    x = 1
+    # c
+
+# d
+    y = 2
+print(x,y)
+=====
+if 1: x = 1; y = 2
+print(x,y)
+=====
+if 1:
+=====
+if 1:
+pass
+=====
+if: pass
+=====
+if 1 pass
+=====
+x = 
+=====
+x = (
+=====
+x = )
+=====
+x = [1,2
+=====
+x = {1:2
+=====
+x = {1}
+=====
+x = {1:}
+=====
+x = 1 +
+=====
+x = + 
+=====
+x = 1 1
+=====
+x = a.
+=====
+x = a.1
+=====
+x = a.if
+=====
+x = 1 if 2
+=====
+x = 1 if 2 else
+=====
+x = not
+=====
+x = 1 < 2 < 3
+=====
+x = 1 == 2 == 3
+=====
+x = 1 in [1] in [2]
+=====
+x = not 1 == 2
+print(x)
+=====
+print(-2 ** 2)
+=====
+print(1 + 2 * 3 - 4 // 2 % 3, (1+2)*3, 1 | 2 ^ 3 & 4, 1 << 2 + 1, not 1 or 2, 1 or 2 and 3, - 2 * 3, ~1 + 2, 1 - -1, not not 1)
+=====
+print(1 if 0 else 2 if 0 else 3)
+=====
+print((lambda: 1 if 0 else 2)())
+=====
+x = $
+=====
+x = ?
+=====
+x = a!
+=====
+x = !a
+=====
+x = 'a
+b'
+=====
+x = 1 # c
+print(x)#d
+=====
+print(  1  ,  2  )
+=====
+print(1,,2)
+=====
+print(,)
+=====
+(1,)[0]
+print((1,)[0], (1), (1,), 1,)
+=====
+x = 1,
+print(x)
+=====
+x = 1, 2, 3,
+print(x)
+=====
+for x in 1, 2: print(x)
+=====
+for x in 1, 2,: print(x)
+=====
+return
+=====
+def f(): return 1, 2
+print(f())
+=====
+é = 1
+=====
+x = é
+=====
+x = 'é'; 1/0
+=====
+print('日本', 1/0)
+=====
+x=[1,2,3]
+print(x[1,2])
+=====
+x={}
+print(x[1:2])
+=====
+x=[1]
+x[0:1:1:1]
+=====
+x=[1]
+x[]
+=====
+print([1,2,3][1:][0])
+=====
+x = {'a': 1,}
+print(x)
+=====
+x = [1,,2]
+=====
+x = {,}
+=====
+x = (,)
+=====
+as = 1
+=====
+is = 1
+=====
+x = 1 is 1
+=====
+global x
+=====
+nonlocal x
+=====
+del x
+=====
+raise x
+=====
+yield 1
+=====
+async def f(): pass
+=====
+with x: pass
+=====
+from a import b
+=====
+x = a if b
+=====
+a b
+=====
+1 2
+=====
+'a' 1
+=====
+def f():
+  '''doc'''
+  return 1
+print(f())
+=====
+x = 0xZ
+=====
+x = 1.2.3
+=====
+x.y.z
+=====
+x = "\"
+print(1)
+=====
+if 1:
+    pass
+  else:
+    pass
+=====
+else: pass
+=====
+elif 1: pass
+=====
+if 1: if 2: pass
+=====
+for i in [1]: for j in [2]: pass
+=====
+def f(): def g(): pass
+=====
+x = 1
+print(x)
+=====
+x = 1
+print(x)
+=====
+﻿x = 1
+=====
+x =  1
+=====
+print(
+1
+)
+print(2)
+=====
+x = [i
+for i in
+ range(3)]
+print(x)
+=====
+lambda x: pass
+=====
+print((lambda *a, **k: (a, k))(1, b=2))
+=====
+print((lambda *, k: k)(k=2))
+=====
+...
+=====
+x = ...
+print(x, type(x))
+=====
+[1][...]
+=====
+x = (yield)
+=====
+print(1)
+
+
+   
+print(2)
+=====
+if 1:
+    print(1)
+        
+    print(2)
+=====
+if 1:
+    print(1)
+# x
+else:
+    print(2)
+=====
+x=1
+if x == 1 :
+  print('y')
+=====
+def f(
+  a,
+  b=2,
+):
+  return a+b
+print(f(
+  1
+))
+=====
+def f(a, # first
+      b): # second
+    return a # third
+print(f(1,2))
+=====
+5 = x
+=====
+x = 5 5
+=====
+print('a'
+'b')
+=====
+print('a')\
+=====
+print(1)\
+=====
+x=99999999999999999999
+print(x[0])
+=====
+x = 1 \ 2
+=====
+'a'.b.c
+=====
+print(0.1+0.2, 1e-10*3, 3.0*1e15, 10.0**1)
+=====
+(print)(1)
+=====
+[print][0](1)
+=====
+print('tab\there')
+=====
+def t(x):
+    print(x)
+    return x
+t(1)+t(2)*t(3)
+[t(4),t(5)]
+{t(6):t(7),t(8):t(9)}
+max(t(1),t(2),key=lambda x: t(x))
+x=[0,0]
+x[t(0)]=t(1)
+t(x)[t(1)]+=t(5)
+t(0) or t(1) and t(2)
+t(5) if t(0) else t(6)
+=====
+def t(x):
+    print(x)
+    return x
+def f(*a,**k): return 1
+f(t(1),t(2),a=t(3),*t([4]),**t({'b':5}))
+=====
+def t(x):
+    print(x)
+    return x
+t([1])[t(5)]
+=====
+def t(x):
+    print(x)
+    return x
+t([1]).foo(t(2))
+=====
+def t(x):
+    print(x)
+    return x
+t(None)(t(2))
+=====
+def t(x):
+    print(x)
+    return x
+t([1,2,3])[t(0):t(2):t(1)]
+=====
+def t(x):
+    print(x)
+    return x
+a,b = t(1),t(2)
+t([0])[t(0)], c = t(3), t(4)
+=====
+x=[1]
+y=x
+x=x+[2]
+print(x,y, x==y)
+=====
+a=[1,2]
+b=(a,a)
+a.append(3)
+print(b)
+=====
+x={'k':[1]}
+for v in x.values(): v.append(2)
+print(x)
+=====
+def sieve(n):
+    marks = [True] * (n + 1)
+    out = []
+    for i in range(2, n + 1):
+        if not marks[i]:
+            continue
+        out.append(i)
+        for j in range(i * i, n + 1, i):
+            marks[j] = False
+    return out
+print(sieve(100))
+=====
+def qsort(xs):
+    if len(xs) < 2:
+        return xs
+    p = xs[0]
+    return qsort([x for x in xs[1:] if x < p]) + [p] + qsort([x for x in xs[1:] if x >= p])
+print(qsort([(i * 7919) % 101 for i in range(40)]))
+=====
+def words(text):
+    seen = {}
+    for w in text.lower().split():
+        w = w.strip(".,;")
+        seen[w] = seen.get(w, 0) + 1
+    return sorted(seen.items(), key=lambda p: (-p[1], p[0]))
+for w, n in words("The cat, the dog; and the bird. A cat and a dog."):
+    print("%s: %d" % (w, n))
+=====
+def mat(a, b):
+    return [[sum([a[i][k] * b[k][j] for k in range(2)]) for j in range(2)] for i in range(2)]
+def sum(xs):
+    t = 0
+    for x in xs: t += x
+    return t
+m = [[1, 1], [1, 0]]
+r = [[1, 0], [0, 1]]
+for _ in range(100): r = mat(r, m)
+print(r)
+=====
+def turtle(n):
+    x, y, a = 0.0, 0.0, 0.0
+    out = []
+    for i in range(n):
+        x += math.cos(a) * i
+        y += math.sin(a) * i
+        a += 0.7
+        out.append((x, y))
+    return out
+print(turtle(12))
+print([round for round in [1.5, 2.25]])
+=====
+state = {"n": 0}
+def tick(by=1):
+    state["n"] += by
+    return state["n"]
+print([tick() for _ in range(3)], tick(by=10), state)
+def compose(*fs):
+    def go(x):
+        for f in fs: x = f(x)
+        return x
+    return go
+print(compose(lambda x: x + 1, str, lambda s: s * 2)(4))
+=====
+def f(x)->int:
+    for i in x:
+        return i
+f([1])
+f(['a'])
+=====
+def f()->None: return 1
+f()
+=====
+def f(a: list['int']): pass
+=====
+5[0]
+=====
+(1<<70)[0]
+=====
+None[0]
+=====
+len[0]
+=====
+(lambda: 1)[0]
+=====
+1.5[0]
+=====
+range[1]
+=====
+struct[1]
+=====
+x=5
+x[0]=1
+=====
+1.5/0.0
+=====
+(1<<70)/0
+=====
+1/0.0
+=====
+json.encode([len])
+=====
+json.encode({'a':range(2)})
+=====
+d={}
+d['a']=d
+d.pop('q')
+=====
+d=[1]
+d.append(d)
+d.index(5)
+=====
+d=[1]
+d.append(d)
+d.remove(5)
+=====
+print(19999999999.0, 9.9999999e9, 1.9999999e-7, 0.9999999999, 99999999.99)
+=====
+print('%e %g' % (19999999999.0, 9999999.99999))
+=====
+d=[1]
+d.append(d)
+{}[d]
+=====
+d={}
+d['a']=d
+d[5]
+=====
+print({'a':1,'b':2}.pop('c'))
+=====
+print([1 for x in [1] for y in ''])
+=====
+print([1 for y in '' for x in [1]])
+=====
+for x in '': pass
+print(1)
+=====
+for x in b'': pass
+print(1)
+=====
+print({1:2 for x in ''})
+=====
+print([1 for y in '' for x in 'a'])
+=====
+if 1+'a': pass
+=====
+if 'a' < 1: print(1)
+=====
+if not 'a' < 1: print(1)
+=====
+if [1] and 'a' < 1: print(1)
+=====
+x=[1]
+if x and 'a' < 1: print(1)
+=====
+x=[1]
+if x + 1 or x: print(1)
+=====
+x=[1]
+if x < 1 and x: print(1)
+=====
+x=[1]
+if not (x < 1 or x): print(1)
+=====
+x=[1]
+if not (len(1) or x): print(1)
+=====
+x=[1]
+if x.y: print(1)
+=====
+x=[1]
+if x[4]: print(1)
+else: print(2)
+=====
+x=[1]
+if x[4]: pass
+=====
+x=[1]
+print(1 if x[4] else 2)
+=====
+x=[1]
+x[4] and 1
+=====
+x=[1]
+x[4]
+=====
+x=[1]
+x < 1
+=====
+x=[1]
+x + 1
+=====
+[1, 1 + 'a']
+=====
+x=5
+x < 1 or x[1]
+=====
+def t(): return {[1]: 2}
+t()
+=====
+x=[1]
+print({x: 1, 2: 3})
+=====
+x={}
+print({1: 2, x: 1})
+=====
+x={1:[]}
+y={'a': x[1], x[1]: 3}
+=====
+print({'%s' % 1: 2, '1': 3})
+=====
+def t(a): return {a: 1, 'b': 2}
+t([])
+=====
+def t(a): return {a[0]: 1, 'b': 2}
+t([1])
+t([[]])
+=====
+opts()
+=====
+opts(1)
+=====
+opts(None)
+=====
+opts('Steel')
+=====
+opts('it\'s "x"')
+=====
+opts((1, 2))
+=====
+opts((1, 2, 3), 2)
+=====
+opts([1, 2.5, True], r=1e22)
+=====
+opts([1, 2, 'x'])
+=====
+opts([1, 2, None], 1)
+=====
+opts((1, 2, 3), r=2, r2=3)
+=====
+opts((0, 0, 0), 1, r=1)
+=====
+opts((0, 0, 0), None, r=1)
+=====
+opts((0, 0, 0), radius=1)
+=====
+opts((0, 0, 0), material='x')
+=====
+opts((0, 0, 0), thickness=1)
+=====
+opts((0, 0, 0), sag=5)
+=====
+opts((0, 0, 0), SEG=5)
+=====
+opts((0, 0, 0), sizes=5)
+=====
+opts((0, 0, 0), s=5)
+=====
+opts((0, 0, 0), ze=5)
+=====
+opts((0, 0, 0), zzzzzz=5)
+=====
+opts((0, 0, 0), points=5)
+=====
+opts((0, 0, 0), length=5)
+=====
+opts((0, 0, 0), logn=5)
+=====
+opts((0, 0, 0), `é`=5)
+=====
+opts((0, 0, 0), **{'é': 5})
+=====
+opts((0, 0, 0), **{'': 5})
+=====
+opts((0, 0, 0), **{'TURNÉ': 5})
+=====
+opts((0, 0, 0), **{'ſeg': 5})
+=====
+opts((0, 0, 0), **{'İ': 5})
+=====
+opts((0, 0, 0), **{'ΣΑΣ': 5, 'x': 2})
+=====
+opts(pos=(0, 0, 0))
+=====
+opts(at=(0, 0, 0), t=1)
+=====
+opts(at=(0, 0, 0), angle=1)
+=====
+opts(at=(0, 0, 0), turned=1)
+=====
+opts(at=(0, 0, 0), tu=1)
+=====
+opts(at=(0, 0, 0), seg=2)
+=====
+opts(at=(0, 0, 0), seg=3.5)
+=====
+opts(at=(0, 0, 0), seg=4096)
+=====
+opts(at=(0, 0, 0), seg=4097)
+=====
+opts(at=(0, 0, 0), seg=float('nan'))
+=====
+opts(at=(0, 0, 0), seg=float('inf'))
+=====
+opts(at=(0, 0, 0), seg=-1e300)
+=====
+opts(at=(0, 0, 0), seg=True)
+=====
+opts(at=(0, 0, 0), seg='3')
+=====
+opts(at=(0, 0, 0), r=1 << 40)
+=====
+opts(at=(0, 0, 0), r=2147483648)
+=====
+opts(at=(0, 0, 0), r=-2147483648)
+=====
+opts(at=(0, 0, 0), r=[1])
+=====
+opts(at=(0, 0, 0), r={'a': 1})
+=====
+opts(at=(0, 0, 0), cap=1)
+=====
+opts(at=(0, 0, 0), cap=None)
+=====
+opts(at=(0, 0, 0), cap='yes')
+=====
+opts(at=(0, 0, 0), mat=1)
+=====
+opts(at=(0, 0, 0), mat=['Steel'])
+=====
+opts(at=(0, 0, 0), mat='é日')
+=====
+opts(at=(0, 0, 0), size=(1, 2, 0))
+=====
+opts(at=(0, 0, 0), size=(1, 2, 0.0))
+=====
+opts(at=(0, 0, 0), size=(1, 2, 3))
+=====
+opts(at=(0, 0, 0), size=(1, 2, 'x'))
+=====
+opts(at=(0, 0, 0), size=(1, 2, float('nan')))
+=====
+opts(at=(0, 0, 0), size=(1,))
+=====
+opts(at=(0, 0, 0), size=5)
+=====
+opts(at=(0, 0, 0), size={1: 2, 3: 4})
+=====
+opts(at=range(3), size=range(1, 3))
+=====
+opts(at=(0, 0, 0), size='ab')
+=====
+opts(at='ab'.elems())
+=====
+opts(at=(0, 0, 0), pts=[(1, 2)] * 5)
+=====
+opts(at=(0, 0, 0), pts=5)
+=====
+opts(at=(0, 0, 0), pts=opts)
+=====
+opts(at=(0, 0, 0), pts=len)
+=====
+opts(at=(0, 0, 0), pts=lambda x: x)
+=====
+opts(at=(0, 0, 0), pts=struct(a=1))
+=====
+opts(at=(0, 0, 0), pts=1e100)
+=====
+opts(*[(0, 0, 0), 1, 12, True, 'm', (1, 2), 3, 4, [1], 5])
+=====
+opts(*[(0, 0, 0), 1, 12, True, 'm', (1, 2), 3, 4, [1]])
+=====
+opts((0, 0, 0), **{1: 2})
+=====
+opts((0, 0, 0), *5)
+=====
+opts(at=vec.add((1, 2, 3), (1, 1, 1)), long=math.pi)
+=====
+def f(): return opts((0, 0, 0), sag=5)
+f()
+=====
+print(opts((0, 0, 0)))
+=====
+max(*5)
+=====
+max(*'ab')
+=====
+max(*None)
+=====
+fail(*5)
+=====
+fail(*'ab')
+=====
+fail(*None)
+=====
+zip(*5)
+=====
+zip(*'ab')
+=====
+zip(*None)
+=====
+'{}'.format(*5)
+=====
+'{}'.format(*'ab')
+=====
+'{}'.format(*None)
+=====
+[].append(*5)
+=====
+[].append(*'ab')
+=====
+[].append(*None)
+=====
+sorted(*5)
+=====
+sorted(*'ab')
+=====
+sorted(*None)
+=====
+enumerate(*5)
+=====
+enumerate(*'ab')
+=====
+enumerate(*None)
+=====
+dict(*5)
+=====
+dict(*'ab')
+=====
+dict(*None)
+=====
+partial(*5)
+=====
+partial(*'ab')
+=====
+partial(*None)
+=====
+struct(*5)
+=====
+struct(*'ab')
+=====
+struct(*None)
+=====
+print(*5)
+=====
+print(*'ab')
+=====
+print(*None)
+=====
+math.sin(*5)
+=====
+math.sin(*'ab')
+=====
+math.sin(*None)
+=====
+filter(*5)
+=====
+filter(*'ab')
+=====
+filter(*None)
+=====
+{}.get(*5)
+=====
+{}.get(*'ab')
+=====
+{}.get(*None)
+=====
+'a'.join(*5)
+=====
+'a'.join(*'ab')
+=====
+'a'.join(*None)
+=====
+json.encode(*5)
+=====
+json.encode(*'ab')
+=====
+json.encode(*None)
+=====
+(lambda x: x)(*5)
+=====
+(lambda x: x)(*'ab')
+=====
+(lambda x: x)(*None)
+=====
+(lambda *x: x)(*5)
+=====
+(lambda *x: x)(*'ab')
+=====
+(lambda *x: x)(*None)
+=====
+json.decode('"\\u00"')
+=====
+json.decode('"\\u00g"')
+=====
+json.decode('"\\u00.e9"')
+=====
+json.decode('"\\uzzzz"')
+=====
+json.decode('"\\u12"')
+=====
+json.decode('"\\ud800"')
+=====
+json.decode('"\\ud800\\u0041"')
+=====
+json.decode('"\\ud83d\\ude00"')
+=====
+json.decode('"\\u123"')
+=====
+json.decode('"\\u1234g"')
+=====
+json.decode('"\\u12')
+=====
+json.decode('"\\u1234')
+=====
+json.decode('"\\')

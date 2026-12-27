@@ -77,7 +77,8 @@ mod star_tex;
 mod star_vehicle;
 mod star_world;
 mod start;
-mod starlib;
+#[doc(hidden)]
+pub mod starlib;
 pub mod threads;
 pub mod vehicle;
 pub mod video;
@@ -103,11 +104,13 @@ pub fn build_asset(asset: &recipe::AssetRecipe) -> finish::Finished {
 
 /// The recipe dialect: Python syntax with `def`, lambdas, comprehensions and top-level loops;
 /// no `load` of files, no clock, no network.
-fn dialect() -> Dialect {
+#[doc(hidden)]
+pub fn dialect() -> Dialect {
     Dialect { enable_top_level_stmt: true, enable_def: true, enable_lambda: true, enable_keyword_only_arguments: true, ..Dialect::Extended }
 }
 
-fn globals() -> starlark::environment::Globals {
+#[doc(hidden)]
+pub fn globals() -> starlark::environment::Globals {
     GlobalsBuilder::extended_by(&[LibraryExtension::StructType, LibraryExtension::Json, LibraryExtension::Map, LibraryExtension::Filter, LibraryExtension::Partial])
         .with(starlib::globals)
         .with(star_figure::figures)
