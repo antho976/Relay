@@ -44,7 +44,7 @@ static float tab_at(const Tab *t, float x) {
     const float i = floorf(x), f = x - floorf(x), g = 1.f - f;
     const float w[4] = {g * g * g / 6.f, (3.f * f * f * f - 6.f * f * f + 4.f) / 6.f, (3.f * g * g * g - 6.f * g * g + 4.f) / 6.f, f * f * f / 6.f};
     float s = -0.f;
-    for (int k = 0; k < 4; k++) { int j = to_i32(i) + k - 1; j = j < 0 ? 0 : j > TAB - 1 ? TAB - 1 : j; s += w[k] * SPOT(t->t, j); }
+    for (int k = 0; k < 4; k++) { int64_t j = (int64_t)to_i32(i) + k - 1; j = j < 0 ? 0 : j > TAB - 1 ? TAB - 1 : j; s += w[k] * SPOT(t->t, j); }
     return s;
 }
 
