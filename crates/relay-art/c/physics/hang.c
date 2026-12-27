@@ -145,7 +145,7 @@ static D3s grips(Mem *m, const RHung *h, const PhAsset *b) {
 static bool spot(Mem *m, const Figure *f, Pose rest, const RSpot *s, const char *what, NearAsk near, size_t *bone, D3 *at, const char **why) {
     if (s->is == SPOT_ON) {
         const char *n = plain_text(m, s->on); V3 p;
-        if (!limb_place(m, f, rest, rest, n, near, &p, why)) return false;
+        if (!member_place(m, f, rest, rest, n, near, &p, why)) return false;
         const char *only = rig_words(m, "%.*s", (int)strcspn(n, "+"), n);
         *bone = rig_joint(f, only);
         if (*bone == NO_BONE) { *why = rig_words(m, "%s: no bone %s", what, only); return false; }
@@ -241,7 +241,7 @@ static bool line_new(Mem *m, const Asked *q, const Figure *f, const DPoses *rest
         static const char *const ON[] = {"spine", "neck", "clavicle", "upperarm", "pelvis"};
         Flags of = {0}; SIZED(m, of, f->joints.n);
         for (size_t j = 0; j < of.n; j++) { of.p[j] = 0; for (int k = 0; k < 5; k++) of.p[j] |= starts(AT(*plains, j), ON[k]); }
-        DPose here = dpose_undo(&AT(*rest, chest)); const Ids *swing = limb_layer(&f->mesh, "swing"); PhTris tris = {0}; Tri3s flat = {0};
+        DPose here = dpose_undo(&AT(*rest, chest)); const Ids *swing = member_layer(&f->mesh, "swing"); PhTris tris = {0}; Tri3s flat = {0};
         for (size_t t = 0; t < faces_of(&f->mesh); t++) {
             if (swing && AT(*swing, t)) continue;
             const uint32_t *v = &f->mesh.corners.p[AT(f->mesh.from, t)]; bool is = true; PhTri tri; Tri3 thin_;

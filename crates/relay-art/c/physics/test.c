@@ -205,7 +205,7 @@ static void clip_of(uint32_t *s, unsigned threads) {
 }
 static Figure body(Mem *m, uint32_t *s) {
     Build b = {1.75, 1., 1., 1., 1., 1., 1., false, 0}; SkelBones bones; Figure f = {.name = "SK_Man"}; const char *why; Tris t = {0}; V3s at = {0};
-    if (!skel_template(m, "man", &b, (NearAsk){NULL, nearest}, &bones, &why) || !skel_hang(m, bones, (NearAsk){NULL, nearest}, &f.joints, &why)) give_up(why);
+    if (!skel_template(m, "human", &b, (NearAsk){NULL, nearest}, &bones, &why) || !skel_hang(m, bones, (NearAsk){NULL, nearest}, &f.joints, &why)) give_up(why);
     Pose g = rig_stands(m, &f);
     for (size_t j = 1; j < f.joints.n; j++) {
         size_t up = f.joints.p[j].parent; uint32_t first = (uint32_t)at.n;
