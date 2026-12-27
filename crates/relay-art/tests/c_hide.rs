@@ -8,6 +8,7 @@ mod rig;
 #[path = "c_hide/both.rs"]
 mod both;
 
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use both::*;
 use mesh::c::{List, Mem};
 use rayon::prelude::*;
@@ -22,6 +23,8 @@ use std::ffi::c_void;
 use std::ptr::null;
 use std::sync::{Arc, OnceLock};
 
+/// Microseconds the Rust and the C took.
+static SPENT: (AtomicU64, AtomicU64) = (AtomicU64::new(0), AtomicU64::new(0));
 extern "C" {
     fn recipe_read(m: M, way: *const Way, from: RText, out: *mut c_void) -> bool;
     fn recipe_debug(m: M, way: *const Way, of: *const c_void) -> RText;
@@ -138,23 +141,29 @@ impl<'a> Both<'a> {
     fn hides(&mut self, what: &str, all: &[HideRecipe], every: usize) -> usize {
         let is = self.some(every);
         let (f, m) = (&self.b.f, &mut *self.mem as M);
+        let t = std::time::Instant::now();
         let a = hide::made(f, &f.mesh, &f.skin, self.b.human.as_ref(), all, [9; 32], is).map_err(|e| (e.0, e.1));
+        SPENT.0.fetch_add(t.elapsed().as_micros() as u64, Relaxed);
         let (_held, l) = many(m, unsafe { recipe_way_RHideRecipe() }, all);
-        self.same(what, a, |m, o, key, out, span, why| unsafe { hide_made(m, o, &l, key, out, span, why) })
+        self.same(what, a, |m, o, key, out, span, why| { let t = std::time::Instant::now(); let is = unsafe { hide_made(m, o, &l, key, out, span, why) }; SPENT.1.fetch_add(t.elapsed().as_micros() as u64, Relaxed); is })
     }
     fn stain(&mut self, h: &stain::StainRecipe, every: usize) -> usize {
         let is = self.some(every);
         let (f, m) = (&self.b.f, &mut *self.mem as M);
+        let t = std::time::Instant::now();
         let a = stain::made(f, &f.mesh, &f.skin, self.b.human.as_ref(), h, [9; 32], is);
+        SPENT.0.fetch_add(t.elapsed().as_micros() as u64, Relaxed);
         let c = read_in(m, unsafe { recipe_way_RStainRecipe() }, &format!("{h:?}"));
-        self.same(&format!("{} at {:?}", h.kind, h.at), a, |m, o, key, out, span, why| unsafe { hide_stained(m, o, c.at(), key, out, span, why) })
+        self.same(&format!("{} at {:?}", h.kind, h.at), a, |m, o, key, out, span, why| { let t = std::time::Instant::now(); let is = unsafe { hide_stained(m, o, c.at(), key, out, span, why) }; SPENT.1.fetch_add(t.elapsed().as_micros() as u64, Relaxed); is })
     }
     fn ink(&mut self, h: &ink::InkRecipe, every: usize) -> usize {
         let is = self.some(every);
         let (f, m) = (&self.b.f, &mut *self.mem as M);
+        let t = std::time::Instant::now();
         let a = ink::made(f, &f.mesh, &f.skin, self.b.human.as_ref(), h, [9; 32], is);
+        SPENT.0.fetch_add(t.elapsed().as_micros() as u64, Relaxed);
         let c = read_in(m, unsafe { recipe_way_RInkRecipe() }, &format!("{h:?}"));
-        self.same(&format!("{:?} at {}, round {}", h.what, h.at, h.round), a, |m, o, key, out, span, why| unsafe { hide_inked(m, o, c.at(), key, out, span, why) })
+        self.same(&format!("{:?} at {}, round {}", h.what, h.at, h.round), a, |m, o, key, out, span, why| { let t = std::time::Instant::now(); let is = unsafe { hide_inked(m, o, c.at(), key, out, span, why) }; SPENT.1.fetch_add(t.elapsed().as_micros() as u64, Relaxed); is })
     }
 }
 /// Every body, a few at once, each with memory of its own for each `each`.
@@ -163,7 +172,7 @@ fn on_all(times: usize, each: impl Fn(&mut Both, usize) -> usize + Sync) -> usiz
     all.iter().map(|b| {
         // A whole skin fills a gigabyte in both: few of those at once.
         let n: usize = (0..times).into_par_iter().with_min_len(if times < 10 { 4 } else { 1 }).map(|i| each(&mut Both::new(b, [1, 3][i % 2]), i)).sum();
-        println!("{}: {n} the same", b.name);
+        println!("{}: {n} the same; so far the Rust {} ms, the C {} ms", b.name, SPENT.0.load(Relaxed) / 1000, SPENT.1.load(Relaxed) / 1000);
         n
     }).sum()
 }

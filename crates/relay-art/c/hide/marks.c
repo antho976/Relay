@@ -26,10 +26,60 @@ static float dot_reach(const HideDot *d) {
 }
 
 // ---- made into boxes
-static void hold(Mem *m, Keyeds *all, V3 lo, V3 hi, float side, uint32_t i) {
-    BoxAt a = boxed(lo, side), b = boxed(hi, side);
-    for (int64_t x = a.c[0]; x <= b.c[0]; x++) for (int64_t y = a.c[1]; y <= b.c[1]; y++) for (int64_t z = a.c[2]; z <= b.c[2]; z++)
-        PUSH(m, *all, (Keyed){number((BoxAt){{(int32_t)x, (int32_t)y, (int32_t)z}}), i});
+/// How many of the marks `from` to `to` are held by a box, or with `all` put there from `at` on: box by box of each mark in turn.
+typedef struct { const HideMarks *h; size_t part; Ats at; Keyeds *all; } Hold;
+static void hold(void *data, size_t from, size_t to) {
+    const Hold *o = data;
+    const HideMarks *h = o->h;
+    for (size_t part = from; part < to; part++) {
+        size_t n = o->all ? AT(o->at, part) : 0, most = h->bits.n + h->dots.n, end = (part + 1) * o->part < most ? (part + 1) * o->part : most;
+        for (size_t i = part * o->part; i < end; i++) {
+            V3 lo, hi;
+            float r;
+            if (i < h->bits.n) {
+                const HideBit *b = &AT(h->bits, i);
+                lo = lower(b->a, b->b), hi = upper(b->a, b->b), r = bit_reach(b);
+            } else { const HideDot *d = &AT(h->dots, i - h->bits.n); lo = hi = d->at, r = dot_reach(d); }
+            BoxAt a = boxed(sub(lo, v3(r, r, r)), h->side), b = boxed(add(hi, v3(r, r, r)), h->side);
+            if (!o->all) {
+                size_t many = 1;
+                for (int k = 0; k < 3; k++) many *= b.c[k] < a.c[k] ? 0 : (size_t)((int64_t)b.c[k] - a.c[k] + 1);
+                n += many;
+                continue;
+            }
+            for (int64_t x = a.c[0]; x <= b.c[0]; x++) for (int64_t y = a.c[1]; y <= b.c[1]; y++) for (int64_t z = a.c[2]; z <= b.c[2]; z++)
+                AT(*o->all, n++) = (Keyed){number((BoxAt){{(int32_t)x, (int32_t)y, (int32_t)z}}), (uint32_t)i};
+        }
+        if (!o->all) AT(o->at, part) = n;
+    }
+}
+/// The one that has `nth` smaller ones before it, found by the upper half of its bits and then by the lower.
+static float nth_reach(Mem *m, const HideMarks *h, size_t nth) {
+    Ats many = {0};
+    uint32_t top = 0;
+    size_t before = 0;
+    for (int half = 0; half < 2; half++) {
+        size_t sum = before;
+        SIZED(m, many, 1 << 16);
+        FILL(many, 0);
+        for (size_t i = 0; i < h->bits.n + h->dots.n; i++) {
+            float r = i < h->bits.n ? bit_reach(&AT(h->bits, i)) : dot_reach(&AT(h->dots, i - h->bits.n));
+            uint32_t k = (uint32_t)rank(r) + (1u << 31);
+            if (!half) AT(many, k >> 16)++; else if (k >> 16 == top) AT(many, k & 0xffff)++;
+        }
+        for (uint32_t k = 0; k < 1 << 16; k++) {
+            if (sum + AT(many, k) > nth) {
+                if (!half) { top = k; before = sum; break; }
+                float r;
+                uint32_t x = (top << 16 | k) - (1u << 31);
+                x ^= (uint32_t)((int32_t)x >> 31) >> 1;             // `rank` turned back
+                copy(&r, &x, sizeof r);
+                return r;
+            }
+            sum += AT(many, k);
+        }
+    }
+    give_up("fewer marks than there are");
 }
 HideMarks hide_marks(Mem *m, const uint8_t key[32], HideStrokes strokes, HideDots dots, unsigned threads) {
     HideMarks h = {.dots = dots, .side = 1.f, .s = 1.f};
@@ -51,27 +101,17 @@ HideMarks hide_marks(Mem *m, const uint8_t key[32], HideStrokes strokes, HideDot
     }
     size_t many = h.bits.n + dots.n;
     if (many >= UINT32_MAX) give_up("more marks on a skin than a number can tell");
-    Keyeds all = {0}, spare = {0};
     // Boxes about as large as the usual mark reaches.
-    if (many) {
-        SIZED(&own, all, many);
-        for (size_t i = 0; i < many; i++) AT(all, i) = (Keyed){(uint64_t)((int64_t)rank(i < h.bits.n ? bit_reach(&AT(h.bits, i)) : dot_reach(&AT(dots, i - h.bits.n))) + (1ll << 31)), (uint32_t)i};
-        sort_keyed(&own, &all, &spare, threads);
-        uint32_t v = AT(all, many * 3 / 4).v;
-        h.side = withinf((v < h.bits.n ? bit_reach(&AT(h.bits, v)) : dot_reach(&AT(dots, v - h.bits.n))) * 1.6f, 0.002f, 0.03f);
-    }
-    all.n = 0;
-    for (size_t i = 0; i < h.bits.n; i++) {
-        const HideBit *b = &AT(h.bits, i);
-        float r = bit_reach(b);
-        V3 lo = lower(b->a, b->b), hi = upper(b->a, b->b), by = v3(r, r, r);
-        hold(&own, &all, sub(lo, by), add(hi, by), h.side, (uint32_t)i);
-    }
-    for (size_t i = 0; i < dots.n; i++) {
-        const HideDot *d = &AT(dots, i);
-        float r = dot_reach(d);
-        hold(&own, &all, sub(d->at, v3(r, r, r)), add(d->at, v3(r, r, r)), h.side, (uint32_t)(h.bits.n + i));
-    }
+    if (many) h.side = withinf(nth_reach(&own, &h, many * 3 / 4) * 1.6f, 0.002f, 0.03f);
+    Keyeds all = {0}, spare = {0};
+    Hold o = {&h, 4096, {0}, NULL};
+    SIZED(&own, o.at, (many + o.part - 1) / o.part);
+    share(o.at.n, 1, threads, hold, &o);
+    size_t sum = 0;
+    for (size_t i = 0; i < o.at.n; i++) { size_t n = AT(o.at, i); AT(o.at, i) = sum; sum += n; }
+    SIZED(&own, all, sum);
+    o.all = &all;
+    share(o.at.n, 1, threads, hold, &o);
     // Those of one box stay in the order they were put in, which is that of their numbers.
     sort_keyed(&own, &all, &spare, threads);
     SIZED(m, h.held, all.n);

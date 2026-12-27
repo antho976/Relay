@@ -47,12 +47,12 @@ static void make(Dice *d, Depths *t, const Way *w, uint32_t deep, void *out) {
     switch (w->is) {
         case WAY_F64: { double x = REAL[roll(d, (uint32_t)(sizeof REAL / sizeof *REAL))]; memcpy(o, &x, sizeof x); break; }
         case WAY_F32: { float x = (float)REAL[roll(d, 7)]; memcpy(o, &x, sizeof x); break; }
-        case WAY_UINT: case WAY_INT: { uint64_t x = roll(d, 2) ? roll(d, 9) : (uint64_t)roll(d, 0x7fffffff) << roll(d, 34); memcpy(o, &x, w->size); break; }
+        case WAY_UINT: case WAY_INT: { uint64_t x = roll(d, 2); if (x) x = roll(d, 9); else { x = roll(d, 0x7fffffff); x <<= roll(d, 34); } memcpy(o, &x, w->size); break; }
         case WAY_BOOL: { bool x = roll(d, 2); memcpy(o, &x, sizeof x); break; }
         case WAY_TEXT: { Text x = recipe_words(WORD[roll(d, (uint32_t)(sizeof WORD / sizeof *WORD))]); memcpy(o, &x, sizeof x); break; }
         case WAY_JSON: { d->none = true; Json x = {.kind = JSON_NULL}; memcpy(o, &x, sizeof x); break; }
         case WAY_JSON_MAP: { d->none = true; Json x = {.kind = JSON_OBJECT}; memcpy(o, &x, sizeof x); break; }
-        case WAY_XF: { Xf x = xf_at(d3(1., 2., 3.), d3(roll(d, 90), 0., roll(d, 90))); memcpy(o, &x, sizeof x); break; }
+        case WAY_XF: { uint32_t a = roll(d, 90), b = roll(d, 90); Xf x = xf_at(d3(1., 2., 3.), d3(a, 0., b)); memcpy(o, &x, sizeof x); break; }
         case WAY_STRUCT: case WAY_FIELDS: case WAY_TUPLE: case WAY_SPREAD: case WAY_WRAP: for (size_t i = 0; i < w->n; i++) make(d, t, w->parts[i].of(), deep ? deep - 1 : 0, o + w->parts[i].at); break;
         case WAY_WORDS: { uint32_t x = roll(d, (uint32_t)w->n); memcpy(o, &x, sizeof x); break; }
         case WAY_ENUM: {
