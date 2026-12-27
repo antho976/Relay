@@ -13,7 +13,8 @@ typedef struct {
     const Field *rough, *metal, *height, *mask, *alpha, *lean;     // `lean`: three, or none
     double level, fill;
     bool multiply;
-    uint8_t grain;                 // which fine tile is its last millimetre, 0 for none, and how many times its true size
+    uint8_t grain;                 // which fine tile is its last millimetre, 0 for one said to have none, and how many times its true size;
+                                   // a size of 0: it says nothing of it, and what lies under it stays
     double grain_scale;
     const char *like;
 } Coat;
