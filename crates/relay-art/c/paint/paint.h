@@ -56,6 +56,7 @@ typedef struct {
     Floats metres;                 // and on each face of the model
     unsigned threads;
     Bvh *tree;                     // the body's; ask for it with paint_tree
+    bool bare;                     // there is no picture and no layout, `ask` is empty: only what has a place of its own on the shape is found
 } Painting;
 const Bvh *paint_tree(const Painting *p);
 /// Which of `p->lines` it is; NULL for none.
@@ -132,3 +133,7 @@ V3s paint_fine(Mem *m, Bytes file);
 Bytes paint_green_down(Mem *m, Bytes file);
 /// For each pixel, the nearest that is painted within `margin`, or NONE.
 Ids paint_spread(Mem *m, Ids faces, size_t side, size_t margin, unsigned threads);
+
+/// Fields worked out at the places of a mesh that is being shaped (src/sculpt/mod.rs, `numbers`), `n` the way each faces; `marks`: all that any
+/// of them reads. Where rays are asked for, they are to be marks by now. `out[k]` as long as `n`.
+void paint_numbers(Mem *m, const Mesh *body, Marks marks, V3s n, const Field *const *fields, size_t many, float cell, const Stuffs *stuffs, unsigned threads, Floats *out);

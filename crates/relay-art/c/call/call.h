@@ -41,8 +41,6 @@ typedef struct { CallItems items; CallAsks renders; } CallWhole;
 
 /// A ready cover (tex/cover.rs) with no name yet: its coats, and the tile of each, in the same order.
 typedef struct { RCover of; RTiles tiles; } CallCover;
-/// How a vehicle is painted: what each part of it is (`M`), what that is called, the colours its kind has, and its pictures.
-typedef struct { RTexts of, names; D3 paint, second; RTexture texture; } CallCoated;
 
 /// Worked out elsewhere, for the call that asks: each tells its mistake with star_fail and is false then.
 typedef struct {
@@ -65,8 +63,9 @@ typedef struct {
     // What is settled once a recipe has run:
     bool (*ready)(Star *s, Text kind, RStuff *out);                 // tex/stuff.rs `Stuff::like`. False: there is none
     bool (*cover)(Star *s, Text like, CallCover *out);              // star_cover.rs `plain`
-    void (*water)(Star *s, RLayers *ripples, RLayers *foam, RLayers *threads);      // tex/water.rs
-    void (*coated)(Star *s, const RVehicleSpec *of, CallCoated *out);               // vehicle/coat.rs
+    void (*vehicles)(Star *s);                                      // vehicle/coat.rs `settle` of the store's recipe and stuffs
+    void (*water)(Star *s, Text name, bool falls, RSpan span);      // tex/water.rs `settle` of its `plain`
+    bool (*made)(Star *s, RSpan *at, Text *why);                    // tex/stuff.rs `settle`: every asset gets what it is made of. False: `at` and `why`
 } CallHelp;
 
 /// What a recipe has said by the time its last line ran.

@@ -55,14 +55,10 @@ static bool any_cover(Star *s, Text like, CallCover *out) {
     for (int i = 0; i < 2; i++) { ADD(out->of.coats, one); ADD(out->tiles, t); t.metres = 3.; }
     return true;
 }
-static void any_water(Star *s, RLayers *ripples, RLayers *foam, RLayers *threads) { *ripples = coat(s); *foam = coat(s); *threads = coat(s); }
-static void any_coated(Star *s, const RVehicleSpec *of, CallCoated *out) {
-    static const char *const OF[] = {"Paint", "Second", "Pane", "Rubber", "Lamp", "Paint"};
-    (void)of;
-    for (int i = 0; i < 6; i++) { ADD(out->of, recipe_words(OF[i])); ADD(out->names, recipe_words(OF[i])); }
-    out->texture = (RTexture){.size = 1024, .margin = 8}; ADD(out->texture.mats, ((RTextMat){recipe_words("Paint"), {coat(s)}})); ADD(out->texture.mats, ((RTextMat){recipe_words("Rubber"), {coat(s)}}));
-}
-static const CallHelp HELP = {.ready = any_ready, .cover = any_cover, .water = any_water, .coated = any_coated, .render = any_ask, .text = any_text, .svg = any_svg, .regions = any_regions, .paint = any_paint, .stuff = any_stuff, .years = any_years, .effect = any_effect, .burnt = any_burnt, .room = any_room, .room_stuff = any_room_stuff, .room_coats = any_room_coats, .room_sheen = any_room_sheen, .room_whole = any_whole, .vehicle = any_vehicle};
+static void any_vehicles(Star *s) { (void)s; }
+static void any_water(Star *s, Text name, bool falls, RSpan span) { RStuff o = {.name = name, .sheer = falls ? .3 : 0., .span = span}; CallStore *of = star_of(s); PUSH(of->m, of->stuffs, o); }
+static bool any_made(Star *s, RSpan *at, Text *why) { CallStore *of = star_of(s); for (size_t i = 0; i < of->recipe.assets.n; i++) of->recipe.assets.p[i].stuffs = of->stuffs; (void)at; (void)why; return true; }
+static const CallHelp HELP = {.ready = any_ready, .cover = any_cover, .vehicles = any_vehicles, .water = any_water, .made = any_made, .render = any_ask, .text = any_text, .svg = any_svg, .regions = any_regions, .paint = any_paint, .stuff = any_stuff, .years = any_years, .effect = any_effect, .burnt = any_burnt, .room = any_room, .room_stuff = any_room_stuff, .room_coats = any_room_coats, .room_sheen = any_room_sheen, .room_whole = any_whole, .vehicle = any_vehicle};
 
 // ---- the recipes
 static const char BEFORE[] = "def keep(v):\n    k = type(v)\n    if k == \"solid\": a.add(v, \"Kept\")\n    elif k == \"field\": a.add(s.push(v), \"Kept\")\n    elif k in (\"kit\", \"piece\"): a.add(v)\n    print(v)\na = Asset(\"SM_A\")\ns = solid.box((1, 1, 1))\na.add(s, \"First\")\nrng = Rng(\"x\")\nm = physics.sim(\"AN_M\")\n";

@@ -27,3 +27,5 @@ double shop_volume(Shop *s, Body b);
 void shop_box(Shop *s, Body b, D3 *lo, D3 *hi);
 void shop_drop(Shop *s, Body b);                                                  // done with: its memory goes, and it is not to be asked for again
 V3s shop_points(Shop *s, Mem *mem, Body b);
+/// The outlines a body has at each of `n` heights, as they are found along its faces: not joined, so one may lie on another.
+void shop_slices(Shop *s, Mem *mem, Body b, const double *z, size_t n, Flats *out);
