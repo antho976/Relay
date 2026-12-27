@@ -175,7 +175,32 @@ pub fn made_up(many: usize) -> Vec<(String, String)> {
             out.push(of(t.sorts[r.next() as usize % t.sorts.len()].name, l));
         }
     }
+    out.extend(guns(many));
     out.into_iter().map(|s| (s.lines().nth(1).unwrap().to_string(), s)).collect()
+}
+
+/// Every kind of gun with each word it can be given, some with several, whole and as a figure of one part a joint.
+fn guns(many: usize) -> Vec<String> {
+    use art::forge::{gun, gun_fit};
+    let mut out = vec![];
+    let word = |n: &str, w: &str| format!("{n}={w:?}");
+    for (c, k) in gun::KINDS.iter().enumerate() {
+        let whole = |l: &[String]| format!("a = Asset(\"SM_M\")\na.add(forge.gun({}))\n", std::iter::once(format!("{k:?}")).chain(l.iter().cloned()).collect::<Vec<_>>().join(", "));
+        let moving = |l: &[String]| format!("f = Figure(\"SK_M\")\nf.gun({})\n", std::iter::once(format!("{k:?}")).chain(l.iter().cloned()).collect::<Vec<_>>().join(", "));
+        let own = [("length", gun::LENGTHS), ("barrel", gun::barrels(k)), ("stock", gun::stocks(k)), ("grip", gun::GRIPS)];
+        for d in gun::DETAILS { out.push(whole(&[word("detail", d)])); out.push(moving(&[word("detail", d)])) }
+        for (n, all) in own { for w in all { out.push(whole(&[word(n, w)])) } }
+        for w in gun_fit::takes(k) { out.push(whole(&[word("fit", w)])); out.push(moving(&[word("fit", w), word("detail", "low")])) }
+        let mut r = Lot(c as u64 * 613 + 21);
+        for _ in 0..many / 4 {
+            let mut l: Vec<String> = own.iter().map(|(n, all)| word(n, all[r.next() as usize % all.len()])).collect();
+            let mut fit: Vec<&str> = gun_fit::takes(k).iter().copied().filter(|_| r.next() % 2 == 0).collect();
+            for (p, q) in [("scope", "reddot"), ("foregrip", "bipod")] { if fit.contains(&p) { fit.retain(|f| *f != q) } }
+            l.push(format!("fit={fit:?}")); l.push(word("detail", gun::DETAILS[r.next() as usize % 3]));
+            out.push(if r.next() % 3 == 0 { moving(&l) } else { whole(&l) });
+        }
+    }
+    out
 }
 
 /// One thing held to another: what lies on what, and lines between places on a thing.
