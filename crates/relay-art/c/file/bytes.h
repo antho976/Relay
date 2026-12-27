@@ -1,0 +1,31 @@
+// Bytes: a list of them that grows, room for many small things that go together, and saving a file so that the old one is
+// never lost to a new one that was not whole.
+#pragma once
+#include <string.h>
+#include "base/safe.h"
+
+LIST(uint8_t, Bytes);
+
+/// `n` more bytes at the end of the list, to be written by the caller.
+static inline uint8_t *bytes_more(Mem *m, Bytes *b, size_t n) {
+    if (n > b->cap - b->n) { if (n > SIZE_MAX / 4) give_up("a list longer than memory"); b->p = mem_grow(m, b->p, &b->cap, b->n + n, 1); }
+    uint8_t *at = b->p + b->n;
+    b->n += n;
+    return at;
+}
+static inline void bytes_put(Mem *m, Bytes *b, const void *from, size_t n) { if (n) memcpy(bytes_more(m, b, n), from, n); }
+static inline void bytes_u32(Mem *m, Bytes *b, uint32_t x) { uint8_t *p = bytes_more(m, b, 4); for (int i = 0; i < 4; i++) p[i] = (uint8_t)(x >> 8 * i); }
+
+/// Room for small things that stay where they are: a piece of a larger block each, all of them gone with their `Mem`.
+typedef struct { uint8_t *p; size_t left; } Room;
+void *room(Mem *m, Room *r, size_t bytes);
+
+/// Why something was not done, in words for whoever asked.
+typedef struct { char why[240]; } Wrong;
+bool wrong(Wrong *w, const char *how, ...) __attribute__((format(printf, 2, 3)));   // always false
+
+/// Saves a file: written beside its place, flushed to the disk, read back and compared, and only then put in the old one's
+/// place, all at once. Whatever goes wrong, the old file is as it was and nothing is left beside it.
+bool save(const char *path, const void *bytes, size_t n, Wrong *w);
+/// A whole file, no longer than `most`.
+bool load(Mem *m, const char *path, size_t most, Bytes *out, Wrong *w);

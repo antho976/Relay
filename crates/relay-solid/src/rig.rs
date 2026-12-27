@@ -10,10 +10,10 @@ use crate::{add, mul, share, sub, threads, V3};
 pub(crate) const MAX_CLIPS: usize = 64;
 pub(crate) const MAX_KEYS: usize = 40_000_000;
 
-pub(crate) type Quat = [f32; 4];
+pub type Quat = [f32; 4];
 
 /// A node of the file, after the one it hangs on.
-pub(crate) struct Bone {
+pub struct Bone {
     pub parent: Option<u16>,
     pub by: V3,
     pub turn: Quat,
@@ -23,12 +23,12 @@ pub(crate) struct Bone {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-pub(crate) enum Moves { By, Turn, Size }
+pub enum Moves { By, Turn, Size }
 
 #[derive(Clone, Copy, PartialEq)]
-pub(crate) enum Between { Step, Line, Curve }
+pub enum Between { Step, Line, Curve }
 
-pub(crate) struct Track {
+pub struct Track {
     pub bone: u16,
     pub moves: Moves,
     pub between: Between,
@@ -43,7 +43,7 @@ pub struct Clip {
     pub name: String,
     /// Seconds.
     pub length: f32,
-    pub(crate) tracks: Vec<Track>,
+    pub tracks: Vec<Track>,
 }
 
 impl Clip {
@@ -53,7 +53,7 @@ impl Clip {
     }
 }
 
-pub(crate) struct Skin {
+pub struct Skin {
     pub joints: Vec<u16>,
     /// From where the surface was made to where each joint was then.
     pub inverse: Vec<Place>,
@@ -61,14 +61,14 @@ pub(crate) struct Skin {
 
 /// What a run of corners hangs on.
 #[derive(Clone, Copy)]
-pub(crate) enum Hangs {
+pub enum Hangs {
     Bone(u16),
     /// The skin, and the first of its corners in `joints`.
     Skin(u16, usize),
 }
 
 #[derive(Default)]
-pub(crate) struct Rig {
+pub struct Rig {
     pub bones: Vec<Bone>,
     pub clips: Vec<Clip>,
     pub skins: Vec<Skin>,
@@ -168,7 +168,7 @@ impl Rig {
         out
     }
 
-    pub fn pose(&self, clip: &Clip, time: f32) -> Posed {
+    pub(crate) fn pose(&self, clip: &Clip, time: f32) -> Posed {
         let mut bones = self.bones(clip, time);
         // A figure that walks off is kept where it stands, as a treadmill would: what its first
         // bone went across the floor since the clip began is taken back.
@@ -184,7 +184,7 @@ impl Rig {
     }
 
     /// What moves corner `i`, of the run it is in.
-    pub fn moved(&self, pose: &Posed, hangs: Hangs, start: usize, i: usize) -> Place {
+    pub(crate) fn moved(&self, pose: &Posed, hangs: Hangs, start: usize, i: usize) -> Place {
         match hangs {
             Hangs::Bone(bone) => pose.bones[usize::from(bone)],
             Hangs::Skin(skin, first) => {

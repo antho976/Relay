@@ -26,17 +26,17 @@ pub type Decode<'a> = &'a dyn Fn(&[u8]) -> Option<(u32, u32, Vec<u8>)>;
 
 #[derive(Default)]
 pub struct File {
-    pub(crate) at: Vec<V3>,
-    pub(crate) facing: Vec<[i16; 3]>,
-    pub(crate) color: Vec<[u8; 4]>,
-    pub(crate) uv: Vec<[f32; 2]>,
-    pub(crate) corners: Vec<[u32; 3]>,
-    pub(crate) pieces: Vec<FilePiece>,
-    pub(crate) textures: Vec<Texture>,
-    pub(crate) rig: Option<Rig>,
+    pub at: Vec<V3>,
+    pub facing: Vec<[i16; 3]>,
+    pub color: Vec<[u8; 4]>,
+    pub uv: Vec<[f32; 2]>,
+    pub corners: Vec<[u32; 3]>,
+    pub pieces: Vec<FilePiece>,
+    pub textures: Vec<Texture>,
+    pub rig: Option<Rig>,
 }
 
-pub(crate) struct FilePiece {
+pub struct FilePiece {
     pub name: String,
     pub open: bool,
     pub texture: Option<u16>,
@@ -49,8 +49,8 @@ pub(crate) struct FilePiece {
 }
 
 /// A picture on a surface, with a half-size copy of each for where it is seen small.
-pub(crate) struct Texture {
-    levels: Vec<(usize, usize, Vec<[u8; 4]>)>,
+pub struct Texture {
+    pub levels: Vec<(usize, usize, Vec<[u8; 4]>)>,
 }
 
 impl Texture {
