@@ -9,7 +9,8 @@ o=$PWD/target/against/$part-$cc${CHECK:+-check}; mkdir -p "$o/obj"; rm -f "$o"/o
 f="-std=gnu11 -Wall -Wextra -Wconversion -Wno-sign-conversion -Werror ${O:--O3} -ffp-contract=off -fno-math-errno -fPIC -pthread -I."
 [ -n "$CHECK" ] && { cc=clang; f="$f -O1 -g -fsanitize=address,undefined,float-cast-overflow -fno-sanitize-recover=all"; link="-Clinker=clang -Clink-arg=-fsanitize=address,undefined"; }
 (cd c; ls */*.c | grep -vE '/(test|fuzz)' | xargs -P4 -I{} sh -c "$cc $f -c {} -o $o/obj/\$(echo {} | tr / @).o")
-ar rcs "$o/libart_c.a" "$o"/obj/*.o
+cxx=clang++; [ "$cc" = gcc ] && cxx=g++          # the C++ others wrote, built once and kept
+ar rcs "$o/libart_c.a" "$o"/obj/*.o $(c/other/build.sh $cxx ${O:--O3})
 # The words cargo itself used for a test beside the key, with this test and this C in place of its own.
 line=$(sed -E "s#tests/key\.rs#$PWD/tests/c_$part.rs#; s#--crate-name key#--crate-name c_$part#; s#--out-dir [^ ]*##; s#-C (metadata|extra-filename)=[^ ]*##g; s#--emit=[^ ]*##; s#--error-format=json##; s#--json=[^ ]*##" "$key/line")
 here=$PWD; cd "$key/src/crates/relay-art"
