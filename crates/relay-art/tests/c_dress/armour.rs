@@ -387,8 +387,8 @@ extern "C" fn never(of: *mut c_void, _: M, f: F, clips: List<CClip>) -> List<u32
     let (a, f) = (&w.whole[w.at % w.whole.len()], unsafe { &*f });
     super::mesh::same("what is asked of `never`", &a.mesh, &super::mesh::take(&f.mesh));
     same_morphs("what is asked of `never`", &a.morphs, &f.morphs);
-    assert_eq!(a.clips.len(), clips.n);
-    for (a, c) in a.clips.iter().zip(clips.get()) { same_amounts(&a.morphs, &c.morphs) }
+    assert_eq!(w.whole[0].clips.len(), clips.n);
+    for (a, c) in w.whole[0].clips.iter().zip(clips.get()) { same_amounts(&a.morphs, &c.morphs) }
     w.at += 1;
     let l = relay_art::rig::hide::never(a, &w.whole[0].clips).into_iter().map(|x| x as u32).collect();
     w.k.list(l)

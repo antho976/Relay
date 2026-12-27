@@ -12,15 +12,15 @@ static size_t div_up(size_t a, size_t b) { return a / b + (a % b > 0); }
 
 void lap_flat(Mem *m, const Figure *f, Pose rest, Poses frames, const LapArm *arms, size_t many, const Floats much[2]) {
     Digits lies;
-    if (!hand_ready("flat", &lies)) return;
+    if (!fingers_ready("flat", &lies)) return;
     for (size_t a = 0; a < many && a < 2; a++) {
         bool any = false;
         for (size_t i = 0; i < much[a].n; i++) any = any || !(much[a].p[i] <= 1e-3f);
         Hand h; const char *why;
-        if (!any || !hand_of(m, f, AT(f->joints, arms[a].c[2]).name, (Ids){0}, &h, &why) || !hand_has_fingers(&h)) continue;
+        if (!any || !fingers_of(m, f, AT(f->joints, arms[a].c[2]).name, (Ids){0}, &h, &why) || !fingers_has_fingers(&h)) continue;
         for (size_t i = 0; i < frames.n && i < much[a].n; i++) {
             float x = much[a].p[i], by[5] = {x, x, x, x, x};
-            if (x > 1e-3f) hand_onto(&h, f, rest, frames.p[i], &lies, by);
+            if (x > 1e-3f) fingers_onto(&h, f, rest, frames.p[i], &lies, by);
         }
     }
 }
@@ -41,7 +41,7 @@ static void look_some(void *of, size_t from, size_t to) {
         // Its plates where they are as it sits or kneels so: skirts of lames that swing, a poleyn that goes by half.
         size_t at = AT(w->looks, n);
         Clip c = {.fps = 30.f};
-        PUSH(m, c.frames, limb_copy(m, AT(w->frames, at)));
+        PUSH(m, c.frames, member_copy(m, AT(w->frames, at)));
         harness_drive(m, w->f, &c, 1);
         V3s skin = rig_posed(m, w->f, c.frames.p[0], (Floats){0}, 1);
         Tri3s tris = {0};
@@ -49,7 +49,7 @@ static void look_some(void *of, size_t from, size_t to) {
         for (size_t i = 0; i < tris.n; i++) for (int k = 0; k < 3; k++) tris.p[i].p[k] = AT(skin, w->faces.p[i].v[k]);
         Need *o = &w->need[n];
         *o = (Need){.at = at, .side = side_new(m, tris)};
-        Trs g = limb_at(w->f, w->frames.p[at], w->wrist);
+        Trs g = member_at(w->f, w->frames.p[at], w->wrist);
         o->to = (Trs){g.t, quat_mul(g.r, quat_inv(w->h->rest.r)), {{1.f, 1.f, 1.f}}};
         V3 down = quat_turn(o->to.r, w->h->palm);
         for (int t = 0; t < 4; t++) {
@@ -70,15 +70,15 @@ static Digits bent(const Work *w, size_t k, float x) {
     float *c = d.c[k];
     if (k == 0) { c[0] = 2.f + 26.f * x; c[1] = 2.f; c[2] = 8.f; c[3] = 6.f + 8.f * x; c[4] = 8.f + 10.f * x; }
     else { c[0] = -14.f + 58.f * x; c[1] = w->hangs.c[k][1] + 2.f; c[2] = 8.f + 34.f * x; c[3] = 4.f + 16.f * x; c[4] = 0.f; }
-    hand_held_in(&d);
+    fingers_held_in(&d);
     return d;
 }
 static bool clear(const Work *w, const Need *n, size_t k, float x) {
     Digits d = bent(w, k, x);
-    HandMoves moves = hand_moves(w->h, &d);
+    HandMoves moves = fingers_moves(w->h, &d);
     V3 down = quat_turn(n->to.r, w->h->palm);
     float least_ = FLT_MAX, far;
-    for (size_t i = 0; i < w->skins[k].n; i++) if (off(w, &n->side, trs_point(&n->to, hand_point(w->h, w->skins[k].p[i], &moves)), down, &far)) least_ = leastf(least_, far);
+    for (size_t i = 0; i < w->skins[k].n; i++) if (off(w, &n->side, trs_point(&n->to, fingers_point(w->h, w->skins[k].p[i], &moves)), down, &far)) least_ = leastf(least_, far);
     return least_ >= NEAR * w->size;
 }
 static void curl_some(void *of, size_t from, size_t to) {
@@ -135,15 +135,15 @@ void lap_on_thighs(Mem *m, const Figure *f, Pose rest, Poses frames, const LapAr
         Ats on = {0};
         for (size_t i = 0; i < frames.n; i++) if (AT(*much, i) > 0.6f) PUSH(m, on, i);
         Hand h; const char *why;
-        if (!on.n || !hand_of(m, f, AT(f->joints, arm[2]).name, (Ids){0}, &h, &why)) continue;
+        if (!on.n || !fingers_of(m, f, AT(f->joints, arm[2]).name, (Ids){0}, &h, &why)) continue;
         Work w = {.m = m, .f = f, .frames = frames, .wrist = arm[2], .h = &h, .faces = faces, .size = mostf(h.k, 0.05f), .fell = fell};
         w.looks = some_of(m, on, 12);
         if (w.looks.p[w.looks.n - 1] != on.p[on.n - 1]) PUSH(m, w.looks, on.p[on.n - 1]);
-        if (!hand_straight(&h)) { for (int k = 0; k < 5; k++) if (h.digits[k].is) copy(w.hangs.c[k], h.digits[k].rest, sizeof w.hangs.c[k]); }
-        else if (!hand_ready("relaxed", &w.hangs)) w.hangs = (Digits){0};
+        if (!fingers_straight(&h)) { for (int k = 0; k < 5; k++) if (h.digits[k].is) copy(w.hangs.c[k], h.digits[k].rest, sizeof w.hangs.c[k]); }
+        else if (!fingers_ready("relaxed", &w.hangs)) w.hangs = (Digits){0};
         // The palm's own skin: the roots of fingers are bent out of the way of it after.
         Ats own = {0};
-        for (size_t i = 0; i < h.inside.n; i++) if (hand_most(&AT(h.skin, h.inside.p[i])) == 0) PUSH(m, own, h.inside.p[i]);
+        for (size_t i = 0; i < h.inside.n; i++) if (fingers_most(&AT(h.skin, h.inside.p[i])) == 0) PUSH(m, own, h.inside.p[i]);
         own = some_of(m, own, 80);
         for (size_t i = 0; i < own.n; i++) PUSH(m, w.palm, h.skin.p[own.p[i]].p);
         if (!w.palm.n) continue;
@@ -153,10 +153,10 @@ void lap_on_thighs(Mem *m, const Figure *f, Pose rest, Poses frames, const LapAr
         share(looks, 1, threads, look_some, &w);
         #define BEFORE(i) ({ size_t k_ = 0; while (k_ < looks && w.need[k_].at <= (i)) k_++; k_; })
         // Each finger from straight to curled, as far as the first that touches, at each of these: the lap turns under it as the trunk goes.
-        if (hand_has_fingers(&h)) {
+        if (fingers_has_fingers(&h)) {
             for (size_t k = 0; k < 5; k++) {
                 Ats skin = {0};
-                for (size_t i = 0; i < h.skin.n; i++) { size_t s = hand_most(&h.skin.p[i]); if (s > k * 3 && s <= k * 3 + 3) PUSH(m, skin, i); }
+                for (size_t i = 0; i < h.skin.n; i++) { size_t s = fingers_most(&h.skin.p[i]); if (s > k * 3 && s <= k * 3 + 3) PUSH(m, skin, i); }
                 w.skins[k] = some_of(m, skin, 60);
             }
             share(looks, 1, threads, curl_some, &w);
@@ -170,9 +170,9 @@ void lap_on_thighs(Mem *m, const Figure *f, Pose rest, Poses frames, const LapAr
             for (size_t i = 0; i < frames.n && i < much->n; i++) {
                 size_t k = BEFORE(i);
                 Digits d = k == 0 ? laid[0] : laid[k - 1];
-                if (k > 0 && k < looks) d = hand_mix(&laid[k - 1], &laid[k], (float)(i - w.need[k - 1].at) / (float)(w.need[k].at - w.need[k - 1].at));
-                d = hand_mix(&w.hangs, &d, withinf(much->p[i], 0.f, 1.f));
-                hand_onto(&h, f, rest, frames.p[i], &d, ALL_OF_IT);
+                if (k > 0 && k < looks) d = fingers_mix(&laid[k - 1], &laid[k], (float)(i - w.need[k - 1].at) / (float)(w.need[k].at - w.need[k - 1].at));
+                d = fingers_mix(&w.hangs, &d, withinf(much->p[i], 0.f, 1.f));
+                fingers_onto(&h, f, rest, frames.p[i], &d, ALL_OF_IT);
             }
         }
         for (size_t i = 0; i < frames.n; i++) {
@@ -181,12 +181,12 @@ void lap_on_thighs(Mem *m, const Figure *f, Pose rest, Poses frames, const LapAr
             size_t k = BEFORE(i);
             float by = w.need[k ? k - 1 : 0].by;
             if (k > 0 && k < looks) by = by + (w.need[k].by - by) * (float)(i - w.need[k - 1].at) / (float)(w.need[k].at - w.need[k - 1].at);
-            Trs g = limb_at(f, frames.p[i], arm[2]);
+            Trs g = member_at(f, frames.p[i], arm[2]);
             V3 down = quat_turn(quat_mul(g.r, quat_inv(h.rest.r)), h.palm);
             // A thigh past its reach is reached for softly: held straight until it is not, the elbow would snap. By as much as it is there: an arm
             // that hangs straight stays so.
-            limb_bend(f, frames.p[i], arm, add(g.t, mul(down, by * x)), NULL, 1.f, 0.06f * withinf(x, 0.f, 1.f));
-            limb_turned(f, frames.p[i], arm[2], g.r, 1.f);
+            member_bend(f, frames.p[i], arm, add(g.t, mul(down, by * x)), NULL, 1.f, 0.06f * withinf(x, 0.f, 1.f));
+            member_turned(f, frames.p[i], arm[2], g.r, 1.f);
         }
         #undef BEFORE
     }
@@ -235,7 +235,7 @@ LapLaids lap_swung(Mem *m, const Figure *f, unsigned threads) {
     for (size_t i = 0; i < f->clips.n; i++) {
         const Clip *c = &f->clips.p[i];
         if (!laps(c)) continue;
-        Clip own = {.fps = c->fps, .frames = limb_copies(m, c->frames)};
+        Clip own = {.fps = c->fps, .frames = member_copies(m, c->frames)};
         Floats much[2] = {0};
         for (int k = 0; k < 2; k++) for (size_t t = 0; t < c->lap.n; t++) PUSH(m, much[k], c->lap.p[t].c[k]);
         lap_on_thighs(m, f, rest, own.frames, arms, 2, much, true, c->fps, threads);

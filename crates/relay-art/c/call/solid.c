@@ -1,6 +1,6 @@
 // src/star_solid.rs: shapes as values, worked on by cutting, joining, bevelling and bending; each call wraps one more step round.
 #include <strings.h>
-#include "call/in.h"
+#include "call/clothes.h"
 
 static Text show_solid(Star *s, Val v) { return recipe_words(call_say(s, "solid(%s)", recipe_shape_name(v.host->of))); }
 Val call_solid(Star *s, RShape shape) { return BAD ? WRONG_ : star_host(s, &call_SOLID, NEW(RShape, shape)); }
@@ -391,7 +391,7 @@ CALL(do_file) {
 static const Param EDGE[] = {{"edge", P_ANY}}, THICK[] = {{"t", P_ANY}}, NR[] = {{"n", P_INT | P_OPT}, {"r", P_ANY | P_OPT}}, W[] = {{"w", P_ANY | P_OPT}}, WT[] = {{"w", P_ANY | P_OPT}, {"t", P_ANY | P_OPT}}, LINE[] = {{"line", P_ANY}, {"r", P_ANY}},
     MESH[] = {{"points", P_ANY}, {"tris", P_ANY}}, WITH[] = {{"with", P_REST}};
 const Native call_ON_SOLID[] = {{"cut", do_cut, PARAMS(WITH), NULL, NULL}, {"join", do_join, PARAMS(WITH), NULL, NULL}, {"keep", do_keep, PARAMS(WITH), NULL, NULL}, TAKES("move", do_move), {"buttons", do_buttons, PARAMS(NR), NULL, NULL},
-    {"zip", do_zip, PARAMS(W), NULL, NULL}, {"belt", do_belt, PARAMS(WT), NULL, NULL}, {"buckle", do_buckle, PARAMS(W), NULL, NULL}, {"cord", do_cord, PARAMS(LINE), NULL, NULL}, TAKES("mirror", do_mirror), TAKES("bevel", do_bevel),
+    {"zip", do_zip, PARAMS(W), NULL, NULL}, {"belt", do_belt, PARAMS(WT), NULL, NULL}, {"buckle", do_buckle, PARAMS(W), NULL, NULL}, {"cord", do_cord, PARAMS(LINE), NULL, NULL}, TAKES("row", call_on_row), TAKES("ribbon", call_on_ribbon), TAKES("frill", call_on_frill), TAKES("mirror", do_mirror), TAKES("bevel", do_bevel),
     {"thicken", do_thicken, PARAMS(THICK), NULL, NULL}, TAKES("smooth", do_smooth), TAKES("fewer", do_fewer), {"dense", do_dense, PARAMS(EDGE), NULL, NULL}, TAKES("bend", do_bend), TAKES("burst", do_burst), TAKES("twist", do_twist), TAKES("taper", do_taper),
     TAKES("rough", do_rough), TAKES("weather", do_weather), TAKES("worn", do_worn), TAKES("chips", do_chips), TAKES("snap", do_snap), TAKES("drips", do_drips), TAKES("tooled", do_tooled), TAKES("pits", do_pits), TAKES("cracks", do_cracks),
     TAKES("dents", do_dents), TAKES("push", do_push), TAKES("mark", do_mark),
