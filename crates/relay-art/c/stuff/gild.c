@@ -10,7 +10,7 @@ struct GildPic { Drawn d; };
 // ------------------------------------------------------------------ the design, as c/orn has it
 
 static const char *word_of(Mem *m, Text t) { size_t cap = 0; char *p = mem_grow(m, NULL, &cap, t.n + 1, 1); copy(p, t.p, t.n); return p; }
-static Design design_of(Mem *m, const RDesign *d) {
+Design gild_design(Mem *m, const RDesign *d) {
     Design o = {.line = d->line, .size = d->size, .wide = d->wide, .gap = d->gap, .round = d->round, .high = d->high, .seed = d->seed, .every = d->every};
     if (d->fill.is) o.fill = word_of(m, d->fill.v);
     if (d->centre.is) o.centre = word_of(m, d->centre.v);
@@ -45,7 +45,7 @@ float gild_at(const GildPic *g, GildIs is_, V2 p, float px) {
 const GildPic *gild_one(Mem *m, const GildDesign *of, float w, float h, bool round, float px, unsigned threads) {
     Mem own;
     mem_open(&own);
-    Design d = design_of(&own, of);
+    Design d = gild_design(&own, of);
     Panel p = round ? panel_round(&own, w, h) : panel_rect(&own, w, h);
     const GildPic *out = kept(m, orn_draw(m, &d, &p, cell_of(of, px), NULL, NULL, threads));
     mem_close(&own);
@@ -57,7 +57,7 @@ const GildPic *gild_strip(Mem *m, const GildDesign *of, float long_, float px, u
     if (!(long_ > wide_)) return NULL;
     Mem own;
     mem_open(&own);
-    Design d = design_of(&own, of);
+    Design d = gild_design(&own, of);
     // The first of its borders that is no line, between two rails if there is a line too.
     bool rails = false;
     const char *kind = NULL;
@@ -316,7 +316,7 @@ GildPics gild_panels(Mem *m, const GildDesign *of, const Mesh *mesh, const GildS
     GildPics out = {0};
     Mem own;
     mem_open(&own);
-    Design d = design_of(&own, of);
+    Design d = gild_design(&own, of);
     Drawing w = {.m = m, .of = of, .d = &d, .sheets = sheets, .cell = cell_of(of, px), .least = (float)of->line * 5.f, .out = &out};
     size_t many = 0;
     Flags in = {0};

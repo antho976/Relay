@@ -1,0 +1,203 @@
+// What the calls of a recipe, and what settles it, ask of the parts whose C is made elsewhere (CallHelp), and what stuffs ask (StuffHelp).
+#include "make/in.h"
+#include <stdarg.h>
+
+#define STORE(s) ((CallStore *)star_of(s))
+MakeTool *make_tool(void *star) { return (MakeTool *)(void *)((char *)(uintptr_t)STORE(star)->help - offsetof(MakeTool, help)); }
+const char *make_word(Mem *m, Text t) { size_t cap = 0; char *p = mem_grow(m, NULL, &cap, t.n + 1, 1); copy(p, t.p, t.n); return p; }
+const char *make_say(Mem *m, const char *how, ...) {
+    va_list a, b;
+    va_start(a, how);
+    va_copy(b, a);
+    int n = vsnprintf(NULL, 0, how, a);
+    va_end(a);
+    size_t cap = 0;
+    char *p = mem_grow(m, NULL, &cap, (size_t)(n < 0 ? 0 : n) + 1, 1);
+    if (n > 0) vsnprintf(p, (size_t)n + 1, how, b);
+    va_end(b);
+    return p;
+}
+
+// ---- what a name alone says of a material: src/render/material.rs, `by_name`
+static const struct { const char *of; uint32_t color; float metal, rough; } WORDS[] = {
+    {"rosegold", 0xe8b09a, 1.0f, 0.22f}, {"gold", 0xffc65a, 1.0f, 0.22f}, {"brass", 0xe6c26e, 1.0f, 0.28f}, {"copper", 0xf2a582, 1.0f, 0.28f},
+    {"bronze", 0xb98a5a, 1.0f, 0.35f}, {"chrome", 0xe2e4e6, 1.0f, 0.05f}, {"mirror", 0xf4f4f4, 1.0f, 0.02f}, {"silver", 0xf7f4ec, 1.0f, 0.2f},
+    {"titan", 0xa8a29a, 1.0f, 0.35f}, {"alumin", 0xe6e8e9, 1.0f, 0.3f}, {"blacksteel", 0x2a2c30, 1.0f, 0.38f}, {"gunmetal", 0x3a3d42, 1.0f, 0.35f},
+    {"darksteel", 0x3a3d42, 1.0f, 0.38f}, {"steel", 0xc4c6c8, 1.0f, 0.3f}, {"iron", 0x8f8e8c, 1.0f, 0.45f}, {"metal", 0xb4b6b8, 1.0f, 0.35f},
+    {"rust", 0x7a4026, 0.2f, 0.85f}, {"rubber", 0x1b1b1d, 0.0f, 0.75f}, {"tire", 0x1b1b1d, 0.0f, 0.8f}, {"leather", 0x5b3a26, 0.0f, 0.5f},
+    {"fabric", 0x8a8478, 0.0f, 0.9f}, {"cloth", 0x8a8478, 0.0f, 0.9f}, {"shingle", 0x6b5644, 0.0f, 0.85f}, {"room", 0x4a3a2c, 0.0f, 0.9f},
+    {"soil", 0x5a4431, 0.0f, 0.95f}, {"carved", 0x969084, 0.0f, 0.8f}, {"inlay", 0x3a3c40, 0.0f, 0.5f}, {"thatch", 0xa08a55, 0.0f, 0.95f},
+    {"straw", 0xb99a55, 0.0f, 0.9f}, {"plank", 0x7d5836, 0.0f, 0.6f}, {"curtain", 0x8a6644, 0.0f, 0.9f}, {"linen", 0xb9ab8c, 0.0f, 0.9f},
+    {"cotton", 0xcdc5b4, 0.0f, 0.9f}, {"wool", 0x6b6255, 0.0f, 0.95f}, {"felt", 0x5d594f, 0.0f, 0.95f}, {"canvas", 0xa3967a, 0.0f, 0.9f},
+    {"thread", 0xcbb98f, 0.0f, 0.85f}, {"walnut", 0x5a3b24, 0.0f, 0.45f}, {"oak", 0xa87c4e, 0.0f, 0.5f}, {"wood", 0x8d6238, 0.0f, 0.5f},
+    {"bark", 0x5a4632, 0.0f, 0.9f}, {"leaf", 0x4f7a35, 0.0f, 0.55f}, {"leaves", 0x4f7a35, 0.0f, 0.55f}, {"grass", 0x5a8a3a, 0.0f, 0.8f},
+    {"marble", 0xeae6e0, 0.0f, 0.15f}, {"concrete", 0x9a978f, 0.0f, 0.85f}, {"brick", 0x9a4f38, 0.0f, 0.85f}, {"stone", 0x8c877e, 0.0f, 0.8f},
+    {"rock", 0x77736c, 0.0f, 0.85f}, {"sand", 0xd6c08e, 0.0f, 0.95f}, {"dirt", 0x6b4f36, 0.0f, 0.95f}, {"snow", 0xf2f5fa, 0.0f, 0.8f},
+    {"mortar", 0xa59d90, 0.0f, 0.95f}, {"slate", 0x4a5058, 0.0f, 0.6f}, {"shingle", 0x6a4c35, 0.0f, 0.8f}, {"clay", 0xb0603c, 0.0f, 0.75f},
+    {"terracotta", 0xb0603c, 0.0f, 0.75f}, {"beam", 0x5d4128, 0.0f, 0.7f}, {"mushroomcap", 0x9c4a2c, 0.0f, 0.45f}, {"mushroom", 0xdccfb4, 0.0f, 0.8f},
+    {"cork", 0xb98d5f, 0.0f, 0.9f}, {"rope", 0xa98a5a, 0.0f, 0.9f}, {"moss", 0x5c6f33, 0.0f, 0.95f}, {"ceramic", 0xf0ede6, 0.0f, 0.12f},
+    {"porcelain", 0xf4f2ee, 0.0f, 0.1f}, {"tile", 0xe6e4de, 0.0f, 0.2f}, {"plaster", 0xe8e4dc, 0.0f, 0.9f}, {"paper", 0xefebe2, 0.0f, 0.9f},
+    {"skin", 0xd9a184, 0.0f, 0.45f}, {"bone", 0xe6dcc4, 0.0f, 0.5f}, {"plastic", 0xd8d8d8, 0.0f, 0.35f}, {"paint", 0xdcdcda, 0.0f, 0.35f},
+    {"lacquer", 0x1a1a1e, 0.0f, 0.12f},
+};
+static bool holds(const char *in, const char *word) { return strstr(in, word) != NULL; }
+static float light_of(uint32_t byte) { float c = (float)byte / 255.f; return c <= 0.04045f ? c / 12.92f : powf((c + 0.055f) / 1.055f, 2.4f); }
+static void light(uint32_t hex, float to[3]) { for (int k = 0; k < 3; k++) to[k] = light_of(hex >> (16 - 8 * k) & 255); }
+StuffGuess make_guess(void *of, Text name) {
+    (void)of;
+    StuffGuess g = {{0.6f, 0.6f, 0.6f}, 0.f, 0.5f, 0.f};
+    char low[256];
+    size_t n = 0;
+    // The two letters that are none of ASCII and are, made small, begin with one that is.
+    for (size_t i = 0; i < name.n && n + 1 < sizeof low; i++) {
+        char c = name.p[i];
+        if (c == '_' || c == '-' || c == ' ') continue;
+        if (i + 2 < name.n && !memcmp(name.p + i, "\xE2\x84\xAA", 3)) { low[n++] = 'k'; i += 2; continue; }
+        if (i + 1 < name.n && !memcmp(name.p + i, "\xC4\xB0", 2)) { low[n++] = 'i'; c = '\xCC'; }
+        low[n++] = c >= 'A' && c <= 'Z' ? (char)(c + 32) : c;
+    }
+    low[n] = 0;
+    float shade[3] = {1.f, 1.f, 1.f};
+    bool shaded = false;
+    for (size_t i = 0; i < call_N_COLORS && !shaded; i++) if (holds(low, call_COLORS[i][0])) { shaded = true; light((uint32_t)strtoul(call_COLORS[i][1] + 1, NULL, 16), shade); }
+    if (holds(low, "glass") || holds(low, "crystal") || holds(low, "water") || holds(low, "lens")) {
+        g.glass = 1.f;
+        g.rough = holds(low, "frost") ? 0.3f : 0.f;
+        memcpy(g.color, shade, sizeof shade);
+        return g;
+    }
+    for (size_t i = 0; i < sizeof WORDS / sizeof *WORDS; i++) {
+        if (!holds(low, WORDS[i].of)) continue;
+        light(WORDS[i].color, g.color);
+        g.metal = WORDS[i].metal;
+        g.rough = WORDS[i].rough;
+        // Painted, cast, dyed: the colour in the name over the stuff's own.
+        if (shaded && strcmp(WORDS[i].of, "blacksteel") && strcmp(WORDS[i].of, "rosegold")) memcpy(g.color, shade, sizeof shade);
+        return g;
+    }
+    if (shaded) memcpy(g.color, shade, sizeof shade);
+    return g;
+}
+
+static const char *near_name(void *of, Text name, const Text *names, size_t n, size_t *long_) {
+    Star *s = of;
+    const char **p = star_room(s, (n + 1) * sizeof *p);
+    for (size_t i = 0; i < n; i++) p[i] = make_word(STORE(s)->m, names[i]);
+    const char *found = star_nearest(s, name, p, n);
+    *long_ = found ? strlen(found) : 0;
+    return found;
+}
+bool beast_winged(const RBeastRecipe *r);                       // beast/beast.h, whose names and all.h's do not go together
+static bool winged(void *of, const RBeastRecipe *b) { (void)of; return beast_winged(b); }
+const StuffHelp make_stuffs = {.guess = make_guess, .winged = winged};
+
+// ---- calls
+/// The words of a recipe's render are not looked into: what does so (src/render/ask.rs) has no C yet.
+static bool render(Star *s, Text ask) { (void)s; (void)ask; return true; }
+static Flatwork flatwork(void) { return flat_work(1); }
+static CallRegions regions_of(Star *s, const Letters *l) {
+    CallRegions out = {0};
+    for (size_t i = 0; i < l->n; i++) {
+        CallRegion r = {.outer = l->p[i].outer};
+        for (size_t k = 0; k < l->p[i].holes.n; k++) PUSH(STORE(s)->m, r.holes, l->p[i].holes.p[k]);
+        PUSH(STORE(s)->m, out, r);
+    }
+    return out;
+}
+static bool well(Star *s, Why why) { if (why) star_fail(s, "%s", why); return !why; }
+static bool text(Star *s, Text t, double size, Text font, double spacing, double align, double wide, CallRegions *out) {
+    Mem *m = STORE(s)->m;
+    Letters l = {0};
+    Flatwork flat = flatwork();
+    if (!well(s, letter_written(m, make_word(m, t), size, make_word(m, font), spacing, align, wide, &make_fonts, &flat, &l))) return false;
+    *out = regions_of(s, &l);
+    return true;
+}
+static bool svg(Star *s, Text d, RRealOpt size, RD2sList *out) {
+    Mem *m = STORE(s)->m;
+    Flats l = {0};
+    Maybe large = {size.is, size.v};
+    if (!well(s, letter_svg(m, make_word(m, d), size.is ? &large : NULL, &l))) return false;
+    *out = (RD2sList){0};
+    for (size_t i = 0; i < l.n; i++) PUSH(m, *out, l.p[i]);
+    return true;
+}
+static bool regions(Star *s, RD2sList loops, CallRegions *out) {
+    Mem *m = STORE(s)->m;
+    Flats l = {0};
+    Flatwork flat = flatwork();
+    for (size_t i = 0; i < loops.n; i++) PUSH(m, l, loops.p[i]);
+    Letters all = letter_regions(m, l, &flat);
+    *out = regions_of(s, &all);
+    return true;
+}
+static bool bounds(Star *s, const RShape *of, D3 corners[2]) {
+    MakeTool *t = make_tool(s);
+    MakeNeeds n;
+    Mem own;
+    mem_open(&own);
+    make_needs(&n, t, t->threads);
+    Shape shape = make_shape(&own, of, &t->kit);
+    Mesh m;
+    Why why = shape_mesh(&own, &shape, &n.by, &m);
+    Box3 box = {0};
+    if (why) star_fail(s, "%s", why);
+    else if (mesh_box(&m, &box)) for (int k = 0; k < 3; k++) { corners[0].c[k] = (double)box.lo.c[k]; corners[1].c[k] = (double)box.hi.c[k]; }
+    else { corners[0] = corners[1] = (D3){{0., 0., 0.}}; }
+    make_needs_done(&n);
+    mem_close(&own);
+    return !why;
+}
+
+static MatsLook look_of(const CallLook *l) {
+    return (MatsLook){.kind = l->kind, .color = l->color, .wear = l->wear, .dirt = l->dirt, .age = l->age, .moss = l->moss, .damp = l->damp, .rough = l->rough, .scale = l->scale, .seed = l->seed, .rust = l->rust, .heat = l->heat,
+        .boards = l->boards, .weave = l->weave, .under = l->under};
+}
+static bool paint(Star *s, Text name, const CallLook *l, RLayers *out) { MatsLook k = look_of(l); *out = (RLayers){0}; return mats_paint(STORE(s)->m, name, &k, out); }
+static bool stuff(Star *s, Text name, RStuff *out) { return mats_stuff(STORE(s)->m, name, out); }
+static void years(Star *s, const CallLook *l, RLayers *out) { MatsLook k = look_of(l); *out = (RLayers){0}; mats_years(STORE(s)->m, &k, out); }
+static void burnt(Star *s, uint32_t seed, RLayers *out) { *out = (RLayers){0}; mats_burnt(STORE(s)->m, seed, out); }
+static bool ready(Star *s, Text kind, RStuff *out) { (void)s; return stuff_like(kind, out); }
+
+static void vehicle(Star *s, const RVehicleSpec *of, CallRoomParts *out) {
+    Mem *m = STORE(s)->m;
+    const Craft *c = vehicle_built(m, of);
+    *out = (CallRoomParts){0};
+    for (size_t i = 0; i < vehicle_parts(c); i++) {
+        VehiclePart p = vehicle_part(c, i, of->kind, of->look.state);
+        if (p.tris) PUSH(m, *out, (CallRoomPart){(uint8_t)i, recipe_words(p.mat), -1});
+    }
+}
+static RLayers made(void *of, Mem *m, const char *name, const VehicleLook *l) {
+    (void)of;
+    MatsLook k = mats_usual();
+    k.wear = l->wear; k.dirt = l->dirt; k.age = l->age; k.scale = l->scale; k.seed = l->seed;
+    k.color = l->color; k.rough = l->rough; k.rust = l->rust;
+    if (l->kind) k.kind = (RTextOpt){true, recipe_words(l->kind)};
+    RLayers out = {0};
+    mats_made(m, recipe_words(name), &k, &out);
+    return out;
+}
+
+// ---- what is settled once a recipe has run
+void make_vehicles(Star *s) {
+    static const VehicleMats MATS = {.made = made, .grain = grain_number};
+    CallStore *of = STORE(s);
+    vehicle_settle(of->m, &of->recipe, &of->stuffs, &MATS);
+}
+void make_water(Star *s, const RWater *told, Text name, bool falls, RSpan span) {
+    CallStore *of = STORE(s);
+    RWater w = told ? *told : water_plain(name, falls, span);
+    water_settle(of->m, &of->recipe, &w, &of->stuffs);
+}
+bool make_made(Star *s, RSpan *at, Text *why) {
+    CallStore *of = STORE(s);
+    StuffHelp h = make_stuffs;
+    h.of = s;
+    h.near = near_name;
+    return stuff_settle(of->m, &of->recipe, &of->stuffs, &h, at, why);
+}
+Val make_over(Star *, Val, const Val *, const Native *), make_watery(Star *, Val, const Val *, const Native *), make_covering(Star *, Val, const Val *, const Native *);     // cover.c
+void make_laid(Star *s, Text name, Text like, RSpan span), make_covered(Star *s);
+const CallHelp make_help = {.render = render, .text = text, .svg = svg, .regions = regions, .bounds = bounds, .paint = paint, .stuff = stuff, .years = years, .effect = make_effect, .burnt = burnt, .vehicle = vehicle, .ready = ready,
+    .vehicles = make_vehicles, .water = make_water, .made = make_made, .tex_over = make_over, .tex_water = make_watery, .tex_cover = make_covering, .cover = make_laid, .covered = make_covered};

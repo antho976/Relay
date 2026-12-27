@@ -478,7 +478,7 @@ CALL(tex_stamp) {
 /// A name in quotes, of those there are; `usual` where none is said.
 static RTextOpt name_of(Bound *b, const char *n, RTextOpt usual, const CallNames *all) { return has(b, n) ? (RTextOpt){true, known(b->s, text(b, n, ""), call_what(b, n), all)} : usual; }
 /// A design from a call's own words; `usual` is what is not said.
-static RDesign design(Bound *b, RDesign usual) {
+RDesign call_design(Bound *b, RDesign usual) {
     Star *s = b->s; RDesign o = usual; Val v = got(b, "border");
     if (given(v)) {
         const Val *p; size_t n = 0;
@@ -525,7 +525,7 @@ static ROrnSet *set_of(Bound *b) {
     ADD(usual.border, T("line"));
     if (given(along)) ADD(usual.border, T("vine"));
     if (o->place.is == ORN_PLACE_PANELS) usual.family = (RTextOpt){true, T("acanthus")};
-    o->design = design(b, usual);
+    o->design = call_design(b, usual);
     if (given(along) && (has(b, "fill") || has(b, "centre"))) star_fail(s, "along= a line there are only bands: border= and wide=, no fill= or centre=");
     return o;
 }
@@ -895,9 +895,13 @@ RTexture *call_texture(Star *s, const Val *a) {
 #define REACH(call, field, word, metres) {call, tex_reach, PARAMS(IN_##field), &(const Reach){FIELD_##field, call "()", call "() `" word "`", metres}, NULL}
 static const Param IN_AO[] = {{"reach", P_ANY | P_OPT}}, IN_THIN[] = {{"reach", P_ANY | P_OPT}}, IN_EDGE[] = {{"w", P_ANY | P_OPT}}, IN_RIM[] = {{"w", P_ANY | P_OPT}}, IN_CREASE[] = {{"w", P_ANY | P_OPT}}, IN_CAVITY[] = {{"w", P_ANY | P_OPT}}, IN_PROUD[] = {{"size", P_ANY | P_OPT}},
     WIDE[] = {{"wide", P_ANY}, {"by", P_ANY}}, NAME[] = {{"name", P_TEXT}}, WAY[] = {{"way", P_ANY}}, BALL[] = {{"at", P_ANY}, {"r", P_ANY}}, ARGS[] = {{"args", P_REST}}, RAMPED[] = {{"by", P_ANY}, {"colors", P_ANY}};
+/// Those that lay one stuff on another are above this part (star_cover.rs).
+CALL(tex_over) { return help(s)->tex_over ? help(s)->tex_over(s, self, a, of) : call_later(s, "tex.over"); }
+CALL(tex_water) { return help(s)->tex_water ? help(s)->tex_water(s, self, a, of) : call_later(s, "tex.water"); }
+CALL(tex_cover) { return help(s)->tex_cover ? help(s)->tex_cover(s, self, a, of) : call_later(s, "tex.cover"); }
 const Native call_TEXS[] = {TAKES("noise", tex_noise), REACH("ao", AO, "reach", 0.1), REACH("edge", EDGE, "w", 0.004), REACH("rim", RIM, "w", 0.001), REACH("crease", CREASE, "w", 0.002), REACH("cavity", CAVITY, "w", 0.01), REACH("thin", THIN, "reach", 0.02), REACH("proud", PROUD, "size", 0.012),
     {"raised", tex_raised, PARAMS(WIDE), NULL, NULL}, {"sunk", tex_sunk, PARAMS(WIDE), NULL, NULL}, {"axis", tex_axis, PARAMS(NAME), NULL, NULL}, {"facing", tex_facing, PARAMS(WAY), NULL, NULL}, {"toward", tex_toward, PARAMS(AB), NULL, NULL}, {"ball", tex_ball, PARAMS(BALL), NULL, NULL},
     {"room", tex_room, PARAMS(AB), NULL, NULL}, TAKES("line", tex_line), TAKES("stitch", tex_stitch), TAKES("seam", tex_seam), TAKES("inlay", tex_inlay), TAKES("stamp", tex_stamp), TAKES("ornament", tex_ornament), TAKES("engrave", tex_engrave), {"part", tex_part, NULL, 0, NULL, NULL},
     {"mark", tex_mark, PARAMS(NAME), NULL, NULL}, {"min", tex_many, PARAMS(ARGS), NULL, NULL}, {"max", tex_many, PARAMS(ARGS), NULL, NULL}, {"ramp", tex_ramp, PARAMS(RAMPED), NULL, NULL}, TAKES("layer", tex_layer), {"mat", tex_mat, PARAMS(ARGS), NULL, NULL}, TAKES("like", tex_like), TAKES("age", tex_age),
-    TAKES("tile", tex_tile)};
+    TAKES("tile", tex_tile), TAKES("over", tex_over), TAKES("water", tex_water), TAKES("cover", tex_cover)};
 const size_t call_N_TEXS = COUNT(call_TEXS);

@@ -55,33 +55,10 @@ extern "C" {
     fn recipe_way_RRecipe() -> *const Way;
     fn recipe_way_RStuffs() -> *const Way;
 }
-// What a call asks of parts whose C is made elsewhere (CallHelp), answered by the Rust.
+// What a call asks of parts whose C is made elsewhere (CallHelp): answered by c/make, and by the Rust where there is no C yet.
 #[repr(C)] struct List<T> { p: *mut T, n: usize, cap: usize }
 #[repr(C)] struct RealOpt { is: bool, v: f64 }
 #[repr(C)] struct Region { outer: List<[f64; 2]>, holes: List<List<[f64; 2]>> }
-type Asks = Option<unsafe extern "C" fn()>;
-#[repr(C)] struct Help {
-    render: unsafe extern "C" fn(*mut c_void, Text) -> bool,
-    text: unsafe extern "C" fn(*mut c_void, Text, f64, Text, f64, f64, f64, *mut List<Region>) -> bool,
-    svg: unsafe extern "C" fn(*mut c_void, Text, RealOpt, *mut List<List<[f64; 2]>>) -> bool,
-    regions: unsafe extern "C" fn(*mut c_void, List<List<[f64; 2]>>, *mut List<Region>) -> bool,
-    bounds: Asks,
-    paint: unsafe extern "C" fn(*mut c_void, Text, *const Look, *mut c_void) -> bool,
-    stuff: unsafe extern "C" fn(*mut c_void, Text, *mut c_void) -> bool,
-    years: unsafe extern "C" fn(*mut c_void, *const Look, *mut c_void),
-    effect: unsafe extern "C" fn(*mut c_void, Text, Text) -> bool,
-    burnt: unsafe extern "C" fn(*mut c_void, u32, *mut c_void),
-    room: unsafe extern "C" fn(*mut c_void, *const RoomPiece, *mut Room),
-    room_stuff: unsafe extern "C" fn(*mut c_void, Text, *const Looks, *mut c_void) -> bool,
-    room_coats: unsafe extern "C" fn(*mut c_void, Text, *const Looks, *mut c_void) -> bool,
-    room_sheen: unsafe extern "C" fn(*mut c_void, Text, *mut c_void) -> bool,
-    room_whole: unsafe extern "C" fn(*mut c_void, Text, [f64; 2], u64, *mut WholeRoom),
-    vehicle: unsafe extern "C" fn(*mut c_void, *const VehicleSpec, *mut List<RoomPart>),
-    ready: unsafe extern "C" fn(*mut c_void, Text, *mut c_void) -> bool,
-    cover: unsafe extern "C" fn(*mut c_void, Text, *mut c_void) -> bool,
-    water: unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void, *mut c_void),
-    coated: unsafe extern "C" fn(*mut c_void, *const VehicleSpec, *mut Coated),
-}
 #[repr(C)] struct RoomPiece { what: Text, kind: Text, style: Text, size: [f64; 3], n: u32, open: f64, fill: f64, age: f64, seed: u64, with: List<Text>, only: [u32; 2], detail: u8 }
 #[repr(C)] struct Looks { style: Text, color: ColorOpt, cloth: ColorOpt, glow: ColorOpt, age: f64, seed: u32, half: [f64; 2], kind: Text }
 #[repr(C)] struct RoomPart { part: u8, stuff: Text, mover: i32 }
@@ -107,9 +84,6 @@ unsafe fn look(l: *const Look) -> art::tex::mats::Look {
     let (l, real) = (&*l, |r: &RealOpt| r.is.then_some(r.v));
     art::tex::mats::Look { kind: l.kind.is.then(|| text(l.kind.v).to_string()), color: l.color.is.then_some(l.color.v), wear: l.wear, dirt: l.dirt, age: l.age, moss: real(&l.moss), damp: l.damp, rough: real(&l.rough), scale: l.scale, seed: l.seed, rust: real(&l.rust), heat: l.heat, boards: real(&l.boards), weave: text(l.weave).into(), under: text(l.under).into() }
 }
-unsafe extern "C" fn help_paint(s: *mut c_void, name: Text, l: *const Look, out: *mut c_void) -> bool { art::tex::words::paint(text(name), &look(l)).map(|m| answer(s, recipe_way_RLayers(), &m.layers, out)).is_some() }
-unsafe extern "C" fn help_stuff(s: *mut c_void, name: Text, out: *mut c_void) -> bool { art::tex::words::stuff(text(name)).map(|m| answer(s, recipe_way_RStuff(), &m, out)).is_some() }
-unsafe extern "C" fn help_years(s: *mut c_void, l: *const Look, out: *mut c_void) { answer(s, recipe_way_RLayers(), &art::tex::mats::years(&look(l)), out) }
 extern "C" { fn star_room(s: *mut c_void, bytes: usize) -> *mut c_void; fn star_fail(s: *mut c_void, how: *const c_char, ...); }
 type Loop = Vec<[f64; 2]>;
 unsafe fn listed<A, T>(s: *mut c_void, v: &[A], each: impl Fn(&A) -> T) -> List<T> {
@@ -122,17 +96,6 @@ unsafe fn told<T>(s: *mut c_void, r: Result<T, String>) -> Option<T> {
     r.map_err(|e| { let e = std::ffi::CString::new(e).unwrap(); star_fail(s, c"%s".as_ptr(), e.as_ptr()) }).ok()
 }
 unsafe fn regions_of(s: *mut c_void, v: Vec<(Loop, Vec<Loop>)>, out: *mut List<Region>) -> bool { out.write(listed(s, &v, |r| Region { outer: listed(s, &r.0, |p| *p), holes: loops(s, &r.1) })); true }
-unsafe extern "C" fn help_text(s: *mut c_void, t: Text, size: f64, font: Text, spacing: f64, align: f64, wide: f64, out: *mut List<Region>) -> bool {
-    told(s, art::model::text::text(text(t), size, text(font), spacing, align, wide)).is_some_and(|v| regions_of(s, v, out))
-}
-unsafe extern "C" fn help_svg(s: *mut c_void, d: Text, size: RealOpt, out: *mut List<List<[f64; 2]>>) -> bool {
-    told(s, art::model::text::svg(text(d), size.is.then_some(size.v))).is_some_and(|v| { out.write(loops(s, &v)); true })
-}
-unsafe extern "C" fn help_regions(s: *mut c_void, l: List<List<[f64; 2]>>, out: *mut List<Region>) -> bool {
-    let of = |l: &List<[f64; 2]>| if l.n == 0 { Vec::new() } else { std::slice::from_raw_parts(l.p, l.n).to_vec() };
-    let all = if l.n == 0 { Vec::new() } else { std::slice::from_raw_parts(l.p, l.n).iter().map(of).collect() };
-    regions_of(s, art::model::text::regions(all), out)
-}
 thread_local! { static ASKED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) } }
 unsafe fn given(s: *mut c_void, t: &str) -> Text { ASKED.set(true); let l = listed(s, t.as_bytes(), |b| *b); Text { p: l.p.cast(), n: l.n } }
 fn read(t: Text) -> serde_json::Value { serde_json::from_str(text(t)).unwrap() }
@@ -140,8 +103,6 @@ unsafe extern "C" fn help_render(s: *mut c_void, ask: Text) -> bool {
     let serde_json::Value::Object(map) = read(ask) else { panic!("no object") };
     told(s, art::render::ask::Ask::read(&serde_json::Value::Object(art::render::stand::as_if(&map))).map_err(|e| format!("{e}"))).is_some()
 }
-unsafe extern "C" fn help_effect(s: *mut c_void, ask: Text, name: Text) -> bool { told(s, art::fx::FxAsk::read(&read(ask), text(name)).map_err(|e| format!("{e}"))).is_some() }
-unsafe extern "C" fn help_burnt(s: *mut c_void, seed: u32, out: *mut c_void) { answer(s, recipe_way_RLayers(), &art::tex::mats::burnt(seed), out) }
 fn color(c: &ColorOpt) -> Option<[f64; 3]> { c.is.then_some(c.v) }
 unsafe fn looks(l: *const Looks) -> art::world::room::paint::Looks {
     let l = &*l;
@@ -178,40 +139,19 @@ unsafe fn spec(v: *const VehicleSpec) -> art::vehicle::Spec {
     let v = &*v;
     vehicle::Spec { kind: text(v.kind).into(), wrecked: v.wrecked, seed: v.seed, tris: v.tris, look: vehicle::Painted { state: vehicle::STATES[v.look.state as usize].1, paint: color(&v.look.paint), second: color(&v.look.second), pixels: v.look.pixels } }
 }
-unsafe extern "C" fn help_vehicle(s: *mut c_void, v: *const VehicleSpec, out: *mut List<RoomPart>) {
-    let v = spec(v);
-    let rig = art::vehicle::built(&v);
-    let parts: Vec<_> = rig.parts.iter().enumerate().filter(|p| !p.1.2.t.is_empty()).map(|(i, p)| (i, art::vehicle::coat::name(&v.kind, v.look.state, p.1))).collect();
-    out.write(listed(s, &parts, |p| RoomPart { part: u8::try_from(p.0).unwrap(), stuff: given(s, &p.1), mover: -1 }));
-}
-unsafe extern "C" fn help_coated(s: *mut c_void, v: *const VehicleSpec, out: *mut Coated) {
-    use art::vehicle::coat;
-    let v = spec(v);
-    let rig = art::vehicle::built(&v);
-    let (paint, second, ..) = coat::look(&v.kind);
-    let all: Vec<_> = rig.parts.iter().map(|p| p.1).collect();
-    (*out).of = listed(s, &all, |m| given(s, m.name()));
-    (*out).names = listed(s, &all, |m| given(s, &coat::name(&v.kind, v.look.state, *m)));
-    (*out).paint = paint; (*out).second = second;
-    answer(s, recipe_way_RTexture(), &coat::texture(&rig, &v, Default::default()), std::ptr::from_mut(&mut (*out).texture).cast());
-}
-unsafe extern "C" fn help_ready(s: *mut c_void, kind: Text, out: *mut c_void) -> bool { art::tex::stuff::Stuff::like(text(kind)).map(|m| answer(s, recipe_way_RStuff(), &m, out)).is_some() }
-unsafe extern "C" fn help_cover(s: *mut c_void, like: Text, out: *mut c_void) -> bool {
-    let mut r = art::eval(FILE, "").unwrap();
-    art::star_cover::plain(&mut r, "", text(like), Default::default());
-    let Some(c) = r.covers.first() else { return false };
-    answer(s, recipe_way_RCover(), c, out);
-    answer(s, recipe_way_RTiles(), &r.tiles, out.byte_add((*recipe_way_RCover()).size));
-    assert_eq!(c.coats.len(), r.tiles.len());
-    true
-}
-unsafe extern "C" fn help_water(s: *mut c_void, ripples: *mut c_void, foam: *mut c_void, threads: *mut c_void) {
-    use art::tex::water;
-    answer(s, recipe_way_RLayers(), &water::ripples(), ripples); answer(s, recipe_way_RLayers(), &water::foam(), foam); answer(s, recipe_way_RLayers(), &water::threads(), threads);
-}
 extern "C" { fn call_settle(said: *mut c_void, wrong: *mut Wrong) -> bool; fn recipe_way_RTexture() -> *const Way; fn recipe_way_RCover() -> *const Way; fn recipe_way_RTiles() -> *const Way; }
 extern "C" { fn recipe_way_RShape() -> *const Way; fn recipe_way_RRoomPiece() -> *const Way; }
-static HELP: Help = Help { render: help_render, text: help_text, svg: help_svg, regions: help_regions, bounds: None, paint: help_paint, stuff: help_stuff, years: help_years, effect: help_effect, burnt: help_burnt, room: help_room, room_stuff: help_room_stuff, room_coats: help_room_coats, room_sheen: help_room_sheen, room_whole: help_room_whole, vehicle: help_vehicle, ready: help_ready, cover: help_cover, water: help_water, coated: help_coated };
+/// The answers of c/make, but for those that have no C yet: the first of CallHelp is `render`, its eleventh to fifteenth are a room's.
+fn help() -> *const c_void {
+    #[repr(C)] struct Set { threads: u32, shelf: *const c_char }
+    extern "C" { fn make_open(set: *const Set) -> *mut c_void; fn make_helped(tool: *mut c_void) -> *mut *const c_void; }
+    thread_local! { static HELP: *const c_void = unsafe {
+        let at = make_helped(make_open(&Set { threads: 1, shelf: std::ptr::null() }));
+        for (i, f) in [(0, help_render as *const c_void), (10, help_room as _), (11, help_room_stuff as _), (12, help_room_coats as _), (13, help_room_sheen as _), (14, help_room_whole as _)] { *at.add(i) = f }
+        at.cast()
+    } }
+    HELP.with(|h| *h)
+}
 
 fn text<'a>(t: Text) -> &'a str { if t.n == 0 { "" } else { std::str::from_utf8(unsafe { std::slice::from_raw_parts(t.p.cast(), t.n) }).expect("good UTF-8 from C") } }
 
@@ -295,7 +235,7 @@ fn c(source: &str) -> Told {
         let mut said = vec![0u128; 8 + ((*all).size + (*stuffs).size) / 16];
         let at: *mut u8 = said.as_mut_ptr().cast();
         let mut wrong: Wrong = std::mem::zeroed();
-        let ok = call_run(&mut mem, &rules, source.as_ptr().cast(), source.len(), std::ptr::from_ref(&HELP).cast(), at.cast(), &mut wrong);
+        let ok = call_run(&mut mem, &rules, source.as_ptr().cast(), source.len(), help(), at.cast(), &mut wrong);
         let out = if ok {
             let (r, s) = (at.add(24).cast(), at.add(24 + (*all).size).cast());
             let keys = c_keys(&mut mem, r);
@@ -456,6 +396,16 @@ g = Figure("SK_G")
 g.bone("pelvis", at=(0, 0, 1)).bone("head", "pelvis", at=(0, 0, 1.2)).bone("hand_l", "pelvis", at=(.5, 0, 1)).bone("foot_l", "pelvis", at=(.1, 0, .1)).plate("backplate", "Bronze")
 w = Figure("SK_W").gun("revolver").socket("grip_z", "gun").armor(["vambrace", "gauntlet"], "Steel")
 "#;
+/// What a call needs before it: all of it before each took most of the time.
+fn before(line: &str) -> String {
+    let on = |all: &[&str]| all.iter().any(|x| line.starts_with(x));
+    let mut out = if on(&["f.", "g.", "w.", "Figure", "forge.hold", "forge.rig"]) { FIGURES.to_string() } else { String::new() };
+    if on(&["h.", "c.", "tex.body(h", "tex.body(on=h"]) { out += "h = Figure(\"SK_H\").human()\n" }
+    if on(&["b.", "tex.body(b"]) { out += "b = Figure(\"SK_B\").beast(\"wolf\")\n" }
+    if on(&["c."]) { out += "c = h.clip(\"Own\")\n" }
+    if line.contains("(kit") { out += "kit = forge.chest((.6, .4, .4))\n" }
+    out
+}
 /// What is put in place of an argument: too little, too much, of every wrong kind, and words nobody knows.
 const INSTEAD: &[&str] = &["None", "True", "0", "-1", "1", "2", "7", "100000", "0.5", "-0.25", "1e9", "1e300", "float(\"nan\")", "float(\"inf\")", "99999999999999999999", "\"\"", "\"x\"", "\"zz\"", "\"stel\"", "\"a/b\"", "()", "[]", "(1, 2)", "(1, 2, 3)", "(0, 0, 0)",
     "[(0, 0), (1, 1)]", "[(0, 0, 0), (1, 1, 1)]", "[(0, 0), (1, 0), (1, 1), (0, 1)]", "[(0, 0, 0), (1, 0, 0), (1, 1, 0), (1, 1, 1)]", "(1, \"x\")", "{}", "{\"a\": 1}", "lambda x: x", "lambda x, y: \"w\"", "lambda: 1", "a", "s", "xf()", "rng", "len", "solid", "[1, [2, 3]]", "\"\\u00e9\\n\"", "s.push(.01)"];
@@ -489,7 +439,7 @@ fn wrong_uses(calls: &str, seed: u32) -> Vec<(String, String)> {
     for (l, line) in calls.lines().enumerate().filter(|x| !x.1.trim().is_empty() && !x.1.starts_with('#')) {
         let (of, args) = pieces(line);
         let split = |a: &String| a.split_once('=').filter(|x| !x.0.contains(['(', '"', '[', ' '])).map(|x| (x.0.to_string(), x.1.to_string()));
-        let mut put = |args: &[String]| { let k = out.len(); out.push((format!("call {}.{k}", l + 1), format!("{BEFORE}{}keep({of}({}))\nkeep(1)\n", if ["f.", "g.", "w.", "Figure", "forge.hold", "forge.rig"].iter().any(|x| of.starts_with(x)) { FIGURES } else { "" }, args.join(", ")))) };
+        let mut put = |args: &[String]| { let k = out.len(); out.push((format!("call {}.{k}", l + 1), format!("{BEFORE}{}keep({of}({}))\nkeep(1)\n", before(line), args.join(", ")))) };
         put(&args);
         let with = |i: usize, v: String| { let mut a = args.clone(); a[i] = v; a };
         for i in 0..args.len() {
@@ -515,7 +465,7 @@ fn wrong_uses(calls: &str, seed: u32) -> Vec<(String, String)> {
 #[test]
 fn the_calls_themselves_are_right() {
     let whole = |t: String| t.lines().take_while(|l| *l != "# wrong as they stand").map(str::to_string).collect::<Vec<_>>();
-    let bad: Vec<_> = [whole(calls()), whole(forged()), whole(worn())].concat().iter().filter(|l| !l.trim().is_empty() && !l.starts_with('#')).filter_map(|l| in_rust(&format!("{BEFORE}{FIGURES}keep({l})\n")).err().map(|e| format!("{l}: {}", e.message))).collect();
+    let bad: Vec<_> = [whole(calls()), whole(forged()), whole(worn()), whole(bodies()), whole(clips())].concat().iter().filter(|l| !l.trim().is_empty() && !l.starts_with('#')).filter_map(|l| in_rust(&format!("{BEFORE}{}keep({l})\n", before(l))).err().map(|e| format!("{l}: {}", e.message))).collect();
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 /// Weapons, guns and fittings (c/call/forge.c, arms.c, guns.c).
@@ -526,6 +476,13 @@ fn wrong_uses_of_the_forge() { hold(wrong_uses(&forged(), std::env::var("RECIPE_
 fn worn() -> String { include_str!("c_recipe/worn.txt").to_string() }
 #[test]
 fn wrong_uses_on_a_figure() { hold(wrong_uses(&worn(), std::env::var("RECIPE_SEED").ok().and_then(|s| s.parse().ok()).unwrap_or(7)), "wrong uses on a figure") }
+/// The rest of a figure's own calls (figure.c, person.c, panel.c, seams.c, garb.c), and what is done to a clip (clip.c, acts.c, roams.c).
+fn bodies() -> String { include_str!("c_recipe/figure.txt").to_string() }
+fn clips() -> String { include_str!("c_recipe/clip.txt").to_string() }
+#[test]
+fn wrong_uses_of_a_figure() { hold(wrong_uses(&bodies(), std::env::var("RECIPE_SEED").ok().and_then(|s| s.parse().ok()).unwrap_or(7)), "wrong uses of a figure") }
+#[test]
+fn wrong_uses_of_a_clip() { hold(wrong_uses(&clips(), std::env::var("RECIPE_SEED").ok().and_then(|s| s.parse().ok()).unwrap_or(7)), "wrong uses of a clip") }
 /// Every ready piece, alone and with others, on a tall and a small one; every helmet and hat; every weapon in each hand and on bones of its own.
 #[test]
 fn everything_on_a_figure() {
@@ -626,7 +583,7 @@ fn speed() {
             mem_open(&mut mem);
             let rules = StarRules { file: c"recipe.star".as_ptr(), ..star_rules() };
             let (mut said, mut wrong) = (vec![0u128; 8 + ((*recipe_way_RRecipe()).size + (*recipe_way_RStuffs()).size) / 16], std::mem::zeroed());
-            let ok = call_run(&mut mem, &rules, source.as_ptr().cast(), source.len(), std::ptr::from_ref(&HELP).cast(), said.as_mut_ptr().cast(), &mut wrong) && call_settle(said.as_mut_ptr().cast(), &mut wrong);
+            let ok = call_run(&mut mem, &rules, source.as_ptr().cast(), source.len(), help(), said.as_mut_ptr().cast(), &mut wrong) && call_settle(said.as_mut_ptr().cast(), &mut wrong);
             mem_close(&mut mem);
             ok
         }

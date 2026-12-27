@@ -501,3 +501,61 @@ V3s shop_points(Shop *s, Mem *mem, Body b) {
     for (size_t i = 0; i < at->n; i++) o.p[i] = v3((float)at->p[i].c[0], (float)at->p[i].c[1], (float)at->p[i].c[2]);
     return o;
 }
+
+typedef struct { const Solid3 *s; Mem *mem; const double *z; Flats *out; size_t n; Flags on; struct { uint64_t *p; size_t n, cap; } met; double at; } Slicing;
+static double z_of(Cut *w, const Solid3 *s, size_t half) { return G(s->at, G(s->half, half).from).c[2]; }
+static void on_slice(Cut *w, void *of, size_t face) {
+    Slicing *x = of;
+    double lo = INFINITY, hi = -INFINITY;
+    for (size_t j = 0; j < 3; j++) { double z = z_of(w, x->s, 3 * face + j); lo = least(lo, z); hi = most(hi, z); }
+    if (!(lo <= x->at && hi > x->at)) return;
+    PUSH(w->mem, x->met, face);
+    G(x->on, face) = 1;
+}
+static void sliced(Cut *w, void *of) {
+    Slicing *x = of;
+    const Solid3 *s = x->s;
+    SIZED(w->mem, x->on, tris_of(s));
+    FILL(x->on, 0);
+    for (size_t i = 0; i < x->n; i++) {
+        double h = x->at = x->z[i];
+        Room q = s->box;
+        q.lo.c[2] = q.hi.c[2] = h;
+        x->met.n = 0;
+        cut_seek(w, &s->tree, &q, on_slice, x);
+        sort_numbers(x->met.p, x->met.n);
+        Flats out = {0};
+        for (size_t m = 0; m < x->met.n; m++) {
+            size_t first = (size_t)x->met.p[m], face = first, k = 0;
+            if (!G(x->on, first)) continue;
+            for (size_t j = 0; j < 3; j++) if (z_of(w, s, 3 * first + j) > h && z_of(w, s, 3 * first + (j + 1) % 3) <= h) { k = (j + 1) % 3; break; }
+            D2s l = {0};
+            do {
+                if (l.n > tris_of(s)) cut_fell(w);
+                G(x->on, face) = 0;
+                if (G(s->at, G(s->half, 3 * face + k).to).c[2] <= h) k = (k + 1) % 3;
+                Half up = G(s->half, 3 * face + k);
+                D3 lo = G(s->at, up.from), hi = G(s->at, up.to);
+                double a = (h - lo.c[2]) / (hi.c[2] - lo.c[2]);
+                PUSH(x->mem, l, (D2){{lo.c[0] * (1. - a) + hi.c[0] * a, lo.c[1] * (1. - a) + hi.c[1] * a}});
+                if (up.pair < 0) cut_fell(w);
+                face = (size_t)up.pair / 3;
+                k = ((size_t)up.pair % 3 + 1) % 3;
+            } while (face != first);
+            PUSH(x->mem, out, l);
+        }
+        x->out[i] = out;
+    }
+}
+void shop_slices(Shop *s, Mem *mem, Body b, const double *z, size_t n, Flats *out) {
+    Slicing x = {.s = held(s, b), .mem = mem, .z = z, .out = out, .n = n};
+    for (size_t i = 0; i < n; i++) out[i] = (Flats){0};
+    if (x.s->soup || !x.s->half.n) return;
+    Mem own;
+    mem_open(&own);
+    Cut w;
+    w.mem = &own;
+    w.ids = &s->ids;
+    if (!cut_try(&w, sliced, &x)) for (size_t i = 0; i < n; i++) out[i] = (Flats){0};
+    mem_close(&own);
+}

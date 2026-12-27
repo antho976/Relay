@@ -491,39 +491,49 @@ const Native call_ROOMS[] = {SORT("chair", room_piece, "seat", "chair", SEATS), 
     TAKES("kitchen", room_kitchen), TAKES("wall", room_wall), TAKES("corner", room_corner), TAKES("whole", room_whole), TAKES("build", room_build)};
 const size_t call_N_ROOMS = COUNT(call_ROOMS);
 
-// ---- a vehicle standing still, for an asset: `a.add(forge.vehicle("car"))`
-CALL(forge_vehicle) {
-    UNUSED_;
+// ---- a vehicle: for an asset, standing still, `a.add(forge.vehicle("car"))`; for a figure, with its bones, vehicle.c's
+const char *const call_VEHICLE[8] = {"kind", "state", "color", "second", "seed", "tris", "texture", "clips"};
+void call_vehicle(Bound *b, RVehicleSpec *out) {
+    Star *s = b->s;
+    #define TOLD(...) do { star_fail(s, __VA_ARGS__); return; } while (0)
     static const struct { const char *kind; uint32_t tris; } KINDS[] = {{"car", 149000}, {"pickup", 140000}, {"truck", 148000}, {"motorbike", 72000}, {"armoured", 118000}, {"rowboat", 46000}, {"ship", 171000}, {"hovercraft", 107000}, {"spaceship", 147000}};
     // Every name there is, and whose it is.
     static const char *const ALL[] = {"car", "hatchback", "pickup", "pickup truck", "truck", "lorry", "motorbike", "motorcycle", "bike", "armoured", "armored", "carrier", "apc", "rowboat", "rowing boat", "ship", "sailing ship", "hovercraft", "spaceship", "starfighter"};
     static const uint8_t WHOSE[] = {0, 0, 1, 1, 2, 2, 3, 3, 3, 4, 4, 4, 4, 5, 5, 6, 6, 7, 8, 8};
     static const char *const STATES[] = {"clean", "dirty", "wrecked"}; static const uint32_t IS[] = {VEHICLE_STATE_CLEAN, VEHICLE_STATE_DIRTY, VEHICLE_STATE_WRECKED};
-    OPTIONS(b, "forge.vehicle", 1, "kind", "state", "color", "second", "seed", "tris", "texture");
-    Text name = text(&b, "kind", "car"); size_t at = SPOT_IN(name, ALL); RVehicleSpec v = {0}; const uint32_t top = 130000;
-    if (BAD) return WRONG_;
+    Text name = text(b, "kind", "car"); size_t at = SPOT_IN(name, ALL); RVehicleSpec v = {0}; const uint32_t top = 130000;
+    if (BAD) return;
     if (at == COUNT(ALL)) {
         const char *near = star_nearest(s, name, ALL, COUNT(ALL)), *all = "";
         for (size_t i = 0; i < COUNT(KINDS); i++) all = call_say(s, "%s%s%s", all, i ? ", " : "", KINDS[i].kind);
-        if (near) STOP("no kind of vehicle named %q; did you mean %q?. Kinds: %s", name, recipe_words(near), all);
-        STOP("no kind of vehicle named %q. Kinds: %s", name, all);
+        if (near) TOLD("no kind of vehicle named %q; did you mean %q?. Kinds: %s", name, recipe_words(near), all);
+        TOLD("no kind of vehicle named %q. Kinds: %s", name, all);
     }
-    v.kind = recipe_words(KINDS[WHOSE[at]].kind); at = one_of(&b, "state", "clean", STATES, 3); v.look.state = IS[at]; v.wrecked = at == 2;
-    double tris = real(&b, "tris", KINDS[WHOSE[SPOT_IN(name, ALL)]].tris < top ? KINDS[WHOSE[SPOT_IN(name, ALL)]].tris : top), pixels = 2048.;
-    if (tris != trunc(tris) || !among(tris, 0., 1e9)) star_fail(s, "%s is a whole number, not %g", call_what(&b, "tris"), tris);
-    if (!among(tris, 4000., 400000.)) star_fail(s, "%s is about how many triangles it gets, 4000 to 400000, not %g", call_what(&b, "tris"), tris);
-    Val t = got(&b, "texture");
+    v.kind = recipe_words(KINDS[WHOSE[at]].kind); at = one_of(b, "state", "clean", STATES, 3); v.look.state = IS[at]; v.wrecked = at == 2;
+    double tris = real(b, "tris", KINDS[WHOSE[SPOT_IN(name, ALL)]].tris < top ? KINDS[WHOSE[SPOT_IN(name, ALL)]].tris : top), pixels = 2048.;
+    if (tris != trunc(tris) || !among(tris, 0., 1e9)) star_fail(s, "%s is a whole number, not %g", call_what(b, "tris"), tris);
+    if (!among(tris, 4000., 400000.)) star_fail(s, "%s is about how many triangles it gets, 4000 to 400000, not %g", call_what(b, "tris"), tris);
+    Val t = got(b, "texture");
     if (t.kind == V_BOOL) pixels = t.b ? 2048. : 0.;
-    else { pixels = real(&b, "texture", 2048.); if (pixels != trunc(pixels) || !among(pixels, 0., 1e9)) star_fail(s, "%s is a whole number, not %g", call_what(&b, "texture"), pixels); }
-    if (BAD) return WRONG_;
+    else { pixels = real(b, "texture", 2048.); if (pixels != trunc(pixels) || !among(pixels, 0., 1e9)) star_fail(s, "%s is a whole number, not %g", call_what(b, "texture"), pixels); }
+    if (BAD) return;
     v.tris = (uint32_t)tris; v.look.pixels = (uint32_t)pixels;
     uint32_t n = v.look.pixels;
-    if (n && (n < 256 || n > 8192 || (n & (n - 1)))) star_fail(s, "%s is the size of its pictures, 256, 512, 1024, 2048, 4096 or 8192, or False for none; not %i", call_what(&b, "texture"), (int64_t)n);
-    v.look.paint = color(&b, "color"); v.look.second = color(&b, "second");
-    double seed = real(&b, "seed", 1.);
-    if (seed != trunc(seed) || !among(seed, 0., 1e9)) star_fail(s, "%s is a whole number, not %g", call_what(&b, "seed"), seed);
-    if (BAD) return WRONG_;
+    if (n && (n < 256 || n > 8192 || (n & (n - 1)))) star_fail(s, "%s is the size of its pictures, 256, 512, 1024, 2048, 4096 or 8192, or False for none; not %i", call_what(b, "texture"), (int64_t)n);
+    v.look.paint = color(b, "color"); v.look.second = color(b, "second");
+    double seed = real(b, "seed", 1.);
+    if (seed != trunc(seed) || !among(seed, 0., 1e9)) star_fail(s, "%s is a whole number, not %g", call_what(b, "seed"), seed);
+    if (BAD) return;
     v.seed = (uint64_t)seed;
+    *out = v;
+}
+CALL(forge_vehicle) {
+    UNUSED_;
+    BOUND(b);
+    RVehicleSpec v = {0};
+    if (!star_bind(s, &b, "forge.vehicle", call_VEHICLE, 7, 1, a[0], a[1])) return WRONG_;
+    call_vehicle(&b, &v);
+    if (BAD) return WRONG_;
     if (!help(s)->vehicle) return call_later(s, "forge.vehicle");
     CallRoomParts parts = {0}; CallKit k = {0};
     help(s)->vehicle(s, &v, &parts);
