@@ -2,7 +2,7 @@
 //! what is wrong with one told in the same words at the same place.
 //!
 //! `FIGURE=<word>` for the texts with that in their names (else tests/c_figure/ and the figures quoted in the tool's own tests), `ONE=<word>` for some
-//! figures, `THREADS=` for the C (2), `TOLD=1` says each. One that ends in "not in C yet" is counted and named; it is made by the Rust no more.
+//! figures, `THREADS=` for the C (2), `TOLD=1` says each; `TEXT=<file>` for one recipe alone. One that ends in "not in C yet" is counted and named; it is made by the Rust no more.
 
 use relay_art as art;
 use std::collections::BTreeMap;
@@ -135,14 +135,16 @@ fn in_rust(e: &art::engine::Engine, recipe: &art::recipe::Recipe, name: &str) ->
     }
     Ok(out)
 }
+fn moves(text: &str) -> bool { text.contains("Figure(") || text.contains("physics.sim(") }
 fn said(k: &str) -> Option<String> { std::env::var(k).ok() }
 fn own() -> Vec<(String, String)> {
+    if let Some(t) = said("TEXT") { return vec![("own/text".into(), std::fs::read_to_string(t).unwrap())] }
     let mut v: Vec<_> = std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/c_figure")).into_iter().flatten().flatten().map(|f| f.path()).filter(|p| p.extension().is_some_and(|e| e == "star")).collect();
     v.sort();
     v.into_iter().flat_map(|p| {
         let t = std::fs::read_to_string(&p).unwrap();
         // Several recipes a file, each after a line that begins with `# ---`.
-        t.split("# ---").filter(|s| s.contains("Figure(")).enumerate().map(|(i, s)| (format!("own/{}#{i}{}", p.file_name().unwrap().to_string_lossy(), s.lines().next().unwrap_or("")), format!("#{s}"))).collect::<Vec<_>>()
+        t.split("# ---").filter(|s| moves(s)).enumerate().map(|(i, s)| (format!("own/{}#{i}{}", p.file_name().unwrap().to_string_lossy(), s.lines().next().unwrap_or("")), format!("#{s}"))).collect::<Vec<_>>()
     }).collect()
 }
 
@@ -151,14 +153,15 @@ fn every_figure_is_the_same() {
     let want = said("FIGURE").unwrap_or("own/".into());
     let (some, told) = (said("ONE").unwrap_or_default(), said("TOLD").is_some());
     let threads = said("THREADS").and_then(|t| t.parse().ok()).unwrap_or(2);
+    let from = said("FROM").map_or(0, |p| p.parse::<usize>().unwrap());
     let (part, parts) = (said("PART").map_or(0, |p| p.parse().unwrap()), said("PARTS").map_or(1, |p| p.parse().unwrap()));
     let (mut bad, mut later, mut good, mut files, mut bytes, mut wrongs, mut met) = (Vec::new(), BTreeMap::<String, usize>::new(), 0, 0, 0, 0, 0);
     let (mut all_c, mut all_r) = (0., 0.);
-    let all: Vec<_> = own().into_iter().chain(recipes()).chain(quoted()).filter(|r| r.1.contains("Figure(") && r.0.contains(&want)).collect();
-    for (name, text) in all.iter().enumerate().filter(|r| r.0 % parts == part).map(|r| r.1) {
+    let all: Vec<_> = own().into_iter().chain(recipes()).chain(quoted()).filter(|r| moves(&r.1) && r.0.contains(&want)).collect();
+    for (name, text) in all.iter().enumerate().filter(|r| r.0 >= from && r.0 % parts == part).map(|r| r.1) {
         let engine = art::engine::Engine::default();
         let tool = Tool::new(threads);
-        let Ok(recipe) = engine.recipe(FILE, text) else { continue };
+        let recipe = match engine.recipe(FILE, text) { Ok(r) => r, Err(e) => { if name.starts_with("own/") { println!("BAD  {name} is no recipe: {}: {}", e.at.line, e.message); bad.push(name.clone()) } continue } };
         for f in recipe.figures.iter().filter(|f| f.name.contains(&some)) {
             met += 1;
             let t = Instant::now();

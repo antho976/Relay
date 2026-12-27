@@ -1,0 +1,15 @@
+// What is forged, and the parts of robots, for a solid that asks for them (needs.c). c/forge's words go with a recipe's.
+// `writer`: a ForgeWriter (forge/write.h). What comes back is what is wrong, or NULL.
+#pragma once
+#include "stuff/said.h"
+#include "mesh/mesh.h"
+#include <pthread.h>
+
+struct MechBuilt;
+typedef struct { RRobot of; const void *built; } MakeRobot;
+LIST(MakeRobot, MakeRobots);
+/// A robot is built once for all its parts: `kept`, in `long_`, which `lock` is for.
+const char *make_forged(void *writer, Mem *m, const RForged *f, MakeRobots *kept, Mem *long_, pthread_mutex_t *lock, unsigned threads, Mesh *out);
+/// A wire or a strap on what it is tied to; what holds two things together.
+const char *make_tied(void *writer, Mem *m, const RTie *t, const Mesh *on, unsigned threads, Mesh *out);
+const char *make_fastened(void *writer, Mem *m, const RFasten *f, const Mesh *a, const Mesh *b, unsigned threads, Mesh *out);

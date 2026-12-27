@@ -83,4 +83,9 @@ void make_keep(Mem *m, Shelf *s, const ShelfKey *key, const MakeFiles *files);
 double make_now(void);                   // seconds since something (room.c)
 
 // ---- asset.c
+/// One as it was built, for what hangs on a figure or is let go. All of `m`.
+typedef struct { Mesh mesh; Words mats; V3 at; } MakePiece;
+LIST(MakePiece, MakePieces);
+typedef struct { Mesh mesh; Words mats; MakePieces pieces; bool painted; Maps maps; RStuffs worn; } MakeBuilt;
+Why make_built(MakeTool *t, Mem *m, const RAssetRecipe *a, MakeNeeds *needs, MakeBuilt *out, RSpan *at);
 Why make_asset(MakeTool *t, Mem *m, const RAssetRecipe *a, MakeNeeds *needs, MakeFiles *out, RSpan *at);
