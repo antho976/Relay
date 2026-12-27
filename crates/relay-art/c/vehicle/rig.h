@@ -1,0 +1,44 @@
+// A vehicle as it is put together: its moving parts, each with the place it turns about, and on each what it is made of, stuff by
+// stuff. The C of src/vehicle/rig.rs. A part is made when it is first asked for, and in which order they were is part of the answer.
+#pragma once
+#include "vehicle/shell.h"
+
+/// What its parts are of.
+typedef enum { PAINT, TRIM, SECOND, METAL, STEEL, RUBBER, CABIN, SEAT, GLASS, LAMP, RED, AMBER, WOOD, DECK, SAIL, ROPE, GLOW, PLATE, NO_STUFF } Stuff;
+const char *rig_stuff(Stuff m);
+
+typedef struct { const char *name, *parent; D3 at, about; } Bone;         // `about`: what it turns about, as the model lies
+/// Something for a game to hold on to: a seat, a hand, a lamp, a pipe's mouth. `rot` degrees about x, y, z.
+typedef struct { const char *name, *bone; D3 at, rot; } Hold;
+typedef struct { const char *bone; Stuff of; Shell s; } Part;
+typedef Part *PartAt;                                                      // it stays where it is as more are made
+LIST(Bone, Bones);
+LIST(Hold, Holds);
+LIST(PartAt, Parts);
+typedef struct {
+    Mem *mem;
+    Bones bones;
+    Parts parts;
+    Holds points;
+    double coarse;        // how coarse it is made: 1 as it is meant, 2 with points twice as far apart
+    double share;         // which share of its triangles is kept in the end
+} Rig;
+
+Rig rig_new(Mem *mem, double coarse);
+/// A name as `printf` writes it.
+const char *rig_name(Mem *mem, const char *how, ...) __attribute__((format(printf, 2, 3)));
+bool rig_is(const char *a, const char *b);
+void rig_bone(Rig *k, const char *name, const char *parent, D3 at, D3 about);
+void rig_point(Rig *k, const char *name, const char *bone, D3 at, D3 rot);
+Shell *rig_on(Rig *k, const char *bone, Stuff m);
+size_t rig_sides(const Rig *k, size_t n, size_t of);                       // how many sides something round gets, a multiple of `of`
+double rig_step(const Rig *k, double s);
+Lay rig_lay(const Rig *k, double step);
+void rig_put(Rig *k, const Rig *o, Frame f, D3 s);                         // all of another, moved
+/// What is on the left is made on the half, and both it and its mirror image, where `_l` in a name becomes `_r`, go on the whole.
+Rig *rig_half(const Rig *k);
+void rig_pair(Rig *k, const Rig *half);
+D3 rig_at(const Rig *k, const char *bone);
+size_t rig_tris(const Rig *k);
+size_t rig_count(const Rig *k);                                            // how many it has in the end
+double rig_share_of(const Rig *k, Stuff m);

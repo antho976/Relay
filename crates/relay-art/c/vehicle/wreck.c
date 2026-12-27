@@ -1,0 +1,381 @@
+// What becomes of a vehicle that was run into something, burnt and left: sheet pushed in and creased, glass gone but for its shards,
+// tyres flat, doors hanging, planks stove in, sails in rags. The C of src/vehicle/wreck.rs.
+#include <float.h>
+#include "vehicle/hull.h"
+#include "vehicle/parts.h"
+#include "vehicle/vehicle.h"
+
+typedef const char *Name;
+LIST(Name, Names);
+
+static uint64_t rolled(uint64_t x, int by) { return x << by | x >> (64 - by); }
+static double dice(const int64_t p[3], uint64_t seed) {
+    static const uint64_t K[3] = {0x9E3779B97F4A7C15u, 0xC2B2AE3D27D4EB4Fu, 0x165667B19E3779F9u};
+    uint64_t h = seed * 0x9E3779B97F4A7C15u;
+    for (int i = 0; i < 3; i++) h = rolled(h ^ (uint64_t)p[i] * K[i], 27) * 0x9FB21C651E98DF25u;
+    return (double)((h ^ h >> 29) >> 11) / 9007199254740992.;
+}
+/// -1 to 1, smooth, one hill about every `size` metres.
+static double noise(D3 p, double size, uint64_t seed) {
+    double i[3], f[3], v = 0.;
+    for (int k = 0; k < 3; k++) { double q = p.c[k] / size; i[k] = floor(q); double t = q - i[k]; f[k] = t * t * (3. - 2. * t); }
+    for (int c = 0; c < 8; c++) {
+        int64_t at[3];
+        double w = 1.;
+        for (int k = 0; k < 3; k++) { int o = c >> k & 1; w *= o ? f[k] : 1. - f[k]; at[k] = (int64_t)((uint64_t)whole(i[k]) + (uint64_t)o); }
+        v += w * dice(at, seed);
+    }
+    return v * 2. - 1.;
+}
+static double rags(D3 p, double size, uint64_t seed) { return noise(p, size, seed) + 0.55 * noise(p, size * 0.43, seed + 1) + 0.30 * noise(p, size * 0.19, seed + 2); }
+
+// ---- finer triangles, and fewer
+typedef struct { uint64_t key; uint32_t mid; } Halved;
+LIST(Halved, Halveds);
+/// The point in the middle of an edge, made when it is first asked for. The table has room for twice as many edges as there are.
+static uint32_t middle(Shell *s, Halveds table, uint32_t a, uint32_t b, D3 mid) {
+    uint64_t key = (uint64_t)(a < b ? a : b) << 32 | (a < b ? b : a);
+    size_t i = (key * 0x9E3779B97F4A7C15u >> 20) % table.n;
+    while (AT(table, i).mid != UINT32_MAX) { if (AT(table, i).key == key) return AT(table, i).mid; i = i + 1 < table.n ? i + 1 : 0; }
+    D3 n = dadd(AT(s->n, a), AT(s->n, b));
+    AT(table, i) = (Halved){key, shell_own(s, mid, dlen(n) > 1e-9 ? dunit(n) : d3(0., 0., 0.))};
+    return AT(table, i).mid;
+}
+/// Edges longer than `longest` halved until none is, where `there` says so of an edge's middle.
+static void finer(Shell *s, double longest, Which there) {
+    // By which of its edges are halved: the triangles it becomes, from its corners 0 to 2 and the middles 3 to 5 of its edges.
+    static const int8_t CUT[8][4][3] = {{{0, 1, 2}, {-1}}, {{0, 3, 2}, {3, 1, 2}, {-1}}, {{0, 1, 4}, {0, 4, 2}, {-1}}, {{0, 3, 2}, {3, 4, 2}, {3, 1, 4}, {-1}},
+        {{0, 1, 5}, {5, 1, 2}, {-1}}, {{0, 3, 5}, {3, 1, 5}, {5, 1, 2}, {-1}}, {{0, 1, 4}, {0, 4, 5}, {5, 4, 2}, {-1}}, {{0, 3, 5}, {3, 1, 4}, {5, 4, 2}, {3, 4, 5}}};
+    for (int go = 0; go < 7; go++) {
+        Mem own;
+        mem_open(&own);
+        Halveds table = {0};
+        SIZED(&own, table, s->t.n * 6 + 1);
+        FILL(table, ((Halved){0, UINT32_MAX}));
+        Tris tris = AGAIN(&own, s->t);
+        Flags soft = AGAIN(&own, s->soft);
+        s->t.n = s->soft.n = 0;
+        bool any = false;
+        for (size_t i = 0; i < tris.n; i++) {
+            Tri t = AT(tris, i);
+            uint32_t at[6] = {t.v[0], t.v[1], t.v[2], 0, 0, 0};
+            unsigned halved = 0;
+            for (int k = 0; k < 3; k++) {
+                uint32_t a = t.v[k], b = t.v[(k + 1) % 3];
+                D3 p = AT(s->p, a), q = AT(s->p, b), mid = d3((p.c[0] + q.c[0]) / 2., (p.c[1] + q.c[1]) / 2., (p.c[2] + q.c[2]) / 2.);
+                if (!(dlen(dsub(p, q)) > longest) || !there.f(there.of, mid)) continue;
+                at[3 + k] = middle(s, table, a, b, mid);
+                halved |= 1u << k;
+                any = true;
+            }
+            for (int j = 0; j < 4 && CUT[halved][j][0] >= 0; j++) {
+                const int8_t *c = CUT[halved][j];
+                PUSH(s->mem, s->t, ((Tri){{SPOT(at, c[0]), SPOT(at, c[1]), SPOT(at, c[2])}}));
+                PUSH(s->mem, s->soft, AT(soft, i));
+            }
+        }
+        mem_close(&own);
+        if (!any) break;
+    }
+}
+/// Only the triangles whose middle it says so of.
+static void keep(Shell *s, Which f) {
+    size_t n = 0;
+    for (size_t i = 0; i < s->t.n; i++) {
+        Tri t = AT(s->t, i);
+        if (!f.f(f.of, dmul(dadd(dadd(AT(s->p, t.v[0]), AT(s->p, t.v[1])), AT(s->p, t.v[2])), 1. / 3.))) continue;
+        AT(s->t, n) = t;
+        AT(s->soft, n) = AT(s->soft, i);
+        n++;
+    }
+    s->t.n = s->soft.n = n;
+}
+static bool anywhere(const void *of, D3 p) { (void)of; (void)p; return true; }
+
+// ---- what is done to it
+/// All that is on some bones, or on all when none are named, moved by one rule: sheets, bones and points alike.
+static bool among(const Names *only, const char *n) { if (!only) return true; EACH(Name, x, *only) if (rig_is(x, n)) return true; return false; }
+static void moved(Rig *b, const Names *only, Bend3 f) {
+    for (size_t i = 0; i < b->parts.n; i++) if (among(only, AT(b->parts, i)->bone)) shell_bent(&AT(b->parts, i)->s, f);
+    for (size_t i = 0; i < b->bones.n; i++) { Bone *k = &AT(b->bones, i); if (among(only, k->name)) k->at = f.f(f.of, k->at); }
+    for (size_t i = 0; i < b->points.n; i++) { Hold *k = &AT(b->points, i); if (among(only, k->bone)) k->at = f.f(f.of, k->at); }
+}
+
+/// Something that ran into it: where, how wide, which way and how far it pushed.
+typedef struct { D3 at; double r; D3 push; } Blow;
+LIST(Blow, Blows);
+typedef struct { D3 at; double r; } Ball;
+static bool in_ball(const void *of, D3 p) { const Ball *k = of; return dlen(dsub(p, k->at)) < k->r; }
+typedef struct { Blows blows; uint64_t seed; } Pushed;
+static D3 pushed(const void *of, D3 p) {
+    const Pushed *k = of;
+    uint64_t seed = k->seed;
+    D3 q = p;
+    EACH(Blow, b, k->blows) {
+        double d = dlen(dsub(p, b.at)) / b.r;
+        if (d >= 1.) continue;
+        double w = power(1. - d * d, 2), far = dlen(b.push);
+        // Sheet folds rather than flows: sharp ridges across the push, fewer the further from the middle.
+        double ridge = 1. - fabs(noise(p, b.r * 0.30, seed + 5)) * 2., small = 1. - fabs(noise(p, b.r * 0.13, seed + 9)) * 2.;
+        double much = w * (1. + 0.30 * noise(p, b.r * 0.5, seed));
+        D3 side = d3(noise(p, b.r * 0.35, seed + 11), noise(p, b.r * 0.35, seed + 12), noise(p, b.r * 0.35, seed + 13));
+        q = dadd(dmad(q, b.push, much), dmul(dadd(dmul(dunit(b.push), 0.22 * ridge + 0.10 * small), dmul(side, 0.16)), far * sqrt(w) * (1. - 0.3 * d)));
+    }
+    return q;
+}
+static void hit(Rig *b, uint64_t seed, Blows blows) {
+    EACH(PartAt, p, b->parts) {
+        if (p->of == RUBBER || p->of == ROPE || p->of == SAIL || p->of == GLOW) continue;
+        EACH(Blow, w, blows) { Ball near = {w.at, w.r * 1.05}; finer(&p->s, most(w.r * 0.11, 0.05) * b->coarse, (Which){in_ball, &near}); }
+    }
+    Pushed of = {blows, seed};
+    moved(b, NULL, (Bend3){pushed, &of});
+}
+
+typedef struct { Frame from, to; } Turned;
+static D3 turned(const void *of, D3 p) {
+    const Turned *k = of;
+    D3 d = dsub(p, k->from.o);
+    return frame_of(k->to, d3(ddot(d, k->from.x), ddot(d, k->from.y), ddot(d, k->from.z)));
+}
+/// What hangs on a bone turned about its hinge, or about `about`, with all that hangs on that.
+static void turn(Rig *b, const char *bone, const D3 *about, double deg) {
+    const Bone *k = NULL;
+    for (size_t i = 0; i < b->bones.n && !k; i++) if (rig_is(AT(b->bones, i).name, bone)) k = &AT(b->bones, i);
+    if (!k) return;
+    Names all = {0};
+    PUSH(b->mem, all, bone);
+    for (size_t i = 0; i < all.n; i++) EACH(Bone, x, b->bones) if (rig_is(x.parent, AT(all, i))) PUSH(b->mem, all, x.name);
+    Frame f = frame_along(k->at, about ? *about : k->about, d3(0.31, 0.92, 0.23));
+    Turned of = {f, frame_turn(f, 2, deg)};
+    moved(b, &all, (Bend3){turned, &of});
+}
+static void swing(Rig *b, const char *bone, double deg) { turn(b, bone, NULL, deg); }
+static void none_of(Shell *s) { *s = (Shell){.mem = s->mem}; }
+/// `of`: NO_STUFF for all that is on it.
+static void gone(Rig *b, const char *bone, Stuff of) { EACH(PartAt, p, b->parts) if (rig_is(p->bone, bone) && (of == NO_STUFF || of == p->of)) none_of(&p->s); }
+
+enum { ON_PAINT = 1u << PAINT, ON_SECOND = 1u << SECOND, ON_WOOD = 1u << WOOD, ON_TRIM = 1u << TRIM, ON_STEEL = 1u << STEEL, ON_DECK = 1u << DECK, ON_LAMP = 1u << LAMP, ON_RUBBER = 1u << RUBBER };
+typedef struct { D3 at; double r; uint64_t seed; } Hole;
+static bool past_hole(const void *of, D3 p) { const Hole *k = of; return dlen(dsub(p, k->at)) > k->r * (1. + 0.42 * rags(p, k->r * 0.6, k->seed)); }
+/// Broken through: nothing of those stuffs left within about `r` of a place.
+static void hole(Rig *b, uint64_t seed, unsigned stuffs, D3 at, double r) {
+    Ball near = {at, r * 1.4};
+    Hole h = {at, r, seed};
+    EACH(PartAt, p, b->parts) if (stuffs >> p->of & 1) { finer(&p->s, r * 0.30, (Which){in_ball, &near}); keep(&p->s, (Which){past_hole, &h}); }
+}
+typedef struct { double share; uint64_t seed; } Shards;
+static bool shard(const void *of, D3 p) { const Shards *k = of; return noise(p, 0.42, k->seed + 31) + 0.7 * noise(p, 0.11, k->seed + 32) < k->share; }
+/// Glass: here a pane gone, there its corners still in the frame.
+static void glass(Rig *b, uint64_t seed, double share) {
+    Shards of = {share, seed};
+    EACH(PartAt, p, b->parts) if (p->of == GLASS) { finer(&p->s, 0.11 * b->coarse, (Which){anywhere, NULL}); keep(&p->s, (Which){shard, &of}); }
+}
+
+/// How much lower it stands at a place: `by`, `x` more a metre to the left, and past the axle told by `side` in y so much more.
+typedef double (*Lower)(double x, double y);
+typedef struct { Lower lower; const D3 *wheel; bool rubber; } Sunk;
+static D3 sunk(const void *of, D3 p) {
+    const Sunk *k = of;
+    double z = p.c[2] - (k->wheel ? k->lower(k->wheel->c[0], k->wheel->c[1]) : k->lower(p.c[0], p.c[1]));
+    if (!k->rubber || z > 0.05) return d3(p.c[0], p.c[1], z < 0.004 && p.c[2] > -0.001 ? 0.004 : z);
+    double press = 0.05 - z;
+    return d3(p.c[0] + (p.c[0] - k->wheel->c[0]) * press * 5.5, p.c[1] + (p.c[1] - k->wheel->c[1]) * press * 0.6, most(0.05 - press * 0.45, 0.002));
+}
+/// It stands lower; tyres are pressed flat on the floor and bulge there.
+static void sink(Rig *b, Lower f) {
+    EACH(PartAt, p, b->parts) {
+        const D3 *w = NULL;
+        for (size_t i = 0; i < b->bones.n && !w; i++) { const Bone *k = &AT(b->bones, i); if (!strncmp(k->name, "wheel", 5) && rig_is(k->name, p->bone)) w = &k->at; }
+        Sunk of = {f, w, p->of == RUBBER && w};
+        shell_bent(&p->s, (Bend3){sunk, &of});
+    }
+    for (size_t i = 0; i < b->bones.n; i++) { D3 *at = &AT(b->bones, i).at; at->c[2] -= f(at->c[0], at->c[1]); }
+    for (size_t i = 0; i < b->points.n; i++) { D3 *at = &AT(b->points, i).at; at->c[2] -= f(at->c[0], at->c[1]); }
+}
+static double car_low(double x, double y) { return 0.085 + 0.035 * x + (y > 0. ? 0.022 * y * (1. + x) : 0.); }
+static double pickup_low(double x, double y) { return 0.085 - 0.04 * x + (y < 0. ? -0.018 * y * (1. - x) : 0.); }
+static double truck_low(double x, double y) { return 0.10 - 0.035 * x + (y < 0. ? -0.016 * y * (1. - 0.6 * x) : 0.); }
+static double carrier_low(double x, double y) { return 0.11 + (y < 0. ? -0.03 * y * (1. + 0.45 * x) : 0.); }
+static double bike_low(double x, double y) { (void)x; (void)y; return 0.045; }
+
+static D3 framed(const void *of, D3 p) { return frame_of(*(const Frame *)of, p); }
+static D3 lowered(const void *of, D3 p) { return d3(p.c[0], p.c[1], p.c[2] - *(const double *)of); }
+/// Laid over by degrees about y and x, and down on the floor again.
+static void lay(Rig *b, double over, double fore) {
+    Frame f = frame_turn(frame_turn(HERE, 1, over), 0, fore);
+    moved(b, NULL, (Bend3){framed, &f});
+    double low = DBL_MAX;
+    EACH(PartAt, p, b->parts) for (size_t i = 0; i < p->s.t.n; i++) for (int k = 0; k < 3; k++) low = least(low, AT(p->s.p, AT(p->s.t, i).v[k]).c[2]);
+    moved(b, NULL, (Bend3){lowered, &low});
+}
+
+/// Where fire was, for the paint: a place, how far it reached.
+Fires wreck_burnt(const char *kind) {
+    static const struct { const char *kind; size_t n; Fire at[2]; } FIRES[] = {
+        {"car", 1, {{{{0.2, -1.7, 0.8}}, 1.25}}}, {"pickup", 2, {{{{0.1, -2.0, 1.0}}, 1.35}, {{{0., 1.9, 0.8}}, 0.9}}},
+        {"truck", 2, {{{{0.6, -3.4, 1.5}}, 1.7}, {{{0.2, 3.0, 2.0}}, 1.3}}}, {"armoured", 2, {{{{0., -0.2, 2.2}}, 1.6}, {{{0.9, 2.4, 1.6}}, 1.3}}},
+        {"motorbike", 1, {{{{0., 0.0, 0.55}}, 0.55}}}, {"ship", 2, {{{{-3.0, -5.0, 6.8}}, 3.6}, {{{2.0, 8.0, 7.5}}, 3.0}}},
+        {"hovercraft", 2, {{{{-0.5, 1.9, 1.3}}, 1.7}, {{{0.9, 3.0, 1.9}}, 0.9}}}, {"spaceship", 2, {{{{1.6, 2.6, 1.4}}, 1.9}, {{{-0.6, -3.8, 1.7}}, 1.0}}}};
+    for (size_t i = 0; i < sizeof FIRES / sizeof *FIRES; i++) if (rig_is(FIRES[i].kind, kind)) return (Fires){FIRES[i].at, FIRES[i].n};
+    return (Fires){NULL, 0};
+}
+
+// ---- each kind
+static void car(Rig *b, uint64_t seed) {
+    hit(b, seed, THE(Blows, {{{0.62, -2.05, 0.62}}, 1.25, {{-0.16, 0.40, 0.02}}}, {{{-0.98, 0.35, 0.62}}, 0.62, {{0.17, 0.03, 0.}}}, {{{0.25, 0.25, 1.45}}, 0.75, {{0., 0., -0.13}}},
+        {{{-0.55, 2.0, 0.70}}, 0.55, {{0.05, -0.14, 0.}}}));
+    swing(b, "bonnet", -13.);
+    swing(b, "door_front_l", -47.);
+    swing(b, "tailgate", 9.);
+    gone(b, "wheel_rear_l", NO_STUFF);
+    glass(b, seed, -0.12);
+    sink(b, car_low);
+}
+static void pickup(Rig *b, uint64_t seed) {
+    hit(b, seed, THE(Blows, {{{-0.5, -2.55, 0.85}}, 1.3, {{0.12, 0.42, -0.03}}}, {{{0.95, 1.6, 0.85}}, 0.70, {{-0.17, 0., 0.03}}}, {{{-0.2, 0.1, 1.78}}, 0.8, {{0., 0., -0.14}}},
+        {{{-0.95, -0.4, 0.8}}, 0.6, {{0.13, 0., 0.}}}));
+    swing(b, "bonnet", -20.);
+    swing(b, "door_rear_l", -55.);
+    swing(b, "tailgate", -96.);
+    gone(b, "wheel_front_r", NO_STUFF);
+    glass(b, seed, -0.12);
+    sink(b, pickup_low);
+}
+static void truck(Rig *b, uint64_t seed) {
+    hit(b, seed, THE(Blows, {{{0.75, -3.65, 1.25}}, 1.35, {{-0.14, 0.42, 0.04}}}, {{{-1.2, 1.2, 2.3}}, 1.5, {{0.26, 0., 0.}}}, {{{1.25, 2.6, 1.7}}, 1.0, {{-0.20, 0., 0.05}}},
+        {{{-0.3, -2.7, 2.95}}, 0.9, {{0., 0., -0.14}}}));
+    hole(b, seed, ON_SECOND | ON_PAINT, d3(-1.25, 0.9, 2.5), 0.42);
+    swing(b, "door_l", -38.);
+    swing(b, "cargo_door_l", 74.);
+    gone(b, "wheel_front_r", NO_STUFF);
+    glass(b, seed, -0.10);
+    sink(b, truck_low);
+}
+static void carrier(Rig *b, uint64_t seed) {
+    hit(b, seed, THE(Blows, {{{1.35, 0.6, 1.3}}, 0.9, {{-0.18, 0., 0.02}}}, {{{-0.7, -3.0, 1.25}}, 0.9, {{0.05, 0.20, 0.03}}}, {{{0.7, 0.2, 2.3}}, 0.6, {{-0.10, 0.03, -0.03}}}));
+    hole(b, seed, ON_PAINT, d3(1.40, 0.75, 1.40), 0.42);
+    hole(b, seed, ON_PAINT, d3(0.95, 0.3, 2.35), 0.17);
+    hole(b, seed, ON_PAINT | ON_STEEL, d3(1.30, 2.75, 1.25), 0.30);
+    gone(b, "wheel_middle_r", RUBBER);
+    gone(b, "wheel_rear_l", RUBBER);
+    swing(b, "turret", 34.);
+    turn(b, "turret", &(D3){{0.4, 1., 0.}}, 7.);
+    swing(b, "gun", 9.);
+    swing(b, "hatch_commander", 105.);
+    swing(b, "hatch_driver", 118.);
+    swing(b, "ramp", -112.);
+    gone(b, "wheel_front_l", NO_STUFF);
+    sink(b, carrier_low);
+}
+static void motorbike(Rig *b, uint64_t seed) {
+    hit(b, seed, THE(Blows, {{{0.10, -0.95, 0.45}}, 0.55, {{-0.09, 0.16, 0.}}}, {{{0.16, -0.18, 0.82}}, 0.24, {{-0.055, 0., -0.01}}}, {{{-0.12, 0.85, 0.70}}, 0.32, {{0.06, -0.06, -0.05}}}));
+    hit(b, seed, THE(Blows, {{{0., -0.78, 0.33}}, 0.40, {{0.07, 0.10, 0.}}}, {{{0.30, -0.5, 1.02}}, 0.30, {{-0.05, 0.12, -0.06}}}));
+    swing(b, "fork", 27.);
+    gone(b, "chassis", SEAT);
+    gone(b, "wheel_rear", RUBBER);
+    hole(b, seed, ON_PAINT, d3(0., 0.86, 0.72), 0.17);
+    hole(b, seed, ON_LAMP, d3(0., -0.72, 0.85), 0.2);
+    glass(b, seed, -0.3);
+    sink(b, bike_low);
+}
+static void rowboat(Rig *b, uint64_t seed) {
+    unsigned skin = ON_PAINT | ON_SECOND | ON_WOOD;
+    hole(b, seed, skin, d3(0.60, -0.55, 0.30), 0.21);
+    hole(b, seed, skin, d3(-0.50, 0.95, 0.22), 0.17);
+    hole(b, seed, skin, d3(0.42, -1.25, 0.52), 0.13);
+    hole(b, seed, ON_DECK, d3(0.16, -0.62, 0.35), 0.13);
+    gone(b, "oar_r", NO_STUFF);
+    gone(b, "rowlock_r", NO_STUFF);
+    turn(b, "oar_l", &(D3){{0., 0., 1.}}, -52.);
+    swing(b, "rudder", 31.);
+    lay(b, 11., 0.);
+}
+
+typedef struct { uint64_t seed; bool rope; } Masts;
+static bool still_stands(const void *of, D3 p) {
+    const Masts *k = of;
+    double x = p.c[1], z = p.c[2];
+    return !(z > 20.4 + 0.5 * noise(p, 0.3, k->seed) && x > -3. && x < 4.) && !(k->rope && z > 17. && x > -6.5 && x < 7.) && !(z > 24.4 + 0.3 * noise(p, 0.3, k->seed) && x < -5.);
+}
+typedef struct { uint64_t seed; double lo, hi; } Torn;
+static bool still_hangs(const void *of, D3 p) {
+    const Torn *k = of;
+    double t = (p.c[2] - k->lo) / (k->hi - k->lo);
+    return rags(d3(p.c[0], p.c[1] * 0.15, p.c[2] * 0.42), 1.15, k->seed + 77) + 0.55 < 0.35 + 1.15 * pow(t, 0.8);
+}
+static void ship(Rig *b, uint64_t seed) {
+    ship_liner(b);
+    unsigned skin = ON_PAINT | ON_SECOND | ON_WOOD | ON_TRIM;
+    Hull h = ship_hull(b->mem);
+    FOR(D3, q, {{-5.4, 4.7, 1.25}}, {{1.6, 2.6, 0.95}}, {{6.6, 5.4, 0.80}}, {{-1.4, 6.2, 0.65}}) {
+        double y = q.c[0], z = q.c[1], r = q.c[2];
+        hole(b, seed, skin, d3(hull_reach(&h, y, z), y, z), r);
+        hole(b, seed, skin, d3(-hull_reach(&h, y + 1.3, z - 0.5), y + 1.3, z - 0.5), r * 0.8);
+    }
+    // The mainmast is gone above its first yard's head, and with it all that hung there.
+    EACH(PartAt, p, b->parts) {
+        const char *n = p->bone;
+        if (rig_is(n, "yard_main_topgallant") || rig_is(n, "yard_main_top") || rig_is(n, "jib_3") || rig_is(n, "yard_fore_topgallant")) { none_of(&p->s); continue; }
+        if (rig_is(n, "hull")) { Masts of = {seed, p->of == ROPE}; keep(&p->s, (Which){still_stands, &of}); }
+        if (p->of != SAIL) continue;
+        finer(&p->s, 0.34, (Which){anywhere, NULL});
+        Torn of = {seed, DBL_MAX, -DBL_MAX};
+        for (size_t i = 0; i < p->s.t.n; i++) for (int k = 0; k < 3; k++) { double z = AT(p->s.p, AT(p->s.t, i).v[k]).c[2]; of.lo = least(of.lo, z); of.hi = most(of.hi, z); }
+        keep(&p->s, (Which){still_hangs, &of});
+    }
+    turn(b, "yard_main_lower", &(D3){{0., 1., 0.}}, 17.);
+    turn(b, "yard_mizzen_top", &(D3){{0., 1., 0.}}, -12.);
+    swing(b, "spanker", 24.);
+    swing(b, "rudder", 22.);
+    lay(b, 8., -1.5);
+}
+
+static const double DOWN = 0.50;
+static D3 limp(const void *of, D3 p) {
+    uint64_t seed = *(const uint64_t *)of;
+    double x = p.c[0], y = p.c[1], z = p.c[2];
+    if (z > 0.90) return d3(x, y, z - DOWN);
+    double t = z / 0.89, k = sin(PI * t), r = most(hypot(x, y), 1e-6);
+    double o = 0.10 * (1. - t) + 0.05 * k * noise(p, 0.45, seed) + 0.035 * k * noise(d3(x, y, z * 2.), 0.16, seed + 3);
+    return d3(x + x / r * o, y + y / r * o, most(z - DOWN * pow(t, 1.5) - 0.10 * k * (1. + 0.5 * noise(p, 0.6, seed + 1)), 0.004));
+}
+static void hovercraft(Rig *b, uint64_t seed) {
+    hit(b, seed, THE(Blows, {{{-1.0, -2.6, 1.9}}, 1.0, {{0.12, 0.26, -0.04}}}, {{{1.7, 3.0, 2.3}}, 0.75, {{-0.20, 0.03, -0.03}}}, {{{1.3, 0.2, 1.7}}, 0.7, {{-0.14, 0., 0.}}}));
+    // The air is out of it: it lies on its hull with the skirt in folds about it.
+    EACH(PartAt, p, b->parts) shell_bent(&p->s, rig_is(p->bone, "hull") && p->of == RUBBER ? (Bend3){limp, &seed} : (Bend3){lowered, &DOWN});
+    for (size_t i = 0; i < b->bones.n; i++) AT(b->bones, i).at.c[2] -= DOWN;
+    for (size_t i = 0; i < b->points.n; i++) AT(b->points, i).at.c[2] -= DOWN;
+    hole(b, seed, ON_RUBBER, d3(1.9, -1.2, 0.18), 0.30);
+    hole(b, seed, ON_RUBBER, d3(-1.95, 1.4, 0.15), 0.24);
+    swing(b, "vane_1_l", 28.);
+    swing(b, "vane_2_l", -17.);
+    swing(b, "vane_3_l", 40.);
+    swing(b, "vane_2_r", 12.);
+    turn(b, "radar", &(D3){{0., 1., 0.}}, 21.);
+    glass(b, seed, -0.10);
+}
+
+static bool at_the_break(const void *of, D3 p) { (void)of; return fabs(p.c[0] + 4.05) < 0.5; }
+static bool inside_break(const void *of, D3 p) { return p.c[0] > -4.05 + 0.22 * rags(p, 0.5, *(const uint64_t *)of); }
+static void spaceship(Rig *b, uint64_t seed) {
+    hit(b, seed, THE(Blows, {{{-0.3, -5.6, 1.7}}, 0.95, {{0.16, 0.20, 0.08}}}, {{{1.7, 4.4, 3.6}}, 0.8, {{-0.26, 0.05, -0.12}}}, {{{4.4, 3.0, 1.65}}, 1.1, {{-0.06, 0.05, 0.34}}},
+        {{{1.9, 1.0, 2.2}}, 0.55, {{-0.10, 0., -0.12}}}));
+    FOR(D4, q, {{0.75, -3.2, 2.0, 0.26}}, {{-0.8, 0.4, 2.3, 0.34}}, {{2.0, 1.6, 2.25, 0.30}}, {{3.1, 1.9, 1.85, 0.36}}, {{-3.4, 2.4, 1.8, 0.42}}, {{-1.1, 3.6, 2.9, 0.22}})
+        hole(b, seed, ON_PAINT | ON_SECOND, d3(q.c[0], q.c[1], q.c[2]), q.c[3]);
+    // One wing is off short of its tip.
+    EACH(PartAt, p, b->parts) if (rig_is(p->bone, "hull") || rig_is(p->bone, "flap_r")) { finer(&p->s, 0.16, (Which){at_the_break, NULL}); keep(&p->s, (Which){inside_break, &seed}); }
+    swing(b, "canopy", -34.);
+    glass(b, seed, -0.05);
+    swing(b, "flap_l", 24.);
+    swing(b, "nozzle_l", -9.);
+    gone(b, "gear_l", NO_STUFF);
+    swing(b, "gear_door_l", -30.);
+    lay(b, 12.5, 0.);
+}
+
+void wreck_of(Rig *b, const char *kind, uint64_t seed) {
+    static const struct { const char *kind; void (*to)(Rig *, uint64_t); } HOW[] = {{"car", car}, {"pickup", pickup}, {"truck", truck}, {"armoured", carrier}, {"motorbike", motorbike},
+        {"rowboat", rowboat}, {"ship", ship}, {"hovercraft", hovercraft}, {"spaceship", spaceship}};
+    for (size_t i = 0; i < sizeof HOW / sizeof *HOW; i++) if (rig_is(HOW[i].kind, kind)) HOW[i].to(b, seed);
+}
