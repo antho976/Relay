@@ -78,6 +78,7 @@ What planted bugs showed (27 Dec): reading a freed list and reading leftovers in
 | vehicle: nine kinds drawn, wrecked, made into meshes, painted, their clips; delaunay (the crate delaunator, and what it takes of robust) | 5,088, and the crates | vehicle/, delaunay/ | 21 million triangles, 6,277 meshes, 25 million letters of layers, clips and settled recipes, 610,195 triangles of strewn points, bit for bit | clean | 64 % of the Rust's time |
 | fluid: moving air, what stands in its way, smoke, fire's film | 2,300 | fluid/ | the air at every step (262 million numbers), 60 small plumes and 2 as large as they are, each at 3 to 23 of its steps (516 million), walls, films, on one thread and on eight, bit for bit | clean | of the Rust's time, the PC busy: smoke on one thread 55 to 72 %, on eight 72 to 78 %; fire's film 43 to 52 % and 62 to 104 % |
 | effect: sheets of frames for a game | 600 | effect/ | 30 sheets, 151 million bytes of pixels, every file alike to the byte; what a shader reads of ten kinds | clean | one thread 40 to 58 % of the Rust's time, eight 35 % (one sheet of dust) |
+| fx: the effects of a picture and what a game gets of them; of render the air, covers, water, flames, a sky told to an engine | 8,245 (with the parts for the graphics card, which are not here) | fx/, render/volume, cover, water, flame, opts, aloft; effect/read, keep | 46 effects of the repository and some hundreds made up, by every number and 1.6 million rays; films and pictures by the byte; 24 airs, 457 covers, 305 waters, 600 skies told, 550 million numbers of kept smoke | clean | see the report under it |
 
 Where mesh is not the Rust, on purpose: a mesh with places that are not there is refused by `mesh_wrong` (the Rust stops at it); a face of
 five corners or more whose corners are no numbers is cut as a fan (the Rust's cutter stops); a point as far off as cells can be
@@ -96,6 +97,11 @@ Where fluid is not the Rust, on purpose: a cloud handed over is there only until
 before is asked of a `PlumeKeep` (cache, shelf and blake3 are handed in); `Walls.key`, which nothing reads, is not made; a box of air is 512
 cells a side at most (the Rust stops at such rows too). effect: `Ask::read` waits for render's ask, `op_effect` for the service and the film
 writer; an ask out of its limits is refused in words. A NaN there is passed over, where the Rust's place for it is 0.
+
+Where fx is not the Rust, on purpose: what is kept on the shelf goes by the C's own words for it, so neither reads the other's files, and it is
+kept picture by picture (the Rust keeps a whole effect's facts.json too). Not here: `Service::effect_named` and `effect_look` (the service's),
+what goes to the graphics card, mod.rs's text for the reader. Still to be joined, by whoever writes draw.rs: `FxGlows` to the `SceneGlows` of
+render/scene.h (FxCharred to Charred, FxPin to V3[2]).
 
 ## Later (ideas, not now)
 - `Bvh::ray` and `meets` given `f32::MAX` as the limit go through the whole tree where nothing is met: a box that is missed is
