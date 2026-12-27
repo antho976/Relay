@@ -103,7 +103,7 @@ static Val sewn(Bound *b, RTexts along, const RShape *edge, RTextOpt to, double 
     const RClothFall *under = edge ? call_garb_fall(edge) : NULL;
     // On a garment it is on whoever wears that.
     if (!under) ADD(on, worn(b, &o.along, &o.to)); else if (under->cut.is == CUT_WEAR) ADD(on, under->cut.wear->on); else on = under->on;
-    RRealOpt floor_ = {true, ranged(b, "floor", 0., -1e3, 1e3)}; uint32_t tris = (uint32_t)ranged(b, "tris", 0., 0., 2e6);
+    RRealOpt floor_ = {true, ranged(b, "floor", 0., -1e3, 1e3)}; uint32_t tris = (uint32_t)place(ranged(b, "tris", 0., 0., 2e6));
     RClothFall f = {.cut = {.is = CUT_SEWN, .sewn = NEW(RSewing, o)}, .fabric = of->is, .step = 0.01, .on = on, .floor = floor_, .seed = count(b, "seed", 1, 0), .gravity = 1., .gap = t / 2. + 0.0012, .least = t / 2., .layers = true};
     RCloth c = {.fall = f, .t = t, .hem = ranged(b, "hem", 0., 0., 0.1), .tris = tris};
     return BAD ? WRONG_ : as_cloth(s, c);

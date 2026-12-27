@@ -14,6 +14,7 @@
 #undef Flesh
 #undef Digits
 #undef V3Lists
+#include <time.h>
 #include "call/call.h"
 #include "dress/lap.h"
 #include "dress/mend.h"
@@ -260,7 +261,7 @@ int main(int n, char **a) {
         g.joints = SAME_OF(m, f->joints);
         armour(m, &g, suit, threads, false);
     } else for (unsigned i = 0; i < many; i++) {
-        if (getenv("SAY")) { printf("%u\n", i); fflush(stdout); }
+        if (getenv("SAY")) { printf("%u at %ld s\n", i, clock() / CLOCKS_PER_SEC); fflush(stdout); }
         Mem own;
         mem_open(&own);
         // A whole person, half of one, one without skin, and one without most bones.
