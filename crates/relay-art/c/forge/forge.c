@@ -3,7 +3,8 @@
 #include "forge/forge.h"
 
 static const char *const SWORD[] = {"Blade", "Steel", "Grip", "Wire", "Brass"}, *const FITTING[] = {"Iron", "Brass"},
-    *const SCABBARD[] = {"Scabbard", "Brass", "Strap", "Thread", "Blade", "Steel", "Grip", "Wire"};
+    *const SCABBARD[] = {"Scabbard", "Brass", "Strap", "Thread", "Blade", "Steel", "Grip", "Wire"},
+    *const HIDE[] = {"Strap", "Brass", "Thread"}, *const WEB[] = {"Webbing", "Steel", "Thread"};
 
 /// Its stuffs by name, whether there is anything of them or not.
 static size_t names(const RForgedThing *t, const char *const **out) {
@@ -13,6 +14,9 @@ static size_t names(const RForgedThing *t, const char *const **out) {
     case FORGED_THING_FITTING: *out = FITTING; return COUNT(FITTING);
     case FORGED_THING_CHIMNEY: *out = LAMP_MATS; return 2;
     case FORGED_THING_GAUGE: return gauge_mats(&t->gauge, out);
+    case FORGED_THING_CARRY: return carry_mats(&t->carry, out);
+    case FORGED_THING_STRAP: *out = t->strap->web ? WEB : HIDE; return 3;
+    case FORGED_THING_WORKS: return works_mats(&t->works, out);
     default: return 0;
     }
 }
@@ -28,6 +32,11 @@ static bool there(const RForgedThing *t, const char *n) {
         case 5: return c->holds && IS(c->sword.wrap, "wire");
         default: return true;
         }
+    }
+    if (t->is == FORGED_THING_WORKS) return strcmp(n, "Flame") || !(t->works.is == WORKS_BURNER && t->works.burner.flame <= 0.);
+    if (t->is == FORGED_THING_STRAP) {
+        const RLash *s = t->strap;
+        return !strcmp(n, "Brass") || !strcmp(n, "Steel") ? IS(s->ends, "rivets") || s->buckle.is : strcmp(n, "Thread") || s->sewn || IS(s->ends, "loops");
     }
     return true;
 }
@@ -46,6 +55,7 @@ ForgeMats forge_mats(Mem *m, const RForgedThing *t) {
 }
 
 const char *forge_hangs(const RForgedThing *t) {
+    if (t->is == FORGED_THING_CARRY) return t->carry.is == CARRY_POUCH ? "pouch" : t->carry.is == CARRY_FLASK ? "flask" : "quiver";
     return t->is == FORGED_THING_SCABBARD && !IS(t->scabbard->hang, "none") ? "scabbard" : NULL;
 }
 
@@ -65,6 +75,9 @@ const char *forge_make(Mem *m, const RForged *f, const ForgeNeeds *by, Mesh *out
     case FORGED_THING_FITTING: fit_parts(&t->fitting, o); break;
     case FORGED_THING_CHIMNEY: lamp_parts(&t->chimney, o); break;
     case FORGED_THING_GAUGE: gauge_parts(&t->gauge, by, o); break;
+    case FORGED_THING_CARRY: carry_parts(&t->carry, o); break;
+    case FORGED_THING_STRAP: lash_parts(t->strap, o); break;
+    case FORGED_THING_WORKS: works_parts(&t->works, by, o); break;
     default: return "not in C yet";
     }
     if (part >= n) return "no such part";

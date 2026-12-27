@@ -68,7 +68,7 @@ fn kind(t: &Thing) -> String { format!("{t:?}").chars().take(400).collect::<Stri
 /// Where two meshes' points first part, and how many do.
 fn apart(x: &relay_mesh::Mesh, y: &relay_mesh::Mesh) -> Option<String> {
     if x.positions.len() != y.positions.len() { return Some(format!("{} points, and the C {}", x.positions.len(), y.positions.len())) }
-    let all: Vec<usize> = (0..x.positions.len()).filter(|&i| (0..3).any(|k| x.positions[i][k].to_bits() != y.positions[i][k].to_bits())).collect();
+    let all: Vec<usize> = (0..x.positions.len()).filter(|&i| solids::mesh::b3(x.positions[i]) != solids::mesh::b3(y.positions[i])).collect();
     all.first().map(|&i| format!("{} of {} points, the first {i}: {:?}, and the C {:?}", all.len(), x.positions.len(), x.positions[i], y.positions[i]))
 }
 

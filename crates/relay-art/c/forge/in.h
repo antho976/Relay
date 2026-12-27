@@ -242,3 +242,11 @@ void lamp_lips(const RChimney *c, double out[2]);
 // ---- wood.c: each board is a part of its own, then the iron and the brass
 size_t wood_boards(Mem *m, const RWood *w, bool has[2]);
 Loft wood_part(Mem *m, const RWood *w, size_t i);
+
+// ---- lash.c, works.c, carry.c: straps, works of small parts, what hangs from a belt
+V3s lash_ways(Mem *m, const RLash *s, V3s p);
+void lash_parts(const RLash *s, Loft o[3]);                                 // hide, metal, thread
+size_t works_mats(const RWorks *w, const char *const **out);
+void works_parts(const RWorks *w, const ForgeNeeds *by, Loft o[3]);
+size_t carry_mats(const RCarry *c, const char *const **out);
+void carry_parts(const RCarry *c, Loft o[5]);
