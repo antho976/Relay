@@ -14,6 +14,11 @@ use std::ffi::{c_char, c_void, CStr, CString};
 use std::sync::OnceLock;
 use std::time::Instant;
 
+#[path = "c_stuff/said.rs"]
+mod said;
+#[path = "c_stuff/ready.rs"]
+mod ready;
+
 // ------------------------------------------------------------------ the C's own words
 
 #[repr(C)]

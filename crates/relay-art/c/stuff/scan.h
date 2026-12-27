@@ -2,6 +2,7 @@
 // (files.c) and read by libwebp (c/other).
 #pragma once
 #include "stuff/files.h"
+#include "stuff/scans.h"
 #include "tex/field.h"
 
 typedef enum { SCAN_HEIGHT, SCAN_ROUGH } ScanIs;
@@ -14,10 +15,6 @@ typedef struct ScanShelf ScanShelf;
 ScanShelf *scan_open(Mem *m);
 void scan_close(ScanShelf *s);
 
-/// Which one it is by its name, -1 for none; how many metres of the real thing it goes across; how rough it is on the whole (0.85 of none).
-int scan_number(const char *word);
-double scan_metres(int number);
-double scan_rough(int number);
 /// What a tint is on the whole.
 D3 scan_plain(const ScanTint *t, int number);
 
