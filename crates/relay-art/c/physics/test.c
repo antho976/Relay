@@ -258,7 +258,7 @@ int main(int n, char **a) {
     else if (!strcmp(a[1], "asked")) { level(&s, threads); for (int i = 0; i < 2; i++) clip_of(&s, threads); worn(&s, threads); }
     else if (!strcmp(a[1], "bad")) {
         spoil = true;
-        for (int i = 0, many = atoi(a[2]); i < many; i++) { s = 1000u + (uint32_t)i; if (i % 4 == 0) world(&s, 8, 25, 1); else if (i % 4 == 1) level(&s, 1); else if (i % 4 == 2) clip_of(&s, 1); else if (i % 12 == 3) worn(&s, 1); }
+        for (int i = n > 3 ? atoi(a[3]) : 0, many = atoi(a[2]); i < many; i++) { s = 1000u + (uint32_t)i; if (i % 4 == 0) world(&s, 8, 25, 1); else if (i % 4 == 1) level(&s, 1); else if (i % 4 == 2) clip_of(&s, 1); else if (i % 12 == 3) worn(&s, 1); }
     } else return 1;
     printf("%zu steps, %zu made, %zu refused, %016llx\n", steps, good, refused, (unsigned long long)sum);
     return 0;
