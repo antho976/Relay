@@ -290,3 +290,10 @@ pub fn timed(s: &Shape, files: &Files, threads: u32, n: usize) -> [f64; 2] {
     }
     best
 }
+
+/// What the C alone answers, where it makes none.
+pub fn refused(s: &Shape, files: &Files) -> Option<String> {
+    let (k, by, mut mem) = (told(s), makers(files, 1), Mem::new());
+    let mut out: CMesh = unsafe { std::mem::zeroed() };
+    said(unsafe { shape_mesh(&mut *mem, &k, &by, &mut out) })
+}

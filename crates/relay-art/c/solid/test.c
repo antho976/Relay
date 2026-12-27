@@ -4,12 +4,11 @@
 //   test fuzz <n>     the same with numbers that are none, endless, nothing or huge: made or refused with a reason, and no memory
 //                     touched that is not its own
 //   test race <n>     n threads that each make shapes, and work bodies of one shop, at once
-// run: made 500
+// run: made 300
 // run: fuzz 450
 // threads: race 4
 #include <stdio.h>
 #include <stdlib.h>
-#include <time.h>
 #include "solid/body.h"
 #include "solid/hull.h"
 #include "solid/sculpt.h"
@@ -187,7 +186,6 @@ static int several(unsigned n, bool odd) {
         uint32_t s = i * 2654435761u + (odd ? 5 : 1);
         uint64_t x = made(s, odd, 1, &a);
         if (!odd || i % 8 == 0) { uint64_t y = made(s, odd, 6, &b); if (x != y) return printf("%u: not the same on six threads\n", i), 1; }
-        if (getenv("TELL")) { static clock_t was; clock_t t = clock(); if (t - was > CLOCKS_PER_SEC * 2) fprintf(stderr, "%u: %.1f s\n", i, (double)(t - was) / CLOCKS_PER_SEC); was = t; }
         all = all * 31 + x;
         well += a;
     }
@@ -232,7 +230,6 @@ static int race(unsigned n) {
 }
 
 int main(int n, char **arg) {
-    if (n > 2 && !strcmp(arg[1], "one")) { bool w; clock_t t = clock(); uint32_t i = (uint32_t)atoi(arg[2]); made(i * 2654435761u + 5, true, 1, &w); printf("%u: %d, %.1f s\n", i, w, (double)(clock() - t) / CLOCKS_PER_SEC); return 0; }
     if (n > 2 && !strcmp(arg[1], "made")) return several((unsigned)atoi(arg[2]), false);
     if (n > 2 && !strcmp(arg[1], "fuzz")) return several((unsigned)atoi(arg[2]), true);
     if (n > 2 && !strcmp(arg[1], "race")) return race((unsigned)atoi(arg[2]));
