@@ -92,7 +92,7 @@ pub fn flat_layer(l: &Layer) -> Layer {
 }
 
 /// How each part of a mesh lies: its middle, and its three ways, the longest first.
-pub(crate) fn frames(m: &Mesh) -> Vec<Frame> {
+pub fn frames(m: &Mesh) -> Vec<Frame> {
     let part = m.u32s("part");
     let count = part.and_then(|p| p.iter().max()).map_or(1, |x| *x as usize + 1);
     let mut sums = vec![(0f64, [0f64; 3], [0f64; 6]); count];

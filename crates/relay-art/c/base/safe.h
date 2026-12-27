@@ -24,6 +24,9 @@ _Noreturn void give_up(const char *why);
 #define PUSH(mem, list, ...) do { __auto_type q_ = &(list); if (q_->n == q_->cap) q_->p = mem_grow(mem, q_->p, &q_->cap, q_->n + 1, sizeof *q_->p); q_->p[q_->n++] = (__VA_ARGS__); } while (0)
 /// Makes a list `want` long. What was in it stays, what is new is not to be read before it is written.
 #define SIZED(mem, list, want) do { __auto_type q_ = &(list); size_t w_ = (want); if (w_ > q_->cap) q_->p = mem_grow(mem, q_->p, &q_->cap, w_, sizeof *q_->p); q_->n = w_; } while (0)
+/// `many` things of a list from `from` on, their range checked here once, for a loop that runs for every pixel: a check at each
+/// place keeps a compiler from working on several side by side. The loop goes from 0 to that same `many` and nowhere else.
+#define SPAN(list, from, many) ({ __auto_type s_ = &(list); size_t a_ = (from), m_ = (many); if (__builtin_expect(a_ > s_->n || m_ > s_->n - a_, 0)) out_of_list(__FILE__, __LINE__, a_ + m_, s_->n); a_ ? s_->p + a_ : s_->p; })
 #define FILL(list, value) do { __auto_type q_ = &(list); for (size_t f_ = 0; f_ < q_->n; f_++) q_->p[f_] = (value); } while (0)
 
 static inline size_t place(double x) { return x >= 9007199254740992. ? (size_t)1 << 53 : x > 0. ? (size_t)x : 0; }

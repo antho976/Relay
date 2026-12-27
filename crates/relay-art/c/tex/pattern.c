@@ -1,0 +1,400 @@
+// A pattern at every place of a batch: `Pattern::work` of src/tex/field.rs in C, where it is told why each is done so.
+#include "tex/eight.h"
+#include "tex/field.h"
+
+static const Frame NO_FRAME = {.axes = {{{1.f, 0.f, 0.f}}, {{0.f, 1.f, 0.f}}, {{0.f, 0.f, 1.f}}}, .ends = {0.f, 1.f}};
+static const Frame *frame_of(const Scene *s, uint32_t part) { return part < s->frames.n ? &AT(s->frames, part) : &NO_FRAME; }
+
+Pattern pattern_new(PatternKind kind, double size) { return (Pattern){.kind = kind, .size = size, .stretch = {1., 1., 1.}, .octaves = 5, .rough = 0.5, .seed = 1, .share = 0.5}; }
+double pattern_finest(const Pattern *p) {
+    switch (p->kind) {
+        case P_SCRATCHES: return p->wide;
+        case P_STROKES: return p->size / (double)NOISE_STREAKS;
+        case P_END: case P_JOINT: case P_BOARD: return 1.7976931348623157e308;
+        default: return p->size;
+    }
+}
+bool pattern_same(const Pattern *a, const Pattern *b) {
+    return a->kind == b->kind && a->size == b->size && a->stretch[0] == b->stretch[0] && a->stretch[1] == b->stretch[1] && a->stretch[2] == b->stretch[2] && a->octaves == b->octaves
+        && a->rough == b->rough && a->warp == b->warp && a->seed == b->seed && a->share == b->share && a->wide == b->wide && a->shift == b->shift && a->fine == b->fine && a->boards == b->boards && a->laid == b->laid;
+}
+
+/// The board of a sheet that repeats every `tile` metres (`planks::on_sheet`).
+static Board on_sheet(V3 p, float tile, float w, uint32_t seed) {
+    if (tile <= 2.1f * w) return (Board){p, seed, 3.40282347e38f};
+    int32_t n = to_i32(at_least(roundf(tile / w), 1.f));
+    float one = tile / (float)n;
+#define LINE(k) (((float)(k) + 0.34f * (noise_unit(noise_hash(rest(k, n), 5, 1, seed)) - 0.5f)) * one)
+    int32_t k = to_i32(floorf(p.c[1] / one));
+    if (p.c[1] < LINE(k)) k = plus(k, -1); else if (p.c[1] >= LINE(plus(k, 1))) k = plus(k, 1);
+    float a = LINE(k), b = LINE(plus(k, 1));
+#undef LINE
+    return (Board){v3(p.c[0], p.c[1] - (a + b) / 2.f, 0.f), noise_hash(rest(k, n), 9, 2, seed), fleast(fabsf(p.c[1] - a), fabsf(b - p.c[1]))};
+}
+
+/// A pattern at work: what all its kinds want to know.
+typedef struct {
+    const Pattern *p;
+    const Batch *b;
+    const Scene *s;
+    float size, by[3];
+    Wrap wrap;
+    bool joined, turn;             // wood joined of `boards`; along the grain of its piece
+    Boards boards;
+    float t[4];
+} Ask;
+typedef struct { V3 p; uint32_t seed; } Own;
+
+/// On a tile the size gives way a little, so that a whole number fit: how many to a metre, and to the tile.
+static float fit(const Ask *a, float size, float stretch, int32_t *many) {
+    *many = 0;
+    if (!a->s->tiled) return 1.f / (size * stretch);
+    float n = at_least(roundf(a->s->tile / (size * stretch)), 1.f);
+    *many = to_i32(n);
+    return n / a->s->tile;
+}
+/// A pattern finer than the picture can show is its own middle: anything else would shimmer.
+static float shown(const Ask *a, float size) { return smoothstep((size / at_least(a->b->px, 1e-9f) - 2.f) / 2.f); }
+/// Half lies over .5, a sixth over .66, one in forty over .82.
+static void even(Floats x) { EACH(x.p, x.n, WITHIN8(0.5f + 0.16f * v, 0.f, 1.f), fwithin(0.5f + 0.16f * v, 0.f, 1.f)); }
+
+/// Along the grain of its piece and across it, each piece from another place of the noise.
+static V3 lies(const Ask *a, size_t i) {
+    V2 f = AT(a->b->flat, i);
+    return v3(f.c[0] * a->t[0] + f.c[1] * a->t[1] + a->t[2], f.c[1] * a->t[0] - f.c[0] * a->t[1] + a->t[3], 0.f);
+}
+/// In the part's own ways, its long one first, and each part from another place of the noise.
+static Own own(const Ask *a, size_t i) {
+    if (a->joined) { Board w = AT(a->boards, i); return (Own){w.p, w.seed}; }
+    if (a->turn) return (Own){lies(a, i), 0};
+    const Frame *f = frame_of(a->s, AT(a->b->part, i));
+    V3 d = v_sub(AT(a->b->p, i), f->at);
+    return (Own){v3(v_dot(d, f->axes[0]), v_dot(d, f->axes[1]), v_dot(d, f->axes[2])), f->seed};
+}
+/// Where each place is in the pattern, `k` times as far.
+static void places(const Ask *a, float k, V3s out) {
+    V3 *o = SPAN(out, 0, a->b->p.n);
+    const V3 *p = SPAN(a->b->p, 0, a->b->p.n);
+    const float x = a->by[0], y = a->by[1], z = a->by[2];
+    if (a->joined && !a->s->tiled) for (size_t i = 0; i < out.n; i++) { V3 q = AT(a->boards, i).p; o[i] = v3(q.c[0] * x * k, q.c[1] * y * k, q.c[2] * z * k); }
+    else if (a->turn) for (size_t i = 0; i < out.n; i++) { V3 q = lies(a, i); o[i] = v3(q.c[0] * x * k, q.c[1] * y * k, q.c[2] * z * k); }
+    else for (size_t i = 0; i < out.n; i++) o[i] = v3(p[i].c[0] * x * k, p[i].c[1] * y * k, p[i].c[2] * z * k);
+}
+static V2s flats(const Ask *a, V2s room) {
+    V2 *o = SPAN(room, 0, a->b->p.n);
+    const V2 *f = SPAN(a->b->flat, 0, a->b->p.n);
+    for (size_t i = 0; i < a->b->p.n; i++) o[i] = (V2){{f[i].c[0] * a->by[0], f[i].c[1] * a->by[1]}};
+    return room;
+}
+
+/// Strokes along the part's long way, and on an end or a pole, which that way comes out of, along its next one: there the first
+/// would leave dots. Each is a noise in the solid, so nothing is pulled wide and no seam of the layout is seen.
+static void combed(const Ask *a, Batch *b, Rich rich, Floats out) {
+    size_t n = b->p.n, many = 0, had = batch_rows(b);
+    float size = a->size, stretch = (float)a->p->stretch[0];
+    Floats ends = batch_row(b, 1), got = batch_row(b, 2);
+    V3s at = batch_places(b, 2);
+    for (size_t i = 0; i < n; i++) {
+        const Frame *f = frame_of(a->s, AT(b->part, i));
+        V3 d = v_sub(AT(b->p, i), f->at), p;
+        for (int k = 0; k < 3; k++) p.c[k] = v_dot(d, f->axes[k]) / size;
+        float end = smoothstep((fabsf(v_dot(AT(b->n, i), f->axes[0])) - 0.72f) / 0.22f), from[7];
+        AT(ends, i) = end;
+        for (int k = 1; k < 7; k++) from[k] = noise_unit(noise_hash((int32_t)f->seed, k, 17, a->p->seed)) * 61.f;
+        if (end < 0.98f) AT(at, many++) = v3(p.c[0] / stretch + from[1], p.c[1] + from[2], p.c[2] + from[3]);
+        if (end > 0.02f) AT(at, many++) = v3(p.c[1] / stretch + from[4], p.c[0] + from[5], p.c[2] + from[6]);
+    }
+    at.n = got.n = many;
+    noise_rich(at, rich, (Wrap){{0, 0, 0}}, got);
+    many = 0;
+    for (size_t i = 0; i < n; i++) {
+        float end = AT(ends, i), all = hypotf(end, 1.f - end), sum = 0.f;
+        if (end < 0.98f) sum += (1.f - end) / all * AT(got, many++);
+        if (end > 0.02f) sum += end / all * AT(got, many++);
+        AT(out, i) = sum;
+    }
+    even(out);
+    batch_give(b, had);
+}
+
+/// Streaks along each part. The parts lie in runs, and each has a noise of its own.
+static void fibres(const Ask *a, uint32_t octaves, bool much, Rich rich, V3s at, Floats out) {
+    float size = a->size, length = (float)(a->p->stretch[0] > 1. ? a->p->stretch[0] : 1.);
+    int32_t turns, rows;
+    float along = fit(a, size, length, &turns), across = fit(a, size, 1.f, &rows);
+    Wrap wrap = {{turns, rows, 0}};
+    size_t n = out.n;
+    for (size_t from = 0, to; from < n; from = to) {
+        for (to = from + 1; to < n; to++) if (a->joined ? AT(a->boards, to).seed != AT(a->boards, from).seed : AT(a->b->part, to) != AT(a->b->part, from)) break;
+        // On a sheet every board begins at another place of the one noise, which comes round.
+        uint32_t first = own(a, from).seed, seed = a->p->seed;
+        float shift = a->joined && a->s->tiled ? noise_unit(noise_hash((int32_t)first, 3, 1, 9)) * 31.f : 0.f;
+        if (!(shift > 0.f)) seed ^= first;
+        V3s here = {SPAN(at, from, to - from), to - from, 0};
+        Floats there = {SPAN(out, from, to - from), to - from, 0};
+        for (size_t i = 0; i < here.n; i++) {
+            if (shift > 0.f) { V3 p = own(a, from + i).p; here.p[i] = v3(p.c[0] * along + shift, p.c[1] * across + shift * 3.f, 0.f); }
+            else if (a->s->tiled) { V3 p = AT(a->b->p, from + i); here.p[i] = v3(p.c[0] * along, p.c[1] * across, 0.f); }
+            else { V3 p = own(a, from + i).p; here.p[i] = v3(p.c[0] / (size * length), p.c[1] / size, p.c[2] / size); }
+        }
+        rich.seed = seed;
+        if (much) noise_rich(here, rich, wrap, there); else noise_fbm(here, octaves, seed, wrap, there);
+    }
+    if (much) even(out); else EACH(out.p, out.n, WITHIN8(0.5f + 0.5f * v, 0.f, 1.f), fwithin(0.5f + 0.5f * v, 0.f, 1.f));
+}
+
+/// `mean` where a pattern is too fine to be seen, more of it the larger it is: `much` is how much.
+static void fade_to(Floats x, float mean, float much) { EACH(x.p, x.n, mean + (v - mean) * much, mean + (v - mean) * much); }
+
+void pattern_run(const Pattern *p, Batch *b, const Scene *s, Floats out) {
+    size_t n = b->p.n, had = batch_rows(b);
+    if (out.n != n) out_of_list(__FILE__, __LINE__, n, out.n);
+    if (p->fine) {
+        float over = (float)(p->octaves > 1 ? p->octaves : 1), mean = 0.5f;
+        if (p->kind == P_WEAVE) mean = 0.6f;
+        if (p->kind == P_WARP) mean = over / (over + 1.f);
+        if (p->kind == P_KNIT || p->kind == P_CELLS) mean = 0.55f;
+        if (p->kind == P_CRACKS) mean = 0.25f;
+        FILL(out, mean);
+        return;
+    }
+    Ask a = {.p = p, .b = b, .s = s, .size = (float)p->size};
+    const float size = a.size, px = b->px, share = (float)p->share, wide = (float)p->wide, shift = (float)p->shift;
+    const uint32_t seed = p->seed;
+    const bool tile = s->tiled;
+    int32_t none;
+    for (int k = 0; k < 3; k++) a.by[k] = fit(&a, size, (float)p->stretch[k], k < 2 ? &a.wrap.n[k] : &none);
+    uint32_t octaves = 0, most = p->octaves > 1 ? p->octaves : 1;
+    while (octaves < most && size / (float)(int32_t)(1u << (octaves & 31)) > 2.f * px) octaves++;
+    // Wood is joined of boards, and each has its own; bark goes along the piece it is on.
+    if (p->boards > 0.) a.joined = batch_boards(b, s, p->boards, &a.boards);
+    a.turn = p->laid == LIE_PIECE && !tile && !a.joined;
+    a.t[0] = 1.f;
+    if (b->turned) memcpy(a.t, b->turn, sizeof a.t);
+    // Every layer the pixels can show, rougher, or warped.
+    const bool much = p->octaves == 0 || p->rough != 0.5 || p->warp > 0.;
+    Rich rich = {.octaves = p->octaves ? p->octaves : NOISE_MOST, .gain = (float)p->rough, .warp = (float)p->warp, .seed = seed, .px = px / size};
+    V3s at = {0};
+    PatternKind kind = p->kind;
+    switch (kind) {
+        case P_SMOOTH: case P_FBM: case P_RIDGE: case P_CELLS: case P_CRACKS: case P_SPOTS: case P_GRIT: case P_CRYSTALS: case P_FACETS: case P_STROKES: case P_VEINS:
+            at = batch_places(b, 1);
+            places(&a, 1.f, at);
+            break;
+        default: break;
+    }
+    // Any other pattern is warped by where it is looked up.
+    if (p->warp > 0. && (kind == P_CELLS || kind == P_CRACKS || kind == P_SPOTS || kind == P_GRIT || kind == P_CRYSTALS || kind == P_FACETS)) noise_places(at, rich, a.wrap, at);
+    switch (kind) {
+        case P_SMOOTH: case P_FBM: case P_RIDGE:
+            if (kind == P_FBM && p->laid == LIE_COMBED && !tile && !a.joined) { combed(&a, b, rich, out); break; }
+            if (much) {
+                if (kind == P_SMOOTH) rich.octaves = 1;
+                noise_rich(at, rich, a.wrap, out);
+                if (kind == P_RIDGE) EACH(out.p, n, AT_LEAST8(1.f - 0.5f * ABS8(v), 0.f), at_least(1.f - 0.5f * fabsf(v), 0.f)); else even(out);
+            } else if (!octaves) FILL(out, 0.5f);
+            else if (kind == P_SMOOTH) {
+                noise_smooth_all(at, seed, a.wrap, out);
+                EACH(out.p, n, 0.5f + 0.62f * v, 0.5f + 0.62f * v);
+            } else {
+                noise_fbm(at, octaves, seed, a.wrap, out);
+                if (kind == P_RIDGE) EACH(out.p, n, WITHIN8(1.f - 2.f * ABS8(v), 0.f, 1.f), fwithin(1.f - 2.f * fabsf(v), 0.f, 1.f));
+                else EACH(out.p, n, WITHIN8(0.5f + 0.5f * v, 0.f, 1.f), fwithin(0.5f + 0.5f * v, 0.f, 1.f));
+            }
+            break;
+        case P_GRIT: noise_grit(at, share, px / size, seed, a.wrap, out); break;
+        case P_CRYSTALS: noise_crystals(at, px / size, seed, a.wrap, out); fade_to(out, 0.5f, shown(&a, size)); break;
+        case P_FACETS: noise_facets(at, seed, a.wrap, out); fade_to(out, 0.5f, shown(&a, size)); break;
+        case P_CELLS: noise_cells(at, seed, a.wrap, out, (Floats){0}, (Numbers){0}); fade_to(out, 0.55f, shown(&a, size)); break;
+        case P_CRACKS: {
+            Floats two = batch_row(b, 1);
+            noise_cells(at, seed, a.wrap, out, two, (Numbers){0});
+            for (size_t i = 0; i < n; i++) out.p[i] = at_most(AT(two, i) - out.p[i], 1.f);
+            fade_to(out, 0.25f, shown(&a, size));
+            break;
+        }
+        case P_SPOTS: noise_spots(at, share, seed, a.wrap, out); fade_to(out, 0.12f * share, shown(&a, size)); break;
+        case P_FIBRES:
+            if (!octaves && !much) FILL(out, 0.5f); else fibres(&a, octaves, much, rich, batch_places(b, 1), out);
+            break;
+        case P_WOOD:
+            for (size_t i = 0; i < n; i++) { Own o = own(&a, i); out.p[i] = noise_wood(o.p, size, share * 2.f, seed ^ o.seed); }
+            fade_to(out, 0.2f, shown(&a, size));
+            break;
+        case P_RINGS: case P_KNOTS:
+            for (size_t i = 0; i < n; i++) {
+                Log l;
+                if (tile && a.joined && AT(a.boards, i).off < 3.40282347e38f) { Board w = AT(a.boards, i); l = (Log){noise_sheet(w.p, size, share * 2.f, seed ^ w.seed, s->tile), 0.f}; }
+                else if (tile) l = noise_log(AT(b->p, i), size, share * 2.f, wide, seed, s->tile);
+                else { Own o = own(&a, i); l = noise_log(o.p, size, share * 2.f, wide, seed ^ o.seed, 0.f); }
+                out.p[i] = kind == P_KNOTS ? l.knot : l.dark;
+            }
+            if (kind == P_RINGS) fade_to(out, 0.22f, shown(&a, size));
+            break;
+        case P_JOINT: {
+            if (!a.joined) { FILL(out, 0.f); break; }
+            float r = fmost(0.004f, px * 2.5f), k = at_most(0.004f / at_least(px * 2.5f, 1e-9f), 1.f);
+            for (size_t i = 0; i < n; i++) out.p[i] = at_least(1.f - AT(a.boards, i).off / r, 0.f) * k;
+            break;
+        }
+        case P_BOARD:
+            if (!a.joined) { field_part(b, s, out); break; }
+            for (size_t i = 0; i < n; i++) out.p[i] = noise_unit(noise_hash((int32_t)AT(a.boards, i).seed, 3, 7, 0x51));
+            break;
+        case P_END:
+            if (s->above.ends && s->above.ends(s->above.of, b, out)) break;
+            for (size_t i = 0; i < n; i++) out.p[i] = tile || AT(b->part, i) >= s->frames.n ? 0.f : smoothstep((fabsf(v_dot(AT(b->n, i), frame_of(s, AT(b->part, i))->axes[0])) - 0.6f) / 0.25f);
+            break;
+        case P_SCRATCHES: noise_scratches(flats(&a, batch_flats(b)), wide * a.by[0], px * a.by[0], share, seed, a.wrap, out); break;
+        case P_STROKES: {
+            // Each finer lot fades out as the pixels get too large for it.
+            float layers[6] = {0}, by = 1.f, fine = size / NOISE_STREAKS, whole = -0.f;
+            for (uint32_t l = 0; l < (p->octaves && p->octaves < 6 ? p->octaves : 6); l++) { layers[l] = by * shown(&a, fine); by *= (float)p->rough; fine /= 2.1f; }
+            size_t used = 0;
+            while (used < 6 && layers[used] > 0.f) used++;
+            for (int l = 0; l < 6; l++) whole += layers[l] * layers[l];
+            whole = at_least(sqrtf(whole), 1e-6f);
+            noise_strokes(at, b->n, (Floats){layers, used, 0}, seed, a.wrap, out);
+            const float first = layers[0];
+            EACH(out.p, n, v / whole * 3.2f * first, v / whole * 3.2f * first);
+            even(out);
+            break;
+        }
+        case P_LEAVES: case P_LEAF:
+            for (size_t i = 0; i < n; i++) {
+                V2 f = AT(b->flat, i);
+                Fallen l = noise_fallen((V2){{f.c[0] * a.by[0], f.c[1] * a.by[1]}}, wide, share, seed, a.wrap);
+                out.p[i] = kind == P_LEAF ? l.own : l.high;
+            }
+            break;
+        case P_WEAVE: case P_WARP: {
+            // Of few pixels a thread it beats with them, as lines across the cloth: its fine tile has those threads.
+            int32_t over = (int32_t)most;
+            noise_weave(flats(&a, batch_flats(b)), over, kind == P_WARP, out);
+            fade_to(out, kind == P_WEAVE ? 0.6f : (float)over / (float)plus(over, 1), smoothstep((size / at_least(px, 1e-9f) - 5.f) / 4.f));
+            break;
+        }
+        case P_KNIT: noise_knit(flats(&a, batch_flats(b)), out); fade_to(out, 0.55f, shown(&a, size)); break;
+        case P_VEINS: {
+            // On a tile all of it repeats with the cells, so there the slower noises go as fast as they.
+            const float slow = tile ? 1.f : 0.6f, slower = tile ? 1.f : 0.38f;
+            // Where it is among the sheets, how far off them it was pushed, and how thick they are there.
+            V3s q = batch_places(b, 1);
+            Floats thick = batch_row(b, 1);
+            Rich r = rich;
+            r.warp = 0.25f; r.px = rich.px * slower;
+            places(&a, slower, q);
+            noise_rich(q, r, a.wrap, out);
+            r = (Rich){.octaves = 3, .gain = 0.5f, .seed = seed ^ 0x51, .px = rich.px * slow};
+            places(&a, slow, q);
+            noise_rich(q, r, a.wrap, thick);
+            float wild = at_least((float)p->warp, 0.15f);
+            for (size_t i = 0; i < n; i++) out.p[i] = noise_veins(AT(at, i), out.p[i] * wild, AT(thick, i), seed, tile);
+            break;
+        }
+        case P_BRICKS: case P_BRICK: case P_HEADS: {
+            // `size` is a row's height; `stretch` x how many of those a brick is long.
+            int32_t rows, cols;
+            float down = fit(&a, size, 1.f, &rows), along = fit(&a, size, (float)p->stretch[0], &cols), length = down / along;
+            V2s flat = batch_flats(b);
+            memcpy(SPAN(flat, 0, n), SPAN(b->flat, 0, n), n * sizeof(V2));
+            if (!tile && s->above.course) s->above.course(s->above.of, b, 1.f / along, 1.f / down, flat);
+            for (size_t i = 0; i < n; i++) {
+                V2 f = AT(flat, i), q = {{f.c[0] * down, f.c[1] * down}};
+                if (kind == P_HEADS) { out.p[i] = noise_head(q, length, shift, seed, rows); continue; }
+                Brick w = noise_bricks(q, length, shift, seed, (Wrap){{cols, rows, 0}});
+                out.p[i] = kind == P_BRICKS ? w.in / down : noise_unit(w.own);
+            }
+            break;
+        }
+        case P_KINDS: break;
+    }
+    batch_give(b, had);
+}
+
+// ------------------------------------------------------------------ what a batch keeps
+
+typedef struct { Pattern p; Floats v; } Done;
+LIST(Done, Dones);
+LIST(Floats, Rows);
+LIST(V3s, Spots);
+LIST(V2s, FlatRows);
+typedef struct { double wide; bool is; Boards v; } Planed;
+LIST(Planed, Planeds);
+typedef struct { bool is; Offs v; } Lined;
+LIST(Lined, Lineds);
+/// Lists are kept from one lot of places to the next with their room; the numbers say how many of each are of this lot.
+struct Had { Dones done; Rows rows; Spots spots; FlatRows flats; Planeds planed; Lineds lines; size_t n_done, n_rows, n_spots, n_flats, n_planed; };
+
+void batch_open(Batch *b) {
+    memset(b, 0, sizeof *b);
+    mem_open(&b->mem);
+    size_t cap = 0;
+    b->had = mem_grow(&b->mem, NULL, &cap, 1, sizeof *b->had);
+}
+void batch_close(Batch *b) { mem_close(&b->mem); memset(b, 0, sizeof *b); }
+void batch_clear(Batch *b) {
+    b->p.n = b->n.n = b->flat.n = b->uv.n = b->part.n = b->at.n = b->of.n = 0;
+    struct Had *h = b->had;
+    h->n_done = h->n_rows = h->n_spots = h->n_flats = h->n_planed = 0;
+    for (size_t i = 0; i < h->lines.n; i++) AT(h->lines, i).is = false;
+}
+
+/// The next of a kind of row that is free, as long as the batch.
+#define NEXT(list, used, T, times) ({ \
+        if (used == (list).n) PUSH(&b->mem, list, (T){0}); \
+        SIZED(&b->mem, AT(list, used), b->p.n * (times)); \
+        AT(list, used++); })
+size_t batch_rows(const Batch *b) { const struct Had *h = b->had; return h->n_rows | h->n_spots << 20 | h->n_flats << 40; }
+void batch_give(Batch *b, size_t rows) { struct Had *h = b->had; h->n_rows = rows & 0xfffff; h->n_spots = rows >> 20 & 0xfffff; h->n_flats = rows >> 40; }
+Floats batch_row(Batch *b, size_t wide) { struct Had *h = b->had; return NEXT(h->rows, h->n_rows, Floats, wide); }
+V3s batch_places(Batch *b, size_t wide) { struct Had *h = b->had; return NEXT(h->spots, h->n_spots, V3s, wide); }
+V2s batch_flats(Batch *b) { struct Had *h = b->had; return NEXT(h->flats, h->n_flats, V2s, 1); }
+
+bool batch_boards(Batch *b, const Scene *s, double wide, Boards *out) {
+    if (!s->tiled && !s->above.boards) return false;
+    struct Had *h = b->had;
+    for (size_t i = 0; i < h->n_planed; i++) if (AT(h->planed, i).wide == wide) { *out = AT(h->planed, i).v; return AT(h->planed, i).is; }
+    if (h->n_planed == h->planed.n) PUSH(&b->mem, h->planed, (Planed){0});
+    Planed *w = &AT(h->planed, h->n_planed++);
+    w->wide = wide;
+    w->is = true;
+    SIZED(&b->mem, w->v, b->p.n);
+    if (s->tiled) for (size_t i = 0; i < b->p.n; i++) AT(w->v, i) = on_sheet(AT(b->p, i), s->tile, (float)wide, 0x0b0a);
+    else w->is = s->above.boards(s->above.of, b, wide, w->v);
+    *out = w->v;
+    return w->is;
+}
+bool batch_line(Batch *b, const Scene *s, const void *line, Offs *out) {
+    size_t k = s->above.line && s->above.off ? s->above.line(s->above.of, line) : SIZE_MAX;
+    if (k == SIZE_MAX) return false;
+    struct Had *h = b->had;
+    while (h->lines.n <= k) PUSH(&b->mem, h->lines, (Lined){0});
+    Lined *l = &AT(h->lines, k);
+    if (!l->is) {
+        SIZED(&b->mem, l->v, b->p.n);
+        s->above.off(s->above.of, k, b, l->v);
+        l->is = true;
+    }
+    *out = l->v;
+    return true;
+}
+void batch_pattern(Batch *b, const Scene *s, const Pattern *p, Floats out) {
+    struct Had *h = b->had;
+    size_t n = b->p.n, bytes = n * sizeof(float);
+    if (!n) return;
+    // Coats of one stuff share their patterns: worked out once for these places.
+    for (size_t i = 0; i < h->n_done; i++) if (pattern_same(&AT(h->done, i).p, p)) { memcpy(SPAN(out, 0, n), SPAN(AT(h->done, i).v, 0, n), bytes); return; }
+    // And kept from the last painting of this layout.
+    Worked *kept = NULL;
+    for (size_t i = 0; i < s->worked.n && !kept; i++) if (pattern_same(&AT(s->worked, i).p, p)) kept = AT(s->worked, i).w;
+    if (!kept || !b->at.n || !worked_get(kept, b->at.p[0], out)) {
+        pattern_run(p, b, s, out);
+        if (kept && b->at.n) worked_put(kept, b->at.p[0], out);
+    }
+    if (h->n_done == h->done.n) PUSH(&b->mem, h->done, (Done){0});
+    Done *d = &AT(h->done, h->n_done++);
+    d->p = *p;
+    SIZED(&b->mem, d->v, n);
+    memcpy(SPAN(d->v, 0, n), SPAN(out, 0, n), bytes);
+}
