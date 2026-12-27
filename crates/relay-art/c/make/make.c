@@ -94,7 +94,9 @@ static bool make_in(MakeTool *t, Mem *m, Mem *own, MakeNeeds *needs, const MakeA
     if (r->figures.n) PUSH(m, *notes, CALL_LATER "what only moves something (physics.sim)");
     if (r->effects.n) PUSH(m, *notes, CALL_LATER "the files of effects");
     if (r->lands.n) PUSH(m, *notes, CALL_LATER "the files of lands");
-    if (r->files.n) return told(m, wrong, r->files.p[0].b, CALL_LATER "a model that is read");
+    RSpan at = {0};
+    Why unread = make_files(own, ask->root, &r->files, &needs->files, &at);
+    if (unread) return told(m, wrong, at, unread);
     Ones all = {0};
     Ids plain = {0}, painted = {0};
     for (size_t i = 0; i < r->assets.n; i++) {

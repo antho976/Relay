@@ -26,6 +26,8 @@ extern "C" {
 const FILE: &str = "recipe.star";
 type Files = BTreeMap<String, Vec<u8>>;
 
+/// Where recipes read models from: what tests/whole/files.star reads is there.
+fn root() -> String { concat!(env!("CARGO_MANIFEST_DIR"), "/tests/whole").into() }
 struct Tool(*mut c_void);
 impl Tool { fn new(threads: u32) -> Tool { Tool(unsafe { make_open(&Set { threads, shelf: std::ptr::null() }) }) } }
 impl Drop for Tool { fn drop(&mut self) { unsafe { make_close(self.0) } } }
@@ -35,8 +37,8 @@ fn in_c(t: &Tool, text: &str, only: &[String]) -> Result<Files, String> {
         mem_open(&mut m);
         let names: Vec<CString> = only.iter().map(|n| CString::new(n.as_str()).unwrap()).collect();
         let names: Vec<_> = names.iter().map(|n| n.as_ptr()).collect();
-        let file = CString::new(FILE).unwrap();
-        let ask = Ask { file: file.as_ptr(), text: text.as_ptr().cast(), n: text.len(), root: std::ptr::null(), only: names.as_ptr(), many: names.len() };
+        let (file, root) = (CString::new(FILE).unwrap(), CString::new(root()).unwrap());
+        let ask = Ask { file: file.as_ptr(), text: text.as_ptr().cast(), n: text.len(), root: root.as_ptr(), only: names.as_ptr(), many: names.len() };
         let (mut out, mut notes, mut wrong) = (List::none(), List::none(), std::mem::zeroed::<Wrong>());
         let ok = make_recipe(t.0, &mut m, &ask, &mut out, &mut notes, &mut wrong);
         let r = if ok { Ok(out.get().iter().map(|f| (CStr::from_ptr(f.name).to_string_lossy().into(), f.b.get().to_vec())).collect()) } else { Err(format!("{}:{}: {}", wrong.line, wrong.col, CStr::from_ptr(wrong.message).to_string_lossy())) };
@@ -45,7 +47,7 @@ fn in_c(t: &Tool, text: &str, only: &[String]) -> Result<Files, String> {
     }
 }
 fn in_rust(e: &art::engine::Engine, text: &str, only: &[String]) -> Result<Files, String> {
-    let (recipe, made, _) = e.build(FILE, text, only).map_err(|e| format!("{}:{}: {}", e.at.line, e.at.col, e.message))?;
+    let (recipe, made, _) = e.build_in(Some(std::path::Path::new(&root())), FILE, text, only).map_err(|e| format!("{}:{}: {}", e.at.line, e.at.col, e.message))?;
     let mut out = Files::new();
     for o in &made {
         out.insert(format!("{}.glb", o.name), o.built.glb.clone());

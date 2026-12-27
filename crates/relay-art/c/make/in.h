@@ -51,6 +51,9 @@ typedef struct { MakeTool *tool; Mem mem; struct MakeCrafts *crafts; ModelNeeds 
 void make_needs(MakeNeeds *n, MakeTool *t, unsigned threads);
 void make_needs_done(MakeNeeds *n);
 
+// ---- files.c: the models a recipe reads, from under `root` alone
+Why make_files(Mem *m, const char *root, const RTextSpans *files, MakeReads *out, RSpan *at);
+
 // ---- help.c: what the calls of a recipe, and the stuffs of a file, ask
 Design gild_design(Mem *m, const RDesign *d);                    // stuff/gild.c, whose header knows nothing of either
 extern const CallHelp make_help;
