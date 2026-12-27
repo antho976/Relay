@@ -738,8 +738,9 @@ CALL(do_material) {
 CALL(do_print) {
     UNUSED_;
     const Val *p; size_t n; Bytes line = {0}; Mem *m = store(s)->m;
+    line.p = mem_grow(m, NULL, &line.cap, 16, 1);
     if (!star_items(s, a[0], &p, &n)) return WRONG_;
-    for (size_t i = 0; i < n; i++) { Text t = star_str(s, p[i]); if (i) bytes_put(m, &line, " ", 1); if (t.p) bytes_put(m, &line, t.p, t.n); }
+    for (size_t i = 0; i < n; i++) { Text t = star_str(s, p[i]); if (i) bytes_put(m, &line, " ", 1); bytes_put(m, &line, t.p, t.n); }
     if (BAD) return WRONG_;
     ADD(store(s)->recipe.printed, (Text){(const char *)line.p, line.n});
     return star_none();

@@ -77,6 +77,7 @@ bool call_run(Mem *m, const StarRules *rules, const char *text, size_t n, const 
     size_t cap = 0; CallStore *in = mem_grow(m, NULL, &cap, 1, sizeof *in);          // the run may outlive this call's own frame in what it keeps
     *in = (CallStore){.m = m, .file = recipe_words(r.file), .help = help ? help : &NONE};
     Star *s = star_open(m, &r);
+    in->run = s;
     star_keep(s, in);
     give(s);
     Text source = {text, n}; const char *call, *option; uint32_t at;
@@ -85,6 +86,19 @@ bool call_run(Mem *m, const StarRules *rules, const char *text, size_t n, const 
     if ((ok || (w.why.n >= sizeof STAR_STOPPED - 1 && !memcmp(w.why.p, STAR_STOPPED, sizeof STAR_STOPPED - 1))) && star_unread(s, &call, &option, &at)) { *wrong = unread(s, source, call, option, at); return false; }
     if (!ok) *wrong = told(s, source, &w, !star_steps(s));
     return ok;
+}
+
+bool call_settle(CallStore *said, CallWrong *wrong) {
+    Star *s = said->run;
+    *store(s) = *said;
+    bool ok = call_settled(s, wrong);
+    if (ok && BAD) { ok = false; *wrong = (CallWrong){{said->file, 0, 0}, star_wrong(s)->why, {0}}; }
+    *said = *store(s);
+    return ok;
+}
+
+bool call_eval(Mem *m, const StarRules *rules, const char *text, size_t n, const CallHelp *help, CallStore *said, CallWrong *wrong) {
+    return call_run(m, rules, text, n, help, said, wrong) && call_settle(said, wrong);
 }
 
 /// Any thing of a recipe as JSON, for who holds two against each other.
