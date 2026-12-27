@@ -127,6 +127,8 @@ bool call_robot_act(RFigureRecipe *f, size_t clip, Bound *b, Val self, bool (*ad
     for (size_t i = 0; i < f->parts.n && !r; i++) r = mech_of(&f->parts.p[i].part.shape);
     if (!r) { star_fail(s, "clip.robot() moves a robot: %t was not made by .robot(...)", f->name); return false; }
     RClipRecipe *c = &AT(f->clips, clip); if (!seconds.is) seconds = c->seconds;
+    // The Rust asks for all the memory there is.
+    if ((seconds.is ? seconds.v : 60.) * c->fps > 1e6) { star_fail(s, "clip.robot(): more than a million frames"); return false; }
     Mem work, *m = &work; mem_open(m);
     MechAsk ask = {.has_speed = speed.is, .has_seconds = seconds.is, .speed = speed.v, .seconds = seconds.v, .much = much, .travel = travel};
     MechMoved o = mech_moved(m, r, built(s, m, r), what, &ask, c->fps); bool good = true;
@@ -145,7 +147,7 @@ bool call_robot_act(RFigureRecipe *f, size_t clip, Bound *b, Val self, bool (*ad
     return good;
 }
 
-Val call_robot_kit(CALL_ARGS) {
+CALL(robot_kit) {
     UNUSED_; BOUND(b); RRobot r = {0}; CallKit k = {0};
     if (!star_bind(s, &b, "robot", KIT, COUNT(KIT), 1, a[0], a[1]) || !robot(&b, &r)) return WRONG_;
     Mem work, *m = &work; mem_open(m);
@@ -158,3 +160,5 @@ Val call_robot_kit(CALL_ARGS) {
     mem_close(m);
     return call_kit(s, k);
 }
+const Native call_ROBOTS[1] = {TAKES("robot", robot_kit)};
+const size_t call_N_ROBOTS = COUNT(call_ROBOTS);
