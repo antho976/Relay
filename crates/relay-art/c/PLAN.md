@@ -83,6 +83,9 @@ What planted bugs showed (27 Dec): reading a freed list and reading leftovers in
 | vehicle: nine kinds drawn, wrecked, made into meshes, painted, their clips; delaunay (the crate delaunator, and what it takes of robust) | 5,088, and the crates | vehicle/, delaunay/ | 21 million triangles, 6,277 meshes, 25 million letters of layers, clips and settled recipes, 610,195 triangles of strewn points, bit for bit | clean | 64 % of the Rust's time |
 | fluid: moving air, what stands in its way, smoke, fire's film | 2,300 | fluid/ | the air at every step (262 million numbers), 60 small plumes and 2 as large as they are, each at 3 to 23 of its steps (516 million), walls, films, on one thread and on eight, bit for bit | clean | of the Rust's time, the PC busy: smoke on one thread 55 to 72 %, on eight 72 to 78 %; fire's film 43 to 52 % and 62 to 104 % |
 | effect: sheets of frames for a game | 600 | effect/ | 30 sheets, 151 million bytes of pixels, every file alike to the byte; what a shader reads of ten kinds | clean | one thread 40 to 58 % of the Rust's time, eight 35 % (one sheet of dust) |
+| solid: shapes, solids cut and joined, bevels, fewer triangles, hulls, sculpting, what broke, burst or was spilled | 4,775, and what is reached of manifold-rust (69,000) | solid/, other/meshoptimizer | every shape of the recipes this part makes itself (2,923 there are; cloth, bodies, files and models are not of it), all 24 sculptings whole; made up: 20,000 cuts and bevels, 3,000 shops of bodies, 6,000 grids, 6,000 steps, 4,000 thinnings, 900 sculptings, 600 hulls, 6,000 broken, burst or spilled: bit for bit | clean | one thread 43 to 108 % of the Rust's time (sculptings 74 %), eight threads 43 to 108 % (sculptings 70 %); a cut of twice 5,000 triangles into 575,000 69 % |
+| orn: ornament for a border, a field, a rank's plates, openwork | 1,757 | orn/ | 527 panels of the recipes and made up ones: 3,117 million numbers, bit for bit | clean | one thread 86 to 106 % of the Rust's time, eight mostly 54 to 95 % |
+| model: twenty steps on bodies (copies, sweeps, rope, wrap, fuse, mend ..), letters and drawn paths, finishing (normals, dirt, hulls), tangents, .glb and .stl read | 3,770; the crates bevy_mikktspace (1,000) and of ttf-parser what a letter needs | model/ | **347 assets of the recipes made, joined and finished by the C: 2,260 million numbers**, 4,000 made up steps, 2,500 bodies finished, tangents of 48 assets and 4,000 made up ones, 20,000 .glb and 6,000 .stl (whole and spoilt), fonts and paths: bit for bit | clean | steps 15 to 90 % on one thread, finishing 39 to 66 % (one of three 130 % in pieces), eight threads 18 to 83 %; tangents 34 % |
 
 Where mesh is not the Rust, on purpose: a mesh with places that are not there is refused by `mesh_wrong` (the Rust stops at it); a face of
 five corners or more whose corners are no numbers is cut as a fan (the Rust's cutter stops); a point as far off as cells can be
@@ -112,6 +115,28 @@ Where fluid is not the Rust, on purpose: a cloud handed over is there only until
 before is asked of a `PlumeKeep` (cache, shelf and blake3 are handed in); `Walls.key`, which nothing reads, is not made; a box of air is 512
 cells a side at most (the Rust stops at such rows too). effect: `Ask::read` waits for render's ask, `op_effect` for the service and the film
 writer; an ask out of its limits is refused in words. A NaN there is passed over, where the Rust's place for it is 0.
+
+Where solid is not the Rust, on purpose: solids are cut by a port of the crate manifold-rust, not by the C++ Manifold it was itself ported
+from (the crate's notes tell of places where the two do not give the same triangles). Where the crate or the Rust stops, or never comes
+back, there is an answer: a cut that comes to a place that is not there, a body with a place that is no number (sculpting it: "nothing is
+left of it"), something to burst so large that a length squared is no number any more, a shape with no point, no step or no side. A net's
+area and room are summed one after another (the Rust's sum is by threads, and differs in the last bits of a double before it is made a
+float). `net_thin` cuts a mesh that is not all triangles into them first. What other parts make or know is handed in: `Makers` in solid.h
+(cloth, bodies, openwork, models, files that were read) and `SculptNeeds.numbers` in sculpt.h (the paint's fields at a net's points).
+
+Where orn is not the Rust, on purpose: a panel with a number that is none, or endless, is refused; openwork's strips are laid before its
+points are made one, which takes them along; of two sewn seams as near as each other the first is taken. Handed in: `Thin`, fewer triangles.
+
+Where model is not the Rust, on purpose. Refused in words, where the Rust stops or never comes back: sections of different lengths in one
+sweep, a thread of more turns than there is room for, wrap() of or on what has no measure, greeble() with a size of 0 or less, text that is
+no UTF-8, a chain along no path. A .glb with a corner past its own surface's points, or more things than bytes, is "out of range" (the Rust
+stops, or takes another surface's point). Of fonts only single files with a cmap of format 4 are read (both of ours). The faces round an
+.stl's point are summed in the file's order (the Rust's sort leaves like ones in any order: where more than twenty corners meet, a last bit
+may differ; held against the Rust with its sort made steady). Letters no screen shows stand in a message as they are. A mesh that is not all
+triangles, or has a place that is no number, has (1, 0, 0, 1) for its tangents; a grid of leaves over 1e9 cells is left out.
+Handed in: `Flatwork` (outlines grown, cut and sliced: the crate's CrossSection), `ModelNeeds.other` (what world, forge, vehicle and
+figures make), `SculptNeeds.numbers`, the fonts' bytes, and `Hollows`, the memory of what is shut in, which the caller opens and closes.
+Rust's `atanh` is `0.5 * log1p(2x / (1 - x))`, not C's: whoever ports one writes it so.
 
 ## Later (ideas, not now)
 - Of two beasts painted in one stuff the places keep what the first said (`Batch.hides` goes by the row alone). The same in both.
