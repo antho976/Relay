@@ -195,7 +195,7 @@ bool given_words(Star *s, const Given *g, Dict **out) {
 }
 bool given_places(Star *s, const Given *g, size_t least, size_t most, Val *out) {
     const Val *p = NULL; size_t n = 0;
-    if (given(g->star) && !star_items(s, g->star, &p, &n)) { s->failed = false; star_fail(s, "The argument provided for *args is not iterable"); return false; }
+    if (given(g->star) && !star_items(s, g->star, &p, &n)) return false;
     n += g->n;
     if (n < least || n > most) {
         if (least == most) star_fail(s, "Wrong number of positional arguments, expected %i, got %i", (int64_t)least, (int64_t)n);
@@ -205,7 +205,7 @@ bool given_places(Star *s, const Given *g, size_t least, size_t most, Val *out) 
     for (size_t i = 0; i < n; i++) out[i] = i < g->n ? g->pos[i] : p[i - g->n];
     return true;
 }
-const Native RAW = {.name = "raw"};
+const Native RAW = {.name = "raw"}, LEN = {.name = "len"};
 static void put_kinds(Buf *b, uint32_t how) {
     static const struct { uint32_t k; const char *name; } K[] = {{P_NONE, "None"}, {P_BOOL, "bool"}, {P_NUM, "float"}, {P_INT, "int"}, {P_NUM, "int"}, {P_TEXT, "str"}, {P_TEXTS, "tuple[str, ...]"}, {P_CALL, "typing.Callable"}};
     bool any = false;
@@ -377,7 +377,17 @@ static Val ev_call(Star *s, const Node *n, Val *f) {
     const Node *to = n->a, *was = s->now;
     bool dot = to->kind == N_DOT;
     if (dot) { self = ev(s, to->a, f); if (wrong(self)) return self; }
-    else { fn = ev(s, to, f); if (wrong(fn)) return fn; }
+    else {
+        fn = ev(s, to, f);
+        if (wrong(fn)) return fn;
+        // len() is no call: it is asked for more than anything else, and stands no deeper.
+        if (to->kind == N_CONST && fn.kind == V_NATIVE && ((const Native *)fn.any)->more == &LEN && n->n == 1 && n->slot == 1 && !n->c && !n->d) {
+            v = ev(s, n->kids[0], f);
+            if (wrong(v)) return v;
+            v = length(s, v);
+            return wrong(v) ? told(s, n) : v;
+        }
+    }
     Val *a = take(s, n->n);
     if (!a) return told(s, n);
     Given g = {.pos = a, .n = n->slot, .named = a + n->slot, .names = n->names + n->slot, .n_named = n->n - n->slot};

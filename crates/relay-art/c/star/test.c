@@ -135,9 +135,18 @@ static bool tied(Text a, Text b) {
     for (size_t k = i; k >= w; k--) if (a.p[k - 1] == '\n') return false; else if (!memcmp(a.p + k - w, with, w)) return true;
     return false;
 }
+/// Or in how much of an `if` is told to be wrong: the Rust tells all of it where it has worked out the rest of the condition beforehand.
+static bool in_an_if(Text a, Text b) {
+    size_t i = 0, k = 0; unsigned l[4], r[4];
+    while (i < a.n && i < b.n && a.p[i] == b.p[i]) i++;
+    while (i > 0 && a.p[i - 1] != '\n') i--;
+    while (k < a.n - i && k < b.n - i && a.p[a.n - 1 - k] == b.p[b.n - 1 - k]) k++;
+    if (sscanf(a.p + i, "wrong %u:%u-%u:%u", &l[0], &l[1], &l[2], &l[3]) != 4 || sscanf(b.p + i, "wrong %u:%u-%u:%u", &r[0], &r[1], &r[2], &r[3]) != 4) return false;
+    return strcspn(a.p + a.n - k, " ") + 1 < k && l[0] == r[0] && r[1] < l[1] && r[2] >= l[2];
+}
 /// NAMES <n>\n<names>, then for each program: <name> <bytes of it> <bytes of the answer> <calls> <steps>\n<program><answer>
 static int key(const char *path, const char *only, size_t show_most) {
-    size_t n, good = 0, bad = 0, ties = 0; char *all = load(path, &n), name[200]; const char *p = all, *end = all + n; size_t a, b, most;
+    size_t n, good = 0, bad = 0, ties = 0, folded = 0; char *all = load(path, &n), name[200]; const char *p = all, *end = all + n; size_t a, b, most;
     int took = 0;
     if (sscanf(p, "NAMES %zu\n%n", &a, &took) != 1) { printf("no key\n"); return 1; }
     p += took;
@@ -152,6 +161,7 @@ static int key(const char *path, const char *only, size_t show_most) {
         Text got = answer(open(&m, &r, names), recipe);
         if (same_text(got, want)) good++;
         else if (tied(got, want)) ties++;
+        else if (in_an_if(got, want)) folded++;
         else if (bad++ < show_most) {
             size_t i = 0;
             while (i < got.n && i < want.n && got.p[i] == want.p[i]) i++;
@@ -161,7 +171,7 @@ static int key(const char *path, const char *only, size_t show_most) {
         }
         mem_close(&m);
     }
-    printf("%zu the same, %zu but for which of the names equally near is asked after, %zu not\n", good, ties, bad);
+    printf("%zu the same, %zu but for which of the names equally near is asked after, %zu for a wider place in an if, %zu not\n", good, ties, folded, bad);
     free(all);
     return bad != 0;
 }

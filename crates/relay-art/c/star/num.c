@@ -327,7 +327,8 @@ void put_sci(Buf *b, double d, char e, bool strip) {
     snprintf(t, sizeof t, "%.0f", trunc(norm));
     put_s(b, t);
     double tail = round((norm - trunc(norm)) * 1e6);
-    uint64_t u = tail > 0. ? (uint64_t)tail : 0;
+    // 1.9999999999e10 prints as 1e+10: the Rust loses the ten that its rounding carries over.
+    uint64_t u = tail > 0. ? (uint64_t)tail % 1000000 : 0;
     if (u || !strip) {
         snprintf(t, sizeof t, ".%06llu", (unsigned long long)u);
         size_t n = strlen(t);

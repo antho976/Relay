@@ -11,12 +11,14 @@ FN(l_append) { UNUSED; return may_change(s, self.list->held) && list_push(s, sel
 FN(l_clear) { UNUSED; if (!may_change(s, self.list->held)) return WRONG; self.list->n = 0; return star_none(); }
 FN(l_extend) { UNUSED; return wrong(val_change(s, OP_ADD, self, a[0])) ? WRONG : star_none(); }
 static size_t near_end(int64_t i, int64_t n) { if (i < 0) i += n; return (size_t)(i < 0 ? 0 : i > n ? n : i); }
+/// The list as its own words have it: that it is being printed is not known inside it, so that one in itself is seen twice.
+static Text list_text(Star *s, const List *l) { Buf b = {.s = s}; put_c(&b, '['); for (size_t i = 0; i < l->n; i++) { if (i) put_s(&b, ", "); put_val(&b, l->p[i]); } put_c(&b, ']'); return buf_text(&b); }
 FN(l_index) {
     UNUSED;
     const List *l = self.list;
     size_t from = some(a[1]) ? near_end(a[1].i, (int64_t)l->n) : 0, to = some(a[2]) ? near_end(a[2].i, (int64_t)l->n) : l->n;
     for (size_t i = from; i < to; i++) { int r = same(s, l->p[i], a[0]); if (r < 0) return WRONG; if (r) return star_int((int64_t)i); }
-    return star_fail(s, "Element '%v' not found in '%v'", a[0], self);
+    return star_fail(s, "Element '%v' not found in '%t'", a[0], list_text(s, l));
 }
 static bool put_in(Star *s, List *l, size_t at, Val v) {
     if (!list_push(s, l, v) || !tock(s, 1 + l->n / 64)) return false;
@@ -42,7 +44,7 @@ FN(l_remove) {
     UNUSED;
     List *l = self.list;
     for (size_t i = 0; i < l->n; i++) { int r = same(s, l->p[i], a[0]); if (r < 0) return WRONG; if (r) return !may_change(s, l->held) || wrong(take_out(s, l, i)) ? WRONG : star_none(); }
-    return star_fail(s, "Element '%v' not found in list '%v'", a[0], self);
+    return star_fail(s, "Element '%v' not found in list '%t'", a[0], list_text(s, l));
 }
 
 // ---- dicts
@@ -183,7 +185,12 @@ void put_type(Buf *b, const Type *t) {
     if (t->what == TY_TUPLE) put_s(b, t->n == 1 ? ",)" : ")"); else if (t->what != TY_UNION) put_c(b, ']');
 }
 /// Where a type stands in `A | B`, which is always told in the same order.
-static int rank(const Type *t) { static const int AT[] = {[TY_ANY] = 0, [TY_NONE] = 1, [TY_BOOL] = 2, [TY_FLOAT] = 3, [TY_INT] = 4, [TY_STR] = 5, [TY_OTHER] = 6, [TY_FN] = 7, [TY_TYPE] = 8, [TY_LIST] = 9, [TY_TUPLE_OF] = 10, [TY_TUPLE] = 10, [TY_DICT] = 11, [TY_STRUCT] = 12, [TY_UNION] = 13}; return AT[t->what]; }
+static int rank(const Type *t) { static const int AT[] = {[TY_ANY] = 0, [TY_NONE] = 1, [TY_BOOL] = 1, [TY_FLOAT] = 1, [TY_INT] = 1, [TY_STR] = 1, [TY_OTHER] = 1, [TY_FN] = 7, [TY_TYPE] = 8, [TY_LIST] = 9, [TY_TUPLE_OF] = 10, [TY_TUPLE] = 10, [TY_DICT] = 11, [TY_STRUCT] = 12, [TY_UNION] = 13}; return AT[t->what]; }
+static bool after(const Type *a, const Type *b) {
+    static const char *const NAME[] = {[TY_NONE] = "NoneType", [TY_BOOL] = "bool", [TY_FLOAT] = "float", [TY_INT] = "int", [TY_STR] = "string", [TY_OTHER] = NULL};
+    if (rank(a) != rank(b) || rank(a) != 1) return rank(a) > rank(b);
+    return strcmp(a->what == TY_OTHER ? a->name : NAME[a->what], b->what == TY_OTHER ? b->name : NAME[b->what]) > 0;
+}
 static bool alike(const Type *a, const Type *b) { if (a == b) return true; if (a->what != b->what || a->n != b->n || a->name != b->name) return false; for (size_t i = 0; i < a->n; i++) if (!alike(a->of[i], b->of[i])) return false; return true; }
 static void joins(Type *u, const Type *t) {
     if (t->what == TY_UNION) { for (size_t i = 0; i < t->n; i++) joins(u, t->of[i]); return; }
@@ -191,12 +198,12 @@ static void joins(Type *u, const Type *t) {
     size_t at = u->n;
     for (size_t i = 0; i < u->n; i++) if (alike(u->of[i], t)) return;
     u->n++;
-    for (; at && rank(u->of[at - 1]) > rank(t); at--) u->of[at] = u->of[at - 1];
+    for (; at && after(u->of[at - 1], t); at--) u->of[at] = u->of[at - 1];
     u->of[at] = t;
 }
 static bool is_type(Val v) { return v.kind == V_TYPE || (v.kind == V_NATIVE && ((const Native *)v.any)->type); }
 Val type_or(Star *s, Val a, Val b) {
-    if (!is_type(a) && !(a.kind == V_NONE && is_type(b))) return UNSET;
+    if (!is_type(a) && a.kind != V_NONE) return UNSET;
     const Type *x = type_new(s, a), *y = x ? type_new(s, b) : NULL;
     if (!y) return WRONG;
     Type *u = room(s, sizeof *u);
@@ -646,7 +653,7 @@ const Native TYPE_METHODS[] = {{"check_matches", y_matches, PARAMS(VALUE), &RAW 
 const size_t N_LIST_METHODS = COUNT(LIST_METHODS), N_DICT_METHODS = COUNT(DICT_METHODS), N_BYTES_METHODS = COUNT(BYTES_METHODS), N_TYPE_METHODS = COUNT(TYPE_METHODS);
 static const Native FUNCTIONS[] = {
     {"fail", f_fail, PARAMS(ARGS), NULL, NULL}, {"any", f_any, PARAMS(X), NULL, NULL}, {"all", f_any, PARAMS(X), NULL, NULL}, {"dir", f_dir, PARAMS(X), NULL, NULL}, {"enumerate", f_enumerate, PARAMS(ENUM), NULL, NULL},
-    {"getattr", f_getattr, PARAMS(GETATTR), NULL, NULL}, {"hasattr", f_hasattr, PARAMS(HASATTR), NULL, NULL}, {"hash", f_hash, PARAMS(TEXT_A), NULL, NULL}, {"len", f_len, PARAMS(A), NULL, NULL}, {"reversed", f_reversed, PARAMS(A), NULL, NULL},
+    {"getattr", f_getattr, PARAMS(GETATTR), NULL, NULL}, {"hasattr", f_hasattr, PARAMS(HASATTR), NULL, NULL}, {"hash", f_hash, PARAMS(TEXT_A), NULL, NULL}, {"len", f_len, PARAMS(A), &LEN, NULL}, {"reversed", f_reversed, PARAMS(A), NULL, NULL},
     {"sorted", f_sorted, PARAMS(SORTED), NULL, NULL}, {"type", f_type, PARAMS(A), NULL, "type"}, {"max", f_max, PARAMS(MAX), NULL, NULL}, {"min", f_max, PARAMS(MAX), NULL, NULL}, {"zip", f_zip, PARAMS(ITER), NULL, NULL},
     {"range", f_range, PARAMS(RANGE), NULL, "range"}, {"abs", f_abs, PARAMS(NUM_X), NULL, NULL}, {"bool", f_bool, PARAMS(MAYBE_X), NULL, "bool"}, {"int", f_int, PARAMS(INTS), NULL, "int"}, {"float", f_float, PARAMS(FLOATS), NULL, "float"},
     {"str", f_str, PARAMS(A), NULL, "string"}, {"repr", f_str, PARAMS(A), NULL, NULL}, {"chr", f_chr, PARAMS(CHR), NULL, NULL}, {"ord", f_ord, PARAMS(A), NULL, NULL}, {"tuple", f_list, PARAMS(MAYBE_A), NULL, "tuple"},

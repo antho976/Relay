@@ -219,9 +219,12 @@ static bool function(Names *w, Node *n) {
     w->in = c.up;
     return ok;
 }
+/// An empty text cannot be walked over, but the Rust sees no call for walking over this one.
+static void nothing_in(Node *n) { if (n->kind == N_CONST && n->val.kind == V_TEXT && !n->val.text->n) { static Tuple NONE; n->val = val_of(V_TUPLE, &NONE); } }
 /// The loops of a comprehension: their variables are new ones, which end with it.
 static bool loops(Names *w, Node *n, Scope *top) {
     Star *s = w->s; Scope *c = w->in ? w->in : top;
+    nothing_in(n->kids[0]->b);
     if (!meant(w, n->kids[0]->b, false)) return false;
     Scope *was_in = w->in;
     Dict fresh = {0};
@@ -280,6 +283,11 @@ static bool meant(Names *w, Node *n, bool in_type) {
             return true;
         }
         case N_LOAD: return true;
+        case N_FOR: nothing_in(n->b); return meant(w, n->a, false) && meant(w, n->b, false) && meant(w, n->c, false);
+        case N_NOT: if (!meant(w, n->a, in_type)) return false; if (n->a->kind == N_CONST) { n->val = star_bool(!truth(n->a->val)); n->kind = N_CONST; } return true;
+        // What is known beforehand is not there any more when a mistake is told: its place is that of what is left.
+        case N_IF: if (!meant(w, n->a, false) || !meant(w, n->b, false) || !meant(w, n->c, false)) return false; if (n->a->kind == N_CONST) *n = truth(n->a->val) ? *n->b : *n->c; return true;
+        case N_OP: if (!meant(w, n->a, in_type) || !meant(w, n->b, in_type)) return false; if (n->a->kind == N_CONST && (n->op == OP_AND || n->op == OP_OR)) *n = truth(n->a->val) == (n->op == OP_OR) ? *n->a : *n->b; return true;
         default: return all(w, n->kids, n->n, in_type) && meant(w, n->a, in_type) && meant(w, n->b, in_type) && meant(w, n->c, in_type) && meant(w, n->d, in_type);
     }
 }
