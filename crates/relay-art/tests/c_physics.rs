@@ -180,7 +180,7 @@ fn meetings() {
                 let mut ch = hint(&h);
                 let mut out = CMeeting::default();
                 let r = contact::meet(a, b, &t, x, &mut h, most);
-                let is = unsafe { meet_pieces(mp, &mut room, &c[i], &c[j], &D33(t), D3(x), &mut ch, most, &mut out) };
+                let is = unsafe { phmeet_pieces(mp, &mut room, &c[i], &c[j], &D33(t), D3(x), &mut ch, most, &mut out) };
                 same(&format!("{i} meets {j} the way {n}, look {s}"), &meeting(r.as_ref()), &cmeeting(is, &out));
                 let hh = hint(&h);
                 assert_eq!((bits(&hh.n), hh.a, hh.b), (bits(&ch.n), ch.a, ch.b), "{i} meets {j} the way {n}, look {s}: what it keeps");
@@ -192,7 +192,7 @@ fn meetings() {
             let (t, x, most) = (mat(d.turn()), sub(add(a.middle, any(&mut d, a.reach + b.reach)), b.middle), d.from(0., 0.2));
             let mut out = CMeeting::default();
             let r = contact::meet_side(a, b, &t, x, most);
-            let is = unsafe { meet_side(mp, &mut room, &c[i], &c[j], &D33(t), D3(x), most, &mut out) };
+            let is = unsafe { phmeet_side(mp, &mut room, &c[i], &c[j], &D33(t), D3(x), most, &mut out) };
             same(&format!("side {i} meets {j}"), &meeting(r.as_ref()), &cmeeting(is, &out));
             asked += 1; sides += is as usize;
         } }
@@ -239,7 +239,7 @@ fn grounds() {
     soups.push(("spoilt".into(), vec![[[f64::NAN; 3], O, O], [O, O, O], [O, [1., 0., 0.], [0., 1., 0.]], [[1., 0., 0.], [1., 1., 0.], [0., 1., 0.]], [[1., 0., 0.], [f64::INFINITY, 1., 0.], [0., 1., 0.]]]));
     let (mut near, mut meets) = (0, 0);
     for (name, t) in &soups {
-        let (g, c) = (Ground::new(t), unsafe { ground_new(mp, k.list(t.clone())) });
+        let (g, c) = (Ground::new(t), unsafe { terrain_new(mp, k.list(t.clone())) });
         let (mut x, mut y) = (Bits::default(), Bits::default());
         x.n(g.tris.len()); g.tris.iter().for_each(|t| convex(&mut x, t)); g.over.iter().flatten().for_each(|o| o.iter().for_each(|o| x.fs(o))); g.nodes.iter().for_each(|n| { x.fs(&n.lo); x.fs(&n.hi); x.n(n.from as usize); x.n(n.count as usize) }); g.order.iter().for_each(|o| x.n(*o as usize)); x.fs(&g.lo); x.fs(&g.hi);
         y.n(c.tris.n); c.tris.get().iter().for_each(|t| cconvex(&mut y, t)); c.over.get().iter().for_each(|o| (0..3).filter(|i| o.is[*i]).for_each(|i| y.fs(&o.way[i]))); c.nodes.get().iter().for_each(|n| { y.fs(&n.lo); y.fs(&n.hi); y.n(n.from as usize); y.n(n.count as usize) }); c.order.get().iter().for_each(|o| y.n(*o as usize)); y.fs(&c.lo); y.fs(&c.hi);
@@ -249,14 +249,14 @@ fn grounds() {
             let r = d.one() * 0.2;
             let (mut a, mut b): (Vec<u64>, List<u64>) = (Vec::new(), rig::none());
             g.near(p.map(|x| x - r), p.map(|x| x + r), |t| a.push(t as u64));
-            unsafe { ground_near(mp, &c, D3(p.map(|x| x - r)), D3(p.map(|x| x + r)), &mut b) };
+            unsafe { terrain_near(mp, &c, D3(p.map(|x| x - r)), D3(p.map(|x| x + r)), &mut b) };
             assert_eq!(a, b.get(), "near, {name}");
             near += a.len();
             for t in a.iter().take(8) {
                 let (t, n) = (*t as usize, unit(any(&mut d, 1.)));
                 let tri = &g.tris[t];
                 let on_edge = lerp(tri.p[0], tri.p[1], d.one());
-                assert_eq!(g.meets(t, on_edge, n), unsafe { ground_meets(&c, t, D3(on_edge), D3(n)) }, "meets, {name}");
+                assert_eq!(g.meets(t, on_edge, n), unsafe { terrain_meets(&c, t, D3(on_edge), D3(n)) }, "meets, {name}");
                 meets += g.meets(t, on_edge, n) as usize;
             }
         }
@@ -295,9 +295,9 @@ fn bodies_of_figures() {
             let (mut m, mut k) = (Mem::new(), Keep::default());
             let c = k.figure(&f.unhaired());
             let r = relay_art::physics::flesh::limbs(f);
-            same(&format!("{n}: limbs"), &limbs(&r), &climbs(&unsafe { doll_limbs(&mut *m, &c) }));
+            same(&format!("{n}: limbs"), &limbs(&r), &climbs(&unsafe { flop_limbs(&mut *m, &c) }));
             let (r2, mut s) = (relay_art::physics::flesh::said(f), CSaid { bodies: rig::none(), joints: rig::none(), pass: rig::none() });
-            let is = unsafe { doll_said(&mut *m, &c, &mut s) };
+            let is = unsafe { flop_said(&mut *m, &c, &mut s) };
             same(&format!("{n}: said"), &r2.as_ref().map(said).unwrap_or_default(), &if is { csaid(&s) } else { Bits::default() });
             println!("{n}, {}: {} limbs, {} pairs pass", f.name, r.len(), s.pass.n);
             assert!(r.len() > 1);
@@ -328,6 +328,102 @@ fn clips_let_go() {
     let s = |i: usize| got.iter().map(|g| g[i]).sum::<usize>();
     println!("{} clips let go: {} frames, {} blows; {} refused in the same words", got.len() - s(2), s(0), s(1), s(2));
     assert!(s(1) > 50 || std::env::var("PHYS").is_ok());
+}
+
+// ---- what hangs, what is simulated, what is let go of in a level
+const THINGS: &str = "l = Asset('SM_Lamp')\nl.box((.1, .1, .16), at=(0, 0, .08), mat='Iron')\nl.add(solid.ball(.03, at=(0, 0, .2), seg=10), 'Glass')\nl.done()\nr = Asset('SM_Censer')\nr.lathe([(0, 0), (.03, 0), (.055, .032), (.07, .06), (.058, .08), (0, .07)], 'Gold', seg=16)\nr.done()\nb = Asset('SM_Bead')\nb.add(solid.ball(.008, seg=8), 'Zorp')\nb.done()\nc = Asset('SM_Crate')\nfor z in (.02, .38):\n    for i in range(4):\n        c.box((.4, .096, .02), at=(0, -.15 + i * .1, z), mat='PinePlanks')\nfor k in (-.19, .19):\n    c.box((.02, .4, .34), at=(k, 0, .2), mat='PinePlanks')\n    c.box((.36, .02, .34), at=(0, k, .2), mat='PinePlanks')\nc.done()\nt = Asset('SM_Table')\nt.box((1.2, .8, .05), at=(0, 0, .7), mat='Oak')\nfor x in (-.5, .5):\n    for y in (-.3, .3):\n        t.box((.08, .08, .675), at=(x, y, .3375), mat='Oak')\nt.done()\nk = Asset('SM_Book')\nk.box((.16, .22, .04), at=(0, 0, .02), mat='Leather')\nk.done()\nv = Asset('SM_Vase')\nv.lathe([(0, 0), (.1, 0), (.2, .2), (.08, .4), (.1, .45), (.08, .45), (0, .1)], 'ClayPot', seg=16)\nv.done(shatter=shatter(7))\ng = Asset('SM_Floor')\ng.box((6, 6, .1), at=(0, 0, -.05), mat='Stone')\ng.box((1, 6, .3), at=(2, 0, .15), rot=(0, 12, 0), mat='Stone')\ng.done(collide='mesh')\nd = Asset('SM_Door')\nd.box((.9, .04, 2), at=(0, 0, 1), mat='OakPlanks')\nd.done()\np = Asset('SM_Painted')\np.box((.2, .2, .2), at=(0, 0, .1), mat='Iron')\np.texture({'Iron': tex.like('stone')}, size=64)\np.done()\n";
+fn all_of(e: &Engine, r: &relay_art::recipe::Recipe) -> std::collections::HashMap<String, Arc<Built>> {
+    let names: Vec<&String> = r.assets.iter().map(|a| &a.name).collect();
+    e.some(None, r, &names).unwrap_or_else(|e| panic!("{e}"))
+}
+
+#[test]
+fn what_hangs() {
+    let e = Engine::default();
+    let asks = [
+        ("a lamp", "f.chain('hand_l', holds=l, long=.3, name='lamp')\n"), ("a necklace", "f.necklace()\n"), ("a pendant", "f.necklace(holds=b, long=.6)\nf.necklace(long=.75, link=.012, mat='Gold')\n"),
+        ("a censer", "f.chain('hand_l+0,0,-.03', holds=r, strands=3, long=.42, link=.018, mat='Gold', name='censer')\n"), ("two strands", "f.chain('hand_r', holds=c, strands=2, long=.5, rope=.004, spread=.1, swing=2)\n"),
+        ("at both ends", "f.chain('pelvis', to='thigh_l', long=.4, link=.02)\nf.chain('pelvis', to='thigh_r', rope=.004, holds=l, long=.5, holds_at=(0, 0, .16))\n"), ("beads", "f.chain('hand_r', link=b, long=.2, bones=5)\n"),
+        ("a place", "f.chain((.2, -.1, 1.2), rope=.006, long=.3, holds=k, mass=2, swing=.2)\n"), ("painted", "f.chain('hand_l', holds=p, long=.25)\nf.chain('hand_r', holds=l, long=.25)\n"),
+        ("too many links", "f.chain('hand_l', long=8, link=.004)\n"), ("no bone", "f.chain('hand_x', long=.3)\n"), ("too far", "f.chain('hand_l', to='hand_r', long=.2)\n"), ("too wide", "f.chain('hand_l', holds=c, strands=3, long=.1)\n"), ("too tight", "f.necklace(long=.2)\n"),
+    ];
+    let clips = "w = f.clip('Walk', loop=True)\nw.walk(speed=1.3)\ns = f.clip('Swing', .8)\ns.key(0, 'upperarm_l', (0, 0, 0))\ns.key(.3, 'upperarm_l', (0, -110, 30))\ns.key(.8, 'spine_02', (50, 0, 0))\nd = f.clip('Death')\nd.use(clip='Walk')\nd.ragdoll(start=.2, push=(.3, 2, 0), seconds=1)\n";
+    let done: Vec<Option<usize>> = asks.par_iter().enumerate().filter(|(_, a)| wanted(a.0)).map(|(i, (n, ask))| {
+        let r = match e.recipe("t.star", &format!("{THINGS}f = Figure('SK_Man')\nf.human(tris=4000)\nf.done()\n{ask}{clips}")) { Ok(r) => r, Err(e) => { println!("{n}: refused before: {}", e.message); return None } };
+        let mut bare = (*r).clone();
+        bare.figures[0].hung.clear();
+        let mut f = (*e.figures(None, &bare, &[]).unwrap_or_else(|e| panic!("{n}: {e}"))[0].figure).clone();
+        f.look = Default::default();
+        f.maps = None;
+        if i % 3 == 0 { f.clips[1].stage.put("SM_Table".into(), asset("SM_Table").finished.mesh.clone()) }
+        let files = e.files(None, &r).unwrap();
+        hung(n, &f, &r.figures[0].hung, &|a| Ok(e.asset(a, &files)?.built), &all_of(&e, &r), 1 + i as u32 % 2).map(|a| a.joints.len() - f.joints.len())
+    }).collect();
+    println!("{} hung, {} bones; {} refused in the same words", done.iter().flatten().count(), done.iter().flatten().sum::<usize>(), done.iter().filter(|d| d.is_none()).count());
+}
+
+#[test]
+fn what_is_simulated() {
+    let e = Engine::default();
+    let own = [
+        ("falls", "s.add(c, at=(0, 0, 2), rot=(20, 10, 0), breaks=4)\n"), ("cut", "s.add(c, at=(0, 0, 1.5))\ns.rope('Crate', (0, 0, 1.9), (0, 0, 2.9), link=.06, until=.5)\n"),
+        ("vases", "for i in range(4):\n    s.add(v, at=(i * .3, 0, .6 + i * .5), rot=(i * 30, 0, 0), breaks=2.5, start=i * .1)\ns.ground(t, at=(.4, 0, 0))\ns.push('Vase', (1, .5, 0), start=.2)\n"),
+        ("door", "s.add(d)\ns.hinge('Door', at=(-.45, 0, .3), limits=(-10, 100), snaps=900)\ns.hinge('Door', at=(-.45, 0, 1.7), snaps=900)\ns.push('Door', (0, 4.5, 0), at=(.2, 0, 1.1), start=.2)\n"),
+        ("engines", "s.add(l, at=(0, 0, 1))\ns.thrust('Lamp', (0, 0, 400), own=True, at=(0, .01, .1), start=.1, end=.5)\ns.add(c, at=(1, 0, .1))\ns.blast((.5, 0, 0), speed=6, reach=2, start=.4)\ns.add(k, at=(-1, 0, 1))\ns.slide('Book', at=(-1, 0, 1), axis='x', limits=(-.2, .6), motor=(1, 40))\n"),
+        ("held", "a1 = s.add(l, at=(0, 0, 1))\na2 = s.add(c, at=(0, 0, 1.3))\ns.weld(a1, at=(0, 0, 1.2), to=a2)\ns.ball(a2, at=(0, 0, 1.7), limits=(-40, 40))\na3 = s.add(k, at=(.6, 0, 1))\ns.rope(a3, (.6, 0, 1.04), (.2, 0, 1.5), on=a2, rope=.01, mat='Hemp', long=.8)\ns.add(p, at=(2, 0, .5))\ns.rope('Painted', (2, 0, .7), (2, 0, 1.4), link=b)\n"),
+        ("begins deep", "s.add(c, at=(0, 0, -.1))\ns.add(b, at=(0, 0, 1), spin=(0, 400, 0))\n"), ("only ground", "s.ground(c)\n"), ("one part", "s.add(d, breaks=3)\n"), ("nobody", "s.add(c)\ns.push('Crat', (0, 1, 0))\n"), ("too short", "s.add(c, at=(0, 0, 1))\ns.rope('Crate', (0, 0, 1.4), (0, 0, 3), long=.3)\n"),
+        ("whom", "s.add(c)\ns.hinge('Crate', at=(0, 0, 1), to='Lamp')\n"),
+    ];
+    let mut asks: Vec<(String, String)> = own.iter().map(|(n, s)| (n.to_string(), format!("{THINGS}s = physics.sim('AN_S'{})\n{s}", if n.len() % 2 == 0 { ", seconds=1.2, water=.3, wind=(4, 0, 0), fps=24" } else { "" }))).collect();
+    asks.push(("recipes/physics.star".into(), std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/recipes/physics.star")).unwrap()));
+    let done: Vec<Vec<Option<[usize; 4]>>> = asks.par_iter().filter(|a| wanted(&a.0)).map(|(n, code)| {
+        let r = match e.recipe("t.star", code) { Ok(r) => r, Err(e) => { println!("{n}: refused before: {}", e.message); return vec![] } };
+        let (built, files) = (all_of(&e, &r), e.files(None, &r).unwrap());
+        r.figures.par_iter().enumerate().filter(|(_, f)| f.sim.is_some()).map(|(i, f)| simmed(&format!("{n}, {}", f.name), f, &|a| Ok(e.asset(a, &files)?.built), &built, 1 + i as u32 % 2)
+            .map(|f| [f.joints.len(), f.clips[0].frames.len(), f.clips[0].physics.hits.len(), f.clips[0].physics.broke.len()])).collect()
+    }).collect();
+    let all: Vec<_> = done.iter().flatten().collect();
+    let s = |i: usize| all.iter().filter_map(|d| d.map(|d| d[i])).sum::<usize>();
+    println!("{} sims: {} bones, {} frames, {} blows, {} broke; {} refused in the same words", all.iter().filter(|d| d.is_some()).count(), s(0), s(1), s(2), s(3), all.iter().filter(|d| d.is_none()).count());
+}
+
+#[test]
+fn levels() {
+    let e = Engine::default();
+    let own = [
+        ("heap", "put(t, (0, 0, 0))\nphysics.scatter(k, n=6, on=t)\nphysics.pile(c, n=8, at=(3, 0, 0))\nput(c, (0, 3, 0))\nput(c, (0.1, 3, .4))\nphysics.settle(c)\nphysics.drop(k, at=(0, 3, 1.5), rot=(40, 10, 0))\n"),
+        ("on ground", "put(g, (0, 0, 0))\nput(c, (0, 0, .5), rot=(0, 0, 20))\nput(c, (0, 0, .7))\nput(l, (.05, 0, 1.2))\nphysics.settle(push={c: (3, 0, 0)})\nphysics.scatter([k, b, l], n=9, wide=(3, 1), tumble=True, seed=4, floor=None)\n"),
+        ("few", "physics.pile([k, v], n=2)\nphysics.drop([l, k], n=5, at=(3, 0, 1), push=(1, 0, 0), made_of='lead')\n"), ("lost", "put(t, (0, 0, 0))\nphysics.drop(b, n=3, at=(0, 0, 1), push=(4, 0, 0), floor=None)\n"),
+        ("deep", "put(g, (0, 0, 0))\nput(c, (0, 0, -.1))\nput(c, (.1, 0, .1))\nput(l, (1, 1, 0))\nphysics.settle()\nphysics.settle(l)\n"), ("nothing let go", "put(g, (0, 0, 0))\nphysics.settle()\n"), ("not there", "physics.drop(b, on=t)\n"), ("no falls", "put(c, (0, 0, 1), sound='creak', weight=3, of=[1, 2])\nput(g, (0, 0, 0))\n"),
+        ("pushed wrong", "put(c, (0, 0, 0))\nput(l, (1, 0, 0))\nphysics.settle(c, push={l: (1, 0, 0)})\n"),
+    ];
+    let mut asks: Vec<(String, String)> = own.iter().map(|(n, s)| (n.to_string(), format!("{THINGS}{s}"))).collect();
+    asks.push(("recipes/physics.star".into(), std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/recipes/physics.star")).unwrap()));
+    let done: Vec<Option<usize>> = asks.par_iter().enumerate().filter(|(_, a)| wanted(&a.0)).filter_map(|(i, (n, code))| {
+        let r = match e.recipe("t.star", code) { Ok(r) => r, Err(e) => { println!("{n}: refused before: {}", e.message); return None } };
+        Some(levelled(n, &r, &all_of(&e, &r), 1 + i as u32 % 2).map(|l| { if std::env::var("SAY").is_ok() { println!("{n}: {:?}", l.said.iter().map(|v| v.to_string()).collect::<Vec<_>>()) } l.placed.len() }))
+    }).collect();
+    println!("{} levels, {} things placed; {} refused in the same words", done.iter().flatten().count(), done.iter().flatten().sum::<usize>(), done.iter().filter(|d| d.is_none()).count());
+}
+
+#[test]
+fn asked_of_a_thing() {
+    let (mut m, mut d) = (Mem::new(), Dice(31));
+    let mp: Mp = &mut *m;
+    let ways = [Made::default(), Made { mass: Some(0.4), of: None }, Made { mass: None, of: Some("rubber".into()) }];
+    let n: usize = built().iter().map(|b| ways.iter().map(|w| {
+        let mut k = Keep::default();
+        let (a, c) = (give_asset(&mut k, b), give_made(&mut k, w));
+        assert_eq!(relay_art::physics::ask::thing(b, w).to_string(), json_text(&unsafe { phys_thing(mp, a, &c, 1) }), "{} {w:?}", b.finished.name);
+    }).count()).sum();
+    for i in 0..2000 {
+        let p: Vec<[f64; 2]> = (0..d.roll() as usize % 20).map(|_| { let p = [d.from(-1., 1.), d.from(-1., 1.)]; if i % 3 == 0 { p.map(|x| (x * 3.).round() / 3.) } else { p } }).collect();
+        let mut k = Keep::default();
+        let c = unsafe { phys_round_floor(mp, k.list(p.clone())) };
+        assert_eq!(bits(relay_art::physics::ask::round(&p).as_flattened()), bits(c.get().as_flattened()), "{p:?}");
+    }
+    assert_eq!(relay_art::physics::SPEC, unsafe { std::ffi::CStr::from_ptr((&raw const phys_SPEC).cast()) }.to_str().unwrap());
+    println!("{n} things asked");
 }
 
 // ---- worlds

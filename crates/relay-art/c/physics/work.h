@@ -23,3 +23,16 @@ static inline void put_d3(JsonOut *o, const char *key, D3 v) { json_key(o, key);
 const Struck *phys_hardest(const Strucks *all);
 /// A thing's triangles as they stand; `at` may be NULL.
 PhTris phys_soup(Mem *m, const Mesh *mesh, const DPose *at);
+/// A list of its own, to be added to: others may hold the one there is.
+#define OWNED(m, L) do { __typeof__(L) own_ = {0}; for (size_t i_ = 0; i_ < (L).n; i_++) PUSH(m, own_, (L).p[i_]); (L) = own_; } while (0)
+PhMade phys_made(Mem *m, const RMade *of);
+/// Faces of a built asset put on a figure, `hangs` one a point. What it is painted with comes with it, under a name of its own where the
+/// figure has another of that name. The figure's lists are its own to add to.
+void phys_put_on(Mem *m, Figure *f, Mesh mesh, const PhAsset *a, Hangs hangs, const PhShop *shop);
+/// A chain or a rope between two places of a sim: its links as bodies from `a` to `b`, `long_` in all.
+typedef struct { PhBodies bodies; double step; PhDress look; } PhSlung;
+bool phys_between(Mem *m, const RLinks *of, const PhAsset *link, D3 a, D3 b, double long_, PhSlung *out, const char **why);
+/// The upper end of a link, where its bone is.
+static inline DPose phys_top(const DPose *at, double step) { return (DPose){dpose_point(at, DUP(step / 2.)), at->q}; }
+Hang phys_shifted(Hang h, size_t by);                                    // the same on bones so many further on
+void phys_wrong(PhWrong *w, RSpan at, const char *why, const char *fix);

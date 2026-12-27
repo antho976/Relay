@@ -160,7 +160,7 @@ static bool gap(const Pair *p, PhHint *hint, double most_, PhGap *out) {
     *out = (PhGap){-best.d, best.w, a, dmad(a, best.w, -best.d)};
     return true;
 }
-bool meet_gap(const Convex *a, const Convex *b, const D33 *turned, D3 x, PhHint *hint, double most_, PhGap *out) {
+bool phmeet_gap(const Convex *a, const Convex *b, const D33 *turned, D3 x, PhHint *hint, double most_, PhGap *out) {
     Pair p = {a, b, *turned, x};
     return gap(&p, hint, most_, out);
 }
@@ -245,15 +245,15 @@ static void points(Mem *m, MeetRoom *room, const Pair *p, const PhGap *g, double
         if (flat < 0.98 && one.d < near - size) found->n = 0;
         PUSH(m, *found, one);
     }
-    out->count = meet_few(*found, out->n, out->p);
+    out->count = phmeet_few(*found, out->n, out->p);
 }
-bool meet_pieces(Mem *m, MeetRoom *room, const Convex *a, const Convex *b, const D33 *turned, D3 x, PhHint *hint, double most_, PhMeeting *out) {
+bool phmeet_pieces(Mem *m, MeetRoom *room, const Convex *a, const Convex *b, const D33 *turned, D3 x, PhHint *hint, double most_, PhMeeting *out) {
     Pair p = {a, b, *turned, x}; PhGap g;
     if (!gap(&p, hint, most_ + a->r + b->r, &g)) return false;
     points(m, room, &p, &g, most_, out);
     return true;
 }
-bool meet_side(Mem *m, MeetRoom *room, const Convex *t, const Convex *b, const D33 *turned, D3 x, double most_, PhMeeting *out) {
+bool phmeet_side(Mem *m, MeetRoom *room, const Convex *t, const Convex *b, const D33 *turned, D3 x, double most_, PhMeeting *out) {
     Pair p = {t, b, *turned, x};
     D3 own = AT(t->sides, 0).n, mid = dadd(d33_on(turned, b->middle), x), c = dsub(mid, t->middle);
     double middle = ddot(own, dsub(mid, AT(t->p, 0)));
@@ -288,7 +288,7 @@ static double by_how(const FewBy *f, int turn, const PhPoint *q) {
         }
     }
 }
-size_t meet_few(PhPoints p, D3 n, PhPoint out[4]) {
+size_t phmeet_few(PhPoints p, D3 n, PhPoint out[4]) {
     if (p.n <= 4) { copy(out, p.p, p.n * sizeof *out); return p.n; }
     FewBy f = {.n = n, .far = 1e-9, .least = MOST_D, .mid = D0};
     for (size_t i = 0; i < p.n; i++) {

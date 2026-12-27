@@ -224,7 +224,7 @@ static bool on_floor(Mem *m, PhPoints *p, const Convex *c, const D33 *t, D3 x, d
     }
     if (!p->n) return false;
     out->n = DUP(1.);
-    out->count = meet_few(*p, out->n, out->p);
+    out->count = phmeet_few(*p, out->n, out->p);
     return true;
 }
 
@@ -261,7 +261,7 @@ static void look_pair(World *w, Work *k, uint32_t i, uint32_t j) {
             const PhTouch *was = found(&o->old, key);
             PhHint hint = {0}; PhMeeting g;
             if (was) hint = was->hint;
-            if (meet_pieces(w->mem, &k->meet, ca, cb, &m, x, &hint, most_, &g)) PUSH(w->mem, k->out, touch_new(key, &g, a, ma, b, mb, hint, was, friction, bounce, roll));
+            if (phmeet_pieces(w->mem, &k->meet, ca, cb, &m, x, &hint, most_, &g)) PUSH(w->mem, k->out, touch_new(key, &g, a, ma, b, mb, hint, was, friction, bounce, roll));
         }
     }
 }
@@ -271,13 +271,13 @@ static void look_ground(World *w, Work *k, size_t gi, const PhBody *b, const D33
     shape_box(cb, mb, x, &lo, &hi);
     for (int c = 0; c < 3; c++) if (g->lo.c[c] > hi.c[c] + most_ || g->hi.c[c] < lo.c[c] - most_) return;
     k->hit.n = k->ways.n = k->all.n = k->of.n = 0;
-    ground_near(m, g, d3(lo.c[0] - most_, lo.c[1] - most_, lo.c[2] - most_), d3(hi.c[0] + most_, hi.c[1] + most_, hi.c[2] + most_), &k->hit);
+    terrain_near(m, g, d3(lo.c[0] - most_, lo.c[1] - most_, lo.c[2] - most_), d3(hi.c[0] + most_, hi.c[1] + most_, hi.c[2] + most_), &k->hit);
     sort_numbers(k->hit.p, k->hit.n);
     // Met triangles that push the same way are one flat side.
     for (size_t i = 0; i < k->hit.n; i++) {
         size_t t = k->hit.p[i]; PhMeeting met;
-        if (!meet_side(m, &k->meet, &g->tris.p[t], cb, mb, x, most_, &met) || !met.count) continue;
-        if (!ground_meets(g, t, dmad(met.p[0].at, met.n, -met.p[0].d * 0.5), met.n)) continue;
+        if (!phmeet_side(m, &k->meet, &g->tris.p[t], cb, mb, x, most_, &met) || !met.count) continue;
+        if (!terrain_meets(g, t, dmad(met.p[0].at, met.n, -met.p[0].d * 0.5), met.n)) continue;
         size_t way = 0;
         while (way < k->ways.n && !(ddot(k->ways.p[way], met.n) > 0.996)) way++;
         if (way == k->ways.n) PUSH(m, k->ways, met.n);
@@ -292,7 +292,7 @@ static void look_ground(World *w, Work *k, size_t gi, const PhBody *b, const D33
             if (fresh) PUSH(m, k->seen, k->all.p[i]);
         }
         PhMeeting met = {.n = k->ways.p[way]};
-        met.count = meet_few(k->seen, met.n, met.p);
+        met.count = phmeet_few(k->seen, met.n, met.p);
         uint32_t key[4] = {FLOOR + 1 + (uint32_t)gi, (uint32_t)way, j, sb};
         PUSH(m, k->out, touch_new(key, &met, NULL, NULL, b, mb, (PhHint){0}, found(&w->room->old, key), sqrt(land->friction * b->friction), most(land->bounce, b->bounce), b->roll));
     }
@@ -908,15 +908,15 @@ double phworld_sunk(World *w, size_t i, const Ats *others) {
         for (size_t g = 0; g < w->ground.n; g++) {
             const PhGround *land = w->ground.p[g].g;
             k->hit.n = 0;
-            ground_near(w->mem, land, d3(c.c[0] - s->reach, c.c[1] - s->reach, c.c[2] - s->reach), d3(c.c[0] + s->reach, c.c[1] + s->reach, c.c[2] + s->reach), &k->hit);
-            for (size_t t = 0; t < k->hit.n; t++) if (meet_side(w->mem, &k->meet, &AT(land->tris, k->hit.p[t]), s, &m, b->at.x, 0., &met)) deep = deeper(deep, &met);
+            terrain_near(w->mem, land, d3(c.c[0] - s->reach, c.c[1] - s->reach, c.c[2] - s->reach), d3(c.c[0] + s->reach, c.c[1] + s->reach, c.c[2] + s->reach), &k->hit);
+            for (size_t t = 0; t < k->hit.n; t++) if (phmeet_side(w->mem, &k->meet, &AT(land->tris, k->hit.p[t]), s, &m, b->at.x, 0., &met)) deep = deeper(deep, &met);
         }
         for (size_t j = 0; j < others->n; j++) {
             const PhBody *o = &AT(w->bodies, others->p[j]); D33 mo = dq_mat(o->at.q), back = d33_flip(&mo), rel = d33_mul(&back, &m); D3 x = d33_back(&mo, dsub(b->at.x, o->at.x));
             for (size_t t = 0; t < o->shapes->n; t++) {
                 const Convex *a = &o->shapes->p[t]; PhHint hint = {0};
                 if (dlen(dsub(dadd(d33_on(&rel, s->middle), x), a->middle)) > s->reach + a->reach) continue;
-                if (meet_pieces(w->mem, &k->meet, a, s, &rel, x, &hint, 0., &met)) deep = deeper(deep, &met);
+                if (phmeet_pieces(w->mem, &k->meet, a, s, &rel, x, &hint, 0., &met)) deep = deeper(deep, &met);
             }
         }
     }

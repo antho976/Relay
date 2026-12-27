@@ -246,7 +246,7 @@ static PhBonds bonds_of(Mem *mem, const Convexes *shapes, const Ids *piece, cons
         const Convex *a = &shapes->p[i], *b = &shapes->p[j]; uint32_t pa = AT(*piece, i), pb = AT(*piece, j); bool off = pa == pb;
         for (int k = 0; k < 3; k++) off = off || a->lo.c[k] > b->hi.c[k] + 0.002 || b->lo.c[k] > a->hi.c[k] + 0.002;
         PhHint hint = {0}; PhMeeting met;
-        if (off || !meet_pieces(m, &room, a, b, &one, D0, &hint, 0.002, &met)) continue;
+        if (off || !phmeet_pieces(m, &room, a, b, &one, D0, &hint, 0.002, &met)) continue;
         // As wide as the points it is held at spread.
         D3 c = D0; double r = 0.;
         for (size_t k = 0; k < met.count; k++) c = dadd(c, met.p[k].at);

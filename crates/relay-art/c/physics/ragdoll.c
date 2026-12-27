@@ -18,8 +18,8 @@ static double folds(const char *plain) {
 }
 typedef struct { size_t joint, up, limb; double strong; } Muscle;
 LIST(Muscle, Muscles);
-typedef struct { Mem *m; const Figure *f; Limbs all; NearAsk near; const char **why; } Doll;
-static size_t find(const Doll *d, const char *n) {
+typedef struct { Mem *m; const Figure *f; Limbs all; NearAsk near; const char **why; } Falling;
+static size_t find(const Falling *d, const char *n) {
     size_t j = rig_joint(d->f, n);
     if (j != NO_BONE) for (size_t i = 0; i < d->all.n; i++) for (size_t k = 0; k < d->all.p[i].bones.n; k++) if (d->all.p[i].bones.p[k] == j) return i;
     Words names = {0}; const char *has = "";
@@ -28,17 +28,16 @@ static size_t find(const Doll *d, const char *n) {
     *d->why = rig_words(d->m, "ragdoll(): no body on a bone named %s%s%s%s; it has %s", n, near ? "; did you mean " : "", near ? near : "", near ? "?" : "", has);
     return NO_BONE;
 }
-static DPoses at_frame(Mem *m, const Figure *f, const Clip *c, size_t i) { size_t last = c->frames.n - 1; return doll_poses(m, &f->joints, AT(c->frames, i < last ? i : last)); }
+static DPoses at_frame(Mem *m, const Figure *f, const Clip *c, size_t i) { size_t last = c->frames.n - 1; return flop_poses(m, &f->joints, AT(c->frames, i < last ? i : last)); }
 static double low_of(const Limbs *all, const DPoses *g) {
     double low = MOST_D;
     for (size_t i = 0; i < all->n; i++) { const Limb *l = &all->p[i]; for (size_t k = 0; k < l->shape.p.n; k++) low = least(low, dpose_point(&AT(*g, l->bone), l->shape.p.p[k]).c[2] - l->shape.r); }
     return low;
 }
-static const struct Stage FLAT = {.has_floor = true};
 
 bool phys_ragdoll(Mem *mem, const Figure *f, const Figure *flesh, Clip *c, const RRagdoll *want, NearAsk near, const LevelAsk *level, unsigned threads, const char **why) {
     if (c->looped) { *why = "ragdoll(): a clip that loops ends as it began, and a body that falls does not: clip(loop=False)"; return false; }
-    Doll d = {mem, f, doll_limbs(mem, flesh), near, why};
+    Falling d = {mem, f, flop_limbs(mem, flesh), near, why};
     const Limbs *all = &d.all;
     if (all->n < 2) { *why = "ragdoll() needs a body: bones with skin on them"; return false; }
     if (!c->frames.n) give_up("a ragdoll of a clip without frames");
@@ -56,15 +55,15 @@ bool phys_ragdoll(Mem *mem, const Figure *f, const Figure *flesh, Clip *c, const
     Mem own_, *m = &own_; mem_open(m);
     Flags free = {0}; SIZED(m, free, all->n);
     for (size_t i = 0; i < all->n; i++) { bool is = only == NO_BONE; for (size_t k = i; k != NO_BONE && !is; k = all->p[k].parent) is = k == only; free.p[i] = is; }
-    DPoses rest = doll_poses(m, &f->joints, rig_rest(m, f)), before = at_frame(m, f, c, from ? from - 1 : 0), now = at_frame(m, f, c, from), after = at_frame(m, f, c, from + 1);
-    const struct Stage *stage = c->stage ? c->stage : &FLAT;
+    DPoses rest = flop_poses(m, &f->joints, rig_rest(m, f)), before = at_frame(m, f, c, from ? from - 1 : 0), now = at_frame(m, f, c, from), after = at_frame(m, f, c, from + 1);
+    const Stage *stage = stage_of(c);
 
     // ---- the world it falls in
     size_t every = place(most(ceil(120. / fps), 1.));
     World w = phworld_new(m, threads);
-    w.dt = 1. / (fps * (double)every); w.has_floor = stage->has_floor; w.floor = (double)stage->floor;
+    w.dt = 1. / (fps * (double)every); w.has_floor = stage->floored; w.floor = (double)stage->floor;
     w.floor_friction = 0.75; w.floor_bounce = 0.02; w.loud = 0.35; w.sleeps = only == NO_BONE;
-    for (size_t i = 0; i < stage->things.n; i++) { PhGround *g = FRESH(m, PhGround); *g = ground_new(m, phys_soup(m, stage->things.p[i].mesh, NULL)); PUSH(m, w.ground, (PhLand){g, 0.7, 0.02}); }
+    for (size_t i = 0; i < stage->things.n; i++) { PhGround *g = FRESH(m, PhGround); *g = terrain_new(m, phys_soup(m, &stage->things.p[i]->mesh, NULL)); PUSH(m, w.ground, (PhLand){g, 0.7, 0.02}); }
 #define COM(l) (&(DPose){(l)->heft.at, DQ_STILL})
     double mass = -0., tall = 0.1;
     for (size_t i = 0; i < all->n; i++) { mass += all->p[i].heft.mass; tall = most(tall, AT(now, all->p[i].bone).x.c[2]); }
@@ -108,7 +107,7 @@ bool phys_ragdoll(Mem *mem, const Figure *f, const Figure *flesh, Clip *c, const
     }
     // Those that lie in each other as it stands do not push each other out: hips and a belly.
     Ats one = {0}; SIZED(m, one, 1);
-    for (size_t i = 0; i < all->n; i++) for (size_t k = 0; k < i; k++) { one.p[0] = k; if (doll_pass(all, k, i, phworld_sunk(&w, i, &one))) phworld_pass(&w, k, i); }
+    for (size_t i = 0; i < all->n; i++) for (size_t k = 0; k < i; k++) { one.p[0] = k; if (flop_pass(all, k, i, phworld_sunk(&w, i, &one))) phworld_pass(&w, k, i); }
 
     // ---- the blow: most of it where it lands, the rest over what is near, so no joint is torn
     if (dlen(want->push) > 0.) {
@@ -187,7 +186,7 @@ bool phys_ragdoll(Mem *mem, const Figure *f, const Figure *flesh, Clip *c, const
                 if (h->a < PH_FLOOR) continue;
                 bool floor = h->a == PH_FLOOR;
                 PUSH(m, hits, (Struck){phys_round(want->start + h->t, 1e3), d3(phys_round(h->at.c[0], 1e3), phys_round(h->at.c[1], 1e3), phys_round(h->at.c[2], 1e3)), f->joints.p[AT(*all, h->b).bone].name,
-                    floor ? "floor" : AT(stage->things, h->a - PH_FLOOR - 1).name, {"flesh", floor ? "floor" : ""}, phys_round(h->speed, 100.), phys_round(h->push, 100.)});
+                    floor ? "floor" : AT(stage->things, h->a - PH_FLOOR - 1)->name, {"flesh", floor ? "floor" : ""}, phys_round(h->speed, 100.), phys_round(h->push, 100.)});
             }
         }
         // What hardly moves is let hardly move: a limb that is pinned would tremble.
@@ -224,20 +223,20 @@ bool phys_ragdoll(Mem *mem, const Figure *f, const Figure *flesh, Clip *c, const
                 DPose l = out.p[i].p[n];
                 if (parent != NO_BONE) { DPose back = dpose_undo(&AT(g, parent)); l = dpose_then(&back, &l); }
                 if (all->p[n].parent != NO_BONE) l.x = wide(AT(was, j).t);
-                local = doll_trs(l.x, dq_norm(l.q));
+                local = flop_trs(l.x, dq_norm(l.q));
                 local.s = AT(was, j).s;
             // Fingers and toes let go; the root stays where it fell.
             } else if (lasts || parent == NO_BONE) local = parent == NO_BONE && !lasts ? AT(was, j) : AT(clip, j);
             else local = trs_mix(&AT(was, j), &AT(still, j), (float)smooth(t / (want->fade + 0.3)));
-            DPose l = doll_pose(&local);
+            DPose l = flop_pose(&local);
             PUSH(m, g, parent == NO_BONE ? l : dpose_then(&AT(g, parent), &l));
             PUSH(mem, own, local);
         }
         // Led back into the clip, or into the pose it is to end in.
         if (want->back.is) { float k = (float)smooth((t / want->back.v - 0.35) / 0.65); for (size_t j = 0; j < own.n; j++) own.p[j] = trs_mix(&own.p[j], &AT(clip, j), k); }
         // Bone by bone between two poses its feet would go under the floor.
-        if (want->back.is && stage->has_floor && free.p[0]) {
-            DPoses there = doll_poses(m, &f->joints, own), meant = doll_poses(m, &f->joints, clip);
+        if (want->back.is && stage->floored && free.p[0]) {
+            DPoses there = flop_poses(m, &f->joints, own), meant = flop_poses(m, &f->joints, clip);
             double sunk = most(least((double)stage->floor, low_of(all, &meant)) - low_of(all, &there), 0.);
             size_t j = all->p[0].bone, up = f->joints.p[j].parent; Dq q = up == NO_BONE ? DQ_STILL : AT(there, up).q;
             if (sunk > 0.) own.p[j].t = thin(dadd(wide(own.p[j].t), dq_turn(dq_inv(q), DUP(sunk))));
@@ -265,17 +264,17 @@ bool phys_ragdoll(Mem *mem, const Figure *f, const Figure *flesh, Clip *c, const
     for (size_t i = 0; i < c->did.n; i++) PUSH(mem, did, c->did.p[i]);
     PUSH(mem, did, written(mem, &o));
     c->did = did;
-    struct Baked *b = FRESH(mem, struct Baked); Strucks heard_ = {0}; Words notes = {0};
-    if (c->physics) *b = *c->physics;
-    for (size_t i = 0; i < b->hits.n; i++) PUSH(mem, heard_, b->hits.p[i]);
-    for (size_t i = 0; i < hits.n; i++) PUSH(mem, heard_, hits.p[i]);
-    for (size_t i = 0; i < b->notes.n; i++) PUSH(mem, notes, b->notes.p[i]);
-    if (!quiet && !lasts) PUSH(mem, notes, rig_words(mem, "the body still moves at the end, %.1f s: seconds= says longer", end));
-    float start = (float)want->start;
-    b->from[0] = b->has_from ? leastf(b->from[0], start) : start;
+    PhSaid had = phys_said(c), *said = FRESH(mem, PhSaid);
+    *said = (PhSaid){.broke = had.broke};
+    for (size_t i = 0; i < had.hits.n; i++) PUSH(mem, said->hits, had.hits.p[i]);
+    for (size_t i = 0; i < hits.n; i++) PUSH(mem, said->hits, hits.p[i]);
+    for (size_t i = 0; i < had.notes.n; i++) PUSH(mem, said->notes, had.notes.p[i]);
+    if (!quiet && !lasts) PUSH(mem, said->notes, rig_words(mem, "the body still moves at the end, %.1f s: seconds= says longer", end));
+    struct Baked *b = FRESH(mem, struct Baked); float start = (float)want->start;
+    b->from[0] = c->physics && c->physics->has_from ? leastf(c->physics->from[0], start) : start;
     b->from[1] = lasts ? (float)end : 3.40282347e+38f;
     b->has_from = true;
-    b->hits = heard_; b->notes = notes;
+    b->more = said;
     c->physics = b;
     mem_close(m);
     return true;

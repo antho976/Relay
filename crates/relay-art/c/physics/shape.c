@@ -683,7 +683,7 @@ static size_t split(Split *s, size_t from, size_t to) {
     AT(g->nodes, at).count = 0;
     return at;
 }
-PhGround ground_new(Mem *mem, PhTris all) {
+PhGround terrain_new(Mem *mem, PhTris all) {
     PhGround g = {0};
     Mem own_, *m = &own_; mem_open(m);
     PhTris t = {0};
@@ -726,7 +726,7 @@ PhGround ground_new(Mem *mem, PhTris all) {
     mem_close(m);
     return g;
 }
-void ground_near(Mem *m, const PhGround *g, D3 lo, D3 hi, PhLongs *out) {
+void terrain_near(Mem *m, const PhGround *g, D3 lo, D3 hi, PhLongs *out) {
     if (!g->nodes.n) return;
     uint32_t stack[128]; size_t n = 1;
     stack[0] = 0;
@@ -744,7 +744,7 @@ void ground_near(Mem *m, const PhGround *g, D3 lo, D3 hi, PhLongs *out) {
     }
 }
 static D3 square_to(D3 v, D3 along) { return dunit(dsub(v, dmul(along, ddot(v, along)))); }
-bool ground_meets(const PhGround *g, size_t t, D3 at, D3 n) {
+bool terrain_meets(const PhGround *g, size_t t, D3 at, D3 n) {
     const Convex *c = &AT(g->tris, t); const PhOver *over = &AT(g->over, t);
     D3 own = AT(c->sides, 0).n;
     double d = ddot(n, own);
@@ -761,9 +761,9 @@ bool ground_meets(const PhGround *g, size_t t, D3 at, D3 n) {
     }
     return false;
 }
-bool ground_under(Mem *m, const PhGround *g, D3 p, double *z) {
+bool terrain_under(Mem *m, const PhGround *g, D3 p, double *z) {
     PhLongs near = {0}; bool is = false;
-    ground_near(m, g, d3(p.c[0], p.c[1], g->lo.c[2] - 1.), p, &near);
+    terrain_near(m, g, d3(p.c[0], p.c[1], g->lo.c[2] - 1.), p, &near);
 #define SIDE(a, b) ((b.c[0] - a.c[0]) * (p.c[1] - a.c[1]) - (b.c[1] - a.c[1]) * (p.c[0] - a.c[0]))
     for (size_t i = 0; i < near.n; i++) {
         const D3 *t = AT(g->tris, near.p[i]).p.p; D3 a = t[0], b = t[1], c = t[2];

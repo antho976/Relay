@@ -52,11 +52,11 @@ LIST(PhNode, PhNodes);
 typedef struct { bool is[3]; D3 way[3]; } PhOver;           // over each edge the way out of the triangle there, where it bends outward
 LIST(PhOver, PhOvers);
 typedef struct { Convexes tris; PhOvers over; PhNodes nodes; Ids order; D3 lo, hi; } PhGround;
-PhGround ground_new(Mem *m, PhTris t);
-void ground_near(Mem *m, const PhGround *g, D3 lo, D3 hi, PhLongs *out);    // those whose box meets another, put behind what is there
+PhGround terrain_new(Mem *m, PhTris t);
+void terrain_near(Mem *m, const PhGround *g, D3 lo, D3 hi, PhLongs *out);    // those whose box meets another, put behind what is there
 /// Whether triangle `t` is truly met at `at` along `n` (out of it): not at an edge its neighbour covers.
-bool ground_under(Mem *m, const PhGround *g, D3 p, double *z);         // how high the ground is straight under a place
-bool ground_meets(const PhGround *g, size_t t, D3 at, D3 n);
+bool terrain_under(Mem *m, const PhGround *g, D3 p, double *z);         // how high the ground is straight under a place
+bool terrain_meets(const PhGround *g, size_t t, D3 at, D3 n);
 
 // ---- contact.c: where two of them meet
 /// How they stand to each other: apart by `d` (below zero: into each other), along `n` from the first to the second.
@@ -69,9 +69,9 @@ typedef struct { D3 n; PhPoint p[4]; size_t count; } PhMeeting;
 /// Lists used again from one pair to the next.
 typedef struct { D3s base, other, next; PhPoints found; } MeetRoom;
 /// Where two pieces meet, or will within `most`, in the first's space; the second stands there at `turned`, `x`.
-bool meet_pieces(Mem *m, MeetRoom *room, const Convex *a, const Convex *b, const D33 *turned, D3 x, PhHint *hint, double most, PhMeeting *out);
+bool phmeet_pieces(Mem *m, MeetRoom *room, const Convex *a, const Convex *b, const D33 *turned, D3 x, PhHint *hint, double most, PhMeeting *out);
 /// The same for a triangle of the ground, which pushes out on its own side only.
-bool meet_side(Mem *m, MeetRoom *room, const Convex *t, const Convex *b, const D33 *turned, D3 x, double most, PhMeeting *out);
+bool phmeet_side(Mem *m, MeetRoom *room, const Convex *t, const Convex *b, const D33 *turned, D3 x, double most, PhMeeting *out);
 /// At most four, that hold as well as all: the deepest, and those that spread widest. `p` is put in another order.
-size_t meet_few(PhPoints p, D3 n, PhPoint out[4]);
-bool meet_gap(const Convex *a, const Convex *b, const D33 *turned, D3 x, PhHint *hint, double most, PhGap *out);
+size_t phmeet_few(PhPoints p, D3 n, PhPoint out[4]);
+bool phmeet_gap(const Convex *a, const Convex *b, const D33 *turned, D3 x, PhHint *hint, double most, PhGap *out);

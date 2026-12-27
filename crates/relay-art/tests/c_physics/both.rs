@@ -60,7 +60,7 @@ pub type Mp = *mut Mem;
 }
 #[repr(C)] #[derive(Clone, Copy)] pub struct Lean { pub a: usize, pub b: usize, pub at: V }
 #[repr(C)] #[derive(Clone, Copy)] pub struct CPiece { pub mesh: *const CMesh, pub mats: List<Text>, pub at: [f32; 3] }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CAsset { pub name: Text, pub mesh: *const CMesh, pub mats: List<Text>, pub pieces: List<CPiece>, pub of: *const u8 }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CAsset { pub name: Text, pub mesh: *const CMesh, pub mats: List<Text>, pub pieces: List<CPiece>, pub lo: [f32; 3], pub hi: [f32; 3], pub level: bool, pub of: *const relay_art::engine::Built }
 #[repr(C)] #[derive(Clone, Copy)] pub struct CMade { pub has_mass: bool, pub mass: f64, pub of: Text }
 #[repr(C)] #[derive(Clone, Copy)] pub struct CLook { pub mesh: CMesh, pub mats: List<Text>, pub at: V }
 #[repr(C)] #[derive(Clone, Copy)] pub struct CThing {
@@ -94,11 +94,11 @@ extern "C" {
     pub fn convex_under(c: *const CConvex, m: *const D33, x: D3, z: f64, at: *mut D3) -> f64;
     pub fn convex_lumps(m: Mp, t: List<[u32; 3]>, part: *const List<u32>, p: List<[f32; 3]>) -> Lumps;
     pub fn convex_pieces(m: Mp, of: List<[V; 3]>, from: List<u32>, most: usize, threads: u32) -> List<CConvex>;
-    pub fn ground_new(m: Mp, t: List<[V; 3]>) -> CGround;
-    pub fn ground_near(m: Mp, g: *const CGround, lo: D3, hi: D3, out: *mut List<u64>);
-    pub fn ground_meets(g: *const CGround, t: usize, at: D3, n: D3) -> bool;
-    pub fn meet_pieces(m: Mp, room: *mut MeetRoom, a: *const CConvex, b: *const CConvex, turned: *const D33, x: D3, hint: *mut CHint, most: f64, out: *mut CMeeting) -> bool;
-    pub fn meet_side(m: Mp, room: *mut MeetRoom, a: *const CConvex, b: *const CConvex, turned: *const D33, x: D3, most: f64, out: *mut CMeeting) -> bool;
+    pub fn terrain_new(m: Mp, t: List<[V; 3]>) -> CGround;
+    pub fn terrain_near(m: Mp, g: *const CGround, lo: D3, hi: D3, out: *mut List<u64>);
+    pub fn terrain_meets(g: *const CGround, t: usize, at: D3, n: D3) -> bool;
+    pub fn phmeet_pieces(m: Mp, room: *mut MeetRoom, a: *const CConvex, b: *const CConvex, turned: *const D33, x: D3, hint: *mut CHint, most: f64, out: *mut CMeeting) -> bool;
+    pub fn phmeet_side(m: Mp, room: *mut MeetRoom, a: *const CConvex, b: *const CConvex, turned: *const D33, x: D3, most: f64, out: *mut CMeeting) -> bool;
     pub fn phworld_new(m: Mp, threads: u32) -> CWorld;
     pub fn phworld_copy(m: Mp, w: *const CWorld) -> CWorld;
     pub fn phworld_pass(w: *mut CWorld, a: usize, b: usize);
@@ -264,7 +264,7 @@ pub fn give_world(m: Mp, k: &mut Keep, w: &World, threads: u32) -> CWorld {
     (c.bodies, c.joints) = (own(m, bodies), own(m, joints));
     (c.gravity, c.wind, c.has_floor, c.has_water, c.floor, c.water) = (w.gravity, w.wind, w.floor.is_some(), w.water.is_some(), w.floor.unwrap_or(0.), w.water.unwrap_or(0.));
     (c.floor_is, c.time, c.dt, c.steps, c.sleeps, c.loud) = ([w.floor_is.0, w.floor_is.1], w.time, w.dt, w.steps, w.sleeps, w.loud);
-    let ground = w.ground.iter().map(|g| { let t: Vec<[V; 3]> = g.0.tris.iter().map(|t| [t.p[0], t.p[1], t.p[2]]).collect(); let l = k.list(t); Land { g: k.one(unsafe { ground_new(m, l) }), friction: g.1, bounce: g.2 } }).collect();
+    let ground = w.ground.iter().map(|g| { let t: Vec<[V; 3]> = g.0.tris.iter().map(|t| [t.p[0], t.p[1], t.p[2]]).collect(); let l = k.list(t); Land { g: k.one(unsafe { terrain_new(m, l) }), friction: g.1, bounce: g.2 } }).collect();
     c.ground = own(m, ground);
     for (a, b) in &w.apart { unsafe { phworld_pass(&mut c, *a as usize, *b as usize) } }
     c
@@ -328,7 +328,7 @@ pub fn room() -> MeetRoom { MeetRoom([List { p: null_mut(), n: 0, cap: 0 }; 4]) 
 pub fn give_asset(k: &mut Keep, b: &relay_art::engine::Built) -> *const CAsset {
     let mesh = k.mesh(&b.finished.mesh);
     let pieces = b.pieces.iter().map(|(p, at)| { let m = k.mesh(&p.finished.mesh); CPiece { mesh: k.one(m), mats: k.texts(&p.finished.mats), at: *at } }).collect();
-    let a = CAsset { name: k.text(&b.finished.name), mesh: k.one(mesh), mats: k.texts(&b.finished.mats), pieces: k.list(pieces), of: null() };
+    let a = CAsset { name: k.text(&b.finished.name), mesh: k.one(mesh), mats: k.texts(&b.finished.mats), pieces: k.list(pieces), lo: b.report.bbox_min, hi: b.report.bbox_max, level: false, of: b };
     k.one(a)
 }
 pub fn give_made(k: &mut Keep, m: &Made) -> CMade { CMade { has_mass: m.mass.is_some(), mass: m.mass.unwrap_or(0.), of: m.of.as_ref().map_or(null(), |s| k.text(s)) } }
@@ -384,19 +384,20 @@ use relay_art::rig::{Clip, Figure};
 #[repr(C)] #[derive(Clone, Copy)] pub struct SBody { pub bone: Text, pub capsule: bool, pub a: V, pub b: V, pub radius: f64, pub mass: f64 }
 #[repr(C)] #[derive(Clone, Copy)] pub struct SJoint { pub bone: Text, pub on: Text, pub frame: Q, pub ang: [[f64; 2]; 3] }
 #[repr(C)] #[derive(Clone, Copy)] pub struct CSaid { pub bodies: List<SBody>, pub joints: List<SJoint>, pub pass: List<[Text; 2]> }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CStageThing { pub name: Text, pub mesh: *const CMesh }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CStage { pub has_floor: bool, pub floor: f32, pub things: List<CStageThing>, pub loose: List<usize> }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CStage { pub has_floor: bool, pub floor: f32, pub things: List<*const u8>, pub loose: List<usize> }
 #[repr(C)] #[derive(Clone, Copy)] pub struct CStruck { pub t: f64, pub at: V, pub bone: Text, pub on: Text, pub stuff: [Text; 2], pub speed: f64, pub push: f64 }
 #[repr(C)] #[derive(Clone, Copy)] pub struct BrokeUp { pub name: Text, pub t: f64, pub into: usize }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CBaked { pub has_from: bool, pub from: [f32; 2], pub hits: List<CStruck>, pub broke: List<BrokeUp>, pub notes: List<Text> }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CBaked { pub has_from: bool, pub from: [f32; 2], pub more: *const CSaidOf }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CSaidOf { pub hits: List<CStruck>, pub broke: List<BrokeUp>, pub notes: List<Text> }
 #[repr(C)] #[derive(Clone, Copy)] pub struct RText { pub p: *const u8, pub n: usize }
 #[repr(C)] #[derive(Clone, Copy)] pub struct ROpt<T> { pub is: bool, pub v: T }
 #[repr(C)] #[derive(Clone, Copy)] pub struct CRagdoll { pub start: f64, pub push: V, pub at: ROpt<RText>, pub fade: f64, pub only: ROpt<RText>, pub back: ROpt<f64>, pub seconds: ROpt<f64>, pub strong: f64 }
 #[repr(C)] #[derive(Clone, Copy)] pub struct CJson { pub kind: u8, pub log: u8, pub n: usize, pub p: *const u8 }
 #[repr(C)] #[derive(Clone, Copy)] pub struct CPair { pub key: *const u8, pub len: usize, pub is: CJson }
 extern "C" {
-    pub fn doll_limbs(m: Mp, f: *const CFigure) -> List<CLimb>;
-    pub fn doll_said(m: Mp, f: *const CFigure, out: *mut CSaid) -> bool;
+    pub fn stage_put(m: Mp, s: *mut CStage, name: Text, mesh: *const CMesh, made: bool);
+    pub fn flop_limbs(m: Mp, f: *const CFigure) -> List<CLimb>;
+    pub fn flop_said(m: Mp, f: *const CFigure, out: *mut CSaid) -> bool;
     pub fn phys_ragdoll(m: Mp, f: *const CFigure, flesh: *const CFigure, c: *mut CClip, want: *const CRagdoll, near: NearAsk, level: *const u8, threads: u32, why: *mut Text) -> bool;
 }
 pub fn rtext(s: &str) -> RText { RText { p: s.as_ptr(), n: s.len() } }
@@ -447,6 +448,7 @@ pub fn cbaked(b: Option<&CBaked>) -> Bits {
     let mut o = Bits::default();
     let Some(b) = b else { o.n(0); return o };
     if b.has_from { o.fs(&b.from.map(f64::from)) }
+    let Some(b) = (unsafe { b.more.as_ref() }) else { o.n(0); return o };
     o.n(b.hits.n); b.hits.get().iter().for_each(|h| cstruck(&mut o, h)); b.broke.get().iter().for_each(|b| { o.t(&text(b.name)); o.f(b.t); o.n(b.into) }); b.notes.get().iter().for_each(|n| o.t(&text(*n)));
     o
 }
@@ -459,9 +461,9 @@ pub fn same_clip(what: &str, r: &Clip, c: &CClip) {
     assert_eq!(r.did[r.did.len() - did.n..].iter().map(|d| d.to_string()).collect::<Vec<_>>(), did.get().iter().map(json_text).collect::<Vec<_>>(), "{what}: did");
     same(&format!("{what}: blows"), &baked(&r.physics), &cbaked(unsafe { c.physics.cast::<CBaked>().as_ref() }));
 }
-pub fn give_stage(k: &mut Keep, s: &relay_art::rig::stage::Stage) -> *const CStage {
-    let things = s.things.iter().map(|t| { let m = k.mesh(&t.mesh); CStageThing { name: k.text(&t.name), mesh: k.one(m) } }).collect();
-    let c = CStage { has_floor: s.floor.is_some(), floor: s.floor.unwrap_or(0.), things: k.list(things), loose: k.list(s.loose.clone()) };
+pub fn give_stage(m: Mp, k: &mut Keep, s: &relay_art::rig::stage::Stage) -> *const CStage {
+    let mut c = CStage { has_floor: s.floor.is_some(), floor: s.floor.unwrap_or(0.), things: super::rig::none(), loose: k.list(s.loose.clone()) };
+    for t in &s.things { let mesh = k.mesh(&t.mesh); unsafe { stage_put(m, &mut c, k.text(&t.name), &mesh, false) } }
     k.one(c)
 }
 /// One clip let go on both; what the Rust came to, or why not.
@@ -469,7 +471,7 @@ pub fn let_go(what: &str, f: &Figure, c: &Clip, want: &Ragdoll, threads: u32) ->
     let (mut m, mut k) = (Mem::new(), Keep::default());
     let hairless = f.unhaired();
     let (cf, ch, mut cc) = (k.figure(f), k.figure(&hairless), k.clip(c));
-    (cc.stage, cc.did, cc.physics) = (give_stage(&mut k, &c.stage).cast(), super::rig::none(), std::ptr::null());
+    (cc.stage, cc.did, cc.physics) = (give_stage(&mut *m, &mut k, &c.stage).cast(), super::rig::none(), std::ptr::null());
     let w = CRagdoll { start: want.start, push: want.push, at: ropt(&want.at), fade: want.fade, only: ropt(&want.only), back: fopt(want.back), seconds: fopt(want.seconds), strong: want.strong };
     let (mut why, mut said): (Text, Keep) = (null(), Keep::default());
     let mut r = c.clone();
@@ -478,4 +480,222 @@ pub fn let_go(what: &str, f: &Figure, c: &Clip, want: &Ragdoll, threads: u32) ->
     match &got { Ok(()) => assert!(is, "{what}: {}", text(why)), Err(e) => assert!(!is && *e == text(why), "{what}: {e} and {is}: {}", text(why)) }
     same_clip(what, &r, &cc);
     got.map(|()| r)
+}
+
+// ---- what the engine hands in, and what is asked with it
+use relay_art::engine::Built;
+use relay_art::physics::hang::Hung;
+use relay_art::recipe::{AssetRecipe, RecipeError, Shape};
+use relay_art::tex::Maps;
+use std::collections::HashMap;
+use std::ffi::c_void;
+#[repr(C)] #[derive(Clone, Copy)] pub struct CSpan { pub file: RText, pub line: u32, pub col: u32 }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CWrong { pub at: CSpan, pub why: Text, pub fix: Text }
+#[repr(C)] #[derive(Clone, Copy)] pub struct LinkTube { pub pts: List<V>, pub r: f64, pub seg: u32, pub closed: bool }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CShop {
+    pub of: *mut c_void, pub built: extern "C" fn(*mut c_void, Text) -> *const CAsset, pub link: extern "C" fn(*mut c_void, *const c_void, *const LinkTube, *mut CWrong) -> *const CAsset,
+    pub same: extern "C" fn(*mut c_void, *const CFigure, Text, *const CAsset, Text) -> bool, pub joined: extern "C" fn(*mut c_void, Mp, *mut CFigure, Text, *const CAsset, Text), pub onto: extern "C" fn(*mut c_void, Mp, *const CAsset, Text, *mut CJson) -> bool, pub near: NearAsk,
+}
+#[repr(C)] #[derive(Clone, Copy)] pub struct CDress { pub mesh: CMesh, pub hangs: List<super::rig::CHang>, pub built: *const CAsset }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CSwung { pub of: Text, pub bones: usize, pub off: [f32; 2], pub limbs: bool, pub on: [f32; 2], pub swings: f32, pub loops: f32, pub lined: bool, pub line: f32, pub inn: List<f32>, pub ms: f32 }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CChain { pub of: Text, pub parent: Text, pub radius: f32 }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CHanged { pub joints: List<super::rig::CJoint>, pub clips: List<List<List<super::rig::CTrs>>>, pub notes: List<List<Text>>, pub looks: List<CDress>, pub chains: List<super::rig::ChainOf>, pub said: List<CSwung> }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CLevel { pub placed: List<u8>, pub said: List<CJson> }
+#[repr(C)] pub struct RWay { name: Text, is: u32, how: u32, pub size: usize }
+extern "C" {
+    pub fn recipe_read(m: Mp, way: *const RWay, from: RText, out: *mut c_void) -> bool;
+    pub fn recipe_debug(m: Mp, way: *const RWay, of: *const c_void) -> RText;
+    pub fn recipe_way_RHung() -> *const RWay;
+    pub fn recipe_way_RHungs() -> *const RWay;
+    pub fn recipe_way_RSim() -> *const RWay;
+    pub fn recipe_way_RPlaceds() -> *const RWay;
+    pub fn recipe_way_RFalls() -> *const RWay;
+    pub fn json_read(m: Mp, text: *const u8, n: usize, out: *mut CJson, wrong: *mut c_void) -> bool;
+    pub fn phys_hanged(m: Mp, f: *const CFigure, flesh: *const CFigure, hung: List<u8>, shop: *const CShop, threads: u32, out: *mut CHanged, w: *mut CWrong) -> bool;
+    pub fn phys_onto(m: Mp, h: *const CHanged, f: *mut CFigure, shop: *const CShop);
+    pub fn phys_figure(m: Mp, name: RText, at: CSpan, s: *const c_void, shop: *const CShop, threads: u32, out: *mut CFigure, w: *mut CWrong) -> bool;
+    pub fn phys_level(m: Mp, placed: List<u8>, falls: List<u8>, shop: *const CShop, threads: u32, out: *mut CLevel, w: *mut CWrong) -> bool;
+    pub fn phys_holds(m: Mp, placed: List<u8>, shop: *const CShop, seconds: f64, threads: u32) -> CJson;
+    pub fn phys_thing(m: Mp, a: *const CAsset, made: *const CMade, threads: u32) -> CJson;
+    pub fn phys_round_floor(m: Mp, p: List<[f64; 2]>) -> List<[f64; 2]>;
+    pub static phys_SPEC: [std::ffi::c_char; 1];
+}
+/// A thing of a recipe as the C has it, from how the Rust writes it.
+pub fn read_in(m: Mp, way: *const RWay, t: &str) -> Vec<u64> {
+    let mut v = vec![0u64; unsafe { (*way).size }.div_ceil(8)];
+    assert!(unsafe { recipe_read(m, way, rtext(Box::leak(t.to_string().into_boxed_str())), v.as_mut_ptr().cast()) }, "the C cannot read {t}");
+    v
+}
+#[repr(C)] #[derive(Clone, Copy)] pub struct CPlaced { pub mesh: RText, pub at: V, pub rot: V, pub kind: RText, pub props: CJson, pub span: CSpan }
+/// What stands in a level; its properties are JSON, which `recipe_read` does not read out of the Rust's writing.
+pub fn give_placed(m: Mp, k: &mut Keep, all: &[relay_art::recipe::Placed]) -> List<u8> {
+    let own = |s: &str| rtext(Box::leak(s.to_string().into_boxed_str()));
+    let v = all.iter().map(|p| {
+        let (t, mut props, mut wrong) = (own(&serde_json::Value::Object(p.props.clone()).to_string()), CJson { kind: 0, log: 0, n: 0, p: null() }, [0u64; 32]);
+        assert!(unsafe { json_read(m, t.p, t.n, &mut props, wrong.as_mut_ptr().cast()) });
+        CPlaced { mesh: own(&p.mesh), at: p.at, rot: p.rot, kind: own(&p.kind), props, span: CSpan { file: own(&p.span.file.to_string()), line: p.span.line, col: p.span.col } }
+    }).collect();
+    let l: List<CPlaced> = k.list(v);
+    List { p: l.p.cast(), n: l.n, cap: l.cap }
+}
+pub fn give_baked(k: &mut Keep, b: &Baked) -> *const CBaked {
+    let hits = b.hits.iter().map(|h| CStruck { t: h.t, at: h.at, bone: k.text(&h.bone), on: k.text(&h.on), stuff: [k.text(&h.stuff[0]), k.text(&h.stuff[1])], speed: h.speed, push: h.push }).collect();
+    let broke = b.broke.iter().map(|b| BrokeUp { name: k.text(&b.0), t: b.1, into: b.2 }).collect();
+    let more = CSaidOf { hits: k.list(hits), broke: k.list(broke), notes: k.texts(&b.notes) };
+    let more = k.one(more);
+    k.one(CBaked { has_from: b.from.is_some(), from: b.from.unwrap_or_default(), more })
+}
+pub fn listed(v: &[u64]) -> List<u8> { unsafe { *v.as_ptr().cast() } }
+fn rstring(t: RText) -> String { if t.n == 0 { String::new() } else { unsafe { std::str::from_utf8(std::slice::from_raw_parts(t.p, t.n)) }.unwrap().into() } }
+pub struct Shop { assets: HashMap<String, *const CAsset>, links: Vec<(AssetRecipe, Arc<Built>)>, keep: Keep }
+extern "C" fn shop_built(of: *mut c_void, name: Text) -> *const CAsset { unsafe { &*of.cast::<Shop>() }.assets.get(&text(name)).copied().unwrap_or(null()) }
+extern "C" fn shop_link(of: *mut c_void, h: *const c_void, t: *const LinkTube, w: *mut CWrong) -> *const CAsset {
+    let mut m = Mem::new();
+    let who = if h.is_null() { None } else { Some(rstring(unsafe { recipe_debug(&mut *m, recipe_way_RHung(), h) })) };
+    let (s, t) = unsafe { (&mut *of.cast::<Shop>(), &*t) };
+    let bits = |p: &[V]| -> Vec<u64> { p.iter().flatten().map(|x| super::mesh::d(*x)).collect() };
+    let found = s.links.iter().find(|(r, _)| who.as_ref().is_none_or(|w| w.contains(&format!("name: {:?}", r.name.strip_suffix("_link").unwrap()))) && matches!(&r.parts[0].shape, Shape::Tube { pts, radii, seg, closed, .. } if bits(pts) == bits(t.pts.get()) && radii.iter().all(|r| *r == t.r) && *seg == t.seg && *closed == t.closed)).map(|l| l.1.clone());
+    match found { Some(b) => give_asset(&mut s.keep, Box::leak(Box::new(b))), None => { unsafe { (*w).why = s.keep.text(&format!("THE RUST MADE NO SUCH LINK, but {:?}", s.links.iter().map(|l| &l.0.parts[0].shape).collect::<Vec<_>>())) }; null() } }
+}
+fn maps_of(f: *const CFigure) -> Option<&'static Arc<Maps>> { unsafe { (*f).maps.cast::<Arc<Maps>>().as_ref() } }
+extern "C" fn shop_same(_: *mut c_void, f: *const CFigure, name: Text, a: *const CAsset, mat: Text) -> bool {
+    let own = unsafe { &*(*a).of }.finished.maps.as_ref().and_then(|m| m.of(&text(mat)).cloned());
+    match (maps_of(f).and_then(|m| m.of(&text(name))), own.as_ref()) { (None, None) => true, (Some(a), Some(b)) => a.files.len() == b.files.len() && a.files.iter().zip(&b.files).all(|(a, b)| a.1 == b.1), _ => false }
+}
+extern "C" fn shop_joined(_: *mut c_void, _: Mp, f: *mut CFigure, name: Text, a: *const CAsset, mat: Text) {
+    let Some(own) = unsafe { &*(*a).of }.finished.maps.as_ref().and_then(|m| m.of(&text(mat)).cloned()) else { return };
+    let own = Maps { material: text(name), others: Vec::new(), ..own };
+    let all = match maps_of(f) { None => own, Some(m) => { let mut m = (**m).clone(); m.others.push(Arc::new(own)); m } };
+    unsafe { (*f).maps = Box::leak(Box::new(Arc::new(all))) as *const Arc<Maps> as *const c_void }
+}
+extern "C" fn shop_onto(_: *mut c_void, m: Mp, a: *const CAsset, mat: Text, to: *mut CJson) -> bool {
+    let Some(s) = unsafe { &*(*a).of }.stuffs.iter().find(|s| s.name == text(mat)) else { return false };
+    let Some(to) = (unsafe { to.as_mut() }) else { return true };
+    let mut v: serde_json::Value = serde_json::from_str(&json_text(to)).unwrap();
+    s.onto(&mut v);
+    let t: &'static str = Box::leak(v.to_string().into_boxed_str());
+    let mut wrong = [0u64; 32];
+    assert!(unsafe { json_read(m, t.as_ptr(), t.len(), to, wrong.as_mut_ptr().cast()) });
+    true
+}
+impl Shop {
+    pub fn new(built: &HashMap<String, Arc<Built>>, level: &dyn Fn(&str) -> bool, links: Vec<(AssetRecipe, Arc<Built>)>) -> Box<Shop> {
+        let mut keep = Keep::default();
+        let assets = built.iter().map(|(n, b)| { let mut a = unsafe { *give_asset(&mut keep, b) }; a.level = level(n); (n.clone(), keep.one(a)) }).collect();
+        Box::new(Shop { assets, links, keep })
+    }
+    pub fn give(&mut self) -> CShop {
+        let near = NearAsk { of: (&raw mut self.keep).cast(), near: Some(super::rig::near) };
+        CShop { of: (self as *mut Shop).cast(), built: shop_built, link: shop_link, same: shop_same, joined: shop_joined, onto: shop_onto, near }
+    }
+    pub fn asset(&self, n: &str) -> *const CAsset { self.assets[n] }
+}
+pub fn no_wrong() -> CWrong { CWrong { at: CSpan { file: RText { p: null(), n: 0 }, line: 0, col: 0 }, why: null(), fix: null() } }
+pub fn same_wrong(what: &str, e: &RecipeError, w: &CWrong) {
+    let fix = |t: Text| if t.is_null() { None } else { Some(text(t)) };
+    assert_eq!((&e.message, &e.fix, e.at.file.to_string(), e.at.line, e.at.col), (&text(w.why), &fix(w.fix), rstring(w.at.file), w.at.line, w.at.col), "{what}");
+}
+/// All that a figure may be changed in by what hangs on it, or made of by what falls.
+pub fn same_figure(what: &str, r: &Figure, c: &CFigure) {
+    assert_eq!(r.name, text(c.name), "{what}");
+    let own: Vec<_> = r.joints.iter().map(|j| (j.name.clone(), j.parent.unwrap_or(usize::MAX), super::rig::bits(&super::rig::trs(&j.rest)))).collect();
+    let its: Vec<_> = c.joints.get().iter().map(|j| (text(j.name), j.parent, super::rig::bits(&j.rest))).collect();
+    if let Some(i) = own.iter().zip(&its).position(|(a, b)| a != b) { panic!("{what}: bone {i}: {:?} and {:?}", own[i], its[i]) }
+    assert_eq!(own.len(), its.len(), "{what}: bones");
+    let its = super::mesh::take(&c.mesh);
+    super::mesh::same(what, &r.mesh, &its);
+    assert!(r.skin.iter().map(|h| super::rig::hang_bits(&super::rig::hang(h))).eq(c.skin.get().iter().map(super::rig::hang_bits)), "{what}: skin");
+    let texts = |l: &List<Text>| l.get().iter().map(|t| text(*t)).collect::<Vec<_>>();
+    assert_eq!((&r.mats, &r.parts, &r.named, &r.notes), (&texts(&c.mats), &texts(&c.parts), &texts(&c.named), &texts(&c.notes)), "{what}: names");
+    let mats: List<CJson> = List { p: c.look[0].p.cast(), n: c.look[0].n, cap: 0 };
+    assert_eq!(r.look.materials.iter().map(|m| m.to_string()).collect::<Vec<_>>(), mats.get().iter().map(json_text).collect::<Vec<_>>(), "{what}: materials");
+    let sets = |m: Option<&Maps>| m.map(|m| std::iter::once(m).chain(m.others.iter().map(|o| &**o)).map(|m| (m.material.clone(), m.files.len())).collect::<Vec<_>>());
+    assert_eq!(sets(r.maps.as_deref()), sets(maps_of(c).map(|m| &**m)), "{what}: pictures");
+    assert_eq!((r.chains.len(), r.swung.len(), r.clips.len()), (c.chains.n, c.swung.n, c.clips.n), "{what}");
+    for (a, b) in r.chains.iter().zip(c.chains.get()) { let k = unsafe { &*b.chain.cast::<CChain>() }; assert_eq!((&a.of, &a.parent, a.radius.to_bits(), &a.bones), (&text(k.of), &text(k.parent), k.radius.to_bits(), &texts(&b.bones)), "{what}: chain") }
+    let said: List<CSwung> = List { p: c.swung.p.cast(), n: c.swung.n, cap: 0 };
+    for (a, b) in r.swung.iter().zip(said.get()) { assert_eq!((&a.of, a.bones, a.off_mm, a.on_limbs_mm, a.swings_mm.to_bits(), a.loop_mm.to_bits(), a.line.is_some()), (&text(b.of), b.bones, b.off, b.limbs.then_some(b.on), b.swings.to_bits(), b.loops.to_bits(), b.lined), "{what}: said") }
+    for (a, b) in r.clips.iter().zip(c.clips.get()) {
+        assert_eq!((&a.name, a.fps, a.looped), (&text(b.name), b.fps, b.looped), "{what}: clip");
+        same_clip(&format!("{what}, {}", a.name), a, b);
+        if !a.stage.things.is_empty() || a.stage.floor != Some(0.) {
+            let s = unsafe { &*b.stage.cast::<CStage>() };
+            assert_eq!((a.stage.floor, a.stage.things.len()), (s.has_floor.then_some(s.floor), s.things.n), "{what}: stage");
+        }
+    }
+}
+/// What hangs, on both; how many bones, or why not.
+pub fn hung(what: &str, f: &Figure, hung: &[Hung], own: &(dyn Fn(&AssetRecipe) -> Result<Arc<Built>, RecipeError> + Sync), built: &HashMap<String, Arc<Built>>, threads: u32) -> Option<Figure> {
+    let (mut m, mut k) = (Mem::new(), Keep::default());
+    let mp: Mp = &mut *m;
+    let links = std::sync::Mutex::new(Vec::new());
+    let r = relay_art::physics::hang::hanged(f, hung, &|a| { let b = own(a)?; links.lock().unwrap().push((a.clone(), b.clone())); Ok(b) }, &|n| built.get(n).cloned());
+    let mut shop = Shop::new(built, &|_| false, links.into_inner().unwrap());
+    // One refused may have been so before it asked for its links, which the C asks for first of all.
+    if r.is_err() { for h in hung { for long in [0.3, 0.5] { if let Some(a) = h.own(long) { if let Ok(b) = own(&a) { shop.links.push((a, b)) } } } } }
+    let s = shop.give();
+    let mut cf = k.figure(f);
+    for (c, r) in unsafe { std::slice::from_raw_parts_mut(cf.clips.p, cf.clips.n) }.iter_mut().zip(&f.clips) { c.stage = give_stage(mp, &mut k, &r.stage).cast(); if r.physics != Baked::default() { c.physics = give_baked(&mut k, &r.physics).cast() } }
+    let ch = k.figure(&f.unhaired());
+    let of = read_in(mp, unsafe { recipe_way_RHungs() }, &format!("{hung:?}"));
+    let (mut out, mut w): (CHanged, _) = (unsafe { std::mem::zeroed() }, no_wrong());
+    let is = unsafe { phys_hanged(mp, &cf, &ch, listed(&of), &s, threads, &mut out, &mut w) };
+    match r {
+        Err(e) => { assert!(!is, "{what}: {e}"); same_wrong(what, &e, &CWrong { at: CSpan { file: rtext(Box::leak(e.at.file.to_string().into_boxed_str())), line: e.at.line, col: e.at.col }, ..w }); None }
+        Ok(h) => {
+            assert!(is, "{what}: {}", text(w.why));
+            let mut a = f.clone();
+            h.onto(&mut a);
+            unsafe { phys_onto(mp, &out, &mut cf, &s) };
+            for (c, r) in unsafe { std::slice::from_raw_parts_mut(cf.clips.p, cf.clips.n) }.iter_mut().zip(&a.clips) { if c.physics.is_null() { assert_eq!(r.physics, Baked::default()) } }
+            same_figure(what, &a, &cf);
+            Some(a)
+        }
+    }
+}
+/// A sim on both.
+pub fn simmed(what: &str, r: &relay_art::recipe::FigureRecipe, own: &dyn Fn(&AssetRecipe) -> Result<Arc<Built>, RecipeError>, built: &HashMap<String, Arc<Built>>, threads: u32) -> Option<Figure> {
+    let mut m = Mem::new();
+    let mp: Mp = &mut *m;
+    let links = std::cell::RefCell::new(Vec::new());
+    let sim = r.sim.as_deref().unwrap();
+    let a = relay_art::physics::bake::figure(r, sim, &|a| { let b = own(a)?; links.borrow_mut().push((a.clone(), b.clone())); Ok(b) }, &|n| built.get(n).cloned());
+    let mut shop = Shop::new(built, &|_| false, links.into_inner());
+    let s = shop.give();
+    let of = read_in(mp, unsafe { recipe_way_RSim() }, &format!("{sim:?}"));
+    let (mut out, mut w): (CFigure, _) = (unsafe { std::mem::zeroed() }, no_wrong());
+    let file = r.span.file.to_string();
+    let is = unsafe { phys_figure(mp, rtext(&r.name), CSpan { file: rtext(&file), line: r.span.line, col: r.span.col }, of.as_ptr().cast(), &s, threads, &mut out, &mut w) };
+    match a {
+        Err(e) => { assert!(!is, "{what}: {e}"); assert_eq!((&e.message, &e.fix.unwrap_or_default()), (&text(w.why), &text(w.fix)), "{what}"); None }
+        Ok(a) => { assert!(is, "{what}: {}", text(w.why)); same_figure(what, &a, &out); Some(a) }
+    }
+}
+/// A level on both, and whether it holds.
+pub fn levelled(what: &str, r: &relay_art::recipe::Recipe, built: &HashMap<String, Arc<Built>>, threads: u32) -> Option<relay_art::physics::place::Level> {
+    use relay_art::recipe::Collide;
+    let mut m = Mem::new();
+    let mp: Mp = &mut *m;
+    let level = |n: &str| r.assets.iter().find(|a| a.name == n).and_then(|a| a.done.as_ref()).is_some_and(|d| matches!(d.collide, Collide::Mesh | Collide::No));
+    let mut shop = Shop::new(built, &level, Vec::new());
+    let s = shop.give();
+    let get = |n: &str| built.get(n).cloned();
+    let mut k = Keep::default();
+    let (placed, falls) = (give_placed(mp, &mut k, &r.placed), read_in(mp, unsafe { recipe_way_RFalls() }, &format!("{:?}", r.falls)));
+    let (mut out, mut w): (CLevel, _) = (unsafe { std::mem::zeroed() }, no_wrong());
+    let is = unsafe { phys_level(mp, placed, listed(&falls), &s, threads, &mut out, &mut w) };
+    match relay_art::physics::place::level(r, &get) {
+        Err(e) => { assert!(!is, "{what}: {e}"); assert_eq!((&e.message, &e.fix.unwrap_or_default()), (&text(w.why), &text(w.fix)), "{what}"); None }
+        Ok(l) => {
+            assert!(is, "{what}: {}", text(w.why));
+            assert_eq!(l.said.iter().map(|v| v.to_string()).collect::<Vec<_>>(), out.said.get().iter().map(json_text).collect::<Vec<_>>(), "{what}: said");
+            assert_eq!(format!("{:?}", l.placed), rstring(unsafe { recipe_debug(mp, recipe_way_RPlaceds(), (&raw const out.placed).cast()) }), "{what}: placed");
+            for p in [&l.placed, &r.placed] {
+                let c = give_placed(mp, &mut k, p);
+                let (a, b) = (relay_art::physics::place::holds(p, r, &get, 1.5), unsafe { phys_holds(mp, c, &s, 1.5, threads) });
+                assert_eq!(a.to_string(), json_text(&b), "{what}: holds");
+            }
+            Some(l)
+        }
+    }
 }

@@ -12,8 +12,7 @@
 #include "physics/shape.h"
 #include "physics/stuff.h"
 #include "recipe/recipe.h"
-#include "rig/motion.h"
-#include "rig/rig.h"
+#include "motion/move.h"
 
 // ---- world.c
 #define PH_SKIN 0.0006                                      // how far apart two surfaces at rest are held
@@ -140,7 +139,12 @@ PhJoint phworld_joint(const World *w, size_t a, size_t b, DPose frame);     // a
 /// An asset as built: `pieces` are what shatter() made of it, each a mesh about its own middle.
 typedef struct { const Mesh *mesh; Words mats; V3 at; } PhPiece;
 LIST(PhPiece, PhPieceList);
-typedef struct { const char *name; const Mesh *mesh; Words mats; PhPieceList pieces; const void *of; } PhAsset;    // of: the caller's own
+typedef struct {
+    const char *name; const Mesh *mesh; Words mats; PhPieceList pieces;
+    V3 lo, hi;                      // its box, as its report has it
+    bool level;                     // done(collide="mesh") or "no": what is entered or walked on, and never falls
+    const void *of;                 // the caller's own
+} PhAsset;
 /// How a caller changes what a thing is taken to be: kilograms, whatever it is made of; the stuff of all of it (NULL: by its materials).
 typedef struct { bool has_mass; double mass; const char *of; } PhMade;
 typedef struct { Mesh mesh; Words mats; D3 at; } PhLook;
@@ -185,36 +189,32 @@ typedef struct {
 } Limb;
 LIST(Limb, Limbs);
 /// The bodies of a figure, the ones that others hang on first. `f` is the figure without its hair (Figure::unhaired).
-Limbs doll_limbs(Mem *m, const Figure *f);
-DPoses doll_poses(Mem *m, const Joints *j, Pose p);                     // where a pose has every joint, in the figure's space
-static inline DPose doll_pose(const Trs *t) { return (DPose){wide(t->t), dq_norm((Dq){{t->r.c[0], t->r.c[1], t->r.c[2], t->r.c[3]}})}; }
-static inline Trs doll_trs(D3 x, Dq q) { return (Trs){thin(x), {{(float)q.c[0], (float)q.c[1], (float)q.c[2], (float)q.c[3]}}, {{1.f, 1.f, 1.f}}}; }
+Limbs flop_limbs(Mem *m, const Figure *f);
+DPoses flop_poses(Mem *m, const Joints *j, Pose p);                     // where a pose has every joint, in the figure's space
+static inline DPose flop_pose(const Trs *t) { return (DPose){wide(t->t), dq_norm((Dq){{t->r.c[0], t->r.c[1], t->r.c[2], t->r.c[3]}})}; }
+static inline Trs flop_trs(D3 x, Dq q) { return (Trs){thin(x), {{(float)q.c[0], (float)q.c[1], (float)q.c[2], (float)q.c[3]}}, {{1.f, 1.f, 1.f}}}; }
 /// Whether two bodies that no joint is between pass through each other: they lie `deep` in each other as the body stands, or hang on one piece of the back.
-bool doll_pass(const Limbs *all, size_t a, size_t b, double deep);
+bool flop_pass(const Limbs *all, size_t a, size_t b, double deep);
 /// The same for an engine's own ragdoll, rounded as a file has it. A capsule: from, to, radius; a box: its middle and half sizes.
 typedef struct { const char *bone; bool capsule; D3 a, b; double radius, mass_kg; } FleshBody;
 LIST(FleshBody, FleshBodies);
 typedef struct { const char *bone, *on; Dq frame; D2 bend, side, twist; } FleshJoint;       // degrees
 LIST(FleshJoint, FleshJoints);
 typedef struct { FleshBodies bodies; FleshJoints joints; Pair2s pass; } FleshSaid;
-bool doll_said(Mem *m, const Figure *f, FleshSaid *out);                // false: it has no two bodies
+bool flop_said(Mem *m, const Figure *f, FleshSaid *out);                // false: it has no two bodies
 double phys_round(double x, double by);                                  // to so many parts of one, and no -0
 
-// ---- what a clip has of all this. `struct Stage` and `struct Baked` are those rig.h speaks of.
-typedef struct { const char *name; const Mesh *mesh; } StageThing;       // of triangles
-LIST(StageThing, StageThings);
-/// What stands round a body in a clip; `loose`: those that are carried about (from 1). A clip's NULL is a floor at 0 and nothing on it.
-struct Stage { bool has_floor; float floor; StageThings things; Ats loose; };
+// ---- what a clip has of all this: what lies behind `struct Baked`'s `more`, where there is any.
 /// What struck what, for a sound, a spark, a puff of dust: metres a second as they met, and newton seconds.
 typedef struct { double t; D3 at; const char *bone, *on, *stuff[2]; double speed, push; } Struck;
 LIST(Struck, Strucks);
 typedef struct { const char *name; double t; size_t into; } BrokeUp;
 LIST(BrokeUp, BrokeUps);
-struct Baked {
-    bool has_from; float from[2];       // from when until when bodies fall and lie as they do, and no eye for a performance applies
+typedef struct {
     Strucks hits; BrokeUps broke;
     Words notes;                        // what came out otherwise than one would want it
-};
+} PhSaid;
+static inline PhSaid phys_said(const Clip *c) { return c->physics && c->physics->more ? *(const PhSaid *)c->physics->more : (PhSaid){0}; }
 /// What one would hear of all the blows: of those at one time and between the same two the strongest, of a landslide not each pebble.
 Strucks phys_loudest(Mem *m, Strucks all);
 
@@ -222,3 +222,54 @@ Strucks phys_loudest(Mem *m, Strucks all);
 /// A clip handed over to weight (`c.ragdoll()`): from a moment on the body goes as it was going, struck or not, its muscles giving out,
 /// until it lies; or is staggered and comes back into the clip. `flesh` is the figure without its hair. False: `why`, and the clip as it was.
 bool phys_ragdoll(Mem *m, const Figure *f, const Figure *flesh, Clip *c, const RRagdoll *want, NearAsk near, const LevelAsk *level, unsigned threads, const char **why);
+
+// ---- hang.c: chains, ropes and what hangs on them
+/// Why something of a recipe cannot be: where it says so, what is wrong, and what mends it (NULL: nothing to say).
+typedef struct { RSpan at; const char *why, *fix; } PhWrong;
+/// A link of a chain, or a rope laid straight down: a tube of this radius through these points, `seg` round, its ends capped unless it is
+/// closed. An asset of one part of it, of the material `h->mat`, collide hull, ao 0, sharp 50 (Hung::own); its name is `h->name` and "_link".
+typedef struct { D3s pts; double r; uint32_t seg; bool closed; } LinkTube;
+bool phys_link(Mem *m, const RLinks *of, double long_, LinkTube *out);   // false: it is of an asset
+/// What the engine has and does, handed in; asked from one thread only. What is NULL is not asked for.
+typedef struct {
+    void *of;
+    const PhAsset *(*built)(void *of, const char *name);                 // an asset of the recipe; NULL when it builds none of that name
+    const PhAsset *(*link)(void *of, const RHung *h, const LinkTube *t, PhWrong *w);     // built, or NULL and why not
+    /// Whether the pictures a figure has for the material `name` are those the asset has for its `mat`; none and none are the same.
+    bool (*same)(void *of, const Figure *f, const char *name, const PhAsset *a, const char *mat);
+    /// The asset's pictures for `mat` put with the figure's own (`f->maps`), for the material `name`; nothing when it has none.
+    void (*joined)(void *of, Mem *m, Figure *f, const char *name, const PhAsset *a, const char *mat);
+    /// Whether the asset has a stuff of its own for `mat` (glass on a lamp), and, unless `to` is NULL, that put on a material.
+    bool (*onto)(void *of, Mem *m, const PhAsset *a, const char *mat, Json *to);
+    NearAsk near;                                                        // starlib::nearest
+} PhShop;
+/// Bones in a row, for an engine's own spring bones: of what they are, the bone they hang on, and how thick what hangs on them is.
+struct Chain { const char *of, *parent; float radius; };
+/// What came of something that swings (rig/swing.rs Said). `line`: how long it is, and how far it swings in each clip.
+struct Swung { const char *of; size_t bones; float off_mm[2]; bool limbs; float on_limbs_mm[2]; float swings_mm, loop_mm; bool lined; float line; Floats in_clips; float ms; };
+/// Faces to be put on a figure, the asset they are of, and the bones they hang on by their place among the new ones.
+typedef struct { Mesh mesh; Hangs hangs; const PhAsset *built; } PhDress;
+LIST(PhDress, PhDresses);
+LIST(Poses, PhPosesList);
+LIST(Words, PhWordsList);
+/// What hangs on a figure, for it and for its sparser versions.
+typedef struct { Joints joints; PhPosesList clips; PhWordsList notes; PhDresses looks; ChainOfs chains; Swungs said; } PhHanged;
+/// All that hangs on a figure, through every clip it has. `flesh`: the figure without its hair. `ms` of what is said is left 0.
+bool phys_hanged(Mem *m, const Figure *f, const Figure *flesh, RHungs hung, const PhShop *shop, unsigned threads, PhHanged *out, PhWrong *w);
+void phys_onto(Mem *m, const PhHanged *h, Figure *f, const PhShop *shop);
+
+// ---- bake.c: things that move, made a clip
+/// `physics.sim()`: a figure with a bone for each thing, or for each piece of what breaks, and its one clip.
+bool phys_figure(Mem *m, Text name, RSpan at, const RSim *s, const PhShop *shop, unsigned threads, Figure *out, PhWrong *w);
+
+// ---- place.c: placing by letting go
+typedef struct { RPlaceds placed; Jsons said; } PhLevel;                 // with everything at rest, and what each fall came to
+/// Every fall of a recipe, one after another, on what is there by then.
+bool phys_level(Mem *m, RPlaceds placed, RFalls falls, const PhShop *shop, unsigned threads, PhLevel *out, PhWrong *w);
+Json phys_holds(Mem *m, RPlaceds placed, const PhShop *shop, double seconds, unsigned threads);     // whether it holds as it stands, and what does not
+const char *phys_name_of(const World *w, size_t i, Words ground);        // what a hit was on: the floor, or a name
+
+// ---- ask.c
+D2s phys_round_floor(Mem *m, D2s p);                                      // round some points on the floor, corner by corner to the left
+Json phys_thing(Mem *m, const PhAsset *a, const PhMade *made, unsigned threads);     // what it weighs and whether it stands
+extern const char phys_SPEC[];                                           // art_spec("physics")
