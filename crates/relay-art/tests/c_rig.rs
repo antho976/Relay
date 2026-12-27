@@ -106,3 +106,6 @@ fn how_fast() {
     let all = figures(&Engine::default(), "acting.star");
     both::times(all.iter().filter(|f| !f.clips.is_empty()).max_by_key(|f| f.mesh.faces()).expect("one that moves"), threads);
 }
+
+#[test]
+fn what_hardly_leans() { let (yes, no) = both::hardly_leaning(&mut both::Rng(5), 2000); assert!(yes > 5000 && no > 5000, "{yes} lean, {no} do not") }

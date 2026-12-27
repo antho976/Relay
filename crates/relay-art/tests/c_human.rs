@@ -45,9 +45,11 @@ fn below_the_head() {
 
 #[test]
 fn skins_made() {
-    let (mut r, mut n) = (Rng(6), 0);
+    let mut n = 0;
     for i in 0..many(24) {
-        // Those with skins of their own take long, so there are few of them.
+        if i < std::env::var("FROM").ok().and_then(|x| x.parse().ok()).unwrap_or(0) { continue }
+        // Those with skins of their own take long, so there are few of them. Each has dice of its own, so that FROM=12 MANY=16 are the same four.
+        let mut r = Rng(6 + 77 * i as u32);
         let mut h = both::anybody(&mut r, if i % 6 == 0 { 10 + i } else { [5, 6, 7, 9, 15, 16, 17, 19][i % 8] });
         h.without.clear();
         n += skins::made(&format!("{i}: {}", h.kind), &h, &mut r, if i % 4 == 0 { 1 } else { 6 });
@@ -82,3 +84,7 @@ fn people_of_the_recipes() {
 
 #[test]
 fn people_that_cannot_be() { assert!(whole::refused(&mut Rng(14), many(48)) > 100_000) }
+
+#[test]
+#[ignore = "a measuring, not a test"]
+fn how_fast() { whole::times(many(5)) }

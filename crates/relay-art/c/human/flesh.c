@@ -112,6 +112,7 @@ static V3 lean(V3 p, V3 q, V3 r, float u, float v) {
     for (int k = 0; k < 3; k++) o.c[k] = ((q.c[k] - p.c[k]) / u * v + (r.c[k] - q.c[k]) / v * u) / (u + v);
     return o;
 }
+static void line_up(Mem *m, Path *p) { for (size_t i = 0; i + 1 < p->knots.n; i++) line_put(m, &p->line, i, AT(p->knots, i).at, AT(p->knots, i + 1).at); }
 static Path *laid(Mem *m, PathNodes nodes, V3s over, const float ends[2]) {
     LIST(Path, One);
     One one = {0};
@@ -159,6 +160,7 @@ static Path *laid(Mem *m, PathNodes nodes, V3s over, const float ends[2]) {
     o->ends[0] = ends[0];
     o->ends[1] = ends[1];
     o->most = mostf(mostf(most_, ends[0]), ends[1]);
+    line_up(m, o);
     return o;
 }
 const Path *path_laid(Mem *m, PathNodes nodes, V3s over, const float ends[2]) { return laid(m, nodes, over, ends); }
@@ -169,29 +171,14 @@ const Path *path_new(Mem *m, PathNodes nodes, V3 over, const float ends[2]) {
     for (size_t i = 0; i < p->knots.n; i++) if (AT(p->knots, i).out.c[0] < 0.f) AT(p->knots, i).out = mul(AT(p->knots, i).out, -1.f);
     return p;
 }
-/// The place along it nearest to a point: which knot, and how far to the next.
-static size_t path_nearest(const Path *p, V3 at, float *t) {
-    size_t best = 0, n = p->knots.n;
-    float least_ = FLT_MAX;
-    *t = 0.f;
-    const PathKnot *k = SPAN(p->knots, 0, n);
-    for (size_t i = 0; i + 1 < n; i++) {
-        V3 d = sub(k[i + 1].at, k[i].at), e = sub(at, k[i].at);
-        float u = withinf(dot(e, d) / mostf(dot(d, d), 1e-12f), 0.f, 1.f);
-        V3 o = sub(e, mul(d, u));
-        float far = dot(o, o);
-        if (far < least_) { best = i; *t = u; least_ = far; }
-    }
-    return best;
-}
 float path_along(const Path *p, V3 at) {
     float t;
-    size_t i = path_nearest(p, at, &t);
+    size_t i = line_nearest(p->line, at, true, &t);           // which knot, and how far to the next
     return ((float)i + t) / (float)(p->knots.n - 1);
 }
 static float path_far(const Path *p, V3 at) {
     float t;
-    size_t i = path_nearest(p, at, &t);
+    size_t i = line_nearest(p->line, at, true, &t);           // which knot, and how far to the next
     const PathKnot *a = &AT(p->knots, i), *b = &AT(p->knots, i + 1);
     V3 d = sub(at, lerp(a->at, b->at, t));
     float u = dot(d, lerp(a->out, b->out, t)), v = dot(d, lerp(a->over, b->over, t));
@@ -294,24 +281,27 @@ Flesh flesh_across(Mem *m, const Flesh *f) {
         PUSH(m, one, *s->path);
         Path *p = &AT(one, 0);
         p->knots = (PathKnotList){0};
+        p->line = (LineFours){0};
         for (size_t i = 0; i < s->path->knots.n; i++) {
             PathKnot k = AT(s->path->knots, i);
             k.at = over_x(k.at); k.along = over_x(k.along); k.out = over_x(k.out); k.over = over_x(k.over);
             PUSH(m, p->knots, k);
         }
+        line_up(m, p);
         s->path = p;
         break;
     }
     case SHAPE_STRAND: {
         LIST(FleshStrand, One);
         One one = {0};
-        PUSH(m, one, (FleshStrand){{0}, s->strand->soft});
+        PUSH(m, one, ((FleshStrand){.soft = s->strand->soft}));
         FleshStrand *p = &AT(one, 0);
         for (size_t i = 0; i < s->strand->knots.n; i++) {
             StrandKnot k = AT(s->strand->knots, i);
             k.at = over_x(k.at); k.side = over_x(k.side); k.out = over_x(k.out);
             PUSH(m, p->knots, k);
         }
+        strand_line(m, p);
         s->strand = p;
         break;
     }

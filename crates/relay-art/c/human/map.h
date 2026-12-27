@@ -39,6 +39,14 @@ static inline uint32_t map_set(Mem *m, Map3 *t, uint32_t a, uint32_t b, uint32_t
     *s = (MapSlot){{a, b, c}, v};
     return was;
 }
+/// Room for so many before the first is put there.
+static inline void map_room(Mem *m, Map3 *t, size_t many) {
+    size_t n = 64;
+    while (n <= many * 2) n *= 2;
+    if (t->n || t->slots.n >= n) return;
+    SIZED(m, t->slots, n);
+    FILL(t->slots, ((MapSlot){{0, 0, 0}, UINT32_MAX}));
+}
 static inline void map_key(V3 p, uint32_t k[3]) { memcpy(k, &p, sizeof p); }
 static inline uint32_t map_get3(const Map3 *t, V3 p) { uint32_t k[3]; map_key(p, k); return map_get(t, k[0], k[1], k[2]); }
 static inline uint32_t map_set3(Mem *m, Map3 *t, V3 p, uint32_t v) { uint32_t k[3]; map_key(p, k); return map_set(m, t, k[0], k[1], k[2], v); }
