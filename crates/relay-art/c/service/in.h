@@ -4,7 +4,7 @@
 #include "told/told.h"
 
 /// One call: what it is asked, and what it is answered with where something is wrong.
-typedef struct { Service *s; Mem *m; const Tree *req; const char *root; ServiceJob *job; MakeTool *tool; Tree *wrong; } Ask;
+typedef struct { Service *s; Mem *m; const Tree *req; const char *root; ServiceJob *job; MakeTool *tool; Tree *wrong; } Duty;
 
 /// A finished asset, or a tile's pictures, kept as bytes (built/said.c) from one call to the next.
 typedef struct KeptThing KeptThing;
@@ -37,60 +37,60 @@ struct Service {
 /// NULL to give back where something is wrong.
 #define WRONG(a, ...) ((a)->wrong = service_fail((a)->m, __VA_ARGS__), NULL)
 /// A text of the request, with a 0 behind it; NULL when it has none of that name.
-const char *ask_said(Ask *a, const Tree *of, const char *key);
-bool ask_number(const Tree *of, const char *key, double *out);
-bool ask_place(const Tree *v, V3 *out);      // [x, y, z]
-Words ask_names(Ask *a, const char *key);
-bool ask_among(const Words *l, const char *w);
-double ask_round2(double x);
-Tree *ask_span(Mem *m, const RSpan *at);
-bool ask_may_use(Mem *m, const char *root, const Tree *req);                // whether a session may write there
-const char *ask_write_new(Mem *m, const char *path, const void *p, size_t n);
+const char *duty_said(Duty *a, const Tree *of, const char *key);
+bool duty_number(const Tree *of, const char *key, double *out);
+bool duty_place(const Tree *v, V3 *out);      // [x, y, z]
+Words duty_names(Duty *a, const char *key);
+bool duty_among(const Words *l, const char *w);
+double duty_round2(double x);
+Tree *duty_span(Mem *m, const RSpan *at);
+bool duty_may_use(Mem *m, const char *root, const Tree *req);                // whether a session may write there
+const char *duty_write_new(Mem *m, const char *path, const void *p, size_t n);
 
 // ---- made.c: recipes run and built for a call
 typedef struct { BuiltRecipe r; BuiltOnes ones; double eval_ms; Bytes text; } Made;
 /// What `art.toml` says; false with `wrong`.
-bool ask_config(Ask *a, CheckConfig *out);
-bool ask_recipe(Ask *a, const char *rel, Made *out);                     // read and run, nothing made
-bool ask_made(Ask *a, const char *rel, const Words *only, Made *out);
-const BuiltOne *ask_one(const BuiltOnes *l, const char *name);           // NULL
-bool ask_tile(Ask *a, const RTile *t, Maps *out, bool *cached);
+bool duty_config(Duty *a, CheckConfig *out);
+bool duty_recipe(Duty *a, const char *rel, Made *out);                     // read and run, nothing made
+bool duty_made(Duty *a, const char *rel, const Words *only, Made *out);
+const BuiltOne *duty_one(const BuiltOnes *l, const char *name);           // NULL
+bool duty_tile(Duty *a, const RTile *t, Maps *out, bool *cached);
 /// Refuses what a recipe has that only C still to come could answer for: figures of these names, things that fall, a place.
-bool ask_later_in(Ask *a, const Made *of, const Words *only, bool level);
-bool ask_figure_file(const char *path);
-Tree *ask_maps_told(Mem *m, const Maps *maps);
-const RAssetRecipe *ask_asset(const RRecipe *r, const char *name);       // the first of that name; NULL
+bool duty_later_in(Duty *a, const Made *of, const Words *only, bool level);
+bool duty_figure_file(const char *path);
+Tree *duty_maps_told(Mem *m, const Maps *maps);
+const RAssetRecipe *duty_asset(const RRecipe *r, const char *name);       // the first of that name; NULL
 bool kept_get(Service *s, Mem *m, const uint8_t key[32], Bytes *out);
 size_t kept_down(Service *s, size_t bytes, bool all);                    // so much goes, the longest unused first; `all`: or nothing. What went
 void kept_put(Service *s, const uint8_t key[32], const Bytes *b);
 
 // ---- accept.c
-typedef struct { const char *name, *clip; const Tree *found; } Fault;
-LIST(Fault, Faults);
+typedef struct { const char *name, *clip; const Tree *found; } Flaw;
+LIST(Flaw, Flaws);
 typedef struct { const char *check, *of, *why; } Accept;
 LIST(Accept, Accepts);
-typedef struct { Fault is; const char *why; } Taken;
+typedef struct { Flaw is; const char *why; } Taken;
 LIST(Taken, Takens);
-typedef struct { Takens taken; Faults left; Words unused; } Sifted;
-void fault_in(Mem *m, const char *name, const char *clip, const Tree *found, Faults *out);
-void fault_worst_first(Mem *m, Faults *l);
-const char *fault_line(Mem *m, const Fault *f);
-bool fault_accepts(Ask *a, Accepts *out);
-Sifted fault_sift(Mem *m, Faults all, const Accepts *by);
-Tree *fault_refusal(Mem *m, const Sifted *s, bool force);
-Tree *fault_accepted(Mem *m, const Sifted *s, const char *name);           // NULL for nothing
+typedef struct { Takens taken; Flaws left; Words unused; } Sifted;
+void flaw_in(Mem *m, const char *name, const char *clip, const Tree *found, Flaws *out);
+void flaw_worst_first(Mem *m, Flaws *l);
+const char *flaw_line(Mem *m, const Flaw *f);
+bool flaw_accepts(Duty *a, Accepts *out);
+Sifted flaw_sift(Mem *m, Flaws all, const Accepts *by);
+Tree *flaw_refusal(Mem *m, const Sifted *s, bool force);
+Tree *flaw_accepted(Mem *m, const Sifted *s, const char *name);           // NULL for nothing
 /// What stood there of these models and passes now; NULL with `wrong`.
-Tree *fault_record(Ask *a, const char *recipe, const Words *made, bool whole, const Sifted *now);
+Tree *flaw_record(Duty *a, const char *recipe, const Words *made, bool whole, const Sifted *now);
 
 // ---- the calls: each NULL with `wrong`
-Tree *ask_wrong(Ask *a, const char *op);  // NULL when it is asked as it is to be
-Tree *ask_do_build(Ask *a);
-Tree *ask_do_check(Ask *a);
-Tree *ask_do_query(Ask *a);
-Tree *ask_do_where(Ask *a);
-Tree *ask_do_export(Ask *a);
-Tree *ask_do_diff(Ask *a);
-Tree *ask_do_show(Ask *a);
-Tree *ask_do_later(Ask *a);                     // later.c
-Tree *ask_do_not_yet(Ask *a, const char *what);      // "not in C yet: .."
-void ask_do_shown_again(Ask *a, Tree *answer);
+Tree *duty_wrong(Duty *a, const char *op);  // NULL when it is asked as it is to be
+Tree *duty_do_build(Duty *a);
+Tree *duty_do_check(Duty *a);
+Tree *duty_do_query(Duty *a);
+Tree *duty_do_where(Duty *a);
+Tree *duty_do_export(Duty *a);
+Tree *duty_do_diff(Duty *a);
+Tree *duty_do_show(Duty *a);
+Tree *duty_do_later(Duty *a);                     // later.c
+Tree *duty_do_not_yet(Duty *a, const char *what);      // "not in C yet: .."
+void duty_do_shown_again(Duty *a, Tree *answer);

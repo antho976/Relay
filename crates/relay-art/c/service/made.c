@@ -4,30 +4,30 @@
 #include <malloc.h>
 #include <stdlib.h>
 
-const char *ask_said(Ask *a, const Tree *of, const char *key) { Text t; return jot_word(jot_get(of, key), &t) ? jot_word_of(a->m, t) : NULL; }
-bool ask_number(const Tree *of, const char *key, double *out) { return jot_f64(jot_get(of, key), out); }
-bool ask_place(const Tree *v, V3 *out) {
+const char *duty_said(Duty *a, const Tree *of, const char *key) { Text t; return jot_word(jot_get(of, key), &t) ? jot_word_of(a->m, t) : NULL; }
+bool duty_number(const Tree *of, const char *key, double *out) { return jot_f64(jot_get(of, key), out); }
+bool duty_place(const Tree *v, V3 *out) {
     if (v->kind != JSON_LIST || v->n != 3) return false;
     for (size_t k = 0; k < 3; k++) { double x; out->c[k] = jot_f64(jot_at(v, k), &x) ? (float)x : 0.f; }
     return true;
 }
-Words ask_names(Ask *a, const char *key) {
+Words duty_names(Duty *a, const char *key) {
     Words o = {0};
     const Tree *l = jot_get(a->req, key);
     Text t;
     for (size_t i = 0; l->kind == JSON_LIST && i < l->n; i++) if (jot_word(l->p[i].is, &t)) PUSH(a->m, o, jot_word_of(a->m, t));
     return o;
 }
-bool ask_among(const Words *l, const char *w) { for (size_t i = 0; i < l->n; i++) if (!strcmp(l->p[i], w)) return true; return false; }
-double ask_round2(double x) { return round(x * 100.) / 100.; }
-Tree *ask_span(Mem *m, const RSpan *at) { return check_span(m, at); }
-bool ask_figure_file(const char *p) {
+bool duty_among(const Words *l, const char *w) { for (size_t i = 0; i < l->n; i++) if (!strcmp(l->p[i], w)) return true; return false; }
+double duty_round2(double x) { return round(x * 100.) / 100.; }
+Tree *duty_span(Mem *m, const RSpan *at) { return check_span(m, at); }
+bool duty_figure_file(const char *p) {
     size_t n = strlen(p);
     if (n < 4 || p[n - 4] != '.') return false;
     return !strcasecmp(p + n - 4, ".glb") || !strcasecmp(p + n - 4, ".fbx");
 }
-const RAssetRecipe *ask_asset(const RRecipe *r, const char *name) { for (size_t i = 0; i < r->assets.n; i++) if (recipe_is(r->assets.p[i].name, name)) return &r->assets.p[i]; return NULL; }
-const BuiltOne *ask_one(const BuiltOnes *l, const char *name) { for (size_t i = 0; i < l->n; i++) if (!strcmp(l->p[i].name, name)) return &l->p[i]; return NULL; }
+const RAssetRecipe *duty_asset(const RRecipe *r, const char *name) { for (size_t i = 0; i < r->assets.n; i++) if (recipe_is(r->assets.p[i].name, name)) return &r->assets.p[i]; return NULL; }
+const BuiltOne *duty_one(const BuiltOnes *l, const char *name) { for (size_t i = 0; i < l->n; i++) if (!strcmp(l->p[i].name, name)) return &l->p[i]; return NULL; }
 
 // ---- what is kept
 bool kept_get(Service *s, Mem *m, const uint8_t key[32], Bytes *out) {
@@ -90,7 +90,7 @@ void kept_put(Service *s, const uint8_t key[32], const Bytes *b) {
 }
 
 // ---- art.toml
-bool ask_config(Ask *a, CheckConfig *out) {
+bool duty_config(Duty *a, CheckConfig *out) {
     Bytes text;
     *out = check_plain();
     if (service_read(a->m, jot_fmt(a->m, "%s/art.toml", a->root), true, &text)) return true;
@@ -100,14 +100,14 @@ bool ask_config(Ask *a, CheckConfig *out) {
 }
 
 // ---- a recipe
-static bool goes_on(void *of) { const Ask *a = of; return service_goes_on(a->s, a->job); }
-static bool had(void *of, Mem *m, const uint8_t key[32], Bytes *out) { return kept_get(((Ask *)of)->s, m, key, out); }
-static void keep(void *of, const uint8_t key[32], const Bytes *b) { kept_put(((Ask *)of)->s, key, b); }
-static uint64_t begins(void *of, const char *asset) { Ask *a = of; return service_doing(a->s, a->job, a->job ? a->job->file : "", asset); }
-static void ends(void *of, uint64_t id) { service_done(((Ask *)of)->s, id); }
+static bool goes_on(void *of) { const Duty *a = of; return service_goes_on(a->s, a->job); }
+static bool had(void *of, Mem *m, const uint8_t key[32], Bytes *out) { return kept_get(((Duty *)of)->s, m, key, out); }
+static void keep(void *of, const uint8_t key[32], const Bytes *b) { kept_put(((Duty *)of)->s, key, b); }
+static uint64_t begins(void *of, const char *asset) { Duty *a = of; return service_doing(a->s, a->job, a->job ? a->job->file : "", asset); }
+static void ends(void *of, uint64_t id) { service_done(((Duty *)of)->s, id); }
 /// One that stopped the program that makes it is a fault of this tool: what did it is kept, to become a test, and the answer says where.
 static const char *stopped(void *of, Mem *m, const BuiltRecipe *r, const char *asset, const char *how) {
-    Ask *a = of;
+    Duty *a = of;
     ShelfKey key = shelf_key(r->text.p, r->text.n);
     char name[17];
     for (int i = 0; i < 8; i++) snprintf(name + 2 * i, 3, "%02x", key.b[i]);
@@ -128,7 +128,7 @@ static Tree *told(Mem *m, const char *file, const MakeWrong *w) {
     jot_set(m, v, "error", e);
     return v;
 }
-bool ask_recipe(Ask *a, const char *rel, Made *out) {
+bool duty_recipe(Duty *a, const char *rel, Made *out) {
     *out = (Made){0};
     const char *p = service_inside(a->m, a->root, jot_t(rel), &a->wrong), *why;
     if (!p) return false;
@@ -172,14 +172,14 @@ static bool known(const RRecipe *r, const char *n) {
     return false;
 }
 /// Names asked for that the recipe has nothing of: an error that lists what it has, for a name that builds nothing must not answer ok.
-static bool unknown(Ask *a, const RRecipe *r, const Words *only) {
+static bool unknown(Duty *a, const RRecipe *r, const Words *only) {
     Mem *m = a->m;
     Words missing = {0}, have = {0};
     for (size_t i = 0; i < only->n; i++) if (!known(r, only->p[i])) PUSH(m, missing, only->p[i]);
     if (!missing.n) {
         for (size_t i = 0; i < r->assets.n; i++) {
             const char *n = jot_word_of(m, r->assets.p[i].name);
-            if (!r->assets.p[i].done && ask_among(only, n)) { a->wrong = service_fail(m, "%s has no done(), so it is never built: end it with .done()", n); return true; }
+            if (!r->assets.p[i].done && duty_among(only, n)) { a->wrong = service_fail(m, "%s has no done(), so it is never built: end it with .done()", n); return true; }
         }
         return false;
     }
@@ -194,8 +194,8 @@ static bool unknown(Ask *a, const RRecipe *r, const Words *only) {
     a->wrong = service_fail(m, "the recipe has nothing named %s%s; it has %s", all, near ? jot_fmt(m, "; did you mean %s?", jot_quoted(m, jot_t(near))) : "", have.n ? has : "nothing");
     return true;
 }
-bool ask_made(Ask *a, const char *rel, const Words *only, Made *out) {
-    if (!ask_recipe(a, rel, out)) return false;
+bool duty_made(Duty *a, const char *rel, const Words *only, Made *out) {
+    if (!duty_recipe(a, rel, out)) return false;
     BuiltHow how = {.worker = a->s->worker, .stopped = stopped, .of = a, .go_on = goes_on, .had = had, .keep = keep, .begins = begins, .ends = ends};
     MakeWrong w;
     static const Words ALL;
@@ -203,15 +203,15 @@ bool ask_made(Ask *a, const char *rel, const Words *only, Made *out) {
     if (!built_make(a->tool, a->m, &out->r, a->root, only->p, only->n, &how, &out->ones, &w)) { a->wrong = told(a->m, rel, &w); return false; }
     return !unknown(a, out->r.recipe, only);
 }
-bool ask_later_in(Ask *a, const Made *of, const Words *only, bool level) {
+bool duty_later_in(Duty *a, const Made *of, const Words *only, bool level) {
     const RRecipe *r = of->r.recipe;
-    for (size_t i = 0; i < r->figures.n; i++) if (!only || !only->n || ask_among(only, jot_word_of(a->m, r->figures.p[i].name))) { ask_do_not_yet(a, "figures"); return true; }
-    if (level && (r->falls.n || r->place)) { ask_do_not_yet(a, r->falls.n ? "physics" : "places"); return true; }
+    for (size_t i = 0; i < r->figures.n; i++) if (!only || !only->n || duty_among(only, jot_word_of(a->m, r->figures.p[i].name))) { duty_do_not_yet(a, "figures"); return true; }
+    if (level && (r->falls.n || r->place)) { duty_do_not_yet(a, r->falls.n ? "physics" : "places"); return true; }
     return false;
 }
 
 // ---- pictures
-bool ask_tile(Ask *a, const RTile *t, Maps *out, bool *cached) {
+bool duty_tile(Duty *a, const RTile *t, Maps *out, bool *cached) {
     Mem own;
     MakeTool *tool = a->tool;
     mem_open(&own);
@@ -250,7 +250,7 @@ static Tree *brief(Mem *m, const Said *s) {
     if (s->notes.n) jot_set(m, v, "notes", words(m, &s->notes));
     return v;
 }
-Tree *ask_maps_told(Mem *m, const Maps *x) {
+Tree *duty_maps_told(Mem *m, const Maps *x) {
     Tree *v = brief(m, &x->said);
     if (x->others.n) {
         Tree *sets = jot_object(m);
@@ -258,7 +258,7 @@ Tree *ask_maps_told(Mem *m, const Maps *x) {
         for (size_t i = 0; i < x->others.n; i++) { const Maps *o = &x->others.p[i]; jot_set(m, sets, o->material, brief(m, &o->said)); sum += (double)o->said.memory_mb; }
         jot_set(m, v, "material", jot_words(m, jot_t(x->material)));
         jot_set(m, v, "sets", sets);
-        jot_set(m, v, "memory_mb_all", jot_real(m, ask_round2(sum)));
+        jot_set(m, v, "memory_mb_all", jot_real(m, duty_round2(sum)));
     }
     return v;
 }

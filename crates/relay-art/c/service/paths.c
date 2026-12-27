@@ -75,7 +75,7 @@ Tree *service_write_roots(Mem *m) {
     }
     return l->n ? l : NULL;
 }
-bool ask_may_use(Mem *m, const char *root, const Tree *req) {
+bool duty_may_use(Mem *m, const char *root, const Tree *req) {
     const Tree *l = jot_get(req, "write_roots");
     bool any = false;
     const char *at = real(m, root);
@@ -134,7 +134,7 @@ const char *service_unlike(Mem *m) {
     static _Atomic uint64_t many;           // counts what this program wrote, and nothing hangs on it but a name
     return jot_fmt(m, "%d-%llu", (int)getpid(), (unsigned long long)atomic_fetch_add(&many, 1));
 }
-const char *ask_write_new(Mem *m, const char *path, const void *p, size_t n) {
+const char *duty_write_new(Mem *m, const char *path, const void *p, size_t n) {
     int f = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0666);
     if (f < 0) return service_os(m, errno);
     const uint8_t *b = p;
@@ -152,7 +152,7 @@ const char *service_write(Mem *m, const char *path, const void *p, size_t n) {
     const char *cut = strrchr(path, '/'), *why = cut && cut > path ? service_folder(m, jot_word_of(m, (Text){path, (size_t)(cut - path)})) : NULL;
     if (why) return why;
     const char *tmp = jot_fmt(m, "%s.tmp%s", path, service_unlike(m));
-    why = ask_write_new(m, tmp, p, n);
+    why = duty_write_new(m, tmp, p, n);
     if (why) return why;
     if (rename(tmp, path)) { int e = errno; unlink(tmp); return service_os(m, e); }
     return NULL;

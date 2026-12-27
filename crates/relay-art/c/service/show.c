@@ -21,9 +21,9 @@ enum { STEPS = 8, OVERLAYS_N = 10, TAKES_N = 14, PINS = 24 };
 static const char *const TAKES[TAKES_N] = {"path", "of", "title", "note", "clip", "time", "overlay", "turn", "tilt", "zoom", "at", "pins", "reference", "before"};
 static const char *const OVERLAYS[OVERLAYS_N] = {"lit", "clay", "wire", "normals", "checker", "parts", "colour", "rough", "metal", "bones"};
 
-static const char *said(Ask *a, const char *key) { Text t; if (!jot_word(jot_get(a->req, key), &t)) return NULL; t = jot_trim(t); return t.n ? jot_word_of(a->m, t) : NULL; }
+static const char *said(Duty *a, const char *key) { Text t; if (!jot_word(jot_get(a->req, key), &t)) return NULL; t = jot_trim(t); return t.n ? jot_word_of(a->m, t) : NULL; }
 /// A name that is not there, and the one that was probably meant.
-static void *no(Ask *a, const char *what, const char *name, const char *const *have, size_t n) {
+static void *no(Duty *a, const char *what, const char *name, const char *const *have, size_t n) {
     Mem *m = a->m;
     const char *near = service_nearest(m, jot_t(name), have, n), *q = jot_quoted(m, jot_t(name)), *all = "";
     if (near) return WRONG(a, "it has no %s %s; did you mean %s?", what, q, jot_quoted(m, jot_t(near)));
@@ -31,7 +31,7 @@ static void *no(Ask *a, const char *what, const char *name, const char *const *h
     for (size_t i = 0; i < n && i < 40; i++) all = jot_fmt(m, "%s%s%s", all, i ? ", " : "", have[i]);
     return n <= 40 ? WRONG(a, "it has no %s %s; it has %s", what, q, all) : WRONG(a, "it has no %s %s; it has %zu, the first %s", what, q, n, all);
 }
-static bool point(Ask *a, const Tree *v, const char *what, V3 *out) {
+static bool point(Duty *a, const Tree *v, const char *what, V3 *out) {
     bool ok = v->kind == JSON_LIST && v->n == 3;
     for (size_t k = 0; ok && k < 3; k++) { double x; ok = jot_f64(jot_at(v, k), &x) && fabs(x) < 1e6; if (ok) out->c[k] = (float)x; }
     return ok || WRONG(a, "%s is a point in metres, Z up: [x, y, z]", what);
@@ -166,7 +166,7 @@ static Tree *state_read(Mem *m, const char *root) {
 }
 static uint64_t size_at(const char *path) { struct stat s; return stat(path, &s) ? 0 : (uint64_t)s.st_size; }
 /// Writes it whole, then takes away the files nothing in it names.
-static bool state_write(Ask *a, Tree *steps) {
+static bool state_write(Duty *a, Tree *steps) {
     Mem *m = a->m;
     const char *folder = service_inside(m, a->root, jot_t(FOLDER), &a->wrong), *why;
     if (!folder) return false;
@@ -258,7 +258,7 @@ static void side_by_side(Mem *m, const Shown *s, Things *l) {
 static PartsSaid parts_said(Mem *m, const RRecipe *r, const Shown1 *t, Ids *of) {
     PartsSaid l = {0};
     if (t->kind != SHOWN_ASSET) return l;
-    const RAssetRecipe *a = ask_asset(r, t->one->built->name);
+    const RAssetRecipe *a = duty_asset(r, t->one->built->name);
     const RSpan *own = r->assets.n ? &r->assets.p[0].span : r->figures.n ? &r->figures.p[0].span : NULL;
     for (size_t i = 0; a && i < a->parts.n; i++) {
         const RPart *p = &a->parts.p[i];
@@ -283,29 +283,29 @@ static Tree *part_tree(Mem *m, const char *name, const char *from) { Tree *v = j
 
 static size_t asked_at(const Words *of, const char *name) { for (size_t i = 0; i < of->n; i++) if (!strcmp(of->p[i], name)) return i; return SIZE_MAX; }
 /// What `from` names, as the one file the window draws; its key without making the file.
-static bool shown_file(Ask *a, const From *from, Shown *out) {
+static bool shown_file(Duty *a, const From *from, Shown *out) {
     Mem *m = a->m;
     const char *rel = from->path, *why;
     *out = (Shown){0};
     // What is told to a key goes into one text, and is hashed at the end.
     Bytes told = {0};
     bytes_put(m, &told, WRITTEN_BY TOLD_ENGINE, strlen(WRITTEN_BY TOLD_ENGINE));
-    if (ask_figure_file(rel)) {
+    if (duty_figure_file(rel)) {
         Bytes b;
         if (from->of.n) return WRONG(a, "%s is one file: leave out of=%s, or show the recipe it came from", rel, jot_quoted(m, jot_t(from->of.p[0])));
         const char *p = service_inside(m, a->root, jot_t(rel), &a->wrong);
         if (!p) return false;
         if ((why = service_read(m, p, false, &b))) return WRONG(a, "%s: %s", rel, why);
-        if (!strcasecmp(rel + strlen(rel) - 4, ".fbx")) { ask_do_not_yet(a, "a model that is no .glb"); return false; }
+        if (!strcasecmp(rel + strlen(rel) - 4, ".fbx")) { duty_do_not_yet(a, "a model that is no .glb"); return false; }
         bytes_put(m, &told, b.p, b.n);
         PUSH(m, out->things, (Shown1){.name = name_of(m, from), .kind = SHOWN_FILE, .file = b, .path = p});
     } else {
         if (!jot_ends(jot_t(rel), ".star")) return WRONG(a, "%s: show takes a recipe (.star), a .glb or an .fbx", rel);
-        if (!ask_made(a, rel, &from->of, &out->made)) return false;
+        if (!duty_made(a, rel, &from->of, &out->made)) return false;
         const RRecipe *r = out->made.r.recipe;
         const BuiltOnes *ones = &out->made.ones;
         JsonOut j = json_out(m, false);
-        if (ask_later_in(a, &out->made, &from->of, !from->of.n)) return false;
+        if (duty_later_in(a, &out->made, &from->of, !from->of.n)) return false;
         // A recipe that places things is shown as it places them.
         if (!from->of.n && r->placed.n) {
             for (size_t i = 0; i < ones->n; i++) bytes_put(m, &told, ones->p[i].built->key, 32);
@@ -314,7 +314,7 @@ static bool shown_file(Ask *a, const From *from, Shown *out) {
             PUSH(m, out->things, (Shown1){.name = name_of(m, from), .kind = SHOWN_SCENE});
         } else for (size_t i = 0; i < ones->n; i++) {
             const BuiltOne *o = &ones->p[i];
-            if (o->is_piece || (from->of.n && !ask_among(&from->of, o->name))) continue;
+            if (o->is_piece || (from->of.n && !duty_among(&from->of, o->name))) continue;
             bytes_put(m, &told, o->built->key, 32);
             PUSH(m, out->things, (Shown1){.name = o->name, .kind = SHOWN_ASSET, .one = o});
         }
@@ -323,12 +323,12 @@ static bool shown_file(Ask *a, const From *from, Shown *out) {
             const RTile *t = &r->tiles.p[i];
             const char *name = jot_word_of(m, t->name);
             bool cached;
-            if (from->of.n ? !ask_among(&from->of, name) : ones->n > 0) continue;
+            if (from->of.n ? !duty_among(&from->of, name) : ones->n > 0) continue;
             j = json_out(m, false);
             recipe_json(&j, recipe_way_RTile(), t);
             bytes_put(m, &told, j.to.p, j.to.n);
             Maps *maps = NEW(m, Maps, {0});
-            if (!ask_tile(a, t, maps, &cached)) return false;
+            if (!duty_tile(a, t, maps, &cached)) return false;
             PUSH(m, out->things, (Shown1){.name = name, .kind = SHOWN_TILE, .tile = t, .slab = shot_slab(m, (float)t->metres), .maps = maps});
         }
         // In the order they were asked for.
@@ -376,7 +376,7 @@ static Maps within_file(Mem *m, const Maps *x) {
     for (size_t i = 0; i < x->others.n; i++) PUSH(m, o.others, within_file(m, &x->others.p[i]));
     return o;
 }
-static bool asset_file(Ask *a, const Built *b, Bytes *out) {
+static bool asset_file(Duty *a, const Built *b, Bytes *out) {
     Mem *m = a->m;
     const char *why = NULL;
     *out = b->glb;
@@ -414,7 +414,7 @@ static uint32_t whole_part(Mem *m, Tree *table, const char *name, const char *fr
     return (uint32_t)table->n - 1;
 }
 /// All of it as one .glb.
-static bool whole_file(Ask *a, const Shown *s, Bytes *out) {
+static bool whole_file(Duty *a, const Shown *s, Bytes *out) {
     Mem *m = a->m;
     const RRecipe *r = s->made.r.recipe;
     bool many = s->things.n > 1;
@@ -458,7 +458,7 @@ static bool whole_file(Ask *a, const Shown *s, Bytes *out) {
             for (size_t k = 0; k < r->placed.n; k++) {
                 const RPlaced *q = &r->placed.p[k];
                 const char *name = jot_word_of(m, q->mesh);
-                const BuiltOne *o = ask_one(&s->made.ones, name);
+                const BuiltOne *o = duty_one(&s->made.ones, name);
                 if (!o) continue;
                 size_t n = 0;
                 while (n < by.n && strcmp(by.p[n].name, name)) n++;
@@ -476,7 +476,7 @@ static bool whole_file(Ask *a, const Shown *s, Bytes *out) {
     return true;
 }
 /// Writes its file, unless one of the same things is there already.
-static bool shown_write(Ask *a, const Shown *s) {
+static bool shown_write(Duty *a, const Shown *s) {
     Mem *m = a->m;
     const char *folder = service_inside(m, a->root, jot_t(FOLDER), &a->wrong), *why;
     if (!folder) return false;
@@ -494,7 +494,7 @@ static bool shown_write(Ask *a, const Shown *s) {
     if (stat(own, &st) && (why = service_write(m, own, "*\n", 2))) return WRONG(a, FOLDER "/%s: %s", file_of(m, s), why);
     return true;
 }
-static bool facts_of(Ask *a, const Shown *s, ShownFacts *out) {
+static bool facts_of(Duty *a, const Shown *s, ShownFacts *out) {
     Mem *m = a->m;
     Bytes b;
     if (!shown_write(a, s)) return false;
@@ -506,7 +506,7 @@ static bool facts_of(Ask *a, const Shown *s, ShownFacts *out) {
 }
 
 /// A picture beside the model, by what its bytes are and not by its name.
-static const char *picture(Ask *a, const char *rel) {
+static const char *picture(Duty *a, const char *rel) {
     Mem *m = a->m;
     Bytes b;
     const char *p = service_inside(m, a->root, jot_t(rel), &a->wrong), *why;
@@ -519,7 +519,7 @@ static const char *picture(Ask *a, const char *rel) {
     size_t n = root ? strlen(root) : 0;
     return n && !strncmp(p, root, n) && p[n] == '/' ? p + n + 1 : p;
 }
-static Tree *pins(Ask *a, const ShownFacts *f) {
+static Tree *pins(Duty *a, const ShownFacts *f) {
     Mem *m = a->m;
     const Tree *asked = jot_get(a->req, "pins");
     Tree *l = jot_list(m);
@@ -539,7 +539,7 @@ static Tree *pins(Ask *a, const ShownFacts *f) {
             for (size_t k = 0; k < f->parts.n; k++) PUSH(m, all, f->parts.p[k]);
             for (size_t k = 0; k < f->bones.n; k++) PUSH(m, all, f->bones.p[k]);
             const char *name = jot_word_of(m, t);
-            if (!ask_among(&all, name)) return no(a, "part or bone", name, all.p, all.n);
+            if (!duty_among(&all, name)) return no(a, "part or bone", name, all.p, all.n);
             jot_set(m, pin, "part", jot_words(m, t));
         } else if (jot_none(jot_get(p, "at"))) return WRONG(a, HOW);
         else {
@@ -554,7 +554,7 @@ static Tree *pins(Ask *a, const ShownFacts *f) {
 }
 static bool finite_of(const Tree *req, const char *key, double *out) { return jot_f64(jot_get(req, key), out) && isfinite(*out); }
 
-Tree *ask_do_show(Ask *a) {
+Tree *duty_do_show(Duty *a) {
     Mem *m = a->m;
     Text t;
     double x;
@@ -614,7 +614,7 @@ Tree *ask_do_show(Ask *a) {
     if (held) {
         const char *p = jot_word_of(m, t);
         From other = {plain(m, p), {0}};
-        if (!ask_figure_file(p)) other.of = from.of;
+        if (!duty_figure_file(p)) other.of = from.of;
         if (!shown_file(a, &other, &against)) return NULL;
     }
     if (!shown_write(a, &made) || (held && !shown_write(a, &against))) return NULL;
@@ -659,7 +659,7 @@ Tree *ask_do_show(Ask *a) {
 
 /// After a call that may have changed what is shown: the newest step is made again, and says what it was before. Costs a file that is not there
 /// when nothing is shown, and never fails the call it follows.
-void ask_do_shown_again(Ask *a, Tree *answer) {
+void duty_do_shown_again(Duty *a, Tree *answer) {
     Mem *m = a->m;
     Tree *steps = state_read(m, a->root), *kept = a->wrong;
     static const char *const OF[] = {"recipe", "path"};
@@ -671,7 +671,7 @@ void ask_do_shown_again(Ask *a, Tree *answer) {
     if (jot_word(jot_get(whose, "path"), &t)) from.path = jot_word_of(m, t);
     const Tree *of = jot_get(whose, "of");
     for (size_t i = 0; of->kind == JSON_LIST && i < of->n; i++) if (jot_word(of->p[i].is, &t)) PUSH(m, from.of, jot_word_of(m, t));
-    bool mine = ask_figure_file(from.path);
+    bool mine = duty_figure_file(from.path);
     for (int i = 0; i < 2; i++) if ((p = said(a, OF[i]))) mine |= !strcmp(plain(m, p), from.path);
     Shown made;
     if (mine && shown_file(a, &from, &made) && !jot_is(jot_get(last, "file"), file_of(m, &made)) && shown_write(a, &made)) {

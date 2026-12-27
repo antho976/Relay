@@ -239,7 +239,7 @@ static void point(const RenderScene *s, V3 d, const CrowdMet *m, const Inside *i
     if (s->glows && s->glows->chars && front && read.surface.glass <= 0.f && !mat->water) {
         const SceneGlows *g = s->glows;
         uint8_t stuff = mat->burns, tile = mat->grain.of ? mat->grain.number(mat->grain.of, (V2){{uv.c[0] * mat->grain.by, (1.f - uv.c[1]) * mat->grain.by}}) : 0;
-        if (tile) stuff = g->of_tile(tile);
+        if (tile) stuff = g->of_tile(g->of, tile);
         for (size_t i = 0; i < g->chars; i++) {
             Charred c;
             if (!g->on(g->of, i, at, ns, stuff, read.surface.color, sqrtf(read.surface.alpha), read.surface.metal, whole, &c)) continue;

@@ -3,9 +3,9 @@
 #include <malloc.h>
 #include <unistd.h>
 
-static const struct { const char *op; Tree *(*by)(Ask *a); } CALLS[] = {
-    {"build", ask_do_build}, {"check", ask_do_check}, {"query", ask_do_query}, {"where", ask_do_where}, {"view", ask_do_later}, {"export", ask_do_export}, {"diff", ask_do_diff}, {"rig", ask_do_later}, {"film", ask_do_later}, {"convert", ask_do_later}, {"render", ask_do_later},
-    {"effect", ask_do_later}, {"grain", ask_do_later}, {"match", ask_do_later}, {"trace", ask_do_later}, {"review", ask_do_later}, {"brief", ask_do_later}, {"snap", ask_do_later}, {"show", ask_do_show},
+static const struct { const char *op; Tree *(*by)(Duty *a); } CALLS[] = {
+    {"build", duty_do_build}, {"check", duty_do_check}, {"query", duty_do_query}, {"where", duty_do_where}, {"view", duty_do_later}, {"export", duty_do_export}, {"diff", duty_do_diff}, {"rig", duty_do_later}, {"film", duty_do_later}, {"convert", duty_do_later}, {"render", duty_do_later},
+    {"effect", duty_do_later}, {"grain", duty_do_later}, {"match", duty_do_later}, {"trace", duty_do_later}, {"review", duty_do_later}, {"brief", duty_do_later}, {"snap", duty_do_later}, {"show", duty_do_show},
 };
 
 Service *service_open(const ServiceSet *set) {
@@ -91,7 +91,7 @@ static Tree *of_the_daemon(Service *s, Mem *m, const Tree *req, const char *op) 
     }
     return v;
 }
-static Tree *work(Ask *a, const char *op) {
+static Tree *work(Duty *a, const char *op) {
     const Tree *root = jot_get(a->req, "root");
     Text t;
     if (!jot_word(root, &t)) return WRONG(a, "every call names its worktree: root");
@@ -99,8 +99,8 @@ static Tree *work(Ask *a, const char *op) {
     a->root = jot_word_of(a->m, t);
     // A path ends at a zero for the machine: this one would be another there, so it is none.
     const bool cut = memchr(t.p, 0, t.n);
-    if (!ask_may_use(a->m, cut ? "" : a->root, a->req)) return WRONG(a, "%s is outside the write roots this session may change; relay-art reads and writes only inside them", a->root);
-    if ((a->wrong = ask_wrong(a, op))) return NULL;
+    if (!duty_may_use(a->m, cut ? "" : a->root, a->req)) return WRONG(a, "%s is outside the write roots this session may change; relay-art reads and writes only inside them", a->root);
+    if ((a->wrong = duty_wrong(a, op))) return NULL;
     size_t i = 0;
     while (i < sizeof CALLS / sizeof *CALLS && strcmp(CALLS[i].op, op)) i++;
     if (i == sizeof CALLS / sizeof *CALLS) return WRONG(a, "no call named %s; calls are spec, build, check, query, where, view, diff, export, rig, film, convert, render, effect, match, trace, review, brief, snap, show, grain, stats", jot_quoted(a->m, jot_t(op)));
@@ -108,7 +108,7 @@ static Tree *work(Ask *a, const char *op) {
     unsigned threads = service_threads(a->s);
     a->tool = take(a->s, threads);
     Tree *v = CALLS[i].by(a);
-    if (v && (!strcmp(op, "build") || !strcmp(op, "export"))) ask_do_shown_again(a, v);
+    if (v && (!strcmp(op, "build") || !strcmp(op, "export"))) duty_do_shown_again(a, v);
     give(a->s, a->tool, threads);
     a->tool = NULL;
     return v;
@@ -122,7 +122,7 @@ Tree *service_handle(Service *s, Mem *m, const Tree *req, int line) {
     else {
         ServiceJob job;
         service_begin(s, &job, m, req, line);
-        Ask a = {.s = s, .m = m, .req = req, .job = &job};
+        Duty a = {.s = s, .m = m, .req = req, .job = &job};
         v = service_room(s, &job) ? work(&a, op) : NULL;
         const bool done = v != NULL;
         if (!v) v = a.wrong;
@@ -141,7 +141,7 @@ Tree *service_handle(Service *s, Mem *m, const Tree *req, int line) {
     bool said = false;
     for (size_t i = 0; i < v->n; i++) said |= recipe_is(v->p[i].key, "ok");
     if (!said) jot_set(m, v, "ok", jot_bool(m, true));
-    jot_set(m, v, "ms", jot_real(m, ask_round2((service_clock() - begun) * 1e3)));
+    jot_set(m, v, "ms", jot_real(m, duty_round2((service_clock() - begun) * 1e3)));
     for (size_t i = 0; req->kind == JSON_OBJECT && i < req->n; i++) if (recipe_is(req->p[i].key, "id")) jot_set(m, v, "id", jot_copy(m, req->p[i].is));
     return v;
 }

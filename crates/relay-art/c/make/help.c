@@ -1,5 +1,6 @@
 // What the calls of a recipe, and what settles it, ask of the parts whose C is made elsewhere (CallHelp), and what stuffs ask (StuffHelp).
 #include "make/in.h"
+#include "ask/good.h"
 #include <stdarg.h>
 
 #define STORE(s) ((CallStore *)star_of(s))
@@ -105,8 +106,7 @@ static const char *near_name(void *of, Text name, const Text *names, size_t n, s
 const StuffHelp make_stuffs = {.guess = make_guess};
 
 // ---- calls
-/// The words of a recipe's render are not looked into: what does so (src/render/ask.rs) has no C yet.
-static bool render(Star *s, Text ask) { (void)s; (void)ask; return true; }
+static bool render(Star *s, Text ask) { return ask_good(s, STORE(s)->m, ask); }
 static Flatwork flatwork(void) { return flat_work(1); }
 static CallRegions regions_of(Star *s, const Letters *l) {
     CallRegions out = {0};

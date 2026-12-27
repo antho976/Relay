@@ -1,30 +1,30 @@
-// `query` and `where`: numbers instead of pictures. src/service.rs, `ask_do_query`, `ask_do_where`, `scene`, `one`.
+// `query` and `where`: numbers instead of pictures. src/service.rs, `duty_do_query`, `duty_do_where`, `scene`, `one`.
 #include "service/in.h"
 #include <float.h>
 
 /// The placed items of a recipe, or every asset at the origin when it places none.
-static bool scene(Ask *a, const char *rel, Made *made, QueryItems *out) {
+static bool scene(Duty *a, const char *rel, Made *made, QueryItems *out) {
     Mem *m = a->m;
     *out = (QueryItems){0};
-    if (!ask_made(a, rel, NULL, made)) return false;
+    if (!duty_made(a, rel, NULL, made)) return false;
     const RRecipe *r = made->r.recipe;
-    if (r->falls.n || r->place) { ask_do_not_yet(a, r->falls.n ? "physics" : "places"); return false; }
+    if (r->falls.n || r->place) { duty_do_not_yet(a, r->falls.n ? "physics" : "places"); return false; }
     static const Xf STILL = {{{1.f, 0.f, 0.f, 0.f}, {0.f, 1.f, 0.f, 0.f}, {0.f, 0.f, 1.f, 0.f}}};
     unsigned threads = a->tool->threads;
-    if (!r->placed.n) for (size_t i = 0; i < made->ones.n; i++) { const BuiltOne *o = &made->ones.p[i]; PUSH(m, *out, query_item(m, o->name, o->built, ask_asset(r, o->name), &STILL, NULL, threads)); }
+    if (!r->placed.n) for (size_t i = 0; i < made->ones.n; i++) { const BuiltOne *o = &made->ones.p[i]; PUSH(m, *out, query_item(m, o->name, o->built, duty_asset(r, o->name), &STILL, NULL, threads)); }
     for (size_t i = 0; i < r->placed.n; i++) {
         const RPlaced *p = &r->placed.p[i];
         const char *name = jot_word_of(m, p->mesh);
-        const BuiltOne *o = ask_one(&made->ones, name);
-        if (o) PUSH(m, *out, query_placed(m, p, o->built, ask_asset(r, name), threads));
+        const BuiltOne *o = duty_one(&made->ones, name);
+        if (o) PUSH(m, *out, query_placed(m, p, o->built, duty_asset(r, name), threads));
     }
     return true;
 }
 /// The first of a recipe's models by this name; NULL with `wrong`.
-static const BuiltOne *one(Ask *a, const char *rel, const char *name, Made *made) {
+static const BuiltOne *one(Duty *a, const char *rel, const char *name, Made *made) {
     Words only = {0};
     PUSH(a->m, only, name);
-    if (!ask_made(a, rel, &only, made)) return NULL;
+    if (!duty_made(a, rel, &only, made)) return NULL;
     return made->ones.n ? &made->ones.p[0] : WRONG(a, "%s is not an asset of %s (or has no done())", name, rel);
 }
 static Tree *under(Mem *m, const char *key, Tree *is) { Tree *v = jot_object(m); jot_set(m, v, key, is); return v; }
@@ -36,7 +36,7 @@ static bool real32(const Tree *v, float *out) { double x; if (!jot_f64(v, &x)) r
 static const Tree *there(const Tree *of, const char *key) { for (size_t i = 0; of->kind == JSON_OBJECT && i < of->n; i++) if (jot_alike(of->p[i].key, jot_t(key))) return of->p[i].is; return NULL; }
 static bool embeds(const void *of, const char *name) { return check_embeds(of, name); }
 
-static Tree *box(Ask *a, const char *rel, const char *n) {
+static Tree *box(Duty *a, const char *rel, const char *n) {
     Made made;
     const BuiltOne *o = one(a, rel, n, &made);
     if (!o) return NULL;
@@ -51,16 +51,16 @@ static Tree *box(Ask *a, const char *rel, const char *n) {
 static const QueryItem *find(const QueryItems *l, const Tree *n) { for (size_t i = 0; i < l->n; i++) if (jot_is(n, l->p[i].asset) || jot_is(n, l->p[i].label)) return &l->p[i]; return NULL; }
 static Tree *none(Mem *m, const char *key, const char *why) { Tree *v = under(m, key, jot_null(m)); jot_set(m, v, "why", jot_words(m, jot_t(why))); return v; }
 
-Tree *ask_do_query(Ask *a) {
+Tree *duty_do_query(Duty *a) {
     Mem *m = a->m;
-    const char *rel = ask_said(a, a->req, "recipe"), *n;
+    const char *rel = duty_said(a, a->req, "recipe"), *n;
     if (!rel) return WRONG(a, "query needs recipe");
     if (!there(a->req, "q")) return WRONG(a, "query needs q, such as {\"bbox\": \"SM_X\"}");
     const Tree *q = jot_get(a->req, "q"), *v;
     Made made;
     QueryItems items;
     float max;
-    if ((n = ask_said(a, q, "bbox"))) return box(a, rel, n);
+    if ((n = duty_said(a, q, "bbox"))) return box(a, rel, n);
     v = jot_get(q, "clearance");
     if (v->kind == JSON_LIST && v->n == 2) {
         float near = 0.01f;
@@ -79,13 +79,13 @@ Tree *ask_do_query(Ask *a) {
         const BuiltOne *o = one(a, rel, n, &made);
         if (!o) return NULL;
         static const Xf STILL = {{{1.f, 0.f, 0.f, 0.f}, {0.f, 1.f, 0.f, 0.f}, {0.f, 0.f, 1.f, 0.f}}};
-        QueryItem i = query_item(m, n, o->built, ask_asset(made.r.recipe, n), &STILL, NULL, a->tool->threads);
+        QueryItem i = query_item(m, n, o->built, duty_asset(made.r.recipe, n), &STILL, NULL, a->tool->threads);
         return under(m, "section", query_section(m, &i, z));
     }
     if ((v = there(q, "ray"))) {
         V3 from, dir;
-        if (!ask_place(jot_get(v, "from"), &from)) return WRONG(a, "ray needs from [x,y,z]");
-        if (!ask_place(jot_get(v, "dir"), &dir)) return WRONG(a, "ray needs dir [x,y,z]");
+        if (!duty_place(jot_get(v, "from"), &from)) return WRONG(a, "ray needs from [x,y,z]");
+        if (!duty_place(jot_get(v, "dir"), &dir)) return WRONG(a, "ray needs dir [x,y,z]");
         if (!scene(a, rel, &made, &items)) return NULL;
         bool said = real32(jot_get(v, "max"), &max);
         Tree *hit = query_ray(m, &items, from, dir, said ? max : query_across(&items, from));
@@ -104,7 +104,7 @@ Tree *ask_do_query(Ask *a) {
         return o;
     }
     V3 p;
-    if (ask_place(jot_get(q, "at"), &p)) {
+    if (duty_place(jot_get(q, "at"), &p)) {
         if (!scene(a, rel, &made, &items)) return NULL;
         bool said = real32(jot_get(q, "max"), &max);
         return query_nearest(m, &items, made.r.recipe, "at", p, said ? &max : NULL);
@@ -112,7 +112,7 @@ Tree *ask_do_query(Ask *a) {
     if (there(q, "layout")) {
         CheckConfig cfg;
         float gap;
-        if (!ask_config(a, &cfg) || !scene(a, rel, &made, &items)) return NULL;
+        if (!duty_config(a, &cfg) || !scene(a, rel, &made, &items)) return NULL;
         if (!real32(jot_get(q, "gap"), &gap)) gap = cfg.has_gap ? cfg.gap : 0.002f;
         Tree *found = query_layout(m, &items, cfg.has_room ? cfg.room : NULL, gap, embeds, &cfg), *o = jot_object(m);
         jot_set(m, o, "placed", jot_whole(m, made.r.recipe->placed.n ? (int64_t)items.n : 0));
@@ -120,20 +120,20 @@ Tree *ask_do_query(Ask *a) {
         jot_set(m, o, "findings", found);
         return o;
     }
-    if (there(q, "physics")) return ask_do_not_yet(a, "physics");
+    if (there(q, "physics")) return duty_do_not_yet(a, "physics");
     static const char *const PARTS[] = {"fit", "sweep", "parts", "sizes", "sym", "see"};
-    for (size_t k = 0; k < sizeof PARTS / sizeof *PARTS; k++) if (there(q, PARTS[k])) return ask_do_not_yet(a, "measures of parts and bodies");
+    for (size_t k = 0; k < sizeof PARTS / sizeof *PARTS; k++) if (there(q, PARTS[k])) return duty_do_not_yet(a, "measures of parts and bodies");
     return WRONG(a, "q is one of bbox, clearance, section, ray, at, layout, physics, and of parts: fit, sweep, parts, sizes, sym, see");
 }
 
-Tree *ask_do_where(Ask *a) {
-    const char *rel = ask_said(a, a->req, "recipe");
+Tree *duty_do_where(Duty *a) {
+    const char *rel = duty_said(a, a->req, "recipe");
     V3 p;
     Made made;
     QueryItems items;
     float max;
     if (!rel) return WRONG(a, "where needs recipe");
-    if (!ask_place(jot_get(a->req, "point"), &p)) return WRONG(a, "where needs point [x,y,z]");
+    if (!duty_place(jot_get(a->req, "point"), &p)) return WRONG(a, "where needs point [x,y,z]");
     if (!scene(a, rel, &made, &items)) return NULL;
     bool said = real32(jot_get(a->req, "max"), &max);
     return query_nearest(a->m, &items, made.r.recipe, "where", p, said ? &max : NULL);

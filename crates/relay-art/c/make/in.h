@@ -2,6 +2,7 @@
 #pragma once
 #include "make/all.h"
 #include "make/make.h"
+#include "room/room.h"
 #include "solid/hull.h"
 #include "paint/bake.h"
 #include <stdio.h>
@@ -35,6 +36,11 @@ struct MakeTool {
     Flatwork flat;
     Fonts fonts;
     MakeTurns turns;
+    WorldKept grown;                     // the lands and castles asked for last, whose parts are asked for one by one
+    // Shown each asset as it is finished, before its files are written; NULL for nobody. By several threads at once, one asset each; the mesh
+    // is there only for the call. With it nothing is taken from the shelf, as only files lie there.
+    void (*seen)(void *of, const Mesh *finished, const RAssetRecipe *a);
+    void *seen_of;
     CallHelp help;                       // what a run of a recipe holds on to: `bounds` finds the tool by it
 };
 

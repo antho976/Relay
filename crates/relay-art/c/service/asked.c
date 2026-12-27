@@ -18,7 +18,7 @@ static const char *const INSTEAD[][3] = {
     {"view", "path", "recipe= is the file; a .glb or a figure is seen with film, or render"},
     {"view", "clip", "view shows it at rest; a clip is seen with film, or render with of={\"of\", \"clip\", \"time\"}"},
 };
-Tree *ask_wrong(Ask *a, const char *op) {
+Tree *duty_wrong(Duty *a, const char *op) {
     static const char *const EVERY[] = {"op", "root", "id", "write_roots"};
     Mem *m = a->m;
     size_t at = 0;
@@ -33,7 +33,7 @@ Tree *ask_wrong(Ask *a, const char *op) {
     for (size_t i = 0; i < 5 && MORE[at].more[i]; i++) PUSH(m, takes, MORE[at].more[i]);
     for (size_t i = 0; i < a->req->n; i++) {
         const char *odd = jot_word_of(m, a->req->p[i].key), *all = "";
-        bool is = ask_among(&takes, odd);
+        bool is = duty_among(&takes, odd);
         for (size_t k = 0; k < 4; k++) is |= !strcmp(EVERY[k], odd);
         if (is) continue;
         for (size_t k = 0; k < sizeof INSTEAD / sizeof *INSTEAD; k++) if (!strcmp(INSTEAD[k][0], op) && !strcmp(INSTEAD[k][1], odd)) {

@@ -156,7 +156,7 @@ pub fn heavy(r: &mut Rng, times: usize) -> usize {
     pub base: CBase, ids: List<List<V3>>, shapes: List<Named<V3>>, ways: List<Named<f32>>, eye: List<[f32; 4]>, jaw: [f32; 3], extra: List<Extra>,
     lid: List<u8>, lip: List<u8>, upper: List<u8>, is: List<u8>, carry: List<Carried>, beside_from: List<u32>, beside: List<u32>, own: List<f32>, aged: List<V3>, hung: List<u32>, ear: V3,
 }
-#[repr(C)] #[derive(Clone, Copy)] pub struct Lore { pub base: CBase, ground: *const c_void, pub scan: CScan, usual: List<V3>, usual_eye: CEye, find: List<[u32; 3]>, tree: super::mesh::c::Bvh }
+#[repr(C)] #[derive(Clone, Copy)] pub struct Lore { pub base: CBase, pub ground: *const c_void, pub scan: CScan, usual: List<V3>, usual_eye: CEye, find: List<[u32; 3]>, tree: super::mesh::c::Bvh }
 #[repr(C)] #[derive(Clone, Copy)] pub struct Mouth([Rind; 4]);
 #[repr(C)] #[derive(Clone, Copy)] pub struct Lies([(i32, f32); 5]);
 pub type L = *const Lore;

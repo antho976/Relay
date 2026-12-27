@@ -1,7 +1,6 @@
 // relay-art without any Rust: a recipe (docs/ART.md) made into the files a game reads.
 //
 //   art build <recipe.star> [names ..] -o <folder> [-j <threads>] [--kept <folder>] [--root <folder>]
-//
 //   art worker                       makes one asset for whoever started it (c/built/work.c)
 //   art <anything else>              the calls, the daemon and MCP as relay-art has them (c/service/words.c, src/main.rs)
 //
@@ -20,7 +19,10 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-static int usage(void) { fputs("art build <recipe.star> [names ..] -o <folder> [-j <threads>] [--kept <folder>] [--root <folder>]\n", stderr); return 2; }
+static int usage(void) {
+    fputs("art build <recipe.star> [names ..] -o <folder> [-j <threads>] [--kept <folder>] [--root <folder>]\n", stderr);
+    return 2;
+}
 /// The folder and all it lies in.
 static bool folder(Mem *m, const char *path) {
     size_t n = strlen(path), cap = 0;

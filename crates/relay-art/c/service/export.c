@@ -1,4 +1,4 @@
-// `export`: a recipe's files into a folder of the worktree, all or none, with a manifest that says what each is. src/service.rs, `ask_do_export`.
+// `export`: a recipe's files into a folder of the worktree, all or none, with a manifest that says what each is. src/service.rs, `duty_do_export`.
 #include "service/in.h"
 #include "godot/godot.h"
 #include "service/effect.h"
@@ -13,7 +13,7 @@ static const char *const LISTS[8][2] = {{"assets", "asset"}, {"figures", "figure
 /// export ends.
 typedef struct { const char *from, *to; } Staging;
 LIST(Staging, Stagings);
-typedef struct { Ask *a; const char *target; Stagings l; } Staged;
+typedef struct { Duty *a; const char *target; Stagings l; } Staged;
 static bool stage(Staged *s, const char *name, const void *p, size_t n) {
     Mem *m = s->a->m;
     const char *to = jot_fmt(m, "%s/%s", s->target, name);
@@ -21,7 +21,7 @@ static bool stage(Staged *s, const char *name, const void *p, size_t n) {
     Bytes b;
     // What lies there already, to the byte, stays: nobody has to look at it again.
     if (!stat(to, &st) && (uint64_t)st.st_size == n && !service_read(m, to, false, &b) && b.n == n && !memcmp(b.p, p, n)) return true;
-    const char *tmp = jot_fmt(m, "%s/.%s.%s.tmp", s->target, name, service_unlike(m)), *why = ask_write_new(m, tmp, p, n);
+    const char *tmp = jot_fmt(m, "%s/.%s.%s.tmp", s->target, name, service_unlike(m)), *why = duty_write_new(m, tmp, p, n);
     if (why) { unlink(tmp); return WRONG(s->a, "%s: %s", tmp, why); }
     PUSH(m, s->l, (Staging){tmp, to});
     return true;
@@ -66,7 +66,7 @@ static bool needed(Mem *m, Tree *v, const RStuffs *of, const Words *mats) {
     Tree *all = jot_object(m);
     for (size_t i = 0; i < of->n; i++) {
         const char *n = jot_word_of(m, of->p[i].name);
-        if (!ask_among(mats, n)) continue;
+        if (!duty_among(mats, n)) continue;
         JsonOut o = json_out(m, false);
         JsonWrong w;
         stuff_doc_put(&o, stuff_needs(m, &of->p[i]));
@@ -168,7 +168,7 @@ static void merge(Mem *m, const char *target, const char *rel, bool whole, Tree 
         l->n = to;
     }
     Words now = made_files(m, manifest), then = made_files(m, before);
-    for (size_t i = 0; i < then.n; i++) if (!ask_among(&now, then.p[i]) && plain_file(then.p[i]) && !unlink(jot_fmt(m, "%s/%s", target, then.p[i]))) PUSH(m, *removed, then.p[i]);
+    for (size_t i = 0; i < then.n; i++) if (!duty_among(&now, then.p[i]) && plain_file(then.p[i]) && !unlink(jot_fmt(m, "%s/%s", target, then.p[i]))) PUSH(m, *removed, then.p[i]);
 }
 
 static const Data *layer_of(const Mesh *m, const char *name, uint32_t kind) { const Layer *l = mesh_layer(m, name); return l && l->data.kind == kind ? &l->data : NULL; }
@@ -187,43 +187,43 @@ static bool same_files(const Maps *a, const Maps *b) {
 }
 
 typedef struct { Made made; Words only; const char *rel, *dir, *target; bool godot, force; Sifted sifted; GodotKit *kit; } Export;
-static bool written(Ask *a, Export *x, Staged *s, Tree **answer);
-Tree *ask_do_export(Ask *a) {
+static bool written(Duty *a, Export *x, Staged *s, Tree **answer);
+Tree *duty_do_export(Duty *a) {
     Mem *m = a->m;
-    Export x = {.rel = ask_said(a, a->req, "recipe"), .dir = ask_said(a, a->req, "dir")};
+    Export x = {.rel = duty_said(a, a->req, "recipe"), .dir = duty_said(a, a->req, "dir")};
     Accepts accepted;
     CheckConfig cfg;
     if (!x.rel) return WRONG(a, "export needs recipe");
     if (!x.dir) return WRONG(a, "export needs dir, inside the worktree");
     // What it was: every failing check waived at once, in silence.
     x.force = jot_yes(jot_get(a->req, "force"));
-    if (!fault_accepts(a, &accepted)) return NULL;
-    const char *engine = ask_said(a, a->req, "engine");
+    if (!flaw_accepts(a, &accepted)) return NULL;
+    const char *engine = duty_said(a, a->req, "engine");
     x.godot = engine && !strcmp(engine, "godot");
     if (engine && !x.godot && strcmp(engine, "unreal")) return WRONG(a, "engine is \"unreal\" or \"godot\", not %s", jot_quoted(m, jot_t(engine)));
     // Where it goes is known before anything is built: a wrong folder costs no build.
-    if (!ask_config(a, &cfg) || !service_inside(m, a->root, jot_t(x.dir), &a->wrong)) return NULL;
-    x.only = ask_names(a, "assets");
-    if (!ask_made(a, x.rel, &x.only, &x.made)) return NULL;
+    if (!duty_config(a, &cfg) || !service_inside(m, a->root, jot_t(x.dir), &a->wrong)) return NULL;
+    x.only = duty_names(a, "assets");
+    if (!duty_made(a, x.rel, &x.only, &x.made)) return NULL;
     const RRecipe *r = x.made.r.recipe;
-    Faults faults = {0};
+    Flaws faults = {0};
     for (size_t i = 0; i < x.made.ones.n; i++) {
         const BuiltOne *o = &x.made.ones.p[i];
-        CheckSaid c = check_asset(m, o->built, ask_asset(r, o->name), check_rules(&cfg, o->name), a->tool->threads);
-        fault_in(m, o->name, NULL, check_findings(m, &c.findings), &faults);
+        CheckSaid c = check_asset(m, o->built, duty_asset(r, o->name), check_rules(&cfg, o->name), a->tool->threads);
+        flaw_in(m, o->name, NULL, check_findings(m, &c.findings), &faults);
     }
-    if (ask_later_in(a, &x.made, &x.only, true)) return NULL;
-    for (size_t i = 0; i < r->lands.n; i++) if (!x.only.n || ask_among(&x.only, jot_word_of(m, r->lands.p[i].a))) return ask_do_not_yet(a, "the files of lands");
+    if (duty_later_in(a, &x.made, &x.only, true)) return NULL;
+    for (size_t i = 0; i < r->lands.n; i++) if (!x.only.n || duty_among(&x.only, jot_word_of(m, r->lands.p[i].a))) return duty_do_not_yet(a, "the files of lands");
     // A brief holds an export back until all it asks for is there, which nothing here can tell yet: so it holds back whatever it speaks of.
     Bytes b;
     JsonWrong w;
     if (!service_read(m, jot_fmt(m, "%s/art.brief.json", a->root), false, &b)) {
         const Tree *all = jot_read(m, (Text){(const char *)b.p, b.n}, &w);
         if (!all || all->kind != JSON_OBJECT) return WRONG(a, "art.brief.json is not JSON as art_brief writes it: mend it by hand or take it from git");
-        if (jot_get(all, x.rel)->kind == JSON_OBJECT) return ask_do_not_yet(a, "brief (this recipe has one in art.brief.json)");
+        if (jot_get(all, x.rel)->kind == JSON_OBJECT) return duty_do_not_yet(a, "brief (this recipe has one in art.brief.json)");
     }
-    x.sifted = fault_sift(m, faults, &accepted);
-    if (x.sifted.left.n) { a->wrong = fault_refusal(m, &x.sifted, x.force); return NULL; }
+    x.sifted = flaw_sift(m, faults, &accepted);
+    if (x.sifted.left.n) { a->wrong = flaw_refusal(m, &x.sifted, x.force); return NULL; }
     if (!(x.target = service_inside(m, a->root, jot_t(x.dir), &a->wrong))) return NULL;
     const char *why = service_folder(m, x.target);
     if (why) return WRONG(a, "%s: %s", x.dir, why);
@@ -234,7 +234,7 @@ Tree *ask_do_export(Ask *a) {
     return ok ? v : NULL;
 }
 
-static bool effects(Ask *a, const Export *x, Staged *s, Tree *out) {
+static bool effects(Duty *a, const Export *x, Staged *s, Tree *out) {
     Mem *m = a->m;
     const RRecipe *r = x->made.r.recipe;
     Words had = {0};
@@ -242,7 +242,7 @@ static bool effects(Ask *a, const Export *x, Staged *s, Tree *out) {
     for (size_t i = 0; i < x->made.ones.n && r->effects.n; i++) {
         const BuiltOne *o = &x->made.ones.p[i];
         const Built *b = o->built;
-        const RAssetRecipe *is = ask_asset(r, o->name);
+        const RAssetRecipe *is = duty_asset(r, o->name);
         const Data *part = layer_of(&b->mesh, "part", OF_U32), *mat = layer_of(&b->mesh, "mat", OF_U32);
         EffectThing t = {.name = o->name, .mesh = &b->mesh};
         size_t faces = faces_of(&b->mesh);
@@ -268,15 +268,15 @@ static bool effects(Ask *a, const Export *x, Staged *s, Tree *out) {
         const REffectRecipe *e = &r->effects.p[i];
         EffectFiles files = {0};
         const char *why;
-        if (x->only.n && !ask_among(&x->only, jot_word_of(m, e->name))) continue;
+        if (x->only.n && !duty_among(&x->only, jot_word_of(m, e->name))) continue;
         Tree *v = service_effect_out(m, &e->ask, e->name, &things, a->tool->threads, &files, &why);
         if (!v) return WRONG(a, "%s", why);
-        for (size_t k = 0; k < files.n; k++) if (!ask_among(&had, files.p[k].name)) { PUSH(m, had, files.p[k].name); if (!stage(s, files.p[k].name, files.p[k].b.p, files.p[k].b.n)) return false; }
+        for (size_t k = 0; k < files.n; k++) if (!duty_among(&had, files.p[k].name)) { PUSH(m, had, files.p[k].name); if (!stage(s, files.p[k].name, files.p[k].b.p, files.p[k].b.n)) return false; }
         jot_push(m, out, v);
     }
     return true;
 }
-static bool written(Ask *a, Export *x, Staged *s, Tree **answer) {
+static bool written(Duty *a, Export *x, Staged *s, Tree **answer) {
     Mem *m = a->m;
     const RRecipe *r = x->made.r.recipe;
     const BuiltOnes *out = &x->made.ones;
@@ -289,9 +289,9 @@ static bool written(Ask *a, Export *x, Staged *s, Tree **answer) {
         const RTile *t = &r->tiles.p[i];
         const char *name = jot_word_of(m, t->name);
         bool cached;
-        if (!whole && !ask_among(&x->only, name)) continue;
+        if (!whole && !duty_among(&x->only, name)) continue;
         Maps *maps = NEW(m, Maps, {0});
-        if (!ask_tile(a, t, maps, &cached)) return false;
+        if (!duty_tile(a, t, maps, &cached)) return false;
         if (kit) godot_tile(kit, name, maps, t->metres);
         PUSH(m, tiles, (Pictured){name, maps});
     }
@@ -372,7 +372,7 @@ static bool written(Ask *a, Export *x, Staged *s, Tree **answer) {
         if (kit) jot_set(m, v, "wears", jot_copy(m, jot_get(wears, o->name)));
         // Where a broken piece stood in the whole, to put it back there.
         if (o->is_piece) { float at[3]; for (int k = 0; k < 3; k++) at[k] = roundf(o->at.c[k] * 1e5f) / 1e5f; jot_set(m, v, "at", jot_reals32(m, at, 3)); }
-        Tree *taken = fault_accepted(m, &x->sifted, o->name);
+        Tree *taken = flaw_accepted(m, &x->sifted, o->name);
         if (taken) jot_set(m, v, "accepted", taken);
         jot_push(m, assets, v);
     }
@@ -399,7 +399,7 @@ static bool written(Ask *a, Export *x, Staged *s, Tree **answer) {
     for (size_t i = 0; i < out->n; i++) for (size_t k = 0; k < out->p[i].built->mats.n; k++) PUSH(m, worn, out->p[i].built->mats.p[k]);
     for (size_t i = 0; i < r->covers.n; i++) {
         const RCover *c = &r->covers.p[i];
-        if (!ask_among(&worn, jot_word_of(m, c->name))) continue;
+        if (!duty_among(&worn, jot_word_of(m, c->name))) continue;
         Tree *v = said_by(m, recipe_way_RCover(), c), *color = jot_list(m);
         double n = (double)c->coats.n, sum[4] = {-0., -0., -0., -0.};
         for (int k = 0; k < 4; k++) for (size_t q = 0; q < c->coats.n; q++) sum[k] += (double)c->coats.p[q].mean.c[k] * (n == 1. ? 1. : !q ? 0.55 : 0.45 / (n - 1.));
@@ -408,7 +408,7 @@ static bool written(Ask *a, Export *x, Staged *s, Tree **answer) {
         jot_set(m, v, "rough", jot_real(m, sum[3]));
         jot_push(m, covers, v);
     }
-    for (size_t i = 0; i < r->waters.n; i++) if (ask_among(&worn, jot_word_of(m, r->waters.p[i].name))) jot_push(m, waters, said_by(m, recipe_way_RWater(), &r->waters.p[i]));
+    for (size_t i = 0; i < r->waters.n; i++) if (duty_among(&worn, jot_word_of(m, r->waters.p[i].name))) jot_push(m, waters, said_by(m, recipe_way_RWater(), &r->waters.p[i]));
     if (covers->n) jot_set(m, manifest, "covers", covers);
     if (waters->n) jot_set(m, manifest, "waters", waters);
     Words removed = {0};
@@ -471,10 +471,10 @@ static bool written(Ask *a, Export *x, Staged *s, Tree **answer) {
     }
     if (x->sifted.taken.n) {
         Tree *l = jot_list(m);
-        for (size_t i = 0; i < x->sifted.taken.n; i++) jot_push(m, l, jot_say(m, "%s (accepted: %s)", fault_line(m, &x->sifted.taken.p[i].is), x->sifted.taken.p[i].why));
+        for (size_t i = 0; i < x->sifted.taken.n; i++) jot_push(m, l, jot_say(m, "%s (accepted: %s)", flaw_line(m, &x->sifted.taken.p[i].is), x->sifted.taken.p[i].why));
         jot_set(m, v, "accepted", l);
     }
-    Tree *passes = fault_record(a, rel, &made, whole, &x->sifted);
+    Tree *passes = flaw_record(a, rel, &made, whole, &x->sifted);
     if (!passes) {
         Text why_ = {"", 0};
         jot_word(jot_get(jot_get(a->wrong, "error"), "message"), &why_);

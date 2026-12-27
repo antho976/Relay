@@ -28,17 +28,17 @@ static Tree *findings(Mem *m, const FxAsk *a) {
     if (layers > LAYERS) say(m, l, "fx_overdraw", jot_fmt(m, "a pixel of it is drawn %.0f times over in a game: slow where it fills the screen", (double)layers), a->kind == FX_LIGHTNING ? "a smaller rate" : "a smaller wisps, or a higher speed, which has each gone sooner");
     return l;
 }
-static bool ask_of(Mem *m, const Json *said, Text name, FxAsk *a, const char **why) {
+static bool duty_of(Mem *m, const Json *said, Text name, FxAsk *a, const char **why) {
     StarRules rules = star_rules();
     Star *s = star_open(m, &rules);
     if (fx_read(s, said, name, a)) return true;
     *why = jot_word_of(m, star_wrong(s)->why);
     return false;
 }
-Tree *service_effect(Mem *m, const Json *said, Text name, const char **why) { FxAsk a; return ask_of(m, said, name, &a, why) ? findings(m, &a) : NULL; }
+Tree *service_effect(Mem *m, const Json *said, Text name, const char **why) { FxAsk a; return duty_of(m, said, name, &a, why) ? findings(m, &a) : NULL; }
 Tree *service_effect_out(Mem *m, const Json *said, Text name, const EffectThings *things, unsigned threads, EffectFiles *files, const char **why) {
     FxAsk a;
-    if (!ask_of(m, said, name, &a, why)) return NULL;
+    if (!duty_of(m, said, name, &a, why)) return NULL;
     JsonOut j = json_out(m, false);
     FxPictures pics = {0};
     fx_written(m, &a, NULL, threads, &j, &pics);

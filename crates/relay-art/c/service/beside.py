@@ -273,11 +273,17 @@ def stop():
             v = json.loads(l.ask({"op": "stats"}))
             if any("SM_Bang" in d for c in v["calls"] for d in c.get("doing", [])): break
             time.sleep(.005)
-        time.sleep(.1)
         other.put(json.dumps({"op": "build", "recipe": "art/crate.star", "root": s.root, "id": 1}).encode() + b"\n")
-        for c in children(p.pid):
-            # The one that has worked for a while; one that was started this moment makes something else.
-            if b"worker" in open(f"/proc/{c}/cmdline", "rb").read() and sum(map(int, open(f"/proc/{c}/stat").read().rsplit(")", 1)[1].split()[11:13])) >= 5: os.kill(c, how); stopped += 1; break
+        # The one that has worked for a while; one that was started this moment makes something else. On a busy PC that takes its time.
+        hit = None
+        for _ in range(2000):
+            for c in children(p.pid):
+                try:
+                    if b"worker" in open(f"/proc/{c}/cmdline", "rb").read() and sum(map(int, open(f"/proc/{c}/stat").read().rsplit(")", 1)[1].split()[11:13])) >= 5: hit = c; break
+                except OSError: pass
+            if hit: os.kill(hit, how); stopped += 1; break
+            time.sleep(.005)
+        if not hit: raise SystemExit(f"{how.name}: no program at work was found to stop, so nothing was tested")
         a = json.loads(here.get())
         said.append(a["error"]["message"] if not a["ok"] else "")
         alike(f"{how.name}: it is said, and why", True, all(w in said[-1] for w in ("SM_Bang", "stopped the program that made it", f"signal {int(how)} ", "/cache/relay-art/stopped/")))

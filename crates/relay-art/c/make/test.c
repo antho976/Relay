@@ -38,6 +38,22 @@ static uint64_t make(MakeTool *t, const char *text, size_t n, size_t *files, siz
     mem_close(&m);
     return h;
 }
+static void counts(void *of, const Mesh *finished, const RAssetRecipe *a) {
+    if (!finished->at.n || !a->name.n) SAY("shown an asset that is nothing\n");
+    atomic_fetch_add((_Atomic size_t *)of, 1);
+}
+/// Who asked to see what is made sees each of it, off the shelf or not, and gets the same files.
+static void seen(const char *text, size_t n, const char *shelf, uint64_t same) {
+    _Atomic size_t many = 0;
+    size_t f = 0, b = 0;
+    MakeTool *t = make_open(&(MakeSet){2, shelf});
+    t->seen = counts;
+    t->seen_of = &many;
+    if (make(t, text, n, &f, &b, true) != same) SAY("seen, it is another\n");
+    size_t first = many;
+    if (!first || make(t, text, n, &f, &b, true) != same || many != 2 * first) SAY("%zu assets seen, then %zu\n", first, (size_t)many - first);
+    make_close(t);
+}
 static uint64_t alone(const char *text, size_t n, unsigned threads, const char *shelf, size_t *files, size_t *bytes) {
     MakeTool *t = make_open(&(MakeSet){threads, shelf});
     uint64_t a = make(t, text, n, files, bytes, true);
@@ -124,6 +140,7 @@ int main(int argc, char **argv) {
         if (alone(t, text.n, 8, NULL, &f, &b) != one) SAY("eight threads make another\n");
         if (alone(t, text.n, 2, shelf, &f, &b) != one) SAY("what is put by is another\n");
         if (alone(t, text.n, 2, shelf, &f, &b) != one) SAY("off the shelf it is another\n");
+        seen(t, text.n, shelf, one);
         folder(shelf, false, &s);
         if (alone(t, text.n, 2, shelf, &f, &b) != one) SAY("over a spoilt shelf it is another\n");
         folder(shelf, true, &s);

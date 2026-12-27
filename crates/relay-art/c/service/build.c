@@ -1,4 +1,4 @@
-// `build` and `check`: a line for each model with what is wrong with it. src/service.rs, `ask_do_build`, `ask_do_check`, `line`.
+// `build` and `check`: a line for each model with what is wrong with it. src/service.rs, `duty_do_build`, `duty_do_check`, `line`.
 #include "service/in.h"
 #include "mats/check.h"
 #include "model/model.h"
@@ -12,9 +12,9 @@ static Tree *line(Mem *m, const BuiltOne *o, const CheckSaid *c) {
     jot_set(m, v, "ok", jot_bool(m, c->ok));
     jot_set(m, v, "tris", jot_whole(m, (int64_t)c->tris));
     jot_set(m, v, "cached", jot_bool(m, o->cached));
-    jot_set(m, v, "ms", jot_real(m, ask_round2(o->ms)));
+    jot_set(m, v, "ms", jot_real(m, duty_round2(o->ms)));
     if (o->built->far.n) { Tree *l = jot_list(m); for (size_t i = 0; i < o->built->far.n; i++) jot_push(m, l, jot_whole(m, (int64_t)o->built->far.p[i].tris)); jot_set(m, v, "lods", l); }
-    if (o->built->painted) jot_set(m, v, "texture", ask_maps_told(m, &o->built->maps));
+    if (o->built->painted) jot_set(m, v, "texture", duty_maps_told(m, &o->built->maps));
     if (c->findings.n) jot_set(m, v, "findings", check_findings(m, &c->findings));
     return v;
 }
@@ -34,34 +34,34 @@ static bool bare(const RRecipe *r, const BuiltOne *o, const CheckRules *rules) {
     }
     return true;
 }
-static Tree *build(Ask *a, const char *rel) {
+static Tree *build(Duty *a, const char *rel) {
     Mem *m = a->m;
     CheckConfig cfg;
     Made made;
-    Words only = ask_names(a, "assets"), rough = {0};
-    if (!ask_config(a, &cfg) || !ask_made(a, rel, &only, &made)) return NULL;
+    Words only = duty_names(a, "assets"), rough = {0};
+    if (!duty_config(a, &cfg) || !duty_made(a, rel, &only, &made)) return NULL;
     const RRecipe *r = made.r.recipe;
     Tree *lines = jot_list(m);
-    Faults faults = {0};
+    Flaws faults = {0};
     int64_t failed = 0;
     for (size_t i = 0; i < made.ones.n; i++) {
         const BuiltOne *o = &made.ones.p[i];
         const CheckRules *rules = check_rules(&cfg, o->name);
-        CheckSaid c = check_asset(m, o->built, ask_asset(r, o->name), rules, a->tool->threads);
+        CheckSaid c = check_asset(m, o->built, duty_asset(r, o->name), rules, a->tool->threads);
         Tree *v = line(m, o, &c);
         jot_push(m, lines, v);
         failed += !c.ok;
-        fault_in(m, o->name, NULL, jot_get(v, "findings"), &faults);
+        flaw_in(m, o->name, NULL, jot_get(v, "findings"), &faults);
         if (bare(r, o, rules)) PUSH(m, rough, o->name);
     }
-    if (ask_later_in(a, &made, &only, !only.n)) return NULL;
-    fault_worst_first(m, &faults);
+    if (duty_later_in(a, &made, &only, !only.n)) return NULL;
+    flaw_worst_first(m, &faults);
     Tree *v = jot_object(m);
     jot_set(m, v, "recipe", jot_words(m, jot_t(rel)));
-    jot_set(m, v, "eval_ms", jot_real(m, ask_round2(made.eval_ms)));
+    jot_set(m, v, "eval_ms", jot_real(m, duty_round2(made.eval_ms)));
     jot_set(m, v, "failed", jot_whole(m, failed));
     // Before the lesser findings of each model, among which one that ruins the scene was once overlooked.
-    if (faults.n) { Tree *l = jot_list(m); for (size_t i = 0; i < faults.n; i++) jot_push(m, l, jot_words(m, jot_t(fault_line(m, &faults.p[i])))); jot_set(m, v, "fails", l); }
+    if (faults.n) { Tree *l = jot_list(m); for (size_t i = 0; i < faults.n; i++) jot_push(m, l, jot_words(m, jot_t(flaw_line(m, &faults.p[i])))); jot_set(m, v, "fails", l); }
     // Once a build, not once a model: which are props a player may walk up to, only the agent knows.
     if (rough.n) {
         const char *l = "";
@@ -73,10 +73,10 @@ static Tree *build(Ask *a, const char *rel) {
     for (size_t i = 0; i < r->tiles.n; i++) {
         const RTile *t = &r->tiles.p[i];
         const char *name = jot_word_of(m, t->name);
-        if (only.n && !ask_among(&only, name)) continue;
+        if (only.n && !duty_among(&only, name)) continue;
         Maps x;
         bool cached;
-        if (!ask_tile(a, t, &x, &cached)) return NULL;
+        if (!duty_tile(a, t, &x, &cached)) return NULL;
         Tree *o = jot_object(m);
         jot_set(m, o, "tile", jot_words(m, t->name));
         jot_set(m, o, "metres", jot_real(m, t->metres));
@@ -96,7 +96,7 @@ static Tree *build(Ask *a, const char *rel) {
     for (size_t i = 0; i < r->effects.n; i++) {
         const REffectRecipe *e = &r->effects.p[i];
         const char *why;
-        if (only.n && !ask_among(&only, jot_word_of(m, e->name))) continue;
+        if (only.n && !duty_among(&only, jot_word_of(m, e->name))) continue;
         Tree *f = service_effect(m, &e->ask, e->name, &why);
         if (!f || !f->n) continue;
         Tree *o = jot_object(m);
@@ -110,7 +110,7 @@ static Tree *build(Ask *a, const char *rel) {
         for (size_t i = 0; i < r->warnings.n; i++) {
             const RWarning *w = &r->warnings.p[i];
             Tree *o = jot_object(m);
-            jot_set(m, o, "at", ask_span(m, &w->at));
+            jot_set(m, o, "at", duty_span(m, &w->at));
             jot_set(m, o, "message", jot_words(m, w->message));
             jot_set(m, o, "fix", jot_words(m, w->fix));
             jot_push(m, l, o);
@@ -120,7 +120,7 @@ static Tree *build(Ask *a, const char *rel) {
     if (r->printed.n) { Tree *l = jot_list(m); for (size_t i = 0; i < r->printed.n; i++) jot_push(m, l, jot_words(m, r->printed.p[i])); jot_set(m, v, "printed", l); }
     return v;
 }
-Tree *ask_do_build(Ask *a) { const char *rel = ask_said(a, a->req, "recipe"); return rel ? build(a, rel) : WRONG(a, "build needs recipe"); }
+Tree *duty_do_build(Duty *a) { const char *rel = duty_said(a, a->req, "recipe"); return rel ? build(a, rel) : WRONG(a, "build needs recipe"); }
 
 /// What src/rig/glb.rs refuses of a .glb before its mesh is read, and whether it has more than that mesh: bones, clips, or several things, which make
 /// it a figure. NULL: it is one still thing.
@@ -156,7 +156,7 @@ static const char *still(Mem *m, const Bytes *b, bool *moves) {
     return NULL;
 }
 /// A .glb from elsewhere, by the rules of its name.
-static Tree *glb(Ask *a, const char *rel) {
+static Tree *glb(Duty *a, const char *rel) {
     Mem *m = a->m;
     Bytes b;
     CheckConfig cfg;
@@ -165,10 +165,10 @@ static Tree *glb(Ask *a, const char *rel) {
     if (!p) return NULL;
     size_t n = strlen(rel);
     if ((why = service_read(m, p, false, &b))) return WRONG(a, "%s: %s", rel, why);
-    if (!strcasecmp(rel + n - 4, ".fbx")) return ask_do_not_yet(a, "a model that is no .glb");
+    if (!strcasecmp(rel + n - 4, ".fbx")) return duty_do_not_yet(a, "a model that is no .glb");
     bool moves;
     if ((why = still(m, &b, &moves))) return WRONG(a, "%s: %s", rel, why);
-    if (moves) return ask_do_not_yet(a, "a file with bones or clips");
+    if (moves) return duty_do_not_yet(a, "a file with bones or clips");
     const char *stem = strrchr(p, '/') + 1, *dot = strrchr(stem, '.');
     why = import_glb(m, b.p, b.n, (Named){stem, dot && dot != stem ? (size_t)(dot - stem) : strlen(stem)}, &f);
     if (why) return WRONG(a, "%s", why);
@@ -176,7 +176,7 @@ static Tree *glb(Ask *a, const char *rel) {
     for (size_t i = 0; i < f.mats.n; i++) PUSH(m, o->mats, jot_word_of(m, (Text){f.mats.p[i].p, f.mats.p[i].n}));
     Mesh welded = mesh_weld(m, &f.mesh, 1e-6f, a->tool->threads);
     o->report = mesh_report(&welded, a->tool->threads);
-    if (!ask_config(a, &cfg)) return NULL;
+    if (!duty_config(a, &cfg)) return NULL;
     const CheckRules *rules = check_rules(&cfg, o->name);
     CheckSaid c = check_asset(m, o, NULL, rules, a->tool->threads);
     CheckFindings more = check_file(m, b.p, b.n, rules);
@@ -189,9 +189,9 @@ static Tree *glb(Ask *a, const char *rel) {
     jot_set(m, v, "assets", l);
     return v;
 }
-Tree *ask_do_check(Ask *a) {
-    const char *rel = ask_said(a, a->req, "path");
-    if (!rel) rel = ask_said(a, a->req, "recipe");
+Tree *duty_do_check(Duty *a) {
+    const char *rel = duty_said(a, a->req, "path");
+    if (!rel) rel = duty_said(a, a->req, "recipe");
     if (!rel) return WRONG(a, "check needs path");
-    return ask_figure_file(rel) ? glb(a, rel) : build(a, rel);
+    return duty_figure_file(rel) ? glb(a, rel) : build(a, rel);
 }
