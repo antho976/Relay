@@ -219,13 +219,40 @@ static bool function(Names *w, Node *n) {
     w->in = c.up;
     return ok;
 }
+// The Rust works out beforehand what it can. It shows only in where a mistake is told, and in an empty text that it lets be walked over.
+static bool simple(const Node *n) { return n->kind == N_CONST && (n->val.kind == V_INT || n->val.kind == V_NUM || n->val.kind == V_BOOL || n->val.kind == V_NONE || n->val.kind == V_TEXT); }
+static void fold(Star *s, Node *n) {
+    bool one = n->kind != N_OP;
+    if (s->failed || !simple(n->a) || (!one && !simple(n->b))) return;
+    Val v = one ? val_sign(s, n->kind == N_MINUS ? OP_MINUS : n->kind == N_PLUS ? OP_PLUS : OP_BNOT, n->a->val) : val_op(s, n->op, n->a->val, n->b->val);
+    if (s->failed) { s->failed = s->used > s->rules.bytes; return; }
+    if (wrong(v) || !(v.kind == V_INT || v.kind == V_NUM || v.kind == V_BOOL || v.kind == V_NONE || (v.kind == V_TEXT && v.text->n <= 1000))) return;
+    n->kind = N_CONST; n->val = v;
+}
+/// Whether it can be left out, and whether it is known what it is worth.
+static bool harmless(const Node *n) {
+    if (n->kind == N_CONST) return true;
+    if (n->kind == N_NOT) return harmless(n->a);
+    if (n->kind == N_OP) return (n->op == OP_AND || n->op == OP_OR) && harmless(n->a) && harmless(n->b);
+    if (n->kind != N_LIST && n->kind != N_TUPLE) return n->kind == N_DICT && !n->n;
+    for (uint32_t i = 0; i < n->n; i++) if (!harmless(n->kids[i])) return false;
+    return true;
+}
+static bool known(const Node *n, bool *is) {
+    bool a;
+    if (n->kind == N_CONST) { *is = truth(n->val); return true; }
+    if (n->kind == N_NOT && known(n->a, &a)) { *is = !a; return true; }
+    if (n->kind == N_OP && (n->op == OP_AND || n->op == OP_OR) && known(n->a, &a)) { if (a == (n->op == OP_OR)) { *is = a; return true; } return known(n->b, is); }
+    if ((n->kind == N_LIST || n->kind == N_TUPLE || n->kind == N_DICT) && harmless(n)) { *is = n->n != 0; return true; }
+    return false;
+}
 /// An empty text cannot be walked over, but the Rust sees no call for walking over this one.
 static void nothing_in(Node *n) { if (n->kind == N_CONST && n->val.kind == V_TEXT && !n->val.text->n) { static Tuple NONE; n->val = val_of(V_TUPLE, &NONE); } }
 /// The loops of a comprehension: their variables are new ones, which end with it.
 static bool loops(Names *w, Node *n, Scope *top) {
     Star *s = w->s; Scope *c = w->in ? w->in : top;
-    nothing_in(n->kids[0]->b);
     if (!meant(w, n->kids[0]->b, false)) return false;
+    nothing_in(n->kids[0]->b);
     Scope *was_in = w->in;
     Dict fresh = {0};
     Names v = {.s = s, .in = &(Scope){.def = &(Def){0}}};
@@ -261,12 +288,18 @@ static void sort_args(Star *s, Node *n) {
         n->kids[n->n++] = k[i]->a;
     }
 }
+static void wide(Node *c, const Node *n) {
+    bool is = false;
+    while (c->kind == N_NOT || (c->kind == N_OP && (c->op == OP_AND || c->op == OP_OR) && known(c->b, &is) && is == (c->op == OP_AND))) c = c->a;
+    if (c->kind != N_CALL) { c->from = n->from; c->to = n->to; }
+}
 static Scope *TOP(Names *w);
 static bool meant(Names *w, Node *n, bool in_type) {
     Star *s = w->s;
     if (!n) return true;
     if (low(s) || !tick(s)) return false;
     if (n->kind == N_DOT) n->op = in_type;
+    bool is = false;
     switch (n->kind) {
         case N_NAME: return ident(w, n, in_type);
         case N_DEF: return function(w, n) && meant(w, n->a, false);
@@ -277,17 +310,19 @@ static bool meant(Names *w, Node *n, bool in_type) {
         case N_BRANCH: {
             if (!meant(w, n->a, false) || !meant(w, n->b, false) || !meant(w, n->c, false)) return false;
             // The Rust's own quirk: what fails in an if's condition is told at the whole of the if.
-            Node *c = n->a;
-            while (c->kind == N_NOT) c = c->a;
-            if (c->kind != N_CALL) { c->from = n->from; c->to = n->to; }
+            wide(n->a, n);
             return true;
         }
         case N_LOAD: return true;
-        case N_FOR: nothing_in(n->b); return meant(w, n->a, false) && meant(w, n->b, false) && meant(w, n->c, false);
+        case N_FOR: if (!meant(w, n->a, false) || !meant(w, n->b, false) || !meant(w, n->c, false)) return false; nothing_in(n->b); return true;
         case N_NOT: if (!meant(w, n->a, in_type)) return false; if (n->a->kind == N_CONST) { n->val = star_bool(!truth(n->a->val)); n->kind = N_CONST; } return true;
+        case N_MINUS: case N_PLUS: case N_BNOT: if (!meant(w, n->a, in_type)) return false; fold(s, n); return !s->failed;
         // What is known beforehand is not there any more when a mistake is told: its place is that of what is left.
-        case N_IF: if (!meant(w, n->a, false) || !meant(w, n->b, false) || !meant(w, n->c, false)) return false; if (n->a->kind == N_CONST) *n = truth(n->a->val) ? *n->b : *n->c; return true;
-        case N_OP: if (!meant(w, n->a, in_type) || !meant(w, n->b, in_type)) return false; if (n->a->kind == N_CONST && (n->op == OP_AND || n->op == OP_OR)) *n = truth(n->a->val) == (n->op == OP_OR) ? *n->a : *n->b; return true;
+        case N_IF: if (!meant(w, n->a, false) || !meant(w, n->b, false) || !meant(w, n->c, false)) return false; if (known(n->a, &is)) *n = is ? *n->b : *n->c; return true;
+        case N_OP:
+            if (!meant(w, n->a, in_type) || !meant(w, n->b, in_type)) return false;
+            if (n->op != OP_AND && n->op != OP_OR) fold(s, n); else if (known(n->a, &is)) *n = is == (n->op == OP_OR) ? *n->a : *n->b;
+            return !s->failed;
         default: return all(w, n->kids, n->n, in_type) && meant(w, n->a, in_type) && meant(w, n->b, in_type) && meant(w, n->c, in_type) && meant(w, n->d, in_type);
     }
 }

@@ -49,10 +49,11 @@ void put(Buf *b, const char *p, size_t n) {
         // Past the limit nothing more is written: the mistake is told, and is what counts.
         if (want > 1 << 16 && !afford(b->s, want, 1)) return;
         char *q = room(b->s, want);
-        if (b->n) memcpy(q, b->p, b->n);
+        if (b->p) memcpy(q, b->p, b->n);
         b->p = q; b->cap = want;
     }
-    if (n) memcpy(b->p + b->n, p, n);
+    if (!n || !b->p) return;
+    memcpy(b->p + b->n, p, n);
     b->n += n;
 }
 void put_s(Buf *b, const char *z) { put(b, z, strlen(z)); }

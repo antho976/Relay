@@ -38,7 +38,7 @@ typedef enum {
     N_BLOCK, N_EXPR, N_ASSIGN, N_CHANGE, N_BRANCH, N_FOR, N_DEF, N_RETURN, N_BREAK, N_CONTINUE, N_PASS, N_LOAD } NodeKind;
 typedef struct Node Node; typedef struct Def Def;
 struct Node {
-    uint8_t kind, op; bool pure;
+    uint8_t kind, op;
     uint32_t from, to, line;                 // bytes of the text; the line of `from` is found when it is asked for
     uint32_t n, slot;                        // of `kids`; of the variable, in the frame or the module
     Node *a, *b, *c, *d, **kids;
@@ -169,6 +169,7 @@ bool type_check(Star *s, const Type *t, Val v);
 const Type *type_new(Star *s, Val v);                                  // NULL: told
 void put_type(Buf *b, const Type *t);
 void lib_give(Star *s);
+Text text_low(Star *s, Text t);                                        // as lower() has it
 extern const Native LEN;                                               // `more` of len()
 extern const Native RAW;                                               // `more` of a native that gets its `Given` as it is, in a[0].any
 bool given_words(Star *s, const Given *g, Dict **d);                   // all that was given by name, in one new dict

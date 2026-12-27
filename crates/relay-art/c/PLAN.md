@@ -49,5 +49,6 @@ and the recipe language runs every recipe of the repository as the Rust's does. 
 | Part | Rust lines | C | Compared | Checks | Speed |
 |---|---|---|---|---|---|
 | cloth: the fall, layers, contact | 1,240 | cloth/ | 213 real falls, bit for bit | clean | 79 to 86 % of the Rust's time |
+| star: the recipe language | crates starlark, starlark_syntax | star/ | 96 recipes (stand-ins for the tool's calls), 1,214 small programs, 200,000 made or spoilt: the same but for what tests/c_star.rs names and counts | clean | saint.star 80 %, sculpt.star 106 %, small recipes up to 0.05 ms more, loops about 110 % of the Rust's time |
 
 ## Later (ideas, not now)

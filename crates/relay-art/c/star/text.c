@@ -268,6 +268,7 @@ FN(t_lower) {
     }
     return done(&b);
 }
+Text text_low(Star *s, Text t) { Val v = t_lower(s, val_of(V_TEXT, str_make(s, t)), NULL, NULL); return wrong(v) ? (Text){0} : text_of(v.text); }
 FN(t_count) {
     UNUSED;
     Text in, w = text_of(a[0].text); size_t from, at; int64_t n = 0;
@@ -455,7 +456,7 @@ FN(t_format) {
     UNUSED;
     const Given *g = a[0].any; Dict *named = NULL; const Val *rest = NULL; size_t n_rest = 0, next = 0;
     if (given(g->star)) {
-        if (g->star.kind == V_TEXT || !star_items(s, g->star, &rest, &n_rest)) { s->failed = false; s->wrong = (StarWrong){0}; return star_fail(s, "The argument provided for *args is not iterable"); }
+        if (!star_items(s, g->star, &rest, &n_rest)) return WRONG;
     }
     if (!given_words(s, g, &named)) return WRONG;
     size_t n = g->n + n_rest;

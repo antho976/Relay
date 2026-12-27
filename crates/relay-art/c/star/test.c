@@ -77,10 +77,29 @@ static Val print(Star *s, Val self, const Val *a, const Native *of) {
 static const Param REST[] = {{"args", P_REST}};
 static const Native PRINT = {"print", print, PARAMS(REST), NULL, NULL};
 
+/// A function that takes options as those of the tool do, and says what it read.
+static Val opts(Star *s, Val self, const Val *a, const Native *of) {
+    (void)self; (void)of;
+    static const char *const NAMES[] = {"at", "r", "seg", "cap", "mat", "size", "long", "turn", "pts"};
+    Log *l = star_of(s); Buf *o = &l->out; Bound b; const Val *p; size_t n = 0;
+    double at[3] = {0}, r = .5, size[2] = {1., 1.}, more[2] = {1., 0.}; uint32_t seg = 12; bool cap = true; Text mat = T("Steel");
+    if (!star_bind(s, &b, "opts", NAMES, 9, 1, a[0], a[1]) || !bound_nums(s, &b, "at", at, 3) || !bound_num(s, &b, "r", &r) || !bound_count(s, &b, "seg", 3, &seg) || !bound_bool(s, &b, "cap", &cap)
+        || !bound_text(s, &b, "mat", &mat) || !bound_nums(s, &b, "size", size, 2) || !bound_num(s, &b, "long", &more[0]) || !bound_num(s, &b, "turn", &more[1])
+        || (bound(&b, "pts").kind != V_UNSET && !star_a_list(s, bound(&b, "pts"), "opts() `pts`", &p, &n))) return WRONG;
+    for (int i = 0; i < 3; i++) { put_short(o, at[i]); put_c(o, ' '); }
+    put_short(o, r); put_c(o, ' '); put_int(o, star_int(seg), 10, false); put_s(o, cap ? " true " : " false "); put(o, mat.p, mat.n); put_c(o, ' ');
+    put_short(o, size[0]); put_c(o, ' '); put_short(o, size[1]); put_c(o, ' '); put_short(o, more[0]); put_c(o, ' '); put_short(o, more[1]); put_c(o, ' ');
+    put_int(o, star_int((int64_t)n), 10, false); put_c(o, '\n');
+    return star_none();
+}
+static const Param BOTH[] = {{"args", P_REST}, {"kwargs", P_WORDS}};
+static const Native OPTS = {"opts", opts, PARAMS(BOTH), NULL, NULL};
+
 /// `names`: what the tool gives a recipe, a name a line; `solid.box` is in the space `solid`.
 static Star *open(Mem *m, const StarRules *r, Text names) {
     Star *s = star_open(m, r); Val space = UNSET; Text of = {0};
     star_give(s, "print", star_native(s, &PRINT));
+    star_give(s, "opts", star_native(s, &OPTS));
     star_math(s);
     for (size_t i = 0; i < names.n;) {
         size_t to = i, dot = 0;
@@ -132,21 +151,12 @@ static Text part(const char **p, size_t n) { Text t = {*p, n}; *p += n; return t
 static bool tied(Text a, Text b) {
     const char *with = "did you mean `"; size_t i = 0, w = strlen(with);
     while (i < a.n && i < b.n && a.p[i] == b.p[i]) i++;
-    for (size_t k = i; k >= w; k--) if (a.p[k - 1] == '\n') return false; else if (!memcmp(a.p + k - w, with, w)) return true;
+    for (size_t k = i; k >= w; k--) if (a.p[k - 1] == '\n') return false; else if (!memcmp(a.p + k - w, with, w)) return k < w + 2 || a.p[k - w - 2] != ';';      // the tool's own words are the same each time
     return false;
-}
-/// Or in how much of an `if` is told to be wrong: the Rust tells all of it where it has worked out the rest of the condition beforehand.
-static bool in_an_if(Text a, Text b) {
-    size_t i = 0, k = 0; unsigned l[4], r[4];
-    while (i < a.n && i < b.n && a.p[i] == b.p[i]) i++;
-    while (i > 0 && a.p[i - 1] != '\n') i--;
-    while (k < a.n - i && k < b.n - i && a.p[a.n - 1 - k] == b.p[b.n - 1 - k]) k++;
-    if (sscanf(a.p + i, "wrong %u:%u-%u:%u", &l[0], &l[1], &l[2], &l[3]) != 4 || sscanf(b.p + i, "wrong %u:%u-%u:%u", &r[0], &r[1], &r[2], &r[3]) != 4) return false;
-    return strcspn(a.p + a.n - k, " ") + 1 < k && l[0] == r[0] && r[1] < l[1] && r[2] >= l[2];
 }
 /// NAMES <n>\n<names>, then for each program: <name> <bytes of it> <bytes of the answer> <calls> <steps>\n<program><answer>
 static int key(const char *path, const char *only, size_t show_most) {
-    size_t n, good = 0, bad = 0, ties = 0, folded = 0; char *all = load(path, &n), name[200]; const char *p = all, *end = all + n; size_t a, b, most;
+    size_t n, good = 0, bad = 0, ties = 0; char *all = load(path, &n), name[200]; const char *p = all, *end = all + n; size_t a, b, most;
     int took = 0;
     if (sscanf(p, "NAMES %zu\n%n", &a, &took) != 1) { printf("no key\n"); return 1; }
     p += took;
@@ -161,7 +171,6 @@ static int key(const char *path, const char *only, size_t show_most) {
         Text got = answer(open(&m, &r, names), recipe);
         if (same_text(got, want)) good++;
         else if (tied(got, want)) ties++;
-        else if (in_an_if(got, want)) folded++;
         else if (bad++ < show_most) {
             size_t i = 0;
             while (i < got.n && i < want.n && got.p[i] == want.p[i]) i++;
@@ -171,7 +180,7 @@ static int key(const char *path, const char *only, size_t show_most) {
         }
         mem_close(&m);
     }
-    printf("%zu the same, %zu but for which of the names equally near is asked after, %zu for a wider place in an if, %zu not\n", good, ties, folded, bad);
+    printf("%zu the same, %zu but for which of the names equally near is asked after, %zu not\n", good, ties, bad);
     free(all);
     return bad != 0;
 }

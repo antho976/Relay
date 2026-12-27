@@ -528,10 +528,11 @@ static Val json_wrong(Json *j, const char *why, size_t at) {
 static char json_next(Json *j) { while (j->at < j->t.n && (j->t.p[j->at] == ' ' || j->t.p[j->at] == '\n' || j->t.p[j->at] == '\t' || j->t.p[j->at] == '\r')) j->at++; return j->at < j->t.n ? j->t.p[j->at] : 0; }
 static bool json_hex(Json *j, uint32_t *c) {
     *c = 0;
-    for (int k = 0; k < 4; k++, j->at++) {
-        if (j->at >= j->t.n) { json_wrong(j, "EOF while parsing a string", j->t.n); return false; }
+    if (j->t.n - j->at < 4) { json_wrong(j, "EOF while parsing a string", j->t.n); return false; }
+    size_t to = j->at + 4;
+    for (; j->at < to; j->at++) {
         char h = j->t.p[j->at]; uint32_t v = h >= '0' && h <= '9' ? (uint32_t)(h - '0') : (h | 32) >= 'a' && (h | 32) <= 'f' ? (uint32_t)((h | 32) - 'a') + 10 : 16;
-        if (v > 15) { json_wrong(j, "invalid escape", j->at + 1); return false; }
+        if (v > 15) { json_wrong(j, "invalid escape", to); return false; }
         *c = *c * 16 + v;
     }
     return true;

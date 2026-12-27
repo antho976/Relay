@@ -145,7 +145,7 @@ pub fn seed_of(text: &str) -> u64 {
 
 // ------------------------------------------------------------------ argument matching
 
-pub(crate) struct Bound<'v> {
+pub struct Bound<'v> {
     pub fname: &'static str,
     names: &'static [&'static str],
     vals: Vec<Option<Value<'v>>>,
@@ -205,7 +205,7 @@ pub fn nearest<'a>(name: &str, names: &[&'a str]) -> Option<&'a str> {
 
 /// Matches positional arguments to `names` in order and keywords by name; `required` first
 /// names must be given.
-pub(crate) fn bind<'v>(fname: &'static str, names: &'static [&'static str], required: usize, args: &[Value<'v>], kwargs: &SmallMap<String, Value<'v>>) -> anyhow::Result<Bound<'v>> {
+pub fn bind<'v>(fname: &'static str, names: &'static [&'static str], required: usize, args: &[Value<'v>], kwargs: &SmallMap<String, Value<'v>>) -> anyhow::Result<Bound<'v>> {
     let mut vals: Vec<Option<Value<'v>>> = vec![None; names.len()];
     if args.len() > names.len() {
         anyhow::bail!("{fname}() takes at most {} arguments, got {}", names.len(), args.len());
@@ -246,14 +246,14 @@ pub fn num(v: Value, what: &str) -> anyhow::Result<f64> {
     anyhow::bail!("{what} should be a number, not {} `{}`", v.get_type(), v)
 }
 
-pub(crate) fn list<'v>(v: Value<'v>, heap: Heap<'v>, what: &str) -> anyhow::Result<Vec<Value<'v>>> {
+pub fn list<'v>(v: Value<'v>, heap: Heap<'v>, what: &str) -> anyhow::Result<Vec<Value<'v>>> {
     // What is second in a call is often taken for the material.
     let mat = v.unpack_str().filter(|_| what.contains("`at`")).map_or(String::new(), |s| format!("; a material is said by name, mat={s:?}"));
     let it = v.iterate(heap).map_err(|_| anyhow::anyhow!("{what} should be a list or tuple, not {} `{}`{mat}", v.get_type(), v))?;
     Ok(it.collect())
 }
 
-pub(crate) fn vecn<'v, const N: usize>(v: Value<'v>, heap: Heap<'v>, what: &str) -> anyhow::Result<[f64; N]> {
+pub fn vecn<'v, const N: usize>(v: Value<'v>, heap: Heap<'v>, what: &str) -> anyhow::Result<[f64; N]> {
     let mut items = list(v, heap, what)?;
     // A line that lies flat, as path.spline() gives one from flat points, is an outline too.
     if N == 2 && items.len() == 3 && num(items[2], what).is_ok_and(|z| z == 0.) { items.pop(); }
@@ -281,7 +281,7 @@ impl<'v> Bound<'v> {
         self.names.contains(&name)
     }
 
-    pub(crate) fn get(&self, name: &str) -> Option<Value<'v>> {
+    pub fn get(&self, name: &str) -> Option<Value<'v>> {
         let i = self.names.iter().position(|n| *n == name).expect("known option");
         self.read.set(self.read.get() | 1 << i);
         self.vals[i].filter(|v| !v.is_none())
@@ -293,29 +293,29 @@ impl<'v> Bound<'v> {
         format!("{}() `{}`", self.fname, name)
     }
 
-    pub(crate) fn f64(&self, name: &str, default: f64) -> anyhow::Result<f64> {
+    pub fn f64(&self, name: &str, default: f64) -> anyhow::Result<f64> {
         self.get(name).map_or(Ok(default), |v| num(v, &self.what(name)))
     }
 
-    pub(crate) fn v3(&self, name: &str, default: [f64; 3], heap: Heap<'v>) -> anyhow::Result<[f64; 3]> {
+    pub fn v3(&self, name: &str, default: [f64; 3], heap: Heap<'v>) -> anyhow::Result<[f64; 3]> {
         self.get(name).map_or(Ok(default), |v| vecn::<3>(v, heap, &self.what(name)))
     }
 
-    pub(crate) fn string(&self, name: &str, default: &str) -> anyhow::Result<String> {
+    pub fn string(&self, name: &str, default: &str) -> anyhow::Result<String> {
         match self.get(name) {
             None => Ok(default.to_string()),
             Some(v) => v.unpack_str().map(str::to_string).ok_or_else(|| anyhow::anyhow!("{} should be text, not `{}`", self.what(name), v)),
         }
     }
 
-    pub(crate) fn bool(&self, name: &str, default: bool) -> anyhow::Result<bool> {
+    pub fn bool(&self, name: &str, default: bool) -> anyhow::Result<bool> {
         match self.get(name) {
             None => Ok(default),
             Some(v) => v.unpack_bool().ok_or_else(|| anyhow::anyhow!("{} should be True or False, not `{}`", self.what(name), v)),
         }
     }
 
-    pub(crate) fn uint(&self, name: &str, default: u32, min: u32) -> anyhow::Result<u32> {
+    pub fn uint(&self, name: &str, default: u32, min: u32) -> anyhow::Result<u32> {
         let n = self.f64(name, default as f64)?;
         if n.fract() != 0. || n < min as f64 || n > 4096. {
             anyhow::bail!("{} should be a whole number from {min} to 4096, not {n}", self.what(name));

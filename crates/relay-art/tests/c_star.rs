@@ -82,6 +82,22 @@ fn printing(b: &mut GlobalsBuilder) {
     }
 }
 
+/// A function that takes options as those of the tool do, and says what it read: `star_bind` and its readers against `starlib::bind` and its.
+#[starlark_module]
+fn with_options(b: &mut GlobalsBuilder) {
+    fn opts<'v>(#[starlark(args)] args: UnpackTuple<Value<'v>>, #[starlark(kwargs)] kwargs: starlark::collections::SmallMap<String, Value<'v>>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<NoneType> {
+        let b = relay_art::starlib::bind("opts", &["at", "r", "seg", "cap", "mat", "size", "long", "turn", "pts"], 1, &args.items, &kwargs)?;
+        let heap = eval.heap();
+        let at = b.v3("at", [0.; 3], heap)?;
+        let (r, seg, cap, mat) = (b.f64("r", 0.5)?, b.uint("seg", 12, 3)?, b.bool("cap", true)?, b.string("mat", "Steel")?);
+        let size = match b.get("size") { None => [1.; 2], Some(v) => relay_art::starlib::vecn::<2>(v, heap, "opts() `size`")? };
+        let (long, turn) = (b.f64("long", 1.)?, b.f64("turn", 0.)?);
+        let n = match b.get("pts") { None => 0, Some(v) => relay_art::starlib::list(v, heap, "opts() `pts`")?.len() };
+        LOG.with(|l| writeln!(l.out.borrow_mut(), "{} {} {} {r} {seg} {cap} {mat} {} {} {long} {turn} {n}", at[0], at[1], at[2], size[0], size[1])).unwrap();
+        Ok(NoneType)
+    }
+}
+
 fn plain() -> GlobalsBuilder { GlobalsBuilder::extended_by(&[LibraryExtension::StructType, LibraryExtension::Json, LibraryExtension::Map, LibraryExtension::Filter, LibraryExtension::Partial]) }
 
 /// Every name the tool gives a recipe that is not the language's own, `math` or `vec`: `Asset`, `solid.box`.
@@ -96,7 +112,7 @@ fn names() -> Vec<String> {
 }
 
 fn with_stand_ins(names: &[String]) -> Globals {
-    let mut b = plain().with(printing).with_namespace("math", relay_art::starlib::math).with_namespace("vec", relay_art::starlib::vec);
+    let mut b = plain().with(printing).with(with_options).with_namespace("math", relay_art::starlib::math).with_namespace("vec", relay_art::starlib::vec);
     for n in names.iter().filter(|n| !n.contains('.')) { b.set(n, Thing(n.clone())) }
     let mut spaces: Vec<&str> = names.iter().filter_map(|n| n.split_once('.').map(|n| n.0)).collect();
     spaces.dedup();
@@ -192,7 +208,8 @@ fn text(s: &str) -> Text { Text { p: s.as_ptr().cast(), n: s.len() } }
 fn seen<'a>(t: Text) -> &'a str { if t.n == 0 { "" } else { std::str::from_utf8(unsafe { std::slice::from_raw_parts(t.p.cast(), t.n) }).expect("good UTF-8 from C") } }
 
 static THING: Still<HostType> = Still(HostType { name: c"Thing".as_ptr(), methods: std::ptr::null(), n: 0, attr, show, same, hash, op, call });
-thread_local!(static THINGS: RefCell<Vec<Box<String>>> = const { RefCell::new(Vec::new()) });
+type Name = Box<String>;                // where it is does not change when the list grows
+thread_local!(static THINGS: RefCell<Vec<Name>> = const { RefCell::new(Vec::new()) });
 fn thing(s: *mut c_void, name: String) -> Val {
     let b = Box::new(name);
     let p: *const String = &*b;
@@ -257,6 +274,34 @@ extern "C" fn print(s: *mut c_void, _: Val, a: *const Val, _: *const Native) -> 
 static REST: Still<Param> = Still(Param { name: c"args".as_ptr(), how: 1024 });
 static PRINT: Still<Native> = Still(Native { name: c"print".as_ptr(), run: print, params: &REST.0, n: 1, more: std::ptr::null(), of_type: std::ptr::null() });
 
+#[repr(C)] struct Bound { fname: *const c_char, names: *const *const c_char, n: usize, v: [Val; 128] }
+extern "C" {
+    fn star_bind(s: *mut c_void, b: *mut Bound, fname: *const c_char, names: *const *const c_char, n: usize, required: usize, args: Val, words: Val) -> bool;
+    fn bound(b: *const Bound, name: *const c_char) -> Val;
+    fn bound_num(s: *mut c_void, b: *const Bound, name: *const c_char, out: *mut f64) -> bool;
+    fn bound_nums(s: *mut c_void, b: *const Bound, name: *const c_char, out: *mut f64, n: usize) -> bool;
+    fn bound_text(s: *mut c_void, b: *const Bound, name: *const c_char, out: *mut Text) -> bool;
+    fn bound_bool(s: *mut c_void, b: *const Bound, name: *const c_char, out: *mut bool) -> bool;
+    fn bound_count(s: *mut c_void, b: *const Bound, name: *const c_char, least: u32, out: *mut u32) -> bool;
+    fn star_a_list(s: *mut c_void, v: Val, what: *const c_char, p: *mut *const Val, n: *mut usize) -> bool;
+}
+static NAMES: Still<[*const c_char; 9]> = Still([c"at".as_ptr(), c"r".as_ptr(), c"seg".as_ptr(), c"cap".as_ptr(), c"mat".as_ptr(), c"size".as_ptr(), c"long".as_ptr(), c"turn".as_ptr(), c"pts".as_ptr()]);
+extern "C" fn opts(s: *mut c_void, _: Val, a: *const Val, _: *const Native) -> Val {
+    let mut b = Bound { fname: std::ptr::null(), names: std::ptr::null(), n: 0, v: [UNSET; 128] };
+    let (mut at, mut r, mut seg, mut cap, mut mat, mut size, mut long, mut turn, mut p, mut n) = ([0f64; 3], 0.5f64, 12u32, true, text("Steel"), [1f64; 2], 1f64, 0f64, std::ptr::null(), 0usize);
+    let ok = unsafe {
+        star_bind(s, &mut b, c"opts".as_ptr(), NAMES.0.as_ptr(), 9, 1, *a, *a.add(1)) && bound_nums(s, &b, c"at".as_ptr(), at.as_mut_ptr(), 3) && bound_num(s, &b, c"r".as_ptr(), &mut r)
+            && bound_count(s, &b, c"seg".as_ptr(), 3, &mut seg) && bound_bool(s, &b, c"cap".as_ptr(), &mut cap) && bound_text(s, &b, c"mat".as_ptr(), &mut mat) && bound_nums(s, &b, c"size".as_ptr(), size.as_mut_ptr(), 2)
+            && bound_num(s, &b, c"long".as_ptr(), &mut long) && bound_num(s, &b, c"turn".as_ptr(), &mut turn)
+            && (bound(&b, c"pts".as_ptr()).kind == 0 || star_a_list(s, bound(&b, c"pts".as_ptr()), c"opts() `pts`".as_ptr(), &mut p, &mut n))
+    };
+    if !ok { return WRONG }
+    LOG.with(|l| writeln!(l.out.borrow_mut(), "{} {} {} {r} {seg} {cap} {} {} {} {long} {turn} {n}", at[0], at[1], at[2], seen(mat), size[0], size[1])).unwrap();
+    NONE
+}
+static BOTH: Still<[Param; 2]> = Still([Param { name: c"args".as_ptr(), how: 1024 }, Param { name: c"kwargs".as_ptr(), how: 2048 }]);
+static OPTS: Still<Native> = Still(Native { name: c"opts".as_ptr(), run: opts, params: BOTH.0.as_ptr(), n: 2, more: std::ptr::null(), of_type: std::ptr::null() });
+
 fn place(text: &str, at: u32) -> String {
     let before = &text[..at as usize];
     format!("{}:{}", before.matches('\n').count() + 1, before.rsplit('\n').next().unwrap_or("").chars().count() + 1)
@@ -272,6 +317,7 @@ fn in_c(names: &[String], program: &str, most: usize) -> String {
         let rules = StarRules { steps: most, file: c"recipe.star".as_ptr(), ..star_rules() };
         let s = star_open(&mut mem, &rules);
         star_give(s, c"print".as_ptr(), star_native(s, &PRINT.0));
+        star_give(s, c"opts".as_ptr(), star_native(s, &OPTS.0));
         star_math(s);
         let mut space: Option<(&std::ffi::CString, Val)> = None;
         for (n, (parts, whole)) in names.iter().zip(&kept) {
@@ -478,22 +524,21 @@ fn random(n: u32) -> Vec<Program> {
 /// hash table of its own.
 fn tied(a: &str, b: &str) -> bool {
     let i = a.bytes().zip(b.bytes()).take_while(|(a, b)| a == b).count();
-    a.as_bytes()[..i].rsplit(|c| *c == b'\n').next().is_some_and(|l| String::from_utf8_lossy(l).contains("did you mean `"))
-}
-
-/// Or in how much of an `if` is told to be wrong: the Rust tells all of it where it has worked out the rest of the condition beforehand.
-fn in_an_if(rust: &str, c: &str) -> bool {
-    let (Some(r), Some(c)) = (rust.lines().last().and_then(|l| l.split_once(' ')?.1.split_once(' ')), c.lines().last().and_then(|l| l.split_once(' ')?.1.split_once(' '))) else { return false };
-    let place = |t: &str| t.split(['-', ':']).filter_map(|n| n.parse::<u32>().ok()).collect::<Vec<_>>();
-    let (a, b) = (place(r.0), place(c.0));
-    r.1 == c.1 && a.len() == 4 && b.len() == 4 && a[0] == b[0] && a[1] < b[1] && a[2] >= b[2]
+    a.as_bytes()[..i].rsplit(|c| *c == b'\n').next().is_some_and(|l| String::from_utf8_lossy(l).contains("did you mean `") && !String::from_utf8_lossy(l).contains("; did you mean `"))
 }
 
 /// Or in what each counts by itself: the Rust counts a statement again after each call in it, so that its limit of steps comes sooner;
-/// and it lets an empty text be walked over where it works that text out beforehand, which the C never does but for a plain `''`.
+/// and it lets an empty text be walked over where it works that text out beforehand, which the C does only where there is no call in it.
 fn counted(rust: &str, c: &str) -> bool {
     let (r, c) = (rust.lines().last().unwrap_or(""), c.lines().last().unwrap_or(""));
     r.contains("statements without finishing") || (c.ends_with("Operation `(iter)` not supported on type `string`") && !r.contains("(iter)"))
+}
+
+/// Or only in the place that is told, on the same words: the Rust calls beforehand what it can, such as `range(5)` or `repr('a')`, and what
+/// stands beside it is then told at a wider or a narrower place. Three in ten thousand of the programs made at random; more is a mistake.
+fn placed(rust: &str, c: &str) -> bool {
+    let cut = |t: &str| t.trim_end().rsplit_once("wrong ").and_then(|(before, w)| w.split_once(' ').map(|(_, words)| (before.to_string(), words.to_string())));
+    cut(rust).is_some_and(|r| cut(c) == Some(r))
 }
 
 /// Runs each through both. `STAR_KEY` writes down the Rust's answers instead, for the C's own test.
@@ -508,7 +553,7 @@ fn compare(what: &'static str, all: Vec<Program>) {
             for p in &all { let Some(a) = in_rust(&globals, &p.text, p.most) else { continue }; write!(out, "{} {} {} {}\n{}{a}", p.name, p.text.len(), a.len(), p.most, p.text).unwrap() }
             return std::fs::write(format!("{key}.{what}"), out).unwrap();
         }
-        let (mut bad, mut ran, mut ties, mut folded, mut other) = (0, 0, 0, 0, 0);
+        let (mut bad, mut ran, mut ties, mut other, mut elsewhere) = (0, 0, 0, 0, 0);
         for p in &all {
             let c = in_c(&names, &p.text, p.most);
             let Some(r) = in_rust(&globals, &p.text, p.most) else { println!("{}: starlark-rust panics; the C says {}", p.name, c.lines().last().unwrap_or("")); continue };
@@ -516,12 +561,12 @@ fn compare(what: &'static str, all: Vec<Program>) {
             if r == c { continue }
             if tied(&r, &c) { ties += 1; continue }
             if counted(&r, &c) { other += 1; continue }
-            if in_an_if(&r, &c) { folded += 1; continue }
+            if placed(&r, &c) && (elsewhere + 1) * 1200 <= all.len() { elsewhere += 1; continue }
             bad += 1;
             let d = r.lines().zip(c.lines()).find(|(a, b)| a != b).unwrap_or(("(more)", "(more)"));
             if bad <= 10 { println!("--- {}\n{}\n  rust: {}\n  c:    {}", p.name, p.text.chars().take(400).collect::<String>(), d.0, d.1) }
         }
-        println!("{what}: {} the same ({ran} of all ran to their end), {ties} but for which of the names equally near is asked after, {folded} for a wider place in an if, {other} for a limit or an empty text, {bad} not", all.len() - bad - ties - folded - other);
+        println!("{what}: {} the same ({ran} of all ran to their end), {ties} but for which of the names equally near is asked after, {other} for a limit or an empty text, {elsewhere} for the place, {bad} not", all.len() - bad - ties - other - elsewhere);
         assert_eq!(bad, 0, "{bad} of {} programs differ", all.len());
     }).unwrap().join().unwrap();
 }

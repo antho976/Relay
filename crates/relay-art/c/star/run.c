@@ -616,7 +616,7 @@ static Flow run(Star *s, const Node *n, Val *f, Val *out) {
         for (uint32_t i = 0; i < n->n; i++) { Flow w = run(s, n->kids[i], f, out); if (w != GO) return w; }
         return GO;
     }
-    if (n->kind == N_PASS || n->pure) return GO;
+    if (n->kind == N_PASS) return GO;
     if (!may_go(s, n) || (low(s) && wrong(told(s, n)))) return FAILED;
     switch (n->kind) {
         case N_EXPR: return wrong(ev(s, n->a, f)) ? FAILED : GO;

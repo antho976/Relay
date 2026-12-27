@@ -173,6 +173,7 @@ static bool lex_text(Lex *l, Tok *o, bool raw, bool bytes) {
 /// The text of an f"..", up to where a value stands in it or it ends.
 static bool lex_filled(Lex *l, Tok *o) {
     Filled *f = open_text(l);
+    if (!f) give_up("a text that goes on without one that is open");
     size_t p = l->at, begin = p; int same_ = 0;
     Buf b = {.s = l->s};
     uint8_t then; size_t mark;

@@ -3338,3 +3338,302 @@ t([])
 def t(a): return {a[0]: 1, 'b': 2}
 t([1])
 t([[]])
+=====
+opts()
+=====
+opts(1)
+=====
+opts(None)
+=====
+opts('Steel')
+=====
+opts('it\'s "x"')
+=====
+opts((1, 2))
+=====
+opts((1, 2, 3), 2)
+=====
+opts([1, 2.5, True], r=1e22)
+=====
+opts([1, 2, 'x'])
+=====
+opts([1, 2, None], 1)
+=====
+opts((1, 2, 3), r=2, r2=3)
+=====
+opts((0, 0, 0), 1, r=1)
+=====
+opts((0, 0, 0), None, r=1)
+=====
+opts((0, 0, 0), radius=1)
+=====
+opts((0, 0, 0), material='x')
+=====
+opts((0, 0, 0), thickness=1)
+=====
+opts((0, 0, 0), sag=5)
+=====
+opts((0, 0, 0), SEG=5)
+=====
+opts((0, 0, 0), sizes=5)
+=====
+opts((0, 0, 0), s=5)
+=====
+opts((0, 0, 0), ze=5)
+=====
+opts((0, 0, 0), zzzzzz=5)
+=====
+opts((0, 0, 0), points=5)
+=====
+opts((0, 0, 0), length=5)
+=====
+opts((0, 0, 0), logn=5)
+=====
+opts((0, 0, 0), `é`=5)
+=====
+opts((0, 0, 0), **{'é': 5})
+=====
+opts((0, 0, 0), **{'': 5})
+=====
+opts((0, 0, 0), **{'TURNÉ': 5})
+=====
+opts((0, 0, 0), **{'ſeg': 5})
+=====
+opts((0, 0, 0), **{'İ': 5})
+=====
+opts((0, 0, 0), **{'ΣΑΣ': 5, 'x': 2})
+=====
+opts(pos=(0, 0, 0))
+=====
+opts(at=(0, 0, 0), t=1)
+=====
+opts(at=(0, 0, 0), angle=1)
+=====
+opts(at=(0, 0, 0), turned=1)
+=====
+opts(at=(0, 0, 0), tu=1)
+=====
+opts(at=(0, 0, 0), seg=2)
+=====
+opts(at=(0, 0, 0), seg=3.5)
+=====
+opts(at=(0, 0, 0), seg=4096)
+=====
+opts(at=(0, 0, 0), seg=4097)
+=====
+opts(at=(0, 0, 0), seg=float('nan'))
+=====
+opts(at=(0, 0, 0), seg=float('inf'))
+=====
+opts(at=(0, 0, 0), seg=-1e300)
+=====
+opts(at=(0, 0, 0), seg=True)
+=====
+opts(at=(0, 0, 0), seg='3')
+=====
+opts(at=(0, 0, 0), r=1 << 40)
+=====
+opts(at=(0, 0, 0), r=2147483648)
+=====
+opts(at=(0, 0, 0), r=-2147483648)
+=====
+opts(at=(0, 0, 0), r=[1])
+=====
+opts(at=(0, 0, 0), r={'a': 1})
+=====
+opts(at=(0, 0, 0), cap=1)
+=====
+opts(at=(0, 0, 0), cap=None)
+=====
+opts(at=(0, 0, 0), cap='yes')
+=====
+opts(at=(0, 0, 0), mat=1)
+=====
+opts(at=(0, 0, 0), mat=['Steel'])
+=====
+opts(at=(0, 0, 0), mat='é日')
+=====
+opts(at=(0, 0, 0), size=(1, 2, 0))
+=====
+opts(at=(0, 0, 0), size=(1, 2, 0.0))
+=====
+opts(at=(0, 0, 0), size=(1, 2, 3))
+=====
+opts(at=(0, 0, 0), size=(1, 2, 'x'))
+=====
+opts(at=(0, 0, 0), size=(1, 2, float('nan')))
+=====
+opts(at=(0, 0, 0), size=(1,))
+=====
+opts(at=(0, 0, 0), size=5)
+=====
+opts(at=(0, 0, 0), size={1: 2, 3: 4})
+=====
+opts(at=range(3), size=range(1, 3))
+=====
+opts(at=(0, 0, 0), size='ab')
+=====
+opts(at='ab'.elems())
+=====
+opts(at=(0, 0, 0), pts=[(1, 2)] * 5)
+=====
+opts(at=(0, 0, 0), pts=5)
+=====
+opts(at=(0, 0, 0), pts=opts)
+=====
+opts(at=(0, 0, 0), pts=len)
+=====
+opts(at=(0, 0, 0), pts=lambda x: x)
+=====
+opts(at=(0, 0, 0), pts=struct(a=1))
+=====
+opts(at=(0, 0, 0), pts=1e100)
+=====
+opts(*[(0, 0, 0), 1, 12, True, 'm', (1, 2), 3, 4, [1], 5])
+=====
+opts(*[(0, 0, 0), 1, 12, True, 'm', (1, 2), 3, 4, [1]])
+=====
+opts((0, 0, 0), **{1: 2})
+=====
+opts((0, 0, 0), *5)
+=====
+opts(at=vec.add((1, 2, 3), (1, 1, 1)), long=math.pi)
+=====
+def f(): return opts((0, 0, 0), sag=5)
+f()
+=====
+print(opts((0, 0, 0)))
+=====
+max(*5)
+=====
+max(*'ab')
+=====
+max(*None)
+=====
+fail(*5)
+=====
+fail(*'ab')
+=====
+fail(*None)
+=====
+zip(*5)
+=====
+zip(*'ab')
+=====
+zip(*None)
+=====
+'{}'.format(*5)
+=====
+'{}'.format(*'ab')
+=====
+'{}'.format(*None)
+=====
+[].append(*5)
+=====
+[].append(*'ab')
+=====
+[].append(*None)
+=====
+sorted(*5)
+=====
+sorted(*'ab')
+=====
+sorted(*None)
+=====
+enumerate(*5)
+=====
+enumerate(*'ab')
+=====
+enumerate(*None)
+=====
+dict(*5)
+=====
+dict(*'ab')
+=====
+dict(*None)
+=====
+partial(*5)
+=====
+partial(*'ab')
+=====
+partial(*None)
+=====
+struct(*5)
+=====
+struct(*'ab')
+=====
+struct(*None)
+=====
+print(*5)
+=====
+print(*'ab')
+=====
+print(*None)
+=====
+math.sin(*5)
+=====
+math.sin(*'ab')
+=====
+math.sin(*None)
+=====
+filter(*5)
+=====
+filter(*'ab')
+=====
+filter(*None)
+=====
+{}.get(*5)
+=====
+{}.get(*'ab')
+=====
+{}.get(*None)
+=====
+'a'.join(*5)
+=====
+'a'.join(*'ab')
+=====
+'a'.join(*None)
+=====
+json.encode(*5)
+=====
+json.encode(*'ab')
+=====
+json.encode(*None)
+=====
+(lambda x: x)(*5)
+=====
+(lambda x: x)(*'ab')
+=====
+(lambda x: x)(*None)
+=====
+(lambda *x: x)(*5)
+=====
+(lambda *x: x)(*'ab')
+=====
+(lambda *x: x)(*None)
+=====
+json.decode('"\\u00"')
+=====
+json.decode('"\\u00g"')
+=====
+json.decode('"\\u00.e9"')
+=====
+json.decode('"\\uzzzz"')
+=====
+json.decode('"\\u12"')
+=====
+json.decode('"\\ud800"')
+=====
+json.decode('"\\ud800\\u0041"')
+=====
+json.decode('"\\ud83d\\ude00"')
+=====
+json.decode('"\\u123"')
+=====
+json.decode('"\\u1234g"')
+=====
+json.decode('"\\u12')
+=====
+json.decode('"\\u1234')
+=====
+json.decode('"\\')

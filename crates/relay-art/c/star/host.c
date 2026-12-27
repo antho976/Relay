@@ -26,11 +26,6 @@ static size_t distance(Star *s, Text a, Text b) {
     }
     return row[n];
 }
-static Text low_of(Star *s, Text t) {
-    Str *o = str_make(s, t);
-    for (size_t i = 0; i < o->n; i++) if (o->p[i] >= 'A' && o->p[i] <= 'Z') o->p[i] = (char)(o->p[i] | 32);
-    return text_of(o);
-}
 static Text name_of(const char *p) { return (Text){p, strlen(p)}; }
 static bool begins(Text t, Text with) { return t.n >= with.n && !memcmp(t.p, with.p, with.n); }
 /// What others call an option, where the nearest letters would name another: `t` is not `at`.
@@ -41,10 +36,10 @@ static const char *nearest(Star *s, Text name, const char *const *names, size_t 
     // A name far longer than any option is near none.
     if (name.n > 4096) name.n = 0;
     const char *best = NULL; size_t least = 0, second = 0;
-    Text low = low_of(s, name), str;
+    Text low = text_low(s, name), str;
     Str *t = str_make(s, low);
     for (size_t i = 0; i < n; i++) {
-        str = low_of(s, name_of(names[i]));
+        str = text_low(s, name_of(names[i]));
         size_t own = str_chars(t), its = str_chars(str_make(s, str)), few = own < its ? own : its, most = (few + 1) / 3, d = distance(s, low, str);
         bool begun = few >= 3 && (begins(low, str) || begins(str, low));
         if (d > (most ? most : 1) && !begun) continue;
