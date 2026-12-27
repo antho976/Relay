@@ -1,0 +1,63 @@
+// The models a recipe reads: src/engine.rs, `files`, with `inside` of src/service.rs, by which nothing outside the worktree is read.
+#include "make/in.h"
+#include <errno.h>
+
+static const char *os(Mem *m, int e) { return make_say(m, "%s (os error %d)", strerror(e), e); }
+/// Where `rel` really is, once every link is followed: the nearest part of it that exists decides. NULL with why.
+static const char *inside(Mem *m, const char *root, const char *rel, Why *why) {
+    char *top = realpath(root, NULL);
+    if (!top) { *why = make_say(m, "root %s: %s", root, os(m, errno)); return NULL; }
+    const char *base = make_word(m, recipe_words(top)), *real = NULL;
+    free(top);
+    size_t cap = 0, n;
+    const char *joined = rel[0] == '/' ? make_word(m, recipe_words(rel)) : make_say(m, "%s/%s", base, rel);
+    char *probe = mem_grow(m, NULL, &cap, strlen(joined) + 1, 1);
+    copy(probe, joined, strlen(joined));
+    Words tail = {0};
+    for (;;) {
+        char *found = realpath(probe, NULL);
+        if (found) { real = make_word(m, recipe_words(found)); free(found); break; }
+        n = strlen(probe);
+        while (n > 1 && probe[n - 1] == '/') probe[--n] = 0;
+        char *cut = strrchr(probe, '/');
+        if (!cut || !cut[1] || !strcmp(cut + 1, "..")) { *why = make_say(m, "%s is not inside the worktree", rel); return NULL; }
+        PUSH(m, tail, make_word(m, recipe_words(cut + 1)));
+        if (cut == probe) cut[1] = 0; else *cut = 0;
+    }
+    for (size_t i = tail.n; i-- > 0;) real = make_say(m, "%s/%s", strcmp(real, "/") ? real : "", tail.p[i]);
+    n = strlen(base);
+    if (strncmp(real, base, n) || (n > 1 && real[n] && real[n] != '/')) {
+        *why = make_say(m, "%s is outside the worktree %s: use a folder inside it, or --root a folder that holds both", rel, root);
+        return NULL;
+    }
+    return real;
+}
+Why make_files(Mem *m, const char *root, const RTextSpans *files, MakeReads *out, RSpan *at) {
+    for (size_t i = 0; i < files->n; i++) {
+        const char *path = make_word(m, files->p[i].a);
+        *at = files->p[i].b;
+        if (!root) return make_say(m, "%s cannot be read here: this build has no worktree", path);
+        Why why = NULL;
+        const char *p = inside(m, root, path, &why);
+        if (!p) return why;
+        FILE *there = fopen(p, "rb");
+        if (!there) return make_say(m, "%s: %s", path, os(m, errno));
+        fclose(there);
+        Bytes b = {0};
+        Wrong w;
+        if (!file_load(m, p, (size_t)1 << 30, &b, &w)) return make_say(m, "%s: %s", path, w.why);
+        if (b.n < 4 || memcmp(b.p, "glTF", 4)) return CALL_LATER "a model that is no .glb";
+        const char *stem = strrchr(p, '/') + 1, *dot = strrchr(stem, '.');
+        Imported im;
+        why = import_glb(m, b.p, b.n, (Named){stem, dot && dot != stem ? (size_t)(dot - stem) : strlen(stem)}, &im);
+        if (why) return make_say(m, "%s: %s", path, why);
+        ShelfKey key = shelf_key(b.p, b.n);
+        MakeRead r = {.path = files->p[i].a, .mesh = im.mesh, .n = im.mats.n};
+        memcpy(r.key.c, key.b, sizeof r.key.c);
+        Words mats = {0};
+        for (size_t k = 0; k < im.mats.n; k++) PUSH(m, mats, make_word(m, (Text){im.mats.p[k].p, im.mats.p[k].n}));
+        r.mats = mats.p;
+        PUSH(m, *out, r);
+    }
+    return NULL;
+}
