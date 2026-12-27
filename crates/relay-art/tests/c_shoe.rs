@@ -109,6 +109,7 @@ fn one_that_is_asked_for() {
         println!("{:?}", steps::last(call, &said(call).unwrap(), &f, &mut seed(4)));
         let done = std::panic::catch_unwind(|| both::pair(call, &said(call).expect("no such pair"), &f, &mut seed(3)));
         println!("{call}: {:?}", done.map_err(|_| "differs"));
+        println!("so far {:?} s", both::TOOK.lock().unwrap());
     }
 }
 /// Every pair a recipe or a test of the repository asks for, gloves too, on its own body or the usual one.
