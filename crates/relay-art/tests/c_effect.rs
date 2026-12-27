@@ -77,7 +77,8 @@ fn both(ask: &Ask, name: &str) -> (usize, usize) {
 #[test]
 fn sheets() {
     let (mut n, mut same, mut i) = (0, 0, 0);
-    for k in KINDS.iter().copied().chain(["blast"]) {
+    let one = std::env::var("KIND").ok();
+    for k in KINDS.iter().copied().chain(["blast"]).filter(|k| one.as_ref().is_none_or(|o| o == k)) {
         let usual_ = Ask::read(&serde_json::json!({"kind": k})).unwrap();
         for (size, frames, more) in [(256, 8, false), (512, 13, true), (128, 1, false)] {
             let mut a = Ask { size, frames, seed: 3 + i, ..usual_.clone() };
