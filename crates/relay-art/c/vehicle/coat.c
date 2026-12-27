@@ -71,11 +71,10 @@ static RField under(const Of *k, double low, double high) { return step(k, (RFie
 static RFieldMay is(const Of *k, RField f) { return PUT(k->mem, RField, f); }
 static RPaintMay plain(const Of *k, D3 color) { return PUT(k->mem, RPaint, (RPaint){.is = PAINT_ONE, .one = color}); }
 static RPaintMay ramp(const Of *k, RField f, D3s colors) { D3s own = AGAIN(k->mem, colors); return PUT(k->mem, RPaint, (RPaint){.is = PAINT_RAMP, .ramp = {f, own}}); }
-#define BARE .fill = 1.     // what a coat of the Rust has by itself: all else is nothing
 static RLayer one(const Of *k, D3 color, double r, double metal, RField mask) {
-    return (RLayer){BARE, .color = plain(k, color), .rough = is(k, num(r)), .metal = is(k, num(metal)), .mask = is(k, mask)};
+    return (RLayer){.color = plain(k, color), .rough = is(k, num(r)), .metal = is(k, num(metal)), .mask = is(k, mask)};
 }
-static RLayer stain(const Of *k, D3 color, RField mask) { return (RLayer){BARE, .color = plain(k, color), .mask = is(k, mask), .multiply = true}; }
+static RLayer stain(const Of *k, D3 color, RField mask) { return (RLayer){.color = plain(k, color), .mask = is(k, mask), .multiply = true}; }
 static RU8RealOpt grain(const Of *k, const char *name, double size) {
     int n = k->mats->grain(name);
     return n < 0 ? (RU8RealOpt){0} : (RU8RealOpt){true, {(uint8_t)n, size}};
@@ -126,7 +125,7 @@ static void weather(const Of *k, RLayers *v, double takes) {
     RField up = times(k, under(k, k->mud * 0.12, k->mud), 1.05);
     RField field = plus(k, plus(k, up, rough(k, cloud(0.17 * w, 0.60, 0.5, s + 5), 1.5)), rough(k, cloud(0.022 * w, 0.70, 0.2, s + 6), 0.8));
     double cut = wreck ? 0.72 : 0.56;
-    PUSH(k->mem, *v, ((RLayer){BARE, .color = ramp(k, cloud(0.06 * w, 0.66, 0.3, s + 7), THE(D3s, mud, to(mud, pale, 0.45), pale)), .rough = is(k, num(0.95)), .metal = is(k, num(0.)),
+    PUSH(k->mem, *v, ((RLayer){.color = ramp(k, cloud(0.06 * w, 0.66, 0.3, s + 7), THE(D3s, mud, to(mud, pale, 0.45), pale)), .rough = is(k, num(0.95)), .metal = is(k, num(0.)),
         .height = is(k, times(k, cloud(0.011, 0.68, 0.2, s + 8), 9e-4)), .mask = is(k, times(k, step(k, field, cut, cut + 0.16), takes))}));
     if (!wet) {
         RField drops = larger(k, step(k, spots(0.020, 0.42, s + 9), 0.25, 0.6), step(k, spots(0.007, 0.5, s + 10), 0.3, 0.6));
@@ -156,7 +155,7 @@ static RLayers paint(const Of *k, D3 color, bool shines) {
     double r = shines ? pick(k, 0.34, 0.42, 0.66) : pick(k, 0.52, 0.62, 0.82);
     bool even = shines && k->state == CLEAN;
     RLayers v = {0};
-    PUSH(k->mem, v, ((RLayer){BARE,
+    PUSH(k->mem, v, ((RLayer){
         .color = ramp(k, plus(k, times(k, cloud(0.5 * w, 0.6, 0.4, s + 41), 0.7), times(k, cloud(0.05 * w, 0.65, 0.2, s + 42), 0.3)),
             THE(D3s, even ? shade(color, 0.985, 0.) : shade(color, 0.84, 0.04), color, even ? shade(color, 1.015, 0.) : shade(color, 1.12, 0.10))),
         .rough = is(k, plus(k, num(r - 0.04), times(k, cloud(0.09 * w, 0.62, 0.3, s + 43), shines ? 0.06 : 0.14))),
@@ -188,7 +187,7 @@ static RLayers paint(const Of *k, D3 color, bool shines) {
 static RLayers inside(const Of *k, uint32_t rgb, double r) {
     D3 color = c(rgb);
     RLayers v = {0};
-    PUSH(k->mem, v, ((RLayer){BARE, .color = ramp(k, cloud(0.12, 0.6, 0.3, k->seed + 71), THE(D3s, shade(color, 0.92, 0.), shade(color, 1.08, 0.))),
+    PUSH(k->mem, v, ((RLayer){.color = ramp(k, cloud(0.12, 0.6, 0.3, k->seed + 71), THE(D3s, shade(color, 0.92, 0.), shade(color, 1.08, 0.))),
         .rough = is(k, plus(k, num(r), times(k, cloud(0.03, 0.6, 0.2, k->seed + 72), 0.06))), .metal = is(k, num(0.))}));
     return v;
 }
@@ -200,7 +199,7 @@ static RLayers sail(const Of *k) {
     RField across[3];
     for (int i = 0; i < 3; i++) across[i] = (RField){.is = FIELD_WAVE, .wave = {PUT(k->mem, RField, (RField){.is = FIELD_AXIS, .axis = (uint8_t)i}), i == 2 ? 3.1 : 0.62}};
     RLayers v = {0};
-    PUSH(k->mem, v, ((RLayer){BARE, .color = ramp(k, plus(k, times(k, cloud(1.6, 0.62, 0.4, s + 61), 0.6), times(k, cloud(0.12, 0.7, 0.2, s + 62), 0.4)), THE(D3s, shade(base, 0.82, 0.05), base, shade(base, 1.10, 0.03))),
+    PUSH(k->mem, v, ((RLayer){.color = ramp(k, plus(k, times(k, cloud(1.6, 0.62, 0.4, s + 61), 0.6), times(k, cloud(0.12, 0.7, 0.2, s + 62), 0.4)), THE(D3s, shade(base, 0.82, 0.05), base, shade(base, 1.10, 0.03))),
         .rough = is(k, num(0.92)), .metal = is(k, num(0.)), .height = is(k, times(k, cloud(0.02, 0.6, 0., s + 63), 4e-4)), .grain = grain(k, "linen", 2.)}));
     // Seams: two cloths thick, so darker, with the stitches' shade beside. Those of a sail set along the ship run the other way about.
     PUSH(k->mem, v, stain(k, c(0xa8977a), times(k, both(k, step(k, across[0], 0.955, 0.985), aft), 0.75)));

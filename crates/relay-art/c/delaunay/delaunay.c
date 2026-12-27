@@ -10,6 +10,7 @@ typedef struct {
     Ids before, after, side, hash, stack; // the outline as it grows
     uint32_t start;
     D2 middle;
+    size_t turns;                // how many more sides may be turned over
 } Work;
 
 static double far2(D2 a, D2 b) { double x = a.c[0] - b.c[0], y = a.c[1] - b.c[1]; return x * x + y * y; }
@@ -32,26 +33,29 @@ static uint32_t triangle(Work *w, uint32_t i, uint32_t j, uint32_t k, uint32_t a
     for (uint32_t s = 0; s < 3; s++) if (over[s] != NONE) AT(w->twin, over[s]) = t + s;
     return t;
 }
-/// Sides turned over until no triangle beside them has another's point in its circle.
+/// Sides turned over until no triangle beside them has another's point in its circle. No points have it turn as many as `w->turns`
+/// but such as lie by less than a number can tell, whose sides would be turned back and forth for good.
 static uint32_t legal(Work *w, uint32_t a) {
     for (;;) {
         uint32_t b = AT(w->twin, a), ar = prev(a);
-        if (b == NONE || !in_circle(AT(w->at, AT(w->tris, ar)), AT(w->at, AT(w->tris, a)), AT(w->at, AT(w->tris, next(a))), AT(w->at, AT(w->tris, prev(b))))) {
+        if (b == NONE || !w->turns || !in_circle(AT(w->at, AT(w->tris, ar)), AT(w->at, AT(w->tris, a)), AT(w->at, AT(w->tris, next(a))), AT(w->at, AT(w->tris, prev(b))))) {
             if (!w->stack.n) return ar;
             a = AT(w->stack, w->stack.n - 1);
             w->stack.n--;
             continue;
         }
+        w->turns--;
         uint32_t bl = prev(b), p1 = AT(w->tris, bl), p0 = AT(w->tris, ar);
         AT(w->tris, a) = p1;
         AT(w->tris, b) = p0;
         uint32_t hbl = AT(w->twin, bl), har = AT(w->twin, ar);
         if (hbl == NONE) {
             uint32_t e = w->start;
-            do {
+            for (size_t left = w->at.n; left; left--) {
                 if (AT(w->side, e) == bl) { AT(w->side, e) = a; break; }
                 e = AT(w->before, e);
-            } while (e != w->start);
+                if (e == w->start) break;
+            }
         }
         AT(w->twin, a) = hbl;
         AT(w->twin, b) = har;
@@ -74,12 +78,17 @@ static uint32_t seen(const Work *w, D2 p, bool *back) {
         start = AT(w->hash, (key + j) % n);
         if (start != NONE && AT(w->after, start) != NONE) break;
     }
+    // Of numbers so large or small that sides cannot be told, the outline may be torn: then nothing sees it.
+    if (start == NONE) return NONE;
     start = AT(w->before, start);
-    uint32_t e = start;
     *back = false;
-    while (delaunay_side(p, AT(w->at, e), AT(w->at, AT(w->after, e))) <= 0.) { e = AT(w->after, e); if (e == start) return NONE; }
-    *back = e == start;
-    return e;
+    uint32_t e = start;
+    for (size_t left = w->at.n; left && e != NONE && AT(w->after, e) != NONE; left--) {
+        if (!(delaunay_side(p, AT(w->at, e), AT(w->at, AT(w->after, e))) <= 0.)) { *back = e == start; return e; }
+        e = AT(w->after, e);
+        if (e == start) return NONE;
+    }
+    return NONE;
 }
 
 static uint32_t nearest(D2s at, D2 to) {
@@ -112,10 +121,12 @@ Tris delaunay_of(Mem *mem, D2s at) {
     Tris out = {0};
     uint32_t s[3];
     if (at.n >= UINT32_MAX / 8) give_up("more points than a number can tell");
+    // Past this what sides are told by is no number any more.
+    for (size_t i = 0; i < at.n; i++) for (int k = 0; k < 2; k++) if (!(fabs(AT(at, i).c[k]) < 1e75)) return out;
     if (!seed(at, s)) return out;
     Mem own;
     mem_open(&own);
-    Work w = {.own = &own, .at = at, .start = s[0]};
+    Work w = {.own = &own, .at = at, .start = s[0], .turns = at.n * at.n + 1000};
     size_t n = at.n;
     D2 d = round_delta(AT(at, s[0]), AT(at, s[1]), AT(at, s[2]));
     w.middle = (D2){{AT(at, s[0]).c[0] + d.c[0], AT(at, s[0]).c[1] + d.c[1]}};
@@ -154,7 +165,7 @@ Tris delaunay_of(Mem *mem, D2s at) {
         uint32_t f = AT(w.after, e);
         for (;;) {
             uint32_t q = AT(w.after, f);
-            if (delaunay_side(p, AT(at, f), AT(at, q)) <= 0.) break;
+            if (q == NONE || delaunay_side(p, AT(at, f), AT(at, q)) <= 0.) break;
             t = triangle(&w, f, i, q, AT(w.side, i), NONE, AT(w.side, f));
             l = legal(&w, t + 2);
             AT(w.side, i) = l;
@@ -163,7 +174,7 @@ Tris delaunay_of(Mem *mem, D2s at) {
         }
         if (back) for (;;) {
             uint32_t q = AT(w.before, e);
-            if (delaunay_side(p, AT(at, q), AT(at, e)) <= 0.) break;
+            if (q == NONE || delaunay_side(p, AT(at, q), AT(at, e)) <= 0.) break;
             t = triangle(&w, q, i, e, NONE, AT(w.side, e), AT(w.side, q));
             legal(&w, t + 2);
             AT(w.side, q) = t;
