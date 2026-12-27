@@ -20,6 +20,8 @@ mod said;
 mod ready;
 #[path = "c_stuff/heads.rs"]
 mod heads;
+#[path = "c_stuff/beasts.rs"]
+mod beasts;
 
 // ------------------------------------------------------------------ the C's own words
 
