@@ -34,3 +34,20 @@ bool grip_missed(const Grip *g, float k, float *out);                       // h
 const char *grip_wrong(Mem *m, const Grip *g, float k);                     // what is wrong with it, short; NULL: nothing
 Trs grip_hand_at(const Hand *h, const Trs *held, const Trs *at);            // where the hand's bone is for a thing that is at `at`
 Trs grip_thing_at(const Hand *h, const Trs *held, const Trs *hand);         // where a thing is that a hand holds, by the hand's bone
+
+// ---- hold.c: what a figure's hands hold in every clip (`f.grip()`), and how they are when they hold nothing (`f.hand()`)
+/// What swings that hangs on what is brought into a hand goes along (swing::Swing::goes): c/rig's or the cloth's. `with`: the bones that go.
+typedef struct { void *of; void (*goes)(void *of, Mem *m, Figure *f, const Trs *by, Flags with); } SwayAsk;
+typedef struct { NearAsk near; SwayAsk sways; } HoldHelp;
+/// `at`: which of the recipe's holds it was that failed.
+bool hold_add(Mem *m, Figure *f, const RHoldRecipe *const *all, size_t n, const HoldHelp *help, size_t *at, const char **why);
+bool hold_hung(Mem *m, const Figure *f, size_t bone, Mesh *out);            // what hangs on a bone, or on those under it, as a mesh of its own at rest
+V3 hold_beside(const GripThing *t, const Hold *o, const Hand *h, const V3 *near);          // where a second hand goes on a thing one holds already
+/// Put on a pose: the fingers, and the arm when it goes where something else does. `by`: how much. Gives how far short it stops.
+float hold_onto(const Hold *h, const Figure *f, Pose rest, Pose p, float by);
+/// Every hold on every frame of a clip, less where the clip itself has a hand do something else. `acted`: the clip knows what is held;
+/// `fist`: how far shut a hand is that does nothing.
+void hold_drive(Mem *m, const Figure *f, Clip *c, bool acted, float fist);
+Pose hold_standing(Mem *m, const Figure *f);                                // as it stands with its hands closed on what they hold
+Words hold_said(Mem *m, const Figure *f);
+void hold_check(Mem *m, const Figure *f, RigFindings *out);

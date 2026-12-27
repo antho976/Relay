@@ -152,3 +152,120 @@ pub fn grips(what: &str, f: &Figure, r: &mut Rng, times: usize, said: &mut Said)
     }
     n
 }
+
+// ---- what hands hold
+#[repr(C)] #[derive(Clone, Copy)] pub struct SwayAsk { of: *mut c_void, goes: Option<extern "C" fn()> }
+#[repr(C)] #[derive(Clone, Copy)] pub struct HoldHelp { near: NearAsk, sways: SwayAsk }
+extern "C" {
+    fn hold_add(m: M, f: *mut CFigure, all: *const *const c_void, n: usize, help: *const HoldHelp, at: *mut usize, why: *mut Text) -> bool;
+    fn hold_hung(m: M, f: *const CFigure, bone: usize, out: *mut super::mesh::c::CMesh) -> bool;
+    fn hold_drive(m: M, f: *const CFigure, c: *mut CClip, acted: bool, fist: f32);
+    fn hold_standing(m: M, f: *const CFigure) -> P;
+    fn hold_said(m: M, f: *const CFigure) -> List<Text>;
+    fn hold_check(m: M, f: *const CFigure, out: *mut List<super::rig::RigFinding>);
+    fn recipe_way_RHoldRecipe() -> *const c_void;
+}
+/// A body with things hung on it: in a hand, across the back, on the hip, on a bone of its own or on the hand itself.
+pub fn laden(f: &Figure, r: &mut Rng) -> Figure {
+    let mut f = f.clone();
+    f.holds.clear();
+    let g = rig::globals(&f.joints, &f.rest());
+    let on: Vec<usize> = (0..f.joints.len()).filter(|j| ["hand_l", "hand_r", "pelvis", "spine_03", "head", "thumb_02_l"].contains(&f.joints[*j].name.as_str())).collect();
+    for i in 0..1 + r.below(3) {
+        let mut up = on[r.below(on.len())];
+        if r.below(2) == 0 { up = f.joint(["hand_l", "hand_r"][r.below(2)]).unwrap_or(up) }
+        let mut at = Trs { s: [1.; 3], t: add(g[up].t, mul(r.v(), 0.08)), ..r.trs() };
+        let mut bone = up;
+        for k in 0..r.below(3) {
+            let j = f.joints.len();
+            let mut named = f.joints[0].clone();
+            (named.name, named.parent, named.rest) = (format!("{}_{i}_{k}", ["grip_r", "sling", "sword"][r.below(3)]), Some(bone), at.from(&rig::globals(&f.joints, &f.rest())[bone]));
+            f.joints.push(named);
+            bone = j;
+            at.t = add(at.t, mul(r.v(), 0.05));
+        }
+        let k = rig::motion::scale_of(&g);
+        let mut m = thing(r, k);
+        if m.vertices() == 0 { continue }
+        m.positions = Arc::new(m.positions.iter().map(|p| { let q = sub(*p, m.bounds().unwrap().0); add(at.t, math::turn(at.r, mul(q, 0.6))) }).collect());
+        let mut m = m.triangulate();
+        let t = m.faces();
+        m.set_layer("part", relay_mesh::Domain::Face, relay_mesh::Data::U32(Arc::new(vec![f.parts.len() as u32 + (r.below(9) == 0) as u32; t])));
+        m.set_layer("mat", relay_mesh::Domain::Face, relay_mesh::Data::U32(Arc::new(vec![f.mats.len() as u32; t])));
+        if r.below(4) == 0 { m.set_layer("plate", relay_mesh::Domain::Face, relay_mesh::Data::U32(Arc::new(vec![1; t]))) }
+        let n = m.vertices();
+        f.mesh.append(&m);
+        let mut hang = [(0u16, 0f32); 8]; hang[0] = (bone as u16, 1.);
+        let mut skin = f.skin.to_vec(); skin.extend(vec![hang; n]); f.skin = skin.into();
+        f.parts.push(format!("thing {i}")); f.mats.push(format!("Stuff {i}"));
+    }
+    f
+}
+fn same_holds(what: &str, f: &Figure, c: &CFigure) {
+    let k = List::<*const CHold> { p: c.holds.p.cast(), n: c.holds.n, cap: c.holds.cap };
+    assert_eq!(f.holds.len(), k.n, "{what}: holds");
+    for (a, k) in f.holds.iter().zip(k.get()) {
+        let k = unsafe { &**k };
+        same_hand(what, &a.hand, unsafe { &*k.hand });
+        assert_eq!((a.digits.map(|d| d.map(b)), a.always, a.on.is_some()), (k.digits.0.map(|d| d.map(b)), k.always, k.has_on), "{what}: hold");
+        if let Some(o) = &a.on { same_grip(what, &o.grip, &k.grip); assert_eq!((o.joint, o.follows, o.name.as_str()), (k.joint, k.follows, text(k.name).as_str()), "{what}: on") }
+    }
+}
+pub fn holds(what: &str, f: &Figure, r: &mut Rng, times: usize, said: &mut Said) -> usize {
+    use rig::holds;
+    if f.joint("hand_l").is_none() && f.joint("hand_r").is_none() { return 0 }
+    let mut n = 0;
+    for i in 0..times {
+        let mut f = laden(f, r);
+        let (mut keep, mut mem) = (Keep::default(), Mem::new());
+        let m = &mut *mem as M;
+        let mut cf = body(&mut keep, &f);
+        let bones: Vec<String> = f.joints.iter().map(|j| j.name.clone()).filter(|n| ["grip_r_", "sling_", "sword_", "hand_"].iter().any(|k| n.starts_with(k))).collect();
+        let all: Vec<relay_art::recipe::HoldRecipe> = (0..1 + r.below(3)).map(|k| relay_art::recipe::HoldRecipe {
+            hand: if r.below(20) == 0 { "paw".into() } else { ["hand_r", "hand_l"][(k + i) % 2].into() },
+            what: match r.below(12) { 0..=2 => None, 3 => Some(format!("Stuff {}", r.below(2))), 4 => Some("thing 0".into()), 5 if r.below(3) == 0 => Some("swrd_0_0".into()), _ => Some(bones[r.below(bones.len())].clone()) },
+            at: some(r, 4, 1.).map(|_| r.v().map(|x| x as f64 * 0.1)), axis: some(r, 5, 1.).map(|_| r.v().map(|x| x as f64)), kind: (r.below(4) == 0).then(|| KINDS[r.below(7)].1),
+            roll: [0., 0., 90.][r.below(3)], flip: r.below(4) == 0, seat: r.below(4) > 0, pose: (r.below(8) == 0).then(|| ["fist", "relaxed", "flat", "claw"][r.below(4)].into()), span: Default::default(),
+        }).collect();
+        for b in 0..f.joints.len() {
+            let mut o = unsafe { std::mem::zeroed() };
+            let is = unsafe { hold_hung(m, &cf, b, &mut o) };
+            let a = holds::hung(&f, b);
+            assert_eq!(a.is_some(), is, "{what}: {i}: hung on {b}");
+            if let Some(a) = a { super::mesh::same(what, &a, &super::mesh::take(&o)) }
+        }
+        let ways: Vec<*const c_void> = all.iter().map(|h| read(m, &mut keep, unsafe { recipe_way_RHoldRecipe() }, h)).collect();
+        let was = f.clone();
+        let mut helped = Helped { f: &was, keep: Keep::default() };
+        let help = HoldHelp { near: helped.help(1).near, sways: SwayAsk { of: null_mut(), goes: None } };
+        let (mut at, mut why) = (0, null());
+        let a = holds::add_to(&mut f, &all);
+        let ok = unsafe { hold_add(m, &mut cf, ways.as_ptr(), ways.len(), &help, &mut at, &mut why) };
+        let label = format!("{what}: {i}: {all:?}");
+        match &a { Ok(()) => assert!(ok, "{label}: {}", text(why)), Err(e) => { assert!(!ok, "{label}: it went, {}", e.message); assert_eq!(e.message, text(why), "{label}"); *said.entry(e.message.split_whitespace().take(3).collect::<Vec<_>>().join(" ")).or_default() += 1 } }
+        same_holds(&label, &f, &cf);
+        super::mesh::same(&label, &f.mesh, &super::mesh::take(&cf.mesh));
+        assert!(pose_bits(&f.rest()) == cf.joints.get().iter().map(|j| bits(&j.rest)).collect::<Vec<_>>(), "{label}: rest");
+        assert_eq!(holds::said(&f), unsafe { hold_said(m, &cf) }.get().iter().map(|t| text(*t)).collect::<Vec<_>>());
+        let (mut own, mut got) = (Vec::new(), none());
+        holds::check(&f, &mut own);
+        unsafe { hold_check(m, &cf, &mut got) };
+        assert_eq!(own.iter().map(|o| (o.check.to_string(), matches!(o.severity, relay_art::check::Severity::Error), o.message.clone(), o.fix.to_string())).collect::<Vec<_>>(), findings(got.get()), "{label}");
+        own.iter().for_each(|o| *said.entry(format!("{:?}", o.severity)).or_default() += 1);
+        assert!(pose_bits(&holds::standing(&f)) == c_bits(&unsafe { hold_standing(m, &cf) }), "{label}: standing");
+        for _ in 0..3 {
+            let mut c = any_clip(&f, r);
+            if r.below(2) == 0 { c.free = (0..r.below(3)).map(|s| (s, (0..c.frames.len()).map(|_| [0., 1., r.f()][r.below(3)]).collect())).collect() }
+            let (acted, fist) = (r.below(3) == 0, r.f());
+            let mut k = said_full(m, &mut keep, &c);
+            holds::drive(&f, &mut c, acted, fist);
+            unsafe { hold_drive(m, &cf, &mut k, acted, fist) };
+            same_whole(&label, &c, &k);
+            *said.entry("driven".into()).or_default() += 1;
+            if c.notes.iter().any(|n| n.contains("cannot reach")) { *said.entry("short".into()).or_default() += 1 }
+        }
+        if f.holds.iter().any(|h| h.on.as_ref().is_some_and(|o| o.follows)) { *said.entry("follows".into()).or_default() += 1 }
+        n += a.is_ok() as usize;
+    }
+    n
+}
