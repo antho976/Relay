@@ -59,9 +59,9 @@ static float lying(const Banks *m, V3 p) {
 }
 
 /// How far off along the view a depth of the net is: even steps near by, then each so many times the last.
-static float deep_of(const Far *f, float z) { float u = z / (float)f->n[2]; return f->near * (expf(u * f->grows) - 1.f) + f->near * u; }
+static float deep_of(const FarAir *f, float z) { float u = z / (float)f->n[2]; return f->near * (expf(u * f->grows) - 1.f) + f->near * u; }
 
-typedef struct { Far *f; const Scene *s; const Weather *w; const AirAsk *ask; Banks mist; float low; V3 tint; } Works;
+typedef struct { FarAir *f; const RenderScene *s; const Weather *w; const AirAsk *ask; Banks mist; float low; V3 tint; } Works;
 /// How much of the sky each place sees: one look up a place, another way each time.
 static float looks_up(const Works *k, V3 p, float cx, float cy, float z) {
     float a = TAU_F * part_of(cx * .381966f + cy * .2451223f + z * .618034f), h = .45f + .5f * part_of(cx * .5698403f + cy * .7548777f + z * .4142136f), r = sqrtf(1.f - h * h);
@@ -69,7 +69,7 @@ static float looks_up(const Works *k, V3 p, float cx, float cy, float z) {
 }
 static void columns(void *of, size_t from, size_t to) {
     Works *k = of;
-    Far *f = k->f;
+    FarAir *f = k->f;
     const AirAsk *ask = k->ask;
     const Weather *w = k->w;
     const Eye *eye = &f->eye;
@@ -143,9 +143,9 @@ static void evened(Cell4s *v, Cell4s *spare, size_t w, size_t h, unsigned thread
     for (int k = 0; k < 4; k++) share(v->n, 4096, threads, evens, &(Evens){k % 2 ? spare : v, k % 2 ? v : spare, k % 2 ? w : 1, k % 2 ? h : w});
 }
 
-void far_new(Mem *m, const Scene *s, const Weather *w, const AirAsk *ask, const Eye *eye, const uint32_t size[2], float low, const float span[2], float fine, const Spray *spray, size_t sprays, unsigned threads, Far *f) {
+void far_new(Mem *m, const RenderScene *s, const Weather *w, const AirAsk *ask, const Eye *eye, const uint32_t size[2], float low, const float span[2], float fine, const Spray *spray, size_t sprays, unsigned threads, FarAir *f) {
     size_t across = place((double)withinf((float)(size[0] < 1920 ? size[0] : 1920) / 9.f * fine, 24.f, 214.f));
-    *f = (Far){.eye = *eye, .n = {across, place((double)withinf(ceilf((float)across * (float)size[1] / (float)size[0]), 12.f, 214.f)), place((double)mostf(84.f * fine, 30.f))}};
+    *f = (FarAir){.eye = *eye, .n = {across, place((double)withinf(ceilf((float)across * (float)size[1] / (float)size[0]), 12.f, 214.f)), place((double)mostf(84.f * fine, 30.f))}};
     f->far = mostf(span[1], 10.f);
     f->near = withinf(span[0], f->far * 1e-3f, f->far * .2f);
     f->grows = logf(f->far / f->near);
@@ -167,18 +167,18 @@ void far_new(Mem *m, const Scene *s, const Weather *w, const AirAsk *ask, const 
 }
 
 /// The way back, by halves: it only rises.
-static float depth_at(const Far *f, float deep) {
+static float depth_at(const FarAir *f, float deep) {
     float a = 0.f, b = (float)f->n[2];
     for (int i = 0; i < 12; i++) { float m = (a + b) / 2.f; if (deep_of(f, m) < deep) a = m; else b = m; }
     return (a + b) / 2.f;
 }
-static Cell4 sum_at(const Far *f, const AirLook *l, V3 p, float z) {
+static Cell4 sum_at(const FarAir *f, const AirLook *l, V3 p, float z) {
     float at[2];
     eye_see(&f->eye, p, at);
     return f4_to(air_at(l, f4_at(v3(at[0] * (float)f->n[0], at[1] * (float)f->n[1], z + .5f))));
 }
 float far_along(const void *of, V3 o, V3 d, float far, V3 *light) {
-    const Far *f = of;
+    const FarAir *f = of;
     bool end = far >= f->far * 50.f;
     AirLook l = air_look(end ? f->mist : f->all, (size_t[3]){f->n[0], f->n[1], f->n[2] + 1});
     V3 p = add(o, mul(d, end ? f->far : far));

@@ -18,18 +18,18 @@ static inline V3 no_more(V3 a, float x) { return v3(leastf(a.c[0], x), leastf(a.
 static inline V3 faded(V3 keep, V3 absorb, float far) { for (int k = 0; k < 3; k++) keep.c[k] = keep.c[k] * expf(-absorb.c[k] * far); return keep; }
 static inline V3 raw_way(const Tri3 *t) { return cross(sub(t->p[1], t->p[0]), sub(t->p[2], t->p[0])); }
 static inline float longest(const Tri3 *t) { return mostf(mostf(len(sub(t->p[1], t->p[0])), len(sub(t->p[2], t->p[0]))), len(sub(t->p[2], t->p[1]))); }
-static inline V3 blend(const Tri3 *n, const On *m) {
+static inline V3 blend(const Tri3 *n, const CrowdMet *m) {
     float w = 1.f - m->u - m->v;
     V3 o;
     for (int k = 0; k < 3; k++) o.c[k] = n->p[0].c[k] * w + n->p[1].c[k] * m->u + n->p[2].c[k] * m->v;
     return o;
 }
-static inline V2 uv_at(const Face *f, const On *m) {
+static inline V2 uv_at(const Face *f, const CrowdMet *m) {
     float w = 1.f - m->u - m->v;
     return (V2){{f->uv[0].c[0] * w + f->uv[1].c[0] * m->u + f->uv[2].c[0] * m->v, f->uv[0].c[1] * w + f->uv[1].c[1] * m->u + f->uv[2].c[1] * m->v}};
 }
 /// One channel of what the mesh's colour says at a place.
-static inline float mark(const Face *f, const On *m, int k) { return ((float)f->color[0].c[k] * (1.f - m->u - m->v) + (float)f->color[1].c[k] * m->u + (float)f->color[2].c[k] * m->v) / 255.f; }
+static inline float mark(const Face *f, const CrowdMet *m, int k) { return ((float)f->color[0].c[k] * (1.f - m->u - m->v) + (float)f->color[1].c[k] * m->u + (float)f->color[2].c[k] * m->v) / 255.f; }
 
 /// A point moved off its surface, by as little as numbers can tell there (Wächter and Binder 2019).
 static V3 off(V3 p, V3 n) {
@@ -101,12 +101,12 @@ static inline V3 start(const Point *p, V3 way) { return off(p->at, dot(way, p->n
 static Point plain(V3 at, V3 n, V3 lift) { Point p = {.at = at, .ng = n, .ns = n, .s = surface_matte(WHOLE), .front = true, .lift = lift, .nv = n}; frame(n, p.across); return p; }
 
 /// The cosine between a way and the way a triangle faces.
-static float slant(const Scene *s, const On *m, V3 d, float when) { Tri3 t = scene_corners_of(s, m, when); return dot(unit(raw_way(&t)), d); }
+static float slant(const RenderScene *s, const CrowdMet *m, V3 d, float when) { Tri3 t = scene_corners_of(s, m, when); return dot(unit(raw_way(&t)), d); }
 /// How wide a point of the picture is so many metres on.
-static inline float breadth(const Scene *s, float on) { return s->pixel[0] + s->pixel[1] * on; }
+static inline float breadth(const RenderScene *s, float on) { return s->pixel[0] + s->pixel[1] * on; }
 /// How much of a surface is there: of water that falls, and of a coat's layers, what the mesh's colour says and how much a look covers
 /// count too.
-static float there_on(const Scene *s, const Material *a, const Face *f, const On *m, V3 d, float foot, float when) {
+static float there_on(const RenderScene *s, const Material *a, const Face *f, const CrowdMet *m, V3 d, float foot, float when) {
     V2 uv = uv_at(f, m);
     if (a->water && a->water->falls) return a->water->there(a->water->of, uv, v3(mark(f, m, 0), mark(f, m, 1), mark(f, m, 2)), foot);
     float t = material_there(a, &s->tables->linear, uv, a->layered ? mark(f, m, 3) : 1.f);
@@ -114,8 +114,8 @@ static float there_on(const Scene *s, const Material *a, const Face *f, const On
 }
 
 static inline bool is_hair(const Material *a) { return a->hair && a->strips.kind != HAIR_NONE; }
-typedef struct { const Scene *s; V3 d; float when, pick; bool camera, past; } Hit_;
-static bool hits(void *of, const On *m) {
+typedef struct { const RenderScene *s; V3 d; float when, pick; bool camera, past; } Hit_;
+static bool hits(void *of, const CrowdMet *m) {
     const Hit_ *w = of;
     const Face *f = &AT(w->s->faces, m->tri);
     if (w->camera && !f->seen) return false;
@@ -131,16 +131,16 @@ static bool hits(void *of, const On *m) {
     float x = w->pick + (float)(((m->tri ^ (m->of + 1) * 0x85ebca6bu) * 0x9e3779b9u) >> 8) / 16777216.f;
     return t > x - truncf(x);
 }
-static bool any_on(void *of, const On *m) { (void)of; (void)m; return true; }
+static bool any_on(void *of, const CrowdMet *m) { (void)of; (void)m; return true; }
 /// `past`: past all that is hair, whose strips let it by.
-static bool hit(const Scene *s, V3 o, V3 d, bool camera, bool past, Sampler *r, On *out) {
+static bool hit(const RenderScene *s, V3 o, V3 d, bool camera, bool past, Sampler *r, CrowdMet *out) {
     if (!s->asks) return scene_first(s, o, d, FLT_MAX, r->when, any_on, NULL, out);
     Hit_ w = {s, d, r->when, draw_one(r), camera, past};
     return scene_first(s, o, d, FLT_MAX, r->when, hits, &w, out);
 }
 
-typedef struct { const Scene *s; V3 d; float when; bool caustics, past, glass; V3 left, in; } Open;
-static bool lets_by(void *of, const On *m) {
+typedef struct { const RenderScene *s; V3 d; float when; bool caustics, past, glass; V3 left, in; } Open;
+static bool lets_by(void *of, const CrowdMet *m) {
     Open *w = of;
     const Face *f = &AT(w->s->faces, m->tri);
     const Material *a = &AT(w->s->mats, f->mat);
@@ -159,7 +159,7 @@ static bool lets_by(void *of, const On *m) {
     for (int k = 0; k < 3; k++) w->left.c[k] *= 1.f - t + t * lets.c[k];
     return top_of(w->left) > 1e-4f;
 }
-static V3 unblocked(const Scene *s, V3 o, V3 d, float far, bool caustics, bool past, float when, bool *glass) {
+static V3 unblocked(const RenderScene *s, V3 o, V3 d, float far, bool caustics, bool past, float when, bool *glass) {
     *glass = false;
     if (s->catch_.is && d.c[2] < 0.f && o.c[2] > s->catch_.z && (o.c[2] - s->catch_.z) / -d.c[2] < far) return NOUGHT;
     if (!s->asks) return scene_clear(s, o, d, far, when) ? WHOLE : NOUGHT;
@@ -170,7 +170,7 @@ static V3 unblocked(const Scene *s, V3 o, V3 d, float far, bool caustics, bool p
     for (int k = 0; k < 3; k++) w.left.c[k] = w.left.c[k] * expf(-mostf(w.in.c[k], 0.f));
     return w.left;
 }
-V3 trace_open(const Scene *s, V3 o, V3 d, float far, bool caustics, float when, bool *glass) {
+V3 trace_open(const RenderScene *s, V3 o, V3 d, float far, bool caustics, float when, bool *glass) {
     V3 left = unblocked(s, o, d, far, caustics, false, when, glass);
     if (s->hair && top_of(left) > 0.f) left = each_mul(left, s->hair->shade(s->hair->of, o, d, far));
     return s->air && top_of(left) > 0.f ? mul(left, s->air->lets(s->air->of, o, d, far)) : left;
@@ -190,7 +190,7 @@ static bool along_uv(const Face *f, V3 e1, V3 e2, V3 ns, V3 out[2]) {
 static V3 plane_up(V3 at, V3 p, V3 n) { return sub(at, mul(n, leastf(dot(sub(at, p), n), 0.f))); }
 
 /// `wide`: how many metres across is what is seen of it at once, looked at straight; `whole`: only a cover's colours on the whole matter.
-static void point(const Scene *s, V3 d, const On *m, const Inside *inside, float least, float when, float wide, bool whole, Point *out) {
+static void point(const RenderScene *s, V3 d, const CrowdMet *m, const Inside *inside, float least, float when, float wide, bool whole, Point *out) {
     const Face *f = &AT(s->faces, m->tri);
     const Material *mat = &AT(s->mats, f->mat);
     Tri3 t = scene_corners_of(s, m, when), normal = scene_ways_of(s, m, when);
@@ -263,8 +263,8 @@ static void point(const Scene *s, V3 d, const On *m, const Inside *inside, float
     frame(ns, out->across);
 }
 
-bool trace_front(const Scene *s, V3 o, V3 d, Sampler *r, V3 *way, float *far) {
-    On m; HairMet h;
+bool trace_front(const RenderScene *s, V3 o, V3 d, Sampler *r, V3 *way, float *far) {
+    CrowdMet m; HairMet h;
     bool met = hit(s, o, d, true, false, r, &m);
     if (s->hair && s->hair->first(s->hair->of, o, d, 0.f, met ? m.t : FLT_MAX, &h)) {
         HairStrand a;
@@ -278,35 +278,35 @@ bool trace_front(const Scene *s, V3 o, V3 d, Sampler *r, V3 *way, float *far) {
     *way = p.ns; *far = m.t;
     return true;
 }
-bool trace_nearest(const Scene *s, V3 o, V3 d, Sampler *r, float *far) {
-    On m; HairMet h;
+bool trace_nearest(const RenderScene *s, V3 o, V3 d, Sampler *r, float *far) {
+    CrowdMet m; HairMet h;
     bool met = hit(s, o, d, true, false, r, &m);
     *far = met ? m.t : FLT_MAX;
     if (s->hair && s->hair->first(s->hair->of, o, d, 0.f, *far, &h)) { *far = h.t; return true; }
     return met;
 }
 
-typedef struct { const Scene *s; float when; } Now;
+typedef struct { const RenderScene *s; float when; } Now;
 static bool lit_now(const void *of, const Lit *t, Tri3 *at, float *less) { const Now *w = of; *at = scene_corners(w->s, t->tri, w->when); return scene_shrunk(w->s, t->tri, at, less); }
 /// A light aimed for, where it is at a moment.
-bool trace_aim(const Scene *s, V3 p, const Odds *odds, float pick, V2 u, float when, Found *out) {
+bool trace_aim(const RenderScene *s, V3 p, const Odds *odds, float pick, V2 u, float when, LampFound *out) {
     Now w = {s, when};
     return light_find(&s->lights, p, odds, pick, u, s->goes.is ? lit_now : NULL, &w, out);
 }
 /// How bright what was aimed for is there.
-static V3 glows(const Scene *s, const Found *f) {
+static V3 glows(const RenderScene *s, const LampFound *f) {
     if (f->lamp == LAMP_NONE) return f->aim.glow;
     const Face *a = &AT(s->faces, f->tri);
     const Material *m = &AT(s->mats, a->mat);
     if (!m->emit_map.of) return f->aim.glow;
-    Read r; On at = {0.f, f->at.c[0], f->at.c[1], f->tri, ONCE};
+    Read r; CrowdMet at = {0.f, f->at.c[0], f->at.c[1], f->tri, ONCE};
     material_read(m, &s->tables->linear, uv_at(a, &at), WHOLE, 1.5f, 0.f, FLT_MAX, &r);
     return r.emit;
 }
 static inline float short_of(float far) { return far == FLT_MAX ? FLT_MAX : far * .9998f; }
 
-static V3 aimed_once(const Scene *s, const Point *p, V3 v, const Odds *odds, const Rules *rules, Sampler *r) {
-    Found f;
+static V3 aimed_once(const RenderScene *s, const Point *p, V3 v, const Odds *odds, const Rules *rules, Sampler *r) {
+    LampFound f;
     float pick = draw_one(r);
     V2 u = draw_two(r);
     if (!trace_aim(s, p->at, odds, pick, u, r->when, &f)) return NOUGHT;
@@ -333,20 +333,20 @@ static V3 aimed_once(const Scene *s, const Point *p, V3 v, const Odds *odds, con
     return each_mul(each_mul(answer, glow), mul(open, k));
 }
 /// Light aimed for from a point: what of it goes on towards the eye.
-static V3 aimed(const Scene *s, const Point *p, V3 v, const Odds *odds, const Rules *rules, Sampler *r) {
+static V3 aimed(const RenderScene *s, const Point *p, V3 v, const Odds *odds, const Rules *rules, Sampler *r) {
     V3 all = NOUGHT;
     for (uint32_t i = 0; i < odds->aims; i++) all = add(all, aimed_once(s, p, v, odds, rules, r));
     return odds->aims > 1 ? mul(all, 1.f / (float)odds->aims) : all;
 }
 
 /// The light on the shadow floor at `p`, as it is and with nothing on it.
-static void shaded(const Scene *s, V3 p, Sampler *r, float out[2]) {
+static void shaded(const RenderScene *s, V3 p, Sampler *r, float out[2]) {
     Odds odds;
     bool glass;
     light_odds(&s->lights, p, &UP, &odds);
     out[0] = out[1] = 0.f;
     for (int i = 0; i < 2; i++) {
-        Found f;
+        LampFound f;
         float pick = draw_one(r);
         V2 u = draw_two(r);
         // What is lit by its own glow is no shadow: only lamps and the world count.
@@ -365,15 +365,15 @@ static void shaded(const Scene *s, V3 p, Sampler *r, float out[2]) {
 }
 
 /// What the eye sees through the first thin cloth on its way, and how much of the cloth it sees.
-typedef struct { bool is; float a; Seen s; } Past;
-static void going(const Scene *s, Way *t, Seen *out, const Rules *rules, Sampler *r, Mattes *places, Past *past);
+typedef struct { bool is; float a; PathSeen s; } Past;
+static void going(const RenderScene *s, Way *t, PathSeen *out, const Rules *rules, Sampler *r, Mattes *places, Past *past);
 /// Follows a path to its end; `t` is used up.
-static void go(const Scene *s, Way *t, Seen *out, const Rules *rules, Sampler *r, Mattes *places) {
+static void go(const RenderScene *s, Way *t, PathSeen *out, const Rules *rules, Sampler *r, Mattes *places) {
     Past past;
     past.is = false;
     going(s, t, out, rules, r, places, &past);
     if (!past.is) return;
-    const Seen *b = &past.s;
+    const PathSeen *b = &past.s;
     float a = past.a;
     out->light = add(out->light, b->light); out->air = add(out->air, b->air); out->color = add(out->color, b->color); out->glow = add(out->glow, b->glow);
     out->normal = add(mul(out->normal, a), mul(b->normal, 1.f - a));
@@ -382,16 +382,16 @@ static void go(const Scene *s, Way *t, Seen *out, const Rules *rules, Sampler *r
     out->clear += b->clear; out->veil += b->veil; out->shade[0] += b->shade[0]; out->shade[1] += b->shade[1];
 }
 
-Seen trace_path(const Scene *s, V3 o, V3 d, const V3 pin[2], const Rules *rules, Sampler *r) {
-    Seen out = {0};
+PathSeen trace_path(const RenderScene *s, V3 o, V3 d, const V3 pin[2], const Rules *rules, Sampler *r) {
+    PathSeen out = {0};
     Way t;
     from_eye(&t, o, d);
     if (pin) { t.pinned = true; t.pin[0] = pin[0]; t.pin[1] = pin[1]; }
     go(s, &t, &out, rules, r, NULL);
     return out;
 }
-void trace_scout(const Scene *s, V3 o, V3 d, const Rules *rules, Sampler *r, Mattes *places) {
-    Seen out = {0};
+void trace_scout(const RenderScene *s, V3 o, V3 d, const Rules *rules, Sampler *r, Mattes *places) {
+    PathSeen out = {0};
     Way t;
     from_eye(&t, o, d);
     t.splits = 0;
@@ -403,14 +403,14 @@ static void from_place(Way *t, V3 o, V3 d) {
     t->eye = t->past = t->first = false;
     t->told = true; t->least = .25f; t->bounced = 1; t->parting = 1.f; t->splits = 0;
 }
-float trace_around(const Scene *s, V3 p, V3 d, const Odds *odds, const Rules *rules, Sampler *r, V3 *light, bool *front) {
-    On m;
+float trace_around(const RenderScene *s, V3 p, V3 d, const Odds *odds, const Rules *rules, Sampler *r, V3 *light, bool *front) {
+    CrowdMet m;
     bool met = hit(s, p, d, false, false, r, &m);
     *front = true;
     if (met) { Tri3 c = scene_corners_of(s, &m, r->when); *front = dot(raw_way(&c), d) < 0.f; }
     float far = met ? m.t : FLT_MAX;
     if (s->catch_.is && d.c[2] < 0.f && p.c[2] > s->catch_.z) far = leastf(far, (s->catch_.z - p.c[2]) / d.c[2]);
-    Seen out = {0};
+    PathSeen out = {0};
     Way t;
     from_place(&t, p, d);
     aimed_from(&t, p, odds, .25f * ONE_PI);
@@ -419,12 +419,12 @@ float trace_around(const Scene *s, V3 p, V3 d, const Odds *odds, const Rules *ru
     return far;
 }
 /// The light that falls on a matte place, by one path from it: as bright as a white thing looks there.
-V3 trace_falls(const Scene *s, const Matte *p, const Rules *rules, Sampler *r) {
+V3 trace_falls(const RenderScene *s, const Matte *p, const Rules *rules, Sampler *r) {
     Point pt = plain(p->at, p->n, p->lift);
     Odds odds;
     light_odds(&s->lights, p->at, &p->n, &odds);
     V3 l = aimed(s, &pt, UP, &odds, rules, r), w = sample_cosine(draw_two(r));
-    Seen out = {.light = dimmed(l, rules->clamp)};
+    PathSeen out = {.light = dimmed(l, rules->clamp)};
     Way t;
     from_place(&t, off(p->at, p->n), world(&pt, w));
     t.inside = p->inside;
@@ -436,7 +436,7 @@ V3 trace_falls(const Scene *s, const Matte *p, const Rules *rules, Sampler *r) {
 // ------------------------------------------------------------------ hair
 /// A strand of hair met: the light it sends on, and the way the path goes on from it; false when it ends there. Light that has been
 /// through others before it is reckoned, unless each is to be met. `on`: it is painted on a strip; or null.
-static bool strand(const Scene *s, HairMet m, const HairShown *on, Way *t, Seen *out, const Rules *rules, Sampler *r) {
+static bool strand(const RenderScene *s, HairMet m, const HairShown *on, Way *t, PathSeen *out, const Rules *rules, Sampler *r) {
     const SceneHair *h = s->hair;
     bool glass;
     for (int turn = 0; turn < (h->exact ? 200 : 1); turn++, on = NULL) {
@@ -457,7 +457,7 @@ static bool strand(const Scene *s, HairMet m, const HairShown *on, Way *t, Seen 
         Odds odds;
         light_odds(&s->lights, at, NULL, &odds);
         for (int i = 0; i < (t->eye ? 2 : 1); i++) {
-            Found f;
+            LampFound f;
             float pick = draw_one(r);
             V2 u = draw_two(r), side = draw_two(r);
             if (!trace_aim(s, at, &odds, pick, u, r->when, &f)) continue;
@@ -496,7 +496,7 @@ static bool strand(const Scene *s, HairMet m, const HairShown *on, Way *t, Seen 
         if (!h->exact) { t->combed = true; t->comb = h->leaves(h->of, &a); return top_of(t->keep) > 1e-3f; }
         float on_ = withinf(top_of(t->keep), .02f, .98f);
         if (turn > 3) { if (draw_one(r) >= on_) return false; t->keep = mul(t->keep, 1.f / on_); }
-        On q;
+        CrowdMet q;
         float far = hit(s, t->o, t->d, false, true, r, &q) ? q.t : FLT_MAX;
         if (!h->first(h->of, t->o, t->d, 0.f, far, &m)) return true;
     }
@@ -505,7 +505,7 @@ static bool strand(const Scene *s, HairMet m, const HairShown *on, Way *t, Seen 
 
 /// The hair a strip shows where it was met: it goes the way it is painted, round as the strip is, and which part of its width was met no
 /// picture is fine enough to say.
-static void strip(const Scene *s, const On *m, uint32_t kind, Sampler *r, HairMet *met, HairShown *shown) {
+static void strip(const RenderScene *s, const CrowdMet *m, uint32_t kind, Sampler *r, HairMet *met, HairShown *shown) {
     const Face *f = &AT(s->faces, m->tri);
     const Material *a = &AT(s->mats, f->mat);
     Tri3 t = scene_corners_of(s, m, r->when), q = scene_ways_of(s, m, r->when);
@@ -525,8 +525,8 @@ static void strip(const Scene *s, const On *m, uint32_t kind, Sampler *r, HairMe
 /// Where light that wandered under a surface comes out: the smooth side's way there and the flat's, how wide that flat is, and what is
 /// left of the light.
 typedef struct { V3 at, n, flat; float wide; V3 keep; } Out;
-typedef struct { const Scene *s; V3 d; float when; uint32_t mat; } Skin;
-static bool skins(void *of, const On *m) {
+typedef struct { const RenderScene *s; V3 d; float when; uint32_t mat; } Skin;
+static bool skins(void *of, const CrowdMet *m) {
     const Skin *w = of;
     uint32_t k = AT(w->s->faces, m->tri).mat;
     if (k == w->mat) return true;
@@ -536,7 +536,7 @@ static bool skins(void *of, const On *m) {
 }
 /// Light under a surface: it goes in, is thrown about by what is there, and comes out somewhere near. How far it goes and how much is
 /// left are made so that an even light gives back `color` (Kulla and Conty 2017).
-static bool wander(const Scene *s, const Point *p, V3 color, float soft, Sampler *r, Out *out) {
+static bool wander(const RenderScene *s, const Point *p, V3 color, float soft, Sampler *r, Out *out) {
     float left[3], far[3], keep[3] = {1.f, 1.f, 1.f};
     for (int k = 0; k < 3; k++) {
         float a = withinf(color.c[k], .002f, .995f);
@@ -561,7 +561,7 @@ static bool wander(const Scene *s, const Point *p, V3 color, float soft, Sampler
         float t = -logf(mostf(1.f - u.c[0], 1e-7f)) * far[k];
         // Out through its own skin, or from inside through that of another stuff light goes about in: a head and the body it sits on are
         // one flesh, and no line is where they meet.
-        On h; Skin w = {s, d, r->when, p->mat};
+        CrowdMet h; Skin w = {s, d, r->when, p->mat};
         bool met = scene_first(s, o, d, t, r->when, skins, &w, &h);
         float gone = met ? h.t : t;
         for (int i = 0; i < 3; i++) e[i] = expf(-gone / far[i]);
@@ -605,7 +605,7 @@ static bool wander(const Scene *s, const Point *p, V3 color, float soft, Sampler
     return false;
 }
 /// Sends a path on under a soft surface, from where it comes out again; false when it does not. `matte`: what its matte part gives back.
-static bool under(const Scene *s, Way *t, const Point *p, V3 matte, Seen *out, const Rules *rules, Sampler *r) {
+static bool under(const RenderScene *s, Way *t, const Point *p, V3 matte, PathSeen *out, const Rules *rules, Sampler *r) {
     Out q;
     if (!wander(s, p, p->s.color, p->soft, r, &q)) return false;
     // The lines of a face and a palm are in its picture: near where it went in it comes out leaning as they do there. What went under does
@@ -633,7 +633,7 @@ static bool under(const Scene *s, Way *t, const Point *p, V3 matte, Seen *out, c
 /// Adds what the light with a shape on a path's way gives it; how much of what is behind that lets through.
 typedef struct { const SceneAir *a; V3 o, d; } Dim;
 static float dims(const void *of, float x) { const Dim *w = of; return w->a->lets(w->a->of, w->o, w->d, x); }
-static __attribute__((noinline)) float glowing(const Scene *s, Way *t, float far, Seen *out, const Rules *rules, float when) {
+static __attribute__((noinline)) float glowing(const RenderScene *s, Way *t, float far, PathSeen *out, const Rules *rules, float when) {
     const SceneGlows *g = s->glows;
     Dim w = {s->air, t->o, t->d};
     float (*dim)(const void *, float) = s->air ? dims : NULL, lets = 1.f;
@@ -655,14 +655,14 @@ static __attribute__((noinline)) float glowing(const Scene *s, Way *t, float far
 
 /// The light others found to fall on a matte place, when the pool has it and this path is not so near that a patch of it would show;
 /// tells of the place where places are asked for.
-static bool known(const Scene *s, const Point *p, const Way *t, Sampler *r, Mattes *places, V3 *out) {
+static bool known(const RenderScene *s, const Point *p, const Way *t, Sampler *r, Mattes *places, V3 *out) {
     if (!s->pool || t->apart < pool_wide(s->pool, p->at) * 1.5f) return false;
     if (places && places->n < 4) places->p[places->n++] = (Matte){p->at, p->ns, p->lift, t->inside};
     return pool_at(s->pool, p->at, p->ns, p->across, draw_two(r), out);
 }
 
 /// The eye's ray that met nothing: what is behind shows, stained by any glass on the way.
-static void behind(const Scene *s, Seen *out, V3 keep, float veil, V3 d, const Rules *rules, bool bare) {
+static void behind(const RenderScene *s, PathSeen *out, V3 keep, float veil, V3 d, const Rules *rules, bool bare) {
     if (rules->world) {
         V3 c;
         if (!s->plate || !s->plate->see(s->plate->of, d, &c)) c = world_see(s->lights.world, d);
@@ -678,7 +678,7 @@ static void behind(const Scene *s, Seen *out, V3 keep, float veil, V3 d, const R
 }
 
 /// Sends a path on from a point the way it bounced. `odds`: by which lights were aimed for there, or null.
-static void sent(const Scene *s, Way *t, const Point *p, const Bounce *b, const Odds *odds, bool clear) {
+static void sent(const RenderScene *s, Way *t, const Point *p, const Bounce *b, const Odds *odds, bool clear) {
     V3 way = world(p, b->way);
     // A smooth side can send light into a flat face it should leave by: it leaves it all the same.
     float lies = dot(way, p->ng), pdf = b->pdf;
@@ -706,7 +706,7 @@ static void sent(const Scene *s, Way *t, const Point *p, const Bounce *b, const 
     t->o = start(p, way); t->d = way;
 }
 
-static inline void light_on(const Way *t, Seen *out, V3 l, const Rules *rules) {
+static inline void light_on(const Way *t, PathSeen *out, V3 l, const Rules *rules) {
     l = each_mul(t->keep, l);
     out->light = add(out->light, t->bounced > 1 || (t->bounced == 1 && t->through) ? dimmed(l, rules->clamp) : l);
 }
@@ -714,7 +714,7 @@ static inline void light_on(const Way *t, Seen *out, V3 l, const Rules *rules) {
 static inline float share_of(const Way *t, const Rules *rules, float chance) { return !t->aimed ? 1.f : t->through ? (rules->caustics ? 1.f : 0.f) : weigh(t->pdf, chance * (float)t->odds.aims); }
 
 /// Goes on from a matte place that takes light from all sides above it, such as the shadow floor to all but the eye.
-static void from_matte(const Scene *s, Way *t, const Point *pt, V3 at, V3 d, Seen *out, const Rules *rules, Sampler *r, V3 *w) {
+static void from_matte(const RenderScene *s, Way *t, const Point *pt, V3 at, V3 d, PathSeen *out, const Rules *rules, Sampler *r, V3 *w) {
     Odds odds;
     light_odds(&s->lights, at, &UP, &odds);
     t->bounced++;
@@ -724,11 +724,11 @@ static void from_matte(const Scene *s, Way *t, const Point *pt, V3 at, V3 d, See
     t->through = false; t->least = .25f; t->parting = 1.f;
 }
 
-static void going(const Scene *s, Way *t, Seen *out, const Rules *rules, Sampler *r, Mattes *places, Past *past) {
+static void going(const RenderScene *s, Way *t, PathSeen *out, const Rules *rules, Sampler *r, Mattes *places, Past *past) {
     for (uint32_t depth = t->depth; depth < rules->depth; depth++) {
         t->depth = depth + 1;
         V3 o = t->o, d = t->d;
-        On h;
+        CrowdMet h;
         bool met = hit(s, o, d, t->eye, t->combed, r, &h);
         if (!depth && t->eye) out->of = met ? AT(s->faces, h.tri).mat + 1 : 0;
         float far = met ? h.t : FLT_MAX;
@@ -845,7 +845,7 @@ static void going(const Scene *s, Way *t, Seen *out, const Rules *rules, Sampler
             float a = there_on(s, mat, face, &h, d, breadth(s, h.t), r->when);
             if (a < 1.f) {
                 Way w = *t;
-                Seen other = {0};
+                PathSeen other = {0};
                 Sampler own = sampler_aside(r, 2);
                 w.o = start(&p, d); w.keep = mul(t->keep, 1.f - a);
                 go(s, &w, &other, rules, &own, places);

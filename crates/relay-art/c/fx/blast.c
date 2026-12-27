@@ -41,7 +41,7 @@ void fx_blast_film(Mem *mem, const FxAsk *a, unsigned threads, Bytes out[3]) {
     size_t n = (size_t)FX_BLAST_SIDE * FX_BLAST_SIDE;
     // One of the usual size: the game plays that of a larger one slower.
     float all = fx_blast_lasts(USUAL) * 30.f * e.pace;
-    Steps steps = {0};
+    PlumeSteps steps = {0};
     for (size_t i = 0; i < n; i++) {
         size_t s = whole_of(roundf(all * powf((float)i / (float)(n - 1), LATER))), next = i ? AT(steps, i - 1) + 1 : 1;
         PUSH(mem, steps, s > next ? s : next);
@@ -125,7 +125,7 @@ V3 fx_blast_smoke(size_t at) {
     return o;
 }
 SmokeAsk fx_blast_cloud(const FxAsk *a, V3 under) {
-    Spot from = a->has_at ? a->at : (Spot){.at = under};
+    MoodSpot from = a->has_at ? a->at : (MoodSpot){.at = under};
     from.at = add(from.at, v3(0.f, 0.f, a->size * OVER));
     SmokeAsk o = {.from = from, .kind = kind_of(a), .size = {true, a->size * high(a)}, .much = a->smoke, .burns = true, .glow = a->glow * 4.f,
         .time = {true, a->time + PRIME * slow(a)}, .seed = a->seed, .solid = true, .round = {true, a->round}, .pace = 1.f / slow(a)};

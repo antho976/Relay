@@ -38,15 +38,15 @@ Light light_area(V3 at, V3 to, const float size[2], bool round, V3 watts) {
     return l;
 }
 Light light_ball(V3 at, float r, V3 watts) { return (Light){.kind = LIGHT_BALL, .r = r, .at = at, .glow = mul(watts, 1.f / (4.f * PI_F * PI_F * r * r))}; }
-Light light_fire(const Fire *f) { return (Light){.kind = LIGHT_FIRE, .fire = *f, .glow = f->glow, .ghost = true}; }
+Light light_fire(const LampFire *f) { return (Light){.kind = LIGHT_FIRE, .fire = *f, .glow = f->glow, .ghost = true}; }
 /// `angle` across the whole cone, in degrees; `soft` the share of it that fades.
 Light light_spot(V3 at, V3 to, float r, float angle, float soft, V3 watts) {
-    float half = withinf(radians(angle / 2.f), .01f, PI_F / 2.f), inner = half * (1.f - held(soft));
+    float half = withinf(to_radians(angle / 2.f), .01f, PI_F / 2.f), inner = half * (1.f - held(soft));
     return (Light){.kind = LIGHT_SPOT, .r = r, .n = unit(sub(to, at)), .inner = cosf(inner), .outer = cosf(half), .at = at, .glow = mul(watts, 1.f / (4.f * PI_F * PI_F * r * r))};
 }
 /// `watts` a square metre, on a surface that faces it.
 Light light_sun(V3 way, float degrees, V3 watts) {
-    float edge = cosf(radians(withinf(degrees, .1f, 90.f) / 2.f));
+    float edge = cosf(to_radians(withinf(degrees, .1f, 90.f) / 2.f));
     return (Light){.kind = LIGHT_SUN, .edge = edge, .at = unit(way), .glow = mul(watts, 1.f / (PI_F * (1.f - edge * edge)))};
 }
 
@@ -179,7 +179,7 @@ static V3 sky_at(const Sky *s, V3 d) {
     for (int k = 0; k < 3; k++) c.c[k] = s->horizon.c[k] + (to.c[k] - s->horizon.c[k]) * t;
     for (size_t i = 0; i < s->windows.n; i++) {
         Window w = AT(s->windows, i);
-        float a = degrees(acosf(withinf(dot(d, w.way), -1.f, 1.f))), k = smooth3(held((w.end - a) / mostf(w.end - w.full, 1e-3f)));
+        float a = to_degrees(acosf(withinf(dot(d, w.way), -1.f, 1.f))), k = smooth3(held((w.end - a) / mostf(w.end - w.full, 1e-3f)));
         for (int j = 0; j < 3; j++) c.c[j] += w.glow.c[j] * k;
     }
     return c;
@@ -422,7 +422,7 @@ void light_odds(const Lights *l, V3 p, const V3 *n, Odds *o) {
     for (size_t i = 0; i < count; i++) o->of[i] /= all;
 }
 
-bool light_find(const Lights *l, V3 p, const Odds *odds, float pick, V2 u, LitNow now, const void *of, Found *out) {
+bool light_find(const Lights *l, V3 p, const Odds *odds, float pick, V2 u, LitNow now, const void *of, LampFound *out) {
     size_t lamps = l->list.n, count = lamps + odds->cuts + 1, i = count;
     for (size_t k = 0; k < count; k++) {
         float o = odds->of[k];
@@ -433,7 +433,7 @@ bool light_find(const Lights *l, V3 p, const Odds *odds, float pick, V2 u, LitNo
     }
     if (i == count) return false;
     float by = odds->of[i], down;
-    *out = (Found){.lamp = LAMP_NONE};
+    *out = (LampFound){.lamp = LAMP_NONE};
     if (i == count - 1) { out->aim = world_aim(l->world, u); out->aim.pdf *= by; return out->aim.pdf > 0.f; }
     if (i < lamps) { if (!light_aim(&l->list.p[i], p, u, &out->aim)) return false; out->aim.pdf *= by; return true; }
     uint32_t gi = lamp_down(&l->tree, odds->cut[i - lamps], p, odds->faces ? &odds->n : NULL, withinf(pick / by, 0.f, .999999f), &down);
@@ -454,7 +454,7 @@ bool light_find(const Lights *l, V3 p, const Odds *odds, float pick, V2 u, LitNo
     V3 way = mul(to, 1.f / mostf(far, 1e-12f));
     float cos = fabsf(dot(way, unit(cross(e, f))));
     if (!(cos > 1e-5f)) return false;
-    *out = (Found){{.way = way, .far = far, .glow = g->glow, .pdf = by * d2 / (cos * g->area) * less}, gi, t->tri, {{b, c}}};
+    *out = (LampFound){{.way = way, .far = far, .glow = g->glow, .pdf = by * d2 / (cos * g->area) * less}, gi, t->tri, {{b, c}}};
     return true;
 }
 

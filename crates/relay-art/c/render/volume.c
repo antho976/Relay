@@ -58,7 +58,7 @@ float haze_lets(const Haze *h, V3 o, V3 d, float far) {
     for (int i = 0; i < 5; i++) sum += haze_even(h, along_ray(o, d, s[0] + (s[1] - s[0]) * g[i][0])) * g[i][1];
     return expf(-(s[1] - s[0]) * sum);
 }
-F4 net_sum(const AirNet *n, V3 p) {
+F4 airnet_sum(const AirNet *n, V3 p) {
     float at[2], deep = -dot(sub(p, n->eye.at), n->eye.back);
     eye_see(&n->eye, p, at);
     AirLook l = air_look(n->sums, (const size_t[3]){n->n[0], n->n[1], n->n[2] + 1});
@@ -245,7 +245,7 @@ void volume_lamps(Air *a, Lamps *lights, size_t most) {
         if (!f) continue;
         h->fire = f;
         h->light = lights->n;
-        PUSH(a->mem, *lights, light_fire(&(Fire){f, f->glow, fire_worth, fire_aim}));
+        PUSH(a->mem, *lights, light_fire(&(LampFire){f, f->glow, fire_worth, fire_aim}));
     }
 }
 float volume_lets(const Air *a, V3 o, V3 d, float far) {
@@ -274,10 +274,10 @@ AirWay volume_along(const Air *a, V3 o, V3 d, float far, AirWho who, const float
     Cell4 known = {{0.f, 0.f, 0.f, 1.f}};
     float from = 1.f;
     if (net) {
-        known = f4_to(net_sum(net, along_ray(o, d, t)));
+        known = f4_to(airnet_sum(net, along_ray(o, d, t)));
         from = mostf(known.c[3], 1e-4f);
         if (!any) {
-            Cell4 k = f4_to(net_sum(net, along_ray(o, d, end)));
+            Cell4 k = f4_to(airnet_sum(net, along_ray(o, d, end)));
             out.lets = leastf(k.c[3] / from, 1.f);
             for (int i = 0; i < 3; i++) out.light.c[i] = mostf((k.c[i] - known.c[i]) / from, 0.f);
             return out;
@@ -350,7 +350,7 @@ AirWay volume_along(const Air *a, V3 o, V3 d, float far, AirWho who, const float
             for (int i = 0; i < 3; i++) out.fire.c[i] += burns.c[i] * k;
         }
         if (net) {
-            Cell4 k = f4_to(net_sum(net, along_ray(o, d, t)));
+            Cell4 k = f4_to(airnet_sum(net, along_ray(o, d, t)));
             float much = clouds * (1.f + left) * 0.5f / from;
             for (int i = 0; i < 3; i++) out.light.c[i] += mostf(k.c[i] - known.c[i], 0.f) * much;
             known = k;

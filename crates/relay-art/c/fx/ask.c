@@ -106,7 +106,7 @@ static void ramp_read(const Opts *o, Text what, const FxAsk *a, V3 out[3]) {
     }
     memcpy(out, of, 3 * sizeof *out);
 }
-static Spot moved(Spot p, V3 by) { p.at = add(p.at, by); return p; }
+static MoodSpot moved(MoodSpot p, V3 by) { p.at = add(p.at, by); return p; }
 static const char *text_or_none(const Opts *o, const char *k) { Text t; return opts_text(o, k, &t) ? opts_zero(o->s, t) : NULL; }
 
 bool fx_read(Star *s, const Json *v, Text name, FxAsk *a) {

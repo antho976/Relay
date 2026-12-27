@@ -11,9 +11,9 @@ typedef struct { V3 at; float r, much; } Spray;
 LIST(Spray, Sprays);
 /// From the eye to each depth: the light sent on to it, and how much of what is there gets through. `all`: of all the air; `mist`: of the
 /// mist alone, for what is seen past the end of everything is the sky, which has the air before it already.
-typedef struct { Eye eye; size_t n[3]; float near, far, grows; Cell4s all, mist; } Far;
+typedef struct { Eye eye; size_t n[3]; float near, far, grows; Cell4s all, mist; } FarAir;
 /// `low`: the lowest ground there is; `span`: how far off the first and the last thing is; `fine`: how fine the net is, times the usual.
-void far_new(Mem *m, const Scene *s, const Weather *w, const AirAsk *ask, const Eye *eye, const uint32_t size[2], float low, const float span[2], float fine, const Spray *spray, size_t sprays, unsigned threads, Far *out);
+void far_new(Mem *m, const RenderScene *s, const Weather *w, const AirAsk *ask, const Eye *eye, const uint32_t size[2], float low, const float span[2], float fine, const Spray *spray, size_t sprays, unsigned threads, FarAir *out);
 /// Along the eye's ray to what it met `far` on (or to the end of all things): how much gets through, and the light the air adds. As
 /// SceneWide wants it.
 float far_along(const void *of, V3 o, V3 d, float far, V3 *light);

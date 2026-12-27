@@ -35,7 +35,7 @@ LIST(Tile, Tiles);
 /// How much a screen changes for a change in light, at this light. Past white there is nothing left to see.
 static float seen_as(float l) { return l > 2.f ? .15f : .4545f * powf(mostf(l, .02f), -.545f); }
 
-static void put(Sum *s, const Seen *got, float exposure) {
+static void put(Sum *s, const PathSeen *got, float exposure) {
     V3 l = got->light;
     for (int k = 0; k < 3; k++) if (!isfinite(l.c[k]) || !isfinite(got->air.c[k])) return;
     // Past all a screen or a halo shows, more is only a jagged edge and specks.
@@ -72,7 +72,7 @@ static float error_of(const Sum *s, float exposure) {
 /// The variance of how much of the pixel anything is in.
 static float thin_of(const Sum *s) { float k = 1.f / (float)over_n(s, 1), c = s->clear * k; return mostf(s->squares[2] * k - c * c, 0.f) / (float)(over_n(s, 2) - 1); }
 
-typedef struct { const Scene *s; const Eye *eye; const Shot *shot; const Stop *stop; uint32_t most; double until; Tiles *tiles; Mem *m; bool moves, first; } Takes;
+typedef struct { const RenderScene *s; const Eye *eye; const Shot *shot; const Stop *stop; uint32_t most; double until; Tiles *tiles; Mem *m; bool moves, first; } Takes;
 
 /// Every pixel gets the samples it still wants, up to so many.
 static void take(const Takes *w, Tile *t, uint32_t upto) {
@@ -92,7 +92,7 @@ static void take(const Takes *w, Tile *t, uint32_t upto) {
             eye_ray(eye, px, py, r.when, &r, &o, &d);
             bool pinned = w->s->glows && eye->lens > 0.f;
             if (pinned) eye_ray(eye, px, py, r.when, NULL, &pin[0], &pin[1]);
-            Seen got = trace_path(w->s, o, d, pinned ? pin : NULL, &w->shot->rules, &r);
+            PathSeen got = trace_path(w->s, o, d, pinned ? pin : NULL, &w->shot->rules, &r);
             if (NOT_ALIKE(got.hair)) { float a[2]; eye_along(eye, got.hair, d, a); s->hair[0] += a[0]; s->hair[1] += a[1]; }
             of = got.of;
             put(s, &got, w->shot->exposure);
@@ -166,7 +166,7 @@ static void forget(Film *f, size_t rows) {
 static V2 two(const float a[2], float k) { return (V2){{a[0] * k, a[1] * k}}; }
 
 /// Adds the picture's next `rows` to it, sampled. How many went before is in its sums.
-static void sample(Mem *m, Film *f, const Scene *s, const Eye *eye, const Shot *shot, size_t rows, double until, const Stop *stop, unsigned threads) {
+static void sample(Mem *m, Film *f, const RenderScene *s, const Eye *eye, const Shot *shot, size_t rows, double until, const Stop *stop, unsigned threads) {
     size_t w = f->size[0], top = place(f->sums[2]) / w, across = (w + TILE - 1) / TILE, n = rows * w, old = f->light.n;
     uint32_t most_ = shot->samples < 1 ? 1 : shot->samples > SAMPLE_MOST ? SAMPLE_MOST : shot->samples;
     Mem own;
@@ -230,19 +230,19 @@ static void sample(Mem *m, Film *f, const Scene *s, const Eye *eye, const Shot *
 /// The air's part put back, once the rest is clean.
 static void aired(V3 *light, float *clear, const V3 *air, const float *veil, size_t n) { for (size_t i = 0; i < n; i++) { light[i] = add(light[i], air[i]); clear[i] *= veil[i]; } }
 
-Film shoot_film(Mem *m, const Scene *s, const Eye *eye, const Shot *shot, const Stop *stop, unsigned threads) {
+Film shoot_film(Mem *m, const RenderScene *s, const Eye *eye, const Shot *shot, const Stop *stop, unsigned threads) {
     Film f = film_empty(shot->size[0]);
     sample(m, &f, s, eye, shot, shot->size[1], shot->until, stop, threads);
     aired(f.light.p, f.clear.p, f.air.p, f.veil.p, f.light.n);
     f.air = (V3s){0}; f.veil = (Floats){0};
     return f;
 }
-Film shoot_develop(Mem *m, const Scene *s, const Eye *eye, const Shot *shot, bool glow, const Stop *stop, unsigned threads) {
+Film shoot_develop(Mem *m, const RenderScene *s, const Eye *eye, const Shot *shot, bool glow, const Stop *stop, unsigned threads) {
     size_t w = shot->size[0], h = shot->size[1], some = (BAND + w - 1) / w;
     return shoot_bands(m, s, eye, shot, glow, w * h <= WHOLE ? h : some > 8 * TILE ? some : 8 * TILE, stop, threads);
 }
 #define ADD(m, to, from_, a, many) do { size_t n_ = to.n; SIZED(m, to, n_ + (many)); copy(to.p + n_, SPAN(from_, a, many), (many) * sizeof *to.p); } while (0)
-Film shoot_bands(Mem *m, const Scene *s, const Eye *eye, const Shot *shot, bool glow, size_t rows, const Stop *stop, unsigned threads) {
+Film shoot_bands(Mem *m, const RenderScene *s, const Eye *eye, const Shot *shot, bool glow, size_t rows, const Stop *stop, unsigned threads) {
     size_t w = shot->size[0], h = shot->size[1], from = 0, end = 0;
     rows = ((rows ? rows : 1) + TILE - 1) / TILE * TILE;
     // What is sampled and not yet done with, and the row it starts at.

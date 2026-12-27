@@ -194,7 +194,7 @@ static void air(uint32_t n, unsigned threads) {
         effect_keep_open(&k, NULL, EFFECT_KEEP_MOST);
         PlumeKeep keep = effect_keep(&k);
         size_t step = 12;
-        Clouds c = plume_at(&m, &p, (Steps){&step, 1, 1}, (PlumeStands){0}, threads, &keep);
+        Clouds c = plume_at(&m, &p, (PlumeSteps){&step, 1, 1}, (PlumeStands){0}, threads, &keep);
         V3s at = {0};
         Tris t = {0};
         PUSH(&m, at, v3(-2.f, -2.f, 0.f)); PUSH(&m, at, v3(2.f, -2.f, 0.f)); PUSH(&m, at, v3(2.f, 2.f, 0.f)); PUSH(&m, at, v3(-2.f, 2.f, 0.f));
@@ -218,7 +218,7 @@ static void air(uint32_t n, unsigned threads) {
         World world = world_sky(&m, &sky);
         Moments moments = {0};
         PUSH(&m, moments, things);
-        Scene scene = scene_new(&m, &tables, moments, 0.f, lights, &world, (Catch){0}, threads);
+        RenderScene scene = scene_new(&m, &tables, moments, 0.f, lights, &world, (Catch){0}, threads);
         scene.air = volume_told(a);
         View v = eye_view();
         uint32_t size[2] = {24, 16};
@@ -308,7 +308,7 @@ static void kept(void) {
         PlumeKeep keep = effect_keep(&k);
         for (size_t turn = 0; turn < 2; turn++) for (size_t i = 1; i < 5; i++) {
             size_t steps[] = {i * 4, i * 4 + 1};
-            Clouds c = plume_at(&m, &p, (Steps){steps, 1 + (i == 4), 2}, (PlumeStands){0}, 2, &keep);
+            Clouds c = plume_at(&m, &p, (PlumeSteps){steps, 1 + (i == 4), 2}, (PlumeStands){0}, 2, &keep);
             for (size_t j = 0; j < c.n; j++) take_bytes(AT(c, j).thick.p, AT(c, j).thick.n * 4);
         }
         effect_keep_close(&k);
