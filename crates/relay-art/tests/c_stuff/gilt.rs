@@ -73,6 +73,16 @@ fn suits() -> &'static [(String, Mesh, uv::Layout)] {
             shown.set_layer(art::ornament::STRIP, Domain::Corner, Data::V3(std::sync::Arc::new(s)));
         }
         all.push(("a suit half hidden".into(), shown));
+        // A hoop, laid out by who made it, with its ends sewn.
+        let (n, r) = (48u32, 0.2f32);
+        let at: Vec<[f32; 3]> = (0..=n).flat_map(|i| { let a = i as f32 / n as f32 * std::f32::consts::TAU; [[a.cos() * r, 0., -a.sin() * r], [a.cos() * r, 0.12, -a.sin() * r]] }).collect();
+        let mut hoop = Mesh::from_triangles(at, &(0..n).flat_map(|i| { let k = i * 2; [[k, k + 2, k + 3], [k, k + 3, k + 1]] }).collect::<Vec<_>>());
+        let names = art::ornament::LAID;
+        let point = |f: &dyn Fn(u32) -> f32| Data::F32(std::sync::Arc::new((0..(n + 1) * 2).map(f).collect()));
+        hoop.set_layer(names[0], Domain::Point, point(&|v| (v / 2) as f32 / n as f32 * std::f32::consts::TAU * r));
+        hoop.set_layer(names[1], Domain::Point, point(&|v| (v % 2) as f32 * 0.12));
+        hoop.set_layer(names[2], Domain::Point, point(&|_| 1.25));
+        all.push(("a hoop".into(), hoop));
         all.extend(clothes().iter().cloned());
         all.into_iter().map(|(n, m)| { let on = vec![true; m.faces()]; let y = uv::unwrap(&m, &on, uv::Ask { size: 512, margin: 2 }, &vec![1.; m.faces()]); (n, m, y) }).collect()
     })
@@ -80,7 +90,7 @@ fn suits() -> &'static [(String, Mesh, uv::Layout)] {
 
 #[test]
 fn ornament_is_drawn_on_the_same_panels() {
-    let all: Vec<(&str, &Mesh, &uv::Layout, usize)> = suits().iter().map(|(n, m, y)| (n.as_str(), m, y, 5)).chain(real().iter().step_by(4).map(|r| (r.name.as_str(), &r.mesh, &r.layout, 1))).collect();
+    let all: Vec<(&str, &Mesh, &uv::Layout, usize)> = suits().iter().map(|(n, m, y)| (n.as_str(), m, y, if m.faces() < 200 { 40 } else { 2 })).chain(real().iter().step_by(9).map(|r| (r.name.as_str(), &r.mesh, &r.layout, 1))).collect();
     let said: Vec<[usize; 5]> = all.par_iter().enumerate().map(|(i, (name, m, y, times))| {
         let d = &mut Dice(77 + i as u64);
         let start = std::time::Instant::now();

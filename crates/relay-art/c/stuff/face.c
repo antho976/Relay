@@ -14,13 +14,13 @@ static float along(float x, const V2 *p, int n) {
 }
 
 // ---- src/rig/human/head.rs
-V3 face_cm(const RHumanFace *f, V3 p) { return mul(sub(p, f->at), 1.f / f->cm); }
-V3 face_at_eye(const RHumanFace *f, V3 p) {
+V3 facial_cm(const RHumanFace *f, V3 p) { return mul(sub(p, f->at), 1.f / f->cm); }
+V3 facial_at_eye(const RHumanFace *f, V3 p) {
     V3 d = mul(sub(v3(fabsf(p.c[0]), p.c[1], p.c[2]), f->eye), 1.f / f->lid);
     float s = sinf(f->tilt), c = cosf(f->tilt);
     return v3(d.c[0] * c + d.c[2] * s, d.c[2] * c - d.c[0] * s, -d.c[1]);
 }
-float face_read(V2s l, float x) {
+float facial_read(V2s l, float x) {
     if (!l.n) return 0.f;
     if (x <= AT(l, 0).c[0]) return AT(l, 0).c[1];
     size_t from = 0, to = l.n;
@@ -31,31 +31,31 @@ float face_read(V2s l, float x) {
     V2 a = AT(l, from - 1), b = AT(l, from);
     return a.c[1] + (b.c[1] - a.c[1]) * (x - a.c[0]) / at_least(b.c[0] - a.c[0], 1e-9f);
 }
-V2 face_rims(const RHumanFace *f, float x) {
-    if (f->lines) return (V2){{face_read(f->lines->lids.c[0], x), face_read(f->lines->lids.c[1], x)}};
+V2 facial_rims(const RHumanFace *f, float x) {
+    if (f->lines) return (V2){{facial_read(f->lines->lids.c[0], x), facial_read(f->lines->lids.c[1], x)}};
     float t = fwithin(x / f->open.c[2], -1.f, 1.f);
     // Highest a little toward the nose, lowest a little away from it.
     float up = positive(1.f - powf(fabsf(t + 0.12f * (1.f - t * t)), 2.2f)), low = positive(1.f - powf(fabsf(t - 0.15f * (1.f - t * t)), 2.2f));
     return (V2){{f->open.c[0] * up, -f->open.c[1] * low}};
 }
-float face_in_eye(const RHumanFace *f, V3 p) {
-    V3 q = face_at_eye(f, p);
+float facial_in_eye(const RHumanFace *f, V3 p) {
+    V3 q = facial_at_eye(f, p);
     if (q.c[2] < 0.f || len(q) > 1.6f) return -f->lid;
-    V2 rims = face_rims(f, q.c[0]);
+    V2 rims = facial_rims(f, q.c[0]);
     float side = f->open.c[2] - fabsf(q.c[0]);
     return fleast(fleast(rims.c[0] - q.c[1], q.c[1] - rims.c[1]), side * 1.5f) * f->lid * 0.8f;
 }
-float face_lips_at(const RHumanFace *f, float x) {
-    if (f->lines) return face_read(f->lines->line, fabsf(x));
+float facial_lips_at(const RHumanFace *f, float x) {
+    if (f->lines) return facial_read(f->lines->line, fabsf(x));
     V3 mid = f->mouth.c[1], end = f->mouth.c[0];
     float t = at_most(fabsf(x) / at_least(end.c[0], 1e-6f), 1.6f);
     // Low in the middle, up beside it, down to the corner.
     float bow = 0.07f * at_least(1.f - square(t * 2.6f - 0.9f), -0.6f) - 0.02f;
     return mid.c[2] + (end.c[2] - mid.c[2]) * t * t + bow * f->cm * positive(1.f - t);
 }
-V2 face_lip_high(const RHumanFace *f, float x) {
+V2 facial_lip_high(const RHumanFace *f, float x) {
     if (f->lines) {
-        float m = face_read(f->lines->line, fabsf(x)), up = face_read(f->lines->red.c[0], fabsf(x)), low = face_read(f->lines->red.c[1], fabsf(x));
+        float m = facial_read(f->lines->line, fabsf(x)), up = facial_read(f->lines->red.c[0], fabsf(x)), low = facial_read(f->lines->red.c[1], fabsf(x));
         return (V2){{positive(up - m), positive(m - low)}};
     }
     float t = at_most(fabsf(x) / at_least(f->mouth.c[0].c[0], 1e-6f), 1.f), round = positive(1.f - t * t);
@@ -63,12 +63,12 @@ V2 face_lip_high(const RHumanFace *f, float x) {
     float bow = 1.f + 0.10f * expf(-square((t - 0.24f) / 0.16f)) - 0.20f * expf(-square(t / 0.11f));
     return (V2){{f->lips.c[0] * powf(round, 0.75f) * bow * f->cm, f->lips.c[1] * powf(round, 0.62f) * f->cm}};
 }
-float face_on_lips(const RHumanFace *f, V3 p) {
-    float v = p.c[2] - face_lips_at(f, p.c[0]);
-    V2 high = face_lip_high(f, p.c[0]);
+float facial_on_lips(const RHumanFace *f, V3 p) {
+    float v = p.c[2] - facial_lips_at(f, p.c[0]);
+    V2 high = facial_lip_high(f, p.c[0]);
     return v / fmost(v > 0.f ? high.c[0] : high.c[1], f->cm * 0.02f);
 }
-float face_hairline(V3 l) {
+float facial_hairline(V3 l) {
     // Round the head from the forehead: high in front, in at the temples, down before the ear, over it, and to the nape.
     static const V2 LINE[10] = {{{0.f, 6.9f}}, {{0.35f, 7.0f}}, {{0.62f, 5.8f}}, {{0.85f, 3.8f}}, {{1.12f, 2.6f}}, {{1.30f, 0.2f}}, {{1.55f, 1.8f}}, {{1.95f, -0.6f}}, {{2.4f, -4.4f}}, {{3.2f, -5.6f}}};
     float round = atan2f(l.c[0], 1.f - l.c[1]);
@@ -93,20 +93,20 @@ static float brow_at(const RHumanFace *f, V3 q, V3 l) {
 }
 static float lips_is(const RHumanFace *f, V3 q) {
     V3 end = f->mouth.c[0];
-    float high = fabsf(face_on_lips(f, q));
+    float high = fabsf(facial_on_lips(f, q));
     if (q.c[1] > end.c[1] + f->cm || high > 2.f) return 0.f;
     return ease((1.08f - high) / 0.16f) * ease((end.c[0] + 0.05f * f->cm - q.c[0]) / (0.25f * f->cm));
 }
 static float beard_is(const RHumanFace *f, V3 q, V3 l) {
     // Its upper edge: under the nose, down round the mouth, up the cheek to the ear.
-    float nose = face_cm(f, f->nose).c[2] - 1.15f;
-    V3 c = face_cm(f, f->mouth.c[0]);
+    float nose = facial_cm(f, f->nose).c[2] - 1.15f;
+    V3 c = facial_cm(f, f->mouth.c[0]);
     const V2 edge[6] = {{{0.f, nose}}, {{c.c[0] * 0.85f, nose - 0.2f}}, {{c.c[0] + 0.9f, c.c[2] + 0.9f}}, {{4.4f, -4.6f}}, {{5.4f, -3.0f}}, {{6.4f, -0.6f}}};
-    float top = along(l.c[0], edge, 6), chin = face_cm(f, f->chin).c[2], low = chin - 1.4f + positive(l.c[1] + 6.f) * 0.35f, front = ease((-0.7f - l.c[1]) / 1.0f);
+    float top = along(l.c[0], edge, 6), chin = facial_cm(f, f->chin).c[2], low = chin - 1.4f + positive(l.c[1] + 6.f) * 0.35f, front = ease((-0.7f - l.c[1]) / 1.0f);
     // Up the cheek it grows ever thinner; what is under the nose has an edge.
     const V2 soft[4] = {{{0.f, 0.6f}}, {{c.c[0], 0.7f}}, {{c.c[0] + 1.4f, 2.6f}}, {{6.4f, 1.8f}}};
     float broad = along(l.c[0], soft, 4);
-    return ease((top - l.c[2]) / broad + 0.14f / broad) * ease((l.c[2] - low) / 1.2f) * front * (1.f - lips_is(f, q)) * ease((fabsf(face_on_lips(f, q)) - 1.f) / 0.35f + 5.f * fwithin((l.c[0] - c.c[0]) / 0.3f, 0.f, 1.f));
+    return ease((top - l.c[2]) / broad + 0.14f / broad) * ease((l.c[2] - low) / 1.2f) * front * (1.f - lips_is(f, q)) * ease((fabsf(facial_on_lips(f, q)) - 1.f) / 0.35f + 5.f * fwithin((l.c[0] - c.c[0]) / 0.3f, 0.f, 1.f));
 }
 static float threads_is(const RHumanFace *f, V3 q) {
     static const int32_t MANY[3] = {46, 97, 171};
@@ -122,35 +122,35 @@ static float threads_is(const RHumanFace *f, V3 q) {
     }
     return sum;
 }
-float face_is(const RHumanFace *f, RFaceIs is, V3 p) {
-    V3 q = v3(fabsf(p.c[0]), p.c[1], p.c[2]), l = face_cm(f, q);
+float facial_is(const RHumanFace *f, RFaceIs is, V3 p) {
+    V3 q = v3(fabsf(p.c[0]), p.c[1], p.c[2]), l = facial_cm(f, q);
     switch (is) {
         case FACE_IS_LIPS: return lips_is(f, q);
-        case FACE_IS_PARTING: return q.c[0] < f->mouth.c[0].c[0] + 0.2f * f->cm && q.c[1] < f->mouth.c[0].c[1] + f->cm ? fabsf(q.c[2] - face_lips_at(f, q.c[0])) : 1.f;
+        case FACE_IS_PARTING: return q.c[0] < f->mouth.c[0].c[0] + 0.2f * f->cm && q.c[1] < f->mouth.c[0].c[1] + f->cm ? fabsf(q.c[2] - facial_lips_at(f, q.c[0])) : 1.f;
         case FACE_IS_IRIS: { V3 d = mul(sub(q, f->eye), 1.f / f->ball); return atan2f(hypotf(d.c[0], d.c[2]), -d.c[1]); }
         case FACE_IS_LID: case FACE_IS_UPPER: {
-            V3 e = face_at_eye(f, q);
+            V3 e = facial_at_eye(f, q);
             if (e.c[2] < 0.f || len(e) > 2.f) return 1.f;
-            V2 rims = face_rims(f, e.c[0]);
+            V2 rims = facial_rims(f, e.c[0]);
             if (is == FACE_IS_UPPER && e.c[1] < (rims.c[0] + rims.c[1]) / 2.f) return 1.f;
             // What is turned in to the eye is the edge itself.
-            return len(e) < 0.985f ? 0.f : positive(-face_in_eye(f, q));
+            return len(e) < 0.985f ? 0.f : positive(-facial_in_eye(f, q));
         }
         case FACE_IS_BROW: return brow_at(f, q, l);
         case FACE_IS_BEARD: return beard_is(f, q, l);
-        case FACE_IS_SCALP: return ease(face_hairline(face_cm(f, q)) / 0.9f + 0.35f) * ease((face_cm(f, f->ear).c[0] + 0.95f - l.c[0]) / 0.3f + (l.c[2] > 2.4f * f->ear_size || fabsf(l.c[1] - 1.6f) > 2.8f ? 9.f : 0.f));
+        case FACE_IS_SCALP: return ease(facial_hairline(facial_cm(f, q)) / 0.9f + 0.35f) * ease((facial_cm(f, f->ear).c[0] + 0.95f - l.c[0]) / 0.3f + (l.c[2] > 2.4f * f->ear_size || fabsf(l.c[1] - 1.6f) > 2.8f ? 9.f : 0.f));
         case FACE_IS_THREADS: return threads_is(f, q);
         case FACE_IS_UNDER: {
-            V3 e = face_at_eye(f, q);
-            V2 rims = face_rims(f, e.c[0]);
+            V3 e = facial_at_eye(f, q);
+            V2 rims = facial_rims(f, e.c[0]);
             float over = ease((e.c[1] - rims.c[0] + 0.46f) / 0.46f), below = 0.55f * ease((rims.c[1] - e.c[1] + 0.16f) / 0.16f), side = 0.75f * ease((fabsf(e.c[0]) / f->open.c[2] - 0.62f) / 0.36f);
             return 1.f - (1.f - over) * (1.f - below) * (1.f - side);
         }
-        case FACE_IS_INNER: return ease((-face_at_eye(f, q).c[0] - f->open.c[2] * 0.66f) / (f->open.c[2] * 0.26f));
+        case FACE_IS_INNER: return ease((-facial_at_eye(f, q).c[0] - f->open.c[2] * 0.66f) / (f->open.c[2] * 0.26f));
         case FACE_IS_TEETH: {
             // Real ones stand each by itself.
             if (f->iris < FACE_IRIS) return 1.f;
-            V3 c = face_cm(f, f->mouth.c[1]);
+            V3 c = facial_cm(f, f->mouth.c[1]);
             float half = f->mouth.c[0].c[0] / f->cm * 0.92f;
             // Round the arch from its middle, a tooth every .72 cm or so.
             float a = atan2f(l.c[0] / half, at_least(3.95f - (l.c[1] - c.c[1]), 0.1f) / 3.f), t = a * half * 1.05f / 0.74f;
@@ -160,10 +160,10 @@ float face_is(const RHumanFace *f, RFaceIs is, V3 p) {
     }
     return 0.f;
 }
-void face_run(const RHumanFace *f, RFaceIs is, V3s p, Floats out) { for (size_t i = 0; i < p.n; i++) AT(out, i) = face_is(f, is, AT(p, i)); }
+void facial_run(const RHumanFace *f, RFaceIs is, V3s p, Floats out) { for (size_t i = 0; i < p.n; i++) AT(out, i) = facial_is(f, is, AT(p, i)); }
 
 static float hairs_at(const RHumanFace *f, float much, float length, uint32_t seed, V3 p, V3 n, float px) {
-    float here = face_is(f, FACE_IS_BEARD, p);
+    float here = facial_is(f, FACE_IS_BEARD, p);
     if (here <= 0.f) return 0.f;
     float s = f->cm / 0.01f, cell = 1.15e-3f * s, best = 0.f;
     V3 down = v3(p.c[0] * 1.2f / f->cm * 0.05f, 0.12f, -1.f);
@@ -184,7 +184,7 @@ static float hairs_at(const RHumanFace *f, float much, float length, uint32_t se
     }
     return best;
 }
-void face_hairs(const RHumanFace *f, float much, float length, uint32_t seed, V3s p, V3s n, float px, Floats out) {
+void facial_hairs(const RHumanFace *f, float much, float length, uint32_t seed, V3s p, V3s n, float px, Floats out) {
     for (size_t i = 0; i < p.n; i++) AT(out, i) = hairs_at(f, much, length, seed, AT(p, i), AT(n, i), px);
 }
 
@@ -215,4 +215,4 @@ static float under_at(const RUnder *u, V3 p) {
     // The arm holes, let go below the armpit.
     return fleast(fleast(hem, neck), broad * 0.86f - x + positive(u->arm.c[2] - 0.07f * u->s - q.c[2]) * 2.f);
 }
-void face_under(const RUnder *u, V3s p, Floats out) { for (size_t i = 0; i < p.n; i++) AT(out, i) = under_at(u, AT(p, i)); }
+void facial_under(const RUnder *u, V3s p, Floats out) { for (size_t i = 0; i < p.n; i++) AT(out, i) = under_at(u, AT(p, i)); }

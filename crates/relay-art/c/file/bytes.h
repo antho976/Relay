@@ -13,7 +13,12 @@ static inline uint8_t *bytes_more(Mem *m, Bytes *b, size_t n) {
     b->n += n;
     return at;
 }
-static inline void bytes_put(Mem *m, Bytes *b, const void *from, size_t n) { if (n) copy(bytes_more(m, b, n), from, n); }
+static inline void bytes_put(Mem *m, Bytes *b, const void *from, size_t n) {
+    if (!n) return;
+    uint8_t *to = bytes_more(m, b, n);
+    if (!to) give_up("bytes without a place");
+    memcpy(to, from, n);
+}
 static inline void bytes_u32(Mem *m, Bytes *b, uint32_t x) { uint8_t *p = bytes_more(m, b, 4); for (int i = 0; i < 4; i++) p[i] = (uint8_t)(x >> 8 * i); }
 
 /// Room for small things that stay where they are: a piece of a larger block each, all of them gone with their `Mem`.

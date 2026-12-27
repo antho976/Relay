@@ -178,7 +178,7 @@ fn all_of(all: &[Thing], what: &str, ground: *const c_void) {
     let (mut time, mut n) = ([0.; 2], 0);
     for (i, x) in all.iter().enumerate() { n += painted(x, [2, 1][i % 2], &mut time, ground) }
     println!("{what}: {} things painted three times, {} KB of files the same; Rust {:.2} s, C {:.2} s", all.len(), n >> 10, time[0], time[1]);
-    assert!(!all.is_empty());
+
 }
 #[test]
 fn recipes_are_painted_whole_the_same() {

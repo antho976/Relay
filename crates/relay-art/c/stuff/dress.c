@@ -185,7 +185,9 @@ static Doc *picture(Mem *m, Doc *file, const Bytes *png, size_t had, Bytes *more
     SET(view, "byteOffset", stuff_doc_whole(m, had + more->n));
     SET(view, "byteLength", stuff_doc_whole(m, png->n));
     stuff_doc_add(m, views, view);
-    bytes_put(m, more, png->p, png->n);
+    const size_t had_ = more->n;
+    SIZED(m, *more, had_ + png->n);
+    copy(more->p + had_, png->p, png->n);
     while (more->n % 4) PUSH(m, *more, 0);
     Bytes full = {0};
     Text bare = stuff_bare(name);
