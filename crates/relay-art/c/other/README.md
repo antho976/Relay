@@ -14,6 +14,7 @@ meshoptimizer is C++. `meshopt.cpp` takes its simplifier in, under names of its 
 too) and with no need of C++'s library: no exceptions, memory by malloc, a call that ends the program when there is none.
 `build.sh` builds what is `other/*.cpp` once for each compiler and its words, and keeps it in `target/other`. Nothing in
 `meshoptimizer/` was changed.
+
 `webp_dec.c`, `webp_dsp.c` and `webp_utils.c` take in the parts of libwebp a reader needs, and the rest of it is not here; nothing in
 `webp/` was changed. It asks the system for its own memory and gives it back before it returns.
 
