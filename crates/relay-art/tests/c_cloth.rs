@@ -101,6 +101,29 @@ fn fallen() {
     let [r, c] = garments::times();
     println!("Rust {r:.1} s, C {c:.1} s");
 }
+/// Cloth on things: every cut that is no garment, laid, pinned, blown and turned every way a recipe can.
+#[test]
+fn dropped() {
+    const THINGS: &[&str] = &[
+        "cloth.rect(.8, .6, on=[b], step=.02)", "cloth.rect(.8, .6, on=[b, c], step=.02, rumple=1, seed=4, floor=0)", "cloth.rect(1, 1, on=[b], step=.012, fabric='silk')", "cloth.rect(.6, .6, floor=0, at=(0, 0, .3), rot=(30, 10, 0), step=.02)", "cloth.rect(.6, .9, pin='top', step=.02, wind=(0, 3, 0), time=1)",
+        "cloth.rect(.6, .9, pin='corners', step=.02, slack=.1)", "cloth.rect(.6, .9, pin=[(0, 0), (.3, .9)], step=.025)", "cloth.rect(.6, .9, pin=[(0, 0, 0), 'left'], step=.025)", "cloth.rect(.6, .4, pin='hem', step=.025, lay=lambda u, v: (u, v * .3, 1 + .1 * math.sin(v * 9)))", "cloth.rect(.8, .6, on=[b], step=.02, m=xf(at=(0, 0, .5)))",
+        "cloth.rect(1.2, 1.2, on=[b], step=.02, lay=lambda u, v: (u - .6, v - .6, .45 + .02 * math.sin(u * 20)))", "cloth.rect(.5, .5, on=[b], at=(0, 0, .1), step=.02)", "cloth.rect(.5, .5, pin='nothing', step=.02)", "cloth.rect(.8, .6, on=[b], step=.02, layers=False, friction=0, stiff=9, heavy=3)",
+        "cloth.sheet([(0, 0), (1, 0), (1, 1), (.3, .8)], on=[b], step=.02)", "cloth.sheet([(0, 0), (1, 0), (1, 1), (0, 1)], holes=[[(.4, .4), (.6, .4), (.6, .6), (.4, .6)]], on=[b], step=.02)", "cloth.sheet([(0, 0), (.6, 0), (.5, .7), (.1, .7)], pin='top', step=.02, lay=lambda u, v: (u, .1 * v, v))", "cloth.sheet([(0, 0), (1, 1), (1, 0), (0, 1)], on=[b], step=.02)",
+        "cloth.curtain(1.4, 1, step=.025)", "cloth.curtain(1.4, 1, span=.5, folds=5, step=.025, floor=-.9)", "cloth.pillow(.5, .4, step=.02)", "cloth.pillow(.5, .4, step=.02, fill=1, pucker=.3, on=[b])", "cloth.cushion(.5, .5, .1, step=.02)", "cloth.cushion(.5, .4, .1, r=.1, fill=.6, pucker=.1, step=.02, on=[b], floor=0)", "cloth.pillow(.02, .02, step=.05)",
+    ];
+    let only = |k: &str| std::env::var(k).ok();
+    let (e, mut n, mut bad) = (Engine::default(), 0, Vec::new());
+    for g in THINGS {
+        if only("GARMENTS").is_some_and(|x| !g.contains(&x)) { continue }
+        let text = format!("b = solid.box((.4, .4, .4), at=(0, 0, .2), bev=.01)\nc = solid.ball(.2, at=(.3, 0, .2))\na = Asset('SM_One')\na.add({g}, 'Cotton')\na.done()");
+        let r = match e.recipe("t.star", &text) { Ok(r) => r, Err(x) => { println!("{g}: {x}"); continue } };
+        let f = relay_art::cloth::fall_of(&r.assets[0].parts[0].shape).expect("cloth");
+        match std::panic::catch_unwind(|| garments::fell(g, f)) { Ok(k) => { println!("{g}: {k} the same"); n += k } Err(_) => bad.push(*g) }
+    }
+    let [r, c] = garments::times();
+    println!("{n} the same, Rust {r:.1} s, C {c:.1} s");
+    assert!(bad.is_empty(), "{bad:#?}");
+}
 /// What is made of each once it lies: coarse, and with everything that can go on it.
 #[test]
 fn made() {

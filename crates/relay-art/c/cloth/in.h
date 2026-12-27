@@ -87,26 +87,26 @@ LIST(CutRing, CutRings);
 typedef struct { D3s at; Tris tris; RimNames rim; double tails, torn; uint32_t seed; unsigned threads; } Shell;
 extern const char cloth_SHOULDER[], cloth_NECK[];                            // cuts that are still to find their best way
 static inline bool named(const char *a, const char *b) { return a == b || (a && b && !strcmp(a, b)); }
-static inline D3 shell_centre(const Shell *s, size_t t) {
+static inline D3 garb_centre(const Shell *s, size_t t) {
     Tri v = AT(s->tris, t);
     return dmul(dadd(dadd(dadd(d3(0., 0., 0.), AT(s->at, v.v[0])), AT(s->at, v.v[1])), AT(s->at, v.v[2])), 1. / 3.);
 }
 static inline D3 middle_of(D3s p) { D3 s = d3(0., 0., 0.); for (size_t i = 0; i < p.n; i++) s = dadd(s, AT(p, i)); return dmul(s, 1. / (double)p.n); }
-Shell shell_copy(Mem *m, const Shell *s);
-void shell_relax(Mem *m, Shell *s, const ClothWall *wall, double off, size_t times, const Ids *piece, const ClothGaps *gaps);
-Why shell_past(Mem *m, Shell *s, const CutRing *c, Ids *piece, Flags *past, Flags *on);
-Why shell_neck(Mem *m, const Shell *s, const CutRing *c, double up, ClothWall *wall, double broad, double ease, CutRing *out);
-Why shell_shoulder(Mem *m, const Shell *s, const CutRing *c, D3 elbow, CutRing *out);
-Why shell_cut(Mem *m, Shell *s, const CutRing *c);
-void shell_largest(Mem *m, Shell *s);
-void shell_compact(Mem *m, Shell *s);
-void shell_split(Mem *m, Shell *s, Reals of, Ids *piece, int64_t only);      // only: below 0 for everywhere
-bool shell_bare(const Shell *s, double broad, double out[2]);
+Shell garb_copy(Mem *m, const Shell *s);
+void garb_relax(Mem *m, Shell *s, const ClothWall *wall, double off, size_t times, const Ids *piece, const ClothGaps *gaps);
+Why garb_past(Mem *m, Shell *s, const CutRing *c, Ids *piece, Flags *past, Flags *on);
+Why garb_neck(Mem *m, const Shell *s, const CutRing *c, double up, ClothWall *wall, double broad, double ease, CutRing *out);
+Why garb_shoulder(Mem *m, const Shell *s, const CutRing *c, D3 elbow, CutRing *out);
+Why garb_cut(Mem *m, Shell *s, const CutRing *c);
+void garb_largest(Mem *m, Shell *s);
+void garb_compact(Mem *m, Shell *s);
+void garb_split(Mem *m, Shell *s, Reals of, Ids *piece, int64_t only);      // only: below 0 for everywhere
+bool garb_bare(const Shell *s, double broad, double out[2]);
 typedef struct { double lo; Reals y; } SideSeam;
-SideSeam shell_side(Mem *m, const Shell *s, Ids piece, uint32_t one, const double *bare);
-double side_at(const SideSeam *s, double z);
-void shell_tidy(Mem *m, Shell *s, Ids *piece, double least_);
-void shell_open(Mem *m, Shell *s, D3 middle, double wide_, Ids piece, const uint32_t of[2]);
+SideSeam garb_side(Mem *m, const Shell *s, Ids piece, uint32_t one, const double *bare);
+double garb_side_at(const SideSeam *s, double z);
+void garb_tidy(Mem *m, Shell *s, Ids *piece, double least_);
+void garb_open(Mem *m, Shell *s, D3 middle, double wide_, Ids piece, const uint32_t of[2]);
 ClothLines cloth_borders(Mem *m, Tris tris, RimNames rim);
 /// The outermost surface where `far` goes above zero (see wear.rs): `shut` may be NULL.
 typedef struct {
@@ -120,7 +120,7 @@ LIST(Quad4, Quad4s);
 Why cloth_outer(Mem *m, D3 lo, D3 hi, double step, bool cut, const OuterAsk *ask, unsigned threads, D3s *at, Quad4s *quads);
 
 // ---- flat.c
-Flat3s shell_lay(Mem *m, const Shell *s, Ids of, const D3 *roll, D2 from);
+Flat3s garb_lay(Mem *m, const Shell *s, Ids of, const D3 *roll, D2 from);
 void cloth_drawn_onto(Flat3s laid, D2s drawn);
 
 /// A number of 0 to 1 by three others: src/groom/mod.rs's `luck`.

@@ -11,7 +11,7 @@ static uint32_t root(Ids up, uint32_t x) {
 static void join(Ids up, uint32_t a, uint32_t b) { a = root(up, a); b = root(up, b); AT(up, high_of(a, b)) = low_of(a, b); }
 static Ids count_up(Mem *m, size_t n) { Ids o = {0}; SIZED(m, o, n); for (size_t i = 0; i < n; i++) AT(o, i) = (uint32_t)i; return o; }
 
-Shell shell_copy(Mem *m, const Shell *s) {
+Shell garb_copy(Mem *m, const Shell *s) {
     Shell o = *s;
     o.at = COPY_OF(m, s->at);
     o.tris = COPY_OF(m, s->tris);
@@ -201,7 +201,7 @@ static void off_wall(void *of, size_t from, size_t to) {
 }
 
 /// Points moved to the middle of those round them, and out of the body. An edge, and a seam between two pieces, moves only along itself.
-void shell_relax(Mem *mem, Shell *s, const ClothWall *wall, double off, size_t times, const Ids *piece, const ClothGaps *gaps) {
+void garb_relax(Mem *mem, Shell *s, const ClothWall *wall, double off, size_t times, const Ids *piece, const ClothGaps *gaps) {
     Mem own;
     mem_open(&own);
     Mem *m = &own;
@@ -403,7 +403,7 @@ static void divide(Mem *m, Shell *s, Reals *of, Flags only, Ids *keep) {
 static bool is_up(Reals of, Tri t) { double a = 0.; for (int k = 0; k < 3; k++) { double b = AT(of, t.v[k]); if (fabs(b) > fabs(a)) a = b; } return a > 0.; }
 
 /// Split at the plane of a ring; for each triangle whether it is past it, all the way on, and for each point whether it is on the ring.
-Why shell_past(Mem *mem, Shell *s, const CutRing *c, Ids *piece, Flags *past, Flags *on) {
+Why garb_past(Mem *mem, Shell *s, const CutRing *c, Ids *piece, Flags *past, Flags *on) {
     // Torn no higher than leaves most of it: a third of the way to where it is held.
     bool hem = named(c->name, "hem"), low = false;
     double round_ = 0.;
@@ -497,7 +497,7 @@ static CutRing neck_at(const CutRing *c, double t, D3 way) { return (CutRing){"n
 
 /// Where a neckline goes: at the foot of the neck, where it begins to widen into the shoulders, lower in front; `up` it from there, a share of
 /// the neck, or below it. On a body that ends before its head does, no higher than where it ends.
-Why shell_neck(Mem *m, const Shell *s, const CutRing *c, double up, ClothWall *wall, double broad, double ease, CutRing *out) {
+Why garb_neck(Mem *m, const Shell *s, const CutRing *c, double up, ClothWall *wall, double broad, double ease, CutRing *out) {
     // `c->way` is the whole neck here, from its lowest bone to the head.
     double long_ = dlen(c->way);
     D3 axis = dunit(c->way);
@@ -568,15 +568,15 @@ Why shell_neck(Mem *m, const Shell *s, const CutRing *c, double up, ClothWall *w
 static size_t nearest_tri(const Shell *s, D3 to) {
     size_t best = NO_BONE;
     double d = 0.;
-    for (size_t t = 0; t < s->tris.n; t++) { double l = dlen(dsub(shell_centre(s, t), to)); if (!t || order64(l, d) < 0) { best = t; d = l; } }
+    for (size_t t = 0; t < s->tris.n; t++) { double l = dlen(dsub(garb_centre(s, t), to)); if (!t || order64(l, d) < 0) { best = t; d = l; } }
     return best;
 }
 
 /// Where a tailor sets a sleeve in: of the planes over the shoulder the one whose way round is shortest, for that one goes through the armpit
 /// and not through the chest or the arm. The `elbow` is past it, and less than half of the garment.
-Why shell_shoulder(Mem *m, const Shell *s, const CutRing *c, D3 elbow, CutRing *out) {
+Why garb_shoulder(Mem *m, const Shell *s, const CutRing *c, D3 elbow, CutRing *out) {
     size_t first = nearest_tri(s, elbow);
-    D3 arm = first == NO_BONE ? elbow : shell_centre(s, first), mid;
+    D3 arm = first == NO_BONE ? elbow : garb_centre(s, first), mid;
     bool any = false;
     double best = 0.;
     Mem own;
@@ -590,12 +590,12 @@ Why shell_shoulder(Mem *m, const Shell *s, const CutRing *c, D3 elbow, CutRing *
         if (any && !(long_ < best)) continue;
         Mem try;
         mem_open(&try);
-        Shell trial = shell_copy(&try, s);
+        Shell trial = garb_copy(&try, s);
         trial.tails = trial.torn = 0.;
         Ids piece = {0};
         ZEROED(&try, piece, s->tris.n);
         Flags past = {0}, on = {0};
-        if (!shell_past(&try, &trial, &r, &piece, &past, &on)) {
+        if (!garb_past(&try, &trial, &r, &piece, &past, &on)) {
             size_t t = nearest_tri(&trial, arm), many = 0;
             for (size_t i = 0; i < past.n; i++) many += AT(past, i);
             if (t != NO_BONE && AT(past, t) && many * 2 < past.n) { any = true; best = long_; *out = r; }
@@ -649,23 +649,23 @@ static void flaps(Shell *s) {
     mem_close(&own);
 }
 
-Why shell_cut(Mem *m, Shell *s, const CutRing *c) {
+Why garb_cut(Mem *m, Shell *s, const CutRing *c) {
     // Where the plane grazes a fold or a point of the shell, one a thread's breadth beside it goes round clean.
     static const double BY[6] = {0.0008, -0.0008, 0.0017, -0.0017, 0.003, -0.003};
     Mem own;
     mem_open(&own);
-    Shell was = shell_copy(&own, s);
+    Shell was = garb_copy(&own, s);
     Ids piece = {0};
     Flags past = {0}, on = {0};
     ZEROED(m, piece, s->tris.n);
-    Why why = shell_past(m, s, c, &piece, &past, &on);
+    Why why = garb_past(m, s, c, &piece, &past, &on);
     for (int i = 0; i < 6 && why; i++) {
-        *s = shell_copy(m, &was);
+        *s = garb_copy(m, &was);
         CutRing beside = *c;
         beside.at = dadd(c->at, dmul(dunit(c->way), BY[i]));
         piece = (Ids){0};
         ZEROED(m, piece, s->tris.n);
-        if (!shell_past(m, s, &beside, &piece, &past, &on)) why = NULL;
+        if (!garb_past(m, s, &beside, &piece, &past, &on)) why = NULL;
     }
     mem_close(&own);
     if (why) return why;
@@ -677,7 +677,7 @@ Why shell_cut(Mem *m, Shell *s, const CutRing *c) {
 }
 
 /// Only the piece with the most triangles: a hand's shell past a cut cuff is none of it.
-void shell_largest(Mem *m, Shell *s) {
+void garb_largest(Mem *m, Shell *s) {
     Ids up = count_up(m, s->at.n), size = {0};
     for (size_t t = 0; t < s->tris.n; t++) for (int k = 1; k < 3; k++) join(up, AT(s->tris, t).v[0], AT(s->tris, t).v[k]);
     ZEROED(m, size, s->at.n);
@@ -690,7 +690,7 @@ void shell_largest(Mem *m, Shell *s) {
 }
 
 /// The points in use, in the order they are used.
-void shell_compact(Mem *m, Shell *s) {
+void garb_compact(Mem *m, Shell *s) {
     Ids to = {0};
     D3s at = {0};
     RimNames rim = {0};
@@ -706,14 +706,14 @@ void shell_compact(Mem *m, Shell *s) {
 }
 
 /// Split along where `of` is zero, in one piece or everywhere.
-void shell_split(Mem *m, Shell *s, Reals of, Ids *piece, int64_t only) {
+void garb_split(Mem *m, Shell *s, Reals of, Ids *piece, int64_t only) {
     Flags on = {0};
     for (size_t t = 0; t < piece->n; t++) PUSH(m, on, only < 0 || (int64_t)AT(*piece, t) == only);
     divide(m, s, &of, on, piece);
 }
 
 /// Where a neckline as wide as the shoulders is lowest, and halfway between its front and its back: above that there is a back and no front.
-bool shell_bare(const Shell *s, double broad, double out[2]) {
+bool garb_bare(const Shell *s, double broad, double out[2]) {
     D3 lo = d3(MOST, MOST, MOST), hi = d3(-MOST, -MOST, -MOST);
     for (size_t v = 0; v < s->at.n; v++) if (named(AT(s->rim, v), "neck")) { lo = dleast(lo, AT(s->at, v)); hi = dmost(hi, AT(s->at, v)); }
     out[0] = lo.c[2];
@@ -723,9 +723,9 @@ bool shell_bare(const Shell *s, double broad, double out[2]) {
 
 /// Where the side seam runs on a piece: at each height the middle of where it is widest; up to a neckline that is `bare`, between the front
 /// and the back of that.
-SideSeam shell_side(Mem *m, const Shell *s, Ids piece, uint32_t one, const double *bare) {
+SideSeam garb_side(Mem *m, const Shell *s, Ids piece, uint32_t one, const double *bare) {
     double lo = MOST, hi = -MOST;
-    for (size_t t = 0; t < s->tris.n; t++) if (AT(piece, t) == one) { double z = shell_centre(s, t).c[2]; lo = least(lo, z); hi = most(hi, z); }
+    for (size_t t = 0; t < s->tris.n; t++) if (AT(piece, t) == one) { double z = garb_centre(s, t).c[2]; lo = least(lo, z); hi = most(hi, z); }
     size_t n = place(ceil((hi - lo) / 0.03));
     if (n < 1) n = 1;
     typedef struct { double x[2], y[2]; } Ends;
@@ -733,7 +733,7 @@ SideSeam shell_side(Mem *m, const Shell *s, Ids piece, uint32_t one, const doubl
     EndsList ends = {0};
     for (size_t i = 0; i <= n; i++) PUSH(m, ends, (Ends){{MOST, -MOST}, {0., 0.}});
     for (size_t t = 0; t < s->tris.n; t++) if (AT(piece, t) == one) {
-        D3 p = shell_centre(s, t);
+        D3 p = garb_centre(s, t);
         size_t i = place((p.c[2] - lo) / 0.03);
         Ends *e = &AT(ends, i < n ? i : n);
         if (p.c[0] < e->x[0]) { e->x[0] = p.c[0]; e->y[0] = p.c[1]; }
@@ -751,7 +751,7 @@ SideSeam shell_side(Mem *m, const Shell *s, Ids piece, uint32_t one, const doubl
     if (bare) for (size_t i = 0; i < y.n; i++) AT(y, i) += (bare[1] - AT(y, i)) * within((lo + ((double)i + 0.5) * 0.03 - bare[0]) / 0.06 + 1., 0., 1.);
     return (SideSeam){lo, y};
 }
-double side_at(const SideSeam *s, double z) {
+double garb_side_at(const SideSeam *s, double z) {
     size_t n = s->y.n;
     double k = within((z - s->lo) / 0.03 - 0.5, 0., (double)(n - 1));
     size_t i = place(k) < n - 1 ? place(k) : n - 1, j = i + 1 < n ? i + 1 : n - 1;
@@ -772,7 +772,7 @@ static int many_of(PieceSet a) { return __builtin_popcountll(a.c[0]) + __builtin
 static bool within_set(PieceSet a, PieceSet b) { return !((a.c[0] & ~b.c[0]) | (a.c[1] & ~b.c[1]) | (a.c[2] & ~b.c[2]) | (a.c[3] & ~b.c[3])); }
 
 /// Points too near each other made one, and holes a triangle wide closed: cutting leaves both, and a thread of no length never comes to rest.
-void shell_tidy(Mem *mem, Shell *s, Ids *piece, double least_) {
+void garb_tidy(Mem *mem, Shell *s, Ids *piece, double least_) {
     for (int turn = 0; turn < 12; turn++) {
         Mem own;
         mem_open(&own);
@@ -854,7 +854,7 @@ void shell_tidy(Mem *mem, Shell *s, Ids *piece, double least_) {
         PUSH(mem, s->tris, (Tri){{b, a, AT(l.v, 2)}});
         PUSH(mem, *piece, p);
     }
-    shell_compact(mem, s);
+    garb_compact(mem, s);
 }
 
 typedef struct { D3s at, sewn; Reals side; double middle, wide_, far; } Aside;
@@ -870,7 +870,7 @@ static void draw_aside(void *of, size_t from, size_t to) {
     }
 }
 /// The seam between two pieces undone, its edges drawn `wide_` apart.
-void shell_open(Mem *m, Shell *s, D3 middle, double wide_, Ids piece, const uint32_t of[2]) {
+void garb_open(Mem *m, Shell *s, D3 middle, double wide_, Ids piece, const uint32_t of[2]) {
     #define IN(p) ((p) == of[0] || (p) == of[1])
     size_t count = s->at.n;
     Flags on = {0}, sewn = {0};

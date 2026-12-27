@@ -601,7 +601,7 @@ static Why round_body(Mem *m, const ClothWall *wall, const Plan *plan, const RWe
     ZEROED(m, s.rim, s.at.n);
     // Cloth does not go into every hollow: smooth over about a hand's width, and never into the body.
     double wide_ = 0.05 / step;
-    shell_relax(m, &s, wall, ease * 0.8, place(within(wide_ * wide_ * 0.8, 6., 60.)), NULL, gaps);
+    garb_relax(m, &s, wall, ease * 0.8, place(within(wide_ * wide_ * 0.8, 6., 60.)), NULL, gaps);
     *out = s;
     return NULL;
 }
@@ -673,47 +673,47 @@ Why cloth_shell(Mem *m, const RWear *w, const Figure *body, const LegsBetween *l
     Flags sewn = {0};
     for (size_t i = 0; i < plan.shoulders.n; i++) {
         CutRing r = {0}, c = AT(plan.shoulders, i);
-        bool ok = !shell_shoulder(m, &s, &c, c.past, &r);
+        bool ok = !garb_shoulder(m, &s, &c, c.past, &r);
         PUSH(m, seams, r);
         PUSH(m, sewn, ok);
     }
     for (size_t i = 0; i < plan.cuts.n; i++) {
         CutRing c = AT(plan.cuts, i), r;
         if (named(c.name, cloth_SHOULDER)) {
-            if ((why = shell_shoulder(m, &s, &c, c.past, &r))) return why;
+            if ((why = garb_shoulder(m, &s, &c, c.past, &r))) return why;
             r.name = "cuff";
-            why = shell_cut(m, &s, &r);
+            why = garb_cut(m, &s, &r);
         } else if (named(c.name, cloth_NECK)) {
-            if ((why = shell_neck(m, &s, &c, w->neck, wall, plan.broad, ease, &r))) return why;
-            why = shell_cut(m, &s, &r);
+            if ((why = garb_neck(m, &s, &c, w->neck, wall, plan.broad, ease, &r))) return why;
+            why = garb_cut(m, &s, &r);
         } else if (s.torn > 0. && (named(c.name, "hem") || named(c.name, "cuff"))) {
             // A slit between two rags may close on itself where the shell's points happen to lie badly for it: other rags then.
-            Shell was = shell_copy(m, &s);
-            why = shell_cut(m, &s, &c);
+            Shell was = garb_copy(m, &s);
+            why = garb_cut(m, &s, &c);
             for (uint32_t k = 1; k < 8 && why; k++) {
-                s = shell_copy(m, &was);
+                s = garb_copy(m, &was);
                 s.seed = seed + k * 7919;
-                why = shell_cut(m, &s, &c);
+                why = garb_cut(m, &s, &c);
             }
             s.seed = seed;
-        } else why = shell_cut(m, &s, &c);
+        } else why = garb_cut(m, &s, &c);
         if (why) return why;
     }
-    shell_largest(m, &s);
-    shell_compact(m, &s);
+    garb_largest(m, &s);
+    garb_compact(m, &s);
     // ---- pieces: what a tailor cuts
     Ids piece = {0};
     ZEROED(m, piece, s.tris.n);
     for (size_t i = 0; i < seams.n; i++) {
         // Of a body with no neck, or a cut of one's own, it may lie past what was cut off since: then as the garment is now.
-        Shell was = shell_copy(m, &s);
+        Shell was = garb_copy(m, &s);
         Ids old = COPY_OF(m, piece);
         Flags past = {0}, on = {0};
-        if (!AT(sewn, i) || shell_past(m, &s, &AT(seams, i), &piece, &past, &on)) {
+        if (!AT(sewn, i) || garb_past(m, &s, &AT(seams, i), &piece, &past, &on)) {
             s = was;
             piece = old;
             CutRing c;
-            if ((why = shell_shoulder(m, &s, &AT(plan.shoulders, i), AT(plan.shoulders, i).past, &c)) || (why = shell_past(m, &s, &c, &piece, &past, &on))) return why;
+            if ((why = garb_shoulder(m, &s, &AT(plan.shoulders, i), AT(plan.shoulders, i).past, &c)) || (why = garb_past(m, &s, &c, &piece, &past, &on))) return why;
         }
         for (size_t t = 0; t < past.n; t++) if (AT(past, t)) AT(piece, t) = (uint32_t)i + 1;
     }
@@ -722,39 +722,39 @@ Why cloth_shell(Mem *m, const RWear *w, const Figure *body, const LegsBetween *l
     for (size_t i = 0; i < plan.cuts.n && !mid; i++) { const char *n = AT(plan.cuts, i).name; if (named(n, "waist") || named(n, cloth_NECK) || named(n, "neck")) mid = &AT(plan.cuts, i); }
     D3 middle = mid ? mid->at : AT(plan.cuts, 0).at;
     if (plan.legs) {
-        shell_split(m, &s, across(m, &s, middle.c[0]), &piece, -1);
-        for (size_t t = 0; t < piece.n; t++) AT(piece, t) = shell_centre(&s, t).c[0] > middle.c[0] ? 1 : 2;
+        garb_split(m, &s, across(m, &s, middle.c[0]), &piece, -1);
+        for (size_t t = 0; t < piece.n; t++) AT(piece, t) = garb_centre(&s, t).c[0] > middle.c[0] ? 1 : 2;
     }
     // A hood of two halves, sewn over the top of the head and down its back.
     uint32_t hood = most_piece(piece) + 1;
     if (plan.hooded) {
         Flags past = {0}, on = {0};
-        if ((why = shell_past(m, &s, &plan.hood, &piece, &past, &on))) return why;
+        if ((why = garb_past(m, &s, &plan.hood, &piece, &past, &on))) return why;
         for (size_t t = 0; t < past.n; t++) if (AT(past, t) && !AT(piece, t)) AT(piece, t) = hood;
-        shell_split(m, &s, across(m, &s, middle.c[0]), &piece, hood);
-        for (size_t t = 0; t < piece.n; t++) if (AT(piece, t) == hood && shell_centre(&s, t).c[0] > middle.c[0]) AT(piece, t) = hood + 1;
+        garb_split(m, &s, across(m, &s, middle.c[0]), &piece, hood);
+        for (size_t t = 0; t < piece.n; t++) if (AT(piece, t) == hood && garb_centre(&s, t).c[0] > middle.c[0]) AT(piece, t) = hood + 1;
     }
     // Side seams, halfway between front and back at the body's widest.
     uint32_t first = plan.legs ? 1 : 0, bodies = plan.legs ? 2 : 1, from = most_piece(piece) + 1;
     // Cut down the middle, what of the back were taken for the front would leave a notch in it.
     double bare[2];
-    bool is_bare = w->open.is && shell_bare(&s, plan.broad, bare);
+    bool is_bare = w->open.is && garb_bare(&s, plan.broad, bare);
     for (uint32_t i = 0; i < bodies; i++) {
-        SideSeam side = shell_side(m, &s, piece, first + i, is_bare ? bare : NULL);
+        SideSeam side = garb_side(m, &s, piece, first + i, is_bare ? bare : NULL);
         Reals of = {0};
-        for (size_t v = 0; v < s.at.n; v++) PUSH(m, of, AT(s.at, v).c[1] - side_at(&side, AT(s.at, v).c[2]));
-        shell_split(m, &s, of, &piece, first + i);
-        for (size_t t = 0; t < piece.n; t++) { D3 c = shell_centre(&s, t); if (AT(piece, t) == first + i && c.c[1] > side_at(&side, c.c[2])) AT(piece, t) = from + i; }
+        for (size_t v = 0; v < s.at.n; v++) PUSH(m, of, AT(s.at, v).c[1] - garb_side_at(&side, AT(s.at, v).c[2]));
+        garb_split(m, &s, of, &piece, first + i);
+        for (size_t t = 0; t < piece.n; t++) { D3 c = garb_centre(&s, t); if (AT(piece, t) == first + i && c.c[1] > garb_side_at(&side, c.c[2])) AT(piece, t) = from + i; }
     }
     // An open front is two pieces.
     uint32_t right = from + bodies;
     if (w->open.is) {
-        shell_split(m, &s, across(m, &s, middle.c[0]), &piece, 0);
-        for (size_t t = 0; t < piece.n; t++) if (AT(piece, t) == 0 && shell_centre(&s, t).c[0] > middle.c[0]) AT(piece, t) = right;
+        garb_split(m, &s, across(m, &s, middle.c[0]), &piece, 0);
+        for (size_t t = 0; t < piece.n; t++) if (AT(piece, t) == 0 && garb_centre(&s, t).c[0] > middle.c[0]) AT(piece, t) = right;
     }
-    shell_tidy(m, &s, &piece, step * 0.4);
-    shell_relax(m, &s, wall, ease * 0.8, 6, &piece, &gaps);
-    if (w->open.is) shell_open(m, &s, middle, w->open.v, piece, (uint32_t[2]){0, right});
+    garb_tidy(m, &s, &piece, step * 0.4);
+    garb_relax(m, &s, wall, ease * 0.8, 6, &piece, &gaps);
+    if (w->open.is) garb_open(m, &s, middle, w->open.v, piece, (uint32_t[2]){0, right});
     ClothPattern p = {.at = s.at, .tris = s.tris, .woven = true, .lines = cloth_borders(m, s.tris, s.rim)};
     Flags arm = {0};
     ZEROED(m, arm, s.at.n);
@@ -770,7 +770,7 @@ Why cloth_shell(Mem *m, const RWear *w, const Figure *body, const LegsBetween *l
         if (!of.n) continue;
         bool sleeve = k >= 1 && k <= sleeves, back = k >= from && k < from + bodies, hooded_ = plan.hooded && (k == hood || k == hood + 1);
         D2 view = hooded_ ? d2(0., 1.) : d2(back ? -1. : 1., 0.);
-        Flat3s laid = shell_lay(m, &s, of, sleeve ? AT(plan.arms, k - 1).p : NULL, view);
+        Flat3s laid = garb_lay(m, &s, of, sleeve ? AT(plan.arms, k - 1).p : NULL, view);
         const char *name = sleeve ? "sleeve" : (plan.legs && (k == 1 || k == 2)) || k == 0 || (k == right && w->open.is) ? "front" : back ? "back" : hooded_ ? "hood" : "";
         // Each is laid as seen from outside it; both of a pair take the one drawing.
         for (size_t i = 0; i < w->pieces.n; i++) if (recipe_is(AT(w->pieces, i).a, name)) { cloth_drawn_onto(laid, AT(w->pieces, i).b); break; }

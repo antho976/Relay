@@ -166,7 +166,7 @@ static double cot_at(const D2 *q, int k) {
 
 /// Triangles `of` the shell laid flat: seen from the front, the back or the side (`from`: which way is to the right), or unrolled round an
 /// arm (`roll`, its three joints; NULL: not).
-Flat3s shell_lay(Mem *mem, const Shell *s, Ids of, const D3 *roll, D2 from) {
+Flat3s garb_lay(Mem *mem, const Shell *s, Ids of, const D3 *roll, D2 from) {
     Mem own;
     mem_open(&own);
     Mem *m = &own;
