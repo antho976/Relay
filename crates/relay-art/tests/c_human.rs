@@ -15,6 +15,10 @@ mod heads;
 mod casts;
 #[path = "c_human/parts.rs"]
 mod parts;
+#[path = "c_human/whole.rs"]
+mod whole;
+#[path = "c_human/figures.rs"]
+mod figures;
 
 use rig::Rng;
 
@@ -65,3 +69,16 @@ fn heads_on_bodies() { assert!(casts::on_bodies(&mut Rng(10), many(60)) > 100_00
 
 #[test]
 fn flesh_laid_on() { assert!(parts::laid(&mut Rng(11), many(40)) > 100_000) }
+
+#[test]
+fn people_made_whole() { assert!(whole::people(&mut Rng(12), many(40)) > 100_000) }
+
+#[test]
+fn people_of_the_recipes() {
+    let mut base = mesh::c::Mem::new();
+    let l = unsafe { heads::skull_lore(&mut *base, 6) };
+    assert!(figures::of_recipes(l, &mut Rng(13)) > 100_000)
+}
+
+#[test]
+fn people_that_cannot_be() { assert!(whole::refused(&mut Rng(14), many(48)) > 100_000) }

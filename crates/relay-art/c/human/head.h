@@ -116,3 +116,19 @@ Rind mien_gum(Mem *m, const RHumanFace *f, float fine, bool low);   // of a grea
 extern const char *const mien_SHAPES[13];
 /// How far a point moves in one of the ready shapes.
 V3 mien_moved(const RHumanFace *f, const char *name, V3 p, const MienMark *mark);
+
+// ---- tress.c: hair as locks (src/rig/human/hair.rs)
+extern const char *const tress_STYLES[10];
+typedef struct { Rind skin; bool face; } Tress;                     // face: it goes with the face as the skin does, as a beard does
+LIST(Tress, Tresses);
+/// `scalp`: the skin of the head it grows on, both halves.
+Tresses tress_grow(Mem *m, const HumanHair *x, const RHumanFace *f, const FleshField *field, const Rind *scalp, unsigned threads);
+Rind tress_lock(Mem *m, V3s line, V3s out, float wide, float thick, bool blunt);        // a lock along a line, drawn to a point
+/// How much of a hair's point goes with each of four bones, from the head's down, by how far down it hangs.
+void tress_hang(V3 p, const V3 bones[4], float out[4]);
+
+// ---- whole.c: src/rig/human/mod.rs, a body made whole
+/// Only the bodies' own part of the making: that the last few are kept is the caller's (its key: `h` and `more` told as text).
+bool whole_make(Mem *m, const HeadLore *l, const HumanRecipe *h, HumanMores more, unsigned threads, Human *out, const char **why);
+RHumanFace whole_face(Mem *m, const HeadLore *l, const HumanRecipe *h, SkelBones b, unsigned threads);  // where the parts of a face are, without making the body
+uint32_t whole_fringe(uint32_t tris);                               // triangles for the strips its brows are in a game, and as many for its lashes

@@ -89,7 +89,7 @@ typedef struct { float t, r[3]; bool joint; } FingerRow;
 static FleshShape finger(Mem *m, const Digit *d, int i, int n, float q, float j, float soft, float k, const FingerRow *rows, size_t many, float e0, float e1) {
     V3 a = d->at[n], c = d->at[n + 1], way = unit(sub(c, a));
     float l = len(sub(c, a)), ends[2] = {e0 * q, e1 * q};
-    Rings all = {0};
+    RingList all = {0};
     for (size_t x = 0; x < many; x++) {
         const FingerRow *r = &rows[x];
         // Where two parts meet, what melts them swells them.
@@ -122,7 +122,7 @@ void hand_flesh(BodyMake *m, const HumanRecipe *h, SkelBones b, float girth) {
         {0.082f, 0.0095f, 0.0125f, 0.0390f, 0.0350f, 2.6f},
     };
     int flip = dot(cross(f.long_, f.up), f.side) < 0.f;
-    Rings palm = {0};
+    RingList palm = {0};
     for (int i = 0; i < 6; i++) {
         const float *p = PALM[i];
         PUSH(mem, palm, (Ring){p[0] * k, {p[1] * k * slim, p[2] * k * slim, p[3 + flip] * k * slim, p[4 - flip] * k * slim}, {0.f * k, 0.f * k}, p[5]});
@@ -134,7 +134,7 @@ void hand_flesh(BodyMake *m, const HumanRecipe *h, SkelBones b, float girth) {
     const Digit *t = &all.c[0];
     V3 along = unit(sub(t->at[1], t->at[0]));
     float l = len(sub(t->at[1], t->at[0])), tq = t->thick / 1.18f;
-    Rings mound = {0};
+    RingList mound = {0};
     for (int i = 0; i < 5; i++) { const float *p = MOUND[i]; PUSH(mem, mound, (Ring){p[0] * l, {p[1] * tq, p[2] * tq, p[3] * tq, p[4] * tq}, {0.f, 0.f}, 2.f}); }
     body_put(m, as_limb(limb_new(mem, t->at[0], along, off(t->nail, along), mound, (float[]){0.010f * k, 0.006f * k})), flesh_join(0.016f * k), true);
     body_bar(m, AT3(0.014f, 0.0165f, -0.0060f), AT3(0.062f, 0.0285f, -0.0045f), 0.0125f * k * slim, 0.0098f * k * slim, 0.014f * k, true);

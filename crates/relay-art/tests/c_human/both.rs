@@ -16,7 +16,7 @@ use std::sync::Arc;
 type M = *mut Mem;
 #[repr(C)] #[derive(Clone, Copy)] pub struct D3(pub [f64; 3]);
 #[repr(C)] #[derive(Clone, Copy)] pub struct CForm { is: u32, a: V3, b: V3, ra: f32, rb: f32, turn: [V3; 3] }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CLump { form: CForm, bone: u16, mat: u32, melt: f32, hollow: bool }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CLump { pub form: CForm, pub bone: u16, pub mat: u32, pub melt: f32, pub hollow: bool }
 #[repr(C)] #[derive(Clone, Copy)] pub struct Lost { which: usize, much: f32 }
 #[repr(C)] #[derive(Clone, Copy)] pub struct CGrown { mesh: CMesh, dropped: usize, lost: List<Lost> }
 #[repr(C)] #[derive(Clone, Copy)] pub struct GrowBone { bone: u16, lines: List<[V3; 2]> }

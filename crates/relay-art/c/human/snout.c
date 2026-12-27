@@ -200,7 +200,7 @@ bool snout_tusk(Mem *m, const HumanRecipe *h, const HeadCast *c, float cm, Rind 
         v3(at.c[0] + 0.45f * x[3] * x[0] * cm, front - 0.95f * r, at.c[2] + 0.45f * x[0] * cm),
         v3(at.c[0] + 0.80f * x[3] * x[0] * cm, front - 0.70f * r, at.c[2] + x[0] * cm),
     };
-    // Rings round a curve through them, drawn to a point that is a little worn.
+    // RingList round a curve through them, drawn to a point that is a little worn.
     enum { N = 14, M = 10 };
     for (int i = 0; i < N; i++) {
         float t = (float)i / (float)N;
