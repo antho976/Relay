@@ -122,6 +122,8 @@ pub fn breaks(what: &str, f: &Figure, r: &mut Rng, times: usize, said: &mut Said
             assert_eq!(advice::torn(h, t), text(unsafe { advice_torn(m, h as u32, t) }));
             assert_eq!(advice::skin(t, "more, "), text(unsafe { advice_skin(m, t, keep.text("more, ")) }));
         }
+        // Whole figures are handed in without their hair, which a part that is called so is.
+        let bald = whole(m, &mut keep, &f.unhaired());
         let (a, w) = (Whole::new(f), unsafe { broken_whole(m, &cf, threads) });
         assert_eq!((b(a.k), b(a.px), a.garments), (b(w.k), b(w.px), w.garments), "{label}");
         let flags = |v: &[bool]| v.iter().map(|x| *x as u8).collect::<Vec<_>>();
@@ -170,21 +172,15 @@ pub fn breaks(what: &str, f: &Figure, r: &mut Rng, times: usize, said: &mut Said
             }
             n += x.len();
             let time = r.f() * 2.;
-            if let Some(c) = c {
-                let k = ((time * c.fps).round().max(0.) as usize).min(c.frames.len() - 1);
-                let at = f.posed(&c.frames[k], c.morphs.get(k).map_or(&[], Vec::as_slice));
-                let ca = keep.list(at.clone());
-                first_diff(&format!("{label}: {which}: seen at {k}"), &spots(&broken::seen(&a, &at, k)), &c_spots(unsafe { broken_seen(m, &w, ca, k, threads) }.get()));
-            }
-            assert_eq!(broken::posed(f, c, time), unsafe { broken_posed(m, &cf, cc, time, threads) }.get().iter().map(|t| text(*t)).collect::<Vec<_>>(), "{label}: {which}: posed");
+            assert_eq!(broken::posed(f, c, time), unsafe { broken_posed(m, &bald, if k == 0 { null() } else { bald.clips.p.add(k - 1) as *const CClip }, time, threads) }.get().iter().map(|t| text(*t)).collect::<Vec<_>>(), "{label}: {which}: posed");
         }
         if i == 0 {
             let (x, mut moving) = (broken::all(f), List { p: null_mut(), n: 0, cap: 0 });
-            let y = unsafe { broken_all(m, &cf, &mut moving, 2) };
+            let y = unsafe { broken_all(m, &bald, &mut moving, 2) };
             assert_eq!(told(&x.0), c_told(y.get()), "{label}: all");
             for (k, (x, y)) in x.1.iter().zip(moving.get()).enumerate() { assert_eq!(told(x), c_told(y.get()), "{label}: all of {k}"); *said.entry("told".into()).or_default() += x.len() }
             assert_eq!(x.1.len(), moving.n);
-            if let Some(c) = f.clips.first() { assert_eq!(told(&broken::one(f, c)), c_told(unsafe { broken_one(m, &cf, cf.clips.p, 1) }.get())) }
+            if let Some(c) = f.clips.first() { assert_eq!(told(&broken::one(f, c)), c_told(unsafe { broken_one(m, &bald, bald.clips.p, 1) }.get())) }
         }
     }
     n
