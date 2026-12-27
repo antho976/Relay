@@ -15,8 +15,8 @@ use std::sync::Arc;
 #[repr(C)] #[derive(Clone, Copy)] pub struct SeenFace { face: u32, area: f32 }
 #[repr(C)] pub struct CLook { of: *const c_void, has: bool, sides: usize, shown: extern "C" fn(*const c_void, M, List<V3>, usize) -> List<SeenFace> }
 extern "C" {
-    fn girth_needed(m: M, f: F, wide: bool, out: *mut CGirth) -> bool;
-    fn girth_clear(m: M, f: F, c: *mut CClip);
+    fn hoop_needed(m: M, f: F, wide: bool, out: *mut CGirth) -> bool;
+    fn hoop_clear(m: M, f: F, c: *mut CClip);
     fn veil_guarded(m: M, wall: CFigure, f: F) -> CFigure;
     fn lining_all(f: F, mat: Text) -> bool;
     fn lining_out(m: M, f: F, at: List<V3>, threads: u32) -> List<u32>;
@@ -58,7 +58,7 @@ pub fn dressed(what: &str, f: &Figure, r: &mut Rng) -> usize {
     for wide in [false, true] {
         let a = girth::Girth::needed(f, wide);
         let mut c: CGirth = unsafe { std::mem::zeroed() };
-        assert_eq!(a.is_some(), unsafe { girth_needed(m, &cf, wide, &mut c) }, "{what}: girth");
+        assert_eq!(a.is_some(), unsafe { hoop_needed(m, &cf, wide, &mut c) }, "{what}: girth");
         let Some(a) = a else { continue };
         assert_eq!(a.size.to_bits(), c.size.to_bits());
         for (a, c) in a.halves.iter().zip(&c.half) {
@@ -76,7 +76,7 @@ pub fn dressed(what: &str, f: &Figure, r: &mut Rng) -> usize {
             let mut c = k.clip(&a);
             let was = a.frames.clone();
             girth::clear(&own, &mut a);
-            unsafe { girth_clear(m, &cg, &mut c) }
+            unsafe { hoop_clear(m, &cg, &mut c) }
             same_clip(&format!("{what}: {} {i}, arms clear", clip.name), &a, &c);
             n += a.frames.iter().zip(&was).filter(|(a, b)| a != b).count();
         } }

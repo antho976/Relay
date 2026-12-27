@@ -71,6 +71,8 @@ What planted bugs showed (27 Dec): reading a freed list and reading leftovers in
 |---|---|---|---|---|---|
 | cloth: the fall, layers, contact | 1,240 | cloth/ | 213 real falls, bit for bit | clean | 79 to 86 % of the Rust's time |
 | clothes: patterns, fits, how they are laid, hung, worn, sewn, trimmed, let out, and how they sway | 9,800 | cloth/ | 31 garments let fall on a body and laid on four, 36 sewn in folds on four, 25 cloths on things, 17 garments with some 110 trims each and rows, straps, ribbons (17.6 million faces), sway (1.7 million places): bit for bit | clean | on a busy PC, whole garments: 74 to 109 % of the Rust's time at one thread, 87 to 126 % at eight; sewn 52 %, sway 84 % |
+| dress: what is worn and moves with a body: weights, clothes cut from the skin and their creases, pressed under one another, belts, what swings, plates that fit, their lames and straps, what shoes and gloves share, hands in a lap, shapes and faces that go, tears, linings, thinner ones | 6,900 | dress/ | 24 outfits on 4 bodies pressed (21 million values), 20 garments from the skin, 7 sets of things that swing in clips, 3 suits put on and moved, 66 plates with straps bare and over clothes, 3 bodies mended: bit for bit | clean | whole garments 90 %, creases 36 %, swing 46 to 57 %, armour 68 %, on a busy PC |
+| what a recipe says of clothes: `cloth.*`, rows, ribbons, frills, `tex.suit`, straps, shoes, gloves | 1,130 | call/ | 27,384 wrong uses of 64 calls, 12,648 garments, 96 recipes, 4,257 quoted: the same recipe, or the same words and place | clean | not measured |
 | tex-base: noise, fields, block compression, tone | 2,625 | tex/ | 144 million numbers, 85 files, 212,000 blocks, bit for bit | clean | noise 16 to 95 %, blocks 20 to 30 % |
 | file: JSON, PNG, .glb, saving | 950, and what is used of serde_json, png and fdeflate | file/, other/miniz | 160,000 texts, 120,000 pictures, 81,000 .glb files (made up and spoilt) and the repository's own, bit for bit; small PNGs the same pixels, not always the same bytes | clean; ten minutes of libFuzzer a reader (`file/fuzz.sh`) | JSON read 27 %, .glb 65 to 75 %, PNG 95 to 103 % of the Rust's time |
 | mesh: points and faces, weld, triangles, edges, report, winding, the four trees | 2,870, and 1,080 of earcutr | mesh/, base/vec, base/sort | 862 meshes of the recipes (14.5 million faces), and made up ones: 24 million answers, bit for bit | clean | weld 53 to 88 %, trees 63 to 107 %, nearest 92 to 106 %, rays 80 to 89 %, wide rays 97 to 111 % |
@@ -102,6 +104,7 @@ What planted bugs showed (27 Dec): reading a freed list and reading leftovers in
 | physics: what falls, hangs, meets and lies: shapes, the ground, touches, joints, blows, what breaks, chains, ragdolls, a body of a figure, sims as clips, things let fall in a place, what a thing answers | 5,137 | physics/ | 12 worlds step by step on one thread and three, every touch, joint and blow at every step (up to 330 steps, 48,760 touches); 404,546 turns, 48,750 pairs of shapes, 29 grounds, 216 things, 37 clips let go (1,992 frames), 11 sims, 9 hung things, 7 levels, bit for bit | clean but for others' files | one thread mostly 30 to 92 % of the Rust's time, eight 13 to 111 %, the PC very busy |
 | mech: drones, spiders, humanoids and walkers: built, painted, moved, their rams and hoses, their boxes; `f.robot`, `clip.robot`, `forge.robot` | 3,667 | mech/, call/robot | 74 robots (2.5 million points, 16,005 meshes), 336 clips and 192 laid (20,979 frames), 444 paints (28 million letters), 84 recipes of them and 2,101 with something wrong in them, word for word | clean but for others' files | built 26 to 90 %, a clip 63 to 114 % |
 | level: a recipe's place with what falls on it, kept between calls; an eye in a place, pictures of places; what an export writes of places, lands and effects; what a clip's stage shows round a figure; a review's camera and lines; hair kept on the disk | 1,700: engine.rs `level`, service.rs `scene` and its export, render/stand.rs, around.rs, review/trace.rs without its figure, groom/near.rs | level/, make/whole.c, groom/disk.c, and places in ask/ | 88 made-up places with falls, 21 small and wrong ones; 3,000 cameras' asks, 1,500 cameras from pins, 2,483 lines; 1,323 things round clips; 5.9 million answers of kept hair; whole programs: pictures of six recipes at 160x90 and 12 asks of a made-up place, exports of street, wood, dusk, valley, dawn, rooms, brook and world byte for byte (1,278 files, 3.1 GB, but for dusk's land: "Left to chance") | clean but for others' files | pictures of places 0.9 to 3.7 times the Rust's time on a full PC, exports 1.1 to 2.3 times: below |
+| figure: a person, beast, robot or anything with bones: what a recipe says of one; made of all that is in the parts above, worn, armoured, haired, painted, moved, its sparser versions and files; .glb and .fbx read, .glb written | 4,840: star_figure, _human, _act, _roam, _lines, _panel, rig/glb, fbx, make, the figures of engine.rs | call/figure, person, panel, garb, seams, beast, acts, roams, clip; fig/; make/figure, forged; other/ufbx | the calls: 40,000 wrong uses, 4,256 quoted recipes, 96 whole ones, the same words and places; files: 12,240 made and spoilt, 4,001 of others; whole figures: those of the recipes quoted in the tests and 19 written for it, every file byte for byte (what is not in C yet stands below) | @CHECK@ | @SPEED@ |
 
 Where mesh is not the Rust, on purpose: a mesh with places that are not there is refused by `mesh_wrong` (the Rust stops at it); a face of
 five corners or more whose corners are no numbers is cut as a fan (the Rust's cutter stops); a point as far off as cells can be
@@ -122,6 +125,13 @@ Rust's bytecode); of several names equally near a misspelt one, "did you mean" t
 from a hash table's). A call that is not in C yet ends the recipe with "not in C yet: " and its name. What a call asks of paints, rooms,
 fonts and the like is handed in (`CallHelp` in call/call.h). When stuff/ is here, `stuff_like` answers one of those, and
 `water_settle` and `stuff_settle` take the place of `water` and `made_of` in call/settle.c, which are the same rules written twice.
+
+Where dress is not the Rust, on purpose: a sheet with nothing free to swing, a clip without a frame, a plate without `along` and a place with degrees where nobody
+reads such are told in words; an empty sheet is creased to an empty one (the Rust goes on for ever); a point past the layer `worn` is no cloth and a loop of one
+frame is not divided by nothing (girth.c); lap_calm on fewer than two frames does nothing. What a call kept for the next (`Kept`, the keys, the disk) is left out, and how
+long a thing took (`ms`); plates are made one after another. A cloth laid by a function that is of more points than there is room for is refused in words, where the
+Rust takes all the memory there is. Handed in: `NearAsk` (starlib::nearest), `PlaceAsk` (a place with degrees), `TearLook` (which faces show), `LevelAsk` (the ground of
+a clip), `MendAsk` (rig/flex.rs `flexed`, rig/hide.rs `never`). `raised` of fitted/mod.rs is c/fig's `fig_raised`; `lies_as` only shares memory, so there is none. `hoop_` is how far round (girth.rs), as girth_ is c/forge's.
 
 Where cloth is not the Rust, on purpose: a piece of more than four million points, or longer than 10 km, lengths of sewn cloth over 20 m, no points,
 tiers or size, are refused with a reason (the Rust runs out of memory or stops); a waist whose places are no numbers ends (the Rust may turn for
@@ -177,11 +187,6 @@ Where rig and human are not the Rust, on purpose: a sole with nothing on it is e
 from (`HeadLore`, by `skull_lore`) is made once by the caller and handed to all; that the last bodies made are kept, in memory or on the disk, is
 the caller's too. The nearest triangle in stand.c is looked for four at a time, by the same sums in the same order of boxes. human/beside.h is
 all of rig and human for a file that has the other parts too: after stuff/said.h or make/all.h, with RigWords, RigClip .. for what others name so. Not here: hand, palm, elbow and feet (motion/).
-Where forge is not the Rust, on purpose: a ring too small to have a line is left out (the Rust stops there), and so is what the crate earcutr
-falls over in a nameplate's letters. Handed in: how letters are written (`ForgeNeeds.written`; c/forge/write.c does it with model/), the head a
-hat or a helmet is made for and its points, what a tie or a fastening is on, a robot's stuffs (`ForgeRobotLike`). c/call/figure.c is as much of a
-Figure as the forge needs; a human's height and hair, and `forge.robot`, wait for what makes those. Names: `smith_..` is sheet metal, as
-`sheet_..` is paint's, `spare_..` a light make, `wick_..` a lamp.
 
 Where render is not the Rust, on purpose: the tables of shine and of linear light, and the sky's grain, are made by whoever draws and handed
 in (`SceneTables`, `SkyGrain`), where the Rust makes them once for a program; after `shoot_develop` a film no longer has the lists its cleaning
@@ -260,9 +265,6 @@ A disk that is full, a folder that may not be written in: the file's name and th
 - A whole marked skin on many threads, 112 %. A rifle with a scope on one thread, 120 % (mostly solid/'s cuts). A torch as a game's files, 145 % on unequal threads: read again.
 - recipe and call on eight threads, 81 to 243 % on a busy PC: read again; look first whether the test has the Rust answer for a part.
 - view: 21 views 3.5 s for 2.7 s (130 %); not looked into.
-## Slower than the Rust, for later
-- human, toon (the lightest body): 82 % of the Rust's time in the least of 20 readings by turns, but 105 % in 9 of them, both on six threads and the PC busy: about a third goes to
-  closing and turning edges (rind.c, one thread's work; the Rust does the parts of a body side by side), the rest to `of_some`, `strand_at` and `flesh_far`. Troll, orc and ogre were slower and are not now.
 Where motion, act and roam are not the Rust, on purpose: a clip of over a million frames is refused (the Rust asks for all the memory there is); a hand
 asked to hold by the name of a material on a mesh that names none finds nothing (the Rust stops); a trunk of over 40 bones is refused; an event's length is never
 below zero; a move told on no numbers goes on (the Rust's clamp stops); a clip that is refused half way may be left less changed. The mean way of a mesh's
@@ -283,11 +285,13 @@ size is refused in words (the Rust stops at both); a thing let fall where there 
 built are not kept: whoever calls keeps the `MechBuilt`, so a clip asked by itself builds the robot again. Handed in: the letters of a number (`ForgeNeeds.written`); the assets of a
 recipe, a maker of links, what each stuff is and the way to a figure's skin (`PhShop`, `NearAsk`, `LevelAsk`). Whoever makes meshes sends a `FORGED_THING_ROBOT` to `mech_make`
 (c/forge does not make it), calls `mech_rams` on each finished clip, and puts `mech_collision` in the manifest; `mech_SPEC` and `phys_SPEC` are for art_spec.
-Where make is not the Rust, on purpose: whole finished assets are kept on the shelf (the Rust keeps their parts and meshes); a few messages name another
-equally near word; `render` in a recipe is not checked until ask/ is joined. What is not in C yet ends the recipe with "not in C yet: " and its name.
-A disk that is full, a folder that may not be written in: the file's name and the reason, and only whole files are left.
-- A whole marked skin on many threads, 112 %. A rifle with a scope on one thread, 120 % (mostly solid/'s cuts). A torch as a game's files, 145 % on unequal threads: read again.
-- recipe and call on eight threads, 81 to 243 % on a busy PC: read again; look first whether the test has the Rust answer for a part.
+
+Where figure is not the Rust, on purpose: where the Rust stops at a file or a recipe it is refused in words; two clips of one name with fewer face
+shapes than the body give 0 for the rest; an event of a file that lasts less than nothing lasts nothing; names end at a NUL; which of two mistakes in a
+clip is told first may differ (`act::soon`); what to write instead (`fix`) is not carried for a shape too thin and for physics; marks on a skin are known
+by the whole figure's recipe, so they are found again more often; what hangs on a figure is built for each figure anew. Not in C yet, and refused
+as such: cloth on a figure (what falls, is sewn or swings) and what is worn mended for its clips (src/rig/flex.rs and hide.rs `never` are not written), what hangs plumb,
+`texture(high=)`; a recipe's hat and what grows, as solids. src/rig/calls.rs waits for film, view and the service.
 
 ## Later (ideas, not now)
 - Of two beasts painted in one stuff the places keep what the first said (`Batch.hides` goes by the row alone). The same in both.

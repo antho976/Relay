@@ -6,7 +6,7 @@
 extern const char *const call_ROBOT[13], *const call_ROBOT_ACT[5];
 void call_robot(RFigureRecipe *f, Bound *b, RSpan at);
 /// `add`: one more thing done to the clip `self`, `clip` of `f`.
-bool call_robot_act(RFigureRecipe *f, size_t clip, Bound *b, Val self, bool (*add)(Star *s, Val self, RAct a));
+bool call_robot_act(RFigureRecipe *f, size_t clip, Bound *b, Val self, bool (*add)(Star *s, Val self, const RAct *a));
 extern const Native call_ROBOTS[1];                        // forge.robot
 extern const size_t call_N_ROBOTS;
 /// `Forged::like`, a robot's parts with the rest: what one is like that nobody said anything of. NULL: nothing.

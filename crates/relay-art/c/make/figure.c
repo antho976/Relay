@@ -87,6 +87,11 @@ static bool text(void *of, Mem *m, const char *words, const char *font, FigLoops
     *why = bad;
     return !bad;
 }
+static bool bytes(void *of, Text path, Bytes *out, const char **name) {
+    const MakeReads *l = &((const Ask *)of)->needs->files;
+    for (size_t i = 0; i < l->n; i++) if (recipe_alike(l->p[i].path, path)) { *out = l->p[i].bytes; *name = l->p[i].name; return true; }
+    return false;
+}
 // ---- the recipe's own assets, for what hangs and what falls
 static void handed(Mem *m, const MakeBuilt *b, const char *name, FigBuilt *out) {
     *out = (FigBuilt){.name = name, .mesh = b->mesh, .worn = b->worn};
@@ -133,7 +138,7 @@ bool make_figures(MakeNeeds *needs, Mem *m, Mem *own, const CallStore *said, con
     a.stuffs = stuff_ways(&a.kit);
     const FigPaint painting = {&a, paint, tones, tone, regions, svg, text};
     const FigShop shop = {&a, built, linked};
-    const FigAsk with = {.of = &a, .threads = needs->tool->threads, .run = said->run, .lore = lore, .part = part, .shape = shape, .hollows = needs->tool->hollows, .stuffs = &make_stuffs, .paint = &painting, .shop = &shop};
+    const FigAsk with = {.of = &a, .threads = needs->tool->threads, .run = said->run, .lore = lore, .part = part, .shape = shape, .bytes = bytes, .hollows = needs->tool->hollows, .stuffs = &make_stuffs, .paint = &painting, .shop = &shop};
     for (size_t i = 0; i < said->recipe.figures.n; i++) {
         const RFigureRecipe *r = &said->recipe.figures.p[i]; FigFiles files = {0}; FigNotes told = {0}; RSpan at = {0}; const char *why = NULL, *name = make_word(m, r->name); bool is = !ask->many; Mem one;
         for (size_t k = 0; k < ask->many; k++) is |= !strcmp(ask->only[k], name);

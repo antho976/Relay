@@ -17,12 +17,14 @@ typedef struct {
     const struct HeadLore *(*lore)(void *of);
     bool (*part)(void *of, Mem *m, const RPart *p, const char *asset, uint32_t index, uint32_t slot, uint32_t inner, Mesh *out, const char **why);
     bool (*shape)(void *of, Mem *m, const RShape *s, Mesh *out, const char **why);
-    bool (*bytes)(void *of, Text path, Bytes *out);      // a file that was read; may be NULL
+    bool (*bytes)(void *of, Text path, Bytes *out, const char **name);      // a file that was read and its name without its end; may be NULL
     struct Hollows *hollows;
     const FigPaint *paint;
     const StuffHelp *stuffs;
     const FigShop *shop;
 } FigAsk;
+/// The model in a file of any kind, for who asks for no more of it, and its materials.
+bool fig_mesh_in(Mem *m, const uint8_t *p, size_t n, const char *name, Mesh *out, FigNotes *mats, const char **why);
 typedef struct { const char *name; Bytes b; } FigFile;
 LIST(FigFile, FigFiles);
 /// `<name>.glb` and `<name>_LOD1.glb` and on, put to `out`. notes: what the figure says of itself.

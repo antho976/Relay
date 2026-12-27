@@ -74,13 +74,14 @@ static bool told(const struct FigHangs *h, const PhWrong *w, bool ok, RSpan *at,
     return ok;
 }
 
-bool fig_hung(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, Figure *lods, size_t many, FigMaps *maps, RSpan *at, const char **why) {
-    struct FigHangs h = {.m = m, .n = n, .maps = maps}; PhShop shop = shop_of(&h); PhHanged out; PhWrong w = {0}; FigMaps none = {0};
+bool fig_hung(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, FigMade *made, RSpan *at, const char **why) {
+    struct FigHangs h = {.m = m, .n = n, .maps = &made->maps}; PhShop shop = shop_of(&h); PhHanged out; PhWrong w = {0}; size_t cap = 0;
     // Hair has not grown yet, so nothing of it is in the way.
     if (!told(&h, &w, phys_hanged(m, f, f, r->hung, &shop, n->threads, &out, &w), at, why)) return false;
     phys_onto(m, &out, f, &shop);
-    // A sparser version has no pictures of its own, and is written with none.
-    for (size_t i = 0; i < many; i++) { none = (FigMaps){0}; h.maps = &none; phys_onto(m, &out, &lods[i], &shop); }
+    // A sparser version has none of its body's pictures, but those of what hangs on it.
+    made->lent = mem_grow(m, NULL, &cap, made->many + 1, sizeof *made->lent);
+    for (size_t i = 0; i < made->many; i++) { made->lent[i] = (FigMaps){0}; h.maps = &made->lent[i]; phys_onto(m, &out, &made->lods[i], &shop); }
     return true;
 }
 bool fig_let_go(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, FigMaps *maps, RSpan *at, const char **why) {

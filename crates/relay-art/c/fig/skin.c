@@ -160,20 +160,58 @@ static bool muscled(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const Fig
     mesh_add(m, &out->mesh, &more);
     return true;
 }
+/// The fine body a shape is made of (sculpt::fine).
+static bool fine_of(Mem *m, const RShape *s, RShape *out) {
+    if (recipe_is_fine(s)) { *out = *s; return true; }
+    if (s->is != SHAPE_SOLID) return false;
+    const RSolid *o = s->solid;
+    if (o->is == SOLID_FEWER) return o->fewer.tris > 0 && fine_of(m, &o->fewer.of, out);
+    RShape of;
+    if (o->is != SOLID_MOVED || !fine_of(m, &o->moved.of, &of)) return false;
+    size_t cap = 0; RSolid *is = mem_grow(m, NULL, &cap, 1, sizeof *is);
+    *is = *o;
+    is->moved.of = of;
+    *out = (RShape){.is = SHAPE_SOLID, .solid = is};
+    return true;
+}
+/// The fine make of each part in place of the light one; its slots are of the light figure, which are the first of the other's.
+static void finer(Mem *m, const Figure *f, High *high) {
+    if (!high->is) *high = (High){f->mesh, f->skin, f->mats, true};
+    const Ids *part = u32s(&high->mesh, "part"), *slot = u32s(&high->mesh, "mat"); Flags stay = {0}, met = {0}; Hangs held = {0};
+    for (size_t t = 0; t < faces_of(&high->mesh); t++) {
+        bool gone = false;
+        for (size_t i = 0; part && slot && i < f->fine.n; i++) gone |= f->fine.p[i].part == AT(*part, t) && f->fine.p[i].slot == AT(*slot, t);
+        PUSH(m, stay, !gone);
+    }
+    SIZED(m, met, high->mesh.at.n);
+    FILL(met, 0);
+    for (size_t t = 0; t < stay.n; t++) if (stay.p[t]) for (uint32_t c = high->mesh.from.p[t]; c < high->mesh.from.p[t + 1]; c++) {
+        const uint32_t v = AT(high->mesh.corners, c);
+        if (!AT(met, v) && v < high->hangs.n) PUSH(m, held, high->hangs.p[v]);
+        met.p[v] = 1;
+    }
+    Mesh all = mesh_keep(m, &high->mesh, stay);
+    for (size_t i = 0; i < f->fine.n; i++) mesh_add(m, &all, f->fine.p[i].mesh);
+    high->mesh = all;
+    high->hangs = held;
+}
 /// Bevels, lumps and the triangles a game would not have, in place of the light make of it.
 static bool wholly(Mem *m, const RFigureRecipe *r, const FigNeeds *n, High *out, RSpan *at, const char **why) {
     RFigureRecipe w = *r; RHumanRecipe h; RGrowRecipe g; Figure f;
     w.texture = NULL;
-    if (r->grow) { g = *r->grow; g.tris = 0; w.grow = &g; }
+    if (r->grow && r->texture->light) { g = *r->grow; g.tris = 0; w.grow = &g; }
     if (r->human) {
         h = *r->human;
-        if (h.tris < FIG_FINE) h.tris = FIG_FINE;
+        if (r->texture->light && h.tris < FIG_FINE) h.tris = FIG_FINE;
         w.human = &h;
         // Fine and plain triangles under a garment's edge do not end at the same place: of the fine one nothing is taken away.
 #define SHOWN(list) do { typeof(w.list) l = {0}; for (size_t i = 0; i < r->list.n; i++) { PUSH(m, l, r->list.p[i]); l.p[i].hide = false; } w.list = l; } while (0)
         SHOWN(clothes); SHOWN(plates); SHOWN(parts); SHOWN(shoes); SHOWN(gloves);
 #undef SHOWN
     }
+    RWorns parts = {0};
+    for (size_t i = 0; i < w.parts.n; i++) { RShape s; PUSH(m, parts, w.parts.p[i]); if (fine_of(m, &w.parts.p[i].part.shape, &s)) parts.p[i].part.shape = s; }
+    w.parts = parts;
     if (!fig_body(m, &w, n, &f, at, why)) return false;
     *out = (High){f.mesh, f.skin, f.mats, true};
     return true;
@@ -211,8 +249,8 @@ bool fig_painted(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, F
     *at = t->span;
     if (!n->paint) { *why = FIG_LATER "texture() on a figure"; return false; }
     if (t->high.n) { *why = FIG_LATER "texture(high=) on a figure"; return false; }
-    if (f->fine.n) { *why = FIG_LATER "the fine make of what a figure wears"; return false; }
-    for (size_t i = 0; i < r->parts.n; i++) if (recipe_is_fine(&r->parts.p[i].part.shape)) { *why = FIG_LATER "what is sculpted, painted on a figure"; return false; }
+    bool sculpted = false;
+    for (size_t i = 0; i < r->parts.n; i++) { RShape s; sculpted |= fine_of(m, &r->parts.p[i].part.shape, &s); }
     const Ids *part = u32s(&f->mesh, "part");
     for (size_t i = 0; part && i < part->n; i++) if (part->p[i] >= own) own = part->p[i] + 1;
     if (t->light) {
@@ -220,7 +258,9 @@ bool fig_painted(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, F
         less.parts = (typeof(less.parts)){0};
         for (size_t i = 0; i < r->parts.n; i++) { PUSH(m, less.parts, r->parts.p[i]); less.parts.p[i].part.shape = mats_plainer(m, &r->parts.p[i].part.shape); }
         if (!fig_body(m, &less, n, f, at, why) || !wholly(m, r, n, &high, at, why)) return false;
-    } else if (is_person && !muscled(m, r, n, f, &high, at, why)) return false;
+    } else if (is_person) { if (!muscled(m, r, n, f, &high, at, why)) return false; }
+    else if (sculpted && !wholly(m, r, n, &high, at, why)) return false;
+    if (f->fine.n) finer(m, f, &high);
     *at = t->span;
     f->mesh = fig_lent(m, &f->mesh);
     // What a camera can look at by its name once all of it is one picture.

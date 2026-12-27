@@ -19,7 +19,7 @@ static bool is_own(const Own *o, size_t v) {
 }
 static const Ids *layer_at(const Mesh *m, const char *name) { const Layer *l = mesh_layer(m, name); return l && l->data.kind == OF_U32 ? &l->data.u32 : NULL; }
 
-static bool girth_of(Mem *m, const Figure *f, bool worn, struct Girth *out) {
+static bool hoop_of(Mem *m, const Figure *f, bool worn, struct Girth *out) {
     Words names = moved_plains(m, f);
     Pose g = rig_stands(m, f);
     size_t hips = moved_find(names, "pelvis"), chest = moved_find(names, "spine_03"), neck = moved_find(names, "neck_01");
@@ -54,11 +54,11 @@ static bool girth_of(Mem *m, const Figure *f, bool worn, struct Girth *out) {
     return true;
 }
 
-bool girth_needed(Mem *m, const Figure *f, bool wide_, struct Girth *out) {
-    if (!girth_of(m, f, true, out)) return false;
+bool hoop_needed(Mem *m, const Figure *f, bool wide_, struct Girth *out) {
+    if (!hoop_of(m, f, true, out)) return false;
     if (wide_) return true;
     struct Girth skin;
-    if (!girth_of(m, f, false, &skin)) return false;
+    if (!hoop_of(m, f, false, &skin)) return false;
     const GirthHalf *hips = &out->half[0];
     // Below the hips' joint, where hands hang.
     size_t low = place((double)(0.9f * out->size / hips->step));
@@ -107,7 +107,7 @@ static size_t beside(bool looped, size_t n, size_t i, int64_t d) {
     return (size_t)(at < 0 ? at + last : at);
 }
 
-void girth_clear(Mem *m, const Figure *f, Clip *c) {
+void hoop_clear(Mem *m, const Figure *f, Clip *c) {
     if (!f->girth) return;
     Reach w = {.girth = f->girth, .rest = rig_stands(m, f)};
     Words names = moved_plains(m, f);

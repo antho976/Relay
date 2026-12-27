@@ -276,3 +276,66 @@ fn armed() {
     println!("{n} the same");
     assert!(n > 10_000);
 }
+const SUITS: &[&str] = &[
+    "f.human(masc=.9, tris=6000)\nf.armor(['pauldron', 'poleyn', 'gauntlet', 'breastplate', 'faulds', 'tasset', 'sabaton', 'cuisse', 'greave'], 'Steel', straps=2, strap='Leather')",
+    "f.human(masc=.2, height=1.6, tris=6000)\nf.armor(['breastplate', 'backplate', 'gorget', 'rerebrace', 'pauldron', 'vambrace', 'couter', 'faulds', 'tasset', 'helm'], 'Steel', trim='Brass', straps=2, strap='Leather')",
+    "f.human(masc=.6, height=2.1, tris=6000)\nf.armor(['breastplate', 'backplate', 'plackart', 'gorget', 'poleyn', 'sabaton', 'pauldron', 'gauntlet'], 'Steel', flutes=5, border=.008, step=.0008, straps=1, strap='Leather')",
+];
+/// Every plate and its straps on bare skin and over clothes; those with other numbers; and the words of a place.
+#[test]
+fn plates() {
+    let (e, mut r, mut n, mut times) = (Engine::default(), Rng(17), 0, [0.; 2]);
+    for (i, of) in SUITS.iter().enumerate() {
+        if only("BODY").is_some_and(|x| x != i.to_string()) { continue }
+        let recipe = e.recipe("t.star", &format!("f = Figure('SK_One')\n{of}\nf.done()")).unwrap_or_else(|x| panic!("{of}: {x}"));
+        let f = body(&e, of.lines().next().unwrap());
+        n += armour::places(&f, &mut r, 4000);
+        let all = &recipe.figures[0].plates;
+        // A shirt as it falls and as it is drawn in: here the same skin further out.
+        let out = |by: f32| { let up = relay_art::rig::smooth_normals(&f.mesh); let mut w = f.clone(); w.mesh.positions = std::sync::Arc::new(f.mesh.positions.iter().zip(&up).map(|(p, u)| relay_mesh::math::add(*p, relay_mesh::math::mul(*u, by))).collect()); w };
+        let (wide, close) = ([None, Some(out(0.012))], [None, Some(out(0.004))]);
+        for few in [false, true] {
+            let worn: [&[Option<Figure>]; 2] = if few { [&wide, &close] } else { [&[], &[]] };
+            let mut l = all.clone();
+            if few { l.iter_mut().for_each(|p| p.after = 2) }
+            let k = armour::plated(&format!("{i} {few}"), &l, &f, &[&f], worn, few, &mut times);
+            println!("{i}: {} plates, {k} the same, Rust {:.1} s, C {:.1} s so far", l.len(), times[0], times[1]);
+            n += k;
+        }
+        for t in 0..std::env::var("ODD").ok().and_then(|x| x.parse().ok()).unwrap_or(25) {
+            let p = armour::odd(&all[r.below(all.len())], &mut r);
+            n += armour::plated(&format!("{i}, odd {t}"), &[p], &f, &[&f], [&[], &[]], t % 3 == 0, &mut times);
+        }
+        println!("{i}: odd ones too, {n} so far");
+    }
+    println!("{n} the same");
+    assert!(n > 100_000);
+}
+const SITS: &[&str] = &[
+    "f.human(masc=.8, tris=6000)\nf.add(cloth.wear('coat', on=f, step=.03), 'Wool', swing=.5)\nf.add(cloth.wear('trousers', on=f, step=.026), 'Linen')",
+    "f.human(masc=.1, height=1.65, tris=6000)\nf.add(cloth.wear('dress', on=f, step=.03), 'Wool')\nf.armor(['faulds', 'tasset', 'poleyn', 'cuisse', 'pauldron'], 'Steel')",
+    "f.human(masc=.5, height=1.9, tris=6000)\nf.add(cloth.wear('shirt', on=f, step=.03), 'Linen')\nf.add(cloth.wear('shorts', on=f, step=.026), 'Wool')",
+];
+/// Hands that rest on thighs, over what is worn there; and what clothes need once their clips are there.
+#[test]
+fn laid_and_mended() {
+    let (e, mut r, mut n, mut times) = (Engine::default(), Rng(19), 0, [0.; 2]);
+    for (i, of) in SITS.iter().enumerate() {
+        if only("BODY").is_some_and(|x| x != i.to_string()) { continue }
+        let text = format!("f = Figure('SK_One')\n{of}\nf.done()\ns = f.clip('Sit')\ns.go('sit', on=.45, hold=.4)\nk = f.clip('Kneel')\nk.go('heels')\nf.clip('Walk', loop=True).walk(1.4)");
+        let mut recipe = (*e.recipe("t.star", &text).unwrap_or_else(|x| panic!("{of}: {x}"))).clone();
+        recipe.figures[0].texture = None;
+        let f = e.figures(None, &recipe, &[]).unwrap_or_else(|x| panic!("{of}: {x}")).remove(0).figure;
+        let k = armour::laps(&format!("{i}"), &f, &mut r, &mut times);
+        println!("{i}: {k} bones put the same, Rust {:.1} s, C {:.1} s so far", times[0], times[1]);
+        let mut bare = (*f).clone();
+        // As it was before it was mended.
+        let own: Vec<usize> = (0..bare.morphs.len()).filter(|i| !bare.morphs[*i].name.starts_with(relay_art::rig::mend::NAME)).collect();
+        bare.clips.iter_mut().for_each(|c| c.morphs.iter_mut().for_each(|a| *a = own.iter().filter_map(|i| a.get(*i).copied()).collect()));
+        bare.morphs.retain(|m| !m.name.starts_with(relay_art::rig::mend::NAME));
+        let lods: Vec<Figure> = [3, 8].iter().filter_map(|k| bare.fewer(bare.mesh.faces() / k).ok()).collect();
+        n += k + armour::mended(&format!("{i}"), &bare, &lods);
+    }
+    println!("{n} the same");
+    assert!(n > 10_000);
+}

@@ -11,9 +11,12 @@ LIST(GirthRow, GirthRows);
 typedef struct { size_t bone; float low, step, y; GirthRows out; } GirthHalf;
 struct Girth { GirthHalf half[2]; float size; };             // that of the hips and that of the chest
 /// Of a body that is wide, or of one whose skirt is; false where arms hang free as they are.
-bool girth_needed(Mem *m, const Figure *f, bool wide, struct Girth *out);
+bool hoop_needed(Mem *m, const Figure *f, bool wide, struct Girth *out);
 /// Turns each upper arm of a clip out until its elbow, forearm and hand are clear, evenly over the frames about it. The poses are changed.
-void girth_clear(Mem *m, const Figure *f, Clip *c);
+void hoop_clear(Mem *m, const Figure *f, Clip *c);
+/// What c/fig calls them until it says hoop_ too: girth_ is c/forge's word.
+#define girth_needed hoop_needed
+#define girth_clear hoop_clear
 
 // ---- veil.c
 /// The wall with that before the face of `f`, for hair to swing on; as it was for one who has no such head.

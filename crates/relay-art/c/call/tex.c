@@ -427,7 +427,7 @@ static D2s listed(Star *s, const D2 *p, size_t n, bool mirrored) {
     return o;
 }
 /// Flat shapes to stamp, in a square from -1 to 1.
-static RD2sList stamp_shape(Star *s, Text n) {
+RD2sList call_stamp_shape(Star *s, Text n, const char *who, const char *more_) {
     static const char *const ALL[] = {"disc", "square", "diamond", "triangle", "hexagon", "star", "gear", "cross", "shield", "heart", "arrow", "chevron", "bolt"};
     static const double ONE[] = {1.}, STAR[] = {1., 0.42}, GEAR[] = {1., 1., 1., 0.78, 0.78, 0.78}, HOLE[] = {0.35};
     static const D2 SQUARE[] = {{{-1., -1.}}, {{1., -1.}}, {{1., 1.}}, {{-1., 1.}}}, CROSS[] = {{{-0.3, -1.}}, {{0.3, -1.}}, {{0.3, -0.3}}, {{1., -0.3}}, {{1., 0.3}}, {{0.3, 0.3}}, {{0.3, 1.}}, {{-0.3, 1.}}, {{-0.3, 0.3}}, {{-1., 0.3}}, {{-1., -0.3}}, {{-0.3, -0.3}}},
@@ -452,7 +452,7 @@ static RD2sList stamp_shape(Star *s, Text n) {
         case 12: ADD(o, listed(s, BOLT, COUNT(BOLT), false)); break;
         default: {
             const char *near = star_nearest(s, n, ALL, COUNT(ALL));
-            if (near) star_fail(s, "stamp() has no shape %q; did you mean %q?", n, recipe_words(near)); else star_fail(s, "stamp() has no shape %q; there are %t, or give loops of points from -1 to 1", n, call_listed(s, ALL, COUNT(ALL)));
+            if (near) star_fail(s, "%s has no shape %q; did you mean %q?%s", who, n, recipe_words(near), more_); else star_fail(s, "%s has no shape %q; there are %t, or give loops of points from -1 to 1%s", who, n, call_listed(s, ALL, COUNT(ALL)), more_);
         }
     }
     return o;
@@ -465,7 +465,7 @@ CALL(tex_stamp) {
     if (o.size.c[0] <= 0. || o.size.c[1] <= 0.) star_fail(s, "stamp() `size` should be above zero");
     if (BAD) return WRONG_;
     v = got(&b, "shape");
-    if (is_text(v)) o.loops = stamp_shape(s, said(v));
+    if (is_text(v)) o.loops = call_stamp_shape(s, said(v), "stamp()", "");
     else if (given(v)) {
         D2s flat = call_points2(s, v, "stamp() `shape`"); const Val *p; size_t n = 0;
         if (!BAD) ADD(o.loops, flat);

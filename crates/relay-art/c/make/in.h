@@ -50,7 +50,7 @@ Shape make_shape(Mem *m, const RShape *s, const StuffKit *kit);
 
 // ---- needs.c: what those ask of the parts above them
 /// A model that was read, by the name a recipe has for it.
-typedef struct { Text path; RecipeKey key; Mesh mesh; const char *const *mats; size_t n; } MakeRead;
+typedef struct { Text path; RecipeKey key; Mesh mesh; const char *const *mats; size_t n; Bytes bytes; const char *name; } MakeRead;       // name: the file's own, for a body in it
 LIST(MakeRead, MakeReads);
 struct MakeCrafts;
 typedef struct { MakeTool *tool; Mem mem; struct MakeCrafts *crafts; ModelNeeds model; struct SculptNeeds sculpt; MakeReads files; Makers by; } MakeNeeds;
