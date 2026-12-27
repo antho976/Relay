@@ -144,7 +144,8 @@ def files_of(s):
             b = open(p, "rb").read()
             # What a build is called by, and a picture's key, are each program's own; what is made is not.
             if f.endswith(".json"): b = re.sub(r'("(?:key|build|of_build|drawn_as)": ?)"[0-9a-f]{12,64}"', r'\1K', s.plain(b.decode()))
-            out[os.path.relpath(p, s.root)] = b
+            k = os.path.relpath(p, s.root)
+            out[re.sub(r"[0-9a-f]{32}", hashlib.md5(b).hexdigest(), k) if "/viewport/" in k else k] = b
     return out
 def same_files(what):
     a, b = files_of(sides[0]), files_of(sides[1])
@@ -419,7 +420,7 @@ def moved():
         ["film", man, cut, "frames=1", "size=64"], ["film", man, cut, "frames=0", "size=64"], ["film", man, cut, "frames=99", "size=64"], ["film", man, cut, "frames=2.0", "size=64"], ["film", man, cut, "between=[.1,.3]", "size=64"], ["film", man, cut, "between=[.3]", "size=64"], ["film", man, cut, "between=[.3,.1]", "frames=2", "size=64"], ["film", man, j({"clip": "Cut", "times": [i / 40 for i in range(40)], "size": 64})], ["film", man, cut, "times=[-1,99]", "size=64"],
         ["film", man, cut, "size=5000", "frames=2"], ["film", man, cut, "size=1", "frames=2"], ["film", man, cut, "size=-3", "frames=2"], ["film", man, cut, "out=x.jpg"], ["film", man, cut, "out=pic/one.PNG", "size=64"], ["film", man, cut, "out=../x.png", "size=64"], ["film", man, cut, "out=.png", "size=64"], ["film", man, "rest=true", "out=still.png", "size=64"], ["film", man, "rest=true", "video=true", "size=64"], ["film", man, "rest=true", "out=x"], ["film", man, "rest=true", cut, "size=64"], ["film", man, cut, "camera=3"], ["film", man, cut, "follow=true", "onion=true", "size=64"],
         ["film", "moves.star"], ["film", "moves.star", "figure=SK_X"], ["film", "art/crate.star"]])
-    held([["rig", f] for f in odd] + [["film", f, "size=64"] for f in odd] + [["convert", f, "x/" + f + ".glb"] for f in odd])
+    held([["rig", f] for f in odd] + [["film", f, "size=64"] for f in odd] + [["convert", f, "x/" + f + ".glb"] for f in odd] + [[w, f] for w in ("check", "show") for f in [e[0] for e in each_] + ["crate.glb", *odd]])
     video = ["film", man, cut, "video=true", "size=100"]
     fake, none = {"PATH": "{TOP}/fake"}, {"PATH": "{TOP}/none"}
     held([video, video + ["shutter=true"], video + ["out=a.mp4"], video + ["out=a.png"], video + ["views=side,top,front,back"], ["film", man, "clip=Walk", "video=true", "size=2000", "follow=true"], ["film", "SK_Worm.glb", "video=true", "size=97"], ["film", "body.fbx", "video=true", "size=3", "paint=bones"], video + ["out=../a.mp4"]], **fake)
