@@ -32,5 +32,6 @@ typedef struct {
     size_t many;
 } MakeAsk;
 /// Everything is of `m`, which is to be open. Nothing is written to the disk here. False with why, and then `out` is empty. `notes`: what the
-/// recipe has that was left out, as its C is not there yet (effects, lands, figures that only move something), and what is odd about it.
+/// recipe has that was left out, as its C is not there yet (figures that only move something), and what is odd about it. What is not a model of its
+/// own is told in one file, `level.json`: where each thing stands, its place, its lands and its effects.
 bool make_recipe(MakeTool *t, Mem *m, const MakeAsk *ask, MakeFiles *out, MakeNotes *notes, MakeWrong *wrong);

@@ -1,0 +1,172 @@
+// See level.h.
+#include "level/level.h"
+#include "ask/ask.h"
+#include "level/fall.h"
+#include "other/blake3/blake3.h"
+#include "place/in.h"
+
+// ---- one again in another memory, with nothing in it that points out of there
+static Text text_of(Mem *m, Text t) { Bytes b = {0}; bytes_put(m, &b, t.p, t.n); bytes_put(m, &b, "", 1); return (Text){(const char *)b.p, t.n}; }
+static Json json_of(Mem *m, const Json *j) {
+    JsonOut o = json_out(m, false); Json out; JsonWrong w;
+    json_put(&o, j);
+    if (!json_read(m, o.to.p, o.to.n, &out, &w)) give_up("JSON that is none once it is written");
+    return out;
+}
+static LevelAll again(Mem *m, const LevelAll *l) {
+    LevelAll o = *l;
+    o.placed = (RPlaceds){0}; o.of.placed = (PlacePlaceds){0}; o.of.strewn = (PlaceStrewns){0}; o.of.said = (RTexts){0}; o.of.spray = (PlaceSprays){0};
+    for (size_t i = 0; i < l->placed.n; i++) { RPlaced p = l->placed.p[i]; p.mesh = text_of(m, p.mesh); p.kind = text_of(m, p.kind); p.props = json_of(m, &p.props); p.span.file = text_of(m, p.span.file); PUSH(m, o.placed, p); }
+    for (size_t i = 0; i < l->of.strewn.n; i++) {
+        const PlaceStrewn *s = &l->of.strewn.p[i]; PlaceStrewn n = {.mesh = text_of(m, s->mesh)};
+        SIZED(m, n.twins, s->twins.n);
+        copy(n.twins.p, s->twins.p, s->twins.n * sizeof *n.twins.p);
+        PUSH(m, o.of.strewn, n);
+    }
+    for (size_t i = 0; i < l->of.said.n; i++) PUSH(m, o.of.said, text_of(m, l->of.said.p[i]));
+    for (size_t i = 0; i < l->of.spray.n; i++) PUSH(m, o.of.spray, l->of.spray.p[i]);
+    return o;
+}
+
+// ---- those asked for last
+void level_keep(LevelKept *k) { *k = (LevelKept){0}; if (pthread_mutex_init(&k->lock, NULL)) give_up("no lock to be had"); }
+void level_forget(LevelKept *k) {
+    for (size_t i = 0; i < LEVEL_KEPT; i++) if (k->had[i].is) mem_close(&k->had[i].mem);
+    pthread_mutex_destroy(&k->lock);
+}
+static bool had(LevelKept *k, const uint8_t key[32], Mem *m, LevelAll *out) {
+    bool is = false;
+    pthread_mutex_lock(&k->lock);
+    for (size_t i = 0; i < LEVEL_KEPT && !is; i++) if (k->had[i].is && !memcmp(k->had[i].key, key, 32)) { *out = again(m, k->had[i].is); k->had[i].when = ++k->asked; is = true; }
+    pthread_mutex_unlock(&k->lock);
+    return is;
+}
+static void put(LevelKept *k, const uint8_t key[32], const LevelAll *l) {
+    size_t at = 0, cap = 0;
+    pthread_mutex_lock(&k->lock);
+    // Where there is none, or the one nobody asked for the longest; the same, if somebody else was as slow.
+    for (size_t i = 0; i < LEVEL_KEPT; i++) { if (k->had[i].is && !memcmp(k->had[i].key, key, 32)) { at = i; break; } if (k->had[i].when < k->had[at].when) at = i; }
+    if (k->had[at].is) mem_close(&k->had[at].mem);
+    mem_open(&k->had[at].mem);
+    LevelAll *one = mem_grow(&k->had[at].mem, NULL, &cap, 1, sizeof *one);
+    *one = again(&k->had[at].mem, l);
+    copy(k->had[at].key, key, 32);
+    k->had[at].is = one;
+    k->had[at].when = ++k->asked;
+    pthread_mutex_unlock(&k->lock);
+}
+
+// ---- the level
+typedef struct { const RTexts *names; const LevelBuilts *built; } Have;
+static const LevelBuilt *find(const Have *h, Text name) { for (size_t i = 0; i < h->names->n; i++) if (recipe_alike(h->names->p[i], name)) return h->built->p[i]; return NULL; }
+static bool built(void *of, Text name, PlaceBuilt *out) {
+    const LevelBuilt *b = find(of, name);
+    Box3 box;
+    if (!b) return false;
+    if (!mesh_box(&b->mesh, &box)) box = (Box3){0};
+    *out = (PlaceBuilt){&b->mesh, b->mats, box.lo, box.hi};
+    return true;
+}
+bool level_sky(Mem *m, const RPlace *p, SkyAsk *out) {
+    if (!p->sky.is) return false;
+    Star *s = star_open(m, NULL);
+    // The call that said it has read it already.
+    if (!ask_sky(s, &p->sky.v, out)) give_up("a place's sky that is none");
+    return true;
+}
+static bool among(const RTexts *l, Text t) { for (size_t i = 0; i < l->n; i++) if (recipe_alike(l->p[i], t)) return true; return false; }
+static void hash(blake3_hasher *h, Text t) { const uint64_t n = t.n; blake3_hasher_update(h, &n, sizeof n); if (t.n) blake3_hasher_update(h, t.p, t.n); }
+static void key_of(Mem *m, const RRecipe *r, const RTexts *names, const LevelNeeds *n, uint8_t out[32]) {
+    blake3_hasher k;
+    blake3_hasher_init(&k);
+    hash(&k, call_json_text(m, recipe_way_RPlaceds(), &r->placed));
+    hash(&k, call_json_text(m, recipe_way_RFalls(), &r->falls));
+    // Where each was said is in what is told of it, and in what is wrong with it.
+    hash(&k, recipe_debug(m, recipe_way_RFalls(), &r->falls));
+    for (size_t i = 0; i < r->placed.n; i++) hash(&k, recipe_debug(m, recipe_way_RSpan(), &r->placed.p[i].span));
+    if (r->place) hash(&k, recipe_debug(m, recipe_way_RPlace(), r->place));
+    for (size_t i = 0; i < names->n; i++) hash(&k, names->p[i]);
+    for (size_t i = 0; i < r->assets.n; i++) {
+        const RAssetRecipe *a = &r->assets.p[i];
+        uint8_t own[32];
+        // Whether it is there at all is in what is said of a place, whoever asks for it.
+        hash(&k, a->name);
+        if (!a->done || !among(names, a->name)) continue;
+        n->key(n->of, a, own);
+        blake3_hasher_update(&k, own, 32);
+        hash(&k, recipe_debug(m, recipe_way_RCollide(), &a->done->collide));
+    }
+    const RCover *turf = r->place ? stead_turf(r, r->place) : NULL;
+    if (turf) hash(&k, recipe_debug(m, recipe_way_RCover(), turf));
+    blake3_hasher_finalize(&k, out, 32);
+}
+static void once(Mem *m, RTexts *to, Text t) { if (!among(to, t)) PUSH(m, *to, t); }
+
+static bool fallen(Mem *m, const RRecipe *r, RPlaceds stood, const Have *h, unsigned threads, RPlaceds *out, RTexts *said, LevelWrong *wrong) {
+    LIST(FallThing, FallThings);
+    FallThings all = {0};
+    for (size_t i = 0; i < h->names->n; i++) {
+        const LevelBuilt *b = h->built->p[i];
+        LIST(FallPiece, FallPieces);
+        FallPieces pieces = {0};
+        FallThing t = {.name = h->names->p[i]};
+        if (!b) continue;
+        for (size_t k = 0; k < b->pieces.n; k++) { const LevelPiece *p = &b->pieces.p[k]; PUSH(m, pieces, (FallPiece){&p->mesh, &p->mats, p->at}); }
+        for (size_t k = 0; k < r->assets.n; k++) { const RAssetRecipe *a = &r->assets.p[k]; if (recipe_alike(a->name, t.name)) { t.level = a->done && (a->done->collide.is == COLLIDE_MESH || a->done->collide.is == COLLIDE_NO); break; } }
+        t.mesh = &b->mesh; t.mats = &b->mats; t.pieces = pieces.p; t.n = pieces.n;
+        PUSH(m, all, t);
+    }
+    const char *why = NULL, *fix = NULL;
+    if (level_let_fall(m, stood, r->falls, all.p, all.n, threads, out, said, &wrong->at, &why, &fix)) return true;
+    wrong->message = recipe_words(why);
+    wrong->fix = fix ? recipe_words(fix) : (Text){0};
+    return false;
+}
+static bool level_in(Mem *m, const RRecipe *r, const LevelNeeds *n, const Have *h, LevelAll *out, LevelWrong *wrong) {
+    RPlaceds all = {0}; RTexts said = {0};
+    if (r->place) {
+        SkyAsk sky;
+        const bool is = level_sky(m, r->place, &sky);
+        const PlaceNeeds needs = {.of = (void *)h, .built = built, .sky = is ? &sky : NULL, .world = n->world, .threads = n->threads};
+        if (!stead_lay(m, r, &needs, &out->of, wrong)) return false;
+        for (size_t i = 0; i < out->of.placed.n; i++) { const PlacePlaced *p = &out->of.placed.p[i]; PUSH(m, all, (RPlaced){.mesh = p->mesh, .at = p->at, .rot = p->rot, .kind = p->kind, .props = p->props, .span = p->span}); }
+        out->of.placed = (PlacePlaceds){0};
+    }
+    for (size_t i = 0; i < r->placed.n; i++) PUSH(m, all, r->placed.p[i]);
+    if (!r->falls.n) { out->placed = all; return true; }
+    if (!fallen(m, r, all, h, n->threads, &out->placed, &said, wrong)) return false;
+    for (size_t i = 0; i < said.n; i++) PUSH(m, out->of.said, said.p[i]);
+    return true;
+}
+bool level_of(Mem *m, const RRecipe *r, const LevelNeeds *n, LevelAll *out, LevelWrong *wrong) {
+    *out = (LevelAll){0};
+    *wrong = (LevelWrong){0};
+    if (!r->falls.n && !r->place) { out->placed = r->placed; return true; }
+    RTexts names = {0}, more = {0}; LevelBuilts got = {0};
+    for (size_t i = 0; i < r->placed.n; i++) once(m, &names, r->placed.p[i].mesh);
+    for (size_t i = 0; i < r->falls.n; i++) { const RFall *f = &r->falls.p[i]; for (size_t k = 0; k < f->things.n; k++) once(m, &names, f->things.p[k]); if (f->on.is) once(m, &names, f->on.v); }
+    if (r->place) more = stead_asks(m, r->place);
+    for (size_t i = 0; i < more.n; i++) once(m, &names, more.p[i]);
+    uint8_t key[32];
+    if (n->kept) { key_of(m, r, &names, n, key); if (had(n->kept, key, m, out)) return true; }
+    SIZED(m, got, names.n);
+    FILL(got, NULL);
+    for (size_t i = 0; i < r->assets.n; i++) {
+        const RAssetRecipe *a = &r->assets.p[i];
+        for (size_t k = 0; k < names.n && a->done; k++) if (!got.p[k] && recipe_alike(names.p[k], a->name) && !(got.p[k] = n->built(n->of, a, wrong))) return false;
+    }
+    const Have h = {&names, &got};
+    if (!level_in(m, r, n, &h, out, wrong)) return false;
+    if (n->kept) put(n->kept, key, out);
+    return true;
+}
+
+LevelItems level_items(Mem *m, const Text *made, size_t n, const LevelAll *l) {
+    LevelItems out = {0};
+    if (!l->placed.n) for (size_t i = 0; i < n; i++) PUSH(m, out, (LevelItem){i, xf_none(), NULL});
+    for (size_t i = 0; i < l->placed.n; i++) {
+        const RPlaced *p = &l->placed.p[i];
+        for (size_t k = 0; k < n; k++) if (recipe_alike(made[k], p->mesh)) { PUSH(m, out, (LevelItem){k, xf_at(p->at, p->rot), p}); break; }
+    }
+    return out;
+}

@@ -1,6 +1,7 @@
 // See made.h. What c/make knows itself by has names that c/ask uses too, so this is all of c/ask that sees them.
 #include "make/in.h"
 #include "ask/made.h"
+#include "level/made.h"
 #include "view/asset.h"
 #include "view/folder.h"
 
@@ -80,7 +81,26 @@ static bool tile(void *of, Mem *m, const RTile *x, uint32_t most_, AskTile *out)
     if (g) { out->grain = *g; out->strength = maps.strength; }
     return true;
 }
-AskMaker ask_maker(MakeTool *t) { return (AskMaker){.of = t, .shelf = &t->tiles, .recipe = recipe, .asset = asset, .tile = tile}; }
+static bool wrongly(Mem *m, const LevelWrong *l, AskWrong *w) { *w = (AskWrong){l->at.line, l->at.col, make_word(m, l->message), l->fix.n ? make_word(m, l->fix) : NULL}; return false; }
+static LevelMade *all_of(void *of, Mem *m, const char *root, void **keep, const RRecipe *r, AskWrong *wrong) {
+    LevelWrong w;
+    if (!*keep && !(*keep = level_made(m, of, root, r, &w))) wrongly(m, &w, wrong);
+    return *keep;
+}
+static bool level(void *of, Mem *m, const char *root, void **keep, const RRecipe *r, LevelAll *out, AskWrong *wrong) {
+    LevelWrong w;
+    LevelMade *b = all_of(of, m, root, keep, r, wrong);
+    return b && (level_make(m, b, r, out, &w) || wrongly(m, &w, wrong));
+}
+static bool mesh(void *of, Mem *m, const char *root, void **keep, const RRecipe *r, Text name, const Mesh **out, AskWrong *wrong) {
+    LevelWrong w;
+    LevelMade *b = all_of(of, m, root, keep, r, wrong);
+    const LevelBuilt *is = b ? level_asset(b, name, &w) : NULL;
+    *out = is ? &is->mesh : NULL;
+    return b && (is || !w.message.n || wrongly(m, &w, wrong));
+}
+static void over(void *keep) { level_made_done(keep); }
+AskMaker ask_maker(MakeTool *t) { return (AskMaker){.of = t, .shelf = &t->tiles, .recipe = recipe, .asset = asset, .tile = tile, .level = level, .mesh = mesh, .over = over}; }
 
 const char *ask_viewed(Mem *m, const Json *req, void **asked) {
     ViewAsk *a = NEW(m, ViewAsk, {0});

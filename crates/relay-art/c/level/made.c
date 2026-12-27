@@ -1,0 +1,55 @@
+// See made.h.
+#include "make/in.h"
+#include "level/made.h"
+
+typedef struct { const RAssetRecipe *of; const LevelBuilt *is; } Had;
+LIST(Had, Hads);
+struct LevelMade { Mem *m; MakeTool *tool; const RRecipe *r; MakeNeeds needs; WorldNeeds world; Hads had; };
+
+void *level_kept_new(Mem *m) { LevelKept *k = NEW(m, LevelKept, {0}); level_keep(k); return k; }
+void level_kept_done(void *kept) { level_forget(kept); }
+
+LevelMade *level_made(Mem *m, MakeTool *t, const char *root, const RRecipe *r, LevelWrong *wrong) {
+    LevelMade *b = NEW(m, LevelMade, {.m = m, .tool = t, .r = r});
+    RSpan at = {0};
+    *wrong = (LevelWrong){0};
+    make_needs(&b->needs, t, t->threads);
+    Why why = make_files(m, root, &r->files, &b->needs.files, &at);
+    if (why) { *wrong = (LevelWrong){at, recipe_words(why), {0}}; level_made_done(b); return NULL; }
+    b->world = make_world(&b->needs, t->threads);
+    return b;
+}
+void level_made_done(LevelMade *b) { if (b) make_needs_done(&b->needs); }
+const WorldNeeds *level_made_world(const LevelMade *b) { return &b->world; }
+
+static RTexts texts(Mem *m, const Words *w) { RTexts t = {0}; for (size_t i = 0; i < w->n; i++) PUSH(m, t, recipe_words(make_say(m, "%s", w->p[i]))); return t; }
+static const LevelBuilt *built(void *of, const RAssetRecipe *a, LevelWrong *wrong) {
+    LevelMade *b = of;
+    for (size_t i = 0; i < b->had.n; i++) if (b->had.p[i].of == a) return b->had.p[i].is;
+    // Its pictures and all it was made of go at once: only the mesh is asked for.
+    Mem own; MakeBuilt is; RSpan at = {0};
+    mem_open(&own);
+    Why why = make_built(b->tool, &own, a, &b->needs, &is, &at);
+    LevelBuilt *o = why ? NULL : NEW(b->m, LevelBuilt, {.mesh = mesh_copy(b->m, &is.mesh), .mats = texts(b->m, &is.mats)});
+    for (size_t i = 0; o && i < is.pieces.n; i++) { const MakePiece *p = &is.pieces.p[i]; PUSH(b->m, o->pieces, (LevelPiece){mesh_copy(b->m, &p->mesh), texts(b->m, &p->mats), p->at}); }
+    if (why) *wrong = (LevelWrong){at, recipe_words(make_say(b->m, "%s", why)), {0}};
+    mem_close(&own);
+    if (o) PUSH(b->m, b->had, (Had){a, o});
+    return o;
+}
+const LevelBuilt *level_asset(LevelMade *b, Text name, LevelWrong *wrong) {
+    *wrong = (LevelWrong){0};
+    for (size_t i = 0; i < b->r->assets.n; i++) if (b->r->assets.p[i].done && recipe_alike(b->r->assets.p[i].name, name)) return built(b, &b->r->assets.p[i], wrong);
+    return NULL;
+}
+static void key(void *of, const RAssetRecipe *a, uint8_t out[32]) {
+    LevelMade *b = of; Mem own;
+    mem_open(&own);
+    ShelfKey k = make_key(&own, a, &b->needs.files);
+    copy(out, k.b, 32);
+    mem_close(&own);
+}
+bool level_make(Mem *m, LevelMade *b, const RRecipe *r, LevelAll *out, LevelWrong *wrong) {
+    const LevelNeeds n = {.of = b, .built = built, .key = key, .world = &b->world, .threads = b->tool->threads, .kept = b->tool->levels};
+    return level_of(m, r, &n, out, wrong);
+}

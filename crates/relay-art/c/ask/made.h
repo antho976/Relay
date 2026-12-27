@@ -2,6 +2,7 @@
 // whoever has another way hands in that.
 #pragma once
 #include "file/bytes.h"
+#include "level/level.h"
 #include "make/make.h"
 #include "recipe/recipe.h"
 #include "stuff/doc.h"
@@ -18,6 +19,11 @@ typedef struct {
     /// `own`: NULL, or where its finished mesh goes, whose layer "part" has the recipe's own number of each face's part.
     bool (*asset)(void *of, Mem *m, const RAssetRecipe *a, const char *name, uint32_t quick, Bytes *glb, Mesh *own, AskWrong *wrong);
     bool (*tile)(void *of, Mem *m, const RTile *t, uint32_t most, AskTile *out);             // `most`: 0, or how large at most
+    /// The level of a recipe that has a place or lets things fall, and the finished mesh of an asset of one (`out` NULL: it finishes none of that
+    /// name). `root`: where the files it reads are. `keep`: NULL at first; what was built for one is at hand for the next, until `over`.
+    bool (*level)(void *of, Mem *m, const char *root, void **keep, const RRecipe *r, LevelAll *out, AskWrong *wrong);
+    bool (*mesh)(void *of, Mem *m, const char *root, void **keep, const RRecipe *r, Text name, const Mesh **out, AskWrong *wrong);
+    void (*over)(void *keep);
 } AskMaker;
 AskMaker ask_maker(MakeTool *t);
 
