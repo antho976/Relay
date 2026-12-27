@@ -268,8 +268,9 @@ Where figure is not the Rust, on purpose: where the Rust stops at a file or a re
 shapes than the body give 0 for the rest; an event of a file that lasts less than nothing lasts nothing; names end at a NUL; which of two mistakes in a
 clip is told first may differ (`act::soon`); what to write instead (`fix`) is not carried for a shape too thin and for physics; marks on a skin are known
 by the whole figure's recipe, so they are found again more often; what hangs on a figure is built for each figure anew. Not in C yet, and refused
-as such: cloth on a figure (what falls, is sewn or swings), what hangs plumb,
-`texture(high=)`; a recipe's hat and what grows, as solids. src/rig/calls.rs waits for film, view and the service.
+as such: `texture(high=)`; a recipe's hat, as a solid. The manifest (src/service.rs) and src/rig/calls.rs wait for film, view and the service.
+Cloth and the bodies it falls on are made once a recipe and kept to its end (fig/cloths.h), one asker at a time: the Rust keeps six bodies and lets two
+be made at once. Of a figure whose cloth fails the first garment in the recipe's order is told.
 
 ## Later (ideas, not now)
 - over/panel.c has its own of what dress/crease.c does too (`finer`, what lies over what); reel/strip.c its own colours for bones. One of each is enough.

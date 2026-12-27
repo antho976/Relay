@@ -3,6 +3,7 @@
 #include "fig/ask.h"
 #include "stuff/asks.h"
 #include "make/figure.h"
+#include "fig/cloths.h"
 
 const struct HeadLore *skull_lore(Mem *m, unsigned threads);     // human/skull.h, whose names and all.h's do not go together
 const Pelt *beast_pelt(const void *bodies, const RBeast *of);   // beast/pelt.h, the same
@@ -130,21 +131,36 @@ static bool linked(void *of, Mem *m, const char *name, Text mat, D3s pts, double
     handed(m, &b, name, out);
     return true;
 }
-bool make_figures(MakeNeeds *needs, Mem *m, Mem *own, const CallStore *said, const MakeAsk *ask, MakeFiles *out, MakeNotes *notes, MakeWrong *wrong) {
-    Ask a = {.needs = needs, .assets = &said->recipe.assets, .lore = said->lore, .m = own, .kit = needs->tool->kit};
-    a.kit.marked = marked;
-    a.kit.pelt = beast_pelt;
-    a.kit.strew = beast_strew;
-    a.stuffs = stuff_ways(&a.kit);
-    const FigPaint painting = {&a, paint, tones, tone, regions, svg, text};
-    const FigShop shop = {&a, built, linked};
-    const FigAsk with = {.of = &a, .threads = needs->tool->threads, .run = said->run, .lore = lore, .part = part, .shape = shape, .bytes = bytes, .hollows = needs->tool->hollows, .stuffs = &make_stuffs, .paint = &painting, .shop = &shop};
+/// Who asks for figures, for as long as a recipe is made: its assets ask for bodies too, for what falls on them.
+struct MakeCloth { Ask a; FigPaint painting; FigShop shop; FigAsk with; };
+void make_cloths(MakeNeeds *needs, const CallStore *said) {
+    struct MakeCloth *c = NEW(&needs->mem, struct MakeCloth, {.a = {.needs = needs, .assets = &said->recipe.assets, .lore = said->lore, .m = &needs->mem, .kit = needs->tool->kit}});
+    Ask *a = &c->a;
+    a->kit.marked = marked;
+    a->kit.pelt = beast_pelt;
+    a->kit.strew = beast_strew;
+    a->stuffs = stuff_ways(&a->kit);
+    c->painting = (FigPaint){a, paint, tones, tone, regions, svg, text};
+    c->shop = (FigShop){a, built, linked};
+    c->with = (FigAsk){.of = a, .threads = needs->tool->threads, .run = said->run, .lore = lore, .part = part, .shape = shape, .bytes = bytes, .hollows = needs->tool->hollows, .stuffs = &make_stuffs, .paint = &c->painting, .shop = &c->shop};
+    c->with.cloths = fig_cloths(&c->with);
+    needs->cloth = c;
+}
+void make_cloths_done(MakeNeeds *n) { if (n->cloth) fig_cloths_done(n->cloth->with.cloths); n->cloth = NULL; }
+Why make_cloth(MakeNeeds *n, Mem *m, const Shape *s, Mesh *out) {
+    if (!n->cloth) return CALL_LATER "cloth here";
+    if (s->is == SHAPE_CLOTH) return fig_cloth_mesh(n->cloth->with.cloths, m, s->other, out);
+    Mesh all; Why why = fig_body_mesh(n->cloth->with.cloths, m, s->other, &all);
+    if (!why) *out = solid_plain(m, &all, n->tool->threads);
+    return why;
+}
+bool make_figures(MakeNeeds *needs, Mem *m, const CallStore *said, const MakeAsk *ask, MakeFiles *out, MakeNotes *notes, MakeWrong *wrong) {
     for (size_t i = 0; i < said->recipe.figures.n; i++) {
         const RFigureRecipe *r = &said->recipe.figures.p[i]; FigFiles files = {0}; FigNotes told = {0}; RSpan at = {0}; const char *why = NULL, *name = make_word(m, r->name); bool is = !ask->many; Mem one;
         for (size_t k = 0; k < ask->many; k++) is |= !strcmp(ask->only[k], name);
         if (!is) continue;
         mem_open(&one);
-        bool ok = fig_files(&one, r, &with, &files, &told, &at, &why);
+        bool ok = fig_files(&one, r, &needs->cloth->with, &files, &told, &at, &why);
         if (!ok) *wrong = (MakeWrong){at.line, at.col, make_say(m, "%s", why), NULL};
         for (size_t k = 0; ok && k < files.n; k++) { Bytes b = {0}; SIZED(m, b, files.p[k].b.n); copy(b.p, files.p[k].b.p, b.n); PUSH(m, *out, ((MakeFile){make_say(m, "%s", files.p[k].name), b})); }
         for (size_t k = 0; ok && k < told.n; k++) PUSH(m, *notes, make_say(m, "%s: %s", name, told.p[k]));

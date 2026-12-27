@@ -93,8 +93,7 @@ static Why make(void *of, Mem *mem, const Shape *s, const Makers *by, Mesh *out)
     switch (s->is) {
         case SHAPE_OPENWORK: return openwork(mem, s->other, by, out);
         case SHAPE_MODEL: return model_work(mem, s->other, &n->model, by, out);
-        case SHAPE_CLOTH: return not_yet(mem, "cloth");
-        default: return not_yet(mem, "a body");
+        default: return make_cloth(n, mem, s, out);
     }
 }
 static bool fine(void *of, const Shape *s) { (void)of; return model_is_fine(s); }
@@ -177,4 +176,4 @@ void make_needs(MakeNeeds *n, MakeTool *t, unsigned threads) {
     n->sculpt = (struct SculptNeeds){.of = n, .numbers = numbers};
     n->by = (Makers){.of = n, .threads = threads, .make = make, .fine = fine, .usual = usual, .file = file, .sculpt = &n->sculpt};
 }
-void make_needs_done(MakeNeeds *n) { pthread_mutex_destroy(&n->crafts->lock); mem_close(&n->crafts->mem); mem_close(&n->mem); }
+void make_needs_done(MakeNeeds *n) { make_cloths_done(n); pthread_mutex_destroy(&n->crafts->lock); mem_close(&n->crafts->mem); mem_close(&n->mem); }

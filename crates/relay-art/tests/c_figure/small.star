@@ -178,3 +178,31 @@ f.texture({"Skin": tex.like("skin")}, size=256)
 f.chain("hand_l+0,0,-.03", holds=one, strands=1, long=.2, link=.03, mat="Iron", name="censer")
 f.chain("hand_r+0,0,-.03", holds=two, strands=1, long=.2, link=.03, mat="Iron", name="weight")
 f.clip("Walk", loop=True).walk(speed=1.2)
+
+# --- trousers and a shirt over them, in boots
+f = Figure("SK_Clothed")
+f.human(tris=5000)
+f.add(cloth.wear("trousers", on=f), "Denim")
+f.add(cloth.wear("shirt", on=f), "Linen")
+f.shoes("riding", "Leather")
+f.done(lods=[.5])
+
+# --- a jacket with its buttons, belted, in a walk
+f = Figure("SK_Belted")
+f.human(tris=5000)
+f.add(cloth.wear("trousers", on=f), "Denim")
+j = cloth.wear("jacket", on=f)
+f.add(j, "Wool")
+f.add(j.buttons(), "Brass")
+f.add(j.belt(), "Strap")
+f.done()
+f.clip("Walk", loop=True).walk(speed=1.4)
+
+# --- a skirt that swings, and a cape hung on the shoulders
+f = Figure("SK_Swings")
+f.human(tris=5000)
+f.add(cloth.wear("tshirt", on=f), "Cotton")
+f.add(cloth.wear("skirt", on=f), "Wool", swing=True)
+f.add(cloth.cape(.9, on=f), "Cape", swing=True)
+f.done(lods=[.5])
+f.clip("Walk", loop=True).walk(speed=1.4)
