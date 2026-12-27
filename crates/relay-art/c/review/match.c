@@ -77,9 +77,9 @@ static SeePaper drawn(Mem *m, const ApartGround *g, const Rgbas *shot, const Mat
     for (int i = 0; i < 2; i++) if (!to[i]) to[i] = 1;
     enum { TOP = 9 };
     SeePaper p = see_paper(m, to[0] * 3 + 8, to[1] + TOP);
-    Rgbas a = as_picture(m, &g->want.on), b = as_picture(m, &g->mine.on), want = plate_shrink(m, g->w, g->h, &AT(g->want.px, 0), to, g->threads), mine = plate_shrink(m, g->w, g->h, &AT(*shot, 0), to, g->threads);
-    a = plate_shrink(m, g->w, g->h, &AT(a, 0), to, g->threads);
-    b = plate_shrink(m, g->w, g->h, &AT(b, 0), to, g->threads);
+    Rgbas a = as_picture(m, &g->want.on), b = as_picture(m, &g->mine.on), want = snap_shrink(m, g->w, g->h, &AT(g->want.px, 0), to, g->threads), mine = snap_shrink(m, g->w, g->h, &AT(*shot, 0), to, g->threads);
+    a = snap_shrink(m, g->w, g->h, &AT(a, 0), to, g->threads);
+    b = snap_shrink(m, g->w, g->h, &AT(b, 0), to, g->threads);
     int64_t wide_ = (int64_t)to[0] + 4;
     for (size_t i = 0; i < to[0] * to[1]; i++) {
         int64_t x = (int64_t)(i % to[0]), y = (int64_t)(i / to[0]) + TOP;
@@ -118,8 +118,8 @@ static ApartSide part_of(Mem *m, const PlateOf *p, const CutOf *c, const size_t 
         px.p[i] = (Rgba){{q.c[0], q.c[1], q.c[2], 255}};
         on.p[i] = AT(c->mask, at) ? (Rgba){{255, 255, 255, 255}} : (Rgba){{0, 0, 0, 255}};
     }
-    px = plate_shrink(m, w, h, &AT(px, 0), to, threads);
-    on = plate_shrink(m, w, h, &AT(on, 0), to, threads);
+    px = snap_shrink(m, w, h, &AT(px, 0), to, threads);
+    on = snap_shrink(m, w, h, &AT(on, 0), to, threads);
     SIZED(m, is, on.n);
     for (size_t i = 0; i < on.n; i++) is.p[i] = on.p[i].c[0] >= 128;
     return sides_side(m, px, is, threads);
@@ -145,10 +145,10 @@ static bool pins_of(Mem *m, Star *s, const BodyOf *b, const PlateOf *p, const Js
     bool shares = subject_shares(&raw);
     for (size_t i = 0; i < raw.n; i++) {
         const char *name = names.p[i], *not_;
-        V2 q = plate_place(p, raw.p[i], shares);
+        V2 q = snap_place(p, raw.p[i], shares);
         Ids parts = {0}, tris = {0};
         if (!isfinite(q.c[0]) || !isfinite(q.c[1]) || q.c[0] < 0.f || q.c[1] < 0.f || q.c[0] > (float)p->w || q.c[1] > (float)p->h) { *why = ask_say(m, "landmark %s is outside the reference: say it in the file's pixels, or in shares of it from 0 to 1", name); return false; }
-        if (!body_find(m, s, b, name, &parts, &not_)) { *why = ask_say(m, "no landmark %s: a body has none; a bone or a part of the model does too", quoted(m, s, name)); return false; }
+        if (!review_find(m, s, b, name, &parts, &not_)) { *why = ask_say(m, "no landmark %s: a body has none; a bone or a part of the model does too", quoted(m, s, name)); return false; }
         for (size_t k = 0; k < parts.n; k++) { const Ids *t = &AT(b->parts, parts.p[k]).tris; for (size_t j = 0; j < t->n; j++) PUSH(m, tris, t->p[j]); }
         Box3 box = measure_box(b->mesh, &tris);
         bool limb = false;

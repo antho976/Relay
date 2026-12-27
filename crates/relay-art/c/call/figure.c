@@ -1,6 +1,7 @@
 // `Figure(name)` in a recipe: src/star_figure.rs, all it says of the figure itself; what it says of a clip is in clip.c. Calls are only noted
 // here, as those of an asset are. What the forge does to a figure is in worn.c, flesh and beasts in flesh.c and beast.c.
 #include "call/figure.h"
+#include "call/clothes.h"
 #include "call/hair.h"
 #include "call/robot.h"
 #include "groom/groom.h"
@@ -503,9 +504,12 @@ METHOD(do_hat, "hat", call_HAT, 2, RShape on; if (call_body_of(s, f, &on)) call_
 
 METHOD(do_robot, "robot", call_ROBOT, 1, call_robot(f, &b, at);)
 
-// Not here yet, and so told as such: strap, shoes and gloves.
+METHOD(do_strap, "strap", call_STRAP, 2, call_strap(f, &b, at);)
+METHOD(do_shoes, "shoes", call_SHOES, 2, call_shoes(f, &b, at);)
+METHOD(do_gloves, "gloves", call_GLOVES, 2, call_gloves(f, &b, at);)
+
 static const Param PLACE[] = {{"place", P_TEXT}}, PATH[] = {{"path", P_TEXT}}, REST[] = {{"args", P_REST}};
-static const Native ON_FIGURE[] = {TAKES("bone", do_bone), TAKES("socket", do_socket), TAKES("plate", do_plate), TAKES("armor", do_armor), TAKES("helmet", do_helmet), TAKES("gun", do_gun), TAKES("hat", do_hat),
+static const Native ON_FIGURE[] = {TAKES("bone", do_bone), TAKES("socket", do_socket), TAKES("plate", do_plate), TAKES("strap", do_strap), TAKES("shoes", do_shoes), TAKES("gloves", do_gloves), TAKES("armor", do_armor), TAKES("helmet", do_helmet), TAKES("gun", do_gun), TAKES("hat", do_hat),
     TAKES("skeleton", do_skeleton), TAKES("human", do_human), TAKES("beast", do_beast), TAKES("fat", do_fat), TAKES("maw", do_maw), TAKES("eye", do_eye), TAKES("crust", do_crust), TAKES("horn", do_horn), TAKES("skin", do_skin),
     TAKES("stain", do_stain), TAKES("ink", do_ink), TAKES("twist", do_twist), TAKES("base", do_base), {"at", do_at, PARAMS(PLACE), NULL, NULL}, TAKES("line", do_line), TAKES("ring", do_ring), {"seams", do_seams, PARAMS(REST), NULL, NULL},
     TAKES("cap", do_cap), TAKES("egg", do_egg), TAKES("grow", do_grow), TAKES("add", do_add), TAKES("wear", do_wear), TAKES("panel", do_panel), TAKES("cord", do_cord), TAKES("chain", do_chain), TAKES("necklace", do_necklace),

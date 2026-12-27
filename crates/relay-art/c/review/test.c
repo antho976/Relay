@@ -72,13 +72,13 @@ static int cut(int n) {
         Json j;
         JsonWrong jw;
         if (!json_read(&m, said, strlen(said), &j, &jw)) SAY("%s\n", jw.why);
-        if (!plate_read(&m, file.p, file.n, 16 + next(&s) % 90, 2, &p, &why)) { if ((w >= 16 && t >= 16) || !why) SAY("not read: %s\n", why ? why : ""); mem_close(&m); continue; }
+        if (!snap_read(&m, file.p, file.n, 16 + next(&s) % 90, 2, &p, &why)) { if ((w >= 16 && t >= 16) || !why) SAY("not read: %s\n", why ? why : ""); mem_close(&m); continue; }
         bool mask = i % 5 == 4, one = subject_of(&m, &p, &j, mask ? file.p : NULL, mask ? file.n : 0, 1, &a, &why), two = subject_of(&m, &p, &j, mask ? file.p : NULL, mask ? file.n : 0, 4, &b, &why);
         if (one != two || (one && (a.mask.n != b.mask.n || memcmp(a.mask.p, b.mask.p, a.mask.n)))) SAY("four threads cut another\n");
         if (one) { size_t box[4]; subject_bounds(&a, box); h = hashed(hashed(h, a.mask.p, a.mask.n), box, sizeof box); good++; } else h = hashed(h, why, strlen(why));
         for (uint32_t k = 0; k < 4; k++) { size_t q = next(&s) % file.n; file.p[q] = (uint8_t)next(&s); }
         size_t some = next(&s) % 2 ? file.n : next(&s) % file.n;
-        plate_read(&m, file.p, some, 40, 2, &p, &why);
+        snap_read(&m, file.p, some, 40, 2, &p, &why);
         // The two pictures beside each other.
         ApartGround g = {w, t, sides_side(&m, px[0], on[0], 2), sides_side(&m, px[1], on[1], 2), 3};
         ApartKnown k = {0};
@@ -152,7 +152,7 @@ static int bodies(int n) {
         for (uint32_t k = 0, many = i % 11 == 10 ? 0 : 1 + next(&s) % 6; k < many; k++) piece(&m, &s, &a, k + next(&s) % 2);
         if (!a.at.n) a = mesh_of_tris(&m, (V3s){0}, (Tris){0});
         for (int k = 0; k < 2; k++) piece(&m, &s, &less, 0);
-        BodyOf b = body_asset(&m, NAMES[i % 4], &a, MATS, 3, NULL, (Text){"", 0});
+        BodyOf b = review_asset(&m, NAMES[i % 4], &a, MATS, 3, NULL, (Text){"", 0});
         for (int k = 0; k < 3; k++) {
             Material x = material_plain();
             x.color = three(&s);
@@ -216,7 +216,7 @@ static BodyOf *made_of(Mem *m, uint32_t seed, const char *name) {
     uint32_t s = seed;
     for (uint32_t k = 0; k < 3 && seed; k++) piece(m, &s, a, k);
     if (!seed) *a = mesh_of_tris(m, (V3s){0}, (Tris){0});
-    *b = body_asset(m, name, a, MATS, 3, NULL, (Text){"", 0});
+    *b = review_asset(m, name, a, MATS, 3, NULL, (Text){"", 0});
     for (int k = 0; k < 3; k++) { Material x = material_plain(); x.color = three(&s); material_ready(m, &x, 1); PUSH(m, b->looks, x); }
     return b;
 }

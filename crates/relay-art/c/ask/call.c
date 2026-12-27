@@ -247,7 +247,7 @@ static void named_again(Mem *m, DrawModel *f, const Mesh *own, const RAssetRecip
         while (p < a->parts.n && k + 1 < names.n && !recipe_is(a->parts.p[p].mat, names.p[k])) k++;
         PUSH(m, of, p < a->parts.n ? (uint32_t)k : UINT32_MAX);
     }
-    thing_named(m, f, own, of, names);
+    viewed_named(m, f, own, of, names);
 }
 /// The model asked for, and what it is made of. An asset by its name, or a file.
 static bool model_of(Reader *r, const ThingAsk *t, DrawModel *out, LookMats *mats, Notes *notes) {
@@ -260,7 +260,7 @@ static bool model_of(Reader *r, const ThingAsk *t, DrawModel *out, LookMats *mat
         file = file ? file + 1 : t->of;
         if (b.n && strcasestr(file, ".fbx")) return fail(r, "not in C yet: an .fbx in a picture");
         name = ask_say(r->m, "%.*s", (int)(strlen(file) - 4), file);
-        if (!thing_read(r->m, b.p, b.n, name, out, &look, &unsaid, &why)) return fail(r, strncmp(why, "not in C yet", 12) ? ask_say(r->m, "%s: %s", t->of, why) : why);
+        if (!viewed_read(r->m, b.p, b.n, name, out, &look, &unsaid, &why)) return fail(r, strncmp(why, "not in C yet", 12) ? ask_say(r->m, "%s: %s", t->of, why) : why);
     } else {
         size_t n = strlen(t->of);
         if (n > 5 && !strcmp(t->of + n - 5, ".star")) {
@@ -281,7 +281,7 @@ static bool model_of(Reader *r, const ThingAsk *t, DrawModel *out, LookMats *mat
             const char *near = nearest(r, name, &all);
             return fail(r, near ? ask_say(r->m, "%s makes no %s; did you mean %s?", rel, quoted(r, name), quoted(r, near)) : ask_say(r->m, "%s makes no %s; it makes %s", rel, quoted(r, name), listed(r, &all)));
         }
-        if (!thing_read(r->m, b.p, b.n, name, out, &look, &unsaid, &why)) return fail(r, why);
+        if (!viewed_read(r->m, b.p, b.n, name, out, &look, &unsaid, &why)) return fail(r, why);
         if (again) named_again(r->m, out, &own, a);
     }
     *mats = look_of(&r->look, &look, out->mats.p, out->mats.n, notes);
@@ -427,7 +427,7 @@ bool ask_paired(Mem *m, const void *with, size_t n, const float part[4], const P
     size_t w = print->size[0], h = print->size[1], gap = w / 128 > 2 ? w / 128 : 2, side = place((double)ceilf(mostf((float)w / (part[2] - part[0]), (float)h / (part[3] - part[1]))));
     PlateOf p;
     // Read no finer than it is shown, so that it does not glitter.
-    if (!plate_read(m, with, n, side < 16 ? 16 : side > 16384 ? 16384 : side, threads, &p, why)) return false;
+    if (!snap_read(m, with, n, side < 16 ? 16 : side > 16384 ? 16384 : side, threads, &p, why)) return false;
     *out = print_empty(m, w * 2 + gap, h);
     for (size_t y = 0; y < h; y++) {
         for (size_t x = 0; x < w; x++) {
@@ -449,7 +449,7 @@ bool ask_together(Mem *m, const Bytes *all, size_t n, unsigned threads, Bytes *p
     Plates p = {0};
     LIST(size_t, Sizes);
     Sizes rows = {0};
-    for (size_t i = 0; i < n; i++) { PlateOf one; if (!plate_read(m, all[i].p, all[i].n, wide_, threads, &one, why)) return false; PUSH(m, p, one); }
+    for (size_t i = 0; i < n; i++) { PlateOf one; if (!snap_read(m, all[i].p, all[i].n, wide_, threads, &one, why)) return false; PUSH(m, p, one); }
     for (size_t i = 0; i < n; i++) { if (i % cols == 0) PUSH(m, rows, 4); if (p.p[i].h + 4 > rows.p[rows.n - 1]) rows.p[rows.n - 1] = p.p[i].h + 4; }
     for (size_t i = 0; i < rows.n; i++) high += rows.p[i];
     size[0] = cols * (wide_ + 4);

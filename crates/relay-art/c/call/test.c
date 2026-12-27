@@ -7,7 +7,13 @@
 // run: all ../tests/c_recipe/written.txt
 // run: all ../tests/c_recipe/forged.txt
 // run: all ../tests/c_recipe/worn.txt
+// run: all ../tests/c_recipe/figure.txt
+// run: all ../tests/c_recipe/clip.txt
+// run: all ../tests/c_recipe/robots.txt
 // run: spoil ../tests/c_recipe/calls.txt 6000
+// run: spoil ../tests/c_recipe/figure.txt 3000
+// run: spoil ../tests/c_recipe/clip.txt 3000
+// run: spoil ../tests/c_recipe/robots.txt 300
 // run: spoil ../tests/c_recipe/written.txt 500
 // run: spoil ../tests/c_recipe/forged.txt 3000
 // run: spoil ../tests/c_recipe/worn.txt 3000
@@ -114,8 +120,14 @@ static size_t run(const char *text, size_t n, bool look, const CallHelp *help) {
     mem_close(&m);
     return size;
 }
+/// The bodies a line speaks of, by its first letter.
+static const char *before(Line l) {
+    char c = l.n > 1 && l.p[1] == '.' ? l.p[0] : 0; bool on = l.n > 11 && (!strncmp(l.p, "tex.body(h", 10) || !strncmp(l.p, "tex.body(on=h", 13)), beast = l.n > 11 && !strncmp(l.p, "tex.body(b", 10);
+    return c == 'c' ? "h = Figure(\"SK_H\").human()\nc = h.clip(\"Own\")\n" : c == 'h' || on ? "h = Figure(\"SK_H\").human()\n" : c == 'b' || beast ? "b = Figure(\"SK_B\").beast(\"wolf\")\n"
+        : c == 'r' ? "r = Figure(\"SK_R\")\n" : c == 'm' && l.n > 8 && !strncmp(l.p, "m.robot(", 8) ? "m = Figure(\"SK_M\").robot(\"drone\", tris=13000, number=\"\").clip(\"Own\", fps=10)\n" : "";
+}
 static size_t one(const All *all, Line l, bool look, char *room, size_t cap) {
-    int n = all->calls ? snprintf(room, cap, "%skeep(%.*s)\n", BEFORE, (int)l.n, l.p) : snprintf(room, cap, "%.*s\n", (int)l.n, l.p);
+    int n = all->calls ? snprintf(room, cap, "%s%skeep(%.*s)\n", BEFORE, before(l), (int)l.n, l.p) : snprintf(room, cap, "%.*s\n", (int)l.n, l.p);
     return run(room, (size_t)n < cap ? (size_t)n : cap - 1, look, &HELP);
 }
 enum { ROOM = 1 << 16 };
@@ -145,7 +157,7 @@ int main(int n, char **a) {
     } else if (!strcmp(a[1], "all")) {
         every(&all, &good, &bytes);
         // With nobody to ask, what asks says that it cannot.
-        for (size_t i = 0; i < all.n; i++) { static const CallHelp NONE; char *room = malloc(ROOM); if (!room) return 1; int k = snprintf(room, ROOM, "%skeep(%.*s)\n", BEFORE, (int)all.line[i].n, all.line[i].p); run(room, (size_t)k < ROOM ? (size_t)k : ROOM - 1, false, &NONE); free(room); }
+        for (size_t i = 0; i < all.n; i++) { static const CallHelp NONE; char *room = malloc(ROOM); if (!room) return 1; int k = snprintf(room, ROOM, "%s%skeep(%.*s)\n", BEFORE, before(all.line[i]), (int)all.line[i].n, all.line[i].p); run(room, (size_t)k < ROOM ? (size_t)k : ROOM - 1, false, &NONE); free(room); }
         printf("%zu recipes, %zu ran, %zu bytes said\n", all.n, good, bytes);
     } else {
         char *room = malloc(ROOM), *text = malloc(ROOM);

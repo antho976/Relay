@@ -141,7 +141,7 @@ const Way *recipe_way_double(void); const Way *recipe_way_D2(void); const Way *r
 void recipe_say(Mem *m, Bytes *to, const Way *w, const void *of);
 Text recipe_debug(Mem *m, const Way *w, const void *of);
 /// The thing again from what `{:?}` printed of it: how a part whose C is not there yet can be answered by the Rust. False: it is no such
-/// text, or holds JSON.
+/// text, or holds JSON that says something.
 bool recipe_read(Mem *m, const Way *w, Text from, void *out);
 /// As serde writes it, which is what the keys of the cache are made from.
 void recipe_json(JsonOut *to, const Way *w, const void *of);
@@ -168,6 +168,7 @@ bool recipe_large(const RShape *s);                             // world::large
 double recipe_shade(const RShape *s);                           // world::shade
 RUv recipe_uv(const RShape *s);                                 // model::uv_of
 bool recipe_is_fine(const RShape *s);                           // sculpt::is_fine
+RU32Opt recipe_usual(const RShape *s);                         // how many triangles a stone wants which nobody asked a number of
 bool recipe_said(const RShape *s);                              // sculpt::said
 bool recipe_fine(const RShape *s, RU32Opt *tris);               // sculpt::fine, whether there is one and its triangles
 RShape recipe_shared(Mem *m, const RShape *s, uint32_t by);     // sculpt::shared, as a new shape

@@ -468,7 +468,7 @@ static bool read_in(File *f, const char *name, DrawModel *out, Look *look, Notes
     }
     return one(f, name, &all, &pieces, look, out);
 }
-bool thing_read(Mem *m, const void *file, size_t n, const char *name, DrawModel *out, Look *look, Notes *notes, const char **why) {
+bool viewed_read(Mem *m, const void *file, size_t n, const char *name, DrawModel *out, Look *look, Notes *notes, const char **why) {
     const uint8_t *b = file;
     Mem own;
     mem_open(&own);
@@ -500,7 +500,7 @@ static void mid(const Mesh *m, size_t t, int64_t c[3]) {
     for (int k = 0; k < 3; k++) { double s = 0.; for (size_t j = 0; j < 3; j++) s += (double)AT(m->at, AT(m->corners, t * 3 + j)).c[k]; c[k] = whole(round(s * 3e4)); }
 }
 static uint64_t by_mid(const int64_t c[3]) { uint64_t h = 0; for (int k = 0; k < 3; k++) { h = (h ^ (uint64_t)c[k]) * 0x9e3779b97f4a7c15ull; h ^= h >> 31; } return h; }
-void thing_named(Mem *m, DrawModel *a, const Mesh *own, Ids of, DrawNames names) {
+void viewed_named(Mem *m, DrawModel *a, const Mesh *own, Ids of, DrawNames names) {
     size_t n = faces_of(own), room = 16;
     if (own->corners.n != n * 3 || !names.n) return;
     Mem mine;

@@ -86,5 +86,6 @@ fn one_that_is_asked_for() {
     for call in all.split(';') {
         let done = std::panic::catch_unwind(|| both::hands(call, &said(call).expect("no such pair"), &f, &mut seed(3)));
         println!("{call}: {:?}", done.map_err(|_| "differs"));
+        println!("so far {:?} s", both::TOOK.lock().unwrap());
     }
 }

@@ -258,7 +258,7 @@ static void drone(Body *p, const char *what, float u, const Ctx *c) {
 static void spider(Body *p, const char *what, float u, const Ctx *c) {
     Mem *m = p->m;
     float k = c->k;
-    size_t legs = kit_ways(c->legs).n;
+    size_t legs = chassis_ways(c->legs).n;
     V3 body;
     V3 lean;
     Feet feet = {0};
@@ -341,7 +341,7 @@ static void spider(Body *p, const char *what, float u, const Ctx *c) {
         dark(p, go(u, 0.10f, 0.13f) * 0.5f + go(u, 0.20f, 0.23f) * 0.5f);
         float slid = go(u, 0.83f, 0.92f);
         LEGS(i, s, d) {
-            float w = rad(kit_ways(c->legs).p[i - 1]);
+            float w = rad(chassis_ways(c->legs).p[i - 1]);
             float far = i == 2 && d < 0.f ? 0.115f * k * slid : 0.f;
             // It gives, jerks up and comes down further out.
             float up = far > 0.f ? 0.045f * k * sqrtf(mostf(sinf(FPI * slid), 0.f)) : 0.f;

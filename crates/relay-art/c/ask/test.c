@@ -152,7 +152,7 @@ static int files(int n) {
         // Most often in its words, which are at its beginning.
         for (uint32_t t = (uint32_t)i % 5; t; t--) AT(b, next(&s) % (next(&s) % 4 ? 1500 : b.n)) = (uint8_t)(next(&s) % 3 ? '0' + next(&s) % 10 : next(&s));
         if (i % 7 == 6) b.n = next(&s) % b.n;
-        if (thing_read(&o, b.p, b.n, "x", &a, &look, &notes, &why)) { good++; h = hashed(h, a.mesh.at.p, a.mesh.at.n * 12); }
+        if (viewed_read(&o, b.p, b.n, "x", &a, &look, &notes, &why)) { good++; h = hashed(h, a.mesh.at.p, a.mesh.at.n * 12); }
         else if (!why || !*why) SAY("refused without a reason\n");
         else h = hashed(h, why, strlen(why));
         mem_close(&o);

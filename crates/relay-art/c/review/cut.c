@@ -563,7 +563,7 @@ static V3s smaller(Mem *m, const PlateOf *p, float side, size_t *w, size_t *h, f
     *k = mostf((float)more_of(p->w, p->h) / side, 1.f);
     *w = more_of(to_place((float)p->w / *k), 8);
     *h = more_of(to_place((float)p->h / *k), 8);
-    Rgbas px = plate_shrink(m, p->w, p->h, p->px.p, (size_t[2]){*w, *h}, threads);
+    Rgbas px = snap_shrink(m, p->w, p->h, p->px.p, (size_t[2]){*w, *h}, threads);
     V3s out = {0};
     SIZED(m, out, px.n);
     subject_labs(px.p, px.n, threads, out.p);
@@ -651,7 +651,7 @@ bool subject_shares(const V2s *all) {
 typedef struct { const PlateOf *p; const Json *of; bool shares; } Named;
 static Spot named(const Named *n, const char *name) {
     V2 at;
-    return spot(json_get(n->of, name), &at) ? (Spot){true, plate_place(n->p, at, n->shares)} : (Spot){0};
+    return spot(json_get(n->of, name), &at) ? (Spot){true, snap_place(n->p, at, n->shares)} : (Spot){0};
 }
 static Spot or_else(Spot a, Spot b) { return a.is ? a : b; }
 static Spot between(Spot a, Spot b) { return a.is && b.is ? (Spot){true, {{(a.at.c[0] + b.at.c[0]) / 2.f, (a.at.c[1] + b.at.c[1]) / 2.f}}} : or_else(a, b); }
@@ -865,7 +865,7 @@ static bool found(Mem *m, Mem *own, const PlateOf *p, const Json *says, const vo
     Flags on = {0};
     if (file) {
         PlateOf q;
-        if (!plate_read(own, file, bytes, w > h ? w : h, threads, &q, why)) { *why = ask_say(m, "mask: %s", *why); return false; }
+        if (!snap_read(own, file, bytes, w > h ? w : h, threads, &q, why)) { *why = ask_say(m, "mask: %s", *why); return false; }
         if (fabsf((float)q.w / (float)q.h - (float)w / (float)h) > 0.02f) {
             *why = ask_say(m, "the mask is %zu x %zu and the picture %zu x %zu: they should be of one shape", q.w, q.h, w, h);
             return false;
@@ -889,7 +889,7 @@ static bool found(Mem *m, Mem *own, const PlateOf *p, const Json *says, const vo
         for (size_t i = 0; good && i < v->n; i++) { good = spot(json_at(v, i), &at); PUSH(own, raw, at); }
         if (!good) { *why = "polygon is [[x, y], [x, y], [x, y], ...] round the subject"; return false; }
         bool sh = subject_shares(&raw);
-        for (size_t i = 0; i < raw.n; i++) raw.p[i] = plate_place(p, raw.p[i], sh);
+        for (size_t i = 0; i < raw.n; i++) raw.p[i] = snap_place(p, raw.p[i], sh);
         on = inside(own, &raw, w, h);
         if (some(&on) < 0.002f) { *why = "the polygon holds nothing of the picture: its places are pixels of the file, or shares of it from 0 to 1"; return false; }
         return done(m, out, p, &on, "polygon", 0.9f, NULL);
@@ -909,7 +909,7 @@ static bool found(Mem *m, Mem *own, const PlateOf *p, const Json *says, const vo
         if (a.n != 4) { *why = "box is [left, top, right, bottom]"; return false; }
         V2 ends[2] = {{{a.p[0], a.p[1]}}, {{a.p[2], a.p[3]}}};
         bool sh = subject_shares(&(V2s){ends, 2, 2});
-        V2 lo = plate_place(p, ends[0], sh), hi = plate_place(p, ends[1], sh);
+        V2 lo = snap_place(p, ends[0], sh), hi = snap_place(p, ends[1], sh);
         if (hi.c[0] - lo.c[0] < 4.f || hi.c[1] - lo.c[1] < 4.f || lo.c[0] > (float)w || lo.c[1] > (float)h) {
             *why = "box is [left, top, right, bottom] in the file's pixels, or in shares of it from 0 to 1";
             return false;

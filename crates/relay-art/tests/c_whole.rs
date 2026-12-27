@@ -206,5 +206,6 @@ fn every_asset_is_the_same() {
     }
     println!("{good} things the same, {files} files, {bytes} bytes; {packed} only packed otherwise; {wrongs} wrong ones told the same; {} unlike", bad.len());
     later.iter().for_each(|(w, n)| println!("  {n:4} {w}"));
+    assert!(good + wrongs + packed + bad.len() > 0 || !later.is_empty(), "nothing called {want:?} {some:?} was found: nothing was compared");
     assert!(bad.is_empty(), "{} unlike:\n{}", bad.len(), bad.join("\n"));
 }

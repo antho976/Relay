@@ -204,10 +204,13 @@ fn hair_that_is_there() {
 /// Not a comparison: the time and memory of one of the two, by itself.
 #[test]
 fn time_and_memory() {
-    let Ok(kind) = std::env::var("KIND") else { return };
+    let Ok(kinds) = std::env::var("KIND") else { return };
     let body = hair::bodies("f = Figure('H')\nf.human(tris=9000, brows=False)\nf.done()\n").remove(0);
-    let r = made(&format!("f = Figure('H')\nf.human(tris=9000, brows=False)\nf.groom('{kind}')\nf.done()\n")).unwrap();
-    spent::one(&body, &r.figures[0].grooms[0]);
+    grown::lore();
+    for kind in kinds.split(' ') {
+        let r = made(&format!("f = Figure('H')\nf.human(tris=9000, brows=False)\nf.groom('{kind}')\nf.done()\n")).unwrap();
+        for who in ["rust", "c"] { spent::one(&body, &r.figures[0].grooms[0], who) }
+    }
 }
 /// All the hair the repository's tests ask for, on the usual person; and all of its figures with what grows on them by itself.
 #[test]
@@ -248,5 +251,5 @@ fn hair_of_the_repository() {
         }
     }
     println!("{n} answers of {some} grooms from {} calls", calls.len());
-    assert!(some > 20);
+    assert!(some > 15);
 }

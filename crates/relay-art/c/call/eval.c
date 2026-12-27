@@ -7,7 +7,7 @@ static Val later(Star *s, Val self, const Val *a, const Native *of) {
     return call_later(s, of->more ? call_say(s, "%s.%s", (const char *)of->more, of->name) : of->name);
 }
 typedef struct { const char *space; const Native *of; const size_t *n; } Filled;
-static const Filled FILLED[] = {{"solid", call_SOLIDS, &call_N_SOLIDS}, {"physics", call_PHYSICS, &call_N_PHYSICS}, {"tex", call_TEXS, &call_N_TEXS}, {"tex", call_BODIES, &call_N_BODIES}, {"solid", call_MODELS, &call_N_MODELS}, {"cloth", call_CLOTHS, &call_N_CLOTHS}, {"cloth", call_SEWS, &call_N_SEWS}, {"tex", call_SUITS, &call_N_SUITS}, {"path", call_PATHS, &call_N_PATHS}, {"world", call_WORLDS, &call_N_WORLDS}, {"room", call_ROOMS, &call_N_ROOMS}, {"forge", call_FORGES, &call_N_FORGES}, {"forge", call_FORGED, &call_N_FORGED}, {"forge", forged_ARMS, &forged_N_ARMS}, {"forge", call_CARRIED, &call_N_CARRIED}, {"forge", call_ROBOTS, &call_N_ROBOTS}};
+static const Filled FILLED[] = {{"solid", call_SOLIDS, &call_N_SOLIDS}, {"physics", call_PHYSICS, &call_N_PHYSICS}, {"tex", call_TEXS, &call_N_TEXS}, {"tex", call_BODIES, &call_N_BODIES}, {"solid", call_MODELS, &call_N_MODELS}, {"path", call_PATHS, &call_N_PATHS}, {"world", call_WORLDS, &call_N_WORLDS}, {"world", call_PLACES, &call_N_PLACES}, {"room", call_ROOMS, &call_N_ROOMS}, {"forge", call_FORGES, &call_N_FORGES}, {"forge", call_FORGED, &call_N_FORGED}, {"forge", forged_ARMS, &forged_N_ARMS}, {"forge", call_CARRIED, &call_N_CARRIED}, {"forge", call_ROBOTS, &call_N_ROBOTS}, {"cloth", call_CLOTHS, &call_N_CLOTHS}, {"cloth", call_SEWS, &call_N_SEWS}, {"tex", call_SUITS, &call_N_SUITS}};
 
 static void give(Star *s) {
     for (size_t i = 0; i < call_ALONE.n; i++) {
