@@ -320,7 +320,10 @@ LIST(Planed, Planeds);
 typedef struct { bool is; Offs v; } Lined;
 LIST(Lined, Lineds);
 /// Lists are kept from one lot of places to the next with their room; the numbers say how many of each are of this lot.
-struct Had { Dones done; Rows rows; Spots spots; FlatRows flats; Planeds planed; Lineds lines; size_t n_done, n_rows, n_spots, n_flats, n_planed; };
+/// What a part above keeps for a lot.
+typedef struct { const void *who; void *p; size_t cap; bool is; } Keeping;
+LIST(Keeping, Keepings);
+struct Had { Keepings keepings; Dones done; Rows rows; Spots spots; FlatRows flats; Planeds planed; Lineds lines; size_t n_done, n_rows, n_spots, n_flats, n_planed; };
 
 void batch_open(Batch *b) {
     memset(b, 0, sizeof *b);
@@ -334,6 +337,7 @@ void batch_clear(Batch *b) {
     struct Had *h = b->had;
     h->n_done = h->n_rows = h->n_spots = h->n_flats = h->n_planed = 0;
     for (size_t i = 0; i < h->lines.n; i++) AT(h->lines, i).is = false;
+    for (size_t i = 0; i < h->keepings.n; i++) AT(h->keepings, i).is = false;
 }
 
 /// The next of a kind of row that is free, as long as the batch.
@@ -346,6 +350,20 @@ void batch_give(Batch *b, size_t rows) { struct Had *h = b->had; h->n_rows = row
 Floats batch_row(Batch *b, size_t wide) { struct Had *h = b->had; return NEXT(h->rows, h->n_rows, Floats, wide); }
 V3s batch_places(Batch *b, size_t wide) { struct Had *h = b->had; return NEXT(h->spots, h->n_spots, V3s, wide); }
 V2s batch_flats(Batch *b) { struct Had *h = b->had; return NEXT(h->flats, h->n_flats, V2s, 1); }
+
+void *batch_kept(Batch *b, const void *who, size_t each, bool *fresh) {
+    struct Had *h = b->had;
+    size_t i = 0;
+    while (i < h->keepings.n && AT(h->keepings, i).who != who) i++;
+    if (i == h->keepings.n) PUSH(&b->mem, h->keepings, (Keeping){.who = who});
+    Keeping *k = &AT(h->keepings, i);
+    // Counted in eights, so that a list asked for with things of another size is still long enough.
+    size_t want = (b->p.n * each + 7) / 8;
+    if (want > k->cap || !k->p) k->p = mem_grow(&b->mem, k->p, &k->cap, want + 1, 8);
+    *fresh = !k->is;
+    k->is = true;
+    return k->p;
+}
 
 bool batch_boards(Batch *b, const Scene *s, double wide, Boards *out) {
     if (!s->tiled && !s->above.boards) return false;
