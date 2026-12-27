@@ -92,6 +92,9 @@ fn built(m: M, r: &Robot) -> *const CBuilt { unsafe { mech_built(m, &give(r), &N
 fn robot(kind: &str, height: f64, tris: u32, number: &str, legs: u32) -> Robot { Robot { kind: kind.into(), height, tris, number: number.into(), legs } }
 fn usual() -> Vec<Robot> { KINDS.iter().filter(|k| wanted(k.name)).map(|k| robot(k.name, k.height, k.tris, "07", 8)).collect() }
 
+/// The Rust keeps the last four it built: more at once, and each part of one builds it again.
+fn few<T: Send>(f: impl FnOnce() -> T + Send) -> T { rayon::ThreadPoolBuilder::new().num_threads(3).build().unwrap().install(f) }
+
 /// Every kind: at sizes, as fine as it may be, numbers, legs; a few of each together, not all with all.
 fn all() -> Vec<Robot> {
     let mut v = usual();
@@ -107,7 +110,7 @@ fn all() -> Vec<Robot> {
 
 #[test]
 fn builds() {
-    let n: Vec<[usize; 4]> = all().par_iter().map(|r| {
+    let n: Vec<[usize; 4]> = few(|| all().par_iter().map(|r| {
         let what = format!("{r:?}");
         let mut mem = Mem::new();
         let m = &raw mut *mem;
@@ -136,7 +139,7 @@ fn builds() {
             assert_eq!(p.stuff(), text(unsafe { mech_made_of(&CPieceOf { robot: give(r), piece }, y) }));
         }
         [x.bones.len(), x.parts.len(), points, made]
-    }).collect();
+    }).collect());
     let s = |k: usize| n.iter().map(|x| x[k]).sum::<usize>();
     println!("{} robots: {} bones, {} parts, {} points, {} meshes", n.len(), s(0), s(1), s(2), s(3));
 }
@@ -173,7 +176,7 @@ fn moving() {
     let mut who = usual();
     for k in KINDS.iter().filter(|k| wanted(k.name)) { for x in [0.1, 10.] { who.push(robot(k.name, k.height * x, 1, "", 8)) } }
     if wanted("spider") { for l in [4, 6] { who.push(robot("spider", 1.2, 1, "", l)) } }
-    let n: Vec<[usize; 5]> = who.par_iter().map(|r| {
+    let n: Vec<[usize; 5]> = few(|| who.par_iter().map(|r| {
         let (mut mem, mut keep, mut n) = (Mem::new(), Keep::default(), [0; 5]);
         let m = &raw mut *mem;
         let (x, y) = (r.built(), built(m, r));
@@ -213,7 +216,7 @@ fn moving() {
             n[2] += 1; n[3] += rc.frames.len();
         } }
         n
-    }).collect();
+    }).collect());
     let s = |k: usize| n.iter().map(|x| x[k]).sum::<usize>();
     println!("{} robots: {} clips of {} keys; {} laid, {} frames; {} boxes", n.len(), s(0), s(1), s(2), s(3), s(4));
 }
@@ -237,7 +240,7 @@ fn others() {
 fn painted() {
     let span = || Span { line: 3, col: 5, ..Span::default() };
     let coat = |i: usize, k: u32| { let c = paint::COATS[i % 10]; let h = |s: &str| relay_art::tex::mats::hex(s).unwrap(); paint::Coat { paint: h(c.1), trim: h(c.2), mark: h(c.3), glow: h(paint::GLOWS[i % 6].1), wear: [0.35, 0., 1., 0.62][i % 4], dirt: [0.35, 1., 0., 0.2][(i / 4 + i) % 4], seed: [1, 0, 77, u32::MAX / 9][i % 4], size: [None, Some(256), Some(1024), Some(4096)][(k as usize + i) % 4] } };
-    let n: Vec<[usize; 2]> = all().par_iter().enumerate().map(|(at, r)| {
+    let n: Vec<[usize; 2]> = few(|| all().par_iter().enumerate().map(|(at, r)| {
         let mut n = [0; 2];
         let mut mem = Mem::new();
         let m = &raw mut *mem;
@@ -258,7 +261,7 @@ fn painted() {
             assert_eq!(paint::glow(&c), text(unsafe { mech_glow(m, &k) }));
         }
         n
-    }).collect();
+    }).collect());
     println!("{} paints and lights, {} letters", n.iter().map(|x| x[0]).sum::<usize>(), n.iter().map(|x| x[1]).sum::<usize>());
 }
 
