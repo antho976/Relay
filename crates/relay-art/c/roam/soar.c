@@ -9,7 +9,7 @@ LIST(FlyLeg, FlyLegs);
 typedef struct { float up, pitch, bank, beat, wide, shut, tuck, crouch; } Soar;
 static Pose moment(Mem *m, const Gear *g, const Figure *f, size_t pelvis, FlyLegs legs, float size, const Soar *a) {
     Pose p = rig_rest(m, f);
-#define GIVE(j, q) limb_give(g->rest, p, j, q)
+#define GIVE(j, q) member_give(g->rest, p, j, q)
 #define X(d) turn_by(XWAY, d)
 #define Y(d) turn_by(YWAY, d)
 #define Z(d) turn_by(ZWAY, d)
@@ -51,8 +51,8 @@ static Pose moment(Mem *m, const Gear *g, const Figure *f, size_t pelvis, FlyLeg
         const V3 way = unit(l->fore ? v3(0.10f * signf(side), 0.10f + sway, -1.f) : v3(0.12f * signf(side), 0.85f + sway, -0.62f));
         V3 to;
         for (int k = 0; k < 3; k++) { to.c[k] = hip.c[k] + way.c[k] * far; to.c[k] = stood.c[k] + (to.c[k] - stood.c[k]) * a->tuck; }
-        limb_bend(f, p, l->of, to, NULL, 1.f, 0.f);
-        limb_turned(f, p, l->of[2], quat_norm(quat_mul(X(a->tuck * (l->fore ? 62.f : 74.f)), AT(g->rest, l->of[2]).r)), 1.f);
+        member_bend(f, p, l->of, to, NULL, 1.f, 0.f);
+        member_turned(f, p, l->of[2], quat_norm(quat_mul(X(a->tuck * (l->fore ? 62.f : 74.f)), AT(g->rest, l->of[2]).r)), 1.f);
     }
     return p;
 }
@@ -66,7 +66,7 @@ static const char *plain32(Mem *m, float x) {                               // a
 bool soar_fly(Mem *m, const Figure *f, Clip *c, const RRoam *r, bool fresh, const char **why) {
     static const char *const FLIES[5] = {"hover", "flap", "glide", "take_off", "land"}, *const FEET[4] = {"forefoot_l", "forefoot_r", "foot_l", "foot_r"};
     const Gear g = wings_new(m, f);
-    const char *said = limb_text(m, r->part);
+    const char *said = member_text(m, r->part);
     if (!strcmp(said, "forward")) said = "flap";
     int is = -1;
     for (int i = 0; i < 5; i++) if (!strcmp(said, FLIES[i])) is = i;
@@ -79,14 +79,14 @@ bool soar_fly(Mem *m, const Figure *f, Clip *c, const RRoam *r, bool fresh, cons
     for (int i = 0; i < 4; i++) {
         // One whose arms are its wings has none before.
         FlyLeg l = {.fore = i < 2};
-        const size_t j = limb_find(names, FEET[i]), mid = j == NO_BONE ? NO_BONE : AT(f->joints, j).parent, top = mid == NO_BONE ? NO_BONE : AT(f->joints, mid).parent;
+        const size_t j = member_find(names, FEET[i]), mid = j == NO_BONE ? NO_BONE : AT(f->joints, j).parent, top = mid == NO_BONE ? NO_BONE : AT(f->joints, mid).parent;
         if (j == NO_BONE && l.fore) continue;
         if (j == NO_BONE) { *why = rig_words(m, "fly() found no %s", FEET[i]); return false; }
         if (top == NO_BONE) { *why = "a foot needs a leg"; return false; }
         l.of[0] = top; l.of[1] = mid; l.of[2] = j;
         PUSH(m, legs, l);
     }
-    const size_t pelvis = limb_find(names, "pelvis");
+    const size_t pelvis = member_find(names, "pelvis");
     if (pelvis == NO_BONE) { *why = "fly() found no pelvis"; return false; }
     const float size = AT(g.rest, pelvis).t.c[2] / 0.85f, slow = sqrtf(withinf(size / 0.8f, 0.1f, 6.f));
     const bool once = what == TAKE_OFF || what == LANDS;
@@ -121,7 +121,7 @@ bool soar_fly(Mem *m, const Figure *f, Clip *c, const RRoam *r, bool fresh, cons
         AT(p, 0) = trs_then(&go, &AT(p, 0));
         PUSH(m, frames, p);
     }
-    if (c->looped && !r->travel) frames.p[frames.n - 1] = limb_copy(m, frames.p[base]);
+    if (c->looped && !r->travel) frames.p[frames.n - 1] = member_copy(m, frames.p[base]);
     const float begin = (float)base / c->fps;
     c->frames = frames;
     c->roam.goes = r->travel ? v3(0.f, 0.f, 0.f) : v3(0.f, -speed * end, 0.f);

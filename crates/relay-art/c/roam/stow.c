@@ -135,7 +135,7 @@ void stow_onto(Mem *m, const Stowed *s, const Doll *d, Pose p) {
 }
 /// Back in the hand as it is at rest.
 Pose stow_held(Mem *m, const Stowed *s, const Doll *d, int k, Pose p) {
-    Pose o = limb_copy(m, p);
+    Pose o = member_copy(m, p);
     if (!d->has_arm[k]) return o;
     const size_t hand = d->arms[k][2];
     for (size_t j = 0; j < o.n; j++) if (j != hand && rig_under(d->f, j, hand) && rig_under(d->f, s->bone, j)) o.p[j] = AT(d->f->joints, j).rest;
@@ -172,21 +172,21 @@ Poses stow_goes(Mem *m, const Stowed *s, const Doll *d, int k, Pose held, Pose t
     const float size = d->size, g_ = SIDE_OF(k);
     // Where the thing is from the hand, and the hand from it.
     const Trs seen = plain(trs_from(&AT(d->rest, s->bone), &AT(d->rest, arm[2]))), here = TRS_HERE, back = trs_from(&here, &seen);
-    held = limb_copy(m, held);
+    held = member_copy(m, held);
     AT(held, 0) = AT(then, 0);
-    const Trs from = limb_at(f, held, arm[2]), to = limb_at(f, then, arm[2]);
+    const Trs from = member_at(f, held, arm[2]), to = member_at(f, then, arm[2]);
     const Quat unrest = quat_inv(AT(d->rest, arm[2]).r);
 #define OF(q) quat_norm(quat_mul(q, unrest))
 #define FROM_IT(x, y, z) add(shoulder, quat_turn(chest, mul(v3(g_ * (x), y, z), size)))
 #define WAY(x, y, z) quat_turn(chest, unit(v3(g_ * (x), y, z)))
     for (size_t i = 0; i < n; i++) {
         const float u = (float)i / (float)n;
-        Pose o = limb_copy(m, held);
+        Pose o = member_copy(m, held);
         for (size_t j = 0; j < o.n; j++) o.p[j] = trs_mix(&held.p[j], &AT(then, j), ease(u));
         AT(o, 0) = AT(then, 0);
         // The chest gives way to it.
         const float lean = ease(u / UP) * (1.f - ease((u - OFF) / (1.f - OFF)));
-        limb_give(d->rest, o, s->on, quat_norm(quat_mul(turn_by(ZWAY, -g_ * 9.f * lean), turn_by(XWAY, 7.f * lean))));
+        member_give(d->rest, o, s->on, quat_norm(quat_mul(turn_by(ZWAY, -g_ * 9.f * lean), turn_by(XWAY, 7.f * lean))));
         Pose g = rig_where(m, f, o);
         const Quat chest = quat_norm(quat_mul(AT(g, s->on).r, quat_inv(AT(d->rest, s->on).r)));
         const V3 shoulder = AT(g, arm[0]).t;
@@ -211,18 +211,18 @@ Poses stow_goes(Mem *m, const Stowed *s, const Doll *d, int k, Pose held, Pose t
         const V3 along = unit(v);
         V3 out = unit(limb_along3(bends, (double)u, -1.)), fore, side;
         out = unit(sub(out, mul(along, dot(out, along))));
-        aloft_fore(d, k, along, far, out, &fore, &side);
+        airborne_fore(d, k, along, far, out, &fore, &side);
         const V3 hand = add(shoulder, mul(along, far));
         Turned t = {.s = s, .d = d, .k = k, .u = u, .fore = side, .over = quat_turn(chest, v3(g_ * 0.5f, 0.f, 1.f)), .from = OF(from.r), .to = OF(to.r), .hangs = OF(hangs), .last = OF(last.r)};
         if (s->has_head) t.head = sub(trs_point(&AT(g, s->head), s->mid), hand);
         doll_reach(d, o, k, hand, out, side, (Turning){&t, hand_turned});
         const float gone = ease((u - ON) / (OFF - ON));
         // Where the hand does not quite get it there, it is slid the rest.
-        Pose there = limb_copy(m, o);
+        Pose there = member_copy(m, o);
         stow_onto(m, s, d, there);
         o = stow_held(m, s, d, k, o);
         if (gone > 0.f && gone < 1.f) {
-            Trs a = limb_at(f, o, s->bone), b = limb_at(f, there, s->bone), x = trs_mix(&a, &b, gone);
+            Trs a = member_at(f, o, s->bone), b = member_at(f, there, s->bone), x = trs_mix(&a, &b, gone);
             set(m, s, d, there, &x);
         }
         PUSH(m, all, gone <= 0.f ? o : there);

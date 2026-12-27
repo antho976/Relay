@@ -29,7 +29,7 @@ static float lowest(const Loose *l, Pose p, Ats joints, Ids skin) {
     Trs by[32];
     float low = FLT_MAX;
     size_t many = joints.n < 32 ? joints.n : 32;
-    for (size_t k = 0; k < many; k++) { Trs g = limb_at(l->f, p, joints.p[k]), in = trs_from(&TRS_HERE, &AT(l->rest, joints.p[k])); by[k] = trs_then(&g, &in); }
+    for (size_t k = 0; k < many; k++) { Trs g = member_at(l->f, p, joints.p[k]), in = trs_from(&TRS_HERE, &AT(l->rest, joints.p[k])); by[k] = trs_then(&g, &in); }
     for (size_t i = 0; i < skin.n; i++) {
         size_t v = skin.p[i], j = AT(l->f->skin, v).c[0].bone, k = 0;
         while (k < many && joints.p[k] != j) k++;
@@ -59,11 +59,11 @@ static Eased eased_need(const Loose *l, Floats need, int64_t r) {
 static void press_one(const Loose *l, const Digits *flat, const Digits *back, Pose p, int k, float x) {
     float by[5] = {0.f, 0.f, 0.f, 0.f, 0.f};
     by[k] = leastf(x, 1.f);
-    hand_onto(l->h, l->f, l->rest, p, flat, by);
+    fingers_onto(l->h, l->f, l->rest, p, flat, by);
     if (!(x > 1.f)) return;
-    Digits d = hand_mix(flat, back, x - 1.f);
+    Digits d = fingers_mix(flat, back, x - 1.f);
     by[k] = 1.f;
-    hand_onto(l->h, l->f, l->rest, p, &d, by);
+    fingers_onto(l->h, l->f, l->rest, p, &d, by);
 }
 static int64_t frames_of(double x) { int64_t r = whole(round(x)); return r > 1 ? r : 1; }
 /// Fingers that would go into the floor lie out flat on it, or bent back from it, each by as much as it needs, eased in and out.
@@ -75,14 +75,14 @@ static void press_down(const Loose *l) {
     const Figure *f = l->f;
     float floor_ = stage->floor, fps = l->c->fps;
     Digits flat = {0}, back;
-    hand_ready("flat", &flat);
+    fingers_ready("flat", &flat);
     back = flat;
     for (int k = 1; k < 5; k++) back.c[k][0] = -46.f;
     Poses frames = l->c->frames;
     size_t n = frames.n;
     Flags near = {0};
     bool any = false;
-    for (size_t i = 0; i < n; i++) { bool is = limb_at(f, frames.p[i], h->joint).t.c[2] < floor_ + 0.24f * h->k; PUSH(m, near, is); any |= is; }
+    for (size_t i = 0; i < n; i++) { bool is = member_at(f, frames.p[i], h->joint).t.c[2] < floor_ + 0.24f * h->k; PUSH(m, near, is); any |= is; }
     if (!any) return;
     Ats all_joints = {0};
     Ids all_skin = {0};
@@ -118,7 +118,7 @@ static void press_down(const Loose *l) {
     }
     // What no bend takes out the arm does: the hand as much higher.
     size_t arm[3];
-    if (!limb_of(f, h->joint, arm)) return;
+    if (!member_of(f, h->joint, arm)) return;
     for (size_t v = 0; v < f->skin.n; v++) if (has(all_joints, f->skin.p[v].c[0].bone)) PUSH(m, all_skin, (uint32_t)v);
     Floats deep = {0};
     bool some = false;
@@ -128,9 +128,9 @@ static void press_down(const Loose *l) {
     for (size_t i = 0; i < n; i++) {
         float x = e.sum.p[i] * e.own.p[i];
         if (x < 1e-5f) continue;
-        Trs g = limb_at(f, frames.p[i], h->joint);
-        limb_bend(f, frames.p[i], arm, add(g.t, v3(0.f, 0.f, x / e.all)), NULL, 1.f, 0.f);
-        limb_turned(f, frames.p[i], h->joint, g.r, 1.f);
+        Trs g = member_at(f, frames.p[i], h->joint);
+        member_bend(f, frames.p[i], arm, add(g.t, v3(0.f, 0.f, x / e.all)), NULL, 1.f, 0.f);
+        member_turned(f, frames.p[i], h->joint, g.r, 1.f);
     }
 }
 
@@ -149,7 +149,7 @@ static void thrown(const Loose *l, Ours ours) {
     Quats turned = {0};
     Floats bends = {0}, raw = {0}, push = {0}, out = {0};
     for (size_t i = 0; i < n; i++) {
-        Trs g = limb_at(f, frames.p[i], h->joint);
+        Trs g = member_at(f, frames.p[i], h->joint);
         Quat q = quat_mul(g.r, quat_inv(h->rest.r));
         PUSH(m, at, add(g.t, quat_turn(q, mul(h->ahead, h->long_ * 1.5f))));
         PUSH(m, turned, q);
@@ -210,7 +210,7 @@ static void thrown(const Loose *l, Ours ours) {
                 float bent = 2.f * to_degrees(atan2f(dot(v3(r.c[0], r.c[1], r.c[2]), d->flex), r.c[3])) + d->rest[(size_t[3]){0, 2, 3}[which]];
                 float by = by_ * THROWN[k] * (float[3]){1.f, 1.25f, 0.7f}[which];
                 float room = by > 0.f ? withinf((70.f - bent) / 45.f, 0.06f, 1.f) : withinf((bent + 8.f) / 30.f, 0.10f, 1.f);
-                limb_give(l->rest, frames.p[i], j, turn_by(d->flex, by * room));
+                member_give(l->rest, frames.p[i], j, turn_by(d->flex, by * room));
             }
         }
     }
@@ -229,7 +229,7 @@ void loose_lay(Mem *mem, const Figure *f, Clip *c, Pose rest, float fist, bool l
         Hand h;
         const char *why;
         Pose local = rig_rest(m, f), was = {0};
-        if (!hand_of(m, f, side ? "hand_r" : "hand_l", (Ids){0}, &h, &why) || !hand_has_fingers(&h)) { mem_close(m); continue; }
+        if (!fingers_of(m, f, side ? "hand_r" : "hand_l", (Ids){0}, &h, &why) || !fingers_has_fingers(&h)) { mem_close(m); continue; }
         Loose l = {f, c, rest, &h, m};
         // Fingers the clip moves are its own.
         Ats own = {0};
@@ -259,19 +259,19 @@ void loose_lay(Mem *mem, const Figure *f, Clip *c, Pose rest, float fist, bool l
         if ((!moved && !told) || part) {
             // Bodies made with hands that hang already keep them so.
             Digits hangs, to = {0};
-            bool straight = hand_straight(&h);
-            if (straight) hangs = hand_resting(m, f);
+            bool straight = fingers_straight(&h);
+            if (straight) hangs = fingers_resting(m, f);
             else for (int k = 0; k < 5; k++) for (int q = 0; q < 5; q++) hangs.c[k][q] = h.digits[k].is ? h.digits[k].rest[q] : 0.f;
             if (straight || fist != 0.f) {
-                hand_ready(fist < 0.f ? "flat" : "fist", &to);
-                Digits d = hand_mix(&hangs, &to, fist < 0.f ? -fist : fist);
+                fingers_ready(fist < 0.f ? "flat" : "fist", &to);
+                Digits d = fingers_mix(&hangs, &to, fist < 0.f ? -fist : fist);
                 // A clip that goes on from another is that one's to its last frame, and its fingers go over into these; one that fades from it has
                 // less and less of them.
                 bool cut = part && head > 0 && head < n && top_of(theirs, head > 3 ? head - 3 : 0, head) > 0.4f * top_of(theirs, 0, head);
                 bool own_end = part && tail < n && top_of(theirs, tail, tail + 3 < n ? tail + 3 : n) > 0.4f * top_of(theirs, tail, n);
                 Pose kept[2] = {{0}, {0}};
-                if (cut) kept[0] = limb_copy(m, c->frames.p[head - 1]);
-                if (own_end) kept[1] = limb_copy(m, c->frames.p[tail]);
+                if (cut) kept[0] = member_copy(m, c->frames.p[head - 1]);
+                if (own_end) kept[1] = member_copy(m, c->frames.p[tail]);
                 float soft = 0.15f * c->fps;
                 // Until a body falls it is all that clip's; from there they let go.
                 size_t fell = 0;
@@ -282,7 +282,7 @@ void loose_lay(Mem *mem, const Figure *f, Clip *c, Pose rest, float fist, bool l
                     float whole_ = i < head ? top_of(theirs, fell, head) : i >= tail ? top_of(theirs, tail, n) : theirs.p[i] < 0.02f ? 1.f : theirs.p[i];
                     SIZED(m, was, p.n);
                     copy(was.p, p.p, p.n * sizeof(Trs));
-                    hand_onto(&h, f, rest, p, &d, ALL);
+                    fingers_onto(&h, f, rest, p, &d, ALL);
                     float x = theirs.p[i] / mostf(whole_, 0.02f), far[2] = {(float)(i + 1) - (float)head, (float)tail - (float)i};
                     if (x > 1e-3f) for (size_t k = 0; k < own.n; k++) { Quat *r = &p.p[own.p[k]].r; *r = quat_slerp(*r, was.p[own.p[k]].r, leastf(x, 1.f)); }
                     for (int e = 0; e < 2; e++) {

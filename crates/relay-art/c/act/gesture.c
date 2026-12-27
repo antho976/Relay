@@ -8,7 +8,7 @@ static float sign(float x) { return signbit(x) ? -1.f : 1.f; }
 /// A look laid on what one part of it does: `at` when, `by` how much of `v`.
 static void lay(Mem *m, Keys *keys, const double *at, const float *by, size_t n, V3 v) {
     Keys had = {0}, out = {0};
-    for (size_t i = 0; i < n; i++) { Key k = {.t = at[i], .ease = EASE_SMOOTH}; limb_along(*keys, 3, at[i], -1., k.c); PUSH(m, had, k); }
+    for (size_t i = 0; i < n; i++) { Key k = {.t = at[i], .ease = EASE_SMOOTH}; member_along(*keys, 3, at[i], -1., k.c); PUSH(m, had, k); }
     for (size_t i = 0; i < keys->n; i++) if (keys->p[i].t <= at[0] || keys->p[i].t >= at[n - 1]) PUSH(m, out, keys->p[i]);
     for (size_t i = 0; i < n; i++) {
         Key k = had.p[i];
@@ -752,7 +752,7 @@ static void reloads(Doing *q, DollSet *last) {
 }
 
 bool gesture_play(Show *s, const RPlay *p, const char **why) {
-    const char *kind = limb_text(s->m, p->kind);
+    const char *kind = member_text(s->m, p->kind);
     Doing d = {.s = s, .p = p, .kind = kind, .g = s->stance.set, .t = s->now, .hold = p->hold, .much = (float)within(p->power, 0.2, 2.)}, *q = &d;
     if (p->side.is && p->side.v == 0 && !s->other && s->now == 0. && !s->stance.aims[1]) s->other = true;
     double usual = ONE_OF(kind, "nod", "shake", "point", "salute") ? 0.9 : eq(kind, "bow") ? 1.6 : eq(kind, "cast") ? 1.5 : eq(kind, "throw") ? 1.2 : ONE_OF(kind, "pick", "place") ? 1.7

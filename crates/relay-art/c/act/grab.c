@@ -48,13 +48,13 @@ static void keep(Mem *m, Clip *c, size_t side, Floats by) {
 }
 static Json list_of(Mem *m, const double *x, size_t n) {
     Jsons o = {0};
-    for (size_t i = 0; i < n; i++) PUSH(m, o, limb_real(m, x[i]));
+    for (size_t i = 0; i < n; i++) PUSH(m, o, member_real(m, x[i]));
     return (Json){.kind = JSON_LIST, .n = o.n, .list = o.p};
 }
 /// How far each finger's skin is from what it holds, in millimetres; below zero in it.
 static Json skin_off(Mem *m, const Hold *h) {
     JsonPairs o = {0};
-    for (int d = 0; d < 5; d++) { const GripOff *g = &h->grip.off[d]; if (g->is) limb_tell(m, &o, hand_DIGITS[d], limb_real(m, round((double)(g->deep > 0.f ? -g->deep : g->near) * 1e4) / 10.)); }
+    for (int d = 0; d < 5; d++) { const GripOff *g = &h->grip.off[d]; if (g->is) member_tell(m, &o, fingers_DIGITS[d], member_real(m, round((double)(g->deep > 0.f ? -g->deep : g->near) * 1e4) / 10.)); }
     return limb_object(o);
 }
 typedef struct { double t; Quat r; } TurnedAt;
@@ -78,36 +78,36 @@ static float nearing(const void *of, size_t i) {
 static bool posed(Mem *mem, Mem *m, const Figure *f, Clip *c, const RGrab *g, const char *name, size_t side, Pose rest, double slow, double end, Floats free, const char **why) {
     Digits d;
     Hand h;
-    const char *pose = limb_text(m, g->pose.v);
-    if (!hand_ready(pose, &d)) {
+    const char *pose = member_text(m, g->pose.v);
+    if (!fingers_ready(pose, &d)) {
         const char *all = "";
-        for (size_t i = 0; i < 12; i++) all = rig_words(m, "%s%s%s", all, i ? ", " : "", hand_READY[i]);
+        for (size_t i = 0; i < 12; i++) all = rig_words(m, "%s%s%s", all, i ? ", " : "", fingers_READY[i]);
         *why = rig_words(m, "no hand pose named %s; there are %s", pose, all);
         return false;
     }
-    if (!hand_of(m, f, name, (Ids){0}, &h, why)) return false;
+    if (!fingers_of(m, f, name, (Ids){0}, &h, why)) return false;
     double fps = (double)c->fps, whole_ = (double)clip_length(c), fade = most(g->reach.is ? g->reach.v : 0.18 * slow, 1e-3);
     for (size_t i = 0; i < c->frames.n; i++) {
         double t = (double)i / fps;
         // One that is there from the clip's start, or to its end, does not come or go there.
         float on = g->start <= 0. ? 1.f : quick((float)((t - g->start) / fade + 0.5));
         float by = leastf(on, end >= whole_ ? 1.f : quick((float)((end - t) / fade + 0.5))) * (float)g->much;
-        if (by > 0.f) { hand_onto(&h, f, rest, c->frames.p[i], &d, (float[5]){by, by, by, by, by}); free.p[i] = mostf(free.p[i], by); }
+        if (by > 0.f) { fingers_onto(&h, f, rest, c->frames.p[i], &d, (float[5]){by, by, by, by, by}); free.p[i] = mostf(free.p[i], by); }
     }
     keep(mem, c, side, free);
     return true;
 }
 static bool take(Mem *mem, Mem *m, const Figure *f, Clip *c, const RGrab *g, NearAsk near_, unsigned threads, const char **why) {
     (void)threads;
-    const char *name = limb_text(mem, g->hand), *what = limb_text(mem, g->what);
-    int side_ = hand_side(name);
+    const char *name = member_text(mem, g->hand), *what = member_text(mem, g->what);
+    int side_ = fingers_side(name);
     if (side_ < 0) { *why = "grip() needs a hand: \"hand_l\" or \"hand_r\""; return false; }
     size_t side = (size_t)side_, n = c->frames.n;
     double fps = (double)c->fps, whole_ = (double)clip_length(c);
     Pose rest = rig_stands(m, f);
     double slow = sqrt(most((double)motion_scale(rest), 0.05));
     const char *call = g->pose.is ? "hand()" : "grip()";
-    if (g->start > whole_ + 1e-6) { *why = rig_words(m, "%s `start` is %s s and the clip %.2f s long", call, limb_num(m, g->start), whole_); return false; }
+    if (g->start > whole_ + 1e-6) { *why = rig_words(m, "%s `start` is %s s and the clip %.2f s long", call, member_num(m, g->start), whole_); return false; }
     double end = g->end.is ? g->end.v : DBL_MAX;
     if (end <= g->start) { *why = rig_words(m, "%s ends before it starts", call); return false; }
     Floats free = {0};
@@ -119,7 +119,7 @@ static bool take(Mem *mem, Mem *m, const Figure *f, Clip *c, const RGrab *g, Nea
     // ---- what it takes, and where that is
     const Stage *stage = stage_of(c);
     Words plain = moved_plains(m, f);
-    size_t thing = NO_BONE, joint = rig_joint(f, what), j = limb_find(plain, side ? "hand_r" : "hand_l");
+    size_t thing = NO_BONE, joint = rig_joint(f, what), j = member_find(plain, side ? "hand_r" : "hand_l");
     for (size_t k = 0; k < stage->things.n && thing == NO_BONE; k++) if (!strcmp(stage->things.p[k]->name, what)) thing = k;
     if (j == NO_BONE) { *why = rig_words(m, "grip(): the body has no %s", name); return false; }
     Mesh mesh;
@@ -143,7 +143,7 @@ static bool take(Mem *mem, Mem *m, const Figure *f, Clip *c, const RGrab *g, Nea
         prop = (Prop){.name = what, .thing = thing};
         for (size_t i = 0; i < n; i++) {
             Trs at = TRS_HERE;
-            if (thing == NO_BONE) { Trs is = limb_at(f, c->frames.p[i], joint), here = trs_from(&at, &AT(rest, joint)); at = trs_then(&is, &here); }
+            if (thing == NO_BONE) { Trs is = member_at(f, c->frames.p[i], joint), here = trs_from(&at, &AT(rest, joint)); at = trs_then(&is, &here); }
             PUSH(mem, prop.at, at);
         }
         ADDED(mem, c->props, prop);
@@ -151,12 +151,12 @@ static bool take(Mem *mem, Mem *m, const Figure *f, Clip *c, const RGrab *g, Nea
     size_t first = place(round(g->start * fps));
     if (first > n - 1) first = n - 1;
     size_t limb[3];
-    if (!limb_of(f, j, limb)) { *why = "grip(): the hand has no arm"; return false; }
+    if (!member_of(f, j, limb)) { *why = "grip(): the hand has no arm"; return false; }
     size_t line_up = limb[0], mid = limb[1];
     size_t cap = 0;
     Hand *hand = mem_grow(mem, NULL, &cap, 1, sizeof *hand);
-    if (!hand_of(mem, f, name, (Ids){0}, hand, why)) return false;
-    if (!hand_has_fingers(hand)) { *why = rig_words(m, "%s has no fingers to close: skeleton(fingers=True), or human()", name); return false; }
+    if (!fingers_of(mem, f, name, (Ids){0}, hand, why)) return false;
+    if (!fingers_has_fingers(hand)) { *why = rig_words(m, "%s has no fingers to close: skeleton(fingers=True), or human()", name); return false; }
     GripThing surface;
     if (!grip_thing(m, &mesh, &surface)) { *why = rig_words(m, "grip(): %s has no surface", what); return false; }
 
@@ -177,9 +177,9 @@ static bool take(Mem *mem, Mem *m, const Figure *f, Clip *c, const RGrab *g, Nea
         if (on && at.c[2] - low.c[2] < 0.062f * hand->k && !small) near = trs_point(&back, v3(at.c[0], at.c[1], mostf(leastf(low.c[2] + 0.062f * hand->k, top - 0.01f * hand->k), at.c[2])));
     }
     V3 to_ = trs_point(&there, near);
-    Pose p = limb_copy(m, c->frames.p[first]);
-    limb_bend(f, p, limb, to_, NULL, 1.f, 0.f);
-    Trs own = {to_, quat_mul(limb_at(f, p, j).r, quat_inv(hand->rest.r)), v3(1.f, 1.f, 1.f)};
+    Pose p = member_copy(m, c->frames.p[first]);
+    member_bend(f, p, limb, to_, NULL, 1.f, 0.f);
+    Trs own = {to_, quat_mul(member_at(f, p, j).r, quat_inv(hand->rest.r)), v3(1.f, 1.f, 1.f)};
     // What is too low for a fist beside it is taken from above, the palm down and a little back.
     if (small) own.r = quat_norm(quat_mul(quat_between(quat_turn(own.r, hand->palm), unit(v3(0.f, 0.35f, -1.f))), own.r));
     KeptOnes hands = {0};
@@ -194,7 +194,7 @@ static bool take(Mem *mem, Mem *m, const Figure *f, Clip *c, const RGrab *g, Nea
     const Hold *last = NULL;
     float when = (float)((double)first / fps);
     for (size_t i = prop.by.n; i-- > 0 && !last;) { const PropHold *b = &prop.by.p[i]; if (b->by->hand->side != side && b->from <= when && when <= b->to) last = b->by; }
-    if (!g->at.is && last) { V3 from = trs_point(&back, limb_at(f, c->frames.p[first], line_up).t); near = hold_beside(&surface, last, hand, &from); }
+    if (!g->at.is && last) { V3 from = trs_point(&back, member_at(f, c->frames.p[first], line_up).t); near = hold_beside(&surface, last, hand, &from); }
     Trs now = trs_from(&here, &own);
     GripAsk ask = {.has_kind = g->kind.is, .at = near, .has_axis = g->axis.is, .roll = (float)g->roll, .flip = g->flip, .has_up = true, .up = quat_turn(quat_inv(there.r), ZWAY), .now = trs_then(&now, &there), .seat = true, .other = last};
     if (g->kind.is) ask.kind = (GripKind)g->kind.v;
@@ -211,7 +211,7 @@ static bool take(Mem *mem, Mem *m, const Figure *f, Clip *c, const RGrab *g, Nea
     }
 
     // ---- where it goes, each frame
-    double far = (double)len(sub(limb_at(f, c->frames.p[first], j).t, grip_hand_at(hand, &got.held, &there).t));
+    double far = (double)len(sub(member_at(f, c->frames.p[first], j).t, grip_hand_at(hand, &got.held, &there).t));
     double reach = most(g->reach.is ? g->reach.v : least((0.26 + 0.5 * far / slow / slow) * slow, 1.2 * slow), 2. / fps), leave = most(g->leave.is ? g->leave.v : 0.45 * slow, 2. / fps);
     // Its stays in the order of their times, those of one time as they were told.
     RRealD3D3Opts to = {0};
@@ -227,7 +227,7 @@ static bool take(Mem *mem, Mem *m, const Figure *f, Clip *c, const RGrab *g, Nea
         for (size_t k = 0; k < prop.by.n; k++) theirs |= prop.by.p[k].by->hand->side != side && (double)prop.by.p[k].from <= t && t <= (double)prop.by.p[k].to;
         if (!theirs) begin = i;
     }
-    Pose at = limb_copy(mem, prop.at);
+    Pose at = member_copy(mem, prop.at);
     size_t z = begin;                                                       // the last frame in which it has it
     for (size_t i = n; i-- > begin;) if ((double)i / fps <= end + 1e-6) { z = i; break; }
     if (to.n && begin < n) {
@@ -278,7 +278,7 @@ static bool take(Mem *mem, Mem *m, const Figure *f, Clip *c, const RGrab *g, Nea
     Wanteds wants = {0};
     for (size_t i = 0; i < n; i++) {
         PUSH(m, wants, (Wanted){led_at(&led, at, i).t, ways.p[i].by});
-        if (wants.p[i].by > 0.97f) over = mostf(over, len(sub(wants.p[i].at, limb_at(f, c->frames.p[i], line_up).t)) - long_);
+        if (wants.p[i].by > 0.97f) over = mostf(over, len(sub(wants.p[i].at, member_at(f, c->frames.p[i], line_up).t)) - long_);
     }
     if (over > -0.03f * long_) {
         Want want = {.to = wants};
@@ -288,9 +288,9 @@ static bool take(Mem *mem, Mem *m, const Figure *f, Clip *c, const RGrab *g, Nea
         PUSH(m, want.line, mid);
         PUSH(m, want.line, line_up);
         PUSH(m, all, want);
-        if (!whole_help(mem, f, c, all, hands, &did, why)) return false;
-        for (size_t i = 0; i < n; i++) if (ways.p[i].by > 0.f) whole_lead(f, rest, c->frames.p[i], want.line, wants.p[i].at, NULL, ways.p[i].by, 0.f, did.far.p[0].p[i]);
-    } else for (size_t i = 0; i < n; i++) if (ways.p[i].by > 0.f) limb_bend(f, c->frames.p[i], limb, wants.p[i].at, NULL, ways.p[i].by, 0.f);
+        if (!entire_help(mem, f, c, all, hands, &did, why)) return false;
+        for (size_t i = 0; i < n; i++) if (ways.p[i].by > 0.f) entire_lead(f, rest, c->frames.p[i], want.line, wants.p[i].at, NULL, ways.p[i].by, 0.f, did.far.p[0].p[i]);
+    } else for (size_t i = 0; i < n; i++) if (ways.p[i].by > 0.f) member_bend(f, c->frames.p[i], limb, wants.p[i].at, NULL, ways.p[i].by, 0.f);
     float short_ = 0.f;
     double short_at = 0.;
     for (size_t i = 0; i < n; i++) {
@@ -300,17 +300,17 @@ static bool take(Mem *mem, Mem *m, const Figure *f, Clip *c, const RGrab *g, Nea
         if (w->by > 0.f) {
             Trs goal = led_at(&led, at, i);
             // The hand turns to it a little before it is there.
-            limb_turned(f, q, j, goal.r, t < g->start ? quick(w->by * 1.25f) : w->by);
-            float miss = len(sub(limb_at(f, q, j).t, goal.t));
+            member_turned(f, q, j, goal.r, t < g->start ? quick(w->by * 1.25f) : w->by);
+            float miss = len(sub(member_at(f, q, j).t, goal.t));
             if (w->by > 0.999f && miss > short_) { short_ = miss; short_at = t; }
         }
         if (w->open > 0.f) {
-            Digits d = hand_mix(&got.open, &got.digits, w->shut);
-            hand_onto(hand, f, rest, q, &d, (float[5]){w->open, w->open, w->open, w->open, w->open});
+            Digits d = fingers_mix(&got.open, &got.digits, w->shut);
+            fingers_onto(hand, f, rest, q, &d, (float[5]){w->open, w->open, w->open, w->open, w->open});
             free.p[i] = mostf(free.p[i], w->open);
         }
         // What is in the hand is just where the hand is.
-        if (carried && i >= begin && t <= end + 1e-6) { Trs is = limb_at(f, q, j); at.p[i] = grip_thing_at(hand, &got.held, &is); }
+        if (carried && i >= begin && t <= end + 1e-6) { Trs is = member_at(f, q, j); at.p[i] = grip_thing_at(hand, &got.held, &is); }
     }
     Nearing nearing_ = {ways, fps, g->start, end, slow};
     clear_over(f, c, limb, thing, (OnAsk){&nearing_, nearing});
@@ -320,7 +320,7 @@ static bool take(Mem *mem, Mem *m, const Figure *f, Clip *c, const RGrab *g, Nea
         for (size_t i = z + 1; i < n; i++) at.p[i] = stays;
         if (joint != NO_BONE && thing == NO_BONE) for (size_t i = begin; i < n; i++) {
             Trs is = trs_then(&at.p[i], &rest.p[joint]);
-            limb_global(f, c->frames.p[i], joint, &is);
+            member_global(f, c->frames.p[i], joint, &is);
         }
         if (thing != NO_BONE && z + 1 < n) {
             V3 low = trs_point(&stays, lowest(mesh.at, &stays));
@@ -351,13 +351,13 @@ static bool take(Mem *mem, Mem *m, const Figure *f, Clip *c, const RGrab *g, Nea
     for (char *s = held_; *s; s++) if (*s == ' ') *s = '_';
     ADDED(mem, c->events, (Event){held_, (float)g->start, (float)(till - g->start), f->joints.p[j].name});
     JsonPairs o = {0};
-    limb_tell(mem, &o, "grip", limb_said(what));
-    limb_tell(mem, &o, "hand", limb_said(name));
-    limb_tell(mem, &o, "how", limb_said(kind));
-    limb_tell(mem, &o, "from", limb_real(mem, limb_near(g->start - reach, 100.)));
-    limb_tell(mem, &o, "has_it", limb_real(mem, limb_near(g->start, 100.)));
-    limb_tell(mem, &o, "lets_go", g->end.is && g->end.v < whole_ ? limb_real(mem, limb_near(end, 100.)) : (Json){.kind = JSON_NULL});
-    limb_tell(mem, &o, "skin_off_mm", skin_off(mem, hold));
+    member_tell(mem, &o, "grip", limb_said(what));
+    member_tell(mem, &o, "hand", limb_said(name));
+    member_tell(mem, &o, "how", limb_said(kind));
+    member_tell(mem, &o, "from", member_real(mem, limb_near(g->start - reach, 100.)));
+    member_tell(mem, &o, "has_it", member_real(mem, limb_near(g->start, 100.)));
+    member_tell(mem, &o, "lets_go", g->end.is && g->end.v < whole_ ? member_real(mem, limb_near(end, 100.)) : (Json){.kind = JSON_NULL});
+    member_tell(mem, &o, "skin_off_mm", skin_off(mem, hold));
     if (carried && thing != NO_BONE) {
         // For the game: the thing's own zero, from the hand's bone.
         Trs bone = {v3(0.f, 0.f, 0.f), rest.p[j].r, v3(1.f, 1.f, 1.f)}, held = {got.held.t, got.held.r, v3(1.f, 1.f, 1.f)}, from = trs_from(&here, &bone), is = trs_then(&from, &held);
@@ -365,9 +365,9 @@ static bool take(Mem *mem, Mem *m, const Figure *f, Clip *c, const RGrab *g, Nea
         for (int i = 0; i < 3; i++) a[i] = limb_near((double)is.t.c[i], 1e4);
         for (int i = 0; i < 4; i++) q[i] = limb_near((double)is.r.c[i], 1e4);
         JsonPairs b = {0};
-        limb_tell(mem, &b, "at", list_of(mem, a, 3));
-        limb_tell(mem, &b, "quat", list_of(mem, q, 4));
-        limb_tell(mem, &o, "on_the_bone", limb_object(b));
+        member_tell(mem, &b, "at", list_of(mem, a, 3));
+        member_tell(mem, &b, "quat", list_of(mem, q, 4));
+        member_tell(mem, &o, "on_the_bone", limb_object(b));
     }
     ADDED(mem, c->did, limb_object(o));
     keep(mem, c, side, free);

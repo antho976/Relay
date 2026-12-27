@@ -37,14 +37,14 @@ pub type P = List<CTrs>;
 extern "C" {
     pub fn recipe_read(m: M, way: *const c_void, from: RText, out: *mut c_void) -> bool;
     pub fn recipe_way_RWalk() -> *const c_void;
-    pub fn limb_bend(f: *const CFigure, p: P, limb: *const usize, to: V3f, pole: *const V3, by: f32, soft: f32);
-    pub fn limb_curl(f: *const CFigure, p: P, chain: List<usize>, to: V3f, by: f32);
-    pub fn limb_turned(f: *const CFigure, p: P, j: usize, to: CQuat, by: f32);
-    pub fn limb_give(rest: P, p: P, j: usize, q: CQuat);
-    pub fn limb_at(f: *const CFigure, p: P, j: usize) -> CTrs;
-    pub fn limb_knee_back(limb: *const usize, rest: P) -> bool;
-    pub fn limb_hinged(f: *const CFigure, rest: P, o: P, arm: *const usize, thumb: V3f, pole: V3f);
-    pub fn limb_along(k: List<Key>, wide: usize, t: f64, round: f64, out: *mut f32);
+    pub fn member_bend(f: *const CFigure, p: P, limb: *const usize, to: V3f, pole: *const V3, by: f32, soft: f32);
+    pub fn member_curl(f: *const CFigure, p: P, chain: List<usize>, to: V3f, by: f32);
+    pub fn member_turned(f: *const CFigure, p: P, j: usize, to: CQuat, by: f32);
+    pub fn member_give(rest: P, p: P, j: usize, q: CQuat);
+    pub fn member_at(f: *const CFigure, p: P, j: usize) -> CTrs;
+    pub fn member_knee_back(limb: *const usize, rest: P) -> bool;
+    pub fn member_hinged(f: *const CFigure, rest: P, o: P, arm: *const usize, thumb: V3f, pole: V3f);
+    pub fn member_along(k: List<Key>, wide: usize, t: f64, round: f64, out: *mut f32);
     pub fn manner_of(w: RText) -> CManner;
     pub fn manner_by(w: *const c_void, long: f64) -> CManner;
     pub fn taken_all(out: *mut *const Cycle) -> usize;
@@ -53,18 +53,18 @@ extern "C" {
     pub fn taken_at_pace(m: M, style: Text, kind: Text, pace: f64, out: *mut Cycle) -> bool;
     pub fn taken_sway(style: Text, from: f32, long: f64, slow: f64) -> Sway;
     pub fn taken_sway_at(s: *const Sway, t: f64) -> Row;
-    pub fn hand_of(m: M, f: *const CFigure, name: Text, but: List<u32>, out: *mut CHand, why: *mut Text) -> bool;
-    pub fn hand_side(name: Text) -> i32;
-    pub fn hand_has_fingers(h: *const CHand) -> bool;
-    pub fn hand_straight(h: *const CHand) -> bool;
-    pub fn hand_moves(h: *const CHand, d: *const Digits) -> Moves;
-    pub fn hand_point(h: *const CHand, i: usize, m: *const Moves) -> V3f;
-    pub fn hand_tip(h: *const CHand, k: usize, m: *const Moves, at: *mut V3, feels: *mut V3) -> bool;
-    pub fn hand_onto(h: *const CHand, f: *const CFigure, rest: P, p: P, d: *const Digits, by: *const f32);
-    pub fn hand_ready(name: Text, out: *mut Digits) -> bool;
-    pub fn hand_resting(m: M, f: *const CFigure) -> Digits;
-    pub fn hand_mix(a: *const Digits, b: *const Digits, x: f32) -> Digits;
-    pub fn hand_held_in(d: *mut Digits);
+    pub fn fingers_of(m: M, f: *const CFigure, name: Text, but: List<u32>, out: *mut CHand, why: *mut Text) -> bool;
+    pub fn fingers_side(name: Text) -> i32;
+    pub fn fingers_has_fingers(h: *const CHand) -> bool;
+    pub fn fingers_straight(h: *const CHand) -> bool;
+    pub fn fingers_moves(h: *const CHand, d: *const Digits) -> Moves;
+    pub fn fingers_point(h: *const CHand, i: usize, m: *const Moves) -> V3f;
+    pub fn fingers_tip(h: *const CHand, k: usize, m: *const Moves, at: *mut V3, feels: *mut V3) -> bool;
+    pub fn fingers_onto(h: *const CHand, f: *const CFigure, rest: P, p: P, d: *const Digits, by: *const f32);
+    pub fn fingers_ready(name: Text, out: *mut Digits) -> bool;
+    pub fn fingers_resting(m: M, f: *const CFigure) -> Digits;
+    pub fn fingers_mix(a: *const Digits, b: *const Digits, x: f32) -> Digits;
+    pub fn fingers_held_in(d: *mut Digits);
     pub fn side_hand(m: M, h: *const CHand, by: *const Moves, slots: u32, to: *const CTrs) -> Side;
     pub fn side_new(m: M, t: List<[V3; 3]>) -> Side;
     pub fn side_over(s: *const Side, p: V3f, d: V3f, above: f32, most: f32, out: *mut f32) -> bool;
@@ -117,28 +117,28 @@ pub fn limbs(what: &str, f: &Figure, r: &mut Rng) -> usize {
         let mut same = |a: &[Trs], k: &P, w: &str| { n += 1; assert!(pose_bits(a) == c_bits(k), "{what}: {w}"); };
         let (mut a, k) = (p.clone(), keep.pose(&p));
         act::bend(f, &mut a, l, to, pole, by, soft);
-        unsafe { limb_bend(&cf, k, l.as_ptr(), V3f(to), pole.as_ref().map_or(null(), |p| p), by, soft) };
+        unsafe { member_bend(&cf, k, l.as_ptr(), V3f(to), pole.as_ref().map_or(null(), |p| p), by, soft) };
         same(&a, &k, "bend");
         let q = r.trs().r;
         act::turned_to(f, &mut a, l[1], q, by);
-        unsafe { limb_turned(&cf, k, l[1], CQuat(q), by) };
+        unsafe { member_turned(&cf, k, l[1], CQuat(q), by) };
         same(&a, &k, "turned");
         act::give(&rest, &mut a, l[0], q);
-        unsafe { limb_give(cr, k, l[0], CQuat(q)) };
+        unsafe { member_give(cr, k, l[0], CQuat(q)) };
         same(&a, &k, "given");
         let (thumb, pole) = (if i % 9 == 0 { unit(sub(rest[l[1]].t, rest[l[0]].t)) } else { unit(r.v()) }, add(g[l[1]].t, r.v()));
         rig::elbow::hinged(f, &rest, &mut a, l, thumb, pole);
-        unsafe { limb_hinged(&cf, cr, k, l.as_ptr(), V3f(thumb), V3f(pole)) };
+        unsafe { member_hinged(&cf, cr, k, l.as_ptr(), V3f(thumb), V3f(pole)) };
         same(&a, &k, "hinged");
         let mut chain = vec![l[2]];
         while let Some(p) = f.joints[*chain.last().unwrap()].parent { if chain.len() > 1 + i % 6 { break } chain.push(p) }
         act::curl(f, &mut a, &chain, to, by);
         let ch = keep.list(chain);
-        unsafe { limb_curl(&cf, k, ch, V3f(to), by) };
+        unsafe { member_curl(&cf, k, ch, V3f(to), by) };
         same(&a, &k, "curl");
         what.clear();
-        assert_eq!(bits(&trs(&rig::globals(&f.joints, &a)[l[2]])), bits(&unsafe { limb_at(&cf, k, l[2]) }));
-        assert_eq!(act::knee_back(l, &rest), unsafe { limb_knee_back(l.as_ptr(), cr) });
+        assert_eq!(bits(&trs(&rig::globals(&f.joints, &a)[l[2]])), bits(&unsafe { member_at(&cf, k, l[2]) }));
+        assert_eq!(act::knee_back(l, &rest), unsafe { member_knee_back(l.as_ptr(), cr) });
     }
     n
 }
@@ -161,7 +161,7 @@ pub fn keyed(r: &mut Rng, times: usize) -> usize {
         for _ in 0..40 {
             let at = if r.below(4) == 0 { own[r.below(many)].0 } else { (r.s() * 6.) as f64 };
             let mut o = [0f32; 7];
-            unsafe { limb_along(k, 7, at, round.unwrap_or(-1.), o.as_mut_ptr()) };
+            unsafe { member_along(k, 7, at, round.unwrap_or(-1.), o.as_mut_ptr()) };
             let a = act::along(&own, at, round);
             assert_eq!(a.map(b), o.map(b), "{own:?} at {at}, round {round:?}");
             n += 1;
@@ -285,27 +285,27 @@ pub fn hands(what: &str, f: &Figure, r: &mut Rng) -> usize {
     let rest = rig::globals(&f.joints, &f.rest());
     let cr = keep.pose(&rest);
     unsafe {
-        assert_eq!(hand::resting(f).unwrap().map(|x| x.map(b)), hand_resting(m, &cf).0.map(|x| x.map(b)), "{what}: resting");
+        assert_eq!(hand::resting(f).unwrap().map(|x| x.map(b)), fingers_resting(m, &cf).0.map(|x| x.map(b)), "{what}: resting");
         for name in ["hand_l", "hand_r", "l", "LEFT", "Hand_R", "LeftHand", "mixamorig:RightHand", "foot_l", "hand", "\"", ""] {
             let not: Vec<u32> = (0..r.below(3)).map(|_| r.below(4) as u32).collect();
             let (t, cn) = (keep.text(name), keep.list(not.clone()));
-            assert_eq!(hand::side_of(name).map_or(-1, |x| x as i32), hand_side(t), "{name}");
+            assert_eq!(hand::side_of(name).map_or(-1, |x| x as i32), fingers_side(t), "{name}");
             let (mut k, mut why) = (std::mem::zeroed::<CHand>(), null());
-            let ok = hand_of(m, &cf, t, cn, &mut k, &mut why);
+            let ok = fingers_of(m, &cf, t, cn, &mut k, &mut why);
             let h = match hand::Hand::of(f, name, &not) { Ok(h) => { assert!(ok, "{}", text(why)); h } Err(e) => { assert!(!ok); assert_eq!(e, text(why)); continue } };
             same_hand(&format!("{what}: {name}"), &h, &k);
-            assert_eq!((h.has_fingers(), h.straight()), (hand_has_fingers(&k), hand_straight(&k)));
+            assert_eq!((h.has_fingers(), h.straight()), (fingers_has_fingers(&k), fingers_straight(&k)));
             for i in 0..12 {
                 let ds = if i < 12 && i % 2 == 0 { hand::ready(hand::READY[r.below(12)]).unwrap() } else { digits(r) };
-                let (a, c) = (h.moves(&ds), hand_moves(&k, &Digits(ds)));
+                let (a, c) = (h.moves(&ds), fingers_moves(&k, &Digits(ds)));
                 assert!(a.iter().map(|t| bits(&trs(t))).eq(c.0.iter().map(bits)), "{what}: {name} moves");
-                for q in 0..h.skin.len() { assert_eq!(b3(h.point(q, &a)), b3(hand_point(&k, q, &c).0)) }
-                for q in 0..5 { let (mut x, mut y) = ([0.; 3], [0.; 3]); let ok = hand_tip(&k, q, &c, &mut x, &mut y); assert_eq!(h.tip(q, &a).map(|t| (b3(t.0), b3(t.1))), ok.then(|| (b3(x), b3(y)))) }
+                for q in 0..h.skin.len() { assert_eq!(b3(h.point(q, &a)), b3(fingers_point(&k, q, &c).0)) }
+                for q in 0..5 { let (mut x, mut y) = ([0.; 3], [0.; 3]); let ok = fingers_tip(&k, q, &c, &mut x, &mut y); assert_eq!(h.tip(q, &a).map(|t| (b3(t.0), b3(t.1))), ok.then(|| (b3(x), b3(y)))) }
                 let p = stirred(f, r, 0.3);
                 let (mut pa, pk) = (p.clone(), keep.pose(&p));
                 let by: [f32; 5] = std::array::from_fn(|_| [0., 1., r.f()][r.below(3)]);
                 h.onto(f, &rest, &mut pa, &ds, |q| by[q]);
-                hand_onto(&k, &cf, cr, pk, &Digits(ds), by.as_ptr());
+                fingers_onto(&k, &cf, cr, pk, &Digits(ds), by.as_ptr());
                 assert!(pose_bits(&pa) == c_bits(&pk), "{what}: {name} laid on");
                 n += 7 + h.skin.len();
                 if i > 3 || h.skin.is_empty() { continue }
@@ -343,13 +343,13 @@ pub fn hand_words(r: &mut Rng) -> usize {
     } } }
     for w in hand::READY.iter().chain(&["none", ""]) {
         let (t, mut o) = (keep.text(w), Digits([[0.; 5]; 5]));
-        let ok = unsafe { hand_ready(t, &mut o) };
+        let ok = unsafe { fingers_ready(t, &mut o) };
         assert_eq!(hand::ready(w).map(|x| x.map(|x| x.map(b))), ok.then(|| o.0.map(|x| x.map(b))), "{w}");
         let (a, x) = (digits(r), r.f());
-        if ok { assert_eq!(hand::mix(&o.0, &a, x).map(|x| x.map(b)), unsafe { hand_mix(&o, &Digits(a), x) }.0.map(|x| x.map(b))) }
+        if ok { assert_eq!(hand::mix(&o.0, &a, x).map(|x| x.map(b)), unsafe { fingers_mix(&o, &Digits(a), x) }.0.map(|x| x.map(b))) }
         let (mut a, mut k) = (a, Digits(a));
         hand::held_in(&mut a);
-        unsafe { hand_held_in(&mut k) };
+        unsafe { fingers_held_in(&mut k) };
         assert_eq!(a.map(|x| x.map(b)), k.0.map(|x| x.map(b)));
     }
     60
@@ -920,7 +920,7 @@ extern "C" {
     pub fn chance_roll(d: *mut u64) -> f32;
     pub fn chance_waves(d: *mut u64, long: f64, slow: f64, fast: f64) -> CWaves;
     pub fn chance_wave(w: *const CWaves, u: f32) -> f32;
-    pub fn limb_num(m: M, x: f64) -> Text;
+    pub fn member_num(m: M, x: f64) -> Text;
 }
 pub struct Before<'a>(&'a str, *const CClip, std::marker::PhantomData<&'a ()>);
 pub extern "C" fn before(of: *const c_void, _: M, name: Text, _: *mut Text) -> *const CClip { let b = unsafe { &*of.cast::<Before<'_>>() }; assert_eq!(text(name), b.0); b.1 }
@@ -1034,7 +1034,7 @@ pub fn dice(r: &mut Rng) -> usize {
         let (w, c) = (Waves::new(&mut a, long, slow, fast), unsafe { chance_waves(&mut k, long, slow, fast) });
         for _ in 0..10 { let u = r.f(); assert_eq!(b(w.at(u)), b(unsafe { chance_wave(&c, u) })) }
         let x = [r.f() as f64, (r.s() * 1000.) as f64, r.below(50) as f64, r.f() as f64 * 1e-3][i as usize % 4];
-        assert_eq!(format!("{x}"), text(unsafe { limb_num(&mut *mem, x) }));
+        assert_eq!(format!("{x}"), text(unsafe { member_num(&mut *mem, x) }));
         let (p, q, wide) = (r.v(), r.v(), 0.01 + r.f() * 0.05);
         super::mesh::same("bar", &rig::roam::build::bar(p, q, wide), &super::mesh::take(&unsafe { roamed_bar(&mut *mem, V3f(p), V3f(q), wide) }));
         super::mesh::same("block", &rig::roam::build::block(p, q), &super::mesh::take(&unsafe { roamed_block(&mut *mem, V3f(p), V3f(q)) }));

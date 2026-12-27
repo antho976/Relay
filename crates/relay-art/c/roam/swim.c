@@ -10,7 +10,7 @@ static float wrap(float u) { return remf(u, 1.f); }
 static float surface(const Doll *d) { return d->mid.c[2] + 0.585f * d->size; }
 typedef struct { float u, v[5]; } At5;
 /// Rows of keys of a stroke, `off` of it later.
-#define STROKES(list, wide, off, ...) do { static const At5 row_[] = {__VA_ARGS__}; for (size_t i_ = 0; i_ < sizeof row_ / sizeof *row_; i_++) aloft_put(m, &(list), WHEN(row_[i_].u + (off)), row_[i_].v, wide, EASE_SMOOTH); } while (0)
+#define STROKES(list, wide, off, ...) do { static const At5 row_[] = {__VA_ARGS__}; for (size_t i_ = 0; i_ < sizeof row_ / sizeof *row_; i_++) airborne_put(m, &(list), WHEN(row_[i_].u + (off)), row_[i_].v, wide, EASE_SMOOTH); } while (0)
 /// The way an elbow goes, told for the left.
 #define ELBOWS(k, off, ...) do { static const At5 row_[] = {__VA_ARGS__}; for (size_t i_ = 0; i_ < sizeof row_ / sizeof *row_; i_++) { const At5 *e_ = &row_[i_]; KEY(p->elbow[k], WHEN(e_->u + (off)), e_->v[0] * SIDE_OF(k), e_->v[1], e_->v[2], 1.f); } } while (0)
 #define WHEN(u) ((double)wrap(u) * end)
@@ -179,11 +179,11 @@ static bool dive(const Perch *s, const RRoam *r, Made *o, const char **why) {
     KEY(p->root, off, 0.f, from.c[1] - mid, 0.f);
     KEY(p->root, hit, 0.f, y - mid, into - stand);
     KEY(p->root, end, 0.f, y - 2.75f * size - mid, -high - surface(d));
-    for (int k = 0; k < 2; k++) p->has_open[k] = hand_ready("flat", &p->open[k]);
-    limb_tell(m, &o->did, "swim", limb_said("dive"));
-    limb_tell(m, &o->did, "high", limb_real32(m, high));
-    limb_tell(m, &o->did, "leaves_at_s", limb_real(m, made_cents(off)));
-    limb_tell(m, &o->did, "in_at_s", limb_real(m, made_cents(hit)));
+    for (int k = 0; k < 2; k++) p->has_open[k] = fingers_ready("flat", &p->open[k]);
+    member_tell(m, &o->did, "swim", limb_said("dive"));
+    member_tell(m, &o->did, "high", member_real32(m, high));
+    member_tell(m, &o->did, "leaves_at_s", member_real(m, made_cents(off)));
+    member_tell(m, &o->did, "in_at_s", member_real(m, made_cents(hit)));
     made_event(m, &o->events, "jump", off, d, NO_BONE);
     made_event(m, &o->events, "splash", hit, d, made_hand(d, 0));
     made_thing(m, o, "pier", roamed_block(m, v3(-0.8f * size, edge, -high - 0.12f * size), v3(0.8f * size, edge + 1.5f * size, 0.f)));
@@ -201,7 +201,7 @@ bool swim_go(const Perch *s, const RRoam *r, Made *o, const char **why) {
     const Doll *d = s->d;
     const Text what = r->part;
     if (is(what, "dive")) return dive(s, r, o, why);
-    const char *word = rig_quoted(m, limb_text(m, what));
+    const char *word = rig_quoted(m, member_text(m, what));
     if (!s->looped) { *why = rig_words(m, "swim(%s) goes round and round: clip(…, loop=True), and travel=True for the root to go with it; \"dive\" is done once", word); return false; }
     const float size = d->size, top = surface(d), k = sqrtf(size);
     const bool crawl = is(what, "crawl"), breast = is(what, "breast"), under = is(what, "under"), tread = is(what, "tread");
@@ -219,14 +219,14 @@ bool swim_go(const Perch *s, const RRoam *r, Made *o, const char **why) {
     PUSH(m, p->root, (Key){.ease = EASE_SMOOTH});
     // Fingers together, a little cupped.
     Digits flat, cup;
-    const bool has = hand_ready("flat", &flat);
-    if (has && hand_ready("cup", &cup)) flat = hand_mix(&flat, &cup, 0.35f);
+    const bool has = fingers_ready("flat", &flat);
+    if (has && fingers_ready("cup", &cup)) flat = fingers_mix(&flat, &cup, 0.35f);
     for (int i = 0; i < 2; i++) { p->has_open[i] = has; if (has) p->open[i] = flat; }
     if (tread) treads(s, o, end, speed, top); else if (crawl) crawls(s, o, end, speed, top); else breasts(s, o, end, speed, top, under);
-    limb_tell(m, &o->did, "swim", limb_said(limb_text(m, what)));
-    limb_tell(m, &o->did, "speed", limb_real32(m, speed));
-    limb_tell(m, &o->did, "a_stroke_every_s", limb_real(m, made_cents(end)));
-    limb_tell(m, &o->did, "surface", limb_real32(m, roundf(top * 100.f) / 100.f));
+    member_tell(m, &o->did, "swim", limb_said(member_text(m, what)));
+    member_tell(m, &o->did, "speed", member_real32(m, speed));
+    member_tell(m, &o->did, "a_stroke_every_s", member_real(m, made_cents(end)));
+    member_tell(m, &o->did, "surface", member_real32(m, roundf(top * 100.f) / 100.f));
     o->floor = FLOOR_NONE;
     made_borne(m, o, 0., end, BORNE_WATER);
     o->roam.has_water = true;

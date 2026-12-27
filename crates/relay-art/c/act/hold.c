@@ -10,7 +10,7 @@ static Flags sockets(Mem *m, const Figure *f, size_t hand) {
     Flags on = {0};
     for (size_t j = 0; j < f->joints.n; j++) {
         bool own = has_word(plain.p[j], PART, 4);
-        for (int d = 0; d < 5; d++) own |= starts_with(plain.p[j], hand_DIGITS[d]);
+        for (int d = 0; d < 5; d++) own |= starts_with(plain.p[j], fingers_DIGITS[d]);
         size_t up = f->joints.p[j].parent;
         PUSH(m, on, up != NO_BONE && (up == hand || on.p[up]) && !own);
     }
@@ -19,7 +19,7 @@ static Flags sockets(Mem *m, const Figure *f, size_t hand) {
 /// For each face what holds it whole: the bone, when that is a socket or all of its part hangs on it alone. `on` empty: every bone may be.
 static Ats rigid(Mem *m, const Figure *f, Flags on) {
     const Mesh *mesh = &f->mesh;
-    const Ids *part = limb_layer(mesh, "part");
+    const Ids *part = member_layer(mesh, "part");
     Ats by = {0}, whole_ = {0};
     enum { MIXED = -2 };
     size_t parts = 0;
@@ -71,7 +71,7 @@ static Mesh faces(Mem *m, const Figure *f, Flags keep) {
     }
     return o;
 }
-static size_t hand_joint(Mem *m, const Figure *f, const char *name) { int s = hand_side(name); return s < 0 ? NO_BONE : limb_find(moved_plains(m, f), s ? "hand_r" : "hand_l"); }
+static size_t hand_joint(Mem *m, const Figure *f, const char *name) { int s = fingers_side(name); return s < 0 ? NO_BONE : member_find(moved_plains(m, f), s ? "hand_r" : "hand_l"); }
 
 /// Where a second hand goes on a thing one holds already.
 V3 hold_beside(const GripThing *t, const Hold *o, const Hand *h, const V3 *near) {
@@ -95,18 +95,18 @@ V3 hold_beside(const GripThing *t, const Hold *o, const Hand *h, const V3 *near)
     return add(s->at, mul(a, d));
 }
 static bool one(Mem *mem, Mem *m, Figure *f, const RHoldRecipe *r, const HoldHelp *help, Hold *out, const char **why) {
-    const char *name = limb_text(m, r->hand), *what = r->what.is ? limb_text(m, r->what.v) : NULL;
+    const char *name = member_text(m, r->hand), *what = r->what.is ? member_text(m, r->what.v) : NULL;
     size_t joint = hand_joint(m, f, name), holder = NO_BONE, top;
     size_t cap = 0;
     Hand *hand = mem_grow(mem, NULL, &cap, 1, sizeof *hand);
-    if (joint == NO_BONE) { if (hand_of(mem, f, name, (Ids){0}, hand, why)) *why = "no such hand"; return false; }
+    if (joint == NO_BONE) { if (fingers_of(mem, f, name, (Ids){0}, hand, why)) *why = "no such hand"; return false; }
     if (r->pose.is) {
         Digits d;
-        if (!hand_of(mem, f, name, (Ids){0}, hand, why)) return false;
-        if (!hand_ready(limb_text(m, r->pose.v), &d)) {
+        if (!fingers_of(mem, f, name, (Ids){0}, hand, why)) return false;
+        if (!fingers_ready(member_text(m, r->pose.v), &d)) {
             const char *all = "";
-            for (int i = 0; i < 12; i++) all = rig_words(m, "%s%s%s", all, i ? ", " : "", hand_READY[i]);
-            *why = rig_words(m, "no hand pose named %s; there are %s", limb_text(m, r->pose.v), all);
+            for (int i = 0; i < 12; i++) all = rig_words(m, "%s%s%s", all, i ? ", " : "", fingers_READY[i]);
+            *why = rig_words(m, "no hand pose named %s; there are %s", member_text(m, r->pose.v), all);
             return false;
         }
         *out = (Hold){.hand = hand, .digits = d, .always = true};
@@ -114,7 +114,7 @@ static bool one(Mem *mem, Mem *m, Figure *f, const RHoldRecipe *r, const HoldHel
     }
     Flags under = sockets(m, f, joint), is = {0};
     Ats by = rigid(m, f, what ? (Flags){0} : under);
-    const Ids *plate = limb_layer(&f->mesh, "plate"), *part = limb_layer(&f->mesh, "part"), *mat = limb_layer(&f->mesh, "mat");
+    const Ids *plate = member_layer(&f->mesh, "plate"), *part = member_layer(&f->mesh, "part"), *mat = member_layer(&f->mesh, "mat");
     // A gauntlet's cuff and the lames on its fingers have bones of their own under the hand, and are worn all the same.
     if (plate && !what) for (size_t t = 0; t < by.n && t < plate->n; t++) if (plate->p[t] > 0) by.p[t] = NO_BONE;
     // What hangs on a socket is held; a plate or a ring on the hand itself is worn, unless nothing else is there.
@@ -158,8 +158,8 @@ static bool one(Mem *mem, Mem *m, Figure *f, const RHoldRecipe *r, const HoldHel
     size_t kept = 0;
     for (size_t i = 0; i < not.n; i++) if (!kept || not.p[kept - 1] != not.p[i]) not.p[kept++] = not.p[i];
     not.n = kept;
-    if (!hand_of(mem, f, name, not, hand, why)) return false;
-    if (hand->skin.n < 12 || !hand_has_fingers(hand)) { *why = rig_words(m, "%s has no fingers to close: skeleton(fingers=True), or human()", f->joints.p[joint].name); return false; }
+    if (!fingers_of(mem, f, name, not, hand, why)) return false;
+    if (hand->skin.n < 12 || !fingers_has_fingers(hand)) { *why = rig_words(m, "%s has no fingers to close: skeleton(fingers=True), or human()", f->joints.p[joint].name); return false; }
     Mesh mesh = faces(m, f, is);
     GripThing thing;
     if (!grip_thing(m, &mesh, &thing)) { *why = "grip(): it has no surface"; return false; }
@@ -218,7 +218,7 @@ bool hold_add(Mem *mem, Figure *f, const RHoldRecipe *const *all, size_t n, cons
     for (int late = 0; late < 2; late++) for (size_t i = 0; i < n; i++) {
         bool first = !all[i]->what.is;
         if (!first) {
-            size_t h = hand_joint(m, f, limb_text(m, all[i]->hand)), j = rig_joint(f, limb_text(m, all[i]->what.v));
+            size_t h = hand_joint(m, f, member_text(m, all[i]->hand)), j = rig_joint(f, member_text(m, all[i]->what.v));
             first = h != NO_BONE && (j == NO_BONE || rig_under(f, j, h));
         }
         if (first != (late == 1)) PUSH(m, order, i);
@@ -261,34 +261,34 @@ float hold_onto(const Hold *h, const Figure *f, Pose rest, Pose p, float by) {
     if (by <= 0.f) return off;
     if (h->has_on && h->follows) {
         size_t j = h->hand->joint, line[3];
-        Trs now = limb_at(f, p, h->joint), was = trs_from(&TRS_HERE, &AT(rest, h->joint));
+        Trs now = member_at(f, p, h->joint), was = trs_from(&TRS_HERE, &AT(rest, h->joint));
         now = trs_then(&now, &was);
         Trs to = grip_hand_at(h->hand, &h->grip.held, &now);
-        if (limb_of(f, j, line)) {
-            limb_bend(f, p, line, to.t, NULL, by, 0.f);
-            limb_turned(f, p, j, to.r, by);
-            off = len(sub(limb_at(f, p, j).t, to.t));
+        if (member_of(f, j, line)) {
+            member_bend(f, p, line, to.t, NULL, by, 0.f);
+            member_turned(f, p, j, to.r, by);
+            off = len(sub(member_at(f, p, j).t, to.t));
         }
     }
     float each[5] = {by, by, by, by, by};
-    hand_onto(h->hand, f, rest, p, &h->digits, each);
+    fingers_onto(h->hand, f, rest, p, &h->digits, each);
     return off;
 }
 /// The arm that holds a thing for two brought so near that the other hand reaches it.
 static void nearer(const Figure *f, const Hold *h, Pose rest, Pose p) {
     size_t arm[3], line[3];
-    if (!limb_of(f, h->hand->joint, arm)) return;
+    if (!member_of(f, h->hand->joint, arm)) return;
     const Hold *main_ = NULL;
     for (size_t i = 0; i < f->holds.n && !main_; i++) { const Hold *o = f->holds.p[i]; if (o->hand->side != h->hand->side && rig_under(f, h->joint, o->hand->joint)) main_ = o; }
-    if (!main_ || !limb_of(f, main_->hand->joint, line)) return;
+    if (!main_ || !member_of(f, main_->hand->joint, line)) return;
     float long_ = (len(sub(AT(rest, arm[1]).t, AT(rest, arm[0]).t)) + len(sub(AT(rest, arm[2]).t, AT(rest, arm[1]).t))) * 0.985f;
     for (int n = 0; n < 4; n++) {
-        Trs now = limb_at(f, p, h->joint), was = trs_from(&TRS_HERE, &AT(rest, h->joint));
+        Trs now = member_at(f, p, h->joint), was = trs_from(&TRS_HERE, &AT(rest, h->joint));
         now = trs_then(&now, &was);
-        V3 way = sub(limb_at(f, p, arm[0]).t, grip_hand_at(h->hand, &h->grip.held, &now).t);
+        V3 way = sub(member_at(f, p, arm[0]).t, grip_hand_at(h->hand, &h->grip.held, &now).t);
         float over = len(way) - long_;
         if (over < 1e-4f) break;
-        limb_bend(f, p, line, add(limb_at(f, p, line[2]).t, mul(unit(way), over * 1.15f)), NULL, 1.f, 0.f);
+        member_bend(f, p, line, add(member_at(f, p, line[2]).t, mul(unit(way), over * 1.15f)), NULL, 1.f, 0.f);
     }
 }
 static float freed(const Clip *c, size_t side, size_t i) { for (size_t k = 0; k < c->free.n; k++) if (c->free.p[k].side == side) return i < c->free.p[k].by.n ? c->free.p[k].by.p[i] : 0.f; return 0.f; }
@@ -303,7 +303,7 @@ void hold_drive(Mem *mem, const Figure *f, Clip *c, bool acted, float fist) {
         const Hold *h = f->holds.p[k];
         if (!h->has_on || !h->follows) continue;
         bool lost = false;
-        for (size_t i = 0, step = n / 24 ? n / 24 : 1; i < n && !lost; i += step) lost = freed(c, h->hand->side, i) < 0.01f && hold_onto(h, f, rest, limb_copy(m, c->frames.p[i]), 1.f) > 0.03f;
+        for (size_t i = 0, step = n / 24 ? n / 24 : 1; i < n && !lost; i += step) lost = freed(c, h->hand->side, i) < 0.01f && hold_onto(h, f, rest, member_copy(m, c->frames.p[i]), 1.f) > 0.03f;
         Doll d;
         const char *why;
         if (lost && !acted && doll_new(m, f, &d, &why)) for (size_t i = 0; i < n; i++) doll_carry(&d, c->frames.p[i]);
@@ -341,7 +341,7 @@ Words hold_said(Mem *m, const Figure *f) {
         if (!h->has_on) continue;
         const Grip *g = &h->grip;
         const char *off = "";
-        for (int i = 0, n = 0; i < 5; i++) if (g->off[i].is) off = rig_words(m, "%s%s%s %s%.1f", off, n++ ? ", " : "", hand_DIGITS[i], g->off[i].deep > 0.f ? "-" : "", (double)((g->off[i].deep > 0.f ? g->off[i].deep : g->off[i].near) * 1000.f));
+        for (int i = 0, n = 0; i < 5; i++) if (g->off[i].is) off = rig_words(m, "%s%s%s %s%.1f", off, n++ ? ", " : "", fingers_DIGITS[i], g->off[i].deep > 0.f ? "-" : "", (double)((g->off[i].deep > 0.f ? g->off[i].deep : g->off[i].near) * 1000.f));
         PUSH(m, out, rig_words(m, "%s on %s: %s, %.0f x %.0f mm thick; skin off it in mm: %s", AT(f->joints, h->hand->joint).name, h->name, grip_KINDS[g->kind], (double)(g->shape.half[1] * 2000.f), (double)(g->shape.half[2] * 2000.f), off));
     }
     return out;
