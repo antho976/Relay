@@ -670,7 +670,7 @@ static Why made_of(Mem *m, const ClothMake *a, Mesh *out) {
     PLACED(sheet_of(m, c, &p, a->threads, &sheet, &border));
     TrimOn l = laid_on(m, a, &p, &sheet, border);
     if (c->extra) {
-        if (c->extra->is == EXTRA_ROW || c->extra->is == EXTRA_RIBBON || c->extra->is == EXTRA_STRAP) return a->row ? a->row(a->of, m, c->extra, &p, &sheet, l.half, l.t, out) : "not in C yet: rows, ribbons and straps along a cloth";
+        if (c->extra->is == EXTRA_ROW || c->extra->is == EXTRA_RIBBON || c->extra->is == EXTRA_STRAP) return cloth_row(m, a, &(RowOn){&p, &sheet, l.half, l.t}, out);
         if (!w) return NOT_WORN;
         return trim_extra(m, c->extra, c->trim, &l, out);
     }

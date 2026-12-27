@@ -104,13 +104,15 @@ fn fallen() {
 /// What is made of each once it lies: coarse, and with everything that can go on it.
 #[test]
 fn made() {
-    const WORN: &[&str] = &["'coat', open=.12", "'coat'", "'shirt'", "'shirt', sleeve='rolled'", "'jacket', hood='down'", "'tshirt'", "'vest'", "'dress'", "'trousers'", "'shorts'", "'skirt'", "'kilt'", "'cowl'", "'apron'", "'shawl'", "'neckcloth'", "'neckerchief'"];
+    const WORN: &[&str] = &["'coat', open=.12", "'coat'", "'shirt'", "'shirt', sleeve='rolled'", "'jacket', hood='down'", "'tshirt'", "'vest'", "'dress'", "'trousers'", "'shorts'", "'skirt'", "'kilt'", "'cowl'", "'apron'", "'shawl'", "'neckcloth'", "'neckerchief'",
+        "skirt(on=f)", "skirt(.3, on=f, folds='box')", "skirt(on=f, folds='gathered', tiers=2)", "frill('neck', on=f)", "band('upperarm:.5', on=f)", "puff(on=f)", "band(['spine_05@0', 'spine_03@10', 'pelvis@20'], on=f, h=.028)"];
     let only = |k: &str| std::env::var(k).ok();
     let (e, mut n, mut bad) = (Engine::default(), 0, Vec::new());
     for g in WORN {
         if only("GARMENTS").is_some_and(|x| !x.split(',').any(|x| g.contains(x))) { continue }
         let body = BODIES[only("BODY").map_or(0, |b| b.parse().unwrap())];
-        let text = format!("f = Figure('SK_One')\n{body}\nf.add(cloth.wear({g}, on=f, step=.028, time=.4), 'Cotton')\nf.done()");
+        let call = if g.starts_with('\'') { format!("wear({g}, on=f, step=.028, time=.4)") } else { g.to_string() };
+        let text = format!("f = Figure('SK_One')\n{body}\nf.add(cloth.{call}, 'Cotton')\nf.done()");
         let r = e.recipe("t.star", &text).unwrap_or_else(|x| panic!("{g}: {x}"));
         let relay_art::recipe::Shape::Solid(s) = &r.figures[0].parts[0].part.shape else { panic!() };
         let relay_art::recipe::Solid::Cloth(c) = s.as_ref() else { panic!() };
@@ -120,6 +122,9 @@ fn made() {
     println!("Rust {r:.1} s, C {c:.1} s, {n} faces");
     assert!(bad.is_empty(), "{bad:?}");
 }
+/// What comes out over a waistband.
+#[test]
+fn loosened() { garment(1, garments::loosened) }
 /// Garments of the Rust's on bodies that step and sit, ropes on a thigh, and points kept clear of a wall that moves.
 #[test]
 fn sways() {

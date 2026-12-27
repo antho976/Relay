@@ -214,14 +214,24 @@ void cloth_folded(ClothSewn *b, const ClothSlack *s, Ids arms, double bend);
 D3s cloth_even(Mem *m, const ClothSewn *b, double by, Flags free_);
 double cloth_inside(const ClothSewn *b, D3s x, const ClothOn *r, D3 *where);
 
+// ---- tuck.c: a garment that goes in under another
+/// `at`: the points of the fallen garment pressed under what is over it, `under`: which of them that is over. Where all are then; none of a
+/// garment with nothing to come out.
+Why cloth_loosened(Mem *m, const ClothFalls *o, const ClothPattern *fell, V3s at, Flags under, V3s *out);
+
 // ---- make.c: the mesh of a cloth that lies
+/// The line of a strap, the way out along it, and where along it its buckle is when it has one.
+typedef struct { V3s line, up; float buckle; bool closed; } ClothStrap;
 typedef struct {
     const RCloth *c;
     const ClothPattern *p;    // as it fell: cloth_fallen's, or what src/cloth/sew.rs makes
     const Figure *body;       // of a garment: what it is worn on, when that is a figure; else NULL
-    /// Rows, ribbons and straps that go on by the cloth's own flat pattern (src/cloth/row.rs): made of the weapons' things, so handed in.
+    /// Of what goes on by the cloth's own flat pattern (row.c): the mesh of the solid sewn on in a row, NULL when it is a flat shape; and a
+    /// strap along lines, made of the weapons' things (src/forge/join.rs), so handed in: its stuff `g->part` of all of them, no points when
+    /// there is none. NULL: it says there is none in C yet.
+    const Mesh *solid;
     void *of;
-    Why (*row)(void *of, Mem *m, const RExtra *e, const ClothPattern *p, const Mesh *sheet, Floats half, float t, Mesh *out);
+    Why (*strap)(void *of, Mem *m, const RGirth *g, const ClothStrap *lines, size_t many, Mesh *out);
     NearAsk near;
     unsigned threads;
 } ClothMake;

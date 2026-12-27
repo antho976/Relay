@@ -97,6 +97,12 @@ Why trim_dress(const TrimSheet *s, Text what, float w, const RGarmentTrim *t, Me
 Why cloth_neck_ends(Mem *m, const RWear *w, const ClothPattern *p, const Figure *f, double t, unsigned threads, Mesh *out);
 Why cloth_tied(Mem *m, const RWear *w, const ClothPattern *p, const Figure *f, double t, unsigned threads, Mesh *out);
 
+// ---- row.c: what is sewn on along an edge
+typedef struct { const ClothPattern *pattern; const Mesh *sheet; Floats half; float t; } RowOn;
+Why cloth_row(Mem *m, const ClothMake *a, const RowOn *on, Mesh *out);
+bool cloth_shape(Mem *m, Text name, D2s *out);             // an outline by name, from -1 to 1
+extern const char *const cloth_SHAPES[5];
+
 /// The band an apron is tied round the waist by, as a strip, for what is under it to be drawn in by. False: there is none.
 bool cloth_girt(Mem *m, const ClothPattern *p, const Figure *f, double t, V3s *at, Tris *tris);
 

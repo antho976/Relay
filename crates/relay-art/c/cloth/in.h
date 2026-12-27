@@ -156,3 +156,8 @@ static inline double cloth_middle(const WornOn *s) { return (s->neck.c[0] + s->h
 static inline V3 thin3(D3 a) { return v3((float)a.c[0], (float)a.c[1], (float)a.c[2]); }
 /// How low and how high a coat's lapels go between two heights: src/cloth/trim/lapel.rs's `ends`.
 static inline float lapel_ends(float lo, float hi) { return hi - leastf(hi - lo, 0.62f) * 0.48f; }
+
+// ---- lay.c's, for tuck.c
+enum { FAIR = 8 };                                           // how often creases are faired out
+ClothRule cloth_rules_of(const RClothFall *f, ClothWalls walls, unsigned threads);
+Why cloth_falls(Mem *m, const ClothFalls *o, ClothSewn *b, const ClothRule *r, size_t every, ClothRings *way, ClothFell *fell);

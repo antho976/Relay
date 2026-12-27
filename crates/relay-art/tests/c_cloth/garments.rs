@@ -187,7 +187,23 @@ pub fn fell(what: &str, f: &Fall) -> usize {
         Err(e) => { assert!(!bad.is_null(), "{what}: only the Rust says {e}"); assert_eq!(e, text(bad), "{what}"); 1 }
     }
 }
-#[repr(C)] struct CMake { c: *const c_void, p: *const CPattern, body: *const CFigure, of: *mut c_void, row: *const c_void, near: NearAsk, threads: u32 }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CStrap { line: List<V3>, up: List<V3>, buckle: f32, closed: bool }
+#[repr(C)] pub struct CGirth { part: u8, w: f64, thick: f64, has: bool, buckle: f64, sewn: bool }
+type StrapAsk = extern "C" fn(*mut c_void, M, *const CGirth, *const CStrap, usize, *mut CMesh) -> Text;
+/// The leather, buckle and thread of a strap along the C's lines.
+extern "C" fn strap(_: *mut c_void, _: M, g: *const CGirth, of: *const CStrap, many: usize, out: *mut CMesh) -> Text {
+    use relay_art::forge::{join, loft::Skin};
+    let g = unsafe { &*g };
+    let mut all: [Skin; 3] = Default::default();
+    let [hide, metal, thread] = &mut all;
+    for s in unsafe { std::slice::from_raw_parts(of, many) } {
+        join::strap(&join::Strap { line: s.line.get(), up: s.up.get(), wide: g.w as f32, thick: g.thick as f32, buckle: g.has.then_some(s.buckle), rivets: !s.closed, sewn: g.sewn, on: [&[], &[]] }, hide, metal, thread);
+    }
+    let one = std::mem::take(&mut all[g.part as usize % 3]);
+    if !one.is_empty() { let k = Box::leak(Box::new(Keep::default())); unsafe { *out = k.mesh(Box::leak(Box::new(one.mesh()))) } }
+    null()
+}
+#[repr(C)] struct CMake { c: *const c_void, p: *const CPattern, body: *const CFigure, solid: *const CMesh, of: *mut c_void, strap: Option<StrapAsk>, near: NearAsk, threads: u32 }
 extern "C" { fn recipe_way_RCloth() -> *const Way; fn cloth_made(m: M, a: *const CMake, out: *mut CMesh) -> Text; fn cloth_detailed(m: M, a: *const CMake, out: *mut CMesh) -> Text; }
 fn answered(what: &str, a: Result<Option<Mesh>, String>, bad: Text, c: &CMesh) -> usize {
     match a {
@@ -231,9 +247,22 @@ pub fn made(what: &str, c: &relay_art::recipe::Cloth) -> usize {
     for (n, t) in &trims { if n != "no trim" { put(n, &|c| c.trim = t.clone().map(Box::new)) } }
     let mut extras = vec![Extra::Buttons { n: 8, r: 0.009 }, Extra::Buttons { n: 5, r: 0.005 }, Extra::Buttons { n: 0, r: 0.005 }, Extra::Zip { w: 0.006 }, Extra::Belt { w: 0.036, t: 0.0035 }, Extra::Buckle { w: 0.036 }];
     for w in ["facing", "lace", "epaulettes", "cords", "baldric", "plate", "sash", "braces", "lacing", "underskirt", "patches", "wings"] { extras.push(Extra::Dress { what: w.into(), w: match w { "sash" => 0.11, "braces" => 0.03, "lace" => 0.018, _ => 0.055 } }) }
+    for along in ["hem", "neck", "cuff", "front", "top", "waist", "nowhere"] {
+        use relay_art::recipe::{Edging, Row};
+        for (i, shape) in ["disc", "star4", "petal", "leaf", "scale", "drop"].iter().enumerate() {
+            if i > 1 && along != "hem" { continue }
+            let r = Row { outline: relay_art::cloth::row::outline(shape).unwrap(), solid: None, along: along.into(), size: 0.03 + i as f64 * 0.012, n: [0, 7, 0, 40, 0, 0][i], every: [0., 0., 0.05, 0., 0., 0.09][i], up: [0.012, 0., 0.05, -0.01, 0.1, 0.012][i], turn: i as f64 * 33., t: [0., 0.002][i % 2] };
+            extras.push(Extra::Row(Box::new(r.clone())));
+            if i < 2 { extras.push(Extra::Row(Box::new(Row { outline: Vec::new(), solid: Some(Shape::Box { size: [0.01, 0.014, 0.004], bev: 0.001, seg: 2 }), size: 0.012, every: 0.03, ..r }))) }
+        }
+        extras.push(Extra::Row(Box::new(Row { outline: relay_art::cloth::row::outline("disc").unwrap(), solid: None, along: along.into(), size: 0.003, n: 0, every: 0.0001, up: 0., turn: 0., t: 0. })));
+        extras.push(Extra::Row(Box::new(Row { outline: vec![[-1., -1.], [1., -1.], [1., 1.], [0.95, -0.95]], solid: None, along: along.into(), size: 0.05, n: 9, every: 0., up: 3., turn: 0., t: 0. })));
+        for (w, up, t) in [(0.012, 0.006, 0.), (0.0015, 0., 0.001), (0.2, 0.02, 0.)] { extras.push(Extra::Ribbon(Edging { along: along.into(), w, up, t })) }
+    }
+    for part in 0..3 { for (w, buckle, sewn) in [(0.028, Some(0.), true), (0.05, Some(55.), false), (0.02, None, true)] { extras.push(Extra::Strap(relay_art::recipe::Girth { part, w, thick: 0.002, buckle, sewn })) } }
     for (n, t) in &trims {
         if !["no trim", "its trim", "a coat's", "faced"].contains(&n.as_str()) { continue }
-        for x in &extras { put(&format!("{x:?} over {n}"), &|c| { c.trim = t.clone().map(Box::new); c.extra = Some(x.clone()) }) }
+        for x in &extras { if n != "no trim" && matches!(x, Extra::Row(_) | Extra::Ribbon(_) | Extra::Strap(_)) { continue }; put(&format!("{x:?} over {n}"), &|c| { c.trim = t.clone().map(Box::new); c.extra = Some(x.clone()) }) }
     }
     let body = match &c.fall.cut { Cut::Wear(w) => wear::laid(w, &files).unwrap(), _ => None };
     let (mut n, mut bad, mut t) = (0, Vec::new(), [0.; 2]);
@@ -245,9 +274,11 @@ pub fn made(what: &str, c: &relay_art::recipe::Cloth) -> usize {
         let mut told = x.clone();
         if let Cut::Wear(w) = &mut told.fall.cut { **w = worn_by(w) }
         told.fall.on.clear();
+        let mut solid: *const CMesh = null();
+        if let Some(Extra::Row(r)) = &mut told.extra { if let Some(s) = r.solid.take() { let g = k.mesh(&relay_art::shapes::shape_mesh(&s, &files).unwrap()); solid = k.one(g); r.solid = Some(Shape::Box { size: [1.; 3], bev: 0., seg: 1 }) } }
         let cp = pattern(&mut k, &p);
         let bp = body.as_deref().map(|b| { let b = k.figure(b); k.one(b) }).unwrap_or(null());
-        let a = CMake { c: read(m, unsafe { recipe_way_RCloth() }, &told), p: &cp, body: bp, of: null_mut(), row: null(), near: NearAsk { of: null_mut(), near: None }, threads: threads() };
+        let a = CMake { c: read(m, unsafe { recipe_way_RCloth() }, &told), p: &cp, body: bp, solid, of: null_mut(), strap: Some(strap), near: NearAsk { of: null_mut(), near: None }, threads: threads() };
         let mut out: CMesh = unsafe { std::mem::zeroed() };
         for fine in [false, true] {
             if fine && x.extra.is_some() { continue }
@@ -265,6 +296,35 @@ pub fn made(what: &str, c: &relay_art::recipe::Cloth) -> usize {
     { let mut o = TIMES.lock().unwrap(); o[0] += t[0]; o[1] += t[1]; }
     println!("  {what}: Rust {:.2} s, C {:.2} s", t[0], t[1]);
     assert!(bad.is_empty(), "{} not the same: {bad:#?}", bad.len());
+    n
+}
+extern "C" { fn cloth_loosened(m: M, o: *const CFalls, fell: *const CPattern, at: List<V3>, under: List<u8>, out: *mut List<V3>) -> Text; }
+/// A garment pressed in below a height, as under a waistband, let loose above it.
+pub fn loosened(what: &str, f: &Fall) -> usize {
+    let files = Default::default();
+    let p = relay_art::cloth::fallen(f, &files).unwrap().pattern.clone();
+    let (lo, hi) = p.at.iter().fold((f64::MAX, f64::MIN), |(a, b), p| (a.min(p[2]), b.max(p[2])));
+    let mut n = 0;
+    for (i, share) in [0.12, 0.3, 0.6, -1., 2.].iter().enumerate() {
+        let z = lo + (hi - lo) * share;
+        let under: Vec<bool> = p.at.iter().map(|q| q[2] < z).collect();
+        let at: Vec<V3> = p.at.iter().zip(&under).map(|(q, u)| { let k = if *u { 0.9 + 0.03 * i as f64 } else { 1. }; [(q[0] * k) as f32, (q[1] * k) as f32, q[2] as f32] }).collect();
+        let (mut k, mut mem) = (Keep::default(), Mem::new());
+        let m: M = &mut *mem;
+        let (o, _body) = told(&mut k, m, f);
+        let cp = pattern(&mut k, &p);
+        let mut out = super::rigs::none();
+        let from = std::time::Instant::now();
+        let bad = unsafe { cloth_loosened(m, &o, &cp, k.list(at.clone()), k.list(under.iter().map(|u| u8::from(*u)).collect()), &mut out) };
+        let cs = from.elapsed().as_secs_f64();
+        let from = std::time::Instant::now();
+        let a = std::thread::scope(|s| s.spawn(|| relay_art::threads::apart(threads() as usize, || relay_art::cloth::tuck::loosened(f, &files, &at, &under)).unwrap()).join().unwrap());
+        println!("  {what}, {share}: {}, Rust {:.2} s, C {cs:.2} s", match &a { Ok(Some(_)) => "loose", Ok(None) => "nothing", Err(e) => e }, from.elapsed().as_secs_f64());
+        match a {
+            Ok(a) => { assert!(bad.is_null(), "{what}: only the C says {}", text(bad)); let a = a.unwrap_or_default(); n += alike(&format!("{what}, {share}"), &a.iter().map(|p| p.map(f32::to_bits)).collect::<Vec<_>>(), &out.get().iter().map(|p| p.map(f32::to_bits)).collect::<Vec<_>>()) }
+            Err(e) => assert_eq!(e, text(bad), "{what}"),
+        }
+    }
     n
 }
 #[allow(dead_code)] fn _whole() { let _ = (unsafe { recipe_way_RClothFall() }, null::<u8>()); }

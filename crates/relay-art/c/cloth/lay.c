@@ -5,7 +5,7 @@
 /// Half as wide a pocket behind the edge of a plate cloth lies across.
 static const double POCKET = 0.018;
 /// How often `fair` goes over a cloth: what is four of its points wide goes, what is eight wide stays.
-enum { FAIR = 8 };
+
 static const char ROOM[] = "Lay it with more room (wider, higher, fewer folds), and leave step= to the tool";
 
 const char *cloth_line_names(Mem *m, const ClothPattern *p) {
@@ -118,7 +118,7 @@ Why cloth_cut(Mem *m, const ClothFalls *o, ClothWalls walls, ClothPattern *out) 
 
 // ------------------------------------------------------------------ the fall
 
-static ClothRule rules_of(const RClothFall *f, ClothWalls walls, unsigned threads) {
+ClothRule cloth_rules_of(const RClothFall *f, ClothWalls walls, unsigned threads) {
     return (ClothRule){.on = {.walls = walls, .floored = f->floor.is, .floor = f->floor.is ? f->floor.v : 0., .gap = f->gap, .least = f->least, .apart = f->layers ? least(f->gap * 1.3, f->step * 0.6) : 0., .threads = threads},
         .friction = f->friction, .gravity = 9.81 * f->gravity, .wind = f->wind, .air = f->fabric.air, .time = f->time, .rate = within(24. / f->step, 1000., 3000.) * (f->cut.is == CUT_WEAR ? 1.5 : 1.), .easy = f->quick ? 5. : 1.};
 }
@@ -138,7 +138,7 @@ static void host_mark(void *of, const D3 *at, size_t n) {
     copy(was.p, at, n * sizeof *at);
     PUSH(h->mem, *h->way, was);
 }
-static Why falls(Mem *m, const ClothFalls *o, ClothSewn *b, const ClothRule *r, size_t every, ClothRings *way, ClothFell *fell) {
+Why cloth_falls(Mem *m, const ClothFalls *o, ClothSewn *b, const ClothRule *r, size_t every, ClothRings *way, ClothFell *fell) {
     Asker h = {o, r->on.walls, way, m};
     ClothBody c = {.n = b->at.n, .at = b->at.p, .n_tris = b->tris.n, .tris = b->tris.p, .n_ties = b->ties.n, .ties = b->ties.p, .n_bends = b->bends.n, .bends = b->bends.p, .mass = b->mass.p, .held = b->held.p,
         .n_seams = b->seams.n, .seams = b->seams.p, .n_tethers = b->tethers.n, .tethers = b->tethers.p, .n_pull = b->pull.n, .pull = b->pull.p, .step = b->step, .air = b->blown ? b->air : 0., .blown = b->blown};
@@ -375,7 +375,7 @@ static bool coarse(Mem *mem, const ClothFalls *o, const RClothFall *f, ClothWall
     else if (cut_as(m, o, &g, walls, &p)) goto done;
     if (p.at.n < 200) goto done;
     ClothSewn b = cloth_body(m, &p, &f->fabric, g.step, 1.);
-    ClothRule r = rules_of(&g, walls, threads);
+    ClothRule r = cloth_rules_of(&g, walls, threads);
     // With room between its layers for what the fine one has there.
     r.on.apart = f->layers ? g.step * 0.3 : 0.;
     if (!cloth_freed(&b, &r.on)) goto done;
@@ -384,7 +384,7 @@ static bool coarse(Mem *mem, const ClothFalls *o, const RClothFall *f, ClothWall
     if (coarse(m, o, &g, walls, &p, &more)) { if (taken(m, &b, more, &r.on, &way)) settle(&r); else way.n = 0; }
     was = flat_of(m, &p, worn);
     ClothFell fell;
-    if (falls(m, o, &b, &r, way.n ? 0 : 3, &way, &fell)) goto done;
+    if (cloth_falls(m, o, &b, &r, way.n ? 0 : 3, &way, &fell)) goto done;
     PUSH(m, way, b.at);
     if (r.on.apart == 0. && cloth_crossings(m, b.at, b.tris, g.step, threads).n > p.tris.n / 200) goto done;
     Share3s s = {0};
@@ -555,13 +555,13 @@ static Why land(Mem *mem, const ClothFalls *o, const Mesh *on, const D3 *within_
         for (size_t k = 0; k < walls.n; k++) if (cloth_wall_look(walls.p[k], *q, 0.03f, &d, &at, &way) && d < f->least) *q = dadd(*q, dmul(way, f->least - d));
     }
     ClothSewn b = cloth_body(m, &p, &f->fabric, f->step, 1.);
-    ClothRule r = rules_of(f, walls, threads);
+    ClothRule r = cloth_rules_of(f, walls, threads);
     (void)cloth_freed(&b, &r.on);
     // The Rust means to level a skirt's hem here, but asks for the body of what is hung or wound, and a garment has none there: it never does.
     ClothRings way, none = {0};
     if (coarse(m, o, f, walls, &p, &way) && taken(m, &b, way, &r.on, NULL)) settle(&r);
     ClothFell fell;
-    if ((why = falls(m, o, &b, &r, 0, &none, &fell))) goto done;
+    if ((why = cloth_falls(m, o, &b, &r, 0, &none, &fell))) goto done;
     // How far its threads are pulled, before the last touch: that slides the points of an uneven grid along the cloth.
     Reals long_ = {0};
     for (size_t i = 0; i < b.ties.n; i++) { const Tie *t = &AT(b.ties, i); if (t->k >= f->fabric.stretch * (p.woven ? 0.8 : 0.4)) PUSH(m, long_, dlen(dsub(AT(b.at, t->v[0]), AT(b.at, t->v[1]))) / t->rest - 1.); }
