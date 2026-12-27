@@ -4,7 +4,6 @@
 
 enum { ROUND = GIRTH_ROUND };
 static float sector(float x, float y) { return remf(atan2f(y, x) / (float)TAU, 1.f) * (float)ROUND; }
-static bool begins(const char *s, const char *with) { return !strncmp(s, with, strlen(with)); }
 
 static void on_half(GirthHalf *h, float high, V3 p) {
     if (p.c[2] < h->low || p.c[2] > high) return;
