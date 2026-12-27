@@ -1,0 +1,105 @@
+// What things are made of: a glTF material with its pictures. The C of src/render/material.rs, but for what a material's name or its
+// file says it is (`of_look`, `by_name`), which whoever reads those does.
+//
+// Handed in: a picture's pixels, whatever file they were in (c/file reads PNG; the Rust reads JPEG and WebP by crates); the fine tiles
+// (`GrainAt`: stuff/grain.h has them); what a fire makes of a place, which goes by `burns` and the tile there.
+#pragma once
+#include "mesh/mesh.h"
+#include "render/eye.h"
+#include "render/surface.h"
+
+/// A picture on a surface, four bytes a pixel, wide * high of them: neither side is 0.
+typedef struct { size_t wide, high; const Rgba *px; } Picture;
+/// A picture as a material lays it: two rows of a transform on the file's UVs, v down. None where `of` is null.
+typedef struct { const Picture *of; float by[2][3]; } Laid;
+Laid material_laid(const Picture *of, float scale);
+
+/// What the fine tiles add at a place (`share`: how much of it is of the tile asked for), and the number of the one that lies there.
+typedef struct { float lean[2], tone, rough, share; } GrainAdds;
+typedef struct {
+    const void *of;            // null: none
+    bool (*at)(const void *of, V2 uv, float wide, uint8_t tile, GrainAdds *out);
+    uint8_t (*number)(const void *of, V2 uv);
+    float by;                  // how many times they go over one of its UVs
+} GrainAt;
+
+typedef enum { HOLES_NONE, HOLES_CUT, HOLES_BLEND } Holes;
+/// What a groom's strips say of the hair they stand for. `kind`: which of a picture's hair it is, or HAIR_NONE.
+typedef struct { float dense, shine, wet, thin; uint32_t kind; } Strips;
+#define HAIR_NONE UINT32_MAX
+/// What is laid on by how a thing faces, in the world's metres (cover.rs): what lies at a place. `marks`: how worn and how dirty it is,
+/// how wet a land is and how much of a path, and the number of its piece; `foot`: how many metres one look covers; `far`: its colours on
+/// the whole will do. `uv` and `ways` (the mesh's own there) for one that `follows` them, or null.
+typedef struct { V3 color; float rough; V3 ns; } Lies;
+typedef struct { const void *of; bool follows; void (*lies)(const void *of, V3 p, V3 n, const float marks[5], float foot, bool far, const V2 *uv, const V3 *ways, Lies *out); } Cover;
+/// Water (water.rs): `murk`, what is in it, its colour and how much of it a metre has. `top`: its face at a place, seen so wide at once;
+/// `there`: how much of falling water is there.
+typedef struct { float lean[2], white, rough; V3 color; } WaterTop;
+typedef struct {
+    const void *of;
+    bool falls;
+    MaybeV3 murk;
+    float per;
+    void (*top)(const void *of, V2 uv, V3 vertex, float wide, WaterTop *out);
+    float (*there)(const void *of, V2 uv, V3 vertex, float foot);
+} Water;
+
+typedef struct {
+    const char *name;
+    V3 color;
+    Laid color_map;
+    float alpha;
+    Holes holes;
+    float cut;                 // HOLES_CUT: gone where the picture's alpha is under this
+    float metal, rough;
+    Laid orm_map, normal_map;  // roughness in green, metal in blue
+    float bump;                // how far the normal map leans
+    GrainAt grain;
+    V3 emit;
+    Laid emit_map;
+    float coat, coat_rough, glass, ior, shine;
+    bool thin;
+    V3 absorb, dye;
+    float soft;
+    uint8_t soft_on;
+    float over;
+    V3 sheen;
+    MaybeV3 other, wear, dirt;
+    bool tint;
+    const GlassTable *table;
+    const Cover *cover;       // or null
+    const Water *water;       // or null
+    bool hair;                 // strips that stand for it
+    Strips strips;
+    bool layered;
+    uint8_t burns;
+} Material;
+LIST(Material, Materials);
+
+/// A point of a surface with everything read there.
+typedef struct { Surface surface; V3 emit; bool bumped; V3 bump; float soft; } Read;
+
+/// How bright each of the 256 steps of a screen's picture is. The Rust has it once for the program; here whoever draws makes it.
+typedef struct { float t[256]; } Linear;
+void material_linear(Linear *out);
+float material_to_linear(float c);
+float material_to_srgb(float c);
+Material material_plain(void);
+/// A table of what its glass keeps, where it is rough.
+void material_ready(Mem *m, Material *a, unsigned threads);
+void material_as_pane(Material *a);
+void material_tint_over(Material *a, V3 c, float depth);
+bool material_pane(const Material *a);
+bool material_needs_uv(const Material *a);
+V3 material_mean(const Linear *l, const Picture *p);
+V3 material_mean_emit(const Material *a, const Linear *l);
+/// Which way the hair goes that a strip shows at a place of its picture.
+V3 material_runs(const Material *a, V2 uv, V3 across, V3 down);
+/// How much of the surface is there. `vertex`: what the vertices say of it.
+float material_there(const Material *a, const Linear *l, V2 uv, float vertex);
+/// The same, seen with `cos` between the way and the surface's own: thin cloth hides more from the side.
+static inline float material_from(float there, float cos) { return 1.f - powf(1.f - there, 1.f / mostf(fabsf(cos), .08f)); }
+static inline bool material_slants(const Material *a, float there) { return !(a->over <= 0.f || a->holes != HOLES_BLEND || there <= 0.f || there >= 1.f); }
+/// `ior` is ahead over behind, for glass; `least` the roughness (squared) it is taken to have at least; `wide` how many metres of it are
+/// seen at once.
+void material_read(const Material *a, const Linear *l, V2 uv, V3 vertex, float ior, float least, float wide, Read *out);
