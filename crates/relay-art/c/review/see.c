@@ -267,7 +267,7 @@ static void light_pixel(const Shot *s, size_t i, float out[4]) {
     V3 o, d;
     see_ray(s->cam, ((float)x + 0.5f) / (float)s->bw, ((float)y + 0.5f) / (float)s->bh, &o, &d);
     V3 p = add(o, mul(d, e->flat ? s->g->z.p[i] : s->g->z.p[i] / mostf(-dot(d, e->back), 1e-6f)));
-    Tri3 q = body_tri(s->s, t);
+    Tri3 q = review_tri(s->s, t);
     V3 c = see_weights(p, q.p[0], q.p[1], q.p[2]), flat = unit(cross(sub(q.p[1], q.p[0]), sub(q.p[2], q.p[0])));
     V3 n = s->normal ? unit(mixed(s->normal, t * 3, c)) : flat;
     if (dot(n, flat) < 0.f && dot(n, flat) < -0.2f) n = flat;
@@ -379,7 +379,7 @@ static void facing_some(void *of, size_t from, size_t to) {
         f->out[i] = (V3){{0}};
         if (t == SEE_NONE) continue;
         V3 o, d, n;
-        Tri3 q = body_tri(f->s, t);
+        Tri3 q = review_tri(f->s, t);
         see_ray(f->cam, ((float)(i % f->g->w) + 0.5f) / (float)f->g->w, ((float)(i / f->g->w) + 0.5f) / (float)f->g->h, &o, &d);
         V3 p = add(o, mul(d, e->flat ? f->g->z.p[i] : f->g->z.p[i] / mostf(-dot(d, e->back), 1e-6f)));
         if (f->normal) { V3 w = see_weights(p, q.p[0], q.p[1], q.p[2]); n = unit(add(add(mul(AT(*f->normal, t * 3), w.c[0]), mul(AT(*f->normal, t * 3 + 1), w.c[1])), mul(AT(*f->normal, t * 3 + 2), w.c[2]))); }

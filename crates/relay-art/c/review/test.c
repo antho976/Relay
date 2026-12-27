@@ -152,7 +152,7 @@ static int bodies(int n) {
         for (uint32_t k = 0, many = i % 11 == 10 ? 0 : 1 + next(&s) % 6; k < many; k++) piece(&m, &s, &a, k + next(&s) % 2);
         if (!a.at.n) a = mesh_of_tris(&m, (V3s){0}, (Tris){0});
         for (int k = 0; k < 2; k++) piece(&m, &s, &less, 0);
-        BodyOf b = body_asset(&m, NAMES[i % 4], &a, MATS, 3, NULL, (Text){"", 0});
+        BodyOf b = review_asset(&m, NAMES[i % 4], &a, MATS, 3, NULL, (Text){"", 0});
         for (int k = 0; k < 3; k++) {
             Material x = material_plain();
             x.color = three(&s);
@@ -216,7 +216,7 @@ static BodyOf *made_of(Mem *m, uint32_t seed, const char *name) {
     uint32_t s = seed;
     for (uint32_t k = 0; k < 3 && seed; k++) piece(m, &s, a, k);
     if (!seed) *a = mesh_of_tris(m, (V3s){0}, (Tris){0});
-    *b = body_asset(m, name, a, MATS, 3, NULL, (Text){"", 0});
+    *b = review_asset(m, name, a, MATS, 3, NULL, (Text){"", 0});
     for (int k = 0; k < 3; k++) { Material x = material_plain(); x.color = three(&s); material_ready(m, &x, 1); PUSH(m, b->looks, x); }
     return b;
 }
