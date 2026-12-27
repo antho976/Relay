@@ -95,8 +95,17 @@ extern "C" {
     fn sewn_place(s: *const c_void, face: u32, share: *const f32) -> CPlace;
     fn sewn_near(s: *const c_void, at: CPlace) -> [CNear; 3];
     fn sewn_run(ask: *const CSewnAsk, px: f32, at: *const CPlace, near: *const [CNear; 3], out: L<f32>);
+    fn leaf_pictures(m: *mut CMem, of: u32, color: P3d, other: P3d, out: *mut L<u8>);
+    fn leaf_on(tile: CTile, t: f64, s: f64) -> P2;
+    fn leaf_fell_at(k: usize) -> CTile;
+    fn leaf_word(of: u32) -> *const c_char;
+    static leaf_shoots: [CTile; 4];
+    static leaf_boughs: [CTile; 2];
+    static leaf_tufts: [CTile; 4];
+    static leaf_sprigs: [[CTile; 3]; 3];
     fn sewn_none(ask: *const CSewnAsk, out: L<f32>);
 }
+#[repr(C)] #[derive(Clone, Copy, PartialEq, Debug)] struct CTile([f32; 4]);
 #[repr(C)] struct CPlanks { of: L<u32>, all: L<CPlank> }
 #[repr(C)] struct CPlank { mid: V3, axes: [V3; 3], size: [f32; 3], cut: bool, flat: bool, bends: bool, grooves: [L<f32>; 2], at: L<V3>, far: L<f32>, round: V3, _pad: u32, seed: u32 }
 #[repr(C)] #[derive(Clone, Copy)] struct CBoard { p: V3, seed: u32, off: f32 }
@@ -565,3 +574,29 @@ fn every_seam_is_the_same() {
     let (mut k, mut mem) = (Kept::default(), CMem::new());
     assert!(unsafe { sewn_seams(&mut *mem, &mesh_c(&real()[0].mesh, &mut k)) }.is_null() == sewn::Seams::new(&real()[0].mesh).is_none());
 }
+
+// ------------------------------------------------------------------ leaves
+
+#[test]
+fn every_leaf_is_the_same() {
+    use leafage::Leafage::*;
+    let d = &mut Dice(77);
+    unsafe {
+        assert!(leaf_shoots.map(|t| t.0) == leafage::SHOOTS && leaf_boughs.map(|t| t.0) == leafage::BOUGHS && leaf_tufts.map(|t| t.0) == leafage::TUFTS && leaf_sprigs.map(|r| r.map(|t| t.0)) == leafage::SPRIGS);
+        for k in 0..9 { assert_eq!(leaf_fell_at(k).0, leafage::fell_at(k)) }
+        for _ in 0..500 { let (k, t, s) = (d.below(8), d.between(-0.2, 1.2) as f64, d.between(-1.2, 1.2) as f64); assert_eq!(leaf_on(leaf_fell_at(k), t, s).0, leafage::on(leafage::fell_at(k), t, s)) }
+    }
+    // The colours the world's trees have, and made up ones.
+    let mut colours = vec![([0.062, 0.112, 0.032], [0.120, 0.158, 0.038]), ([0.150, 0.218, 0.028], [0.240, 0.265, 0.038])];
+    for _ in 0..2 { colours.push((std::array::from_fn(|_| d.unit() as f64), std::array::from_fn(|_| d.unit() as f64 * 1.2 - 0.1))) }
+    for (i, of) in [Spruce, Pine, Broad, Ivy, Fern, Fallen].into_iter().enumerate() {
+        assert_eq!(unsafe { CStr::from_ptr(leaf_word(i as u32)) }.to_str().unwrap(), of.word());
+        for (a, b) in &colours {
+            let rust = of.pictures(*a, *b);
+            let (mut m, mut out) = (CMem::new(), [L::default(); 2]);
+            unsafe { leaf_pictures(&mut *m, i as u32, P3d(*a), P3d(*b), out.as_mut_ptr()) };
+            for k in 0..2 { let (x, y) = (pixels_of(&rust[k]), pixels_of(out[k].get())); alike(&format!("{of:?} {k}"), &x, &y); assert!(rust[k] == out[k].get(), "{of:?}: the file") }
+        }
+    }
+}
+fn pixels_of(png: &[u8]) -> Vec<u8> { let mut r = png::Decoder::new(std::io::Cursor::new(png)).read_info().unwrap(); let mut b = vec![0; r.output_buffer_size().unwrap()]; r.next_frame(&mut b).unwrap(); b }
