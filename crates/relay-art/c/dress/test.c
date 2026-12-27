@@ -245,7 +245,7 @@ int main(int n, char **a) {
     Mem mem, *m = &mem;
     mem_open(m);
     const char *why = NULL;
-    HumanRecipe h = of_kind("human", 4000);
+    HumanRecipe h = of_kind("human", 3000);
     Figure *f = person(m, skull_lore(m, threads), &h, threads, &why);
     if (!f) bad(why);
     (void)bone_of(f, "pelvis");
@@ -261,7 +261,7 @@ int main(int n, char **a) {
         g.joints = SAME_OF(m, f->joints);
         armour(m, &g, suit, threads, false);
     } else for (unsigned i = 0; i < many; i++) {
-        if (getenv("SAY")) { printf("%u at %ld s\n", i, clock() / CLOCKS_PER_SEC); fflush(stdout); }
+        if (getenv("SAY")) { printf("%u after %016llx at %ld s\n", i, (unsigned long long)sum, clock() / CLOCKS_PER_SEC); fflush(stdout); }
         Mem own;
         mem_open(&own);
         // A whole person, half of one, one without skin, and one without most bones.
@@ -271,21 +271,26 @@ int main(int n, char **a) {
         if (cut == 2 || cut == 3) { g.mesh = (Mesh){0}; g.skin.n = 0; g.morphs.n = 0; }
         if (cut == 3) g.joints.n = 3;
         g.joints = SAME_OF(&own, g.joints);
+        // Rolled one after another: in what order a call's words are worked out is the compiler's.
+        double x[8];
+        uint32_t d[4];
+        for (int k = 0; k < 8; k++) x[k] = past(1.);
+        for (int k = 0; k < 4; k++) d[k] = die(1000);
         switch (i % 5) {
         case 0: case 1: {
             const char *on[3];
             for (int k = 0; k < 3; k++) on[k] = WORDS[die(i % 2 ? 3 : COUNT(WORDS))];
-            const CreaseAsk o = {.folds = (float)past(3.), .wide = (float)past(0.1), .out = (float)past(0.02), .fine = die(3)};
-            shirt(&own, &g, names(&own, on, 1 + die(3)), &o, (float)past(0.02), die(6), threads, true);
+            const CreaseAsk o = {.folds = (float)(x[0] * 3.), .wide = (float)(x[1] * 0.1), .out = (float)(x[2] * 0.02), .fine = d[0] % 3};
+            shirt(&own, &g, names(&own, on, 1 + d[1] % 3), &o, (float)(x[3] * 0.02), d[2] % 6, threads, true);
             break;
         }
-        case 2: pressed(&own, &g, (float)past(0.4), (float)past(0.05), threads); break;
+        case 2: pressed(&own, &g, (float)(x[0] * 0.4), (float)(x[1] * 0.05), threads); break;
         case 3: {
             RPlateRecipes some = {0};
             for (int k = 0; k < 3; k++) {
                 RPlateRecipe p = suit.p[die((uint32_t)suit.n)];
                 double *const NUMBER[] = {&p.arc, &p.reach.c[0], &p.reach.c[1], &p.out, &p.thick, &p.rim, &p.round, &p.stiff, &p.keel, &p.flute, &p.bulge, &p.full, &p.lap, &p.yoke, &p.up.c[0], &p.up.c[2], &p.face.c[1], &p.flare.c[0]};
-                for (int j = 0; j < 2; j++) *NUMBER[die(COUNT(NUMBER))] = past(1.);
+                for (int j = 0; j < 2; j++) { const uint32_t at = die(COUNT(NUMBER)); *NUMBER[at] = past(1.); };
                 if (!die(3)) p.lames = die(9);
                 if (!die(4)) p.flutes = die(40);
                 if (!die(8)) p.along.n = 0;
@@ -297,12 +302,12 @@ int main(int n, char **a) {
             break;
         }
         default: {
-            DressSewn s = round_sheet(&own, (float)(1. + past(0.2)), (float)past(0.8), (float)past(0.3), (float)past(0.2), 3 + die(14), 1 + die(6));
+            DressSewn s = round_sheet(&own, (float)(1. + x[0] * 0.2), (float)(x[1] * 0.8), (float)(x[2] * 0.3), (float)(x[3] * 0.2), 3 + d[0] % 14, 1 + d[1] % 6);
             if (!die(4)) s.held.n = 0;
             if (!die(6)) s.edges.n = 0;
             double *const STUFF[] = {&s.fabric.weight, &s.fabric.stretch, &s.fabric.shear, &s.fabric.bend, &s.fabric.air};
-            if (!die(2)) *STUFF[die(5)] = past(1.);
-            swaying(&own, &g, &s, (RSwing){past(2.), die(9)}, 2 + die(5), (float)past(1.), threads, true);
+            if (!die(2)) *STUFF[d[3] % 5] = x[6];
+            swaying(&own, &g, &s, (RSwing){x[4] * 2., d[2] % 9}, 2 + d[3] % 5, (float)x[5], threads, true);
         }
         }
         mem_close(&own);
