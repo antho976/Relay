@@ -1,0 +1,10 @@
+// Robots in a recipe: src/star_mech.rs, `figure.robot(..)`, `clip.robot(..)` and `forge.robot(..)`. Each reads the options bound for it and
+// tells in the Rust's words what is wrong with them. A clip's needs clip.c's `call_act`.
+#pragma once
+#include "call/in.h"
+
+extern const char *const call_ROBOT[13], *const call_ROBOT_ACT[5];
+void call_robot(RFigureRecipe *f, Bound *b, RSpan at);
+/// `add`: one more thing done to the clip `self`, `clip` of `f`.
+bool call_robot_act(RFigureRecipe *f, size_t clip, Bound *b, Val self, bool (*add)(Star *s, Val self, RAct a));
+Val call_robot_kit(CALL_ARGS);
