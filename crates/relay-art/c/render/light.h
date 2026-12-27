@@ -15,7 +15,7 @@ typedef enum { GOBO_NONE, GOBO_WINDOW, GOBO_SLATS, GOBO_LEAVES, GOBO_RAYS } Gobo
 int light_gobo(const char *name);
 
 /// `n`: which way the surface faces that asks, or null.
-typedef struct { const void *of; V3 glow; float (*worth)(const void *of, V3 p, const V3 *n); bool (*aim)(const void *of, V3 p, V2 u, Aim *out); } Fire;
+typedef struct { const void *of; V3 glow; float (*worth)(const void *of, V3 p, const V3 *n); bool (*aim)(const void *of, V3 p, V2 u, Aim *out); } LampFire;
 
 typedef enum { LIGHT_RECT, LIGHT_DISC, LIGHT_BALL, LIGHT_SPOT, LIGHT_SUN, LIGHT_FIRE } LightKind;
 /// `a`, `b`: half its width and half its height from the middle; `n` the way it faces. A spot is full inside `inner` and nothing past
@@ -26,7 +26,7 @@ typedef struct {
     V3 a, b, n;
     float r, inner, outer, edge;
     Gobo gobo;
-    Fire fire;
+    LampFire fire;
     V3 at, glow;
     bool seen, ghost;
 } Light;
@@ -34,7 +34,7 @@ LIST(Light, Lamps);
 
 Light light_area(V3 at, V3 to, const float size[2], bool round, V3 watts);
 Light light_ball(V3 at, float r, V3 watts);
-Light light_fire(const Fire *f);
+Light light_fire(const LampFire *f);
 Light light_spot(V3 at, V3 to, float r, float angle, float soft, V3 watts);
 Light light_sun(V3 way, float degrees, V3 watts);
 float light_worth(const Light *l, V3 p, const V3 *n);
@@ -86,7 +86,7 @@ typedef struct { Lamps list; Groups groups; const World *world; LampTree tree; I
 /// The chance of each light being aimed for from one place: `list`, then what it looks at of the lamps, then the world.
 typedef struct { float of[LIGHT_MOST]; uint32_t cut[LIGHT_MOST]; uint32_t cuts; bool faces; V3 n; uint32_t aims; } Odds;
 /// A light aimed for: the triangle it is on, when it is a surface that glows (`lamp` is then no LAMP_NONE).
-typedef struct { Aim aim; uint32_t lamp, tri; V2 at; } Found;
+typedef struct { Aim aim; uint32_t lamp, tri; V2 at; } LampFound;
 
 Lights light_all(Mem *m, Lamps list, Groups groups, const World *world, Ids first, Ids of);
 uint32_t light_lamp(const Lights *l, uint32_t group, uint32_t copy);
@@ -94,7 +94,7 @@ static inline bool light_many(const Lights *l) { return l->groups.n + l->list.n 
 void light_odds(const Lights *l, V3 p, const V3 *n, Odds *out);
 /// Where a glowing triangle is that goes about, and how large it was over how large it is; false for one that does not.
 typedef bool (*LitNow)(const void *of, const Lit *t, Tri3 *at, float *less);
-bool light_find(const Lights *l, V3 p, const Odds *odds, float pick, V2 u, LitNow now, const void *of, Found *out);
+bool light_find(const Lights *l, V3 p, const Odds *odds, float pick, V2 u, LitNow now, const void *of, LampFound *out);
 float light_group_chance(const Lights *l, const Odds *odds, V3 p, uint32_t g, float far, float cos);
 float light_world_chance(const Lights *l, const Odds *odds, V3 way);
 /// The lamps met on the way before `far`, one after another: from `*i` on the next one, its light, and the chance of having aimed for it.

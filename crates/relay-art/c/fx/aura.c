@@ -33,7 +33,7 @@ static void apart_some(void *of, size_t from, size_t to) {
     Mem own;
     mem_open(&own);
     Floats v = {0}, f = {0}, z = {0};
-    Steps at = {0};
+    PlumeSteps at = {0};
     SIZED(&own, v, n);
     SIZED(&own, f, n);
     SIZED(&own, z, n + 1);

@@ -6,7 +6,7 @@
 static bool is(const char *a, const char *b) { return !strcmp(a, b); }
 static float share_of(uint32_t x) { return (float)x / 4294967296.f; }
 
-bool mood_mote(const Scene *s, const Hangs *h, MoodFloat floats, const void *of, Mote *out) {
+bool mood_mote(const RenderScene *s, const Hangs *h, MoodFloat floats, const void *of, Mote *out) {
     Sampler r = sampler(h->which, 77, h->seed, 0);
     float t;
     if (trace_nearest(s, h->from, h->way, &r, &t) && t < h->far) return false;

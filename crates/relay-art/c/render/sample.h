@@ -7,10 +7,10 @@
 
 #define PI_F 3.14159274101257324219f
 #define TAU_F 6.28318548202514648438f
-/// The Rust's to_radians and to_degrees.
-static inline float radians(float degrees) { return degrees * (PI_F / 180.f); }
-static inline float degrees(float radians) { return radians * 57.2957795130823208767981548141051703f; }
-static inline float sign_of(float size, float sign) { return copysignf(size, sign); }
+/// f32::to_radians and to_degrees.
+static inline float to_radians(float degrees) { return degrees * (PI_F / 180.f); }
+static inline float to_degrees(float radians) { return radians * 57.2957795130823208767981548141051703f; }
+static inline float signed_as(float size, float sign) { return copysignf(size, sign); }
 
 /// Most samples a pixel can take: the sequence repeats after them.
 enum { SAMPLE_MOST = 1 << 14 };

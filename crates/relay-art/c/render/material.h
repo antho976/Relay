@@ -11,8 +11,8 @@
 /// A picture on a surface, four bytes a pixel, wide * high of them: neither side is 0.
 typedef struct { size_t wide, high; const Rgba *px; } Picture;
 /// A picture as a material lays it: two rows of a transform on the file's UVs, v down. None where `of` is null.
-typedef struct { const Picture *of; float by[2][3]; } Laid;
-Laid material_laid(const Picture *of, float scale);
+typedef struct { const Picture *of; float by[2][3]; } MatLaid;
+MatLaid material_laid(const Picture *of, float scale);
 
 /// What the fine tiles add at a place (`share`: how much of it is of the tile asked for), and the number of the one that lies there.
 typedef struct { float lean[2], tone, rough, share; } GrainAdds;
@@ -47,16 +47,16 @@ typedef struct {
 typedef struct {
     const char *name;
     V3 color;
-    Laid color_map;
+    MatLaid color_map;
     float alpha;
     Holes holes;
     float cut;                 // HOLES_CUT: gone where the picture's alpha is under this
     float metal, rough;
-    Laid orm_map, normal_map;  // roughness in green, metal in blue
+    MatLaid orm_map, normal_map;  // roughness in green, metal in blue
     float bump;                // how far the normal map leans
     GrainAt grain;
     V3 emit;
-    Laid emit_map;
+    MatLaid emit_map;
     float coat, coat_rough, glass, ior, shine;
     bool thin;
     V3 absorb, dye;

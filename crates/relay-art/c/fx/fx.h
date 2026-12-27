@@ -39,13 +39,13 @@ typedef struct {
 enum { FX_LIKES = 5 };
 extern const FxLike fx_likes[FX_LIKES];
 float fx_climbs(float size);                                              // seconds until what leaves the wick is at its tip
-LIST(Spot, Spots);
+LIST(MoodSpot, MoodSpots);
 typedef struct {
     Text name;
     uint32_t kind;
     bool has_at, has_to, has_draws;
-    Spot at, to, draws;          // `draws`: where an orb draws something up to itself from: the bowl under it
-    Spots path;                  // places it goes by, from the first to the last
+    MoodSpot at, to, draws;          // `draws`: where an orb draws something up to itself from: the bowl under it
+    MoodSpots path;                  // places it goes by, from the first to the last
     const char *on, *bursts;     // what it is on, of an aura; the asset that goes off, of an explosion; or NULL
     float size;
     V3 ramp[3];                  // of the core, of most of it, and of its edge and what is faint

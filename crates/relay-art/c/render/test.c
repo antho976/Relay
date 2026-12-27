@@ -6,6 +6,8 @@
 //   test air <n>        n moods: haze, motes, halos, what is far behind, a grade
 //   test sky <n>        n skies with weather, of every kind: made ready, all round, as an eye has them, and written as a file
 //   test hair <n>       n lots of hair, strands and strips, some with points that are no numbers, in a picture
+//   test cover <n>      n covers on things, laid from outside and along, in pictures
+//   test rest <n>       n things put down, and what stands beside a body, and times told by several threads
 //   test race <n>       n threads at once, each with a picture of its own on two more
 // run: true
 // run: scenes 60
@@ -14,6 +16,10 @@
 // run: air 60
 // run: sky 20
 // run: hair 24
+// run: cover 40
+// run: rest 200
+// threads: cover 6
+// threads: rest 20
 // threads: hair 6
 // threads: sky 10
 // threads: race 3
@@ -21,9 +27,14 @@
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include "render/aloft.h"
+#include "render/beside.h"
+#include "render/cover.h"
 #include "render/exr.h"
 #include "render/far.h"
 #include "render/hair.h"
+#include "render/rest.h"
+#include "render/took.h"
 #include "render/mood.h"
 #include "render/pool.h"
 #include "render/sky.h"
@@ -97,7 +108,7 @@ static Material stuff(Mem *m, uint32_t kind, uint32_t *s) {
 }
 
 LIST(Mesh, Meshes);
-typedef struct { Scene scene; World world; Eye eye; Shot shot; V3 mid; } Set;
+typedef struct { RenderScene scene; World world; Eye eye; Shot shot; V3 mid; } Set;
 /// `odd`: with what no recipe makes. `s` says all of it.
 static void set(Mem *m, Set *o, uint32_t *s, bool odd, unsigned threads) {
     Things things = {0}, later = {0};
@@ -170,7 +181,7 @@ static uint64_t drawn(uint32_t seed, bool odd, unsigned threads) {
     float long_ = (float)o.shot.size[0];
     shoot_bloom(&f, .1f, 1.f, long_, threads);
     meter_even(&f, .4f, 1.f, long_, threads);
-    Look look = meter_look(m, &f, 1.f, .7f);
+    MeterLook look = meter_look(m, &f, 1.f, .7f);
     take_f(&sum, look.stops); take_f(&sum, look.hold);
     for (size_t i = 0; i < f.light.n; i++) { take_v(&sum, AT(f.light, i)); take_f(&sum, AT(f.clear, i)); take_v(&sum, AT(f.glow, i)); }
     Print p = print_of(m, &f, (Tone)(seed % 4), 1.f, NULL, .5f, threads);
@@ -178,7 +189,7 @@ static uint64_t drawn(uint32_t seed, bool odd, unsigned threads) {
     Bytes b = print_png(m, &p, seed % 3 == 0, seed % 5 == 0, threads);
     for (size_t i = 0; i < b.n; i++) take(&sum, AT(b, i));
     float span[2] = {.5f, 5.f};
-    Relief r = sprite_of(m, &o.scene, &o.eye, o.shot.size, 3, span, threads);
+    RenderRelief r = sprite_of(m, &o.scene, &o.eye, o.shot.size, 3, span, threads);
     for (size_t i = 0; i < r.depth.px.n; i++) for (int k = 0; k < 4; k++) { take_f(&sum, AT(r.depth.px, i).c[k]); take_f(&sum, AT(r.normal.px, i).c[k]); }
     mem_close(m);
     return sum.h;
@@ -200,7 +211,7 @@ static void furnace(void) {
     Moments one = {0};
     PUSH(m, one, things);
     World w = world_even(m, v3(1.f, 1.f, 1.f));
-    Scene s = scene_new(m, &tables, one, 0.f, (Lamps){0}, &w, (Catch){0}, 2);
+    RenderScene s = scene_new(m, &tables, one, 0.f, (Lamps){0}, &w, (Catch){0}, 2);
     View v = eye_view();
     uint32_t px[2] = {16, 16};
     Eye eye = eye_fit(&v, px, b.at.p, b.at.n, v3(0.f, 0.f, 0.f), 1.f);
@@ -328,8 +339,14 @@ static uint64_t weathers(uint32_t many) {
         set(m, &o, &s2, i % 4 == 3, 2);
         Spray spray = {some(&s, 2.f), .5f + real(&s), real(&s)};
         float span[2] = {.5f, 40.f};
-        Far far;
+        FarAir far;
         far_new(m, &o.scene, &w, &air, &o.eye, o.shot.size, -1.f, span, .3f, &spray, i % 2, 1 + i % 4, &far);
+        JsonOut told = json_out(m, false);
+        w.ask.aired = i % 3 > 0; w.ask.air = air;
+        aloft_told(&w, -1.f, (float[2]){.7f, .3f}, &told);
+        Bytes round_ = {0};
+        aloft_picture(m, &w, 16, 1 + i % 3, &round_);
+        take(&sum, told.to.n + round_.n);
         SceneWide wide = {&far, far_along};
         ScenePlate plate = {&p, seen_plate};
         o.scene.wide = &wide; o.scene.plate = &plate; o.shot.rules.world = true;
@@ -383,7 +400,7 @@ static uint64_t hairs(uint32_t many) {
         World w = world_even(m, v3(1.f, 1.f, 1.f));
         Lamps lights = {0};
         PUSH(m, lights, light_ball(v3(.3f, -.4f, .3f), .05f, v3(3.f, 3.f, 3.f)));
-        Scene scene = scene_new(m, &tables, moments, 0.f, lights, &w, (Catch){0}, 2);
+        RenderScene scene = scene_new(m, &tables, moments, 0.f, lights, &w, (Catch){0}, 2);
         scene.hair = &hooks;
         hair_name(&h, scene.mats.p, scene.mats.n);
         V3 box[2] = {v3(-.08f, -.08f, -.08f), v3(.08f, .08f, .08f)};
@@ -393,6 +410,92 @@ static uint64_t hairs(uint32_t many) {
         Shot shot = {.size = {20, 20}, .samples = 6, .seed = i, .rules = {.depth = 5, .clamp = 6.f, .world = true}, .exposure = 1.f, .clean = i % 2};
         Film f = shoot_develop(m, &scene, &eye, &shot, true, NULL, 1 + i % 3);
         for (size_t k = 0; k < f.light.n; k++) take_v(&sum, f.light.p[k]);
+        mem_close(m);
+    }
+    return sum.h;
+}
+
+static uint64_t covers(uint32_t many) {
+    Sum sum = {5};
+    for (uint32_t i = 0; i < many; i++) {
+        Mem mem, *m = &mem;
+        mem_open(m);
+        uint32_t s = i + 90;
+        RCover of = {.along = i % 3 == 1, .bands = i % 2 ? .5 : 0., .band = 2., .streaks = i % 4 ? .6 : 0., .stain = {{.2, .1, .1}}, .uneven = .5, .wear = .5, .dirt = .5, .wet = {i % 5 == 0, 0.}, .rain = {i % 2 == 0, 1.}, .seed = i};
+        size_t n = 1 + i % 4;
+        const Tile *tiles[4];
+        for (size_t k = 0; k < n; k++) {
+            // One draw of luck at a time: in what order several in one list are made is the compiler's own.
+            double low = (double)real(&s), high = (double)real(&s);
+            RCoat c = {.metres = 1., .up = {{low, high}}, .height = {k == 2, {{1., -1.}}}, .share = k == 1 ? .5 : 1., .patch = 2., .ragged = .5, .low = .3, .bed = .5, .path = .5, .dry = k ? .5 : 0., .far = i % 2 ? .5 : 0., .mean = {{.3, .3, .3, .5}}};
+            PUSH(m, of.coats, c);
+            size_t side = 1 + next(&s) % 20;
+            Picture p[3];
+            for (int j = 0; j < 3; j++) {
+                Rgbas px = {0};
+                for (size_t q = 0; q < side * side; q++) { uint32_t x = next(&s); PUSH(m, px, ((Rgba){{(uint8_t)x, (uint8_t)(x >> 8), (uint8_t)(x >> 16), 255}})); }
+                p[j] = (Picture){side, side, px.p};
+            }
+            uint32_t x = next(&s);
+            tiles[k] = laid_tile(m, &p[0], x % 4 ? &p[1] : NULL, x % 8 < 4 ? &p[2] : NULL, i % 5 == 4);
+        }
+        const Cover *made = laid_cover(m, &of, tiles, n);
+        Set o;
+        set(m, &o, &s, i % 6 == 5, 2);
+        for (size_t k = 0; k < o.scene.mats.n; k += 2) o.scene.mats.p[k].cover = made;
+        Film f = shoot_film(m, &o.scene, &o.eye, &o.shot, NULL, 1 + i % 3);
+        for (size_t k = 0; k < f.light.n; k++) take_v(&sum, f.light.p[k]);
+        float dry[2];
+        laid_dry(&of, some(&s, 9.f), dry);
+        take(&sum, dry[0] > dry[1]);
+        mem_close(m);
+    }
+    return sum.h;
+}
+
+/// Of a round thing, which is its own hull.
+static bool own_hull(Mem *m, V3s at, V3s *corners, Tris *tris) {
+    if (at.n < 8) return false;
+    Mesh a = ball(m, 6, 1.f, false);
+    V3s c = {0};
+    SIZED(m, c, a.at.n);
+    // Whatever the things are, corners from among theirs.
+    for (size_t i = 0; i < c.n; i++) c.p[i] = AT(at, i % at.n);
+    Tris t = {0};
+    for (size_t i = 0; i + 2 < a.corners.n; i += 3) PUSH(m, t, ((Tri){{a.corners.p[i], a.corners.p[i + 1], a.corners.p[i + 2]}}));
+    *corners = c;
+    *tris = t;
+    return true;
+}
+static void adds(void *of, size_t from, size_t to) {
+    Took *t = of;
+    Text names[2] = {{"one", 3}, {"another", 7}};
+    for (size_t i = from; i < to; i++) { took_add(t, (Lap)(i % TOOK_LAPS), (double)i); took_met(t, (double[3]){1., (double)i, 2.}, names, 3); }
+}
+static uint64_t rests(uint32_t many) {
+    Sum sum = {6};
+    for (uint32_t i = 0; i < many; i++) {
+        Mem mem, *m = &mem;
+        mem_open(m);
+        uint32_t s = i + 11;
+        Mesh a = ball(m, i % 9 == 8 ? 1 : 3 + i % 6, .2f + real(&s), i % 3 == 0);
+        if (i % 7 == 3) a.at.p[0].c[2] = NAN;
+        V3 at = some(&s, 2.f), turned = some(&s, 180.f);
+        Xf put = xf_at(wide(at), wide(turned)), down;
+        RestSaid said = {{0}};
+        float up = real(&s);
+        if (rest_down(&a, &put, turned, own_hull, &down)) take_v(&sum, xf_point(&down, v3(1.f, 2.f, 3.f)));
+        if (rest_wrong(&a, &put, turned, 1.f, i % 2 ? &up : NULL, own_hull, &said)) take(&sum, strlen(said.c));
+        Mesh b = beside_mesh(m, &a, 1 + i % 3);
+        Box3 x = beside_box(&b.at, &put), y = beside_box(&a.at, &put);
+        take(&sum, b.corners.n + beside_same(&x, &y));
+        Took t;
+        took_open(&t, m);
+        share(20, 1, 1 + i % 4, adds, &t);
+        Text line;
+        Spent things[4] = {{{"SM_A", 4}, 9.}, {{"", 0}, 9.}, {{"SM_B", 4}, 2.}, {{"SM_C", 4}, 50.}};
+        if (took_said(m, &t, 100. * (double)real(&s), 20., things, i % 5, i % 2, &line)) take(&sum, line.n);
+        took_close(&t);
         mem_close(m);
     }
     return sum.h;
@@ -414,6 +517,8 @@ int main(int argc, char **argv) {
     else if (!strcmp(what, "air")) take(&sum, airs(n));
     else if (!strcmp(what, "sky")) take(&sum, weathers(n));
     else if (!strcmp(what, "hair")) take(&sum, hairs(n));
+    else if (!strcmp(what, "cover")) take(&sum, covers(n));
+    else if (!strcmp(what, "rest")) take(&sum, rests(n));
     else if (!strcmp(what, "race") && n <= 16) {
         pthread_t t[16];
         uint64_t h[16];

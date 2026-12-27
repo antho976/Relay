@@ -581,7 +581,7 @@ static void blaze(const Make *w, const FxAsk *a, size_t px, const char *const wh
         z->w = card[0];
         z->h = card[1];
         z->threads = w->threads;
-        Steps steps = {0};
+        PlumeSteps steps = {0};
         for (size_t i = 0; i < FILMS + OVER; i++) PUSH(&own, steps, 90 + i * PACE);
         const float lo[2] = {-card[0] / 2.f, -card[2]}, room[2] = {card[0], card[1]};
         const size_t size[2] = {px, px};
@@ -742,7 +742,7 @@ static void put_v(JsonOut *o, const char *key, V3 v) { json_key(o, key); put_lis
 static void put_is(JsonOut *o, const char *key, bool is) { json_key(o, key); json_word(o, is ? "true" : "false"); }
 static void put_whole(JsonOut *o, const char *key, uint64_t x) { json_key(o, key); json_whole(o, x); }
 static void put_film(JsonOut *o, float seconds) { json_key(o, "film"); json_open(o, '['); json_whole(o, FX_FLAME_SIDE); json_real(o, five(seconds)); json_close(o, ']'); }
-static bool placed(bool has, const Spot *s) { return has && !s->of; }
+static bool placed(bool has, const MoodSpot *s) { return has && !s->of; }
 /// What it was asked for, for a game's own particles: metres, seconds and light, Z up.
 static void facts(Mem *mem, JsonOut *o, const FxAsk *a, unsigned threads) {
     FxKind kind = (FxKind)a->kind;

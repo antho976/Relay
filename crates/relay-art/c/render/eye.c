@@ -3,20 +3,20 @@
 View eye_view(void) { return (View){.turn = 30.f, .tilt = 15.f, .lens = 85.f, .fill = .86f}; }
 
 bool eye_goes(const View *v, V3 middle, EyeGoes *out) {
-    *out = (EyeGoes){v->to.is ? v->to.at : middle, radians(v->spin), {radians(v->pan[0]), radians(v->pan[1])}, v->speed};
+    *out = (EyeGoes){v->to.is ? v->to.at : middle, to_radians(v->spin), {to_radians(v->pan[0]), to_radians(v->pan[1])}, v->speed};
     V3 s = v->speed;
     return out->spin != 0.f || out->pan[0] != 0.f || out->pan[1] != 0.f || s.c[0] != 0.f || s.c[1] != 0.f || s.c[2] != 0.f;
 }
 
 void eye_ways(const View *v, V3 middle, V3 out[3]) {
     V3 back, off = sub(v->from.at, v->to.is ? v->to.at : middle);
-    float turn = radians(v->turn), st = sinf(turn), ct = cosf(turn);
+    float turn = to_radians(v->turn), st = sinf(turn), ct = cosf(turn);
     if (v->from.is && len(off) > 1e-9f) back = unit(off);
-    else { float tilt = radians(withinf(v->tilt, -90.f, 90.f)), sp = sinf(tilt), cp = cosf(tilt); back = v3(st * cp, -ct * cp, sp); }
+    else { float tilt = to_radians(withinf(v->tilt, -90.f, 90.f)), sp = sinf(tilt), cp = cosf(tilt); back = v3(st * cp, -ct * cp, sp); }
     V3 side = cross(v3(0.f, 0.f, 1.f), back);
     // Straight down or up, the picture's top is away from the front.
     V3 right = len(side) > 1e-4f ? unit(side) : v3(ct, st, 0.f), up = cross(back, right);
-    float roll = radians(v->roll), s = sinf(roll), c = cosf(roll);
+    float roll = to_radians(v->roll), s = sinf(roll), c = cosf(roll);
     out[0] = add(mul(right, c), mul(up, s)); out[1] = add(mul(up, c), mul(right, -s)); out[2] = back;
 }
 

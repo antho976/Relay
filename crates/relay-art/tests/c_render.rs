@@ -59,3 +59,10 @@ mod skies;
 #[path = "c_render/hairs.rs"]
 mod hairs;
 #[test] fn hair_by_the_strand() { run("hair", hairs::hairs) }
+#[path = "c_render/grains.rs"]
+mod grains;
+#[test] fn skies_told_to_an_engine() { run("skies told", skies::aloft) }
+#[path = "c_render/rests.rs"]
+mod rests;
+#[test] fn things_put_down_and_times_told() { run("put down", rests::rests) }
+#[test] fn fine_tiles_of_a_material() { run("fine tiles", grains::grains) }

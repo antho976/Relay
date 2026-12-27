@@ -33,7 +33,7 @@ static bool mean(const Spot3s *of, Which how, float part, float out[2]) {
 }
 static float eighths(float x) { return roundf(x * 8.f) / 8.f; }     // so that what draws it matters nothing
 /// How it is to be shown, going `by` (0..1) of the way.
-Look meter_look(Mem *m, const Film *f, float exposure, float by) {
+MeterLook meter_look(Mem *m, const Film *f, float exposure, float by) {
     size_t w = f->size[0], nx = w / BLOCK, ny = f->size[1] / BLOCK;
     Spot3s of = {0};
     SIZED(m, of, nx * ny);
@@ -52,14 +52,14 @@ Look meter_look(Mem *m, const Film *f, float exposure, float by) {
         of.p[k] = s;
     }
     float all[2], ground[2], sky[2], seen[2];
-    if (!mean(&of, ALL, 0.f, all)) return (Look){0.f, 0.f};
+    if (!mean(&of, ALL, 0.f, all)) return (MeterLook){0.f, 0.f};
     // One looks at what is there: half a picture of bright sky does not make a dark valley bright. With next to nothing there, at the sky.
     bool g = mean(&of, GROUND, 0.f, ground) && ground[1] > all[1] * .12f, s = mean(&of, SKY_, 0.f, sky) && sky[1] > all[1] * .05f;
-    if (!mean(&of, SEEN, g ? .8f : 0.f, seen)) return (Look){0.f, 0.f};
+    if (!mean(&of, SEEN, g ? .8f : 0.f, seen)) return (MeterLook){0.f, 0.f};
     float stops = eighths(withinf((MIDDLE - seen[0]) * by, -1.5f, 3.f)), hold = 0.f;
     if (s && g && stops > 0.f) stops = leastf(stops, mostf(eighths(SKY - sky[0]), 0.f));
     if (g && s) hold = withinf((MIDDLE - ground[0] - stops - 1.5f) * .16f * by, 0.f, .3f);
-    return (Look){stops, roundf(hold * 40.f) / 40.f};
+    return (MeterLook){stops, roundf(hold * 40.f) / 40.f};
 }
 
 // ------------------------------------------------------------------ local.rs

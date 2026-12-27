@@ -38,11 +38,11 @@ typedef struct {
 typedef struct { bool (*stop)(void *of); void *of; } Stop;
 
 /// Follows paths until every part is as clean as asked, or its samples or the time are spent.
-Film shoot_film(Mem *m, const Scene *s, const Eye *eye, const Shot *shot, const Stop *stop, unsigned threads);
+Film shoot_film(Mem *m, const RenderScene *s, const Eye *eye, const Shot *shot, const Stop *stop, unsigned threads);
 /// The same and cleaned where the shot asks for it, a band of rows after another: only what is needed to print it, with its glow if `glow`.
-Film shoot_develop(Mem *m, const Scene *s, const Eye *eye, const Shot *shot, bool glow, const Stop *stop, unsigned threads);
+Film shoot_develop(Mem *m, const RenderScene *s, const Eye *eye, const Shot *shot, bool glow, const Stop *stop, unsigned threads);
 /// `rows` of them at a time, made up to whole tiles. How many changes nothing in the picture.
-Film shoot_bands(Mem *m, const Scene *s, const Eye *eye, const Shot *shot, bool glow, size_t rows, const Stop *stop, unsigned threads);
+Film shoot_bands(Mem *m, const RenderScene *s, const Eye *eye, const Shot *shot, bool glow, size_t rows, const Stop *stop, unsigned threads);
 /// Noise taken out: the light, how much is clear and the floor's light.
 void shoot_cleaned(Mem *m, const Film *f, unsigned threads, V3s *light, Floats *clear, V2s *shade);
 /// Bright places throw a halo round them. `long_`: the longer side of the whole picture this is, or is a part of.
@@ -53,9 +53,9 @@ static inline float shoot_tent(float u) { return u < .5f ? sqrtf(2.f * u) - 1.f 
 typedef enum { TONE_NEUTRAL, TONE_AGX, TONE_ACES, TONE_PLAIN } Tone;
 V3 print_tone(Tone tone, V3 c);
 /// Linear light, times how much is there, and that.
-typedef struct { float c[4]; } V4;
-LIST(V4, V4s);
-typedef struct { size_t size[2]; V4s px; } Print;
+typedef struct { float c[4]; } RenderPixel;
+LIST(RenderPixel, RenderPixels);
+typedef struct { size_t size[2]; RenderPixels px; } Print;
 /// `on`: a colour behind everything, as it is to look on the screen, or null.
 Print print_of(Mem *m, const Film *f, Tone tone, float exposure, const V3 *on, float shadow, unsigned threads);
 Print print_glow(Mem *m, const Film *f);
@@ -72,14 +72,14 @@ Bytes print_png(Mem *m, const Print *p, bool deep, bool soon, unsigned threads);
 enum { METER_LONG = 96, METER_SAMPLES = 24 };
 void meter_small(const uint32_t size[2], uint32_t out[2]);
 /// How many stops lighter all of it is shown, and how much more dark and bright parts are brought together.
-typedef struct { float stops, hold; } Look;
-Look meter_look(Mem *m, const Film *f, float exposure, float by);
+typedef struct { float stops, hold; } MeterLook;
+MeterLook meter_look(Mem *m, const Film *f, float exposure, float by);
 /// Local exposure (local.rs). `by`: 0 not at all, 1 all that is large as light as the middle.
 void meter_even(Film *f, float by, float exposure, float long_, unsigned threads);
 /// What a flat picture's shape was (relief.rs), for a 2D game to light it by. `span`: how far off along the view its nearest and
 /// farthest are.
-typedef struct { Print normal, depth; } Relief;
-Relief sprite_of(Mem *m, const Scene *s, const Eye *eye, const uint32_t size[2], uint32_t seed, const float span[2], unsigned threads);
-Relief sprite_smaller(Mem *m, const Relief *r, size_t wide, size_t high, unsigned threads);
+typedef struct { Print normal, depth; } RenderRelief;
+RenderRelief sprite_of(Mem *m, const RenderScene *s, const Eye *eye, const uint32_t size[2], uint32_t seed, const float span[2], unsigned threads);
+RenderRelief sprite_smaller(Mem *m, const RenderRelief *r, size_t wide, size_t high, unsigned threads);
 /// The two as files; `down`: green points down, as Unreal has it.
-void sprite_files(Mem *m, const Relief *r, bool bits16, bool down, Bytes out[2]);
+void sprite_files(Mem *m, const RenderRelief *r, bool bits16, bool down, Bytes out[2]);

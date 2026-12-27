@@ -170,8 +170,8 @@ static bool upright(Star *s, Text t, V3 *out) {
     }
     return true;
 }
-Spot opts_a_spot(Star *s, const Json *v, Text what) {
-    Spot o = {NULL, {{0.f, 0.f, 0.f}}};
+MoodSpot opts_a_spot(Star *s, const Json *v, Text what) {
+    MoodSpot o = {NULL, {{0.f, 0.f, 0.f}}};
     if (star_failed(s)) return o;
     if (v->kind == JSON_TEXT) {
         const char *cut = v->n ? memchr(v->text, '^', v->n) : NULL;

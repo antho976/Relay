@@ -133,14 +133,14 @@ static void shares(void *of, size_t from, size_t to) {
 
 // ------------------------------------------------------------------ fine work
 static inline float dot4(const float a[4], const float b[4]) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3]; }
-static inline V4 leans(const Film *f, size_t i) { V3 n = f->normal.p[i]; return (V4){{n.c[0], n.c[1], n.c[2], f->dull.p[i] * .5f}}; }
+static inline RenderPixel leans(const Film *f, size_t i) { V3 n = f->normal.p[i]; return (RenderPixel){{n.c[0], n.c[1], n.c[2], f->dull.p[i] * .5f}}; }
 /// What of the light goes with fine work: scratches, pores, threads and brushed lines a pixel or a few wide, whose light no single pixel
 /// can tell from noise. How light changes with the way a place leans and how dull it is, is the same for those round it: it is found from
 /// them all at once (a line through their light, as in Bitterli 2016), taken off before the cleaning and put back after it.
 static V3 graven(const Clean *s, size_t i) {
     const Film *film = s->f;
     int x = (int)(i % (size_t)s->w), y = (int)(i / (size_t)s->w);
-    V4 own = leans(film, i);
+    RenderPixel own = leans(film, i);
     V5 is = s->light.p[i];
     float dim = lum(lit(&is)) + 1e-6f, way[2];
     V3 none = {{0.f, 0.f, 0.f}};
@@ -158,7 +158,7 @@ static V3 graven(const Clean *s, size_t i) {
         // A lamp mirrored near by is no measure of how a place leans: what is far brighter than it has little to say.
         float much = lum(lit(&s->light.p[j])) / mostf(4.f * dim, 1e-9f);
         if (much > 1.f) k = k / (much * much);
-        V4 g = leans(film, j);
+        RenderPixel g = leans(film, j);
         const V5 *p = &s->light.p[j];
         for (int c = 0; c < 4; c++) g.c[c] -= own.c[c];
         for (int c = 0; c < 3; c++) v[c] = p->c[c] - is.c[c];

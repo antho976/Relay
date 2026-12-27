@@ -34,6 +34,7 @@ pub fn develop(scene: &Both, eye: &Eye, shot: &Shot, glow: bool) -> Film {
     #[allow(invalid_reference_casting)]
     let b = unsafe { &mut *(scene as *const Both).cast_mut() };
     b.hand_in();
+    if let Some(h) = &b.rust.hair { b.c.hair = crate::hairs::real(&what, h, &mut b.keep, &mut b.mem) }
     let r = &b.rust;
     for (n, is) in MET.iter().zip([r.hair.is_some(), r.glows.is_some(), r.air.is_some(), r.plate.is_some(), r.wide.is_some(), r.goes.is_some(), !r.crowd.put.is_empty(), r.pool.is_some()]) { n.fetch_add(is as usize, Relaxed); }
     let n = DRAWN.fetch_add(1, Relaxed);

@@ -48,4 +48,4 @@ static inline V3 layer_color(const HazeLayer *l, const Haze *h, V3 p) {
 float haze_even(const Haze *h, V3 p);                                     // how thick all of it is at a place, billows left out
 float haze_lets(const Haze *h, V3 o, V3 d, float far);                    // how much of the light gets from one end to the other
 float hung_softly(const AirHung *h, V3 p);
-F4 net_sum(const AirNet *n, V3 p);                                        // all that the haze sends from before `p`, and how much of what is at `p` gets through it
+F4 airnet_sum(const AirNet *n, V3 p);                                        // all that the haze sends from before `p`, and how much of what is at `p` gets through it
