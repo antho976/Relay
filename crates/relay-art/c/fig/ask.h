@@ -29,4 +29,12 @@ bool fig_mesh_in(Mem *m, const uint8_t *p, size_t n, const char *name, Mesh *out
 typedef struct { const char *name; Bytes b; } FigFile;
 LIST(FigFile, FigFiles);
 /// `<name>.glb` and `<name>_LOD1.glb` and on, put to `out`. notes: what the figure says of itself.
+/// What an answer needs of a figure (src/want.rs). {0}: all its clips; still: none; clip: that one with those it starts from, or all when none is
+/// called so. Where cloth or hair swings all are made, for how it does in one hangs on the others.
+typedef struct { bool still; const char *clip; } FigWant;
+struct Figure;
+/// The figure `fig_files` writes as <name>.glb, with its look and all its lists, and its pictures for fig_write. It points into `m` and into what
+/// `ask` keeps. `unmade`: the clips left out, by name. Those two may be NULL.
+bool fig_whole(Mem *m, const RFigureRecipe *r, const FigAsk *ask, const FigWant *want, struct Figure *out, FigMaps *maps, FigNotes *unmade, RSpan *at, const char **why);
+bool fig_whole_file(Mem *m, const RFigureRecipe *r, const FigAsk *ask, const FigWant *want, Bytes *glb, FigNotes *unmade, RSpan *at, const char **why);
 bool fig_files(Mem *m, const RFigureRecipe *r, const FigAsk *ask, FigFiles *out, FigNotes *notes, RSpan *at, const char **why);

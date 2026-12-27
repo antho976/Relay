@@ -236,3 +236,19 @@ f.texture({"Skin": tex.like("skin")}, size=256, out="png")
 f.done(lods=[.5])
 f.chain("hand_l+0,0,-.03", holds=one, strands=1, long=.2, link=.03, mat="Iron", name="censer")
 f.clip("Walk", loop=True).walk(speed=1.2)
+
+# --- a sabre hung on trousers with no belt
+f = Figure('SK_Sabre')
+f.human(tris=5000)
+f.add(cloth.wear('shirt', on=f), 'Linen')
+f.add(cloth.wear('trousers', on=f), 'Denim')
+f.add(forge.scabbard(forge.sword('sabre')), at='pelvis@130')
+f.done()
+
+# --- a shirt in trousers in boots
+f = Figure('SK_Tucked')
+f.human(tris=5000)
+f.add(cloth.wear('shirt', on=f), 'Linen')
+f.add(cloth.wear('trousers', on=f), 'Denim')
+f.shoes('riding', 'Leather', tuck=True)
+f.done()

@@ -5,6 +5,8 @@
 #include "shoe/shoe.h"
 #include "dress/moves.h"
 #include "dress/dress.h"
+#include "dress/swing.h"
+#include "fig/copy.h"
 #include "fig/solid.h"
 #include <stdlib.h>
 
@@ -167,9 +169,15 @@ static void bend(Mem *m, Mesh *mesh, const Arches *arches, Floats held) {
     for (size_t v = 0; v < mesh->at.n; v++) { V3 p = mesh->at.p[v]; const struct Arch *a = much.p[v] > 0.f ? arch_at(arches, p) : NULL; PUSH(m, at, a ? add(p, shoe_arch_moves(a, p, much.p[v])) : p); }
     mesh->at = at;
 }
+/// How surely each point goes with a foot.
+static Floats footed(Mem *m, Hangs skin, Flags of) {
+    Floats own = {0};
+    for (size_t v = 0; v < skin.n; v++) { float s = -0.f; for (int k = 0; k < HANGS; k++) { Share x = skin.p[v].c[k]; if (x.bone < of.n && of.p[x.bone]) s += x.by; } PUSH(m, own, leastf(s, 1.f)); }
+    return own;
+}
 /// Its feet and what is on them bent into its high heels; how each joint's place under its parent moves for it.
 static V3s stood(Mem *m, Figure *f) {
-    V3s shift = {0}, moves = {0}; Flags of = {0}; Floats own = {0}; Arches arches = f->arches;
+    V3s shift = {0}, moves = {0}; Flags of = {0}; Arches arches = f->arches;
     SIZED(m, shift, f->joints.n);
     FILL(shift, v3(0.f, 0.f, 0.f));
     if (!arches.n) return shift;
@@ -186,8 +194,18 @@ static V3s stood(Mem *m, Figure *f) {
         size_t p = f->joints.p[k].parent;
         if (of.p[k] && p != NO_BONE) shift.p[k] = mul(quat_turn(quat_inv(AT(g, p).r), sub(moves.p[k], AT(moves, p))), 1.f / mostf(g.p[p].s.c[2], 1e-6f));
     }
-    for (size_t v = 0; v < f->skin.n; v++) { float s = -0.f; for (int k = 0; k < HANGS; k++) { Share x = f->skin.p[v].c[k]; if (x.bone < of.n && of.p[x.bone]) s += x.by; } PUSH(m, own, leastf(s, 1.f)); }
-    bend(m, &f->mesh, &arches, own);
+    bend(m, &f->mesh, &arches, footed(m, f->skin, of));
+    f->sways = COPY_OF(m, f->sways);
+    for (size_t i = 0; i < f->sways.n; i++) {
+        struct Sway *s = &f->sways.p[i];
+        s->wall.mesh = fig_lent(m, &s->wall.mesh);
+        bend(m, &s->wall.mesh, &arches, footed(m, s->wall.skin, of));
+        if (s->rope) continue;
+        s->s.sheet.mesh = fig_lent(m, &s->s.sheet.mesh);
+        s->s.whole = fig_lent(m, &s->s.whole);
+        bend(m, &s->s.sheet.mesh, &arches, (Floats){0});
+        bend(m, &s->s.whole, &arches, (Floats){0});
+    }
     return shift;
 }
 static void higher(Mem *m, Mesh *mesh, const Trs *up) { V3s at = {0}; SIZED(m, at, mesh->at.n); for (size_t v = 0; v < at.n; v++) at.p[v] = trs_point(up, mesh->at.p[v]); mesh->at = at; }
@@ -216,6 +234,12 @@ void fig_raised(Mem *m, Figure *f) {
     f->clips = clips;
     higher(m, &f->mesh, &up);
     if (f->bare) { size_t cap = 0; Figure *b = mem_grow(m, NULL, &cap, 1, sizeof *b); *b = *f->bare; higher(m, &b->mesh, &up); f->bare = b; }
+    // What swings, and what it is not to go into: of its own, its sparser versions share it.
+    Flags all = {0};
+    SIZED(m, all, f->joints.n);
+    FILL(all, 1);
+    f->sways = COPY_OF(m, f->sways);
+    for (size_t i = 0; i < f->sways.n; i++) { swing_goes(m, &f->sways.p[i], &up, all); higher(m, &f->sways.p[i].wall.mesh, &up); }
     for (size_t i = 0; i < f->holds.n; i++) {
         size_t cap = 0; Hold *h = mem_grow(m, NULL, &cap, 1, sizeof *h); *h = *f->holds.p[i];
         size_t more = 0; Hand *hand = mem_grow(m, NULL, &more, 1, sizeof *hand); *hand = *h->hand;

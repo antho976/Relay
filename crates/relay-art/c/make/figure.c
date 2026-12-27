@@ -174,6 +174,28 @@ Why make_hat(MakeNeeds *n, Mem *m, const RHat *h, unsigned threads, Mesh *out) {
     why = shape_mesh(m, &of, &n->by, &with);
     return why ? why : make_hatted(m, h, pts, neck, &with, threads, out);
 }
+bool make_figure(MakeNeeds *needs, Mem *m, const CallStore *said, const char *name, const FigWant *want, struct Figure *out, FigMaps *maps, FigNotes *unmade, MakeWrong *wrong) {
+    for (size_t i = 0; i < said->recipe.figures.n; i++) {
+        const RFigureRecipe *r = &said->recipe.figures.p[i]; RSpan at = {0}; const char *why = NULL;
+        if (!recipe_is(r->name, name)) continue;
+        if (fig_whole(m, r, &needs->cloth->with, want, out, maps, unmade, &at, &why)) return true;
+        *wrong = (MakeWrong){at.line, at.col, make_say(m, "%s", why), NULL};
+        return false;
+    }
+    *wrong = (MakeWrong){0, 0, make_say(m, "the recipe has no figure named %s", name), NULL};
+    return false;
+}
+bool make_figure_file(MakeNeeds *needs, Mem *m, const CallStore *said, const char *name, const FigWant *want, Bytes *glb, FigNotes *unmade, MakeWrong *wrong) {
+    for (size_t i = 0; i < said->recipe.figures.n; i++) {
+        const RFigureRecipe *r = &said->recipe.figures.p[i]; RSpan at = {0}; const char *why = NULL;
+        if (!recipe_is(r->name, name)) continue;
+        if (fig_whole_file(m, r, &needs->cloth->with, want, glb, unmade, &at, &why)) return true;
+        *wrong = (MakeWrong){at.line, at.col, make_say(m, "%s", why), NULL};
+        return false;
+    }
+    *wrong = (MakeWrong){0, 0, make_say(m, "the recipe has no figure named %s", name), NULL};
+    return false;
+}
 bool make_figures(MakeNeeds *needs, Mem *m, const CallStore *said, const MakeAsk *ask, MakeFiles *out, MakeNotes *notes, MakeWrong *wrong) {
     for (size_t i = 0; i < said->recipe.figures.n; i++) {
         const RFigureRecipe *r = &said->recipe.figures.p[i]; FigFiles files = {0}; FigNotes told = {0}; RSpan at = {0}; const char *why = NULL, *name = make_word(m, r->name); bool is = !ask->many; Mem one;
