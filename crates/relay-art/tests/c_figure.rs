@@ -35,7 +35,7 @@ impl Root {
         let to = String::from_utf8(std::process::Command::new("mktemp").arg("-d").output().unwrap().stdout).unwrap().trim().to_string();
         assert!(!to.is_empty(), "no folder to be had");
         let e = art::engine::Engine::default();
-        let r = e.recipe(FILE, "f = Figure('SK_Man')\nf.human(height=1.95, tris=4000)\nf.clip('Walk', loop=True).walk(1.5)\nf.clip('Wave').play('wave')\nf.done()").unwrap();
+        let r = e.recipe(FILE, "f = Figure('SK_Man')\nf.human(height=1.95, tris=4000)\nf.clip('Walk', loop=True).walk(1.5)\nf.clip('Wave').gesture('wave')\nf.done()").unwrap();
         std::fs::write(format!("{to}/man.glb"), art::rig::glb::write(&e.figures(None, &r, &[]).unwrap()[0].figure)).unwrap();
         std::fs::copy(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/c_fig/body.fbx"), format!("{to}/body.fbx")).unwrap();
         Root(to, true)
