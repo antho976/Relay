@@ -70,6 +70,7 @@ What planted bugs showed (27 Dec): reading a freed list and reading leftovers in
 | Part | Rust lines | C | Compared | Checks | Speed |
 |---|---|---|---|---|---|
 | cloth: the fall, layers, contact | 1,240 | cloth/ | 213 real falls, bit for bit | clean | 79 to 86 % of the Rust's time |
+| clothes: patterns, fits, how they are laid, hung, worn, sewn, trimmed, let out, and how they sway | 9,800 | cloth/ | 31 garments let fall on a body and laid on four, 36 sewn in folds on four, 25 cloths on things, 17 garments with some 110 trims each and rows, straps, ribbons (17.6 million faces), sway (1.7 million places): bit for bit | clean | on a busy PC, whole garments: 74 to 109 % of the Rust's time at one thread, 87 to 126 % at eight; sewn 52 %, sway 84 % |
 | tex-base: noise, fields, block compression, tone | 2,625 | tex/ | 144 million numbers, 85 files, 212,000 blocks, bit for bit | clean | noise 16 to 95 %, blocks 20 to 30 % |
 | file: JSON, PNG, .glb, saving | 950, and what is used of serde_json, png and fdeflate | file/, other/miniz | 160,000 texts, 120,000 pictures, 81,000 .glb files (made up and spoilt) and the repository's own, bit for bit; small PNGs the same pixels, not always the same bytes | clean; ten minutes of libFuzzer a reader (`file/fuzz.sh`) | JSON read 27 %, .glb 65 to 75 %, PNG 95 to 103 % of the Rust's time |
 | mesh: points and faces, weld, triangles, edges, report, winding, the four trees | 2,870, and 1,080 of earcutr | mesh/, base/vec, base/sort | 862 meshes of the recipes (14.5 million faces), and made up ones: 24 million answers, bit for bit | clean | weld 53 to 88 %, trees 63 to 107 %, nearest 92 to 106 %, rays 80 to 89 %, wide rays 97 to 111 % |
@@ -110,6 +111,15 @@ Rust's bytecode); of several names equally near a misspelt one, "did you mean" t
 from a hash table's). A call that is not in C yet ends the recipe with "not in C yet: " and its name. What a call asks of paints, rooms,
 fonts and the like is handed in (`CallHelp` in call/call.h). When stuff/ is here, `stuff_like` answers one of those, and
 `water_settle` and `stuff_settle` take the place of `water` and `made_of` in call/settle.c, which are the same rules written twice.
+
+Where cloth is not the Rust, on purpose: a piece of more than four million points, or longer than 10 km, lengths of sewn cloth over 20 m, no points,
+tiers or size, are refused with a reason (the Rust runs out of memory or stops); a waist whose places are no numbers ends (the Rust may turn for
+good); a row or a sheet that has nothing to go by says so. Nothing is kept in memory or on disk (the Rust's blake3 keys): what is handed back has
+what the Rust's has when it comes from there. Two faults of the Rust are kept, as the bits are the measure: a shirt's own placket buttons
+are read as triangles before they are cut into them and come out scrambled (`plainly` in trim.rs; stuff.c says where), and a garment's hem is
+never levelled, as `land` is not given the body (mod.rs). Handed in: where a name is on a body and a spot of a recipe (`ClothAsk`), the lines cloth is sewn along
+and the frill's garment (`ClothSewing`: star_lines.rs, star_panel.rs), a row's solid as a mesh, a strap's leather with its buckle (`ClothMake.strap`: forge/join.rs).
+Not here: what the recipe calls (star_cloth, _sew, _suit, _fitted), which want a figure in call/, and src/rig's dress and harness.
 
 Where vehicle is not the Rust, on purpose: the last three made are not kept (whoever calls keeps them); `f.vehicle` and `forge.vehicle` belong to
 call/. Handed in: fewer triangles (`solid_fewer`) and the ready materials with their grain (`VehicleMats`). delaunay: points of 1e75 and
