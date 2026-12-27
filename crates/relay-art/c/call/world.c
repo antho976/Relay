@@ -26,7 +26,7 @@ static Text names_of(Star *s, const CallKit *k) {
     return (Text){(const char *)b.p, b.n};
 }
 static Text show_kit(Star *s, Val v) { Text n = names_of(s, v.host->of); const char *t = call_say(s, "kit(%.*s)", (int)n.n, n.p); return recipe_words(t); }
-static Val new_kit(Star *s, CallKit k) { return BAD ? WRONG_ : star_host(s, &call_KIT, NEW(CallKit, k)); }
+Val call_kit(Star *s, CallKit k) { return BAD ? WRONG_ : star_host(s, &call_KIT, NEW(CallKit, k)); }
 static RShape grown_of(Star *s, const RGrownKind *what, uint8_t part) { return solid_of(s, (RSolid){.is = SOLID_MODEL, .model = NEW(ROp, (ROp){.is = OP_GROWN, .grown = {.what = *what, .part = part}})}); }
 /// Its parts in order, each of the material named.
 static CallKit parts_of(Star *s, RGrownKind what, const char *const *names) {
@@ -34,7 +34,7 @@ static CallKit parts_of(Star *s, RGrownKind what, const char *const *names) {
     for (uint8_t i = 0; names[i]; i++) ADD(k.parts, (CallPart){recipe_words(names[i]), grown_of(s, &what, i)});
     return k;
 }
-static Val kit(Star *s, RGrownKind what, const char *const *names) { return BAD ? WRONG_ : new_kit(s, parts_of(s, what, names)); }
+static Val kit(Star *s, RGrownKind what, const char *const *names) { return BAD ? WRONG_ : call_kit(s, parts_of(s, what, names)); }
 static Val one(Star *s, RGrownKind what) { return BAD ? WRONG_ : call_solid(s, grown_of(s, &what, 0)); }
 void call_lot(Star *s, CallLots *all, Text name, RShape shape) {
     size_t i = 0;
@@ -68,7 +68,7 @@ CALL(kit_move) {
     if (!(by.c[0] > 0.) || !(by.c[1] > 0.) || !(by.c[2] > 0.)) star_fail(s, "move() `scale` should be more than zero");
     Xf to = call_place(&b), large = xf_scale(by), xf = xf_after(&to, &large);
     for (size_t i = 0; i < k->parts.n; i++) ADD(o.parts, (CallPart){k->parts.p[i].name, solid_of(s, (RSolid){.is = SOLID_MOVED, .moved = {k->parts.p[i].shape, xf}})});
-    return new_kit(s, o);
+    return call_kit(s, o);
 }
 CALL(kit_mats) {
     UNUSED_;
@@ -86,7 +86,7 @@ int call_added(Star *s, Val self, const Val *a) {
     if (!star_items(s, a[0], &p, &n)) return -1;
     Val first = n ? p[0] : star_get(s, a[1], star_text(s, T("shape")));
     const CallKit *k = held(first, &call_KIT);
-    if (!k) return 0;
+    if (!k) return call_piece_added(s, self, first, a);
     static const char *const N[] = {"shape", "mats", "at", "rot", "m", "wear_all", "offset", "uvscale"};
     BOUND(b);
     if (!star_bind(s, &b, "add", N, COUNT(N), 1, a[0], a[1])) return -1;
@@ -171,7 +171,7 @@ static Val carved(Bound *b, const char *what, D3 size, uint32_t orders, uint32_t
     if (BAD) return WRONG_;
     CallKit o = parts_of(s, (RGrownKind){.is = GROWN_KIND_GOTHIC, .gothic = g}, names);
     if (most_ && o.parts.n > most_) o.parts.n = most_;
-    return new_kit(s, o);
+    return call_kit(s, o);
 }
 
 /// A tower, a castle or an aqueduct: the materials it has are its kit.
@@ -188,7 +188,7 @@ static Val built(Bound *b, const char *what, D3 size, uint32_t n, uint32_t tiers
     if (c->lit <= 0.) k.parts.n = 4;
     if (!strcmp(what, "aqueduct")) k.parts.n = 2;
     else if (!strcmp(what, "tower") && (recipe_is(c->roof, "battlements") || recipe_is(c->roof, "flat"))) { for (size_t i = 2; i + 1 < k.parts.n; i++) k.parts.p[i] = k.parts.p[i + 1]; k.parts.n--; }
-    return new_kit(s, k);
+    return call_kit(s, k);
 }
 
 /// Its longest side, or all three.
@@ -523,7 +523,7 @@ CALL(world_tree) {
     ADD(all.parts, (CallPart){T("Bark"), grown_of(s, &what, 0)});
     if (!bare) ADD(all.parts, (CallPart){T("Leaves"), grown_of(s, &what, 1)});
     if (o->heart.is) ADD(all.parts, (CallPart){T("Heart"), grown_of(s, &what, 2)});
-    return new_kit(s, all);
+    return call_kit(s, all);
 }
 CALL(world_plant) {
     UNUSED_;
@@ -627,7 +627,7 @@ CALL(world_paving) {
     p.kind = ONE_OF(&b, "kind", "rings", PAVINGS); p.drains = counted(&b, "drains", 1, 0, 64); p.age = call_share(&b, "age", 0.35); p.seed = call_seeded(&b);
     return kit(s, (RGrownKind){.is = GROWN_KIND_PAVING, .paving = p}, ENDED("Stone", "Inlay", "Mortar", "Drain"));
 }
-CALL(world_kit) { UNUSED_; return new_kit(s, any(s, a[0], "world.kit()", 0)); }
+CALL(world_kit) { UNUSED_; return call_kit(s, any(s, a[0], "world.kit()", 0)); }
 
 /// Whether "glass" is in a name, in letters of any size.
 static bool glassy(Star *s, Text name) { Text t = star_lower(s, name); for (size_t i = 0; i + 5 <= t.n; i++) if (!memcmp(t.p + i, "glass", 5)) return true; return false; }
@@ -649,7 +649,7 @@ CALL(world_ruin) {
     RGrownKind what = {.is = GROWN_KIND_RUIN, .ruin = r};
     if (BAD) return WRONG_;
     for (size_t i = 0; i < k.parts.n; i++) ADD(o.parts, (CallPart){k.parts.p[i].name, grown_of(s, &what, (uint8_t)i)});
-    return new_kit(s, o);
+    return call_kit(s, o);
 }
 
 // ---- walls, arches, columns, stairs
@@ -749,7 +749,7 @@ CALL(world_house) {
     }
     RGrownKind what = {.is = GROWN_KIND_HOUSE, .house = h};
     for (uint8_t i = 0; i < COUNT(MATS); i++) if (h.lit > 0. || (i != 2 && i != 6 && i != 7)) call_lot(s, &all, recipe_words(MATS[i]), grown_of(s, &what, i));
-    return new_kit(s, call_joined(s, &all));
+    return call_kit(s, call_joined(s, &all));
 }
 /// src/world/prop.rs `mats`.
 static const char *const *prop_mats(Text what) {
@@ -771,7 +771,7 @@ CALL(world_goods) {
         const char *const *names = prop_mats(g.p[i].prop.what); RGrownKind what = {.is = GROWN_KIND_PROP, .prop = g.p[i].prop};
         for (uint8_t j = 0; names[j]; j++) call_lot(s, &all, recipe_words(names[j]), solid_of(s, (RSolid){.is = SOLID_MOVED, .moved = {grown_of(s, &what, j), g.p[i].xf}}));
     }
-    return new_kit(s, call_joined(s, &all));
+    return call_kit(s, call_joined(s, &all));
 }
 CALL(world_sign) {
     UNUSED_;

@@ -21,9 +21,27 @@ typedef struct { CallRegion *p; size_t n, cap; } CallRegions;
 typedef struct { RTextOpt kind; RD3Opt color; double wear, dirt, age; RRealOpt moss; double damp; RRealOpt rough; double scale; uint32_t seed; RRealOpt rust; double heat; RRealOpt boards; Text weave, under; } CallLook;
 extern const CallLook call_LOOK;                                     // when nothing is said
 
+/// How a piece of a room is painted: `Looks` of src/world/room/paint.rs.
+typedef struct { Text style; RD3Opt color, cloth, glow; double age; uint32_t seed; D2 half; Text kind; } CallLooks;
+/// What a piece of a room is made of (`room::split`, `room::mats`, `soft::covers`): each part's number, its stuff and what moves it (-1: it stands
+/// still), all that moves, and the shapes that are laid on it. `lo`, `hi`: the corners of all of it, or of one thing that moves.
+typedef struct { uint8_t part; Text stuff; int32_t mover; } CallRoomPart;
+typedef struct { CallRoomPart *p; size_t n, cap; } CallRoomParts;
+typedef struct { Text name; D3 at, axis; bool slides; double most; D3 lo, hi; } CallMover;
+typedef struct { CallMover *p; size_t n, cap; } CallMovers;
+typedef struct { Text name; RShape shape; } CallPart;
+typedef struct { CallPart *p; size_t n, cap; } CallParts;
+typedef struct { CallRoomParts parts, mats; CallMovers movers; CallParts covers; D3 lo, hi; } CallRoom;
+/// A whole room (`plan::whole`): its pieces, how large the pictures of each and all the places it stands at: x, y, z and its yaw; and its renders.
+typedef struct { Text name; RRoomPiece piece; CallLooks looks; RReal4s at; uint32_t size; } CallItem;
+typedef struct { CallItem *p; size_t n, cap; } CallItems;
+typedef struct { Text name, ask; } CallAsk;                          // ask: JSON
+typedef struct { CallAsk *p; size_t n, cap; } CallAsks;
+typedef struct { CallItems items; CallAsks renders; } CallWhole;
+
 /// Worked out elsewhere, for the call that asks: each tells its mistake with star_fail and is false then.
 typedef struct {
-    bool (*render)(Star *s, const Json *ask);                       // render/ask.rs `Ask::read` of render/stand.rs `as_if`
+    bool (*render)(Star *s, Text ask);                              // render/ask.rs `Ask::read` of render/stand.rs `as_if` of this JSON
     bool (*text)(Star *s, Text text, double size, Text font, double spacing, double align, double wide, CallRegions *out);   // model/text.rs `text`
     bool (*svg)(Star *s, Text d, RRealOpt size, RD2sList *out);     // `svg`
     bool (*regions)(Star *s, RD2sList loops, CallRegions *out);     // `regions`
@@ -31,7 +49,14 @@ typedef struct {
     bool (*paint)(Star *s, Text name, const CallLook *look, RLayers *out);      // tex/words.rs `paint`. False: there is none
     bool (*stuff)(Star *s, Text name, RStuff *out);                 // `stuff`. False: there is none
     void (*years)(Star *s, const CallLook *look, RLayers *out);     // tex/mats.rs `years`
-    bool (*effect)(Star *s, const Json *ask, Text name);            // fx `FxAsk::read`
+    bool (*effect)(Star *s, Text ask, Text name);                   // fx `FxAsk::read`
+    void (*burnt)(Star *s, uint32_t seed, RLayers *out);            // tex/mats.rs `burnt`
+    void (*room)(Star *s, const RRoomPiece *of, CallRoom *out);
+    bool (*room_stuff)(Star *s, Text name, const CallLooks *looks, RStuff *out);   // room/paint.rs `stuff`, `coats` and `sheen`. False: there is none
+    bool (*room_coats)(Star *s, Text name, const CallLooks *looks, RLayers *out);
+    bool (*room_sheen)(Star *s, Text name, RStuff *out);
+    void (*room_whole)(Star *s, Text kind, D2 size, uint64_t seed, CallWhole *out);
+    void (*vehicle)(Star *s, const RVehicleSpec *of, CallRoomParts *out);           // vehicle `built`: the parts that have triangles, their stuffs by `coat::name`
 } CallHelp;
 
 /// What a recipe has said by the time its last line ran; `call_eval` settles it (src/lib.rs, after the run).

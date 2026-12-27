@@ -119,7 +119,7 @@ static Text show_mat(Star *s, Val v) { (void)s; (void)v; return T("tex material"
 static const HostType RAMP = {.name = "ramp", .show = show_ramp}, LAYER = {.name = "layer", .show = show_layer};
 static const HostType MATERIAL;
 static Val new_layers(Star *s, RLayers l) { return BAD ? WRONG_ : star_host(s, &LAYER, NEW(RLayers, l)); }
-static Val new_mat(Star *s, RLayers l) { return BAD ? WRONG_ : star_host(s, &MATERIAL, NEW(RLayers, l)); }
+Val call_mat(Star *s, RLayers l) { return BAD ? WRONG_ : star_host(s, &MATERIAL, NEW(RLayers, l)); }
 static void extend(Star *s, RLayers *to, const RLayers *l) { for (size_t i = 0; i < l->n; i++) ADD(*to, l->p[i]); }
 static bool in(const CallNames *of, Text name) { for (size_t i = 0; i < of->n; i++) if (recipe_is(name, of->of[i])) return true; return false; }
 
@@ -153,7 +153,7 @@ CALL(mat_add) {
     RLayers l = {0}; const Val *p; size_t n = 0;
     extend(s, &l, self.host->of);
     if (star_items(s, a[0], &p, &n)) for (size_t i = 0; i < n && !BAD; i++) layers_into(s, p[i], "add()", &l, 0);
-    return new_mat(s, l);
+    return call_mat(s, l);
 }
 static const Param MORE[] = {{"more", P_REST}};
 static const Native ON_MAT[] = {{"add", mat_add, PARAMS(MORE), NULL, NULL}};
@@ -626,7 +626,7 @@ CALL(tex_mat) {
     UNUSED_;
     RLayers l = {0}; const Val *p; size_t n = 0;
     if (star_items(s, a[0], &p, &n)) for (size_t i = 0; i < n && !BAD; i++) layers_into(s, p[i], "mat()", &l, 0);
-    return new_mat(s, l);
+    return call_mat(s, l);
 }
 static RRealOpt share_of(Bound *b, const char *n) { return has(b, n) ? (RRealOpt){true, call_share(b, n, 0.)} : (RRealOpt){0}; }
 CALL(tex_like) {
@@ -660,7 +660,7 @@ CALL(tex_like) {
     }
     ready(s, l.under, &call_LOOK);
     RLayers o = ready(s, name, &l);
-    return new_mat(s, o);
+    return call_mat(s, o);
 }
 CALL(tex_age) {
     UNUSED_;

@@ -60,7 +60,7 @@ extern "C" {
 #[repr(C)] struct Region { outer: List<[f64; 2]>, holes: List<List<[f64; 2]>> }
 type Asks = Option<unsafe extern "C" fn()>;
 #[repr(C)] struct Help {
-    render: Asks,
+    render: unsafe extern "C" fn(*mut c_void, Text) -> bool,
     text: unsafe extern "C" fn(*mut c_void, Text, f64, Text, f64, f64, f64, *mut List<Region>) -> bool,
     svg: unsafe extern "C" fn(*mut c_void, Text, RealOpt, *mut List<List<[f64; 2]>>) -> bool,
     regions: unsafe extern "C" fn(*mut c_void, List<List<[f64; 2]>>, *mut List<Region>) -> bool,
@@ -68,8 +68,25 @@ type Asks = Option<unsafe extern "C" fn()>;
     paint: unsafe extern "C" fn(*mut c_void, Text, *const Look, *mut c_void) -> bool,
     stuff: unsafe extern "C" fn(*mut c_void, Text, *mut c_void) -> bool,
     years: unsafe extern "C" fn(*mut c_void, *const Look, *mut c_void),
-    effect: Asks,
+    effect: unsafe extern "C" fn(*mut c_void, Text, Text) -> bool,
+    burnt: unsafe extern "C" fn(*mut c_void, u32, *mut c_void),
+    room: unsafe extern "C" fn(*mut c_void, *const RoomPiece, *mut Room),
+    room_stuff: unsafe extern "C" fn(*mut c_void, Text, *const Looks, *mut c_void) -> bool,
+    room_coats: unsafe extern "C" fn(*mut c_void, Text, *const Looks, *mut c_void) -> bool,
+    room_sheen: unsafe extern "C" fn(*mut c_void, Text, *mut c_void) -> bool,
+    room_whole: unsafe extern "C" fn(*mut c_void, Text, [f64; 2], u64, *mut WholeRoom),
+    vehicle: unsafe extern "C" fn(*mut c_void, *const VehicleSpec, *mut List<RoomPart>),
 }
+#[repr(C)] struct RoomPiece { what: Text, kind: Text, style: Text, size: [f64; 3], n: u32, open: f64, fill: f64, age: f64, seed: u64, with: List<Text>, only: [u32; 2], detail: u8 }
+#[repr(C)] struct Looks { style: Text, color: ColorOpt, cloth: ColorOpt, glow: ColorOpt, age: f64, seed: u32, half: [f64; 2], kind: Text }
+#[repr(C)] struct RoomPart { part: u8, stuff: Text, mover: i32 }
+#[repr(C)] struct RoomMover { name: Text, at: [f64; 3], axis: [f64; 3], slides: bool, most: f64, lo: [f64; 3], hi: [f64; 3] }
+#[repr(C)] struct Cover { name: Text, shape: [u64; 11] }
+#[repr(C)] struct Room { parts: List<RoomPart>, mats: List<RoomPart>, movers: List<RoomMover>, covers: List<Cover>, lo: [f64; 3], hi: [f64; 3] }
+#[repr(C)] struct RoomItem { name: Text, piece: RoomPiece, looks: Looks, at: List<[f64; 4]>, size: u32 }
+#[repr(C)] struct WholeRoom { items: List<RoomItem>, renders: List<[Text; 2]> }
+#[repr(C)] struct VehicleSpec { kind: Text, wrecked: bool, seed: u64, tris: u32, look: VehicleLook }
+#[repr(C)] struct VehicleLook { state: u32, paint: ColorOpt, second: ColorOpt, pixels: u32 }
 #[repr(C)] struct TextOpt { is: bool, v: Text }
 #[repr(C)] struct ColorOpt { is: bool, v: [f64; 3] }
 #[repr(C)] struct Look { kind: TextOpt, color: ColorOpt, wear: f64, dirt: f64, age: f64, moss: RealOpt, damp: f64, rough: RealOpt, scale: f64, seed: u32, rust: RealOpt, heat: f64, boards: RealOpt, weave: Text, under: Text }
@@ -109,7 +126,56 @@ unsafe extern "C" fn help_regions(s: *mut c_void, l: List<List<[f64; 2]>>, out: 
     let all = if l.n == 0 { Vec::new() } else { std::slice::from_raw_parts(l.p, l.n).iter().map(of).collect() };
     regions_of(s, art::model::text::regions(all), out)
 }
-static HELP: Help = Help { render: None, text: help_text, svg: help_svg, regions: help_regions, bounds: None, paint: help_paint, stuff: help_stuff, years: help_years, effect: None };
+unsafe fn given(s: *mut c_void, t: &str) -> Text { let l = listed(s, t.as_bytes(), |b| *b); Text { p: l.p.cast(), n: l.n } }
+fn read(t: Text) -> serde_json::Value { serde_json::from_str(text(t)).unwrap() }
+unsafe extern "C" fn help_render(s: *mut c_void, ask: Text) -> bool {
+    let serde_json::Value::Object(map) = read(ask) else { panic!("no object") };
+    told(s, art::render::ask::Ask::read(&serde_json::Value::Object(art::render::stand::as_if(&map))).map_err(|e| format!("{e}"))).is_some()
+}
+unsafe extern "C" fn help_effect(s: *mut c_void, ask: Text, name: Text) -> bool { told(s, art::fx::FxAsk::read(&read(ask), text(name)).map_err(|e| format!("{e}"))).is_some() }
+unsafe extern "C" fn help_burnt(s: *mut c_void, seed: u32, out: *mut c_void) { answer(s, recipe_way_RLayers(), &art::tex::mats::burnt(seed), out) }
+fn color(c: &ColorOpt) -> Option<[f64; 3]> { c.is.then_some(c.v) }
+unsafe fn looks(l: *const Looks) -> art::world::room::paint::Looks {
+    let l = &*l;
+    art::world::room::paint::Looks { style: text(l.style).into(), color: color(&l.color), cloth: color(&l.cloth), glow: color(&l.glow), age: l.age, seed: l.seed, half: l.half, kind: text(l.kind).into() }
+}
+unsafe extern "C" fn help_room(s: *mut c_void, p: *const RoomPiece, out: *mut Room) {
+    use art::world::room;
+    let p = &*p;
+    let with = if p.with.n == 0 { Vec::new() } else { std::slice::from_raw_parts(p.with.p, p.with.n).iter().map(|t| text(*t).to_string()).collect() };
+    let p = room::Piece { what: text(p.what).into(), kind: text(p.kind).into(), style: text(p.style).into(), size: p.size, n: p.n, open: p.open, fill: p.fill, age: p.age, seed: p.seed, with, only: room::shop::Only::All, detail: p.detail };
+    let (all, covers) = (room::split(&p), room::soft::covers(&p));
+    let [lo, hi] = all.reach(None);
+    let places: Vec<u8> = (0..all.movers.len() as u8).collect();
+    assert_eq!((*recipe_way_RShape()).size, 88);
+    out.write(Room {
+        parts: listed(s, &all.parts, |q| RoomPart { part: q.0, stuff: given(s, q.1), mover: q.2.map_or(-1, i32::from) }), mats: listed(s, &room::mats(&p), |m| RoomPart { part: m.0, stuff: given(s, m.1), mover: -1 }),
+        movers: listed(s, &places, |i| { let (m, r) = (&all.movers[*i as usize], all.reach(Some(*i))); RoomMover { name: given(s, &m.name), at: m.at, axis: m.axis, slides: m.slides, most: m.most, lo: r[0], hi: r[1] } }),
+        covers: listed(s, &covers, |c| { let mut o = Cover { name: given(s, c.0), shape: [0; 11] }; answer(s, recipe_way_RShape(), &c.1, o.shape.as_mut_ptr().cast()); o }), lo, hi });
+}
+unsafe extern "C" fn help_room_stuff(s: *mut c_void, n: Text, l: *const Looks, out: *mut c_void) -> bool { art::world::room::paint::stuff(text(n), &looks(l)).map(|m| answer(s, recipe_way_RStuff(), &m, out)).is_some() }
+unsafe extern "C" fn help_room_coats(s: *mut c_void, n: Text, l: *const Looks, out: *mut c_void) -> bool { art::world::room::paint::coats(text(n), &looks(l)).map(|m| answer(s, recipe_way_RLayers(), &m.layers, out)).is_some() }
+unsafe extern "C" fn help_room_sheen(s: *mut c_void, n: Text, out: *mut c_void) -> bool { art::world::room::paint::sheen(text(n)).map(|m| answer(s, recipe_way_RStuff(), &m, out)).is_some() }
+unsafe extern "C" fn help_room_whole(s: *mut c_void, kind: Text, size: [f64; 2], seed: u64, out: *mut WholeRoom) {
+    let w = art::world::room::plan::whole(text(kind), size, seed);
+    assert_eq!((*recipe_way_RRoomPiece()).size, size_of::<RoomPiece>());
+    let of = |c: Option<[f64; 3]>| ColorOpt { is: c.is_some(), v: c.unwrap_or_default() };
+    out.write(WholeRoom {
+        items: listed(s, &w.items, |i| { let mut piece: RoomPiece = std::mem::zeroed(); answer(s, recipe_way_RRoomPiece(), &i.piece, std::ptr::from_mut(&mut piece).cast());
+            RoomItem { name: given(s, &i.name), piece, looks: Looks { style: given(s, &i.looks.style), color: of(i.looks.color), cloth: of(i.looks.cloth), glow: of(i.looks.glow), age: i.looks.age, seed: i.looks.seed, half: i.looks.half, kind: given(s, &i.looks.kind) }, at: listed(s, &i.at, |a| *a), size: i.size } }),
+        renders: listed(s, &w.renders, |r| [given(s, &r.0), given(s, &r.1.to_string())]) });
+}
+unsafe extern "C" fn help_vehicle(s: *mut c_void, v: *const VehicleSpec, out: *mut List<RoomPart>) {
+    use art::vehicle;
+    let v = &*v;
+    let look = vehicle::Painted { state: vehicle::STATES[v.look.state as usize].1, paint: color(&v.look.paint), second: color(&v.look.second), pixels: v.look.pixels };
+    let v = vehicle::Spec { kind: text(v.kind).into(), wrecked: v.wrecked, seed: v.seed, tris: v.tris, look };
+    let rig = vehicle::built(&v);
+    let parts: Vec<_> = rig.parts.iter().enumerate().filter(|p| !p.1.2.t.is_empty()).map(|(i, p)| (i, vehicle::coat::name(&v.kind, v.look.state, p.1))).collect();
+    out.write(listed(s, &parts, |p| RoomPart { part: u8::try_from(p.0).unwrap(), stuff: given(s, &p.1), mover: -1 }));
+}
+extern "C" { fn recipe_way_RShape() -> *const Way; fn recipe_way_RRoomPiece() -> *const Way; }
+static HELP: Help = Help { render: help_render, text: help_text, svg: help_svg, regions: help_regions, bounds: None, paint: help_paint, stuff: help_stuff, years: help_years, effect: help_effect, burnt: help_burnt, room: help_room, room_stuff: help_room_stuff, room_coats: help_room_coats, room_sheen: help_room_sheen, room_whole: help_room_whole, vehicle: help_vehicle };
 
 fn text<'a>(t: Text) -> &'a str { if t.n == 0 { "" } else { std::str::from_utf8(unsafe { std::slice::from_raw_parts(t.p.cast(), t.n) }).expect("good UTF-8 from C") } }
 
@@ -260,7 +326,8 @@ def keep(v):
     elif k == "field": solid_of.append(a.add(s.push(v), "Kept"))
     elif k == "ramp": solid_of.append(tex.tile("T%d" % len(solid_of), tex.layer(color=v)))
     elif k in ("layer", "material"): solid_of.append(tex.tile("T%d" % len(solid_of), v))
-    elif k == "kit": solid_of.append(a.add(v)); print(v)
+    elif k in ("kit", "piece"): solid_of.append(a.add(v)); print(v)
+    elif k == "built": v.put((1, 2, 3), 30); print(v, v.names, v.at((3, 2, 1), 45))
     elif k in ("list", "tuple", "string", "float", "int"): print(v)
 solid_of = []
 a = Asset("SM_A")
@@ -323,6 +390,12 @@ fn wrong_uses(calls: &str, seed: u32) -> Vec<(String, String)> {
         let mut much = vec!["1".to_string(); 24]; much.extend(args.iter().cloned()); put(&much); put(&[]);
     }
     out
+}
+/// What is written to be right is.
+#[test]
+fn the_calls_themselves_are_right() {
+    let bad: Vec<_> = calls().lines().take_while(|l| *l != "# wrong as they stand").filter(|l| !l.trim().is_empty() && !l.starts_with('#')).filter_map(|l| in_rust(&format!("{BEFORE}keep({l})\n")).err().map(|e| format!("{l}: {}", e.message))).collect();
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 fn calls() -> String { include_str!("c_recipe/calls.txt").to_string() }
 #[test]
