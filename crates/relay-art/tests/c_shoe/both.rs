@@ -148,3 +148,27 @@ pub unsafe fn fitted(what: &str, a: &Fitted, c: &CFitted, f: &Figure, m: M, keep
     n
 }
 #[allow(dead_code)] pub fn unused() -> *mut c_void { null_mut() }
+extern "C" { fn glove_make(m: M, r: *const CGloves, f: F, g: List<super::rigs::CTrs>, body: F, slot: Slot, threads: u32, out: *mut List<CFitted>, why: *mut Text) -> bool; }
+/// The same of a pair of gloves.
+pub fn hands(what: &str, r: &GlovesRecipe, f: &Figure, rng: &mut Rng) -> Result<usize, String> {
+    let g = globals(&f.joints, &f.rest());
+    let (mut names, mut cnames) = (vec!["Skin".to_string()], vec!["Skin".to_string()]);
+    let at = Instant::now();
+    let rust = relay_art::rig::glove::make(r, f, &g, f, &mut |n| number(&mut names, n));
+    let took = at.elapsed().as_secs_f64();
+    let (mut keep, mut mem) = (Keep::default(), Mem::new());
+    let m = &mut *mem as M;
+    let (cf, cr, mut out, mut why) = (keep.figure(f), gloves(r), none(), null());
+    unsafe {
+        let cg = keep.pose(&g);
+        let at = Instant::now();
+        let ok = glove_make(m, &cr, &cf, cg, &cf, Slot { of: (&raw mut cnames).cast(), slot }, threads(), &mut out, &mut why);
+        let mut both = TOOK.lock().unwrap();
+        both[0] += took;
+        both[1] += at.elapsed().as_secs_f64();
+        drop(both);
+        let all = match rust { Ok(x) => { assert!(ok, "{what}: C says {}", text(why)); x } Err(e) => { assert!(!ok, "{what}: only the Rust says {e}"); assert_eq!(e, text(why), "{what}"); return Err(e) } };
+        assert_eq!((names, all.len()), (cnames, out.n), "{what}: materials, how many");
+        Ok(all.iter().zip(out.get()).map(|(a, c)| fitted(&format!("{what}: {}", a.name), a, c, f, m, &mut keep, rng)).sum())
+    }
+}
