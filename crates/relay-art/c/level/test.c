@@ -162,11 +162,22 @@ static void pins(int n) {
         mem_open(&m);
         LevelPins p = {0};
         const double odd[4] = {1e300, 0. / 1., -1e30, 1e-300};
-        for (size_t k = next(&s) % 12; k--;) PUSH(&m, p, (LevelPin){v3((float)part(&s), (float)part(&s), (float)part(&s) * 2.f), {i % 7 == 6 ? odd[next(&s) % 4] : part(&s), part(&s)}});
+        for (size_t k = next(&s) % 12; k--;) {
+            // One after the other: which of a call's words is worked out first is the compiler's own choice.
+            double d[5];
+            for (int j = 0; j < 5; j++) d[j] = part(&s);
+            if (i % 7 == 6) d[3] = odd[next(&s) % 4];
+            PUSH(&m, p, (LevelPin){v3((float)d[0], (float)d[1], (float)d[2] * 2.f), {d[3], d[4]}});
+        }
         const double lens = 8. + part(&s) * 1000., turn = part(&s) * 90.;
         LevelFound f;
         const char *no = level_found(&m, &p, (float[2]){1600.f, 900.f}, i % 3 ? NULL : &lens, i % 4 ? NULL : &turn, v3(0.f, 0.f, 1.f), &f);
-        if (!no) { h = more(more(h, &f.from, sizeof f.from), f.off, p.n * sizeof *f.off); found++; }
+        if (!no) {
+            // Of a number that is none the compiler chooses the sign: one is as good as another.
+            for (int j = 0; j < 3; j++) { const float x = isnan(f.from.c[j]) ? 0.f : f.from.c[j]; h = more(h, &x, sizeof x); }
+            for (size_t j = 0; j < 2 * p.n; j++) { const double x = isnan(f.off[j / 2][j % 2]) ? 0. : f.off[j / 2][j % 2]; h = more(h, &x, sizeof x); }
+            found++;
+        }
         Json j;
         JsonWrong w;
         LevelSpots l;
