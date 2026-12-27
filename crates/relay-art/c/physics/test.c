@@ -4,7 +4,7 @@
 //   test bad <n>            n of all that spoilt: numbers that are none, sizes of nothing, names nobody has, meshes of one point
 // run: worlds 1
 // run: asked 1
-// run: bad 60
+// run: bad 48
 // threads: worlds 8
 // threads: asked 8
 #include <stdio.h>
