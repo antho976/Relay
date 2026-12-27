@@ -1,0 +1,1 @@
+core, start, solids, modelling, generators, buildings, sculpt, figures, hair, armour, forge, guns, weapons, robots, vehicles, rooms, cloth, sewing, physics, clips, acting, moving, textures, materials, covers, water, places, sky, render, atmosphere, effects, show, review, checks, layout or perf

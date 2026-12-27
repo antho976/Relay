@@ -71,6 +71,7 @@ int built_work(int in, int out) {
     const Built *b = NULL;
     make_needs(&needs, t, t->threads);
     if (!built_read(t, &m, file, text, len, &recipe, &wrong)) { why = wrong.message; at.line = wrong.line; at.col = wrong.col; }
+    else if (index == UINT64_MAX) why = "";                // it was only to be run
     else if (index >= recipe.recipe->assets.n) why = "there is no such asset";
     else {
         why = make_files(&m, root_n ? root : NULL, &recipe.recipe->files, &needs.files, &at);
@@ -107,17 +108,14 @@ static const char *last_said(Mem *m, int from) {
     Text t = tree_trim((Text){(const char *)o.p, o.n});
     return t.n ? tree_word_of(m, t) : NULL;
 }
-const Built *built_apart(MakeTool *t, Mem *m, const BuiltRecipe *r, const char *root, const RAssetRecipe *a, size_t index, const BuiltHow *how, RSpan *at, Why *why) {
+/// Asks a program for one asset, or with UINT64_MAX for no more than a run of the recipe; `*said` is what it answered, whole. False: `*why`.
+static bool asked(MakeTool *t, Mem *m, Mem *own, const char *name, const char *file, Text text, const char *root, uint64_t which, unsigned threads_, const BuiltHow *how, Bytes *said, const char **ended, Why *why) {
     int two[2] = {-1, -1}, told = memfd_create("relay-art-said", MFD_CLOEXEC);
-    const char *name = tree_word_of(m, a->name);
-    *at = a->span;
-    if (told < 0 || socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, two)) { *why = tree_fmt(m, "%s cannot be made: no process for it: %s", name, strerror(errno)); if (told >= 0) close(told); return NULL; }
+    if (told < 0 || socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, two)) { *why = tree_fmt(m, "%s cannot be made: no process for it: %s", name, strerror(errno)); if (told >= 0) close(told); return false; }
     posix_spawn_file_actions_t acts;
     posix_spawnattr_t attr;
     if (posix_spawn_file_actions_init(&acts) || posix_spawnattr_init(&attr)) give_up("no process to be had");
-    posix_spawn_file_actions_adddup2(&acts, two[1], 0);
-    posix_spawn_file_actions_adddup2(&acts, two[1], 1);
-    posix_spawn_file_actions_adddup2(&acts, told, 2);
+    if (posix_spawn_file_actions_adddup2(&acts, two[1], 0) || posix_spawn_file_actions_adddup2(&acts, two[1], 1) || posix_spawn_file_actions_adddup2(&acts, told, 2)) give_up("no process to be had");
     // What the asker has heard and held back of signals is its own.
     sigset_t none, usual;
     sigemptyset(&none);
@@ -131,55 +129,76 @@ const Built *built_apart(MakeTool *t, Mem *m, const BuiltRecipe *r, const char *
     posix_spawn_file_actions_destroy(&acts);
     posix_spawnattr_destroy(&attr);
     close(two[1]);
-    if (e) { *why = tree_fmt(m, "%s cannot be made: %s: %s", name, how->worker[0], strerror(e)); close(two[0]); close(told); return NULL; }
-    Mem own;
-    mem_open(&own);
-    Bytes ask = {0}, said = {0};
-    uint64_t which = index;
-    uint32_t threads = t->threads;
-    text_put(&own, &ask, FIRST_WORDS, strlen(FIRST_WORDS));
-    text_put(&own, &ask, r->file, strlen(r->file));
-    text_put(&own, &ask, r->text.p, r->text.n);
-    text_put(&own, &ask, root ? root : "", root ? strlen(root) : 0);
-    text_put(&own, &ask, t->shelf.dir ? t->shelf.dir : "", t->shelf.dir ? strlen(t->shelf.dir) : 0);
-    SHELF_ONE(&own, &ask, which);
-    SHELF_ONE(&own, &ask, threads);
+    if (e) { *why = tree_fmt(m, "%s cannot be made: %s: %s", name, how->worker[0], strerror(e)); close(two[0]); close(told); return false; }
+    Bytes ask = {0};
+    uint32_t threads = threads_;
+    text_put(own, &ask, FIRST_WORDS, strlen(FIRST_WORDS));
+    text_put(own, &ask, file, strlen(file));
+    text_put(own, &ask, text.p, text.n);
+    text_put(own, &ask, root ? root : "", root ? strlen(root) : 0);
+    text_put(own, &ask, t->shelf.dir ? t->shelf.dir : "", t->shelf.dir ? strlen(t->shelf.dir) : 0);
+    SHELF_ONE(own, &ask, which);
+    SHELF_ONE(own, &ask, threads);
     bool left = false;
     if (send_all(two[0], ask.p, ask.n)) shutdown(two[0], SHUT_WR);
     for (;;) {
+        enum { AT_ONCE = 1 << 20 };
         struct pollfd p = {.fd = two[0], .events = POLLIN};
         int n = poll(&p, 1, 200);
         if (how->go_on && !how->go_on(how->of)) { left = true; kill(pid, SIGKILL); break; }
         if (n < 0 && errno != EINTR) break;
         if (n <= 0) continue;
-        enum { AT_ONCE = 1 << 20 };
-        uint8_t *to = bytes_more(&own, &said, AT_ONCE);
+        uint8_t *to = bytes_more(own, said, AT_ONCE);
         ssize_t k = read(two[0], to, AT_ONCE);
-        said.n -= AT_ONCE - (size_t)(k > 0 ? k : 0);
+        said->n -= AT_ONCE - (size_t)(k > 0 ? k : 0);
         if (k < 0 && errno == EINTR) continue;
         if (k <= 0) break;
     }
     close(two[0]);
     int status = 0;
     while (waitpid(pid, &status, 0) < 0) if (errno != EINTR) { status = 0; break; }
-    const Built *out = NULL;
-    ShelfRead s = {said.p, said.n};
-    uint8_t ok = 2;
     if (left) *why = "it was stopped";
-    else if (!WIFEXITED(status) || WEXITSTATUS(status) || !SHELF_THAT(&s, ok) || ok > 1) {
-        const char *last = last_said(m, told), *ended = how_ended(m, status);
-        if (last) ended = tree_fmt(m, "%s: %s", ended, last);
-        *why = how->stopped ? how->stopped(how->of, m, r, name, ended) : tree_fmt(m, "making %s stopped the program that makes it: %s", name, ended);
-    } else if (ok) {
-        Built *b = NEW(m, Built, {0});
-        RStuffs stuffs = stuff_worn(m, a->name, a->texture, &a->stuffs);
-        if (built_back(m, s.p, s.n, &stuffs, t->threads, b)) out = b; else *why = tree_fmt(m, "making %s gave something that is no model", name);
-    } else {
-        const char *w;
-        size_t n;
-        if (!SHELF_THAT(&s, at->line) || !SHELF_THAT(&s, at->col) || !text_next(m, &s, &w, &n)) *why = tree_fmt(m, "making %s gave no reason", name); else *why = w;
+    else if (!WIFEXITED(status) || WEXITSTATUS(status)) {
+        const char *last = last_said(m, told);
+        *ended = last ? tree_fmt(m, "%s: %s", how_ended(m, status), last) : how_ended(m, status);
     }
     close(told);
+    return !left && !*ended;
+}
+static Why stopped(Mem *m, const BuiltHow *how, const BuiltRecipe *r, const char *asset, const char *ended) {
+    return how->stopped ? how->stopped(how->of, m, r, asset, ended) : tree_fmt(m, "making %s stopped the program that makes it: %s", asset ? asset : r->file, ended);
+}
+Why built_tried(MakeTool *t, Mem *m, const char *file, Text text, const BuiltHow *how) {
+    Mem own;
+    mem_open(&own);
+    Bytes said = {0};
+    const char *ended = NULL;
+    Why why = NULL;
+    BuiltRecipe r = {.file = file, .text = text};
+    if (!asked(t, m, &own, file, file, text, NULL, UINT64_MAX, 1, how, &said, &ended, &why) && ended) why = stopped(m, how, &r, NULL, ended);
+    mem_close(&own);
+    return why;
+}
+const Built *built_apart(MakeTool *t, Mem *m, const BuiltRecipe *r, const char *root, const RAssetRecipe *a, size_t index, unsigned threads, const BuiltHow *how, RSpan *at, Why *why) {
+    const char *name = tree_word_of(m, a->name), *ended = NULL, *w;
+    const Built *out = NULL;
+    Mem own;
+    mem_open(&own);
+    Bytes said = {0};
+    uint8_t ok = 2;
+    size_t n;
+    *at = a->span;
+    if (asked(t, m, &own, name, r->file, r->text, root, index, threads, how, &said, &ended, why)) {
+        ShelfRead s = {said.p, said.n};
+        if (!SHELF_THAT(&s, ok) || ok > 1) ended = "it ended well and gave no answer";
+        else if (ok) {
+            Built *b = NEW(m, Built, {0});
+            RStuffs stuffs = stuff_worn(m, a->name, a->texture, &a->stuffs);
+            if (built_back(m, s.p, s.n, &stuffs, t->threads, b)) out = b; else *why = tree_fmt(m, "making %s gave something that is no model", name);
+        } else if (!SHELF_THAT(&s, at->line) || !SHELF_THAT(&s, at->col) || !text_next(m, &s, &w, &n)) *why = tree_fmt(m, "making %s gave no reason", name);
+        else *why = w;
+    }
+    if (ended) *why = stopped(m, how, r, name, ended);
     mem_close(&own);
     return out;
 }

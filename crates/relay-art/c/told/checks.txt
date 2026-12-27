@@ -1,0 +1,30 @@
+Checks come from art.toml at the worktree root (all optional):
+[defaults]
+budget = 120000       # triangles; 300000 is fine with Nanite
+max_materials = 12
+max_hull_verts = 255
+closed = false        # every edge two faces
+size_min = [0.0005, 0.0005, 0.0005]
+size_max = [50, 50, 20]
+pivot = "any"         # "base": bottom at z=0; "center": centred on the origin
+name_prefix = "SM_"
+collision = "optional"  # "required" | "none"
+texel = 1.0           # UV metres per metre
+[[class]]             # first class whose match fits the name wins; unset keys come from [defaults]
+name = "prop"
+match = ["SM_Knob", "SM_Tap*"]
+closed = true
+[room]                # for layout checks
+min = [0, 0, 0]
+max = [7, 5.3, 2.7]
+Failures: budget, materials, name, uv, texel, color, degenerate, flipped, inside_out, non_manifold, open, size, pivot, collision, hull.
+[defaults] for texture(): texels = [150, 40000]  # pixels a metre
+texture_max = 4096    # pixels a side
+texture_mb = 90       # on the graphics card, one asset
+close = true          # seen from arm's length (what is painted or sculpted is, unless false): coarse, untouched, unbaked, unfastened, loose_end, off_centre
+A failing check stops art_export. One that must stay so: accept=[{"check": "poke", "of": "Robe", "why": "only his back is seen, in the dark"}].
+of: the model, clip, garment or bone, when that check fails in several places. ue_film repeats what was accepted of the bodies it films.
+Bodies are looked at from ten sides, standing and in each clip: torn (skin or cloth in shards, a web between legs, a hole, an open
+seam, weights on the other limb), shows (what is under a garment or plate is seen through it), loose (a piece or a strap's end in the
+air). An error is what one sees at two metres; the message has the place, the second and the side.
+Texture findings: uv_overlap, uv_outside, uv_stretch, unpainted, texels, texture_size, texture_memory, black, white, bake_miss.

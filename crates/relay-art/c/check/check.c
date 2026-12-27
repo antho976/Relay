@@ -261,6 +261,11 @@ CheckFindings check_maps(Mem *m, const Maps *maps, const CheckRules *rules, bool
     MatsFindings f = mats_check(m, maps, &r, tile, (MatsTold){stuffs ? stuffs : &UNSAID, told_of, color_of});
     return check_pictures(m, &f);
 }
+CheckFindings check_file(Mem *m, const uint8_t *glb, size_t n, const CheckRules *rules) {
+    MatsRules r = {.name = rules->name, .texels = {rules->texels[0], rules->texels[1]}, .texture_max = rules->texture_max, .texture_mb = rules->texture_mb};
+    MatsFindings f = mats_check_file(m, glb, n, &r);
+    return check_pictures(m, &f);
+}
 
 // ---- all of it
 typedef struct { Mem *m; const Mesh *of; const RAssetRecipe *recipe; CheckFindings out; } Told;

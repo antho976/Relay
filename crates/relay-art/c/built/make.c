@@ -24,7 +24,7 @@ bool built_is_piece(const char *name, const char *of) {
 
 typedef struct { const RAssetRecipe *a; size_t index; const Built *b; bool cached; double ms; Why why; RSpan at; } One;
 LIST(One, Ones);
-typedef struct { MakeTool *t; Mem *m; const BuiltRecipe *r; const char *root; MakeNeeds *needs; const BuiltHow *how; Ones *all; const Ids *which; } Job1;
+typedef struct { MakeTool *t; Mem *m; const BuiltRecipe *r; const char *root; MakeNeeds *needs; const BuiltHow *how; Ones *all; const Ids *which; unsigned each; } Job1;
 static void make_some(void *of, size_t from, size_t to) {
     Job1 *w = of;
     for (size_t k = from; k < to; k++) {
@@ -34,22 +34,32 @@ static void make_some(void *of, size_t from, size_t to) {
         ShelfKey key = {{0}};
         Mem own;
         mem_open(&own);
-        // What lies on the shelf is looked for first: nothing need be made, in whatever process.
-        if (w->t->shelf.dir) {
+        // What is kept is looked for first, in memory and on the shelf: nothing need be made, in whatever process.
+        const BuiltHow *how = w->how;
+        if (w->t->shelf.dir || (how && how->had)) {
             Bytes there;
             Built *b = NEW(w->m, Built, {0});
             RStuffs stuffs = stuff_worn(w->m, o->a->name, o->a->texture, &o->a->stuffs);
             built_key(&own, o->a, &w->needs->files, key.b);
             key = shelf_key_with(&key, stuffs.n ? "stuffs" : "", stuffs.n ? 6 : 0);
             for (size_t i = 0; i < stuffs.n; i++) { JsonOut j = json_out(&own, false); recipe_json(&j, recipe_way_RStuff(), &stuffs.p[i]); key = shelf_key_with(&key, j.to.p, j.to.n); }
-            if (shelf_get(&own, &w->t->shelf, "whole", &key, &there) && built_back(w->m, there.p, there.n, &stuffs, w->t->threads, b)) { o->b = b; o->cached = true; }
+            bool had = how && how->had && how->had(how->of, &own, key.b, &there);
+            if ((had || (w->t->shelf.dir && shelf_get(&own, &w->t->shelf, "whole", &key, &there))) && built_back(w->m, there.p, there.n, &stuffs, w->t->threads, b)) {
+                o->b = b;
+                o->cached = true;
+                if (!had && how && how->keep) how->keep(how->of, key.b, &there);
+            }
         }
         if (!o->b) {
-            o->b = w->how && w->how->worker ? built_apart(w->t, w->m, w->r, w->root, o->a, o->index, w->how, &o->at, &o->why) : built_asset(w->t, w->m, o->a, w->needs, &o->at, &o->why);
-            if (o->b && w->t->shelf.dir && (make_now() - begun) * 1e3 >= w->t->shelf.worth) {
+            uint64_t said = how && how->begins ? how->begins(how->of, tree_word_of(w->m, o->a->name)) : 0;
+            o->b = w->how && w->how->worker ? built_apart(w->t, w->m, w->r, w->root, o->a, o->index, w->each, w->how, &o->at, &o->why) : built_asset(w->t, w->m, o->a, w->needs, &o->at, &o->why);
+            if (how && how->ends) how->ends(how->of, said);
+            bool worth = w->t->shelf.dir && (make_now() - begun) * 1e3 >= w->t->shelf.worth;
+            if (o->b && (worth || (how && how->keep))) {
                 Bytes b = {0};
                 built_write(&own, &b, o->b);
-                if (b.n <= SHELF_MOST) shelf_put(&w->t->shelf, "whole", &key, &b);
+                if (worth && b.n <= SHELF_MOST) shelf_put(&w->t->shelf, "whole", &key, &b);
+                if (how && how->keep) how->keep(how->of, key.b, &b);
             }
         }
         mem_close(&own);
@@ -59,7 +69,6 @@ static void make_some(void *of, size_t from, size_t to) {
 static const One *bad(const Ones *l) { for (size_t i = 0; i < l->n; i++) if (l->p[i].why) return &l->p[i]; return NULL; }
 
 bool built_make(MakeTool *t, Mem *m, const BuiltRecipe *r, const char *root, const char *const *only, size_t many, const BuiltHow *how, BuiltOnes *out, MakeWrong *wrong) {
-    
     MakeNeeds needs;
     Ones all = {0};
     Ids plain = {0}, painted = {0};
@@ -78,9 +87,9 @@ bool built_make(MakeTool *t, Mem *m, const BuiltRecipe *r, const char *root, con
     make_needs(&needs, t, t->threads);
     Why unread = make_files(m, root, &r->recipe->files, &needs.files, &at);
     if (unread) { make_needs_done(&needs); return told(m, wrong, at, unread); }
-    Job1 job = {t, m, r, root, &needs, how, &all, &plain};
+    Job1 job = {t, m, r, root, &needs, how, &all, &plain, t->threads};
     // Side by side where there are more of them than threads; a few are made one after another, each on all threads.
-    if (plain.n > t->threads) share(plain.n, 1, t->threads, make_some, &job);
+    if (plain.n > t->threads) { job.each = 1; share(plain.n, 1, t->threads, make_some, &job); job.each = t->threads; }
     else for (size_t i = 0; i < plain.n && !bad(&all); i++) make_some(&job, i, i + 1);
     // Painted ones take a lot of memory: one by one.
     job.which = &painted;

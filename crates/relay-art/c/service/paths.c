@@ -1,0 +1,173 @@
+// Where a call may read and write, and files read and written: `inside`, the write roots, `write_atomic` of src/service.rs.
+#define _GNU_SOURCE
+#include "service/in.h"
+#include <errno.h>
+#include <fcntl.h>
+#include <stdarg.h>
+#include <stdatomic.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+const char *service_os(Mem *m, int e) { char b[160]; return tree_fmt(m, "%s (os error %d)", strerror_r(e, b, sizeof b), e); }
+Tree *service_fail(Mem *m, const char *how, ...) {
+    va_list a, b;
+    va_start(a, how);
+    va_copy(b, a);
+    int n = vsnprintf(NULL, 0, how, b);
+    va_end(b);
+    size_t cap = 0, room = (size_t)(n < 0 ? 0 : n) + 1;
+    char *p = mem_grow(m, NULL, &cap, room, 1);
+    if (n > 0) vsnprintf(p, room, how, a);
+    va_end(a);
+    Tree *v = tree_object(m), *e = tree_object(m);
+    tree_set(m, v, "ok", tree_bool(m, false));
+    tree_set(m, e, "message", tree_words(m, tree_t(p)));
+    tree_set(m, v, "error", e);
+    return v;
+}
+/// realpath of the C library in memory of ours; NULL, and errno says why.
+static const char *real(Mem *m, const char *p) {
+    char *r = realpath(p, NULL);
+    if (!r) return NULL;
+    const char *o = tree_word_of(m, tree_t(r));
+    free(r);
+    return o;
+}
+static bool lies_in(const char *path, const char *root) { size_t n = strlen(root); return !strncmp(path, root, n) && (n == 1 || !path[n] || path[n] == '/'); }
+static const char *joined(Mem *m, const char *a, const char *b) { return *b == '/' ? b : tree_fmt(m, "%s%s%s", a, a[0] && a[strlen(a) - 1] == '/' ? "" : "/", b); }
+
+const char *service_inside(Mem *m, const char *root, Text rel, Tree **wrong) {
+    const char *top = real(m, root), *real_ = NULL;
+    if (!top) { *wrong = service_fail(m, "root %s: %s", root, service_os(m, errno)); return NULL; }
+    // A path ends at a zero for the machine, and would be another one there than the one that was looked at here.
+    if (rel.n && memchr(rel.p, 0, rel.n)) { *wrong = service_fail(m, "%s: file name contained an unexpected NUL byte", tree_word_of(m, rel)); return NULL; }
+    const char *asked = tree_word_of(m, rel), *full = joined(m, top, asked);
+    size_t n = strlen(full), cap = 0;
+    char *probe = mem_grow(m, NULL, &cap, n + 1, 1);
+    copy(probe, full, n);
+    Words tail = {0};
+    // The nearest part that exists decides where it really is.
+    while (!(real_ = real(m, probe))) {
+        n = strlen(probe);
+        for (;;) {                          // slashes at its end and `.` name nothing
+            if (n > 1 && probe[n - 1] == '/') probe[--n] = 0;
+            else if (n > 2 && probe[n - 1] == '.' && probe[n - 2] == '/') { n -= 1; probe[n] = 0; }
+            else break;
+        }
+        char *cut = strrchr(probe, '/');
+        if (!cut || !cut[1] || !strcmp(cut + 1, "..")) { *wrong = service_fail(m, "%s is not inside the worktree", asked); return NULL; }
+        PUSH(m, tail, tree_word_of(m, tree_t(cut + 1)));
+        cut[cut == probe] = 0;
+    }
+    for (size_t i = tail.n; i-- > 0;) real_ = joined(m, real_, tail.p[i]);
+    if (!lies_in(real_, top)) { *wrong = service_fail(m, "%s is outside the worktree %s: use a folder inside it, or --root a folder that holds both", asked, top); return NULL; }
+    return real_;
+}
+
+Tree *service_write_roots(Mem *m) {
+    const char *all = getenv("RELAY_ART_WRITE_ROOTS");
+    Tree *l = tree_list(m);
+    for (; all && *all;) {
+        size_t n = strcspn(all, ":");
+        if (n && *all == '/') tree_push(m, l, tree_words(m, (Text){all, n}));
+        all += n;
+        if (*all) all++;
+    }
+    return l->n ? l : NULL;
+}
+bool ask_may_use(Mem *m, const char *root, const Tree *req) {
+    const Tree *l = tree_get(req, "write_roots");
+    bool any = false;
+    const char *at = real(m, root);
+    for (size_t i = 0; l->kind == JSON_LIST && i < l->n; i++) {
+        Text t;
+        if (!tree_word(l->p[i].is, &t)) continue;
+        any = true;
+        const char *w = t.n && !memchr(t.p, 0, t.n) ? real(m, tree_word_of(m, t)) : NULL;
+        if (at && w && lies_in(at, w)) return true;
+    }
+    return !any;
+}
+
+const char *service_read(Mem *m, const char *path, bool text, Bytes *out) {
+    enum { MORE = 1 << 16 };
+    static const size_t MOST = (size_t)2 << 30;
+    *out = (Bytes){0};
+    int f = open(path, O_RDONLY | O_CLOEXEC);
+    if (f < 0) return service_os(m, errno);
+    struct stat s;
+    if (!fstat(f, &s) && s.st_size > 0) { if ((uint64_t)s.st_size > MOST) { close(f); return "a file of more than 2 GB"; } SIZED(m, *out, (size_t)s.st_size + 1); out->n = 0; }
+    for (;;) {
+        size_t room = out->cap - out->n > MORE ? out->cap - out->n : MORE;
+        ssize_t k = read(f, bytes_more(m, out, room), room);
+        int e = errno;
+        out->n -= room - (size_t)(k > 0 ? k : 0);
+        if (k < 0 && e == EINTR) continue;
+        if (k < 0) { close(f); return service_os(m, e); }
+        if (!k) break;
+        if (out->n > MOST) { close(f); return "a file of more than 2 GB"; }
+    }
+    close(f);
+    if (text) for (size_t at = 0, n; at < out->n; at += n) {
+        if (out->p[at] < 0x80) { n = 1; continue; }
+        if (tree_letter((Text){(const char *)out->p, out->n}, at, &n) == 0xFFFD && n == 1) return "stream did not contain valid UTF-8";
+    }
+    return NULL;
+}
+const char *service_folder(Mem *m, const char *path) {
+    struct stat s;
+    // As std has it: the folder itself first, and what it lies in only where that is not there.
+    if (!*path || !mkdir(path, 0777)) return NULL;
+    if (errno == ENOENT) {
+        size_t n = strlen(path);
+        while (n > 1 && path[n - 1] == '/') n--;
+        while (n && path[n - 1] != '/') n--;
+        while (n > 1 && path[n - 1] == '/') n--;
+        const char *why = n && n < strlen(path) ? service_folder(m, tree_word_of(m, (Text){path, n})) : service_os(m, ENOENT);
+        if (why) return why;
+        if (!mkdir(path, 0777)) return NULL;
+    }
+    int e = errno;
+    return !stat(path, &s) && S_ISDIR(s.st_mode) ? NULL : service_os(m, e);
+}
+const char *service_unlike(Mem *m) {
+    static _Atomic uint64_t many;           // counts what this program wrote, and nothing hangs on it but a name
+    return tree_fmt(m, "%d-%llu", (int)getpid(), (unsigned long long)atomic_fetch_add(&many, 1));
+}
+const char *ask_write_new(Mem *m, const char *path, const void *p, size_t n) {
+    int f = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0666);
+    if (f < 0) return service_os(m, errno);
+    const uint8_t *b = p;
+    while (n) {
+        ssize_t k = write(f, b, n);
+        if (k < 0 && errno == EINTR) continue;
+        if (k <= 0) { int e = errno; close(f); unlink(path); return service_os(m, e); }
+        b += k;
+        n -= (size_t)k;
+    }
+    if (close(f)) { int e = errno; unlink(path); return service_os(m, e); }
+    return NULL;
+}
+const char *service_write(Mem *m, const char *path, const void *p, size_t n) {
+    const char *cut = strrchr(path, '/'), *why = cut && cut > path ? service_folder(m, tree_word_of(m, (Text){path, (size_t)(cut - path)})) : NULL;
+    if (why) return why;
+    const char *tmp = tree_fmt(m, "%s.tmp%s", path, service_unlike(m));
+    why = ask_write_new(m, tmp, p, n);
+    if (why) return why;
+    if (rename(tmp, path)) { int e = errno; unlink(tmp); return service_os(m, e); }
+    return NULL;
+}
+Text service_base64(Mem *m, const uint8_t *p, size_t n) {
+    static const char T[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    Bytes o = {0};
+    for (size_t i = 0; i < n; i += 3) {
+        size_t left = n - i;
+        uint32_t x = (uint32_t)p[i] << 16 | (left > 1 ? (uint32_t)p[i + 1] << 8 : 0) | (left > 2 ? p[i + 2] : 0);
+        for (size_t k = 0; k < 4; k++) PUSH(m, o, (uint8_t)(k <= left ? T[x >> (18 - 6 * k) & 63] : '='));
+    }
+    return (Text){(const char *)o.p, o.n};
+}
+const char *service_nearest(Mem *m, Text name, const char *const *names, size_t n) {
+    StarRules rules = star_rules();
+    return star_nearest(star_open(m, &rules), name, names, n);
+}

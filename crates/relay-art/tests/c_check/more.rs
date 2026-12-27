@@ -11,7 +11,7 @@ impl Text { pub fn of(s: &str) -> Text { Text { p: s.as_ptr(), n: s.len() } } pu
 #[repr(C)] pub struct Wrong { line: u32, col: u32, message: *const c_char, fix: *const c_char }
 #[repr(C)] pub struct One { pub name: *const c_char, pub built: *const c_void, pub recipe: *const c_void, pub cached: bool, pub made: usize, pub kept: usize, pub ms: f64, pub is_piece: bool, pub at: [f32; 3] }
 #[repr(C)] pub struct Far { tris: usize, glb: List<u8> }
-#[repr(C)] pub struct How { worker: *const *const c_char, stopped: *const c_void, of: *const c_void, go_on: *const c_void }
+#[repr(C)] pub struct How { worker: *const *const c_char, stopped: *const c_void, of: *const c_void, go_on: *const c_void, kept: [*const c_void; 4] }
 #[repr(C, align(16))] pub struct Recipe([u8; 8192]);
 extern "C" {
     pub fn mem_open(m: *mut Mem);
@@ -55,7 +55,7 @@ pub fn made<T>(t: &Tool, text: &str, only: &[String], f: impl FnOnce(*mut Mem, &
         let names: Vec<CString> = only.iter().map(|n| CString::new(n.as_str()).unwrap()).collect();
         let names: Vec<_> = names.iter().map(|n| n.as_ptr()).collect();
         let words: Vec<_> = apart.iter().flatten().map(|w| w.as_ptr()).chain([std::ptr::null()]).collect();
-        let how = How { worker: if apart.is_some() { words.as_ptr() } else { std::ptr::null() }, stopped: std::ptr::null(), of: std::ptr::null(), go_on: std::ptr::null() };
+        let how = How { worker: if apart.is_some() { words.as_ptr() } else { std::ptr::null() }, stopped: std::ptr::null(), of: std::ptr::null(), go_on: std::ptr::null(), kept: [std::ptr::null(); 4] };
         let (mut out, mut w, root) = (List::none(), std::mem::zeroed::<Wrong>(), CString::new(root()).unwrap());
         if built_make(t.0, m, r, root.as_ptr(), names.as_ptr(), names.len(), &how, &mut out, &mut w) { Ok(f(m, out.get())) } else { Err(told(&w)) }
     })?

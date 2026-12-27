@@ -132,6 +132,8 @@ void built_write(Mem *m, Bytes *to, const Built *b) {
     Io o = {.m = m, .to = to, .ok = true};
     built_io(&o, &one, true);
 }
+void built_maps_write(Mem *m, Bytes *to, const Maps *x) { Maps one = *x; Io o = {.m = m, .to = to, .ok = true}; maps_io(&o, &one, true); }
+bool built_maps_back(Mem *m, const uint8_t *p, size_t n, Maps *out) { Io o = {.m = m, .from = {p, n}, .ok = true}; *out = (Maps){0}; maps_io(&o, out, true); return o.ok && !o.from.n; }
 bool built_back(Mem *m, const uint8_t *p, size_t n, const RStuffs *stuffs, unsigned threads, Built *out) {
     Io o = {.m = m, .from = {p, n}, .ok = true};
     *out = (Built){0};

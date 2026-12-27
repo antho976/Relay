@@ -1,0 +1,32 @@
+A prop a player walks up to is a shape, sculpted, then painted. Three lines do it, and no Blender:
+```
+a = Asset("SM_Block")
+a.add(solid.box((1, .5, .5)).weather("stone", age=.6, seed=5), "Stone")
+a.texture({"Stone": tex.like("limestone")}).done()
+```
+The sculpted body has a million triangles. done() keeps it, thins a copy for the game and bakes all of it, colour, normals, shade
+and marks, into that copy's pictures (their size too is chosen: a block of 1 m gets 2048). A few seconds a prop; colours after that are quick.
+
+solid.weather("stone" | "wood" | "metal" | "clay", age=.6, seed=1, scale=1, grain=None)   all that years do, in the right order
+Or piece by piece; every size is metres and suits the body when left out:
+  .worn(r, uneven=.7)          outward edges worn round, here more and there less
+  .chips(n, size)              pieces broken off edges and corners; size: how deep the deepest is
+  .snap(at, way, rough, grain) all past a rough plane at `at` broken off; grain="x": in splinters along x (a plank, a beam)
+  .drips(n=14, r, long=.7, pool=0)   runs down from its top edges, and the puddle it stands in, `pool` wide: wax, slime, tar
+  .tooled(deep, wide)  .pits(size, deep, share=.4)  .cracks(size, deep, share=.4, grain)  .dents(size, deep, share=.35)  .burst(open=95, petals=7, start=.35) a drum blown open from within: lid gone, side torn into strips
+  .push(field, low=, edge=, broken=, run=)   the surface moved out by any tex field, metres; a second field marks where
+  .mark("low", field)          a mark alone. seed= and fine= (metres between points) go with all of them
+Order: cut and join first, worn, chips, snap, drips, then push and pits. A cut after sculpting leaves a sharp new edge.
+Marks: broken (fresh break) edge (rubbed) low (pit, crack, tool mark) run (melted), 0 to 1. Every ready material reads them;
+your own coats do with tex.mark("low").
+
+  cross = tex.stamp((0, 0, .5), .09, "cross", soft=.004)
+  slab.push(-.0045 * cross, low=cross)                                    # carved in, dirt lies in it
+  solid.box((1.7, .17, .045)).weather("wood", grain="x").snap((.6, 0, 0), (1, .2, 0), grain="x")
+  solid.lathe(candle, seg=96).worn(.0015).drips(n=16, r=.004, pool=.02)
+
+Triangles: done(tris=N) for all that is sculpted, .fewer(tris=N) on one solid. Left out: about 40,000, more for what is larger
+than a man, fewer when its shape needs no more. In the hand or in a close shot 40,000 to 60,000; in a room 10,000 to 20,000;
+from afar 2,000, or lods=[.4, .1]. With Unreal's Nanite do not save: tris=200000, no lods.
+Round things that are not sculpted: seg=48 to 96 in close view, 24 in a room. The build says `coarse` (its sides show at the size its pictures are made for), `untouched` and `unbaked`.
+Worked examples (block, altar, candles, sword, bench, iron door, pot): crates/relay-art/recipes/sculpt.star.

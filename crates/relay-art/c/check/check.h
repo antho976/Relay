@@ -36,6 +36,7 @@ typedef struct { const char *asset, *class_; bool ok; size_t tris; CheckFindings
 CheckSaid check_asset(Mem *m, const Built *b, const RAssetRecipe *recipe, const CheckRules *rules, unsigned threads);
 /// The findings of a .glb's own pictures, of a tile's, as these are.
 CheckFindings check_pictures(Mem *m, const MatsFindings *of);
+CheckFindings check_file(Mem *m, const uint8_t *glb, size_t n, const CheckRules *rules);
 /// Findings of Maps, with what was said of its materials.
 CheckFindings check_maps(Mem *m, const Maps *maps, const CheckRules *rules, bool tile, const RStuffs *stuffs);
 void check_sort(CheckFindings *of);                 // what fails an export first, then what a viewer sees first

@@ -1,0 +1,12 @@
+A sky with weather: the air's own light for where the sun is, clouds with volume, and what lies between near and far.
+p.sky("cumulus", sun=(40, 25))      of a place: every picture of it has this
+render(.., sky="dusk") or sky={"kind": "dusk", "sun": [30, 4], ..}      of one picture. It takes the place of light, env and background
+kind     fair (small clouds) cumulus (large lit heaps) towering dawn dusk torn (layers in shreds) overcast storm clear night
+sun      (turn, height) in degrees: turn 0 straight ahead of the place's eye (without a place: +Y), + to the right, 180 behind it
+clouds   0..1 how much of the sky they take   size  times the usual   high  metres to their foot   seed   wind degrees they are drawn out along
+warm     -1..1   power  times as bright   stars 0..1   hazy 0..4 how much dust is in the air (1 the kind's own)
+ranges   0..3 mountains along the horizon, three rows of them, each paler: 1 behind a valley or among mountains, unless said; 0 none
+hold     True: a low sun stays behind the hill that hides it; else it goes to the nearest place from which it reaches the land before the eye
+air      how far off things fade: "clear" "soft" "misty" "valley" (mist lies low) "sea" (a level sea of fog) or
+         {far: metres till two thirds are hidden, mist: metres high it lies, thick: metres through it one sees, level: its height,
+          uneven 0..1, billows m, color, rays: 0..1 how much shadows show in it}; False: none

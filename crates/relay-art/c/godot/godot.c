@@ -1,0 +1,572 @@
+#include "godot/godot.h"
+#include "stuff/scan.h"
+#include <sys/stat.h>
+
+#define IMPORT "relay_art_import.gd"
+#define CLOTH "relay_art_cloth.gdshader"
+#if defined(__clang__)
+#pragma clang diagnostic ignored "-Wc23-extensions"
+#else
+#pragma GCC diagnostic ignored "-Wpedantic"
+#endif
+static const uint8_t SCRIPT[] = {
+#embed "../../src/godot/relay_art_import.gd"
+}, EVENTS[] = {
+#embed "../../src/godot/relay_art_events.gd"
+}, SHADER[] = {
+#embed "../../src/godot/relay_art_cloth.gdshader"
+};
+/// What each of them is, for every export the same.
+static const struct { const char *name; const uint8_t *p; size_t n; } OURS[3] = {{IMPORT, SCRIPT, sizeof SCRIPT}, {"relay_art_events.gd", EVENTS, sizeof EVENTS}, {CLOTH, SHADER, sizeof SHADER}};
+/// How much of the light a sheer cloth stops goes on through it: src/tex/stuff.rs.
+#define THROUGH 0.45
+
+static const char *hex16(Mem *m, const uint8_t *b) { char t[17]; for (int i = 0; i < 8; i++) snprintf(t + 2 * i, 3, "%02x", b[i]); return tree_word_of(m, tree_t(t)); }
+static const char *mark(Mem *m, const uint8_t *p, size_t n) { ShelfKey k = shelf_key(p, n); return hex16(m, k.b); }
+static double r(double x) { double y = round(x * 1e4) / 1e4; return y == 0. ? 0. : y; }
+static const char *num(Mem *m, double x) { return tree_r64(m, r(x)); }
+
+// ---- materials
+
+/// The pictures a material wears, by the names of their files, and how many metres one goes over (0: not said).
+typedef struct { struct { PicIs is; const char *name; } file[4]; size_t n; double metres; } Worn;
+static Worn worn_of(Mem *m, const char *stem, const Maps *of, double metres) {
+    Worn w = {.metres = metres};
+    for (size_t i = 0; i < of->files.n; i++) {
+        PicIs is = of->files.p[i].is;
+        const char *end = is == PIC_COLOR ? "BC" : is == PIC_NORMAL ? "N" : is == PIC_ORM ? "ORM" : is == PIC_GLOW ? "E" : NULL;
+        if (!end || w.n == 4) continue;
+        w.file[w.n].is = is;
+        w.file[w.n++].name = tree_fmt(m, "%s_%s.%s", stem, end, of->out == OUT_DDS ? "dds" : "png");
+    }
+    return w;
+}
+static const char *picture(const Worn *w, PicIs is) { for (size_t i = 0; w && i < w->n; i++) if (w->file[i].is == is) return w->file[i].name; return NULL; }
+
+/// A resource as Godot writes one: what kind, the files it is made of, and its properties.
+typedef struct { Mem *m; const char *kind, *kinds[4], *paths[4], *lines; size_t n; } Res;
+#define SET(o, k, ...) ((o)->lines = tree_fmt((o)->m, "%s%s%s = %s", (o)->lines, (o)->lines[0] ? "\n" : "", k, tree_fmt((o)->m, __VA_ARGS__)))
+static void file(Res *o, const char *k, const char *kind, const char *path) {
+    size_t i = 0;
+    while (i < o->n && strcmp(o->paths[i], path)) i++;
+    if (i == o->n && o->n < 4) { o->kinds[i] = kind; o->paths[o->n++] = path; }
+    SET(o, k, "ExtResource(\"%zu\")", i + 1);
+}
+static const char *written(const Res *o) {
+    const char *t = tree_fmt(o->m, "[gd_resource type=\"%s\" format=3]\n\n", o->kind);
+    for (size_t i = 0; i < o->n; i++) t = tree_fmt(o->m, "%s[ext_resource type=\"%s\" path=\"%s\" id=\"%zu\"]\n", t, o->kinds[i], o->paths[i], i + 1);
+    return tree_fmt(o->m, "%s%s[resource]\n%s\n", t, o->n ? "\n" : "", o->lines);
+}
+
+static double held(double x, double lo, double hi) { return x < lo ? lo : x > hi ? hi : x; }
+/// Our colours are light; Godot's in a resource are as seen.
+static const char *color(Mem *m, D3 c, double a) {
+    const char *t[3];
+    for (int k = 0; k < 3; k++) t[k] = num(m, (double)scan_srgb((float)held(c.c[k], 0., 1.)));
+    return tree_fmt(m, "Color(%s, %s, %s, %s)", t[0], t[1], t[2], num(m, a));
+}
+static bool three(const Tree *v, D3 *out) { return v->kind == JSON_LIST && tree_f64(tree_at(v, 0), &out->c[0]) && tree_f64(tree_at(v, 1), &out->c[1]) && tree_f64(tree_at(v, 2), &out->c[2]); }
+static double real(const Tree *v, double or) { double x; return tree_f64(v, &x) ? x : or; }
+static const Tree *ext(const Tree *m, const char *k) { return tree_get(tree_get(m, "extensions"), k); }
+static bool said(const Tree *m) { return tree_get(tree_get(m, "extras"), "relay")->kind == JSON_OBJECT; }
+
+/// A slot with only a name: what this crate's own pictures show for it.
+static const Tree *guessed(Mem *m, const Tree *of, Text name) {
+    StuffGuess g = make_guess(NULL, name);
+    RStuff s = {.name = name, .color = {true, {{(double)g.color[0], (double)g.color[1], (double)g.color[2]}}}, .rough = {true, (double)g.rough}, .metal = {true, (double)g.metal}};
+    if (g.glass > 0.f) give_up("a name that says glass, which src/render/material.rs has none of");
+    const Tree *two = tree_get(of, "doubleSided");
+    if (tree_yes(two) || tree_no(two)) s.two_sided = (RBoolOpt){true, tree_yes(two)};
+    Json j;
+    JsonWrong w;
+    Text t = tree_text(m, of, false);
+    if (!json_read(m, t.p, t.n, &j, &w)) return of;
+    Doc *d = stuff_doc(m, &j);
+    stuff_onto(m, &s, &make_stuffs, d);
+    JsonOut o = json_out(m, false);
+    stuff_doc_put(&o, d);
+    const Tree *back = tree_read(m, (Text){(const char *)o.to.p, o.to.n}, &w);
+    return back ? back : of;
+}
+
+/// Cloth with a nap, and nothing else that a small shader would have to do again.
+static const char *napped(Mem *m, const Tree *of, Text name, const Worn *worn, D3 base, D3 sheen, bool glows, D3 glow, double power, const char *scale) {
+    static const struct { PicIs is; const char *at; } PICS[] = {{PIC_COLOR, "albedo_texture"}, {PIC_ORM, "orm_texture"}, {PIC_NORMAL, "normal_texture"}, {PIC_GLOW, "emission_texture"}};
+    const Tree *pbr = tree_get(of, "pbrMetallicRoughness");
+    Res o = {.m = m, .kind = "ShaderMaterial", .lines = ""};
+    SET(&o, "resource_name", "%s", tree_quoted(m, name));
+    // The shader and four pictures are five files, one more than any other has.
+    const char *top = tree_fmt(m, "[gd_resource type=\"%s\" format=3]\n\n[ext_resource type=\"Shader\" path=\"%s\" id=\"1\"]\n", o.kind, CLOTH);
+    size_t n = 1;
+    SET(&o, "shader", "ExtResource(\"1\")");
+    SET(&o, "shader_parameter/albedo", "%s", color(m, base, 1.));
+    for (int i = 0; i < 4; i++) {
+        const char *p = picture(worn, PICS[i].is);
+        if (!p) continue;
+        n++;
+        top = tree_fmt(m, "%s[ext_resource type=\"Texture2D\" path=\"%s\" id=\"%zu\"]\n", top, p, n);
+        SET(&o, tree_fmt(m, "shader_parameter/%s", PICS[i].at), "ExtResource(\"%zu\")", n);
+    }
+    bool painted = picture(worn, PIC_ORM) != NULL;
+    SET(&o, "shader_parameter/roughness", "%s", num(m, painted ? 1. : real(tree_get(pbr, "roughnessFactor"), 1.)));
+    SET(&o, "shader_parameter/metallic", "%s", num(m, painted ? 1. : real(tree_get(pbr, "metallicFactor"), 0.)));
+    SET(&o, "shader_parameter/sheen", "%s", color(m, sheen, 1.));
+    SET(&o, "shader_parameter/sheen_roughness", "%s", num(m, real(tree_get(ext(of, "KHR_materials_sheen"), "sheenRoughnessFactor"), 0.4)));
+    if (glows) {
+        if (!picture(worn, PIC_GLOW)) SET(&o, "shader_parameter/emission", "%s", color(m, glow, 1.));
+        SET(&o, "shader_parameter/emission_energy", "%s", num(m, power));
+    }
+    if (scale) SET(&o, "shader_parameter/uv1_scale", "Vector3(%s, %s, %s)", scale, scale, scale);
+    return tree_fmt(m, "%s\n[resource]\n%s\n", top, o.lines);
+}
+
+/// What a slot of a model is, as a Godot material: `of` as the .glb has it, `worn` its pictures or NULL. NULL is for one Godot had better read
+/// itself: it came with a file made elsewhere, and what is known of it is in the .glb.
+static const char *material(Mem *m, const Tree *of, const Worn *worn) {
+    Text name;
+    if (!tree_word(tree_get(of, "name"), &name)) return NULL;
+    if (!said(of) && !worn) {
+        if (tree_get(of, "pbrMetallicRoughness")->kind == JSON_OBJECT || tree_get(of, "extensions")->kind == JSON_OBJECT) return NULL;
+        of = guessed(m, of, name);
+    }
+    const Tree *own = tree_get(tree_get(of, "extras"), "relay"), *pbr = tree_get(of, "pbrMetallicRoughness");
+    D3 base = d3(1., 1., 1.), sheen, glow = d3(1., 1., 1.), c;
+    if (three(tree_get(pbr, "baseColorFactor"), &c) && !picture(worn, PIC_COLOR)) base = c;
+    double there = tree_is(tree_get(of, "alphaMode"), "BLEND") ? real(tree_at(tree_get(pbr, "baseColorFactor"), 3), 1.) : 1.;
+    double glass = real(tree_get(ext(of, "KHR_materials_transmission"), "transmissionFactor"), 0.), soft = tree_none(tree_get(own, "soft_on")) ? real(tree_get(own, "soft"), 0.) : 0.;
+    bool napping = three(tree_get(ext(of, "KHR_materials_sheen"), "sheenColorFactor"), &sheen), cut = tree_is(tree_get(of, "alphaMode"), "MASK"), glows = false;
+    double coat = real(tree_get(ext(of, "KHR_materials_clearcoat"), "clearcoatFactor"), 0.), over = real(tree_get(of, "alphaCutoff"), 0.5);
+    if (three(tree_get(of, "emissiveFactor"), &c) && (c.c[0] > 0. || c.c[1] > 0. || c.c[2] > 0.)) { glow = c; glows = true; } else glows = picture(worn, PIC_GLOW) != NULL;
+    double power = real(tree_get(ext(of, "KHR_materials_emissive_strength"), "emissiveStrength"), 1.);
+    // One picture goes over so many metres, and a UV over one.
+    const char *scale = worn && worn->metres != 0. ? num(m, 1. / worn->metres) : NULL;
+    if (napping && there == 1. && glass == 0. && soft == 0. && coat == 0. && !cut) return napped(m, of, name, worn, base, sheen, glows, glow, power, scale);
+    Res o = {.m = m, .kind = picture(worn, PIC_ORM) ? "ORMMaterial3D" : "StandardMaterial3D", .lines = ""};
+    SET(&o, "resource_name", "%s", tree_quoted(m, name));
+    if (glass > 0.) {
+        // Drawn over what is behind it, which it bends. Its alpha is how much it hides, and Godot does not tint what is seen through: so much of
+        // its own colour is laid on that white paper behind it has the glass's colour.
+        const Tree *v = ext(of, "KHR_materials_volume");
+        D3 through = base, k;
+        double far;
+        if (tree_f64(tree_get(v, "attenuationDistance"), &far) && three(tree_get(v, "attenuationColor"), &k)) {
+            double deep = real(tree_get(v, "thicknessFactor"), 0.01) / fmax(far, 1e-6);
+            for (int i = 0; i < 3; i++) through.c[i] = pow(fmax(k.c[i], 1e-4), deep);
+        }
+        double least_ = 1.;
+        for (int i = 0; i < 3; i++) least_ = fmin(least_, through.c[i]);
+        double a = picture(worn, PIC_COLOR) ? 0.25 : held(1. - least_, 0.06, 0.75);
+        for (int i = 0; i < 3; i++) through.c[i] = held((through.c[i] - (1. - a)) / a, 0., 1.);
+        SET(&o, "transparency", "1");
+        SET(&o, "albedo_color", "%s", color(m, through, a));
+        SET(&o, "refraction_enabled", "true");
+        SET(&o, "refraction_scale", "%s", num(m, (real(tree_get(ext(of, "KHR_materials_ior"), "ior"), 1.5) - 1.) * 0.1));
+    } else if (there < 1.) {
+        // Denser cloth is in the depth picture too, and so in shadow; one mostly seen through casts none.
+        SET(&o, "transparency", "%d", there < 0.5 ? 1 : 4);
+        SET(&o, "albedo_color", "%s", color(m, base, there));
+    } else {
+        if (cut) { SET(&o, "transparency", "2"); SET(&o, "alpha_scissor_threshold", "%s", num(m, over)); }
+        if (!picture(worn, PIC_COLOR)) SET(&o, "albedo_color", "%s", color(m, base, 1.));
+    }
+    if (tree_yes(tree_get(of, "doubleSided"))) SET(&o, "cull_mode", "2");
+    const char *p;
+    if ((p = picture(worn, PIC_COLOR))) file(&o, "albedo_texture", "Texture2D", p);
+    if ((p = picture(worn, PIC_ORM))) {
+        // Occlusion in red, roughness in green, metal in blue: what an ORMMaterial3D takes them for.
+        SET(&o, "ao_enabled", "true");
+        file(&o, "orm_texture", "Texture2D", p);
+    } else {
+        SET(&o, "metallic", "%s", num(m, real(tree_get(pbr, "metallicFactor"), 0.)));
+        SET(&o, "roughness", "%s", num(m, real(tree_get(pbr, "roughnessFactor"), 1.)));
+    }
+    double i;
+    // Godot's 0.5 is what an index of 1.5 throws back.
+    if (tree_f64(tree_get(ext(of, "KHR_materials_ior"), "ior"), &i)) SET(&o, "metallic_specular", "%s", num(m, fabs((i - 1.) / (i + 1.)) / 0.4));
+    if ((p = picture(worn, PIC_NORMAL))) { SET(&o, "normal_enabled", "true"); file(&o, "normal_texture", "Texture2D", p); }
+    if (glows) {
+        SET(&o, "emission_enabled", "true");
+        if ((p = picture(worn, PIC_GLOW))) file(&o, "emission_texture", "Texture2D", p); else SET(&o, "emission", "%s", color(m, glow, 1.));
+        SET(&o, "emission_energy_multiplier", "%s", num(m, power));
+    }
+    if (coat > 0.) {
+        SET(&o, "clearcoat_enabled", "true");
+        SET(&o, "clearcoat", "%s", num(m, coat));
+        SET(&o, "clearcoat_roughness", "%s", num(m, real(tree_get(ext(of, "KHR_materials_clearcoat"), "clearcoatRoughnessFactor"), 0.)));
+    }
+    if (napping) {
+        // A nap on what is seen through or soft: its rim, which is bright in shadow too, so little of it. Godot's is three times what white cloth
+        // in full light is.
+        SET(&o, "rim_enabled", "true");
+        SET(&o, "rim", "%s", num(m, fmax(fmax(fmax(0., sheen.c[0]), sheen.c[1]), sheen.c[2]) * 0.2));
+        SET(&o, "rim_tint", "0.5");
+    }
+    if (there < 1. || (soft > 0. && cut)) {
+        // Light that falls on the back of a sheet, a veil's or a leaf's. Its colour goes on after.
+        SET(&o, "backlight_enabled", "true");
+        SET(&o, "backlight", "%s", color(m, d3(THROUGH, THROUGH, THROUGH), 1.));
+    } else if (soft > 0.) {
+        // Godot's spreads light over a share of the picture and not over metres: this is right for a thing the height of a face or a candle, seen
+        // from under a metre.
+        D3 under;
+        if (!three(tree_get(own, "under"), &under)) under = d3(1., 1., 1.);
+        SET(&o, "subsurf_scatter_enabled", "true");
+        SET(&o, "subsurf_scatter_strength", "%s", num(m, fmin(soft * 40., 1.)));
+        if (under.c[0] > under.c[1] * 1.4 && under.c[1] >= under.c[2]) SET(&o, "subsurf_scatter_skin_mode", "true");
+        // What is thin lets light through from behind: a third of it is left after three times as far as it wanders.
+        double most_ = fmax(fmax(fmax(1e-3, under.c[0]), under.c[1]), under.c[2]);
+        SET(&o, "subsurf_scatter_transmittance_enabled", "true");
+        SET(&o, "subsurf_scatter_transmittance_color", "%s", color(m, d3(under.c[0] / most_, under.c[1] / most_, under.c[2] / most_), 1.));
+        SET(&o, "subsurf_scatter_transmittance_depth", "%s", num(m, soft * 25.));
+    }
+    if (scale) {
+        SET(&o, "uv1_scale", "Vector3(%s, %s, %s)", scale, scale, scale);
+        // Floors and walls go off into the distance.
+        SET(&o, "texture_filter", "5");
+    }
+    return written(&o);
+}
+
+// ---- the file
+
+static uint32_t word_at(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
+static void put_word(Mem *m, Bytes *to, size_t x) { uint8_t b[4] = {(uint8_t)x, (uint8_t)(x >> 8), (uint8_t)(x >> 16), (uint8_t)(x >> 24)}; bytes_put(m, to, b, 4); }
+/// The JSON of a .glb; NULL where it is none.
+static Tree *doc_of(Mem *m, const Bytes *glb) {
+    JsonWrong w;
+    if (glb->n < 20 || word_at(glb->p + 12) > glb->n - 20) return NULL;
+    return tree_read(m, (Text){(const char *)glb->p + 20, word_at(glb->p + 12)}, &w);
+}
+static Tree *under(Tree *of, size_t i) { return of->p[i].is; }
+static bool in(const Words *l, const char *w) { for (size_t i = 0; i < l->n; i++) if (!strcmp(l->p[i], w)) return true; return false; }
+
+/// Views are named by accessors, by what is sparse in them, and by the pictures that stay.
+static void renamed(Mem *m, Tree *v, const Ids *to, unsigned deep) {
+    if ((v->kind != JSON_OBJECT && v->kind != JSON_LIST) || deep > 200) return;
+    for (size_t i = 0; i < v->n; i++) {
+        uint64_t k;
+        if (v->kind == JSON_OBJECT && recipe_is(v->p[i].key, "bufferView")) { if (tree_u64(v->p[i].is, &k) && k < to->n && to->p[k] != UINT32_MAX) v->p[i].is = tree_whole(m, to->p[k]); }
+        else renamed(m, under(v, i), to, deep + 1);
+    }
+}
+/// The numbers of a file without the views in `gone`: what is left moves up, and is told so.
+static Bytes lighter(Mem *m, Tree *doc, const uint8_t *bin, size_t n, const Ids *gone) {
+    static const char *const OF[] = {"accessors", "images"};
+    Bytes data = {0}, out = {0};
+    Ids to = {0};
+    Tree *kept = tree_list(m), *views = tree_there(doc, "bufferViews");
+    for (size_t i = 0; views && views->kind == JSON_LIST && i < views->n; i++) {
+        bool goes = false;
+        for (size_t k = 0; k < gone->n; k++) goes |= gone->p[k] == i;
+        PUSH(m, to, goes ? UINT32_MAX : (uint32_t)kept->n);
+        if (goes) continue;
+        Tree *v = under(views, i);
+        uint64_t at = 0, long_ = 0;
+        tree_u64(tree_get(v, "byteOffset"), &at);
+        tree_u64(tree_get(v, "byteLength"), &long_);
+        while (data.n % 4) PUSH(m, data, 0);
+        tree_set(m, v, "byteOffset", tree_whole(m, (int64_t)data.n));
+        if (at <= n && long_ <= n - at) bytes_put(m, &data, bin + at, long_);
+        tree_push(m, kept, v);
+    }
+    for (int k = 0; k < 2; k++) { Tree *v = tree_there(doc, OF[k]); if (v) renamed(m, v, &to, 0); }
+    while (data.n % 4) PUSH(m, data, 0);
+    tree_set(m, doc, "bufferViews", kept);
+    Tree *buffers = tree_there(doc, "buffers");
+    if (buffers && buffers->kind == JSON_LIST && buffers->n) tree_set(m, under(buffers, 0), "byteLength", tree_whole(m, (int64_t)data.n));
+    put_word(m, &out, data.n);
+    bytes_put(m, &out, "BIN", 4);
+    bytes_put(m, &out, data.p, data.n);
+    return out;
+}
+/// A model's .glb as Godot's importer wants it, which reads names: a hull is a convex collision shape and not a thing to see. Its pictures that
+/// lie beside it (`beside`) are named and not held twice, and `told` is for the script.
+static Bytes file_of(Mem *m, const Bytes *glb, const Words *beside, Tree *told) {
+    static const char *const OF[] = {"nodes", "meshes"};
+    Tree *doc = doc_of(m, glb), *l;
+    if (!doc || doc->kind != JSON_OBJECT) return *glb;
+    Text name;
+    for (int k = 0; k < 2; k++) for (size_t i = 0; (l = tree_there(doc, OF[k])) && l->kind == JSON_LIST && i < l->n; i++)
+        if (tree_word(tree_get(under(l, i), "name"), &name) && tree_starts(name, "UCX_")) tree_set(m, under(l, i), "name", tree_say(m, "%.*s-convcolonly", (int)(name.n - 4), name.p + 4));
+    Ids gone = {0};
+    for (size_t i = 0; (l = tree_there(doc, "images")) && l->kind == JSON_LIST && i < l->n; i++) {
+        uint64_t view;
+        if (!tree_word(tree_get(under(l, i), "name"), &name)) continue;
+        const char *f = tree_fmt(m, "%.*s.png", TREE_T(name));
+        if (!in(beside, f) || !tree_u64(tree_get(under(l, i), "bufferView"), &view)) continue;
+        PUSH(m, gone, (uint32_t)view);
+        Tree *is = tree_object(m);
+        tree_set(m, is, "name", tree_words(m, name));
+        tree_set(m, is, "uri", tree_words(m, tree_t(f)));
+        l->p[i].is = is;
+    }
+    if (!tree_there(doc, "extras")) tree_set(m, doc, "extras", tree_object(m));
+    tree_set(m, tree_there(doc, "extras"), "relay", told);
+    size_t n = word_at(glb->p + 12);
+    Bytes rest = {0}, out = {0};
+    bytes_put(m, &rest, glb->p + 20 + n, glb->n - 20 - n);
+    if (gone.n && rest.n > 8) rest = lighter(m, doc, glb->p + 28 + n, glb->n - 28 - n, &gone);
+    Text t = tree_text(m, doc, false);
+    size_t long_ = (t.n + 3) / 4 * 4;
+    bytes_put(m, &out, glb->p, 8);
+    put_word(m, &out, 20 + long_ + rest.n);
+    put_word(m, &out, long_);
+    bytes_put(m, &out, glb->p + 16, 4);
+    bytes_put(m, &out, t.p, t.n);
+    for (size_t i = t.n; i < long_; i++) PUSH(m, out, ' ');
+    bytes_put(m, &out, rest.p, rest.n);
+    return out;
+}
+
+// ---- the folder
+
+/// A file of the folder that was made here at some time: how it was when it was last written, the recipes that use it, and whether it is what a
+/// slot's name alone says, which anything that knows better goes over.
+typedef struct { const char *name, *mark; Words by; bool guess; } Mine;
+LIST(Mine, Mines);
+typedef struct { const char *name; Bytes b; bool guess; } New;
+LIST(New, News);
+typedef struct { const char *slot; Worn worn; } Tiled;
+LIST(Tiled, Tileds);
+struct GodotKit {
+    Mem *m;
+    const char *dir, *recipe;
+    Mines before;               // by name, as `fresh` is
+    Tree *had;                  // by model, what file each slot had last time: names stay as they were
+    News fresh;
+    Tileds tiles;
+    size_t models;
+    Words kept, notes;
+};
+static bool load(Mem *m, const char *path, Bytes *b) { Wrong w; *b = (Bytes){0}; return file_load(m, path, (size_t)1 << 31, b, &w); }
+static const char *beneath(const GodotKit *k, const char *name) { return tree_fmt(k->m, "%s/%s", k->dir, name); }
+static bool a_file(const char *path) { struct stat s; return !stat(path, &s) && S_ISREG(s.st_mode); }
+static New *fresh_of(GodotKit *k, const char *name) { for (size_t i = 0; i < k->fresh.n; i++) if (!strcmp(k->fresh.p[i].name, name)) return &k->fresh.p[i]; return NULL; }
+static void freshen(GodotKit *k, const char *name, const void *p, size_t n, bool guess) {
+    New *had = fresh_of(k, name), is = {name, {0}, guess};
+    bytes_put(k->m, &is.b, p, n);
+    if (had) { *had = is; return; }
+    size_t at = k->fresh.n;
+    PUSH(k->m, k->fresh, is);
+    for (; at && strcmp(k->fresh.p[at - 1].name, name) > 0; at--) k->fresh.p[at] = k->fresh.p[at - 1];
+    k->fresh.p[at] = is;
+}
+static void remember(Mem *m, Mines *l, Mine is) {
+    size_t at = l->n;
+    for (size_t i = 0; i < l->n; i++) if (!strcmp(l->p[i].name, is.name)) { l->p[i] = is; return; }
+    PUSH(m, *l, is);
+    for (; at && strcmp(l->p[at - 1].name, is.name) > 0; at--) l->p[at] = l->p[at - 1];
+    l->p[at] = is;
+}
+
+GodotKit *godot_kit(Mem *m, const char *dir, const char *recipe) {
+    static const char *const OF[2][2] = {{"assets", "asset"}, {"figures", "figure"}};
+    GodotKit *k = NEW(m, GodotKit, {.m = m, .dir = dir, .recipe = recipe, .had = tree_object(m)});
+    Bytes b;
+    JsonWrong w;
+    Text t;
+    const Tree *was = load(m, beneath(k, "manifest.json"), &b) ? tree_read(m, (Text){(const char *)b.p, b.n}, &w) : NULL;
+    if (!was) return k;
+    const Tree *l = tree_get(was, "beside");
+    for (size_t i = 0; l->kind == JSON_OBJECT && i < l->n; i++) {
+        const Tree *v = l->p[i].is, *by = tree_get(v, "by");
+        Mine x = {.name = tree_word_of(m, l->p[i].key), .mark = tree_word(tree_get(v, "made"), &t) ? tree_word_of(m, t) : "", .guess = tree_yes(tree_get(v, "guess"))};
+        for (size_t n = 0; by->kind == JSON_LIST && n < by->n; n++) if (tree_word(by->p[n].is, &t)) PUSH(m, x.by, tree_word_of(m, t));
+        remember(m, &k->before, x);
+    }
+    for (int i = 0; i < 2; i++) {
+        l = tree_get(was, OF[i][0]);
+        for (size_t n = 0; l->kind == JSON_LIST && n < l->n; n++) if (tree_word(tree_get(l->p[n].is, OF[i][1]), &t)) tree_set_text(m, k->had, t, tree_copy(m, tree_get(l->p[n].is, "wears")));
+    }
+    return k;
+}
+/// Takes a text under a slot's name, or under a longer one where another has that name and is not the same.
+static const char *put(GodotKit *k, Text slot, const char *model, const char *text, bool guess) {
+    Mem *m = k->m;
+    size_t n = strlen(text), step;
+    char *safe = (char *)(uintptr_t)tree_word_of(m, slot);
+    size_t to = 0;
+    for (size_t at = 0; at < slot.n; at += step) {
+        uint32_t c = tree_letter(slot, at, &step);
+        if (star_plain_name((Text){slot.p + at, step}, "_-. ") && c) for (size_t i = 0; i < step; i++) safe[to++] = slot.p[at + i]; else safe[to++] = '_';
+    }
+    safe[to] = 0;
+    const char *names[3], *first = tree_fmt(m, "%s.tres", safe), *second = tree_fmt(m, "%s_%s.tres", safe, sheet_bare(model));
+    size_t many = 0;
+    if (tree_is(tree_get_text(tree_get(k->had, model), slot), second)) names[many++] = second;
+    names[many++] = first;
+    names[many++] = second;
+    for (size_t i = 0; i < many; i++) {
+        const New *is = fresh_of(k, names[i]);
+        if (is && is->b.n == n && !memcmp(is->b.p, text, n)) return names[i];
+        if (is) continue;
+        // Another recipe's in the same folder: what has only a name wears it, and what has more goes beside it.
+        const Mine *was = NULL;
+        for (size_t q = 0; q < k->before.n; q++) if (!strcmp(k->before.p[q].name, names[i])) was = &k->before.p[q];
+        if (was && strcmp(was->mark, mark(m, (const uint8_t *)text, n)) && !was->guess && was->by.n) {
+            bool ours = in(&was->by, k->recipe);
+            if (guess && !ours && a_file(beneath(k, names[i]))) return names[i];
+            if (!ours) continue;
+        }
+        freshen(k, names[i], text, n, guess);
+        return names[i];
+    }
+    freshen(k, second, text, n, guess);
+    return second;
+}
+void godot_tile(GodotKit *k, const char *name, const Maps *maps, double metres) {
+    const char *slot = !strncmp(name, "T_", 2) ? name + 2 : name;
+    Worn w = worn_of(k->m, name, maps, metres);
+    Tree *of = tree_object(k->m);
+    tree_set(k->m, of, "name", tree_words(k->m, tree_t(slot)));
+    const char *t = material(k->m, of, &w);
+    if (t) put(k, tree_t(slot), slot, t, false);
+    PUSH(k->m, k->tiles, (Tiled){slot, w});
+}
+/// How Godot is to import a file: said where it was never imported. What a person set there stays.
+static void told(GodotKit *k, const char *of) {
+    Mem *m = k->m;
+    const char *name = tree_fmt(m, "%s.import", of), *text;
+    Bytes b;
+#define RUNS "import_script/path=\"" IMPORT "\""
+    // Its root keeps its name.
+    if (!load(m, beneath(k, name), &b) || utf8_good(b.p, b.n) != b.n) {
+        text = "[remap]\n\nimporter=\"scene\"\n\n[params]\n\n" RUNS "\ngltf/naming_version=2\n";
+        freshen(k, name, text, strlen(text), false);
+        return;
+    }
+    Text t = {(const char *)b.p, b.n};
+    if (tree_find(t, "importer=\"scene\"") == SIZE_MAX) return;
+    size_t at = SIZE_MAX, end = 0;
+    for (size_t i = 0; i < t.n && at == SIZE_MAX; i = end + 1) {
+        const char *stop = memchr(t.p + i, '\n', t.n - i);
+        end = stop ? (size_t)(stop - t.p) : t.n;
+        if (tree_starts((Text){t.p + i, end - i}, "import_script/path=")) at = i;
+    }
+    size_t from, long_;
+    const char *in_ = RUNS;
+    if (at == SIZE_MAX) {
+        if ((from = tree_find(t, "[params]\n")) == SIZE_MAX) return;
+        long_ = strlen("[params]\n");
+        in_ = "[params]\n\n" RUNS "\n";
+    } else {
+        Text line = {t.p + at, end - at};
+        if (line.n && line.p[line.n - 1] == '\r') line.n--;
+        if (!recipe_is(line, "import_script/path=\"\"")) {
+            if (tree_find(line, IMPORT) == SIZE_MAX) PUSH(m, k->notes, tree_fmt(m, "%s has an import script of its own, so ours does not run: begin it with `extends \"" IMPORT "\"`, and _post_import with `super(scene)`", of));
+            return;
+        }
+        // Imported before there was a script for it, by what Godot does when it is told nothing.
+        long_ = strlen("import_script/path=\"\"");
+        from = tree_find(t, "import_script/path=\"\"");
+    }
+    Bytes out = {0};
+    bytes_put(m, &out, t.p, from);
+    bytes_put(m, &out, in_, strlen(in_));
+    bytes_put(m, &out, t.p + from + long_, t.n - from - long_);
+    freshen(k, name, out.p, out.n, false);
+}
+static void beside_of(Mem *m, const Maps *x, Words *out) {
+    Worn w = worn_of(m, tree_fmt(m, "T_%s", sheet_bare(x->material)), x, 0.);
+    for (size_t i = 0; i < w.n; i++) PUSH(m, *out, w.file[i].name);
+}
+Tree *godot_model(GodotKit *k, const GodotModel *of, GodotFiles *out) {
+    Mem *m = k->m;
+    k->models++;
+    Tree *wears = tree_object(m), *doc = doc_of(m, of->glb), *said_ = tree_object(m);
+    const Tree *all = doc ? tree_get(doc, "materials") : tree_null(m);
+    Text slot, name;
+    for (size_t i = 0; all->kind == JSON_LIST && i < all->n; i++) {
+        const Tree *x = all->p[i].is;
+        if (!tree_word(tree_get(x, "name"), &slot)) continue;
+        // What the whole is painted with comes with the whole.
+        if (of->whole && tree_word(tree_get_text(tree_get(k->had, of->whole), slot), &name)) { tree_set_text(m, wears, slot, tree_words(m, name)); continue; }
+        const char *s = tree_word_of(m, slot);
+        const Maps *own = of->maps ? sheet_of(of->maps, s) : NULL;
+        Worn w;
+        const Worn *worn = NULL;
+        if (own) { w = worn_of(m, tree_fmt(m, "T_%s", sheet_bare(own->material)), own, 0.); worn = &w; }
+        for (size_t t = 0; t < k->tiles.n && !worn; t++) if (!strcmp(k->tiles.p[t].slot, s) || !strcmp(k->tiles.p[t].slot, sheet_bare(s))) worn = &k->tiles.p[t].worn;
+        const char *text = material(m, x, worn);
+        if (text) tree_set_text(m, wears, slot, tree_words(m, tree_t(put(k, slot, of->name, text, !worn && !said(x)))));
+    }
+    tree_set(m, k->had, of->name, tree_copy(m, wears));
+    // A script that is new makes the file new, and Godot imports what is new again.
+    Bytes ours = {0};
+    for (int i = 0; i < 3; i++) bytes_put(m, &ours, OURS[i].p, OURS[i].n);
+    tree_set(m, said_, "materials", tree_copy(m, wears));
+    tree_set(m, said_, "script", tree_words(m, tree_t(mark(m, ours.p, ours.n))));
+    Words beside = {0};
+    if (of->maps) { beside_of(m, of->maps, &beside); for (size_t i = 0; i < of->maps->others.n; i++) beside_of(m, &of->maps->others.p[i], &beside); }
+    size_t from = out->n;
+    PUSH(m, *out, (GodotFile){tree_fmt(m, "%s.glb", of->name), file_of(m, of->glb, &beside, tree_copy(m, said_))});
+    for (size_t i = 0; i < of->far.n; i++) PUSH(m, *out, (GodotFile){of->far.p[i].name, file_of(m, &of->far.p[i].b, &beside, tree_copy(m, said_))});
+    for (size_t i = from; i < out->n; i++) told(k, out->p[i].name);
+    return wears;
+}
+/// Packed for the card in the better way, with smaller copies, from the first time on. Left to itself Godot holds it unpacked until someone looks
+/// at it in the editor.
+void godot_picture(GodotKit *k, const char *of) {
+    const char *name = tree_fmt(k->m, "%s.import", of);
+    struct stat s;
+    if (!tree_ends(tree_t(of), ".png") || !stat(beneath(k, name), &s)) return;
+    const char *t = tree_fmt(k->m, "[remap]\n\nimporter=\"texture\"\n\n[params]\n\ncompress/mode=2\ncompress/high_quality=true\n%smipmaps/generate=true\ndetect_3d/compress_to=0\n", tree_ends(tree_t(of), "_N.png") ? "compress/normal_map=1\n" : "");
+    freshen(k, name, t, strlen(t), false);
+}
+Tree *godot_done(GodotKit *k, bool whole, GodotFiles *write, Words *gone) {
+    Mem *m = k->m;
+    Bytes b;
+    bool cloth = false;
+    for (size_t i = 0; i < k->fresh.n; i++) cloth |= tree_ends(tree_t(k->fresh.p[i].name), ".tres") && tree_find((Text){(const char *)k->fresh.p[i].b.p, k->fresh.p[i].b.n}, CLOTH) != SIZE_MAX;
+    for (int i = 0; i < 3; i++) if (i == 2 ? cloth : k->models > 0) freshen(k, OURS[i].name, OURS[i].p, OURS[i].n, false);
+    Mines all = {0};
+    for (size_t i = 0; i < k->before.n; i++) {
+        Mine x = k->before.p[i];
+        if (whole && !fresh_of(k, x.name)) {
+            Words by = {0};
+            for (size_t q = 0; q < x.by.n; q++) if (strcmp(x.by.p[q], k->recipe)) PUSH(m, by, x.by.p[q]);
+            x.by = by;
+            if (!by.n && load(m, beneath(k, x.name), &b)) { if (!strcmp(mark(m, b.p, b.n), x.mark)) PUSH(m, *gone, x.name); else PUSH(m, k->kept, x.name); }
+        }
+        if (x.by.n) PUSH(m, all, x);
+    }
+    for (size_t i = 0; i < k->fresh.n; i++) {
+        const New *f = &k->fresh.p[i];
+        // Godot writes these itself from here on: they are not ours to know again.
+        if (tree_ends(tree_t(f->name), ".import")) { PUSH(m, *write, (GodotFile){f->name, f->b}); continue; }
+        const Mine *old = NULL;
+        for (size_t q = 0; q < all.n; q++) if (!strcmp(all.p[q].name, f->name)) old = &all.p[q];
+        Mine is = {.name = f->name, .mark = mark(m, f->b.p, f->b.n), .guess = f->guess};
+        for (size_t q = 0; old && q < old->by.n; q++) PUSH(m, is.by, old->by.p[q]);
+        if (!in(&is.by, k->recipe)) PUSH(m, is.by, k->recipe);
+        const char *there = load(m, beneath(k, f->name), &b) ? mark(m, b.p, b.n) : NULL;
+        // Its mark stays the one last written, so that a change taken back is ours again.
+        if (there && strcmp(there, is.mark) && (!old || strcmp(old->mark, there))) { PUSH(m, k->kept, f->name); if (old) is.mark = old->mark; }
+        else if (!there || strcmp(there, is.mark)) PUSH(m, *write, (GodotFile){f->name, f->b});
+        remember(m, &all, is);
+    }
+    for (size_t i = 1; i < k->kept.n; i++) for (size_t q = i; q && strcmp(k->kept.p[q - 1], k->kept.p[q]) > 0; q--) { const char *t = k->kept.p[q]; k->kept.p[q] = k->kept.p[q - 1]; k->kept.p[q - 1] = t; }
+    Tree *list = tree_object(m);
+    for (size_t i = 0; i < all.n; i++) {
+        Tree *v = tree_object(m), *by = tree_list(m);
+        for (size_t q = 0; q < all.p[i].by.n; q++) tree_push(m, by, tree_words(m, tree_t(all.p[i].by.p[q])));
+        tree_set(m, v, "made", tree_words(m, tree_t(all.p[i].mark)));
+        tree_set(m, v, "by", by);
+        if (all.p[i].guess) tree_set(m, v, "guess", tree_bool(m, true));
+        tree_set(m, list, all.p[i].name, v);
+    }
+    return list;
+}
+Words godot_kept(const GodotKit *k) { return k->kept; }
+Words godot_notes(const GodotKit *k) { return k->notes; }
+const char *godot_project(Mem *m, const char *root, const char *dir) {
+    char *d = (char *)(uintptr_t)tree_word_of(m, tree_t(dir));
+    size_t n = strlen(root);
+    while (!strncmp(d, root, n) && (!d[n] || d[n] == '/' || n == 1)) {
+        if (a_file(tree_fmt(m, "%s/project.godot", d))) return d;
+        char *cut = strrchr(d, '/');
+        if (!cut || cut == d) break;
+        *cut = 0;
+    }
+    return NULL;
+}
