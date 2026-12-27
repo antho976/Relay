@@ -14,6 +14,7 @@
 #include "file/json.h"
 #include "fluid/fluid.h"
 #include "mesh/mesh.h"
+#include "gpu/shine.h"
 #include "render/flame.h"
 #include "render/mood.h"
 #include "star/star.h"
@@ -211,6 +212,9 @@ size_t fx_glows_bytes(const FxGlows *g);
 FxChars fx_glows_chars(const FxGlows *g);
 /// Lights what is a thing and no light, each by what gets to it half way through the picture. `light` is asked from many threads.
 void fx_lit(FxGlows *g, V3 (*light)(void *of, V3 p), void *of, unsigned threads);
+/// All of them as the graphics card is told of them (gpu/gpu.h), lit or not yet. It looks into `g`, which has to stay. NULL: there is a ball
+/// among them that no card knows.
+GpuGlows *fx_told(Mem *mem, const FxGlows *g);
 /// The light a ray finds on its way; `lets`: how much of what is behind gets through. `when` is its moment, 0 to 1.
 V3 fx_along(const FxGlows *g, V3 o, V3 d, float far, float when, const FxPin *pin, FxDim dim, void *of, float *lets);
 /// What a path that aimed for the lights where it came from counts of it: `odds` of each of the picture's lights there.

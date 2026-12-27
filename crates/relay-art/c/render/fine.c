@@ -9,3 +9,16 @@ static bool adds_at(const void *of, V2 uv, float wide_, uint8_t tile, GrainAdds 
 }
 static uint8_t number_at(const void *of, V2 uv) { const FineGrain *g = of; return grain_number_at(g->laid, uv, g->coats); }
 GrainAt fine_grain(const FineGrain *g, float by) { return (GrainAt){g, adds_at, number_at, by}; }
+
+bool fine_told(const GrainAt *g, GpuGrain *out) {
+    if (g->at != adds_at) return false;
+    const GrainLaid *l = ((const FineGrain *)g->of)->laid;
+    *out = (GpuGrain){l->side, &l->px.p[0].c, l->metres, l->strength};
+    return true;
+}
+bool fine_tile_told(GrainShelf *shelf, uint32_t number, GpuFine *out) {
+    const GrainDrawn *d = grain_drawn(shelf, number);
+    if (!d) return false;
+    *out = (GpuFine){{d->size[0], d->size[1]}, (size_t)1 << (GRAIN_COPIES - 1), GRAIN_COPIES, d->copies};
+    return true;
+}
