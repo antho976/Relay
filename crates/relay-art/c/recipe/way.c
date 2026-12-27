@@ -140,6 +140,8 @@ static void walk(Say *s, const Way *w, const void *of) {
         case WAY_OPT: if (!bool_of(of)) say(s, "None"); else { say(s, "Some("); walk(s, w->of(), inside(of, w->v)); say(s, ")"); } break;
         // All that was made from its key would be printed there; two are one when their keys are.
         case WAY_KEYED: { char hex[65]; hexed(of, hex); say(s, w->name); say(s, "("); say(s, hex); say(s, ")"); break; }
+        // Told by its kind alone, the first part of what it is of.
+        case WAY_MADE: { const Way *in = w->of(); const void *p = pointed(of); say(s, w->name); say(s, "("); if (p) { Text t; memcpy(&t, inside(p, in->parts[0].at), sizeof t); say_n(s, t.p, t.n); } else say(s, "?"); say(s, ")"); break; }
         case WAY_LATER: say(s, "?"); break;
     }
 }
@@ -166,7 +168,7 @@ bool recipe_nothing(const Way *w, const void *of) {
         case WAY_BOX: return recipe_nothing(w->of(), pointed(of));
         case WAY_MAY: return !pointed(of);
         case WAY_OPT: return !bool_of(of);
-        case WAY_KEYED: return false;
+        case WAY_KEYED: case WAY_MADE: return false;
         case WAY_LATER: return true;
     }
     return false;
@@ -241,6 +243,7 @@ void recipe_json(JsonOut *o, const Way *w, const void *of) {
         case WAY_MAY: if (pointed(of)) recipe_json(o, w->of(), pointed(of)); else json_word(o, "null"); break;
         case WAY_OPT: if (bool_of(of)) recipe_json(o, w->of(), inside(of, w->v)); else json_word(o, "null"); break;
         case WAY_KEYED: { char hex[65]; hexed(of, hex); json_say_n(o, hex, 64); break; }
+        case WAY_MADE: { const void *p = pointed(of); json_open(o, '{'); json_key(o, "of"); if (p) recipe_json(o, w->of(), p); else json_word(o, "null"); json_close(o, '}'); break; }
         case WAY_LATER: json_word(o, "null"); break;
     }
 }
@@ -292,6 +295,7 @@ bool recipe_same(const Way *w, const void *a, const void *b) {
         case WAY_MAY: { const void *x = pointed(a), *y = pointed(b); return x && y ? recipe_same(w->of(), x, y) : x == y; }
         case WAY_OPT: return bool_of(a) == bool_of(b) && (!bool_of(a) || recipe_same(w->of(), inside(a, w->v), inside(b, w->v)));
         case WAY_KEYED: return !memcmp(a, b, 32);
+        case WAY_MADE: { const void *x = pointed(a), *y = pointed(b); return x == y || (x && y && recipe_same(w->of(), x, y)); }
         case WAY_LATER: return true;
     }
     return false;

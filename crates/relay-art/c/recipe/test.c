@@ -78,6 +78,7 @@ static void make(Dice *d, Depths *t, const Way *w, uint32_t deep, void *out) {
         }
         case WAY_OPT: { bool is = deep > depth(t, w->of()) && roll(d, 2); memcpy(o, &is, sizeof is); if (is) make(d, t, w->of(), deep - 1, o + w->v); break; }
         case WAY_KEYED: for (int i = 0; i < 32; i++) o[i] = (char)roll(d, 256); d->none = true; break;
+        case WAY_MADE: { void *p = NULL; if (roll(d, 4)) { p = room(d, w->of()->size); make(d, t, w->of(), deep ? deep - 1 : 0, p); } memcpy(o, &p, sizeof p); d->none = true; break; }
         case WAY_LATER: d->none = true; break;
     }
 }
