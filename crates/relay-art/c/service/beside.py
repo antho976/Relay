@@ -1,9 +1,11 @@
-# beside.py <the Rust's program> <the C's> <relay-art's folder> [words|drawn|judged|seen|recipes|lines|mcp|ends|stop ..]: beside.sh says what this is. Every program that is
+# beside.py <the Rust's program> <the C's> <relay-art's folder> [words|drawn|judged|seen|moved|films|bodies|recipes|lines|mcp|ends|stop ..]: beside.sh says what this is.
+# moved: rig, film and convert of files (20 minutes). bodies: of moves.star's own figures (an hour; FIGURES=a,b for some), only when asked for by name.
+# Every program that is
 # started here gets a home, a cache and a socket in a folder made with mkdtemp, and is ended by its own number.
 import base64, hashlib, json, os, random, re, shutil, signal, socket, stat, subprocess, sys, tempfile, time
 
 RUST, C, CRATE = sys.argv[1:4]
-WHICH = sys.argv[4:] or ["words", "drawn", "judged", "seen", "lines", "mcp", "ends", "stop"]
+WHICH = sys.argv[4:] or ["words", "drawn", "judged", "seen", "films", "moved", "lines", "mcp", "ends", "stop"]
 top = os.path.realpath(tempfile.mkdtemp(prefix="art-beside-"))
 CRATE_STAR = '''a = Asset("SM_Crate")
 a.box((0.6, 0.4, 0.04), (0, 0, 0.02), "Oak")
@@ -360,7 +362,7 @@ def moved_ready():
             c, o, e = r.run(["--local", "convert", "moves.star", "made.glb", "figure=" + n], timeout=900)
             if c: raise SystemExit(f"{n} was not made: {o} {e}")
             os.replace(r.root + "/made.glb", f"{kept}/{n}.new"); os.replace(f"{kept}/{n}.new", f"{kept}/{n}.glb")
-    shutil.rmtree(r.root + "/.relay-art", ignore_errors=True)
+    for s in sides: shutil.rmtree(s.root + "/.relay-art", ignore_errors=True)
     rng = random.Random(11)
     for s in sides:
         for n in MOVES: shutil.copy(f"{kept}/{n}.glb", s.root)
@@ -390,7 +392,10 @@ def moved_asked(where, clip, bones, odd=True):
     if odd: out += [["film", path, *more(clip=clip, size=128, times=[.1, .25], near=[c, .25], shutter=.5)], ["film", path, *more(clip=clip, video=True, size=100, views="side")]]
     return out
 def held(asks, **env):
-    for w in asks: both(" ".join(w), lambda s: s.run(["--local", *w], timeout=900, **env))
+    # ASK=a|b: only those with one of these in them.
+    only = [a for a in os.environ.get("ASK", "").split("|") if a]
+    for w in asks:
+        if not only or any(a in " ".join(w) for a in only): both(" ".join(w), lambda s: s.run(["--local", *w], timeout=900, **env))
 def moved():
     """What moves: `rig`, `film` of a figure, `convert`, of files. The real ffmpeg, one that hands back what it is given, one that fails, and none."""
     odd = moved_ready()
