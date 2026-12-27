@@ -1,0 +1,381 @@
+// Fewer triangles: meshoptimizer's simplifier, and what is to be true of what it leaves. The last part of src/solid.rs.
+#include <float.h>
+#include "other/meshopt.h"
+#include "solid/in.h"
+
+static const char NOTHING[] = "nothing is left after taking triangles away";
+
+/// A corner's own point, by its place and all it wears: the corner each was first met at, and each corner's.
+typedef struct { Ids from, index; } Points;
+static size_t words_of(uint32_t kind) { return kind == OF_F32 || kind == OF_U32 ? 1 : kind == OF_V2 ? 2 : kind == OF_V3 ? 3 : 0; }     // a colour's dirt changes point by point: it makes no seam
+static Points own_points(Mem *mem, const Mesh *t) {
+    Points o = {0};
+    size_t wide = 3, n = t->corners.n;
+    for (size_t l = 0; l < t->layers.n; l++) wide += words_of(AT(t->layers, l).data.kind);
+    Mem own;
+    mem_open(&own);
+    Words seen;
+    words_open(&seen, &own, wide, n / 2);
+    Ids key = {0};
+    SIZED(&own, key, wide);
+    SIZED(mem, o.index, n);
+    for (size_t c = 0; c < n; c++) {
+        size_t at = 3;
+        V3 p = corner_at(t, c);
+        memcpy(key.p, p.c, sizeof p.c);
+        for (size_t l = 0; l < t->layers.n; l++) {
+            const Layer *y = &AT(t->layers, l);
+            size_t i = y->by == BY_CORNER ? c : y->by == BY_FACE ? c / 3 : AT(t->corners, c), many = words_of(y->data.kind);
+            const void *v = NULL;
+            if (many) (void)AT(key, at + many - 1);
+            switch (y->data.kind) {
+                case OF_F32: v = &AT(y->data.f32, i); break;
+                case OF_U32: v = &AT(y->data.u32, i); break;
+                case OF_V2: v = &AT(y->data.v2, i); break;
+                case OF_V3: v = &AT(y->data.v3, i); break;
+                default: continue;
+            }
+            memcpy(key.p + at, v, many * sizeof(uint32_t));
+            at += many;
+        }
+        uint32_t k = words_place(&seen, key.p);
+        if (k == o.from.n) PUSH(mem, o.from, (uint32_t)c);
+        AT(o.index, c) = k;
+    }
+    mem_close(&own);
+    return o;
+}
+
+static V3s places(Mem *mem, const Mesh *t, Ids from) {
+    V3s at = {0};
+    SIZED(mem, at, from.n);
+    for (size_t i = 0; i < from.n; i++) at.p[i] = corner_at(t, from.p[i]);
+    return at;
+}
+/// How large the whole is along the axis it is longest on.
+static float large_of(V3s at) {
+    float large = 1e-6f;
+    for (int k = 0; k < 3; k++) {
+        float hi = -FLT_MAX, lo = FLT_MAX;
+        for (size_t i = 0; i < at.n; i++) { hi = mostf(hi, at.p[i].c[k]); lo = leastf(lo, at.p[i].c[k]); }
+        large = mostf(large, hi - lo);
+    }
+    return large;
+}
+
+Ids thin_checked(Mem *mem, Ids index, V3s at, Floats wears, Floats weights, Flags held, size_t aim, float error, uint32_t options) {
+    Ids out = {0};
+    if ((held.n && held.n != at.n) || weights.n > 32 || wears.n != weights.n * at.n || index.n % 3) give_up("a mesh to be thinned whose lists do not fit");
+    for (size_t c = 0; c < index.n; c++) if (index.p[c] >= at.n) give_up("a mesh to be thinned with a corner at a point that is not there");
+    SIZED(mem, out, index.n);
+    if (!index.n) return out;
+    _Static_assert(sizeof(V3) == 3 * sizeof(float), "points lie close");
+    Thin t = {.index = index.p, .corners = index.n, .at = at.p->c, .points = at.n, .wears = weights.n ? wears.p : NULL, .weights = weights.n ? weights.p : NULL, .each = weights.n,
+        .held = held.n ? held.p : NULL, .aim = aim < index.n ? aim : index.n, .error = error, .options = options};
+    out.n = meshopt_thin(out.p, &t);
+    return out;
+}
+
+/// The triangles `kept` (three each) of points that were corners `from` of `t`, layers and all.
+static Mesh picked(Mem *mem, const Mesh *t, Ids from, Ids kept) {
+    Mem own;
+    mem_open(&own);
+    Ids corner = {0}, face = {0};
+    Tris tris = {0};
+    for (size_t i = 0; i < kept.n; i++) PUSH(&own, corner, AT(from, AT(kept, i)));
+    for (size_t f = 0; f < kept.n / 3; f++) {
+        Tri v;
+        for (size_t k = 0; k < 3; k++) v.v[k] = AT(t->corners, AT(corner, f * 3 + k));
+        PUSH(&own, tris, v);
+        PUSH(&own, face, AT(corner, f * 3) / 3);
+    }
+    Mesh all = mesh_of_tris(&own, t->at, tris);
+    for (size_t l = 0; l < t->layers.n; l++) {
+        const Layer *y = &AT(t->layers, l);
+        Data d = y->by == BY_POINT ? y->data : data_pick(&own, &y->data, y->by == BY_FACE ? face : corner);
+        if (!mesh_set(&own, &all, y->name, y->by, &d)) give_up("a layer that does not fit its mesh");
+    }
+    Mesh o = mesh_compact(mem, &all);
+    mem_close(&own);
+    return o;
+}
+
+/// Three points nearly on one line lie flat as it stands, and as it folds the middle one goes off the line: a splinter two millimetres
+/// wide is drawn out to thirty, its picture with it. Such a one and the triangle on its long side are parted the other way.
+static V3 way_of(V3s at, Tri t) { V3 a = AT(at, t.v[0]); return cross(sub(AT(at, t.v[1]), a), sub(AT(at, t.v[2]), a)); }
+static float side_of(V3s at, Tri t, int k) { return len(sub(AT(at, t.v[(k + 1) % 3]), AT(at, t.v[k]))); }
+static float wide_of(V3s at, Tri t) {
+    float longest = 1e-9f;
+    for (int k = 0; k < 3; k++) longest = mostf(longest, side_of(at, t, k));
+    return len(way_of(at, t)) / (longest * longest);
+}
+static Tri tri_in(Ids kept, size_t f) { return (Tri){{AT(kept, f * 3), AT(kept, f * 3 + 1), AT(kept, f * 3 + 2)}}; }
+static void tri_to(Ids kept, size_t f, Tri t) { for (size_t k = 0; k < 3; k++) AT(kept, f * 3 + k) = t.v[k]; }
+static void unsplintered(Mem *mem, Ids kept, V3s at) {
+    static const float THIN = 0.14f;            // how wide for its longest side one is that is no splinter
+    size_t n = kept.n / 3;
+    for (int again = 0; again < 4; again++) {
+        Seen on;                                // which triangle has each side, the way it goes round it: the last of several
+        seen_open(&on, mem, kept.n);
+        for (size_t i = 0; i < n; i++) { Tri t = tri_in(kept, i); for (int k = 0; k < 3; k++) *solid_seen(&on, two(t.v[k], t.v[(k + 1) % 3])) = (uint32_t)i; }
+        Flags done = flags(mem, n);
+        bool any = false;
+        for (size_t i = 0; i < n; i++) {
+            Tri t = tri_in(kept, i);
+            if (AT(done, i) || wide_of(at, t) >= THIN) continue;
+            int k = 0;
+            for (int e = 1; e < 3; e++) if (rank(side_of(at, t, e)) >= rank(side_of(at, t, k))) k = e;
+            uint32_t a = t.v[k], b = t.v[(k + 1) % 3], m = t.v[(k + 2) % 3], j = solid_found(&on, two(b, a));
+            if (j == UINT32_MAX || j == i || AT(done, j)) continue;
+            Tri u = tri_in(kept, j);
+            int e = 0;
+            while (e < 3 && (u.v[e] == a || u.v[e] == b)) e++;
+            if (e == 3) continue;
+            uint32_t o = u.v[e];
+            if (o == m || solid_found(&on, two(m, o)) != UINT32_MAX || solid_found(&on, two(o, m)) != UINT32_MAX) continue;
+            Tri fresh[2] = {{{a, o, m}}, {{o, b, m}}};
+            V3 w = way_of(at, u);
+            bool bad = false;
+            for (int x = 0; x < 2 && !bad; x++) { V3 y = way_of(at, fresh[x]); bad = dot(y, w) <= 0.5f * len(y) * len(w); }
+            if (bad || leastf(wide_of(at, fresh[0]), wide_of(at, fresh[1])) <= leastf(wide_of(at, t), wide_of(at, u)) * 1.2f) continue;
+            tri_to(kept, i, fresh[0]);
+            tri_to(kept, j, fresh[1]);
+            AT(done, i) = 1;
+            AT(done, j) = 1;
+            any = true;
+        }
+        if (!any) break;
+    }
+}
+
+static uint32_t root(Ids of, uint32_t i) {
+    while (AT(of, i) != i) { AT(of, i) = AT(of, AT(of, i)); i = AT(of, i); }
+    return i;
+}
+static void tie(Ids of, uint32_t to, uint32_t from) { uint32_t a = root(of, to), b = root(of, from); AT(of, b) = a; }
+
+/// Where a seam went, a triangle may have a corner on each of two pieces of the picture, and all that lies between them there is drawn
+/// on it: a bit of dress across a cheek. Such a one is laid on one of its pieces, each corner where that piece comes nearest to it.
+typedef struct { const Mesh *t; V2s uv; Ids from, kept, of, torn, start, points; V2s laid; } Laying;
+typedef struct { float d; uint32_t i; } NearOne;
+static NearOne near_on(const Laying *w, uint32_t i, uint32_t piece) {
+    NearOne best = {0.f, i};
+    V3 p = corner_at(w->t, AT(w->from, i));
+    bool any = false;
+    for (size_t k = AT(w->start, piece); k < AT(w->start, piece + 1); k++) {
+        uint32_t j = AT(w->points, k);
+        V3 d = sub(corner_at(w->t, AT(w->from, j)), p);
+        float far = dot(d, d);
+        if (!any || rank(far) < rank(best.d)) best = (NearOne){far, j};
+        any = true;
+    }
+    return best;
+}
+static void lay(void *of, size_t from, size_t to) {
+    Laying *w = of;
+    for (size_t x = from; x < to; x++) {
+        Tri c = tri_in(w->kept, AT(w->torn, x)), best = {{0, 0, 0}};
+        float least_far = 0.f;
+        for (int i = 0; i < 3; i++) {
+            NearOne n[3];
+            for (int j = 0; j < 3; j++) n[j] = near_on(w, c.v[j], AT(w->of, c.v[i]));
+            float sum = -0.f + n[0].d + n[1].d + n[2].d;
+            if (!i || rank(sum) < rank(least_far)) { least_far = sum; best = (Tri){{n[0].i, n[1].i, n[2].i}}; }
+        }
+        for (size_t k = 0; k < 3; k++) AT(w->laid, x * 3 + k) = AT(w->uv, AT(w->from, best.v[k]));
+    }
+}
+static void on_one_piece(Mem *mem, const Mesh *t, Points p, Ids kept, unsigned threads, Mesh *o) {
+    const Layer *y = mesh_layer(t, "uv");
+    if (!y || y->by != BY_CORNER || y->data.kind != OF_V2 || o->corners.n != kept.n) return;
+    size_t n = p.from.n;
+    // The pieces: points that share a triangle, by their place and what they wear.
+    Ids of = {0};
+    SIZED(mem, of, n);
+    for (size_t i = 0; i < n; i++) of.p[i] = (uint32_t)i;
+    // One place in the picture is one piece, whatever else tells its points apart there.
+    Words there;
+    Ids first = {0};
+    words_open(&there, mem, 3, n);
+    for (size_t i = 0; i < n; i++) {
+        V2 u = AT(y->data.v2, p.from.p[i]);
+        uint32_t k = words_place(&there, (uint32_t[3]){AT(t->corners, p.from.p[i]), bits(u.c[0]), bits(u.c[1])});
+        if (k == first.n) PUSH(mem, first, (uint32_t)i);
+        tie(of, AT(first, k), (uint32_t)i);
+    }
+    for (size_t f = 0; f < p.index.n / 3; f++) for (size_t k = 1; k < 3; k++) tie(of, AT(p.index, f * 3), AT(p.index, f * 3 + k));
+    for (size_t i = 0; i < n; i++) { uint32_t r = root(of, (uint32_t)i); AT(of, i) = r; }
+    Laying w = {.t = t, .uv = y->data.v2, .from = p.from, .kept = kept, .of = of};
+    for (size_t f = 0; f < kept.n / 3; f++) {
+        Tri v = tri_in(kept, f);
+        if (AT(of, v.v[0]) != AT(of, v.v[1]) || AT(of, v.v[0]) != AT(of, v.v[2])) PUSH(mem, w.torn, (uint32_t)f);
+    }
+    if (!w.torn.n) return;
+    // Each piece's points, in order.
+    w.start = zeroes_u32(mem, n + 1);
+    for (size_t i = 0; i < n; i++) AT(w.start, AT(of, i) + 1)++;
+    for (size_t i = 0; i < n; i++) AT(w.start, i + 1) += AT(w.start, i);
+    Ids next = {0};
+    SIZED(mem, next, n + 1);
+    copy(next.p, w.start.p, (n + 1) * sizeof *next.p);
+    SIZED(mem, w.points, n);
+    for (size_t i = 0; i < n; i++) AT(w.points, AT(next, AT(of, i))++) = (uint32_t)i;
+    SIZED(mem, w.laid, w.torn.n * 3);
+    share(w.torn.n, 8, threads, lay, &w);
+    V2s *uv = v2s(o, "uv");
+    if (uv) for (size_t x = 0; x < w.torn.n; x++) for (size_t k = 0; k < 3; k++) AT(*uv, AT(w.torn, x) * 3 + k) = AT(w.laid, x * 3 + k);
+}
+
+/// An edge at which its pictures are cut or one stuff meets another does not go: a triangle with a corner on another piece of the
+/// picture shows a strip of everything that lies between the two. By where the points are: two sheets that meet have points of their
+/// own there, and are one to what thins them.
+static bool alike(const V2s *uv, const Ids *mat, uint32_t a, uint32_t b) {
+    if (uv) { V2 x = AT(*uv, a), y = AT(*uv, b); if (!(x.c[0] == y.c[0] && x.c[1] == y.c[1])) return false; }
+    return !mat || AT(*mat, a / 3) == AT(*mat, b / 3);
+}
+static void seams(Mem *mem, const Mesh *t, Ids from, Flags held) {
+    const V2s *uv = v2s(t, "uv");
+    const Ids *mat = u32s(t, "mat");
+    Words spots;
+    Ids first = {0}, spot = {0};
+    Flags cut = {0};
+    words_open(&spots, mem, 3, from.n);
+    for (size_t i = 0; i < from.n; i++) {
+        V3 p = corner_at(t, from.p[i]);
+        uint32_t k = words_place(&spots, (uint32_t[3]){bits(p.c[0] + 0.f), bits(p.c[1] + 0.f), bits(p.c[2] + 0.f)});
+        if (k == first.n) { PUSH(mem, first, from.p[i]); PUSH(mem, cut, 0); }
+        if (!alike(uv, mat, AT(first, k), from.p[i])) AT(cut, k) = 1;
+        PUSH(mem, spot, k);
+    }
+    for (size_t i = 0; i < from.n; i++) AT(held, i) = AT(cut, AT(spot, i)) ? THIN_PROTECT : 0;
+}
+
+static size_t corners_for(size_t tris) { return tris < SIZE_MAX / 3 ? tris * 3 : SIZE_MAX; }
+
+static Why thinned(Mem *mem, const Mesh *m, size_t tris, float error, bool loose, const V3s *poses, size_t n, Mesh *out) {
+    Mem own;
+    mem_open(&own);
+    Why bad = NULL;
+    Mesh t = mesh_triangulate(&own, m);
+    const Layer *uv = mesh_layer(&t, "uv"), *mat = mesh_layer(&t, "mat");
+    if (loose && ((uv && uv->data.kind == OF_V2 && uv->by != BY_CORNER) || (mat && mat->data.kind == OF_U32 && mat->by != BY_FACE))) bad = "a mesh to be thinned has its picture or its stuffs by something else than corners and faces";
+    if (n > MOST_POSES) n = MOST_POSES;
+    for (size_t k = 0; k < n; k++) if (poses[k].n < t.at.n) bad = "a pose has not all of a mesh's points";
+    if (!bad) {
+        Points p = own_points(&own, &t);
+        V3s at = places(&own, &t, p.from);
+        Flags held = flags(&own, at.n);
+        if (loose) seams(&own, &t, p.from, held);
+        Floats wears = {0}, weights = {0};
+        if (n) {
+            // All of them together count as much as how it stands. What is not a place counts in shares of how large the whole is.
+            float much = sqrtf(1.f / (float)n) / large_of(at);
+            SIZED(&own, weights, n * 3);
+            FILL(weights, much);
+            for (size_t i = 0; i < p.from.n; i++) for (size_t k = 0; k < n; k++) { V3 q = AT(poses[k], AT(t.corners, p.from.p[i])); for (int c = 0; c < 3; c++) PUSH(&own, wears, q.c[c]); }
+        }
+        Ids kept = thin_checked(&own, p.index, at, wears, weights, held, corners_for(tris), error > 0.f ? error : FLT_MAX, loose ? THIN_ABSOLUTE | THIN_PERMISSIVE : THIN_ABSOLUTE);
+        if (!kept.n) bad = NOTHING;
+        else {
+            if (n) unsplintered(&own, kept, at);
+            *out = picked(mem, &t, p.from, kept);
+            if (loose) on_one_piece(&own, &t, p, kept, 8, out);
+        }
+    }
+    mem_close(&own);
+    return bad;
+}
+
+Why solid_fewer(Mem *mem, const Mesh *m, size_t tris, float error, Mesh *out) { return thinned(mem, m, tris, error, error <= 0.f, NULL, 0, out); }   // a count is what was asked: seams may go to reach it
+Why solid_fewer_sewn(Mem *mem, const Mesh *m, size_t tris, Mesh *out) { return thinned(mem, m, tris, 0.f, false, NULL, 0, out); }
+Why solid_fewer_posed(Mem *mem, const Mesh *m, size_t tris, const V3s *poses, size_t n, bool loose, Mesh *out) { return thinned(mem, m, tris, 0.f, loose, poses, n, out); }
+
+Why solid_fewer_flat(Mem *mem, const Mesh *m, size_t tris, Mesh *out) {
+    static const float TILT = 0.006f;       // how it is turned counts as well as where it is: along a fold a shine shows a tilt first
+    Mem own;
+    mem_open(&own);
+    Why bad = NULL;
+    Mesh t = mesh_triangulate(&own, m);
+    const V2s *uv = v2s(&t, "uv");
+    if (!uv) bad = "a sheet has no flat shape";
+    else if (uv->n < t.corners.n) bad = "a sheet's flat shape is not told by its corners";
+    else {
+        Words seen;
+        Ids from = {0}, index = {0};
+        words_open(&seen, &own, 3, t.at.n);
+        for (size_t c = 0; c < t.corners.n; c++) {
+            V2 u = AT(*uv, c);
+            uint32_t k = words_place(&seen, (uint32_t[3]){AT(t.corners, c), bits(u.c[0]), bits(u.c[1])});
+            if (k == from.n) PUSH(&own, from, (uint32_t)c);
+            PUSH(&own, index, k);
+        }
+        Ids on = zeroes_u32(&own, t.at.n);
+        for (size_t i = 0; i < from.n; i++) AT(on, AT(t.corners, from.p[i]))++;
+        Flags sewn = flags(&own, from.n);
+        V3s flat = {0}, n = solid_normals(&own, &t);
+        Floats wears = {0}, weights = {0};
+        for (size_t i = 0; i < from.n; i++) {
+            uint32_t v = AT(t.corners, from.p[i]);
+            V2 u = AT(*uv, from.p[i]);
+            sewn.p[i] = AT(on, v) > 1;
+            PUSH(&own, flat, v3(u.c[0], u.c[1], 0.f));
+            for (int k = 0; k < 3; k++) PUSH(&own, wears, AT(t.at, v).c[k]);
+            for (int k = 0; k < 3; k++) PUSH(&own, wears, AT(n, v).c[k]);
+        }
+        for (int k = 0; k < 6; k++) PUSH(&own, weights, k < 3 ? 1.f : TILT);
+        Ids kept = thin_checked(&own, index, flat, wears, weights, sewn, corners_for(tris), FLT_MAX, THIN_ABSOLUTE);
+        if (kept.n) *out = picked(mem, &t, from, kept); else bad = NOTHING;
+    }
+    mem_close(&own);
+    return bad;
+}
+
+Why solid_fewer_turned(Mem *mem, const Mesh *m, float error, Mesh *out) {
+    static const float TILT = 4.f;          // what a turn by one radian is worth, in lengths of `error`
+    Mem own;
+    mem_open(&own);
+    Why bad = NULL;
+    Mesh t = mesh_triangulate(&own, m);
+    const Layer *y = mesh_layer(&t, "normal");
+    if (!y || y->data.kind != OF_V3) bad = solid_fewer(mem, m, 0, error, out);
+    else {
+        Points p = own_points(&own, &t);
+        V3s at = places(&own, &t, p.from);
+        Floats ways = {0}, weights = {0};
+        for (size_t i = 0; i < p.from.n; i++) {
+            uint32_t c = p.from.p[i];
+            V3 n = AT(y->data.v3, y->by == BY_POINT ? AT(t.corners, c) : y->by == BY_FACE ? c / 3 : c);
+            for (int k = 0; k < 3; k++) PUSH(&own, ways, n.c[k]);
+        }
+        float much = TILT * error / large_of(at);           // it counts what is not a place in shares of how large the whole is
+        for (int k = 0; k < 3; k++) PUSH(&own, weights, much);
+        Ids kept = thin_checked(&own, p.index, at, ways, weights, flags(&own, at.n), 0, error, THIN_ABSOLUTE);
+        if (kept.n) *out = picked(mem, &t, p.from, kept); else bad = NOTHING;
+    }
+    mem_close(&own);
+    return bad;
+}
+
+Why solid_fewer_of(Mem *mem, const Mesh *m, Flags which, float error, Mesh *out) {
+    Mem own;
+    mem_open(&own);
+    Why bad = NULL;
+    Mesh t = mesh_triangulate(&own, m);
+    size_t n = faces_of(&t);
+    if (which.n < n) bad = "not every triangle is said to be thinned or not";
+    else {
+        Points p = own_points(&own, &t);
+        Flags held = flags(&own, t.at.n), locks = flags(&own, p.from.n);
+        Ids kept = {0}, go = {0};
+        for (size_t f = 0; f < n; f++) for (size_t k = 0; k < 3; k++) {
+            if (AT(which, f)) PUSH(&own, go, AT(p.index, f * 3 + k));
+            else { AT(held, AT(t.corners, f * 3 + k)) = 1; PUSH(&own, kept, AT(p.index, f * 3 + k)); }
+        }
+        for (size_t i = 0; i < p.from.n; i++) locks.p[i] = AT(held, AT(t.corners, p.from.p[i])) ? THIN_LOCK : 0;
+        Ids left = thin_checked(&own, go, places(&own, &t, p.from), (Floats){0}, (Floats){0}, locks, 0, error, THIN_ABSOLUTE);
+        for (size_t i = 0; i < left.n; i++) PUSH(&own, kept, left.p[i]);
+        if (kept.n) *out = picked(mem, &t, p.from, kept); else bad = NOTHING;
+    }
+    mem_close(&own);
+    return bad;
+}
