@@ -40,6 +40,7 @@ static inline float told_cos(float x) { return (float)cos((double)x); }
 typedef const char *Why;                                    // what is wrong in words; NULL: nothing is
 LIST(V3s, Rows);
 LIST(V2s, Faces2);
+LIST(size_t, Whichs);
 
 #define FPI 3.14159265358979323846f
 #define FTAU 6.28318530717958647693f
@@ -71,6 +72,10 @@ LIST(V2s, Faces2);
 #define EACH(T, x, list) for (__typeof__(list) x##_l = (list), *x##_1 = &x##_l; x##_1; x##_1 = NULL) for (size_t x##_i = 0; x##_i < x##_l.n; x##_i++) for (T x = x##_l.p[x##_i], *x##_o = &x; x##_o; x##_o = NULL)
 #define SIDES(s) FOR(float, s, -1.f, 1.f)
 #define COUNT(array) (sizeof(array) / sizeof *(array))
+/// How many of `n` come before the first of which the expression is not true, by the halving the Rust's `partition_point` does.
+#define PARTED(n, i, ...) ({ size_t size_ = (n), base_ = 0; bool in_ = false; \
+    while (size_ > 1) { size_t half_ = size_ / 2, i = base_ + half_; if (__VA_ARGS__) base_ = i; size_ -= half_; } \
+    if (size_) { size_t i = base_; in_ = (__VA_ARGS__); } base_ + (in_ ? 1 : 0); })
 // ---- numbers
 #define X(v) ((v).c[0])
 #define Y(v) ((v).c[1])

@@ -120,11 +120,6 @@ float blade_bow(const RSword *s, float z);
 V3 blade_oval(const RSword *s, float z);                                    // its section's halves across and through, evened to an oval, and where its middle is
 void blade_parts(const RSword *s, Loft o[5]);                               // blade, guard and pommel, grip, wire, trim
 void blade_scabbard(const RScabbard *s, Loft o[9]);                         // leather, metal, strap, thread, then the sword's five; how many are used is 4 or 9
-/// How many of `n` come before the first of which the expression is not true, by the halving the Rust's `partition_point` does.
-#define PARTED(n, i, ...) ({ size_t size_ = (n), base_ = 0; bool in_ = false; \
-    while (size_ > 1) { size_t half_ = size_ / 2, i = base_ + half_; if (__VA_ARGS__) base_ = i; size_ -= half_; } \
-    if (size_) { size_t i = base_; in_ = (__VA_ARGS__); } base_ + (in_ ? 1 : 0); })
-
 // ---- what writing takes, handed in from above (forge.h)
 typedef struct ForgeNeeds ForgeNeeds;
 
@@ -195,3 +190,12 @@ RClipRecipe gun_clip(Mem *m, const Gun *g, const GunFrame *frame, const char *wh
 RTextMats gun_paint(Mem *m, const Gun *g, const GunFrame *f, const char *const *has, size_t n);
 /// The pictures of a gun, `size` pixels a side: 0 for what suits it.
 RTexture gun_texture(Mem *m, const Gun *g, const GunFrame *f, const char *const *has, size_t n, uint32_t size, RSpan span);
+
+// ---- hat.c, helm.c, sheet.c, light.c: what is worn on a head, and sheet metal (helm.h, sheet.h)
+#include "forge/helm.h"
+extern const char *const HAT_PARTS[4], *const HAT_KINDS[12];
+bool hat_trimmed(const RHat *h);                                            // whether it has a band, a cord or a bound edge
+bool hat_open(Text kind);                                                   // of metal round the brow, open above
+bool hat_takes(Text kind, const char *word);                                // the words that say something of a kind
+/// Handed in: the head (helm_skull) and its skin's points, and what `with` is, made; NULL when there is none.
+Why hat_make(Mem *m, const RHat *h, const Skull *s, V3s pts, const Mesh *with, unsigned threads, Mesh *out);

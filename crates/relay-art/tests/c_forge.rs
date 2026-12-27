@@ -11,6 +11,8 @@ mod sculpted;
 #[path = "c_model/both.rs"]
 #[allow(dead_code)]
 mod both;
+#[path = "c_forge/metal.rs"]
+mod metal;
 #[path = "c_forge/said.rs"]
 mod said;
 

@@ -19,7 +19,7 @@ static void put(Reel *r, const char *joint, RKeyAts keys) {
     PUSH(r->m, r->acts, (RActNoSpan){.a = {.is = ACT_KEY, .key = {.bone = recipe_words(joint), .keys = keys}}});
 }
 /// Turned: (when, about the barrel, across it, up).
-static void turned(Reel *r, const char *joint, Keys keys, REase ease) {
+static void spun(Reel *r, const char *joint, Keys keys, REase ease) {
     Mem *m = r->m;
     put(r, joint, EACH_OF(RKeyAts, k, keys, (RKeyAt){.t = k.t, .rot = {true, {{k.to.c[1], -k.to.c[0], k.to.c[2]}}}, .ease = ease}));
 }
@@ -29,7 +29,7 @@ static void slid(Reel *r, const char *joint, Keys keys, REase ease) {
     put(r, joint, EACH_OF(RKeyAts, k, keys, (RKeyAt){.t = k.t, .at = {true, {{k.to.c[1] * 0.001, -k.to.c[0] * 0.001, k.to.c[2] * 0.001}}}, .ease = ease}));
 }
 #define KEYS(...) ({ Mem *m = r->m; KEPT(Keys, __VA_ARGS__); })
-#define TURN(ease, joint, ...) turned(r, joint, KEYS(__VA_ARGS__), ease)
+#define TURN(ease, joint, ...) spun(r, joint, KEYS(__VA_ARGS__), ease)
 #define GO(ease, joint, ...) slid(r, joint, KEYS(__VA_ARGS__), ease)
 
 static void pull(Reel *r, double t, double by, double back) { TURN(EASE_STOP, "trigger", {0., NIL}, {t, {{0., by, 0.}}}, {back - 0.08, {{0., by, 0.}}}, {back, NIL}); }
@@ -120,7 +120,7 @@ static void reload(const char *k, Reel *r) {
         APPEND(rod, KEYS({3.5, NIL}));
         APPEND(around, KEYS({3.5, {{360., 0., 0.}}}));
         slid(r, "rod", rod, EASE_STOP);
-        turned(r, "cylinder", around, EASE_STOP);
+        spun(r, "cylinder", around, EASE_STOP);
     }
     else if (like(k, "shotgun")) {
         TURN(EASE_STOP, "lever", {0., NIL}, {0.10, {{0., 0., 30.}}}, {0.34, {{0., 0., 30.}}}, {0.46, {{0., 0., 22.}}}, {2.02, {{0., 0., 22.}}}, {2.10, NIL}, {2.3, NIL});
@@ -136,7 +136,7 @@ static void reload(const char *k, Reel *r) {
             APPEND(turn, KEYS({F60(t), NIL}, {F60(t + 9), {{0., -34., 0.}}}, {F60(t + 16), {{0., -24., 0.}}}, {F60(t + 21), {{0., -9., 0.}}}, {F60(t + 26), NIL}, {F60(t + 39), NIL}));
         }
         slid(r, "round", go, EASE_SMOOTH);
-        turned(r, "round", turn, EASE_SMOOTH);
+        spun(r, "round", turn, EASE_SMOOTH);
         rack(r, F60(138), false);
     }
     else if (like(k, "flintlock")) {
@@ -173,13 +173,13 @@ static Keys opened(Mem *m, D3 by) {
 static void inspect(const char *k, Reel *r) {
     TURN(EASE_SMOOTH, "gun", {0., NIL}, {0.55, {{-24., -14., 34.}}}, {1.15, {{-28., -16., 38.}}}, {1.75, {{30., -10., -30.}}}, {2.35, {{34., -12., -34.}}}, {2.95, NIL}, {3., NIL});
     if (like(k, "pistol")) { slid(r, "slide", opened(r->m, (D3){{-14., 0., 0.}}), EASE_STOP); }
-    else if (like(k, "western")) { turned(r, "gate", opened(r->m, (D3){{78., 0., 0.}}), EASE_STOP); TURN(EASE_STOP, "cylinder", {0., NIL}, {1.80, NIL}, {2.45, {{240., 0., 0.}}}, {3., {{240., 0., 0.}}}); }
+    else if (like(k, "western")) { spun(r, "gate", opened(r->m, (D3){{78., 0., 0.}}), EASE_STOP); TURN(EASE_STOP, "cylinder", {0., NIL}, {1.80, NIL}, {2.45, {{240., 0., 0.}}}, {3., {{240., 0., 0.}}}); }
     else if (like(k, "revolver")) { TURN(EASE_STOP, "cylinder", {0., NIL}, {1.80, NIL}, {2.45, {{240., 0., 0.}}}, {3., {{240., 0., 0.}}}); }
-    else if (like(k, "shotgun")) { turned(r, "barrel", opened(r->m, (D3){{0., 12., 0.}}), EASE_STOP); }
+    else if (like(k, "shotgun")) { spun(r, "barrel", opened(r->m, (D3){{0., 12., 0.}}), EASE_STOP); }
     else if (like(k, "pump")) { D3 by = {{-38., 0., 0.}}; slid(r, "pump", opened(r->m, by), EASE_STOP); slid(r, "bolt", opened(r->m, by), EASE_STOP); }
-    else if (like(k, "sniper")) { turned(r, "bolt", opened(r->m, (D3){{-62., 0., 0.}}), EASE_STOP); }
-    else if (like(k, "flintlock")) { turned(r, "frizzen", opened(r->m, (D3){{0., 40., 0.}}), EASE_STOP); }
-    else if (like(k, "scifi")) { turned(r, "vent", opened(r->m, (D3){{0., -50., 0.}}), EASE_STOP); }
+    else if (like(k, "sniper")) { spun(r, "bolt", opened(r->m, (D3){{-62., 0., 0.}}), EASE_STOP); }
+    else if (like(k, "flintlock")) { spun(r, "frizzen", opened(r->m, (D3){{0., 40., 0.}}), EASE_STOP); }
+    else if (like(k, "scifi")) { spun(r, "vent", opened(r->m, (D3){{0., -50., 0.}}), EASE_STOP); }
     else { slid(r, "bolt", opened(r->m, (D3){{like(k, "smg") ? -14. : -22., 0., 0.}}), EASE_STOP); }
 }
 
