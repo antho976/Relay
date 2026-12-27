@@ -86,6 +86,12 @@ bool call_stuff(Star *s, const Val *a, RStuff *out);          // star_tex `stuff
 extern const HostType call_FIELD;
 RField call_field(Star *s, Val v, const char *what);          // star_tex `field`: a number, or tex.*
 RField call_on_skin(Star *s, Val v, const char *what);        // one that asks nothing of a picture
+/// The coats again with every field in them changed where it stands for itself: what is made of others is made again of theirs.
+RLayers call_layers_with(Star *s, const RLayers *l, RField (*change)(Star *s, const RField *f, const void *by), const void *by);
+RLayers call_layers(Star *s, Val v, const char *what);        // star_tex `layers`: a layer, a material, a name or a list of them
+D3 call_color(Star *s, Val v, const char *what);              // `color`, in linear light
+RLines call_lines(Star *s, Val v, const char *what);          // `lines`
+bool call_hex(Text t, D3 *out);                               // mats `hex`
 Text call_one_of(Bound *b, const char *n, const char *or, const char *const *all, size_t many);      // star_model `one_of`
 static inline Val call_model(Star *s, ROp op) { return BAD ? WRONG_ : call_solid(s, solid_of(s, (RSolid){.is = SOLID_MODEL, .model = NEW(ROp, op)})); }
 double call_share(Bound *b, const char *n, double usual);     // from 0 to 1

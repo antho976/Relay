@@ -64,8 +64,28 @@ type Asks = Option<unsafe extern "C" fn()>;
     text: unsafe extern "C" fn(*mut c_void, Text, f64, Text, f64, f64, f64, *mut List<Region>) -> bool,
     svg: unsafe extern "C" fn(*mut c_void, Text, RealOpt, *mut List<List<[f64; 2]>>) -> bool,
     regions: unsafe extern "C" fn(*mut c_void, List<List<[f64; 2]>>, *mut List<Region>) -> bool,
-    bounds: Asks, effect: Asks,
+    bounds: Asks,
+    paint: unsafe extern "C" fn(*mut c_void, Text, *const Look, *mut c_void) -> bool,
+    stuff: unsafe extern "C" fn(*mut c_void, Text, *mut c_void) -> bool,
+    years: unsafe extern "C" fn(*mut c_void, *const Look, *mut c_void),
+    effect: Asks,
 }
+#[repr(C)] struct TextOpt { is: bool, v: Text }
+#[repr(C)] struct ColorOpt { is: bool, v: [f64; 3] }
+#[repr(C)] struct Look { kind: TextOpt, color: ColorOpt, wear: f64, dirt: f64, age: f64, moss: RealOpt, damp: f64, rough: RealOpt, scale: f64, seed: u32, rust: RealOpt, heat: f64, boards: RealOpt, weave: Text, under: Text }
+extern "C" { fn call_read(s: *mut c_void, way: *const Way, from: Text, out: *mut c_void) -> bool; fn recipe_way_RLayers() -> *const Way; fn recipe_way_RStuff() -> *const Way; }
+/// Told to the C in the words of {:?}.
+unsafe fn answer<T: std::fmt::Debug>(s: *mut c_void, way: *const Way, v: &T, out: *mut c_void) {
+    let t = format!("{v:?}");
+    assert!(call_read(s, way, Text { p: t.as_ptr().cast(), n: t.len() }, out), "the C cannot read {t}");
+}
+unsafe fn look(l: *const Look) -> art::tex::mats::Look {
+    let (l, real) = (&*l, |r: &RealOpt| r.is.then_some(r.v));
+    art::tex::mats::Look { kind: l.kind.is.then(|| text(l.kind.v).to_string()), color: l.color.is.then_some(l.color.v), wear: l.wear, dirt: l.dirt, age: l.age, moss: real(&l.moss), damp: l.damp, rough: real(&l.rough), scale: l.scale, seed: l.seed, rust: real(&l.rust), heat: l.heat, boards: real(&l.boards), weave: text(l.weave).into(), under: text(l.under).into() }
+}
+unsafe extern "C" fn help_paint(s: *mut c_void, name: Text, l: *const Look, out: *mut c_void) -> bool { art::tex::words::paint(text(name), &look(l)).map(|m| answer(s, recipe_way_RLayers(), &m.layers, out)).is_some() }
+unsafe extern "C" fn help_stuff(s: *mut c_void, name: Text, out: *mut c_void) -> bool { art::tex::words::stuff(text(name)).map(|m| answer(s, recipe_way_RStuff(), &m, out)).is_some() }
+unsafe extern "C" fn help_years(s: *mut c_void, l: *const Look, out: *mut c_void) { answer(s, recipe_way_RLayers(), &art::tex::mats::years(&look(l)), out) }
 extern "C" { fn star_room(s: *mut c_void, bytes: usize) -> *mut c_void; fn star_fail(s: *mut c_void, how: *const c_char, ...); }
 type Loop = Vec<[f64; 2]>;
 unsafe fn listed<A, T>(s: *mut c_void, v: &[A], each: impl Fn(&A) -> T) -> List<T> {
@@ -89,7 +109,7 @@ unsafe extern "C" fn help_regions(s: *mut c_void, l: List<List<[f64; 2]>>, out: 
     let all = if l.n == 0 { Vec::new() } else { std::slice::from_raw_parts(l.p, l.n).iter().map(of).collect() };
     regions_of(s, art::model::text::regions(all), out)
 }
-static HELP: Help = Help { render: None, text: help_text, svg: help_svg, regions: help_regions, bounds: None, effect: None };
+static HELP: Help = Help { render: None, text: help_text, svg: help_svg, regions: help_regions, bounds: None, paint: help_paint, stuff: help_stuff, years: help_years, effect: None };
 
 fn text<'a>(t: Text) -> &'a str { if t.n == 0 { "" } else { std::str::from_utf8(unsafe { std::slice::from_raw_parts(t.p.cast(), t.n) }).expect("good UTF-8 from C") } }
 
@@ -238,7 +258,8 @@ def keep(v):
     k = type(v)
     if k == "solid": solid_of.append(a.add(v, "Kept"))
     elif k == "field": solid_of.append(a.add(s.push(v), "Kept"))
-    elif k in ("layer", "material", "ramp"): solid_of.append(1)
+    elif k == "ramp": solid_of.append(tex.tile("T%d" % len(solid_of), tex.layer(color=v)))
+    elif k in ("layer", "material"): solid_of.append(tex.tile("T%d" % len(solid_of), v))
     elif k in ("list", "tuple", "string", "float", "int"): print(v)
 solid_of = []
 a = Asset("SM_A")
@@ -320,7 +341,19 @@ fn names() -> String {
     let alone: Vec<String> = art::globals().documentation().members.into_iter().filter(|(n, d)| !matches!(d, DocItem::Module(_)) && n != "pi" && (!own.members.contains_key(n) || n == "print")).map(|x| x.0).collect();
     out += &format!("static const char *const BY_ITSELF[] = {{{}}};\n", list(&alone));
     // Kinds that no mistake lists, for what the C has not of them yet.
-    out + &format!("const CallNames call_SPACES[] = {{{spaces}}};\nconst CallNames call_KINDS[] = {{{kinds}}};\nconst CallNames call_ALONE = {{\"\", BY_ITSELF, {}}};\nconst size_t call_N_SPACES = {}, call_N_KINDS = {};\n", alone.len(), all.spaces.len(), all.kinds.len())
+    out + &format!("const CallNames call_SPACES[] = {{{spaces}}};\nconst CallNames call_KINDS[] = {{{kinds}}};\nconst CallNames call_ALONE = {{\"\", BY_ITSELF, {}}};\nconst size_t call_N_SPACES = {}, call_N_KINDS = {};\n", alone.len(), all.spaces.len(), all.kinds.len()) + &things()
+}
+/// The words for things, which mistakes list and the C looks up.
+fn things() -> String {
+    use art::ornament::motif;
+    use art::tex::{grain, mats, words};
+    let list = |n: &[&str]| n.iter().map(|x| format!("\"{x}\"")).collect::<Vec<_>>().join(", ");
+    let one = |name: &str, n: &[&str]| format!("static const char *const OF_{name}[] = {{{}}};\nconst CallNames call_{name} = {{\"\", OF_{name}, {}}};\n", list(n), n.len());
+    let mut out = one("PAINTS", &words::all()) + &one("GRAINS", &grain::names()) + &one("WEAVES", &mats::WEAVES) + &one("MARKS", &mats::MARKS) + &one("BANDS", &motif::BANDS) + &one("FILLS", &motif::FILLS) + &one("ROUNDS", &motif::ROUNDS) + &one("FAMILIES", &art::ornament::rank::names());
+    for (n, k) in mats::KINDS { out += &format!("static const char *const SORT_{n}[] = {{{}}};\n", list(k)) }
+    out += &format!("const CallNames call_SORTS[] = {{{}}};\nconst size_t call_N_SORTS = {};\n", mats::KINDS.iter().map(|(n, k)| format!("{{\"{n}\", SORT_{n}, {}}}", k.len())).collect::<Vec<_>>().join(", "), mats::KINDS.len());
+    let c = art::render::material::COLORS;
+    out + &format!("const char *const call_COLORS[][2] = {{{}}};\nconst size_t call_N_COLORS = {};\n", c.iter().map(|c| format!("{{\"{}\", \"{}\"}}", c.0, c.1)).collect::<Vec<_>>().join(", "), c.len())
 }
 #[test]
 fn the_names_are_the_rusts() {

@@ -175,7 +175,7 @@ static Val sculpted(Bound *b, Val self, RStep one) {
     ADD(o.steps, one);
     return call_solid(s, solid_of(s, (RSolid){.is = SOLID_SCULPT, .sculpt = NEW(RSculpt, o)}));
 }
-Text call_listed(Star *s, const char *const *p, size_t n) { const char *t = p[0]; for (size_t i = 1; i < n; i++) t = call_say(s, "%s, %s", t, p[i]); return recipe_words(t); }
+Text call_listed(Star *s, const char *const *p, size_t n) { const char *t = n ? p[0] : ""; for (size_t i = 1; i < n; i++) t = call_say(s, "%s, %s", t, p[i]); return recipe_words(t); }
 CALL(do_weather) {
     UNUSED_;
     static const char *const ALL[] = {"stone", "wood", "metal", "clay"};

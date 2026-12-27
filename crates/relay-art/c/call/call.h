@@ -17,6 +17,10 @@ typedef struct { RSpan at; Text message; RTextOpt fix; } CallWrong;
 typedef struct { D2s outer; RD2sList holes; } CallRegion;
 typedef struct { CallRegion *p; size_t n, cap; } CallRegions;
 
+/// What a ready material may be told: `Look` of src/tex/mats.rs.
+typedef struct { RTextOpt kind; RD3Opt color; double wear, dirt, age; RRealOpt moss; double damp; RRealOpt rough; double scale; uint32_t seed; RRealOpt rust; double heat; RRealOpt boards; Text weave, under; } CallLook;
+extern const CallLook call_LOOK;                                     // when nothing is said
+
 /// Worked out elsewhere, for the call that asks: each tells its mistake with star_fail and is false then.
 typedef struct {
     bool (*render)(Star *s, const Json *ask);                       // render/ask.rs `Ask::read` of render/stand.rs `as_if`
@@ -24,6 +28,9 @@ typedef struct {
     bool (*svg)(Star *s, Text d, RRealOpt size, RD2sList *out);     // `svg`
     bool (*regions)(Star *s, RD2sList loops, CallRegions *out);     // `regions`
     bool (*bounds)(Star *s, const RShape *of, D3 corners[2]);       // shapes.rs `shape_mesh`, and `bounds` of that
+    bool (*paint)(Star *s, Text name, const CallLook *look, RLayers *out);      // tex/words.rs `paint`. False: there is none
+    bool (*stuff)(Star *s, Text name, RStuff *out);                 // `stuff`. False: there is none
+    void (*years)(Star *s, const CallLook *look, RLayers *out);     // tex/mats.rs `years`
     bool (*effect)(Star *s, const Json *ask, Text name);            // fx `FxAsk::read`
 } CallHelp;
 
@@ -33,12 +40,18 @@ typedef struct { Mem *m; Text file; RRecipe recipe; RStuffs stuffs; const CallHe
 /// Runs a recipe's text and keeps what it said, not settled yet. False: `wrong` says why, and `said` holds what came before.
 bool call_run(Mem *m, const StarRules *rules, const char *text, size_t n, const CallHelp *help, CallStore *said, CallWrong *wrong);
 
+/// For who answers a call of CallHelp in the words of `{:?}`.
+bool call_read(Star *s, const Way *w, Text from, void *out);
 Text call_json_text(Mem *m, const Way *w, const void *of);          // as serde has it
 
 // ---- the names there are (words.c): what a recipe may call, and what to write instead of what is not there
 typedef struct { const char *name; const char *const *of; size_t n; } CallNames;
 extern const CallNames call_SPACES[], call_KINDS[]; extern const size_t call_N_SPACES, call_N_KINDS;
 extern const CallNames call_ALONE;
+/// The words there are for things: every paint, fine tile, weave, mark of a tool, and what ornament is made of.
+extern const CallNames call_PAINTS, call_GRAINS, call_WEAVES, call_MARKS, call_BANDS, call_FILLS, call_ROUNDS, call_FAMILIES;
+extern const CallNames call_SORTS[]; extern const size_t call_N_SORTS;                   // the kinds a material has: mats::KINDS
+extern const char *const call_COLORS[][2]; extern const size_t call_N_COLORS;            // render/material.rs
 /// `words::instead` and `words::python`: a fix, and what to add to the message.
 typedef struct { RTextOpt fix; Text there; } CallInstead;
 CallInstead call_instead(Star *s, Text message);

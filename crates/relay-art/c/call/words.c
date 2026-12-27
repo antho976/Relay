@@ -91,3 +91,4 @@ Val call_missing(Star *s, const char *kind, Text name) {
     if (!kind_has(kind, name)) return (Val){0};
     return call_later(s, call_say(s, "%s.%.*s", kind, (int)name.n, name.p));
 }
+bool call_read(Star *s, const Way *w, Text from, void *out) { return recipe_read(store(s)->m, w, from, out); }

@@ -388,38 +388,13 @@ CALL(do_texture) {
 }
 
 // ---- where hands rub: `Layer::used`
-static RField *rubbed_at(Star *s, const RField *f, const RField *by);
-static RField rubbed(Star *s, const RField *f, const RField *by) {
-    RField o = *f;
-    switch (f->is) {
-        case FIELD_MARK: if (recipe_is(f->mark, "use")) { RFields of = {0}; ADD(of, *f); ADD(of, *by); o = (RField){.is = FIELD_OP, .op = {FIELD_HOW_MAX, of}}; } break;
-        case FIELD_OP: o.op.of = (RFields){0}; for (size_t i = 0; i < f->op.of.n; i++) ADD(o.op.of, rubbed(s, &f->op.of.p[i], by)); break;
-        case FIELD_STEP: o.step.of = rubbed_at(s, f->step.of, by); break;
-        case FIELD_CURVE: o.curve.of = rubbed_at(s, f->curve.of, by); break;
-        case FIELD_WAVE: o.wave.of = rubbed_at(s, f->wave.of, by); break;
-        case FIELD_POW: o.pow.of = rubbed_at(s, f->pow.of, by); break;
-        default: break;
-    }
-    return o;
+static RField rubbed(Star *s, const RField *f, const void *by) {
+    if (f->is != FIELD_MARK || !recipe_is(f->mark, "use")) return *f;
+    RFields of = {0}; const RField *also = by;
+    ADD(of, *f); ADD(of, *also);
+    return (RField){.is = FIELD_OP, .op = {FIELD_HOW_MAX, of}};
 }
-static RField *rubbed_at(Star *s, const RField *f, const RField *by) { return f ? NEW(RField, rubbed(s, f, by)) : NULL; }
-static RPaint *rubbed_paint(Star *s, RPaint *p, const RField *by) {
-    if (!p || p->is != PAINT_RAMP) return p;
-    RPaint *o = NEW(RPaint, *p);
-    o->ramp.a = rubbed(s, &p->ramp.a, by);
-    return o;
-}
-static RLayers rubbed_layers(Star *s, const RLayers *l, const RField *by) {
-    RLayers o = {0};
-    for (size_t i = 0; i < l->n; i++) {
-        RLayer x = l->p[i];
-        x.rough = rubbed_at(s, x.rough, by); x.metal = rubbed_at(s, x.metal, by); x.height = rubbed_at(s, x.height, by); x.mask = rubbed_at(s, x.mask, by); x.alpha = rubbed_at(s, x.alpha, by);
-        x.color = rubbed_paint(s, x.color, by); x.glow = rubbed_paint(s, x.glow, by);
-        if (x.lean) { x.lean = NEW(RField3, *x.lean); for (int k = 0; k < 3; k++) x.lean->c[k] = rubbed(s, &x.lean->c[k], by); }
-        ADD(o, x);
-    }
-    return o;
-}
+static RLayers rubbed_layers(Star *s, const RLayers *l, const RField *by) { return call_layers_with(s, l, rubbed, by); }
 
 // ---- done
 /// What runs over sculpted stone lies on it as the game gets it, thinned: so each sculpted part's share of the triangles is said here.
