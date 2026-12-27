@@ -21,6 +21,8 @@ new="$o/run"; if [ ! -e "$new" ] || [ -n "$(find "$here/tests/c_$part.rs" "$here
   export CARGO_MANIFEST_DIR=$here
   eval "$line -o $new --cap-lints allow -C debuginfo=0 -L native=$o -l static:+whole-archive=art_c -C link-arg=-lm $link" || exit 1
 fi
+# The card belongs to who works at this PC: only the part that is it asks for it.
+[ $part = gpu ] || export RELAY_ART_GPU=${RELAY_ART_GPU:-0}
 # Two tests at a time: each has its own threads, and all at once took more than 12 GB.
 export RUST_TEST_THREADS=${RUST_TEST_THREADS:-2}
 cd "$here"; export CARGO_MANIFEST_DIR=$here; exec "$new" "$@"

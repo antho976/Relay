@@ -71,6 +71,8 @@ def alike(what, a, b):
 LATER, SAID, REFUSED = [0], [0], []
 def both(what, f):
     a, b = f(sides[0]), f(sides[1])
+    # Where the Rust itself stops there is nothing to be alike with; the C is to say no in words.
+    if '"panic":true' in str(a) and '"ok":false' in str(b): print(f"the Rust stops, the C refuses: {what}"); return a, b
     if '"ok":true' in str(a): SAID[0] += 1
     elif '"ok":false' in str(a): REFUSED.append(what)
     if "not in C yet" in str(b): LATER[0] += 1; print(f"not in C yet: {what}"); return a, b
@@ -142,10 +144,12 @@ def files_of(s):
     return out
 def same_files(what):
     a, b = files_of(sides[0]), files_of(sides[1])
-    alike(f"{what}: which files", sorted(a), sorted(b))
+    if not LATER[0]: alike(f"{what}: which files", sorted(a), sorted(b))           # what is not in C yet makes no files
+    both_ = [k for k in a if k in b]
+    if not both_: raise SystemExit(f"{what}: no file was made by both")
     for k in sorted(a):
         if k in b: alike(f"{what}: {k}", a[k], b[k])
-    print(f"{what}: {len(a)} files, {sum(map(len, a.values())) >> 10} KB of them")
+    print(f"{what}: {len(both_)} files of both, {sum(len(a[k]) for k in both_) >> 10} KB of them")
 def each(all):
     for i, w in enumerate(all): both(" ".join(w), lambda s: s.run((["--local"] if LOCAL else []) + w))
 LOCAL = os.environ.get("DAEMON") is None

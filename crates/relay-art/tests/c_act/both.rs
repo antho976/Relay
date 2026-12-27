@@ -863,6 +863,8 @@ fn made(what: &str, f: &Figure, r: &relay_art::recipe::ClipRecipe, done: &mut Ve
         Ok(c) => {
             assert!(ok, "{label}: {}", text(why));
             assert_eq!(c.name, text(out.name), "{label}");
+            // What is made of an earlier clip leaves that clip as it was.
+            for (a, k) in done.iter().zip(cdone.get()) { same_clip(&format!("{label}: and {} is still itself", a.name), a, k) }
             same_whole(&label, &c, &out);
             for (a, _) in &r.acts { *said.entry(format!("{a:?}").split(|c: char| !c.is_alphanumeric()).next().unwrap().into()).or_default() += 1 }
             done.push(c);
