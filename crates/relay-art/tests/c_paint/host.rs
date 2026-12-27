@@ -106,7 +106,7 @@ pub fn found(ask: &Ask) -> Found {
 #[repr(C)] pub struct FineAsk { marks: L<[u8; 3]>, ask: *const c_void, frames: L<CFrame>, found: *const c_void, metres: L<f32>, large: L<f32>, threads: u32 }
 
 /// One painting's: what is asked, and what was found for it.
-pub struct Host<'a> { pub ask: &'a Ask<'a>, pub found: Found, pub kept: std::sync::Mutex<Kept> }
+pub struct Host<'a> { pub ask: &'a Ask<'a>, pub found: Found, pub kept: std::sync::Mutex<Kept>, pub more: Vec<&'static Host<'static>> }
 unsafe extern "C" { fn mem_grow(m: *mut super::both::c::Mem, old: *mut u8, cap: *mut usize, want: usize, size: usize) -> *mut u8; }
 unsafe fn push<T>(m: *mut super::both::c::Mem, to: *mut L<T>, x: T) {
     unsafe {
@@ -147,6 +147,11 @@ extern "C" fn marks(of: *const c_void, m: *mut super::both::c::Mem, w: *const CW
 }
 /// It begins with the memory what is found lives in.
 extern "C" fn find(of: *const c_void, p: *const c_void, notes: *mut L<*const c_char>) -> *const c_void {
+    // Of several pictures, the one whose pixels are on the same faces: `faces` is the third thing in what is asked, which is the second here.
+    let of = unsafe {
+        let faces = (*(*p.cast::<*const *const c_void>().add(1)).add(2).cast::<L<u32>>()).get();
+        host(of).more.iter().find(|h| h.ask.faces == faces).map_or(of, |h| std::ptr::from_ref::<Host>(h).cast())
+    };
     unsafe { let h = host(of); let m = *p.cast::<*mut super::both::c::Mem>(); for n in &h.found.notes { let t = h.kept.lock().unwrap().text(n); push(m, notes, t) } }
     of
 }
@@ -204,13 +209,13 @@ extern "C" fn color(_: *const c_void, w: *const c_void, b: *const CBatch, s: *co
 }
 extern "C" fn mark(all: *const FineOf, n: usize) -> [u8; 3] {
     let m = grain::Mark::of(unsafe { std::slice::from_raw_parts(all, n) }.iter().map(|f| (f.tile, f.much)));
-    unsafe { std::mem::transmute::<grain::Mark, [u8; 3]>(m) }
+    [m.tile[0], m.tile[1], m.much]
 }
 extern "C" fn fine(of: *const c_void, m: *mut super::both::c::Mem, a: *const FineAsk, out: *mut L<u8>) -> bool {
     unsafe {
-        let (h, a) = (host(of), &*a);
+        let (h, a) = { let _ = of; (host((*a).found), &*a) };
         let (ask, mesh, layout) = (h.ask, h.ask.model.mesh, h.ask.model.layout);
-        let marks: Vec<grain::Mark> = a.marks.get().iter().map(|m| std::mem::transmute::<[u8; 3], grain::Mark>(*m)).collect();
+        let marks: Vec<grain::Mark> = a.marks.get().iter().map(|m| grain::Mark { tile: [m[0], m[1]], much: m[2] }).collect();
         let runs = grain::runs(mesh, layout, &paint::frames(mesh), &h.found.scene.planks, ask.grain.unwrap(), a.metres.get());
         let (slot, large) = (mesh.u32s("mat"), a.large.get());
         let of = |f: u32| { let k = slot.map_or(0, |s| s[f as usize] as usize); (k, large.get(k).copied().unwrap_or(1.)) };

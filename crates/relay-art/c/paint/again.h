@@ -4,6 +4,7 @@
 #pragma once
 #include "paint/paint.h"
 #include "paint/rim.h"
+#include "paint/shelf.h"
 
 /// Of no material that is painted.
 #define NOTHING UINT8_MAX
@@ -21,6 +22,10 @@ typedef struct { Mem mem; Painting p; Scene scene; const Rims *rims; V4s turns; 
 /// A new one, with nothing in it; and the end of one.
 Found *again_found(void);
 void again_drop(Found *f);
+
+/// Room for a thing that holds the memory it lies in, `at` in it, all else of it 0; and the end of that memory.
+void *again_memory(size_t size, size_t at);
+void again_gone(Mem *in);
 
 LIST(Bytes, Said_);
 struct Painted {
@@ -47,10 +52,13 @@ bool again_which(Mem *m, const Painted *last, const PaintAsk *ask, Flags *some, 
 /// Whether any coat that is painted for `some` asks how high the paint stands.
 bool again_stands(const PaintAsk *ask, Flags some);
 /// Each field of a coat, in the Rust's order: its number of them; NULL from there on.
-const Field *coat_field(const Coat *c, int i);
-#define EACH_FIELD(c, f) for (int i_ = 0; i_ < 10; i_++) for (const Field *f = coat_field(c, i_); f; f = NULL)
+const Field *again_field(const Coat *c, int i);
+#define EACH_FIELD(c, f) for (int i_ = 0; i_ < 10; i_++) for (const Field *f = again_field(c, i_); f; f = NULL)
 /// Whether `is` says yes of any field in one, or in any of a coat's.
 typedef bool (*Is)(const void *of, const Field *f);
 bool again_any(const Field *f, Is is, const void *of);
 bool again_coat(const Coat *c, Is is, const void *of);
 bool again_relief(const void *none, const Field *f);
+/// A painting as bytes, all of it but what was found on the model; and back, for a layout whose pixels are of `faces`: NULL when it is none.
+void again_pack(Mem *m, Bytes *to, const Painted *p);
+Painted *again_unpack(ShelfRead *from, Ids faces, unsigned threads);

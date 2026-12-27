@@ -1,7 +1,8 @@
 // src/tex/again.rs in C.
+#include "file/png.h"
 #include "paint/again.h"
 
-const Field *coat_field(const Coat *c, int i) {
+const Field *again_field(const Coat *c, int i) {
     switch (i) {
         case 0: return c->rough;
         case 1: return c->metal;
@@ -33,6 +34,8 @@ static void put_d(const Pen *w, double x) { put(w, &x, 8); }
 static void put_3(const Pen *w, D3 x) { put(w, &x, sizeof x); }
 static void put_s(const Pen *w, const char *s) { size_t n = s ? strlen(s) : 0; put_u(w, s ? n + 1 : 0); put(w, s, n); }
 static void put_what(const Pen *w, const What *what) { put_u(w, what->is); put_s(w, what->said); }
+static void put_field(const Pen *w, const Field *f);
+void paint_field_words(Mem *m, Bytes *to, const Field *f) { put_field(&(Pen){m, to}, f); }
 static void put_field(const Pen *w, const Field *f) {
     put_u(w, f->is);
     put_u(w, f->is == F_ABOVE ? 0 : f->k);
@@ -121,7 +124,7 @@ static Bytes how_of(Mem *m, const CoatRefs *coats) {
 static bool same_bytes(Bytes a, Bytes b) { return a.n == b.n && (!a.n || !memcmp(a.p, b.p, a.n)); }
 
 // ---- things that hold the memory they lie in
-static void *own_memory(size_t size, size_t at) {
+void *again_memory(size_t size, size_t at) {
     Mem m;
     mem_open(&m);
     size_t cap = 0;
@@ -133,7 +136,7 @@ static void *own_memory(size_t size, size_t at) {
     mem_close(&m);
     return p;
 }
-static void own_gone(Mem *in) {
+void again_gone(Mem *in) {
     Mem m;
     mem_open(&m);
     m.all = in->all;
@@ -141,17 +144,17 @@ static void own_gone(Mem *in) {
     mem_close(in);
     mem_close(&m);
 }
-Found *again_found(void) { return own_memory(sizeof(Found), offsetof(Found, mem)); }
-void again_drop(Found *f) { if (f) own_gone(&f->mem); }
+Found *again_found(void) { return again_memory(sizeof(Found), offsetof(Found, mem)); }
+void again_drop(Found *f) { if (f) again_gone(&f->mem); }
 void paint_done(Painted *p) {
     if (!p) return;
     again_drop(p->found);
     pthread_mutex_destroy(&p->lock);
-    own_gone(&p->mem);
+    again_gone(&p->mem);
 }
 #define KEPT(m, to, from) do { SIZED(m, to, (from).n); copy((to).p, (from).p, (from).n * sizeof *(to).p); } while (0)
 Painted *again_new(const PaintAsk *ask, Found *found, Flags kinds, Raws raw, Ids from, Sums sums, Pics files, Words notes) {
-    Painted *p = own_memory(sizeof(Painted), offsetof(Painted, mem));
+    Painted *p = again_memory(sizeof(Painted), offsetof(Painted, mem));
     Mem *m = &p->mem;
     if (pthread_mutex_init(&p->lock, NULL)) give_up("no lock to be had");
     p->side = ask->side; p->margin = ask->margin; p->deep = ask->deep; p->grained = ask->grained; p->grain = ask->grain;
@@ -210,4 +213,64 @@ bool again_which(Mem *m, const Painted *last, const PaintAsk *ask, Flags *some, 
     // One without heights is of no use to who asks how high it stands: all is found again.
     if (*found && !(*found)->scene.relief.n && again_stands(ask, *some)) { again_drop(*found); *found = NULL; }
     return true;
+}
+
+// ---- on the disk
+static void put_all(Mem *m, Bytes *to, Said_ l) { uint64_t n = l.n; SHELF_ONE(m, to, n); for (size_t i = 0; i < l.n; i++) SHELF_LIST(m, to, l.p[i]); }
+static bool next_all(Mem *m, ShelfRead *r, Said_ *l) {
+    uint64_t n;
+    if (!SHELF_THAT(r, n)) return false;
+    for (; n; n--) { Bytes b; if (!SHELF_NEXT(m, r, b)) return false; PUSH(m, *l, b); }
+    return true;
+}
+void again_pack(Mem *m, Bytes *to, const Painted *p) {
+    uint64_t head[4] = {p->side, p->margin, p->deep, p->grained};
+    SHELF_ONE(m, to, head); SHELF_ONE(m, to, p->grain);
+    put_all(m, to, p->all); put_all(m, to, p->how);
+    SHELF_LIST(m, to, p->over); SHELF_LIST(m, to, p->shade);
+    // It is one number over and over.
+    SHELF_LIST(m, to, paint_png(m, p->kinds.p, p->side, p->side, PNG_GREY, false));
+    uint64_t raws = p->raw.n;
+    SHELF_ONE(m, to, raws);
+    for (size_t i = 0; i < p->raw.n; i++) { const Raw *r = &p->raw.p[i]; bytes_put(m, to, &r->at, 4); bytes_put(m, to, r->color, 3); bytes_put(m, to, r->orm, 3); }
+    SHELF_LIST(m, to, p->sums);
+    Said_ files = {0}, notes = {0};
+    for (size_t i = 0; i < p->files.n; i++) { bytes_put(m, to, &(uint8_t){(uint8_t)p->files.p[i].is}, 1); PUSH(m, files, p->files.p[i].png); }
+    bytes_put(m, to, &(uint8_t){255}, 1);
+    for (size_t i = 0; i < p->notes.n; i++) { Bytes b = {0}; bytes_put(m, &b, p->notes.p[i], strlen(p->notes.p[i]) + 1); PUSH(m, notes, b); }
+    put_all(m, to, files); put_all(m, to, notes);
+}
+static bool unpack(Painted *p, ShelfRead *r, Ids faces, unsigned threads) {
+    Mem *m = &p->mem;
+    uint64_t head[4], raws;
+    Bytes png;
+    Png grey;
+    Wrong w;
+    if (!SHELF_THAT(r, head) || !SHELF_THAT(r, p->grain) || head[0] > 32768 || head[0] * head[0] != faces.n) return false;
+    p->side = (size_t)head[0]; p->margin = (size_t)head[1]; p->deep = head[2] != 0; p->grained = head[3] != 0;
+    if (!next_all(m, r, &p->all) || !next_all(m, r, &p->how) || p->all.n != p->how.n || !SHELF_NEXT(m, r, p->over) || !SHELF_NEXT(m, r, p->shade) || !SHELF_NEXT(m, r, png)) return false;
+    if (!png_read(m, png.p, png.n, false, &grey, &w) || grey.kind != PNG_GREY || grey.bits != 8 || grey.px.n != faces.n) return false;
+    p->kinds = (Flags){grey.px.p, grey.px.n, grey.px.n};
+    if (!SHELF_THAT(r, raws) || raws > r->n / 10) return false;
+    SIZED(m, p->raw, (size_t)raws);
+    for (size_t i = 0; i < p->raw.n; i++) {
+        Raw *a = &p->raw.p[i];
+        if (!SHELF_THAT(r, a->at) || !SHELF_THAT(r, a->color) || !SHELF_THAT(r, a->orm) || a->at >= faces.n) return false;
+    }
+    if (!SHELF_NEXT(m, r, p->sums)) return false;
+    Flags is = {0};
+    for (;;) { uint8_t k; if (!SHELF_THAT(r, k)) return false; if (k == 255) break; if (k >= PIC_KINDS) return false; PUSH(m, is, k); }
+    Said_ files = {0}, notes = {0};
+    if (!next_all(m, r, &files) || !next_all(m, r, &notes) || files.n != is.n) return false;
+    for (size_t i = 0; i < files.n; i++) PUSH(m, p->files, (Pic){is.p[i], files.p[i]});
+    for (size_t i = 0; i < notes.n; i++) { if (!notes.p[i].n || notes.p[i].p[notes.p[i].n - 1]) return false; PUSH(m, p->notes, (const char *)notes.p[i].p); }
+    p->from = paint_spread(m, faces, p->side, p->margin, threads);
+    return true;
+}
+Painted *again_unpack(ShelfRead *from, Ids faces, unsigned threads) {
+    Painted *p = again_memory(sizeof(Painted), offsetof(Painted, mem));
+    if (pthread_mutex_init(&p->lock, NULL)) give_up("no lock to be had");
+    if (unpack(p, from, faces, threads)) return p;
+    paint_done(p);
+    return NULL;
 }

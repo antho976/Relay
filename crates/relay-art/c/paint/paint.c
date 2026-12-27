@@ -36,14 +36,14 @@ double paint_light(double x) { return x <= 0.04045 ? x / 12.92 : pow((x + 0.055)
 static inline uint8_t byte(float x) { x = withinf(x, 0.f, 1.f) * 255.f + 0.5f; return x > 0.f ? (uint8_t)x : 0; }
 
 // ---- fields of this part, and coats
-Field field_above(const What *what, uint32_t dear) { return (Field){.is = F_ABOVE, .k = dear, .what = what}; }
+Field paint_above(const What *what, uint32_t dear) { return (Field){.is = F_ABOVE, .k = dear, .what = what}; }
 Field rim_field(Mem *m, double r, bool low) {
     size_t cap = 0;
     RimAsk *a = mem_grow(m, NULL, &cap, 1, sizeof *a);
     Words said = {0};
     paint_say(m, &said, "%s %.17g", low ? "crease" : "rim", r);
     *a = (RimAsk){{low ? WHAT_CREASE : WHAT_RIM, said.p[0]}, r};
-    return field_above(&a->what, 1);
+    return paint_above(&a->what, 1);
 }
 static const RimAsk *rim_of(const Field *f, bool *low) {
     if (f->is != F_ABOVE) return NULL;
@@ -642,6 +642,23 @@ Bytes paint_png(Mem *m, const uint8_t *px, size_t wide_, size_t high, uint8_t ki
     if (!png_write(m, &ask, px, wide_ * high * png_channels(kind) * (deep ? 2 : 1), &out, &w)) give_up(w.why);
     return out;
 }
+V3s paint_fine(Mem *m, Bytes file) {
+    V3s out = {0};
+    Png p;
+    Wrong w;
+    if (!png_read(m, file.p, file.n, false, &p, &w)) return out;
+    if (p.bits == 16 && p.kind == PNG_RGB) {
+        SIZED(m, out, (size_t)p.wide * p.high);
+        const uint8_t *b = SPAN(p.px, 0, out.n * 6);
+        for (size_t i = 0; i < out.n; i++) for (int k = 0; k < 3; k++) out.p[i].c[k] = (float)(b[i * 6 + 2 * k] << 8 | b[i * 6 + 2 * k + 1]) / 257.f;
+        return out;
+    }
+    if (!png_rgba(m, file.p, file.n, &p, &w)) return out;
+    SIZED(m, out, (size_t)p.wide * p.high);
+    const uint8_t *b = SPAN(p.px, 0, out.n * 4);
+    for (size_t i = 0; i < out.n; i++) out.p[i] = v3(b[i * 4], b[i * 4 + 1], b[i * 4 + 2]);
+    return out;
+}
 Bytes paint_green_down(Mem *m, Bytes file) {
     Mem own;
     mem_open(&own);
@@ -925,6 +942,7 @@ Done paint_all(Mem *m, const PaintAsk *ask, Probes probes, const Stuffs *stuffs,
         for (size_t i = 0; i < ask->last->notes.n; i++) paint_say(m, &out.notes, "%s", ask->last->notes.p[i]);
     }
     found->p.ask = ask;
+    found->p.body = ask->high ? bake_high_mesh(ask->high) : mesh;     // the last painting's may be gone
     Scene *s = &found->scene;
     s->probes = probes;
     s->worked = ask->worked;

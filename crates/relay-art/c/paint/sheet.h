@@ -68,4 +68,10 @@ struct Maps {
     float metres, strength;        // the picture goes across; of its fine tiles
     MapsList others;               // the model's other sets
 };
-const Bytes *maps_get(const Maps *m, PicIs is);      // NULL when there is none
+const Bytes *sheet_pic(const Maps *m, PicIs is);     // NULL when there is none
+/// The set a material is painted with; NULL for none.
+const Maps *sheet_of(const Maps *m, const char *material);
+bool sheet_holes(const Maps *m);                     // its colour picture says where it is not there
+size_t sheet_bytes(const Maps *m);                   // of this set and the others
+/// `SM_Axe` is painted with `M_Axe`: the name without what stands before it.
+const char *sheet_bare(const char *name);

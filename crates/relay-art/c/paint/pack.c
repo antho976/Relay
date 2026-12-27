@@ -16,7 +16,7 @@ static inline V2 v2(float x, float y) { return (V2){{x, y}}; }
 static inline V2 turn_by(V2 p, V2 t) { return v2(p.c[0] * t.c[0] - p.c[1] * t.c[1], p.c[0] * t.c[1] + p.c[1] * t.c[0]); }
 static const V2 QUARTER[4] = {{{1.f, 0.f}}, {{0.f, 1.f}}, {{-1.f, 0.f}}, {{0.f, -1.f}}};
 
-V2 pack_place(const UvPut *u, V2 p, float scale) {
+V2 uv_place(const UvPut *u, V2 p, float scale) {
     float x = (p.c[0] - u->middle.c[0]) * scale, y = (p.c[1] - u->middle.c[1]) * scale;
     return v2(x * u->turn.c[0] - y * u->turn.c[1] + u->to.c[0], x * u->turn.c[1] + y * u->turn.c[0] + u->to.c[1]);
 }
@@ -58,7 +58,7 @@ static void box_of(V2s p, V2 t, V2 *lo, V2 *hi) {
         for (int k = 0; k < 2; k++) { lo->c[k] = leastf(lo->c[k], q.c[k]); hi->c[k] = mostf(hi->c[k], q.c[k]); }
     }
 }
-Shape pack_shape(Mem *mem, V2s at, float dense) {
+Shape uv_shape(Mem *mem, V2s at, float dense) {
     Mem own;
     mem_open(&own);
     V2s hull = hull_of(&own, at);
@@ -258,7 +258,7 @@ static void try_scales(void *of, size_t from, size_t to) {
 }
 static float to_the(float a, int n) { float r = 1.f; for (;;) { if (n & 1) r *= a; n /= 2; if (!n) return r; a *= a; } }
 
-PackedUp pack_up(Mem *mem, Shapes shapes, uint32_t size, uint32_t margin, unsigned threads) {
+PackedUp uv_packed(Mem *mem, Shapes shapes, uint32_t size, uint32_t margin, unsigned threads) {
     PackedUp out = {.scale = 1.f};
     size_t n = shapes.n;
     SIZED(mem, out.puts, n);
@@ -275,14 +275,14 @@ PackedUp pack_up(Mem *mem, Shapes shapes, uint32_t size, uint32_t margin, unsign
     Trying t = {.shapes = shapes, .gap = place((double)mostf(ceilf((float)margin * (float)cells / (float)size), 1.f)), .cells = cells};
     Keyeds keyed = {0}, spare = {0};
     SIZED(&own, keyed, n);
-    for (size_t i = 0; i < n; i++) keyed.p[i] = (Keyed){~((uint32_t)rank(pack_long(&shapes.p[i])) ^ 0x80000000u), (uint32_t)i};
+    for (size_t i = 0; i < n; i++) keyed.p[i] = (Keyed){~((uint32_t)rank(uv_long(&shapes.p[i])) ^ 0x80000000u), (uint32_t)i};
     sort_keyed(&own, &keyed, &spare, 1);
     SIZED(&own, t.order, n);
     float longest = 0.f;
     for (size_t i = 0; i < n; i++) {
         t.order.p[i] = keyed.p[i].v;
         const Shape *s = &shapes.p[i];
-        longest = mostf(longest, mostf(leastf(s->size.c[0], s->size.c[1]), pack_long(s)));
+        longest = mostf(longest, mostf(leastf(s->size.c[0], s->size.c[1]), uv_long(s)));
     }
     SpotList found = {0};
     SIZED(&own, found, n);
