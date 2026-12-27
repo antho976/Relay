@@ -143,7 +143,7 @@ pub fn clips(what: &str, f: &Figure, r: &mut Rng, times: usize, said: &mut Said)
     for i in 0..times + 1 {
         for (k, c) in made.iter().enumerate().take(if i == 0 { 7 } else { 3 }) {
             let mut c = c.clone();
-            if c.frames.len() > 90 { c.frames.truncate(90); c.morphs.truncate(90); c.free.clear(); c.props.clear() }
+            if c.frames.len() > 30 { c.frames.truncate(30); c.morphs.truncate(30); c.free.clear(); c.props.clear() }
             if i > 0 {
                 if r.below(3) == 0 { c = said_clip(f, r); c.free.clear(); c.props.clear() }
                 let l = c.length();

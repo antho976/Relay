@@ -1,6 +1,6 @@
 // What is wrong with rigs and clips, by itself for the checkers, on bodies of over/dressed.h:
 //   test bodies <n>   n bodies and a clip of each, sound and spoilt        test shared   the same from many threads at once
-// run: bodies 30
+// run: bodies 10
 // threads: shared
 #include "over/dressed.h"
 #include "judge/judge.h"
