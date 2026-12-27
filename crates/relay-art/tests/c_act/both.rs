@@ -658,3 +658,79 @@ pub fn plays(what: &str, f: &Figure, r: &mut Rng, times: usize, said: &mut Said)
     }
     n
 }
+
+// ---- c/roam: down and up again
+#[repr(C)] #[derive(Clone, Copy)] pub struct LapAsk { of: *mut c_void, on: extern "C" fn(*mut c_void, M, *const CFigure, P, List<P>, *const [usize; 3], usize, *const List<f32>, bool, f32), flat: extern "C" fn(*mut c_void, M, *const CFigure, P, List<P>, *const [usize; 3], usize, *const List<f32>), calm: extern "C" fn(*mut c_void, M, List<P>, *const [usize; 3], usize, *const List<f32>, f32) }
+#[repr(C)] #[derive(Clone, Copy)] pub struct RoamHelp { near: NearAsk, stand: StandAsk, lap: LapAsk, threads: u32 }
+fn back(p: P) -> Vec<math::Trs> { p.get().iter().map(|t| math::Trs { t: t.t, r: t.r, s: t.s }).collect() }
+/// The Rust's own answer, put into the frames given.
+fn with(frames: List<P>, arms: *const [usize; 3], many: usize, much: *const List<f32>, does: impl FnOnce(&mut Vec<Vec<math::Trs>>, &[[usize; 3]], [Vec<f32>; 2])) {
+    let mut all: Vec<_> = frames.get().iter().map(|p| back(*p)).collect();
+    let much = [0, 1].map(|k| unsafe { *much.add(k) }.get().to_vec());
+    does(&mut all, unsafe { std::slice::from_raw_parts(arms, many) }, much);
+    for (p, a) in frames.get().iter().zip(&all) { for (j, t) in a.iter().enumerate() { unsafe { *p.p.add(j) = trs(t) } } }
+}
+extern "C" fn on_thighs(of: *mut c_void, _: M, _: *const CFigure, rest: P, frames: List<P>, arms: *const [usize; 3], many: usize, much: *const List<f32>, fell: bool, fps: f32) { let f = unsafe { &*of.cast::<Figure>() }; with(frames, arms, many, much, |a, arms, much| rig::lap::on_thighs(f, &back(rest), a, arms, &much, fell, fps)) }
+extern "C" fn flat(of: *mut c_void, _: M, _: *const CFigure, rest: P, frames: List<P>, arms: *const [usize; 3], many: usize, much: *const List<f32>) { let f = unsafe { &*of.cast::<Figure>() }; with(frames, arms, many, much, |a, arms, much| rig::lap::flat(f, &back(rest), a, arms, much)) }
+extern "C" fn calm(_: *mut c_void, _: M, frames: List<P>, arms: *const [usize; 3], many: usize, held: *const List<f32>, most: f32) { with(frames, arms, many, held, |a, arms, held| rig::lap::calm(a, arms, &held, most)) }
+pub fn roam_help(helped: &mut Helped, f: &Figure, threads: u32) -> RoamHelp { let h = helped.help(threads); RoamHelp { near: h.near, stand: h.stand, lap: LapAsk { of: (f as *const Figure).cast_mut().cast(), on: on_thighs, flat, calm }, threads } }
+unsafe extern "C" {
+    fn go_moves(m: M, f: *const CFigure, c: *mut CClip, moves: *const c_void, n: usize, fresh: bool, first: P, help: *const RoamHelp, why: *mut Text) -> bool;
+    fn recipe_way_RGo() -> *const c_void;
+}
+const GO: usize = 12;
+pub fn any_go(r: &mut Rng) -> rig::go::Go {
+    use rig::go::{Go, To};
+    let n = |r: &mut Rng, a: f64, z: f64| a + (z - a) * r.f() as f64;
+    Go {
+        to: [To::Stand, To::Knee, To::Kneel, To::Heels, To::Sit, To::Sit, To::Fours, To::Crawl, To::Belly, To::Lie, To::Back, To::Stand][r.below(12)],
+        seconds: (r.below(4) == 0).then(|| n(r, 0.4, 5.)), hold: if r.below(3) == 0 { n(r, 0., 4.) } else { 0. }, knee: r.below(2), hands: r.below(4) > 0,
+        on: (r.below(4) == 0).then(|| [0., 0.45, 0.6, 1.4, n(r, 0., 0.8)][r.below(5)]), speed: [0.5, 0.25, n(r, 0.1, 1.2)][r.below(3)], cycles: 1 + r.below(3) as u32, start: String::new(),
+    }
+}
+/// Something behind it to sit on, or beside where it would, or none.
+fn seats(f: &Figure, r: &mut Rng) -> rig::stage::Stage {
+    let k = rig::motion::scale_of(&rig::globals(&f.joints, &f.rest()));
+    let mut s = rig::stage::Stage::default();
+    let turned = [0., 0.3 * r.f()][r.below(2)];
+    for i in 0..[0, 1, 1, 1, 2][r.below(5)] {
+        let (half, high) = ([(0.15 + 0.4 * r.f()) * k, (0.08 + 0.25 * r.f()) * k], [0.45, 0.3, 0.6, 0.1, 0.8][r.below(5)] * k);
+        let at = [(r.f() - 0.5) * [0.1, 1.5][r.below(2)] * k, (0.25 + 0.6 * r.f()) * k + turned];
+        s.put(["chair", "old log"][i].into(), Mesh::from_faces((0..8u32).map(|q| [at[0] + if q & 1 == 1 { half[0] } else { -half[0] }, at[1] + if q & 2 == 2 { half[1] } else { -half[1] }, if q & 4 == 4 { high } else { 0. }]).collect(), &[&[0, 2, 3, 1], &[4, 5, 7, 6], &[0, 1, 5, 4], &[2, 6, 7, 3], &[0, 4, 6, 2], &[1, 3, 7, 5]]));
+    }
+    s
+}
+pub fn goes(what: &str, f: &Figure, r: &mut Rng, times: usize, said: &mut Said) -> usize {
+    let mut n = 0;
+    for i in 0..times {
+        let (mut keep, mut mem) = (Keep::default(), Mem::new());
+        let m = &mut *mem as M;
+        let cf = body(&mut keep, f);
+        let mut helped = Helped { f, keep: Keep::default() };
+        let help = roam_help(&mut helped, f, 1 + (i % 2) as u32);
+        let fresh = r.below(3) > 0;
+        let mut c = if fresh { Clip { fps: [30f32, 24., 60.][r.below(3)], looped: r.below(3) == 0, frames: vec![f.rest(); [0, 1, 1, 260][r.below(4)]], ..Clip::default() } } else { said_clip(f, r) };
+        c.props.clear();
+        if r.below(3) > 0 { c.stage = seats(f, r) }
+        // Mostly from how it stands: what a walk ends in is seldom that.
+        if !fresh && r.below(4) > 0 { let (n, rest) = (c.frames.len(), f.rest()); c.frames[n - 1] = rest }
+        let first = if fresh { f.rest() } else { c.frames.last().unwrap().clone() };
+        let list: Vec<_> = (0..[1, 1, 2, 3, 5][r.below(5)]).map(|_| any_go(r)).collect();
+        let mut k = said_full(m, &mut keep, &c);
+        let size = std::mem::size_of::<[u64; GO]>();
+        let given: Vec<[u64; GO]> = list.iter().map(|p| unsafe { *read(m, &mut keep, recipe_way_RGo(), p).cast::<[u64; GO]>() }).collect();
+        assert_eq!(size * list.len(), std::mem::size_of_val(&given[..]));
+        let at = keep.pose(&first);
+        let label = format!("{what}: {i}: fresh {fresh} looped {} fps {} {list:?}", c.looped, c.fps);
+        let mut why = null();
+        let was = k.frames.n;
+        let a = rig::go::go(f, &mut c, &list, fresh, first);
+        let ok = unsafe { go_moves(m, &cf, &mut k, given.as_ptr().cast(), given.len(), fresh, at, &help, &mut why) };
+        match &a {
+            Ok(()) => { assert!(ok, "{label}: {}", text(why)); n += 1; for p in &list { *said.entry(format!("{:?}", p.to)).or_default() += 1 } }
+            Err(e) => { assert!(!ok, "{label}: it went, {e}"); assert_eq!(e, &text(why), "{label}"); *said.entry(format!("no: {}", e.split_whitespace().take(5).collect::<Vec<_>>().join(" "))).or_default() += 1; continue }
+        }
+        if std::env::var("FIND").is_ok() { if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| same_whole("", &c, &k))).is_err() { let all: Vec<_> = c.frames.iter().zip(k.frames.get()).enumerate().filter_map(|(i, (a, k))| { let k = k.get(); let j = (0..a.len()).find(|j| bits(&trs(&a[*j])) != bits(&k[*j]))?; let far = (0..a.len()).map(|j| len(sub(a[j].t, k[j].t)) + (0..4).map(|q| (a[j].r[q] - k[j].r[q]).abs()).sum::<f32>()).fold(0f32, f32::max); Some((i, j, far)) }).collect(); println!("WHERE base {was} of {} against {}, {} differ: {:?}", c.frames.len(), k.frames.n, all.len(), &all[..all.len().min(5)]); println!("DIFFERS {label}") } } else { same_whole(&label, &c, &k) }
+    }
+    n
+}
