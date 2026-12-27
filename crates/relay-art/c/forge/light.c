@@ -4,6 +4,7 @@
 #include <float.h>
 #include "forge/lists.h"
 #include "forge/sheet.h"
+#include "forge/spots.h"
 
 Why solid_fewer_turned(Mem *mem, const Mesh *m, float error, Mesh *out);
 Why solid_fewer_of(Mem *mem, const Mesh *m, Flags which, float error, Mesh *out);
@@ -169,21 +170,9 @@ void light_lain(Mem *m, Mesh *lies, const LightOn *on, size_t n, unsigned thread
 /// Each part's pieces, told by the places they have: a light make has no place the whole one has not.
 typedef struct { bool may; float area; size_t light; V3s pts; } Bit;
 LIST(Bit, Bits);
-typedef struct { uint32_t c[3]; } Key;
-static Key key_of(V3 p) { Key k; for (int i = 0; i < 3; i++) { float x = p.c[i] + 0.f; memcpy(&k.c[i], &x, 4); } return k; }
-/// Places by their bits, each with the number it was given.
-typedef struct { Ids slot; struct { Key *p; size_t n, cap; } keys; } Places;
-static uint32_t *seek(Places *o, Key k) {
-    size_t mask = o->slot.n - 1; uint64_t h = 0xcbf29ce484222325u;
-    for (int i = 0; i < 3; i++) h = (h ^ k.c[i]) * 0x9e3779b97f4a7c15u;
-    size_t at = (size_t)(h >> 20) & mask;
-    while (o->slot.p[at] != UINT32_MAX && memcmp(&o->keys.p[o->slot.p[at]], &k, sizeof k)) at = (at + 1) & mask;
-    return &o->slot.p[at];
-}
-static uint32_t root(Ids up, uint32_t a) { while (AT(up, a) != a) { up.p[a] = up.p[up.p[a]]; a = up.p[a]; } return a; }
 typedef struct { Bits *all; Ids up, named; bool may; Mem *m; } Naming;
 static uint32_t bit_of(Naming *o, uint32_t a) {
-    uint32_t r = root(o->up, a);
+    uint32_t r = spots_root(o->up, a);
     if (o->named.p[r] == UINT32_MAX) { o->named.p[r] = (uint32_t)o->all->n; PUSH(o->m, *o->all, (Bit){.may = o->may}); }
     return o->named.p[r];
 }
@@ -200,17 +189,14 @@ LightGones light_laid(Mem *m, const Mesh *const *whole, const Mesh *const *light
     Bits all = {0}; struct { Ids (*p)[2]; size_t n, cap; } of = {0};
     SIZED(m, of, n);
     for (size_t part = 0; part < n; part++) {
-        const Mesh *w = whole[part], *l = light[part]; Places at = {0}; Ids mine = {0}, theirs = {0}, own = {0}; size_t room = 16;
-        while (room < w->at.n * 2) room *= 2;
-        SIZED(m, at.slot, room); FILL(at.slot, UINT32_MAX);
-        for (size_t i = 0; i < w->at.n; i++) { Key k = key_of(w->at.p[i]); uint32_t *s = seek(&at, k); if (*s == UINT32_MAX) { *s = (uint32_t)at.keys.n; PUSH(m, at.keys, k); } PUSH(m, own, *s); }
+        const Mesh *w = whole[part], *l = light[part]; SpotsOf at = spots_new(m, w->at.n); Ids mine = {0}, theirs = {0}, own = EACH_OF(Ids, p, w->at, spots_put(m, &at, p));
         Naming o = {.all = &all, .may = may[part], .m = m};
         SIZED(m, o.up, at.keys.n);
         for (size_t i = 0; i < o.up.n; i++) o.up.p[i] = (uint32_t)i;
         SIZED(m, o.named, at.keys.n); FILL(o.named, UINT32_MAX);
         for (size_t f = 0; f < faces_of(w); f++) {
             FACE(w, f, v, c);
-            for (size_t k = 1; k < c; k++) { uint32_t a = root(o.up, own.p[v[0]]), b = root(o.up, own.p[v[k]]); if (a < b) o.up.p[b] = a; else if (b < a) o.up.p[a] = b; }
+            for (size_t k = 1; k < c; k++) spots_join(o.up, own.p[v[0]], own.p[v[k]]);
         }
         size_t first = all.n;
         for (size_t f = 0; f < faces_of(w); f++) {
@@ -218,7 +204,7 @@ LightGones light_laid(Mem *m, const Mesh *const *whole, const Mesh *const *light
             for (size_t k = 1; k + 1 < c; k++) { V3 a = w->at.p[v[0]]; all.p[i].area += len(cross(sub(w->at.p[v[k]], a), sub(w->at.p[v[k + 1]], a))) / 2.f; }
             PUSH(m, mine, i);
         }
-        for (size_t f = 0; f < faces_of(l); f++) { uint32_t s = *seek(&at, key_of(AT(l->at, l->corners.p[l->from.p[f]]))), i = s == UINT32_MAX ? (uint32_t)first : bit_of(&o, s); AT(all, i).light++; PUSH(m, theirs, i); }
+        for (size_t f = 0; f < faces_of(l); f++) { uint32_t s = spots_seek(&at, AT(l->at, l->corners.p[l->from.p[f]])), i = s == UINT32_MAX ? (uint32_t)first : bit_of(&o, s); AT(all, i).light++; PUSH(m, theirs, i); }
         for (size_t i = 0; i < w->at.n; i++) { uint32_t b = bit_of(&o, own.p[i]); PUSH(m, all.p[b].pts, w->at.p[i]); }
         of.p[part][0] = mine;
         of.p[part][1] = theirs;

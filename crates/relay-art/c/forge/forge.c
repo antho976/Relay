@@ -48,7 +48,7 @@ static bool there(const RForgedThing *t, const char *n) {
 
 static char *words_of(Mem *m, Text t) { size_t cap = 0; char *p = mem_grow(m, NULL, &cap, t.n + 1, 1); copy(p, t.p, t.n); return p; }
 /// What a recipe says of a gun, as the files that know nothing of recipes take it.
-static Gun gun_said(Mem *m, const RGun *g) {
+Gun gun_said(Mem *m, const RGun *g) {
     #define SAID(t) ({ Text t_ = (t); char *p_ = words_of(m, t_); (const char *)p_; })
     Gun o = {.kind = SAID(g->kind), .length = g->length, .barrel = SAID(g->barrel), .stock = SAID(g->stock), .grip = SAID(g->grip), .detail = SAID(g->detail), .only = g->only.is ? SAID(g->only.v) : NULL,
         .finish = SAID(g->finish), .wear = g->wear, .seed = g->seed};

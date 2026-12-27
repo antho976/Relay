@@ -287,3 +287,99 @@ fn hats_on_a_head() {
         Ok(n)
     }))).collect())
 }
+
+#[repr(C)] #[derive(Clone)] struct CLook { check: *const c_char, message: *const c_char, fix: *const c_char, face: usize }
+extern "C" {
+    fn recipe_way_RPart() -> *const super::Way;
+    fn loose_looks(m: *mut Mem, of: *const CMesh, parts: *const List<u8>, threads: u32) -> List<CLook>;
+    fn forge_strapped(s: *const c_void) -> bool;
+    fn forge_like(m: *mut Mem, s: *const c_void, robot: extern "C" fn(*const c_void) -> *const c_char) -> *const c_char;
+    fn light_is(s: *const c_void) -> bool;
+    fn light_thins(m: *mut Mem, s: *const c_void, robot: extern "C" fn(*const c_void) -> *const c_char) -> bool;
+    fn light_lies(m: *mut Mem, s: *const c_void, robot: extern "C" fn(*const c_void) -> *const c_char) -> bool;
+    fn light_hair(m: *mut Mem, s: *const c_void, robot: extern "C" fn(*const c_void) -> *const c_char) -> f32;
+}
+/// What a robot's piece is like is asked of the robots: here it has one answer.
+extern "C" fn robot(_: *const c_void) -> *const c_char { c"enamel".as_ptr() }
+
+static SEEN: std::sync::Mutex<std::collections::BTreeMap<String, usize>> = std::sync::Mutex::new(std::collections::BTreeMap::new());
+/// What is said of an asset's parts, and what each of them is.
+fn looks(parts: &[relay_art::recipe::Part], threads: u32) -> Result<usize, String> {
+    use relay_art::forge;
+    let files = relay_art::solid::Files::default();
+    let mut all = Mesh::default();
+    let (mut kept, mut room): (Vec<super::Told>, Vec<u128>) = (vec![], vec![]);
+    let way = unsafe { recipe_way_RPart() };
+    let size = unsafe { (*way).size };
+    for (i, p) in parts.iter().enumerate() {
+        let mut m = relay_art::model::mesh_of(&p.shape, &files)?;
+        m.transform(&p.xf);
+        let mut only = Mesh { positions: m.positions.clone(), face_offsets: m.face_offsets.clone(), corner_verts: m.corner_verts.clone(), ..Default::default() };
+        only.set_layer("part", relay_mesh::Domain::Face, relay_mesh::Data::U32(std::sync::Arc::new(vec![i as u32; m.faces()])));
+        let only = only.triangulate();
+        if all.faces() == 0 { all = only } else { all.append(&only) }
+        // A part's shape is its first.
+        let t = super::told(way, &format!("{p:?}"));
+        let (s, mut m) = (&p.shape, Mem::new());
+        let like = words(unsafe { forge_like(&mut *m, t.at(), robot) });
+        let piece = matches!(forge::of(s), Some(forge::Thing::Robot(_)));
+        if !piece && like != forge::like(s).unwrap_or("") { return Err(format!("part {i} is like {:?}, and the C {like:?}", forge::like(s))) }
+        let (a, b) = unsafe { ([forge_strapped(t.at()), light_is(t.at()), light_thins(&mut *m, t.at(), robot), light_lies(&mut *m, t.at(), robot)], light_hair(&mut *m, t.at(), robot)) };
+        if !piece && (a != [forge::strapped(s), light::is(s), light::thins(s), light::lies(s)] || b != light::hair(s)) { return Err(format!("part {i} {a:?} {b}")) }
+        kept.push(t);
+    }
+    room.resize(1 + size * parts.len() / 16, 0);
+    for (i, t) in kept.iter().enumerate() { unsafe { std::ptr::copy_nonoverlapping(t.at().cast::<u8>(), room.as_mut_ptr().cast::<u8>().add(i * size), size) } }
+    let (g, mut m) = (give(&all), Mem::new());
+    let l = List { p: room.as_mut_ptr().cast::<u8>(), n: parts.len(), cap: parts.len() };
+    let c: Vec<_> = unsafe { loose_looks(&mut *m, &g.m, &l, threads) }.get().iter().map(|l| (words(l.check), words(l.message), words(l.fix), (l.face != usize::MAX).then_some(l.face))).collect();
+    let r: Vec<_> = forge::loose::loose(&all, parts).into_iter().map(|l| (l.check.to_string(), l.message, l.fix.to_string(), l.face)).collect();
+    if r != c { return Err(format!("{r:?}, and the C {c:?}")) }
+    for l in &r { *SEEN.lock().unwrap().entry(l.0.clone()).or_default() += 1 }
+    Ok(all.vertices())
+}
+fn looked(of: Vec<(String, String)>) {
+    if std::env::var("SAY").is_err() { std::panic::set_hook(Box::new(|_| {})) }
+    let all: Vec<(String, Result<usize, String>)> = of.par_iter().enumerate().flat_map_iter(|(i, (n, s))| super::said::run(s).map_or_else(|e| { if n.starts_with("made") { println!("SAY {:.300}", e.lines().take(4).collect::<Vec<_>>().join(" ")) } vec![] }, |r| r.assets).into_iter().filter(|a| !a.parts.is_empty()).map(move |a| (n.clone(), caught(|| looks(&a.parts, [1, 8][i % 2])))).collect::<Vec<_>>()).collect();
+    // What the Rust itself cannot make is no part of this.
+    let (ours, not): (Vec<_>, Vec<_>) = all.into_iter().partition(|a| a.1.as_ref().map_or_else(|e| e.contains("and the C") || e.starts_with("part "), |_| true));
+    println!("{} the Rust does not make here: {:?}", not.len(), not.iter().take(3).map(|n| format!("{} {:.90}", n.0, n.1.as_ref().unwrap_err())).collect::<Vec<_>>());
+    println!("said: {:?}", SEEN.lock().unwrap());
+    told(ours);
+}
+#[test]
+fn what_is_loose_in_recipes() { let of = std::env::var("OF").unwrap_or_default(); looked(super::said::recipes().into_iter().filter(|r| if of.is_empty() { !r.0.ends_with(".star") } else { r.0.contains(&of) }).collect()) }
+/// A board, and on it plates, marks, screws, wires and ribbons, each a little off or not.
+#[test]
+fn made_up_loose() {
+    looked((0..many(400)).map(|i| {
+        let mut r = Lot(i * 977 + 5);
+        let mut s = String::from("a = Asset(\"SM_L\")\n");
+        let (w, h) = (r.f(0.1, 0.5), r.f(0.1, 0.4));
+        s += &format!("board = solid.box(({w}, .02, {h}), at=(0, .01, 0))\na.add(board, 'Oak')\n");
+        let mats = ["Steel", "Old Iron", "BRASS", "Paper", "Gilt", "Rubber"];
+        for _ in 0..1 + r.next() % 3 {
+            let (t, m, k) = (r.f(0.0003, 0.013), mats[r.next() as usize % 6], r.f(0.3, 1.1));
+            s += &format!("plate = solid.box(({}, {t}, {}), at=({}, {}, 0))\na.add(plate, '{m}')\n", w * k, h * r.f(0.1, 1.), r.f(-0.05, 0.05), -t / 2. + [0., 0.001, -0.004][r.next() as usize % 3]);
+            if r.one(3) { s += &format!("a.add(forge.fasten(plate, board, '{}', r=.004, inset=.012), 'Steel')\n", ["screws", "rivets", "nails", "bolts"][r.next() as usize % 4]) }
+        }
+        if r.one(2) { s += &format!("a.add(solid.box((.05, .006, .05), at=({}, -.006, {})), 'Bakelite')\n", r.f(-w / 2., w / 2.), r.f(-h / 2., h / 2.)) }
+        if r.one(2) {
+            // Keys with their letters.
+            let (size, off) = (r.f(0.01, 0.03), r.f(0., 0.006));
+            for k in 0..2 + r.next() % 6 { let x = k as f32 * 0.035 - 0.08; s += &format!("a.add(solid.cyl({}, .004).move(at=({x}, -.05, {h}), rot=(90, 0, 0)), 'Key')\na.add(solid.cyl({}, .0004).move(at=({}, -.0522, {}), rot=(90, 0, 0)), 'Mark')\n", size / 2., size * 0.3, x + off, h + off * 0.3) }
+        }
+        for _ in 0..r.next() % 4 {
+            let (half, y) = (r.f(0.0004, 0.004), [-0.0001, -0.003, -0.02, 0.01][r.next() as usize % 4]);
+            let (x, z) = (r.f(-w * 0.6, w * 0.6), r.f(-h / 2., h / 2.));
+            s += &match r.next() % 4 {
+                0 => format!("a.tube([({x}, {y}, {z}), ({}, -.05, {}), ({}, {}, {z})], {half}, 'Wire')\n", x + 0.05, z + 0.03, x + 0.12, y * r.f(0., 1.5)),
+                1 => format!("a.add(solid.sweep(section=[({}, {}), ({}, {}), ({}, {}), ({}, {})], path=[({x}, {y}, {z}), ({}, -.04, {z}), ({}, {y}, {z})]), 'Leather')\n", -half, -half * 6., half, -half * 6., half, half * 6., -half, half * 6., x + 0.06, x + 0.15),
+                2 => format!("a.add(solid.box(({}, .012, .0008)).move(at=({x}, {}, {z})), 'Tape')\n", r.f(0.05, 0.3), y - 0.004),
+                _ => format!("a.add(forge.wire([({x}, {y}, {z}), ({}, -.05, {}), ({}, {y}, {z})], on=board, r={half}))\n", x + 0.05, z + 0.03, x + 0.12),
+            };
+        }
+        if r.one(3) { s += &format!("a.add(forge.dial(.03, scale=(0, 10, 1)).move(at=({}, -.004, .06)))\n", r.f(-0.1, 0.1)) }
+        (format!("made up {i}"), s)
+    }).collect())
+}

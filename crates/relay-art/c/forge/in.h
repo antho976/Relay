@@ -183,6 +183,7 @@ Why arm_mesh(Mem *m, const RArm *a, uint8_t part, unsigned threads, Mesh *out);
 
 // ---- gun.c
 #include "forge/gun_said.h"
+Gun gun_said(Mem *m, const RGun *g);                                        // forge.c: a recipe's gun as the guns' own files have it
 /// One of the clips a gun has (GUN_CLIPS): what moves in it, by keys on its bones.
 RClipRecipe gun_clip(Mem *m, const Gun *g, const GunFrame *frame, const char *which, RSpan span);
 

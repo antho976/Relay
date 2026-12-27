@@ -66,3 +66,22 @@ RTextMats forge_gun_paint(Mem *m, const RGun *g);
 RTexture forge_gun_texture(Mem *m, const RGun *g, uint32_t size, RSpan span);
 /// For the test: one of the above as the Rust prints it: a clip for 0 to 2, the pictures for 3, bones, boxes and stuffs for 4.
 Text forge_gun_told(Mem *m, const RForgedThing *t, int which);
+
+// ---- like.c: what a shape of a recipe is of all this, wherever it was moved to
+const RForged *forge_of(const RShape *s);                                   // NULL: it is not forged
+const RTie *forge_tie(const RShape *s);                                     // a wire or a strap fastened to something
+bool forge_strapped(const RShape *s);                                       // a part of a strap and the like, which comes with stuffs nobody asked for by name
+/// Handed in: what a robot's piece is like, mech::paint::plain of its stuff.
+typedef const char *ForgeRobotLike(const RRobotPiece *p);
+/// What a part of one is like when its recipe says nothing of its stuff; NULL when it is none of these.
+const char *forge_like(Mem *m, const RShape *s, ForgeRobotLike *robot);
+bool light_wanted(const RFigureRecipe *r);                                  // whether a figure is made lightly: one with pictures, unless it asks for all of it
+bool light_is(const RShape *s);                                             // whether a shape is thinned
+bool light_thins(Mem *m, const RShape *s, ForgeRobotLike *robot);           // whether its triangles may go at all: a pane shows every one that is gone
+bool light_lies(Mem *m, const RShape *s, ForgeRobotLike *robot);            // whether it may be in the pictures of what it lies on
+float light_hair(Mem *m, const RShape *s, ForgeRobotLike *robot);           // how far its few triangles may lie from the whole
+
+// ---- loose.c: what is laid on another thing with nothing to hold it
+typedef struct { const char *check, *message, *fix; size_t face; } ForgeLook;       // `face`: one of the part's; SIZE_MAX when there is none
+LIST(ForgeLook, ForgeLooks);
+ForgeLooks loose_looks(Mem *m, const Mesh *of, const RParts *parts, unsigned threads);
