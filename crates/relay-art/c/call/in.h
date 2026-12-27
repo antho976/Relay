@@ -56,7 +56,7 @@ static inline bool among(double x, double lo, double hi) { return x >= lo && x <
 
 // ---- the things a recipe holds
 typedef struct { size_t index; Text name; } Handle;           // of an Asset, a sim or a figure: its place in the recipe
-extern const HostType call_ASSET, call_XF, call_RNG, call_SOLID, call_SHATTER, call_SIM;
+extern const HostType call_FIGURE, call_ASSET, call_XF, call_RNG, call_SOLID, call_SHATTER, call_SIM;
 static inline void *held(Val v, const HostType *t) { return v.kind == V_HOST && v.host->type == t ? v.host->of : NULL; }
 RAssetRecipe *call_asset(Star *s, Val self);
 bool call_add_part(Star *s, Val self, Bound *b, RShape shape, Text mat, Xf xf, RUv usual);
@@ -111,6 +111,7 @@ static inline RShape lathe_of(Star *s, const D2 *p, size_t n, uint32_t seg) { RS
 typedef struct { CallParts parts; RTextOpt plumb; } CallKit;           // `plumb`: what it is called on a body it hangs from, plumb and free to turn
 extern const HostType call_KIT;
 Val call_kit(Star *s, CallKit k);
+Text call_kit_names(Star *s, const CallKit *k);               // of what it is, for a mistake
 int call_piece_added(Star *s, Val self, Val first, const Val *a);   // star_room `added`
 Val call_mat(Star *s, RLayers l);                              // a material of these coats
 /// One more solid of a material: beside what is of that one already. `call_joined` makes one solid of each lot.
@@ -126,8 +127,8 @@ bool call_settled(Star *s, CallWrong *wrong);                  // settle.c
 Val call_on_array(CALL_ARGS), call_on_add(CALL_ARGS), call_on_around(CALL_ARGS), call_on_along(CALL_ARGS), call_on_scatter(CALL_ARGS), call_on_rivets(CALL_ARGS), call_on_lattice(CALL_ARGS),
     call_on_follow(CALL_ARGS), call_on_wrap(CALL_ARGS), call_on_inset(CALL_ARGS), call_on_extrude(CALL_ARGS), call_on_grooves(CALL_ARGS), call_on_greeble(CALL_ARGS), call_on_blend(CALL_ARGS),
     call_on_offset(CALL_ARGS), call_on_remesh(CALL_ARGS), call_on_mend(CALL_ARGS), call_on_fit(CALL_ARGS), call_on_trim(CALL_ARGS), call_on_bounds(CALL_ARGS);
-extern const Native call_MODELS[], call_PATHS[], call_TEXS[], call_ASSETS[], call_SOLIDS[], call_ALONES[], call_ON_SOLID[], call_PHYSICS[], call_WORLDS[], call_ROOMS[], call_FORGES[];
-extern const size_t call_N_MODELS, call_N_PATHS, call_N_TEXS, call_N_ASSETS, call_N_SOLIDS, call_N_ALONES, call_N_ON_SOLID, call_N_PHYSICS, call_N_WORLDS, call_N_ROOMS, call_N_FORGES;
+extern const Native call_MODELS[], call_PATHS[], call_TEXS[], call_ASSETS[], call_SOLIDS[], call_ALONES[], call_ON_SOLID[], call_PHYSICS[], call_WORLDS[], call_ROOMS[], call_FORGES[], call_FORGED[], forged_ARMS[], call_CARRIED[], call_START_FIGURE;
+extern const size_t call_N_MODELS, call_N_PATHS, call_N_TEXS, call_N_ASSETS, call_N_SOLIDS, call_N_ALONES, call_N_ON_SOLID, call_N_PHYSICS, call_N_WORLDS, call_N_ROOMS, call_N_FORGES, call_N_FORGED, forged_N_ARMS, call_N_CARRIED;
 Val call_later(Star *s, const char *name);
 /// `attr` of a kind: a call the Rust has on it and the C has not yet.
 Val call_missing(Star *s, const char *kind, Text name);
