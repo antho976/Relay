@@ -1,0 +1,698 @@
+// Runs a recipe: walks its tree (what eval/ of starlark-rust compiles to steps of a machine, to the same effect).
+#include "star/in.h"
+
+typedef enum { GO, BROKE, NEXT, BACK, FAILED } Flow;
+static Val ev(Star *s, const Node *n, Val *f);
+static Flow run(Star *s, const Node *n, Val *f, Val *out);
+
+// ---- the values of the calls that run: one after another, given back in turn
+typedef struct { Val *at, *end; } Mark;
+static Val *take(Star *s, size_t n) {
+    if (n > (size_t)(s->stack_end - s->stack)) {
+        if (n > (size_t)(s->spare_end - s->spare) || (s->stack >= s->spare && s->stack <= s->spare_end)) {
+            size_t want = n > 4096 ? n * 2 : 8192;
+            if (!afford(s, want, sizeof(Val))) return NULL;
+            s->spare = room(s, want * sizeof(Val)); s->spare_end = s->spare + want;
+        }
+        s->stack = s->spare; s->stack_end = s->spare_end;
+    }
+    Val *p = s->stack;
+    s->stack += n;
+    return p;
+}
+static Mark mark(const Star *s) { return (Mark){s->stack, s->stack_end}; }
+static void give_back(Star *s, Mark m) { s->stack = m.at; s->stack_end = m.end; }
+static Val told(Star *s, const Node *n) { tell_at(s, n->from, n->to); return WRONG; }
+
+// ---- variables
+static inline Val *cell_or(Val *slot) { return __builtin_expect(slot->kind == V_CELL, 0) ? slot->any : slot; }
+static Val never_set(Star *s, const Node *n, Str *name) { star_fail(s, "Local variable `%t` referenced before assignment", text_of(name)); return told(s, n); }
+static bool set(Star *s, const Node *to, Val v, Val *f) {
+    switch (to->kind) {
+        case N_LOCAL: *cell_or(&f[to->slot]) = v; return true;
+        case N_MODULE: s->module[to->slot] = v; return true;
+        case N_INDEX: {
+            Val a = ev(s, to->a, f), i;
+            if (wrong(a) || wrong(i = ev(s, to->b, f))) return false;
+            return set_at(s, a, i, v) || (told(s, to), false);
+        }
+        case N_DOT: {
+            Val a = ev(s, to->a, f);
+            if (!wrong(a)) { star_fail(s, "Operation `.%t=` not supported on type `%y`", text_of(to->name), a); told(s, to); }
+            return false;
+        }
+        default: {
+            Val n = length(s, v); const Val *p;
+            if (wrong(n)) { told(s, to); return false; }
+            if (n.i != to->n) { star_fail(s, "Unpacked %i values but expected %i", n.i, (int64_t)to->n); told(s, to); return false; }
+            size_t m;
+            if (!star_items(s, v, &p, &m)) { told(s, to); return false; }
+            for (uint32_t i = 0; i < to->n && i < m; i++) if (!set(s, to->kids[i], p[i], f)) return false;
+            return true;
+        }
+    }
+}
+
+// ---- functions
+static bool def_at(Star *s, const Node *n, Val *f, Val *out) {
+    Def *d = n->def;
+    Fun *fun = room(s, sizeof *fun);
+    fun->def = d;
+    fun->deflt = room(s, (d->n_params + 1) * sizeof(Val));
+    if (d->typed) fun->types = room(s, (d->n_params + 1) * sizeof *fun->types);
+    for (uint32_t i = 0; i < d->n_params; i++) {
+        const Slot *p = &d->params[i];
+        if (p->type) {
+            Val t = ev(s, p->type, f);
+            if (wrong(t)) return false;
+            fun->types[i] = type_new(s, t);
+            if (!fun->types[i]) { told(s, p->type); return false; }
+        }
+        if (p->deflt) {
+            Val v = ev(s, p->deflt, f);
+            if (wrong(v)) return false;
+            if (p->type && !type_check(s, fun->types[i], v)) { star_fail(s, "Value `%t` of type `%y` does not match the type annotation `%t` for %s", star_repr(s, v), v, (Text){"", 0}, "default"); told(s, p->deflt); return false; }
+            fun->deflt[i] = v;
+        }
+    }
+    if (d->ret) {
+        Val t = ev(s, d->ret, f);
+        if (wrong(t)) return false;
+        fun->ret = type_new(s, t);
+        if (!fun->ret) { told(s, d->ret); return false; }
+    }
+    if (d->n_outer) {
+        fun->outer = room(s, d->n_outer * sizeof(Val));
+        for (uint32_t i = 0; i < d->n_outer; i++) fun->outer[i] = f[d->shared[i].outer];
+    }
+    *out = val_of(V_DEF, fun);
+    return true;
+}
+static Val wrong_type(Star *s, const Type *t, Val v, const char *what, Str *name) {
+    Buf b = {.s = s};
+    put_type(&b, t);
+    if (name) return star_fail(s, "Value `%t` of type `%y` does not match the type annotation `%t` for %s `%t`", star_str(s, v), v, buf_text(&b), what, text_of(name));
+    return star_fail(s, "Value `%t` of type `%y` does not match the type annotation `%t` for %s", star_str(s, v), v, buf_text(&b), what);
+}
+/// The arguments of a call put where the parameters are. Same steps as `collect_slow` of the Rust, so that of two mistakes the same one is told.
+static bool bind(Star *s, const Fun *fun, const Given *g, Val *f) {
+    const Def *d = fun->def;
+    Text name = d->lambda ? text_of(d->name) : d->full;
+    List rest = {0}; Dict *words = NULL; uint32_t next = 0; size_t lowest = SIZE_MAX;
+    for (size_t i = 0; i < g->n; i++) { if (next < d->n_places) f[next++] = g->pos[i]; else if (!list_push(s, &rest, g->pos[i])) return false; }
+    for (size_t i = 0; i < g->n_named; i++) {
+        uint32_t k = 0;
+        while (k < d->n_params && (k == d->rest || k == d->words || d->params[k].name != g->names[i])) k++;
+        if (k < d->n_params) { f[k] = g->named[i]; if (k < lowest) lowest = k; continue; }
+        if (!words) words = dict_new(s, 4).dict;
+        dict_set(s, words, val_of(V_TEXT, g->names[i]), str_hash(g->names[i]), g->named[i]);
+    }
+    if (given(g->star)) {
+        Walk w; Val v;
+        if (!walk(s, &w, g->star)) { s->failed = false; star_fail(s, "The argument provided for *args is not iterable"); return false; }
+        while (walk_next(s, &w, &v)) { if (next < d->n_places) f[next++] = v; else if (!list_push(s, &rest, v)) break; }
+        walk_end(&w);
+        if (s->failed) return false;
+    }
+    if (next > lowest) { star_fail(s, "Argument `%t` occurs more than once", text_of(d->params[lowest].name)); return false; }
+    if (given(g->words)) {
+        if (g->words.kind != V_DICT) { star_fail(s, "The argument provided for **kwargs is not a dictionary"); return false; }
+        for (size_t i = 0; i < g->words.dict->n; i++) {
+            const Pair *p = &g->words.dict->p[i];
+            if (p->key.kind != V_TEXT) { star_fail(s, "The argument provided for *args is not an identifier"); return false; }
+            uint32_t k = 0;
+            while (k < d->n_params && (k == d->rest || k == d->words || !same_text(text_of(d->params[k].name), text_of(p->key.text)))) k++;
+            bool twice = k < d->n_params && given(f[k]);
+            if (k < d->n_params) f[k] = p->value;
+            else { if (!words) words = dict_new(s, 4).dict; twice = dict_set(s, words, p->key, p->hash, p->value); }
+            if (twice) { star_fail(s, "Argument `%t` occurs more than once", text_of(p->key.text)); return false; }
+        }
+    }
+    for (uint32_t k = next; k < d->n_params; k++) {
+        if (k == d->rest || k == d->words || given(f[k])) continue;
+        if (d->params[k].deflt) { f[k] = fun->deflt[k]; continue; }
+        star_fail(s, d->params[k].named ? "Missing named-only parameter `%t` for call to `%t`" : "Missing parameter `%t` for call to `%t`", text_of(d->params[k].name), name);
+        return false;
+    }
+    if (d->rest != NO) f[d->rest] = star_tuple(s, rest.p, rest.n);
+    else if (rest.n) { star_fail(s, "Found %i extra positional argument(s) for call to %t", (int64_t)rest.n, name); return false; }
+    if (d->words != NO) f[d->words] = words ? val_of(V_DICT, words) : dict_new(s, 0);
+    else if (words) {
+        Buf b = {.s = s};
+        for (size_t i = 0; i < words->n; i++) { if (i) put_c(&b, ' '); put(&b, words->p[i].key.text->p, words->p[i].key.text->n); }
+        star_fail(s, "Found `%t` extra named parameter(s) for call to %t", buf_text(&b), name);
+        return false;
+    }
+    return !s->failed;
+}
+static bool enter(Star *s) {
+    if (s->calls >= s->rules.calls) { star_fail(s, "Starlark call stack overflow"); return false; }
+    if (low(s)) return false;
+    s->calls++;
+    return true;
+}
+/// Runs a function whose parameters are in place at `f`, the rest of its frame unset.
+static Val body(Star *s, const Fun *fun, Val *f) {
+    const Def *d = fun->def; Val out = star_none();
+    if (d->typed) for (uint32_t i = 0; i < d->n_params; i++) {
+        if (!fun->types[i]) continue;
+        const Val *p = &f[i]; size_t n = 1;
+        if (i == d->rest) { p = tuple_of(f[i])->p; n = tuple_of(f[i])->n; }
+        if (i == d->words) {
+            const Dict *w = f[i].dict;
+            for (size_t k = 0; k < w->n; k++) if (!type_check(s, fun->types[i], w->p[k].value)) { wrong_type(s, fun->types[i], w->p[k].value, "argument", d->params[i].name); tell_at(s, d->params[i].type->from, d->params[i].type->to); return WRONG; }
+            continue;
+        }
+        for (size_t k = 0; k < n; k++) if (!type_check(s, fun->types[i], p[k])) { wrong_type(s, fun->types[i], p[k], "argument", d->params[i].name); return WRONG; }
+    }
+    for (uint32_t i = 0; i < d->n_cells; i++) {
+        Val *c = room(s, sizeof *c);
+        *c = f[d->cells[i]];
+        f[d->cells[i]] = val_of(V_CELL, c);
+    }
+    for (uint32_t i = 0; i < d->n_outer; i++) f[d->shared[i].here] = fun->outer[i];
+    if (d->lambda) return ev(s, d->body, f);
+    Flow how = run(s, d->body, f, &out);
+    if (how == FAILED) return WRONG;
+    if (how != BACK) out = star_none();
+    if (fun->ret && !type_check(s, fun->ret, out)) return wrong_type(s, fun->ret, out, "return type", NULL);
+    return out;
+}
+static Val call_def(Star *s, const Fun *fun, const Given *g) {
+    const Def *d = fun->def;
+    if (!enter(s)) return WRONG;
+    Mark m = mark(s);
+    Val v = WRONG, *f = take(s, d->n_slots);
+    if (f) {
+        memset(f, 0, d->n_slots * sizeof *f);
+        if (g->n == d->n_params && d->n_places == g->n && !g->n_named && !given(g->star) && !given(g->words)) { if (g->n) memcpy(f, g->pos, g->n * sizeof *f); v = body(s, fun, f); }
+        else if (bind(s, fun, g, f)) v = body(s, fun, f);
+    }
+    give_back(s, m);
+    s->calls--;
+    return v;
+}
+bool given_words(Star *s, const Given *g, Dict **out) {
+    Dict *d = *out = dict_new(s, 0).dict;
+    for (size_t i = 0; i < g->n_named; i++) dict_set(s, d, val_of(V_TEXT, g->names[i]), str_hash(g->names[i]), g->named[i]);
+    if (!given(g->words)) return !s->failed;
+    if (g->words.kind != V_DICT) { star_fail(s, "The argument provided for **kwargs is not a dictionary"); return false; }
+    const Dict *w = g->words.dict;
+    for (size_t i = 0; i < w->n; i++) {
+        if (w->p[i].key.kind != V_TEXT) { star_fail(s, "The argument provided for *args is not an identifier"); return false; }
+        if (dict_set(s, d, w->p[i].key, w->p[i].hash, w->p[i].value)) { star_fail(s, "Argument `%t` occurs more than once", text_of(w->p[i].key.text)); return false; }
+    }
+    return !s->failed;
+}
+bool given_places(Star *s, const Given *g, size_t least, size_t most, Val *out) {
+    const Val *p = NULL; size_t n = 0;
+    if (given(g->star) && !star_items(s, g->star, &p, &n)) { s->failed = false; star_fail(s, "The argument provided for *args is not iterable"); return false; }
+    n += g->n;
+    if (n < least || n > most) {
+        if (least == most) star_fail(s, "Wrong number of positional arguments, expected %i, got %i", (int64_t)least, (int64_t)n);
+        else star_fail(s, "Wrong number of positional arguments, expected between %i and %i, got %i", (int64_t)least, (int64_t)most, (int64_t)n);
+        return false;
+    }
+    for (size_t i = 0; i < n; i++) out[i] = i < g->n ? g->pos[i] : p[i - g->n];
+    return true;
+}
+const Native RAW = {.name = "raw"};
+static void put_kinds(Buf *b, uint32_t how) {
+    static const struct { uint32_t k; const char *name; } K[] = {{P_NONE, "None"}, {P_BOOL, "bool"}, {P_NUM, "float"}, {P_INT, "int"}, {P_NUM, "int"}, {P_TEXT, "str"}, {P_TEXTS, "tuple[str, ...]"}, {P_CALL, "typing.Callable"}};
+    bool any = false;
+    for (size_t i = 0; i < sizeof K / sizeof *K; i++) if ((how & K[i].k) && !(K[i].k == P_NUM && K[i].name[0] == 'i' && (how & P_INT))) { if (any) put_s(b, " | "); put_s(b, K[i].name); any = true; }
+}
+static bool allowed(Star *s, const Param *p, Val v) {
+    uint32_t how = p->how & P_KINDS;
+    if (!how) return true;
+    switch (v.kind) {
+        case V_TEXT: if (how & P_TEXT) return true; break;
+        case V_INT: case V_BIG:
+            if ((how & P_NUM) || ((how & P_INT) && in_32(v))) return true;
+            if (how & P_INT) { star_fail(s, "Error unpacking value for parameter `%s` of type `%s", p->name, how & P_NONE ? "None | int" : "int"); return false; }
+            break;
+        case V_NUM: if (how & P_NUM) return true; break;
+        case V_BOOL: if (how & P_BOOL) return true; break;
+        case V_NONE: if (how & P_NONE) return true; break;
+        case V_TUPLE: if (how & P_TEXTS) { bool ok = true; for (size_t i = 0; i < tuple_of(v)->n; i++) ok &= tuple_of(v)->p[i].kind == V_TEXT; if (ok) return true; } break;
+        case V_DEF: case V_NATIVE: case V_BOUND: case V_PARTIAL: if (how & P_CALL) return true; break;
+        case V_HOST: if ((how & P_CALL) && v.host->type->call) return true; break;
+        default: break;
+    }
+    Buf b = {.s = s};
+    put_kinds(&b, how);
+    star_fail(s, "Type of parameter `%s` doesn't match, expected `%t`, actual `%e`", p->name, buf_text(&b), v);
+    return false;
+}
+/// The arguments of the tool's own function, each where its Param is. The Rust has two ways, each with its own words.
+static bool bind_native(Star *s, const Native *n, const Given *g, Val *a) {
+    uint32_t places = 0, least = 0, rest = NO, words = NO, total = n->n; bool plain = true;
+    for (uint32_t i = 0; i < total; i++) {
+        uint32_t how = n->params[i].how;
+        if (how & P_REST) rest = i;
+        else if (how & P_WORDS) words = i;
+        else if (!(how & P_NAMED)) { places++; if (!(how & P_OPT)) least = places; }
+        if (!(how & (P_POS | P_WORDS))) plain = false;
+    }
+    if (plain) {
+        if (words == NO) {
+            if (g->n_named || (given(g->words) && !(g->words.kind == V_DICT && !g->words.dict->n))) {
+                Dict *d; Buf b = {.s = s};
+                if (!given_words(s, g, &d)) return false;
+                for (size_t i = 0; i < d->n; i++) { if (i) put_c(&b, ' '); put(&b, d->p[i].key.text->p, d->p[i].key.text->n); }
+                star_fail(s, "Found `%t` extra named parameter(s) for call to function", buf_text(&b));
+                return false;
+            }
+        }
+        if (!given_places(s, g, least, places, a)) return false;
+        if (words != NO) { Dict *d; if (!given_words(s, g, &d)) return false; a[words] = val_of(V_DICT, d); }
+        return true;
+    }
+    List over = {0}; Dict *named = NULL; uint32_t next = 0; size_t lowest = SIZE_MAX;
+    Text name = {n->name, strlen(n->name)};
+    for (size_t i = 0; i < g->n; i++) { if (next < places) a[next++] = g->pos[i]; else if (!list_push(s, &over, g->pos[i])) return false; }
+    #define FIND(text, k) for (k = 0; k < total && (k == rest || k == words || (n->params[k].how & P_POS) || !same_text((Text){n->params[k].name, strlen(n->params[k].name)}, text)); k++) {}
+    for (size_t i = 0; i < g->n_named; i++) {
+        uint32_t k;
+        FIND(text_of(g->names[i]), k)
+        if (k < total) { a[k] = g->named[i]; if (k < lowest) lowest = k; continue; }
+        if (!named) named = dict_new(s, 0).dict;
+        dict_set(s, named, val_of(V_TEXT, g->names[i]), str_hash(g->names[i]), g->named[i]);
+    }
+    if (given(g->star)) {
+        const Val *p; size_t m;
+        if (!star_items(s, g->star, &p, &m)) { s->failed = false; star_fail(s, "The argument provided for *args is not iterable"); return false; }
+        for (size_t i = 0; i < m; i++) { if (next < places) a[next++] = p[i]; else if (!list_push(s, &over, p[i])) return false; }
+    }
+    if (next > lowest) { star_fail(s, "Argument `%s` occurs more than once", n->params[lowest].name); return false; }
+    if (given(g->words)) {
+        if (g->words.kind != V_DICT) { star_fail(s, "The argument provided for **kwargs is not a dictionary"); return false; }
+        for (size_t i = 0; i < g->words.dict->n; i++) {
+            const Pair *p = &g->words.dict->p[i]; uint32_t k; bool twice;
+            if (p->key.kind != V_TEXT) { star_fail(s, "The argument provided for *args is not an identifier"); return false; }
+            FIND(text_of(p->key.text), k)
+            if (k < total) { twice = given(a[k]); a[k] = p->value; }
+            else { if (!named) named = dict_new(s, 0).dict; twice = dict_set(s, named, p->key, p->hash, p->value); }
+            if (twice) { star_fail(s, "Argument `%t` occurs more than once", text_of(p->key.text)); return false; }
+        }
+    }
+    for (uint32_t k = next; k < total; k++) {
+        uint32_t how = n->params[k].how;
+        if (given(a[k]) || (how & (P_OPT | P_REST | P_WORDS))) continue;
+        star_fail(s, how & P_NAMED ? "Missing named-only parameter `%s` for call to `%t`" : how & P_POS ? "Missing positional-only parameter `%s` for call to `%t`" : "Missing parameter `%s` for call to `%t`", n->params[k].name, name);
+        return false;
+    }
+    if (rest != NO) a[rest] = star_tuple(s, over.p, over.n);
+    else if (over.n) { star_fail(s, "Found %i extra positional argument(s) for call to %t", (int64_t)over.n, name); return false; }
+    if (words != NO) a[words] = named ? val_of(V_DICT, named) : dict_new(s, 0);
+    else if (named) {
+        Buf b = {.s = s};
+        for (size_t i = 0; i < named->n; i++) { if (i) put_c(&b, ' '); put(&b, named->p[i].key.text->p, named->p[i].key.text->n); }
+        star_fail(s, "Found `%t` extra named parameter(s) for call to %t", buf_text(&b), name);
+        return false;
+    }
+    return !s->failed;
+}
+Val call_native(Star *s, const Native *n, Val self, const Given *g) {
+    if (!enter(s)) return WRONG;
+    Mark m = mark(s);
+    Val v = WRONG;
+    if (n->more == &RAW) { Val a = {.kind = V_UNSET, .any = (void *)(uintptr_t)g}; v = n->fn(s, self, &a, n); }
+    else {
+        Val *a = take(s, n->n + 1);
+        if (a) {
+            memset(a, 0, (n->n + 1) * sizeof *a);
+            bool ok = bind_native(s, n, g, a);
+            for (uint32_t i = 0; ok && i < n->n; i++) if (given(a[i]) && (n->params[i].how & P_KINDS) && !(n->params[i].how & (P_REST | P_WORDS))) ok = allowed(s, &n->params[i], a[i]);
+            if (ok) v = n->fn(s, self, a, n);
+            if (s->failed) v = WRONG;
+        }
+    }
+    give_back(s, m);
+    s->calls--;
+    return v;
+}
+Val call(Star *s, Val f, const Given *g) {
+    switch (f.kind) {
+        case V_DEF: return call_def(s, f.any, g);
+        case V_NATIVE: return call_native(s, f.any, UNSET, g);
+        case V_BOUND: { const BoundTo *b = f.any; return call_native(s, b->of, b->self, g); }
+        case V_PARTIAL: {
+            // What was given first, then what is given now; a name given again counts.
+            const Partial *p = f.any; Given o = {0}; Dict *d, *all = dict_new(s, 0).dict; const Val *rest = NULL; size_t m = 0;
+            if (given(g->star) && !star_items(s, g->star, &rest, &m)) return WRONG;
+            if (!given_words(s, g, &d) || !afford(s, p->pos->n + g->n + m, sizeof(Val))) return WRONG;
+            for (size_t i = 0; i < d->n; i++) if (dict_get(s, p->named, d->p[i].key, d->p[i].hash)) return star_fail(s, "partial() got multiple values for argument `%t`", text_of(d->p[i].key.text));
+            Val *q = room(s, (p->pos->n + g->n + m + 1) * sizeof *q);
+            memcpy(q, p->pos->p, p->pos->n * sizeof *q);
+            if (g->n) memcpy(q + p->pos->n, g->pos, g->n * sizeof *q);
+            if (m) memcpy(q + p->pos->n + g->n, rest, m * sizeof *q);
+            dict_copy(s, all, p->named);
+            for (size_t i = 0; i < d->n; i++) dict_set(s, all, d->p[i].key, d->p[i].hash, d->p[i].value);
+            o.pos = q; o.n = p->pos->n + g->n + m;
+            if (all->n) o.words = val_of(V_DICT, all);
+            if (!enter(s)) return WRONG;
+            Val v = call(s, p->f, &o);
+            s->calls--;
+            return v;
+        }
+        case V_HOST:
+            if (f.host->type->call) {
+                Dict *d; const Val *rest = NULL; size_t m = 0;
+                if (given(g->star) && !star_items(s, g->star, &rest, &m)) return WRONG;
+                if (!given_words(s, g, &d) || !afford(s, g->n + m, sizeof(Val)) || !enter(s)) return WRONG;
+                Val *q = room(s, (g->n + m + 1) * sizeof *q);
+                if (g->n) memcpy(q, g->pos, g->n * sizeof *q);
+                if (m) memcpy(q + g->n, rest, m * sizeof *q);
+                Val v = f.host->type->call(s, f, q, g->n + m, val_of(V_DICT, d));
+                s->calls--;
+                return s->failed ? WRONG : v;
+            }
+            break;
+        default: break;
+    }
+    return no_op(s, "call()", f, UNSET);
+}
+Val star_call(Star *s, Val f, const Val *args, size_t n) {
+    // What is called back stands one call deeper, as in the Rust.
+    if (s->failed || !enter(s)) return WRONG;
+    Given g = {.pos = args, .n = n};
+    Val v = call(s, f, &g);
+    s->calls--;
+    return v;
+}
+
+// ---- what gives a value
+static Val ev_call(Star *s, const Node *n, Val *f) {
+    Mark m = mark(s); Val v = WRONG, self = UNSET, fn = UNSET;
+    const Node *to = n->a, *was = s->now;
+    bool dot = to->kind == N_DOT;
+    if (dot) { self = ev(s, to->a, f); if (wrong(self)) return self; }
+    else { fn = ev(s, to, f); if (wrong(fn)) return fn; }
+    Val *a = take(s, n->n);
+    if (!a) return told(s, n);
+    Given g = {.pos = a, .n = n->slot, .named = a + n->slot, .names = n->names + n->slot, .n_named = n->n - n->slot};
+    for (uint32_t i = 0; i < n->n; i++) { a[i] = ev(s, n->kids[i], f); if (wrong(a[i])) goto end; }
+    if (n->c) { g.star = ev(s, n->c, f); if (wrong(g.star)) goto end; }
+    if (n->d) { g.words = ev(s, n->d, f); if (wrong(g.words)) goto end; }
+    s->now = n;
+    if (dot) {
+        const Native *method; size_t k;
+        const void *kind = type_methods(self, &k);
+        if (kind && kind == n->seen) method = n->method;
+        else {
+            fn = get_attr(s, self, to->name, &method);
+            if (method) { Node *w = (Node *)(uintptr_t)n; w->seen = kind; w->method = method; }
+        }
+        if (method) { v = call_native(s, method, self, &g); goto end; }
+        if (!given(fn)) { no_attr(s, self, to->name); goto end; }
+        if (wrong(fn)) goto end;
+    }
+    v = call(s, fn, &g);
+end:
+    if (wrong(v) || s->failed) v = told(s, n);
+    s->now = was;
+    give_back(s, m);
+    return v;
+}
+/// The loops of a comprehension from the i-th on.
+static bool loops(Star *s, const Node *n, uint32_t i, Val *f, Val out) {
+    if (i == n->n) {
+        Val k = ev(s, n->a, f);
+        if (wrong(k)) return false;
+        if (n->kind == N_LISTS) return list_push(s, out.list, k);
+        Val v = ev(s, n->b, f); uint32_t h;
+        if (wrong(v)) return false;
+        if (!hash_of(s, k, &h)) { told(s, n->a); return false; }
+        dict_set(s, out.dict, k, h, v);
+        return !s->failed;
+    }
+    const Node *c = n->kids[i];
+    if (c->kind == N_WHERE) { Val v = ev(s, c->a, f); return !wrong(v) && (!truth(v) || loops(s, n, i + 1, f, out)); }
+    Val over = ev(s, c->b, f), v; Walk w; bool ok = true;
+    if (wrong(over)) return false;
+    if (low(s) || !walk(s, &w, over)) { told(s, c->b); return false; }
+    while (ok && walk_next(s, &w, &v)) ok = set(s, c->a, v, f) && loops(s, n, i + 1, f, out);
+    walk_end(&w);
+    if (ok && s->failed) told(s, c->b);
+    return ok && !s->failed;
+}
+static Val ev_op(Star *s, const Node *n, Val *f) {
+    Val a = ev(s, n->a, f);
+    if (wrong(a)) return a;
+    if (n->op == OP_AND) return truth(a) ? ev(s, n->b, f) : a;
+    if (n->op == OP_OR) return truth(a) ? a : ev(s, n->b, f);
+    Val b = ev(s, n->b, f);
+    if (wrong(b)) return b;
+    if (a.kind == V_INT && b.kind == V_INT) {
+        int64_t o;
+        switch (n->op) {
+            case OP_ADD: if (!__builtin_add_overflow(a.i, b.i, &o)) return star_int(o); break;
+            case OP_SUB: if (!__builtin_sub_overflow(a.i, b.i, &o)) return star_int(o); break;
+            case OP_MUL: if (!__builtin_mul_overflow(a.i, b.i, &o)) return star_int(o); break;
+            case OP_LT: return star_bool(a.i < b.i);
+            case OP_GT: return star_bool(a.i > b.i);
+            case OP_LE: return star_bool(a.i <= b.i);
+            case OP_GE: return star_bool(a.i >= b.i);
+            case OP_EQ: return star_bool(a.i == b.i);
+            case OP_NE: return star_bool(a.i != b.i);
+            default: break;
+        }
+    } else if (a.kind == V_NUM && b.kind == V_NUM) {
+        switch (n->op) {
+            case OP_ADD: return star_num(a.d + b.d);
+            case OP_SUB: return star_num(a.d - b.d);
+            case OP_MUL: return star_num(a.d * b.d);
+            default: break;
+        }
+    }
+    Val v = val_op(s, n->op, a, b);
+    return wrong(v) ? told(s, n) : v;
+}
+static Val ev_slow(Star *s, const Node *n, Val *f) {
+    if (low(s)) return told(s, n);
+    switch (n->kind) {
+        case N_TUPLE: case N_LIST: {
+            Tuple *t = NULL; List *l = NULL; Val *p, v;
+            if (n->kind == N_TUPLE) { t = room(s, sizeof *t + n->n * sizeof(Val)); t->n = n->n; p = t->p; v = val_of(V_TUPLE, t); }
+            else { l = room(s, sizeof *l); l->p = p = n->n ? room(s, n->n * sizeof(Val)) : NULL; l->n = l->cap = n->n; v = val_of(V_LIST, l); }
+            for (uint32_t i = 0; i < n->n; i++) { p[i] = ev(s, n->kids[i], f); if (wrong(p[i])) return p[i]; }
+            return v;
+        }
+        case N_DICT: {
+            Mark m = mark(s); Val *p = take(s, n->n), o = dict_new(s, n->n / 2);
+            if (!p) return told(s, n);
+            for (uint32_t i = 0; i < n->n; i++) { p[i] = ev(s, n->kids[i], f); if (wrong(p[i])) { give_back(s, m); return WRONG; } }
+            for (uint32_t i = 0; i < n->n && !wrong(o); i += 2) {
+                uint32_t h;
+                if (!hash_of(s, p[i], &h) || (dict_set(s, o.dict, p[i], h, p[i + 1]) && !wrong(star_fail(s, "Dictionary key repeated for `%v`", p[i]))) || s->failed) o = told(s, n->kids[i]);
+            }
+            give_back(s, m);
+            return o;
+        }
+        case N_LISTS: case N_DICTS: {
+            Val o = n->kind == N_LISTS ? star_list(s, NULL, 0) : dict_new(s, 0);
+            return loops(s, n, 0, f, o) ? o : told(s, n);
+        }
+        case N_LAMBDA: { Val o; return def_at(s, n, f, &o) ? o : WRONG; }
+        case N_DOT: {
+            Val a = ev(s, n->a, f); const Native *m;
+            if (wrong(a)) return a;
+            Val v = get_attr(s, a, n->name, &m);
+            if (m) { BoundTo *b = room(s, sizeof *b); b->of = m; b->self = a; return val_of(V_BOUND, b); }
+            if (!given(v)) v = no_attr(s, a, n->name);
+            return wrong(v) ? told(s, n) : v;
+        }
+        case N_INDEX2: {
+            Val a = ev(s, n->a, f), b, c;
+            if (wrong(a) || wrong(b = ev(s, n->b, f)) || wrong(c = ev(s, n->c, f))) return WRONG;
+            Val v = type_index(s, a, b, c);
+            if (!given(v)) v = no_op(s, "[,]", a, UNSET);
+            return wrong(v) ? told(s, n) : v;
+        }
+        case N_SLICE: {
+            Val a = ev(s, n->a, f), b = UNSET, c = UNSET, d = UNSET;
+            if (wrong(a) || (n->b && wrong(b = ev(s, n->b, f))) || (n->c && wrong(c = ev(s, n->c, f))) || (n->d && wrong(d = ev(s, n->d, f)))) return WRONG;
+            Val v = get_slice(s, a, b, c, d);
+            return wrong(v) ? told(s, n) : v;
+        }
+        case N_MINUS: case N_PLUS: case N_BNOT: {
+            Val a = ev(s, n->a, f);
+            if (wrong(a)) return a;
+            Val v = val_sign(s, n->kind == N_MINUS ? OP_MINUS : n->kind == N_PLUS ? OP_PLUS : OP_BNOT, a);
+            return wrong(v) ? told(s, n) : v;
+        }
+        case N_ELLIPSIS: return (Val){.kind = V_ELLIPSIS};
+        default: give_up("a part of a recipe's tree that gives no value");
+    }
+}
+static Val ev(Star *s, const Node *n, Val *f) {
+    switch (n->kind) {
+        case N_CONST: return n->val;
+        case N_LOCAL: {
+            Val v = f[n->slot];
+            if (__builtin_expect(v.kind == V_CELL, 0)) v = *(const Val *)v.any;
+            return __builtin_expect(v.kind != V_UNSET, 1) ? v : never_set(s, n, n->name);
+        }
+        case N_MODULE: { Val v = s->module[n->slot]; return __builtin_expect(v.kind != V_UNSET, 1) ? v : never_set(s, n, n->name); }
+        case N_OP: return low(s) ? told(s, n) : ev_op(s, n, f);
+        case N_CALL: return low(s) ? told(s, n) : ev_call(s, n, f);
+        case N_INDEX: {
+            Val a = ev(s, n->a, f), i;
+            if (wrong(a) || wrong(i = ev(s, n->b, f))) return WRONG;
+            if (a.kind == V_LIST && i.kind == V_INT && i.i >= 0 && (uint64_t)i.i < a.list->n) return a.list->p[i.i];
+            Val v = get_at(s, a, i);
+            return wrong(v) ? told(s, n) : v;
+        }
+        case N_NOT: { Val a = ev(s, n->a, f); return wrong(a) ? a : star_bool(!truth(a)); }
+        case N_IF: { Val a = ev(s, n->a, f); return wrong(a) ? a : ev(s, truth(a) ? n->b : n->c, f); }
+        default: return ev_slow(s, n, f);
+    }
+}
+
+// ---- what does something
+static bool change(Star *s, const Node *n, Val *f) {
+    const Node *to = n->a; Val a, i, was, b, v;
+    switch (to->kind) {
+        case N_INDEX:
+            if (wrong(a = ev(s, to->a, f)) || wrong(i = ev(s, to->b, f))) return false;
+            if (wrong(was = get_at(s, a, i))) return told(s, n), false;
+            if (wrong(b = ev(s, n->b, f))) return false;
+            if (wrong(v = val_change(s, n->op, was, b)) || !set_at(s, a, i, v)) return told(s, n), false;
+            return true;
+        case N_DOT: {
+            const Native *m;
+            if (wrong(a = ev(s, to->a, f))) return false;
+            was = get_attr(s, a, to->name, &m);
+            if (!given(was) && !m) was = no_attr(s, a, to->name);
+            if (wrong(was)) return told(s, n), false;
+            if (m) { BoundTo *q = room(s, sizeof *q); q->of = m; q->self = a; was = val_of(V_BOUND, q); }
+            if (wrong(b = ev(s, n->b, f))) return false;
+            if (!wrong(val_change(s, n->op, was, b))) star_fail(s, "Operation `.%t=` not supported on type `%y`", text_of(to->name), a);
+            return told(s, n), false;
+        }
+        default: {
+            Val *at = to->kind == N_LOCAL ? cell_or(&f[to->slot]) : &s->module[to->slot];
+            if (at->kind == V_UNSET) return never_set(s, n, to->name), false;
+            was = *at;
+            if (wrong(b = ev(s, n->b, f))) return false;
+            if (was.kind == V_INT && b.kind == V_INT && n->op == OP_ADD) { int64_t o; if (!__builtin_add_overflow(was.i, b.i, &o)) { at->i = o; at->kind = V_INT; return true; } }
+            if (wrong(v = val_change(s, n->op, was, b))) return told(s, n), false;
+            *at = v;
+            return true;
+        }
+    }
+}
+static bool may_go(Star *s, const Node *n) {
+    s->steps++;
+    if (s->steps > s->rules.steps)
+        star_fail(s, "the recipe ran %i statements without finishing; a loop is too long or never ends (RELAY_ART_EVAL_STEPS raises the limit)", (int64_t)s->rules.steps);
+    if (s->steps <= s->rules.steps && tick(s)) return true;
+    told(s, n);
+    return false;
+}
+static Flow run(Star *s, const Node *n, Val *f, Val *out) {
+    if (n->kind == N_BLOCK) {
+        for (uint32_t i = 0; i < n->n; i++) { Flow w = run(s, n->kids[i], f, out); if (w != GO) return w; }
+        return GO;
+    }
+    if (n->kind == N_PASS || n->pure) return GO;
+    if (!may_go(s, n) || (low(s) && wrong(told(s, n)))) return FAILED;
+    switch (n->kind) {
+        case N_EXPR: return wrong(ev(s, n->a, f)) ? FAILED : GO;
+        case N_ASSIGN: {
+            Val v = ev(s, n->b, f);
+            if (wrong(v)) return FAILED;
+            if (n->c) {
+                Val t = ev(s, n->c, f);
+                const Type *ty = wrong(t) ? NULL : type_new(s, t);
+                if (ty && !type_check(s, ty, v)) { wrong_type(s, ty, v, "local variable", NULL); ty = NULL; }
+                if (!ty) { told(s, n->c); return FAILED; }
+            }
+            return set(s, n->a, v, f) ? GO : FAILED;
+        }
+        case N_CHANGE: return change(s, n, f) ? GO : FAILED;
+        case N_BRANCH: {
+            Val v = ev(s, n->a, f);
+            if (wrong(v)) return FAILED;
+            return truth(v) ? run(s, n->b, f, out) : n->c ? run(s, n->c, f, out) : GO;
+        }
+        case N_FOR: {
+            Val over = ev(s, n->b, f), v; Walk w; Flow how = GO;
+            if (wrong(over)) return FAILED;
+            if (!walk(s, &w, over)) { told(s, n); return FAILED; }
+            while (walk_next(s, &w, &v)) {
+                if (!set(s, n->a, v, f)) { how = FAILED; break; }
+                how = run(s, n->c, f, out);
+                if (how == NEXT || how == GO) { how = GO; continue; }
+                if (how == BROKE) how = GO;
+                break;
+            }
+            walk_end(&w);
+            if (s->failed) { told(s, n); return FAILED; }
+            return how;
+        }
+        case N_DEF: { Val v; return def_at(s, n, f, &v) && set(s, n->a, v, f) ? GO : FAILED; }
+        case N_RETURN: *out = n->a ? ev(s, n->a, f) : star_none(); return wrong(*out) ? FAILED : BACK;
+        case N_BREAK: return BROKE;
+        case N_CONTINUE: return NEXT;
+        case N_LOAD: star_fail(s, "Cannot load `%v`", n->a->val); told(s, n); return FAILED;
+        default: give_up("a part of a recipe's tree that does nothing");
+    }
+}
+
+// ---- a run
+StarRules star_rules(void) { return (StarRules){.steps = 50000000, .seconds = 60., .bytes = (size_t)2 << 30, .calls = 200, .deep = 3000, .nest = 200, .stack = 1 << 20, .file = "recipe.star"}; }
+Star *star_open(Mem *mem, const StarRules *rules) {
+    size_t cap = 0;
+    Star *s = mem_grow(mem, NULL, &cap, 1, sizeof *s);
+    s->mem = mem; s->rules = rules ? *rules : star_rules();
+    s->empty = room(s, sizeof *s->empty);
+    for (int i = 0; i < 128; i++) { Str *t = room(s, sizeof *t + 1); t->n = t->chars = 1; t->p[0] = (char)i; s->letters[i] = t; }
+    s->file = str_make(s, (Text){s->rules.file, strlen(s->rules.file)});
+    lib_give(s);
+    return s;
+}
+static void lines(Star *s) {
+    StarWrong *w = &s->wrong;
+    if (w->at) { w->line = w->col = 1; for (uint32_t i = 0; i < w->from && i < s->text.n; i++) if (s->text.p[i] == '\n') { w->line++; w->col = 1; } else w->col += ((uint8_t)s->text.p[i] & 0xC0) != 0x80; }
+}
+static bool begin(Star *s, const char *text, size_t n, Node **tree, Def *module) {
+    StarWrong too = {0};
+    s->text = (Text){text, n}; s->failed = false; s->wrong = (StarWrong){0}; s->steps = 0; s->until = 0.;
+    s->floor = (const char *)__builtin_frame_address(0) - s->rules.stack;
+    *tree = parse(s, &too);
+    if (*tree && too.wrong) { s->wrong = too; s->failed = true; }
+    return *tree && !s->failed && check(s, *tree, module);
+}
+bool star_reads(Star *s, const char *text, size_t n) {
+    Node *tree; Def module = {0};
+    bool ok = begin(s, text, n, &tree, &module);
+    lines(s);
+    return ok;
+}
+bool star_run(Star *s, const char *text, size_t n) {
+    Node *tree; Def module = {0}; Val out;
+    if (begin(s, text, n, &tree, &module)) {
+        s->calls = 1;
+        Val *f = take(s, module.n_slots + 1);
+        if (f) {
+            memset(f, 0, (module.n_slots + 1) * sizeof *f);
+            for (uint32_t i = 0; i < module.n_cells; i++) f[module.cells[i]] = val_of(V_CELL, room(s, sizeof(Val)));
+            run(s, tree, f, &out);
+        }
+        s->calls = 0;
+    }
+    lines(s);
+    return !s->failed;
+}
+const StarWrong *star_wrong(const Star *s) { return &s->wrong; }
+void star_here(const Star *s, uint32_t *line, uint32_t *col) {
+    *line = *col = 0;
+    if (!s->now) return;
+    *line = *col = 1;
+    for (uint32_t i = 0; i < s->now->from; i++) if (s->text.p[i] == '\n') { ++*line; *col = 1; } else *col += ((uint8_t)s->text.p[i] & 0xC0) != 0x80;
+}
+size_t star_steps(const Star *s) { return s->steps; }
+void *star_of(Star *s) { return s->of; }
+void star_keep(Star *s, void *of) { s->of = of; }

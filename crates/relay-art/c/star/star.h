@@ -21,6 +21,7 @@ typedef struct {
     uint32_t deep;       // lists within lists that are compared, hashed or printed
     uint32_t nest;       // brackets and blocks within each other in its text
     size_t stack;        // bytes of the thread's stack it may use
+    const char *file;    // what the text is called: its functions print as file.name
 } StarRules;
 StarRules star_rules(void);                                          // what the tool allows
 
@@ -109,9 +110,10 @@ bool bound_text(Star *s, const Bound *b, const char *name, Text *out);
 bool bound_bool(Star *s, const Bound *b, const char *name, bool *out);
 bool bound_count(Star *s, const Bound *b, const char *name, uint32_t least, uint32_t *out);
 bool star_a_num(Star *s, Val v, const char *what, double *out);      // `what` begins the words: "solid.box() `r`"
+bool star_a_list(Star *s, Val v, const char *what, const Val **p, size_t *n);
 bool star_a_vec(Star *s, Val v, const char *what, double *out, size_t n);
 /// The name nearest to `name`, or NULL.
-const char *star_nearest(Text name, const char *const *names, size_t n);
+const char *star_nearest(Star *s, Text name, const char *const *names, size_t n);
 
 // ---- running
 Star *star_open(Mem *mem, const StarRules *rules);

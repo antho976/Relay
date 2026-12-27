@@ -42,23 +42,22 @@ struct Node {
     uint32_t from, to, line;                 // bytes of the text; the line of `from` is found when it is asked for
     uint32_t n, slot;                        // of `kids`; of the variable, in the frame or the module
     Node *a, *b, *c, *d, **kids;
-    Str *name; Val val; Def *def;
+    Str *name, **names; Val val; Def *def;   // names: of the arguments given by name, which come after the `slot` ones given by place
     const void *seen; const Native *method;  // the kind of thing whose method was found here last, and the method
 };
-LIST(Node *, Nodes);
-typedef struct { Str *name; uint32_t slot; uint32_t cell; Node *deflt, *type; } Slot;     // a parameter
+typedef struct { Str *name; Node *deflt, *type; bool named; } Slot;       // a parameter; its value is in the slot of the same number. named: only by its name
 struct Def {
-    Str *name; Text full; const Node *node, *body; Node *ret;
-    Slot *params; uint32_t n_params, n_places, rest, words;      // how many can be given by place; where *args and **kwargs are, or NO
-    uint32_t n_slots; uint32_t *cells, n_cells;                  // variables that a function in it uses live in cells of their own
-    uint32_t *from_outer, *to_inner, n_outer; };                 // which cells are taken over from the function it stands in
-typedef struct { Def *def; Val *outer, *deflt; const Type **types; const Type *ret; } Fun;
+    Str *name; Text full; const Node *node; Node *body, *ret; bool typed, lambda;
+    Slot *params; uint32_t n_params, n_places, rest, words;      // how many can be given by place; which are *args and **kwargs, or NO
+    uint32_t n_slots, n_cells, n_outer;
+    Str **slot_names;
+    uint32_t *cells;                                             // variables that a function in it uses live in a cell that both hold
+    struct { uint32_t outer, here; } *shared;                    // and which are taken over from the function it stands in
+};
+typedef struct { Def *def; Val *outer, *deflt; const Type **types; const Type *ret; } Fun;   // types: NULL where nothing is said
 #define NO UINT32_MAX
 
 // ---- one run
-typedef struct Frame { struct Frame *up; const Node *call; const char *what; } Frame;
-typedef struct Part { struct Part *up; size_t used, room; _Alignas(16) char p[]; } Part;
-LIST(char, Letters);
 struct Star {
     Mem *mem; StarRules rules;
     StarWrong wrong; bool failed, plain;     // plain: the words are the reader's own, a place is known
@@ -67,11 +66,11 @@ struct Star {
     size_t steps, work; double until;
     Text text; Str *file;
     Dict globals; Val *module; Str **module_names; size_t n_module;
-    Val *stack, *stack_end;                  // values of the calls that run
-    const Frame *frame; uint32_t calls, deep;
+    Val *stack, *stack_end, *spare, *spare_end;   // values of the calls that run
+    uint32_t calls, deep;
     const Node *now;                         // the call that runs
     const struct Shown { const struct Shown *up; const void *p; } *shown;   // the things that are being printed now, each in the last
-    void *of; Str *empty, *letters[128]; Val nothing;
+    void *of; Str *empty, *letters[128]; 
     Dict words;                              // every name of the text once
 };
 
@@ -170,15 +169,13 @@ bool given_words(Star *s, const Given *g, Dict **d);                   // all th
 bool given_places(Star *s, const Given *g, size_t least, size_t most, Val *out);
 extern const Native LIST_METHODS[], DICT_METHODS[], TYPE_METHODS[], BYTES_METHODS[]; extern const size_t N_LIST_METHODS, N_DICT_METHODS, N_TYPE_METHODS, N_BYTES_METHODS;
 const Native *type_methods(Val v, size_t *n);
-Val json_out(Star *s, Val v);
-Val json_in(Star *s, Text t);
 const char *near_name(Str *name, const char *const *names, size_t n);
 
 // parse.c, check.c
-typedef struct { Nodes *at; } Reader;
-bool parse(Star *s, Node **out);
-bool check(Star *s, Node *tree, Def *module);
+Node *parse(Star *s, StarWrong *soft);                                 // NULL: told. soft: what is wrong too, but told only if nothing worse is
+bool check(Star *s, Node *tree, Def *module);                          // finds what each name means, before anything runs
 Node *node_new(Star *s, uint32_t kind, uint32_t from, uint32_t to);
+void node_add(Star *s, Node *n, Node *kid);
 
 /// The language's own mistake at a place of the text.
 Val fail_at(Star *s, uint32_t from, uint32_t to, const char *how, ...);
