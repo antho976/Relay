@@ -3,7 +3,8 @@
 //
 // A field of a special surface is an F_ABOVE whose `what` is one of the asks here; `said` is its JSON, so that two that say the same are
 // the same. Handed in, in `StuffKit`: the shelves of scans and of fine tiles, one for a program; and, by the part that makes bodies, the ground hair is drawn on, what a hide and a skin's marks are, and what is
-// strewn on a beast (each may be left out: its fields are 0 then, as on a model that has none of it).
+// strewn on a beast (each may be left out: its fields are 0 then, as on a model that has none of it). A Marked stays where
+// it is as long as anything is painted: places keep what they read of it by where it is.
 #pragma once
 #include "stuff/said.h"
 #include "paint/paint.h"
