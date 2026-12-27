@@ -362,7 +362,7 @@ CALL(do_used) {
     if (!line.n) star_fail(s, "used() `at` is a point, or points of a line it is held along");
     if (BAD) return WRONG_;
     // Near enough to one another that it is a line and no row of spots.
-    ADD(points, line.p[0]);
+    ADD(points, AT(line, 0));
     for (size_t w = 0; w + 1 < line.n; w++) {
         const double *p = line.p[w].c, *q = line.p[w + 1].c; double sum = 0.;
         for (int k = 0; k < 3; k++) sum += (q[k] - p[k]) * (q[k] - p[k]);
@@ -739,7 +739,7 @@ CALL(do_print) {
     UNUSED_;
     const Val *p; size_t n; Bytes line = {0}; Mem *m = store(s)->m;
     if (!star_items(s, a[0], &p, &n)) return WRONG_;
-    for (size_t i = 0; i < n; i++) { Text t = star_str(s, p[i]); if (i) bytes_put(m, &line, " ", 1); bytes_put(m, &line, t.p, t.n); }
+    for (size_t i = 0; i < n; i++) { Text t = star_str(s, p[i]); if (i) bytes_put(m, &line, " ", 1); if (t.p) bytes_put(m, &line, t.p, t.n); }
     if (BAD) return WRONG_;
     ADD(store(s)->recipe.printed, (Text){(const char *)line.p, line.n});
     return star_none();

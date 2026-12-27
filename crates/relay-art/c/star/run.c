@@ -322,7 +322,7 @@ static bool bind_quickly(const Native *n, const Given *g, Val *a) {
     put_at(&a[n->n], UNSET);
     return true;
 }
-Val call_native(Star *s, const Native *n, Val self, const Given *g) {
+Val star_in_native(Star *s, const Native *n, Val self, const Given *g) {
     if (!enter(s)) return WRONG;
     Mark m = mark(s);
     Val v = WRONG;
@@ -344,8 +344,8 @@ Val call_native(Star *s, const Native *n, Val self, const Given *g) {
 Val star_in_call(Star *s, Val f, const Given *g) {
     switch (f.kind) {
         case V_DEF: return call_def(s, f.any, g);
-        case V_NATIVE: return call_native(s, f.any, UNSET, g);
-        case V_BOUND: { const BoundTo *b = f.any; return call_native(s, b->of, b->self, g); }
+        case V_NATIVE: return star_in_native(s, f.any, UNSET, g);
+        case V_BOUND: { const BoundTo *b = f.any; return star_in_native(s, b->of, b->self, g); }
         case V_PARTIAL: {
             // What was given first, then what is given now; a name given again counts.
             const Partial *p = f.any; Given o = {0}; Dict *d, *all = dict_new(s, 0).dict; const Val *rest = NULL; size_t m = 0;
@@ -423,7 +423,7 @@ static Val ev_call(Star *s, const Node *n, Val *f) {
             fn = get_attr(s, self, to->name, &method);
             if (method) { Node *w = (Node *)(uintptr_t)n; w->seen = kind; w->method = method; }
         }
-        if (method) { v = call_native(s, method, self, &g); goto end; }
+        if (method) { v = star_in_native(s, method, self, &g); goto end; }
         if (!given(fn)) { no_attr(s, self, to->name); goto end; }
         if (wrong(fn)) goto end;
     }

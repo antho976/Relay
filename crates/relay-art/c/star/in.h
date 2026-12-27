@@ -168,7 +168,7 @@ void walk_end(Walk *w);
 
 // run.c, host.c, lib.c
 Val star_in_call(Star *s, Val f, const Given *g);
-Val call_native(Star *s, const Native *n, Val self, const Given *g);
+Val star_in_native(Star *s, const Native *n, Val self, const Given *g);
 bool type_check(Star *s, const Type *t, Val v);
 const Type *type_new(Star *s, Val v);                                  // NULL: told
 void put_type(Buf *b, const Type *t);
