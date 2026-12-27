@@ -1,7 +1,8 @@
 //! A step of a solid told to `c/model`, and what is handed to it: flat outlines cut and joined by manifold's `CrossSection`, fields, and
 //! what world, forge and vehicle make.
 
-use crate::solids::{self, CMesh, CShape, List, Makers, Mem, Why};
+use crate::solids::{self, CMesh, CShape, Makers};
+pub use crate::solids::{said, List, Mem, Rng, Why};         // and for sculpted.rs, which looks for them here
 use manifold_rust::cross_section::CrossSection;
 use manifold_rust::linalg::Vec2;
 use relay_art::model::{self, place, Op};
@@ -311,3 +312,16 @@ pub fn stl(file: &[u8], x: &Result<relay_solid::File, String>) -> Result<usize, 
         (a, b) => Err(format!("{:?} and {b:?}", a.as_ref().map(|_| ()))),
     }
 }
+
+// ------------------------------------------------------------------ for the clock alone
+pub fn run(op: &Op, files: &Files, threads: u32) {
+    let (k, n, by) = (told(op, &part), needs(files), makers(files, threads));
+    let mut mem = Mem::new();
+    let mut out: CMesh = unsafe { std::mem::zeroed() };
+    std::hint::black_box(unsafe { model_work(&mut *mem, &k, &n, &by, &mut out) });
+}
+pub fn finish_only(m: &CMesh, d: &Done, threads: u32) {
+    let mut mem = Mem::new();
+    std::hint::black_box(unsafe { finish_asset(&mut *mem, c"a".as_ptr(), m, &done(d), std::ptr::null(), 0, std::ptr::null_mut(), threads) });
+}
+pub fn tangents_only(m: &CMesh, uv: &[[f32; 2]]) { let mut mem = Mem::new(); std::hint::black_box(unsafe { finish_tangents(&mut *mem, m, List::of(uv)) }); }

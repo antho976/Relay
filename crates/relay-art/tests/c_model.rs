@@ -430,7 +430,7 @@ fn the_way_through() {
     for (f, r) in &r { for a in &r.assets {
         let foreign = |s: &Shape| solids::has(s, &|s| matches!(s, Solid::File { .. }));
         let fine = a.parts.iter().any(|p| relay_art::sculpt::is_fine(&p.shape) || relay_art::sculpt::fine(&p.shape).is_some());
-        if a.done.is_none() || a.parts.is_empty() || fine || a.parts.iter().any(|p| foreign(&p.shape)) || !seen.insert(format!("{:?}", a.parts)) { continue }
+        if a.done.is_none() || a.parts.is_empty() || (fine && std::env::var("FINE").is_err()) || a.parts.iter().any(|p| foreign(&p.shape)) || !seen.insert(format!("{:?}", a.parts)) { continue }
         all.push((f, a));
     } }
     let most: usize = std::env::var("MOST").ok().and_then(|n| n.parse().ok()).unwrap_or(400);
@@ -497,7 +497,7 @@ fn tangents() {
         for b in 0..1 + g.next() % 3 {
             let (x, k) = (b as f32 * 3., at.len() as u32);
             at.extend([[x, 0., 0.], [x, 0., 1.]]);
-            for l in 0..1 + g.next() % 12 { at.push([x + g.f() - 0.5, g.f() + 0.1, g.f()]); let mut t = [k, k + 1, k + 2 + l]; if one(&mut g, 2) { t.swap(0, 1) } t.rotate_left(g.next() as usize % 3); tris.push(t) }
+            for l in 0..1 + g.next() % 12 { at.push([x + g.f() - 0.5, g.f() + 0.1, g.f()]); let tip = if i % 3 == 0 { k + 2 } else { k + 2 + l }; let mut t = [k, k + 1, tip]; if one(&mut g, 2) { t.swap(0, 1) } t.rotate_left(g.next() as usize % 3); tris.push(t) }
         }
         for a in (1..tris.len()).rev() { tris.swap(a, g.next() as usize % (a + 1)) }
         let mut m = Mesh::from_triangles(at, &tris);
@@ -702,4 +702,48 @@ fn small_ones() {
         }
     }
     tell(done);
+}
+
+#[test]
+#[ignore = "a measurement"]
+fn speed() {
+    let every = recipes();
+    let files = Default::default();
+    let best = |n: usize, f: &mut dyn FnMut(usize)| (0..n).map(|i| { let t = std::time::Instant::now(); f(i); t.elapsed().as_secs_f64() * 1e3 }).fold(f64::MAX, f64::min);
+    let mut ops: Vec<&Op> = vec![];
+    let mut seen = std::collections::HashSet::new();
+    for (_, r) in &every { for a in &r.assets { for p in &a.parts { let mut l = vec![]; steps(&p.shape, &mut l); for o in l { if !matches!(named(o).as_str(), "Grown" | "Forged" | "Tied" | "Vehicle" | "Fasten" | "Hat") && seen.insert(format!("{o:?}")) { ops.push(o) } } } } }
+    for kind in 0..20 { if kind != 13 { let mut g = Rng(77 * kind + 1); for _ in 0..12 { ops.push(Box::leak(Box::new(op(&mut g, kind)))) } } }
+    let mut by: BTreeMap<String, Vec<&Op>> = BTreeMap::new();
+    for o in ops { by.entry(named(o)).or_default().push(o) }
+    let mut meshes: Vec<(String, Mesh)> = every.iter().flat_map(|(_, r)| &r.assets).filter(|a| a.done.is_some() && !a.parts.is_empty()).step_by(6).filter_map(|a| Some((a.name.clone(), quiet(|| relay_art::build::assemble(a)).ok()?.ok()?.mesh))).filter(|m| m.1.faces() < 400_000).collect();
+    meshes.sort_by_key(|m| std::cmp::Reverse(m.1.faces()));
+    let mut meshes = vec![meshes[0].clone(), meshes[2].clone(), meshes[meshes.len() / 3].clone()];
+    meshes.dedup_by_key(|m| m.0.clone());
+    for threads in [1usize, 8] {
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
+        for (kind, l) in &by {
+            let r = best(5, &mut |_| pool.install(|| for o in l { let _ = std::hint::black_box(quiet(|| relay_art::model::work(o, &files))); }));
+            let c = best(5, &mut |_| for o in l { both::run(o, &files, threads as u32) });
+            println!("{kind}, {} of them, {threads} threads: Rust {r:.1} ms, C {c:.1} ms, {:.0} %", l.len(), c / r * 100.);
+        }
+        for (name, m) in &meshes {
+            for (what, collide) in [("normals, dirt, colour", Collide::No), ("with a hull", Collide::Hull), ("in pieces", Collide::Convex(8))] {
+                // Another size each time: what is shut in is remembered by the Rust, and here by neither.
+                let d = Done { collide, ..plain() };
+                let sized = |i: usize| { let mut m = m.clone(); m.transform(&Xf::scale([1. + i as f64 * 1e-3 + threads as f64 * 0.01; 3])); m };
+                let all: Vec<Mesh> = (0..3).map(sized).collect();
+                let given: Vec<_> = all.iter().map(solids::give).collect();
+                let r = best(3, &mut |i| { pool.install(|| std::hint::black_box(relay_art::finish::finish("a", relay_art::build::Assembled { mesh: all[i].clone(), mats: vec![] }, &d, &[]))); });
+                let c = best(3, &mut |i| both::finish_only(&given[i].m, &d, threads as u32));
+                println!("{name} finished, {what}, {} faces, {threads} threads: Rust {r:.1} ms, C {c:.1} ms, {:.0} %", m.faces(), c / r * 100.);
+            }
+        }
+    }
+    let m = &meshes[0].1.triangulate();
+    let uv: Vec<[f32; 2]> = m.corner_verts.iter().map(|v| { let p = m.positions[*v as usize]; [p[0] + p[2], p[1]] }).collect();
+    let r = best(5, &mut |_| { std::hint::black_box(relay_art::tex::bake::tangents(m, &uv)); });
+    let k = solids::give(m);
+    let c = best(5, &mut |_| both::tangents_only(&k.m, &uv));
+    println!("tangents, {} faces: Rust {r:.1} ms, C {c:.1} ms, {:.0} %", m.faces(), c / r * 100.);
 }

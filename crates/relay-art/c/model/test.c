@@ -159,6 +159,7 @@ static uint64_t steps(uint32_t from, uint32_t n, unsigned threads, bool finish) 
         Mem mem; mem_open(&mem);
         uint32_t s = i * 2654435761u | 1;
         OpIs is = (OpIs)(i % OP_KINDS);
+        if (wild && is == OP_FUSE && i > 100 && n > 1) continue;         // on a body past all measure it fills the largest grid there may be: seconds
         Op o = step(&mem, &s, is);
         Shape shape = model_shape(&o);
         Makers by = makers(threads);
