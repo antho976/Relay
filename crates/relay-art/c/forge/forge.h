@@ -33,3 +33,21 @@ const char *forge_make(Mem *m, const RForged *f, const ForgeNeeds *by, Mesh *out
 /// the Rust's `model::work`.
 const char *forge_tied(Mem *m, const RTie *t, const Mesh *on, const ForgeNeeds *by, Mesh *out);
 const char *forge_fastened(Mem *m, const RFasten *f, const Mesh *a, const Mesh *b, const ForgeNeeds *by, Mesh *out);
+
+// ---- a weapon with a haft, a string or a strap: what its moving parts are and where hands hold it
+typedef struct { const char *name, *on; V3 at; } ArmJoint;                  // where a moving part turns, and what it hangs on
+typedef struct { const char *name, *on; V3 at, rot; } ArmPoint;             // where a hand holds, an arrow lies, it strikes; `rot`: a hand's, whose bar is along z
+typedef struct { double t; const char *part; V3 by; } ArmTurn;              // when, which part, how far it is turned about the model's axes
+LIST(ArmTurn, ArmTurns);
+typedef struct { const char *name; double seconds; ArmTurns turns, slides; } ArmMotion;     // `slides`: those that move a part along instead
+typedef struct { const char *mat; V3 at, way; } ArmLies;
+LIST(ArmJoint, ArmJoints);
+LIST(ArmPoint, ArmPoints);
+LIST(ArmMotion, ArmMotions);
+LIST(ArmLies, ArmLiesAll);
+LIST(const char *, ArmWords);
+/// `bends`: stuffs bent by the bones nearest each point; `lies`: stuffs that are painted by where on them a place is, from where and which way.
+/// `on`: the moving parts that have anything of their own, one name for each stuff they have.
+typedef struct { ArmJoints joints; ArmPoints points; ArmMotions motions; ArmWords bends, on; ArmLiesAll lies; } ForgeWeapon;
+/// `light`: drawn as lightly as may be, to know what it has.
+const char *forge_weapon(Mem *m, const RArm *a, bool light, ForgeWeapon *out);

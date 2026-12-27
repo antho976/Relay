@@ -17,6 +17,7 @@ mod said;
 use both::{Fonts, FLAT};
 use rayon::prelude::*;
 use relay_art as art;
+use relay_mesh::math::V3;
 use relay_art::forge::{Forged, Thing};
 use relay_art::model::Op;
 use relay_art::recipe::{Shape, Solid};
@@ -45,6 +46,8 @@ extern "C" {
     fn recipe_way_RFasten() -> *const Way;
     fn forge_tied(m: *mut Mem, t: *const c_void, on: *const CMesh, by: *const Needs, out: *mut CMesh) -> *const c_char;
     fn forge_fastened(m: *mut Mem, t: *const c_void, a: *const CMesh, b: *const CMesh, by: *const Needs, out: *mut CMesh) -> *const c_char;
+    fn forge_weapon(m: *mut Mem, a: *const c_void, light: bool, out: *mut CWeapon) -> *const c_char;
+    fn recipe_way_RArm() -> *const Way;
     fn forge_hangs(t: *const c_void) -> *const c_char;
 }
 fn words(p: *const c_char) -> String { if p.is_null() { String::new() } else { unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned() } }
@@ -67,13 +70,48 @@ impl Told { fn at(&self) -> *const c_void { self.room.as_ptr().cast() } }
 
 static FELL: AtomicUsize = AtomicUsize::new(0);
 const WAITS: &str = "not in C yet";
-fn kind(t: &Thing) -> String { format!("{t:?}").chars().take(400).collect::<String>().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).take(if matches!(t, Thing::Fitting(_) | Thing::Gauge(_) | Thing::Carry(_) | Thing::Works(_) | Thing::Wood(_)) { 2 } else { 1 }).collect::<Vec<_>>().join(" ") }
+fn kind(t: &Thing) -> String { if let Thing::Arm(a) = t { return format!("Arm {} {}", a.weapon, a.kind) } format!("{t:?}").chars().take(400).collect::<String>().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).take(if matches!(t, Thing::Fitting(_) | Thing::Gauge(_) | Thing::Carry(_) | Thing::Works(_) | Thing::Wood(_)) { 2 } else { 1 }).collect::<Vec<_>>().join(" ") }
 
 /// Where two meshes' points first part, and how many do.
 fn apart(x: &relay_mesh::Mesh, y: &relay_mesh::Mesh) -> Option<String> {
     if x.positions.len() != y.positions.len() { return Some(format!("{} points, and the C {}", x.positions.len(), y.positions.len())) }
     let all: Vec<usize> = (0..x.positions.len()).filter(|&i| solids::mesh::b3(x.positions[i]) != solids::mesh::b3(y.positions[i])).collect();
     all.first().map(|&i| format!("{} of {} points, the first {i}: {:?}, and the C {:?}", all.len(), x.positions.len(), x.positions[i], y.positions[i]))
+}
+
+#[repr(C)]
+#[derive(Clone)]
+struct CJoint { name: *const c_char, on: *const c_char, at: V3 }
+#[repr(C)]
+#[derive(Clone)]
+struct CPoint { name: *const c_char, on: *const c_char, at: V3, rot: V3 }
+#[repr(C)]
+#[derive(Clone)]
+struct CTurn { t: f64, part: *const c_char, by: V3 }
+#[repr(C)]
+#[derive(Clone)]
+struct CMotion { name: *const c_char, seconds: f64, turns: List<CTurn>, slides: List<CTurn> }
+#[repr(C)]
+#[derive(Clone)]
+struct CLies { mat: *const c_char, at: V3, way: V3 }
+#[repr(C)]
+struct CWeapon { joints: List<CJoint>, points: List<CPoint>, motions: List<CMotion>, bends: List<*const c_char>, on: List<*const c_char>, lies: List<CLies> }
+/// What a weapon has besides its skins: its moving parts, where it is held, its clips.
+fn weapon(a: &art::forge::arms::Arm) -> Result<(), String> {
+    let c = told(unsafe { recipe_way_RArm() }, &format!("{a:?}"));
+    for light in [false, true] {
+        let mut mem = Mem::new();
+        let mut w: CWeapon = unsafe { std::mem::zeroed() };
+        let why = words(unsafe { forge_weapon(&mut *mem, c.at(), light, &mut w) });
+        if !why.is_empty() { return Err(why) }
+        let o = if light { a.light() } else { a.made() };
+        let turn = |l: &[art::forge::arms::Turn]| l.iter().map(|t| format!("{:?} {} {:?}", t.0, t.1, t.2)).collect::<Vec<_>>();
+        let ours = |l: &List<CTurn>| l.get().iter().map(|t| format!("{:?} {} {:?}", t.t, words(t.part), t.by)).collect::<Vec<_>>();
+        let x = [format!("{:?}", o.joints.iter().map(|j| (j.name, j.on, j.at)).collect::<Vec<_>>()), format!("{:?}", o.points.iter().map(|j| (j.name, j.on, j.at, j.rot)).collect::<Vec<_>>()), format!("{:?}", o.motions.iter().map(|m| (m.name, m.seconds, turn(&m.turns), turn(&m.slides))).collect::<Vec<_>>()), format!("{:?}", o.bends), format!("{:?}", o.lies), format!("{:?}", o.parts.iter().map(|p| p.0).collect::<Vec<_>>())];
+        let y = [format!("{:?}", w.joints.get().iter().map(|j| (words(j.name), words(j.on), j.at)).collect::<Vec<_>>()), format!("{:?}", w.points.get().iter().map(|j| (words(j.name), words(j.on), j.at, j.rot)).collect::<Vec<_>>()), format!("{:?}", w.motions.get().iter().map(|m| (words(m.name), m.seconds, ours(&m.turns), ours(&m.slides))).collect::<Vec<_>>()), format!("{:?}", w.bends.get().iter().map(|b| words(*b)).collect::<Vec<_>>()), format!("{:?}", w.lies.get().iter().map(|l| (words(l.mat), l.at, l.way)).collect::<Vec<_>>()), format!("{:?}", w.on.get().iter().map(|b| words(*b)).collect::<Vec<_>>())];
+        for (x, y) in x.iter().zip(&y) { if x != y { return Err(format!("{x}\n    and the C\n    {y}")) } }
+    }
+    Ok(())
 }
 
 /// Every part of a thing, and one there is not; how many points were held against each other.
@@ -100,6 +138,7 @@ fn hold(t: &Thing, threads: u32) -> Result<usize, String> {
             Err(e) => if e != why { return Err(format!("part {part}: {e:?}, and the C {why:?}")) },
         }
     }
+    if let Thing::Arm(a) = t { weapon(a)? }
     let mats: Vec<_> = mats.into_iter().map(|m| (m.0, m.1.to_string())).collect();
     if has != mats { return Err(format!("stuffs {mats:?}, and the C {has:?}")) }
     let hangs = words(unsafe { forge_hangs(first.at()) });

@@ -282,3 +282,8 @@ size_t charm_mats(const RCharm *c, const char *const **out);
 void charm_parts(const RCharm *c, Loft o[2]);
 double carve_usual(Text kind, double size);
 void carve_skin(const RCarving *c, unsigned threads, Loft *out);
+
+// ---- arm.c: weapons with a haft, a string or a strap (arm.h)
+#include "forge/forge.h"
+Why arm_mats(Mem *m, const RArm *a, ForgeMats *out);                        // why: something it is told by is not there
+Why arm_mesh(Mem *m, const RArm *a, uint8_t part, unsigned threads, Mesh *out);

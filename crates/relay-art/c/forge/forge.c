@@ -53,6 +53,7 @@ ForgeMats forge_mats(Mem *m, const RForgedThing *t) {
         for (size_t i = 0; i < 2; i++) if (has[i]) PUSH(m, out, (ForgeMat){(uint8_t)(n + i), FITTING[i]});
         return out;
     }
+    if (t->is == FORGED_THING_ARM) { (void)arm_mats(m, t->arm, &out); return out; }
     const char *const *all = NULL; size_t n = names(t, &all);
     for (size_t i = 0; i < n; i++) if (there(t, all[i])) PUSH(m, out, (ForgeMat){(uint8_t)i, all[i]});
     return out;
@@ -75,6 +76,7 @@ const char *forge_make(Mem *m, const RForged *f, const ForgeNeeds *by, Mesh *out
         *out = loft_mesh(&k, by->threads);
         return NULL;
     }
+    case FORGED_THING_ARM: return arm_mesh(m, t->arm, f->part, by->threads, out);
     case FORGED_THING_SWORD: blade_parts(t->sword, o); break;
     case FORGED_THING_SCABBARD: blade_scabbard(t->scabbard, o); loft_add(&o[1], &o[8], loft_places(&o[8])); break;        // one stuff, one part: its brass and the sword's
     case FORGED_THING_FITTING: fit_parts(&t->fitting, o); break;

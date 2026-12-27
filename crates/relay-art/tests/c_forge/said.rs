@@ -158,6 +158,23 @@ pub fn made_up(many: usize) -> Vec<(String, String)> {
             if run(&s).is_ok() { ran += 1; out.push(s) }
         }
     }
+    // The weapons say themselves what they may be told.
+    for (c, t) in art::forge::arms::TABLES.iter().enumerate() {
+        let of = |kind: &str, l: Vec<String>| format!("a = Asset(\"SM_M\")\na.add(forge.{}({}))\n", t.weapon, std::iter::once(format!("{kind:?}")).chain(l).collect::<Vec<_>>().join(", "));
+        let mut r = Lot(c as u64 * 311 + 9);
+        for s in t.sorts {
+            for d in art::forge::arms::DRESS { out.push(of(s.name, vec![format!("dress={d:?}")])); }
+            for (n, all) in t.words { for w in *all { out.push(of(s.name, vec![format!("{n}={w:?}"), format!("dress={:?}", art::forge::arms::DRESS[r.next() as usize % 3])])) } }
+        }
+        for _ in 0..many {
+            let share = [0.15, 0.35, 0.7][r.next() as usize % 3];
+            let mut l: Vec<String> = t.nums.iter().filter_map(|(n, lo, hi)| (r.f() < share).then(|| format!("{n}={}", r.word(Num(*lo, *hi))))).collect();
+            l.extend(t.words.iter().filter_map(|(n, w)| (r.f() < share).then(|| format!("{n}={}", r.word(Word(w))))));
+            l.push(format!("dress={:?}", art::forge::arms::DRESS[r.next() as usize % 3]));
+            if r.next() % 3 == 0 { l.push(format!("detail={}", r.word(Num(0.1, 1.6)))) }
+            out.push(of(t.sorts[r.next() as usize % t.sorts.len()].name, l));
+        }
+    }
     out.into_iter().map(|s| (s.lines().nth(1).unwrap().to_string(), s)).collect()
 }
 
