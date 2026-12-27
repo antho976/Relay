@@ -821,3 +821,109 @@ pub fn roams(what: &str, f: &Figure, r: &mut Rng, times: usize, said: &mut Said)
     }
     n
 }
+
+#[repr(C)] pub struct MadeHelp { act: ActHelp, roam: RoamHelp, of: *mut c_void, take: *const c_void, lives: *const c_void, girth: *const c_void, harness: *const c_void }
+unsafe extern "C" {
+    fn made_clip(m: M, f: *const CFigure, r: *const c_void, stage: *const c_void, done: List<CClip>, h: *const MadeHelp, out: *mut CClip, at: *mut usize, why: *mut Text) -> bool;
+    fn recipe_way_RClipRecipe() -> *const c_void;
+}
+/// A body with nothing on it that another part puts right.
+fn plain(f: &Figure) -> Figure { let mut f = faceless(f); f.girth = None; f.slides.clear(); f.hung.clear(); f.clips.clear(); f }
+fn made(what: &str, f: &Figure, r: &relay_art::recipe::ClipRecipe, done: &mut Vec<Clip>, threads: u32, said: &mut Said) -> bool {
+    use relay_art::recipe::ClipRecipe;
+    let files = relay_art::solid::Files::new();
+    let scenes = ClipRecipe { seconds: Some(0.1), acts: r.acts.iter().filter(|a| matches!(a.0, Act::Scene { .. })).cloned().collect(), ..r.clone() };
+    let Ok(stage) = act::clip(f, &scenes, &[], &files) else { return false };
+    let (mut keep, mut mem) = (Keep::default(), Mem::new());
+    let m = &mut *mem as M;
+    let cf = body(&mut keep, f);
+    let ck: Vec<CClip> = done.iter().map(|c| said_full(m, &mut keep, c)).collect();
+    let cdone = keep.list(ck);
+    let bare = said_full(m, &mut keep, &stage);
+    let none = keep.one([0u128; 16]).cast::<c_void>();
+    let stood: *const c_void = if bare.stage.is_null() { none } else { bare.stage.cast() };
+    let given = read(m, &mut keep, unsafe { recipe_way_RClipRecipe() }, r);
+    let mut helped = Helped { f, keep: Keep::default() };
+    let roam = roam_help(&mut helped, f, threads);
+    let h = MadeHelp { act: ActHelp { near: roam.near, threads, of: null_mut(), fall: null(), face: null(), stand: roam.stand }, roam, of: null_mut(), take: null(), lives: null(), girth: null(), harness: null() };
+    let label = format!("{what}: {r:?}");
+    let label: String = label.chars().take(3000).collect();
+    let Ok(a) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| act::clip(f, r, done, &files))) else { println!("PANIC {label}"); return false };
+    let (mut out, mut at, mut why): (CClip, usize, Text) = (unsafe { std::mem::zeroed() }, 0, null());
+    let ok = unsafe { made_clip(m, &cf, given, stood, cdone, &h, &mut out, &mut at, &mut why) };
+    match a {
+        Ok(c) => {
+            assert!(ok, "{label}: {}", text(why));
+            assert_eq!(c.name, text(out.name), "{label}");
+            same_whole(&label, &c, &out);
+            for (a, _) in &r.acts { *said.entry(format!("{a:?}").split(|c: char| !c.is_alphanumeric()).next().unwrap().into()).or_default() += 1 }
+            done.push(c);
+            true
+        }
+        Err(e) => { assert!(!ok, "{label}: it went, {}", e.message); assert_eq!(e.message, text(why), "{label}"); *said.entry(format!("no: {}", e.message.split_whitespace().take(5).collect::<Vec<_>>().join(" "))).or_default() += 1; false }
+    }
+}
+/// Things to stand about it, as a recipe has them.
+fn scene() -> Act {
+    static IT: std::sync::OnceLock<Act> = std::sync::OnceLock::new();
+    IT.get_or_init(|| {
+        let text = "f = Figure('A')\nf.human(tris=6000)\nf.done()\nc = f.clip('It', 1)\nc.scene({'table': solid.box((1, .5, .04), at=(0, -.62, .78)), 'cup': solid.cyl(.034, .1, at=(-.14, -.55, .85)), 'crate': solid.box((.4, .4, .3), at=(0, -.7, .15))})\n";
+        let r = relay_art::engine::Engine::default().recipe("t.star", text).unwrap_or_else(|e| panic!("{e}"));
+        r.figures[0].clips[0].acts[0].0.clone()
+    }).clone()
+}
+/// Whole clips: what a recipe might say one after another, those before it asked for by name.
+pub fn clips(what: &str, f: &Figure, r: &mut Rng, times: usize, said: &mut Said) -> usize {
+    use relay_art::recipe::ClipRecipe;
+    let f = &plain(f);
+    let beast = rig::acting::beast::is(f);
+    let k = rig::motion::scale_of(&rig::globals(&f.joints, &f.rest())) as f64;
+    let mut done: Vec<Clip> = Vec::new();
+    let mut n = 0;
+    for i in 0..times {
+        let name = if i < 2 { ["next", "Idle"][i].to_string() } else { format!("c{i}") };
+        let looped = r.below(3) == 0;
+        let long = 0.4 + 1.6 * r.f() as f64;
+        let mut acts: Vec<Act> = Vec::new();
+        let kind = if i < 2 { 0 } else { r.below(9) };
+        let things: Vec<String> = ["table", "cup", "crate"].map(String::from).into();
+        if kind == 6 || r.below(4) == 0 { acts.push(scene()) } else if r.below(5) == 0 { acts.push(Act::Scene { things: Vec::new(), floor: [None, Some(0.1)][r.below(2)] }) }
+        let before = |r: &mut Rng, done: &[Clip]| -> String { if done.is_empty() || r.below(3) > 0 { String::new() } else if r.below(20) == 0 { "nxt".into() } else { done[r.below(done.len())].name.clone() } };
+        match kind {
+            0 => for _ in 0..1 + r.below(3) { let mut p = any_play(f, r); p.start = before(r, &done); acts.push(Act::Play(Box::new(p))) },
+            1 => for _ in 0..1 + r.below(2) { let mut g = any_go(r); g.start = before(r, &done); acts.push(Act::Go(g)) },
+            2 | 3 => for _ in 0..1 + r.below(2) { let how = [rig::roam::How::Stairs, rig::roam::How::Ladder, rig::roam::How::Mantle, rig::roam::How::Hang, rig::roam::How::Swim, rig::roam::How::Fly, rig::roam::How::Vault][if beast { 5 } else { r.below(7) }]; let mut g = any_roam(r, how, k, looped, beast); g.start = before(r, &done); g.stop = before(r, &done); acts.push(Act::Roam(Box::new(g))) },
+            4 => acts.push(Act::Use { path: (r.below(12) == 0).then(|| "a.glb".to_string()), clip: (r.below(12) > 0).then(|| if done.is_empty() { "no".into() } else { done[r.below(done.len())].name.clone() }), feet: true, map: Vec::new() }),
+            5 => acts.push(Act::Polish(Box::new(rig::polish::Polish { how: rig::polish::How::Blend, names: (0..2).map(|_| if done.is_empty() { "no".into() } else { done[r.below(done.len())].name.clone() }).collect(), much: r.f() as f64, ..Default::default() }))),
+            6 => for _ in 0..1 + r.below(2) { acts.push(Act::Grab(Box::new(a_grab(f, r, long, &things)))) },
+            _ => {}
+        }
+        for q in 0..r.below(4) { acts.push(any_act(f, r, long, q)) }
+        if r.below(6) == 0 { let mut p = any_play(f, r); p.start = String::new(); acts.push(Act::Play(Box::new(p))) }
+        let seconds = if matches!(kind, 2 | 3 | 5) { (r.below(12) == 0).then_some(long) } else if kind > 6 { (r.below(4) > 0).then_some(long) } else { (r.below(2) == 0).then_some(long) };
+        let it = ClipRecipe { name, seconds, fps: [30., 24., 60.][r.below(3)], looped, acts: acts.into_iter().map(|a| (a, Default::default())).collect(), span: Default::default() };
+        if made(&format!("{what}: {i}"), f, &it, &mut done, 1 + (i % 2) as u32, said) { n += 1 }
+        if done.len() > 6 { let q = 2 + r.below(4); done.remove(q); }
+    }
+    n
+}
+/// The clips that the recipes of this tool ask for, each on its own body.
+pub fn asked(file: &str, said: &mut Said) -> (usize, usize) {
+    let e = relay_art::engine::Engine::default();
+    let mut all = (*e.recipe(file, &std::fs::read_to_string(format!("recipes/{file}")).unwrap()).unwrap()).clone();
+    for f in &mut all.figures { f.texture = None }
+    let bodies = e.figures(None, &all, &[]).unwrap_or_else(|e| panic!("{file}: {e}"));
+    let (mut n, mut left) = (0, 0);
+    for f in &all.figures {
+        let Some(b) = bodies.iter().find(|b| b.figure.name == f.name) else { continue };
+        let b = plain(&b.figure);
+        let mut done = Vec::new();
+        for (i, c) in f.clips.iter().enumerate() {
+            let mut c = c.clone();
+            // What a face does and what falls by its weight is of another part.
+            c.acts.retain(|a| !matches!(a.0, Act::Face2(_) | Act::Ragdoll(_)));
+            if made(&format!("{file}, {}: {}", f.name, c.name), &b, &c, &mut done, 1 + (i % 2) as u32, said) { n += 1 } else { left += 1; println!("not made: {} {}", f.name, c.name) }
+        }
+    }
+    (n, left)
+}
