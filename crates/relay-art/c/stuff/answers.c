@@ -243,6 +243,7 @@ static void run_ornament(const StuffFound *o, const OrnAsk *a, Batch *b, const S
     const OrnSet *set = o ? set_of(o, a->set) : NULL;
     if (!set) return;
     if (a->of->place.is == ORN_PLACE_PANELS) {
+        if (!b->at.n) return;
         bool fresh;
         Lay *lay = batch_kept(b, &KEPT_LAY, sizeof *lay, &fresh);
         if (fresh) for (size_t i = 0; i < b->p.n; i++) {
@@ -292,7 +293,7 @@ static void run_visage(const StuffFound *o, const VisageAsk *a, const Batch *b, 
 }
 
 static void run_pelt(const StuffFound *o, const PeltAsk *a, Batch *b, Floats out) {
-    static const char ROWS[8];
+    static const char ROWS[8];                  // by the row alone, as in the Rust: of two beasts in one stuff the first is asked
     const Pelt *h = a->kit->pelt ? a->kit->pelt(a->kit->bodies, a->of) : NULL;
     if (!h) { FILL(out, 0.f); return; }
     uint32_t which;
