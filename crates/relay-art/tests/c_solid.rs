@@ -13,7 +13,8 @@ mod sculpted;
 use both::{ask, give, hold, kind, List, Rng};
 use rayon::prelude::*;
 use relay_art::engine::Engine;
-use relay_art::recipe::{Shape, Solid};
+use relay_art::recipe::{Sculpt, Shape, Solid, Step};
+use relay_art::tex::field::Field;
 use relay_mesh::{Data, Domain, Mesh};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -52,7 +53,7 @@ fn tell(done: Vec<(String, Result<usize, String>)>) {
 fn what_the_recipes_ask_for() {
     // Cloth and models are the Rust's on both sides: only what is done to them is asked about.
     let files = Default::default();
-    let skip = |s: &Solid| matches!(s, Solid::Sculpt(_) | Solid::File { .. } | Solid::Body(_));
+    let skip = |s: &Solid| matches!(s, Solid::File { .. } | Solid::Body(_));
     let mut all = shapes();
     println!("{} shapes", all.len());
     if let Ok(only) = std::env::var("ONLY") { all.retain(|(n, s)| n.contains(&only) || kind(s) == only) }
@@ -272,4 +273,73 @@ fn broken_blown_up_and_spilled() {
         };
         (format!("{what}|{i}"), x.map_err(|e| format!("{what} {e}")))
     }).collect());
+}
+
+/// Any sculpting: one step or a few, coarse enough to try many.
+fn sculpting(g: &mut Rng) -> Shape {
+    let mut of = closed(g);
+    if g.next() % 5 == 0 { of = basic(g) }
+    let mut steps = vec![];
+    for _ in 0..1 + g.next() % 3 {
+        let seed = g.next() >> 4;
+        let mut r = |a: f64, b: f64| a + (b - a) * g.f() as f64;
+        let maybe = |x: f64, y: f64| (y < 0.6).then_some(x);
+        let (size, deep, share) = (maybe(r(0.01, 0.15), r(0., 1.)), maybe(r(0.001, 0.02), r(0., 1.)), r(0., 1.));
+        let grain = [None, Some(0), Some(1), Some(2)][r(0., 3.99) as usize];
+        let n = maybe(r(0., 30.), r(0., 1.)).map(|x| x as u32);
+        steps.push(match r(0., 10.99) as u32 {
+            0 => Step::Push { by: field(&mut r), marks: if r(0., 1.) < 0.5 { vec![("edge".into(), field(&mut r)), ("moss".into(), field(&mut r))] } else { vec![] } },
+            1 => Step::Mark { name: ["moss", "broken", "low"][r(0., 2.99) as usize].into(), by: field(&mut r) },
+            2 => Step::Worn { r: size, uneven: r(0., 1.), seed },
+            3 => Step::Chips { n, size, seed },
+            4 => Step::Snap { at: [r(-0.2, 0.2), r(-0.2, 0.2), r(-0.2, 0.2)], way: [r(-1., 1.), r(-1., 1.), r(-1., 1.)], rough: deep, grain, seed },
+            5 => Step::Drips { n, r: maybe(r(0.004, 0.04), r(0., 1.)), long: r(0., 1.2), pool: if r(0., 1.) < 0.5 { 0. } else { r(0.01, 0.2) }, seed },
+            6 => Step::Tooled { deep, wide: size, seed },
+            7 => Step::Pits { size, deep, share, seed },
+            8 => Step::Cracks { size, deep, share, grain, seed },
+            9 => Step::Dents { size, deep, share, seed },
+            _ => Step::Weather { what: ["stone", "wood", "metal", "clay"][r(0., 3.99) as usize].into(), age: r(0., 1.), scale: r(0.5, 2.), grain, seed },
+        });
+    }
+    let fine = (g.next() % 4 > 0).then(|| 0.01 + 0.03 * g.f() as f64);
+    solid(Solid::Sculpt(Box::new(Sculpt { of, fine, share: 1 + g.next() % 200, steps })))
+}
+fn field(r: &mut impl FnMut(f64, f64) -> f64) -> Field {
+    let of = |x: f64| Box::new(Field::Mark(["edge", "low", "broken"][x as usize].into()));
+    match r(0., 2.99) as u32 {
+        0 => Field::Num(r(-0.1, 0.1)),
+        1 => Field::Step { of: of(r(0., 2.99)), a: 0., b: r(0.1, 9.) },
+        _ => *of(r(0., 2.99)),
+    }
+}
+#[test]
+fn made_up_sculptings() {
+    let mut g = Rng(41);
+    let all: Vec<Shape> = (0..many(400)).map(|_| sculpting(&mut g)).collect();
+    let files = Default::default();
+    // Of a body with a place that is no number the Rust asks for a grid of one place and never comes back; the C says nothing is left.
+    let whole = |s: &Shape| { let Shape::Solid(x) = s else { return true }; let Solid::Sculpt(x) = &**x else { return true }; relay_art::shapes::shape_mesh(&x.of, &files).map_or(true, |m| { let ok = m.positions.iter().flatten().all(|x| x.is_finite()); if !ok { println!("left out: {s:?}") } ok }) };
+    tell(all.par_iter().enumerate().filter(|(_, s)| whole(s)).map(|(i, s)| ("sculpt".to_string(), safe(|| hold(s, &files, [1, 8][i % 2])).map_err(|e| format!("{i} {e}")))).collect());
+}
+
+#[test]
+fn grids_and_their_skins() {
+    tell((0..many(2000)).into_par_iter().map(|i| (format!("grid|{i}"), safe(|| sculpted::grids(&mut Rng(i.wrapping_mul(2_654_435_761) ^ 3), [1, 8][i as usize % 2])))).collect());
+}
+#[test]
+fn in_its_place_and_asked_before() {
+    let e = Engine::default();
+    let (mut g, mut done) = (Rng(8), vec![]);
+    for (i, (name, s)) in shapes().iter().enumerate() { done.push((format!("asked|{name} {i}"), safe(|| both::asked(s)))) }
+    for f in std::fs::read_dir("recipes").unwrap().map(|f| f.unwrap().path()).filter(|p| p.extension().is_some_and(|x| x == "star")) {
+        let Ok(r) = e.recipe("x", &std::fs::read_to_string(&f).unwrap()) else { continue };
+        for a in &r.assets { for (i, p) in a.parts.iter().enumerate() {
+            let mut m = dressed(&mut g);
+            let n = m.faces();
+            for k in ["wear", "phase"] { if g.next() % 3 == 0 { m.set_layer(k, Domain::Face, Data::F32(Arc::new((0..n).map(|_| g.f()).collect()))) } }
+            done.push((format!("placed|{}", a.name), safe(|| both::placed(&m, p, &a.name, i as u32))));
+        } }
+    }
+    for _ in 0..many(500) { let s = sculpting(&mut g); let s = step(&mut g, s); done.push(("made up".into(), safe(|| both::asked(&s)))) }
+    tell(done);
 }
