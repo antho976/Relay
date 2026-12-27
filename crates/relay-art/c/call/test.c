@@ -10,15 +10,18 @@
 // run: all ../tests/c_recipe/figure.txt
 // run: all ../tests/c_recipe/clip.txt
 // run: all ../tests/c_recipe/robots.txt
+// run: all ../tests/c_recipe/cloth.txt
 // run: spoil ../tests/c_recipe/calls.txt 6000
 // run: spoil ../tests/c_recipe/figure.txt 3000
 // run: spoil ../tests/c_recipe/clip.txt 3000
 // run: spoil ../tests/c_recipe/robots.txt 300
+// run: spoil ../tests/c_recipe/cloth.txt 3000
 // run: spoil ../tests/c_recipe/written.txt 500
 // run: spoil ../tests/c_recipe/forged.txt 3000
 // run: spoil ../tests/c_recipe/worn.txt 3000
 // threads: race ../tests/c_recipe/calls.txt 4
 // threads: race ../tests/c_recipe/worn.txt 4
+// threads: race ../tests/c_recipe/cloth.txt 4
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -123,6 +126,8 @@ static size_t run(const char *text, size_t n, bool look, const CallHelp *help) {
 /// The bodies a line speaks of, by its first letter.
 static const char *before(Line l) {
     char c = l.n > 1 && l.p[1] == '.' ? l.p[0] : 0; bool on = l.n > 11 && (!strncmp(l.p, "tex.body(h", 10) || !strncmp(l.p, "tex.body(on=h", 13)), beast = l.n > 11 && !strncmp(l.p, "tex.body(b", 10);
+    // Clothes name who wears them anywhere: `h` as a word, and not as the option `h=`.
+    for (size_t i = 1; i + 1 < l.n && !on && !c && (l.p[0] == 'c' || l.p[0] == 't'); i++) on = l.p[i] == 'h' && strchr("=( [", l.p[i - 1]) && strchr(",)].", l.p[i + 1]);
     return c == 'c' ? "h = Figure(\"SK_H\").human()\nc = h.clip(\"Own\")\n" : c == 'h' || on ? "h = Figure(\"SK_H\").human()\n" : c == 'b' || beast ? "b = Figure(\"SK_B\").beast(\"wolf\")\n"
         : c == 'r' ? "r = Figure(\"SK_R\")\n" : c == 'm' && l.n > 8 && !strncmp(l.p, "m.robot(", 8) ? "m = Figure(\"SK_M\").robot(\"drone\", tris=13000, number=\"\").clip(\"Own\", fps=10)\n" : "";
 }

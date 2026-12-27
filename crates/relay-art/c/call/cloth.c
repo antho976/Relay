@@ -273,7 +273,7 @@ CALL(do_scarf) {
     double k = tall(&b); Text at = text(&b, "round", "neck_01"); double w = call_among(s, "cloth.scarf() `w`", real(&b, "w", 0.), 0., 20.), h = over(s, real(&b, "h", 0.42 * k), "cloth.scarf() `h`");
     double folds = call_among(s, "cloth.scarf() `folds`", real(&b, "folds", within(round(h / 0.08), 2., 7.)), 1., 12.);
     if (BAD) return WRONG_;
-    return made(&b, (RCut){.is = CUT_SCARF, .scarf = NEW(RScarf, (RScarf){w, h, at, (uint32_t)folds})}, step_for((w > 0. ? w : 0.8 * k) * h, 6000.), "linen", 2.);
+    return made(&b, (RCut){.is = CUT_SCARF, .scarf = NEW(RScarf, (RScarf){w, h, at, (uint32_t)place(folds)})}, step_for((w > 0. ? w : 0.8 * k) * h, 6000.), "linen", 2.);
 }
 CALL(do_pillow) {
     UNUSED_;

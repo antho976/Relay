@@ -216,7 +216,7 @@ static void best(const Weigh *o, size_t v, Floats next, float sum, double alike,
     if (!n) return;
     const FollowFit *f = o->f;
     Ids near = AT(*f->near, v);
-    double m[TRIED * TRIED] = {0}, own[TRIED] = {0}, got[TRIED];
+    double m[TRIED * TRIED] = {0}, own[TRIED] = {0}, got[TRIED] = {0};
     V3 rest = AT(f->rest, v), each[TRIED], less[TRIED];
     for (size_t p = 0; p < o->poses.n; p++) {
         const FollowPose *q = &o->poses.p[p];
