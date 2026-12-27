@@ -5,7 +5,7 @@
 use rayon::prelude::*;
 use relay_art::engine::Engine;
 use relay_art::tex::field::{Batch, Field, Frame, Scene};
-use relay_art::tex::{bake, grain, leafage, paint, planks, scan, uv};
+use relay_art::tex::{bake, courses, grain, leafage, paint, planks, scan, sewn, uv};
 use relay_mesh::bvh::Bvh;
 use relay_mesh::math::{add, cross, mul, sub, unit, V3};
 use relay_mesh::{Data, Domain, Mesh};
@@ -83,7 +83,28 @@ extern "C" {
     fn scan_read(l: *const CScanLaid, is: u32, p: L<V3>, n: L<V3>, out: L<f32>);
     fn scan_color(l: *const CScanLaid, t: *const CTint, p: L<V3>, n: L<V3>, out: L<V3>);
     fn scan_picture(m: *mut CMem, file: *const u8, n: usize) -> CPicture;
+    fn planks_of(m: *mut CMem, mesh: *const CMesh, is: L<u8>) -> CPlanks;
+    fn plank_get(p: *const CPlanks, face: u32) -> *const CPlank;
+    fn plank_axes(w: *const CPlank, p: P3, out: *mut [V3; 3]);
+    fn plank_along(w: *const CPlank, n: P3) -> i32;
+    fn plank_end(w: *const CPlank, p: P3, n: P3) -> f32;
+    fn plank_at(w: *const CPlank, p: P3, n: P3, wide: f64) -> CBoard;
+    fn courses_of(m: *mut CMem, mesh: *const CMesh, count: usize) -> L<CCourse>;
+    fn course_at(c: *const CCourse, p: P3, n: P3, length: f32, high: f32) -> P2;
+    fn sewn_seams(m: *mut CMem, mesh: *const CMesh) -> *const c_void;
+    fn sewn_place(s: *const c_void, face: u32, share: *const f32) -> CPlace;
+    fn sewn_near(s: *const c_void, at: CPlace) -> [CNear; 3];
+    fn sewn_run(ask: *const CSewnAsk, px: f32, at: *const CPlace, near: *const [CNear; 3], out: L<f32>);
+    fn sewn_none(ask: *const CSewnAsk, out: L<f32>);
 }
+#[repr(C)] struct CPlanks { of: L<u32>, all: L<CPlank> }
+#[repr(C)] struct CPlank { mid: V3, axes: [V3; 3], size: [f32; 3], cut: bool, flat: bool, bends: bool, grooves: [L<f32>; 2], at: L<V3>, far: L<f32>, round: V3, _pad: u32, seed: u32 }
+#[repr(C)] #[derive(Clone, Copy)] struct CBoard { p: V3, seed: u32, off: f32 }
+#[repr(C)] struct CCourse { round: bool, ways: [[f32; 2]; 2], from: [f32; 2], all: [f32; 2], at: [f32; 2], low: f32, step: f32, widest: f32, up: *const f32, wide: *const f32 }
+#[repr(C)] #[derive(Clone, Copy)] struct CPlace { piece: u32, at: [f32; 2] }
+#[repr(C)] #[derive(Clone, Copy)] struct CNear { off: f32, along: f32, deep: f32, lead: bool }
+#[repr(C)] #[derive(Clone, Copy)] struct CWhat { is: u32, said: *const c_char }
+#[repr(C)] #[derive(Clone, Copy)] struct CSewnAsk { what: CWhat, kind: u32, is: u32, by: f64, length: f64, gap: f64, wide: f64, size: f64 }
 #[repr(C)] #[derive(Clone, Copy)] struct P3d([f64; 3]);
 #[repr(C)] struct CTint { has: bool, grows: bool, to: [f64; 3], earth: [f64; 3] }
 #[repr(C)] struct CScanLaid { scan: *const c_void, level: usize, turn: f32, large: f32, along: bool, shelf: *mut c_void, number: i32 }
@@ -354,4 +375,193 @@ fn every_scan_is_the_same() {
         }
     }
     assert!(unsafe { scan_number(c"nothing".as_ptr()) == -1 && scan_rough(-1) == scan::rough("nothing") && scan_plain(&tint_c(&scan::Tint::default()), -1).0 == scan::Tint::default().plain("nothing") });
+}
+
+// ------------------------------------------------------------------ boards, courses, seams
+
+fn planks_same(name: &str, m: &Mesh, is: &[bool], d: &mut Dice) -> [usize; 4] {
+    let (mut k, mut mem) = (Kept::default(), CMem::new());
+    let (mesh, yes) = (mesh_c(m, &mut k), is.iter().map(|x| u8::from(*x)).collect::<Vec<_>>());
+    let rust = planks::Planks::new(m, |f| is[f]);
+    let c = unsafe { planks_of(&mut *mem, &mesh, l(&yes)) };
+    alike(name, &rust.of, c.of.get());
+    assert_eq!(rust.all.len(), c.all.n);
+    let mut seen = [0; 4];
+    for (i, (a, b)) in rust.all.iter().zip(c.all.get()).enumerate() {
+        let what = format!("{name} plank {i}");
+        same(&what, a.axes.as_flattened(), b.axes.as_flattened());
+        same(&what, &[a.mid, a.size].concat(), &[b.mid, b.size].concat());
+        assert_eq!((a.cut, a.flat, a.seed, a.bend.is_some()), (b.cut, b.flat, b.seed, b.bends), "{what}");
+        (0..2).for_each(|k| same(&what, &a.grooves[k], b.grooves[k].get()));
+        if let Some(x) = &a.bend { same(&what, x.at.as_flattened(), b.at.get().as_flattened()); same(&what, &x.far, b.far.get()); same(&what, &x.round, &b.round); seen[1] += 1 }
+        seen[0] += 1;
+        seen[2] += usize::from(!a.grooves[0].is_empty() || !a.grooves[1].is_empty());
+        for _ in 0..30 {
+            let p = std::array::from_fn(|k| a.mid[k] + d.between(-0.7, 0.7) * a.size[0]);
+            let n = if d.below(3) == 0 { a.axes[d.below(3)] } else { unit([d.between(-1., 1.), d.between(-1., 1.), d.between(-1., 1.)]) };
+            let w = d.pick(&[planks::WIDE, planks::WHOLE, 0.05, 0.02, 0.4]);
+            let (x, y) = (a.at(p, n, w), unsafe { plank_at(b, P3(p), P3(n), w) });
+            same(&what, &[x.p[0], x.p[1], x.p[2], x.off], &[y.p[0], y.p[1], y.p[2], y.off]);
+            assert_eq!(x.seed, y.seed);
+            seen[3] += usize::from(x.off < 1.);
+            same(&what, &[a.end(p, n)], &[unsafe { plank_end(b, P3(p), P3(n)) }]);
+            let mut ways = [[0.; 3]; 3];
+            unsafe { plank_axes(b, P3(p), &mut ways) };
+            same(&what, a.axes_at(p).as_flattened(), ways.as_flattened());
+            assert_eq!(a.along(n), b.axes[unsafe { plank_along(b, P3(n)) } as usize]);
+        }
+    }
+    unsafe { assert!(plank_get(&c, u32::MAX).is_null() && (0..m.faces() as u32).all(|f| plank_get(&c, f).is_null() == rust.get(f).is_none())) }
+    seen
+}
+
+/// A bar of `k` sides that turns through `turn`, thick or thin, with a wobble.
+fn bar(d: &mut Dice) -> Mesh {
+    let (n, k, turn, r, thick) = (6 + d.below(30), 3 + d.below(12), d.between(0.1, 5.), d.between(0.05, 1.), d.between(0.005, 0.2));
+    let flat = d.pick(&[1., 1., 0.3]);
+    let (a, b) = (d.between(0., 3.), d.between(0., 3.));
+    let mut p: Vec<V3> = Vec::new();
+    for i in 0..=n { let (s, c) = (i as f32 / n as f32 * turn).sin_cos(); for j in 0..k { let (u, v) = (j as f32 / k as f32 * std::f32::consts::TAU).sin_cos(); let r = r + thick * v * flat; let q = [r * s, thick * u, r * c]; p.push([q[0] * a.cos() - q[1] * a.sin(), q[0] * a.sin() + q[1] * a.cos(), q[2] + q[0] * b]) } }
+    let f: Vec<[u32; 3]> = (0..n).flat_map(|i| (0..k).flat_map(move |j| { let (a, b) = (i * k + j, i * k + (j + 1) % k); [[a, b, b + k], [a, b + k, a + k]].map(|t| t.map(|x| x as u32)) })).collect();
+    Mesh::from_triangles(p, &f)
+}
+/// A chest with grooves cut round it.
+fn grooved(d: &mut Dice) -> Mesh {
+    let (cuts, w, long) = (1 + d.below(6), d.between(0.1, 0.7), d.between(0.3, 2.));
+    let deep = d.between(0.001, 0.02);
+    let mut rows: Vec<(f32, f32)> = vec![(0., 0.)];
+    for i in 1..=cuts { let y = i as f32 / (cuts + 1) as f32; rows.extend([(y - 0.004, 0.), (y, deep), (y + 0.004, 0.)]) }
+    rows.push((1., 0.));
+    let mut p: Vec<V3> = Vec::new();
+    for (y, i) in &rows { for (x, z) in [(-1., -1.), (1., -1.), (1., 1.), (-1., 1.)] { p.push([x * (long / 2. - i), y * w, z * (w * 0.4 - i)]) } }
+    let mut f: Vec<[u32; 3]> = vec![[0, 1, 2], [0, 2, 3]];
+    for r in 0..rows.len() as u32 - 1 { for k in 0..4 { let (a, b) = (r * 4 + k, r * 4 + (k + 1) % 4); f.extend([[a, b + 4, b], [a, a + 4, b + 4]]) } }
+    let e = (rows.len() as u32 - 1) * 4;
+    f.extend([[e, e + 2, e + 1], [e, e + 3, e + 2]]);
+    Mesh::from_triangles(p, &f)
+}
+
+#[test]
+fn every_board_is_the_same() {
+    let d = &mut Dice(21);
+    let mut sum = [0; 4];
+    let mut tell = |s: [usize; 4]| (0..4).for_each(|k| sum[k] += s[k]);
+    for r in real() {
+        tell(planks_same(&r.name, &r.mesh, &vec![true; r.mesh.faces()], d));
+        let some: Vec<bool> = (0..r.mesh.faces()).map(|f| f / 40 % 3 > 0).collect();
+        tell(planks_same(&r.name, &r.mesh, &some, d));
+    }
+    tell(planks_same("none", &real()[0].mesh, &vec![false; real()[0].mesh.faces()], d));
+    for i in 0..150 { let m = bar(d); tell(planks_same(&format!("bar {i}"), &m, &vec![true; m.faces()], d)) }
+    for i in 0..60 { let m = grooved(d); tell(planks_same(&format!("chest {i}"), &m, &vec![true; m.faces()], d)) }
+    println!("{} pieces of wood, {} bent, {} grooved, {} places near a joint", sum[0], sum[1], sum[2], sum[3]);
+    assert!(sum.iter().all(|x| *x > 30));
+}
+
+#[test]
+fn every_course_is_the_same() {
+    let d = &mut Dice(5);
+    let (mut boxes, mut rounds) = (0, 0);
+    let mut made: Vec<Mesh> = (0..40).map(|_| bar(d)).collect();
+    made.extend((0..20).map(|_| {
+        // A tower, a dome, a well: round about an upright axis.
+        let (n, k, r) = (1 + d.below(9), 8 + d.below(30), d.between(0.3, 4.));
+        let bulge = d.between(-0.8, 0.8);
+        let mut p: Vec<V3> = Vec::new();
+        for i in 0..=n { let t = i as f32 / n as f32; for j in 0..k { let (u, v) = (j as f32 / k as f32 * std::f32::consts::TAU).sin_cos(); let r = r * (1. + bulge * t * t); p.push([r * v + 3., r * u, t * 2.]) } }
+        let f: Vec<[u32; 3]> = (0..n).flat_map(|i| (0..k).flat_map(move |j| { let (a, b) = (i * k + j, i * k + (j + 1) % k); [[a, b, b + k], [a, b + k, a + k]].map(|t| t.map(|x| x as u32)) })).collect();
+        Mesh::from_triangles(p, &f)
+    }));
+    for m in real().iter().map(|r| &r.mesh).chain(&made) {
+        for count in [paint::frames(m).len(), 1, 0, 3] {
+            let (mut k, mut mem) = (Kept::default(), CMem::new());
+            let mesh = mesh_c(m, &mut k);
+            let rust = courses::of(m, count);
+            let c = unsafe { courses_of(&mut *mem, &mesh, count) };
+            assert_eq!(rust.len(), c.n);
+            for (a, b) in rust.iter().zip(c.get()) {
+                match a {
+                    courses::Courses::Box { ways, from, long } => { assert!(!b.round); same("box", &[ways[0], ways[1], *from, *long].concat(), &[b.ways[0], b.ways[1], b.from, b.all].concat()); boxes += 1 }
+                    courses::Courses::Round { at, low, step, up, wide } => {
+                        assert!(b.round);
+                        same("round", &[at[0], at[1], *low, *step], &[b.at[0], b.at[1], b.low, b.step]);
+                        unsafe { same("up", up, std::slice::from_raw_parts(b.up, 256)); same("wide", wide, std::slice::from_raw_parts(b.wide, 256)) }
+                        rounds += 1;
+                    }
+                }
+                for _ in 0..60 {
+                    let (p, n) = ([d.between(-3., 3.), d.between(-3., 3.), d.between(-1., 3.)], if d.below(4) == 0 { [0., 0., 1.] } else { unit([d.between(-1., 1.), d.between(-1., 1.), d.between(-1., 1.)]) });
+                    let (long, high) = (d.pick(&[0.22, 0.5, 3.]), d.pick(&[0.075, 0.2]));
+                    same("where", &a.at(p, n, long, high), &unsafe { course_at(b, P3(p), P3(n), long, high) }.0);
+                }
+            }
+        }
+    }
+    println!("{boxes} boxes, {rounds} round");
+    assert!(boxes > 100 && rounds > 20);
+}
+
+/// The clothes of a figure, laid out.
+fn clothes() -> &'static [(String, Mesh)] {
+    static ONE: OnceLock<Vec<(String, Mesh)>> = OnceLock::new();
+    ONE.get_or_init(|| {
+        let e = Engine::default();
+        let text = "f = Figure('SK_Man')\nf.human(masc=.1, height=1.75, tris=9000)\ns = cloth.wear('tshirt', on=f)\nf.add(s, 'Red')\nf.add(s.frill('cuff', h=.04), 'White')\nf.add(cloth.skirt(.45, on=f, folds='knife'), 'Blue')\nf.done()";
+        let r = e.recipe("t.star", text).unwrap_or_else(|e| panic!("{e}"));
+        let mut out: Vec<(String, Mesh)> = e.figures(None, &r, &[]).unwrap_or_else(|e| panic!("{e}")).into_iter().map(|o| ("the dressed one".into(), o.figure.mesh.clone())).collect();
+        // Every part of it alone too, which has edges where the whole has seams.
+        let whole = out[0].1.clone();
+        let sides = whole.f32s(sewn::SEWN).expect("sewn").to_vec();
+        let mut other = whole.clone();
+        other.set_layer(sewn::SEWN, Domain::Face, Data::F32(std::sync::Arc::new(sides.iter().enumerate().map(|(f, x)| if *x == 0. { 0. } else { [1.008, 2.0025, 3., 0.][f / 700 % 4] }).collect())));
+        out.push(("patched".into(), other));
+        out
+    })
+}
+
+#[test]
+fn every_seam_is_the_same() {
+    let d = &mut Dice(31);
+    let mut said = [0; 3];
+    for (name, m) in clothes() {
+        let (mut k, mut mem) = (Kept::default(), CMem::new());
+        let mesh = mesh_c(m, &mut k);
+        let rust = sewn::Seams::new(m).expect("seams");
+        let c = unsafe { sewn_seams(&mut *mem, &mesh) };
+        assert!(!c.is_null());
+        let on: Vec<u32> = (0..m.faces() as u32).filter(|f| rust.piece[*f as usize] != u32::MAX).collect();
+        let (mut at, mut near, mut places, mut nears) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        for i in 0..200_000 {
+            let f = if i % 9 == 0 { d.below(m.faces()) as u32 } else { d.pick(&on) };
+            let (a, b) = (d.unit(), d.unit() * d.unit());
+            let share = [a, (1. - a) * b, 1. - a - (1. - a) * b];
+            let (x, y) = (rust.place(f as usize, share), unsafe { sewn_place(c, f, share.as_ptr()) });
+            assert_eq!(x.0, y.piece);
+            same("place", &x.1, &y.at);
+            let (n, o) = (rust.near(x.0, x.1), unsafe { sewn_near(c, y) });
+            for k in 0..3 { same(&format!("{name} near {k}"), &[n[k].0, n[k].1, n[k].2], &[o[k].off, o[k].along, o[k].deep]); assert_eq!(n[k].3, o[k].lead); said[k] += usize::from(n[k].0 < 1.) }
+            at.push(x); near.push(n); places.push(y); nears.push(o);
+        }
+        for (k, kind) in [sewn::Kind::Hem, sewn::Kind::Seam, sewn::Kind::Edge].into_iter().enumerate() { for _ in 0..12 {
+            use sewn::Is;
+            let (by, long, gap, wide, size) = (d.pick(&[0., 0.0035, -0.006]), d.pick(&[0.0026, 9., 0.004]), d.pick(&[0., 0.0009]), d.pick(&[0.0006, 0.0036]), d.pick(&[0.011, 0.02, 0.0004]));
+            for (i, is) in [Is::Cloth, Is::Off, Is::In, Is::Thread { by: by as f64, long, gap, wide }, Is::Pucker { size, by: size * 1.5 }].into_iter().enumerate() {
+                let ask = CSewnAsk { what: CWhat { is: 0, said: std::ptr::null() }, kind: k as u32, is: i as u32, by: if i == 4 { size * 1.5 } else { by as f64 }, length: long, gap, wide, size };
+                let mut b = Batch::default();
+                b.px = d.pick(&[0.0001, 0.0007, 0.003, 0.01]);
+                b.sewn = at.clone();
+                let (mut r, mut o) = (vec![0f32; at.len()], vec![0f32; at.len()]);
+                sewn::run(kind, is, &b, &near, &mut r);
+                unsafe { sewn_run(&ask, b.px, places.as_ptr(), nears.as_ptr(), lm(&mut o)) };
+                same(&format!("{name} {kind:?} {is:?}"), &r, &o);
+                sewn::none(is, &mut r);
+                unsafe { sewn_none(&ask, lm(&mut o)) };
+                same("none", &r, &o);
+            }
+        } }
+    }
+    println!("near a hem {}, a seam {}, an edge {}", said[0], said[1], said[2]);
+    assert!(said.iter().all(|x| *x > 500));
+    let (mut k, mut mem) = (Kept::default(), CMem::new());
+    assert!(unsafe { sewn_seams(&mut *mem, &mesh_c(&real()[0].mesh, &mut k)) }.is_null() == sewn::Seams::new(&real()[0].mesh).is_none());
 }
