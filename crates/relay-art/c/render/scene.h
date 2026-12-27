@@ -46,7 +46,7 @@ typedef struct {
     const void *of;
     bool moves;
     size_t chars;
-    uint8_t (*of_tile)(uint8_t tile);
+    uint8_t (*of_tile)(const void *of, uint8_t tile);
     bool (*on)(const void *of, size_t which, V3 at, V3 n, uint8_t stuff, V3 color, float rough, float metal, bool whole, Charred *out);
     /// The light a ray finds on its way, and how much of what is behind gets through. `pin`: the ray from the middle of the lens, or null.
     V3 (*along)(const void *of, V3 o, V3 d, float far, float when, const V3 pin[2], float (*dim)(const void *with, float t), const void *with, float *lets);

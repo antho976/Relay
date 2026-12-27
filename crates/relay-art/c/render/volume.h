@@ -31,3 +31,6 @@ const SceneAir *volume_told(const Air *a);
 float volume_lets(const Air *a, V3 o, V3 d, float far);
 /// Along a ray: what gets through, and the light the air sends along it. `u` shifts where it looks.
 AirWay volume_along(const Air *a, V3 o, V3 d, float far, AirWho who, const float *odds, float pdf, float u);
+/// The light of all lamps that gets to `p` in the air, as much of it as goes on toward `to`, `g` of it ahead: of a scene (`RenderScene`), as
+/// `mood_mote` wants it.
+V3 volume_float(const void *scene, V3 p, V3 to, float g, uint32_t seed, uint32_t many);
