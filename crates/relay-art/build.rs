@@ -1,4 +1,4 @@
-//! Builds the C of `c/` (a trial: docs in c/README.md). Always at -O2: a debug build's cloth would take minutes.
+//! Builds the C of `c/` (a trial: src/cloth/in_c.rs). Always at -O2: a debug build's cloth would take minutes.
 fn main() {
     let mut b = cc::Build::new();
     for f in ["safe", "apart", "cloth"] { b.file(format!("c/{f}.c")); }
