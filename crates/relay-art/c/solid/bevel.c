@@ -243,6 +243,7 @@ static void break_off(void *of, size_t from, size_t to) {
             Ids mat = {0}, part = {0};
             Floats rand = {0};
             const Floats *inner = f32s(&m, "inner");
+            if (!inner) give_up("a body whose faces say not where they come from");       // shop_mesh tells it always
             SIZED(&own, mat, faces); SIZED(&own, part, faces); SIZED(&own, rand, faces);
             for (size_t f = 0; f < faces; f++) { float x = AT(*inner, f); mat.p[f] = x > 0.5f ? w->slot : u32_of((double)-x); }
             FILL(part, whole_->part);

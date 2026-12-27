@@ -343,3 +343,21 @@ fn in_its_place_and_asked_before() {
     for _ in 0..many(500) { let s = sculpting(&mut g); let s = step(&mut g, s); done.push(("made up".into(), safe(|| both::asked(&s)))) }
     tell(done);
 }
+
+/// THREADS (1): of every shape of the recipes, by what is done last; a sculpted one once, the others the best of three.
+#[test]
+#[ignore]
+fn speed() {
+    let files = Default::default();
+    let threads = std::env::var("THREADS").ok().and_then(|n| n.parse().ok()).unwrap_or(1u32);
+    let skip = |s: &Solid| matches!(s, Solid::File { .. } | Solid::Body(_) | Solid::Cloth(_) | Solid::Model(_) | Solid::Openwork(_));
+    let mut by: BTreeMap<String, (usize, [f64; 2])> = BTreeMap::new();
+    rayon::ThreadPoolBuilder::new().num_threads(threads as usize).build().unwrap().install(|| for (_, s) in shapes() {
+        if both::has(&s, &skip) { continue }
+        let fine = both::has(&s, &|s| matches!(s, Solid::Sculpt(_)));
+        let t = both::timed(&s, &files, threads, if fine { 1 } else { 3 });
+        let k = by.entry(if fine { "sculpted".into() } else { kind(&s) }).or_default();
+        *k = (k.0 + 1, [k.1[0] + t[0], k.1[1] + t[1]]);
+    });
+    for (k, (n, [a, b])) in by { println!("{k}: {n} in {:.1} ms and {:.1} ms, {:.0} %", a * 1e3, b * 1e3, b / a * 100.) }
+}

@@ -303,7 +303,7 @@ static const char *wrong(const Shape *s) {
         case SHAPE_LATHE: return !s->lathe.prof.n ? "a lathe has no outline" : !s->lathe.seg || s->lathe.seg > STEPS ? "a lathe is turned in no number of steps that can be made" : NULL;
         case SHAPE_TUBE: return !s->tube.pts.n || !s->tube.radii.n ? "a tube has no path or no radius" : !s->tube.seg || s->tube.seg > STEPS ? "a tube has no number of sides that can be made" : NULL;
         case SHAPE_LOFT:
-            if (!s->loft.loops.n) return "a loft has no loops";
+            if (!s->loft.loops.n || !s->loft.loops.p[0].n) return "a loft has no loops, or none with a point";
             for (size_t l = 1; l < s->loft.loops.n; l++) if (AT(s->loft.loops, l).n != AT(s->loft.loops, 0).n) return "a loft's loops are not of one length";
             return NULL;
         case SHAPE_MESH:

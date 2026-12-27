@@ -72,7 +72,14 @@ pub fn made(g: &mut Rng, of: &[Mesh]) -> Result<usize, String> {
             let v = Vec3::new(way[0], way[1], way[2]);
             let (x, y) = (both[i].0.clone(), both[i].1);
             let new: Vec<(Manifold, u32)> = match what {
-                0..=2 => vec![(x.boolean(&both[j].0, [OpType::Add, OpType::Subtract, OpType::Intersect][what as usize]), shop_mix(c, y, both[j].1, what))],
+                0..=2 => {
+                    let t = std::time::Instant::now();
+                    let a = x.boolean(&both[j].0, [OpType::Add, OpType::Subtract, OpType::Intersect][what as usize]);
+                    let (rust, t) = (t.elapsed(), std::time::Instant::now());
+                    let b = shop_mix(c, y, both[j].1, what);
+                    if t.elapsed().max(rust).as_secs_f32() > 3. { println!("{what} of {} and {} triangles: {} made; the Rust {rust:?}, the C {:?}", x.num_tri(), both[j].0.num_tri(), a.num_tri(), t.elapsed()) }
+                    vec![(a, b)]
+                }
                 3..=4 => vec![(x.trim_by_plane(v, at), shop_trim(c, y, way, at))],
                 5 => { let (p, q) = x.split_by_plane(v, at); let mut o = [0; 2]; shop_split(c, y, way, at, o.as_mut_ptr()); vec![(p, o[0]), (q, o[1])] }
                 6 => vec![(x.convex_hull(), shop_hull(c, y))],

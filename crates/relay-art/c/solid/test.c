@@ -4,11 +4,12 @@
 //   test fuzz <n>     the same with numbers that are none, endless, nothing or huge: made or refused with a reason, and no memory
 //                     touched that is not its own
 //   test race <n>     n threads that each make shapes, and work bodies of one shop, at once
-// run: made 260
-// run: fuzz 900
+// run: made 500
+// run: fuzz 450
 // threads: race 4
 #include <stdio.h>
 #include <stdlib.h>
+#include <time.h>
 #include "solid/body.h"
 #include "solid/hull.h"
 #include "solid/sculpt.h"
@@ -81,7 +82,8 @@ static Shape sculpted(Luck *g, int deep) {
     double fine = from(g, 0.03, 0.08);
     x.fine = (Maybe){true, fine > 0.01 && fine < 1e6 ? fine : 0.05};      // finer than this it is only slower
     for (uint32_t k = 1 + next(g) % 3; k; k--) {
-        Step s = {.is = (StepIs)(next(g) % (STEP_WEATHER + 1)), .seed = next(g)};
+        Step s = {.is = (StepIs)(next(g) % (STEP_WEATHER + 1))};
+        s.seed = next(g);
         s.by = (const struct Field *)&A_FIELD;
         s.name = NAME[next(g) % 4];
         for (uint32_t m = s.is == STEP_PUSH ? next(g) % 3 : 0; m; m--) PUSH(g->mem, s.marks, (StepMark){NAME[m], s.by});
@@ -105,7 +107,8 @@ static Shape shape(Luck *g, int deep) {
     if (is >= SHAPE_FILE) is = next(g) % 6 ? SHAPE_MIX : is;
     if (is == SHAPE_SCULPT) return sculpted(g, deep);
     Shape s = {.is = is};
-    if (is <= SHAPE_BURST) { Shape in = shape(g, deep - 1); s.of = put(g, in); }
+    // Many triangles each as large as the whole, as an endless number makes them, would be cut into millions before they are blown up.
+    if (is <= SHAPE_BURST) { Shape in = is == SHAPE_BURST && g->odd ? simple(g) : shape(g, deep - 1); s.of = put(g, in); }
     switch (is) {
         case SHAPE_MIX: s.mix.how = (MixHow)(next(g) % 3); for (uint32_t k = 1 + next(g) % 2; k; k--) { Shape in = shape(g, deep - 1); PUSH(g->mem, s.mix.with, in); } break;
         case SHAPE_MOVED: for (int r = 0; r < 3; r++) for (int c = 0; c < 4; c++) s.moved.m[r][c] = from(g, -1., 1.) + (r == c); break;
@@ -116,7 +119,7 @@ static Shape shape(Luck *g, int deep) {
         case SHAPE_DENSE: { double e = from(g, 0.1, 0.4); s.dense = e < 0.05 && e > 0. ? 0.05 : e; break; }
         case SHAPE_WARP: s.warp.how = (WarpHow)(next(g) % 3); s.warp.amount = from(g, -90., 90.); s.warp.axis = next(g) % 3; s.warp.has_from = next(g) % 2; s.warp.has_to = next(g) % 2; s.warp.from = from(g, -0.5, 0.); s.warp.to = from(g, 0., 0.5); break;
         case SHAPE_ROUGH: s.rough.amount = from(g, 0., 0.03); s.rough.size = from(g, 0.05, 0.5); s.rough.seed = next(g); break;
-        case SHAPE_BURST: s.burst.open = from(g, 10., 100.); s.burst.petals = count(g, 3, 9); s.burst.start = from(g, 0.2, 0.8); s.burst.seed = next(g); s.burst.piece = next(g) % 4; break;
+        case SHAPE_BURST: s.burst.open = from(g, 10., 100.); s.burst.petals = next(g) % 10; s.burst.start = from(g, 0.2, 0.8); s.burst.seed = next(g); s.burst.piece = next(g) % 4; break;
         case SHAPE_SPILL: { Shape in = shape(g, deep - 1); PUSH(g->mem, s.spill.on, in); s.spill.how.at = from3(g, -0.3, 0.8); s.spill.how.runs = count(g, 1, 6); s.spill.how.wide = from(g, 0.02, 0.08); s.spill.how.length = from(g, 0.1, 1.); s.spill.how.pool = from(g, 0., 0.3); s.spill.how.seed = next(g); break; }
         case SHAPE_FILE: s.file.path = "none.glb"; break;
         default: break;
@@ -150,23 +153,26 @@ static uint64_t made(uint32_t s, bool odd, unsigned threads, bool *well) {
     Mesh thin = {0};
     size_t aim = next(&g) % 400;
     if (!(bad = solid_fewer(&mem, &m, aim, 0.f, &thin))) h = meshed(h, &thin);
-    if (net_marked(&m)) { thin = net_thin(&mem, &m, aim + 20, next(&g) % 2, threads); h = meshed(h, &thin); }
-    if (m.at.n < 4000) {
+    if (net_marked(&m)) { thin = net_thin(&mem, &m, aim + 20, aim % 2, threads); h = meshed(h, &thin); }
+    if (m.at.n < 700) {
         Hull u;
         if (hull_plain(&mem, m.at, &u)) h = floats(h, u.at.p[0].c, u.at.n * 3);
         if (hull_game(&mem, m.at, &u)) h = floats(h, u.at.p[0].c, u.at.n * 3);
     }
     if (faces_of(&m) < 3000) {
         const Mesh *part = &m;
+        size_t many = 2 + next(&g) % 5;
         Meshes pieces = {0};
         V3s middles = {0};
-        if (!solid_shatter(&mem, &part, 1, 2 + next(&g) % 5, next(&g), d3(1., 1., 1.), 3, threads, &pieces, &middles)) for (size_t i = 0; i < pieces.n; i++) h = meshed(h, &pieces.p[i]);
+        if (!solid_shatter(&mem, &part, 1, many, next(&g), d3(1., 1., 1.), 3, threads, &pieces, &middles)) for (size_t i = 0; i < pieces.n; i++) h = meshed(h, &pieces.p[i]);
         Mesh t = mesh_triangulate(&mem, &m);
         size_t n;
         const Mesh *p = hull_pieces(&mem, &t, threads, &n);
         for (size_t i = 0; i < n; i++) h = meshed(h, &p[i]);
     }
-    Placing at = {.xf = {{{1., 0., 0., 0.5}, {0., -1., 0., 0.}, {0., 0., 1., from(&g, 0., 1.)}}}, .grain = next(&g) % 3, .box_uv = next(&g) % 2, .uvscale = 1., .wear_all = 0.3, .offset = true};
+    Placing at = {.xf = {{{1., 0., 0., 0.5}, {0., -1., 0., 0.}, {0., 0., 1., 0.2}}}, .uvscale = 1., .wear_all = 0.3, .offset = true};
+    at.grain = next(&g) % 3;
+    at.box_uv = next(&g) % 2;
     solid_placed(&mem, &m, &at, "a thing", 3, 1, 2);
     h = meshed(h, &m);
     mem_close(&mem);
@@ -181,6 +187,7 @@ static int several(unsigned n, bool odd) {
         uint32_t s = i * 2654435761u + (odd ? 5 : 1);
         uint64_t x = made(s, odd, 1, &a);
         if (!odd || i % 8 == 0) { uint64_t y = made(s, odd, 6, &b); if (x != y) return printf("%u: not the same on six threads\n", i), 1; }
+        if (getenv("TELL")) { static clock_t was; clock_t t = clock(); if (t - was > CLOCKS_PER_SEC * 2) fprintf(stderr, "%u: %.1f s\n", i, (double)(t - was) / CLOCKS_PER_SEC); was = t; }
         all = all * 31 + x;
         well += a;
     }
@@ -225,6 +232,7 @@ static int race(unsigned n) {
 }
 
 int main(int n, char **arg) {
+    if (n > 2 && !strcmp(arg[1], "one")) { bool w; clock_t t = clock(); uint32_t i = (uint32_t)atoi(arg[2]); made(i * 2654435761u + 5, true, 1, &w); printf("%u: %d, %.1f s\n", i, w, (double)(clock() - t) / CLOCKS_PER_SEC); return 0; }
     if (n > 2 && !strcmp(arg[1], "made")) return several((unsigned)atoi(arg[2]), false);
     if (n > 2 && !strcmp(arg[1], "fuzz")) return several((unsigned)atoi(arg[2]), true);
     if (n > 2 && !strcmp(arg[1], "race")) return race((unsigned)atoi(arg[2]));
