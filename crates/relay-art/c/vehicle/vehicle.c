@@ -1,0 +1,85 @@
+#include "vehicle/coat.h"
+#include "vehicle/parts.h"
+
+static const VehicleKind KINDS[] = {
+    {"car", {"hatchback"}},
+    {"pickup", {"pickup truck"}},
+    {"truck", {"lorry"}},
+    {"motorbike", {"motorcycle", "bike"}},
+    {"armoured", {"armored", "carrier", "apc"}},
+    {"rowboat", {"rowing boat"}},
+    {"ship", {"sailing ship"}},
+    {"hovercraft", {NULL}},
+    {"spaceship", {"starfighter"}},
+};
+enum { MANY = sizeof KINDS / sizeof *KINDS };
+/// How many triangles each has as it is meant, and what draws it.
+static const struct { uint32_t tris; void (*draw)(Craft *); } HOW[MANY] = {{149000, car_hatchback}, {140000, car_pickup}, {148000, truck_lorry}, {72000, bike_motorbike}, {118000, carrier_carrier}, {46000, boat_rowing}, {171000, ship_sailing}, {107000, hover_hovercraft}, {147000, starship_whole}};
+
+static size_t find(Text kind) { for (size_t i = 0; i < MANY; i++) if (recipe_is(kind, KINDS[i].name)) return i; return MANY; }
+/// Its kind as a word of this part's; one it does not know is no word.
+static const char *word(Text kind) { size_t i = find(kind); return i < MANY ? KINDS[i].name : ""; }
+static uint32_t meant(Text kind) { size_t i = find(kind); return i < MANY ? HOW[i].tris : 60000; }
+
+const VehicleKind *vehicle_kinds(size_t *n) { *n = MANY; return KINDS; }
+const char *vehicle_kind(Text name) {
+    for (size_t i = 0; i < MANY; i++) {
+        if (recipe_is(name, KINDS[i].name)) return KINDS[i].name;
+        for (size_t k = 0; k < 3 && KINDS[i].other[k]; k++) if (recipe_is(name, KINDS[i].other[k])) return KINDS[i].name;
+    }
+    return NULL;
+}
+uint32_t vehicle_usual(Text kind) { uint32_t n = meant(kind); return n < 130000 ? n : 130000; }
+
+Craft *vehicle_drawn(Mem *mem, Text kind, double coarse) {
+    size_t cap = 0, i = find(kind);
+    Craft *b = mem_grow(mem, NULL, &cap, 1, sizeof *b);
+    *b = craft_new(mem, coarse);
+    HOW[i < MANY ? i : 0].draw(b);
+    return b;
+}
+
+Craft *vehicle_built(Mem *mem, const RVehicleSpec *s) {
+    double want = (double)(s->tris ? s->tris : 1), few = (double)meant(s->kind) / want;
+    // Up to a third can go by thinning what is not seen first; only past that is it drawn with fewer points.
+    double coarse = few < 1. ? most(sqrt(few), 0.5) : within(sqrt(few / 1.5), 1., 2.2);
+    Craft *b = vehicle_drawn(mem, s->kind, coarse);
+    while ((double)craft_tris(b) > want * 1.55 && coarse < 2.2) { coarse = least(coarse * 1.4, 2.2); b = vehicle_drawn(mem, s->kind, coarse); }
+    if (s->wrecked) wreck_of(b, word(s->kind), s->seed);
+    size_t n = craft_tris(b);
+    b->share = least(want * 1.05 / (double)(n ? n : 1), 1.);
+    return b;
+}
+VehicleBones vehicle_bones(const Craft *b) { return b->bones; }
+VehiclePoints vehicle_points(const Craft *b) { return b->points; }
+size_t vehicle_parts(const Craft *b) { return b->parts.n; }
+VehiclePart vehicle_part(const Craft *b, size_t part, Text kind, RVehicleState state) {
+    const Part *p = AT(b->parts, part);
+    return (VehiclePart){p->bone, vehicle_called(word(kind), state, p->of), p->s.t.n, p->of == WOOD || p->of == DECK};
+}
+RClipRecipes vehicle_clips(Mem *mem, const Craft *b, Text kind, RSpan span) { return vehicle_moves(mem, b, word(kind), span); }
+
+const char *vehicle_mesh(Mem *mem, const Craft *b, size_t part, Fewer fewer, void *of, Mesh *out) {
+    if (part >= b->parts.n) return "no such part";
+    const Part *p = AT(b->parts, part);
+    size_t n = p->s.t.n, bone = 0;
+    if (!n) return "there is nothing of it in that stuff";
+    *out = shell_mesh(mem, &p->s);
+    // Little things keep all they have: there is nothing in them to spare.
+    double share = craft_share_of(b, p->of);
+    if (share <= 0.97 && n >= 40) {
+        size_t want = place((double)n * share);
+        Mesh thin;
+        if (fewer(of, mem, out, want > 24 ? want : 24, &thin)) *out = thin;
+    }
+    // Points at one place are joined when a model is finished, and what is joined cannot move apart: what hangs on each bone stands a
+    // few thousandths of a millimetre from the rest.
+    while (!craft_is(AT(b->parts, bone)->bone, p->bone)) bone++;
+    for (size_t i = 0; i < out->at.n; i++) { V3 *at = &AT(out->at, i); at->c[0] += (float)bone * 4e-6f; at->c[1] += (float)bone * 3e-6f; }
+    return NULL;
+}
+
+const RVehiclePiece *vehicle_of(const RShape *s) {
+    while (s->is == SHAPE_SOLID && s->solid->is == SOLID_MOVED) s = &s->solid->moved.of;
+    return s->is == SHAPE_SOLID && s->solid->is == SOLID_MODEL && s->solid->model->is == OP_VEHICLE ? &s->solid->model->vehicle : NULL;
+}

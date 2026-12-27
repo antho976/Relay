@@ -1,0 +1,40 @@
+// src/shelf.rs, src/tex/shelf.rs and what of src/cache.rs keeps the disk in C: what took long to make, kept in a folder under a BLAKE3 key of
+// all it was made from. A file's name begins with the build of the program that wrote it, so none reads what another build left, the Rust's
+// neither; its last 32 bytes are the BLAKE3 of the rest, so one that is cut short or changed is not read and the thing is made anew.
+#pragma once
+#include <stdatomic.h>
+#include "file/bytes.h"
+#include "other/blake3/blake3.h"
+
+typedef struct { uint8_t b[32]; } ShelfKey;
+/// `dir`: NULL for nowhere. `worth`: what took so many milliseconds is written down. `cap`: how many bytes the folder may hold.
+typedef struct { const char *dir; double worth; uint64_t cap; _Atomic uint64_t since; } Shelf;
+#define SHELF_WORTH 250.
+#define SHELF_CAP ((uint64_t)4096 << 20)
+/// The largest thing that is kept.
+#define SHELF_MOST ((size_t)320 << 20)
+
+/// What names a thing: BLAKE3 of the bytes told.
+ShelfKey shelf_key(const void *of, size_t n);
+/// Another thing found out of the one with this key.
+ShelfKey shelf_key_with(const ShelfKey *k, const void *of, size_t n);
+/// The build of this program: its file's size and when it was written.
+uint64_t shelf_build(void);
+/// What lies there of this kind and key, without its check; false when nothing does, or it is not whole. It counts as used now.
+bool shelf_get(Mem *m, const Shelf *s, const char *kind, const ShelfKey *key, Bytes *out);
+/// Writes it down, or does not: that is no matter but of time. Every so often the folder is trimmed after.
+void shelf_put(Shelf *s, const char *kind, const ShelfKey *key, const Bytes *b);
+/// Holds a folder within `cap` bytes, what was used longest ago gone first, and the `.glb` files earlier versions left at its top. How many
+/// files went, and how many bytes.
+size_t shelf_trim(const char *dir, uint64_t cap, uint64_t *freed);
+
+// ---- lists as bytes, each with its length before it
+typedef struct { const uint8_t *p; size_t n; } ShelfRead;
+void shelf_list(Mem *m, Bytes *to, const void *p, size_t n, size_t size);
+/// The next of them, of things so large; false when it is not all there. NULL for none at all.
+bool shelf_next(Mem *m, ShelfRead *r, size_t size, void **p, size_t *n);
+#define SHELF_LIST(m, to, list) do { __auto_type l_ = (list); shelf_list(m, to, l_.p, l_.n, sizeof *l_.p); } while (0)
+#define SHELF_NEXT(m, r, list) ({ __auto_type l_ = &(list); void *p_ = NULL; size_t n_ = 0; bool ok_ = shelf_next(m, r, sizeof *l_->p, &p_, &n_); l_->p = p_; l_->n = l_->cap = n_; ok_; })
+#define SHELF_ONE(m, to, x) bytes_put(m, to, &(x), sizeof(x))
+#define SHELF_THAT(r, x) shelf_that(r, &(x), sizeof(x))
+bool shelf_that(ShelfRead *r, void *to, size_t n);

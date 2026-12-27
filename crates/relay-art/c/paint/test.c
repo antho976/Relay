@@ -1,0 +1,379 @@
+// The machinery of the textures by itself, with no Rust round it, for the tools that find memory errors and threads that clash (check.sh).
+//   test all          models with everything a coat can ask painted whole, again in other colours and heights, from the disk and over spoilt files,
+//                     on one thread and on eight: the same to the last bit, and it prints a number of what came out
+//   test fuzz <n>     n models, layouts and coats spoilt at random: painted, or refused with a reason
+//   test race <n>     n threads that paint with one store of what was found out, and one folder
+// run: all
+// run: fuzz 400
+// threads: race 4
+#include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
+#include <sys/stat.h>
+#include <dirent.h>
+#include "file/png.h"
+#include "paint/again.h"
+#include "paint/apply.h"
+
+static uint32_t next(uint32_t *s) { *s = *s * 1664525u + 1013904223u; return *s >> 8; }
+static float real(uint32_t *s) { return (float)next(s) / 16777216.f; }
+static uint64_t hashed(uint64_t h, const void *p, size_t n) { const uint8_t *b = p; for (size_t i = 0; i < n; i++) h = (h ^ b[i]) * 1099511628211u; return h; }
+#define SAY(...) do { printf(__VA_ARGS__); exit(1); } while (0)
+
+// ---- a model: balls and boxes, each a part of its own
+static void quad(Mem *m, Tris *t, uint32_t a, uint32_t b, uint32_t c, uint32_t d) { PUSH(m, *t, (Tri){{a, b, c}}); PUSH(m, *t, (Tri){{a, c, d}}); }
+static Mesh model(Mem *m, uint32_t parts, uint32_t round_, float out) {
+    V3s at = {0}, normal = {0};
+    Tris tris = {0};
+    Ids mat = {0}, part = {0}, leaf = {0}, close = {0};
+    Floats seen = {0}, mark = {0};
+    for (uint32_t p = 0; p < parts; p++) {
+        uint32_t from = (uint32_t)at.n, rows = p % 2 ? 1 : round_, had = (uint32_t)tris.n;
+        V3 mid = v3((float)p * 0.3f, 0.f, 0.f);
+        if (p % 2) {
+            for (int k = 0; k < 8; k++) PUSH(m, at, add(mid, v3(k & 1 ? 0.1f + out : -0.1f - out, k & 2 ? 0.08f + out : -0.08f - out, k & 4 ? 0.12f + out : -0.12f - out)));
+            static const uint32_t SIDE[6][4] = {{0, 2, 3, 1}, {4, 5, 7, 6}, {0, 1, 5, 4}, {2, 6, 7, 3}, {0, 4, 6, 2}, {1, 3, 7, 5}};
+            for (int k = 0; k < 6; k++) quad(m, &tris, from + SIDE[k][0], from + SIDE[k][1], from + SIDE[k][2], from + SIDE[k][3]);
+        } else {
+            uint32_t round2 = rows * 2;
+            for (uint32_t j = 0; j <= rows; j++) for (uint32_t i = 0; i < round2; i++) {
+                float a = (float)i / (float)round2 * 6.2831853f, b = (float)j / (float)rows * 3.1415927f;
+                PUSH(m, at, add(mid, mul(v3(sinf(b) * cosf(a), sinf(b) * sinf(a), -cosf(b)), 0.12f + out)));
+            }
+            for (uint32_t j = 0; j < rows; j++) for (uint32_t i = 0; i < round2; i++) {
+                uint32_t a = from + j * round2 + i, b = from + j * round2 + (i + 1) % round2;
+                quad(m, &tris, a, b, b + round2, a + round2);
+            }
+        }
+        for (size_t f = had; f < tris.n; f++) { PUSH(m, mat, p % 3); PUSH(m, part, p); PUSH(m, leaf, p % 2); PUSH(m, close, p % 4); PUSH(m, seen, p % 5 == 4 ? 0.5f : 1.f); }
+    }
+    for (size_t i = 0; i < at.n; i++) PUSH(m, mark, fabsf(sinf(at.p[i].c[0] * 40.f)));
+    Mesh mesh = mesh_of_tris(m, at, tris);
+    for (size_t c = 0; c < mesh.corners.n; c++) PUSH(m, normal, unit(face_way(&mesh, c / 3)));
+    Data d = {.kind = OF_U32, .u32 = mat};
+    mesh_set(m, &mesh, "mat", BY_FACE, &d);
+    d.u32 = part; mesh_set(m, &mesh, "part", BY_FACE, &d);
+    d.u32 = leaf; mesh_set(m, &mesh, "leaf", BY_FACE, &d);
+    d.u32 = close; mesh_set(m, &mesh, "close", BY_FACE, &d);
+    d = (Data){.kind = OF_F32, .f32 = seen}; mesh_set(m, &mesh, "seen", BY_FACE, &d);
+    d.f32 = mark; mesh_set(m, &mesh, "mark:use", BY_POINT, &d);
+    d = (Data){.kind = OF_V3, .v3 = normal}; mesh_set(m, &mesh, "normal", BY_CORNER, &d);
+    return mesh;
+}
+
+// ---- its paint
+typedef struct { Mem *m; uint32_t r; bool bad; } Lot;
+/// A number that may be none, nothing, or far too large.
+static double num(Lot *l, double x) {
+    if (!l->bad || next(&l->r) % 12) return x;
+    static const double BAD[8] = {0., -1., 1e30, -1e30, NAN, INFINITY, 1e-30, 1e9};
+    return BAD[next(&l->r) % 8];
+}
+static D3 place_(Lot *l) { double x = num(l, (double)real(&l->r) * 0.6 - 0.1), y = num(l, (double)real(&l->r) * 0.3 - 0.15), z = num(l, (double)real(&l->r) * 0.3 - 0.15); return d3(x, y, z); }
+static const PaintWay *way(Lot *l) {
+    PaintWay *w;
+    size_t cap = 0;
+    w = mem_grow(l->m, NULL, &cap, 1, sizeof *w);
+    for (uint32_t s = 0, n = 1 + next(&l->r) % 2; s < n; s++) {
+        Strand run = {0};
+        D3 mid = place_(l);
+        for (uint32_t i = 0, k = (l->bad ? 0 : 2) + next(&l->r) % 4; i < k; i++) { D3 p = place_(l); PUSH(l->m, run, (On){.out = next(&l->r) % 2, .at = next(&l->r) % 2 ? mid : p, .dir = dsub(p, mid)}); }
+        PUSH(l->m, w->of, run);
+    }
+    return w;
+}
+static Field field(Lot *l, int deep) {
+    static const double WIDE[4] = {0.002, 0.004, 0.01, 0.03};
+    uint32_t k = next(&l->r);
+    double wide = num(l, WIDE[next(&l->r) % 4]);
+    if (deep > 0 && k % 3) {
+        Field of = field(l, deep - 1);
+        switch (next(&l->r) % 5) {
+            case 0: { double a = num(l, 0.2), b = num(l, 0.7); return field_step(l->m, of, a, b); }
+            case 1: return field_pow(l->m, of, num(l, 1.5));
+            case 2: { D2s c = {0}; for (int i = 0; i < 3; i++) { double x = num(l, i * 0.5), y = num(l, (double)real(&l->r)); PUSH(l->m, c, (D2){{x, y}}); } return field_curve(l->m, of, c); }
+            default: { How h = next(&l->r) % 5; return field_op(l->m, h, of, field(l, deep - 1)); }
+        }
+    }
+    switch (next(&l->r) % 16) {
+        case 0: return rim_field(l->m, wide, false);
+        case 1: return rim_field(l->m, wide, true);
+        case 2: case 3: return (Field){.is = F_LINE, .k = next(&l->r) % 3, .line = way(l)};
+        case 4: { Field f = {.is = F_STITCH, .line = way(l), .stitch = {0.006, 0.003, 0.002, 0.004}}; f.b = num(l, 0.); f.stitch = (Stitch){num(l, 0.006), 0.003, 0.002, 0.004}; return f; }
+        case 5: {
+            size_t cap = 0;
+            Stamp *s = mem_grow(l->m, NULL, &cap, 1, sizeof *s);
+            *s = (Stamp){.at = place_(l), .up = d3(0., 0., num(l, 1.)), .dir = d3(0., num(l, -1.), 0.1), .has = next(&l->r) % 2, .size = {{num(l, 0.1), num(l, 0.07)}}, .ring = num(l, 0.), .soft = num(l, 0.001), .deep = num(l, 0.05)};
+            return (Field){.is = F_STAMP, .stamp = s};
+        }
+        case 6: return (Field){.is = F_RAISED, .a = wide, .b = num(l, 0.0005)};
+        case 7: return (Field){.is = F_SUNK, .a = wide, .b = num(l, 0.0005)};
+        case 8: return (Field){.is = F_EDGE, .a = wide};
+        case 9: return (Field){.is = F_THIN, .a = wide};
+        case 10: { Field f = {.is = F_BESIDE, .a = wide}; PUSH(l->m, f.mats, next(&l->r) % 4); return f; }
+        case 11: return field_mark("use");
+        case 12: return field_num(num(l, (double)real(&l->r)));
+        case 13: return (Field){.is = F_PROUD, .a = wide};
+        default: {
+            uint32_t kind = next(&l->r) % P_KINDS;
+            Pattern p = pattern_new(kind, num(l, 0.02));
+            p.seed = next(&l->r) % 9;
+            p.laid = next(&l->r) % 3;
+            p.stretch[0] = num(l, p.stretch[0]);
+            return (Field){.is = F_NOISE, .noise = p};
+        }
+    }
+}
+static const Field *some(Lot *l, int deep, uint32_t of, uint32_t n) {
+    Fields f = {0};
+    if (next(&l->r) % of) return NULL;
+    for (uint32_t i = 0; i < n; i++) { Field x = field(l, deep); PUSH(l->m, f, x); }
+    return f.p;
+}
+static Paint paint_of(Lot *l) {
+    double a = num(l, (double)real(&l->r)), b = num(l, (double)real(&l->r)), c = num(l, (double)real(&l->r));
+    if (next(&l->r) % 2) return (Paint){.is = PAINT_ONE, .one = d3(a, b, c)};
+    Paint p = {.is = PAINT_RAMP, .field = field(l, 1)};
+    PUSH(l->m, p.colours, d3(a, b, c)); PUSH(l->m, p.colours, d3(c, a, b));
+    return p;
+}
+static Coat coat(Lot *l) {
+    Coat c = {.color = paint_of(l), .fill = num(l, 0.5)};
+    c.rough = some(l, 1, 2, 1); c.metal = some(l, 0, 4, 1); c.mask = some(l, 2, 2, 1); c.alpha = some(l, 1, 6, 1); c.lean = some(l, 0, 6, 3);
+    const Field *h = some(l, 1, 2, 1);
+    if (h) { Fields f = {0}; PUSH(l->m, f, field_times(l->m, *h, 0.0015)); c.height = f.p; }
+    if (next(&l->r) % 6 == 0) c.glow = paint_of(l);
+    if (next(&l->r) % 4 == 0) c.level = num(l, 0.01);
+    c.multiply = next(&l->r) % 4 == 0;
+    if (next(&l->r) % 2) { c.grain = (uint8_t)(next(&l->r) % 30); c.grain_scale = num(l, 1.); }
+    return c;
+}
+static Sheet sheet(Lot *l, uint32_t size) {
+    static const char *const NAME[3] = {"Wood", "Iron", "Coat_laced_x"};
+    Sheet t = {.size = size, .margin = 2 + next(&l->r) % 5, .grain = num(l, 1.), .out = next(&l->r) % 5, .green = next(&l->r) % 2, .lightmap = next(&l->r) % 4 == 0};
+    for (int i = 0; i < 3; i++) { Mat m = {.name = NAME[i]}; for (uint32_t k = 0, n = 1 + next(&l->r) % 3; k < n; k++) { Coat c = coat(l); PUSH(l->m, m.coats, c); } PUSH(l->m, t.mats, m); }
+    if (next(&l->r) % 2) { Coat c = coat(l); PUSH(l->m, t.over, c); }
+    if (next(&l->r) % 3 == 0) { SheetSet s = {.name = "Head", .size = size / 2 > 0 ? size / 2 : 1, .margin = 2}; PUSH(l->m, s.mats, NAME[1]); PUSH(l->m, t.sets, s); }
+    if (next(&l->r) % 4 == 0) PUSH(l->m, t.dense, (Dense){"Wood", num(l, 2.)});
+    if (next(&l->r) % 4 == 0) t.cage = num(l, 0.02);
+    return t;
+}
+
+// ---- what the parts above would answer: no more than that each is called
+static FineMark one_of(const FineOf *all, size_t n) { return n ? (FineMark){{all[0].tile, all[n - 1].tile}, (uint8_t)(n * 40)} : (FineMark){{0, 0}, 0}; }
+static bool fine_of(void *of, Mem *m, const FineAsk *ask, Bytes *png) { (void)of; size_t n = ask->ask->side / 2; if (n) *png = paint_png(m, (const uint8_t *)ask->marks.p, n * 3, n, PNG_GREY, false); return n > 0; }
+static bool grain_of(const void *found, uint32_t face, V3 at, V3 n, Grain *out) { (void)found; (void)at; *out = (Grain){{{{0.f, 0.f, 1.f}}, {{1.f, 0.f, 0.f}}, n}, false}; return face % 2; }
+static const Stuffs STUFFS = {.mark = one_of, .fine = fine_of, .grain = grain_of};
+
+static uint64_t hash_maps(uint64_t h, const Maps *p) {
+    h = hashed(h, p->material, strlen(p->material));
+    for (size_t i = 0; i < p->files.n; i++) h = hashed(h + p->files.p[i].is, p->files.p[i].png.p, p->files.p[i].png.n);
+    const Said *s = &p->said;
+    float f[8] = {s->coverage, s->stretch, s->worst_stretch, s->px_per_m, s->mean, s->dark, s->light, s->memory_mb};
+    size_t n[4] = {s->pieces, s->overlaps, s->outside, s->notes.n};
+    h = hashed(hashed(h, f, sizeof f), n, sizeof n);
+    for (size_t i = 0; i < s->notes.n; i++) h = hashed(h, s->notes.p[i], strlen(s->notes.p[i]));
+    for (size_t i = 0; i < p->others.n; i++) h = hash_maps(h, &p->others.p[i]);
+    return h;
+}
+static uint64_t painted(const Mesh *low, const Mesh *high, uint32_t own, const Sheet *t, SheetKept *kept, unsigned threads, const char **why) {
+    Mem m;
+    mem_open(&m);
+    Mesh mesh = mesh_copy(&m, low);
+    Words mats = {0};
+    PUSH(&m, mats, "Wood"); PUSH(&m, mats, "Iron"); PUSH(&m, mats, "Coat_laced_x");
+    SheetHigh h = {.mesh = high, .names = mats, .own = own};
+    SheetWith with = {&STUFFS, kept, NULL, threads};
+    Maps out = {0};
+    const char *no = sheet_apply(&m, "SM_Thing", &mesh, &mats, high ? &h : NULL, (SheetPaint){.t = t}, 0.05, &with, &out);
+    uint64_t n = 14695981039346656037u;
+    if (no) { if (why) *why = "refused"; n = hashed(n, no, strlen(no)); if (!why) SAY("refused: %s\n", no); }
+    else {
+        n = hash_maps(n, &out);
+        for (size_t i = 0; i < mesh.layers.n; i++) { const Data *d = &mesh.layers.p[i].data; n = hashed(n, d->u32.p, data_len(d) * (d->kind == OF_V3 ? 12 : d->kind == OF_V2 ? 8 : 4)); }
+        SheetFiles f = sheet_beside(&m, &out, false, NULL, threads);
+        for (size_t i = 0; i < f.n; i++) n = hashed(n, f.p[i].b.p, f.p[i].b.n);
+    }
+    mem_close(&m);
+    return n;
+}
+
+// ---- the folder
+static void each_file(const char *dir, void (*see)(const char *path, uint32_t *r), uint32_t *r) {
+    DIR *d = opendir(dir);
+    if (!d) return;
+    for (struct dirent *e; (e = readdir(d));) {
+        char path[4096];
+        struct stat s;
+        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..") || snprintf(path, sizeof path, "%s/%s", dir, e->d_name) >= (int)sizeof path) continue;
+        if (!lstat(path, &s) && S_ISDIR(s.st_mode)) each_file(path, see, r); else see(path, r);
+    }
+    closedir(d);
+}
+static void spoil(const char *path, uint32_t *r) {
+    struct stat s;
+    if (stat(path, &s)) return;
+    if (next(r) % 2) { if (truncate(path, next(r) % (s.st_size + 1))) SAY("no cut\n"); return; }
+    FILE *f = fopen(path, "r+b");
+    if (!f) SAY("no file\n");
+    fseek(f, (long)(next(r) % s.st_size), SEEK_SET);
+    fputc((int)next(r) & 255, f);
+    fclose(f);
+}
+static void gone(const char *path, uint32_t *r) { (void)r; if (unlink(path)) SAY("not gone\n"); }
+static const char *folder(char to[64]) { strcpy(to, "/tmp/relay-art-paint-XXXXXX"); if (!mkdtemp(to)) SAY("no folder\n"); return to; }
+static void folder_gone(const char *dir) {
+    static const char *const KIND[4] = {"baked", "probes", "painted", "maps"};
+    char path[128];
+    each_file(dir, gone, NULL);
+    for (int i = 0; i < 4; i++) { snprintf(path, sizeof path, "%s/%s", dir, KIND[i]); (void)!rmdir(path); }
+    if (rmdir(dir)) SAY("the folder is not empty\n");
+}
+
+static void all(void) {
+    uint64_t sum = 0;
+    char dir[64];
+    folder(dir);
+    uint32_t r = 5;
+    for (uint32_t i = 0; i < 12; i++) {
+        Mem m;
+        mem_open(&m);
+        Lot l = {&m, 77 + i, false};
+        Mesh low = model(&m, 2 + i % 4, 8 + i, 0.f), high = model(&m, 3 + i % 4, 24, 0.002f);
+        const Mesh *over = i % 3 ? &high : NULL;
+        Sheet t = sheet(&l, 64u << i % 3), u = t;
+        t.rough = i % 5 == 4;
+        // The same with other colours in one material.
+        u = t;
+        u.mats = (Mats){0};
+        for (size_t k = 0; k < t.mats.n; k++) {
+            Mat a = t.mats.p[k];
+            Coats c = {0};
+            for (size_t j = 0; j < a.coats.n; j++) { Coat x = a.coats.p[j]; if (k == i % 3 && x.color.is == PAINT_ONE) x.color.one = d3(0.3, 0.1, 0.6); PUSH(&m, c, x); }
+            a.coats = c;
+            PUSH(&m, u.mats, a);
+        }
+        uint64_t one = painted(&low, over, 2 + i % 4, &t, NULL, 1, NULL), two = painted(&low, over, 2 + i % 4, &u, NULL, 8, NULL);
+        SheetKept *kept = sheet_kept_new(NULL);
+        if (painted(&low, over, 2 + i % 4, &t, kept, 8, NULL) != one || painted(&low, over, 2 + i % 4, &u, kept, 1, NULL) != two || painted(&low, over, 2 + i % 4, &t, kept, 8, NULL) != one) SAY("%u: another picture from what was kept\n", i);
+        sheet_kept_done(kept);
+        Shelf shelf = {.dir = dir, .worth = 0., .cap = SHELF_CAP};
+        for (int k = 0; k < 6; k++) {
+            kept = sheet_kept_new(&shelf);
+            if (painted(&low, over, 2 + i % 4, k % 2 ? &u : &t, kept, 1 + 7 * (k % 3 == 0), NULL) != (k % 2 ? two : one)) SAY("%u: another picture from the disk\n", i);
+            sheet_kept_done(kept);
+            if (k == 2) each_file(dir, spoil, &r);
+            if (k == 4) { char maps[80]; snprintf(maps, sizeof maps, "%s/maps", dir); each_file(maps, gone, NULL); }
+        }
+        // A picture that repeats.
+        TileAsk ask = {"Tile", 32u << i % 3, 0.5, t.mats.p[0].coats, GREEN_UNREAL, OUT_DDS};
+        Maps a, b;
+        SheetWith w1 = {&STUFFS, NULL, NULL, 1}, w8 = {&STUFFS, NULL, NULL, 8};
+        if (!sheet_tile(&m, &ask, &w1, &a) || !sheet_tile(&m, &ask, &w8, &b) || hash_maps(1, &a) != hash_maps(1, &b)) SAY("%u: another tile on eight threads\n", i);
+        sum = hashed(hashed(hashed(sum, &one, 8), &two, 8), &(uint64_t){hash_maps(1, &a)}, 8);
+        mem_close(&m);
+    }
+    uint64_t freed;
+    size_t n = shelf_trim(dir, 0, &freed);
+    if (!n || !freed || shelf_trim(dir, 0, &freed)) SAY("the folder was not trimmed\n");
+    folder_gone(dir);
+    printf("all the same: %016llx\n", (unsigned long long)sum);
+}
+
+static void fuzz(uint32_t times) {
+    uint32_t refused = 0;
+    uint64_t sum = 0;
+    for (uint32_t i = 0; i < times; i++) {
+        Mem m;
+        mem_open(&m);
+        Lot l = {&m, 1000 + i, true};
+        Mesh low = model(&m, 1 + i % 4, 4 + i % 5, 0.f), high = model(&m, 1 + i % 5, 6, 0.004f);
+        for (uint32_t k = next(&l.r) % 6; k > 0; k--) {
+            Mesh *x = next(&l.r) % 2 ? &low : &high;
+            size_t c = next(&l.r) % x->corners.n, p = next(&l.r) % x->at.n;
+            switch (next(&l.r) % 6) {
+                case 0: x->at.p[p] = (V3){{(float)num(&l, 0.), 1e20f, 0.f}}; break;
+                case 1: x->at.p[p].c[next(&l.r) % 3] = NAN; break;
+                case 2: x->corners.p[c] = x->corners.p[c / 3 * 3]; break;
+                case 3: x->corners.p[c] = (uint32_t)p; break;
+                case 4: FILL(x->at, ((V3){{1.f, 2.f, 3.f}})); break;
+                default: { Layer *a = mesh_layer(x, next(&l.r) % 2 ? "mat" : "close"); uint32_t *at = &a->data.u32.p[next(&l.r) % a->data.u32.n]; *at = next(&l.r) % 2 ? 7 : UINT32_MAX; }
+            }
+        }
+        if (next(&l.r) % 4 == 0) {
+            V2s uv = {0};
+            for (size_t c = 0; c < low.corners.n; c++) { float u = next(&l.r) % 200 ? real(&l.r) : NAN, v = real(&l.r), far = next(&l.r) % 100 ? 1.f : 1e10f; PUSH(&m, uv, (V2){{u, v * far}}); }
+            mesh_set(&m, &low, "uv", BY_CORNER, &(Data){.kind = OF_V2, .v2 = uv});
+        }
+        Sheet t = sheet(&l, 1 + next(&l.r) % 70);
+        t.keep = next(&l.r) % 4 == 0;
+        t.rough = next(&l.r) % 6 == 0;
+        t.margin = next(&l.r) % 40;
+        if (next(&l.r) % 8 == 0) t.mats.n = next(&l.r) % 2;
+        const char *why = NULL;
+        SheetKept *kept = sheet_kept_new(NULL);
+        uint32_t files = next(&l.r) % 4;
+        uint64_t one = painted(&low, i % 2 ? &high : NULL, files, &t, kept, 1, &why);
+        refused += why != NULL;
+        if (painted(&low, i % 2 ? &high : NULL, 1, &t, kept, 2, &why) == 0) SAY("nothing\n");
+        sheet_kept_done(kept);
+        sum = hashed(sum, &one, 8);
+        uint32_t tile = 1 + next(&l.r) % 40;
+        TileAsk ask = {"Tile", tile, num(&l, 0.5), t.mats.n ? t.mats.p[0].coats : (Coats){0}, GREEN_UNREAL, OUT_PNG};
+        Maps a;
+        sheet_tile(&m, &ask, &(SheetWith){&STUFFS, NULL, NULL, 2}, &a);
+        Sheet s;
+        t.shown = next(&l.r) % 3000;
+        t.quick = next(&l.r) % 100;
+        Words names = {0};
+        PUSH(&m, names, "Wood");
+        s = sheet_sized(&t, &low);
+        sheet_small(&m, &t, &s);
+        sheet_enough(&m, &t, &low, names, &s);
+        // A painting's bytes, whatever they say.
+        Bytes junk = {0};
+        for (uint32_t k = next(&l.r) % 300; k > 0; k--) { uint8_t b = next(&l.r) % 3 ? 0 : (uint8_t)next(&l.r); PUSH(&m, junk, b); }
+        Ids faces = {0};
+        for (int k = 0; k < 16; k++) PUSH(&m, faces, 0);
+        if (junk.n > 32) { memset(junk.p, 0, 32); junk.p[0] = 4; }
+        paint_done(again_unpack(&(ShelfRead){junk.p, junk.n}, faces, 1));
+        mem_close(&m);
+    }
+    printf("%u spoilt, %u refused: %016llx\n", times, refused, (unsigned long long)sum);
+}
+
+typedef struct { SheetKept *kept; uint32_t i; uint64_t got[3]; } Racer;
+static void *racing(void *of) {
+    Racer *w = of;
+    for (uint32_t k = 0; k < 3; k++) {
+        Mem m;
+        mem_open(&m);
+        Lot l = {&m, 90 + (k + w->i) % 3, false};
+        Mesh low = model(&m, 3, 8, 0.f), high = model(&m, 3, 12, 0.002f);
+        Sheet t = sheet(&l, 64);
+        w->got[(k + w->i) % 3] = painted(&low, &high, 3, &t, w->kept, 2, NULL);
+        mem_close(&m);
+    }
+    return NULL;
+}
+static void race(uint32_t n) {
+    char dir[64];
+    Shelf shelf = {.dir = folder(dir), .worth = 0., .cap = SHELF_CAP};
+    SheetKept *kept = sheet_kept_new(&shelf);
+    pthread_t t[16];
+    Racer r[16];
+    n = n > 16 ? 16 : n;
+    for (uint32_t i = 0; i < n; i++) { r[i] = (Racer){kept, i, {0}}; if (pthread_create(&t[i], NULL, racing, &r[i])) SAY("no thread\n"); }
+    for (uint32_t i = 0; i < n; i++) pthread_join(t[i], NULL);
+    for (uint32_t i = 1; i < n; i++) if (memcmp(r[i].got, r[0].got, sizeof r[0].got)) SAY("threads side by side painted other pictures\n");
+    sheet_kept_done(kept);
+    folder_gone(dir);
+    printf("%u threads: the same\n", n);
+}
+int main(int n, char **a) {
+    if (n > 1 && !strcmp(a[1], "all")) all();
+    else if (n > 2 && !strcmp(a[1], "fuzz")) fuzz((uint32_t)atoi(a[2]));
+    else if (n > 2 && !strcmp(a[1], "race")) race((uint32_t)atoi(a[2]));
+    else SAY("all, fuzz <n> or race <n>\n");
+    return 0;
+}
