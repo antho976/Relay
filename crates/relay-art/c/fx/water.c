@@ -537,10 +537,9 @@ Bytes fx_water_film(Mem *mem, const FxAsk *a, unsigned threads) {
     return out;
 }
 /// What a game needs to know to have a splash go alike: seconds, metres a second.
-void fx_water_told(JsonOut *o, const FxAsk *a) {
+void fx_put_water(JsonOut *o, const FxAsk *a) {
     Goes g = goes_of(a->size);
     float k = mostf(a->speed, 1e-3f), all = fx_water_lasts(a->size) / k;
-    json_open(o, '{');
     fx_put_rounded(o, "lasts_s", all);
     fx_put_rounded(o, "up_ms", g.up * k);
     fx_put_rounded(o, "out_ms", g.out * k);
@@ -552,5 +551,5 @@ void fx_water_told(JsonOut *o, const FxAsk *a) {
     json_close(o, ']');
     json_key(o, "rings");
     json_whole(o, a->rings);
-    json_close(o, '}');
 }
+void fx_water_told(JsonOut *o, const FxAsk *a) { json_open(o, '{'); fx_put_water(o, a); json_close(o, '}'); }

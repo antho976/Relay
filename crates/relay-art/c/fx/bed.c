@@ -87,6 +87,8 @@ static void paint(const void *of, const FxPass *p, float to[4]) {
 /// Whether it burns wood: under a wick there is nothing of this. Coals are heaped under one that is not sunk; what a torch burns on is only
 /// charred.
 static bool wood(const FxNow *n) { return n->ask->like.churn > 0.f && !mid_of(n)->bare && n->ask->coals > 0.f; }
+bool fx_bed_heaped(const FxLike *l) { return l->churn > 0.f && l->sunk < 0.2f; }
+float fx_bed_round(const FxLike *l, float wide_) { return (l->base + l->slim * 0.3f) * wide_ / COALS; }
 bool fx_bed_chars(const FxNow *n, V3 foot, const V3 ramp[3], FxChar *out) {
     const FxAsk *a = n->ask;
     if (!wood(n)) return false;
@@ -100,8 +102,8 @@ bool fx_bed_chars(const FxNow *n, V3 foot, const V3 ramp[3], FxChar *out) {
 }
 bool fx_bed(Mem *mem, const FxNow *n, V3 foot, const V3 ramp[3], FxBall *out) {
     const FxAsk *a = n->ask;
-    if (!wood(n) || !(a->like.sunk < 0.2f)) return false;
-    float r = (a->like.base + a->like.slim * 0.3f) * a->wide / COALS * a->size, px = pixel_at(n, foot) / r;
+    if (!wood(n) || !fx_bed_heaped(&a->like)) return false;
+    float r = fx_bed_round(&a->like, a->wide) * a->size, px = pixel_at(n, foot) / r;
     Coals w = {fx_noise(mem, a->seed ^ 0xbed, fx_phase(n), times_of(n, 0.6f)), fx_noise(mem, a->seed ^ 0xc0a1, 0.f, 1.f)};
     Bed *b = one_of(mem, sizeof *b);
     memcpy(b->ramp, ramp, sizeof b->ramp);

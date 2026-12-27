@@ -92,6 +92,10 @@ static inline float pixel_at(const FxNow *n, V3 p) { return eye_pixel(n->eye, p,
 void fx_put_rounded(JsonOut *o, const char *key, float x);
 void fx_put_all_rounded(JsonOut *o, const char *key, const float *x, size_t n);
 
+void fx_put_blast(JsonOut *o, const FxAsk *a);                            // `fx_blast_told` without its brackets, and
+void fx_put_water(JsonOut *o, const FxAsk *a);                            // `fx_water_told`
+void fx_put_said(JsonOut *o, const FxAsk *a);                             // look.c, `said`: what it costs, and what is wrong
+
 // ---- lines
 static inline FxLine line_of(V3 a, V3 b, float r0, float r1, V3 c0, V3 c1) { return (FxLine){{a, b}, {r0, r1}, {c0, c1}, false, 0.f}; }
 static inline FxLine dot_of(V3 a, V3 b, float r, V3 c0, V3 c1) { return (FxLine){{a, b}, {r, r}, {c0, c1}, true, 0.f}; }
@@ -176,6 +180,8 @@ FxBall fx_veiled(Mem *mem, V3 foot, float h, V3 speed, V3 dark, V3 warm, float m
 
 // ---- bed.c: what a fire of wood lies on
 bool fx_bed(Mem *mem, const FxNow *n, V3 foot, const V3 ramp[3], FxBall *out);
+bool fx_bed_heaped(const FxLike *l);                                      // whether coals are heaped under it
+float fx_bed_round(const FxLike *l, float wide_);                         // how far out all of it goes, in the fire's height
 bool fx_bed_chars(const FxNow *n, V3 foot, const V3 ramp[3], FxChar *out);
 
 // ---- the kinds

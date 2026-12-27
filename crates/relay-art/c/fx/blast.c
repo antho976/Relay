@@ -56,12 +56,11 @@ void fx_put_all_rounded(JsonOut *o, const char *key, const float *x, size_t n) {
     json_close(o, ']');
 }
 /// What a game needs to know to have one go alike: seconds, and the rest in parts of its size.
-void fx_blast_told(JsonOut *o, const FxAsk *a) {
+void fx_put_blast(JsonOut *o, const FxAsk *a) {
     EffectAsk e = sheet(a);
     float all = fx_blast_lasts(a->size) / mostf(a->speed, 0.05f), card[3];
     effect_card(&e, card);
     for (int k = 0; k < 3; k++) card[k] = card[k] * high(a);
-    json_open(o, '{');
     fx_put_rounded(o, "lasts_s", all);
     fx_put_rounded(o, "second_s", slow(a));
     fx_put_rounded(o, "over", OVER);
@@ -85,8 +84,8 @@ void fx_blast_told(JsonOut *o, const FxAsk *a) {
         for (size_t i = 0; i < of.n; i++) json_say(o, AT(of, i));
         json_close(o, ']');
     }
-    json_close(o, '}');
 }
+void fx_blast_told(JsonOut *o, const FxAsk *a) { json_open(o, '{'); fx_put_blast(o, a); json_close(o, '}'); }
 FxNames fx_blast_shards(Mem *mem, const char *of) {
     static const char *const ends[] = {"_Torn", "_Lid", "_Scrap1", "_Scrap2", "_Scrap3"};
     // `SM_Axe` is Axe.

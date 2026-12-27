@@ -243,3 +243,26 @@ void fx_flying_told(JsonOut *o, const FxAsk *a);
 enum { FX_WATER_SIDE = 8, FX_WATER_WIDE = 256 };
 Bytes fx_water_film(Mem *mem, const FxAsk *a, unsigned threads);
 void fx_water_told(JsonOut *o, const FxAsk *a);
+
+// ---- look.c, seats.c, maps.c: what it takes to a game
+/// How many particles there are at once, and how many times over a pixel of it is drawn on the whole.
+void fx_cost(const FxAsk *a, float *particles, float *times_over);
+/// The top of something, given its triangles' corners, and how far it reaches: `top` of src/render/draw.rs. False: there is none.
+bool fx_top(const V3 *points, size_t n, V3 *top, float *reach);
+/// What the recipe made: by name, with its materials as the recipe calls them and which of those each face is of.
+typedef struct { Text name; const Mesh *mesh; const Text *mats; size_t mats_n; const uint32_t *slot; size_t slot_n; } FxThing;
+typedef struct { V3 at[2]; } FxSeat;
+LIST(FxSeat, FxSeats);
+/// Places on what a fire is put on, from where it is put, and which way its skin faces there. None where it is not on one of `things`.
+FxSeats fx_seats(Mem *mem, const FxAsk *a, const FxThing *things, size_t n);
+
+/// Where what was made is kept, if it is: `what` says in words all that it hangs on, for whoever keeps to hash. Handed in, as cache.rs is.
+typedef struct {
+    void *of;
+    bool (*had)(void *of, Text what, Mem *mem, Bytes *out);
+    void (*put)(void *of, Text what, const void *bytes, size_t n);
+} FxKeep;
+typedef struct { const char *name, *what; Bytes png; } FxPicture;         // its file's name, ".png" and all, and what the material calls it
+LIST(FxPicture, FxPictures);
+/// What an effect takes to a game: the numbers, with the names of its pictures, onto `facts`, and those pictures. `keep`: NULL for none.
+void fx_written(Mem *mem, const FxAsk *a, const FxKeep *keep, unsigned threads, JsonOut *facts, FxPictures *out);

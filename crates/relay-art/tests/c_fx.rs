@@ -68,6 +68,12 @@ struct StarWrong { wrong: bool, at: bool, from: u32, to: u32, line: u32, col: u3
 struct CSolid { meshes: List<both::c::CMesh>, rough: f32, over: f32, sheen: f32, tint: bool, glass: f32, ior: f32, absorb: V3 }
 #[repr(C)] #[derive(Clone, Copy)]
 struct CSaid { named: bool, name: Text, ask: CAsk }
+#[repr(C)] #[derive(Clone, Copy)]
+struct CPicture { name: *const c_char, what: *const c_char, png: List<u8> }
+#[repr(C)]
+struct CKeep { of: *mut c_void, had: extern "C" fn(*mut c_void, Text, *mut Mem, *mut List<u8>) -> bool, put: extern "C" fn(*mut c_void, Text, *const u8, usize) }
+#[repr(C)]
+struct CThing { name: Text, mesh: *const both::c::CMesh, mats: *const Text, mats_n: usize, slot: *const u32, slot_n: usize }
 #[repr(C)]
 struct JsonOut { m: *mut Mem, to: List<u8>, pretty: bool, first: bool, keyed: bool, deep: u32 }
 extern "C" {
@@ -90,6 +96,13 @@ extern "C" {
     fn fx_flying_told(o: *mut JsonOut, a: *const CAsk);
     fn fx_water_film(m: *mut Mem, a: *const CAsk, threads: u32) -> List<u8>;
     fn fx_water_told(o: *mut JsonOut, a: *const CAsk);
+    fn fx_written(m: *mut Mem, a: *const CAsk, keep: *const CKeep, threads: u32, facts: *mut JsonOut, out: *mut List<CPicture>);
+    fn fx_seats(m: *mut Mem, a: *const CAsk, things: *const CThing, n: usize) -> List<[V3; 2]>;
+    fn fx_top(p: *const V3, n: usize, top: *mut V3, reach: *mut f32) -> bool;
+    fn json_open(o: *mut JsonOut, b: c_char);
+    fn json_close(o: *mut JsonOut, b: c_char);
+    fn fx_put_said(o: *mut JsonOut, a: *const CAsk);
+    fn mem_grow(m: *mut Mem, old: *mut c_void, cap: *mut usize, want: usize, size: usize) -> *mut c_void;
     fn fx_made(m: *mut Mem, n: *const CNow) -> CGlow;
     fn fx_lights(g: *const CGlow) -> V3f;
     fn fx_glows(m: *mut Mem, all: *const CGlow, n: usize, eye: *const CEye, across: u32, first: usize, most: usize, threads: u32, flames: *mut List<*const CFlame>) -> *mut CGlows;
@@ -473,8 +486,11 @@ fn films_and_what_a_game_is_told() {
     for v in [json!({"kind": "flame"}), json!({"kind": "flame", "like": "lantern", "seed": 9, "wide": 1.4}), json!({"kind": "flame", "like": "campfire", "size": 0.5})] {
         let a = ask(v);
         let a = FxAsk { ramp: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]], round: 4., ..a };
+        let was = std::time::Instant::now();
         let (r, c) = (flame::film(&a, &straight, |k, x| as_byte(std::ptr::null_mut(), k, x)), asked(&a));
-        for t in [1, 8] { let mut m = Mem::new(); bytes(&r, unsafe { fx_flame_film(&mut *m, &c.c, &eyed(&straight), as_byte, std::ptr::null_mut(), t) }.get(), "a flame's film"); sum += r.len() }
+        print!("a {}'s film: {:.1} s by the Rust", a.like.name, was.elapsed().as_secs_f32());
+        for t in [1, 8] { let (was, mut m) = (std::time::Instant::now(), Mem::new()); bytes(&r, unsafe { fx_flame_film(&mut *m, &c.c, &eyed(&straight), as_byte, std::ptr::null_mut(), t) }.get(), "a flame's film"); sum += r.len(); print!(", {:.1} s by the C on {t}", was.elapsed().as_secs_f32()) }
+        println!();
     }
     for (i, v) in [json!({"kind": "explosion", "bursts": "SM_Drum"}), json!({"kind": "explosion", "dust": 0, "size": 7, "smoke": 0.4, "color": "arcane", "wind": [1, -20, 0], "at": "Drum^0,0,1"}), json!({"kind": "explosion", "speed": 0.01, "size": 0.2, "bursts": "Big_Drum", "at": [1, 2, 3]})].into_iter().enumerate() {
         let a = ask(v);
@@ -484,10 +500,14 @@ fn films_and_what_a_game_is_told() {
         for k in 0..200 { let t = k as f32 * 0.17 - 3.; all(&[blast::when(&a, t)], &[unsafe { fx_blast_when(&c.c, t) }], &|| "when".into()); all(&blast::smoke(k), &unsafe { fx_blast_smoke(k) }.0, &|| "smoke".into()) }
         for of in ["SM_Drum", "SK_A_B", "S_x", "M_", "Tin_Can", "Can", "_x"] { let mut m = Mem::new(); assert_eq!(blast::shards(of), unsafe { fx_blast_shards(&mut *m, CString::new(of).unwrap().as_ptr()) }.get().iter().map(|p| zero(*p).unwrap()).collect::<Vec<_>>()) }
         if i > 0 { continue }
+        let was = std::time::Instant::now();
         let r = blast::film(&a);
+        print!("an explosion's film: {:.1} s by the Rust", was.elapsed().as_secs_f32());
+        let was = std::time::Instant::now();
         let mut m = Mem::new();
         let mut o: [List<u8>; 3] = unsafe { std::mem::zeroed() };
         unsafe { fx_blast_film(&mut *m, &c.c, 2, &mut o) };
+        println!(", {:.1} s by the C on 2", was.elapsed().as_secs_f32());
         for k in 0..3 { bytes(&r[k], o[k].get(), "an explosion's film"); sum += r[k].len() }
     }
     for kind in ["leaves", "petals", "feathers", "ash", "snow", "rain", "dust"] {
@@ -506,3 +526,137 @@ fn films_and_what_a_game_is_told() {
     }
     println!("{} million bytes of films alike", sum / 1_000_000);
 }
+
+type Kept = std::collections::HashMap<String, Vec<u8>>;
+extern "C" fn had(of: *mut c_void, what: Text, m: *mut Mem, out: *mut List<u8>) -> bool {
+    let Some(v) = unsafe { &*of.cast::<Kept>() }.get(words(what)) else { return false };
+    let mut cap = 0;
+    unsafe { let p: *mut u8 = mem_grow(m, std::ptr::null_mut(), &mut cap, v.len(), 1).cast(); p.copy_from(v.as_ptr(), v.len()); *out = List { p, n: v.len(), cap } };
+    true
+}
+extern "C" fn keep(of: *mut c_void, what: Text, p: *const u8, n: usize) { unsafe { &mut *of.cast::<Kept>() }.insert(words(what).to_string(), unsafe { std::slice::from_raw_parts(p, n) }.to_vec()); }
+/// What it takes to a game: every letter of the numbers and every byte of the files.
+fn written(v: Value, name: &str, kept: Option<&mut Kept>, threads: u32) -> usize {
+    let what = format!("{v} on {threads}");
+    let a = FxAsk::read(&v, name).unwrap();
+    let c = asked(&a);
+    let was = std::time::Instant::now();
+    let (facts, files) = relay_art::fx::maps::written(&a);
+    let rust = was.elapsed().as_secs_f32();
+    let mut m = Mem::new();
+    let mut o: JsonOut = unsafe { std::mem::zeroed() };
+    (o.m, o.first) = (&mut *m, true);
+    let mut out: List<CPicture> = unsafe { std::mem::zeroed() };
+    let mut two = 1;
+    let k = kept.map(|k| { two = 2; CKeep { of: (k as *mut Kept).cast(), had, put: keep } });
+    let mut sum = 0;
+    for _ in 0..two {
+        let was = std::time::Instant::now();
+        (o.to.n, o.first, o.keyed, out.n) = (0, true, false, 0);
+        unsafe { fx_written(&mut *m, &c.c, k.as_ref().map_or(std::ptr::null(), |k| k), threads, &mut o, &mut out) };
+        println!("{what}: {rust:.2} s by the Rust, {:.2} s by the C, {} files", was.elapsed().as_secs_f32(), out.n);
+        assert_eq!(serde_json::to_string(&facts).unwrap(), std::str::from_utf8(o.to.get()).unwrap(), "{what}");
+        assert_eq!(files.iter().map(|f| f.0.as_str()).collect::<Vec<_>>(), out.get().iter().map(|p| zero(p.name).unwrap()).collect::<Vec<_>>(), "{what}");
+        for (f, p) in files.iter().zip(out.get()) { bytes(&f.1, p.png.get(), &format!("{what}: {}", f.0)); sum += f.1.len() }
+    }
+    sum
+}
+#[test]
+fn what_a_game_gets() {
+    let mut sum = 0;
+    let mut kept = Kept::new();
+    let kinds = ["orb", "beam", "lightning", "stream", "ring", "trail", "aura", "shield", "flame", "leaves", "petals", "feathers", "ash", "snow", "rain", "dust", "splash", "water"];
+    for (i, k) in kinds.iter().enumerate() {
+        sum += written(json!({"kind": k}), "SM_It", (i % 2 == 0).then_some(&mut kept), if i % 3 == 0 { 1 } else { 8 });
+        let mut v = json!({"kind": k, "seed": 40 + i, "mood": "wild", "color": "arcane"});
+        for (o, x) in match *k {
+            "orb" => vec![("at", json!([0, 0, 2])), ("draws", json!([1, 0, 0.123456])), ("sparks", json!(4))],
+            "beam" | "stream" | "water" => vec![("path", json!([[0, 0, 2], [1, 0.3, 1], [2, 0, 1.7]])), ("sparks", json!(4)), ("speed", json!(0.1))],
+            "lightning" => vec![("at", json!([0, 0, 2])), ("to", json!([1.5, 0, 0])), ("bend", json!(0.3)), ("rate", json!(16))],
+            "ring" => vec![("facing", json!("eye")), ("rings", json!(5)), ("runes", json!(0.3)), ("points", json!(7))],
+            "trail" => vec![("at", json!([0, 0, 1])), ("to", json!([0, 0, 2.2])), ("seconds", json!(0.4))],
+            "aura" => vec![("wisps", json!(4)), ("on", json!("SM_Statue"))],
+            "shield" => vec![("cells", json!(0)), ("at", json!("hand_r^0,0,.1"))],
+            "flame" => vec![("like", json!("lantern")), ("smoke", json!(0.5))],
+            "splash" => vec![("size", json!(2)), ("rings", json!(0))],
+            _ => vec![("at", json!([0, 0, 1])), ("wide", json!(2.5)), ("many", json!(4)), ("wind", json!([1, 2, 0]))],
+        } { v[o] = x }
+        sum += written(v, "It's \"é\"", None, 8);
+    }
+    println!("{} million bytes of files alike", sum / 1_000_000);
+}
+#[test]
+fn what_a_game_gets_of_a_torn_fire() {
+    let mut kept = Kept::new();
+    let mut sum = written(json!({"kind": "flame", "like": "torch", "smoke": 1}), "Lit", Some(&mut kept), 2);
+    sum += written(json!({"kind": "flame", "like": "campfire", "mood": "calm", "wide": 1.3, "coals": 0}), "S_Fire", None, 2);
+    println!("{} million bytes of files alike", sum / 1_000_000);
+}
+#[test]
+fn what_a_game_gets_of_an_explosion() {
+    let mut kept = Kept::new();
+    let sum = written(json!({"kind": "explosion", "bursts": "SM_Drum", "seed": 3}), "Bang", Some(&mut kept), 2) + written(json!({"kind": "explosion", "dust": 0, "size": 7}), "Bang", None, 2);
+    println!("{} million bytes of files alike", sum / 1_000_000);
+}
+unsafe extern "C" fn said(o: *mut JsonOut, a: *const CAsk) { unsafe { json_open(o, b'{' as c_char); fx_put_said(o, a); json_close(o, b'}' as c_char) } }
+#[test]
+fn what_it_costs() {
+    let (mut n, mut found) = (0, 0);
+    for k in ["orb", "beam", "lightning", "stream", "ring", "trail", "aura", "shield", "flame", "leaves", "petals", "feathers", "ash", "snow", "rain", "dust", "splash", "water", "explosion"] {
+        for i in 0..400u32 {
+            let mut a = ask(json!({"kind": k}));
+            let u = |k: u32| luck(77, i, k);
+            for (j, x) in [&mut a.speed, &mut a.wisps, &mut a.sparks, &mut a.rate, &mut a.seconds, &mut a.many, &mut a.dust, &mut a.size, &mut a.smoke, &mut a.round].into_iter().enumerate() { if u(j as u32) < 0.6 { *x *= 6. * u(20 + j as u32) * u(40 + j as u32) } }
+            if i % 9 == 0 { a.sparks *= 3000. }
+            let r = serde_json::to_string(&relay_art::fx::look::said(&a)).unwrap();
+            found += r.contains("findings") as u32;
+            let c = asked(&a);
+            assert_eq!(r, told(said, &c.c), "{a:?}");
+            n += 1;
+        }
+    }
+    println!("{n} costs alike, {found} of them with something to say");
+}
+#[test]
+fn where_a_fire_sits() {
+    let (mut n, mut tops) = (0, 0);
+    let names = ["Log", "Stone", "SM_Fire", "linen rag", "iron", "Bark^", ""];
+    for i in 0..300u32 {
+        let u = |k: u32| luck(91, i, k);
+        let mut mesh = relay_mesh::Mesh::default();
+        let blocks = 1 + (u(0) * 7.) as u32;
+        for b in 0..blocks {
+            let v = |k: u32| u(100 + b * 10 + k);
+            let (at, r) = ([v(0) - 0.5, v(1) - 0.5, v(2) * 0.6], [0.02 + 0.3 * v(3) * v(4), 0.02 + 0.2 * v(5), 0.02 + 0.2 * v(6)]);
+            let p = (0..8).map(|i| std::array::from_fn(|k| at[k] + if i >> k & 1 == 0 { -r[k] } else { r[k] })).collect();
+            let m = relay_mesh::Mesh::from_faces(p, &[&[0, 2, 3, 1], &[4, 5, 7, 6], &[0, 1, 5, 4], &[2, 6, 7, 3], &[0, 4, 6, 2], &[1, 3, 7, 5]]);
+            mesh.append(&if i % 3 == 0 { m } else { m.triangulate() });
+        }
+        let faces = mesh.faces();
+        let mats: Vec<String> = (0..1 + (u(1) * 4.) as usize).map(|k| names[(u(10 + k as u32) * 7.) as usize].to_string()).collect();
+        let slot: Vec<u32> = (0..faces - (i % 5 == 0) as usize * 3).map(|f| (luck(92, i, f as u32 / 6) * (mats.len() as f32 + 0.3)) as u32).collect();
+        let v = json!({"kind": if i % 11 == 0 { "orb" } else { "flame" }, "at": (["SM_Fire", "Log", "SM_Fire^0,0,0.1", "linen rag"])[i as usize % 4], "size": 0.2 + 1.5 * u(2), "seed": i});
+        let mut a = ask(v);
+        if i % 11 != 0 { a = ask(json!({"kind": "flame", "at": (["SM_Fire", "Log", "SM_Fire^0,0,0.1", "linen rag"])[i as usize % 4], "size": 0.2 + 1.5 * u(2), "seed": i, "like": (["campfire", "torch", "brazier", "candle"])[(u(3) * 3.3) as usize]})) }
+        let c = asked(&a);
+        let r = relay_art::fx::seats::seats(&a, [("SM_Other", &mesh, vec!["Stone".to_string()], vec![0; faces]), ("SM_Fire", &mesh, mats.clone(), slot.clone())].into_iter());
+        let g = both::give(&mesh);
+        let of = |s: &str| Text { p: s.as_ptr().cast(), n: s.len() };
+        let (one, all) = ([of("Stone")], mats.iter().map(|m| of(m)).collect::<Vec<_>>());
+        let zeros = vec![0u32; faces];
+        let things = [CThing { name: of("SM_Other"), mesh: &g.m, mats: one.as_ptr(), mats_n: 1, slot: zeros.as_ptr(), slot_n: faces }, CThing { name: of("SM_Fire"), mesh: &g.m, mats: all.as_ptr(), mats_n: all.len(), slot: slot.as_ptr(), slot_n: slot.len() }];
+        let mut m = Mem::new();
+        let b = unsafe { fx_seats(&mut *m, &c.c, things.as_ptr(), 2) };
+        assert_eq!(r.len(), b.n, "{i}");
+        for (x, y) in r.iter().zip(b.get()) { all_(&x.concat(), &y.concat(), &format!("{i}")) }
+        n += r.len();
+        let points: Vec<V3> = mesh.corner_verts.iter().map(|v| mesh.positions[*v as usize]).collect();
+        for k in [0, 3, points.len()] {
+            let (mut top, mut reach) = ([0.; 3], 0.);
+            let is = unsafe { fx_top(points.as_ptr(), k, &mut top, &mut reach) };
+            match relay_art::render::draw::top(&points[..k]) { None => assert!(!is), Some((t, r)) => { assert!(is); all_(&t, &top, "a top"); all_(&[r.unwrap()], &[reach], "how far it reaches"); tops += 1 } }
+        }
+    }
+    println!("{n} seats and {tops} tops alike");
+}
+fn all_(a: &[f32], b: &[f32], what: &str) { all(a, b, &|| what.into()) }
