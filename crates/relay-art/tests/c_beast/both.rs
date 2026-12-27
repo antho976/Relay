@@ -157,7 +157,9 @@ pub fn same(what: &str, a: &Bits, c: &Bits) -> usize {
     if a.0 != c.0 {
         let i = a.0.iter().zip(&c.0).position(|(x, y)| x != y).unwrap_or(a.0.len().min(c.0.len()));
         let of = |v: &[u32]| v[i.min(v.len())..(i + 6).min(v.len())].iter().map(|x| format!("{:?}", f32::from_bits(*x))).collect::<Vec<_>>();
-        panic!("{what}: {} and {} numbers, first apart at {i}: {:?} and {:?}", a.0.len(), c.0.len(), of(&a.0), of(&c.0));
+        let far = a.0.iter().zip(&c.0).filter(|(x, y)| x != y).count();
+        if std::env::var("WHICH").is_ok() { let w: Vec<usize> = (0..a.0.len().min(c.0.len()) / 3).filter(|v| (1..4).any(|k| a.0.get(v * 3 + k) != c.0.get(v * 3 + k))).collect(); println!("WHICH {w:?}"); for v in w.iter().take(60) { println!("  {v} {:?} {:?}", &a.0[v * 3 + 1..v * 3 + 4].iter().map(|x| f32::from_bits(*x)).collect::<Vec<_>>(), &c.0[v * 3 + 1..v * 3 + 4].iter().map(|x| f32::from_bits(*x)).collect::<Vec<_>>()) } }
+        panic!("{} and {} numbers, {far} of them apart, first at {i}: {:?} and {:?} in {what}", a.0.len(), c.0.len(), of(&a.0), of(&c.0));
     }
     a.0.len()
 }

@@ -163,7 +163,7 @@ static const char *lips_line(Mem *m, const Rind *s, const BeastHead *h, Flags up
 }
 
 /// How far along the gum the middle of a cheek tooth is.
-static float cheek(int i, bool low) { return 0.36f + 0.105f * (float)i + (low ? 0.03f : 0.f); }
+static float cheek(int i, bool low) { return 0.36f + 0.105f * (float)i + (low ? 0.f : 0.03f); }
 
 enum { ROWS = 7 };
 /// The mouth's inside: a place of the lips' line for each step from the front to the corner, and how far along it is.
