@@ -480,3 +480,22 @@ FxGlow fx_shield(Mem *mem, const FxNow *n) {
     }
     return g;
 }
+
+/// Of what an orb has its `wild` is how wide a wall is, its `rims` how many cells there are along a side.
+bool fx_ring_told(Mem *mem, const FxBall *b, GpuBall *out) {
+    if (b->paint != paint) return false;
+    const Shield *w = b->of;
+    out->kind = GPU_SHIELD;
+    memcpy(out->ramp, w->ramp, sizeof w->ramp);
+    out->px = w->px; out->wild = w->thin; out->rims = w->cells->times;
+    out->skins[0] = (GpuSkin){w->skin->n, w->skin->v.p, w->skin->v.n};
+    if (!w->cells->times) return true;
+    Cell4s cells = {0};
+    SIZED(mem, cells, w->cells->points.n);
+    for (size_t i = 0; i < cells.n; i++) { V3 p = AT(w->cells->points, i); cells.p[i] = (Cell4){{p.c[0], p.c[1], p.c[2], AT(w->own, i)}}; }
+    out->celled = true;
+    out->side = NEAR; out->nears = w->cells->near.n; out->cells = cells.n;
+    out->near = &w->cells->near.p[0].v;
+    out->cell = cells.p;
+    return true;
+}

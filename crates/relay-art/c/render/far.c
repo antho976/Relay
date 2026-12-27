@@ -61,6 +61,15 @@ static float lying(const Banks *m, V3 p) {
 /// How far off along the view a depth of the net is: even steps near by, then each so many times the last.
 static float deep_of(const FarAir *f, float z) { float u = z / (float)f->n[2]; return f->near * (expf(u * f->grows) - 1.f) + f->near * u; }
 
+/// Which way a column goes, how much farther it is along it than along the view, and how far aside it is for a flat eye.
+static V3 down(const FarAir *f, size_t c, float *slant, V3 *aside) {
+    const Eye *eye = &f->eye;
+    float s[2];
+    eye_slope(eye, ((float)(c % f->n[0]) + .5f) / (float)f->n[0], ((float)(c / f->n[0]) + .5f) / (float)f->n[1], s);
+    *slant = eye->flat ? 1.f : sqrtf(1.f + s[0] * s[0] + s[1] * s[1]);
+    *aside = add(mul(eye->right, s[0]), mul(eye->up, s[1]));
+    return eye->flat ? mul(eye->back, -1.f) : unit(add(mul(eye->back, -1.f), *aside));
+}
 typedef struct { FarAir *f; const RenderScene *s; const Weather *w; const AirAsk *ask; Banks mist; float low; V3 tint; } Works;
 /// How much of the sky each place sees: one look up a place, another way each time.
 static float looks_up(const Works *k, V3 p, float cx, float cy, float z) {
@@ -79,10 +88,8 @@ static void columns(void *of, size_t from, size_t to) {
     float clean = 1.f / ask->far;
     for (size_t c = from; c < to; c++) {
         // Which way the column goes, and how much farther it is along it than along the view.
-        float cx = (float)(c % f->n[0]), cy = (float)(c / f->n[0]), s[2];
-        eye_slope(eye, (cx + .5f) / (float)f->n[0], (cy + .5f) / (float)f->n[1], s);
-        float slant = eye->flat ? 1.f : sqrtf(1.f + s[0] * s[0] + s[1] * s[1]);
-        V3 aside = add(mul(eye->right, s[0]), mul(eye->up, s[1])), d = eye->flat ? mul(eye->back, -1.f) : unit(add(mul(eye->back, -1.f), aside)), start = eye->flat ? add(eye->at, aside) : eye->at;
+        float cx = (float)(c % f->n[0]), cy = (float)(c / f->n[0]), slant;
+        V3 aside, d = down(f, c, &slant, &aside), start = eye->flat ? add(eye->at, aside) : eye->at;
         V3 edge = sky_edge(w, d), blue = sky_open(w, unit(v3(d.c[0], d.c[1], .45f)));
         float cos = dot(d, w->way);
         // What comes into the shade of a hill has been thrown about before: it has no way it goes, and none of the glow round the sun. Else
@@ -143,16 +150,57 @@ static void evened(Cell4s *v, Cell4s *spare, size_t w, size_t h, unsigned thread
     for (int k = 0; k < 4; k++) share(v->n, 4096, threads, evens, &(Evens){k % 2 ? spare : v, k % 2 ? v : spare, k % 2 ? w : 1, k % 2 ? h : w});
 }
 
-void far_new(Mem *m, const RenderScene *s, const Weather *w, const AirAsk *ask, const Eye *eye, const uint32_t size[2], float low, const float span[2], float fine, const Spray *spray, size_t sprays, unsigned threads, FarAir *f) {
+static FarAir netted(const Eye *eye, const uint32_t size[2], const float span[2], float fine) {
     size_t across = place((double)withinf((float)(size[0] < 1920 ? size[0] : 1920) / 9.f * fine, 24.f, 214.f));
-    *f = (FarAir){.eye = *eye, .n = {across, place((double)withinf(ceilf((float)across * (float)size[1] / (float)size[0]), 12.f, 214.f)), place((double)mostf(84.f * fine, 30.f))}};
-    f->far = mostf(span[1], 10.f);
-    f->near = withinf(span[0], f->far * 1e-3f, f->far * .2f);
-    f->grows = logf(f->far / f->near);
+    FarAir f = {.eye = *eye, .n = {across, place((double)withinf(ceilf((float)across * (float)size[1] / (float)size[0]), 12.f, 214.f)), place((double)mostf(84.f * fine, 30.f))}};
+    f.far = mostf(span[1], 10.f);
+    f.near = withinf(span[0], f.far * 1e-3f, f.far * .2f);
+    f.grows = logf(f.far / f.near);
+    return f;
+}
+static Banks banks(Mem *m, const Weather *w, const AirAsk *ask, float low, const Spray *spray, size_t sprays) {
+    return (Banks){*ask, ask->level.is ? ask->level.x : low, ask->billows.is ? ask->billows.x : mostf(ask->mist, 4.f) * 5.f, stir_new(m, w->ask.seed ^ 0x6d697374u), spray, sprays};
+}
+typedef struct { const FarAir *f; const Weather *w; V3 (*to)[2]; } Skies;
+static void skies(void *of, size_t from, size_t to) {
+    const Skies *k = of;
+    for (size_t c = from; c < to; c++) {
+        float slant;
+        V3 aside, d = down(k->f, c, &slant, &aside);
+        k->to[c][0] = sky_edge(k->w, d);
+        k->to[c][1] = sky_open(k->w, unit(v3(d.c[0], d.c[1], .45f)));
+    }
+}
+GpuFar *far_told(Mem *m, const Weather *w, const AirAsk *ask, const Eye *eye, const uint32_t size[2], float low, const float span[2], float fine, const Spray *spray, size_t sprays, unsigned threads) {
+    size_t one = 0, many = 0, some = 0;
+    GpuFar *o = mem_grow(m, NULL, &one, 1, sizeof *o);
+    FarAir f = netted(eye, size, span, fine);
+    Banks b = banks(m, w, ask, low, spray, sprays);
+    if (sprays > UINT32_MAX) give_up("more spray than the card counts");
+    *o = (GpuFar){.n = {f.n[0], f.n[1], f.n[2]}, .shafts = ask->rays > 0.f, .stir = b.stir->v, .stirs = STIR_ALL, .sprays = sprays};
+    EACH(k) o->words[k] = (uint32_t)f.n[k];
+    const float x[] = {f.near, f.far, 1.f / ask->far, low, ask->rays, ask->mist, b.level, ask->uneven, ask->flat, ask->thick, b.billows};
+    memcpy(o->words + 4, x, sizeof x);
+    o->words[19] = (uint32_t)sprays;
+    V3 tint = ask->color.is ? ask->color.at : v3(1.f, 1.f, 1.f);
+    memcpy(o->words + 16, w->way.c, 12);
+    memcpy(o->words + 20, w->sun.c, 12);
+    memcpy(o->words + 24, w->shade.c, 12);
+    memcpy(o->words + 28, tint.c, 12);
+    float (*at)[5] = mem_grow(m, NULL, &some, sprays, sizeof *at);
+    for (size_t i = 0; i < sprays; i++) { const Spray *s = &spray[i]; memcpy(at[i], (const float[5]){s->at.c[0], s->at.c[1], s->at.c[2], s->r, s->much}, sizeof *at); }
+    o->spray = (const float (*)[5])at;
+    V3 (*to)[2] = mem_grow(m, NULL, &many, f.n[0] * f.n[1], sizeof *to);
+    share(f.n[0] * f.n[1], 64, threads, skies, &(Skies){&f, w, to});
+    o->skies = (const V3 (*)[2])to;
+    return o;
+}
+void far_new(Mem *m, const RenderScene *s, const Weather *w, const AirAsk *ask, const Eye *eye, const uint32_t size[2], float low, const float span[2], float fine, const Spray *spray, size_t sprays, unsigned threads, FarAir *f) {
+    *f = netted(eye, size, span, fine);
     Mem own;
     mem_open(&own);
     Works k = {.f = f, .s = s, .w = w, .ask = ask, .low = low, .tint = ask->color.is ? ask->color.at : v3(1.f, 1.f, 1.f)};
-    k.mist = (Banks){*ask, ask->level.is ? ask->level.x : low, ask->billows.is ? ask->billows.x : mostf(ask->mist, 4.f) * 5.f, stir_new(&own, w->ask.seed ^ 0x6d697374u), spray, sprays};
+    k.mist = banks(&own, w, ask, low, spray, sprays);
     size_t wide = f->n[0] * f->n[1], all = wide * (f->n[2] + 1);
     SIZED(m, f->all, all);
     SIZED(m, f->mist, all);

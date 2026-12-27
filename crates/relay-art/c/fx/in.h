@@ -205,3 +205,9 @@ void fx_wisp(Mem *mem, const FxAsk *a, uint32_t i, V3 from, V3 mid, float r, flo
 FxLines fx_signs(Mem *mem, const FxNow *n, size_t k, bool still, size_t parts[5]);
 void fx_bolt(Mem *mem, V3 a, V3 b, float rough, uint32_t seed, uint32_t times, V3s *out);
 void fx_bolt_drawn(Mem *mem, FxLines *out, const V3 *p, size_t many, float w, float lit, float part, const V3 ramp[3], float fades, uint32_t seed);
+
+// ---- what the graphics card is told of a ball (glow.c, fx_told); false: it is painted by another file
+bool fx_orb_told(const FxBall *b, GpuBall *out);
+bool fx_ring_told(Mem *mem, const FxBall *b, GpuBall *out);
+bool fx_bed_told(const FxBall *b, GpuBall *out);
+bool fx_flame_told(const FxBall *b, GpuBall *out);

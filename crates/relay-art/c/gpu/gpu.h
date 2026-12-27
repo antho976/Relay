@@ -12,6 +12,8 @@
 // vk.c is Vulkan, card.c the one card there is and what is kept on it, pipes.c its programs, store.c the lists that stay from picture to
 // picture, load.c puts a picture's things there, air.c, glow.c, goes.c what hangs, shines and goes about in it, and shoot.c draws.
 #pragma once
+#include "gpu/lists.h"
+#include "gpu/shine.h"
 #include "render/mood.h"
 #include "render/scene.h"
 #include "render/shoot.h"
@@ -21,17 +23,7 @@
 /// Who drew a picture, when it was the card.
 #define GPU_CARD "graphics card"
 
-// ---- what is laid on a surface
-/// A tile and its smaller copies, each `side` points a side of eight bytes.
-typedef struct { size_t levels; const size_t *side; const uint8_t *const *px; } GpuTile;
-/// One stuff of a cover: numbers as the recipe has them (recipe.h, RCoat), its tile, and how open that lies on the whole.
-typedef struct { GpuTile tile; bool high; double metres, up[2], height[2], share, patch, ragged, low, bed, path, mean[4], dry, far; float open; } GpuCoat;
-typedef struct { uint32_t seed; bool along, is_wet; float wide; double bands, band, streaks, uneven, wear, dirt, wet, stain[3], rain; const GpuCoat *coats; size_t n; } GpuCover;
-typedef struct { bool falls; GpuTile ripples, white; float ripple, foam, metres[2]; MaybeV3 murk; float per; } GpuWater;
-/// How the fine tiles lie on a set (stuff/grain.h, GrainLaid).
-typedef struct { size_t side; const uint8_t (*px)[4]; float metres, strength; } GpuGrain;
-/// A fine tile, drawn: metres along its grain and across, and its picture, `side` points a side, with each half as large down to one.
-typedef struct { float size[2]; size_t side, copies; const Rgba *const *px; } GpuFine;
+// ---- what is laid on a surface, and light with a shape: gpu/lists.h, gpu/shine.h
 /// How each hook of a material is opened: false where it is none of those known. All may be null, and then a material that has one is not
 /// drawn by the card.
 typedef struct {
@@ -52,47 +44,6 @@ typedef struct { const Haze *haze; GpuPlaces places; const GpuCloud *clouds; siz
 /// The air of a wide view: its numbers as far.wgsl reads them but for where its lists lie; and those: whirls, spray, and the skies of each
 /// of its n[0] * n[1] columns. `shafts`: light falls into it in shafts.
 typedef struct { size_t n[3]; uint32_t words[32]; bool shafts; const Cell4 *stir; size_t stirs; const float (*spray)[5]; size_t sprays; const V3 (*skies)[2]; } GpuFar;
-
-// ---- light with a shape
-typedef struct { V3 at[2]; float r[2]; V3 c[2]; bool dot; float hides; } GpuLine;
-typedef struct { V3 lo, hi; uint32_t from, many; } GpuNode;
-typedef struct { size_t n; const Cell4 *v; size_t many; } GpuSkin;
-typedef struct { uint32_t seed; const V3 *slopes; size_t many; } GpuNoise;
-typedef enum { GPU_ORB, GPU_SHIELD, GPU_FLAME, GPU_SMOKE, GPU_BED } GpuBallKind;
-/// A ball and what it is painted with. `goes`: how far while the lens is open.
-typedef struct {
-    V3 at, goes;
-    float r, reach;
-    GpuBallKind kind;
-    V3 ramp[3];
-    float px, wild, rise, by, licks[2];
-    uint32_t rims;
-    GpuSkin skins[3];
-    GpuNoise noises[2];
-    bool celled;               // a shield's cells: the nearest three of each of `side` * `side` places, .. and each one
-    size_t side, nears, cells;
-    const uint32_t (*near)[3];
-    const Cell4 *cell;
-    // A flame or its smoke; `n` of none: it is worked out as it is.
-    struct { V3 lo, hi, mid, blue; float round, much, r, much_blue; V3 axis[33]; float wide; size_t n[3]; const V3 *v; size_t many; } fire;
-} GpuBall;
-typedef struct { V3 lo; float step; size_t n[3]; const float *heat; size_t many; V3 ramp[3]; float glow; } GpuMist;
-/// A box of it that is aimed for: which of the lights it is, that as numbers, and what burns in each place.
-typedef struct { size_t light; const uint32_t *flame; size_t flames; V3 lo; float wide; size_t n[3]; const V3 *burns; size_t many; } GpuCast;
-typedef struct { V3 foot; float round, high, block; uint32_t seed; float breath; V3 ramp[3]; float by; } GpuChar;
-/// All effects of a picture. `lines`: `many` at each of `moments`; `nodes`, `order`: the tree over them; `tiles`: what the fine tiles are to
-/// a fire, a bit each by number.
-typedef struct {
-    const GpuLine *lines; size_t many, moments;
-    const GpuNode *nodes; size_t n_nodes;
-    const uint32_t *order; size_t n_order;
-    const GpuBall *balls; size_t n_balls;
-    const GpuMist *mists; size_t n_mists;
-    const GpuCast *casts; size_t n_casts;
-    const GpuChar *chars; size_t n_chars;
-    uint64_t tiles[4];
-    V3 lo, hi;
-} GpuGlows;
 
 // ---- hair
 /// `numbers`: hair.wgsl says which; `table`: how light spreads and is stained by so many hairs: on, back, far, far_wide.

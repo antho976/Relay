@@ -32,6 +32,8 @@ typedef struct { float on, back, far, far_wide; } Spread;
 typedef struct { float v, in, log, sinh; } Stray;
 /// How smooth a hair is, along it and round it. `low`, `all`: what of its round part lies under half a turn back, and within one turn.
 typedef struct { Stray v[4]; float s, round, tilt[3][2], glance, low, all; } Lobes;
+/// `table`: HAIR_SPREADS of them.
+enum { HAIR_SPREADS = 40 * 12 };
 typedef struct { HairLook look; float thin, darkens; Lobes lobes; Spread *table; } HairKind;
 LIST(HairKind, HairKinds);
 
@@ -58,6 +60,8 @@ typedef struct { HairNodes nodes; HairPacks packs; HairOwns own; HairKinds kinds
 
 /// false: there is none.
 bool hair_new(Mem *m, const SceneTables *t, const Tress *tresses, size_t n, const Sheaf *sheaves, size_t many, bool exact, unsigned threads, Hair *out);
+/// The same for the graphics card, which has a tree of its own: without one, and with the parts it would be over. gpu/told.c makes lists of it.
+bool hair_combs(Mem *m, const SceneTables *t, const Tress *tresses, size_t n, const Sheaf *sheaves, size_t many, unsigned threads, Hair *out, HairParts *parts);
 /// Tells each material that is strips of hair which kind of this hair it is.
 void hair_name(const Hair *h, Material *mats, size_t n);
 /// The same with what is asked of the hair: its `many` strips, which are the last of its `kinds`.

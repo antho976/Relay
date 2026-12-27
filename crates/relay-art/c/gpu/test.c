@@ -466,6 +466,9 @@ static void combed(Mem *m, Set *o, uint32_t *s) {
     o->hair = (GpuHair){.parts = p, .n = n, .own = (const uint32_t (*)[3])(const void *)numbers, .strands = 20, .kinds = &o->kind, .n_kinds = 1, .named = &o->strips, .n_named = 1, .cell = .1f, .cells = {4, 4, 4}, .at = (const HairCell *)(const void *)numbers, .n_at = 64, .open = some_floats(), .n_open = 64};
     o->job.hair = &o->hair;
 }
+/// What is made up of any numbers at all (clouds, trees, hair, covers) can keep a real card at it without end, and then its driver stops it:
+/// such a set is for the card that is not there. The real one gets what is `plain`: balls, lamps and a sky.
+static bool plain;
 /// `odd`: with what no recipe makes. `s` says all of it.
 static void set(Mem *m, Set *o, uint32_t *s, bool odd) {
     *o = (Set){0};
@@ -481,7 +484,7 @@ static void set(Mem *m, Set *o, uint32_t *s, bool odd) {
         made.p[i] = ball(m, fine, r, open);
         Materials mats = {0};
         uint32_t many = next(s) % 4;
-        for (uint32_t k = 0; k < many; k++) { uint32_t kind = next(s); Material a = stuff(kind, s); PUSH(m, mats, a); }
+        for (uint32_t k = 0; k < many; k++) { uint32_t kind = next(s); Material a = stuff(plain ? kind % 3 : kind, s); PUSH(m, mats, a); }
         dress(m, &made.p[i], many, s);
         if (odd) for (int k = 0; k < 3; k++) {
             static const float bad[6] = {NAN, INFINITY, -INFINITY, 1e30f, -1e-38f, 0.f};
@@ -514,6 +517,7 @@ static void set(Mem *m, Set *o, uint32_t *s, bool odd) {
     GpuJob *j = &o->job;
     j->least = 1e-5f; j->tables = &tables; j->opens = &opens; j->lights = lights.p; j->n = lights.n; j->world = &o->world; j->catch_ = (Catch){next(s) % 2, -.7f, .3f}; j->eye = &o->eye; j->shot = &o->shot;
     j->pooled = next(s) % 2; j->reach = 1.5f; j->glow = next(s) % 2; j->motes = o->motes; j->n_motes = next(s) % 6; j->relief = next(s) % 2; j->span[0] = 1.f; j->span[1] = 4.f; j->pieces = next(s) % 2 ? 1. : .02; j->threads = 2;
+    if (plain) return;
     in_the_air(m, o, s);
     if (next(s) % 2) shining(m, o, s);
     if (next(s) % 2) combed(m, o, s);
@@ -568,16 +572,16 @@ static void spoilt(uint32_t n) {
         if (getenv("SAY") && w.why[0]) fprintf(stderr, "%u: %s\n", i, w.why);
         w.why[0] = 0;
     }
-    uint32_t runs = fake.steps_run, builds = fake.builds;
+    if (getenv("SAY")) fprintf(stderr, "%u programs run, %u trees grown\n", (unsigned)fake.steps_run, (unsigned)fake.builds);        // by how fast it went
     nothing_left();
     gpu_keep_in(NULL);
     remove(path); rmdir(dir);
-    printf("%u of %u pictures drawn, by %u programs run and %u trees grown: %016llx\n", well, n, runs, builds, (unsigned long long)sum);
+    printf("%u of %u pictures drawn: %016llx\n", well, n, (unsigned long long)sum);
     must(well * 2 > n, "most are drawn");
 }
 static void fails(uint32_t every) {
     static const VkResult how[3] = {VK_ERROR_OUT_OF_DEVICE_MEMORY, VK_ERROR_DEVICE_LOST, VK_TIMEOUT};
-    uint64_t sum = 0;
+    uint64_t sum = 0, which = 0;                 // which call it is hangs on how fast it goes, so what was said of it is not in the end's line
     uint32_t bad = 0, all = 0;
     for (uint32_t seed = 3; seed < 6; seed++) for (int k = 0; k < 3; k++) {
         Wrong w;
@@ -589,17 +593,19 @@ static void fails(uint32_t every) {
         for (long at = (long)seed % every; at < calls; at += every) {
             open_fake(NOTHING, at, how[k]);
             w.why[0] = 0;
-            bool is = draw(seed, false, &sum, &w);
+            bool is = draw(seed, false, &which, &w);
             all++;
             bad += !is;
             // The next picture is drawn by a card opened anew, or by the same one if no harm was done to it; the last says what was wrong.
             Wrong again;
             fake.fail_at = -1;
-            if (!fake.stuck && !draw(seed, false, &sum, &again) && !strstr(again.why, "graphics card")) must(false, again.why);
+            if (!fake.stuck && !draw(seed, false, &which, &again) && !strstr(again.why, "graphics card")) must(false, again.why);
             nothing_left();
         }
     }
-    printf("%u calls went wrong, %u pictures were for the processor then: %016llx\n", all, bad, (unsigned long long)sum);
+    if (getenv("SAY")) fprintf(stderr, "%u calls went wrong, %u pictures were for the processor then\n", all, bad);
+    must(all > 50 && bad * 2 > all, "they do go wrong");
+    printf("each call that can go wrong did, each in its turn, and all was let go of: %016llx\n", (unsigned long long)sum);
 }
 static bool never(void *of) { (void)of; return true; }
 static void said(const char *what, const char *part_, bool is, const Wrong *w) { printf("%s: %s\n", what, is ? "drawn" : w->why); must(!is && strstr(w->why, part_), what); }
@@ -679,9 +685,10 @@ static void card(void) {
     uint64_t sum[2] = {0};
     if (!gpu_name(name, &w)) { fprintf(stderr, "NOT TESTED on a card: %s\n", w.why); if (lock >= 0) close(lock); printf("the card, if there is one: see what was said of it\n"); return; }
     fprintf(stderr, "on %s\n", name);
-    for (int k = 0; k < 2; k++) for (uint32_t i = 0; i < 12; i++) { uint32_t s = 40 + i; if (!draw(s, false, &sum[k], &w)) fprintf(stderr, "%u: %s\n", s, w.why); }
+    plain = true;
+    for (int k = 0; k < 2; k++) for (uint32_t i = 0; i < 2; i++) must(draw(40 + i, false, &sum[k], &w), w.why);
     must(sum[0] == sum[1], "the same picture is the same the second time");
-    fprintf(stderr, "24 pictures: %016llx\n", (unsigned long long)sum[0]);
+    fprintf(stderr, "2 pictures, twice: %016llx\n", (unsigned long long)sum[0]);
     if (lock >= 0) close(lock);
 #endif
     printf("the card, if there is one: see what was said of it\n");

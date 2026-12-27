@@ -385,7 +385,8 @@ static void cuts(void *of, size_t from, size_t to) {
     }
 }
 static bool alike(const Strips *a, const Strips *b) { return a->dense == b->dense && a->shine == b->shine && a->wet == b->wet && a->thin == b->thin; }
-bool hair_new(Mem *m, const SceneTables *tables, const Tress *tresses, size_t n, const Sheaf *sheaves, size_t many, bool exact, unsigned threads, Hair *h) {
+/// `bare`: they are wanted, and no tree.
+static bool combed(Mem *m, const SceneTables *tables, const Tress *tresses, size_t n, const Sheaf *sheaves, size_t many, bool exact, unsigned threads, Hair *h, HairParts *bare) {
     *h = (Hair){.exact = exact};
     size_t all = 0;
     for (size_t i = 0; i < n; i++) {
@@ -404,6 +405,7 @@ bool hair_new(Mem *m, const SceneTables *tables, const Tress *tresses, size_t n,
     Mem own;
     mem_open(&own);
     HairParts parts = {0};
+    Mem *of = bare ? m : &own;
     SIZED(m, h->own, all);
     uint32_t first = 0;
     for (size_t i = 0; i < n; i++) {
@@ -417,7 +419,7 @@ bool hair_new(Mem *m, const SceneTables *tables, const Tress *tresses, size_t n,
         PartLists made = {0};
         SIZED(&own, made, (t->wide.n + 255) / 256);
         share(made.n, 1, threads, cuts, &(Cuts){&own, t, first, &made});
-        for (size_t k = 0; k < made.n; k++) { size_t at = parts.n; SIZED(&own, parts, at + made.p[k].n); copy(parts.p + at, made.p[k].p, made.p[k].n * sizeof *parts.p); }
+        for (size_t k = 0; k < made.n; k++) { size_t at = parts.n; SIZED(of, parts, at + made.p[k].n); copy(parts.p + at, made.p[k].p, made.p[k].n * sizeof *parts.p); }
         first += (uint32_t)t->wide.n;
         PUSH(m, h->kinds, hair_kind(m, &t->look, t->thin, threads));
     }
@@ -425,11 +427,13 @@ bool hair_new(Mem *m, const SceneTables *tables, const Tress *tresses, size_t n,
     for (size_t i = 0; i < many; i++) strips_of(&own, &sheaves[i], &strips);
     for (size_t i = 0; i < h->named.n; i++) { HairLook l = HAIR_PLAIN; l.shine = h->named.p[i].shine; l.wet = h->named.p[i].wet; PUSH(m, h->kinds, hair_kind(m, &l, h->named.p[i].thin, threads)); }
     h->grid = grid_of(m, &tables->linear, tresses, n, &strips, threads);
-    tree(m, parts, threads, h);
+    if (bare) *bare = parts; else tree(m, parts, threads, h);
     h->under = hair_under(&AT(h->kinds, 0), h->kinds.p[0].look.color);
     mem_close(&own);
     return true;
 }
+bool hair_new(Mem *m, const SceneTables *tables, const Tress *tresses, size_t n, const Sheaf *sheaves, size_t many, bool exact, unsigned threads, Hair *h) { return combed(m, tables, tresses, n, sheaves, many, exact, threads, h, NULL); }
+bool hair_combs(Mem *m, const SceneTables *tables, const Tress *tresses, size_t n, const Sheaf *sheaves, size_t many, unsigned threads, Hair *h, HairParts *parts) { *parts = (HairParts){0}; return combed(m, tables, tresses, n, sheaves, many, false, threads, h, parts); }
 void hair_named(const Strips *named, size_t many, size_t kinds, Material *mats, size_t n) {
     for (size_t i = 0; i < n; i++) if (mats[i].hair) {
         mats[i].strips.kind = HAIR_NONE;
