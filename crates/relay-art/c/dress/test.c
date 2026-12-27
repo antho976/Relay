@@ -7,7 +7,8 @@
 // run: odd 40 0/4
 // run: odd 40 1/4
 // run: odd 40 2/4
-// run: odd 40 3/4
+// run: odd 40 3/8
+// run: odd 40 7/8
 // threads: worn 4
 // Two of the body's names are the motion's too, which plates know; each keeps its own here.
 #define Flesh PersonFlesh
