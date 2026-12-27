@@ -72,7 +72,7 @@ extern "C" fn air_along(of: P, o: V3_, d: V3_, far: f32, who: u32, od: *const c:
     AirWay { lets: w.lets, light: w.light, fire: w.fire }
 }
 fn stuff(n: u8) -> relay_art::fx::char::Stuff { use relay_art::fx::char::Stuff::*; [Other, Wood, Cloth, Metal][n as usize] }
-extern "C" fn of_tile(n: u8) -> u8 { relay_art::fx::char::of_tile(n) as u8 }
+extern "C" fn of_tile(_: P, n: u8) -> u8 { relay_art::fx::char::of_tile(n) as u8 }
 #[allow(clippy::too_many_arguments)]
 extern "C" fn char_on(of: P, i: usize, at: V3_, n: V3_, s: u8, color: V3_, rough: f32, metal: f32, whole: bool, out: *mut Charred) -> bool {
     match unsafe { &(&(*of.cast::<RGlows>()).chars)[i] }.on(at.0, n.0, stuff(s), color.0, rough, metal, whole) {
