@@ -15,7 +15,7 @@ f.bone("b", parent="a", at=(0, 0, .8))
 f.bone("c", parent="b", at=(0, .1, 1.3))
 f.cap("a", "b", .12)
 f.cap("b", "c", .09)
-f.add(solid.box((.2, .2, .1), bevel=.01), "Hat", at="c")
+f.add(solid.box((.2, .2, .1), bev=.01), "Hat", at="c")
 f.texture({"Skin": tex.like("leather"), "Hat": tex.like("iron")}, size=256)
 f.done(lods=[.5, .2])
 # --- a strange skin, marked
