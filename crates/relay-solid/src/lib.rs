@@ -16,10 +16,14 @@
 //! Nothing here keeps a thread or a picture between two calls.
 
 mod draw;
-mod file;
-mod mesh;
+// Read by tests/c_file.rs of relay-art, which holds the C of the same against them.
+#[doc(hidden)]
+pub mod file;
+#[doc(hidden)]
+pub mod mesh;
 mod pack;
-mod rig;
+#[doc(hidden)]
+pub mod rig;
 mod shapes;
 mod shadow;
 pub mod studio;

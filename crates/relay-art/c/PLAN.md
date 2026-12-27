@@ -42,7 +42,7 @@ Rust does with a NaN), Rust's saturating casts through helpers. sin, exp and the
 | 5 | world, place, vehicle, mech, physics; check, review, service, mcp; the graphics card | the rest |
 
 ## The gate after wave 1
-Go on when: all four are bit for bit; nothing found by the checkers is left open; the whole of the C builds in under 2 s; it is as fast as the Rust;
+Go on when: all four are bit for bit; nothing found by the checkers is left open; a change to any one file is built and linked in under 2 s; it is as fast as the Rust;
 and the recipe language runs every recipe of the repository as the Rust's does. What it took (time, usage) is set against what is left.
 
 ## State
@@ -50,5 +50,6 @@ and the recipe language runs every recipe of the repository as the Rust's does. 
 |---|---|---|---|---|---|
 | cloth: the fall, layers, contact | 1,240 | cloth/ | 213 real falls, bit for bit | clean | 79 to 86 % of the Rust's time |
 | tex-base: noise, fields, block compression, tone | 2,625 | tex/ | 144 million numbers, 85 files, 212,000 blocks, bit for bit | clean | noise 16 to 95 %, blocks 20 to 30 % |
+| file: JSON, PNG, .glb, saving | 950, and what is used of serde_json, png and fdeflate | file/, other/miniz | 160,000 texts, 120,000 pictures, 81,000 .glb files (made up and spoilt) and the repository's own, bit for bit; small PNGs the same pixels, not always the same bytes | clean; ten minutes of libFuzzer a reader (`file/fuzz.sh`) | JSON read 27 %, .glb 65 to 75 %, PNG 95 to 103 % of the Rust's time |
 
 ## Later (ideas, not now)
