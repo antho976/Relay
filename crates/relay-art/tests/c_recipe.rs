@@ -403,6 +403,8 @@ fn before(line: &str) -> String {
     if on(&["h.", "c.", "tex.body(h", "tex.body(on=h"]) { out += "h = Figure(\"SK_H\").human()\n" }
     if on(&["b.", "tex.body(b"]) { out += "b = Figure(\"SK_B\").beast(\"wolf\")\n" }
     if on(&["c."]) { out += "c = h.clip(\"Own\")\n" }
+    if on(&["r."]) { out += "r = Figure(\"SK_R\")\n" }
+    if on(&["m."]) { out += "m = Figure(\"SK_M\").robot(\"drone\", tris=13000, number=\"\").clip(\"Own\", fps=10)\n" }
     if line.contains("(kit") { out += "kit = forge.chest((.6, .4, .4))\n" }
     out
 }
@@ -483,6 +485,24 @@ fn clips() -> String { include_str!("c_recipe/clip.txt").to_string() }
 fn wrong_uses_of_a_figure() { hold(wrong_uses(&bodies(), std::env::var("RECIPE_SEED").ok().and_then(|s| s.parse().ok()).unwrap_or(7)), "wrong uses of a figure") }
 #[test]
 fn wrong_uses_of_a_clip() { hold(wrong_uses(&clips(), std::env::var("RECIPE_SEED").ok().and_then(|s| s.parse().ok()).unwrap_or(7)), "wrong uses of a clip") }
+/// Robots, on a figure, in a clip and by themselves (robot.c).
+fn robots() -> String { include_str!("c_recipe/robots.txt").to_string() }
+#[test]
+fn wrong_uses_of_robots() { hold(wrong_uses(&robots(), std::env::var("RECIPE_SEED").ok().and_then(|s| s.parse().ok()).unwrap_or(7)), "wrong uses of robots") }
+/// Every kind by each of its names, in each paint and light, and all that each does.
+#[test]
+fn every_robot() {
+    let mut out = Vec::new();
+    let mut put = |t: String| { let k = out.len(); out.push((format!("robot {k}"), format!("{BEFORE}{t}\nkeep(1)\n"))) };
+    for kind in "drone quad flier spider crawler humanoid android soldier mech walker Drone robot".split(' ') { put(format!("r = Figure(\"SK_R\").robot({kind:?}, tris=31000)\nkeep(forge.robot({kind:?}, tris=31000))")) }
+    for paint in "olive sand white grey navy red yellow orange black teal #123456 pink".split(' ') { for glow in "cyan amber red green white violet #0f0".split(' ').take(if paint == "olive" { 9 } else { 1 }) { put(format!("r = Figure(\"SK_R\").robot(\"quad\", tris=13000, paint={paint:?}, glow={glow:?})\nq = Figure(\"SK_Q\").robot(\"drone\", tris=13000, trim={paint:?}, mark={paint:?}, glow=\"amber\")")) } }
+    for kind in ["drone", "spider", "humanoid", "mech"] { for act in "idle hover stand walk fly run attack fire strike shut_down shutdown power_down off".split(' ') {
+        put(format!("r = Figure(\"SK_R\").robot({kind:?}, tris=31000)\nc = r.clip(\"A\", fps=8).robot({act:?})\nd = r.clip(\"B\", seconds=1.3, loop=True, fps=8).key(\"root\", 0, rot=(0, 0, 1)).robot({act:?}, much=.4).robot(\"walk\", travel=True, seconds=1)"));
+    } }
+    put("r = Figure(\"SK_R\")\nr.bone(\"a\")\nr.robot(\"mech\")".into());
+    put("r = Figure(\"SK_R\")\nc = r.clip(\"A\").robot(\"idle\")".into());
+    hold(out, "robots");
+}
 /// Every ready piece, alone and with others, on a tall and a small one; every helmet and hat; every weapon in each hand and on bones of its own.
 #[test]
 fn everything_on_a_figure() {
