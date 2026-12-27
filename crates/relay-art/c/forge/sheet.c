@@ -14,7 +14,7 @@ static size_t cell(Floats l, float x) { return few(upto(l, x), 1, l.n - 1) - 1; 
 static V2 place_at(const Sheet *s, size_t k) { return v2(AT(s->across, k % s->across.n), AT(s->down, k / s->across.n)); }
 static V3 surface(const Sheet *s, float x, float y) { return s->surface.at(s->surface.of, x, y).at; }
 
-Floats sheet_steps(Mem *m, float long_, float fine, Floats marks) {
+Floats smith_steps(Mem *m, float long_, float fine, Floats marks) {
     Floats at = {0}, kept = {0}, out = {0};
     for (size_t i = 0; i < marks.n; i++) if (marks.p[i] > long_ * 0.004f && marks.p[i] < long_ * 0.996f) PUSH(m, at, marks.p[i]);
     PUSH(m, at, 0.f);
@@ -29,10 +29,10 @@ Floats sheet_steps(Mem *m, float long_, float fine, Floats marks) {
     PUSH(m, out, 1.f);
     return out;
 }
-V2s sheet_round(Mem *m, V2 at, float a, float b, size_t n) {
+V2s smith_round(Mem *m, V2 at, float a, float b, size_t n) {
     return LINE2(n, i, ({ float x = ((float)i + 0.5f) / (float)n * FTAU; v2(X(at) + cosf(x) * a, Y(at) + sinf(x) * b); }));
 }
-V2s sheet_slot(Mem *m, V2 from, V2 to, float a, float b, size_t n) {
+V2s smith_slot(Mem *m, V2 from, V2 to, float a, float b, size_t n) {
     float dx = (X(to) - X(from)) / a, dy = (Y(to) - Y(from)) / b, way = atan2f(dy, dx);
     V2s out = {0};
     for (int k = 0; k < 2; k++) {
@@ -369,7 +369,7 @@ static void edge(const Sheet *s, SheetBench *b, V3s at, V3s n, Ids l, Floats muc
     size_t first = ring(&e, 0, 0.f, 0.f), had = first; float gone = 0.f, run = 0.f;
     uint32_t mats = rolled ? s->edge : s->mat;
     #define Q(x, side) v3(x, ups[side], *strip)
-    #define TRI(a, b_, c_, qa, qb, qc) sheet_tri(b, (Tri){{(uint32_t)(a), (uint32_t)(b_), (uint32_t)(c_)}}, (V3[3]){qa, qb, qc}, mats, 0)
+    #define TRI(a, b_, c_, qa, qb, qc) smith_tri(b, (Tri){{(uint32_t)(a), (uint32_t)(b_), (uint32_t)(c_)}}, (V3[3]){qa, qb, qc}, mats, 0)
     for (size_t i = 0; i < k; i++) {
         size_t j = (i + 1) % k, cuts = spot(mostf(ceilf(far.p[i] / step), 1.f));
         for (size_t c = 0; c < cuts; c++) {
@@ -422,7 +422,7 @@ static float fallen(const Fall *f, float t) {
 static size_t middle(const Sheet *s) { size_t mid = 0; for (size_t i = 1; i < s->across.n; i++) if (rank(fabsf(s->across.p[i])) < rank(fabsf(s->across.p[mid]))) mid = i; return mid; }
 static void stud(SheetBench *b, V3 at, V3 up, V3 side, float r, SheetHead head, uint32_t mat, float strip);
 
-Why sheet_work(Mem *m, const Sheet *s, float *strip, V3s *rim, unsigned threads, SheetMade *out) {
+Why smith_work(Mem *m, const Sheet *s, float *strip, V3s *rim, unsigned threads, SheetMade *out) {
     size_t w = s->across.n, h = s->down.n;
     Grid g = {.s = s};
     SIZED(m, g.at, w * h);
@@ -502,7 +502,7 @@ Why sheet_work(Mem *m, const Sheet *s, float *strip, V3s *rim, unsigned threads,
     for (size_t q = 0; q < faces.n; q++) {
         Tri t_ = faces.p[q]; size_t c = halves == 2 && right_half(t_, place); float z = -((s->number - 1.f) * (float)halves + (float)c + 1.f); V3 say[3];
         for (int k = 0; k < 3; k++) say[k] = v3(X(laid[c].p[t_.v[k]]), Y(laid[c].p[t_.v[k]]), z);
-        sheet_tri(&b, t_, say, s->mat, 0);
+        smith_tri(&b, t_, say, s->mat, 0);
     }
     Tri3s outer = MANY_OF(Tri3s, faces.n, q, (Tri3){{at.p[faces.p[q].v[0]], at.p[faces.p[q].v[1]], at.p[faces.p[q].v[2]]}});
     *strip += 1.f;
@@ -511,7 +511,7 @@ Why sheet_work(Mem *m, const Sheet *s, float *strip, V3s *rim, unsigned threads,
         Tri t_ = {{faces.p[q].v[0], faces.p[q].v[2], faces.p[q].v[1]}}; size_t c = halves == 2 && right_half(faces.p[q], place); V3 say[3];
         for (int k = 0; k < 3; k++) { say[k] = v3(X(laid[c].p[t_.v[k]]) * 0.5f, Y(laid[c].p[t_.v[k]]) * 0.5f, *strip + (float)c); }
         for (int k = 0; k < 3; k++) t_.v[k] += (uint32_t)many;
-        sheet_tri(&b, t_, say, s->mat, 1);
+        smith_tri(&b, t_, say, s->mat, 1);
     }
     *strip += (float)(halves - 1);
     // ---- its edges, in order round it
@@ -536,21 +536,21 @@ Why sheet_work(Mem *m, const Sheet *s, float *strip, V3s *rim, unsigned threads,
         V3 q = surface(s, X(r.at), Y(r.at)), x = surface(s, X(r.at) + e, Y(r.at)), y = surface(s, X(r.at), Y(r.at) + e), up = unit(cross(sub(x, q), sub(y, q)));
         if (!s->turn) up = mul(up, -1.f);
         *strip += 1.f;
-        if (s->plain) stud(&b, q, up, unit(sub(x, q)), r.r, r.head, s->trim, *strip); else sheet_rivet(&b, q, up, unit(sub(x, q)), r.r, r.head, s->trim, *strip);
+        if (s->plain) stud(&b, q, up, unit(sub(x, q)), r.r, r.head, s->trim, *strip); else smith_rivet(&b, q, up, unit(sub(x, q)), r.r, r.head, s->trim, *strip);
     }
-    *out = (SheetMade){sheet_mesh(&b, s->number), outer};
+    *out = (SheetMade){smith_mesh(&b, s->number), outer};
     return NULL;
 }
 
 // ---- triangles being put together
-void sheet_tri(SheetBench *b, Tri t, const V3 say[3], uint32_t mat, uint32_t inner) {
+void smith_tri(SheetBench *b, Tri t, const V3 say[3], uint32_t mat, uint32_t inner) {
     if (t.v[0] == t.v[1] || t.v[1] == t.v[2] || t.v[0] == t.v[2]) return;
     PUSH(b->m, b->tris, t);
     for (int k = 0; k < 3; k++) PUSH(b->m, b->say, say[k]);
     PUSH(b->m, b->mats, mat);
     PUSH(b->m, b->inner, inner);
 }
-void sheet_turned(SheetBench *b, V3 at, V3 up, V3 side, const V2 *prof, size_t many, size_t n, uint32_t mat, float strip, float petals) {
+void smith_turned(SheetBench *b, V3 at, V3 up, V3 side, const V2 *prof, size_t many, size_t n, uint32_t mat, float strip, float petals) {
     Mem *m = b->m;
     side = unit(sub(side, mul(up, dot(side, up))));
     V3 fore = cross(up, side); size_t first = b->pts.n;
@@ -565,18 +565,18 @@ void sheet_turned(SheetBench *b, V3 at, V3 up, V3 side, const V2 *prof, size_t m
     #define Q(ring, i) ({ float r_ = all - far.p[ring], a_ = (float)(i) / (float)n * FTAU; v3(cosf(a_) * r_, sinf(a_) * r_, strip); })
     for (size_t k = 0; k + 1 < many; k++) for (size_t i = 0; i < n; i++) {
         size_t j = (i + 1) % n; uint32_t a = (uint32_t)(first + k * n + i), e = (uint32_t)(first + k * n + j), c = (uint32_t)(first + (k + 1) * n + i), d = (uint32_t)(first + (k + 1) * n + j);
-        sheet_tri(b, (Tri){{a, e, d}}, (V3[3]){Q(k, i), Q(k, i + 1), Q(k + 1, i + 1)}, mat, 0);
-        sheet_tri(b, (Tri){{a, d, c}}, (V3[3]){Q(k, i), Q(k + 1, i + 1), Q(k + 1, i)}, mat, 0);
+        smith_tri(b, (Tri){{a, e, d}}, (V3[3]){Q(k, i), Q(k, i + 1), Q(k + 1, i + 1)}, mat, 0);
+        smith_tri(b, (Tri){{a, d, c}}, (V3[3]){Q(k, i), Q(k + 1, i + 1), Q(k + 1, i)}, mat, 0);
     }
     size_t last = many - 1; uint32_t top = (uint32_t)(first + last * n);
-    for (size_t i = 1; i + 1 < n; i++) sheet_tri(b, (Tri){{top, top + (uint32_t)i, top + (uint32_t)i + 1}}, (V3[3]){Q(last, 0), Q(last, i), Q(last, i + 1)}, mat, 0);
+    for (size_t i = 1; i + 1 < n; i++) smith_tri(b, (Tri){{top, top + (uint32_t)i, top + (uint32_t)i + 1}}, (V3[3]){Q(last, 0), Q(last, i), Q(last, i + 1)}, mat, 0);
     #undef Q
 }
 static const V2 DOME[] = {{{1.f, -0.25f}}, {{1.f, 0.12f}}, {{0.93f, 0.34f}}, {{0.74f, 0.56f}}, {{0.46f, 0.72f}}, {{0.16f, 0.79f}}}, FLAT[] = {{{1.f, -0.25f}}, {{1.f, 0.14f}}, {{0.88f, 0.26f}}, {{0.5f, 0.3f}}},
     PETALS[] = {{{1.9f, -0.2f}}, {{1.9f, 0.06f}}, {{1.72f, 0.17f}}, {{1.1f, 0.1f}}, {{0.8f, 0.1f}}}, ON_THEM[] = {{{0.9f, 0.f}}, {{0.9f, 0.2f}}, {{0.8f, 0.42f}}, {{0.56f, 0.62f}}, {{0.25f, 0.74f}}},
     STUDS[3][2] = {{{{1.04f, -0.25f}}, {{0.72f, 0.62f}}}, {{{1.9f, -0.2f}}, {{0.78f, 0.5f}}}, {{{1.04f, -0.25f}}, {{0.86f, 0.29f}}}};
-#define TURNED(prof, n, petals) do { V2 of_[8]; size_t many_ = COUNT(prof); for (size_t i_ = 0; i_ < many_; i_++) of_[i_] = v2(X((prof)[i_]) * r, Y((prof)[i_]) * r); sheet_turned(b, at, up, side, of_, many_, n, mat, strip, petals); } while (0)
-void sheet_rivet(SheetBench *b, V3 at, V3 up, V3 side, float r, SheetHead head, uint32_t mat, float strip) {
+#define TURNED(prof, n, petals) do { V2 of_[8]; size_t many_ = COUNT(prof); for (size_t i_ = 0; i_ < many_; i_++) of_[i_] = v2(X((prof)[i_]) * r, Y((prof)[i_]) * r); smith_turned(b, at, up, side, of_, many_, n, mat, strip, petals); } while (0)
+void smith_rivet(SheetBench *b, V3 at, V3 up, V3 side, float r, SheetHead head, uint32_t mat, float strip) {
     size_t n = r > 0.004f ? 18 : 14;
     if (head == HEAD_DOME) TURNED(DOME, n, 0.f);
     else if (head == HEAD_FLAT) TURNED(FLAT, n, 0.f);
@@ -592,7 +592,7 @@ static void stud(SheetBench *b, V3 at, V3 up, V3 side, float r, SheetHead head, 
     }
 }
 #undef TURNED
-Mesh sheet_mesh(SheetBench *b, float number) {
+Mesh smith_mesh(SheetBench *b, float number) {
     Mem *m = b->m; size_t faces = b->tris.n, points = b->pts.n;
     Mesh o = mesh_of_tris(m, b->pts, b->tris);
     #define FLAT_ALL(n_, x) (&(Data){.kind = OF_F32, .f32 = FLOATS(n_, i_x, x)})

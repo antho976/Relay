@@ -22,9 +22,9 @@ struct CSheet { surface: Form, across: List<f32>, down: List<f32>, holes: List<L
 #[repr(C)] #[derive(Clone)] struct Gone { whole: List<u8>, light: List<u8> }
 extern "C" {
     fn mesh_copy(m: *mut Mem, of: *const CMesh) -> CMesh;
-    fn sheet_work(m: *mut Mem, s: *const CSheet, strip: *mut f32, rim: *mut List<V3>, threads: u32, out: *mut Made) -> *const c_char;
-    fn sheet_steps(m: *mut Mem, long: f32, fine: f32, marks: List<f32>) -> List<f32>;
-    fn sheet_slot(m: *mut Mem, a: [f32; 2], b: [f32; 2], x: f32, y: f32, n: usize) -> List<[f32; 2]>;
+    fn smith_work(m: *mut Mem, s: *const CSheet, strip: *mut f32, rim: *mut List<V3>, threads: u32, out: *mut Made) -> *const c_char;
+    fn smith_steps(m: *mut Mem, long: f32, fine: f32, marks: List<f32>) -> List<f32>;
+    fn smith_slot(m: *mut Mem, a: [f32; 2], b: [f32; 2], x: f32, y: f32, n: usize) -> List<[f32; 2]>;
     fn light_of(m: *mut Mem, s: *const CSheet, surface: Form, off: f32, threads: u32) -> CSheet;
     fn light_sheet(m: *mut Mem, of: *const CMesh, off: f32, thick: f32, next: *const CMesh, threads: u32) -> CMesh;
     fn light_fewer(m: *mut Mem, of: *const CMesh, off: f32) -> CMesh;
@@ -73,7 +73,7 @@ fn patch(seed: u64) -> Result<usize, String> {
     let to = sheet::steps(across, fine, &marks);
     {
         let mut m = Mem::new();
-        if unsafe { sheet_steps(&mut *m, across, fine, list(&marks)) }.get().iter().map(|x| x.to_bits()).collect::<Vec<_>>() != to.iter().map(|x| x.to_bits()).collect::<Vec<_>>() { return Err("steps".into()) }
+        if unsafe { smith_steps(&mut *m, across, fine, list(&marks)) }.get().iter().map(|x| x.to_bits()).collect::<Vec<_>>() != to.iter().map(|x| x.to_bits()).collect::<Vec<_>>() { return Err("steps".into()) }
     }
     let s: Vec<f32> = to.iter().rev().map(|x| -x).chain(to.iter().skip(1).copied()).collect();
     let v = sheet::steps(down, fine, &marks);
@@ -85,7 +85,7 @@ fn patch(seed: u64) -> Result<usize, String> {
             let to = [at[0] + r.f(-0.1, 0.1), at[1] + r.f(-0.08, 0.08)];
             let l = sheet::slot(at, to, a * 0.5, b * 0.5, 7);
             let mut m = Mem::new();
-            if unsafe { sheet_slot(&mut *m, at, to, a * 0.5, b * 0.5, 7) }.get().iter().map(|x| x.map(f32::to_bits)).collect::<Vec<_>>() != l.iter().map(|x| x.map(f32::to_bits)).collect::<Vec<_>>() { return Err("a slot".into()) }
+            if unsafe { smith_slot(&mut *m, at, to, a * 0.5, b * 0.5, 7) }.get().iter().map(|x| x.map(f32::to_bits)).collect::<Vec<_>>() != l.iter().map(|x| x.map(f32::to_bits)).collect::<Vec<_>>() { return Err("a slot".into()) }
             l
         });
     }
@@ -110,7 +110,7 @@ fn patch(seed: u64) -> Result<usize, String> {
         let (mut a, mut ra) = (seed as f32 % 7., Vec::new());
         let (mut b, mut rb): (f32, List<V3>) = (a, unsafe { std::mem::zeroed() });
         let mut out: Made = unsafe { std::mem::zeroed() };
-        let why = words(unsafe { sheet_work(m, c, &mut b, &mut rb, threads, &mut out) });
+        let why = words(unsafe { smith_work(m, c, &mut b, &mut rb, threads, &mut out) });
         match rust.work(&mut a, &mut ra) {
             Err(e) => if e == why { Ok(None) } else { Err(format!("{e:?}, and the C {why:?}")) },
             Ok(w) => {

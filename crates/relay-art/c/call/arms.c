@@ -116,6 +116,7 @@ static void gem(Star *s, Bound *b, const RArm *a) {
     if (!tone.is) tone = hexed(staff ? "#58b4ec" : "#c4142c");
     RRealOpt power = {0}; if (glow.is) power = (RRealOpt){true, real(b, "power", has(b, "glow") ? 2.5 : 0.7)};
     if (BAD) return;
+    if (!store(s)->help->ready) { call_later(s, "Stuff::like"); return; }
     if (!store(s)->help->ready(s, T("gem"), &o)) { star_fail(s, "there is no gem"); return; }
     o.name = T("Gem"); o.color = tone; o.depth = (RRealOpt){true, staff ? KIND("orb") ? 0.060 : KIND("crystal") ? 0.045 : 0.034 : 0.022}; o.glow = glow; o.power = power; o.span = span;
     for (size_t i = 0; i < all->n; i++) if (IS(all->p[i].name, "Gem")) return;

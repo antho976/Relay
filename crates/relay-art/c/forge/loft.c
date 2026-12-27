@@ -154,6 +154,7 @@ void loft_bar(Loft *k, V3s line, Floats r, size_t n) {
 void loft_hoop(Loft *k, V3s line, V3 up, V2s shape, LoftEdge edge) {
     Mem *m = k->m;
     size_t n = line.n;
+    if (!n) return;                                                         // of a thing too small to have one
     V3 mid = v3(0.f, 0.f, 0.f), turn = mid;
     for (size_t i = 0; i < n; i++) mid = add(mid, line.p[i]);
     mid = mul(mid, 1.f / (float)n);

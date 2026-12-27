@@ -2,7 +2,7 @@
 // through it, rivets where they are asked for. Armour (c/rig's plate) and helmets (helm.c) are made of these. light.c makes the same
 // things for a game, of few triangles. The C of src/forge/sheet.rs and light.rs.
 //
-// It knows nothing of recipes: whoever has those beside it includes nothing else of forge/ but this.
+// Its functions are `smith_..`: `sheet_..` are c/paint's. It knows nothing of recipes: whoever has those beside it includes nothing else of forge/ but this.
 #pragma once
 #include "mesh/bvh.h"
 #include "mesh/mesh.h"
@@ -44,12 +44,12 @@ typedef struct {
 typedef struct { Mesh mesh; Tri3s outer; } SheetMade;
 
 /// Places along a length, no two farther apart than `fine`, with one at each of `marks` (metres).
-Floats sheet_steps(Mem *m, float long_, float fine, Floats marks);
+Floats smith_steps(Mem *m, float long_, float fine, Floats marks);
 /// A round hole: its middle, and its radii in shares across and down; and a slot with round ends from one place to another.
-V2s sheet_round(Mem *m, V2 at, float a, float b, size_t n);
-V2s sheet_slot(Mem *m, V2 from, V2 to, float a, float b, size_t n);
+V2s smith_round(Mem *m, V2 at, float a, float b, size_t n);
+V2s smith_slot(Mem *m, V2 from, V2 to, float a, float b, size_t n);
 /// Made. `strip`: the number of the last piece laid out for its pictures, counted on; `rim`: where its edges are is added.
-const char *sheet_work(Mem *m, const Sheet *s, float *strip, V3s *rim, unsigned threads, SheetMade *out);
+const char *smith_work(Mem *m, const Sheet *s, float *strip, V3s *rim, unsigned threads, SheetMade *out);
 
 /// Triangles being put together, each corner with where it is on its strip.
 typedef struct {
@@ -57,12 +57,12 @@ typedef struct {
     V3s pts; Tris tris; V3s say; Ids mats, inner;
     bool told; V3s ways;                                                    // the way out at each point, where those are told and not found
 } SheetBench;
-void sheet_tri(SheetBench *b, Tri t, const V3 say[3], uint32_t mat, uint32_t inner);
+void smith_tri(SheetBench *b, Tri t, const V3 say[3], uint32_t mat, uint32_t inner);
 /// Rings of points about a line, closed at the end by a point: what is turned on a lathe.
-void sheet_turned(SheetBench *b, V3 at, V3 up, V3 side, const V2 *prof, size_t many, size_t n, uint32_t mat, float strip, float petals);
-void sheet_rivet(SheetBench *b, V3 at, V3 up, V3 side, float r, SheetHead head, uint32_t mat, float strip);
+void smith_turned(SheetBench *b, V3 at, V3 up, V3 side, const V2 *prof, size_t many, size_t n, uint32_t mat, float strip, float petals);
+void smith_rivet(SheetBench *b, V3 at, V3 up, V3 side, float r, SheetHead head, uint32_t mat, float strip);
 /// As a mesh with all the layers a worn plate has; every point of it is of lame `number`.
-Mesh sheet_mesh(SheetBench *b, float number);
+Mesh smith_mesh(SheetBench *b, float number);
 
 // ---- light.c
 #define LIGHT_OFF 0.00015f                                                  // how far a small thing's few triangles may lie from the whole, metres

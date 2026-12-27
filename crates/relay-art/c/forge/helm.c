@@ -209,14 +209,14 @@ Why helm_make(Mem *m, const HelmAsk *a, const Skull *h, unsigned threads, HelmMa
     SheetHoles holes = {0};
     if (sight > 0.f) {
         float a0 = 0.012f * k / half, a1 = leastf(0.070f * k / half, 0.72f), high = 0.0044f * k / tall;
-        SIDES(side) PUSH(m, holes, sheet_slot(m, v2(a0 * side + 0.004f * k / half * side, sight), v2(a1 * side, sight), high * tall / half, high, 8));
+        SIDES(side) PUSH(m, holes, smith_slot(m, v2(a0 * side + 0.004f * k / half * side, sight), v2(a1 * side, sight), high * tall / half, high, 8));
     }
     if (p->breaths) {
         float r = 0.0030f * k, from = o.great ? 0.62f : sight + (1.f - sight) * 0.3f; int rows = o.great ? 5 : 4, per = o.great ? 5 : 6;
         SIDES(side) for (int j = 0; j < rows; j++) for (int i = 0; i < per - j % 2; i++) {
             float x = (0.016f + 0.0104f * ((float)i + 0.5f * (float)(j % 2))) * k / half, y = from + (float)j * 0.0096f * k / tall;
             if (y > 1.f - 0.014f * k / tall) continue;
-            PUSH(m, holes, sheet_round(m, v2(x * side, y), r / half, r / tall, 16));
+            PUSH(m, holes, smith_round(m, v2(x * side, y), r / half, r / tall, 16));
             // Each has cells of its own, and what is between two stays whole.
             PUSH(m, marks_s, x * half - r - 0.0014f);
             PUSH(m, marks_s, x * half + r + 0.0014f);
@@ -224,7 +224,7 @@ Why helm_make(Mem *m, const HelmAsk *a, const Skull *h, unsigned threads, HelmMa
             PUSH(m, marks_v, y * tall + r + 0.0014f);
         }
     }
-    Floats v = sheet_steps(m, tall, a->fine, marks_v), to = sheet_steps(m, half, a->fine, marks_s), s = {0};
+    Floats v = smith_steps(m, tall, a->fine, marks_v), to = smith_steps(m, half, a->fine, marks_s), s = {0};
     for (size_t i = to.n; i-- > 0;) PUSH(m, s, -to.p[i]);
     for (size_t i = 1; i < to.n; i++) PUSH(m, s, to.p[i]);
     SheetRivets rivets = {0};
@@ -238,7 +238,7 @@ Why helm_make(Mem *m, const HelmAsk *a, const Skull *h, unsigned threads, HelmMa
     Sheet sheet = {.surface = {worked, &o}, .across = s, .down = v, .holes = holes, .turn = dot(cross(sub(y, e), sub(x, e)), sub(e, h->at)) < 0.f, .ends = {true, true}, .thick = a->thick, .roll = a->roll, .inner = a->roll,
         .roped = a->roped, .number = 1.f, .mat = a->mat, .trim = a->trim, .edge = a->trim, .rivets = rivets, .shown = !a->few};
     float strip = 0.f; SheetMade made; *out = (HelmMade){0};
-    Why why = sheet_work(m, &sheet, &strip, &out->rim, threads, &made);
+    Why why = smith_work(m, &sheet, &strip, &out->rim, threads, &made);
     if (why) return why;
     out->mesh = made.mesh;
     out->outer = made.outer;
@@ -246,7 +246,7 @@ Why helm_make(Mem *m, const HelmAsk *a, const Skull *h, unsigned threads, HelmMa
         // What is a hair to a plate is a corner to a hole of three millimetres.
         float off = light_off(half * 2.f, tall) * (p->breaths ? 0.16f : 0.7f), none = 0.f; V3s no_rim = {0}; SheetMade few_;
         Sheet light = light_of(m, &sheet, (SheetForm){bare, &o}, off, threads);
-        why = sheet_work(m, &light, &none, &no_rim, threads, &few_);
+        why = smith_work(m, &light, &none, &no_rim, threads, &few_);
         if (why) return why;
         out->light = light_sheet(m, &few_.mesh, off, a->thick, NULL, threads);
         out->has_light = true;
