@@ -81,10 +81,35 @@ static bool try_glb(const uint8_t *p, size_t n) {
     return good;
 }
 
+/// Sums of a PNG's parts put right, so that what is spoilt inside them is read.
+static void sums_right(Bytes *b) {
+    Crc c;
+    crc_open(&c);
+    for (size_t at = 8; b->n >= 12 && at <= b->n - 12; ) {
+        uint32_t n;
+        memcpy(&n, b->p + at, 4);
+        n = __builtin_bswap32(n);
+        if (n > b->n - at - 12) { n = (uint32_t)(b->n - at - 12); uint32_t x = __builtin_bswap32(n); memcpy(b->p + at, &x, 4); }
+        uint32_t s = __builtin_bswap32(crc(&c, 0, b->p + at + 4, (size_t)n + 4));
+        memcpy(b->p + at + 8 + n, &s, 4);
+        at += 12 + (size_t)n;
+    }
+}
+
 #ifdef FUZZ
 int LLVMFuzzerTestOneInput(const uint8_t *p, size_t n);
 int LLVMFuzzerTestOneInput(const uint8_t *p, size_t n) {
     (void)rnd;
+    if (FUZZ == 2) {
+        // A sum that is right is not to be guessed: each file is read with its own, and with them put right.
+        Mem m;
+        mem_open(&m);
+        Bytes b = {0};
+        bytes_put(&m, &b, p, n);
+        sums_right(&b);
+        try_png(b.p, b.n);
+        mem_close(&m);
+    }
     bool (*const TRY[3])(const uint8_t *, size_t) = {try_json, try_png, try_glb};
     TRY[FUZZ - 1](p, n);
     return 0;
@@ -225,21 +250,6 @@ static Bytes spoilt(Mem *m, const Bytes *good) {
     }
     return b;
 }
-/// Sums of a PNG's parts put right, so that what is spoilt inside them is read.
-static void sums_right(Bytes *b) {
-    Crc c;
-    crc_open(&c);
-    for (size_t at = 8; b->n >= 12 && at <= b->n - 12; ) {
-        uint32_t n;
-        memcpy(&n, b->p + at, 4);
-        n = __builtin_bswap32(n);
-        if (n > b->n - at - 12) { n = (uint32_t)(b->n - at - 12); uint32_t x = __builtin_bswap32(n); memcpy(b->p + at, &x, 4); }
-        uint32_t s = __builtin_bswap32(crc(&c, 0, b->p + at + 4, (size_t)n + 4));
-        memcpy(b->p + at + 8 + n, &s, 4);
-        at += 12 + (size_t)n;
-    }
-}
-
 static void spoil(size_t times) {
     Mem keep;
     mem_open(&keep);
@@ -292,6 +302,17 @@ static void all(void) {
         if (!isfinite(f)) continue;
         t[real32_text(f, t)] = 0;
         CHECK(strtof(t, NULL) == f);
+    }
+    // The two sums, of every length up to 300 and in two pieces, against the plainest way.
+    Crc c;
+    crc_open(&c);
+    uint8_t some[300];
+    for (size_t i = 0; i < sizeof some; i++) some[i] = (uint8_t)(i % 3 ? rnd(256) : 255);
+    for (size_t n = 0; n <= sizeof some; n++) {
+        uint32_t x = UINT32_MAX, a = 1, b = 0;
+        for (size_t i = 0; i < n; i++) { x ^= some[i]; for (int k = 0; k < 8; k++) x = x >> 1 ^ (x & 1 ? 0xEDB88320u : 0); a = (a + some[i]) % 65521; b = (b + a) % 65521; }
+        size_t cut = rnd((uint32_t)n + 1);
+        CHECK(crc(&c, crc(&c, 0, some, cut), some + cut, n - cut) == ~x && adler(adler(1, some, cut), some + cut, n - cut) == (b << 16 | a));
     }
     unsigned pictures = 0;
     for (unsigned kind = 0; kind < 7; kind++) for (unsigned bits = 1; bits <= 16; bits *= 2) for (int how = 0; how < 4; how++) for (uint32_t wide = 1; wide < 40; wide += 5) {
@@ -373,9 +394,34 @@ int main(int n, char **word) {
     } else if (!strcmp(what, "speed")) {
         Mem m;
         mem_open(&m);
-        double t = now();
-        Bytes b = model(&m, 388, GLB_GAME);
-        printf("model of 300k triangles made and written: %.0f ms, %zu bytes\n", now() - t, b.n);
+        // A picture that is half smooth, half grain; a million numbers.
+        Bytes px = {0};
+        SIZED(&m, px, 2048 * 2048 * 3);
+        for (size_t i = 0; i < px.n; i++) { size_t x = i / 3 % 2048, y = i / 3 / 2048; px.p[i] = (uint8_t)((x + y * i % 3) / 9 + (x > 1024 ? rnd(7) : 0)); }
+        Floats f = {0};
+        for (int i = 0; i < 1000000; i++) PUSH(&m, f, (float)rnd(1 << 24) / (float)(1 << 23) - 1.f);
+        double least[3] = {1e9, 1e9, 1e9};
+        for (int turn = 0; turn < 15; turn++) {
+            Mem own;
+            mem_open(&own);
+            Bytes out;
+            Png back;
+            Wrong w;
+            double t = now(), u;
+            CHECK(png_write(&own, &(PngAsk){.wide = 2048, .high = 2048, .kind = PNG_RGB, .bits = 8}, px.p, px.n, &out, &w));
+            u = now(); if (u - t < least[0]) least[0] = u - t;
+            t = now();
+            CHECK(png_read(&own, out.p, out.n, true, &back, &w));
+            u = now(); if (u - t < least[1]) least[1] = u - t;
+            CHECK(!memcmp(back.px.p, px.p, px.n));
+            t = now();
+            size_t sum = 0;
+            for (size_t i = 0; i < f.n; i++) { char to[REAL_ROOM]; sum += real32_text(f.p[i], to); }
+            u = now(); if (u - t < least[2]) least[2] = u - t;
+            CHECK(sum);
+            mem_close(&own);
+        }
+        printf("PNG of 2048 x 2048 written %.1f ms, read %.1f ms; a million f32 %.1f ms\n", least[0], least[1], least[2]);
         mem_close(&m);
     } else return 2;
     return 0;

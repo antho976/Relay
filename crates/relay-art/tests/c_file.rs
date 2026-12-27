@@ -275,8 +275,8 @@ fn json_is_read_and_written_as_serde_json_does() {
 #[test]
 fn numbers_are_written_as_serde_json_does() {
     let mut d = Dice(5);
-    let wide = |x: f64| { let mut t = [0u8; 32]; let n = unsafe { real_text(x, t.as_mut_ptr()) }; let theirs = serde_json::to_string(&x).unwrap(); assert_eq!(std::str::from_utf8(&t[..n]).unwrap(), theirs, "{:x}", x.to_bits()); };
-    let small = |x: f32| { let mut t = [0u8; 32]; let n = unsafe { real32_text(x, t.as_mut_ptr()) }; let theirs = serde_json::to_string(&x).unwrap(); assert_eq!(std::str::from_utf8(&t[..n]).unwrap(), theirs, "{:x}", x.to_bits()); };
+    let wide = |x: f64| { let mut t = [0u8; 64]; let n = unsafe { real_text(x, t.as_mut_ptr()) }; let theirs = serde_json::to_string(&x).unwrap(); assert_eq!(std::str::from_utf8(&t[..n]).unwrap(), theirs, "{:x}", x.to_bits()); };
+    let small = |x: f32| { let mut t = [0u8; 64]; let n = unsafe { real32_text(x, t.as_mut_ptr()) }; let theirs = serde_json::to_string(&x).unwrap(); assert_eq!(std::str::from_utf8(&t[..n]).unwrap(), theirs, "{:x}", x.to_bits()); };
     for e in 0..2047u64 { for m in [0u64, 1, 2, (1 << 52) - 1, 1 << 51, 0x5_5555_5555_5555] { for s in [0, 1u64 << 63] { wide(f64::from_bits(s | e << 52 | m)); } } }
     for e in 0..255u32 { for m in 0..2000u32 { small(f32::from_bits(e << 23 | m)); small(f32::from_bits(1 << 31 | e << 23 | ((1 << 23) - 1 - m))); } }
     for e in -330..310 { for k in 1..100 { let x: f64 = format!("{k}e{e}").parse().unwrap(); if x.is_finite() { wide(x); wide(-x); } if (x as f32).is_finite() { small(x as f32) } } }
@@ -821,7 +821,7 @@ fn speed() {
         best(if pretty { "JSON of 20 MB, written pretty" } else { "JSON of 20 MB, written" }, || { let mut own = Own::new(); let mut o = JsonOut { m: own.m(), to: Bytes::NONE, pretty, first: true, keyed: false, deep: 0 }; unsafe { json_put(&mut o, &c) }; black_box(o.to.n); }, || { black_box(if pretty { serde_json::to_vec_pretty(&r) } else { serde_json::to_vec(&r) }.unwrap()); });
     }
     let nums: Vec<f32> = (0..1_000_000).map(|_| d.unit()).collect();
-    best("a million f32 as text", || { let mut t = [0u8; 32]; for x in &nums { black_box(unsafe { real32_text(*x, t.as_mut_ptr()) }); } }, || { let mut t = Vec::with_capacity(64); for x in &nums { t.clear(); serde_json::to_writer(&mut t, x).unwrap(); black_box(&t); } });
+    best("a million f32 as text", || { let mut t = [0u8; 64]; for x in &nums { black_box(unsafe { real32_text(*x, t.as_mut_ptr()) }); } }, || { let mut t = Vec::with_capacity(64); for x in &nums { t.clear(); serde_json::to_writer(&mut t, x).unwrap(); black_box(&t); } });
     // A sheet, as models are: neighbours share their corners.
     let side = 388usize;
     let mut f = some_model(&mut Dice(4), 3);

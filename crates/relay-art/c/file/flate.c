@@ -1,4 +1,5 @@
 #include "file/flate.h"
+#include <wmmintrin.h>
 
 // ---- sums
 
@@ -10,8 +11,24 @@ void crc_open(Crc *c) {
     }
     for (int s = 1; s < 16; s++) for (int i = 0; i < 256; i++) c->t[s][i] = c->t[s - 1][i] >> 8 ^ c->t[0][c->t[s - 1][i] & 255];
 }
-uint32_t crc(const Crc *c, uint32_t sum, const uint8_t *p, size_t n) {
-    uint32_t x = ~sum;
+/// The same by the processor's multiplying without carries, where it has that: 64 bytes at once are folded into the next 64. Gives
+/// back 16 bytes whose sum, begun with 0, is that of the `n` (64 or more, whole sixteens).
+__attribute__((target("pclmul"))) static __m128i folded(uint32_t x, const uint8_t *p, size_t n) {
+#define FOLD(a, k, next) _mm_xor_si128(_mm_xor_si128(_mm_clmulepi64_si128(a, k, 0), _mm_clmulepi64_si128(a, k, 0x11)), next)
+#define SIXTEEN(i) _mm_loadu_si128((const __m128i *)(const void *)(p + 16 * (i)))
+    const __m128i by_64 = _mm_set_epi64x(0x1c6e41596, 0x154442bd4), by_16 = _mm_set_epi64x(0x0ccaa009e, 0x1751997d0);
+    __m128i a[4];
+    for (int i = 0; i < 4; i++) a[i] = SIXTEEN(i);
+    a[0] = _mm_xor_si128(a[0], _mm_cvtsi32_si128((int32_t)x));
+    for (p += 64, n -= 64; n >= 64; p += 64, n -= 64) for (int i = 0; i < 4; i++) a[i] = FOLD(a[i], by_64, SIXTEEN(i));
+    for (int i = 1; i < 4; i++) a[0] = FOLD(a[0], by_16, a[i]);
+    for (; n; p += 16, n -= 16) a[0] = FOLD(a[0], by_16, SIXTEEN(0));
+    return a[0];
+#undef SIXTEEN
+#undef FOLD
+}
+
+static uint32_t by_table(const Crc *c, uint32_t x, const uint8_t *p, size_t n) {
     for (; n >= 16; p += 16, n -= 16) {
         uint32_t w[4];
         memcpy(w, p, 16);
@@ -20,7 +37,19 @@ uint32_t crc(const Crc *c, uint32_t sum, const uint8_t *p, size_t n) {
         for (int k = 0; k < 4; k++) x ^= c->t[15 - 4 * k][w[k] & 255] ^ c->t[14 - 4 * k][w[k] >> 8 & 255] ^ c->t[13 - 4 * k][w[k] >> 16 & 255] ^ c->t[12 - 4 * k][w[k] >> 24];
     }
     for (; n; n--) x = x >> 8 ^ c->t[0][(x ^ *p++) & 255];
-    return ~x;
+    return x;
+}
+uint32_t crc(const Crc *c, uint32_t sum, const uint8_t *p, size_t n) {
+    uint32_t x = ~sum;
+    if (n >= 64 && __builtin_cpu_supports("pclmul")) {
+        size_t many = n & ~(size_t)15;
+        uint8_t left[16];
+        _mm_storeu_si128((__m128i *)(void *)left, folded(x, p, many));
+        x = by_table(c, 0, left, 16);
+        p += many;
+        n -= many;
+    }
+    return ~by_table(c, x, p, n);
 }
 
 uint32_t adler(uint32_t sum, const uint8_t *p, size_t n) {
@@ -66,7 +95,8 @@ uint32_t adler(uint32_t sum, const uint8_t *p, size_t n) {
 // ---- unpacking
 
 // A place of a table: how many bits the code takes, how many more belong to it (from bit 8), what it is, and its value (from 16).
-enum { LITERAL = 1 << 15, END = 1 << 14, TABLE = 1 << 13, LIT_BITS = 11, DIST_BITS = 9, LONGEST = 15 };
+// Two bytes that fit in one place together are TWO: the bits of both, and from bit 8 those of the first alone.
+enum { LITERAL = 1 << 15, END = 1 << 14, TABLE = 1 << 13, TWO = 1 << 12, LIT_BITS = 12, DIST_BITS = 9, LONGEST = 15 };
 typedef struct {
     uint32_t lit[(1 << LIT_BITS) + 288 * (1 << (LONGEST - LIT_BITS))];
     uint32_t dist[(1 << DIST_BITS) + 32 * (1 << (LONGEST - DIST_BITS))];
@@ -117,6 +147,17 @@ static bool table(uint32_t *t, size_t room, unsigned bits, const uint8_t *length
         for (size_t i = back >> bits; i < sub; i += (size_t)1 << (l - bits)) t[(*first >> 16) + i] = e;
     }
     return true;
+}
+
+static void in_twos(uint32_t *t) {
+    // From the last place down: what comes after the first word is at a lower place, not yet made two.
+    for (size_t i = ((size_t)1 << LIT_BITS); i-- > 0; ) {
+        uint32_t a = t[i], l = a & 15;
+        if (!(a & LITERAL)) continue;
+        uint32_t b = t[i >> l];
+        if (!(b & LITERAL) || b & TWO || l + (b & 15) > LIT_BITS) continue;
+        t[i] = LITERAL | TWO | (l + (b & 15)) | l << 8 | (a & 0xFF0000) | (b & 0xFF0000) << 8;
+    }
 }
 
 typedef struct { const uint8_t *p, *end; uint64_t bits; unsigned held; } In;
@@ -170,6 +211,7 @@ static bool codes(In *in, Tables *t, Wrong *w) {
     }
     if (!length[256]) return wrong(w, BROKEN, "a code with no end");
     if (!table(t->lit, sizeof t->lit / 4, LIT_BITS, length, lits, lit_entry)) return wrong(w, BROKEN, "a code that is not whole");
+    in_twos(t->lit);
     // Distances alone may be one word, or none.
     const uint8_t *d = length + lits;
     size_t words = 0, one = 0;
@@ -187,6 +229,7 @@ static void fixed(Tables *t) {
     for (int i = 0; i < 288; i++) length[i] = i < 144 ? 8 : i < 256 ? 9 : i < 280 ? 7 : 8;
     memset(five, 5, sizeof five);
     if (!table(t->lit, sizeof t->lit / 4, LIT_BITS, length, 288, lit_entry) || !table(t->dist, sizeof t->dist / 4, DIST_BITS, five, 32, dist_entry)) give_up("the fixed code");
+    in_twos(t->lit);
     t->fixed = true;
 }
 
@@ -194,6 +237,7 @@ static void fixed(Tables *t) {
 static inline void again(uint8_t *to, size_t dist, size_t n) {
     uint8_t b[16];
     uint8_t *end = to + n;
+    if (dist == 1) { memset(b, to[-1], 16); for (; to < end; to += 16) memcpy(to, b, 16); return; }
     // Each turn doubles how far back the same bytes are, so a short stretch is soon copied by sixteens.
     for (; dist < 16 && to < end; to += dist, dist *= 2) { memcpy(b, to - dist, 16); memcpy(to, b, 16); }
     for (; to < end; to += 16) { memcpy(b, to - dist, 16); memcpy(to, b, 16); }
@@ -211,18 +255,19 @@ static bool block(In *of, const Tables *t, const uint8_t *start, uint8_t **to, c
         fill(&in);
         uint32_t e = t->lit[look(&in, LIT_BITS)];
         if (fast && (e & LITERAL)) {
-            // Three of these take 33 bits of the 56 there are.
-            drop(&in, e & 15);
-            *o++ = (uint8_t)(e >> 16);
-            e = t->lit[look(&in, LIT_BITS)];
-            if (e & LITERAL) {
+            // Four of these take 48 bits of the 56 there are; the second byte is written whether it is there or not.
+            int k = 4;
+            do {
                 drop(&in, e & 15);
-                *o++ = (uint8_t)(e >> 16);
+                o[0] = (uint8_t)(e >> 16);
+                o[1] = (uint8_t)(e >> 24);
+                o += 1 + (e >> 12 & 1);
                 e = t->lit[look(&in, LIT_BITS)];
-                if (e & LITERAL) { drop(&in, e & 15); *o++ = (uint8_t)(e >> 16); continue; }
-            }
+            } while (--k && e & LITERAL);
+            if (!k) continue;
             fill(&in);
         }
+        if (e & TWO) e = (e & 0xFF0000) | LITERAL | (e >> 8 & 15);
         if (e & TABLE) e = t->lit[(e >> 16) + (look(&in, LONGEST) >> LIT_BITS)];
         if ((e & 15) > in.held) { good = wrong(w, SHORT); break; }
         if (!e) { good = wrong(w, in.held < LONGEST ? SHORT : BROKEN, "a word that is none"); break; }
@@ -303,17 +348,26 @@ static const uint8_t WORD[286] = {
     11, 11, 10, 11, 10, 10, 10, 10, 10, 10, 10, 10, 10, 9, 9, 9, 9, 9, 8, 9, 8, 8, 8, 8, 8, 7, 7, 7, 6, 6, 6, 5, 4, 3, 12, 12, 12, 9, 9, 11, 10, 11,
     11, 10, 11, 11, 11, 11, 11, 11, 12, 11, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 9};
 
-static inline void put_bits(Pack *k, uint64_t bits, unsigned n) {
+// While a row is packed the end of the list is held in `at`, with room for all the row can take.
+typedef struct { uint8_t *at; uint64_t bits; unsigned held; const uint16_t *code; } Put;
+static Put begin(Pack *k, size_t most) {
+    uint8_t *at = bytes_more(k->m, k->out, most);
+    return (Put){at, k->bits, k->held, k->code};
+}
+static void end(Pack *k, const Put *p) { k->bits = p->bits; k->held = p->held; k->out->n = (size_t)(p->at - k->out->p); }
+
+static inline void put_bits(Put *k, uint64_t bits, unsigned n) {
     k->bits |= bits << k->held;
     k->held += n;
     if (k->held < 64) return;
-    memcpy(bytes_more(k->m, k->out, 8), &k->bits, 8);
+    memcpy(k->at, &k->bits, 8);
+    k->at += 8;
     k->held -= 64;
     k->bits = n > k->held ? bits >> (n - k->held) : 0;
 }
-static inline void put_word(Pack *k, size_t s) { put_bits(k, k->code[s], WORD[s]); }
+static inline void put_word(Put *k, size_t s) { put_bits(k, k->code[s], WORD[s]); }
 
-static void put_run(Pack *k, uint64_t run) {
+static inline void put_run(Put *k, uint64_t run) {
     put_word(k, 0);
     run--;
     for (; run >= 258; run -= 258) put_bits(k, k->code[285], WORD[285] + 1u);
@@ -336,11 +390,14 @@ void pack_open(Pack *k, Mem *m, Bytes *out) {
     static const uint8_t HEAD[54] = {120, 1, 237, 192, 3, 160, 36, 89, 150, 198, 241, 255, 119, 238, 141, 200, 204, 167, 114, 75, 99, 174, 109, 219, 182, 109, 219, 182, 109, 219, 182, 109,
         105, 140, 158, 150, 74, 175, 158, 50, 51, 34, 238, 249, 118, 183, 106, 122, 166, 135, 59, 107, 213, 15};
     bytes_put(m, out, HEAD, 53);
-    put_bits(k, HEAD[53], 5);
+    k->bits = HEAD[53];
+    k->held = 5;
 }
 
 void pack_row(Pack *k, const uint8_t *p, size_t n) {
     k->sum = adler(k->sum, p, n);
+    // 12 bits a word at most, and what was held before.
+    Put put = begin(k, n + n / 2 + 32);
     uint64_t run = 0;
     for (; n >= 8; p += 8, n -= 8) {
         uint64_t x;
@@ -349,25 +406,28 @@ void pack_row(Pack *k, const uint8_t *p, size_t n) {
         size_t from = 0, to = 8 - (size_t)__builtin_clzll(x) / 8;
         if (run) {
             from = (size_t)__builtin_ctzll(x) / 8;
-            put_run(k, run + from);
+            put_run(&put, run + from);
         }
         if (!from && to == 8) {
             for (int half = 0; half < 8; half += 4) {
                 unsigned a = WORD[p[half]], b = a + WORD[p[half + 1]], c = b + WORD[p[half + 2]], d = c + WORD[p[half + 3]];
-                put_bits(k, (uint64_t)k->code[p[half]] | (uint64_t)k->code[p[half + 1]] << a | (uint64_t)k->code[p[half + 2]] << b | (uint64_t)k->code[p[half + 3]] << c, d);
+                put_bits(&put, (uint64_t)k->code[p[half]] | (uint64_t)k->code[p[half + 1]] << a | (uint64_t)k->code[p[half + 2]] << b | (uint64_t)k->code[p[half + 3]] << c, d);
             }
             run = 0;
             continue;
         }
-        for (size_t i = from; i < to; i++) put_word(k, p[i]);
+        for (size_t i = from; i < to; i++) put_word(&put, p[i]);
         run = 8 - to;
     }
-    if (run) put_run(k, run);
-    for (; n; n--) put_word(k, *p++);
+    if (run) put_run(&put, run);
+    for (; n; n--) put_word(&put, *p++);
+    end(k, &put);
 }
 
 void pack_close(Pack *k) {
-    put_word(k, 256);
+    Put put = begin(k, 16);
+    put_word(&put, 256);
+    end(k, &put);
     for (; k->held; k->held = k->held > 8 ? k->held - 8 : 0, k->bits >>= 8) PUSH(k->m, *k->out, (uint8_t)k->bits);
     for (int i = 3; i >= 0; i--) PUSH(k->m, *k->out, (uint8_t)(k->sum >> 8 * i));
 }

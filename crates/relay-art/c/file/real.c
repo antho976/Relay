@@ -24,30 +24,47 @@ static Dec shortest(uint64_t c, int q, bool closer, bool wide) {
     uint64_t v[3] = {4 * c - 2 + closer, 4 * c, 4 * c + 2};
     for (int i = 0; i < 3; i++) v[i] = wide ? high_odd(g, v[i] << h) : high_odd32(g[0] + (g[1] != 0), (uint32_t)(v[i] << h));
     uint64_t odd = c & 1, low = v[0] + odd, high = v[2] - odd, s = v[1] / 4;
-    if (s >= 10) {
-        uint64_t t = s / 10;
-        bool under = low <= 40 * t, over = 40 * t + 40 <= high;
-        if (under != over) return (Dec){t + over, k + 1};
-    }
-    bool under = low <= 4 * s, over = 4 * s + 4 <= high;
-    if (under != over) return (Dec){s + over, k};
-    uint64_t mid = 4 * s + 2;
-    return (Dec){s + (v[1] > mid || (v[1] == mid && (s & 1))), k};
+    // One digit less, if a number that short lies within; else the nearest of the two either side. Both are worked out and one is
+    // picked without a jump: which it is changes from number to number.
+    uint64_t t = s / 10, mid = 4 * s + 2;
+    bool under = low <= 40 * t, over = 40 * t + 40 <= high, brief = (s >= 10) & (under != over);
+    bool near_under = low <= 4 * s, near_over = 4 * s + 4 <= high, differ = near_under != near_over, up = (differ & near_over) | ((near_under == near_over) & ((v[1] > mid) | ((v[1] == mid) & (s & 1))));
+    uint64_t one = t + over, two = s + up, mask = -(uint64_t)brief;
+    return (Dec){(one & mask) | (two & ~mask), k + brief};
 }
 
-static size_t text(bool minus, Dec d, int fixed_from, int fixed_to, char *to) {
+/// Eight digits as eight bytes, the first the lowest: by halves, quarters and eighths, all at once.
+static uint64_t eight(uint32_t x) {
+    uint64_t v = x / 10000 | (uint64_t)(x % 10000) << 32;
+    uint64_t t = v * 10486 >> 20 & 0x7F0000007Fu;
+    v = t | (v - t * 100) << 16;
+    t = v * 103 >> 10 & 0x000F000F000F000Fu;
+    return t | (v - t * 10) << 8;
+}
+
+static size_t text(bool minus, Dec d, int fixed_from, int fixed_to, char to[REAL_ROOM]) {
+    // Written with room to spare, by whole registers: how long a number is changes from one to the next, and a loop that has to
+    // guess it is slow.
     char *at = to;
-    if (minus) *at++ = '-';
-    if (!d.digits) { memcpy(at, "0.0", 3); return (size_t)(at + 3 - to); }
-    char digit[20];
-    int n = 0;
-    while (d.digits % 10 == 0) { d.digits /= 10; d.exp++; }
-    for (uint64_t x = d.digits; x; x /= 10) digit[19 - n++] = (char)('0' + x % 10);
-    const char *first = digit + 20 - n;
-    int e = d.exp + n - 1;   // of the first digit
+    *at = '-';
+    at += minus;
+    if (!d.digits) { memcpy(at, "0.0", 3); return 3 + (size_t)minus; }
+    char digit[48];
+    memset(digit, '0', sizeof digit);
+    uint32_t low = (uint32_t)(d.digits % 100000000), top = (uint32_t)(d.digits / 100000000 / 100000000);
+    uint64_t half[2] = {eight((uint32_t)(d.digits / 100000000 % 100000000)), eight(low)}, zeros = 0x3030303030303030u;
+    // The first and the last that is not 0, of 17.
+    size_t from = top ? 0 : half[0] ? 1 + (size_t)__builtin_ctzll(half[0]) / 8 : 9 + (size_t)__builtin_ctzll(half[1]) / 8;
+    size_t last = half[1] ? 16 - (size_t)__builtin_clzll(half[1]) / 8 : half[0] ? 8 - (size_t)__builtin_clzll(half[0]) / 8 : 0;
+    digit[0] = (char)('0' + top);
+    half[0] |= zeros;
+    half[1] |= zeros;
+    memcpy(digit + 1, half, 16);
+    const char *first = digit + from;
+    int n = (int)(last - from) + 1, e = d.exp + 16 - (int)from;   // how many digits, and the power of the first
     if (e < fixed_from || e > fixed_to) {
         *at++ = *first;
-        if (n > 1) { *at++ = '.'; memcpy(at, first + 1, (size_t)(n - 1)); at += n - 1; }
+        if (n > 1) { *at = '.'; memcpy(at + 1, first + 1, 16); at += n; }
         *at++ = 'e';
         *at++ = e < 0 ? '-' : '+';
         unsigned p = (unsigned)(e < 0 ? -e : e);
@@ -55,16 +72,16 @@ static size_t text(bool minus, Dec d, int fixed_from, int fixed_to, char *to) {
         if (p >= 10) *at++ = (char)('0' + p / 10 % 10);
         *at++ = (char)('0' + p % 10);
     } else if (e < 0) {
-        *at++ = '0';
-        *at++ = '.';
-        for (int i = -1; i > e; i--) *at++ = '0';
-        memcpy(at, first, (size_t)n);
+        memcpy(at, "0.000000", 8);
+        at += 1 - e;
+        memcpy(at, first, 17);
         at += n;
     } else {
-        for (int i = 0; i <= e; i++) *at++ = i < n ? first[i] : '0';
+        memcpy(at, first, 16);
+        at += e + 1;
         *at++ = '.';
-        if (n <= e + 1) *at++ = '0';
-        for (int i = e + 1; i < n; i++) *at++ = first[i];
+        memcpy(at, first + e + 1, 16);
+        at += n > e + 1 ? n - e - 1 : 1;
     }
     return (size_t)(at - to);
 }

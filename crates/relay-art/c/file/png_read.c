@@ -19,27 +19,31 @@ static inline __m128i size_of(__m128i x) { return _mm_max_epi16(x, _mm_sub_epi16
 
 /// The three filters that need the pixel before, for pixels of `b` bytes known where this is put in.
 static inline __attribute__((always_inline)) void by_pixels(uint8_t *to, const uint8_t *from, const uint8_t *up, size_t n, size_t b, int filter) {
-    const __m128i zero = _mm_setzero_si128(), one = _mm_set1_epi8(1);
+    const __m128i zero = _mm_setzero_si128(), all = _mm_set1_epi8(-1);
     __m128i a = zero, c = zero;
+    if (filter == 3) {
+        // The machine means up and the file down. Of what is left to 255 it is the other way round, and taking those for the
+        // pixels leaves two steps from one to the next.
+        a = all;
+        for (size_t i = 0; i < n; i += b) {
+            __m128i x = pixel(from + i, b), u = _mm_xor_si128(pixel(up + i, b), all);
+            a = _mm_sub_epi8(_mm_avg_epu8(a, u), x);
+            put_pixel(to + i, _mm_xor_si128(a, all), b);
+        }
+        return;
+    }
     for (size_t i = 0; i < n; i += b) {
         __m128i x = pixel(from + i, b);
-        if (filter == 1) a = _mm_add_epi8(a, x);
-        else {
-            __m128i u = pixel(up + i, b);
-            if (filter == 3) {
-                // The mean is rounded up by the machine; the file means down.
-                a = _mm_add_epi8(x, _mm_sub_epi8(_mm_avg_epu8(a, u), _mm_and_si128(_mm_xor_si128(a, u), one)));
-            } else {
-                __m128i wa = _mm_unpacklo_epi8(a, zero), wu = _mm_unpacklo_epi8(u, zero), pa = _mm_sub_epi16(wu, c), pb = _mm_sub_epi16(wa, c), pc = _mm_add_epi16(pa, pb);
-                pa = size_of(pa);
-                pb = size_of(pb);
-                pc = size_of(pc);
-                __m128i best = _mm_min_epi16(pc, _mm_min_epi16(pa, pb));
-                __m128i by = pick(_mm_cmpeq_epi16(best, pa), wa, pick(_mm_cmpeq_epi16(best, pb), wu, c));
-                a = _mm_add_epi8(x, _mm_packus_epi16(by, by));
-                c = wu;
-            }
-        }
+        if (filter == 1) { a = _mm_add_epi8(a, x); put_pixel(to + i, a, b); continue; }
+        __m128i u = pixel(up + i, b);
+        __m128i wa = _mm_unpacklo_epi8(a, zero), wu = _mm_unpacklo_epi8(u, zero), pa = _mm_sub_epi16(wu, c), pb = _mm_sub_epi16(wa, c), pc = _mm_add_epi16(pa, pb);
+        pa = size_of(pa);
+        pb = size_of(pb);
+        pc = size_of(pc);
+        __m128i best = _mm_min_epi16(pc, _mm_min_epi16(pa, pb));
+        __m128i by = pick(_mm_cmpeq_epi16(best, pa), wa, pick(_mm_cmpeq_epi16(best, pb), wu, c));
+        a = _mm_add_epi8(x, _mm_packus_epi16(by, by));
+        c = wu;
         put_pixel(to + i, a, b);
     }
 }
@@ -49,10 +53,11 @@ static uint8_t paeth(int a, int b, int c) {
     return (uint8_t)(pa <= pb && pa <= pc ? a : pb <= pc ? b : c);
 }
 
-/// A row without its filter. Up to 5 bytes past the row are written, and as many past `from` and `up` read.
+/// A row without its filter. Up to 5 bytes past the row are written, and as many past `from` and `up` read. `to` may be 16 bytes or
+/// more before `from`.
 static bool unfilter(uint8_t *to, const uint8_t *from, const uint8_t *up, size_t n, size_t b, int filter) {
     if (filter > 4) return false;
-    if (filter == 0) { memcpy(to, from, n); return true; }
+    if (filter == 0) { memmove(to, from, n); return true; }
     if (filter == 2) {
         size_t i = 0;
         for (; n - i >= 16; i += 16) _mm_storeu_si128((__m128i *)(void *)(to + i), _mm_add_epi8(_mm_loadu_si128((const __m128i *)(const void *)(from + i)), _mm_loadu_si128((const __m128i *)(const void *)(up + i))));
@@ -282,20 +287,22 @@ static bool png_in(Mem *m, const uint8_t *p, size_t n, bool as8, Png *out, Mem *
         for (size_t i = 0; i < pixels.n; i++) { Piece q = AT(pixels, i); memcpy(joined.p + packed, q.p, q.n); packed += q.n; }
         from = joined.p;
     }
-    SIZED(own, raw, all + SPARE);
-    if (!unpack(from, packed, raw.p, all, w)) return false;
+    // Where rows stay as they are they are unpacked where they will be, AHEAD bytes on: a row is filtered to before where it is read.
+    enum { AHEAD = 16 };
+    bool straight = !f.laced && t.kind == f.kind && t.bits == f.bits;
+    SIZED(straight ? m : own, raw, AHEAD + all + SPARE);
+    if (!unpack(from, packed, raw.p + AHEAD, all, w)) return false;
     // The pixels asked for can be 4 bytes for each bit there is: made only now that all are known to be there.
     size_t whole;
     if (__builtin_mul_overflow(out->row, f.high, &whole) || whole > PNG_MOST) return wrong(w, "its pixels take more than the %zu bytes that are read", PNG_MOST);
-    SIZED(m, out->px, whole + SPARE);
+    if (straight) out->px = raw; else SIZED(m, out->px, whole + SPARE);
     size_t longest = row_bytes(f.wide, f.kind, f.bits) + SPARE;
     SIZED(own, rows, 3 * longest);
     uint8_t *up = rows.p, *here = rows.p + longest, *turned = NULL;
     Bytes wider = {0};
     if (f.laced) { SIZED(own, wider, out->row + SPARE); turned = wider.p; }
-    bool straight = !f.laced && t.kind == f.kind && t.bits == f.bits;
     size_t pixel = (size_t)png_channels(t.kind) * t.bits;   // bits of one of ours
-    const uint8_t *q = raw.p;
+    const uint8_t *q = raw.p + AHEAD;
     for (unsigned k = 0; k < passes; k++) {
         if (!wide[k]) continue;
         size_t row = row_bytes(wide[k], f.kind, f.bits);

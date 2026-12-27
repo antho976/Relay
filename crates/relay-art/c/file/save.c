@@ -16,6 +16,7 @@ void *room(Mem *m, Room *r, size_t bytes) {
     if (n > PIECE / 8) return mem_grow(m, NULL, &cap, n, 1);
     if (n > r->left) { r->p = mem_grow(m, NULL, &cap, PIECE, 1); r->left = cap; }
     void *at = r->p;
+    if (!at) give_up("no room");
     r->p += n;
     r->left -= n;
     return at;

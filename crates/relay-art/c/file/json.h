@@ -46,8 +46,9 @@ void json_word(JsonOut *o, const char *word);   // true, false, null
 void json_raw(JsonOut *o, const void *text, size_t n);
 void json_put(JsonOut *o, const Json *j);
 
-/// The shortest digits that read back as the same number, as serde_json writes them; how many bytes. `x` is finite.
-enum { REAL_ROOM = 32 };
+/// The shortest digits that read back as the same number, as serde_json writes them; how many bytes: 25 at most, but all
+/// the room may be written to. `x` is finite.
+enum { REAL_ROOM = 64 };
 size_t real_text(double x, char to[REAL_ROOM]);
 size_t real32_text(float x, char to[REAL_ROOM]);
 
