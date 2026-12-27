@@ -33,7 +33,7 @@ typedef struct { V2 middle, turn, to; } UvPut;
 LIST(UvPut, UvPuts);
 /// `scale`: of the square a metre; `fill`: the share of the square that is covered.
 typedef struct { UvPuts puts; float scale, fill; } PackedUp;
-Shape pack_shape(Mem *m, V2s at, float dense);
-static inline float pack_long(const Shape *s) { return mostf(s->size.c[0], s->size.c[1]); }
-PackedUp pack_up(Mem *m, Shapes shapes, uint32_t size, uint32_t margin, unsigned threads);
-V2 pack_place(const UvPut *p, V2 at, float scale);
+Shape uv_shape(Mem *m, V2s at, float dense);
+static inline float uv_long(const Shape *s) { return mostf(s->size.c[0], s->size.c[1]); }
+PackedUp uv_packed(Mem *m, Shapes shapes, uint32_t size, uint32_t margin, unsigned threads);
+V2 uv_place(const UvPut *p, V2 at, float scale);

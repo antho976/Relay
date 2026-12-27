@@ -1456,7 +1456,7 @@ static float worst_of(const Mesh *m, Flags on, V2s flat) {
 typedef struct { const Sheeted *sh; Flats flats; Floats times; Shapes shapes; Mem *mem; } Standing;
 static void stand_some(void *of, size_t from, size_t to) {
     Standing *w = of;
-    for (size_t i = from; i < to; i++) { stand(w->sh->m, &w->flats.p[i]); w->shapes.p[i] = pack_shape(w->mem, w->flats.p[i].at, w->times.p[i]); }
+    for (size_t i = from; i < to; i++) { stand(w->sh->m, &w->flats.p[i]); w->shapes.p[i] = uv_shape(w->mem, w->flats.p[i].at, w->times.p[i]); }
 }
 /// How many times finer a piece is laid: a piece is of one material, and its faces all as fine; but how much of it is ever seen is the mean
 /// of its own.
@@ -1500,15 +1500,15 @@ Layout uv_unwrap(Mem *mem, const Mesh *m, Flags on, UvAsk ask, Floats dense, uns
         SIZED(&own, w.shapes, flats.n);
         for (size_t i = 0; i < flats.n; i++) w.times.p[i] = finer(&sh, &flats.p[i], dense);
         share(flats.n, 16, threads, stand_some, &w);
-        packed = pack_up(&own, w.shapes, ask.size, ask.margin, threads);
+        packed = uv_packed(&own, w.shapes, ask.size, ask.margin, threads);
         // One long piece in a square leaves most of it empty: shorter ones fill it.
         float longest = 0.f;
-        for (size_t i = 0; i < flats.n; i++) longest = mostf(longest, pack_long(&w.shapes.p[i]));
+        for (size_t i = 0; i < flats.n; i++) longest = mostf(longest, uv_long(&w.shapes.p[i]));
         if (tries == 4 || packed.fill > 0.5f || longest * packed.scale < 0.8f) break;
         Flats more = {0};
         for (size_t i = 0; i < flats.n; i++) {
             Flat *f = &flats.p[i];
-            if (pack_long(&w.shapes.p[i]) < longest * 0.7f || f->piece.faces.n < 2 || taken.p[f->piece.faces.p[0]]) { PUSH(&own, more, *f); continue; }
+            if (uv_long(&w.shapes.p[i]) < longest * 0.7f || f->piece.faces.n < 2 || taken.p[f->piece.faces.p[0]]) { PUSH(&own, more, *f); continue; }
             Ids half[2];
             halves(&own, &sh, f->piece.faces, twin, half);
             Settles two = {0};
@@ -1538,7 +1538,7 @@ Layout uv_unwrap(Mem *mem, const Mesh *m, Flags on, UvAsk ask, Floats dense, uns
             for (size_t c = 0; c < 3; c++) {
                 V2 p = f->at.p[k * 3 + c];
                 AT(out.flat, face * 3 + c) = p;
-                AT(out.uv, face * 3 + c) = pack_place(&AT(packed.puts, i), p, by);
+                AT(out.uv, face * 3 + c) = uv_place(&AT(packed.puts, i), p, by);
             }
         }
     }
