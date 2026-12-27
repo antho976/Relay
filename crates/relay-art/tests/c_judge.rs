@@ -99,6 +99,8 @@ fn soon() {
         ("f.wear('Suit', ['spine'], out=.004)", "f.clip('Cut', .2).strike('slash')".into()),
         ("f.wear('Suit', ['spine'], out=.004)", format!("c = f.clip('Cut')\n{BENCH}\nc.strike('slash')")),
         ("f.wear('Suit', ['spine'], out=.004)", "f.clip('Sit').go('sit')".into()),
+        ("f.wear('Suit', ['spine'], out=.004)", "c = f.clip('Sit')\nc.scene({'high': solid.box((1.2, .45, 1.4), at=(0, .25, .7))})\nc.go('sit')".into()),
+        ("f.wear('Suit', ['spine'], out=.004)", "c = f.clip('Sit')\nc.scene({'aside': solid.box((.4, .4, .46), at=(.45, .3, .23))})\nc.go('sit')".into()),
         ("", format!("c = f.clip('Sit', .3)\n{BENCH}\nc.go('sit')")),
         ("f.armor(['pauldron'], 'Steel')\nf.shoes('boot', 'Leather')\nf.gloves('fitted', 'Glove')", format!("f.clip('Idle', 1).idle(1)\nc = f.clip('Sit', .3)\n{BENCH}\nc.go('sit')\nd = f.clip('Two', .1)\nd.scene({{'bench': solid.box((1.2, .45, .46), at=(0, .25, .23))}})\nd.idle(1)")),
     ] {
@@ -108,5 +110,6 @@ fn soon() {
         }
     }
     println!("soon: {n} the same, {said:?}");
+    assert!(said.keys().any(|k| k.starts_with("go(\"sit\")")), "no clip that cannot sit");
     assert!(n > 5);
 }
