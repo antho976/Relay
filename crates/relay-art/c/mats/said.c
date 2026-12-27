@@ -1,4 +1,4 @@
-// src/tex/words.rs in C, but for what falls (`fabric`), which is the cloth's: one word for a stuff wherever it is said.
+// src/tex/words.rs in C, but for what falls (fabric.c): one word for a stuff wherever it is said.
 #include "mats/ready.h"
 #include "stuff/stuff.h"
 
@@ -19,7 +19,7 @@ static const struct { const char *name, *of, *kind, *color; double rough; } PAIN
 enum { N_PAINTS = sizeof PAINTS / sizeof *PAINTS };
 
 /// In small letters: only what then is one of our words counts, so of all that is no ASCII the sign for kelvin alone, which is a k.
-static Text low_of(Mem *m, Text t) {
+Text mats_low(Mem *m, Text t) {
     size_t cap = 0, n = 0;
     char *to = mem_grow(m, NULL, &cap, t.n + 1, 1);
     for (size_t i = 0; i < t.n; i++) {
@@ -32,7 +32,7 @@ static Text low_of(Mem *m, Text t) {
 }
 
 bool mats_paint(Mem *m, Text name, const MatsLook *l, RLayers *out) {
-    Text low = low_of(m, name);
+    Text low = mats_low(m, name);
     if (mats_made(m, low, l, out)) return true;
     size_t i = 0, from = out->n;
     while (i < N_PAINTS && !recipe_is(low, PAINTS[i].name)) i++;
@@ -57,7 +57,7 @@ bool mats_paint(Mem *m, Text name, const MatsLook *l, RLayers *out) {
 }
 
 bool mats_stuff(Mem *m, Text name, RStuff *out) {
-    Text low = low_of(m, name);
+    Text low = mats_low(m, name);
     if (stuff_like(low, out)) return true;
     MatsLook l = mats_usual();
     l.wear = l.dirt = l.age = 0.;
@@ -149,7 +149,7 @@ RTextOpt mats_dyed(Mem *m, Text s) {
         {"buff", "b0935f"}, {"yellow", "b88f35"}, {"orange", "a4602c"}, {"grey", "6c6b68"}, {"gray", "6c6b68"}, {"brown", "56402c"}, {"purple", "4d2c50"}, {"pink", "b4797c"}, {"gold", "a88a4e"}, {"silver", "a9aaab"}, {"brass", "a4884f"}};
     for (size_t n; (n = white(s, false));) { s.p += n; s.n -= n; }
     for (size_t n; (n = white(s, true));) s.n -= n;
-    Text low = low_of(m, s);
+    Text low = mats_low(m, s);
     D3 any;
     if (low.n == 7 && made_hex_of(low, &any)) return (RTextOpt){true, {low.p + 1, 6}};
     for (size_t i = 0; i < sizeof DYES / sizeof *DYES; i++) if (recipe_is(low, DYES[i][0])) return (RTextOpt){true, recipe_words(DYES[i][1])};

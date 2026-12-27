@@ -128,3 +128,5 @@ extern const MatsStuff mats_of_stone[], mats_of_metal[], mats_of_cloth[], mats_o
 RLayers mats_aged(Mem *m, const MatsLook *l, D3 c, double moss);
 RLayers mats_wet(Mem *m, const MatsLook *l, double soaks);             // water, soaked in and standing on it
 #define aged(m, l, c, moss) mats_aged(m, l, c, moss)
+
+Text mats_low(Mem *m, Text t);         // said.c: in small letters
