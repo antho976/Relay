@@ -106,7 +106,7 @@ fn what_lies_on_things() {
             let own = l.odd(3).then(|| ([l.by(-5., 5.), l.by(-5., 5.)], [l.way(), l.way()]));
             let x = a.lies(p, w, marks, foot, far, own);
             let mut y = c::Lies::default();
-            let (uv, ways) = own.map_or((std::ptr::null(), std::ptr::null()), |o| { let o = Box::leak(Box::new(o)); (&o.0 as *const _, &o.1 as *const _) });
+            let (uv, ways) = own.as_ref().map_or((std::ptr::null(), std::ptr::null()), |o| (&o.0 as *const _, &o.1 as *const _));
             (b.lies)(b.of, V3_(p), V3_(w), &marks, foot, far, uv, ways, &mut y);
             same!((x.color, x.rough, x.ns), (y.color, y.rough, y.ns), "cover {n} at {p:?} facing {w:?}, marks {marks:?}, {foot} wide, far {far}: {r:?}");
             if i % 10 == 0 { let mut d = [0f32; 2]; unsafe { laid_dry(&q, V3_(p), &mut d) }; same!(dry_at(r, p), d, "how dry cover {n} is") }
