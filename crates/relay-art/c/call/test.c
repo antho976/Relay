@@ -5,9 +5,14 @@
 //   test speed <file> <n>  a recipe's text, n times
 // run: all ../tests/c_recipe/calls.txt
 // run: all ../tests/c_recipe/written.txt
+// run: all ../tests/c_recipe/forged.txt
+// run: all ../tests/c_recipe/worn.txt
 // run: spoil ../tests/c_recipe/calls.txt 6000
 // run: spoil ../tests/c_recipe/written.txt 500
+// run: spoil ../tests/c_recipe/forged.txt 3000
+// run: spoil ../tests/c_recipe/worn.txt 3000
 // threads: race ../tests/c_recipe/calls.txt 4
+// threads: race ../tests/c_recipe/worn.txt 4
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -65,11 +70,12 @@ static void any_coated(Star *s, const RVehicleSpec *of, CallCoated *out) {
 static const CallHelp HELP = {.ready = any_ready, .cover = any_cover, .water = any_water, .coated = any_coated, .render = any_ask, .text = any_text, .svg = any_svg, .regions = any_regions, .paint = any_paint, .stuff = any_stuff, .years = any_years, .effect = any_effect, .burnt = any_burnt, .room = any_room, .room_stuff = any_room_stuff, .room_coats = any_room_coats, .room_sheen = any_room_sheen, .room_whole = any_whole, .vehicle = any_vehicle};
 
 // ---- the recipes
-static const char BEFORE[] = "def keep(v):\n    k = type(v)\n    if k == \"solid\": a.add(v, \"Kept\")\n    elif k == \"field\": a.add(s.push(v), \"Kept\")\n    elif k in (\"kit\", \"piece\"): a.add(v)\n    print(v)\na = Asset(\"SM_A\")\ns = solid.box((1, 1, 1))\na.add(s, \"First\")\nrng = Rng(\"x\")\nm = physics.sim(\"AN_M\")\n";
+static const char BEFORE[] = "def keep(v):\n    k = type(v)\n    if k == \"solid\": a.add(v, \"Kept\")\n    elif k == \"field\": a.add(s.push(v), \"Kept\")\n    elif k in (\"kit\", \"piece\"): a.add(v)\n    print(v)\na = Asset(\"SM_A\")\ns = solid.box((1, 1, 1))\na.add(s, \"First\")\nrng = Rng(\"x\")\nm = physics.sim(\"AN_M\")\n"
+    "f = Figure(\"SK_F\")\ng = Figure(\"SK_G\").bone(\"pelvis\", at=(0, 0, 1)).bone(\"head\", \"pelvis\", at=(0, 0, 1.2)).bone(\"hand_l\", \"pelvis\").bone(\"foot_l\", \"pelvis\").plate(\"backplate\", \"Bronze\")\nw = Figure(\"SK_W\").gun(\"revolver\").armor([\"vambrace\", \"gauntlet\"], \"Steel\")\n";
 typedef struct { const char *p; size_t n; } Line;
 typedef struct { char *text; Line *line; size_t n; bool calls; } All;
 static All load(const char *path) {
-    FILE *f = fopen(path, "rb"); All a = {.calls = strstr(path, "calls") != NULL}; const char *cut = a.calls ? "\n" : "\n=====\n"; size_t k = strlen(cut);
+    FILE *f = fopen(path, "rb"); All a = {.calls = !strstr(path, "written")}; const char *cut = a.calls ? "\n" : "\n=====\n"; size_t k = strlen(cut);
     if (!f) { printf("no file %s\n", path); exit(1); }
     a.text = calloc(1, 1 << 20); a.line = calloc(4096, sizeof *a.line);
     if (!a.text || !a.line) exit(1);
