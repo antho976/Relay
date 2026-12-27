@@ -7,6 +7,7 @@
 #include <strings.h>
 #include "fig/say.h"
 #include "fig/wear.h"
+#include "fig/lay.h"
 
 static const float MOST = 3.40282347e+38f;
 /// What holds a part. BY_FIT: each point by what it was made with, a shoe or a glove; `which` of them it is.
@@ -286,11 +287,7 @@ Json fig_plain(Mem *m, const char *name) {
 static const char *later(Mem *m, const RFigureRecipe *r, RSpan *at) {
     const char *what = NULL;
     *at = r->span;
-    if (r->plates.n) what = "plate()"; else if (r->panels.n) what = "panel()";
-    for (size_t i = 0; !what && i < r->clothes.n; i++) {
-        const RGarment *c = &r->clothes.p[i]; const char *name = fig_word(m, c->mat);
-        if (c->rings.is ? c->rings.v : fig_holds(name, "mail") || fig_holds(name, "chain")) { what = "rings on wear()"; *at = c->span; }
-    }
+    if (r->plates.n) what = "plate()";
     for (size_t i = 0; !what && i < r->parts.n; i++) {
         const RWorn *w = &r->parts.p[i];
         what = call_garb_fall(&w->part.shape) ? "cloth on a figure" : w->swing ? "swing=" : w->plumb.is ? "what hangs plumb" : NULL;
@@ -332,8 +329,12 @@ bool fig_body(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *out, RS
     } else skinned = false;
     if (!fig_clothes(m, r, n, &f, g, skinned ? &under : NULL, (FigSlot){&mats, slot_asked}, (uint32_t)meshes.n, &hidden, &fits, at, why)) return false;
     f.dress = (uint32_t)meshes.n;
-    f.cut = (uint32_t)r->clothes.n;
+    f.cut = (uint32_t)(r->clothes.n + r->panels.n);
     for (size_t i = 0; i < fits.cut.n; i++) { PUSH(m, meshes, fits.cut.p[i]); PUSH(m, holders, (Holder){.by = BY_SKIN}); }
+    // ---- panels and cords, each over the clothes and those before it
+    FigHolds laid = {0};
+    if (!fig_panels(m, r, n, &f, g, skinned ? &under : NULL, (FigSlot){&mats, slot_asked}, &meshes, &laid, at, why)) return false;
+    for (size_t i = 0; i < laid.n; i++) PUSH(m, holders, ((Holder){.by = laid.p[i] == NO_BONE ? BY_SKIN : BY_BONE, .bone = laid.p[i]}));
     if (hidden.n) {
         // Well inside a hem, so no gap shows.
         const Mesh *x = faces_of(&f.mesh) ? &f.mesh : &meshes.p[0]; Flags keep = {0};
@@ -425,7 +426,7 @@ bool fig_body(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *out, RS
             bool any = false;
             for (size_t i = 0; i < lumps.n; i++) any |= lumps.p[i].mat != UINT32_MAX;
             f.parts = (Words){0};
-            for (size_t k = 0; k < holders.n; k++) PUSH(m, f.parts, k >= first ? fig_word(m, r->parts.p[k - first].part.mat) : holders.p[k].by == BY_FIT ? fits.on.p[holders.p[k].which].name : k >= f.dress && k - f.dress < r->clothes.n ? fig_word(m, r->clothes.p[k - f.dress].mat) : holders.p[k].by == BY_GROWN && !any && mats.names.n ? mats.names.p[0] : "");
+            for (size_t k = 0; k < holders.n; k++) PUSH(m, f.parts, k >= first ? fig_word(m, r->parts.p[k - first].part.mat) : holders.p[k].by == BY_FIT ? fits.on.p[holders.p[k].which].name : k >= f.dress && k - f.dress < r->clothes.n ? fig_word(m, r->clothes.p[k - f.dress].mat) : k >= f.dress + r->clothes.n && k - f.dress - r->clothes.n < r->panels.n ? fig_word(m, r->panels.p[k - f.dress - r->clothes.n].name) : holders.p[k].by == BY_GROWN && !any && mats.names.n ? mats.names.p[0] : "");
             f.mesh = mesh;
             f.skin = skin;
             f.mats = mats.names;

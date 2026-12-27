@@ -7,6 +7,7 @@
 #include "fig/say.h"
 #include "dress/moves.h"
 #include "roam/roam.h"
+#include "talk/talk.h"
 #include "other/blake3/blake3.h"
 
 NearAsk call_near(Star *s);                                       // call/figure.h, which has other words for what a body moves by
@@ -23,9 +24,12 @@ static bool stands(void *of, Mem *m, const Figure *f, const char *stance, Pose *
     return true;
 }
 static void lives(void *of, Mem *m, const Figure *f, Clip *c, const RPlay *plays, size_t n, Jsons did, double begin) {
-    Words plain = moved_plains(m, f);
-    (void)c; (void)plays; (void)n; (void)did; (void)begin;
-    if (f->morphs.n || moved_find(plain, "eye_l") != NO_BONE || moved_find(plain, "eye_r") != NO_BONE) ((Clipping *)of)->lacks = "a face that lives as its body acts";
+    NearAsk near = ((const Clipping *)of)->n->near;
+    talk_lives(&near, m, f, c, plays, n, did, begin);
+}
+static bool face(void *of, Mem *m, const Figure *f, Clip *c, const RFaceAct *how, const char **why) {
+    NearAsk near = ((const Clipping *)of)->n->near;
+    return talk_act(&near, m, f, c, how, why);
 }
 static bool any_much(const Floats much[2], size_t many) { for (size_t a = 0; a < many && a < 2; a++) for (size_t i = 0; i < much[a].n; i++) if (much[a].p[i] > 1e-3f) return true; return false; }
 static void on_thighs(void *of, Mem *m, const Figure *f, Pose rest, Poses p, const size_t (*arms)[3], size_t many, const Floats much[2], bool fell, float fps) {
@@ -138,12 +142,8 @@ static bool staged(Mem *m, const RClipRecipe *r, const FigNeeds *n, Stage *out, 
 }
 static bool clipped(Mem *m, const Figure *f, const RClipRecipe *r, Clips done, const FigNeeds *n, Clip *out, RSpan *at, const char **why) {
     Clipping k = {n, NULL}; Stage stage; size_t which = 0; const StandAsk stand = {&k, stands};
-    const MadeHelp help = {.act = {.near = n->near, .threads = n->threads, .stand = stand, .of = &k, .fall = falls}, .roam = {n->near, stand, {&k, on_thighs, lies_flat, calm}, n->threads}, .of = &k, .take = taken, .lives = lives, .girth = girth};
+    const MadeHelp help = {.act = {.near = n->near, .threads = n->threads, .stand = stand, .of = &k, .fall = falls, .face = face}, .roam = {n->near, stand, {&k, on_thighs, lies_flat, calm}, n->threads}, .of = &k, .take = taken, .lives = lives, .girth = girth};
     *at = r->span;
-    for (size_t i = 0; i < r->acts.n; i++) {
-        const RAct *a = &r->acts.p[i].a; const char *what = a->is == ACT_FACE || a->is == ACT_FACE2 ? "a face that moves" : NULL;
-        if (what) { *at = r->acts.p[i].b.a; *why = rig_words(m, FIG_LATER "%s", what); return false; }
-    }
     if (!staged(m, r, n, &stage, at, why)) return false;
     bool ok = made_clip(m, f, r, &stage, done, &help, out, &which, why);
     // What it would have had of those that lack may be all that is wrong with it.

@@ -4,21 +4,21 @@
 #include <float.h>
 
 static CallClip *clip_of(Star *s, Val self) { CallClip *c = held(self, &call_CLIP); if (!c) star_fail(s, "not a clip"); return c; }
-bool call_act(Star *s, Val self, RAct a) {
+bool call_act(Star *s, Val self, const RAct *a) {
     const CallClip *c = BAD ? NULL : clip_of(s, self);
     if (!c) return false;
     RActNoSpans *acts = &AT(AT(store(s)->recipe.figures, c->figure).clips, c->index).acts;
     // Keys of one bone given one by one are one curve, until something else is done.
-    if (a.is == ACT_KEY) for (size_t i = acts->n; i-- && AT(*acts, i).a.is == ACT_KEY;) {
+    if (a->is == ACT_KEY) for (size_t i = acts->n; i-- && AT(*acts, i).a.is == ACT_KEY;) {
         RActKey *k = &AT(*acts, i).a.key;
-        if (k->add != a.key.add || !recipe_alike(k->bone, a.key.bone)) continue;
-        for (size_t j = 0; j < a.key.keys.n; j++) ADD(k->keys, AT(a.key.keys, j));
+        if (k->add != a->key.add || !recipe_alike(k->bone, a->key.bone)) continue;
+        for (size_t j = 0; j < a->key.keys.n; j++) ADD(k->keys, AT(a->key.keys, j));
         return true;
     }
-    ADD(*acts, (RActNoSpan){a, {here(s)}});
+    ADD(*acts, (RActNoSpan){*a, {here(s)}});
     return true;
 }
-#define ACT(kind, field, ...) (call_act(s, self, (RAct){.is = kind, .field = __VA_ARGS__}) ? self : WRONG_)
+#define ACT(kind, field, ...) (call_act(s, self, &(RAct){.is = kind, .field = __VA_ARGS__}) ? self : WRONG_)
 #define DO(name, called, required, ...) CALL(name) { UNUSED_; OPTIONS(b, called, required, __VA_ARGS__);
 static Val or_none(Bound *b, const char *n) { Val v = got(b, n); return given(v) ? v : star_none(); }
 static RD3Opt maybe_three(Bound *b, const char *n) { return has(b, n) ? (RD3Opt){true, three(b, n, d3(0., 0., 0.))} : (RD3Opt){0}; }
@@ -31,7 +31,7 @@ static Val key(Star *s, Val self, Text bone, RKeyAts keys, bool add, bool both) 
         RTextOpt o = call_twin(s, bone); RKeyAts l = {0};
         if (!o.is) STOP("both=True needs a bone that says its side, such as upperarm_l, not %t", bone);
         for (size_t i = 0; i < keys.n; i++) { RKeyAt k = AT(keys, i); D3 *r = &k.rot.v, *at = &k.at.v; if (k.rot.is) *r = d3(r->c[0], -r->c[1], -r->c[2]); if (k.at.is) at->c[0] = -at->c[0]; ADD(l, k); }
-        if (!call_act(s, self, (RAct){.is = ACT_KEY, .key = {o.v, l, add}})) return WRONG_;
+        if (!call_act(s, self, &(RAct){.is = ACT_KEY, .key = {o.v, l, add}})) return WRONG_;
     }
     return ACT(ACT_KEY, key, {bone, keys, add});
 }
@@ -263,8 +263,8 @@ DO(do_expect, "expect", 1, "bone", "near", "still", "above", "below", "within", 
 CALL(do_ragdoll) { UNUSED_; RRagdoll r = call_said_ragdoll(s, a); return ACT(ACT_RAGDOLL, ragdoll, r); }
 CALL(do_speed) { UNUSED_; double by = within(call_over_none(s, num(s, a[0], "speed()"), "speed()"), 0.02, 50.); return ACT(ACT_SPEED, speed, {by}); }
 CALL(do_trim) { UNUSED_; double from = num(s, a[0], "trim() start"), to = BAD ? 0. : num(s, a[1], "trim() end"); return ACT(ACT_TRIM, trim, {from, to}); }
-CALL(do_reverse) { UNUSED_; return call_act(s, self, (RAct){.is = ACT_REVERSE}) ? self : WRONG_; }
-CALL(do_mirror) { UNUSED_; return call_act(s, self, (RAct){.is = ACT_MIRROR}) ? self : WRONG_; }
+CALL(do_reverse) { UNUSED_; return call_act(s, self, &(RAct){.is = ACT_REVERSE}) ? self : WRONG_; }
+CALL(do_mirror) { UNUSED_; return call_act(s, self, &(RAct){.is = ACT_MIRROR}) ? self : WRONG_; }
 CALL(do_root_motion) { UNUSED_; return ACT(ACT_ROOT_MOTION, root_motion, {given(a[0]) && a[0].b}); }
 CALL(do_in_place) { UNUSED_; return ACT(ACT_IN_PLACE, in_place, {given(a[0]) && a[0].b}); }
 

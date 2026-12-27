@@ -19,7 +19,7 @@ RFigureRecipe *call_figure(Star *s, Val v);                                 // `
 /// What `f.clip(name)` gives.
 typedef struct { size_t figure, index; Text name; } CallClip;
 extern const HostType call_CLIP;
-bool call_act(Star *s, Val self, RAct a);                                   // `act`: one more thing done to a clip. False: told
+bool call_act(Star *s, Val self, const RAct *a);                                   // `act`: one more thing done to a clip. False: told
 bool call_body_of(Star *s, const RFigureRecipe *f, RShape *out);            // `body_of`: the figure as something its clothes can lie on. False: told
 
 // ---- words

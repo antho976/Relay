@@ -89,13 +89,13 @@ static Val play(Bound *b, Val self, RPlay o) {
     if (has(b, "seconds")) o.seconds = (RRealOpt){true, call_over_none(s, real(b, "seconds", 1.), call_what(b, "seconds"))};
     if (!BAD && o.seconds.is && o.seconds.v > 600.) star_fail(s, "%s is up to 600", call_what(b, "seconds"));
     o.hold = within(real(b, "hold", 0.), 0., 600.); o.power = real(b, "power", 1.); o.seed = count(b, "seed", 1, 0); o.start = text(b, "start", "");
-    return call_act(s, self, (RAct){.is = ACT_PLAY, .play = NEW(RPlay, o)}) ? self : WRONG_;
+    return call_act(s, self, &(RAct){.is = ACT_PLAY, .play = NEW(RPlay, o)}) ? self : WRONG_;
 }
 DO(stance, "stance", 1, "name", "seconds", "hold", "style", "start")
     RPlay o = played(PLAY_WHAT_STANCE); o.kind = text(&b, "name", ""); WORD(o.kind, stance_ALL, "stance() `name`");
     o.style = maybe_text(&b, "style"); if (o.style.is) WORD(o.style.v, manner_STYLES, "stance() `style`");
     o.seconds = maybe(&b, "seconds"); o.hold = within(real(&b, "hold", 0.), 0., 600.); o.start = text(&b, "start", "");
-    return call_act(s, self, (RAct){.is = ACT_PLAY, .play = NEW(RPlay, o)}) ? self : WRONG_;
+    return call_act(s, self, &(RAct){.is = ACT_PLAY, .play = NEW(RPlay, o)}) ? self : WRONG_;
 }
 DO(idle, "idle", 0, WITH) return play(&b, self, played(PLAY_WHAT_IDLE)); }
 DO(look, "look", 0, "at", "way", "up", WITH)
@@ -135,7 +135,7 @@ DO(gesture, "gesture", 1, "kind", "at", "hand", "way", "up", "count", WITH)
 // ---- a clip as it is so far, made livelier
 static bool there(Bound *b, const char *n) { return star_has(b, n) && has(b, n); }
 static RPolish polish(RPolishHow how) { return (RPolish){.how = how, .much = 1., .fade = 0.15, .seed = 1}; }
-static Val polished(Star *s, Val self, RPolish o) { return call_act(s, self, (RAct){.is = ACT_POLISH, .polish = NEW(RPolish, o)}) ? self : WRONG_; }
+static Val polished(Star *s, Val self, RPolish o) { return call_act(s, self, &(RAct){.is = ACT_POLISH, .polish = NEW(RPolish, o)}) ? self : WRONG_; }
 /// What they all take, besides what `o` has already.
 static Val told(Bound *b, Val self, RPolish o, double from, double to) {
     Star *s = b->s; const Val *p; size_t n = 0;
@@ -180,7 +180,7 @@ DO(cue, "cue", 2, "name", "at", "long", "bone")
 }
 
 // ---- hands, for a while
-static Val grabbed(Star *s, Val self, RGrab o) { return call_act(s, self, (RAct){.is = ACT_GRAB, .grab = NEW(RGrab, o)}) ? self : WRONG_; }
+static Val grabbed(Star *s, Val self, RGrab o) { return call_act(s, self, &(RAct){.is = ACT_GRAB, .grab = NEW(RGrab, o)}) ? self : WRONG_; }
 DO(grip, "grip", 2, "hand", "what", "start", "end", "to", "carry", "at", "axis", "kind", "roll", "flip", "reach", "leave")
     RGrab o = {.much = 1.}; const Val *p, *q; size_t n = 0, k = 0;
     if (has(&b, "to") && !star_a_list(s, got(&b, "to"), "grip() `to`", &p, &n)) return WRONG_;
@@ -222,7 +222,7 @@ static Val faced(Bound *b, Val self, RFaceAct o, double fade) {
     o.start = most(real(b, "start", 0.), 0.); o.end = maybe(b, "end");
     if (!BAD && o.end.is && o.end.v <= o.start) star_fail(s, "%s is after its `start`", call_what(b, "end"));
     o.fade = there(b, "fade") ? within(real(b, "fade", fade), 0., 60.) : fade; o.seed = there(b, "seed") ? count(b, "seed", 1, 0) : 1;
-    return call_act(s, self, (RAct){.is = ACT_FACE2, .face2 = NEW(RFaceAct, o)}) ? self : WRONG_;
+    return call_act(s, self, &(RAct){.is = ACT_FACE2, .face2 = NEW(RFaceAct, o)}) ? self : WRONG_;
 }
 DO(express, "express", 1, "feeling", "start", "end", "much", "fade", "seed")
     NAMES(FEELINGS, "joy", "smile", "smirk", "sad", "anger", "fear", "surprise", "disgust", "pain", "effort", "doubt", "tired")

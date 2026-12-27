@@ -59,7 +59,7 @@ static bool stood(CallRead *r, const RBoneRecipes *bones, Text name, double shar
     if (!bone(r, bones, name, deep, &at)) return false;
     double side = at.c[0] < -1e-4 ? -1. : 1.;
     if (share != 0. || has_round) {
-        bool is; D3 to, e = d3(0., 0., 0.1); const RBoneRecipe *own = find(bones, name);
+        bool is; D3 to = {{0., 0., 0.}}, e = d3(0., 0., 0.1); const RBoneRecipe *own = find(bones, name);
         if (!next(r, bones, name, at, deep, &is, &to)) return false;
         if (is) e = dsub(to, at);
         // The last bone of a line goes on as the one before it did; a head goes up.
