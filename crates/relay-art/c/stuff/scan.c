@@ -331,9 +331,11 @@ void scan_color(const ScanLaid *l, const ScanTint *t, V3s p, V3s n, V3s out) {
         out.p[i] = tinted(t, c, l->scan->mean);
     }
 }
-D3 scan_plain(const ScanTint *t, int number) {
+D3 scan_usual(int number) {
     Packed p;
-    if (t->has && t->grows) return (D3){{t->to.c[0] * 0.85 + t->earth.c[0] * 0.15, t->to.c[1] * 0.85 + t->earth.c[1] * 0.15, t->to.c[2] * 0.85 + t->earth.c[2] * 0.15}};
-    if (t->has) return t->to;
     return packed(number, &p) ? wide(p.mean) : (D3){{0.2, 0.2, 0.2}};
+}
+D3 scan_plain(const ScanTint *t, int number) {
+    if (t->has && t->grows) return (D3){{t->to.c[0] * 0.85 + t->earth.c[0] * 0.15, t->to.c[1] * 0.85 + t->earth.c[1] * 0.15, t->to.c[2] * 0.85 + t->earth.c[2] * 0.15}};
+    return t->has ? t->to : scan_usual(number);
 }

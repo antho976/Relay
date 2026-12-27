@@ -1,0 +1,87 @@
+// `eval` of src/lib.rs: runs a recipe's text into what it said, or into what is wrong with it.
+#include "call/in.h"
+
+static Val later(Star *s, Val self, const Val *a, const Native *of) { UNUSED_; return call_later(s, of->name); }
+typedef struct { const char *space; const Native *of; const size_t *n; } Filled;
+static const Filled FILLED[] = {{"solid", call_SOLIDS, &call_N_SOLIDS}, {"physics", call_PHYSICS, &call_N_PHYSICS}, {"tex", call_TEXS, &call_N_TEXS}};
+
+static void give(Star *s) {
+    for (size_t i = 0; i < call_ALONE.n; i++) {
+        const Native *n = NULL;
+        for (size_t k = 0; k < call_N_ALONES; k++) if (!strcmp(call_ALONES[k].name, call_ALONE.of[i])) n = &call_ALONES[k];
+        star_give(s, call_ALONE.of[i], star_native(s, n ? n : NEW(Native, (Native){call_ALONE.of[i], later, call_OPTIONS, 2, NULL, NULL})));
+    }
+    star_give(s, "pi", star_num(3.14159265358979323846264338327950288));
+    star_math(s);
+    for (size_t i = 0; i < call_N_SPACES; i++) {
+        const CallNames *of = &call_SPACES[i];
+        if (!strcmp(of->name, "math") || !strcmp(of->name, "vec") || !strcmp(of->name, "json")) continue;
+        Val space = star_space(s, of->name);
+        star_give(s, of->name, space);
+        for (size_t k = 0; k < of->n; k++) {
+            const Native *n = NULL;
+            for (size_t f = 0; f < COUNT(FILLED); f++) for (size_t j = 0; !strcmp(FILLED[f].space, of->name) && j < *FILLED[f].n; j++) if (!strcmp(FILLED[f].of[j].name, of->of[k])) n = &FILLED[f].of[j];
+            star_give_in(s, space, of->of[k], star_native(s, n ? n : NEW(Native, (Native){call_say(s, "%s.%s", of->name, of->of[k]), later, call_OPTIONS, 2, NULL, NULL})));
+        }
+    }
+}
+
+// ---- what went wrong
+static const char *seek(Text t, const char *what) { return memmem(t.p, t.n, what, strlen(what)); }
+static bool space_(char c) { return c == ' ' || (c >= '\t' && c <= '\r'); }
+static CallWrong told(Star *s, Text source, const StarWrong *w, bool reading) {
+    CallWrong o = {.at = {store(s)->file, w->at ? w->line : 0, w->at ? w->col : 0}, .message = w->why};
+    const char *nl = o.message.n ? memchr(o.message.p, '\n', o.message.n) : NULL, *p;
+    if (nl) o.message.n = (size_t)(nl - o.message.p);
+    while (o.message.n && space_(*o.message.p)) { o.message.p++; o.message.n--; }
+    while (o.message.n && space_(o.message.p[o.message.n - 1])) o.message.n--;
+    // The language's own guess is of the nearest letters: `bolt` for `ball`.
+    CallInstead i = call_instead(s, o.message);
+    o.fix = i.fix;
+    if (i.fix.is || i.there.n) {
+        if ((p = seek(o.message, ", did you mean "))) o.message.n = (size_t)(p - o.message.p);
+        o.message = recipe_words(call_say(s, "%.*s%.*s", (int)o.message.n, o.message.p, (int)i.there.n, i.there.p ? i.there.p : ""));
+    }
+    if (!o.fix.is && (p = seek(o.message, "did you mean "))) {
+        Text t = {p + 13, (size_t)(o.message.p + o.message.n - p) - 13};
+        if ((p = seek(t, "did you mean "))) t.n = (size_t)(p - t.p);
+        while (t.n && t.p[t.n - 1] == '?') t.n--;
+        o.fix = (RTextOpt){true, recipe_words(call_say(s, "use %.*s", (int)t.n, t.p))};
+    }
+    // A number cannot be taught to give up a field; the other way round is the same.
+    if (!o.fix.is && seek(o.message, "`-`") && o.message.n >= 11 && !memcmp(o.message.p + o.message.n - 11, "and `field`", 11)) o.fix = (RTextOpt){true, T("write -field + number (or field.invert() for 1 - field)")};
+    if (reading) { RTextOpt better = call_python(s, source, o.at.line, o.at.col); if (better.is) o.fix = better; }
+    return o;
+}
+/// Why an option has no say, and what to write for it.
+static CallWrong unread(Star *s, Text source, const char *call, const char *option, uint32_t at) {
+    static const char *const SAY[][4] = {
+        {"solid.sweep", "size", "a section of your own points is in metres as it is, and `size` is for one by name", "scale=.01 makes your points a hundredth as large; or name one: solid.sweep(\"square\", path, size=.01)"},
+        {"solid.sweep", "seg", "only a round section by its name has sides to count", "leave it out"},
+        {"", "at", "m=xf(at, rot) already says where it stands", "leave out m=, or put it in xf(..)"},
+        {"", "rot", "m=xf(at, rot) already says where it stands", "leave out m=, or put it in xf(..)"},
+        {"", "", "with what else is said it has no say", "leave it out, or see what goes with it in art_spec"}};
+    size_t i = 0; RSpan where = {store(s)->file, 1, 1};
+    while (i + 1 < COUNT(SAY) && ((*SAY[i][0] && strcmp(SAY[i][0], call)) || strcmp(SAY[i][1], option))) i++;
+    for (size_t k = 0; k < at && k < source.n; k++) if (source.p[k] == '\n') { where.line++; where.col = 1; } else if (((uint8_t)source.p[k] & 0xc0) != 0x80) where.col++;
+    return (CallWrong){where, recipe_words(call_say(s, "%s() `%s` does nothing here: %s", call, option, SAY[i][2])), {true, recipe_words(SAY[i][3])}};
+}
+
+bool call_run(Mem *m, const StarRules *rules, const char *text, size_t n, const CallHelp *help, CallStore *said, CallWrong *wrong) {
+    static const CallHelp NONE;
+    StarRules r = rules ? *rules : star_rules();
+    size_t cap = 0; CallStore *in = mem_grow(m, NULL, &cap, 1, sizeof *in);          // the run may outlive this call's own frame in what it keeps
+    *in = (CallStore){.m = m, .file = recipe_words(r.file), .help = help ? help : &NONE};
+    Star *s = star_open(m, &r);
+    star_keep(s, in);
+    give(s);
+    Text source = {text, n}; const char *call, *option; uint32_t at;
+    bool ok = star_run(s, text, n); const StarWrong w = *star_wrong(s);
+    *said = *in;
+    if ((ok || (w.why.n >= sizeof STAR_STOPPED - 1 && !memcmp(w.why.p, STAR_STOPPED, sizeof STAR_STOPPED - 1))) && star_unread(s, &call, &option, &at)) { *wrong = unread(s, source, call, option, at); return false; }
+    if (!ok) *wrong = told(s, source, &w, !star_steps(s));
+    return ok;
+}
+
+/// Any thing of a recipe as JSON, for who holds two against each other.
+Text call_json_text(Mem *m, const Way *w, const void *of) { JsonOut o = json_out(m, false); recipe_json(&o, w, of); return (Text){(const char *)o.to.p, o.to.n}; }

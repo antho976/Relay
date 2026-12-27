@@ -1,0 +1,1 @@
+    "steel", "iron", "gold", "silver", "brass", "bronze", "copper", "lead", "aluminium", "tin", "stone", "brick", "wood", "glass", "crystal", "clay", "bone", "cloth", "leather", "rope", "paper", "straw", "rubber", "plastic", "foam", "flesh", "hair", "fruit", "bread", "wax", "earth", "ice", "snow", "coal", "leaf"

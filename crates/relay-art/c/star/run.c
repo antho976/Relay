@@ -604,6 +604,8 @@ static bool change(Star *s, const Node *n, Val *f) {
     }
 }
 static bool may_go(Star *s, const Node *n) {
+    if (__builtin_expect(s->unread_call != NULL, 0)) { star_fail(s, STAR_STOPPED); told(s, n); return false; }
+    s->ran[s->n_ran % RAN].from = n->from; s->ran[s->n_ran++ % RAN].to = n->to;
     s->steps++;
     if (s->steps > s->rules.steps)
         star_fail(s, "the recipe ran %i statements without finishing; a loop is too long or never ends (RELAY_ART_EVAL_STEPS raises the limit)", (int64_t)s->rules.steps);
