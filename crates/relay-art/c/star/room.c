@@ -38,9 +38,7 @@ bool tock(Star *s, size_t work) {
     }
     return true;
 }
-bool tick(Star *s) { return tock(s, 1); }
-bool low(Star *s) {
-    if (__builtin_expect((const char *)__builtin_frame_address(0) > s->floor, 1)) return false;
+bool too_low(Star *s) {
     star_fail(s, "Too many recursion levels");
     return true;
 }

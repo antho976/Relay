@@ -223,6 +223,7 @@ Val type_index(Star *s, Val of, Val a, Val b) {
     } else return UNSET;
     return s->failed ? WRONG : val_of(V_TYPE, o);
 }
+static const Native SAYS = {.name = "says"};                            // `more` of the one that says what does not match
 FN(y_matches) {
     UNUSED;
     bool is = type_check(s, self.any, a[0]);
@@ -290,6 +291,7 @@ typedef struct { Star *s; bool back, had; StarWrong last; } Sort;
 /// Whether x comes before y. What cannot be compared is told after all, and of several the last: as the Rust's sort does it.
 static bool before(Sort *o, const Pair *x, const Pair *y) {
     int is = 0;
+    if (x->value.kind == V_INT && y->value.kind == V_INT) return o->back ? x->value.i > y->value.i : x->value.i < y->value.i;
     if (!order(o->s, x->value, y->value, &is)) { o->had = true; o->last = o->s->wrong; o->s->failed = false; return false; }
     return o->back ? is > 0 : is < 0;
 }
@@ -648,7 +650,7 @@ const Native LIST_METHODS[] = {{"append", l_append, PARAMS(EL), NULL, NULL}, {"c
 const Native DICT_METHODS[] = {{"clear", d_clear, NULL, 0, NULL, NULL}, {"get", d_get, PARAMS(KEY), NULL, NULL}, {"items", d_list, NULL, 0, NULL, NULL}, {"keys", d_list, NULL, 0, NULL, NULL}, {"pop", d_pop, PARAMS(DPOP), NULL, NULL},
     {"popitem", d_popitem, NULL, 0, NULL, NULL}, {"setdefault", d_setdefault, PARAMS(KEY), NULL, NULL}, {"update", d_update, PARAMS(UPDATE), NULL, NULL}, {"values", d_list, NULL, 0, NULL, NULL}};
 const Native BYTES_METHODS[] = {{"elems", b_elems, NULL, 0, NULL, NULL}};
-const Native TYPE_METHODS[] = {{"check_matches", y_matches, PARAMS(VALUE), &RAW + 1, NULL}, {"matches", y_matches, PARAMS(VALUE), NULL, NULL}};
+const Native TYPE_METHODS[] = {{"check_matches", y_matches, PARAMS(VALUE), &SAYS, NULL}, {"matches", y_matches, PARAMS(VALUE), NULL, NULL}};
 #define COUNT(a) sizeof a / sizeof *a
 const size_t N_LIST_METHODS = COUNT(LIST_METHODS), N_DICT_METHODS = COUNT(DICT_METHODS), N_BYTES_METHODS = COUNT(BYTES_METHODS), N_TYPE_METHODS = COUNT(TYPE_METHODS);
 static const Native FUNCTIONS[] = {

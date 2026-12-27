@@ -77,9 +77,14 @@ struct Star {
 // room.c: what is given out of a run's own room, and how a mistake is told
 void *room(Star *s, size_t bytes);                         // zeroed. It is given even past the limit: whoever asks for much asks `afford` first
 bool afford(Star *s, size_t n, size_t size);               // false: told
-bool tick(Star *s);                                        // in every loop that a recipe can make long. False: told
 bool tock(Star *s, size_t work);                           // for a step that costs more than one
-bool low(Star *s);                                         // the stack is nearly used up: told
+static inline bool tick(Star *s) {                         // in every loop that a recipe can make long. False: told
+    if (__builtin_expect(s->used > s->rules.bytes || (s->work & 4095) == 4095, 0)) return tock(s, 1);
+    s->work++;
+    return true;
+}
+bool too_low(Star *s);
+static inline bool low(Star *s) { return __builtin_expect((const char *)__builtin_frame_address(0) <= s->floor, 0) && too_low(s); }  // the stack is nearly used up: told
 typedef struct { Star *s; char *p; size_t n, cap; } Buf;
 void put(Buf *b, const char *p, size_t n);
 void put_s(Buf *b, const char *zero_ended);
