@@ -85,6 +85,7 @@ impl Two {
         let t = std::time::Instant::now();
         let mut b = self.tool.call(f, &self.c, &req, 3);
         self.took[1] += t.elapsed().as_secs_f64();
+        if let Some(o) = b.as_object_mut() { o.shift_remove("ms"); }
         if let Some(o) = a.as_object_mut() { o.shift_remove("ms"); if o.get("ok") == Some(&json!(true)) { o.shift_remove("ok"); } }
         bare(&mut a); bare(&mut b);
         // A broken PNG is told of in our own words.
