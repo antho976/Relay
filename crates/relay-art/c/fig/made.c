@@ -9,7 +9,7 @@
 #include "roam/roam.h"
 #include "talk/talk.h"
 #include "dress/lap.h"
-#include "dress/mend.h"
+#include "flex/flex.h"
 #include "other/blake3/blake3.h"
 
 NearAsk call_near(Star *s);                                       // call/figure.h, which has other words for what a body moves by
@@ -230,11 +230,12 @@ bool fig_made(Mem *m, const RFigureRecipe *r, const FigNeeds *n, FigMade *out, R
     if (r->hung.n) {
         if (!fig_hung(m, r, n, &f, out, at, why)) return false;
     }
-    // Clothes in deep poses, by all that the clips made of them.
-    const Layer *worn = mesh_layer(&f.mesh, "worn");
-    bool any = false;
-    for (size_t t = 0; worn && f.clips.n && t < worn->data.u32.n; t++) any |= worn->data.u32.p[t] != 0;
-    if (any) { *at = r->span; *why = FIG_LATER "what is worn, mended for its clips"; return false; }
+    // Clothes in deep poses, by all that the clips made of them. What comes through in some pose is not mended for a quick look: it takes as long
+    // as all else of it.
+    if (r->draft == DRAFT_NO) {
+        FlexWith by = {.threads = n->threads}; const MendAsk ask = flex_ask(&by); const Mended d = mend_of(m, &f, out->lods, shares, &ask);
+        mend_onto(m, &d, &f, out->lods, shares);
+    }
     // Hair last of all: it grows on what is there, and nothing there asks after it. No more triangles than were asked for, its strips counted.
     struct FigHair *hair = NULL; size_t strips = 0;
     if (fig_hairy(r) && !fig_hair(m, r, n, &f, out->lods, shares, &hair, &strips, at, why)) return false;

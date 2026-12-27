@@ -268,7 +268,7 @@ Where figure is not the Rust, on purpose: where the Rust stops at a file or a re
 shapes than the body give 0 for the rest; an event of a file that lasts less than nothing lasts nothing; names end at a NUL; which of two mistakes in a
 clip is told first may differ (`act::soon`); what to write instead (`fix`) is not carried for a shape too thin and for physics; marks on a skin are known
 by the whole figure's recipe, so they are found again more often; what hangs on a figure is built for each figure anew. Not in C yet, and refused
-as such: cloth on a figure (what falls, is sewn or swings) and what is worn mended for its clips (c/flex has both: `flex_ask`), what hangs plumb,
+as such: cloth on a figure (what falls, is sewn or swings), what hangs plumb,
 `texture(high=)`; a recipe's hat and what grows, as solids. src/rig/calls.rs waits for film, view and the service.
 
 ## Later (ideas, not now)
