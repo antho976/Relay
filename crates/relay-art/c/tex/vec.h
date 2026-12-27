@@ -1,21 +1,10 @@
 // Three floats, eight floats side by side, and Rust's min, max, clamp and casts: what the bottom of the textures counts with.
 #pragma once
-#include <math.h>
-#include "base/safe.h"
+#include "base/vec.h"
 
-typedef struct { float c[3]; } V3;
-typedef struct { float c[2]; } V2;
-typedef struct { double c[3]; } D3;
-typedef struct { double c[2]; } D2;
-LIST(V3, V3s);
-LIST(V2, V2s);
-LIST(D3, D3s);
-LIST(D2, D2s);
-LIST(float, Floats);
 LIST(uint32_t, Numbers);
 LIST(uint8_t, Bytes);
 
-static inline V3 v3(float x, float y, float z) { return (V3){{x, y, z}}; }
 static inline V3 narrow(D3 a) { return v3((float)a.c[0], (float)a.c[1], (float)a.c[2]); }
 static inline V3 v_sub(V3 a, V3 b) { return v3(a.c[0] - b.c[0], a.c[1] - b.c[1], a.c[2] - b.c[2]); }
 static inline V3 v_mul(V3 a, float k) { return v3(a.c[0] * k, a.c[1] * k, a.c[2] * k); }
