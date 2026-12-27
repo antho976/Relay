@@ -68,7 +68,7 @@ void ledge_thrown(Mem *m, Feat *p, double t0, double seconds, V3 from, V3 to, do
     for (int i = 0; i <= 8; i++) {
         double x = (double)i / 8., t = x * seconds;
         V3 at = lerp(from, to, (float)x);
-        aloft_put(m, &p->hips, t0 + t, (const float[]){at.c[0], at.c[1], from.c[2] + (float)(up * t - 0.5 * FELL * t * t)}, 3, i < 8 ? EASE_LINEAR : EASE_SMOOTH);
+        airborne_put(m, &p->hips, t0 + t, (const float[]){at.c[0], at.c[1], from.c[2] + (float)(up * t - 0.5 * FELL * t * t)}, 3, i < 8 ? EASE_LINEAR : EASE_SMOOTH);
     }
 }
 void ledge_quiet(Mem *m, Feat *p, double t) {
@@ -487,12 +487,12 @@ bool ledge_go(const Perch *s, const RRoam *r, Made *o, const char **why) {
     else if (!onto(&e, &a, o, &end, why)) return false;
     p->seconds = end;
     const float wide = (0.9f * size + (shimmies ? 3.f * 0.36f * size : 0.f)) * (r->wide.is ? (float)r->wide.v / (1.8f * size) : 1.f), low = top - 1.6f * size < 0.f || !s->looped ? 0.f : top - 2.2f * size;
-    limb_tell(m, &o->did, "climb", limb_said(word));
-    limb_tell(m, &o->did, "high", limb_real32(m, top));
+    member_tell(m, &o->did, "climb", limb_said(word));
+    member_tell(m, &o->did, "high", member_real32(m, top));
     // When each hand first has hold.
     Jsons on = {0};
-    for (int k = 0; k < 2; k++) PUSH(m, on, limb_real(m, made_cents(p->holds[k].n ? most(p->holds[k].p[0].from, 0.) : 0.)));
-    limb_tell(m, &o->did, "hands_at_s", (Json){.kind = JSON_LIST, .n = on.n, .list = on.p});
+    for (int k = 0; k < 2; k++) PUSH(m, on, member_real(m, made_cents(p->holds[k].n ? most(p->holds[k].p[0].from, 0.) : 0.)));
+    member_tell(m, &o->did, "hands_at_s", (Json){.kind = JSON_LIST, .n = on.n, .list = on.p});
     made_thing(m, o, "ledge", roamed_block(m, v3(-wide, e.plane - 1.5f * size, low), v3(wide, e.plane, top)));
     if (s->looped) o->floor = FLOOR_NONE;
     o->has_edge = true;

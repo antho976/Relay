@@ -65,7 +65,7 @@ bool ground_scene(Mem *m, const Stage *s, RTexts names, NearAsk near, Land *out,
         for (size_t k = 0; k < s->things.n; k++) has |= is_text(names.p[i], s->things.p[k]->name);
         if (has) continue;
         Words all = {0};
-        const char *list = "", *n = limb_text(m, names.p[i]);
+        const char *list = "", *n = member_text(m, names.p[i]);
         for (size_t k = 0; k < s->things.n; k++) { PUSH(m, all, s->things.p[k]->name); list = rig_words(m, "%s%s%s", list, k ? ", " : "", all.p[k]); }
         const char *is = near.near ? near.near(near.of, n, all.p, all.n) : NULL;
         *why = rig_words(m, "walk() `over`: scene() has no %s%s%s%s; it has %s", n, is ? ", did you mean " : "", is ? is : "", is ? "?" : "", list);

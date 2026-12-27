@@ -114,8 +114,8 @@ void show_pivot(Show *s, int k, double t, float yaw, float tip, REase e) {
 /// Its fingers, by a pose's name, on the side told of a right-handed body.
 void show_fingers(Show *s, int k, double t, const char *pose, float much) {
     Digits d;
-    if (eq(pose, "relaxed")) d = hand_resting(s->m, s->d.f);
-    else if (!hand_ready(pose, &d)) return;
+    if (eq(pose, "relaxed")) d = fingers_resting(s->m, s->d.f);
+    else if (!fingers_ready(pose, &d)) return;
     score_finger(s->m, &s->s, show_side(s, k), t, &d, much);
 }
 void show_event(Show *s, const char *name, double t, double long_, size_t bone) {
@@ -165,7 +165,7 @@ void show_close(Show *s, double t) { for (int k = 0; k < 2; k++) show_fingers(s,
 /// Where something is in the world, when it is known before the body moves.
 bool show_place(Show *s, const RSpot *at, const char *what, V3 *out, const char **why) {
     if (at->is == SPOT_AT) { *out = v3((float)at->at.c[0], (float)at->at.c[1], (float)at->at.c[2]); return true; }
-    if (!limb_place(s->m, s->d.f, s->d.rest, s->d.rest, limb_text(s->m, at->on), s->help->near, out, why)) { *why = rig_words(s->m, "%s: %s", what, *why); return false; }
+    if (!member_place(s->m, s->d.f, s->d.rest, s->d.rest, member_text(s->m, at->on), s->help->near, out, why)) { *why = rig_words(s->m, "%s: %s", what, *why); return false; }
     *out = base_point(&s->base, *out);
     return true;
 }
@@ -204,7 +204,7 @@ static const char *stands(Mem *m, Pose g, const Doll *d, const DollBase *base, c
         for (int k = 0; k < (d->two == 0 ? 2 : 1); k++) {
             DollSet set = k ? doll_mirrored(&st.set) : st.set;
             set = doll_resolved(d, &set);
-            Pose o = limb_copy(m, rest);
+            Pose o = member_copy(m, rest);
             doll_over(d, o, &set, base);
             seen_from(d, rig_where(m, d->f, o), then);
             float off = 0.f;
@@ -216,12 +216,12 @@ static const char *stands(Mem *m, Pose g, const Doll *d, const DollBase *base, c
     return best && least_ < 0.16f * d->leg ? best : NULL;
 }
 
-static const char *text_or(Mem *m, const RTextOpt *t, const char *or_) { return t->is ? limb_text(m, t->v) : or_; }
+static const char *text_or(Mem *m, const RTextOpt *t, const char *or_) { return t->is ? member_text(m, t->v) : or_; }
 static bool one(Show *s, const RPlay *p, const char **why) {
     // Blows go on into each other; all else waits until it is over.
     if (p->what != PLAY_WHAT_STRIKE) show_finish(s);
     s->has_along = false;
-    const char *to = text_or(s->m, &p->stance, p->what == PLAY_WHAT_STANCE ? limb_text(s->m, p->kind) : NULL);
+    const char *to = text_or(s->m, &p->stance, p->what == PLAY_WHAT_STANCE ? member_text(s->m, p->kind) : NULL);
     if (to && !eq(to, s->stance.name)) {
         show_finish(s);
         s->stance = stance_of(to, &s->d, s->style);
@@ -346,10 +346,10 @@ static void draw(void *of, size_t from, size_t to) {
         // On a hill all its feet do is turned as that is.
         if (s->has_hill) {
             Trs g[2];
-            for (int k = 0; k < 2; k++) g[k] = limb_at(q->f, p, d->legs[k][2]);
+            for (int k = 0; k < 2; k++) g[k] = member_at(q->f, p, d->legs[k][2]);
             for (int k = 0; k < 2; k++) {
-                limb_bend(q->f, p, d->legs[k], add(s->base.at, quat_turn(s->hill, sub(g[k].t, s->base.at))), NULL, 1.f, 0.f);
-                limb_turned(q->f, p, d->legs[k][2], quat_norm(quat_mul(s->hill, g[k].r)), 1.f);
+                member_bend(q->f, p, d->legs[k], add(s->base.at, quat_turn(s->hill, sub(g[k].t, s->base.at))), NULL, 1.f, 0.f);
+                member_turned(q->f, p, d->legs[k][2], quat_norm(quat_mul(s->hill, g[k].r)), 1.f);
             }
         }
     }
@@ -430,7 +430,7 @@ static void led_out(Mem *m, const Show *s, const Figure *f, Poses frames, Pose a
             at.t = sub(at.t, v3(0.f, 0.f, by));
             AT(p, d->pelvis) = up == NO_BONE ? at : trs_from(&at, &AT(g, up));
         }
-        for (int k = 0; k < 2; k++) { const Trs *t = &AT(to, i).c[k]; limb_bend(f, p, d->legs[k], t->t, NULL, 1.f, 0.f); limb_turned(f, p, d->legs[k][2], t->r, 1.f); }
+        for (int k = 0; k < 2; k++) { const Trs *t = &AT(to, i).c[k]; member_bend(f, p, d->legs[k], t->t, NULL, 1.f, 0.f); member_turned(f, p, d->legs[k][2], t->r, 1.f); }
     }
 }
 
@@ -444,11 +444,11 @@ static void finger_frames(void *of, size_t from, size_t to) {
         for (int a = 0; a < 5; a++) for (int b = 0; b < 5; b++) d.c[a][b] = v[a * 5 + b];
         // The little finger closes first and opens last.
         for (int a = 0; a < 5; a++) { float e = chance_wave(&q->five[a], (float)(t / q->long_)) * calm * 2.2f; d.c[a][0] += e; d.c[a][2] += e * 1.4f; }
-        hand_held_in(&d);
+        fingers_held_in(&d);
         float free_ = clamp01f(v[25]);
         for (int a = 0; a < 5; a++) by[a] = free_;
         AT(q->free_, i) = free_;
-        hand_onto(q->hand, q->f, q->s->d.rest, AT(q->frames, i), &d, by);
+        fingers_onto(q->hand, q->f, q->s->d.rest, AT(q->frames, i), &d, by);
     }
 }
 static bool holds_side(const Figure *f, size_t k) { for (size_t i = 0; i < f->holds.n; i++) if (f->holds.p[i]->hand->side == k) return true; return false; }
@@ -458,7 +458,7 @@ static void hands(Mem *mem, Mem *m, Show *s, const Figure *f, Clip *c, double lo
         const char *why;
         Hand h;
         if (!s->s.fingers[k][0].n || holds_side(f, (size_t)k)) continue;
-        if (!hand_of(m, f, k ? "hand_r" : "hand_l", (Ids){0}, &h, &why) || !hand_has_fingers(&h)) continue;
+        if (!fingers_of(m, f, k ? "hand_r" : "hand_l", (Ids){0}, &h, &why) || !fingers_has_fingers(&h)) continue;
         Film q = {.s = s, .f = f, .fps = (double)c->fps, .long_ = long_, .frames = c->frames, .hand = &h, .side = k, .looped = c->looped};
         for (int i = 0; i < 5; i++) q.five[i] = chance_waves(&s->dice, long_, 5., 1.6);
         SIZED(mem, q.free_, c->frames.n);
@@ -489,7 +489,7 @@ static Clip film(Mem *mem, Mem *m, Show *s, const Figure *f, size_t n, double fp
     q.sways = only_stands(s);
     if (q.sways) q.sway = taken_sway(s->style, chance_roll(&s->dice), q.long_, slow);
     q.skin = lying_new(m, f, d);
-    q.frames = limb_still(mem, f, n);
+    q.frames = member_still(mem, f, n);
     make(m, &q, threads);
     // A blow that carries both arms round to a side takes its weight past its feet: its hips go the other way for that, but not as it hits.
     if (s->blows.n && !s->looped && !s->has_hill && s->up == 0.f && !s->s.tumble.n) {
@@ -502,7 +502,7 @@ static Clip film(Mem *mem, Mem *m, Show *s, const Figure *f, size_t n, double fp
             may.p[i] = o;
         }
         for (int i = 0; i < 2; i++) {
-            Clip own = {.fps = (float)fps, .frames = limb_copies(m, q.frames)};
+            Clip own = {.fps = (float)fps, .frames = member_copies(m, q.frames)};
             sole_helpers(m, f, &own);
             if (!weigh_carried(m, f, &own, d->rest, d->size, slow, q.over, lead, may, threads)) break;
             make(m, &q, threads);
@@ -544,8 +544,8 @@ static double hundredth(double t) { return round(t * 100.) / 100.; }
 static bool played(Mem *mem, Mem *m, const Figure *f, Clip *c, const RPlay *plays, size_t many, bool fresh, bool long_, Pose first, const PlayHelp *help, const char **why) {
     static const char *const WHATS[11] = {"stance", "idle", "look", "strike", "block", "dodge", "jump", "hit", "fall", "gesture", "face"};
     for (size_t i = 0; i < many; i++) {
-        const char *kind = limb_text(m, plays[i].kind);
-        if ((plays[i].what == PLAY_WHAT_STRIKE && one_of(kind, beast_STRIKES, 3)) || (plays[i].what == PLAY_WHAT_GESTURE && one_of(kind, beast_GESTURES, 6))) { *why = rig_words(mem, "%s is for a body on four legs, with forefeet", rig_quoted(m, kind)); return false; }
+        const char *kind = member_text(m, plays[i].kind);
+        if ((plays[i].what == PLAY_WHAT_STRIKE && one_of(kind, creature_STRIKES, 3)) || (plays[i].what == PLAY_WHAT_GESTURE && one_of(kind, creature_GESTURES, 6))) { *why = rig_words(mem, "%s is for a body on four legs, with forefeet", rig_quoted(m, kind)); return false; }
     }
     Show show = {.m = m, .keep = mem, .help = help, .looped = c->looped, .style = ""}, *s = &show;
     Doll *d = &s->d;
@@ -567,8 +567,8 @@ static bool played(Mem *mem, Mem *m, const Figure *f, Clip *c, const RPlay *play
     }
     s->up = floor;
     const RPlay *p0 = &plays[0];
-    const char *kind0 = limb_text(m, p0->kind);
-    for (size_t i = many; i-- > 0;) if (plays[i].style.is) s->style = limb_text(m, plays[i].style.v);
+    const char *kind0 = member_text(m, p0->kind);
+    for (size_t i = many; i-- > 0;) if (plays[i].style.is) s->style = member_text(m, plays[i].style.v);
     const char *named = text_or(m, &p0->stance, p0->what == PLAY_WHAT_STANCE ? kind0 : NULL);
     if (!named) {
         // A blow or a guard has its own; all else is done from however it stands.
@@ -619,10 +619,10 @@ static bool played(Mem *mem, Mem *m, const Figure *f, Clip *c, const RPlay *play
         double from = s->now;
         if (!one(s, &plays[i], why)) { *why = rig_words(mem, "%s", *why); return false; }
         JsonPairs o = {0};
-        limb_tell(mem, &o, "act", limb_said(plays[i].what < 11 ? WHATS[plays[i].what] : ""));
-        limb_tell(mem, &o, "kind", limb_said(limb_text(mem, plays[i].kind)));
-        limb_tell(mem, &o, "from", limb_real(mem, hundredth(from)));
-        limb_tell(mem, &o, "to", limb_real(mem, hundredth(s->now)));
+        member_tell(mem, &o, "act", limb_said(plays[i].what < 11 ? WHATS[plays[i].what] : ""));
+        member_tell(mem, &o, "kind", limb_said(member_text(mem, plays[i].kind)));
+        member_tell(mem, &o, "from", member_real(mem, hundredth(from)));
+        member_tell(mem, &o, "to", member_real(mem, hundredth(s->now)));
         PUSH(mem, s->did, limb_object(o));
     }
     show_finish(s);
@@ -637,7 +637,7 @@ static bool played(Mem *mem, Mem *m, const Figure *f, Clip *c, const RPlay *play
     own.things = c->things;
     // Fingers that pick up or put down stay out of what that is on.
     bool puts = false;
-    for (size_t i = 0; i < many; i++) puts |= ONE_OF(limb_text(m, plays[i].kind), "pick", "place");
+    for (size_t i = 0; i < many; i++) puts |= ONE_OF(member_text(m, plays[i].kind), "pick", "place");
     if (puts) for (int k = 0; k < 2; k++) if (d->has_arm[k]) clear_over(f, &own, d->arms[k], NO_BONE, (OnAsk){0});
     size_t base = fresh || !c->frames.n ? 0 : c->frames.n - 1;
     float begin = (float)base / c->fps;
@@ -681,7 +681,7 @@ static bool played(Mem *mem, Mem *m, const Figure *f, Clip *c, const RPlay *play
     }
     if (help->lives) help->lives(help->of, mem, f, c, plays, many, s->did, (double)begin);
     JsonPairs o = {0};
-    limb_tell(mem, &o, "acts", (Json){.kind = JSON_LIST, .n = s->did.n, .list = s->did.p});
+    member_tell(mem, &o, "acts", (Json){.kind = JSON_LIST, .n = s->did.n, .list = s->did.p});
     ADDED(mem, c->did, limb_object(o));
     if (only_stands(s)) taken_owe(mem, c, 0);
     if (s->parried) taken_owe(mem, c, 1);
@@ -689,7 +689,7 @@ static bool played(Mem *mem, Mem *m, const Figure *f, Clip *c, const RPlay *play
 }
 bool show_play(Mem *mem, const Figure *f, Clip *c, const RPlay *plays, size_t n, bool fresh, bool long_, Pose first, const PlayHelp *help, const char **why) {
     if (!n) return true;
-    if (beast_acts(mem, f)) return beast_play(mem, f, c, plays, n, fresh, long_, first, help, why);
+    if (creature_acts(mem, f)) return creature_play(mem, f, c, plays, n, fresh, long_, first, help, why);
     Mem own;
     mem_open(&own);
     bool ok = played(mem, &own, f, c, plays, n, fresh, long_, first, help, why);

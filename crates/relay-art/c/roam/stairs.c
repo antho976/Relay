@@ -276,18 +276,18 @@ bool stairs_go(const Perch *s, const RRoam *r, Made *o, const char **why) {
     }
     if (!s->looped) quiet(m, p, end - 0.22 * d->slow);
     // ---- what it goes on
-    limb_tell(m, &o->did, "stairs", limb_said(down ? "down" : "up"));
-    limb_tell(m, &o->did, "rise", limb_real32(m, rise));
-    limb_tell(m, &o->did, "tread", limb_real32(m, tread));
-    limb_tell(m, &o->did, "steps", limb_whole(m, (uint64_t)(s->looped ? 2 * by : f->total)));
-    limb_tell(m, &o->did, "by", limb_whole(m, (uint64_t)by));
-    limb_tell(m, &o->did, "a_foot_every_s", limb_real(m, made_cents(beat)));
+    member_tell(m, &o->did, "stairs", limb_said(down ? "down" : "up"));
+    member_tell(m, &o->did, "rise", member_real32(m, rise));
+    member_tell(m, &o->did, "tread", member_real32(m, tread));
+    member_tell(m, &o->did, "steps", member_whole(m, (uint64_t)(s->looped ? 2 * by : f->total)));
+    member_tell(m, &o->did, "by", member_whole(m, (uint64_t)by));
+    member_tell(m, &o->did, "a_foot_every_s", member_real(m, made_cents(beat)));
     Mesh mesh = flight(m, s->looped ? -by : down ? 0 : 1, s->looped ? 2 * by + 1 : f->total, s->looped, f->edge, tread, f->sign * rise, wide, size);
     Stage stage = {.floored = !s->looped && !down, .floor = 0.f};
     stage_put(m, &stage, "stairs", &mesh, false);
     Land ground;
     if (!ground_scene(m, &stage, (RTexts){0}, (NearAsk){0}, &ground, why)) return false;
-    aloft_cleared(m, p, d, &ground);
+    airborne_cleared(m, p, d, &ground);
     made_thing(m, o, "stairs", mesh);
     if (r->hand.is) rail(f, r->hand.v ? 1 : 0, o);
     // The game's root goes evenly up the slope of it.

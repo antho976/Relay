@@ -219,10 +219,10 @@ bool climb_ladder(const Perch *s, const RRoam *r, Made *o, const char **why) {
     p->seconds = end;
     for (size_t i = 0; i < hips.n; i++) KEY(p->hips, hips.p[i].t, hips.p[i].x, d->mid.c[1] + hips.p[i].y, hips.p[i].z);
     for (int k = 0; k < 2; k++) clasp_by(&l.grips[k], p, k);
-    limb_tell(m, &o->did, "ladder", limb_said(up_or_down(r)));
-    limb_tell(m, &o->did, "rung", limb_real32(m, space));
-    limb_tell(m, &o->did, "rungs", limb_whole(m, (uint64_t)(s->looped ? 2 * by : top)));
-    limb_tell(m, &o->did, "a_step_every_s", limb_real(m, made_cents(beat)));
+    member_tell(m, &o->did, "ladder", limb_said(up_or_down(r)));
+    member_tell(m, &o->did, "rung", member_real32(m, space));
+    member_tell(m, &o->did, "rungs", member_whole(m, (uint64_t)(s->looped ? 2 * by : top)));
+    member_tell(m, &o->did, "a_step_every_s", member_real(m, made_cents(beat)));
     made_thing(m, o, "ladder", stage);
     if (s->looped) o->floor = FLOOR_NONE;
     else {
@@ -288,9 +288,9 @@ bool climb_rope(const Perch *s, const RRoam *r, Made *o, const char **why) {
     for (int k = 0; k < 2; k++) KEYS(p->shoulder[k], 2, {0.10 * beat, {7.f, 2.f}}, {(k == 0 ? 0.26 : 0.46) * beat, {15.f, 6.f}}, {0.80 * beat, {13.f, 0.f}});
     for (int k = 0; k < 2; k++) clasp_by(&grips[k], p, k);
     PUSH(m, p->root, (Key){.ease = EASE_SMOOTH});
-    limb_tell(m, &o->did, "rope", limb_said(up_or_down(r)));
-    limb_tell(m, &o->did, "m_a_pull", limb_real32(m, roundf(gap * 100.f) / 100.f));
-    limb_tell(m, &o->did, "a_pull_s", limb_real(m, made_cents(beat)));
+    member_tell(m, &o->did, "rope", limb_said(up_or_down(r)));
+    member_tell(m, &o->did, "m_a_pull", member_real32(m, roundf(gap * 100.f) / 100.f));
+    member_tell(m, &o->did, "a_pull_s", member_real(m, made_cents(beat)));
     made_thing(m, o, "rope", roamed_bar(m, v3(0.f, plane, low - 1.9f * d->leg), v3(0.f, plane, hung + 3.f * gap + 0.8f * size), thick));
     o->floor = FLOOR_NONE;
     o->roam.under = UNDER_SCENE;
@@ -367,9 +367,9 @@ bool climb_cliff(const Perch *s, const RRoam *r, Made *o, const char **why) {
     PUSH(m, p->root, (Key){.ease = EASE_SMOOTH});
     Mesh face = roamed_block(m, v3(-0.9f * size, plane - 0.25f * size, low - 2.2f * d->leg), v3(0.9f * size, plane, low + over + 5.f * gap));
     mesh_add(m, &stage, &face);
-    limb_tell(m, &o->did, "cliff", limb_said(up_or_down(r)));
-    limb_tell(m, &o->did, "m_a_loop", limb_real32(m, roundf(200.f * gap) / 100.f));
-    limb_tell(m, &o->did, "a_move_s", limb_real(m, made_cents(beat)));
+    member_tell(m, &o->did, "cliff", limb_said(up_or_down(r)));
+    member_tell(m, &o->did, "m_a_loop", member_real32(m, roundf(200.f * gap) / 100.f));
+    member_tell(m, &o->did, "a_move_s", member_real(m, made_cents(beat)));
     made_thing(m, o, "cliff", stage);
     o->floor = FLOOR_NONE;
     o->roam.under = UNDER_SCENE;
@@ -453,11 +453,11 @@ bool climb_vault(const Perch *s, const RRoam *r, Made *o, const char **why) {
     SAY("footstep", end, d->legs[0][2]);
     if (d->has_arm[1]) SAY("grab", on, d->arms[1][2]);
     const float wide = r->wide.is ? (float)r->wide.v : 2.2f * size;
-    limb_tell(m, &o->did, "climb", limb_said("vault"));
-    limb_tell(m, &o->did, "high", limb_real32(m, high));
-    limb_tell(m, &o->did, "speed", limb_real32(m, speed));
-    limb_tell(m, &o->did, "hand_at_s", limb_real(m, made_cents(on)));
-    limb_tell(m, &o->did, "lands_at_s", limb_real(m, made_cents(end)));
+    member_tell(m, &o->did, "climb", limb_said("vault"));
+    member_tell(m, &o->did, "high", member_real32(m, high));
+    member_tell(m, &o->did, "speed", member_real32(m, speed));
+    member_tell(m, &o->did, "hand_at_s", member_real(m, made_cents(on)));
+    member_tell(m, &o->did, "lands_at_s", member_real(m, made_cents(end)));
     made_thing(m, o, "wall", roamed_block(m, v3(-wide / 2.f, wall - deep / 2.f, 0.f), v3(wide / 2.f, wall + deep / 2.f, high)));
     o->roam.under = UNDER_SCENE;
     made_borne(m, o, off, end, BORNE_AIR);

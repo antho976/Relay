@@ -11,7 +11,7 @@ static void stood(const Doll *d, Pose pose, Heel out[2]) {
     for (int k = 0; k < 2; k++) {
         const size_t j = d->legs[k][2];
         if (!pose.n) { V2 h = doll_home(d, k); out[k] = (Heel){v3(h.c[0], h.c[1], 0.f), SIDE_OF(k) * 7.f}; continue; }
-        const Trs root = limb_at(d->f, pose, 0), at = limb_at(d->f, pose, j), from = {root.t, quat_mul(root.r, quat_inv(AT(d->rest, 0).r)), {{1.f, 1.f, 1.f}}}, own = trs_from(&at, &from);
+        const Trs root = member_at(d->f, pose, 0), at = member_at(d->f, pose, j), from = {root.t, quat_mul(root.r, quat_inv(AT(d->rest, 0).r)), {{1.f, 1.f, 1.f}}}, own = trs_from(&at, &from);
         out[k] = (Heel){v3(own.t.c[0], own.t.c[1], 0.f), to_degrees(2.f * asinf(quat_yaw(quat_mul(own.r, quat_inv(AT(d->rest, j).r))).c[2]))};
     }
 }
@@ -51,7 +51,7 @@ static void turned_back(Mem *m, Made *o, Clip *own, const Doll *d, bool spot) {
     const V3 first = own->frames.n ? sub(AT(own->frames.p[0], 0).t, AT(d->f->joints, 0).rest.t) : v3(0.f, 0.f, 0.f);
     for (size_t i = 0; i < own->frames.n; i++) {
         // The first and the last of a loop may be one list.
-        Pose p = own->frames.p[i] = limb_copy(m, own->frames.p[i]);
+        Pose p = own->frames.p[i] = member_copy(m, own->frames.p[i]);
         AT(p, 0).t = sub(AT(p, 0).t, first);
     }
     const V3 by = add(first, round_);
@@ -74,11 +74,11 @@ typedef struct { Mem *m; const Doll *d; Away1 all[2]; size_t n, long_; float fps
 /// Standing, with the first few of them on its back and the others in its hands.
 static Pose stands(const Aways *w, Pose p, size_t first) {
     bool busy[2] = {true, true};
-    p = limb_copy(w->m, p);
+    p = member_copy(w->m, p);
     for (size_t i = first; i < w->n; i++) { p = stow_held(w->m, w->all[i].a, w->d, w->all[i].k, p); busy[w->all[i].k] = false; }
     Poses two = {0};
     PUSH(w->m, two, p);
-    PUSH(w->m, two, limb_copy(w->m, p));
+    PUSH(w->m, two, member_copy(w->m, p));
     clear_hands(w->m, w->d->f, two, w->fps, false, busy, false, (MuchAsk){0}, w->threads);
     p = two.p[0];
     for (size_t i = 0; i < first; i++) stow_onto(w->m, w->all[i].a, w->d, p);
@@ -90,7 +90,7 @@ static Poses put_away(const Aways *w, Pose p, Floats gone[2]) {
     Poses o = {0};
     gone[0] = gone[1] = (Floats){0};
     for (size_t i = 0; i < w->n; i++) {
-        Pose then = i + 1 < w->n ? stands(w, p, i + 1) : limb_copy(m, p);
+        Pose then = i + 1 < w->n ? stands(w, p, i + 1) : member_copy(m, p);
         for (size_t q = 0; q <= i; q++) stow_onto(m, w->all[q].a, w->d, then);
         Floats let;
         Poses way = stow_goes(m, w->all[i].a, w->d, w->all[i].k, stands(w, p, i), then, w->long_, &let);
@@ -110,7 +110,7 @@ static V3 cut_off(const void *of, V3 q) { const Cut *c = of; V3 v = seen(c->base
 static V3 behind(const void *of, V3 q) { return v3(q.c[0], leastf(q.c[1], *(const float *)of), q.c[2]); }
 
 bool roam_go(Mem *m, const Figure *f, Clip *c, const RRoam *told, bool fresh, Pose first, Pose last, unsigned threads, const char **why) {
-    if (told->how == ROAM_HOW_FLY && beast_acts(m, f)) return soar_fly(m, f, c, told, fresh, why);
+    if (told->how == ROAM_HOW_FLY && creature_acts(m, f)) return soar_fly(m, f, c, told, fresh, why);
     Doll doll;
     if (!doll_new(m, f, &doll, why)) return false;
     const Doll *d = &doll;
@@ -137,7 +137,7 @@ bool roam_go(Mem *m, const Figure *f, Clip *c, const RRoam *told, bool fresh, Po
         const char *name = k ? "hand_r" : "hand_l", *none;
         const size_t j = rig_joint(f, name);
         for (size_t i = 0; j != NO_BONE && i < bones.n; i++) full[k] |= rig_under(f, bones.p[i], j);
-        if (hand_of(m, f, name, not, &hands[k], &none) && hand_has_fingers(&hands[k])) s.hands[k] = &hands[k];
+        if (fingers_of(m, f, name, not, &hands[k], &none) && fingers_has_fingers(&hands[k])) s.hands[k] = &hands[k];
     }
     // A hand that has to climb has what is in it put away on its back, all through the move.
     for (int k = 1; k >= 0; k--) {
@@ -180,7 +180,7 @@ bool roam_go(Mem *m, const Figure *f, Clip *c, const RRoam *told, bool fresh, Po
         case ROAM_HOW_ROPE: ok = climb_rope(&s, r, &made, why); break;
         case ROAM_HOW_CLIFF: ok = climb_cliff(&s, r, &made, why); break;
         case ROAM_HOW_SWIM: ok = swim_go(&s, r, &made, why); break;
-        case ROAM_HOW_FLY: ok = air_go(&s, r, &made, why); break;
+        case ROAM_HOW_FLY: ok = glide_go(&s, r, &made, why); break;
         default: ok = ledge_go(&s, r, &made, why);
     }
     if (!ok) return false;
@@ -200,9 +200,9 @@ bool roam_go(Mem *m, const Figure *f, Clip *c, const RRoam *told, bool fresh, Po
     Stage solid = {0};
     for (size_t i = 0; i < made.things.n; i++) stage_put(m, &solid, made.things.p[i].name, &made.things.p[i].mesh, false);
     if (has_edge) for (size_t i = 0; i < stage_of(c)->things.n; i++) { const StageThing *t = stage_of(c)->things.p[i]; Mesh b = roamed_moved(m, &t->mesh, (Elsewhere){&base, seen}); stage_put(m, &solid, t->name, &b, false); }
-    aloft_onto(m, d, &own, &made.part, s.hands, spot, ends, &solid, threads);
+    airborne_onto(m, d, &own, &made.part, s.hands, spot, ends, &solid, threads);
     if (made.things.n || has_edge) for (int l = 0; l < 4; l++) {
-        const Clings held = aloft_held(m, &made.part, l);
+        const Clings held = airborne_held(m, &made.part, l);
         for (size_t i = 0; i < held.n; i++) { const double from = most(held.p[i].from, 0.), to = least(held.p[i].to, made.part.seconds); if (to - from > 0.05) PUSH(m, made.roam.grips, (GripTime){(size_t)l, (float)from, (float)to}); }
     }
     for (int k = 0; k < 2; k++) if (full[k] && made.part.holds[k].n) ADDED(m, c->notes, rig_words(m, "%s takes hold with %s, which has something in it already: make this clip on a figure with that hand empty (the thing on its back, f.add(…, at=) a socket there)", roam_word(r), k ? "hand_r" : "hand_l"));
@@ -219,12 +219,12 @@ bool roam_go(Mem *m, const Figure *f, Clip *c, const RRoam *told, bool fresh, Po
         const bool may = !c->looped, begins = may && (r->how == ROAM_HOW_STAIRS || r->how == ROAM_HOW_LADDER || r->how == ROAM_HOW_MANTLE || r->how == ROAM_HOW_HANG);
         const bool stops = may && (r->how == ROAM_HOW_STAIRS || r->how == ROAM_HOW_LADDER || r->how == ROAM_HOW_MANTLE || r->how == ROAM_HOW_PULL_UP || r->how == ROAM_HOW_DROP);
         if (!own.frames.n) { *why = rig_words(m, "%s: nothing came of it", roam_word(r)); return false; }
-        const Pose from = limb_copy(m, own.frames.p[0]), to = limb_copy(m, own.frames.p[own.frames.n - 1]);
+        const Pose from = member_copy(m, own.frames.p[0]), to = member_copy(m, own.frames.p[own.frames.n - 1]);
         Poses frames = {0};
         if (begins) frames = put_away(&w, from, gone);
         late = (float)frames.n / c->fps;
         for (size_t i = 0; i < own.frames.n; i++) {
-            Pose p = limb_copy(m, own.frames.p[i]);
+            Pose p = member_copy(m, own.frames.p[i]);
             for (size_t q = 0; q < w.n; q++) stow_onto(m, w.all[q].a, d, p);
             PUSH(m, frames, p);
             for (int k = 0; k < 2; k++) PUSH(m, gone[k], 1.f);
@@ -258,7 +258,7 @@ bool roam_go(Mem *m, const Figure *f, Clip *c, const RRoam *told, bool fresh, Po
     Poses frames = {0};
     if (!fresh) for (size_t i = 0; i + 1 < c->frames.n; i++) PUSH(m, frames, c->frames.p[i]);
     for (size_t i = 0; i < own.frames.n; i++) {
-        Pose p = limb_copy(m, own.frames.p[i]);
+        Pose p = member_copy(m, own.frames.p[i]);
         const Trs p0 = AT(p, 0);
         AT(p, 0) = (Trs){trs_point(&base, p0.t), quat_norm(quat_mul(base.r, p0.r)), p0.s};
         PUSH(m, frames, p);
@@ -280,7 +280,7 @@ bool roam_go(Mem *m, const Figure *f, Clip *c, const RRoam *told, bool fresh, Po
         for (size_t i = 0; i < at; i++) PUSH(m, much, i < was.n ? was.p[i] : 0.f);
         for (size_t i = 0; i + at < n; i++) {
             const float t = (float)i / c->fps - late;
-            PUSH(m, much, none ? (i < gone[of].n ? gone[of].p[i] : 1.f) : aloft_busy(m, &made.part, k, least((double)(back ? whole_ - t : t), made.part.seconds)));
+            PUSH(m, much, none ? (i < gone[of].n ? gone[of].p[i] : 1.f) : airborne_busy(m, &made.part, k, least((double)(back ? whole_ - t : t), made.part.seconds)));
         }
         ADDED(m, c->free, (Free){(size_t)k, much});
         if (which + 1 < c->free.n) { c->free.p[which].by = much; c->free.n--; }
@@ -309,8 +309,8 @@ bool roam_go(Mem *m, const Figure *f, Clip *c, const RRoam *told, bool fresh, Po
     if (w.n) {
         Jsons on = {0};
         for (int k = 0; k < 2; k++) if (away[k].is) PUSH(m, on, limb_said(AT(f->joints, away[k].bone).name));
-        limb_tell(m, &made.did, "on_its_back", (Json){.kind = JSON_LIST, .n = on.n, .list = on.p});
+        member_tell(m, &made.did, "on_its_back", (Json){.kind = JSON_LIST, .n = on.n, .list = on.p});
     }
-    limb_did(m, c, "roams", limb_object(made.did));
+    member_did(m, c, "roams", limb_object(made.did));
     return true;
 }

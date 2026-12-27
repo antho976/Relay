@@ -119,14 +119,14 @@ static Json pops(Mem *mem, Mem *m, const Figure *f, Clip *c, unsigned threads) {
         if (o->leaps + o->flips > most_) most_ = o->leaps + o->flips;
     }
     JsonPairs v = {0};
-    limb_tell(mem, &v, "mended", limb_whole(mem, leaps));
-    limb_tell(mem, &v, "turned_back", limb_whole(mem, flips));
+    member_tell(mem, &v, "mended", member_whole(mem, leaps));
+    member_tell(mem, &v, "turned_back", member_whole(mem, flips));
     if (most_) {
         // Those with the most to mend first.
         Jsons names = {0};
         for (size_t many = most_; many > 0 && names.n < 6; many--) for (size_t j = 0; j < w.out.n && names.n < 6; j++) if (w.out.p[j].leaps + w.out.p[j].flips == many) PUSH(mem, names, limb_said(f->joints.p[j].name));
-        limb_tell(mem, &v, "bones", (Json){.kind = JSON_LIST, .n = names.n, .list = names.p});
-        limb_tell(mem, &v, "worst_degrees", limb_real(mem, nearly(worst, 10.f)));
+        member_tell(mem, &v, "bones", (Json){.kind = JSON_LIST, .n = names.n, .list = names.p});
+        member_tell(mem, &v, "worst_degrees", member_real(mem, nearly(worst, 10.f)));
     }
     return limb_object(v);
 }
@@ -311,29 +311,29 @@ static JsonPairs jitter(Mem *mem, Mem *m, const Figure *f, Clip *c, float much, 
         if (o->shakes > worst) { worst = o->shakes; of = f->joints.p[j].name; }
     }
     JsonPairs v = {0}, most_ = {0};
-    limb_tell(mem, &v, "bones", limb_whole(mem, bones));
+    member_tell(mem, &v, "bones", member_whole(mem, bones));
     if (bones) {
-        limb_tell(mem, &most_, "bone", limb_said(of));
-        limb_tell(mem, &most_, "degrees", limb_real(mem, nearly(worst, 100.f)));
-        limb_tell(mem, &v, "most", limb_object(most_));
-        limb_tell(mem, &v, "changed_degrees", limb_real(mem, nearly(far, 10.f)));
+        member_tell(mem, &most_, "bone", limb_said(of));
+        member_tell(mem, &most_, "degrees", member_real(mem, nearly(worst, 100.f)));
+        member_tell(mem, &v, "most", limb_object(most_));
+        member_tell(mem, &v, "changed_degrees", member_real(mem, nearly(far, 10.f)));
     }
     return v;
 }
 
 // ---- the floor, and wandering
 /// The bone that carries all others and moves: the hips, or the first bone.
-static size_t body_of(Mem *m, const Figure *f) { size_t j = limb_find(moved_plains(m, f), "pelvis"); return j == NO_BONE ? 0 : j; }
+static size_t body_of(Mem *m, const Figure *f) { size_t j = member_find(moved_plains(m, f), "pelvis"); return j == NO_BONE ? 0 : j; }
 static Json pair_of(Mem *mem, float a, float b) {
     Jsons l = {0};
-    PUSH(mem, l, limb_real(mem, nearly(a, 100.f)));
-    PUSH(mem, l, limb_real(mem, nearly(b, 100.f)));
+    PUSH(mem, l, member_real(mem, nearly(a, 100.f)));
+    PUSH(mem, l, member_real(mem, nearly(b, 100.f)));
     return (Json){.kind = JSON_LIST, .n = 2, .list = l.p};
 }
 /// A steady wander from the clip's start to its end taken out: where it is, how high, which way it faces.
 static bool drift(Mem *mem, Mem *m, const Figure *f, Clip *c, Json *out, const char **why) {
     size_t b = body_of(m, f), n = c->frames.n;
-    Trs first = limb_at(f, c->frames.p[0], b), last = limb_at(f, c->frames.p[n - 1], b);
+    Trs first = member_at(f, c->frames.p[0], b), last = member_at(f, c->frames.p[n - 1], b);
     V3 d = sub(last.t, first.t);
     Quat turned_ = quat_yaw(quat_mul(last.r, quat_inv(first.r)));
     float by = 2.f * atan2f(turned_.c[2], turned_.c[3]);
@@ -346,15 +346,15 @@ static bool drift(Mem *mem, Mem *m, const Figure *f, Clip *c, Json *out, const c
     }
     for (size_t i = 0; i < n; i++) {
         float x = (float)i / (float)(n - 1);
-        Trs t = limb_at(f, c->frames.p[i], b);
+        Trs t = member_at(f, c->frames.p[i], b);
         // Turned about where it stands, then put back.
         t = (Trs){.t = sub(t.t, mul(d, x)), .r = quat_norm(quat_mul(quat_axis(ZWAY, -by * x), t.r)), .s = t.s};
-        limb_global(f, c->frames.p[i], b, &t);
+        member_global(f, c->frames.p[i], b, &t);
     }
     JsonPairs v = {0};
-    limb_tell(mem, &v, "cm", limb_real(mem, nearly(far * 100.f, 10.f)));
-    limb_tell(mem, &v, "height_cm", limb_real(mem, nearly(d.c[2] * 100.f, 10.f)));
-    limb_tell(mem, &v, "degrees", limb_real(mem, nearly(to_degrees(by), 10.f)));
+    member_tell(mem, &v, "cm", member_real(mem, nearly(far * 100.f, 10.f)));
+    member_tell(mem, &v, "height_cm", member_real(mem, nearly(d.c[2] * 100.f, 10.f)));
+    member_tell(mem, &v, "degrees", member_real(mem, nearly(to_degrees(by), 10.f)));
     *out = limb_object(v);
     return true;
 }
@@ -429,15 +429,15 @@ static bool cut(Mem *mem, Mem *m, const Figure *f, Clip *c, D2 long_, unsigned t
     c->frames = frames;
     if (c->morphs.n) { FloatsList morphs = {0}; for (size_t q = i; q <= j; q++) PUSH(mem, morphs, AT(c->morphs, q)); c->morphs = morphs; }
     c->looped = true;
-    V3 went = sub(limb_at(f, frames.p[j - i], at).t, limb_at(f, frames.p[0], at).t);
+    V3 went = sub(member_at(f, frames.p[j - i], at).t, member_at(f, frames.p[0], at).t);
     float far = hypotf(went.c[0], went.c[1]);
     if (far > 0.1f * scale && !meet_in_place(mem, f, c, why)) return false;
     meet_ends(mem, c, least((double)clip_length(c) * 0.25, 0.25));
     JsonPairs v = {0};
-    limb_tell(mem, &v, "from", limb_real(mem, nearly((float)i / c->fps, 1000.f)));
-    limb_tell(mem, &v, "to", limb_real(mem, nearly((float)j / c->fps, 1000.f)));
-    limb_tell(mem, &v, "missed_cm", limb_real(mem, nearly(gone * 100.f, 100.f)));
-    if (far > 0.1f * scale) limb_tell(mem, &v, "went_m", limb_real(mem, nearly(far, 1000.f)));
+    member_tell(mem, &v, "from", member_real(mem, nearly((float)i / c->fps, 1000.f)));
+    member_tell(mem, &v, "to", member_real(mem, nearly((float)j / c->fps, 1000.f)));
+    member_tell(mem, &v, "missed_cm", member_real(mem, nearly(gone * 100.f, 100.f)));
+    if (far > 0.1f * scale) member_tell(mem, &v, "went_m", member_real(mem, nearly(far, 1000.f)));
     if (gone > 0.06f * scale) ADDED(mem, c->notes, rig_words(mem, CLEAN_POOR_LOOP " in this take still misses by %.0f cm at its end, and was blended over: give clean() a wider loop=(least, most), or a longer take", (double)(gone * 100.f)));
     *out = limb_object(v);
     return true;
@@ -523,7 +523,7 @@ static V2 slid(Mem *m, const Walked *w, float fps, FromTos runs) {
     return o;
 }
 /// The feet that can be put somewhere.
-static Ats steps_of(Mem *m, const Figure *f) { Ats all = motion_feet(m, f), o = {0}; size_t limb[3]; for (size_t i = 0; i < all.n; i++) if (limb_of(f, all.p[i], limb)) PUSH(m, o, all.p[i]); return o; }
+static Ats steps_of(Mem *m, const Figure *f) { Ats all = motion_feet(m, f), o = {0}; size_t limb[3]; for (size_t i = 0; i < all.n; i++) if (member_of(f, all.p[i], limb)) PUSH(m, o, all.p[i]); return o; }
 /// How far to trust each foot: how much its height and its speed shake, and still do once smoothed.
 static V2s unsure_of(Mem *m, const Figure *f, const Clip *c, bool smoothed) {
     // Smoothing takes what is quick and leaves about a third.
@@ -558,7 +558,7 @@ static Json feet(Mem *mem, Mem *m, const Figure *f, Clip *c, V2s unsure) {
     if (heights.n * 5 > c->frames.n) floor_ = heights.p[heights.n / 2];
     if (fabsf(floor_) > 0.002f * scale) {
         size_t b = body_of(m, f);
-        for (size_t i = 0; i < c->frames.n; i++) { Trs t = limb_at(f, c->frames.p[i], b); t.t = sub(t.t, v3(0.f, 0.f, floor_)); limb_global(f, c->frames.p[i], b, &t); }
+        for (size_t i = 0; i < c->frames.n; i++) { Trs t = member_at(f, c->frames.p[i], b); t.t = sub(t.t, v3(0.f, 0.f, floor_)); member_global(f, c->frames.p[i], b, &t); }
     }
     ground_stands(m, f, c, true, &way);
     Walkeds was = walked_all(m, f, c, all, way);
@@ -580,16 +580,16 @@ static Json feet(Mem *mem, Mem *m, const Figure *f, Clip *c, V2s unsure) {
     for (size_t k = 0; k < runs.n; k++) {
         V2 x = slid(m, &was.p[k], fps, runs.p[k]), y = slid(m, &now.p[k], fps, runs.p[k]);
         JsonPairs row = {0};
-        limb_tell(mem, &row, "bone", limb_said(f->joints.p[all.p[k]].name));
-        limb_tell(mem, &row, "stands", limb_whole(mem, runs.p[k].n));
-        limb_tell(mem, &row, "slid_cm", pair_of(mem, x.c[0] * 100.f, y.c[0] * 100.f));
-        limb_tell(mem, &row, "off_floor_cm", pair_of(mem, x.c[1] * 100.f, y.c[1] * 100.f));
+        member_tell(mem, &row, "bone", limb_said(f->joints.p[all.p[k]].name));
+        member_tell(mem, &row, "stands", member_whole(mem, runs.p[k].n));
+        member_tell(mem, &row, "slid_cm", pair_of(mem, x.c[0] * 100.f, y.c[0] * 100.f));
+        member_tell(mem, &row, "off_floor_cm", pair_of(mem, x.c[1] * 100.f, y.c[1] * 100.f));
         PUSH(mem, rows, limb_object(row));
     }
     JsonPairs v = {0};
-    limb_tell(mem, &v, "floor_moved_cm", limb_real(mem, nearly(-floor_ * 100.f, 100.f)));
-    limb_tell(mem, &v, "each", (Json){.kind = JSON_LIST, .n = rows.n, .list = rows.p});
-    if (left) limb_tell(mem, &v, "slides_left", limb_whole(mem, left));
+    member_tell(mem, &v, "floor_moved_cm", member_real(mem, nearly(-floor_ * 100.f, 100.f)));
+    member_tell(mem, &v, "each", (Json){.kind = JSON_LIST, .n = rows.n, .list = rows.p});
+    if (left) member_tell(mem, &v, "slides_left", member_whole(mem, left));
     return limb_object(v);
 }
 
@@ -712,10 +712,10 @@ static Json thin(Mem *mem, Mem *m, const Figure *f, Clip *c, float most_, unsign
     c->thin = true;
     JsonPairs v = {0};
     Jsons two = {0};
-    PUSH(mem, two, limb_whole(mem, before));
-    PUSH(mem, two, limb_whole(mem, keys));
-    limb_tell(mem, &v, "keys", (Json){.kind = JSON_LIST, .n = 2, .list = two.p});
-    limb_tell(mem, &v, "off_mm", limb_real(mem, nearly(off_ * 1e3f, 100.f)));
+    PUSH(mem, two, member_whole(mem, before));
+    PUSH(mem, two, member_whole(mem, keys));
+    member_tell(mem, &v, "keys", (Json){.kind = JSON_LIST, .n = 2, .list = two.p});
+    member_tell(mem, &v, "off_mm", member_real(mem, nearly(off_ * 1e3f, 100.f)));
     return limb_object(v);
 }
 
@@ -724,16 +724,16 @@ static bool cleaned(Mem *mem, Mem *m, const Figure *f, Clip *c, const RClean *ho
     V2s unsure = {0};
     Json got;
     if (how->feet) unsure = unsure_of(m, f, c, how->jitter > 0.);
-    if (how->pops) limb_tell(mem, did, "pops", pops(mem, m, f, c, threads));
+    if (how->pops) member_tell(mem, did, "pops", pops(mem, m, f, c, threads));
     if (how->jitter > 0.) {
         JsonPairs v = jitter(mem, m, f, c, (float)how->jitter, threads);
-        limb_tell(mem, &v, "shake_mm", pair_of(mem, shook * 1e3f, shake(f, c, threads) * 1e3f));
-        limb_tell(mem, did, "jitter", limb_object(v));
+        member_tell(mem, &v, "shake_mm", pair_of(mem, shook * 1e3f, shake(f, c, threads) * 1e3f));
+        member_tell(mem, did, "jitter", limb_object(v));
     }
-    if (how->drift) { if (!drift(mem, m, f, c, &got, why)) return false; limb_tell(mem, did, "drift", got); }
-    if (how->cycle.is) { if (!cut(mem, m, f, c, how->cycle.v, threads, &got, why)) return false; limb_tell(mem, did, "loop", got); }
-    if (how->feet) limb_tell(mem, did, "feet", feet(mem, m, f, c, unsure));
-    if (how->thin.is) limb_tell(mem, did, "thin", thin(mem, m, f, c, (float)how->thin.v, threads));
+    if (how->drift) { if (!drift(mem, m, f, c, &got, why)) return false; member_tell(mem, did, "drift", got); }
+    if (how->cycle.is) { if (!cut(mem, m, f, c, how->cycle.v, threads, &got, why)) return false; member_tell(mem, did, "loop", got); }
+    if (how->feet) member_tell(mem, did, "feet", feet(mem, m, f, c, unsure));
+    if (how->thin.is) member_tell(mem, did, "thin", thin(mem, m, f, c, (float)how->thin.v, threads));
     return true;
 }
 bool clean_apply(Mem *mem, const Figure *f, Clip *c, const RClean *how, unsigned threads, const char **why) {
@@ -742,7 +742,7 @@ bool clean_apply(Mem *mem, const Figure *f, Clip *c, const RClean *how, unsigned
     mem_open(&own);
     JsonPairs did = {0};
     bool ok = cleaned(mem, &own, f, c, how, threads, &did, why);
-    if (ok) limb_did(mem, c, "clean", limb_object(did));
+    if (ok) member_did(mem, c, "clean", limb_object(did));
     mem_close(&own);
     return ok;
 }

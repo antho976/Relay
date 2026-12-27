@@ -100,19 +100,19 @@ void wings_ride(const Gear *g, const Figure *f, Pose p, float to[2][2]) {
 void wings_follow(const Gear *g, const Figure *f, Pose p, float beat, bool run, bool gallop, float dives) {
     float n = (float)(g->neck.n ? g->neck.n : 1);
     float nod = gallop ? (g->stiff ? 9.f : 13.f) + 7.f * sinf(beat - 2.2f) - 0.75f * dives : run ? 5.f + 1.5f * cosf(2.f * beat) : 3.f + 3.2f * cosf(2.f * beat + 0.6f);
-    for (size_t k = 0; k < g->neck.n; k++) limb_give(g->rest, p, g->neck.p[k], turn_by(X_, nod / n * (k == 0 ? 1.4f : 0.8f)));
-    if (g->head != NO_BONE) limb_give(g->rest, p, g->head, turn_by(X_, -(nod + 0.75f * dives) * 0.7f - 0.25f * dives));
+    for (size_t k = 0; k < g->neck.n; k++) member_give(g->rest, p, g->neck.p[k], turn_by(X_, nod / n * (k == 0 ? 1.4f : 0.8f)));
+    if (g->head != NO_BONE) member_give(g->rest, p, g->head, turn_by(X_, -(nod + 0.75f * dives) * 0.7f - 0.25f * dives));
     n = (float)(g->tail.n ? g->tail.n : 1);
     // It streams behind one that runs, and swings against the hips of one that walks.
     float lift = gallop ? 34.f : run ? 16.f : 3.f, wag = gallop ? 5.f : run ? 7.f : 11.f, wave = gallop ? 10.f : run ? 4.f : 1.5f;
     for (size_t k = 0; k < g->tail.n; k++) {
         float late = beat - 0.75f * (float)k * leastf(4.f / n, 1.f), share_ = (k == 0 ? 1.7f : mostf(n - 1.7f, 0.3f) / mostf(n - 1.f, 1.f)) / n, long_ = mostf(n / 4.f, 1.f);
-        limb_give(g->rest, p, g->tail.p[k], quat_mul(turn_by(ZWAY, wag * long_ * sinf(late) * 1.6f / n), turn_by(X_, (n > 6.f ? 0.25f : 1.f) * lift * share_ + wave * cosf(gallop ? late : 2.f * late) * 2.f / n)));
+        member_give(g->rest, p, g->tail.p[k], quat_mul(turn_by(ZWAY, wag * long_ * sinf(late) * 1.6f / n), turn_by(X_, (n > 6.f ? 0.25f : 1.f) * lift * share_ + wave * cosf(gallop ? late : 2.f * late) * 2.f / n)));
     }
     // Arms are drawn up as it runs, and bob a little late.
-    for (size_t k = 0; k < g->arms.n; k++) limb_give(g->rest, p, g->arms.p[k], turn_by(X_, (run ? -14.f : 0.f) + 4.f * cosf(2.f * beat - 0.9f)));
+    for (size_t k = 0; k < g->arms.n; k++) member_give(g->rest, p, g->arms.p[k], turn_by(X_, (run ? -14.f : 0.f) + 4.f * cosf(2.f * beat - 0.9f)));
     float back = gallop ? 30.f : run ? 10.f : 2.f + 3.f * sinf(2.f * beat);
-    for (size_t k = 0; k < g->ears.n; k++) limb_give(g->rest, p, g->ears.p[k].j, quat_mul(turn_by(X_, -back), turn_by(ZWAY, back * 0.3f * g->ears.p[k].side)));
+    for (size_t k = 0; k < g->ears.n; k++) member_give(g->rest, p, g->ears.p[k].j, quat_mul(turn_by(X_, -back), turn_by(ZWAY, back * 0.3f * g->ears.p[k].side)));
     if (g->wings.n) wings_fold(g, f, p, gallop ? 0.05f + 0.03f * sinf(beat - 1.f) : 0.012f * mostf(sinf(2.f * beat), 0.f));
 }
 bool wings_two(Mem *m, const Figure *f) {

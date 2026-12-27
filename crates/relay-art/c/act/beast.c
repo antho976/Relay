@@ -3,7 +3,7 @@
 // Beasts that act, on four legs or on two with a tail behind: they stand and live, bite, pounce, claw, howl, sit, shake themselves and fall. As
 // with people a pose is told by a few numbers in the body's own size, keys lie on one line of time, and the neck, the tail and the ears follow it
 // later, joint by joint.
-const char *const beast_STRIKES[3] = {"bite", "pounce", "claw"}, *const beast_GESTURES[6] = {"howl", "roar", "sit", "lie", "shake_off", "sniff"};
+const char *const creature_STRIKES[3] = {"bite", "pounce", "claw"}, *const creature_GESTURES[6] = {"howl", "roar", "sit", "lie", "shake_off", "sniff"};
 
 /// A pose: how the body is moved (to its left, ahead, up, in lengths of a leg) and turned (nose down, to its left, left side up), what the back,
 /// neck and head add to that, and what each foot does: out, ahead, up, tipped on its toes, and how far it goes with the body instead.
@@ -34,18 +34,18 @@ typedef struct {
     Gear gear;
 } Beast;
 
-static bool named_four(Words plains) { return limb_find(plains, "forefoot_l") != NO_BONE && limb_find(plains, "foot_l") != NO_BONE; }
+static bool named_four(Words plains) { return member_find(plains, "forefoot_l") != NO_BONE && member_find(plains, "foot_l") != NO_BONE; }
 static Words plain_names(Mem *m, const Figure *f) {
     Words o = {0};
     SIZED(m, o, f->joints.n);
     for (size_t i = 0; i < o.n; i++) o.p[i] = moved_plain(m, f->joints.p[i].name);
     return o;
 }
-bool beast_acts(Mem *mem, const Figure *f) { (void)mem; Mem m; mem_open(&m); bool is = named_four(plain_names(&m, f)) || wings_two(&m, f); mem_close(&m); return is; }
+bool creature_acts(Mem *mem, const Figure *f) { (void)mem; Mem m; mem_open(&m); bool is = named_four(plain_names(&m, f)) || wings_two(&m, f); mem_close(&m); return is; }
 /// How far a foot that stands so steep is tipped back to lie at `at` degrees.
 static float laid(float steep, float at) { return -withinf(steep - at, 0.f, 80.f); }
 static bool needs(Mem *m, Words plains, const char *name, size_t *out, const char **why) {
-    *out = limb_find(plains, name);
+    *out = member_find(plains, name);
     if (*out == NO_BONE) *why = rig_words(m, "a beast needs a bone %s to act", name);
     return *out != NO_BONE;
 }
@@ -61,7 +61,7 @@ static bool leg_of(Mem *m, const Beast *b, Words plains, const char *name, Paw *
 }
 static Ats chain_of(Mem *m, Words plains, const char *name) {
     Ats o = {0};
-    for (int i = 1; i <= 30; i++) { size_t j = limb_find(plains, rig_words(m, "%s_%02d", name, i)); if (j != NO_BONE) PUSH(m, o, j); }
+    for (int i = 1; i <= 30; i++) { size_t j = member_find(plains, rig_words(m, "%s_%02d", name, i)); if (j != NO_BONE) PUSH(m, o, j); }
     return o;
 }
 static float limb_long(const Beast *b, const Paw *l) { V3 a = AT(b->rest, l->limb[0]).t, c = AT(b->rest, l->limb[1]).t, d = AT(b->rest, l->limb[2]).t; return len(sub(a, c)) + len(sub(c, d)); }
@@ -102,9 +102,9 @@ static bool beast_new(Mem *m, const Figure *f, Beast *b, const char **why) {
     b->spine = chain_of(m, plains, "spine");
     b->neck = chain_of(m, plains, "neck");
     b->tail = chain_of(m, plains, "tail");
-    size_t j = limb_find(plains, "tail");
+    size_t j = member_find(plains, "tail");
     if (!b->tail.n && j != NO_BONE) PUSH(m, b->tail, j);
-    b->jaw = limb_find(plains, "jaw");
+    b->jaw = member_find(plains, "jaw");
     b->gear = wings_new(m, f);
     b->leg = size;
     b->slow = sqrt(within((double)size / (b->two ? 0.80 : 0.55), 0.38, 20.));
@@ -132,12 +132,12 @@ static Quat onto(V3 from, V3 to, V3 pin, V3 pinned) {
 static void leg_hinged(const Beast *z, Pose p, const size_t limb[3], V3 to) {
     const Figure *f = z->f;
     size_t up = limb[0], mid = limb[1], end = limb[2];
-    Trs g = limb_at(f, p, up), e = limb_at(f, p, end);
-    V3 a = g.t, b = limb_at(f, p, mid).t, c = e.t;
+    Trs g = member_at(f, p, up), e = member_at(f, p, end);
+    V3 a = g.t, b = member_at(f, p, mid).t, c = e.t;
     float la = len(sub(b, a)), lb = len(sub(c, b));
     // The line it turns about, at rest.
     V3 u = unit(sub(AT(z->rest, mid).t, AT(z->rest, up).t)), v = unit(sub(AT(z->rest, end).t, AT(z->rest, mid).t)), pin = cross(u, v);
-    if (la < 1e-5f || lb < 1e-5f || len(pin) < 1e-3f) { limb_bend(f, p, limb, to, NULL, 1.f, 0.f); return; }
+    if (la < 1e-5f || lb < 1e-5f || len(pin) < 1e-3f) { member_bend(f, p, limb, to, NULL, 1.f, 0.f); return; }
     pin = unit(pin);
     V3 way = sub(to, a);
     float d = withinf(len(way), fabsf(la - lb) + 1e-4f, (la + lb) * 0.9995f);
@@ -145,19 +145,19 @@ static void leg_hinged(const Beast *z, Pose p, const size_t limb[3], V3 to) {
     // Which side the joint is on: that of the bone above it now, carried along with the line of the leg.
     V3 line = unit(sub(c, a)), now = quat_turn(quat_mul(g.r, quat_inv(AT(z->rest, up).r)), pin), side = cross(line, now), out = quat_turn(quat_between(line, dir), side);
     out = sub(out, mul(dir, dot(out, dir)));
-    if (len(out) < 1e-4f) { limb_bend(f, p, limb, to, NULL, 1.f, 0.f); return; }
+    if (len(out) < 1e-4f) { member_bend(f, p, limb, to, NULL, 1.f, 0.f); return; }
     out = unit(out);
     float x = (la * la - lb * lb + d * d) / (2.f * d), h = sqrtf(mostf(la * la - x * x, 0.f));
     V3 thigh = unit(add(mul(dir, x), mul(out, h))), shin = unit(sub(mul(dir, d - x), mul(out, h))), pinned = cross(out, dir);
-    limb_turned(f, p, up, quat_norm(quat_mul(onto(u, thigh, pin, pinned), AT(z->rest, up).r)), 1.f);
-    limb_turned(f, p, mid, quat_norm(quat_mul(onto(v, shin, pin, pinned), AT(z->rest, mid).r)), 1.f);
+    member_turned(f, p, up, quat_norm(quat_mul(onto(u, thigh, pin, pinned), AT(z->rest, up).r)), 1.f);
+    member_turned(f, p, mid, quat_norm(quat_mul(onto(v, shin, pin, pinned), AT(z->rest, mid).r)), 1.f);
     // The foot keeps the way it had.
-    limb_turned(f, p, end, e.r, 1.f);
+    member_turned(f, p, end, e.r, 1.f);
 }
 /// A knee or an elbow that would be in the floor goes round to its own side, as far as it must.
 static void off_floor(const Figure *f, Pose p, const size_t limb[3], float floor, float side, Quat heading, float by) {
-    Trs top = limb_at(f, p, limb[0]);
-    V3 a = top.t, b = limb_at(f, p, limb[1]).t, c = limb_at(f, p, limb[2]).t;
+    Trs top = member_at(f, p, limb[0]);
+    V3 a = top.t, b = member_at(f, p, limb[1]).t, c = member_at(f, p, limb[2]).t;
     if (b.c[2] >= floor || len(sub(c, a)) < 1e-4f) return;
     V3 line = unit(sub(c, a)), foot = add(a, mul(line, dot(sub(b, a), line))), out = quat_turn(heading, v3(side, 0.f, 0.f));
 #define ROUND(d) add(foot, quat_turn(turn_by(line, d), sub(b, foot)))
@@ -167,7 +167,7 @@ static void off_floor(const Figure *f, Pose p, const size_t limb[3], float floor
     float lo = d - 3.f, hi = d;
     for (int i = 0; i < 6; i++) { float m = (lo + hi) / 2.f; if (ROUND(way * m).c[2] >= floor) hi = m; else lo = m; }
     // All of the leg swings, about the line from hip to foot: turned at the joint alone it would be wrung.
-    limb_turned(f, p, limb[0], quat_norm(quat_mul(quat_axis(line, to_radians(way * hi * by)), top.r)), 1.f);
+    member_turned(f, p, limb[0], quat_norm(quat_mul(quat_axis(line, to_radians(way * hi * by)), top.r)), 1.f);
 }
 /// Nose down about its left, to its left about up, its left side up about ahead.
 static Quat turned3(float down, float left, float up) { return quat_mul(turn_by(ZWAY, left), quat_mul(turn_by(XWAY, down), turn_by(v3(0.f, -1.f, 0.f), up))); }
@@ -183,7 +183,7 @@ static void stand_as(Mem *m, const Beast *b, const Asked *ask, double t, const T
     V3 pivot = pivot_of(b), gone = v3(s.at[0] * b->leg, -s.at[1] * b->leg, s.at[2] * b->leg);
 #define BODY(v) trs_point(from, add(add(pivot, quat_turn(q, sub(v, pivot))), gone))
     Trs hips = {BODY(AT(b->rest, b->pelvis).t), quat_norm(quat_mul(from->r, quat_mul(q, AT(b->rest, b->pelvis).r))), {{1.f, 1.f, 1.f}}};
-    limb_global(f, p, b->pelvis, &hips);
+    member_global(f, p, b->pelvis, &hips);
     double pace = b->slow;
     float n = (float)b->spine.n;
     for (size_t k = 0; k < b->spine.n; k++) { Stood o = ask->at(ask->of, t - 0.012 * (double)k * pace); turn_on(b, p, b->spine.p[k], turned3(o.back[0] / n, o.back[1] / n, 0.f)); }
@@ -224,20 +224,20 @@ static void stand_as(Mem *m, const Beast *b, const Asked *ask, double t, const T
         // As it bends where it stands, wherever it points: folded under it the elbow is down, the knee up. Letting go, it goes from the one to the
         // other by its joints: no knee snaps on the way.
         Pose o = {0};
-        if (loose > 0.f) o = limb_copy(m, p);
+        if (loose > 0.f) o = member_copy(m, p);
         if (loose < 1.f) leg_hinged(b, p, l->limb, foot[k].to);
         if (loose > 0.f) {
             leg_hinged(b, o, l->limb, own);
             for (int i = 0; i < 3; i++) AT(p, l->limb[i]).r = quat_slerp(AT(p, l->limb[i]).r, AT(o, l->limb[i]).r, loose);
             // In the air or not, none of it is in the floor; what falls is lifted whole.
-            V3 to = limb_at(f, p, l->limb[2]).t;
+            V3 to = member_at(f, p, l->limb[2]).t;
             float low = floor + sole_clear(&l->sole, (double)(tip + s.body[0] * loose), (double)loose);
             if (to.c[2] < low && fabsf(s.body[2]) < 6.f) leg_hinged(b, p, l->limb, v3(to.c[0], to.c[1], low));
         }
         if (loose < 0.7f) off_floor(f, p, l->limb, from->t.c[2] + 0.07f * b->leg, SIDE_OF(k % 2), from->r, quick((0.7f - loose) / 0.6f));
         Quat body = quat_slerp(STILL, q, loose);
-        limb_turned(f, p, l->limb[2], quat_norm(quat_mul(quat_mul(from->r, quat_mul(body, turn_by(XWAY, tip))), AT(b->rest, l->limb[2]).r)), 1.f);
-        if (l->toe != NO_BONE && tip != 0.f) limb_turned(f, p, l->toe, quat_norm(quat_mul(quat_mul(from->r, body), AT(b->rest, l->toe).r)), 1.f - loose);
+        member_turned(f, p, l->limb[2], quat_norm(quat_mul(quat_mul(from->r, quat_mul(body, turn_by(XWAY, tip))), AT(b->rest, l->limb[2]).r)), 1.f);
+        if (l->toe != NO_BONE && tip != 0.f) member_turned(f, p, l->toe, quat_norm(quat_mul(quat_mul(from->r, body), AT(b->rest, l->toe).r)), 1.f - loose);
     }
 #undef BODY
 }
@@ -273,7 +273,7 @@ static void off_ground(Mem *m, const Beast *b, Stood *q) {
     for (int n = 0; n < 24; n++) {
         Still of = {b, q};
         stand_as(m, b, &(Asked){&of, still_at, still_foot, still_wave}, 0., &here, 0.f, p);
-        Trs g = limb_at(f, p, b->head);
+        Trs g = member_at(f, p, b->head);
         float low = 3.40282347e+38f;
         for (size_t i = 0; i < on.n; i++) low = leastf(low, trs_point(&g, on.p[i]).c[2]);
         if (low > 0.03f * b->leg) break;
@@ -318,7 +318,7 @@ static void leap(Acts *s, double off, double air, double v, float far, const flo
         for (size_t i = 0; i < s->step[k].n; i++) PUSH(s->m, on, s->step[k].p[i]);
         PUSH(s->m, on, (Key){.t = 0., .ease = EASE_HOLD});
         float own[5];
-        limb_along(on, 5, t, -1., own);
+        member_along(on, 5, t, -1., own);
         PUSH(s->m, s->step[k], (Key){.t = off, .ease = EASE_HOLD, .c = {own[0], own[1], own[2], own[3], own[4]}});
         PUSH(s->m, s->step[k], (Key){.t = off + air * 0.45, .ease = EASE_HOLD, .c = {own[0] + u.c[0], own[1] + u.c[1], own[2]}});
         acts_event(s, "footstep", downs[k], -1., b->legs[k].is ? AT(b->f->joints, b->legs[k].limb[2]).name : NULL);
@@ -729,7 +729,7 @@ static bool gestures(Acts *s, const RPlay *p, const char *kind, const char **why
         s->now = A(1.15) + long_;
     } else {
         *why = rig_words(s->m, "gesture(%s) is for a person's body, on two legs with hands; a beast's has %s, %s, %s, %s, %s, %s", rig_quoted(s->m, kind),
-            beast_GESTURES[0], beast_GESTURES[1], beast_GESTURES[2], beast_GESTURES[3], beast_GESTURES[4], beast_GESTURES[5]);
+            creature_GESTURES[0], creature_GESTURES[1], creature_GESTURES[2], creature_GESTURES[3], creature_GESTURES[4], creature_GESTURES[5]);
         return false;
     }
     acts_key(s, s->now, &g, EASE_STOP);
@@ -738,16 +738,16 @@ static bool gestures(Acts *s, const RPlay *p, const char *kind, const char **why
 static bool acts_one(Acts *s, const RPlay *p, const double *whole, const char **why) {
     const Stood g = {0};
     float f = (float)within(p->power, 0.3, 2.), here[4];
-    const char *kind = limb_text(s->m, p->kind);
+    const char *kind = member_text(s->m, p->kind);
     bool two = s->b->two;
-    limb_along(s->gone, 4, s->now, -1., here);
+    member_along(s->gone, 4, s->now, -1., here);
     KEY(s->now, g);
     switch (p->what) {
         case PLAY_WHAT_IDLE: case PLAY_WHAT_STANCE: idles(s, p, whole); return true;
         case PLAY_WHAT_LOOK: return looks(s, p, here, why);
         case PLAY_WHAT_STRIKE:
             // With no kind told it bites.
-            if (*kind && !eq(kind, "slash") && !one_of(kind, beast_STRIKES, 3)) { *why = rig_words(s->m, "strike(%s) is for a person's body, on two legs with hands; a beast's has bite, pounce, claw", rig_quoted(s->m, kind)); return false; }
+            if (*kind && !eq(kind, "slash") && !one_of(kind, creature_STRIKES, 3)) { *why = rig_words(s->m, "strike(%s) is for a person's body, on two legs with hands; a beast's has bite, pounce, claw", rig_quoted(s->m, kind)); return false; }
             if (eq(kind, "claw")) { if (two) rakes(s, p); else claws(s, p); }
             else if (eq(kind, "pounce")) { if (two) drops(s, p, here); else pounces(s, p, here); }
             else bites(s, p, f);
@@ -780,7 +780,7 @@ static Stood reel_at(const void *of, double t) {
     const Reel *q = of;
     double end = most(q->end, 1e-6), t0 = q->round ? remd(t, end) : within(t, 0., q->end);
     float v[PARTS * 7];
-    for (int i = 0; i < PARTS; i++) limb_along(q->keys[i], 7, t0, -1., v + i * 7);
+    for (int i = 0; i < PARTS; i++) member_along(q->keys[i], 7, t0, -1., v + i * 7);
     Stood p;
     memcpy(&p, v, sizeof p);
     float u = (float)(t0 / end), k = calm(q, t0), breath = (float)sin(t0 / end * q->breaths * TAUd);
@@ -801,7 +801,7 @@ static PawAt reel_foot(const void *of, int k, const Stood *p) {
     V3 a = AT(b->rest, l->limb[2]).t;
     // Where it stands on the ground: where it last stepped to.
     float v[5] = {0.f}, side = SIDE_OF(k % 2);
-    if (q->s->step[k].n) limb_along(q->s->step[k], 5, within(q->t, 0., q->end), -1., v);
+    if (q->s->step[k].n) member_along(q->s->step[k], 5, within(q->t, 0., q->end), -1., v);
     // Letting go it is drawn in under the body, not lifted off the ground.
     float up = 0.f;
     if (!q->fell) { float x = mostf(own[2], 0.f) * (1.f - own[4]), y = x / 0.45f; up = x / sqrtf(1.f + y * y); }
@@ -830,7 +830,7 @@ static void reel_draw(void *of, size_t from, size_t to) {
         Reel q = *all;
         double t = q.t = (double)i / q.fps, end = most(q.end, 1e-6);
         float g[4];
-        limb_along(q.s->gone, 4, within(t, 0., q.end), -1., g);
+        member_along(q.s->gone, 4, within(t, 0., q.end), -1., g);
         Trs own = {v3(g[0], g[1], g[2]), turn_by(ZWAY, g[3]), {{1.f, 1.f, 1.f}}}, here = trs_then(&q.root, &own);
         Pose p = AT(q.frames, i);
         stand_as(&m, b, &(Asked){&q, reel_at, reel_foot, reel_wave}, t, &here, q.floor, p);
@@ -857,7 +857,7 @@ static void reel_draw(void *of, size_t from, size_t to) {
         V3s at = rig_posed(&m, f, p, (Floats){0}, 1);
         float low = 3.40282347e+38f;
         for (size_t k = 0; k < at.n; k++) low = leastf(low, at.p[k].c[2]);
-        if (low < q.floor) { Trs up = limb_at(f, p, b->pelvis); up.t = add(up.t, v3(0.f, 0.f, q.floor - low)); limb_global(f, p, b->pelvis, &up); }
+        if (low < q.floor) { Trs up = member_at(f, p, b->pelvis); up.t = add(up.t, v3(0.f, 0.f, q.floor - low)); member_global(f, p, b->pelvis, &up); }
     }
     mem_close(&m);
 }
@@ -881,7 +881,7 @@ static bool acted(Mem *mem, Mem *m, const Figure *f, Clip *c, const RPlay *plays
     // It goes on from where it stands and faces.
     Trs root = trs_at(v3(0.f, 0.f, floor));
     if (first.n) {
-        Trs g = limb_at(f, first, b->pelvis), at = AT(b->rest, b->pelvis);
+        Trs g = member_at(f, first, b->pelvis), at = AT(b->rest, b->pelvis);
         Quat q = quat_yaw(quat_mul(g.r, quat_inv(at.r)));
         V3 d = sub(g.t, quat_turn(q, at.t));
         root = (Trs){v3(d.c[0], d.c[1], floor), q, {{1.f, 1.f, 1.f}}};
@@ -896,12 +896,12 @@ static bool acted(Mem *mem, Mem *m, const Figure *f, Clip *c, const RPlay *plays
     for (size_t i = 0; i < many; i++) {
         double from = s->now;
         if (!acts_one(s, &plays[i], fresh && long_ && many == 1 ? &whole : NULL, why)) return false;
-        const char *kind = limb_text(mem, plays[i].kind);
+        const char *kind = member_text(mem, plays[i].kind);
         JsonPairs o = {0};
-        limb_tell(mem, &o, "act", limb_said(plays[i].what < 11 ? WHATS[plays[i].what] : ""));
-        limb_tell(mem, &o, "kind", limb_said(kind));
-        limb_tell(mem, &o, "from", limb_real(mem, hundredth(from)));
-        limb_tell(mem, &o, "to", limb_real(mem, hundredth(s->now)));
+        member_tell(mem, &o, "act", limb_said(plays[i].what < 11 ? WHATS[plays[i].what] : ""));
+        member_tell(mem, &o, "kind", limb_said(kind));
+        member_tell(mem, &o, "from", member_real(mem, hundredth(from)));
+        member_tell(mem, &o, "to", member_real(mem, hundredth(s->now)));
         PUSH(mem, did, limb_object(o));
         if (eq(kind, "sniff")) window(m, &sniffs, hundredth(from) + 0.4 * pace, hundredth(s->now) - 0.4 * pace);
     }
@@ -934,7 +934,7 @@ static bool acted(Mem *mem, Mem *m, const Figure *f, Clip *c, const RPlay *plays
     Poses frames = {0};
     SIZED(mem, frames, base + n);
     copy(frames.p, c->frames.p, base * sizeof *frames.p);
-    q.frames = limb_still(mem, f, n);
+    q.frames = member_still(mem, f, n);
     copy(frames.p + base, q.frames.p, n * sizeof *frames.p);
     share(n, 2, help->threads, reel_draw, &q);
     if (q.round) copy(q.frames.p[n - 1].p, q.frames.p[0].p, f->joints.n * sizeof(Trs));
@@ -966,11 +966,11 @@ static bool acted(Mem *mem, Mem *m, const Figure *f, Clip *c, const RPlay *plays
             if (nosing) raises(c, base + i, sniff, (float)(0.5 + 0.5 * sin(t * 17.)));
         }
     JsonPairs o = {0};
-    limb_tell(mem, &o, "acts", (Json){.kind = JSON_LIST, .n = did.n, .list = did.p});
+    member_tell(mem, &o, "acts", (Json){.kind = JSON_LIST, .n = did.n, .list = did.p});
     ADDED(mem, c->did, limb_object(o));
     return true;
 }
-bool beast_play(Mem *mem, const Figure *f, Clip *c, const RPlay *plays, size_t n, bool fresh, bool long_, Pose first, const PlayHelp *help, const char **why) {
+bool creature_play(Mem *mem, const Figure *f, Clip *c, const RPlay *plays, size_t n, bool fresh, bool long_, Pose first, const PlayHelp *help, const char **why) {
     if (!n) return true;
     Mem own;
     mem_open(&own);

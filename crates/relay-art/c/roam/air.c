@@ -208,18 +208,18 @@ static bool rises(const Perch *s, const RRoam *r, bool land, Made *o) {
         KEY(p->root, off, 0.f, 0.f, 0.f);
     }
     p->seconds = end;
-    limb_tell(m, &o->did, "fly", limb_said(limb_text(m, r->part)));
-    limb_tell(m, &o->did, "high", limb_real32(m, high));
+    member_tell(m, &o->did, "fly", limb_said(member_text(m, r->part)));
+    member_tell(m, &o->did, "high", member_real32(m, high));
     PUSH(m, o->roam.borne, land ? (BorneTime){0.f, (float)off, BORNE_AIR} : (BorneTime){(float)off, (float)end + 0.1f, BORNE_AIR});
     return true;
 }
-bool air_go(const Perch *s, const RRoam *r, Made *o, const char **why) {
+bool glide_go(const Perch *s, const RRoam *r, Made *o, const char **why) {
     static const char *const NAMES[6] = {"hover", "forward", "glide", "flap", "fall", "skydive"};
     static const double USUAL[7] = {3.2, 2.4, 4., 0.95, 1.5, 3., 3.6};
     Mem *m = s->m;
     const Doll *d = s->d;
     const double w = d->slow;
-    const char *word = limb_text(m, r->part), *quoted = rig_quoted(m, word);
+    const char *word = member_text(m, r->part), *quoted = rig_quoted(m, word);
     const bool land = is(r->part, "land"), once = land || is(r->part, "take_off");
     if (once && s->looped) { *why = rig_words(m, "fly(%s) is done once: clip(…) without loop=True", quoted); return false; }
     if (!once && !s->looped) { *why = rig_words(m, "fly(%s) goes round and round: clip(…, loop=True); \"take_off\" and \"land\" are done once", quoted); return false; }
@@ -259,12 +259,12 @@ bool air_go(const Perch *s, const RRoam *r, Made *o, const char **why) {
     else if (what == PARACHUTE && is(r->part, "parachute")) open[0] = open[1] = "fist";
     else if (what == FALL) open[0] = open[1] = "spread";
     else if (what == GLIDE || what == SKYDIVE) open[0] = open[1] = "open";
-    for (int k = 0; k < 2; k++) if (open[k]) p->has_open[k] = hand_ready(open[k], &p->open[k]);
+    for (int k = 0; k < 2; k++) if (open[k]) p->has_open[k] = fingers_ready(open[k], &p->open[k]);
     if (what == FLAP) made_event(m, &o->events, "flap", 0.02, d, own[0].p[0]);
-    limb_tell(m, &o->did, "fly", limb_said(word));
-    limb_tell(m, &o->did, "speed", limb_real32(m, speed));
-    limb_tell(m, &o->did, "bank", limb_real32(m, bank));
-    limb_tell(m, &o->did, "wings", limb_flag(winged));
+    member_tell(m, &o->did, "fly", limb_said(word));
+    member_tell(m, &o->did, "speed", member_real32(m, speed));
+    member_tell(m, &o->did, "bank", member_real32(m, bank));
+    member_tell(m, &o->did, "wings", limb_flag(winged));
     o->floor = FLOOR_NONE;
     made_borne(m, o, 0., end, BORNE_AIR);
     return true;

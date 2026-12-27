@@ -50,14 +50,14 @@ bool act_stood(Mem *m, const Figure *f, const RWalk *w, const char *name, Clips 
     const Clip *c;
     if (!act_earlier(m, f, done, name, help->near, &c, why)) return false;
     if (!c->frames.n) { *why = rig_words(m, "%s is empty", name); return false; }
-    *out = limb_copy(m, c->frames.p[0]);
+    *out = member_copy(m, c->frames.p[0]);
     return true;
 }
 
 // ---- keys
 static bool keyed(Mem *m, const Figure *f, Clip *c, const RActKey *a, NearAsk near, const char **why) {
     size_t j;
-    const char *name = limb_text(m, a->bone);
+    const char *name = member_text(m, a->bone);
     if (!act_bone(m, f, name, near, &j, why)) return false;
     Pose rest = rig_stands(m, f);
     Trs own = f->joints.p[j].rest;
@@ -89,7 +89,7 @@ static bool keyed(Mem *m, const Figure *f, Clip *c, const RActKey *a, NearAsk ne
         if (turns.n) {
             // About the model's axes, as it stands at rest.
             Quat q;
-            limb_along(turns, 4, t, round, q.c);
+            member_along(turns, 4, t, round, q.c);
             p->r = quat_norm(quat_mul(a->add ? p->r : own.r, quat_mul(quat_inv(g), quat_mul(quat_norm(q), g))));
         }
         if (places.n) p->t = add(a->add ? p->t : own.t, quat_turn(quat_inv(up), limb_along3(places, t, round)));
@@ -150,9 +150,9 @@ static void over(Mem *m, const Figure *f, Clip *c, const size_t limb[3], Floats 
         for (size_t k = from; k < to; k++) up += high.p[k];
         up /= (float)(to - from);
         if (up <= 0.f) continue;
-        Trs g = limb_at(f, c->frames.p[i], limb[2]);
-        limb_bend(f, c->frames.p[i], limb, add(g.t, v3(0.f, 0.f, up)), NULL, 1.f, 0.f);
-        limb_turned(f, c->frames.p[i], limb[2], g.r, 1.f);
+        Trs g = member_at(f, c->frames.p[i], limb[2]);
+        member_bend(f, c->frames.p[i], limb, add(g.t, v3(0.f, 0.f, up)), NULL, 1.f, 0.f);
+        member_turned(f, c->frames.p[i], limb[2], g.r, 1.f);
     }
 }
 /// A bone and the `chain` above it.
@@ -205,7 +205,7 @@ static KeptOnes held_by(Mem *m, const Figure *f, const Clip *c, RActNoSpans acts
         else if (a->is == ACT_PLANT) { names = a->plant.bones; start = a->plant.start; end = a->plant.end.is ? a->plant.end.v : whole_; fade = a->plant.fade; }
         else continue;
         for (size_t q = 0; q < names.n; q++) {
-            size_t j = rig_joint(f, limb_text(m, names.p[q]));
+            size_t j = rig_joint(f, member_text(m, names.p[q]));
             bool other = j != NO_BONE;
             for (size_t i = 0; i < feet.n; i++) other &= feet.p[i] != j;
             for (size_t i = 0; i < wants.n; i++) for (size_t z = 0; z < wants.p[i].line.n; z++) other &= wants.p[i].line.p[z] != j;
@@ -229,7 +229,7 @@ static bool wanted(Mem *m, const Figure *f, Pose rest, const Clip *c, const RAct
     for (size_t i = 0; i < c->frames.n; i++) {
         double t = (double)i / fps;
         V3 at;
-        if (!limb_target(m, f, rest, c->frames.p[i], to, t, near, &at, why)) return false;
+        if (!member_target(m, f, rest, c->frames.p[i], to, t, near, &at, why)) return false;
         float by = act_there(t, a->start, end, a->fade, whole_);
         PUSH(m, *out, (Wanted){at, all ? by > 0.f ? 1.f : 0.f : by});
     }
@@ -241,7 +241,7 @@ static bool poled(Mem *m, const Figure *f, Pose rest, Pose p, const RActReach *a
     if (!a->pole) return true;
     RRealSpots one = {0};
     PUSH(m, one, (RRealSpot){0., *a->pole});
-    return limb_target(m, f, rest, p, one, 0., near, out, why);
+    return member_target(m, f, rest, p, one, 0., near, out, why);
 }
 static bool reached_with_body(Mem *mem, Mem *m, const Figure *f, Clip *c, size_t nth, RActNoSpans acts, Pose rest, const ActHelp *help, const char **why) {
     double fps = (double)c->fps;
@@ -251,12 +251,12 @@ static bool reached_with_body(Mem *mem, Mem *m, const Figure *f, Clip *c, size_t
         const RActReach *a = &acts.p[of[k]].a.reach;
         Want w = {0};
         size_t j;
-        if (!wanted(m, f, rest, c, a, help->near, false, &w.to, why) || !act_bone(m, f, limb_text(m, a->bone), help->near, &j, why) || !above(m, f, j, a->chain, &w.line, why)) return false;
+        if (!wanted(m, f, rest, c, a, help->near, false, &w.to, why) || !act_bone(m, f, member_text(m, a->bone), help->near, &j, why) || !above(m, f, j, a->chain, &w.line, why)) return false;
         PUSH(m, wants, w);
     }
     KeptOnes held = held_by(m, f, c, acts, nth, wants);
     HelpedBy did;
-    if (!whole_help(mem, f, c, wants, held, &did, why)) return false;
+    if (!entire_help(mem, f, c, wants, held, &did, why)) return false;
     for (size_t k = 0; k < many; k++) {
         const RActReach *a = &acts.p[of[k]].a.reach;
         const Want *w = &wants.p[k];
@@ -265,17 +265,17 @@ static bool reached_with_body(Mem *mem, Mem *m, const Figure *f, Clip *c, size_t
         for (size_t i = 0; i < c->frames.n; i++) {
             if (!(w->to.p[i].by > 0.f)) continue;
             V3 at, pole;
-            if (!limb_target(m, f, rest, c->frames.p[i], to, (double)i / fps, help->near, &at, why) || !poled(m, f, rest, c->frames.p[i], a, help->near, &has, &pole, why)) return false;
-            whole_lead(f, rest, c->frames.p[i], w->line, at, has ? &pole : NULL, w->to.p[i].by, past ? 0.03f : 0.f, did.far.p[k].p[i]);
+            if (!member_target(m, f, rest, c->frames.p[i], to, (double)i / fps, help->near, &at, why) || !poled(m, f, rest, c->frames.p[i], a, help->near, &has, &pole, why)) return false;
+            entire_lead(f, rest, c->frames.p[i], w->line, at, has ? &pole : NULL, w->to.p[i].by, past ? 0.03f : 0.f, did.far.p[k].p[i]);
         }
     }
     float cm, t;
-    if (whole_balance(m, f, c, did.stood, &cm, &t) && c->did.n && c->did.p[c->did.n - 1].kind == JSON_OBJECT) {
+    if (entire_balance(m, f, c, did.stood, &cm, &t) && c->did.n && c->did.p[c->did.n - 1].kind == JSON_OBJECT) {
         Json *last = &c->did.p[c->did.n - 1];
         JsonPairs o = {0};
         for (size_t i = 0; i < last->n; i++) PUSH(mem, o, last->pairs[i]);
-        limb_tell(mem, &o, "balance_cm", limb_real32(mem, roundf(cm * 10.f) / 10.f));
-        limb_tell(mem, &o, "balance_at", limb_real32(mem, roundf(t * 100.f) / 100.f));
+        member_tell(mem, &o, "balance_cm", member_real32(mem, roundf(cm * 10.f) / 10.f));
+        member_tell(mem, &o, "balance_at", member_real32(mem, roundf(t * 100.f) / 100.f));
         *last = limb_object(o);
     }
     return true;
@@ -283,7 +283,7 @@ static bool reached_with_body(Mem *mem, Mem *m, const Figure *f, Clip *c, size_t
 static bool reached(Mem *mem, Mem *m, const Figure *f, Clip *c, size_t nth, RActNoSpans acts, Pose rest, const ActHelp *help, const char **why) {
     const RActReach *a = &acts.p[nth].a.reach;
     double fps = (double)c->fps, whole_ = (double)clip_length(c), end = a->end.is ? a->end.v : whole_;
-    const char *name = limb_text(m, a->bone);
+    const char *name = member_text(m, a->bone);
     size_t j;
     Want past_ = {0};
     if (!act_bone(m, f, name, help->near, &j, why) || !above(m, f, j, a->chain, &past_.line, why)) return false;
@@ -305,21 +305,21 @@ static bool reached(Mem *mem, Mem *m, const Figure *f, Clip *c, size_t nth, RAct
         if (by <= 0.f) continue;
         Pose p = c->frames.p[i];
         V3 at, pole;
-        if (!limb_target(m, f, rest, p, to, t, help->near, &at, why)) return false;
+        if (!member_target(m, f, rest, p, to, t, help->near, &at, why)) return false;
         if (a->body) {}                                                     // done already, with the body
         else if (a->chain == 2) {
             if (!poled(m, f, rest, p, a, help->near, &has, &pole, why)) return false;
-            limb_bend(f, p, limb, at, has ? &pole : NULL, by, past ? 0.03f * by : 0.f);
-        } else limb_curl(f, p, line, at, by);
-        if (a->rot.is) limb_turned(f, p, j, quat_mul(quat_euler(a->rot.v), AT(rest, j).r), by);
+            member_bend(f, p, limb, at, has ? &pole : NULL, by, past ? 0.03f * by : 0.f);
+        } else member_curl(f, p, line, at, by);
+        if (a->rot.is) member_turned(f, p, j, quat_mul(quat_euler(a->rot.v), AT(rest, j).r), by);
         if (a->held) {
-            Trs g = limb_at(f, p, j);
-            RHeld h = palm_eased(a->held, sub(g.t, limb_at(f, p, AT(line, 1)).t));
+            Trs g = member_at(f, p, j);
+            RHeld h = palm_eased(a->held, sub(g.t, member_at(f, p, AT(line, 1)).t));
             Quat q;
             if (!palm_held(m, f, rest, &g, j, &h, &q, why)) return false;
-            limb_turned(f, p, j, q, by);
+            member_turned(f, p, j, q, by);
         }
-        float off = len(sub(limb_at(f, p, j).t, at));
+        float off = len(sub(member_at(f, p, j).t, at));
         if (by > 0.999f && off > short_) { short_ = off; short_at = t; }
     }
     if (a->chain == 2 && stage_of(c)->things.n) over(m, f, c, limb, there);
@@ -330,7 +330,7 @@ static bool reached(Mem *mem, Mem *m, const Figure *f, Clip *c, size_t nth, RAct
 static bool aimed(Mem *m, const Figure *f, Clip *c, const RActAim *a, Pose rest, NearAsk near, const char **why) {
     double fps = (double)c->fps, whole_ = (double)clip_length(c);
     size_t j;
-    if (!act_bone(m, f, limb_text(m, a->bone), near, &j, why)) return false;
+    if (!act_bone(m, f, member_text(m, a->bone), near, &j, why)) return false;
     RRealSpots to = spots_sorted(m, a->to);
     for (size_t i = 0; i < c->frames.n; i++) {
         double t = (double)i / fps;
@@ -338,12 +338,12 @@ static bool aimed(Mem *m, const Figure *f, Clip *c, const RActAim *a, Pose rest,
         if (by <= 0.f) continue;
         Pose p = c->frames.p[i];
         V3 at;
-        if (!limb_target(m, f, rest, p, to, t, near, &at, why)) return false;
-        Trs g = limb_at(f, p, j);
+        if (!member_target(m, f, rest, p, to, t, near, &at, why)) return false;
+        Trs g = member_at(f, p, j);
         V3 ahead = quat_turn(quat_mul(g.r, quat_inv(AT(rest, j).r)), v3(0.f, -1.f, 0.f));
         Quat q = quat_between(ahead, sub(at, g.t));
         q = quat_slerp(STILL, q, leastf((float)a->most / mostf(quat_degrees(q), 1e-3f), 1.f) * by);
-        limb_turned(f, p, j, quat_mul(q, g.r), 1.f);
+        member_turned(f, p, j, quat_mul(q, g.r), 1.f);
     }
     return true;
 }
@@ -358,17 +358,17 @@ static bool planted(Mem *m, const Figure *f, Clip *c, const RActPlant *a, NearAs
         sole_hold(m, f, c, stands, way);
     }
     for (size_t k = 0; k < a->bones.n; k++) {
-        const char *name = limb_text(m, a->bones.p[k]);
+        const char *name = member_text(m, a->bones.p[k]);
         size_t j, limb[3], at = place(round(from * fps));
         if (!act_bone(m, f, name, near, &j, why)) return false;
-        if (!limb_of(f, j, limb)) { *why = rig_words(m, "%s needs two bones above it to be planted", name); return false; }
-        Trs there = limb_at(f, AT(c->frames, at < c->frames.n - 1 ? at : c->frames.n - 1), j);
+        if (!member_of(f, j, limb)) { *why = rig_words(m, "%s needs two bones above it to be planted", name); return false; }
+        Trs there = member_at(f, AT(c->frames, at < c->frames.n - 1 ? at : c->frames.n - 1), j);
         for (size_t i = 0; i < c->frames.n; i++) {
             // Whole while it stands, the fade outside.
             float by = act_there((double)i / fps, most(from - a->fade, 0.), least(to + a->fade, whole_), a->fade, whole_);
             if (!(by > 0.f)) continue;
-            limb_bend(f, c->frames.p[i], limb, there.t, NULL, by, 0.f);
-            limb_turned(f, c->frames.p[i], j, there.r, by);
+            member_bend(f, c->frames.p[i], limb, there.t, NULL, by, 0.f);
+            member_turned(f, c->frames.p[i], j, there.r, by);
         }
     }
     return true;
@@ -376,7 +376,7 @@ static bool planted(Mem *m, const Figure *f, Clip *c, const RActPlant *a, NearAs
 
 // ---- the rest of the steps
 static bool faced(Mem *m, const Figure *f, Clip *c, const RActFace *a, const char **why) {
-    const char *name = limb_text(m, a->name), *all = "";
+    const char *name = member_text(m, a->name), *all = "";
     size_t i = 0;
     while (i < f->morphs.n && strcmp(f->morphs.p[i].name, name)) i++;
     if (i == f->morphs.n) {
@@ -408,15 +408,15 @@ static bool walked(Mem *mem, Mem *m, const Figure *f, Clip *c, const RWalk *a, C
     Land land = ground_slope(w.slope);
     if (w.over.is && !ground_scene(m, stage_of(c), w.over.v, help->near, &land, why)) return false;
     TurnPlan plan = {.walk = &w, .turn = w.turn, .ground = &land};
-    if (w.start.is && !act_stood(m, f, &w, limb_text(m, w.start.v), done, help, &plan.start, why)) return false;
-    if (w.stop.is && !act_stood(m, f, &w, limb_text(m, w.stop.v), done, help, &plan.stop, why)) return false;
+    if (w.start.is && !act_stood(m, f, &w, member_text(m, w.start.v), done, help, &plan.start, why)) return false;
+    if (w.stop.is && !act_stood(m, f, &w, member_text(m, w.stop.v), done, help, &plan.stop, why)) return false;
     return turned_about(mem, f, c, &plan, help, why);
 }
 static bool layered(Mem *m, const Figure *f, Clip *c, const RActLayer *a, Clips done, NearAsk near, const char **why) {
     const Clip *l;
-    if (!act_earlier(m, f, done, limb_text(m, a->clip), near, &l, why)) return false;
+    if (!act_earlier(m, f, done, member_text(m, a->clip), near, &l, why)) return false;
     Ats tops = {0};
-    for (size_t i = 0; i < a->bones.n; i++) { size_t j; if (!act_bone(m, f, limb_text(m, a->bones.p[i]), near, &j, why)) return false; PUSH(m, tops, j); }
+    for (size_t i = 0; i < a->bones.n; i++) { size_t j; if (!act_bone(m, f, member_text(m, a->bones.p[i]), near, &j, why)) return false; PUSH(m, tops, j); }
     Flags on = {0};
     for (size_t j = 0; j < f->joints.n; j++) { bool is = !tops.n; for (size_t i = 0; i < tops.n; i++) is |= rig_under(f, j, tops.p[i]); PUSH(m, on, is); }
     double whole_ = (double)clip_length(c), fps = (double)c->fps, end = c->looped && l->looped ? whole_ : a->start + (double)clip_length(l);
@@ -459,7 +459,7 @@ static void sprung(Mem *m, const Figure *f, Clip *c, size_t top, float stiff, fl
         PUSH(m, at, trs_point(&AT(start, j), tip));
         PUSH(m, speed, v3(0.f, 0.f, 0.f));
     }
-    Poses given = limb_copies(m, c->frames);
+    Poses given = member_copies(m, c->frames);
     // A loop runs twice: the second time it has settled into itself.
     for (int turn = 0; turn < (c->looped ? 3 : 1); turn++) {
         for (size_t i = turn > 0; i < n; i++) {
@@ -467,7 +467,7 @@ static void sprung(Mem *m, const Figure *f, Clip *c, size_t top, float stiff, fl
             copy(pose.p, given.p[i].p, pose.n * sizeof(Trs));
             for (size_t k = 0; k < line.n; k++) {
                 size_t j = line.p[k];
-                Trs g = limb_at(f, pose, j);
+                Trs g = member_at(f, pose, j);
                 V3 want = trs_point(&g, tips.p[k]);
                 float l = mostf(len(sub(want, g.t)), 1e-5f);
                 for (int s = 0; s < STEPS; s++) {
@@ -482,7 +482,7 @@ static void sprung(Mem *m, const Figure *f, Clip *c, size_t top, float stiff, fl
                 Quat q = quat_between(sub(want, g.t), sub(at.p[k], g.t));
                 float far = quat_degrees(q);
                 q = quat_slerp(STILL, q, far > 1e-3f ? 40.f * tanhf(far / 40.f) / far : 1.f);
-                pose.p[j].r = quat_norm(quat_mul(quat_inv(limb_above(f, pose, j)), quat_mul(q, g.r)));
+                pose.p[j].r = quat_norm(quat_mul(quat_inv(member_above(f, pose, j)), quat_mul(q, g.r)));
             }
         }
         if (turn > 0) copy(c->frames.p[0].p, c->frames.p[n - 1].p, c->frames.p[0].n * sizeof(Trs));
@@ -574,7 +574,7 @@ static bool worked(Mem *mem, Mem *m, const Figure *f, Clip *c, size_t nth, RActN
         KeptOnes held = held_by(m, f, c, acts, nth, (Wants){0});
         Words plain = moved_plains(m, f);
         TouchAsk ask = {.start = (float)t->start, .end = (float)(t->end.is ? t->end.v : whole_), .fade = t->fade.is ? (float)t->fade.v : 0.25f * sqrtf(motion_scale(rest))};
-        for (size_t i = 0; i < t->parts.n; i++) PUSH(m, ask.parts, limb_text(m, t->parts.p[i]));
+        for (size_t i = 0; i < t->parts.n; i++) PUSH(m, ask.parts, member_text(m, t->parts.p[i]));
         for (size_t i = 0; i < held.n; i++) {
             size_t j = held.p[i].line.p[0];
             bool own = false;
@@ -587,7 +587,7 @@ static bool worked(Mem *mem, Mem *m, const Figure *f, Clip *c, size_t nth, RActN
     case ACT_TURN: {
         RWalk w = act_on_the_spot(a->turn.by);
         Pose p;
-        if (!act_stood(m, f, &w, limb_text(m, a->turn.stand), done, help, &p, why)) return false;
+        if (!act_stood(m, f, &w, member_text(m, a->turn.stand), done, help, &p, why)) return false;
         Land land = ground_slope((D2){{0., 0.}});
         return turned_about(mem, f, c, &(TurnPlan){.walk = &w, .turn = a->turn.by, .start = p, .stop = p, .ground = &land}, help, why);
     }
@@ -595,14 +595,14 @@ static bool worked(Mem *mem, Mem *m, const Figure *f, Clip *c, size_t nth, RActN
     case ACT_CLEAN: return clean_apply(mem, f, c, &a->clean, help->threads, why);
     case ACT_SPRING: {
         size_t j;
-        if (!act_bone(m, f, limb_text(m, a->spring.bone), help->near, &j, why)) return false;
+        if (!act_bone(m, f, member_text(m, a->spring.bone), help->near, &j, why)) return false;
         sprung(m, f, c, j, (float)a->spring.stiff, (float)a->spring.damp, (float)a->spring.heavy);
         return true;
     }
     case ACT_LOOP: meet_ends(mem, c, a->loop.blend); return true;
     case ACT_SPEED: polish_again(mem, c, whole_ / a->speed.by, (AgainAsk){&a->speed.by, faster}); return true;
     case ACT_TRIM:
-        if (a->trim.end <= a->trim.start || a->trim.end > whole_ + 1e-3) { *why = rig_words(m, "trim() is from %s to %s, the clip %.2f s long", limb_num(m, a->trim.start), limb_num(m, a->trim.end), whole_); return false; }
+        if (a->trim.end <= a->trim.start || a->trim.end > whole_ + 1e-3) { *why = rig_words(m, "trim() is from %s to %s, the clip %.2f s long", member_num(m, a->trim.start), member_num(m, a->trim.end), whole_); return false; }
         polish_again(mem, c, a->trim.end - a->trim.start, (AgainAsk){&a->trim.start, later});
         return true;
     case ACT_EXPECT: ADDED(mem, c->expects, a->expect); return true;

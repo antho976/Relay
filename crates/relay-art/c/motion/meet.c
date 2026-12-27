@@ -8,7 +8,7 @@ void meet_ends(Mem *m, Clip *c, double blend) {
     k = k < 1 ? 1 : k > n - 1 ? n - 1 : k;
     Mem own;
     mem_open(&own);
-    Pose first = limb_copy(&own, c->frames.p[0]), last = limb_copy(&own, c->frames.p[n - 1]);
+    Pose first = member_copy(&own, c->frames.p[0]), last = member_copy(&own, c->frames.p[n - 1]);
     bool moves = c->morphs.n > 0;
     Floats m0 = {0}, z0 = {0};
     for (size_t i = n - k; i < n; i++) {
@@ -37,7 +37,7 @@ bool meet_root(Mem *mem, const Figure *f, Clip *c, const char **why) {
     (void)mem;
     Mem own, *m = &own;
     mem_open(m);
-    size_t body = limb_find(moved_plains(m, f), "pelvis"), n = c->frames.n;
+    size_t body = member_find(moved_plains(m, f), "pelvis"), n = c->frames.n;
     if (body == NO_BONE || f->joints.p[body].parent == NO_BONE) { mem_close(m); *why = "root_motion() and in_place() need a pelvis under a root"; return false; }
     Poses g = {0};
     V3s way = {0};
