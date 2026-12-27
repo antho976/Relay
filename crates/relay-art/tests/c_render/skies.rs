@@ -241,3 +241,41 @@ pub fn wide() {
     println!("wide views: {thick} places deep in mist");
     assert!(thick > 1000);
 }
+
+#[repr(C)] struct Out { m: M, to: List<u8>, pretty: bool, first: bool, keyed: bool, deep: u32 }
+extern "C" {
+    fn aloft_picture(m: M, w: *const CWeather, wide: usize, threads: u32, out: *mut List<u8>);
+    fn aloft_told(w: *const CWeather, low: f32, sunlit: *const V2, o: *mut Out);
+}
+/// Skies as they are told to an engine (`aloft.rs`): every byte of the picture, and all that is said of the sun and the fog.
+pub fn aloft() {
+    let (mut k, mut m) = (Keep::default(), Mem::new());
+    let mut g = Grain { v: List::of(&[]) };
+    unsafe { sky_grain(&mut *m, 2, &mut g) };
+    let (mut r, mut told, mut misty) = (Luck(77), 0, 0);
+    for i in 0..150 {
+        let mut m = Mem::new();
+        let a = asked(&mut r, i);
+        let w = Weather::new(&a);
+        let ca = ask(&a, &mut k);
+        let mut c: CWeather = unsafe { std::mem::zeroed() };
+        unsafe { sky_weather(&mut *m, &ca, &g, 4, &mut c) };
+        for _ in 0..4 {
+            let (low, lit) = ([0., r.by(-20., 50.)][r.of(2)], [r.one(), r.one()]);
+            let mut o: Out = unsafe { std::mem::zeroed() };
+            (o.m, o.first) = (&mut *m, true);
+            unsafe { aloft_told(&c, low, &lit, &mut o) };
+            let t = serde_json::to_string(&w.told(low, lit)).unwrap();
+            misty += t.contains("mist") as usize;
+            assert_eq!(t, std::str::from_utf8(o.to.get()).unwrap(), "sky {i}, {low} {lit:?}: {a:?}");
+            told += 1;
+        }
+        if i % 5 == 0 {
+            let wide = 2 * (2 + r.of(40));
+            let mut b: List<u8> = unsafe { std::mem::zeroed() };
+            unsafe { aloft_picture(&mut *m, &c, wide, [1, 8][i / 5 % 2], &mut b) };
+            same!(w.picture(wide), b, "sky {i}, its picture {wide} wide");
+        }
+    }
+    println!("{told} skies told an engine alike, {misty} of them with mist");
+}

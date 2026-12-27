@@ -666,30 +666,35 @@ fn where_a_fire_sits() {
 }
 fn all_(a: &[f32], b: &[f32], what: &str) { all(a, b, &|| what.into()) }
 
-/// Each effect of the repository's recipes, as a picture has it.
+/// Each effect that the repository's own texts ask for (its recipes, its docs, its tests and its specs), as a picture has it.
 #[test]
-fn effects_of_recipes() {
-    let (mut n, mut all) = (Count::default(), 0);
-    let mut files: Vec<_> = std::fs::read_dir("recipes").unwrap().flatten().map(|f| f.path()).filter(|p| p.extension().is_some_and(|e| e == "star")).collect();
-    files.sort();
+fn effects_of_the_repository() {
+    use relay_art::fx::Kind;
+    fn walk(d: &std::path::Path, out: &mut Vec<std::path::PathBuf>) { for f in std::fs::read_dir(d).unwrap().flatten() { let p = f.path(); if p.is_dir() { walk(&p, out) } else if p.extension().is_some_and(|e| e == "rs" || e == "star") && !p.file_name().unwrap().to_string_lossy().starts_with("c_") { out.push(p) } } }
+    let mut files = vec!["../../docs/ART.md".into()];
+    for d in ["recipes", "src", "tests"] { walk(d.as_ref(), &mut files) }
+    let mut asked = std::collections::BTreeSet::new();
     for f in files {
-        let file = f.file_name().unwrap().to_string_lossy().to_string();
-        let Ok(r) = relay_art::eval(&file, &std::fs::read_to_string(&f).unwrap()) else { continue };
-        for (i, e) in r.effects.iter().enumerate() {
-            let v = Value::Object(e.ask.clone());
-            if !asks(&v.to_string(), &e.name) { continue }
-            for (j, time) in [0.4f32, 1.37].into_iter().enumerate() {
-                let a = FxAsk::read(&v, &e.name).unwrap();
-                let two = matches!(a.kind, relay_art::fx::Kind::Beam | relay_art::fx::Kind::Lightning | relay_art::fx::Kind::Stream | relay_art::fx::Kind::Trail | relay_art::fx::Kind::Water);
-                let places = if two { vec![[-0.9, 0.1, 1.6], [0.8, -0.2, 0.6]] } else { vec![[0.1, -0.05, 1.]] };
-                let trail = matches!(a.kind, relay_art::fx::Kind::Trail);
-                case(&Case { time, open: 0., here: heres(&places, 1, [0.; 3], if trail { 9 } else { 0 }, false), body: vec![], eye: eye([0.4, -4., 1.9], [0., 0., 0.9], false, 0.), across: 480, exposure: 1., film: j == 1, ask: a }, &format!("{file} {i} {}", e.name), &mut n);
-            }
-            all += 1;
+        let t = std::fs::read_to_string(&f).unwrap();
+        for (i, _) in t.match_indices("{\"kind\"") {
+            let mut deep = 0;
+            let Some(n) = t[i..].char_indices().find_map(|(k, c)| { deep += (c == '{') as i32 - (c == '}') as i32; (deep == 0).then_some(k + 1) }) else { continue };
+            let said = t[i..i + n].split_whitespace().collect::<Vec<_>>().join(" ");
+            if serde_json::from_str::<Value>(&said).is_ok_and(|v| v["kind"].is_string()) { asked.insert(said); }
         }
     }
-    println!("{all} effects of recipes, {} numbers and {} rays alike", n.numbers, n.rays);
-    assert!(all > 0);
+    let (mut n, mut all, mut wrong) = (Count::default(), 0, 0);
+    for (i, t) in asked.iter().enumerate() {
+        if !asks(t, "It") { wrong += 1; continue }
+        let a = FxAsk::read(&serde_json::from_str(t).unwrap(), "It").unwrap();
+        let places = if matches!(a.kind, Kind::Beam | Kind::Lightning | Kind::Stream | Kind::Trail | Kind::Water) { vec![[-0.9, 0.1, 1.6], [0.8, -0.2, 0.6]] } else { vec![[0.1, -0.05, 1.]] };
+        let trail = matches!(a.kind, Kind::Trail);
+        let body = if matches!(a.kind, Kind::Aura) { (0..90).map(|i| way(3, i, 1).map(|x| x * 0.5)).collect() } else { vec![] };
+        case(&Case { time: a.time, open: 0., here: heres(&places, 1, [0.; 3], if trail { 9 } else { 0 }, false), body, eye: eye([0.4, -4., 1.9], [0., 0., 0.9], false, 0.), across: 480, exposure: 1., film: i % 2 == 0, ask: a }, t, &mut n);
+        all += 1;
+    }
+    println!("{all} effects of the repository, {} numbers and {} rays alike; {wrong} more refused in the same words", n.numbers, n.rays);
+    assert!(all > 20);
 }
 
 #[repr(C)] #[derive(Clone, Copy)] struct CMade { color: V3, rough: f32, metal: f32, glow: V3, n: V3, dull: f32 }

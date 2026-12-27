@@ -8,6 +8,8 @@ mod c;
 mod parts;
 #[path = "c_render/scenes.rs"]
 mod scenes;
+#[path = "c_render/skies.rs"]
+mod skies;
 // ------------------------------------------------------------------ as they are asked for
 #[path = "c_render/asked.rs"]
 mod asked;
@@ -222,3 +224,5 @@ fn smoke_of_an_explosion() {
 }
 #[test]
 fn air_as_a_picture_wants_it() { asked("fine", vec![json!({"draft": false, "haze": 0.7, "smoke": {"from": [0, 0, 0.3], "kind": "fire", "size": 0.6}})]) }
+#[test]
+fn skies_told_to_an_engine() { skies::aloft() }
