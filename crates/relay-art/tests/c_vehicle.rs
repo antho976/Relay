@@ -191,6 +191,22 @@ fn every_kind_as_built() {
     println!("{n} triangles, {meshes} meshes alike");
 }
 
+/// How long each takes to draw and to wreck them all, five times over: TIME=1, alone.
+#[test]
+fn time() {
+    if std::env::var("TIME").is_err() { return }
+    let specs: Vec<Spec> = KINDS.iter().flat_map(|(k, ..)| [spec(k, vehicle::usual(k), None), spec(k, vehicle::usual(k), Some(1))]).collect();
+    for _ in 0..3 {
+        let from = std::time::Instant::now();
+        for _ in 0..5 { for s in &specs { std::hint::black_box(vehicle::build(s)); } }
+        let rust = from.elapsed().as_secs_f64();
+        let from = std::time::Instant::now();
+        for _ in 0..5 { for s in &specs { let mut m = Mem::new(); std::hint::black_box(unsafe { vehicle_built(&mut *m, &CSpec::of(s)) }); } }
+        let c = from.elapsed().as_secs_f64();
+        println!("C {:.1} ms a vehicle, Rust {:.1} ms: {:.0} %", c * 1e3 / 90., rust * 1e3 / 90., c / rust * 100.);
+    }
+}
+
 #[test]
 fn names() {
     for (kind, _, other) in KINDS { for n in other.iter().chain([&kind]) { assert_eq!(kind, text(unsafe { vehicle_kind(Text::of(n)) })) } }

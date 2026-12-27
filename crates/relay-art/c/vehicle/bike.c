@@ -2,7 +2,7 @@
 // The C of src/vehicle/bike.rs.
 #include "vehicle/parts.h"
 
-typedef struct { const char *a; D3 b; double c; } Tup1;
+typedef struct { const char *a; D3 b; double c; } Prong;
 typedef struct { D3 a; double b; } Tup2;
 /// All of one stuff that is on another.
 static void all_of(Shell *to, const Craft *k, Stuff m) { EACH(PartAt, p, k->parts) if (p->of == m) shell_add(to, &p->s); }
@@ -199,7 +199,7 @@ void bike_motorbike(Craft *b) {
     shell_block(craft_on(b, c, TRIM), f, d3(-0.107, -0.040, -0.006), d3(0.107, 0.040, 0.004), 0.002);
     car_plate(b, c, stand_of(f, d3(0., 0., 0.004)), f.z, 0.40);
     Craft *half5 = craft_half(b);
-    FOR(Tup1, k2, {c, d3(0.045, 0.86, 0.775), 1.}, {"fork", d3(0.075, -0.575, 0.865), -1.}) {
+    FOR(Prong, k2, {c, d3(0.045, 0.86, 0.775), 1.}, {"fork", d3(0.075, -0.575, 0.865), -1.}) {
         const char *bone = k2.a;
         D3 at = k2.b;
         double z = k2.c;

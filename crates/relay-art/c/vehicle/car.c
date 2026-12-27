@@ -4,8 +4,8 @@
 #include <float.h>
 #include "vehicle/parts.h"
 
-typedef struct { D2 a; double b; } Tup1;
-LIST(Tup1, Tup1s);
+typedef struct { D2 a; double b; } Lamp;
+LIST(Lamp, Lamps);
 typedef struct { Stuff a; double b; double c; } Tup2;
 typedef struct { const char *a; D2s b; D2s c; D2s d; D2 e; } Tup3;
 typedef struct { const char *a; double b; } Tup5;
@@ -306,11 +306,11 @@ void car_bars(Craft *b, const char *bone, Surf s, D2 x, Reals y, double inn, dou
 }
 
 /// A headlamp in an opening of the skin: a dark well, two lenses, a bright line, a clear cover.
-static void headlamp(Craft *b, const char *bone, Surf s, D2s hole, Tup1s eyes, D2s bright) {
+static void headlamp(Craft *b, const char *bone, Surf s, D2s hole, Lamps eyes, D2s bright) {
     Mem *mem = b->mem;
     Lay l = craft_lay(b, 0.06);
     shell_panel(craft_on(b, bone, TRIM), s, hole, (Outlines){0}, (Lay){.step = l.step, .out = -0.062, .back = l.back, .flip = l.flip});
-    EACH(Tup1, l2, eyes) {
+    EACH(Lamp, l2, eyes) {
         D2 q = l2.a;
         double r = l2.b;
         D3 p = surf_at(s, q), w = surf_way(s, q);
@@ -682,7 +682,7 @@ void car_hatchback(Craft *b) {
     FOR(D2, q6, {{0.415, 0.632}}, {{0.50, 0.652}}, {{0.60, 0.668}}) PUSH(mem, bright, body_nose(&body, q6.c[0], q6.c[1]));
     FOR(D2, q7, body_side(&body, -1.90, 0.678), body_side(&body, -1.845, 0.672)) PUSH(mem, bright, q7);
     Craft *half2 = craft_half(b);
-    headlamp(half2, c, (Surf){hatchback_hull, &hull}, lamp, THE(Tup1s, {body_nose(&body, 0.505, 0.606), 0.030},
+    headlamp(half2, c, (Surf){hatchback_hull, &hull}, lamp, THE(Lamps, {body_nose(&body, 0.505, 0.606), 0.030},
         {body_nose(&body, 0.60, 0.613), 0.033}), bright);
     shell_panel(craft_on(half2, c, TRIM), (Surf){hatchback_hull, &hull}, fog, (Outlines){0}, well);
     D2 q8 = d2(0.80, hatchback_row(&row, 0.375));
@@ -1390,7 +1390,7 @@ void car_pickup(Craft *b) {
     D2s bright = KEPT(mem, D2s, pickup_ln(&ln, 0.665, 0.985), pickup_ln(&ln, 0.74, 0.985), body_side(&body, -2.41, 0.985),
         body_side(&body, -2.385, 0.985), body_side(&body, -2.385, 0.83));
     Craft *half2 = craft_half(b);
-    headlamp(half2, c, (Surf){pickup_hull, &hull}, lamp, THE(Tup1s, {pickup_ln(&ln, 0.705, 0.895), 0.050}, {pickup_ln(&ln, 0.812, 0.895), 0.042}),
+    headlamp(half2, c, (Surf){pickup_hull, &hull}, lamp, THE(Lamps, {pickup_ln(&ln, 0.705, 0.895), 0.050}, {pickup_ln(&ln, 0.812, 0.895), 0.042}),
         bright);
     craft_pair(b, half2);
     // Bumper: a pressed beam standing before the skin.

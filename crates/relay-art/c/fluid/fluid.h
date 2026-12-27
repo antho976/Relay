@@ -153,7 +153,7 @@ typedef struct {
     void *of;
     void (*sign)(void *of, const void *bytes, size_t n, uint8_t key[32]);
     bool (*had)(void *of, const uint8_t key[32], Mem *mem, Cloud *out);
-    void (*put)(void *of, const uint8_t key[32], const Cloud *c);
+    void (*put)(void *of, const uint8_t key[32], const Cloud *c);          // a copy: this one goes
     /// The disk's, for a picture's one moment; null for none. `put_disk` is told how long it took.
     bool (*had_disk)(void *of, const uint8_t key[32], Mem *mem, Cloud *out);
     void (*put_disk)(void *of, const uint8_t key[32], const Cloud *c, double seconds);

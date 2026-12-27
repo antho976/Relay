@@ -358,7 +358,7 @@ FlowDrags walls_dragged(Mem *mem, const Walls *w, Tri3s was, Tri3s now, float st
     for (size_t i = 0; i < all.n; i++) {
         if (near_solid(w, i)) continue;
         // What it touches it drags; what is beside that, less.
-        V3 v, one;
+        V3 v = {{0}}, one;
         float much = 0.6f;
         if (!OWN(i, &v)) {
             size_t q[3] = {i % w->n[0], i / w->n[0] % w->n[1], i / step[2]};
