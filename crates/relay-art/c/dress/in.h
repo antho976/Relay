@@ -38,3 +38,19 @@ Ids dress_rim(Mem *m, Tris tris);
 #define ZEROES(m, list, want) do { SIZED(m, list, want); if ((list).n) memset((list).p, 0, (list).n * sizeof *(list).p); } while (0)
 #define SAME_OF(m, list) ({ __auto_type c_ = (list); __typeof__(c_) o_ = {0}; SIZED(m, o_, c_.n); copy(o_.p, c_.p, c_.n * sizeof *c_.p); o_; })
 #define NO_POINT UINT32_MAX
+/// Threes as one number each, the same for the same three, in the order they are first met: 0, 1, ..
+typedef struct { Book two, three; uint32_t n; } Threes;
+static inline Threes threes_of(Mem *m, size_t about) { return (Threes){book_of(m, about), book_of(m, about), 0}; }
+static inline uint32_t threes_at(Threes *t, uint32_t a, uint32_t b, uint32_t c, bool *is_new) {
+    uint32_t *two = book_at(&t->two, way_key(a, b));
+    if (*two == NO_POINT) *two = (uint32_t)t->two.n - 1;
+    uint32_t *three = book_at(&t->three, way_key(*two, c));
+    *is_new = *three == NO_POINT;
+    if (*is_new) *three = t->n++;
+    return *three;
+}
+static inline bool threes_have(const Threes *t, Tri v) { uint32_t two = book_has(&t->two, way_key(v.v[0], v.v[1])); return two != NO_POINT && book_has(&t->three, way_key(two, v.v[2])) != NO_POINT; }
+static inline Threes threes_among(Mem *m, Tris tris) { Threes t = threes_of(m, tris.n); bool is; for (size_t i = 0; i < tris.n; i++) threes_at(&t, tris.p[i].v[0], tris.p[i].v[1], tris.p[i].v[2], &is); return t; }
+/// Whether a word begins so.
+static inline bool begins(const char *s, const char *with) { return !strncmp(s, with, strlen(with)); }
+static inline V3s v3s_scaled(Mem *m, V3s at, float k) { V3s o = {0}; SIZED(m, o, at.n); for (size_t i = 0; i < at.n; i++) o.p[i] = mul(at.p[i], k); return o; }
