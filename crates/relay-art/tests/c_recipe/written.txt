@@ -62,7 +62,7 @@ print(json.encode(pts), pts)
 a = Asset("SM_Drum")
 a.add(solid.cyl(.3, .9), "Steel")
 a.add(solid.cyl(.1, .95), "Cap")
-a.texture({"Steel": material("steel"), "Cap": material("rubber")}, size=2048, over=[tex.dirt(.3)])
+a.texture({"Steel": tex.like("steel"), "Cap": tex.like("rubber")}, size=2048)
 a.done(lods=[.5], collide="box")
 b = Asset("SM_Drum_Lid")
 b.add(solid.box((1, 1, 1)), "Steel")
@@ -127,3 +127,136 @@ for k in ["car", "hatchback", "pickup", "pickup truck", "truck", "lorry", "motor
     for s in ["clean", "wrecked"]:
         v = forge.vehicle(k, s, tris=6000)
         a.add(v); print(v.mats())
+=====
+# Water, its stones, what falls, steps that are wet, a land with triangles.
+land = world.terrain(300, 40, "valley", seed=4, streams=[{"at": [(-120, 60), (-40, 10), (20, -30), (90, -120)], "width": 7}])
+l = Asset("SM_Vale"); l.add(land.move((0, 0, 1)), "Land"); l.done(tris=100)
+b = Asset("SM_Brook"); b.add(world.water(land)); b.done()
+t = Asset("SM_Pools"); t.add(world.terraces(), mats={"Stone": "Lime", "Water": "Pool", "Falls": "Drop"}); t.done()
+t = Asset("SM_Pools2"); t.add(world.terraces(seed=3)); t.done()
+f = Asset("SM_Fall"); f.add(world.falls(height=20)); f.add(solid.box((1, 1, 1)), "Ice")
+material("Pool", like="ice")
+material("Drip", like="ice")
+material("Zzz", rough=.5)
+=====
+b = Asset("SM_Brook")
+b.add(world.water(world.terrain(300, 40, lake=5)))
+b.add(solid.box((1, 1, 1)), "Stone")
+material("Water", color="#203040")
+=====
+tex.tile("T_Stone", tex.layer(color="#808080"))
+b = Asset("SM_Pools"); b.add(world.terraces())
+tex.tile("T_WaterFoam", tex.layer(color="#808080"))
+=====
+# Leaves: of every kind, needles beside other things, one name for two kinds.
+a = Asset("SM_Trees")
+for i, k in enumerate(["oak", "pine", "spruce", "palm", "dead", "umbrella", "cloud", "giant", "willow", "birch", "poplar", "maple"]):
+    a.add(world.tree(k, seed=i), mats={m: ("L" if m == "Leaves" else "B") + k for m in world.tree(k, seed=i).mats()})
+a.done()
+b = Asset("SM_All")
+for i, k in enumerate(["oak", "pine", "spruce", "palm"]): b.add(world.tree(k, seed=i))
+b.add(world.tree("oak", leaf="needles"), mats={"Leaves": "N1"})
+b.add(world.tree("pine", leaf="maple"), mats={"Leaves": "N2"})
+b.add(world.tree("oak", leaf="none"))
+b.add(world.tree("oak", height=30), mats={"Leaves": "Lpine"})
+c = Asset("SM_One")
+c.add(world.tree("spruce", seed=9), mats={"Leaves": "Mixed"})
+c.add(solid.box((1, 1, 1)), "Mixed")
+c.texture({"Mixed": tex.like("steel")})
+c.add(world.tree("oak", tris=5000))
+material("Mixed", color="#405020")
+material("Lspruce", color="#405020", through=.8)
+material("N2", color="#405020", cut=.5)
+=====
+a = Asset("SM_Plants")
+for i, k in enumerate(["grass", "reed", "meadow", "flowers", "vines", "fern", "moss", "litter"]):
+    a.add(world.plant(k, seed=i) if k not in ("ivy", "vines") else world.plant(k, seed=i))
+=====
+for i, k in enumerate(["grass", "reed", "meadow", "flowers", "vines", "fern", "moss", "litter"]):
+    a = Asset("SM_" + k)
+    a.add(world.plant(k, seed=i), mats={m: k + m for m in world.plant(k, seed=i).mats()})
+    a.done()
+=====
+# Lit windows, street lamps, signs, tents, sacks.
+a = Asset("SM_House"); a.add(world.house(seed=2)); a.add(world.house(seed=3, lit=1))
+b = Asset("SM_Lamp"); b.add(world.prop("lamp"))
+c = Asset("SM_Tent"); c.add(world.prop("tent")); c.add(world.prop("sack"), "Sack")
+=====
+b = Asset("SM_Lamp"); b.add(world.prop("lamp"))
+material("Lamp", glow="#ff8040", power=20)
+a = Asset("SM_House"); a.add(world.house(seed=2)); a.add(solid.box((1, 1, 1)), "Room"); a.add(solid.box((1, 1, 1)), "Curtain")
+=====
+material("Lamp", glow="#ff8040", power=200)
+a = Asset("SM_House"); a.add(solid.box((1, 1, 1)), "Room"); a.add(solid.box((1, 1, 1)), "Curtain")
+=====
+for i, w in enumerate(["bar", "inn", "cafe"]):
+    a = Asset("SM_Sign%d" % i)
+    a.add(world.sign(word=w), mats={m: ("Zed" if i == 0 else "Abc" if i == 1 else "Mid") if m == world.sign(word=w).mats()[-1] else m for m in world.sign(word=w).mats()})
+a.add(solid.box((1, 1, 1)), "Mid")
+material("Abc", glow="#20ff40")
+material("Zed", color="#204040")
+=====
+a = Asset("SM_Sign"); a.add(world.sign(word="bar"))
+b = Asset("SM_Sign2"); b.add(world.sign(word="tavern-9"))
+print(world.sign(word="bar").mats())
+=====
+a = Asset("SM_Sign"); a.add(world.sign(word="bar")); a.texture({m: tex.like("steel") for m in world.sign(word="bar").mats()})
+=====
+a = Asset("SM_Tower"); a.add(world.castle(seed=2)); a.add(world.castle("tower", seed=3) if False else world.castle(seed=4)); a.add(solid.box((1, 1, 1)), "Heart")
+b = Asset("SM_Tree"); b.add(world.tree("giant", heart=.4)); print(world.tree("giant", heart=.4).mats(), world.castle(seed=2).mats())
+=====
+# What paint says of a material, and what needs a set of its own.
+a = Asset("SM_Lot")
+for m in ["Glass", "Velvet", "Skin", "Flame", "Cloth", "Steel", "Silk", "Leaf"]: a.add(solid.box((1, 1, 1)), m)
+a.texture({"Glass": tex.like("glass"), "Velvet": tex.like("velvet", color="#602030"), "Skin": tex.layer(color="#c09070", grain="skin"), "Cloth": tex.like("wool"), "Steel": tex.like("steel"), "Leaf": tex.like("leather"), "Stel": tex.like("steel")}, size=1024)
+material("Flame", glow="#ff9040", power=20)
+material("Cloth", like="silk")
+material("Silk", sheer=.5)
+material("Leaf", cut=.4, glow="#304050")
+material("Steel", glow="#304050")
+a.done()
+b = Asset("SM_Bare")
+b.add(solid.box((1, 1, 1)), "Glass")
+b.add(solid.box((1, 1, 1)).cut(solid.box((.5, .5, 2)), inside="Inner"), "Steel") if False else b.add(solid.box((1, 1, 1)), "Steel", inside="Inner")
+b.texture({"Glass": tex.like("glass"), "Inne": tex.like("steel")}, sets={"Pane": ["Glass"]})
+=====
+a = Asset("SM_Lot")
+for m in ["Glass", "Steel"]: a.add(solid.box((1, 1, 1)), m)
+a.texture({"Glass": tex.like("glass"), "Steel": tex.like("steel")}, sets={"Both": ["Glass", "Steel"]})
+material("Glass", glass=1)
+=====
+a = Asset("SM_Lot")
+a.add(solid.box((1, 1, 1)), "M_Glass é")
+a.add(solid.box((1, 1, 1)), "Steel")
+a.texture({"M_Glass é": tex.like("glass"), "Steel": tex.like("steel")}, size=256)
+material("M_Glass é", glass=1)
+b = Asset("SM_Lamp")
+b.add(solid.box((1, 1, 1)), "M_Old Flame"); b.add(solid.box((1, 1, 1)), "Steel")
+b.texture({"Steel": tex.like("steel")})
+material("M_Old Flame", power=20)
+=====
+a = Asset("SM_Car"); a.add(forge.vehicle("car", color="#804020")); a.done()
+b = Asset("SM_Truck"); b.add(forge.vehicle("truck", state="wrecked", texture=False, second="#203040")); b.done()
+c = Asset("SM_Ship"); c.add(forge.vehicle("ship", state="dirty")); c.texture({"Wood": tex.like("wood")})
+material("Rubber", color="#804020")
+=====
+a = Asset("SM_Drum")
+a.add(solid.cyl(.3, .9), "Steel")
+a.texture({"Steel": tex.like("steel")}, size=2048)
+a.done(lods=[.5], collide="box")
+material("Steel", coat=.5, glow="#201008")
+effect("NS_Bang", "explosion", size=3, bursts="SM_Drum")
+=====
+a = Asset("SM_Signs")
+for i, w in enumerate(["bar", "inn", "cafe", "motel"]):
+    own = ["Zed", "Abc", "Mid", "Ab"][i]
+    a.add(world.sign(word=w), mats={m: own if m in ("Letters", "Glow", "Neon", "Tubes") else m for m in world.sign(word=w).mats()})
+    print(world.sign(word=w).mats())
+a.done()
+=====
+# What moves is no figure that wears something.
+m = physics.sim("AN_Fall")
+d = Asset("SM_Drum"); d.add(solid.cyl(.3, .9), "Steel"); d.done()
+material("Steel", coat=.4)
+material("AN_Fall", rough=.4)
+v = Asset("SM_Car"); v.add(forge.vehicle("car")); v.done()

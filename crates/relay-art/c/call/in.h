@@ -118,6 +118,8 @@ typedef struct { CallLot *p; size_t n, cap; } CallLots;
 void call_lot(Star *s, CallLots *all, Text name, RShape shape);
 CallKit call_joined(Star *s, const CallLots *all);
 
+bool call_settled(Star *s, CallWrong *wrong);                  // settle.c
+
 // ---- what each file gives a recipe
 /// Methods of a solid that model.c has; solid.c's table holds them all.
 Val call_on_array(CALL_ARGS), call_on_add(CALL_ARGS), call_on_around(CALL_ARGS), call_on_along(CALL_ARGS), call_on_scatter(CALL_ARGS), call_on_rivets(CALL_ARGS), call_on_lattice(CALL_ARGS),

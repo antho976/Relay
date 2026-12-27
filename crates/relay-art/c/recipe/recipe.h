@@ -147,7 +147,12 @@ static inline bool recipe_alike(Text a, Text b) { return a.n == b.n && (!a.n || 
 // ---- what a shape is, asked of its description alone (shape.c)
 const RGrown *recipe_grown(const RShape *s);                    // world::grown: what it was grown as, however it was moved since
 bool recipe_open(const RShape *s);                              // world::open: one may go into it
-bool recipe_leafy(const RShape *s);                             // whether world::leafy has a stuff for it
+const char *recipe_leafy(const RShape *s);                      // world::leafy: the ready stuff its leaves are of, or NULL
+RLeafageOpt recipe_leafage(const RShape *s);                    // world::leafage
+bool recipe_watery(const RShape *s, bool *falls);               // world::watery
+const char *recipe_stony(const RShape *s);                      // world::stony, or NULL
+bool recipe_shines(const RShape *s);                            // world::shines
+bool recipe_large(const RShape *s);                             // world::large
 double recipe_shade(const RShape *s);                           // world::shade
 RUv recipe_uv(const RShape *s);                                 // model::uv_of
 bool recipe_is_fine(const RShape *s);                           // sculpt::is_fine

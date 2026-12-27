@@ -2,9 +2,10 @@
 // an agent can add its own to, as a recipe holds them (c/recipe). Sizes are the real ones, in metres, so a thing twice as large gets more
 // grain and not larger grain. Each has tone, roughness and height at three scales or more (the block, the hand, the grain).
 #pragma once
+#include "mats/names.h"
 #include "recipe/recipe.h"
 
-/// What every ready material may be told. What is not there (`is` false) is its own way.
+/// What every ready material may be told; c/call's `CallLook` has the same in the same order. What is not there (`is` false) is its own way.
 typedef struct {
     RTextOpt kind;          // which stone, wood or clay: `mats_kinds`
     RD3Opt color;
@@ -16,14 +17,14 @@ typedef struct {
     uint32_t seed;
     RRealOpt rust;          // on iron and steel; the green or brown on copper, brass and bronze
     double heat;            // the colours fire leaves on steel
-    Text weave, under;      // cloth: `mats_weaves`; what shows where paint is gone: another material's name
     RRealOpt boards;        // wood: how wide the boards are that a wide thing is joined of, in metres; 0 for one of a piece
+    Text weave, under;      // cloth: `mats_weaves`; what shows where paint is gone: another material's name
 } MatsLook;
 /// As it is when nothing is said.
 MatsLook mats_usual(void);
 
-enum { MATS_NAMES = 62, MATS_WEAVES = 9, MATS_MARKS = 11, MATS_KINDS = 6 };
-extern const char *const mats_names[MATS_NAMES], *const mats_weaves[MATS_WEAVES];
+enum { MATS_WEAVES = 9, MATS_MARKS = 11, MATS_KINDS = 6 };
+extern const char *const mats_weaves[MATS_WEAVES];
 /// What a tool that works a shape says of it, point by point (mesh layers `mark:<name>`), and the ready materials read.
 extern const char *const mats_marks[MATS_MARKS];
 /// What `kind=` may be, by material.
@@ -50,3 +51,35 @@ RLayers mats_sewn(Mem *m, const MatsSewn *w, D3 dark);
 /// and seed count. And what a crust is on the skin it grows out of.
 bool mats_grown(Mem *m, Text kind, const MatsLook *l, RLayers *out);
 void mats_crusted(Mem *m, RD3Opt color, uint32_t seed, RLayers *out);
+
+// ---- src/tex/words.rs: one word for a stuff wherever it is said, in large or small letters
+/// The coats of anything there is a word for: a name of `mats_names`, a word people use for one of them in a colour, or a word of
+/// `stuff_names`. What the word says of its colour gives way to what the call says. False: there is none.
+bool mats_paint(Mem *m, Text name, const MatsLook *l, RLayers *out);
+/// What a material said to be like it is.
+bool mats_stuff(Mem *m, Text name, RStuff *out);
+/// The fine tile that is on it (stuff/grain.h); -1 for no such word.
+int mats_tile(Mem *m, Text name);
+/// Every word there is a paint for.
+RTexts mats_all(Mem *m);
+/// The paint of what a garment brings along, told by its own name: `Wool_8e2622`, a stuff in a colour; `Wool_8e2622_c9a24a`, that with lace
+/// of the second sewn in from its edges; `Coat_laced_c9a24a`, what `Coat` is painted with, laced so; `Braid_c9a24a`, all lace.
+bool mats_named(Mem *m, Text name, const RTextMats *told, RLayers *out);
+/// A colour by its name as people say it of cloth, or `#rrggbb`: six letters without the #. Not there: it is none.
+RTextOpt mats_dyed(Mem *m, Text s);
+/// What ready-made shoes and gloves bring besides what they are asked to be of, painted.
+RTextMats mats_stock(Mem *m);
+/// A cloth as it falls (src/cloth/mod.rs, `FABRICS`) and how thick it is, metres.
+typedef struct { const char *name; RFabric is; double thick; } MatsFabric;
+enum { MATS_FABRICS = 14 };
+extern const MatsFabric mats_fabrics[MATS_FABRICS];
+/// How it falls, when the word is one for a cloth; NULL for none.
+const MatsFabric *mats_fabric(Mem *m, Text name);
+/// Why a word is no `fabric=`, after the words `what`.
+Text mats_no_fabric(Star *s, Mem *m, Text name, const char *what);
+
+// ---- src/tex/mod.rs
+/// The same shape with nothing on it a normal map can show: no bevels, no smoothing, no lumps. What it has in common with `s` they share.
+RShape mats_plainer(Mem *m, const RShape *s);
+/// The same asset of such shapes.
+void mats_lighter(Mem *m, const RAssetRecipe *a, RAssetRecipe *out);

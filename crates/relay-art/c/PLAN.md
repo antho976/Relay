@@ -75,6 +75,9 @@ What planted bugs showed (27 Dec): reading a freed list and reading leftovers in
 | mesh: points and faces, weld, triangles, edges, report, winding, the four trees | 2,870, and 1,080 of earcutr | mesh/, base/vec, base/sort | 862 meshes of the recipes (14.5 million faces), and made up ones: 24 million answers, bit for bit | clean | weld 53 to 88 %, trees 63 to 107 %, nearest 92 to 106 %, rays 80 to 89 %, wide rays 97 to 111 % |
 | star: the recipe language | crates starlark, starlark_syntax | star/ | 96 recipes (stand-ins for the tool's calls), 1,214 small programs, 200,000 made or spoilt: the same but for what tests/c_star.rs names and counts | clean | saint.star 79 %, sculpt.star 106 % (0.1 ms), the other 16 recipes less than the Rust, a loop-heavy program 111 % |
 | stuff: the special surfaces: grain, scans, boards, bricks, seams, leaves, water, ready grounds and stuffs, covers, faces, persons' and beasts' coats, hides, skins' marks, ornament; a recipe's coats to what paints | 5,607 | stuff/, other/webp | fine tiles, scans, leaves, 105,688 coats of beasts, 22,442 of persons, 5.3 million numbers of skins, 1,673 panels; whole pictures of the recipes, every ready stuff, 10 ornaments, 79 tiles, 4 beasts, 3 persons, each painted anew with other colours and heights: bit for bit | clean | whole pictures, one thread and six: recipes 58 and 57 %, ready stuffs 76 and 62 %, ornament 56 and 64 %, persons 57 and 72 % of the Rust's time |
+| paint: textures' machinery: UV layout and packing, baking, painting, what is kept, files, tiles, pictures of models | 5,300 of src/tex, src/shelf.rs and src/cache.rs as far as they need it | paint/ | layouts of 2.5 million faces, 32 whole ways through with every file (.png, .dds), 184 tiles, 872 pictures of models, the disk with 163 spoilt files, bit for bit | its runs clean; names.sh: `face_` is of mesh and of stuff | whole sets of textures.star and world.star, one thread 57 and 44 %, eight 65 and 71 %; tangents 32 %, tiles 24 to 60 %, layouts 103 % (a busy machine), pictures of models 60 %; small models on eight threads the first time 93 to 189 %, still to be mended |
+| mats: the ready materials, the words for a stuff, checks of pictures | 2,400: src/tex/mats, words, check, rig/graft/paint.rs | mats/ | 6,829 materials, 1,009 words, 53,651 findings, word for word | clean | 15 us a material, the Rust 5: a recipe asks for some tens |
+| recipe, call: what a recipe says, and what it can call (starlib, star_physics, _solid, _model, _tex, _vehicle, _room, _world; `eval`; the cache's keys) | 7,280, and what they use of world, tex, room, vehicle | recipe/, call/, other/blake3 | the finished recipe, settled and not, as `{:?}`, as JSON and its keys: 68 of the repository's 96 recipes (21 want Figure, 7 tex.cover), 3,741 quoted or made ones, 52 written for it; 94,935 wrong uses the same words and place | clean | one thread about 70 % of the Rust's time; eight 107 % at best on a busy machine (81 to 243 %): to be read again on a quiet one |
 
 Where mesh is not the Rust, on purpose: a mesh with places that are not there is refused by `mesh_wrong` (the Rust stops at it); a face of
 five corners or more whose corners are no numbers is cut as a fan (the Rust's cutter stops); a point as far off as cells can be
@@ -84,6 +87,18 @@ Where stuff is not the Rust, on purpose: ornament, strokes and what is strewn on
 the whole program (the Rust keeps 192 MB of ornament); pictures of leaves are drawn anew each time they are asked for; all scans a painting asks for
 are unpacked before its first pixel, by all its threads. Until the bodies' types are there (LATER in recipe/said.def) two beasts, or two skins'
 marks, have the same words, so one model can hold one of each.
+
+Where paint is not the Rust, on purpose: kept files are in a format of the C's own, under other names, so neither reads the other's, and they are
+written at once and not by a thread beside; a mesh that is not of triangles, a size outside 1 to 32768 and a packing of what is no number are refused with a reason (the
+Rust stops); an edge so long that its rim covers over 2^26 cells is no rim, nor is one drawn in a layout's picture; stopping is told by a flag; sets are painted one after
+another, each with all threads. Not here: `lighter` and `plainer` (they change a recipe's shapes), `Maps::put` (pictures inside a .glb), waiting
+for memory another call uses (src/mem.rs), src/jobs.rs (the service's), and `words::fabric` (the cloth's).
+
+Where recipe and call are not the Rust, on purpose: a loop that never ends is told at the statement the C is at (star's own count, not the
+Rust's bytecode); of several names equally near a misspelt one, "did you mean" takes the first in the order of the table (the Rust's comes
+from a hash table's). A call that is not in C yet ends the recipe with "not in C yet: " and its name. What a call asks of paints, rooms,
+fonts and the like is handed in (`CallHelp` in call/call.h). When stuff/ is here, `stuff_like` answers one of those, and
+`water_settle` and `stuff_settle` take the place of `water` and `made_of` in call/settle.c, which are the same rules written twice.
 
 ## Later (ideas, not now)
 - Of two beasts painted in one stuff the places keep what the first said (`Batch.hides` goes by the row alone). The same in both.
