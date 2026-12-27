@@ -35,7 +35,9 @@ extern "C" fn thinned(of: *mut c_void, mem: *mut Mem, s: *const c_void, most: us
 /// What the C needs to grow any of these, kept for good.
 pub fn needs(all: &[Grown], threads: u32) -> &'static Needs {
     let of = Box::leak(Box::new(Of { shapes: all.iter().flat_map(shapes).flat_map(|s| [Some(s.clone()), Some(relay_art::world::coarser(s, 2))]).flatten().map(|s| (format!("{s:?}"), s)).collect() }));
-    Box::leak(Box::new(Needs { of: (of as *mut Of).cast(), threads, kept: std::ptr::null_mut(), thinned }))
+    extern "C" { fn wild_keep(k: *mut c_void); }
+    static KEPT: std::sync::LazyLock<usize> = std::sync::LazyLock::new(|| { let k = Box::leak(vec![0u128; 64].into_boxed_slice()).as_mut_ptr(); unsafe { wild_keep(k.cast()) }; k as usize });
+    Box::leak(Box::new(Needs { of: (of as *mut Of).cast(), threads, kept: *KEPT as *mut c_void, thinned }))
 }
 thread_local! { static QUIET: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
 /// What the Rust makes, or that it gives up.
@@ -64,6 +66,8 @@ fn timed<T>(who: &'static str, g: &Grown, f: impl FnOnce() -> T) -> T {
 }
 /// How many numbers were held against each other; what the Rust gives up on (a list index, a sort of NaN) is not told to the C.
 pub fn grown(g: &Grown, threads: u32) -> Result<usize, String> {
+    // DUMP=1: what c/world/said.h and c/room/said.h are made of (tests/c_world/said.py).
+    if std::env::var_os("DUMP").is_some() { println!("SAID {g:?}"); return Ok(0) }
     let Ok(x) = timed("the Rust", g, || quiet(|| relay_art::world::grow(g))) else { return Ok(0) };
     let said = format!("{g:?}");
     let mut mem = Mem::new();

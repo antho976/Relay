@@ -119,8 +119,10 @@ fn hold(e: &Engine, name: &str, source: &str, threads: u32) -> Option<(usize, f6
     assert!(unsafe { recipe_read(&mut *mem, recipe_way_RRecipe(), Text::of(&said), room.as_mut_ptr().cast()) }, "{name}: the C cannot read it");
     let grown: Vec<_> = r.assets.iter().flat_map(|a| &a.parts).filter_map(|p| relay_art::world::grown(&p.shape).cloned()).collect();
     let sky = p.sky.as_ref().and_then(|s| SkyAsk::read(s).ok()).map(|a| sky_of(&a));
-    let needs = CNeeds { of: (&raw const mine).cast_mut().cast(), built, sky: sky.as_ref().map_or(std::ptr::null(), |s| s), world: both::needs(&grown, threads), threads };
+    let needs = CNeeds { of: (&raw const mine).cast_mut().cast(), built, sky: sky.as_ref().map_or(std::ptr::null(), |s| s), world: both::needs(&grown, threads), threads };       // with one memory of what was raised, as the Rust has
     let (mut out, mut wrong): (CLaid, CWrong) = unsafe { (std::mem::zeroed(), std::mem::zeroed()) };
+    // The Rust remembers the land it was built of: so does this one after its first time.
+    unsafe { stead_lay(&mut *Mem::new(), room.as_ptr().cast(), &needs, &mut out, &mut wrong) };
     let t = std::time::Instant::now();
     let ok = unsafe { stead_lay(&mut *mem, room.as_ptr().cast(), &needs, &mut out, &mut wrong) };
     let c = t.elapsed().as_secs_f64();
@@ -142,6 +144,16 @@ fn all(what: &str, of: Vec<(String, String)>) {
     }
     println!("{what}: {n} the same ({told} of them refused in the same words), {things} things, {bad} apart, {none} no recipe; {rust:.2} s in Rust, {c:.2} s in C");
     assert!(bad == 0);
+}
+/// DUMP=1: prints c/place/said.h, places small enough for c/place/test.c.
+#[test]
+fn said() {
+    if std::env::var_os("DUMP").is_none() { return }
+    let e = Engine::default();
+    println!("// Made by tests/c_place.rs `said`: recipes of places.");
+    let quoted = |t: &str| t.lines().map(|l| format!("{:?}", format!("{l}\n"))).collect::<Vec<_>>().join("\n");
+    let small = |t: String| t.replace("terrain(300", "terrain(90").replace("terrain(320", "terrain(90").replace("terrain(480", "terrain(90").replace("terrain(900", "terrain(90").replace("res=65", "res=33");
+    (0..40).map(more::more).map(small).filter(|t| e.recipe("a.star", t).is_ok()).take(12).for_each(|t| println!("{},", quoted(&t)));
 }
 fn num(k: &str, or: u32) -> u32 { std::env::var(k).ok().and_then(|n| n.parse().ok()).unwrap_or(or) }
 

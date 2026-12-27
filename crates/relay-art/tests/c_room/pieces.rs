@@ -32,6 +32,7 @@ impl Drop for Kept { fn drop(&mut self) { unsafe { wild_forget(self.p()) } } }
 
 pub fn piece(p: &Piece, level: u8) -> Result<usize, String> {
     let said = format!("{p:?}");
+    if std::env::var_os("DUMP").is_some() { println!("SAID {said}"); return Ok(0) }
     let Ok((x, mats, covers)) = quiet(|| (room::split(p), room::mats(p), soft::covers(p))) else { return Ok(0) };
     let mut mem = Mem::new(); let mut raw = vec![0u128; 64];
     let bad = |e: String| format!("{e}\n    {said}");
