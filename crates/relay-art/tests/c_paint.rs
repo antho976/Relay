@@ -593,6 +593,9 @@ fn sheet_c(t: &Texture, k: &mut field::Kept) -> CSheet {
 fn leak<T>(x: T) -> &'static T { Box::leak(Box::new(x)) }
 /// What the parts above find for each picture of a model, from the Rust: as `lay` in src/tex/mod.rs comes to it.
 fn hosts(x: &Thing, t: &Texture) -> Vec<&'static host::Host<'static>> {
+    // The fine tiles are drawn once a program, and the C has them from the Rust: whoever asked first would pay for both (3 s).
+    static DRAWN: std::sync::Once = std::sync::Once::new();
+    DRAWN.call_once(|| relay_art::tex::grain::ready(&(1..=255).collect::<Vec<u8>>()));
     let (f, t) = (leak(x.f.clone()), leak(t.clone()));
     let names: Vec<String> = x.high.as_ref().map_or(&f.mats, |h| &h.1).clone();
     let whose: Vec<Option<usize>> = f.mats.iter().map(|n| t.sets.iter().position(|s| s.mats.contains(n)).map(|i| i + 1).or_else(|| t.mats.iter().any(|m| m.0 == *n).then_some(0))).collect();
@@ -1022,4 +1025,56 @@ fn checks_of_pictures_are_the_same() {
         n += hold(&format!("file {i}"), &check::check_file(&glb, &rules), &unsafe { mats_check_file(&mut *mem, glb.as_ptr(), glb.len(), &cr) });
     }
     println!("{n} findings the same");
+}
+
+/// How long whole ways take, each by turns and several times: the least of each. `MANY` rounds, `ONLY` c or rust.
+#[test]
+#[ignore = "a reading of time"]
+fn speed_of_small_models() {
+    let rounds: usize = std::env::var("MANY").map_or(7, |m| m.parse().unwrap());
+    let late = std::env::var("LATE").is_ok();       // the C goes second in the first round
+    let only = std::env::var("ONLY").unwrap_or_default();
+    for (what, all) in [("ready stuffs", things(&every_stuff(), "stuffs")), ("coats by lot", wild_things(7))] {
+        for threads in std::env::var("THREADS").map_or(vec![1u32, 8], |t| t.split(',').map(|t| t.parse().unwrap()).collect()) {
+            let (mut sum, mut once, mut worst) = ([0.; 2], [0.; 2], (0., String::new()));
+            let pool = rayon::ThreadPoolBuilder::new().num_threads(threads as usize).build().unwrap();
+            for x in &all {
+                let hosts = hosts(x, &x.t);
+                let first = leak(host::Host { found: host::found(hosts[0].ask), ask: hosts[0].ask, kept: Default::default(), more: hosts });
+                let t = leak(x.t.clone());
+                let k = leak(std::cell::RefCell::new(field::Kept::default()));
+                let sheet = sheet_c(t, &mut k.borrow_mut());
+                let stuffs = host::stuffs(first);
+                let (g, h) = (give(&x.f.mesh), x.high.as_ref().map(|h| give(&h.0)));
+                let names = |n: &[String]| -> Vec<*const c_char> { n.iter().map(|n| k.borrow_mut().text(n)).collect() };
+                let (mats, high, name) = (names(&x.f.mats), x.high.as_ref().map_or(Vec::new(), |h| names(&h.1)), names(&[x.f.name.clone()])[0]);
+                let ch = h.as_ref().map(|h| CSheetHigh { mesh: &h.m, names: List::of(&high), own: x.own, later: std::ptr::null() });
+                let mut least = [f64::MAX; 2];
+                for round in 0..rounds { for who in if round % 2 == usize::from(late) { [1, 0] } else { [0, 1] } {
+                    if who == 0 && only != "c" {
+                        let (mut f, kept, high) = (x.f.clone(), relay_art::tex::Kept::default(), x.high.clone());
+                        let at = Instant::now();
+                        pool.install(|| relay_art::tex::apply(&mut f, high, x.own, t, x.shade, &kept)).unwrap();
+                        let took = at.elapsed().as_secs_f64(); if round == 0 { once[0] += took } least[0] = took.min(least[0]);
+                    }
+                    if who == 1 && only != "rust" {
+                        let kept = unsafe { sheet_kept_new(std::ptr::null_mut()) };
+                        let with = CWith { stuffs: &stuffs, kept, stop: std::ptr::null(), threads };
+                        let mut m = Mem::new();
+                        let (mut mesh, mut cmats) = (unsafe { both::c::mesh_copy(&mut *m, &g.m) }, List::of(&mats));
+                        let mut out: CMaps = unsafe { std::mem::zeroed() };
+                        let at = Instant::now();
+                        let why = unsafe { sheet_apply(&mut *m, name, &mut mesh, &mut cmats, ch.as_ref().map_or(std::ptr::null(), std::ptr::from_ref), CSheetPaint { t: &sheet, of: std::ptr::null(), real: std::ptr::null() }, x.shade, &with, &mut out) };
+                        let took = at.elapsed().as_secs_f64(); if round == 0 { once[1] += took } least[1] = took.min(least[1]);
+                        assert!(why.is_null());
+                        drop(m);
+                        unsafe { sheet_kept_done(kept) }
+                    }
+                } }
+                (0..2).for_each(|k| sum[k] += least[k]);
+                if least[1] / least[0] > worst.0 { worst = (least[1] / least[0], format!("{} {:.0} against {:.0} ms", x.name, least[1] * 1e3, least[0] * 1e3)) }
+            }
+            println!("{what}, {} models, {threads} threads, the least of {rounds}: Rust {:.0} ms, C {:.0} ms; the worst of them {:.2}: {}; the first round Rust {:.0} ms, C {:.0} ms", all.len(), sum[0] * 1e3, sum[1] * 1e3, worst.0, worst.1, once[0] * 1e3, once[1] * 1e3);
+        }
+    }
 }

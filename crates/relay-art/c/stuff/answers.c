@@ -29,7 +29,7 @@ typedef struct {
 } StuffFound;
 
 /// A word that outlives the painting that said it.
-static const char *lasting(Mem *m, const char *s) { Bytes b = {0}; bytes_put(m, &b, s, strlen(s) + 1); return (const char *)b.p; }
+static const char *lasting(Mem *m, const char *s) { size_t n = strlen(s) + 1; Bytes b = {0}; SIZED(m, b, n); copy(b.p, s, n); return (const char *)b.p; }
 static uint32_t kind_of(const Field *f) { return f->is == F_ABOVE ? ((const What *)f->what)->is : 0; }
 static const uint32_t *by_face(const Mesh *m, const char *name) {
     const Layer *l = mesh_layer(m, name);
@@ -318,9 +318,9 @@ static void run_any(void *of, const void *what, Batch *b, const Scene *s, Floats
         case STUFF_SCAN: run_scan(what, b, s, out); return;
         case STUFF_ORNAMENT: run_ornament(o, what, b, s, out); return;
         case STUFF_SEWN: run_sewn(o, what, b, out); return;
-        case STUFF_FACE: { const FaceAsk *a = what; face_run(a->of, a->is, b->p, out); return; }
-        case STUFF_HAIRS: { const HairsAsk *a = what; face_hairs(a->of, a->much, a->length, a->seed, b->p, b->n, b->px, out); return; }
-        case STUFF_UNDER: face_under(((const UnderAsk *)what)->of, b->p, out); return;
+        case STUFF_FACE: { const FaceAsk *a = what; facial_run(a->of, a->is, b->p, out); return; }
+        case STUFF_HAIRS: { const HairsAsk *a = what; facial_hairs(a->of, a->much, a->length, a->seed, b->p, b->n, b->px, out); return; }
+        case STUFF_UNDER: facial_under(((const UnderAsk *)what)->of, b->p, out); return;
         case STUFF_VISAGE: run_visage(o, what, b, s, out); return;
         case STUFF_HIDE: { const HideAsk *a = what; marked_run(a->of && a->kit->marked ? a->kit->marked(a->kit->bodies, a->of) : NULL, a->is, b, out); return; }
         case STUFF_PELT: run_pelt(o, what, b, out); return;

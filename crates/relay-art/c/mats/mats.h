@@ -69,3 +69,17 @@ bool mats_named(Mem *m, Text name, const RTextMats *told, RLayers *out);
 RTextOpt mats_dyed(Mem *m, Text s);
 /// What ready-made shoes and gloves bring besides what they are asked to be of, painted.
 RTextMats mats_stock(Mem *m);
+/// A cloth as it falls (src/cloth/mod.rs, `FABRICS`) and how thick it is, metres.
+typedef struct { const char *name; RFabric is; double thick; } MatsFabric;
+enum { MATS_FABRICS = 14 };
+extern const MatsFabric mats_fabrics[MATS_FABRICS];
+/// How it falls, when the word is one for a cloth; NULL for none.
+const MatsFabric *mats_fabric(Mem *m, Text name);
+/// Why a word is no `fabric=`, after the words `what`.
+Text mats_no_fabric(Star *s, Mem *m, Text name, const char *what);
+
+// ---- src/tex/mod.rs
+/// The same shape with nothing on it a normal map can show: no bevels, no smoothing, no lumps. What it has in common with `s` they share.
+RShape mats_plainer(Mem *m, const RShape *s);
+/// The same asset of such shapes.
+void mats_lighter(Mem *m, const RAssetRecipe *a, RAssetRecipe *out);

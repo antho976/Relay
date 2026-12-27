@@ -17,9 +17,9 @@ extern "C" {
     fn recipe_way_RUnder() -> *const Way;
     fn recipe_way_RVisage() -> *const Way;
     fn recipe_way_RDrawn() -> *const Way;
-    fn face_run(f: *const c_void, is: u32, p: L<V3>, out: L<f32>);
-    fn face_hairs(f: *const c_void, much: f32, long: f32, seed: u32, p: L<V3>, n: L<V3>, px: f32, out: L<f32>);
-    fn face_under(u: *const c_void, p: L<V3>, out: L<f32>);
+    fn facial_run(f: *const c_void, is: u32, p: L<V3>, out: L<f32>);
+    fn facial_hairs(f: *const c_void, much: f32, long: f32, seed: u32, p: L<V3>, n: L<V3>, px: f32, out: L<f32>);
+    fn facial_under(u: *const c_void, p: L<V3>, out: L<f32>);
     fn growth_ground(m: *mut CMem, h: *const CHead, threads: u32) -> *const c_void;
     fn visage_strokes(m: *mut CMem, d: *const c_void, g: *const c_void) -> *const c_void;
     fn visage_drawn(s: *const c_void) -> usize;
@@ -64,7 +64,7 @@ fn a_face_is_read_the_same() {
         for (k, is) in ALL.iter().enumerate() {
             let rust: Vec<f32> = p.iter().map(|p| is.at(f, *p)).collect();
             let mut out = vec![9f32; p.len()];
-            unsafe { face_run(c, k as u32, l(&p), l(&out)) };
+            unsafe { facial_run(c, k as u32, l(&p), l(&out)) };
             std::hint::black_box(&mut out);
             same(&format!("{} {is:?}", h.kind), &rust, &out);
             some[k] += rust.iter().filter(|x| **x > 0. && **x < 1.).count();
@@ -73,7 +73,7 @@ fn a_face_is_read_the_same() {
             let (much, long, seed) = (d.unit() * 1.4, d.unit() * 0.004, d.next());
             let rust: Vec<f32> = p.iter().zip(&n).map(|(p, n)| skin::stubble(f, much, long, seed, *p, *n, px)).collect();
             let mut out = vec![9f32; p.len()];
-            unsafe { face_hairs(c, much, long, seed, l(&p), l(&n), px, l(&out)) };
+            unsafe { facial_hairs(c, much, long, seed, l(&p), l(&n), px, l(&out)) };
             std::hint::black_box(&mut out);
             same("hairs", &rust, &out);
             some[12] += rust.iter().filter(|x| **x > 0.).count();
@@ -86,7 +86,7 @@ fn a_face_is_read_the_same() {
             let c = of(&mut m, unsafe { recipe_way_RUnder() }, &u);
             let rust: Vec<f32> = q.iter().map(|p| u.at(*p)).collect();
             let mut out = vec![9f32; q.len()];
-            unsafe { face_under(c, l(&q), l(&out)) };
+            unsafe { facial_under(c, l(&q), l(&out)) };
             std::hint::black_box(&mut out);
             same("underwear", &rust, &out);
             some[13] += rust.iter().filter(|x| **x > 0.).count();

@@ -6,8 +6,10 @@
 #include "recipe/recipe.h"
 
 static inline void *made_copy(Mem *m, const void *of, size_t n, size_t size) {
-    size_t cap = 0;
-    void *p = mem_grow(m, NULL, &cap, n ? n : 1, size);
+    // As bytes, so that it is as long as it is: a list to be begun gets room for sixteen things.
+    size_t cap = 0, bytes;
+    if (__builtin_mul_overflow(n ? n : 1, size, &bytes)) give_up("a list longer than memory");
+    void *p = mem_grow(m, NULL, &cap, bytes, 1);
     copy(p, of, n * size);
     return p;
 }
