@@ -945,3 +945,81 @@ fn pictures_of_models_are_the_same() {
     }
     println!("{many} pictures of {} models, {} MB the same; lit: Rust {:.2} s, C {:.2} s", all.len(), n >> 20, time[0], time[1]);
 }
+
+#[repr(C)] struct CRules { name: *const c_char, texels: [f32; 2], texture_max: u32, texture_mb: f32 }
+#[repr(C)] #[derive(Clone, Copy)] struct CFinding { check: *const c_char, error: bool, message: *const c_char, fix: *const c_char }
+#[repr(C)] struct CTold { of: *const u8, told: extern "C" fn(*const u8, *const c_char) -> bool, color: extern "C" fn(*const u8, *const c_char) -> V3 }
+extern "C" {
+    fn mats_check(m: *mut Mem, maps: *const CMaps, rules: *const CRules, tile: bool, told: CTold) -> List<CFinding>;
+    fn mats_check_file(m: *mut Mem, glb: *const u8, n: usize, rules: *const CRules) -> List<CFinding>;
+}
+extern "C" fn is_told(_: *const u8, n: *const c_char) -> bool { text(n).ends_with('t') }
+extern "C" fn its_color(_: *const u8, n: *const c_char) -> V3 { relay_art::render::material::by_name(&text(n)).color }
+#[test]
+fn checks_of_pictures_are_the_same() {
+    use relay_art::check::{Finding, Severity};
+    use relay_art::tex::check;
+    let base = relay_art::tex::tile(&relay_art::tex::Tile { name: "Oak".into(), size: 16, metres: 1., layers: Vec::new(), green: relay_art::tex::Green::Unreal, out: relay_art::tex::Out::Glb, span: Default::default() });
+    let mut rules = relay_art::check::Config::default().defaults;
+    let mut r = Rng(8);
+    let r = &mut r;
+    let hold = |what: &str, want: &[Finding], c: &List<CFinding>| -> usize {
+        let want: Vec<_> = want.iter().map(|f| (f.check.to_string(), matches!(f.severity, Severity::Error), f.message.clone(), f.fix.clone())).collect();
+        for (a, f) in want.iter().zip(c.get()) { assert_eq!(*a, (text(f.check), f.error, text(f.message), text(f.fix)), "{what}") }
+        assert_eq!(want.len(), c.n, "{what}");
+        want.len()
+    };
+    let mut n = 0;
+    let names = ["Oak_wood", "Glass", "\u{212a}nit wool", "Brass", "Lace_a", "RustyIron", "Sock", "Thing", "Boot", "Steelwood", "Bread\u{e9}", "Lamplight", ""];
+    let lot = |r: &mut Rng| -> f32 { match r.next() % 8 { 0 => 0., 1 => 1., 2 => f32::from_bits(r.next() << 6), 3 => 1234567.9, 4 => 1e-7 * r.f(), 5 => (r.f() * 100.).round() / 100., 6 => r.f() * 4000., _ => r.f() } };
+    for i in 0..4000 {
+        rules.name = ["prop", "hero"][i % 2].into();
+        rules.texels = [lot(r), lot(r)];
+        rules.texture_max = [512, 2048, 4096][i % 3];
+        rules.texture_mb = lot(r);
+        let mut one = |r: &mut Rng| {
+            let mut m = base.clone();
+            m.size = 1 << (r.next() % 14);
+            m.material = names[(r.next() % 13) as usize].into();
+            let s = &mut m.said;
+            (s.overlaps, s.outside, s.coverage) = ((r.next() % 40000) as usize >> (r.next() % 12), (r.next() % 3) as usize, lot(r));
+            s.unpainted = (0..r.next() % 5).map(|_| names[(r.next() % 13) as usize].to_string()).collect();
+            (s.px_per_m, s.dark, s.mean, s.light, s.worst_stretch, s.memory_mb) = (lot(r), lot(r), lot(r), lot(r), lot(r), lot(r));
+            if r.next() % 2 == 0 { (s.missed, s.cage) = (Some(lot(r)), Some(lot(r))) }
+            m
+        };
+        let mut m = one(r);
+        m.others = (0..(r.next() % 4) as usize).map(|_| one(r).into()).collect();
+        let mut k = field::Kept::default();
+        fn said_c(r: &relay_art::tex::Maps, c: &mut CMaps, k: &mut field::Kept) {
+            let s = &r.said;
+            let left: Vec<_> = s.unpainted.iter().map(|n| k.text(n)).collect();
+            let left = k.list(left);
+            (c.said.overlaps, c.said.outside, c.said.coverage, c.said.px_per_m, c.said.dark, c.said.mean, c.said.light, c.said.worst_stretch, c.said.memory_mb) = (s.overlaps, s.outside, s.coverage, s.px_per_m, s.dark, s.mean, s.light, s.worst_stretch, s.memory_mb);
+            (c.said.has_high, c.said.missed, c.said.cage, c.said.unpainted) = (s.missed.is_some(), s.missed.unwrap_or(0.), s.cage.unwrap_or(0.), List { p: left.p, n: left.n, cap: left.cap });
+            for (i, o) in r.others.iter().enumerate() { said_c(o, unsafe { &mut *c.others.p.add(i) }, k) }
+        }
+        let mut c = maps_c(&m, &mut k);
+        said_c(&m, &mut c, &mut k);
+        let cr = CRules { name: k.text(&rules.name), texels: rules.texels, texture_max: rules.texture_max, texture_mb: rules.texture_mb };
+        let mut mem = Mem::new();
+        n += hold(&format!("{i}"), &check::check(&m, &rules, i % 5 == 0, &|n| n.ends_with('t')), &unsafe { mats_check(&mut *mem, &c, &cr, i % 5 == 0, CTold { of: std::ptr::null(), told: is_told, color: its_color }) });
+        // A file: pictures of any size, and now and then a spoilt one.
+        let (mut bin, mut views, mut images) = (Vec::new(), Vec::new(), Vec::new());
+        for j in 0..r.next() % 5 {
+            let (w, h) = ([256u32, 1024, 300, 8192, 0][(r.next() % 5) as usize], [512u32, 2048, 77][(r.next() % 3) as usize]);
+            let mut b = if r.next() % 2 == 0 { let mut b = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec(); b.extend(w.to_be_bytes()); b.extend(h.to_be_bytes()); b } else { vec![0xff, 0xd8, 0xff, 0xe0, 0, 4, 1, 2, 0xff, [0xc0, 0xc2, 0xc4][(r.next() % 3) as usize], 0, 11, 8, (h >> 8) as u8, h as u8, (w >> 8) as u8, w as u8] };
+            if r.next() % 6 == 0 { b.truncate(b.len() - 3) }
+            views.push(serde_json::json!({ "byteOffset": bin.len(), "byteLength": b.len() + if r.next() % 12 == 0 { 9000 } else { 0 } }));
+            let mut im = serde_json::json!({ "bufferView": if r.next() % 9 == 0 { 40 } else { j } });
+            if r.next() % 2 == 0 { im["name"] = "T_Oak \"\u{e9}".into() }
+            images.push(im);
+            bin.extend(b);
+        }
+        let doc = serde_json::json!({ "images": images, "bufferViews": views }).to_string();
+        let mut glb = [&[0u8; 12][..], &(doc.len() as u32).to_le_bytes(), &[0; 4], doc.as_bytes(), &[0; 8], &bin].concat();
+        if i % 6 == 0 { let n = glb.len(); glb.truncate((r.next() as usize) % (n + 1)) } else if i % 6 == 1 { let at = r.next() as usize % glb.len(); glb[at] = r.next() as u8 }
+        n += hold(&format!("file {i}"), &check::check_file(&glb, &rules), &unsafe { mats_check_file(&mut *mem, glb.as_ptr(), glb.len(), &cr) });
+    }
+    println!("{n} findings the same");
+}

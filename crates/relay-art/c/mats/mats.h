@@ -2,6 +2,7 @@
 // an agent can add its own to, as a recipe holds them (c/recipe). Sizes are the real ones, in metres, so a thing twice as large gets more
 // grain and not larger grain. Each has tone, roughness and height at three scales or more (the block, the hand, the grain).
 #pragma once
+#include "mats/names.h"
 #include "recipe/recipe.h"
 
 /// What every ready material may be told; c/call's `CallLook` has the same in the same order. What is not there (`is` false) is its own way.
@@ -22,8 +23,8 @@ typedef struct {
 /// As it is when nothing is said.
 MatsLook mats_usual(void);
 
-enum { MATS_NAMES = 62, MATS_WEAVES = 9, MATS_MARKS = 11, MATS_KINDS = 6 };
-extern const char *const mats_names[MATS_NAMES], *const mats_weaves[MATS_WEAVES];
+enum { MATS_WEAVES = 9, MATS_MARKS = 11, MATS_KINDS = 6 };
+extern const char *const mats_weaves[MATS_WEAVES];
 /// What a tool that works a shape says of it, point by point (mesh layers `mark:<name>`), and the ready materials read.
 extern const char *const mats_marks[MATS_MARKS];
 /// What `kind=` may be, by material.
