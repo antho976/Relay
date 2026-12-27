@@ -1,0 +1,46 @@
+//! People in C (`c/human`) beside `src/rig/human` and `src/rig/grow.rs`: bit for bit, on what the repository's recipes make and on people
+//! made up of every word and slider a recipe has.
+
+#[path = "c_mesh/both.rs"]
+mod mesh;
+#[path = "c_rig/both.rs"]
+mod rig;
+#[path = "c_human/both.rs"]
+mod both;
+#[path = "c_human/skins.rs"]
+mod skins;
+
+use rig::Rng;
+
+#[test]
+fn lumps() { assert!(both::made_up_lumps(&mut Rng(1)) > 100_000) }
+
+#[test]
+fn flesh() { assert!(both::made_up_flesh(&mut Rng(2)) > 100_000) }
+
+#[test]
+fn skins_of_triangles() { assert!(both::made_up_stand(&mut Rng(3)) > 100_000) }
+
+#[test]
+fn what_is_asked() { assert!(both::asked(&mut Rng(4)) > 100_000) }
+
+fn many(n: usize) -> usize { std::env::var("MANY").ok().and_then(|x| x.parse().ok()).unwrap_or(n) }
+
+#[test]
+fn below_the_head() {
+    let (mut r, mut n) = (Rng(5), 0);
+    for i in 0..many(40) { let h = both::anybody(&mut r, i); let t = std::time::Instant::now(); n += both::below(&format!("{i}: {} {:?}", h.kind, h.without), &h, &mut r, if i % 8 == 3 { 1 } else { 6 }); println!("{i} {} {:?}", h.kind, t.elapsed()) }
+    println!("{n} answers");
+}
+
+#[test]
+fn skins_made() {
+    let (mut r, mut n) = (Rng(6), 0);
+    for i in 0..many(24) {
+        // Those with skins of their own take long, so there are few of them.
+        let mut h = both::anybody(&mut r, if i % 6 == 0 { 10 + i } else { [5, 6, 7, 9, 15, 16, 17, 19][i % 8] });
+        h.without.clear();
+        n += skins::made(&format!("{i}: {}", h.kind), &h, &mut r, if i % 4 == 0 { 1 } else { 6 });
+        println!("{i} {} {n}", h.kind);
+    }
+}
