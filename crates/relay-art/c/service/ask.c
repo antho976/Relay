@@ -1,0 +1,140 @@
+// `query` and `where`: numbers instead of pictures. src/service.rs, `duty_do_query`, `duty_do_where`, `scene`, `one`.
+#include "service/in.h"
+#include <float.h>
+
+/// The placed items of a recipe, or every asset at the origin when it places none.
+static bool scene(Duty *a, const char *rel, Made *made, QueryItems *out) {
+    Mem *m = a->m;
+    *out = (QueryItems){0};
+    if (!duty_made(a, rel, NULL, made)) return false;
+    const RRecipe *r = made->r.recipe;
+    if (r->falls.n || r->place) { duty_do_not_yet(a, r->falls.n ? "physics" : "places"); return false; }
+    static const Xf STILL = {{{1.f, 0.f, 0.f, 0.f}, {0.f, 1.f, 0.f, 0.f}, {0.f, 0.f, 1.f, 0.f}}};
+    unsigned threads = a->tool->threads;
+    if (!r->placed.n) for (size_t i = 0; i < made->ones.n; i++) { const BuiltOne *o = &made->ones.p[i]; PUSH(m, *out, query_item(m, o->name, o->built, duty_asset(r, o->name), &STILL, NULL, threads)); }
+    for (size_t i = 0; i < r->placed.n; i++) {
+        const RPlaced *p = &r->placed.p[i];
+        const char *name = jot_word_of(m, p->mesh);
+        const BuiltOne *o = duty_one(&made->ones, name);
+        if (o) PUSH(m, *out, query_placed(m, p, o->built, duty_asset(r, name), threads));
+    }
+    return true;
+}
+/// The first of a recipe's models by this name; NULL with `wrong`.
+static const BuiltOne *one(Duty *a, const char *rel, const char *name, Made *made) {
+    Words only = {0};
+    PUSH(a->m, only, name);
+    if (!duty_made(a, rel, &only, made)) return NULL;
+    return made->ones.n ? &made->ones.p[0] : WRONG(a, "%s is not an asset of %s (or has no done())", name, rel);
+}
+static Tree *under(Mem *m, const char *key, Tree *is) { Tree *v = jot_object(m); jot_set(m, v, key, is); return v; }
+static float r4(float x) { return roundf(x * 1e4f) / 1e4f; }
+static Tree *r4v(Mem *m, float x, float y, float z) { return jot_reals32(m, (const float[]){r4(x), r4(y), r4(z)}, 3); }
+/// A JSON number as the f32 the questions are asked in.
+static bool real32(const Tree *v, float *out) { double x; if (!jot_f64(v, &x)) return false; *out = (float)x; return true; }
+/// What is under a key, a null that is said too; NULL where nothing is said.
+static const Tree *there(const Tree *of, const char *key) { for (size_t i = 0; of->kind == JSON_OBJECT && i < of->n; i++) if (jot_alike(of->p[i].key, jot_t(key))) return of->p[i].is; return NULL; }
+static bool embeds(const void *of, const char *name) { return check_embeds(of, name); }
+
+static Tree *box(Duty *a, const char *rel, const char *n) {
+    Made made;
+    const BuiltOne *o = one(a, rel, n, &made);
+    if (!o) return NULL;
+    V3 lo = o->built->report.lo, hi = o->built->report.hi;
+    Tree *b = jot_object(a->m);
+    jot_set(a->m, b, "min", r4v(a->m, lo.c[0], lo.c[1], lo.c[2]));
+    jot_set(a->m, b, "max", r4v(a->m, hi.c[0], hi.c[1], hi.c[2]));
+    jot_set(a->m, b, "size", r4v(a->m, hi.c[0] - lo.c[0], hi.c[1] - lo.c[1], hi.c[2] - lo.c[2]));
+    jot_set(a->m, b, "center", r4v(a->m, (hi.c[0] + lo.c[0]) / 2.f, (hi.c[1] + lo.c[1]) / 2.f, (hi.c[2] + lo.c[2]) / 2.f));
+    return under(a->m, "bbox", b);
+}
+static const QueryItem *find(const QueryItems *l, const Tree *n) { for (size_t i = 0; i < l->n; i++) if (jot_is(n, l->p[i].asset) || jot_is(n, l->p[i].label)) return &l->p[i]; return NULL; }
+static Tree *none(Mem *m, const char *key, const char *why) { Tree *v = under(m, key, jot_null(m)); jot_set(m, v, "why", jot_words(m, jot_t(why))); return v; }
+
+Tree *duty_do_query(Duty *a) {
+    Mem *m = a->m;
+    const char *rel = duty_said(a, a->req, "recipe"), *n;
+    if (!rel) return WRONG(a, "query needs recipe");
+    if (!there(a->req, "q")) return WRONG(a, "query needs q, such as {\"bbox\": \"SM_X\"}");
+    const Tree *q = jot_get(a->req, "q"), *v;
+    Made made;
+    QueryItems items;
+    float max;
+    if ((n = duty_said(a, q, "bbox"))) return box(a, rel, n);
+    v = jot_get(q, "clearance");
+    if (v->kind == JSON_LIST && v->n == 2) {
+        float near = 0.01f;
+        real32(jot_get(q, "near"), &near);
+        if (!scene(a, rel, &made, &items)) return NULL;
+        const QueryItem *two[2];
+        for (size_t i = 0; i < 2; i++) if (!(two[i] = find(&items, jot_at(v, i)))) { Text t = jot_text(m, jot_at(v, i), false); return WRONG(a, "%s is not in the scene", jot_word_of(m, t)); }
+        return under(m, "clearance", query_clearance(m, two[0], two[1], near));
+    }
+    v = jot_get(q, "section");
+    if (v->kind == JSON_LIST) {
+        float z;
+        Text name;
+        if (!jot_word(jot_at(v, 0), &name) || !real32(jot_at(v, 1), &z)) return WRONG(a, "section is [asset, z]");
+        n = jot_word_of(m, name);
+        const BuiltOne *o = one(a, rel, n, &made);
+        if (!o) return NULL;
+        static const Xf STILL = {{{1.f, 0.f, 0.f, 0.f}, {0.f, 1.f, 0.f, 0.f}, {0.f, 0.f, 1.f, 0.f}}};
+        QueryItem i = query_item(m, n, o->built, duty_asset(made.r.recipe, n), &STILL, NULL, a->tool->threads);
+        return under(m, "section", query_section(m, &i, z));
+    }
+    if ((v = there(q, "ray"))) {
+        V3 from, dir;
+        if (!duty_place(jot_get(v, "from"), &from)) return WRONG(a, "ray needs from [x,y,z]");
+        if (!duty_place(jot_get(v, "dir"), &dir)) return WRONG(a, "ray needs dir [x,y,z]");
+        if (!scene(a, rel, &made, &items)) return NULL;
+        bool said = real32(jot_get(v, "max"), &max);
+        Tree *hit = query_ray(m, &items, from, dir, said ? max : query_across(&items, from));
+        return hit ? under(m, "ray", hit) : none(m, "ray", query_missed(m, &items, made.r.recipe, said ? &max : NULL));
+    }
+    if ((v = there(q, "height"))) {
+        float x, y, top = -FLT_MAX;
+        if (v->kind != JSON_LIST || !real32(jot_at(v, 0), &x) || !real32(jot_at(v, 1), &y)) return WRONG(a, "height is [x, y]: how high the topmost thing there is");
+        if (!scene(a, rel, &made, &items)) return NULL;
+        for (size_t k = 0; k < items.n; k++) top = fmaxf(top, items.p[k].box.hi.c[2]);
+        V3 from = v3(x, y, top + 1.f);
+        Tree *hit = query_ray(m, &items, from, v3(0.f, 0.f, -1.f), query_across(&items, from));
+        if (!hit) return none(m, "height", query_missed(m, &items, made.r.recipe, NULL));
+        Tree *o = under(m, "height", jot_copy(m, jot_at(jot_get(hit, "point"), 2)));
+        jot_set(m, o, "on", hit);
+        return o;
+    }
+    V3 p;
+    if (duty_place(jot_get(q, "at"), &p)) {
+        if (!scene(a, rel, &made, &items)) return NULL;
+        bool said = real32(jot_get(q, "max"), &max);
+        return query_nearest(m, &items, made.r.recipe, "at", p, said ? &max : NULL);
+    }
+    if (there(q, "layout")) {
+        CheckConfig cfg;
+        float gap;
+        if (!duty_config(a, &cfg) || !scene(a, rel, &made, &items)) return NULL;
+        if (!real32(jot_get(q, "gap"), &gap)) gap = cfg.has_gap ? cfg.gap : 0.002f;
+        Tree *found = query_layout(m, &items, cfg.has_room ? cfg.room : NULL, gap, embeds, &cfg), *o = jot_object(m);
+        jot_set(m, o, "placed", jot_whole(m, made.r.recipe->placed.n ? (int64_t)items.n : 0));
+        jot_set(m, o, "ok", jot_bool(m, !found->n));
+        jot_set(m, o, "findings", found);
+        return o;
+    }
+    if (there(q, "physics")) return duty_do_not_yet(a, "physics");
+    static const char *const PARTS[] = {"fit", "sweep", "parts", "sizes", "sym", "see"};
+    for (size_t k = 0; k < sizeof PARTS / sizeof *PARTS; k++) if (there(q, PARTS[k])) return duty_do_not_yet(a, "measures of parts and bodies");
+    return WRONG(a, "q is one of bbox, clearance, section, ray, at, layout, physics, and of parts: fit, sweep, parts, sizes, sym, see");
+}
+
+Tree *duty_do_where(Duty *a) {
+    const char *rel = duty_said(a, a->req, "recipe");
+    V3 p;
+    Made made;
+    QueryItems items;
+    float max;
+    if (!rel) return WRONG(a, "where needs recipe");
+    if (!duty_place(jot_get(a->req, "point"), &p)) return WRONG(a, "where needs point [x,y,z]");
+    if (!scene(a, rel, &made, &items)) return NULL;
+    bool said = real32(jot_get(a->req, "max"), &max);
+    return query_nearest(a->m, &items, made.r.recipe, "where", p, said ? &max : NULL);
+}

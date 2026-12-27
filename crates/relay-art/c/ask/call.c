@@ -526,7 +526,7 @@ static void noted(Mem *m, Doc *v, const Notes *notes, const char *more) {
 static void told(Mem *m, Doc *v, const Doc *report) { for (size_t i = 0; i < report->of.n; i++) stuff_doc_set(m, v, word(m, (Text){report->of.p[i].key, report->of.p[i].len}), report->of.p[i].is); }
 static size_t from_rgba(const Print *p) { return p->size[0] * p->size[1]; }
 /// A film, and eight of its pictures side by side to look at.
-static Doc *filmed(Reader *r, const Drawn *d, const Ask *ask, const char *name, const char *out, const char *kept, const char *key, Notes notes) {
+static Doc *filmed(Reader *r, const DrawOut *d, const Ask *ask, const char *name, const char *out, const char *kept, const char *key, Notes notes) {
     static const uint8_t GREY[3] = {118, 118, 118};
     Mem *m = r->m;
     LIST(const uint8_t *, Frames);
@@ -615,7 +615,7 @@ static Doc *taken(Set *s, const Ask *ask, const char *name, Notes notes) {
     double asked = s->asked, now = shoot_now(), made = now - asked;
     s->asked = now;
     DrawKit kit = {.star = r->star, .tables = &r->tables, .threads = r->t->threads, .stop = r->t->stop};
-    Drawn d;
+    DrawOut d;
     if (!draw_ask(m, &kit, s->given.p, s->given.n, s->fx.p, s->fx.n, ask, lit ? &world : NULL, s->floor, &d, &why)) { fail(r, why); return NULL; }
     Text slow;
     if (took_said(m, &d.took, shoot_now() - asked, made, NULL, 0, ask->draft, &slow)) set_text(m, d.report, "time", word(m, slow));

@@ -1,0 +1,145 @@
+[defaults]
+budget = 9000
+close = true
+[[class]]
+match = ["SM_*"]
+name = "a\tb"
+[[class]]
+match = ['*x', "y"]
+size_max = [1, 2.5, 3e2]
+closed = true
+close = false
+====
+defaults.budget = 1_000
+class = [{ match = ["A"], texel = 0.1 }, {}]
+room = { min = [0, 0, 0], max = [1, 2, 3] }
+====
+[layout]
+gap = 0.25
+embed = []
+====
+budget = 3
+====
+[defaults]
+budgets = 3
+====
+[defaults]
+budget = "many"
+====
+[defaults]
+budget = -1
+====
+[defaults]
+budget = 1.5
+====
+[defaults]
+closed = 1
+====
+[defaults]
+size_min = [1, 2]
+====
+[defaults]
+size_min = [1, 2, 3, 4]
+====
+[defaults]
+size_min = 5
+====
+[defaults]
+texels = ["a", 1]
+====
+[defaults]
+name = 4
+====
+[defaults]
+match = "SM_*"
+====
+[defaults]
+texture_max = 5000000000
+====
+[room]
+min = [0,0,0]
+====
+[room]
+min = [0,0,0]
+max = [0,0,0]
+mid = 1
+====
+[[class]]
+nme = "x"
+====
+[[class]]
+name = "x"
+budget = true
+====
+class = 3
+====
+[class]
+name = "x"
+====
+[defaults]
+budget = 3
+budget = 4
+====
+[defaults]
+[defaults]
+====
+[defaults
+budget = 3
+====
+[defaults]
+budget 3
+====
+[defaults]
+budget =
+====
+[defaults]
+name = "abc
+====
+[defaults]
+match = ["a", "b"
+====
+[defaults]
+match = ["a" "b"]
+====
+[defaults]
+name = abc
+====
+[defaults]
+budget = 12 13
+====
+[defaults]
+budget = 012
+====
+[defaults]
+name = "a\qb"
+====
+[layout]
+embed = "x"
+====
+[layout]
+gap = "x"
+====
+layout = 1
+====
+[layout.x]
+====
+[defaults]
+texel = 1.23456789
+texture_mb = 0x10
+budget = 0b11
+name = """
+two
+lines \
+   on"""
+====
+[defaults]
+budget = 1979-05-27
+====
+[defaults]
+texel = inf
+texture_mb = nan
+====
+[defaults]
+name = '''
+it's'''
+"pivot" = "base"

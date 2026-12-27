@@ -604,7 +604,7 @@ static Doc *report_of(Mem *m, const All *a, const DrawSaid *said, size_t n, cons
     return o;
 }
 /// A row a way round, its frames along it; ways alone in rows about as many as they are long.
-static bool sheet_of(Mem *m, const All *a, const Times *t, const DrawClip *lead, Drawn *out, const char **why) {
+static bool sheet_of(Mem *m, const All *a, const Times *t, const DrawClip *lead, DrawOut *out, const char **why) {
     const Ask *ask = a->ask;
     const SheetAsk *s = &ask->sheet;
     size_t n = t->cells.n, w = ask->size[0], h = ask->size[1], gap = s->gap;
@@ -661,13 +661,13 @@ static void jumps(Mem *m, const DrawSet *all, const FxAsk *fx, size_t n, float l
         PUSH(m, *notes, ask_say(m, "effect %.*s comes round every %s s and the clip every %s s, so it jumps where the clip starts again: loop=%s", (int)name.n, name.p, plain(m, draw_round(a->round, 100.f)), plain(m, draw_round(long_, 100.f)), plain(m, draw_round(long_ / times, 1000.f))));
     }
 }
-bool draw_ask(Mem *m, const DrawKit *kit, const Given *given, size_t n, const FxAsk *fx, size_t fxs, const Ask *ask, const World *world, const Material *floor, Drawn *out, const char **why) {
+bool draw_ask(Mem *m, const DrawKit *kit, const Given *given, size_t n, const FxAsk *fx, size_t fxs, const Ask *ask, const World *world, const Material *floor, DrawOut *out, const char **why) {
     double start = shoot_now();
     LIST(int, Clips);
     Clips clips = {0};
     Times t;
     Notes notes = {0};
-    *out = (Drawn){.has_glow = ask->glow, .has_relief = ask->relief != RELIEF_NONE};
+    *out = (DrawOut){.has_glow = ask->glow, .has_relief = ask->relief != RELIEF_NONE};
     took_open(&out->took, m);
     SIZED(m, clips, n);
     const DrawClip *lead = NULL;

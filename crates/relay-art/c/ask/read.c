@@ -382,7 +382,7 @@ bool ask_read(Star *s, const Json *v, Ask *out) {
     if (star_failed(s)) return false;
     // Out of doors most of the light comes straight from the sky; at night from lamps, and a few paths find few of them.
     bool wide = a.has_sky, lamps = wide && !strcmp(a.sky.kind, "night");
-    a.light = (Rig){said(&o, "lights") || said(&o, "env") || wide ? "none" : "studio", 1.f, 0.f};
+    a.light = (RigAsk){said(&o, "lights") || said(&o, "env") || wide ? "none" : "studio", 1.f, 0.f};
     x = opts_get(&o, "light");
     if (x && x->kind == JSON_TEXT) a.light.preset = opts_zero(s, (Text){x->text, x->n});
     else if (x) {
