@@ -29,7 +29,7 @@ typedef struct { bool wrong, at; uint32_t from, to, line, col; Text why; } StarW
 
 // ---- values
 typedef enum { V_UNSET, V_WRONG, V_NONE, V_BOOL, V_INT, V_NUM, V_BIG, V_TEXT, V_BYTES, V_LIST, V_TUPLE, V_DICT, V_RANGE, V_STRUCT,
-    V_DEF, V_NATIVE, V_BOUND, V_PARTIAL, V_SPACE, V_ELLIPSIS, V_TYPE, V_CHARS, V_HOST, V_CELL } Kind;
+    V_DEF, V_NATIVE, V_BOUND, V_PARTIAL, V_SPACE, V_ELLIPSIS, V_TYPE, V_CHARS, V_HOST, V_CELL } ValKind;
 typedef struct Str Str; typedef struct Big Big; typedef struct List List; typedef struct Dict Dict; typedef struct Host Host;
 typedef struct Val Val;
 struct Val { uint32_t kind; union { bool b; int64_t i; double d; Str *text; Big *big; List *list; Dict *dict; Host *host; void *any; }; };
@@ -49,6 +49,9 @@ Val star_text(Star *s, Text t);
 Val star_tuple(Star *s, const Val *of, size_t n);
 Val star_list(Star *s, const Val *of, size_t n);
 Val star_dict(Star *s);
+bool star_true(Val v);                                                                  // what `if v:` goes by
+Val star_get(Star *s, Val dict, Val key);                                                // V_UNSET: it is not in there
+bool star_afford(Star *s, size_t n, size_t size);                                        // asked before room that a recipe can make large. False: told
 bool star_put(Star *s, Val dict, Val key, Val value);                                    // false: the key cannot be one
 Val star_host(Star *s, const HostType *type, void *of);
 Val star_space(Star *s, const char *name);                                               // `math`: names under one name, filled by star_give_in
@@ -57,6 +60,12 @@ void star_give_in(Star *s, Val space, const char *name, Val v);
 
 Text star_repr(Star *s, Val v);                                      // as repr() and as str(): both hold as long as the run
 Text star_str(Star *s, Val v);
+bool star_escaped(uint32_t c);                                        // a letter that the Rust's {:?} writes as \u{..}
+Text star_lower(Star *s, Text t);                                     // in small letters, as the Rust has them
+Text star_upper(Star *s, Text t);
+bool star_plain_name(Text t, const char *also);                       // letters and digits of any script, or one of `also`; at least one
+bool star_one_letter(Text t);                                         // one letter alone, once the spaces round it are off
+bool star_tie_below(double d, int64_t decimals);                         // exactly halfway up from its own even digits of so many decimals: serde writes those, {:?} the next
 const char *star_type(Val v);                                        // "int", "list", "Asset"
 void *star_room(Star *s, size_t bytes);                              // zeroed, 16 bytes aligned, freed with the Mem
 
@@ -64,7 +73,7 @@ void *star_room(Star *s, size_t bytes);                              // zeroed, 
 bool star_items(Star *s, Val v, const Val **items, size_t *n);
 /// Calls a function of the recipe, or any other.
 Val star_call(Star *s, Val f, const Val *args, size_t n);
-/// Tells a mistake: `return star_fail(s, ..)`. %s char*, %t Text, %v a value as repr() has it, %y its type, %e both, %i int64_t,
+/// Tells a mistake: `return star_fail(s, ..)`. %s char*, %t Text, %q Text as the Rust's {:?}, %v a value as repr() has it, %y its type, %e both, %i int64_t,
 /// %g double in the fewest digits that say it.
 Val star_fail(Star *s, const char *how, ...);
 /// Puts words before those of the mistake that was just told: "tube() `r`: ".
@@ -101,14 +110,26 @@ struct HostType {
 
 /// The tool's own way to take options (`bind` of src/starlib.rs): by place or by name, the first `required` must be there, and an
 /// unknown one is told with the nearest there is. `a` of the function is then {args, kwargs}.
-typedef struct { const char *fname; const char *const *names; size_t n; Val v[128]; } Bound;
+///
+/// What was given and never looked at is a mistake too (src/unread.rs): it is noted when the call is over, and stops the recipe before
+/// its next statement; `star_unread` then says which it was. So a Bound is declared with BOUND, which sees to its end.
+typedef struct { const char *fname; const char *const *names; size_t n; Val v[128]; Star *s; uint64_t read[2]; } Bound;
+#define BOUND(b) Bound b __attribute__((cleanup(star_unbind))); b.n = 0
+void star_unbind(Bound *b);
+bool star_has(const Bound *b, const char *name);                             // whether the call has such an option at all; no look at it
+/// The first option that had no say, and where it stands in the text (or its call, where it is not written out). False: there is none.
+bool star_unread(const Star *s, const char **call, const char **option, uint32_t *at);
+#define STAR_STOPPED "an option with no say"                         // the mistake that such a recipe is stopped with
 bool star_bind(Star *s, Bound *b, const char *fname, const char *const *names, size_t n, size_t required, Val args, Val words);
-Val star_in_bound(const Bound *b, const char *name);                         // V_UNSET where it was not given, or None
-bool bound_num(Star *s, const Bound *b, const char *name, double *out);              // these leave `out` as it is where nothing was
-bool bound_nums(Star *s, const Bound *b, const char *name, double *out, size_t n);   // given, and are false when a mistake was told
-bool bound_text(Star *s, const Bound *b, const char *name, Text *out);
-bool bound_bool(Star *s, const Bound *b, const char *name, bool *out);
-bool bound_count(Star *s, const Bound *b, const char *name, uint32_t least, uint32_t *out);
+Val star_in_bound(Bound *b, const char *name);                               // V_UNSET where it was not given, or None
+bool bound_num(Star *s, Bound *b, const char *name, double *out);              // these leave `out` as it is where nothing was
+bool bound_nums(Star *s, Bound *b, const char *name, double *out, size_t n);   // given, and are false when a mistake was told
+bool bound_text(Star *s, Bound *b, const char *name, Text *out);
+bool bound_bool(Star *s, Bound *b, const char *name, bool *out);
+bool bound_count(Star *s, Bound *b, const char *name, uint32_t least, uint32_t *out);
+bool star_failed(const Star *s);                                     // a mistake was told: no more of the call counts
+void star_forgive(Star *s);                                          // it was only a try: what was told last is no mistake
+bool star_json(Star *s, Val v, Text *out);                           // as json.encode() writes it. False: told
 bool star_a_num(Star *s, Val v, const char *what, double *out);      // `what` begins the words: "solid.box() `r`"
 bool star_a_list(Star *s, Val v, const char *what, const Val **p, size_t *n);
 bool star_a_vec(Star *s, Val v, const char *what, double *out, size_t n);

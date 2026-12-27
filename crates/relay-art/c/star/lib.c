@@ -468,7 +468,7 @@ static bool put_json(Buf *b, Val v) {
             // As serde_json has it: 1.0, 0.00001, 1e-6, 1e+16.
             if (!isfinite(v.d)) { put_s(b, "null"); return true; }
             double x = fabs(v.d);
-            if (x == 0. || (x >= 1e-5 && x < 1e16)) { put_short(b, v.d); if (floor(x) == x) put_s(b, ".0"); return true; }
+            if (x == 0. || (x >= 1e-5 && x < 1e16)) { put_digits(b, v.d, false); if (floor(x) == x) put_s(b, ".0"); return true; }
             Buf t = {.s = s}; char d[1100]; size_t n = 0, lead = 0;
             put_short(&t, x);
             size_t point = t.n;
@@ -499,8 +499,9 @@ static bool put_json(Buf *b, Val v) {
             for (size_t i = 0; i < n; i++) { if (i) put_c(b, ','); if (!put_json(b, p[i])) return false; }
             put_c(b, ']'); return true;
         }
-        case V_DICT: case V_STRUCT: {
-            const Pair *p = v.kind == V_DICT ? v.dict->p : ((const Struct *)v.any)->p; size_t n = v.kind == V_DICT ? v.dict->n : ((const Struct *)v.any)->n;
+        case V_DICT: case V_STRUCT: case V_SPACE: {
+            const Dict *d = v.kind == V_DICT ? v.dict : v.kind == V_SPACE ? &((const Space *)v.any)->names : NULL; const Struct *t = v.any;
+            const Pair *p = d ? d->p : t->p; size_t n = d ? d->n : t->n;
             put_c(b, '{');
             for (size_t i = 0; i < n; i++) {
                 if (i) put_c(b, ',');
@@ -518,6 +519,7 @@ static bool put_json(Buf *b, Val v) {
         default: star_fail(s, "Operation `serde::serialize` not supported on type `%y`", v); return false;
     }
 }
+bool star_json(Star *s, Val v, Text *out) { Buf b = {.s = s}; if (!put_json(&b, v) || s->failed) return false; *out = buf_text(&b); return true; }
 FN(f_encode) { UNUSED; Buf b = {.s = s}; return put_json(&b, a[0]) && !s->failed ? star_text(s, buf_text(&b)) : WRONG; }
 typedef struct { Star *s; Text t; size_t at; uint32_t deep; } Json;
 static Val json_wrong(Json *j, const char *why, size_t at) {

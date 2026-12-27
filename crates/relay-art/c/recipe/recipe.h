@@ -1,0 +1,172 @@
+// What a recipe holds once it was read, in plain C: src/recipe.rs and the types it is made of. The types are in said.def; how one of any
+// type is printed, compared and written as JSON is one walk over tables (`Way`), not a function for each.
+//
+//   Text t = recipe_debug(m, recipe_way_RRecipe(), &recipe);        // word for word what the Rust's {:?} prints
+#pragma once
+#include "base/vec.h"
+#include "file/json.h"
+#include "star/star.h"
+
+typedef struct Way Way;
+typedef const Way *(*WayOf)(void);
+/// How JSON has a thing: its name as it is, in small letters or in small_letters; the kind under "op" beside the parts, or not told at
+/// all; one that is only its first part.
+enum { AS_IS = 0, LOWER = 1, SNAKE = 2, TAG_OP = 4, UNTAGGED = 8, BARE = 16 };
+/// When a part is left out of JSON: never (0), always, when there is nothing in it (none, empty, 0, false), when it is 1.
+enum { OUT = 1, ANY = 2, NOT_1 = 3 };
+typedef enum { WAY_F64, WAY_F32, WAY_UINT, WAY_INT, WAY_BOOL, WAY_TEXT, WAY_JSON, WAY_JSON_MAP, WAY_XF,
+    WAY_STRUCT, WAY_FIELDS, WAY_TUPLE, WAY_SPREAD, WAY_WRAP, WAY_ENUM, WAY_WORDS, WAY_LIST, WAY_ROW, WAY_BOX, WAY_MAY, WAY_OPT, WAY_MAP, WAY_LATER } WayIs;
+typedef struct { const char *name; size_t at; WayOf of; uint32_t how; } WayPart;
+struct Way { const char *name; WayIs is; uint32_t how; size_t size, n, v; const WayPart *parts; WayOf of; };   // n: parts, or how long a row is; v: where an OPT has its thing
+
+typedef Json JsonMap;      // an object
+
+// ---- the types' names, and the enums
+#define LATER(N, S) typedef struct N { uint8_t none; } N;
+#define WORDS(N, S, H, ...) typedef enum { __VA_ARGS__ } N;
+#define ENUM(N, S, H, ...) typedef struct N N; enum { __VA_ARGS__ };
+#define V(I, S, T, M) I,
+#define U(I, S) I,
+#define STRUCT(N, S, ...) typedef struct N N;
+#define FIELDS(N, ...) typedef struct N N;
+#define SPREAD(N, ...) typedef struct N N;
+#define TUPLE(N, ...) typedef struct N N;
+#define WRAP(N, S, ...) typedef struct N N;
+#define MANY(N, T)
+#define MAP(N, T)
+#define ROW(N, T, K)
+#define BOX(N, T)
+#define MAY(N, T)
+#define OPT(N, T)
+#include "recipe/said.def"
+#undef LATER
+#undef WORDS
+#undef ENUM
+#undef V
+#undef U
+#undef STRUCT
+#undef FIELDS
+#undef SPREAD
+#undef TUPLE
+#undef WRAP
+#undef MANY
+#undef MAP
+#undef ROW
+#undef BOX
+#undef MAY
+#undef OPT
+
+// ---- the types
+#define LATER(N, S)
+#define WORDS(N, S, H, ...)
+#define F(T, M, H) T M;
+#define V(I, S, T, M) T M;
+#define U(I, S)
+#define ENUM(N, S, H, ...) struct N { uint32_t is; union { __VA_ARGS__ }; };
+#define STRUCT(N, S, ...) struct N { __VA_ARGS__ };
+#define FIELDS(N, ...) struct N { __VA_ARGS__ };
+#define SPREAD(N, ...) struct N { __VA_ARGS__ };
+#define TUPLE(N, ...) struct N { __VA_ARGS__ };
+#define WRAP(N, S, ...) struct N { __VA_ARGS__ };
+#define MANY(N, T) typedef struct { T *p; size_t n, cap; } N;
+#define MAP(N, T) typedef struct { T *p; size_t n, cap; } N;
+#define ROW(N, T, K) typedef struct { T c[K]; } N;
+#define BOX(N, T) typedef T *N;
+#define MAY(N, T) typedef T *N;
+#define OPT(N, T) typedef struct { bool is; T v; } N;
+#include "recipe/said.def"
+#undef LATER
+#undef WORDS
+#undef F
+#undef V
+#undef U
+#undef ENUM
+#undef STRUCT
+#undef FIELDS
+#undef SPREAD
+#undef TUPLE
+#undef WRAP
+#undef MANY
+#undef MAP
+#undef ROW
+#undef BOX
+#undef MAY
+#undef OPT
+
+// ---- the tables
+#define LATER(N, S) const Way *recipe_way_##N(void);
+#define WORDS(N, S, H, ...) const Way *recipe_way_##N(void);
+#define ENUM(N, S, H, ...) const Way *recipe_way_##N(void);
+#define STRUCT(N, S, ...) const Way *recipe_way_##N(void);
+#define FIELDS(N, ...) const Way *recipe_way_##N(void);
+#define SPREAD(N, ...) const Way *recipe_way_##N(void);
+#define TUPLE(N, ...) const Way *recipe_way_##N(void);
+#define WRAP(N, S, ...) const Way *recipe_way_##N(void);
+#define MANY(N, T) const Way *recipe_way_##N(void);
+#define MAP(N, T) const Way *recipe_way_##N(void);
+#define ROW(N, T, K) const Way *recipe_way_##N(void);
+#define BOX(N, T) const Way *recipe_way_##N(void);
+#define MAY(N, T) const Way *recipe_way_##N(void);
+#define OPT(N, T) const Way *recipe_way_##N(void);
+#include "recipe/said.def"
+#undef LATER
+#undef WORDS
+#undef ENUM
+#undef STRUCT
+#undef FIELDS
+#undef SPREAD
+#undef TUPLE
+#undef WRAP
+#undef MANY
+#undef MAP
+#undef ROW
+#undef BOX
+#undef MAY
+#undef OPT
+const Way *recipe_way_double(void); const Way *recipe_way_D2(void); const Way *recipe_way_D3(void); const Way *recipe_way_Text(void); const Way *recipe_way_Xf(void);
+
+/// As the Rust's `{:?}` prints it.
+void recipe_say(Mem *m, Bytes *to, const Way *w, const void *of);
+Text recipe_debug(Mem *m, const Way *w, const void *of);
+/// The thing again from what `{:?}` printed of it: how a part whose C is not there yet can be answered by the Rust. False: it is no such
+/// text, or holds JSON.
+bool recipe_read(Mem *m, const Way *w, Text from, void *out);
+/// As serde writes it, which is what the keys of the cache are made from.
+void recipe_json(JsonOut *to, const Way *w, const void *of);
+/// The same of a part, or a texture with its `high` parts, without the lines they were written on.
+void recipe_json_unplaced(JsonOut *to, const Way *w, const void *of);
+/// Whether two are the same (`==` of the Rust: a NaN is not itself, -0 is 0).
+bool recipe_same(const Way *w, const void *a, const void *b);
+/// None, empty, 0, false: what `ANY` leaves out.
+bool recipe_nothing(const Way *w, const void *of);
+
+static inline Text recipe_words(const char *zero_ended) { return (Text){zero_ended, strlen(zero_ended)}; }
+static inline bool recipe_is(Text t, const char *word) { size_t n = strlen(word); return t.n == n && !memcmp(t.p, word, n); }
+static inline bool recipe_alike(Text a, Text b) { return a.n == b.n && (!a.n || !memcmp(a.p, b.p, a.n)); }
+
+// ---- what a shape is, asked of its description alone (shape.c)
+const RGrown *recipe_grown(const RShape *s);                    // world::grown: what it was grown as, however it was moved since
+bool recipe_open(const RShape *s);                              // world::open: one may go into it
+const char *recipe_leafy(const RShape *s);                      // world::leafy: the ready stuff its leaves are of, or NULL
+RLeafageOpt recipe_leafage(const RShape *s);                    // world::leafage
+bool recipe_watery(const RShape *s, bool *falls);               // world::watery
+const char *recipe_stony(const RShape *s);                      // world::stony, or NULL
+bool recipe_shines(const RShape *s);                            // world::shines
+bool recipe_large(const RShape *s);                             // world::large
+double recipe_shade(const RShape *s);                           // world::shade
+RUv recipe_uv(const RShape *s);                                 // model::uv_of
+bool recipe_is_fine(const RShape *s);                           // sculpt::is_fine
+bool recipe_said(const RShape *s);                              // sculpt::said
+bool recipe_fine(const RShape *s, RU32Opt *tris);               // sculpt::fine, whether there is one and its triangles
+RShape recipe_shared(Mem *m, const RShape *s, uint32_t by);     // sculpt::shared, as a new shape
+const char *recipe_shape_name(const RShape *s);                 // Shape::name
+
+// ---- the keys of what is kept (key.c)
+typedef struct { uint8_t c[32]; } RecipeKey;
+typedef struct { Text path; RecipeKey key; } RecipeFile;        // a file that was read, and the hash of what was in it
+/// Every file a shape is made from, each once, in the Rust's order.
+void recipe_files(Mem *m, const RShape *s, RTexts *out);
+/// cache::part_key: everything the part's mesh hangs on, not its line. `slot`, `slots`: the two numbers of its slot.
+RecipeKey recipe_part_key(Mem *m, Text asset, uint32_t index, uint32_t slot, uint32_t slots, const RPart *part, const RecipeFile *files, size_t n);
+Text recipe_texture_text(Mem *m, const RTexture *t);             // cache::texture_text
+RecipeKey recipe_asset_key(Mem *m, const RAssetRecipe *a, const RecipeKey *parts, size_t n);

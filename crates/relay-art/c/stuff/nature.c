@@ -1,0 +1,101 @@
+#include "stuff/nature.h"
+#include "stuff/made.h"
+#include "stuff/scans.h"
+
+const char *const nature_names[NATURE_KINDS] = {"oak bark", "pine bark", "hewn", "cobbles", "crag", "turf", "scree", "shingle", "sand", "mud", "snowfield", "masonry", "dripstone", "litter"};
+
+static D3 by(D3 c, double k) { return d3(least(c.c[0] * k, 0.95), least(c.c[1] * k, 0.95), least(c.c[2] * k, 0.95)); }
+
+static RField noise(const NatureLook *l, RPatternKind kind, double size, double rough, double warp, uint32_t k) {
+    RPattern p = made_pattern(kind, size * l->scale);
+    if (kind == PATTERN_KIND_FBM || kind == PATTERN_KIND_RIDGE) p.octaves = 0;
+    p.seed = l->seed * 97 + k;
+    p.rough = rough;
+    p.warp = warp;
+    return made_noise(p);
+}
+#define FBM(size, rough, warp, k) noise(l, PATTERN_KIND_FBM, size, rough, warp, k)
+
+/// Fields added up round their middles.
+typedef struct { RField f; double k; } Part;
+static RField sum(Mem *m, const Part *of, size_t n) {
+    double mid = -0.;
+    for (size_t i = 0; i < n; i++) mid += of[i].k * 0.5;
+    RField f = {.is = FIELD_OP, .op = {.how = FIELD_HOW_ADD}};
+    PUSH(m, f.op.of, made_num(0.5 - mid));
+    for (size_t i = 0; i < n; i++) PUSH(m, f.op.of, BY(of[i].f, of[i].k));
+    return f;
+}
+#define SUM(...) ({ const Part parts_[] = {__VA_ARGS__}; sum(m, parts_, sizeof parts_ / sizeof *parts_); })
+#define STAIN(c, on) COAT(.color = ONE(c), .mask = MAYBE(on), .multiply = true)
+#define SUNK(w, b) ((RField){.is = FIELD_SUNK, .sunk = {w, b}})
+
+/// Real ones, scanned: what they are of is seen at arm's length. By the word a scan has, and its usual colour.
+typedef struct { const char *name, *of, *usual, *earth; } Scanned;
+static const Scanned scanned[] = {
+    {"litter", "litter", "#7d5c3b", NULL}, {"shingle", "shingle", "#857d72", NULL}, {"scree", "scree", "#847c6e", NULL}, {"mud", "mud", "#4c3e2b", NULL},
+    {"crag", "crag", "#827b70", NULL}, {"cobbles", "cobbles", "#6f6a63", NULL}, {"hewn", "hewn", "#9c9280", NULL}, {"oak bark", "bark", "#7a6d5e", NULL},
+    {"pine bark", "pine bark", "#6b5546", NULL},
+    // Its blades take the colour of the grass, and the earth between them its own.
+    {"turf", "turf", "#66702c", "#46361f"},
+};
+
+bool nature_layers(Mem *m, Text name, const NatureLook *l, RLayers *out) {
+#define OWN(c) (l->color.is ? l->color.v : made_hex(c))
+#define ROUGH(x) (l->rough.is ? l->rough.v : (x))
+    double age = within(l->age, 0., 1.);
+    for (size_t i = 0; i < sizeof scanned / sizeof *scanned; i++) if (recipe_is(name, scanned[i].name)) {
+        const Scanned *s = &scanned[i];
+        Text of = recipe_words(s->of);
+        RScanTint tint = {.to = {true, OWN(s->usual)}};
+        if (s->earth) tint.earth = (RD3Opt){true, made_hex(s->earth)};
+        RPaint p = {.is = PAINT_SCAN, .scan = {of, tint, l->scale}};
+#define FIELD_OF(what) ((RField){.is = FIELD_SCAN, .scan = {of, what, l->scale}})
+        COAT(.color = made_copy(m, &p, 1, sizeof p), .rough = MAYBE(PLUS(FIELD_OF(SCAN_IS_ROUGH), NUM(l->rough.is ? l->rough.v - scan_rough(scan_number(s->of)) : 0.))), .metal = MAYBE(NUM(0.)), .height = MAYBE(FIELD_OF(SCAN_IS_HEIGHT)));
+        return true;
+    }
+    if (recipe_is(name, "sand")) {
+        D3 c = OWN("#b39a72");
+        RField big = FBM(0.9, 0.55, 0.5, 51), ripple = WAVES(PLUS(((RField){.is = FIELD_AXIS, .axis = 0}), BY(FBM(0.7, 0.55, 0.4, 52), 0.35)), l->scale * 0.125), fine = FBM(0.01, 0.8, 0., 53);
+        COAT(.color = RAMP(SUM({big, 0.5}, {fine, 0.5}, {ripple, 0.15}), by(c, 0.62), c, by(c, 1.3)), .rough = MAYBE(PLUS(NUM(ROUGH(0.94) - 0.06), BY(fine, 0.12))), .metal = MAYBE(NUM(0.)),
+            .height = MAYBE(PLUS(PLUS(BY(big, 0.03), BY(ripple, 0.010)), BY(fine, 0.0015))));
+    } else if (recipe_is(name, "masonry")) {
+        // Hewn blocks in courses, each its own tone and a little in or out, their edges gone and their joints washed out.
+        D3 c = OWN("#9c9280");
+        RPattern wall = made_pattern(PATTERN_KIND_BRICK, 0.42 * l->scale);
+        wall.stretch = d3(1.95, 1., 1.);
+        wall.shift = 0.5;
+        wall.seed = l->seed;
+        RField one = made_noise(wall), big = FBM(0.9, 0.62, 0.5, 81), mid = FBM(0.16, 0.7, 0.3, 82), fine = FBM(0.03, 0.76, 0., 83);
+        wall.kind = PATTERN_KIND_BRICKS;
+        // How far in from the joint, ragged as edges are that lost their corners.
+        RField edge = LESS(made_noise(wall), BY(PLUS(mid, NUM(-0.35)), 0.045));
+        RField pits = TIMES(STEPS(noise(l, PATTERN_KIND_SPOTS, 0.045, 0.5, 0.5, 84), 0.25, 0.6), STEPS(FBM(0.35, 0.6, 0.3, 85), 0.42, 0.65));
+        COAT(.color = RAMP(mid, made_hex("#4d463b"), made_hex("#6b6252"), made_hex("#857b69")), .rough = MAYBE(NUM(0.97)), .metal = MAYBE(NUM(0.)), .height = MAYBE(BY(fine, 0.004)));
+        COAT(.color = RAMP(SUM({one, 0.50}, {big, 0.30}, {mid, 0.42}, {fine, 0.45}), by(c, 0.45), by(c, 0.74), c, by(c, 1.26), by(made_to(c, made_hex("#d8cfba"), 0.4), 1.35)),
+            .rough = MAYBE(PLUS(BY(fine, 0.16), NUM(ROUGH(0.88) - 0.08))),
+            .height = MAYBE(PLUS(PLUS(PLUS(BY(STEPS(edge, 0.004, 0.034), 0.020), BY(one, 0.010)), BY(mid, 0.010)), BY(fine, 0.004))),
+            .mask = MAYBE(STEPS(edge, 0.003, 0.011)), .fill = 1.);
+        COAT(.color = ONE(by(c, 0.42)), .height = MAYBE(NUM(-0.006)), .mask = MAYBE(BY(pits, 0.8)));
+        STAIN(made_hex("#5a5144"), BY(SUNK(0.10, 0.012), 0.85));
+        STAIN(made_hex("#8c7350"), BY(STEPS(FBM(0.8, 0.68, 0.5, 86), 0.56, 0.85), 0.35 + 0.4 * age));
+        STAIN(made_hex("#61666a"), BY(STEPS(FBM(0.6, 0.68, 0.5, 87), 0.55, 0.8), 0.30 + 0.5 * age));
+    } else if (recipe_is(name, "dripstone")) {
+        // What water left where it ran down: ribs beside ribs, each beaded, pale where it still runs and brown where it dried.
+        D3 c = OWN("#d3c3a2");
+#define RUN(what, size_, long_, k) ({ RPattern p_ = made_pattern(what, (size_) * l->scale); p_.stretch = d3(1., long_, 1.); p_.seed = l->seed * 97 + (k); p_.octaves = 3; made_noise(p_); })
+        RField wide_ = RUN(PATTERN_KIND_SMOOTH, 0.17, 7., 91), rib = RUN(PATTERN_KIND_RIDGE, 0.055, 9., 92), thin = RUN(PATTERN_KIND_SMOOTH, 0.018, 14., 93);
+        RField bead = TURNED(noise(l, PATTERN_KIND_CELLS, 0.028, 0.5, 0.4, 94)), big = FBM(0.7, 0.62, 0.4, 95), fine = FBM(0.014, 0.76, 0., 96);
+        COAT(.color = RAMP(SUM({rib, 0.55}, {wide_, 0.55}, {thin, 0.35}, {fine, 0.45}, {bead, 0.25}), by(c, 0.36), by(c, 0.66), c, by(c, 1.18), by(made_to(c, made_hex("#efe8d8"), 0.6), 1.22)),
+            .rough = MAYBE(PLUS(NUM(ROUGH(0.72) - 0.10), BY(fine, 0.2))), .metal = MAYBE(NUM(0.)),
+            .height = MAYBE(PLUS(PLUS(PLUS(PLUS(BY(wide_, 0.030), BY(rib, 0.022)), BY(thin, 0.005)), BY(bead, 0.004)), BY(fine, 0.002))));
+        STAIN(made_hex("#7a5226"), BY(TIMES(STEPS(RUN(PATTERN_KIND_SMOOTH, 0.23, 8., 97), 0.58, 0.80), STEPS(big, 0.40, 0.62)), 0.75));
+        STAIN(made_hex("#4f5a3a"), BY(TIMES(STEPS(RUN(PATTERN_KIND_SMOOTH, 0.12, 9., 98), 0.62, 0.82), STEPS(FBM(0.9, 0.62, 0.4, 99), 0.50, 0.70)), 0.6));
+        STAIN(made_hex("#5d4a30"), BY(SUNK(0.05, 0.010), 0.75));
+    } else if (recipe_is(name, "snowfield")) {
+        D3 c = OWN("#dfe6ec");
+        RField big = FBM(1.2, 0.55, 0.5, 71), fine = FBM(0.03, 0.7, 0., 72);
+        COAT(.color = RAMP(SUM({big, 0.6}, {fine, 0.4}), by(c, 0.8), c, d3(0.88, 0.9, 0.92)), .rough = MAYBE(PLUS(NUM(ROUGH(0.6) - 0.08), BY(big, 0.16))), .metal = MAYBE(NUM(0.)), .height = MAYBE(PLUS(BY(big, 0.05), BY(fine, 0.004))));
+    } else return false;
+    return true;
+}

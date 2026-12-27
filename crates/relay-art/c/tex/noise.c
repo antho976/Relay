@@ -8,7 +8,7 @@ HOT int32_t around(int32_t x, int32_t n) {
     int32_t r = x % n;
     return r < 0 ? r + n : r;
 }
-HOT int32_t whole_of(float x, float *part) {
+HOT int32_t steps_in(float x, float *part) {
     int32_t i = to_i32(x);
     i = plus(i, -((float)i > x));
     *part = x - (float)i;
@@ -47,7 +47,7 @@ HOT float corner(uint32_t h, float x, float y, float z) {
 float noise_smooth(V3 p, uint32_t seed, Wrap w) {
     float f[3], ease[3], g[8];
     int32_t i[3];
-    for (int k = 0; k < 3; k++) { i[k] = whole_of(p.c[k], &f[k]); ease[k] = fade(f[k]); }
+    for (int k = 0; k < 3; k++) { i[k] = steps_in(p.c[k], &f[k]); ease[k] = fade(f[k]); }
     for (int c = 0; c < 8; c++) {
         int o[3] = {c & 1, c >> 1 & 1, c >> 2};
         uint32_t h = noise_hash(around(plus(i[0], o[0]), w.n[0]), around(plus(i[1], o[1]), w.n[1]), around(plus(i[2], o[2]), w.n[2]), seed);
@@ -240,7 +240,7 @@ TWICE(noise_rich, (V3s p, Rich r, Wrap w, Floats out), (p, r, w, out))
 // ------------------------------------------------------------------ things strewn about, a few to a cell
 
 typedef struct { int32_t i[3]; float f[3]; } Cell;
-HOT Cell cell_of(V3 p) { Cell c; for (int k = 0; k < 3; k++) c.i[k] = whole_of(p.c[k], &c.f[k]); return c; }
+HOT Cell cell_of(V3 p) { Cell c; for (int k = 0; k < 3; k++) c.i[k] = steps_in(p.c[k], &c.f[k]); return c; }
 HOT uint32_t hash_at(const Cell *c, int i, int j, int k, Wrap w, uint32_t seed) {
     return noise_hash(around(plus(c->i[0], i), w.n[0]), around(plus(c->i[1], j), w.n[1]), around(plus(c->i[2], k), w.n[2]), seed);
 }
@@ -382,7 +382,7 @@ TWICE(noise_spots, (V3s p, float share, uint32_t seed, Wrap w, Floats out), (p, 
 
 HOT float scratches(V2 p, float wide, float px, float share, uint32_t seed, Wrap w) {
     float x, y, most = 0.f;
-    int32_t xi = whole_of(p.c[0], &x), yi = whole_of(p.c[1], &y);
+    int32_t xi = steps_in(p.c[0], &x), yi = steps_in(p.c[1], &y);
     for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
         uint32_t h = noise_hash(around(plus(xi, i), w.n[0]), around(plus(yi, j), w.n[1]), 0, seed);
         if (noise_unit(h) >= share) continue;
@@ -541,7 +541,7 @@ static const float TAU = 6.28318530717958647692f;
 
 Fallen noise_fallen(V2 p, float wide, float share, uint32_t seed, Wrap w) {
     float x, y, high = -1.f;
-    int32_t xi = whole_of(p.c[0], &x), yi = whole_of(p.c[1], &y);
+    int32_t xi = steps_in(p.c[0], &x), yi = steps_in(p.c[1], &y);
     Fallen top = {0.f, 0.f};
     for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
         uint32_t cell = noise_hash(around(plus(xi, i), w.n[0]), around(plus(yi, j), w.n[1]), 0, seed);
@@ -575,7 +575,7 @@ HOT void noise_weave_body(V2s p, int32_t over, bool up_only, Floats out) {
     int32_t n = plus(over, 1);
     for (size_t k = 0; k < p.n; k++) {
         float x, y;
-        int32_t i = whole_of(p.p[k].c[0], &x), j = whole_of(p.p[k].c[1], &y), ij = plus(i, j);
+        int32_t i = steps_in(p.p[k].c[0], &x), j = steps_in(p.p[k].c[1], &y), ij = plus(i, j);
         bool up = over <= 1 ? !(ij & 1) : rest(ij, n) != 0;
         if (up_only) { o[k] = up; continue; }
         // Across the thread it is round; along it, it dives under at the ends of its run.
@@ -590,9 +590,9 @@ HOT void noise_knit_body(V2s p, Floats out) {
     float *o = SPAN(out, 0, p.n);
     for (size_t k = 0; k < p.n; k++) {
         float x, y;
-        whole_of(p.p[k].c[0], &x);
+        steps_in(p.p[k].c[0], &x);
         float half = fabsf(x * 2.f - 1.f);
-        whole_of(p.p[k].c[1] - half * 0.75f, &y);
+        steps_in(p.p[k].c[1] - half * 0.75f, &y);
         o[k] = sqrtf(at_least(1.f - square(2.f * half - 1.f), 0.f)) * sqrtf(at_least(1.f - square(2.f * y - 1.f), 0.f));
     }
 }
@@ -606,7 +606,7 @@ float noise_veins(V3 p, float push, float thick, uint32_t seed, bool tile) {
         float d[3] = {c * sinf(LEAN[k]), s * sinf(LEAN[k]), cosf(LEAN[k])};
         // On a tile they go up by one a cell along both sides, which comes out even, and none is unlike the rest.
         float t = (tile ? p.c[0] + p.c[1] * (float)(1 - 2 * k) : (p.c[0] * d[0] + p.c[1] * d[1] + p.c[2] * d[2]) * (k ? 0.8f : 1.f)) + push + (float)k * 0.37f, x;
-        int32_t sheet = whole_of(t + 0.5f, &x);
+        int32_t sheet = steps_in(t + 0.5f, &x);
         float own = tile ? 0.5f : noise_unit(noise_hash(sheet, k, 9, seed));
         float full = smoothstep((thick * (k ? -0.35f : 0.35f) + own * 0.9f + 0.25f - (float)k * 0.12f) / 0.7f);
         most = fmost(most, at_least(1.f - fabsf(x - 0.5f) * 2.f / at_least(0.25f + 0.75f * full, 0.05f), 0.f) * sqrtf(full));
@@ -618,14 +618,14 @@ float noise_veins(V3 p, float push, float thick, uint32_t seed, bool tile) {
 static float moved_by(int32_t row, float shift, uint32_t seed) { return shift < 0.f ? noise_unit(noise_hash(row, 7, 1, seed)) : shift * (float)(row & 1); }
 Brick noise_bricks(V2 p, float length, float shift, uint32_t seed, Wrap w) {
     float x, y;
-    int32_t row = around(whole_of(p.c[1], &y), w.n[1]);
-    int32_t col = whole_of(p.c[0] / length + moved_by(row, shift, seed), &x);
+    int32_t row = around(steps_in(p.c[1], &y), w.n[1]);
+    int32_t col = steps_in(p.c[0] / length + moved_by(row, shift, seed), &x);
     return (Brick){fleast(fleast(x, 1.f - x) * length, fleast(y, 1.f - y)), noise_hash(around(col, w.n[0]), row, 3, seed)};
 }
 float noise_head(V2 p, float length, float shift, uint32_t seed, int32_t rows) {
     float x, y;
-    int32_t row = around(whole_of(p.c[1], &y), rows);
-    whole_of(p.c[0] / length + moved_by(row, shift, seed), &x);
+    int32_t row = around(steps_in(p.c[1], &y), rows);
+    steps_in(p.c[0] / length + moved_by(row, shift, seed), &x);
     return sqrtf(1.f - square(2.f * x - 1.f)) * powf(1.f - square(2.f * y - 1.f), 0.7f);
 }
 
@@ -640,7 +640,7 @@ float noise_wood(V3 p, float ring, float wild, uint32_t seed) {
     float y = p.c[1] - cosf(a) * r + noise_smooth(q, seed ^ 11, NO_WRAP) * ring * 3.5f * wild;
     float z = p.c[2] - sinf(a) * r + noise_smooth(q, seed ^ 29, NO_WRAP) * ring * 3.5f * wild;
     float t = hypotf(y, z) / ring + 0.35f * wild * noise_smooth(v3(p.c[0] / (ring * 9.f), p.c[1] / (ring * 1.5f), p.c[2] / (ring * 1.5f)), seed ^ 3, NO_WRAP), f;
-    int32_t n = whole_of(t, &f);
+    int32_t n = steps_in(t, &f);
     // Slowly darker through the year, then all at once light again; no two years alike.
     float year = 0.55f + 0.45f * noise_unit(noise_hash(n, 9, 9, seed));
     return f * f * sqrtf(f) * (1.f - fwithin((f - 0.93f) / 0.07f, 0.f, 1.f)) * year;
@@ -649,7 +649,7 @@ float noise_wood(V3 p, float ring, float wild, uint32_t seed) {
 /// How dark a log is so many years from its middle.
 static float years(float t, uint32_t seed) {
     float f;
-    int32_t n = whole_of(t, &f);
+    int32_t n = steps_in(t, &f);
     float year = 0.5f + 0.5f * noise_unit(noise_hash(n, 9, 6, seed)), late = 0.72f + 0.16f * noise_unit(noise_hash(n, 10, 6, seed));
     // Pale spring wood that slowly darkens, a line of late wood, and soon pale again.
     float dark = (0.22f * f + 0.78f * smoothstep((f - late + 0.24f) / 0.24f)) * (1.f - smoothstep((f - late) / (1.f - late)));
@@ -694,7 +694,7 @@ Log noise_log(V3 p, float ring, float wild, float knots, uint32_t seed, float ti
         if (knots > 0.f) {
             // A branch every so far up the log, straight out from its middle.
             float step = ring * 42.f, none;
-            int32_t mid = whole_of(p.c[0] / step, &none);
+            int32_t mid = steps_in(p.c[0] / step, &none);
             for (int64_t l = plus(mid, -1); l <= plus(mid, 1); l++) {
                 int32_t i = (int32_t)l;
                 if (of_log(i, 21, seed) >= knots) continue;

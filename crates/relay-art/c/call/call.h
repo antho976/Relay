@@ -1,0 +1,99 @@
+// What a recipe can call, in plain C: src/starlib.rs, src/star_physics.rs, src/star_solid.rs and the others of src/star_*.rs, and
+// `eval` of src/lib.rs, which runs a recipe into what it said (recipe/recipe.h). No geometry is made here: a call reads what it is
+// given, says in words what is wrong with it, and writes down the rest.
+//
+//   CallStore said; CallWrong wrong;                                    // the file's name is in `rules`
+//   if (!call_eval(&mem, &rules, text, n, &help, &said, &wrong)) .. wrong.at.line, wrong.message ..; else said.recipe
+//
+// What is not here yet: a call whose C is still to come ends the recipe with CALL_LATER and its name. What a call asks of parts whose
+// C is made elsewhere is handed in (`CallHelp`); one that is NULL ends the recipe the same way.
+#pragma once
+#include "recipe/recipe.h"
+
+#define CALL_LATER "not in C yet: "
+typedef struct { RSpan at; Text message; RTextOpt fix; } CallWrong;
+
+/// An outline and the holes in it.
+typedef struct { D2s outer; RD2sList holes; } CallRegion;
+typedef struct { CallRegion *p; size_t n, cap; } CallRegions;
+
+/// What a ready material may be told: `Look` of src/tex/mats.rs.
+typedef struct { RTextOpt kind; RD3Opt color; double wear, dirt, age; RRealOpt moss; double damp; RRealOpt rough; double scale; uint32_t seed; RRealOpt rust; double heat; RRealOpt boards; Text weave, under; } CallLook;
+extern const CallLook call_LOOK;                                     // when nothing is said
+
+/// How a piece of a room is painted: `Looks` of src/world/room/paint.rs.
+typedef struct { Text style; RD3Opt color, cloth, glow; double age; uint32_t seed; D2 half; Text kind; } CallLooks;
+/// What a piece of a room is made of (`room::split`, `room::mats`, `soft::covers`): each part's number, its stuff and what moves it (-1: it stands
+/// still), all that moves, and the shapes that are laid on it. `lo`, `hi`: the corners of all of it, or of one thing that moves.
+typedef struct { uint8_t part; Text stuff; int32_t mover; } CallRoomPart;
+typedef struct { CallRoomPart *p; size_t n, cap; } CallRoomParts;
+typedef struct { Text name; D3 at, axis; bool slides; double most; D3 lo, hi; } CallMover;
+typedef struct { CallMover *p; size_t n, cap; } CallMovers;
+typedef struct { Text name; RShape shape; } CallPart;
+typedef struct { CallPart *p; size_t n, cap; } CallParts;
+typedef struct { CallRoomParts parts, mats; CallMovers movers; CallParts covers; D3 lo, hi; } CallRoom;
+/// A whole room (`plan::whole`): its pieces, how large the pictures of each and all the places it stands at: x, y, z and its yaw; and its renders.
+typedef struct { Text name; RRoomPiece piece; CallLooks looks; RReal4s at; uint32_t size; } CallItem;
+typedef struct { CallItem *p; size_t n, cap; } CallItems;
+typedef struct { Text name, ask; } CallAsk;                          // ask: JSON
+typedef struct { CallAsk *p; size_t n, cap; } CallAsks;
+typedef struct { CallItems items; CallAsks renders; } CallWhole;
+
+/// A ready cover (tex/cover.rs) with no name yet: its coats, and the tile of each, in the same order.
+typedef struct { RCover of; RTiles tiles; } CallCover;
+/// How a vehicle is painted: what each part of it is (`M`), what that is called, the colours its kind has, and its pictures.
+typedef struct { RTexts of, names; D3 paint, second; RTexture texture; } CallCoated;
+
+/// Worked out elsewhere, for the call that asks: each tells its mistake with star_fail and is false then.
+typedef struct {
+    bool (*render)(Star *s, Text ask);                              // render/ask.rs `Ask::read` of render/stand.rs `as_if` of this JSON
+    bool (*text)(Star *s, Text text, double size, Text font, double spacing, double align, double wide, CallRegions *out);   // model/text.rs `text`
+    bool (*svg)(Star *s, Text d, RRealOpt size, RD2sList *out);     // `svg`
+    bool (*regions)(Star *s, RD2sList loops, CallRegions *out);     // `regions`
+    bool (*bounds)(Star *s, const RShape *of, D3 corners[2]);       // shapes.rs `shape_mesh`, and `bounds` of that
+    bool (*paint)(Star *s, Text name, const CallLook *look, RLayers *out);      // tex/words.rs `paint`. False: there is none
+    bool (*stuff)(Star *s, Text name, RStuff *out);                 // `stuff`. False: there is none
+    void (*years)(Star *s, const CallLook *look, RLayers *out);     // tex/mats.rs `years`
+    bool (*effect)(Star *s, Text ask, Text name);                   // fx `FxAsk::read`
+    void (*burnt)(Star *s, uint32_t seed, RLayers *out);            // tex/mats.rs `burnt`
+    void (*room)(Star *s, const RRoomPiece *of, CallRoom *out);
+    bool (*room_stuff)(Star *s, Text name, const CallLooks *looks, RStuff *out);   // room/paint.rs `stuff`, `coats` and `sheen`. False: there is none
+    bool (*room_coats)(Star *s, Text name, const CallLooks *looks, RLayers *out);
+    bool (*room_sheen)(Star *s, Text name, RStuff *out);
+    void (*room_whole)(Star *s, Text kind, D2 size, uint64_t seed, CallWhole *out);
+    void (*vehicle)(Star *s, const RVehicleSpec *of, CallRoomParts *out);           // vehicle `built`: the parts that have triangles, their stuffs by `coat::name`
+    // What is settled once a recipe has run:
+    bool (*ready)(Star *s, Text kind, RStuff *out);                 // tex/stuff.rs `Stuff::like`. False: there is none
+    bool (*cover)(Star *s, Text like, CallCover *out);              // star_cover.rs `plain`
+    void (*water)(Star *s, RLayers *ripples, RLayers *foam, RLayers *threads);      // tex/water.rs
+    void (*coated)(Star *s, const RVehicleSpec *of, CallCoated *out);               // vehicle/coat.rs
+} CallHelp;
+
+/// What a recipe has said by the time its last line ran.
+typedef struct { Mem *m; Text file; RRecipe recipe; RStuffs stuffs; const CallHelp *help; Star *run; } CallStore;
+
+/// Runs a recipe's text and keeps what it said, not settled yet. False: `wrong` says why, and `said` holds what came before.
+bool call_run(Mem *m, const StarRules *rules, const char *text, size_t n, const CallHelp *help, CallStore *said, CallWrong *wrong);
+
+/// What the whole of it settles (src/lib.rs `eval`, after the run): what every material is of that nobody said, and what is odd. Once, on what
+/// call_run gave, while its `Mem` is open. What needs a figure that wears something, or a place, which no call makes yet, is not in it.
+bool call_settle(CallStore *said, CallWrong *wrong);
+/// Both: `eval` of src/lib.rs.
+bool call_eval(Mem *m, const StarRules *rules, const char *text, size_t n, const CallHelp *help, CallStore *said, CallWrong *wrong);
+
+/// For who answers a call of CallHelp in the words of `{:?}`.
+bool call_read(Star *s, const Way *w, Text from, void *out);
+Text call_json_text(Mem *m, const Way *w, const void *of);          // as serde has it
+
+// ---- the names there are (words.c): what a recipe may call, and what to write instead of what is not there
+typedef struct { const char *name; const char *const *of; size_t n; } CallNames;
+extern const CallNames call_SPACES[], call_KINDS[]; extern const size_t call_N_SPACES, call_N_KINDS;
+extern const CallNames call_ALONE;
+/// The words there are for things: every paint, fine tile, weave, mark of a tool, and what ornament is made of.
+extern const CallNames call_PAINTS, call_GRAINS, call_WEAVES, call_MARKS, call_BANDS, call_FILLS, call_ROUNDS, call_FAMILIES;
+extern const CallNames call_SORTS[]; extern const size_t call_N_SORTS;                   // the kinds a material has: mats::KINDS
+extern const char *const call_COLORS[][2]; extern const size_t call_N_COLORS;            // render/material.rs
+/// `words::instead` and `words::python`: a fix, and what to add to the message.
+typedef struct { RTextOpt fix; Text there; } CallInstead;
+CallInstead call_instead(Star *s, Text message);
+RTextOpt call_python(Star *s, Text source, uint32_t line, uint32_t col);

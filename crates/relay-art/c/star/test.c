@@ -81,7 +81,7 @@ static const Native PRINT = {"print", print, PARAMS(REST), NULL, NULL};
 static Val opts(Star *s, Val self, const Val *a, const Native *of) {
     (void)self; (void)of;
     static const char *const NAMES[] = {"at", "r", "seg", "cap", "mat", "size", "long", "turn", "pts"};
-    Log *l = star_of(s); Buf *o = &l->out; Bound b; const Val *p; size_t n = 0;
+    Log *l = star_of(s); Buf *o = &l->out; BOUND(b); const Val *p; size_t n = 0;
     double at[3] = {0}, r = .5, size[2] = {1., 1.}, more[2] = {1., 0.}; uint32_t seg = 12; bool cap = true; Text mat = T("Steel");
     if (!star_bind(s, &b, "opts", NAMES, 9, 1, a[0], a[1]) || !bound_nums(s, &b, "at", at, 3) || !bound_num(s, &b, "r", &r) || !bound_count(s, &b, "seg", 3, &seg) || !bound_bool(s, &b, "cap", &cap)
         || !bound_text(s, &b, "mat", &mat) || !bound_nums(s, &b, "size", size, 2) || !bound_num(s, &b, "long", &more[0]) || !bound_num(s, &b, "turn", &more[1])

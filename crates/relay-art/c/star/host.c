@@ -54,7 +54,7 @@ const char *star_nearest(Star *s, Text name, const char *const *names, size_t n)
 
 // ---- options
 bool star_bind(Star *s, Bound *b, const char *fname, const char *const *names, size_t n, size_t required, Val args, Val words) {
-    *b = (Bound){.fname = fname, .names = names, .n = n};
+    *b = (Bound){.fname = fname, .names = names, .s = s};
     if (n > sizeof b->v / sizeof *b->v || required > n) give_up("more options than a Bound has room for");
     const Tuple *t = tuple_of(args);
     if (t->n > n) { star_fail(s, "%s() takes at most %i arguments, got %i", fname, (int64_t)n, (int64_t)t->n); return false; }
@@ -72,11 +72,65 @@ bool star_bind(Star *s, Bound *b, const char *fname, const char *const *names, s
         return false;
     }
     for (size_t i = 0; i < required; i++) if (!given(b->v[i]) || b->v[i].kind == V_NONE) { star_fail(s, "%s() needs `%s`", fname, names[i]); return false; }
+    // What a call cannot be without is no option of it.
+    for (size_t i = 0; i < required; i++) b->read[i >> 6] |= 1ull << (i & 63);
+    b->n = n;
     return true;
 }
-Val star_in_bound(const Bound *b, const char *name) {
-    for (size_t i = 0; i < b->n; i++) if (!strcmp(b->names[i], name)) return b->v[i].kind == V_NONE ? UNSET : b->v[i];
+bool star_has(const Bound *b, const char *name) { for (size_t i = 0; i < b->n; i++) if (!strcmp(b->names[i], name)) return true; return false; }
+Val star_in_bound(Bound *b, const char *name) {
+    for (size_t i = 0; i < b->n; i++) if (!strcmp(b->names[i], name)) {
+        b->read[i >> 6] |= 1ull << (i & 63);
+        return b->v[i].kind == V_NONE ? UNSET : b->v[i];
+    }
     give_up("an option that the function does not have");
+}
+void star_unbind(Bound *b) {
+    for (size_t i = 0; i < b->n; i++) {
+        if (!given(b->v[i]) || b->v[i].kind == V_NONE || (b->read[i >> 6] >> (i & 63) & 1) || b->s->unread_call) continue;
+        b->s->unread_call = b->fname; b->s->unread_option = b->names[i];
+    }
+    b->n = 0;
+}
+
+// ---- where an option stands that had no say: src/unread.rs
+static bool a_word(const char *p, const char *end) { uint32_t c = star_in_letter(&p, end); return is_alpha(c) || is_numeric(c) || c == '_'; }
+static bool word_before(const char *from, const char *at) {
+    if (at == from) return false;
+    const char *p = at - 1;
+    while (p > from && ((uint8_t)*p & 0xC0) == 0x80) p--;
+    return a_word(p, at);
+}
+static const char *skip_space(const char *p, const char *end) {
+    while (p < end) { const char *q = p; if (!is_space(star_in_letter(&q, end))) break; p = q; }
+    return p;
+}
+static const char *found(const char *p, const char *end, Text what) { size_t at; return p <= end && text_find((Text){p, (size_t)(end - p)}, what, &at) ? p + at : NULL; }
+bool star_unread(const Star *s, const char **call, const char **option, uint32_t *at) {
+    if (!s->unread_call) return false;
+    *call = s->unread_call; *option = s->unread_option;
+    const char *dot = strrchr(*call, '.'), *plain = NULL; char open[128];
+    size_t n = strlen(dot ? dot + 1 : *call);
+    if (n + 1 >= sizeof open) give_up("a call with a name longer than there is room for");
+    memcpy(open, dot ? dot + 1 : *call, n); open[n] = '(';
+    Text name = name_of(*option);
+    size_t many = s->n_ran < RAN ? s->n_ran : RAN;
+    for (size_t k = 0; k < many; k++) {
+        const char *from = s->text.p + s->ran[(s->n_ran - 1 - k) % RAN].from, *end = s->text.p + s->ran[(s->n_ran - 1 - k) % RAN].to, *last = end;
+        for (;;) {       // its calls, the last first
+            const char *c = NULL;
+            for (const char *p = from; (p = found(p, end, (Text){open, n + 1})) && p < last; p += n + 1) if (!word_before(from, p)) c = p;
+            if (!c) break;
+            for (const char *p = c; (p = found(p, end, name)); p += name.n) {
+                const char *q = skip_space(p + name.n, end);
+                if (!word_before(c, p) && q < end && *q == '=' && !(q + 1 < end && q[1] == '=')) { *at = (uint32_t)(p - s->text.p); return true; }
+            }
+            if (!plain) plain = c;
+            last = c;
+        }
+    }
+    *at = plain ? (uint32_t)(plain - s->text.p) : many ? s->ran[(s->n_ran - 1) % RAN].from : 0;
+    return true;
 }
 static const char *what_of(Star *s, const Bound *b, const char *name) { Buf o = {.s = s}; put_s(&o, b->fname); put_s(&o, "() `"); put_s(&o, name); star_in_put(&o, "`", 2); return o.p; }
 bool star_a_num(Star *s, Val v, const char *what, double *out) {
@@ -88,6 +142,7 @@ bool star_a_num(Star *s, Val v, const char *what, double *out) {
     return !s->failed;
 }
 bool star_a_list(Star *s, Val v, const char *what, const Val **p, size_t *n) {
+    if (s->failed) return false;
     if (star_items(s, v, p, n)) return true;
     s->failed = false;
     Buf mat = {.s = s};
@@ -105,21 +160,21 @@ bool star_a_vec(Star *s, Val v, const char *what, double *out, size_t n) {
     for (size_t i = 0; i < n; i++) if (!star_a_num(s, p[i], what, &out[i])) return false;
     return true;
 }
-bool bound_num(Star *s, const Bound *b, const char *name, double *out) { Val v = star_in_bound(b, name); return !given(v) || star_a_num(s, v, what_of(s, b, name), out); }
-bool bound_nums(Star *s, const Bound *b, const char *name, double *out, size_t n) { Val v = star_in_bound(b, name); return !given(v) || star_a_vec(s, v, what_of(s, b, name), out, n); }
-bool bound_text(Star *s, const Bound *b, const char *name, Text *out) {
+bool bound_num(Star *s, Bound *b, const char *name, double *out) { Val v = star_in_bound(b, name); return !given(v) || star_a_num(s, v, what_of(s, b, name), out); }
+bool bound_nums(Star *s, Bound *b, const char *name, double *out, size_t n) { Val v = star_in_bound(b, name); return !given(v) || star_a_vec(s, v, what_of(s, b, name), out, n); }
+bool bound_text(Star *s, Bound *b, const char *name, Text *out) {
     Val v = star_in_bound(b, name);
     if (v.kind == V_TEXT) *out = text_of(v.text);
     else if (given(v)) star_fail(s, "%s should be text, not `%v`", what_of(s, b, name), v);
     return !s->failed;
 }
-bool bound_bool(Star *s, const Bound *b, const char *name, bool *out) {
+bool bound_bool(Star *s, Bound *b, const char *name, bool *out) {
     Val v = star_in_bound(b, name);
     if (v.kind == V_BOOL) *out = v.b;
     else if (given(v)) star_fail(s, "%s should be True or False, not `%v`", what_of(s, b, name), v);
     return !s->failed;
 }
-bool bound_count(Star *s, const Bound *b, const char *name, uint32_t least, uint32_t *out) {
+bool bound_count(Star *s, Bound *b, const char *name, uint32_t least, uint32_t *out) {
     double n = *out;
     if (!bound_num(s, b, name, &n)) return false;
     if (!(trunc(n) == n) || n < least || n > 4096.) { star_fail(s, "%s should be a whole number from %i to 4096, not %g", what_of(s, b, name), (int64_t)least, n); return false; }

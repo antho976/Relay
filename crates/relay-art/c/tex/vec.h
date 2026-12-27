@@ -1,9 +1,9 @@
 // Three floats, eight floats side by side, and Rust's min, max, clamp and casts: what the bottom of the textures counts with.
 #pragma once
 #include "base/vec.h"
+#include "file/bytes.h"
 
-LIST(uint32_t, Numbers);
-LIST(uint8_t, Bytes);
+typedef Ids Numbers;
 
 static inline V3 narrow(D3 a) { return v3((float)a.c[0], (float)a.c[1], (float)a.c[2]); }
 static inline V3 v_sub(V3 a, V3 b) { return v3(a.c[0] - b.c[0], a.c[1] - b.c[1], a.c[2] - b.c[2]); }

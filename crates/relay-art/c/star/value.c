@@ -743,3 +743,10 @@ Val no_attr(Star *s, Val of, Str *name) {
     if (better) return star_fail(s, "Object of type `%y` has no attribute `%t`, did you mean `%s`?", of, text_of(name), better);
     return star_fail(s, "Object of type `%y` has no attribute `%t`", of, text_of(name));
 }
+
+bool star_true(Val v) { return star_in_truth(v); }
+Val star_get(Star *s, Val dict, Val key) {
+    uint32_t h; Pair *p;
+    if (!hash_of(s, key, &h)) return WRONG;
+    return (p = dict_get(s, dict.dict, key, h)) ? p->value : UNSET;
+}

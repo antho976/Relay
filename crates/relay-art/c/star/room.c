@@ -23,6 +23,7 @@ bool star_in_afford(Star *s, size_t n, size_t size) {
     star_fail(s, "the recipe wants more than %i MB; a list or text is too long, or never stops growing", (int64_t)(s->rules.bytes >> 20));
     return false;
 }
+bool star_afford(Star *s, size_t n, size_t size) { return star_in_afford(s, n, size); }
 void *star_room(Star *s, size_t bytes) { return star_in_room(s, bytes); }
 
 static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec + (double)t.tv_nsec * 1e-9; }
@@ -77,6 +78,7 @@ void put_how(Buf *b, const char *how, va_list with) {
         switch (*p) {
             case 's': put_s(b, va_arg(with, const char *)); break;
             case 't': { Text t = va_arg(with, Text); star_in_put(b, t.p, t.n); break; }
+            case 'q': put_debug(b, va_arg(with, Text)); break;
             case 'v': put_val(b, va_arg(with, Val)); break;
             case 'y': put_s(b, star_type(va_arg(with, Val))); break;
             case 'i': put_int(b, star_int(va_arg(with, int64_t)), 10, false); break;
@@ -103,6 +105,8 @@ void put_how(Buf *b, const char *how, va_list with) {
         }
     }
 }
+bool star_failed(const Star *s) { return s->failed; }
+void star_forgive(Star *s) { s->failed = false; s->wrong = (StarWrong){0}; }
 Val star_fail(Star *s, const char *how, ...) {
     if (s->failed) return WRONG;                 // the first mistake is the one that counts
     Buf b = {.s = s};

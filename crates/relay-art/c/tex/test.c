@@ -194,10 +194,10 @@ static int tones(const Set *t, size_t n, unsigned threads, uint64_t *h) {
     uint32_t s = 21;
     Field mask = some_field(&m, F_STEP, &s, 2), tone = some_field(&m, F_WAVE, &s, 2);
     D3 colours[3] = {{{0.1, 0.2, 0.3}}, {{0.6, 0.5, 0.4}}, {{0.9, 0.1, 0.}}};
-    Layers mat = {0};
-    PUSH(&m, mat, (Layer){.color = {.is = PAINT_ONE, .one = {{0.3, 0.3, 0.2}}}});
-    PUSH(&m, mat, (Layer){.color = {.is = PAINT_RAMP, .field = tone, .colours = {colours, 3, 3}}, .mask = &mask});
-    PUSH(&m, mat, (Layer){.color = {.is = PAINT_SCAN}, .multiply = true});
+    Coats mat = {0};
+    PUSH(&m, mat, (Coat){.color = {.is = PAINT_ONE, .one = {{0.3, 0.3, 0.2}}}});
+    PUSH(&m, mat, (Coat){.color = {.is = PAINT_RAMP, .field = tone, .colours = {colours, 3, 3}}, .mask = &mask});
+    PUSH(&m, mat, (Coat){.color = {.is = PAINT_SCAN}, .multiply = true});
     V3s p = {0}, face = {0}, a = {0}, b = {0};
     for (size_t i = 0; i < n; i++) { PUSH(&m, p, real3(&s)); PUSH(&m, face, v3(0.f, 1.f, 0.f)); }
     SIZED(&m, a, n);
@@ -327,13 +327,13 @@ static int fuzz(unsigned n) {
         batch_close(&b);
         // A coat of it, on a few places.
         D3 colours[2] = {{{0., 0.5, 1.}}, {{odd(&s), 0., 1.}}};
-        Layer coat = {.color = {.is = (PaintIs)(next(&s) % 5), .field = f, .colours = {colours, 0, 2}}};
+        Coat coat = {.color = {.is = (PaintIs)(next(&s) % 5), .field = f, .colours = {colours, 0, 2}}};
         coat.color.colours.n = next(&s) % 3;
         if (next(&s) % 2) coat.mask = &f;
         V3 here[3] = {{{0.f, 0.f, 0.f}}, {{(float)odd(&s), 1.f, 0.f}}, {{0.1f, 0.2f, 0.3f}}}, to[3];
         V3s p = {here, 3, 3}, o = {to, next(&s) % 9 ? 3 : 2, 3};
         uint32_t on = next(&s) % 5;
-        if (tone_at((Layers){&coat, 1, 1}, t.s.frames, &t.s.above, NULL, on, p, p, 1, o)) not_toned++; else toned++;
+        if (tone_at((Coats){&coat, 1, 1}, t.s.frames, &t.s.above, NULL, on, p, p, 1, o)) not_toned++; else toned++;
         // And a picture that is not as it says, or of numbers that are none.
         V3s px = {0};
         size_t side = next(&s) % 12, says = next(&s) % 4 ? side : (size_t)1 << (next(&s) % 60);
