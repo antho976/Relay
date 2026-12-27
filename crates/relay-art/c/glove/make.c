@@ -228,8 +228,8 @@ bool glove_make(Mem *m, const RGlovesRecipe *r, const Figure *f, Pose g, const F
     Hangs hang = {0};
     for (int side = 0; side < 2; side++) {
         Hand hand;
-        if (!hand_of(m, &bones, side ? "hand_r" : "hand_l", (Ids){0}, &hand, why)) { mem_close(&own); return false; }
-        if (!hand_has_fingers(&hand)) { *why = glove_say(m, "%s has no fingers to put in it: skeleton(fingers=True), or human()", AT(f->joints, hand.joint).name); mem_close(&own); return false; }
+        if (!fingers_of(m, &bones, side ? "hand_r" : "hand_l", (Ids){0}, &hand, why)) { mem_close(&own); return false; }
+        if (!fingers_has_fingers(&hand)) { *why = glove_say(m, "%s has no fingers to put in it: skeleton(fingers=True), or human()", AT(f->joints, hand.joint).name); mem_close(&own); return false; }
         const float k = hand.k, fingers = real(r->fingers, w->fingers), stiff = real(r->thick, w->thick * k);
         size_t cap = 0;
         Laid *laid = mem_grow(m, NULL, &cap, 1, sizeof(Laid));

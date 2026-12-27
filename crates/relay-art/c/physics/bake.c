@@ -74,9 +74,9 @@ void phys_put_on(Mem *m, Figure *f, Mesh mesh, const PhAsset *a, Hangs hangs, co
         if (shop->joined) shop->joined(shop->of, m, f, name, a, mat);
         PUSH(m, slot, (uint32_t)(f->mats.n - 1));
     }
-    const Ids *is = limb_layer(&mesh, "mat"); size_t faces = faces_of(&mesh);
+    const Ids *is = member_layer(&mesh, "mat"); size_t faces = faces_of(&mesh);
     for (size_t t = 0; t < faces; t++) PUSH(m, own, is && AT(*is, t) < slot.n ? slot.p[is->p[t]] : slot.n ? slot.p[0] : 0);
-    if (limb_layer(&f->mesh, "named") && f->named.n) {
+    if (member_layer(&f->mesh, "named") && f->named.n) {
         uint32_t first = (uint32_t)f->named.n; Ids named = {0};
         for (size_t i = 0; i < a->mats.n; i++) PUSH(m, f->named, a->mats.p[i]);
         for (size_t t = 0; t < faces; t++) PUSH(m, named, first + (is ? AT(*is, t) : 0));
