@@ -16,16 +16,16 @@ use std::sync::Arc;
 type M = *mut Mem;
 #[repr(C)] #[derive(Clone, Copy)] pub struct D3(pub [f64; 3]);
 #[repr(C)] #[derive(Clone, Copy)] pub struct CForm { is: u32, a: V3, b: V3, ra: f32, rb: f32, turn: [V3; 3] }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CLump { form: CForm, bone: u16, mat: u32, melt: f32, hollow: bool }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CLump { pub form: CForm, pub bone: u16, pub mat: u32, pub melt: f32, pub hollow: bool }
 #[repr(C)] #[derive(Clone, Copy)] pub struct Lost { which: usize, much: f32 }
 #[repr(C)] #[derive(Clone, Copy)] pub struct CGrown { mesh: CMesh, dropped: usize, lost: List<Lost> }
 #[repr(C)] #[derive(Clone, Copy)] pub struct GrowBone { bone: u16, lines: List<[V3; 2]> }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CShape { is: u32, form: CForm, of: [*const c_void; 6] }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CWhat { is: u32, by: f32, press: *const c_void, of: *const c_void, flipped: bool }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CShape { pub is: u32, pub form: CForm, pub of: [*const c_void; 6] }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CWhat { pub is: u32, pub by: f32, pub press: *const c_void, pub of: *const c_void, pub flipped: bool }
 #[repr(C)] #[derive(Clone, Copy, Debug, PartialEq)] pub struct CPart { is: u32, n: u16 }
 #[repr(C)] #[derive(Clone, Copy)] pub struct Flesh { shape: CShape, what: CWhat, part: CPart, lo: V3, hi: V3 }
 #[repr(C)] #[derive(Clone, Copy)] pub struct FleshField { pub pieces: List<Flesh>, lo: V3, n: [usize; 3], start: List<usize>, near: List<u16>, block: f32 }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CMold { lo: V3, cell: f32, n: [usize; 3], far: List<f32> }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CMold { pub lo: V3, pub cell: f32, pub n: [usize; 3], pub far: List<f32> }
 #[repr(C)] #[derive(Clone, Copy)] pub struct CNode { at: V3, r: [f32; 4], square: f32 }
 #[repr(C)] #[derive(Clone, Copy)] pub struct StrandAt { at: V3, out: V3, wide: f32, high: f32, deep: f32 }
 #[repr(C)] #[derive(Clone, Copy)] pub struct CNail { at: V3, way: V3, up: V3, wide: f32, long: f32 }
@@ -66,9 +66,9 @@ extern "C" {
     fn flesh_stand_with(m: M, s: *const c_void, at: List<V3>, tris: List<[u32; 3]>, by: List<[f32; 6]>) -> *const c_void;
     fn flesh_stand_far(s: *const c_void, p: V3f) -> f32;
     fn flesh_stand_whose(s: *const c_void, p: V3f) -> Six;
-    fn flesh_new(s: CShape, w: CWhat, p: CPart) -> Flesh;
+    pub fn flesh_new(s: CShape, w: CWhat, p: CPart) -> Flesh;
     fn flesh_across(m: M, p: *const Flesh) -> Flesh;
-    fn flesh_field(m: M, p: List<Flesh>, threads: u32) -> FleshField;
+    pub fn flesh_field(m: M, p: List<Flesh>, threads: u32) -> FleshField;
     fn flesh_at(f: FF, p: V3f) -> f32;
     fn flesh_slope(f: FF, p: V3f, e: f32) -> V3f;
     fn flesh_onto(f: FF, p: V3f, e: f32, most: f32, steps: usize) -> V3f;
@@ -84,7 +84,7 @@ extern "C" {
     fn human_say(m: M, h: *mut CRecipe, text: Text, near: NearAsk, aged: *mut bool, why: *mut Text) -> bool;
     fn human_someone(h: *mut CRecipe, seed: u32);
     fn human_words(m: M) -> List<Text>;
-    fn body_pieces(m: M, h: H, b: Bs, threads: u32) -> List<Flesh>;
+    pub fn body_pieces(m: M, h: H, b: Bs, threads: u32) -> List<Flesh>;
     fn mould_new(m: M, h: H, b: Bs, threads: u32) -> Mould;
     fn mould_rounder(m: M, o: *const Mould) -> Mould;
     fn hand_nails(h: H, b: Bs) -> Nails;
@@ -99,7 +99,7 @@ struct Sent<T>(T);
 unsafe impl<T> Sync for Sent<T> {}
 unsafe impl<T> Send for Sent<T> {}
 
-fn form(f: &Form) -> CForm {
+pub fn form(f: &Form) -> CForm {
     match f { Form::Bar { a, b, ra, rb } => CForm { is: 0, a: *a, b: *b, ra: *ra, rb: *rb, turn: [[0.; 3]; 3] }, Form::Egg { at, r, turn } => CForm { is: 1, a: *at, b: *r, ra: 0., rb: 0., turn: *turn } }
 }
 fn w_bits(w: &[Vec<(u16, f32)>]) -> Vec<Vec<(u16, u32)>> { w.iter().map(|w| w.iter().map(|(a, x)| (*a, b(*x))).collect()).collect() }
@@ -176,7 +176,7 @@ pub fn copied(what: &str, f: &relay_art::rig::Figure, r: &mut Rng) -> usize {
 }
 
 // ---- pieces of flesh
-fn part(p: Part) -> CPart {
+pub fn part(p: Part) -> CPart {
     let (is, n) = match p { Part::Trunk => (0, 0), Part::Flesh => (1, 0), Part::Head => (2, 0), Part::Arm => (3, 0), Part::Leg => (4, 0), Part::Finger(i) => (5, i as u16), Part::Own(i) => (6, i), Part::Whole => (7, 0), Part::Tail => (8, 0), Part::Ear => (9, 0), Part::Wing => (10, 0) };
     CPart { is, n }
 }
@@ -393,7 +393,7 @@ pub fn anybody(r: &mut Rng, i: usize) -> HumanRecipe {
     h.without = match r.below(12) { 0 => vec!["head".into()], 1 => vec!["arms".into()], 2 => vec!["trunk".into()], 3 => vec!["arms".into(), "head".into()], _ => Vec::new() };
     h
 }
-fn c_bones(k: &mut Keep, m: M, h: &CRecipe) -> Result<Bs, String> {
+pub fn c_bones(k: &mut Keep, m: M, h: &CRecipe) -> Result<Bs, String> {
     let _ = k;
     let (mut o, mut why) = (none(), null());
     if unsafe { human_bones(m, h, &mut o, &mut why) } { Ok(o) } else { Err(text(why)) }

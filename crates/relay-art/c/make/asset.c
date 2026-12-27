@@ -1,0 +1,435 @@
+// One asset made: its parts, each on its own thread, joined and finished, painted, its sparser versions and its pieces. src/engine.rs, `asset`,
+// with src/build.rs and `placed` of src/shapes.rs.
+#include "make/in.h"
+
+LIST(const Mesh *, MeshRefs);
+typedef struct {
+    MakeTool *t;
+    Mem *m;                                 // of this asset alone
+    const RAssetRecipe *a;
+    const Makers *by;
+    Words mats;                             // the slots, by first use
+    const char *name;
+    Shapes shapes;                          // of its parts, as they are made
+    unsigned threads;
+} Making;
+/// What went wrong with each of several things done side by side: the first by its place is told.
+typedef struct { Why why; RSpan at; } Fault;
+LIST(Fault, Faults);
+static const Fault *first(const Faults *l) { for (size_t i = 0; i < l->n; i++) if (l->p[i].why) return &l->p[i]; return NULL; }
+
+static uint32_t slot_of(const Words *mats, Text name) { for (size_t i = 0; i < mats->n; i++) if (recipe_is(name, mats->p[i])) return (uint32_t)i; return 0; }
+static void slot_for(Mem *m, Words *mats, Text name) { for (size_t i = 0; i < mats->n; i++) if (recipe_is(name, mats->p[i])) return; PUSH(m, *mats, make_word(m, name)); }
+static Words words(Mem *m, const Words *of) { Words o = {0}; for (size_t i = 0; i < of->n; i++) PUSH(m, o, of->p[i]); return o; }
+static void placed(const Making *w, Mesh *mesh, const RPart *p, size_t index, const Words *mats) {
+    Placing at = {.xf = p->xf, .grain = p->grain, .box_uv = p->uv == UV_BOX, .uvscale = p->uvscale, .wear_all = p->wear_all, .offset = p->offset};
+    solid_placed(w->m, mesh, &at, w->name, (uint32_t)index, slot_of(mats, p->mat), slot_of(mats, p->inside.is ? p->inside.v : p->mat));
+}
+static Why part_mesh(const Making *w, const Shape *s, const RPart *p, size_t index, const Words *mats, Mesh **out) {
+    Mesh one;
+    Why why = shape_mesh(w->m, s, w->by, &one);
+    if (why) return make_say(w->m, "%s", why);
+    placed(w, &one, p, index, mats);
+    *out = NEW(w->m, Mesh, one);
+    return NULL;
+}
+static Mesh join(Mem *m, const MeshRefs *l) { return solid_joined(m, l->p, l->n); }
+static void bare_of(Mesh *m, const char *const *names, size_t n) {
+    size_t kept = 0;
+    for (size_t i = 0; i < m->layers.n; i++) { bool out = false; for (size_t k = 0; k < n; k++) out |= !strcmp(m->layers.p[i].name, names[k]); if (!out) m->layers.p[kept++] = m->layers.p[i]; }
+    m->layers.n = kept;
+}
+static void untinted(Mem *m, Mesh *mesh) {
+    Data d = {.kind = OF_RGBA8};
+    d.rgba = (Rgbas){0};
+    SIZED(m, d.rgba, mesh->corners.n);
+    memset(d.rgba.p, 255, d.rgba.n * sizeof *d.rgba.p);
+    if (!mesh_set(m, mesh, "color", BY_CORNER, &d)) give_up("a colour for each corner that is not");
+}
+
+// ---- how it is done
+typedef struct { Done as; bool has_tris; uint32_t tris; Reals lods; const RShatter *shatter; } Finish;
+static Finish finish_of(const RDone *d) {
+    Finish f = {.as = {.collide = COLLIDE_HULL, .ao = 0.10, .sharp = 50.}};
+    if (!d) return f;
+    static const Collide IS[] = {[R_COLLIDE_HULL] = COLLIDE_HULL, [R_COLLIDE_BOXES] = COLLIDE_BOXES, [R_COLLIDE_MESH] = COLLIDE_MESH, [R_COLLIDE_BOX] = COLLIDE_BOX, [R_COLLIDE_BALL] = COLLIDE_BALL, [R_COLLIDE_CAPSULE] = COLLIDE_CAPSULE,
+        [R_COLLIDE_CONVEX] = COLLIDE_CONVEX, [R_COLLIDE_NO] = COLLIDE_NO};
+    f.as = (Done){.collide = SPOT(IS, d->collide.is), .pieces = d->collide.is == R_COLLIDE_CONVEX ? d->collide.convex : 0, .ao = d->ao, .sharp = d->sharp};
+    f.has_tris = d->tris.is;
+    f.tris = d->tris.is ? d->tris.v : 0;
+    f.lods = d->lods;
+    f.shatter = d->shatter;
+    return f;
+}
+
+// ---- the parts
+typedef struct { bool is, asked; uint32_t tris; Shape of; } Fine;
+LIST(Fine, Fines);
+typedef struct { const Making *w; const Fines *fine; const Ids *which; const RParts *parts; const Shapes *shapes; const Words *mats; size_t from; Mesh **out; Faults *wrong; } Parts;
+static void make_some(void *of, size_t from, size_t to) {
+    Parts *p = of;
+    for (size_t k = from; k < to; k++) {
+        size_t i = p->which ? AT(*p->which, k) : k;
+        const RPart *part = &AT(p->parts[0], i);
+        Why why = NULL;
+        // A sculpted one is made whole here; what the game gets of it is thinned below.
+        if (p->fine && AT(*p->fine, i).is) {
+            Mesh own;
+            why = shape_mesh(p->w->m, &p->fine->p[i].of, p->w->by, &own);
+            if (why) why = make_say(p->w->m, "%s", why); else p->out[i] = NEW(p->w->m, Mesh, own);
+        } else why = part_mesh(p->w, &AT(*p->shapes, i), part, p->from + i, p->mats, &p->out[i]);
+        AT(*p->wrong, i) = (Fault){why, part->span};
+    }
+}
+/// The sculpted ones one after another, each on all threads; then the rest side by side.
+static const Fault *make_parts(const Making *w, const RParts *parts, const Shapes *shapes, const Fines *fine, const Words *mats, size_t from, MeshRefs *out) {
+    Ids big = {0}, small = {0};
+    Faults *wrong = NEW(w->m, Faults, {0});
+    LIST(Mesh *, Made);
+    Made made = {0};
+    SIZED(w->m, made, parts->n);
+    SIZED(w->m, *wrong, parts->n);
+    FILL(*wrong, ((Fault){0}));
+    for (uint32_t i = 0; i < parts->n; i++) { made.p[i] = NULL; if (fine && AT(*fine, i).is) PUSH(w->m, big, i); else PUSH(w->m, small, i); }
+    Parts job = {w, fine, &big, parts, shapes, mats, from, made.p, wrong};
+    if (big.n < 2 * (size_t)w->threads) make_some(&job, 0, big.n); else share(big.n, 1, w->threads, make_some, &job);
+    job.which = &small;
+    if (small.n < 2) make_some(&job, 0, small.n); else share(small.n, 1, w->threads, make_some, &job);
+    for (size_t i = 0; i < made.n; i++) PUSH(w->m, *out, made.p[i]);
+    return first(wrong);
+}
+
+/// What each sculpted part gets of the triangles there are.
+static double at_wide(const size_t n[6], double wide) { size_t k = place(wide) < 4 ? place(wide) : 4; return (double)n[k] + ((double)n[k + 1] - (double)n[k]) * (wide - (double)k); }
+static float size_of(const Mesh *m) { Box3 b; return mesh_box(m, &b) ? len(sub(b.hi, b.lo)) : 0.f; }
+typedef struct { size_t n[6]; } Needs;
+static Ids shares(const Making *w, const MeshRefs *parts, const Fines *fine, bool has_most, uint32_t most_) {
+    Mem own;
+    mem_open(&own);
+    Reals areas = {0};
+    LIST(Needs, NeedsList);
+    NeedsList needs = {0};
+    double all = 0., sum = 0., need = 0.;
+    float whole = 0.f;
+    for (size_t i = 0; i < parts->n; i++) {
+        double a = 0.;
+        if (AT(*fine, i).is) { Net n = net_bare(&own, parts->p[i]); a = (double)net_area(&n, w->threads); }
+        PUSH(&own, areas, a);
+        all += a;
+        sum += pow(a, 0.6);
+        whole = mostf(whole, size_of(parts->p[i]));
+    }
+    sum = most(sum, 1e-12);
+    // Forty thousand hold a prop's outline close up; what is larger than a man gets more.
+    double much = has_most ? (double)most_ : 40000. * within(pow(all / 2.2, 0.4), 1., 3.);
+    for (size_t i = 0; i < parts->n; i++) {
+        Needs n = {{0}};
+        if (AT(*fine, i).is && parts->n > 1) net_needs(&own, parts->p[i], sqrtf(whole * size_of(parts->p[i])) * 1.5e-4f, w->threads, n.n);
+        PUSH(&own, needs, n);
+    }
+    double lo = 0., hi = 5.;
+    for (int k = 0; k < 12; k++) {
+        double mid = (lo + hi) / 2., of = 0.;
+        for (size_t i = 0; i < needs.n; i++) of += at_wide(needs.p[i].n, mid);
+        if (of > much * 0.65) lo = mid; else hi = mid;
+    }
+    for (size_t i = 0; i < needs.n; i++) need += at_wide(needs.p[i].n, hi);
+    Ids out = {0};
+    for (size_t i = 0; i < parts->n; i++) {
+        double a = pow(areas.p[i], 0.6), part = need > 0. ? 0.35 * a / sum + 0.65 * at_wide(needs.p[i].n, hi) / need : a / sum;
+        uint32_t n = fine->p[i].asked ? fine->p[i].tris : 0;
+        if (!fine->p[i].asked) { double x = much * part, least_ = within(much / 200., 60., 400.); n = x > 4294967295. ? UINT32_MAX : (uint32_t)place(x); if (n < (uint32_t)least_) n = (uint32_t)least_; }
+        PUSH(w->m, out, n);
+    }
+    mem_close(&own);
+    return out;
+}
+
+/// What the pictures are baked from: every part as fine as it is, and more that is laid over them.
+static const Fault *detailed(const Making *w, const MeshRefs *parts, const RTexture *t, double sharp, Mesh *out, Words *mats) {
+    MeshRefs all = {0}, more = {0}, smooth = {0}, rest = {0};
+    Shapes shapes = {0};
+    *mats = words(w->m, &w->mats);
+    for (size_t i = 0; i < parts->n; i++) PUSH(w->m, all, parts->p[i]);
+    RParts over = {0};
+    for (size_t i = 0; i < t->high.n; i++) {
+        RPart p = t->high.p[i];
+        slot_for(w->m, mats, p.mat);
+        p.inside = (RTextOpt){0};                       // it has one slot
+        PUSH(w->m, over, p);
+        PUSH(w->m, shapes, make_shape(w->m, &p.shape, &w->t->kit));
+    }
+    const Fault *bad = make_parts(w, &over, &shapes, NULL, mats, all.n, &more);
+    if (bad) return bad;
+    for (size_t i = 0; i < more.n; i++) PUSH(w->m, all, more.p[i]);
+    // What is sculpted is one smooth skin, and too many points to look for anything else on.
+    for (size_t i = 0; i < all.n; i++) if (net_marked(all.p[i]) && faces_of(all.p[i]) > 60000) PUSH(w->m, smooth, all.p[i]); else PUSH(w->m, rest, all.p[i]);
+    *out = (Mesh){0};
+    if (rest.n) {
+        Mesh one = join(w->m, &rest);
+        *out = finish_asset(w->m, w->name, &one, &(Done){.collide = COLLIDE_NO, .sharp = sharp}, NULL, 0, w->t->hollows, w->threads).mesh;
+    }
+    for (size_t i = 0; i < smooth.n; i++) {
+        Mem own;
+        mem_open(&own);
+        Net n = net_bare(&own, smooth.p[i]);
+        Around a = net_round(&own, &n);
+        V3s ways = net_normals(&own, &n, &a, w->threads);
+        Mesh one = *smooth.p[i];
+        one.layers = (Layers){0};                       // the values stay the part's, the list is its own
+        for (size_t k = 0; k < smooth.p[i]->layers.n; k++) PUSH(&own, one.layers, smooth.p[i]->layers.p[k]);
+        Data d = {.kind = OF_V3};
+        d.v3 = (V3s){0};
+        SIZED(&own, d.v3, one.corners.n);
+        for (size_t c = 0; c < d.v3.n; c++) d.v3.p[c] = AT(ways, one.corners.p[c]);
+        if (!mesh_set(&own, &one, "normal", BY_CORNER, &d)) give_up("a way for each corner that is not");
+        mesh_add(w->m, out, &one);
+        mem_close(&own);
+    }
+    return NULL;
+}
+
+// ---- files
+static void file(Mem *m, MakeFiles *out, const char *name, Bytes b) { MakeFile f = {name, b}; PUSH(m, *out, f); }
+/// Pictures beside a model go by the name of its material; two models may share them, if they are the same.
+static Why pictures(const Making *w, Mem *m, const Maps *of, MakeFiles *out) {
+    for (size_t i = 0; i < 1 + of->others.n; i++) {
+        const Maps *x = i ? &of->others.p[i - 1] : of;
+        if (x->out == OUT_GLB) continue;
+        SheetFiles l = sheet_beside(m, x, false, grain_file, w->threads);
+        for (size_t k = 0; k < l.n; k++) file(m, out, make_say(m, "T_%s_%s", sheet_bare(x->material), l.p[k].end), l.p[k].b);
+    }
+    return NULL;
+}
+static RStuffs leafless(Mem *m, const RStuffs *of) { RStuffs o = {0}; for (size_t i = 0; i < of->n; i++) { RStuff s = of->p[i]; s.leaf = (RLeafageOpt){0}; PUSH(m, o, s); } return o; }
+
+// ---- farther away
+typedef struct { const Making *w; const MeshRefs *parts; const Flags *grown; uint8_t level; double share; Mesh **out; Faults *wrong; } Fars;
+static void far_some(void *of, size_t from, size_t to) {
+    Fars *f = of;
+    for (size_t i = from; i < to; i++) {
+        const RPart *p = &AT(f->w->a->parts, i);
+        const Mesh *near = AT(*f->parts, i);
+        Shape far;
+        Why why;
+        if (AT(*f->grown, i) && model_at_level(f->w->m, &AT(f->w->shapes, i), f->level, &far)) why = part_mesh(f->w, &far, p, i, &f->w->mats, &f->out[i]);
+        else {
+            Mesh one;
+            size_t n = place((double)faces_of(near) * f->share);
+            why = solid_fewer(f->w->m, near, n > 4 ? n : 4, 0.f, &one);
+            if (!why) f->out[i] = NEW(f->w->m, Mesh, one);
+        }
+        AT(*f->wrong, i) = (Fault){why, f->w->a->span};
+    }
+}
+static Why lods(const Making *w, Mem *m, const MeshRefs *parts, const Finish *done, const Finished *f, const Words *mats, bool painted, const RStuffs *worn, MakeFiles *out) {
+    static const double LEVEL[3] = {0.4, 0.15, 0.045};
+    size_t faces = faces_of(&f->mesh), last = faces, made_ = 0;
+    bool is_auto = done->lods.n == 1 && done->lods.p[0] == 0., any = false;
+    Flags grown = {0};
+    Reals levels = {0};
+    Shape far;
+    for (size_t i = 0; i < w->shapes.n; i++) { bool g = !painted && model_at_level(w->m, &w->shapes.p[i], 1, &far); any |= g; PUSH(w->m, grown, g); }
+    if (!is_auto) levels = done->lods;
+    else if (any) { for (int k = 0; k < 3; k++) if (LEVEL[k] * (double)faces >= 40.) PUSH(w->m, levels, LEVEL[k]); }
+    else { double s[4]; size_t n = order_chain(faces, s); for (size_t k = 0; k < n; k++) PUSH(w->m, levels, SPOT(s, k)); }
+    RStuffs plain = leafless(w->m, worn);
+    for (size_t i = 0; i < levels.n; i++) {
+        double much = levels.p[i];
+        Mesh mesh;
+        if (any) {
+            size_t level = i;
+            if (!is_auto) for (level = 0; level < 2 && !(much >= LEVEL[level] * 0.7);) level++;
+            MeshRefs l = {0};
+            LIST(Mesh *, Made);
+            Made made = {0};
+            Faults wrong = {0};
+            SIZED(w->m, made, w->shapes.n);
+            FILL(made, NULL);
+            SIZED(w->m, wrong, w->shapes.n);
+            Fars job = {w, parts, &grown, (uint8_t)(level + 1), much, made.p, &wrong};
+            share(made.n, 1, w->threads, far_some, &job);
+            if (first(&wrong)) return first(&wrong)->why;
+            for (size_t k = 0; k < made.n; k++) PUSH(w->m, l, made.p[k]);
+            Mesh one = join(w->m, &l);
+            Done d = done->as;
+            d.collide = COLLIDE_NO;
+            mesh = finish_asset(w->m, w->name, &one, &d, NULL, 0, w->t->hollows, w->threads).mesh;
+        } else {
+            size_t n = place((double)faces * much);
+            Why why = solid_fewer(w->m, &f->mesh, n > 4 ? n : 4, 0.f, &mesh);
+            if (why) return why;
+        }
+        if (painted) untinted(w->m, &mesh);
+        // One that saves next to nothing is one more file to load.
+        if (is_auto && last * 4 < faces_of(&mesh) * 5) continue;
+        last = faces_of(&mesh);
+        // The nearest one's pictures serve them all: only their material's name is here.
+        Why why = NULL;
+        Bytes b = make_glb(m, w->name, &mesh, *mats, NULL, NULL, &plain, &why);
+        if (why) return why;
+        file(m, out, make_say(m, "%s_LOD%zu.glb", w->name, ++made_), b);
+    }
+    return NULL;
+}
+
+// ---- broken
+typedef struct { const Making *w; Mem *m; const Meshes *pieces; const Words *mats; Done done; bool painted; const RStuffs *worn; MakeFile *out; Faults *wrong; } Pieces;
+static void piece_some(void *of, size_t from, size_t to) {
+    Pieces *p = of;
+    for (size_t i = from; i < to; i++) {
+        const char *name = make_say(p->m, "%s_S%02zu", p->w->name, i);
+        Finished f = finish_asset(p->w->m, name, &AT(*p->pieces, i), &p->done, NULL, 0, p->w->t->hollows, p->w->threads);
+        if (p->painted) untinted(p->w->m, &f.mesh);
+        Why why = NULL;
+        p->out[i] = (MakeFile){make_say(p->m, "%s.glb", name), {0}};
+        p->out[i].b = make_glb(p->m, name, &f.mesh, *p->mats, &f.collision, NULL, p->worn, &why);
+        AT(*p->wrong, i) = (Fault){why, p->w->a->span};
+    }
+}
+static Why shattered(const Making *w, Mem *m, const MeshRefs *was, const Finish *done, const Finished *f, const Words *finished, bool painted, const RStuffs *worn, MakeFiles *out) {
+    const RShatter *s = done->shatter;
+    MeshRefs parts = {0};
+    Words mats = words(w->m, painted ? finished : &w->mats);
+    if (painted) {
+        // A painted asset is broken as it was laid out, so its pieces wear the same pictures.
+        const Layer *l = mesh_layer(&f->mesh, "part");
+        const Ids *of = l && l->data.kind == OF_U32 ? &l->data.u32 : NULL;
+        uint32_t last = 0;
+        for (size_t i = 0; of && i < of->n; i++) if (of->p[i] > last) last = of->p[i];
+        for (uint32_t p = 0; p <= last; p++) {
+            Flags keep = {0};
+            SIZED(w->m, keep, faces_of(&f->mesh));
+            for (size_t i = 0; i < keep.n; i++) keep.p[i] = (of ? AT(*of, i) : 0) == p;
+            Mesh one = mesh_keep(w->m, &f->mesh, keep);
+            if (faces_of(&one)) PUSH(w->m, parts, NEW(w->m, Mesh, one));
+        }
+    } else for (size_t i = 0; i < was->n; i++) PUSH(w->m, parts, was->p[i]);
+    slot_for(w->m, &mats, s->mat);
+    Meshes pieces = {0};
+    V3s middles = {0};
+    Why why = solid_shatter(w->m, parts.p, parts.n, s->n, s->seed, s->along, slot_of(&mats, s->mat), w->threads, &pieces, &middles);
+    if (why) return why;
+    MakeFiles all = {0};
+    Faults wrong = {0};
+    SIZED(m, all, pieces.n);
+    SIZED(w->m, wrong, pieces.n);
+    Done d = done->as;
+    d.collide = COLLIDE_HULL;
+    Pieces job = {w, m, &pieces, &mats, d, painted, worn, all.p, &wrong};
+    share(pieces.n, 1, w->threads, piece_some, &job);
+    if (first(&wrong)) return first(&wrong)->why;
+    for (size_t i = 0; i < all.n; i++) PUSH(m, *out, all.p[i]);
+    return NULL;
+}
+
+// ---- all of it
+static bool painted_mesh(const Making *w, Mem *m, const MeshRefs *parts, const MeshRefs *whole, bool baked, const Finish *done, const HullBox *hulls, size_t n, Finished *f, Words *mats, Maps *maps, Fault *bad) {
+    const RTexture *t = w->a->texture;
+    MeshRefs low = *parts;
+    // What the game gets, and what its pictures are baked from when that is more.
+    if (t->light) {
+        RAssetRecipe light;
+        Shapes shapes = {0};
+        MeshRefs made = {0};
+        mats_lighter(w->m, w->a, &light);
+        static const RShape BOX = {.is = R_SHAPE_BOX, .box = {.size = {{1., 1., 1.}}, .seg = 1}};
+        for (size_t i = 0; i < light.parts.n; i++) { if (whole->p[i]) light.parts.p[i].shape = BOX; PUSH(w->m, shapes, make_shape(w->m, &light.parts.p[i].shape, &w->t->kit)); }
+        const Fault *wrong = make_parts(w, &light.parts, &shapes, NULL, &w->mats, 0, &made);
+        if (wrong) { *bad = (Fault){wrong->why, w->a->span}; return false; }
+        for (size_t i = 0; i < made.n; i++) if (whole->p[i]) made.p[i] = parts->p[i];
+        low = made;
+    }
+    Mesh one = join(w->m, &low);
+    *f = finish_asset(w->m, w->name, &one, &done->as, hulls, n, w->t->hollows, w->threads);
+    SheetHigh high = {.own = (uint32_t)parts->n};
+    Mesh fine_;
+    bool is_high = t->light || t->high.n || baked;
+    if (is_high) {
+        MeshRefs all = {0};
+        for (size_t i = 0; i < parts->n; i++) PUSH(w->m, all, whole->p[i] ? whole->p[i] : parts->p[i]);
+        const Fault *wrong = detailed(w, &all, t, done->as.sharp, &fine_, &high.names);
+        if (wrong) { *bad = *wrong; return false; }
+        high.mesh = &fine_;
+    }
+    Sheet s = make_sheet(w->m, t, &w->t->kit);
+    if (s.is_auto && baked) s = sheet_sized(&s, &f->mesh);
+    SheetWith with = {.stuffs = &w->t->stuffs, .kept = w->t->kept, .threads = w->threads};
+    // What painting takes: its sets one at a time where all at once would be too much, and after another call's where both would.
+    size_t all = (size_t)s.size * s.size, one_ = all;
+    for (size_t i = 0; i < t->sets.n; i++) { size_t px = (size_t)t->sets.p[i].size * t->sets.p[i].size; all += px; if (px > one_) one_ = px; }
+    enum { PIXEL = 80, LARGE = 1 << 30 };
+    size_t takes = (is_high || all * PIXEL > LARGE ? one_ : all) * PIXEL;
+    make_turn(&w->t->turns, w->by, takes, make_left, 90.);
+    const char *why = sheet_apply(m, w->name, &f->mesh, mats, is_high ? &high : NULL, (SheetPaint){.t = &s}, done->as.ao > 0. ? done->as.ao : 0.1, &with, maps);
+    make_turn_over(&w->t->turns, w->by, takes);
+    if (why) { *bad = (Fault){why, t->span}; return false; }
+    return true;
+}
+
+static Fault made(const Making *w, Mem *m, MakeFiles *out) {
+    const RAssetRecipe *a = w->a;
+    Finish done = finish_of(a->done);
+    RStuffs worn = stuff_worn(w->m, a->name, a->texture, &a->stuffs);
+    Fines fine = {0};
+    bool sculpted = false;
+    for (size_t i = 0; i < a->parts.n; i++) {
+        Fine one = {0};
+        one.is = sculpt_fine(w->m, &w->shapes.p[i], w->by, &one.of, &one.tris);
+        // What a stone has by itself gives way to what done() says.
+        one.asked = one.is && one.tris && (!done.has_tris || sculpt_said(&w->shapes.p[i]));
+        sculpted |= one.is;
+        PUSH(w->m, fine, one);
+    }
+    MeshRefs parts = {0}, whole = {0};
+    const Fault *bad = make_parts(w, &a->parts, &w->shapes, &fine, &w->mats, 0, &parts);
+    if (bad) return *bad;
+    for (size_t i = 0; i < parts.n; i++) PUSH(w->m, whole, NULL);
+    // Sculpted parts as they were made, and thinned: the one is painted from, the other the game gets.
+    if (sculpted) {
+        static const char *const INNER[] = {"inner"}, *const LAID[] = {"uv", "wear", "rand"};
+        Ids counts = shares(w, &parts, &fine, done.has_tris, done.tris);
+        for (size_t i = 0; i < parts.n; i++) {
+            if (!fine.p[i].is) continue;
+            const RPart *p = &a->parts.p[i];
+            Mesh own = mesh_copy(w->m, parts.p[i]);
+            // Which faces a cut made matters only where they are of another stuff.
+            if (!p->inside.is) bare_of(&own, INNER, 1);
+            Mesh low = net_thin(w->m, &own, AT(counts, i), fine.p[i].asked || done.has_tris, w->threads);
+            placed(w, &low, p, i, &w->mats);
+            placed(w, &own, p, i, &w->mats);
+            bare_of(&own, LAID, 3);
+            parts.p[i] = NEW(w->m, Mesh, low);
+            whole.p[i] = NEW(w->m, Mesh, own);
+        }
+    }
+    LIST(HullBox, HullBoxes);
+    HullBoxes hulls = {0};
+    for (size_t i = 0; i < a->hulls.n; i++) PUSH(w->m, hulls, (HullBox){a->hulls.p[i].size, a->hulls.p[i].xf});
+    Finished f;
+    Maps maps = {0};
+    Words mats = words(w->m, &w->mats);
+    if (a->texture) { Fault wrong; if (!painted_mesh(w, m, &parts, &whole, sculpted, &done, hulls.p, hulls.n, &f, &mats, &maps, &wrong)) return wrong; }
+    else { Mesh one = join(w->m, &parts); f = finish_asset(w->m, w->name, &one, &done.as, hulls.p, hulls.n, w->t->hollows, w->threads); }
+    Why why = NULL;
+    Bytes b = make_glb(m, w->name, &f.mesh, mats, &f.collision, a->texture ? &maps : NULL, &worn, &why);
+    if (!why) { file(m, out, make_say(m, "%s.glb", w->name), b); why = lods(w, m, &parts, &done, &f, &mats, a->texture != NULL, &worn, out); }
+    if (!why && a->texture) why = pictures(w, m, &maps, out);
+    if (!why && done.shatter) why = shattered(w, m, &parts, &done, &f, &mats, a->texture != NULL, &worn, out);
+    return (Fault){why, a->span};
+}
+Why make_asset(MakeTool *t, Mem *m, const RAssetRecipe *a, MakeNeeds *needs, MakeFiles *out, RSpan *at) {
+    Mem own;
+    mem_open(&own);
+    Making w = {.t = t, .m = &own, .a = a, .by = &needs->by, .threads = needs->by.threads};
+    w.name = make_word(m, a->name);
+    for (size_t i = 0; i < a->parts.n; i++) {
+        slot_for(&own, &w.mats, a->parts.p[i].mat);
+        if (a->parts.p[i].inside.is) slot_for(&own, &w.mats, a->parts.p[i].inside.v);
+        PUSH(&own, w.shapes, make_shape(&own, &a->parts.p[i].shape, &t->kit));
+    }
+    Fault f = made(&w, m, out);
+    if (f.why) { f.why = make_say(m, "%s", f.why); *at = f.at; }
+    mem_close(&own);
+    return f.why;
+}

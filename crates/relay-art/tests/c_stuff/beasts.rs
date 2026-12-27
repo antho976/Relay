@@ -8,7 +8,7 @@ use art::tex::hide::{self, Beast};
 use std::ffi::{c_char, c_void, CStr};
 
 #[repr(C)] struct CPelt { coat: Text, pattern: Text, dye: Opt<[f64; 3]>, eyes: Opt<[f64; 3]>, nose: Opt<[f64; 3]>, mane: Opt<[f64; 3]>, horn: Opt<[f64; 3]>, marks: L<Text>, rough: Opt<f64>, seed: u32 }
-#[repr(C)] struct CBeast { of: u8, kind: Text, height: f64, fur: f64, ear: f32, old: f32, ball: f32, whisk: f32, claws: f32, horns: f32, mane: f32, foot: u32, horned: bool, winged: bool, brush: bool }
+#[repr(C)] struct CBeast { of: [*const c_void; 2], kind: Text, height: f64, fur: f64, ear: f32, old: f32, ball: f32, whisk: f32, claws: f32, horns: f32, mane: f32, foot: u32, horned: bool, winged: bool, brush: bool }
 #[allow(improper_ctypes, improper_ctypes_definitions)]
 extern "C" {
     fn recipe_way_RTextMats() -> *const Way;
@@ -38,7 +38,7 @@ fn a_beasts_coats_are_the_same() {
     for r in beasts() {
         let b = Beast::new(&r).unwrap();
         let p = &b.hide.plan;
-        let c = CBeast { of: 0, kind: t(&r.kind), height: r.height, fur: r.fur, ear: p.skull.ear_size[0], old: p.old, ball: b.hide.head.ball(), whisk: p.skull.whisk, claws: p.claws, horns: p.horns, mane: p.mane,
+        let c = CBeast { of: [std::ptr::null(); 2], kind: t(&r.kind), height: r.height, fur: r.fur, ear: p.skull.ear_size[0], old: p.old, ball: b.hide.head.ball(), whisk: p.skull.whisk, claws: p.claws, horns: p.horns, mane: p.mane,
             foot: match p.foot { Foot::Paw { .. } => 0, Foot::Talon { .. } => 1, Foot::Hoof { .. } => 2, Foot::Cloven { .. } => 3 }, horned: !p.kind.horns.is_empty(), winged: p.wing.is_some(), brush: !p.brush.is_empty() };
         let names = hide::coats(&r.kind);
         let had = unsafe { looks_coats(t(&r.kind)) };

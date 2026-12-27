@@ -44,7 +44,7 @@ typedef struct { float t, r[4], o[2]; } RingRow;
 /// A limb whose rings are told as shares of its length, `k` times as thick.
 static const Limb *limb(Mem *m, V3 a, V3 b, V3 out, const RingRow *rows, size_t n, float k, float e0, float e1) {
     float l = len(sub(b, a)), ends[2] = {e0, e1};
-    Rings all = {0};
+    RingList all = {0};
     for (size_t i = 0; i < n; i++) {
         const RingRow *r = &rows[i];
         PUSH(m, all, (Ring){r->t * l, {r->r[0] * k, r->r[1] * k, r->r[2] * k, r->r[3] * k}, {r->o[0] * k, r->o[1] * k}, 2.f});
@@ -140,7 +140,7 @@ static Fleshes drawn(Mem *mem, const HumanRecipe *h, SkelBones b, unsigned threa
         {0.57f, {w8, w8, 0.080f + belly * 0.5f, 0.095f}, {0.f, 0.f}, 2.1f},
         {0.62f, {0.100f, 0.100f, 0.062f + belly * 0.2f, 0.075f}, {0.f, 0.f}, 2.f},
     };
-    Rings rings = {0};
+    RingList rings = {0};
     for (int i = 0; i < 10; i++) {
         Ring r = TRUNK[i];
         r.at *= s;
@@ -158,7 +158,7 @@ static Fleshes drawn(Mem *mem, const HumanRecipe *h, SkelBones b, unsigned threa
     float nk = len(up);
     float thick = (0.045f + 0.014f * masc) * (0.8f + 0.2f * (float)least(h->head, 1.4)) * (1.f + (mus - 0.5f) * 0.3f * masc + 0.12f * fat - 0.14f * young + 0.10f * stout) * s;
     const float NECK[7][2] = {{-0.17f * s, 0.55f}, {-0.11f * s, 0.94f}, {-0.05f * s, 1.20f}, {0.f, 1.10f}, {nk * 0.5f, 0.98f}, {nk, 0.98f}, {nk + 0.05f * s, 0.98f}};
-    Rings neck_rings = {0};
+    RingList neck_rings = {0};
     for (int i = 0; i < 7; i++) { float k = NECK[i][1]; PUSH(mem, neck_rings, (Ring){NECK[i][0], {thick * k, thick * k, thick * k * 1.02f, thick * k * 1.04f}, {0.f, 0.f}, 2.f}); }
     // Its top is under the skull's back, well behind the chin, and it runs out down the upper back without a step.
     V3 ahead = add(up, v3(0.f, 0.020f * s, 0.f));

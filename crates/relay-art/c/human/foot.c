@@ -77,7 +77,7 @@ void foot_shows(BodyMake *m, const HumanRecipe *h, SkelBones b, float s, const O
 /// One of the columns of a foot's middle. By place: y, how far it reaches out and in, up and down.
 static void column(BodyMake *m, const FootFrame *f, float soft, const float (*rows)[5], size_t n, float end, float melt) {
     float k = f->k;
-    Rings rings = {0};
+    RingList rings = {0};
     for (size_t i = 0; i < n; i++) {
         float y = rows[i][0], x0 = rows[i][1], x1 = rows[i][2], z0 = rows[i][3], z1 = rows[i][4];
         // Its widest is nearer the ground than its top.
@@ -140,7 +140,7 @@ void foot_flesh(BodyMake *m, const HumanRecipe *h, SkelBones b, float s) {
             V3 way = unit(sub(p[n + 1], p[n]));
             Toe o = {len(sub(p[n + 1], p[n])), k, soft, WIDE[i], big ? BIG : SMALL};
             bool last = n == 2;
-            Rings rings = {0};
+            RingList rings = {0};
             PUSH(m->m, rings, toe_ring(&o, -0.12f, n, 1.f));
             PUSH(m->m, rings, toe_ring(&o, 0.08f, n, 1.f));
             if (!last) {

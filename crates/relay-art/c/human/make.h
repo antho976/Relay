@@ -81,3 +81,15 @@ V3 brute_press(const Brute *b, V3 p);                               // where a p
 bool brute_cm(const HumanRecipe *h, SkelBones b, float *out);
 void brute_bones(const HumanRecipe *h, SkelBones b);
 Fleshes sinew_pieces(Mem *m, const HumanRecipe *h, SkelBones b, const Brute *x, unsigned threads);
+
+// ---- sinew.c
+typedef struct { float d[9]; V3 at[9]; float s; } Spine;           // the line of a bent back
+Spine spine_new(SkelBones b);
+V3 spine_height(const Spine *o, float z);                           // its middle at a height
+
+// ---- hang.c: which bones hold each point
+SharesList hang_new(Mem *m, const FleshField *f, const HumanRecipe *h, SkelBones b, Words names, V3s points, unsigned threads);
+extern const char *const hang_HAND[6];                              // a hand's bones, by how their names begin
+void hang_even(Mem *m, SharesList hang, Tris tris, Words names, const char *const *bones, size_t many, int rounds, unsigned threads);
+typedef struct { V3 at; float r, wide; } HangRound;
+void hang_run_over(Mem *m, SharesList hang, V3s at, Tris tris, const HangRound *round, size_t n, unsigned threads);

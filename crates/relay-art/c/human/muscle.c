@@ -37,7 +37,7 @@ bool muscle_skin(const FleshField *f, V3 from, V3 way, float most_, float *out) 
 
 enum { N = 13 };
 typedef struct { bool is; V3 at, way; float wide, high, deep; } Knot;
-typedef struct { const Strand *s; BodyPart part; } Laid;
+typedef struct { const FleshStrand *s; BodyPart part; } Laid;
 LIST(Laid, LaidList);
 typedef struct { const LimbAxis *ax; float size[2], s, y, top; } Place;
 typedef struct { BodyMake *m; const FleshField *f; float s, soft; LaidList laid; } Laying;

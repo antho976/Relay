@@ -1,0 +1,143 @@
+// Beasts by themselves, with no Rust round them, for the tools check.sh has: some made whole, their hides asked and strewn on, and then what
+// nobody should say of a beast.
+//   test made <threads> <from> <to>   those kinds      test odd <threads> <n>   n of them with sliders past their ends
+//   test fly <threads> <n>   flights of a wyvern and a dragon, right and wrong
+// run: made 1 0 2
+// run: made 2 2 4
+// run: made 1 4 6
+// run: made 2 6 8
+// run: made 1 8 10
+// run: made 2 10 12
+// run: odd 1 5
+// run: fly 1 60
+// threads: made 4 4 6
+#include <stdio.h>
+#include <stdlib.h>
+#include "beast/pelt.h"
+#include "beast/flight.h"
+
+static uint64_t sum = 14695981039346656037u;
+static void put(const void *p, size_t n) { const uint8_t *b = p; for (size_t i = 0; i < n; i++) sum = (sum ^ b[i]) * 1099511628211u; }
+static void num(float x) { uint32_t b; if (x != x) x = 0.f; copy(&b, &x, 4); put(&b, 4); }          // a NaN has a sign that two compilers may not agree on
+static void nums(const float *x, size_t n) { for (size_t i = 0; i < n; i++) num(x[i]); }
+static uint32_t dice = 7;
+static uint32_t die(uint32_t n) { dice = dice * 1664525u + 1013904223u; return (dice >> 8) % n; }
+static double part(void) { return (double)die(10000) / 10000.; }
+
+static void coat(Mem *m, const RBeastRecipe *r, V3s at, Tris tris, unsigned threads) {
+    RBeast b;
+    LooksBeast k;
+    const char *why = "";
+    if (!beast_painted(m, r, &b, &why)) { put(why, strlen(why)); return; }
+    const Pelt *h = beast_pelt(NULL, &b);
+    bool ok = beast_looks(&b, &k);
+    put(&ok, sizeof ok);
+    V3s p = {0}, n = {0};
+    for (size_t i = 0; i < at.n; i += 1 + at.n / 300) { PUSH(m, p, AT(at, i)); PUSH(m, n, unit(v3(AT(at, i).c[0], .1f, (float)(i % 3) - .8f))); }
+    Floats px = {0};
+    for (size_t i = 0; i < at.n; i++) PUSH(m, px, .004f);
+    struct { PeltSaid *p; size_t n, cap; } out = {0};
+    SIZED(m, out, p.n);
+    for (int row = PELT_LIES; row <= PELT_NAP; row++) {
+        if (row == 1) continue;                     // no row has that number
+        const void *laid = beast_strew(NULL, m, &b, (PeltRow)row, at, tris, px, threads);
+        pelt_rows(h, (PeltRow)row, laid, p, n, .002f, out.p);
+        for (size_t i = 0; i < p.n; i++) nums(AT(out, i).v, 8);
+    }
+}
+static void made(const RBeastRecipe *r, HumanMores more, unsigned threads, bool may_fail) {
+    Mem own, *m = &own;
+    mem_open(m);
+    Human o;
+    const char *why = "";
+    if (!beast_make(m, r, more, threads, &o, &why)) {
+        if (!may_fail) { printf("%.*s: %s\n", (int)r->kind.n, r->kind.p, why); exit(1); }
+        put(why, strlen(why));
+        mem_close(m);
+        return;
+    }
+    size_t tris = 0;
+    for (size_t i = 0; i < o.parts.n; i++) {
+        const HumanGroup *g = &AT(o.parts, i);
+        tris += g->tris.n;
+        for (size_t v = 0; v < g->at.n; v++) nums(AT(g->at, v).c, 3);
+        put(g->tris.p, g->tris.n * sizeof *g->tris.p);
+        if (g->hang.n != g->at.n || g->mats.n != g->tris.n || g->moves.n != r->shapes.n) { puts("a group that lacks some"); exit(1); }
+        for (size_t v = 0; v < g->hang.n; v++) for (size_t k = 0; k < AT(g->hang, v).n; k++) if (AT(AT(g->hang, v), k).bone >= o.names.n) { puts("a bone that is not there"); exit(1); }
+    }
+    if (o.parts.n) coat(m, r, AT(o.parts, 0).at, AT(o.parts, 0).tris, threads);
+    printf("%.*s: %zu triangles in %zu groups, %016llx\n", (int)r->kind.n, r->kind.p, tris, o.parts.n, (unsigned long long)sum);
+    mem_close(m);
+}
+static void bend(const Figure *f, Pose p, const size_t limb[3], V3 to, const V3 *pole, float by, float soft) {
+    (void)f; (void)pole; (void)soft;
+    AT(p, limb[1]).r = quat_norm(quat_mul(AT(p, limb[1]).r, quat_axis(v3(1.f, 0.f, 0.f), to.c[2] * by)));
+}
+static void fly(int many) {
+    Mem own, *m = &own;
+    mem_open(m);
+    static const char *const PARTS[8] = {"hover", "flap", "glide", "take_off", "land", "forward", "backward", ""};
+    size_t good = 0;
+    for (int i = 0; i < many; i++) {
+        RBeastRecipe r;
+        SkelBones b;
+        Figure f = {.name = "body"};
+        const char *why = "";
+        if (!beast_of(die(9) ? die(2) ? "dragon" : "wyvern" : "dog", &r) || !beast_bones(m, &r, &b, &why) || !skel_hang(m, b, (NearAsk){0}, &f.joints, &why)) { puts(why); exit(1); }
+        FlightGear g = {.rest = rig_stands(m, &f), .head = rig_joint(&f, "head"), .bend = bend};
+        for (size_t j = 0; j < f.joints.n; j++) {
+            const char *name = AT(f.joints, j).name;
+            if (!strncmp(name, "spine", 5)) PUSH(m, g.spine, j);
+            if (!strncmp(name, "neck", 4)) PUSH(m, g.neck, j);
+            if (!strncmp(name, "tail", 4)) PUSH(m, g.tail, j);
+            if (!strncmp(name, "wing_", 5)) PUSH(m, g.wings, ((FlightWing){j, strstr(name, "_r") ? -1.f : 1.f, (FlightPart)(g.wings.n % 4), quat_axis(v3(0.f, 1.f, 0.f), .7f)}));
+        }
+        Clip c = {.name = "fly", .fps = 24.f, .looped = die(2)};
+        for (uint32_t k = die(4); k; k--) { Floats w = {0}; PUSH(m, w, .5f); PUSH(m, c.morphs, w); PUSH(m, c.frames, rig_rest(m, &f)); }
+        const char *word = PARTS[die(8)];
+        RRoam how = {.how = ROAM_HOW_FLY, .part = {word, strlen(word)}, .travel = die(2)};
+        if (!die(3)) { how.seconds.is = true; how.seconds.v = 9. * part(); }
+        if (!die(3)) { how.high.is = true; how.high.v = 20. * part(); }
+        if (!die(9)) { how.bank.is = true; how.bank.v = (double)NAN; }
+        if (flight_fly(m, &f, &g, &c, &how, die(2), &why)) {
+            good++;
+            for (size_t k = 0; k < c.frames.n; k++) for (size_t j = 0; j < f.joints.n; j++) { nums(AT(AT(c.frames, k), j).t.c, 3); nums(AT(AT(c.frames, k), j).r.c, 4); }
+            if (c.morphs.n && c.morphs.n != c.frames.n) { puts("a frame without its morphs"); exit(1); }
+        } else put(why, strlen(why));
+    }
+    mem_close(m);
+    printf("%zu of %d flown, %016llx\n", good, many, (unsigned long long)sum);
+}
+int main(int n, char **a) {
+    if (n < 4) return 1;
+    unsigned threads = (unsigned)atoi(a[2]);
+    if (!strcmp(a[1], "fly")) { fly(atoi(a[3])); return 0; }
+    Mem own, *m = &own;
+    mem_open(m);
+    RBeastRecipe r;
+    if (beast_of("nobody", &r)) return 1;
+    if (!strcmp(a[1], "made")) for (int k = atoi(a[3]); k < atoi(a[4]); k++) {
+        if (!beast_of(beast_KINDS[k].name, &r)) return 1;
+        r.tris = 6000;
+        r.strands = k % 2;
+        for (int s = 0; s < BEAST_SHAPES; s++) PUSH(m, r.shapes, ((Text){beast_SHAPES[s], strlen(beast_SHAPES[s])}));
+        made(&r, (HumanMores){0}, threads, false);
+    } else for (int i = 0; i < atoi(a[3]); i++) {
+        if (!beast_of(beast_KINDS[die(BEAST_KINDS)].name, &r)) return 1;
+        double *const all[13] = {&r.bulk, &r.muscle, &r.age, &r.legs, &r.neck, &r.head, &r.muzzle, &r.ears, &r.tail, &r.claws, &r.fur, &r.horns, &r.wings};
+        for (int k = 0; k < 13; k++) if (die(2)) *all[k] = .3 + part() * 2.2;
+        if (!die(3)) *all[die(13)] = (double[]){0., -1., 4., 1e-9}[die(4)];
+        r.height *= .1 + part() * 3.;
+        r.tris = (uint32_t[]){0, 700, 6000}[die(3)];
+        r.seed = die(1000);
+        r.strands = die(2);
+        r.solid = die(2);
+        PUSH(m, r.shapes, ((Text){"no such", 7}));
+        if (!die(5)) r.kind = (Text){"wulf", 4};
+        HumanMores more = {0};
+        if (i % 2) PUSH(m, more, ((HumanMore){.at = {{0.f, 0.f, (float)r.height}}, .r = {{.05f, .05f, .05f}}, .turn = {{{1.f, 0.f, 0.f}}, {{0.f, 1.f, 0.f}}, {{0.f, 0.f, 1.f}}}, .bone = i % 4 == 1 ? "spine_02" : "nobone", .melt = .01f, .mat = "Skin"}));
+        made(&r, more, threads, true);
+    }
+    mem_close(m);
+    return 0;
+}

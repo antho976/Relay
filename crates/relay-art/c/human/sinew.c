@@ -9,8 +9,8 @@
 #include "human/sinew.h"
 
 /// The middle of a trunk along its bent back, and how it is turned: `d` metres (of 1.8) below the neck's root.
-typedef struct { float d[9]; V3 at[9]; float s; } Spine;
-static Spine spine_new(SkelBones b) {
+
+Spine spine_new(SkelBones b) {
     static const char *const LINE[7] = {"neck_01", "spine_05", "spine_04", "spine_03", "spine_02", "spine_01", "pelvis"};
     Spine o = {.s = body_scale(b)};
     float far = 0.f, s = o.s;
@@ -31,6 +31,12 @@ static V3 spine_mid(const Spine *o, float d) {
     while (k < 7 && !(d <= o->d[k + 1])) k++;
     return lerp(o->at[k], o->at[k + 1], (d - o->d[k]) / (o->d[k + 1] - o->d[k]));
 }
+V3 spine_height(const Spine *o, float z) {
+    int k = 0;
+    while (k < 7 && !(z >= o->at[k + 1].c[2])) k++;
+    V3 a = o->at[k], b = o->at[k + 1];
+    return lerp(a, b, withinf((z - a.c[2]) / leastf(b.c[2] - a.c[2], -1e-6f), 0.f, 1.f));
+}
 /// Smooth: the mean of what is a hand's width about it.
 static V3 spine_on(const Spine *o, float d) {
     static const float BY[4] = {-0.045f, -0.015f, 0.015f, 0.045f};
@@ -48,7 +54,7 @@ static V3 spine_way(const Spine *o, float d, float degrees) {
 typedef struct { float t, r[4], o[2]; } RingRow;
 static const Limb *limb(Mem *m, V3 a, V3 b, V3 out, const RingRow *rows, size_t n, float k, float e0, float e1) {
     float l = len(sub(b, a)), end[2] = {e0, e1};
-    Rings all = {0};
+    RingList all = {0};
     for (size_t i = 0; i < n; i++) {
         const RingRow *r = &rows[i];
         PUSH(m, all, (Ring){r->t * l, {r->r[0] * k, r->r[1] * k, r->r[2] * k, r->r[3] * k}, {r->o[0] * k, r->o[1] * k}, 2.f});
@@ -150,7 +156,7 @@ Fleshes sinew_pieces(Mem *mem, const HumanRecipe *h, SkelBones b, const Brute *x
     float nk = len(up);
     float thick = (0.047f + 0.012f * masc) * (0.8f + 0.2f * (float)least(h->head, 1.4)) * (1.f + (mus - 0.5f) * 0.3f + 0.10f * heavy * withinf(1.5f - x->neck, 0.f, 0.5f) * 2.f) * s * x->neck;
     const float NECK[6][2] = {{-0.10f * s, 0.85f}, {-0.05f * s, 1.12f}, {0.f, 1.10f}, {nk * 0.5f, 1.0f}, {nk, 0.98f}, {nk + 0.05f * s, 0.98f}};
-    Rings rings = {0};
+    RingList rings = {0};
     for (int i = 0; i < 6; i++) {
         // The girth of such a neck is behind and beside it: before, its throat goes in under the jaw, or the jaw would stand in a collar.
         float at = NECK[i][0], k = NECK[i][1], throat = 1.f + (leastf(1.14f / x->neck, 1.f) - 1.f) * withinf((at + 0.02f * s) / (0.5f * nk + 0.02f * s), 0.f, 1.f);
