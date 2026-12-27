@@ -79,6 +79,8 @@ pub static LISTED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsi
 pub static DRAWN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 /// Of how many each layer and number was held, and how many of these had no time left.
 pub static WHOLE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+/// Pictures whose shade or relief has other last bits.
+pub static APART: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 pub static LATE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 /// Microseconds, by the Rust and by the C.
 pub static TOOK: [std::sync::atomic::AtomicUsize; 2] = [const { std::sync::atomic::AtomicUsize::new(0) }; 2];
@@ -130,14 +132,53 @@ pub fn film(job: &Job) -> Result<Done, String> {
                 lists(&what, &mut held);
                 panic!("{what}: {} of {} pixels are otherwise, though it is drawn from the same lists; the first {:?} is {:?} by the Rust and {:?} by the C", d.len(), a.film.light.len(), [d[0] % a.film.size[0], d[0] / a.film.size[0]], a.film.light[d[0]], b.film.light.get()[d[0]]);
             }
-            if late || !job.shot.until.as_ref().is_some_and(over) { scenes::film(&what, &a.film, &b.film, false); WHOLE.fetch_add(1, Relaxed); if late { LATE.fetch_add(1, Relaxed); } }
+            // The driver has more than one machine code for one program and says not which it runs. The shadow's share on a floor and the relief come
+            // out of them with other last bits, the Rust's own from one run of it to the next (PLAN.md). So those two may be that far
+            // apart, from lists that are the same to the byte; it is counted and told. All else is the same bits, always.
+            let near = |a: &[u64], b: &[u64]| a.len() == b.len() && a.iter().zip(b).all(|(a, b)| { let (a, b) = (f32::from_bits(*a as u32), f32::from_bits(*b as u32)); a.to_bits() == b.to_bits() || (a - b).abs() <= 1e-5 * a.abs().max(1.) });
+            let mut apart = |name: &str, x: Vec<u64>, y: Vec<u64>| if x != y {
+                assert!(near(&x, &y), "{what}: {name} is otherwise by more than its last bits");
+                lists(&what, &mut held);
+                println!("{what}: {} of {} numbers of its {name} have other last bits, from the same lists", x.iter().zip(&y).filter(|(a, b)| a != b).count(), x.len());
+                APART.fetch_add(1, Relaxed);
+            };
+            let bits = |b: &dyn Fn(&mut Vec<u64>)| { let mut v = Vec::new(); b(&mut v); v };
+            apart("shade", bits(&|v| a.film.shade.bits(v)), bits(&|v| b.film.shade.bits(v)));
+            if let Some(r) = &a.relief { apart("relief", bits(&|v| (&r.normal.px, &r.depth.px).bits(v)), bits(&|v| (b.relief.normal.px, b.relief.depth.px).bits(v))) }
+            if late || !job.shot.until.as_ref().is_some_and(over) {
+                let (f, g) = (&a.film, &b.film);
+                same!((f.size, f.mean, f.top, f.noise, f.worst, f.done, f.late), (g.size, g.mean, g.top, g.noise, (g.worst, g.worst_at), g.done, g.late), "{what}: the film");
+                same!((&f.light, &f.clear, &f.subject, &f.glow), (g.light, g.clear, g.subject, g.glow), "{what}: what is there");
+                WHOLE.fetch_add(1, Relaxed);
+                if late { LATE.fetch_add(1, Relaxed); }
+            }
             let notes: Vec<String> = b.notes.get().iter().map(|p| unsafe { std::ffi::CStr::from_ptr(*p) }.to_str().unwrap().into()).collect();
             assert_eq!(a.notes, notes, "{what}: notes");
             same!(a.moves, b.moves, "{what}: whether it moves");
             same!(a.motes.iter().map(|m| m.map(|m| (m.lets, m.light))).collect::<Vec<_>>(), b.motes.get().iter().map(|m| m.is.then_some((m.lets, m.light))).collect::<Vec<_>>(), "{what}: motes");
-            if let Some(r) = &a.relief { same!((&r.normal.px, &r.depth.px), (b.relief.normal.px, b.relief.depth.px), "{what}: relief") }
         }
     }
     same_said();
     r
+}
+
+/// The same picture `n` times by each, by turns: how many times each of them gave which light and which of all else. Two hashes a picture.
+pub fn often(what: &str, job: &Job, n: usize) {
+    use std::hash::{Hash, Hasher};
+    let of = |b: Vec<u64>| { let mut h = std::hash::DefaultHasher::new(); b.hash(&mut h); h.finish() as u32 };
+    let mut seen = [const { std::collections::BTreeMap::<(u32, u32, u32), usize>::new() }; 2];
+    for _ in 0..n {
+        if let Ok(a) = rust::render::gpu::film(job) {
+            let (mut l, mut s, mut o) = (vec![], vec![], vec![]);
+            a.film.light.bits(&mut l); a.film.shade.bits(&mut s); (&a.film.clear, &a.film.subject, &a.film.glow).bits(&mut o);
+            *seen[0].entry((of(l), of(s), of(o))).or_default() += 1;
+        }
+        let (mut mem, mut k, mut q) = (Mem::new(), Keep::default(), lists::Keep::default());
+        if let Ok(b) = c(job, &mut mem, &mut k, &mut q) {
+            let (mut l, mut s, mut o) = (vec![], vec![], vec![]);
+            b.film.light.bits(&mut l); b.film.shade.bits(&mut s); (b.film.clear, b.film.subject, b.film.glow).bits(&mut o);
+            *seen[1].entry((of(l), of(s), of(o))).or_default() += 1;
+        }
+    }
+    if seen[0].len() + seen[1].len() > 2 || seen[0].keys().ne(seen[1].keys()) { println!("{what}: by the Rust {:x?}, by the C {:x?}", seen[0], seen[1]) }
 }

@@ -64,5 +64,5 @@ mod sets;
 /// Runs last by its name: what the others held against each other.
 #[test] fn zz_what_was_held() {
     use std::sync::atomic::Ordering::Relaxed;
-    println!("{} pictures drawn by both, {} refused by both in the same words, {} words of their lists, {} numbers of what came of them; {} ms by the Rust and {} ms by the C", both::DRAWN.load(Relaxed) - both::REFUSED.load(Relaxed), both::REFUSED.load(Relaxed), both::LISTED.load(Relaxed), c::held_by_all(), both::TOOK[0].load(Relaxed) / 1000, both::TOOK[1].load(Relaxed) / 1000);
+    println!("{} pictures drawn by both, {} refused by both in the same words, {} words of their lists, {} numbers of what came of them; {} ms by the Rust and {} ms by the C; {} times other last bits of a shade or relief", both::DRAWN.load(Relaxed) - both::REFUSED.load(Relaxed), both::REFUSED.load(Relaxed), both::LISTED.load(Relaxed), c::held_by_all(), both::TOOK[0].load(Relaxed) / 1000, both::TOOK[1].load(Relaxed) / 1000, both::APART.load(Relaxed));
 }

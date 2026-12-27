@@ -25,6 +25,8 @@ pub fn made_up(from: u64, to: u64) {
         let shot = Shot { size: [8 + r.of(60) as u32, 8 + r.of(40) as u32], samples: [3, 8, 16][r.of(3)], noise: [0., 0.02, 0.2][r.of(3)], until: None, seed: seed as u32, rules, exposure: r.by(0.5, 2.), clean: r.of(4) > 0 };
         *crate::both::NOW.lock().unwrap() = format!("made up {seed}");
         let job = Job { moments: &moments, least: [0., 0.01][r.of(2)], air: &Air::new(None, Vec::new(), 1.), hair: None, sky: None, glows: None, lights: &lights, world: &world, catch, eye: &eye, shot: &shot, pool: (seed % 2 == 0).then_some(([0., 0., 0.5], 1.6)), glow: true, motes: &[], relief: (seed % 4 == 0).then_some([0.5, 4.]), most: None, pieces: 1. };
+        // OFTEN=<n>: each so many times by each of them, to see whether one gives itself the same.
+        if let Ok(n) = std::env::var("OFTEN") { crate::both::often(&format!("made up {seed}"), &job, n.parse().unwrap()); continue }
         // Both said the same, or it would have stopped there: `film` sees to it.
         if let Err(e) = crate::both::film(&job) { assert!(!e.contains("answer"), "made up {seed}: {e}"); *said.entry(e).or_default() += 1 }
     }
