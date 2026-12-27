@@ -619,3 +619,6 @@ void flex_shapes(Mem *m, const Figure *f, FollowSims sims, unsigned threads, Mor
     for (size_t g = 0; g < w.layers.n; g++) any |= w.layers.p[g].swings;
     if (any) swings_on(&w, sims, many + w.looks.n, threads, shapes, amounts);
 }
+static void shapes_asked(void *of, Mem *m, const Figure *f, Morphs *shapes, MendAmounts *amounts) { const FlexWith *w = of; flex_shapes(m, f, w->sims, w->threads, shapes, amounts); }
+static Ids never_asked(void *of, Mem *m, const Figure *f, Clips clips) { const FlexWith *w = of; return flex_never(m, f, clips, w->threads); }
+MendAsk flex_ask(FlexWith *with) { return (MendAsk){with, shapes_asked, never_asked}; }

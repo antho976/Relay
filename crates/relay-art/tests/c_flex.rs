@@ -30,8 +30,13 @@ use relay_art::rig::{flex, follow::Sim, hide, swing, Figure, Morph};
 use swings::CSim;
 
 type M = *mut Mem;
+#[repr(C)] struct With { sims: List<CSim>, threads: u32 }
+#[repr(C)] struct Ask { of: *mut std::ffi::c_void, flexed: *const std::ffi::c_void, never: *const std::ffi::c_void }
+#[repr(C)] struct Mended { shapes: List<CMorph>, lods: List<List<CMorph>>, amounts: List<List<List<f32>>>, gone: List<List<u32>> }
 extern "C" {
     fn flex_never(m: M, f: *const CFigure, clips: List<CClip>, threads: u32) -> List<u32>;
+    fn flex_ask(out: *mut Ask, with: *mut With) -> *mut Ask;
+    fn mend_of(m: M, f: *const CFigure, lods: *const CFigure, n: usize, ask: *const Ask) -> Mended;
     fn flex_shapes(m: M, f: *const CFigure, sims: List<CSim>, threads: u32, shapes: *mut List<CMorph>, amounts: *mut List<List<List<f32>>>);
 }
 fn times(n: usize) -> usize { std::env::var("TIMES").map_or(n, |t| t.parse().unwrap()) }
@@ -110,7 +115,8 @@ fn never() {
     for (what, f, _) in bodies() { for i in 0..3 {
         let f = spoilt(f, &mut r, i);
         let (mut k, mut mem) = (Keep::default(), Mem::new());
-        let cf = k.figure(&f);
+        let mut cf = k.figure(&f);
+        cf.sways.n = f.sways.len();                          // (whether anything swings is all that is asked of them)
         let t = std::time::Instant::now();
         let a = relay_art::threads::apart(2, || hide::never(&f, &f.clips)).unwrap();
         took[0] += t.elapsed().as_secs_f64();
@@ -157,4 +163,34 @@ fn shapes() {
     } }
     println!("shapes: {n} moves the same; seconds, Rust and C: {took:.1?}");
     assert!(n > 1000);
+}
+/// All that clothes need, as mend.rs puts it together: which faces go once the shapes are on, and those of a sparser version.
+#[test]
+fn mended() {
+    let mut n = 0;
+    for (what, f, sims) in bodies() {
+        if what == "plates" || what == "shirt" { continue }
+        let less: Vec<Figure> = f.fewer(f.mesh.faces() / 3).into_iter().collect();
+        let (mut a, mut al) = (f.clone(), less.clone());
+        let d = relay_art::rig::mend::mend(f, sims, &less);
+        d.onto(&mut a, &mut al);
+        let (mut k, mut mem) = (Keep::default(), Mem::new());
+        let m: M = &mut *mem;
+        let mut cf = k.figure(f);
+        let mut cl: Vec<CFigure> = less.iter().map(|l| k.figure(l)).collect();
+        cf.sways.n = f.sways.len();
+        cl.iter_mut().zip(&less).for_each(|(c, l)| c.sways.n = l.sways.len());
+        let cs = sims.iter().map(|s| sim(&mut k, s)).collect();
+        let mut with = With { sims: k.list(cs), threads: 2 };
+        let mut ask: Ask = unsafe { std::mem::zeroed() };
+        let c = unsafe { flex_ask(&mut ask, &mut with); mend_of(m, &cf, cl.as_ptr(), cl.len(), &ask) };
+        for (i, (a, was)) in std::iter::once((&a, f)).chain(al.iter().zip(&less)).enumerate() {
+            assert_eq!(was.mesh.faces() - a.mesh.faces(), c.gone.get().get(i).map_or(0, |g| g.n), "{what} {i}: how many faces go");
+            n += was.mesh.faces() - a.mesh.faces();
+        }
+        let new: Vec<_> = a.morphs[f.morphs.len()..].iter().map(|m| m.name.clone()).collect();
+        assert_eq!(new, c.shapes.get().iter().map(|m| text(m.name)).collect::<Vec<_>>(), "{what}");
+        println!("{what}: {} shapes, {n} faces go so far", new.len());
+    }
+    assert!(n > 100);
 }

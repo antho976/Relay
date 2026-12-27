@@ -12,3 +12,6 @@ Ids flex_never(Mem *m, const Figure *f, Clips clips, unsigned threads);
 /// The shapes the clothes of a figure have in its clips, by number, and how much of each every frame has (flex::flexed). `sims`: what swings on
 /// it, as it was simulated, in the order of its sways.
 void flex_shapes(Mem *m, const Figure *f, FollowSims sims, unsigned threads, Morphs *shapes, MendAmounts *amounts);
+/// Both as c/dress/mend.h asks for them: `with` has to last as long as they are asked.
+typedef struct { FollowSims sims; unsigned threads; } FlexWith;
+MendAsk flex_ask(FlexWith *with);
