@@ -123,7 +123,7 @@ Doc *view_model(Mem *m, const char *root, unsigned threads, const ViewAsk *a, co
     double t = now();
     ViewSheet s;
     bool is;
-    if (!view_picture(m, f->mesh, f->mats.p, f->mats.n, a->overlay, a->views, a->size, a->eye.turn, a->eye.tilt, threads, &s)) return folder_fail(m, say(m, name, " has no triangles that can be drawn", "", ""));
+    if (!view_picture(m, f->mesh, f->mats.p, f->mats.n, a->overlay, a->views, a->size, a->eye.turn, a->eye.tilt, threads, &s)) return folder_fail(m, say(m, name, " has no triangles that can be drawn, or more than a picture takes: 1000000 triangles, 3000000 corners", "", ""));
     double drawn = ms(t);
     t = now();
     Bytes png = view_png(m, &s, threads);

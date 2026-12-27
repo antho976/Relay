@@ -60,6 +60,7 @@ static bool asset(void *of, Mem *m, const RAssetRecipe *x, const char *name, uin
     if (!from || (x->texture && (quick || x->texture->out != TEX_OUT_GLB))) return k->plain.asset(k->plain.of, m, x, name, quick, glb, own, w);
     Words only = {0};
     Made made = *from;
+    made.ones = (BuiltOnes){0};                  // a list of its own: the run is kept for the next asset
     PUSH(k->a->m, only, name);
     if (!duty_make(k->a, from->r.file, &only, &made)) { blamed(k, w); return false; }
     const BuiltOne *o = duty_one(&made.ones, name);
