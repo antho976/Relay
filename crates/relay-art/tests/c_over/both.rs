@@ -38,12 +38,12 @@ extern "C" {
     fn over_mail(c: *const c_void, plates: usize) -> bool;
     fn over_rings(m: M, mesh: *const CMesh, out: f32, rings: *mut CMesh) -> bool;
     fn over_lit(m: M, mesh: *mut CMesh);
-    fn look_side(i: usize) -> [V3; 3];
-    fn look_worn(m: M, f: F, out: *mut Worn, threads: u32) -> bool;
-    fn look_from(m: M, w: *const Worn, at: List<V3>, side: *const [V3; 3], peel: bool) -> Sight;
-    fn look_beside(m: M, w: *const Worn) -> List<[u32; 3]>;
-    fn look_first(w: *const Worn, garment: u32) -> usize;
-    fn look_ends(m: M, at: List<V3>, own: List<[u32; 3]>, k: f32, threads: u32) -> List<[u32; 2]>;
+    fn seem_side(i: usize) -> [V3; 3];
+    fn seem_worn(m: M, f: F, out: *mut Worn, threads: u32) -> bool;
+    fn seem_from(m: M, w: *const Worn, at: List<V3>, side: *const [V3; 3], peel: bool) -> Sight;
+    fn seem_beside(m: M, w: *const Worn) -> List<[u32; 3]>;
+    fn seem_first(w: *const Worn, garment: u32) -> usize;
+    fn seem_ends(m: M, at: List<V3>, own: List<[u32; 3]>, k: f32, threads: u32) -> List<[u32; 2]>;
     fn poke_all(m: M, f: F, c: *const CClip, threads: u32) -> List<Poke>;
     fn poke_buried(m: M, f: F, clips: *const CClip, many: usize, threads: u32) -> List<u32>;
     fn poke_stops(m: M, n: usize) -> List<usize>;
@@ -369,9 +369,9 @@ pub fn looks(what: &str, f: &Figure, r: &mut Rng, times: usize, said: &mut Said)
     let m = &mut *mem as M;
     let cf = keep.figure(f);
     let sides = look::sides();
-    for (i, s) in sides.iter().enumerate() { assert_eq!(s.map(b3), unsafe { look_side(i) }.map(b3), "side {i}") }
+    for (i, s) in sides.iter().enumerate() { assert_eq!(s.map(b3), unsafe { seem_side(i) }.map(b3), "side {i}") }
     let mut w: Worn = unsafe { std::mem::zeroed() };
-    let (a, ok) = (look::Worn::new(f), unsafe { look_worn(m, &cf, &mut w, 2) });
+    let (a, ok) = (look::Worn::new(f), unsafe { seem_worn(m, &cf, &mut w, 2) });
     assert_eq!(a.is_some(), ok, "{what}");
     let Some(a) = a else { return 0 };
     let flags = |v: &[bool]| v.iter().map(|x| *x as u8).collect::<Vec<_>>();
@@ -381,10 +381,10 @@ pub fn looks(what: &str, f: &Figure, r: &mut Rng, times: usize, said: &mut Said)
     first_diff(&format!("{what}: under"), &a.under, w.under.get());
     first_diff(&format!("{what}: own"), &flags(&a.own), w.own.get());
     assert_eq!(b(a.k), b(w.k));
-    first_diff(&format!("{what}: beside"), &a.beside(), unsafe { look_beside(m, &w) }.get());
-    for g in 0..a.swings.len() as u32 + 1 { assert_eq!(a.first(g).unwrap_or(usize::MAX), unsafe { look_first(&w, g) }) }
+    first_diff(&format!("{what}: beside"), &a.beside(), unsafe { seem_beside(m, &w) }.get());
+    for g in 0..a.swings.len() as u32 + 1 { assert_eq!(a.first(g).unwrap_or(usize::MAX), unsafe { seem_first(&w, g) }) }
     let own: Vec<[u32; 3]> = a.tris.iter().filter(|_| r.below(4) > 0).copied().collect();
-    first_diff(&format!("{what}: ends"), &look::ends(&f.mesh.positions, &own, 0.8), unsafe { look_ends(m, keep.list(f.mesh.positions.to_vec()), keep.list(own.clone()), 0.8, 2) }.get());
+    first_diff(&format!("{what}: ends"), &look::ends(&f.mesh.positions, &own, 0.8), unsafe { seem_ends(m, keep.list(f.mesh.positions.to_vec()), keep.list(own.clone()), 0.8, 2) }.get());
     let mut n = a.tris.len() * 6;
     for i in 0..times {
         let pose = any_pose(f, r);
@@ -393,7 +393,7 @@ pub fn looks(what: &str, f: &Figure, r: &mut Rng, times: usize, said: &mut Said)
         for (q, s) in sides.iter().enumerate() {
             let peel = (q + i) % 2 == 0;
             let x = if peel { a.peeled(&at, s) } else { a.from(&at, s) };
-            let c = unsafe { look_from(m, &w, ca, s, peel) };
+            let c = unsafe { seem_from(m, &w, ca, s, peel) };
             let label = format!("{what}: {i}, side {q}");
             first_diff(&format!("{label}: shown"), &sight_bits(&x.shown), &seen_bits(&c.shown));
             first_diff(&format!("{label}: behind"), &sight_bits(&x.behind), &seen_bits(&c.behind));

@@ -49,15 +49,15 @@ typedef struct { uint32_t garment; float deep, area; SeenFaces faces; uint32_t w
 LIST(LookPatch, LookPatches);
 typedef struct { LookPatches through; SeenFaces shown, behind; } LookSight;
 typedef struct { V3 right, up, way; } LookSide;
-LookSide look_side(size_t i);                                // from which sides one looks: 0 to LOOK_SIDES - 1
-bool look_worn(Mem *m, const Figure *f, LookWorn *out, unsigned threads);         // false: it wears nothing
+LookSide seem_side(size_t i);                                // from which sides one looks: 0 to LOOK_SIDES - 1
+bool seem_worn(Mem *m, const Figure *f, LookWorn *out, unsigned threads);         // false: it wears nothing
 /// What one sees of it from a side with its points at `at`; `peel`: also what is before its cover with more that came through before it.
-LookSight look_from(Mem *m, const LookWorn *w, V3s at, const LookSide *side, bool peel);
-Edges look_ends(Mem *m, V3s at, Tris own, float k, unsigned threads);             // where a garment ends
-Tris look_beside(Mem *m, const LookWorn *w);                 // the faces beside each, UINT32_MAX for none
-size_t look_first(const LookWorn *w, uint32_t garment);      // the first face of a garment, or NO_BONE
-static inline bool look_swings(const LookWorn *w, uint32_t garment) { return AT(w->swings, garment); }
-TearLook look_asked(const LookWorn *w);                      // for tear_of; NULL: it wears nothing
+LookSight seem_from(Mem *m, const LookWorn *w, V3s at, const LookSide *side, bool peel);
+Edges seem_ends(Mem *m, V3s at, Tris own, float k, unsigned threads);             // where a garment ends
+Tris seem_beside(Mem *m, const LookWorn *w);                 // the faces beside each, UINT32_MAX for none
+size_t seem_first(const LookWorn *w, uint32_t garment);      // the first face of a garment, or NO_BONE
+static inline bool seem_swings(const LookWorn *w, uint32_t garment) { return AT(w->swings, garment); }
+TearLook seem_asked(const LookWorn *w);                      // for tear_of; NULL: it wears nothing
 
 // ---- poke.c: what comes through what as a dressed body moves
 /// One garment, or plate, that something came through in a clip: the worst, millimetres, the most of it seen at once, square centimetres,

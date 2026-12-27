@@ -11,7 +11,7 @@
 #define THIN 0.0015f                                         // what is through by less than this does not show: a thread's thickness
 #define NONE UINT32_MAX
 
-LookSide look_side(size_t i) {
+LookSide seem_side(size_t i) {
     float turn = i < 8 ? (float)i * 45.f : i == 8 ? 25.f : 205.f, tilt = i < 8 ? 8.f : 48.f;
     float s = sinf(to_radians(turn)), c = cosf(to_radians(turn)), u = sinf(to_radians(tilt)), v = cosf(to_radians(tilt));
     V3 way = v3(s * v, c * v, -u), right = unit(cross(way, v3(0.f, 0.f, 1.f)));
@@ -60,7 +60,7 @@ static void ends_some(void *of, size_t from, size_t to) {
         AT(w->ends, i) = !(bvh_ray(w->tree, add(mid, add(mul(out, 0.004f * w->k), mul(n, 0.004f * w->k))), mul(n, -1.f), 0.013f * w->k, &h) && dot(unit(side_out(&AT(w->tree->tris, h.tri))), n) > 0.3f);
     }
 }
-Edges look_ends(Mem *m, V3s at, Tris own, float k, unsigned threads) {
+Edges seem_ends(Mem *m, V3s at, Tris own, float k, unsigned threads) {
     Keyeds sides = {0}, spare = {0};
     SIZED(m, sides, own.n * 3);
     for (size_t t = 0; t < own.n; t++) for (size_t i = 0; i < 3; i++) sides.p[t * 3 + i] = (Keyed){side_key(own.p[t].v[i], own.p[t].v[(i + 1) % 3]), (uint32_t)t};
@@ -100,7 +100,7 @@ static uint32_t under_of(const Laying *w, size_t t) {
     return 0;
 }
 static void under_some(void *of, size_t from, size_t to) { Laying *w = of; for (size_t t = from; t < to; t++) AT(w->w->under, t) = under_of(w, t); }
-bool look_worn(Mem *m, const Figure *f, LookWorn *o, unsigned threads) {
+bool seem_worn(Mem *m, const Figure *f, LookWorn *o, unsigned threads) {
     *o = (LookWorn){0};
     Ids worn = dress_layer(&f->mesh, "worn"), swing = dress_layer(&f->mesh, "swing");
     bool any = false;
@@ -127,7 +127,7 @@ bool look_worn(Mem *m, const Figure *f, LookWorn *o, unsigned threads) {
         for (size_t from = 0, to; from < by.n; from = to) {
             Tris own = {0};
             for (to = from; to < by.n && by.p[to].key == by.p[from].key; to++) PUSH(m, own, o->tris.p[by.p[to].v]);
-            Edges e = look_ends(m, at, own, o->k, threads);
+            Edges e = seem_ends(m, at, own, o->k, threads);
             for (size_t i = 0; i < e.n; i++) AT(edge, e.p[i].v[0]) = AT(edge, e.p[i].v[1]) = 1;
         }
     }
@@ -254,7 +254,7 @@ static bool within_it(const Drawn *d, const Bvh *tree, uint32_t t) {
     Hit h;
     return bvh_ray(tree, add(middle3(&f), mul(n, 5e-4f)), n, DEEP * d->w->k, &h) && dot(n, side_out(&AT(tree->tris, h.tri))) > 0.f;
 }
-LookSight look_from(Mem *out_m, const LookWorn *w, V3s at, const LookSide *side, bool peel) {
+LookSight seem_from(Mem *out_m, const LookWorn *w, V3s at, const LookSide *side, bool peel) {
     LookSight o = {0};
     Mem own_, *m = &own_;
     mem_open(m);
@@ -354,7 +354,7 @@ LookSight look_from(Mem *out_m, const LookWorn *w, V3s at, const LookSide *side,
     return o;
 }
 
-Tris look_beside(Mem *m, const LookWorn *w) {
+Tris seem_beside(Mem *m, const LookWorn *w) {
     Keyeds sides = {0}, spare = {0};
     SIZED(m, sides, w->tris.n * 3);
     for (size_t t = 0; t < w->tris.n; t++) for (size_t i = 0; i < 3; i++) sides.p[t * 3 + i] = (Keyed){side_key(w->tris.p[t].v[i], w->tris.p[t].v[(i + 1) % 3]), (uint32_t)t};
@@ -369,7 +369,7 @@ Tris look_beside(Mem *m, const LookWorn *w) {
     }
     return o;
 }
-size_t look_first(const LookWorn *w, uint32_t garment) { for (size_t t = 0; t < w->of.n; t++) if (w->of.p[t] == garment) return t; return NO_BONE; }
+size_t seem_first(const LookWorn *w, uint32_t garment) { for (size_t t = 0; t < w->of.n; t++) if (w->of.p[t] == garment) return t; return NO_BONE; }
 
-static SeenFaces shown_of(const void *of, Mem *m, V3s at, size_t side) { LookSide s = look_side(side); return look_from(m, of, at, &s, false).shown; }
-TearLook look_asked(const LookWorn *w) { return (TearLook){.of = w, .has = w != NULL, .sides = LOOK_SIDES, .shown = shown_of}; }
+static SeenFaces shown_of(const void *of, Mem *m, V3s at, size_t side) { LookSide s = seem_side(side); return seem_from(m, of, at, &s, false).shown; }
+TearLook seem_asked(const LookWorn *w) { return (TearLook){.of = w, .has = w != NULL, .sides = LOOK_SIDES, .shown = shown_of}; }

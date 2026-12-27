@@ -137,7 +137,7 @@ float poke_bare(Mem *m, const Figure *f, const LookWorn *w, const LookSide *side
     for (size_t s = 0; s < many; s++) {
         Mem own;
         mem_open(&own);
-        LookSight o = look_from(&own, w, at, &sides[s], false);
+        LookSight o = seem_from(&own, w, at, &sides[s], false);
         FILL(here, 0.f);
         for (size_t i = 0; i < o.through.n; i++) AT(here, o.through.p[i].garment * 2 + (AT(worn, o.through.p[i].worst) == 0)) += o.through.p[i].area;
         for (size_t i = 0; i < here.n; i++) most_.p[i] = mostf(most_.p[i], here.p[i]);
@@ -146,7 +146,7 @@ float poke_bare(Mem *m, const Figure *f, const LookWorn *w, const LookSide *side
     for (size_t i = 0; i < most_.n; i++) {
         // One that nothing came through is not among them.
         if (!(most_.p[i] * 1e4f >= SEEN[i % 2] * k * k) || most_.p[i] == 0.f) continue;
-        size_t first = look_first(w, (uint32_t)(i / 2));
+        size_t first = seem_first(w, (uint32_t)(i / 2));
         if (swing.n && first != NO_BONE && AT(swing, first) > 0) continue;
         sum += most_.p[i];
     }
@@ -344,8 +344,8 @@ static void looked_some(void *of, size_t from, size_t to) {
         V3s at = rig_posed(&own, w->f, AT(w->c->frames, i), morphs_at(w->c, i), 1);
         Seens most_ = {0};
         for (size_t s = 0; s < LOOK_SIDES; s++) {
-            LookSide side = look_side(s);
-            LookSight o = look_from(&own, w->w, at, &side, false);
+            LookSide side = seem_side(s);
+            LookSight o = seem_from(&own, w->w, at, &side, false);
             Seens here = {0};
             for (size_t k = 0; k < o.through.n; k++) {
                 const LookPatch *q = &o.through.p[k];
@@ -362,7 +362,7 @@ static void looked_some(void *of, size_t from, size_t to) {
 Pokes poke_all(Mem *m, const Figure *f, const Clip *c, unsigned threads) {
     Pokes o = stiff(m, f, c, threads);
     LookWorn worn_;
-    if (!look_worn(m, f, &worn_, threads) || !c->frames.n) return o;
+    if (!seem_worn(m, f, &worn_, threads) || !c->frames.n) return o;
     Naming names = naming(f);
     Ids worn = dress_layer(&f->mesh, "worn");
     if (!names.mats.n) return o;
@@ -389,7 +389,7 @@ Pokes poke_all(Mem *m, const Figure *f, const Clip *c, unsigned threads) {
         uint32_t t = deep->worst, v = AT(f->mesh.corners, AT(f->mesh.from, t));
         if (most_->area * 1e4f < SEEN[AT(worn, t) == 0] * k * k) continue;
         // What a hand holds is not under its glove, however the glove's fingers fold round it.
-        size_t first = look_first(&worn_, pairs.p[p].of);
+        size_t first = seem_first(&worn_, pairs.p[p].of);
         #define ON(t) moved_plain(m, AT(f->joints, AT(f->skin, AT(f->mesh.corners, AT(f->mesh.from, t))).c[0].bone).name)
         if (worn.p[t] == 0 && begins(ON(t), "grip") && first != NO_BONE) {
             static const char *const HAND[7] = {"hand", "thumb", "index", "middle", "ring", "pinky", "lowerarm"};
