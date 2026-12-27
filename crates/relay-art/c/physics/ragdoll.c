@@ -28,7 +28,7 @@ static size_t find(const Doll *d, const char *n) {
     *d->why = rig_words(d->m, "ragdoll(): no body on a bone named %s%s%s%s; it has %s", n, near ? "; did you mean " : "", near ? near : "", near ? "?" : "", has);
     return NO_BONE;
 }
-static DPoses at_frame(Mem *m, const Figure *f, const Clip *c, size_t i) { size_t last = c->frames.n - 1; return flesh_poses(m, &f->joints, AT(c->frames, i < last ? i : last)); }
+static DPoses at_frame(Mem *m, const Figure *f, const Clip *c, size_t i) { size_t last = c->frames.n - 1; return doll_poses(m, &f->joints, AT(c->frames, i < last ? i : last)); }
 static double low_of(const Limbs *all, const DPoses *g) {
     double low = MOST_D;
     for (size_t i = 0; i < all->n; i++) { const Limb *l = &all->p[i]; for (size_t k = 0; k < l->shape.p.n; k++) low = least(low, dpose_point(&AT(*g, l->bone), l->shape.p.p[k]).c[2] - l->shape.r); }
@@ -38,7 +38,7 @@ static const struct Stage FLAT = {.has_floor = true};
 
 bool phys_ragdoll(Mem *mem, const Figure *f, const Figure *flesh, Clip *c, const RRagdoll *want, NearAsk near, const LevelAsk *level, unsigned threads, const char **why) {
     if (c->looped) { *why = "ragdoll(): a clip that loops ends as it began, and a body that falls does not: clip(loop=False)"; return false; }
-    Doll d = {mem, f, flesh_limbs(mem, flesh), near, why};
+    Doll d = {mem, f, doll_limbs(mem, flesh), near, why};
     const Limbs *all = &d.all;
     if (all->n < 2) { *why = "ragdoll() needs a body: bones with skin on them"; return false; }
     if (!c->frames.n) give_up("a ragdoll of a clip without frames");
@@ -56,7 +56,7 @@ bool phys_ragdoll(Mem *mem, const Figure *f, const Figure *flesh, Clip *c, const
     Mem own_, *m = &own_; mem_open(m);
     Flags free = {0}; SIZED(m, free, all->n);
     for (size_t i = 0; i < all->n; i++) { bool is = only == NO_BONE; for (size_t k = i; k != NO_BONE && !is; k = all->p[k].parent) is = k == only; free.p[i] = is; }
-    DPoses rest = flesh_poses(m, &f->joints, rig_rest(m, f)), before = at_frame(m, f, c, from ? from - 1 : 0), now = at_frame(m, f, c, from), after = at_frame(m, f, c, from + 1);
+    DPoses rest = doll_poses(m, &f->joints, rig_rest(m, f)), before = at_frame(m, f, c, from ? from - 1 : 0), now = at_frame(m, f, c, from), after = at_frame(m, f, c, from + 1);
     const struct Stage *stage = c->stage ? c->stage : &FLAT;
 
     // ---- the world it falls in
@@ -108,7 +108,7 @@ bool phys_ragdoll(Mem *mem, const Figure *f, const Figure *flesh, Clip *c, const
     }
     // Those that lie in each other as it stands do not push each other out: hips and a belly.
     Ats one = {0}; SIZED(m, one, 1);
-    for (size_t i = 0; i < all->n; i++) for (size_t k = 0; k < i; k++) { one.p[0] = k; if (flesh_pass(all, k, i, phworld_sunk(&w, i, &one))) phworld_pass(&w, k, i); }
+    for (size_t i = 0; i < all->n; i++) for (size_t k = 0; k < i; k++) { one.p[0] = k; if (doll_pass(all, k, i, phworld_sunk(&w, i, &one))) phworld_pass(&w, k, i); }
 
     // ---- the blow: most of it where it lands, the rest over what is near, so no joint is torn
     if (dlen(want->push) > 0.) {
@@ -224,12 +224,12 @@ bool phys_ragdoll(Mem *mem, const Figure *f, const Figure *flesh, Clip *c, const
                 DPose l = out.p[i].p[n];
                 if (parent != NO_BONE) { DPose back = dpose_undo(&AT(g, parent)); l = dpose_then(&back, &l); }
                 if (all->p[n].parent != NO_BONE) l.x = wide(AT(was, j).t);
-                local = flesh_trs(l.x, dq_norm(l.q));
+                local = doll_trs(l.x, dq_norm(l.q));
                 local.s = AT(was, j).s;
             // Fingers and toes let go; the root stays where it fell.
             } else if (lasts || parent == NO_BONE) local = parent == NO_BONE && !lasts ? AT(was, j) : AT(clip, j);
             else local = trs_mix(&AT(was, j), &AT(still, j), (float)smooth(t / (want->fade + 0.3)));
-            DPose l = flesh_pose(&local);
+            DPose l = doll_pose(&local);
             PUSH(m, g, parent == NO_BONE ? l : dpose_then(&AT(g, parent), &l));
             PUSH(mem, own, local);
         }
@@ -237,7 +237,7 @@ bool phys_ragdoll(Mem *mem, const Figure *f, const Figure *flesh, Clip *c, const
         if (want->back.is) { float k = (float)smooth((t / want->back.v - 0.35) / 0.65); for (size_t j = 0; j < own.n; j++) own.p[j] = trs_mix(&own.p[j], &AT(clip, j), k); }
         // Bone by bone between two poses its feet would go under the floor.
         if (want->back.is && stage->has_floor && free.p[0]) {
-            DPoses there = flesh_poses(m, &f->joints, own), meant = flesh_poses(m, &f->joints, clip);
+            DPoses there = doll_poses(m, &f->joints, own), meant = doll_poses(m, &f->joints, clip);
             double sunk = most(least((double)stage->floor, low_of(all, &meant)) - low_of(all, &there), 0.);
             size_t j = all->p[0].bone, up = f->joints.p[j].parent; Dq q = up == NO_BONE ? DQ_STILL : AT(there, up).q;
             if (sunk > 0.) own.p[j].t = thin(dadd(wide(own.p[j].t), dq_turn(dq_inv(q), DUP(sunk))));

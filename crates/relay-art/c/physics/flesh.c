@@ -32,11 +32,11 @@ static Ids pieces(Mem *m, const Mesh *mesh, Tris t) {
 }
 LIST(D3s, D3Lists);
 static const Ids *numbers(const Mesh *mesh, const char *name) { const Layer *l = mesh_layer(mesh, name); return l && l->data.kind == OF_U32 ? &l->data.u32 : NULL; }
-DPoses flesh_poses(Mem *m, const Joints *j, Pose p) {
+DPoses doll_poses(Mem *m, const Joints *j, Pose p) {
     Pose g = {0}; DPoses o = {0};
     rig_globals(m, j, p, &g);
     SIZED(m, o, g.n);
-    for (size_t i = 0; i < g.n; i++) o.p[i] = flesh_pose(&g.p[i]);
+    for (size_t i = 0; i < g.n; i++) o.p[i] = doll_pose(&g.p[i]);
     return o;
 }
 static void in_order(Mem *m, Reals *far) {
@@ -153,10 +153,10 @@ static void limits(Limbs *all, size_t i, const DPoses *rest, bool human) {
 }
 
 static size_t find(Words names, const char *name) { for (size_t i = 0; i < names.n; i++) if (!strcmp(names.p[i], name)) return i; return NO_BONE; }
-Limbs flesh_limbs(Mem *mem, const Figure *f) {
+Limbs doll_limbs(Mem *mem, const Figure *f) {
     Limbs out = {0}; Mem own_, *m = &own_; mem_open(m);
     size_t n = f->joints.n; const Mesh *mesh = &f->mesh;
-    DPoses rest = flesh_poses(m, &f->joints, rig_rest(m, f)); Words names = moved_plains(mem, f); Flags added = rig_added(m, f);
+    DPoses rest = doll_poses(m, &f->joints, rig_rest(m, f)); Words names = moved_plains(mem, f); Flags added = rig_added(m, f);
     // The skin each bone has most of, clothes and what swings left out where there is a body under them.
     const Ids *swing = numbers(mesh, "swing"), *worn = numbers(mesh, "worn"); D3Lists skin = {0}; Flags met = {0}, had = {0};
     SIZED(m, skin, n); FILL(skin, (D3s){0}); SIZED(m, had, n);
@@ -298,18 +298,18 @@ Limbs flesh_limbs(Mem *mem, const Figure *f) {
     return out;
 }
 
-bool flesh_pass(const Limbs *all, size_t a, size_t b, double deep) {
+bool doll_pass(const Limbs *all, size_t a, size_t b, double deep) {
     size_t p = AT(*all, a).parent;
     return deep > 0.012 || (p == AT(*all, b).parent && p != NO_BONE && begins(AT(*all, p).plain, "spine"));
 }
 static D3 mm(D3 v) { return d3(phys_round(v.c[0], 1e4), phys_round(v.c[1], 1e4), phys_round(v.c[2], 1e4)); }
-bool flesh_said(Mem *m, const Figure *f, FleshSaid *out) {
-    Limbs all = flesh_limbs(m, f);
+bool doll_said(Mem *m, const Figure *f, FleshSaid *out) {
+    Limbs all = doll_limbs(m, f);
     if (all.n < 2) return false;
     *out = (FleshSaid){0};
 #define NAME(i) f->joints.p[all.p[i].bone].name
     // As the file has them, a hull as its box: a box reaches farther, and what lies in it is another's.
-    DPoses rest = flesh_poses(m, &f->joints, rig_rest(m, f)); World w = phworld_new(m, 1); Ats one = {0};
+    DPoses rest = doll_poses(m, &f->joints, rig_rest(m, f)); World w = phworld_new(m, 1); Ats one = {0};
     w.has_floor = false;
     for (size_t i = 0; i < all.n; i++) {
         const Convex *s = &all.p[i].shape; size_t cap = 0; Convexes *box = mem_grow(m, NULL, &cap, 1, sizeof *box);
@@ -319,7 +319,7 @@ bool flesh_said(Mem *m, const Figure *f, FleshSaid *out) {
     SIZED(m, one, 1);
     for (size_t b = 0; b < all.n; b++) for (size_t a = 0; a < b; a++) {
         one.p[0] = a;
-        if (all.p[b].parent != a && flesh_pass(&all, a, b, phworld_sunk(&w, b, &one))) PUSH(m, out->pass, (Pair2){NAME(a), NAME(b)});
+        if (all.p[b].parent != a && doll_pass(&all, a, b, phworld_sunk(&w, b, &one))) PUSH(m, out->pass, (Pair2){NAME(a), NAME(b)});
     }
     for (size_t i = 0; i < all.n; i++) {
         const Limb *l = &all.p[i]; const Convex *s = &l->shape; FleshBody b = {.bone = NAME(i), .capsule = s->p.n == 2, .mass_kg = phys_round(l->heft.mass, 100.)};

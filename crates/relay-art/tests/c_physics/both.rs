@@ -395,8 +395,8 @@ use relay_art::rig::{Clip, Figure};
 #[repr(C)] #[derive(Clone, Copy)] pub struct CJson { pub kind: u8, pub log: u8, pub n: usize, pub p: *const u8 }
 #[repr(C)] #[derive(Clone, Copy)] pub struct CPair { pub key: *const u8, pub len: usize, pub is: CJson }
 extern "C" {
-    pub fn flesh_limbs(m: Mp, f: *const CFigure) -> List<CLimb>;
-    pub fn flesh_said(m: Mp, f: *const CFigure, out: *mut CSaid) -> bool;
+    pub fn doll_limbs(m: Mp, f: *const CFigure) -> List<CLimb>;
+    pub fn doll_said(m: Mp, f: *const CFigure, out: *mut CSaid) -> bool;
     pub fn phys_ragdoll(m: Mp, f: *const CFigure, flesh: *const CFigure, c: *mut CClip, want: *const CRagdoll, near: NearAsk, level: *const u8, threads: u32, why: *mut Text) -> bool;
 }
 pub fn rtext(s: &str) -> RText { RText { p: s.as_ptr(), n: s.len() } }

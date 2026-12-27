@@ -185,19 +185,19 @@ typedef struct {
 } Limb;
 LIST(Limb, Limbs);
 /// The bodies of a figure, the ones that others hang on first. `f` is the figure without its hair (Figure::unhaired).
-Limbs flesh_limbs(Mem *m, const Figure *f);
-DPoses flesh_poses(Mem *m, const Joints *j, Pose p);                     // where a pose has every joint, in the figure's space
-static inline DPose flesh_pose(const Trs *t) { return (DPose){wide(t->t), dq_norm((Dq){{t->r.c[0], t->r.c[1], t->r.c[2], t->r.c[3]}})}; }
-static inline Trs flesh_trs(D3 x, Dq q) { return (Trs){thin(x), {{(float)q.c[0], (float)q.c[1], (float)q.c[2], (float)q.c[3]}}, {{1.f, 1.f, 1.f}}}; }
+Limbs doll_limbs(Mem *m, const Figure *f);
+DPoses doll_poses(Mem *m, const Joints *j, Pose p);                     // where a pose has every joint, in the figure's space
+static inline DPose doll_pose(const Trs *t) { return (DPose){wide(t->t), dq_norm((Dq){{t->r.c[0], t->r.c[1], t->r.c[2], t->r.c[3]}})}; }
+static inline Trs doll_trs(D3 x, Dq q) { return (Trs){thin(x), {{(float)q.c[0], (float)q.c[1], (float)q.c[2], (float)q.c[3]}}, {{1.f, 1.f, 1.f}}}; }
 /// Whether two bodies that no joint is between pass through each other: they lie `deep` in each other as the body stands, or hang on one piece of the back.
-bool flesh_pass(const Limbs *all, size_t a, size_t b, double deep);
+bool doll_pass(const Limbs *all, size_t a, size_t b, double deep);
 /// The same for an engine's own ragdoll, rounded as a file has it. A capsule: from, to, radius; a box: its middle and half sizes.
 typedef struct { const char *bone; bool capsule; D3 a, b; double radius, mass_kg; } FleshBody;
 LIST(FleshBody, FleshBodies);
 typedef struct { const char *bone, *on; Dq frame; D2 bend, side, twist; } FleshJoint;       // degrees
 LIST(FleshJoint, FleshJoints);
 typedef struct { FleshBodies bodies; FleshJoints joints; Pair2s pass; } FleshSaid;
-bool flesh_said(Mem *m, const Figure *f, FleshSaid *out);                // false: it has no two bodies
+bool doll_said(Mem *m, const Figure *f, FleshSaid *out);                // false: it has no two bodies
 double phys_round(double x, double by);                                  // to so many parts of one, and no -0
 
 // ---- what a clip has of all this. `struct Stage` and `struct Baked` are those rig.h speaks of.

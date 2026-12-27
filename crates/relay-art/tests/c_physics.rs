@@ -295,9 +295,9 @@ fn bodies_of_figures() {
             let (mut m, mut k) = (Mem::new(), Keep::default());
             let c = k.figure(&f.unhaired());
             let r = relay_art::physics::flesh::limbs(f);
-            same(&format!("{n}: limbs"), &limbs(&r), &climbs(&unsafe { flesh_limbs(&mut *m, &c) }));
+            same(&format!("{n}: limbs"), &limbs(&r), &climbs(&unsafe { doll_limbs(&mut *m, &c) }));
             let (r2, mut s) = (relay_art::physics::flesh::said(f), CSaid { bodies: rig::none(), joints: rig::none(), pass: rig::none() });
-            let is = unsafe { flesh_said(&mut *m, &c, &mut s) };
+            let is = unsafe { doll_said(&mut *m, &c, &mut s) };
             same(&format!("{n}: said"), &r2.as_ref().map(said).unwrap_or_default(), &if is { csaid(&s) } else { Bits::default() });
             println!("{n}, {}: {} limbs, {} pairs pass", f.name, r.len(), s.pass.n);
             assert!(r.len() > 1);
