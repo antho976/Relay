@@ -48,3 +48,6 @@ fn asked_for(what: &str, f: fn()) { f(); println!("{what}: {} numbers held again
 #[test] fn pictures_under_every_sky() { asked_for("skies", asked::skies) }
 #[test] fn pictures_with_every_effect() { asked_for("effects", asked::effects) }
 #[test] fn pictures_of_the_recipes() { asked_for("recipes", asked::recipes) }
+#[path = "c_render/moods.rs"]
+mod moods;
+#[test] fn the_air_and_the_last_touch() { run("moods", moods::moods) }
