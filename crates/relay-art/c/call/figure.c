@@ -7,7 +7,7 @@
 #define TX(t) (int)(t).n, (t).p
 static RFigureRecipe *figure(Star *s, Val v) { const Handle *h = held(v, &call_FIGURE); if (!h) star_fail(s, "not a Figure"); return h ? &AT(store(s)->recipe.figures, h->index) : NULL; }
 /// A method that reads its options and changes the figure.
-#define METHOD(name, called, names, required, ...) CALL(name) { UNUSED_; BOUND(b); if (!star_bind(s, &b, called, names, COUNT(names), required, a[0], a[1])) return WRONG_; RFigureRecipe *f = figure(s, self); RSpan at = here(s); __VA_ARGS__ return BAD ? WRONG_ : self; }
+#define METHOD(name, called, names, required, ...) CALL(name) { UNUSED_; BOUND(b); if (!star_bind(s, &b, called, names, COUNT(names), required, a[0], a[1])) return WRONG_; RFigureRecipe *f = figure(s, self); RSpan at = here(s); if (!f) return WRONG_; __VA_ARGS__ return BAD ? WRONG_ : self; }
 
 // ---- places
 static size_t parts_of(Text t, char c) { size_t n = 1; for (size_t i = 0; i < t.n; i++) n += t.p[i] == c; return n; }

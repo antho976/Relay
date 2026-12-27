@@ -98,7 +98,7 @@ CALL(arms_moving) {
 }
 
 static RD3Opt hue(Bound *b, const char *n) { Val v = got(b, n); return given(v) ? (RD3Opt){true, call_color(b->s, v, call_what(b, n))} : (RD3Opt){0}; }
-static RD3Opt hexed(const char *c) { RD3Opt o = {true, {0}}; call_hex(recipe_words(c), &o.v); return o; }
+static RD3Opt hexed(const char *c) { RD3Opt o = {.is = true}; call_hex(recipe_words(c), &o.v); return o; }
 static const char *carved_as(const RArm *a) {
     #define KIND(w) IS(a->kind, w)
     #define FOR(w) IS(a->weapon, w)

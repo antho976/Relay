@@ -272,3 +272,31 @@ fn these() { held(things(std::env::var("SAID").unwrap_or_default().lines().map(|
 
 #[test]
 fn made_up_things() { held(things(made_up(std::env::var("MANY").ok().and_then(|n| n.parse().ok()).unwrap_or(60)))) }
+
+/// Every part of some things, best of several times: the Rust, the C, and how much of the Rust's time that is; one thread and eight.
+#[test]
+#[ignore]
+fn speed() {
+    let of = ["forge.sword(\"longsword\")", "forge.scabbard()", "forge.boards()", "forge.chest()", "forge.axe(\"bearded\", dress=\"ornate\")", "forge.shield(\"kite\", dress=\"ornate\")", "forge.bow(\"recurve\")", "forge.pouch()", "forge.carving(\"rosette\")", "forge.dial()", "forge.gun(\"rifle\", fit=\"scope\")", "forge.gun(\"revolver\", detail=\"high\")"];
+    for call in of {
+        let all = things(vec![(call.to_string(), format!("a = Asset(\"SM_M\")\na.add({call})\n"))]);
+        let t = &all[0].1;
+        let parts: Vec<_> = t.mats().iter().map(|m| Forged { what: t.clone(), part: m.0 }).collect();
+        let ours: Vec<_> = parts.iter().map(|f| told(unsafe { recipe_way_RForged() }, &format!("{f:?}"))).collect();
+        let mut line = format!("{call:44}");
+        for threads in [1usize, 8] {
+            let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
+            let (mut a, mut b) = (f64::MAX, f64::MAX);
+            for _ in 0..9 {
+                let from = std::time::Instant::now();
+                pool.install(|| for f in &parts { std::hint::black_box(art::forge::make(f).unwrap()); });
+                a = a.min(from.elapsed().as_secs_f64());
+                let from = std::time::Instant::now();
+                for f in &ours { let (mut mem, mut out): (_, CMesh) = (Mem::new(), unsafe { std::mem::zeroed() }); assert!(unsafe { forge_make(&mut *mem, f.at(), &needs(threads as u32), &mut out) }.is_null()) }
+                b = b.min(from.elapsed().as_secs_f64());
+            }
+            line += &format!("  {threads}: {:7.2} {:7.2} ms {:3.0} %", a * 1e3, b * 1e3, b / a * 100.);
+        }
+        println!("{line}");
+    }
+}

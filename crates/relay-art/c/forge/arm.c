@@ -37,7 +37,9 @@ static Why lacks(Mem *m, const RArm *a) {
 
 ArmMake arm_made(Mem *m, const RArm *a) {
     ArmMake o = {.m = m};
-    table(a->weapon)->make(a, &o);
+    const ArmTable *t = table(a->weapon);
+    if (!t) give_up("a weapon of no kind: lacks() is asked first");
+    t->make(a, &o);
     size_t n = o.parts.n, kept = 0;
     for (size_t i = 0; i < n; i++) { ArmPart p = o.parts.p[i]; if (p.b->keen) { PUSH(m, o.parts, (ArmPart){p.joint, "Edge", p.b->keen}); p.b->keen = NULL; } }
     for (size_t i = 0; i < o.parts.n; i++) if (o.parts.p[i].b->tris.n) o.parts.p[kept++] = o.parts.p[i];

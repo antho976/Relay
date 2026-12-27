@@ -394,6 +394,12 @@ static Joined made(Mem *m, const RWood *w) {
     return o;
 }
 
-size_t wood_boards(Mem *m, const RWood *w, bool has[2]) { Joined o = made(m, w); has[0] = !loft_none(&o.iron); has[1] = !loft_none(&o.brass); return o.boards.n; }
+size_t wood_boards(const RWood *w, bool has[2]) {
+    Mem own; mem_open(&own);                                                // the whole of it is made to know
+    Joined o = made(&own, w); size_t n = o.boards.n;
+    has[0] = !loft_none(&o.iron); has[1] = !loft_none(&o.brass);
+    mem_close(&own);
+    return n;
+}
 
 Loft wood_part(Mem *m, const RWood *w, size_t i) { Joined o = made(m, w); return i < o.boards.n ? worked(m, &o.boards.p[i]) : i == o.boards.n ? o.iron : o.brass; }

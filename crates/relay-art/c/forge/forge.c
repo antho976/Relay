@@ -61,7 +61,7 @@ Gun gun_said(Mem *m, const RGun *g) {
 ForgeMats forge_mats(Mem *m, const RForgedThing *t) {
     ForgeMats out = {0};
     if (t->is == FORGED_THING_WOOD) {
-        bool has[2]; size_t n = wood_boards(m, t->wood, has);
+        bool has[2]; size_t n = wood_boards(t->wood, has);
         for (size_t i = 0; i < n; i++) PUSH(m, out, (ForgeMat){(uint8_t)i, "Wood"});
         for (size_t i = 0; i < 2; i++) if (has[i]) PUSH(m, out, (ForgeMat){(uint8_t)(n + i), FITTING[i]});
         return out;
@@ -83,7 +83,7 @@ const char *forge_hangs(const RForgedThing *t) {
     return t->is == FORGED_THING_SCABBARD && !IS(t->scabbard->hang, "none") ? "scabbard" : NULL;
 }
 
-const char *forge_make(Mem *m, const RForged *f, const ForgeNeeds *by, Mesh *out) {
+static Why made(Mem *m, const RForged *f, const ForgeNeeds *by, Mesh *out) {
     const RForgedThing *t = &f->what;
     Loft o[9]; for (size_t i = 0; i < COUNT(o); i++) o[i] = loft_new(m);
     const char *const *all = NULL; size_t n = names(t, &all), part = f->part;
@@ -122,6 +122,15 @@ const char *forge_make(Mem *m, const RForged *f, const ForgeNeeds *by, Mesh *out
     return NULL;
 }
 
+/// Every other part of it is made on the way, and each nail by itself: all of that goes at once, or a chest leaves 90 MB for each part.
+const char *forge_make(Mem *m, const RForged *f, const ForgeNeeds *by, Mesh *out) {
+    Mem own; mem_open(&own);
+    Mesh o = {0}; Why why = made(&own, f, by, &o);
+    if (why) why = solid_why(m, "%s", why); else *out = mesh_copy(m, &o);
+    mem_close(&own);
+    return why;
+}
+
 const char *forge_tied(Mem *m, const RTie *t, const Mesh *on, const ForgeNeeds *by, Mesh *out) { return tie_make(m, t, on, by->threads, out); }
 const char *forge_fastened(Mem *m, const RFasten *f, const Mesh *a, const Mesh *b, const ForgeNeeds *by, Mesh *out) { return fasten_make(m, f, a, b, by->threads, out); }
 
@@ -140,7 +149,7 @@ static Text shown(Mem *m, double x) {
     while (first < many && digits[first] == '0') first++;
     point += power - first;
     while (many > first && digits[many - 1] == '0') many--;
-    if (star_tie_below(x, many - first - point)) digits[many - 1]++;         // halfway between two the Rust's own printing takes the upper and serde the even
+    if (many && star_tie_below(x, many - first - point)) digits[many - 1]++;         // halfway between two the Rust's own printing takes the upper and serde the even
     struct { char *p; size_t n, cap; } o = {0};
     if (under) PUSH(m, o, '-');
     if (point <= 0) PUSH(m, o, '0');

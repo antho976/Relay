@@ -133,7 +133,7 @@ void lamp_parts(const RChimney *c, Loft o[2]);
 void lamp_lips(const RChimney *c, double out[2]);
 
 // ---- wood.c: each board is a part of its own, then the iron and the brass
-size_t wood_boards(Mem *m, const RWood *w, bool has[2]);
+size_t wood_boards(const RWood *w, bool has[2]);
 Loft wood_part(Mem *m, const RWood *w, size_t i);
 
 // ---- lash.c, works.c, carry.c: straps, works of small parts, what hangs from a belt
