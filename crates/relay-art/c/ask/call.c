@@ -427,7 +427,7 @@ bool ask_paired(Mem *m, const void *with, size_t n, const float part[4], const P
     size_t w = print->size[0], h = print->size[1], gap = w / 128 > 2 ? w / 128 : 2, side = place((double)ceilf(mostf((float)w / (part[2] - part[0]), (float)h / (part[3] - part[1]))));
     PlateOf p;
     // Read no finer than it is shown, so that it does not glitter.
-    if (!plate_read(m, with, n, side < 16 ? 16 : side > 16384 ? 16384 : side, threads, &p, why)) return false;
+    if (!snap_read(m, with, n, side < 16 ? 16 : side > 16384 ? 16384 : side, threads, &p, why)) return false;
     *out = print_empty(m, w * 2 + gap, h);
     for (size_t y = 0; y < h; y++) {
         for (size_t x = 0; x < w; x++) {
@@ -449,7 +449,7 @@ bool ask_together(Mem *m, const Bytes *all, size_t n, unsigned threads, Bytes *p
     Plates p = {0};
     LIST(size_t, Sizes);
     Sizes rows = {0};
-    for (size_t i = 0; i < n; i++) { PlateOf one; if (!plate_read(m, all[i].p, all[i].n, wide_, threads, &one, why)) return false; PUSH(m, p, one); }
+    for (size_t i = 0; i < n; i++) { PlateOf one; if (!snap_read(m, all[i].p, all[i].n, wide_, threads, &one, why)) return false; PUSH(m, p, one); }
     for (size_t i = 0; i < n; i++) { if (i % cols == 0) PUSH(m, rows, 4); if (p.p[i].h + 4 > rows.p[rows.n - 1]) rows.p[rows.n - 1] = p.p[i].h + 4; }
     for (size_t i = 0; i < rows.n; i++) high += rows.p[i];
     size[0] = cols * (wide_ + 4);

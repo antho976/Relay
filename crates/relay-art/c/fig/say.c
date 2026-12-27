@@ -11,7 +11,7 @@ const char *fig_say_thin(Mem *m, const char *bone, float thin, float cell, size_
 const char *fig_say_vast(Mem *m, V3 own, float tall) {
     return rig_words(m, "it is %.2f by %.2f by %.2f m, larger than the whole body, %.2f m: a recipe is in metres (a lock of hair is .01 wide), and what the body only stands by is an asset of its own", (double)own.c[0], (double)own.c[1], (double)own.c[2], (double)tall);
 }
-void fig_girth(Mem *m, Figure *f, bool wide) { size_t cap = 0; struct Girth *g = mem_grow(m, NULL, &cap, 1, sizeof *g); f->girth = girth_needed(m, f, wide, g) ? g : NULL; }
+void fig_girth(Mem *m, Figure *f, bool wide) { size_t cap = 0; struct Girth *g = mem_grow(m, NULL, &cap, 1, sizeof *g); f->girth = hoop_needed(m, f, wide, g) ? g : NULL; }
 bool fig_holds_on(Mem *m, Figure *f, const RFigureRecipe *r, const FigNeeds *n, RSpan *at, const char **why) {
     const RHoldRecipe **all = NULL; size_t cap = 0, which = 0; HoldHelp help = {.near = n->near};
     if (!r->holds.n) return true;

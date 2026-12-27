@@ -8,12 +8,13 @@
 #include "dress/moves.h"
 #include "roam/roam.h"
 #include "talk/talk.h"
+#include "dress/lap.h"
+#include "dress/mend.h"
 #include "other/blake3/blake3.h"
 
 NearAsk call_near(Star *s);                                       // call/figure.h, which has other words for what a body moves by
 void mech_rams(Mem *m, const Figure *f, Clip *c);                        // mech/mech.h, the same
-/// What a clip needs that is not here is told of it when it is made, as those who are asked for it cannot fail.
-typedef struct { const FigNeeds *n; const char *lacks; } Clipping;
+typedef struct { const FigNeeds *n; } Clipping;
 
 // ---- what a clip asks for
 static bool stands(void *of, Mem *m, const Figure *f, const char *stance, Pose *out, const char **why) {
@@ -31,25 +32,22 @@ static bool face(void *of, Mem *m, const Figure *f, Clip *c, const RFaceAct *how
     NearAsk near = ((const Clipping *)of)->n->near;
     return talk_act(&near, m, f, c, how, why);
 }
-static bool any_much(const Floats much[2], size_t many) { for (size_t a = 0; a < many && a < 2; a++) for (size_t i = 0; i < much[a].n; i++) if (much[a].p[i] > 1e-3f) return true; return false; }
+static size_t arms_of(const size_t (*arms)[3], size_t many, LapArm out[2]) {
+    many = many < 2 ? many : 2;
+    for (size_t a = 0; a < many; a++) for (int k = 0; k < 3; k++) out[a].c[k] = arms[a][k];
+    return many;
+}
 static void on_thighs(void *of, Mem *m, const Figure *f, Pose rest, Poses p, const size_t (*arms)[3], size_t many, const Floats much[2], bool fell, float fps) {
-    (void)m; (void)f; (void)rest; (void)p; (void)arms; (void)fell; (void)fps;
-    if (any_much(much, many)) ((Clipping *)of)->lacks = "hands laid on thighs";
+    LapArm a[2] = {0}; const size_t n = arms_of(arms, many, a);
+    lap_on_thighs(m, f, rest, p, a, n, much, fell, fps, ((const Clipping *)of)->n->threads);
 }
 static void lies_flat(void *of, Mem *m, const Figure *f, Pose rest, Poses p, const size_t (*arms)[3], size_t many, const Floats much[2]) {
-    (void)rest; (void)p;
-    for (size_t a = 0; a < many && a < 2; a++) {
-        Hand h; const char *why; bool any = false;
-        for (size_t i = 0; i < much[a].n; i++) any |= much[a].p[i] > 1e-3f;
-        if (any && fingers_of(m, f, f->joints.p[arms[a][2]].name, (Ids){0}, &h, &why) && fingers_has_fingers(&h)) ((Clipping *)of)->lacks = "hands that lie flat";
-    }
+    LapArm a[2] = {0}; const size_t n = arms_of(arms, many, a);
+    (void)of; lap_flat(m, f, rest, p, a, n, much);
 }
 static void calm(void *of, Mem *m, Poses p, const size_t (*arms)[3], size_t many, const Floats held[2], float most_) {
-    (void)m; (void)held;
-    for (size_t a = 0; a < many; a++) for (int k = 0; k < 3; k++) for (size_t i = 1; i < p.n; i++) {
-        size_t j = arms[a][k];
-        if (!(quat_degrees(quat_mul(quat_inv(AT(p.p[i - 1], j).r), AT(p.p[i], j).r)) <= most_)) { ((Clipping *)of)->lacks = "arms calmed on their way to a lap"; return; }
-    }
+    LapArm a[2] = {0}; const size_t n = arms_of(arms, many, a);
+    (void)of; lap_calm(m, p, a, n, held, most_);
 }
 static bool falls(void *of, Mem *m, const Figure *f, Clip *c, const RRagdoll *want, const char **why) {
     const Clipping *k = of; const Clips one = {c, 1, 1};
@@ -107,7 +105,8 @@ static bool taken(void *of, Mem *m, const Figure *f, const RActUse *use, const R
     sole_helpers(m, f, out);
     return true;
 }
-static void girth(void *of, Mem *m, const Figure *f, Clip *c) { (void)of; girth_clear(m, f, c); }
+static void girth(void *of, Mem *m, const Figure *f, Clip *c) { (void)of; hoop_clear(m, f, c); }
+static void armoured(void *of, Mem *m, const Figure *f, Clip *c) { harness_drive(m, f, c, ((const Clipping *)of)->n->threads); }
 
 /// The clips an act needs that come before it.
 static void needs(const RAct *a, RTexts *out, Mem *m) {
@@ -141,13 +140,11 @@ static bool staged(Mem *m, const RClipRecipe *r, const FigNeeds *n, Stage *out, 
     return true;
 }
 static bool clipped(Mem *m, const Figure *f, const RClipRecipe *r, Clips done, const FigNeeds *n, Clip *out, RSpan *at, const char **why) {
-    Clipping k = {n, NULL}; Stage stage; size_t which = 0; const StandAsk stand = {&k, stands};
-    const MadeHelp help = {.act = {.near = n->near, .threads = n->threads, .stand = stand, .of = &k, .fall = falls, .face = face}, .roam = {n->near, stand, {&k, on_thighs, lies_flat, calm}, n->threads}, .of = &k, .take = taken, .lives = lives, .girth = girth};
+    Clipping k = {n}; Stage stage; size_t which = 0; const StandAsk stand = {&k, stands};
+    const MadeHelp help = {.act = {.near = n->near, .threads = n->threads, .stand = stand, .of = &k, .fall = falls, .face = face}, .roam = {n->near, stand, {&k, on_thighs, lies_flat, calm}, n->threads}, .of = &k, .take = taken, .lives = lives, .girth = girth, .harness = armoured};
     *at = r->span;
     if (!staged(m, r, n, &stage, at, why)) return false;
     bool ok = made_clip(m, f, r, &stage, done, &help, out, &which, why);
-    // What it would have had of those that lack may be all that is wrong with it.
-    if (k.lacks) { *why = rig_words(m, FIG_LATER "%s", k.lacks); return false; }
     if (!ok && which < r->acts.n) *at = r->acts.p[which].b.a;
     if (ok) mech_rams(m, f, out);
     return ok;
@@ -228,6 +225,8 @@ bool fig_made(Mem *m, const RFigureRecipe *r, const FigNeeds *n, FigMade *out, R
         PUSH(m, all, made.p[i]);
     }
     f.clips = all;
+    // Hands on a lap lie on the coat as it fell, not as it would hang.
+    if (lap_lies(&f)) { const LapLaids laid = lap_swung(m, &f, n->threads); lap_onto(&laid, &f); }
     if (r->hung.n) {
         if (!fig_hung(m, r, n, &f, out, at, why)) return false;
     }

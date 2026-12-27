@@ -72,13 +72,13 @@ static int cut(int n) {
         Json j;
         JsonWrong jw;
         if (!json_read(&m, said, strlen(said), &j, &jw)) SAY("%s\n", jw.why);
-        if (!plate_read(&m, file.p, file.n, 16 + next(&s) % 90, 2, &p, &why)) { if ((w >= 16 && t >= 16) || !why) SAY("not read: %s\n", why ? why : ""); mem_close(&m); continue; }
+        if (!snap_read(&m, file.p, file.n, 16 + next(&s) % 90, 2, &p, &why)) { if ((w >= 16 && t >= 16) || !why) SAY("not read: %s\n", why ? why : ""); mem_close(&m); continue; }
         bool mask = i % 5 == 4, one = subject_of(&m, &p, &j, mask ? file.p : NULL, mask ? file.n : 0, 1, &a, &why), two = subject_of(&m, &p, &j, mask ? file.p : NULL, mask ? file.n : 0, 4, &b, &why);
         if (one != two || (one && (a.mask.n != b.mask.n || memcmp(a.mask.p, b.mask.p, a.mask.n)))) SAY("four threads cut another\n");
         if (one) { size_t box[4]; subject_bounds(&a, box); h = hashed(hashed(h, a.mask.p, a.mask.n), box, sizeof box); good++; } else h = hashed(h, why, strlen(why));
         for (uint32_t k = 0; k < 4; k++) { size_t q = next(&s) % file.n; file.p[q] = (uint8_t)next(&s); }
         size_t some = next(&s) % 2 ? file.n : next(&s) % file.n;
-        plate_read(&m, file.p, some, 40, 2, &p, &why);
+        snap_read(&m, file.p, some, 40, 2, &p, &why);
         // The two pictures beside each other.
         ApartGround g = {w, t, sides_side(&m, px[0], on[0], 2), sides_side(&m, px[1], on[1], 2), 3};
         ApartKnown k = {0};

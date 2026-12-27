@@ -78,7 +78,7 @@ fn off(a: &[Vec<Trs>], c: &List<List<CTrs>>) -> String {
     for (i, (a, c)) in a.iter().zip(c.get()).enumerate() { for (j, (a, c)) in a.iter().zip(c.get()).enumerate() { if tb(&trs(a)) != tb(c) { if n == 0 { first = format!("frame {i}, bone {j}: {a:?} and {:?} {:?}", c.t, c.r) } n += 1 } } }
     format!("{} and {} frames, {n} off, first {first}", a.len(), c.n)
 }
-fn skins(what: &str, a: &Figure, m: &CMesh, s: &List<CHang>) {
+pub fn skins(what: &str, a: &Figure, m: &CMesh, s: &List<CHang>) {
     same(what, &a.mesh, &take(m));
     assert_eq!(a.skin.len(), s.n, "{what}");
     for (i, (a, c)) in a.skin.iter().zip(s.get()).enumerate() { assert_eq!(hang_bits(&hang(a)), hang_bits(c), "{what}: point {i}") }

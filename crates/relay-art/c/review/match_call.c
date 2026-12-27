@@ -78,7 +78,7 @@ static bool aim_of(const Doc *v, AimCam *out) {
 }
 static bool cut_of(Mem *m, const char *rel, const Bytes *file, const Json *says, const Bytes *mask, unsigned threads, PlateOf *p, CutOf *c, Doc **bad) {
     const char *why;
-    if (plate_read(m, file->p, file->n, 1280, threads, p, &why) && subject_of(m, p, says, mask ? mask->p : NULL, mask ? mask->n : 0, threads, c, &why)) return true;
+    if (snap_read(m, file->p, file->n, 1280, threads, p, &why) && subject_of(m, p, says, mask ? mask->p : NULL, mask ? mask->n : 0, threads, c, &why)) return true;
     *bad = folder_fail(m, ask_say(m, "%s: %s", rel, why));
     return false;
 }

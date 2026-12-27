@@ -5,6 +5,7 @@
 // answer NULL when all is well and why in words else, as those of solid.h do.
 #pragma once
 #include "cloth/cloth.h"
+#include "cloth/kinds.h"
 #include "mesh/bvh.h"
 #include "mesh/winding.h"
 #include "rig/rig.h"
@@ -101,7 +102,6 @@ typedef struct { RClothFit fit; FitLimbs limbs; bool has_top; double top; ClothL
 typedef struct { D3 p[3]; } Limb3;
 LIST(Limb3, Limb3s);
 typedef struct { Limb3s arms, legs; double sleeve, leg; bool has_top; double top, low; D3s skin, trunk; } FitMeasure;
-extern const struct ClothFitNamed { const char *name; RClothFit fit; } cloth_FITS[5];
 double cloth_along(const D3 l[3], D3 p, D3 *at);
 bool cloth_between(const D3 hips[2], Tri3s faces, LegsBetween *out);
 double cloth_slot(const LegsBetween *b, D3 p);
@@ -154,10 +154,6 @@ Why cloth_hung(Mem *m, const RHang *h, const Figure *body, ClothWalls walls, dou
 Why cloth_scarf(Mem *m, const RScarf *s, const Figure *body, ClothWalls walls, double step, double gap, uint64_t seed, const ClothAsk *ask, ClothPattern *out);
 
 // ---- wear.c: garments cut from the body they are worn on
-typedef struct { const char *name, *fabric; double sleeve, leg, neck, ease, wide, long_, skirt, open; bool low, over; const char *fit; double room; } ClothKind;     // skirt, open: below 0 for none
-extern const ClothKind cloth_KINDS[15];
-extern const char *const cloth_EDGES[5];
-const ClothKind *cloth_kind(Text name);                // NULL for none
 /// The foot of a body's neck and of its head, by its bones' plain names. False: it has no bones for either.
 bool cloth_throat(Words names, Pose g, D3 *neck, D3 *head);
 Flags cloth_arm_bones(Mem *m, const Figure *f, Words names);      // which bones are an arm's, from the shoulder on
