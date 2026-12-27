@@ -86,6 +86,8 @@ What planted bugs showed (27 Dec): reading a freed list and reading leftovers in
 | model: twenty steps on bodies (copies, sweeps, rope, wrap, fuse, mend ..), letters and drawn paths, finishing (normals, dirt, hulls), tangents, .glb and .stl read | 3,770; the crates bevy_mikktspace (1,000) and of ttf-parser what a letter needs | model/ | **347 assets of the recipes made, joined and finished by the C: 2,260 million numbers**, 4,000 made up steps, 2,500 bodies finished, tangents of 48 assets and 4,000 made up ones, 20,000 .glb and 6,000 .stl (whole and spoilt), fonts and paths: bit for bit | clean | steps 15 to 90 % on one thread, finishing 39 to 66 % (one of three 130 % in pieces), eight threads 18 to 83 %; tangents 34 % |
 | rig: skeletons, skins and clips: poses, normals, two skeletons matched, a clip onto another body, what rests, parts, put on a body, feet and size | 2,189 of src/rig, and of motion.rs what measures | rig/ | the figures and clips of acting, physics and robots.star, made up ones: 2.1 million answers (each a point, a skin or a pose), bit for bit | clean | of the Rust's time, the PC busy, one thread and six: the skin in 60 poses 77 and 74 %, with its normals 29 and 21 %, a clip onto a body 44 and 49 % |
 | human: people: flesh, muscle, fat, the skin's net, head, face, eyes, teeth, lids, hair, hands, feet, what grows, what moves, the seam at a neck | 10,681 of src/rig/human, grow.rs, neck.rs, `add_eyes` | human/ | 70 whole people of all ten kinds (60 million answers), 45 bodies below the head, 80 laid with flesh, 40 heads (1,500 once), 36 that cannot be (16 refused, in the same words), all 7 people of the 18 .star files and the 47 different ones quoted in sources and tests, through figure, finish and morphs, bit for bit | clean | of the Rust's time, the PC busy, the least of 8 to 20 readings by turns, both on six threads: toon 82 %, troll 57 %, orc 80 %, ogre 69 %; on one: toon 68 %, troll 72 %, orc 59 % (least of 3); human, child, elf, dwarf, goblin, giant 60 to 97 % (once each, before the last quickening) |
+| render: the picture maker: samples, eyes, lights and many lamps, moods, skies and clouds, .exr and .hdr, materials, surfaces, scenes, crowds, paths, kept light, metering, cleaning and printing, hair by the strand, the air of a wide view, a thing put down | 9,700 | render/ | the inner steps on random input, and whole pictures on one thread and on eight: every mood, light, sky, air and effect (91 pictures), 60 made up scenes, and saint (Mist), rooms (Chairs, Corner), brook, dusk of the recipes at 64 x 36: some 900 million numbers, bit for bit, clang (gcc without the recipes) | clean | of the Rust's time: rays 75 to 76 % on one thread, 60 to 73 % on eight; kept light 70 to 80 % and 70 to 114 %; cleaning 75 to 91 % and 75 to 101 %; an eye's sky 36 to 44 %, on eight 47 to 113 %; hair made ready 69 and 94 %, its rays 81 and 95 % |
+| fx: the effects of a picture and what a game gets of them; of render the air, covers, water, flames, a sky told to an engine | 8,245 (with the parts for the graphics card, which are not here) | fx/, render/volume, cover, water, flame, opts, aloft; effect/read, keep | 46 effects of the repository and some hundreds made up, by every number and 1.8 million rays; films and pictures by the byte; 24 airs, 457 covers, 305 waters, 600 skies told, 550 million numbers of kept smoke | clean | of the Rust's time, the PC busy: effects made 42 to 47 % on one thread, 45 to 49 % on eight; the air lit 54 to 78 %; covers and water not read |
 
 Where mesh is not the Rust, on purpose: a mesh with places that are not there is refused by `mesh_wrong` (the Rust stops at it); a face of
 five corners or more whose corners are no numbers is cut as a fan (the Rust's cutter stops); a point as far off as cells can be
@@ -144,6 +146,25 @@ Where rig and human are not the Rust, on purpose: a sole with nothing on it is e
 from (`HeadLore`, by `skull_lore`) is made once by the caller and handed to all; that the last bodies made are kept, in memory or on the disk, is
 the caller's too. The nearest triangle in stand.c is looked for four at a time, by the same sums in the same order of boxes. human/beside.h is
 all of rig and human for a file that has the other parts too: after stuff/said.h or make/all.h, with RigWords, RigClip .. for what others name so. Not here: hand, palm, elbow and feet (motion/).
+
+Where render is not the Rust, on purpose: the tables of shine and of linear light, and the sky's grain, are made by whoever draws and handed
+in (`SceneTables`, `SkyGrain`), where the Rust makes them once for a program; after `shoot_develop` a film no longer has the lists its cleaning
+went by. A .hdr whose header is parted by other than ASCII white space, or that leaves no rows, is refused; an .exr's message tells 160 bytes
+of its channels at most, and no more room is made for a block than its bytes can hold. An unknown name of a mood's step or a sky is `false`
+(the Rust stops, or takes the first). `aloft_picture` wants an even width (the Rust writes a broken file of an odd one, which nobody asks for).
+Handed in: the air (`SceneAir`: volume.h has it), what glows (`SceneGlows`), a flame as a lamp (`LampFire`), a set's fine tiles (fine.h joins
+stuff/grain.h), a hull for a thing put down (`RestHull`: `hull_sound` of solid/ fits but for its last argument), JPEG and WebP pictures as
+pixels, `Stop` in place of jobs::go_on. Not here: what reads moods, skies and airs from an ask (mood.rs, sky.rs, material.rs `of_look`, `by_name`);
+early.rs, keep.rs and the carried things of around.rs, which go with ask, calls and draw.
+
+Where fx is not the Rust, on purpose: what is kept on the shelf goes by the C's own words for it, so neither reads the other's files, and it is
+kept picture by picture (the Rust keeps a whole effect's facts.json too). Not here: `Service::effect_named` and `effect_look` (the service's),
+what goes to the graphics card, mod.rs's text for the reader. Still to be joined, by whoever writes draw.rs: `FxGlows` to the `SceneGlows` of
+render/scene.h (FxCharred to Charred, FxPin to V3[2]).
+
+## Slower than the Rust, for later
+- human, toon (the lightest body): 82 % of the Rust's time in the least of 20 readings by turns, but 105 % in 9 of them, both on six threads and the PC busy: about a third goes to
+  closing and turning edges (rind.c, one thread's work; the Rust does the parts of a body side by side), the rest to `of_some`, `strand_at` and `flesh_far`. Troll, orc and ogre were slower and are not now.
 
 ## Later (ideas, not now)
 - Of two beasts painted in one stuff the places keep what the first said (`Batch.hides` goes by the row alone). The same in both.
