@@ -21,7 +21,7 @@ for t in $of; do
   python3 fuzz/seeds.py "$t" "$to/seeds/$t" || exit 2
   dict=; [ -e "$to/seeds/$t.dict" ] && dict=-dict=$to/seeds/$t.dict
   case $t in png|picture|exr|glb|model) len=20000;; font) len=70000;; make|recipe) len=600;; *) len=4000;; esac
-  slow=25; [ "$t" = make ] && slow=60
+  slow=25; case $t in make|recipe) slow=60;; esac      # a rock's cover alone takes 30 s under the checkers on a busy PC
   # The stack is the language's own limit's business: it counts it (StarRules.stack), and the checkers take several times as much.
   ulimit -s 65536 2>/dev/null
   ASAN_OPTIONS=detect_leaks=1:allocator_may_return_null=0 "$to/$t.run" -max_total_time="$long" -timeout=$slow -rss_limit_mb=4000 -malloc_limit_mb=3000 -max_len=$len \
