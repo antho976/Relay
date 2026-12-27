@@ -20,6 +20,9 @@
 #define SAY(...) do { printf(__VA_ARGS__); exit(1); } while (0)
 static uint32_t next(uint32_t *s) { *s = *s * 1664525u + 1013904223u; return *s >> 8; }
 static float real(uint32_t *s) { return (float)next(s) / 16777216.f; }
+/// Three one after the other: the arguments of a call are worked out in an order that each compiler chooses.
+static V3 three(uint32_t *s) { V3 v; for (int k = 0; k < 3; k++) v.c[k] = real(s); return v; }
+static Rgba dyed(uint32_t *s) { Rgba c = {{0, 0, 0, 255}}; for (int k = 0; k < 3; k++) c.c[k] = (uint8_t)next(s); return c; }
 static uint64_t hashed(uint64_t h, const void *p, size_t n) { const uint8_t *b = p; for (size_t i = 0; i < n; i++) h = (h ^ b[i]) * 1099511628211u; return h; }
 
 static Mesh shape(Mem *m, uint32_t *s, size_t n) {
@@ -28,13 +31,15 @@ static Mesh shape(Mem *m, uint32_t *s, size_t n) {
     Ids mat = {0}, part = {0};
     Rgbas color = {0};
     float size = powf(10.f, real(s) * 6.f - 3.f);
-    for (size_t i = 0; i < n + 3; i++) PUSH(m, at, v3((real(s) - .5f) * size, (real(s) - .5f) * size, real(s) * size));
-    if (next(s) % 4 == 0) at.p[next(s) % at.n].c[next(s) % 3] = next(s) % 2 ? NAN : INFINITY;
+    for (size_t i = 0; i < n + 3; i++) { V3 q = three(s); PUSH(m, at, v3((q.c[0] - .5f) * size, (q.c[1] - .5f) * size, q.c[2] * size)); }
+    if (next(s) % 4 == 0) { size_t i = next(s) % at.n, k = next(s) % 3; at.p[i].c[k] = next(s) % 2 ? NAN : INFINITY; }
     for (size_t i = 0; i < n; i++) {
-        PUSH(m, t, ((Tri){{next(s) % (uint32_t)at.n, next(s) % (uint32_t)at.n, next(s) % (uint32_t)at.n}}));
+        Tri x;
+        for (int k = 0; k < 3; k++) x.v[k] = next(s) % (uint32_t)at.n;
+        PUSH(m, t, x);
         PUSH(m, mat, next(s) % 4);
         PUSH(m, part, next(s) % 5);
-        for (int k = 0; k < 3; k++) { PUSH(m, way, unit(v3(real(s) - .5f, real(s) - .5f, real(s) - .5f))); PUSH(m, color, ((Rgba){{(uint8_t)next(s), (uint8_t)next(s), (uint8_t)next(s), 255}})); }
+        for (int k = 0; k < 3; k++) { PUSH(m, way, unit(sub(three(s), v3(.5f, .5f, .5f)))); PUSH(m, color, dyed(s)); }
     }
     Mesh out = mesh_of_tris(m, at, t);
     if (next(s) % 5) mesh_set(m, &out, "normal", BY_CORNER, &(Data){.kind = OF_V3, .v3 = way});
@@ -54,18 +59,20 @@ static int shapes(int n) {
         Mesh a = shape(&m, &s, i % 9 ? 1 + next(&s) % 200 : 0);
         ViewOverlay o = (ViewOverlay)(next(&s) % VIEW_OVERLAYS);
         ViewOf v = (ViewOf)(next(&s) % VIEW_VIEWS);
+        size_t mats = next(&s) % 4;
         float turn = real(&s) * 720.f - 360.f, tilt = real(&s) * 200.f - 100.f;
         ViewSheet x, y, both;
-        bool is = view_picture(&m, &a, MATS, next(&s) % 4, o, v, 96, turn, tilt, 1, &x), too = view_picture(&m, &a, MATS, 3, o, v, 96, turn, tilt, 4, &y);
+        bool is = view_picture(&m, &a, MATS, mats, o, v, 96, turn, tilt, 1, &x), too = view_picture(&m, &a, MATS, mats, o, v, 96, turn, tilt, 4, &y);
         if (is != too) SAY("drawn on one thread and not on four\n");
         if (!is) { none++; mem_close(&m); continue; }
-        if (!view_picture(&m, &a, MATS, 3, o, v, 96, turn, tilt, 1, &x) || x.rgba.n != y.rgba.n || memcmp(x.rgba.p, y.rgba.p, x.rgba.n)) SAY("four threads draw another\n");
+        if (x.rgba.n != y.rgba.n || memcmp(x.rgba.p, y.rgba.p, x.rgba.n)) SAY("four threads draw another\n");
         h = hashed(h, x.rgba.p, x.rgba.n);
         Bytes png = view_png(&m, &x, 3), small;
         uint32_t size[2];
         if (view_fit(&m, png.p, png.n, 1 + next(&s) % 120, 2, &small, size)) h = hashed(h, small.p, small.n);
         for (uint32_t t = 1 + next(&s) % 3; t; t--) AT(png, next(&s) % png.n) = (uint8_t)next(&s);
-        view_fit(&m, png.p, next(&s) % 2 ? png.n : next(&s) % png.n, 40, 2, &small, size);
+        size_t some = next(&s) % 2 ? png.n : next(&s) % png.n;
+        view_fit(&m, png.p, some, 40, 2, &small, size);
         Mesh b = shape(&m, &s, 40);
         if (view_picture(&m, &b, MATS, 3, o, v, 64 + next(&s) % 60, turn, tilt, 2, &y)) { float d = view_compare(&m, &x, &y, &both); h = hashed(h, &d, 4); h = hashed(h, both.rgba.p, both.rgba.n); }
         mem_close(&m);
@@ -92,7 +99,8 @@ static int films(int n) {
         Bytes a = film_moving(&m, &of, 1), b = film_moving(&m, &of, 4);
         if (a.n != b.n || memcmp(a.p, b.p, a.n)) SAY("four threads write another film\n");
         FilmMade made = film_encode(&m, &of, next(&s) % 2, NULL, 2);
-        Bytes strip = film_strip(&m, &of, 1 + next(&s) % 9, 1 + next(&s) % 100, size);
+        size_t across = 1 + next(&s) % 9, wide = 1 + next(&s) % 100;
+        Bytes strip = film_strip(&m, &of, across, wide, size);
         Bytes png = film_png(&m, strip.p, size);
         h = hashed(hashed(hashed(h, a.p, a.n), made.bytes.p, made.bytes.n), png.p, png.n);
         mem_close(&m);

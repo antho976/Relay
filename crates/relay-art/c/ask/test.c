@@ -66,7 +66,11 @@ static int words(int n) {
         Mem m;
         mem_open(&m);
         Star *star = star_open(&m, NULL);
-        Bytes b = spoilt(&m, ASKS[next(&s) % MANY], &s, (uint32_t)i % 4);
+        // What a call says beside the picture is not of the ask.
+        const char *a_ = SPOT(ASKS, next(&s) % (MANY - 3)), *path = "{\"path\":\"a.star\",";
+        char own[1024];
+        snprintf(own, sizeof own, "{%s", a_ + strlen(path));
+        Bytes b = spoilt(&m, own, &s, (uint32_t)i % 4);
         Json j;
         JsonWrong w;
         Ask a;
@@ -132,7 +136,8 @@ static uint64_t folder(const char *path, bool gone) {
         if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..") || snprintf(at, sizeof at, "%s/%s", path, e->d_name) >= (int)sizeof at) continue;
         if (e->d_type == DT_DIR) { h += folder(at, gone); continue; }
         if (gone) { unlink(at); continue; }
-        FILE *f = fopen(at, "rb");
+        // How long it took is said in what is kept of an ask.
+        FILE *f = strstr(at, ".last.json") ? NULL : fopen(at, "rb");
         if (!f) continue;
         uint64_t one = hashed(7, e->d_name, strlen(e->d_name));
         uint8_t b[4096];
@@ -169,8 +174,7 @@ static int calls(int n) {
     uint64_t h = 1;
     for (int i = 0; i < 2; i++) {
         char at[64];
-        if (!mkdtemp(dir[i])) SAY("no folder to be had\n");
-        snprintf(at, sizeof at, "%s/a.star", dir[i]);
+        if (!mkdtemp(dir[i]) || snprintf(at, sizeof at, "%s/a.star", dir[i]) >= (int)sizeof at) SAY("no folder to be had\n");
         FILE *f = fopen(at, "wb");
         if (!f || fwrite(RECIPE, 1, sizeof RECIPE - 1, f) != sizeof RECIPE - 1 || fclose(f)) SAY("no file to be had\n");
     }

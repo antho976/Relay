@@ -11,6 +11,8 @@ mod c;
 mod parts;
 #[path = "c_ask/look.rs"]
 mod look;
+#[path = "c_ask/jpeg.rs"]
+mod jpeg;
 #[path = "c_ask/read.rs"]
 mod read;
 
@@ -20,3 +22,5 @@ mod read;
 #[test] fn materials_by_name() { look::names() }
 #[test] fn materials_of_files() { look::files() }
 #[test] fn what_an_ask_lays_over_them() { look::onto() }
+#[test] fn jpegs() { jpeg::sound() }
+#[test] fn jpegs_spoilt() { jpeg::spoilt() }

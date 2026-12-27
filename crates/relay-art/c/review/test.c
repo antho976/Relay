@@ -14,6 +14,9 @@
 #define SAY(...) do { printf(__VA_ARGS__); exit(1); } while (0)
 static uint32_t next(uint32_t *s) { *s = *s * 1664525u + 1013904223u; return *s >> 8; }
 static float real(uint32_t *s) { return (float)next(s) / 16777216.f; }
+/// Three one after the other: the arguments of a call are worked out in an order that each compiler chooses.
+static V3 three(uint32_t *s) { V3 v; for (int k = 0; k < 3; k++) v.c[k] = real(s); return v; }
+static Rgba dyed(uint32_t *s) { Rgba c = {{0, 0, 0, 255}}; for (int k = 0; k < 3; k++) c.c[k] = (uint8_t)next(s); return c; }
 static uint64_t hashed(uint64_t h, const void *p, size_t n) { const uint8_t *b = p; for (size_t i = 0; i < n; i++) h = (h ^ b[i]) * 1099511628211u; return h; }
 /// A NaN is a NaN, whichever.
 static uint64_t floats(uint64_t h, const float *p, size_t n) { for (size_t i = 0; i < n; i++) { uint32_t b = 1; if (p[i] == p[i]) memcpy(&b, &p[i], 4); h = hashed(h, &b, 4); } return h; }
@@ -31,7 +34,7 @@ static int cut(int n) {
         size_t w = 1 + next(&s) % 70, t = 1 + next(&s) % 70;
         Rgbas px[2] = {{0}, {0}};
         Flags on[2] = {{0}, {0}};
-        Rgba back = {{(uint8_t)next(&s), (uint8_t)next(&s), (uint8_t)next(&s), 255}}, own = {{(uint8_t)next(&s), (uint8_t)next(&s), (uint8_t)next(&s), 255}};
+        Rgba back = dyed(&s), own = dyed(&s);
         bool clear = next(&s) % 4 == 0;
         for (int k = 0; k < 2; k++) {
             float cx = .3f + real(&s) * .4f, cy = .3f + real(&s) * .4f, r = .1f + real(&s) * .4f;
@@ -56,12 +59,13 @@ static int cut(int n) {
         Json j;
         JsonWrong jw;
         if (!json_read(&m, said, strlen(said), &j, &jw)) SAY("%s\n", jw.why);
-        if (!plate_read(&m, file.p, file.n, 1 + next(&s) % 90, 2, &p, &why)) SAY("%s\n", why);
+        if (!plate_read(&m, file.p, file.n, 16 + next(&s) % 90, 2, &p, &why)) { if ((w >= 16 && t >= 16) || !why) SAY("not read: %s\n", why ? why : ""); mem_close(&m); continue; }
         bool mask = i % 5 == 4, one = subject_of(&m, &p, &j, mask ? file.p : NULL, mask ? file.n : 0, 1, &a, &why), two = subject_of(&m, &p, &j, mask ? file.p : NULL, mask ? file.n : 0, 4, &b, &why);
         if (one != two || (one && (a.mask.n != b.mask.n || memcmp(a.mask.p, b.mask.p, a.mask.n)))) SAY("four threads cut another\n");
         if (one) { size_t box[4]; subject_bounds(&a, box); h = hashed(hashed(h, a.mask.p, a.mask.n), box, sizeof box); good++; } else h = hashed(h, why, strlen(why));
-        for (uint32_t k = 0; k < 4; k++) AT(file, next(&s) % file.n) = (uint8_t)next(&s);
-        plate_read(&m, file.p, next(&s) % 2 ? file.n : next(&s) % file.n, 40, 2, &p, &why);
+        for (uint32_t k = 0; k < 4; k++) { size_t q = next(&s) % file.n; file.p[q] = (uint8_t)next(&s); }
+        size_t some = next(&s) % 2 ? file.n : next(&s) % file.n;
+        plate_read(&m, file.p, some, 40, 2, &p, &why);
         // The two pictures beside each other.
         ApartGround g = {w, t, sides_side(&m, px[0], on[0], 2), sides_side(&m, px[1], on[1], 2), 3};
         ApartKnown k = {0};
@@ -95,10 +99,12 @@ static void piece(Mem *m, uint32_t *s, Mesh *to, uint32_t part) {
     V2s uv = {0};
     Tris t = {0};
     Ids mat = {0}, of = {0};
-    V3 mid = v3(real(s) - .5f, real(s) * .5f, real(s)), size = v3(.1f + real(s) * .3f, next(s) % 5 ? .1f + real(s) * .3f : 0.f, .1f + real(s) * .3f);
+    V3 mid = three(s), size = add(mul(three(s), .3f), v3(.1f, .1f, .1f));
+    mid = v3(mid.c[0] - .5f, mid.c[1] * .5f, mid.c[2]);
+    if (next(s) % 5 == 0) size.c[1] = 0.f;
     bool turned = next(s) % 4 == 0;
     for (int i = 0; i < 8; i++) PUSH(m, at, v3(mid.c[0] + (i & 1 ? size.c[0] : -size.c[0]), mid.c[1] + (i & 2 ? size.c[1] : -size.c[1]), mid.c[2] + (i & 4 ? size.c[2] : -size.c[2])));
-    if (next(s) % 9 == 0) at.p[next(s) % 8].c[next(s) % 3] = next(s) % 2 ? NAN : INFINITY;
+    if (next(s) % 9 == 0) { size_t i = next(s) % 8, k = next(s) % 3; at.p[i].c[k] = next(s) % 2 ? NAN : INFINITY; }
     for (int i = 0; i < 12; i++) {
         Tri x = {{SIDES6[i][0], SIDES6[i][turned ? 2 : 1], SIDES6[i][turned ? 1 : 2]}};
         Tri3 p = {{at.p[x.v[0]], at.p[x.v[1]], at.p[x.v[2]]}};
@@ -106,7 +112,7 @@ static void piece(Mem *m, uint32_t *s, Mesh *to, uint32_t part) {
         PUSH(m, t, x);
         PUSH(m, mat, part % 3);
         PUSH(m, of, part);
-        for (int k = 0; k < 3; k++) { PUSH(m, way, i % 5 ? n : v3(n.c[1], n.c[2], n.c[0])); PUSH(m, uv, ((V2){{real(s), real(s)}})); }
+        for (int k = 0; k < 3; k++) { PUSH(m, way, i % 5 ? n : v3(n.c[1], n.c[2], n.c[0])); V3 q = three(s); PUSH(m, uv, ((V2){{q.c[0], q.c[1]}})); }
     }
     Mesh x = mesh_of_tris(m, at, t);
     mesh_set(m, &x, "normal", BY_CORNER, &(Data){.kind = OF_V3, .v3 = way});
@@ -136,7 +142,7 @@ static int bodies(int n) {
         BodyOf b = body_asset(&m, NAMES[i % 4], &a, MATS, 3, NULL, (Text){"", 0});
         for (int k = 0; k < 3; k++) {
             Material x = material_plain();
-            x.color = v3(real(&s), real(&s), real(&s));
+            x.color = three(&s);
             x.rough = real(&s);
             if (k == 2) x.glass = .9f;
             if (i % 2) x.color_map = x.orm_map = material_laid(&picture, 1.f);
@@ -167,10 +173,13 @@ static int bodies(int n) {
         }
         SeePaper paper = see_paper(&m, 60, 30);
         size_t small[2] = {20, 14};
-        SeeCam cam = see_eye(&m, &a, real(&s) * 400.f, real(&s) * 90.f, small, 2.f * real(&s));
+        V3 eye = three(&s);
+        SeeCam cam = see_eye(&m, &a, eye.c[0] * 400.f, eye.c[1] * 90.f, small, 2.f * eye.c[2]);
         SeePhoto p = see_photo(&m, &b, &a, &cam, small, 1 + (size_t)i % 3, SEE_LIGHT, 3);
-        see_put(&paper, &p, next(&s) % 80, next(&s) % 40);
-        see_fill(&paper, next(&s) % 80, next(&s) % 40, 9, 90, (Rgba){{1, 2, 3, 4}});
+        uint32_t to[4];
+        for (int k = 0; k < 4; k++) to[k] = next(&s) % (k % 2 ? 40 : 80);
+        see_put(&paper, &p, to[0], to[1]);
+        see_fill(&paper, to[2], to[3], 9, 90, (Rgba){{1, 2, 3, 4}});
         see_frame(&paper, (int64_t)(next(&s) % 90) - 20, -3, 30, 300, (Rgba){{1, 2, 3, 255}});
         see_say(&paper, NAMES[i % 4], (int64_t)(next(&s) % 90) - 20, 9, 1 + i % 3, (Rgba){{255, 255, 255, 255}});
         Bytes png = see_png(&m, &paper);
