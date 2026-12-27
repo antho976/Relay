@@ -1,6 +1,6 @@
 # beside.py <the Rust's program> <the C's> <relay-art's folder> [words|drawn|judged|seen|recipes|lines|mcp|ends|stop ..]: beside.sh says what this is. Every program that is
 # started here gets a home, a cache and a socket in a folder made with mkdtemp, and is ended by its own number.
-import base64, hashlib, json, os, random, re, shutil, signal, socket, stat, subprocess, sys, tempfile, time
+import base64, hashlib, json, os, random, re, shutil, signal, socket, stat, struct, subprocess, sys, tempfile, time, zlib
 
 RUST, C, CRATE = sys.argv[1:4]
 WHICH = sys.argv[4:] or ["words", "drawn", "judged", "seen", "lines", "mcp", "ends", "stop"]
@@ -34,8 +34,6 @@ class Side:
         if self.exact: return re.sub(r"(?m)^relay-art: \d+ s, [0-9.]+ GB: .*\n", "", re.sub(r'("ms": ?)[-0-9.e+]+', r"\1", s))
         s = re.sub(r'("(?:ms|eval_ms|paint_ms|uptime_s|draw_ms|encode_ms|render_ms|memory_mb|in_use_mb|gb|pid|seconds|things)": ?)[-0-9.e+]+', r"\1", s)
         s = re.sub(r'("(?:parts|assets)": ?\{"entries": ?)\d+(, ?"bytes": ?)\d+(, ?"hits": ?)\d+(, ?"misses": ?)\d+', r"\1\2\3\4", s)
-        # The Rust says that it was told to leave the card alone; the C knows of none.
-        s = re.sub(r'("drawn_by": ?"processor)[^"]*', r"\1", s)
         # How much memory its scene takes is each program's own, and how long it is at a thing the machine's.
         s = re.sub(r'("scene_mb": ?)[0-9.]+', r"\1", s)
         s = re.sub(r"(?m)^relay-art: \d+ s, [0-9.]+ GB: .*\n", "", s)
@@ -552,6 +550,191 @@ def stop():
     alike("the daemon goes on", True, json.loads(l.ask({"op": "build", "recipe": "bang.star", "assets": ["SM_Crate"], "root": s.root}))["ok"])
     print(f"stop: {stopped} stopped on purpose: {said[0].replace(s.top, '{TOP}')}")
     p.send_signal(signal.SIGTERM); p.wait(20)
+
+# ---- the graphics card
+def pixels(b):
+    """A PNG's size, bits, channels and rows without their filters, or None for what is none."""
+    if b[:8] != b"\x89PNG\r\n\x1a\n": return None
+    at, z, head = 8, b"", None
+    while at < len(b):
+        n, k = struct.unpack(">I4s", b[at:at + 8])
+        d = b[at + 8:at + 8 + n]
+        if k == b"IHDR": head = struct.unpack(">IIBBBBB", d)
+        elif k == b"IDAT": z += d
+        elif k in (b"acTL", b"fdAT"): return None
+        at += 12 + n
+    w, h, bits, kind = head[:4]
+    if bits < 8 or kind == 3: return None
+    many = {0: 1, 2: 3, 4: 2, 6: 4}[kind]
+    step, z = many * bits // 8, zlib.decompress(z)
+    line, out, was = w * step, bytearray(), bytes(w * step)
+    for y in range(h):
+        f, r = z[y * (line + 1)], bytearray(z[y * (line + 1) + 1:(y + 1) * (line + 1)])
+        for i in range(line if f else 0):
+            a, u, c = (r[i - step] if i >= step else 0), was[i], (was[i - step] if i >= step else 0)
+            p = a + u - c
+            pa, pb, pc = abs(p - a), abs(p - u), abs(p - c)
+            r[i] = (r[i] + (a if f == 1 else u if f == 2 else (a + u) // 2 if f == 3 else a if pa <= pb and pa <= pc else u if pb <= pc else c)) & 255
+        out += r
+        was = bytes(r)
+    return (w, h, bits, many), (out if bits == 8 else [out[i] << 8 | out[i + 1] for i in range(0, len(out), 2)])
+def apart(a, b):
+    """How many numbers of two pictures differ and by how much at most; None where they are not of one kind."""
+    x, y = pixels(a), pixels(b)
+    if not x or not y or x[0] != y[0]: return None
+    d = [abs(p - q) for p, q in zip(x[1], y[1]) if p != q]
+    return len(d), max(d, default=0), len(x[1])
+LIGHTS = ["studio", "product", "icon", "day", "sunset", "night", "soft", "hero", "forge", "moon", "crypt", "even", "none"]
+KINDS = ["orb", "beam", "lightning", "stream", "ring", "aura", "shield", "flame", "leaves", "petals", "feathers", "ash", "snow", "rain", "dust", "splash", "water", "explosion"]
+SMOKES = ["incense", "smoke", "steam", "chimney", "dust", "fire", "torch", "explosion", "magic"]
+def card_asks():
+    t = "things.star"
+    two = [{"of": "SM_Jug"}, {"of": "SM_Lamp", "at": [.3, 0, 0], "yaw": 20}]
+    o = [{"of": two, "light": p} for p in LIGHTS]
+    o += [{"of": two, "mood": p} for p in ("saint", "hero", "forge", "moonlit", "crypt", "battle")]
+    o += [{"of": ["SM_Lamp"], "background": {"mood": p}} for p in ("glow", "clouds", "cavern", "hall")]
+    o += [{"of": two, "sky": p} for p in ("fair", "cumulus", "towering", "dawn", "dusk", "torn", "overcast", "storm", "clear", "night")]
+    o += [{"of": two, "sky": {"kind": "fair", "air": p}} for p in ("clear", "soft", "misty", "valley", "sea")]
+    o += [{"of": two, "effects": [{"kind": k, "size": .3, **({} if k == "aura" else {"at": [0, 0, .3]}), **({"to": [.4, 0, .1]} if k in ("beam", "lightning", "stream", "water") else {})}], "shutter": .5 if i % 2 else 0} for i, k in enumerate(KINDS)]
+    o += [{"of": two, "smoke": {"from": [0, 0, .25], "kind": p, "size": .5}} for p in SMOKES]
+    o += [{"of": two, "motes": p} for p in ("embers", "sparks", "dust", "ash", "snow")]
+    o += [{"of": two, "floor": "shadow", "light": "product"}, {"of": two, "floor": "none"}, {"of": two, "floor": "#555555"}, {"of": two, "floor": {"mat": "T_Weave"}}, {"of": two, "fog": .3}, {"of": two, "haze": .4},
+        {"of": two, "relief": True, "camera": {"tilt": 90, "flat": True}}, {"of": two, "relief": "unreal", "bits": 16}, {"of": two, "meter": 1, "light": "night"}, {"of": two, "meter": .5, "sky": {"kind": "dusk", "air": "misty"}}, {"of": two, "glow": True, "effects": ["Fire"]},
+        {"of": ["SM_Jug"], "mats": {"M_Jug": {"glass": 1, "rough": 0}}, "caustics": True}, {"of": ["SM_Jug"], "mats": {"M_Jug": {"tile": "T_Weave"}}}, {"of": ["SM_Lamp"], "mats": {"Oak": {"coat": 1, "wear": "#998877", "dirt": "#221100"}}}, {"of": ["SM_Jug"], "mats": {"M_Jug": {"like": "gold", "rough": .2}}}, {"of": ["SM_Lamp"], "mats": {"Pane": {"glass": 1, "thin": True, "color": "#ff8844"}, "Oak": {"sheen": .8, "soft": .5}}, "caustics": True},
+        {"of": [{"of": "SM_Lamp", "spin": [0, 0, 400], "speed": [2, 0, 0]}, {"of": "SM_Jug", "at": [.5, 0, 0]}], "shutter": .8, "camera": {"fstop": 1.2}}, {"of": two, "shutter": .5}, {"of": two, "crop": [.3, .2, .4, .4], "sky": "fair"}, {"of": two, "draft": True}, {"of": two, "draft": True, "sky": {"kind": "fair", "air": "sea"}},
+        {"of": two, "camera": [{"name": "left", "turn": 30}, {"name": "right", "turn": -30}]}, {"of": ["SM_Jug"], "sizes": [32, 16], "size": 64}, {"of": ["SM_Jug_S01"]}, {"of": two, "exact": True}, {"of": two, "exact": True, "mood": "crypt"}, {"of": two, "denoise": False}, {"of": two, "tone": "agx", "bloom": .3},
+        {"of": ["SM_Jug"], "sheet": {"turns": 4}, "size": 48}, {"of": ["SM_Jug"], "sheet": {"turns": [0, 90]}, "size": 48, "relief": True, "glow": True}, {"of": [], "effects": ["Fire"], "sheet": {"frames": 6}, "size": 48}, {"name": "Both"}, {"name": "Still"},
+        {"of": ["SM_Lamp"], "video": {"seconds": .5, "fps": 8}, "camera": {"spin": 90}, "size": [64, 36]}, {"of": ["SM_Jug"], "video": {"seconds": 1, "fps": 6}, "size": [64, 36], "effects": [{"kind": "flame", "at": [.2, 0, 0]}]}, {"of": ["SM_Jug"], "video": {"seconds": .5, "fps": 6}, "size": [64, 36], "sky": {"kind": "fair", "air": "misty"}},
+        {"of": ["SM_Jug"], "video": {"seconds": .5, "fps": 6}, "size": [64, 36], "smoke": {"from": [0, 0, .25], "kind": "torch", "size": .5}},
+        # What goes to the processor, and why.
+        {"of": two, "gpu": False}, {"of": two, "gpu": False, "sky": "fair"}]
+    return [(t, a) for a in o]
+CARD_RECIPES = [("home", ["SM_Kitchen", "SM_Radiator", "SM_Tap"]), ("textures", ["SM_Crate", "SM_Axe"]), ("sculpt", ["SM_Candles", "SM_Slab", "SM_Pot"]), ("modelling", ["SM_ChainLamp", "SM_RuneStone", "SM_Horn"]), ("physics", ["SM_Chandelier", "SM_Goblet"]), ("validate", ["SM_Jug"]), ("rooms", None),
+    ("saint", None), ("brook", None), ("dawn", None), ("dusk", None), ("street", None), ("valley", None), ("wood", None)]
+def faults():
+    """What the kernel has told of the card since this began. None: it is not to be read."""
+    r = subprocess.run(["journalctl", "-k", "--no-pager", "-o", "cat", "--since", "@%d" % int(BEGAN)], capture_output=True)
+    return None if r.returncode else [l for l in r.stdout.decode(errors="replace").splitlines() if "NVRM" in l and "Xid" in l]
+BEGAN = time.time()
+def well():
+    f = faults()
+    if f is None: raise SystemExit("card: the kernel's words on the card cannot be read, so nothing more is asked of it")
+    if f: raise SystemExit(f"card: STOPPED, the card has a fault: {f}")
+def resident(pid): return int(re.search(r"VmRSS:\s+(\d+)", open(f"/proc/{pid}/status").read())[1]) >> 10
+def card():
+    """The pictures that the graphics card of this machine draws, one program after the other: ONLY=<text> of an ask; MANY=<n> times each; ROW=<n> of one in a row; CARD_RECIPES=1 the repository's recipes too, small."""
+    things()
+    well()
+    only, many = os.environ.get("ONLY", ""), int(os.environ.get("MANY", 1))
+    for s in sides:
+        # The programs a driver made take a minute anew: each side's own are kept from one run to the next.
+        s.kept = os.path.join(CRATE, "target/against/beside/programs-" + s.name)
+        if os.path.isdir(s.kept): shutil.copytree(s.kept, s.top + "/cache/relay-art/gpu", dirs_exist_ok=True)
+    env = {"RELAY_ART_GPU": "", "RELAY_ART_THREADS": "6", **({"VK_DRIVER_FILES": os.environ["VK_DRIVER_FILES"]} if "VK_DRIVER_FILES" in os.environ else {})}
+    open_ = [s.serve("card.sock", **env) for s in sides]
+    if os.environ.get("CARD_RECIPES"):
+        for s in sides: shutil.copytree(CRATE + "/recipes", s.root + "/recipes", dirs_exist_ok=True)
+        asks = [(f"recipes/{r}.star", a) for r, of in CARD_RECIPES for a in ([{"of": [x], "size": [160, 120]} for x in of] if of else [{"name": n, "size": [192, 108], "draft": True} for n in {"rooms": ["Chairs", "Corner"], "saint": ["Mist"], "wood": ["floor"]}.get(r, [r])])]
+    else: asks = card_asks()
+    files = other = by_card = by_hand = steps = 0
+    seen_ = [{}, {}]
+    def one(i, q, line=None):
+        s = sides[i]
+        l = line or open_[i][2]
+        l.s.settimeout(900)
+        v = l.ask({"op": "render", "root": s.root, **q})
+        if v is None: raise SystemExit(f"{s.name}: the daemon went away at {q}")
+        j, out = json.loads(v), {}
+        def walk(x):
+            for y in x.values() if isinstance(x, dict) else x if isinstance(x, list) else []: walk(y)
+            if isinstance(x, str) and "\n" not in x and len(x) < 300 and os.path.isfile(os.path.join(s.root, x)): out[x] = open(os.path.join(s.root, x), "rb").read()
+        walk(j)
+        return s.plain(v), j, out
+    for path, a in asks:
+        q = {"path": path, "size": [160, 96], "samples": 8, "seconds": 600, "fresh": True, **a}
+        what = f"card: {path} {json.dumps(a)}"
+        if not any(o in what for o in only.split("|")): continue
+        said = [set(), set()]
+        for _ in range(many):
+            two = [one(i, q) for i in (0, 1)]
+            for i in (0, 1): said[i].add(tuple(sorted((k, hashlib.sha256(b).hexdigest()[:8]) for k, b in two[i][2].items())))
+            if "not in C yet" in two[1][0]: LATER[0] += 1; print(f"not in C yet: {what}"); break
+            alike(what, two[0][0], two[1][0])
+            if not two[0][1].get("ok", True): REFUSED.append(what); print(f"{what}: refused: {two[0][0][:300]}"); break
+            for w in re.findall(r'"drawn_by":"([^"]*)"', two[0][0]):
+                if w.startswith("graphics card"): by_card += 1
+                else: by_hand += 1; print(f"{what[:110]}: {w}")
+            for k in sorted(set(two[0][2]) | set(two[1][2])):
+                x, y = two[0][2].get(k), two[1][2].get(k)
+                files += 1
+                if x == y: continue
+                d = x and y and apart(x, y)
+                # Only what hangs on a shadow's share or is the relief may be a step off, in a few places (PLAN.md, gpu).
+                if d and d[1] <= 1 and d[0] * 100 <= d[2]: steps += 1; print(f"{what}: {k}: {d[0]} of {d[2]} numbers are one step apart")
+                else: other += 1; bad.append(f"{what}: {k}: {d or 'other files'} (how many numbers, by how much at most, of how many)")
+        if many > 1: print(f"{what}: {len(said[0])} answers of the Rust in {many}, {len(said[1])} of the C, {'the same' if said[0] == said[1] else 'NOT THE SAME'}")
+        well()
+    print(f"card: {by_card} answers of the card, {by_hand} of the processor; {files} files, {steps} of them a step apart in a few places, {other} otherwise")
+    row = int(os.environ.get("ROW", 60))
+    if "ROW" in os.environ or not only and not os.environ.get("CARD_RECIPES"):
+        # What is kept, and for whom.
+        k = {"path": "things.star", "of": ["SM_Lamp"], "size": [96, 64], "samples": 4, "name": "kept"}
+        for how in ({}, {}, {"gpu": False}, {"gpu": False}, {}, {"fresh": True}, {}, {"gpu": True}):
+            a, b = one(0, {**k, **how}), one(1, {**k, **how})
+            alike(f"kept {how}", a[0], b[0])
+        # Many in a row, and nothing more is held for it.
+        for i, s in enumerate(sides):
+            m = {"path": "things.star", "of": ["SM_Jug", "SM_Lamp"], "size": [160, 96], "samples": 8, "seconds": 600, "fresh": True, "mood": "crypt"}
+            for _ in range(15): was = one(i, m)
+            others = {}
+            a = resident(open_[i][0].pid)
+            for n in range(row):
+                if n and n % 60 == 0: print(f"{s.name}: {resident(open_[i][0].pid)} MB after {15 + n}")
+                now = one(i, m)
+                for k in was[2]:
+                    if now[2].get(k) == was[2][k]: continue
+                    d = apart(was[2][k], now[2].get(k, b""))
+                    others.setdefault((k, d), []).append(n)
+                    if not d or d[1] > 1 or d[0] * 100 > d[2]: bad.append(f"{s.name}: picture {n} of many in a row is another: {k}: {d}")
+            for (k, d), at in others.items(): print(f"{s.name}: {k} of many in a row: {d} (how many numbers, by how much at most, of how many) in {len(at)} of {row}")
+            b = resident(open_[i][0].pid)
+            print(f"{s.name}: {a} MB after 15 pictures, {b} MB after {15 + row}")
+            alike(f"{s.name}: holds no more after many", True, b <= a + 40)
+            # Two at once, over one card.
+            xs = [Line(open_[i][1]) for _ in range(2)]
+            for x in xs: x.s.settimeout(300)
+            for n, x in enumerate(xs): x.put(json.dumps({"op": "render", "root": s.root, **m, "out": f"two{n}.png"}).encode() + b"\n")
+            alike(f"{s.name}: two at once", [True, True], ['"drawn_by":"graphics card"' in x.get() for x in xs])
+            alike(f"{s.name}: two at once are the picture they are alone", [was[2][was[1]["path"]]] * 2, [open(f"{s.root}/two{n}.png", "rb").read() for n in range(2)])
+            # One goes away in the middle of a long one; the next has its picture.
+            x = Line(open_[i][1])
+            x.put(json.dumps({"op": "render", "root": s.root, **m, "samples": 4096, "noise": 1e-6, "size": [640, 360], "out": "long.png"}).encode() + b"\n")
+            time.sleep(1.5)
+            v = json.loads(open_[i][2].ask({"op": "stats"}))
+            alike(f"{s.name}: it is at it", 1, len(v["calls"]))
+            x.close()
+            t = time.time()
+            now = one(i, m)
+            alike(f"{s.name}: the next is as ever", was[2], now[2])
+            for _ in range(200):
+                if not json.loads(open_[i][2].ask({"op": "stats"}))["calls"]: break
+                time.sleep(.05)
+            alike(f"{s.name}: nobody works for who is gone", ([], False), (json.loads(open_[i][2].ask({"op": "stats"}))["calls"], os.path.exists(s.root + "/long.png")))
+            print(f"{s.name}: a picture after one that nobody waits for: {time.time() - t:.1f} s")
+        well()
+    # Told to end in the middle of a picture.
+    out = []
+    for i, s in enumerate(sides):
+        p, path, l = open_[i]
+        x = Line(path)
+        x.put(json.dumps({"op": "render", "root": s.root, "path": "things.star", "of": ["SM_Jug"], "samples": 4096, "noise": 1e-6, "size": [640, 360], "fresh": True, "id": 7}).encode() + b"\n")
+        time.sleep(1.5)
+        a = json.loads(l.ask({"op": "shutdown", "force": True, "root": s.root, "id": 5}))
+        out.append([a["stopping"], [c["call"] for c in a["left"]], a["card"], s.plain(x.get() or "nothing"), p.wait(30), os.path.exists(path)])
+        if os.path.isdir(s.top + "/cache/relay-art/gpu"): shutil.rmtree(s.kept, ignore_errors=True); shutil.copytree(s.top + "/cache/relay-art/gpu", s.kept)
+    print(f"card: at the end it is {out[0][2]!r}, {out[1][2]!r}")
+    alike("card: told to end in the middle of a picture", *out)
+    well()
 
 try:
     for w in WHICH:

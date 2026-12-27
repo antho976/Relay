@@ -14,6 +14,8 @@ mod scenes;
 #[path = "c_render/hairs.rs"]
 #[allow(dead_code)]
 mod hairs;
+#[path = "c_gpu/lists.rs"]
+mod lists;
 #[path = "c_draw/convert.rs"]
 mod convert;
 #[path = "c_draw/held.rs"]
@@ -43,5 +45,6 @@ mod service {
 #[test] fn pictures_under_every_sky() { asked::skies() }
 #[test] fn pictures_with_every_effect() { asked::effects() }
 #[test] fn pictures_of_the_recipes() { asked::recipes() }
+#[test] fn pictures_with_hair() { asked::hairs() }
 #[test] fn things_out_of_their_files() { things::files() }
 #[test] fn things_out_of_made_up_files() { things::made_up() }

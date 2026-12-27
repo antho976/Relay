@@ -1,6 +1,7 @@
 // The calls that are being answered, whether anybody still waits for the answer, and what each makes: src/jobs.rs, now.rs, threads.rs. One whose
 // client went away ends at the next place that asks (`service_goes_on`) instead of working for nobody while others wait.
 #include "service/in.h"
+#include "gpu/gpu.h"
 #include <dirent.h>
 #include <errno.h>
 #include <poll.h>
@@ -94,10 +95,20 @@ bool service_stuck(Service *s) {
     return is;
 }
 void service_because(Service *s, const char *why) { HOLD(s); if (!s->why) s->why = jot_word_of(&s->said, jot_t(why)); FREE(s); }
-void service_over(Service *s, void (*tell)(void *of, int line, const Tree *answer), void *of) {
+const char *service_rest(Service *s) {
     HOLD(s);
     s->over = true;
     FREE(s);
+    // Of its own lock: a picture that is at work asks meanwhile whether it goes on.
+    pthread_mutex_lock(&s->rests);
+    if (!s->card) s->card = gpu_rest();
+    const char *card = s->card;
+    pthread_mutex_unlock(&s->rests);
+    return card;
+}
+void service_over(Service *s, void (*tell)(void *of, int line, const Tree *answer), void *of) {
+    // A program of the card whose code goes away while it runs is a fault of the whole card, the desktop's part of it too.
+    service_rest(s);
     // Those that still wait are told, if their calls come to an end soon.
     for (int i = 0; i < 30; i++) {
         bool none = true;
