@@ -215,9 +215,14 @@ Json limb_real(Mem *m, double x) {
     if (!isfinite(x)) return (Json){.kind = JSON_NULL};
     return number(m, t, real_text(x, t));
 }
+Json limb_real32(Mem *m, float x) {
+    char t[REAL_ROOM];
+    if (!isfinite(x)) return (Json){.kind = JSON_NULL};
+    return number(m, t, real32_text(x, t));
+}
 Json limb_whole(Mem *m, uint64_t x) { const char *t = rig_words(m, "%llu", (unsigned long long)x); return number(m, t, strlen(t)); }
 void limb_did(Mem *m, Clip *c, const char *what, Json is) {
     JsonPairs o = {0};
     limb_tell(m, &o, what, is);
-    PUSH(m, c->did, limb_object(o));
+    ADDED(m, c->did, limb_object(o));
 }

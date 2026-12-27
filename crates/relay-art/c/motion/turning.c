@@ -137,7 +137,7 @@ bool turning_standing(Mem *mem, const Figure *f, const RWalk *w, const WalkHelp 
     still.narrow = 1.;
     still.travel = false;
     const char *said = NULL;
-    bool ok = walk_lay(m, f, &c, &still, help, &said);
+    bool ok = tread_lay(m, f, &c, &still, help, &said);
     if (ok) {
         Pose p = c.frames.p[0], rest = rig_rest(m, f);
         Words names = moved_plains(m, f);
@@ -183,7 +183,7 @@ typedef struct { float gone; double tip, with; float high; } Flown;
 /// A foot in the air: how much of its way it has gone, how it is tipped, its toes with that, and how high over what its sole needs.
 static Flown flown(const WalkSteps *s, const Leg *l, const Print *p, const Print *n, double much, double x) {
     double tip, with, plain_tip, plain_with;
-    walk_swung(x, n->strike * much, p->push * much, &tip, &with);
+    tread_swung(x, n->strike * much, p->push * much, &tip, &with);
     // How much of its height a step has by how fast it goes.
     float part = (float)(much * (0.6 + 0.4 * least(p->push / most(s->push, 1e-6), 1.)));
     if (!l->air.is) return (Flown){(float)soft01(x), tip, with, (float)s->lift * part * 4.55f * powf((float)x, 1.2f) * (1.f - (float)x)};
@@ -192,7 +192,7 @@ static Flown flown(const WalkSteps *s, const Leg *l, const Print *p, const Print
     part = part * (float)much;
     float v[4], plain = (float)soft01(x);
     air_on_the_spot(&l->air, x, v);
-    walk_swung(x, s->strike, s->push, &plain_tip, &plain_with);
+    tread_swung(x, s->strike, s->push, &plain_tip, &plain_with);
     return (Flown){
         plain + (air_gone(&l->air, x) - plain) * part, tip + ((double)v[2] - plain_tip) * (double)part, (double)v[3],
         (v[1] - sole_clear(&l->sole, (double)v[2], (double)v[3])) * mostf(part, 0.9f * (float)(much * much)),
@@ -277,7 +277,7 @@ static Put foot_at(const WalkSteps *s, const Leg *l, Prints prints, double t, co
         double at = p->to == DBL_MAX ? least((t - p->from) / long_, 0.5) : 1. - (p->to - t) / long_;
         if (p->from == -DBL_MAX) at = 0.5 + 0.5 * clamp01(1. - (p->to - t) / (0.25 * s->cycle));
         double next = k + 1 < prints.n ? lifted(p, p + 1, s->long_) : 0., last = k ? lifted(p - 1, p, s->long_) : 1.;
-        double tip = walk_tip(s, clamp01(at), p->strike * last, p->push * next);
+        double tip = tread_tip(s, clamp01(at), p->strike * last, p->push * next);
         return (Put){rolled(l, p, tip, flat), tip, 0., p->yaw, p->tilt};
     }
     const Print *n = p + 1;
@@ -288,7 +288,7 @@ static Put foot_at(const WalkSteps *s, const Leg *l, Prints prints, double t, co
     // It comes round as it goes over.
     V3 q = lerp(rolled(l, p, push, flat), rolled(l, n, strike, flat), w.gone);
     q.c[2] = sole_clear(&l->sole, w.tip, w.with) + w.high;
-    if (l->air.is) q = add(q, quat_turn(yaw_(p->yaw + (n->yaw - p->yaw) * x), v3(walk_round(l, s->long_, x) * (float)much, 0.f, 0.f)));
+    if (l->air.is) q = add(q, quat_turn(yaw_(p->yaw + (n->yaw - p->yaw) * x), v3(tread_round(l, s->long_, x) * (float)much, 0.f, 0.f)));
     return (Put){q, w.tip, w.with, p->yaw + (n->yaw - p->yaw) * soft01(x), STILL};
 }
 
@@ -506,7 +506,7 @@ static bool steps_laid(Mem *mem, Mem *m, const Figure *f, Clip *c, const TurnPla
     steady.path = (D2s){0};
     steady.start.is = steady.stop.is = false;
     WalkSteps s;
-    if (!walk_steps(m, f, rest, &steady, cycle, help->near, &s, why)) return false;
+    if (!tread_steps(m, f, rest, &steady, cycle, help->near, &s, why)) return false;
     bool person = s.person;
     size_t legs = s.legs.n;
     // The foot on the side it turns to goes first.
@@ -515,7 +515,7 @@ static bool steps_laid(Mem *mem, Mem *m, const Figure *f, Clip *c, const TurnPla
     size_t fine = place(round(cycle * fps));
     if (fine < 12) fine = 12;
     Clip stride = {.fps = (float)((double)fine / cycle), .looped = true, .frames = limb_still(m, f, fine + 1)};
-    if (!walk_lay(m, f, &stride, &steady, help, why)) return false;
+    if (!tread_lay(m, f, &stride, &steady, help, why)) return false;
 
     g.long_ = s.long_;
     g.end = cycles * cycle;

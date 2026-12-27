@@ -5,7 +5,7 @@
 // A walk is planned: each foot is put down on the ground first and the body carried over it, so that none slides.
 //
 //   Clip c = {.fps = 30.f, .looped = true, .frames = limb_still(&mem, f, 41)};
-//   bool ok = walk_lay(&mem, f, &c, &walk, &help, &why);   // walk: a recipe's `RWalk`
+//   bool ok = tread_lay(&mem, f, &c, &walk, &help, &why);   // walk: a recipe's `RWalk`
 //
 // Memory: what is made lies in the `Mem` given; what a call needs for itself alone goes with the call.
 // Calls that may fail answer false and tell why in words (`why`).
@@ -34,6 +34,9 @@ static inline double remd(double x, double n) { double r = fmod(x, n); return r 
 static inline int64_t remi(int64_t x, int64_t n) { int64_t r = x % n; return r < 0 ? r + n : r; }
 static inline double fractd(double x) { return x - trunc(x); }
 static inline float fractf(float x) { return x - truncf(x); }
+/// One more on a list that another clip may have too: growing would take it away from under that one, so it becomes a new list first.
+#define ADDED(m, list, ...) do { __auto_type a_ = &(list); __typeof__(*a_) all_ = {0}; SIZED(m, all_, a_->n); copy(all_.p, a_->p, a_->n * sizeof *all_.p); PUSH(m, all_, __VA_ARGS__); *a_ = all_; } while (0)
+static inline int64_t rank64(double x) { int64_t b; memcpy(&b, &x, 8); return b ^ (int64_t)((uint64_t)(b >> 63) >> 1); }     // `total_cmp` as an order of whole numbers
 static inline bool starts_with(const char *s, const char *with) { return !strncmp(s, with, strlen(with)); }
 static inline bool same_quat(Quat a, Quat b) { return a.c[0] == b.c[0] && a.c[1] == b.c[1] && a.c[2] == b.c[2] && a.c[3] == b.c[3]; }
 
@@ -68,6 +71,7 @@ static inline V3 limb_along3(Keys k, double t, double round) { V3 o; limb_along(
 LIST(JsonPair, JsonPairs);
 void limb_tell(Mem *m, JsonPairs *o, const char *key, Json is);
 Json limb_real(Mem *m, double x);                                           // as serde_json's `json!` has it: null for what is no number
+Json limb_real32(Mem *m, float x);
 Json limb_whole(Mem *m, uint64_t x);
 static inline Json limb_said(const char *s) { return (Json){.kind = JSON_TEXT, .n = strlen(s), .text = s}; }
 static inline Json limb_flag(bool is) { return (Json){.kind = is ? JSON_TRUE : JSON_FALSE}; }
@@ -344,7 +348,7 @@ extern const char *const stance_ALL[13];
 Stance stance_of(const char *name, const Doll *d, const char *style);
 void stance_manner(DollSet *s, float feet[2][3], const char *style);
 
-// ---- clear.c: hands kept out of the body, and gear.c: what a beast does by itself in every clip
+// ---- clear.c: hands kept out of the body, and wings.c: what a beast does by itself in every clip
 /// How much of a hand may be moved at a frame; NULL `much`: all of it.
 typedef struct { const void *of; float (*much)(const void *of, size_t side, size_t frame); } MuchAsk;
 float clear_around(Tri3s tris, V3 p);                                      // the winding number of a skin round a point (motion::around)
@@ -359,11 +363,11 @@ LIST(Wing, Wings);
 typedef struct { size_t j; float side; } Ear;
 LIST(Ear, Ears);
 typedef struct { Pose rest; size_t blades[2]; float under[2]; Ats spine, neck; size_t head; Ears ears; Ats tail; Wings wings; Ats arms; bool stiff; } Gear;     // under: how long the leg under a blade is
-Gear gear_new(Mem *m, const Figure *f);
-void gear_fold(const Gear *g, const Figure *f, Pose p, float open);
-void gear_ride(const Gear *g, const Figure *f, Pose p, float to[2][2]);
-void gear_follow(const Gear *g, const Figure *f, Pose p, float beat, bool run, bool gallop, float dives);
-bool gear_two(Mem *m, const Figure *f);                                    // whether a beast goes on two legs (acting::beast::two)
+Gear wings_new(Mem *m, const Figure *f);
+void wings_fold(const Gear *g, const Figure *f, Pose p, float open);
+void wings_ride(const Gear *g, const Figure *f, Pose p, float to[2][2]);
+void wings_follow(const Gear *g, const Figure *f, Pose p, float beat, bool run, bool gallop, float dives);
+bool wings_two(Mem *m, const Figure *f);                                    // whether a beast goes on two legs (acting::beast::two)
 
 // ---- stride.c: a person's walk and run above and between its steps
 double stride_pace(double speed, double long_);
@@ -397,19 +401,19 @@ typedef struct { Doll d; StrideLaw law; TakenRows more; bool has_stance; Stance 
 bool stride_new(Mem *m, const Figure *f, const RWalk *w, const WalkSteps *s, Stride *out);
 void stride_lay(const Stride *s, Pose p, double at, double through, float sink, float back);
 
-// ---- walk.c: any number of legs, each put down on its beat and kept there while the body goes by
+// ---- tread.c: any number of legs, each put down on its beat and kept there while the body goes by
 typedef struct { NearAsk near; StandAsk stand; unsigned threads; } WalkHelp;
 typedef struct { size_t foot; double when; } Beat;
 LIST(Beat, Beats);
 typedef struct { V3 at; double tip, with; bool down; } FootAt;
-bool walk_gait(Mem *m, const Figure *f, const RWalk *w, NearAsk near, Beats *legs, bool *run, double *long_, const char **why);
-bool walk_stride(Mem *m, const Figure *f, const RWalk *w, NearAsk near, double *out, const char **why);
-bool walk_steps(Mem *m, const Figure *f, Pose rest, const RWalk *w, double cycle, NearAsk near, WalkSteps *out, const char **why);
-double walk_tip(const WalkSteps *s, double p, double strike, double push);
-void walk_swung(double p, double strike, double push, double *tip, double *with);
-float walk_round(const Leg *l, double long_, double p);
-FootAt walk_foot(const WalkSteps *s, const Leg *l, double at);
-bool walk_lay(Mem *m, const Figure *f, Clip *c, const RWalk *w, const WalkHelp *help, const char **why);
+bool tread_gait(Mem *m, const Figure *f, const RWalk *w, NearAsk near, Beats *legs, bool *run, double *long_, const char **why);
+bool tread_stride(Mem *m, const Figure *f, const RWalk *w, NearAsk near, double *out, const char **why);
+bool tread_steps(Mem *m, const Figure *f, Pose rest, const RWalk *w, double cycle, NearAsk near, WalkSteps *out, const char **why);
+double tread_tip(const WalkSteps *s, double p, double strike, double push);
+void tread_swung(double p, double strike, double push, double *tip, double *with);
+float tread_round(const Leg *l, double long_, double p);
+FootAt tread_foot(const WalkSteps *s, const Leg *l, double at);
+bool tread_lay(Mem *m, const Figure *f, Clip *c, const RWalk *w, const WalkHelp *help, const char **why);
 
 // ---- turning.c: steps round a curve or along a path, that start or stop, and turning on the spot
 /// What the steps are to do. `turn`: degrees to its left through the whole clip, on the spot where it does not walk; `start`, `stop`: poses it
@@ -422,3 +426,52 @@ bool turning_standing(Mem *m, const Figure *f, const RWalk *w, const WalkHelp *h
 bool turning_go(Mem *m, const Figure *f, Clip *c, const TurnPlan *plan, const WalkHelp *help, const char **why);
 /// The way the trunk faces given to the root, smoothed; or, with `take_out`, taken out of the clip.
 bool turning_heading(Mem *m, const Figure *f, Clip *c, bool take_out, const char **why);
+
+// ---- loose.c: hands that hold nothing
+/// What bodies with weight did to a clip, as far as movement asks (physics::bake::Baked): from when until when they fall and lie as they do. The
+/// rest of it, what is heard and what broke, lies behind `more` and is its maker's.
+struct Baked { bool has_from; float from[2]; const void *more; };
+static inline bool baked_whole(const Clip *c) { return c->physics && c->physics->has_from && c->physics->from[0] == 0.f && c->physics->from[1] == 3.40282347e+38f; }
+/// Hands no one gave a pose, `fist` of the way from hanging to shut, or to flat when it is below none. `late`: fingers come after the wrist.
+void loose_lay(Mem *m, const Figure *f, Clip *c, Pose rest, float fist, bool late);
+
+// ---- roamed.c: what a clip goes over and what bears it, cut, led on and turned about; and what is built to go on (roam/build.rs)
+/// Something that is taken in a clip (grab::Prop): where it is each frame, from where the scene has it, and by which hands.
+typedef struct { const Hold *by; float from, to; } PropHold;
+LIST(PropHold, PropHolds);
+typedef struct { size_t limb[3]; Floats by; } PropLed;                     // how much an arm is led to it, a frame
+LIST(PropLed, PropLeds);
+typedef struct Prop { const char *name; size_t thing; Pose at; PropHolds by; PropLeds led; } Prop;      // thing: of the scene, or NO_BONE for one that hangs on a bone
+/// Times put elsewhere; false: there is none any more.
+typedef struct { const void *of; bool (*when)(const void *of, const float in[2], float out[2]); } WhenAsk;
+Roamed roamed_timed(Mem *m, const Roamed *r, WhenAsk when);
+Roamed roamed_back(Mem *m, const Roamed *r, float long_);                   // backwards, in a clip so many seconds long
+Roamed roamed_mirrored(Mem *m, const Roamed *r);
+static inline float roamed_stands(const Clip *c) { const Stage *s = stage_of(c); return c->roam.has_stands ? c->roam.stands : s->floored ? s->floor : 0.f; }
+void roamed_with(Mem *m, const Figure *f, Clip *c, const Clip *next, const Trs *put, float begin);
+bool roamed_shown(Mem *m, const Figure *f, const Clip *c, Clip *out);       // the clip as a picture shows it; false: as it is
+Mesh roamed_block(Mem *m, V3 lo, V3 hi);
+Mesh roamed_bar(Mem *m, V3 a, V3 b, float r);
+Mesh roamed_moved(Mem *m, const Mesh *mesh, Elsewhere to);
+static inline V3 roamed_point(const void *trs, V3 p) { return trs_point(trs, p); }
+Stands ground_stands(Mem *m, const Figure *f, const Clip *c, bool own, V3 *way);        // `motion_stands` over the clip's own ground
+const char *limb_num(Mem *m, double x);                                     // as `{}` writes a number
+
+// ---- chance.c: numbers that look like chance and are the same every time, and slow waves of them (acting/mod.rs)
+typedef struct { uint64_t at; } Chance;
+Chance chance_new(uint64_t seed);
+float chance_roll(Chance *d);
+static inline float chance_within(Chance *d, float a, float b) { return a + (b - a) * chance_roll(d); }
+typedef struct { float c[4][3]; } Waves;
+Waves chance_waves(Chance *d, double long_, double slow, double fast);
+float chance_wave(const Waves *w, float u);
+
+// ---- polish.c: what makes a clip that is right look alive
+typedef struct { const void *of; const Clip *(*get)(const void *of, Mem *m, const char *name, const char **why); } EarlierAsk;      // a clip made before
+typedef struct { NearAsk near; EarlierAsk earlier; unsigned threads; } PolishHelp;
+bool polish_apply(Mem *m, const Figure *f, Clip *c, const RPolish *p, const PolishHelp *help, const char **why);
+/// The clip played again at other times: `at` of a time of the new gives one of the old, never back. Its events go with it.
+typedef struct { const void *of; double (*at)(const void *of, double t); } AgainAsk;
+void polish_again(Mem *m, Clip *c, double seconds, AgainAsk at);
+#define OUT_OF_STEP "feet out of step"
+bool polish_blend(Mem *m, const Figure *f, const Clip *a, const Clip *b, float much, float fps, bool looped, unsigned threads, Clip *out, const char **why);

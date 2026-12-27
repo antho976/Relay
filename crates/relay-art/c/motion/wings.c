@@ -52,7 +52,7 @@ static Wings folded(Mem *m, const Gear *g, const Figure *f) {
     }
     return out;
 }
-Gear gear_new(Mem *m, const Figure *f) {
+Gear wings_new(Mem *m, const Figure *f) {
     Gear g = {.rest = rig_stands(m, f), .blades = {NO_BONE, NO_BONE}};
     Words names = moved_plains(m, f);
     for (int k = 0; k < 2; k++) {
@@ -76,12 +76,12 @@ Gear gear_new(Mem *m, const Figure *f) {
     return g;
 }
 /// The wings shut, `open` of the way to how they were made: 0 along its flanks, 1 spread.
-void gear_fold(const Gear *g, const Figure *f, Pose p, float open) {
+void wings_fold(const Gear *g, const Figure *f, Pose p, float open) {
     for (size_t i = 0; i < g->wings.n; i++) { const Wing *w = &g->wings.p[i]; AT(p, w->j).r = quat_slerp(w->folded, AT(f->joints, w->j).rest.r, open); }
 }
 /// The blades turned toward where the forefeet go, before the legs are bent to them. `to`: how far behind its place under the body each forefoot
 /// is, and how high over the floor, in metres.
-void gear_ride(const Gear *g, const Figure *f, Pose p, float to[2][2]) {
+void wings_ride(const Gear *g, const Figure *f, Pose p, float to[2][2]) {
     for (int k = 0; k < 2; k++) {
         size_t j = g->blades[k];
         if (j == NO_BONE) continue;
@@ -97,7 +97,7 @@ void gear_ride(const Gear *g, const Figure *f, Pose p, float to[2][2]) {
 }
 /// Neck, tail, ears and wings in a stride, at `beat` of the cycle (0 to TAU), over what the stride gave them. `dives`: how far its chest is
 /// pitched down, in degrees; its neck makes up for most of it, so that it sees where it goes.
-void gear_follow(const Gear *g, const Figure *f, Pose p, float beat, bool run, bool gallop, float dives) {
+void wings_follow(const Gear *g, const Figure *f, Pose p, float beat, bool run, bool gallop, float dives) {
     float n = (float)(g->neck.n ? g->neck.n : 1);
     float nod = gallop ? (g->stiff ? 9.f : 13.f) + 7.f * sinf(beat - 2.2f) - 0.75f * dives : run ? 5.f + 1.5f * cosf(2.f * beat) : 3.f + 3.2f * cosf(2.f * beat + 0.6f);
     for (size_t k = 0; k < g->neck.n; k++) limb_give(g->rest, p, g->neck.p[k], turn_by(X_, nod / n * (k == 0 ? 1.4f : 0.8f)));
@@ -113,9 +113,9 @@ void gear_follow(const Gear *g, const Figure *f, Pose p, float beat, bool run, b
     for (size_t k = 0; k < g->arms.n; k++) limb_give(g->rest, p, g->arms.p[k], turn_by(X_, (run ? -14.f : 0.f) + 4.f * cosf(2.f * beat - 0.9f)));
     float back = gallop ? 30.f : run ? 10.f : 2.f + 3.f * sinf(2.f * beat);
     for (size_t k = 0; k < g->ears.n; k++) limb_give(g->rest, p, g->ears.p[k].j, quat_mul(turn_by(X_, -back), turn_by(ZWAY, back * 0.3f * g->ears.p[k].side)));
-    if (g->wings.n) gear_fold(g, f, p, gallop ? 0.05f + 0.03f * sinf(beat - 1.f) : 0.012f * mostf(sinf(2.f * beat), 0.f));
+    if (g->wings.n) wings_fold(g, f, p, gallop ? 0.05f + 0.03f * sinf(beat - 1.f) : 0.012f * mostf(sinf(2.f * beat), 0.f));
 }
-bool gear_two(Mem *m, const Figure *f) {
+bool wings_two(Mem *m, const Figure *f) {
     static const char *const ALL[5] = {"foot_l", "ball_l", "pelvis", "neck_01", "tail_01"};
     Words names = moved_plains(m, f);
     size_t j[5];

@@ -417,8 +417,8 @@ pub fn slips(r: &mut Rng, times: usize) -> usize {
 #[repr(C)] #[derive(Clone, Copy)] pub struct StandAsk { of: *mut c_void, stand: extern "C" fn(*mut c_void, M, *const CFigure, Text, *mut P, *mut Text) -> bool }
 #[repr(C)] #[derive(Clone, Copy)] pub struct WalkHelp { pub near: NearAsk, pub stand: StandAsk, pub threads: u32 }
 extern "C" {
-    fn walk_lay(m: M, f: *const CFigure, c: *mut CClip, w: *const c_void, h: *const WalkHelp, why: *mut Text) -> bool;
-    fn walk_stride(m: M, f: *const CFigure, w: *const c_void, near: NearAsk, out: *mut f64, why: *mut Text) -> bool;
+    fn tread_lay(m: M, f: *const CFigure, c: *mut CClip, w: *const c_void, h: *const WalkHelp, why: *mut Text) -> bool;
+    fn tread_stride(m: M, f: *const CFigure, w: *const c_void, near: NearAsk, out: *mut f64, why: *mut Text) -> bool;
 }
 fn c_hand(keep: &mut Keep, h: &hand::Hand) -> CHand {
     let ids = |keep: &mut Keep, v: &[usize]| keep.list(v.iter().map(|x| *x as u32).collect::<Vec<_>>());
@@ -472,7 +472,7 @@ impl Helped<'_> {
 pub fn same_roam(what: &str, a: &rig::roam::Roamed, k: &CRoamed) {
     let mut keep = Keep::default();
     let a = keep.clip(&Clip { roam: a.clone(), ..Clip::default() }).roam;
-    let said = |r: &CRoamed| (r.under, r.slope.map(b), b3(r.goes), r.has, b(r.water), b(r.stands), b(r.pit), b3(r.edge), r.away.get().to_vec(), r.borne.get().iter().map(|x| (b(x.from), b(x.to), x.by)).collect::<Vec<_>>(), r.grips.get().iter().map(|x| (x.limb, b(x.from), b(x.to))).collect::<Vec<_>>());
+    let said = |r: &CRoamed| (r.under, r.slope.map(b), b3(r.goes), r.has, if r.has[0] { b(r.water) } else { 0 }, if r.has[2] { b(r.stands) } else { 0 }, if r.has[3] { b(r.pit) } else { 0 }, if r.has[1] { b3(r.edge) } else { [0; 3] }, r.away.get().to_vec(), r.borne.get().iter().map(|x| (b(x.from), b(x.to), x.by)).collect::<Vec<_>>(), r.grips.get().iter().map(|x| (x.limb, b(x.from), b(x.to))).collect::<Vec<_>>());
     assert_eq!(said(&a), said(k), "{what}: the ground");
 }
 fn some<T>(r: &mut Rng, one: usize, x: T) -> Option<T> { (r.below(one) == 0).then_some(x) }
@@ -514,14 +514,14 @@ pub fn walks(what: &str, f: &Figure, r: &mut Rng, times: usize) -> [usize; 3] {
         let cw = walk(m, &mut keep, &w);
         let said = format!("{what}: {i}: {w:?}");
         let (mut out, mut why) = (0., null());
-        let ok = unsafe { walk_stride(m, &cf, cw, help.near, &mut out, &mut why) };
+        let ok = unsafe { tread_stride(m, &cf, cw, help.near, &mut out, &mut why) };
         let far = match act::stride(f, &w) { Ok(x) => { assert!(ok, "{said}: {}", text(why)); assert_eq!(d(x), d(out), "{said}: stride {x} {out}"); x } Err(e) => { assert!(!ok); assert_eq!(e, text(why), "{said}"); refused += 1; continue } };
         let seconds = (far / w.speed) * w.cycles as f64 * if r.below(10) == 0 { 1.3 } else { 1. };
         let fps = [30f32, 24., 60.][r.below(3)];
         let n = ((seconds * fps as f64).round() as usize).max(2) + 1;
         let mut a = Clip { fps, looped: r.below(4) > 0, frames: vec![f.rest(); n], ..Clip::default() };
         let mut c = keep.clip(&a);
-        let ok = unsafe { walk_lay(m, &cf, &mut c, cw, &help, &mut why) };
+        let ok = unsafe { tread_lay(m, &cf, &mut c, cw, &help, &mut why) };
         match act::walk(f, &mut a, &w) {
             Ok(()) => { assert!(ok, "{said}: {}", text(why)); same_clip(&said, &a, &c); same_roam(&said, &a.roam, &c.roam); assert_eq!(a.did.len(), c.did.n, "{said}"); fine += 1; frames += n }
             Err(e) => { assert!(!ok, "{said}: {e}"); assert_eq!(e, text(why), "{said}"); refused += 1 }
@@ -740,6 +740,16 @@ pub fn json(j: &CJson) -> serde_json::Value {
         }
     }
 }
+fn json_give(keep: &mut Keep, v: &serde_json::Value) -> CJson {
+    use serde_json::Value as V;
+    let t = |keep: &mut Keep, kind: u8, s: String| { let n = s.len(); CJson { kind, log: 0, n, p: keep.text(&s).cast() } };
+    match v {
+        V::Null => CJson { kind: 0, log: 0, n: 0, p: null() }, V::Bool(x) => CJson { kind: 1 + *x as u8, log: 0, n: 0, p: null() },
+        V::Number(x) => t(keep, 3, x.to_string()), V::String(s) => t(keep, 4, s.clone()),
+        V::Array(a) => { let v = a.iter().map(|x| json_give(keep, x)).collect(); let l = keep.list(v); CJson { kind: 5, log: 0, n: l.n, p: l.p.cast_const().cast() } }
+        V::Object(a) => { let v = a.iter().map(|(k, x)| CJsonPair { key: keep.text(k).cast(), len: k.len(), is: json_give(keep, x) }).collect(); let l = keep.list(v); CJson { kind: 6, log: 0, n: l.n, p: l.p.cast_const().cast() } }
+    }
+}
 /// Told in the very same letters.
 pub fn same_did(what: &str, a: &Clip, k: &CClip) {
     let l = List::<CJson> { p: k.did.p.cast(), n: k.did.n, cap: k.did.cap };
@@ -817,5 +827,217 @@ pub fn turns(what: &str, f: &Figure, r: &mut Rng, times: usize) -> [usize; 3] {
         match turning::heading_to_root(f, &mut a, out) { Ok(()) => { assert!(ok); same_clip(&format!("{said}: heading"), &a, &c) } Err(e) => { assert!(!ok); assert_eq!(e, text(why)) } }
     }
     [fine, refused, frames]
+}
+
+// ---- a clip with all that is said of it
+#[repr(C)] #[derive(Clone, Copy)] pub struct CBaked { has_from: bool, from: [f32; 2], more: *const c_void }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CFree { side: usize, by: List<f32> }
+pub fn full(m: M, keep: &mut Keep, a: &Clip) -> CClip {
+    let mut c = keep.clip(a);
+    let s = CStage { floored: a.stage.floor.is_some(), floor: a.stage.floor.unwrap_or(0.), things: none(), loose: keep.list(a.stage.loose.clone()) };
+    let k = keep.one(s).cast_mut();
+    for t in &a.stage.things { let (n, g) = (keep.text(&t.name), keep.mesh(&t.mesh)); unsafe { stage_put(m, k, n, &g, t.made) } }
+    c.stage = k.cast_const().cast();
+    c.physics = keep.one(CBaked { has_from: a.physics.from.is_some(), from: a.physics.from.unwrap_or([0.; 2]), more: null() }).cast();
+    let free = a.free.iter().map(|(side, by)| CFree { side: *side, by: keep.list(by.clone()) }).collect();
+    let l = keep.list(free);
+    c.free = List { p: l.p.cast(), n: l.n, cap: l.cap };
+    let did = a.did.iter().map(|d| json_give(keep, d)).collect();
+    let l = keep.list(did);
+    c.did = List { p: l.p.cast(), n: l.n, cap: l.cap };
+    c
+}
+extern "C" { fn loose_lay(m: M, f: *const CFigure, c: *mut CClip, rest: P, fist: f32, late: bool); }
+/// A clip of any kind: a walk of its own, kept still in part, thrown about, near the floor.
+pub fn any_clip(f: &Figure, r: &mut Rng) -> Clip {
+    let long = relay_art::rig::act::gait(f, &a_walk()).map_or(0.9, |g| g.2);
+    let n = 12 + r.below(30);
+    let mut a = Clip { name: "it".into(), fps: [30., 24., 60.][r.below(3)], looped: r.below(2) == 0, frames: vec![f.rest(); n], ..Clip::default() };
+    if r.below(4) > 0 { let w = relay_art::recipe::Walk { speed: (0.5 + 2. * r.f() as f64) * long, travel: r.below(3) == 0, ..a_walk() }; let _ = act::walk(f, &mut a, &w); }
+    let last = (n - 1) as f32;
+    // Limbs that swing their own way, evenly over the clip.
+    for _ in 0..r.below(6) {
+        let (j, q, k, by) = (1 + r.below(f.joints.len() - 1), r.trs().r, 1. + r.below(3) as f32, r.f() * 0.25);
+        for (i, p) in a.frames.iter_mut().enumerate() { let u = (i as f32 / last * k * std::f32::consts::TAU).sin() * by; p[j].r = math::norm(math::qmul(math::slerp(math::STILL, if u < 0. { math::inv(q) } else { q }, u.abs()), p[j].r)) }
+    }
+    a
+}
+pub fn loose(what: &str, f: &Figure, r: &mut Rng, times: usize) -> usize {
+    let mut keep = Keep::default();
+    let mut bare = f.clone();
+    bare.holds.clear();
+    let (cb, cf) = (body(&mut keep, &bare), body(&mut keep, f));
+    let rest = rig::globals(&f.joints, &f.rest());
+    let hands: Vec<usize> = ["hand_l", "hand_r"].iter().filter_map(|n| f.joint(n)).collect();
+    let mut n = 0;
+    for i in 0..times {
+        let (mut keep, mut mem) = (Keep::default(), Mem::new());
+        let m = &mut *mem as M;
+        let mut a = any_clip(f, r);
+        let many = a.frames.len();
+        // Fingers moved in a stretch of it, as one that starts from another clip has them; and hands at the floor.
+        let kind = r.below(5);
+        let (from, to) = match kind { 0 => (0, many), 1 => (0, r.below(many)), 2 => (r.below(many), many), 3 => { let x = r.below(many / 2); (x, x + r.below(many / 2)) } _ => (0, 0) };
+        let q = r.trs().r;
+        for j in 0..f.joints.len() { if hands.iter().any(|h| *h != j && rig::motion::under(f, j, *h)) { for k in from..to { let u = r.f() * 0.02 + 0.3 * if r.below(3) == 0 { 1. } else { (k - from) as f32 / (to - from) as f32 }; a.frames[k][j].r = math::norm(math::qmul(math::slerp(math::STILL, q, u), a.frames[k][j].r)) } } }
+        if r.below(2) == 0 { for h in &hands { if let Some((up, mid)) = act::limb(f, *h) { for (k, p) in a.frames.iter_mut().enumerate() {
+            let g = rig::globals(&f.joints, p)[*h];
+            let u = (k as f32 / (many - 1) as f32 * std::f32::consts::PI).sin();
+            act::bend(f, p, [up, mid, *h], [g.t[0], g.t[1] - 0.2 * u, g.t[2] * (1. - u) + 0.05 * u], None, 1., 0.);
+        } } } a.stage.floor = Some(if r.below(2) == 0 { 0. } else { rest[*hands.first().unwrap_or(&0)].t[2] * r.f() * 1.05 }) }
+        if r.below(3) == 0 { a.physics.from = Some([r.f() * a.length(), 9.]) }
+        for side in 0..2 { if r.below(5) == 0 { a.free.push((side, (0..many).map(|_| r.f()).collect())) } }
+        if r.below(8) == 0 { a.stage.floor = None }
+        let mut c = full(m, &mut keep, &a);
+        let (fist, late, held) = ([0., 0.3, -0.5, 1., r.f()][r.below(5)], r.below(3) > 0, r.below(3) == 0);
+        let g = if held { f } else { &bare };
+        rig::loose::lay(g, &mut a, &rest, fist, late);
+        unsafe { loose_lay(m, if held { &cf } else { &cb }, &mut c, keep.pose(&rest), fist, late) };
+        same_clip(&format!("{what}: {i}: fingers {kind} {from}..{to}, fist {fist}, late {late}, looped {}, fell {:?}, floor {:?}", a.looped, a.physics.from, a.stage.floor), &a, &c);
+        n += many;
+    }
+    n
+}
+
+// ---- made livelier, retimed, led into another
+#[repr(C)] #[derive(Clone, Copy)] pub struct EarlierAsk { of: *const c_void, get: extern "C" fn(*const c_void, M, Text, *mut Text) -> *const CClip }
+#[repr(C)] #[derive(Clone, Copy)] pub struct PolishHelp { near: NearAsk, earlier: EarlierAsk, threads: u32 }
+#[repr(C)] #[derive(Clone, Copy)] pub struct AgainAsk { of: *const c_void, at: extern "C" fn(*const c_void, f64) -> f64 }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CProp { name: Text, thing: usize, at: P, by: List<u64>, led: List<u64> }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CWaves([[f32; 3]; 4]);
+extern "C" {
+    fn recipe_way_RPolish() -> *const c_void;
+    fn polish_apply(m: M, f: *const CFigure, c: *mut CClip, p: *const c_void, h: *const PolishHelp, why: *mut Text) -> bool;
+    fn polish_again(m: M, c: *mut CClip, seconds: f64, at: AgainAsk);
+    fn polish_blend(m: M, f: *const CFigure, a: *const CClip, b: *const CClip, much: f32, fps: f32, looped: bool, threads: u32, out: *mut CClip, why: *mut Text) -> bool;
+    fn roamed_back(m: M, r: *const CRoamed, long: f32) -> CRoamed;
+    fn roamed_mirrored(m: M, r: *const CRoamed) -> CRoamed;
+    fn roamed_shown(m: M, f: *const CFigure, c: *const CClip, out: *mut CClip) -> bool;
+    fn roamed_bar(m: M, a: V3f, b: V3f, r: f32) -> super::mesh::c::CMesh;
+    fn roamed_block(m: M, a: V3f, b: V3f) -> super::mesh::c::CMesh;
+    fn chance_new(seed: u64) -> u64;
+    fn chance_roll(d: *mut u64) -> f32;
+    fn chance_waves(d: *mut u64, long: f64, slow: f64, fast: f64) -> CWaves;
+    fn chance_wave(w: *const CWaves, u: f32) -> f32;
+    fn limb_num(m: M, x: f64) -> Text;
+}
+struct Before<'a>(&'a str, *const CClip, std::marker::PhantomData<&'a ()>);
+extern "C" fn before(of: *const c_void, _: M, name: Text, _: *mut Text) -> *const CClip { let b = unsafe { &*of.cast::<Before<'_>>() }; assert_eq!(text(name), b.0); b.1 }
+/// All of a clip and all that is said of it.
+pub fn same_whole(what: &str, a: &Clip, k: &CClip) {
+    same_clip(what, a, k);
+    same_roam(what, &a.roam, &k.roam);
+    same_did(what, a, k);
+    let s = |v: &[[f32; 2]]| v.iter().map(|w| w.map(b)).collect::<Vec<_>>();
+    assert_eq!((s(&a.tossed), s(&a.lap)), (s(k.tossed.get()), s(k.lap.get())), "{what}: tossed");
+    assert_eq!(a.notes, k.notes.get().iter().map(|n| text(*n)).collect::<Vec<_>>(), "{what}: notes");
+    assert_eq!(a.events.iter().map(|e| (e.name.clone(), b(e.t), e.long.map(|l| b(l + 0.)), e.bone.clone())).collect::<Vec<_>>(), k.events.get().iter().map(|e| (text(e.name), b(e.t), (e.long >= 0.).then(|| b(e.long + 0.)), (!e.bone.is_null()).then(|| text(e.bone)))).collect::<Vec<_>>(), "{what}: events");
+    let free = List::<CFree> { p: k.free.p.cast(), n: k.free.n, cap: k.free.cap };
+    assert_eq!(a.free.iter().map(|x| (x.0, fs(&x.1))).collect::<Vec<_>>(), free.get().iter().map(|x| (x.side, fs(x.by.get()))).collect::<Vec<_>>(), "{what}: free");
+    let props = List::<CProp> { p: k.props.p.cast(), n: k.props.n, cap: k.props.cap };
+    assert_eq!(a.props.iter().map(|x| (x.name.clone(), x.thing.unwrap_or(usize::MAX), pose_bits(&x.at))).collect::<Vec<_>>(), props.get().iter().map(|x| (text(x.name), x.thing, c_bits(&x.at))).collect::<Vec<_>>(), "{what}: props");
+    let s = if k.stage.is_null() { CStage { floored: true, floor: 0., things: none(), loose: none() } } else { unsafe { *k.stage.cast::<CStage>() } };
+    assert_eq!((a.stage.floor.map(b), a.stage.things.len(), &a.stage.loose[..]), (s.floored.then(|| b(s.floor)), s.things.n, s.loose.get()), "{what}: stage");
+    let things = unsafe { std::slice::from_raw_parts(if s.things.n == 0 { std::ptr::NonNull::dangling().as_ptr() } else { s.things.p }, s.things.n) };
+    for (t, k) in a.stage.things.iter().zip(things) { let (name, mesh, made) = unsafe { let p = k.cast::<(Text, super::mesh::c::CMesh)>(); let p: *const CThing = p.cast(); (text((*p).name), super::mesh::take(&(*p).mesh), (*p).made) }; assert_eq!((t.name.as_str(), t.made), (name.as_str(), made), "{what}"); super::mesh::same(&format!("{what}: {name}"), &t.mesh, &mesh) }
+}
+#[repr(C)] pub struct CThing { name: Text, mesh: super::mesh::c::CMesh, made: bool }
+/// A clip with every kind of thing said of it.
+pub fn said_clip(f: &Figure, r: &mut Rng) -> Clip {
+    use rig::roam::{ground::Under, Borne};
+    let mut a = any_clip(f, r);
+    let (n, l) = (a.frames.len(), a.length());
+    let t = |r: &mut Rng| { let x = r.f() * l; [x, x + r.f() * (l - x)] };
+    for side in 0..2 { if r.below(3) == 0 { a.free.push((side, (0..n).map(|_| r.f()).collect())) } }
+    for k in 0..r.below(4) { let w = t(r); a.events.push(rig::acting::Event { name: ["hit", "footstep", "grab", "cue"][(k + r.below(4)) % 4].into(), t: w[0], long: (r.below(2) == 0).then_some(w[1] - w[0]), bone: (r.below(2) == 0).then(|| f.joints[r.below(f.joints.len())].name.clone()) }) }
+    for _ in 0..r.below(3) { a.tossed.push(t(r)) }
+    if r.below(3) == 0 { a.props.push(rig::grab::Prop { name: "cup".into(), thing: (r.below(2) == 0).then_some(0), at: (0..n).map(|_| r.trs()).collect(), by: Vec::new(), led: Vec::new() }) }
+    if r.below(3) == 0 && !f.morphs.is_empty() { a.morphs = (0..n).map(|_| f.morphs.iter().map(|_| r.f()).collect()).collect() }
+    if r.below(2) == 0 {
+        let v = r.v();
+        a.roam.goes = if r.below(2) == 0 { v } else { [0.; 3] };
+        a.roam.under = [None, Some(Under::Slope([v[1] * 0.3, 0.1])), Some(Under::Scene)][r.below(3)];
+        for _ in 0..r.below(3) { a.roam.borne.push((t(r), [Borne::Hands, Borne::Water, Borne::Air, Borne::Belly][r.below(4)])); a.roam.grips.push((r.below(4), t(r))) }
+        a.roam.water = some(r, 2, 0.8); a.roam.edge = some(r, 2, v); a.roam.stands = some(r, 2, 0.3); a.roam.pit = some(r, 2, 0.4);
+        if r.below(3) == 0 { a.roam.away.push(3) }
+    }
+    if r.below(3) == 0 { for (name, mesh, made) in things(r, 1.) { if made { a.stage.make(name, mesh) } else { a.stage.put(name, mesh) } } }
+    if r.below(6) == 0 { a.stage.floor = None }
+    a
+}
+/// One given to the C with that too.
+pub fn said_full(m: M, keep: &mut Keep, a: &Clip) -> CClip {
+    let mut c = full(m, keep, a);
+    let props = a.props.iter().map(|p| CProp { name: keep.text(&p.name), thing: p.thing.unwrap_or(usize::MAX), at: keep.pose(&p.at), by: none(), led: none() }).collect();
+    let l = keep.list(props);
+    c.props = List { p: l.p.cast(), n: l.n, cap: l.cap };
+    c
+}
+extern "C" fn slower(_: *const c_void, t: f64) -> f64 { slow(t) }
+fn slow(t: f64) -> f64 { t * 0.7 + 0.05 }
+pub fn polishes(what: &str, f: &Figure, r: &mut Rng, times: usize) -> [usize; 3] {
+    use rig::polish::{self, How, Polish};
+    let mut keep = Keep::default();
+    let cf = body(&mut keep, f);
+    let (mut fine, mut refused, mut frames) = (0, 0, 0);
+    for i in 0..times {
+        let (mut keep, mut mem) = (Keep::default(), Mem::new());
+        let m = &mut *mem as M;
+        let mut helped = Helped { f, keep: Keep::default() };
+        let (mut a, next) = (said_clip(f, r), said_clip(f, r));
+        let (mut c, cn) = (said_full(m, &mut keep, &a), said_full(m, &mut keep, &next));
+        let was = Before("next", &cn, std::marker::PhantomData);
+        let help = PolishHelp { near: helped.help(1).near, earlier: EarlierAsk { of: (&raw const was).cast(), get: before }, threads: 1 + (i % 2) as u32 };
+        let how = [How::Overlap, How::Arcs, How::Exaggerate, How::Alive, How::Beat, How::Ease, How::Copy, How::Then, How::Then, How::Then, How::Cue, How::Blend][i % 12];
+        let l = a.length() as f64;
+        let mut p = Polish { how, much: [1., 1.5, 0.6, 0.][r.below(if how == How::Overlap { 3 } else { 4 })], seed: r.next() as u64, ..Polish::default() };
+        if r.below(3) == 0 { p.start = r.f() as f64 * l * 0.5; p.end = (r.below(2) == 0).then(|| p.start + r.f() as f64 * l * 0.6) }
+        p.fade = [0.15, 0.3, 0., 0.6][r.below(4)];
+        p.at = { let v = r.f() as f64 * l * 1.05; some(r, 2, v) };
+        p.seconds = r.f() as f64 * 0.2;
+        if r.below(4) == 0 { p.bones = (0..1 + r.below(2)).map(|_| if r.below(8) == 0 { "elbo".into() } else { f.joints[r.below(f.joints.len())].name.clone() }).collect() }
+        p.names = match how { How::Ease => some(r, 1 + usize::from(i % 24 > 11), ["in", "out", "both", "odd"][i / 12 % 4].into()).into_iter().collect(), How::Cue | How::Copy | How::Then => vec!["next".into()], _ => Vec::new() };
+        let said = format!("{what}: {i}: {p:?}, {} frames, looped {}", a.frames.len(), a.looped);
+        let cp = read(m, &mut keep, unsafe { recipe_way_RPolish() }, &p);
+        let mut why = null();
+        let ok = unsafe { polish_apply(m, &cf, &mut c, cp, &help, &mut why) };
+        match polish::apply(f, &mut a, &p, &|_| Ok(next.clone())) {
+            Ok(()) => { assert!(ok, "{said}: {}", text(why)); same_whole(&said, &a, &c); fine += 1; frames += a.frames.len() }
+            Err(e) => { assert!(!ok, "{said}: {e}"); assert_eq!(e, text(why), "{said}"); refused += 1; continue }
+        }
+        // Played at another pace, two laid on each other, backwards, in a mirror, shown.
+        let seconds = a.length() as f64 * [0.5, 1., 1.6][r.below(3)];
+        let (mut a2, mut c2) = (a.clone(), c);
+        polish::again(&mut a2, seconds, slow);
+        unsafe { polish_again(m, &mut c2, seconds, AgainAsk { of: null(), at: slower }) };
+        same_whole(&format!("{said}: again"), &a2, &c2);
+        let (much, fps, looped) = (r.f(), [30f32, 60.][r.below(2)], r.below(4) > 0);
+        let mut o = keep.clip(&Clip::default());
+        let ok = unsafe { polish_blend(m, &cf, &c, &cn, much, fps, looped, help.threads, &mut o, &mut why) };
+        match polish::blend(f, &a, &next, much, fps, looped) { Ok(a) => { assert!(ok); same_whole(&format!("{said}: blend"), &a, &o) } Err(e) => { assert!(!ok); assert_eq!(e, text(why)) } }
+        same_roam(&said, &a.roam.clone().back(1.3), &unsafe { roamed_back(m, &c.roam, 1.3) });
+        same_roam(&said, &a.roam.clone().mirrored(), &unsafe { roamed_mirrored(m, &c.roam) });
+        let ok = unsafe { roamed_shown(m, &cf, &c, &mut o) };
+        match rig::roam::shown(f, &a) { Some(a) => { assert!(ok); same_whole(&format!("{said}: shown"), &a, &o) } None => assert!(!ok) }
+    }
+    [fine, refused, frames]
+}
+pub fn dice(r: &mut Rng) -> usize {
+    use rig::acting::{Dice, Waves};
+    let mut mem = Mem::new();
+    for i in 0..400u64 {
+        let seed = if i < 3 { i } else { (r.next() as u64) << 32 | r.next() as u64 };
+        let (mut a, mut k) = (Dice::new(seed), unsafe { chance_new(seed) });
+        for _ in 0..20 { assert_eq!(b(a.roll()), b(unsafe { chance_roll(&mut k) })) }
+        let (long, slow, fast) = (r.f() as f64 * 20., 0.5 + r.f() as f64 * 6., 0.2 + r.f() as f64);
+        let (w, c) = (Waves::new(&mut a, long, slow, fast), unsafe { chance_waves(&mut k, long, slow, fast) });
+        for _ in 0..10 { let u = r.f(); assert_eq!(b(w.at(u)), b(unsafe { chance_wave(&c, u) })) }
+        let x = [r.f() as f64, (r.s() * 1000.) as f64, r.below(50) as f64, r.f() as f64 * 1e-3][i as usize % 4];
+        assert_eq!(format!("{x}"), text(unsafe { limb_num(&mut *mem, x) }));
+        let (p, q, wide) = (r.v(), r.v(), 0.01 + r.f() * 0.05);
+        super::mesh::same("bar", &rig::roam::build::bar(p, q, wide), &super::mesh::take(&unsafe { roamed_bar(&mut *mem, V3f(p), V3f(q), wide) }));
+        super::mesh::same("block", &rig::roam::build::block(p, q), &super::mesh::take(&unsafe { roamed_block(&mut *mem, V3f(p), V3f(q)) }));
+    }
+    400
 }
 #[allow(unused)] fn unused(_: &Clip) { let _: *mut c_void = null_mut(); }

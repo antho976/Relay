@@ -136,7 +136,7 @@ void taken_owe(Mem *m, Clip *c, size_t which) {
     size_t cap = 0;
     said = mem_grow(m, said, &cap, 1, sizeof *said);
     said[0] = (JsonPair){"recorded", 8, {.kind = JSON_TEXT, .n = strlen(who), .text = who}};
-    PUSH(m, c->did, (Json){.kind = JSON_OBJECT, .n = 1, .pairs = said});
+    ADDED(m, c->did, (Json){.kind = JSON_OBJECT, .n = 1, .pairs = said});
 }
 Words taken_owed(Mem *m, const Figure *f) {
     Words o = {0};

@@ -63,3 +63,11 @@ fn turns() {
     let times = std::env::var("TIMES").map_or(20, |t| t.parse().unwrap());
     for (what, f) in bodies() { println!("{what}: turns, refused, frames {:?}", both::turns(what, f, &mut r, times)) }
 }
+
+#[test]
+fn loose() { let mut r = Rng(9); for (what, f) in bodies() { println!("{what}: {}", both::loose(what, f, &mut r, 40)) } }
+
+#[test]
+fn dice() { println!("{}", both::dice(&mut Rng(10))) }
+#[test]
+fn polish() { let mut r = Rng(11); for (what, f) in bodies() { println!("{what}: done, refused, frames {:?}", both::polishes(what, f, &mut r, 48)) } }

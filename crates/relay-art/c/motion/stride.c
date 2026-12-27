@@ -59,7 +59,7 @@ typedef struct {
 /// The ankle and the shin's own tip by those alone.
 static D3 on_ground(const Flight *a, double p) {
     const Leg *l = a->l;
-    double tip = walk_tip(a->s, p, a->s->strike, a->s->push);
+    double tip = tread_tip(a->s, p, a->s->strike, a->s->push);
     V2 r = sole_roll(&l->sole, tip);
     return d3((double)l->home.c[1] + (double)(r.c[0] * cosf(l->toes)) + a->s->step * (p - 0.5 + a->s->behind), (double)r.c[1], tip);
 }
