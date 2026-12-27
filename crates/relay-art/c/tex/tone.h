@@ -1,4 +1,4 @@
-// src/tex/tone.rs in C: the colour paint has at a few places of a surface, told without painting it. What a coat is (Layer,
+// src/tex/tone.rs in C: the colour paint has at a few places of a surface, told without painting it. What a coat is (Coat, the Rust's Layer;
 // Paint, Mat of src/tex/mod.rs) is written here, the lowest that wants it, and how much of it is where (src/tex/paint.rs).
 #pragma once
 #include "tex/field.h"
@@ -16,19 +16,19 @@ typedef struct {
     uint8_t grain;                 // which fine tile is its last millimetre, 0 for none, and how many times its true size
     double grain_scale;
     const char *like;
-} Layer;
-LIST(Layer, Layers);
+} Coat;
+LIST(Coat, Coats);
 
 /// The colours of a scan at each place of a batch; false when there is no such scan.
 typedef struct { void *of; bool (*color)(void *of, const void *scan, const Batch *b, const Scene *s, V3s out); } Scans;
 
 /// How much of a coat there is at each place, 0 to 1; false where it is nowhere to be seen.
-bool coat_cover(const Layer *l, Batch *b, const Scene *s, Floats out);
+bool coat_cover(const Coat *l, Batch *b, const Scene *s, Floats out);
 /// A paint's colour at each place.
 void coat_colour(const Paint *p, Batch *b, const Scene *s, const Scans *scans, V3s out);
 /// Why a coat cannot be worked out for these places, or NULL (`field_wrong`).
-const char *coat_wrong(const Layer *l, const Batch *b, const Scene *s);
+const char *coat_wrong(const Coat *l, const Batch *b, const Scene *s);
 
 /// A material's colour, linear, at each place whose surface faces so (`n` as long as `p`). `part`: the part of the model they
 /// are on; `frames`: how each of its parts lies. NULL, or why it cannot be told.
-const char *tone_at(Layers mat, Frames frames, const Above *above, const Scans *scans, uint32_t part, V3s p, V3s n, unsigned threads, V3s out);
+const char *tone_at(Coats mat, Frames frames, const Above *above, const Scans *scans, uint32_t part, V3s p, V3s n, unsigned threads, V3s out);

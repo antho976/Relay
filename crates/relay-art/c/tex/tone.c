@@ -1,7 +1,7 @@
 // The colour of a few places: src/tex/tone.rs, and `cover` and `colour` of src/tex/paint.rs, in C.
 #include "tex/tone.h"
 
-bool coat_cover(const Layer *l, Batch *b, const Scene *s, Floats out) {
+bool coat_cover(const Coat *l, Batch *b, const Scene *s, Floats out) {
     if (!l->mask) { row_fill(out, 1.f); return true; }
     field_run(l->mask, b, s, out);
     bool any = false;
@@ -31,7 +31,7 @@ void coat_colour(const Paint *p, Batch *b, const Scene *s, const Scans *scans, V
     batch_give(b, had);
 }
 
-const char *coat_wrong(const Layer *l, const Batch *b, const Scene *s) {
+const char *coat_wrong(const Coat *l, const Batch *b, const Scene *s) {
     if ((unsigned)l->color.is > PAINT_SCAN) return "a paint of no kind there is";
     const char *why = l->mask ? field_wrong(l->mask, b, s) : NULL;
     if (why || l->color.is != PAINT_RAMP) return why;
@@ -46,7 +46,7 @@ static bool asks_round(const Field *f) {
     return false;
 }
 
-typedef struct { Layers mat; Scene scene; const Scans *scans; uint32_t part; V3s p, n, out; } Tone;
+typedef struct { Coats mat; Scene scene; const Scans *scans; uint32_t part; V3s p, n, out; } Tone;
 static void toned(void *of, size_t from, size_t to) {
     const Tone *t = of;
     size_t many = to - from;
@@ -66,7 +66,7 @@ static void toned(void *of, size_t from, size_t to) {
         o[i] = v3(0.21f, 0.21f, 0.21f);
     }
     for (size_t k = 0; k < t->mat.n; k++) {
-        const Layer *l = &AT(t->mat, k);
+        const Coat *l = &AT(t->mat, k);
         if (l->color.is == PAINT_NONE || (l->mask && asks_round(l->mask))) continue;
         size_t had = batch_rows(&b);
         Floats m = batch_row(&b, 1);
@@ -80,7 +80,7 @@ static void toned(void *of, size_t from, size_t to) {
     batch_close(&b);
 }
 
-const char *tone_at(Layers mat, Frames frames, const Above *above, const Scans *scans, uint32_t part, V3s p, V3s n, unsigned threads, V3s out) {
+const char *tone_at(Coats mat, Frames frames, const Above *above, const Scans *scans, uint32_t part, V3s p, V3s n, unsigned threads, V3s out) {
     if (p.n != n.n || p.n != out.n) return "places, ways they face and colours that are not as many";
     Tone t = {.mat = mat, .scene = {.frames = frames}, .scans = scans, .part = part, .p = p, .n = n, .out = out};
     if (above) t.scene.above = *above;
