@@ -15,6 +15,8 @@ mod heads;
 mod casts;
 #[path = "c_human/parts.rs"]
 mod parts;
+#[path = "c_human/whole.rs"]
+mod whole;
 
 use rig::Rng;
 
@@ -65,3 +67,6 @@ fn heads_on_bodies() { assert!(casts::on_bodies(&mut Rng(10), many(60)) > 100_00
 
 #[test]
 fn flesh_laid_on() { assert!(parts::laid(&mut Rng(11), many(40)) > 100_000) }
+
+#[test]
+fn people_made_whole() { assert!(whole::people(&mut Rng(12), many(40)) > 100_000) }

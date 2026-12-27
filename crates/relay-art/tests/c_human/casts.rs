@@ -24,7 +24,7 @@ type Bs = List<super::rig::SkelBone>;
 #[repr(C)] #[derive(Clone, Copy)] pub struct CCast { pub at: List<V3>, pub up: List<V3>, is: List<f32>, lore: L, base: *const CBase, head: CHead, cm: f32, pub far: CMold, borne: List<u8> }
 #[repr(C)] #[derive(Clone, Copy)] pub struct HeadTri { t: [u32; 3], wet: bool }
 #[repr(C)] #[derive(Clone, Copy)] pub struct Lids([List<V3>; 2]);
-#[repr(C)] #[derive(Clone, Copy)] pub struct CMove { name: Text, by: List<V3> }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CMove { pub name: Text, pub by: List<V3> }
 #[repr(C)] #[derive(Clone, Copy)] pub struct CNear { tree: super::mesh::c::Bvh, tris: List<[u32; 3]>, cast: *const CCast, moves: List<CMove> }
 #[repr(C)] #[derive(Clone, Copy)] pub struct CTop { skin: Rind, from: List<u32>, wet: List<u8> }
 type C = *const CCast;
