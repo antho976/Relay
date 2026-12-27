@@ -97,3 +97,36 @@ const char *forge_weapon(Mem *m, const RArm *a, bool light, ForgeWeapon *out) {
     *out = (ForgeWeapon){o.joints, o.points, o.motions, o.bends, EACH_OF(ArmWords, p, o.parts, p.joint), o.lies};
     return NULL;
 }
+
+// ---- what a call asks of the tables
+bool forge_arm(Mem *m, const char *weapon, Text kind, RArm *out) {
+    const ArmTable *t = table(recipe_words(weapon)); const ArmSort *s = t ? t->sorts : NULL; bool is = false;
+    for (; s && s->name; s++) { is = recipe_is(kind, s->name); for (size_t k = 0; !is && k < COUNT(s->also) && s->also[k]; k++) is = recipe_is(kind, s->also[k]); if (is) break; }
+    if (!is) return false;
+    RArm a = {.weapon = recipe_words(weapon), .kind = recipe_words(s->name), .dress = W("plain"), .detail = 1.};
+    // By their names, as they are kept.
+    #define SORTED_IN(list, one) do { size_t at_ = list.n; PUSH(m, list, one); for (; at_ > 0 && strcmp(list.p[at_].a.p, list.p[at_ - 1].a.p) < 0; at_--) { __auto_type was_ = list.p[at_]; list.p[at_] = list.p[at_ - 1]; list.p[at_ - 1] = was_; } } while (0)
+    for (size_t i = 0; i < COUNT(t->nums) && t->nums[i].name; i++) SORTED_IN(a.nums, ((RTextReal){recipe_words(t->nums[i].name), s->nums[i]}));
+    for (size_t i = 0; i < COUNT(t->words) && t->words[i].name; i++) SORTED_IN(a.words, ((RTextText){recipe_words(t->words[i].name), recipe_words(s->words[i])}));
+    #undef SORTED_IN
+    *out = a;
+    return true;
+}
+ArmWords forge_arm_kinds(Mem *m, const char *weapon, bool also) {
+    const ArmTable *t = table(recipe_words(weapon)); ArmWords out = {0};
+    for (const ArmSort *s = t ? t->sorts : NULL; s && s->name; s++) { PUSH(m, out, s->name); for (size_t k = 0; also && k < COUNT(s->also) && s->also[k]; k++) PUSH(m, out, s->also[k]); }
+    return out;
+}
+bool forge_arm_num(const char *weapon, size_t i, ForgeNum *out) {
+    const ArmTable *t = table(recipe_words(weapon));
+    if (!t || i >= COUNT(t->nums) || !t->nums[i].name) return false;
+    *out = (ForgeNum){t->nums[i].name, t->nums[i].lo, t->nums[i].hi};
+    return true;
+}
+const char *forge_arm_word(const char *weapon, size_t i, const char *const **all, size_t *n) {
+    const ArmTable *t = table(recipe_words(weapon));
+    if (!t || i >= COUNT(t->words) || !t->words[i].name) return NULL;
+    *all = t->words[i].of; *n = 0;
+    while ((*all)[*n]) ++*n;
+    return t->words[i].name;
+}

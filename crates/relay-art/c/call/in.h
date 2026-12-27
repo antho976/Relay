@@ -125,8 +125,8 @@ bool call_settled(Star *s, CallWrong *wrong);                  // settle.c
 Val call_on_array(CALL_ARGS), call_on_add(CALL_ARGS), call_on_around(CALL_ARGS), call_on_along(CALL_ARGS), call_on_scatter(CALL_ARGS), call_on_rivets(CALL_ARGS), call_on_lattice(CALL_ARGS),
     call_on_follow(CALL_ARGS), call_on_wrap(CALL_ARGS), call_on_inset(CALL_ARGS), call_on_extrude(CALL_ARGS), call_on_grooves(CALL_ARGS), call_on_greeble(CALL_ARGS), call_on_blend(CALL_ARGS),
     call_on_offset(CALL_ARGS), call_on_remesh(CALL_ARGS), call_on_mend(CALL_ARGS), call_on_fit(CALL_ARGS), call_on_trim(CALL_ARGS), call_on_bounds(CALL_ARGS);
-extern const Native call_MODELS[], call_PATHS[], call_TEXS[], call_ASSETS[], call_SOLIDS[], call_ALONES[], call_ON_SOLID[], call_PHYSICS[], call_WORLDS[], call_ROOMS[], call_FORGES[];
-extern const size_t call_N_MODELS, call_N_PATHS, call_N_TEXS, call_N_ASSETS, call_N_SOLIDS, call_N_ALONES, call_N_ON_SOLID, call_N_PHYSICS, call_N_WORLDS, call_N_ROOMS, call_N_FORGES;
+extern const Native call_MODELS[], call_PATHS[], call_TEXS[], call_ASSETS[], call_SOLIDS[], call_ALONES[], call_ON_SOLID[], call_PHYSICS[], call_WORLDS[], call_ROOMS[], call_FORGES[], call_FORGED[], forged_ARMS[];
+extern const size_t call_N_MODELS, call_N_PATHS, call_N_TEXS, call_N_ASSETS, call_N_SOLIDS, call_N_ALONES, call_N_ON_SOLID, call_N_PHYSICS, call_N_WORLDS, call_N_ROOMS, call_N_FORGES, call_N_FORGED, forged_N_ARMS;
 Val call_later(Star *s, const char *name);
 /// `attr` of a kind: a call the Rust has on it and the C has not yet.
 Val call_missing(Star *s, const char *kind, Text name);

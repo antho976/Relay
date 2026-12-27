@@ -53,7 +53,7 @@ const char *forge_like(Mem *m, const RShape *s, ForgeRobotLike *robot) {
     }
     if (f->what.is == FORGED_THING_GUN) { Gun g = gun_said(m, f->what.gun); return f->part < COUNT(GUN_MATS) ? gun_like(&g, GUN_MATS[f->part]) : NULL; }
     if (f->what.is == FORGED_THING_ARM) return of_arm(f->part);
-    if (f->what.is == FORGED_THING_ROBOT) return robot(f->what.robot);
+    if (f->what.is == FORGED_THING_ROBOT) return robot ? robot(f->what.robot) : NULL;
     ForgeMats all = forge_mats(m, &f->what);
     for (size_t i = 0; i < all.n; i++) if (all.p[i].part == f->part) return of_name(all.p[i].name);
     return NULL;

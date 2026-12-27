@@ -3,6 +3,7 @@
 // (star_figure.rs), a place (star_place.rs) or a cover said by a recipe (star_cover.rs) sets going: they come with those calls.
 #include <math.h>
 #include "call/in.h"
+#include "forge/forge.h"
 
 static RRecipe *recipe(Star *s) { return &store(s)->recipe; }
 static bool ends(Text t, Text with) { return t.n >= with.n && (!with.n || !memcmp(t.p + t.n - with.n, with.p, with.n)); }
@@ -272,6 +273,21 @@ static void windows(Star *s) {
     }
 }
 
+/// A strap on a painted thing is woven, or a hide, and its thread and rivets are painted too: left bare it is a stiff ribbon of one colour.
+static void strapped(Star *s) {
+    EVERY_PART(a, p) {
+        if (!a->texture || !forge_strapped(&p->shape) || painted(a->texture, p->mat) || stuff_of(s, p->mat)) continue;
+        const char *like = forge_like(store(s)->m, &p->shape, NULL); CallLook l = call_LOOK; RLayers of = {0};
+        l.wear = l.dirt = 0.35;
+        if (!like || !store(s)->help->paint(s, recipe_words(like), &l, &of)) continue;
+        // Its list may be another asset's too.
+        RTexture *t = NEW(RTexture, *a->texture); RTextMats mats = {0};
+        for (size_t i = 0; i < t->mats.n; i++) ADD(mats, t->mats.p[i]);
+        ADD(mats, (RTextMat){p->mat, {of}});
+        t->mats = mats; a->texture = t;
+    }
+}
+
 // ---- what is said by how a thing is painted
 static const RPaint *first_color(const RLayers *l) { for (size_t i = 0; i < l->n; i++) if (l->p[i].color) return l->p[i].color; return NULL; }
 /// `Mat::tone`.
@@ -450,6 +466,7 @@ bool call_settled(Star *s, CallWrong *wrong) {
     // Leaves nothing is said of are leaves all the same.
     EVERY_PART(a, p) {
         const char *like = recipe_leafy(&p->shape); RStuff o = {0};
+        if (!like) like = forge_like(store(s)->m, &p->shape, NULL);
         if (!like || painted(a->texture, p->mat) || stuff_of(s, p->mat) || tiled(s, p->mat) || !ready(s, like, &o)) continue;
         o.name = p->mat; o.span = p->span;
         say(s, o);
@@ -458,6 +475,7 @@ bool call_settled(Star *s, CallWrong *wrong) {
     lit(s);
     signs(s);
     windows(s);
+    strapped(s);
     by_paint(s);
     for (size_t i = 0; i < r->assets.n; i++) {
         RAssetRecipe *a = &r->assets.p[i];

@@ -441,6 +441,7 @@ def keep(v):
     elif k in ("kit", "piece"): solid_of.append(a.add(v)); print(v)
     elif k == "built": v.put((1, 2, 3), 30); print(v, v.names, v.at((3, 2, 1), 45))
     elif k in ("list", "tuple", "string", "float", "int"): print(v)
+    elif k == "dict": print(v.keys()); [keep(x) for x in v.values()]
 solid_of = []
 a = Asset("SM_A")
 s = solid.box((1, 1, 1))
@@ -506,8 +507,40 @@ fn wrong_uses(calls: &str, seed: u32) -> Vec<(String, String)> {
 /// What is written to be right is.
 #[test]
 fn the_calls_themselves_are_right() {
-    let bad: Vec<_> = calls().lines().take_while(|l| *l != "# wrong as they stand").filter(|l| !l.trim().is_empty() && !l.starts_with('#')).filter_map(|l| in_rust(&format!("{BEFORE}keep({l})\n")).err().map(|e| format!("{l}: {}", e.message))).collect();
+    let whole = |t: String| t.lines().take_while(|l| *l != "# wrong as they stand").map(str::to_string).collect::<Vec<_>>();
+    let bad: Vec<_> = [whole(calls()), whole(forged())].concat().iter().filter(|l| !l.trim().is_empty() && !l.starts_with('#')).filter_map(|l| in_rust(&format!("{BEFORE}keep({l})\n")).err().map(|e| format!("{l}: {}", e.message))).collect();
     assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+/// Weapons, guns and fittings (c/call/forge.c, arms.c, guns.c).
+fn forged() -> String { include_str!("c_recipe/forged.txt").to_string() }
+#[test]
+fn wrong_uses_of_the_forge() { hold(wrong_uses(&forged(), std::env::var("RECIPE_SEED").ok().and_then(|s| s.parse().ok()).unwrap_or(7)), "wrong uses of the forge") }
+/// Each kind by each of its names, in each dress, with what is asked of one and what it is painted with.
+#[test]
+fn every_weapon_and_its_paint() {
+    let mut out = Vec::new();
+    let mut put = |t: String| { let k = out.len(); out.push((format!("weapon {k}"), format!("{BEFORE}{t}keep(g); keep(1)\n"))) };
+    for (weapon, kinds) in [("axe", "hatchet hand bearded viking skeggox francisca throwing broad dane double labrys felling lumber"), ("mace", "flanged gothic pernach morningstar ball knobbed club cudgel"), ("hammer", "war horseman maul sledge lucerne beak mallet wooden"),
+        ("spear", "leaf hewing winged lugged pike long javelin throwing trident fork"), ("halberd", "halberd swiss poleaxe pollaxe glaive guandao partisan spontoon bill voulge"), ("dagger", "rondel rondelle stiletto parrying quillon kris ritual bowie survival karambit claw"),
+        ("bow", "longbow war flatbow hunting recurve elven horse mongol"), ("arrow", "bodkin war broadhead hunting barbed swallowtail blunt bird fire flaming bolt quarrel"), ("crossbow", "hunting light heavy arbalest siege windlass hand pistol"),
+        ("staff", "gnarled druid crook shepherd orb globe crystal shard crescent moon quarter plain"), ("shield", "round viking heater knight kite norman tower scutum pavise buckler small")] {
+        for kind in kinds.split(' ') { for dress in ["plain", "fine", "ornate"] {
+            let g = format!("g = forge.{weapon}({kind:?}, dress={dress:?})\n");
+            put(format!("{g}keep(forge.grips(g))\nkeep(forge.moving(g))\nfor n in forge.moving(g).keys(): keep(forge.moving(g, n))\n"));
+            for more in ["", ", trim=\"steel\", wood=\"pine\", engrave=\"knot\", wear=1, dirt=1, age=1, seed=77", ", trim=\"copper\", wood=\"#604020\", leather=\"#101010\", engrave=\"star\", wear=0, dirt=0, age=0, gem=\"#ffffff\"", ", color=\"#a02020\", engrave=False, glow=\"#00ff00\", seed=4000000000", ", engrave=\"moon\", trim=\"iron\""] { put(format!("{g}keep(forge.paint(g{more}))\n")) }
+            if weapon == "shield" { for field in "plain halves quarters cross chevron bands rays".split(' ') { put(format!("{g}keep(forge.paint(g, field={field:?}, color=\"#206030\", second=\"#e0e0e0\", wear=.7, seed=3))\n")) } }
+        } }
+    }
+    for kind in ["pistol", "revolver", "rifle", "shotgun", "smg", "sniper", "flintlock", "scifi", "western", "pump", "cowboy", "Sixshooter", "pump-action", "blaster", "Riot Gun", "machine pistol"] {
+        for more in ["", ", wear=\"old\", finish=\"gold\", grip=\"ivory\"", ", wear=0, finish=\"steel\", grip=\"wood\", seed=9", ", length=\"long\", detail=\"low\", finish=\"white\", wear=1"] { put(format!("g = forge.gun({kind:?}{more})\nkeep(forge.paint(g))\n")) }
+        for fit in ["scope", "reddot", "silencer", "foregrip", "torch", "sling", "longmag", "bipod"] { put(format!("g = forge.gun({kind:?}, fit={fit:?})\n")) }
+    }
+    // What nobody painted of it, on a thing that is painted and on one that is not.
+    for g in ["forge.strap([(0, 0, .5), (0, .4, .5)], on=s, sewn=True)", "forge.strap([(0, 0, 0), (0, .4, 0)], of=\"webbing\", ends=\"rivets\")", "forge.wire([(0, 0, .5), (0, .4, .5)], on=s)", "forge.sword(\"rapier\")", "forge.scabbard(\"arming\")", "forge.quiver()", "forge.chest()", "forge.clock()", "forge.switch(\"ON\")",
+        "forge.medallion()", "forge.ornament(\"crest\")", "forge.shield(\"kite\")", "forge.staff(\"orb\", dress=\"fine\")", "forge.gun(\"rifle\")", "forge.nameplate(\"A\")", "forge.fasten(s, s.move((0, 0, 1)))", "forge.burner()"] {
+        for of in ["{\"First\": \"steel\"}", "{\"First\": \"steel\", \"Strap\": \"oak\", \"Brass\": \"gold\", \"Steel\": \"iron\"}"] { out.push((format!("painted {g}"), format!("{BEFORE}a.add({g}, at=(0, 0, 2))\nb = Asset(\"SM_B\")\nb.add({g})\na.texture({of})\na.add({g}, at=(0, 0, 3))\nkeep(1)\n"))) }
+    }
+    hold(out, "weapons");
 }
 fn calls() -> String { include_str!("c_recipe/calls.txt").to_string() }
 #[test]
