@@ -106,13 +106,15 @@ pub fn grids(g: &mut super::both::Rng, threads: u32) -> Result<usize, String> {
     let balls: Vec<([f32; 3], f32)> = (0..1 + g.next() % 9).map(|_| ([g.f() * n[0] as f32 * cell + lo[0], g.f() * n[1] as f32 * cell + lo[1], g.f() * n[2] as f32 * cell + lo[2]], cell * (1. + 9. * g.f()))).collect();
     let rough = [0., 0.02, 3.][g.next() as usize % 3] * cell;
     let hollow = g.next() % 3 == 0;
+    let even = g.next() % 3 == 0;             // many places alike
     let mut d = Vec::new();
     for k in 0..n[2] { for j in 0..n[1] { for i in 0..n[0] {
         let p = [lo[0] + i as f32 * cell, lo[1] + j as f32 * cell, lo[2] + k as f32 * cell];
         let v = balls.iter().fold(1f32, |v, (c, r)| melt(v, relay_mesh::math::len(relay_mesh::math::sub(p, *c)) - r, cell * 2.));
         let v = if hollow { v.max(-v - cell * 2.5) } else { v };
         let edge = i == 0 || j == 0 || k == 0 || i + 1 == n[0] || j + 1 == n[1] || k + 1 == n[2];
-        d.push(if edge { v.abs() } else { v + rough * (g.f() - 0.5) });
+        let v = if edge { v.abs() } else { v + rough * (g.f() - 0.5) };
+        d.push(if even { (v / cell).round() * cell } else { v });
     } } }
     let mut x = Grid::filled(n, lo, cell, d.clone());
     let mut mem = Mem::new();
