@@ -66,3 +66,13 @@ static inline bool made_hex_of(Text t, D3 *out) {
 /// A colour written in these files.
 static inline D3 made_hex(const char *c) { D3 out; if (!made_hex_of(recipe_words(c), &out)) give_up("a colour of these files"); return out; }
 static inline D3 made_to(D3 c, D3 d, double t) { return d3(c.c[0] + (d.c[0] - c.c[0]) * t, c.c[1] + (d.c[1] - c.c[1]) * t, c.c[2] + (d.c[2] - c.c[2]) * t); }
+/// A fine tile by its name, for a coat's `grain` (c/stuff/grain.h).
+int grain_number(const char *name);
+static inline RU8RealOpt made_grain(const char *name, double scale) {
+    int n = grain_number(name);
+    return n < 0 ? (RU8RealOpt){0} : (RU8RealOpt){true, {(uint8_t)n, scale}};
+}
+static inline D3 made_dim(D3 c, double k) { return d3(c.c[0] * k, c.c[1] * k, c.c[2] * k); }
+/// The same, and no lighter than white.
+static inline D3 made_lit(D3 c, double k) { return d3(least(c.c[0] * k, 1.), least(c.c[1] * k, 1.), least(c.c[2] * k, 1.)); }
+static inline double made_luma(D3 c) { return 0.2126 * c.c[0] + 0.7152 * c.c[1] + 0.0722 * c.c[2]; }

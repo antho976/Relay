@@ -9,8 +9,8 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::{c_char, c_void};
 
-#[repr(C)] #[derive(Clone, Copy)] struct Opt<T> { is: bool, v: T }
-fn opt<T: Default>(x: Option<T>) -> Opt<T> { Opt { is: x.is_some(), v: x.unwrap_or_default() } }
+#[repr(C)] #[derive(Clone, Copy)] pub struct Opt<T> { is: bool, v: T }
+pub fn opt<T: Default>(x: Option<T>) -> Opt<T> { Opt { is: x.is_some(), v: x.unwrap_or_default() } }
 #[repr(C)] struct CLook { color: Opt<[f64; 3]>, rough: Opt<f64>, age: f64, scale: f64, seed: u32 }
 #[repr(C)] #[derive(Default)] struct CWaterReady { color: [f64; 3], clear: f64, murk: f64, ripple: f64, foam: f64 }
 #[repr(C)] struct CGuess { color: [f32; 3], metal: f32, rough: f32, glass: f32 }
@@ -79,8 +79,8 @@ const COVERS: CCoverHelp = CCoverHelp { of: std::ptr::null(), mean, made, in_blo
 
 /// What the Rust holds, as the C prints it: of two shortest ways to write a number that lies between them, `{:?}` takes the upper and
 /// c/recipe's the even one.
-fn both<T: std::fmt::Debug>(way: *const Way, x: &T) -> String { let mut m = CMem::new(); let c = of(&mut m, way, x); debug(&mut m, way, c) }
-fn hold(what: &str, rust: &str, c: &str) {
+pub fn both<T: std::fmt::Debug>(way: *const Way, x: &T) -> String { let mut m = CMem::new(); let c = of(&mut m, way, x); debug(&mut m, way, c) }
+pub fn hold(what: &str, rust: &str, c: &str) {
     if rust == c { return }
     let i = rust.bytes().zip(c.bytes()).position(|(a, b)| a != b).unwrap_or(rust.len().min(c.len()));
     let cut = |s: &str| String::from_utf8_lossy(&s.as_bytes()[i.saturating_sub(200)..(i + 200).min(s.len())]).to_string();
@@ -410,4 +410,32 @@ fn a_figures_json_is_the_same() {
         }
         1
     });
+}
+
+#[repr(C)] struct CWork { thread: [f64; 3], thick: f64, long: f64, gap: f64, wide: f64, seams: *const f64, rows: usize, second: f64, pucker: f64, size: f64, pale: [f64; 3], much: f64 }
+#[allow(improper_ctypes, improper_ctypes_definitions)]
+extern "C" { fn sewn_coats(m: *mut CMem, w: *const CWork, dark: super::P3d, out: *mut L<u8>); fn sewn_loose(m: *mut CMem) -> CField; fn sewn_handled(m: *mut CMem) -> CField; fn recipe_way_RField() -> *const Way; }
+#[repr(C)] struct CField([u64; 40]);
+#[test]
+fn cloth_is_sewn_with_the_same_coats() {
+    use art::tex::sewn::{coats, handled, loose, Work};
+    let d = &mut Dice(8);
+    let way = unsafe { recipe_way_RLayers() };
+    for seams in [&[][..], &[0.0018], &[0.0031, -0.0031], &[0.002, 0.008, 0.011]] {
+        for k in 0..60 {
+            let mut one = |by: f64| d.unit() as f64 * by;
+            let w = Work { thread: [one(1.), one(1.), one(1.)], thick: one(0.004), long: one(0.01), gap: one(0.003), wide: one(0.002), seams, second: (k % 3 > 0).then(|| one(0.02) + 1e-4), pucker: one(0.002), size: one(0.02), pale: ([one(1.), one(1.), one(1.)], if k % 4 == 0 { 0. } else { one(1.) }) };
+            let dark = [one(1.), one(1.), one(1.)];
+            let c = CWork { thread: w.thread, thick: w.thick, long: w.long, gap: w.gap, wide: w.wide, seams: seams.as_ptr(), rows: seams.len(), second: w.second.unwrap_or(0.), pucker: w.pucker, size: w.size, pale: w.pale.0, much: w.pale.1 };
+            let (mut m, mut out) = (CMem::new(), L::default());
+            unsafe { sewn_coats(&mut *m, &c, super::P3d(dark), &mut out) };
+            hold("sewn", &both(way, &coats(&w, dark)), &debug(&mut m, way, &out));
+        }
+    }
+    let mut m = CMem::new();
+    let field = unsafe { recipe_way_RField() };
+    assert!(unsafe { (*field).size } <= size_of::<CField>());
+    let (a, b) = unsafe { (sewn_loose(&mut *m), sewn_handled(&mut *m)) };
+    hold("loose", &both(field, &loose()), &debug(&mut m, field, &a));
+    hold("handled", &both(field, &handled()), &debug(&mut m, field, &b));
 }
