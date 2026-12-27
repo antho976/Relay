@@ -5,6 +5,8 @@
 #include "judge/judge.h"
 #include "over/over.h"
 
+const char *seam_wrong(Mem *m, const Figure *f, const char **fix);              // c/human/seam.c: neck.rs
+
 /// Up to five of them, and how many more.
 static const char *some(Mem *m, Words names) {
     const char *o = "";
@@ -47,8 +49,8 @@ RigFindings judge_figure(Mem *m, const Figure *f, RigFindings cloth, unsigned th
         for (size_t i = 0; i < f->notes.n; i++) SAY("physics", false, f->notes.p[i], "say it in add(), if it matters");
         return out;
     }
-    const char *bad, *fix;
-    if (neck_wrong(m, f, &bad, &fix)) SAY("neck", true, bad, fix);
+    const char *fix = "", *bad = seam_wrong(m, f, &fix);
+    if (bad) SAY("neck", true, bad, fix);
     // Sides: a twin for each, mirrored across X.
     Words lone = {0}, skew = {0};
     // A socket needs no twin: nothing hangs on it, and it holds no skin or, whole, what is held there.

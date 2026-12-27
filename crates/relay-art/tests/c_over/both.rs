@@ -103,9 +103,10 @@ pub fn breaks(what: &str, f: &Figure, r: &mut Rng, times: usize, said: &mut Said
             let mut at = m.positions.to_vec();
             let mut corners = m.corner_verts.to_vec();
             let mut skin = f.skin.clone();
+            let mut whose: Vec<u32> = (0..verts as u32).collect();
             let away = [0.05, 0.3, 0.0005][r.below(3)];
-            for _ in 0..r.below(30) { let t = r.below(m.faces()); let long = 1 + r.below(20); for t in t..(t + long).min(m.faces()) { for c in t * 3..t * 3 + 3 { let v = corners[c] as usize; if v >= verts { continue } at.push(add(at[v], [away, 0., 0.])); skin.push(skin[v]); corners[c] = at.len() as u32 - 1 } } }
-            if m.corner_verts.len() == m.faces() * 3 && f.morphs.is_empty() { m.positions = at.into(); m.corner_verts = corners.into(); f.mesh = m; f.skin = skin }
+            for _ in 0..r.below(30) { let t = r.below(m.faces()); let long = 1 + r.below(20); for t in t..(t + long).min(m.faces()) { for c in t * 3..t * 3 + 3 { let v = corners[c] as usize; if v >= verts { continue } at.push(add(at[v], [away, 0., 0.])); skin.push(skin[v]); whose.push(v as u32); corners[c] = at.len() as u32 - 1 } } }
+            if m.corner_verts.len() == m.faces() * 3 && f.morphs.is_empty() { m.positions = at.into(); m.corner_verts = corners.into(); for l in &mut m.layers { if l.domain as u32 == 0 { l.data = l.data.gather(&whose) } } f.mesh = m; f.skin = skin }
             for _ in 0..r.below(40) { let v = r.below(f.skin.len()); let j = r.below(f.joints.len()); f.skin[v][0].0 = j as u16 }
         }
         let f = &f;

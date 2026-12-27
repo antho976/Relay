@@ -6,14 +6,13 @@ use super::motion::*;
 use relay_art::check::{Finding, Severity};
 use relay_art::recipe::{Act, ClipRecipe, FigureRecipe};
 use relay_art::rig::motion::Motion;
-use relay_art::rig::{check, names as named, neck};
+use relay_art::rig::{check, names as named};
 use relay_art::solid::Files;
 use serde_json::{json, Value};
 use std::sync::Arc;
 
 pub type Said = std::collections::BTreeMap<String, usize>;
 type F = *const CFigure;
-#[repr(C)] #[derive(Clone, Copy)] struct Seam { long: f32, apart: f32, drawn: f32, usual: f32, apart_at: V3, drawn_at: V3 }
 #[repr(C)] #[derive(Clone, Copy)] struct CFoot { bone: Text, planted: List<[f32; 2]>, slide: f32 }
 #[repr(C)] #[derive(Clone, Copy)] struct Busy { name: Text, much: f32 }
 #[repr(C)] #[derive(Clone, Copy)] struct CMotion {
@@ -24,8 +23,6 @@ type F = *const CFigure;
 #[repr(C)] #[derive(Clone, Copy)] struct JudgeFiles { near: NearAsk, of: *const c_void, figure: Option<extern "C" fn(*const c_void, RText) -> F> }
 #[repr(C)] #[derive(Clone, Copy)] struct Name { stands: Text, name: Text }
 extern "C" {
-    fn neck_seam(m: M, f: F, head: Text, body: Text, out: *mut Seam) -> bool;
-    fn neck_wrong(m: M, f: F, said: *mut Text, fix: *mut Text) -> bool;
     fn judge_figure(m: M, f: F, cloth: List<RigFinding>, threads: u32) -> List<RigFinding>;
     fn judge_clip(m: M, f: F, c: *const CClip, near: NearAsk, threads: u32) -> CMotion;
     fn judge_track(m: M, f: F, c: *const CClip, bones: List<Text>, times: List<f32>, gaps: *const CJson, near: NearAsk, out: *mut CJson, why: *mut Text) -> bool;
@@ -55,10 +52,10 @@ fn told_of(v: &[Finding]) -> Vec<Told> { v.iter().map(|f| (f.check.to_string(), 
 fn c_told(v: &List<RigFinding>) -> Vec<Told> { v.get().iter().map(|f| (text(f.check), f.error, text(f.message), text(f.fix), f.of.get().iter().map(|t| text(*t)).collect())).collect() }
 /// A clip with what weight did to it, and what must be true of it.
 fn given_clip(m: M, keep: &mut Keep, c: &Clip) -> CClip {
-    extern "C" { fn recipe_way_RExpects() -> *const c_void; }
     let mut k = said_full(m, keep, c);
     k.before = keep.pose(&c.before);
-    if !c.expects.is_empty() { k.expects = unsafe { *read(m, keep, recipe_way_RExpects(), &c.expects).cast::<List<u8>>() } }
+    assert!(c.expects.len() < 2, "one after the other is not handed over");
+    if let Some(e) = c.expects.first() { k.expects = List { p: read(m, keep, unsafe { recipe_way_RExpect() }, e).cast_mut().cast(), n: 1, cap: 1 } }
     let more = PhSaid { hits: none(), broke: none(), notes: keep.texts(&c.physics.notes) };
     let more = keep.one(more).cast();
     k.physics = keep.one(CBaked { has_from: c.physics.from.is_some(), from: c.physics.from.unwrap_or([0.; 2]), more }).cast();
@@ -104,14 +101,6 @@ pub fn figures(what: &str, f: &Figure, r: &mut Rng, times: usize, said: &mut Sai
         let m = &mut *mem as M;
         let cf = whole(m, &mut keep, f);
         let label = format!("{what}: {i}");
-        let (h, s) = (keep.text("Head"), keep.text("Skin"));
-        let mut o: Seam = unsafe { std::mem::zeroed() };
-        let is = unsafe { neck_seam(m, &cf, h, s, &mut o) };
-        let of = |long, apart: (f32, V3), drawn: (f32, V3), usual| ([long, apart.0, drawn.0, usual].map(b), b3(apart.1), b3(drawn.1));
-        assert_eq!(neck::seam(f, "Head", "Skin").map(|s| of(s.long, s.apart, s.drawn, s.usual)), is.then(|| of(o.long, (o.apart, o.apart_at), (o.drawn, o.drawn_at), o.usual)), "{label}: seam");
-        let (mut a, mut x) = (null(), null());
-        let is = unsafe { neck_wrong(m, &cf, &mut a, &mut x) };
-        assert_eq!(neck::wrong(f).map(|w| (w.0, w.1.to_string())), is.then(|| (text(a), text(x))), "{label}: neck");
         let cloth: Vec<RigFinding> = f.cloth.iter().flat_map(|c| &c.findings).map(|c| RigFinding { check: null(), error: c.bad, message: keep.text(&c.message), fix: keep.text(&c.fix), of: none() }).collect();
         let g = rig::globals(&f.joints, &f.rest());
         let cg = keep.pose(&g);
@@ -233,9 +222,9 @@ pub fn takes(what: &str, f: &Figure, from: &Figure, r: &mut Rng, said: &mut Said
         let files: Files = [("b.glb".to_string(), (Default::default(), Arc::new(from.clone())))].into();
         let a = rig::act::take(f, Some(path), clip.as_deref(), feet, &map, &recipe, &[], &files);
         let given = read(m, &mut keep, unsafe { recipe_way_RClipRecipe() }, &recipe);
-        extern "C" { fn recipe_way_RActUse() -> *const c_void; }
-        #[allow(dead_code)] #[derive(Debug)] struct Use { path: Option<String>, clip: Option<String>, feet: bool, map: Vec<(String, String)> }
-        let uses = read(m, &mut keep, unsafe { recipe_way_RActUse() }, &Use { path: Some(path.into()), clip: clip.clone(), feet, map: map.clone() });
+        extern "C" { fn recipe_way_RAct() -> *const c_void; }
+        // What kind it is, and then the act itself.
+        let uses = unsafe { read(m, &mut keep, recipe_way_RAct(), &recipe.acts[0].0).cast::<u8>().add(8).cast::<c_void>() };
         let mut helped = Helped { f, keep: Keep::default() };
         let by = JudgeFiles { near: helped.help(1).near, of: (&raw const cb).cast(), figure: Some(that) };
         let (mut o, mut why) = (cb.clips.get().first().copied().unwrap_or_else(|| unsafe { std::mem::zeroed() }), null());

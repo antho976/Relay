@@ -106,7 +106,7 @@ bool judge_bare(Mem *m, const RFigureRecipe *r, RFigureRecipe *bare, Ats *clips)
             moves |= a->is == ACT_PLAY || a->is == ACT_GO;
             used |= a->is == ACT_USE;
         }
-        if ((c->seconds.is || sits) && scene && moves && !used) PUSH(m, *clips, i);
+        if ((c->seconds.is || (sits && scene)) && moves && !used) PUSH(m, *clips, i);
     }
     if (!clips->n || !(r->parts.n + r->plates.n + r->clothes.n)) { clips->n = 0; return false; }
     RFigureRecipe b = *r;

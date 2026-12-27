@@ -1,5 +1,5 @@
 // What is wrong with a rig and with a clip before a game finds out, and what a figure's recipe is by its shape alone. The C of
-// src/rig/check.rs, neck.rs, names.rs, motion.rs (its measuring) and what act.rs does besides making one clip (`soon`, `take`).
+// src/rig/check.rs, names.rs, motion.rs (its measuring) and what act.rs does besides making one clip (`soon`, `take`).
 //
 //   JudgeMotion o = judge_clip(m, f, &clip, near, threads);       // f without its hair (Figure::unhaired), as src/rig/calls.rs hands it in
 //   RigFindings l = judge_figure(m, f, cloth, threads);
@@ -7,13 +7,6 @@
 // Handed in: `NearAsk`, which knows a misspelt name; what a cloth's fall said (`cloth`), which c/cloth has; who reads files (`JudgeFiles`).
 #pragma once
 #include "motion/move.h"
-
-// ---- neck.c: where a head's skin and its body's meet
-/// How long it is all round, metres; the widest slit between the two rims and the longest edge that hangs on it, and where; how long an
-/// edge of the two is that has its share of their skin.
-typedef struct { float long_, apart, drawn, usual; V3 apart_at, drawn_at; } NeckSeam;
-bool neck_seam(Mem *m, const Figure *f, const char *head, const char *body, NeckSeam *out);        // false: they never meet
-bool neck_wrong(Mem *m, const Figure *f, const char **said, const char **fix);
 
 // ---- check.c
 RigFindings judge_figure(Mem *m, const Figure *f, RigFindings cloth, unsigned threads);

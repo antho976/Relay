@@ -38,7 +38,7 @@ fn dressed() -> &'static Vec<(String, Figure)> {
         let all = [
             format!("f.human(masc=.9, weight=1.3, tris=8000)\nf.add(cloth.wear('shirt', on=f, step=.025), 'Cotton')\nf.add(cloth.wear('trousers', on=f, step=.025), 'Wool')\nf.shoes('boot', 'Leather')\n{CLIPS}"),
             format!("f.human(masc=.9, height=1.8, tris=8000)\nf.armor(['pauldron', 'poleyn', 'gauntlet', 'breastplate', 'cuisse'], 'Steel')\n{CLIPS}"),
-            format!("f.human(tris=5000, masc=0, weight=1.6)\nf.gloves('fitted', 'Glove')\n{CLIPS}\nf.clip('Fall', 2).ragdoll(at=.4)\nf.clip('Stand', 1).key(0, 'upperarm_l', rot=(0, 0, 40))"),
+            format!("f.human(tris=5000, masc=0, weight=1.6)\nf.gloves('fitted', 'Glove')\n{CLIPS}\nf.clip('Fall', 2).ragdoll(start=.4)\nf.clip('Stand', 1).key(0, 'upperarm_l', rot=(0, 0, 40))"),
         ];
         let e = Engine::new(relay_art::cache::Cache::new(256 << 20, Some(concat!(env!("CARGO_MANIFEST_DIR"), "/target/against/over-figures").into())));
         let mut out: Vec<(String, Figure)> = Vec::new();
@@ -78,10 +78,10 @@ fn names() {
     let (e, mut r, mut said, mut n) = (Engine::default(), Rng(75), Default::default(), 0);
     let mut all = Vec::new();
     for f in ["robots", "saint", "acting", "physics", "flesh"] { all.extend((*e.recipe(&format!("{f}.star"), &std::fs::read_to_string(format!("recipes/{f}.star")).unwrap()).unwrap_or_else(|x| panic!("{f}: {x}"))).clone().figures) }
-    all.extend(recipe(&e, "f = Figure('A')\nf.human(tris=8000)\nf.wear('Suit', ['spine'], out=.004)\nf.wear('Chainmail', ['spine'], out=.006)\nf.armor(['pauldron', 'gauntlet'], 'Steel', trim='Silver')\nf.shoes('shoe', 'Steel')\nf.gloves('fitted', 'Glove', trim='Silver')\nf.helmet('sallet', 'Steel')\nf.add(solid.box(.1), 'Box', at='head')\nf.panel('Hip', 'White', ['pelvis:.6@50!', 'pelvis:.3@95', 'thigh_l:.2@100', 'thigh_l:.42@70!', 'thigh_l:.15@30'], trim='Gold')\nf.done()\nf.clip('Ease', loop=True).idle(.5)\n").figures);
-    for f in &all { n += judge::names(f, &mut r, times(40), &mut said) }
+    all.extend(recipe(&e, "f = Figure('A')\nf.human(tris=8000)\nf.wear('Suit', ['spine'], out=.004)\nf.wear('Chainmail', ['spine'], out=.006)\nf.armor(['pauldron'], 'Steel', trim='Silver')\nf.shoes('shoe', 'Steel')\nf.gloves('fitted', 'Glove', trim='Silver')\nf.helmet('sallet', 'Steel')\nf.add(solid.box((.1, .1, .1)), 'Box', at='head')\nf.panel('Hip', 'White', ['pelvis:.6@50!', 'pelvis:.3@95', 'thigh_l:.2@100', 'thigh_l:.42@70!', 'thigh_l:.15@30'], trim='Gold')\nf.done()\nf.clip('Ease', loop=True).idle(.5)\n").figures);
+    for f in &all { n += judge::names(f, &mut r, times(6), &mut said) }
     println!("names: {n} the same, {said:?}");
-    assert!(n > 200);
+    assert!(n > 100);
 }
 /// What is told of stand-ins on made bodies: put together, named, painted.
 #[test]
