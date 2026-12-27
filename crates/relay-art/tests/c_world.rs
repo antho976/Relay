@@ -90,3 +90,39 @@ fn kits() {
         (Kind::Kit(k), parts)
     });
 }
+
+#[test]
+fn trees() {
+    made("tree", 260, |m| {
+        let kind = m.one(&tree::KINDS);
+        let mut own = tree::Own::default();
+        if m.may(0.5) {
+            if m.may(0.6) { own.crown = Some(m.one(&tree::CROWNS).into()) }
+            if m.may(0.5) { own.leaf = Some(m.one(&tree::LEAVES).into()) }
+            if m.may(0.4) { own.clear = Some(m.real(0., 0.85)) }
+            if m.may(0.4) { own.twist = Some(m.real(0., 3.)) }
+            if m.may(0.4) { own.roots = Some(m.real(0., 1.)) }
+            if m.may(0.3) { own.gnarl = Some(m.real(0., 3.)) }
+            if m.may(0.3) { own.thick = Some(m.real(0.3, 3.)) }
+            if m.may(0.4) { own.heart = Some(m.part()) }
+        }
+        let high = if kind == "bush" { m.real(0.3, 4.) } else { m.real(1.5, 30.) };
+        let parts = if own.heart.is_some() { 3 } else { 2 };
+        (Kind::Tree(tree::Tree { kind: kind.into(), high, wide: high * m.real(0.2, 1.4), seed: m.seed(), leaves: m.real(0., 1.6), lean: if m.may(0.6) { [0.; 2] } else { [m.real(-2., 2.), m.real(-2., 2.)] }, own, tris: if m.may(0.5) { None } else { Some(m.upto(150_000) as u32) } }), parts)
+    });
+}
+
+fn body(m: &mut Made) -> Shape {
+    let size = [m.real(0.5, 5.), m.real(0.2, 4.), m.real(0.5, 6.)];
+    let on = Shape::Box { size, bev: if m.may(0.5) { 0. } else { 0.03 }, seg: 1 };
+    if m.may(0.5) { on } else { Shape::Solid(Box::new(Solid::Model(Box::new(Op::Grown(Grown { what: Kind::Kit(kit::Kit { what: "wall".into(), kind: "ashlar".into(), size: [size[0], 0.4, size[2]], seed: m.seed(), age: m.part(), n: 0, open: vec![[size[0] / 2., 0.9, 1.6, 0.]], round: true, gable: 0., end: false, grime: 0., foot: false }), part: 0, level: 1 }))))) }
+}
+#[test]
+fn plants() {
+    made("plant", 900, |m| {
+        let kind = m.one(&["grass", "reed", "fern", "ivy", "meadow", "roots", "stump", "mushroom", "crystal"]);
+        let on = if kind == "ivy" && !m.may(0.05) { Some(body(m)) } else { None };
+        let n = match kind { "grass" | "reed" | "meadow" => m.upto(400), "ivy" => 1 + m.upto(9), "roots" | "stump" => m.upto(12), _ => m.upto(24) } as u32;
+        (Kind::Plant(plant::Plant { kind: kind.into(), high: m.size(0.1, 3.), wide: m.size(0.1, 3.), n, seed: m.seed(), on, at: if m.may(0.7) { None } else { Some([m.real(-1., 1.), m.real(-2., 0.), 0.]) } }), if matches!(kind, "ivy" | "meadow" | "mushroom") { 2 } else { 1 })
+    });
+}

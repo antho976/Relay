@@ -1,7 +1,6 @@
 // Dirt that has a cause: what rain washes off a sill, what wheels throw at the foot of a house, soot under its eaves and over its
 // windows. It goes with the mesh, as how much lies at each point. The C of src/world/grime.rs.
 #include "solid/net.h"
-#include "tex/noise.h"
 #include "world/in.h"
 
 #define FINE_ 0.22f                         // the longest side of a triangle that shows where dirt begins and ends

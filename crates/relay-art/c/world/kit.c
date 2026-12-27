@@ -1,6 +1,5 @@
 // Pieces buildings are put together from: walls with their doors and windows, arches, columns, stairs, roofs, floors and fences. The C
 // of src/world/kit.rs, but for `Works` (mason.c).
-#include "tex/noise.h"
 #include "world/in.h"
 
 static const char *const *mats(Text what, Text kind) {

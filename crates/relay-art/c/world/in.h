@@ -6,6 +6,7 @@
 #include "model/skin.h"
 #include "recipe/recipe.h"
 #include "solid/layers.h"
+#include "tex/noise.h"
 #include "world/world.h"
 
 #define COUNT(a) (sizeof(a) / sizeof *(a))
@@ -28,6 +29,8 @@ static inline double raised(double x, uint32_t n) { double o = 1.; for (;; x *= 
 static inline float raisedf(float x, uint32_t n) { float o = 1.f; for (;; x *= x) { if (n & 1) o *= x; if (!(n >>= 1)) return o; } }
 /// The seed of what is drawn of 32 bits: both halves of it.
 static inline uint32_t folded(uint64_t seed) { return (uint32_t)seed ^ (uint32_t)(seed >> 32); }
+/// Noise at a place that need not meet itself.
+static inline double noise3(double x, double y, double z, uint32_t seed) { return (double)noise_smooth(v3((float)x, (float)y, (float)z), seed, (Wrap){0}); }
 LIST(V3s, V3Rows);
 static inline V3s v3s_of(Mem *m, size_t n) { V3s l = {0}; SIZED(m, l, n); return l; }
 #define ALL_OF(...) ((D2s){(D2[]){__VA_ARGS__}, sizeof((D2[]){__VA_ARGS__}) / sizeof(D2), 0})
@@ -35,6 +38,10 @@ static inline V3s v3s_of(Mem *m, size_t n) { V3s l = {0}; SIZED(m, l, n); return
 static inline D2s D2s_of(Mem *m, const D2 *p, size_t n) { D2s l = {0}; SIZED(m, l, n); copy(l.p, p, n * sizeof *p); return l; }
 #define D3S(...) D3s_of(m, (const D3[]){__VA_ARGS__}, sizeof((const D3[]){__VA_ARGS__}) / sizeof(D3))
 static inline D3s D3s_of(Mem *m, const D3 *p, size_t n) { D3s l = {0}; SIZED(m, l, n); copy(l.p, p, n * sizeof *p); return l; }
+static inline void floats_to(Mem *m, Floats *l, size_t n, float x) { while (l->n < n) PUSH(m, *l, x); l->n = n; }
+/// Written as printf does.
+Why world_why(Mem *m, const char *how, ...) __attribute__((format(printf, 2, 3)));
+#define WHY_TEXT(t) (int)(t).n, (t).p         // for "%.*s"
 /// The last of a list that has one.
 #define LAST(list) AT(list, (list).n - 1)
 /// Smallest first, as `total_cmp` has them.
