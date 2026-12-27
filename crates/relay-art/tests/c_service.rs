@@ -84,10 +84,10 @@ impl Twins {
     fn done(self, what: &str, files: usize) {
         println!("{what}: {} asks, {} of them refused alike, {files} files; {} unlike", self.n, self.wrongs, self.bad.len());
         self.later.iter().for_each(|(w, n)| println!("  {n:4} {w}"));
-        std::fs::remove_dir_all(&self.at).unwrap();
         assert!(self.bad.is_empty(), "{}", self.bad.iter().take(14).cloned().collect::<Vec<_>>().join("\n"));
     }
 }
+impl Drop for Twins { fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.at); } }
 /// A text of JSON with the numbers behind the words for a time taken out.
 fn timeless(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
@@ -158,11 +158,11 @@ a.done()
 b = Asset("SM_Cup")
 b.lathe([(0, 0), (.04, 0), (.045, .1), (.04, .1), (.035, .01), (0, .01)], "Clay", seg=16)
 b.done()
-put("SM_Table", (1, 2, 0), (0, 0, 30))
+put("SM_Table", (1, 2, 0), 30)
 put("SM_Table", (3, 2, 0))
-put("SM_Cup", (1, 2, .75), (0, 0, 0), "pickup", value=3, name="cup")
-put("SM_Cup", (3.1, 2.1, .76), (5, 170, 200))
-put("SM_Cup", (3.12, 2.12, .5), (90, 0, 0))
+put("SM_Cup", (1, 2, .75), 0, "pickup", value=3, name="cup")
+put("SM_Cup", (3.1, 2.1, .76), rot=(5, 170, 200))
+put("SM_Cup", (3.12, 2.12, .5), rot=(90, 0, 0))
 print("placed")
 "#;
 /// One whose checks fail in several ways.
@@ -187,7 +187,8 @@ const RULES: &str = "[defaults]\nbudget = 20000\ncollision = \"required\"\n[[cla
 fn filled(tag: &str) -> Twins {
     let t = Twins::new(tag);
     let here = Path::new(env!("CARGO_MANIFEST_DIR"));
-    for (f, s) in [("props.star", PROPS), ("art/crate.star", CRATE), ("room.star", ROOM), ("broken.star", BROKEN), ("bad.star", "a = Asset(\"SM_X\")\na.box((1, 1), (0, 0, 0), \"Oak\")\n"), ("empty.star", ""), ("tile.star", "tex.tile(\"T_Mud\", tex.like(\"mud\"), size=128, metres=1.5)\n"), ("fire.star", "a = Asset(\"SM_Log\")\na.cyl(.1, 1, (0, 0, .1), \"Bark\")\na.done()\neffect(\"FX_Fire\", \"flame\", on=\"SM_Log\", wisps=4)\neffect(\"Orb\", \"orb\", at=[0, 0, 1], size=.3)\n")] { t.put(f, s) }
+    for (f, s) in [("props.star", PROPS), ("art/crate.star", CRATE), ("room.star", ROOM), ("broken.star", BROKEN), ("bad.star", "a = Asset(\"SM_X\")\na.box((1, 1), (0, 0, 0), \"Oak\")\n"), ("empty.star", ""), ("tile.star", "tex.tile(\"T_Mud\", tex.like(\"mud\"), size=128, metres=1.5)\n"), ("fire.star", "a = Asset(\"SM_Log\")\na.add(solid.cyl(.1, 1), \"Bark\")\na.done()\neffect(\"Orb\", \"orb\", at=[0, 0, 1], size=.3)\n")] { t.put(f, s) }
+    for f in ["props.star", "art/crate.star", "room.star", "broken.star", "tile.star", "fire.star", "empty.star"] { let a = Service::new(Default::default()).handle(&json!({"op": "build", "root": t.at.join(SIDES[0]), "recipe": f})); assert_eq!(a["ok"], true, "{f}: {a}") }
     t.put("lid.glb", std::fs::read(here.join("../relay-solid/tests/lid.glb")).unwrap());
     t.put("crate.glb", std::fs::read(here.join("tests/whole/crate.glb")).unwrap());
     t.put("not.glb", b"glTF but no more");
@@ -202,7 +203,7 @@ fn the_calls_answer_the_same() {
     for q in [json!({"op": "ping"}), json!({"op": "now"}), json!({"op": "now", "recipe": "x.star"}), json!({"op": "spec", "topic": "show"}), json!({"op": "spec"}), json!({"op": "spec", "topic": "what"})] { if let Some(a) = t.ask(q) { assert_eq!(a["ok"], true) } }
     for f in ["art/crate.star", "room.star", "props.star", "broken.star", "bad.star", "empty.star", "tile.star", "fire.star", "none.star", "bytes.star", "art"] {
         for op in ["build", "check", "build"] { t.ask(json!({"op": op, "recipe": f, "id": 7})); }
-        for n in ["SM_Crate", "SM_Never", "SM_Crat", "SM_Crate_S01", "T_Brick", "FX_Fire"] { t.ask(json!({"op": "build", "recipe": f, "assets": [n]})); }
+        for n in ["SM_Crate", "SM_Never", "SM_Crat", "SM_Crate_S01", "T_Brick", "Orb"] { t.ask(json!({"op": "build", "recipe": f, "assets": [n]})); }
     }
     for f in ["lid.glb", "crate.glb", "not.glb", "none.glb"] { t.ask(json!({"op": "check", "path": f})); }
     for f in ["art/crate.star", "room.star"] {
@@ -305,6 +306,8 @@ fn what_is_asked_wrong_is_told_the_same() {
         };
         for k in usual { if below(12) > 0 { q[k] = value(k, &mut below) } }
         for _ in 0..[0, 0, 1, 1, 2, 3][below(6)] { let k = keys[below(keys.len())]; q[k] = value(k, &mut below) }
+        // What is shown lies under a name made of its path too, and the two worktrees are not called alike.
+        if q["op"] == "show" && q["path"] == "{ROOT}/room.star" { q["path"] = json!("./room.star") }
         t.ask(q);
         if t.bad.len() > 20 { break }
     }
