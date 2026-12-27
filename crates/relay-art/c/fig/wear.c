@@ -20,7 +20,7 @@ bool fig_clothes(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, P
         Mesh *fine = NULL;
         if (c->creases) {
             const RCreases *w = c->creases; size_t cap = 0; Mesh *own = mem_grow(m, NULL, &cap, 1, sizeof *own); Ats beside = {0};
-            wear_creased(m, &under->mesh, under->skin, s, (float)c->out, c->soft, f, &(CreaseAsk){(float)w->much, (float)w->wide, (float)c->out, w->fine, w->seams, w->pulls}, n->threads, &mesh, own, &beside);
+            wear_creased(m, &under->mesh, under->skin, s, (float)c->out, c->soft, f, &(CreaseAsk){(float)w->much, (float)w->wide, (float)c->out, r->plates.n > 8 && w->fine == 1 && r->texture && !(r->done && r->done->full) ? 0 : w->fine, w->seams, w->pulls}, n->threads, &mesh, own, &beside);
             fine = own;
             if (beside.n) { const char *all = ""; for (size_t b = 0; b < beside.n; b++) all = rig_words(m, "%s%sline %zu", all, b ? ", " : "", beside.p[b] + 1); PUSH(m, f->notes, rig_words(m, "%s: beside it, so they do nothing: pulls= %s", mat, all)); }
         } else mesh = wear_cut(m, &under->mesh, s, (float)c->out, c->soft);
