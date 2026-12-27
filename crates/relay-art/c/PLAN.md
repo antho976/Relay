@@ -20,6 +20,10 @@ a change is built in about a second, with the same models, pictures and files as
 - Lists know their length; `AT` checks each place, in the released build too. `place()` for a number that becomes a place.
 - A list is grown by the `Mem` it began in: by another, or when it begins inside somebody else's memory (`(List){p, n, n}`), the program stops there (`mem_grow`).
   What one `Mem` holds goes to another by `mem_over`, never by hand.
+- `X b = *a` has a's lists, not lists of its own as the Rust's `clone()` has: what is written into b's is written into a's, and a `PUSH` onto both
+  puts two things in one place. No checker sees it. What is going to be changed is copied whole first (`member_clip`, `mesh_copy`), or its list set
+  to nothing and made anew; one more thing on a list that may be shared goes on with `ADDED`. One element put in a list twice is one list twice too.
+  A test that makes b from a looks whether a is as it was (roam/test.c, `apart`).
 - What deletes files deletes by the names it gives itself, never all there is in a folder: somebody named that folder, and their own files may lie in it.
 - What comes from outside (a file, a recipe, a request) is checked before anything is made of it. File readers get random files.
 - A mistake in a recipe or a file is an answer with its reason, never a crash. `give_up` is for what cannot be.
