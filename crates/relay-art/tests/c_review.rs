@@ -33,6 +33,9 @@ type Json = [u64; 5];
 #[repr(C)] struct Maker { of: *mut c_void, shelf: *mut c_void, recipe: unsafe extern "C" fn(*mut c_void, *mut Mem, *const c_char, *const u8, usize, *mut *const c_void, *mut [u64; 4]) -> bool, more: [*const c_void; 2] }
 #[repr(C)] struct COut { m: *mut Mem, to: L<u8>, pretty: bool, first: bool, keyed: bool, deep: u32 }
 #[repr(C)] #[derive(Clone, Copy)] struct CFault { check: *const c_char, worth: f32, stops: bool, part: *const c_char, text: *const c_char, fix: *const c_char, at_is: bool, at: [f32; 3], near: f32, sided: bool, way: [f32; 2] }
+#[repr(C)] struct CPrint { name: *const c_char, said: *const c_void, w: usize, h: usize, px: L<[u8; 4]> }
+type Prints = extern "C" fn(*const Snapper, *mut Mem, *const c_char, Text, *mut L<CPrint>, *mut *const c_void) -> bool;
+#[repr(C)] struct SnapMaker { of: *const Snapper, prints: Prints }
 #[repr(C)] struct CSaid { body: *const CBody, found: L<CFault>, cost: *const c_void }
 #[repr(C)] struct Set { threads: u32, shelf: *const c_char }
 extern "C" {
@@ -50,6 +53,9 @@ extern "C" {
     fn fault_look(m: *mut Mem, b: *const CBody, lods: *const CMesh, n: usize, on: *const c_void, threads: u32, cost: *mut *const c_void) -> L<CFault>;
     fn fault_on(m: *mut Mem, star: *mut c_void, name: *const c_char, why: *mut *const c_char) -> *const c_void;
     fn fault_close(m: *mut Mem, b: *const CBody, f: *const CFault, w: usize, threads: u32, out: *mut CPhoto, on: *mut [f32; 2]) -> bool;
+    fn stuff_doc(m: *mut Mem, j: *const Json) -> *const c_void;
+    fn snap_print(m: *mut Mem, b: *const CBody, key: *const c_char, threads: u32) -> CPrint;
+    fn snap_call(m: *mut Mem, star: *mut c_void, root: *const c_char, req: *const Json, k: *const SnapMaker) -> *const c_void;
     fn verdict_known(m: *mut Mem, found: *const Json, out: *mut L<CFault>);
     fn verdict_of(m: *mut Mem, root: *const c_char, rel: *const c_char, file: bool, all: *const CSaid, n: usize, leaves: *const [u64; 3], brief: *const c_void, inline: bool, threads: u32) -> *const c_void;
     fn leave_read(m: *mut Mem, star: *mut c_void, req: *const Json, out: *mut [u64; 3], why: *mut *const c_char) -> bool;
@@ -591,4 +597,114 @@ fn verdicts_given() {
     unsafe { make_close(make) };
     assert!(same > 15);
     println!("verdicts: {same} answers and sheets alike, {bytes} bytes, {refused} refused alike");
+}
+
+/// Makes a recipe with the Rust and hands the C what it prints of it. What is handed over lives as long as the test.
+struct Snapper { e: relay_art::engine::Engine, maker: Maker, star: *mut c_void }
+extern "C" fn prints(k: *const Snapper, m: *mut Mem, rel: *const c_char, recipe: Text, out: *mut L<CPrint>, bad: *mut *const c_void) -> bool {
+    let k = unsafe { &*k };
+    let (rel, text) = (unsafe { t(rel) }.to_string(), std::str::from_utf8(unsafe { std::slice::from_raw_parts(recipe.p, recipe.n) }).unwrap());
+    let (r, built, _) = match k.e.build(&rel, text, &[]) { Ok(x) => x, Err(e) => {
+        let said: &'static String = Box::leak(Box::new(json!({"ok": false, "error": e}).to_string()));
+        unsafe { let mut j = [0u64; 5]; assert!(json_read(m, said.as_ptr(), said.len(), &mut j, &mut [0; 22])); *bad = stuff_doc(m, &j) }
+        return false
+    } };
+    let all: Vec<CPrint> = built.iter().map(|made| unsafe {
+        let b = &made.built;
+        let of = r.assets.iter().find(|a| a.name == b.finished.name);
+        let mesh: &'static Held = Box::leak(Box::new(held(&b.finished.mesh)));
+        let name = CString::new(b.finished.name.as_str()).unwrap().into_raw();
+        let ptrs: Vec<*const c_char> = b.finished.mats.iter().map(|m| CString::new(m.as_str()).unwrap().into_raw().cast_const()).collect();
+        let (crel, own): (&'static CString, &'static String) = (Box::leak(Box::new(CString::new(rel.as_str()).unwrap())), Box::leak(Box::new(text.to_string())));
+        let (mut rec, mut asset, mut why) = (std::ptr::null(), std::ptr::null(), std::ptr::null());
+        assert!((k.maker.recipe)(k.maker.of, m, crel.as_ptr(), own.as_ptr(), own.len(), &mut rec, &mut [0; 4]));
+        assert!(ask_known(m, k.star, rec, name, &mut asset, &mut why));
+        let ptrs: &'static Vec<_> = Box::leak(Box::new(ptrs));
+        let c = Box::leak(Box::new(body_asset(m, name, &mesh.mesh, ptrs.as_ptr(), ptrs.len(), asset, Text { p: own.as_ptr(), n: own.len() })));
+        let glb: &'static Vec<u8> = Box::leak(Box::new(b.glb.to_vec()));
+        body_looks(m, c, glb.as_ptr(), glb.len(), k.maker.shelf, 3);
+        c.painted = body::Body::asset(b, of, text).painted();
+        let key: String = b.key.iter().map(|x| format!("{x:02x}")).collect();
+        snap_print(m, c, CString::new(key).unwrap().into_raw(), 3)
+    }).collect();
+    let all = Box::leak(Box::new(all));
+    unsafe { *out = L { p: all.as_mut_ptr(), n: all.len(), cap: all.len() } }
+    true
+}
+/// A recipe kept, changed, and looked at again, in a folder with git: the answers, and every file that is kept.
+#[test]
+fn snaps_kept() {
+    let service = relay_art::service::Service::new(Default::default());
+    let make = unsafe { make_open(&Set { threads: 3, shelf: std::ptr::null() }) };
+    let (mut lm, maker) = (Box::new(mem()), unsafe { ask_maker(make) });
+    let star = unsafe { star_open(&mut *lm, std::ptr::null()) };
+    let k = Snapper { e: Default::default(), maker, star };
+    let tmp = std::env::temp_dir().join(format!("art-snap-{}", std::process::id()));
+    std::fs::create_dir(&tmp).unwrap();
+    let rooms = [tmp.join("rust"), tmp.join("c")];
+    let write = |text: &str| rooms.iter().for_each(|r| std::fs::write(r.join("a b.star"), text).unwrap());
+    let text = |w: f32, more: &str| format!("lid = solid.box((.2, .2, .02), at=(0, 0, .3))\nfoot = solid.cyl(.1, .05)\na = Asset(\"SM_Box\")\na.add(solid.box(({w}, .2, .3), at=(0, 0, .15)), \"Oak\")\na.add(lid, \"Gold\")\na.done()\nb = Asset(\"SM_Other\")\nb.add(foot, \"Tin\")\n{more}\nb.done()\n");
+    let (one, all) = (text(0.2, ""), &["", "b.add(lid, \"Oak\")"]);
+    for r in &rooms {
+        std::fs::create_dir(r).unwrap();
+        std::fs::write(r.join("a b.star"), &one).unwrap();
+        for words in [&["init", "-q"][..], &["add", "."], &["-c", "user.name=a", "-c", "user.email=a@example.com", "-c", "commit.gpgsign=false", "commit", "-qm", "a"]] { assert!(std::process::Command::new("git").arg("-C").arg(r).args(words).status().unwrap().success()) }
+    }
+    let files = |r: &std::path::Path| { let mut v = Vec::new(); let mut todo = vec![r.join(".relay-art")]; while let Some(d) = todo.pop() { for e in std::fs::read_dir(d).into_iter().flatten().flatten() { let p = e.path(); if p.is_dir() { todo.push(p) } else { v.push((p.strip_prefix(r).unwrap().to_path_buf(), std::fs::read(&p).unwrap())) } } } v.sort(); v };
+    let (mut same, mut refused, mut bytes) = (0, 0, 0);
+    let mut ask = |req: Value| {
+        let mut both = Vec::new();
+        for (i, r) in rooms.iter().enumerate() {
+            let mut q = req.clone();
+            (q["op"], q["root"]) = (json!("snap"), json!(r));
+            if i == 0 { let mut x = service.handle(&q); let o = x.as_object_mut().unwrap(); o.shift_remove("ms"); if o["ok"] == json!(true) { o.shift_remove("ok"); } both.push(x); continue }
+            unsafe {
+                let mut m = mem();
+                let star = star_open(&mut m, std::ptr::null());
+                let (j, mut cj, root) = (q.to_string(), [0u64; 5], CString::new(r.to_str().unwrap()).unwrap());
+                assert!(json_read(&mut m, j.as_ptr(), j.len(), &mut cj, &mut [0; 22]));
+                let d = snap_call(&mut m, star, root.as_ptr(), &cj, &SnapMaker { of: &k, prints });
+                both.push(doc(&mut m, d));
+                mem_close(&mut m);
+            }
+        }
+        let said = |v: &Value| v.to_string().replace(rooms[0].to_str().unwrap(), "ROOT").replace(rooms[1].to_str().unwrap(), "ROOT");
+        assert_eq!(said(&both[0]), said(&both[1]), "{req}");
+        let (a, b) = (files(&rooms[0]), files(&rooms[1]));
+        assert_eq!(a.iter().map(|f| &f.0).collect::<Vec<_>>(), b.iter().map(|f| &f.0).collect::<Vec<_>>(), "{req}");
+        for (a, b) in a.iter().zip(&b) { assert!(a.1 == b.1, "{req}: {:?}", a.0) }
+        bytes = a.iter().map(|f| f.1.len()).sum();
+        if both[0]["error"].is_null() { same += 1 } else { refused += 1 }
+        if std::env::var("SLOW").is_ok() { println!("{req}: {}", both[0]) }
+    };
+    let p = "a b.star";
+    ask(json!({"path": p, "against": "last"}));
+    ask(json!({"path": p, "against": "HEAD", "keep": false}));
+    ask(json!({"path": p, "label": "first"}));
+    ask(json!({"path": p}));
+    ask(json!({"path": p, "label": "again"}));
+    write(&text(0.25, all[1]));
+    for r in [json!({"path": p, "keep": false}), json!({"path": p, "meant": ["SM_Box"], "keep": false}), json!({"path": p, "meant": ["SM_Box", "SM_Nothing", 3], "against": "HEAD"}), json!({"path": p, "against": "again"}), json!({"path": p, "against": "nine \"é"}), json!({"path": p, "against": "+01"}), json!({"path": p, "against": "2"})] { ask(r) }
+    write(&text(0.2, "b = Asset(\"SM_New\")\nb.add(foot, \"Tin\")").replace("\"Gold\"", "\"Silver\"").replace("lid =", "cover =").replace("a.add(lid", "a.add(cover"));
+    ask(json!({"path": p, "meant": ["SM_Other"]}));
+    write("a = Asset(\"SM_A\")\na.add(lod)\n");
+    ask(json!({"path": p}));
+    write(&text(0.2, "").replace("\"Gold\"", "\"Silver\""));
+    ask(json!({"recipe": p, "against": "HEAD", "keep": false}));
+    write(&text(0.2, "b.add(cap, \"Tin\")\nb.add(rim, \"Tin\")\nb.add(peg, \"Tin\")\nb.add(nut, \"Tin\")\nb.add(pin, \"Tin\")").replace("a = Asset", "cap = rim = peg = nut = pin = solid.ball(.03, at=(0, 0, .2))\na = Asset"));
+    ask(json!({"path": p}));
+    write(&format!("{one}{}", (0..20).map(|i| format!("c = Asset(\"SM_N{i}\")\nc.add(solid.box(.1), \"Oak\")\nc.done()\n")).collect::<String>()));
+    ask(json!({"path": p}));
+    write(&format!("{one}{}", (0..20).map(|i| format!("c = Asset(\"SM_N{i}\")\nc.add(solid.box(.{}), \"Oak\")\nc.done()\n", 100 + i * 7)).collect::<String>()));
+    ask(json!({"path": p, "meant": ["SM_N3"]}));
+    for i in 0..9 { write(&text(0.21 + i as f32 * 0.01, all[i % 2])); ask(json!({"path": p})) }
+    for r in [json!({}), json!({"path": "none.star"}), json!({"path": "x.glb"}), json!({"path": "../a.star"}), json!({"path": p, "against": "1"})] { ask(r) }
+    std::fs::write(rooms[0].join("c.star"), "").unwrap();
+    std::fs::write(rooms[1].join("c.star"), "").unwrap();
+    ask(json!({"path": "c.star"}));
+    ask(json!({"path": "c.star", "against": "HEAD"}));
+    std::fs::remove_dir_all(&tmp).unwrap();
+    unsafe { mem_close(&mut *lm); make_close(make) };
+    assert!(same > 15);
+    println!("snaps: {same} answers alike, {refused} refused alike, {bytes} bytes kept at the end");
 }
