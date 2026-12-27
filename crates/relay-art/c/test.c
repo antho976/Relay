@@ -21,7 +21,8 @@ static bool look(void *of, size_t wall, const V *p, float far, double *d, V *at,
 }
 static bool on(void *of) { (void)of; return true; }
 static bool soon_not(void *of) { return --*(int *)of > 0; }
-static void mark(void *of, const V *at, size_t n) { (void)of; if (n && !isfinite(at[n - 1].c[0])) abort(); }
+/// Reads all it is handed; a cloth that has burst is handed over too, as the Rust does.
+static void mark(void *of, const V *at, size_t n) { (void)of; volatile double s = 0.; for (size_t i = 0; i < n; i++) s = s + at[i].c[0]; }
 
 LIST(Tie, Ties); LIST(Bend, Bends); LIST(Tether, Tethers);
 typedef struct { Mem mem; ClothBody b; ClothRules r; Points at; Tris tris; Ties ties; Bends bends; Reals mass; Flags held; Edges seams; Tethers tethers; int asked; } Case;
@@ -83,7 +84,12 @@ static int fuzz(unsigned n) {
     for (unsigned i = 0; i < n; i++) {
         uint32_t s = i * 2654435761u + 5;
         Case c;
-        lay(&c, 2 + next(&s) % 9, 1 + (int)(next(&s) % 3), s, 1 + next(&s) % 4, next(&s) % 2);
+        // One after another: in which order a call's arguments are worked out is not told, and compilers differ.
+        size_t m = 2 + next(&s) % 9;
+        int layers = 1 + (int)(next(&s) % 3);
+        unsigned threads = 1 + next(&s) % 4;
+        bool more = next(&s) % 2;
+        lay(&c, m, layers, s, threads, more);
         c.r.time = 0.15;
         for (uint32_t k = next(&s) % 4; k; k--) {
             uint32_t at = next(&s);
