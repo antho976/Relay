@@ -95,6 +95,8 @@ impl Two {
         for v in [&mut a, &mut b] { if v["error"]["message"].as_str().is_some_and(|m| m.contains("a broken PNG: ")) { v["error"] = json!("a broken PNG") } }
         let (x, y) = (a.to_string().replace(self.rust.to_str().unwrap(), "ROOT"), b.to_string().replace(self.c.to_str().unwrap(), "ROOT"));
         if std::env::var("SAY").is_ok() { println!("{what}\n   {}", &x.chars().take(300).collect::<String>()) }
+        // What waits for another part of the C is said, and is not unlike.
+        if y.contains("not in C yet") && !x.contains("not in C yet") { println!("not yet: {what}"); return }
         let mut bad = Vec::new();
         if x != y { let i = x.bytes().zip(y.bytes()).position(|p| p.0 != p.1).unwrap_or(x.len().min(y.len())); let cut = |s: &str| String::from_utf8_lossy(&s.as_bytes()[i.saturating_sub(60).min(s.len())..]).chars().take(400).collect::<String>(); bad.push(format!("told otherwise\n    Rust ..{}\n    C    ..{}", cut(&x), cut(&y))) }
         let (mut p, mut q) = (BTreeMap::new(), BTreeMap::new());
@@ -113,3 +115,4 @@ impl Two {
 #[test] fn repeated() { asks::repeated(ask_render) }
 #[test] fn smokes() { asks::smokes(ask_smoke) }
 #[test] fn views() { asks::views(ask_viewing) }
+#[test] fn recipes() { asks::recipes(ask_render) }

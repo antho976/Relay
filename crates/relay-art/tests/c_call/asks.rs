@@ -126,3 +126,19 @@ pub fn views(f: Call) {
         json!({"overlay": "wer"}), json!({"overlay": 3}), json!({"overlay": null}), json!({"views": null}), json!({"views": "back"}), json!({"asset": "T_Slob"}), json!({"asset": "qqqqqqqqq"}), json!({"asset": "SM_Bare"}), json!({"asset": 3}), json!({"recipe": 4}), json!({"recipe": "gone.star"}), json!({"recipe": "wrong.star"}), json!({"recipe": "none.star"}), json!({"recipe": "../a.star"}), json!({"at": [1, 2]}), json!({"at": ["x", 0, 0]})] { t.ask("view", f, &with(&s, m)) }
     t.done("view");
 }
+/// The repository's own recipes: every `render(..)` of each, small, and a few of its assets on their own. What the C cannot make yet says so.
+pub fn recipes(f: Call) {
+    let all: Vec<(String, String)> = std::fs::read_dir("recipes").unwrap().filter_map(|x| { let p = x.unwrap().path(); let n = p.file_name()?.to_str()?.to_string(); n.ends_with(".star").then(|| (n, std::fs::read_to_string(&p).unwrap())) }).collect();
+    let mut t = Two::new("recipes", &all.iter().map(|x| (x.0.as_str(), x.1.as_str())).collect::<Vec<_>>());
+    let (e, mut not) = (relay_art::engine::Engine::default(), Vec::new());
+    for (name, text) in &all {
+        let probe = t.tool.call(f, &t.c, &json!({"path": name, "name": "no such render", "of": "no such thing"}), 3);
+        let why = probe["error"]["message"].as_str().unwrap_or("").to_string();
+        if why.contains("not in C yet") { not.push(format!("{name}: {why}")); continue }
+        let Ok(r) = e.recipe(name, text) else { continue };
+        for x in &r.renders { t.ask("render", f, &json!({"path": name, "name": x.name, "size": [48, 27], "samples": 2, "seconds": 600, "gpu": false, "draft": true})) }
+        for a in r.assets.iter().filter(|a| a.done.is_some()).step_by(3).take(4) { t.ask("render", f, &json!({"path": name, "of": a.name, "size": 40, "samples": 2, "seconds": 600, "gpu": false, "draft": true})) }
+    }
+    println!("not yet: {not:#?}");
+    t.done("recipes");
+}

@@ -6,7 +6,7 @@
 typedef struct { int16_t c[3]; } SolidWay;
 LIST(SolidWay, SolidWays);
 LIST(uint16_t, SolidShorts);
-/// Y is up. `piece`: of each triangle; `open`, by piece: seen from behind too. The rest is `solid_measure`'s.
+/// Y is up. `piece`: of each triangle; `open`, by piece: seen from behind too. The rest is `view_measure`'s.
 typedef struct {
     V3s at;
     SolidWays facing;
@@ -22,8 +22,8 @@ typedef struct { SolidShorts near; V3 across, up, middle; float reach, dark[4]; 
 typedef enum { SOLID_FRONT, SOLID_SIDE, SOLID_TOP, SOLID_DEPTH } SolidSight;
 #define SOLID_RAD 0.0174532925199432957692f
 
-void solid_measure(SolidMesh *s);
-SolidWay solid_pack(V3 n);
-void solid_shadows(Mem *m, const SolidMesh *s, unsigned threads, SolidShadows *out);
+void view_measure(SolidMesh *s);
+SolidWay view_pack(V3 n);
+void view_shadows(Mem *m, const SolidMesh *s, unsigned threads, SolidShadows *out);
 /// Four bytes a pixel, the colour not times its alpha. `shade`: for SOLID_DEPTH. `across`, `up`: what a flat view shows, in the mesh's units.
-Bytes solid_draw(Mem *m, const SolidMesh *s, const SolidShadows *shade, SolidSight sight, float turn, float tilt, uint32_t wide, uint32_t high, unsigned threads, float *across, float *up);
+Bytes view_draw(Mem *m, const SolidMesh *s, const SolidShadows *shade, SolidSight sight, float turn, float tilt, uint32_t wide, uint32_t high, unsigned threads, float *across, float *up);

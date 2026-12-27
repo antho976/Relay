@@ -165,7 +165,7 @@ static float floor_at(const SolidShadows *s, const Crossed *r, size_t at) {
 }
 
 // ---- the mesh
-void solid_measure(SolidMesh *s) {
+void view_measure(SolidMesh *s) {
     V3 lo = v3(3.40282347e38f, 3.40282347e38f, 3.40282347e38f), hi = mul(lo, -1.f);
     for (size_t i = 0; i < s->at.n; i++) { lo = lower(lo, s->at.p[i]); hi = upper(hi, s->at.p[i]); }
     if (!s->at.n) lo = hi = v3(0.f, 0.f, 0.f);
@@ -177,7 +177,7 @@ void solid_measure(SolidMesh *s) {
     s->reach = mostf(sqrtf(far), 1e-6f);
     s->round = mostf(round_, s->reach * 1e-3f);
 }
-SolidWay solid_pack(V3 n) {
+SolidWay view_pack(V3 n) {
     V3 u = way(n);
     SolidWay o;
     for (int k = 0; k < 3; k++) { float x = u.c[k] * 32767.f; o.c[k] = (int16_t)(x >= 32767.f ? 32767 : x <= -32768.f ? -32768 : x != x ? 0 : (int)x); }
@@ -436,8 +436,8 @@ static void see_some(void *of, size_t i, size_t end) {
         l->seen.p[i] = v3(p.c[0] * (float)BY, p.c[1] * (float)BY, p.c[2]);
     }
 }
-void solid_shadows(Mem *m, const SolidMesh *s, unsigned threads, SolidShadows *out) { shadows(m, s, threads, out); }
-Bytes solid_draw(Mem *m, const SolidMesh *s, const SolidShadows *shade, SolidSight sight, float turn, float tilt, uint32_t wide, uint32_t high, unsigned threads, float *across, float *up) {
+void view_shadows(Mem *m, const SolidMesh *s, unsigned threads, SolidShadows *out) { shadows(m, s, threads, out); }
+Bytes view_draw(Mem *m, const SolidMesh *s, const SolidShadows *shade, SolidSight sight, float turn, float tilt, uint32_t wide, uint32_t high, unsigned threads, float *across, float *up) {
     Bytes out = {0};
     SIZED(m, out, (size_t)wide * high * 4);
     FILL(out, 0);

@@ -1,0 +1,374 @@
+//! `c/review` beside `src/review`: subjects cut out of made-up paintings by every way there is of saying where they are, and two such
+//! pictures told apart. Run by `c/against.sh review`.
+use relay_art::review::{compare as cmp, cut};
+use relay_art::review::{body, see};
+use relay_mesh::{Data, Domain, Mesh};
+use serde_json::{json, Value};
+use std::ffi::{c_char, c_void, CStr, CString};
+
+#[repr(C)] #[derive(Clone, Copy)] pub struct L<T> { p: *const T, n: usize, cap: usize }
+impl<T> L<T> { fn of(v: &[T]) -> L<T> { L { p: v.as_ptr(), n: v.len(), cap: v.len() } } fn get(&self) -> &[T] { if self.n == 0 { &[] } else { unsafe { std::slice::from_raw_parts(self.p, self.n) } } } fn none() -> L<T> { L { p: std::ptr::null(), n: 0, cap: 0 } } }
+#[repr(C, align(16))] pub struct Mem([u64; 16]);
+type Json = [u64; 5];
+#[repr(C)] struct CPlate { w: usize, h: usize, px: L<[u8; 4]>, by: f32 }
+#[repr(C)] struct CCut { w: usize, h: usize, mask: L<bool>, how: *const c_char, sure: f32, notes: L<*const c_char>, runs: [bool; 4] }
+#[repr(C)] #[derive(Debug, Clone, Copy)] struct CLump { n: usize, b: [usize; 4], mid: [f32; 2] }
+#[repr(C)] #[derive(Clone, Copy)] struct CSide { px: L<[u8; 4]>, on: L<bool>, lab: L<[f32; 3]> }
+#[repr(C)] struct CGround { w: usize, h: usize, want: CSide, mine: CSide, threads: u32 }
+#[repr(C)] struct CKnown { part: L<u32>, region: L<u32>, metre: L<f32> }
+#[repr(C)] #[derive(Clone, Copy)] struct COff { part: u32, region: u32, way: u32, by: f32, none: bool, len: usize, at: [f32; 2] }
+#[repr(C)] #[derive(Clone, Copy)] struct COnly { want: bool, size: [f32; 2], part_of: f32, at: [f32; 2], b: [usize; 4], region: u32, part: u32, colour: *const c_char }
+#[repr(C)] #[derive(Clone, Copy)] struct CData { kind: u32, list: L<u32> }
+#[repr(C)] #[derive(Clone, Copy)] struct CLayer { name: *const c_char, by: u32, data: CData }
+#[repr(C)] #[derive(Clone, Copy)] struct CMesh { at: L<[f32; 3]>, from: L<u32>, corners: L<u32>, layers: L<CLayer> }
+#[repr(C)] struct CPiece { name: *const c_char, mat: *const c_char, kind: u32, line: u32, col: u32, tris: L<u32>, bone: i64 }
+#[repr(C)] struct CBody { name: *const c_char, mesh: *const CMesh, parts: L<CPiece>, part: L<u32>, region: L<u8>, regions: L<*const c_char>, mats: L<*const c_char>, looks: L<c_void8>, painted: bool }
+#[allow(non_camel_case_types)] type c_void8 = u8;
+#[repr(C)] #[derive(Clone, Copy)] struct CEye { at: [f32; 3], right: [f32; 3], up: [f32; 3], back: [f32; 3], half: [f32; 2], off: [f32; 2], flat: bool, lens: f32, focus: f32, goes: bool, go: [f32; 9] }
+#[repr(C)] #[derive(Clone, Copy)] struct CCam { eye: CEye, off: [f32; 2] }
+#[repr(C)] struct CSeen { w: usize, h: usize, tri: L<u32>, z: L<f32> }
+#[repr(C)] struct CPhoto { w: usize, h: usize, px: L<[u8; 4]> }
+#[repr(C)] #[derive(Clone, Copy)] struct CLight { turn: f32, tilt: f32, key: f32 }
+#[repr(C)] struct Text { p: *const u8, n: usize }
+#[repr(C)] struct Maker { of: *mut c_void, shelf: *mut c_void, recipe: unsafe extern "C" fn(*mut c_void, *mut Mem, *const c_char, *const u8, usize, *mut *const c_void, *mut [u64; 4]) -> bool, more: [*const c_void; 2] }
+#[repr(C)] struct Set { threads: u32, shelf: *const c_char }
+extern "C" {
+    fn make_open(set: *const Set) -> *mut c_void;
+    fn make_close(t: *mut c_void);
+    fn ask_maker(t: *mut c_void) -> Maker;
+    fn star_open(m: *mut Mem, set: *const c_void) -> *mut c_void;
+    fn ask_known(m: *mut Mem, s: *mut c_void, of: *const c_void, name: *const c_char, out: *mut *const c_void, why: *mut *const c_char) -> bool;
+    fn body_asset(m: *mut Mem, name: *const c_char, mesh: *const CMesh, mats: *const *const c_char, n: usize, r: *const c_void, text: Text) -> CBody;
+    fn body_looks(m: *mut Mem, b: *mut CBody, glb: *const u8, n: usize, shelf: *mut c_void, threads: u32);
+    fn body_find(m: *mut Mem, s: *mut c_void, b: *const CBody, what: *const c_char, out: *mut L<u32>, why: *mut *const c_char) -> bool;
+    fn body_sprinkle(m: *mut Mem, tris: *const [[f32; 3]; 3], n: usize, most: usize) -> L<([f32; 3], [f32; 3], u32)>;
+    fn body_size(s: *const CMesh) -> f32;
+    fn see_eye(m: *mut Mem, s: *const CMesh, turn: f32, tilt: f32, size: *const [usize; 2], fill: f32) -> CCam;
+    fn see_crop(c: *const CCam, b: *const [f32; 4]) -> CCam;
+    fn see_seen(m: *mut Mem, s: *const CMesh, cam: *const CCam, size: *const [usize; 2], ask: *const c_void, threads: u32) -> CSeen;
+    fn see_photo(m: *mut Mem, b: *const CBody, s: *const CMesh, cam: *const CCam, size: *const [usize; 2], fine: usize, light: CLight, threads: u32) -> CPhoto;
+    fn see_facing(m: *mut Mem, s: *const CMesh, cam: *const CCam, g: *const CSeen, threads: u32) -> L<[f32; 3]>;
+    fn see_paper(m: *mut Mem, w: usize, h: usize) -> CPhoto;
+    fn see_put(p: *mut CPhoto, of: *const CPhoto, x: usize, y: usize);
+    fn see_fill(p: *mut CPhoto, x: usize, y: usize, w: usize, h: usize, c: [u8; 4]);
+    fn see_frame(p: *mut CPhoto, x: i64, y: i64, w: i64, h: i64, c: [u8; 4]);
+    fn see_say(p: *mut CPhoto, text: *const c_char, x: i64, y: i64, big: i64, c: [u8; 4]) -> i64;
+    fn see_png(m: *mut Mem, p: *const CPhoto) -> L<u8>;
+    fn see_clear(m: *mut Mem, p: *const CPhoto) -> L<u8>;
+    fn mem_open(m: *mut Mem);
+    fn mem_close(m: *mut Mem);
+    fn json_read(m: *mut Mem, text: *const u8, n: usize, out: *mut Json, w: *mut [u64; 8]) -> bool;
+    fn plate_read(m: *mut Mem, file: *const u8, n: usize, side: usize, threads: u32, out: *mut CPlate, why: *mut *const c_char) -> bool;
+    fn subject_of(m: *mut Mem, p: *const CPlate, says: *const Json, mask: *const u8, n: usize, threads: u32, out: *mut CCut, why: *mut *const c_char) -> bool;
+    fn subject_bounds(c: *const CCut, out: *mut [usize; 4]);
+    fn subject_labs(px: *const [u8; 4], n: usize, threads: u32, out: *mut [f32; 3]);
+    fn subject_pieces(m: *mut Mem, on: *const bool, w: usize, h: usize, corners: bool, of: *mut L<u32>, out: *mut L<CLump>);
+    fn subject_far(m: *mut Mem, on: *const bool, w: usize, h: usize, threads: u32, far: *mut L<f32>, at: *mut L<u32>);
+    fn sides_side(m: *mut Mem, px: L<[u8; 4]>, on: L<bool>, threads: u32) -> CSide;
+    fn sides_meets(g: *const CGround) -> f32;
+    fn sides_outline(m: *mut Mem, g: *const CGround, k: *const CKnown, apart: *const L<bool>, whole: unsafe extern "C" fn(*const c_void, u32, u32) -> bool, of: *const c_void) -> L<COff>;
+    fn sides_only(m: *mut Mem, g: *const CGround, k: *const CKnown, metre: f32, apart: *mut L<bool>) -> L<COnly>;
+    fn sides_mend(g: *mut CGround);
+    fn sides_widths(m: *mut Mem, g: *const CGround, rows: usize) -> L<[f32; 3]>;
+    fn sides_spread(m: *mut Mem, g: *const CGround, region: *const L<u32>) -> L<u32>;
+    fn sides_called(c: [f32; 3]) -> *const c_char;
+    fn sides_like(a: [f32; 3], b: [f32; 3]) -> bool;
+    fn sides_shade(m: *mut Mem, a: [f32; 3], b: [f32; 3]) -> *const c_char;
+    fn sides_colours(m: *mut Mem, px: *const L<[f32; 3]>, n: usize) -> L<[f32; 4]>;
+    fn sides_share(px: *const L<[f32; 3]>, c: [f32; 3]) -> f32;
+    fn sides_moved(a: *const L<[f32; 3]>, b: *const L<[f32; 3]>) -> f32;
+    fn sides_detail(m: *mut Mem, s: *const CSide, w: usize, h: usize, threads: u32, out: *mut [L<f32>; 3]);
+    fn sides_lit(l: *const L<f32>, n: *const L<[f32; 3]>, on: *const L<bool>, out: *mut [f32; 3]) -> bool;
+    fn sides_together(a: *const L<f32>, b: *const L<f32>, on: *const L<bool>) -> f32;
+}
+fn mem() -> Mem { let mut m = Mem([0; 16]); unsafe { mem_open(&mut m) }; m }
+/// A mesh as the C has it, with what it points to.
+struct Held { mesh: CMesh, _names: Vec<CString>, _layers: Vec<CLayer>, _from: Vec<u32> }
+fn held(m: &Mesh) -> Held {
+    fn raw<T>(v: &[T]) -> L<u32> { let l = L::of(v); L { p: l.p.cast(), n: l.n, cap: l.cap } }
+    let names: Vec<CString> = m.layers.iter().map(|l| CString::new(&*l.name).unwrap()).collect();
+    let layers: Vec<CLayer> = m.layers.iter().zip(&names).map(|(x, n)| {
+        let (kind, list) = match &x.data { Data::F32(v) => (0, raw(v)), Data::V2(v) => (1, raw(v)), Data::V3(v) => (2, raw(v)), Data::Rgba8(v) => (3, raw(v)), Data::U32(v) => (4, raw(v)) };
+        CLayer { name: n.as_ptr(), by: match x.domain { Domain::Point => 0, Domain::Face => 1, Domain::Corner => 2 }, data: CData { kind, list } }
+    }).collect();
+    let from: Vec<u32> = (0..=m.faces() as u32).map(|i| i * 3).collect();
+    Held { mesh: CMesh { at: L::of(&m.positions), from: L::of(&from), corners: L::of(&m.corner_verts), layers: L::of(&layers) }, _names: names, _layers: layers, _from: from }
+}
+unsafe fn t(p: *const c_char) -> String { CStr::from_ptr(p).to_str().unwrap().to_string() }
+fn bits(v: &[f32]) -> Vec<u32> { v.iter().map(|x| if x.is_nan() { 1 } else { x.to_bits() }).collect() }
+fn unlike(a: &[f32], b: &[f32]) -> Option<(usize, f32, f32)> { if a.len() != b.len() { return Some((usize::MAX, a.len() as f32, b.len() as f32)) } (0..a.len()).find(|i| bits(&a[*i..=*i]) != bits(&b[*i..=*i])).map(|i| (i, a[i], b[i])) }
+
+/// A figure of a kind before a ground of a kind, both brushed over; and where it is.
+fn painted(w: usize, h: usize, kind: usize, ground: usize, by: f32) -> (Vec<[u8; 4]>, Vec<bool>) {
+    let is = |u: f32, v: f32| match kind % 4 {
+        0 => ((u - 0.5) * 2.).powi(2) + (v - 0.18).powi(2) < 0.006 || v > 0.25 && v < 0.9 && (u - 0.5).abs() < 0.08 + by + (v - 0.25) * 0.15 || (0.09..0.115).contains(&((u - 0.5) * 0.75).hypot(v - 0.18)),
+        1 => { let head = ((u - 0.5) * 0.625 / 0.075).powi(2) + ((v - 0.16) / 0.095).powi(2) < 1.; let body = v > 0.24 && (u - 0.5).abs() < 0.17 + by - 0.12 * (v - 0.3).max(0.) * (0.75 - v).max(0.) * 8.; head || body || v > 0.27 && v < 0.72 && ((u - 0.5).abs() - 0.2 - (v - 0.27) * 0.25).abs() < 0.045 }
+        2 => (u - 0.3 - by).hypot(v - 0.4) < 0.2 || (u - 0.75).abs() + (v - 0.7).abs() < 0.12,
+        _ => (0.05..0.97 - by).contains(&u) && (0.04..0.98).contains(&v),
+    };
+    let brush = |x: usize, y: usize, s: f32| ((x as f32 * 0.31 + y as f32 * 0.17).sin() * (x as f32 * 0.07 - y as f32 * 0.23).cos()) * s;
+    let mut on = Vec::new();
+    let px = (0..w * h).map(|i| {
+        let (x, y) = (i % w, i / w);
+        let (u, v) = (x as f32 / w as f32, y as f32 / h as f32);
+        on.push(is(u, v));
+        let rock = (u * 9. + (v * 7.).sin()).sin() * (v * 11. + (u * 5.).cos()).cos();
+        let c = if is(u, v) { let f = brush(x, y, 0.03) + ((u * 40.).sin() * (v * 23.).cos()) * 0.05; (if v < 0.25 { [0.8, 0.62, 0.3] } else if (v * 14.).fract() < 0.3 { [0.75, 0.6, 0.25] } else if ground == 4 { [0.8, 0.79, 0.74] } else { [0.42, 0.1, 0.12] }).map(|k| k + f) } else {
+            let d = (u - 0.5).hypot(v - 0.4);
+            (match ground { 0 => [0.62 - d * 0.5, 0.64 - d * 0.5, 0.66 - d * 0.45], 1 => [0.35 + v * 0.3, 0.42 + v * 0.1, 0.55 - v * 0.2], 2 => [0.93, 0.92, 0.9], 3 => [0.45, 0.12, 0.13], 5 => [0.; 3], _ => if (u - 0.5).abs() > 0.3 && rock > 0. { [0.24 + rock * 0.12, 0.2 + rock * 0.1, 0.15] } else { [0.62 + rock * 0.1, 0.65 + rock * 0.1, 0.58 + rock * 0.09] } }).map(|k: f32| k + brush(y, x, 0.025))
+        };
+        let c = c.map(|k| (k.clamp(0., 1.) * 255.) as u8);
+        [c[0], c[1], c[2], if ground == 5 && !is(u, v) { 0 } else { 255 }]
+    }).collect();
+    (px, on)
+}
+fn png(w: usize, h: usize, px: &[[u8; 4]]) -> Vec<u8> { relay_art::view::png(&relay_art::view::Sheet { width: w as u32, height: h as u32, rgba: px.as_flattened().to_vec(), panes: Vec::new() }) }
+
+#[test]
+fn subjects_cut_out() {
+    let named = json!({"head_top": [0.5, 0.065], "chin": [0.5, 0.255], "shoulder_l": [0.7, 0.29], "shoulder_r": [0.3, 0.29], "pelvis": [0.5, 0.62], "wrist_l": [0.81, 0.7], "wrist_r": [0.19, 0.7]});
+    let asks = [Value::Null, json!({"landmarks": named}), json!({"box": [0.12, 0.05, 0.88, 1.]}), json!({"box": [30, 20, 180, 190], "landmarks": named}), json!({"polygon": [[0.25, 0.25], [0.75, 0.2], [0.8, 0.75], [0.25, 0.7], [0.4, 0.5]]}), json!({"polygon": [[20, 20], [40, 20.5], [40, 40]]}),
+        json!({"polygon": [[1, 2]]}), json!({"polygon": 3}), json!({"polygon": [[900, 900], [901, 900], [901, 901]]}), json!({"box": [900, 900, 901, 901]}), json!({"box": "all"}), json!({"box": [1, 2, 3]}), json!({"box": null, "landmarks": {"neck": [90, 60], "hip_l": [100, 130], "hip_r": [80, 130], "elbow_l": [120, 90], "wrist_l": [125, 120], "knee_l": [100, 160], "sole_l": [101, 190], "ankle_r": [80, 185], "odd": 3}}), json!({"landmarks": {"shoulder_l": [0.6, 0.3], "shoulder_r": [0.4, 0.3], "knee_r": [0.45, 0.8]}}), json!({"landmarks": []})];
+    let (mut good, mut bad, mut took) = (0, 0, [0.; 2]);
+    for (i, (kind, ground, w, h, side)) in [(0, 0, 200, 260, 640), (0, 1, 360, 480, 300), (1, 4, 300, 480, 480), (1, 2, 200, 200, 200), (2, 4, 330, 210, 640), (3, 0, 200, 200, 640), (2, 5, 128, 90, 640), (0, 3, 200, 300, 640), (3, 4, 40, 31, 640), (1, 0, 700, 900, 800)].into_iter().enumerate() {
+        let (px, on) = painted(w, h, kind, ground, 0.);
+        let file = png(w, h, &px);
+        let p = cut::Plate::read(&file, side).unwrap();
+        let mask = |f: &dyn Fn(bool) -> [u8; 4], w2: usize| png(w2, h, &(0..w2 * h).map(|i| f(on[(i / w2) * w + (i % w2) * w / w2])).collect::<Vec<_>>());
+        let masks = [mask(&|o| if o { [255; 4] } else { [0, 0, 0, 255] }, w), mask(&|o| if o { [9, 9, 9, 255] } else { [0; 4] }, w), mask(&|_| [255; 4], w), mask(&|_| [0, 0, 0, 255], w), mask(&|_| [255; 4], w / 2), file[..40].to_vec()];
+        let all = asks.iter().map(|a| (a, None)).chain(masks.iter().map(|m| (&Value::Null, Some(m.as_slice())))).filter(|_| true).enumerate().filter(|(j, _)| i < 3 || (i + j) % 3 == 0 || *j == 0);
+        for (j, (says, mask)) in all {
+            let text = says.to_string();
+            unsafe {
+                let (mut m, mut q, mut c, mut why): (Mem, CPlate, CCut, *const c_char) = (mem(), std::mem::zeroed(), std::mem::zeroed(), std::ptr::null());
+                let (mut js, mut w8) = ([0u64; 5], [0u64; 8]);
+                assert!(json_read(&mut m, text.as_ptr(), text.len(), &mut js, &mut w8));
+                assert!(plate_read(&mut m, file.as_ptr(), file.len(), side, 3, &mut q, &mut why));
+                assert_eq!((p.w, p.h, p.by.to_bits()), (q.w, q.h, q.by.to_bits()));
+                assert!(p.rgba == q.px.get());
+                let t0 = std::time::Instant::now();
+                let a = cut::Cut::of(&p, says, mask);
+                took[0] += t0.elapsed().as_secs_f64();
+                let t0 = std::time::Instant::now();
+                let b = subject_of(&mut m, &q, &js, mask.map_or(std::ptr::null(), |m| m.as_ptr()), mask.map_or(0, |m| m.len()), 3, &mut c, &mut why);
+                took[1] += t0.elapsed().as_secs_f64();
+                match a {
+                    Ok(a) => {
+                        assert!(b, "{i} {j} {text}: {}", t(why));
+                        let off = a.mask.iter().zip(c.mask.get()).filter(|x| x.0 != x.1).count();
+                        assert_eq!((off, a.mask.len(), a.how.to_string(), a.sure, a.notes.clone(), a.runs), (0, c.mask.n, t(c.how), c.sure, c.notes.get().iter().map(|n| t(*n)).collect::<Vec<_>>(), c.runs), "{i} {j} {text}");
+                        let mut o = [0; 4];
+                        subject_bounds(&c, &mut o);
+                        assert_eq!(o, a.bounds());
+                        good += 1;
+                    }
+                    Err(e) => { assert!(!b, "{i} {j} {text}: {e}"); let is = t(why); assert!(e == is || is.contains("a broken PNG") || is.contains("mask: "), "{e}\n{is}"); bad += 1 }
+                }
+                mem_close(&mut m);
+            }
+        }
+    }
+    println!("cut: {good} subjects alike to the pixel, {bad} refused alike; seconds, the Rust and the C {took:.2?}");
+}
+
+#[test]
+fn masks() {
+    let mut s = 9u64;
+    let mut r = move || { s ^= s << 13; s ^= s >> 7; s ^= s << 17; s >> 40 };
+    for i in 0..300 {
+        let (w, h, n) = (1 + r() as usize % 70, 1 + r() as usize % 70, 1 + r() % 60);
+        let m: Vec<bool> = (0..w * h).map(|_| if i % 2 == 0 { r() % n == 0 } else { r() % 60 > n } && i != 7).collect();
+        unsafe {
+            let mut c = mem();
+            let (mut d, mut at, mut of, mut l) = (L::none(), L::none(), L::none(), L::none());
+            let (e, f) = cut::far(&m, w, h);
+            subject_far(&mut c, m.as_ptr(), w, h, 2, &mut d, &mut at);
+            assert_eq!((unlike(&e, d.get()), &f[..]), (None, at.get()), "{i}");
+            let (e, f) = cut::pieces(&m, w, h, i % 3 == 0);
+            subject_pieces(&mut c, m.as_ptr(), w, h, i % 3 == 0, &mut of, &mut l);
+            assert_eq!(e, of.get());
+            assert_eq!(f.iter().map(|x| (x.n, x.b, x.mid.map(f32::to_bits))).collect::<Vec<_>>(), l.get().iter().map(|x| (x.n, x.b, x.mid.map(f32::to_bits))).collect::<Vec<_>>());
+            mem_close(&mut c);
+        }
+    }
+    let px: Vec<[u8; 4]> = (0..1 << 21).map(|i| [(i >> 14) as u8 * 2, (i >> 7) as u8 * 2, i as u8 * 2 + 1, 0]).collect();
+    let mut out = vec![[0f32; 3]; px.len()];
+    unsafe { subject_labs(px.as_ptr(), px.len(), 3, out.as_mut_ptr()) };
+    for (p, o) in px.iter().zip(&out) { let l = cut::lab([p[0], p[1], p[2]]); assert_eq!(l.map(f32::to_bits), o.map(f32::to_bits), "{p:?}"); unsafe { assert_eq!(cmp::called(l), t(sides_called(l))) } }
+}
+
+unsafe extern "C" fn whole(_: *const c_void, part: u32, way: u32) -> bool { part % 3 == 0 && way < 2 }
+fn side(px: &[[u8; 4]], on: &[bool]) -> cmp::Side { cmp::Side::new(px.to_vec(), on.to_vec()) }
+#[test]
+fn told_apart() {
+    let (mut offs, mut onlys) = (0, 0);
+    for i in 0..60usize {
+        let (w, h) = (90 + i * 7 % 130, 120 + i * 11 % 170);
+        let (a, mut on) = painted(w, h, i % 3, i / 3 % 5, (i % 5) as f32 * 0.02);
+        let (b, mine) = painted(w, h, if i % 9 == 0 { i + 1 } else { i } % 3, i / 2 % 5, 0.);
+        if i % 4 == 0 { for y in h / 30..h / 7 { for x in w / 20..w / 4 { on[y * w + x] = true } } }
+        if i == 50 { on.fill(false) }
+        let mut g = cmp::Ground { w, h, want: side(&a, &on), mine: side(&b, &mine) };
+        let part: Vec<u32> = (0..w * h).map(|p| if mine[p] { (p / w / 40) as u32 } else { u32::MAX }).collect();
+        let region: Vec<u32> = (0..w * h).map(|p| if mine[p] { (p % w / 50 + p / w / 60 * 9) as u32 } else { u32::MAX }).collect();
+        let k = cmp::Known { part, region, metre: (0..w * h).map(|p| 0.01 + p as f32 * 1e-7).collect() };
+        unsafe {
+            let mut m = mem();
+            let (x, y) = (sides_side(&mut m, L::of(&a), L::of(&on), 2), sides_side(&mut m, L::of(&b), L::of(&mine), 2));
+            let mut on2 = on.clone();
+            let mut c = CGround { w, h, want: CSide { on: L { p: on2.as_mut_ptr(), n: on2.len(), cap: on2.len() }, ..x }, mine: y, threads: 3 };
+            for round in 0..2 {
+                assert_eq!(g.meets().to_bits(), sides_meets(&c).to_bits());
+                let ck = CKnown { part: L::of(&k.part), region: L::of(&k.region), metre: L::of(&k.metre) };
+                let (o, away) = g.only(&k, 0.01);
+                let mut away2 = L::none();
+                let o2 = sides_only(&mut m, &c, &ck, 0.01, &mut away2);
+                assert!(away == away2.get(), "{i} {round}");
+                let f = |x: &[f32; 2]| x.map(f32::to_bits);
+                assert_eq!(o.iter().map(|o| (o.want, f(&o.size), o.share.to_bits(), f(&o.at), o.b, o.region, o.part, o.colour.clone())).collect::<Vec<_>>(), o2.get().iter().map(|o| (o.want, f(&o.size), o.part_of.to_bits(), f(&o.at), o.b, o.region, o.part, t(o.colour))).collect::<Vec<_>>(), "{i} {round}");
+                onlys += o.len();
+                let v = g.outline(&k, &away, &|p, w| p % 3 == 0 && (w as u32) < 2);
+                let v2 = sides_outline(&mut m, &c, &ck, &L::of(&away), whole, std::ptr::null());
+                assert_eq!(v.iter().map(|o| (o.part, o.region, o.way as u32, o.by.to_bits(), o.none, o.long, f(&o.at))).collect::<Vec<_>>(), v2.get().iter().map(|o| (o.part, o.region, o.way, o.by.to_bits(), o.none, o.len, f(&o.at))).collect::<Vec<_>>(), "{i} {round}");
+                offs += v.len();
+                assert_eq!(g.widths(9).iter().map(|w| [w.0, w.1, w.2]).collect::<Vec<_>>(), sides_widths(&mut m, &c, 9).get(), "{i}");
+                assert_eq!(g.spread(&k.region), sides_spread(&mut m, &c, &L::of(&k.region)).get());
+                g.mend();
+                sides_mend(&mut c);
+                assert!(g.want.on == c.want.on.get(), "{i} {round}: mended");
+            }
+            let d = cmp::detail(&g.mine, w, h);
+            let mut d2 = [L::none(); 3];
+            sides_detail(&mut m, &c.mine, w, h, 3, &mut d2);
+            for b in 0..3 { assert_eq!(unlike(&d[b], d2[b].get()), None, "{i} {b}") }
+            let some = |s: &cmp::Side| s.lab.iter().zip(&s.on).filter(|x| *x.1).map(|x| *x.0).collect::<Vec<_>>();
+            let (p, q) = (some(&g.want), some(&g.mine));
+            for n in 1..6 { assert_eq!(cmp::main_colours(&p, n).iter().map(|c| [c.0[0], c.0[1], c.0[2], c.1].map(f32::to_bits)).collect::<Vec<_>>(), sides_colours(&mut m, &L::of(&p), n).get().iter().map(|c| c.map(f32::to_bits)).collect::<Vec<_>>(), "{i} {n}") }
+            assert_eq!(cmp::moved(&p, &q).to_bits(), sides_moved(&L::of(&p), &L::of(&q)).to_bits());
+            for j in (0..q.len()).step_by(97) {
+                let (u, v) = (q[j], *p.get(j / 2).unwrap_or(&[0.5, 0., 0.]));
+                assert_eq!(cmp::share_of(&p, &u).to_bits(), sides_share(&L::of(&p), u).to_bits());
+                assert_eq!(cmp::like(&u, &v), sides_like(u, v));
+                let s = sides_shade(&mut m, u, v);
+                assert_eq!(cmp::shade(&u, &v), (!s.is_null()).then(|| t(s)));
+            }
+            let (l, l2): (Vec<f32>, Vec<f32>) = (g.mine.lab.iter().map(|c| c[0]).collect(), g.want.lab.iter().map(|c| c[0]).collect());
+            let n: Vec<[f32; 3]> = (0..w * h).map(|p| if p % 11 == 0 { [0.; 3] } else { relay_mesh::math::unit([(p % w) as f32 / w as f32 - 0.5, 0.3 - (p / w) as f32 / h as f32, 0.4]) }).collect();
+            let mut o = [0f32; 3];
+            let is = sides_lit(&L::of(&l), &L::of(&n), &L::of(&mine), &mut o);
+            assert_eq!(cmp::lit_from(&l, &n, &mine).map(|x| [x.0, x.1, x.2].map(f32::to_bits)), is.then(|| o.map(f32::to_bits)));
+            assert_eq!(cmp::together(&l, &l2, &mine).to_bits(), sides_together(&L::of(&l), &L::of(&l2), &L::of(&mine)).to_bits());
+            mem_close(&mut m);
+        }
+    }
+    println!("told apart: 60 pairs, {offs} stretches of outline and {onlys} things of one alone, alike");
+}
+
+const KIT: &str = r#"
+a = Asset("SM_Kit")
+plate_l = solid.box((0.2, 0.05, 0.3))
+a.add(plate_l.move((0.4, 0, 0.5)), "Gold")
+a.add(plate_l.move((-0.4, 0, 0.5)), "Gold")
+a.add(solid.box((0.3, 0.3, 0.3)), "Steel")
+a.add(solid.cyl(0.05, 0.9), mat = "M_Oak")
+a.add(
+    shape = solid.box((0.1, 0.4, 0.1)),
+    mat = "Glass")
+a.box((0.1, 0.1, 1.2), mat="Oak")
+a.box((0.1, 0.12, 1.1), mat="Oak")
+a.done()
+b = Asset("SM_Flat")
+b.box((2, 0.4, 0.1), mat="Brass")
+b.box((0.4, 0.4, 0.4), at=(0, 0, 0.6), mat="Lamp")
+b.done()
+"#;
+#[test]
+fn bodies_seen() {
+    let read = |n: &str| std::fs::read_to_string(format!("recipes/{n}")).unwrap();
+    let files = [("kit.star", KIT.to_string(), 9), ("modelling.star", read("modelling.star"), 4), ("sculpt.star", read("sculpt.star"), 2), ("textures.star", read("textures.star"), 2), ("home.star", read("home.star"), 3)];
+    let e = relay_art::engine::Engine::default();
+    let make = unsafe { make_open(&Set { threads: 3, shelf: std::ptr::null() }) };
+    let maker = unsafe { ask_maker(make) };
+    let (mut seen, mut pictures, mut finds, mut took) = (0, 0, 0, [0.; 2]);
+    for (file, text, most) in &files {
+        if !std::env::var("ONLY").map_or(true, |o| file.contains(&o)) { continue }
+        let names: Vec<String> = e.recipe(file, text).unwrap().assets.iter().filter(|a| a.done.is_some()).map(|a| a.name.clone()).take(*most).collect();
+        let (r, built, _) = e.build(file, text, &names).unwrap();
+        for (i, made) in built.iter().enumerate() {
+            let b = &made.built;
+            let of = r.assets.iter().find(|a| a.name == b.finished.name);
+            for bare in [false, true] {
+                let body = body::Body::asset(b, if bare { None } else { of }, text);
+                let s = body.stand(None).unwrap();
+                let (mesh, name, cfile) = (held(&b.finished.mesh), CString::new(b.finished.name.as_str()).unwrap(), CString::new(*file).unwrap());
+                let mats: Vec<CString> = b.finished.mats.iter().map(|m| CString::new(m.as_str()).unwrap()).collect();
+                let ptrs: Vec<*const c_char> = mats.iter().map(|m| m.as_ptr()).collect();
+                unsafe {
+                    let mut m = mem();
+                    let star = star_open(&mut m, std::ptr::null());
+                    let (mut rec, mut asset, mut why) = (std::ptr::null(), std::ptr::null(), std::ptr::null());
+                    assert!((maker.recipe)(maker.of, &mut m, cfile.as_ptr(), text.as_ptr(), text.len(), &mut rec, &mut [0; 4]), "{file}");
+                    if !bare && of.is_some() { assert!(ask_known(&mut m, star, rec, name.as_ptr(), &mut asset, &mut why)) }
+                    let mut c = body_asset(&mut m, name.as_ptr(), &mesh.mesh, ptrs.as_ptr(), ptrs.len(), asset, Text { p: text.as_ptr(), n: text.len() });
+                    let what = format!("{file} {} {bare}", b.finished.name);
+                    assert_eq!(body.part, c.part.get(), "{what}");
+                    assert_eq!(body.region, c.region.get(), "{what}");
+                    assert_eq!(body.regions, c.regions.get().iter().map(|x| t(*x)).collect::<Vec<_>>());
+                    assert_eq!(body.parts.iter().map(|p| (p.name.clone(), p.mat.clone(), p.span.as_ref().map_or(0, |s| s.line), p.tris.clone())).collect::<Vec<_>>(), c.parts.get().iter().map(|p| (t(p.name), t(p.mat), p.line, p.tris.get().to_vec())).collect::<Vec<_>>(), "{what}");
+                    assert_eq!(body.size().to_bits(), body_size(&mesh.mesh).to_bits());
+                    if i == 0 && !bare { println!("{what}: {:?}", body.parts.iter().map(|p| p.name.as_str()).take(12).collect::<Vec<_>>()) }
+                    let some: Vec<String> = body.parts.iter().take(6).flat_map(|p| [p.name.clone(), p.mat.to_uppercase(), p.name[..p.name.len() / 2].to_string(), format!("Line {}", p.span.as_ref().map_or(1, |s| s.line)), format!(" {}x ", p.name)]).chain(["all", "body", "", "line", "line: 4", "plate", "É", "_l"].map(String::from)).collect();
+                    for w in &some {
+                        let (mut o, cw) = (L::none(), CString::new(w.as_str()).unwrap());
+                        let is = body_find(&mut m, star, &c, cw.as_ptr(), &mut o, &mut why);
+                        assert_eq!(body.find(w), if is { Ok(o.get().iter().map(|i| *i as usize).collect::<Vec<_>>()) } else { Err(t(why)) }, "{what} {w:?}");
+                        finds += 1;
+                    }
+                    let all: Vec<[[f32; 3]; 3]> = (0..body.part.len()).map(|k| s.tri(k)).collect();
+                    for n in [0, 1, 77, 3000] {
+                        let (x, y) = (body::sprinkle(&all, n), body_sprinkle(&mut m, all.as_ptr(), all.len(), n));
+                        assert_eq!(x.iter().map(|p| (p.0.map(f32::to_bits), p.1.map(f32::to_bits), p.2)).collect::<Vec<_>>(), y.get().iter().map(|p| (p.0.map(f32::to_bits), p.1.map(f32::to_bits), p.2)).collect::<Vec<_>>(), "{what}");
+                    }
+                    if bare { mem_close(&mut m); continue }
+                    body_looks(&mut m, &mut c, b.glb.as_ptr(), b.glb.len(), maker.shelf, 3);
+                    c.painted = body.painted();
+                    for (j, (turn, tilt, size, fill, crop)) in [(0., 0., [120, 160], 0.9, None), (35., 25., [200, 140], 0.8, Some([0.3, 0.2, 0.7, 0.6])), (180., -20., [64, 97], 1.4, None), (-90., 80., [90, 90], 0.9, Some([-0.2, 0.1, 0.5, 1.2])), (20., 5., [80, 80], 14., None)].into_iter().enumerate() {
+                        let (mut p, mut q) = (see::eye(&s, turn, tilt, size, fill), see_eye(&mut m, &mesh.mesh, turn, tilt, &size, fill));
+                        if let Some(b) = crop { (p, q) = (p.crop(b), see_crop(&q, &b)) }
+                        if j == 4 { // Within the thing itself.
+                            let mid = relay_mesh::math::mul(relay_mesh::math::add(body.mesh.bounds().unwrap().0, body.mesh.bounds().unwrap().1), 0.5);
+                            (p.eye.at, q.eye.at) = (mid, mid);
+                        }
+                        assert_eq!([p.eye.at, p.eye.right, p.eye.up, p.eye.back].map(|v| v.map(f32::to_bits)), [q.eye.at, q.eye.right, q.eye.up, q.eye.back].map(|v| v.map(f32::to_bits)), "{what} {j}");
+                        let (g, h) = (see::seen(&s, &p, size, None, None), see_seen(&mut m, &mesh.mesh, &q, &size, std::ptr::null(), 3));
+                        assert!(g.tri == h.tri.get(), "{what} {j}: triangles");
+                        assert_eq!(unlike(&g.z, h.z.get()), None, "{what} {j}");
+                        seen += g.tri.iter().filter(|t| **t != see::NONE).count();
+                        let (x, y) = (see::facing(&s, &p, &g), see_facing(&mut m, &mesh.mesh, &q, &h, 3));
+                        assert_eq!(unlike(x.as_flattened(), std::slice::from_raw_parts(y.p.cast(), y.n * 3)), None, "{what} {j}: facing");
+                        let l = if j == 2 { see::Light { turn: 60., tilt: -10., key: 0.4 } } else { see::Light::default() };
+                        let t0 = std::time::Instant::now();
+                        let x = see::photo(&body, &s, &p, size, 1 + j % 3, l);
+                        took[0] += t0.elapsed().as_secs_f64();
+                        let t0 = std::time::Instant::now();
+                        let y = see_photo(&mut m, &c, &mesh.mesh, &q, &size, 1 + j % 3, CLight { turn: l.turn, tilt: l.tilt, key: l.key }, 3);
+                        took[1] += t0.elapsed().as_secs_f64();
+                        let off: Vec<usize> = (0..x.rgba.len()).filter(|i| x.rgba[*i] != y.px.get()[*i]).collect();
+                        assert!(off.is_empty(), "{what} {j}: {} of {} pixels unlike, at {} {:?} {:?}", off.len(), x.rgba.len(), off[0], x.rgba[off[0]], y.px.get()[off[0]]);
+                        pictures += 1;
+                        let (mut a, mut d) = (see::Paper::new(260, 180), see_paper(&mut m, 260, 180));
+                        a.put(&x, 30, 25); see_put(&mut d, &y, 30, 25);
+                        a.fill(200, 100, 100, 30, [250, 9, 9, 99]); see_fill(&mut d, 200, 100, 100, 30, [250, 9, 9, 99]);
+                        a.frame(-3, 7, 200, 60, [1, 250, 9, 255]); see_frame(&mut d, -3, 7, 200, 60, [1, 250, 9, 255]);
+                        let words = "Plate_l #2: 3.5% (é) 'ok' z/9 -x+=[";
+                        assert_eq!(a.say(words, 5, 90, 1 + j as isize % 3, [255; 4]) as i64, see_say(&mut d, CString::new(words).unwrap().as_ptr(), 5, 90, 1 + j as i64 % 3, [255; 4]));
+                        assert!(a.png() == see_png(&mut m, &d).get() && see::Paper::clear_png(&x) == see_clear(&mut m, &y).get(), "{what} {j}: on paper");
+                    }
+                    mem_close(&mut m);
+                }
+            }
+        }
+    }
+    unsafe { make_close(make) };
+    println!("bodies: {pictures} pictures alike, {seen} pixels of triangles, {finds} words looked up; seconds, the Rust and the C {took:.2?}");
+}

@@ -75,7 +75,7 @@ static bool preview(Mem *m, const Mesh *a, const char *const *mats, size_t many,
             Rgba c = {{0, 0, 0, 255}};
             for (int j = 0; j < 3; j++) c.c[j] = screen(o == VIEW_MATERIALS ? base.c[j] : base.c[j] * ((float)v.p[i].color.c[j] / 255.f));
             PUSH(m, out->at, v3(p.c[0] + 0.f, p.c[2] + 0.f, -p.c[1] + 0.f));
-            PUSH(m, out->facing, solid_pack(v3(w.c[0], w.c[2], -w.c[1])));
+            PUSH(m, out->facing, view_pack(v3(w.c[0], w.c[2], -w.c[1])));
             PUSH(m, out->color, c);
         }
     }
@@ -102,14 +102,14 @@ bool view_picture(Mem *m, const Mesh *mesh, const char *const *mats, size_t many
     *out = (ViewSheet){.wide = wide, .high = wide};
     mem_open(&t);
     if (!preview(&t, mesh, mats, many, overlay, &s)) { mem_close(&t); return false; }
-    solid_measure(&s);
-    if (views == VIEW_SHEET || views == VIEW_SOLID) solid_shadows(&t, &s, threads, &shade);
+    view_measure(&s);
+    if (views == VIEW_SHEET || views == VIEW_SOLID) view_shadows(&t, &s, threads, &shade);
     SIZED(m, out->rgba, (size_t)wide * wide * 4);
     for (size_t i = 0; i < out->rgba.n; i++) out->rgba.p[i] = GROUND[i % 4];
     for (uint32_t i = 0; i < cells * cells; i++) {
         SolidSight sight = cells == 2 ? (SolidSight)i : IS[views];
         ViewPane p = {.view = NAMES[sight], .flat = sight != SOLID_DEPTH, .area = {i % 2 * cell, i / 2 * cell, cell, cell}};
-        Bytes px = solid_draw(&t, &s, &shade, sight, turn, tilt, cell, cell, threads, &p.across, &p.up);
+        Bytes px = view_draw(&t, &s, &shade, sight, turn, tilt, cell, cell, threads, &p.across, &p.up);
         lay(out->rgba.p, wide, px.p, cell, p.area[0], p.area[1]);
         p.across = p.flat ? round4(p.across) : 0.f;
         p.up = p.flat ? round4(p.up) : 0.f;
