@@ -174,12 +174,12 @@ static V3 half_down(const GoPlan *p, V3 *knee) {
     if (knee) *knee = v3(s->half * SIDE_OF(p->down), y + s->thigh * sinf(lean) - 0.06f * s->thigh, s->knee);
     return v3(0.f, y, s->knee + s->thigh * cosf(lean));
 }
-/// The hips over both knees, `back` degrees behind upright.
-static V3 over_knees(const GoPlan *p, float back) {
+/// The hips over both knees, so far behind upright: the sine and the cosine of it.
+static V3 knees_under(const GoPlan *p, float sine, float cosine) {
     const GoSize *s = p->b;
-    float a = to_radians(back);
-    return v3(0.f, (p->knee[0].c[1] + p->knee[1].c[1]) / 2.f + s->thigh * sinf(a), s->knee + s->thigh * cosf(a));
+    return v3(0.f, (p->knee[0].c[1] + p->knee[1].c[1]) / 2.f + s->thigh * sine, s->knee + s->thigh * cosine);
 }
+static V3 over_knees(const GoPlan *p, float back) { const float a = to_radians(back); return knees_under(p, sinf(a), cosf(a)); }        // `back`: degrees
 /// The hips over the feet, standing; and over feet as they will be to get up.
 static V3 stood(const GoPlan *p) { return v3((p->spot[0][0] + p->spot[1][0]) / 2.f, (p->spot[0][1] + p->spot[1][1]) / 2.f, p->b->high); }
 static V3 level(const GoPlan *p) { V3 c = stood(p); c.c[1] += (p->fore[0] + p->fore[1]) / 2.f; return c; }
@@ -332,7 +332,7 @@ static void knee_to_kneel(const Going *g) {
     p->knee[f] = v3(p->spot[f][0], p->knee[d].c[1], s->knee);
     V3 hip = over_knees(p, 4.f);
     FootLies from = flat_foot(p, f);
-    float back = over_knees(p, 13.f).c[1];
+    float back = knees_under(p, 0.224951044f, 0.974370062f).c[1];      // 13 degrees: the Rust's compiler has the sine rightly rounded, sinf not
     HIP(0.18, g->over_d, back, on_knee(p, d, g->over_d, back));
     FREE("foot", f, 0.2);
     FootLies end = behind(p, f, false), up = heel_up(p, f, 30.f);

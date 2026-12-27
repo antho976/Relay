@@ -18,7 +18,8 @@ static inline double real_at(const Trial *of, uint32_t salt) { Trial own = withi
 #define real(t) real_at(t, __COUNTER__)
 static inline double both_at(const Trial *of, uint32_t salt) { Trial own = within_(of, salt), *t = &own;  return real(t) * 2. - 1.; }
 #define both(t) both_at(t, __COUNTER__)
-static inline double odd_at(const Trial *of, double x, uint32_t salt) { Trial own = within_(of, salt), *t = &own;  static const double BAD[7] = {0., -1., NAN, -1000., 1e-30, 60., 1e6}; return t->bad && any(t, 25) == 0 ? BAD[any(t, 7)] : x; }
+// (No length or speed so small or large that a clip would be of a million frames: the calls of a recipe let none through.)
+static inline double odd_at(const Trial *of, double x, uint32_t salt) { Trial own = within_(of, salt), *t = &own;  static const double BAD[7] = {0., -1., NAN, -1000., .05, 9., 40.}; return t->bad && any(t, 25) == 0 ? BAD[any(t, 7)] : x; }
 #define odd(t, x) odd_at(t, x, __COUNTER__)
 static inline void put(Trial *t, const void *p, size_t n) { const uint8_t *b = p; for (size_t i = 0; i < n; i++) t->sum = (t->sum ^ b[i]) * 1099511628211u; }
 static inline void num(Trial *t, float x) { uint32_t b; if (x != x) x = 0.f; memcpy(&b, &x, 4); put(t, &b, 4); }
@@ -232,8 +233,9 @@ static inline void trial_clips(Trial *t, MakesAsk makes, int kind, size_t n, uns
         size_t at = 0;
         const char *why = "";
         if (getenv("TRIAL")) {                                              // which one it was
-            fprintf(stderr, "body %d, clip %zu, %ld ms:", kind, i, (long)(clock() / (CLOCKS_PER_SEC / 1000)));
-            for (size_t k = 0; k < r.acts.n; k++) { const RAct *a = &r.acts.p[k].a; fprintf(stderr, " %d", (int)a->is); if (a->is == ACT_ROAM) fprintf(stderr, "(%s %.*s %.*s)", roam_word(a->roam), (int)a->roam->part.n, a->roam->part.p, (int)a->roam->way.n, a->roam->way.p); }
+            fprintf(stderr, "body %d, clip %zu, sum so far %016llx, %ld ms:", kind, i, (unsigned long long)t->sum, (long)(clock() / (CLOCKS_PER_SEC / 1000)));
+            for (size_t k = 0; k < r.acts.n; k++) { const RAct *a = &r.acts.p[k].a; fprintf(stderr, " %d", (int)a->is); if (a->is == ACT_WALK) { const Text w = recipe_debug(&own, recipe_way_RWalk(), a->walk); fprintf(stderr, " %.*s", (int)w.n, w.p); }
+                if (a->is == ACT_ROAM) fprintf(stderr, "(%s %.*s %.*s)", roam_word(a->roam), (int)a->roam->part.n, a->roam->part.p, (int)a->roam->way.n, a->roam->way.p); }
             fprintf(stderr, "\n");
         }
         if (!made_clip(&own, &f, &r, &stage, done, &help, &c, &at, &why)) { words(t, why); t->refused++; continue; }
