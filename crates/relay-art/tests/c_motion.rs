@@ -7,30 +7,8 @@ mod rig;
 #[path = "c_motion/both.rs"]
 mod both;
 
-use both::Rng;
-use relay_art::engine::Engine;
-use relay_art::rig::Figure;
-use std::sync::{Arc, OnceLock};
+use both::{bodies, Rng};
 
-/// Bodies of every kind, each made by the Rust: a few of the recipes', and some said here.
-fn bodies() -> &'static Vec<(String, Arc<Figure>)> {
-    static ALL: OnceLock<Vec<(String, Arc<Figure>)>> = OnceLock::new();
-    ALL.get_or_init(|| {
-        let e = Engine::default();
-        let mut out = Vec::new();
-        let mut take = |file: &str, text: &str| {
-            let t = std::time::Instant::now();
-            let mut r = (*e.recipe(file, text).unwrap_or_else(|e| panic!("{file}: {e}"))).clone();
-            for f in &mut r.figures { f.texture = None }
-            for m in e.figures(None, &r, &[]).unwrap_or_else(|e| panic!("{file}: {e}")) { out.push((format!("{file}, {}", m.figure.name), m.figure)) }
-            println!("{file} in {:.1} s", t.elapsed().as_secs_f64());
-        };
-        take("made.star", BODIES);
-        for f in std::env::var("RIG").unwrap_or("robots.star".into()).split(',').filter(|f| !f.is_empty()) { take(f, &std::fs::read_to_string(format!("recipes/{f}")).expect("a recipe")) }
-        out
-    })
-}
-const BODIES: &str = include_str!("c_motion/bodies.star");
 
 #[test]
 fn keys_and_words() { let r = &mut Rng(1); println!("{}", both::keyed(r, 4000) + both::manners(r) + both::hand_words(r)) }

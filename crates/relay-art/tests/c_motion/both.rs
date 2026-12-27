@@ -1,14 +1,14 @@
 //! `c/motion` beside `src/rig`: the same figures, words and numbers given to both, and each bit of what they say.
 #![allow(clippy::type_complexity)]
 
-use super::mesh::c::{Bvh as CBvh, List, Mem, V3f};
-use super::mesh::{b, b3};
+pub use super::mesh::c::{Bvh as CBvh, List, Mem, V3f};
+pub use super::mesh::{b, b3};
 pub use super::rig::*;
-use relay_art::recipe::Ease;
-use relay_art::rig::{self, act, hand, manner, math, palm, slip, taken, math::Trs, Clip, Figure};
-use relay_mesh::math::{add, len, mul, sub, unit, V3};
-use std::ffi::{c_char, c_void};
-use std::ptr::{null, null_mut};
+pub use relay_art::recipe::Ease;
+pub use relay_art::rig::{self, act, hand, manner, math, palm, slip, taken, math::Trs, Clip, Figure};
+pub use relay_mesh::math::{add, len, mul, sub, unit, V3};
+pub use std::ffi::{c_char, c_void};
+pub use std::ptr::{null, null_mut};
 
 pub type M = *mut Mem;
 pub type P = List<CTrs>;
@@ -20,62 +20,62 @@ pub type P = List<CTrs>;
     long: f64, stand: Opt<f64>, a: [f64; 8], narrow: Opt<f64>, b: [f64; 3], lands: Opt<f64>, c: [f64; 14], has_arms: bool, arms: [[f32; 4]; 2], palms: bool, load: f64, before: bool,
 }
 #[repr(C)] pub struct Cycle { pub style: [u8; 17], pub kind: [u8; 17], pub n: [f32; 7], pub at: List<[f32; 38]> }
-#[repr(C)] #[derive(Clone, Copy)] pub struct Sway { c: *const Cycle, n: [f64; 3], zero: [f32; 38] }
+#[repr(C)] #[derive(Clone, Copy)] pub struct Sway { pub c: *const Cycle, pub n: [f64; 3], pub zero: [f32; 38] }
 #[repr(C)] #[derive(Clone, Copy)] pub struct Row([f32; 38]);
 #[repr(C)] #[derive(Clone, Copy)] pub struct Digits(pub [[f32; 5]; 5]);
-#[repr(C)] #[derive(Clone, Copy)] pub struct Finger { is: bool, joints: List<usize>, at: List<V3>, flex: V3, skin: [List<u32>; 3], pad: List<u32>, thick: f32, rest: [f32; 5] }
-#[repr(C)] #[derive(Clone, Copy)] pub struct SlotBy { slot: u8, by: f32 }
-#[repr(C)] #[derive(Clone, Copy)] pub struct HandPoint { p: V3, out: V3, by: [SlotBy; 4] }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CHand { pub side: usize, pub joint: usize, pub rest: CTrs, ahead: V3, palm: V3, thumb: V3, long: f32, wide: f32, k: f32, digits: [Finger; 5], skin: List<HandPoint>, tris: List<[u32; 3]>, inside: List<u32>, together: bool }
+#[repr(C)] #[derive(Clone, Copy)] pub struct Finger { pub is: bool, pub joints: List<usize>, pub at: List<V3>, pub flex: V3, pub skin: [List<u32>; 3], pub pad: List<u32>, pub thick: f32, pub rest: [f32; 5] }
+#[repr(C)] #[derive(Clone, Copy)] pub struct SlotBy { pub slot: u8, pub by: f32 }
+#[repr(C)] #[derive(Clone, Copy)] pub struct HandPoint { pub p: V3, pub out: V3, pub by: [SlotBy; 4] }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CHand { pub side: usize, pub joint: usize, pub rest: CTrs, pub ahead: V3, pub palm: V3, pub thumb: V3, pub long: f32, pub wide: f32, pub k: f32, pub digits: [Finger; 5], pub skin: List<HandPoint>, pub tris: List<[u32; 3]>, pub inside: List<u32>, pub together: bool }
 #[repr(C)] #[derive(Clone, Copy)] pub struct Moves(pub [CTrs; 16]);
-#[repr(C)] #[derive(Clone, Copy)] pub struct Side { tree: CBvh, rim: List<u8> }
+#[repr(C)] #[derive(Clone, Copy)] pub struct Side { pub tree: CBvh, pub rim: List<u8> }
 #[repr(C)] #[derive(Clone, Copy)] pub struct CHeld { pub palm: Opt<[f64; 3]>, pub fingers: Opt<[f64; 3]> }
-#[repr(C)] #[derive(Clone, Copy)] pub struct Lap { up: usize, low: usize, over: List<V3>, pts: List<V3>, give: [f32; 2], has_from: bool, from: V3 }
-#[repr(C)] #[derive(Clone, Copy)] pub struct Under { lap: *const Lap, tree: CBvh, about: V3, gap: f32, tucked: List<Tucked> }
-#[repr(C)] #[derive(Clone, Copy)] pub struct Tucked { i: usize, low: V3, down: V3, far: f32 }
+#[repr(C)] #[derive(Clone, Copy)] pub struct Lap { pub up: usize, pub low: usize, pub over: List<V3>, pub pts: List<V3>, pub give: [f32; 2], pub has_from: bool, pub from: V3 }
+#[repr(C)] #[derive(Clone, Copy)] pub struct Under { pub lap: *const Lap, pub tree: CBvh, pub about: V3, pub gap: f32, pub tucked: List<Tucked> }
+#[repr(C)] #[derive(Clone, Copy)] pub struct Tucked { pub i: usize, pub low: V3, pub down: V3, pub far: f32 }
 
 extern "C" {
     pub fn recipe_read(m: M, way: *const c_void, from: RText, out: *mut c_void) -> bool;
-    fn recipe_way_RWalk() -> *const c_void;
-    fn limb_bend(f: *const CFigure, p: P, limb: *const usize, to: V3f, pole: *const V3, by: f32, soft: f32);
-    fn limb_curl(f: *const CFigure, p: P, chain: List<usize>, to: V3f, by: f32);
-    fn limb_turned(f: *const CFigure, p: P, j: usize, to: CQuat, by: f32);
-    fn limb_give(rest: P, p: P, j: usize, q: CQuat);
-    fn limb_at(f: *const CFigure, p: P, j: usize) -> CTrs;
-    fn limb_knee_back(limb: *const usize, rest: P) -> bool;
-    fn limb_hinged(f: *const CFigure, rest: P, o: P, arm: *const usize, thumb: V3f, pole: V3f);
-    fn limb_along(k: List<Key>, wide: usize, t: f64, round: f64, out: *mut f32);
-    fn manner_of(w: RText) -> CManner;
-    fn manner_by(w: *const c_void, long: f64) -> CManner;
-    fn taken_all(out: *mut *const Cycle) -> usize;
-    fn taken_smooth(m: M, at: List<[f32; 38]>) -> List<[f32; 38]>;
-    fn taken_between(at: List<[f32; 38]>, u: f64) -> Row;
-    fn taken_at_pace(m: M, style: Text, kind: Text, pace: f64, out: *mut Cycle) -> bool;
-    fn taken_sway(style: Text, from: f32, long: f64, slow: f64) -> Sway;
-    fn taken_sway_at(s: *const Sway, t: f64) -> Row;
-    fn hand_of(m: M, f: *const CFigure, name: Text, but: List<u32>, out: *mut CHand, why: *mut Text) -> bool;
-    fn hand_side(name: Text) -> i32;
-    fn hand_has_fingers(h: *const CHand) -> bool;
-    fn hand_straight(h: *const CHand) -> bool;
-    fn hand_moves(h: *const CHand, d: *const Digits) -> Moves;
-    fn hand_point(h: *const CHand, i: usize, m: *const Moves) -> V3f;
-    fn hand_tip(h: *const CHand, k: usize, m: *const Moves, at: *mut V3, feels: *mut V3) -> bool;
-    fn hand_onto(h: *const CHand, f: *const CFigure, rest: P, p: P, d: *const Digits, by: *const f32);
-    fn hand_ready(name: Text, out: *mut Digits) -> bool;
-    fn hand_resting(m: M, f: *const CFigure) -> Digits;
-    fn hand_mix(a: *const Digits, b: *const Digits, x: f32) -> Digits;
-    fn hand_held_in(d: *mut Digits);
-    fn side_hand(m: M, h: *const CHand, by: *const Moves, slots: u32, to: *const CTrs) -> Side;
-    fn side_new(m: M, t: List<[V3; 3]>) -> Side;
-    fn side_over(s: *const Side, p: V3f, d: V3f, above: f32, most: f32, out: *mut f32) -> bool;
-    fn side_far(s: *const Side, p: V3f, most: f32, out: *mut f32) -> bool;
-    fn palm_way(word: Text, fingers: bool, left: bool, out: *mut [f64; 3]) -> bool;
-    fn palm_eased(h: *const CHeld, arm: V3f) -> CHeld;
-    fn palm_held(m: M, f: *const CFigure, rest: P, now: *const CTrs, j: usize, h: *const CHeld, out: *mut CQuat, why: *mut Text) -> bool;
-    fn slip_new(m: M, lap: *const Lap, about: V3f, out: *mut Under) -> bool;
-    fn slip_beneath(m: M, over: List<V3>, from: V3f, places: List<V3>) -> List<V3>;
-    fn slip_lacks(u: *const Under, now: *const CTrs, above: *const CTrs, low: *const CTrs, up: *const CTrs) -> f32;
-    fn slip_settle(l: List<Under>, g: P, rest: P);
+    pub fn recipe_way_RWalk() -> *const c_void;
+    pub fn limb_bend(f: *const CFigure, p: P, limb: *const usize, to: V3f, pole: *const V3, by: f32, soft: f32);
+    pub fn limb_curl(f: *const CFigure, p: P, chain: List<usize>, to: V3f, by: f32);
+    pub fn limb_turned(f: *const CFigure, p: P, j: usize, to: CQuat, by: f32);
+    pub fn limb_give(rest: P, p: P, j: usize, q: CQuat);
+    pub fn limb_at(f: *const CFigure, p: P, j: usize) -> CTrs;
+    pub fn limb_knee_back(limb: *const usize, rest: P) -> bool;
+    pub fn limb_hinged(f: *const CFigure, rest: P, o: P, arm: *const usize, thumb: V3f, pole: V3f);
+    pub fn limb_along(k: List<Key>, wide: usize, t: f64, round: f64, out: *mut f32);
+    pub fn manner_of(w: RText) -> CManner;
+    pub fn manner_by(w: *const c_void, long: f64) -> CManner;
+    pub fn taken_all(out: *mut *const Cycle) -> usize;
+    pub fn taken_smooth(m: M, at: List<[f32; 38]>) -> List<[f32; 38]>;
+    pub fn taken_between(at: List<[f32; 38]>, u: f64) -> Row;
+    pub fn taken_at_pace(m: M, style: Text, kind: Text, pace: f64, out: *mut Cycle) -> bool;
+    pub fn taken_sway(style: Text, from: f32, long: f64, slow: f64) -> Sway;
+    pub fn taken_sway_at(s: *const Sway, t: f64) -> Row;
+    pub fn hand_of(m: M, f: *const CFigure, name: Text, but: List<u32>, out: *mut CHand, why: *mut Text) -> bool;
+    pub fn hand_side(name: Text) -> i32;
+    pub fn hand_has_fingers(h: *const CHand) -> bool;
+    pub fn hand_straight(h: *const CHand) -> bool;
+    pub fn hand_moves(h: *const CHand, d: *const Digits) -> Moves;
+    pub fn hand_point(h: *const CHand, i: usize, m: *const Moves) -> V3f;
+    pub fn hand_tip(h: *const CHand, k: usize, m: *const Moves, at: *mut V3, feels: *mut V3) -> bool;
+    pub fn hand_onto(h: *const CHand, f: *const CFigure, rest: P, p: P, d: *const Digits, by: *const f32);
+    pub fn hand_ready(name: Text, out: *mut Digits) -> bool;
+    pub fn hand_resting(m: M, f: *const CFigure) -> Digits;
+    pub fn hand_mix(a: *const Digits, b: *const Digits, x: f32) -> Digits;
+    pub fn hand_held_in(d: *mut Digits);
+    pub fn side_hand(m: M, h: *const CHand, by: *const Moves, slots: u32, to: *const CTrs) -> Side;
+    pub fn side_new(m: M, t: List<[V3; 3]>) -> Side;
+    pub fn side_over(s: *const Side, p: V3f, d: V3f, above: f32, most: f32, out: *mut f32) -> bool;
+    pub fn side_far(s: *const Side, p: V3f, most: f32, out: *mut f32) -> bool;
+    pub fn palm_way(word: Text, fingers: bool, left: bool, out: *mut [f64; 3]) -> bool;
+    pub fn palm_eased(h: *const CHeld, arm: V3f) -> CHeld;
+    pub fn palm_held(m: M, f: *const CFigure, rest: P, now: *const CTrs, j: usize, h: *const CHeld, out: *mut CQuat, why: *mut Text) -> bool;
+    pub fn slip_new(m: M, lap: *const Lap, about: V3f, out: *mut Under) -> bool;
+    pub fn slip_beneath(m: M, over: List<V3>, from: V3f, places: List<V3>) -> List<V3>;
+    pub fn slip_lacks(u: *const Under, now: *const CTrs, above: *const CTrs, low: *const CTrs, up: *const CTrs) -> f32;
+    pub fn slip_settle(l: List<Under>, g: P, rest: P);
 }
 pub fn d(x: f64) -> u64 { x.to_bits() }
 pub fn os(x: Option<f64>) -> Opt<f64> { Opt { is: x.is_some(), v: x.unwrap_or(0.) } }
@@ -170,7 +170,7 @@ pub fn keyed(r: &mut Rng, times: usize) -> usize {
     n
 }
 
-fn manner_bits(a: &manner::Manner) -> Vec<u64> {
+pub fn manner_bits(a: &manner::Manner) -> Vec<u64> {
     let o = |x: Option<f64>| x.map_or([0, 0], |x| [1, d(x)]);
     let mut v = vec![d(a.long)];
     v.extend(o(a.stand));
@@ -183,7 +183,7 @@ fn manner_bits(a: &manner::Manner) -> Vec<u64> {
     v.extend([a.arms.is_some() as u64, a.palms as u64, d(a.load), a.before as u64]);
     v
 }
-fn c_manner_bits(a: &CManner) -> Vec<u64> {
+pub fn c_manner_bits(a: &CManner) -> Vec<u64> {
     let o = |x: Opt<f64>| if x.is { [1, d(x.v)] } else { [0, 0] };
     let mut v = vec![d(a.long)];
     v.extend(o(a.stand)); v.extend(a.a.map(d)); v.extend(o(a.narrow)); v.extend(a.b.map(d)); v.extend(o(a.lands)); v.extend(a.c.map(d));
@@ -217,9 +217,9 @@ pub fn a_walk() -> relay_art::recipe::Walk {
     }).clone()
 }
 
-fn row(a: &[f32]) -> Vec<u32> { fs(a) }
-fn word(a: &[u8; 17]) -> String { a.iter().take_while(|x| **x > 0).map(|x| *x as char).collect() }
-fn same_cycle(a: &taken::Cycle, k: &Cycle) {
+pub fn row(a: &[f32]) -> Vec<u32> { fs(a) }
+pub fn word(a: &[u8; 17]) -> String { a.iter().take_while(|x| **x > 0).map(|x| *x as char).collect() }
+pub fn same_cycle(a: &taken::Cycle, k: &Cycle) {
     assert_eq!((a.style.as_str(), a.kind.as_str()), (word(&k.style).as_str(), word(&k.kind).as_str()));
     assert_eq!([a.pace, a.long, a.stand, a.apart, a.toes, a.low, a.seconds].map(b), k.n.map(b), "{} {}", a.style, a.kind);
     assert!(a.at.iter().map(|r| row(r)).eq(k.at.get().iter().map(|r| row(r))), "{} {}", a.style, a.kind);
@@ -266,7 +266,7 @@ pub fn same_hand(what: &str, a: &hand::Hand, k: &CHand) {
         for (i, s) in a.skin.iter().enumerate() { assert_eq!(us(s), k.skin[i].get(), "{what}: finger {d}, skin {i}") }
     }
 }
-fn same_side(what: &str, a: &hand::Side, k: &Side, r: &mut Rng, mid: V3, wide: f32) -> usize {
+pub fn same_side(what: &str, a: &hand::Side, k: &Side, r: &mut Rng, mid: V3, wide: f32) -> usize {
     assert!(a.rim.iter().flatten().map(|x| *x as u8).eq(k.rim.get().iter().copied()), "{what}: rim");
     for i in 0..60 {
         let (p, d, most) = (add(mid, mul(r.v(), wide)), unit(r.v()), wide * r.f());
@@ -355,7 +355,7 @@ pub fn hand_words(r: &mut Rng) -> usize {
     60
 }
 
-fn a_lap(r: &mut Rng, of: usize) -> slip::Lap {
+pub fn a_lap(r: &mut Rng, of: usize) -> slip::Lap {
     let [w, h] = slip::OVER;
     let (round, wide, back) = (0.1 + r.f() * 0.05, 1.5 + r.f() * 1.5, r.below(5) == 0);
     let on = |x: f32, y: f32, out: f32, deep: f32| { let a = (x - 0.5) * wide; [a.sin() * (round + out), y * 0.09 - deep, a.cos() * (round + out) * (1. - 0.1 * y)] };
@@ -410,17 +410,17 @@ pub fn slips(r: &mut Rng, times: usize) -> usize {
 }
 
 // ---- whole walks
-#[repr(C)] #[derive(Clone, Copy)] pub struct CShape { at: V3, ways: [V3; 3], half: [f32; 3], whole: bool, long: f32, ends: [f32; 2] }
-#[repr(C)] #[derive(Clone, Copy)] pub struct COff { is: bool, off: [f32; 2] }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CGrip { pub kind: u32, digits: Digits, open: Digits, held: CTrs, shape: CShape, off: [COff; 5] }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CHold { hand: *const CHand, digits: Digits, has_on: bool, grip: CGrip, joint: usize, follows: bool, name: Text, always: bool }
-#[repr(C)] #[derive(Clone, Copy)] pub struct StandAsk { of: *mut c_void, stand: extern "C" fn(*mut c_void, M, *const CFigure, Text, *mut P, *mut Text) -> bool }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CShape { pub at: V3, pub ways: [V3; 3], pub half: [f32; 3], pub whole: bool, pub long: f32, pub ends: [f32; 2] }
+#[repr(C)] #[derive(Clone, Copy)] pub struct COff { pub is: bool, pub off: [f32; 2] }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CGrip { pub kind: u32, pub digits: Digits, pub open: Digits, pub held: CTrs, pub shape: CShape, pub off: [COff; 5] }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CHold { pub hand: *const CHand, pub digits: Digits, pub has_on: bool, pub grip: CGrip, pub joint: usize, pub follows: bool, pub name: Text, pub always: bool }
+#[repr(C)] #[derive(Clone, Copy)] pub struct StandAsk { pub of: *mut c_void, pub stand: extern "C" fn(*mut c_void, M, *const CFigure, Text, *mut P, *mut Text) -> bool }
 #[repr(C)] #[derive(Clone, Copy)] pub struct WalkHelp { pub near: NearAsk, pub stand: StandAsk, pub threads: u32 }
 extern "C" {
-    fn tread_lay(m: M, f: *const CFigure, c: *mut CClip, w: *const c_void, h: *const WalkHelp, why: *mut Text) -> bool;
-    fn tread_stride(m: M, f: *const CFigure, w: *const c_void, near: NearAsk, out: *mut f64, why: *mut Text) -> bool;
+    pub fn tread_lay(m: M, f: *const CFigure, c: *mut CClip, w: *const c_void, h: *const WalkHelp, why: *mut Text) -> bool;
+    pub fn tread_stride(m: M, f: *const CFigure, w: *const c_void, near: NearAsk, out: *mut f64, why: *mut Text) -> bool;
 }
-fn c_hand(keep: &mut Keep, h: &hand::Hand) -> CHand {
+pub fn c_hand(keep: &mut Keep, h: &hand::Hand) -> CHand {
     let ids = |keep: &mut Keep, v: &[usize]| keep.list(v.iter().map(|x| *x as u32).collect::<Vec<_>>());
     CHand {
         side: h.side, joint: h.joint, rest: trs(&h.rest), ahead: h.ahead, palm: h.palm, thumb: h.thumb, long: h.long, wide: h.wide, k: h.k,
@@ -431,7 +431,7 @@ fn c_hand(keep: &mut Keep, h: &hand::Hand) -> CHand {
         skin: keep.list(h.skin.iter().map(|p| HandPoint { p: p.p, out: p.out, by: p.by.map(|x| SlotBy { slot: x.0, by: x.1 }) }).collect()), tris: keep.list(h.tris.clone()), inside: ids(keep, &h.inside), together: h.together,
     }
 }
-fn c_grip(g: &rig::grip::Grip) -> CGrip {
+pub fn c_grip(g: &rig::grip::Grip) -> CGrip {
     let s = &g.shape;
     CGrip { kind: g.kind as u32, digits: Digits(g.digits), open: Digits(g.open), held: trs(&g.held), shape: CShape { at: s.at, ways: s.ways, half: s.half, whole: s.whole, long: s.long, ends: s.ends }, off: g.off.map(|o| COff { is: o.is_some(), off: o.unwrap_or_default() }) }
 }
@@ -457,7 +457,7 @@ pub extern "C" fn near(of: *mut c_void, name: Text, names: *const Text, n: usize
     let names: Vec<String> = (0..n).map(|i| text(unsafe { *names.add(i) })).collect();
     relay_art::nearest(&text(name), &names.iter().map(String::as_str).collect::<Vec<_>>()).map_or(null(), |s| unsafe { &mut *of.cast::<Helped<'_>>() }.keep.text(s))
 }
-extern "C" fn stand(of: *mut c_void, _: M, _: *const CFigure, s: Text, out: *mut P, why: *mut Text) -> bool {
+pub extern "C" fn stand(of: *mut c_void, _: M, _: *const CFigure, s: Text, out: *mut P, why: *mut Text) -> bool {
     use rig::acting::{play, Play, What};
     let h = unsafe { &mut *of.cast::<Helped<'_>>() };
     let mut c = Clip { fps: 30., frames: vec![h.f.rest()], ..Clip::default() };
@@ -475,7 +475,7 @@ pub fn same_roam(what: &str, a: &rig::roam::Roamed, k: &CRoamed) {
     let said = |r: &CRoamed| (r.under, r.slope.map(b), b3(r.goes), r.has, if r.has[0] { b(r.water) } else { 0 }, if r.has[2] { b(r.stands) } else { 0 }, if r.has[3] { b(r.pit) } else { 0 }, if r.has[1] { b3(r.edge) } else { [0; 3] }, r.away.get().to_vec(), r.borne.get().iter().map(|x| (b(x.from), b(x.to), x.by)).collect::<Vec<_>>(), r.grips.get().iter().map(|x| (x.limb, b(x.from), b(x.to))).collect::<Vec<_>>());
     assert_eq!(said(&a), said(k), "{what}: the ground");
 }
-fn some<T>(r: &mut Rng, one: usize, x: T) -> Option<T> { (r.below(one) == 0).then_some(x) }
+pub fn some<T>(r: &mut Rng, one: usize, x: T) -> Option<T> { (r.below(one) == 0).then_some(x) }
 /// A walk of any kind.
 pub fn any_walk(f: &Figure, r: &mut Rng, long: f64) -> relay_art::recipe::Walk {
     let four = f.joint("forefoot_l").is_some();
@@ -531,33 +531,33 @@ pub fn walks(what: &str, f: &Figure, r: &mut Rng, times: usize) -> [usize; 3] {
 }
 
 // ---- what stands round, ground that is no floor, feet put right
-#[repr(C)] #[derive(Clone, Copy)] pub struct CStage { floored: bool, floor: f32, things: List<*const c_void>, loose: List<usize> }
-#[repr(C)] #[derive(Clone, Copy)] pub struct COffAt { far: f32, out: V3, of: usize }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CLand { tilt: CQuat, scene: bool, things: List<*const c_void>, floored: bool, floor: f32 }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CLay { at: V3, tilt: CQuat }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CHeight { sloped: bool, scene: bool, back: CQuat, over: CLand }
-#[repr(C)] #[derive(Clone, Copy)] pub struct Elsewhere { of: *const c_void, to: extern "C" fn(*const c_void, V3f) -> V3f }
-#[repr(C)] #[derive(Clone, Copy)] pub struct OnAsk { of: *const c_void, on: Option<extern "C" fn(*const c_void, usize) -> f32> }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CStage { pub floored: bool, pub floor: f32, pub things: List<*const c_void>, pub loose: List<usize> }
+#[repr(C)] #[derive(Clone, Copy)] pub struct COffAt { pub far: f32, pub out: V3, pub of: usize }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CLand { pub tilt: CQuat, pub scene: bool, pub things: List<*const c_void>, pub floored: bool, pub floor: f32 }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CLay { pub at: V3, pub tilt: CQuat }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CHeight { pub sloped: bool, pub scene: bool, pub back: CQuat, pub over: CLand }
+#[repr(C)] #[derive(Clone, Copy)] pub struct Elsewhere { pub of: *const c_void, pub to: extern "C" fn(*const c_void, V3f) -> V3f }
+#[repr(C)] #[derive(Clone, Copy)] pub struct OnAsk { pub of: *const c_void, pub on: Option<extern "C" fn(*const c_void, usize) -> f32> }
 extern "C" {
-    fn stage_put(m: M, s: *mut CStage, name: Text, mesh: *const super::mesh::c::CMesh, made: bool);
-    fn stage_moved(m: M, s: *mut CStage, to: Elsewhere, over: bool);
-    fn stage_cut(m: M, s: *mut CStage, at: V3f, to: Elsewhere);
-    fn stage_name(s: *const CStage, of: usize) -> Text;
-    fn stage_from(s: *const CStage, of: usize, p: V3f, most: f32, o: *mut COffAt) -> bool;
-    fn stage_under(s: *const CStage, of: usize, p: V3f, z: *mut f32) -> bool;
-    fn stage_off(s: *const CStage, p: V3f, most: f32, o: *mut COffAt) -> bool;
-    fn ground_scene(m: M, s: *const CStage, names: List<RText>, near: NearAsk, out: *mut CLand, why: *mut Text) -> bool;
-    fn ground_high(g: *const CLand, x: f32, y: f32, top: f32, out: *mut f32) -> bool;
-    fn ground_lay(m: M, g: *const CLand, at: V3f, yaw: CQuat, sole: List<V3>, near: f32, step: f32, goes: bool) -> CLay;
-    fn ground_height(m: M, r: *const CRoamed, s: *const CStage) -> CHeight;
-    fn ground_flatten(h: *const c_void, p: V3f) -> V3f;
-    fn sole_hold(m: M, f: *const CFigure, c: *mut CClip, stands: List<Stand>, way: V3f);
-    fn sole_helpers(m: M, f: *const CFigure, c: *mut CClip);
-    fn sole_eased(m: M, v: List<V3>, wide: usize) -> List<V3>;
-    fn clear_over(f: *const CFigure, c: *mut CClip, line: *const usize, but: usize, on: OnAsk);
-    fn clear_sunk(m: M, f: *const CFigure, p: List<P>, hand: usize, threads: u32, far: *mut f32, when: *mut usize, bone: *mut usize) -> bool;
+    pub fn stage_put(m: M, s: *mut CStage, name: Text, mesh: *const super::mesh::c::CMesh, made: bool);
+    pub fn stage_moved(m: M, s: *mut CStage, to: Elsewhere, over: bool);
+    pub fn stage_cut(m: M, s: *mut CStage, at: V3f, to: Elsewhere);
+    pub fn stage_name(s: *const CStage, of: usize) -> Text;
+    pub fn stage_from(s: *const CStage, of: usize, p: V3f, most: f32, o: *mut COffAt) -> bool;
+    pub fn stage_under(s: *const CStage, of: usize, p: V3f, z: *mut f32) -> bool;
+    pub fn stage_off(s: *const CStage, p: V3f, most: f32, o: *mut COffAt) -> bool;
+    pub fn ground_scene(m: M, s: *const CStage, names: List<RText>, near: NearAsk, out: *mut CLand, why: *mut Text) -> bool;
+    pub fn ground_high(g: *const CLand, x: f32, y: f32, top: f32, out: *mut f32) -> bool;
+    pub fn ground_lay(m: M, g: *const CLand, at: V3f, yaw: CQuat, sole: List<V3>, near: f32, step: f32, goes: bool) -> CLay;
+    pub fn ground_height(m: M, r: *const CRoamed, s: *const CStage) -> CHeight;
+    pub fn ground_flatten(h: *const c_void, p: V3f) -> V3f;
+    pub fn sole_hold(m: M, f: *const CFigure, c: *mut CClip, stands: List<Stand>, way: V3f);
+    pub fn sole_helpers(m: M, f: *const CFigure, c: *mut CClip);
+    pub fn sole_eased(m: M, v: List<V3>, wide: usize) -> List<V3>;
+    pub fn clear_over(f: *const CFigure, c: *mut CClip, line: *const usize, but: usize, on: OnAsk);
+    pub fn clear_sunk(m: M, f: *const CFigure, p: List<P>, hand: usize, threads: u32, far: *mut f32, when: *mut usize, bone: *mut usize) -> bool;
 }
-fn at_of(k: &CStage) -> CStage { *k }
+pub fn at_of(k: &CStage) -> CStage { *k }
 /// What stands about: boxes that lie so and so, a hill, a sheet and one with nothing in it.
 pub fn things(r: &mut Rng, wide: f32) -> Vec<(String, relay_mesh::Mesh, bool)> {
     use relay_mesh::Mesh;
@@ -587,8 +587,8 @@ pub fn stages(keep: &mut Keep, m: M, r: &mut Rng, wide: f32) -> (rig::stage::Sta
     if r.below(4) == 0 { a.loose = vec![1]; k.loose = keep.list(vec![1usize]) }
     (a, keep.one(k).cast_mut())
 }
-extern "C" fn shifted(_: *const c_void, p: V3f) -> V3f { V3f(shift(p.0)) }
-fn shift(p: V3) -> V3 { [p[0] * 0.9 + 0.1, -p[1], p[2] - 0.03] }
+pub extern "C" fn shifted(_: *const c_void, p: V3f) -> V3f { V3f(shift(p.0)) }
+pub fn shift(p: V3) -> V3 { [p[0] * 0.9 + 0.1, -p[1], p[2] - 0.03] }
 pub fn same_stage(what: &str, a: &rig::stage::Stage, k: *const CStage, r: &mut Rng, wide: f32) -> usize {
     let s = at_of(unsafe { &*k });
     assert_eq!((a.floor.map(b), a.things.len(), &a.loose[..]), (s.floored.then(|| b(s.floor)), s.things.n, s.loose.get()), "{what}");
@@ -662,8 +662,8 @@ pub fn grounds(f: &Figure, r: &mut Rng, times: usize) -> usize {
     }
     n
 }
-extern "C" fn half_on(_: *const c_void, i: usize) -> f32 { on(i) }
-fn on(i: usize) -> f32 { [1., 1., 0.6, 0., 1.][i / 7 % 5] }
+pub extern "C" fn half_on(_: *const c_void, i: usize) -> f32 { on(i) }
+pub fn on(i: usize) -> f32 { [1., 1., 0.6, 0., 1.][i / 7 % 5] }
 /// Feet that slide put right, helper bones, hands over what stands there, a hand in the body.
 pub fn feet(what: &str, f: &Figure, r: &mut Rng, times: usize) -> usize {
     let mut n = 0;
@@ -725,8 +725,8 @@ pub fn feet(what: &str, f: &Figure, r: &mut Rng, times: usize) -> usize {
 }
 
 // ---- what is told of a clip
-#[repr(C)] #[derive(Clone, Copy)] pub struct CJson { kind: u8, log: u8, n: usize, p: *const c_void }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CJsonPair { key: *const u8, len: usize, is: CJson }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CJson { pub kind: u8, pub log: u8, pub n: usize, pub p: *const c_void }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CJsonPair { pub key: *const u8, pub len: usize, pub is: CJson }
 pub fn json(j: &CJson) -> serde_json::Value {
     use serde_json::Value as V;
     unsafe {
@@ -740,7 +740,7 @@ pub fn json(j: &CJson) -> serde_json::Value {
         }
     }
 }
-fn json_give(keep: &mut Keep, v: &serde_json::Value) -> CJson {
+pub fn json_give(keep: &mut Keep, v: &serde_json::Value) -> CJson {
     use serde_json::Value as V;
     let t = |keep: &mut Keep, kind: u8, s: String| { let n = s.len(); CJson { kind, log: 0, n, p: keep.text(&s).cast() } };
     match v {
@@ -757,14 +757,14 @@ pub fn same_did(what: &str, a: &Clip, k: &CClip) {
 }
 
 // ---- steps that turn, start, stop, follow a path
-#[repr(C)] #[derive(Clone, Copy)] pub struct TurnPlan { walk: *const c_void, turn: f64, start: P, stop: P, ground: *const CLand }
+#[repr(C)] #[derive(Clone, Copy)] pub struct TurnPlan { pub walk: *const c_void, pub turn: f64, pub start: P, pub stop: P, pub ground: *const CLand }
 extern "C" {
-    fn turning_needed(w: *const c_void) -> bool;
-    fn turning_beats(w: *const c_void) -> f64;
-    fn turning_length(path: List<[f64; 2]>, out: *mut f64, why: *mut Text) -> bool;
-    fn turning_standing(m: M, f: *const CFigure, w: *const c_void, h: *const WalkHelp, out: *mut P, why: *mut Text) -> bool;
-    fn turning_go(m: M, f: *const CFigure, c: *mut CClip, p: *const TurnPlan, h: *const WalkHelp, why: *mut Text) -> bool;
-    fn turning_heading(m: M, f: *const CFigure, c: *mut CClip, out: bool, why: *mut Text) -> bool;
+    pub fn turning_needed(w: *const c_void) -> bool;
+    pub fn turning_beats(w: *const c_void) -> f64;
+    pub fn turning_length(path: List<[f64; 2]>, out: *mut f64, why: *mut Text) -> bool;
+    pub fn turning_standing(m: M, f: *const CFigure, w: *const c_void, h: *const WalkHelp, out: *mut P, why: *mut Text) -> bool;
+    pub fn turning_go(m: M, f: *const CFigure, c: *mut CClip, p: *const TurnPlan, h: *const WalkHelp, why: *mut Text) -> bool;
+    pub fn turning_heading(m: M, f: *const CFigure, c: *mut CClip, out: bool, why: *mut Text) -> bool;
 }
 pub fn turns(what: &str, f: &Figure, r: &mut Rng, times: usize) -> [usize; 3] {
     use rig::{roam::ground::Ground, turning};
@@ -830,8 +830,8 @@ pub fn turns(what: &str, f: &Figure, r: &mut Rng, times: usize) -> [usize; 3] {
 }
 
 // ---- a clip with all that is said of it
-#[repr(C)] #[derive(Clone, Copy)] pub struct CBaked { has_from: bool, from: [f32; 2], more: *const c_void }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CFree { side: usize, by: List<f32> }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CBaked { pub has_from: bool, pub from: [f32; 2], pub more: *const c_void }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CFree { pub side: usize, pub by: List<f32> }
 pub fn full(m: M, keep: &mut Keep, a: &Clip) -> CClip {
     let mut c = keep.clip(a);
     let s = CStage { floored: a.stage.floor.is_some(), floor: a.stage.floor.unwrap_or(0.), things: none(), loose: keep.list(a.stage.loose.clone()) };
@@ -900,30 +900,30 @@ pub fn loose(what: &str, f: &Figure, r: &mut Rng, times: usize) -> usize {
 }
 
 // ---- made livelier, retimed, led into another
-#[repr(C)] #[derive(Clone, Copy)] pub struct EarlierAsk { of: *const c_void, get: extern "C" fn(*const c_void, M, Text, *mut Text) -> *const CClip }
-#[repr(C)] #[derive(Clone, Copy)] pub struct PolishHelp { near: NearAsk, earlier: EarlierAsk, threads: u32 }
-#[repr(C)] #[derive(Clone, Copy)] pub struct AgainAsk { of: *const c_void, at: extern "C" fn(*const c_void, f64) -> f64 }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CProp { name: Text, thing: usize, at: P, by: List<u64>, led: List<CLed> }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CLed { limb: [usize; 3], by: List<f32> }
+#[repr(C)] #[derive(Clone, Copy)] pub struct EarlierAsk { pub of: *const c_void, pub get: extern "C" fn(*const c_void, M, Text, *mut Text) -> *const CClip }
+#[repr(C)] #[derive(Clone, Copy)] pub struct PolishHelp { pub near: NearAsk, pub earlier: EarlierAsk, pub threads: u32 }
+#[repr(C)] #[derive(Clone, Copy)] pub struct AgainAsk { pub of: *const c_void, pub at: extern "C" fn(*const c_void, f64) -> f64 }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CProp { pub name: Text, pub thing: usize, pub at: P, pub by: List<u64>, pub led: List<CLed> }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CLed { pub limb: [usize; 3], pub by: List<f32> }
 #[repr(C)] #[derive(Clone, Copy)] pub struct CWaves([[f32; 3]; 4]);
 extern "C" {
-    fn recipe_way_RPolish() -> *const c_void;
-    fn polish_apply(m: M, f: *const CFigure, c: *mut CClip, p: *const c_void, h: *const PolishHelp, why: *mut Text) -> bool;
-    fn polish_again(m: M, c: *mut CClip, seconds: f64, at: AgainAsk);
-    fn polish_blend(m: M, f: *const CFigure, a: *const CClip, b: *const CClip, much: f32, fps: f32, looped: bool, threads: u32, out: *mut CClip, why: *mut Text) -> bool;
-    fn roamed_back(m: M, r: *const CRoamed, long: f32) -> CRoamed;
-    fn roamed_mirrored(m: M, r: *const CRoamed) -> CRoamed;
-    fn roamed_shown(m: M, f: *const CFigure, c: *const CClip, out: *mut CClip) -> bool;
-    fn roamed_bar(m: M, a: V3f, b: V3f, r: f32) -> super::mesh::c::CMesh;
-    fn roamed_block(m: M, a: V3f, b: V3f) -> super::mesh::c::CMesh;
-    fn chance_new(seed: u64) -> u64;
-    fn chance_roll(d: *mut u64) -> f32;
-    fn chance_waves(d: *mut u64, long: f64, slow: f64, fast: f64) -> CWaves;
-    fn chance_wave(w: *const CWaves, u: f32) -> f32;
-    fn limb_num(m: M, x: f64) -> Text;
+    pub fn recipe_way_RPolish() -> *const c_void;
+    pub fn polish_apply(m: M, f: *const CFigure, c: *mut CClip, p: *const c_void, h: *const PolishHelp, why: *mut Text) -> bool;
+    pub fn polish_again(m: M, c: *mut CClip, seconds: f64, at: AgainAsk);
+    pub fn polish_blend(m: M, f: *const CFigure, a: *const CClip, b: *const CClip, much: f32, fps: f32, looped: bool, threads: u32, out: *mut CClip, why: *mut Text) -> bool;
+    pub fn roamed_back(m: M, r: *const CRoamed, long: f32) -> CRoamed;
+    pub fn roamed_mirrored(m: M, r: *const CRoamed) -> CRoamed;
+    pub fn roamed_shown(m: M, f: *const CFigure, c: *const CClip, out: *mut CClip) -> bool;
+    pub fn roamed_bar(m: M, a: V3f, b: V3f, r: f32) -> super::mesh::c::CMesh;
+    pub fn roamed_block(m: M, a: V3f, b: V3f) -> super::mesh::c::CMesh;
+    pub fn chance_new(seed: u64) -> u64;
+    pub fn chance_roll(d: *mut u64) -> f32;
+    pub fn chance_waves(d: *mut u64, long: f64, slow: f64, fast: f64) -> CWaves;
+    pub fn chance_wave(w: *const CWaves, u: f32) -> f32;
+    pub fn limb_num(m: M, x: f64) -> Text;
 }
-struct Before<'a>(&'a str, *const CClip, std::marker::PhantomData<&'a ()>);
-extern "C" fn before(of: *const c_void, _: M, name: Text, _: *mut Text) -> *const CClip { let b = unsafe { &*of.cast::<Before<'_>>() }; assert_eq!(text(name), b.0); b.1 }
+pub struct Before<'a>(&'a str, *const CClip, std::marker::PhantomData<&'a ()>);
+pub extern "C" fn before(of: *const c_void, _: M, name: Text, _: *mut Text) -> *const CClip { let b = unsafe { &*of.cast::<Before<'_>>() }; assert_eq!(text(name), b.0); b.1 }
 /// All of a clip and all that is said of it.
 pub fn same_whole(what: &str, a: &Clip, k: &CClip) {
     same_clip(what, a, k);
@@ -942,7 +942,7 @@ pub fn same_whole(what: &str, a: &Clip, k: &CClip) {
     let things = unsafe { std::slice::from_raw_parts(if s.things.n == 0 { std::ptr::NonNull::dangling().as_ptr() } else { s.things.p }, s.things.n) };
     for (t, k) in a.stage.things.iter().zip(things) { let (name, mesh, made) = unsafe { let p = k.cast::<(Text, super::mesh::c::CMesh)>(); let p: *const CThing = p.cast(); (text((*p).name), super::mesh::take(&(*p).mesh), (*p).made) }; assert_eq!((t.name.as_str(), t.made), (name.as_str(), made), "{what}"); super::mesh::same(&format!("{what}: {name}"), &t.mesh, &mesh) }
 }
-#[repr(C)] pub struct CThing { name: Text, mesh: super::mesh::c::CMesh, made: bool }
+#[repr(C)] pub struct CThing { pub name: Text, pub mesh: super::mesh::c::CMesh, pub made: bool }
 /// A clip with every kind of thing said of it.
 pub fn said_clip(f: &Figure, r: &mut Rng) -> Clip {
     use rig::roam::{ground::Under, Borne};
@@ -974,8 +974,8 @@ pub fn said_full(m: M, keep: &mut Keep, a: &Clip) -> CClip {
     c.props = List { p: l.p.cast(), n: l.n, cap: l.cap };
     c
 }
-extern "C" fn slower(_: *const c_void, t: f64) -> f64 { slow(t) }
-fn slow(t: f64) -> f64 { t * 0.7 + 0.05 }
+pub extern "C" fn slower(_: *const c_void, t: f64) -> f64 { slow(t) }
+pub fn slow(t: f64) -> f64 { t * 0.7 + 0.05 }
 pub fn polishes(what: &str, f: &Figure, r: &mut Rng, times: usize) -> [usize; 3] {
     use rig::polish::{self, How, Polish};
     let mut keep = Keep::default();
@@ -1043,12 +1043,12 @@ pub fn dice(r: &mut Rng) -> usize {
 }
 
 // ---- what rests on what
-#[repr(C)] #[derive(Clone, Copy)] pub struct CKept { bone: usize, by: List<f32> }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CTouch { parts: List<Text>, start: f32, end: f32, fade: f32, held: List<CKept> }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CKept { pub bone: usize, pub by: List<f32> }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CTouch { pub parts: List<Text>, pub start: f32, pub end: f32, pub fade: f32, pub held: List<CKept> }
 extern "C" {
-    fn touch_lay(m: M, f: *const CFigure, c: *mut CClip, ask: *const CTouch, threads: u32, why: *mut Text) -> bool;
-    fn touch_wrong(m: M, f: *const CFigure, c: *const CClip, threads: u32) -> List<super::rig::RigFinding>;
-    fn touch_carriers(m: M, f: *const CFigure, c: *const CClip, near: f32, threads: u32) -> List<List<[f32; 2]>>;
+    pub fn touch_lay(m: M, f: *const CFigure, c: *mut CClip, ask: *const CTouch, threads: u32, why: *mut Text) -> bool;
+    pub fn touch_wrong(m: M, f: *const CFigure, c: *const CClip, threads: u32) -> List<super::rig::RigFinding>;
+    pub fn touch_carriers(m: M, f: *const CFigure, c: *const CClip, near: f32, threads: u32) -> List<List<[f32; 2]>>;
 }
 /// A clip that lies, kneels or sits about for part of its time, on the floor and on what stands there.
 pub fn low_clip(f: &Figure, r: &mut Rng) -> Clip {
@@ -1116,19 +1116,19 @@ pub fn touches(what: &str, f: &Figure, r: &mut Rng, times: usize) -> [usize; 4] 
 }
 
 // ---- as an eye would have it
-#[repr(C)] pub struct CSeen { f: *const CFigure, c: *const CClip, rest: P, frames: List<P>, walks: bool, near: NearAsk, threads: u32 }
+#[repr(C)] pub struct CSeen { pub f: *const CFigure, pub c: *const CClip, pub rest: P, pub frames: List<P>, pub walks: bool, pub near: NearAsk, pub threads: u32 }
 extern "C" {
-    fn sense_all(m: M, s: *const CSeen, out: *mut List<super::rig::RigFinding>);
-    fn sense_weight(m: M, f: *const CFigure, rest: P, joint: usize) -> f32;
-    fn sense_leans(m: M, f: *const CFigure, c: *const CClip, rest: P, threads: u32) -> List<CLeant>;
-    fn sense_in_hand(m: M, f: *const CFigure) -> List<[usize; 2]>;
-    fn watch_events(m: M, f: *const CFigure, c: *const CClip) -> List<CEvent>;
-    fn watch_moments(m: M, f: *const CFigure, c: *const CClip, many: usize) -> List<f32>;
-    fn watch_timing(m: M, f: *const CFigure, c: *const CClip) -> List<Text>;
-    fn watch_tip(m: M, f: *const CFigure, j: usize, bone: *mut usize, at: *mut V3f) -> bool;
-    fn recipe_way_RExpect() -> *const c_void;
+    pub fn sense_all(m: M, s: *const CSeen, out: *mut List<super::rig::RigFinding>);
+    pub fn sense_weight(m: M, f: *const CFigure, rest: P, joint: usize) -> f32;
+    pub fn sense_leans(m: M, f: *const CFigure, c: *const CClip, rest: P, threads: u32) -> List<CLeant>;
+    pub fn sense_in_hand(m: M, f: *const CFigure) -> List<[usize; 2]>;
+    pub fn watch_events(m: M, f: *const CFigure, c: *const CClip) -> List<CEvent>;
+    pub fn watch_moments(m: M, f: *const CFigure, c: *const CClip, many: usize) -> List<f32>;
+    pub fn watch_timing(m: M, f: *const CFigure, c: *const CClip) -> List<Text>;
+    pub fn watch_tip(m: M, f: *const CFigure, j: usize, bone: *mut usize, at: *mut V3f) -> bool;
+    pub fn recipe_way_RExpect() -> *const c_void;
 }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CLeant { is: bool, far: f32, way: [f32; 2] }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CLeant { pub is: bool, pub far: f32, pub way: [f32; 2] }
 pub fn event_bits(v: &[rig::acting::Event]) -> Vec<(String, u32, Option<u32>, Option<String>)> { v.iter().map(|e| (e.name.clone(), b(e.t), e.long.map(|l| b(l + 0.)), e.bone.clone())).collect() }
 pub fn c_event_bits(v: &List<CEvent>) -> Vec<(String, u32, Option<u32>, Option<String>)> { v.get().iter().map(|e| (text(e.name), b(e.t), (e.long >= 0.).then(|| b(e.long + 0.)), (!e.bone.is_null()).then(|| text(e.bone)))).collect() }
 pub fn senses(what: &str, f: &Figure, r: &mut Rng, times: usize, said: &mut std::collections::BTreeMap<String, usize>) -> usize {
@@ -1193,10 +1193,10 @@ pub fn senses(what: &str, f: &Figure, r: &mut Rng, times: usize, said: &mut std:
 
 // ---- recordings put right
 extern "C" {
-    fn clean_apply(m: M, f: *const CFigure, c: *mut CClip, how: *const c_void, threads: u32, why: *mut Text) -> bool;
-    fn meet_ends(m: M, c: *mut CClip, blend: f64);
-    fn meet_in_place(m: M, f: *const CFigure, c: *mut CClip, why: *mut Text) -> bool;
-    fn recipe_way_RClean() -> *const c_void;
+    pub fn clean_apply(m: M, f: *const CFigure, c: *mut CClip, how: *const c_void, threads: u32, why: *mut Text) -> bool;
+    pub fn meet_ends(m: M, c: *mut CClip, blend: f64);
+    pub fn meet_in_place(m: M, f: *const CFigure, c: *mut CClip, why: *mut Text) -> bool;
+    pub fn recipe_way_RClean() -> *const c_void;
 }
 pub fn cleans(what: &str, f: &Figure, r: &mut Rng, times: usize, said: &mut std::collections::BTreeMap<String, usize>) -> usize {
     use rig::clean::{clean, Clean};
@@ -1247,3 +1247,23 @@ pub fn cleans(what: &str, f: &Figure, r: &mut Rng, times: usize, said: &mut std:
     n
 }
 #[allow(unused)] fn unused(_: &Clip) { let _: *mut c_void = null_mut(); }
+
+const BODIES: &str = include_str!("bodies.star");
+/// Bodies of every kind, each made by the Rust: a few of the recipes', and some said here.
+pub fn bodies() -> &'static Vec<(String, std::sync::Arc<Figure>)> {
+    static ALL: std::sync::OnceLock<Vec<(String, std::sync::Arc<Figure>)>> = std::sync::OnceLock::new();
+    ALL.get_or_init(|| {
+        let e = relay_art::engine::Engine::default();
+        let mut out = Vec::new();
+        let mut take = |file: &str, text: &str| {
+            let t = std::time::Instant::now();
+            let mut r = (*e.recipe(file, text).unwrap_or_else(|e| panic!("{file}: {e}"))).clone();
+            for f in &mut r.figures { f.texture = None }
+            for m in e.figures(None, &r, &[]).unwrap_or_else(|e| panic!("{file}: {e}")) { out.push((format!("{file}, {}", m.figure.name), m.figure)) }
+            println!("{file} in {:.1} s", t.elapsed().as_secs_f64());
+        };
+        take("made.star", BODIES);
+        for f in std::env::var("RIG").unwrap_or("robots.star".into()).split(',').filter(|f| !f.is_empty()) { take(f, &std::fs::read_to_string(format!("recipes/{f}")).expect("a recipe")) }
+        out
+    })
+}

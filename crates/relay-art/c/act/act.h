@@ -1,0 +1,36 @@
+// What a body does in a clip beside its steps: hands that close on things, reaching, gestures, fights. The C of src/rig's grip, holds, whole,
+// grab, act and of acting, to the last bit.
+//
+// As in motion/move.h: whole poses, one a frame; what is made lies in the `Mem` given; calls that may fail answer false and tell why.
+#pragma once
+#include "motion/move.h"
+
+// ---- grip.c: a hand that closes on a thing
+/// What of a thing says that hands go there (`mark:held`): where the first hand goes, on its middle line, and how far that goes on each way.
+typedef struct { V3 at, way; float ends[2], r; } GripHandle;
+/// Something to take hold of, in whatever space it is told in.
+typedef struct { Wall wall; Bvh tree; V3s dots; V3 lo, hi; bool has_handle; GripHandle handle; } GripThing;
+extern const char *const grip_KINDS[7];                                     // as `GripKind` counts them
+bool grip_thing(Mem *m, const Mesh *mesh, GripThing *out);                  // false: it has no surface
+bool grip_far(const GripThing *t, V3 p, float most, float *out);            // how far a point is over its surface, below zero inside; false: past `most`
+static inline V3 grip_middle(const GripThing *t) { return lerp(t->lo, t->hi, 0.5f); }
+V3 grip_place(const GripHandle *h, V3 near, float wide);                    // where a hand so wide goes that is brought to a place
+GripShape grip_shape(Mem *m, const GripThing *t, V3 near, float k, const V3 *told);        // told: the way of the handle, or NULL
+GripShape grip_shape_moved(const GripShape *s, const Trs *by);
+GripKind grip_suits(const GripShape *s, float k);
+typedef struct {
+    bool has_kind; GripKind kind;
+    V3 at;
+    bool has_axis; V3 axis;
+    float roll;                 // turned round the handle by so many degrees, from how it would be
+    bool flip;                  // held the other way round: the thumb toward the other end
+    bool has_up; V3 up;         // the way of it that goes out by the thumb; its longer end when left out
+    Trs now;                    // where the thing is now, from the wrist
+    bool seat;                  // it is laid in the palm; else it stays and the fingers do what they can
+    const Hold *other;          // another hand that is on it already
+} GripAsk;
+Grip grip_close(Mem *m, const Hand *h, const GripThing *t, const GripAsk *ask);
+bool grip_missed(const Grip *g, float k, float *out);                       // how far off the nearest finger is when none touches it
+const char *grip_wrong(Mem *m, const Grip *g, float k);                     // what is wrong with it, short; NULL: nothing
+Trs grip_hand_at(const Hand *h, const Trs *held, const Trs *at);            // where the hand's bone is for a thing that is at `at`
+Trs grip_thing_at(const Hand *h, const Trs *held, const Trs *hand);         // where a thing is that a hand holds, by the hand's bone

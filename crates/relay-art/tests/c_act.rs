@@ -1,0 +1,18 @@
+//! What a body does in a clip in C (`c/act`) beside `src/rig`: bit for bit.
+
+#[path = "c_mesh/both.rs"]
+mod mesh;
+#[path = "c_rig/both.rs"]
+mod rig;
+#[path = "c_motion/both.rs"]
+#[allow(dead_code)]
+mod motion;
+#[path = "c_act/both.rs"]
+mod both;
+
+use motion::{bodies, Rng};
+
+pub fn times(n: usize) -> usize { std::env::var("TIMES").map_or(n, |t| t.parse().unwrap()) }
+
+#[test]
+fn grips() { let (mut r, mut said) = (Rng(21), Default::default()); for (what, f) in bodies() { println!("{what}: {}", both::grips(what, f, &mut r, times(40), &mut said)) } println!("{said:?}") }
