@@ -164,11 +164,11 @@ V3 roll_way(float degrees) {
 }
 
 // ---- a muscle under the skin
-const Strand *strand_new(Mem *m, StrandLine line, float soft) {
-    LIST(Strand, One);
+const FleshStrand *strand_new(Mem *m, StrandLine line, float soft) {
+    LIST(FleshStrand, One);
     One one = {0};
-    PUSH(m, one, (Strand){{0}, soft});
-    Strand *s = &AT(one, 0);
+    PUSH(m, one, (FleshStrand){{0}, soft});
+    FleshStrand *s = &AT(one, 0);
     size_t n = line.n;
     for (size_t i = 0; i < n; i++) {
         const StrandAt *l = &AT(line, i);
@@ -177,7 +177,7 @@ const Strand *strand_new(Mem *m, StrandLine line, float soft) {
     }
     return s;
 }
-float strand_at(const Strand *s, V3 p) {
+float strand_at(const FleshStrand *s, V3 p) {
     float best = FLT_MAX, t = 0.f;
     size_t i = 0, n = s->knots.n;
     for (size_t k = 0; k + 1 < n; k++) {

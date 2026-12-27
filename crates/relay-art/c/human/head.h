@@ -131,10 +131,4 @@ void tress_hang(V3 p, const V3 bones[4], float out[4]);
 /// Only the bodies' own part of the making: that the last few are kept is the caller's (its key: `h` and `more` told as text).
 bool whole_make(Mem *m, const HeadLore *l, const HumanRecipe *h, HumanMores more, unsigned threads, Human *out, const char **why);
 RHumanFace whole_face(Mem *m, const HeadLore *l, const HumanRecipe *h, SkelBones b, unsigned threads);  // where the parts of a face are, without making the body
-/// Whether each thing added to a body has its mirror among them, or is its own in the middle; NULL, or why not. whose: "a human".
-const char *whole_twinned(Mem *m, HumanMores more, const char *whose);
 uint32_t whole_fringe(uint32_t tris);                               // triangles for the strips its brows are in a game, and as many for its lashes
-/// Where each point was in a group, by its very place: a group's number and the point's, the first of those at one place.
-typedef struct { Map3 at; Edges found; } WholeFound;
-WholeFound whole_found(Mem *m, HumanGroups parts);
-static inline const Edge *whole_find(const WholeFound *f, V3 p) { uint32_t i = map_get3(&f->at, p); return i == UINT32_MAX ? NULL : &AT(f->found, i); }

@@ -11,12 +11,12 @@
 /// How wide a limb is at a place along it: outward, inward, ahead and behind its line, how far that line lies outward and ahead of the
 /// bone, and how square it is (2 is an ellipse).
 typedef struct { float at, r[4], off[2], square; } Ring;
-LIST(Ring, Rings);
+LIST(Ring, RingList);
 typedef struct { float r[4], off[2], square; } LimbRow;
 enum { LIMB_STEPS = 40, PATH_KNOTS = 6 };
 typedef struct { V3 a, dir, out, front; float from, to, ends[2]; LimbRow table[LIMB_STEPS + 1]; float most; } Limb;
-/// `out` need not be square to the line. Rings are at metres along it, in order.
-const Limb *limb_new(Mem *m, V3 a, V3 dir, V3 out, Rings rings, const float ends[2]);
+/// `out` need not be square to the line. RingList are at metres along it, in order.
+const Limb *limb_new(Mem *m, V3 a, V3 dir, V3 out, RingList rings, const float ends[2]);
 
 /// A shape alike on both sides, known by how far off it is at the points of a grid over its left half (field::Cast).
 typedef struct { V3 lo; float cell; size_t n[3]; Floats far; } Mold;
@@ -53,11 +53,11 @@ V3 roll_way(float degrees);                                        // straight o
 // ---- strand.rs: a muscle under the skin
 typedef struct { V3 at, side, out; float wide, high, deep; } StrandKnot;
 LIST(StrandKnot, StrandKnots);
-typedef struct { StrandKnots knots; float soft; } Strand;
+typedef struct { StrandKnots knots; float soft; } FleshStrand;
 typedef struct { V3 at, out; float wide, high, deep; } StrandAt;
 LIST(StrandAt, StrandLine);
-const Strand *strand_new(Mem *m, StrandLine line, float soft);
-float strand_at(const Strand *s, V3 p);
+const FleshStrand *strand_new(Mem *m, StrandLine line, float soft);
+float strand_at(const FleshStrand *s, V3 p);
 /// Numbers told at a few places (`n` rows of `wide`), read smoothly between them.
 void strand_curve(const float *rows, size_t n, size_t wide, float x, float *out);
 
@@ -79,15 +79,15 @@ Six flesh_stand_whose(const SkinStand *s, V3 p);
 float flesh_stand_far(const SkinStand *s, V3 p);
 
 // ---- field.rs
-typedef enum { SHAPE_FORM, SHAPE_LIMB, SHAPE_MOLD, SHAPE_STAND, SHAPE_ROLL, SHAPE_PATH, SHAPE_STRAND } ShapeIs;
-typedef struct { ShapeIs is; Form form; const Limb *limb; const Mold *mold; const SkinStand *stand; const Roll *roll; const Path *path; const Strand *strand; } FleshShape;
+typedef enum { SHAPE_FORM, SHAPE_LIMB, SHAPE_MOLD, SHAPE_STAND, SHAPE_ROLL, SHAPE_PATH, SHAPE_STRAND } FleshIs;
+typedef struct { FleshIs is; Form form; const Limb *limb; const Mold *mold; const SkinStand *stand; const Roll *roll; const Path *path; const FleshStrand *strand; } FleshShape;
 static inline FleshShape as_form(Form f) { return (FleshShape){.is = SHAPE_FORM, .form = f}; }
 static inline FleshShape as_limb(const Limb *l) { return (FleshShape){.is = SHAPE_LIMB, .limb = l}; }
 static inline FleshShape as_mold(const Mold *c) { return (FleshShape){.is = SHAPE_MOLD, .mold = c}; }
 static inline FleshShape as_stand(const SkinStand *s) { return (FleshShape){.is = SHAPE_STAND, .stand = s}; }
 static inline FleshShape as_roll(const Roll *r) { return (FleshShape){.is = SHAPE_ROLL, .roll = r}; }
 static inline FleshShape as_path(const Path *p) { return (FleshShape){.is = SHAPE_PATH, .path = p}; }
-static inline FleshShape as_strand(const Strand *s) { return (FleshShape){.is = SHAPE_STRAND, .strand = s}; }
+static inline FleshShape as_strand(const FleshStrand *s) { return (FleshShape){.is = SHAPE_STRAND, .strand = s}; }
 
 typedef enum {
     FLESH_JOIN,             // melted into what there is, `by` far round where they meet

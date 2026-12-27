@@ -17,6 +17,8 @@ mod casts;
 mod parts;
 #[path = "c_human/whole.rs"]
 mod whole;
+#[path = "c_human/figures.rs"]
+mod figures;
 
 use rig::Rng;
 
@@ -70,3 +72,10 @@ fn flesh_laid_on() { assert!(parts::laid(&mut Rng(11), many(40)) > 100_000) }
 
 #[test]
 fn people_made_whole() { assert!(whole::people(&mut Rng(12), many(40)) > 100_000) }
+
+#[test]
+fn people_of_the_recipes() {
+    let mut base = mesh::c::Mem::new();
+    let l = unsafe { heads::skull_lore(&mut *base, 6) };
+    assert!(figures::of_recipes(l, &mut Rng(13)) > 100_000)
+}

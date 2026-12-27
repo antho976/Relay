@@ -394,7 +394,7 @@ bool whole_make(Mem *m, const HeadLore *l, const HumanRecipe *h, HumanMores more
     if (fat) {
         // Fat ones all the way down: a slit from the fork to the feet.
         float wide = (brute ? 0.015f : 0.007f) * s, fork = thigh.c[2] - 0.075f * s;
-        Rings rings = {0};
+        RingList rings = {0};
         PUSH(m, rings, ((Ring){0.f, {wide, wide, 0.22f * s, 0.22f * s}, {0.f, 0.f}, 2.f}));
         PUSH(m, rings, ((Ring){fork, {wide, wide, 0.22f * s, 0.22f * s}, {0.f, 0.f}, 2.f}));
         body_put(&make, as_limb(limb_new(m, v3(0.f, thigh.c[1], fork), v3(0.f, 0.f, -1.f), v3(1.f, 0.f, 0.f), rings, (const float[2]){0.004f * s, 0.004f * s})), flesh_take(0.008f * s), false);

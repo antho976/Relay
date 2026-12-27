@@ -102,7 +102,7 @@ RHumanFace mien_pieces(BodyMake *m, const HumanRecipe *h, SkelBones b) {
     // ---- face, from the brow to the chin
     float chinned = F("chin"), narrow = 0.45f + 0.55f * jaw;
 #define RING(at, x, front, back, sq) (Ring){(at) * cm, {(x) * cm, (x) * cm, (front) * cm, (back) * cm}, {0.f, 0.f}, sq}
-    Rings face_ = {0};
+    RingList face_ = {0};
     PUSH(m->m, face_, RING(0.f, 6.45f, 5.35f, 4.f, 2.2f));
     PUSH(m->m, face_, RING(-Z(-2.0f) + 1.5f, 6.25f + 0.25f * F("cheekbones"), 5.05f, 4.f, 2.3f));
     PUSH(m->m, face_, RING(-Z(-4.5f) + 1.5f, 5.75f * narrow + 0.35f * heavy, 5.35f, 4.f, 2.25f));
@@ -131,7 +131,7 @@ RHumanFace mien_pieces(BodyMake *m, const HumanRecipe *h, SkelBones b) {
     V3 root = P(0.f, -8.45f, 1.1f), foot = P(0.f, -9.15f, tip_z - 0.25f);
     float long_ = len(sub(foot, root)), deep_ = (-9.15f - tip_y) - 0.55f, slim = sqrtf(nw);
     const float wedge[5][3] = {{0.f, 0.80f, 0.42f + 0.10f * hump}, {0.22f, 0.78f, 0.60f + 0.30f * hump}, {0.5f, 0.92f * slim, 0.62f * deep_ + 0.36f * hump}, {0.8f, 1.0f * nw, 0.95f * deep_ + 0.08f * hump}, {1.f, 1.0f * nw, 0.98f * deep_}};
-    Rings nose_ = {0};
+    RingList nose_ = {0};
     for (int i = 0; i < 5; i++) { const float *w = wedge[i]; PUSH(m->m, nose_, ((Ring){w[0] * long_, {w[1] * cm, w[1] * cm, mostf(w[2], 0.3f) * cm, 0.9f * cm}, {0.f, 0.f}, 1.8f})); }
     body_put(m, as_limb(limb_new(m->m, root, sub(foot, root), v3(1.f, 0.f, 0.f), nose_, (const float[2]){0.8f * cm, 0.35f * cm})), flesh_join(0.75f * cm), false);
     body_egg(m, P(0.f, tip_y + 0.75f, tip_z), R3(0.88f * slim, 0.85f, 0.78f), ROT(0., 0., 0.), 0.55f * cm, false);
@@ -610,7 +610,7 @@ MienTeeth mien_teeth(Mem *m, const RHumanFace *f, float fine, bool maw) {
     for (uint32_t i = 0; i <= n; i++) {
         float a = (float)i / (float)n * PI_, r = sinf(a);
         for (uint32_t j = 0; j <= k; j++) {
-            // Rings from its tip to its root, each half way round; a groove down the middle of a thick one.
+            // RingList from its tip to its root, each half way round; a groove down the middle of a thick one.
             float b = (float)j / (float)k * PI_, dip = maw && j == 0 ? 0.16f * r : 0.f;
             PUSH(m, t->at, add(mid, v3(sinf(b) * r * big.c[0] * cm, -cosf(a) * big.c[1] * cm, (cosf(b) * r * big.c[2] - dip) * cm)));
         }

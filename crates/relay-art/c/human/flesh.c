@@ -26,7 +26,7 @@ static float round_off(float p, float q, float w, const float r[3], float n) {
 }
 
 // ---- a limb
-const Limb *limb_new(Mem *m, V3 a, V3 dir, V3 out, Rings rings, const float ends[2]) {
+const Limb *limb_new(Mem *m, V3 a, V3 dir, V3 out, RingList rings, const float ends[2]) {
     LIST(Limb, One);
     One one = {0};
     SIZED(m, one, 1);
@@ -303,10 +303,10 @@ Flesh flesh_across(Mem *m, const Flesh *f) {
         break;
     }
     case SHAPE_STRAND: {
-        LIST(Strand, One);
+        LIST(FleshStrand, One);
         One one = {0};
-        PUSH(m, one, (Strand){{0}, s->strand->soft});
-        Strand *p = &AT(one, 0);
+        PUSH(m, one, (FleshStrand){{0}, s->strand->soft});
+        FleshStrand *p = &AT(one, 0);
         for (size_t i = 0; i < s->strand->knots.n; i++) {
             StrandKnot k = AT(s->strand->knots, i);
             k.at = over_x(k.at); k.side = over_x(k.side); k.out = over_x(k.out);
