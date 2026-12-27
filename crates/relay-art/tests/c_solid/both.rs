@@ -226,3 +226,50 @@ pub fn turned(g: &mut Rng) -> relay_mesh::math::Xf {
     let (at, by) = ([r(-1., 1.), r(-1., 1.), r(-1., 1.)], [r(-180., 180.), r(-180., 180.), r(-180., 180.)]);
     Xf::at_rot(at, by).then_after(&Xf::scale(k))
 }
+
+/// Whether two shapes as the C knows them are built alike: which kinds, and how many share a sculpting.
+fn built(a: &CShape, b: &CShape) -> bool {
+    a.is == b.is && match a.is {
+        6..=15 | 17 => unsafe { built(&*a.of, &*b.of) && (a.is != 17 || super::sculpted::share(a.with.other) == super::sculpted::share(b.with.other)) && (a.is != 6 || a.with.mix.with.get().len() == b.with.mix.with.get().len() && a.with.mix.with.get().iter().zip(b.with.mix.with.get()).all(|(a, b)| built(a, b))) },
+        _ => true,
+    }
+}
+#[repr(C)] struct Placing { xf: [[f64; 4]; 3], grain: u32, box_uv: bool, uvscale: f64, wear_all: f64, offset: bool }
+extern "C" {
+    fn sculpt_is_fine(s: *const CShape, by: *const Makers) -> bool;
+    fn sculpt_said(s: *const CShape) -> bool;
+    fn sculpt_shared(mem: *mut Mem, s: *const CShape, by: u32) -> CShape;
+    fn sculpt_fine(mem: *mut Mem, s: *const CShape, by: *const Makers, out: *mut CShape, tris: *mut u32) -> bool;
+    fn shape_files(mem: *mut Mem, s: *const CShape, more: Option<extern "C" fn(*mut c_void, *const CShape, *mut List<*const c_char>)>, of: *mut c_void, out: *mut List<*const c_char>);
+    fn solid_placed(mem: *mut Mem, m: *mut CMesh, p: *const Placing, asset: *const c_char, index: u32, slot: u32, inner: u32);
+}
+/// What is asked of a shape before it is made.
+pub fn asked(s: &Shape) -> Result<usize, String> {
+    use relay_art::sculpt;
+    let files = Default::default();
+    let (k, by, mut mem) = (told(s), makers(&files, 1), Mem::new());
+    let mem: *mut Mem = &mut *mem;
+    unsafe {
+        if (sculpt::is_fine(s), sculpt::said(s)) != (sculpt_is_fine(&k, &by), sculpt_said(&k)) { return Err("fine or said: they differ".into()) }
+        let mut x = s.clone();
+        sculpt::shared(&mut x, 77);
+        if !built(&told(&x), &sculpt_shared(mem, &k, 77)) { return Err("shared: they differ".into()) }
+        let (mut out, mut tris) = (k, 0);
+        let y = sculpt_fine(mem, &k, &by, &mut out, &mut tris).then_some((out, tris));
+        match (sculpt::fine(s), y) { (None, None) => {} (Some((x, n)), Some((y, k))) if n.unwrap_or(0) == k && built(&told(&x), &y) => {} _ => return Err("fine: they differ".into()) }
+        if !has(s, &|s| matches!(s, Solid::Cloth(_) | Solid::Body(_) | Solid::Model(_))) {
+            let (mut x, mut y) = (vec![], std::mem::zeroed::<List<*const c_char>>());
+            relay_art::solid::files_of(s, &mut x);
+            shape_files(mem, &k, None, std::ptr::null_mut(), &mut y);
+            let y: Vec<String> = y.get().iter().map(|p| said(*p).unwrap()).collect();
+            if x != y { return Err(format!("files: {x:?} and {y:?}")) }
+        }
+    }
+    Ok(1)
+}
+/// A mesh where a part puts it.
+pub fn placed(m: &Mesh, p: &relay_art::recipe::Part, asset: &str, index: u32) -> Result<usize, String> {
+    let x = relay_art::shapes::placed(m.clone(), p, asset, index, 5, 8);
+    let how = Placing { xf: [p.xf.0[0], p.xf.0[1], p.xf.0[2]], grain: p.grain as u32, box_uv: p.uv == relay_art::recipe::Uv::Box, uvscale: p.uvscale, wear_all: p.wear_all, offset: p.offset };
+    ask(|mem, out| { put(mem, m, out); unsafe { solid_placed(mem, out, &how, text(asset), index, 5, 8) }; std::ptr::null() }, &Ok(x))
+}

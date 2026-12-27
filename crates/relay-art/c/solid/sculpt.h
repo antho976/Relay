@@ -93,6 +93,25 @@ void grid_broken(Mem *mem, Grid *g, Bites bites, unsigned threads);
 void grid_run_over(Mem *mem, Grid *g, Runs runs, const Pool *pool, unsigned threads);
 Net grid_net(Mem *mem, Grid *g, bool whole, unsigned threads);
 
+// ---- what a stuff's skin is like (stuff.c): how far each point goes in or out, by where it is and which way it faces
+typedef enum {
+    STUFF_LUMPS,                            // uneven: nothing is flat that was made by hand
+    STUFF_TOOLED,                           // strokes of a chisel, slanting over each flat side
+    STUFF_PITS,
+    STUFF_EATEN,                            // away in patches, their floors uneven: rust
+    STUFF_DENTS,
+    STUFF_CRACKS,                           // `grain`: along that axis (below 0: none); `ends`: more of them towards these two, where `ended`
+    STUFF_GRAIN,                            // wood's, along `grain`: what is hard in it stands out as it wears
+    STUFF_NICKS,                            // bites out of sharp edges, and the edges a little blunt (`soft`)
+    STUFF_RAW                               // rougher where it is broken
+} StuffIs;
+/// What a kind does not name is not read; `size` is how wide a stroke is too.
+typedef struct { StuffIs is; float size, deep, share, soft; int32_t grain; bool ended; float ends[2]; uint32_t seed; } Stuff;
+LIST(Stuff, Stuffs);
+/// How far each point goes the way it faces, and first which way and how far with its edge (none: no point does); and its marks.
+typedef struct { Floats out, low, edge; V3s back; } Moves;
+Moves stuff_moves(Mem *mem, const Net *n, V3s ways, Stuffs of, Sharps sharp, float cell, unsigned threads);
+
 // ---- the whole of it (sculpt.c)
 /// What it needs of the paint: fields worked out at a net's points, `out[k]` as long as it has points (src/sculpt/mod.rs, `numbers`).
 struct SculptNeeds { void *of; Why (*numbers)(void *of, Mem *mem, const Net *n, V3s normals, const struct Field *const *fields, size_t many, float cell, unsigned threads, Floats *out); };
