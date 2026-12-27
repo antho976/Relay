@@ -180,7 +180,7 @@ const char *const groom_WORDS[23][2] = {
     {"pink", "#c4788e"}, {"purple", "#5b3f78"}, {"blue", "#33538c"}, {"teal", "#2f7f8c"}, {"green", "#3f6b48"}
 };
 /// How many bytes the blank at `s` takes, 0 for none: as `trim` has it.
-static size_t blank_at(const char *s, size_t n) {
+size_t groom_blank(const char *s, size_t n) {
     const unsigned char *u = (const unsigned char *)s;
     if (n && (u[0] == ' ' || (u[0] >= 9 && u[0] <= 13))) return 1;
     if (n > 1 && u[0] == 0xc2 && (u[1] == 0x85 || u[1] == 0xa0)) return 2;
@@ -192,10 +192,10 @@ static size_t blank_at(const char *s, size_t n) {
 static size_t word_of(const char *said) {
     char s[40];
     size_t n = 0, end = strlen(said);
-    for (size_t k; (k = blank_at(said, end)); end -= k) said += k;
+    for (size_t k; (k = groom_blank(said, end)); end -= k) said += k;
     for (bool more = true; more;) {
         more = false;
-        for (size_t k = 1; k <= 3 && k <= end; k++) if (blank_at(said + end - k, k) == k) { end -= k; more = true; break; }
+        for (size_t k = 1; k <= 3 && k <= end; k++) if (groom_blank(said + end - k, k) == k) { end -= k; more = true; break; }
     }
     if (end > 32) return 23;
     for (size_t i = 0; i < end; i++) { char c = said[i]; s[n++] = c == '-' || c == '_' ? ' ' : (char)tolower((unsigned char)c); }

@@ -16,6 +16,8 @@ mod hair;
 mod grown;
 #[path = "c_groom/strips.rs"]
 mod strips;
+#[path = "c_groom/calls.rs"]
+mod calls;
 #[path = "c_groom/sways.rs"]
 mod sways;
 
@@ -169,4 +171,11 @@ fn hair_that_swings() {
     }
     println!("{n} answers");
     assert!(n > 100_000);
+}
+/// `groom()` and `hair()` as a recipe says them, and what is told of wrong ones.
+#[test]
+fn calls_of_hair_say_the_same() {
+    let n = calls::same(std::env::var("MANY").map_or(6000, |x| x.parse().unwrap()));
+    println!("{} good, {} wrong", n[0], n[1]);
+    assert!(n[0] > 1500 && n[1] > 1500);
 }
