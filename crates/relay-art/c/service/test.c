@@ -375,6 +375,8 @@ static int bang(void) {
     return built_work(in, 1);
 }
 int main(int argc, char **argv) {
+    // The real card belongs to who works at this machine: none of what is made up here goes to it.
+    setenv("RELAY_ART_GPU", "0", 1);
     if (argc == 2 && !strcmp(argv[1], "worker")) return built_work(0, 1);
     if (argc == 2 && !strcmp(argv[1], "bang")) return bang();
     if (argc != 3) return 2;

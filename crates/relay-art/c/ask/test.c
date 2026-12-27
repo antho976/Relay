@@ -3,17 +3,24 @@
 //   test files <n>    n .glb files spoilt at random: read, or refused with a reason
 //   test jpegs <n>    n JPEG files, most of them spoilt: read, or refused with a reason
 //   test calls <n>    n whole asks of a small recipe, some spoilt, with one thread and with three: the same files, the same words
+//   test card <n>     the asks above that are a picture, each n times by a graphics card that is not there (gpu/fake.h): drawn, going wrong at
+//                     one of its calls and then drawn by the processor as if there were none, stopped in the middle, kept, and two at once
+// The real card is asked for nothing here.
 // run: words 6000
 // run: files 1500
 // run: jpegs 6000
 // run: calls 14
+// run: card 6
 // threads: calls 8
+// threads: card 1
 #include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include "ask/call.h"
 #include "ask/thing.h"
+#include "gpu/fake.h"
 #include "view/folder.h"
 
 #define SAY(...) do { printf(__VA_ARGS__); exit(1); } while (0)
@@ -186,7 +193,7 @@ static uint64_t folder(const char *path, bool gone) {
     if (gone) rmdir(path);
     return h;
 }
-static uint64_t call(const char *root, unsigned threads, const Bytes *ask, size_t which, bool *good) {
+static uint64_t asked_(const char *root, unsigned threads, const Bytes *ask, size_t which, bool *good) {
     Mem m;
     mem_open(&m);
     Maker k = maker(threads);
@@ -224,7 +231,7 @@ static int calls(int n) {
         const char *big = "99999999999";
         bool one, two;
         if (i >= MANY && (memmem(b.p, b.n, big, strlen(big)) || memmem(b.p, b.n, "1e300", 5))) { mem_close(&m); continue; }
-        uint64_t x = call(dir[0], 1, &b, which, &one), y = call(dir[1], 3, &b, which, &two);
+        uint64_t x = asked_(dir[0], 1, &b, which, &one), y = asked_(dir[1], 3, &b, which, &two);
         if (x != y || one != two) SAY("three threads say another thing of %.*s\n", (int)b.n, (const char *)b.p);
         good += one;
         h = (h ^ x) * 1099511628211u;
@@ -237,8 +244,102 @@ static int calls(int n) {
     printf("%d of %d asks answered, %016llx %016llx\n", good, n, (unsigned long long)h, (unsigned long long)a);
     return 0;
 }
+
+// ---- with a card
+/// So many times it is asked whether to stop until it is.
+typedef struct { pthread_mutex_t lock; long left; } Patience;
+static bool ends(void *of) { Patience *p = of; pthread_mutex_lock(&p->lock); bool is = p->left-- <= 0; pthread_mutex_unlock(&p->lock); return is; }
+typedef struct { const char *root; const char *ask; bool fresh, by_hand; Patience *stop; char who[300]; bool good, cached; uint64_t h; } Shown;
+static void *shown(void *of) {
+    Shown *o = of;
+    Mem m;
+    mem_open(&m);
+    Maker k = maker(2);
+    AskTool t = {.root = o->root, .maker = &k.maker, .threads = 2};
+    if (o->stop) t.stop = (Stop){ends, o->stop};
+    const char *ask = ask_say(&m, "%.*s%s%s}", (int)strlen(o->ask) - 1, o->ask, o->fresh ? ",\"fresh\":true" : "", o->by_hand ? ",\"gpu\":false" : "");
+    Json j;
+    JsonWrong w;
+    if (!json_read(&m, ask, strlen(ask), &j, &w)) SAY("%s: %s\n", ask, w.why);
+    Doc *d = ask_render(&m, &t, &j);
+    o->good = !stuff_doc_is(stuff_doc_get(d, "ok"), JSON_FALSE);
+    const Doc *all = stuff_doc_get(d, "pictures"), *one = all ? all->of.p[0].is : d, *who = stuff_doc_get(one, "drawn_by");
+    // Of several the one that the card drew, if there is any.
+    for (size_t i = 0; all && i < all->of.n && who; i++) { const Doc *x = stuff_doc_get(all->of.p[i].is, "drawn_by"); if (x && x->n && x->text[0] == 'g') who = x; }
+    o->cached = stuff_doc_is(stuff_doc_get(one, "cached"), JSON_TRUE);
+    snprintf(o->who, sizeof o->who, "%.*s", who ? (int)who->n : 0, who ? who->text : "");
+    make_close(k.t);
+    mem_close(&m);
+    return NULL;
+}
+static bool begins(const char *a, const char *b) { return !strncmp(a, b, strlen(b)); }
+static void with_card(int n) {
+    enum { PICTURES = 9 };
+    static const VkResult how[3] = {VK_ERROR_OUT_OF_DEVICE_MEMORY, VK_ERROR_DEVICE_LOST, VK_TIMEOUT};
+    char dir[] = "/tmp/art-ask-XXXXXX", at[64];
+    uint32_t s = 21;
+    int wrong = 0, stopped = 0;
+    if (!mkdtemp(dir)) SAY("no folder to be had\n");
+    for (int i = 0; i < PICTURES; i++) {
+        snprintf(at, sizeof at, "%s/%d", dir, i);
+        char star[80];
+        if (mkdir(at, 0777) || snprintf(star, sizeof star, "%s/a.star", at) < 0) SAY("no folder to be had\n");
+        FILE *f = fopen(star, "wb");
+        if (!f || fwrite(RECIPE, 1, sizeof RECIPE - 1, f) != sizeof RECIPE - 1 || fclose(f)) SAY("no file to be had\n");
+        Shown a = {.root = at, .ask = ASKS[i], .fresh = true, .by_hand = true}, b = {.root = at, .ask = ASKS[i], .fresh = true};
+        open_fake(NOTHING, -1, VK_SUCCESS);
+        shown(&a);
+        const uint64_t plain = folder(at, false);
+        if (!a.good || strcmp(a.who, "processor") || fake.calls) SAY("%s: gpu=false is drawn by %s\n", ASKS[i], a.who);
+        // What the processor drew is good for one who did not ask for it, and the card's not for one who wants none.
+        a.fresh = a.by_hand = false; shown(&a);
+        if (!a.cached || strcmp(a.who, "processor")) SAY("%s: the processor's is not taken\n", ASKS[i]);
+        fake.want = 50;
+        shown(&b);
+        const long calls = fake.calls;
+        if (!b.good || strcmp(b.who, "graphics card")) SAY("%s: with a card it is drawn by %s\n", ASKS[i], b.who);
+        a.by_hand = false; shown(&a);
+        if (!a.cached || strcmp(a.who, "graphics card")) SAY("%s: the card's is not taken\n", ASKS[i]);
+        a.by_hand = true; shown(&a);
+        if (a.cached || strcmp(a.who, "processor") || folder(at, false) != plain) SAY("%s: the processor does not draw it anew\n", ASKS[i]);
+        nothing_left();
+        open_fake(NO_CARD, -1, VK_SUCCESS);
+        shown(&b);
+        if (!b.good || !begins(b.who, "processor: there is no graphics card") || folder(at, false) != plain) SAY("%s: with no card it is drawn by %s\n", ASKS[i], b.who);
+        nothing_left();
+        for (int k = 0; k < n; k++) {
+            open_fake(NOTHING, next(&s) % calls, how[k % 3]);
+            fake.want = 50;
+            shown(&b);
+            if (!b.good || (!begins(b.who, "graphics card") && !begins(b.who, "processor: "))) SAY("%s: a card that goes wrong: %s\n", ASKS[i], b.who);
+            if (begins(b.who, "processor: ") && ++wrong && folder(at, false) != plain) SAY("%s: the processor draws it otherwise after a card that went wrong\n", ASKS[i]);
+            nothing_left();
+            open_fake(NOTHING, -1, VK_SUCCESS);
+            fake.want = 50;
+            Patience p = {PTHREAD_MUTEX_INITIALIZER, next(&s) % 40};
+            Shown c = {.root = at, .ask = ASKS[i], .fresh = true, .stop = &p};
+            shown(&c);
+            stopped += !c.good;
+            nothing_left();
+        }
+        // Side by side, over one card.
+        open_fake(NOTHING, -1, VK_SUCCESS);
+        fake.want = 50;
+        pthread_t t[2];
+        Shown two[2] = {b, b};
+        for (int k = 0; k < 2; k++) { two[k].ask = ASKS[(i + k) % PICTURES]; if (pthread_create(&t[k], NULL, shown, &two[k])) SAY("no thread\n"); }
+        for (int k = 0; k < 2; k++) { pthread_join(t[k], NULL); if (!two[k].good || strcmp(two[k].who, "graphics card")) SAY("%s: beside another it is drawn by %s\n", two[k].ask, two[k].who); }
+        nothing_left();
+    }
+    folder(dir, true);
+    if (n > 3 && (!wrong || !stopped)) SAY("%d went wrong, %d were stopped\n", wrong, stopped);
+    if (getenv("SAY")) fprintf(stderr, "%d of %d went to the processor, %d were stopped\n", wrong, n * PICTURES, stopped);        // by how fast it went
+    printf("%d pictures: the card, one that goes wrong, none, and two at once\n", PICTURES);
+}
 int main(int argc, char **argv) {
     if (argc < 3) return 2;
     int n = atoi(argv[2]);
+    if (!strcmp(argv[1], "card")) { unsetenv("RELAY_ART_GPU"); with_card(n); return 0; }
+    setenv("RELAY_ART_GPU", "0", 1);
     return !strcmp(argv[1], "words") ? words(n) : !strcmp(argv[1], "jpegs") ? jpegs(n) : !strcmp(argv[1], "files") ? files(n) : !strcmp(argv[1], "calls") ? calls(n) : 2;
 }

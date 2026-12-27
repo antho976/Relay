@@ -62,6 +62,7 @@ typedef struct {
     const PlumeKeep *keep;       // of smoke that was made before; or NULL
     unsigned threads;
     Stop stop;
+    void *shelf;                 // the GrainShelf that fine tiles are of, for the graphics card; or NULL
 } DrawKit;
 LIST(Print, Prints);
 typedef struct {

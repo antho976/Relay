@@ -178,7 +178,7 @@ static Tree *stop(Server *v, Mem *m, const Tree *req, int fd) {
     jot_set(m, a, "ok", jot_bool(m, true));
     jot_set(m, a, "stopping", jot_bool(m, true));
     jot_set(m, a, "left", service_calls(v->s, m));
-    jot_set(m, a, "card", jot_words(m, jot_t("not in use")));
+    jot_set(m, a, "card", jot_words(m, jot_t(service_rest(v->s))));
     jot_set(m, a, "id", jot_copy(m, jot_get(req, "id")));
     say(fd, a);
     quit(v);

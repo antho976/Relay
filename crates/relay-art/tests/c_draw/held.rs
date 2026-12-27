@@ -28,7 +28,7 @@ pub struct Body {
 }
 #[repr(C)] pub struct CModel { name: Name, pub mesh: c::CMesh, pub mats: List<Name>, pub named: List<Name>, parts: List<Name>, pub joints: List<Name>, clips: List<CClip>, pub thing: bool, poses: bool, pub of: P, pub body: *const Body }
 #[repr(C)] struct CGiven { model: *const CModel, combed: *const CModel, mats: List<c::Material>, ask: CThing, put: [[f64; 4]; 3], beside: bool, carried: P, place: Option<extern "C" fn(P, f32) -> [[f64; 4]; 3]>, many: List<c::Twin> }
-#[repr(C)] struct Kit { star: *mut c_void, tables: P, keep: P, threads: u32, stop: P, stop_of: P }
+#[repr(C)] struct Kit { star: *mut c_void, tables: P, keep: P, threads: u32, stop: P, stop_of: P, shelf: P }
 #[repr(C)] #[derive(Clone, Copy)] pub struct CTook { m: S, rest: [u64; 40] }
 #[repr(C)] struct CDrawn { print: c::Print, has_glow: bool, has_relief: bool, glow: c::Print, relief: c::Relief, sheet: P, film: List<c::Print>, report: P, took: CTook }
 #[repr(C)] struct JsonOut { m: S, to: List<u8>, pretty: bool, first: bool, keyed: bool, deep: u32 }
@@ -133,7 +133,7 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
     let mut why: *const c_char = std::ptr::null();
     let t = std::time::Instant::now();
     let good = unsafe {
-        let kit = Kit { star: star_open(mm, std::ptr::null()), tables: (tables() as *const c::Tables).cast(), keep: std::ptr::null(), threads, stop: std::ptr::null(), stop_of: std::ptr::null() };
+        let kit = Kit { star: star_open(mm, std::ptr::null()), tables: (tables() as *const c::Tables).cast(), keep: std::ptr::null(), threads, stop: std::ptr::null(), stop_of: std::ptr::null(), shelf: std::ptr::null() };
         draw_ask(mm, &kit, g.as_ptr(), g.len(), f.as_ptr(), f.len(), &a, w.as_ref().map_or(std::ptr::null(), |w| w), fl.as_ref().map_or(std::ptr::null(), |w| w), &mut out, &mut why)
     };
     TOOK.lock().unwrap()[1] += t.elapsed().as_secs_f64();

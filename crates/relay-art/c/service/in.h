@@ -31,6 +31,8 @@ struct Service {
     pthread_mutex_t kept_lock;
     KeptThing *kept, *oldest;                    // the last used first
     size_t held, keep, entries, hits, misses;
+    pthread_mutex_t rests;                  // of `card`: how the graphics card was left, once the end has begun
+    const char *card;
     pthread_mutex_t records, shows;         // one export writes what was accepted at a time, one call what is shown
 };
 
