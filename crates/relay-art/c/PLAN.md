@@ -47,7 +47,7 @@ Waves follow each other without waiting for a word; what the user is asked is on
 | 2 | props: solids, models, ornament, all of the textures, the recipe and what it calls; vehicles and fluids beside them, as they lean on little | done, gate passed 27 Dec: every asset of props from its recipe to its files by the C alone, byte for byte (tests/c_whole.rs), whole recipes clean under the address and the unwritten checker |
 | 3 | pictures: render, fx, effects, review's looking | the path tracer, fx and effects are in; asks and review at work |
 | 4 | bodies: rig, cloth, groom, hide, forge, motion | skeletons, human bodies, beasts, forge and cloth are in; movement, what is worn, hair, a recipe's figures at work |
-| 5 | worlds, places, physics, mechanisms; checks, service, daemon, mcp; the graphics card | worlds and rooms, physics and mechanisms, the tool round it at work; the graphics card not begun |
+| 5 | worlds, places, physics, mechanisms; checks, service, daemon, mcp; the graphics card | worlds and rooms, physics and mechanisms, the tool round it at work; the graphics card draws |
 | 6 | the whole tool against the whole tool: every recipe, every test; then the switch, on the user's word | |
 
 ## Comparing (against.sh, key/)
@@ -91,6 +91,7 @@ What planted bugs showed (27 Dec): reading a freed list and reading leftovers in
 | fx: the effects of a picture and what a game gets of them; of render the air, covers, water, flames, a sky told to an engine | 8,245 (with the parts for the graphics card, which are not here) | fx/, render/volume, cover, water, flame, opts, aloft; effect/read, keep | 46 effects of the repository and some hundreds made up, by every number and 1.8 million rays; films and pictures by the byte; 24 airs, 457 covers, 305 waters, 600 skies told, 550 million numbers of kept smoke | clean | of the Rust's time, the PC busy: effects made 42 to 47 % on one thread, 45 to 49 % on eight; the air lit 54 to 78 %; covers and water not read |
 | world, room, place: trees, plants, rocks, land, water, kits, houses, Gothic, castles, ruins, props; furniture and rooms in four styles with their stuffs; places: what lies where, its sun, what is told, what an engine gets | 18,554 (src/world, src/place, star_place.rs) | world/, room/, place/, call/place.c | every shape the recipes ask of them and some 8,700 made up ones (2,500 million numbers), 5,040 stuffs, 99,000 wrong uses of calls, 6 places of the recipes and 227 made up ones (570,000 things put), one sky's files, bit for bit | clean | one thread, on a busy PC: land 93 % of the Rust's time, trees 46 %, the rest 36 to 62 %; places 72 to 105 %. Eight threads (two runs): land 58 and 66 %, trees 28 %, rocks 49 %, water 55 %. A castle on a rock was not told apart from the rock, which the Rust hands in |
 | hide, graft, beast: a skin's lines, veins, scars, spots, stains and drawings; horns, maws, eyes and crusts put on a body; the twelve kinds of beast, their hides, coats, what is strewn on them, their flight; `f.skin`, `ink`, `stain`, `maw`, `eye`, `crust`, `horn`, `fat`, `forge.beast`, a beast's looks | 9,670: src/hide, rig/graft, rig/beast but for motion.rs's strides, star_beast, star_flesh | hide/, graft/, beast/, call/flesh, beast, lists | every kind of mark, stain and drawing at places all over three bodies (1,663 million numbers on one of them alone), 72 graftings on six bodies, 72 beasts whole with sliders at random and 480 plans and heads, hides asked and strewn on for all twelve (93 million), 600 flights, 74,500 calls good and wrong; marked skins and beasts' coats as whole pictures, bit for bit | clean | of the Rust's time, the PC busy: marks 55 to 62 % on one core, 50 to 118 % on many; grafts 73 %; beasts 86 % and 94 % |
+| gpu: the same pictures by the graphics card: Vulkan, memory, trees, programs, what a scene is as lists, all passes | 3,092 of src/render/gpu, and wgpu; the 6,097 of WGSL stay as they are, made into SPIR-V beforehand | gpu/, other/vulkan (headers) | ROW |
 | make, flat, art: a recipe into its files, outlines cut and grown, the program | build.rs, gltf.rs, what props need of engine.rs, mem.rs, cache.rs | make/, flat/, art/ | home, textures, sculpt, modelling (5 of 6 assets), 23 made to try every way, 273 single calls: every .glb and picture byte for byte; ten makings on eight threads the same | clean; 149 files of whole recipes made under the address and the unwritten checker, the same files | of the Rust's time, two threads each, busy PC: home 79 %, textures 39 %, sculpt 62 % |
 
 Where mesh is not the Rust, on purpose: a mesh with places that are not there is refused by `mesh_wrong` (the Rust stops at it); a face of
@@ -174,6 +175,16 @@ kept picture by picture (the Rust keeps a whole effect's facts.json too). Not he
 what goes to the graphics card, mod.rs's text for the reader. Still to be joined, by whoever writes draw.rs: `FxGlows` to the `SceneGlows` of
 render/scene.h (FxCharred to Charred, FxPin to V3[2]).
 
+Where gpu is not the Rust, on purpose: it asks Vulkan 1.3 itself (libvulkan.so.1, opened with dlopen), so a driver older than that is "there is no
+graphics card"; what wgpu saw to is in vk.c: lists begin as noughts, a barrier stands before every step, sizes are held to the card's, no wait
+is longer than 20 s. A list is always known by what is in it (the Rust remembers where one lay, too, which is only faster). It does not say
+"waits for the graphics card" while it waits. The programs a driver made are kept where `gpu_keep_in` says, in a format of the C's own. Told no,
+where the Rust goes on or stops: a picture of no size, samples that come to no end. A hook nobody opened is a no in words, and the processor
+draws. The programs themselves are the Rust's shaders as wgpu gives them to the card, in gpu/spirv/ with the hash of the WGSL each is of:
+`c/against.sh spirv` says when they are not those of the WGSL any more. Handed in: all lists of gpu.h; gpu/told.h, fx.h (`fx_told`) and far.h
+(`far_told`) make them of what the C has, hair with `hair_combs`. Whoever writes draw.rs calls `gpu_rest` before the program ends another way
+than by `exit` or main's return.
+
 Where world, room and place are not the Rust, on purpose: how steep a land is is summed in two halves, as the Rust does on one thread (its sum over
 threads differs in the last bits); a room's piece of a size of 0 or less, or over 1,000 m, an age or fill outside 0 to 1 and an `open` that is
 no number are refused; so is a ruin that says of fewer things than it has whether they are brittle (the Rust stops). The last lands and castles are
@@ -201,6 +212,13 @@ A disk that is full, a folder that may not be written in: the file's name and th
 - recipe and call on eight threads, 81 to 243 % on a busy PC: read again; look first whether the test has the Rust answer for a part.
 
 ## Later (ideas, not now)
+- The card's programs without the Rust: today naga makes SPIR-V of src/render/gpu/wgsl for tests/c_spirv.rs, which keeps it in gpu/spirv/. Once there is
+  no Rust the shaders are to be written in GLSL (`GL_EXT_ray_query`, `GL_EXT_buffer_reference` is not needed) and made by `glslc --target-env=vulkan1.3
+  -fshader-stage=compute`, which is on this PC (package shaderc) and is a tool of whoever builds, as the compiler is; what is built is kept beside its hash as now. File by file: a
+  shader's pictures by the old words against those by the new. The bits will not all stay: another compiler orders sums otherwise, and naga
+  puts checks round each list and each loop that GLSL leaves out (the card's robustBufferAccess2 stays on).
+- VK_LAYER_KHRONOS_validation is not installed here. With it, `RELAY_ART_GPU_CHECK=1 c/against.sh gpu` has all that is asked of Vulkan looked at; until
+  then gpu/test.c's own card, which is not there, looks at barriers, ends of lists and what is let go of.
 - Of two beasts painted in one stuff the places keep what the first said (`Batch.hides` goes by the row alone). The same in both.
 - `Bvh::ray` and `meets` given `f32::MAX` as the limit go through the whole tree where nothing is met: a box that is missed is
   "at" f32::MAX, which is not past the limit. 340 us a ray in place of under one, at 30,000 triangles. The same in both; the Rust could have it mended too.

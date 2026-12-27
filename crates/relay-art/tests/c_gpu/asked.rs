@@ -1,6 +1,6 @@
 //! Pictures as they are asked for, by the card: `src/render/draw.rs` and `calls.rs` are read once more, as parts of this test (c_gpu.rs), and
 //! what they give the card is drawn by the C too. As tests/c_render/asked.rs does for the processor.
-use crate::both::{BY_HAND, DRAWN, NOW, REFUSED};
+use crate::both::{BY_HAND, DRAWN, LATE, NOW, REFUSED, WHOLE};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering::Relaxed;
@@ -29,10 +29,10 @@ impl Room {
 }
 fn all(name: &str, asks: Vec<Value>) {
     let r = Room::new(name);
-    let was = (DRAWN.load(Relaxed), REFUSED.load(Relaxed), BY_HAND.load(Relaxed));
+    let was = (DRAWN.load(Relaxed), REFUSED.load(Relaxed), BY_HAND.load(Relaxed), WHOLE.load(Relaxed), LATE.load(Relaxed));
     let only = std::env::var("ONLY").unwrap_or_default();
     for a in asks { if a.to_string().contains(&only) { let t = std::time::Instant::now(); let what = a.to_string(); r.ask(a); if t.elapsed().as_secs() > 5 { println!("{what}: {:.0?}", t.elapsed()) } } }
-    println!("{name}: {} pictures asked of the card, {} of them refused by both, {} drawn by the processor", DRAWN.load(Relaxed) - was.0, REFUSED.load(Relaxed) - was.1, BY_HAND.load(Relaxed) - was.2);
+    println!("{name}: {} pictures asked of the card, {} of them refused by both, {} drawn by the processor; {} of them the same in every layer and number, {} with no time left", DRAWN.load(Relaxed) - was.0, REFUSED.load(Relaxed) - was.1, BY_HAND.load(Relaxed) - was.2, WHOLE.load(Relaxed) - was.3, LATE.load(Relaxed) - was.4);
 }
 
 const THINGS: &str = r##"
@@ -88,5 +88,13 @@ pub fn films() {
         json!({"of": "SK_Arm", "video": {"fps": 6, "clip": "Swing"}, "size": [64, 36], "samples": 4, "out": "arm.mp4"}),
         json!({"of": "SM_Block", "video": {"seconds": 1, "fps": 6}, "size": [64, 36], "samples": 4, "effects": [{"kind": "flame", "at": [0.5, 0, 0]}], "out": "flame.mp4"}),
         json!({"of": "SM_Block", "video": {"seconds": 0.5, "fps": 6}, "size": [64, 36], "samples": 4, "sky": {"kind": "fair", "air": "misty"}, "out": "sky.mp4"}),
+    ]);
+}
+/// No time left: what has to be drawn all the same.
+pub fn late() {
+    all("late", vec![
+        json!({"of": "SM_Block", "seconds": 0.05, "samples": 256, "noise": 0.0001}),
+        json!({"of": "SM_Block", "seconds": 0.05, "samples": 256, "noise": 0.0001, "sky": "fair", "size": [128, 72]}),
+        json!({"of": [{"of": "SK_Arm", "clip": "Swing", "time": 0.4}], "seconds": 0.05, "samples": 256, "noise": 0.0001, "shutter": 0.5, "effects": [{"kind": "orb"}]}),
     ]);
 }

@@ -45,7 +45,10 @@ pub fn c(job: &Job, mem: &mut Mem, k: &mut Keep, q: &mut lists::Keep) -> Result<
         stop: std::ptr::null(), threads: 2,
     };
     let (mut out, mut w): (CDone, _) = unsafe { (std::mem::zeroed(), [0u8; 240]) };
-    if unsafe { gpu_film(mem, &j, &mut out, &mut w) } { Ok(out) } else { Err(why(&w)) }
+    let t = std::time::Instant::now();
+    let drawn = unsafe { gpu_film(mem, &j, &mut out, &mut w) };
+    TOOK[1].fetch_add(t.elapsed().as_micros() as usize, std::sync::atomic::Ordering::Relaxed);
+    if drawn { Ok(out) } else { Err(why(&w)) }
 }
 
 /// What lies in the lists a picture is drawn from, the Rust's beside the C's.
@@ -74,6 +77,11 @@ pub static NOW: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 pub static BY_HAND: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 pub static LISTED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 pub static DRAWN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+/// Of how many each layer and number was held, and how many of these had no time left.
+pub static WHOLE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+pub static LATE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+/// Microseconds, by the Rust and by the C.
+pub static TOOK: [std::sync::atomic::AtomicUsize; 2] = [const { std::sync::atomic::AtomicUsize::new(0) }; 2];
 pub static REFUSED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 pub static LAST: std::sync::LazyLock<std::sync::Mutex<rust::render::shoot::Film>> = std::sync::LazyLock::new(Default::default);
@@ -96,7 +104,12 @@ pub fn film(job: &Job) -> Result<Done, String> {
         unsafe { gpu_keep_in(at.as_ptr()) }
     });
     let own = unsafe { gpu_hold(std::ptr::null(), &mut w) };
+    // Time that was over before they began stops both at the same place, and time that is not over yet stops none.
+    let over = |u: &std::time::Instant| *u <= std::time::Instant::now();
+    let late = job.shot.until.as_ref().is_some_and(over);
+    let t = std::time::Instant::now();
     let r = rust::render::gpu::film(job);
+    TOOK[0].fetch_add(t.elapsed().as_micros() as usize, Relaxed);
     if std::env::var_os("TWICE").is_some() { if let (Ok(a), Ok(b)) = (&r, &rust::render::gpu::film(job)) { alike(&format!("{what}, the Rust twice"), a, b) } }
     if let Ok(a) = &r { *LAST.lock().unwrap() = a.film.clone() }
     let (mut mem, mut k, mut q) = (Mem::new(), Keep::default(), lists::Keep::default());
@@ -114,7 +127,7 @@ pub fn film(job: &Job) -> Result<Done, String> {
                 lists(&what, &mut held);
                 panic!("{what}: {} of {} pixels are otherwise, though it is drawn from the same lists; the first {:?} is {:?} by the Rust and {:?} by the C", d.len(), a.film.light.len(), [d[0] % a.film.size[0], d[0] / a.film.size[0]], a.film.light[d[0]], b.film.light.get()[d[0]]);
             }
-            if job.shot.until.is_none() { scenes::film(&what, &a.film, &b.film, false) }
+            if late || !job.shot.until.as_ref().is_some_and(over) { scenes::film(&what, &a.film, &b.film, false); WHOLE.fetch_add(1, Relaxed); if late { LATE.fetch_add(1, Relaxed); } }
             let notes: Vec<String> = b.notes.get().iter().map(|p| unsafe { std::ffi::CStr::from_ptr(*p) }.to_str().unwrap().into()).collect();
             assert_eq!(a.notes, notes, "{what}: notes");
             same!(a.moves, b.moves, "{what}: whether it moves");
