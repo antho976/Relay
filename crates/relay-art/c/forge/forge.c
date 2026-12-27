@@ -1,0 +1,76 @@
+// src/forge/mod.rs in C: a thing's stuffs, and the mesh of the part that is of one of them.
+#include "forge/in.h"
+#include "forge/forge.h"
+
+static const char *const SWORD[] = {"Blade", "Steel", "Grip", "Wire", "Brass"}, *const FITTING[] = {"Iron", "Brass"},
+    *const SCABBARD[] = {"Scabbard", "Brass", "Strap", "Thread", "Blade", "Steel", "Grip", "Wire"};
+
+/// Its stuffs by name, whether there is anything of them or not.
+static size_t names(const RForgedThing *t, const char *const **out) {
+    switch (t->is) {
+    case FORGED_THING_SWORD: *out = SWORD; return COUNT(SWORD);
+    case FORGED_THING_SCABBARD: *out = SCABBARD; return t->scabbard->holds ? COUNT(SCABBARD) : 4;
+    case FORGED_THING_FITTING: *out = FITTING; return COUNT(FITTING);
+    case FORGED_THING_CHIMNEY: *out = LAMP_MATS; return 2;
+    case FORGED_THING_GAUGE: return gauge_mats(&t->gauge, out);
+    default: return 0;
+    }
+}
+
+static bool there(const RForgedThing *t, const char *n) {
+    if (t->is == FORGED_THING_SWORD) return strcmp(n, "Wire") || IS(t->sword->wrap, "wire");
+    if (t->is == FORGED_THING_SCABBARD) {
+        const RScabbard *c = t->scabbard;
+        switch (WHICH(((Text){n, strlen(n)}), "Strap", "Thread", "Blade", "Steel", "Grip", "Wire")) {
+        case 0: return !IS(c->hang, "none");
+        case 1: return IS(c->hang, "hanger");
+        case 2: case 3: case 4: return c->holds;
+        case 5: return c->holds && IS(c->sword.wrap, "wire");
+        default: return true;
+        }
+    }
+    return true;
+}
+
+ForgeMats forge_mats(Mem *m, const RForgedThing *t) {
+    ForgeMats out = {0};
+    if (t->is == FORGED_THING_WOOD) {
+        bool has[2]; size_t n = wood_boards(m, t->wood, has);
+        for (size_t i = 0; i < n; i++) PUSH(m, out, (ForgeMat){(uint8_t)i, "Wood"});
+        for (size_t i = 0; i < 2; i++) if (has[i]) PUSH(m, out, (ForgeMat){(uint8_t)(n + i), FITTING[i]});
+        return out;
+    }
+    const char *const *all = NULL; size_t n = names(t, &all);
+    for (size_t i = 0; i < n; i++) if (there(t, all[i])) PUSH(m, out, (ForgeMat){(uint8_t)i, all[i]});
+    return out;
+}
+
+const char *forge_hangs(const RForgedThing *t) {
+    return t->is == FORGED_THING_SCABBARD && !IS(t->scabbard->hang, "none") ? "scabbard" : NULL;
+}
+
+const char *forge_make(Mem *m, const RForged *f, const ForgeNeeds *by, Mesh *out) {
+    const RForgedThing *t = &f->what;
+    Loft o[9]; for (size_t i = 0; i < COUNT(o); i++) o[i] = loft_new(m);
+    const char *const *all = NULL; size_t n = names(t, &all), part = f->part;
+    switch (t->is) {
+    case FORGED_THING_WOOD: {
+        Loft k = wood_part(m, t->wood, part);
+        if (loft_none(&k)) return "there is no such board in it";
+        *out = loft_mesh(&k, by->threads);
+        return NULL;
+    }
+    case FORGED_THING_SWORD: blade_parts(t->sword, o); break;
+    case FORGED_THING_SCABBARD: blade_scabbard(t->scabbard, o); loft_add(&o[1], &o[8], loft_places(&o[8])); break;        // one stuff, one part: its brass and the sword's
+    case FORGED_THING_FITTING: fit_parts(&t->fitting, o); break;
+    case FORGED_THING_CHIMNEY: lamp_parts(&t->chimney, o); break;
+    case FORGED_THING_GAUGE: gauge_parts(&t->gauge, by, o); break;
+    default: return "not in C yet";
+    }
+    if (part >= n) return "no such part";
+    if (loft_none(&o[part])) return "there is nothing of it in that stuff";
+    *out = loft_mesh(&o[part], by->threads);
+    const char *stuff = there(t, all[part]) ? all[part] : "", *mark = !strcmp(stuff, "Blade") ? "mark:ground" : t->is == FORGED_THING_GAUGE && (!strcmp(stuff, "Ink") || !strcmp(stuff, "White")) ? "mark:print" : NULL;
+    if (mark) mesh_set(m, out, mark, BY_POINT, &(Data){.kind = OF_F32, .f32 = FLOATS(out->at.n, i, 1.f)});
+    return NULL;
+}
