@@ -502,7 +502,20 @@ fn wrong_uses_of_cloth() {
     let (large, all): (Vec<_>, Vec<_>) = all.into_iter().partition(|x| huge(&x.1));
     for (n, t) in &large { assert!(c(t).is_err(), "{n} runs in C") }
     println!("{} ask for more cloth than there is room for, told in C", large.len());
-   hold(all, "wrong uses of cloth")
+    // A hole ten kilometres away makes the ground so wide, whatever the sheet is: the Rust lays the sheet, the C says it is too much.
+    for (far, large) in [(9990, false), (10010, true)] {
+        let t = format!("{BEFORE}keep(cloth.sheet([(0, 0), (.6, 0), (.6, .4), (0, .4)], holes=[[({far}, 0), ({far}.1, 0), ({far}, .1)]], lay=lambda u, v: (u, v, 1), pin=\"corners\", step=.2))\n");
+        match c(&t) { Ok(_) => assert!(!large, "a hole {far} m away runs in C"), Err(e) => assert!(large && e.3.contains("is more points"), "a hole {far} m away: {}", e.3) }
+        if !large { assert!(apart(&t).is_none(), "a hole {far} m away: {:?}", apart(&t)) }
+    }
+    // What another is made from stays as it was, whichever of the two is kept first.
+    let mut all = all;
+    for on in ["cloth.wear(\"shirt\", on=h)", "cloth.wear(\"dress\", on=h, torn=.3)", "cloth.skirt(on=h, tiers=2)", "cloth.frill(\"cuff\", on=h)"] {
+        for more in ["frill(\"hem\", tiers=2)", "row(\"star4\", n=5)", "row(solid.ball(.01), \"waist\")", "ribbon(along=\"hem\", w=.02)", "at((0, 0, 1))", "scale(2)"] {
+            for keep in ["keep(x)\nkeep(y)", "keep(y)\nkeep(x)", "keep(y)\nkeep(z)\nkeep(x)"] { all.push((format!("{on} and its {more}, {keep:?}"), format!("{BEFORE}h = Figure(\"SK_H\").human()\nx = {on}\ny = x.{more}\nz = x.{more}\n{keep}\nkeep(1)\n"))) }
+        }
+    }
+    hold(all, "wrong uses of cloth")
 }
 /// Every garment by every word for it, of every rank, with each thing a tailor may put on it said to be there, not to be there, or in a colour.
 #[test]
