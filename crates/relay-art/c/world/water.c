@@ -95,7 +95,7 @@ static void stretch_put(Sheet *s, const Ground *g, const Course *c, Stretch *q, 
         q->rows++;
     }
 }
-static Why ground_water(Mem *m, const RLand *l, const Ground *g, uint8_t part, uint8_t level, unsigned threads, Mesh *out) {
+static Why terra_water(Mem *m, const RLand *l, const Ground *g, uint8_t part, uint8_t level, unsigned threads, Mesh *out) {
     float less = raisedf(1.8f, level < 4 ? level : 4); Sheet s = {.m = m};
     if (part == 2) return spill_pile(m, g->stones, level, threads, out);
     if (!part) for (size_t i = 0; i < g->stills.n; i++) still_put(&s, &g->stills.p[i], 1.12f, withinf(AT(g->stills.p[i].rim, 0) / 14.f, 0.15f, 3.f) * less);
@@ -476,10 +476,10 @@ static Mesh down_mesh(Mem *m, const RDown *d, uint8_t level) {
 Why waters_mesh(Mem *m, const RGrownWater *w, uint8_t part, uint8_t level, const WorldNeeds *needs, Mesh *out) {
     switch (w->is) {
         case GROWN_WATER_OF: {
-            const Ground *g; int held; Why why = ground_of(m, &w->of, needs, &g, &held);
+            const Ground *g; int held; Why why = terra_of(m, &w->of, needs, &g, &held);
             if (why) return why;
-            why = ground_water(m, &w->of, g, part, level, needs->threads, out);
-            ground_done(needs, held);
+            why = terra_water(m, &w->of, g, part, level, needs->threads, out);
+            terra_done(needs, held);
             return why;
         }
         case GROWN_WATER_FALLS: return falls_mesh(m, &w->falls, level, needs, out);

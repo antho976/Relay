@@ -168,6 +168,7 @@ bool recipe_large(const RShape *s);                             // world::large
 double recipe_shade(const RShape *s);                           // world::shade
 RUv recipe_uv(const RShape *s);                                 // model::uv_of
 bool recipe_is_fine(const RShape *s);                           // sculpt::is_fine
+RU32Opt recipe_usual(const RShape *s);                         // how many triangles a stone wants which nobody asked a number of
 bool recipe_said(const RShape *s);                              // sculpt::said
 bool recipe_fine(const RShape *s, RU32Opt *tris);               // sculpt::fine, whether there is one and its triangles
 RShape recipe_shared(Mem *m, const RShape *s, uint32_t by);     // sculpt::shared, as a new shape

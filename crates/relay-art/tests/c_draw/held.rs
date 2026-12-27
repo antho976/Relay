@@ -15,18 +15,18 @@ use std::ffi::{c_char, c_void, CStr};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::sync::Mutex;
 
-type P = *const c_void;
-#[repr(C)] #[derive(Clone, Copy)] struct CClip { name: Name, length: f32, round: bool }
-#[repr(C)] #[derive(Clone, Copy)] pub struct Pose { clip: i32, time: f32, off: f32 }
-#[repr(C)] #[derive(Clone, Copy)] struct Groom { varied: bool, cm: f32, wide: f32, roots: usize }
-type S = *mut Mem;
+pub type P = *const c_void;
+#[repr(C)] #[derive(Clone, Copy)] pub struct CClip { name: Name, length: f32, round: bool }
+#[repr(C)] #[derive(Clone, Copy)] pub struct Pose { pub clip: i32, pub time: f32, pub off: f32 }
+#[repr(C)] #[derive(Clone, Copy)] pub struct Groom { varied: bool, cm: f32, wide: f32, roots: usize }
+pub type S = *mut Mem;
 #[repr(C)]
-struct Body {
-    mesh: extern "C" fn(P, S, Pose, *mut c::CMesh) -> bool, joint: extern "C" fn(P, Text, *mut u32) -> bool, bone: extern "C" fn(P, Pose, u32) -> V3_, mount: extern "C" fn(P, Pose, Text, u32, *mut V3, S, *mut Name) -> bool,
-    holds: extern "C" fn(P, u32) -> u32, points: extern "C" fn(P, S, Pose, *const u32, usize, *mut V3), moments: extern "C" fn(P, S, i32, u32) -> List<f32>,
+pub struct Body {
+    mesh: extern "C" fn(P, S, Pose, *mut c::CMesh) -> bool, pub joint: extern "C" fn(P, Text, *mut u32) -> bool, pub bone: extern "C" fn(P, Pose, u32) -> V3_, mount: extern "C" fn(P, Pose, Text, u32, *mut V3, S, *mut Name) -> bool,
+    pub holds: extern "C" fn(P, u32) -> u32, points: extern "C" fn(P, S, Pose, *const u32, usize, *mut V3), moments: extern "C" fn(P, S, i32, u32) -> List<f32>,
     grooms: usize, groom: extern "C" fn(P, usize) -> Groom, guides: extern "C" fn(P, S, Pose, usize) -> List<V3>, strands: extern "C" fn(P, S, Pose, usize, usize, *mut crate::hairs::CTress),
 }
-#[repr(C)] struct CModel { name: Name, mesh: c::CMesh, mats: List<Name>, named: List<Name>, parts: List<Name>, joints: List<Name>, clips: List<CClip>, thing: bool, poses: bool, of: P, body: *const Body }
+#[repr(C)] pub struct CModel { name: Name, pub mesh: c::CMesh, pub mats: List<Name>, pub named: List<Name>, parts: List<Name>, pub joints: List<Name>, clips: List<CClip>, pub thing: bool, poses: bool, pub of: P, pub body: *const Body }
 #[repr(C)] struct CGiven { model: *const CModel, combed: *const CModel, mats: List<c::Material>, ask: CThing, put: [[f64; 4]; 3], beside: bool, carried: P, place: Option<extern "C" fn(P, f32) -> [[f64; 4]; 3]>, many: List<c::Twin> }
 #[repr(C)] struct Kit { star: *mut c_void, tables: P, keep: P, threads: u32, stop: P, stop_of: P }
 #[repr(C)] #[derive(Clone, Copy)] pub struct CTook { m: S, rest: [u64; 40] }

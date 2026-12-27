@@ -70,7 +70,7 @@ void spill_stones(Mem *m, const Course *c, const Ground *g, float much, uint32_t
         float side = NEXT(q.d) < 0.5 ? -1.f : 1.f, bank = noise2(s / (w * 1.1f), side * 3.1f, 0.4f, seed ^ 77), luck = (float)NEXT(q.d), off = draw(&q, -0.10, 0.24) * (1.f + mostf(bank, 0.f)), r = 0.025f + 0.11f * raisedf((float)NEXT(q.d), 4);
         V2 p = brook_across(c, s, side * (brook_half(c, s) + off * w)); float yaw = draw(&q, 0., TAU64), flat = draw(&q, 0.45, 0.8), wide_ = draw(&q, 0.7, 1.); uint8_t kind = (uint8_t)(6 + rolls_below(&q.d, 4));
         if (luck > 0.42f + 0.75f * bank) continue;
-        PUSH(m, *out, (Boulder){v3(p.c[0], p.c[1], ground_at(g, (double)p.c[0], (double)p.c[1]) + r * 0.22f), v3(r, r * wide_, r * flat), yaw, brook_flat(c, s, brook_after(c, s)) + 0.10f, kind});
+        PUSH(m, *out, (Boulder){v3(p.c[0], p.c[1], terra_at(g, (double)p.c[0], (double)p.c[1]) + r * 0.22f), v3(r, r * wide_, r * flat), yaw, brook_flat(c, s, brook_after(c, s)) + 0.10f, kind});
     }
 }
 
@@ -152,7 +152,7 @@ Why spill_pile(Mem *m, Boulders all, uint8_t level, unsigned threads, Mesh *out)
 }
 
 typedef struct { const Ground *g; Boulders near; } Under;
-static float under(const Under *q, float x, float y) { float o = ground_at(q->g, (double)x, (double)y), z; for (size_t i = 0; i < q->near.n; i++) if (top_of(&q->near.p[i], uv2(x, y), &z)) o = mostf(o, z); return o; }
+static float under(const Under *q, float x, float y) { float o = terra_at(q->g, (double)x, (double)y), z; for (size_t i = 0; i < q->near.n; i++) if (top_of(&q->near.p[i], uv2(x, y), &z)) o = mostf(o, z); return o; }
 /// One leap from side to side: its threads, each where it leaves the lip and where it lands along the stream, and whether water goes there at all.
 Spill spill_of(Mem *m, const Course *c, const Ground *g, size_t k, Floats xs, Floats after, uint32_t seed) {
     const Leap *l = &AT(c->leaps, k); float w = c->width, high = l->high; V2 way = brook_way(c, l->at + l->run), mid = brook_place(c, l->at); Under u = {.g = g}; Flecks path = {0}; Floats run = {0};

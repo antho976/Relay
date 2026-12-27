@@ -57,7 +57,7 @@ static void cloth(Works *w, Reals us, Reals vs, Reals seams, Cloth at) {
 }
 static double same_r(const void *of, double t) { (void)t; return *(const double *)of; }
 /// A rope as thick as `r` through these places.
-static void rope(Works *w, D3s p, double r, size_t seg) { prop_cord(w, ROPE, p, same_r, &r, seg, true); }
+static void rope(Works *w, D3s p, double r, size_t seg) { wares_cord(w, ROPE, p, same_r, &r, seg, true); }
 
 typedef struct { D3 at, x, y, z; } Stand;
 static D3 stand_at(const void *of, D3 q) { const Stand *s = of; return dadd(s->at, dadd(dadd(dmul(s->x, q.c[0]), dmul(s->y, q.c[1])), dmul(s->z, q.c[2]))); }
@@ -193,7 +193,7 @@ void tent_pitch(Works *w, const RProp *s) {
     for (int e = -1; e < 2; e += 2) {
         double y = e * (deep / 2. - 0.06), up = high + 0.075, bx = FROM(w->d, -0.010, 0.010), by = FROM(w->d, -0.010, 0.010); D3s p = {0}; D3 top = d3(0., y, high + 0.035);
         for (int i = 0; i <= 10; i++) { double t = i / 10., b = sin(PI64 * t); PUSH(m, p, d3(bx * b, y + by * b, -0.05 + (up + 0.05) * t)); }
-        prop_cord(w, WOOD, p, pole_r, NULL, (size_t[]){16, 10, 6, 5}[lower_n(w->level, 3)], true);
+        wares_cord(w, WOOD, p, pole_r, NULL, (size_t[]){16, 10, 6, 5}[lower_n(w->level, 3)], true);
         if (w->level < 2) for (int k = 0; k < 3; k++) {
             D3s ring = {0};
             for (int i = 0; i <= 14; i++) { double a = TAU64 * i / 14.; PUSH(m, ring, d3(0.0225 * cos(a), y + 0.0225 * sin(a), top.c[2] - 0.009 + 0.0085 * k + 0.003 * sin(a))); }

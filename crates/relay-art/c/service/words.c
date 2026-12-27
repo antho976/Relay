@@ -1,0 +1,229 @@
+// The command line of relay-art: src/main.rs. The same calls as the daemon answers, one line of JSON each.
+#define _GNU_SOURCE
+#include "service/daemon.h"
+#include "service/in.h"
+#include <errno.h>
+#include <malloc.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <strings.h>
+#include <unistd.h>
+
+static int usage(void) { Text t = told_usage(); fprintf(stderr, "%.*s\n", TREE_T(t)); return 2; }
+/// A number as Rust's `parse::<f64>` takes it: strtod takes more, such as 0x10.
+static bool number(Mem *m, Text t, double *out) {
+    size_t i = t.n && (t.p[0] == '+' || t.p[0] == '-'), from = i, digits = 0;
+    static const char *const WORDS[] = {"inf", "infinity", "nan"};
+    for (int k = 0; k < 3; k++) if (t.n - i == strlen(WORDS[k]) && !strncasecmp(t.p + i, WORDS[k], t.n - i)) { *out = k < 2 ? (t.p[0] == '-' ? -(double)INFINITY : (double)INFINITY) : (double)NAN; return true; }
+    for (; i < t.n && t.p[i] >= '0' && t.p[i] <= '9'; i++) digits++;
+    if (i < t.n && t.p[i] == '.') for (i++; i < t.n && t.p[i] >= '0' && t.p[i] <= '9'; i++) digits++;
+    if (i < t.n && digits && (t.p[i] == 'e' || t.p[i] == 'E')) {
+        i++;
+        if (i < t.n && (t.p[i] == '+' || t.p[i] == '-')) i++;
+        size_t at = i;
+        while (i < t.n && t.p[i] >= '0' && t.p[i] <= '9') i++;
+        if (i == at) return false;
+    }
+    if (!digits || i != t.n || from > t.n) return false;
+    *out = strtod(jot_word_of(m, t), NULL);
+    return true;
+}
+/// As `parse::<u64>` does.
+static bool count(const char *s, uint64_t *out) {
+    if (!s) return false;
+    if (*s == '+') s++;
+    if (!*s) return false;
+    for (*out = 0; *s; s++) if (*s < '0' || *s > '9' || __builtin_mul_overflow(*out, 10, out) || __builtin_add_overflow(*out, (uint64_t)(*s - '0'), out)) return false;
+    return true;
+}
+/// What more a call is told: `{"clip": "Walk"}`, or `clip=Walk size=400 times=[0,.5]`. NULL: neither.
+static Tree *more(Mem *m, const char *const *p, size_t n) {
+    JsonWrong w;
+    if (n == 1 && jot_starts(jot_trim(jot_t(p[0])), "{")) { Tree *v = jot_read(m, jot_t(p[0]), &w); return v && v->kind == JSON_OBJECT ? v : NULL; }
+    Tree *o = jot_object(m);
+    for (size_t i = 0; i < n; i++) {
+        const char *cut = strchr(p[i], '=');
+        if (!cut || cut == p[i]) return NULL;
+        Text k = {p[i], (size_t)(cut - p[i])}, v = jot_t(cut + 1);
+        for (size_t at = 0, l; at < k.n; at += l) { uint32_t c = jot_letter(k, at, &l); if (c != '_' && !((c | 32) >= 'a' && (c | 32) <= 'z') && !(c >= '0' && c <= '9') && (c < 0x80 || c == 0xFFFD || jot_white(c))) return NULL; }
+        // A number may begin with its point, as in a recipe.
+        double x;
+        Tree *t = jot_read(m, v, &w);
+        if (!t) t = number(m, v, &x) ? jot_real(m, x) : jot_words(m, v);
+        jot_set_text(m, o, k, t);
+    }
+    return o;
+}
+typedef struct { const char **p; size_t n; } Args;
+static void drop(Args *a, size_t i) { memmove(a->p + i, a->p + i + 1, (a->n - i - 1) * sizeof *a->p); a->n--; }
+static bool flag(Args *a, const char *name) { for (size_t i = 0; i < a->n; i++) if (!strcmp(a->p[i], name)) { drop(a, i); return true; } return false; }
+static const char *opt(Args *a, const char *name) {
+    for (size_t i = 0; i < a->n; i++) {
+        if (strcmp(a->p[i], name)) continue;
+        drop(a, i);
+        if (i >= a->n) return NULL;
+        const char *v = a->p[i];
+        drop(a, i);
+        return v;
+    }
+    return NULL;
+}
+static bool among(const char *w, const char *const *l) { for (; *l; l++) if (!strcmp(w, *l)) return true; return false; }
+static Tree *op(Mem *m, const char *name) { Tree *o = jot_object(m); jot_set(m, o, "op", jot_words(m, jot_t(name))); return o; }
+static void say(Mem *m, Tree *o, const char *key, const char *v) { jot_set(m, o, key, jot_words(m, jot_t(v))); }
+static Tree *said(Mem *m, const char *const *p, size_t n) { Tree *l = jot_list(m); for (size_t i = 0; i < n; i++) jot_push(m, l, jot_words(m, jot_t(p[i]))); return l; }
+static void told(void *of, const char *now, uint64_t secs) { (void)of; fprintf(stderr, "relay-art: %llu s: %s\n", (unsigned long long)secs, now); }
+
+static Tree *by_daemon(Mem *m, const Tree *req, const char **why) {
+    Tree *a = NULL;
+    bool ended = false;
+    // A daemon that stopped between the connect and the call (idle, or replaced by a new build) is started again once; one that was ended in the
+    // middle of its work would be again.
+    for (int i = 0; i < 2 && !a && !ended; i++) {
+        Client c;
+        if ((*why = client_open(&c, m))) continue;
+        a = client_call(&c, m, jot_copy(m, req), told, NULL, why, &ended);
+        if (a && jot_yes(jot_get(a, "stopping"))) jot_set(m, a, "ended", jot_bool(m, client_ended(&c)));
+        client_close(&c);
+    }
+    return a;
+}
+static Tree *here(Mem *m, const Tree *req, const char *root) {
+    const char *shelf = serve_shelf(m);
+    Service *s = service_open(&(ServiceSet){.shelf = shelf, .keep = (size_t)1 << 30});
+    ClientLocal *l = client_local(m, s, root, req);
+    Tree *a = service_handle(s, m, req, -1);
+    client_local_done(l);
+    service_close(s);
+    // A call with no daemon has no other time to.
+    size_t gone;
+    uint64_t freed;
+    if (shelf && service_is_work(req)) serve_trim(shelf, serve_cap(), &gone, &freed);
+    return a;
+}
+static int run(Mem *m, Args a) {
+    static const char *const BY_PATH[] = {"rig", "film", "convert", "render", "effect", "match", "trace", "review", "brief", "snap", "show", NULL};
+    const bool local = flag(&a, "--local"), pretty = flag(&a, "--pretty"), picture = flag(&a, "--picture"), force = flag(&a, "--force"), pictures = flag(&a, "--pictures"), godot = flag(&a, "--godot");
+    const char *root = opt(&a, "--root"), *overlay = opt(&a, "--overlay"), *views = opt(&a, "--views"), *size = opt(&a, "--size"), *idle = opt(&a, "--idle-secs"), *acc = opt(&a, "--accept"), *eye[4];
+    static const char *const EYE[] = {"turn", "tilt", "zoom", "at"};
+    JsonWrong w;
+    Tree *accept = acc ? jot_read(m, jot_t(acc), &w) : jot_null(m), *req;
+    if (!accept) { fprintf(stderr, "--accept is JSON, such as '[{\"check\": \"poke\", \"of\": \"Robe\", \"why\": \"...\"}]': %s at line %zu column %zu\n", w.why, w.line, w.column); return 2; }
+    for (int i = 0; i < 4; i++) eye[i] = opt(&a, jot_fmt(m, "--%s", EYE[i]));
+    if (!a.n) return usage();
+    if (!root) root = ".";
+    const char *cmd = a.p[0], **rest = a.p + 1;
+    const size_t n = a.n - 1;
+    char *top = realpath(root, NULL);
+    if (!top) { fprintf(stderr, "--root %s: %s\n", root, service_os(m, errno)); return 2; }
+    root = jot_word_of(m, jot_t(top));
+    free(top);
+    uint64_t u;
+    double x;
+    if (!strcmp(cmd, "serve")) {
+        const char *shelf = serve_shelf(m), *why = serve_start(m, &(ServeSet){.socket = serve_socket(m), .idle = count(idle, &u) ? (double)u : 600., .shelf = shelf, .worker = serve_worker, .keep = (size_t)1 << 30});
+        fprintf(stderr, "relay-art serve: %s\n", why);
+        return 1;
+    }
+    if (!strcmp(cmd, "mcp")) return mcp_serve(root);
+    if (!strcmp(cmd, "spec")) { req = op(m, "spec"); say(m, req, "topic", n ? rest[0] : ""); }
+    else if (!strcmp(cmd, "stats")) req = op(m, "stats");
+    else if (!strcmp(cmd, "stop")) {
+        req = more(m, rest, n);
+        for (size_t i = 0; req && i < req->n; i++) if (!jot_alike(req->p[i].key, jot_t("force"))) req = NULL;
+        if (!req) { fputs("stop takes force=true, which ends what is being made for other folders too\n", stderr); return 2; }
+        if (force) jot_set(m, req, "force", jot_bool(m, true));
+        say(m, req, "op", "shutdown");
+    } else if (!strcmp(cmd, "build") && n) { req = op(m, cmd); say(m, req, "recipe", rest[0]); jot_set(m, req, "assets", said(m, rest + 1, n - 1)); }
+    else if (!strcmp(cmd, "check") && n) { req = op(m, cmd); say(m, req, "path", rest[0]); }
+    else if (!strcmp(cmd, "query") && n == 2) {
+        Tree *q = jot_read(m, jot_t(rest[1]), &w);
+        if (!q) { fprintf(stderr, "the query is JSON, such as '{\"bbox\": \"SM_Knob\"}': %s at line %zu column %zu\n", w.why, w.line, w.column); return 2; }
+        req = op(m, cmd);
+        say(m, req, "recipe", rest[0]);
+        jot_set(m, req, "q", q);
+    } else if (!strcmp(cmd, "where") && n == 4) {
+        Tree *l = jot_list(m);
+        for (size_t i = 1; i < 4; i++) if (number(m, jot_t(rest[i]), &x)) jot_push(m, l, jot_real(m, x));
+        req = op(m, cmd);
+        say(m, req, "recipe", rest[0]);
+        jot_set(m, req, "point", l);
+    } else if (!strcmp(cmd, "view") && n >= 2) {
+        req = op(m, cmd);
+        say(m, req, "recipe", rest[0]);
+        say(m, req, "asset", rest[1]);
+        if (overlay) say(m, req, "overlay", overlay);
+        if (views) say(m, req, "views", views);
+        if (count(size, &u)) jot_set(m, req, "size", jot_whole(m, (int64_t)u));
+        for (int i = 0; i < 4; i++) {
+            Tree *l = jot_list(m);
+            for (const char *p = eye[i]; p;) {
+                size_t k = strcspn(p, ",");
+                if (number(m, jot_trim((Text){p, k}), &x)) jot_push(m, l, jot_real(m, x));
+                p = p[k] ? p + k + 1 : NULL;
+            }
+            if (l->n) jot_set(m, req, EYE[i], l->n == 1 ? l->p[0].is : l);
+        }
+    } else if (among(cmd, BY_PATH) && n) {
+        // What more a call takes is the tool's own arguments, as one object. A word alone is a picture's own name.
+        size_t at = !strcmp(cmd, "convert") ? 2 : 1;
+        if (!strcmp(cmd, "render") && n > at && rest[at][0] && !strpbrk(rest[at], "={")) rest[at] = jot_fmt(m, "name=%s", rest[at]);
+        req = more(m, n > at ? rest + at : rest, n > at ? n - at : 0);
+        if (!req) { fputs("what follows is words such as clip=Walk size=400 times=[0,.5], or one JSON object, such as '{\"clip\": \"Walk\"}'\n", stderr); return 2; }
+        say(m, req, "op", cmd);
+        say(m, req, !strcmp(cmd, "effect") ? "kind" : "path", rest[0]);
+        if (at == 2 && n > 1) say(m, req, "out", rest[1]);
+    } else if (!strcmp(cmd, "grain") && n == 1) { req = op(m, cmd); say(m, req, "dir", rest[0]); jot_set(m, req, "pictures", jot_bool(m, pictures)); }
+    else if (!strcmp(cmd, "diff") && n == 2) { req = op(m, cmd); say(m, req, "a", rest[0]); say(m, req, "b", rest[1]); jot_set(m, req, "picture", jot_bool(m, picture)); }
+    else if (!strcmp(cmd, "export") && n >= 2) {
+        req = op(m, cmd);
+        say(m, req, "recipe", rest[0]);
+        say(m, req, "dir", rest[1]);
+        jot_set(m, req, "assets", said(m, rest + 2, n - 2));
+        jot_set(m, req, "accept", accept);
+        jot_set(m, req, "force", jot_bool(m, force));
+        say(m, req, "engine", godot ? "godot" : "unreal");
+    } else return usage();
+    say(m, req, "root", root);
+    Tree *roots = service_write_roots(m), *v;
+    if (roots) jot_set(m, req, "write_roots", roots);
+    const bool stop = jot_is(jot_get(req, "op"), "shutdown");
+    if (local && stop) { v = jot_object(m); jot_set(m, v, "ok", jot_bool(m, true)); }
+    else if (local) v = here(m, req, root);
+    else if (stop && !client_any(serve_socket(m))) {
+        v = jot_object(m);
+        jot_set(m, v, "ok", jot_bool(m, true));
+        jot_set(m, v, "stopping", jot_bool(m, false));
+        jot_set(m, v, "message", jot_say(m, "no daemon is at work at %s", serve_socket(m)));
+    } else {
+        const char *why = NULL;
+        v = by_daemon(m, req, &why);
+        if (!v) { fprintf(stderr, "relay-art: %s\n", why); return 1; }
+    }
+    Text t;
+    if (pretty || !jot_word(jot_get(v, "text"), &t)) t = jot_text(m, v, pretty);
+    fwrite(t.p, 1, t.n, stdout);
+    putchar('\n');
+    if (fflush(stdout)) return 1;
+    // A build in which a model failed its checks answers, and is still no build to go on with.
+    return jot_yes(jot_get(v, "ok")) && (!jot_u64(jot_get(v, "failed"), &u) || !u) ? 0 : 1;
+}
+int serve_words(int argc, char **argv) {
+#ifdef M_MMAP_THRESHOLD
+    // What is larger than this has a place of its own, which goes back to the machine the moment it is freed (src/mem.rs, `tidy`).
+    mallopt(M_MMAP_THRESHOLD, 1 << 20);
+#endif
+    Mem m;
+    LIST(const char *, Given);
+    Given g = {0};
+    int out = 0;
+    mem_open(&m);
+    for (int i = 1; i < argc && !out; i++) {
+        size_t n = strlen(argv[i]);
+        if (utf8_good((const uint8_t *)argv[i], n) != n) { fputs("relay-art: what it is asked is no UTF-8\n", stderr); out = 2; }
+        PUSH(&m, g, argv[i]);
+    }
+    if (!out) out = g.n ? run(&m, (Args){g.p, g.n}) : usage();
+    mem_close(&m);
+    return out;
+}

@@ -50,10 +50,10 @@ typedef enum { ASK_AREA, ASK_BALL, ASK_SPOT, ASK_SUN } LightAskKind;
 typedef struct { LightAskKind kind; V3 at; MaybeV3 to; float size[2]; bool round; float r, angle, soft; Gobo gobo; V3 watts; bool seen; } LightAsk;
 LIST(LightAsk, LightAsks);
 Light ask_light(const LightAsk *l, V3 mid);
-typedef struct { const char *preset; float power, turn; } Rig;
+typedef struct { const char *preset; float power, turn; } RigAsk;
 /// The lamps and the world of a set, for a subject `r` from its middle to its corners. They stand round the camera, which looks along
 /// `-back`: a set lights what is seen, from wherever.
-void ask_lights(Mem *m, const Rig *rig, V3 mid, float r, V3 back, Lamps *lamps, World *world);
+void ask_lights(Mem *m, const RigAsk *rig, V3 mid, float r, V3 back, Lamps *lamps, World *world);
 
 typedef enum { ENV_EVEN, ENV_SKY, ENV_FILE } EnvKind;
 /// A colour; a sky (`turn`, `power`) with windows of light in it; or a photograph of all that is round a place.
@@ -91,7 +91,7 @@ typedef enum { RELIEF_NONE, RELIEF_GODOT, RELIEF_UNREAL } ReliefAsk;
 typedef struct {
     ThingAsks of;
     NamedMats mats;
-    Rig light;
+    RigAsk light;
     LightAsks lights;
     bool has_env, has_sky;
     EnvAsk env;

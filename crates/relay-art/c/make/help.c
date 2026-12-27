@@ -1,5 +1,6 @@
 // What the calls of a recipe, and what settles it, ask of the parts whose C is made elsewhere (CallHelp), and what stuffs ask (StuffHelp).
 #include "make/in.h"
+#include "ask/good.h"
 #include <stdarg.h>
 
 #define STORE(s) ((CallStore *)star_of(s))
@@ -43,13 +44,10 @@ static const struct { const char *of; uint32_t color; float metal, rough; } WORD
 static bool holds(const char *in, const char *word) { return strstr(in, word) != NULL; }
 static float light_of(uint32_t byte) { float c = (float)byte / 255.f; return c <= 0.04045f ? c / 12.92f : powf((c + 0.055f) / 1.055f, 2.4f); }
 static void light(uint32_t hex, float to[3]) { for (int k = 0; k < 3; k++) to[k] = light_of(hex >> (16 - 8 * k) & 255); }
-StuffGuess make_guess(void *of, Text name) {
-    (void)of;
-    StuffGuess g = {{0.6f, 0.6f, 0.6f}, 0.f, 0.5f, 0.f};
-    char low[256];
+static void low_name(Text name, char low[256]) {
     size_t n = 0;
     // The two letters that are none of ASCII and are, made small, begin with one that is.
-    for (size_t i = 0; i < name.n && n + 1 < sizeof low; i++) {
+    for (size_t i = 0; i < name.n && n + 1 < 256; i++) {
         char c = name.p[i];
         if (c == '_' || c == '-' || c == ' ') continue;
         if (i + 2 < name.n && !memcmp(name.p + i, "\xE2\x84\xAA", 3)) { low[n++] = 'k'; i += 2; continue; }
@@ -57,10 +55,28 @@ StuffGuess make_guess(void *of, Text name) {
         low[n++] = c >= 'A' && c <= 'Z' ? (char)(c + 32) : c;
     }
     low[n] = 0;
+}
+static bool says_glass(const char *low) { return holds(low, "glass") || holds(low, "crystal") || holds(low, "water") || holds(low, "lens"); }
+float make_guess_soft(Text name) {
+    char low[256];
+    low_name(name, low);
+    for (size_t i = 0; i < sizeof WORDS / sizeof *WORDS && !says_glass(low); i++) if (holds(low, WORDS[i].of)) return strcmp(WORDS[i].of, "skin") ? 0.f : 0.0026f;
+    return 0.f;
+}
+bool make_guess_water(Text name) {
+    char low[256];
+    low_name(name, low);
+    return holds(low, "water");
+}
+StuffGuess make_guess(void *of, Text name) {
+    (void)of;
+    StuffGuess g = {{0.6f, 0.6f, 0.6f}, 0.f, 0.5f, 0.f};
+    char low[256];
+    low_name(name, low);
     float shade[3] = {1.f, 1.f, 1.f};
     bool shaded = false;
     for (size_t i = 0; i < call_N_COLORS && !shaded; i++) if (holds(low, call_COLORS[i][0])) { shaded = true; light((uint32_t)strtoul(call_COLORS[i][1] + 1, NULL, 16), shade); }
-    if (holds(low, "glass") || holds(low, "crystal") || holds(low, "water") || holds(low, "lens")) {
+    if (says_glass(low)) {
         g.glass = 1.f;
         g.rough = holds(low, "frost") ? 0.3f : 0.f;
         memcpy(g.color, shade, sizeof shade);
@@ -90,8 +106,7 @@ static const char *near_name(void *of, Text name, const Text *names, size_t n, s
 const StuffHelp make_stuffs = {.guess = make_guess};
 
 // ---- calls
-/// The words of a recipe's render are not looked into: what does so (src/render/ask.rs) has no C yet.
-static bool render(Star *s, Text ask) { (void)s; (void)ask; return true; }
+static bool render(Star *s, Text ask) { return ask_good(s, STORE(s)->m, ask); }
 static Flatwork flatwork(void) { return flat_work(1); }
 static CallRegions regions_of(Star *s, const Letters *l) {
     CallRegions out = {0};

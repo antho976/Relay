@@ -42,7 +42,7 @@ fn all(name: &str, asks: Vec<Value>) {
     assert!(drawn > 0);
 }
 
-const THINGS: &str = r##"
+pub const THINGS: &str = r##"
 f = Figure("SK_Arm")
 f.bone("root")
 f.bone("arm", "root", at=(0, 0, .2))
