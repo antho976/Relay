@@ -88,6 +88,10 @@ V3 fx_to_eye(const FxNow *n, V3 p);
 static inline const FxHere *mid_of(const FxNow *n) { if (!n->moments) give_up("an effect that is nowhere"); return &n->here[n->moments / 2]; }
 static inline float pixel_at(const FxNow *n, V3 p) { return eye_pixel(n->eye, p, n->across); }
 
+/// For a game: numbers to four places, as a `key` of what is being written.
+void fx_put_rounded(JsonOut *o, const char *key, float x);
+void fx_put_all_rounded(JsonOut *o, const char *key, const float *x, size_t n);
+
 // ---- lines
 static inline FxLine line_of(V3 a, V3 b, float r0, float r1, V3 c0, V3 c1) { return (FxLine){{a, b}, {r0, r1}, {c0, c1}, false, 0.f}; }
 static inline FxLine dot_of(V3 a, V3 b, float r, V3 c0, V3 c1) { return (FxLine){{a, b}, {r, r}, {c0, c1}, true, 0.f}; }
@@ -177,6 +181,10 @@ bool fx_bed_chars(const FxNow *n, V3 foot, const V3 ramp[3], FxChar *out);
 // ---- the kinds
 FxGlow fx_flame(Mem *mem, const FxNow *n);
 FxGlow fx_blast(Mem *mem, const FxNow *n);
+FxMoments fx_flecks(Mem *mem, const FxNow *n);
+FxMoments fx_spray(Mem *mem, const FxNow *n);
+bool fx_flying_solid(Mem *mem, const FxNow *n, const float *offs, size_t many, FxSolid *out);
+bool fx_water_solid(Mem *mem, const FxNow *n, const float *offs, size_t many, FxSolid *out);
 FxGlow fx_orb(Mem *mem, const FxNow *n);
 FxGlow fx_beam(Mem *mem, const FxNow *n);
 FxGlow fx_lightning(Mem *mem, const FxNow *n);

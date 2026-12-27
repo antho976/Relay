@@ -2,7 +2,7 @@
 // light but is lit: leaves, snow and rain in the wind, a splash and a ribbon of water. The C of src/fx. All go by one clock: the same
 // second is the same picture, and after `round` seconds it is as it was. The same numbers on any number of threads.
 //
-//   FxAsk ask;  fx_read(&mem, json, name, &ask, &why)     what one is asked for with (ask.c)
+//   FxAsk ask;  fx_read(star, json, name, &ask)           what one is asked for with (ask.c)
 //   FxGlow g = fx_made(&mem, &now)                        what it is made of in one picture: lines, balls and mist of light
 //   FxGlows *all = fx_glows(&mem, glows, n, ..)           all of them in a picture, as a ray finds them: fx_along, fx_share
 //   fx_solid(&mem, &now, ..)                              what of it is a thing with faces
@@ -16,6 +16,7 @@
 #include "mesh/mesh.h"
 #include "render/flame.h"
 #include "render/mood.h"
+#include "star/star.h"
 
 // ---- ask.c, flame.c: what is asked for
 typedef enum { FX_ORB, FX_BEAM, FX_LIGHTNING, FX_STREAM, FX_RING, FX_TRAIL, FX_AURA, FX_SHIELD, FX_FLAME, FX_LEAVES, FX_PETALS, FX_FEATHERS, FX_ASH, FX_SNOW, FX_RAIN, FX_DUST,
@@ -70,6 +71,18 @@ typedef struct {
     bool told, fiery;            // its colours are those of fire, whose foot is blue
 } FxAsk;
 LIST(FxAsk, FxAsks);
+bool fx_faced(FxKind k);         // made of faces that are lit, and no light itself
+/// What `effect("Name", "kind", ..)` holds, `name` empty for one said on the spot. False: what is wrong was told to `s`, which has its words.
+/// Its texts point into `v`, or are the run's.
+bool fx_read(Star *s, const Json *v, Text name, FxAsk *out);
+enum { FX_MOST = 24 };           // effects in one picture
+typedef struct { bool named; Text name; FxAsk ask; } FxSaid;              // by its name in the recipe, or as it is
+LIST(FxSaid, FxSaids);
+bool fx_read_all(Star *s, const Json *v, FxSaids *out);                    // `effects` of a render; `v`: NULL when not said
+LIST(const char *, FxNames);
+FxNames fx_names(Mem *mem, const FxAsk *a);                               // of all things it is put on
+float fx_water_lasts(float size);                                         // how long a splash as wide as this takes, until its last drops are down
+float fx_blast_lasts(float size);                                         // seconds until the last of an explosion is gone
 
 // ---- where it is at one moment of a picture
 typedef struct {
@@ -171,6 +184,18 @@ FxGlow fx_made(Mem *mem, const FxNow *n);
 V3 fx_heat(const V3 ramp[3], float h);                                    // what heat looks like
 V3 fx_lights(const FxGlow *g);                                            // all it lights what is near with, every way
 
+/// What of an effect is a surface: a mesh for each moment, the same faces in all, and what it is made of beside a white `color`.
+LIST(Mesh, FxMeshes);
+typedef struct {
+    FxMeshes meshes;
+    float rough, over, sheen;
+    bool tint;                   // coloured by the layer "color" of its corners
+    float glass, ior;            // of water: 1 and 1.33
+    V3 absorb;                   // and what a metre of it takes of the light
+} FxSolid;
+/// At each of these times from the picture's middle. False: there is nothing of it.
+bool fx_solid(Mem *mem, const FxNow *n, const float *offs, size_t many, FxSolid *out);
+
 typedef struct FxGlows FxGlows;
 /// How much of the light the air lets through, by how far it is; none asked when NULL.
 typedef float (*FxDim)(void *of, float far);
@@ -198,3 +223,23 @@ enum { FX_FLAME_SIDE = 8, FX_FLAME_WIDE = 256 };
 void fx_flame_card(const FxLike *like, float wide, float out[3]);
 typedef uint8_t (*FxLight)(void *of, size_t which, float much);
 Bytes fx_flame_film(Mem *mem, const FxAsk *ask, const Eye *eye, FxLight light, void *of, unsigned threads);
+/// An explosion's film: pictures of its cloud, the light that gets to it from each side, half as large, and how it goes, a quarter.
+enum { FX_BLAST_SIDE = 8, FX_BLAST_WIDE = 512 };
+void fx_blast_film(Mem *mem, const FxAsk *a, unsigned threads, Bytes out[3]);
+void fx_blast_told(JsonOut *o, const FxAsk *a);
+FxNames fx_blast_shards(Mem *mem, const char *of);                        // what is left of a thing that bursts, by name: its torn shell, its lid, and scraps of its side
+FxAsk fx_blast_embers(const FxAsk *a);                                    // the small fires it leaves: as a game burns them, from a film of their own
+float fx_blast_when(const FxAsk *a, float t);                             // the second of its loop at which it is so many of its own seconds old
+/// What colour its smoke is at a step of the air: soot, or the fire beside it would make milk of it, and hardly greyer as it thins out.
+V3 fx_blast_smoke(size_t at);
+SmokeAsk fx_blast_cloud(const FxAsk *a, V3 under);                        // its cloud, for the picture's air. `under`: where it is when it is told no place
+/// How open a lens is that nobody told, for what the wind carries: so that what is near it is soft, and what the picture is of is not.
+float fx_lens(const FxAsk *a, const Eye *eye, uint32_t across);
+Bytes fx_flying_shapes(Mem *mem, const FxAsk *a, size_t side);            // sixteen of them laid flat, four by four: their colours by the root, and how much of each pixel they cover
+float fx_flying_many(const FxAsk *a);
+void fx_flying_told(JsonOut *o, const FxAsk *a);
+/// The crown and the jet of a splash from its start to its end, seen from a little above: the way its surface faces (right, up; half is
+/// none), how much water there is behind a pixel, and how much of the pixel it covers.
+enum { FX_WATER_SIDE = 8, FX_WATER_WIDE = 256 };
+Bytes fx_water_film(Mem *mem, const FxAsk *a, unsigned threads);
+void fx_water_told(JsonOut *o, const FxAsk *a);

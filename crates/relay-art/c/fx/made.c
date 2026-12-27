@@ -18,8 +18,11 @@ V3 fx_to_eye(const FxNow *n, V3 p) {
     return v3(d.c[0] / l, d.c[1] / l, d.c[2] / l);
 }
 
+bool fx_solid(Mem *mem, const FxNow *n, const float *offs, size_t many, FxSolid *out) { return fx_flies(n->ask->kind) ? fx_flying_solid(mem, n, offs, many, out) : fx_water_solid(mem, n, offs, many, out); }
 FxGlow fx_made(Mem *mem, const FxNow *n) {
     const FxAsk *a = n->ask;
+    if (a->kind == FX_SPLASH) return (FxGlow){.lines = fx_spray(mem, n), .open = n->open};
+    if (fx_small(a->kind)) return (FxGlow){.lines = fx_flecks(mem, n), .open = n->open};
     FxGlow g = {0};
     float cast = 2.f;
     switch (a->kind) {
@@ -32,7 +35,7 @@ FxGlow fx_made(Mem *mem, const FxNow *n) {
         case FX_SHIELD: g = fx_shield(mem, n); cast = 5.f; break;
         case FX_AURA: g = fx_aura(mem, n); break;
         case FX_FLAME: g = fx_flame(mem, n); cast = a->like.casts; break;
-//        case FX_EXPLOSION: g = fx_blast(mem, n); cast = 18.f; break;
+        case FX_EXPLOSION: g = fx_blast(mem, n); cast = 18.f; break;
         default: break;
     }
     float k = a->glow / n->exposure;
