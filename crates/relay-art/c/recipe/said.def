@@ -9,17 +9,112 @@
 // A name that is a word of C ends in _ (long_). What is LATER comes with the bodies, and there is none of it till then.
 // Everything lies in the call's Mem. A thing that was put into a description is not changed any more: who wants it otherwise copies it first.
 
-LATER(RUnder, "Under")   // src/tex/skin.rs
 LATER(RBeast, "Beast")   // src/tex/hide.rs
-LATER(RHideMarkIs, "Is")   // src/hide/marks.rs
 LATER(RHideMarks, "Marks")   // src/hide/marks.rs
-LATER(RVisage, "Visage")   // src/tex/visage.rs
-LATER(RFaceIs, "FaceIs")   // src/tex/skin.rs
-LATER(RHumanFace, "Face")   // src/rig/human/head.rs
 LATER(RInkRecipe, "InkRecipe")   // src/hide/ink.rs
 LATER(RGroomRecipe, "GroomRecipe")   // src/groom.rs
 LATER(RBeastRecipe, "BeastRecipe")   // src/rig/beast/build.rs
 LATER(RHumanRecipe, "HumanRecipe")   // src/rig/human/build.rs
+
+// src/tex/skin.rs, src/tex/visage.rs, src/hide/marks.rs and src/rig/human/head.rs: a face, and what paint is told of it. What each word is: c/stuff/face.h.
+WORDS(RFaceIs, "FaceIs", LOWER,
+    U(FACE_IS_LIPS, "Lips")
+    U(FACE_IS_PARTING, "Parting")
+    U(FACE_IS_IRIS, "Iris")
+    U(FACE_IS_LID, "Lid")
+    U(FACE_IS_UPPER, "Upper")
+    U(FACE_IS_BROW, "Brow")
+    U(FACE_IS_BEARD, "Beard")
+    U(FACE_IS_SCALP, "Scalp")
+    U(FACE_IS_TEETH, "Teeth")
+    U(FACE_IS_THREADS, "Threads")
+    U(FACE_IS_UNDER, "Under")
+    U(FACE_IS_INNER, "Inner"))
+WORDS(RHideMarkIs, "Is", LOWER,
+    U(HIDE_IS_TALL, "Tall")
+    U(HIDE_IS_RED, "Red")
+    U(HIDE_IS_DARK, "Dark")
+    U(HIDE_IS_PALE, "Pale")
+    U(HIDE_IS_BLUE, "Blue")
+    U(HIDE_IS_BROWN, "Brown")
+    U(HIDE_IS_RAW, "Raw")
+    U(HIDE_IS_INK, "Ink")
+    U(HIDE_IS_NAIL, "Nail")
+    U(HIDE_IS_QUICK, "Quick")
+    U(HIDE_IS_PORE, "Pore")
+    U(HIDE_IS_GRAIN, "Grain")
+    U(HIDE_IS_WORN, "Worn")
+    U(HIDE_IS_FAIR, "Fair")
+    U(HIDE_IS_FLUSH, "Flush")
+    U(HIDE_IS_WET, "Wet")
+    U(HIDE_IS_FOLDED, "Folded")
+    U(HIDE_IS_NETTED, "Netted")
+    U(HIDE_IS_SUNK, "Sunk")
+    U(HIDE_IS_DRAWN, "Drawn"))
+WORDS(RVisageWhat, "What", AS_IS,
+    U(VISAGE_WHAT_BROW, "Brow")
+    U(VISAGE_WHAT_STUBBLE, "Stubble")
+    U(VISAGE_WHAT_SCALP, "Scalp")
+    U(VISAGE_WHAT_MOLES, "Moles"))
+ROW(RV3Two, V3, 2)
+ROW(RV3Four, V3, 4)
+ROW(RV2sTwo, V2s, 2)
+STRUCT(RUnder, "Under",
+    F(V3, hip, 0)
+    F(V3, knee, 0)
+    F(float, waist, 0)
+    F(V3, neck, 0)
+    F(V3, arm, 0)
+    F(RV3Four, limb, 0)
+    F(RV3Two, thumb, 0)
+    F(float, s, 0)
+    F(float, thick, 0)
+    F(bool, top, 0)
+    F(bool, lap, 0))
+STRUCT(RFaceLines, "Lines",
+    F(RV2sTwo, lids, 0)
+    F(RV2sTwo, red, 0)
+    F(V2s, line, 0))
+MAY(RFaceLinesMay, RFaceLines)
+STRUCT(RHumanFace, "Face",
+    F(V3, at, 0)
+    F(float, cm, 0)
+    F(V3, eye, 0)
+    F(float, ball, 0)
+    F(float, lid, 0)
+    F(V3, open, 0)
+    F(float, tilt, 0)
+    F(RV3Two, mouth, 0)
+    F(V2, lips, 0)
+    F(V3, nose, 0)
+    F(float, nose_wide, 0)
+    F(V3, cheek, 0)
+    F(V3, ear, 0)
+    F(float, ear_size, 0)
+    F(V3, chin, 0)
+    F(V3s, brow, 0)
+    F(V3, hinge, 0)
+    F(float, jaw, 0)
+    F(float, iris, 0)
+    F(RFaceLinesMay, lines, 0))
+ROW(REgg, double, 7)
+MANY(REggs, REgg)
+STRUCT(RDrawn, "Drawn",
+    F(RVisageWhat, what, 0)
+    F(double, much, 0)
+    F(double, long_, 0)
+    F(double, masc, 0)
+    F(uint32_t, seed, 0)
+    F(double, cm, 0))
+ENUM(RVisage, "Visage", AS_IS,
+    V(VISAGE_EGGS, "Eggs", REggs, eggs)
+    U(VISAGE_LIP, "Lip")
+    U(VISAGE_LID, "Lid")
+    U(VISAGE_EAR, "Ear")
+    V(VISAGE_BROW, "Brow", double, brow)
+    U(VISAGE_BEARD, "Beard")
+    U(VISAGE_SCALP, "Scalp")
+    V(VISAGE_DRAWN, "Drawn", RDrawn, drawn))
 
 // Whether a figure is for a quick look ([`crate::cloth::drafted`]).
 WORDS(RDraft, "Draft", AS_IS,

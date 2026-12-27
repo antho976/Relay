@@ -24,6 +24,9 @@ bool uv_folds(Mem *m, Tris faces, V2s at);
 /// A sheet laid flat as it would lie, as near as it goes to how `like` has it; false when it will not without a cut.
 bool uv_flattened(Mem *m, V3s at, Tris faces, V2s like, V2s *out);
 
+/// Which corner lies across each corner's edge, wherever the surface of what is `on` goes on over it; NONE for none.
+Ids uv_twins(Mem *m, const Mesh *mesh, Flags on, unsigned threads);
+
 // ---- pack.c
 /// A flat piece ready to be put: its triangles about its middle, turned to its tightest box.
 typedef struct { V2s tris; V2 middle, turn, size; float area; } Shape;

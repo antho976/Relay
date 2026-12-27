@@ -887,7 +887,10 @@ static Found *find(Mem *own, const PaintAsk *ask, const Stuffs *st, Floats metre
     found->marked = s->marks.n || w.points;
     lay(own, found, st, threads);
     for (size_t i = 0; i < p->lines.n; i++) if (p->lines.p[i].lost > 0.4f) { paint_say(m, notes, "a line has little of its material under it, and is mostly not there: put it on the material it runs over"); break; }
-    if (st && st->find) found->above = st->find(st->of, p, notes);
+    // Said in the memory of what is found: it is told in the painting's own.
+    Words more = {0};
+    if (st && st->find) found->above = st->find(st->of, p, &more);
+    for (size_t i = 0; i < more.n; i++) paint_say(m, notes, "%s", more.p[i]);
     // One after another that say the same say it once.
     size_t kept = 0;
     for (size_t i = 0; i < notes->n; i++) if (!kept || strcmp(notes->p[kept - 1], notes->p[i])) notes->p[kept++] = notes->p[i];
