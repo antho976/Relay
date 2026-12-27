@@ -1,0 +1,4 @@
+a = Asset("SM_A")
+a.box((1, 2, 3), at=(0, 0, 1), mat="Steel", bev=.01).done()
+=====
+print("x", 1, 2.5, [1, 2], xf((1, 2, 3), (0, 90, 0)), xf(), Rng("a"), shatter(5))
