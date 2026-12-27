@@ -45,13 +45,13 @@ pub union How { copies: List<CPut>, scatter: CScatter, studs: CStuds, sweep: CSw
 #[repr(C)] #[derive(Clone, Copy)] pub struct COp { is: u32, of: *const CShape, on: *const CShape, many: List<CShape>, how: How }
 
 #[repr(C)] pub struct Flatwork {
-    of: *const c_void,
-    clean: extern "C" fn(*const c_void, *mut Mem, Flats) -> Flats,
-    grown: extern "C" fn(*const c_void, *mut Mem, Flats, f64, bool, f64) -> Flats,
-    plain: extern "C" fn(*const c_void, *mut Mem, Flats, f64) -> Flats,
-    less: extern "C" fn(*const c_void, *mut Mem, Flats, Flats) -> Flats,
-    apart: extern "C" fn(*const c_void, *mut Mem, Flats) -> List<Flats>,
-    slices: extern "C" fn(*const c_void, *mut Mem, *const CMesh, *const f64, usize, *mut Flats) -> Why,
+    pub of: *const c_void,
+    pub clean: extern "C" fn(*const c_void, *mut Mem, Flats) -> Flats,
+    pub grown: extern "C" fn(*const c_void, *mut Mem, Flats, f64, bool, f64) -> Flats,
+    pub plain: extern "C" fn(*const c_void, *mut Mem, Flats, f64) -> Flats,
+    pub less: extern "C" fn(*const c_void, *mut Mem, Flats, Flats) -> Flats,
+    pub apart: extern "C" fn(*const c_void, *mut Mem, Flats) -> List<Flats>,
+    pub slices: extern "C" fn(*const c_void, *mut Mem, *const CMesh, *const f64, usize, *mut Flats) -> Why,
 }
 #[repr(C)] pub struct Needs { flat: *const Flatwork, of: *const c_void, other: extern "C" fn(*const Files, *mut Mem, *const COp, *const Makers, *mut CMesh) -> Why }
 #[repr(C)] struct SculptNeeds { of: *const c_void, numbers: extern "C" fn(*const c_void, *mut Mem, *const CNet, List<V3>, *const *const relay_art::tex::field::Field, usize, f32, u32, *mut List<f32>) -> Why }
@@ -98,11 +98,13 @@ extern "C" fn slices(_: *const c_void, mem: *mut Mem, m: *const CMesh, at: *cons
 }
 pub static FLAT: Flatwork = Flatwork { of: std::ptr::null(), clean, grown, plain, less, apart, slices };
 unsafe impl Sync for Flatwork {}
+/// Another's, asked in its place: c_flat.rs looks at each call that goes by.
+pub static FLAT_BY: std::sync::OnceLock<&'static Flatwork> = std::sync::OnceLock::new();
 extern "C" fn other(f: *const Files, mem: *mut Mem, op: *const COp, _: *const Makers, out: *mut CMesh) -> Why {
     let (o, f) = unsafe { ((*op).how.other, &*f) };
     match if o.level == 255 { relay_art::shapes::shape_mesh(unsafe { &*o.what.cast::<Shape>() }, f) } else { model::work(unsafe { &*o.what.cast::<Op>() }, f) } { Ok(m) => { solids::put(mem, &m, out); std::ptr::null() } Err(e) => text(&e) }
 }
-pub fn needs(files: &Files) -> Needs { Needs { flat: &FLAT, of: (files as *const Files).cast(), other } }
+pub fn needs(files: &Files) -> Needs { Needs { flat: FLAT_BY.get().copied().unwrap_or(&FLAT), of: (files as *const Files).cast(), other } }
 extern "C" fn numbers(_: *const c_void, mem: *mut Mem, net: *const CNet, normals: List<V3>, f: *const *const relay_art::tex::field::Field, n: usize, cell: f32, _: u32, out: *mut List<f32>) -> Why {
     let n0 = unsafe { &*net };
     assert_eq!(n0.marks.n, 0);

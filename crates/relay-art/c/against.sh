@@ -14,6 +14,8 @@ new=$(echo "$objs" | sha256sum); [ -e "$o/libart_c.a" ] && [ "$new" = "$(cat "$o
   rm -f "$o/libart_c.a"; ar rcs "$o/libart_c.a" $objs $([ -x c/other/build.sh ] && c/other/build.sh $cxx ${O:--O3}); echo "$new" > "$o/of"; }
 # The words cargo itself used for a test beside the key, with this test and this C in place of its own.
 line=$(sed -E "s#tests/key\.rs#$PWD/tests/c_$part.rs#; s#--crate-name key#--crate-name c_$part#; s#--out-dir [^ ]*##; s#-C (metadata|extra-filename)=[^ ]*##g; s#--emit=[^ ]*##; s#--error-format=json##; s#--json=[^ ]*##" "$key/line")
+# A crate only another of its crates has is asked for by the test itself: a line `// extern: <crate>`.
+for c in $(sed -n "s#^// extern: ##p" "tests/c_$part.rs"); do link="$link --extern $c=$(ls "$key"/out/release/build/*/*/out/lib$c-*.rlib | head -1)"; done
 here=$PWD; cd "$key/src/crates/relay-art"
 new="$o/run"; if [ ! -e "$new" ] || [ -n "$(find "$here/tests/c_$part.rs" "$here/tests/c_$part" "$o/libart_c.a" "$key/line" -newer "$new" 2>/dev/null)" ]; then
   export CARGO_MANIFEST_DIR=$here
