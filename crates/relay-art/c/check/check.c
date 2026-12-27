@@ -1,0 +1,444 @@
+// The checks on one built asset (check.h).
+#define _GNU_SOURCE
+#include "check/check.h"
+#include "forge/forge.h"
+#include <float.h>
+
+#define WIND "mark:wind"
+static const double PI = 3.14159265358979323846264338327950288;
+
+CheckRules check_usual(void) {
+    return (CheckRules){.name = "default", .budget = 120000, .max_materials = 12, .max_hull_verts = 255, .size_min = {0.0005f, 0.0005f, 0.0005f}, .size_max = {50.f, 50.f, 20.f}, .pivot = "any", .name_prefix = "SM_",
+        .collision = "optional", .texel = 1.f, .texels = {150.f, 40000.f}, .texture_max = 4096, .texture_mb = 90.f};
+}
+CheckConfig check_plain(void) { return (CheckConfig){.defaults = check_usual()}; }
+bool check_glob(const char *pattern, const char *text) {
+    const char *star = strchr(pattern, '*');
+    if (!star) return !strcmp(pattern, text);
+    size_t n = (size_t)(star - pattern);
+    if (strncmp(pattern, text, n)) return false;
+    text += n;
+    for (;;) {
+        const char *part = star + 1, *next = strchr(part, '*');
+        n = next ? (size_t)(next - part) : strlen(part);
+        Text rest = jot_t(text);
+        if (!next) return jot_ends(rest, part);
+        const char *at = n ? memmem(rest.p, rest.n, part, n) : text;
+        if (!at) return false;
+        text = at + n;
+        star = next;
+    }
+}
+const CheckRules *check_rules(const CheckConfig *c, const char *name) {
+    for (size_t i = 0; i < c->classes.n; i++) for (size_t k = 0; k < c->classes.p[i].matches.n; k++) if (check_glob(c->classes.p[i].matches.p[k], name)) return &c->classes.p[i];
+    return &c->defaults;
+}
+bool check_embeds(const CheckConfig *c, const char *name) { for (size_t i = 0; i < c->embed.n; i++) if (check_glob(c->embed.p[i], name)) return true; return false; }
+
+/// How soon somebody who looks at the model sees what a check found.
+unsigned check_seen(Text check) {
+    static const char *const FIRST[] = {"torn", "shows", "poke", "plate", "inside_out", "flipped", "clip", "held", "hinge", "facing", "brief"};
+    static const char *const SECOND[] = {"loose", "cloth", "jump", "stretch", "slide", "ground", "balance", "floats", "open", "loop", "expect"};
+    static const char *const THIRD[] = {"weights", "uv_overlap", "uv_outside", "uv_stretch", "black", "white", "weight", "lifeless", "size", "bake_miss", "scale", "reach"};
+#define IN(list) for (size_t i = 0; i < sizeof list / sizeof *list; i++) if (jot_alike(check, jot_t(list[i])))
+    IN(FIRST) return 0;
+    IN(SECOND) return 1;
+    IN(THIRD) return 2;
+#undef IN
+    return 3;
+}
+void check_sort(CheckFindings *of) {
+    // A few, and what is alike stays in its order.
+    for (size_t i = 1; i < of->n; i++) {
+        CheckFinding f = of->p[i];
+        unsigned key = (f.error ? 0 : 4) + check_seen(jot_t(f.check));
+        size_t k = i;
+        for (; k && (of->p[k - 1].error ? 0 : 4) + check_seen(jot_t(of->p[k - 1].check)) > key; k--) of->p[k] = of->p[k - 1];
+        of->p[k] = f;
+    }
+}
+
+// ---- what a shape is
+/// A lathe with sides enough and a profile that goes round in no half turn of a few steps: the corners it has are meant.
+static bool turned_well(const RShape *s) {
+    while (s->is == R_SHAPE_SOLID && s->solid->is == SOLID_MOVED) s = &s->solid->moved.of;
+    if (s->is != R_SHAPE_LATHE) return false;
+    double run = 0., most_ = 0., last = 0.;
+    bool any = false;
+    const D2s *p = &s->lathe.prof;
+    for (size_t i = 1; i < p->n; i++) {
+        D2 a = p->p[i - 1], b = p->p[i];
+        if (a.c[0] == b.c[0] && a.c[1] == b.c[1]) continue;
+        double way = atan2(b.c[1] - a.c[1], b.c[0] - a.c[0]);
+        if (any) {
+            double x = fmod(way - last + PI, 2. * PI);
+            if (x < 0.) x += 2. * PI;
+            double turn = x - PI;
+            run = !(fabs(turn) >= 0.26 && fabs(turn) < 1.) ? 0. : run * turn >= 0. ? run + turn : turn;
+            most_ = most(most_, fabs(run));
+        }
+        any = true;
+        last = way;
+    }
+    return s->lathe.seg >= 32 && most_ < 2.97;
+}
+/// model::own_sides: how many sides it has is its generator's choice.
+static bool own_sides(const RShape *s) {
+    while (s->is == R_SHAPE_SOLID && s->solid->is == SOLID_MOVED) s = &s->solid->moved.of;
+    if (s->is != R_SHAPE_SOLID || s->solid->is != SOLID_MODEL) return false;
+    const ROp *o = s->solid->model;
+    switch (o->is) {
+        case R_OP_GROWN: case R_OP_FORGED: case R_OP_FASTEN: case R_OP_HAT: case R_OP_TIED: case R_OP_VEHICLE: return true;
+        case R_OP_ROPE: return o->rope.seg == 0;
+        case R_OP_CHAIN: return o->chain.seg == 0;
+        default: return false;
+    }
+}
+/// world::whole: a thing the tool built, or copies of such, and nothing else; `goods`: of its props alone.
+static bool whole_thing(const RShape *s, bool goods) {
+    while (s->is == R_SHAPE_SOLID && s->solid->is == SOLID_MOVED) s = &s->solid->moved.of;
+    if (s->is != R_SHAPE_SOLID || s->solid->is != SOLID_MODEL) return false;
+    const ROp *o = s->solid->model;
+    if (o->is == R_OP_GROWN) return !goods || o->grown.what.is == GROWN_KIND_PROP;
+    if (o->is != R_OP_COPIES) return false;
+    for (size_t i = 0; i < o->copies.of.n; i++) if (!whole_thing(&o->copies.of.p[i], goods)) return false;
+    return true;
+}
+
+// ---- looks
+static uint32_t top(Ids *up, uint32_t x) { while (AT(*up, x) != x) { AT(*up, x) = AT(*up, AT(*up, x)); x = AT(*up, x); } return x; }
+static void joined(Ids *up, uint32_t a, uint32_t b) { a = top(up, a); b = top(up, b); AT(*up, a > b ? a : b) = a < b ? a : b; }
+typedef struct { bool is; double volume; size_t face; V3 lo, hi; } Shut;
+LIST(Shut, Shuts);
+/// Of the first closed piece that faces inward: its middle, a face of it, and whether it is a hollow within another.
+static V3 inward(const Mesh *of, size_t *face, bool *hidden) {
+    Mem own;
+    mem_open(&own);
+    Ids up = {0};
+    Shuts all = {0};
+    V3 at = v3(0.f, 0.f, 0.f);
+    SIZED(&own, up, of->at.n);
+    SIZED(&own, all, of->at.n);
+    for (uint32_t i = 0; i < up.n; i++) up.p[i] = i;
+    FILL(all, ((Shut){0}));
+    for (size_t t = 0; t < faces_of(of); t++) for (uint32_t c = AT(of->from, t) + 1; c < AT(of->from, t + 1); c++) joined(&up, AT(of->corners, AT(of->from, t)), AT(of->corners, c));
+    for (size_t t = 0; t < faces_of(of); t++) {
+        uint32_t c = AT(of->corners, AT(of->from, t));
+        V3 p = AT(of->at, c), n = face_way(of, t);
+        Shut *e = &AT(all, top(&up, c));
+        if (!e->is) *e = (Shut){true, 0., t, p, p};
+        e->volume += ddot(wide(p), wide(n));
+        for (uint32_t k = AT(of->from, t); k < AT(of->from, t + 1); k++) { V3 q = AT(of->at, AT(of->corners, k)); e->lo = lower(e->lo, q); e->hi = upper(e->hi, q); }
+    }
+    *face = SIZE_MAX;
+    *hidden = false;
+    const Shut *o = NULL;
+    for (size_t i = 0; i < all.n && !o; i++) if (all.p[i].is && all.p[i].volume < 0.) o = &all.p[i];
+    if (o) {
+        for (size_t i = 0; i < all.n; i++) {
+            const Shut *w = &all.p[i];
+            bool round_it = w->is && w->volume > 0.;
+            for (int k = 0; k < 3; k++) round_it = round_it && w->lo.c[k] < o->lo.c[k] && w->hi.c[k] > o->hi.c[k];
+            *hidden |= round_it;
+        }
+        for (int k = 0; k < 3; k++) at.c[k] = (o->lo.c[k] + o->hi.c[k]) / 2.f;
+        *face = o->face;
+    }
+    mem_close(&own);
+    return at;
+}
+static const Data *layer_of(const Mesh *m, const char *name, uint32_t kind) { const Layer *l = mesh_layer(m, name); return l && l->data.kind == kind ? &l->data : NULL; }
+
+/// What gives a prop away close to: corners on what should be round, and sides nobody touched. `pixel`: how large one of its pictures is on it,
+/// metres; 0 where it has none.
+static BuiltLooks unfinished(Mem *m, const Mesh *of, bool sculpted, const Flags *own_, float pixel, unsigned threads) {
+    BuiltLooks out = {0};
+    const Data *normals = layer_of(of, "normal", OF_V3);
+    if (!normals) return out;
+    Box3 box = {{{0.f, 0.f, 0.f}}, {{0.f, 0.f, 0.f}}};
+    mesh_box(of, &box);
+    float size = 0.f;
+    for (int k = 0; k < 3; k++) size = mostf(size, box.hi.c[k] - box.lo.c[k]);
+    Mem own;
+    mem_open(&own);
+    Mesh w = mesh_weld(&own, of, 1e-6f, threads);
+    if (w.corners.n != normals->v3.n) { mem_close(&own); return out; }
+    EdgeMap e = edges_of(&own, &w, threads);
+    size_t faces = faces_of(&w);
+    V3s ways = {0};
+    Floats area = {0};
+    Ids side = {0};
+    SIZED(&own, ways, faces);
+    SIZED(&own, area, faces);
+    SIZED(&own, side, faces);
+    for (size_t f = 0; f < faces; f++) { V3 raw = face_way(&w, f); ways.p[f] = unit(raw); area.p[f] = len(raw); side.p[f] = (uint32_t)f; }
+    const Data *part = layer_of(&w, "part", OF_U32);
+    // An edge the light runs over as if it were round, whose corner stands out by more than half a millimetre: at arm's length that is most of a
+    // pixel. What has finer pictures is made to be seen from nearer, where a pixel of them is one of the screen's.
+    float shows = pixel > 0.f ? withinf(pixel * 0.6f, 1.2e-4f, 5e-4f) : 5e-4f, long_ = 0.f, worst = 0.f, most_ = 0.f;
+    size_t at = SIZE_MAX;
+    for (size_t i = 0; i < e.ends.n; i++) {
+        uint32_t two[2];
+        if (!edge_twins(&e, i, two)) continue;
+        float turn = acosf(withinf(dot(AT(ways, two[0]), AT(ways, two[1])), -1.f, 1.f));
+        if (turn < 0.01f) { joined(&side, two[0], two[1]); continue; }
+        uint32_t c = AT(e.corners, AT(e.start, i));
+        bool smooth = dot(AT(normals->v3, c), AT(ways, two[0])) < 0.9995f;
+        // What a generator made has as many sides as it gives it.
+        if (sculpted || !smooth || !(turn >= 0.26f && turn < 1.f)) continue;
+        if (part) { uint32_t p = AT(part->u32, two[0]); if (p < own_->n && own_->p[p]) continue; }
+        Edge v = e.ends.p[i];
+        float l = len(sub(AT(w.at, v.v[1]), AT(w.at, v.v[0])));
+        // The faces' width across it.
+        float wide_ = leastf(leastf(AT(area, two[0]), AT(area, two[1])) * 2.f / mostf(l, 1e-6f), l * 40.f), by = wide_ / 2.f * tanf(turn / 4.f);
+        if (by > shows) { long_ += l; most_ = mostf(most_, by); if (turn > worst) { worst = turn; at = two[0]; } }
+    }
+    if (long_ > size * (pixel > 0.f ? 0.25f : 1.f)) {
+        float sides = roundf(6.28318530717958647692528676655900577f / worst);
+        V3 p = v3(0.f, 0.f, 0.f);
+        if (at != SIZE_MAX) {
+            uint32_t from = AT(w.from, at), to = AT(w.from, at + 1);
+            for (int k = 0; k < 3; k++) { float sum = -0.f; for (uint32_t c = from; c < to; c++) sum += AT(w.at, AT(w.corners, c)).c[k]; p.c[k] = sum / (float)(to - from); }
+        }
+        PUSH(m, out, (BuiltLook){"coarse", jot_fmt(m, "a surface shaded round turns by a corner of %s degrees, at (%s, %s, %s), as something of %s sides does, and stands out by %s mm there: seen close, it shows",
+            jot_fix(m, (double)(worst * 57.2957795130823208767981548141051703f), 0), jot_fix(m, (double)p.c[0], 2), jot_fix(m, (double)p.c[1], 2), jot_fix(m, (double)p.c[2], 2), jot_f32(m, sides), jot_fix(m, (double)mostf(most_ * 1000.f, 0.1f), 1)),
+            "round: seg=48 to 96 on the lathe, tube or cylinder it is; meant square: .bevel(.001) on its edges", at});
+    }
+    if (!sculpted) {
+        Floats sums = {0};
+        SIZED(&own, sums, faces);
+        FILL(sums, 0.f);
+        for (uint32_t f = 0; f < faces; f++) sums.p[top(&side, f)] += area.p[f];
+        float all = -0.f, a = 0.f;
+        size_t large = SIZE_MAX;
+        for (size_t f = 0; f < faces; f++) all += area.p[f];
+        for (uint32_t f = 0; f < faces; f++) if (side.p[f] == f && (large == SIZE_MAX || rank(sums.p[f]) > rank(a))) { large = f; a = sums.p[f]; }
+        if (large != SIZE_MAX && a > 0.02f && a > all * 0.12f)
+            PUSH(m, out, (BuiltLook){"untouched", jot_fmt(m, "a side of %s m2 is dead flat, its edges as they were cut: seen close, it looks unfinished", jot_fix(m, (double)a, 2)),
+                "sculpt it: solid.box(..).weather(\"stone\" | \"wood\" | \"metal\" | \"clay\"), art_spec(\"sculpt\")", large});
+    }
+    mem_close(&own);
+    return out;
+}
+
+/// What to do about too many triangles: which parts have most of them, and what makes each of those fewer.
+static const char *heavy(Mem *m, const Mesh *of, const RAssetRecipe *recipe, uint64_t budget) {
+    const Data *part = layer_of(of, "part", OF_U32);
+    size_t n = recipe ? recipe->parts.n : 0, faces = faces_of(of);
+    bool sculpted = false;
+    RU32Opt tris;
+    for (size_t i = 0; i < n; i++) sculpted |= recipe_fine(&recipe->parts.p[i].shape, &tris);
+    // Of all the numbers there are, some of no part of the recipe: those take a place among the three too.
+    Ids many = {0};
+    for (size_t i = 0; part && i < part->u32.n; i++) { while (many.n <= part->u32.p[i]) PUSH(m, many, 0); many.p[part->u32.p[i]]++; }
+    Bytes said = {0};
+    for (int k = 0; k < 3; k++) {
+        size_t p = SIZE_MAX;
+        for (size_t i = 0; i < many.n; i++) if (many.p[i] && (p == SIZE_MAX || many.p[i] > many.p[p])) p = i;
+        if (p == SIZE_MAX) break;
+        uint64_t c = many.p[p];
+        many.p[p] = 0;
+        if (p >= n) continue;
+        const RPart *is = &recipe->parts.p[p];
+        const RShape *s = &is->shape;
+        const char *how = recipe_fine(s, &tris) ? "done(tris=)" : s->is == R_SHAPE_LATHE ? jot_fmt(m, "seg=%u, not %u", s->lathe.seg / 2 > 8 ? s->lathe.seg / 2 : 8, s->lathe.seg) : s->is == R_SHAPE_TUBE ? "smaller n=, or fewer points"
+            : s->is == R_SHAPE_BOX || s->is == R_SHAPE_SHEET ? "bev=0" : NULL;
+        if (!how) { uint64_t t = c * budget / (faces ? faces : 1); how = jot_fmt(m, ".fewer(tris=%llu)", (unsigned long long)(t > 100 ? t : 100)); }
+        const char *one = jot_fmt(m, "%s%s at line %u, %llu (%s)", said.n ? "; " : "", recipe_shape_name(s), is->span.line, (unsigned long long)c, how);
+        bytes_put(m, &said, one, strlen(one));
+    }
+    bytes_put(m, &said, "", 1);
+    return jot_fmt(m, "%s%s%s%sor a larger budget for its class in art.toml: Nanite takes 200,000 as easily", said.n > 1 ? "most are in: " : "", (const char *)said.p, said.n > 1 ? "; " : "", sculpted ? "" : "nothing here is sculpted, so done(tris=) has no say; ");
+}
+
+// ---- pictures
+static bool told_of(const void *of, const char *name) { const RStuffs *s = of; for (size_t i = 0; i < s->n; i++) if (recipe_is(s->p[i].name, name)) return true; return false; }
+static V3 color_of(const void *of, const char *name) { (void)of; StuffGuess g = make_guess(NULL, jot_t(name)); return v3(g.color[0], g.color[1], g.color[2]); }
+CheckFindings check_pictures(Mem *m, const MatsFindings *of) { CheckFindings o = {0}; for (size_t i = 0; i < of->n; i++) PUSH(m, o, (CheckFinding){.check = of->p[i].check, .error = of->p[i].error, .message = of->p[i].message, .fix = of->p[i].fix}); return o; }
+CheckFindings check_maps(Mem *m, const Maps *maps, const CheckRules *rules, bool tile, const RStuffs *stuffs) {
+    MatsRules r = {.name = rules->name, .texels = {rules->texels[0], rules->texels[1]}, .texture_max = rules->texture_max, .texture_mb = rules->texture_mb};
+    static const RStuffs UNSAID = {0};
+    MatsFindings f = mats_check(m, maps, &r, tile, (MatsTold){stuffs ? stuffs : &UNSAID, told_of, color_of});
+    return check_pictures(m, &f);
+}
+CheckFindings check_file(Mem *m, const uint8_t *glb, size_t n, const CheckRules *rules) {
+    MatsRules r = {.name = rules->name, .texels = {rules->texels[0], rules->texels[1]}, .texture_max = rules->texture_max, .texture_mb = rules->texture_mb};
+    MatsFindings f = mats_check_file(m, glb, n, &r);
+    return check_pictures(m, &f);
+}
+
+// ---- all of it
+typedef struct { Mem *m; const Mesh *of; const RAssetRecipe *recipe; CheckFindings out; } Told;
+static void tell(Told *t, const char *check, bool error, const char *message, const char *fix, size_t face) {
+    CheckFinding f = {.check = check, .error = error, .message = message, .fix = fix};
+    const Data *part = layer_of(t->of, "part", OF_U32);
+    if (face != SIZE_MAX && part && t->recipe) { uint32_t p = AT(part->u32, face); if (p < t->recipe->parts.n) { f.has_at = true; f.at = t->recipe->parts.p[p].span; } }
+    PUSH(t->m, t->out, f);
+}
+static float round4(float x) { return roundf(x * 1e4f) / 1e4f; }
+static const char *rounded(Mem *m, V3 v) { for (int k = 0; k < 3; k++) v.c[k] = round4(v.c[k]); return jot_d32s(m, v.c, 3); }
+static bool has(const Words *l, const char *w) { for (size_t i = 0; i < l->n; i++) if (!strcmp(l->p[i], w)) return true; return false; }
+
+CheckSaid check_asset(Mem *m, const Built *b, const RAssetRecipe *recipe, const CheckRules *rules, unsigned threads) {
+    enum { OUTDOORS = 1500000, GROWN = 400000 };
+    const Mesh *of = &b->mesh;
+    const Report *r = &b->report;
+    size_t faces = faces_of(of);
+    Told t = {m, of, recipe, {0}};
+#define F(...) jot_fmt(m, __VA_ARGS__)
+#define WHERE_NONE SIZE_MAX
+    // What lies out of doors is as large as it is, and Nanite draws it; a tree is as many leaves as it has, and is given coarser ones to be far away.
+    bool scenic = recipe && recipe->scenic, grown_all = recipe && recipe->parts.n, whole_all = grown_all;
+    for (size_t i = 0; recipe && i < recipe->parts.n; i++) { grown_all = grown_all && recipe_grown(&recipe->parts.p[i].shape); whole_all = whole_all && whole_thing(&recipe->parts.p[i].shape, false); }
+    uint64_t budget = rules->budget, least_ = scenic ? OUTDOORS : grown_all ? GROWN : 0;
+    if (budget < least_) budget = least_;
+    if (r->tris > budget) tell(&t, "budget", true, F("%zu triangles, over the %llu budget of class %s", r->tris, (unsigned long long)budget, rules->name), heavy(m, of, recipe, budget), WHERE_NONE);
+    // A house has its walls, its roof, its panes, and what is behind them.
+    uint64_t most_ = scenic && rules->max_materials < 16 ? 16 : rules->max_materials;
+    if (b->mats.n > most_) tell(&t, "materials", true, F("%zu material slots, most is %llu", b->mats.n, (unsigned long long)most_), "merge materials that look alike", WHERE_NONE);
+    if (has(&b->mats, "")) tell(&t, "materials", false, "a part has no material name", "give every shape a mat", WHERE_NONE);
+    if (strncmp(b->name, rules->name_prefix, strlen(rules->name_prefix))) tell(&t, "name", true, F("%s does not start with %s", b->name, rules->name_prefix), F("rename it %s%s", rules->name_prefix, b->name), WHERE_NONE);
+    // UVs: finite, in reach, and at the class's density.
+    const Data *uvs = layer_of(of, "uv", OF_V2), *slots = layer_of(of, "mat", OF_U32);
+    if (uvs) {
+        const V2s *uv = &uvs->v2;
+        size_t bad = SIZE_MAX;
+        for (size_t i = 0; i < uv->n && bad == SIZE_MAX; i++) { const float *u = uv->p[i].c; if (!isfinite(u[0]) || !isfinite(u[1]) || fabsf(u[0]) > 1e4f || fabsf(u[1]) > 1e4f) bad = i; }
+        if (bad != SIZE_MAX) tell(&t, "uv", true, "a UV is out of range", "check uvscale", bad / 3);
+        Reals ua = {0}, wa = {0};
+        size_t n = b->mats.n ? b->mats.n : 1;
+        SIZED(m, ua, n);
+        SIZED(m, wa, n);
+        FILL(ua, 0.);
+        FILL(wa, 0.);
+        bool wind = layer_of(of, WIND, OF_F32) != NULL;
+        for (size_t f = 0; f < faces; f++) {
+            const V2 *c = SPAN(*uv, f * 3, 3);
+            // A leaf holds the whole of its picture, however small it is.
+            bool leaf = wind;
+            for (int k = 0; k < 3; k++) for (int x = 0; x < 2; x++) leaf = leaf && c[k].c[x] >= 0.f && c[k].c[x] <= 1.f;
+            if (leaf) continue;
+            double a = fabs((double)((c[1].c[0] - c[0].c[0]) * (c[2].c[1] - c[0].c[1]) - (c[2].c[0] - c[0].c[0]) * (c[1].c[1] - c[0].c[1]))) / 2.;
+            size_t s = slots ? AT(slots->u32, f) : 0;
+            if (s < n) { ua.p[s] += a; wa.p[s] += (double)len(face_way(of, f)); }
+        }
+        for (size_t s = 0; s < n; s++) {
+            const char *mat = s < b->mats.n ? b->mats.p[s] : NULL;
+            // What is painted has its own picture, and is measured in pixels.
+            if (!(wa.p[s] > 1e-6) || (mat && (has(&b->worn, mat) || (b->painted && sheet_of(&b->maps, mat))))) continue;
+            // Water's places are metres of the way it runs, and seconds of its fall; goods are measured by the tool, and what shines has no picture.
+            bool runs = false, falls;
+            for (size_t i = 0; recipe && mat && i < recipe->parts.n; i++) {
+                const RPart *p = &recipe->parts.p[i];
+                runs |= recipe_is(p->mat, mat) && (recipe_watery(&p->shape, &falls) || recipe_stony(&p->shape) || whole_thing(&p->shape, true) || recipe_shines(&p->shape));
+            }
+            float density = (float)sqrt(ua.p[s] / wa.p[s]);
+            if (!runs && (density > rules->texel * 2.f || density < rules->texel / 2.f))
+                tell(&t, "texel", false, F("%s has %s UV metres per metre, the class wants about %s", mat ? mat : "?", jot_fix(m, (double)density, 2), jot_f32(m, rules->texel)), "set uvscale on its parts", WHERE_NONE);
+        }
+    } else tell(&t, "uv", true, "no UVs", "build it from a recipe, or unwrap it", WHERE_NONE);
+    // What is painted has its wear in its pictures, and so has no colour at its corners.
+    bool bare = !b->mats.n;
+    for (size_t i = 0; i < b->mats.n; i++) bare |= !has(&b->worn, b->mats.p[i]);
+    if (!layer_of(of, "color", OF_RGBA8) && bare) tell(&t, "color", true, "no vertex colour", "finish it with done()", WHERE_NONE);
+    // Faces: degenerate, flipped, inside out, open where it must be closed.
+    size_t flat = SIZE_MAX, flats = 0;
+    for (size_t f = 0; f < faces; f++) if (len(face_way(of, f)) < 1e-10f) { if (flat == SIZE_MAX) flat = f; flats++; }
+    // Two among a hundred thousand of a portal's are no fault of a line, and cost nothing.
+    if (flats && (!scenic || flats * 1000 > faces))
+        tell(&t, "degenerate", false, F("%zu triangles have no area, the first at %s", flats, rounded(m, AT(of->at, AT(of->corners, flat * 3)))), "look for a lathe point on the axis repeated, or a zero-length span", flat);
+    if (r->flipped) tell(&t, "flipped", true, F("%zu edges have faces turned over against each other", r->flipped), "a shape is mirrored or a loft runs backwards; check its rot and point order", WHERE_NONE);
+    if (r->inside_out) {
+        size_t face;
+        bool hidden;
+        V3 at = inward(of, &face, &hidden);
+        tell(&t, "inside_out", true, F("%zu closed pieces face inward, the first at %s%s", r->inside_out, rounded(m, at), hidden ? ", a hollow shut in a solid" : ""),
+            hidden ? "a cut ends inside the solid and leaves a hollow nobody sees: let the cutter reach out of its face, or leave that cut out" : "turn the part over (inside=False on a lathe)", face);
+    }
+    // Blocks of a house the tool built touch along an edge here and there: each is closed, and no line of a recipe could move one.
+    if (r->crowded && !(whole_all && r->crowded * 200 < faces)) tell(&t, "non_manifold", false, F("%zu edges have three faces or more", r->crowded), "two parts share an edge exactly; move one by 0.1 mm", WHERE_NONE);
+    if (rules->closed && r->open)
+        tell(&t, "open", true, F("%zu open edges; class %s must be closed, the first at %s", r->open, rules->name, r->leaks ? F("Some(%s)", rounded(m, r->leak)) : "None"), "cap the tube or loft there (cap=True)", WHERE_NONE);
+    // Size and pivot. Land is as large as it is, and a tree as tall.
+    V3 size = sub(r->hi, r->lo);
+    bool grown = mesh_layer(of, "mark:high") || (mesh_layer(of, WIND) && size.c[2] < 120.f) || scenic;
+    for (int k = 0; k < 3 && !grown; k++) {
+        if (!(size.c[k] < rules->size_min[k] || size.c[k] > rules->size_max[k])) continue;
+        tell(&t, "size", true, F("%s is %s m on %c, class %s allows %s to %s", b->name, jot_f32(m, round4(size.c[k])), "xyz"[k], rules->name, jot_f32(m, rules->size_min[k]), jot_f32(m, rules->size_max[k])),
+            size.c[k] > rules->size_max[k] ? "recipes are in metres; something as large as a building is of a class of its own in art.toml, with a larger size_max: spec checks" : "check the units: recipes are in metres", WHERE_NONE);
+        break;
+    }
+    if (!strcmp(rules->pivot, "base") && fabsf(r->lo.c[2]) > 0.001f)
+        tell(&t, "pivot", true, F("bottom is at z = %s, the class wants it at 0", jot_f32(m, round4(r->lo.c[2]))), F("move every part by %s on z", jot_f32(m, round4(-r->lo.c[2]))), WHERE_NONE);
+    if (!strcmp(rules->pivot, "center")) {
+        V3 c;
+        for (int k = 0; k < 3; k++) c.c[k] = (r->lo.c[k] + r->hi.c[k]) / 2.f;
+        if (fabsf(c.c[0]) > 0.001f || fabsf(c.c[1]) > 0.001f || fabsf(c.c[2]) > 0.001f) tell(&t, "pivot", true, F("centre is at %s, the class wants the origin", rounded(m, c)), "build it round the origin", WHERE_NONE);
+    }
+    // Collision.
+    if (!strcmp(rules->collision, "required") && !b->collision.n) tell(&t, "collision", true, "no collision", "done(collide=\"hull\") or add hull() boxes", WHERE_NONE);
+    if (!strcmp(rules->collision, "none") && b->collision.n)
+        tell(&t, "collision", false, F("%zu collision meshes on a class that has none", b->collision.n), "give it a class that wants collision, or set that class's collision to \"optional\"", WHERE_NONE);
+    // One hull round something a body could go into or through (a room, a doorway) fills it.
+    if (b->collision.n == 1) {
+        Report h = mesh_report(&b->collision.p[0], threads);
+        V3 e = sub(h.hi, h.lo);
+        if (e.c[0] >= 0.7f && e.c[1] >= 0.7f && e.c[2] >= 1.8f && r->closed && h.volume > 0. && r->volume < 0.3 * h.volume)
+            tell(&t, "collision", true, F("its one hull is solid through the %s%% of it that is open: a body can't go into it or through it", jot_fix(m, (1. - r->volume / h.volume) * 100., 0)), "done(\"mesh\") collides with its own shape, in pieces", WHERE_NONE);
+    }
+    for (size_t i = 0; i < b->collision.n; i++) {
+        const Mesh *c = &b->collision.p[i];
+        if (c->at.n > rules->max_hull_verts) tell(&t, "hull", true, F("UCX_%s_%02zu has %zu corners, most is %llu", b->name, i, c->at.n, (unsigned long long)rules->max_hull_verts), "use collide=\"boxes\" with a few hull() boxes", WHERE_NONE);
+        if (!mesh_report(c, threads).closed) tell(&t, "hull", true, F("UCX_%s_%02zu is not closed", b->name, i), "give the hull box a size above zero on every axis", WHERE_NONE);
+    }
+    // What came by itself is not the recipe's to mend: only what an engine would refuse is said of it.
+    bool itself = !strncmp(b->name, "SM_Near", 7), sculpted = net_marked(of), close = rules->has_close ? rules->close : !scenic && (sculpted || b->painted);
+    for (size_t i = 0; i < b->looks.n && !itself; i++) tell(&t, b->looks.p[i].check, false, b->looks.p[i].message, b->looks.p[i].fix, b->looks.p[i].face);
+    // Not of a broken piece or a file from elsewhere, which no line of a recipe can mend.
+    if (recipe && !(rules->has_close && !rules->close)) {
+        Flags own = {0};
+        for (size_t i = 0; i < recipe->parts.n; i++) PUSH(m, own, own_sides(&recipe->parts.p[i].shape) || turned_well(&recipe->parts.p[i].shape));
+        BuiltLooks l = unfinished(m, of, sculpted, &own, b->painted ? 1.f / mostf(b->maps.said.px_per_m, 1.f) : 0.f, threads);
+        for (size_t i = 0; i < l.n; i++) {
+            bool coarse = !strcmp(l.p[i].check, "coarse");
+            if (!itself && (!coarse || !whole_all) && (close || (coarse && !scenic))) tell(&t, l.p[i].check, false, l.p[i].message, l.p[i].fix, l.p[i].face);
+        }
+        if (close) { ForgeLooks f = unheld_looks(m, of, &recipe->parts, threads); for (size_t i = 0; i < f.n; i++) tell(&t, f.p[i].check, false, f.p[i].message, f.p[i].fix, f.p[i].face); }
+        if (close && !b->painted && !b->worn.n)
+            tell(&t, "unbaked", false, sculpted ? "it is sculpted but not painted: its pits, grain and marks are lost, and a tile repeats over it" : "only repeating tiles are on it: seen close, nothing on it is its own",
+                sculpted ? "a.texture({\"Mat\": tex.like(..)}) bakes them" : "a.texture({\"Mat\": tex.like(..)}) paints it", WHERE_NONE);
+    }
+    for (size_t i = 0; i < b->notes.n; i++) tell(&t, "collision", false, b->notes.p[i], "use collide=\"boxes\" or \"mesh\"", WHERE_NONE);
+    if (b->painted) { CheckFindings f = check_maps(m, &b->maps, rules, false, &b->stuffs); for (size_t i = 0; i < f.n; i++) PUSH(m, t.out, f.p[i]); }
+    bool ok = true;
+    for (size_t i = 0; i < t.out.n; i++) ok = ok && !t.out.p[i].error;
+    check_sort(&t.out);
+    return (CheckSaid){b->name, rules->name, ok, r->tris, t.out};
+#undef F
+}
+
+// ---- as an answer has it
+Tree *check_span(Mem *m, const RSpan *at) { Tree *o = jot_object(m); jot_set(m, o, "file", jot_words(m, at->file)); jot_set(m, o, "line", jot_whole(m, at->line)); jot_set(m, o, "col", jot_whole(m, at->col)); return o; }
+Tree *check_findings(Mem *m, const CheckFindings *of) {
+    Tree *l = jot_list(m);
+    for (size_t i = 0; i < of->n; i++) {
+        const CheckFinding *f = &of->p[i];
+        Tree *o = jot_object(m);
+        jot_set(m, o, "check", jot_words(m, jot_t(f->check)));
+        jot_set(m, o, "severity", jot_words(m, f->error ? jot_t("error") : jot_t("warning")));
+        jot_set(m, o, "message", jot_words(m, jot_t(f->message)));
+        jot_set(m, o, "fix", jot_words(m, jot_t(f->fix)));
+        if (f->has_at) jot_set(m, o, "at", check_span(m, &f->at));
+        jot_push(m, l, o);
+    }
+    return l;
+}
+Tree *check_tree(Mem *m, const CheckSaid *c) {
+    Tree *o = jot_object(m);
+    jot_set(m, o, "asset", jot_words(m, jot_t(c->asset)));
+    jot_set(m, o, "class", jot_words(m, jot_t(c->class_)));
+    jot_set(m, o, "ok", jot_bool(m, c->ok));
+    jot_set(m, o, "triangles", jot_whole(m, (int64_t)c->tris));
+    if (c->findings.n) jot_set(m, o, "findings", check_findings(m, &c->findings));
+    return o;
+}

@@ -1,0 +1,44 @@
+Effects with a shape: one line each, in every picture, sheet and film. They move by themselves, are as they were after
+`loop` seconds, light what is near, are seen in mirrors, and blur with shutter and lens.
+effect("Orb", "orb")                                  then render(..., effects="Orb") or a list; alone: render(..., of="Orb")
+render(..., effects=[{"kind": "orb", "at": "hand_r"}])     or said on the spot, no line in the recipe
+Quick looks, a second or two: art_view(asset="Orb"): four moments of its loop; art_film(figure="Orb"): eight, video=true: all of it.
+orb        a burning ball: white hot in its middle, threads wound round its skin, tongues that leave it, sparks, wisps.
+           at= (else over the higher hand)  wisps= (0: no tongues either)  rings=3 (hoops off its rim)
+           draws=[x, y, z]: draws a thread and drops of blood up from there
+beam       from at= to to=: hot core, threads wound round it, veils, sparks  twist= many= bend= (hangs) strike= source=
+lightning  from at= to to=: forks, flickers; rate=2 strikes a second, no two alike  many= (arms) bend= strike= source=
+stream     along path=[p, q, ..] or at= to=: threads, drops and motes that flow; falls onto something: rings  twist= many= strike= source=
+ring       a glyph that turns: hoops, signs, a star. at= (else round the feet)  facing="up" "front" "side" "eye" [x,y,z]  rings=3 runes= points=6
+trail      behind what moves in a clip: on="Steel" (what the blade is made of; its ends are found) or at="hand_r", to="middle_03_r"  seconds=.25 many=
+aura       flame that lies on a body and licks upward. on= (else the first thing)  rise= wisps=; size: how thick, m
+shield     a ball of cells round a place, clear in the middle: its pattern is seen at the rim and where it is struck; lights the floor
+           rings=3: how much strikes it  cells= (0: smooth)
+flame      like="candle" "lantern" "torch" "campfire" "brazier": see-through, blue at the wick, flickers, lights what is near, trails when carried.
+           at="Wick": stands on top of what is made of that (untold: on a wick, else on top; a campfire: down among its logs)  size: how high  wide= wind=[x,y,z] m/s  smoke=0 (1: much)
+           campfire, brazier: a bed of coals comes with it, wood in it is charred and glows, stones beside it are sooty, all by
+           itself; torch: what it burns on is charred  coals=0: none of that
+In the air, lit by the picture's light: they fill it, near ones soft, and fall and turn as what they are. wind=[x,y,z] m/s  many=
+           at= wide=2.5: only so far round a place   color= autumn green blossom rose white crow grey or "#rrggbb"   loop=8
+leaves petals feathers ash snow rain dust
+splash     a crown of water that rises, falls, a jet, drops, rings: at= (else at the feet)  size=.5: the crown's width  rings=3 (0: none)
+explosion  several bursts that turn to smoke, which rises, leans and falls apart, a flash, sparks, pieces that trail smoke, a
+           ring of dust along the ground: at= (else on the ground)  size=3: how wide it gets  many= (pieces) sparks=
+           dust= (0: in the air) smoke= wind=[x,y,z]  a still shows its best moment
+           bursts="SM_Drum": what goes off, round `at`; its torn shell, lid and scraps come as assets
+water      a ribbon of water along path=[p, q, ..] or at= to=: (else winds round what is there)  size=.07: how thick  twist= sparks= (drops)
+All: size= metres (orb, ring, shield: across; beam, stream: how wide; lightning: .04)   at=, to=: [x, y, z], a bone, "hand_r+0,0,.2", a
+  material, a thing; off=[x, y, z] from there   mood= calm alive wild   speed= sparks= many= ..: times the usual   seed=
+  color= fire blood holy frost water storm arcane poison nature spirit void moon or "#rrggbb"; core= edge= of their own
+  glow= how bright to look at (1 suits any light)   light= how much it lights (0: nothing)   loop=4 s   time= s into it
+In a clip it follows the bones it is on. A film of an effect alone is one loop long.
+Smoke, fire, haze, embers, halos: art_spec("atmosphere"). A flipbook for a game: art_effect, there too.
+
+```
+effect("Orb", "orb", size=.24, color="blood")
+effect("Tie", "beam", at=[-.6, 0, 2.1], to=[.9, -.2, 0], color="arcane")
+effect("Lit", "flame", like="torch")
+effect("Blown", "leaves", wind=[2, 0, 0])
+effect("Fall", "stream", path=[[0, 0, 2.2], [.1, 0, 1.4], [0, .1, 0]], color="frost")
+render("Orb", of="Orb", size=[600, 600], light="none", background="#050304")
+```
