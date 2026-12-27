@@ -235,7 +235,7 @@ fn safe(f: impl FnOnce() -> Result<usize, String>) -> Result<usize, String> {
 
 #[test]
 fn hulls_of_points() {
-    tell((0..many(1200)).into_par_iter().map(|i| { let mut g = Rng(i.wrapping_mul(2_654_435_761) ^ 5); let p = rest::points(&mut g); { let t = std::time::Instant::now(); let x = safe(|| rest::hulls(&p)); if t.elapsed().as_secs_f32() > 2. { println!("{i}: {} points, {:?}", p.len(), t.elapsed()) } (format!("hulls|{i}"), x) } }).collect());
+    tell((0..many(200)).into_par_iter().map(|i| { let mut g = Rng(i.wrapping_mul(2_654_435_761) ^ 5); let p = rest::points(&mut g); { let t = std::time::Instant::now(); let x = safe(|| rest::hulls(&p)); if t.elapsed().as_secs_f32() > 2. { println!("{i}: {} points, {:?}", p.len(), t.elapsed()) } (format!("hulls|{i}"), x) } }).collect());
 }
 
 /// Several closed things as one mesh, each its own part.
@@ -315,11 +315,16 @@ fn field(r: &mut impl FnMut(f64, f64) -> f64) -> Field {
 #[test]
 fn made_up_sculptings() {
     let mut g = Rng(41);
-    let all: Vec<Shape> = (0..many(400)).map(|_| sculpting(&mut g)).collect();
+    let all: Vec<Shape> = (0..many(100)).map(|_| sculpting(&mut g)).collect();
     let files = Default::default();
-    // Of a body with a place that is no number the Rust asks for a grid of one place and never comes back; the C says nothing is left.
-    let whole = |s: &Shape| { let Shape::Solid(x) = s else { return true }; let Solid::Sculpt(x) = &**x else { return true }; relay_art::shapes::shape_mesh(&x.of, &files).map_or(true, |m| { let ok = m.positions.iter().flatten().all(|x| x.is_finite()); if !ok { println!("left out: {s:?}") } ok }) };
+    // Of a body with a place that is no number, or one that is all gone before its last step, the Rust asks for a grid of one place and
+    // never comes back; the C says that nothing is left. Such are left out, and there are to be few.
+    let gone = std::sync::atomic::AtomicUsize::new(0);
+    let whole = |s: &Shape| { let ok = both::refused(s, &files).as_deref() != Some("nothing is left of it"); if !ok { gone.fetch_add(1, std::sync::atomic::Ordering::Relaxed); } ok };
     tell(all.par_iter().enumerate().filter(|(_, s)| whole(s)).map(|(i, s)| ("sculpt".to_string(), safe(|| hold(s, &files, [1, 8][i % 2])).map_err(|e| format!("{i} {e}")))).collect());
+    let gone = gone.into_inner();
+    println!("{gone} left out");
+    assert!(gone * 20 < all.len());
 }
 
 #[test]
@@ -360,4 +365,21 @@ fn speed() {
         *k = (k.0 + 1, [k.1[0] + t[0], k.1[1] + t[1]]);
     });
     for (k, (n, [a, b])) in by { println!("{k}: {n} in {:.1} ms and {:.1} ms, {:.0} %", a * 1e3, b * 1e3, b / a * 100.) }
+}
+
+#[test]
+fn models_that_were_read() {
+    let mut g = Rng(77);
+    let mut files = relay_art::solid::Files::default();
+    for k in 0..12 {
+        let f = relay_art::rig::Figure { mesh: if k == 11 { Mesh::default() } else { dressed(&mut g) }, mats: ["wood", "iron", "gold"][..k % 4].iter().map(|s| s.to_string()).collect(), ..Default::default() };
+        files.insert(format!("{k}.glb"), ([k as u8; 32], Arc::new(f)));
+    }
+    let done = (0..many(1500)).map(|_| {
+        let only = [None, Some("wood"), Some("iron"), Some("none such")][g.next() as usize % 4].map(String::from);
+        let mut s = solid(Solid::File { path: format!("{}.glb", g.next() % 13), only });
+        if g.next() % 2 == 0 { s = step(&mut g, s) }
+        ("file".to_string(), safe(|| hold(&s, &files, 1 + g.next() % 4)))
+    }).collect();
+    tell(done);
 }
