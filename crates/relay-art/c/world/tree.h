@@ -23,3 +23,5 @@ void foliage_pinna(Mem *m, Leaves *l, const Laid *on, D2 size, size_t n, double 
 void plant_blade(Mem *m, Leaves *l, D3 foot, double a, double lean, double high, double wide_, double bow, size_t steps, float own);
 Mesh plant_mesh(Mem *m, const RPlant *s, uint8_t part, uint8_t level, const WorldNeeds *needs, Why *why);
 Leaves meadow_leaves(Mem *m, const RPlant *s, uint8_t part, uint8_t level);
+bool bed_is(Text kind);
+Mesh bed_mesh(Mem *m, const RPlant *s, uint8_t part, uint8_t level);

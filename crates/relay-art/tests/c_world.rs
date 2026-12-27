@@ -119,10 +119,22 @@ fn body(m: &mut Made) -> Shape {
 }
 #[test]
 fn plants() {
-    made("plant", 900, |m| {
-        let kind = m.one(&["grass", "reed", "fern", "ivy", "meadow", "roots", "stump", "mushroom", "crystal"]);
+    made("plant", 1600, |m| {
+        let kind = m.one(&["grass", "reed", "fern", "ivy", "meadow", "roots", "stump", "mushroom", "crystal", "flowers", "moss", "litter", "log", "snag", "vines", "rootfall"]);
         let on = if kind == "ivy" && !m.may(0.05) { Some(body(m)) } else { None };
-        let n = match kind { "grass" | "reed" | "meadow" => m.upto(400), "ivy" => 1 + m.upto(9), "roots" | "stump" => m.upto(12), _ => m.upto(24) } as u32;
-        (Kind::Plant(plant::Plant { kind: kind.into(), high: m.size(0.1, 3.), wide: m.size(0.1, 3.), n, seed: m.seed(), on, at: if m.may(0.7) { None } else { Some([m.real(-1., 1.), m.real(-2., 0.), 0.]) } }), if matches!(kind, "ivy" | "meadow" | "mushroom") { 2 } else { 1 })
+        let n = match kind { "grass" | "reed" | "meadow" | "moss" | "litter" => m.upto(400), "ivy" => 1 + m.upto(9), "roots" | "stump" => m.upto(12), _ => m.upto(24) } as u32;
+        (Kind::Plant(plant::Plant { kind: kind.into(), high: m.size(0.1, 3.), wide: m.size(0.1, 3.), n, seed: m.seed(), on, at: if m.may(0.7) { None } else { Some([m.real(-1., 1.), m.real(-2., 0.), 0.]) } }), if matches!(kind, "ivy" | "meadow" | "mushroom" | "flowers" | "litter" | "log" | "snag" | "vines") { 2 } else { 1 })
+    });
+}
+
+#[test]
+fn props() {
+    made("prop", 900, |m| {
+        let what = m.one(&["barrel", "crate", "chest", "bucket", "book", "bottle", "pot", "ladder", "sack", "cart", "tent", "lamp", "sign"]);
+        let kind = match what { "bottle" => m.one(&prop::BOTTLES), "pot" => m.one(&prop::POTS), "sign" => m.one(&["OPEN", "BAR 24", "NOODLES!", "A-Z.", "X", " ", "QUICKLY JUMP", "0123456789", "FGWVH", "é?a"]), _ => "" };
+        let base = match what { "barrel" => [0.6, 0.6, 0.9], "crate" => [0.7, 0.5, 0.5], "chest" => [0.9, 0.5, 0.55], "bucket" => [0.3, 0.3, 0.33], "book" => [0.16, 0.24, 0.05], "bottle" => [0.08, 0.08, 0.3], "pot" => [0.3, 0.3, 0.4], "ladder" => [0.45, 0.07, 3.], "sack" => [0.46, 0.4, 0.62], "cart" => [1.3, 2.6, 1.1], "tent" => [2.4, 3., 1.9], "lamp" => [0.46, 0.46, 3.6], _ => [1.6, 0.2, 0.6] };
+        let odd = m.may(0.2);
+        let size = base.map(|b| b * if odd { m.size(0.2, 3.) } else { m.real(0.7, 1.4) });
+        (Kind::Prop(prop::Prop { what: what.into(), kind: kind.into(), size, seed: m.seed(), age: m.part() }), prop::mats(what).len() as u8)
     });
 }

@@ -342,12 +342,14 @@ Mesh plant_mesh(Mem *m, const RPlant *s, uint8_t part, uint8_t level, const Worl
         ivy(m, s, &on, level, needs->threads, &k, &l);
         leaves = part != 0 || !k.tris.n;
     }
+    else if (bed_is(kind)) leaves = true;
     else if (IS(kind, "meadow")) l = meadow_leaves(m, s, part, level);
     else {
         leaves = false;
         k = IS(kind, "roots") || IS(kind, "stump") ? roots(m, s, level) : IS(kind, "mushroom") ? mushroom(m, s, part, level) : crystal(m, s, level);
     }
-    o = leaves ? tree_leaves_mesh(m, &l) : skin_mesh(m, &k);
+    if (bed_is(kind)) o = bed_mesh(m, s, part, level);
+    else o = leaves ? tree_leaves_mesh(m, &l) : skin_mesh(m, &k);
     if (!faces_of(&o)) *why = world_why(m, "the %.*s came to nothing; make it larger", WHY_TEXT(kind));
     return o;
 }
