@@ -57,7 +57,7 @@ pub fn beside(what: &str, l: L, h: &HumanRecipe, more: &[More], threads: u32) ->
     let t = std::time::Instant::now();
     let ok = unsafe { whole_make(m, l, &ch, cm, threads, &mut out, &mut why) };
     let c = t.elapsed().as_secs_f64();
-    match a { Ok(a) => { assert!(ok, "{what}: {}", text(why)); (same_human(what, &a, &out), rust, c) } Err(e) => { assert!(!ok, "{what}: {e}"); assert_eq!(e, text(why), "{what}"); println!("  {e}"); (1, rust, c) } }
+    match a { Ok(a) => { assert!(ok, "{what}: {}", text(why)); (same_human(what, &a, &out), rust, c) } Err(e) => { assert!(!ok, "{what}: {e}"); assert_eq!(e, text(why), "{what}"); println!("0 refused: {e}"); (1, rust, c) } }
 }
 pub fn some_more(r: &mut Rng, h: &HumanRecipe) -> Vec<More> {
     let (s, z) = (h.height as f32 / 1.8, h.height as f32);
@@ -91,9 +91,33 @@ pub fn people(r: &mut Rng, times: usize) -> usize {
         if r.f() < 0.2 { h.bare_lid = true }
         let more = if i % 5 == 3 { some_more(r, &h) } else { Vec::new() };
         if i < from { continue }
-        let (k, a, c) = beside(&format!("{i}: {} {} {:?}", h.kind, h.tris, h.without), l, &h, &more, if i % 6 == 5 { 1 } else { 6 });
+        let threads = std::env::var("THREADS").ok().and_then(|x| x.parse().ok()).unwrap_or(if i % 6 == 5 { 1 } else { 6 });
+        let (k, a, c) = beside(&format!("{i}: {} {} {:?}", h.kind, h.tris, h.without), l, &h, &more, threads);
         n += k;
         println!("{i} {} {} {:?} fat {} more {} hair {:?}: {n} {a:.2} {c:.2}", h.kind, h.tris, h.without, h.fat.len(), more.len(), h.hair.as_ref().map(|x| &x.style));
     }
+    n
+}
+/// Bodies that cannot be: what is said of them is the same, word for word.
+pub fn refused(r: &mut Rng, times: usize) -> usize {
+    let mut base = Mem::new();
+    let l = unsafe { skull_lore(&mut *base, 6) };
+    let (mut n, mut said) = (0, 0);
+    for i in 0..times {
+        let mut h = HumanRecipe::of(["toon", "orc", "troll", "ogre"][i % 4]).unwrap();
+        let mut more = Vec::new();
+        h.tris = 6000;
+        match i % 3 {
+            0 => { more = some_more(r, &h); let mut x = more.pop().unwrap(); x.at[0] += 0.03; x.bar.iter_mut().flatten().for_each(|p| p[0] += 0.03); more.push(x) }
+            // Heavy past all measure, on a neck that is hardly there: head and body do not meet, or a wrist lies in a thigh.
+            1 => { some_fat(r, &mut h); for (at, much) in [("neck", 3.), ("chins", 4.), ("shoulders", 4.)] { if r.f() < 0.7 { h.fat.push(relay_art::rig::human::fat::Fat { at: at.into(), much: much * r.f() as f64 * 2., sag: 1., folds: None, lobe: None, span: Default::default() }) } } h.neck = 0.3 + r.f() as f64; h.head = 0.4 + r.f() as f64 }
+            _ => { h.arms = 0.3 + 0.4 * r.f() as f64; h.hands = 0.5 + 3. * r.f() as f64; h.hips = 1. + r.f() as f64; h.weight = 1. + r.f() as f64; h.feet = 0.2 + 3. * r.f() as f64 }
+        }
+        let (k, ..) = beside(&format!("{i}: {}", h.kind), l, &h, &more, 6);
+        said += usize::from(k == 1);
+        n += k;
+    }
+    println!("{said} of {times} refused");
+    assert!(said > 0);
     n
 }

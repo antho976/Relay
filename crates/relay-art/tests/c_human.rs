@@ -79,3 +79,6 @@ fn people_of_the_recipes() {
     let l = unsafe { heads::skull_lore(&mut *base, 6) };
     assert!(figures::of_recipes(l, &mut Rng(13)) > 100_000)
 }
+
+#[test]
+fn people_that_cannot_be() { assert!(whole::refused(&mut Rng(14), many(48)) > 100_000) }
