@@ -1,0 +1,281 @@
+//! The special surfaces of the textures in C (`c/stuff`) beside the Rust they were written from: the same arguments to both, and every bit
+//! of what comes back compared. Real input is what the repository's recipes make. `against.sh stuff speed --ignored --nocapture` measures.
+#![allow(clippy::too_many_arguments, clippy::type_complexity)]
+
+use rayon::prelude::*;
+use relay_art::engine::Engine;
+use relay_art::tex::field::{Batch, Field, Frame, Scene};
+use relay_art::tex::{bake, grain, paint, planks, uv};
+use relay_mesh::bvh::Bvh;
+use relay_mesh::math::{add, cross, mul, sub, unit, V3};
+use relay_mesh::{Data, Domain, Mesh};
+use std::any::Any;
+use std::ffi::{c_char, c_void, CStr, CString};
+use std::sync::OnceLock;
+use std::time::Instant;
+
+// ------------------------------------------------------------------ the C's own words
+
+#[repr(C)]
+struct L<T> { p: *mut T, n: usize, cap: usize }
+impl<T> Clone for L<T> { fn clone(&self) -> L<T> { *self } }
+impl<T> Copy for L<T> {}
+impl<T> Default for L<T> { fn default() -> L<T> { L { p: std::ptr::null_mut(), n: 0, cap: 0 } } }
+impl<T> L<T> { fn get(&self) -> &[T] { if self.n == 0 { &[] } else { unsafe { std::slice::from_raw_parts(self.p, self.n) } } } }
+/// A list lent to the C, which only reads it (or writes within it, for one that is `mut` where it was made).
+fn l<T>(v: &[T]) -> L<T> { L { p: v.as_ptr().cast_mut(), n: v.len(), cap: v.len() } }
+fn lm<T>(v: &mut [T]) -> L<T> { L { p: v.as_mut_ptr(), n: v.len(), cap: v.len() } }
+
+/// The memory of one call, let go with it.
+#[repr(C, align(16))]
+struct CMem([u64; 16]);
+impl CMem { fn new() -> Box<CMem> { let mut m = Box::new(CMem([0; 16])); unsafe { mem_open(&mut *m) }; m } }
+impl Drop for CMem { fn drop(&mut self) { unsafe { mem_close(self) } } }
+#[repr(C)] struct Wrong([u8; 240]);
+impl Wrong { fn new() -> Wrong { Wrong([0; 240]) } fn says(&self) -> String { CStr::from_bytes_until_nul(&self.0).map(|s| s.to_string_lossy().into_owned()).unwrap_or_default() } }
+
+#[repr(C)] #[derive(Clone, Copy)] struct CFrame { at: V3, axes: [V3; 3], seed: u32, ends: [f32; 2] }
+#[repr(C)] #[derive(Clone, Copy)] struct CData { kind: u32, list: L<u32> }
+#[repr(C)] #[derive(Clone, Copy)] struct CLayer { name: *const c_char, by: u32, data: CData }
+#[repr(C)] #[derive(Clone, Copy)] struct CMesh { at: L<V3>, from: L<u32>, corners: L<u32>, layers: L<CLayer> }
+#[repr(C)] #[derive(Clone, Copy, Default)] struct CUvSaid { pieces: usize, coverage: f32, stretch: f32, worst: f32, density: f32, overlaps: usize }
+#[repr(C)] #[derive(Clone, Copy)] struct CLayout { uv: L<[f32; 2]>, flat: L<[f32; 2]>, piece: L<u32>, said: CUvSaid }
+#[repr(C)] #[derive(Clone, Copy)] struct CGrain { axes: [V3; 3], cut: bool }
+
+#[repr(C)] #[derive(Clone, Copy)] struct CDrawn { size: [f32; 2], copies: [*const [u8; 4]; 10] }
+#[repr(C, align(8))] struct CShelf([u8; 8192]);
+#[repr(C)] #[derive(Clone, Copy, Debug, PartialEq, Default)] struct CFine { lean: [f32; 2], tone: f32, rough: f32, is: [u8; 2], over: f32, near: f32 }
+#[repr(C)] struct CLaid { side: usize, px: L<[u8; 4]>, metres: f32, strength: f32, tiles: [*const CDrawn; 64] }
+#[repr(C)] #[derive(Clone, Copy)] struct CWood { found: *const c_void, grain: Option<extern "C" fn(*const c_void, u32, P3, P3, *mut CGrain) -> bool> }
+#[repr(C)] #[derive(Clone, Copy)] struct P3(V3);
+#[repr(C)] #[derive(Clone, Copy)] struct P2([f32; 2]);
+#[repr(C)] #[derive(Default)] struct CRuns { turn: L<[u8; 3]>, across: L<u8>, close: L<f32>, end: L<f32>, cuts: L<[[f32; 2]; 3]> }
+#[repr(C)] #[derive(Clone, Copy, PartialEq, Debug)] struct CMark { tile: [u8; 2], much: u8 }
+#[repr(C)] struct COf { tile: u8, much: f32 }
+
+#[allow(improper_ctypes)]
+extern "C" {
+    fn mem_open(m: *mut CMem);
+    fn mem_close(m: *mut CMem);
+    fn grain_open(s: *mut CShelf);
+    fn grain_ready(s: *mut CShelf, which: u64, threads: u32);
+    fn grain_drawn(s: *mut CShelf, number: u32) -> *const CDrawn;
+    fn grain_draw(m: *mut CMem, number: u32) -> CDrawn;
+    fn grain_number(name: *const c_char) -> i32;
+    fn grain_png(m: *mut CMem, d: *const CDrawn, out: *mut L<u8>, w: *mut Wrong) -> bool;
+    fn grain_laid(m: *mut CMem, s: *mut CShelf, png: *const u8, n: usize, metres: f32, strength: f32, threads: u32, out: *mut CLaid) -> bool;
+    fn grain_number_at(l: *const CLaid, uv: P2, coats: u64) -> u8;
+    fn grain_at(l: *const CLaid, uv: P2, wide: f32, out: *mut CFine) -> bool;
+    fn grain_share(f: *const CFine, of: u8) -> f32;
+    fn grain_file(m: *mut CMem, png: *const u8, n: usize, metres: f32, strength: f32, out: *mut L<u8>, w: *mut Wrong) -> bool;
+    fn grain_runs(m: *mut CMem, mesh: *const CMesh, layout: *const CLayout, frames: L<CFrame>, wood: CWood, density: f32, metres: L<f32>) -> CRuns;
+    fn grain_mark(all: *const COf, n: usize) -> CMark;
+    fn grain_compose(m: *mut CMem, marks: L<CMark>, faces: L<u32>, side: usize, runs: *const CRuns, piece: L<u32>, slot: L<u32>, large: L<f32>, margin: usize, tile: bool, threads: u32, out: *mut L<u8>, w: *mut Wrong) -> bool;
+    fn grain_array(m: *mut CMem, s: *mut CShelf, threads: u32, out: *mut L<u8>);
+    fn grain_list(m: *mut CMem, out: *mut L<u8>);
+}
+
+/// Of c/paint, made at the same time: the Rust's answers.
+#[no_mangle]
+unsafe extern "C" fn paint_ways(a: *mut [[f64; 3]; 3], out: *mut [V3; 3]) { *out = paint::ways(*a) }
+#[no_mangle]
+unsafe extern "C" fn paint_spread(m: *mut CMem, faces: L<u32>, side: usize, margin: usize, _threads: u32) -> L<u32> {
+    let v = paint::spread(faces.get(), side, margin);
+    let mut cap = 0;
+    let p = mem_grow(m, std::ptr::null_mut(), &mut cap, v.len().max(1), 4).cast::<u32>();
+    std::ptr::copy_nonoverlapping(v.as_ptr(), p, v.len());
+    L { p, n: v.len(), cap }
+}
+extern "C" { fn mem_grow(m: *mut CMem, old: *mut c_void, cap: *mut usize, want: usize, size: usize) -> *mut c_void; }
+
+// ------------------------------------------------------------------ comparing
+
+fn differ(a: f32, b: f32) -> bool { a.to_bits() != b.to_bits() && !(a.is_nan() && b.is_nan()) }
+fn same(what: &str, rust: &[f32], c: &[f32]) {
+    assert_eq!(rust.len(), c.len(), "{what}: how many");
+    if let Some(i) = rust.iter().zip(c).position(|(a, b)| differ(*a, *b)) {
+        let off = rust.iter().zip(c).filter(|(a, b)| differ(**a, **b)).count();
+        panic!("{what}: {off} of {} differ, the first at {i}: {:?} in Rust, {:?} in C", rust.len(), rust[i], c[i]);
+    }
+}
+fn alike<T: PartialEq + std::fmt::Debug>(what: &str, rust: &[T], c: &[T]) {
+    assert_eq!(rust.len(), c.len(), "{what}: how many");
+    if let Some(i) = rust.iter().zip(c).position(|(a, b)| a != b) { panic!("{what}: {} of {} differ, the first at {i}: {:?} in Rust, {:?} in C", rust.iter().zip(c).filter(|(a, b)| a != b).count(), rust.len(), rust[i], c[i]) }
+}
+
+struct Dice(u64);
+impl Dice {
+    fn next(&mut self) -> u32 { self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407); let x = (self.0 >> 33) as u32; x ^ x >> 15 }
+    fn below(&mut self, n: usize) -> usize { self.next() as usize % n }
+    fn unit(&mut self) -> f32 { (self.next() >> 7) as f32 / (1 << 24) as f32 }
+    fn between(&mut self, a: f32, b: f32) -> f32 { a + (b - a) * self.unit() }
+    fn pick<T: Copy>(&mut self, of: &[T]) -> T { of[self.below(of.len())] }
+}
+
+/// Keeps what the C's words point at while they are used.
+#[derive(Default)]
+struct Kept(Vec<Box<dyn Any>>);
+impl Kept {
+    fn list<T: 'static>(&mut self, v: Vec<T>) -> L<T> { let o = l(&v); self.0.push(Box::new(v)); o }
+    fn text(&mut self, s: &str) -> *const c_char { let c = CString::new(s).unwrap(); let p = c.as_ptr(); self.0.push(Box::new(c)); p }
+}
+fn mesh_c(m: &Mesh, k: &mut Kept) -> CMesh {
+    fn raw<T: 'static + Clone>(k: &mut Kept, v: &[T]) -> L<u32> { let x = k.list(v.to_vec()); L { p: x.p.cast(), n: x.n, cap: x.cap } }
+    let layers = m.layers.iter().map(|x| {
+        let (kind, list) = match &x.data { Data::F32(v) => (0, raw(k, v)), Data::V2(v) => (1, raw(k, v)), Data::V3(v) => (2, raw(k, v)), Data::Rgba8(v) => (3, raw(k, v)), Data::U32(v) => (4, raw(k, v)) };
+        CLayer { name: k.text(&x.name), by: match x.domain { Domain::Point => 0, Domain::Face => 1, Domain::Corner => 2 }, data: CData { kind, list } }
+    }).collect();
+    let mut from: Vec<u32> = vec![0];
+    for f in 0..m.faces() { from.push(from[f] + m.face_verts(f).len() as u32) }
+    CMesh { at: k.list(m.positions.to_vec()), from: k.list(from), corners: k.list(m.corner_verts.to_vec()), layers: k.list(layers) }
+}
+fn layout_c(x: &uv::Layout) -> CLayout { CLayout { uv: l(&x.uv), flat: l(&x.flat), piece: l(&x.piece), said: CUvSaid::default() } }
+fn frames_c(f: &[Frame]) -> Vec<CFrame> { f.iter().map(|f| CFrame { at: f.at, axes: f.axes, seed: f.seed, ends: f.ends }).collect() }
+
+// ------------------------------------------------------------------ what the recipes make
+
+struct Real { name: String, mesh: Mesh, mats: Vec<String>, layout: uv::Layout, faces: Vec<u32>, metres: Vec<f32>, density: f32 }
+const SIDE: usize = 512;
+fn real() -> &'static [Real] {
+    static REAL: OnceLock<Vec<Real>> = OnceLock::new();
+    REAL.get_or_init(|| {
+        let e = Engine::default();
+        let mut all: Vec<(String, Mesh, Vec<String>)> = Vec::new();
+        for file in ["home.star", "modelling.star", "wood.star", "sculpt.star"] {
+            let text = std::fs::read_to_string(format!("recipes/{file}")).expect("a recipe");
+            let mut r = (*e.recipe(file, &text).unwrap_or_else(|e| panic!("{file}: {e}"))).clone();
+            for a in &mut r.assets { a.texture = None }
+            r.figures.clear();
+            for o in e.make(None, &r, &[]).unwrap_or_else(|e| panic!("{file}: {e}")) { all.push((format!("{file} {}", o.name), o.built.finished.mesh.clone(), o.built.finished.mats.clone())) }
+        }
+        all.retain(|x| x.1.faces() < 40_000 && x.1.faces() > 0);
+        all.into_par_iter().map(|(name, mesh, mats)| {
+            let on = vec![true; mesh.faces()];
+            let layout = uv::unwrap(&mesh, &on, uv::Ask { size: SIDE as u32, margin: 2 }, &vec![1.; mesh.faces()]);
+            let (faces, _) = bake::raster(&layout, SIDE, 2);
+            // Metres a pixel on each face, as paint.rs has it.
+            let metres: Vec<f32> = (0..mesh.faces()).map(|f| { let u = [0, 1, 2].map(|k| layout.uv[f * 3 + k]); let a = ((u[1][0] - u[0][0]) * (u[2][1] - u[0][1]) - (u[2][0] - u[0][0]) * (u[1][1] - u[0][1])).abs() / 2.; (mesh.face_area(f) / a.max(1e-12)).sqrt() / SIDE as f32 }).collect();
+            let density = layout.said.density;
+            Real { name, mesh, mats, layout, faces, metres, density }
+        }).collect()
+    })
+}
+
+// ------------------------------------------------------------------ fine tiles
+
+fn shelf() -> *mut CShelf {
+    static ONE: OnceLock<usize> = OnceLock::new();
+    *ONE.get_or_init(|| { let s = Box::leak(Box::new(CShelf([0; 8192]))); unsafe { grain_open(s) }; std::ptr::from_mut(s) as usize }) as *mut CShelf
+}
+
+#[test]
+fn every_fine_tile_is_the_same() {
+    grain::ready(&(1..=53).collect::<Vec<u8>>());
+    unsafe { grain_ready(shelf(), u64::MAX, 8) };
+    let mut off = Vec::new();
+    for n in 1..=53u8 {
+        let (rust, c) = (grain::drawn(n).unwrap(), unsafe { &*grain_drawn(shelf(), n as u32) });
+        assert_eq!(rust.size, c.size);
+        for (k, a) in rust.copies().iter().enumerate() {
+            let b = unsafe { std::slice::from_raw_parts(c.copies[k], a.len()) };
+            let bad = a.iter().zip(b).filter(|(a, b)| a != b).count();
+            if bad > 0 { off.push(format!("{} copy {k}: {bad} of {}", grain::TILES[n as usize - 1].name, a.len())); break }
+        }
+        let (mut m, mut out, mut w) = (CMem::new(), L::default(), Wrong::new());
+        assert!(unsafe { grain_png(&mut *m, c, &mut out, &mut w) }, "{}", w.says());
+        if n % 9 == 0 { assert!(out.get() == grain::tile_png(n).unwrap(), "the file of {n}") }
+        let name = CString::new(grain::TILES[n as usize - 1].name).unwrap();
+        assert_eq!(unsafe { grain_number(name.as_ptr()) }, n as i32);
+    }
+    assert!(off.is_empty(), "{off:#?}");
+    assert!(unsafe { grain_drawn(shelf(), 54).is_null() && grain_drawn(shelf(), 0).is_null() && grain_number(c"nothing".as_ptr()) == -1 && grain_number(c"none".as_ptr()) == 0 });
+    let (mut m, mut out) = (CMem::new(), L::default());
+    unsafe { grain_array(&mut *m, shelf(), 2, &mut out) };
+    assert!(out.get() == grain::array());
+    let mut list = L::default();
+    unsafe { grain_list(&mut *m, &mut list) };
+    use serde_json::json;
+    let rust = json!({"library": grain::LIBRARY, "side": grain::SIDE, "lost": grain::LOST, "file": "T_ArtGrain.dds", "none": "T_ArtGrain_None.png",
+        "tiles": grain::TILES.iter().enumerate().map(|(i, t)| json!({"number": i + 1, "name": t.name, "metres": t.size.map(|x| (x as f64).round() / 1000.)})).collect::<Vec<_>>()});
+    assert_eq!(String::from_utf8_lossy(list.get()), serde_json::to_string_pretty(&rust).unwrap());
+}
+
+extern "C" fn wood_of(found: *const c_void, face: u32, at: P3, n: P3, out: *mut CGrain) -> bool {
+    let p = unsafe { &*found.cast::<planks::Planks>() };
+    let Some(p) = p.get(face) else { return false };
+    let mut axes = p.axes_at(at.0);
+    if p.along(n.0) == p.axes[1] { axes = [axes[1], axes[2], axes[0]] }
+    unsafe { *out = CGrain { axes, cut: p.cut } };
+    true
+}
+
+/// How the grain lies on what the recipes make, and the small pictures of coats strewn over it; then what is seen of those.
+#[test]
+fn the_grain_of_a_set_is_the_same() {
+    let d = &mut Dice(3);
+    let (mut faces, mut cuts, mut pictures, mut asked) = (0, 0, 0, 0);
+    for (i, r) in real().iter().enumerate() {
+        let wood = planks::Planks::new(&r.mesh, |f| i % 3 > 0 && (i % 3 == 1 || f % 5 > 0));
+        let frames = paint::frames(&r.mesh);
+        let rust = grain::runs(&r.mesh, &r.layout, &frames, &wood, r.density, &r.metres);
+        let (mut k, mut m) = (Kept::default(), CMem::new());
+        let (mesh, layout, fr) = (mesh_c(&r.mesh, &mut k), layout_c(&r.layout), frames_c(&frames));
+        let c = unsafe { grain_runs(&mut *m, &mesh, &layout, l(&fr), CWood { found: std::ptr::from_ref(&wood).cast(), grain: if i % 3 == 0 { None } else { Some(wood_of) } }, r.density, l(&r.metres)) };
+        alike(&format!("{}: turns", r.name), &rust.turn, c.turn.get());
+        alike(&format!("{}: across", r.name), &rust.across, &c.across.get().iter().map(|x| *x > 0).collect::<Vec<_>>());
+        same(&format!("{}: close", r.name), &rust.close, c.close.get());
+        same(&format!("{}: ends", r.name), &rust.end, c.end.get());
+        alike(&format!("{}: cuts", r.name), &rust.cuts, c.cuts.get());
+        (faces, cuts) = (faces + r.mesh.faces(), cuts + rust.cuts.len());
+        for tile in [false, true] {
+            // Coats in patches: four tiles or so, one of which is under all.
+            let few: Vec<u8> = (0..4).map(|_| d.pick(&[1, 2, 5, 7, 14, 19, 27, 35, 53, 0])).collect();
+            let marks: Vec<CMark> = (0..SIDE / 2 * SIDE / 2).map(|at| {
+                let (x, y) = (at % (SIDE / 2) / 9, at / (SIDE / 2) / 7);
+                let h = relay_art::tex::noise::hash(x as i32, y as i32, i as i32, 5);
+                CMark { tile: [few[(h % 4) as usize], if h & 64 == 0 { few[0] } else { few[(h >> 8) as usize % 4] }], much: d.pick(&[255, 255, 0, 128, (h >> 20) as u8]) }
+            }).collect();
+            let rmarks: Vec<grain::Mark> = marks.iter().map(|m| grain::Mark { tile: m.tile, much: m.much }).collect();
+            let slot = r.mesh.u32s("mat").map(|s| s.to_vec()).unwrap_or(vec![0; r.mesh.faces()]);
+            let large = [1., 0.5, 2.2, 0.25];
+            let of = |f: u32| { let k = slot[f as usize] as usize; (k, large.get(k).copied().unwrap_or(1.)) };
+            let a = grain::compose(&rmarks, &r.faces, SIDE, &rust, &r.layout.piece, of, 8, tile);
+            let (mut out, mut w) = (L::default(), Wrong::new());
+            let threads = 1 + 7 * (i as u32 % 2);
+            assert!(unsafe { grain_compose(&mut *m, l(&marks), l(&r.faces), SIDE, &c, l(&r.layout.piece), l(&slot), l(&large), 8, tile, threads, &mut out, &mut w) }, "{}", w.says());
+            let (pa, pb) = (grain::pixels(&a).unwrap().1, grain::pixels(out.get()).expect("a picture").1);
+            alike(&format!("{}: picture, tile {tile}", r.name), &pa, &pb);
+            assert!(a == out.get(), "{}: the file", r.name);
+            pictures += 1;
+            let (metres, strength) = (SIDE as f32 / r.density, d.pick(&[1., 0.4]));
+            let (ra, mut ca) = (grain::Laid::new(&a, metres, strength).unwrap(), unsafe { std::mem::zeroed::<CLaid>() });
+            assert!(unsafe { grain_laid(&mut *m, shelf(), a.as_ptr(), a.len(), metres, strength, 2, &mut ca) });
+            for _ in 0..4000 {
+                let uv = [d.between(-1.2, 2.1), d.pick(&[0., 1., 0.99999994, 0.5, d.0 as f32 * 1e-19])];
+                let wide = d.pick(&[1e-6, 1e-4, 3e-4, 0.002, 0.0045, 0.007]);
+                let coats = if d.below(2) == 0 { 0 } else { (d.next() as u64) << 20 | d.next() as u64 };
+                assert_eq!(ra.number_at(uv, coats), unsafe { grain_number_at(&ca, P2(uv), coats) }, "{uv:?}");
+                let (x, mut y) = (ra.at(uv, wide), CFine::default());
+                let is = unsafe { grain_at(&ca, P2(uv), wide, &mut y) };
+                assert_eq!(x.is_some(), is);
+                if let Some(x) = x {
+                    same(&format!("fine at {uv:?} {wide}"), &[x.lean[0], x.lean[1], x.tone, x.rough, x.over, x.near], &[y.lean[0], y.lean[1], y.tone, y.rough, y.over, y.near]);
+                    let t = d.pick(&[x.is[0], x.is[1], 9]);
+                    same("share", &[x.share(t)], &[unsafe { grain_share(&y, t) }]);
+                    asked += 1;
+                }
+            }
+            let mut out = L::default();
+            assert!(unsafe { grain_file(&mut *m, a.as_ptr(), a.len(), metres, strength, &mut out, &mut w) });
+            assert!(out.get() == grain::file(&a, metres, strength), "the file with its words");
+        }
+        for _ in 0..200 {
+            let all: Vec<(u8, f32)> = (0..d.below(6)).map(|_| (d.below(54) as u8, d.pick(&[0., 0.5, 1., 0.3]) * d.unit())).collect();
+            let a = grain::Mark::of(all.iter().copied());
+            let c = unsafe { grain_mark(all.iter().map(|x| COf { tile: x.0, much: x.1 }).collect::<Vec<_>>().as_ptr(), all.len()) };
+            assert_eq!((a.tile, a.much), (c.tile, c.much));
+        }
+    }
+    println!("{} models of {faces} faces, {cuts} cuts, {pictures} pictures, {asked} places seen", real().len());
+    assert!(cuts > 100 && asked > 10_000);
+}
