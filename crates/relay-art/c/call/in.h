@@ -112,6 +112,7 @@ typedef struct { CallParts parts; RTextOpt plumb; } CallKit;           // `plumb
 extern const HostType call_KIT;
 Val call_kit(Star *s, CallKit k);
 Text call_kit_names(Star *s, const CallKit *k);               // of what it is, for a mistake
+const Text *call_kit_named(Star *s, const CallKit *k, Val mats);      // what each part is of, `mats` asked. NULL: told
 int call_piece_added(Star *s, Val self, Val first, const Val *a);   // star_room `added`
 Val call_mat(Star *s, RLayers l);                              // a material of these coats
 /// One more solid of a material: beside what is of that one already. `call_joined` makes one solid of each lot.
@@ -127,6 +128,7 @@ bool call_settled(Star *s, CallWrong *wrong);                  // settle.c
 Val call_on_array(CALL_ARGS), call_on_add(CALL_ARGS), call_on_around(CALL_ARGS), call_on_along(CALL_ARGS), call_on_scatter(CALL_ARGS), call_on_rivets(CALL_ARGS), call_on_lattice(CALL_ARGS),
     call_on_follow(CALL_ARGS), call_on_wrap(CALL_ARGS), call_on_inset(CALL_ARGS), call_on_extrude(CALL_ARGS), call_on_grooves(CALL_ARGS), call_on_greeble(CALL_ARGS), call_on_blend(CALL_ARGS),
     call_on_offset(CALL_ARGS), call_on_remesh(CALL_ARGS), call_on_mend(CALL_ARGS), call_on_fit(CALL_ARGS), call_on_trim(CALL_ARGS), call_on_bounds(CALL_ARGS);
+extern const Native call_BODIES[]; extern const size_t call_N_BODIES;           // body.c
 extern const Native call_MODELS[], call_PATHS[], call_TEXS[], call_ASSETS[], call_SOLIDS[], call_ALONES[], call_ON_SOLID[], call_PHYSICS[], call_WORLDS[], call_PLACES[], call_ROOMS[], call_FORGES[], call_FORGED[], forged_ARMS[], call_CARRIED[], call_START_FIGURE;
 extern const size_t call_N_MODELS, call_N_PATHS, call_N_TEXS, call_N_ASSETS, call_N_SOLIDS, call_N_ALONES, call_N_ON_SOLID, call_N_PHYSICS, call_N_WORLDS, call_N_PLACES, call_N_ROOMS, call_N_FORGES, call_N_FORGED, forged_N_ARMS, call_N_CARRIED;
 Val call_later(Star *s, const char *name);
@@ -135,3 +137,6 @@ Val call_missing(Star *s, const char *kind, Text name);
 Val call_missing_on_solid(Star *s, Val v, Text name);
 extern const Param call_OPTIONS[2];                           // *args, **kwargs
 #define TAKES(name, fn) {name, fn, call_OPTIONS, 2, NULL, NULL}
+
+extern const char *const call_VEHICLE[8];                                   // the words of f.vehicle(); forge.vehicle() has all but the last
+void call_vehicle(Bound *b, RVehicleSpec *out);                             // src/star_vehicle.rs `spec`, in room.c. What is wrong is told

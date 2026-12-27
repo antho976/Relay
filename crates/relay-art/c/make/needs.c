@@ -1,10 +1,12 @@
 // What a solid asks of the parts above it: a model's step, letters' flat work, openwork, a vehicle's part, a model that was read, and
 // fields worked out on a body that is being sculpted.
 #include "make/in.h"
+#include "make/forged.h"
+#include "forge/write.h"
 
 typedef struct { const RVehicleSpec *of; const Craft *craft; } Kept1;
 LIST(Kept1, Kepts1);
-struct MakeCrafts { Mem mem; pthread_mutex_t lock; Kepts1 all; };
+struct MakeCrafts { Mem mem; pthread_mutex_t lock; Kepts1 all; MakeRobots robots; };
 
 static Why not_yet(Mem *m, const char *what) { return make_say(m, "%s%s", CALL_LATER, what); }
 
@@ -32,6 +34,7 @@ static Why climbed(void *of, Mem *m, const RShape *s, size_t most_, Mesh *out) {
 static Why other(void *of, Mem *mem, const Op *op, const Makers *by, Mesh *out) {
     MakeNeeds *n = of;
     const ROp *o = op->other.what;
+    ForgeWriter writer = {&n->tool->fonts, &n->tool->flat};
     switch (o->is) {
         case R_OP_VEHICLE: {
             const Craft *c = craft(n->crafts, &o->vehicle.of);
@@ -43,9 +46,20 @@ static Why other(void *of, Mem *mem, const Op *op, const Makers *by, Mesh *out) 
             WorldNeeds world = {.of = n, .threads = by->threads, .kept = &n->tool->grown, .thinned = climbed};
             return room_grow(mem, &g, &world, out);
         }
-        case R_OP_FORGED: return not_yet(mem, "what is forged");
-        case R_OP_TIED: return not_yet(mem, "what is tied");
-        case R_OP_FASTEN: return not_yet(mem, "what is fastened");
+        case R_OP_FORGED: return make_forged(&writer, mem, &o->forged, &n->crafts->robots, &n->crafts->mem, &n->crafts->lock, by->threads, out);
+        case R_OP_TIED: {
+            Mesh on;
+            Shape of_ = make_shape(mem, &o->tied.on, &n->tool->kit);
+            Why why = model_thinned(mem, &of_, by, 0, &on);
+            return why ? why : make_tied(&writer, mem, &o->tied, &on, by->threads, out);
+        }
+        case R_OP_FASTEN: {
+            Mesh a, b;
+            Shape of_[2] = {make_shape(mem, &o->fasten.a, &n->tool->kit), make_shape(mem, &o->fasten.b, &n->tool->kit)};
+            Why why = model_thinned(mem, &of_[0], by, 0, &a);
+            if (!why) why = model_thinned(mem, &of_[1], by, 0, &b);
+            return why ? why : make_fastened(&writer, mem, &o->fasten, &a, &b, by->threads, out);
+        }
         case R_OP_HAT: return not_yet(mem, "a hat");
         default: return not_yet(mem, "a step of a solid");
     }
@@ -156,6 +170,7 @@ void make_needs(MakeNeeds *n, MakeTool *t, unsigned threads) {
     mem_open(&n->mem);
     size_t cap = 0;
     n->crafts = mem_grow(&n->mem, NULL, &cap, 1, sizeof *n->crafts);
+    n->crafts->robots = (MakeRobots){0};
     mem_open(&n->crafts->mem);
     if (pthread_mutex_init(&n->crafts->lock, NULL)) give_up("no lock to be had");
     n->model = (ModelNeeds){.flat = &t->flat, .of = n, .other = other};

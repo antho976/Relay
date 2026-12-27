@@ -78,7 +78,7 @@ double call_eye_ahead(const RPlaceEye *e);
 D2 call_eye_across(const RPlaceEye *e, double x, double far);
 
 /// What a recipe has said by the time its last line ran.
-typedef struct { Mem *m; Text file; RRecipe recipe; RStuffs stuffs; const CallHelp *help; Star *run; } CallStore;
+typedef struct { Mem *m; Text file; RRecipe recipe; RStuffs stuffs; const CallHelp *help; Star *run; const struct HeadLore *lore; } CallStore;      // lore: what every head is made of, once tex.body() has asked
 
 /// Runs a recipe's text and keeps what it said, not settled yet. False: `wrong` says why, and `said` holds what came before.
 bool call_run(Mem *m, const StarRules *rules, const char *text, size_t n, const CallHelp *help, CallStore *said, CallWrong *wrong);

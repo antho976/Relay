@@ -1,6 +1,7 @@
 // A recipe's assets and tiles made: src/engine.rs `make`, and what of src/service.rs names the files of an export.
 #include "make/in.h"
 #include "place/place.h"
+#include "make/figure.h"
 #include "paint/again.h"
 
 MakeTool *make_open(const MakeSet *set) {
@@ -104,7 +105,6 @@ static bool make_in(MakeTool *t, Mem *m, Mem *own, MakeNeeds *needs, const MakeA
     }
     const RRecipe *r = &said.recipe;
     for (size_t i = 0; i < r->warnings.n; i++) PUSH(m, *notes, make_say(m, "line %u: %.*s: %.*s", r->warnings.p[i].at.line, (int)r->warnings.p[i].message.n, r->warnings.p[i].message.p, (int)r->warnings.p[i].fix.n, r->warnings.p[i].fix.p));
-    if (r->figures.n) PUSH(m, *notes, CALL_LATER "what only moves something (physics.sim)");
     if (r->effects.n) PUSH(m, *notes, CALL_LATER "the files of effects");
     if (r->lands.n) PUSH(m, *notes, CALL_LATER "the files of lands");
     RSpan at = {0};
@@ -150,7 +150,7 @@ static bool make_in(MakeTool *t, Mem *m, Mem *own, MakeNeeds *needs, const MakeA
         if (end) { *end = 0; char *lod = strstr(name, "_LOD"); if (lod && !strncmp(name, all.p[i].name, strlen(all.p[i].name)) && (size_t)(lod - name) == strlen(all.p[i].name)) *lod = 0; if (!wanted(ask, name)) continue; }
         if (!put(m, out, f, wrong)) return false;
     }
-    return tiles(t, m, own, r, ask, out, wrong);
+    return make_figures(needs, m, own, &said, ask, out, notes, wrong) && tiles(t, m, own, r, ask, out, wrong);
 }
 bool make_recipe(MakeTool *t, Mem *m, const MakeAsk *ask, MakeFiles *out, MakeNotes *notes, MakeWrong *wrong) {
     Mem own;

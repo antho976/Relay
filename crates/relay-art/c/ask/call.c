@@ -247,7 +247,7 @@ static void named_again(Mem *m, DrawModel *f, const Mesh *own, const RAssetRecip
         while (p < a->parts.n && k + 1 < names.n && !recipe_is(a->parts.p[p].mat, names.p[k])) k++;
         PUSH(m, of, p < a->parts.n ? (uint32_t)k : UINT32_MAX);
     }
-    thing_named(m, f, own, of, names);
+    viewed_named(m, f, own, of, names);
 }
 /// The model asked for, and what it is made of. An asset by its name, or a file.
 static bool model_of(Reader *r, const ThingAsk *t, DrawModel *out, LookMats *mats, Notes *notes) {
@@ -260,7 +260,7 @@ static bool model_of(Reader *r, const ThingAsk *t, DrawModel *out, LookMats *mat
         file = file ? file + 1 : t->of;
         if (b.n && strcasestr(file, ".fbx")) return fail(r, "not in C yet: an .fbx in a picture");
         name = ask_say(r->m, "%.*s", (int)(strlen(file) - 4), file);
-        if (!thing_read(r->m, b.p, b.n, name, out, &look, &unsaid, &why)) return fail(r, strncmp(why, "not in C yet", 12) ? ask_say(r->m, "%s: %s", t->of, why) : why);
+        if (!viewed_read(r->m, b.p, b.n, name, out, &look, &unsaid, &why)) return fail(r, strncmp(why, "not in C yet", 12) ? ask_say(r->m, "%s: %s", t->of, why) : why);
     } else {
         size_t n = strlen(t->of);
         if (n > 5 && !strcmp(t->of + n - 5, ".star")) {
@@ -281,7 +281,7 @@ static bool model_of(Reader *r, const ThingAsk *t, DrawModel *out, LookMats *mat
             const char *near = nearest(r, name, &all);
             return fail(r, near ? ask_say(r->m, "%s makes no %s; did you mean %s?", rel, quoted(r, name), quoted(r, near)) : ask_say(r->m, "%s makes no %s; it makes %s", rel, quoted(r, name), listed(r, &all)));
         }
-        if (!thing_read(r->m, b.p, b.n, name, out, &look, &unsaid, &why)) return fail(r, why);
+        if (!viewed_read(r->m, b.p, b.n, name, out, &look, &unsaid, &why)) return fail(r, why);
         if (again) named_again(r->m, out, &own, a);
     }
     *mats = look_of(&r->look, &look, out->mats.p, out->mats.n, notes);
