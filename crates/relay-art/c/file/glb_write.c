@@ -45,7 +45,8 @@ static size_t floats(Buf *b, const float *p, size_t count, size_t each, bool end
         json_open(o, '[');
         for (size_t k = 0; k < each; k++) {
             float far = high ? -3.40282347e+38f : 3.40282347e+38f;
-            for (size_t i = 0; i < count; i++) { float x = p[i * each + k]; if (high ? x > far : x < far) far = x; }
+            // Of 0 and -0, which are equal, the last: so does Rust's `min` as it is built for this processor.
+            for (size_t i = 0; i < count; i++) { float x = p[i * each + k]; if (high ? x >= far : x <= far) far = x; }
             json_real32(o, far);
         }
         json_close(o, ']');
@@ -100,7 +101,7 @@ static void palette(uint64_t seed, float to[3]) {
 }
 static uint64_t seed_of(const char *text) {
     uint64_t h = 0xcbf29ce484222325u;
-    for (; *text; text++) h = (h ^ (uint8_t)*text) * 0x1000000001b3u;
+    for (; *text; text++) h = (h ^ (uint8_t)*text) * 0x100000001b3u;
     return h;
 }
 
@@ -179,7 +180,7 @@ static void material(Buf *b, JsonOut *o, const char *name, const GlbMaps *x, Glb
         bool is[MAP_KINDS];
         size_t at[MAP_KINDS] = {0};
         for (int k = 0; k < MAP_KINDS; k++) {
-            is[k] = x->file[k].p && (k != MAP_GRAIN || x->grained);
+            is[k] = x->file[k].p != NULL;
             if (!is[k]) continue;
             at[k] = b->n_images;
             image(b, x, (MapKind)k, END[k]);
@@ -203,7 +204,7 @@ static void material(Buf *b, JsonOut *o, const char *name, const GlbMaps *x, Glb
             if (!two) { json_key(o, "doubleSided"); json_word(o, "true"); }
         }
         // No part of a glTF material: other tools pass over it.
-        if (is[MAP_GRAIN]) {
+        if (is[MAP_GRAIN] && x->grained) {
             json_key(o, "extras"); json_open(o, '{');
             json_key(o, "relay_grain"); json_open(o, '{');
             json_key(o, "metres"); json_real(o, rounded(x->metres, 1e5));

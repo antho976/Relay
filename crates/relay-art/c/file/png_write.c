@@ -40,8 +40,9 @@ static inline __attribute__((always_inline)) uint64_t filtered(uint8_t *to, cons
     return sum + two[0] + two[1];
 }
 
-/// Filters a row the way that leaves the least, of `to[1..]`; which one goes before it. Of equals the last tried, as the crate.
-static void best(uint8_t *to, uint8_t *other, const uint8_t *row, const uint8_t *up, size_t n, size_t b) {
+/// Filters a row the way that leaves the least: it is in the one of the two that is given back, which way before it. Of equals the
+/// last tried, as the crate.
+static const uint8_t *best(uint8_t *to, uint8_t *other, const uint8_t *row, const uint8_t *up, size_t n, size_t b) {
     uint64_t least = UINT64_MAX;
     int is = 0;
     for (int k = 0; k < 4 && least; k++) {
@@ -60,6 +61,7 @@ static void best(uint8_t *to, uint8_t *other, const uint8_t *row, const uint8_t 
         into[0] = (uint8_t)f;
         if (into == other) { other = to; to = into; }
     }
+    return to;
 }
 
 static mz_bool more(const void *p, int n, void *of) { Pack *k = of; bytes_put(k->m, k->out, p, (size_t)n); return MZ_TRUE; }
@@ -124,10 +126,8 @@ static bool write_in(Mem *m, Mem *own, const PngAsk *a, const uint8_t *px, size_
     }
     for (uint32_t y = 0; y < a->high; y++) {
         const uint8_t *line = px + (size_t)y * row;
-        to.p[0] = other.p[0] = 0;
-        best(to.p, other.p, line, before, row, b);
+        const uint8_t *is = best(to.p, other.p, line, before, row, b);
         before = line;
-        const uint8_t *is = to.p;
         if (a->how == PNG_QUICK) pack_row(&k, is, row + 1);
         else if (tdefl_compress_buffer(small, is, row + 1, TDEFL_NO_FLUSH) != TDEFL_STATUS_OKAY) give_up("miniz does not pack");
     }
