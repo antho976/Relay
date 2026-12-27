@@ -56,7 +56,7 @@ static Flats outlines(Mem *mem, uint32_t *s, bool wild) {
             if (kind == 1) { p.c[0] = real(s, -1., 1.); p.c[1] = real(s, -1., 1.); }                                      // crossing itself
             if (kind == 2) { p.c[0] = (double)(next(s) % 40) * step; p.c[1] = (double)(next(s) % 40) * step; }            // on the grid
             if (kind == 3) { double q = (1. - i * 0.03) * (k % 2 ? 1. : 0.8); p.c[0] = q * cos(a); p.c[1] = q * sin(a); }     // one in another
-            if (wild && next(s) % 200 == 0) p.c[next(s) % 2] = odd(s);
+            if (wild && next(s) % 200 == 0) { uint32_t j = next(s) % 2; p.c[j] = odd(s); }
             PUSH(mem, l, p);
             if (next(s) % 30 == 0) PUSH(mem, l, p);
         }
