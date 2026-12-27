@@ -78,3 +78,6 @@ Mesh solid_rounded(Mem *mem, const Mesh *m, double sharp, unsigned threads);
 Why solid_densed(Mem *mem, const Mesh *m, float edge, unsigned threads, Mesh *out);
 /// The simplifier with its lists checked: every corner at a point there is, and as many values as it will read. thin.c
 Ids thin_checked(Mem *mem, Ids index, V3s at, Floats wears, Floats weights, Flags held, size_t aim, float error, uint32_t options);
+/// The edges of triangles that no other runs back along, each once, by their ends upward. `room` may be used again. hull.c
+typedef struct { uint64_t *p; size_t n, cap; } Longs;
+void solid_rims(Mem *mem, const Tri *tri, size_t n, Longs *room, Edges *out);
