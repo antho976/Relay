@@ -29,7 +29,7 @@ typedef struct { V3 p, n; float broken; } Spot;
 /// Out by so much, how low it lies, and how rubbed it is.
 typedef struct { float out, low, rub; } Moved3;
 
-static Moved3 tooled(const Stuff *s, const Spot *a, float cell) {
+static Moved3 tooled(const Touch *s, const Spot *a, float cell) {
     float deep = s->deep, wide_ = s->size;
     uint32_t seed = s->seed, k = 0;
     for (uint32_t i = 1; i < 3; i++) if (rank(fabsf(a->n.c[i])) >= rank(fabsf(a->n.c[k]))) k = i;
@@ -54,7 +54,7 @@ static float pit(V3 p, float size, uint32_t seed, float often, float bend, float
     float r = 0.2f + 0.26f * noise_unit(c.own * 0x9e3779b9u);
     return step_of(r, r * 0.25f, c.d + bend) * (0.4f + 0.6f * r / 0.46f);
 }
-static Moved3 eaten(const Stuff *f, V3 p, float cell) {
+static Moved3 eaten(const Touch *f, V3 p, float cell) {
     // Ragged: its fine layers are nearly as strong as its large ones.
     float s = 0.f, all = 0.f, by = 1.f, w = f->size, deep = f->deep, share_ = f->share;
     for (uint32_t i = 0; i < 6; i++) {
@@ -67,7 +67,7 @@ static Moved3 eaten(const Stuff *f, V3 p, float cell) {
     float gone = step_of(0.52f - share_ * 0.8f, 0.72f - share_ * 0.8f, s / sqrtf(mostf(all, 1e-6f)) + 0.4f * soft_at(p, f->size * 4.f, f->seed + 9));
     return (Moved3){-deep * gone * (0.7f + 0.5f * soft_at(p, mostf(f->size * 0.12f, cell * 3.f), f->seed + 5)), gone * 0.8f, 0.f};
 }
-static Moved3 cracked(const Stuff *f, const Spot *a, float cell) {
+static Moved3 cracked(const Touch *f, const Spot *a, float cell) {
     V3 p = a->p, q = p, w = mul(q, 1.f / f->size);
     float size = f->size, deep = f->deep;
     uint32_t seed = f->seed;
@@ -92,7 +92,7 @@ static Moved3 cracked(const Stuff *f, const Spot *a, float cell) {
     float line = mostf(1.f - off, 0.f) * open, lip = step_of(6.f, 1.f, off) * open;
     return (Moved3){-deep * line - deep * 0.09f * lip, leastf(line * 1.8f + lip * 0.25f, 1.f), 0.f};
 }
-static Moved3 grained(const Stuff *f, const Spot *a, float cell) {
+static Moved3 grained(const Touch *f, const Spot *a, float cell) {
     size_t axis = f->grain >= 0 && f->grain < 3 ? (size_t)f->grain : 0;
     uint32_t seed = f->seed;
     float deep = f->deep, end = step_of(0.5f, 0.85f, fabsf(a->n.c[axis]));
@@ -104,31 +104,31 @@ static Moved3 grained(const Stuff *f, const Spot *a, float cell) {
     float h = 0.75f * mostf(ring, -0.6f) + 0.55f * fibre;
     return (Moved3){deep * h * (1.f - 0.7f * end) - deep * 0.5f, step_of(0.15f, -0.75f, h) * 0.6f * (1.f - end), 0.f};
 }
-static Moved3 stuffed(const Stuff *s, const Spot *a, float cell) {
+static Moved3 stuffed(const Touch *s, const Spot *a, float cell) {
     V3 p = a->p;
     float size = s->size, deep = s->deep;
     uint32_t seed = s->seed;
     switch (s->is) {
-        case STUFF_LUMPS: return (Moved3){deep * (0.75f * layered(p, size, 3, seed, cell) + 0.35f * layered(p, size * 0.22f, 3, seed + 7, cell)), 0.f, 0.f};
-        case STUFF_TOOLED: return tooled(s, a, cell);
-        case STUFF_PITS: {
+        case TOUCH_LUMPS: return (Moved3){deep * (0.75f * layered(p, size, 3, seed, cell) + 0.35f * layered(p, size * 0.22f, 3, seed + 7, cell)), 0.f, 0.f};
+        case TOUCH_TOOLED: return tooled(s, a, cell);
+        case TOUCH_PITS: {
             float near = step_of(-0.35f, 0.35f, soft_at(p, size * 7.f, seed + 9));
             if (near * s->share <= 0.f) break;
             float bend = 0.16f * soft_at(p, size * 0.42f, seed + 3), often = s->share * near;
             float d = mostf(pit(p, size, seed, often, bend, cell), 0.55f * pit(p, size * 0.47f, seed + 1, often, bend, cell));
             return (Moved3){-deep * d, leastf(d * 1.3f, 1.f), 0.f};
         }
-        case STUFF_EATEN: return eaten(s, p, cell);
-        case STUFF_DENTS: {
+        case TOUCH_EATEN: return eaten(s, p, cell);
+        case TOUCH_DENTS: {
             Celled c = celled(mul(p, 1.f / size), seed);
             if (noise_unit(c.own) > s->share) break;
             float r = 0.24f + 0.24f * noise_unit(c.own * 0x9e3779b9u), dent = step_of(r, 0.f, c.d + 0.05f * soft_at(p, size * 0.4f, seed + 2));
             return (Moved3){-deep * dent, dent * 0.25f, 0.f};
         }
-        case STUFF_CRACKS: return cracked(s, a, cell);
-        case STUFF_GRAIN: return grained(s, a, cell);
-        case STUFF_RAW: return (Moved3){a->broken * deep * (0.7f * layered(p, size, 4, 171, cell) + 0.5f * (1.f - 2.f * fabsf(layered(p, size * 2.2f, 2, 172, cell)))), 0.f, 0.f};
-        case STUFF_NICKS: break;
+        case TOUCH_CRACKS: return cracked(s, a, cell);
+        case TOUCH_GRAIN: return grained(s, a, cell);
+        case TOUCH_RAW: return (Moved3){a->broken * deep * (0.7f * layered(p, size, 4, 171, cell) + 0.5f * (1.f - 2.f * fabsf(layered(p, size * 2.2f, 2, 172, cell)))), 0.f, 0.f};
+        case TOUCH_NICKS: break;
     }
     return (Moved3){0.f, 0.f, 0.f};
 }
@@ -138,11 +138,11 @@ enum { WAYS = 27 };
 typedef struct { Bvh tree; Sharps of; } Edged;
 /// A sharp edge near a place: how far, where on it, how sharp (0 to 1), and which way it points.
 typedef struct { float off, keen, by, deep; V3 on, way; } EdgeNear;
-typedef struct { const Net *n; V3s ways; Stuffs of; const Stuff *nick; Edged edge[WAYS]; size_t edges; const Floats *broken; float reach, cell; Moves *to; } Going;
+typedef struct { const Net *n; V3s ways; Touches of; const Touch *nick; Edged edge[WAYS]; size_t edges; const Floats *broken; float reach, cell; Moves *to; } Going;
 
 /// Bites out of the edges near a place: which way and how far it goes with them, and how rubbed it is.
 /// A point beside an edge goes with it: moved the way it faces alone, the edge would pass it by and fold.
-static V3 nicked(EdgeNear *near, size_t n, V3 p, const Stuff *f, float cell, float *rubbed) {
+static V3 nicked(EdgeNear *near, size_t n, V3 p, const Touch *f, float cell, float *rubbed) {
     float size = f->size, wide_ = mostf(size * 0.55f, cell * 3.f), rub = 0.f;
     uint32_t seed = f->seed;
     for (size_t i = 0; i < n; i++) {
@@ -196,12 +196,12 @@ static void going(void *of, size_t from, size_t to) {
         AT(w->to->edge, v) = s.rub;
     }
 }
-Moves stuff_moves(Mem *mem, const Net *n, V3s ways, Stuffs of, Sharps sharp, float cell, unsigned threads) {
+Moves sculpt_moves(Mem *mem, const Net *n, V3s ways, Touches of, Sharps sharp, float cell, unsigned threads) {
     Moves o = {0};
     Mem own;
     mem_open(&own);
     Going w = {.n = n, .ways = ways, .of = of, .broken = net_mark(n, "broken"), .cell = cell, .to = &o};
-    for (size_t k = 0; k < of.n && !w.nick; k++) if (of.p[k].is == STUFF_NICKS && sharp.n) w.nick = &of.p[k];
+    for (size_t k = 0; k < of.n && !w.nick; k++) if (of.p[k].is == TOUCH_NICKS && sharp.n) w.nick = &of.p[k];
     if (w.nick) {
         Sharps by[WAYS] = {0};
         for (size_t s = 0; s < sharp.n; s++) {

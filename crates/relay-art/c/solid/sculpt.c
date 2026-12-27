@@ -106,7 +106,7 @@ static size_t dice_pick(Dice *d, Floats sums) {
 
 typedef enum { OP_WORN, OP_BREAK, OP_DRIPS, OP_SKIN, OP_PUSH, OP_MARK } OpIs;
 /// What is really done, its sizes known.
-typedef struct { OpIs is; float r, uneven, length, pool; uint32_t seed; size_t n; Bites bites; Stuffs stuff; const Step *step; } Op;
+typedef struct { OpIs is; float r, uneven, length, pool; uint32_t seed; size_t n; Bites bites; Touches stuff; const Step *step; } Op;
 LIST(Op, Ops);
 typedef struct { Mem *mem; const Start *start; const Net *net; float cell; unsigned threads; Ops ops; float edges, area; } Planning;
 
@@ -189,12 +189,12 @@ static float given(Maybe m, float usual_) { return m.has ? (float)m.x : usual_; 
 static size_t many(const Planning *w, float every) { return place((double)withinf((w->edges > 0.f ? w->edges : w->area / (every * 2.f)) / every, 1.f, 260.f)); }
 static void op_worn(Planning *w, float r, float uneven, uint32_t seed) { PUSH(w->mem, w->ops, (Op){.is = OP_WORN, .r = r, .uneven = uneven, .seed = seed}); }
 static void op_break(Planning *w, Bites b) { PUSH(w->mem, w->ops, (Op){.is = OP_BREAK, .bites = b}); }
-static void op_skin(Planning *w, const Stuff *of, size_t n) {
+static void op_skin(Planning *w, const Touch *of, size_t n) {
     Op o = {.is = OP_SKIN};
     for (size_t i = 0; i < n; i++) PUSH(w->mem, o.stuff, of[i]);
     PUSH(w->mem, w->ops, o);
 }
-#define SKIN(...) do { const Stuff s_[] = {__VA_ARGS__}; op_skin(w, s_, sizeof s_ / sizeof *s_); } while (0)
+#define SKIN(...) do { const Touch s_[] = {__VA_ARGS__}; op_skin(w, s_, sizeof s_ / sizeof *s_); } while (0)
 
 /// All that years do to a stuff.
 static void weathered(Planning *w, const Step *x) {
@@ -209,18 +209,18 @@ static void weathered(Planning *w, const Step *x) {
             s = mostf(s, 0.25f);
             op_worn(w, mostf((0.003f + 0.011f * a) * s, cell), 0.75f, seed);
             op_break(w, chips(w, place((double)((float)many(w, size * 40.f) * a)), size, seed + 3));
-            SKIN({.is = STUFF_DENTS, .size = 0.09f * s, .deep = DEEP(0.0026f * s * a), .share = 0.35f, .seed = seed + 5},
-                {.is = STUFF_GRAIN, .deep = DEEP((0.0004f + 0.0011f * a) * mostf(s, 0.5f)), .grain = g, .seed = seed + 6},
-                {.is = STUFF_CRACKS, .size = 0.085f * s, .deep = DEEP(0.008f * s * (0.4f + a)), .share = 0.08f + 0.24f * a, .grain = g, .ended = true, .ends = {start->lo.c[g], start->hi.c[g]}, .seed = seed + 7});
+            SKIN({.is = TOUCH_DENTS, .size = 0.09f * s, .deep = DEEP(0.0026f * s * a), .share = 0.35f, .seed = seed + 5},
+                {.is = TOUCH_GRAIN, .deep = DEEP((0.0004f + 0.0011f * a) * mostf(s, 0.5f)), .grain = g, .seed = seed + 6},
+                {.is = TOUCH_CRACKS, .size = 0.085f * s, .deep = DEEP(0.008f * s * (0.4f + a)), .share = 0.08f + 0.24f * a, .grain = g, .ended = true, .ends = {start->lo.c[g], start->hi.c[g]}, .seed = seed + 7});
             return;
         }
         case WEATHER_METAL: {
             // By how thick it is, not how long.
             s = withinf(start->wall / 0.012f, 0.25f, 2.2f) * (float)x->scale;
-            SKIN({.is = STUFF_LUMPS, .size = 0.05f * s, .deep = DEEP(0.0006f * s * (0.3f + a)), .seed = seed + 1},
-                {.is = STUFF_DENTS, .size = 0.03f * s, .deep = DEEP(0.0011f * s * a), .share = 0.4f, .seed = seed + 2},
-                {.is = STUFF_NICKS, .size = 0.017f * mostf(s, 0.6f), .deep = leastf(0.003f * mostf(s, 0.6f) * a, start->wall * 0.3f), .soft = DEEP(0.0005f * s * a), .seed = seed + 3},
-                {.is = STUFF_EATEN, .size = 0.06f * s, .deep = DEEP(0.0006f * s * a), .share = 0.42f * a, .seed = seed + 4});
+            SKIN({.is = TOUCH_LUMPS, .size = 0.05f * s, .deep = DEEP(0.0006f * s * (0.3f + a)), .seed = seed + 1},
+                {.is = TOUCH_DENTS, .size = 0.03f * s, .deep = DEEP(0.0011f * s * a), .share = 0.4f, .seed = seed + 2},
+                {.is = TOUCH_NICKS, .size = 0.017f * mostf(s, 0.6f), .deep = leastf(0.003f * mostf(s, 0.6f) * a, start->wall * 0.3f), .soft = DEEP(0.0005f * s * a), .seed = seed + 3},
+                {.is = TOUCH_EATEN, .size = 0.06f * s, .deep = DEEP(0.0006f * s * a), .share = 0.42f * a, .seed = seed + 4});
             return;
         }
         case WEATHER_CLAY: {
@@ -228,10 +228,10 @@ static void weathered(Planning *w, const Step *x) {
             op_worn(w, mostf((0.003f + 0.007f * a) * s, cell), 0.6f, seed);
             op_break(w, chips(w, place((double)((float)many(w, size * 14.f) * a * 0.8f)), leastf(size, start->wall * 1.3f), seed + 3));
             op_worn(w, mostf(0.0025f * s * a, cell * 1.2f), 0.8f, seed + 4);
-            SKIN({.is = STUFF_LUMPS, .size = 0.13f * s, .deep = DEEP(0.004f * s), .seed = seed + 5},
-                {.is = STUFF_PITS, .size = mostf(0.012f * s, cell * 4.f), .deep = DEEP(0.0018f * s), .share = 0.35f * a, .seed = seed + 6},
-                {.is = STUFF_CRACKS, .size = 0.24f * s, .deep = DEEP(0.006f * s * (0.4f + a)), .share = 0.2f + 0.4f * a, .grain = -1, .seed = seed + 7},
-                {.is = STUFF_RAW, .size = 0.03f * s, .deep = DEEP(0.0016f * s)});
+            SKIN({.is = TOUCH_LUMPS, .size = 0.13f * s, .deep = DEEP(0.004f * s), .seed = seed + 5},
+                {.is = TOUCH_PITS, .size = mostf(0.012f * s, cell * 4.f), .deep = DEEP(0.0018f * s), .share = 0.35f * a, .seed = seed + 6},
+                {.is = TOUCH_CRACKS, .size = 0.24f * s, .deep = DEEP(0.006f * s * (0.4f + a)), .share = 0.2f + 0.4f * a, .grain = -1, .seed = seed + 7},
+                {.is = TOUCH_RAW, .size = 0.03f * s, .deep = DEEP(0.0016f * s)});
             return;
         }
         case WEATHER_STONE: break;
@@ -240,12 +240,12 @@ static void weathered(Planning *w, const Step *x) {
     op_worn(w, mostf((0.005f + 0.016f * a) * s, cell), 0.8f, seed);
     op_break(w, chips(w, place((double)((float)many(w, size * 7.f) * (0.25f + a))), size, seed + 3));
     op_worn(w, mostf(0.006f * s * a, cell * 1.2f), 0.9f, seed + 4);
-    SKIN({.is = STUFF_LUMPS, .size = 0.3f * s, .deep = DEEP(0.009f * s * (0.4f + a)), .seed = seed + 5},
-        {.is = STUFF_TOOLED, .deep = DEEP(0.0032f * s), .size = mostf(0.021f * s, cell * 4.f), .seed = seed + 6},
-        {.is = STUFF_PITS, .size = mostf(0.017f * s, cell * 4.f), .deep = DEEP(0.0034f * s), .share = 0.55f * a, .seed = seed + 7},
-        {.is = STUFF_PITS, .size = 0.062f * s, .deep = DEEP(0.0075f * s), .share = 0.2f * a, .seed = seed + 8},
-        {.is = STUFF_CRACKS, .size = 0.42f * s, .deep = DEEP(0.0075f * s), .share = 0.12f + 0.36f * a, .grain = -1, .seed = seed + 9},
-        {.is = STUFF_RAW, .size = 0.045f * s, .deep = DEEP(0.0034f * s)});
+    SKIN({.is = TOUCH_LUMPS, .size = 0.3f * s, .deep = DEEP(0.009f * s * (0.4f + a)), .seed = seed + 5},
+        {.is = TOUCH_TOOLED, .deep = DEEP(0.0032f * s), .size = mostf(0.021f * s, cell * 4.f), .seed = seed + 6},
+        {.is = TOUCH_PITS, .size = mostf(0.017f * s, cell * 4.f), .deep = DEEP(0.0034f * s), .share = 0.55f * a, .seed = seed + 7},
+        {.is = TOUCH_PITS, .size = 0.062f * s, .deep = DEEP(0.0075f * s), .share = 0.2f * a, .seed = seed + 8},
+        {.is = TOUCH_CRACKS, .size = 0.42f * s, .deep = DEEP(0.0075f * s), .share = 0.12f + 0.36f * a, .grain = -1, .seed = seed + 9},
+        {.is = TOUCH_RAW, .size = 0.045f * s, .deep = DEEP(0.0034f * s)});
 #undef DEEP
 }
 /// What one step comes to on a body.
@@ -285,16 +285,16 @@ static void planned(Planning *w, const Step *x) {
             PUSH(w->mem, w->ops, (Op){.is = OP_DRIPS, .n = x->has_n ? x->n : 14, .r = mostf(r, cell * 1.5f), .length = (float)x->length, .pool = (float)x->pool, .seed = x->seed});
             return;
         }
-        case STEP_TOOLED: SKIN({.is = STUFF_TOOLED, .deep = given(x->deep, 0.0022f * s), .size = mostf(given(x->wide, 0.017f * s), cell * 4.f), .seed = x->seed}); return;
+        case STEP_TOOLED: SKIN({.is = TOUCH_TOOLED, .deep = given(x->deep, 0.0022f * s), .size = mostf(given(x->wide, 0.017f * s), cell * 4.f), .seed = x->seed}); return;
         case STEP_PITS: {
             float size = mostf(given(x->size, 0.016f * s), cell * 4.f);
-            SKIN({.is = STUFF_PITS, .size = size, .deep = given(x->deep, size * 0.22f), .share = (float)x->share, .seed = x->seed});
+            SKIN({.is = TOUCH_PITS, .size = size, .deep = given(x->deep, size * 0.22f), .share = (float)x->share, .seed = x->seed});
             return;
         }
-        case STEP_CRACKS: SKIN({.is = STUFF_CRACKS, .size = given(x->size, 0.36f * s), .deep = given(x->deep, 0.007f * s), .share = (float)x->share, .grain = x->has_grain ? (int32_t)x->grain : -1, .seed = x->seed}); return;
+        case STEP_CRACKS: SKIN({.is = TOUCH_CRACKS, .size = given(x->size, 0.36f * s), .deep = given(x->deep, 0.007f * s), .share = (float)x->share, .grain = x->has_grain ? (int32_t)x->grain : -1, .seed = x->seed}); return;
         case STEP_DENTS: {
             float size = mostf(given(x->size, 0.07f * s), cell * 6.f);
-            SKIN({.is = STUFF_DENTS, .size = size, .deep = given(x->deep, size * 0.06f), .share = (float)x->share, .seed = x->seed});
+            SKIN({.is = TOUCH_DENTS, .size = size, .deep = given(x->deep, size * 0.06f), .share = (float)x->share, .seed = x->seed});
             return;
         }
         case STEP_WEATHER: weathered(w, x); return;
@@ -523,7 +523,7 @@ static void skinned(Work *w, Mem *own, const Op *o, const Start *start) {
     Net *net = as_net(w);
     Around round_ = net_round(own, net);
     V3s normals = net_normals(own, net, &round_, w->threads);
-    Moves m = stuff_moves(own, net, normals, o->stuff, start->sharp, w->cell, w->threads);
+    Moves m = sculpt_moves(own, net, normals, o->stuff, start->sharp, w->cell, w->threads);
     net_write(held(w), net, "low", m.low, false);
     net_write(held(w), net, "edge", m.edge, false);
     if (m.back.p) {

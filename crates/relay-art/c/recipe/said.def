@@ -1,0 +1,3789 @@
+// Everything a recipe can have said, once it was read: the C of the types of src/recipe.rs and of all that hangs on them. recipe.h
+// takes this in three times, each time with other words for STRUCT, F and the rest: for the types' names, for the types, and for a
+// table of each type's parts (`Way`), by which way.c prints, compares and writes as JSON any of them. So a part is added here, once.
+//
+//   STRUCT(name, Rust's name, F(type, name, when JSON leaves it out) ..)     ENUM(name, Rust's name, how JSON has it, V(..) U(..)) one of several, `is` says which;
+//   WORDS an enum of words alone; FIELDS and SPREAD what one of an ENUM holds, by name or by place; TUPLE, WRAP a struct whose parts have no names;
+//   MANY a list, ROW an array, BOX a pointer, MAY a pointer or NULL, OPT {is, v}, MAP a list of pairs in order of their keys.
+//
+// A name that is a word of C ends in _ (long_). What is LATER comes with the bodies, and there is none of it till then.
+// Everything lies in the call's Mem. A thing that was put into a description is not changed any more: who wants it otherwise copies it first.
+
+LATER(RUnder, "Under")   // src/tex/skin.rs
+LATER(RBeast, "Beast")   // src/tex/hide.rs
+LATER(RHideMarkIs, "Is")   // src/hide/marks.rs
+LATER(RHideMarks, "Marks")   // src/hide/marks.rs
+LATER(RVisage, "Visage")   // src/tex/visage.rs
+LATER(RFaceIs, "FaceIs")   // src/tex/skin.rs
+LATER(RHumanFace, "Face")   // src/rig/human/head.rs
+LATER(RInkRecipe, "InkRecipe")   // src/hide/ink.rs
+LATER(RGroomRecipe, "GroomRecipe")   // src/groom.rs
+LATER(RBeastRecipe, "BeastRecipe")   // src/rig/beast/build.rs
+LATER(RHumanRecipe, "HumanRecipe")   // src/rig/human/build.rs
+
+// Whether a figure is for a quick look ([`crate::cloth::drafted`]).
+WORDS(RDraft, "Draft", AS_IS,
+    U(DRAFT_NO, "No")
+    // It may be one: what has to be made anew is made coarser, what is there whole is taken.
+    U(DRAFT_MAY, "May")
+    // It is one: some of its cloth is coarser than it will be. Nothing of it is ever taken for the finished one.
+    U(DRAFT_IS, "Is"))
+WORDS(RFallHow, "How", LOWER,
+    U(FALL_HOW_DROP, "Drop")
+    U(FALL_HOW_PILE, "Pile")
+    U(FALL_HOW_SCATTER, "Scatter")
+    U(FALL_HOW_SETTLE, "Settle"))
+// Which way green points in the normal map written as a file: down for Unreal, up for Godot.
+// Inside a `.glb` it is always up, as glTF has it; both engines read that right.
+WORDS(RGreen, "Green", LOWER,
+    U(GREEN_UNREAL, "Unreal")
+    U(GREEN_GODOT, "Godot"))
+// Where the pictures go.
+WORDS(RTexOut, "Out", LOWER,
+    U(TEX_OUT_GLB, "Glb")
+    U(TEX_OUT_PNG, "Png")
+    // Beside it, the normal map in 16 bits a channel.
+    U(TEX_OUT_PNG16, "Png16")
+    U(TEX_OUT_BOTH, "Both")
+    // Beside it, packed as a graphics card holds them, with their smaller copies ([`bc`]).
+    U(TEX_OUT_DDS, "Dds"))
+// How a part's UVs are laid.
+WORDS(RUv, "Uv", LOWER,
+    // Projected on each face's dominant axis, in metres, grain first (kit.py's `uv="box"`).
+    U(UV_BOX, "Box")
+    // As the shape lays them (lathe's `uv="wrap"`, tube, imported meshes).
+    U(UV_KEPT, "Kept"))
+WORDS(RLeafage, "Leafage", LOWER,
+    U(LEAFAGE_SPRUCE, "Spruce")
+    U(LEAFAGE_PINE, "Pine")
+    U(LEAFAGE_BROAD, "Broad")
+    U(LEAFAGE_IVY, "Ivy")
+    U(LEAFAGE_FERN, "Fern")
+    U(LEAFAGE_FALLEN, "Fallen"))
+WORDS(RPatternKind, "Kind", LOWER,
+    // One layer, and layers over it down to grain.
+    U(PATTERN_KIND_SMOOTH, "Smooth")
+    U(PATTERN_KIND_FBM, "Fbm")
+    // Sharp crests: creases and veins.
+    U(PATTERN_KIND_RIDGE, "Ridge")
+    // Round cells: 0 in the middle of one, 1 half way to the next.
+    U(PATTERN_KIND_CELLS, "Cells")
+    // 0 on the lines between cells, more inside.
+    U(PATTERN_KIND_CRACKS, "Cracks")
+    U(PATTERN_KIND_SPOTS, "Spots")
+    // Streaks along each part.
+    U(PATTERN_KIND_FIBRES, "Fibres")
+    U(PATTERN_KIND_WOOD, "Wood")
+    U(PATTERN_KIND_SCRATCHES, "Scratches")
+    // Rubbed by hand: streaks one way for a hand's breadth (`size`), then another.
+    U(PATTERN_KIND_STROKES, "Strokes")
+    U(PATTERN_KIND_WEAVE, "Weave")
+    // 1 where the thread that runs up is on top.
+    U(PATTERN_KIND_WARP, "Warp")
+    U(PATTERN_KIND_KNIT, "Knit")
+    // Bricks, planks, tiles: how far in from the joint in metres, and a number for each.
+    U(PATTERN_KIND_BRICKS, "Bricks")
+    U(PATTERN_KIND_BRICK, "Brick")
+    // The round head of each: 1 in its middle, falling off smoothly to 0 at the joint all round, with no ridge.
+    U(PATTERN_KIND_HEADS, "Heads")
+    // Leaves that lie over one another: how high, 0 where there is none; and a number for each.
+    U(PATTERN_KIND_LEAVES, "Leaves")
+    U(PATTERN_KIND_LEAF, "Leaf")
+    // Grains of many sizes and tones: 0.5 where there is none, less in a dark one, more in a light.
+    U(PATTERN_KIND_GRIT, "Grit")
+    // Crystals grown together: a tone for each.
+    U(PATTERN_KIND_CRYSTALS, "Crystals")
+    // Chipped stone: flat faces, each with a slope of its own, meeting in creases.
+    U(PATTERN_KIND_FACETS, "Facets")
+    // A log cut lengthways, along each part: its rings, 0 pale to 1 dark; and its knots.
+    U(PATTERN_KIND_RINGS, "Rings")
+    U(PATTERN_KIND_KNOTS, "Knots")
+    // 1 where a part is cut across its longest way.
+    U(PATTERN_KIND_END, "End")
+    // Wood that is joined of boards ([`super::planks`]): 1 where two meet, down to 0 four millimetres off; and a number of each board's own.
+    U(PATTERN_KIND_JOINT, "Joint")
+    U(PATTERN_KIND_BOARD, "Board")
+    // Veins of a stone that was folded while soft: sheets that wander, thicken, thin out and run
+    // into each other. 1 in the middle of one, 0 half way to the next.
+    U(PATTERN_KIND_VEINS, "Veins"))
+// Which way a pattern runs: threads, brush strokes and pile go round a band and over a dome as wide as on a flat side.
+WORDS(RLie, "Lie", AS_IS,
+    // Through the model's own x, y and z.
+    U(LIE_MODEL, "Model")
+    // Along x the way the piece's own grain runs ([`super::way::turns`]), as its threads do: it stops at the piece's seams.
+    U(LIE_PIECE, "Piece")
+    // Along the part's grain through the solid, and on its ends across: no seam is seen, and nothing is pulled wide.
+    U(LIE_COMBED, "Combed"))
+WORDS(RLineIs, "LineIs", LOWER,
+    // Metres from it, either side.
+    U(LINE_IS_OFF, "Off")
+    // The same, less than 0 on its left.
+    U(LINE_IS_SIDE, "Side")
+    // Metres along it.
+    U(LINE_IS_ALONG, "Along"))
+// What of a beast, as a number at each place.
+WORDS(RPeltIs, "HideIs", LOWER,
+    // -1 under it to 1 on top; a leg's inner side to its outer.
+    U(PELT_IS_OVER, "Over")
+    // 0 at the elbow or stifle, 1 at the wrist or hock, 2 at the knuckle, 3 at the toes; -1 on the body.
+    U(PELT_IS_DOWN, "Down")
+    // 0 to 1 along the tail; -1 on the body.
+    U(PELT_IS_TAIL, "Tail")
+    // Heights at the withers from the nose on, over the back, down the legs and the tail.
+    U(PELT_IS_ALONG, "Along")
+    // 1 on the head, 0 from the neck's middle on.
+    U(PELT_IS_HEAD, "Head")
+    // How thick the coat stands, in heights at the withers.
+    U(PELT_IS_THICK, "Thick")
+    // 1 in the furrow between two toes.
+    U(PELT_IS_TOES, "Toes")
+    // Along the head: 0 the back of the skull, 1 the nose; -9 off it. Over its line, and out from its middle.
+    U(PELT_IS_AHEAD, "Ahead")
+    U(PELT_IS_HIGH, "High")
+    U(PELT_IS_OUT, "Out")
+    // 0 a lock's root, 1 its tip, where it lies on top; strands in it; its own number.
+    U(PELT_IS_LOCK, "Lock")
+    U(PELT_IS_STRAND, "Strand")
+    U(PELT_IS_OWN, "Own")
+    // The baked hair on top: how high it lies, how far along it that is, its own number.
+    U(PELT_IS_NAP, "Nap")
+    U(PELT_IS_GROWN, "Grown")
+    U(PELT_IS_HAIR, "Hair")
+    // A scale: 0 between two, 1 at its top; its own number.
+    U(PELT_IS_SCALE, "Scale")
+    U(PELT_IS_EACH, "Each")
+    // 1 on the bare skin of the nose, the lips' edge, in an ear, on the pads under a foot.
+    U(PELT_IS_NOSE, "Nose")
+    U(PELT_IS_LIPS, "Lips")
+    U(PELT_IS_EAR, "Ear")
+    U(PELT_IS_PAD, "Pad")
+    // Metres from the edge of the lids.
+    U(PELT_IS_LID, "Lid")
+    // How far round the eyeball from its front, in radians, and metres outside the pupil in the same.
+    U(PELT_IS_IRIS, "Iris")
+    U(PELT_IS_PUPIL, "Pupil"))
+WORDS(ROrnIs, "Is", LOWER,
+    // 1 on a line.
+    U(ORN_IS_MASK, "Mask")
+    // How high it stands: 1 on the crest of a full line.
+    U(ORN_IS_CREST, "Crest")
+    // Metres off the nearest line, less than 0 in it.
+    U(ORN_IS_OFF, "Off")
+    // 1 where the ground is cut down round it: its bands and its field.
+    U(ORN_IS_GROUND, "Ground"))
+WORDS(RSewnKind, "Kind", LOWER,
+    U(SEWN_KIND_HEM, "Hem")
+    U(SEWN_KIND_SEAM, "Seam")
+    U(SEWN_KIND_EDGE, "Edge"))
+// What a field reads of a scan.
+WORDS(RScanIs, "Is", LOWER,
+    U(SCAN_IS_HEIGHT, "Height")
+    U(SCAN_IS_ROUGH, "Rough"))
+WORDS(RFieldHow, "How", LOWER,
+    U(FIELD_HOW_ADD, "Add")
+    U(FIELD_HOW_SUB, "Sub")
+    U(FIELD_HOW_MUL, "Mul")
+    U(FIELD_HOW_MIN, "Min")
+    U(FIELD_HOW_MAX, "Max"))
+WORDS(RGripKind, "Kind", LOWER,
+    // All fingers round a handle, the thumb over them.
+    U(GRIP_KIND_POWER, "Power")
+    // The same with the first finger straight along it: a trigger, a blade's flat.
+    U(GRIP_KIND_PISTOL, "Pistol")
+    // Fingers bent under a handle that hangs, the thumb loose.
+    U(GRIP_KIND_HOOK, "Hook")
+    // Between the pads of thumb and fingers: a plate, a key, a book.
+    U(GRIP_KIND_PINCH, "Pinch")
+    // Thumb and two fingers: a pen, a small ball.
+    U(GRIP_KIND_TRIPOD, "Tripod")
+    // Spread over something round.
+    U(GRIP_KIND_BALL, "Ball")
+    // The whole hand laid on it.
+    U(GRIP_KIND_FLAT, "Flat"))
+WORDS(RGoTo, "To", AS_IS,
+    U(GO_TO_STAND, "Stand")
+    // On one knee.
+    U(GO_TO_KNEE, "Knee")
+    // On both.
+    U(GO_TO_KNEEL, "Kneel")
+    // Back on its heels.
+    U(GO_TO_HEELS, "Heels")
+    U(GO_TO_SIT, "Sit")
+    // On hands and knees.
+    U(GO_TO_FOURS, "Fours")
+    U(GO_TO_CRAWL, "Crawl")
+    // Flat on its belly along the floor.
+    U(GO_TO_BELLY, "Belly")
+    // On its front, and on its back.
+    U(GO_TO_LIE, "Lie")
+    U(GO_TO_BACK, "Back"))
+// How a key is left: `smooth` through it, `stop` at it, or how the way to the next one goes.
+WORDS(REase, "Ease", LOWER,
+    U(EASE_SMOOTH, "Smooth")
+    U(EASE_STOP, "Stop")
+    U(EASE_LINEAR, "Linear")
+    U(EASE_HOLD, "Hold")
+    // Slow, then fast; and the other way.
+    U(EASE_IN, "In")
+    U(EASE_OUT, "Out"))
+// What is done.
+WORDS(RPlayWhat, "What", LOWER,
+    U(PLAY_WHAT_STANCE, "Stance")
+    U(PLAY_WHAT_IDLE, "Idle")
+    U(PLAY_WHAT_LOOK, "Look")
+    U(PLAY_WHAT_STRIKE, "Strike")
+    U(PLAY_WHAT_BLOCK, "Block")
+    U(PLAY_WHAT_DODGE, "Dodge")
+    U(PLAY_WHAT_JUMP, "Jump")
+    U(PLAY_WHAT_HIT, "Hit")
+    U(PLAY_WHAT_FALL, "Fall")
+    U(PLAY_WHAT_GESTURE, "Gesture")
+    U(PLAY_WHAT_FACE, "Face"))
+// What a body does where the floor is not flat, or not there.
+WORDS(RRoamHow, "How", SNAKE,
+    U(ROAM_HOW_STAIRS, "Stairs")
+    U(ROAM_HOW_LADDER, "Ladder")
+    U(ROAM_HOW_MANTLE, "Mantle")
+    U(ROAM_HOW_HANG, "Hang")
+    U(ROAM_HOW_PULL_UP, "PullUp")
+    U(ROAM_HOW_SHIMMY, "Shimmy")
+    U(ROAM_HOW_DROP, "Drop")
+    U(ROAM_HOW_VAULT, "Vault")
+    U(ROAM_HOW_ROPE, "Rope")
+    U(ROAM_HOW_CLIFF, "Cliff")
+    U(ROAM_HOW_SWIM, "Swim")
+    U(ROAM_HOW_FLY, "Fly"))
+WORDS(RPolishHow, "How", LOWER,
+    U(POLISH_HOW_OVERLAP, "Overlap")
+    U(POLISH_HOW_ARCS, "Arcs")
+    U(POLISH_HOW_EXAGGERATE, "Exaggerate")
+    U(POLISH_HOW_ALIVE, "Alive")
+    U(POLISH_HOW_BEAT, "Beat")
+    U(POLISH_HOW_EASE, "Ease")
+    U(POLISH_HOW_COPY, "Copy")
+    U(POLISH_HOW_BLEND, "Blend")
+    U(POLISH_HOW_THEN, "Then")
+    U(POLISH_HOW_CUE, "Cue"))
+WORDS(RFaceHow, "How", LOWER,
+    U(FACE_HOW_EXPRESS, "Express")
+    U(FACE_HOW_SAY, "Say")
+    U(FACE_HOW_BLINK, "Blink")
+    U(FACE_HOW_EYES, "Eyes"))
+WORDS(RVehicleState, "State", LOWER,
+    U(VEHICLE_STATE_CLEAN, "Clean")
+    U(VEHICLE_STATE_DIRTY, "Dirty")
+    U(VEHICLE_STATE_WRECKED, "Wrecked"))
+MANY(RAssetRecipes, RAssetRecipe)
+MANY(RFigureRecipes, RFigureRecipe)
+MANY(RPlaceds, RPlaced)
+MAY(RPlaceMay, RPlace)
+MANY(RFalls, RFall)
+MANY(RTiles, RTile)
+MANY(RCovers, RCover)
+MANY(RWaters, RWater)
+TUPLE(RU32Floats, F(uint32_t, a, 0) F(Floats, b, 0))
+OPT(RU32FloatsOpt, RU32Floats)
+ROW(RReal4, double, 4)
+MANY(RReal4s, RReal4)
+MANY(RStreams, RStream)
+MANY(RPools, RPool)
+MANY(RLandPaths, RLandPath)
+OPT(RRealOpt, double)
+
+// src/world/course.rs
+STRUCT(RLandMarks, "Marks",
+    F(RStreams, streams, ANY)
+    F(RPools, pools, ANY)
+    F(RLandPaths, paths, ANY)
+    // How high its water stands wherever the land is lower.
+    F(RRealOpt, lake, ANY))
+
+// src/world/land.rs
+STRUCT(RLand, "Land",
+    // Metres a side, and from its lowest to its highest place.
+    F(double, size, 0)
+    F(double, high, 0)
+    F(Text, kind, 0)
+    F(uint64_t, seed, 0)
+    // Heights a side.
+    F(uint32_t, res, 0)
+    // How long water has run over it: 1 is its own way, 0 not at all.
+    F(double, erode, 0)
+    // Where it is to be high, 0 to 1, so many a side: the maker's own plan in place of the seed's.
+    F(RU32FloatsOpt, plan, ANY)
+    // Places made level to build on: x, y, how far round, and over how far it runs out.
+    F(RReal4s, pads, ANY)
+    // Streams, pools, a lake and paths, laid on it when it is done.
+    F(RLandMarks, marks, ANY)
+    // Triangles of its model, about.
+    F(uint32_t, tris, 0))
+TUPLE(RTextLand, F(Text, a, 0) F(RLand, b, 0))
+MANY(RTextLands, RTextLand)
+MANY(RRenderRecipes, RRenderRecipe)
+MANY(REffectRecipes, REffectRecipe)
+
+// src/recipe.rs
+// Where in a recipe something was written. Lines and columns count from 1.
+STRUCT(RSpan, "Span",
+    F(Text, file, 0)
+    F(uint32_t, line, 0)
+    F(uint32_t, col, 0))
+TUPLE(RTextSpan, F(Text, a, 0) F(RSpan, b, 0))
+MANY(RTextSpans, RTextSpan)
+MANY(RTexts, Text)
+MANY(RWarnings, RWarning)
+
+// Everything a recipe file said.
+STRUCT(RRecipe, "Recipe",
+    F(RAssetRecipes, assets, 0)
+    F(RFigureRecipes, figures, 0)
+    F(RPlaceds, placed, 0)
+    // A whole place (`world.place`): it stands before all that `placed` and `falls` put in it.
+    F(RPlaceMay, place, ANY)
+    // Things let go of in the level (`physics.pile()`), left where they come to rest.
+    F(RFalls, falls, ANY)
+    // Pictures that repeat (`tex.tile`).
+    F(RTiles, tiles, ANY)
+    // Materials laid on by how a surface faces (`tex.cover`).
+    F(RCovers, covers, ANY)
+    // How its water looks (`tex.water`).
+    F(RWaters, waters, ANY)
+    // Land that is written for an engine's own terrain too (`world.terrain(name=)`).
+    F(RTextLands, lands, ANY)
+    // Pictures it asks for (`render`), drawn only when asked for by name.
+    F(RRenderRecipes, renders, 0)
+    // Orbs, beams and the rest (`effect`), for its pictures and for the game.
+    F(REffectRecipes, effects, ANY)
+    // Files the recipe reads (`solid.file`), with where it first says so.
+    F(RTextSpans, files, 0)
+    // What `print()` wrote.
+    F(RTexts, printed, 0)
+    // Things that are legal but probably wrong, each with where and a fix.
+    F(RWarnings, warnings, 0))
+MANY(RParts, RPart)
+MANY(RHullBoxs, RHullBox)
+MAY(RDoneMay, RDone)
+MAY(RTextureMay, RTexture)
+MANY(RStuffs, RStuff)
+MANY(RFields, RField)
+
+// One asset: what `Asset(name)` collected until `done()`.
+STRUCT(RAssetRecipe, "AssetRecipe",
+    F(Text, name, 0)
+    F(RParts, parts, 0)
+    F(RHullBoxs, hulls, 0)
+    F(RDoneMay, done, 0)
+    // How it is painted, when `texture()` says so.
+    F(RTextureMay, texture, ANY)
+    // What `material()` says of those it is made of.
+    F(RStuffs, stuffs, ANY)
+    // Land, water, a rock, a tree, or anything a cover lies on: as large as it is, and never painted by itself.
+    F(bool, scenic, OUT)
+    // Where it is handled, 0 to 1: in its materials once it is done.
+    F(RFields, used, OUT)
+    F(RSpan, span, 0))
+MAY(RFigureBaseMay, RFigureBase)
+MANY(RBoneRecipes, RBoneRecipe)
+MAY(RHumanRecipeMay, RHumanRecipe)
+MAY(RBeastRecipeMay, RBeastRecipe)
+MAY(RTwistRecipeMay, RTwistRecipe)
+MANY(RLumpRecipes, RLumpRecipe)
+MAY(RGrowRecipeMay, RGrowRecipe)
+MANY(RWorns, RWorn)
+MANY(RGarments, RGarment)
+MANY(RPanelRecipes, RPanelRecipe)
+MANY(RPlateRecipes, RPlateRecipe)
+MANY(RShoesRecipes, RShoesRecipe)
+MANY(RGlovesRecipes, RGlovesRecipe)
+MANY(RGroomRecipes, RGroomRecipe)
+OPT(RD3Opt, D3)
+TUPLE(RD3OptReal, F(RD3Opt, a, 0) F(double, b, 0))
+OPT(RD3OptRealOpt, RD3OptReal)
+MANY(RFaceShapes, RFaceShape)
+OPT(RTextOpt, Text)
+MAY(RFinishMay, RFinish)
+MANY(RHideRecipes, RHideRecipe)
+MANY(RStainRecipes, RStainRecipe)
+MANY(RInkRecipes, RInkRecipe)
+MANY(RGrafts, RGraft)
+MAY(RSimMay, RSim)
+MANY(RHungs, RHung)
+MANY(RHoldRecipes, RHoldRecipe)
+MANY(RClipRecipes, RClipRecipe)
+MANY(RBlendSamples, RBlendSample)
+TUPLE(RTextBlendSamples, F(Text, a, 0) F(RBlendSamples, b, 0))
+MANY(RTextBlendSamplesList, RTextBlendSamples)
+
+// Something with bones: what `Figure(name)` collected until `done()`, and its clips.
+STRUCT(RFigureRecipe, "FigureRecipe",
+    F(Text, name, 0)
+    F(RFigureBaseMay, base, 0)
+    F(RBoneRecipes, bones, 0)
+    // A body made whole (`human()`); `lumps` then melt into it.
+    F(RHumanRecipeMay, human, ANY)
+    // The same for an animal or a monster (`beast()`).
+    F(RBeastRecipeMay, beast, ANY)
+    // Bones that keep its limbs' shape as they bend (`twist()`).
+    F(RTwistRecipeMay, twist, ANY)
+    F(RLumpRecipes, lumps, 0)
+    F(RGrowRecipeMay, grow, 0)
+    F(RWorns, parts, 0)
+    F(RGarments, clothes, 0)
+    // Pieces laid on it inside an outline or along a line (`panel()`, `cord()`).
+    F(RPanelRecipes, panels, ANY)
+    // Armour that fits (`plate()`, `armor()`).
+    F(RPlateRecipes, plates, ANY)
+    // Shoes and boots made on its feet (`shoes()`).
+    F(RShoesRecipes, shoes, ANY)
+    // Gloves made on its hands (`gloves()`).
+    F(RGlovesRecipes, gloves, ANY)
+    // Hair as strands (`groom()`): grown on what is made, so nothing of it is in the body.
+    F(RGroomRecipes, grooms, OUT)
+    // What `tex.body()` says of its hair: the colour of its brows, and how much stubble it has.
+    F(RD3OptRealOpt, hairs, OUT)
+    F(RFaceShapes, faces, 0)
+    // A body whose weights the skin takes; its own bones' nearness when left out.
+    F(RTextOpt, weights, 0)
+    F(RFinishMay, done, 0)
+    F(RTextureMay, texture, ANY)
+    // What its skin has: lines, pores, scars (`skin()`); painted, so its body does not ask.
+    F(RHideRecipes, hides, OUT)
+    // What lies on it, skin and clothes: blood, wet, dirt (`stain()`); painted too.
+    F(RStainRecipes, stains, OUT)
+    // Drawings on its skin (`ink()`), painted.
+    F(RInkRecipes, inks, OUT)
+    // What is cut into its skin or grows out of it (`maw()`, `eye()`, `horn()`).
+    F(RGrafts, grafts, ANY)
+    // Things simulated (`physics.sim()`): its bones are what moves in it.
+    F(RSimMay, sim, ANY)
+    // Chains and ropes and what hangs on them (`chain()`).
+    F(RHungs, hung, OUT)
+    F(RStuffs, stuffs, ANY)
+    // What its eyes are made of, when they have bones of their own (`eyes()`).
+    F(RTextOpt, eyes, ANY)
+    // What its hands hold, and how they are held (`grip()`, `hand()`).
+    F(RHoldRecipes, holds, ANY)
+    F(RClipRecipes, clips, OUT)
+    // Where the clips of a set lie in a blend space (`locomotion()`): the manifest's.
+    F(RTextBlendSamplesList, blend, OUT)
+    F(RDraft, draft, OUT)
+    F(RSpan, span, OUT))
+
+// Where a mesh goes in a level (kit.py's `put`).
+STRUCT(RPlaced, "Placed",
+    F(Text, mesh, 0)
+    F(D3, at, 0)
+    // Degrees round X, Y and Z.
+    F(D3, rot, 0)
+    F(Text, kind, 0)
+    F(JsonMap, props, 0)
+    F(RSpan, span, 0))
+MAY(RPlaceEyeMay, RPlaceEye)
+MANY(RPlaceEyes, RPlaceEye)
+OPT(RJsonOpt, Json)
+MANY(RPlaceItems, RPlaceItem)
+
+// src/place.rs
+STRUCT(RPlace, "Place",
+    F(Text, land, 0)
+    F(RPlaceEyeMay, eye, 0)
+    // Other eyes that pictures of it have: what is strewn by distance is counted from the nearest of these.
+    F(RPlaceEyes, seen, ANY)
+    // Its sky, as a picture is asked for it.
+    F(RJsonOpt, sky, OUT)
+    // How much grows and lies before the eye by itself.
+    F(double, wild, OUT)
+    // How much it has rained there.
+    F(RRealOpt, rain, ANY)
+    F(RPlaceItems, items, 0)
+    F(RSpan, span, OUT))
+
+// src/physics/thing.rs
+// How a caller changes what a thing is taken to be.
+STRUCT(RMade, "Made",
+    // Kilograms, whatever it is made of.
+    F(RRealOpt, mass, ANY)
+    // The stuff of all of it.
+    F(RTextOpt, of, ANY))
+OPT(RD2Opt, D2)
+TUPLE(RTextD3, F(Text, a, 0) F(D3, b, 0))
+MANY(RTextD3s, RTextD3)
+
+// src/physics/place.rs
+// One `physics.drop()`, `pile()`, `scatter()` or `settle()`.
+STRUCT(RFall, "Fall",
+    F(RFallHow, how, 0)
+    // The assets it takes from, turn about; for `settle` those let go of, all when none.
+    F(RTexts, things, 0)
+    F(RMade, made, 0)
+    F(uint32_t, n, 0)
+    F(D3, at, 0)
+    // A placed asset they land on.
+    F(RTextOpt, on, ANY)
+    // How far they are spread, along X and Y.
+    F(RD2Opt, wide, ANY)
+    F(RD3Opt, rot, ANY)
+    // Turned any way, or standing as they were made.
+    F(bool, tumble, 0)
+    // How fast some are knocked, by asset.
+    F(RTextD3s, push, 0)
+    F(D3, spin, 0)
+    F(RRealOpt, floor, 0)
+    F(uint64_t, seed, 0)
+    F(Text, kind, 0)
+    F(RSpan, span, OUT))
+MANY(RLayers, RLayer)
+
+// src/tex.rs
+// A repeating picture: `tex.tile(...)`.
+STRUCT(RTile, "Tile",
+    F(Text, name, 0)
+    F(uint32_t, size, 0)
+    F(double, metres, 0)
+    F(RLayers, layers, 0)
+    F(RGreen, green, 0)
+    F(RTexOut, out, NOT_1)
+    F(RSpan, span, OUT))
+MANY(RCoats, RCoat)
+TUPLE(RTextD3Opt, F(Text, a, 0) F(RD3Opt, b, 0))
+OPT(RTextD3OptOpt, RTextD3Opt)
+
+// src/tex/cover.rs
+STRUCT(RCover, "Cover",
+    // The material it is: a part's `mat`.
+    F(Text, name, 0)
+    F(RCoats, coats, 0)
+    // The first is laid along the mesh's own UVs, as bark goes along a limb; the others lie on it from outside.
+    F(bool, along, ANY)
+    // Beds of lighter and darker stone: how much, and how thick one is.
+    F(double, bands, 0)
+    F(double, band, 0)
+    // What water left on steep sides, and its colour.
+    F(double, streaks, 0)
+    F(D3, stain, 0)
+    // Light and dark over tens of metres.
+    F(double, uneven, 0)
+    // Pale edges, and dirt where nothing rubs.
+    F(double, wear, 0)
+    F(double, dirt, 0)
+    // Wet under this height.
+    F(RRealOpt, wet, ANY)
+    // How much it has rained: all of it wet, and at 1 water stands on what is level.
+    F(RRealOpt, rain, ANY)
+    F(uint32_t, seed, 0)
+    // Its rock is drawn as laid blocks, of this stuff and in this colour: not for what is built of blocks itself ([`unlaid`]).
+    F(RTextD3OptOpt, blocks, OUT)
+    F(RSpan, span, OUT))
+
+// src/tex/water.rs
+STRUCT(RWater, "Water",
+    // The material it is: a part's `mat`.
+    F(Text, name, 0)
+    // Falling water: threads of white with nothing between them.
+    F(bool, falls, 0)
+    // What white light is after `clear` metres of it.
+    F(D3, color, 0)
+    F(double, clear, 0)
+    // How much light it sends back itself, as water with chalk or glacier milk in it does, 0 to 1.
+    F(double, murk, 0)
+    // Times their usual height.
+    F(double, ripple, 0)
+    F(double, foam, 0)
+    // Metres a second it goes where it goes fastest.
+    F(double, speed, 0)
+    F(Text, ripples, 0)
+    F(Text, white, 0)
+    // Metres of each picture.
+    F(D2, metres, 0)
+    F(RSpan, span, OUT))
+OPT(RU32Opt, uint32_t)
+
+// src/world/course.rs
+STRUCT(RStream, "Stream",
+    // Places down its course; one alone is where it springs, and it finds its own way.
+    F(D2s, at, 0)
+    F(double, width, 0)
+    F(double, depth, 0)
+    // How many falls it goes down in; its own number when nothing is said.
+    F(RU32Opt, falls, ANY)
+    // How many stones it has: 1 is a usual lot.
+    F(double, stones, NOT_1))
+
+STRUCT(RPool, "Pool",
+    F(D2, at, 0)
+    F(double, r, 0)
+    F(double, depth, 0))
+
+STRUCT(RLandPath, "Path",
+    F(D2s, at, 0)
+    F(double, width, 0))
+
+// src/recipe.rs
+// A finished picture a recipe describes: what `render/ask.rs` reads.
+STRUCT(RRenderRecipe, "RenderRecipe",
+    F(Text, name, 0)
+    F(JsonMap, ask, 0)
+    F(RSpan, span, 0))
+
+// An effect a recipe makes: what `fx/ask.rs` reads.
+STRUCT(REffectRecipe, "EffectRecipe",
+    F(Text, name, 0)
+    F(JsonMap, ask, 0)
+    F(RSpan, span, 0))
+
+STRUCT(RWarning, "Warning",
+    F(RSpan, at, 0)
+    F(Text, message, 0)
+    F(Text, fix, 0))
+FIELDS(RShapeBox,
+    F(D3, size, 0)
+    F(double, bev, 0)
+    F(uint32_t, seg, 0))
+MANY(RD2sList, D2s)
+FIELDS(RShapeSheet,
+    F(D2s, outer, 0)
+    F(RD2sList, holes, 0)
+    F(double, t, 0)
+    F(double, bev, 0)
+    F(uint32_t, seg, 0))
+FIELDS(RShapeLathe,
+    F(D2s, prof, 0)
+    F(uint32_t, seg, 0)
+    F(Ids, rim, 0)
+    F(bool, inside, 0))
+FIELDS(RShapeTube,
+    F(D3s, pts, 0)
+    F(Reals, radii, 0)
+    F(uint32_t, seg, 0)
+    F(bool, cap, 0)
+    F(bool, closed, 0))
+MANY(RD3sList, D3s)
+ROW(RBool2, bool, 2)
+FIELDS(RShapeLoft,
+    F(RD3sList, loops, 0)
+    F(RBool2, cap, 0)
+    F(Ids, wear, 0))
+OPT(RV2sOpt, V2s)
+FIELDS(RShapeMesh,
+    F(V3s, positions, 0)
+    F(Tris, tris, 0)
+    F(RV2sOpt, uvs, 0))
+BOX(RSolidBox, RSolid)
+
+// One shape call, with the options that decide its geometry.
+ENUM(RShape, "Shape", LOWER | TAG_OP,
+    // A box `size` long, centred on its origin, its edges rounded by `bev` in `seg` steps.
+    V(SHAPE_BOX, "Box", RShapeBox, box)
+    // A flat outline in XY with holes, `t` thick from z = 0 up, its rims rounded by `bev`.
+    V(SHAPE_SHEET, "Sheet", RShapeSheet, sheet)
+    // An (r, z) outline turned round Z in `seg` steps. `rim`: profile bands that are worn.
+    V(SHAPE_LATHE, "Lathe", RShapeLathe, lathe)
+    // A round bar through `pts` (corners already turned), `radii` one a point.
+    V(SHAPE_TUBE, "Tube", RShapeTube, tube)
+    // Skinned between loops of equal length. `wear`: worn bands.
+    V(SHAPE_LOFT, "Loft", RShapeLoft, loft)
+    // Triangles given as they are (an imported or computed mesh), with UVs if it has them.
+    V(SHAPE_MESH, "Mesh", RShapeMesh, mesh)
+    // Another shape worked on: cut, joined, bevelled, bent ([`crate::solid`]).
+    V(SHAPE_SOLID, "Solid", RSolidBox, solid))
+
+// A shape in its place in an asset, with how it is painted and unwrapped.
+STRUCT(RPart, "Part",
+    F(RShape, shape, 0)
+    F(Text, mat, 0)
+    // What the faces a cut made are of; `mat` when left out.
+    F(RTextOpt, inside, ANY)
+    F(Xf, xf, 0)
+    // 0, 1 or 2: the axis the grain (U) follows when projected.
+    F(uint8_t, grain, 0)
+    F(RUv, uv, 0)
+    F(double, uvscale, 0)
+    // Wear painted on every face of the part, 0 to 1.
+    F(double, wear_all, 0)
+    // Shift the projected UVs by a random amount, so like parts do not repeat the texture.
+    F(bool, offset, 0)
+    // Which call made it: the recipe line `art_where` answers with.
+    F(RSpan, span, 0))
+
+STRUCT(RHullBox, "HullBox",
+    F(D3, size, 0)
+    F(Xf, xf, 0))
+
+ENUM(RCollide, "Collide", LOWER,
+    U(COLLIDE_HULL, "Hull")
+    U(COLLIDE_BOXES, "Boxes")
+    U(COLLIDE_MESH, "Mesh")
+    // One simple body round it all, which costs a game least.
+    U(COLLIDE_BOX, "Box")
+    U(COLLIDE_BALL, "Ball")
+    U(COLLIDE_CAPSULE, "Capsule")
+    // No more than so many convex pieces, cut where that follows it best.
+    V(COLLIDE_CONVEX, "Convex", uint8_t, convex)
+    // None at all: what is finished on the way to something else, such as a figure's body.
+    U(COLLIDE_NO, "No"))
+MAY(RShatterMay, RShatter)
+
+// How `done()` finishes an asset.
+STRUCT(RDone, "Done",
+    // `hull` (one convex hull), `boxes` (what `hull()` added) or `mesh` (the triangles themselves).
+    F(RCollide, collide, 0)
+    // Reach of the occlusion rays in metres; 0 turns ambient occlusion off.
+    F(double, ao, 0)
+    // Edges sharper than this many degrees stay sharp.
+    F(double, sharp, 0)
+    // Sparser versions for far away, each a share of the triangles.
+    F(Reals, lods, ANY)
+    F(RShatterMay, shatter, ANY)
+    // About how many triangles what was sculpted is thinned to.
+    F(RU32Opt, tris, ANY)
+    // Every triangle of what is forged, also where pictures could hold its fine shape.
+    F(bool, full, ANY))
+
+// src/tex.rs
+STRUCT(RMat, "Mat",
+    F(RLayers, layers, 0))
+TUPLE(RTextMat, F(Text, a, 0) F(RMat, b, 0))
+MANY(RTextMats, RTextMat)
+TUPLE(RTextReal, F(Text, a, 0) F(double, b, 0))
+MANY(RTextReals, RTextReal)
+MANY(RTexSets, RTexSet)
+
+// `a.texture(...)`.
+STRUCT(RTexture, "Texture",
+    F(RTextMats, mats, 0)
+    // Coats over every material.
+    F(RLayers, over, 0)
+    F(uint32_t, size, 0)
+    // No size was said: a sculpted model's is chosen by how much of it there is.
+    F(bool, auto_, OUT)
+    // For a draft: no larger than this, unless it is painted whole already.
+    F(RU32Opt, quick, OUT)
+    // It is on a model that is for a quick look: what it asks of the shape is found on smaller pictures.
+    F(bool, rough, OUT)
+    // For a picture so many pixels long that shows all of it: no larger than can be seen there ([`Texture::enough`]).
+    F(RU32Opt, shown, OUT)
+    F(uint32_t, margin, 0)
+    // The game's mesh is made without bevels and lumps, which are baked into the normal map.
+    F(bool, light, 0)
+    // It was said not to be: the muscles of `human()` are then as fine as its triangles.
+    F(bool, plain, ANY)
+    // More to bake from: laid over whatever they touch, not in the game's mesh.
+    F(RParts, high, 0)
+    F(RRealOpt, cage, 0)
+    // How many times the usual pixels a metre a material gets.
+    F(RTextReals, dense, 0)
+    // Use the UVs the parts have.
+    F(bool, keep, 0)
+    // How strong the fine tiles are over it, 1 as they are and 0 for none.
+    F(double, grain, 0)
+    F(RGreen, green, 0)
+    F(RTexOut, out, 0)
+    F(bool, lightmap, 0)
+    // Materials with pictures and a material of their own, apart from the rest: a head from its body.
+    F(RTexSets, sets, ANY)
+    F(RSpan, span, OUT))
+OPT(RU8Opt, uint8_t)
+OPT(RBoolOpt, bool)
+OPT(RLeafageOpt, RLeafage)
+
+// src/tex/stuff.rs
+// `material("Veil", like="veil", sheer=.6)`.
+STRUCT(RStuff, "Stuff",
+    F(Text, name, 0)
+    F(RD3Opt, color, ANY)
+    F(RRealOpt, rough, ANY)
+    F(RRealOpt, metal, ANY)
+    F(RD3Opt, glow, ANY)
+    // How bright it glows; 1 is white paper in full light.
+    F(RRealOpt, power, ANY)
+    // How much is seen through cloth, looked at straight on.
+    F(double, sheer, ANY)
+    F(double, glass, ANY)
+    F(RRealOpt, ior, ANY)
+    // Glass has its colour after so many metres of it.
+    F(RRealOpt, depth, ANY)
+    // How far light wanders under the surface, in metres.
+    F(double, soft, ANY)
+    // Only where this fine tile lies ([`super::grain::number`]): the skin of a body whose set has its clothes too.
+    F(RU8Opt, soft_on, ANY)
+    F(double, coat, ANY)
+    F(RRealOpt, coat_rough, ANY)
+    // A nap that is bright at the edge of what is seen: velvet, wool.
+    F(double, sheen, ANY)
+    F(RD3Opt, sheen_color, ANY)
+    // Gone where its picture's alpha is under this.
+    F(RRealOpt, cut, ANY)
+    // How much of the light on one side of a leaf comes out at the other.
+    F(double, through, ANY)
+    // Each leaf is somewhere between its colour and this one.
+    F(RD3Opt, other, ANY)
+    F(RBoolOpt, two_sided, ANY)
+    // The colour of its points says something to it: covers and water, which read it themselves.
+    F(bool, marks, ANY)
+    // The leaves that wear it, whose picture it has.
+    F(RLeafageOpt, leaf, ANY)
+    F(RSpan, span, OUT))
+
+// src/tex/field.rs
+// A pattern. What each number does is the kind's own; `size` is always its largest feature's.
+STRUCT(RPattern, "Pattern",
+    F(RPatternKind, kind, 0)
+    F(double, size, 0)
+    // Longer along x, y and z by so much.
+    F(D3, stretch, 0)
+    // Layers of noise; 0 for as many as the pixels can show.
+    F(uint32_t, octaves, 0)
+    // Each layer's strength, times the one before.
+    F(double, rough, 0)
+    // How far the place itself is moved about first, in sizes.
+    F(double, warp, 0)
+    F(uint32_t, seed, 0)
+    // The share of places that have one; how wide it is; how wild.
+    F(double, share, 0)
+    F(double, wide, 0)
+    F(double, shift, 0)
+    // Drawn by a fine tile ([`super::grain`]), so here only its middle.
+    F(bool, fine, ANY)
+    // Wood: how wide the boards are that it is joined of, in metres; 0 for what is not wood.
+    F(double, boards, ANY)
+    // Which way it runs over the shape.
+    F(RLie, laid, ANY))
+FIELDS(RFieldBeside,
+    F(double, r, 0)
+    F(Ids, of, 0))
+FIELDS(RFieldRaised,
+    F(double, wide, 0)
+    F(double, by, 0))
+FIELDS(RFieldSunk,
+    F(double, wide, 0)
+    F(double, by, 0))
+SPREAD(RFieldToward, F(D3, a, 0) F(D3, b, 0))
+FIELDS(RFieldBall,
+    F(D3, at, 0)
+    F(D3, r, 0))
+SPREAD(RFieldRoom, F(D3, a, 0) F(D3, b, 0))
+MANY(RLineOns, RLineOn)
+MANY(RLineOnsList, RLineOns)
+
+// src/tex/way.rs
+// One line or several, each by itself.
+WRAP(RLines, "Way", F(RLineOnsList, a, 0))
+FIELDS(RFieldLine,
+    F(RLines, points, 0)
+    F(RLineIs, is_, 0))
+FIELDS(RFieldStitch,
+    F(RLines, points, 0)
+    F(double, long_, 0)
+    F(double, gap, 0)
+    F(double, wide, 0)
+    F(double, off, 0))
+BOX(RHumanFaceBox, RHumanFace)
+FIELDS(RFieldFace,
+    F(RHumanFaceBox, of, 0)
+    F(RFaceIs, is_, 0))
+FIELDS(RFieldHairs,
+    F(RHumanFaceBox, of, 0)
+    F(double, much, 0)
+    F(double, long_, 0)
+    F(uint32_t, seed, 0))
+BOX(RVisageBox, RVisage)
+MAY(RHideMarksMay, RHideMarks)
+FIELDS(RFieldHide,
+    F(RHideMarksMay, of, 0)
+    F(RHideMarkIs, is_, 0))
+FIELDS(RFieldPelt,
+    F(RBeast, of, 0)
+    F(RPeltIs, is_, 0))
+BOX(RUnderBox, RUnder)
+FIELDS(RFieldUnder,
+    F(RUnderBox, of, 0))
+FIELDS(RFieldNear,
+    F(D3s, points, 0)
+    F(double, r, 0))
+FIELDS(RFieldStamp,
+    F(D3, at, 0)
+    F(D3, up, 0)
+    F(RD3Opt, dir, 0)
+    F(D2, size, 0)
+    F(RD2sList, loops, 0)
+    F(double, ring, 0)
+    F(double, soft, 0)
+    F(double, deep, 0))
+BOX(ROrnSetBox, ROrnSet)
+FIELDS(RFieldOrnament,
+    F(ROrnSetBox, of, 0)
+    F(ROrnIs, is_, 0))
+FIELDS(RSewnIsThread,
+    F(double, by, 0)
+    F(double, long_, 0)
+    F(double, gap, 0)
+    F(double, wide, 0))
+FIELDS(RSewnIsPucker,
+    F(double, size, 0)
+    F(double, by, 0))
+
+// src/tex/sewn.rs
+// What of it a field tells.
+ENUM(RSewnIs, "Is", LOWER,
+    // 1 on what is made of pieces of cloth, 0 on all else.
+    U(SEWN_IS_CLOTH, "Cloth")
+    // Metres from it; 1 where there is none near.
+    U(SEWN_IS_OFF, "Off")
+    // How far within its row of stitches a place is, in metres; -1 where there is none near.
+    U(SEWN_IS_IN, "In")
+    // Thread: how high it stands, 0 to 1, in stitches `long` metres long and `gap` apart, `wide` across, `by` metres in from where it is stitched.
+    V(SEWN_IS_THREAD, "Thread", RSewnIsThread, thread)
+    // Folds drawn together by the thread: 0 to 1, .5 where it is flat, `size` metres each, gone `by` metres off.
+    V(SEWN_IS_PUCKER, "Pucker", RSewnIsPucker, pucker))
+FIELDS(RFieldSewn,
+    F(RSewnKind, kind, 0)
+    F(RSewnIs, is_, 0))
+FIELDS(RFieldScan,
+    F(Text, of, 0)
+    F(RScanIs, is_, 0)
+    F(double, scale, 0))
+FIELDS(RFieldOp,
+    F(RFieldHow, how, 0)
+    F(RFields, of, 0))
+BOX(RFieldBox, RField)
+FIELDS(RFieldStep,
+    F(RFieldBox, of, 0)
+    F(double, a, 0)
+    F(double, b, 0))
+FIELDS(RFieldCurve,
+    F(RFieldBox, of, 0)
+    F(D2s, points, 0))
+FIELDS(RFieldWave,
+    F(RFieldBox, of, 0)
+    F(double, period, 0))
+FIELDS(RFieldPow,
+    F(RFieldBox, of, 0)
+    F(double, by, 0))
+
+// src/tex/field.rs
+ENUM(RField, "Field", LOWER,
+    V(FIELD_NUM, "Num", double, num)
+    V(FIELD_NOISE, "Noise", RPattern, noise)
+    // Rays sent out or in, up to so many metres: shade, worn edges, corners that hold dirt, thickness.
+    V(FIELD_AO, "Ao", double, ao)
+    V(FIELD_EDGE, "Edge", double, edge)
+    V(FIELD_CAVITY, "Cavity", double, cavity)
+    V(FIELD_THIN, "Thin", double, thin)
+    // What a hand or a holster so large would meet first: 1 on a corner that stands out of the whole thing, 0 on a flat
+    // side, in a recess and at the lip of a slot narrower than that.
+    V(FIELD_PROUD, "Proud", double, proud)
+    // How near another stuff of metal lies: 1 at it, 0 from `r` metres off. `of`: which of the model's materials those are,
+    // filled in when it is painted.
+    V(FIELD_BESIDE, "Beside", RFieldBeside, beside)
+    // 1 on an edge of the shape that stands out, 0 from so many metres off it, measured to the edge itself ([`super::rim`]);
+    // and the same of one that lies in.
+    V(FIELD_RIM, "Rim", double, rim)
+    V(FIELD_CREASE, "Crease", double, crease)
+    // How far the height painted so far stands over, or lies under, what is `wide` round it: 1 at `by`.
+    V(FIELD_RAISED, "Raised", RFieldRaised, raised)
+    V(FIELD_SUNK, "Sunk", RFieldSunk, sunk)
+    // Metres along x, y or z.
+    V(FIELD_AXIS, "Axis", uint8_t, axis)
+    // Metres across and up the flat piece.
+    V(FIELD_FLAT, "Flat", uint8_t, flat)
+    // 1 facing that way, -1 away.
+    V(FIELD_FACING, "Facing", D3, facing)
+    // 0 at a, 1 at b.
+    V(FIELD_TOWARD, "Toward", RFieldToward, toward)
+    // How many of its radii a place is from a point.
+    V(FIELD_BALL, "Ball", RFieldBall, ball)
+    // Metres outside a box; under 0 inside.
+    V(FIELD_ROOM, "Room", RFieldRoom, room)
+    V(FIELD_LINE, "Line", RFieldLine, line)
+    // Thread sewn beside a line: how high it stands, 0 to 1.
+    V(FIELD_STITCH, "Stitch", RFieldStitch, stitch)
+    // Something of a face that was made by `human()`.
+    V(FIELD_FACE, "Face", RFieldFace, face)
+    // Stubble on such a face, each hair for itself: how much of a pixel is hair.
+    V(FIELD_HAIRS, "Hairs", RFieldHairs, hairs)
+    // And of one made from the cage, by where a place is on the usual head.
+    V(FIELD_VISAGE, "Visage", RVisageBox, visage)
+    // What a figure's skin has at a place (`hide::Marks`), once it is made; nothing before.
+    V(FIELD_HIDE, "Hide", RFieldHide, hide)
+    // Something of a beast that was made by `beast()`.
+    V(FIELD_PELT, "Pelt", RFieldPelt, pelt)
+    // Metres in from the edge of the underwear of a body made by `human()`, less than 0 off it.
+    V(FIELD_UNDER, "Under", RFieldUnder, under)
+    // 1 at any of these points, falling to 0 at `r` metres.
+    V(FIELD_NEAR, "Near", RFieldNear, near)
+    // A flat shape laid on the surface at a point: 1 inside. Loops of points, or a disc for none.
+    V(FIELD_STAMP, "Stamp", RFieldStamp, stamp)
+    // Bands, medallions and filigree fitted to what they are on.
+    V(FIELD_ORNAMENT, "Ornament", RFieldOrnament, ornament)
+    // Seams, hems and their thread, told by the cloth itself ([`super::sewn`]).
+    V(FIELD_SEWN, "Sewn", RFieldSewn, sewn)
+    // A number for each part, 0 to 1.
+    U(FIELD_PART, "Part")
+    // How high a scanned ground stands, in metres, or how rough it is, so many times its true size ([`super::scan`]).
+    V(FIELD_SCAN, "Scan", RFieldScan, scan)
+    // How far up its part a place is: 0 at the foot, 1 at the top.
+    U(FIELD_TALL, "Tall")
+    // What the shape was marked with where it was worked (`broken`, `edge`, `low`, `run`): the
+    // mesh's own number at each point, layer `mark:<name>`, 0 to 1; 0 on a shape with no such mark.
+    V(FIELD_MARK, "Mark", Text, mark)
+    V(FIELD_OP, "Op", RFieldOp, op)
+    // 0 at a, 1 at b, smoothly; a may be the larger.
+    V(FIELD_STEP, "Step", RFieldStep, step)
+    V(FIELD_CURVE, "Curve", RFieldCurve, curve)
+    // A sine of that many metres, 0 to 1.
+    V(FIELD_WAVE, "Wave", RFieldWave, wave)
+    V(FIELD_POW, "Pow", RFieldPow, pow))
+
+// src/recipe.rs
+// A body from a file, to add to.
+STRUCT(RFigureBase, "Base",
+    F(Text, path, 0)
+    // Materials whose faces are left out.
+    F(RTexts, drop, 0)
+    F(bool, clips, 0)
+    F(double, turn, 0)
+    F(double, scale, 0)
+    F(RSpan, span, OUT))
+
+// A place on a figure: a point of the model, or from a bone (`hand_r`, `hand_r+0,0.1,0`).
+ENUM(RSpot, "Spot", AS_IS | UNTAGGED,
+    V(SPOT_AT, "At", D3, at)
+    V(SPOT_ON, "On", Text, on))
+
+STRUCT(RBoneRecipe, "BoneRecipe",
+    F(Text, name, 0)
+    F(RTextOpt, parent, 0)
+    F(RSpot, at, 0)
+    F(D3, rot, 0)
+    // A place to hold things: no skin hangs on it.
+    F(bool, socket, 0)
+    F(RSpan, span, OUT))
+
+// Helper bones in a figure's arms and legs.
+STRUCT(RTwistRecipe, "TwistRecipe",
+    // How many share out the roll of each forearm, upper arm and thigh.
+    F(uint32_t, count, 0)
+    // Bones that turn half of what each elbow, knee, wrist, shoulder and hip does.
+    F(bool, bend, 0)
+    // Half bones at the knuckles of a person's fingers too.
+    F(bool, fingers, 0)
+    F(RSpan, span, OUT))
+MAY(RSpotMay, RSpot)
+
+// A muscle: a bar from `a` to `b`, or an egg at `a` with half sizes `r`.
+STRUCT(RLumpRecipe, "LumpRecipe",
+    F(RTextOpt, bone, 0)
+    F(RSpot, a, 0)
+    F(RSpotMay, b, 0)
+    F(D3, r, 0)
+    F(D3, rot, 0)
+    F(double, melt, 0)
+    F(RTextOpt, mat, 0)
+    F(bool, hollow, 0)
+    F(RSpan, span, OUT))
+
+STRUCT(RGrowRecipe, "GrowRecipe",
+    F(double, cell, 0)
+    F(uint32_t, soft, 0)
+    F(uint32_t, tris, 0)
+    F(RSpan, span, OUT))
+MAY(RSwingMay, RSwing)
+
+// A solid on a figure: held whole by `bone`, as the body's skin under it is ("body", and when
+// left out and there is a body), or by the bones nearest each point ("auto").
+STRUCT(RWorn, "Worn",
+    F(RPart, part, 0)
+    F(RSpotMay, on, 0)
+    F(RTextOpt, bone, 0)
+    // What it covers is left out, so it does not come through when the body moves.
+    F(bool, hide, 0)
+    // It swings as the body moves, on bones put in for it.
+    F(RSwingMay, swing, ANY)
+    // Mounted on the surface it is bent to it, and `sink` metres in.
+    F(bool, bend, 0)
+    F(double, sink, 0)
+    // One more part of the same thing as the one before it, and mounted where that is.
+    F(bool, with, 0)
+    // No bone was named for what is mounted: it goes with what it sits on.
+    F(bool, rides, ANY)
+    // It hangs plumb from its place and turns there, on a bone of this name put in for it.
+    F(RTextOpt, plumb, ANY))
+MAY(RCreasesMay, RCreases)
+
+// Clothes cut from the skin over `bones`.
+STRUCT(RGarment, "Garment",
+    F(Text, mat, 0)
+    F(RTexts, bones, 0)
+    F(double, out, 0)
+    F(uint32_t, soft, 0)
+    // The skin under it is left out.
+    F(bool, hide, 0)
+    // How it creases; none: it lies as the skin does.
+    F(RCreasesMay, creases, ANY)
+    // It ends in a row of rings; none: if it is mail by its name.
+    F(RBoolOpt, rings, ANY)
+    F(RSpan, span, OUT))
+ROW(RReal6, double, 6)
+TUPLE(RReal6Bool, F(RReal6, a, 0) F(bool, b, 0))
+MANY(RReal6Bools, RReal6Bool)
+MANY(RReal6BoolsList, RReal6Bools)
+
+// A piece raised over what is worn, inside an outline or along a line ([`crate::rig::panel`]).
+STRUCT(RPanelRecipe, "PanelRecipe",
+    F(Text, name, 0)
+    F(Text, mat, 0)
+    // What its rolled edge is of; `mat` when left out.
+    F(RTextOpt, trim, 0)
+    // Its lines: places inside the body with the way out, and whether each is a corner.
+    F(RReal6BoolsList, outline, 0)
+    // A cord along its lines, so wide; none: what is inside them.
+    F(RRealOpt, along, 0)
+    // How far in from the outline it begins.
+    F(double, inset, 0)
+    F(double, out, 0)
+    F(double, thick, 0)
+    F(double, rim, 0)
+    F(double, stiff, 0)
+    // How long its triangles' sides are.
+    F(double, fine, 0)
+    // The material of a solid it lies on instead of the skin, a helmet: it goes with the bone that holds that.
+    F(RTextOpt, on, ANY)
+    F(RSpan, span, OUT))
+ROW(RTextReals2, RTextReals, 2)
+TUPLE(RTextTextReal, F(Text, a, 0) F(Text, b, 0) F(double, c, 0))
+OPT(RTextTextRealOpt, RTextTextReal)
+MAY(RStrappedMay, RStrapped)
+
+// A plate of armour: a stiff sheet stood round a line through some bones, over the skin of others.
+STRUCT(RPlateRecipe, "PlateRecipe",
+    F(Text, name, 0)
+    F(Text, mat, 0)
+    // What its rim and rivets are of; `mat` when left out.
+    F(RTextOpt, trim, 0)
+    // Places its line goes through, from its upper end: `lowerarm_l`, `thigh_l:0.4+0,0,.01`. One
+    // alone is the middle of a ball, `up` its pole.
+    F(RTexts, along, 0)
+    F(D3, up, 0)
+    // Which way its middle looks, and how far round it goes, degrees.
+    F(D3, face, 0)
+    F(double, arc, 0)
+    // Where along the line it is, shares of it; round a ball, degrees from the pole.
+    F(D2, reach, 0)
+    // The bones whose skin it goes over, and the plates made before that it lies on.
+    F(RTexts, over, 0)
+    F(RTexts, above, 0)
+    // Metres off the skin, thick, and the radius of its rolled rim.
+    F(double, out, 0)
+    F(double, thick, 0)
+    F(double, rim, 0)
+    // Its outline, from the middle to the sides: metres its upper edge is higher, its lower edge
+    // lower; and shares of the arc it goes round, from its upper end to its lower.
+    F(Reals, top, 0)
+    F(Reals, low, 0)
+    F(Reals, wide, 0)
+    // The radius of its corners.
+    F(double, round, 0)
+    // How taut it is over hollows: 0 follows the skin, 1 spans it all.
+    F(double, stiff, 0)
+    F(double, keel, 0)
+    F(uint32_t, flutes, 0)
+    F(double, flute, 0)
+    // Metres its upper and lower ends turn out, and its middle swells.
+    F(D2, flare, 0)
+    F(double, bulge, 0)
+    // Where that is fullest, a share of its length from its upper end.
+    F(double, full, 0)
+    F(uint32_t, lames, 0)
+    // How much of each lame lies under the one above.
+    F(double, lap, 0)
+    // How much of it all the last lame is, where it is not as long as the others: a gorget's rests on the shoulders under a collar
+    // of narrow ones. 0: all alike.
+    F(double, yoke, 0)
+    // So many degrees of a ball about the first place of its line are its upper end, which stays under the plate before it as the
+    // joint there bends. 0: none.
+    F(double, cap, 0)
+    // The bones its first lame hangs on and those its last does, with their shares.
+    F(RTextReals2, hold, 0)
+    F(uint32_t, rivets, 0)
+    // What their heads are: dome, flat or rose.
+    F(Text, head, 0)
+    // A band this broad along its edges, beaten down by `step`; how deep the twist of its rolled edge is,
+    // a share of the roll; and how far a small point stands down from the middle of each lame.
+    F(double, border, 0)
+    F(double, step, 0)
+    F(double, roped, 0)
+    // Every lame has its edge of the trim, not only the great one and the outermost.
+    F(bool, every, 0)
+    F(double, cusp, 0)
+    // A fan of plate at the side that looks away from the body: how much taller, how much farther round, how far out.
+    F(D3, wing, 0)
+    // Out at its upper and its lower end as a ball is, metres: what slides under a cop round a joint keeps close to it.
+    F(D2, dome, 0)
+    // It hangs from its upper edge, each lame from the one above, and gives way to the leg under it.
+    F(bool, hang, 0)
+    // A helmet's plate is drawn as a helmet, not round a line: its kind, which plate of it, and how far it is open, degrees.
+    F(RTextTextRealOpt, helm, ANY)
+    // Straps that close what is open of it, with buckles of `trim`.
+    F(RStrappedMay, straps, ANY)
+    // Middle across (-1 to 1) and down (0 to 1), and half sizes in the same.
+    F(RReal4s, holes, 0)
+    // About how long its triangles' sides are.
+    F(double, fine, 0)
+    // Skin well under it is left out.
+    F(bool, hide, 0)
+    // How many of the figure's parts were there before it: it goes over those that are worn.
+    F(size_t, after, 0)
+    F(RSpan, span, OUT))
+
+// A pair of shoes, made on the feet that wear them. What is left out is as its kind has it.
+STRUCT(RShoesRecipe, "ShoesRecipe",
+    F(Text, kind, 0)
+    F(Text, mat, 0)
+    // What its cap, counter, bands and welt are of; `mat` when left out.
+    F(RTextOpt, trim, 0)
+    // What else it has is of: its sole, lining, laces, metal and thread.
+    F(RTextOpt, under, 0)
+    F(RTextOpt, lining, 0)
+    F(RTextOpt, lace, 0)
+    F(RTextOpt, metal, 0)
+    F(RTextOpt, thread, 0)
+    // How far up the leg it goes: 0 the ankle, 1 the knee.
+    F(RRealOpt, high, 0)
+    // What a high heel is of, how it is shaped, and how thick what is under the ball is besides the sole.
+    F(RTextOpt, post, 0)
+    F(RTextOpt, shape, 0)
+    F(RRealOpt, platform, 0)
+    // How thick its sole is under the ball, and how high its heel, metres; and how much longer its toe.
+    F(RRealOpt, sole, 0)
+    F(RRealOpt, heel, 0)
+    F(RTextOpt, toe, 0)
+    F(RRealOpt, ahead, 0)
+    // How much wider than the leg its shaft is, metres, and how deep the folds it sinks into, 0 to 1.
+    F(RRealOpt, loose, 0)
+    F(RRealOpt, slouch, 0)
+    // How far its top is folded over, metres.
+    F(RRealOpt, cuff, 0)
+    F(RBoolOpt, laces, 0)
+    F(RU32Opt, straps, 0)
+    F(RBoolOpt, cap, 0)
+    F(RBoolOpt, lugs, 0)
+    F(bool, stitch, 0)
+    // How much higher the body stands in them, metres; by its sole and heel when left out.
+    F(RRealOpt, lift, 0)
+    // Trousers put on before go into them; by how high they are when left out.
+    F(RBoolOpt, tuck, 0)
+    F(bool, hide, 0)
+    // How many triangles, as shares of the usual.
+    F(double, fine, 0)
+    // How many parts were worn when they were put on: what came later is over them.
+    F(size_t, after, 0)
+    F(RSpan, span, OUT))
+
+// A pair of gloves, made on the hands that wear them. What is left out is as its kind has it.
+STRUCT(RGlovesRecipe, "GlovesRecipe",
+    F(Text, kind, 0)
+    F(Text, mat, 0)
+    // What its bands, patches and cuff's edge are of; `mat` when left out.
+    F(RTextOpt, trim, 0)
+    F(RTextOpt, lining, 0)
+    F(RTextOpt, metal, 0)
+    F(RTextOpt, thread, 0)
+    // How far it goes up the arm from the wrist, and how much wider than the arm it ends, metres.
+    F(RRealOpt, cuff, 0)
+    F(RRealOpt, flare, 0)
+    F(RRealOpt, thick, 0)
+    // How much of each finger it covers, 0 to 1.
+    F(RRealOpt, fingers, 0)
+    F(RU32Opt, straps, 0)
+    // Patches on the palm and over the knuckles.
+    F(RBoolOpt, pads, 0)
+    F(bool, stitch, 0)
+    // Sleeves put on before go into it; by its kind when left out.
+    F(RBoolOpt, tuck, 0)
+    F(bool, hide, 0)
+    F(double, fine, 0)
+    // How many parts were worn when they were put on: what came later is over them.
+    F(size_t, after, 0)
+    F(RSpan, span, OUT))
+TUPLE(RSpotRealD3, F(RSpot, a, 0) F(double, b, 0) F(D3, c, 0))
+MANY(RSpotRealD3s, RSpotRealD3)
+
+STRUCT(RFaceShape, "FaceShape",
+    F(Text, name, 0)
+    // Centre, reach, and how far the middle moves.
+    F(RSpotRealD3s, pulls, 0)
+    F(RSpan, span, OUT))
+
+STRUCT(RFinish, "Finish",
+    F(double, ao, 0)
+    F(double, sharp, 0)
+    F(Reals, lods, 0)
+    // Every triangle of its armour and fittings in the model itself, none only in its pictures.
+    F(bool, full, ANY)
+    // The most triangles it may have, all it wears with it.
+    F(RU32Opt, tris, ANY))
+
+// src/hide.rs
+// `f.skin(...)`: the whole skin when it has no kind, one thing on it when it has.
+STRUCT(RHideRecipe, "HideRecipe",
+    F(RTextOpt, kind, 0)
+    F(RTexts, at, 0)
+    F(double, much, 0)
+    // Metres across: of one wart, of a scar's band.
+    F(RRealOpt, size, 0)
+    // Metres round a place it reaches, and long.
+    F(RRealOpt, reach, 0)
+    F(RRealOpt, long_, 0)
+    // Degrees from across the limb.
+    F(double, turn, 0)
+    F(bool, both, 0)
+    F(uint32_t, seed, 0)
+    // Of the whole skin: years, and how much of each it has.
+    F(RRealOpt, age, 0)
+    F(RRealOpt, pores, 0)
+    F(RRealOpt, wrinkles, 0)
+    F(RRealOpt, veins, 0)
+    // The materials that are skin, when they are not the body's own.
+    F(RTexts, on, 0)
+    F(RSpan, span, OUT))
+
+// src/hide/stain.rs
+// `f.stain(kind, at, ...)`.
+STRUCT(RStainRecipe, "StainRecipe",
+    F(Text, kind, 0)
+    F(RTexts, at, 0)
+    F(double, much, 0)
+    F(RRealOpt, reach, 0)
+    // The way it flew or was wiped, degrees from up, clockwise as one looks at it; none: down for a smear, outward for drops.
+    F(RRealOpt, turn, 0)
+    // 0 fresh to 1 dried.
+    F(double, dry, 0)
+    // Of the liquid, linear.
+    F(RD3Opt, color, 0)
+    // Of the drops, 1 is usual.
+    F(double, size, 0)
+    F(bool, both, 0)
+    F(uint32_t, seed, 0)
+    // The materials it lies on, when not all.
+    F(RTexts, on, 0)
+    F(RSpan, span, OUT))
+
+// src/rig/graft/maw.rs
+STRUCT(RMaw, "Maw",
+    // From side to side and from top to bottom, in metres; 0: as wide as the body lets it be, and as high as wide.
+    F(double, wide, 0)
+    F(double, high, 0)
+    // 0: as deep as the body lets it be.
+    F(double, deep, 0)
+    F(double, turn, 0)
+    // How thick the lip is, in metres; 0 is by its size.
+    F(double, lip, 0)
+    F(uint32_t, teeth, 0)
+    F(uint32_t, rows, 0)
+    F(double, long_, 0)
+    // How much the teeth curve inward, in degrees, and how unlike they are, 0 to 1.
+    F(double, bend, 0)
+    F(double, uneven, 0)
+    // The share of them that is gone.
+    F(double, missing, 0)
+    // How long, in metres; none for 0.
+    F(double, tongue, 0)
+    F(Text, flesh, 0)
+    F(Text, fang, 0))
+
+// src/rig/graft/eye.rs
+STRUCT(RGraftEye, "Eye",
+    // Across the ball, in metres; 0: a man's.
+    F(double, size, 0)
+    // How far open, 0 to 1.
+    F(double, open, 0)
+    // How far it lies in, 0 to 1: at 0 it bulges.
+    F(double, sunk, 0)
+    F(double, turn, 0)
+    F(Text, ball, 0)
+    F(Text, flesh, 0))
+
+// src/rig/graft/horn.rs
+STRUCT(RGraftHorn, "Horn",
+    // One of [`KINDS`].
+    F(Text, kind, 0)
+    F(double, long_, 0)
+    F(double, thick, 0)
+    // Degrees it curves from its root to its tip.
+    F(double, bend, 0)
+    // Which way it curves and leans, degrees round the place from up, clockwise.
+    F(double, turn, 0)
+    // How far over it leans at its root, degrees from straight out.
+    F(double, lean, 0)
+    // The end of a row and how many stand in it.
+    F(RTextOpt, to, 0)
+    F(uint32_t, many, 0)
+    F(double, uneven, 0)
+    F(Text, mat, 0))
+
+// src/rig/graft/crust.rs
+STRUCT(RCrust, "Crust",
+    // One of [`KINDS`].
+    F(Text, kind, 0)
+    // How much of the place it covers.
+    F(double, much, 0)
+    // Metres across a plate, and how far it stands out.
+    F(double, size, 0)
+    F(double, thick, 0)
+    // How many of its plates have a spike, 0 to 1, and how long the longest is.
+    F(double, spikes, 0)
+    F(double, long_, 0)
+    // Metres round a place on a bone that it reaches.
+    F(double, reach, 0)
+    F(RD3Opt, color, 0)
+    F(Text, mat, 0))
+
+// src/rig/graft.rs
+ENUM(RGraftWhat, "What", AS_IS,
+    V(GRAFT_WHAT_MAW, "Maw", RMaw, maw)
+    V(GRAFT_WHAT_EYE, "Eye", RGraftEye, eye)
+    V(GRAFT_WHAT_HORN, "Horn", RGraftHorn, horn)
+    V(GRAFT_WHAT_CRUST, "Crust", RCrust, crust))
+
+STRUCT(RGraft, "Graft",
+    // Where: a bone, how far along it and how far round, `spine_03:.5@0`.
+    F(Text, at, 0)
+    // The same on the other side too.
+    F(bool, both, 0)
+    F(uint32_t, seed, 0)
+    F(RGraftWhat, what, 0)
+    F(RSpan, span, OUT))
+MANY(RSimBodys, RSimBody)
+MANY(RSimJoints, RSimJoint)
+MANY(RForces, RForce)
+
+// src/physics/bake.rs
+// `physics.sim(...)` and what was said to it.
+STRUCT(RSim, "Sim",
+    F(RRealOpt, seconds, 0)
+    F(double, fps, 0)
+    F(RRealOpt, floor, 0)
+    F(RRealOpt, water, 0)
+    F(D3, wind, 0)
+    F(RSimBodys, bodies, 0)
+    F(RSimJoints, joints, 0)
+    F(RForces, forces, 0))
+
+// src/physics/hang.rs
+ENUM(RLinks, "Links", LOWER,
+    // Links this long.
+    V(LINKS_RING, "Ring", double, ring)
+    // A rope this thick, its radius.
+    V(LINKS_ROPE, "Rope", double, rope)
+    // An asset again and again: a bead, a link of one's own.
+    V(LINKS_ASSET, "Asset", Text, asset))
+
+// `f.chain(...)`: what it is made of, where it hangs and what hangs on it.
+STRUCT(RHung, "Hung",
+    F(Text, name, 0)
+    F(RSpot, at, 0)
+    // Its other end, for one held at both.
+    F(RSpotMay, to, 0)
+    // Round the neck, lying on the body.
+    F(bool, worn, 0)
+    F(RRealOpt, long_, 0)
+    F(RLinks, of, 0)
+    F(Text, mat, 0)
+    F(uint32_t, strands, 0)
+    // How far from the middle of the load each strand holds it.
+    F(RRealOpt, spread, 0)
+    F(RTextOpt, load, 0)
+    F(RD3Opt, load_at, 0)
+    F(RMade, made, 0)
+    F(RU32Opt, bones, 0)
+    // How freely it swings, 1 as such things do.
+    F(double, swing, 0)
+    F(RSpan, span, OUT))
+OPT(RGripKindOpt, RGripKind)
+
+// src/recipe.rs
+// A hand closed on something, or in a pose of its own, in every clip.
+STRUCT(RHoldRecipe, "HoldRecipe",
+    F(Text, hand, 0)
+    // A bone it hangs on, or its material; what hangs on the hand when left out.
+    F(RTextOpt, what, 0)
+    // Where on it, from that bone, in its axes; and the way its handle goes.
+    F(RD3Opt, at, 0)
+    F(RD3Opt, axis, 0)
+    F(RGripKindOpt, kind, 0)
+    F(double, roll, 0)
+    F(bool, flip, 0)
+    // It is brought into the palm; else it stays where it is.
+    F(bool, seat, 0)
+    F(RTextOpt, pose, 0)
+    F(RSpan, span, OUT))
+MANY(RKeyAts, RKeyAt)
+FIELDS(RActKey,
+    F(Text, bone, 0)
+    F(RKeyAts, keys, 0)
+    F(bool, add, 0))
+TUPLE(RRealReal, F(double, a, 0) F(double, b, 0))
+MANY(RRealReals, RRealReal)
+FIELDS(RActFace,
+    F(Text, name, 0)
+    F(RRealReals, keys, 0))
+TUPLE(RRealSpot, F(double, a, 0) F(RSpot, b, 0))
+MANY(RRealSpots, RRealSpot)
+MAY(RHeldMay, RHeld)
+FIELDS(RActReach,
+    F(Text, bone, 0)
+    F(RRealSpots, to, 0)
+    F(RSpotMay, pole, 0)
+    F(double, start, 0)
+    F(RRealOpt, end, 0)
+    F(double, fade, 0)
+    F(RD3Opt, rot, 0)
+    F(RHeldMay, held, 0)
+    F(uint32_t, chain, 0)
+    F(bool, body, 0))
+FIELDS(RActAim,
+    F(Text, bone, 0)
+    F(RRealSpots, to, 0)
+    F(double, start, 0)
+    F(RRealOpt, end, 0)
+    F(double, fade, 0)
+    F(double, most, 0))
+FIELDS(RActPlant,
+    F(RTexts, bones, 0)
+    F(double, start, 0)
+    F(RRealOpt, end, 0)
+    F(double, fade, 0))
+
+// src/rig/go.rs
+// What a recipe asks: where to, and how.
+STRUCT(RGo, "Go",
+    F(RGoTo, to, 0)
+    // How long it takes; as long as suits its size when left out.
+    F(RRealOpt, seconds, 0)
+    // How long it then stays there, breathing.
+    F(double, hold, 0)
+    // The knee that goes down first and comes up last, and so the foot that stays behind: 0 left, 1 right.
+    F(size_t, knee, 0)
+    // The hands help: on a thigh, a knee, the floor. Else they hang.
+    F(bool, hands, 0)
+    // How high a seat is; found under the body when left out.
+    F(RRealOpt, on, 0)
+    // Metres a second, for a crawl.
+    F(double, speed, 0)
+    F(uint32_t, cycles, 0)
+    // The clip whose first pose it begins from.
+    F(Text, start, 0))
+BOX(RPlayBox, RPlay)
+BOX(RRoamBox, RRoam)
+BOX(RPolishBox, RPolish)
+BOX(RFaceActBox, RFaceAct)
+BOX(RGrabBox, RGrab)
+FIELDS(RActTouch,
+    F(RTexts, parts, 0)
+    F(double, start, 0)
+    F(RRealOpt, end, 0)
+    F(RRealOpt, fade, 0))
+TUPLE(RTextShape, F(Text, a, 0) F(RShape, b, 0))
+MANY(RTextShapes, RTextShape)
+FIELDS(RActScene,
+    F(RTextShapes, things, 0)
+    F(RRealOpt, floor, 0))
+BOX(RWalkBox, RWalk)
+TUPLE(RTextText, F(Text, a, 0) F(Text, b, 0))
+MANY(RTextTexts, RTextText)
+FIELDS(RActUse,
+    F(RTextOpt, path, 0)
+    F(RTextOpt, clip, 0)
+    F(bool, feet, 0)
+    F(RTextTexts, map, 0))
+FIELDS(RActLayer,
+    F(Text, clip, 0)
+    F(RTexts, bones, 0)
+    F(double, weight, 0)
+    F(double, start, 0)
+    F(double, fade, 0)
+    F(bool, add, 0))
+FIELDS(RActSpring,
+    F(Text, bone, 0)
+    F(double, stiff, 0)
+    F(double, damp, 0)
+    F(double, heavy, 0))
+
+// src/rig/clean.rs
+// What a clip is cleaned of.
+STRUCT(RClean, "Clean",
+    F(bool, pops, 0)
+    // How much shaking goes: 1 what is surely noise, 0 none.
+    F(double, jitter, 0)
+    F(bool, feet, 0)
+    // A wander over the clip's length, in place, heading and height.
+    F(bool, drift, 0)
+    // A loop cut out, so many seconds long at least and at most.
+    F(RD2Opt, cycle, 0)
+    // Keys left out where nothing moves by more, in metres.
+    F(RRealOpt, thin, 0))
+FIELDS(RActLoop,
+    F(double, blend, 0))
+FIELDS(RActSpeed,
+    F(double, by, 0))
+FIELDS(RActTrim,
+    F(double, start, 0)
+    F(double, end, 0))
+FIELDS(RActRootMotion,
+    F(bool, turn, 0))
+FIELDS(RActInPlace,
+    F(bool, turn, 0))
+FIELDS(RActTurn,
+    F(double, by, 0)
+    F(Text, stand, 0))
+
+// src/recipe.rs
+// A bone's place over a time that the finished clip must keep: near a place (which may move),
+// still, or above or below a height; within `within` metres.
+STRUCT(RExpect, "Expect",
+    F(Text, bone, 0)
+    F(RRealSpots, near, 0)
+    F(bool, still, 0)
+    F(RRealOpt, above, 0)
+    F(RRealOpt, below, 0)
+    F(double, within, 0)
+    F(double, start, 0)
+    F(RRealOpt, end, 0))
+
+// src/physics/ragdoll.rs
+STRUCT(RRagdoll, "Ragdoll",
+    F(double, start, 0)
+    // How fast the blow has the whole body going, metres a second, and the bone it lands on.
+    F(D3, push, 0)
+    F(RTextOpt, at, 0)
+    // How long its muscles last.
+    F(double, fade, 0)
+    // Only this bone and what hangs on it; the rest goes on with the clip.
+    F(RTextOpt, only, 0)
+    // So long after the start it is back in the clip.
+    F(RRealOpt, back, 0)
+    F(RRealOpt, seconds, 0)
+    // How strong it is, 1 a person's strength.
+    F(double, strong, 0))
+
+// src/recipe.rs
+// One thing done to a clip, in the order written.
+ENUM(RAct, "Act", LOWER,
+    V(ACT_KEY, "Key", RActKey, key)
+    V(ACT_FACE, "Face", RActFace, face)
+    // `body`: the rest of the body helps where the limb alone is too short.
+    V(ACT_REACH, "Reach", RActReach, reach)
+    V(ACT_AIM, "Aim", RActAim, aim)
+    // No bones: every stand found.
+    V(ACT_PLANT, "Plant", RActPlant, plant)
+    // Down on a knee, a seat, the floor, and up again.
+    V(ACT_GO, "Go", RGo, go)
+    // An idle, a blow, a leap, a wave: those that follow each other are one performance.
+    V(ACT_PLAY, "Play", RPlayBox, play)
+    // Stairs, a ladder, a ledge, water, the air: those that follow each other are one after the other.
+    V(ACT_ROAM, "Roam", RRoamBox, roam)
+    // What it is so far made livelier, retimed, or led into another.
+    V(ACT_POLISH, "Polish", RPolishBox, polish)
+    // A feeling, a text said, blinks, or eyes on something.
+    V(ACT_FACE2, "Face2", RFaceActBox, face2)
+    // A hand that takes something, or is in a pose for a while.
+    V(ACT_GRAB, "Grab", RGrabBox, grab)
+    // Hands, knees, elbows, seat and feet put on what they rest on, and kept there. No parts: every rest found.
+    V(ACT_TOUCH, "Touch", RActTouch, touch)
+    // What stands round the body through the whole clip, by name, and how high the floor is.
+    V(ACT_SCENE, "Scene", RActScene, scene)
+    V(ACT_WALK, "Walk", RWalkBox, walk)
+    // A clip of a file, or of this figure when there is no path.
+    V(ACT_USE, "Use", RActUse, use)
+    V(ACT_LAYER, "Layer", RActLayer, layer)
+    V(ACT_SPRING, "Spring", RActSpring, spring)
+    V(ACT_CLEAN, "Clean", RClean, clean)
+    V(ACT_LOOP, "Loop", RActLoop, loop)
+    V(ACT_SPEED, "Speed", RActSpeed, speed)
+    V(ACT_TRIM, "Trim", RActTrim, trim)
+    U(ACT_REVERSE, "Reverse")
+    U(ACT_MIRROR, "Mirror")
+    // `turn`: the way it faces too.
+    V(ACT_ROOT_MOTION, "RootMotion", RActRootMotion, root_motion)
+    V(ACT_IN_PLACE, "InPlace", RActInPlace, in_place)
+    // Turned on the spot by so many degrees to its left, in steps, from and to how that clip begins.
+    V(ACT_TURN, "Turn", RActTurn, turn)
+    // What must be true of the finished clip: it moves nothing, and is checked with the rest.
+    V(ACT_EXPECT, "Expect", RExpect, expect)
+    // Handed over to weight: a blow, a fall, a stagger.
+    V(ACT_RAGDOLL, "Ragdoll", RRagdoll, ragdoll))
+
+// A span that a key does not see.
+WRAP(RNoSpan, "NoSpan", F(RSpan, a, 0))
+TUPLE(RActNoSpan, F(RAct, a, 0) F(RNoSpan, b, 0))
+MANY(RActNoSpans, RActNoSpan)
+
+STRUCT(RClipRecipe, "ClipRecipe",
+    F(Text, name, 0)
+    F(RRealOpt, seconds, 0)
+    F(double, fps, 0)
+    F(bool, looped, 0)
+    F(RActNoSpans, acts, 0)
+    F(RSpan, span, OUT))
+
+// src/rig/set.rs
+// One clip in a blend space: how fast, and which way.
+STRUCT(RBlendSample, "Sample",
+    F(Text, clip, 0)
+    // Metres a second.
+    F(double, speed, 0)
+    // Degrees to its right, as Unreal has it: from -180 to 180.
+    F(double, direction, 0))
+
+// src/place.rs
+// Where a place is looked at from.
+STRUCT(RPlaceEye, "Eye",
+    F(D2, at, 0)
+    // Over the ground there, unless `z` says how high it is.
+    F(double, up, 0)
+    F(RRealOpt, z, 0)
+    F(D2, look, 0)
+    F(RRealOpt, look_z, 0)
+    F(double, lens, 0))
+FIELDS(RPlaceHighOn,
+    F(double, sink, 0)
+    F(RTexts, on, 0))
+FIELDS(RPlaceHighInto,
+    F(Text, of, 0)
+    F(size_t, nth, 0)
+    F(double, sink, 0))
+
+// How high something stands.
+ENUM(RPlaceHigh, "High", LOWER,
+    // On what is there, and so far into it.
+    V(PLACE_HIGH_ON, "On", RPlaceHighOn, on)
+    V(PLACE_HIGH_AT, "At", double, at)
+    // Under the lowest place of a land's rim.
+    V(PLACE_HIGH_UNDER, "Under", Text, under)
+    // Where another thing was put, turned as it is.
+    V(PLACE_HIGH_SAME, "Same", Text, same)
+    // In a hollow that was cut into a rock, its back to the hollow's.
+    V(PLACE_HIGH_INTO, "Into", RPlaceHighInto, into))
+
+STRUCT(RPlacePut, "Put",
+    F(Text, mesh, 0)
+    F(D2, at, 0)
+    F(RPlaceHigh, high, 0)
+    F(D3, rot, 0)
+    F(double, lean, 0)
+    F(Text, kind, 0)
+    F(JsonMap, props, 0)
+    F(RSpan, span, OUT))
+
+// Things side by side along a line on the map, their fronts to it.
+STRUCT(RPlaceRow, "Row",
+    F(RTexts, things, 0)
+    F(D2s, line, 0)
+    // From the middle of one to the next; without it each stands `gap` from the last.
+    F(RRealOpt, every, 0)
+    F(double, gap, 0)
+    // How far their fronts are from each other over the line; 0: they stand on it and look along with it.
+    F(double, wide, 0)
+    // To the left of the way it goes, to its right.
+    F(RBool2, sides, 0)
+    F(double, sink, 0)
+    F(uint32_t, seed, 0)
+    F(Text, kind, 0)
+    // By how many degrees a long street turns to its left on its way; by itself a little.
+    F(RRealOpt, bend, ANY)
+    F(RSpan, span, OUT))
+
+// Strewn over a ground by rule.
+STRUCT(RStrew, "Strew",
+    F(RTextReals, things, 0)
+    // How many, or how many a square metre.
+    F(RU32Opt, n, 0)
+    F(double, per, 0)
+    F(RTexts, on, 0)
+    // Round the foot of each copy of these, against it: `per` to a metre of the way round, or with `n` one about each, as wide as it is.
+    F(RTexts, round, ANY)
+    // Degrees from level.
+    F(D2, slope, 0)
+    F(RD2Opt, height, 0)
+    // Only so near something, and never so near something.
+    F(RTextReals, near, 0)
+    F(RTextReals, off, 0)
+    // Things the eye must go on seeing: none stands before them.
+    F(RTexts, sight, ANY)
+    F(double, clump, 0)
+    F(RRealOpt, patch, 0)
+    F(RRealOpt, keep, 0)
+    F(D2, scale, 0)
+    F(double, tilt, 0)
+    F(double, sink, 0)
+    F(bool, tumble, 0)
+    F(double, tint, 0)
+    F(RD2Opt, far, 0)
+    F(RRealOpt, thin, 0)
+    F(uint32_t, seed, 0)
+    F(RSpan, span, OUT))
+
+// Mist that hangs at a place: over the ground there, or at a height of its own.
+STRUCT(RMist, "Mist",
+    F(D2, at, 0)
+    F(RRealOpt, z, 0)
+    F(double, r, 0)
+    F(double, much, 0))
+
+ENUM(RPlaceItem, "Item", LOWER,
+    V(PLACE_ITEM_PUT, "Put", RPlacePut, put)
+    V(PLACE_ITEM_ROW, "Row", RPlaceRow, row)
+    V(PLACE_ITEM_STREW, "Strew", RStrew, strew)
+    V(PLACE_ITEM_MIST, "Mist", RMist, mist))
+MAY(RPaintMay, RPaint)
+MAY(RFieldMay, RField)
+TUPLE(RU8Real, F(uint8_t, a, 0) F(double, b, 0))
+OPT(RU8RealOpt, RU8Real)
+ROW(RField3, RField, 3)
+MAY(RField3May, RField3)
+
+// src/tex.rs
+// One coat: what it says nothing of stays as it was under it.
+STRUCT(RLayer, "Layer",
+    F(RPaintMay, color, 0)
+    F(RFieldMay, rough, 0)
+    F(RFieldMay, metal, 0)
+    // Metres it stands out.
+    F(RFieldMay, height, 0)
+    // The height under it is brought to the middle of what is so many metres round it, as water lies: 0 for not.
+    F(double, level, ANY)
+    F(RFieldMay, mask, 0)
+    // How much of the height under it this one hides, 0 to 1: paint fills, dust does not.
+    F(double, fill, 0)
+    F(RPaintMay, glow, 0)
+    // Darkens or tints what is under it rather than hiding it.
+    F(bool, multiply, 0)
+    // How much of the material is there at all, 0 to 1: lace, leaves, torn cloth.
+    F(RFieldMay, alpha, ANY)
+    // The fine tile that is its last millimetre ([`grain::number`]), and how many times its true size.
+    F(RU8RealOpt, grain, ANY)
+    // Which way the hairs of a pile lie, along the part's three ways, as how far they lean the surface with them (1 is half a right
+    // angle): each stroke of a hand over velvet turns another shade from every side. No height says that: a slope ends somewhere.
+    F(RField3May, lean, ANY)
+    // What the material is besides its paint, for one that is hardly a paint: glass, velvet ([`stuff::KINDS`]).
+    F(RTextOpt, like, ANY))
+
+// src/tex/cover.rs
+// One stuff of a cover, and where it lies. The first lies everywhere and has no rule.
+STRUCT(RCoat, "Coat",
+    F(Text, tile, 0)
+    F(double, metres, 0)
+    // Straight up is 1, a wall 0, a ceiling -1: none of it at the first, all of it at the second.
+    F(D2, up, 0)
+    // None under the first height, all of it over the second; the other way round where the first is higher.
+    F(RD2Opt, height, ANY)
+    // How much of what it may lie on it does, in patches of so many metres.
+    F(double, share, 0)
+    F(double, patch, 0)
+    // How ragged its edge is.
+    F(double, ragged, 0)
+    // How much it likes hollows and corners, whichever way they face.
+    F(double, low, 0)
+    // How much of it lies where a land's water runs, and on its paths, whichever way they face.
+    F(double, bed, ANY)
+    F(double, path, ANY)
+    // How far what grows goes over to straw in some places and to deep green in others, over tens of metres.
+    F(double, dry, ANY)
+    // How much of it is said a third time, fifty times as large: what tells the wall of a mountain from a sheet a kilometre off.
+    F(double, far, ANY)
+    // Its colour and roughness on the whole.
+    F(RReal4, mean, 0))
+MANY(RShapes, RShape)
+FIELDS(RSolidMix,
+    F(RShape, of, 0)
+    F(Text, how, 0)
+    F(RShapes, with, 0))
+FIELDS(RSolidMoved,
+    F(RShape, of, 0)
+    F(Xf, xf, 0))
+ROW(RD32, D3, 2)
+OPT(RD32Opt, RD32)
+FIELDS(RSolidBevel,
+    F(RShape, of, 0)
+    F(double, r, 0)
+    F(uint32_t, seg, 0)
+    F(double, sharp, 0)
+    F(RD32Opt, within, 0))
+FIELDS(RSolidThicken,
+    F(RShape, of, 0)
+    F(double, t, 0))
+FIELDS(RSolidSmooth,
+    F(RShape, of, 0)
+    F(uint32_t, steps, 0)
+    F(double, sharp, 0))
+FIELDS(RSolidFewer,
+    F(RShape, of, 0)
+    F(uint32_t, tris, 0)
+    F(double, error, 0))
+FIELDS(RSolidDense,
+    F(RShape, of, 0)
+    F(double, edge, 0))
+FIELDS(RSolidWarp,
+    F(RShape, of, 0)
+    F(Text, how, 0)
+    F(double, amount, 0)
+    F(uint8_t, axis, 0)
+    F(RRealOpt, from, 0)
+    F(RRealOpt, to, 0))
+FIELDS(RSolidRough,
+    F(RShape, of, 0)
+    F(double, amount, 0)
+    F(double, size, 0)
+    F(uint64_t, seed, 0))
+
+// src/burst.rs
+// How it is torn: how far its strips are bent out, in degrees, how many there are, and from what share of its height on.
+STRUCT(RTorn, "Torn",
+    F(double, open, 0)
+    F(uint32_t, petals, 0)
+    F(double, start, 0)
+    F(uint32_t, seed, 0)
+    // What of it: 0 the shell that stays, 1 the lid that flew, crumpled; from 2 on a scrap of its side, each another.
+    F(uint32_t, piece, ANY))
+FIELDS(RSolidBurst,
+    F(RShape, of, 0)
+    F(RTorn, torn, 0))
+
+// src/spill.rs
+// Where it is let go, how many runs of it leave there, how wide one is, how long the longest, and how wide its pools are.
+STRUCT(RSpill, "Spill",
+    F(D3, at, 0)
+    F(uint32_t, runs, 0)
+    F(double, wide, 0)
+    F(double, long_, 0)
+    F(double, pool, 0)
+    F(uint32_t, seed, 0))
+FIELDS(RSolidSpill,
+    F(RShapes, on, 0)
+    F(RSpill, how, 0))
+BOX(RSculptBox, RSculpt)
+FIELDS(RSolidFile,
+    F(Text, path, 0)
+    F(RTextOpt, only, 0))
+BOX(RClothBox, RCloth)
+BOX(RFigureRecipeBox, RFigureRecipe)
+BOX(ROpenworkBox, ROpenwork)
+BOX(ROpBox, ROp)
+
+// src/recipe.rs
+// One step of a `solid` expression.
+ENUM(RSolid, "Solid", LOWER,
+    // `how`: cut, join or keep.
+    V(SOLID_MIX, "Mix", RSolidMix, mix)
+    V(SOLID_MOVED, "Moved", RSolidMoved, moved)
+    // Edges sharper than `sharp` degrees rounded `r` wide; only those in the box `within`.
+    V(SOLID_BEVEL, "Bevel", RSolidBevel, bevel)
+    V(SOLID_THICKEN, "Thicken", RSolidThicken, thicken)
+    V(SOLID_SMOOTH, "Smooth", RSolidSmooth, smooth)
+    V(SOLID_FEWER, "Fewer", RSolidFewer, fewer)
+    // No edge longer than this.
+    V(SOLID_DENSE, "Dense", RSolidDense, dense)
+    // `how`: bend (degrees), twist (degrees) or taper (size at the far end), along `axis`.
+    V(SOLID_WARP, "Warp", RSolidWarp, warp)
+    // Pushed in and out by up to `amount`, in lumps about `size` across.
+    V(SOLID_ROUGH, "Rough", RSolidRough, rough)
+    // Blown open from within ([`crate::burst`]).
+    V(SOLID_BURST, "Burst", RSolidBurst, burst)
+    // Something wet on these ([`crate::spill`]): only that, where it lies.
+    V(SOLID_SPILL, "Spill", RSolidSpill, spill)
+    // Worked over at millions of points: worn, chipped, pitted, dripped on ([`crate::sculpt`]).
+    V(SOLID_SCULPT, "Sculpt", RSculptBox, sculpt)
+    // A model from the worktree; only the faces of one of its materials when `only` says so.
+    V(SOLID_FILE, "File", RSolidFile, file)
+    // Cloth fallen, hung, blown up or worn ([`crate::cloth`]).
+    V(SOLID_CLOTH, "Cloth", RClothBox, cloth)
+    // A figure as far as the recipe had made it: what its clothes go on.
+    V(SOLID_BODY, "Body", RFigureRecipeBox, body)
+    // Ornament one can see through, in one piece ([`crate::ornament::open`]).
+    V(SOLID_OPENWORK, "Openwork", ROpenworkBox, openwork)
+    // Copies, sweeps, rope, cages, panels and all else [`crate::model`] makes.
+    V(SOLID_MODEL, "Model", ROpBox, model))
+
+// An asset broken in pieces, each an asset of its own (`<name>_S00`).
+STRUCT(RShatter, "Shatter",
+    F(uint32_t, n, 0)
+    F(uint64_t, seed, 0)
+    // How much longer pieces are along each axis: wood splits along its grain.
+    F(D3, along, 0)
+    F(Text, mat, 0))
+
+// src/tex.rs
+// Some of a model's materials, painted on a picture of their own.
+STRUCT(RTexSet, "Set",
+    F(Text, name, 0)
+    F(RTexts, mats, 0)
+    F(uint32_t, size, 0)
+    F(uint32_t, margin, 0))
+SPREAD(RLineOnOut, F(D3, a, 0) F(D3, b, 0))
+
+// src/tex/way.rs
+ENUM(RLineOn, "On", AS_IS | UNTAGGED,
+    // The nearest of the surface to it.
+    V(LINE_ON_NEAR, "Near", D3, near)
+    // What is met from there on the way out.
+    V(LINE_ON_OUT, "Out", RLineOnOut, out))
+TUPLE(RTextRealReal, F(Text, a, 0) F(double, b, 0) F(double, c, 0))
+OPT(RTextRealRealOpt, RTextRealReal)
+OPT(RTextRealOpt, RTextReal)
+
+// src/ornament.rs
+// What to draw on a panel.
+STRUCT(RDesign, "Design",
+    // Over the whole of it: one of [`motif::FILLS`].
+    F(RTextOpt, fill, 0)
+    // Bands along its edge, from the edge in: of [`motif::BANDS`].
+    F(RTexts, border, 0)
+    // In its middle: one of [`motif::ROUNDS`].
+    F(RTextOpt, centre, 0)
+    // Metres: a line's width, the largest curl or a repeat, a band's width, bare edge.
+    F(double, line, 0)
+    F(double, size, 0)
+    F(double, wide, 0)
+    F(double, gap, 0)
+    // The medallion's radius, 0 for what fits, and where it is up the panel, 0 to 1; below 0 for its heart.
+    F(double, round, 0)
+    F(double, high, 0)
+    F(uint32_t, seed, 0)
+    // Of [`rank::FAMILIES`]: each panel gets what its size calls for.
+    F(RTextOpt, family, ANY)
+    // Its fill and its middle are kept in a field of this shape, so wide and high from its middle, and the rest is plain. A "blade"'s is
+    // so far in from its edges, and goes over so much of its length.
+    F(RTextRealRealOpt, field, ANY)
+    // A band down the middle of it, and how wide.
+    F(RTextRealOpt, spine, ANY)
+    // Of a piece in lames each has its border, not only the great one and the outermost.
+    F(bool, every, ANY))
+FIELDS(ROrnPlaceAt,
+    F(D3, at, 0)
+    F(D3, up, 0)
+    F(RD3Opt, dir, 0)
+    F(D2, size, 0)
+    F(bool, round, 0))
+
+// src/tex/orn.rs
+// Where on a model.
+ENUM(ROrnPlace, "Place", LOWER,
+    // On every flat piece by itself: an armour plate, a cloth from hem to hem, a side of a box.
+    U(ORN_PLACE_PANELS, "Panels")
+    // On a panel of its own laid on the surface at a point.
+    V(ORN_PLACE_AT, "At", ROrnPlaceAt, at)
+    // Along a line on the surface, as wide as its bands are.
+    V(ORN_PLACE_ALONG, "Along", RLines, along))
+
+STRUCT(ROrnSet, "Set",
+    F(RDesign, design, 0)
+    F(ROrnPlace, place, 0))
+
+// src/recipe.rs
+// How far something worn swings: 1 as its cloth does, less as if it were stiffer; and the most
+// bones it may take, 0 for as many as it needs.
+STRUCT(RSwing, "Swing",
+    F(double, amount, 0)
+    F(uint32_t, bones, 0))
+
+// How clothes cut to a body crease ([`crate::rig::crease`]).
+STRUCT(RCreases, "Creases",
+    // How much cloth there is to spare, 1 a tailored jacket.
+    F(double, much, 0)
+    // How broad one is, metres.
+    F(double, wide, 0)
+    // How often its triangles are cut in four to hold the broad ones.
+    F(uint32_t, fine, 0)
+    // Lines it is sewn along: it is held there, and puckers beside them.
+    F(RReal6BoolsList, seams, ANY)
+    // Lines it is pulled along, each from where it is held.
+    F(RReal6BoolsList, pulls, ANY))
+
+// The straps of a plate: of what, how many on one that is not a ready piece, and whether nothing on the other side of the body takes them.
+STRUCT(RStrapped, "Strapped",
+    F(Text, mat, 0)
+    F(uint32_t, many, 0)
+    F(bool, alone, 0))
+
+// src/physics/bake.rs
+STRUCT(RSimBody, "SimBody",
+    F(Text, name, 0)
+    F(Text, asset, 0)
+    F(RMade, made, 0)
+    F(D3, at, 0)
+    F(D3, rot, 0)
+    // It never moves, and is no bone: what the rest lands on, with its own triangles.
+    F(bool, fixed, 0)
+    // The fall that breaks it whole, metres a second.
+    F(RRealOpt, breaks, 0)
+    F(D3, push, 0)
+    F(D3, spin, 0)
+    // Held where it is until then.
+    F(double, start, 0)
+    F(RSpan, span, OUT))
+MAY(RHungMay, RHung)
+
+STRUCT(RSimJoint, "SimJoint",
+    F(Text, kind, 0)
+    F(Text, a, 0)
+    // None: the world.
+    F(RTextOpt, b, 0)
+    F(D3, at, 0)
+    // Where it is held on the other, for a rope.
+    F(RD3Opt, to, 0)
+    F(D3, axis, 0)
+    F(RD2Opt, limits, 0)
+    // How fast it is driven and how hard, degrees (metres) a second and newton metres.
+    F(RD2Opt, motor, 0)
+    F(RRealOpt, snaps, 0)
+    // When it lets go, cut or opened.
+    F(RRealOpt, until, ANY)
+    // A rope one sees: what of, and its material.
+    F(RHungMay, seen, ANY)
+    F(RSpan, span, OUT))
+FIELDS(RForceBlast,
+    F(D3, at, 0)
+    F(double, speed, 0)
+    F(double, reach, 0)
+    F(double, start, 0))
+FIELDS(RForcePush,
+    F(Text, body, 0)
+    F(D3, by, 0)
+    F(RD3Opt, at, 0)
+    F(double, start, 0))
+FIELDS(RForceThrust,
+    F(Text, body, 0)
+    F(D3, force, 0)
+    F(RD3Opt, at, 0)
+    F(bool, own, 0)
+    F(double, start, 0)
+    F(RRealOpt, end, 0))
+
+ENUM(RForce, "Force", LOWER,
+    V(FORCE_BLAST, "Blast", RForceBlast, blast)
+    // A knock: how fast it then goes.
+    V(FORCE_PUSH, "Push", RForcePush, push)
+    // A steady pull in newtons, along the body's own axes when `own`.
+    V(FORCE_THRUST, "Thrust", RForceThrust, thrust))
+
+// src/recipe.rs
+STRUCT(RKeyAt, "KeyAt",
+    F(double, t, 0)
+    F(RD3Opt, rot, 0)
+    F(RD3Opt, at, 0)
+    F(REase, ease, 0))
+
+// src/rig/palm.rs
+// How a hand is held: where its palm looks, and where its fingers point. What is not said is left as the arm has it.
+STRUCT(RHeld, "Held",
+    F(RD3Opt, palm, ANY)
+    F(RD3Opt, fingers, ANY))
+OPT(RSizeOpt, size_t)
+
+// src/rig/acting.rs
+// One thing a body is told to do.
+STRUCT(RPlay, "Play",
+    F(RPlayWhat, what, 0)
+    F(Text, kind, ANY)
+    F(RRealOpt, seconds, 0)
+    F(double, hold, 0)
+    F(double, power, 0)
+    // 0 its left, 1 its right.
+    F(RSizeOpt, side, 0)
+    F(RSpotMay, at, 0)
+    // How far or how high it goes, in metres; which way, in degrees to its left.
+    F(RRealOpt, far, 0)
+    F(RRealOpt, high, 0)
+    F(RRealOpt, way, 0)
+    F(RTextOpt, stance, 0)
+    F(RTextOpt, style, 0)
+    F(uint64_t, seed, 0)
+    F(uint32_t, count, 0)
+    // The clip it stands as before the first of them.
+    F(Text, start, ANY))
+
+// src/rig/roam.rs
+// One move of the kind, as a recipe tells it.
+STRUCT(RRoam, "Roam",
+    F(RRoamHow, how, 0)
+    // The clip it begins as and the one it ends as; standing at its ease when none is named.
+    F(Text, start, ANY)
+    F(Text, stop, ANY)
+    // Which stroke, or how it flies.
+    F(Text, part, ANY)
+    F(Text, way, ANY)
+    F(RRealOpt, seconds, ANY)
+    // How many: steps, rungs, strokes.
+    F(uint32_t, count, 0)
+    // What it goes about on, in metres: how high, how deep, how wide.
+    F(RRealOpt, high, ANY)
+    F(RRealOpt, deep, ANY)
+    F(RRealOpt, wide, ANY)
+    F(RRealOpt, speed, ANY)
+    // The hand that has the rail, 0 left.
+    F(RSizeOpt, hand, ANY)
+    // How many steps or rungs at a time.
+    F(uint32_t, by, 0)
+    F(bool, travel, 0)
+    F(double, power, 0)
+    // Degrees it is banked, its left side down above zero.
+    F(RRealOpt, bank, ANY))
+
+// src/rig/polish.rs
+// One thing done to a clip as it is so far.
+STRUCT(RPolish, "Polish",
+    F(RPolishHow, how, 0)
+    F(RTexts, bones, ANY)
+    F(double, much, 0)
+    F(double, start, 0)
+    F(RRealOpt, end, 0)
+    F(double, fade, 0)
+    // A moment of it, or of the clip it takes from.
+    F(RRealOpt, at, 0)
+    F(double, seconds, 0)
+    F(uint64_t, seed, 0)
+    // Clips it is made from, or a cue's name.
+    F(RTexts, names, ANY))
+TUPLE(RRealText, F(double, a, 0) F(Text, b, 0))
+MANY(RRealTexts, RRealText)
+
+// src/rig/face.rs
+STRUCT(RFaceAct, "Face",
+    F(RFaceHow, how, 0)
+    // A feeling, or what it says.
+    F(Text, text, ANY)
+    F(double, start, 0)
+    F(RRealOpt, end, 0)
+    F(double, fade, 0)
+    F(double, much, 0)
+    F(uint64_t, seed, 0)
+    // What the eyes are on: a place or a bone.
+    F(RSpotMay, at, ANY)
+    // Sounds and when each begins, in place of a text.
+    F(RRealTexts, sounds, ANY))
+TUPLE(RRealD3D3Opt, F(double, a, 0) F(D3, b, 0) F(RD3Opt, c, 0))
+MANY(RRealD3D3Opts, RRealD3D3Opt)
+
+// src/rig/grab.rs
+// One take, as a recipe tells it.
+STRUCT(RGrab, "Grab",
+    F(Text, hand, 0)
+    // What of `scene()`, or a bone of its own that something hangs on; none for a hand's pose alone.
+    F(Text, what, ANY)
+    F(RTextOpt, pose, ANY)
+    F(RD3Opt, at, ANY)
+    F(RD3Opt, axis, ANY)
+    F(RGripKindOpt, kind, ANY)
+    F(double, roll, 0)
+    F(bool, flip, 0)
+    // When it has it, and lets go.
+    F(double, start, 0)
+    F(RRealOpt, end, 0)
+    // How long it takes to get there, and to come back.
+    F(RRealOpt, reach, 0)
+    F(RRealOpt, leave, 0)
+    F(bool, carry, 0)
+    F(RRealD3D3Opts, to, 0)
+    F(double, much, 0))
+OPT(RTextsOpt, RTexts)
+
+// src/recipe.rs
+STRUCT(RWalk, "Walk",
+    F(double, speed, 0)
+    F(uint32_t, cycles, 0)
+    // Each foot, and when in the cycle it lands (0 to 1).
+    F(RTextReals, legs, 0)
+    // The share of the cycle a foot stands. What is `None` here suits the body and its speed.
+    F(RRealOpt, stand, 0)
+    F(RRealOpt, lift, 0)
+    F(RRealOpt, bob, 0)
+    F(RRealOpt, sway, 0)
+    F(RRealOpt, twist, 0)
+    F(RRealOpt, swing, 0)
+    F(RRealOpt, lean, 0)
+    F(double, narrow, 0)
+    F(double, crouch, 0)
+    F(bool, travel, 0)
+    // Degrees to its left through the whole clip.
+    F(double, turn, 0)
+    // Where it goes, from the origin and ahead; its own `cycles` follow from that.
+    F(D2s, path, 0)
+    // The clip it starts from standing as, and the one it stops as: empty for just standing.
+    F(RTextOpt, start, 0)
+    F(RTextOpt, stop, 0)
+    // Degrees to its left that it goes, its chest still ahead.
+    F(double, way, ANY)
+    // A manner, one of [`crate::rig::manner::STYLES`].
+    F(RTextOpt, style, ANY)
+    // How it holds its chest and arms meanwhile: one of `stance()`.
+    F(RTextOpt, stance, ANY)
+    // How far the ground rises straight ahead and to its left, in degrees.
+    F(D2, slope, ANY)
+    // It goes over what the scene holds: these things of it, or all when none is named.
+    F(RTextsOpt, over, ANY)
+    // Kilograms of what it carries: before it, on its shoulder or on its back, as its stance has them.
+    F(RRealOpt, load, ANY))
+SPREAD(RPaintRamp, F(RField, a, 0) F(D3s, b, 0))
+
+// src/tex/scan.rs
+// How a scan is coloured.
+STRUCT(RScanTint, "Tint",
+    // What it is to be on the whole; none: as it was found.
+    F(RD3Opt, to, 0)
+    // Only what grows in it takes that colour, and the rest this one: a turf's blades and its earth.
+    F(RD3Opt, earth, ANY))
+FIELDS(RPaintScan,
+    F(Text, of, 0)
+    F(RScanTint, tint, 0)
+    F(double, scale, 0))
+
+// src/tex.rs
+ENUM(RPaint, "Paint", LOWER,
+    V(PAINT_ONE, "One", D3, one)
+    // Along the colours, evenly spread, as the field goes from 0 to 1.
+    V(PAINT_RAMP, "Ramp", RPaintRamp, ramp)
+    // A real one, scanned ([`scan`]), so many times its true size.
+    V(PAINT_SCAN, "Scan", RPaintScan, scan))
+MANY(RSteps, RStep)
+
+// src/recipe.rs
+// Sculpting on a solid: what is done to its surface, in order, at points about `fine` apart.
+STRUCT(RSculpt, "Sculpt",
+    F(RShape, of, 0)
+    // Metres between points; by the size of the surface when left out.
+    F(RRealOpt, fine, 0)
+    // How many parts of the asset are sculpted: they share its points out.
+    F(uint32_t, share, 0)
+    F(RSteps, steps, 0))
+OPT(RD3sOpt, D3s)
+FIELDS(RCutRect,
+    F(double, w, 0)
+    F(double, h, 0)
+    F(RD3sOpt, lay, 0))
+FIELDS(RCutSheet,
+    F(D2s, outer, 0)
+    F(RD2sList, holes, 0)
+    F(RD3sOpt, lay, 0))
+FIELDS(RCutPillow,
+    F(double, w, 0)
+    F(double, h, 0)
+    F(double, fill, 0)
+    F(double, pucker, 0))
+FIELDS(RCutCushion,
+    F(double, w, 0)
+    F(double, d, 0)
+    F(double, h, 0)
+    F(double, r, 0)
+    F(double, fill, 0)
+    F(double, pucker, 0))
+FIELDS(RCutCurtain,
+    F(double, w, 0)
+    F(double, h, 0)
+    F(double, span, 0)
+    F(uint32_t, folds, 0))
+BOX(RWearBox, RWear)
+BOX(RHangBox, RHang)
+BOX(RScarfBox, RScarf)
+BOX(RSewingBox, RSewing)
+
+// How cloth is cut and laid.
+ENUM(RCut, "Cut", LOWER,
+    // `lay`: where each point of the grid starts, row by row.
+    V(CUT_RECT, "Rect", RCutRect, rect)
+    // `lay`: where each point of the outline's own grid starts.
+    V(CUT_SHEET, "Sheet", RCutSheet, sheet)
+    V(CUT_PILLOW, "Pillow", RCutPillow, pillow)
+    V(CUT_CUSHION, "Cushion", RCutCushion, cushion)
+    V(CUT_CURTAIN, "Curtain", RCutCurtain, curtain)
+    V(CUT_WEAR, "Wear", RWearBox, wear)
+    V(CUT_HANG, "Hang", RHangBox, hang)
+    V(CUT_SCARF, "Scarf", RScarfBox, scarf)
+    V(CUT_SEWN, "Sewn", RSewingBox, sewn))
+
+// What a fabric weighs (kg a square metre), and how it takes stretching, slanting (N a metre)
+// and bending (N m).
+STRUCT(RFabric, "Fabric",
+    F(double, weight, 0)
+    F(double, stretch, 0)
+    F(double, shear, 0)
+    F(double, bend, 0)
+    // How soon air stops it, a second.
+    F(double, air, 0))
+OPT(RXfOpt, Xf)
+MANY(RPins, RPin)
+
+// Everything the simulation depends on, and so its key.
+STRUCT(RClothFall, "Fall",
+    F(RCut, cut, 0)
+    F(RFabric, fabric, 0)
+    F(double, step, 0)
+    // Where it starts; just above what it falls on when left out.
+    F(RXfOpt, at, 0)
+    F(RShapes, on, 0)
+    F(RRealOpt, floor, 0)
+    F(RPins, pin, 0)
+    // How much longer the cloth is than the way it is laid, a share.
+    F(double, slack, 0)
+    // How untidily it was thrown, 0 to 1 or so, and which way that came out.
+    F(double, rumple, 0)
+    F(uint64_t, seed, 0)
+    F(double, friction, 0)
+    F(double, gravity, 0)
+    F(D3, wind, 0)
+    F(double, time, 0)
+    // How near the middle of the cloth comes to things; from its thickness.
+    F(double, gap, 0)
+    // The same between its points.
+    F(double, least, 0)
+    // It does not pass through itself.
+    F(bool, layers, 0)
+    // For a quick look: it is let be as soon as it nearly lies still.
+    F(bool, quick, ANY))
+
+// What a cord on a cloth goes along: a line it has by name, or one drawn on it as it was cut, in metres.
+ENUM(RCordOn, "CordOn", AS_IS | UNTAGGED,
+    V(CORD_ON_NAMED, "Named", Text, named)
+    V(CORD_ON_DRAWN, "Drawn", D2s, drawn))
+TUPLE(RCordOnReal, F(RCordOn, a, 0) F(double, b, 0))
+OPT(RCordOnRealOpt, RCordOnReal)
+MAY(RExtraMay, RExtra)
+MAY(RGarmentTrimMay, RGarmentTrim)
+TUPLE(RU32Real, F(uint32_t, a, 0) F(double, b, 0))
+OPT(RU32RealOpt, RU32Real)
+MAY(RV3sMay, V3s)
+
+// Cloth: what decides how it falls, and what is made of it once it has.
+STRUCT(RCloth, "Cloth",
+    F(RClothFall, fall, 0)
+    // Its thickness; 0 leaves one sheet of triangles.
+    F(double, t, 0)
+    // How wide its border is folded over.
+    F(double, hem, 0)
+    // At most about this many triangles; 0 keeps them all.
+    F(uint32_t, tris, 0)
+    // Not the cloth but a round cord along one of its lines (`seam`, `hem`, `top`), this thick.
+    F(RCordOnRealOpt, cord, 0)
+    // Not the cloth but what goes on it, of stuff of its own.
+    F(RExtraMay, extra, ANY)
+    // What is sewn on a garment once it lies.
+    F(RGarmentTrimMay, trim, ANY)
+    // Its triangles below a height are no longer than so much, for what folds as it swings.
+    F(RD2Opt, fine, ANY)
+    // Holes in its other edge for the buttons put on it: how many, and how large those are. A figure says it as it is dressed.
+    F(RU32RealOpt, holes, ANY)
+    // Where its points lie under what is worn over it, when that is not where they fell. A figure says it as it is dressed.
+    F(RV3sMay, under, ANY))
+
+// The lines of a design as a solid lying flat between outlines (one in another is a hole).
+STRUCT(ROpenwork, "Openwork",
+    F(RD2sList, loops, 0)
+    F(RDesign, design, 0)
+    F(double, t, 0)
+    // At most about this many triangles.
+    F(uint32_t, tris, 0))
+TUPLE(RU32Xf, F(uint32_t, a, 0) F(Xf, b, 0))
+MANY(RU32Xfs, RU32Xf)
+FIELDS(ROpCopies,
+    F(RShapes, of, 0)
+    F(RU32Xfs, at, 0))
+
+// src/model/place.rs
+STRUCT(RScatter, "Scatter",
+    F(RShapes, of, 0)
+    F(RShape, on, 0)
+    F(RU32Opt, n, 0)
+    // How many to a square metre.
+    F(RRealOpt, density, 0)
+    // Room between two, or none for what their own size asks.
+    F(RRealOpt, gap, 0)
+    // Where they lie, 0 to 1.
+    F(RFieldMay, by, 0)
+    F(uint64_t, seed, 0)
+    // 1: square to the surface; 0: upright.
+    F(double, align, 0)
+    F(double, turn, 0)
+    F(double, lean, 0)
+    F(D2, scale, 0)
+    F(double, sink, 0)
+    // The slopes they lie on, in degrees from level.
+    F(D2, slope, 0)
+    F(bool, overlap, 0))
+
+// What faces a side: "top", "front" (-y), "x", "-x" ..., "sides" or "all".
+ENUM(RSide, "Side", AS_IS,
+    V(SIDE_WAY, "Way", V3, way)
+    U(SIDE_SIDES, "Sides")
+    U(SIDE_ALL, "All"))
+
+// Rivets and the like round the rims of flat faces, or in rows over them.
+STRUCT(RStuds, "Studs",
+    F(RShape, of, 0)
+    F(RShape, on, 0)
+    F(RSide, side, 0)
+    F(double, every, 0)
+    F(double, inset, 0)
+    // All over, in rows, and not only round the rim.
+    F(bool, fill, 0)
+    // Only where the rim turns.
+    F(bool, corners, 0)
+    F(RD32Opt, within, 0))
+
+// src/model/curve.rs
+// A section run along a line.
+STRUCT(RSweep, "Sweep",
+    F(D3s, path, 0)
+    // One for all of the way, or one for each point.
+    F(RD2sList, sections, 0)
+    // How large at each point, across and up; one for all, or one each.
+    F(D2s, scale, 0)
+    // Degrees it is turned by at each point.
+    F(Reals, twist, 0)
+    F(bool, closed, 0)
+    F(RBool2, cap, 0)
+    F(RD3Opt, up, 0))
+
+STRUCT(RRope, "Rope",
+    F(D3s, path, 0)
+    // Half as thick as the whole.
+    F(double, r, 0)
+    F(uint32_t, strands, 0)
+    // "laid" (strands round each other), "flat" (three plaited like hair) or "round" (a sleeve woven both ways).
+    F(Text, how, 0)
+    // How far a strand goes along while it goes once round, in metres.
+    F(double, pitch, 0)
+    F(bool, closed, 0)
+    // Sides of a strand.
+    F(uint32_t, seg, 0)
+    // Its ends bound with twine.
+    F(bool, bound, 0))
+
+STRUCT(RChain, "Chain",
+    F(D3s, path, 0)
+    // How thick the wire is.
+    F(double, wire, 0)
+    // A link's own length and width over all.
+    F(D2, link, 0)
+    // "oval", "round", "square" or "stud".
+    F(Text, how, 0)
+    // Degrees each link is turned against the one before.
+    F(double, turn, 0)
+    F(bool, closed, 0)
+    F(uint32_t, seg, 0))
+
+// A screw's thread along z from 0 to `h`: `r` its outside, or, `inside`, a nut's.
+STRUCT(RThread, "Thread",
+    F(double, r, 0)
+    F(double, h, 0)
+    F(double, pitch, 0)
+    F(double, deep, 0)
+    F(uint32_t, seg, 0)
+    F(bool, inside, 0))
+
+// src/model/form.rs
+// A cage of points round it, each pulled some way.
+STRUCT(RLattice, "Lattice",
+    F(RShape, of, 0)
+    F(Tri, n, 0)
+    // How far each is pulled, x first, then y, then z.
+    F(V3s, push, 0))
+
+// Bent so that what ran along an axis runs along a path.
+STRUCT(RFollow, "Follow",
+    F(RShape, of, 0)
+    F(D3s, path, 0)
+    F(uint8_t, axis, 0)
+    F(bool, closed, 0)
+    F(RD3Opt, up, 0)
+    // As long as the path is, whatever length it has.
+    F(bool, fit, 0))
+OPT(RV3Opt, V3)
+
+// Laid on another surface with its own thickness kept.
+STRUCT(RWrap, "Wrap",
+    F(RShape, of, 0)
+    F(RShape, on, 0)
+    // The way it is laid, or none to go to what is nearest.
+    F(RV3Opt, way, 0)
+    F(double, off, 0))
+
+// Flat faces set in or raised within a margin.
+STRUCT(RPanel, "Panel",
+    F(RShape, of, 0)
+    F(RSide, side, 0)
+    F(double, inset, 0)
+    // How far in; less than 0 stands out.
+    F(double, deep, 0)
+    F(double, bev, 0)
+    F(RD32Opt, within, 0))
+
+// Lines cut in all round where planes across an axis go through it.
+STRUCT(RGrooves, "Grooves",
+    F(RShape, of, 0)
+    F(uint8_t, axis, 0)
+    F(Reals, at, 0)
+    F(RRealOpt, every, 0)
+    F(double, w, 0)
+    F(double, deep, 0))
+
+// Small parts set over flat faces: plates, vents, ports and pipes that look as if they did something.
+STRUCT(RGreeble, "Greeble",
+    F(RShape, on, 0)
+    F(RSide, side, 0)
+    F(double, size, 0)
+    F(double, high, 0)
+    F(double, inset, 0)
+    F(double, share, 0)
+    F(uint64_t, seed, 0)
+    F(RD32Opt, within, 0))
+
+// Bodies made one skin on a grid: melted together, grown, shrunk or only made whole.
+STRUCT(RFuse, "Fuse",
+    F(RShapes, of, 0)
+    // How wide the melt between two is.
+    F(double, r, 0)
+    // How far out it grows; less than 0 it shrinks.
+    F(double, grow, 0)
+    F(RRealOpt, cell, 0)
+    F(RU32Opt, tris, 0))
+FIELDS(ROpHalves,
+    F(RShape, of, 0)
+    F(uint8_t, axis, 0)
+    F(int8_t, keep, 0))
+FIELDS(ROpRemesh,
+    F(RShape, of, 0)
+    F(double, edge, 0)
+    F(double, sharp, 0))
+
+// src/model/order.rs
+STRUCT(RMend, "Mend",
+    F(RShape, of, 0)
+    // Points nearer than this are one; 0 for what its size asks.
+    F(double, weld, 0)
+    // Bits smaller than this share of the whole are dropped.
+    F(double, loose, 0)
+    F(bool, close, 0))
+
+STRUCT(RFit, "Fit",
+    F(RShape, of, 0)
+    // Its largest side, or its height.
+    F(RRealOpt, size, 0)
+    F(RRealOpt, height, 0)
+    // "base", "centre", "corner" or "keep".
+    F(Text, pivot, 0)
+    // Which of its axes is up: "z", "y", "-y", "x", "-x", "-z".
+    F(Text, up, 0))
+
+// UVs that lay every flat side across one band of a trim sheet, running along an axis.
+STRUCT(RTrimUv, "Trim",
+    F(RShape, of, 0)
+    F(D2, band, 0)
+    F(uint8_t, along, 0))
+
+// src/world/rock.rs
+STRUCT(RRock, "Rock",
+    F(D3, size, 0)
+    F(Text, kind, 0)
+    F(uint64_t, seed, 0)
+    // How broken it is, 0 to 1.
+    F(double, rough, 0)
+    // Places across its longest side.
+    F(uint32_t, fine, 0))
+ROW(RReal5, double, 5)
+MANY(RReal5s, RReal5)
+
+// src/world/massif.rs
+STRUCT(RMassif, "Massif",
+    // Metres across, deep and high; what lies at its foot comes on top of that.
+    F(D3, size, 0)
+    F(Text, kind, 0)
+    F(uint64_t, seed, 0)
+    // How broken it is, 0 to 1.
+    F(double, rough, 0)
+    // How much its beds stand out, and how thick one is; 0 metres: its own.
+    F(double, beds, 0)
+    F(double, bed, 0)
+    // How high the stones at its foot lie, as a share of its height.
+    F(double, scree, 0)
+    // Rooms cut into it: which way it faces (degrees, 0 to -y), how high its floor is, how wide, high and deep.
+    F(RReal5s, hollows, ANY)
+    // Places along its longest side.
+    F(uint32_t, fine, 0))
+
+// src/world/tree.rs
+// What a tree has that is not as its kind has it.
+STRUCT(ROwn, "Own",
+    F(RTextOpt, crown, 0)
+    F(RTextOpt, leaf, 0)
+    // The share of its height that is bare trunk.
+    F(RRealOpt, clear, 0)
+    // How often its trunk winds round itself, how far its roots run over the ground, how crooked it is, how thick:
+    // the last two times its own.
+    F(RRealOpt, twist, 0)
+    F(RRealOpt, roots, 0)
+    F(RRealOpt, gnarl, 0)
+    F(RRealOpt, thick, 0)
+    // How wide its trunk is split, with something in the split.
+    F(RRealOpt, heart, ANY))
+
+STRUCT(RTree, "Tree",
+    F(Text, kind, 0)
+    F(double, high, 0)
+    // Its crown's width.
+    F(double, wide, 0)
+    F(uint64_t, seed, 0)
+    // How many leaves, times its own.
+    F(double, leaves, 0)
+    // Which way it leans, as metres at its top.
+    F(D2, lean, 0)
+    // What was said of it besides; nothing: as its kind is.
+    F(ROwn, own, ANY)
+    // How many triangles it has at most, its wood and its leaves together.
+    F(RU32Opt, tris, ANY))
+MAY(RShapeMay, RShape)
+
+// src/world/plant.rs
+STRUCT(RPlant, "Plant",
+    F(Text, kind, 0)
+    // How high, and how far round.
+    F(double, high, 0)
+    F(double, wide, 0)
+    // Blades, fronds, runners, roots, caps or crystals.
+    F(uint32_t, n, 0)
+    F(uint64_t, seed, 0)
+    // What ivy climbs, and where it starts.
+    F(RShapeMay, on, ANY)
+    F(RD3Opt, at, ANY))
+
+// src/world/kit.rs
+STRUCT(RKit, "Kit",
+    // `wall`, `arch`, .. and which make of it.
+    F(Text, what, 0)
+    F(Text, kind, 0)
+    // Along x, y and z.
+    F(D3, size, 0)
+    F(uint64_t, seed, 0)
+    F(double, age, 0)
+    // Steps, flutes, rails: how many of what it is made of; 0 for its own number.
+    F(uint32_t, n, 0)
+    // Doors and windows: the middle along x, how wide, how high and how far up it starts.
+    F(RReal4s, open, ANY)
+    // Round over its doors and windows, rather than a lintel.
+    F(bool, round, 0)
+    // How high a wall's middle stands over its corners, to meet a roof.
+    F(double, gable, ANY)
+    // A fence with a post at its far end too.
+    F(bool, end, 0)
+    // How dirty years in a street made a wall, and whether it stands on the ground: [`super::grime`].
+    F(double, grime, ANY)
+    F(bool, foot, ANY))
+
+// src/world/gothic.rs
+STRUCT(RGothic, "Gothic",
+    F(Text, what, 0)
+    // Across, deep and high, all of it.
+    F(D3, size, 0)
+    F(uint64_t, seed, 0)
+    // How many steps go into the wall round it.
+    F(uint32_t, orders, 0)
+    // How many lights a window has, and how many petals a ring.
+    F(uint32_t, lights, 0)
+    F(uint32_t, petals, 0)
+    // How pointed: 1 is struck from its own feet, .5 is round.
+    F(double, point, 0)
+    F(bool, ring, 0)
+    F(bool, gable, 0)
+    F(bool, piers, 0)
+    // The wall it stands in goes so far to each side.
+    F(double, wall, 0)
+    // Its doors stand open, and the light is behind them too.
+    F(bool, open, ANY))
+BOX(RCastleBox, RCastle)
+
+// src/world/house.rs
+STRUCT(RHouse, "House",
+    F(Text, kind, 0)
+    F(Text, roof, 0)
+    // The gable or the eaves to the street.
+    F(Text, front, 0)
+    // Across, deep, and from floor to floor.
+    F(D3, size, 0)
+    F(uint32_t, storeys, 0)
+    // How far each floor stands out over the one below it.
+    F(double, jetty, 0)
+    // How high the roof is.
+    F(double, ridge, 0)
+    // The share of its windows somebody is awake behind.
+    F(double, lit, 0)
+    // A wide window below, and a sign.
+    F(bool, shop, 0)
+    F(double, age, 0)
+    F(uint64_t, seed, 0))
+
+// src/world/paving.rs
+STRUCT(RPaving, "Paving",
+    F(Text, kind, 0)
+    // Along x, along y, and how thick a slab is.
+    F(D3, size, 0)
+    // How long a slab is, and how wide a line.
+    F(double, slab, 0)
+    F(double, line, 0)
+    F(uint32_t, drains, 0)
+    F(double, age, 0)
+    F(uint64_t, seed, 0))
+MANY(RBools, bool)
+
+// src/world/ruin.rs
+STRUCT(RRuin, "Ruin",
+    // What it was: a shape for each of its materials.
+    F(RShapes, of, 0)
+    // Those that break to splinters, glass above all.
+    F(RBools, brittle, 0)
+    // Whose material the rubble is of.
+    F(uint8_t, heap, 0)
+    F(uint64_t, seed, 0)
+    // How much of its height is gone, 0 to 1, and how many bites are out of its sides.
+    F(double, gone, 0)
+    F(uint32_t, bites, 0)
+    // Degrees it leans about x and y, and how many metres of it are in the ground.
+    F(D2, tilt, 0)
+    F(double, sunk, 0)
+    // How much lies about it: 1 a usual lot.
+    F(double, rubble, 0)
+    // How high one of its stones is.
+    F(double, stone, 0))
+
+// src/world/prop.rs
+STRUCT(RProp, "Prop",
+    F(Text, what, 0)
+    // Which of its family, for a bottle or a pot.
+    F(Text, kind, 0)
+    F(D3, size, 0)
+    F(uint64_t, seed, 0)
+    F(double, age, 0))
+BOX(RGrownWaterBox, RGrownWater)
+BOX(RRoomPieceBox, RRoomPiece)
+
+// src/world.rs
+ENUM(RGrownKind, "Kind", AS_IS,
+    V(GROWN_KIND_ROCK, "Rock", RRock, rock)
+    V(GROWN_KIND_MASSIF, "Massif", RMassif, massif)
+    V(GROWN_KIND_LAND, "Land", RLand, land)
+    V(GROWN_KIND_TREE, "Tree", RTree, tree)
+    V(GROWN_KIND_PLANT, "Plant", RPlant, plant)
+    V(GROWN_KIND_KIT, "Kit", RKit, kit)
+    V(GROWN_KIND_GOTHIC, "Gothic", RGothic, gothic)
+    V(GROWN_KIND_CASTLE, "Castle", RCastleBox, castle)
+    V(GROWN_KIND_HOUSE, "House", RHouse, house)
+    V(GROWN_KIND_PAVING, "Paving", RPaving, paving)
+    V(GROWN_KIND_RUIN, "Ruin", RRuin, ruin)
+    V(GROWN_KIND_PROP, "Prop", RProp, prop)
+    V(GROWN_KIND_WATER, "Water", RGrownWaterBox, water)
+    V(GROWN_KIND_ROOM, "Room", RRoomPieceBox, room))
+
+STRUCT(RGrown, "Grown",
+    F(RGrownKind, what, 0)
+    // Which of its materials' parts this is.
+    F(uint8_t, part, 0)
+    // 0 close to, and one more for each step away.
+    F(uint8_t, level, 0))
+BOX(RSwordBox, RSword)
+BOX(RScabbardBox, RScabbard)
+FIELDS(RFittingHinge,
+    F(Text, kind, 0)
+    F(double, long_, 0)
+    F(double, wide, 0)
+    F(double, thick, 0)
+    F(double, open, 0)
+    F(uint32_t, knuckles, 0)
+    F(Text, head, 0))
+FIELDS(RFittingHasp,
+    F(double, long_, 0)
+    F(double, wide, 0)
+    F(double, thick, 0)
+    F(double, open, 0)
+    F(Text, lock, 0)
+    F(Text, head, 0))
+FIELDS(RFittingHandle,
+    F(Text, kind, 0)
+    F(double, wide, 0)
+    F(double, bar, 0)
+    F(double, open, 0)
+    F(Text, head, 0))
+FIELDS(RFittingKeyhole,
+    F(double, wide, 0)
+    F(double, tall, 0)
+    F(double, thick, 0)
+    F(Text, head, 0))
+
+// src/forge/fit.rs
+ENUM(RFitting, "Fitting", LOWER,
+    V(FITTING_HINGE, "Hinge", RFittingHinge, hinge)
+    V(FITTING_HASP, "Hasp", RFittingHasp, hasp)
+    V(FITTING_HANDLE, "Handle", RFittingHandle, handle)
+    V(FITTING_KEYHOLE, "Keyhole", RFittingKeyhole, keyhole))
+
+// src/forge/gauge.rs
+STRUCT(RScale, "Scale",
+    F(double, from, 0)
+    F(double, to, 0)
+    // Between two that have a number, and how many strokes between those.
+    F(double, every, 0)
+    F(uint32_t, minor, 0)
+    // Where the needle or the knob stands.
+    F(double, reads, 0)
+    // Degrees from the first to the last, over the top.
+    F(double, sweep, 0))
+FIELDS(RGaugeDial,
+    F(double, r, 0)
+    F(double, deep, 0)
+    F(RScale, scale, 0)
+    F(Text, name, 0)
+    F(Text, font, 0))
+FIELDS(RGaugeClock,
+    F(double, r, 0)
+    F(double, deep, 0)
+    F(double, hour, 0)
+    F(bool, roman, 0)
+    F(Text, name, 0)
+    F(Text, font, 0))
+MAY(RScaleMay, RScale)
+FIELDS(RGaugeKnob,
+    F(double, r, 0)
+    F(double, high, 0)
+    F(Text, kind, 0)
+    F(RScaleMay, scale, 0)
+    F(Text, name, 0)
+    F(Text, font, 0))
+FIELDS(RGaugeSwitch,
+    F(double, r, 0)
+    F(bool, up, 0)
+    F(Text, name, 0)
+    F(Text, font, 0))
+FIELDS(RGaugePlate,
+    F(double, wide, 0)
+    F(double, tall, 0)
+    F(double, size, 0)
+    F(RTexts, lines, 0)
+    F(Text, head, 0)
+    F(Text, font, 0))
+
+ENUM(RGauge, "Gauge", LOWER,
+    V(GAUGE_DIAL, "Dial", RGaugeDial, dial)
+    // `hour` 0 to 12, with its minutes as a share of the next.
+    V(GAUGE_CLOCK, "Clock", RGaugeClock, clock)
+    V(GAUGE_KNOB, "Knob", RGaugeKnob, knob)
+    V(GAUGE_SWITCH, "Switch", RGaugeSwitch, switch_)
+    V(GAUGE_PLATE, "Plate", RGaugePlate, plate))
+FIELDS(RCarryPouch,
+    F(double, wide, 0)
+    F(double, tall, 0)
+    F(double, deep, 0)
+    F(Text, shut, 0)
+    F(double, belt, 0))
+FIELDS(RCarryFlask,
+    F(double, r, 0)
+    F(double, tall, 0)
+    F(double, belt, 0))
+FIELDS(RCarryQuiver,
+    F(double, long_, 0)
+    F(double, r, 0)
+    F(uint32_t, arrows, 0)
+    F(double, tilt, 0)
+    F(double, belt, 0)
+    F(uint32_t, seed, 0))
+
+// src/forge/carry.rs
+ENUM(RCarry, "Carry", LOWER,
+    V(CARRY_POUCH, "Pouch", RCarryPouch, pouch)
+    V(CARRY_FLASK, "Flask", RCarryFlask, flask)
+    V(CARRY_QUIVER, "Quiver", RCarryQuiver, quiver))
+BOX(RLashBox, RLash)
+BOX(RHornBladeBox, RHornBlade)
+
+// src/forge/horned.rs
+// Blades round a gem.
+STRUCT(RHornCluster, "Cluster",
+    F(Text, kind, 0)
+    // Across, or how tall when that is more.
+    F(double, size, 0)
+    F(Text, gem, 0)
+    F(uint32_t, many, 0)
+    // How far its tips stand off, degrees more or less than usual.
+    F(double, lift, 0)
+    F(double, high, 0)
+    F(double, fine, 0))
+
+// A wing, feather by feather: the long ones off its arm in a fan, shorter rows over their roots.
+STRUCT(RHornWing, "Wing",
+    // From its root to the end of its longest feather.
+    F(double, long_, 0)
+    F(uint32_t, many, 0)
+    F(uint32_t, rows, 0)
+    // 1 spread, 0 folded.
+    F(double, open, 0)
+    // "feather" or "sickle".
+    F(Text, of, 0)
+    F(bool, pair, 0)
+    F(double, high, 0)
+    F(double, fine, 0))
+
+// src/forge/charm.rs
+STRUCT(RCharm, "Charm",
+    F(Text, kind, 0)
+    // All of a tassel; across a medallion.
+    F(double, size, 0)
+    // How many chains hang under a medallion, and how long the longest is.
+    F(uint32_t, chains, 0)
+    F(double, drop, 0)
+    F(bool, crescent, 0)
+    F(Text, gem, 0)
+    F(double, fine, 0))
+
+// src/forge/carve.rs
+STRUCT(RCarving, "Carving",
+    F(Text, kind, 0)
+    // How broad it is, how far it stands out of the board, and how thick it is behind that, metres.
+    F(double, size, 0)
+    F(double, high, 0)
+    F(double, back, 0)
+    F(double, fine, 0))
+FIELDS(RWorksBurner,
+    F(double, r, 0)
+    F(double, flame, 0)
+    F(double, knob, 0))
+FIELDS(RWorksCage,
+    F(double, r, 0)
+    F(double, high, 0)
+    F(uint32_t, bars, 0)
+    F(uint32_t, rings, 0)
+    F(double, foot, 0)
+    F(double, top, 0)
+    F(double, wire, 0))
+FIELDS(RWorksTypebars,
+    F(double, r, 0)
+    F(uint32_t, many, 0))
+FIELDS(RWorksColumn,
+    F(Text, kind, 0)
+    F(double, r, 0)
+    F(double, high, 0))
+FIELDS(RWorksGrip,
+    F(double, wide, 0)
+    F(double, broad, 0)
+    F(double, high, 0))
+
+// src/forge/works.rs
+ENUM(RWorks, "Works", LOWER,
+    // `r` of its cup, `flame` how high that burns over the wick (0: it is out), `knob` metres from its middle to the knob.
+    V(WORKS_BURNER, "Burner", RWorksBurner, burner)
+    // `r` at its widest, `foot` and `top` the radii of its two hoops, `wire` a bar's radius.
+    V(WORKS_CAGE, "Cage", RWorksCage, cage)
+    // `r` from the middle to the type, `many` bars.
+    V(WORKS_TYPEBARS, "Typebars", RWorksTypebars, typebars)
+    V(WORKS_COLUMN, "Column", RWorksColumn, column)
+    // `wide` from bracket to bracket, `broad` across the leather where the hand has it, `high` from the wall to its middle.
+    V(WORKS_GRIP, "Grip", RWorksGrip, grip))
+BOX(RWoodBox, RWood)
+
+// src/forge/lamp.rs
+STRUCT(RChimney, "Chimney",
+    F(Text, kind, 0)
+    // Its widest, a radius, and how high it stands.
+    F(double, r, 0)
+    F(double, high, 0)
+    F(double, thick, 0)
+    F(uint32_t, prongs, 0)
+    // The ring round its upper end.
+    F(bool, cap, 0))
+BOX(RGunBox, RGun)
+BOX(RArmBox, RArm)
+BOX(RRobotPieceBox, RRobotPiece)
+
+// src/forge.rs
+// Something of several stuffs.
+ENUM(RForgedThing, "Thing", LOWER,
+    V(FORGED_THING_SWORD, "Sword", RSwordBox, sword)
+    V(FORGED_THING_SCABBARD, "Scabbard", RScabbardBox, scabbard)
+    V(FORGED_THING_FITTING, "Fitting", RFitting, fitting)
+    V(FORGED_THING_GAUGE, "Gauge", RGauge, gauge)
+    V(FORGED_THING_CARRY, "Carry", RCarry, carry)
+    V(FORGED_THING_STRAP, "Strap", RLashBox, strap)
+    V(FORGED_THING_BLADE, "Blade", RHornBladeBox, blade)
+    V(FORGED_THING_CLUSTER, "Cluster", RHornCluster, cluster)
+    V(FORGED_THING_WING, "Wing", RHornWing, wing)
+    V(FORGED_THING_CHARM, "Charm", RCharm, charm)
+    V(FORGED_THING_CARVING, "Carving", RCarving, carving)
+    V(FORGED_THING_WORKS, "Works", RWorks, works)
+    V(FORGED_THING_WOOD, "Wood", RWoodBox, wood)
+    V(FORGED_THING_CHIMNEY, "Chimney", RChimney, chimney)
+    V(FORGED_THING_GUN, "Gun", RGunBox, gun)
+    V(FORGED_THING_ARM, "Arm", RArmBox, arm)
+    V(FORGED_THING_ROBOT, "Robot", RRobotPieceBox, robot))
+
+// The part of it that is of one stuff.
+STRUCT(RForged, "Forged",
+    F(RForgedThing, what, 0)
+    F(uint8_t, part, 0))
+FIELDS(RLineWire,
+    F(D3s, pts, 0)
+    F(double, r, 0)
+    F(Text, ends, 0))
+
+// src/forge/tie.rs
+ENUM(RLine, "Line", LOWER,
+    V(LINE_WIRE, "Wire", RLineWire, wire)
+    V(LINE_STRAP, "Strap", RLashBox, strap))
+
+// A part of one, by its number in [`Tie::mats`].
+STRUCT(RTie, "Tie",
+    F(RLine, what, 0)
+    F(RShape, on, 0)
+    F(uint8_t, part, 0))
+
+// src/forge/fasten.rs
+STRUCT(RFasten, "Fasten",
+    F(RShape, a, 0)
+    F(RShape, b, 0)
+    F(Text, kind, 0)
+    // Metres between two, the radius of a head, and how far in from the edge; 0 is what suits the part.
+    F(double, every, 0)
+    F(double, r, 0)
+    F(double, inset, 0)
+    // Only here, each put on the nearest of the first part.
+    F(D3s, at, 0))
+BOX(RHatBox, RHat)
+
+// src/vehicle.rs
+// How it is painted: nothing its shape hangs on.
+STRUCT(RVehiclePainted, "Painted",
+    F(RVehicleState, state, 0)
+    F(RD3Opt, paint, 0)
+    F(RD3Opt, second, 0)
+    // Its pictures' size; 0 for none.
+    F(uint32_t, pixels, 0))
+
+// What decides the shape of one, and its look.
+STRUCT(RVehicleSpec, "Spec",
+    F(Text, kind, 0)
+    F(bool, wrecked, 0)
+    F(uint64_t, seed, 0)
+    F(uint32_t, tris, 0)
+    F(RVehiclePainted, look, OUT))
+
+// All of it that is on one bone and of one stuff.
+STRUCT(RVehiclePiece, "Piece",
+    F(RVehicleSpec, of, 0)
+    F(uint16_t, part, 0))
+
+// src/model.rs
+// One step of a solid that this module makes.
+ENUM(ROp, "Op", AS_IS,
+    // Copies of the shapes, each where it is put: which shape, and where.
+    V(OP_COPIES, "Copies", ROpCopies, copies)
+    V(OP_SCATTER, "Scatter", RScatter, scatter)
+    V(OP_STUDS, "Studs", RStuds, studs)
+    V(OP_SWEEP, "Sweep", RSweep, sweep)
+    V(OP_ROPE, "Rope", RRope, rope)
+    V(OP_CHAIN, "Chain", RChain, chain)
+    V(OP_THREAD, "Thread", RThread, thread)
+    V(OP_LATTICE, "Lattice", RLattice, lattice)
+    V(OP_FOLLOW, "Follow", RFollow, follow)
+    V(OP_WRAP, "Wrap", RWrap, wrap)
+    V(OP_PANEL, "Panel", RPanel, panel)
+    V(OP_GROOVES, "Grooves", RGrooves, grooves)
+    V(OP_GREEBLE, "Greeble", RGreeble, greeble)
+    V(OP_FUSE, "Fuse", RFuse, fuse)
+    // One side of a plane through the origin and its mirror image, as one body.
+    V(OP_HALVES, "Halves", ROpHalves, halves)
+    V(OP_REMESH, "Remesh", ROpRemesh, remesh)
+    V(OP_MEND, "Mend", RMend, mend)
+    V(OP_FIT, "Fit", RFit, fit)
+    V(OP_TRIM, "Trim", RTrimUv, trim)
+    // A flat plate, no triangle of it without width.
+    V(OP_FLAT, "Flat", RShape, flat)
+    V(OP_GROWN, "Grown", RGrown, grown)
+    V(OP_FORGED, "Forged", RForged, forged)
+    // A wire or a strap with the joints at its ends.
+    V(OP_TIED, "Tied", RTie, tied)
+    V(OP_FASTEN, "Fasten", RFasten, fasten)
+    V(OP_HAT, "Hat", RHatBox, hat)
+    V(OP_VEHICLE, "Vehicle", RVehiclePiece, vehicle))
+TUPLE(RTextField, F(Text, a, 0) F(RField, b, 0))
+MANY(RTextFields, RTextField)
+FIELDS(RStepPush,
+    F(RField, by, 0)
+    F(RTextFields, marks, 0))
+FIELDS(RStepMark,
+    F(Text, name, 0)
+    F(RField, by, 0))
+FIELDS(RStepWorn,
+    F(RRealOpt, r, 0)
+    F(double, uneven, 0)
+    F(uint32_t, seed, 0))
+FIELDS(RStepChips,
+    F(RU32Opt, n, 0)
+    F(RRealOpt, size, 0)
+    F(uint32_t, seed, 0))
+FIELDS(RStepSnap,
+    F(D3, at, 0)
+    F(D3, way, 0)
+    F(RRealOpt, rough, 0)
+    F(RU8Opt, grain, 0)
+    F(uint32_t, seed, 0))
+FIELDS(RStepDrips,
+    F(RU32Opt, n, 0)
+    F(RRealOpt, r, 0)
+    F(double, long_, 0)
+    F(double, pool, 0)
+    F(uint32_t, seed, 0))
+FIELDS(RStepTooled,
+    F(RRealOpt, deep, 0)
+    F(RRealOpt, wide, 0)
+    F(uint32_t, seed, 0))
+FIELDS(RStepPits,
+    F(RRealOpt, size, 0)
+    F(RRealOpt, deep, 0)
+    F(double, share, 0)
+    F(uint32_t, seed, 0))
+FIELDS(RStepCracks,
+    F(RRealOpt, size, 0)
+    F(RRealOpt, deep, 0)
+    F(double, share, 0)
+    F(RU8Opt, grain, 0)
+    F(uint32_t, seed, 0))
+FIELDS(RStepDents,
+    F(RRealOpt, size, 0)
+    F(RRealOpt, deep, 0)
+    F(double, share, 0)
+    F(uint32_t, seed, 0))
+FIELDS(RStepWeather,
+    F(Text, what, 0)
+    F(double, age, 0)
+    F(double, scale, 0)
+    F(RU8Opt, grain, 0)
+    F(uint32_t, seed, 0))
+
+// src/recipe.rs
+// One thing sculpted. Sizes in metres; what is left out follows the size of the body.
+ENUM(RStep, "Step", LOWER,
+    // Moved along the normals by a field; `marks` are written where it was (the larger stays).
+    V(STEP_PUSH, "Push", RStepPush, push)
+    // A number written at every point.
+    V(STEP_MARK, "Mark", RStepMark, mark)
+    // Outward edges worn round by about `r`, here more and there less.
+    V(STEP_WORN, "Worn", RStepWorn, worn)
+    // Pieces broken off edges and corners.
+    V(STEP_CHIPS, "Chips", RStepChips, chips)
+    // Broken off past a rough plane; with `grain`, in splinters along that axis.
+    V(STEP_SNAP, "Snap", RStepSnap, snap)
+    // Runs down the outside from the top edges, `n` of them, and the puddle they stand in.
+    V(STEP_DRIPS, "Drips", RStepDrips, drips)
+    // The marks a tool left, slanting over each face.
+    V(STEP_TOOLED, "Tooled", RStepTooled, tooled)
+    V(STEP_PITS, "Pits", RStepPits, pits)
+    V(STEP_CRACKS, "Cracks", RStepCracks, cracks)
+    V(STEP_DENTS, "Dents", RStepDents, dents)
+    // All that years do to a stuff: `stone`, `wood`, `metal` or `clay`.
+    V(STEP_WEATHER, "Weather", RStepWeather, weather))
+MANY(RCutOffs, RCutOff)
+TUPLE(RTextD2s, F(Text, a, 0) F(D2s, b, 0))
+MANY(RTextD2sList, RTextD2s)
+MAY(RClothFitMay, RClothFit)
+
+// A garment made from the body it is worn on: a shell round it, cut off where it ends, taken
+// apart into flat pieces and given ease.
+STRUCT(RWear, "Wear",
+    F(RShape, on, 0)
+    // `shirt`, `trousers`, ..: where it ends is found by the body's bones. Empty: only by `cuts`.
+    F(Text, kind, 0)
+    // How far down the arms, the legs and up the neck it goes, shares of each.
+    F(double, sleeve, 0)
+    F(double, leg, 0)
+    F(double, neck, 0)
+    // How far it stands off the body.
+    F(double, ease, 0)
+    // How much longer its pieces are than the way along the body, and how much wider than round it.
+    F(double, long_, 0)
+    F(double, wide, 0)
+    // One skirt round both legs, wider by this many metres each metre down.
+    F(RRealOpt, skirt, 0)
+    // How far apart the edges of a front left open are.
+    F(RRealOpt, open, 0)
+    // It has lapels: the open front is cut away to a V that they turn back from.
+    F(bool, vee, ANY)
+    F(RCutOffs, cuts, 0)
+    // The edges that keep their place on the body.
+    F(RTexts, hold, 0)
+    // It goes on over the head, open at the face.
+    F(bool, hood, ANY)
+    // Pieces drawn by hand, by name ("front", "back", "sleeve", "hood"): outlines in metres as
+    // each lies flat, up the body or down the arm. The cloth of that piece takes the drawn shape.
+    F(RTextD2sList, pieces, ANY)
+    // How it hangs from the body where it is widest; None: cut to the body's own shape.
+    F(RClothFitMay, fit, ANY)
+    // How much of the creases that wearing it leaves; 0 none.
+    F(double, folds, ANY)
+    // How ragged its lower edges are, 0 to 1; 0 cut straight.
+    F(double, torn, ANY))
+
+// Cloth hung from a line of places on a body, the first of what it falls on.
+STRUCT(RHang, "Hang",
+    // 0: as wide as its line and a little.
+    F(double, w, 0)
+    F(double, h, 0)
+    // "bone", "bone:0.4", "bone+x,y,z", from its one end to the other.
+    F(RTexts, along, 0)
+    // Which side of its line it falls to, when not away from the body's middle.
+    F(RD3Opt, face, 0)
+    // How much wider it is at its foot, a share.
+    F(double, flare, 0))
+
+// Cloth sewn into a ring and put round a neck or a waist, `h` of it bunched up in `folds`.
+STRUCT(RScarf, "Scarf",
+    // Round it, and from edge to edge laid flat.
+    F(double, w, 0)
+    F(double, h, 0)
+    // What it goes round, as `Hang::along`'s places.
+    F(Text, at, 0)
+    F(uint32_t, folds, 0))
+
+// Cloth sewn in folds along a line of a body or an edge of a garment ([`crate::cloth::sew`]). Lengths are in metres.
+STRUCT(RSewing, "Sewing",
+    // A seam's name ("waist"), one place it goes round ("thigh_l:.3"), two or more that a line goes through, or the
+    // name of an edge of `edge`.
+    F(RTexts, along, 0)
+    F(RShapeMay, edge, ANY)
+    // Where its other end is held as well: a puff.
+    F(RTextOpt, to, ANY)
+    // One of [`crate::cloth::sew::FOLDS`].
+    F(Text, folds, 0)
+    // How long it is, how far it goes on past its line the other way, and how wide a flat band over its seam is.
+    F(double, h, 0)
+    F(double, head, 0)
+    F(double, band, 0)
+    // How much cloth there is to its line's length; how wide a fold is, 0 as the cloth would; how far down pleats are sewn.
+    F(double, full, 0)
+    F(double, wide, 0)
+    F(double, sewn, 0)
+    // How much wider it gets each metre down, how many degrees it stands off its line at first, how far a puff stands off the arm.
+    F(double, flare, 0)
+    F(double, stand, 0)
+    F(double, bulge, 0)
+    // It goes up from its line.
+    F(bool, up, 0)
+    // `straight`, `points` or `scallops`, how many, and how deep they are cut.
+    F(Text, hem, 0)
+    F(uint32_t, points, 0)
+    F(double, deep, 0)
+    // Rows of it one over the other, and what share of each the one above covers.
+    F(uint32_t, tiers, 0)
+    F(double, lap, 0)
+    // How much longer it is behind, and at its one side than at its other.
+    F(double, train, 0)
+    F(double, slant, 0)
+    // How far off what is under it.
+    F(double, out, 0)
+    // How unlike each other its folds are, 0 to 1.
+    F(double, uneven, 0)
+    // The flare was not asked for: less of it where the cloth would have none left for folds.
+    F(bool, free, 0))
+
+ENUM(RPin, "Pin", AS_IS | UNTAGGED,
+    // `top`, `bottom`, `left`, `right`, `hem` or `corners`.
+    V(PIN_LINE, "Line", Text, line)
+    // A place on the flat cloth.
+    V(PIN_FLAT, "Flat", D2, flat)
+    // The cloth's point nearest a place, where it is laid.
+    V(PIN_AT, "At", D3, at))
+FIELDS(RExtraButtons,
+    F(uint32_t, n, 0)
+    F(double, r, 0))
+FIELDS(RExtraZip,
+    F(double, w, 0))
+FIELDS(RExtraBelt,
+    F(double, w, 0)
+    F(double, t, 0))
+FIELDS(RExtraBuckle,
+    F(double, w, 0))
+BOX(RSewnRowBox, RSewnRow)
+
+// A ribbon `w` wide, `up` from the edge.
+STRUCT(REdging, "Edging",
+    F(Text, along, 0)
+    F(double, w, 0)
+    F(double, up, 0)
+    F(double, t, 0))
+FIELDS(RExtraDress,
+    F(Text, what, 0)
+    F(double, w, 0))
+
+// One stuff of a strap: 0 what it is of, 1 its buckle and rivets, 2 its thread.
+STRUCT(RGirth, "Girth",
+    F(uint8_t, part, 0)
+    F(double, w, 0)
+    F(double, thick, 0)
+    // Where round it its buckle is, degrees from the front to its left; none has none.
+    F(RRealOpt, buckle, 0)
+    F(bool, sewn, 0))
+
+// What is worn on a garment and is not of its cloth.
+ENUM(RExtra, "Extra", LOWER,
+    V(EXTRA_BUTTONS, "Buttons", RExtraButtons, buttons)
+    // A zip down its front, its teeth `w` wide: open down an open front, closed down a closed one.
+    V(EXTRA_ZIP, "Zip", RExtraZip, zip)
+    V(EXTRA_BELT, "Belt", RExtraBelt, belt)
+    V(EXTRA_BUCKLE, "Buckle", RExtraBuckle, buckle)
+    // Things sewn on in a row along an edge.
+    V(EXTRA_ROW, "Row", RSewnRowBox, row)
+    // A ribbon along an edge.
+    V(EXTRA_RIBBON, "Ribbon", REdging, ribbon)
+    // One thing of an outfit, by name, `w` wide.
+    V(EXTRA_DRESS, "Dress", RExtraDress, dress)
+    // A strap down its middle, instead of the cloth itself.
+    V(EXTRA_STRAP, "Strap", RGirth, strap))
+
+// What is sewn on a garment: how wide, in metres, 0 for none ([`crate::cloth::trim`]).
+STRUCT(RGarmentTrim, "Trim",
+    // A collar folded over.
+    F(double, collar, 0)
+    // A hood that is down.
+    F(bool, hood, 0)
+    // Bands at the ends of the sleeves or legs, and at the waist, or round the hem of what has none.
+    F(double, cuffs, 0)
+    F(double, band, 0)
+    // The strip down the front that buttons are on.
+    F(double, placket, 0)
+    F(RTexts, pockets, 0)
+    F(bool, flaps, 0)
+    // Lapels folded back from an open front, this wide at the top.
+    F(double, lapels, ANY)
+    // Of trousers: the flap over the zip, a seam across the back, and loops for a belt.
+    F(bool, fly, ANY)
+    F(bool, yoke, ANY)
+    F(bool, loops, ANY)
+    // Its cuffs are a sleeve rolled up.
+    F(bool, rolled, ANY)
+    // Its collar, lapels and cuffs are of another stuff, put on beside it.
+    F(bool, faced, ANY)
+    // What else tells who wears it, and of what stuff each is ([`crate::cloth::trim::dress`]).
+    F(RTextTexts, outfit, ANY)
+    // Something else is to lie on it: its edges are ramps and not steps.
+    F(bool, under, ANY))
+
+// src/world/castle.rs
+STRUCT(RCastle, "Castle",
+    // castle, tower or aqueduct.
+    F(Text, what, 0)
+    // Across, deep and high. A castle on a rock may leave the first two to it: 0.
+    F(D3, size, 0)
+    F(uint64_t, seed, 0)
+    // How many towers a castle has, how many sides a tower, how many arches an aqueduct.
+    F(uint32_t, n, 0)
+    F(Text, roof, 0)
+    // How far its walls go on under z = 0.
+    F(double, root, 0)
+    // Rows of arches over each other; storeys of a tower (0: by its size).
+    F(uint32_t, tiers, 0)
+    F(double, point, 0)
+    // The share of its windows with light in them.
+    F(double, lit, 0)
+    // The rock it stands on, in its own place.
+    F(RShapeMay, on, 0))
+
+// src/world/water.rs
+STRUCT(RWaterFalls, "Falls",
+    F(double, high, 0)
+    F(double, wide, 0)
+    F(uint64_t, seed, 0)
+    // What it comes down, from which side of it (degrees round from -y) and from how high up it.
+    F(RShapeMay, on, ANY)
+    F(double, face, 0)
+    // Where it ends.
+    F(double, low, 0)
+    // How fast it leaves its lip.
+    F(double, out, 0))
+
+STRUCT(RTerraces, "Terraces",
+    F(double, wide, 0)
+    F(double, drop, 0)
+    F(double, run, 0)
+    F(uint32_t, n, 0)
+    // How large one is across, about.
+    F(double, size, 0)
+    F(uint64_t, seed, 0))
+
+// A stream over steps that go up along +y from x = 0: `size` how wide, long and high they are, `wide` how much of that is wet.
+STRUCT(RDown, "Down",
+    F(D3, size, 0)
+    F(uint32_t, n, 0)
+    F(double, wide, 0)
+    // Where its middle is along x, and how far it goes on falling past the lowest step.
+    F(double, at, 0)
+    F(double, low, 0)
+    // How high over the foot of the steps still water stands that it runs into: its foam lies on that.
+    F(RRealOpt, pool, ANY)
+    F(uint64_t, seed, 0))
+
+ENUM(RGrownWater, "Water", AS_IS,
+    // What a land holds.
+    V(GROWN_WATER_OF, "Of", RLand, of)
+    V(GROWN_WATER_FALLS, "Falls", RWaterFalls, falls)
+    V(GROWN_WATER_TERRACES, "Terraces", RTerraces, terraces)
+    // What comes down a flight of steps.
+    V(GROWN_WATER_DOWN, "Down", RDown, down))
+
+// src/world/room/shop.rs
+// Which of it is wanted: all of it, only what stands still, or one thing that moves, about its own pivot.
+ENUM(RShopOnly, "Only", AS_IS,
+    U(SHOP_ONLY_ALL, "All")
+    U(SHOP_ONLY_STILL, "Still")
+    V(SHOP_ONLY_MOVER, "Mover", uint8_t, mover))
+
+// src/world/room.rs
+// One piece, as large as it is asked for.
+STRUCT(RRoomPiece, "Piece",
+    // `seat`, `table`, `desk`, `shelf`, `cupboard`, `bed`, `lamp`, `rug`, `kitchen` or a piece of a room.
+    F(Text, what, 0)
+    F(Text, kind, 0)
+    F(Text, style, 0)
+    F(D3, size, 0)
+    // Seats, shelves, drawers, candles: how many; 0 for as many as its size asks.
+    F(uint32_t, n, 0)
+    // How far its doors and drawers are open, 0 to 1.
+    F(double, open, 0)
+    // How full it is.
+    F(double, fill, 0)
+    F(double, age, 0)
+    F(uint64_t, seed, 0)
+    // A kitchen's units.
+    F(RTexts, with, ANY)
+    F(RShopOnly, only, 0)
+    // How much is left out of it from the start: 0 nothing.
+    F(uint8_t, detail, 0))
+
+// src/forge/blade.rs
+// A sword, all in metres.
+STRUCT(RSword, "Sword",
+    F(double, long_, 0)
+    F(double, wide, 0)
+    F(double, thick, 0)
+    F(Text, section, 0)
+    // How much of its breadth it still has where its point begins, and how long that point is.
+    F(double, taper, 0)
+    F(double, point, 0)
+    // How far down the blade its fuller runs, 0 to 1.
+    F(double, fuller, 0)
+    // How far its point stands to the side of its line.
+    F(double, curve, 0)
+    // How broad the ground edge is.
+    F(double, ground, 0)
+    F(Text, guard, 0)
+    // How far across the guard goes, and how far its ends lean to the blade.
+    F(double, across, 0)
+    F(double, lean, 0)
+    F(double, grip, 0)
+    F(Text, wrap, 0)
+    F(Text, pommel, 0)
+    // The pommel's radius.
+    F(double, knob, 0))
+
+// What a sword stands in, and what that hangs from.
+STRUCT(RScabbard, "Scabbard",
+    F(RSword, sword, 0)
+    // hanger, frog or none; and how far from straight down it hangs, degrees.
+    F(Text, hang, 0)
+    F(double, tilt, 0)
+    // The breadth of the belt it hangs from, and how far below that its mouth is.
+    F(double, belt, 0)
+    F(double, drop, 0)
+    // Whether the sword is in it.
+    F(bool, holds, 0))
+
+// src/forge/lash.rs
+STRUCT(RLash, "Lash",
+    // Its line: from the middle of the ring at its one end to that at the other, or along what it lies on.
+    F(D3s, pts, 0)
+    F(double, wide, 0)
+    F(double, thick, 0)
+    // Which way its outer side looks; none for away from what its line goes round.
+    F(RD3Opt, out, 0)
+    F(Text, ends, 0)
+    // How thick the rings are its ends go round, their radius.
+    F(double, ring, 0)
+    // How far along it a buckle is, 0 to 1.
+    F(RRealOpt, buckle, 0)
+    F(bool, sewn, 0)
+    // Woven of cotton, not cut from a hide.
+    F(bool, web, ANY))
+
+// src/forge/horned.rs
+// One blade: how it goes, how broad it is on either side of its keel, and how high that stands.
+STRUCT(RHornBlade, "Blade",
+    F(Text, kind, 0)
+    F(double, long_, 0)
+    F(double, wide, 0)
+    // How high its keel stands.
+    F(double, high, 0)
+    // Degrees: the way it starts (0 up, 90 to the right), how far it turns on its way, how far out of the plane it starts and ends.
+    F(double, turn, 0)
+    F(double, bend, 0)
+    F(D2, lift, 0)
+    F(double, twist, 0)
+    // How far it is turned about its own line all along.
+    F(double, roll, 0)
+    F(uint32_t, barbs, 0)
+    F(D3, at, 0)
+    // Its line and its outline, when they are drawn.
+    F(D3s, spine, 0)
+    F(D2s, outline, 0)
+    F(bool, mirror, 0)
+    F(double, fine, 0))
+FIELDS(RWoodBoards,
+    F(double, wide, 0)
+    F(double, tall, 0)
+    F(double, thick, 0)
+    F(uint32_t, many, 0)
+    F(bool, upright, 0)
+    F(double, gap, 0)
+    F(double, worn, 0)
+    F(double, broken, 0)
+    F(uint32_t, battens, 0)
+    F(Text, head, 0)
+    F(uint32_t, seed, 0))
+FIELDS(RWoodChest,
+    F(double, wide, 0)
+    F(double, deep, 0)
+    F(double, tall, 0)
+    F(double, thick, 0)
+    F(uint32_t, rows, 0)
+    F(Text, lid, 0)
+    F(double, rise, 0)
+    F(uint32_t, bands, 0)
+    F(Text, lock, 0)
+    F(bool, handles, 0)
+    F(double, open, 0)
+    F(Text, only, 0)
+    F(double, worn, 0)
+    F(double, broken, 0)
+    F(Text, head, 0)
+    F(uint32_t, seed, 0))
+
+// src/forge/wood.rs
+ENUM(RWood, "Wood", LOWER,
+    // Boards side by side, their faces to -Y, on their lower edge: a door, a wall of a crate, a table's top.
+    V(WOOD_BOARDS, "Boards", RWoodBoards, boards)
+    V(WOOD_CHEST, "Chest", RWoodChest, chest))
+
+// src/forge/gun.rs
+STRUCT(RGun, "Gun",
+    F(Text, kind, 0)
+    // How much longer than usual its barrel is: 1.
+    F(double, length, 0)
+    F(Text, barrel, 0)
+    F(Text, stock, 0)
+    F(Text, grip, 0)
+    F(RTexts, fit, 0)
+    F(Text, detail, 0)
+    // The one part of it that goes with this joint; all of it when left out.
+    F(RTextOpt, only, ANY)
+    // How it is painted, which its shape does not ask.
+    F(Text, finish, OUT)
+    F(double, wear, OUT)
+    F(uint32_t, seed, OUT))
+MAP(RTextRealMap, RTextReal)
+MAP(RTextTextMap, RTextText)
+
+// src/forge/arms.rs
+// A weapon as it was asked for, all in metres and degrees.
+STRUCT(RArm, "Arm",
+    F(Text, weapon, 0)
+    F(Text, kind, 0)
+    // plain, fine or ornate.
+    F(Text, dress, 0)
+    // How many triangles, times the usual.
+    F(double, detail, 0)
+    F(RTextRealMap, nums, 0)
+    F(RTextTextMap, words, 0)
+    // Only this moving part of it, brought to its pivot.
+    F(RTextOpt, piece, ANY)
+    // Only this moving part, where it is.
+    F(RTextOpt, alone, ANY))
+
+// src/mech/robot.rs
+// What a robot is, but for its paint.
+STRUCT(RRobot, "Robot",
+    F(Text, kind, 0)
+    F(double, height, 0)
+    F(uint32_t, tris, 0)
+    F(Text, number, 0)
+    F(uint32_t, legs, 0))
+
+// src/mech.rs
+// One part of it: all that is of one stuff on one bone.
+STRUCT(RRobotPiece, "Piece",
+    F(RRobot, robot, 0)
+    F(uint32_t, piece, 0))
+TUPLE(RShapeU8, F(RShape, a, 0) F(uint8_t, b, 0))
+OPT(RShapeU8Opt, RShapeU8)
+
+// src/forge/hat.rs
+STRUCT(RHat, "Hat",
+    F(Text, kind, 0)
+    // Who wears it.
+    F(RShape, on, 0)
+    // Metres on a head of the usual size; none: as its kind has it.
+    F(RRealOpt, tall, 0)
+    F(RRealOpt, brim, 0)
+    F(RRealOpt, band, 0)
+    // Degrees it sits back, and to its wearer's left.
+    F(RRealOpt, tilt, 0)
+    F(double, lean, 0)
+    // Points of a crown, strings of beads round a hat.
+    F(uint32_t, points, 0)
+    F(uint32_t, swags, 0)
+    F(bool, gems, 0)
+    // What stands on its front or hangs at its sides, and which: 0, 1 its left, 2 its right.
+    F(RShapeU8Opt, with, 0)
+    F(double, fine, 0)
+    // Which of its stuffs this is.
+    F(uint8_t, part, 0))
+
+// src/recipe.rs
+// Where a garment ends: cut round where a plane meets it nearest `at`, all past it left out.
+STRUCT(RCutOff, "CutOff",
+    F(Text, name, 0)
+    F(RSpot, at, 0)
+    // The way past it.
+    F(D3, way, 0))
+
+// src/cloth/fit.rs
+// What one word stands for, in metres on a person of 1.75.
+STRUCT(RClothFit, "Fit",
+    // Room round the body; at the neck and over the shoulders never more than a little.
+    F(double, ease, 0)
+    // 1: straight down from the chest; 0: in with the waist.
+    F(double, straight, 0)
+    // How much wider than the wrist, and than the ankle, it ends: metres from the skin.
+    F(double, cuff, 0)
+    F(double, hem, 0)
+    // How much more cloth there is than that way round, and along.
+    F(double, wide, 0)
+    F(double, long_, 0)
+    // How much of the cloth to spare for folds it has: what clings has little.
+    F(double, spare, 0))
+
+// src/recipe.rs
+// A row of flat shapes or of solids along an edge of a cloth.
+STRUCT(RSewnRow, "Row",
+    // A flat shape's outline, from -1 to 1; or a solid, its z out of the cloth and its y up it.
+    F(D2s, outline, 0)
+    F(RShapeMay, solid, ANY)
+    F(Text, along, 0)
+    // How large, how many in all, how far apart: one for each pleat when neither is said, and side by side with room between where there are none.
+    F(double, size, 0)
+    F(uint32_t, n, 0)
+    F(double, every, 0)
+    // From the edge to its foot, and how many degrees it is turned.
+    F(double, up, 0)
+    F(double, turn, 0)
+    // As thick as the cloth when 0.
+    F(double, t, 0))

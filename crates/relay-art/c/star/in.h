@@ -56,6 +56,7 @@ struct Def {
 };
 typedef struct { Def *def; Val *outer, *deflt; const Type **types; const Type *ret; } Fun;   // types: NULL where nothing is said
 #define NO UINT32_MAX
+#define RAN 24
 
 // ---- one run
 struct Star {
@@ -65,11 +66,14 @@ struct Star {
     const char *floor;                       // the stack must stay above this
     size_t steps, work; double until;
     Text text; Str *file;
+    uint32_t *line_at; size_t line_n;        // where each line of the text begins
     Dict globals; Val *module; Str **module_names; size_t n_module;
     Val *stack, *stack_end, *spare, *spare_end;   // values of the calls that run
     uint32_t calls, deep;
     const Node *now, *back;                  // the call that runs; the `return` that was come to last
     const struct Shown { const struct Shown *up; const void *p; } *shown;   // the things that are being printed now, each in the last
+    const char *unread_call, *unread_option;      // the first option that was given and not looked at
+    struct { uint32_t from, to; } ran[24]; size_t n_ran;   // the statements that ran last, the newest at (n_ran - 1) % RAN
     void *of; Str *empty, *letters[128]; 
     Dict words;                              // every name of the text once
 };
@@ -101,6 +105,7 @@ bool num_of(Val v, double *d);
 double big_num(const Big *b);
 void put_int(Buf *b, Val v, uint32_t base, bool upper);                // without its sign when base is not 10
 void put_short(Buf *b, double d);                                      // `{}` of Rust: fewest digits, never an exponent
+void put_digits(Buf *b, double d, bool upper);                         // halfway between two: the upper as {:?} has it, or the even as serde
 void put_num(Buf *b, double d, char e);                                // as the language prints it
 void put_fixed(Buf *b, double d);
 void put_sci(Buf *b, double d, char e, bool strip);
@@ -164,7 +169,7 @@ void walk_end(Walk *w);
 
 // run.c, host.c, lib.c
 Val star_in_call(Star *s, Val f, const Given *g);
-Val call_native(Star *s, const Native *n, Val self, const Given *g);
+Val star_in_native(Star *s, const Native *n, Val self, const Given *g);
 bool type_check(Star *s, const Type *t, Val v);
 const Type *type_new(Star *s, Val v);                                  // NULL: told
 void put_type(Buf *b, const Type *t);

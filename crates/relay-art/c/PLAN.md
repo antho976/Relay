@@ -27,7 +27,7 @@ a change is built in about a second, with the same models, pictures and files as
 - C has one name for one thing in the whole program: what others see is called `word_rest`, no two parts share a first word, the rest is `static`
   (`names.sh`, part of check.sh; two parts both had a `room`, and only linking them together told).
 - Threads only through `share`, each piece writing only its own; the result is the same on one thread and on many.
-- Every part passes: two compilers with warnings as errors, gcc's analyzer, the address, undefined and thread checkers, and spoilt input.
+- Every part passes: two compilers with warnings as errors, gcc's analyzer, the address, unwritten, undefined and thread checkers, and spoilt input.
 
 ## Numbers
 `-ffp-contract=off`, no fast-math; float stays float (`1.f`), sums in the Rust's order, `least`/`most`/`within` for min, max and clamp (what
@@ -54,6 +54,18 @@ Waves follow each other without waiting for a word; what the user is asked is on
 `c/against.sh <part>` runs tests/c_<part>.rs on a Rust built once with everything in it public (`key/make.sh`): seconds, no cargo. Private
 functions and fields can be called from the test. The Rust's sources are never changed for a comparison.
 
+## When there is no Rust to hold it against
+The Rust finds wrong results; memory bugs are found without it, and all of that stays:
+1. **Every change**: check.sh (address, unwritten memory, undefined arithmetic, threads, two compilers, analyzer, spoilt input), before it is joined.
+2. **Every night or before a release**: libFuzzer on all that reads from outside (recipes, .glb, PNG, JSON, .stl, .fbx, .exr, fonts, requests, kept files), its finds kept as tests for good;
+   every recipe of the repository, whole, under the address and the unwritten checker.
+3. **The tool in use is guarded too** (measured 27 Dec: 1 to 5 % slower, textures' inner loops 40 %, so those are built plain): `AT` always; `-ftrivial-auto-var-init=zero -D_FORTIFY_SOURCE=3
+   -fstack-protector-strong -fsanitize=bounds,null,integer-divide-by-zero,object-size -fsanitize-trap=all`. A place outside a list then stops the job, it does not write over something else.
+4. **A stop costs one job**: what makes an asset runs in a process of its own; the daemon says what happened, keeps the recipe that did it as a test, and goes on. Files are only ever replaced whole (saving, file/save.c).
+5. **Every bug found becomes a test** that fails without its mending, and if it is a kind, a rule here or a line in check.sh.
+6. **Answers kept**: before the switch the Rust's answers for every recipe and test are written down (hashes, and the numbers for small ones), so later changes are still held against them. The last Rust stays in git under a tag and can always be built.
+What planted bugs showed (27 Dec): reading a freed list and reading leftovers in a list used again are caught by the checkers only, not by the guards in use: hence 1 and 2 are never skipped, and all memory of a call goes at once.
+
 ## State
 | Part | Rust lines | C | Compared | Checks | Speed |
 |---|---|---|---|---|---|
@@ -62,10 +74,17 @@ functions and fields can be called from the test. The Rust's sources are never c
 | file: JSON, PNG, .glb, saving | 950, and what is used of serde_json, png and fdeflate | file/, other/miniz | 160,000 texts, 120,000 pictures, 81,000 .glb files (made up and spoilt) and the repository's own, bit for bit; small PNGs the same pixels, not always the same bytes | clean; ten minutes of libFuzzer a reader (`file/fuzz.sh`) | JSON read 27 %, .glb 65 to 75 %, PNG 95 to 103 % of the Rust's time |
 | mesh: points and faces, weld, triangles, edges, report, winding, the four trees | 2,870, and 1,080 of earcutr | mesh/, base/vec, base/sort | 862 meshes of the recipes (14.5 million faces), and made up ones: 24 million answers, bit for bit | clean | weld 53 to 88 %, trees 63 to 107 %, nearest 92 to 106 %, rays 80 to 89 %, wide rays 97 to 111 % |
 | star: the recipe language | crates starlark, starlark_syntax | star/ | 96 recipes (stand-ins for the tool's calls), 1,214 small programs, 200,000 made or spoilt: the same but for what tests/c_star.rs names and counts | clean | saint.star 79 %, sculpt.star 106 % (0.1 ms), the other 16 recipes less than the Rust, a loop-heavy program 111 % |
+| recipe, call: what a recipe says, and what it can call (starlib, star_physics, _solid, _model, _tex, _vehicle, _room, _world; `eval`; the cache's keys) | 7,280, and what they use of world, tex, room, vehicle | recipe/, call/, other/blake3 | the finished recipe, settled and not, as `{:?}`, as JSON and its keys: 68 of the repository's 96 recipes (21 want Figure, 7 tex.cover), 3,741 quoted or made ones, 52 written for it; 94,935 wrong uses the same words and place | clean | one thread about 70 % of the Rust's time; eight 107 % at best on a busy machine (81 to 243 %): to be read again on a quiet one |
 
 Where mesh is not the Rust, on purpose: a mesh with places that are not there is refused by `mesh_wrong` (the Rust stops at it); a face of
 five corners or more whose corners are no numbers is cut as a fan (the Rust's cutter stops); a point as far off as cells can be
 counted has none beside it (the Rust's weld stops, or wraps round); a face of no corners stays as it is when turned over (the Rust gives it one). No hash map's order shows in what relay-mesh makes: it has none. A NaN is a NaN, whichever.
+
+Where recipe and call are not the Rust, on purpose: a loop that never ends is told at the statement the C is at (star's own count, not the
+Rust's bytecode); of several names equally near a misspelt one, "did you mean" takes the first in the order of the table (the Rust's comes
+from a hash table's). A call that is not in C yet ends the recipe with "not in C yet: " and its name. What a call asks of paints, rooms,
+fonts and the like is handed in (`CallHelp` in call/call.h). When stuff/ is here, `stuff_like` answers one of those, and
+`water_settle` and `stuff_settle` take the place of `water` and `made_of` in call/settle.c, which are the same rules written twice.
 
 ## Later (ideas, not now)
 - `Bvh::ray` and `meets` given `f32::MAX` as the limit go through the whole tree where nothing is met: a box that is missed is

@@ -1,0 +1,156 @@
+// Recipes that call everything there is, whole and spoilt, for the tools that find memory errors and threads that clash (check.sh).
+//   test all <file>        each call of tests/c_recipe/calls.txt, and what comes of it printed, read back and made keys of
+//   test spoil <file> <n>  n of them cut and mixed: each runs, or is refused with a reason
+//   test race <file> <n>   n threads, each with all of them
+//   test speed <file> <n>  a recipe's text, n times
+// run: all ../tests/c_recipe/calls.txt
+// run: all ../tests/c_recipe/written.txt
+// run: spoil ../tests/c_recipe/calls.txt 6000
+// run: spoil ../tests/c_recipe/written.txt 500
+// threads: race ../tests/c_recipe/calls.txt 4
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <time.h>
+#include "call/in.h"
+
+// ---- what is worked out elsewhere, made up here
+static bool any_ask(Star *s, Text ask) { if (ask.n > 4000) star_fail(s, "too much to draw"); return ask.n <= 4000; }
+static bool any_effect(Star *s, Text ask, Text name) { (void)name; return any_ask(s, ask); }
+static D2s square(Star *s, double at) { D2s o = {0}; for (int i = 0; i < 4; i++) ADD(o, (D2){{at + (i == 1 || i == 2), at + (i > 1)}}); return o; }
+static bool any_text(Star *s, Text text, double size, Text font, double spacing, double align, double wide, CallRegions *out) {
+    (void)font; (void)spacing; (void)align; (void)wide;
+    for (size_t i = 0; i < text.n && i < 50; i++) { CallRegion r = {.outer = square(s, (double)i * size)}; ADD(*out, r); }
+    return true;
+}
+static bool any_svg(Star *s, Text d, RRealOpt size, RD2sList *out) { (void)size; if (!d.n) { star_fail(s, "no path"); return false; } ADD(*out, square(s, 0.)); return true; }
+static bool any_regions(Star *s, RD2sList loops, CallRegions *out) { for (size_t i = 0; i < loops.n; i++) { CallRegion r = {.outer = loops.p[i]}; ADD(*out, r); } return true; }
+static RLayers coat(Star *s) { RLayers o = {0}; call_read(s, recipe_way_RLayers(), recipe_words("[]"), &o); return o; }
+static bool any_paint(Star *s, Text name, const CallLook *look, RLayers *out) { (void)look; *out = coat(s); return !recipe_is(name, "oak") && !recipe_is(name, "zz"); }
+static bool any_stuff(Star *s, Text name, RStuff *out) { (void)s; *out = (RStuff){.name = name}; return recipe_is(name, "veil") || recipe_is(name, "leaf") || recipe_is(name, "foliage"); }
+static void any_years(Star *s, const CallLook *look, RLayers *out) { (void)look; *out = coat(s); }
+static void any_burnt(Star *s, uint32_t seed, RLayers *out) { (void)seed; *out = coat(s); }
+static void any_room(Star *s, const RRoomPiece *of, CallRoom *out) {
+    static const char *const OF[] = {"Wood", "Glass", "Wood", "Drape"};
+    for (uint8_t i = 0; i < 4; i++) { CallRoomPart p = {i, recipe_words(OF[i]), i == 2 ? 0 : i == 3 ? 1 : -1}; ADD(out->parts, p); ADD(out->mats, p); }
+    ADD(out->movers, ((CallMover){recipe_words("Door"), d3(0., 0., 1.), d3(0., 0., 1.), false, 90., d3(0., 0., 0.), d3(1., .1, 2.)}));
+    ADD(out->movers, ((CallMover){recipe_words("Drawer"), d3(0., 0., 1.), d3(0., 1., 0.), true, .4, d3(0., 0., 0.), d3(.4, .1, .2)}));
+    if (recipe_is(of->what, "bed")) ADD(out->covers, ((CallPart){recipe_words("Linen"), {.is = SHAPE_BOX}}));
+    out->hi = of->size;
+}
+static bool any_room_stuff(Star *s, Text name, const CallLooks *l, RStuff *out) { (void)s; *out = (RStuff){.name = name, .rough = {true, l->age}}; return recipe_is(name, "Glass"); }
+static bool any_room_coats(Star *s, Text name, const CallLooks *l, RLayers *out) { (void)l; *out = coat(s); return !recipe_is(name, "Glass"); }
+static bool any_room_sheen(Star *s, Text name, RStuff *out) { (void)s; *out = (RStuff){.name = name}; return recipe_is(name, "Drape"); }
+static void any_whole(Star *s, Text kind, D2 size, uint64_t seed, CallWhole *out) {
+    CallItem i = {.name = recipe_words("Bed"), .piece = {.what = recipe_words("bed"), .kind = kind, .style = recipe_words("worn"), .size = d3(size.c[0], 1., 1.), .seed = seed}, .size = 1024};
+    ADD(i.at, ((RReal4){{1., 2., 0., 90.}}));
+    ADD(out->items, i);
+    ADD(out->renders, ((CallAsk){recipe_words("OfficeDay"), recipe_words("{\"of\": \"level\"}")}));
+}
+static void any_vehicle(Star *s, const RVehicleSpec *of, CallRoomParts *out) { ADD(*out, ((CallRoomPart){0, of->kind, -1})); ADD(*out, ((CallRoomPart){3, recipe_words("Rubber"), -1})); }
+static bool any_ready(Star *s, Text kind, RStuff *out) { (void)s; (void)kind; *out = (RStuff){.color = {true, d3(.1, .3, .05)}, .other = {true, d3(.2, .4, .1)}, .sheen = 1.}; return true; }
+static bool any_cover(Star *s, Text like, CallCover *out) {
+    RCoat one = {.mean = {{.3, .2, .1, .9}}}; RTile t = {.name = recipe_words("T_Rock"), .size = 1024, .metres = 2., .layers = coat(s)};
+    (void)like;
+    for (int i = 0; i < 2; i++) { ADD(out->of.coats, one); ADD(out->tiles, t); t.metres = 3.; }
+    return true;
+}
+static void any_water(Star *s, RLayers *ripples, RLayers *foam, RLayers *threads) { *ripples = coat(s); *foam = coat(s); *threads = coat(s); }
+static void any_coated(Star *s, const RVehicleSpec *of, CallCoated *out) {
+    static const char *const OF[] = {"Paint", "Second", "Pane", "Rubber", "Lamp", "Paint"};
+    (void)of;
+    for (int i = 0; i < 6; i++) { ADD(out->of, recipe_words(OF[i])); ADD(out->names, recipe_words(OF[i])); }
+    out->texture = (RTexture){.size = 1024, .margin = 8}; ADD(out->texture.mats, ((RTextMat){recipe_words("Paint"), {coat(s)}})); ADD(out->texture.mats, ((RTextMat){recipe_words("Rubber"), {coat(s)}}));
+}
+static const CallHelp HELP = {.ready = any_ready, .cover = any_cover, .water = any_water, .coated = any_coated, .render = any_ask, .text = any_text, .svg = any_svg, .regions = any_regions, .paint = any_paint, .stuff = any_stuff, .years = any_years, .effect = any_effect, .burnt = any_burnt, .room = any_room, .room_stuff = any_room_stuff, .room_coats = any_room_coats, .room_sheen = any_room_sheen, .room_whole = any_whole, .vehicle = any_vehicle};
+
+// ---- the recipes
+static const char BEFORE[] = "def keep(v):\n    k = type(v)\n    if k == \"solid\": a.add(v, \"Kept\")\n    elif k == \"field\": a.add(s.push(v), \"Kept\")\n    elif k in (\"kit\", \"piece\"): a.add(v)\n    print(v)\na = Asset(\"SM_A\")\ns = solid.box((1, 1, 1))\na.add(s, \"First\")\nrng = Rng(\"x\")\nm = physics.sim(\"AN_M\")\n";
+typedef struct { const char *p; size_t n; } Line;
+typedef struct { char *text; Line *line; size_t n; bool calls; } All;
+static All load(const char *path) {
+    FILE *f = fopen(path, "rb"); All a = {.calls = strstr(path, "calls") != NULL}; const char *cut = a.calls ? "\n" : "\n=====\n"; size_t k = strlen(cut);
+    if (!f) { printf("no file %s\n", path); exit(1); }
+    a.text = calloc(1, 1 << 20); a.line = calloc(4096, sizeof *a.line);
+    if (!a.text || !a.line) exit(1);
+    size_t n = fread(a.text, 1, (1 << 20) - 1, f); fclose(f);
+    for (const char *p = a.text, *end = p + n; p < end && a.n < 4096;) { const char *to = strstr(p, cut); if (!to) to = end; if (to > p && (!a.calls || *p != '#')) a.line[a.n++] = (Line){p, (size_t)(to - p)}; p = to + k > end ? end : to + k; }
+    return a;
+}
+/// A description as text and back, and its keys: how many bytes of text it was. 0: refused.
+static size_t run(const char *text, size_t n, bool look, const CallHelp *help) {
+    Mem m; mem_open(&m);
+    StarRules rules = star_rules(); rules.steps = 200000; rules.seconds = 2.; rules.bytes = (size_t)64 << 20;
+    CallStore said; CallWrong wrong = {0}; size_t size = 0;
+    if (!look) size = call_eval(&m, &rules, text, n, help, &said, &wrong);
+    else if (call_run(&m, &rules, text, n, help, &said, &wrong)) {
+        Text t = recipe_debug(&m, recipe_way_RRecipe(), &said.recipe); size = t.n + 1;
+        if (look) {
+            RRecipe again;
+            if (recipe_read(&m, recipe_way_RRecipe(), t, &again) && !recipe_alike(recipe_debug(&m, recipe_way_RRecipe(), &again), t)) give_up("read back as another recipe");
+            (void)call_json_text(&m, recipe_way_RStuffs(), &said.stuffs);
+            for (size_t i = 0; i < said.recipe.assets.n; i++) {
+                const RAssetRecipe *a = &said.recipe.assets.p[i]; RecipeKey k = {{0}};
+                for (size_t p = 0; p < a->parts.n; p++) k = recipe_part_key(&m, a->name, (uint32_t)p, 0, 0, &a->parts.p[p], NULL, 0);
+                (void)recipe_asset_key(&m, a, &k, 1);
+            }
+            if (call_settle(&said, &wrong)) size += recipe_debug(&m, recipe_way_RRecipe(), &said.recipe).n;
+            else if (!wrong.message.n) give_up("not settled, without a reason");
+        }
+    }
+    if (size) {}
+    else if (!wrong.message.n) give_up("refused without a reason");
+    else if (getenv("CALL_TOLD") && look) printf("%.*s\n", (int)wrong.message.n, wrong.message.p);
+    mem_close(&m);
+    return size;
+}
+static size_t one(const All *all, Line l, bool look, char *room, size_t cap) {
+    int n = all->calls ? snprintf(room, cap, "%skeep(%.*s)\n", BEFORE, (int)l.n, l.p) : snprintf(room, cap, "%.*s\n", (int)l.n, l.p);
+    return run(room, (size_t)n < cap ? (size_t)n : cap - 1, look, &HELP);
+}
+enum { ROOM = 1 << 16 };
+static void every(const All *all, size_t *good, size_t *bytes) {
+    char *room = malloc(ROOM);
+    if (!room) exit(1);
+    for (size_t i = 0; i < all->n; i++) { size_t n = one(all, all->line[i], true, room, ROOM); *good += n > 0; *bytes += n; }
+    free(room);
+}
+static void *runs(void *of) { size_t good = 0, bytes = 0; every(of, &good, &bytes); return NULL; }
+static uint64_t dice = 5;
+static uint32_t roll(size_t n) { dice = dice * 6364136223846793005u + 1442695040888963407u; return (uint32_t)((dice >> 33) % n); }
+
+int main(int n, char **a) {
+    static const char *const ODD[] = {"None", "-1", "1e300", "\"x\"", "()", "[]", "{}", "a", "s", "lambda x: x", "\xc3\xa9", "\"", ")", "(", "=", ",", "*", "9999999999999", "\n", "\\", "[a] * 3", "m", "solid", "float(\"nan\")"};
+    if (n < 3) return 1;
+    All all = load(a[2]); size_t many = n > 3 ? (size_t)atoi(a[3]) : 0, good = 0, bytes = 0;
+    if (!strcmp(a[1], "race")) {
+        pthread_t on[16];
+        for (size_t i = 0; i < many && i < 16; i++) if (pthread_create(&on[i], NULL, runs, &all)) return 1;
+        for (size_t i = 0; i < many && i < 16; i++) pthread_join(on[i], NULL);
+        printf("%zu threads, %zu recipes each\n", many, all.n);
+    } else if (!strcmp(a[1], "speed")) {
+        struct timespec from, to; double best = 1e9; size_t len = strlen(all.text);
+        for (size_t i = 0; i < many; i++) { clock_gettime(CLOCK_MONOTONIC, &from); good = run(all.text, len, false, &HELP); clock_gettime(CLOCK_MONOTONIC, &to); best = least(best, (double)(to.tv_sec - from.tv_sec) + (double)(to.tv_nsec - from.tv_nsec) * 1e-9); }
+        printf("%.3f ms%s\n", best * 1e3, good ? "" : ", refused");
+    } else if (!strcmp(a[1], "all")) {
+        every(&all, &good, &bytes);
+        // With nobody to ask, what asks says that it cannot.
+        for (size_t i = 0; i < all.n; i++) { static const CallHelp NONE; char *room = malloc(ROOM); if (!room) return 1; int k = snprintf(room, ROOM, "%skeep(%.*s)\n", BEFORE, (int)all.line[i].n, all.line[i].p); run(room, (size_t)k < ROOM ? (size_t)k : ROOM - 1, false, &NONE); free(room); }
+        printf("%zu recipes, %zu ran, %zu bytes said\n", all.n, good, bytes);
+    } else {
+        char *room = malloc(ROOM), *text = malloc(ROOM);
+        if (!room || !text) return 1;
+        for (size_t i = 0; i < many; i++) {
+            Line x = all.line[roll(all.n)], y = all.line[roll(all.n)]; size_t from = roll(x.n + 1), gone = roll(12), rest = from + gone < x.n ? from + gone : x.n; const char *odd = ODD[roll(sizeof ODD / sizeof *ODD)];
+            for (int t = 0; t < 9 && from < x.n && x.p[from] != '='; t++) from = roll(x.n);           // where a value begins, more often than not
+            if (from < x.n && x.p[from] == '=') { from++; rest = from; while (rest < x.n && !strchr(",)]", x.p[rest])) rest++; }
+            int k = roll(4) ? snprintf(text, ROOM, "%.*s%s%.*s", (int)from, x.p, odd, (int)(x.n - rest), x.p + rest) : snprintf(text, ROOM, "%.*s%.*s", (int)from, x.p, (int)(y.n - y.n / 2), y.p + y.n / 2);
+            if (roll(20) == 0 && k > 2 && k < ROOM) text[roll((size_t)k)] = (char)roll(256);
+            good += one(&all, (Line){text, (size_t)k < ROOM ? (size_t)k : ROOM - 1}, roll(4) == 0, room, ROOM) > 0;
+        }
+        free(room); free(text);
+        printf("%zu spoilt, %zu ran all the same\n", many, good);
+    }
+    free(all.text); free(all.line);
+    return 0;
+}

@@ -123,13 +123,14 @@ void put_repr(Buf *b, Text t) {
     }
     put_c(b, '"');
 }
+bool star_escaped(uint32_t c) { return c < 0x20 || c == 0x7f || (c >= 0x80 && AMONG(c, ESCAPED)); }
 static void put_debug_letter(Buf *b, uint32_t c, char quote) {
     if (c == 0) put_s(b, "\\0");
     else if (c == '\n') put_s(b, "\\n");
     else if (c == '\r') put_s(b, "\\r");
     else if (c == '\t') put_s(b, "\\t");
     else if (c == '\\' || c == (uint8_t)quote) { put_c(b, '\\'); put_c(b, (char)c); }
-    else if (c < 0x20 || c == 0x7f || (c >= 0x80 && AMONG(c, ESCAPED))) {
+    else if (star_escaped(c)) {
         put_s(b, "\\u{");
         int n = 1;
         while (n < 6 && c >> (4 * n)) n++;
@@ -579,3 +580,15 @@ const Native TEXT_METHODS[] = {
     {"rstrip", t_strip, PARAMS(THESE), &RIGHT, NULL}, {"split", t_split, PARAMS(SPLIT), NULL, NULL}, {"splitlines", t_lines, PARAMS(LINES), NULL, NULL}, {"startswith", t_begins, PARAMS(STARTS), YES, NULL},
     {"strip", t_strip, PARAMS(THESE), &BOTH, NULL}, {"title", t_title, NULL, 0, NULL, NULL}, {"upper", t_upper, NULL, 0, NULL, NULL} };
 const size_t N_TEXT_METHODS = sizeof TEXT_METHODS / sizeof *TEXT_METHODS;
+
+bool star_one_letter(Text t) {
+    const char *p = t.p, *end = t.p + t.n; size_t n = 0, after = 0;
+    while (p < end) { if (is_space(star_in_letter(&p, end))) { if (n) after++; } else { if (n && after) return false; n++; } }
+    return n == 1;
+}
+bool star_plain_name(Text t, const char *also) {
+    for (const char *p = t.p, *end = t.p + t.n; p < end;) { uint32_t c = star_in_letter(&p, end); if (!is_alnum(c) && !(c < 0x80 && c && strchr(also, (int)c))) return false; }
+    return t.n > 0;
+}
+Text star_lower(Star *s, Text t) { return text_low(s, t); }
+Text star_upper(Star *s, Text t) { Val v = t_upper(s, val_of(V_TEXT, str_make(s, t)), NULL, NULL); return wrong(v) ? (Text){0} : text_of(v.text); }
