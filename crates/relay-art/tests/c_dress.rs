@@ -191,6 +191,8 @@ const SWINGS: &[(&str, &[&str], &[&str], bool)] = &[
     ("f.human(masc=.9, height=3.1, tris=6000)", &["!wear('kilt', on=f, step=.05)", "spine_05!cape(1.6, on=f, step=.07)"], &["Walk", "Jump"], true),
     (BODIES[2], &["!skirt(on=f, folds='box')"], &["Sit", "Walk"], false),
     (BODIES[1], &["!wear('skirt', on=f, step=.035)", "!wear('coat', on=f, step=.04)"], &["Walk"], true),
+    // Three locks of one head of hair, the last let swing much further than the others: it is held closer and gone through again.
+    (BODIES[2], &["rope -.06 .1", "rope 0 .1", "rope .06 1.4"], &["Slash"], false),
 ];
 fn on_clips(e: &Engine, of: &str, clips: &[&str]) -> Figure {
     let r = e.recipe("t.star", &format!("f = Figure('SK_One')\n{of}\nf.done()\nf.clip('Idle', loop=True).idle(1)\nf.clip('Walk', loop=True).walk(1.4)\nf.clip('Slash').strike('slash')\nf.clip('Jump').jump(high=.5)")).unwrap_or_else(|x| panic!("{of}: {x}"));
@@ -212,10 +214,13 @@ fn swung(some: std::ops::Range<usize>) {
         let mut k = 0;
         for (j, g) in worn.iter().enumerate() {
             let sw = relay_art::recipe::Swing { amount: [1., 0.6, 1.4][j % 3], bones: [0, 24, 0][(i + j) % 3] };
-            if *g == "rope" {
+            if let Some(at_) = g.strip_prefix("rope") {
+                // How far to the side of the middle, and how much it swings, where they are said.
+                let said: Vec<f32> = at_.split_whitespace().map(|x| x.parse().unwrap()).collect();
+                let (side, sw) = (said.first().copied().unwrap_or(0.), relay_art::recipe::Swing { amount: said.get(1).copied().map_or(sw.amount, f64::from), ..sw });
                 let h = f.joints.iter().position(|j| j.name == "head").unwrap();
                 let at = relay_art::rig::globals(&f.joints, &f.rest())[h].t;
-                let line: Vec<_> = (0..9).map(|k| [at[0], at[1] + 0.11 + 0.012 * k as f32, at[2] + 0.1 - 0.045 * k as f32]).collect();
+                let line: Vec<_> = (0..9).map(|k| [at[0] + side, at[1] + 0.11 + 0.012 * k as f32, at[2] + 0.1 - 0.045 * k as f32]).collect();
                 let tube = format!("f = Figure('SK_One')\n{of}\nf.add(solid.tube({line:?}, .022), 'Hair', bone='head')\nf.done()");
                 let recipe = e.recipe("t.star", &tube).unwrap_or_else(|x| panic!("{tube}: {x}"));
                 let mesh = relay_art::shapes::shape_mesh(&recipe.figures[0].parts[0].part.shape, &files).unwrap();
@@ -247,6 +252,30 @@ fn swung_a() { swung(0..3) }
 fn swung_b() { swung(3..5) }
 #[test]
 fn swung_c() { swung(5..7) }
+#[test]
+fn swung_d() { swung(7..8) }
+/// A skirt the legs throw up, by a little more each time: when it counts as thrown, and is gone through again, is told by its lowest points.
+/// From 1.49 to 1.50 it is thrown by its lowest 0.15 and not by its lowest 0.16.
+#[test]
+fn thrown() {
+    let (e, files) = (Engine::default(), Default::default());
+    let (f, mut n, mut times) = (on_clips(&e, BODIES[2], &["Idle"]), 0, [0.; 2]);
+    let recipe = e.recipe("t.star", &format!("f = Figure('SK_One')\n{}\nf.add(cloth.skirt(on=f, h=.4, tris=500), 'Cotton')\nf.done()", BODIES[2])).unwrap();
+    let s = &recipe.figures[0].parts[0].part.shape;
+    let (mesh, sewn) = (relay_art::shapes::shape_mesh(s, &files).unwrap(), relay_art::cloth::sewn(s, &files));
+    let mut on = swings::On::new(&f);
+    on.wear("skirt", &mesh, &sewn, Some(relay_art::recipe::Swing { amount: 1., bones: 0 }), None);
+    let whole = on.whole();
+    let of = |k: &str, or: f32| only(k).and_then(|x| x.parse().ok()).unwrap_or(or);
+    let (from, step, many) = (of("FROM", 1.48), of("STEP", 0.006), of("MANY", 6.) as usize);
+    for i in 0..many {
+        let mut w = whole.clone();
+        w.clips = vec![swings::lifted(&f, &f.clips[0], from + step * i as f32)];
+        n += on.swing(&format!("legs up by {:.3}", from + step * i as f32), &w, true, &mut times).0;
+    }
+    println!("{many} skirts thrown, {n} the same, Rust {:.1} s, C {:.1} s", times[0], times[1]);
+    assert!(n > 10_000);
+}
 /// Bones and weights fitted to made-up cloth.
 #[test]
 fn followed() { let n = swings::fits(&mut Rng(12), 400); println!("{n} shares the same"); assert!(n > 100_000) }
@@ -301,6 +330,12 @@ fn plates() {
             let k = armour::plated(&format!("{i} {few}"), &l, &f, &[&f], worn, few, &mut times);
             println!("{i}: {} plates, {k} the same, Rust {:.1} s, C {:.1} s so far", l.len(), times[0], times[1]);
             n += k;
+        }
+        // Plates that look at the other leg, which leaves them hardly any room beside where they face.
+        for p in all.iter().filter(|p| p.along.iter().any(|x| x.starts_with("thigh") || x.starts_with("calf"))) {
+            for (t, face, arc) in [(0, [-1., 0., 0.], 250.), (1, [1., 0., 0.], 250.), (2, [-1., -0.4, 0.], 330.), (3, [1., -0.4, 0.], 330.)] {
+                n += armour::plated(&format!("{i}, {} turned {t}", p.name), &[relay_art::recipe::PlateRecipe { face, arc, ..p.clone() }], &f, &[&f], [&[], &[]], true, &mut times);
+            }
         }
         for t in 0..std::env::var("ODD").ok().and_then(|x| x.parse().ok()).unwrap_or(25) {
             let p = armour::odd(&all[r.below(all.len())], &mut r);
