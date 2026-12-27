@@ -18,6 +18,16 @@ use std::time::Instant;
 mod said;
 #[path = "c_stuff/ready.rs"]
 mod ready;
+#[path = "c_stuff/heads.rs"]
+mod heads;
+#[path = "c_stuff/beasts.rs"]
+mod beasts;
+#[path = "c_stuff/gilt.rs"]
+mod gilt;
+#[path = "c_stuff/whole.rs"]
+mod whole;
+#[path = "c_stuff/marks.rs"]
+mod marks;
 
 // ------------------------------------------------------------------ the C's own words
 
@@ -124,17 +134,6 @@ extern "C" {
 #[repr(C)] struct CScanLaid { scan: *const c_void, level: usize, turn: f32, large: f32, along: bool, shelf: *mut c_void, number: i32 }
 #[repr(C)] struct CPicture { wide: usize, high: usize, channels: usize, px: L<u8> }
 
-/// Of c/paint, made at the same time: the Rust's answers.
-#[no_mangle]
-unsafe extern "C" fn paint_ways(a: *mut [[f64; 3]; 3], out: *mut [V3; 3]) { *out = paint::ways(*a) }
-#[no_mangle]
-unsafe extern "C" fn paint_spread(m: *mut CMem, faces: L<u32>, side: usize, margin: usize, _threads: u32) -> L<u32> {
-    let v = paint::spread(faces.get(), side, margin);
-    let mut cap = 0;
-    let p = mem_grow(m, std::ptr::null_mut(), &mut cap, v.len().max(1), 4).cast::<u32>();
-    std::ptr::copy_nonoverlapping(v.as_ptr(), p, v.len());
-    L { p, n: v.len(), cap }
-}
 extern "C" { fn mem_grow(m: *mut CMem, old: *mut c_void, cap: *mut usize, want: usize, size: usize) -> *mut c_void; }
 
 // ------------------------------------------------------------------ comparing

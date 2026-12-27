@@ -14,6 +14,7 @@
 #include "file/png.h"
 #include "paint/again.h"
 #include "paint/apply.h"
+#include "paint/shot.h"
 
 static uint32_t next(uint32_t *s) { *s = *s * 1664525u + 1013904223u; return *s >> 8; }
 static float real(uint32_t *s) { return (float)next(s) / 16777216.f; }
@@ -176,6 +177,24 @@ static uint64_t hash_maps(uint64_t h, const Maps *p) {
     for (size_t i = 0; i < p->others.n; i++) h = hash_maps(h, &p->others.p[i]);
     return h;
 }
+static uint64_t hash_shot(uint64_t h, const char *why, const ShotPicture *p) {
+    if (why) return hashed(h, why, strlen(why));
+    for (size_t i = 0; i < p->panes.n; i++) h = hashed(hashed(h, p->panes.p[i].view, strlen(p->panes.p[i].view)), p->panes.p[i].area, 16);
+    return hashed(h, p->rgba.p, p->rgba.n);
+}
+/// Pictures of it, seen and laid out; one of its materials is clear.
+static uint64_t shown(Mem *m, const Mesh *mesh, Words mats, const Maps *maps, unsigned threads, uint32_t which) {
+    ShotOf f = {.mesh = mesh, .mats = mats, .maps = maps};
+    for (size_t i = 0; i < mats.n; i++) PUSH(m, f.stuffs, (ShotStuff){.is = i != 1, .color = {{0.5, 0.2, 0.1}}, .rough = 0.3, .glow = {{0., i ? 2. : 0., 0.}}, .power = 1., .glass = i ? 0. : 0.7, .sheer = i ? 0.4 : 0., .cut = 0.5});
+    ShotPicture p;
+    ShotEye eye = shot_eye();
+    eye.zoom = (float)(which % 5);
+    uint64_t h = 7;
+    h = hash_shot(h, shot_lit(m, &f, which % 3 ? SHOT_TEXTURED : which / 3 % 3, which % 5, 64, eye, threads, &p), &p);
+    h = hash_shot(h, shot_layout(m, &f, 60 + which % 90, threads, &p), &p);
+    if (maps) for (uint32_t k = 0; k < 2; k++) h = hash_shot(h, shot_maps(m, maps, SHOT_MAPS + (which + k * 4) % (SHOT_KINDS - SHOT_MAPS), 70 + which % 90, threads, &p), &p);
+    return h;
+}
 static uint64_t painted(const Mesh *low, const Mesh *high, uint32_t own, const Sheet *t, SheetKept *kept, unsigned threads, const char **why) {
     Mem m;
     mem_open(&m);
@@ -193,6 +212,8 @@ static uint64_t painted(const Mesh *low, const Mesh *high, uint32_t own, const S
         for (size_t i = 0; i < mesh.layers.n; i++) { const Data *d = &mesh.layers.p[i].data; n = hashed(n, d->u32.p, data_len(d) * (d->kind == OF_V3 ? 12 : d->kind == OF_V2 ? 8 : 4)); }
         SheetFiles f = sheet_beside(&m, &out, false, NULL, threads);
         for (size_t i = 0; i < f.n; i++) n = hashed(n, f.p[i].b.p, f.p[i].b.n);
+        uint64_t seen = shown(&m, &mesh, mats, &out, threads, (uint32_t)(n % 1000));
+        n = hashed(n, &seen, 8);
     }
     mem_close(&m);
     return n;
@@ -317,6 +338,10 @@ static void fuzz(uint32_t times) {
         refused += why != NULL;
         if (painted(&low, i % 2 ? &high : NULL, 1, &t, kept, 2, &why) == 0) SAY("nothing\n");
         sheet_kept_done(kept);
+        sum = hashed(sum, &one, 8);
+        Words three = {0};
+        PUSH(&m, three, "Wood"); PUSH(&m, three, "Iron");
+        one = shown(&m, &low, three, NULL, 2, i);
         sum = hashed(sum, &one, 8);
         uint32_t tile = 1 + next(&l.r) % 40;
         TileAsk ask = {"Tile", tile, num(&l, 0.5), t.mats.n ? t.mats.p[0].coats : (Coats){0}, GREEN_UNREAL, OUT_PNG};
