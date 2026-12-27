@@ -299,7 +299,9 @@ static void daemon_(int many) {
         tell(fd, jot_t(jot_fmt(&own, "\n{\"op\":\"now\",\"recipe\":\"\",\"id\":\"n%d.\"}\n", i)));
         const int n = until(&own, fd, jot_fmt(&own, "\"n%d.\"", i), &last);
         if (n < 0) { closed++; close(fd); fd = line_to(path); } else answers += n;
-        if (i % 9 == 8) { int more = line_to(path); tell(more, asked(&own, &s, 0, root, 0)); tell(more, jot_t("\n")); close(more); }
+        if (i % 9 == 8) { int more = line_to(path); tell(more, asked(&own, &s, i % 2 ? 0 : 14, root, 0)); if (i % 2) tell(more, jot_t("\n")); close(more); }
+        // The last line may have no end.
+        if (i % 9 == 4) { int more = line_to(path); tell(more, jot_t("{\"op\":\"ping\",\"id\":\"last\"}")); shutdown(more, SHUT_WR); if (until(&own, more, "\"last\"", &last) != 1) SAY("a line without its end has no answer\n"); close(more); }
         mem_close(&own);
     }
     // The second asset of the recipe stops the program that makes it; the first is made, and the daemon goes on.
