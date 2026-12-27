@@ -287,7 +287,7 @@ fn same_stands(what: &str, a: &(Vec<rig::feet::Stand>, V3), k: &List<Stand>, way
     assert!(r == k, "{what}: {r:?}\n{k:?}");
 }
 extern "C" fn flat(of: *const c_void, p: V3f) -> V3f { V3f(unsafe { &*of.cast::<rig::roam::ground::Height>() }.flat(p.0)) }
-extern "C" fn near(of: *mut c_void, name: Text, names: *const Text, n: usize) -> Text {
+pub extern "C" fn near(of: *mut c_void, name: Text, names: *const Text, n: usize) -> Text {
     let names: Vec<String> = (0..n).map(|i| text(unsafe { *names.add(i) })).collect();
     relay_art::nearest(&text(name), &names.iter().map(String::as_str).collect::<Vec<_>>()).map_or(null(), |s| unsafe { &mut *of.cast::<Keep>() }.text(s))
 }

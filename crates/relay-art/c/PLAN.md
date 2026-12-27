@@ -121,6 +121,7 @@ Rust stops); an edge so long that its rim covers over 2^26 cells is no rim, nor 
 another, each with all threads. Not here: `lighter` and `plainer` (they change a recipe's shapes), `Maps::put` (pictures inside a .glb), waiting
 for memory another call uses (src/mem.rs), src/jobs.rs (the service's), and `words::fabric` (the cloth's).
 
+
 Where solid is not the Rust, on purpose: solids are cut by a port of the crate manifold-rust, not by the C++ Manifold it was itself ported
 from (the crate's notes tell of places where the two do not give the same triangles). Where the crate or the Rust stops, or never comes
 back, there is an answer: a cut that comes to a place that is not there, a body with a place that is no number or all gone before the last step (sculpting it: "nothing is

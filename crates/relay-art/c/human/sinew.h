@@ -1,0 +1,45 @@
+// Written by a script from src/rig/human/sinew.rs: tables only. Where it is, how far along and round, how far off the skin its middle lies,
+// half its width and half its thickness.
+typedef enum { ON_TRUNK, ON_ARM, ON_LEG } On;
+typedef struct { On on; float t, round, off, wide, thick; } SinewRow;
+typedef struct { bool bone; size_t n; SinewRow at[6]; } Sinew;
+static const Sinew TRUNK[25] = {
+    {false, 5, {{ON_TRUNK, 0.06f, 166.f, -2.f, 24.f, 14.f}, {ON_TRUNK, 0.18f, 165.f, 2.f, 30.f, 18.f}, {ON_TRUNK, 0.32f, 163.f, 4.f, 36.f, 22.f}, {ON_TRUNK, 0.43f, 163.f, 2.f, 32.f, 18.f}, {ON_TRUNK, 0.52f, 167.f, -8.f, 20.f, 10.f}}},
+    {false, 6, {{ON_TRUNK, 0.40f, 160.f, -8.f, 24.f, 8.f}, {ON_TRUNK, 0.33f, 146.f, -2.f, 46.f, 14.f}, {ON_TRUNK, 0.26f, 126.f, 7.f, 62.f, 22.f}, {ON_TRUNK, 0.19f, 110.f, 14.f, 58.f, 30.f}, {ON_TRUNK, 0.13f, 102.f, 12.f, 44.f, 28.f}, {ON_ARM, 0.16f, -100.f, -10.f, 24.f, 16.f}}},
+    {false, 5, {{ON_TRUNK, 0.25f, 82.f, -8.f, 26.f, 8.f}, {ON_TRUNK, 0.32f, 74.f, 0.f, 48.f, 15.f}, {ON_TRUNK, 0.39f, 76.f, 3.f, 52.f, 19.f}, {ON_TRUNK, 0.455f, 84.f, 1.f, 40.f, 17.f}, {ON_TRUNK, 0.49f, 92.f, -10.f, 20.f, 8.f}}},
+    {false, 3, {{ON_TRUNK, 0.225f, 15.f, -4.f, 34.f, 9.f}, {ON_TRUNK, 0.250f, 15.f, 0.f, 38.f, 14.f}, {ON_TRUNK, 0.275f, 15.f, -4.f, 34.f, 9.f}}},
+    {false, 3, {{ON_TRUNK, 0.285f, 15.f, -4.f, 34.f, 9.f}, {ON_TRUNK, 0.310f, 15.f, 0.f, 38.f, 14.f}, {ON_TRUNK, 0.335f, 15.f, -4.f, 34.f, 9.f}}},
+    {false, 3, {{ON_TRUNK, 0.345f, 14.f, -4.f, 34.f, 9.f}, {ON_TRUNK, 0.372f, 14.f, 0.f, 38.f, 14.f}, {ON_TRUNK, 0.400f, 14.f, -4.f, 34.f, 9.f}}},
+    {false, 3, {{ON_TRUNK, 0.41f, 13.f, -4.f, 34.f, 10.f}, {ON_TRUNK, 0.46f, 11.f, -2.f, 34.f, 12.f}, {ON_TRUNK, 0.53f, 8.f, -8.f, 20.f, 8.f}}},
+    {false, 3, {{ON_TRUNK, 0.165f, 88.f, -5.f, 13.f, 8.f}, {ON_TRUNK, 0.185f, 76.f, 3.f, 15.f, 10.f}, {ON_TRUNK, 0.205f, 62.f, -5.f, 10.f, 6.f}}},
+    {false, 3, {{ON_TRUNK, 0.200f, 88.f, -5.f, 13.f, 8.f}, {ON_TRUNK, 0.220f, 75.f, 3.f, 15.f, 10.f}, {ON_TRUNK, 0.240f, 60.f, -5.f, 10.f, 6.f}}},
+    {false, 3, {{ON_TRUNK, 0.235f, 88.f, -5.f, 13.f, 8.f}, {ON_TRUNK, 0.255f, 75.f, 2.f, 15.f, 10.f}, {ON_TRUNK, 0.272f, 60.f, -5.f, 10.f, 6.f}}},
+    {false, 4, {{ON_TRUNK, 0.155f, 152.f, -4.f, 22.f, 10.f}, {ON_TRUNK, 0.125f, 142.f, 4.f, 34.f, 17.f}, {ON_TRUNK, 0.090f, 128.f, 4.f, 28.f, 16.f}, {ON_ARM, 0.08f, 150.f, -8.f, 18.f, 10.f}}},
+    {false, 4, {{ON_TRUNK, 0.200f, 145.f, -5.f, 18.f, 10.f}, {ON_TRUNK, 0.175f, 132.f, 6.f, 28.f, 19.f}, {ON_TRUNK, 0.140f, 118.f, 4.f, 24.f, 18.f}, {ON_ARM, 0.14f, -150.f, -10.f, 18.f, 12.f}}},
+    {false, 4, {{ON_TRUNK, 0.15f, 152.f, -5.f, 28.f, 12.f}, {ON_TRUNK, 0.20f, 150.f, -2.f, 40.f, 16.f}, {ON_TRUNK, 0.25f, 150.f, -2.f, 42.f, 16.f}, {ON_TRUNK, 0.31f, 154.f, -6.f, 32.f, 11.f}}},
+    {false, 6, {{ON_TRUNK, 0.30f, 176.f, -6.f, 12.f, 6.f}, {ON_TRUNK, 0.20f, 170.f, 0.f, 26.f, 10.f}, {ON_TRUNK, 0.11f, 160.f, 4.f, 42.f, 15.f}, {ON_TRUNK, 0.062f, 148.f, 4.f, 44.f, 18.f}, {ON_TRUNK, 0.046f, 128.f, 0.f, 34.f, 16.f}, {ON_ARM, -0.04f, 130.f, -8.f, 20.f, 12.f}}},
+    {false, 5, {{ON_TRUNK, 0.075f, 12.f, -8.f, 24.f, 10.f}, {ON_TRUNK, 0.085f, 30.f, 2.f, 34.f, 18.f}, {ON_TRUNK, 0.090f, 50.f, 4.f, 34.f, 20.f}, {ON_ARM, 0.12f, 20.f, -6.f, 24.f, 16.f}, {ON_ARM, 0.34f, 40.f, -10.f, 10.f, 8.f}}},
+    {false, 5, {{ON_TRUNK, 0.146f, 9.f, -5.f, 46.f, 15.f}, {ON_TRUNK, 0.150f, 24.f, 9.f, 60.f, 28.f}, {ON_TRUNK, 0.138f, 42.f, 14.f, 56.f, 34.f}, {ON_TRUNK, 0.115f, 60.f, 8.f, 40.f, 30.f}, {ON_ARM, 0.22f, -10.f, -10.f, 18.f, 14.f}}},
+    {false, 4, {{ON_ARM, -0.10f, 170.f, -8.f, 20.f, 12.f}, {ON_ARM, 0.06f, 148.f, 6.f, 30.f, 20.f}, {ON_ARM, 0.24f, 122.f, 5.f, 26.f, 18.f}, {ON_ARM, 0.46f, 92.f, -6.f, 11.f, 8.f}}},
+    {false, 4, {{ON_ARM, -0.10f, 26.f, -8.f, 20.f, 12.f}, {ON_ARM, 0.06f, 36.f, 6.f, 30.f, 20.f}, {ON_ARM, 0.24f, 56.f, 5.f, 25.f, 18.f}, {ON_ARM, 0.46f, 78.f, -6.f, 11.f, 8.f}}},
+    {false, 5, {{ON_ARM, -0.13f, 92.f, -4.f, 24.f, 12.f}, {ON_ARM, 0.04f, 92.f, 11.f, 32.f, 22.f}, {ON_ARM, 0.22f, 88.f, 10.f, 27.f, 21.f}, {ON_ARM, 0.40f, 86.f, 2.f, 15.f, 12.f}, {ON_ARM, 0.52f, 85.f, -8.f, 9.f, 7.f}}},
+    {true, 5, {{ON_TRUNK, 0.052f, 7.f, 0.f, 12.f, 11.f}, {ON_TRUNK, 0.048f, 22.f, 5.f, 9.f, 9.f}, {ON_TRUNK, 0.040f, 42.f, 6.f, 9.f, 9.f}, {ON_TRUNK, 0.030f, 64.f, 5.f, 10.f, 9.f}, {ON_ARM, -0.09f, 60.f, 3.f, 12.f, 9.f}}},
+    {true, 4, {{ON_TRUNK, 0.105f, 158.f, -2.f, 11.f, 8.f}, {ON_TRUNK, 0.080f, 144.f, 4.f, 11.f, 10.f}, {ON_TRUNK, 0.056f, 128.f, 6.f, 12.f, 10.f}, {ON_ARM, -0.09f, 116.f, 4.f, 14.f, 9.f}}},
+    {true, 4, {{ON_TRUNK, 0.090f, 160.f, -3.f, 10.f, 7.f}, {ON_TRUNK, 0.140f, 157.f, 4.f, 11.f, 9.f}, {ON_TRUNK, 0.195f, 151.f, 6.f, 12.f, 10.f}, {ON_TRUNK, 0.215f, 144.f, -3.f, 9.f, 7.f}}},
+    {true, 4, {{ON_TRUNK, 0.205f, 8.f, -4.f, 10.f, 7.f}, {ON_TRUNK, 0.235f, 25.f, 1.f, 11.f, 9.f}, {ON_TRUNK, 0.285f, 46.f, 1.f, 12.f, 9.f}, {ON_TRUNK, 0.330f, 68.f, -6.f, 10.f, 7.f}}},
+    {true, 5, {{ON_TRUNK, 0.470f, 44.f, -4.f, 11.f, 8.f}, {ON_TRUNK, 0.452f, 58.f, 5.f, 14.f, 11.f}, {ON_TRUNK, 0.435f, 84.f, 3.f, 13.f, 9.f}, {ON_TRUNK, 0.435f, 116.f, 0.f, 12.f, 8.f}, {ON_TRUNK, 0.455f, 146.f, -5.f, 10.f, 6.f}}},
+    {true, 4, {{ON_TRUNK, 0.150f, 100.f, -6.f, 9.f, 6.f}, {ON_TRUNK, 0.175f, 82.f, 1.f, 9.f, 7.f}, {ON_TRUNK, 0.205f, 58.f, 0.f, 9.f, 7.f}, {ON_TRUNK, 0.215f, 34.f, -5.f, 8.f, 6.f}}},
+};
+static const Sinew BARE[11] = {
+    {true, 5, {{ON_LEG, 0.70f, 180.f, -5.f, 22.f, 9.f}, {ON_LEG, 0.82f, 180.f, -2.f, 30.f, 13.f}, {ON_LEG, 0.94f, 180.f, -1.f, 34.f, 14.f}, {ON_LEG, 1.06f, 180.f, -2.f, 28.f, 12.f}, {ON_LEG, 1.16f, 180.f, -6.f, 18.f, 8.f}}},
+    {true, 5, {{ON_TRUNK, 0.400f, 90.f, -9.f, 36.f, 12.f}, {ON_TRUNK, 0.450f, 92.f, -9.f, 44.f, 13.f}, {ON_TRUNK, 0.500f, 94.f, -11.f, 46.f, 14.f}, {ON_LEG, 0.16f, 92.f, -10.f, 42.f, 12.f}, {ON_LEG, 0.36f, 88.f, -8.f, 26.f, 9.f}}},
+    {true, 4, {{ON_TRUNK, 0.430f, 126.f, -8.f, 32.f, 12.f}, {ON_TRUNK, 0.485f, 128.f, -7.f, 42.f, 14.f}, {ON_TRUNK, 0.530f, 130.f, -9.f, 44.f, 14.f}, {ON_LEG, 0.20f, 130.f, -7.f, 34.f, 13.f}}},
+    {true, 5, {{ON_LEG, 1.02f, 180.f, -4.f, 22.f, 8.f}, {ON_LEG, 1.16f, 180.f, -1.f, 26.f, 10.f}, {ON_LEG, 1.32f, 180.f, 0.f, 26.f, 11.f}, {ON_LEG, 1.48f, 180.f, 0.f, 22.f, 10.f}, {ON_LEG, 1.66f, 180.f, -3.f, 12.f, 8.f}}},
+    {true, 4, {{ON_ARM, 0.22f, 166.f, -4.f, 18.f, 8.f}, {ON_ARM, 0.42f, 166.f, -1.f, 22.f, 9.f}, {ON_ARM, 0.62f, 168.f, -1.f, 20.f, 8.f}, {ON_ARM, 0.84f, 174.f, -4.f, 14.f, 7.f}}},
+    {true, 4, {{ON_ARM, 0.93f, 182.f, -6.f, 14.f, 10.f}, {ON_ARM, 1.00f, 181.f, 6.f, 14.f, 13.f}, {ON_ARM, 1.06f, 180.f, 1.f, 12.f, 10.f}, {ON_ARM, 1.20f, 176.f, -5.f, 8.f, 6.f}}},
+    {true, 3, {{ON_ARM, 0.93f, 268.f, -4.f, 12.f, 8.f}, {ON_ARM, 0.985f, 266.f, 4.f, 13.f, 10.f}, {ON_ARM, 1.03f, 262.f, -5.f, 10.f, 7.f}}},
+    {true, 3, {{ON_ARM, 0.90f, 100.f, -5.f, 11.f, 8.f}, {ON_ARM, 0.985f, 100.f, 1.f, 12.f, 9.f}, {ON_ARM, 1.05f, 100.f, -5.f, 10.f, 7.f}}},
+    {true, 6, {{ON_LEG, 0.945f, 0.f, -5.f, 20.f, 9.f}, {ON_LEG, 0.985f, 0.f, 5.f, 26.f, 14.f}, {ON_LEG, 1.025f, 0.f, 0.f, 21.f, 11.f}, {ON_LEG, 1.07f, 0.f, -4.f, 13.f, 8.f}, {ON_LEG, 1.11f, -2.f, 2.f, 15.f, 10.f}, {ON_LEG, 1.18f, -5.f, -4.f, 11.f, 7.f}}},
+    {true, 3, {{ON_LEG, 0.90f, -90.f, -6.f, 20.f, 9.f}, {ON_LEG, 0.975f, -90.f, 3.f, 25.f, 13.f}, {ON_LEG, 1.06f, -88.f, -6.f, 18.f, 9.f}}},
+    {true, 3, {{ON_LEG, 0.90f, 88.f, -6.f, 18.f, 9.f}, {ON_LEG, 0.98f, 88.f, 1.f, 22.f, 11.f}, {ON_LEG, 1.06f, 100.f, -3.f, 15.f, 9.f}}},
+};
