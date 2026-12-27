@@ -25,6 +25,10 @@ EffectUsual effect_usual(Text kind) {
 #undef FILLS
     return u;
 }
+EffectAsk effect_plain(Text kind) {
+    EffectUsual u = effect_usual(kind);
+    return (EffectAsk){.kind = kind, .size = 2048, .frames = 64, .fps = 30.f, .looped = u.looped, .color = u.color, .fire = {u.fire[0], u.fire[1]}, .glow = u.glow, .thick = u.thick, .seed = 1, .pace = u.pace, .sixway = true, .vectors = true};
+}
 bool effect_plume(const EffectAsk *ask, size_t high, Plume *out) {
     Plume p;
     if (!plume_named(ask->kind, &p)) return false;

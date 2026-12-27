@@ -415,3 +415,50 @@ fn fire_that_burns() {
     }
     println!("{n} numbers alike");
 }
+
+#[repr(C)] struct Shelf { dir: *const c_char, worth: f64, cap: u64, since: std::sync::atomic::AtomicU64 }
+#[repr(C)] struct CKeeps { of: *mut c_void, fns: [usize; 5] }
+extern "C" {
+    fn effect_keep_open(k: *mut c_void, shelf: *mut Shelf, most: usize);
+    fn effect_keep_close(k: *mut c_void);
+    fn effect_keep(k: *mut c_void) -> CKeeps;
+    fn plume_at(m: *mut Mem, p: *const CPlume, steps: List<usize>, stands: List<CStand>, threads: u32, keep: *const CKeeps) -> List<CCloud>;
+}
+/// Smoke made once and kept: as `Plume::at` gives it, made anew, out of memory, off the disk, and where little has room.
+#[test]
+fn smoke_is_kept() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/against/room-keep");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = std::ffi::CString::new(dir.to_str().unwrap()).unwrap();
+    let mut n = 0;
+    let stood = Stood { from: 3, tris: block([-0.1, -0.4, 0.2], [0.3, 0.4, 0.25]), was: None, drift: [0.; 3] };
+    for (kind, solid) in [("incense", false), ("fire", true), ("explosion", false)] {
+        let p = Plume::named(kind).unwrap();
+        let stands = || -> Vec<Stand> { if solid { vec![Stand { from: 3, key: [7; 32], tris: Box::new(|| stood.tris.clone()), was: None, drift: [0.; 3] }] } else { vec![] } };
+        let cs: Vec<CStand> = if solid { vec![CStand { from: 3, key: [7; 32], of: (&stood as *const Stood).cast_mut().cast(), tris: stood_tris, was: None, steps: 0., drift: [0.; 3] }] } else { vec![] };
+        for steps in [vec![25usize], vec![10, 25, 31]] {
+            let r = p.at(&steps, &stands());
+            // Twice from each: made, then found; a new keep on the same folder finds one moment on the disk.
+            for (round, most) in [(0, 400usize << 20), (1, 400 << 20), (2, 1 << 20), (3, 1)] {
+                let mut shelf = Shelf { dir: path.as_ptr(), worth: 0., cap: 1 << 32, since: Default::default() };
+                let mut k = vec![0u64; 1 << 16];
+                let k = k.as_mut_ptr().cast();
+                unsafe { effect_keep_open(k, if round == 3 { std::ptr::null_mut() } else { &mut shelf }, most) };
+                let keep = unsafe { effect_keep(k) };
+                for turn in 0..2 {
+                    let mut m = Mem::new();
+                    let from = std::time::Instant::now();
+                    let c = unsafe { plume_at(&mut *m, &CPlume::of(&p), List::of(&steps), List::of(&cs), 4, &keep) };
+                    let took = from.elapsed().as_secs_f32();
+                    assert_eq!(r.len(), c.n);
+                    for (i, (a, b)) in r.iter().zip(c.get()).enumerate() { n += cloud(a, b, &format!("{kind} {steps:?} round {round} turn {turn}, {i}")) }
+                    if round < 2 { println!("{kind} {steps:?}, round {round} turn {turn}: {took:.3} s") }
+                }
+                unsafe { effect_keep_close(k) };
+            }
+        }
+    }
+    println!("{n} numbers of kept smoke alike, {} files", std::fs::read_dir(dir.join("smoke")).unwrap().count());
+    let _ = std::fs::remove_dir_all(&dir);
+}

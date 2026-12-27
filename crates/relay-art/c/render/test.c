@@ -343,7 +343,7 @@ static uint64_t weathers(uint32_t many) {
         far_new(m, &o.scene, &w, &air, &o.eye, o.shot.size, -1.f, span, .3f, &spray, i % 2, 1 + i % 4, &far);
         JsonOut told = json_out(m, false);
         w.ask.aired = i % 3 > 0; w.ask.air = air;
-        aloft_told(&told, &w, -1.f, (float[2]){.7f, .3f});
+        aloft_told(&w, -1.f, (float[2]){.7f, .3f}, &told);
         Bytes round_ = {0};
         aloft_picture(m, &w, 16, 1 + i % 3, &round_);
         take(&sum, told.to.n + round_.n);

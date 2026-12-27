@@ -93,13 +93,26 @@ pub fn covers() {
         }
         if i % 20 == 7 {
             let at: Vec<V3> = (0..100_000).map(|_| r.v3(50.)).collect();
-            let n = relay_mesh::math::unit([0.3, 0.2, 0.7]);
+            let w_ = relay_mesh::math::unit([0.3, 0.2, 0.7]);
             let c = std::time::Instant::now();
-            let x: f32 = at.iter().map(|p| a.lies(*p, n, [0.1; 5], 0.002, false, None).rough).sum();
+            let x: f32 = at.iter().map(|p| a.lies(*p, w_, [0.1; 5], 0.002, false, None).rough).sum();
             let t = c.elapsed().as_secs_f64();
             let c = std::time::Instant::now();
-            let y: f32 = at.iter().map(|p| { let mut o = c::Lies { color: [0.; 3], rough: 0., ns: [0.; 3] }; unsafe { lie_there((&raw const b).cast(), V3_(*p), V3_(n), &[0.1; 5], 0.002, false, std::ptr::null(), std::ptr::null(), &mut o) }; o.rough }).sum();
+            let y: f32 = at.iter().map(|p| { let mut o = c::Lies { color: [0.; 3], rough: 0., ns: [0.; 3] }; unsafe { lie_there((&raw const b).cast(), V3_(*p), V3_(w_), &[0.1; 5], 0.002, false, std::ptr::null(), std::ptr::null(), &mut o) }; o.rough }).sum();
             same!(x, y, "roughness");
+            #[allow(improper_ctypes)] extern "C" { fn laid_tile(m: M, color: *const Pic, normal: *const Pic, orm: *const Pic, holes: bool) -> P; fn laid_cover(m: M, of: *const CCover, tiles: *const P, n: usize) -> *const c::Cover; }
+            let some = picture(&mut r, 64);
+            let mut mine = Vec::new(); let mut theirs = Vec::new();
+            for _ in 0..n { unsafe { mine.push(lie_tile(&mut *m, &pic(&some), &pic(&some), &pic(&some), false)); theirs.push(laid_tile(&mut *m, &pic(&some), &pic(&some), &pic(&some), false)) } }
+            let x = unsafe { lie_cover(&mut *m, &cof, mine.as_ptr(), n) }; let y = unsafe { &*laid_cover(&mut *m, &cof, theirs.as_ptr(), n) };
+            for _ in 0..3 {
+                let c = std::time::Instant::now();
+                at.iter().for_each(|p| { let mut o = c::Lies { color: [0.; 3], rough: 0., ns: [0.; 3] }; unsafe { lie_there((&raw const x).cast(), V3_(*p), V3_(w_), &[0.1; 5], 0.002, false, std::ptr::null(), std::ptr::null(), &mut o) } });
+                let t = c.elapsed().as_secs_f64();
+                let c = std::time::Instant::now();
+                at.iter().for_each(|p| { let mut o = c::Lies { color: [0.; 3], rough: 0., ns: [0.; 3] }; (y.lies)(y.of, V3_(*p), V3_(w_), &[0.1; 5], 0.002, false, std::ptr::null(), std::ptr::null(), &mut o) });
+                println!("lie {:.0} laid {:.0}", t * 1e4, c.elapsed().as_secs_f64() * 1e4);
+            }
             println!("cover of {} coats, ns a place: {:.0} and {:.0}", of.coats.len(), t * 1e4, c.elapsed().as_secs_f64() * 1e4);
         }
     }
