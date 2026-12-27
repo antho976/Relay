@@ -273,3 +273,20 @@ pub fn placed(m: &Mesh, p: &relay_art::recipe::Part, asset: &str, index: u32) ->
     let how = Placing { xf: [p.xf.0[0], p.xf.0[1], p.xf.0[2]], grain: p.grain as u32, box_uv: p.uv == relay_art::recipe::Uv::Box, uvscale: p.uvscale, wear_all: p.wear_all, offset: p.offset };
     ask(|mem, out| { put(mem, m, out); unsafe { solid_placed(mem, out, &how, text(asset), index, 5, 8) }; std::ptr::null() }, &Ok(x))
 }
+
+/// How long each takes to make a shape, the Rust and the C, in seconds: the best of `n` tries.
+pub fn timed(s: &Shape, files: &Files, threads: u32, n: usize) -> [f64; 2] {
+    let (k, by, mut best) = (told(s), makers(files, threads), [f64::MAX; 2]);
+    for _ in 0..n {
+        let t = std::time::Instant::now();
+        let x = relay_art::shapes::shape_mesh(s, files);
+        best[0] = best[0].min(t.elapsed().as_secs_f64());
+        drop(x);
+        let t = std::time::Instant::now();
+        let mut mem = Mem::new();
+        let mut out: CMesh = unsafe { std::mem::zeroed() };
+        unsafe { shape_mesh(&mut *mem, &k, &by, &mut out) };
+        best[1] = best[1].min(t.elapsed().as_secs_f64());
+    }
+    best
+}

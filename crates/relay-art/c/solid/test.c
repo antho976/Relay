@@ -4,7 +4,7 @@
 //   test fuzz <n>     the same with numbers that are none, endless, nothing or huge: made or refused with a reason, and no memory
 //                     touched that is not its own
 //   test race <n>     n threads that each make shapes, and work bodies of one shop, at once
-// run: made 160
+// run: made 500
 // run: fuzz 450
 // threads: race 4
 #include <stdio.h>
@@ -82,7 +82,8 @@ static Shape sculpted(Luck *g, int deep) {
     double fine = from(g, 0.03, 0.08);
     x.fine = (Maybe){true, fine > 0.01 && fine < 1e6 ? fine : 0.05};      // finer than this it is only slower
     for (uint32_t k = 1 + next(g) % 3; k; k--) {
-        Step s = {.is = (StepIs)(next(g) % (STEP_WEATHER + 1)), .seed = next(g)};
+        Step s = {.is = (StepIs)(next(g) % (STEP_WEATHER + 1))};
+        s.seed = next(g);
         s.by = (const struct Field *)&A_FIELD;
         s.name = NAME[next(g) % 4];
         for (uint32_t m = s.is == STEP_PUSH ? next(g) % 3 : 0; m; m--) PUSH(g->mem, s.marks, (StepMark){NAME[m], s.by});
@@ -152,7 +153,7 @@ static uint64_t made(uint32_t s, bool odd, unsigned threads, bool *well) {
     Mesh thin = {0};
     size_t aim = next(&g) % 400;
     if (!(bad = solid_fewer(&mem, &m, aim, 0.f, &thin))) h = meshed(h, &thin);
-    if (net_marked(&m)) { thin = net_thin(&mem, &m, aim + 20, next(&g) % 2, threads); h = meshed(h, &thin); }
+    if (net_marked(&m)) { thin = net_thin(&mem, &m, aim + 20, aim % 2, threads); h = meshed(h, &thin); }
     if (m.at.n < 700) {
         Hull u;
         if (hull_plain(&mem, m.at, &u)) h = floats(h, u.at.p[0].c, u.at.n * 3);
@@ -160,15 +161,18 @@ static uint64_t made(uint32_t s, bool odd, unsigned threads, bool *well) {
     }
     if (faces_of(&m) < 3000) {
         const Mesh *part = &m;
+        size_t many = 2 + next(&g) % 5;
         Meshes pieces = {0};
         V3s middles = {0};
-        if (!solid_shatter(&mem, &part, 1, 2 + next(&g) % 5, next(&g), d3(1., 1., 1.), 3, threads, &pieces, &middles)) for (size_t i = 0; i < pieces.n; i++) h = meshed(h, &pieces.p[i]);
+        if (!solid_shatter(&mem, &part, 1, many, next(&g), d3(1., 1., 1.), 3, threads, &pieces, &middles)) for (size_t i = 0; i < pieces.n; i++) h = meshed(h, &pieces.p[i]);
         Mesh t = mesh_triangulate(&mem, &m);
         size_t n;
         const Mesh *p = hull_pieces(&mem, &t, threads, &n);
         for (size_t i = 0; i < n; i++) h = meshed(h, &p[i]);
     }
-    Placing at = {.xf = {{{1., 0., 0., 0.5}, {0., -1., 0., 0.}, {0., 0., 1., from(&g, 0., 1.)}}}, .grain = next(&g) % 3, .box_uv = next(&g) % 2, .uvscale = 1., .wear_all = 0.3, .offset = true};
+    Placing at = {.xf = {{{1., 0., 0., 0.5}, {0., -1., 0., 0.}, {0., 0., 1., 0.2}}}, .uvscale = 1., .wear_all = 0.3, .offset = true};
+    at.grain = next(&g) % 3;
+    at.box_uv = next(&g) % 2;
     solid_placed(&mem, &m, &at, "a thing", 3, 1, 2);
     h = meshed(h, &m);
     mem_close(&mem);
