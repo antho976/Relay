@@ -102,6 +102,7 @@ Rust's bytecode); of several names equally near a misspelt one, "did you mean" t
 from a hash table's). A call that is not in C yet ends the recipe with "not in C yet: " and its name. What a call asks of paints, rooms,
 fonts and the like is handed in (`CallHelp` in call/call.h). When stuff/ is here, `stuff_like` answers one of those, and
 `water_settle` and `stuff_settle` take the place of `water` and `made_of` in call/settle.c, which are the same rules written twice.
+
 Where vehicle is not the Rust, on purpose: the last three made are not kept (whoever calls keeps them); `f.vehicle` and `forge.vehicle` belong to
 call/. Handed in: fewer triangles (`solid_fewer`) and the ready materials with their grain (`VehicleMats`). delaunay: points of 1e75 and
 more, or none, give no triangles, and sides are turned over n*n + 1000 times at most: with such points the crate stops or goes on for good.
@@ -110,6 +111,12 @@ Where fluid is not the Rust, on purpose: a cloud handed over is there only until
 before is asked of a `PlumeKeep` (cache, shelf and blake3 are handed in); `Walls.key`, which nothing reads, is not made; a box of air is 512
 cells a side at most (the Rust stops at such rows too). effect: `Ask::read` waits for render's ask, `op_effect` for the service and the film
 writer; an ask out of its limits is refused in words. A NaN there is passed over, where the Rust's place for it is 0.
+
+Where paint is not the Rust, on purpose: kept files are in a format of the C's own, under other names, so neither reads the other's, and they are
+written at once and not by a thread beside; a mesh that is not of triangles, a size outside 1 to 32768 and a packing of what is no number are refused with a reason (the
+Rust stops); an edge so long that its rim covers over 2^26 cells is no rim, nor is one drawn in a layout's picture; stopping is told by a flag; sets are painted one after
+another, each with all threads. Not here: `lighter` and `plainer` (they change a recipe's shapes), `Maps::put` (pictures inside a .glb), waiting
+for memory another call uses (src/mem.rs), src/jobs.rs (the service's), and `words::fabric` (the cloth's).
 
 ## Later (ideas, not now)
 - Of two beasts painted in one stuff the places keep what the first said (`Batch.hides` goes by the row alone). The same in both.
