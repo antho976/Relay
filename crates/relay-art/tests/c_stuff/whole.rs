@@ -62,14 +62,15 @@ extern "C" fn between(b: &hide::Beast, q: P3) -> f32 { b.hide.between(q.0) }
 extern "C" fn lock(s: &Strewn, p: P3, n: P3, long: f32, out: *mut [f32; 5]) { unsafe { *out = strewn::lock(s, p.0, n.0, long) } }
 extern "C" fn scale(s: &Strewn, p: P3, n: P3, out: *mut [f32; 4]) { unsafe { *out = strewn::scale(s, p.0, n.0) } }
 extern "C" fn nap(s: &Nap, p: P3, n: P3, out: *mut [f32; 4]) { unsafe { *out = s.on(p.0, n.0) } }
-struct Bodies { beast: hide::Beast, pelt: CPelt, _kind: std::ffi::CString }
+/// `laid`: what was strewn for the C, which reads it as long as it paints; gone with the beast.
+struct Bodies { beast: hide::Beast, pelt: CPelt, _kind: std::ffi::CString, laid: std::sync::Mutex<(Vec<Box<Nap>>, Vec<Box<Strewn>>)> }
 impl Bodies {
     fn new(beast: hide::Beast) -> Box<Bodies> {
         let kind = std::ffi::CString::new(beast.of.kind.clone()).unwrap();
         let (h, k) = (beast.hide.clone(), beast.hide.head.of.clone());
         let toes = h.plan.foot.toes();
         let pelt = CPelt { of: std::ptr::null(), lie, of_place, leather, ear_deep, in_ear, at_eye, in_eye, coat_at, between, lock, scale, nap, size: h.size, ear_out: h.head.ear_axes()[2], ball: h.head.ball(), fang: k.fang, ear: k.ear_size[0], eye: k.ball, lids: k.lids[0], toed: toes.is_some(), toe: toes.map_or(0., |t| t[1]), kind: kind.as_ptr() };
-        let mut b = Box::new(Bodies { beast, pelt, _kind: kind });
+        let mut b = Box::new(Bodies { beast, pelt, _kind: kind, laid: Default::default() });
         b.pelt.of = &b.beast;
         b
     }
@@ -78,8 +79,9 @@ extern "C" fn pelt(b: *const c_void, _: *const u8) -> *const CPelt { unsafe { &(
 #[allow(improper_ctypes_definitions)]
 extern "C" fn strew(b: *const c_void, _: *mut CMem, _: *const u8, row: u32, at: L<V3>, tris: L<[u32; 3]>, px: L<f32>, _: u32) -> *const c_void {
     fn s<'a, T>(x: L<T>) -> &'a [T] { if x.n == 0 { &[] } else { unsafe { std::slice::from_raw_parts(x.p, x.n) } } }
-    let b = unsafe { &(*b.cast::<Bodies>()).beast };
-    if row == u32::from(hide::NAP) { Box::into_raw(Box::new(b.nap(s(at), s(tris), s(px)))).cast() } else { Box::into_raw(Box::new(b.strew(row as u8, s(at), s(tris)))).cast() }
+    let of = unsafe { &*b.cast::<Bodies>() };
+    let (b, mut laid) = (&of.beast, of.laid.lock().unwrap());
+    if row == u32::from(hide::NAP) { laid.0.push(Box::new(b.nap(s(at), s(tris), s(px)))); std::ptr::from_ref(&**laid.0.last().unwrap()).cast() } else { laid.1.push(Box::new(b.strew(row as u8, s(at), s(tris)))); std::ptr::from_ref(&**laid.1.last().unwrap()).cast() }
 }
 
 /// Something painted: the model a game gets, the detailed one, and the texture of its recipe.
