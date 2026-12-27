@@ -761,3 +761,16 @@ bool ground_meets(const PhGround *g, size_t t, D3 at, D3 n) {
     }
     return false;
 }
+bool ground_under(Mem *m, const PhGround *g, D3 p, double *z) {
+    PhLongs near = {0}; bool is = false;
+    ground_near(m, g, d3(p.c[0], p.c[1], g->lo.c[2] - 1.), p, &near);
+#define SIDE(a, b) ((b.c[0] - a.c[0]) * (p.c[1] - a.c[1]) - (b.c[1] - a.c[1]) * (p.c[0] - a.c[0]))
+    for (size_t i = 0; i < near.n; i++) {
+        const D3 *t = AT(g->tris, near.p[i]).p.p; D3 a = t[0], b = t[1], c = t[2];
+        double u = SIDE(b, c), v = SIDE(c, a), w = SIDE(a, b), s = u + v + w;
+        if (fabs(s) < 1e-14 || !((u >= 0. && v >= 0. && w >= 0.) || (u <= 0. && v <= 0. && w <= 0.))) continue;
+        double at = (u * a.c[2] + v * b.c[2] + w * c.c[2]) / s;
+        if (at <= p.c[2] && (!is || at > *z)) { is = true; *z = at; }
+    }
+    return is;
+}

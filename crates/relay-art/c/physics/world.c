@@ -39,7 +39,7 @@ Heft heft_with(const Heft *a, const Heft *b) {
     D33 x = about(a, at), y = about(b, at);
     return (Heft){mass, at, d33_add(&x, &y)};
 }
-PhBody body_new(Mem *m, const char *name, const Convexes *shapes, const Heft *heft, DPose at) {
+PhBody phbody_new(Mem *m, const char *name, const Convexes *shapes, const Heft *heft, DPose at) {
     D3 c = heft->at;
     if (dlen(c) > 0.) {
         size_t cap = 0; Convexes *own = mem_grow(m, NULL, &cap, 1, sizeof *own); DPose by = {dmul(c, -1.), DQ_STILL};
@@ -51,7 +51,7 @@ PhBody body_new(Mem *m, const char *name, const Convexes *shapes, const Heft *he
     for (size_t i = 0; i < shapes->n; i++) { D3 d = dsub(shapes->p[i].hi, shapes->p[i].lo); wide_ = most(wide_, (d.c[0] * d.c[1] + d.c[1] * d.c[2] + d.c[2] * d.c[0]) / 3. * 0.8); }
     return (PhBody){.name = name, .shapes = shapes, .at = {dpose_point(&at, c), at.q}, .mass = heft->mass, .inertia = heft->inertia, .friction = 0.5, .bounce = 0.1, .wide = wide_, .damp = 0.02};
 }
-PhBody body_fixed(Mem *m, const char *name, const Convexes *shapes, DPose at) { Heft none = {0}; return body_new(m, name, shapes, &none, at); }
+PhBody phbody_fixed(Mem *m, const char *name, const Convexes *shapes, DPose at) { Heft none = {0}; return phbody_new(m, name, shapes, &none, at); }
 
 static void shape_box(const Convex *s, const D33 *m, D3 x, D3 *lo, D3 *hi) {
     D3 c = dmul(dadd(s->lo, s->hi), 0.5), h = dmul(dsub(s->hi, s->lo), 0.5), at = dadd(d33_on(m, c), x), e;
@@ -62,58 +62,58 @@ static void boxed(const Convexes *shapes, const D33 *m, D3 x, D3 *lo, D3 *hi) {
     *lo = d3(MOST_D, MOST_D, MOST_D); *hi = d3(-MOST_D, -MOST_D, -MOST_D);
     for (size_t i = 0; i < shapes->n; i++) { D3 a, b; shape_box(&shapes->p[i], m, x, &a, &b); *lo = dlower(*lo, a); *hi = dupper(*hi, b); }
 }
-double body_far(const PhBody *b) { double o = 0.; for (size_t i = 0; i < b->shapes->n; i++) { const Convex *s = &b->shapes->p[i]; o = most(o, dlen(s->middle) + s->reach); } return o; }
-double body_high(const PhBody *b) {
+double phbody_far(const PhBody *b) { double o = 0.; for (size_t i = 0; i < b->shapes->n; i++) { const Convex *s = &b->shapes->p[i]; o = most(o, dlen(s->middle) + s->reach); } return o; }
+double phbody_high(const PhBody *b) {
     D3 up = dq_mat(b->at.q).r[2]; double o = -MOST_D;
     for (size_t i = 0; i < b->shapes->n; i++) { const Convex *s = &b->shapes->p[i]; for (size_t k = 0; k < s->p.n; k++) o = most(o, ddot(up, s->p.p[k]) + s->r); }
     return o + b->at.x.c[2];
 }
-double body_low(const PhBody *b) {
+double phbody_low(const PhBody *b) {
     D3 up = dq_mat(b->at.q).r[2]; double o = MOST_D;
     for (size_t i = 0; i < b->shapes->n; i++) { const Convex *s = &b->shapes->p[i]; for (size_t k = 0; k < s->p.n; k++) o = least(o, ddot(up, s->p.p[k]) - s->r); }
     return o + b->at.x.c[2];
 }
 
 // ---- the world
-World world_new(Mem *m, unsigned threads) {
+World phworld_new(Mem *m, unsigned threads) {
     size_t cap = 0;
     return (World){.mem = m, .threads = threads, .gravity = DUP(-9.81), .has_floor = true, .floor_friction = 0.6, .floor_bounce = 0.15, .dt = 1. / 120., .steps = 4, .sleeps = true, .loud = 0.25,
         .room = mem_grow(m, NULL, &cap, 1, sizeof(struct WorldRoom))};
 }
 #define COPIED(m, list) do { __auto_type was_ = (list); (list).p = NULL; (list).cap = 0; SIZED(m, list, was_.n); copy((list).p, was_.p, was_.n * sizeof *was_.p); } while (0)
-World world_copy(Mem *m, const World *w) {
+World phworld_copy(Mem *m, const World *w) {
     World o = *w; size_t cap = 0;
     o.mem = m;
     COPIED(m, o.bodies); COPIED(m, o.joints); COPIED(m, o.ground); COPIED(m, o.hits); COPIED(m, o.broke); COPIED(m, o.snapped); COPIED(m, o.apart); COPIED(m, o.force); COPIED(m, o.touches); COPIED(m, o.heard);
     o.room = mem_grow(m, NULL, &cap, 1, sizeof(struct WorldRoom));
     return o;
 }
-size_t world_add(World *w, PhBody b) { PUSH(w->mem, w->bodies, b); return w->bodies.n - 1; }
+size_t phworld_add(World *w, PhBody b) { PUSH(w->mem, w->bodies, b); return w->bodies.n - 1; }
 static uint64_t pair_of(size_t a, size_t b) { return a < b ? (uint64_t)(uint32_t)a << 32 | (uint32_t)b : (uint64_t)(uint32_t)b << 32 | (uint32_t)a; }
 /// Where a pair is among those in order, or would be.
 static size_t pair_at(const PhLongs *of, uint64_t x) { size_t lo = 0, hi = of->n; while (lo < hi) { size_t mid = (lo + hi) / 2; if (of->p[mid] < x) lo = mid + 1; else hi = mid; } return lo; }
-void world_pass(World *w, size_t a, size_t b) {
+void phworld_pass(World *w, size_t a, size_t b) {
     uint64_t x = pair_of(a, b); size_t at = pair_at(&w->apart, x);
     if (at < w->apart.n && w->apart.p[at] == x) return;
     PUSH(w->mem, w->apart, x);
     memmove(w->apart.p + at + 1, w->apart.p + at, (w->apart.n - 1 - at) * sizeof x);
     w->apart.p[at] = x;
 }
-void world_wake(World *w, size_t i) { PhBody *b = &AT(w->bodies, i); b->asleep = false; b->still = 0.; }
-bool world_rests(const World *w) { for (size_t i = 0; i < w->bodies.n; i++) if (body_moves(&w->bodies.p[i]) && !w->bodies.p[i].asleep) return false; return true; }
-void world_kick(World *w, size_t i, D3 push, D3 at) {
+void phworld_wake(World *w, size_t i) { PhBody *b = &AT(w->bodies, i); b->asleep = false; b->still = 0.; }
+bool phworld_rests(const World *w) { for (size_t i = 0; i < w->bodies.n; i++) if (phbody_moves(&w->bodies.p[i]) && !w->bodies.p[i].asleep) return false; return true; }
+void phworld_kick(World *w, size_t i, D3 push, D3 at) {
     PhBody *b = &AT(w->bodies, i);
-    if (!body_moves(b)) return;
+    if (!phbody_moves(b)) return;
     b->v = dmad(b->v, push, 1. / b->mass);
     D33 r = dq_mat(b->at.q), in = d33_inverse(&b->inertia), ii = d33_seen(&r, &in);
     b->w = dadd(b->w, d33_on(&ii, dcross(dsub(at, b->at.x), push)));
-    world_wake(w, i);
+    phworld_wake(w, i);
 }
-void world_blast(World *w, D3 at, double speed, double reach) {
+void phworld_blast(World *w, D3 at, double speed, double reach) {
     Mem own; mem_open(&own); Cuts broken = {0};
     for (size_t i = 0; i < w->bodies.n; i++) {
         const PhBody *b = &w->bodies.p[i];
-        if (!body_moves(b) || !b->bonds) continue;
+        if (!phbody_moves(b) || !b->bonds) continue;
         D33 m = dq_mat(b->at.q); Flags cut = {0}; bool any = false;
         SIZED(&own, cut, b->bonds->held.n);
         for (size_t k = 0; k < cut.n; k++) {
@@ -123,11 +123,11 @@ void world_blast(World *w, D3 at, double speed, double reach) {
         }
         if (any) PUSH(&own, broken, (Cut){i, cut});
     }
-    for (size_t i = 0; i < broken.n; i++) world_split(w, broken.p[i].body, broken.p[i].cut);
+    for (size_t i = 0; i < broken.n; i++) phworld_split(w, broken.p[i].body, broken.p[i].cut);
     mem_close(&own);
     for (size_t i = 0; i < w->bodies.n; i++) {
         const PhBody *b = &w->bodies.p[i];
-        if (!body_moves(b)) continue;
+        if (!phbody_moves(b)) continue;
         D33 m = dq_mat(b->at.q); D3 near = b->at.x; int64_t best = 0;
         // Where its nearest side is, a third of the way back to its middle.
         for (size_t k = 0; k < b->shapes->n; k++) {
@@ -137,7 +137,7 @@ void world_blast(World *w, D3 at, double speed, double reach) {
         }
         D3 p = dlerp(near, b->at.x, 0.66), d = dsub(b->at.x, at);
         double v = speed * pow(within(1. - least(dlen(dsub(near, at)), dlen(d)) / reach, 0., 1.), 1.5);
-        if (v > 1e-3) world_kick(w, i, dmul(dlen(d) > 1e-6 ? dunit(d) : DUP(1.), v * b->mass), p);
+        if (v > 1e-3) phworld_kick(w, i, dmul(dlen(d) > 1e-6 ? dunit(d) : DUP(1.), v * b->mass), p);
     }
 }
 
@@ -160,7 +160,7 @@ static void find_pairs(World *w) {
         for (int k = 0; k < 3; k++) { b->lo.c[k] -= far; b->hi.c[k] += far; }
         if (!b->shapes->n) continue;
         PUSH(w->mem, o->live, (uint32_t)i);
-        if (body_moves(b)) for (int k = 0; k < 3; k++) { double x = b->at.x.c[k]; sum[k] += x; sums[k] += x * x; }
+        if (phbody_moves(b)) for (int k = 0; k < 3; k++) { double x = b->at.x.c[k]; sum[k] += x; sums[k] += x * x; }
     }
     // Along the way they are spread the most.
     double n = (double)(o->live.n ? o->live.n : 1); int k = 0; int64_t best = INT64_MIN;
@@ -174,7 +174,7 @@ static void find_pairs(World *w) {
             uint32_t ib = o->order.p[j].v; const PhBody *b = &all[ib];
             if (b->lo.c[k] > a->hi.c[k]) break;
             if (a->lo.c[0] > b->hi.c[0] || b->lo.c[0] > a->hi.c[0] || a->lo.c[1] > b->hi.c[1] || b->lo.c[1] > a->hi.c[1] || a->lo.c[2] > b->hi.c[2] || b->lo.c[2] > a->hi.c[2]) continue;
-            if (!(body_moves(a) || body_moves(b)) || (a->group && a->group == b->group)) continue;
+            if (!(phbody_moves(a) || phbody_moves(b)) || (a->group && a->group == b->group)) continue;
             uint64_t x = pair_of(ia, ib);
             if (w->apart.n) { size_t at = pair_at(&w->apart, x); if (at < w->apart.n && w->apart.p[at] == x) continue; }
             PUSH(w->mem, o->pairs, x);
@@ -229,7 +229,7 @@ static bool on_floor(Mem *m, PhPoints *p, const Convex *c, const D33 *t, D3 x, d
 }
 
 static double near_by(const PhBody *b, D3 x, double dt) { return 0.003 + (dlen(dsub(b->v, x)) + dlen(b->w) * 0.1) * dt * 1.2; }
-static bool lies_still(const PhBody *b) { return b->asleep || !body_moves(b); }
+static bool lies_still(const PhBody *b) { return b->asleep || !phbody_moves(b); }
 static bool boxes_off(const Convex *c, D3 lo, D3 hi, double most_) {
     return c->lo.c[0] > hi.c[0] + most_ || c->hi.c[0] < lo.c[0] - most_ || c->lo.c[1] > hi.c[1] + most_ || c->hi.c[1] < lo.c[1] - most_ || c->lo.c[2] > hi.c[2] + most_ || c->hi.c[2] < lo.c[2] - most_;
 }
@@ -299,7 +299,7 @@ static void look_ground(World *w, Work *k, size_t gi, const PhBody *b, const D33
 }
 static void look_body(World *w, Work *k, uint32_t j) {
     struct WorldRoom *o = w->room; const PhBody *b = &w->bodies.p[j];
-    if (!body_moves(b)) return;
+    if (!phbody_moves(b)) return;
     if (b->asleep) {
         for (uint32_t g = 0; g <= w->ground.n; g++) {
             uint32_t from[4] = {FLOOR + g, 0, j, 0};
@@ -385,14 +385,14 @@ static void rest(World *w) {
     for (size_t i = 0; i < n; i++) { o->up.p[i] = (uint32_t)i; o->least.p[i] = MOST_D; }
     for (size_t i = 0; i < w->touches.n; i++) {
         const PhTouch *t = &w->touches.p[i]; uint32_t a = t->key[0], b = t->key[2];
-        if (a >= n || !body_moves(&all[a]) || !body_moves(&all[b])) continue;
+        if (a >= n || !phbody_moves(&all[a]) || !phbody_moves(&all[b])) continue;
         for (size_t k = 0; k < t->count; k++) if (t->p[k].jn > 0. || t->p[k].s0 < 0.001) { join(&o->up, a, b); break; }
     }
-    for (size_t i = 0; i < w->joints.n; i++) { const PhJoint *j = &w->joints.p[i]; if (j->on && body_moves(&AT(w->bodies, j->a)) && body_moves(&AT(w->bodies, j->b))) join(&o->up, (uint32_t)j->a, (uint32_t)j->b); }
-    for (uint32_t i = 0; i < n; i++) if (body_moves(&all[i])) { double *l = &o->least.p[root(&o->up, i)]; *l = least(*l, all[i].still); }
+    for (size_t i = 0; i < w->joints.n; i++) { const PhJoint *j = &w->joints.p[i]; if (j->on && phbody_moves(&AT(w->bodies, j->a)) && phbody_moves(&AT(w->bodies, j->b))) join(&o->up, (uint32_t)j->a, (uint32_t)j->b); }
+    for (uint32_t i = 0; i < n; i++) if (phbody_moves(&all[i])) { double *l = &o->least.p[root(&o->up, i)]; *l = least(*l, all[i].still); }
     for (uint32_t i = 0; i < n; i++) {
         PhBody *b = &all[i];
-        if (!body_moves(b)) continue;
+        if (!phbody_moves(b)) continue;
         bool quiet = o->least.p[root(&o->up, i)] >= STILL_FOR;
         if (quiet && !b->asleep) { b->asleep = true; b->v = b->w = D0; }
         if (!quiet && b->asleep) { b->asleep = false; b->still = 0.; }
@@ -598,7 +598,7 @@ static void pulled(World *w, PhNows *now) {
         s->fw = dadd(s->fw, d33_on(&s->ii, f->turn));
     }
 }
-static double given(const PhNow *a, const PhNow *b, const PhHeld *p, D3 d) {
+static double eased(const PhNow *a, const PhNow *b, const PhHeld *p, D3 d) {
     D3 x = dcross(p->ra, d), y = dcross(p->rb, d);
     double m = a->im + b->im + ddot(x, d33_on(&a->ii, x)) + ddot(y, d33_on(&b->ii, y));
     return m > 0. ? 1. / m : 0.;
@@ -628,8 +628,8 @@ static void solve(World *w) {
     SIZED(m, o->now, n + 1); SIZED(m, o->backs, n);
     PhNow *now = o->now.p;
     for (size_t i = 0; i < n; i++) {
-        const PhBody *b = &all[i]; bool on = body_moves(b) && !b->asleep;
-        o->backs.p[i] = body_moves(b) ? d33_inverse(&b->inertia) : D33_NONE;
+        const PhBody *b = &all[i]; bool on = phbody_moves(b) && !b->asleep;
+        o->backs.p[i] = phbody_moves(b) ? d33_inverse(&b->inertia) : D33_NONE;
         now[i] = (PhNow){.v = b->asleep ? D0 : b->v, .w = b->asleep ? D0 : b->w, .dr = D33_ONE, .im = on ? 1. / b->mass : 0., .q = b->at.q, .thin = b->damp};
         if (on) { D33 r = dq_mat(b->at.q); now[i].ii = d33_seen(&r, &o->backs.p[i]); }
     }
@@ -646,8 +646,8 @@ static void solve(World *w) {
         if (!o->alive.p[i]) continue;
         for (size_t k = 0; k < t->count; k++) {
             PhHeld *p = &t->p[k];
-            p->mn = given(a, b, p, t->n);
-            p->mt[0] = given(a, b, p, t->t[0]); p->mt[1] = given(a, b, p, t->t[1]);
+            p->mn = eased(a, b, p, t->n);
+            p->mt[0] = eased(a, b, p, t->t[0]); p->mt[1] = eased(a, b, p, t->t[1]);
             p->v0 = ddot(speed_of(a, b, p->ra, p->rb), t->n);
             p->top = p->sum = 0.;
         }
@@ -704,7 +704,7 @@ static void solve(World *w) {
         b->at.q = s->q;
         if (b->mass <= 0.) continue;
         b->v = s->v; b->w = s->w;
-        b->still = dlen(b->v) < STILL_V && dlen(b->w) < most(STILL_W, STILL_V / most(body_far(b), 0.02) * 0.6) ? b->still + w->dt : 0.;
+        b->still = dlen(b->v) < STILL_V && dlen(b->w) < most(STILL_W, STILL_V / most(phbody_far(b), 0.02) * 0.6) ? b->still + w->dt : 0.;
     }
 }
 
@@ -714,7 +714,7 @@ static Cuts strained(const World *w, Mem *m) {
     Cuts out = {0};
     for (size_t i = 0; i < w->bodies.n; i++) {
         const PhBody *b = &w->bodies.p[i];
-        if (!b->bonds || !body_moves(b)) continue;
+        if (!b->bonds || !phbody_moves(b)) continue;
         double work = 0., area = -0.; D3 at = D0;
         for (size_t k = 0; k < w->touches.n; k++) {
             const PhTouch *t = &w->touches.p[k];
@@ -742,7 +742,7 @@ static Cuts strained(const World *w, Mem *m) {
     }
     return out;
 }
-Ids world_split(World *w, size_t i, Flags cut) {
+Ids phworld_split(World *w, size_t i, Flags cut) {
     Mem *m = w->mem; Ids made = {0}, up = {0}; Flags used = {0}; PhBonds kept = {0}; size_t cap = 0;
     const PhBody old = AT(w->bodies, i); const Bonds *bonds = old.bonds;
     if (!bonds) return made;
@@ -772,20 +772,20 @@ Ids world_split(World *w, size_t i, Flags cut) {
         for (uint32_t p = 0; p < n; p++) if (root(&up, p) == r) heft = heft_with(&heft, &bonds->own.p[p]);
         for (size_t s = 0; s < bonds->piece.n; s++) if (root(&up, bonds->piece.p[s]) == r) { PUSH(m, mine, AT(*old.shapes, s)); PUSH(m, own->piece, bonds->piece.p[s]); }
         Convexes *shapes = mem_grow(m, NULL, &cap3, 1, sizeof *shapes); *shapes = mine;
-        PhBody b = body_new(m, old.name, shapes, &heft, old.at);
+        PhBody b = phbody_new(m, old.name, shapes, &heft, old.at);
         b.v = dadd(old.v, dcross(old.w, dsub(b.at.x, old.at.x))); b.w = old.w;
         b.friction = old.friction; b.bounce = old.bounce; b.roll = old.roll; b.damp = old.damp; b.group = old.group; b.tag = old.tag;
         for (size_t k = 0; k < kept.n; k++) if (root(&up, kept.p[k].a) == r) { PhBond h = kept.p[k]; h.at = dsub(h.at, heft.at); PUSH(m, own->held, h); }
         // Its pieces keep their numbers, so whoever draws them knows which is which.
         for (size_t p = 0; p < n; p++) { Heft h = bonds->own.p[p]; h.at = dsub(h.at, heft.at); PUSH(m, own->own, h); }
         b.bonds = own;
-        PUSH(m, made, (uint32_t)world_add(w, b));
+        PUSH(m, made, (uint32_t)phworld_add(w, b));
     }
     w->bodies.p[i].gone = true;
     size_t to = 0;
     for (size_t k = 0; k < w->touches.n; k++) {
         const PhTouch *t = &w->touches.p[k];
-        if (t->key[0] == i || t->key[2] == i) { for (int e = 0; e < 4; e += 2) if (t->key[e] < w->bodies.n) world_wake(w, t->key[e]); continue; }
+        if (t->key[0] == i || t->key[2] == i) { for (int e = 0; e < 4; e += 2) if (t->key[e] < w->bodies.n) phworld_wake(w, t->key[e]); continue; }
         if (to != k) w->touches.p[to] = *t;
         to++;
     }
@@ -845,9 +845,9 @@ static void heard(World *w) {
 }
 
 #define AGAIN(to, from) do { SIZED(w->mem, to, (from).n); copy((to).p, (from).p, (from).n * sizeof *(from).p); } while (0)
-void world_step(World *w) {
+void phworld_step(World *w) {
     struct WorldRoom *o = w->room; bool breaks = false;
-    for (size_t i = 0; i < w->bodies.n; i++) { const PhBody *b = &w->bodies.p[i]; breaks = breaks || (b->bonds && body_moves(b) && !b->asleep); }
+    for (size_t i = 0; i < w->bodies.n; i++) { const PhBody *b = &w->bodies.p[i]; breaks = breaks || (b->bonds && phbody_moves(b) && !b->asleep); }
     // What breaks does so before it stops what it hit: the step is made again with the pieces.
     for (int again = 0; again < 4; again++) {
         if (breaks) { AGAIN(o->bodies, w->bodies); AGAIN(o->joints, w->joints); AGAIN(o->kept, w->touches); }
@@ -858,7 +858,7 @@ void world_step(World *w) {
         Mem own; mem_open(&own);
         Cuts cuts = strained(w, &own);
         if (cuts.n) { AGAIN(w->bodies, o->bodies); AGAIN(w->joints, o->joints); AGAIN(w->touches, o->kept); }
-        for (size_t i = 0; i < cuts.n; i++) world_split(w, cuts.p[i].body, cuts.p[i].cut);
+        for (size_t i = 0; i < cuts.n; i++) phworld_split(w, cuts.p[i].body, cuts.p[i].cut);
         size_t many = cuts.n;
         mem_close(&own);
         if (!many) break;
@@ -871,17 +871,17 @@ void world_step(World *w) {
         if (j->on && j->pull > j->snaps) { j->on = false; PUSH(w->mem, w->snapped, (PhSnapped){i, w->time}); AT(w->bodies, j->a).still = 0.; AT(w->bodies, j->b).still = 0.; }
     }
 }
-bool world_settle(World *w, double most_) {
+bool phworld_settle(World *w, double most_) {
     size_t n = place(ceil(most_ / w->dt));
-    for (size_t i = 0; i < n; i++) { world_step(w); if (world_rests(w)) return true; }
+    for (size_t i = 0; i < n; i++) { phworld_step(w); if (phworld_rests(w)) return true; }
     return false;
 }
-double world_deepest(const World *w) {
+double phworld_deepest(const World *w) {
     double o = 0.;
     for (size_t i = 0; i < w->touches.n; i++) for (size_t k = 0; k < w->touches.p[i].count; k++) o = most(o, -(w->touches.p[i].p[k].s0 + PH_SKIN));
     return o;
 }
-PhLeans world_leaning(Mem *m, const World *w) {
+PhLeans phworld_leaning(Mem *m, const World *w) {
     PhLeans o = {0};
     for (size_t i = 0; i < w->touches.n; i++) {
         const PhTouch *t = &w->touches.p[i]; bool any = false;
@@ -890,7 +890,35 @@ PhLeans world_leaning(Mem *m, const World *w) {
     }
     return o;
 }
-PhJoint world_joint(const World *w, size_t a, size_t b, DPose frame) {
+PhJoint phworld_joint(const World *w, size_t a, size_t b, DPose frame) {
     DPose ua = dpose_undo(&AT(w->bodies, a).at), ub = dpose_undo(&AT(w->bodies, b).at);
     return (PhJoint){.name = "", .a = a, .b = b, .fa = dpose_then(&ua, &frame), .fb = dpose_then(&ub, &frame), .lin = {PH_LOCK, PH_LOCK, PH_LOCK}, .ang = {PH_FREE, PH_FREE, PH_FREE}, .snaps = INFINITY, .on = true, .ways = D33_ONE};
+}
+static double deeper(double deep, const PhMeeting *p) { for (size_t i = 0; i < p->count; i++) deep = most(deep, -p->p[i].d); return deep; }
+double phworld_sunk(World *w, size_t i, const Ats *others) {
+    const PhBody *b = &AT(w->bodies, i); D33 m = dq_mat(b->at.q); double deep = 0.; Work *k = &w->room->work[0]; PhMeeting met;
+    for (size_t n = 0; n < b->shapes->n; n++) {
+        const Convex *s = &b->shapes->p[n];
+        if (w->has_floor) {
+            double low = -MOST_D;
+            for (size_t p = 0; p < s->p.n; p++) low = most(low, w->floor - (ddot(m.r[2], s->p.p[p]) + b->at.x.c[2] - s->r));
+            deep = most(deep, low);
+        }
+        D3 c = dadd(d33_on(&m, s->middle), b->at.x);
+        for (size_t g = 0; g < w->ground.n; g++) {
+            const PhGround *land = w->ground.p[g].g;
+            k->hit.n = 0;
+            ground_near(w->mem, land, d3(c.c[0] - s->reach, c.c[1] - s->reach, c.c[2] - s->reach), d3(c.c[0] + s->reach, c.c[1] + s->reach, c.c[2] + s->reach), &k->hit);
+            for (size_t t = 0; t < k->hit.n; t++) if (meet_side(w->mem, &k->meet, &AT(land->tris, k->hit.p[t]), s, &m, b->at.x, 0., &met)) deep = deeper(deep, &met);
+        }
+        for (size_t j = 0; j < others->n; j++) {
+            const PhBody *o = &AT(w->bodies, others->p[j]); D33 mo = dq_mat(o->at.q), back = d33_flip(&mo), rel = d33_mul(&back, &m); D3 x = d33_back(&mo, dsub(b->at.x, o->at.x));
+            for (size_t t = 0; t < o->shapes->n; t++) {
+                const Convex *a = &o->shapes->p[t]; PhHint hint = {0};
+                if (dlen(dsub(dadd(d33_on(&rel, s->middle), x), a->middle)) > s->reach + a->reach) continue;
+                if (meet_pieces(w->mem, &k->meet, a, s, &rel, x, &hint, 0., &met)) deep = deeper(deep, &met);
+            }
+        }
+    }
+    return deep;
 }

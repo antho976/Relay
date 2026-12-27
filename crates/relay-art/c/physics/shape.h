@@ -55,6 +55,7 @@ typedef struct { Convexes tris; PhOvers over; PhNodes nodes; Ids order; D3 lo, h
 PhGround ground_new(Mem *m, PhTris t);
 void ground_near(Mem *m, const PhGround *g, D3 lo, D3 hi, PhLongs *out);    // those whose box meets another, put behind what is there
 /// Whether triangle `t` is truly met at `at` along `n` (out of it): not at an edge its neighbour covers.
+bool ground_under(Mem *m, const PhGround *g, D3 p, double *z);         // how high the ground is straight under a place
 bool ground_meets(const PhGround *g, size_t t, D3 at, D3 n);
 
 // ---- contact.c: where two of them meet

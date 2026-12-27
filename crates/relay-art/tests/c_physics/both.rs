@@ -99,21 +99,21 @@ extern "C" {
     pub fn ground_meets(g: *const CGround, t: usize, at: D3, n: D3) -> bool;
     pub fn meet_pieces(m: Mp, room: *mut MeetRoom, a: *const CConvex, b: *const CConvex, turned: *const D33, x: D3, hint: *mut CHint, most: f64, out: *mut CMeeting) -> bool;
     pub fn meet_side(m: Mp, room: *mut MeetRoom, a: *const CConvex, b: *const CConvex, turned: *const D33, x: D3, most: f64, out: *mut CMeeting) -> bool;
-    pub fn world_new(m: Mp, threads: u32) -> CWorld;
-    pub fn world_copy(m: Mp, w: *const CWorld) -> CWorld;
-    pub fn world_pass(w: *mut CWorld, a: usize, b: usize);
-    pub fn world_wake(w: *mut CWorld, i: usize);
-    pub fn world_rests(w: *const CWorld) -> bool;
-    pub fn world_kick(w: *mut CWorld, i: usize, push: D3, at: D3);
-    pub fn world_blast(w: *mut CWorld, at: D3, speed: f64, reach: f64);
-    pub fn world_step(w: *mut CWorld);
-    pub fn world_settle(w: *mut CWorld, most: f64) -> bool;
-    pub fn world_deepest(w: *const CWorld) -> f64;
-    pub fn world_leaning(m: Mp, w: *const CWorld) -> List<Lean>;
-    pub fn world_joint(w: *const CWorld, a: usize, b: usize, frame: CPose) -> CJoint;
-    pub fn body_far(b: *const CBody) -> f64;
-    pub fn body_high(b: *const CBody) -> f64;
-    pub fn body_low(b: *const CBody) -> f64;
+    pub fn phworld_new(m: Mp, threads: u32) -> CWorld;
+    pub fn phworld_copy(m: Mp, w: *const CWorld) -> CWorld;
+    pub fn phworld_pass(w: *mut CWorld, a: usize, b: usize);
+    pub fn phworld_wake(w: *mut CWorld, i: usize);
+    pub fn phworld_rests(w: *const CWorld) -> bool;
+    pub fn phworld_kick(w: *mut CWorld, i: usize, push: D3, at: D3);
+    pub fn phworld_blast(w: *mut CWorld, at: D3, speed: f64, reach: f64);
+    pub fn phworld_step(w: *mut CWorld);
+    pub fn phworld_settle(w: *mut CWorld, most: f64) -> bool;
+    pub fn phworld_deepest(w: *const CWorld) -> f64;
+    pub fn phworld_leaning(m: Mp, w: *const CWorld) -> List<Lean>;
+    pub fn phworld_joint(w: *const CWorld, a: usize, b: usize, frame: CPose) -> CJoint;
+    pub fn phbody_far(b: *const CBody) -> f64;
+    pub fn phbody_high(b: *const CBody) -> f64;
+    pub fn phbody_low(b: *const CBody) -> f64;
     pub fn thing_of(m: Mp, a: *const CAsset, made: *const CMade, threads: u32) -> *const CThing;
     pub fn thing_broken(m: Mp, a: *const CAsset, made: *const CMade, threads: u32) -> *const CThing;
     pub fn thing_body(m: Mp, t: *const CThing, name: Text, at: CPose) -> CBody;
@@ -170,7 +170,7 @@ pub fn cbody(o: &mut Bits, b: &CBody, all: bool) {
     o.pose(&b.at.x, &b.at.q); o.fs(&b.v); o.fs(&b.w); o.f(b.mass); o.m(&b.inertia); o.fs(&[b.friction, b.bounce, b.roll, b.wide, b.damp, b.still]); o.fs(&b.lo); o.fs(&b.hi);
     o.n(b.group as usize); o.n(b.tag as usize); o.n(b.asleep as usize + 2 * b.gone as usize); o.n(shapes.n);
     if !all { return }
-    o.t(&text(b.name)); shapes.get().iter().for_each(|s| cconvex(o, s)); o.fs(&unsafe { [body_far(b), body_high(b), body_low(b)] });
+    o.t(&text(b.name)); shapes.get().iter().for_each(|s| cconvex(o, s)); o.fs(&unsafe { [phbody_far(b), phbody_high(b), phbody_low(b)] });
     let Some(k) = (unsafe { b.bonds.as_ref() }) else { return };
     o.n(k.piece.n); k.piece.get().iter().for_each(|p| o.n(*p as usize)); o.n(k.own.n); k.own.get().iter().for_each(|h| cheft(o, h)); o.f(k.breaks); o.n(k.held.n);
     for h in k.held.get() { o.n(h.a as usize); o.n(h.b as usize); o.f(h.area); o.fs(&h.at) }
@@ -259,14 +259,14 @@ fn own<T: Copy>(m: Mp, v: Vec<T>) -> List<T> {
 }
 /// A world as it stands before its first step.
 pub fn give_world(m: Mp, k: &mut Keep, w: &World, threads: u32) -> CWorld {
-    let mut c = unsafe { world_new(m, threads) };
+    let mut c = unsafe { phworld_new(m, threads) };
     let bodies = w.bodies.iter().map(|b| give_body(k, b)).collect(); let joints = w.joints.iter().map(|j| give_joint(k, j)).collect();
     (c.bodies, c.joints) = (own(m, bodies), own(m, joints));
     (c.gravity, c.wind, c.has_floor, c.has_water, c.floor, c.water) = (w.gravity, w.wind, w.floor.is_some(), w.water.is_some(), w.floor.unwrap_or(0.), w.water.unwrap_or(0.));
     (c.floor_is, c.time, c.dt, c.steps, c.sleeps, c.loud) = ([w.floor_is.0, w.floor_is.1], w.time, w.dt, w.steps, w.sleeps, w.loud);
     let ground = w.ground.iter().map(|g| { let t: Vec<[V; 3]> = g.0.tris.iter().map(|t| [t.p[0], t.p[1], t.p[2]]).collect(); let l = k.list(t); Land { g: k.one(unsafe { ground_new(m, l) }), friction: g.1, bounce: g.2 } }).collect();
     c.ground = own(m, ground);
-    for (a, b) in &w.apart { unsafe { world_pass(&mut c, *a as usize, *b as usize) } }
+    for (a, b) in &w.apart { unsafe { phworld_pass(&mut c, *a as usize, *b as usize) } }
     c
 }
 /// One place of a list to be written.
@@ -285,7 +285,7 @@ pub fn done(w: &mut World, d: &Do) {
 /// The same to the C's. A force is put in a list as long as those of the step.
 pub fn cdone(w: &mut CWorld, d: &Do) {
     unsafe { match d {
-        Do::Kick(i, p, a) => world_kick(w, *i, D3(*p), D3(*a)), Do::Blast(a, s, r) => world_blast(w, D3(*a), *s, *r), Do::Wake(i) => world_wake(w, *i), Do::Off(j) => at(&w.joints, *j).on = false,
+        Do::Kick(i, p, a) => phworld_kick(w, *i, D3(*p), D3(*a)), Do::Blast(a, s, r) => phworld_blast(w, D3(*a), *s, *r), Do::Wake(i) => phworld_wake(w, *i), Do::Off(j) => at(&w.joints, *j).on = false,
         Do::Force(i, f, t) => { let mut v = w.force.get().to_vec(); v.push(CForce { body: *i, pull: *f, turn: *t }); w.force = own(w.mem, v) }
         Do::Hold(i, p, v, s) => { let b = at(&w.bodies, *i); (b.at, b.v, b.w) = (pose(p), *v, *s) } Do::Mass(i, m, v, s) => { let b = at(&w.bodies, *i); (b.mass, b.v, b.w) = (*m, *v, *s) }
         Do::Damp(i, x) => at(&w.bodies, *i).damp = *x, Do::Gone(i) => at(&w.bodies, *i).gone = true, Do::Gravity(g) => w.gravity = *g, Do::Sleeps(s) => w.sleeps = *s,
@@ -305,16 +305,16 @@ pub fn stepped(name: &str, w: &World, steps: usize, does: &[(usize, Do)], thread
         for s in 0..steps {
             for d in does.iter().filter(|d| d.0 == s) { done(&mut r, &d.1); cdone(&mut c, &d.1) }
             r.step();
-            unsafe { world_step(&mut c) };
+            unsafe { phworld_step(&mut c) };
             let whole = r.broke.len() != broke || s + 1 == steps;
             broke = r.broke.len();
             same(&format!("{name}, {th} threads, step {s}"), &world(&r, whole), &cworld(&c, whole));
-            assert_eq!(r.rests(), unsafe { world_rests(&c) }, "{name}, step {s}: rests");
+            assert_eq!(r.rests(), unsafe { phworld_rests(&c) }, "{name}, step {s}: rests");
             if n == 0 { seen.touches += r.touches.len(); if s + 1 == steps { (seen.hits, seen.broke, seen.snapped, seen.asleep) = (r.hits.len(), r.broke.len(), r.snapped.len(), r.bodies.iter().filter(|b| b.asleep).count()) } }
         }
-        assert_eq!(r.deepest().to_bits(), unsafe { world_deepest(&c) }.to_bits(), "{name}: deepest");
+        assert_eq!(r.deepest().to_bits(), unsafe { phworld_deepest(&c) }.to_bits(), "{name}: deepest");
         let lean: Vec<_> = r.leaning().map(|l| (l.0, l.1, l.2.map(f64::to_bits))).collect();
-        assert_eq!(lean, unsafe { world_leaning(&mut *m, &c) }.get().iter().map(|l| (l.a, l.b, l.at.map(f64::to_bits))).collect::<Vec<_>>(), "{name}: leaning");
+        assert_eq!(lean, unsafe { phworld_leaning(&mut *m, &c) }.get().iter().map(|l| (l.a, l.b, l.at.map(f64::to_bits))).collect::<Vec<_>>(), "{name}: leaning");
     }
     seen
 }
@@ -371,4 +371,111 @@ pub fn made(name: &str, b: &relay_art::engine::Built, mk: &Made, threads: u32) -
         }
     }
     [w, p]
+}
+
+// ---- figures as bodies, and clips handed over to weight
+use super::rig::{CClip, CFigure, NearAsk};
+use relay_art::physics::bake::{Baked, Struck};
+use relay_art::physics::flesh::{Limb, Said};
+use relay_art::physics::ragdoll::Ragdoll;
+use relay_art::rig::{Clip, Figure};
+
+#[repr(C)] #[derive(Clone, Copy)] pub struct CLimb { pub bone: usize, pub plain: Text, pub parent: usize, pub shape: CConvex, pub heft: CHeft, pub bones: List<usize>, pub frame: Q, pub ang: [[f64; 2]; 3] }
+#[repr(C)] #[derive(Clone, Copy)] pub struct SBody { pub bone: Text, pub capsule: bool, pub a: V, pub b: V, pub radius: f64, pub mass: f64 }
+#[repr(C)] #[derive(Clone, Copy)] pub struct SJoint { pub bone: Text, pub on: Text, pub frame: Q, pub ang: [[f64; 2]; 3] }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CSaid { pub bodies: List<SBody>, pub joints: List<SJoint>, pub pass: List<[Text; 2]> }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CStageThing { pub name: Text, pub mesh: *const CMesh }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CStage { pub has_floor: bool, pub floor: f32, pub things: List<CStageThing>, pub loose: List<usize> }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CStruck { pub t: f64, pub at: V, pub bone: Text, pub on: Text, pub stuff: [Text; 2], pub speed: f64, pub push: f64 }
+#[repr(C)] #[derive(Clone, Copy)] pub struct BrokeUp { pub name: Text, pub t: f64, pub into: usize }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CBaked { pub has_from: bool, pub from: [f32; 2], pub hits: List<CStruck>, pub broke: List<BrokeUp>, pub notes: List<Text> }
+#[repr(C)] #[derive(Clone, Copy)] pub struct RText { pub p: *const u8, pub n: usize }
+#[repr(C)] #[derive(Clone, Copy)] pub struct ROpt<T> { pub is: bool, pub v: T }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CRagdoll { pub start: f64, pub push: V, pub at: ROpt<RText>, pub fade: f64, pub only: ROpt<RText>, pub back: ROpt<f64>, pub seconds: ROpt<f64>, pub strong: f64 }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CJson { pub kind: u8, pub log: u8, pub n: usize, pub p: *const u8 }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CPair { pub key: *const u8, pub len: usize, pub is: CJson }
+extern "C" {
+    pub fn flesh_limbs(m: Mp, f: *const CFigure) -> List<CLimb>;
+    pub fn flesh_said(m: Mp, f: *const CFigure, out: *mut CSaid) -> bool;
+    pub fn phys_ragdoll(m: Mp, f: *const CFigure, flesh: *const CFigure, c: *mut CClip, want: *const CRagdoll, near: NearAsk, level: *const u8, threads: u32, why: *mut Text) -> bool;
+}
+pub fn rtext(s: &str) -> RText { RText { p: s.as_ptr(), n: s.len() } }
+fn ropt(s: &Option<String>) -> ROpt<RText> { ROpt { is: s.is_some(), v: rtext(s.as_deref().unwrap_or("")) } }
+fn fopt(s: Option<f64>) -> ROpt<f64> { ROpt { is: s.is_some(), v: s.unwrap_or(0.) } }
+/// JSON as it is written, from the C's own of it.
+pub fn json_text(j: &CJson) -> String {
+    let raw = |p: *const u8, n: usize| if n == 0 { "" } else { std::str::from_utf8(unsafe { std::slice::from_raw_parts(p, n) }).unwrap() };
+    match j.kind {
+        0 => "null".into(), 1 => "false".into(), 2 => "true".into(), 3 => raw(j.p, j.n).into(), 4 => serde_json::to_string(raw(j.p, j.n)).unwrap(),
+        5 => format!("[{}]", (0..j.n).map(|i| json_text(unsafe { &*j.p.cast::<CJson>().add(i) })).collect::<Vec<_>>().join(",")),
+        _ => { let p: *const CPair = unsafe { j.p.cast::<CPair>() }; format!("{{{}}}", (0..j.n).map(|i| { let p = unsafe { &*p.add(i) }; format!("{}:{}", serde_json::to_string(raw(p.key, p.len)).unwrap(), json_text(&p.is)) }).collect::<Vec<_>>().join(",")) }
+    }
+}
+pub fn limbs(r: &[Limb]) -> Bits {
+    let mut o = Bits::default();
+    for l in r { o.n(l.bone); o.t(&l.plain); o.n(l.parent.unwrap_or(usize::MAX)); convex(&mut o, &l.shape); heft(&mut o, &l.heft); o.n(l.bones.len()); l.bones.iter().for_each(|b| o.n(*b)); o.fs(&l.frame); l.ang.iter().for_each(|a| o.fs(a)) }
+    o
+}
+pub fn climbs(r: &List<CLimb>) -> Bits {
+    let mut o = Bits::default();
+    for l in r.get() { o.n(l.bone); o.t(&text(l.plain)); o.n(l.parent); cconvex(&mut o, &l.shape); cheft(&mut o, &l.heft); o.n(l.bones.n); l.bones.get().iter().for_each(|b| o.n(*b)); o.fs(&l.frame); l.ang.iter().for_each(|a| o.fs(a)) }
+    o
+}
+pub fn said(s: &Said) -> Bits {
+    let mut o = Bits::default();
+    for b in &s.bodies { o.t(&b.bone); o.t(b.shape); if let (Some(a), Some(z), Some(r)) = (b.from, b.to, b.radius) { o.fs(&a); o.fs(&z); o.f(r) } if let (Some(a), Some(z)) = (b.at, b.half) { o.fs(&a); o.fs(&z) } o.f(b.mass_kg) }
+    for j in &s.constraints { o.t(&j.bone); o.t(&j.on); o.fs(&j.frame); o.fs(&j.bend); o.fs(&j.side); o.fs(&j.twist) }
+    for p in &s.pass { o.t(&p[0]); o.t(&p[1]) }
+    o
+}
+pub fn csaid(s: &CSaid) -> Bits {
+    let mut o = Bits::default();
+    for b in s.bodies.get() { o.t(&text(b.bone)); o.t(if b.capsule { "capsule" } else { "box" }); o.fs(&b.a); o.fs(&b.b); if b.capsule { o.f(b.radius) } o.f(b.mass) }
+    for j in s.joints.get() { o.t(&text(j.bone)); o.t(&text(j.on)); o.fs(&j.frame); j.ang.iter().for_each(|a| o.fs(a)) }
+    for p in s.pass.get() { o.t(&text(p[0])); o.t(&text(p[1])) }
+    o
+}
+fn struck(o: &mut Bits, h: &Struck) { o.f(h.t); o.fs(&h.at); o.t(&h.bone); o.t(&h.on); o.t(&h.stuff[0]); o.t(&h.stuff[1]); o.fs(&[h.speed, h.push]) }
+fn cstruck(o: &mut Bits, h: &CStruck) { o.f(h.t); o.fs(&h.at); o.t(&text(h.bone)); o.t(&text(h.on)); o.t(&text(h.stuff[0])); o.t(&text(h.stuff[1])); o.fs(&[h.speed, h.push]) }
+pub fn baked(b: &Baked) -> Bits {
+    let mut o = Bits::default();
+    if let Some(f) = b.from { o.fs(&f.map(f64::from)) }
+    o.n(b.hits.len()); b.hits.iter().for_each(|h| struck(&mut o, h)); b.broke.iter().for_each(|b| { o.t(&b.0); o.f(b.1); o.n(b.2) }); b.notes.iter().for_each(|n| o.t(n));
+    o
+}
+pub fn cbaked(b: Option<&CBaked>) -> Bits {
+    let mut o = Bits::default();
+    let Some(b) = b else { o.n(0); return o };
+    if b.has_from { o.fs(&b.from.map(f64::from)) }
+    o.n(b.hits.n); b.hits.get().iter().for_each(|h| cstruck(&mut o, h)); b.broke.get().iter().for_each(|b| { o.t(&text(b.name)); o.f(b.t); o.n(b.into) }); b.notes.get().iter().for_each(|n| o.t(&text(*n)));
+    o
+}
+/// What of a clip weight can change: its frames, shapes, notes, what was done and heard.
+pub fn same_clip(what: &str, r: &Clip, c: &CClip) {
+    assert_eq!(r.frames.len(), c.frames.n, "{what}: frames");
+    for (i, (r, c)) in r.frames.iter().zip(c.frames.get()).enumerate() { assert!(super::rig::pose_bits(r) == super::rig::c_bits(c), "{what}: frame {i} of {}", r.len()) }
+    assert_eq!(r.morphs.iter().map(|m| super::rig::fs(m)).collect::<Vec<_>>(), c.morphs.get().iter().map(|m| super::rig::fs(m.get())).collect::<Vec<_>>(), "{what}: shapes");
+    let did: List<CJson> = List { p: c.did.p.cast(), n: c.did.n, cap: c.did.cap };
+    assert_eq!(r.did[r.did.len() - did.n..].iter().map(|d| d.to_string()).collect::<Vec<_>>(), did.get().iter().map(json_text).collect::<Vec<_>>(), "{what}: did");
+    same(&format!("{what}: blows"), &baked(&r.physics), &cbaked(unsafe { c.physics.cast::<CBaked>().as_ref() }));
+}
+pub fn give_stage(k: &mut Keep, s: &relay_art::rig::stage::Stage) -> *const CStage {
+    let things = s.things.iter().map(|t| { let m = k.mesh(&t.mesh); CStageThing { name: k.text(&t.name), mesh: k.one(m) } }).collect();
+    let c = CStage { has_floor: s.floor.is_some(), floor: s.floor.unwrap_or(0.), things: k.list(things), loose: k.list(s.loose.clone()) };
+    k.one(c)
+}
+/// One clip let go on both; what the Rust came to, or why not.
+pub fn let_go(what: &str, f: &Figure, c: &Clip, want: &Ragdoll, threads: u32) -> Result<Clip, String> {
+    let (mut m, mut k) = (Mem::new(), Keep::default());
+    let hairless = f.unhaired();
+    let (cf, ch, mut cc) = (k.figure(f), k.figure(&hairless), k.clip(c));
+    (cc.stage, cc.did, cc.physics) = (give_stage(&mut k, &c.stage).cast(), super::rig::none(), std::ptr::null());
+    let w = CRagdoll { start: want.start, push: want.push, at: ropt(&want.at), fade: want.fade, only: ropt(&want.only), back: fopt(want.back), seconds: fopt(want.seconds), strong: want.strong };
+    let (mut why, mut said): (Text, Keep) = (null(), Keep::default());
+    let mut r = c.clone();
+    let got = relay_art::physics::ragdoll::fall(f, &mut r, want);
+    let is = unsafe { phys_ragdoll(&mut *m, &cf, &ch, &mut cc, &w, NearAsk { of: (&raw mut said).cast(), near: Some(super::rig::near) }, null(), threads, &mut why) };
+    match &got { Ok(()) => assert!(is, "{what}: {}", text(why)), Err(e) => assert!(!is && *e == text(why), "{what}: {e} and {is}: {}", text(why)) }
+    same_clip(what, &r, &cc);
+    got.map(|()| r)
 }

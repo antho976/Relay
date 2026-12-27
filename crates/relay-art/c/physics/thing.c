@@ -1,8 +1,6 @@
 // A built asset as a body: its convex pieces, its weight from the stuff it is made of, and where that weight has its middle.
-#include "base/sort.h"
-#include "physics/physics.h"
+#include "physics/work.h"
 
-#define FRESH(m, T) ({ size_t cap_ = 0; (T *)mem_grow(m, NULL, &cap_, 1, sizeof(T)); })
 #define NO_LOT UINT32_MAX
 Tris thing_tris(Mem *m, const Mesh *mesh) {
     Tris o = {0};
@@ -231,7 +229,7 @@ PhThing *thing_broken(Mem *m, const PhAsset *a, const PhMade *made, unsigned thr
 }
 
 PhBody thing_body(Mem *m, const PhThing *t, const char *name, DPose at) {
-    PhBody b = body_new(m, name, &t->shapes, &t->heft, at);
+    PhBody b = phbody_new(m, name, &t->shapes, &t->heft, at);
     b.friction = t->stuff.friction; b.bounce = t->stuff.bounce;
     D3 size = dsub(t->hi, t->lo);
     // Round things of any size are stopped alike.
@@ -307,4 +305,13 @@ const PhThing *thing_kept(Mem *m, PhThings *kept, const PhAsset *a, const PhMade
     const PhThing *t = broken ? thing_broken(m, a, made, threads) : thing_of(m, a, made, threads);
     PUSH(m, *kept, (PhKept){a, *made, broken, t});
     return t;
+}
+PhTris phys_soup(Mem *m, const Mesh *mesh, const DPose *at) {
+    PhTris o = {0}; D33 r = at ? dq_mat(at->q) : D33_ONE;
+    SIZED(m, o, mesh->corners.n / 3);
+    for (size_t i = 0; i < o.n; i++) for (size_t k = 0; k < 3; k++) {
+        D3 p = wide(AT(mesh->at, mesh->corners.p[i * 3 + k]));
+        o.p[i].p[k] = at ? dadd(d33_on(&r, p), at->x) : p;
+    }
+    return o;
 }

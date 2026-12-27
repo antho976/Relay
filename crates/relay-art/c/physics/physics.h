@@ -4,20 +4,16 @@
 // Its lists are its own and grow in its `mem`; the pieces bodies are made of are shared and never changed. The same world gives the same
 // bytes on one thread and on many: only what meets is looked for by several.
 //
-//   World w = world_new(&mem, 1);
+//   World w = phworld_new(&mem, 1);
 //   PhThing *t = thing_of(&mem, &asset, &made, 1);
-//   size_t i = world_add(&w, thing_body(&mem, t, "crate", (DPose){DUP(2.), DQ_STILL}));
-//   world_settle(&w, 6.);                                  // w.bodies.p[i].at is where it came to rest
+//   size_t i = phworld_add(&w, thing_body(&mem, t, "crate", (DPose){DUP(2.), DQ_STILL}));
+//   phworld_settle(&w, 6.);                                  // w.bodies.p[i].at is where it came to rest
 #pragma once
 #include "physics/shape.h"
+#include "physics/stuff.h"
+#include "recipe/recipe.h"
+#include "rig/motion.h"
 #include "rig/rig.h"
-
-// ---- stuff.c: what things are made of, told by the words in a material's name
-typedef struct { const char *name; double density, friction, bounce, roll, thick; } PhStuff;   // roll: a share of a round thing's own radius; thick: of an open sheet
-enum { PHYS_STUFFS = 35 };
-extern const PhStuff phys_STUFFS[PHYS_STUFFS], phys_UNKNOWN;
-const PhStuff *phys_stuff_named(const char *name);          // NULL for none
-const PhStuff *phys_stuff_of(Mem *m, const char *name);     // the stuff a material's name speaks of; NULL for none
 
 // ---- world.c
 #define PH_SKIN 0.0006                                      // how far apart two surfaces at rest are held
@@ -51,12 +47,12 @@ typedef struct {
     D3 lo, hi;
 } PhBody;
 LIST(PhBody, PhBodies);
-PhBody body_new(Mem *m, const char *name, const Convexes *shapes, const Heft *heft, DPose at);
-PhBody body_fixed(Mem *m, const char *name, const Convexes *shapes, DPose at);
-static inline bool body_moves(const PhBody *b) { return b->mass > 0. && !b->gone; }
-double body_far(const PhBody *b);                           // how far it reaches from its middle
-double body_high(const PhBody *b);
-double body_low(const PhBody *b);
+PhBody phbody_new(Mem *m, const char *name, const Convexes *shapes, const Heft *heft, DPose at);
+PhBody phbody_fixed(Mem *m, const char *name, const Convexes *shapes, DPose at);
+static inline bool phbody_moves(const PhBody *b) { return b->mass > 0. && !b->gone; }
+double phbody_far(const PhBody *b);                           // how far it reaches from its middle
+double phbody_high(const PhBody *b);
+double phbody_low(const PhBody *b);
 
 #define PH_FREE ((D2){{-1e9, 1e9}})
 #define PH_LOCK ((D2){{0., 0.}})
@@ -122,22 +118,23 @@ typedef struct {
     PhHeards heard;
     struct WorldRoom *room;         // lists used again from step to step
 } World;
-World world_new(Mem *m, unsigned threads);
-World world_copy(Mem *m, const World *w);                   // to go on by itself, in memory of its own
-size_t world_add(World *w, PhBody b);
-void world_pass(World *w, size_t a, size_t b);              // two that never meet
-void world_wake(World *w, size_t i);
-bool world_rests(const World *w);
-void world_kick(World *w, size_t i, D3 push, D3 at);        // newton seconds, at a place
-void world_blast(World *w, D3 at, double speed, double reach);
-void world_step(World *w);
-Ids world_split(World *w, size_t i, Flags cut);             // a body whose cut bonds leave it in more than one lot becomes that many
-bool world_settle(World *w, double most);                   // until everything rests, or for `most` seconds: false
-double world_deepest(const World *w);
+World phworld_new(Mem *m, unsigned threads);
+World phworld_copy(Mem *m, const World *w);                   // to go on by itself, in memory of its own
+size_t phworld_add(World *w, PhBody b);
+void phworld_pass(World *w, size_t a, size_t b);              // two that never meet
+void phworld_wake(World *w, size_t i);
+bool phworld_rests(const World *w);
+void phworld_kick(World *w, size_t i, D3 push, D3 at);        // newton seconds, at a place
+void phworld_blast(World *w, D3 at, double speed, double reach);
+void phworld_step(World *w);
+Ids phworld_split(World *w, size_t i, Flags cut);             // a body whose cut bonds leave it in more than one lot becomes that many
+bool phworld_settle(World *w, double most);                   // until everything rests, or for `most` seconds: false
+double phworld_deepest(const World *w);
 typedef struct { size_t a, b; D3 at; } PhLean;
 LIST(PhLean, PhLeans);
-PhLeans world_leaning(Mem *m, const World *w);              // the bodies that touch, PH_FLOOR and up for what is none
-PhJoint world_joint(const World *w, size_t a, size_t b, DPose frame);     // at a place and turn in the world, as the bodies now stand
+PhLeans phworld_leaning(Mem *m, const World *w);              // the bodies that touch, PH_FLOOR and up for what is none
+double phworld_sunk(World *w, size_t i, const Ats *others);    // how far a body is in the floor, the ground or some others, at worst
+PhJoint phworld_joint(const World *w, size_t a, size_t b, DPose frame);     // at a place and turn in the world, as the bodies now stand
 
 // ---- thing.c: a built asset as a body
 /// An asset as built: `pieces` are what shatter() made of it, each a mesh about its own middle.
@@ -174,3 +171,54 @@ Tris thing_tris(Mem *m, const Mesh *mesh);                  // a mesh's triangle
 typedef struct { const PhAsset *a; PhMade made; bool broken; const PhThing *t; } PhKept;
 LIST(PhKept, PhThings);
 const PhThing *thing_kept(Mem *m, PhThings *kept, const PhAsset *a, const PhMade *made, bool broken, unsigned threads);
+
+// ---- flesh.c: a figure's body as bodies. Its own chains hang against these, and a ragdoll is made of them.
+/// One body of a figure, in its bone's own space.
+typedef struct {
+    size_t bone; const char *plain;         // its bone's name in Unreal's words
+    size_t parent;                          // the limb it hangs on, before it in the list; NO_BONE for none
+    Convex shape; Heft heft;
+    Ats bones;                              // all the bones that go with it, its own first
+    /// Where it hangs in the limb above: the joint's own axes in its bone's space, its first the one it bends about, its third along it.
+    /// And how far it goes about each, in radians.
+    Dq frame; D2 ang[3];
+} Limb;
+LIST(Limb, Limbs);
+/// The bodies of a figure, the ones that others hang on first. `f` is the figure without its hair (Figure::unhaired).
+Limbs flesh_limbs(Mem *m, const Figure *f);
+DPoses flesh_poses(Mem *m, const Joints *j, Pose p);                     // where a pose has every joint, in the figure's space
+static inline DPose flesh_pose(const Trs *t) { return (DPose){wide(t->t), dq_norm((Dq){{t->r.c[0], t->r.c[1], t->r.c[2], t->r.c[3]}})}; }
+static inline Trs flesh_trs(D3 x, Dq q) { return (Trs){thin(x), {{(float)q.c[0], (float)q.c[1], (float)q.c[2], (float)q.c[3]}}, {{1.f, 1.f, 1.f}}}; }
+/// Whether two bodies that no joint is between pass through each other: they lie `deep` in each other as the body stands, or hang on one piece of the back.
+bool flesh_pass(const Limbs *all, size_t a, size_t b, double deep);
+/// The same for an engine's own ragdoll, rounded as a file has it. A capsule: from, to, radius; a box: its middle and half sizes.
+typedef struct { const char *bone; bool capsule; D3 a, b; double radius, mass_kg; } FleshBody;
+LIST(FleshBody, FleshBodies);
+typedef struct { const char *bone, *on; Dq frame; D2 bend, side, twist; } FleshJoint;       // degrees
+LIST(FleshJoint, FleshJoints);
+typedef struct { FleshBodies bodies; FleshJoints joints; Pair2s pass; } FleshSaid;
+bool flesh_said(Mem *m, const Figure *f, FleshSaid *out);                // false: it has no two bodies
+double phys_round(double x, double by);                                  // to so many parts of one, and no -0
+
+// ---- what a clip has of all this. `struct Stage` and `struct Baked` are those rig.h speaks of.
+typedef struct { const char *name; const Mesh *mesh; } StageThing;       // of triangles
+LIST(StageThing, StageThings);
+/// What stands round a body in a clip; `loose`: those that are carried about (from 1). A clip's NULL is a floor at 0 and nothing on it.
+struct Stage { bool has_floor; float floor; StageThings things; Ats loose; };
+/// What struck what, for a sound, a spark, a puff of dust: metres a second as they met, and newton seconds.
+typedef struct { double t; D3 at; const char *bone, *on, *stuff[2]; double speed, push; } Struck;
+LIST(Struck, Strucks);
+typedef struct { const char *name; double t; size_t into; } BrokeUp;
+LIST(BrokeUp, BrokeUps);
+struct Baked {
+    bool has_from; float from[2];       // from when until when bodies fall and lie as they do, and no eye for a performance applies
+    Strucks hits; BrokeUps broke;
+    Words notes;                        // what came out otherwise than one would want it
+};
+/// What one would hear of all the blows: of those at one time and between the same two the strongest, of a landslide not each pebble.
+Strucks phys_loudest(Mem *m, Strucks all);
+
+// ---- ragdoll.c
+/// A clip handed over to weight (`c.ragdoll()`): from a moment on the body goes as it was going, struck or not, its muscles giving out,
+/// until it lies; or is staggered and comes back into the clip. `flesh` is the figure without its hair. False: `why`, and the clip as it was.
+bool phys_ragdoll(Mem *m, const Figure *f, const Figure *flesh, Clip *c, const RRagdoll *want, NearAsk near, const LevelAsk *level, unsigned threads, const char **why);

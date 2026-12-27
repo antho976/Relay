@@ -1,4 +1,4 @@
-#include "physics/physics.h"
+#include "physics/stuff.h"
 #include "star/letters.h"
 
 const PhStuff phys_UNKNOWN = {"unknown", 900., 0.5, 0.15, 0.02, 0.003};       // about as heavy as hard wood

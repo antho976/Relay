@@ -264,6 +264,72 @@ fn grounds() {
     println!("{} grounds, {near} near, {meets} met at an edge", soups.len());
 }
 
+// ---- figures
+fn figures() -> &'static Vec<(String, relay_art::rig::Figure)> {
+    static ALL: OnceLock<Vec<(String, relay_art::rig::Figure)>> = OnceLock::new();
+    ALL.get_or_init(|| {
+        let e = Engine::default();
+        let walk = "w = f.clip('Walk', loop=True)\nw.walk(speed=1.4)\n";
+        [
+            ("man", format!("f.human(kind='human', age=34, tris=6000)\nf.face('smile')\n{walk}s = f.clip('Still', 1.)\ns.key(0, 'head', (0, 0, 0))\ns.key(1, 'head', (30, 0, 0))\ns.key(0, 'upperarm_l', (0, 0, 0))\ns.key(.6, 'upperarm_l', (0, -80, 0))\n")),
+            ("ogre", format!("f.human(kind='ogre', tris=5000)\n{walk}")),
+            ("wolf", format!("f.beast('wolf', tris=6000)\nw = f.clip('Walk', loop=True)\nw.walk(speed=1.4)\n")),
+            ("post", "f.bone('root', at=[0,0,0])\nf.bone('arm', 'root', at=[0,0,.6])\nf.bone('tip', 'arm', at=[0,.1,1.3])\nf.add(solid.box((.6, .6, .5), at=(0, 0, .25)), 'Hide', bone='root')\nf.add(solid.box((.3, .3, .8), at=(0, 0, 1)), 'Hide', bone='arm')\nf.add(solid.ball(.2, at=(0, .1, 1.5), seg=12), 'Hide', bone='tip')\nc = f.clip('Bend', 1.)\nc.key(0, 'arm', (0, 0, 0))\nc.key(.5, 'arm', (40, 0, 0))\nc.key(1, 'arm', (0, 20, 0))\n".to_string()),
+        ].into_iter().filter(|(n, _)| wanted(n)).map(|(n, body)| {
+            let r = e.recipe("t.star", &format!("f = Figure('SK_X')\n{body}f.done()")).unwrap_or_else(|e| panic!("{n}: {e}"));
+            let mut f = (*e.figures(None, &r, &[]).unwrap_or_else(|e| panic!("{n}: {e}"))[0].figure).clone();
+            f.clips.iter_mut().for_each(|c| c.did.clear());
+            (n.to_string(), f)
+        }).collect()
+    })
+}
+
+#[test]
+fn bodies_of_figures() {
+    for (n, f) in figures() {
+        let mut odd = f.clone();
+        odd.name = "bare".into();
+        // Names nobody knows: by its size alone.
+        odd.joints.iter_mut().enumerate().for_each(|(i, j)| j.name = format!("b{i}"));
+        for f in [f, &odd] {
+            let (mut m, mut k) = (Mem::new(), Keep::default());
+            let c = k.figure(&f.unhaired());
+            let r = relay_art::physics::flesh::limbs(f);
+            same(&format!("{n}: limbs"), &limbs(&r), &climbs(&unsafe { flesh_limbs(&mut *m, &c) }));
+            let (r2, mut s) = (relay_art::physics::flesh::said(f), CSaid { bodies: rig::none(), joints: rig::none(), pass: rig::none() });
+            let is = unsafe { flesh_said(&mut *m, &c, &mut s) };
+            same(&format!("{n}: said"), &r2.as_ref().map(said).unwrap_or_default(), &if is { csaid(&s) } else { Bits::default() });
+            println!("{n}, {}: {} limbs, {} pairs pass", f.name, r.len(), s.pass.n);
+            assert!(r.len() > 1);
+        }
+    }
+}
+
+#[test]
+fn clips_let_go() {
+    use relay_art::physics::ragdoll::Ragdoll;
+    let base = Ragdoll { start: 0., push: O, at: None, fade: 0.45, only: None, back: None, seconds: None, strong: 1. };
+    let asks: Vec<(&str, Ragdoll)> = vec![
+        ("falls", Ragdoll { start: 0.5, push: [0.4, 2.2, 0.2], ..base.clone() }), ("sinks", base.clone()), ("braces", Ragdoll { start: 0.2, push: [0., -3., 0.], fade: 1.5, ..base.clone() }),
+        ("staggers", Ragdoll { start: 0.1, push: [0., 1.2, 0.], back: Some(0.7), ..base.clone() }), ("upper body", Ragdoll { start: 0.1, push: [0., 1.5, 0.], only: Some("spine_01".into()), back: Some(0.6), ..base.clone() }),
+        ("arm alone", Ragdoll { start: 0.2, only: Some("clavicle_l".into()), ..base.clone() }), ("head hit", Ragdoll { push: [5., 0., 3.], at: Some("head".into()), seconds: Some(0.8), strong: 3., ..base.clone() }),
+        ("kicked", Ragdoll { push: [30., 20., 9.], seconds: Some(1.5), ..base.clone() }), ("no bone", Ragdoll { only: Some("hans_l".into()), ..base.clone() }), ("no place", Ragdoll { push: [1., 0., 0.], at: Some("spine_99".into()), ..base.clone() }),
+        ("too late", Ragdoll { start: 400.25, ..base.clone() }), ("only tip", Ragdoll { only: Some("tip".into()), seconds: Some(1.), ..base.clone() }),
+    ];
+    let all: Vec<_> = figures().iter().flat_map(|f| f.1.clips.iter().map(move |c| (f, c))).flat_map(|x| asks.iter().map(move |a| (x, a))).collect();
+    let got: Vec<[usize; 3]> = all.par_iter().enumerate().map(|(i, (((n, f), c), (how, want)))| {
+        let mut c = (*c).clone();
+        if c.looped && how != &"too late" { c.looped = false }
+        // One of three falls on something, one where there is no floor.
+        if i % 3 == 1 { c.stage.put("SM_Table".into(), { let mut m = (asset("SM_Table").finished.mesh).clone(); m.transform(&Pose::new([0., 0.9, 0.], STILL).xf()); m }) }
+        if i % 7 == 3 && want.seconds.is_some() { c.stage.floor = None }
+        match let_go(&format!("{n}, {}, {how}", c.name), f, &c, want, 1 + i as u32 % 2) { Ok(r) => [r.frames.len(), r.physics.hits.len(), 0], Err(_) => [0, 0, 1] }
+    }).collect();
+    let s = |i: usize| got.iter().map(|g| g[i]).sum::<usize>();
+    println!("{} clips let go: {} frames, {} blows; {} refused in the same words", got.len() - s(2), s(0), s(1), s(2));
+    assert!(s(1) > 50 || std::env::var("PHYS").is_ok());
+}
+
 // ---- worlds
 fn block(size: V, density: f64) -> (Vec<Convex>, Heft) {
     let h = size.map(|x| x / 2.);
