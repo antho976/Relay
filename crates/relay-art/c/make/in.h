@@ -35,6 +35,10 @@ struct MakeTool {
     Flatwork flat;
     Fonts fonts;
     MakeTurns turns;
+    // Shown each asset as it is finished, before its files are written; NULL for nobody. By several threads at once, one asset each; the mesh
+    // is there only for the call. With it nothing is taken from the shelf, as only files lie there.
+    void (*seen)(void *of, const Mesh *finished, const RAssetRecipe *a);
+    void *seen_of;
     CallHelp help;                       // what a run of a recipe holds on to: `bounds` finds the tool by it
 };
 

@@ -51,7 +51,7 @@ static void make_some(void *of, size_t from, size_t to) {
         ShelfKey key = {{0}};
         bool kept = w->t->shelf.dir;
         if (kept) { Mem own; mem_open(&own); key = make_key(&own, o->a, &w->needs->files); mem_close(&own); }
-        if (kept && make_had(w->m, &w->t->shelf, &key, &o->files)) continue;
+        if (kept && !w->t->seen && make_had(w->m, &w->t->shelf, &key, &o->files)) continue;
         o->why = make_asset(w->t, w->m, o->a, w->needs, &o->files, &o->at);
         if (kept && !o->why && (make_now() - from_) * 1e3 >= w->t->shelf.worth) { Mem own; mem_open(&own); make_keep(&own, &w->t->shelf, &key, &o->files); mem_close(&own); }
     }
