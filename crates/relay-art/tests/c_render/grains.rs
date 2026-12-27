@@ -29,6 +29,7 @@ pub fn grains() {
         assert!(unsafe { grain_laid(&mut *m, &mut *shelf, png.as_ptr(), png.len(), metres, strength, 4, &mut b) });
         let of = Fine { laid: &b, coats };
         let g = unsafe { fine_grain(&of, 2.) };
+        crate::lists::told_grain(&format!("grain {i}"), &a, (&raw const g).cast());
         for j in 0..20_000 {
             let (uv, wide, tile) = ([r.by(-3., 3.), r.by(-3., 3.)], r.one() * r.by(0., 0.007), r.of(53) as u8);
             let mut o = c::GrainAdds { lean: [0.; 2], tone: 0., rough: 0., share: 0. };
@@ -38,6 +39,7 @@ pub fn grains() {
             same!(a.number_at(uv, coats), g.number.unwrap()(g.of, V2_(uv)), "which tile {i} at {j}");
         }
     }
+    crate::lists::told_tiles(&raw mut *shelf);
     unsafe { grain_close(&mut *shelf) };
     assert!(there > 100_000, "{there}");
 }
