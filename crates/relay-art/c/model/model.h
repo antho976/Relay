@@ -136,7 +136,7 @@ typedef enum {
     OP_GREEBLE, OP_FUSE, OP_HALVES, OP_REMESH, OP_MEND, OP_FIT, OP_TRIM, OP_FLAT, OP_OTHER, OP_KINDS
 } OpIs;
 /// What another part makes: whatever it knows it by, the shapes it works on, and what is to be told of it.
-typedef struct { const void *what; Shapes on; bool keeps_uv, levels; uint8_t level; } OpOther;
+typedef struct { const void *what; Shapes on; bool keeps_uv, levels, fine; uint8_t level; uint32_t usual; } OpOther;     // `fine`, `usual`: as `Makers` asks
 typedef struct {
     OpIs is;
     const Shape *of, *on;                   // what it works on, and what it is laid on, where a kind says so
@@ -159,6 +159,8 @@ Why model_work(Mem *mem, const Op *op, const ModelNeeds *needs, const Makers *by
 Why model_thinned(Mem *mem, const Shape *s, const Makers *by, size_t most, Mesh *out);
 void model_each(const Op *op, void (*f)(void *of, const Shape *s), void *of);
 bool model_keeps_uv(const Shape *s);                            // when nothing is said of them; else they are laid by the side a face looks to
+bool model_is_fine(const Shape *s);                             // for `Makers.fine` and `usual`, of a SHAPE_MODEL
+uint32_t model_usual(const Shape *s);
 bool model_own_sides(const Shape *s);                           // how many sides it has is its generator's choice
 bool model_at_level(Mem *mem, const Shape *s, uint8_t level, Shape *out);     // its `level`th sparser version; false: it has none
 

@@ -640,6 +640,14 @@ size_t order_chain(size_t tris, double out[4]) {
 }
 double order_screen(size_t k) { return round(ldexp(1., -(int)lower_n(k, 2000)) * 1e3) / 1e3; }
 
+Mesh finish_cube(Mem *mem, V3s at) {
+    static const uint32_t SIDES[24] = {0, 2, 3, 1, 4, 5, 7, 6, 0, 1, 5, 4, 2, 6, 7, 3, 0, 4, 6, 2, 1, 3, 7, 5};
+    Ids from = {0}, corners = {0};
+    for (uint32_t i = 0; i <= 6; i++) PUSH(mem, from, i * 4);
+    for (int i = 0; i < 24; i++) PUSH(mem, corners, SIDES[i]);
+    Mesh m = mesh_of_faces(mem, at, from, corners);
+    return mesh_triangulate(mem, &m);
+}
 bool order_round(Mem *mem, const Mesh *m, const char *how, Mesh *out) {
     Box3 b;
     if (!mesh_box(m, &b)) return false;
@@ -674,4 +682,101 @@ bool order_round(Mem *mem, const Mesh *m, const char *how, Mesh *out) {
     if (!hull_game(mem, at, &hull)) return false;
     *out = mesh_of_tris(mem, hull.at, hull.tris);
     return true;
+}
+
+// ---- a body as few convex pieces: cut in two where that saves most, until they lie close
+typedef struct { Body body; double over; } Piece;                // `over`: how much more its hull holds than it does
+LIST(Piece, Pieces);
+static double hull_of(Shop *s, Body b) { Body h = shop_hull(s, b); double v = shop_volume(s, h); shop_drop(s, h); return v; }
+static Piece piece_of(Shop *s, Body b) { double h = hull_of(s, b); return (Piece){b, h - shop_volume(s, b)}; }
+typedef struct { uint32_t k; double x; } Try;
+LIST(Try, Tries);
+typedef struct { Shop *shop; Body b; const Tries *all; Reals sum; } Trying;
+static D3 axis_of(uint32_t k) { return d3(k == 0, k == 1, k == 2); }
+static void tried(void *of, size_t from, size_t to) {
+    Trying *t = of;
+    for (size_t i = from; i < to; i++) {
+        Body half[2];
+        shop_split(t->shop, t->b, axis_of(AT(*t->all, i).k), AT(*t->all, i).x, half);
+        bool none = shop_empty(t->shop, half[0]) || shop_empty(t->shop, half[1]);
+        if (none) AT(t->sum, i) = NAN; else { double a = hull_of(t->shop, half[0]); AT(t->sum, i) = a + hull_of(t->shop, half[1]); }
+        shop_drop(t->shop, half[0]); shop_drop(t->shop, half[1]);
+    }
+}
+/// Where to cut: at its corners, and evenly.
+static Tries tries_of(Mem *mem, Shop *shop, Body b) {
+    D3 lo, hi;
+    Tries out = {0};
+    shop_box(shop, b, &lo, &hi);
+    V3s own = shop_points(shop, mem, b);
+    for (uint32_t k = 0; k < 3; k++) {
+        double l = lo.c[k], h = hi.c[k];
+        Keyeds order = {0}, spare = {0};
+        Reals at = {0};
+        for (size_t i = 0; i < own.n; i++) { double x = (double)AT(own, i).c[k]; if (x > l + (h - l) * 0.04 && x < h - (h - l) * 0.04) PUSH(mem, order, (Keyed){rising(x), (uint32_t)i}); }
+        sort_keyed(mem, &order, &spare, 1);
+        for (size_t i = 0; i < order.n; i++) { double x = (double)AT(own, AT(order, i).v).c[k]; if (!at.n || !(fabs(x - AT(at, at.n - 1)) < (h - l) * 0.05)) PUSH(mem, at, x); }
+        for (size_t i = 0, step = upper_n(at.n / 9, 1); i < at.n; i += step) PUSH(mem, out, (Try){k, AT(at, i)});
+        for (int i = 1; i < 6; i++) PUSH(mem, out, (Try){k, l + (h - l) * (double)i / 6.});
+    }
+    return out;
+}
+/// The body to cut, made whole where it is open: a trunk whose boughs were left out is where they were.
+static bool to_cut(Mem *mem, Shop *shop, const Mesh *m, unsigned threads, Body *out) {
+    Mesh light, whole_, thin;
+    const Mesh *of = m;
+    if (faces_of(m) > 1500 && !solid_fewer(mem, m, 1500, 0.f, &light)) of = &light;
+    if (!shop_body(shop, of, false, "it", out)) return true;
+    return !mended(mem, m, 0., 0., true, threads, &whole_) && !solid_fewer(mem, &whole_, 1500, 0.f, &thin) && !shop_body(shop, &thin, false, "it", out);
+}
+static Meshes cut_up(Mem *mem, Mem *own, Shop *shop, const Mesh *m, size_t most_, unsigned threads) {
+    Meshes out = {0};
+    Body body;
+    if (!to_cut(own, shop, m, threads, &body)) return out;
+    double all = hull_of(shop, body);
+    Bodies apart_ = shop_apart(shop, own, body);
+    Pieces parts = {0}, first = {0};
+    Keyeds order = {0}, spare = {0};
+    // Copies of small parts add nothing a body would feel.
+    for (size_t i = 0; i < apart_.n; i++) { Piece p = piece_of(shop, AT(apart_, i)); double h = hull_of(shop, p.body); if (!(h > all * 1e-4)) continue; PUSH(own, order, (Keyed){~rising(h), (uint32_t)first.n}); PUSH(own, first, p); }
+    sort_keyed(own, &order, &spare, 1);
+    for (size_t i = 0; i < order.n && i < most_; i++) PUSH(own, parts, AT(first, AT(order, i).v));
+    while (parts.n && parts.n < most_) {
+        size_t i = 0;
+        for (size_t j = 1; j < parts.n; j++) if (rising(AT(parts, j).over) >= rising(AT(parts, i).over)) i = j;
+        if (AT(parts, i).over < all * 0.012) break;
+        Body b = AT(parts, i).body, half[2];
+        Tries tries = tries_of(own, shop, b);
+        Trying t = {.shop = shop, .b = b, .all = &tries};
+        SIZED(own, t.sum, tries.n);
+        share(tries.n, 1, threads, tried, &t);
+        size_t best = SIZE_MAX;
+        for (size_t j = 0; j < tries.n; j++) {
+            if (isnan(AT(t.sum, j))) continue;
+            if (best == SIZE_MAX) { best = j; continue; }
+            uint64_t a = rising(AT(t.sum, j)), c = rising(AT(t.sum, best));
+            const Try *x = &AT(tries, j), *y = &AT(tries, best);
+            if (a < c || (a == c && (x->k < y->k || (x->k == y->k && rising(x->x) < rising(y->x))))) best = j;
+        }
+        if (best == SIZE_MAX) break;
+        shop_split(shop, b, axis_of(AT(tries, best).k), AT(tries, best).x, half);
+        for (size_t j = i; j + 1 < parts.n; j++) { Piece p = AT(parts, j + 1); AT(parts, j) = p; }
+        parts.n--;
+        for (int j = 0; j < 2; j++) PUSH(own, parts, piece_of(shop, half[j]));
+    }
+    for (size_t i = 0; i < parts.n; i++) { Hull h; if (hull_game(own, shop_points(shop, own, AT(parts, i).body), &h)) PUSH(mem, out, mesh_of_tris(mem, h.at, h.tris)); }
+    return out;
+}
+Meshes order_convex(Mem *mem, const Mesh *m, size_t most_, unsigned threads) {
+    Mem own;
+    mem_open(&own);
+    Shop *shop = shop_open(&own, threads);
+    Meshes out = cut_up(mem, &own, shop, m, most_, threads);
+    shop_close(shop);
+    mem_close(&own);
+    if (out.n) return out;
+    size_t n;
+    Mesh *all = hull_pieces(mem, m, threads, &n);
+    for (size_t i = 0; i < n; i++) PUSH(mem, out, all[i]);
+    return out;
 }

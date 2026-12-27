@@ -85,6 +85,9 @@ bool model_keeps_uv(const Shape *s) {
     while (s->is == SHAPE_MOVED || s->is == SHAPE_SMOOTH || s->is == SHAPE_FEWER) s = s->of;
     return s->is == SHAPE_MODEL ? step_keeps(s->other) : s->is == SHAPE_CLOTH;       // cloth keeps those of its flat pattern
 }
+static const OpOther *others(const Shape *s) { const Op *op = s->is == SHAPE_MODEL ? s->other : NULL; return op && op->is == OP_OTHER ? &op->other : NULL; }
+bool model_is_fine(const Shape *s) { const OpOther *o = others(s); return o && o->fine; }
+uint32_t model_usual(const Shape *s) { const OpOther *o = others(s); return o ? o->usual : 0; }
 bool model_own_sides(const Shape *s) {
     while (s->is == SHAPE_MOVED) s = s->of;
     if (s->is != SHAPE_MODEL) return false;

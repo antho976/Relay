@@ -34,6 +34,7 @@ Why place_copies(Mem *mem, const Mesh *of, size_t n, Puts at, unsigned threads, 
     Putting p = {mem, own, at.p, to};
     share(at.n, all / (at.n + 1) > 4096 ? 1 : 16, threads, put_some, &p);
     *out = form_joined(mem, to, at.n);
+    if (!out->from.n) PUSH(mem, out->from, 0u);
     return NULL;
 }
 Xf place_standing(V3 at, V3 n, float turn, float scale) {
