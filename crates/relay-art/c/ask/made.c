@@ -2,6 +2,8 @@
 #include "make/in.h"
 #include "ask/made.h"
 #include "level/made.h"
+#include "make/figure.h"
+#include "shown/draft.h"
 #include "view/asset.h"
 #include "view/folder.h"
 
@@ -100,7 +102,30 @@ static bool mesh(void *of, Mem *m, const char *root, void **keep, const RRecipe 
     return b && (is || !w.message.n || wrongly(m, &w, wrong));
 }
 static void over(void *keep) { level_made_done(keep); }
-AskMaker ask_maker(MakeTool *t) { return (AskMaker){.of = t, .shelf = &t->tiles, .recipe = recipe, .asset = asset, .tile = tile, .level = level, .mesh = mesh, .over = over}; }
+static bool figure(void *of, Mem *m, const char *root, void **keep, const RRecipe *r, const AskBody *ask, AskFigure *out, AskWrong *wrong) {
+    MakeNeeds *needs = *keep;
+    const RFigureRecipe *is = NULL;
+    MakeWrong w = {0};
+    *out = (AskFigure){0};
+    for (size_t i = 0; i < r->figures.n && !is; i++) if (recipe_is(r->figures.p[i].name, ask->name)) is = &r->figures.p[i];
+    if (!is) { *wrong = (AskWrong){.message = make_say(m, "the recipe has no figure named %s", ask->name)}; return false; }
+    if (!needs) {
+        MakeTool *t = of;
+        RSpan at = {0};
+        *keep = needs = NEW(m, MakeNeeds, {0});
+        make_needs(needs, t, t->threads);
+        Why why = make_files(m, root, &r->files, &needs->files, &at);
+        if (why) { *wrong = (AskWrong){at.line, at.col, why, NULL}; return false; }
+        make_cloths(needs, call_store_of(r));
+    }
+    out->is = fig_room(m);
+    if (is->texture) out->asked = is->texture->size;
+    if (make_figure_of(needs, m, shown_told(m, is, ask->small, ask->shown, &out->draft), &ask->want, out->is, &out->maps, &out->unmade, &w)) return true;
+    *wrong = (AskWrong){w.line, w.col, w.message, w.fix};
+    return false;
+}
+static void dressed(void *keep) { make_needs_done(keep); }
+AskMaker ask_maker(MakeTool *t) { return (AskMaker){.of = t, .shelf = &t->tiles, .recipe = recipe, .asset = asset, .tile = tile, .level = level, .mesh = mesh, .over = over, .figure = figure, .dressed = dressed}; }
 
 const char *ask_viewed(Mem *m, const Json *req, void **asked) {
     ViewAsk *a = NEW(m, ViewAsk, {0});

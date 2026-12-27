@@ -83,6 +83,7 @@ static bool tile(void *of, Mem *m, const RTile *t, uint32_t most_, AskTile *out)
 }
 static bool level(void *of, Mem *m, const char *root, void **keep, const RRecipe *r, LevelAll *out, AskWrong *w) { const DutyAsk *k = of; return k->plain.level(k->plain.of, m, root, keep, r, out, w); }
 static bool mesh(void *of, Mem *m, const char *root, void **keep, const RRecipe *r, Text name, const Mesh **out, AskWrong *w) { const DutyAsk *k = of; return k->plain.mesh(k->plain.of, m, root, keep, r, name, out, w); }
+static bool figure(void *of, Mem *m, const char *root, void **keep, const RRecipe *r, const AskBody *ask, AskFigure *out, AskWrong *w) { const DutyAsk *k = of; return k->plain.figure(k->plain.of, m, root, keep, r, ask, out, w); }
 /// ffmpeg writes in a folder of the worktree for a moment, made only once there is a film.
 static FilmCame film(void *of, Mem *m, const FilmOf *f, const char *codec, const char *const *how, const char *end, Bytes *out, const char **why) {
     const Duty *a = of;
@@ -93,7 +94,7 @@ static FilmCame film(void *of, Mem *m, const FilmOf *f, const char *codec, const
 static bool ends(void *of) { return !duty_goes_on(of); }
 DutyAsk *duty_ask(Duty *a) {
     DutyAsk *k = NEW(a->m, DutyAsk, {.a = a, .plain = ask_maker(a->tool), .film = {.of = a, .through = film}});
-    k->maker = (AskMaker){.of = k, .shelf = k->plain.shelf, .recipe = recipe, .asset = asset, .tile = tile, .level = level, .mesh = mesh, .over = k->plain.over};
+    k->maker = (AskMaker){.of = k, .shelf = k->plain.shelf, .recipe = recipe, .asset = asset, .tile = tile, .level = level, .mesh = mesh, .over = k->plain.over, .figure = figure, .dressed = k->plain.dressed};
     k->tool = (AskTool){.root = a->root, .maker = &k->maker, .film = &k->film, .threads = a->tool->threads, .stop = {.stop = ends, .of = a}};
     return k;
 }

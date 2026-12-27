@@ -2,6 +2,7 @@
 // whoever has another way hands in that.
 #pragma once
 #include "file/bytes.h"
+#include "fig/ask.h"
 #include "level/level.h"
 #include "make/make.h"
 #include "recipe/recipe.h"
@@ -11,6 +12,11 @@
 typedef struct { uint32_t line, col; const char *message, *fix; } AskWrong;
 /// A tile's pictures as files: colour, normal, roughness, light; empty where it has none. `grain`: the picture of its fine tiles.
 typedef struct { Bytes maps[4], grain; float strength; } AskTile;
+/// A figure of a recipe for a picture. `small`: for a quick look; `shown`: 0, or all of it is seen so many pixels large.
+typedef struct { const char *name; bool small; uint32_t shown; FigWant want; } AskBody;
+/// As it was made (its words are c/rig's), what it is painted with, the clips left out of it, and whether its cloth fell as a coarser sheet.
+/// `asked`: the size its paint is said to have; 0: it has none.
+typedef struct { struct Figure *is; FigMaps maps; FigNotes unmade; bool draft; uint32_t asked; } AskFigure;
 typedef struct {
     void *of;
     void *shelf;                                 // a GrainShelf
@@ -24,6 +30,9 @@ typedef struct {
     bool (*level)(void *of, Mem *m, const char *root, void **keep, const RRecipe *r, LevelAll *out, AskWrong *wrong);
     bool (*mesh)(void *of, Mem *m, const char *root, void **keep, const RRecipe *r, Text name, const Mesh **out, AskWrong *wrong);
     void (*over)(void *keep);
+    /// `keep`: NULL at first; what a recipe's figures are made with, of which they have parts, until `dressed`.
+    bool (*figure)(void *of, Mem *m, const char *root, void **keep, const RRecipe *r, const AskBody *ask, AskFigure *out, AskWrong *wrong);
+    void (*dressed)(void *keep);
 } AskMaker;
 AskMaker ask_maker(MakeTool *t);
 
