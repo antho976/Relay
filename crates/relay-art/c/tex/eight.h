@@ -33,7 +33,7 @@ HOT void store8(const F8 *from, float *to) { memcpy(to, from, sizeof *from); }
         for (; i < n_; i++) { float v = x_[i]; x_[i] = (with1); } } while (0)
 /// Rust's clamp, min and max of eights: what is no number stays one in a clamp, and loses in the others.
 #define WITHIN8(x, lo, hi) ({ F8 w_ = (x); PICK(w_ < (lo), ALL8(lo), PICK(w_ > (hi), ALL8(hi), w_)); })
-#define MOST8(a, b) ({ F8 p_ = (a), q_ = (b); PICK((q_ > p_) | (p_ != p_), q_, p_); })
-#define LEAST8(a, b) ({ F8 p_ = (a), q_ = (b); PICK((q_ < p_) | (p_ != p_), q_, p_); })
-/// The same against a number written in the code: of two noughts that one.
+#define MOST8(a, b) ({ F8 p_ = (a), q_ = (b); PICK((p_ > q_) | (q_ != q_), p_, q_); })
+#define LEAST8(a, b) ({ F8 p_ = (a), q_ = (b); PICK((p_ < q_) | (q_ != q_), p_, q_); })
+/// The same against a number written in the code.
 #define AT_LEAST8(x, k) ({ F8 p_ = (x); PICK(p_ > (k), p_, ALL8(k)); })

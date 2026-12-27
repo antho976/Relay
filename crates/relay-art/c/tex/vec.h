@@ -22,10 +22,10 @@ static inline V3 v_mul(V3 a, float k) { return v3(a.c[0] * k, a.c[1] * k, a.c[2]
 static inline float v_dot(V3 a, V3 b) { return a.c[0] * b.c[0] + a.c[1] * b.c[1] + a.c[2] * b.c[2]; }
 static inline float v_len(V3 a) { return sqrtf(v_dot(a, a)); }
 
-/// min and max as the Rust's come out: what is no number loses, and of two noughts the first stays.
-static inline float fleast(float a, float b) { return b < a || a != a ? b : a; }
-static inline float fmost(float a, float b) { return b > a || a != a ? b : a; }
-/// The same against a number that is written in the code: of two noughts that one stays.
+/// min and max as the Rust's come out: what is no number loses, and of two noughts (0 and -0) the second is taken.
+static inline float fleast(float a, float b) { return a < b || b != b ? a : b; }
+static inline float fmost(float a, float b) { return a > b || b != b ? a : b; }
+/// The same against a number that is written in the code.
 static inline float at_least(float x, float k) { return x > k ? x : k; }
 static inline float at_most(float x, float k) { return x < k ? x : k; }
 static inline float fwithin(float x, float lo, float hi) { return x < lo ? lo : x > hi ? hi : x; }
