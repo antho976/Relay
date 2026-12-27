@@ -75,6 +75,7 @@ What planted bugs showed (27 Dec): reading a freed list and reading leftovers in
 | mesh: points and faces, weld, triangles, edges, report, winding, the four trees | 2,870, and 1,080 of earcutr | mesh/, base/vec, base/sort | 862 meshes of the recipes (14.5 million faces), and made up ones: 24 million answers, bit for bit | clean | weld 53 to 88 %, trees 63 to 107 %, nearest 92 to 106 %, rays 80 to 89 %, wide rays 97 to 111 % |
 | star: the recipe language | crates starlark, starlark_syntax | star/ | 96 recipes (stand-ins for the tool's calls), 1,214 small programs, 200,000 made or spoilt: the same but for what tests/c_star.rs names and counts | clean | saint.star 79 %, sculpt.star 106 % (0.1 ms), the other 16 recipes less than the Rust, a loop-heavy program 111 % |
 | recipe, call: what a recipe says, and what it can call (starlib, star_physics, _solid, _model, _tex, _vehicle, _room, _world; `eval`; the cache's keys) | 7,280, and what they use of world, tex, room, vehicle | recipe/, call/, other/blake3 | the finished recipe, settled and not, as `{:?}`, as JSON and its keys: 68 of the repository's 96 recipes (21 want Figure, 7 tex.cover), 3,741 quoted or made ones, 52 written for it; 94,935 wrong uses the same words and place | clean | one thread about 70 % of the Rust's time; eight 107 % at best on a busy machine (81 to 243 %): to be read again on a quiet one |
+| solid: shapes, solids cut and joined, bevels, fewer triangles, hulls, sculpting, what broke, burst or was spilled | 4,775, and what is reached of manifold-rust (69,000) | solid/, other/meshoptimizer | every shape of the recipes this part makes itself (2,923 there are; cloth, bodies, files and models are not of it), all 24 sculptings whole; made up: 20,000 cuts and bevels, 3,000 shops of bodies, 6,000 grids, 6,000 steps, 4,000 thinnings, 900 sculptings, 600 hulls, 6,000 broken, burst or spilled: bit for bit | clean | one thread 43 to 108 % of the Rust's time (sculptings 74 %), eight threads 43 to 108 % (sculptings 70 %); a cut of twice 5,000 triangles into 575,000 69 % |
 
 Where mesh is not the Rust, on purpose: a mesh with places that are not there is refused by `mesh_wrong` (the Rust stops at it); a face of
 five corners or more whose corners are no numbers is cut as a fan (the Rust's cutter stops); a point as far off as cells can be
@@ -85,6 +86,14 @@ Rust's bytecode); of several names equally near a misspelt one, "did you mean" t
 from a hash table's). A call that is not in C yet ends the recipe with "not in C yet: " and its name. What a call asks of paints, rooms,
 fonts and the like is handed in (`CallHelp` in call/call.h). When stuff/ is here, `stuff_like` answers one of those, and
 `water_settle` and `stuff_settle` take the place of `water` and `made_of` in call/settle.c, which are the same rules written twice.
+
+Where solid is not the Rust, on purpose: solids are cut by a port of the crate manifold-rust, not by the C++ Manifold it was itself ported
+from (the crate's notes tell of places where the two do not give the same triangles). Where the crate or the Rust stops, or never comes
+back, there is an answer: a cut that comes to a place that is not there, a body with a place that is no number (sculpting it: "nothing is
+left of it"), something to burst so large that a length squared is no number any more, a shape with no point, no step or no side. A net's
+area and room are summed one after another (the Rust's sum is by threads, and differs in the last bits of a double before it is made a
+float). `net_thin` cuts a mesh that is not all triangles into them first. What other parts make or know is handed in: `Makers` in solid.h
+(cloth, bodies, openwork, models, files that were read) and `SculptNeeds.numbers` in sculpt.h (the paint's fields at a net's points).
 
 ## Later (ideas, not now)
 - `Bvh::ray` and `meets` given `f32::MAX` as the limit go through the whole tree where nothing is met: a box that is missed is
