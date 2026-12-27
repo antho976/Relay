@@ -45,7 +45,7 @@ int main(int argc, char **argv) {
         Mem m;
         mem_open(&m);
         Bytes out[3];
-        bad += !effect_numbers(&m, &a, (Steps){steps, 2, 2}, 2, 16, 0.16f, on, &all, 4, out);
+        bad += !effect_numbers(&m, &a, (PlumeSteps){steps, 2, 2}, 2, 16, 0.16f, on, &all, 4, out);
         for (int i = 0; i < 3; i++) more(out[i].p, out[i].n);
         mem_close(&m);
     } else {
@@ -76,7 +76,7 @@ int main(int argc, char **argv) {
         Bytes out[3];
         EffectAsk a = asked("dust");
         size_t steps[] = {1};
-        bad += effect_numbers(&m, &a, (Steps){steps, 1, 1}, 0, 16, 0.f, on, NULL, 1, out) || effect_numbers(&m, &a, (Steps){steps, 1, 1}, 1, 18, 0.f, on, NULL, 1, out);
+        bad += effect_numbers(&m, &a, (PlumeSteps){steps, 1, 1}, 0, 16, 0.f, on, NULL, 1, out) || effect_numbers(&m, &a, (PlumeSteps){steps, 1, 1}, 1, 18, 0.f, on, NULL, 1, out);
         mem_close(&m);
     }
     printf("%zu bytes, %zu bad, %016llx\n", many, bad, (unsigned long long)sum);
