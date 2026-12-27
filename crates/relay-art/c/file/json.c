@@ -147,7 +147,7 @@ static bool text(Read *r, const char **out, size_t *len) {
         if (c == '"' && same) { *out = (const char *)r->p + from; *len = run; break; }
         bytes_put(r->m, &r->plain, r->p + from, run);
         if (c == '"') {
-            char *keep = room(r->m, &r->room, r->plain.n);
+            char *keep = file_room(r->m, &r->room, r->plain.n);
             if (r->plain.n) memcpy(keep, r->plain.p, r->plain.n);
             *out = keep;
             *len = r->plain.n;
@@ -198,7 +198,7 @@ static bool number(Read *r, size_t from, Json *out) {
     while (is_digit(next(r))) r->at++;
     // An exponent is kept with a small e and its sign.
     size_t head = e - from, tail = r->at - power;
-    char *keep = room(r->m, &r->room, head + 2 + tail);
+    char *keep = file_room(r->m, &r->room, head + 2 + tail);
     memcpy(keep, r->p + from, head);
     keep[head] = 'e';
     keep[head + 1] = sign;
@@ -239,7 +239,7 @@ static void object(Read *r, size_t from, Json *out) {
     if (n >= UINT32_MAX / 4) give_up("an object of a thousand million keys");
     JsonPair *pairs;
     if (n <= FEW) {
-        pairs = room(r->m, &r->room, n * sizeof *pairs);
+        pairs = file_room(r->m, &r->room, n * sizeof *pairs);
         for (size_t i = 0; i < n; i++) {
             size_t k = 0;
             while (k < kept && !same_key(&pairs[k], said[i].key, said[i].len)) k++;
@@ -249,7 +249,7 @@ static void object(Read *r, size_t from, Json *out) {
         unsigned log = 6;
         while ((size_t)1 << log < 2 * n) log++;
         size_t table = sizeof(uint32_t) << log;
-        uint32_t *places = room(r->m, &r->room, table + n * sizeof *pairs);
+        uint32_t *places = file_room(r->m, &r->room, table + n * sizeof *pairs);
         pairs = (JsonPair *)(void *)((uint8_t *)places + table);
         for (size_t i = 0; i < n; i++) {
             uint32_t *at = seek(places, log, pairs, said[i].key, said[i].len);
@@ -374,7 +374,7 @@ static bool list(Read *r, Json *out) {
     out->kind = JSON_LIST;
     out->n = r->things.n - from;
     if (out->n) {
-        Json *keep = room(r->m, &r->room, out->n * sizeof *keep);
+        Json *keep = file_room(r->m, &r->room, out->n * sizeof *keep);
         memcpy(keep, r->things.p + from, out->n * sizeof *keep);
         out->list = keep;
     }

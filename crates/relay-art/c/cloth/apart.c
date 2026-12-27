@@ -40,7 +40,7 @@ struct Apart {
     Reals held_back, by;
 };
 
-void weights(D3 p, D3 a, D3 b, D3 c, double out[3]) {
+void cloth_weights(D3 p, D3 a, D3 b, D3 c, double out[3]) {
 #define GIVE(x, y, z) do { out[0] = (x); out[1] = (y); out[2] = (z); return; } while (0)
     D3 ab = dsub(b, a), ac = dsub(c, a), ap = dsub(p, a);
     double d1 = ddot(ab, ap), d2 = ddot(ac, ap);
@@ -87,7 +87,7 @@ static Meet meet(const Pair *p, D3s x) {
     D3 d;
     if (p->face) {
         double g[3];
-        weights(q[0], q[1], q[2], q[3], g);
+        cloth_weights(q[0], q[1], q[2], q[3], g);
         m.g[0] = 1.; m.g[1] = g[0]; m.g[2] = g[1]; m.g[3] = g[2];
         d = dsub(q[0], dadd(dadd(dmul(q[1], g[0]), dmul(q[2], g[1])), dmul(q[3], g[2])));
     } else {

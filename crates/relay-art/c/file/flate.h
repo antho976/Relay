@@ -5,7 +5,7 @@
 /// Unpacks a zlib stream until `len` bytes are there; false if it holds fewer, or is broken before then. What comes after them is
 /// not looked at, nor the stream's own sum: as the Rust's reader has it. `to` has room for `len` bytes and SPARE more.
 enum { SPARE = 32 };
-bool unpack(const uint8_t *p, size_t n, uint8_t *to, size_t len, Wrong *w);
+bool file_unpack(const uint8_t *p, size_t n, uint8_t *to, size_t len, Wrong *w);
 /// The most bytes a stream of `n` can hold: 258 for two bits.
 static inline uint64_t unpack_most(uint64_t n) { return n > UINT64_MAX / 2048 ? UINT64_MAX : (n + 1) * 1032; }
 
@@ -16,8 +16,8 @@ void pack_row(Pack *k, const uint8_t *p, size_t n);
 void pack_close(Pack *k);
 
 /// adler32 of more bytes; the first is asked with 1.
-uint32_t adler(uint32_t sum, const uint8_t *p, size_t n);
+uint32_t file_adler(uint32_t sum, const uint8_t *p, size_t n);
 /// The sum PNG chunks end with, by tables worked out once for a file.
 typedef struct { uint32_t t[16][256]; } Crc;
 void crc_open(Crc *c);
-uint32_t crc(const Crc *c, uint32_t sum, const uint8_t *p, size_t n);   // the first is asked with 0
+uint32_t file_crc(const Crc *c, uint32_t sum, const uint8_t *p, size_t n);   // the first is asked with 0

@@ -57,7 +57,7 @@ static bool stands_in(Lex *l) {
         if (l->levels.n >= l->s->rules.nest) return lex_wrong(l, l->from, l->at, "too many blocks within each other", (Text){0});
         if (l->levels.n == l->levels.cap) {
             size_t want = l->levels.cap ? l->levels.cap * 2 : 16;
-            int64_t *q = room(l->s, want * 8);
+            int64_t *q = star_in_room(l->s, want * 8);
             if (l->levels.n) memcpy(q, l->levels.at, l->levels.n * 8);
             l->levels.at = q; l->levels.cap = want;
         }
@@ -77,7 +77,7 @@ static bool escaped(const Lex *l, size_t *p, int least, int most, uint32_t base,
         const char *q = l->t + *p;
         if (*p >= l->n) { if (n >= least) break; return false; }
         uint32_t v = *q >= '0' && *q <= '9' ? (uint32_t)(*q - '0') : (*q | 32) >= 'a' && (*q | 32) <= 'f' ? (uint32_t)((*q | 32) - 'a') + 10 : 99;
-        if (v >= base) { if (n >= least) break; letter(&q, l->t + l->n); *p = (size_t)(q - l->t); return false; }
+        if (v >= base) { if (n >= least) break; star_in_letter(&q, l->t + l->n); *p = (size_t)(q - l->t); return false; }
         *c = *c * base + v; n++; ++*p;
     }
     return *c < 0x110000 && (*c < 0xD800 || *c > 0xDFFF);
@@ -92,7 +92,7 @@ static bool escape(const Lex *l, size_t *p, Buf *b, bool bytes) {
     if (c == '\r') {
         ++*p;
         if (*p >= l->n) return false;
-        q = l->t + *p; u = letter(&q, l->t + l->n);
+        q = l->t + *p; u = star_in_letter(&q, l->t + l->n);
         *p = (size_t)(q - l->t);
         return u == '\n';
     }
@@ -109,7 +109,7 @@ static bool escape(const Lex *l, size_t *p, Buf *b, bool bytes) {
         return true;
     }
     put_c(b, '\\');
-    q = l->t + *p; put_letter(b, letter(&q, l->t + l->n));
+    q = l->t + *p; put_letter(b, star_in_letter(&q, l->t + l->n));
     *p = (size_t)(q - l->t);
     return true;
 }
@@ -135,7 +135,7 @@ static bool lex_text(Lex *l, Tok *o, bool raw, bool bytes) {
         l->at = end;
         return !l->s->failed;
     }
-    put(&b, l->t + begin, p - begin);
+    star_in_put(&b, l->t + begin, p - begin);
     size_t less = 0;
     while (p < l->n) {
         char c = l->t[p++];
@@ -157,7 +157,7 @@ static bool lex_text(Lex *l, Tok *o, bool raw, bool bytes) {
         if (c != '\\') { put_c(&b, c); continue; }
         if (raw) {
             if (p >= l->n) break;
-            const char *q = l->t + p; uint32_t u = letter(&q, l->t + l->n);
+            const char *q = l->t + p; uint32_t u = star_in_letter(&q, l->t + l->n);
             if (u != '\'' && u != '"') put_c(&b, '\\');
             put_letter(&b, u);
             p = (size_t)(q - l->t);
@@ -195,7 +195,7 @@ static bool lex_filled(Lex *l, Tok *o) {
         } else if (c == '\\') {
             same_ = 0;
             if (p >= l->n) { put_c(&b, '\\'); continue; }
-            const char *q = l->t + p; uint32_t u = letter(&q, l->t + l->n);
+            const char *q = l->t + p; uint32_t u = star_in_letter(&q, l->t + l->n);
             if (u != (uint8_t)f->quote) put_c(&b, '\\');
             put_letter(&b, u);
             p = (size_t)(q - l->t);
@@ -301,7 +301,7 @@ static bool lex(Lex *l, Tok *o) {
                 if (l->n_filled >= l->s->rules.nest) return lex_wrong(l, l->from, l->at, "too many f-strings within each other", (Text){0});
                 if (l->n_filled == l->cap_filled) {
                     size_t want = l->cap_filled ? l->cap_filled * 2 : 4;
-                    Filled *q = room(l->s, want * sizeof *q);
+                    Filled *q = star_in_room(l->s, want * sizeof *q);
                     if (l->n_filled) memcpy(q, l->filled, l->n_filled * sizeof *q);
                     l->filled = q; l->cap_filled = want;
                 }
@@ -325,7 +325,7 @@ static bool lex(Lex *l, Tok *o) {
     }
     if (!len) {
         const char *q = t + p;
-        letter(&q, t + n);
+        star_in_letter(&q, t + n);
         l->at = (size_t)(q - t);
         return lex_wrong(l, p, l->at, "invalid input `", (Text){t + p, l->at - p});
     }
@@ -350,10 +350,10 @@ static bool lex(Lex *l, Tok *o) {
 // ---- the tree
 typedef struct { Star *s; Lex lex; Tok now; bool lost; uint32_t end, nest; StarWrong *soft; } Read;     // lost: the lexer told a mistake
 
-Node *node_new(Star *s, uint32_t kind, uint32_t from, uint32_t to) { Node *n = room(s, sizeof *n); n->kind = (uint8_t)kind; n->from = from; n->to = to; return n; }
+Node *node_new(Star *s, uint32_t kind, uint32_t from, uint32_t to) { Node *n = star_in_room(s, sizeof *n); n->kind = (uint8_t)kind; n->from = from; n->to = to; return n; }
 void node_add(Star *s, Node *n, Node *kid) {
     if (!n->n || (n->n >= 4 && !(n->n & (n->n - 1)))) {
-        Node **k = room(s, (n->n ? n->n * 2 : 4) * sizeof *k);
+        Node **k = star_in_room(s, (n->n ? n->n * 2 : 4) * sizeof *k);
         if (n->n) memcpy(k, n->kids, n->n * sizeof *k);
         n->kids = k;
     }
@@ -872,7 +872,7 @@ static Node *stmt(Read *r) {
     r->nest--;
     return n;
 }
-Node *parse(Star *s, StarWrong *wrong_too) {
+Node *star_in_parse(Star *s, StarWrong *wrong_too) {
     Read r = {.s = s, .lex = {.s = s, .t = s->text.p, .n = s->text.n}, .soft = wrong_too};
     if (!good_text(s->text.p, s->text.n) || s->text.n >= UINT32_MAX) { fail_at(s, 0, 0, "Parse error: the text is not UTF-8, or too long"); return NULL; }
     if (!stands_in(&r.lex)) return NULL;

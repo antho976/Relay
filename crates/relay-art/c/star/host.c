@@ -4,13 +4,13 @@
 // ---- the nearest name
 static size_t distance(Star *s, Text a, Text b) {
     const char *p, *end = b.p + b.n; size_t n = 0, m = 0;
-    if (!afford(s, b.n + 1, 16)) return SIZE_MAX;
-    uint32_t *y = room(s, (b.n + 1) * 4), before = 0; size_t *row = room(s, (b.n + 1) * 8), *last = room(s, (b.n + 1) * 8), *next = room(s, (b.n + 1) * 8);
-    for (p = b.p; p < end;) y[n++] = letter(&p, end);
+    if (!star_in_afford(s, b.n + 1, 16)) return SIZE_MAX;
+    uint32_t *y = star_in_room(s, (b.n + 1) * 4), before = 0; size_t *row = star_in_room(s, (b.n + 1) * 8), *last = star_in_room(s, (b.n + 1) * 8), *next = star_in_room(s, (b.n + 1) * 8);
+    for (p = b.p; p < end;) y[n++] = star_in_letter(&p, end);
     for (size_t j = 0; j <= n; j++) row[j] = j;
     end = a.p + a.n;
     for (p = a.p; p < end; m++) {
-        uint32_t c = letter(&p, end);
+        uint32_t c = star_in_letter(&p, end);
         next[0] = m + 1;
         for (size_t j = 0; j < n; j++) {
             size_t d = row[j] + (c != y[j]);
@@ -22,7 +22,7 @@ static size_t distance(Star *s, Text a, Text b) {
         }
         size_t *was = last; last = row; row = next; next = was;
         before = c;
-        if (!tock(s, 1 + n / 16)) return SIZE_MAX;
+        if (!star_in_tock(s, 1 + n / 16)) return SIZE_MAX;
     }
     return row[n];
 }
@@ -74,11 +74,11 @@ bool star_bind(Star *s, Bound *b, const char *fname, const char *const *names, s
     for (size_t i = 0; i < required; i++) if (!given(b->v[i]) || b->v[i].kind == V_NONE) { star_fail(s, "%s() needs `%s`", fname, names[i]); return false; }
     return true;
 }
-Val bound(const Bound *b, const char *name) {
+Val star_in_bound(const Bound *b, const char *name) {
     for (size_t i = 0; i < b->n; i++) if (!strcmp(b->names[i], name)) return b->v[i].kind == V_NONE ? UNSET : b->v[i];
     give_up("an option that the function does not have");
 }
-static const char *what_of(Star *s, const Bound *b, const char *name) { Buf o = {.s = s}; put_s(&o, b->fname); put_s(&o, "() `"); put_s(&o, name); put(&o, "`", 2); return o.p; }
+static const char *what_of(Star *s, const Bound *b, const char *name) { Buf o = {.s = s}; put_s(&o, b->fname); put_s(&o, "() `"); put_s(&o, name); star_in_put(&o, "`", 2); return o.p; }
 bool star_a_num(Star *s, Val v, const char *what, double *out) {
     if (v.kind == V_NUM && isnan(v.d)) star_fail(s, "%s is not a number (nan)", what);
     else if (v.kind == V_NUM) *out = v.d;
@@ -105,16 +105,16 @@ bool star_a_vec(Star *s, Val v, const char *what, double *out, size_t n) {
     for (size_t i = 0; i < n; i++) if (!star_a_num(s, p[i], what, &out[i])) return false;
     return true;
 }
-bool bound_num(Star *s, const Bound *b, const char *name, double *out) { Val v = bound(b, name); return !given(v) || star_a_num(s, v, what_of(s, b, name), out); }
-bool bound_nums(Star *s, const Bound *b, const char *name, double *out, size_t n) { Val v = bound(b, name); return !given(v) || star_a_vec(s, v, what_of(s, b, name), out, n); }
+bool bound_num(Star *s, const Bound *b, const char *name, double *out) { Val v = star_in_bound(b, name); return !given(v) || star_a_num(s, v, what_of(s, b, name), out); }
+bool bound_nums(Star *s, const Bound *b, const char *name, double *out, size_t n) { Val v = star_in_bound(b, name); return !given(v) || star_a_vec(s, v, what_of(s, b, name), out, n); }
 bool bound_text(Star *s, const Bound *b, const char *name, Text *out) {
-    Val v = bound(b, name);
+    Val v = star_in_bound(b, name);
     if (v.kind == V_TEXT) *out = text_of(v.text);
     else if (given(v)) star_fail(s, "%s should be text, not `%v`", what_of(s, b, name), v);
     return !s->failed;
 }
 bool bound_bool(Star *s, const Bound *b, const char *name, bool *out) {
-    Val v = bound(b, name);
+    Val v = star_in_bound(b, name);
     if (v.kind == V_BOOL) *out = v.b;
     else if (given(v)) star_fail(s, "%s should be True or False, not `%v`", what_of(s, b, name), v);
     return !s->failed;

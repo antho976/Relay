@@ -4,7 +4,7 @@
 #include "star/letters.h"
 
 // ---- letters
-uint32_t letter(const char **p, const char *end) {
+uint32_t star_in_letter(const char **p, const char *end) {
     const uint8_t *q = (const uint8_t *)*p;
     uint32_t c = *q;
     size_t n = c < 0x80 ? 1 : c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4;
@@ -19,7 +19,7 @@ static uint32_t letter_back(const char *start, const char **end) {
     const char *p = *end - 1;
     while (p > start && ((uint8_t)*p & 0xC0) == 0x80) p--;
     const char *q = p;
-    uint32_t c = letter(&q, *end);
+    uint32_t c = star_in_letter(&q, *end);
     *end = p;
     return c;
 }
@@ -62,8 +62,8 @@ static void put_lower(Buf *b, uint32_t c) { if (c < 0x80) put_c(b, (char)(c >= '
 
 // ---- texts as things
 Str *str_new(Star *s, size_t n) {
-    if (n >= 1 << 12 && !afford(s, n, 1)) return s->empty;
-    Str *t = room(s, sizeof *t + n);
+    if (n >= 1 << 12 && !star_in_afford(s, n, 1)) return s->empty;
+    Str *t = star_in_room(s, sizeof *t + n);
     t->n = n;
     return t;
 }
@@ -107,10 +107,10 @@ void put_repr(Buf *b, Text t) {
         // As much at once as needs no care.
         const char *q = p;
         while (q < end && (uint8_t)*q >= 0x20 && (uint8_t)*q < 0x7f && *q != '"' && *q != '\\') q++;
-        put(b, p, (size_t)(q - p));
+        star_in_put(b, p, (size_t)(q - p));
         if (q == end) break;
         p = q;
-        uint32_t c = letter(&p, end);
+        uint32_t c = star_in_letter(&p, end);
         if (c == '\n') put_s(b, "\\n");
         else if (c == '\r') put_s(b, "\\r");
         else if (c == '\t') put_s(b, "\\t");
@@ -139,7 +139,7 @@ static void put_debug_letter(Buf *b, uint32_t c, char quote) {
 }
 void put_debug(Buf *b, Text t) {
     put_c(b, '"');
-    for (const char *p = t.p, *end = t.p + t.n; p < end;) put_debug_letter(b, letter(&p, end), '"');
+    for (const char *p = t.p, *end = t.p + t.n; p < end;) put_debug_letter(b, star_in_letter(&p, end), '"');
     put_c(b, '"');
 }
 
@@ -154,7 +154,7 @@ static bool find_last(Star *s, Text in, Text what, size_t *at) {
     if (what.n > in.n) return false;
     for (size_t i = in.n - what.n + 1; i-- > 0;) {
         if (!what.n || (in.p[i] == what.p[0] && memcmp(in.p + i, what.p, what.n) == 0)) { *at = i; return true; }
-        if (in.p[i] == what.p[0] && !tock(s, 1 + what.n / 64)) return false;
+        if (in.p[i] == what.p[0] && !star_in_tock(s, 1 + what.n / 64)) return false;
     }
     return false;
 }
@@ -201,21 +201,21 @@ Val text_at(Star *s, Str *t, Val at) {
     size_t a = 0;
     if (k < 0 || k >= len || !jump(t, 0, (size_t)k, &a)) return star_fail(s, "Index `%i` is out of bound", (int64_t)i);
     const char *p = t->p + a;
-    letter(&p, t->p + t->n);
+    star_in_letter(&p, t->p + t->n);
     return star_text(s, (Text){t->p + a, (size_t)(p - t->p) - a});
 }
 Val text_slice(Star *s, Str *t, Val from, Val to, Val step) {
     if (given(step) && !(step.kind == V_INT && step.i == 1)) {
         // By steps: through a list of its letters.
         size_t n = str_chars(t);
-        if (!afford(s, n, sizeof(Val)) || n > INT32_MAX) return WRONG;
-        List l = {.p = room(s, n * sizeof(Val)), .n = n, .cap = n};
+        if (!star_in_afford(s, n, sizeof(Val)) || n > INT32_MAX) return WRONG;
+        List l = {.p = star_in_room(s, n * sizeof(Val)), .n = n, .cap = n};
         const char *p = t->p, *end = t->p + t->n;
-        for (size_t i = 0; i < n; i++) { const char *q = p; letter(&p, end); l.p[i] = star_text(s, (Text){q, (size_t)(p - q)}); }
+        for (size_t i = 0; i < n; i++) { const char *q = p; star_in_letter(&p, end); l.p[i] = star_text(s, (Text){q, (size_t)(p - q)}); }
         Val v = get_slice(s, val_of(V_LIST, &l), from, to, step);
         if (wrong(v)) return v;
         Buf b = {.s = s};
-        for (size_t i = 0; i < v.list->n; i++) put(&b, v.list->p[i].text->p, v.list->p[i].text->n);
+        for (size_t i = 0; i < v.list->n; i++) star_in_put(&b, v.list->p[i].text->p, v.list->p[i].text->n);
         return done(&b);
     }
     int32_t a = 0, z = 0;
@@ -233,36 +233,36 @@ static bool some(Val v) { return given(v) && v.kind != V_NONE; }
 static bool part_of(Val self, const Val *a, Text *in, size_t *from) { return part(self.text, some(a[1]), a[1].i, some(a[2]), a[2].i, in, from); }
 static int64_t chars_in(const char *p, size_t n) { int64_t c = 0; for (size_t i = 0; i < n; i++) c += ((uint8_t)p[i] & 0xC0) != 0x80; return c; }
 
-FN(t_elems) { UNUSED; Chars *c = room(s, sizeof *c); c->of = self.text; c->chars = of->more != NULL; return val_of(V_CHARS, c); }
+FN(t_elems) { UNUSED; Chars *c = star_in_room(s, sizeof *c); c->of = self.text; c->chars = of->more != NULL; return val_of(V_CHARS, c); }
 FN(t_capitalize) {
     UNUSED;
     Buf b = {.s = s}; Text t = self_text(self); const char *p = t.p, *end = t.p + t.n;
-    if (p < end) put_upper(&b, letter(&p, end));
-    while (p < end) put_lower(&b, letter(&p, end));
+    if (p < end) put_upper(&b, star_in_letter(&p, end));
+    while (p < end) put_lower(&b, star_in_letter(&p, end));
     return done(&b);
 }
 FN(t_title) {
     UNUSED;
     Buf b = {.s = s}; Text t = self_text(self); bool first = true;
     for (const char *p = t.p, *end = t.p + t.n; p < end;) {
-        uint32_t c = letter(&p, end); bool al = is_alpha(c);
+        uint32_t c = star_in_letter(&p, end); bool al = is_alpha(c);
         if (al && first) put_upper(&b, c); else put_lower(&b, c);
         first = !al;
     }
     return done(&b);
 }
-FN(t_upper) { UNUSED; Buf b = {.s = s}; Text t = self_text(self); for (const char *p = t.p, *end = t.p + t.n; p < end;) put_upper(&b, letter(&p, end)); return done(&b); }
+FN(t_upper) { UNUSED; Buf b = {.s = s}; Text t = self_text(self); for (const char *p = t.p, *end = t.p + t.n; p < end;) put_upper(&b, star_in_letter(&p, end)); return done(&b); }
 FN(t_lower) {
     UNUSED;
     Buf b = {.s = s}; Text t = self_text(self); const char *end = t.p + t.n;
     for (const char *p = t.p; p < end;) {
         const char *at = p;
-        uint32_t c = letter(&p, end);
+        uint32_t c = star_in_letter(&p, end);
         if (c != 0x3A3) { put_lower(&b, c); continue; }
         // A sigma that ends a word has a form of its own.
         bool before = false, after = false;
         for (const char *q = at; q > t.p;) { uint32_t x = letter_back(t.p, &q); if (!AMONG(x, IGNORED)) { before = AMONG(x, CASED); break; } }
-        for (const char *q = p; q < end;) { uint32_t x = letter(&q, end); if (!AMONG(x, IGNORED)) { after = AMONG(x, CASED); break; } }
+        for (const char *q = p; q < end;) { uint32_t x = star_in_letter(&q, end); if (!AMONG(x, IGNORED)) { after = AMONG(x, CASED); break; } }
         put_letter(&b, before && !after ? 0x3C2 : 0x3C3);
         if (!tick(s)) return WRONG;
     }
@@ -302,14 +302,14 @@ static const Every ALNUM = {is_alnum}, LETTERS = {is_alpha}, DIGIT = {is_numeric
 FN(t_every) {
     UNUSED;
     Text t = self_text(self);
-    for (const char *p = t.p, *end = t.p + t.n; p < end;) if (!((const Every *)of->more)->is(letter(&p, end))) return star_bool(false);
+    for (const char *p = t.p, *end = t.p + t.n; p < end;) if (!((const Every *)of->more)->is(star_in_letter(&p, end))) return star_bool(false);
     return star_bool(t.n != 0);
 }
 FN(t_case) {
     UNUSED;
     Text t = self_text(self); bool any = false, up = of->more != NULL;
     for (const char *p = t.p, *end = t.p + t.n; p < end;) {
-        uint32_t c = letter(&p, end);
+        uint32_t c = star_in_letter(&p, end);
         if (up ? is_lower(c) : is_upper(c)) return star_bool(false);
         any |= up ? is_upper(c) : is_lower(c);
     }
@@ -319,7 +319,7 @@ FN(t_istitle) {
     UNUSED;
     Text t = self_text(self); bool any = false, first = true;
     for (const char *p = t.p, *end = t.p + t.n; p < end;) {
-        uint32_t c = letter(&p, end);
+        uint32_t c = star_in_letter(&p, end);
         if (!is_alpha(c)) { first = true; continue; }
         if (first ? is_lower(c) : is_upper(c)) return star_bool(false);
         any = true; first = false;
@@ -329,22 +329,22 @@ FN(t_istitle) {
 FN(t_join) {
     UNUSED;
     Buf b = {.s = s}; Walk w; Val v; size_t n = 0; Val only = UNSET;
-    if (!walk(s, &w, a[0])) return WRONG;
+    if (!star_in_walk(s, &w, a[0])) return WRONG;
     while (walk_next(s, &w, &v)) {
         if (v.kind != V_TEXT) { star_fail(s, "Type of parameter `to_join` doesn't match, expected `str`, actual `%e`", v); break; }
-        if (n++) { if (n == 2) put(&b, only.text->p, only.text->n); put(&b, self.text->p, self.text->n); put(&b, v.text->p, v.text->n); }
+        if (n++) { if (n == 2) star_in_put(&b, only.text->p, only.text->n); star_in_put(&b, self.text->p, self.text->n); star_in_put(&b, v.text->p, v.text->n); }
         else only = v;
     }
     walk_end(&w);
     return s->failed ? WRONG : n == 1 ? only : done(&b);
 }
-static bool holds(Text t, uint32_t c) { for (const char *p = t.p, *end = t.p + t.n; p < end;) if (letter(&p, end) == c) return true; return false; }
+static bool holds(Text t, uint32_t c) { for (const char *p = t.p, *end = t.p + t.n; p < end;) if (star_in_letter(&p, end) == c) return true; return false; }
 FN(t_strip) {
     UNUSED;
     Text t = self_text(self); int how = *(const int *)of->more; const char *p = t.p, *end = t.p + t.n;
     bool of_these = given(a[0]); Text these = of_these ? text_of(a[0].text) : T("");
-    if (how & FIRST) while (p < end) { const char *q = p; uint32_t c = letter(&q, end); if (!(of_these ? holds(these, c) : is_space(c)) || !tock(s, 1 + these.n / 16)) break; p = q; }
-    if (how & LAST) while (p < end) { const char *q = end; uint32_t c = letter_back(p, &q); if (!(of_these ? holds(these, c) : is_space(c)) || !tock(s, 1 + these.n / 16)) break; end = q; }
+    if (how & FIRST) while (p < end) { const char *q = p; uint32_t c = star_in_letter(&q, end); if (!(of_these ? holds(these, c) : is_space(c)) || !star_in_tock(s, 1 + these.n / 16)) break; p = q; }
+    if (how & LAST) while (p < end) { const char *q = end; uint32_t c = letter_back(p, &q); if (!(of_these ? holds(these, c) : is_space(c)) || !star_in_tock(s, 1 + these.n / 16)) break; end = q; }
     return s->failed ? WRONG : (size_t)(end - p) == t.n ? self : star_text(s, (Text){p, (size_t)(end - p)});
 }
 FN(t_partition) {
@@ -366,23 +366,23 @@ FN(t_replace) {
         // Before every letter, and at the end.
         const char *p = t.p, *end = t.p + t.n;
         for (; left > 0; left--) {
-            put(&b, new.p, new.n);
+            star_in_put(&b, new.p, new.n);
             if (p == end) break;
             const char *q = p;
-            letter(&p, end);
-            put(&b, q, (size_t)(p - q));
+            star_in_letter(&p, end);
+            star_in_put(&b, q, (size_t)(p - q));
             if (s->failed) return WRONG;
         }
-        put(&b, p, (size_t)(end - p));
+        star_in_put(&b, p, (size_t)(end - p));
         return done(&b);
     }
     if (left > 0 && !text_find(t, old, &at)) return self;
     for (; left > 0 && text_find(t, old, &at); left--) {
-        put(&b, t.p, at); put(&b, new.p, new.n);
+        star_in_put(&b, t.p, at); star_in_put(&b, new.p, new.n);
         t.p += at + old.n; t.n -= at + old.n;
         if (s->failed) return WRONG;
     }
-    put(&b, t.p, t.n);
+    star_in_put(&b, t.p, t.n);
     return done(&b);
 }
 static void turn_round(List *l) { for (size_t i = 0, j = l->n; i + 1 < j; i++) { Val v = l->p[i]; l->p[i] = l->p[--j]; l->p[j] = v; } }
@@ -396,10 +396,10 @@ FN(t_split) {
         const char *p = t.p, *end = t.p + t.n;
         while (p < end) {
             const char *q = last ? end : p, *was = q;
-            uint32_t c = last ? letter_back(p, &q) : letter(&q, end);
+            uint32_t c = last ? letter_back(p, &q) : star_in_letter(&q, end);
             if (is_space(c)) { if (last) end = q; else p = q; continue; }
             if (most-- == 0) q = last ? p : end;
-            else for (; last ? q > p : q < end;) { was = q; if (is_space(last ? letter_back(p, &q) : letter(&q, end))) { q = was; break; } }
+            else for (; last ? q > p : q < end;) { was = q; if (is_space(last ? letter_back(p, &q) : star_in_letter(&q, end))) { q = was; break; } }
             if (!list_push(s, l, star_text(s, last ? (Text){q, (size_t)(end - q)} : (Text){p, (size_t)(q - p)}))) return WRONG;
             if (last) end = q; else p = q;
         }
@@ -414,7 +414,7 @@ FN(t_split) {
             if (p == end && !edge) break;
             if (edge) { if (!list_push(s, l, val_of(V_TEXT, s->empty))) return WRONG; edge = false; if (p == end) { most--; break; } continue; }
             const char *q = last ? end : p;
-            if (last) letter_back(p, &q); else letter(&q, end);
+            if (last) letter_back(p, &q); else star_in_letter(&q, end);
             if (!list_push(s, l, star_text(s, last ? (Text){q, (size_t)(end - q)} : (Text){p, (size_t)(q - p)}))) return WRONG;
             if (last) end = q; else p = q;
         }
@@ -465,7 +465,7 @@ FN(t_format) {
     while (t.n) {
         size_t i = 0;
         while (i < t.n && t.p[i] != '{' && t.p[i] != '}') i++;
-        put(&b, t.p, i);
+        star_in_put(&b, t.p, i);
         t.p += i; t.n -= i;
         if (!t.n) break;
         if (t.p[0] == '}') {
@@ -521,7 +521,7 @@ Val text_percent(Star *s, Str *how, Val with) {
     while (t.n) {
         const char *q = memchr(t.p, '%', t.n);
         size_t i = q ? (size_t)(q - t.p) : t.n;
-        put(&b, t.p, i);
+        star_in_put(&b, t.p, i);
         t.p += i; t.n -= i;
         if (!t.n) break;
         if (t.n == 1) return star_fail(s, "Incomplete format");
@@ -529,7 +529,7 @@ Val text_percent(Star *s, Str *how, Val with) {
         if (c == '%') { put_c(&b, '%'); t.p += 2; t.n -= 2; continue; }
         if (!strchr("srdoxXeEfFgG", c) || !c) {
             Buf o = {.s = s}; const char *p = t.p + 1;
-            put_debug_letter(&o, letter(&p, t.p + t.n), '\'');
+            put_debug_letter(&o, star_in_letter(&p, t.p + t.n), '\'');
             return star_fail(s, "Unsupported format character: '%t'", buf_text(&o));
         }
         t.p += 2; t.n -= 2;
@@ -570,7 +570,7 @@ static const int BOTH = FIRST | LAST, LEFT = FIRST, RIGHT = LAST;
 #define YES &BOTH
 const Native TEXT_METHODS[] = {
     {"capitalize", t_capitalize, NULL, 0, NULL, NULL}, {"codepoints", t_elems, NULL, 0, NULL, NULL}, {"count", t_count, PARAMS(SPAN), NULL, NULL}, {"elems", t_elems, NULL, 0, YES, NULL},
-    {"endswith", t_begins, PARAMS(ENDS), NULL, NULL}, {"find", t_find, PARAMS(SPAN), &FIND, NULL}, {"format", t_format, NULL, 0, &RAW, NULL}, {"index", t_find, PARAMS(SPAN), &INDEX, NULL},
+    {"endswith", t_begins, PARAMS(ENDS), NULL, NULL}, {"find", t_find, PARAMS(SPAN), &FIND, NULL}, {"format", t_format, NULL, 0, &star_in_RAW, NULL}, {"index", t_find, PARAMS(SPAN), &INDEX, NULL},
     {"isalnum", t_every, NULL, 0, &ALNUM, NULL}, {"isalpha", t_every, NULL, 0, &LETTERS, NULL}, {"isdigit", t_every, NULL, 0, &DIGIT, NULL}, {"islower", t_case, NULL, 0, NULL, NULL},
     {"isspace", t_every, NULL, 0, &SPACES, NULL}, {"istitle", t_istitle, NULL, 0, NULL, NULL}, {"isupper", t_case, NULL, 0, YES, NULL}, {"join", t_join, PARAMS(JOIN), NULL, NULL},
     {"lower", t_lower, NULL, 0, NULL, NULL}, {"lstrip", t_strip, PARAMS(THESE), &LEFT, NULL}, {"partition", t_partition, PARAMS(NEEDLE), NULL, NULL},

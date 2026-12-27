@@ -46,4 +46,4 @@ Apart *apart_new(Mem *m, size_t n, Tris tris, Edges seams, double apart, double 
 bool apart_start(Apart *a, D3s x);     // false: it lies too far apart to be looked at
 void apart_push(Apart *a, D3s was, D3s x, Reals w, double rub);
 void apart_stop(Apart *a, D3s was, D3s x);
-void weights(D3 p, D3 a, D3 b, D3 c, double out[3]);
+void cloth_weights(D3 p, D3 a, D3 b, D3 c, double out[3]);

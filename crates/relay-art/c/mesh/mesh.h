@@ -54,7 +54,7 @@ Mesh mesh_compact(Mem *mem, const Mesh *m);             // without the points no
 
 // ---- tri.c
 /// A flat outline, then its holes, each from the place in `holes` on; no triangles when it cannot be cut.
-Tris polygon(Mem *mem, D2s at, Ids holes);
+Tris mesh_polygon(Mem *mem, D2s at, Ids holes);
 double loop_area2(D2s at);                              // twice its area, above 0 when it runs counter-clockwise
 Mesh mesh_triangulate(Mem *mem, const Mesh *m);
 

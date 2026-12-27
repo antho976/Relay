@@ -75,18 +75,18 @@ struct Star {
 };
 
 // room.c: what is given out of a run's own room, and how a mistake is told
-void *room(Star *s, size_t bytes);                         // zeroed. It is given even past the limit: whoever asks for much asks `afford` first
-bool afford(Star *s, size_t n, size_t size);               // false: told
-bool tock(Star *s, size_t work);                           // for a step that costs more than one
+void *star_in_room(Star *s, size_t bytes);                         // zeroed. It is given even past the limit: whoever asks for much asks `afford` first
+bool star_in_afford(Star *s, size_t n, size_t size);               // false: told
+bool star_in_tock(Star *s, size_t work);                           // for a step that costs more than one
 static inline bool tick(Star *s) {                         // in every loop that a recipe can make long. False: told
-    if (__builtin_expect(s->used > s->rules.bytes || (s->work & 4095) == 4095, 0)) return tock(s, 1);
+    if (__builtin_expect(s->used > s->rules.bytes || (s->work & 4095) == 4095, 0)) return star_in_tock(s, 1);
     s->work++;
     return true;
 }
 bool too_low(Star *s);
 static inline bool low(Star *s) { return __builtin_expect((const char *)__builtin_frame_address(0) <= s->floor, 0) && too_low(s); }  // the stack is nearly used up: told
 typedef struct { Star *s; char *p; size_t n, cap; } Buf;
-void put(Buf *b, const char *p, size_t n);
+void star_in_put(Buf *b, const char *p, size_t n);
 void put_s(Buf *b, const char *zero_ended);
 void put_c(Buf *b, char c);
 void put_letter(Buf *b, uint32_t c);
@@ -120,7 +120,7 @@ Str *str_make(Star *s, Text t);
 Str *str_word(Star *s, Text t);                                        // the same Str for the same name
 size_t str_chars(Str *t);
 uint32_t str_hash(Str *t);
-uint32_t letter(const char **p, const char *end);                      // the next one, of text that is known to be good
+uint32_t star_in_letter(const char **p, const char *end);                      // the next one, of text that is known to be good
 bool good_text(const char *p, size_t n);
 bool is_alpha(uint32_t c); bool is_numeric(uint32_t c); bool is_space(uint32_t c);
 void put_repr(Buf *b, Text t);
@@ -133,9 +133,9 @@ extern const Native TEXT_METHODS[]; extern const size_t N_TEXT_METHODS;
 
 // value.c
 typedef struct { const Val *pos; size_t n; const Val *named; Str *const *names; size_t n_named; Val star, words; } Given;   // the arguments of a call
-bool truth(Val v);
-int same(Star *s, Val a, Val b);                                       // 0, 1, or -1 when a mistake was told
-bool order(Star *s, Val a, Val b, int *is);
+bool star_in_truth(Val v);
+int star_in_same(Star *s, Val a, Val b);                                       // 0, 1, or -1 when a mistake was told
+bool star_in_order(Star *s, Val a, Val b, int *is);
 bool hash_of(Star *s, Val v, uint32_t *h);
 void put_val(Buf *b, Val v);                                           // repr()
 void put_str(Buf *b, Val v);                                           // str()
@@ -146,7 +146,7 @@ Pair *dict_text(const Dict *d, Str *k);
 void dict_drop(Star *s, Dict *d, size_t at);
 void dict_copy(Star *s, Dict *to, const Dict *from);
 bool list_push(Star *s, List *l, Val v);
-Val length(Star *s, Val v);
+Val star_in_length(Star *s, Val v);
 Val get_at(Star *s, Val of, Val at);
 Val get_slice(Star *s, Val of, Val from, Val to, Val step);
 bool set_at(Star *s, Val of, Val at, Val v);
@@ -158,20 +158,20 @@ Val no_attr(Star *s, Val of, Str *name);
 bool as_32(Star *s, Val v, const char *how, int32_t *i);
 // Walks over anything that can be: a list or dict cannot be changed meanwhile, until walk_end.
 typedef struct { Val of; const Val *p; size_t at, n; const char *c, *end; } Walk;
-bool walk(Star *s, Walk *w, Val v);                                    // false: told
+bool star_in_walk(Star *s, Walk *w, Val v);                                    // false: told
 bool walk_next(Star *s, Walk *w, Val *v);
 void walk_end(Walk *w);
 
 // run.c, host.c, lib.c
-Val call(Star *s, Val f, const Given *g);
+Val star_in_call(Star *s, Val f, const Given *g);
 Val call_native(Star *s, const Native *n, Val self, const Given *g);
 bool type_check(Star *s, const Type *t, Val v);
 const Type *type_new(Star *s, Val v);                                  // NULL: told
 void put_type(Buf *b, const Type *t);
 void lib_give(Star *s);
 Text text_low(Star *s, Text t);                                        // as lower() has it
-extern const Native LEN;                                               // `more` of len()
-extern const Native RAW;                                               // `more` of a native that gets its `Given` as it is, in a[0].any
+extern const Native star_in_LEN;                                               // `more` of len()
+extern const Native star_in_RAW;                                               // `more` of a native that gets its `Given` as it is, in a[0].any
 bool given_words(Star *s, const Given *g, Dict **d);                   // all that was given by name, in one new dict
 bool given_places(Star *s, const Given *g, size_t least, size_t most, Val *out);
 extern const Native LIST_METHODS[], DICT_METHODS[], TYPE_METHODS[], BYTES_METHODS[]; extern const size_t N_LIST_METHODS, N_DICT_METHODS, N_TYPE_METHODS, N_BYTES_METHODS;
@@ -179,8 +179,8 @@ const Native *type_methods(Val v, size_t *n);
 const char *near_name(Str *name, const char *const *names, size_t n);
 
 // parse.c, check.c
-Node *parse(Star *s, StarWrong *soft);                                 // NULL: told. soft: what is wrong too, but told only if nothing worse is
-bool check(Star *s, Node *tree, Def *module);                          // finds what each name means, before anything runs
+Node *star_in_parse(Star *s, StarWrong *soft);                                 // NULL: told. soft: what is wrong too, but told only if nothing worse is
+bool star_in_check(Star *s, Node *tree, Def *module);                          // finds what each name means, before anything runs
 Node *node_new(Star *s, uint32_t kind, uint32_t from, uint32_t to);
 void node_add(Star *s, Node *n, Node *kid);
 

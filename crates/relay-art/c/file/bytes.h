@@ -18,14 +18,14 @@ static inline void bytes_u32(Mem *m, Bytes *b, uint32_t x) { uint8_t *p = bytes_
 
 /// Room for small things that stay where they are: a piece of a larger block each, all of them gone with their `Mem`.
 typedef struct { uint8_t *p; size_t left; } Room;
-void *room(Mem *m, Room *r, size_t bytes);
+void *file_room(Mem *m, Room *r, size_t bytes);
 
 /// Why something was not done, in words for whoever asked.
 typedef struct { char why[240]; } Wrong;
-bool wrong(Wrong *w, const char *how, ...) __attribute__((format(printf, 2, 3)));   // always false
+bool file_wrong(Wrong *w, const char *how, ...) __attribute__((format(printf, 2, 3)));   // always false
 
 /// Saves a file: written beside its place, flushed to the disk, read back and compared, and only then put in the old one's
 /// place, all at once. Whatever goes wrong, the old file is as it was and nothing is left beside it.
-bool save(const char *path, const void *bytes, size_t n, Wrong *w);
+bool file_save(const char *path, const void *bytes, size_t n, Wrong *w);
 /// A whole file, no longer than `most`.
-bool load(Mem *m, const char *path, size_t most, Bytes *out, Wrong *w);
+bool file_load(Mem *m, const char *path, size_t most, Bytes *out, Wrong *w);

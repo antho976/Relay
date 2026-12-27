@@ -74,7 +74,7 @@ static uint32_t slot_new(Star *s, Scope *c, Str *name) {
     Def *d = c->def;
     if (d->n_slots == c->cap_slots) {
         c->cap_slots = c->cap_slots ? c->cap_slots * 2 : 8;
-        Str **q = room(s, c->cap_slots * sizeof *q);
+        Str **q = star_in_room(s, c->cap_slots * sizeof *q);
         if (d->n_slots) memcpy(q, d->slot_names, d->n_slots * sizeof *q);
         d->slot_names = q;
     }
@@ -110,7 +110,7 @@ static void make_cell(Star *s, Scope *c, uint32_t slot) {
     for (uint32_t i = 0; i < d->n_outer; i++) if (d->shared[i].here == slot) return;
     if (d->n_cells == c->cap_cells) {
         c->cap_cells = c->cap_cells ? c->cap_cells * 2 : 4;
-        uint32_t *q = room(s, c->cap_cells * 4);
+        uint32_t *q = star_in_room(s, c->cap_cells * 4);
         if (d->n_cells) memcpy(q, d->cells, d->n_cells * 4);
         d->cells = q;
     }
@@ -128,7 +128,7 @@ static bool find(Star *s, Scope *c, Str *name, uint32_t *slot) {
     name_is(s, &c->names, name, star_int(*slot));
     if (d->n_outer == c->cap_shared) {
         c->cap_shared = c->cap_shared ? c->cap_shared * 2 : 4;
-        void *q = room(s, c->cap_shared * sizeof *d->shared);
+        void *q = star_in_room(s, c->cap_shared * sizeof *d->shared);
         if (d->n_outer) memcpy(q, d->shared, d->n_outer * sizeof *d->shared);
         d->shared = q;
     }
@@ -189,14 +189,14 @@ static bool all(Names *w, Node *const *k, uint32_t n, bool in_type) { for (uint3
 
 static bool function(Names *w, Node *n) {
     Star *s = w->s;
-    Def *d = room(s, sizeof *d);
+    Def *d = star_in_room(s, sizeof *d);
     Scope c = {.up = w->in, .def = d};
     n->def = d; d->node = n; d->lambda = n->kind == N_LAMBDA; d->rest = d->words = NO; d->ret = d->lambda ? NULL : n->c;
     d->name = d->lambda ? str_word(s, T("lambda")) : n->name;
     Buf b = {.s = s};
-    put(&b, s->file->p, s->file->n); put_c(&b, '.'); put(&b, d->name->p, d->name->n);
+    star_in_put(&b, s->file->p, s->file->n); put_c(&b, '.'); star_in_put(&b, d->name->p, d->name->n);
     d->full = buf_text(&b);
-    d->params = room(s, (n->n + 1) * sizeof *d->params);
+    d->params = star_in_room(s, (n->n + 1) * sizeof *d->params);
     bool named = false;
     for (uint32_t i = 0; i < n->n; i++) {
         Node *p = n->kids[i];
@@ -240,7 +240,7 @@ static bool harmless(const Node *n) {
 }
 static bool known(const Node *n, bool *is) {
     bool a;
-    if (n->kind == N_CONST) { *is = truth(n->val); return true; }
+    if (n->kind == N_CONST) { *is = star_in_truth(n->val); return true; }
     if (n->kind == N_NOT && known(n->a, &a)) { *is = !a; return true; }
     if (n->kind == N_OP && (n->op == OP_AND || n->op == OP_OR) && known(n->a, &a)) { if (a == (n->op == OP_OR)) { *is = a; return true; } return known(n->b, is); }
     if ((n->kind == N_LIST || n->kind == N_TUPLE || n->kind == N_DICT) && harmless(n)) { *is = n->n != 0; return true; }
@@ -258,7 +258,7 @@ static bool loops(Names *w, Node *n, Scope *top) {
     Names v = {.s = s, .in = &(Scope){.def = &(Def){0}}};
     for (uint32_t i = 0; i < n->n; i++) if (n->kids[i]->kind == N_FOR_IN) defines(&v, n->kids[i]->a);
     fresh = v.in->names;
-    Val *was = room(s, (fresh.n + 1) * sizeof *was);
+    Val *was = star_in_room(s, (fresh.n + 1) * sizeof *was);
     for (size_t i = 0; i < fresh.n; i++) {
         Str *name = fresh.p[i].key.text;
         const Pair *p = dict_text(&c->names, name);
@@ -279,7 +279,7 @@ static bool loops(Names *w, Node *n, Scope *top) {
 /// The arguments in the order they are worked out, those by place first.
 static void sort_args(Star *s, Node *n) {
     Node **k = n->kids; uint32_t m = n->n;
-    n->kids = room(s, (m + 1) * sizeof *k); n->names = room(s, (m + 1) * sizeof *n->names);
+    n->kids = star_in_room(s, (m + 1) * sizeof *k); n->names = star_in_room(s, (m + 1) * sizeof *n->names);
     n->n = n->slot = 0;
     for (uint32_t i = 0; i < m; i++) {
         if (k[i]->kind == N_STAR) { n->c = k[i]->a; continue; }
@@ -315,7 +315,7 @@ static bool meant(Names *w, Node *n, bool in_type) {
         }
         case N_LOAD: return true;
         case N_FOR: if (!meant(w, n->a, false) || !meant(w, n->b, false) || !meant(w, n->c, false)) return false; nothing_in(n->b); return true;
-        case N_NOT: if (!meant(w, n->a, in_type)) return false; if (n->a->kind == N_CONST) { n->val = star_bool(!truth(n->a->val)); n->kind = N_CONST; } return true;
+        case N_NOT: if (!meant(w, n->a, in_type)) return false; if (n->a->kind == N_CONST) { n->val = star_bool(!star_in_truth(n->a->val)); n->kind = N_CONST; } return true;
         case N_MINUS: case N_PLUS: case N_BNOT: if (!meant(w, n->a, in_type)) return false; fold(s, n); return !s->failed;
         // What is known beforehand is not there any more when a mistake is told: its place is that of what is left.
         case N_IF: if (!meant(w, n->a, false) || !meant(w, n->b, false) || !meant(w, n->c, false)) return false; if (known(n->a, &is)) *n = is ? *n->b : *n->c; return true;
@@ -328,13 +328,13 @@ static bool meant(Names *w, Node *n, bool in_type) {
 }
 typedef struct { Names w; Scope top; } Whole;                    // `top`: the comprehensions outside every function have their variables there
 static Scope *TOP(Names *w) { return &((Whole *)(void *)w)->top; }
-bool check(Star *s, Node *tree, Def *module) {
+bool star_in_check(Star *s, Node *tree, Def *module) {
     if (!places(s, tree, true, false, false) || !lambdas(s, tree)) return false;
     Whole all_ = {.w = {.s = s}, .top = {.def = module}};
     defines(&all_.w, tree);
     if (s->failed || !meant(&all_.w, tree, false)) return false;
     s->n_module = all_.w.module.n;
-    s->module = room(s, (s->n_module + 1) * sizeof(Val)); s->module_names = room(s, (s->n_module + 1) * sizeof(Str *));
+    s->module = star_in_room(s, (s->n_module + 1) * sizeof(Val)); s->module_names = star_in_room(s, (s->n_module + 1) * sizeof(Str *));
     for (size_t i = 0; i < s->n_module; i++) s->module_names[i] = all_.w.module.p[i].key.text;
     return true;
 }

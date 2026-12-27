@@ -22,22 +22,22 @@ typedef struct { Buf out; int64_t n; } Log;
 static const HostType THING;
 static Val thing(Star *s, const char *how, Text a, int64_t n) {
     Buf b = {.s = s};
-    put(&b, a.p, a.n);
+    star_in_put(&b, a.p, a.n);
     if (how) { put_s(&b, how); if (n >= 0) put_int(&b, star_int(n), 10, false); }
     return star_host(s, &THING, str_make(s, buf_text(&b)));
 }
 static Text name_of(Val v) { return text_of(v.host->of); }
-static Text show(Star *s, Val v) { Buf b = {.s = s}; put_c(&b, '<'); put(&b, name_of(v).p, name_of(v).n); put_c(&b, '>'); return buf_text(&b); }
+static Text show(Star *s, Val v) { Buf b = {.s = s}; put_c(&b, '<'); star_in_put(&b, name_of(v).p, name_of(v).n); put_c(&b, '>'); return buf_text(&b); }
 static bool alike(Val a, Val b) { return b.kind == V_HOST && b.host->type == &THING && same_text(name_of(a), name_of(b)); }
 static bool hash(Val v, uint64_t *h) { Text t = name_of(v); *h = 7; for (size_t i = 0; i < t.n; i++) *h = *h * 31 + (uint8_t)t.p[i]; return true; }
-static Val attr(Star *s, Val self, Text name) { Buf b = {.s = s}; put_c(&b, '.'); put(&b, name.p, name.n); put(&b, "", 1); return thing(s, b.p, name_of(self), -1); }
+static Val attr(Star *s, Val self, Text name) { Buf b = {.s = s}; put_c(&b, '.'); star_in_put(&b, name.p, name.n); star_in_put(&b, "", 1); return thing(s, b.p, name_of(self), -1); }
 static bool is_one(Text t, const char *const *of) { for (; *of; of++) if (same_text(t, (Text){*of, strlen(*of)})) return true; return false; }
 static Val called(Star *s, Val self, const Val *a, size_t n, Val words) {
     static const char *const NUMS[] = {"random", "uniform", "gauss", "height", "width", "top", "long", NULL}, *const FLAT[] = {"rr", "rect", "arc", NULL}, *const POINTS[] = {"hang", "spline", "circle", "line", "spiral", "offset", "walk", "points", "bend", "helix", "along", "scatter", "flat", NULL};
     Log *l = star_of(s); Buf *b = &l->out; Text name = name_of(self), last = name;
-    put(b, name.p, name.n); put_c(b, '(');
+    star_in_put(b, name.p, name.n); put_c(b, '(');
     for (size_t i = 0; i < n; i++) { if (i) put_s(b, ", "); put_val(b, a[i]); }
-    for (size_t i = 0; i < words.dict->n; i++) { if (n + i) put_s(b, ", "); put(b, words.dict->p[i].key.text->p, words.dict->p[i].key.text->n); put_c(b, '='); put_val(b, words.dict->p[i].value); }
+    for (size_t i = 0; i < words.dict->n; i++) { if (n + i) put_s(b, ", "); star_in_put(b, words.dict->p[i].key.text->p, words.dict->p[i].key.text->n); put_c(b, '='); put_val(b, words.dict->p[i].value); }
     put_s(b, ")\n");
     int64_t k = l->n++;
     for (size_t i = name.n; i > 0; i--) if (name.p[i - 1] == '.') { last = (Text){name.p + i, name.n - i}; break; }
@@ -85,9 +85,9 @@ static Val opts(Star *s, Val self, const Val *a, const Native *of) {
     double at[3] = {0}, r = .5, size[2] = {1., 1.}, more[2] = {1., 0.}; uint32_t seg = 12; bool cap = true; Text mat = T("Steel");
     if (!star_bind(s, &b, "opts", NAMES, 9, 1, a[0], a[1]) || !bound_nums(s, &b, "at", at, 3) || !bound_num(s, &b, "r", &r) || !bound_count(s, &b, "seg", 3, &seg) || !bound_bool(s, &b, "cap", &cap)
         || !bound_text(s, &b, "mat", &mat) || !bound_nums(s, &b, "size", size, 2) || !bound_num(s, &b, "long", &more[0]) || !bound_num(s, &b, "turn", &more[1])
-        || (bound(&b, "pts").kind != V_UNSET && !star_a_list(s, bound(&b, "pts"), "opts() `pts`", &p, &n))) return WRONG;
+        || (star_in_bound(&b, "pts").kind != V_UNSET && !star_a_list(s, star_in_bound(&b, "pts"), "opts() `pts`", &p, &n))) return WRONG;
     for (int i = 0; i < 3; i++) { put_short(o, at[i]); put_c(o, ' '); }
-    put_short(o, r); put_c(o, ' '); put_int(o, star_int(seg), 10, false); put_s(o, cap ? " true " : " false "); put(o, mat.p, mat.n); put_c(o, ' ');
+    put_short(o, r); put_c(o, ' '); put_int(o, star_int(seg), 10, false); put_s(o, cap ? " true " : " false "); star_in_put(o, mat.p, mat.n); put_c(o, ' ');
     put_short(o, size[0]); put_c(o, ' '); put_short(o, size[1]); put_c(o, ' '); put_short(o, more[0]); put_c(o, ' '); put_short(o, more[1]); put_c(o, ' ');
     put_int(o, star_int((int64_t)n), 10, false); put_c(o, '\n');
     return star_none();
@@ -130,7 +130,7 @@ static Text answer(Star *s, Text recipe) {
     else {
         put_s(&l.out, "wrong ");
         if (w->at) { put_place(&l.out, s, w->from); put_c(&l.out, '-'); put_place(&l.out, s, w->to); } else put_c(&l.out, '-');
-        put_c(&l.out, ' '); put(&l.out, w->why.p, w->why.n); put_c(&l.out, '\n');
+        put_c(&l.out, ' '); star_in_put(&l.out, w->why.p, w->why.n); put_c(&l.out, '\n');
     }
     star_keep(s, NULL);
     return buf_text(&l.out);

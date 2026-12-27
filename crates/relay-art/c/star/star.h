@@ -103,7 +103,7 @@ struct HostType {
 /// unknown one is told with the nearest there is. `a` of the function is then {args, kwargs}.
 typedef struct { const char *fname; const char *const *names; size_t n; Val v[128]; } Bound;
 bool star_bind(Star *s, Bound *b, const char *fname, const char *const *names, size_t n, size_t required, Val args, Val words);
-Val bound(const Bound *b, const char *name);                         // V_UNSET where it was not given, or None
+Val star_in_bound(const Bound *b, const char *name);                         // V_UNSET where it was not given, or None
 bool bound_num(Star *s, const Bound *b, const char *name, double *out);              // these leave `out` as it is where nothing was
 bool bound_nums(Star *s, const Bound *b, const char *name, double *out, size_t n);   // given, and are false when a mistake was told
 bool bound_text(Star *s, const Bound *b, const char *name, Text *out);

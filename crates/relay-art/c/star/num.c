@@ -20,13 +20,13 @@ Val num_big(Star *s, bool minus, const uint32_t *at, size_t n) {
         if (u <= INT64_MAX) return star_int(minus ? -(int64_t)u : (int64_t)u);
         if (minus && u == (uint64_t)1 << 63) return star_int(INT64_MIN);
     }
-    if (!afford(s, n, 4)) return WRONG;
-    Big *b = room(s, sizeof *b + n * 4);
+    if (!star_in_afford(s, n, 4)) return WRONG;
+    Big *b = star_in_room(s, sizeof *b + n * 4);
     b->minus = minus; b->n = n;
     memcpy(b->at, at, n * 4);
     return val_of(V_BIG, b);
 }
-static uint32_t *places(Star *s, size_t n) { return afford(s, n + 1, 4) ? room(s, (n + 1) * 4) : NULL; }
+static uint32_t *places(Star *s, size_t n) { return star_in_afford(s, n + 1, 4) ? star_in_room(s, (n + 1) * 4) : NULL; }
 static int size_cmp(const uint32_t *a, size_t n, const uint32_t *b, size_t m) {
     if (n != m) return n < m ? -1 : 1;
     for (size_t i = n; i-- > 0;) if (a[i] != b[i]) return a[i] < b[i] ? -1 : 1;
@@ -36,7 +36,7 @@ static Val whole_add(Star *s, const Whole *a, const Whole *b, bool minus_b) {
     bool bm = b->minus != minus_b;
     size_t n = a->n > b->n ? a->n : b->n;
     uint32_t *o = places(s, n + 1);
-    if (!o || !tock(s, 1 + n / 16)) return WRONG;
+    if (!o || !star_in_tock(s, 1 + n / 16)) return WRONG;
     if (a->minus == bm) {
         uint64_t c = 0;
         for (size_t i = 0; i < n; i++) {
@@ -60,7 +60,7 @@ static Val whole_mul(Star *s, const Whole *a, const Whole *b) {
     if (!o) return WRONG;
     for (size_t i = 0; i < a->n; i++) {
         uint64_t c = 0;
-        if (!tock(s, 1 + b->n / 16)) return WRONG;
+        if (!star_in_tock(s, 1 + b->n / 16)) return WRONG;
         for (size_t j = 0; j < b->n; j++) {
             c += (uint64_t)a->at[i] * b->at[j] + o[i + j];
             o[i + j] = (uint32_t)c; c >>= 32;
@@ -77,7 +77,7 @@ static bool size_div(Star *s, const Whole *a, const Whole *b, uint32_t *q, uint3
         uint64_t c = 0;
         for (size_t i = a->n; i-- > 0;) { c = c << 32 | a->at[i]; q[i] = (uint32_t)(c / b->at[0]); c %= b->at[0]; }
         r[0] = (uint32_t)c;
-        return tock(s, 1 + a->n / 16);
+        return star_in_tock(s, 1 + a->n / 16);
     }
     // Both moved up until the highest bit of the divisor is set: then a guess from two places is at most two too high.
     int up = __builtin_clz(b->at[n - 1]);
@@ -87,7 +87,7 @@ static bool size_div(Star *s, const Whole *a, const Whole *b, uint32_t *q, uint3
     r[a->n] = up ? a->at[a->n - 1] >> (32 - up) : 0;
     for (size_t i = a->n; i-- > 0;) r[i] = a->at[i] << up | (up && i ? a->at[i - 1] >> (32 - up) : 0);
     for (size_t j = a->n - n + 1; j-- > 0;) {
-        if (!tock(s, 1 + n / 16)) return false;
+        if (!star_in_tock(s, 1 + n / 16)) return false;
         uint64_t top = (uint64_t)r[j + n] << 32 | r[j + n - 1], g = top / d[n - 1], left = top % d[n - 1];
         while (g >> 32 || g * d[n - 2] > (left << 32 | r[j + n - 2])) {
             g--; left += d[n - 1];
@@ -135,7 +135,7 @@ static Val whole_bits(Star *s, uint32_t op, const Whole *a, const Whole *b) {
     size_t n = (a->n > b->n ? a->n : b->n) + 1;
     uint32_t *o = places(s, n);
     uint64_t ca = 1, cb = 1;
-    if (!o || !tock(s, 1 + n / 16)) return WRONG;
+    if (!o || !star_in_tock(s, 1 + n / 16)) return WRONG;
     for (size_t i = 0; i < n; i++) {
         uint32_t x = twos(a, i, &ca), y = twos(b, i, &cb);
         o[i] = op == OP_BAND ? x & y : op == OP_BOR ? x | y : x ^ y;
@@ -147,7 +147,7 @@ static Val whole_bits(Star *s, uint32_t op, const Whole *a, const Whole *b) {
 static Val whole_up(Star *s, const Whole *a, uint32_t by) {
     size_t far = by / 32, n = a->n + far + 1;
     uint32_t *o = places(s, n), k = by % 32;
-    if (!o || !tock(s, 1 + n / 16)) return WRONG;
+    if (!o || !star_in_tock(s, 1 + n / 16)) return WRONG;
     for (size_t i = 0; i < a->n; i++) {
         o[i + far] |= a->at[i] << k;
         if (k) o[i + far + 1] = a->at[i] >> (32 - k);
@@ -158,7 +158,7 @@ static Val whole_down(Star *s, const Whole *a, uint64_t by) {
     if (by / 32 >= a->n) return star_int(a->minus ? -1 : 0);
     size_t far = (size_t)(by / 32), n = a->n - far;
     uint32_t *o = places(s, n), k = (uint32_t)(by % 32);
-    if (!o || !tock(s, 1 + n / 16)) return WRONG;
+    if (!o || !star_in_tock(s, 1 + n / 16)) return WRONG;
     bool lost = false;
     for (size_t i = 0; i < far; i++) lost |= a->at[i] != 0;
     if (k) lost |= (a->at[far] & (((uint32_t)1 << k) - 1)) != 0;
@@ -232,7 +232,7 @@ Val num_read(Star *s, Text t, uint32_t base) {
             if (v >= base) return UNSET;
             mul *= base; add = add * base + v;
         }
-        if (!tock(s, 1 + n / 16)) return WRONG;
+        if (!star_in_tock(s, 1 + n / 16)) return WRONG;
         for (size_t k = 0; k < n; k++) { add += o[k] * mul; o[k] = (uint32_t)add; add >>= 32; }
         if (add) o[n++] = (uint32_t)add;
     }
@@ -258,8 +258,8 @@ bool read_num(Star *s, Text t, double *d) {
         while (i < t.n && t.p[i] >= '0' && t.p[i] <= '9') i++;
         if (i == from) return false;
     }
-    if (i != t.n || !afford(s, t.n + 1, 1)) return false;
-    char *z = room(s, t.n + 1);
+    if (i != t.n || !star_in_afford(s, t.n + 1, 1)) return false;
+    char *z = star_in_room(s, t.n + 1);
     memcpy(z, t.p, t.n);
     *d = strtod(z, NULL);
     return true;
@@ -337,12 +337,12 @@ void put_short(Buf *b, double d) {
     if (d < 9007199254740992. && floor(d) == d) {
         size_t at = sizeof t; uint64_t u = (uint64_t)d;
         do t[--at] = (char)('0' + u % 10); while (u /= 10);
-        put(b, t + at, sizeof t - at);
+        star_in_put(b, t + at, sizeof t - at);
         return;
     }
     int e;
     size_t n = shortest(d, t, &e);
-    if (e < 0) { put_s(b, "0."); for (int i = -1; i > e; i--) put_c(b, '0'); put(b, t, n); return; }
+    if (e < 0) { put_s(b, "0."); for (int i = -1; i > e; i--) put_c(b, '0'); star_in_put(b, t, n); return; }
     for (size_t i = 0; i < n || i <= (size_t)e; i++) {
         if (i == (size_t)e + 1) put_c(b, '.');
         put_c(b, i < n ? t[i] : '0');
@@ -374,7 +374,7 @@ void put_sci(Buf *b, double d, char e, bool strip) {
         snprintf(t, sizeof t, ".%06llu", (unsigned long long)u);
         size_t n = strlen(t);
         while (strip && t[n - 1] == '0') n--;
-        put(b, t, n);
+        star_in_put(b, t, n);
     }
     snprintf(t, sizeof t, "%c%+03d", e, ex);
     put_s(b, t);
@@ -392,26 +392,26 @@ void put_int(Buf *b, Val v, uint32_t base, bool upper) {
         uint64_t u = v.i < 0 ? 0 - (uint64_t)v.i : (uint64_t)v.i;
         do { t[--at] = digits[u % base]; u /= base; } while (u);
         if (v.i < 0 && base == 10) t[--at] = '-';
-        put(b, t + at, sizeof t - at);
+        star_in_put(b, t + at, sizeof t - at);
         return;
     }
     // As many digits at a time as one place holds, from the last.
     uint32_t step = base, each = 1; size_t n = v.big->n;
     while ((uint64_t)step * base <= UINT32_MAX) { step *= base; each++; }
-    if (!afford(b->s, n, 24)) return;
-    uint32_t *left = room(b->s, n * 4);
+    if (!star_in_afford(b->s, n, 24)) return;
+    uint32_t *left = star_in_room(b->s, n * 4);
     size_t cap = n * 32 / (base == 10 ? 3 : base == 16 ? 4 : 3) + 2, to = cap;
-    char *o = room(b->s, cap);
+    char *o = star_in_room(b->s, cap);
     memcpy(left, v.big->at, n * 4);
     while (n) {
         uint64_t c = 0;
-        if (!tock(b->s, 1 + n / 16)) return;
+        if (!star_in_tock(b->s, 1 + n / 16)) return;
         for (size_t i = n; i-- > 0;) { c = c << 32 | left[i]; left[i] = (uint32_t)(c / step); c %= step; }
         while (n && !left[n - 1]) n--;
         for (uint32_t k = 0; k < each && (n || c); k++) { o[--to] = digits[c % base]; c /= base; }
     }
     if (v.big->minus && base == 10) o[--to] = '-';
-    put(b, o + to, cap - to);
+    star_in_put(b, o + to, cap - to);
 }
 
 // ---- reckoning

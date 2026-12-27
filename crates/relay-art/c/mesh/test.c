@@ -254,7 +254,7 @@ static int cut(unsigned n) {
             PUSH(&mem, at, p);
         }
         for (uint32_t k = next(&s) % 4; k; k--) { uint32_t h = next(&s) % (points + 3); PUSH(&mem, holes, h); }
-        Tris t = polygon(&mem, at, holes);
+        Tris t = mesh_polygon(&mem, at, holes);
         for (size_t k = 0; k < t.n; k++) for (int c = 0; c < 3; c++) if (AT(t, k).v[c] >= at.n) return puts("a corner that is not of the outline"), 1;
         tris += t.n; none += !t.n;
         mem_close(&mem);

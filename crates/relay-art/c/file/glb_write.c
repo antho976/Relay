@@ -233,8 +233,8 @@ static void material(Buf *b, JsonOut *o, const char *name, const GlbMaps *x, Glb
 // ---- the file
 
 static bool good_mesh(const GlbMesh *g, const char *name, Wrong *w) {
-    if (g->n % 3 || g->n > UINT32_MAX / 2 || g->many > UINT32_MAX / 2) return wrong(w, "%s: %zu corners at %zu places are no triangles that can be written", name, g->n, g->many);
-    for (size_t c = 0; c < g->n; c++) if (g->corner[c] >= g->many) return wrong(w, "%s: corner %zu is at place %u of %zu", name, c, g->corner[c], g->many);
+    if (g->n % 3 || g->n > UINT32_MAX / 2 || g->many > UINT32_MAX / 2) return file_wrong(w, "%s: %zu corners at %zu places are no triangles that can be written", name, g->n, g->many);
+    for (size_t c = 0; c < g->n; c++) if (g->corner[c] >= g->many) return file_wrong(w, "%s: corner %zu is at place %u of %zu", name, c, g->corner[c], g->many);
     return true;
 }
 
@@ -432,7 +432,7 @@ static bool write_in(Mem *m, Mem *own, const GlbAsk *a, GlbLook look, Bytes *out
     while (o.to.n % 4) PUSH(own, o.to, ' ');
 
     size_t total = 12 + 8 + o.to.n + 8 + b.bin.n;
-    if (total > UINT32_MAX) return wrong(w, "%s: a .glb holds no more than 4 GB, and it takes %zu bytes", a->name, total);
+    if (total > UINT32_MAX) return file_wrong(w, "%s: a .glb holds no more than 4 GB, and it takes %zu bytes", a->name, total);
     *out = (Bytes){0};
     bytes_more(m, out, total);
     out->n = 0;

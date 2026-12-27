@@ -71,18 +71,18 @@ static void be32(uint8_t *p, uint32_t x) { for (int i = 0; i < 4; i++) p[i] = (u
 static size_t begin(Mem *m, Bytes *out, const char *name) { size_t at = out->n; uint8_t *p = bytes_more(m, out, 8); memset(p, 0, 4); memcpy(p + 4, name, 4); return at; }
 static bool end(Mem *m, Bytes *out, size_t at, const Crc *sums, Wrong *w) {
     size_t n = out->n - at - 8;
-    if (n > INT32_MAX) return wrong(w, "a part of a PNG of over 2 GB");
+    if (n > INT32_MAX) return file_wrong(w, "a part of a PNG of over 2 GB");
     be32(out->p + at, (uint32_t)n);
-    uint32_t sum = crc(sums, 0, out->p + at + 4, n + 4);
+    uint32_t sum = file_crc(sums, 0, out->p + at + 4, n + 4);
     be32(bytes_more(m, out, 4), sum);
     return true;
 }
 
 static bool write_in(Mem *m, Mem *own, const PngAsk *a, const uint8_t *px, size_t n, Bytes *out, Wrong *w) {
     bool kinds = a->kind == PNG_GREY || a->kind == PNG_RGB || a->kind == PNG_GREY_ALPHA || a->kind == PNG_RGBA;
-    if (!a->wide || !a->high || !kinds || (a->bits != 8 && a->bits != 16)) return wrong(w, "no PNG is made of %u x %u pixels of kind %u with %u bits", a->wide, a->high, a->kind, a->bits);
+    if (!a->wide || !a->high || !kinds || (a->bits != 8 && a->bits != 16)) return file_wrong(w, "no PNG is made of %u x %u pixels of kind %u with %u bits", a->wide, a->high, a->kind, a->bits);
     size_t b = (size_t)png_channels(a->kind) * a->bits / 8, row = b * a->wide, whole;
-    if (__builtin_mul_overflow(row, a->high, &whole) || whole != n) return wrong(w, "%zu bytes are not %u x %u pixels of %zu", n, a->wide, a->high, b);
+    if (__builtin_mul_overflow(row, a->high, &whole) || whole != n) return file_wrong(w, "%zu bytes are not %u x %u pixels of %zu", n, a->wide, a->high, b);
     Crc sums;
     crc_open(&sums);
     static const uint8_t SIGN[8] = {137, 80, 78, 71, 13, 10, 26, 10};
@@ -98,7 +98,7 @@ static bool write_in(Mem *m, Mem *own, const PngAsk *a, const uint8_t *px, size_
     if (a->srgb) { at = begin(m, out, "sRGB"); PUSH(m, *out, 0); if (!end(m, out, at, &sums, w)) return false; }
     if (a->key) {
         size_t k = strlen(a->key);
-        if (!k || k > 79) return wrong(w, "a key of %zu letters", k);
+        if (!k || k > 79) return file_wrong(w, "a key of %zu letters", k);
         at = begin(m, out, "tEXt");
         bytes_put(m, out, a->key, k + 1);
         bytes_put(m, out, a->text, a->text ? strlen(a->text) : 0);
@@ -145,7 +145,7 @@ static bool write_in(Mem *m, Mem *own, const PngAsk *a, const uint8_t *px, size_
             for (uint32_t y = 0; y < a->high; y++) for (int part = 0; part < 2; part++) {
                 const uint8_t *p = part ? px + (size_t)y * row : NO_FILTER;
                 size_t many = part ? row : 1;
-                sum = adler(sum, p, many);
+                sum = file_adler(sum, p, many);
                 while (many) {
                     if (!here) {
                         here = left < stretch ? left : stretch;

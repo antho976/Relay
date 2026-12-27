@@ -89,7 +89,7 @@ pub mod c {
         pub fn mesh_weld(mem: *mut Mem, m: *const CMesh, dist: f32, threads: u32) -> CMesh;
         pub fn mesh_compact(mem: *mut Mem, m: *const CMesh) -> CMesh;
         pub fn mesh_triangulate(mem: *mut Mem, m: *const CMesh) -> CMesh;
-        pub fn polygon(mem: *mut Mem, at: List<[f64; 2]>, holes: List<u32>) -> List<[u32; 3]>;
+        pub fn mesh_polygon(mem: *mut Mem, at: List<[f64; 2]>, holes: List<u32>) -> List<[u32; 3]>;
         pub fn loop_area2(at: List<[f64; 2]>) -> f64;
         pub fn edges_of(mem: *mut Mem, m: *const CMesh, threads: u32) -> EdgeMap;
         pub fn edge_kind(e: *const EdgeMap, m: *const CMesh, i: usize) -> u32;
@@ -522,7 +522,7 @@ pub fn outlines(n: u32) -> usize {
         }
         if seed % 50 == 0 && !holes.is_empty() { holes[0] = at.len() + 5; }
         if seed % 51 == 0 { holes.push(0); }
-        let (x, y) = (relay_mesh::tri::polygon(&at, &holes), { let h: Vec<u32> = holes.iter().map(|h| *h as u32).collect(); unsafe { c::polygon(&mut *own, List::of(&at), List::of(&h)) } });
+        let (x, y) = (relay_mesh::tri::polygon(&at, &holes), { let h: Vec<u32> = holes.iter().map(|h| *h as u32).collect(); unsafe { c::mesh_polygon(&mut *own, List::of(&at), List::of(&h)) } });
         assert!(x == y.get(), "outline {seed}: {} points, holes at {holes:?}: {} triangles and {}", at.len(), x.len(), y.n);
         assert_eq!(d(relay_mesh::tri::signed_area2(&at)), d(unsafe { c::loop_area2(List::of(&at)) }));
         cut += x.len();

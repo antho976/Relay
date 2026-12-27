@@ -108,8 +108,8 @@ extern "C" {
     fn worked_bytes(w: *mut c_void) -> usize;
     fn relief_new(m: *mut CMem, over: L<f32>, threads: u32) -> CRelief;
     fn tone_at(mat: L<CLayer>, frames: L<CFrame>, above: *const CAbove, scans: *const CScans, part: u32, p: L<V3>, n: L<V3>, threads: u32, out: L<V3>) -> *const c_char;
-    fn bc7(px: *const CBlock) -> CPacked;
-    fn bc5(px: *const CBlock) -> CPacked;
+    fn bc_7(px: *const CBlock) -> CPacked;
+    fn bc_5(px: *const CBlock) -> CPacked;
     fn tex_seen(x: f32) -> f32;
     fn bc_dds(m: *mut CMem, px: L<V3>, side: usize, of: u32, threads: u32, out: *mut L<u8>) -> bool;
 }
@@ -777,8 +777,8 @@ fn every_block_is_the_same() {
         for i in 0..5000 {
             let px = block(d);
             let (seven, five) = (bc::bc7(&px), bc::bc5(&px));
-            assert_eq!(seven, unsafe { bc7(&CBlock(px)) }.0, "BC7 {lot}.{i}: {px:?}");
-            assert_eq!(five, unsafe { bc5(&CBlock(px)) }.0, "BC5 {lot}.{i}: {px:?}");
+            assert_eq!(seven, unsafe { bc_7(&CBlock(px)) }.0, "BC7 {lot}.{i}: {px:?}");
+            assert_eq!(five, unsafe { bc_5(&CBlock(px)) }.0, "BC5 {lot}.{i}: {px:?}");
             ways[seven[0].trailing_zeros().min(7) as usize] += 1;
         }
         ways

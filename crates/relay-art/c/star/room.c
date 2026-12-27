@@ -2,7 +2,7 @@
 #include <time.h>
 #include "star/in.h"
 
-void *room(Star *s, size_t bytes) {
+void *star_in_room(Star *s, size_t bytes) {
     if (bytes > SIZE_MAX / 4) give_up("a recipe's room was not asked for by afford");
     bytes = (bytes + 15) & ~(size_t)15;
     s->used += bytes;
@@ -17,17 +17,17 @@ void *room(Star *s, size_t bytes) {
     s->room += bytes; s->left -= bytes;
     return p;
 }
-bool afford(Star *s, size_t n, size_t size) {
+bool star_in_afford(Star *s, size_t n, size_t size) {
     if (s->failed) return false;
     if (n <= s->rules.bytes / size && s->used <= s->rules.bytes && n * size <= s->rules.bytes - s->used) return true;
     star_fail(s, "the recipe wants more than %i MB; a list or text is too long, or never stops growing", (int64_t)(s->rules.bytes >> 20));
     return false;
 }
-void *star_room(Star *s, size_t bytes) { return room(s, bytes); }
+void *star_room(Star *s, size_t bytes) { return star_in_room(s, bytes); }
 
 static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec + (double)t.tv_nsec * 1e-9; }
-bool tock(Star *s, size_t work) {
-    if (__builtin_expect(s->used > s->rules.bytes, 0)) return afford(s, 1, 1);
+bool star_in_tock(Star *s, size_t work) {
+    if (__builtin_expect(s->used > s->rules.bytes, 0)) return star_in_afford(s, 1, 1);
     size_t was = s->work;
     s->work += work;
     if (__builtin_expect(was >> 12 == s->work >> 12, 1)) return true;
@@ -43,12 +43,12 @@ bool too_low(Star *s) {
     return true;
 }
 
-void put(Buf *b, const char *p, size_t n) {
+void star_in_put(Buf *b, const char *p, size_t n) {
     if (n > b->cap - b->n) {
         size_t want = b->cap * 2 > b->n + n ? b->cap * 2 : b->n + n + 32;
         // Past the limit nothing more is written: the mistake is told, and is what counts.
-        if (want > 1 << 16 && !afford(b->s, want, 1)) return;
-        char *q = room(b->s, want);
+        if (want > 1 << 16 && !star_in_afford(b->s, want, 1)) return;
+        char *q = star_in_room(b->s, want);
         if (b->p) memcpy(q, b->p, b->n);
         b->p = q; b->cap = want;
     }
@@ -56,15 +56,15 @@ void put(Buf *b, const char *p, size_t n) {
     memcpy(b->p + b->n, p, n);
     b->n += n;
 }
-void put_s(Buf *b, const char *z) { put(b, z, strlen(z)); }
-void put_c(Buf *b, char c) { if (b->n < b->cap) b->p[b->n++] = c; else put(b, &c, 1); }
+void put_s(Buf *b, const char *z) { star_in_put(b, z, strlen(z)); }
+void put_c(Buf *b, char c) { if (b->n < b->cap) b->p[b->n++] = c; else star_in_put(b, &c, 1); }
 void put_letter(Buf *b, uint32_t c) {
     char o[4]; size_t n;
     if (c < 0x80) { o[0] = (char)c; n = 1; }
     else if (c < 0x800) { o[0] = (char)(0xC0 | c >> 6); o[1] = (char)(0x80 | (c & 63)); n = 2; }
     else if (c < 0x10000) { o[0] = (char)(0xE0 | c >> 12); o[1] = (char)(0x80 | (c >> 6 & 63)); o[2] = (char)(0x80 | (c & 63)); n = 3; }
     else { o[0] = (char)(0xF0 | (c >> 18 & 7)); o[1] = (char)(0x80 | (c >> 12 & 63)); o[2] = (char)(0x80 | (c >> 6 & 63)); o[3] = (char)(0x80 | (c & 63)); n = 4; }
-    put(b, o, n);
+    star_in_put(b, o, n);
 }
 Text buf_text(const Buf *b) { return (Text){b->p ? b->p : "", b->n}; }
 
@@ -72,11 +72,11 @@ void put_how(Buf *b, const char *how, va_list with) {
     for (const char *p = how; *p; p++) {
         const char *next = strchr(p, '%');
         if (!next) { put_s(b, p); return; }
-        put(b, p, (size_t)(next - p));
+        star_in_put(b, p, (size_t)(next - p));
         p = next + 1;
         switch (*p) {
             case 's': put_s(b, va_arg(with, const char *)); break;
-            case 't': { Text t = va_arg(with, Text); put(b, t.p, t.n); break; }
+            case 't': { Text t = va_arg(with, Text); star_in_put(b, t.p, t.n); break; }
             case 'v': put_val(b, va_arg(with, Val)); break;
             case 'y': put_s(b, star_type(va_arg(with, Val))); break;
             case 'i': put_int(b, star_int(va_arg(with, int64_t)), 10, false); break;
@@ -93,8 +93,8 @@ void put_how(Buf *b, const char *how, va_list with) {
                     size_t head = 34, tail = r.n - 17;
                     while (head < r.n && (r.p[head] & 0xC0) == 0x80) head++;
                     while (tail < r.n && (r.p[tail] & 0xC0) == 0x80) tail++;
-                    put(b, r.p, head); put_s(b, "<<...>>"); put(b, r.p + tail, r.n - tail);
-                } else put(b, r.p, r.n);
+                    star_in_put(b, r.p, head); put_s(b, "<<...>>"); star_in_put(b, r.p + tail, r.n - tail);
+                } else star_in_put(b, r.p, r.n);
                 put_c(b, ')');
                 break;
             }
@@ -125,7 +125,7 @@ Val star_fail_in(Star *s, const char *how, ...) {
     va_start(with, how);
     put_how(&b, how, with);
     va_end(with);
-    put(&b, was.why.p, was.why.n);
+    star_in_put(&b, was.why.p, was.why.n);
     s->wrong.why = buf_text(&b);
     s->wrong.at = false;                         // it is told where the call is, not in what was called
     return WRONG;

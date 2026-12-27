@@ -90,7 +90,7 @@ static void sums_right(Bytes *b) {
         memcpy(&n, b->p + at, 4);
         n = __builtin_bswap32(n);
         if (n > b->n - at - 12) { n = (uint32_t)(b->n - at - 12); uint32_t x = __builtin_bswap32(n); memcpy(b->p + at, &x, 4); }
-        uint32_t s = __builtin_bswap32(crc(&c, 0, b->p + at + 4, (size_t)n + 4));
+        uint32_t s = __builtin_bswap32(file_crc(&c, 0, b->p + at + 4, (size_t)n + 4));
         memcpy(b->p + at + 8 + n, &s, 4);
         at += 12 + (size_t)n;
     }
@@ -155,14 +155,14 @@ static Bytes picture(Mem *m, uint32_t wide, uint32_t high, unsigned kind, unsign
     uint8_t start[7] = {0x78, 1, 1, (uint8_t)px.n, (uint8_t)(px.n >> 8), (uint8_t)~px.n, (uint8_t)(~px.n >> 8)};
     bytes_put(m, &zip, start, 7);
     bytes_put(m, &zip, px.p, px.n);
-    uint32_t sum = __builtin_bswap32(adler(1, px.p, px.n));
+    uint32_t sum = __builtin_bswap32(file_adler(1, px.p, px.n));
     bytes_put(m, &zip, &sum, 4);
     uint8_t colors[48];
     for (int i = 0; i < 48; i++) colors[i] = (uint8_t)(i * 5);
     struct { const char *name; const void *p; size_t n; } part[] = {{"IHDR", head.p, head.n}, {"PLTE", colors, kind == PNG_PALETTE ? 48 : 0}, {"tRNS", colors, kind == PNG_PALETTE ? 9 : kind == PNG_GREY ? 2 : kind == PNG_RGB ? 6 : 0}, {"IDAT", zip.p, zip.n}, {"IEND", NULL, 0}};
     for (int i = 0; i < 5; i++) {
         if (!part[i].n && i != 4) continue;
-        uint32_t n = __builtin_bswap32((uint32_t)part[i].n), c = crc(&sums, crc(&sums, 0, (const uint8_t *)part[i].name, 4), part[i].p, part[i].n);
+        uint32_t n = __builtin_bswap32((uint32_t)part[i].n), c = file_crc(&sums, file_crc(&sums, 0, (const uint8_t *)part[i].name, 4), part[i].p, part[i].n);
         c = __builtin_bswap32(c);
         bytes_put(m, &out, &n, 4);
         bytes_put(m, &out, part[i].name, 4);
@@ -312,7 +312,7 @@ static void all(void) {
         uint32_t x = UINT32_MAX, a = 1, b = 0;
         for (size_t i = 0; i < n; i++) { x ^= some[i]; for (int k = 0; k < 8; k++) x = x >> 1 ^ (x & 1 ? 0xEDB88320u : 0); a = (a + some[i]) % 65521; b = (b + a) % 65521; }
         size_t cut = rnd((uint32_t)n + 1);
-        CHECK(crc(&c, crc(&c, 0, some, cut), some + cut, n - cut) == ~x && adler(adler(1, some, cut), some + cut, n - cut) == (b << 16 | a));
+        CHECK(file_crc(&c, file_crc(&c, 0, some, cut), some + cut, n - cut) == ~x && file_adler(file_adler(1, some, cut), some + cut, n - cut) == (b << 16 | a));
     }
     unsigned pictures = 0;
     for (unsigned kind = 0; kind < 7; kind++) for (unsigned bits = 1; bits <= 16; bits *= 2) for (int how = 0; how < 4; how++) for (uint32_t wide = 1; wide < 40; wide += 5) {
@@ -352,17 +352,17 @@ static void saving(void) {
     Wrong w;
     Bytes big = {0}, back = {0};
     for (int i = 0; i < 3000000; i++) PUSH(&m, big, (uint8_t)rnd(256));
-    CHECK(save(path, big.p, big.n, &w) && load(&m, path, big.n, &back, &w) && back.n == big.n && !memcmp(back.p, big.p, big.n));
-    CHECK(!load(&m, path, big.n - 1, &back, &w));
-    CHECK(!chmod(path, 0640) && !symlink("a.bin", link) && save(link, "short", 5, &w));
+    CHECK(file_save(path, big.p, big.n, &w) && file_load(&m, path, big.n, &back, &w) && back.n == big.n && !memcmp(back.p, big.p, big.n));
+    CHECK(!file_load(&m, path, big.n - 1, &back, &w));
+    CHECK(!chmod(path, 0640) && !symlink("a.bin", link) && file_save(link, "short", 5, &w));
     struct stat s;
     CHECK(!lstat(link, &s) && S_ISLNK(s.st_mode) && !stat(path, &s) && s.st_size == 5 && (s.st_mode & 0777) == 0640);
-    CHECK(save(path, NULL, 0, &w) && !stat(path, &s) && s.st_size == 0);
-    CHECK(!save(no, "x", 1, &w) && !save(dir, "x", 1, &w));
+    CHECK(file_save(path, NULL, 0, &w) && !stat(path, &s) && s.st_size == 0);
+    CHECK(!file_save(no, "x", 1, &w) && !file_save(dir, "x", 1, &w));
     // What another left half done under the same name is not touched.
     snprintf(part, sizeof part, "%s.part-%ld-0", path, (long)getpid());
     FILE *f = fopen(part, "w");
-    CHECK(f && !fclose(f) && save(path, "y", 1, &w) && !stat(part, &s) && !unlink(part));
+    CHECK(f && !fclose(f) && file_save(path, "y", 1, &w) && !stat(part, &s) && !unlink(part));
     CHECK(!unlink(link) && !unlink(path) && !rmdir(dir));   // so nothing else is left there
     mem_close(&m);
     printf("saved, read back, and nothing left beside it\n");
@@ -386,9 +386,9 @@ int main(int n, char **word) {
             char path[400];
             Wrong w;
             snprintf(path, sizeof path, "%s/%d/a", word[2], i + 1);
-            CHECK(save(path, b[i].p, b[i].n, &w));
+            CHECK(file_save(path, b[i].p, b[i].n, &w));
             snprintf(path, sizeof path, "%s/%d/b", word[2], i + 1);
-            CHECK(save(path, c[i].p, c[i].n, &w));
+            CHECK(file_save(path, c[i].p, c[i].n, &w));
         }
         mem_close(&m);
     } else if (!strcmp(what, "speed")) {

@@ -26,29 +26,29 @@ bool as_32(Star *s, Val v, const char *how, int32_t *i) {
 
 // ---- made
 Val star_tuple(Star *s, const Val *of, size_t n) {
-    if (n > 64 && !afford(s, n, sizeof(Val))) return WRONG;
-    Tuple *t = room(s, sizeof *t + n * sizeof(Val));
+    if (n > 64 && !star_in_afford(s, n, sizeof(Val))) return WRONG;
+    Tuple *t = star_in_room(s, sizeof *t + n * sizeof(Val));
     t->n = n;
     if (n) memcpy(t->p, of, n * sizeof(Val));
     return val_of(V_TUPLE, t);
 }
 Val star_list(Star *s, const Val *of, size_t n) {
-    if (n > 64 && !afford(s, n, sizeof(Val))) return WRONG;
-    List *l = room(s, sizeof *l);
-    if (n) { l->p = room(s, n * sizeof(Val)); l->n = l->cap = n; memcpy(l->p, of, n * sizeof(Val)); }
+    if (n > 64 && !star_in_afford(s, n, sizeof(Val))) return WRONG;
+    List *l = star_in_room(s, sizeof *l);
+    if (n) { l->p = star_in_room(s, n * sizeof(Val)); l->n = l->cap = n; memcpy(l->p, of, n * sizeof(Val)); }
     return val_of(V_LIST, l);
 }
-Val star_host(Star *s, const HostType *type, void *of) { Host *h = room(s, sizeof *h); h->type = type; h->of = of; return val_of(V_HOST, h); }
+Val star_host(Star *s, const HostType *type, void *of) { Host *h = star_in_room(s, sizeof *h); h->type = type; h->of = of; return val_of(V_HOST, h); }
 Val star_native(Star *s, const Native *n) { (void)s; return val_of(V_NATIVE, (void *)(uintptr_t)n); }
-Val star_space(Star *s, const char *name) { Space *p = room(s, sizeof *p); p->name = name; return val_of(V_SPACE, p); }
+Val star_space(Star *s, const char *name) { Space *p = star_in_room(s, sizeof *p); p->name = name; return val_of(V_SPACE, p); }
 static void give(Star *s, Dict *d, const char *name, Val v) { Str *k = str_word(s, (Text){name, strlen(name)}); dict_set(s, d, val_of(V_TEXT, k), str_hash(k), v); }
 void star_give(Star *s, const char *name, Val v) { give(s, &s->globals, name, v); }
 void star_give_in(Star *s, Val space, const char *name, Val v) { give(s, &((Space *)space.any)->names, name, v); }
 bool list_push(Star *s, List *l, Val v) {
     if (l->n == l->cap) {
         size_t want = l->cap ? l->cap * 2 : 4;
-        if (want > 256 && !afford(s, want, sizeof(Val))) return false;
-        Val *p = room(s, want * sizeof(Val));
+        if (want > 256 && !star_in_afford(s, want, sizeof(Val))) return false;
+        Val *p = star_in_room(s, want * sizeof(Val));
         if (l->n) memcpy(p, l->p, l->n * sizeof(Val));
         l->p = p; l->cap = want;
     }
@@ -58,8 +58,8 @@ bool list_push(Star *s, List *l, Val v) {
 
 // ---- dicts: the pairs in the order they came, and from nine on a table of where each hash is
 Val dict_new(Star *s, size_t want) {
-    Dict *d = room(s, sizeof *d);
-    if (want && afford(s, want, sizeof(Pair))) { d->p = room(s, want * sizeof(Pair)); d->cap = want; }
+    Dict *d = star_in_room(s, sizeof *d);
+    if (want && star_in_afford(s, want, sizeof(Pair))) { d->p = star_in_room(s, want * sizeof(Pair)); d->cap = want; }
     return val_of(V_DICT, d);
 }
 Val star_dict(Star *s) { return dict_new(s, 0); }
@@ -68,7 +68,7 @@ static void dict_index(Star *s, Dict *d) {
     if (!d->slots || d->n * 4 > (d->mask + 1) * 3) {
         size_t size = 32;
         while (size < d->n * 2) size *= 2;
-        d->slots = room(s, size * 4); d->mask = size - 1;
+        d->slots = star_in_room(s, size * 4); d->mask = size - 1;
     } else memset(d->slots, 0, (d->mask + 1) * 4);
     for (size_t i = 0; i < d->n; i++) {
         size_t k = d->p[i].hash & d->mask;
@@ -78,7 +78,7 @@ static void dict_index(Star *s, Dict *d) {
 }
 static bool key_same(Star *s, Val a, Val b) {
     if (a.kind == V_TEXT && b.kind == V_TEXT) return a.text == b.text || same_text(text_of(a.text), text_of(b.text));
-    return a.kind == b.kind || (is_num(a) && is_num(b)) ? same(s, a, b) == 1 : false;
+    return a.kind == b.kind || (is_num(a) && is_num(b)) ? star_in_same(s, a, b) == 1 : false;
 }
 Pair *dict_get(Star *s, const Dict *d, Val k, uint32_t h) {
     if (!d->slots) {
@@ -97,8 +97,8 @@ bool dict_set(Star *s, Dict *d, Val k, uint32_t h, Val v) {
     if (p) { p->value = v; return true; }
     if (d->n == d->cap) {
         size_t want = d->cap ? d->cap * 2 : 4;
-        if ((want > 256 && !afford(s, want, sizeof(Pair) + 8)) || want > UINT32_MAX) return false;
-        Pair *q = room(s, want * sizeof(Pair));
+        if ((want > 256 && !star_in_afford(s, want, sizeof(Pair) + 8)) || want > UINT32_MAX) return false;
+        Pair *q = star_in_room(s, want * sizeof(Pair));
         if (d->n) memcpy(q, d->p, d->n * sizeof(Pair));
         d->p = q; d->cap = want;
     }
@@ -113,12 +113,12 @@ bool dict_set(Star *s, Dict *d, Val k, uint32_t h, Val v) {
 void dict_drop(Star *s, Dict *d, size_t at) {
     memmove(d->p + at, d->p + at + 1, (d->n - at - 1) * sizeof(Pair));
     d->n--;
-    tock(s, 1 + d->n / 16);
+    star_in_tock(s, 1 + d->n / 16);
     dict_index(s, d);
 }
 void dict_copy(Star *s, Dict *to, const Dict *from) {
-    if (!to->n && from->n && afford(s, from->n, sizeof(Pair) + 8)) {
-        to->p = room(s, from->n * sizeof(Pair)); to->n = to->cap = from->n; to->slots = NULL;
+    if (!to->n && from->n && star_in_afford(s, from->n, sizeof(Pair) + 8)) {
+        to->p = star_in_room(s, from->n * sizeof(Pair)); to->n = to->cap = from->n; to->slots = NULL;
         memcpy(to->p, from->p, from->n * sizeof(Pair));
         dict_index(s, to);
     } else for (size_t i = 0; i < from->n && !s->failed; i++) dict_set(s, to, from->p[i].key, from->p[i].hash, from->p[i].value);
@@ -126,7 +126,7 @@ void dict_copy(Star *s, Dict *to, const Dict *from) {
 bool star_put(Star *s, Val dict, Val key, Val value) { uint32_t h; return hash_of(s, key, &h) && (dict_set(s, dict.dict, key, h, value), !s->failed); }
 
 // ---- the same, and the order
-bool truth(Val v) {
+bool star_in_truth(Val v) {
     switch (v.kind) {
         case V_NONE: return false;
         case V_BOOL: return v.b;
@@ -155,7 +155,7 @@ static bool guard(Star *s) {
     return true;
 }
 static int all_same(Star *s, const Val *a, const Val *b, size_t n) {
-    for (size_t i = 0; i < n; i++) { int r = same(s, a[i], b[i]); if (r != 1) return r; }
+    for (size_t i = 0; i < n; i++) { int r = star_in_same(s, a[i], b[i]); if (r != 1) return r; }
     return 1;
 }
 static Pair *struct_get(const Struct *t, Val k) { for (size_t i = 0; i < t->n; i++) if (same_text(text_of(t->p[i].key.text), text_of(k.text))) return (Pair *)(uintptr_t)&t->p[i]; return NULL; }
@@ -167,7 +167,7 @@ static int same_in(Star *s, Val a, Val b) {
             if (a.dict->n != b.dict->n) return 0;
             for (size_t i = 0; i < a.dict->n; i++) {
                 const Pair *p = &a.dict->p[i], *q = dict_get(s, b.dict, p->key, p->hash);
-                int r = s->failed ? -1 : q ? same(s, p->value, q->value) : 0;
+                int r = s->failed ? -1 : q ? star_in_same(s, p->value, q->value) : 0;
                 if (r != 1) return r;
             }
             return 1;
@@ -176,7 +176,7 @@ static int same_in(Star *s, Val a, Val b) {
             if (x->n != y->n) return 0;
             for (size_t i = 0; i < x->n; i++) {
                 const Pair *q = struct_get(y, x->p[i].key);
-                int r = q ? same(s, x->p[i].value, q->value) : 0;
+                int r = q ? star_in_same(s, x->p[i].value, q->value) : 0;
                 if (r != 1) return r;
             }
             return 1;
@@ -192,7 +192,7 @@ static int same_in(Star *s, Val a, Val b) {
         default: return 0;
     }
 }
-int same(Star *s, Val a, Val b) {
+int star_in_same(Star *s, Val a, Val b) {
     if (is_num(a) && is_num(b)) return num_same(a, b);
     if (a.kind != b.kind) return 0;
     switch (a.kind) {
@@ -214,12 +214,12 @@ static int bytes_cmp(Text a, Text b) {
     return c ? (c > 0) - (c < 0) : (a.n > b.n) - (a.n < b.n);
 }
 static bool order_all(Star *s, const Val *a, size_t n, const Val *b, size_t m, int *is) {
-    for (size_t i = 0; i < n && i < m; i++) { if (!order(s, a[i], b[i], is)) return false; if (*is) return true; }
+    for (size_t i = 0; i < n && i < m; i++) { if (!star_in_order(s, a[i], b[i], is)) return false; if (*is) return true; }
     *is = (n > m) - (n < m);
     return true;
 }
 static const Pair **by_name(Star *s, const Struct *t) {
-    const Pair **o = room(s, t->n * sizeof *o);
+    const Pair **o = star_in_room(s, t->n * sizeof *o);
     for (size_t i = 0; i < t->n; i++) {
         size_t k = i;
         for (; k && bytes_cmp(text_of(o[k - 1]->key.text), text_of(t->p[i].key.text)) > 0; k--) o[k] = o[k - 1];
@@ -237,12 +237,12 @@ static bool order_in(Star *s, Val a, Val b, int *is) {
     for (size_t i = 0; i < x->n; i++) {
         *is = bytes_cmp(text_of(p[i]->key.text), text_of(q[i]->key.text));
         if (*is) return true;
-        if (!order(s, p[i]->value, q[i]->value, is)) return false;
+        if (!star_in_order(s, p[i]->value, q[i]->value, is)) return false;
         if (*is) return true;
     }
     return true;
 }
-bool order(Star *s, Val a, Val b, int *is) {
+bool star_in_order(Star *s, Val a, Val b, int *is) {
     if (is_num(a) && is_num(b)) { *is = num_cmp(a, b); return true; }
     const char *op = "compare";
     switch (a.kind) {
@@ -299,22 +299,22 @@ bool hash_of(Star *s, Val v, uint32_t *h) {
 static void put_pairs(Buf *b, const char *open, const Pair *p, size_t n, const char *is, bool plain, char close) {
     put_s(b, open);
     for (size_t i = 0; i < n && !b->s->failed; i++) {
-        if (i) put(b, ", ", 2);
-        if (plain) put(b, p[i].key.text->p, p[i].key.text->n); else put_val(b, p[i].key);
+        if (i) star_in_put(b, ", ", 2);
+        if (plain) star_in_put(b, p[i].key.text->p, p[i].key.text->n); else put_val(b, p[i].key);
         put_s(b, is);
         put_val(b, p[i].value);
     }
     put_c(b, close);
 }
-static void put_all(Buf *b, const Val *p, size_t n) { for (size_t i = 0; i < n && !b->s->failed; i++) { if (i) put(b, ", ", 2); put_val(b, p[i]); } }
+static void put_all(Buf *b, const Val *p, size_t n) { for (size_t i = 0; i < n && !b->s->failed; i++) { if (i) star_in_put(b, ", ", 2); put_val(b, p[i]); } }
 static void put_bytes(Buf *b, const Str *t) {
-    put(b, "b\"", 2);
+    star_in_put(b, "b\"", 2);
     for (const char *p = t->p, *end = t->p + t->n; p < end;) {
         uint8_t c = (uint8_t)*p; size_t n = 0;
         if (c >= 0x80) for (size_t k = 2; k <= 4 && k <= (size_t)(end - p) && !n; k++) if (good_text(p, k)) n = k;
         static const char HEX[] = "0123456789abcdef";
         if (n) {
-            const char *q = p; uint32_t l = letter(&q, end);
+            const char *q = p; uint32_t l = star_in_letter(&q, end);
             p = q;
             if (is_alpha(l) || is_numeric(l)) { put_letter(b, l); continue; }
             put_s(b, l < 0x10000 ? "\\u" : "\\U");
@@ -323,11 +323,11 @@ static void put_bytes(Buf *b, const Str *t) {
         }
         p++;
         if (c == '"' || c == '\\') { put_c(b, '\\'); put_c(b, (char)c); }
-        else if (c == '\n') put(b, "\\n", 2);
-        else if (c == '\r') put(b, "\\r", 2);
-        else if (c == '\t') put(b, "\\t", 2);
+        else if (c == '\n') star_in_put(b, "\\n", 2);
+        else if (c == '\r') star_in_put(b, "\\r", 2);
+        else if (c == '\t') star_in_put(b, "\\t", 2);
         else if (c >= 0x20 && c < 0x7f) put_c(b, (char)c);
-        else { put(b, "\\x", 2); put_c(b, HEX[c >> 4]); put_c(b, HEX[c & 15]); }
+        else { star_in_put(b, "\\x", 2); put_c(b, HEX[c >> 4]); put_c(b, HEX[c & 15]); }
     }
     put_c(b, '"');
 }
@@ -348,7 +348,7 @@ static void put_in(Buf *b, Val v) {
 void put_val(Buf *b, Val v) {
     Star *s = b->s;
     switch (v.kind) {
-        case V_NONE: put(b, "None", 4); return;
+        case V_NONE: star_in_put(b, "None", 4); return;
         case V_BOOL: put_s(b, v.b ? "True" : "False"); return;
         case V_INT: case V_BIG: put_int(b, v, 10, false); return;
         case V_NUM: put_num(b, v.d, 'e'); return;
@@ -357,12 +357,12 @@ void put_val(Buf *b, Val v) {
         case V_RANGE: {
             const Range *r = v.any;
             put_s(b, "range(");
-            if (r->step != 1 || r->from) { put_int(b, star_int(r->from), 10, false); put(b, ", ", 2); }
+            if (r->step != 1 || r->from) { put_int(b, star_int(r->from), 10, false); star_in_put(b, ", ", 2); }
             put_int(b, star_int(r->to), 10, false);
-            if (r->step != 1) { put(b, ", ", 2); put_int(b, star_int(r->step), 10, false); }
+            if (r->step != 1) { star_in_put(b, ", ", 2); put_int(b, star_int(r->step), 10, false); }
             put_c(b, ')'); return;
         }
-        case V_DEF: { Text t = ((const Fun *)v.any)->def->full; put(b, t.p, t.n); return; }
+        case V_DEF: { Text t = ((const Fun *)v.any)->def->full; star_in_put(b, t.p, t.n); return; }
         case V_NATIVE: put_s(b, ((const Native *)v.any)->name); return;
         case V_BOUND: put_s(b, ((const BoundTo *)v.any)->of->name); return;
         case V_ELLIPSIS: put_s(b, "Ellipsis"); return;
@@ -370,7 +370,7 @@ void put_val(Buf *b, Val v) {
         case V_TYPE: put_type(b, v.any); return;
         case V_HOST: {
             Text t = v.host->type->show ? v.host->type->show(s, v) : (Text){v.host->type->name, strlen(v.host->type->name)};
-            put(b, t.p, t.n); return;
+            star_in_put(b, t.p, t.n); return;
         }
         case V_LIST: case V_TUPLE: case V_DICT: case V_STRUCT: case V_SPACE: case V_PARTIAL: break;
         default: put_s(b, star_type(v)); return;
@@ -387,13 +387,13 @@ void put_val(Buf *b, Val v) {
     s->shown = here.up;
 }
 void put_str(Buf *b, Val v) {
-    if (v.kind == V_TEXT) { put(b, v.text->p, v.text->n); return; }
+    if (v.kind == V_TEXT) { star_in_put(b, v.text->p, v.text->n); return; }
     if (v.kind != V_BYTES) { put_val(b, v); return; }
     // What is no text becomes the letter for that, one for as much as could have begun a letter.
     for (const char *p = v.text->p, *end = p + v.text->n; p < end;) {
         size_t n = 0, left = (size_t)(end - p);
         for (size_t k = 1; k <= 4 && k <= left && !n; k++) if (good_text(p, k)) n = k;
-        if (n) { put(b, p, n); p += n; continue; }
+        if (n) { star_in_put(b, p, n); p += n; continue; }
         const uint8_t *q = (const uint8_t *)p; uint8_t c = q[0];
         size_t bad = 1;
         if (left > 1 && c >= 0xE0 && c < 0xF5 && (q[1] & 0xC0) == 0x80 && !(c == 0xE0 && q[1] < 0xA0) && !(c == 0xED && q[1] > 0x9F) && !(c == 0xF0 && q[1] < 0x90) && !(c == 0xF4 && q[1] > 0x8F)) {
@@ -407,7 +407,7 @@ Text star_repr(Star *s, Val v) { Buf b = {.s = s}; put_val(&b, v); return buf_te
 Text star_str(Star *s, Val v) { Buf b = {.s = s}; put_str(&b, v); return buf_text(&b); }
 
 // ---- walked over
-bool walk(Star *s, Walk *w, Val v) {
+bool star_in_walk(Star *s, Walk *w, Val v) {
     *w = (Walk){.of = v};
     switch (v.kind) {
         case V_LIST: w->p = v.list->p; w->n = v.list->n; v.list->held++; return true;
@@ -431,7 +431,7 @@ bool walk_next(Star *s, Walk *w, Val *v) {
         default: {
             const char *was = w->c;
             if (was == w->end) return false;
-            uint32_t c = letter(&w->c, w->end);
+            uint32_t c = star_in_letter(&w->c, w->end);
             *v = ((const Chars *)w->of.any)->chars ? star_text(s, (Text){was, (size_t)(w->c - was)}) : star_int(c);
             return true;
         }
@@ -441,8 +441,8 @@ void walk_end(Walk *w) { if (w->of.kind == V_LIST) w->of.list->held--; else if (
 bool star_items(Star *s, Val v, const Val **items, size_t *n) {
     if (v.kind == V_TUPLE) { *items = tuple_of(v)->p; *n = tuple_of(v)->n; return true; }
     List l = {0}; Walk w; Val x;
-    if (!walk(s, &w, v)) return false;
-    if (v.kind == V_LIST) { l.cap = v.list->n; if (afford(s, l.cap, sizeof(Val))) l.p = room(s, l.cap * sizeof(Val)); }
+    if (!star_in_walk(s, &w, v)) return false;
+    if (v.kind == V_LIST) { l.cap = v.list->n; if (star_in_afford(s, l.cap, sizeof(Val))) l.p = star_in_room(s, l.cap * sizeof(Val)); }
     while (!s->failed && walk_next(s, &w, &x) && list_push(s, &l, x)) {}
     walk_end(&w);
     *items = l.p; *n = l.n;
@@ -450,7 +450,7 @@ bool star_items(Star *s, Val v, const Val **items, size_t *n) {
 }
 
 // ---- places
-Val length(Star *s, Val v) {
+Val star_in_length(Star *s, Val v) {
     switch (v.kind) {
         case V_TEXT: return star_int((int64_t)str_chars(v.text));
         case V_BYTES: return star_int((int64_t)v.text->n);
@@ -518,7 +518,7 @@ Val get_slice(Star *s, Val of, Val from, Val to, Val step) {
             if (!slice_of(s, (int64_t)len, from, to, step, &a, &b, &by)) return WRONG;
             if (by > 0 && a < b) n = (size_t)((b - a - 1) / by + 1);
             if (by < 0 && a > b) n = (size_t)((a - b - 1) / -by + 1);
-            if (!tock(s, 1 + n / 16)) return WRONG;
+            if (!star_in_tock(s, 1 + n / 16)) return WRONG;
             if (of.kind == V_BYTES) {
                 Str *t = str_new(s, n);
                 if (s->failed) return WRONG;
@@ -527,8 +527,8 @@ Val get_slice(Star *s, Val of, Val from, Val to, Val step) {
             }
             const Val *p = of.kind == V_LIST ? of.list->p : tuple_of(of)->p;
             if (by == 1) return of.kind == V_LIST ? star_list(s, n ? p + a : NULL, n) : star_tuple(s, n ? p + a : NULL, n);
-            if (!afford(s, n, sizeof(Val))) return WRONG;
-            Val *o = room(s, n * sizeof(Val));
+            if (!star_in_afford(s, n, sizeof(Val))) return WRONG;
+            Val *o = star_in_room(s, n * sizeof(Val));
             for (size_t i = 0; i < n; i++) o[i] = p[a + (int64_t)i * by];
             return of.kind == V_LIST ? star_list(s, o, n) : star_tuple(s, o, n);
         }
@@ -538,7 +538,7 @@ Val get_slice(Star *s, Val of, Val from, Val to, Val step) {
             if (!slice_of(s, n, from, to, step, &a, &b, &by)) return WRONG;
             if (__builtin_mul_overflow((int32_t)a, r->step, &x) || __builtin_add_overflow(x, r->from, &x) || __builtin_mul_overflow((int32_t)b, r->step, &y) || __builtin_add_overflow(y, r->from, &y)
                 || __builtin_mul_overflow((int32_t)by, r->step, &z)) return star_fail(s, "Integer overflow");
-            Range *o = room(s, sizeof *o);
+            Range *o = star_in_room(s, sizeof *o);
             *o = (Range){x, y, z};
             return val_of(V_RANGE, o);
         }
@@ -567,13 +567,13 @@ bool set_at(Star *s, Val of, Val at, Val v) {
 
 // ---- reckoned
 static Val joined(Star *s, Val a, const Val *p, size_t n, const Val *q, size_t m) {
-    if (!afford(s, n + m, sizeof(Val))) return WRONG;
+    if (!star_in_afford(s, n + m, sizeof(Val))) return WRONG;
     Val *o; Val v;
-    if (a.kind == V_LIST) { List *l = room(s, sizeof *l); l->p = o = room(s, (n + m) * sizeof(Val)); l->n = l->cap = n + m; v = val_of(V_LIST, l); }
-    else { Tuple *t = room(s, sizeof *t + (n + m) * sizeof(Val)); t->n = n + m; o = t->p; v = val_of(V_TUPLE, t); }
+    if (a.kind == V_LIST) { List *l = star_in_room(s, sizeof *l); l->p = o = star_in_room(s, (n + m) * sizeof(Val)); l->n = l->cap = n + m; v = val_of(V_LIST, l); }
+    else { Tuple *t = star_in_room(s, sizeof *t + (n + m) * sizeof(Val)); t->n = n + m; o = t->p; v = val_of(V_TUPLE, t); }
     if (n) memcpy(o, p, n * sizeof(Val));
     if (m) memcpy(o + n, q, m * sizeof(Val));
-    return tock(s, 1 + (n + m) / 16) ? v : WRONG;
+    return star_in_tock(s, 1 + (n + m) / 16) ? v : WRONG;
 }
 static Val add(Star *s, Val a, Val b) {
     if (a.kind != b.kind) return UNSET;
@@ -581,7 +581,7 @@ static Val add(Star *s, Val a, Val b) {
         if (!a.text->n) return b;
         if (!b.text->n) return a;
         Str *t = str_new(s, a.text->n + b.text->n);
-        if (s->failed || !tock(s, 1 + t->n / 256)) return WRONG;
+        if (s->failed || !star_in_tock(s, 1 + t->n / 256)) return WRONG;
         memcpy(t->p, a.text->p, a.text->n); memcpy(t->p + a.text->n, b.text->p, b.text->n);
         return val_of(a.kind, t);
     }
@@ -598,8 +598,8 @@ static Val times(Star *s, Val a, Val b) {
     bool text = a.kind == V_TEXT || a.kind == V_BYTES;
     size_t each = text ? a.text->n : a.kind == V_LIST ? a.list->n : tuple_of(a)->n;
     if (!each) n = 0;
-    if (each > INT64_MAX / 64 / (n + 1) || !afford(s, each * n, text ? 1 : sizeof(Val))) { afford(s, SIZE_MAX, 1); return WRONG; }
-    if (!tock(s, 1 + each * n / 64)) return WRONG;
+    if (each > INT64_MAX / 64 / (n + 1) || !star_in_afford(s, each * n, text ? 1 : sizeof(Val))) { star_in_afford(s, SIZE_MAX, 1); return WRONG; }
+    if (!star_in_tock(s, 1 + each * n / 64)) return WRONG;
     if (text) {
         Str *t = str_new(s, each * n);
         if (s->failed) return WRONG;
@@ -607,8 +607,8 @@ static Val times(Star *s, Val a, Val b) {
         return val_of(a.kind, t);
     }
     const Val *p = a.kind == V_LIST ? a.list->p : tuple_of(a)->p; Val *o, v;
-    if (a.kind == V_LIST) { List *l = room(s, sizeof *l); if (n) l->p = room(s, each * n * sizeof(Val)); l->n = l->cap = each * n; o = l->p; v = val_of(V_LIST, l); }
-    else { Tuple *t = room(s, sizeof *t + each * n * sizeof(Val)); t->n = each * n; o = t->p; v = val_of(V_TUPLE, t); }
+    if (a.kind == V_LIST) { List *l = star_in_room(s, sizeof *l); if (n) l->p = star_in_room(s, each * n * sizeof(Val)); l->n = l->cap = each * n; o = l->p; v = val_of(V_LIST, l); }
+    else { Tuple *t = star_in_room(s, sizeof *t + each * n * sizeof(Val)); t->n = each * n; o = t->p; v = val_of(V_TUPLE, t); }
     for (size_t i = 0; i < n; i++) memcpy(o + i * each, p, each * sizeof(Val));
     return v;
 }
@@ -617,8 +617,8 @@ static Val in(Star *s, Val a, Val b) {
     switch (b.kind) {
         case V_LIST: case V_TUPLE: {
             const Val *p = b.kind == V_LIST ? b.list->p : tuple_of(b)->p; size_t n = b.kind == V_LIST ? b.list->n : tuple_of(b)->n;
-            if (!tock(s, 1 + n / 16)) return WRONG;
-            for (size_t k = 0; k < n; k++) { int r = same(s, p[k], a); if (r) return r < 0 ? WRONG : star_bool(true); }
+            if (!star_in_tock(s, 1 + n / 16)) return WRONG;
+            for (size_t k = 0; k < n; k++) { int r = star_in_same(s, p[k], a); if (r) return r < 0 ? WRONG : star_bool(true); }
             return star_bool(false);
         }
         case V_DICT: return hash_of(s, a, &h) ? star_bool(dict_get(s, b.dict, a, h) != NULL) : WRONG;
@@ -636,7 +636,7 @@ static Val in(Star *s, Val a, Val b) {
             const Range *r = b.any;
             if (in_32(a)) i = (int32_t)a.i;
             else if (a.kind != V_NUM || !num_32(a.d, &i)) return star_bool(false);
-            if (!truth(b)) return star_bool(false);
+            if (!star_in_truth(b)) return star_bool(false);
             if (r->from == i) return star_bool(true);
             if (r->step > 0 ? i < r->from || i >= r->to : i > r->from || i <= r->to) return star_bool(false);
             // As the Rust does it, in 32 bits made wide again.
@@ -653,11 +653,11 @@ Val val_op(Star *s, uint32_t op, Val a, Val b) {
     }
     int c = 0; Val v = UNSET;
     switch (op) {
-        case OP_EQ: case OP_NE: c = same(s, a, b); return c < 0 ? WRONG : star_bool((c == 1) == (op == OP_EQ));
-        case OP_LT: return order(s, a, b, &c) ? star_bool(c < 0) : WRONG;
-        case OP_GT: return order(s, a, b, &c) ? star_bool(c > 0) : WRONG;
-        case OP_LE: return order(s, a, b, &c) ? star_bool(c <= 0) : WRONG;
-        case OP_GE: return order(s, a, b, &c) ? star_bool(c >= 0) : WRONG;
+        case OP_EQ: case OP_NE: c = star_in_same(s, a, b); return c < 0 ? WRONG : star_bool((c == 1) == (op == OP_EQ));
+        case OP_LT: return star_in_order(s, a, b, &c) ? star_bool(c < 0) : WRONG;
+        case OP_GT: return star_in_order(s, a, b, &c) ? star_bool(c > 0) : WRONG;
+        case OP_LE: return star_in_order(s, a, b, &c) ? star_bool(c <= 0) : WRONG;
+        case OP_GE: return star_in_order(s, a, b, &c) ? star_bool(c >= 0) : WRONG;
         case OP_IN: case OP_NOT_IN: v = in(s, a, b); return wrong(v) || op == OP_IN ? v : star_bool(!v.b);
         case OP_ADD: v = add(s, a, b); break;
         case OP_MUL: v = times(s, a, b); if (!given(v)) v = times(s, b, a); break;
@@ -682,7 +682,7 @@ Val val_change(Star *s, uint32_t op, Val a, Val b) {
         Walk w; Val v;
         if (!may_change(s, a.list->held)) return WRONG;
         if (b.kind == V_LIST && b.list == a.list) { size_t n = a.list->n; for (size_t i = 0; i < n; i++) { Val x = a.list->p[i]; if (!list_push(s, a.list, x)) return WRONG; } return a; }
-        if (!walk(s, &w, b)) return WRONG;
+        if (!star_in_walk(s, &w, b)) return WRONG;
         while (walk_next(s, &w, &v) && list_push(s, a.list, v)) {}
         walk_end(&w);
         return s->failed ? WRONG : a;
@@ -729,11 +729,11 @@ Val no_attr(Star *s, Val of, Str *name) {
     size_t n, k = 0; const Native *m = type_methods(of, &n);
     const Dict *d = of.kind == V_SPACE ? &((const Space *)of.any)->names : NULL; const Struct *t = of.kind == V_STRUCT ? of.any : NULL;
     size_t more = d ? d->n : t ? t->n : 0;
-    const char **names = room(s, (n + more + 1) * sizeof *names);
+    const char **names = star_in_room(s, (n + more + 1) * sizeof *names);
     for (size_t i = 0; i < n; i++) names[k++] = m[i].name;
     for (size_t i = 0; i < more; i++) {
         const Str *w = d ? d->p[i].key.text : t->p[i].key.text;
-        char *z = room(s, w->n + 1);
+        char *z = star_in_room(s, w->n + 1);
         memcpy(z, w->p, w->n);
         names[k++] = z;
     }

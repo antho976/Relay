@@ -91,15 +91,15 @@ static uint32_t be32(const uint8_t *p) { return (uint32_t)p[0] << 24 | (uint32_t
 static size_t row_bytes(uint32_t wide, unsigned kind, unsigned bits) { return (size_t)(((uint64_t)wide * png_channels(kind) * bits + 7) / 8); }
 
 static bool head(File *f, const uint8_t *p, Wrong *w) {
-    if (f->seen) return wrong(w, "its IHDR part is there twice");
+    if (f->seen) return file_wrong(w, "its IHDR part is there twice");
     f->wide = be32(p);
     f->high = be32(p + 4);
     f->bits = p[8];
     f->kind = p[9];
-    if (!f->wide || !f->high) return wrong(w, "it is %u x %u pixels", f->wide, f->high);
+    if (!f->wide || !f->high) return file_wrong(w, "it is %u x %u pixels", f->wide, f->high);
     bool good = f->bits == 8 || (f->bits == 16 && f->kind != PNG_PALETTE) || ((f->bits == 1 || f->bits == 2 || f->bits == 4) && (f->kind == PNG_GREY || f->kind == PNG_PALETTE));
-    if (!good || f->kind > 6 || f->kind == 1 || f->kind == 5) return wrong(w, "there are no pictures of kind %u with %u bits", f->kind, f->bits);
-    if (p[10] || p[11] || p[12] > 1) return wrong(w, "it is packed (%u), filtered (%u) or interlaced (%u) in a way there is not", p[10], p[11], p[12]);
+    if (!good || f->kind > 6 || f->kind == 1 || f->kind == 5) return file_wrong(w, "there are no pictures of kind %u with %u bits", f->kind, f->bits);
+    if (p[10] || p[11] || p[12] > 1) return file_wrong(w, "it is packed (%u), filtered (%u) or interlaced (%u) in a way there is not", p[10], p[11], p[12]);
     f->laced = p[12];
     f->seen = true;
     return true;
@@ -111,9 +111,9 @@ static bool part(File *f, uint32_t what, const uint8_t *p, size_t n, Wrong *w) {
 #define NAME(a, b, c, d) ((uint32_t)a << 24 | (uint32_t)b << 16 | (uint32_t)c << 8 | (uint32_t)d)
     switch (what) {
         case NAME('I', 'H', 'D', 'R'): return head(f, p, w);
-        case NAME('I', 'E', 'N', 'D'): return wrong(w, "it has no pixels");
+        case NAME('I', 'E', 'N', 'D'): return file_wrong(w, "it has no pixels");
         case NAME('P', 'L', 'T', 'E'):
-            if (f->n_palette) return wrong(w, "its PLTE part is there twice");
+            if (f->n_palette) return file_wrong(w, "its PLTE part is there twice");
             memcpy(f->palette, p, n);
             f->n_palette = n;
             return true;
@@ -126,22 +126,22 @@ static bool part(File *f, uint32_t what, const uint8_t *p, size_t n, Wrong *w) {
             return true;
         }
         case NAME('f', 'c', 'T', 'L'):
-            if (be32(p) != f->frame) return wrong(w, "the steps of its film are not in order");
+            if (be32(p) != f->frame) return file_wrong(w, "the steps of its film are not in order");
             f->frame++;
-            if (p[24] > 2 || p[25] > 1) return wrong(w, "a step of its film is put on in a way there is not");
-            if (be32(p + 4) != f->wide || be32(p + 8) != f->high || be32(p + 12) || be32(p + 16)) return wrong(w, "its film's first picture is not of its size");
+            if (p[24] > 2 || p[25] > 1) return file_wrong(w, "a step of its film is put on in a way there is not");
+            if (be32(p + 4) != f->wide || be32(p + 8) != f->high || be32(p + 12) || be32(p + 16)) return file_wrong(w, "its film's first picture is not of its size");
             return true;
         case NAME('c', 'I', 'C', 'P'):
             if (f->cicp || f->n_palette) return true;
-            if (p[3] > 1 || p[2]) return wrong(w, "its colours are said (cICP) in a way there is not");
+            if (p[3] > 1 || p[2]) return file_wrong(w, "its colours are said (cICP) in a way there is not");
             f->cicp = true;
             return true;
         case NAME('b', 'K', 'G', 'D'):
-            if (!f->bkgd && f->kind == PNG_PALETTE && !f->n_palette) return wrong(w, "a background from a palette it does not have");
+            if (!f->bkgd && f->kind == PNG_PALETTE && !f->n_palette) return file_wrong(w, "a background from a palette it does not have");
             if (n == (f->kind == PNG_PALETTE ? 1u : f->kind == PNG_RGB || f->kind == PNG_RGBA ? 6u : 2u)) f->bkgd = true;
             return true;
         case NAME('t', 'E', 'X', 't'): case NAME('z', 'T', 'X', 't'): case NAME('i', 'T', 'X', 't'):
-            if (f->left < n) return wrong(w, "it has more words than are read");
+            if (f->left < n) return file_wrong(w, "it has more words than are read");
             f->left -= n;
             return true;
         default: return true;
@@ -173,29 +173,29 @@ LIST(Piece, Pieces);
 static bool walk(Mem *m, const uint8_t *p, size_t n, const Crc *sums, File *f, Pieces *pixels, Wrong *w) {
     static const uint8_t SIGN[8] = {137, 80, 78, 71, 13, 10, 26, 10};
     const uint32_t IDAT = NAME('I', 'D', 'A', 'T');
-    if (n < 8 || memcmp(p, SIGN, 8)) return wrong(w, "it is no PNG");
+    if (n < 8 || memcmp(p, SIGN, 8)) return file_wrong(w, "it is no PNG");
     for (size_t at = 8;;) {
-        if (n - at < 8) return wrong(w, "it is cut short");
+        if (n - at < 8) return file_wrong(w, "it is cut short");
         uint32_t len = be32(p + at), what = be32(p + at + 4), least, most;
         char name[5] = {0};
         for (int i = 0; i < 4; i++) { uint8_t c = p[at + 4 + (size_t)i]; name[i] = c > 32 && c < 127 ? (char)c : '?'; }
         if (pixels->n && what != IDAT) return true;
         bool must = !(p[at + 4] & 32), is = known(what, &least, &most), fits = is && len >= least && len <= most;
-        if (!f->seen && what != NAME('I', 'H', 'D', 'R')) return wrong(w, "its %s part is before its size", name);
-        if (what == NAME('f', 'd', 'A', 'T')) return wrong(w, "a later picture of its film is before the first");
-        if (what != IDAT && !is && must) return wrong(w, "it has a part (%s) that is not known and cannot be done without", name);
-        if (is && !fits && (must || what == NAME('f', 'c', 'T', 'L'))) return wrong(w, "its %s part is of the wrong length", name);
-        if (n - at - 8 < len || n - at - 8 - len < 4) return wrong(w, "it is cut short");
+        if (!f->seen && what != NAME('I', 'H', 'D', 'R')) return file_wrong(w, "its %s part is before its size", name);
+        if (what == NAME('f', 'd', 'A', 'T')) return file_wrong(w, "a later picture of its film is before the first");
+        if (what != IDAT && !is && must) return file_wrong(w, "it has a part (%s) that is not known and cannot be done without", name);
+        if (is && !fits && (must || what == NAME('f', 'c', 'T', 'L'))) return file_wrong(w, "its %s part is of the wrong length", name);
+        if (n - at - 8 < len || n - at - 8 - len < 4) return file_wrong(w, "it is cut short");
         const uint8_t *body = p + at + 8;
         if (fits) for (; f->room < len; f->room *= 2) {
             // The crate reads a part into a list that doubles, and counts that.
-            if (!f->left) return wrong(w, "it has more beside its picture than is read");
+            if (!f->left) return file_wrong(w, "it has more beside its picture than is read");
             size_t more = f->room < f->left ? f->room : f->left;
             f->left -= more;
-            if (more < f->room) { f->room += more; if (f->room < len) return wrong(w, "it has more beside its picture than is read"); break; }
+            if (more < f->room) { f->room += more; if (f->room < len) return file_wrong(w, "it has more beside its picture than is read"); break; }
         }
-        bool right = crc(sums, 0, body - 4, (size_t)len + 4) == be32(body + len);
-        if (!right && must) return wrong(w, "the sum of its %s part is not right", name);
+        bool right = file_crc(sums, 0, body - 4, (size_t)len + 4) == be32(body + len);
+        if (!right && must) return file_wrong(w, "the sum of its %s part is not right", name);
         if (what == IDAT) PUSH(m, *pixels, (Piece){body, len});
         else if (right && fits && !part(f, what, body, len, w)) return false;
         at += (size_t)len + 12;
@@ -259,11 +259,11 @@ static bool png_in(Mem *m, const uint8_t *p, size_t n, bool as8, Png *out, Mem *
         t.bits = 8;
         if (f.kind == PNG_PALETTE) t.kind = f.n_clear ? PNG_RGBA : PNG_RGB;
         else if (f.n_clear) t.kind = f.kind == PNG_GREY ? PNG_GREY_ALPHA : PNG_RGBA;
-        if (f.kind == PNG_PALETTE && (!f.n_palette || f.n_palette % 3)) return wrong(w, f.n_palette ? "its palette is cut short" : "it has no palette");
+        if (f.kind == PNG_PALETTE && (!f.n_palette || f.n_palette % 3)) return file_wrong(w, f.n_palette ? "its palette is cut short" : "it has no palette");
         if (f.kind == PNG_PALETTE || f.bits < 8) looked_up(&t);
     }
     *out = (Png){.wide = f.wide, .high = f.high, .kind = t.kind, .bits = t.bits, .row = row_bytes(f.wide, t.kind, t.bits)};
-    if (out->row > f.left) return wrong(w, "its rows are longer than are read");
+    if (out->row > f.left) return file_wrong(w, "its rows are longer than are read");
     // Rows as they are packed: a byte for the filter before each.
     size_t packed = 0, b = (size_t)png_channels(f.kind) * f.bits / 8, all = 0;
     if (!b) b = 1;
@@ -275,10 +275,10 @@ static bool png_in(Mem *m, const uint8_t *p, size_t n, bool as8, Png *out, Mem *
         wide[k] = f.laced ? of_pass(f.wide, s[0], s[2]) : f.wide;
         high[k] = f.laced ? of_pass(f.high, s[1], s[3]) : f.high;
         size_t rows;
-        if (wide[k] && (__builtin_mul_overflow(1 + row_bytes(wide[k], f.kind, f.bits), high[k], &rows) || __builtin_add_overflow(all, rows, &all))) return wrong(w, "it is larger than memory");
+        if (wide[k] && (__builtin_mul_overflow(1 + row_bytes(wide[k], f.kind, f.bits), high[k], &rows) || __builtin_add_overflow(all, rows, &all))) return file_wrong(w, "it is larger than memory");
     }
-    if (all > PNG_MOST + ((size_t)f.high * 2)) return wrong(w, "its pixels take more than the %zu bytes that are read", PNG_MOST);
-    if (all > unpack_most(packed)) return wrong(w, "it does not have enough pixels for its size");
+    if (all > PNG_MOST + ((size_t)f.high * 2)) return file_wrong(w, "its pixels take more than the %zu bytes that are read", PNG_MOST);
+    if (all > unpack_most(packed)) return file_wrong(w, "it does not have enough pixels for its size");
     const uint8_t *from = AT(pixels, 0).p;
     Bytes joined = {0}, raw = {0}, rows = {0};
     if (pixels.n > 1) {
@@ -291,10 +291,10 @@ static bool png_in(Mem *m, const uint8_t *p, size_t n, bool as8, Png *out, Mem *
     enum { AHEAD = 16 };
     bool straight = !f.laced && t.kind == f.kind && t.bits == f.bits;
     SIZED(straight ? m : own, raw, AHEAD + all + SPARE);
-    if (!unpack(from, packed, raw.p + AHEAD, all, w)) return false;
+    if (!file_unpack(from, packed, raw.p + AHEAD, all, w)) return false;
     // The pixels asked for can be 4 bytes for each bit there is: made only now that all are known to be there.
     size_t whole;
-    if (__builtin_mul_overflow(out->row, f.high, &whole) || whole > PNG_MOST) return wrong(w, "its pixels take more than the %zu bytes that are read", PNG_MOST);
+    if (__builtin_mul_overflow(out->row, f.high, &whole) || whole > PNG_MOST) return file_wrong(w, "its pixels take more than the %zu bytes that are read", PNG_MOST);
     if (straight) out->px = raw; else SIZED(m, out->px, whole + SPARE);
     size_t longest = row_bytes(f.wide, f.kind, f.bits) + SPARE;
     SIZED(own, rows, 3 * longest);
@@ -309,7 +309,7 @@ static bool png_in(Mem *m, const uint8_t *p, size_t n, bool as8, Png *out, Mem *
         memset(up, 0, row + 8);
         for (uint32_t y = 0; y < high[k]; y++, q += row + 1) {
             uint8_t *to = out->px.p + (size_t)y * out->row;
-            if (!unfilter(straight ? to : here, q + 1, straight && y ? to - out->row : up, row, b, *q)) return wrong(w, "there is no filter %u", *q);
+            if (!unfilter(straight ? to : here, q + 1, straight && y ? to - out->row : up, row, b, *q)) return file_wrong(w, "there is no filter %u", *q);
             if (straight) continue;
             if (!f.laced) turn_row(&t, here, to, wide[k]);
             else {
@@ -347,7 +347,7 @@ bool png_rgba(Mem *m, const void *file, size_t n, Png *out, Wrong *w) {
     if (out->kind == PNG_RGBA) return true;
     unsigned c = png_channels(out->kind);
     size_t many = out->px.n / c, row = (size_t)out->wide * 4;
-    if (many > SIZE_MAX / 16) return wrong(w, "it is larger than memory");
+    if (many > SIZE_MAX / 16) return file_wrong(w, "it is larger than memory");
     Bytes px = {0};
     SIZED(m, px, many * 4);
     const uint8_t *from = out->px.p;

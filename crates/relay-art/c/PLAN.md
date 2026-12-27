@@ -24,6 +24,8 @@ a change is built in about a second, with the same models, pictures and files as
 - No order left to the compiler: one change of a thing per statement; no two calls that change something among one call's arguments
   (gcc and clang differ there; it bit us once). No reading of memory as another type but through memcpy. No global state that changes, but
   for the threads of base/safe.c.
+- C has one name for one thing in the whole program: what others see is called `word_rest`, no two parts share a first word, the rest is `static`
+  (`names.sh`, part of check.sh; two parts both had a `room`, and only linking them together told).
 - Threads only through `share`, each piece writing only its own; the result is the same on one thread and on many.
 - Every part passes: two compilers with warnings as errors, gcc's analyzer, the address, undefined and thread checkers, and spoilt input.
 

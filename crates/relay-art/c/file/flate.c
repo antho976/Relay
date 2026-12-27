@@ -39,7 +39,7 @@ static uint32_t by_table(const Crc *c, uint32_t x, const uint8_t *p, size_t n) {
     for (; n; n--) x = x >> 8 ^ c->t[0][(x ^ *p++) & 255];
     return x;
 }
-uint32_t crc(const Crc *c, uint32_t sum, const uint8_t *p, size_t n) {
+uint32_t file_crc(const Crc *c, uint32_t sum, const uint8_t *p, size_t n) {
     uint32_t x = ~sum;
     if (n >= 64 && __builtin_cpu_supports("pclmul")) {
         size_t many = n & ~(size_t)15;
@@ -52,7 +52,7 @@ uint32_t crc(const Crc *c, uint32_t sum, const uint8_t *p, size_t n) {
     return ~by_table(c, x, p, n);
 }
 
-uint32_t adler(uint32_t sum, const uint8_t *p, size_t n) {
+uint32_t file_adler(uint32_t sum, const uint8_t *p, size_t n) {
     typedef uint8_t B16 __attribute__((vector_size(16)));
     typedef uint16_t H8 __attribute__((vector_size(16)));
     typedef uint32_t W4 __attribute__((vector_size(16)));
@@ -188,29 +188,29 @@ static bool codes(In *in, Tables *t, Wrong *w) {
     static const uint8_t ORDER[19] = {16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15};
     uint8_t length[320] = {0}, first[19] = {0};
     uint32_t lits, dists, many, x;
-    if (!take(in, 5, &lits) || !take(in, 5, &dists) || !take(in, 4, &many)) return wrong(w, SHORT);
+    if (!take(in, 5, &lits) || !take(in, 5, &dists) || !take(in, 4, &many)) return file_wrong(w, SHORT);
     lits += 257;
     dists += 1;
-    if (lits > 286 || dists > 30) return wrong(w, BROKEN, "more codes than there are");
-    for (uint32_t i = 0; i < many + 4; i++) { if (!take(in, 3, &x)) return wrong(w, SHORT); first[ORDER[i]] = (uint8_t)x; }
+    if (lits > 286 || dists > 30) return file_wrong(w, BROKEN, "more codes than there are");
+    for (uint32_t i = 0; i < many + 4; i++) { if (!take(in, 3, &x)) return file_wrong(w, SHORT); first[ORDER[i]] = (uint8_t)x; }
     uint32_t small[128];
-    if (!table(small, 128, 7, first, 19, plain_entry)) return wrong(w, BROKEN, "no code for its codes");
+    if (!table(small, 128, 7, first, 19, plain_entry)) return file_wrong(w, BROKEN, "no code for its codes");
     for (uint32_t i = 0; i < lits + dists; ) {
         fill(in);
         uint32_t e = small[look(in, 7)], l = e & 15, s = e >> 16;
-        if (l > in->held) return wrong(w, SHORT);
+        if (l > in->held) return file_wrong(w, SHORT);
         drop(in, l);
         if (s < 16) { length[i++] = (uint8_t)s; continue; }
-        if (s == 16 && !i) return wrong(w, BROKEN, "a code repeated before the first");
+        if (s == 16 && !i) return file_wrong(w, BROKEN, "a code repeated before the first");
         uint8_t again = s == 16 ? length[i - 1] : 0;
-        if (!take(in, s == 16 ? 2 : s == 17 ? 3 : 7, &x)) return wrong(w, SHORT);
+        if (!take(in, s == 16 ? 2 : s == 17 ? 3 : 7, &x)) return file_wrong(w, SHORT);
         x += s == 18 ? 11 : 3;
-        if (x > lits + dists - i) return wrong(w, BROKEN, "a code repeated past the last");
+        if (x > lits + dists - i) return file_wrong(w, BROKEN, "a code repeated past the last");
         memset(length + i, again, x);
         i += x;
     }
-    if (!length[256]) return wrong(w, BROKEN, "a code with no end");
-    if (!table(t->lit, sizeof t->lit / 4, LIT_BITS, length, lits, lit_entry)) return wrong(w, BROKEN, "a code that is not whole");
+    if (!length[256]) return file_wrong(w, BROKEN, "a code with no end");
+    if (!table(t->lit, sizeof t->lit / 4, LIT_BITS, length, lits, lit_entry)) return file_wrong(w, BROKEN, "a code that is not whole");
     in_twos(t->lit);
     // Distances alone may be one word, or none.
     const uint8_t *d = length + lits;
@@ -218,7 +218,7 @@ static bool codes(In *in, Tables *t, Wrong *w) {
     for (size_t i = 0; i < dists; i++) if (d[i]) { words++; one = i; }
     if (!words) memset(t->dist, 0, sizeof(uint32_t) << DIST_BITS);
     else if (words == 1 && d[one] == 1) for (size_t i = 0; i < 1 << DIST_BITS; i++) t->dist[i] = i & 1 ? 0 : dist_entry(one) | 1;
-    else if (!table(t->dist, sizeof t->dist / 4, DIST_BITS, d, dists, dist_entry)) return wrong(w, BROKEN, "distances that are not whole");
+    else if (!table(t->dist, sizeof t->dist / 4, DIST_BITS, d, dists, dist_entry)) return file_wrong(w, BROKEN, "distances that are not whole");
     t->fixed = false;
     return true;
 }
@@ -269,25 +269,25 @@ static bool block(In *of, const Tables *t, const uint8_t *start, uint8_t **to, c
         }
         if (e & TWO) e = (e & 0xFF0000) | LITERAL | (e >> 8 & 15);
         if (e & TABLE) e = t->lit[(e >> 16) + (look(&in, LONGEST) >> LIT_BITS)];
-        if ((e & 15) > in.held) { good = wrong(w, SHORT); break; }
-        if (!e) { good = wrong(w, in.held < LONGEST ? SHORT : BROKEN, "a word that is none"); break; }
+        if ((e & 15) > in.held) { good = file_wrong(w, SHORT); break; }
+        if (!e) { good = file_wrong(w, in.held < LONGEST ? SHORT : BROKEN, "a word that is none"); break; }
         drop(&in, e & 15);
         if (e & LITERAL) { *o++ = (uint8_t)(e >> 16); continue; }
         if (e & END) break;
         // 15 bits are gone of 56; 5, 15 and 13 more are wanted.
         unsigned more = e >> 8 & 15;
         size_t len = (e >> 16) + look(&in, more);
-        if (more > in.held) { good = wrong(w, SHORT); break; }
+        if (more > in.held) { good = file_wrong(w, SHORT); break; }
         drop(&in, more);
         uint32_t d = t->dist[look(&in, DIST_BITS)];
         if (d & TABLE) d = t->dist[(d >> 16) + (look(&in, LONGEST) >> DIST_BITS)];
-        if (!d) { good = wrong(w, in.held < LONGEST ? SHORT : BROKEN, "a distance that is none"); break; }
+        if (!d) { good = file_wrong(w, in.held < LONGEST ? SHORT : BROKEN, "a distance that is none"); break; }
         unsigned far = d >> 8 & 15;
-        if ((d & 15) + far > in.held) { good = wrong(w, SHORT); break; }
+        if ((d & 15) + far > in.held) { good = file_wrong(w, SHORT); break; }
         drop(&in, d & 15);
         size_t dist = (d >> 16) + look(&in, far);
         drop(&in, far);
-        if (dist > (size_t)(o - start)) { good = wrong(w, BROKEN, "it goes back to before its start"); break; }
+        if (dist > (size_t)(o - start)) { good = file_wrong(w, BROKEN, "it goes back to before its start"); break; }
         if (len > (size_t)(full - o)) len = (size_t)(full - o);
         again(o, dist, len);
         o += len;
@@ -297,31 +297,31 @@ static bool block(In *of, const Tables *t, const uint8_t *start, uint8_t **to, c
     return good;
 }
 
-bool unpack(const uint8_t *p, size_t n, uint8_t *to, size_t len, Wrong *w) {
+bool file_unpack(const uint8_t *p, size_t n, uint8_t *to, size_t len, Wrong *w) {
     In in = {.p = p, .end = p + n};
     Tables t;
     t.fixed = false;
     uint8_t *o = to;
     const uint8_t *full = to + len;
-    if (n < 2) return wrong(w, SHORT);
-    if ((p[0] & 15) != 8 || p[0] >> 4 > 7 || p[1] & 32 || (p[0] << 8 | p[1]) % 31) return wrong(w, BROKEN, "no zlib stream");
+    if (n < 2) return file_wrong(w, SHORT);
+    if ((p[0] & 15) != 8 || p[0] >> 4 > 7 || p[1] & 32 || (p[0] << 8 | p[1]) % 31) return file_wrong(w, BROKEN, "no zlib stream");
     in.p += 2;
     for (bool last = false; !last && o < full; ) {
         uint32_t x;
-        if (!take(&in, 3, &x)) return wrong(w, SHORT);
+        if (!take(&in, 3, &x)) return file_wrong(w, SHORT);
         last = x & 1;
         switch (x >> 1) {
             case 0: {
                 drop(&in, in.held & 7);
                 uint32_t size, not;
-                if (!take(&in, 16, &size) || !take(&in, 16, &not)) return wrong(w, SHORT);
-                if ((size ^ not) != 0xFFFF) return wrong(w, BROKEN, "a plain stretch of no length");
+                if (!take(&in, 16, &size) || !take(&in, 16, &not)) return file_wrong(w, SHORT);
+                if ((size ^ not) != 0xFFFF) return file_wrong(w, BROKEN, "a plain stretch of no length");
                 // What was taken ahead is given back.
                 in.p -= in.held / 8;
                 in.bits = 0;
                 in.held = 0;
                 size_t now = size < (size_t)(full - o) ? size : (size_t)(full - o);
-                if ((size_t)(in.end - in.p) < now) return wrong(w, SHORT);
+                if ((size_t)(in.end - in.p) < now) return file_wrong(w, SHORT);
                 memcpy(o, in.p, now);
                 o += now;
                 in.p += now;
@@ -329,10 +329,10 @@ bool unpack(const uint8_t *p, size_t n, uint8_t *to, size_t len, Wrong *w) {
             }
             case 1: fixed(&t); if (!block(&in, &t, to, &o, full, w)) return false; break;
             case 2: if (!codes(&in, &t, w) || !block(&in, &t, to, &o, full, w)) return false; break;
-            default: return wrong(w, BROKEN, "a block of no kind");
+            default: return file_wrong(w, BROKEN, "a block of no kind");
         }
     }
-    return o == full || wrong(w, "it does not have enough pixels for its size");
+    return o == full || file_wrong(w, "it does not have enough pixels for its size");
 }
 
 // ---- packing
@@ -395,7 +395,7 @@ void pack_open(Pack *k, Mem *m, Bytes *out) {
 }
 
 void pack_row(Pack *k, const uint8_t *p, size_t n) {
-    k->sum = adler(k->sum, p, n);
+    k->sum = file_adler(k->sum, p, n);
     // 12 bits a word at most, and what was held before.
     Put put = begin(k, n + n / 2 + 32);
     uint64_t run = 0;

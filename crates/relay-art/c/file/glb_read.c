@@ -96,7 +96,7 @@ static Place3 local(const Json *node) {
 }
 
 static bool too_many(size_t faces, Wrong *w) {
-    return faces <= MAX_FACES || wrong(w, "the file has more than %d triangles; export it with fewer (Blender's Decimate, or a level of detail)", MAX_FACES);
+    return faces <= MAX_FACES || file_wrong(w, "the file has more than %d triangles; export it with fewer (Blender's Decimate, or a level of detail)", MAX_FACES);
 }
 
 /// A name as Rust's `{:?}` says one, for all that can be typed.
@@ -121,7 +121,7 @@ static Name name_of(In *in, const Json *thing, const char *what, size_t at) {
     int n = snprintf(t, sizeof t, "%s %zu", what, at + 1);
     bool has = j->kind == JSON_TEXT;
     Name out = {NULL, has ? j->n : (size_t)n};
-    char *keep = room(in->m, &in->room, out.n + 1);
+    char *keep = file_room(in->m, &in->room, out.n + 1);
     if (out.n) memcpy(keep, has ? j->text : t, out.n);
     out.p = keep;
     return out;
@@ -149,31 +149,31 @@ static bool numbers(In *in, Mem *m, const Json *at, size_t each, Numbers *out) {
     const Json *j = json_at(json_get(&in->out->json, "accessors"), a), *type = json_get(j, "type"), *held = json_get(j, "bufferView");
     size_t has = json_is(type, "SCALAR") ? 1 : json_is(type, "VEC2") ? 2 : json_is(type, "VEC3") ? 3 : json_is(type, "VEC4") ? 4 : json_is(type, "MAT4") ? 16 : 0;
     uint64_t count = json_u64_or(json_get(j, "count"), 0), kind = json_u64_or(json_get(j, "componentType"), 0), v;
-    if (!has || (each && each != has)) return wrong(in->w, "the .glb says its corners in a way it should not");
+    if (!has || (each && each != has)) return file_wrong(in->w, "the .glb says its corners in a way it should not");
     if (count > MAX_CORNERS) return too_many(count, in->w);
     size_t n = count * has;
-    if (n > MAX_CORNERS * 4) return wrong(in->w, "the .glb holds more numbers in one place than are read");
+    if (n > MAX_CORNERS * 4) return file_wrong(in->w, "the .glb holds more numbers in one place than are read");
     in->read += n;
-    if (in->read > MAX_READ) return wrong(in->w, "the .glb says the same numbers over and over: more than are read");
+    if (in->read > MAX_READ) return file_wrong(in->w, "the .glb says the same numbers over and over: more than are read");
     LIST(float, List);
     List l = {0};
     out->is = true;
     out->n = n;
     if (!json_u64(held, &v)) {
-        if (json_get(j, "sparse")->kind == JSON_OBJECT) return wrong(in->w, "the .glb says its corners as changes to none (sparse), which is not read");
+        if (json_get(j, "sparse")->kind == JSON_OBJECT) return file_wrong(in->w, "the .glb says its corners as changes to none (sparse), which is not read");
         SIZED(m, l, n);
         out->p = l.p;
         return true;
     }
     size_t wide = kind == 5120 || kind == 5121 ? 1 : kind == 5122 || kind == 5123 ? 2 : kind == 5125 || kind == 5126 ? 4 : 0;
-    if (!wide) return wrong(in->w, "the .glb has numbers of an unknown kind");
+    if (!wide) return file_wrong(in->w, "the .glb has numbers of an unknown kind");
     bool whole = json_get(j, "normalized")->kind == JSON_TRUE;
     View b;
     uint64_t skip = json_u64_or(json_get(j, "byteOffset"), 0), last;
-    if (!view(in, held, &b) || skip > b.n) return wrong(in->w, "the .glb is cut short");
+    if (!view(in, held, &b) || skip > b.n) return file_wrong(in->w, "the .glb is cut short");
     uint64_t apart = b.apart ? b.apart : wide * has;
     const uint8_t *p = b.p + skip;
-    if (count && (__builtin_mul_overflow(count - 1, apart, &last) || __builtin_add_overflow(last, wide * has, &last) || last > b.n - skip)) return wrong(in->w, "the .glb is cut short");
+    if (count && (__builtin_mul_overflow(count - 1, apart, &last) || __builtin_add_overflow(last, wide * has, &last) || last > b.n - skip)) return file_wrong(in->w, "the .glb is cut short");
     SIZED(m, l, n);
     float *o = l.p;
     out->p = o;
@@ -277,7 +277,7 @@ static bool hang(In *in, Mem *own, const Json *with, const Numbers *points, cons
         Numbers j, much;
         if (!numbers(in, own, json_get(with, sets ? "JOINTS_1" : "JOINTS_0"), 4, &j) || !numbers(in, own, json_get(with, sets ? "WEIGHTS_1" : "WEIGHTS_0"), 4, &much)) return false;
         if (!j.is || !much.is) break;
-        if (j.n != count * 4 || much.n != count * 4) return wrong(in->w, "the .glb's skin does not say what moves each corner");
+        if (j.n != count * 4 || much.n != count * 4) return file_wrong(in->w, "the .glb's skin does not say what moves each corner");
         SIZED(own, pulls, count);
         for (size_t i = 0; i < count; i++) for (size_t k = 0; k < 4; k++) pulls.p[i].of[sets * 4 + k] = (Pull){to_u16(j.p[i * 4 + k]), much.p[i * 4 + k] > 0.f ? much.p[i * 4 + k] : 0.f};
     }
@@ -314,7 +314,7 @@ static bool part_in(In *in, Mem *own, const Json *part, uint64_t mode, Name name
     const Json *with = json_get(part, "attributes"), *json = &out->json;
     uint64_t at_say, held;
     uint64_t corners = json_u64(json_get(with, "POSITION"), &at_say) ? json_u64_or(json_get(json_at(json_get(json, "accessors"), at_say), "count"), 0) : 0;
-    if (corners > MAX_CORNERS || out->at.n + corners > MAX_CORNERS) return wrong(in->w, "the file has more than %d corners; export it with fewer (Blender's Decimate, or a level of detail)", MAX_CORNERS);
+    if (corners > MAX_CORNERS || out->at.n + corners > MAX_CORNERS) return file_wrong(in->w, "the file has more than %d corners; export it with fewer (Blender's Decimate, or a level of detail)", MAX_CORNERS);
     Numbers points, order, given, uv = {0}, shades;
     if (!numbers(in, own, json_get(with, "POSITION"), 3, &points)) return false;
     if (!points.is) return true;
@@ -326,7 +326,7 @@ static bool part_in(In *in, Mem *own, const Json *part, uint64_t mode, Name name
     bool good = true;
     for (size_t i = 0; i < n; i++) { o.p[i] = order.is ? to_u32(order.p[i]) : (uint32_t)i; good &= o.p[i] < count; }
     for (size_t i = 0; i < points.n; i++) good &= isfinite(points.p[i]) != 0;
-    if (!good) return wrong(in->w, "the .glb's mesh %s points at corners it does not have", said(in, name));
+    if (!good) return file_wrong(in->w, "the .glb's mesh %s points at corners it does not have", said(in, name));
 
     size_t from = out->at.n, first = out->faces.n, many = mode == 4 ? n / 3 : n > 2 ? n - 2 : 0;
     if (!too_many(first + many, in->w)) return false;
@@ -344,7 +344,7 @@ static bool part_in(In *in, Mem *own, const Json *part, uint64_t mode, Name name
     const V3 *own_at = (const V3 *)(const void *)points.p;
     for (size_t k = 0; k < count; k++) { at[k] = point(place, own_at[k]); good &= finite3(at[k]); }
     // Its nodes may move it past what 32 bits hold: such a corner has no place in any picture.
-    if (!good) return wrong(in->w, "the .glb's nodes put its mesh %s further off than a number holds", said(in, name));
+    if (!good) return file_wrong(in->w, "the .glb's nodes put its mesh %s further off than a number holds", said(in, name));
     if (inside_out) for (size_t k = 0; k < many; k++) { uint32_t two = faces[k].v[1]; faces[k].v[1] = faces[k].v[2]; faces[k].v[2] = two; }
 
     if (!numbers(in, own, json_get(with, "NORMAL"), 3, &given)) return false;
@@ -427,7 +427,7 @@ static bool mesh(In *in, uint64_t at, const Place3 *place) {
     for (size_t i = 0; i < parts->n; i++) {
         const Json *part = &parts->list[i];
         uint64_t mode = json_u64_or(json_get(part, "mode"), 4);
-        if (++in->parts > MAX_PARTS) return wrong(in->w, "the file has more than %d surfaces", MAX_PARTS);
+        if (++in->parts > MAX_PARTS) return file_wrong(in->w, "the file has more than %d surfaces", MAX_PARTS);
         if (mode < 4 || mode > 6) continue;
         // What a surface is read by goes as soon as it is read.
         Mem own;
@@ -447,13 +447,13 @@ static bool node(In *in, uint64_t at, const Place3 *within, uint32_t parent, uns
     Rig *r = &out->rig;
     if (j->kind == JSON_NULL || deep > (r->is ? NESTED * 4 : NESTED)) return true;
     // Reached again, a node is a loop or a child of two: followed, either is without end.
-    if (in->walked[at]) return wrong(in->w, "the .glb has a node that hangs on itself, or on two others");
+    if (in->walked[at]) return file_wrong(in->w, "the .glb has a node that hangs on itself, or on two others");
     in->walked[at] = true;
     Place3 own = local(j), place = after(within, &own);
     uint32_t here = NONE16;
     uint64_t of;
     if (r->is) {
-        if (r->bones.n >= MAX_BONES) return wrong(in->w, "the .glb has more bones than it can");
+        if (r->bones.n >= MAX_BONES) return file_wrong(in->w, "the .glb has more bones than it can");
         here = (uint32_t)r->bones.n;
         Bone b = {.parent = parent, .by = three(json_get(j, "translation"), 0.f), .size = three(json_get(j, "scale"), 1.f), .is_fixed = json_get(j, "matrix")->kind == JSON_LIST, .fixed = own};
         turn_of(j, b.turn);
@@ -493,7 +493,7 @@ static bool skins(In *in) {
         uint64_t of;
         if (list->kind == JSON_LIST) for (size_t i = 0; i < list->n; i++) {
             if (!json_u64(&list->list[i], &of)) continue;
-            if (of >= in->n_nodes || in->out->bone_of[of] == NONE16) return wrong(in->w, "the .glb's skin hangs on a bone its scene does not have");
+            if (of >= in->n_nodes || in->out->bone_of[of] == NONE16) return file_wrong(in->w, "the .glb's skin hangs on a bone its scene does not have");
             if (k.n == cap) k.joint = mem_grow(in->m, k.joint, &cap, k.n + 1, sizeof *k.joint);
             k.joint[k.n++] = (uint16_t)in->out->bone_of[of];
         }
@@ -503,14 +503,14 @@ static bool skins(In *in) {
         mem_open(&own);
         Numbers m;
         bool good = numbers(in, &own, json_get(&all->list[s], "inverseBindMatrices"), 16, &m);
-        if (good && m.is && m.n != k.n * 16) good = wrong(in->w, "the .glb's skin does not say where each of its bones was");
+        if (good && m.is && m.n != k.n * 16) good = file_wrong(in->w, "the .glb's skin does not say where each of its bones was");
         for (size_t i = 0; good && i < k.n; i++) k.inverse[i] = m.is ? of_16(m.p + i * 16) : HERE;
         mem_close(&own);
         if (!good) return false;
-        if (AT(asked, s) > k.n) return wrong(in->w, "the .glb's skin hangs on a bone it does not have");
+        if (AT(asked, s) > k.n) return file_wrong(in->w, "the .glb's skin hangs on a bone it does not have");
         PUSH(in->m, r->skins, k);
     }
-    return !lost || wrong(in->w, "the .glb's mesh hangs on a skin it does not have");
+    return !lost || file_wrong(in->w, "the .glb's mesh hangs on a skin it does not have");
 }
 
 static bool clips(In *in) {
@@ -539,9 +539,9 @@ static bool clips(In *in) {
             bool good = times.n && values.n == times.n * each;
             for (size_t k = 0; good && k < times.n; k++) good = isfinite(times.p[k]) && (!k || times.p[k] >= times.p[k - 1]);
             for (size_t k = 0; good && k < values.n; k++) good = isfinite(values.p[k]);
-            if (!good) return wrong(in->w, "the .glb's clip %s does not say where its bones are at each time", said(in, clip.name));
+            if (!good) return file_wrong(in->w, "the .glb's clip %s does not say where its bones are at each time", said(in, clip.name));
             keys += values.n;
-            if (keys > MAX_KEYS) return wrong(in->w, "the .glb's clips are longer than is read; export fewer, or fewer frames a second");
+            if (keys > MAX_KEYS) return file_wrong(in->w, "the .glb's clips are longer than is read; export fewer, or fewer frames a second");
             float end = times.p[times.n - 1];
             if (end > clip.length) clip.length = end;
             t.times = (Floats){times.p, times.n, times.n};
@@ -635,23 +635,23 @@ static bool word(const uint8_t *p, size_t n, size_t at, uint32_t *out) {
 static bool read_in(In *in, const uint8_t *p, size_t n) {
     Glb *out = in->out;
     uint32_t x, kind;
-    if (n < 4 || memcmp(p, "glTF", 4)) return wrong(in->w, "the file is no .glb");
-    if (!word(p, n, 4, &x) || x != 2) return wrong(in->w, "the .glb is not of version 2");
+    if (n < 4 || memcmp(p, "glTF", 4)) return file_wrong(in->w, "the file is no .glb");
+    if (!word(p, n, 4, &x) || x != 2) return file_wrong(in->w, "the .glb is not of version 2");
     bool said_all = false;
     for (size_t at = 12; word(p, n, at, &x) && word(p, n, at + 4, &kind); at += 8 + (size_t)x) {
         const uint8_t *held = p + at + 8;
-        if (x > n - at - 8) return wrong(in->w, "the .glb is cut short");
+        if (x > n - at - 8) return file_wrong(in->w, "the .glb is cut short");
         if (kind == 0x4E4F534A) {
             JsonWrong why;
-            if (!json_read(in->m, held, x, &out->json, &why)) return wrong(in->w, "the .glb cannot be read: %s at line %zu column %zu", why.why, why.line, why.column);
+            if (!json_read(in->m, held, x, &out->json, &why)) return file_wrong(in->w, "the .glb cannot be read: %s at line %zu column %zu", why.why, why.line, why.column);
             said_all = true;
         } else if (kind == 0x004E4942) { in->bin = held; in->n_bin = x; }
     }
-    if (!said_all) return wrong(in->w, "the .glb is cut short");
+    if (!said_all) return file_wrong(in->w, "the .glb is cut short");
     const Json *json = &out->json, *needs = json_get(json, "extensionsRequired"), *moves = json_get(json, "animations"), *hung = json_get(json, "skins");
     for (size_t i = 0; needs->kind == JSON_LIST && i < needs->n; i++) {
         static const char *const PACKED[3] = {"KHR_draco_mesh_compression", "EXT_meshopt_compression", "KHR_meshopt_compression"};
-        for (int k = 0; k < 3; k++) if (json_is(&needs->list[i], PACKED[k])) return wrong(in->w, "the .glb's meshes are packed (%s); export it without mesh compression", PACKED[k]);
+        for (int k = 0; k < 3; k++) if (json_is(&needs->list[i], PACKED[k])) return file_wrong(in->w, "the .glb's meshes are packed (%s); export it without mesh compression", PACKED[k]);
     }
     out->rig.is = (moves->kind == JSON_LIST && moves->n) || (in->bare && hung->kind == JSON_LIST && hung->n);
 
@@ -695,7 +695,7 @@ static bool read_in(In *in, const uint8_t *p, size_t n) {
         memset(out->uv.p + had, 0, (out->at.n - had) * sizeof(Uv));
     }
     // One read bare may be of clips alone.
-    return out->faces.n || in->bare || wrong(in->w, "the file has no triangles");
+    return out->faces.n || in->bare || file_wrong(in->w, "the file has no triangles");
 }
 
 bool glb_read(Mem *m, const void *file, size_t n, bool bare, Decode decode, Glb *out, Wrong *w) {

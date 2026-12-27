@@ -277,7 +277,7 @@ static PRINT: Still<Native> = Still(Native { name: c"print".as_ptr(), run: print
 #[repr(C)] struct Bound { fname: *const c_char, names: *const *const c_char, n: usize, v: [Val; 128] }
 extern "C" {
     fn star_bind(s: *mut c_void, b: *mut Bound, fname: *const c_char, names: *const *const c_char, n: usize, required: usize, args: Val, words: Val) -> bool;
-    fn bound(b: *const Bound, name: *const c_char) -> Val;
+    fn star_in_bound(b: *const Bound, name: *const c_char) -> Val;
     fn bound_num(s: *mut c_void, b: *const Bound, name: *const c_char, out: *mut f64) -> bool;
     fn bound_nums(s: *mut c_void, b: *const Bound, name: *const c_char, out: *mut f64, n: usize) -> bool;
     fn bound_text(s: *mut c_void, b: *const Bound, name: *const c_char, out: *mut Text) -> bool;
@@ -293,7 +293,7 @@ extern "C" fn opts(s: *mut c_void, _: Val, a: *const Val, _: *const Native) -> V
         star_bind(s, &mut b, c"opts".as_ptr(), NAMES.0.as_ptr(), 9, 1, *a, *a.add(1)) && bound_nums(s, &b, c"at".as_ptr(), at.as_mut_ptr(), 3) && bound_num(s, &b, c"r".as_ptr(), &mut r)
             && bound_count(s, &b, c"seg".as_ptr(), 3, &mut seg) && bound_bool(s, &b, c"cap".as_ptr(), &mut cap) && bound_text(s, &b, c"mat".as_ptr(), &mut mat) && bound_nums(s, &b, c"size".as_ptr(), size.as_mut_ptr(), 2)
             && bound_num(s, &b, c"long".as_ptr(), &mut long) && bound_num(s, &b, c"turn".as_ptr(), &mut turn)
-            && (bound(&b, c"pts".as_ptr()).kind == 0 || star_a_list(s, bound(&b, c"pts".as_ptr()), c"opts() `pts`".as_ptr(), &mut p, &mut n))
+            && (star_in_bound(&b, c"pts".as_ptr()).kind == 0 || star_a_list(s, star_in_bound(&b, c"pts".as_ptr()), c"opts() `pts`".as_ptr(), &mut p, &mut n))
     };
     if !ok { return WRONG }
     LOG.with(|l| writeln!(l.out.borrow_mut(), "{} {} {} {r} {seg} {cap} {} {} {} {long} {turn} {n}", at[0], at[1], at[2], seen(mat), size[0], size[1])).unwrap();

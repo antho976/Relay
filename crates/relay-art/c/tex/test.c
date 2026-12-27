@@ -161,10 +161,10 @@ static int plain(void) {
     for (int i = 0; i < 4000; i++) {
         Block4 px;
         for (int k = 0; k < 3; k++) for (int j = 0; j < 16; j++) px.c[k][j] = i % 3 ? real(&s) * 255.f : (j + i) % 5 < 2 ? 30.f * (float)k : 200.f + real(&s) * 9.f;
-        Packed q = bc7(&px), r;
+        Packed q = bc_7(&px), r;
         bc7_on_plain(&px, &r);
         if (!agree("BC7", &q, &r, 16)) return 1;
-        q = bc5(&px);
+        q = bc_5(&px);
         bc5_on_plain(&px, &r);
         if (!agree("BC5", &q, &r, 16)) return 1;
     }

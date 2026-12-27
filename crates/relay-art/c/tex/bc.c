@@ -268,7 +268,7 @@ HOT void bc7_on_body(const Block4 *px, Packed *done) {
     *done = bits_done(&out);
 }
 TWICE(bc7_on, (const Block4 *px, Packed *done), (px, done))
-Packed bc7(const Block4 *px) { Packed p; bc7_on(px, &p); return p; }
+Packed bc_7(const Block4 *px) { Packed p; bc7_on(px, &p); return p; }
 
 // ------------------------------------------------------------------ BC5
 
@@ -311,7 +311,7 @@ HOT void bc4(const float px[16], uint8_t out[8]) {
 }
 HOT void bc5_on_body(const Block4 *px, Packed *done) { bc4(px->c[0], done->b); bc4(px->c[1], done->b + 8); }
 TWICE(bc5_on, (const Block4 *px, Packed *done), (px, done))
-Packed bc5(const Block4 *px) { Packed p; bc5_on(px, &p); return p; }
+Packed bc_5(const Block4 *px) { Packed p; bc5_on(px, &p); return p; }
 
 // ------------------------------------------------------------------ a file
 
@@ -361,7 +361,7 @@ static void packed(void *of, size_t from, size_t to) {
                 for (int k = 0; k < 3; k++) px.c[k][j * 4 + i] = p->c[k];
             }
         }
-        Packed p = l->of == OF_NORMAL ? bc5(&px) : bc7(&px);
+        Packed p = l->of == OF_NORMAL ? bc_5(&px) : bc_7(&px);
         memcpy(l->out + b * 16, p.b, 16);
     }
 }

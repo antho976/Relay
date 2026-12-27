@@ -10,7 +10,7 @@
 
 enum { PIECE = 1 << 20 };
 
-void *room(Mem *m, Room *r, size_t bytes) {
+void *file_room(Mem *m, Room *r, size_t bytes) {
     if (bytes > SIZE_MAX / 4) give_up("a thing larger than memory");
     size_t n = (bytes + 15) & ~(size_t)15, cap = 0;
     if (n > PIECE / 8) return mem_grow(m, NULL, &cap, n, 1);
@@ -22,7 +22,7 @@ void *room(Mem *m, Room *r, size_t bytes) {
     return at;
 }
 
-bool wrong(Wrong *w, const char *how, ...) {
+bool file_wrong(Wrong *w, const char *how, ...) {
     va_list a;
     va_start(a, how);
     vsnprintf(w->why, sizeof w->why, how, a);
@@ -78,24 +78,24 @@ static bool save_in(Mem *m, const char *asked, const uint8_t *bytes, size_t n, W
     char real[PATH_MAX];
     const char *from = realpath(asked, real) ? real : asked;
     size_t len = strlen(from) + 1;
-    char *path = room(m, &r, len), *part = room(m, &r, len + 32), *dir = room(m, &r, len + 2);
+    char *path = file_room(m, &r, len), *part = file_room(m, &r, len + 32), *dir = file_room(m, &r, len + 2);
     memcpy(path, from, len);
     struct stat old;
     bool there = !stat(path, &old);
-    if (there && !S_ISREG(old.st_mode)) return wrong(w, "%s: not a file", asked);
+    if (there && !S_ISREG(old.st_mode)) return file_wrong(w, "%s: not a file", asked);
     int f = -1;
     for (unsigned i = 0; i < 1000 && f < 0; i++) {
         snprintf(part, len + 32, "%s.part-%ld-%u", path, (long)getpid(), i);
         f = open(part, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0666);
         if (f < 0 && errno != EEXIST) break;
     }
-    if (f < 0) return wrong(w, "%s: %s", part, strerror(errno));
+    if (f < 0) return file_wrong(w, "%s: %s", part, strerror(errno));
     bool ok = !(there && fchmod(f, old.st_mode & 07777)) && write_all(f, bytes, n) && !fsync(f);
     int e = errno;
     if (close(f) && ok) { ok = false; e = errno; }
-    if (!ok) { unlink(part); return wrong(w, "%s: not written: %s", asked, strerror(e)); }
-    if (!holds(m, part, bytes, n)) { unlink(part); return wrong(w, "%s: what was written does not read back the same; the old file is as it was", asked); }
-    if (rename(part, path)) { e = errno; unlink(part); return wrong(w, "%s: %s", asked, strerror(e)); }
+    if (!ok) { unlink(part); return file_wrong(w, "%s: not written: %s", asked, strerror(e)); }
+    if (!holds(m, part, bytes, n)) { unlink(part); return file_wrong(w, "%s: what was written does not read back the same; the old file is as it was", asked); }
+    if (rename(part, path)) { e = errno; unlink(part); return file_wrong(w, "%s: %s", asked, strerror(e)); }
     // That it has this name now is flushed too. Some file systems have no such thing for a folder: the file is there all the same.
     char *cut = strrchr(path, '/');
     if (cut) { memcpy(dir, path, (size_t)(cut - path) + 1); dir[cut - path + 1] = 0; } else { dir[0] = '.'; dir[1] = 0; }
@@ -104,7 +104,7 @@ static bool save_in(Mem *m, const char *asked, const uint8_t *bytes, size_t n, W
     return true;
 }
 
-bool save(const char *path, const void *bytes, size_t n, Wrong *w) {
+bool file_save(const char *path, const void *bytes, size_t n, Wrong *w) {
     Mem m;
     mem_open(&m);
     bool ok = save_in(&m, path, bytes, n, w);
@@ -112,17 +112,17 @@ bool save(const char *path, const void *bytes, size_t n, Wrong *w) {
     return ok;
 }
 
-bool load(Mem *m, const char *path, size_t most, Bytes *out, Wrong *w) {
+bool file_load(Mem *m, const char *path, size_t most, Bytes *out, Wrong *w) {
     int f = open(path, O_RDONLY | O_CLOEXEC);
-    if (f < 0) return wrong(w, "%s: %s", path, strerror(errno));
+    if (f < 0) return file_wrong(w, "%s: %s", path, strerror(errno));
     struct stat s;
-    if (fstat(f, &s) || !S_ISREG(s.st_mode)) { close(f); return wrong(w, "%s: not a file", path); }
-    if ((uint64_t)s.st_size > most) { close(f); return wrong(w, "%s: %lld bytes, more than the %zu that are read", path, (long long)s.st_size, most); }
+    if (fstat(f, &s) || !S_ISREG(s.st_mode)) { close(f); return file_wrong(w, "%s: not a file", path); }
+    if ((uint64_t)s.st_size > most) { close(f); return file_wrong(w, "%s: %lld bytes, more than the %zu that are read", path, (long long)s.st_size, most); }
     SIZED(m, *out, (size_t)s.st_size);
     ssize_t r = read_all(f, out->p, out->n);
     int e = errno;
     close(f);
-    if (r < 0) return wrong(w, "%s: %s", path, strerror(e));
+    if (r < 0) return file_wrong(w, "%s: %s", path, strerror(e));
     out->n = (size_t)r;
     return true;
 }

@@ -11,9 +11,9 @@ typedef struct { uint8_t b[16]; } Packed;
 typedef enum { OF_COLOR, OF_DATA, OF_NORMAL } PictureOf;
 
 /// A block of a picture with nothing clear in it.
-Packed bc7(const Block4 *px);
+Packed bc_7(const Block4 *px);
 /// Red and green, each by itself.
-Packed bc5(const Block4 *px);
+Packed bc_5(const Block4 *px);
 /// How a linear colour is written, 0 to 1.
 float tex_seen(float x);
 /// A square picture packed, with all its smaller copies, added to `out`, which is of `mem`; its side is to be a power of two.

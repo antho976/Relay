@@ -335,7 +335,7 @@ static bool cut_all(Cut *c, D2s at, Ids holes) {
     return cut_ears(c, outer, hashed);
 }
 
-Tris polygon(Mem *mem, D2s at, Ids holes) {
+Tris mesh_polygon(Mem *mem, D2s at, Ids holes) {
     if (at.n >= UINT32_MAX / 4) give_up("an outline of more points than a number can tell");
     Mem own;
     mem_open(&own);
@@ -386,7 +386,7 @@ Mesh mesh_triangulate(Mem *mem, const Mesh *m) {
             AT(flat, c) = (D2){{way.c[axis] < 0.f ? -(double)p.c[u] : (double)p.c[u], (double)p.c[v]}};
         }
         size_t before = faces.n;
-        Tris cut = polygon(&own, flat, (Ids){0});
+        Tris cut = mesh_polygon(&own, flat, (Ids){0});
         for (size_t t = 0; t < cut.n; t++) {
             Tri x = cut.p[t];
             D2 a = AT(flat, x.v[0]), b = AT(flat, x.v[1]), c = AT(flat, x.v[2]);
