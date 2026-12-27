@@ -20,6 +20,8 @@ mod strips;
 mod calls;
 #[path = "c_groom/sways.rs"]
 mod sways;
+#[path = "c_groom/nears.rs"]
+mod nears;
 
 use rig::Rng;
 
@@ -178,4 +180,21 @@ fn calls_of_hair_say_the_same() {
     let n = calls::same(std::env::var("MANY").map_or(6000, |x| x.parse().unwrap()));
     println!("{} good, {} wrong", n[0], n[1]);
     assert!(n[0] > 1500 && n[1] > 1500);
+}
+
+/// Hair that is there: known again under other clothes, on a figure read from its file, handed to a picture and a paint.
+#[test]
+fn hair_that_is_there() {
+    let mut n = nears::pictures(&mut Rng(9));
+    let faces = "f.face('smile')\nf.face('blink')\n";
+    for (i, (body, a, c)) in [("f.human(tris=9000)", "f.plate('poleyn', 'Steel', out=.004)\n", "f.plate('poleyn', 'Steel', out=.006)\n"), ("f.human('dwarf', tris=9000)", "", "f.helmet('sallet', 'Steel')\n"), ("f.human(masc=0, tris=9000)", faces, faces), ("f.human(tris=9000)", HAT, "")].into_iter().enumerate().take(many(9)) {
+        let of = |worn: &str| hair::bodies(&format!("f = Figure('H')\n{body}\n{worn}\nf.done()\n")).remove(0);
+        let (one, other) = (of(a), of(c));
+        let r = made(&format!("f = Figure('H')\n{body}\nf.groom('{}', thick=.1)\nf.groom('beard', thick=.1, look=[.3, .2, .1])\nf.done()\n", ["crop", "braid", "long", "afro"][i])).or_else(|| made(&format!("f = Figure('H')\n{body}\nf.groom('crop', thick=.1)\nf.done()\n"))).unwrap();
+        let all = relay_art::groom::all_of(&r.figures[0]);
+        println!("{body}: {} grooms", all.len());
+        n += nears::known(&one, &other, &all);
+    }
+    println!("{n} answers");
+    assert!(n > 100_000);
 }

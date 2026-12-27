@@ -1,4 +1,5 @@
 #include "human/rind.h"
+#include "base/sort.h"
 #include <stdlib.h>
 
 static inline Edge edge(uint32_t a, uint32_t b) { return a < b ? (Edge){{a, b}} : (Edge){{b, a}}; }
@@ -9,7 +10,6 @@ static V3 normal(const Rind *r, Tri t) {
     V3 a = AT(r->at, t.v[0]), b = AT(r->at, t.v[1]), c = AT(r->at, t.v[2]);
     return cross(sub(b, a), sub(c, a));
 }
-static int by_key(const void *a, const void *b) { uint64_t x = *(const uint64_t *)a, y = *(const uint64_t *)b; return (x > y) - (x < y); }
 /// Keeps those of its triangles that are not in `gone`.
 static void drop(Rind *r, Flags gone) {
     size_t k = 0;
@@ -70,7 +70,7 @@ Rind rind_of(Mem *m, const FleshField *f, const RindRoom *r, unsigned threads) {
     share(c.n[2] / B, 1, threads, cut_slabs, &c);
     V3s at = {0};
     Quads quads = {0};
-    grow_net(m, grid, c.n, v3(0.f, 0.f, 0.f), r->cell, &at, &quads);
+    grow_net(m, grid, c.n, v3(0.f, 0.f, 0.f), r->cell, &at, &quads, threads);
     grow_whole(m, &at, &quads, (V3s){0});
     Rind o = {.at = at};
     for (size_t i = 0; i < at.n; i++) AT(o.at, i) = to_room(r, AT(at, i));
@@ -332,32 +332,68 @@ const char *rind_sew(Mem *m, Rind *r, const Rind *o, PlaceNumber s, float near) 
     }
     return 0;
 }
+LIST(double, Doubles);
+typedef struct { const Rind *r; PlaceNumber size; Doubles out; } Counting;
+static double count_of(const Rind *r, PlaceNumber size, size_t i) {
+    const uint32_t *t = AT(r->tris, i).v;
+    V3 a = AT(r->at, t[0]), b = AT(r->at, t[1]), c = AT(r->at, t[2]);
+    float h = number_at(size, mul(add(a, add(b, c)), 1.f / 3.f));
+    return (double)(len(cross(sub(b, a), sub(c, a))) * 0.5f / (0.433f * h * h));
+}
+static void count_some(void *of, size_t from, size_t to) { Counting *w = of; for (size_t i = from; i < to; i++) AT(w->out, i) = count_of(w->r, w->size, i); }
 float rind_count(const Rind *r, PlaceNumber size) {
     double s = 0.;
-    for (size_t i = 0; i < r->tris.n; i++) {
-        const uint32_t *t = AT(r->tris, i).v;
-        V3 a = AT(r->at, t[0]), b = AT(r->at, t[1]), c = AT(r->at, t[2]);
-        float h = number_at(size, mul(add(a, add(b, c)), 1.f / 3.f));
-        s += (double)(len(cross(sub(b, a), sub(c, a))) * 0.5f / (0.433f * h * h));
-    }
+    for (size_t i = 0; i < r->tris.n; i++) s += count_of(r, size, i);
+    return (float)s;
+}
+float rind_count_on(Mem *m, const Rind *r, PlaceNumber size, unsigned threads) {
+    Counting w = {.r = r, .size = size};
+    SIZED(m, w.out, r->tris.n);
+    share(r->tris.n, 256, threads, count_some, &w);
+    double s = 0.;
+    for (size_t i = 0; i < w.out.n; i++) s += AT(w.out, i);
     return (float)s;
 }
 
 // ---- made even
+typedef struct { float l; Edge e; bool is; } Short;
+LIST(Short, Shorts);
 static float edge_long(const Rind *r, Edge e) { return apart(r, e.v[0], r, e.v[1]); }
 static uint32_t middle_of(const Map3 *made, Tri t, size_t k) { Edge e = edge(t.v[k], t.v[(k + 1) % 3]); return map_get(made, e.v[0], e.v[1], 0); }
-static void split(Mem *m, Rind *r, Floats *want, Flags stay) {
-    Longs all = {0};
-    for (size_t i = 0; i < r->tris.n; i++) for (size_t k = 0; k < 3; k++) {
-        Edge e = edge(AT(r->tris, i).v[k], AT(r->tris, i).v[(k + 1) % 3]);
-        if (AT(stay, e.v[0]) && AT(stay, e.v[1])) continue;
-        if (edge_long(r, e) > 1.4f * leastf(AT(*want, e.v[0]), AT(*want, e.v[1]))) PUSH(m, all, key(e));
+/// The edges round the triangles, three to each, that are too long, or too short: worked out by all threads, then put close.
+typedef struct { const Rind *r; Floats want; Flags stay; bool longer; Shorts all; } Edging;
+static void edges_some(void *of, size_t from, size_t to) {
+    const Edging *w = of;
+    for (size_t i = from; i < to; i++) for (size_t k = 0; k < 3; k++) {
+        Edge e = edge(AT(w->r->tris, i).v[k], AT(w->r->tris, i).v[(k + 1) % 3]);
+        float least_ = leastf(AT(w->want, e.v[0]), AT(w->want, e.v[1])), l = edge_long(w->r, e);
+        bool is;
+        if (w->longer) is = !(AT(w->stay, e.v[0]) && AT(w->stay, e.v[1])) && l > 1.4f * least_;
+        else { l /= least_; is = l < 0.72f; }
+        AT(w->all, i * 3 + k) = (Short){l, e, is};
     }
-    if (all.n) qsort(all.p, all.n, sizeof *all.p, by_key);
+}
+static Shorts uneven_edges(Mem *m, const Rind *r, Floats want, Flags stay, bool longer, unsigned threads) {
+    Edging w = {.r = r, .want = want, .stay = stay, .longer = longer};
+    SIZED(m, w.all, r->tris.n * 3);
+    share(r->tris.n, 512, threads, edges_some, &w);
+    size_t n = 0;
+    for (size_t i = 0; i < w.all.n; i++) if (AT(w.all, i).is) AT(w.all, n++) = AT(w.all, i);
+    w.all.n = n;
+    return w.all;
+}
+static void split(Mem *m, Rind *r, Floats *want, Flags stay, unsigned threads) {
+    Shorts wide = uneven_edges(m, r, *want, stay, true, threads);
+    Keyeds sorted = {0}, spare = {0};
+    SIZED(m, sorted, wide.n);
+    for (size_t i = 0; i < wide.n; i++) AT(sorted, i) = (Keyed){key(AT(wide, i).e), 0};
+    sort_keyed(m, &sorted, &spare, threads);
     Map3 made = {0};
-    for (size_t i = 0; i < all.n; i++) {
-        if (i && AT(all, i) == AT(all, i - 1)) continue;
-        uint32_t a = (uint32_t)(AT(all, i) >> 32), b = (uint32_t)AT(all, i);
+    map_room(m, &made, sorted.n);
+    for (size_t i = 0; i < sorted.n; i++) {
+        uint64_t e = AT(sorted, i).key;
+        if (i && e == AT(sorted, i - 1).key) continue;
+        uint32_t a = (uint32_t)(e >> 32), b = (uint32_t)e;
         V3 mid = lerp(AT(r->at, a), AT(r->at, b), 0.5f);
         map_set(m, &made, a, b, 0, (uint32_t)r->at.n);
         PUSH(m, r->at, mid);
@@ -423,38 +459,31 @@ static void ring(Mem *m, const Rind *r, const Chains *c, uint32_t v, Ids *out) {
     }
 }
 static bool among(Ids l, uint32_t v) { for (size_t i = 0; i < l.n; i++) if (AT(l, i) == v) return true; return false; }
-typedef struct { float l; Edge e; } Short;
-LIST(Short, Shorts);
-static int by_short(const void *a, const void *b) {
-    const Short *x = a, *y = b;
-    int32_t p = rank(x->l), q = rank(y->l);
-    if (p != q) return p < q ? -1 : 1;
-    uint64_t s = key(x->e), t = key(y->e);
-    return (s > t) - (s < t);
-}
 /// Closes edges much shorter than wanted, the shortest first. Says whether it did many.
-static bool close_up(Mem *m, Rind *r, Floats want, Flags stay) {
+static bool close_up(Mem *m, Rind *r, Floats want, Flags stay, unsigned threads) {
     Chains c = {0};
     SIZED(m, c.first, r->at.n);
     FILL(c.first, UINT32_MAX);
     SIZED(m, c.next, r->tris.n * 3);
     for (size_t i = r->tris.n * 3; i-- > 0;) { uint32_t *f = &AT(c.first, AT(r->tris, i / 3).v[i % 3]); AT(c.next, i) = *f; *f = (uint32_t)i; }
 #define FAR(a, b) (apart(r, a, r, b) / leastf(AT(want, a), AT(want, b)))
-    Shorts all = {0};
-    for (size_t i = 0; i < r->tris.n; i++) for (size_t k = 0; k < 3; k++) {
-        Edge e = edge(AT(r->tris, i).v[k], AT(r->tris, i).v[(k + 1) % 3]);
-        float l = FAR(e.v[0], e.v[1]);
-        if (l < 0.72f) PUSH(m, all, (Short){l, e});
-    }
-    if (all.n) qsort(all.p, all.n, sizeof *all.p, by_short);
+    Shorts all = uneven_edges(m, r, want, stay, false, threads);
+    // By their length, and those as long by their ends: sorted by the ends first, which the second sorting keeps.
+    Keyeds by = {0}, spare = {0};
+    SIZED(m, by, all.n);
+    for (size_t i = 0; i < all.n; i++) AT(by, i) = (Keyed){key(AT(all, i).e), (uint32_t)i};
+    sort_keyed(m, &by, &spare, threads);
+    for (size_t i = 0; i < by.n; i++) AT(by, i).key = (uint32_t)rank(AT(all, AT(by, i).v).l) ^ 0x80000000u;
+    sort_keyed(m, &by, &spare, threads);
     Flags dead = {0};
     SIZED(m, dead, r->tris.n);
     FILL(dead, 0);
     Ids ra = {0}, rb = {0};
     size_t done = 0;
-    for (size_t i = 0; i < all.n; i++) {
-        uint32_t a = AT(all, i).e.v[0], b = AT(all, i).e.v[1];
-        if (i && key(AT(all, i).e) == key(AT(all, i - 1).e) && AT(all, i).l == AT(all, i - 1).l) continue;
+    for (size_t i = 0; i < by.n; i++) {
+        const Short *is = &AT(all, AT(by, i).v), *was_ = i ? &AT(all, AT(by, i - 1).v) : NULL;
+        uint32_t a = is->e.v[0], b = is->e.v[1];
+        if (was_ && key(is->e) == key(was_->e) && is->l == was_->l) continue;
         if (AT(c.first, a) == UINT32_MAX || AT(c.first, b) == UINT32_MAX || FAR(a, b) >= 0.72f) continue;
         bool sa = mid_line(r, a), sb = mid_line(r, b);
         size_t both = 0;
@@ -504,11 +533,19 @@ static bool close_up(Mem *m, Rind *r, Floats want, Flags stay) {
     return done * 40 > r->at.n;
 }
 
-typedef struct { uint64_t e; uint32_t t; } SideOf;
-LIST(SideOf, SidesOf);
-static int by_side_of(const void *a, const void *b) {
-    const SideOf *x = a, *y = b;
-    return x->e != y->e ? (x->e < y->e ? -1 : 1) : (x->t > y->t) - (x->t < y->t);
+typedef struct { const Rind *r; Keyeds on; } Siding;
+static void sides_some(void *of, size_t from, size_t to) {
+    const Siding *w = of;
+    for (size_t i = from; i < to; i++) { const uint32_t *t = AT(w->r->tris, i).v; for (size_t k = 0; k < 3; k++) AT(w->on, i * 3 + k) = (Keyed){key(edge(t[k], t[(k + 1) % 3])), (uint32_t)i}; }
+}
+/// All its edges, each once for every triangle that has it: by their ends, then by the triangle.
+static Keyeds sides_of(Mem *m, const Rind *r, unsigned threads) {
+    Siding w = {.r = r};
+    Keyeds spare = {0};
+    SIZED(m, w.on, r->tris.n * 3);
+    share(r->tris.n, 1024, threads, sides_some, &w);
+    sort_keyed(m, &w.on, &spare, threads);
+    return w.on;
 }
 static float corner_at(const Rind *r, uint32_t o, uint32_t a, uint32_t b) {
     V3 p = AT(r->at, o);
@@ -516,11 +553,8 @@ static float corner_at(const Rind *r, uint32_t o, uint32_t a, uint32_t b) {
 }
 static uint32_t third(Tri t, uint32_t a, uint32_t b) { for (int k = 0; k < 3; k++) if (t.v[k] != a && t.v[k] != b) return t.v[k]; return UINT32_MAX; }
 /// Turns edges so that points have six neighbours, or, at the `last`, so that corners are wide.
-static void turn(Mem *m, Rind *r, bool last, Flags stay) {
-    SidesOf on = {0};
-    SIZED(m, on, r->tris.n * 3);
-    for (size_t i = 0; i < on.n; i++) { const uint32_t *t = AT(r->tris, i / 3).v; AT(on, i) = (SideOf){key(edge(t[i % 3], t[(i + 1) % 3])), (uint32_t)(i / 3)}; }
-    if (on.n) qsort(on.p, on.n, sizeof *on.p, by_side_of);
+static void turn(Mem *m, Rind *r, bool last, Flags stay, unsigned threads) {
+    Keyeds on = sides_of(m, r, threads);
     LIST(int32_t, Counts);
     Counts many = {0};
     Flags rim = {0}, hot = {0};
@@ -531,9 +565,10 @@ static void turn(Mem *m, Rind *r, bool last, Flags stay) {
     SIZED(m, hot, r->tris.n);
     FILL(hot, 0);
     Map3 known = {0};                                               // 1 for an edge there is, 0 for one there was
+    map_room(m, &known, r->tris.n * 2);
     for (size_t i = 0, j; i < on.n; i = j) {
-        uint64_t e = AT(on, i).e;
-        for (j = i + 1; j < on.n && AT(on, j).e == e; j++) {}
+        uint64_t e = AT(on, i).key;
+        for (j = i + 1; j < on.n && AT(on, j).key == e; j++) {}
         uint32_t a = (uint32_t)(e >> 32), b = (uint32_t)e;
         AT(many, a)++;
         AT(many, b)++;
@@ -541,10 +576,10 @@ static void turn(Mem *m, Rind *r, bool last, Flags stay) {
         if (j != i + 2) AT(rim, a) = AT(rim, b) = 1;
     }
     for (size_t i = 0, j; i < on.n; i = j) {
-        uint64_t e = AT(on, i).e;
-        for (j = i + 1; j < on.n && AT(on, j).e == e; j++) {}
+        uint64_t e = AT(on, i).key;
+        for (j = i + 1; j < on.n && AT(on, j).key == e; j++) {}
         if (j != i + 2) continue;
-        uint32_t a = (uint32_t)(e >> 32), b = (uint32_t)e, t = AT(on, i).t, u = AT(on, i + 1).t;
+        uint32_t a = (uint32_t)(e >> 32), b = (uint32_t)e, t = AT(on, i).v, u = AT(on, i + 1).v;
         if (AT(hot, t) || AT(hot, u) || (AT(stay, a) && AT(stay, b))) continue;
         Tri *one = &AT(r->tris, t), *two = &AT(r->tris, u);
         uint32_t c = third(*one, a, b), d = third(*two, a, b);
@@ -635,10 +670,10 @@ void rind_even(Mem *m, Rind *r, const FleshField *f, PlaceNumber size, size_t ro
     for (size_t i = 0; i < rounds; i++) {
         Floats want = asked(m, r->at, size, threads);
         // While it is much too fine there is nothing to split.
-        if (i > 1) split(m, r, &want, held_of(m, r, held));
+        if (i > 1) split(m, r, &want, held_of(m, r, held), threads);
         Flags stay = held_of(m, r, held);
-        for (int k = 0; k < (i < 2 ? 6 : 2); k++) if (!close_up(m, r, want, stay)) break;
-        turn(m, r, i + 2 >= rounds, stay);
+        for (int k = 0; k < (i < 2 ? 6 : 2); k++) if (!close_up(m, r, want, stay, threads)) break;
+        turn(m, r, i + 2 >= rounds, stay, threads);
         // Each point slid toward the middle of its triangles, along the skin; `quick`: by the sizes its points already have, and set on the
         // skin roughly where there is another round.
         Relax x = {.r = r, .f = f, .size = size, .stay = stay, .quick = quick, .rough = quick && i + 2 < rounds, .want = want, .fans = fans(m, r)};

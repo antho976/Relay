@@ -121,3 +121,28 @@ pub fn refused(r: &mut Rng, times: usize) -> usize {
     assert!(said > 0);
     n
 }
+/// The least of so many readings of each, by turns. RAYON_NUM_THREADS and THREADS have to be the same number. KINDS=toon,orc for these alone,
+/// ONLY=c or rust for one of the two.
+pub fn times(rounds: usize) {
+    let mut base = Mem::new();
+    let l = unsafe { skull_lore(&mut *base, 6) };
+    let threads: u32 = std::env::var("THREADS").expect("THREADS=6").parse().unwrap();
+    assert_eq!(std::env::var("RAYON_NUM_THREADS").ok().and_then(|x| x.parse().ok()), Some(threads), "both on as many threads");
+    let only = std::env::var("ONLY").unwrap_or_default();
+    for kind in std::env::var("KINDS").unwrap_or("toon,orc,troll,ogre,human,goblin".into()).split(',') {
+        let h = HumanRecipe::of(kind).unwrap();
+        let (mut keep, mut rust, mut c) = (Keep::default(), f64::MAX, f64::MAX);
+        let ch = recipe(&mut keep, &h);
+        for _ in 0..rounds {
+            if only != "c" { let t = std::time::Instant::now(); std::hint::black_box(relay_art::rig::human::make(&h, &[]).is_ok()); rust = rust.min(t.elapsed().as_secs_f64()) }
+            if only != "rust" {
+                let mut mem = Mem::new();
+                let (mut out, mut why) = (CHuman { parts: none(), names: none() }, null());
+                let t = std::time::Instant::now();
+                assert!(unsafe { whole_make(&mut *mem, l, &ch, none(), threads, &mut out, &mut why) });
+                c = c.min(t.elapsed().as_secs_f64());
+            }
+        }
+        println!("0 {kind}, {} triangles, {threads} threads: Rust {:.0} ms, C {:.0} ms, {:.0} %", h.tris, rust * 1e3, c * 1e3, c / rust * 100.);
+    }
+}

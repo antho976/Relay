@@ -827,7 +827,7 @@ unsafe extern "C" {
     fn made_clip(m: M, f: *const CFigure, r: *const c_void, stage: *const c_void, done: List<CClip>, h: *const MadeHelp, out: *mut CClip, at: *mut usize, why: *mut Text) -> bool;
     fn recipe_way_RClipRecipe() -> *const c_void;
 }
-/// Microseconds the Rust and the C took for the same clips; `THREADS` (and rayon's own word for it) says on how many.
+/// Microseconds the Rust and the C took for the same clips; `THREADS` says on how many.
 pub static TOOK: (std::sync::atomic::AtomicU64, std::sync::atomic::AtomicU64) = (std::sync::atomic::AtomicU64::new(0), std::sync::atomic::AtomicU64::new(0));
 pub fn threads(n: u32) -> u32 { std::env::var("THREADS").map_or(n, |t| t.parse().unwrap()) }
 /// A body with nothing on it that another part puts right.
@@ -852,7 +852,7 @@ fn made(what: &str, f: &Figure, r: &relay_art::recipe::ClipRecipe, done: &mut Ve
     let label = format!("{what}: {r:?}");
     let label: String = label.chars().take(3000).collect();
     let t = std::time::Instant::now();
-    let a = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| act::clip(f, r, done, &files)));
+    let a = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match std::env::var("THREADS") { Ok(n) => rayon::ThreadPoolBuilder::new().num_threads(n.parse().unwrap()).build().unwrap().install(|| act::clip(f, r, done, &files)), _ => act::clip(f, r, done, &files) }));
     TOOK.0.fetch_add(t.elapsed().as_micros() as u64, std::sync::atomic::Ordering::Relaxed);
     let Ok(a) = a else { println!("PANIC {label}"); return false };
     let (mut out, mut at, mut why): (CClip, usize, Text) = (unsafe { std::mem::zeroed() }, 0, null());

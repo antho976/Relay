@@ -503,7 +503,7 @@ bool whole_make(Mem *m, const HeadLore *l, const HumanRecipe *h, HumanMores more
     o.is[0] = o.is[2] = true; o.is[1] = armed; o.is[3] = headed && !caged;
     Rind *parts[4] = {&skin, &hand, &foot, &field_top};
     float count[4], given[4];
-    for (int i = 0; i < 4; i++) count[i] = rind_count(parts[i], (PlaceNumber){plain_size, &o});
+    for (int i = 0; i < 4; i++) count[i] = rind_count_on(m, parts[i], (PlaceNumber){plain_size, &o}, threads);
     if (!(armed && headed && !h->without.n) || brute) {
         // What lacks a part, or is of other measures than a person's, shares out as its parts are large.
         float left = half * (!headed || !caged ? 1.f : 1.f - part.head) - (caged ? 0.f : (float)aside), sum = -0.f;

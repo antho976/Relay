@@ -608,3 +608,30 @@ pub fn times(f: &Figure, threads: u32) {
     say("what is seen of it", a, c);
     let _ = m;
 }
+#[repr(C)] #[derive(Clone, Copy)] struct CLean { was: V3f, now: V3f }
+extern "C" { fn rig_leans(m: M, f: F, moved: List<V3f>, is: List<bool>, leant: *mut List<bool>) -> List<CLean>; }
+/// Skins whose points are moved so little that some faces look another way by just less than what counts (a cosine of 0.99999), others by
+/// just more: which corners lean, and how. Says how many did and how many did not.
+pub fn hardly_leaning(r: &mut Rng, times: usize) -> (usize, usize) {
+    let (mut yes, mut no) = (0, 0);
+    for i in 0..times {
+        // A sheet of squares, of which every third point goes up by what turns its faces by 0.001 to 0.05.
+        let n = 6;
+        let at: Vec<V3> = (0..n * n).map(|k| [(k % n) as f32, (k / n) as f32, 0.1 * r.f()]).collect();
+        let tris: Vec<[u32; 3]> = (0..(n - 1) * (n - 1)).flat_map(|k| { let a = (k / (n - 1) * n + k % (n - 1)) as u32; [[a, a + 1, a + n as u32], [a + 1, a + n as u32 + 1, a + n as u32]] }).collect();
+        let up = 0.001 * 50f32.powf(i as f32 / times as f32);
+        let mut f = Figure::default();
+        f.mesh = relay_mesh::Mesh::from_triangles(at.clone(), &tris);
+        let moved: std::collections::HashMap<u32, V3> = (0..at.len() as u32).filter(|v| v % 3 == 0).map(|v| (v, [0., 0., up * (0.5 + r.f())])).collect();
+        let (mut keep, mut mem, mut leant) = (Keep::default(), Mem::new(), none());
+        let c = keep.figure(&f);
+        let by = keep.list((0..at.len() as u32).map(|v| V3f(moved.get(&v).copied().unwrap_or_default())).collect());
+        let is = keep.list((0..at.len() as u32).map(|v| moved.contains_key(&v)).collect());
+        let (a, k) = (f.leans(&moved), unsafe { rig_leans(&mut *mem, &c, by, is, &mut leant) });
+        for v in 0..at.len() {
+            assert_eq!(a.contains_key(&(v as u32)), leant.get()[v], "{i}: point {v}, moved by {up}");
+            match a.get(&(v as u32)) { Some([was, now]) => { yes += 1; assert_eq!((b3(*was), b3(*now)), (b3(k.get()[v].was.0), b3(k.get()[v].now.0)), "{i}: point {v}") } None => no += 1 }
+        }
+    }
+    (yes, no)
+}

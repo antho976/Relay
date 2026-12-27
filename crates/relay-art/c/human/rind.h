@@ -25,6 +25,7 @@ void rind_cap_loose(Mem *m, Rind *r, PlaceNumber s, float near);
 /// Joins `o` to it: the rims that both have near a plane are sewn to each other. NULL, or why not.
 const char *rind_sew(Mem *m, Rind *r, const Rind *o, PlaceNumber s, float near);
 float rind_count(const Rind *r, PlaceNumber size);                  // how many triangles edges of `size` would make of it
+float rind_count_on(Mem *m, const Rind *r, PlaceNumber size, unsigned threads);  // the same by several threads
 /// Triangles made even. Points at x = 0 stay there, and those that lie at the very places of `held` where they are.
 void rind_even(Mem *m, Rind *r, const FleshField *f, PlaceNumber size, size_t rounds, const Map3 *held, bool quick, unsigned threads);
 void rind_unfold(Mem *m, Rind *r, const FleshField *f, float e, EdgeStays fixed, unsigned threads);
