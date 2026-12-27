@@ -12,7 +12,7 @@ pub mod render {
     // The processor has no part in this: tests/gpu.rs holds the card to it, and gets here what the card drew a moment ago.
     pub mod shoot {
         pub use rust::render::shoot::*;
-        pub fn develop(_: &super::scene::Scene, _: &super::eye::Eye, _: &Shot, _: bool) -> Film { crate::both::LAST.lock().unwrap().clone() }
+        pub fn develop(scene: &super::scene::Scene, eye: &super::eye::Eye, shot: &Shot, glow: bool) -> Film { if !glow { return rust::render::shoot::develop(scene, eye, shot, glow) } crate::both::LAST.lock().unwrap().clone() }
     }
     pub mod pool { pub fn fill(_: &mut super::scene::Scene, _: &super::eye::Eye, _: &super::shoot::Shot, _: relay_mesh::math::V3, _: f32) {} }
 }

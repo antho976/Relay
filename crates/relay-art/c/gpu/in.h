@@ -62,7 +62,8 @@ typedef enum { ROOM_SUMS, ROOM_WANTS, ROOM_LIST, ROOM_TILES, ROOM_POOL_SUMS, ROO
 /// one another held it far too long though they were as small as they get.
 typedef struct { double least; uint32_t slow; } GpuHeld;
 #define GPU_LEAST (1. / 64.)
-typedef struct {
+typedef struct GpuCard {
+    struct GpuCard *before;    // the one that was given up before this one, which never answered
     Mem mem;
     Vk vk;
     GpuStore store;

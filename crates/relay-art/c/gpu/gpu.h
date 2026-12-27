@@ -149,5 +149,5 @@ bool gpu_name(char out[256], Wrong *w);
 const char *gpu_rest(void);
 /// Where programs as the driver made them are kept from one run to the next, which saves it seconds; null for nowhere, as it is at first.
 void gpu_keep_in(const char *dir);
-/// Another way to Vulkan than the system's library, for tests: null for that one again. The card that was open is let go of.
-void gpu_through(void *(*start)(void *, const char *));
+/// Another way to Vulkan than the system's library, for tests: a vkGetInstanceProcAddr; null for that one again. The card that was open is let go of.
+void gpu_through(void (*start)(void));

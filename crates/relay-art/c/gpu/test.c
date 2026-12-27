@@ -314,17 +314,18 @@ static PFN_vkVoidFunction own(const char *name) {
 #undef X
     return NULL;
 }
-static void *start(void *all, const char *name) { (void)all; PFN_vkVoidFunction f = call(name); void *p; memcpy(&p, &f, sizeof p); return p; }
+static VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL f_GetInstanceProcAddr(VkInstance i, const char *name) { (void)i; return call(name); }
+#define FAKE ((void (*)(void))f_GetInstanceProcAddr)
 /// A new card of that kind, that goes wrong at that call.
 static void open_fake(int how, long fail_at, VkResult fails) {
-    gpu_through(start);
+    gpu_through(FAKE);
     // One that never answered is left as it is, with all it had: of the last one, nobody takes note any more.
     pthread_mutex_lock(&fake.lock);
     if (fake.stuck) { memset(fake.alive, 0, sizeof fake.alive); while (fake.n_waiting) free(fake.waiting[--fake.n_waiting].p); fake.buffers = NULL; }
     fake.how = how; fake.calls = 0; fake.fail_at = fail_at; fake.fails = fails; fake.stuck = false; fake.used = 0; fake.steps_run = fake.builds = 0;
     pthread_mutex_unlock(&fake.lock);
 }
-static void nothing_left(void) { gpu_through(start); for (int k = 0; k < KINDS && !fake.stuck; k++) must(!fake.alive[k], "all of it let go of"); }
+static void nothing_left(void) { gpu_through(FAKE); for (int k = 0; k < KINDS && !fake.stuck; k++) must(!fake.alive[k], "all of it let go of"); }
 
 // ------------------------------------------------------------------ made-up pictures
 static SceneTables tables;
@@ -338,6 +339,7 @@ static float numbers[4096];
 static Material glass;
 static const float *some_floats(void) { return numbers; }
 #define PLAIN(type) ((const type *)(const void *)numbers)
+static void *mem_new(Mem *m, size_t bytes) { LIST(char, Chars_); Chars_ l = {0}; SIZED(m, l, bytes); memset(l.p, 0, bytes); return l.p; }
 static bool open_cover(void *of, Mem *m, const Cover *c, GpuCover *o) {
     (void)of; (void)c;
     GpuCoat *k = mem_new(m, 2 * sizeof *k);
@@ -542,7 +544,7 @@ static void ready(void) {
     mem_open(&own);
     scene_tables(&tables);
     uint32_t s = 1;
-    for (int i = 0; i < 64; i++) for (int k = 0; k < 4; k++) pixels[i].v[k] = (uint8_t)next(&s);
+    for (int i = 0; i < 64; i++) for (int k = 0; k < 4; k++) pixels[i].c[k] = (uint8_t)next(&s);
     for (size_t i = 0; i < sizeof points; i++) points[i] = (uint8_t)next(&s);
     for (int i = 0; i < 4096; i++) numbers[i] = real(&s);
     glass = material_plain();
@@ -561,7 +563,7 @@ static void spoilt(uint32_t n) {
     open_fake(NOTHING, -1, VK_SUCCESS);
     for (uint32_t i = 0; i < n; i++) {
         fake.want = i % 3 * 50;
-        if (i % 10 == 9) { gpu_through(start); nothing_left(); snprintf(cmd, sizeof cmd, "%s", dir); DIR *d = opendir(cmd); for (struct dirent *e; (e = readdir(d));) if (e->d_name[0] != '.') snprintf(path, sizeof path, "%s/%s", dir, e->d_name); closedir(d); must(path[0], "programs are kept"); FILE *f = fopen(path, i % 20 == 9 ? "w" : "r+"); must(f != NULL, "it opens"); fputs("spoilt", f); fclose(f); }
+        if (i % 10 == 9) { gpu_through(FAKE); nothing_left(); snprintf(cmd, sizeof cmd, "%s", dir); DIR *d = opendir(cmd); for (struct dirent *e; (e = readdir(d));) if (e->d_name[0] != '.') snprintf(path, sizeof path, "%s/%s", dir, e->d_name); closedir(d); must(path[0], "programs are kept"); FILE *f = fopen(path, i % 20 == 9 ? "w" : "r+"); must(f != NULL, "it opens"); fputs("spoilt", f); fclose(f); }
         well += draw(i * 7 + 1, i % 2, &sum, &w);
         if (getenv("SAY") && w.why[0]) fprintf(stderr, "%u: %s\n", i, w.why);
         w.why[0] = 0;

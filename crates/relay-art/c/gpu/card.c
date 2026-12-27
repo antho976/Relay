@@ -103,7 +103,7 @@ static void card_close(GpuCard *c) {
     // What it is still at has to end first, for its programs go now.
     if (!v->lost && v->sent > v->done) {
         VkSemaphoreWaitInfo ask = {.sType = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO, .semaphoreCount = 1, .pSemaphores = &v->line, .pValues = &v->sent};
-        if (v->WaitSemaphores(v->own, &ask, (uint64_t)5e9) == VK_TIMEOUT) { given_up = c; return; }      // left as it is, all of it: see vk_close
+        if (v->WaitSemaphores(v->own, &ask, (uint64_t)5e9) == VK_TIMEOUT) { c->before = given_up; given_up = c; return; }      // left as it is, all of it: see vk_close
         v->done = v->sent;
     }
     gpu_pipes_close(v, &c->pipes);
@@ -187,13 +187,13 @@ void gpu_let(GpuCard *c) {
     }
     pthread_mutex_unlock(&slot);
 }
-void gpu_through(void *(*start)(void *, const char *)) {
+void gpu_through(void (*start)(void)) {
     pthread_mutex_lock(&slot);
     if (all.is == OPEN) card_close(all.card);
     all.card = NULL;
     all.is = NEW;
     all.lost = 0;
-    memcpy(&all.start, &start, sizeof start);
+    all.start = (PFN_vkGetInstanceProcAddr)start;
     pthread_mutex_unlock(&slot);
 }
 const char *gpu_rest(void) {
