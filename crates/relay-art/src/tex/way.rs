@@ -189,7 +189,7 @@ impl Laid {
     }
 
     /// Off it, along it, and its side: for each place, from the segments that can be nearest any of a few beside it.
-    pub(super) fn at(&self, b: &Batch) -> Vec<[f32; 3]> {
+    pub fn at(&self, b: &Batch) -> Vec<[f32; 3]> {
         const FEW: usize = 16;
         /// Farther from a line than this is only far.
         const FAR: f32 = 1.;

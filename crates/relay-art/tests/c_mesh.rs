@@ -48,6 +48,7 @@ fn what_the_recipes_make() {
         // Unpainted: it is the shapes that are asked about, and painting them takes minutes.
         let mut r = (*e.recipe(file, &text).unwrap_or_else(|e| panic!("{file}: {e}"))).clone();
         for a in &mut r.assets { a.texture = None; }
+        for f in &mut r.figures { f.texture = None; }
         let out = e.make(None, &r, &[]).unwrap_or_else(|e| panic!("{file}: {e}"));
         println!("{file}: {} made in {:.0} s", out.len(), t.elapsed().as_secs_f64());
         for a in r.assets.iter().filter(|a| a.done.is_some()) {

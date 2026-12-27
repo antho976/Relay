@@ -512,12 +512,12 @@ pub fn outlines(n: u32) -> usize {
             at.push(if step > 0. { p.map(|x| (x / step).round() * step) } else { p });
         };
         let step = [0., 0., 0.25, 1.][seed as usize % 4];
-        let (many, way) = (3 + g.next() % 60, g.next() % 2 == 0);
+        let (many, way) = (3 + g.next() % 60, g.next().is_multiple_of(2));
         ring(&mut at, &mut g, 0., 0., 10., many, way, step);
         let mut holes = vec![];
         for _ in 0..g.next() % 6 {
             holes.push(at.len());
-            let (x, y, r, many, way) = (f64::from(g.f()) * 12. - 6., f64::from(g.f()) * 12. - 6., 0.2 + f64::from(g.f()) * 2., 1 + g.next() % 20, g.next() % 2 == 0);
+            let (x, y, r, many, way) = (f64::from(g.f()) * 12. - 6., f64::from(g.f()) * 12. - 6., 0.2 + f64::from(g.f()) * 2., 1 + g.next() % 20, g.next().is_multiple_of(2));
             ring(&mut at, &mut g, x, y, r, many, way, step);
         }
         if seed % 50 == 0 && !holes.is_empty() { holes[0] = at.len() + 5; }
