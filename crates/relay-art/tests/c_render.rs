@@ -16,3 +16,7 @@ fn run(what: &str, f: fn()) { f(); println!("{what}: {} numbers held against eac
 #[test] fn many_lamps() { run("lamps", parts::lamps) }
 #[test] fn what_things_are_made_of() { run("materials", parts::materials) }
 #[test] fn light_in_files() { run("files", parts::files) }
+#[path = "c_render/scenes.rs"]
+mod scenes;
+#[test] fn made_up_scenes() { run("made-up scenes", || scenes::made_up(0, 60)) }
+#[test] fn a_picture_by_bands() { run("bands", scenes::bands) }

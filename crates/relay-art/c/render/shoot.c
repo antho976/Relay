@@ -266,8 +266,10 @@ Film shoot_bands(Mem *m, const Scene *s, const Eye *eye, const Shot *shot, bool 
         if (sure <= done) continue;
         Mem one;
         mem_open(&one);
-        V3s light = raw.light; Floats clear = raw.clear; V2s shade = raw.shade;
+        // Clean into lists of its own: the next band wants these as they are.
+        V3s light = {0}; Floats clear = {0}; V2s shade = {0};
         if (shot->clean) shoot_cleaned(&one, &raw, threads, &light, &clear, &shade);
+        else { light = raw.light; clear = raw.clear; shade = raw.shade; }
         raw.took[1] += shoot_now() - now;
         size_t a = (done - from) * w, n = (sure - done) * w;
         ADD(m, out.light, light, a, n); ADD(m, out.clear, clear, a, n);
