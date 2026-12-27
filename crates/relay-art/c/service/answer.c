@@ -4,7 +4,7 @@
 #include <unistd.h>
 
 static const struct { const char *op; Tree *(*by)(Duty *a); } CALLS[] = {
-    {"build", duty_do_build}, {"check", duty_do_check}, {"query", duty_do_query}, {"where", duty_do_where}, {"view", duty_do_view}, {"export", duty_do_export}, {"diff", duty_do_diff}, {"rig", duty_do_later}, {"film", duty_do_film}, {"convert", duty_do_later}, {"render", duty_do_render},
+    {"build", duty_do_build}, {"check", duty_do_check}, {"query", duty_do_query}, {"where", duty_do_where}, {"view", duty_do_view}, {"export", duty_do_export}, {"diff", duty_do_diff}, {"rig", duty_do_rig}, {"film", duty_do_film}, {"convert", duty_do_convert}, {"render", duty_do_render},
     {"effect", duty_do_effect}, {"grain", duty_do_grain}, {"match", duty_do_match}, {"trace", duty_do_later}, {"review", duty_do_review}, {"brief", duty_do_brief}, {"snap", duty_do_snap}, {"show", duty_do_show},
 };
 

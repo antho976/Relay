@@ -82,7 +82,7 @@ Tree *duty_do_film(Duty *a) {
     bool is;
     if (!rel) return WRONG(a, "film needs path: a .glb, an .fbx or a recipe");
     if (!ask_named(m, &k->tool, star_open(m, NULL), rel, duty_said(a, a->req, "figure"), &is, &fx, &no)) return duty_answer(a, no);
-    if (!is) return duty_do_later(a);
+    if (!is) return duty_film_figure(a);
     uint64_t id = draws(a);
     Tree *v = duty_answer(a, ask_look(m, &k->tool, rel, &fx, duty_json(m, a->req), true));
     service_done(a->s, id);

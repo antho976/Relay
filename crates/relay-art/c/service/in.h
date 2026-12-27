@@ -59,6 +59,7 @@ bool duty_goes_on(void *of);                                              // whe
 bool duty_file(Duty *a, const Built *b, Bytes *out);                       // show.c: its .glb with its pictures in it
 const char *duty_key(Duty *a, const Built *b);                            // what it is, 64 letters of 0 to f
 const BuiltOne *duty_one(const BuiltOnes *l, const char *name);           // NULL
+Tree *duty_told(Mem *m, const char *file, const MakeWrong *w);           // what is wrong with a recipe, as an answer
 bool duty_tile(Duty *a, const RTile *t, Maps *out, bool *cached);
 /// Refuses what a recipe has that only C still to come could answer for: figures of these names, things that fall, a place.
 bool duty_later_in(Duty *a, const Made *of, const Words *only, bool level);
@@ -98,12 +99,16 @@ Tree *duty_do_diff(Duty *a);
 Tree *duty_do_show(Duty *a);
 // pictures.c
 Tree *duty_do_view(Duty *a);
-Tree *duty_do_film(Duty *a);                      // of an effect; of a figure not yet
+Tree *duty_do_film(Duty *a);
 Tree *duty_do_render(Duty *a);
 Tree *duty_do_effect(Duty *a);
 Tree *duty_do_grain(Duty *a);
 /// Two versions of a model beside each other, written: what `diff` says of it. NULL with `wrong`.
 Tree *duty_beside(Duty *a, const Built *x, const Built *y, uint32_t size);
+// moves.c: what moves (figure.h)
+Tree *duty_do_rig(Duty *a);
+Tree *duty_film_figure(Duty *a);
+Tree *duty_do_convert(Duty *a);
 // judge.c
 Tree *duty_do_match(Duty *a);
 Tree *duty_do_review(Duty *a);

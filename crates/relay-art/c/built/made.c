@@ -19,6 +19,8 @@ static Why caught_shatter(Mem *mem, const Mesh *const *parts, size_t many, size_
 static Why asset_high(MakeTool *t, Mem *m, MakeNeeds *needs, const char *name, const RTexture *tex, const Words *mats, double sharp, Mesh *out, Words *names, RSpan *at) __attribute__((unused));
 static Why asset_as_built(MakeTool *t, Mem *m, const RAssetRecipe *a, MakeNeeds *needs, MakeBuilt *out, RSpan *at) __attribute__((unused));
 static Why asset_in_files(MakeTool *t, Mem *m, const RAssetRecipe *a, MakeNeeds *needs, MakeFiles *out, RSpan *at) __attribute__((unused));
+static Why asset_as_built(MakeTool *t, Mem *m, const RAssetRecipe *a, MakeNeeds *needs, MakeBuilt *out, RSpan *at) __attribute__((unused));
+static Why asset_high(MakeTool *t, Mem *m, MakeNeeds *needs, const char *name, const RTexture *tex, const Words *mats, double sharp, Mesh *out, Words *names, RSpan *at) __attribute__((unused));
 #include "make/asset.c"
 #undef make_glb
 #undef solid_shatter

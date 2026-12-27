@@ -3,7 +3,7 @@
 #include "service/in.h"
 
 static const char *const LATER[][2] = {
-    {"rig", "figures (rig)"}, {"film", "figures (film)"}, {"convert", "figures (convert)"}, {"trace", "tracing a reference (trace)"},
+    {"trace", "tracing a reference (trace)"},
 };
 Tree *duty_do_not_yet(Duty *a, const char *what) { return WRONG(a, "not in C yet: %s", what); }
 Tree *duty_do_later(Duty *a) {
