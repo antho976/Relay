@@ -1,5 +1,6 @@
 // src/forge/mod.rs in C: a thing's stuffs, and the mesh of the part that is of one of them.
 #include "forge/in.h"
+#include "file/json.h"
 #include "forge/forge.h"
 
 static const char *const SWORD[] = {"Blade", "Steel", "Grip", "Wire", "Brass"}, *const FITTING[] = {"Iron", "Brass"},
@@ -122,3 +123,90 @@ const char *forge_make(Mem *m, const RForged *f, const ForgeNeeds *by, Mesh *out
 
 const char *forge_tied(Mem *m, const RTie *t, const Mesh *on, const ForgeNeeds *by, Mesh *out) { return tie_make(m, t, on, by->threads, out); }
 const char *forge_fastened(Mem *m, const RFasten *f, const Mesh *a, const Mesh *b, const ForgeNeeds *by, Mesh *out) { return fasten_make(m, f, a, b, by->threads, out); }
+
+// ---- a gun that moves
+/// A number as a person writes it, never with a power of ten: `{}`.
+static Text shown(Mem *m, double x) {
+    char t[REAL_ROOM]; size_t n = real_text(x, t);
+    char digits[REAL_ROOM]; int many = 0, point = -1, power = 0; bool under = n && t[0] == '-';
+    for (size_t i = under; i < n; i++) {
+        if (t[i] == '.') point = many;
+        else if (t[i] == 'e') { bool less = i + 1 < n && t[i + 1] == '-'; for (i += less || t[i + 1] == '+' ? 2 : 1; i < n; i++) power = power * 10 + (t[i] - '0'); if (less) power = -power; }
+        else digits[many++] = t[i];
+    }
+    if (point < 0) point = many;
+    int first = 0;                                                          // no noughts before the first digit nor after the last
+    while (first < many && digits[first] == '0') first++;
+    point += power - first;
+    while (many > first && digits[many - 1] == '0') many--;
+    struct { char *p; size_t n, cap; } o = {0};
+    if (under) PUSH(m, o, '-');
+    if (point <= 0) PUSH(m, o, '0');
+    for (int k = 0; k < point; k++) PUSH(m, o, first + k < many ? digits[first + k] : '0');
+    if (first + most(point, 0) < many) {
+        PUSH(m, o, '.');
+        for (int k = point; k < 0; k++) PUSH(m, o, '0');
+        for (int k = first + (point > 0 ? point : 0); k < many; k++) PUSH(m, o, digits[k]);
+    }
+    return (Text){o.p, o.n};
+}
+RBoneRecipes forge_gun_bones(Mem *m, const RGun *of, RSpan span) {
+    Gun g = gun_said(m, of); GunFrame f = gun_frame(m, &g); RBoneRecipes out = {0};
+    for (size_t i = 0; i < f.joints.n; i++) {
+        const GunJoint *j = &f.joints.p[i];
+        RBoneRecipe b = {.name = recipe_words(j->name), .at = {.is = SPOT_AT, .at = gun_place(j->at, f.hold)}, .span = span};
+        if (*j->parent) b.parent = (RTextOpt){true, recipe_words(j->parent)};
+        PUSH(m, out, b);
+    }
+    for (size_t i = 0; i < f.points.n; i++) {
+        const GunPoint *p = &f.points.p[i];
+        D3 on = {0};
+        for (size_t k = 0; k < f.joints.n; k++) if (like(f.joints.p[k].name, p->bone)) { on = f.joints.p[k].at; break; }
+        D3 at = gun_place(p->at, on);
+        Text x = shown(m, at.c[0]), y = shown(m, at.c[1]), z = shown(m, at.c[2]);
+        const char *said = solid_why(m, "%s+%.*s,%.*s,%.*s", p->bone, (int)x.n, x.p, (int)y.n, y.p, (int)z.n, z.p);
+        PUSH(m, out, (RBoneRecipe){.name = recipe_words(p->name), .parent = {true, recipe_words(p->bone)}, .at = {.is = SPOT_ON, .on = recipe_words(said)}, .rot = p->rot, .socket = true, .span = span});
+    }
+    return out;
+}
+ForgeStuffs forge_gun_stuffs(Mem *m, const RGun *of) {
+    Gun g = gun_said(m, of); GunStuffs all = gun_stuffs(m, &g); ForgeStuffs out = {0};
+    for (size_t k = 0; k < all.n; k++) for (size_t i = 0; i < COUNT(GUN_MATS); i++) if (like(all.p[k].mat, GUN_MATS[i])) { PUSH(m, out, (ForgeStuff){all.p[k].bone, all.p[k].mat, (uint8_t)i}); break; }
+    return out;
+}
+RClipRecipe forge_gun_clip(Mem *m, const RGun *of, const char *which, RSpan span) { Gun g = gun_said(m, of); GunFrame f = gun_frame(m, &g); return gun_clip(m, &g, &f, which, span); }
+RHullBoxs forge_gun_hulls(Mem *m, const RGun *of) {
+    Gun g = gun_said(m, of); GunFrame f = gun_frame(m, &g);
+    return EACH_OF(RHullBoxs, b, f.boxes, (RHullBox){.size = d3(b.size.c[1] * 0.001, b.size.c[0] * 0.001, b.size.c[2] * 0.001), .xf = xf_at(gun_place(b.at, f.hold), d3(b.lean, 0., 0.))});
+}
+/// Its stuffs, those there is anything of, in the order they are numbered.
+static size_t has(Mem *m, const RGun *of, const char *out[COUNT(GUN_MATS)]) {
+    RForgedThing t = {.is = FORGED_THING_GUN, .gun = (void *)of};
+    ForgeMats all = forge_mats(m, &t);
+    for (size_t i = 0; i < all.n; i++) out[i] = all.p[i].name;
+    return all.n;
+}
+RTextMats forge_gun_paint(Mem *m, const RGun *of) {
+    const char *of_[COUNT(GUN_MATS)]; size_t n = has(m, of, of_);
+    Gun g = gun_said(m, of); GunFrame f = gun_frame(m, &g);
+    return gun_paint(m, &g, &f, of_, n);
+}
+RTexture forge_gun_texture(Mem *m, const RGun *of, uint32_t size, RSpan span) {
+    const char *of_[COUNT(GUN_MATS)]; size_t n = has(m, of, of_);
+    Gun g = gun_said(m, of); GunFrame f = gun_frame(m, &g);
+    return gun_texture(m, &g, &f, of_, n, size, span);
+}
+/// For the test: one of the above as the Rust prints it.
+Text forge_gun_told(Mem *m, const RForgedThing *t, int which) {
+    const RGun *g = t->gun; RSpan none = {0};
+    if (which < 3) { RClipRecipe c = forge_gun_clip(m, g, GUN_CLIPS[which], none); return recipe_debug(m, recipe_way_RClipRecipe(), &c); }
+    if (which == 3) { RTexture c = forge_gun_texture(m, g, 0, none); return recipe_debug(m, recipe_way_RTexture(), &c); }
+    struct { char *p; size_t n, cap; } o = {0};
+    RBoneRecipes b = forge_gun_bones(m, g, none); RHullBoxs h = forge_gun_hulls(m, g); ForgeStuffs s = forge_gun_stuffs(m, g);
+    #define SAY(t_) do { Text x_ = t_; for (size_t i_ = 0; i_ < x_.n; i_++) PUSH(m, o, x_.p[i_]); PUSH(m, o, '\n'); } while (0)
+    for (size_t i = 0; i < b.n; i++) SAY(recipe_debug(m, recipe_way_RBoneRecipe(), &b.p[i]));
+    for (size_t i = 0; i < h.n; i++) SAY(recipe_debug(m, recipe_way_RHullBox(), &h.p[i]));
+    for (size_t i = 0; i < s.n; i++) SAY(recipe_words(solid_why(m, "%s %s", s.p[i].joint, s.p[i].mat)));
+    #undef SAY
+    return (Text){o.p, o.n};
+}

@@ -20,7 +20,8 @@ use relay_art as art;
 use relay_mesh::math::V3;
 use relay_art::forge::{Forged, Thing};
 use relay_art::model::Op;
-use relay_art::recipe::{Shape, Solid};
+use relay_art::recipe::{BoneRecipe, HullBox, Shape, Solid, Spot};
+use relay_mesh::math::Xf;
 use said::{made_up, recipes, run};
 use solids::mesh::c::{CMesh, List, Mem};
 use solids::mesh::{give, same, take};
@@ -49,6 +50,7 @@ extern "C" {
     fn forge_weapon(m: *mut Mem, a: *const c_void, light: bool, out: *mut CWeapon) -> *const c_char;
     fn recipe_way_RArm() -> *const Way;
     fn forge_hangs(t: *const c_void) -> *const c_char;
+    fn forge_gun_told(m: *mut Mem, t: *const c_void, which: i32) -> Text;
 }
 fn words(p: *const c_char) -> String { if p.is_null() { String::new() } else { unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned() } }
 
@@ -114,6 +116,34 @@ fn weapon(a: &art::forge::arms::Arm) -> Result<(), String> {
     Ok(())
 }
 
+/// What a gun has besides its skins: bones, clips, boxes, coats.
+fn gun(g: &art::forge::gun::Gun, c: *const c_void) -> Result<(), String> {
+    use art::forge::{gun, gun_act, gun_paint, gun_bench::place};
+    let span = art::recipe::Span::default();
+    let (bench, from) = g.bench();
+    let stuffs = g.stuffs();
+    let has: Vec<_> = gun::MATS.iter().copied().filter(|m| stuffs.iter().any(|s| s.1 == *m)).collect();
+    let mut all: Vec<String> = gun_act::clips(g, &bench, &gun_act::CLIPS.iter().map(|c| c.to_string()).collect::<Vec<_>>(), &span).iter().map(|c| format!("{c:?}")).collect();
+    all.push(format!("{:?}", gun_paint::texture(g, &has, 0, span.clone())));
+    // As star_gun.rs has them.
+    let mut l = String::new();
+    for j in &bench.joints { l += &format!("{:?}\n", BoneRecipe { name: j.name.into(), parent: (!j.parent.is_empty()).then(|| j.parent.into()), at: Spot::At(place(j.at, from)), rot: [0.; 3], socket: false, span: span.clone() }) }
+    for p in &bench.points {
+        let bone = bench.joints.iter().find(|j| j.name == p.bone).expect("a point on a joint");
+        let [x, y, z] = place(p.at, bone.at);
+        l += &format!("{:?}\n", BoneRecipe { name: p.name.into(), parent: Some(p.bone.into()), at: Spot::On(format!("{}+{x},{y},{z}", p.bone)), rot: p.rot, socket: true, span: span.clone() });
+    }
+    for (c, [l_, w, h], lean) in &bench.boxes { l += &format!("{:?}\n", HullBox { size: [w * 0.001, l_ * 0.001, h * 0.001], xf: Xf::at_rot(place(*c, from), [*lean, 0., 0.]) }) }
+    for (j, m) in &stuffs { l += &format!("{j} {m}\n") }
+    all.push(l);
+    for (i, x) in all.iter().enumerate() {
+        let mut mem = Mem::new();
+        let y = unsafe { let t = forge_gun_told(&mut *mem, c, i as i32); std::str::from_utf8(std::slice::from_raw_parts(t.p, t.n)).unwrap() };
+        if x != y { let at = x.bytes().zip(y.bytes()).take_while(|(a, b)| a == b).count(); let from = at.saturating_sub(150); return Err(format!("told {i}, at {at}:\n    {}\n    and the C\n    {}", x.chars().skip(from).take(400).collect::<String>(), y.chars().skip(from).take(400).collect::<String>())) }
+    }
+    Ok(())
+}
+
 /// Every part of a thing, and one there is not; how many points were held against each other.
 fn hold(t: &Thing, threads: u32) -> Result<usize, String> {
     let mut n = 0;
@@ -139,6 +169,7 @@ fn hold(t: &Thing, threads: u32) -> Result<usize, String> {
         }
     }
     if let Thing::Arm(a) = t { weapon(a)? }
+    if let Thing::Gun(g) = t { gun(g, first.at())? }
     let mats: Vec<_> = mats.into_iter().map(|m| (m.0, m.1.to_string())).collect();
     if has != mats { return Err(format!("stuffs {mats:?}, and the C {has:?}")) }
     let hangs = words(unsafe { forge_hangs(first.at()) });

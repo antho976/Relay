@@ -191,11 +191,13 @@ fn guns(many: usize) -> Vec<String> {
         for d in gun::DETAILS { out.push(whole(&[word("detail", d)])); out.push(moving(&[word("detail", d)])) }
         for (n, all) in own { for w in all { out.push(whole(&[word(n, w)])) } }
         for w in gun_fit::takes(k) { out.push(whole(&[word("fit", w)])); out.push(moving(&[word("fit", w), word("detail", "low")])) }
+        for w in gun::FINISHES { out.push(moving(&[word("finish", w), word("detail", "low")])) }
         let mut r = Lot(c as u64 * 613 + 21);
         for _ in 0..many / 4 {
             let mut l: Vec<String> = own.iter().map(|(n, all)| word(n, all[r.next() as usize % all.len()])).collect();
             let mut fit: Vec<&str> = gun_fit::takes(k).iter().copied().filter(|_| r.next() % 2 == 0).collect();
             for (p, q) in [("scope", "reddot"), ("foregrip", "bipod")] { if fit.contains(&p) { fit.retain(|f| *f != q) } }
+            l.push(word("finish", gun::FINISHES[r.next() as usize % gun::FINISHES.len()])); l.push(format!("wear={:?}", if r.next() % 5 == 0 { 0. } else { r.f() })); l.push(format!("seed={}", r.next() % 100000));
             l.push(format!("fit={fit:?}")); l.push(word("detail", gun::DETAILS[r.next() as usize % 3]));
             out.push(if r.next() % 3 == 0 { moving(&l) } else { whole(&l) });
         }

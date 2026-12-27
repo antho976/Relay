@@ -188,3 +188,10 @@ Why arm_mesh(Mem *m, const RArm *a, uint8_t part, unsigned threads, Mesh *out);
 
 // ---- gun.c
 #include "forge/gun_said.h"
+/// One of the clips a gun has (GUN_CLIPS): what moves in it, by keys on its bones.
+RClipRecipe gun_clip(Mem *m, const Gun *g, const GunFrame *frame, const char *which, RSpan span);
+
+// ---- gun_paint.c: the coats of each material the pictures hold; glass and what is lit have none
+RTextMats gun_paint(Mem *m, const Gun *g, const GunFrame *f, const char *const *has, size_t n);
+/// The pictures of a gun, `size` pixels a side: 0 for what suits it.
+RTexture gun_texture(Mem *m, const Gun *g, const GunFrame *f, const char *const *has, size_t n, uint32_t size, RSpan span);

@@ -51,3 +51,18 @@ LIST(const char *, ArmWords);
 typedef struct { ArmJoints joints; ArmPoints points; ArmMotions motions; ArmWords bends, on; ArmLiesAll lies; } ForgeWeapon;
 /// `light`: drawn as lightly as may be, to know what it has.
 const char *forge_weapon(Mem *m, const RArm *a, bool light, ForgeWeapon *out);
+
+// ---- a gun that moves
+/// Its bones, each moving part's and then the places it is held by as sockets; its clips, of "fire", "reload" and "inspect"; the boxes a
+/// game bumps into; the materials it is painted with and its pictures, `size` pixels a side or 0 for what suits it. `joint`: the bone that
+/// a part of its stuff goes with.
+typedef struct { const char *joint, *mat; uint8_t part; } ForgeStuff;
+LIST(ForgeStuff, ForgeStuffs);
+RBoneRecipes forge_gun_bones(Mem *m, const RGun *g, RSpan span);
+ForgeStuffs forge_gun_stuffs(Mem *m, const RGun *g);
+RClipRecipe forge_gun_clip(Mem *m, const RGun *g, const char *which, RSpan span);
+RHullBoxs forge_gun_hulls(Mem *m, const RGun *g);
+RTextMats forge_gun_paint(Mem *m, const RGun *g);
+RTexture forge_gun_texture(Mem *m, const RGun *g, uint32_t size, RSpan span);
+/// For the test: one of the above as the Rust prints it: a clip for 0 to 2, the pictures for 3, bones, boxes and stuffs for 4.
+Text forge_gun_told(Mem *m, const RForgedThing *t, int which);

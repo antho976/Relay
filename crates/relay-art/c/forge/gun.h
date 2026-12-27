@@ -14,14 +14,7 @@ LIST(GunLetter, GunLetters);
 typedef struct { double off; uint32_t seg; size_t loft; double turn; } Fine;
 /// A solid of one stuff that goes with one moving part; `used`: how much hands and holsters rub it, 0 to 1.
 typedef struct { const char *bone, *mat; Shape shape; float used; } GunPiece;
-typedef struct { const char *name, *parent; D3 at; } GunJoint;
-/// A place with a name: where a hand goes, or something is fixed.
-typedef struct { const char *name, *bone; D3 at, rot; } GunPoint;
-typedef struct { D3 at, size; double lean; } GunBox;                        // what a game bumps into; `lean`: about y, degrees
 LIST(GunPiece, GunPieces);
-LIST(GunJoint, GunJoints);
-LIST(GunPoint, GunPoints);
-LIST(GunBox, GunBoxes);
 typedef struct { Mem *m; const GunWriter *by; Fine fine; GunPieces pieces; GunJoints joints; GunPoints points; GunBoxes boxes; } Bench;
 /// All of it on the bench; `hold` is what stands at the model's origin: where the hand closes on the grip.
 Bench gun_bench(Mem *m, const Gun *g, const GunWriter *by, D3 *hold);
@@ -42,7 +35,6 @@ Bench gun_bench(Mem *m, const Gun *g, const GunWriter *by, D3 *hold);
 typedef enum { TO_AHEAD, TO_BACK, TO_LEFT, TO_RIGHT, TO_UP, TO_DOWN } To;
 /// Both sides, 1 the left.
 #define BOTH(s, to) for (int s##_i = 0; s##_i < 2; s##_i++) for (double s = s##_i ? -1. : 1., *s##_o = &s; s##_o; s##_o = NULL) for (To to = s##_i ? TO_RIGHT : TO_LEFT, *s##_t = &to; s##_t; s##_t = NULL)
-static inline bool like(const char *a, const char *b) { return !strcmp(a, b); }
 static inline double d2dot(D2 a, D2 b) { return a.c[0] * b.c[0] + a.c[1] * b.c[1]; }
 static inline uint32_t gun_multiple(size_t n, size_t of) { return (uint32_t)((n + of - 1) / of * of); }
 
@@ -66,7 +58,6 @@ Shape gun_eased(Mem *m, Shape of, double r, uint32_t seg, D3s in);
 D3s gun_rect(Mem *m, double x0, double z0, double x1, double z1, double r);
 D3s gun_snub(Mem *m, D3s l, double c);                                      // its corners cut off straight by `c`
 D3s gun_concat(Mem *m, Rings of);
-D3 gun_place(D3 p, D3 from);                                                // a place of the bench in the model, metres
 Xf gun_into(D3 from);
 
 Fine bench_fine(const char *detail);
@@ -126,7 +117,6 @@ typedef struct {
     struct { bool is; const char *bone; D3 at; } side;
     struct { bool is; D3 at[2]; } sling;                                    // ahead and behind
 } Mounts;
-const char *gun_hand(const Gun *g);                                         // what the hand holds is of
 bool gun_has(const Gun *g, const char *what);
 size_t gun_takes(const char *kind, const char *const **out);                // what can be put on each kind
 void gun_points(const Mounts *on, Bench *b);

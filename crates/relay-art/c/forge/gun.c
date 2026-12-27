@@ -23,6 +23,8 @@ Bench gun_bench(Mem *m, const Gun *g, const GunWriter *by, D3 *hold) {
     return b;
 }
 
+GunFrame gun_frame(Mem *m, const Gun *g) { D3 hold; Bench b = gun_bench(m, g, NULL, &hold); return (GunFrame){b.joints, b.points, b.boxes, hold}; }
+
 GunStuffs gun_stuffs(Mem *m, const Gun *g) {
     D3 hold; Bench b = gun_bench(m, g, NULL, &hold); GunStuffs out = {0};
     for (size_t j = 0; j < b.joints.n; j++) {

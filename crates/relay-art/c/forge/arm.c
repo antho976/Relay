@@ -7,7 +7,6 @@ static const char *const STUFF[] = {"Blade", "Edge", "Steel", "Iron", "Wood", "G
 static const ArmTable *const TABLES[] = {&arm_axe, &arm_mace, &arm_hammer, &arm_spear, &arm_halberd, &arm_dagger, &arm_bow, &arm_arrow, &arm_crossbow, &arm_staff, &arm_shield};
 static const ArmTable *table(Text weapon) { for (size_t i = 0; i < COUNT(TABLES); i++) if (recipe_is(weapon, TABLES[i]->weapon)) return TABLES[i]; return NULL; }
 
-static bool like(const char *a, const char *b) { return !strcmp(a, b); }
 ArmBody *arm_of(ArmMake *o, const char *mat) { return arm_of_joint(o, ROOT, mat); }
 ArmBody *arm_of_joint(ArmMake *o, const char *joint, const char *mat) {
     Mem *m = o->m;
