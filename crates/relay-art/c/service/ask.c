@@ -122,7 +122,7 @@ Tree *duty_do_query(Duty *a) {
     }
     if (there(q, "physics")) return duty_do_not_yet(a, "physics");
     static const char *const PARTS[] = {"fit", "sweep", "parts", "sizes", "sym", "see"};
-    for (size_t k = 0; k < sizeof PARTS / sizeof *PARTS; k++) if (there(q, PARTS[k])) return duty_do_not_yet(a, "measures of parts and bodies");
+    for (size_t k = 0; k < sizeof PARTS / sizeof *PARTS; k++) if (there(q, PARTS[k])) return duty_measure(a, rel, q);
     return WRONG(a, "q is one of bbox, clearance, section, ray, at, layout, physics, and of parts: fit, sweep, parts, sizes, sym, see");
 }
 

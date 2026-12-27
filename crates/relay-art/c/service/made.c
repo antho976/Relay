@@ -21,6 +21,11 @@ Words duty_names(Duty *a, const char *key) {
 bool duty_among(const Words *l, const char *w) { for (size_t i = 0; i < l->n; i++) if (!strcmp(l->p[i], w)) return true; return false; }
 double duty_round2(double x) { return round(x * 100.) / 100.; }
 Tree *duty_span(Mem *m, const RSpan *at) { return check_span(m, at); }
+const char *duty_key(Duty *a, const Built *b) {
+    char t[65];
+    for (int i = 0; i < 32; i++) snprintf(t + 2 * i, 3, "%02x", b->key[i]);
+    return jot_word_of(a->m, jot_t(t));
+}
 bool duty_figure_file(const char *p) {
     size_t n = strlen(p);
     if (n < 4 || p[n - 4] != '.') return false;
@@ -100,7 +105,7 @@ bool duty_config(Duty *a, CheckConfig *out) {
 }
 
 // ---- a recipe
-static bool goes_on(void *of) { const Duty *a = of; return service_goes_on(a->s, a->job); }
+bool duty_goes_on(void *of) { const Duty *a = of; return service_goes_on(a->s, a->job); }
 static bool had(void *of, Mem *m, const uint8_t key[32], Bytes *out) { return kept_get(((Duty *)of)->s, m, key, out); }
 static void keep(void *of, const uint8_t key[32], const Bytes *b) { kept_put(((Duty *)of)->s, key, b); }
 static uint64_t begins(void *of, const char *asset) { Duty *a = of; return service_doing(a->s, a->job, a->job ? a->job->file : "", asset); }
@@ -133,6 +138,9 @@ bool duty_recipe(Duty *a, const char *rel, Made *out) {
     const char *p = service_inside(a->m, a->root, jot_t(rel), &a->wrong), *why;
     if (!p) return false;
     if ((why = service_read(a->m, p, true, &out->text))) return WRONG(a, "%s: %s", rel, why);
+    return duty_run(a, rel, out);
+}
+bool duty_run(Duty *a, const char *rel, Made *out) {
     PUSH(a->m, out->text, 0);
     out->text.n--;
     Text text = {(const char *)out->text.p, out->text.n};
@@ -144,8 +152,8 @@ bool duty_recipe(Duty *a, const char *rel, Made *out) {
         key = shelf_key_with(&key, rel, strlen(rel) + 1);
         key = shelf_key_with(&key, text.p, text.n);
         if (!kept_get(a->s, a->m, key.b, &none)) {
-            BuiltHow how = {.worker = a->s->worker, .stopped = stopped, .of = a, .go_on = goes_on};
-            why = built_tried(a->tool, a->m, rel, text, &how);
+            BuiltHow how = {.worker = a->s->worker, .stopped = stopped, .of = a, .go_on = duty_goes_on};
+            const char *why = built_tried(a->tool, a->m, rel, text, &how);
             if (why) return WRONG(a, "%s", why);
             kept_put(a->s, key.b, &none);
         }
@@ -194,9 +202,9 @@ static bool unknown(Duty *a, const RRecipe *r, const Words *only) {
     a->wrong = service_fail(m, "the recipe has nothing named %s%s; it has %s", all, near ? jot_fmt(m, "; did you mean %s?", jot_quoted(m, jot_t(near))) : "", have.n ? has : "nothing");
     return true;
 }
-bool duty_made(Duty *a, const char *rel, const Words *only, Made *out) {
-    if (!duty_recipe(a, rel, out)) return false;
-    BuiltHow how = {.worker = a->s->worker, .stopped = stopped, .of = a, .go_on = goes_on, .had = had, .keep = keep, .begins = begins, .ends = ends};
+bool duty_made(Duty *a, const char *rel, const Words *only, Made *out) { return duty_recipe(a, rel, out) && duty_make(a, rel, only, out); }
+bool duty_make(Duty *a, const char *rel, const Words *only, Made *out) {
+    BuiltHow how = {.worker = a->s->worker, .stopped = stopped, .of = a, .go_on = duty_goes_on, .had = had, .keep = keep, .begins = begins, .ends = ends};
     MakeWrong w;
     static const Words ALL;
     if (!only) only = &ALL;

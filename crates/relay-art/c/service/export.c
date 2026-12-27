@@ -214,14 +214,7 @@ Tree *duty_do_export(Duty *a) {
     }
     if (duty_later_in(a, &x.made, &x.only, true)) return NULL;
     for (size_t i = 0; i < r->lands.n; i++) if (!x.only.n || duty_among(&x.only, jot_word_of(m, r->lands.p[i].a))) return duty_do_not_yet(a, "the files of lands");
-    // A brief holds an export back until all it asks for is there, which nothing here can tell yet: so it holds back whatever it speaks of.
-    Bytes b;
-    JsonWrong w;
-    if (!service_read(m, jot_fmt(m, "%s/art.brief.json", a->root), false, &b)) {
-        const Tree *all = jot_read(m, (Text){(const char *)b.p, b.n}, &w);
-        if (!all || all->kind != JSON_OBJECT) return WRONG(a, "art.brief.json is not JSON as art_brief writes it: mend it by hand or take it from git");
-        if (jot_get(all, x.rel)->kind == JSON_OBJECT) return duty_do_not_yet(a, "brief (this recipe has one in art.brief.json)");
-    }
+    if (!duty_brief(a, x.rel, &x.only, &faults)) return NULL;
     x.sifted = flaw_sift(m, faults, &accepted);
     if (x.sifted.left.n) { a->wrong = flaw_refusal(m, &x.sifted, x.force); return NULL; }
     if (!(x.target = service_inside(m, a->root, jot_t(x.dir), &a->wrong))) return NULL;

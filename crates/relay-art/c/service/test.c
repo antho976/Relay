@@ -6,7 +6,8 @@
 //   test trim <n>        a folder of n files kept within a size
 //   test turns <n>       n calls at once with little memory go one by one, with much side by side
 //   test worker | bang   what makes one asset for it; the same, but the second asset of a recipe stops it
-// run: calls 700
+// run: calls 350
+// run: more 350
 // run: side 12
 // run: daemon 300
 // run: trim 60
@@ -46,6 +47,8 @@ static const char *work_in(Mem *m, char dir[]) {
     if (mkdir(root, 0777) || mkdir(fmt3(m, dir, "else"), 0777)) SAY("no folder\n");
     put(fmt3(m, root, "crate.star"), CRATE_, sizeof CRATE_ - 1);
     put(fmt3(m, root, "bad.star"), "a = Asset(\n", 11);
+    static const char MORE_[] = "b = Asset(\"SM_Pole\")\nb.lathe([(0, 0), (.03, 0), (.03, .3), (0, .3)], \"Steel\")\nb.done()\n";
+    put(fmt3(m, root, "more.star"), MORE_, sizeof MORE_ - 1);
     if (!file_load(m, "../tests/whole/crate.glb", 1 << 24, &b, &w)) SAY("%s\n", w.why);
     put(fmt3(m, root, "crate.glb"), b.p, b.n);
     if (symlink("../else", fmt3(m, root, "link"))) SAY("no link\n");
@@ -74,9 +77,15 @@ static const char *const ASKED[] = {
     "{\"op\":\"build\",\"recipe\":\"crate.star\",\"root\":\"@\",\"id\":7}", "{\"op\":\"check\",\"path\":\"crate.glb\",\"root\":\"@\"}", "{\"op\":\"query\",\"recipe\":\"crate.star\",\"q\":{\"layout\":true},\"root\":\"@\"}",
     "{\"op\":\"query\",\"recipe\":\"crate.star\",\"q\":{\"clearance\":[\"SM_Crate\",\"SM_Pole\"]},\"root\":\"@\"}", "{\"op\":\"query\",\"recipe\":\"crate.star\",\"q\":{\"ray\":{\"from\":[1,0,9],\"dir\":[0,0,-1]}},\"root\":\"@\"}", "{\"op\":\"where\",\"recipe\":\"crate.star\",\"point\":[1,0,0.04],\"root\":\"@\"}",
     "{\"op\":\"export\",\"recipe\":\"crate.star\",\"dir\":\"out\",\"root\":\"@\"}", "{\"op\":\"export\",\"recipe\":\"crate.star\",\"dir\":\"game\",\"engine\":\"godot\",\"root\":\"@\"}", "{\"op\":\"show\",\"path\":\"crate.star\",\"title\":\"A crate\",\"pins\":[{\"at\":[0,0,1],\"text\":\"x\"}],\"root\":\"@\"}", "{\"op\":\"show\",\"path\":\"crate.glb\",\"root\":\"@\"}",
-    "{\"op\":\"diff\",\"a\":\"crate.star\",\"b\":\"bad.star\",\"root\":\"@\"}", "{\"op\":\"spec\",\"topic\":\"show\"}", "{\"op\":\"stats\"}", "{\"op\":\"now\",\"recipe\":\"crate.star\"}", "{\"op\":\"ping\",\"id\":[1]}", "{\"op\":\"rig\",\"path\":\"crate.glb\",\"root\":\"@\"}",
+    // What draws and what judges.
+    "{\"op\":\"view\",\"recipe\":\"crate.star\",\"asset\":\"SM_Pole\",\"size\":64,\"root\":\"@\"}", "{\"op\":\"view\",\"recipe\":\"crate.star\",\"asset\":\"SM_Pole\",\"size\":64,\"overlay\":\"parts\",\"inline\":true,\"root\":\"@\"}",
+    "{\"op\":\"render\",\"path\":\"crate.star\",\"of\":[\"SM_Pole\"],\"size\":32,\"samples\":1,\"out\":\"ref.png\",\"root\":\"@\"}", "{\"op\":\"effect\",\"kind\":\"smoke\",\"out\":\"fx/smoke.png\",\"frames\":4,\"size\":128,\"root\":\"@\"}",
+    "{\"op\":\"query\",\"recipe\":\"crate.star\",\"q\":{\"parts\":\"SM_Pole\"},\"root\":\"@\"}", "{\"op\":\"brief\",\"path\":\"crate.star\",\"asset\":\"SM_Pole\",\"set\":{\"must\":[\"a round top\"],\"size\":[0.04,0.04,0.3]},\"root\":\"@\"}",
+    "{\"op\":\"brief\",\"path\":\"crate.star\",\"asset\":\"SM_Pole\",\"met\":{\"a round top\":{\"part\":\"Steel\"}},\"root\":\"@\"}", "{\"op\":\"review\",\"path\":\"crate.star\",\"asset\":\"SM_Pole\",\"platform\":\"mobile\",\"root\":\"@\"}",
+    "{\"op\":\"snap\",\"path\":\"crate.star\",\"label\":\"one\",\"root\":\"@\"}", "{\"op\":\"diff\",\"a\":\"crate.star\",\"b\":\"snap\",\"root\":\"@\"}", "{\"op\":\"diff\",\"a\":\"crate.star\",\"b\":\"more.star\",\"picture\":true,\"size\":64,\"root\":\"@\"}",
+    "{\"op\":\"diff\",\"a\":\"crate.star\",\"b\":\"bad.star\",\"root\":\"@\"}", "{\"op\":\"spec\",\"topic\":\"show\"}", "{\"op\":\"stats\"}", "{\"op\":\"now\",\"recipe\":\"crate.star\"}", "{\"op\":\"ping\",\"id\":[1]}", "{\"op\":\"rig\",\"path\":\"crate.glb\",\"root\":\"@\"}", "{\"op\":\"match\",\"path\":\"crate.star\",\"asset\":\"SM_Pole\",\"reference\":\"ref.png\",\"root\":\"@\"}", "{\"op\":\"export\",\"recipe\":\"crate.star\",\"dir\":\"again\",\"root\":\"@\"}", "{\"op\":\"diff\",\"a\":\"crate.star\",\"b\":\"HEAD\",\"root\":\"@\"}",
 };
-enum { ALL = sizeof ASKED / sizeof *ASKED, WELL = 10 };
+enum { ALL = sizeof ASKED / sizeof *ASKED, WELL = 21 };
 /// One of them with its folder in it, and spoilt `k` times.
 static Text asked(Mem *m, uint32_t *s, size_t which, const char *root, uint32_t k) {
     static const char *const WORDS[] = {"../else", "link", "link/x.star", "/etc", ".", "..", "", "crate.star", "SM_Pole", "\\u0000", "\xC3\xBC", "1e99", "op", "root", "recipe", "path", "build", "show", "a", "\"", "\":[\"", "\",\"id\":\"", "bad.star", "crate.glb/x"};
@@ -102,10 +111,9 @@ static Text asked(Mem *m, uint32_t *s, size_t which, const char *root, uint32_t 
     return (Text){(const char *)b.p, b.n};
 }
 static bool good(const Tree *a) { return a->kind == JSON_OBJECT && (jot_yes(jot_get(a, "ok")) || jot_get(jot_get(a, "error"), "message")->kind == JSON_TEXT); }
-static void calls(int many) {
+static void calls(int many, uint32_t s) {
     char dir[] = "/tmp/art-service-XXXXXX";
     Mem m;
-    uint32_t s = 41;
     size_t told = 0, refused = 0, none = 0;
     mem_open(&m);
     const char *root = work_in(&m, dir);
@@ -370,7 +378,8 @@ int main(int argc, char **argv) {
     if (argc == 2 && !strcmp(argv[1], "worker")) return built_work(0, 1);
     if (argc == 2 && !strcmp(argv[1], "bang")) return bang();
     if (argc != 3) return 2;
-    if (!strcmp(argv[1], "calls")) calls(atoi(argv[2]));
+    if (!strcmp(argv[1], "calls")) calls(atoi(argv[2]), 41);
+    else if (!strcmp(argv[1], "more")) calls(atoi(argv[2]), 97);
     else if (!strcmp(argv[1], "side")) side(atoi(argv[2]));
     else if (!strcmp(argv[1], "daemon")) daemon_(atoi(argv[2]));
     else if (!strcmp(argv[1], "turns")) turns(atoi(argv[2]));
