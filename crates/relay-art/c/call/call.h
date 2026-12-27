@@ -59,7 +59,9 @@ typedef struct {
     void (*vehicle)(Star *s, const RVehicleSpec *of, CallRoomParts *out);           // vehicle `built`: the parts that have triangles, their stuffs by `coat::name`
     // Whole calls of parts above this one (star_cover.rs):
     Fn tex_over, tex_water, tex_cover;
+    bool (*sky)(Star *s, const Json *ask);                          // render/sky.rs `SkyAsk::read`
     // What is settled once a recipe has run:
+    void (*grow)(Star *s);                                          // place/near.rs `grow`: what a place has by itself
     bool (*ready)(Star *s, Text kind, RStuff *out);                 // tex/stuff.rs `Stuff::like`. False: there is none
     void (*cover)(Star *s, Text name, Text like, RSpan span);       // star_cover.rs `plain`
     void (*covered)(Star *s);                                       // `unlaid` and `snow`
@@ -67,6 +69,13 @@ typedef struct {
     void (*water)(Star *s, const RWater *told, Text name, bool falls, RSpan span);      // tex/water.rs `settle` of `told`, or of its `plain` where that is NULL
     bool (*made)(Star *s, RSpan *at, Text *why);                    // tex/stuff.rs `settle`: every asset gets what it is made of. False: `at` and `why`
 } CallHelp;
+
+/// The most copies one place holds.
+enum { CALL_PLACE_MOST = 3000000 };
+/// Of the eye of a place (src/place/mod.rs, `Eye`): degrees it looks to the right of +Y, and the place on the map that is `x` of the way across
+/// the picture, `far` metres off.
+double call_eye_ahead(const RPlaceEye *e);
+D2 call_eye_across(const RPlaceEye *e, double x, double far);
 
 /// What a recipe has said by the time its last line ran.
 typedef struct { Mem *m; Text file; RRecipe recipe; RStuffs stuffs; const CallHelp *help; Star *run; } CallStore;

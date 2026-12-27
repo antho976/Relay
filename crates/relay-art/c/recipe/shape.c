@@ -150,7 +150,7 @@ bool recipe_is_fine(const RShape *s) {
     if (o->is == SOLID_MIX) for (size_t i = 0; i < o->mix.with.n; i++) if (recipe_is_fine(&o->mix.with.p[i])) return true;
     return o->is != SOLID_FEWER && under(o) && recipe_is_fine(under(o));
 }
-static RU32Opt usual(const RShape *s) {
+RU32Opt recipe_usual(const RShape *s) {
     const RGrown *g = recipe_grown(s);
     if (!g) return (RU32Opt){0};
     if (g->what.is == GROWN_KIND_MASSIF) return (RU32Opt){true, 160000};
@@ -163,7 +163,7 @@ bool recipe_said(const RShape *s) {
     return o && (o->is == SOLID_FEWER ? o->fewer.tris > 0 : o->is == SOLID_MOVED && recipe_said(&o->moved.of));
 }
 bool recipe_fine(const RShape *s, RU32Opt *tris) {
-    if (recipe_is_fine(s)) { *tris = usual(s); return true; }
+    if (recipe_is_fine(s)) { *tris = recipe_usual(s); return true; }
     const RSolid *o = solid(s);
     if (!o) return false;
     if (o->is == SOLID_FEWER && o->fewer.tris > 0) { bool is = recipe_fine(&o->fewer.of, tris); *tris = (RU32Opt){true, o->fewer.tris}; return is; }
