@@ -49,7 +49,7 @@ static bool used(Mem *m, const Figure *f, const RActUse *use, const RClipRecipe 
     if (!use->clip.is) { *why = "use() needs a file or a clip"; return false; }
     const Clip *c;
     if (!act_earlier(m, f, done, member_text(m, use->clip.v), help->act.near, &c, why)) return false;
-    *out = *c;
+    *out = member_clip(m, c);
     if (c->looped && !r->looped && c->frames.n > 2) out->before = c->frames.p[c->frames.n - 2];
     return true;
 }
@@ -179,12 +179,12 @@ static bool making(Making *k, size_t nth, const char **why) {
         FloatsList morphs = {0};
         for (size_t i = 0; i < n; i++) {
             const size_t of = r->looped && l > 1 ? i % (l - 1) : i < l - 1 ? i : l - 1;
-            PUSH(m, frames, AT(made.frames, of));
+            PUSH(m, frames, member_copy(m, AT(made.frames, of)));           // the same one many times over: each is changed by itself
             if (made.morphs.n) PUSH(m, morphs, AT(made.morphs, of));
         }
         const float long_ = clip_length(&k->c);
         k->c.frames = frames;
-        if (made.morphs.n) k->c.morphs = morphs;
+        if (made.morphs.n) k->c.morphs = member_faces(m, morphs);
         k->c.roam = rounds(m, &made, long_, r->looped && l > 1);
         return true;
     }
