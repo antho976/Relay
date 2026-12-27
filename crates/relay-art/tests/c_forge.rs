@@ -277,10 +277,10 @@ fn made_up_things() { held(things(made_up(std::env::var("MANY").ok().and_then(|n
 #[test]
 #[ignore]
 fn speed() {
-    let of = ["forge.sword(\"longsword\")", "forge.scabbard()", "forge.boards()", "forge.chest()", "forge.axe(\"bearded\", dress=\"ornate\")", "forge.shield(\"kite\", dress=\"ornate\")", "forge.bow(\"recurve\")", "forge.pouch()", "forge.carving(\"rosette\")", "forge.dial()", "forge.gun(\"rifle\", fit=\"scope\")", "forge.gun(\"revolver\", detail=\"high\")"];
+    let of = ["forge.sword(\"longsword\")", "forge.scabbard(\"arming\")", "forge.boards(size=(1.2, .9))", "forge.chest()", "forge.axe(\"bearded\", dress=\"ornate\")", "forge.shield(\"kite\", dress=\"ornate\")", "forge.bow(\"recurve\")", "forge.pouch()", "forge.carving(\"rosette\")", "forge.dial(r=.05, scale=(0, 10, 1), reads=3)", "forge.gun(\"rifle\", fit=\"scope\")", "forge.gun(\"revolver\", detail=\"high\")"];
     for call in of {
         let all = things(vec![(call.to_string(), format!("a = Asset(\"SM_M\")\na.add({call})\n"))]);
-        let t = &all[0].1;
+        let Some((_, t)) = all.first() else { println!("{call}: refused"); continue };
         let parts: Vec<_> = t.mats().iter().map(|m| Forged { what: t.clone(), part: m.0 }).collect();
         let ours: Vec<_> = parts.iter().map(|f| told(unsafe { recipe_way_RForged() }, &format!("{f:?}"))).collect();
         let mut line = format!("{call:44}");
