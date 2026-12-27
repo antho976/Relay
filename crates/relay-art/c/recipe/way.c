@@ -38,6 +38,8 @@ static void say_real(Say *s, double x, bool half) {
     while (zeros + 1 < many_ && d[zeros] == '0') zeros++;
     point += power - (int64_t)zeros;
     while (many_ > zeros + 1 && d[many_ - 1] == '0') many_--;
+    // Halfway between two Rust's own printing takes the upper and serde the even.
+    if (star_tie_below(x, (int64_t)many_ - (int64_t)zeros - point)) d[many_ - 1]++;
     const char *digits = d + zeros; int64_t k = (int64_t)(many_ - zeros);        // the number is 0.digits * 10^point
     if ((half ? (double)(float)x : x) >= 1e16 || x < 1e-4) {
         say_n(s, digits, 1);

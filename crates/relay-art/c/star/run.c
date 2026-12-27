@@ -158,6 +158,7 @@ static bool enter(Star *s) {
     s->calls++;
     return true;
 }
+static bool may_go(Star *s, const Node *n);
 /// Runs a function whose parameters are in place at `f`, the rest of its frame unset.
 static Val body(Star *s, const Fun *fun, Val *f) {
     const Def *d = fun->def; Val out = star_none();
@@ -168,7 +169,7 @@ static Val body(Star *s, const Fun *fun, Val *f) {
         f[d->cells[i]] = val_of(V_CELL, c);
     }
     for (uint32_t i = 0; i < d->n_outer; i++) f[d->shared[i].here] = fun->outer[i];
-    if (d->lambda) return ev(s, d->body, f);
+    if (d->lambda) return !may_go(s, d->node) ? WRONG : ev(s, d->body, f);
     Flow how = run(s, d->body, f, &out);
     if (how == FAILED) return WRONG;
     if (how != BACK) out = star_none();

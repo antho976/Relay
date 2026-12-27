@@ -394,7 +394,9 @@ const Native call_ON_SOLID[] = {{"cut", do_cut, PARAMS(WITH), NULL, NULL}, {"joi
     {"zip", do_zip, PARAMS(W), NULL, NULL}, {"belt", do_belt, PARAMS(WT), NULL, NULL}, {"buckle", do_buckle, PARAMS(W), NULL, NULL}, {"cord", do_cord, PARAMS(LINE), NULL, NULL}, TAKES("mirror", do_mirror), TAKES("bevel", do_bevel),
     {"thicken", do_thicken, PARAMS(THICK), NULL, NULL}, TAKES("smooth", do_smooth), TAKES("fewer", do_fewer), {"dense", do_dense, PARAMS(EDGE), NULL, NULL}, TAKES("bend", do_bend), TAKES("burst", do_burst), TAKES("twist", do_twist), TAKES("taper", do_taper),
     TAKES("rough", do_rough), TAKES("weather", do_weather), TAKES("worn", do_worn), TAKES("chips", do_chips), TAKES("snap", do_snap), TAKES("drips", do_drips), TAKES("tooled", do_tooled), TAKES("pits", do_pits), TAKES("cracks", do_cracks),
-    TAKES("dents", do_dents), TAKES("push", do_push), TAKES("mark", do_mark)};
+    TAKES("dents", do_dents), TAKES("push", do_push), TAKES("mark", do_mark),
+    TAKES("array", call_on_array), TAKES("around", call_on_around), TAKES("along", call_on_along), TAKES("scatter", call_on_scatter), TAKES("rivets", call_on_rivets), TAKES("lattice", call_on_lattice), TAKES("follow", call_on_follow), TAKES("wrap", call_on_wrap), TAKES("inset", call_on_inset), TAKES("extrude", call_on_extrude), TAKES("grooves", call_on_grooves), TAKES("greeble", call_on_greeble), TAKES("offset", call_on_offset), TAKES("remesh", call_on_remesh), TAKES("mend", call_on_mend), TAKES("fit", call_on_fit), TAKES("trim", call_on_trim),
+    {"add", call_on_add, PARAMS(WITH), NULL, NULL}, {"blend", call_on_blend, call_OPTIONS, 2, NULL, NULL}, {"bounds", call_on_bounds, NULL, 0, NULL, NULL}};
 const size_t call_N_ON_SOLID = COUNT(call_ON_SOLID);
 const HostType call_SOLID = {.name = "solid", .methods = call_ON_SOLID, .n = COUNT(call_ON_SOLID), .attr = call_missing_on_solid, .show = show_solid};
 const Native call_SOLIDS[] = {TAKES("box", do_box), TAKES("cyl", do_cyl), TAKES("ball", do_ball), TAKES("sheet", do_sheet), TAKES("lathe", do_lathe), TAKES("tube", do_tube), TAKES("loft", do_loft), TAKES("surface", do_surface),

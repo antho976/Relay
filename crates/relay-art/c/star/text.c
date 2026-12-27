@@ -580,3 +580,9 @@ const Native TEXT_METHODS[] = {
     {"rstrip", t_strip, PARAMS(THESE), &RIGHT, NULL}, {"split", t_split, PARAMS(SPLIT), NULL, NULL}, {"splitlines", t_lines, PARAMS(LINES), NULL, NULL}, {"startswith", t_begins, PARAMS(STARTS), YES, NULL},
     {"strip", t_strip, PARAMS(THESE), &BOTH, NULL}, {"title", t_title, NULL, 0, NULL, NULL}, {"upper", t_upper, NULL, 0, NULL, NULL} };
 const size_t N_TEXT_METHODS = sizeof TEXT_METHODS / sizeof *TEXT_METHODS;
+
+bool star_one_letter(Text t) {
+    const char *p = t.p, *end = t.p + t.n; size_t n = 0, after = 0;
+    while (p < end) { if (is_space(star_in_letter(&p, end))) { if (n) after++; } else { if (n && after) return false; n++; } }
+    return n == 1;
+}

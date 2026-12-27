@@ -1,9 +1,12 @@
 // `eval` of src/lib.rs: runs a recipe's text into what it said, or into what is wrong with it.
 #include "call/in.h"
 
-static Val later(Star *s, Val self, const Val *a, const Native *of) { UNUSED_; return call_later(s, of->name); }
+static Val later(Star *s, Val self, const Val *a, const Native *of) {
+    (void)self; (void)a;
+    return call_later(s, of->more ? call_say(s, "%s.%s", (const char *)of->more, of->name) : of->name);
+}
 typedef struct { const char *space; const Native *of; const size_t *n; } Filled;
-static const Filled FILLED[] = {{"solid", call_SOLIDS, &call_N_SOLIDS}, {"physics", call_PHYSICS, &call_N_PHYSICS}, {"tex", call_TEXS, &call_N_TEXS}};
+static const Filled FILLED[] = {{"solid", call_SOLIDS, &call_N_SOLIDS}, {"physics", call_PHYSICS, &call_N_PHYSICS}, {"tex", call_TEXS, &call_N_TEXS}, {"solid", call_MODELS, &call_N_MODELS}, {"path", call_PATHS, &call_N_PATHS}};
 
 static void give(Star *s) {
     for (size_t i = 0; i < call_ALONE.n; i++) {
@@ -21,7 +24,7 @@ static void give(Star *s) {
         for (size_t k = 0; k < of->n; k++) {
             const Native *n = NULL;
             for (size_t f = 0; f < COUNT(FILLED); f++) for (size_t j = 0; !strcmp(FILLED[f].space, of->name) && j < *FILLED[f].n; j++) if (!strcmp(FILLED[f].of[j].name, of->of[k])) n = &FILLED[f].of[j];
-            star_give_in(s, space, of->of[k], star_native(s, n ? n : NEW(Native, (Native){call_say(s, "%s.%s", of->name, of->of[k]), later, call_OPTIONS, 2, NULL, NULL})));
+            star_give_in(s, space, of->of[k], star_native(s, n ? n : NEW(Native, (Native){of->of[k], later, call_OPTIONS, 2, of->name, NULL})));
         }
     }
 }
@@ -36,6 +39,7 @@ static CallWrong told(Star *s, Text source, const StarWrong *w, bool reading) {
     while (o.message.n && space_(*o.message.p)) { o.message.p++; o.message.n--; }
     while (o.message.n && space_(o.message.p[o.message.n - 1])) o.message.n--;
     // The language's own guess is of the nearest letters: `bolt` for `ball`.
+    star_forgive(s);                       // it was told, and what looks for a nearer name works no more after a mistake
     CallInstead i = call_instead(s, o.message);
     o.fix = i.fix;
     if (i.fix.is || i.there.n) {

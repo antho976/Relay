@@ -104,6 +104,7 @@ bool num_of(Val v, double *d);
 double big_num(const Big *b);
 void put_int(Buf *b, Val v, uint32_t base, bool upper);                // without its sign when base is not 10
 void put_short(Buf *b, double d);                                      // `{}` of Rust: fewest digits, never an exponent
+void put_digits(Buf *b, double d, bool upper);                         // halfway between two: the upper as {:?} has it, or the even as serde
 void put_num(Buf *b, double d, char e);                                // as the language prints it
 void put_fixed(Buf *b, double d);
 void put_sci(Buf *b, double d, char e, bool strip);
