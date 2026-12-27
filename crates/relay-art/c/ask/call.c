@@ -1,10 +1,14 @@
 // See call.h.
 #include "ask/call.h"
 #include "ask/thing.h"
+#include "forge/forge.h"
 #include "other/blake3/blake3.h"
 #include "render/cover.h"
+#include "render/beside.h"
+#include "shown/shown.h"
 #include "review/cut.h"
 #include "solid/hull.h"
+#include "forge/forge.h"
 #include "view/folder.h"
 #include <stdlib.h>
 
@@ -13,7 +17,7 @@
 /// The longer side of what an agent is shown, in pixels: about 800 tokens.
 enum { SHOWN = 768 };
 
-typedef struct { const char *rel; const RRecipe *is; } Run;
+typedef struct { const char *rel; const RRecipe *is; void *keep, *bodies; } Run;   // keep: what was built of it for its level; bodies: what its figures are made with
 LIST(Run, Runs);
 typedef struct { const char *of; const Picture *is; } Seen;
 LIST(Seen, Seens);
@@ -36,6 +40,11 @@ typedef struct {
     bool small;                          // a draft: what is painted is painted small
     LookKit look;
     SceneTables tables;
+    uint32_t shown;                      // all of a figure is seen, on a picture so many pixels long; 0: not all of it
+    Notes told;                          // what it is told of that
+    bool all;                            // all of each figure is made, whatever of it is seen
+    Notes left;                          // the clips of its figures that were not made for it, and whether those would put cloth right
+    bool folds;
     Doc *no;                             // why there is no picture
 } Reader;
 
@@ -75,8 +84,25 @@ static bool run_of(Reader *r, const char *rel, const RRecipe **out) {
     if (!bytes_of(r, rel, &b, &why)) return fail(r, why);
     if (utf8_good(b.p, b.n) != b.n) return fail(r, ask_say(r->m, "%s: stream did not contain valid UTF-8", rel));
     if (!r->t->maker->recipe(r->t->maker->of, r->m, rel, (const char *)b.p, b.n, out, &w)) { r->no = folder_wrong(r->m, rel, w.line, w.col, w.message, w.fix); return false; }
-    PUSH(r->m, r->runs, (Run){rel, *out});
+    PUSH(r->m, r->runs, (Run){rel, *out, NULL, NULL});
     return true;
+}
+
+static bool wrongly(Reader *r, const char *rel, const AskWrong *w) { r->no = w->line ? folder_wrong(r->m, rel, w->line, w->col, w->message, w->fix) : folder_fail(r->m, w->message); return false; }
+static void **keep_of(Reader *r, const char *rel) { for (size_t i = 0; i < r->runs.n; i++) if (!strcmp(r->runs.p[i].rel, rel)) return &r->runs.p[i].keep; give_up("a recipe that was not run"); }
+static void **bodies_of(Reader *r, const char *rel) { for (size_t i = 0; i < r->runs.n; i++) if (!strcmp(r->runs.p[i].rel, rel)) return &r->runs.p[i].bodies; give_up("a recipe that was not run"); }
+/// The level of one that was run, or of the same with other eyes in its place.
+static bool level_in(Reader *r, const char *rel, const RRecipe *of, LevelAll *out) {
+    AskWrong w = {0};
+    if (!of->place && !of->falls.n) { *out = (LevelAll){.placed = of->placed}; return true; }
+    if (!r->t->maker->level) return fail(r, "not in C yet: a picture of a place, or of things that were let fall");
+    return r->t->maker->level(r->t->maker->of, r->m, r->t->root, keep_of(r, rel), of, out, &w) || wrongly(r, rel, &w);
+}
+/// The mesh of an asset of the recipe that is looked at, as it is finished; NULL where it makes none of that name.
+static bool mesh_in(Reader *r, Text name, const Mesh **out) {
+    AskWrong w = {0};
+    if (!r->t->maker->mesh) return fail(r, "not in C yet: a picture of a place, or of things that were let fall");
+    return r->t->maker->mesh(r->t->maker->of, r->m, r->t->root, keep_of(r, r->rel), r->recipe, name, out, &w) || wrongly(r, r->rel, &w);
 }
 
 // ---- pictures and tiles
@@ -145,12 +171,19 @@ static bool wide_tile(Reader *r, const RRecipe *of, const char *rel, Text name, 
 /// Lays a recipe's covers on the materials that have their names.
 static bool covered(Reader *r, const RRecipe *of, const char *rel, LookMats *mats, const char **why) {
     static const V3 WHITE = {{1.f, 1.f, 1.f}};
+    const float rain = of->place && of->place->rain.is ? (float)of->place->rain.v : 0.f;
     for (size_t i = 0; i < mats->n; i++) {
         Material *a = &mats->p[i].mat;
         const RWater *w = NULL;
         const RCover *c = NULL;
         for (size_t k = 0; k < of->waters.n && !w; k++) if (recipe_is(of->waters.p[k].name, a->name)) w = &of->waters.p[k];
         for (size_t k = 0; k < of->covers.n && !c; k++) if (recipe_is(of->covers.p[k].name, a->name)) c = &of->covers.p[k];
+        // What is no cover is wetted as it is: darker as it is rough, and smoother.
+        if (rain > 0.f && a->glass <= 0.f && a->emit.c[0] == 0.f && a->emit.c[1] == 0.f && a->emit.c[2] == 0.f && !c && !w) {
+            const float k = leastf(rain * 1.6f, 1.f), by = 1.f - 0.42f * k * (1.f - a->metal) * (a->orm_map.of ? 0.7f : a->rough);
+            a->color = mul(a->color, by);
+            a->rough *= 1.f - 0.52f * k;
+        }
         if (w) {
             const Tile *ripples, *white;
             if (!wide_tile(r, of, rel, w->ripples, w->falls && recipe_alike(w->ripples, w->white), &ripples, why) || !wide_tile(r, of, rel, w->white, w->falls, &white, why)) return false;
@@ -188,9 +221,10 @@ static bool covered(Reader *r, const RRecipe *of, const char *rel, LookMats *mat
 }
 
 // ---- the things
-typedef struct { ThingAsk ask; Xf put; } Stand;
+static bool same_text(const char *a, const char *b) { return a == b || (a && b && !strcmp(a, b)); }
+typedef struct { ThingAsk ask; Xf put; Twins many; } Stand;                        // many: where it is, there many times
 LIST(Stand, Stands);
-typedef struct { const char *of, *figure; MaybeOn cards; const DrawModel *model; LookMats mats; } Dressed;
+typedef struct { const char *of, *figure; MaybeOn cards; const DrawModel *model, *combed; const struct Figure *made; LookMats mats; } Dressed;
 LIST(Dressed, Dresseds);
 static DrawNames made_by(Reader *r, const RRecipe *of) {
     DrawNames all = {0};
@@ -249,8 +283,52 @@ static void named_again(Mem *m, DrawModel *f, const Mesh *own, const RAssetRecip
     }
     viewed_named(m, f, own, of, names);
 }
-/// The model asked for, and what it is made of. An asset by its name, or a file.
-static bool model_of(Reader *r, const ThingAsk *t, DrawModel *out, LookMats *mats, Notes *notes) {
+/// A figure as it is drawn: with the strips that stand for its hair in a game, and once more with the hair itself.
+static void bodied(Reader *r, const ThingAsk *t, const ShownFigure *f, bool draft, Dressed *out, Notes *notes) {
+    const bool combed = f->combed && (draft || !t->cards.is || !t->cards.on);
+    out->mats = look_of(&r->look, &f->look, f->whole->mats.p, f->whole->mats.n, notes);
+    // What the build says of joints and hands that hold nothing, one who only looks at pictures hears too.
+    for (size_t i = 0; i < f->grips.n; i++) PUSH(r->m, *notes, f->grips.p[i]);
+    out->model = f->whole;
+    out->combed = combed ? f->combed : NULL;
+    out->made = f->made;
+    // By the strand alone where that is asked for, or it has no strips.
+    if (combed && ((t->cards.is && !t->cards.on) || !f->hairy)) { out->model = f->combed; out->combed = NULL; }
+}
+static bool a_file(Reader *r, const ThingAsk *t, const char *name, const Bytes *b, Dressed *out, Notes *notes) {
+    ShownFigure f;
+    const char *why;
+    if (!shown_file(r->m, b->p, b->n, name, r->t->threads, &f, &why)) return fail(r, ask_say(r->m, "%s: %s", t->of, why));
+    bodied(r, t, &f, false, out, notes);
+    return true;
+}
+static bool a_figure(Reader *r, const ThingAsk *t, const RRecipe *of, const char *rel, const char *name, const FigWant *want, Dressed *out, Notes *notes) {
+    Mem *m = r->m;
+    const AskBody ask = {name, r->small, r->shown, r->all ? (FigWant){0} : *want};
+    AskFigure made;
+    AskWrong w = {0};
+    ShownFigure f;
+    const char *why;
+    if (!r->t->maker->figure) return fail(r, "not in C yet: a figure in a picture");
+    if (!r->t->maker->figure(r->t->maker->of, m, r->t->root, bodies_of(r, rel), of, &ask, &made, &w)) return wrongly(r, rel, &w);
+    for (size_t i = 0; i < made.unmade.n; i++) {
+        bool had = false;
+        for (size_t k = 0; k < r->left.n; k++) had |= !strcmp(r->left.p[k], made.unmade.p[i]);
+        if (!had) PUSH(m, r->left, made.unmade.p[i]);
+    }
+    if (made.draft) PUSH(m, r->told, ask_say(m, "%s is a draft: cloth that had to fall anew fell as a coarser sheet, so its folds are not the ones it will have, nothing is mended where it comes through in a pose, and its hair hangs still. Without draft it is made whole", name));
+    if (r->shown && !r->small && made.maps.n && made.maps.p[0].size < made.asked)
+        PUSH(m, r->told, ask_say(m, "%s is painted at %u px here, all that a picture of this size can show of its %u: a nearer or larger one, and its file, have it whole", name, made.maps.p[0].size, made.asked));
+    if (!shown_figure(m, made.is, &made.maps, name, r->t->threads, &f, &why)) return fail(r, why);
+    r->folds |= made.unmade.n && f.folds;
+    bodied(r, t, &f, made.draft, out, notes);
+    return true;
+}
+/// The model asked for, and what it is made of. An asset or a figure by its name, or a file. `want`: what of a figure is seen.
+static bool model_of(Reader *r, const ThingAsk *t, const FigWant *want, Dressed *to, Notes *notes) {
+    size_t cap = 0;
+    DrawModel *out = mem_grow(r->m, NULL, &cap, 1, sizeof *out);
+    LookMats *mats = &to->mats;
     const char *why = NULL, *rel = r->rel, *name = t->of, *file = strrchr(t->of, '/');
     Bytes b = {0};
     Look look;
@@ -258,9 +336,10 @@ static bool model_of(Reader *r, const ThingAsk *t, DrawModel *out, LookMats *mat
     if (folder_figure(t->of)) {
         if (!bytes_of(r, t->of, &b, &why)) return fail(r, why);
         file = file ? file + 1 : t->of;
-        if (b.n && strcasestr(file, ".fbx")) return fail(r, "not in C yet: an .fbx in a picture");
         name = ask_say(r->m, "%.*s", (int)(strlen(file) - 4), file);
-        if (!viewed_read(r->m, b.p, b.n, name, out, &look, &unsaid, &why)) return fail(r, strncmp(why, "not in C yet", 12) ? ask_say(r->m, "%s: %s", t->of, why) : why);
+        if (strcasestr(file, ".fbx")) return a_file(r, t, name, &b, to, notes);
+        if (!viewed_read(r->m, b.p, b.n, name, out, &look, &unsaid, &why)) return strncmp(why, "not in C yet", 12) ? fail(r, ask_say(r->m, "%s: %s", t->of, why)) : a_file(r, t, name, &b, to, notes);
+        to->model = out;
     } else {
         size_t n = strlen(t->of);
         if (n > 5 && !strcmp(t->of + n - 5, ".star")) {
@@ -272,7 +351,8 @@ static bool model_of(Reader *r, const ThingAsk *t, DrawModel *out, LookMats *mat
         const RAssetRecipe *a;
         AskWrong w = {0};
         if (!run_of(r, rel, &of) || !known(r, of, name, &a)) return false;
-        for (size_t i = 0; i < of->figures.n; i++) if (recipe_is(of->figures.p[i].name, name)) return fail(r, "not in C yet: a figure in a picture");
+        for (size_t i = 0; i < of->figures.n; i++) if (recipe_is(of->figures.p[i].name, name)) return a_figure(r, t, of, rel, name, want, to, notes);
+        to->model = out;
         bool again = a && a->texture && recipe_is(a->name, name);
         Mesh own = {0};
         if (a && !r->t->maker->asset(r->t->maker->of, r->m, a, name, r->small ? 1024 : 0, &b, again ? &own : NULL, &w)) { r->no = w.line ? folder_wrong(r->m, rel, w.line, w.col, w.message, w.fix) : folder_fail(r->m, w.message); return false; }
@@ -283,6 +363,12 @@ static bool model_of(Reader *r, const ThingAsk *t, DrawModel *out, LookMats *mat
         }
         if (!viewed_read(r->m, b.p, b.n, name, out, &look, &unsaid, &why)) return fail(r, why);
         if (again) named_again(r->m, out, &own, a);
+        *mats = look_of(&r->look, &look, out->mats.p, out->mats.n, notes);
+        // What is laid on a painted thing with nothing to hold it is seen in no picture of it.
+        ForgeLooks loose = {0};
+        if (again && !a->scenic && !strchr(t->of, '.')) loose = unheld_looks(r->m, &own, &a->parts, r->t->threads);
+        for (size_t i = 0; i < loose.n; i++) PUSH(r->m, *notes, ask_say(r->m, "%s: %s. %s", name, loose.p[i].message, loose.p[i].fix));
+        return true;
     }
     *mats = look_of(&r->look, &look, out->mats.p, out->mats.n, notes);
     return true;
@@ -305,6 +391,7 @@ static bool dress(Reader *r, LookMats *mats, const NamedMats *says, Flags *used)
 }
 static int by_name(const void *a, const void *b) { return strcmp(*(const char *const *)a, *(const char *const *)b); }
 static bool no_mat(Reader *r, const char *name, DrawNames all) {
+    r->left = (Notes){0};                    // its clips would have none of that name either
     DrawNames once = {0};
     if (all.n) qsort(all.p, all.n, sizeof *all.p, by_name);
     for (size_t i = 0; i < all.n; i++) if (!i || strcmp(all.p[i], all.p[i - 1])) PUSH(r->m, once, all.p[i]);
@@ -351,6 +438,12 @@ Doc *ask_number32(Mem *m, float x) {
     d->n = real32_text(x, t);
     d->text = ask_say(m, "%.*s", (int)d->n, t);
     return d;
+}
+static const char *number32(Mem *m, float x) {
+    char t[REAL_ROOM];
+    size_t n = real32_text(x, t);
+    if (n > 2 && !memcmp(t + n - 2, ".0", 2)) n -= 2;
+    return ask_say(m, "%.*s", (int)n, t);
 }
 static void set(Mem *m, Doc *d, const char *k, Doc *is) { stuff_doc_set(m, d, k, is); }
 static void set_text(Mem *m, Doc *d, const char *k, const char *t) { stuff_doc_set(m, d, k, stuff_doc_text(m, t)); }
@@ -468,9 +561,10 @@ bool ask_together(Mem *m, const Bytes *all, size_t n, unsigned threads, Bytes *p
 }
 
 // ---- one picture, sheet or film
+LIST(const struct Figure *, Bodies);                  // one a thing of the picture: the figure it was made as; NULL for what is none
 typedef struct { const char *path; Bytes b; } File;
 LIST(File, Files);
-typedef struct { Reader *r; Givens given; FxAsks fx; const Material *floor; bool fresh; double asked; Text said; } Set;
+typedef struct { Reader *r; Givens given; Bodies bodies; FxAsks fx; const Material *floor; bool fresh; double asked; Text said; } Set;
 static bool written(Reader *r, const Files *files, const char *kept, const char *key, Doc *v) {
     Mem *m = r->m;
     const char *why;
@@ -526,7 +620,7 @@ static void noted(Mem *m, Doc *v, const Notes *notes, const char *more) {
 static void told(Mem *m, Doc *v, const Doc *report) { for (size_t i = 0; i < report->of.n; i++) stuff_doc_set(m, v, word(m, (Text){report->of.p[i].key, report->of.p[i].len}), report->of.p[i].is); }
 static size_t from_rgba(const Print *p) { return p->size[0] * p->size[1]; }
 /// A film, and eight of its pictures side by side to look at.
-static Doc *filmed(Reader *r, const Drawn *d, const Ask *ask, const char *name, const char *out, const char *kept, const char *key, Notes notes) {
+static Doc *filmed(Reader *r, const DrawOut *d, const Ask *ask, const char *name, const char *out, const char *kept, const char *key, Notes notes) {
     static const uint8_t GREY[3] = {118, 118, 118};
     Mem *m = r->m;
     LIST(const uint8_t *, Frames);
@@ -590,6 +684,34 @@ static bool surround(Reader *r, const Ask *ask, World *out, bool *is) {
     world_turn(out, ask->env.turn, ask->env.power);
     return true;
 }
+/// What is broken in the bodies as they stand in it; of a strip or a film, in the whole of its clips.
+static Notes broken_in(const Set *s, const Ask *ask) {
+    Reader *r = s->r;
+    Mem *m = r->m;
+    typedef struct { const struct Figure *f; const char *clip; } Shown;
+    LIST(Shown, Showns);
+    Showns had = {0};
+    Notes all = {0};
+    const char *why;
+    for (size_t i = 0; i < s->given.n; i++) {
+        const Given *g = &s->given.p[i];
+        int clip = -1;
+        if (g->beside || !g->ask.seen || !g->model->body || !draw_clip(m, NULL, g, ask, &clip, &why)) continue;
+        Notes l;
+        if (ask->has_sheet || ask->has_video) {
+            const struct Figure *f = AT(s->bodies, i);
+            if (clip < 0) continue;
+            const char *name = g->model->clips.p[clip].name;
+            size_t k = 0;
+            while (k < had.n && (had.p[k].f != f || strcmp(had.p[k].clip, name))) k++;
+            if (k < had.n) continue;
+            PUSH(m, had, ((Shown){f, name}));
+            l = shown_faults(m, f, name, r->t->threads);
+        } else l = shown_broken(m, g->model, clip, g->ask.time, r->t->threads);
+        for (size_t k = 0; k < l.n; k++) PUSH(m, all, l.p[k]);
+    }
+    return all;
+}
 static Doc *taken(Set *s, const Ask *ask, const char *name, Notes notes) {
     Reader *r = s->r;
     Mem *m = r->m;
@@ -615,8 +737,10 @@ static Doc *taken(Set *s, const Ask *ask, const char *name, Notes notes) {
     double asked = s->asked, now = shoot_now(), made = now - asked;
     s->asked = now;
     DrawKit kit = {.star = r->star, .tables = &r->tables, .threads = r->t->threads, .stop = r->t->stop};
-    Drawn d;
+    DrawOut d;
     if (!draw_ask(m, &kit, s->given.p, s->given.n, s->fx.p, s->fx.n, ask, lit ? &world : NULL, s->floor, &d, &why)) { fail(r, why); return NULL; }
+    Doc *found = stuff_doc_get(d.report, "findings");
+    if (stuff_doc_is(found, JSON_LIST)) { const Notes l = broken_in(s, ask); for (size_t i = 0; i < l.n; i++) stuff_doc_add(m, found, stuff_doc_text(m, l.p[i])); }
     Text slow;
     if (took_said(m, &d.took, shoot_now() - asked, made, NULL, 0, ask->draft, &slow)) set_text(m, d.report, "time", word(m, slow));
     took_close(&d.took);
@@ -700,19 +824,81 @@ static bool ask_of(Reader *r, const Json *req, Doc *own, const char *named, cons
     for (size_t i = 0; i < own->of.n; i++) stuff_doc_set(m, *out, word(m, (Text){own->of.p[i].key, own->of.p[i].len}), own->of.p[i].is);
     return true;
 }
-static bool lying(const RRecipe *r) { return r->falls.n || r->place; }
-static void all_placed(Reader *r, const RRecipe *of, const ThingAsk *as, const char *file, Stands *things) {
-    for (size_t i = 0; i < of->placed.n; i++) {
-        const RPlaced *p = &of->placed.p[i];
-        const char *mesh = word(r->m, p->mesh);
+/// All of a level: each thing where it is, and those of `crowds` where all of them are. `file`: the recipe it is of, when it is another.
+static void all_placed(Reader *r, const LevelAll *l, const ThingAsk *as, const char *file, Ask *ask, Stands *things, Stands *crowds) {
+    for (size_t i = 0; i < l->placed.n + l->of.strewn.n; i++) {
+        const RPlaced *p = i < l->placed.n ? &l->placed.p[i] : NULL;
+        const PlaceStrewn *s = p ? NULL : &l->of.strewn.p[i - l->placed.n];
+        const char *mesh = word(r->m, p ? p->mesh : s->mesh);
         ThingAsk t = file ? *as : ask_plain(mesh);
         if (file) t.figure = mesh;
-        PUSH(r->m, *things, (Stand){t, xf_at(p->at, p->rot)});
+        if (p) PUSH(r->m, *things, (Stand){t, xf_at(p->at, p->rot), {0}}); else PUSH(r->m, *crowds, (Stand){t, xf_none(), s->twins});
     }
+    ask->spray = (SprayAsks){0};
+    for (size_t i = 0; i < l->of.spray.n; i++) PUSH(r->m, ask->spray, (SprayAsk){l->of.spray.p[i].at, l->of.spray.p[i].r, l->of.spray.p[i].much});
 }
-static const char LYING[] = "not in C yet: a picture of a place, or of things that were let fall";
+/// How a place is looked at: by its own eye or not, under its own sky or not, and the mesh of its ground where a camera stands on it.
+typedef struct { bool own_sky, free, lens; const Mesh *land; Notes notes; } Vale;
+/// Each camera of a picture of a place out of its ground, and the level as those see it.
+static bool stood(Reader *r, Ask *ask, Vale *v, LevelAll *l) {
+    Mem *m = r->m;
+    const uint32_t whole_[2] = {(uint32_t)place((double)roundf(ask->whole[0])), (uint32_t)place((double)roundf(ask->whole[1]))};
+    RPlaceEyes eyes = {0};
+    const char *all = NULL;
+    for (size_t i = 0; i < (ask->cameras.n ? ask->cameras.n : 1); i++) {
+        EyeAsk *e = ask->cameras.n ? &ask->cameras.p[i] : &ask->camera;
+        LevelOn on = {.is = e->on_said, .named = e->on_said && e->on.of, .at = e->on.at, .near = e->near};
+        const char *note;
+        RPlaceEye eye;
+        if (on.named) {
+            const Mesh *of;
+            Box3 box;
+            on.name = text(e->on.of);
+            if (!mesh_in(r, on.name, &of)) return false;
+            if (of && e->on.at.c[0] == 0.f && e->on.at.c[1] == 0.f && e->on.at.c[2] == 0.f && mesh_box(of, &box)) { on.boxed = true; on.lo = box.lo; on.hi = box.hi; }
+        }
+        if (level_settle(m, &e->view, &on, l, v->land, whole_, &eye, &note)) PUSH(m, eyes, eye);
+        if (e->on_said && !on.is) { e->on_said = false; e->on = (MoodSpot){0}; e->near = (MaybeF){0}; }
+        if (note && ask->cameras.n) note = ask_say(m, "camera %s: %s", quoted(r, e->name), note);
+        if (note) all = all ? ask_say(m, "%s; %s", all, note) : note;
+    }
+    if (all) PUSH(m, v->notes, all);
+    RRecipe now;
+    // Grass stands thick where these pictures are taken from.
+    return !eyes.n || !level_seen_from(m, r->recipe, &eyes, &now) || level_in(r, r->rel, &now, l);
+}
+static V3 slim(D3 p) { return v3((float)p.c[0], (float)p.c[1], (float)p.c[2]); }
+/// A picture of all that the recipe puts somewhere.
+static bool whole_place(Reader *r, Ask *ask, Vale *v, LevelAll *l, Stands *things, Stands *crowds) {
+    Mem *m = r->m;
+    if (v->land && !stood(r, ask, v, l)) return false;
+    all_placed(r, l, NULL, NULL, ask, things, crowds);
+    if (l->of.sun.is && v->own_sky && ask->has_sky) {
+        const float *to = l->of.sun.v;
+        PUSH(m, v->notes, ask_say(m, "a hill hid the sun from all that is before the eye: it stands at sun=(%s, %s) and not at (%s, %s); p.sky(hold=True) leaves it", number32(m, to[0]), number32(m, to[1]), number32(m, ask->sky.sun[0]), number32(m, ask->sky.sun[1])));
+        ask->sky.sun[0] = to[0];
+        ask->sky.sun[1] = to[1];
+    }
+    if (!v->free) return true;
+    for (size_t i = 0; i < l->of.said.n; i++) {
+        Json j;
+        JsonWrong w;
+        if (!json_read(m, l->of.said.p[i].p, l->of.said.p[i].n, &j, &w)) give_up("what is told of a level is no JSON");
+        const Json *note = json_get(&j, "note");
+        // `put` said as null is said all the same.
+        bool put = false;
+        for (size_t k = 0; j.kind == JSON_OBJECT && k < j.n; k++) put |= j.pairs[k].len == 3 && !memcmp(j.pairs[k].key, "put", 3);
+        if (put && note->kind == JSON_TEXT) PUSH(m, v->notes, word(m, (Text){note->text, note->n}));
+    }
+    if (l->of.seen) {
+        ask->camera.view.from = (MaybeV3){true, slim(l->of.eye)};
+        ask->camera.view.to = (MaybeV3){true, slim(l->of.look)};
+        if (v->lens) ask->camera.view.lens = (float)l->of.lens;
+    }
+    return true;
+}
 /// What is in it.
-static bool things_of(Reader *r, Ask *ask, FxAsks *fx, Stands *things) {
+static bool things_of(Reader *r, Ask *ask, FxAsks *fx, Vale *v, Stands *things, Stands *crowds) {
     Mem *m = r->m;
     for (size_t i = 0; i < ask->effects.n; i++) {
         const FxSaid *e = &ask->effects.p[i];
@@ -725,33 +911,83 @@ static bool things_of(Reader *r, Ask *ask, FxAsks *fx, Stands *things) {
         for (size_t k = 0; r->recipe && k < r->recipe->effects.n; k++) is |= recipe_is(r->recipe->effects.p[k].name, t->of);
         if (is) { if (!an_effect(r, t->of, fx)) return false; continue; }
         size_t n = strlen(t->of);
-        if (n < 5 || strcmp(t->of + n - 5, ".star") || t->figure) { PUSH(m, *things, (Stand){*t, xf_none()}); continue; }
+        if (n < 5 || strcmp(t->of + n - 5, ".star") || t->figure) { PUSH(m, *things, (Stand){*t, xf_none(), {0}}); continue; }
         // Another recipe whole: all it puts somewhere, or the one thing it makes.
         if (!run_of(r, t->of, &other)) return false;
-        if (lying(other)) return fail(r, LYING);
-        if (other->placed.n) { all_placed(r, other, t, t->of, things); continue; }
+        LevelAll l;
+        if (!level_in(r, t->of, other, &l)) return false;
+        if (l.placed.n) { all_placed(r, &l, t, t->of, ask, things, crowds); continue; }
         DrawNames all = made_by(r, other);
         if (all.n != 1) return fail(r, ask_say(m, "%s puts nothing anywhere: say which of it, {\"of\": %s, \"figure\": %s}; it makes %s", t->of, quoted(r, t->of), quoted(r, all.n ? all.p[0] : "SM_X"), listed(r, &all)));
         ThingAsk one = *t;
         one.figure = all.p[0];
-        PUSH(m, *things, (Stand){one, xf_none()});
+        PUSH(m, *things, (Stand){one, xf_none(), {0}});
     }
     // Fire is brighter than a screen, as a sky is: with the tone that keeps a product's colours it is pink.
     for (size_t i = 0; i < fx->n && ask->own_tone; i++) if (fx->p[i].kind == FX_ORB || (fx->p[i].fiery && (fx->p[i].kind == FX_FLAME || fx->p[i].kind == FX_EXPLOSION))) ask->tone = TONE_ACES;
     if (things->n || fx->n > ask->effects.n) return true;
-    if (!r->recipe) { PUSH(m, *things, (Stand){ask_plain(r->rel), xf_none()}); return true; }
-    if (lying(r->recipe)) return fail(r, LYING);
-    if (r->recipe->placed.n) { all_placed(r, r->recipe, NULL, NULL, things); return true; }
+    if (!r->recipe) { PUSH(m, *things, (Stand){ask_plain(r->rel), xf_none(), {0}}); return true; }
+    LevelAll l;
+    if (!level_in(r, r->rel, r->recipe, &l)) return false;
+    if (l.placed.n) return whole_place(r, ask, v, &l, things, crowds);
     DrawNames all = made_by(r, r->recipe);
-    if (all.n == 1) PUSH(m, *things, (Stand){ask_plain(all.p[0]), xf_none()});
+    if (all.n == 1) PUSH(m, *things, (Stand){ask_plain(all.p[0]), xf_none(), {0}});
     // Effects said on the spot are something to see by themselves.
     else if (fx->n) return true;
     else return fail(r, all.n ? ask_say(m, "say what of with `of`: %s", listed(r, &all)) : "this recipe makes nothing to show yet: an Asset, a Figure or an effect(..)");
     return true;
 }
-static bool same_text(const char *a, const char *b) { return a == b || (a && b && !strcmp(a, b)); }
 /// Each read once, in its place, and what the ask says of what it is made of laid over it.
-static bool set_out(Reader *r, const Ask *ask, const Stands *things, Givens *given, Notes *notes) {
+/// What is seen of each figure of a picture, by what is asked of all that show it.
+static FigWant wanted_of(Reader *r, const Ask *ask, const Stands *things, const ThingAsk *t) {
+    // A sheet or a film whose clip is not said looks for the one there is.
+    const char *clip = ask->has_sheet && ask->sheet.clip ? ask->sheet.clip : ask->has_video ? ask->video.clip : NULL;
+    const bool moves = !clip && ((ask->has_sheet && ask->sheet.frames > 1) || (ask->has_video && !ask->video.turn.is));
+    DrawNames in = {0};
+    for (size_t i = 0; i < things->n; i++) {
+        const ThingAsk *o = &things->p[i].ask;
+        const char *is = o->clip ? o->clip : clip;
+        bool had = false;
+        if (strcmp(o->of, t->of) || !same_text(o->figure, t->figure)) continue;
+        if (!o->clip && moves) return (FigWant){0};
+        for (size_t k = 0; is && k < in.n; k++) had |= !strcmp(in.p[k], is);
+        if (is && !had) PUSH(r->m, in, is);
+    }
+    return (FigWant){.still = !in.n, .clips = in.p, .many = in.n};
+}
+/// What its clips have round them.
+static bool rounded(Reader *r, const Ask *ask, Givens *given, Flags *used) {
+    Mem *m = r->m;
+    Givens round = {0};
+    const char *why;
+    for (size_t i = 0; i < given->n; i++) {
+        const Given *g = &given->p[i];
+        int clip = -1;
+        if (!g->ask.scene || !g->model->body) continue;
+        if (!draw_clip(m, NULL, g, ask, &clip, &why)) return fail(r, why);
+        if (clip < 0) continue;
+        Box3s there = {0};
+        for (size_t k = 0; k < given->n + round.n; k++) {
+            const Given *o = k < given->n ? &given->p[k] : &round.p[k - given->n];
+            if (k == i || o->model->joints.n >= 3) continue;
+            const Xf put = draw_place(o, &(DrawCell){0});
+            PUSH(m, there, around_box(&o->model->mesh.at, &put));
+        }
+        const Givens more = shown_round(m, g, clip, &there, r->t->threads);
+        for (size_t k = 0; k < more.n; k++) PUSH(m, round, more.p[k]);
+    }
+    for (size_t i = 0; i < round.n; i++) {
+        Given g = round.p[i];
+        LookMats mats = {0};
+        for (size_t k = 0; k < g.mats.n; k++) PUSH(m, mats, ((LookMat){g.mats.p[k], false}));
+        if (!dress(r, &mats, &ask->mats, used)) return false;
+        for (size_t k = 0; k < mats.n; k++) { g.mats.p[k] = mats.p[k].mat; material_ready(m, &g.mats.p[k], r->t->threads); }
+        PUSH(m, *given, g);
+    }
+    return true;
+}
+static bool set_out(Reader *r, const Ask *ask, const Stands *things, Set *set, Notes *notes) {
+    Givens *given = &set->given;
     Mem *m = r->m;
     Dresseds read = {0};
     Flags used = unused(m, ask->mats.n);
@@ -763,10 +999,10 @@ static bool set_out(Reader *r, const Ask *ask, const Stands *things, Givens *giv
         size_t at = 0;
         while (at < read.n && !(!strcmp(read.p[at].of, t.of) && same_text(read.p[at].figure, t.figure) && read.p[at].cards.is == t.cards.is && (!t.cards.is || read.p[at].cards.on == t.cards.on))) at++;
         if (at == read.n) {
-            size_t cap = 0, n = strlen(t.of);
-            DrawModel *one = mem_grow(m, NULL, &cap, 1, sizeof *one);
-            Dressed d = {.of = t.of, .figure = t.figure, .cards = t.cards, .model = one};
-            if (!model_of(r, &t, one, &d.mats, notes)) return false;
+            const size_t n = strlen(t.of);
+            const FigWant want = wanted_of(r, ask, things, &t);
+            Dressed d = {.of = t.of, .figure = t.figure, .cards = t.cards};
+            if (!model_of(r, &t, &want, &d, notes)) return false;
             const RRecipe *of = folder_figure(t.of) ? NULL : r->recipe;
             if (n > 5 && !strcmp(t.of + n - 5, ".star") && !run_of(r, t.of, &of)) return false;
             if (of && !covered(r, of, of == r->recipe ? r->rel : t.of, &d.mats, &why)) return fail(r, why);
@@ -786,12 +1022,12 @@ static bool set_out(Reader *r, const Ask *ask, const Stands *things, Givens *giv
             if (!lain_down(&a->mesh, &put, t.rot, hull, &down)) return fail(r, ask_say(m, "%s: it has no side to lie on", t.of));
             put = down;
             t.rot = v3(0.f, 0.f, 0.f);
-        } else if (a->thing && ask->floor.kind != FLOOR_NONE && (t.rot.c[0] != 0.f || t.rot.c[1] != 0.f)) {
+        } else if (a->thing && !things->p[i].many.n && ask->floor.kind != FLOOR_NONE && (t.rot.c[0] != 0.f || t.rot.c[1] != 0.f)) {
             RestSaid w;
             float up = t.at.c[2] - ask->floor_z.x;
             if (lain_wrong(&a->mesh, &put, t.rot, t.scale, ask->floor_z.is ? &up : NULL, hull, &w)) PUSH(m, *notes, ask_say(m, "%s %s: \"rest\": true lays it down", t.figure ? t.figure : t.of, w.c));
         }
-        Given g = {.model = a, .ask = t, .put = put};
+        Given g = {.model = a, .combed = read.p[at].combed, .ask = t, .put = put, .many = things->p[i].many};
         for (size_t k = 0; k < mats.n; k++) {
             if (mats.p[k].guessed) PUSH(m, guess, (Guess){&mats.p[k], t.figure ? t.figure : t.of});
             Material x = mats.p[k].mat;
@@ -799,7 +1035,9 @@ static bool set_out(Reader *r, const Ask *ask, const Stands *things, Givens *giv
             PUSH(m, g.mats, x);
         }
         PUSH(m, *given, g);
+        PUSH(m, set->bodies, read.p[at].made);
     }
+    if (!rounded(r, ask, given, &used)) return false;
     for (size_t i = 0; i < used.n; i++) if (!used.p[i]) {
         DrawNames all = {0};
         for (size_t k = 0; k < given->n; k++) for (size_t j = 0; j < given->p[k].mats.n; j++) PUSH(m, all, given->p[k].mats.p[j].name);
@@ -857,6 +1095,33 @@ static Doc *several(Set *s, Ask *ask, const char *name, const Notes *notes) {
     noted(m, v, notes, NULL);
     return v;
 }
+/// What a place says of a picture of it, before the ask is read: its own sky unless other light is said, one that is said with its sun by the
+/// place's eye too, and its ground under a camera that is told where to stand.
+static bool before(Reader *r, Doc *said, Vale *v) {
+    static const char *const LIGHT[] = {"light", "env", "sky", "mood"};
+    Mem *m = r->m;
+    const RPlace *p = r->recipe ? r->recipe->place : NULL;
+    const bool of = stuff_doc_get(said, "of") != NULL;
+    bool lit = false;
+    for (size_t i = 0; i < sizeof LIGHT / sizeof *LIGHT; i++) lit |= stuff_doc_get(said, LIGHT[i]) != NULL;
+    Doc *sky = stuff_doc_get(said, "sky");
+    if (p && !lit) { if (p->sky.is && !of) { set(m, said, "sky", stuff_doc(m, &p->sky.v)); v->own_sky = true; } }
+    else if (p && sky && p->eye) {
+        if (sky->kind == JSON_TEXT) { Doc *o = stuff_doc_object(m); set(m, o, "kind", sky); set(m, said, "sky", o); sky = o; }
+        if (sky->kind == JSON_OBJECT && !stuff_doc_get(sky, "ahead")) set(m, sky, "ahead", stuff_doc_real(m, level_ahead(p->eye)));
+    }
+    // A camera that is not told where to stand is the place's own eye.
+    const Doc *c = stuff_doc_get(said, "camera");
+    v->free = !c || c->kind == JSON_NULL || (c->kind == JSON_OBJECT && !level_stands(c));
+    v->lens = !stuff_doc_get(c, "lens");
+    if (!p || v->free || of) return true;
+    // A picture of it from somewhere else stands on its ground.
+    if (!mesh_in(r, p->land, &v->land)) return false;
+    if (p->eye) level_own_eye(m, said, p->eye);
+    if (v->land) level_on_ground(m, said, v->land, p->eye ? within(p->eye->up, 0.1, 3.) : 1.7);
+    return true;
+}
+static bool all_seen(const EyeAsk *c) { return !c->view.from.is && !c->on_said && !c->near.is && !c->view.across.is && c->view.fill <= 1.f; }
 static Doc *render(Reader *r, const Json *req, double asked) {
     static const char *const NOT[] = {"op", "root", "path", "recipe", "id", "name", "fresh"};
     Mem *m = r->m;
@@ -869,7 +1134,8 @@ static Doc *render(Reader *r, const Json *req, double asked) {
     if (!folder_figure(r->rel) && !run_of(r, r->rel, &r->recipe)) return NULL;
     if (!ask_of(r, req, own, named, &pick, &said)) return NULL;
     // A place's own sky and its eye stand for what is not said.
-    if (r->recipe && r->recipe->place) { fail(r, LYING); return NULL; }
+    Vale vale = {0};
+    if (!before(r, said, &vale)) return NULL;
     Bytes b = folder_text(m, said);
     Json *j;
     size_t cap = 0;
@@ -879,11 +1145,17 @@ static Doc *render(Reader *r, const Json *req, double asked) {
     if (!json_read(m, b.p, b.n, j, &w)) give_up("an ask that is no JSON once it is written");
     if (!ask_read(r->star, j, &ask)) { fail(r, word(m, star_wrong(r->star)->why)); return NULL; }
     r->small = ask.draft;
+    // From where all of one figure is seen, and by every camera: of a nearer one or a film the paint is seen as large as it is.
+    if (ask.of.n == 1 && !ask.has_video && !ask.has_sheet && ask_whole(&ask) && all_seen(&ask.camera)) {
+        bool all = true;
+        for (size_t i = 0; i < ask.cameras.n; i++) all &= all_seen(&ask.cameras.p[i]);
+        if (all) r->shown = ask.size[0] > ask.size[1] ? ask.size[0] : ask.size[1];
+    }
 
     Set s = {.r = r, .fresh = json_get(req, "fresh")->kind == JSON_TRUE, .asked = asked, .said = {(const char *)b.p, b.n}};
-    Stands things = {0};
-    Notes notes = {0};
-    if (!things_of(r, &ask, &s.fx, &things)) return NULL;
+    Stands things = {0}, crowds = {0};
+    if (!things_of(r, &ask, &s.fx, &vale, &things, &crowds)) return NULL;
+    Notes notes = vale.notes;
     if (r->recipe) {
         LIST(const ThingAsk *, Asked);
         Asked l = {0};
@@ -891,7 +1163,8 @@ static Doc *render(Reader *r, const Json *req, double asked) {
         if (!ask_early(m, r->star, r->recipe, r->rel, l.p, l.n, &ask, &why)) { fail(r, why); return NULL; }
     }
     const char *first = things.n ? things.p[0].ask.of : ask.of.n ? ask.of.p[0].of : "effects";
-    if (!set_out(r, &ask, &things, &s.given, &notes)) return NULL;
+    for (size_t i = 0; i < crowds.n; i++) PUSH(m, things, crowds.p[i]);
+    if (!set_out(r, &ask, &things, &s, &notes)) return NULL;
     LookMat floor;
     if (ask.floor.kind == FLOOR_SOLID) {
         // The name of a tile of the recipe is that tile: it was taken for a stuff nothing is known of, and gave a white floor.
@@ -904,21 +1177,39 @@ static Doc *render(Reader *r, const Json *req, double asked) {
         material_ready(m, &floor.mat, r->t->threads);
         s.floor = &floor.mat;
     }
+    for (size_t i = 0; i < r->told.n; i++) PUSH(m, notes, r->told.p[i]);
     const char *name = pick ? pick : named;
     if (!name) name = ask.has_sheet ? ask_say(m, "%s.sheet", stem(m, first)) : stem(m, first);
     name = plain(m, name);
     return ask.cameras.n ? several(&s, &ask, name, &notes) : taken(&s, &ask, name, notes);
 }
-Doc *ask_render(Mem *m, const AskTool *t, const Json *req) {
-    double asked = shoot_now();
+/// `all`: with every clip of its figures, once something was wrong that may only be so because some were left out.
+static Doc *rendered(Mem *m, const AskTool *t, const Json *req, double asked, bool all, bool *again) {
     size_t cap = 0;
     Reader *r = mem_grow(m, NULL, &cap, 1, sizeof *r);
     r->m = m;
     r->t = t;
+    r->all = all;
     r->star = star_open(m, NULL);
     blake3_hasher_init(&r->seen);
     look_kit(&r->look, m, t->maker->shelf, t->threads);
     scene_tables(&r->tables);
     Doc *v = render(r, req, asked);
+    for (size_t i = 0; i < r->runs.n; i++) {
+        if (r->runs.p[i].keep) t->maker->over(r->runs.p[i].keep);
+        if (r->runs.p[i].bodies) t->maker->dressed(r->runs.p[i].bodies);
+    }
+    *again = !v && r->left.n;
+    if (v && r->left.n) {
+        const char *clips = r->left.p[0];
+        for (size_t i = 1; i < r->left.n; i++) clips = ask_say(m, "%s, %s", clips, r->left.p[i]);
+        set_text(m, v, "not_looked_at", ask_say(m, "clips %s: not made for this, so not judged; build makes them all%s", clips, r->folds ? ", and may put right what comes through cloth here" : ""));
+    }
     return v ? v : r->no;
+}
+Doc *ask_render(Mem *m, const AskTool *t, const Json *req) {
+    const double asked = shoot_now();
+    bool again;
+    Doc *v = rendered(m, t, req, asked, false, &again);
+    return again ? rendered(m, t, req, asked, true, &again) : v;
 }

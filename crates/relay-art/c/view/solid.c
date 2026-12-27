@@ -191,10 +191,12 @@ static V3 see(const Eye *e, V3 p) {
     float x = dot(by, e->right), y = dot(by, e->up), z = dot(by, e->back), near = e->near > 0.f ? 1.f / (1.f - z * e->near) : 1.f;
     return v3(e->x + x * near * e->scale, e->y - y * near * e->scale, e->near > 0.f ? near : 1.f + z / e->reach * .5f);
 }
-/// A view alone in a picture `wide` by `high`: `panes` for one, and `Eye::new`.
-static Eye eye_of(const SolidMesh *s, SolidSight sight, float turn, float tilt, float wide, float high, float *across, float *up) {
+/// A view alone in a picture `wide` by `high`: `panes` for one, and `Eye::new`. `area`: what of the picture it has, left, top, wide and high.
+static Eye eye_of(const SolidMesh *s, SolidSight sight, float turn, float tilt, float wide, float high, float *across, float *up, float area[4]) {
     Eye e = {.right = v3(1.f, 0.f, 0.f), .up = v3(0.f, 1.f, 0.f), .back = v3(0.f, 0.f, 1.f), .middle = s->middle, .reach = s->reach, .scale = 1.f};
-    *across = *up = 0.f;
+    *across = *up = area[0] = area[1] = 0.f;
+    area[2] = wide;
+    area[3] = high;
     if (sight == SOLID_DEPTH) {
         float a = turn * SOLID_RAD, b = withinf(tilt, -89.9f, 89.9f) * SOLID_RAD, st = sinf(a), ct = cosf(a), sp = sinf(b), cp = cosf(b);
         e.right = v3(ct, 0.f, -st);
@@ -229,6 +231,10 @@ static Eye eye_of(const SolidMesh *s, SolidSight sight, float turn, float tilt, 
     float scale = mostf(leastf((wide - gap * 2.f * 1.f) / cols, (high - gap * 2.f * 1.f) / rows), 0.f);
     float x = (wide - cols * scale - gap * 2.f * 1.f) / 2.f, y = (high - rows * scale - gap * 2.f * 1.f) / 2.f, w = col * scale + gap * 2.f, h = row * scale + gap * 2.f;
     float left = x + (w - *across * scale) / 2.f, top = y + (h - *up * scale) / 2.f, dw = *across * scale, dh = *up * scale;
+    area[0] = x;
+    area[1] = y;
+    area[2] = w;
+    area[3] = h;
     e.scale = dw / mostf(*across, 1e-9f);
     e.x = left + dw / 2.f;
     e.y = top + dh / 2.f;
@@ -261,7 +267,7 @@ typedef struct {
     uint8_t screen[4097];
     V3s seen;
     Ids *found;                              // the triangles of each band, in the order of the mesh
-    size_t wide, high;
+    size_t left, top, wide, high, row;       // the part of the picture that is drawn, and how wide all of it is
     uint8_t *out;
 } Look;
 /// A triangle made ready to be lit, kept while the samples beside each other are its own.
@@ -332,7 +338,7 @@ static void draw_row(const Look *l, const Drawn *d, size_t y, size_t line, uint8
     Face face = {.of = NONE};
     Span a = AT(d->spans, line), b = AT(d->spans, line + 1);
     size_t from = (a.from < b.from ? a.from : b.from) / BY, until = ((size_t)(a.to > b.to ? a.to : b.to) + BY - 1) / BY, first = from, last = until;
-    Crossed row;
+    Crossed row = {0};
     float start[2], step[2];
     if (!flat && l->floor > 0.f && floor_row(&l->eye, .5f, (float)y + .5f, l->s->low.c[1], start, step)) floored = across_floor(l->shadows, start, step, l->wide, &row);
     if (floored) {
@@ -406,7 +412,7 @@ static void draw_band(const Look *l, size_t at) {
             }
         }
     }
-    for (size_t row = 0; row < BAND && at * BAND + row < l->high; row++) draw_row(l, &d, at * BAND + row, row * BY + flat, l->out + (at * BAND + row) * l->wide * 4);
+    for (size_t row = 0; row < BAND && at * BAND + row < l->high; row++) draw_row(l, &d, at * BAND + row, row * BY + flat, l->out + ((l->top + at * BAND + row) * l->row + l->left) * 4);
     mem_close(&m);
 }
 static void bands_of(void *of, size_t at, size_t end) { for (; at < end; at++) draw_band(of, at); }
@@ -433,9 +439,10 @@ static void see_some(void *of, size_t i, size_t end) {
     const Look *l = of;
     for (; i < end; i++) {
         V3 p = see(&l->eye, l->s->at.p[i]);
-        l->seen.p[i] = v3(p.c[0] * (float)BY, p.c[1] * (float)BY, p.c[2]);
+        l->seen.p[i] = v3((p.c[0] - (float)l->left) * (float)BY, (p.c[1] - (float)l->top) * (float)BY, p.c[2]);
     }
 }
+static size_t cut(float at, uint32_t most) { return place((double)roundf(withinf(at, 0.f, (float)most))); }
 void view_shadows(Mem *m, const SolidMesh *s, unsigned threads, SolidShadows *out) { shadows(m, s, threads, out); }
 Bytes view_draw(Mem *m, const SolidMesh *s, const SolidShadows *shade, SolidSight sight, float turn, float tilt, uint32_t wide, uint32_t high, unsigned threads, float *across, float *up) {
     Bytes out = {0};
@@ -444,10 +451,19 @@ Bytes view_draw(Mem *m, const SolidMesh *s, const SolidShadows *shade, SolidSigh
     *across = *up = 0.f;
     if (!s->tris.n || !out.n) return out;
     Mem t;
+    float area[4];
     mem_open(&t);
-    size_t cap = 0, bands = ((size_t)high + BAND - 1) / BAND;
+    size_t cap = 0;
     Look *l = mem_grow(&t, NULL, &cap, 1, sizeof *l);
-    *l = (Look){.s = s, .shadows = sight == SOLID_DEPTH ? shade : NULL, .eye = eye_of(s, sight, turn, tilt, (float)wide, (float)high, across, up), .wide = wide, .high = high, .out = out.p};
+    *l = (Look){.s = s, .shadows = sight == SOLID_DEPTH ? shade : NULL, .eye = eye_of(s, sight, turn, tilt, (float)wide, (float)high, across, up, area), .row = wide, .out = out.p};
+    // Samples are counted from the corner of what the view has, not of the picture: where one falls on an edge goes by how that is rounded.
+    const size_t part[4] = {cut(area[0], wide), cut(area[1], high), cut(area[0] + area[2], wide), cut(area[1] + area[3], high)};
+    if (part[0] >= part[2] || part[1] >= part[3]) { mem_close(&t); return out; }
+    l->left = part[0];
+    l->top = part[1];
+    l->wide = part[2] - part[0];
+    l->high = part[3] - part[1];
+    const size_t bands = (l->high + BAND - 1) / BAND;
     l->flat = way(add(add(mul(l->eye.right, -.4f), mul(l->eye.up, .6f)), mul(l->eye.back, .8f)));
     l->shine = way(add(LIGHT, l->eye.back));
     // The floor goes as it is seen from its edge, and is not there from below.

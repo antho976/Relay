@@ -226,6 +226,9 @@ pub fn wide() {
         let mut o: CFar = unsafe { std::mem::zeroed() };
         unsafe { far_new(&mut *m, &b.c, &c, &air(&air_), &ce, &size, low, &span, fine, cs.as_ptr(), cs.len(), 1 + i as u32 % 8, &mut o) };
         same!((f.n, f.near, f.far), (o.n, o.near, o.far), "a wide view {i}");
+        let ca_ = air(&air_);
+        let net = relay_art::render::far::Net::new(&w, &air_, &eye, size, low, span, fine, &spray);
+        crate::lists::told_far(&format!("a wide view {i}"), &net, &raw mut *m, (&raw const c).cast(), (&raw const ca_).cast(), (&raw const ce).cast(), size, low, span, fine, cs.as_ptr().cast(), cs.len(), 1 + i as u32 % 8);
         same!(&f.all, o.all, "its air {i}: {air_:?}");
         same!(&f.mist, o.mist, "its mist {i}: {air_:?}");
         thick += f.mist.iter().filter(|m| m[3] < 0.5).count();
@@ -238,7 +241,7 @@ pub fn wide() {
             same!(f.along(x, d, far), (q, l), "along {i} {j}: {x:?} {d:?} {far}");
         }
     }
-    println!("wide views: {thick} places deep in mist");
+    println!("wide views: {thick} places deep in mist; {}", crate::lists::told());
     assert!(thick > 1000);
 }
 

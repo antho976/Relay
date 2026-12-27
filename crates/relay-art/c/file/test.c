@@ -359,6 +359,11 @@ static void saving(void) {
     CHECK(!lstat(link, &s) && S_ISLNK(s.st_mode) && !stat(path, &s) && s.st_size == 5 && (s.st_mode & 0777) == 0640);
     CHECK(file_save(path, NULL, 0, &w) && !stat(path, &s) && s.st_size == 0);
     CHECK(!file_save(no, "x", 1, &w) && !file_save(dir, "x", 1, &w));
+    // A pipe is no file, and is not waited for.
+    CHECK(!unlink(link) && !mkfifo(link, 0600));
+    alarm(20);
+    CHECK(!file_load(&m, link, 10, &back, &w) && !file_save(link, "x", 1, &w));
+    alarm(0);
     // What another left half done under the same name is not touched.
     snprintf(part, sizeof part, "%s.part-%ld-0", path, (long)getpid());
     FILE *f = fopen(part, "w");

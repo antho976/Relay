@@ -4,6 +4,8 @@
 #[path = "c_render/c.rs"]
 #[macro_use]
 mod c;
+#[path = "c_gpu/lists.rs"]
+mod lists;
 #[path = "c_render/parts.rs"]
 mod parts;
 #[path = "c_render/scenes.rs"]
@@ -137,6 +139,7 @@ fn lit(b: &mut Both, eye: &Eye, shot: &Shot) {
     let mut r = RAir::new(haze, puffs, fine);
     let a = unsafe { &mut *volume_air(&mut *mem, h.as_ref().map_or(std::ptr::null(), |h| h), p.as_ptr(), p.len(), fine, threads) };
     alike(&format!("{what}, dark"), &r, a);
+    lists::told_air(&what, &r, &raw mut *mem, (a as *const CAir).cast());
     // What burns, among as many lights as there were before it.
     let before = first.unwrap_or(0);
     let mut ls = b.rust.lights.list[..before].to_vec();
@@ -212,6 +215,7 @@ fn haze_of_every_mood() {
     let mut v: Vec<Value> = relay_art::render::mood::MOODS.iter().map(|p| json!({"mood": p})).collect();
     v.extend([json!({"haze": 1}), json!({"haze": 0.6, "light": "night"}), json!({"fog": {"much": 1, "low": 0.3, "uneven": 1}, "camera": {"flat": true}}), json!({"haze": {"much": 0.4, "far": [0.2, 0.3, 0.9], "uneven": 0.8}, "fog": 0.5, "size": [64, 30]})]);
     asked("haze", v);
+    println!("{}", lists::told());
 }
 #[test]
 fn smoke_of_every_kind() {

@@ -134,7 +134,7 @@ bool soar_fly(Mem *m, const Figure *f, Clip *c, const RRoam *r, bool fresh, cons
         const Floats last = c->morphs.p[c->morphs.n - 1];
         FloatsList all = {0};
         for (size_t i = 0; i < base + n; i++) PUSH(m, all, i < c->morphs.n ? c->morphs.p[i] : last);
-        c->morphs = all;
+        c->morphs = member_faces(m, all);
     }
     return true;
 }

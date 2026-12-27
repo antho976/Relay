@@ -29,12 +29,17 @@ bool fig_mesh_in(Mem *m, const uint8_t *p, size_t n, const char *name, Mesh *out
 typedef struct { const char *name; Bytes b; } FigFile;
 LIST(FigFile, FigFiles);
 /// `<name>.glb` and `<name>_LOD1.glb` and on, put to `out`. notes: what the figure says of itself.
-/// What an answer needs of a figure (src/want.rs). {0}: all its clips; still: none; clip: that one with those it starts from, or all when none is
-/// called so. Where cloth or hair swings all are made, for how it does in one hangs on the others.
-typedef struct { bool still; const char *clip; } FigWant;
+/// What an answer needs of a figure (src/want.rs). {0}: all its clips; still: none; clips, `many` of them: those with those they start from, or all
+/// when one is not there. Where cloth or hair swings all are made, for how it does in one hangs on the others.
+typedef struct { bool still; const char *const *clips; size_t many; } FigWant;
 struct Figure;
+struct Figure *fig_room(Mem *m);                                        // where one can be put by who does not know what it is
 /// The figure `fig_files` writes as <name>.glb, with its look and all its lists, and its pictures for fig_write. It points into `m` and into what
 /// `ask` keeps. `unmade`: the clips left out, by name. Those two may be NULL.
 bool fig_whole(Mem *m, const RFigureRecipe *r, const FigAsk *ask, const FigWant *want, struct Figure *out, FigMaps *maps, FigNotes *unmade, RSpan *at, const char **why);
+/// The same with its sparser versions, `many` of them in `lods`, `lent` what each has of the pictures of what hangs on it (NULL: nothing), and what its
+/// materials are beyond their pictures. `key`: the same only for a figure made of the same.
+typedef struct { struct Figure *is, *lods; size_t many; FigMaps maps, *lent; RStuffs worn; uint8_t key[32]; } FigAll;
+bool fig_complete(Mem *m, const RFigureRecipe *r, const FigAsk *ask, const FigWant *want, FigAll *out, FigNotes *unmade, RSpan *at, const char **why);
 bool fig_whole_file(Mem *m, const RFigureRecipe *r, const FigAsk *ask, const FigWant *want, Bytes *glb, FigNotes *unmade, RSpan *at, const char **why);
 bool fig_files(Mem *m, const RFigureRecipe *r, const FigAsk *ask, FigFiles *out, FigNotes *notes, RSpan *at, const char **why);

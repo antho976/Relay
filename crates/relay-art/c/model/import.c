@@ -8,7 +8,10 @@ static uint32_t u32_at(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1
 static float f32_at(const uint8_t *p) { uint32_t b = u32_at(p); float x; memcpy(&x, &b, sizeof x); return x; }
 
 // ---- .glb
-typedef struct { Mem *mem; const uint8_t *bin; size_t n; const Json *views, *accessors; } Doc;
+/// `left`: how many numbers more are read of it. A small file may name one list of points in a thousand surfaces; one that names none twice
+/// holds no more numbers than bytes.
+typedef struct { Mem *mem; const uint8_t *bin; size_t n; const Json *views, *accessors; size_t *left; } Doc;
+enum { SHARED = 1 << 27 };
 typedef struct { Floats at; size_t each; } Read;
 static const Json *in(const Json *j, const char *key) { return j ? json_get(j, key) : NULL; }
 static const Json *nth(const Json *j, uint64_t i) { return j ? json_at(j, i) : NULL; }
@@ -39,6 +42,8 @@ static Why numbers(const Doc *d, const Json *which, Read *out) {
     // The last of them ends in the file, so all do; and there are no more of them than bytes, whatever the step from one to the next.
     if (count > d->n || off > d->n || more > d->n || stride > d->n || n * wide > d->n) return "out of range";
     if (off + more + (count - 1) * stride > d->n - n * wide) return "out of range";
+    if (count * n > *d->left) return "too many points";
+    *d->left -= count * n;
     SIZED(d->mem, out->at, count * n);
     for (size_t e = 0; e < count; e++) for (size_t k = 0; k < n; k++) {
         const uint8_t *b = d->bin + off + more + e * stride + k * wide;
@@ -96,7 +101,8 @@ Why import_glb(Mem *mem, const void *file, size_t n, Named name, Imported *out) 
     size_t long_ = u32_at(p + 12);
     if (long_ > n - 20) return "cut short";
     if (!json_read(mem, p + 20, long_, &doc, &wrong)) return wrong.line ? solid_why(mem, "%s at line %zu column %zu", wrong.why, wrong.line, wrong.column) : solid_why(mem, "%s", wrong.why);
-    Doc d = {.mem = mem, .views = in(&doc, "bufferViews"), .accessors = in(&doc, "accessors")};
+    size_t left = n + SHARED;
+    Doc d = {.mem = mem, .left = &left, .views = in(&doc, "bufferViews"), .accessors = in(&doc, "accessors")};
     if (n - 20 - long_ >= 8) { d.bin = p + 20 + long_ + 8; d.n = n - 28 - long_; }
     const Json *meshes = in(&doc, "meshes"), *materials = in(&doc, "materials");
     if (!meshes || meshes->kind != JSON_LIST) return "no meshes";

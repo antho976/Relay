@@ -18,6 +18,13 @@ a change is built in about a second, with the same models, pictures and files as
 ## The memory rules (base/safe.h)
 - All memory of a call belongs to one `Mem` and goes with it at once. No malloc, realloc or free anywhere but base/safe.c.
 - Lists know their length; `AT` checks each place, in the released build too. `place()` for a number that becomes a place.
+- A list is grown by the `Mem` it began in: by another, or when it begins inside somebody else's memory (`(List){p, n, n}`), the program stops there (`mem_grow`).
+  What one `Mem` holds goes to another by `mem_over`, never by hand.
+- `X b = *a` has a's lists, not lists of its own as the Rust's `clone()` has: what is written into b's is written into a's, and a `PUSH` onto both
+  puts two things in one place. No checker sees it. What is going to be changed is copied whole first (`member_clip`, `mesh_copy`), or its list set
+  to nothing and made anew; one more thing on a list that may be shared goes on with `ADDED`. One element put in a list twice is one list twice too.
+  A test that makes b from a looks whether a is as it was (roam/test.c, `apart`).
+- What deletes files deletes by the names it gives itself, never all there is in a folder: somebody named that folder, and their own files may lie in it.
 - What comes from outside (a file, a recipe, a request) is checked before anything is made of it. File readers get random files.
 - A mistake in a recipe or a file is an answer with its reason, never a crash. `give_up` is for what cannot be.
 - A saved file is written beside the old one, read back and checked, and only then takes its place.
@@ -37,6 +44,10 @@ What every part shares is in `base/vec.h` (points, triangles, plain lists, V3 wi
 `rank` for Rust's `total_cmp`, `whole` for its `as i64`) and `base/sort.h`. Where the order a Rust sort leaves is part of the answer its
 steps are carried over: `select_nth_unstable_by` is (mesh/winding.c), as it is in core 1.100; a newer Rust may change it.
 A list that is written byte by byte in a hot loop: take the lists into locals first, or all of them are read again after each byte.
+- Of what comes from outside, only what the Rust's `compiler_builtins` has as well can be hidden by linking both into one program (against.sh): `cbrt ceil floor trunc round rint fma fmod sqrt fmin fmax`, each also with f.
+  All else (sin, pow, exp, hypot, log1p ..) is glibc's in both programs. Held against each other by numbers on 27 Dec, the C's by dlsym: every float there is for the roundings, `cbrtf` and `sincosf` beside
+  `sinf` and `cosf`; 20 million each, odd ones among them, for the doubles; a million `%.*f`, `%.*e` and `strtod`. Only `cbrt` differed, and `fmin`/`fmax` of the two zeros and of a signalling NaN: names.sh finds those by name.
+  A `%f` writes nan where the Rust writes NaN: numbers from a recipe are refused before that. `qsort` keeps no order of equals: whatever is sorted here is told apart by its whole key, or its equals are the same.
 
 ## The order
 Waves follow each other without waiting for a word; what the user is asked is only whether it goes to `dev`.
@@ -47,7 +58,7 @@ Waves follow each other without waiting for a word; what the user is asked is on
 | 2 | props: solids, models, ornament, all of the textures, the recipe and what it calls; vehicles and fluids beside them, as they lean on little | done, gate passed 27 Dec: every asset of props from its recipe to its files by the C alone, byte for byte (tests/c_whole.rs), whole recipes clean under the address and the unwritten checker |
 | 3 | pictures: render, fx, effects, review's looking | the path tracer, fx and effects are in; asks and review at work |
 | 4 | bodies: rig, cloth, groom, hide, forge, motion | skeletons, human bodies, beasts, forge and cloth are in; movement, what is worn, hair, a recipe's figures at work |
-| 5 | worlds, places, physics, mechanisms; checks, service, daemon, mcp; the graphics card | worlds and rooms, physics and mechanisms, the tool round it at work; the graphics card not begun |
+| 5 | worlds, places, physics, mechanisms; checks, service, daemon, mcp; the graphics card | worlds and rooms, physics and mechanisms, the tool round it at work; the graphics card draws |
 | 6 | the whole tool against the whole tool: every recipe, every test; then the switch, on the user's word | |
 
 ## Comparing (against.sh, key/)
@@ -57,7 +68,8 @@ functions and fields can be called from the test. The Rust's sources are never c
 ## When there is no Rust to hold it against
 The Rust finds wrong results; memory bugs are found without it, and all of that stays:
 1. **Every change**: check.sh (address, unwritten memory, undefined arithmetic, threads, two compilers, analyzer, spoilt input), before it is joined.
-2. **Every night or before a release**: libFuzzer on all that reads from outside (recipes, .glb, PNG, JSON, .stl, .fbx, .exr, fonts, requests, kept files), its finds kept as tests for good;
+2. **Every night or before a release**: libFuzzer on all that reads from outside (recipes, .glb, PNG, JSON, .stl, .fbx, .exr, fonts, requests, kept files), its finds kept as tests for good:
+   `c/fuzz/run.sh all 600`, one process, about three hours for all; tests/fuzz/<target>/ is played again by `check.sh fuzz`;
    every recipe of the repository, whole, under the address and the unwritten checker.
 3. **The tool in use is guarded too** (measured 27 Dec: 1 to 5 % slower, textures' inner loops 40 %, so those are built plain): `AT` always; `-ftrivial-auto-var-init=zero -D_FORTIFY_SOURCE=3
    -fstack-protector-strong -fsanitize=bounds,null,integer-divide-by-zero,object-size -fsanitize-trap=all`. A place outside a list then stops the job, it does not write over something else.
@@ -95,6 +107,8 @@ What planted bugs showed (27 Dec): reading a freed list and reading leftovers in
 | fx: the effects of a picture and what a game gets of them; of render the air, covers, water, flames, a sky told to an engine | 8,245 (with the parts for the graphics card, which are not here) | fx/, render/volume, cover, water, flame, opts, aloft; effect/read, keep | 46 effects of the repository and some hundreds made up, by every number and 1.8 million rays; films and pictures by the byte; 24 airs, 457 covers, 305 waters, 600 skies told, 550 million numbers of kept smoke | clean | of the Rust's time, the PC busy: effects made 42 to 47 % on one thread, 45 to 49 % on eight; the air lit 54 to 78 %; covers and water not read |
 | over, talk, reel, judge, flex: what lies over a body (panels, cords, covers, rings of mail, straps), what is seen of it, comes through, crosses, hangs or is broken, and what to write instead; faces that speak, feel, look and live; strips of a clip's frames; what is wrong with a rig and a clip, a recipe by its shape alone, a clip of a file taken; what lies under clothes and is never seen, the shapes clothes take where a body bends far | 5,650 of src/rig: panel, cover, rings, look, poke, cross, pend, advice, broken, face, film, check, names, hide, flex, motion's measuring, act's `soon` and `take` | over/, talk/, reel/, judge/, flex/ | same to the bit: 497,762 of panels and cords, 668,676 of straps, 96,930 of mail's rings, 2,757,124 of looks, 47,069 of covers, 6,932,624 of what is broken, 4,150 crossings; a face's 20,000 sounds, 741 acts, 450 lives; 5,000 words for a sight and 2,082,939 pixels of strips; 693 figures, 207 clips, 108 tracks, 1,008 clips taken, 656 names, 360 figures told of; 38,956 faces never seen, 1,022,633 moves of shapes | all clean | on two threads a clip judged 39 % of the Rust's time, strips 64 %, faces never seen 76 %, shapes 76 % |
 | world, room, place: trees, plants, rocks, land, water, kits, houses, Gothic, castles, ruins, props; furniture and rooms in four styles with their stuffs; places: what lies where, its sun, what is told, what an engine gets | 18,554 (src/world, src/place, star_place.rs) | world/, room/, place/, call/place.c | every shape the recipes ask of them and some 8,700 made up ones (2,500 million numbers), 5,040 stuffs, 99,000 wrong uses of calls, 6 places of the recipes and 227 made up ones (570,000 things put), one sky's files, bit for bit | clean | one thread, on a busy PC: land 93 % of the Rust's time, trees 46 %, the rest 36 to 62 %; places 72 to 105 %. Eight threads (two runs): land 58 and 66 %, trees 28 %, rocks 49 %, water 55 %. A castle on a rock was not told apart from the rock, which the Rust hands in |
+| tree, told, built, check, query, godot, service: JSON that is changed; the texts an agent reads; a finished asset with all that is said of it, made in a process of its own; checks and a project's rules; questions; what goes to Godot; the calls (build, check, query, where, export, diff, show, spec, stats, now), the daemon, MCP, the command line | 5,900: src/check, accept, query, asked, now, jobs, threads, spec, start, show, godot, service, daemon, mcp, main | tree/, told/, built/, check/, query/, godot/, service/, art/main.c | 180 calls of every kind (114 refused in the same words), 12,000 wrong ones (10,198 refused; links, `..`, absolute paths, write roots), 31 exports and 35 shown pages with 3,735 files, every call on 27 recipes and 2,512 files; 4,017 whole and spoilt lines at both daemons, 138 command lines, MCP, how a daemon ends (service/beside.sh): alike but for times; view, render, effect, grain, film of an effect, a diff's picture, review, match, brief, snap and more questions: 156 asks answered and refused alike straight and again through a daemon, their pictures byte for byte, and 17 calls whose pictures go by MCP; 39 texts of 180,000 letters; 30,000 spoilt art.toml | clean | see below |
+| gpu: the same pictures by the graphics card: Vulkan, memory, trees, programs, what a scene is as lists, all passes | 3,092 of src/render/gpu, and wgpu; the 6,097 of WGSL stay as they are, made into SPIR-V beforehand | gpu/, other/vulkan (headers) | on this PC's card, C against Rust: the 259 pictures of tests/gpu.rs, their lists byte for byte (1,592 million words); 129 asked for as people ask: every light, mood, sky and effect, films, 8 recipes, no time left; 465 made-up scenes: each bit the same, but for the last bits of a shadow's share and of a relief, now and then (below). The lists of covers, water, fine tiles, air, hair and 319 effects that the C makes itself against the Rust's: 1,190 million numbers | clean, on a card that is not there (test.c); the real one only draws two plain pictures there | over the 259, the PC busy: 71 and 82 % of the Rust's time (clang), 80 % (gcc); tiny made-up pictures once 130 % |
 | make, flat, art: a recipe into its files, outlines cut and grown, the program | build.rs, gltf.rs, what props need of engine.rs, mem.rs, cache.rs | make/, flat/, art/ | home, textures, sculpt, modelling (5 of 6 assets), 23 made to try every way, 273 single calls: every .glb and picture byte for byte; ten makings on eight threads the same | clean; 149 files of whole recipes made under the address and the unwritten checker, the same files | of the Rust's time, two threads each, busy PC: home 79 %, textures 39 %, sculpt 62 % |
 | ask, view, review: an ask into a finished picture (what it says, the camera, things put down, effects, smoke, what is drawn early), views and films, sheets of effects on disk; a review's looking: subjects cut out, two pictures told apart, bodies seen, measured and found fault with, the match with its search for the camera, snapshots, briefs, verdicts; `art render`, `view`, `effect` | 4,660 of src/render, view.rs, video.rs and effect/sheet.rs; 5,470 of src/review; the crates jpeg-decoder and image as far as a picture is read | ask/, view/, review/, art/ | asks: 76,332 read alike and 73,668 refused in the same words; whole pictures and .exr of ten recipes, every option, every sky, 21 kinds of things, byte for byte; 224 JPEG files; views 21, review: 31 subjects, 65 pictures of bodies, 13 kinds of faults, 989 questions, 47 matches, 26 verdicts, 24 snapshots, 27 briefs, with every file they leave | clean | recipes' pictures 36 to 102 % of the Rust's time, seeing a body 28 %, faults 50 %, a match as the Rust, views 130 % |
 | motion, act, roam: how a figure stands, walks, turns, runs, limps, flies; hands, holds, things taken; acts, blows, falls, beasts' acts; down and up, stairs, ladders, ledges, ropes, water, air; a clip as its recipe tells it; the set of f.locomotion() | about 19,000 | motion/, act/, roam/ | 60 clips of acting.star and 12 of the robots; some thousands made up, on 15 bodies: every act, gait, roam and step, every bone and frame, bit for bit, by clang and by gcc; seven planted errors caught, three of them by the wide runs alone | clean | acting.star's 60 clips: one thread 67 % of the Rust's time, eight 54 % |
@@ -103,6 +117,7 @@ What planted bugs showed (27 Dec): reading a freed list and reading leftovers in
 | glove: gloves, gauntlets, mittens | 1,029: src/rig/glove.rs | glove/ | 5 kinds on 10 bodies, 96 made up: 39 million numbers, bit for bit | clean | work: 70 % at one thread, 43 % at eight |
 | physics: what falls, hangs, meets and lies: shapes, the ground, touches, joints, blows, what breaks, chains, ragdolls, a body of a figure, sims as clips, things let fall in a place, what a thing answers | 5,137 | physics/ | 12 worlds step by step on one thread and three, every touch, joint and blow at every step (up to 330 steps, 48,760 touches); 404,546 turns, 48,750 pairs of shapes, 29 grounds, 216 things, 37 clips let go (1,992 frames), 11 sims, 9 hung things, 7 levels, bit for bit | clean but for others' files | one thread mostly 30 to 92 % of the Rust's time, eight 13 to 111 %, the PC very busy |
 | mech: drones, spiders, humanoids and walkers: built, painted, moved, their rams and hoses, their boxes; `f.robot`, `clip.robot`, `forge.robot` | 3,667 | mech/, call/robot | 74 robots (2.5 million points, 16,005 meshes), 336 clips and 192 laid (20,979 frames), 444 paints (28 million letters), 84 recipes of them and 2,101 with something wrong in them, word for word | clean but for others' files | built 26 to 90 %, a clip 63 to 114 % |
+| level: a recipe's place with what falls on it, kept between calls; an eye in a place, pictures of places; what an export writes of places, lands and effects; what a clip's stage shows round a figure; a review's camera and lines; hair kept on the disk | 1,700: engine.rs `level`, service.rs `scene` and its export, render/stand.rs, around.rs, review/trace.rs without its figure, groom/near.rs | level/, make/whole.c, groom/disk.c, and places in ask/ | 88 made-up places with falls, 21 small and wrong ones; 3,000 cameras' asks, 1,500 cameras from pins, 2,483 lines; 1,323 things round clips; 5.9 million answers of kept hair; whole programs: pictures of six recipes at 160x90 and 12 asks of a made-up place, exports of street, wood, dusk, valley, dawn, rooms, brook and world byte for byte (1,278 files, 3.1 GB, but for dusk's land: "Left to chance") | clean but for others' files | pictures of places 0.9 to 3.7 times the Rust's time on a full PC, exports 1.1 to 2.3 times: below |
 | figure: a person, beast, robot or anything with bones: what a recipe says of one; made of all that is in the parts above, worn, armoured, haired, painted, moved, its sparser versions and files; .glb and .fbx read, .glb written | 4,840: star_figure, _human, _act, _roam, _lines, _panel, rig/glb, fbx, make, the figures of engine.rs | call/figure, person, panel, garb, seams, beast, acts, roams, clip; fig/; make/figure, forged; other/ufbx | the calls: 19,139 wrong uses of a clip and those of a figure, 4,256 quoted recipes, 96 whole ones, the same words and places; files: 12,240 made and spoilt, 4,001 of others; whole figures: over 100 quoted in the tests, 12 of recipes/ and 19 written for it, every file byte for byte; since then dressed ones: swinging, belted, tucked in boots, over high heels, painted under plates, a hat, `high=`, pictures beside the file, and one in memory as it stands or in one clip (the manifest is not written; the quoted ones were not all run again after the last changes) | clean: c/fig and c/call | a person in mail and plate, painted, once each on a crowded PC: 68 % of the Rust's time on one thread, 65 % on eight; to be read again on a quiet one |
 
 Where mesh is not the Rust, on purpose: a mesh with places that are not there is refused by `mesh_wrong` (the Rust stops at it); a face of
@@ -209,6 +224,38 @@ kept picture by picture (the Rust keeps a whole effect's facts.json too). Not he
 what goes to the graphics card, mod.rs's text for the reader. Still to be joined, by whoever writes draw.rs: `FxGlows` to the `SceneGlows` of
 render/scene.h (FxCharred to Charred, FxPin to V3[2]).
 
+Where level is not the Rust, on purpose: `art build` writes what an export says of lands, effects, places and scenes to level.json, as the manifest is the
+service's; hair kept on the disk has a format of its own; the key of a kept level is made of the spans in the recipe too, so a moved line lays it again.
+**A test beside the Rust shares the Rust's own maths.** Rust's library has a `cbrt` (rounded right) of its own, and in one program with it the C's `cbrt` is
+that one. The program art took glibc's, a last bit off now and then, and a heap of seven crates fell otherwise. base/vec.h has `cube_root` now, and `cbrt` means it.
+Of what else the C alone takes from glibc all is exact (floor, round, fma, fmod ..): `nm -D` of both programs, compared, says so. Hold the *programs* against each other too.
+Where the service is not the Rust, on purpose: **an asset is made in a process of its own** (built/work.c: this program again, `art worker`), and a recipe is run once in one before
+the daemon runs it; what stops it costs that call, which says so, and the recipe lies in `<cache>/stopped/<hash>.star` with a .txt that says which asset and how it ended. Checks, questions and what an
+export writes are still worked out in the daemon itself: a stop there ends it, and the next call starts another. `--local` makes everything in the one program. What is not in C yet is said by
+one table, service/later.c, in the words "not in C yet: ..": trace; and of the calls that are here, figures, lands, places, physics,
+
+a .glb with bones or clips to be checked, an .fbx, a model's file as a body for review, match and snap (service/judge.c, `later`, says so and never passes over it). view, render, effect, grain,
+match, review, brief, snap and a diff's picture are joined in service/join.c, pictures.c and judge.c: what they draw is made in processes of its own too, but for what is painted smaller than it is (a draft)
+or for a game's own files, which the daemon makes itself. A render's `drawn_by`, `scene_mb` and key are the C's own. A finished asset is kept whole, not its parts (`stats`: `parts` are zeros), and `cached` is said of
+one from the disk too when it is painted or breaks. A request is one line of at most 256 MB, a file 2 GB (the Rust has no end); a `root` or a path with a zero in it is refused. A kept asset whose part numbers go past a million is taken for spoilt and made anew. A date in an
+art.toml that is no date is told of in fewer words. A daemon that is started is always this very program (the Rust looks for `relay-art` beside it first). `now`'s file, the socket's place and rights, `stop`, idling and a
+new build in the program's place are as they were. A picture goes with MCP's answer, at most 2048 a side.
+Where gpu is not the Rust, on purpose: it asks Vulkan 1.3 itself (libvulkan.so.1, opened with dlopen), so a driver older than that is "there is no
+graphics card"; what wgpu saw to is in vk.c: lists begin as noughts, a barrier stands before every step, sizes are held to the card's, no wait
+is longer than 20 s. A list is always known by what is in it (the Rust remembers where one lay, too, which is only faster). It does not say
+"waits for the graphics card" while it waits. The programs a driver made are kept where `gpu_keep_in` says, in a format of the C's own. Told no,
+where the Rust goes on or stops: a picture of no size, samples that come to no end. A hook nobody opened is a no in words, and the processor
+draws. **Other last bits, now and then**: of all a film holds only `shade` (a shadow's share on a floor that catches it) and the relief are at
+times apart by their last bits, for a few scenes of some runs, from lists that are the same to the byte. For the
+shade it is the Rust that is odd: in all nine cases looked into the C gave what both give in ten other runs, and the Rust once changed in the middle of a run.
+Whose relief is odd was not caught. Where only a solid box throws the shadow no tree can bring that about, only the sums of the program: so the
+driver is taken to have more than one machine code for a program and to change them by itself (inferred, not seen; programs made afresh did not show it in 6 runs).
+tests/c_gpu lets these two be 1e-5 apart, counts and tells it.
+The programs themselves are the Rust's shaders as wgpu gives them to the card, in gpu/spirv/ with the hash of the WGSL each is of:
+`c/against.sh spirv` says when they are not those of the WGSL any more. Handed in: all lists of gpu.h; gpu/told.h, fx.h (`fx_told`) and far.h
+(`far_told`) make them of what the C has, hair with `hair_combs`. Whoever writes draw.rs calls `gpu_rest` before the program ends another way
+than by `exit` or main's return.
+
 Where world, room and place are not the Rust, on purpose: how steep a land is is summed in two halves, as the Rust does on one thread (its sum over
 threads differs in the last bits); a room's piece of a size of 0 or less, or over 1,000 m, an age or fill outside 0 to 1 and an `open` that is
 no number are refused; so is a ruin that says of fewer things than it has whether they are brittle (the Rust stops). The last lands and castles are
@@ -216,11 +263,15 @@ remembered in a `WorldKept` which the caller opens and closes. Handed in: `World
 c/model's), and to `stead_lay` the meshes of what is put and the sky as it was read. For the whole tool: `stead_help(CallHelp *)` answers
 rooms, skies and places for a recipe's calls, and `room_grow` is `ModelNeeds.other` for all of world and room.
 ## Left to chance in the Rust
+- src/world/land.rs, `mesh`: how steep a land is is a sum of floats over threads, so how finely crags are cut may differ between two runs: dusk's land has 357,183 points or 357,185.
+  The C has what one thread gives.
 - src/rig/glove.rs, `keep`: where an edge of the leather touches itself, which way its ring goes on is the last of a `HashSet`'s, so another from one run to the next (a fingerless
   glove on a giant: 6,798 or 6,830 points, about half of the times each). The C always takes the last triangle's. tests/c_shoe/both.rs asks the Rust again, and says so.
   A comparison that fails one time and not the next: make it a dozen times on each side first, and look for a hash map gone through in its own order.
 
 ## Slower than the Rust, for later
+- Places, whole programs: dawn's picture takes 6.6 GB where the Rust takes 3.9, valley 6.4 (3.8), wood 5.1 (3.0): assets are built for the level and once more, painted, for the
+  picture, where the Rust's cache has one mesh for both. Their times 1.7 to 3.7 times the Rust's (the two not at once, the PC full), exports of dusk and wood 2.2 times.
 - human, toon (the lightest body): 82 % of the Rust's time in the least of 20 readings by turns, but 105 % in 9 of them, both on six threads and the PC busy: about a third goes to
   closing and turning edges (rind.c, one thread's work; the Rust does the parts of a body side by side), the rest to `of_some`, `strand_at` and `flesh_far`. Troll, orc and ogre were slower and are not now.
 - figure, dressed (read once each on a crowded PC, so a hint only): with clothes that swing or many garments 1.2 to 1.5 times the Rust's time, with a shirt or trousers alone about the same.
@@ -237,6 +288,7 @@ from (`HeadLore`, by `skull_lore`) is made once by the caller and handed to all;
 the caller's too. The nearest triangle in stand.c is looked for four at a time, by the same sums in the same order of boxes. human/head.h includes
 recipe/recipe.h, so it cannot stand beside solid.h or tex/field.h; human.h, make.h and rind.h can. Not here: hand, palm, elbow and feet (motion/).
 
+- service: a layout is worked out anew by every call that asks of it (the Rust keeps the last); a build costs the start of a program for each asset, some milliseconds. One asset with a 1024 px texture, `--local`, one thread: 1.36 s, the Rust 3.0 s.
 Where make is not the Rust, on purpose: whole finished assets are kept on the shelf (the Rust keeps their parts and meshes); a few messages name another
 equally near word; `render` in a recipe is not checked until ask/ is joined. What is not in C yet ends the recipe with "not in C yet: " and its name.
 A disk that is full, a folder that may not be written in: the file's name and the reason, and only whole files are left.
@@ -255,7 +307,10 @@ in a clip at most, and a looped clip shorter than its look ahead goes round (the
 What two moments of a clip leave of a garment is added up in their order (`flex_shapes`); the Rust adds in the order of a hash map, not always the same itself.
 Handed in: the figure without its hair (`Figure::unhaired`) to broken_*, seem_*, judge_clip and judge_figure; names near a misspelt one (`NearAsk`); what a cloth's fall
 said (`judge_figure`); the figures of files (`JudgeFiles`); the body `judge_bare` asks for (fig/) and its clips (`made_clip`), of which `judge_soon` says what is told at once.
-The seam at a neck is human/seam.c's; what starts ffmpeg is view/film.c's. Not here: src/rig/calls.rs, whose `rig`, `film` and `convert` put these together for the service.
+The seam at a neck is human/seam.c's; what starts ffmpeg is view/film.c's. src/rig/calls.rs, whose `rig`, `film` and `convert` put these together, is
+service/figure.c (what is answered) and service/moves.c (where a recipe's figure comes from). On purpose there: no figure is kept from one call to the next (the Rust keeps four of
+files, and a recipe's in its cache), so `figure` asked for twice is made twice; and a figure is made in the program that was asked, not in a process of its own as an asset is:
+what stops it there ends the daemon, and the next call starts another.
 
 Where groom, shoe and glove are not the Rust, on purpose: nothing made is kept from one call to the next; the ground hair grows on (`GrowthGround`, by
 `skull_lore`) and a pair already measured are the caller's to keep. What hair is known again by (`near.h`) is the same keys, but the words that go into one,
@@ -277,11 +332,19 @@ by the whole figure's recipe, so they are found again more often; what hangs on 
 as such: hair in the colours of a beast's paint. The manifest (src/service.rs) and src/rig/calls.rs wait for film, view and the service.
 A slip of the Rust kept as it is (src/rig/make.rs, where `pressed` is laid on what `cloth::detailed` makes): an inner `i` hides the outer one, so a painted
 garment's fine make is pressed by the thickness of the first part of the figure, not its own. To be put right in both at once.
+as such: hair in the colours of a beast's paint. The manifest (src/service.rs) waits for the service.
 Cloth and the bodies it falls on are made once a recipe and kept to its end (fig/cloths.h), one asker at a time: the Rust keeps six bodies and lets two
 be made at once. Of a figure whose cloth fails the first garment in the recipe's order is told.
 
 ## Later (ideas, not now)
 - over/panel.c has its own of what dress/crease.c does too (`finer`, what lies over what); reel/strip.c its own colours for bones. One of each is enough.
+- The card's programs without the Rust: today naga makes SPIR-V of src/render/gpu/wgsl for tests/c_spirv.rs, which keeps it in gpu/spirv/. Once there is
+  no Rust the shaders are to be written in GLSL (`GL_EXT_ray_query`, `GL_EXT_buffer_reference` is not needed) and made by `glslc --target-env=vulkan1.3
+  -fshader-stage=compute`, which is on this PC (package shaderc) and is a tool of whoever builds, as the compiler is; what is built is kept beside its hash as now. File by file: a
+  shader's pictures by the old words against those by the new. The bits will not all stay: another compiler orders sums otherwise, and naga
+  puts checks round each list and each loop that GLSL leaves out (the card's robustBufferAccess2 stays on).
+- VK_LAYER_KHRONOS_validation is not installed here. With it, `RELAY_ART_GPU_CHECK=1 c/against.sh gpu` has all that is asked of Vulkan looked at; until
+  then gpu/test.c's own card, which is not there, looks at barriers, ends of lists and what is let go of.
 - Of two beasts painted in one stuff the places keep what the first said (`Batch.hides` goes by the row alone). The same in both.
 - `Bvh::ray` and `meets` given `f32::MAX` as the limit go through the whole tree where nothing is met: a box that is missed is
   "at" f32::MAX, which is not past the limit. 340 us a ray in place of under one, at 30,000 triangles. The same in both; the Rust could have it mended too.
@@ -289,4 +352,11 @@ be made at once. Of a figure whose cloth fails the first garment in the recipe's
   there. The C answers. And both lay stones without end for a size of 0.
 - `whole_body`, `whole_finish` and `whole_morphs` do for beasts too, and `facial_hairline` for groom: one of each is enough.
 - A write that fails leaves the Rust's .tmp file behind. A kept match gets the last one's number and one, so two of them may have the same. (The C does the second too.)
+- `file()` of a .glb whose surfaces share one list of points reads it again for each: a small file asks for any amount of memory. The C stops after its own
+  size and 128 million numbers more ("too many points"); the Rust does not.
+- The Rust's `trim_disk` counts and deletes any file in the folder it is given, whoever's it is. The C's touches only its own names.
+- A ray that goes on from each face it met by a hair (`way.rs`, `ground::through`; the pieces' `apart`) stands still for good hundreds of metres out, where
+  a hair more is no more; and `stairs()` with a `rise` and `tread` of next to nothing counts how many are taken at a time without end. The C ends; the Rust does not.
+- `.push()` and `mark` halve a skin's sides until none is longer than `fine`, whatever the body's size: a box 10^9 metres long takes all memory. The C refuses, with
+  the size that fits, what has 5*10^7 faces at the very least; the Rust goes on. A box a kilometre long at 1.2 mm is let through by both, and wants more than 6 GB.
 - Hair tied at a place (`knot`) whose tie has but two points may be read past them; the C would stop there, as the Rust would. Read, not seen.

@@ -51,6 +51,8 @@ fn bodies() -> &'static Vec<(String, Figure, Vec<Option<Sim>>)> {
             ("dress", "f.human(masc=0, height=1.65, tris=6000)\nf.add(cloth.wear('dress', on=f, step=.026), 'Cotton')\nf.gloves('fitted', 'Glove')", WALKS),
             ("coat", "f.human(masc=.9, height=1.8, tris=6000)\nf.add(cloth.wear('trousers', on=f, step=.03), 'Wool')\nf.add(cloth.wear('coat', on=f, step=.03, open=.12), 'Wool')", SIT),
             ("plates", "f.human(masc=.9, height=1.8, tris=6000)\nf.wear('Suit', ['spine', 'pelvis', 'clavicle', 'upperarm', 'lowerarm', 'thigh'], out=.006)\nf.armor(['pauldron', 'poleyn', 'gauntlet', 'cuisse'], 'Steel')", SIT),
+            // Plates that hang, and things from a belt: with 60 in a hundred of what goes with them left out of the bend.
+            ("hung", "f.human(masc=.9, height=1.8, tris=6000)\nf.add(cloth.wear('trousers', on=f, step=.03), 'Wool')\nf.wear('Suit', ['spine', 'pelvis', 'thigh'], out=.006)\nf.armor(['faulds', 'tasset', 'cuisse', 'belt'], 'Steel')\nf.add(forge.scabbard(forge.sword()), at='pelvis@95')\nf.add(forge.pouch(), at='pelvis@-60')", SIT),
             ("small", "f.human(masc=.6, height=1.1, tris=5000)\nf.add(cloth.wear('shorts', on=f, step=.026), 'Wool')\nf.wear('Suit', ['spine', 'pelvis'], out=.004)", WALKS),
         ];
         let e = Engine::new(relay_art::cache::Cache::new(256 << 20, Some(concat!(env!("CARGO_MANIFEST_DIR"), "/target/against/over-figures").into())));
@@ -73,7 +75,7 @@ fn bodies() -> &'static Vec<(String, Figure, Vec<Option<Sim>>)> {
             }
             let mut sims = Vec::new();
             if !f.sways.is_empty() { let s = swing::swung(&f, &f.sways, &f.clips, &swing::Kept::default(), true); s.onto(&mut f); sims = s.sims }
-            println!("{name}: {} points, {} faces, {} bones, {} of it swings", f.skin.len(), f.mesh.faces(), f.joints.len(), sims.iter().flatten().count());
+            println!("{name}: {} points, {} faces, {} bones, {} plates and things hang, {} of it swings", f.skin.len(), f.mesh.faces(), f.joints.len(), f.hung.len(), sims.iter().flatten().count());
             out.push((name.to_string(), f, sims));
         }
         out
@@ -100,6 +102,9 @@ fn spoilt(f: &Figure, r: &mut Rng, i: usize) -> Figure {
     if i == 0 { return f }
     let bones = f.joints.len();
     for _ in 0..r.below(60) { let v = r.below(f.skin.len()); f.skin[v][0].0 = r.below(bones) as u16 }
+    // What lies under a plate that hangs goes with it a little, more of it than any recipe has.
+    let hang: Vec<usize> = (0..bones).filter(|j| f.hung.iter().any(|h| h.gives(*j))).collect();
+    if !hang.is_empty() { for v in 0..f.skin.len() { if r.below(5) == 0 { let h = &mut f.skin[v]; h[1] = (hang[r.below(hang.len())] as u16, h[0].1 * 0.4); h[0].1 *= 0.6 } } }
     if r.below(3) == 0 { f.keeps.push(1 + r.below(3) as u32) }
     if r.below(3) == 0 { f.mesh.layers.retain(|l| l.name != "part") }
     if r.below(4) == 0 { f.mesh.layers.retain(|l| l.name != "swing") }
@@ -115,7 +120,7 @@ fn never() {
     for (what, f, _) in bodies() { for i in 0..3 {
         let f = spoilt(f, &mut r, i);
         let (mut k, mut mem) = (Keep::default(), Mem::new());
-        let mut cf = k.figure(&f);
+        let mut cf = armour::armed(&mut k, &f);
         cf.sways.n = f.sways.len();                          // (whether anything swings is all that is asked of them)
         let t = std::time::Instant::now();
         let a = relay_art::threads::apart(2, || hide::never(&f, &f.clips)).unwrap();
@@ -134,10 +139,10 @@ fn never() {
 #[test]
 fn shapes() {
     let (mut r, mut n, mut took) = (Rng(82), 0, [0.; 2]);
-    for (what, f, sims) in bodies() { for i in 0..2 {
+    for (what, f, sims) in bodies() { for i in 0..if what == "hung" { 4 } else { 2 } {
         let f = spoilt(f, &mut r, i);
         let (mut k, mut mem) = (Keep::default(), Mem::new());
-        let cf = k.figure(&f);
+        let cf = armour::armed(&mut k, &f);
         let cs = sims.iter().map(|s| sim(&mut k, s)).collect();
         let cs = k.list(cs);
         let t = std::time::Instant::now();
@@ -176,8 +181,8 @@ fn mended() {
         d.onto(&mut a, &mut al);
         let (mut k, mut mem) = (Keep::default(), Mem::new());
         let m: M = &mut *mem;
-        let mut cf = k.figure(f);
-        let mut cl: Vec<CFigure> = less.iter().map(|l| k.figure(l)).collect();
+        let mut cf = armour::armed(&mut k, f);
+        let mut cl: Vec<CFigure> = less.iter().map(|l| armour::armed(&mut k, l)).collect();
         cf.sways.n = f.sways.len();
         cl.iter_mut().zip(&less).for_each(|(c, l)| c.sways.n = l.sways.len());
         let cs = sims.iter().map(|s| sim(&mut k, s)).collect();

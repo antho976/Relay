@@ -1,0 +1,123 @@
+// What the files of c/service share.
+#pragma once
+#include "service/service.h"
+#include "told/told.h"
+
+/// One call: what it is asked, and what it is answered with where something is wrong.
+typedef struct { Service *s; Mem *m; const Tree *req; const char *root; ServiceJob *job; MakeTool *tool; Tree *wrong; struct DutyMore *more; } Duty;
+void duty_over(Duty *a);                      // body.c: lets go of the figures and the level it made
+
+/// A finished asset, or a tile's pictures, kept as bytes (built/said.c) from one call to the next.
+typedef struct KeptThing KeptThing;
+struct KeptThing { KeptThing *before, *after; uint8_t key[32]; Mem mem; Bytes b; };
+typedef struct { uint64_t id; const ServiceJob *call; char *file, *what; size_t room; double since; } Doing;   // id 0: free
+LIST(Doing, Doings);
+enum { IDLE_TOOLS = 3 };
+struct Service {
+    pthread_mutex_t lock;                   // of all below but what has its own
+    pthread_cond_t ended;                   // a call is over
+    size_t (*left)(void);
+    unsigned threads;
+    const char *shelf, *const *worker;
+    double started;
+    ServiceJob *jobs, *last;
+    Mem said;                               // what `doings` and `why` hold
+    Doings doings;
+    uint64_t next;
+    Words hinted;                           // of which recipes it was said how a body moves
+    bool over, leaving, stale;
+    const char *why;
+    double looked;                          // when it was last read how many threads there are, and how many
+    unsigned many;
+    struct { MakeTool *t; unsigned threads; } idle[IDLE_TOOLS];
+    pthread_mutex_t kept_lock;
+    KeptThing *kept, *oldest;                    // the last used first
+    size_t held, keep, entries, hits, misses;
+    pthread_mutex_t records, shows;         // one export writes what was accepted at a time, one call what is shown
+};
+
+/// NULL to give back where something is wrong.
+#define WRONG(a, ...) ((a)->wrong = service_fail((a)->m, __VA_ARGS__), NULL)
+/// A text of the request, with a 0 behind it; NULL when it has none of that name.
+const char *duty_said(Duty *a, const Tree *of, const char *key);
+bool duty_number(const Tree *of, const char *key, double *out);
+bool duty_place(const Tree *v, V3 *out);      // [x, y, z]
+Words duty_names(Duty *a, const char *key);
+bool duty_among(const Words *l, const char *w);
+double duty_round2(double x);
+Tree *duty_span(Mem *m, const RSpan *at);
+bool duty_may_use(Mem *m, const char *root, const Tree *req);                // whether a session may write there
+const char *duty_write_new(Mem *m, const char *path, const void *p, size_t n);
+
+// ---- made.c: recipes run and built for a call
+typedef struct { BuiltRecipe r; BuiltOnes ones; double eval_ms; Bytes text; } Made;
+/// What `art.toml` says; false with `wrong`.
+bool duty_config(Duty *a, CheckConfig *out);
+bool duty_recipe(Duty *a, const char *rel, Made *out);                     // read and run, nothing made
+bool duty_run(Duty *a, const char *rel, Made *out);                        // the same of the text that `out` has
+bool duty_made(Duty *a, const char *rel, const Words *only, Made *out);
+bool duty_make(Duty *a, const char *rel, const Words *only, Made *out);    // of a recipe that was run
+bool duty_goes_on(void *of);                                              // whether anybody waits for a Duty's answer
+bool duty_file(Duty *a, const Built *b, Bytes *out);                       // show.c: its .glb with its pictures in it
+const char *duty_key(Duty *a, const Built *b);                            // what it is, 64 letters of 0 to f
+const BuiltOne *duty_one(const BuiltOnes *l, const char *name);           // NULL
+Tree *duty_told(Mem *m, const char *file, const MakeWrong *w);           // what is wrong with a recipe, as an answer
+bool duty_tile(Duty *a, const RTile *t, Maps *out, bool *cached);
+bool duty_figure_file(const char *path);
+Tree *duty_maps_told(Mem *m, const Maps *maps);
+const RAssetRecipe *duty_asset(const RRecipe *r, const char *name);       // the first of that name; NULL
+bool kept_get(Service *s, Mem *m, const uint8_t key[32], Bytes *out);
+size_t kept_down(Service *s, size_t bytes, bool all);                    // so much goes, the longest unused first; `all`: or nothing. What went
+void kept_put(Service *s, const uint8_t key[32], const Bytes *b);
+
+// ---- accept.c
+typedef struct { const char *name, *clip; const Tree *found; } Flaw;
+LIST(Flaw, Flaws);
+typedef struct { const char *check, *of, *why; } Accept;
+LIST(Accept, Accepts);
+typedef struct { Flaw is; const char *why; } Taken;
+LIST(Taken, Takens);
+typedef struct { Takens taken; Flaws left; Words unused; } Sifted;
+void flaw_in(Mem *m, const char *name, const char *clip, const Tree *found, Flaws *out);
+void flaw_worst_first(Mem *m, Flaws *l);
+const char *flaw_line(Mem *m, const Flaw *f);
+bool flaw_accepts(Duty *a, Accepts *out);
+Sifted flaw_sift(Mem *m, Flaws all, const Accepts *by);
+Tree *flaw_refusal(Mem *m, const Sifted *s, bool force);
+Tree *flaw_accepted(Mem *m, const Sifted *s, const char *name);           // NULL for nothing
+/// What stood there of these models and passes now; NULL with `wrong`.
+Tree *flaw_record(Duty *a, const char *recipe, const Words *made, bool whole, const Sifted *now);
+
+// ---- the calls: each NULL with `wrong`
+Tree *duty_wrong(Duty *a, const char *op);  // NULL when it is asked as it is to be
+Tree *duty_do_build(Duty *a);
+Tree *duty_do_check(Duty *a);
+Tree *duty_do_query(Duty *a);
+Tree *duty_do_where(Duty *a);
+Tree *duty_do_export(Duty *a);
+Tree *duty_do_diff(Duty *a);
+Tree *duty_do_show(Duty *a);
+// pictures.c
+Tree *duty_do_view(Duty *a);
+Tree *duty_do_film(Duty *a);
+Tree *duty_do_render(Duty *a);
+Tree *duty_do_effect(Duty *a);
+Tree *duty_do_grain(Duty *a);
+/// Two versions of a model beside each other, written: what `diff` says of it. NULL with `wrong`.
+Tree *duty_beside(Duty *a, const Built *x, const Built *y, uint32_t size);
+// moves.c: what moves (figure.h)
+Tree *duty_do_rig(Duty *a);
+Tree *duty_do_trace(Duty *a);
+Tree *duty_film_figure(Duty *a);
+Tree *duty_do_convert(Duty *a);
+// judge.c
+Tree *duty_do_match(Duty *a);
+Tree *duty_do_review(Duty *a);
+Tree *duty_do_brief(Duty *a);
+Tree *duty_do_snap(Duty *a);
+Tree *duty_since(Duty *a, const char *rel, const char *with);              // a recipe now, against `last` or `HEAD`
+Tree *duty_measure(Duty *a, const char *rel, const Tree *q);
+/// What a brief asks for and is not there, as faults that hold an export back. False with `wrong`.
+bool duty_brief(Duty *a, const char *rel, const Words *only, Flaws *out);
+Tree *duty_do_not_yet(Duty *a, const char *what);      // "not in C yet: .."
+void duty_do_shown_again(Duty *a, Tree *answer);

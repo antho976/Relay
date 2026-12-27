@@ -1,0 +1,40 @@
+relay-art recipes: Starlark (Python syntax, no imports/files/clock). Metres, +Z up. kit.py's API.
+
+a = Asset("SM_Name")                     # one mesh in the game; name starts SM_
+a.box(size, at=(0,0,0), mat="BlackSteel", bev=.0015, seg=2, rot=(0,0,0), grain="x")
+a.span(corner_a, corner_b, mat, bev=.0015)          # a box between two corners
+a.sheet(outer, holes, t, mat, at, rot, bev=.0015, seg=2)  # 2D outline (+holes) in XY, t thick up from z=0
+a.lathe(prof, mat, at, rot, seg=40, rim=(), uv="box"|"wrap", inside=False, sharp=40)  # (r, z) points turned round Z
+  # points where it turns by less than sharp degrees are drawn as a curve, sharper ones stay corners; sharp=0 keeps every point
+a.tube(pts, r, mat, seg=12, bend=0, at, rot, cap=True, closed=False)  # bar through 3D points; r a number or lambda t: ...
+a.loft(loops, mat, cap=(True, True), wear=(), at, rot, m=xf(...))     # skin between equal-length 3D loops
+a.bolt(at, rot=(0,0,0), r=.004, mat="Steel")
+a.hull(size, at, rot)                     # a collision box, for done("boxes")
+a.done(collide="hull"|"boxes"|"mesh", ao=.10, sharp=50)   # finish: normals, AO, wear/dirt/part colour, UCX_
+  # with a texture() what forge makes comes out light, its fine shape in the pictures; full=True keeps every triangle
+  # "mesh": its own shape in convex pieces, doorways open; one "hull" round a room seals it (a check says so)
+Every shape also takes uv="box", uvscale=1.0, wear_all=0.0, offset=True; rot is degrees X then Y then Z.
+Bevelled faces are painted worn (R). Dirt (G) is AO. B is a per-part random value.
+
+Helpers: rr(w, h, r, seg=8, cx=0, cy=0) rounded rect; rect(x1, y1, x2, y2); arc(cx, cy, r, a0, a1, n=8);
+flat(outline, z); xf(at, rot) with .point(p); Rng("seed").random()/uniform/gauss/randint/choice;
+math.pow (there is no **) sin cos tan atan2 sqrt hypot radians degrees floor ceil copysign pi; vec.add sub mul dot cross length norm lerp;
+put(mesh, at, yaw=0, kind="Static", rot=None, **props) places a mesh in the level.
+
+Tools (MCP and `relay-art <cmd>` are the same calls; paths are inside your worktree):
+art_build(recipe, assets?)   builds through the cache; one line per asset: ok, tris, cached, ms, failures
+art_check(path)              the same checks on a recipe or any .glb
+art_query(recipe, q)         numbers instead of pictures, q one of:
+  {"bbox": "SM_X"} {"clearance": ["SM_A", "SM_B"]} {"section": ["SM_X", z]}
+  {"ray": {"from": [x,y,z], "dir": [x,y,z]}} {"at": [x,y,z]} {"height": [x,y]} {"layout": true} {"physics": asset}
+art_where(recipe, point)     which recipe line made the surface nearest a point
+art_view(recipe, asset, overlay="materials"|"wear"|"dirt"|"parts"|"textured", views="sheet"|"front"|"side"|"top"|"solid", size=768)
+art_diff(a, b)               two recipe files: what changed per asset, numbers first; picture=true adds a compare sheet
+art_export(recipe, dir, assets?, engine="unreal"|"godot", accept?)  .glb + manifest.json, all or nothing; godot: whole, nothing to set there
+art_render(path, ...)        a finished picture (icon, sprite sheet, promo) with real light and glass: art_spec("render")
+art_match(path, reference), art_review(path), art_brief, art_snap: is it like the picture, is it done: art_spec("review")
+
+Loop: write recipe -> art_build -> fix failures by their recipe line -> art_query for fit and contact ->
+one art_view to look -> art_export. Errors give file:line:col and the fix; unknown options are errors.
+Never written one? art_spec("start") first: a person and a prop, whole. Topics, each read before that kind of work, with its
+tokens: start (a first person or prop, whole) 800, solids (cuts, bevels, bends, files, fewer triangles, broken pieces) 700, modelling (rope, chain, sweeps, copies, bolts, gears, text) 1200, sculpt (any prop seen close: worn, chipped, cracked) 800, generators (rocks, land, trees, walls, roofs, barrels) 1700, buildings (portals, tracery, temples, ruins) 800, figures (people, beasts, anything with bones) 4000, cloth (clothes, blankets, curtains, pillows) 2100, sewing (pleats, ruffles, puffed sleeves, trims) 900, hair (hair, beards, brows, fur) 800, armour (plates that fit a body, ornament on anything) 2600, forge (swords, hinges, handles, rivets, welds) 2200, weapons (axes, bows, staffs, shields) 1300, guns (pistols to rifles, that move) 900, robots (drone, spider, humanoid, mech) 900, vehicles (cars, boats, ships) 700, rooms (furniture, whole rooms) 1000, textures (painted maps) 2900, materials (glass, silk, skin, glow) 900, clips (animation and looking at it) 2200, acting (grips, fights, idles, faces, walk sets) 1800, moving (slopes, stairs, climbing, water, air) 1100, physics (heaps, falls, breaking, chains, ragdolls) 1100, render (finished pictures) 2000, atmosphere (haze, smoke, fire) 1000, effects (orbs, beams, lightning, trails) 1300, sky (weather, clouds, sun) 400, places (forests, fields: copies without number) 1000, covers (moss, snow, grass on what is there) 800, water (streams, falls, pools, the sea) 700, review (is it like the picture, is it done) 1500, show (in front of the person) 500, checks (art.toml, accepting a finding) 600, layout (a level's things) 200, perf (what costs time) 200.

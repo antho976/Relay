@@ -567,3 +567,30 @@ Bytes fx_flame_film(Mem *mem, const FxAsk *ask, const Eye *eye, FxLight light, v
     }
     return out;
 }
+
+static void boxed(const FxBoxes *b, GpuBall *out) {
+    if (!b) return;
+    out->fire.wide = b->wide;
+    memcpy(out->fire.n, b->n, sizeof b->n);
+    out->fire.v = b->v.p; out->fire.many = b->v.n;
+}
+bool fx_flame_told(const FxBall *b, GpuBall *out) {
+    if (b->paint == paint) {
+        const Burner *f = b->of;
+        out->kind = GPU_FLAME;
+        memcpy(out->ramp, f->ramp, sizeof f->ramp);
+        out->fire.lo = f->lo; out->fire.hi = f->hi; out->fire.mid = f->mid; out->fire.blue = f->blue;
+        out->fire.round = f->round; out->fire.much = f->much; out->fire.r = f->r; out->fire.much_blue = f->much_blue;
+        memcpy(out->fire.axis, f->axis.at, sizeof f->axis.at);
+        boxed(f->boxes, out);
+        return true;
+    }
+    if (b->paint != paint_veil) return false;
+    const Veil *f = b->of;
+    out->kind = GPU_SMOKE;
+    out->ramp[0] = f->dark; out->ramp[1] = f->warm;
+    out->fire.lo = f->lo; out->fire.hi = f->hi; out->fire.mid = f->mid;
+    out->fire.round = f->round; out->fire.much = f->much;
+    boxed(f->boxes, out);
+    return true;
+}

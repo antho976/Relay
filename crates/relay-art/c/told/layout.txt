@@ -1,0 +1,4 @@
+put(mesh, at, yaw) lines are the level. art_query(recipe, {"layout": true}) reports things that float
+(more than 2 mm from anything and above the floor), pass through each other, or leave [room]. clearance gives
+"intersecting", "touching" (<= 0.5 mm), "near" (<= 1 cm) or "apart" with the gap in metres and the recipe lines.
+Measure before you look: a bottle on a table is touching; 2 cm above it is near and floating.

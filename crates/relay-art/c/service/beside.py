@@ -1,0 +1,575 @@
+# beside.py <the Rust's program> <the C's> <relay-art's folder> [words|drawn|judged|seen|recipes|lines|mcp|ends|stop ..]: beside.sh says what this is. Every program that is
+# started here gets a home, a cache and a socket in a folder made with mkdtemp, and is ended by its own number.
+import base64, hashlib, json, os, random, re, shutil, signal, socket, stat, subprocess, sys, tempfile, time
+
+RUST, C, CRATE = sys.argv[1:4]
+WHICH = sys.argv[4:] or ["words", "drawn", "judged", "seen", "lines", "mcp", "ends", "stop"]
+top = os.path.realpath(tempfile.mkdtemp(prefix="art-beside-"))
+CRATE_STAR = '''a = Asset("SM_Crate")
+a.box((0.6, 0.4, 0.04), (0, 0, 0.02), "Oak")
+a.box((0.1, 0.02, 0.1), (0, -0.21, 0.2), "Gold")
+a.done()
+'''
+FAILS = 'c = Asset("SM_Open")\nc.tube([(0, 0, 0), (0, 0, .2)], .01, "Steel", cap = False)\nc.done()\nd = Asset("Lamp")\nd.lathe([(0, 0), (.02, 0), (.02, .03), (0, .03)], "Steel", inside = True)\nd.done()\n'
+bad, told = [], []
+
+class Side:
+    exact = False
+    def __init__(self, name, program):
+        self.name, self.program, self.top = name, program, os.path.join(top, name)
+        self.root = os.path.join(self.top, "work")
+        for d in ("home", "cache", "run", "work/art", "other", "tmp"): os.makedirs(os.path.join(self.top, d))
+        for f, t in (("art/crate.star", CRATE_STAR), ("fails.star", FAILS), ("bad.star", 'a = Asset("SM_X")\na.box((1, 1), (0, 0, 0), "Oak")\n')): open(os.path.join(self.root, f), "w").write(t)
+        shutil.copy(os.path.join(CRATE, "tests/whole/crate.glb"), self.root)
+        shutil.copytree(os.path.join(self.root, "art"), os.path.join(self.top, "other/art"))
+        self.env = {"PATH": "/usr/bin:/bin", "HOME": self.top + "/home", "XDG_CACHE_HOME": self.top + "/cache", "XDG_RUNTIME_DIR": self.top + "/run", "TMPDIR": self.top + "/tmp", "RELAY_ART_THREADS": "2", "RELAY_ART_GPU": "0", "USER": "somebody"}
+        self.daemons = []
+    def run(self, args, root=None, timeout=120, **env):
+        env = {k: v.replace("{TOP}", self.top) for k, v in env.items()}
+        r = subprocess.run([self.program, *args], cwd=root or self.root, env={**self.env, **env}, stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout)
+        return r.returncode, self.plain(r.stdout.decode()), self.plain(r.stderr.decode())
+    def plain(self, s):
+        s = s.replace(self.top, "{TOP}").replace(os.path.basename(self.program) + "-", "relay-art-")
+        # Where a clip's seconds and all other numbers are to be the same, only how long the call took is not.
+        if self.exact: return re.sub(r"(?m)^relay-art: \d+ s, [0-9.]+ GB: .*\n", "", re.sub(r'("ms": ?)[-0-9.e+]+', r"\1", s))
+        s = re.sub(r'("(?:ms|eval_ms|paint_ms|uptime_s|draw_ms|encode_ms|render_ms|memory_mb|in_use_mb|gb|pid|seconds|things)": ?)[-0-9.e+]+', r"\1", s)
+        s = re.sub(r'("(?:parts|assets)": ?\{"entries": ?)\d+(, ?"bytes": ?)\d+(, ?"hits": ?)\d+(, ?"misses": ?)\d+', r"\1\2\3\4", s)
+        # The Rust says that it was told to leave the card alone; the C knows of none.
+        s = re.sub(r'("drawn_by": ?"processor)[^"]*', r"\1", s)
+        # How much memory its scene takes is each program's own, and how long it is at a thing the machine's.
+        s = re.sub(r'("scene_mb": ?)[0-9.]+', r"\1", s)
+        s = re.sub(r"(?m)^relay-art: \d+ s, [0-9.]+ GB: .*\n", "", s)
+        s = re.sub(r"(?m)^relay-art: \d+ s: .*\n", "", s)
+        s = re.sub(r',\s*"time": ?("[^"]*"|\{[^{}]*\})', "", s)       # told only of what took long
+        return re.sub(r"relay-art-[0-9a-f]{8}\.sock", "relay-art-X.sock", s)
+    def serve(self, sock="art.sock", *args, **env):
+        path = os.path.join(self.top, "run", sock)
+        p = subprocess.Popen([self.program, "serve", *args], cwd=self.root, env={**self.env, "RELAY_ART_SOCKET": path, **env}, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        self.daemons.append(p)
+        for _ in range(1000):
+            if p.poll() is not None: raise SystemExit(f"{self.name}: the daemon ended: {p.stderr.read()}")
+            try: return p, path, Line(path)
+            except OSError: time.sleep(.01)
+        raise SystemExit("no daemon")
+class Line:
+    def __init__(self, path): self.s = socket.socket(socket.AF_UNIX); self.s.settimeout(120); self.s.connect(path); self.b = b""
+    def put(self, b): self.s.sendall(b)
+    def get(self):
+        while b"\n" not in self.b:
+            k = self.s.recv(65536)
+            if not k: r, self.b = self.b, b""; return r.decode() if r else None
+            self.b += k
+        r, self.b = self.b.split(b"\n", 1)
+        return r.decode()
+    def ask(self, q): self.put(json.dumps(q).encode() + b"\n"); return self.get()
+    def close(self): self.s.close()
+sides = [Side("rust", RUST), Side("in_c", C)]
+def alike(what, a, b):
+    told.append(what)
+    if os.environ.get("ALL"): print(what, "\n   ", str(b)[:400])
+    if a != b:
+        # From a little before where they part.
+        x, y = str(a), str(b)
+        at = max(0, next((i for i, (p, q) in enumerate(zip(x, y)) if p != q), min(len(x), len(y))) - 200)
+        bad.append(f"{what}\n    {x[at:at + 900]}\n  C {y[at:at + 900]}")
+LATER, SAID, REFUSED, HEARD = [0], [0], [], []
+def both(what, f):
+    a, b = f(sides[0]), f(sides[1])
+    # Where the Rust itself stops there is nothing to be alike with; the C is to say no in words.
+    if '"panic":true' in str(a) and '"ok":false' in str(b): print(f"the Rust stops, the C refuses: {what}"); return a, b
+    if '"ok":true' in str(a): SAID[0] += 1; HEARD.append(str(a))
+    elif '"ok":false' in str(a): REFUSED.append(what)
+    if "not in C yet" in str(b): LATER[0] += 1; print(f"not in C yet: {what}"); return a, b
+    alike(what, a, b)
+    return a, b
+
+def words():
+    local = [
+        ["spec"], ["spec", "show"], ["spec", "nothing"], ["spec", "--pretty"], ["build", "art/crate.star"], ["build", "art/crate.star", "SM_Crate", "--pretty"], ["build", "art/crate.star", "SM_Crat"], ["build", "fails.star"], ["build", "bad.star"], ["build", "none.star"],
+        ["check", "crate.glb"], ["check", "art/crate.star"], ["query", "art/crate.star", '{"bbox": "SM_Crate"}'], ["query", "art/crate.star", "{bbox"], ["query", "art/crate.star"], ["where", "art/crate.star", "0", ".2", "-1e-2"], ["where", "art/crate.star", "0", "x", "1"], ["where", "art/crate.star", "0", "1"], ["where", "art/crate.star", "inf", "nan", "0x10"],
+        ["export", "art/crate.star", "out"], ["export", "art/crate.star", "game", "--godot"], ["export", "fails.star", "out"], ["export", "fails.star", "out", "--force"], ["export", "fails.star", "out", "--accept", '[{"check": "inside_out", "of": "Lamp", "why": "one looks at it from within, as a well"}]'], ["export", "fails.star", "out", "--accept", "[{"], ["export", "art/crate.star", "../out"], ["export", "art/crate.star"],
+        ["show", "art/crate.star"], ["show", "art/crate.star", "turn=30", "tilt=.5", "title=A crate", "of=[\"SM_Crate\"]"], ["show", "art/crate.star", '{"turn": 3}'], ["show", "art/crate.star", "turn"], ["show", "art/crate.star", "=3"], ["show", "art/crate.star", "a-b=3"], ["show", "art/crate.star", "turn=+5"], ["show", "art/crate.star", "turn=inf"], ["show", "art/crate.star", "size=1."], ["show"],
+        ["diff", "art/crate.star", "fails.star"], ["diff", "art/crate.star", "art/crate.star", "--picture"], ["diff", "a"], ["view", "art/crate.star"], ["grain"], ["nothing"], [], ["--pretty"], ["build"], ["stop", "x=3"], ["stop", "force"], ["stop", "force=true"], ["stop", "--force"], ["stats", "--root", "/nowhere/at/all"], ["build", "art/crate.star", "--root", "../other"], ["build", "--root", "other", "art/crate.star"], ["build", "art/crate.star", "--root"], ["build", "a\nb.star"], ["build", "Größe.star"],
+        ["rig", "art/crate.star", "x"], ["film", "crate.glb", "{"], 
+    ]
+    for w in local: both("--local " + " ".join(w), lambda s: s.run(["--local", *w]))
+    both("--local stats", lambda s: s.run(["--local", "stats"]))
+    files = lambda s: sorted((os.path.relpath(os.path.join(d, f), s.root), open(os.path.join(d, f), "rb").read() if "state.json" not in f else b"") for d, _, fs in os.walk(s.root) for f in fs)
+    a, b = files(sides[0]), files(sides[1])
+    alike(f"the {len(a)} files of --local", [x[0] for x in a], [x[0] for x in b])
+    for x, y in zip(a, b): alike(x[0], x[1], y[1])
+    both("write roots", lambda s: s.run(["--local", "build", "art/crate.star"], RELAY_ART_WRITE_ROOTS=s.top + "/other:/nowhere"))
+    both("its own write root", lambda s: s.run(["--local", "build", "art/crate.star"], RELAY_ART_WRITE_ROOTS=s.root))
+    # And by a daemon the first of them starts.
+    both("stop, and there is none", lambda s: s.run(["stop"]))
+    for w in local + [["snap", "art/crate.star"], ["review", "art/crate.star"]]:
+        if not w or w[0] == "stop" : continue
+        both("daemon " + " ".join(w), lambda s: s.run(w))
+    both("stats", lambda s: s.run(["stats"]))
+    for s in sides:
+        socks = [f for f in os.listdir(s.top + "/run") if f.endswith(".sock")]
+        alike(f"{s.name}: one socket, its owner's alone", (1, "0o600"), (len(socks), oct(stat.S_IMODE(os.stat(s.top + "/run/" + socks[0]).st_mode))))
+    both("stop", lambda s: s.run(["stop"]))
+    for s in sides: alike(f"{s.name}: its socket is gone", [], [f for f in os.listdir(s.top + "/run") if f.endswith(".sock")])
+
+THINGS = '''tex.tile("T_Weave", tex.like("cloth", weave="plain"), size=128, metres=.2)
+material("Pane", like="glass", color="#88ccee")
+effect("Fire", "flame", size=.3)
+a = Asset("SM_Jug")
+a.lathe([(0, 0), (.06, 0), (.07, .1), (.03, .16), (.03, .2), (0, .2)], "Clay")
+a.tube([(.06, 0, .15), (.1, 0, .14), (.1, 0, .06), (.065, 0, .04)], .008, "Clay")
+a.texture({"Clay": tex.like("terracotta")}, size=128)
+a.done(lods=[.5], shatter=shatter(3))
+b = Asset("SM_Lamp")
+b.box((.2, .2, .02), (0, 0, .01), "Oak")
+b.box((.1, .1, .2), (0, 0, .12), "Pane")
+b.lathe([(0, .06), (.02, .08), (0, .12)], "Glow_Heart")
+b.done()
+c = Asset("SM_Sign")
+c.box((.4, .03, .3), (0, 0, .15), "Pine")
+c.texture({"Pine": tex.like("wood")}, size=128, out="png")
+c.done()
+d = Asset("SM_Never")
+d.box((1, 1, 1), (0, 0, .5), "Oak")
+render("Still", of=["SM_Jug"], size=(96, 72), samples=4)
+render("Both", of=["SM_Jug", {"of": "SM_Lamp", "at": [.3, 0, 0]}], size=(96, 72), samples=4, camera=[{"name": "left", "turn": 30}, {"name": "right", "turn": -30}])
+'''
+def files_of(s):
+    out = {}
+    for d, ds, fs in os.walk(s.root):
+        ds[:] = [x for x in ds if x != ".git"]
+        for f in fs:
+            p = os.path.join(d, f)
+            if "state.json" in f: continue
+            b = open(p, "rb").read()
+            # What a build is called by, and a picture's key, are each program's own; what is made is not.
+            if f.endswith(".json"): b = re.sub(r'("(?:key|build|of_build|drawn_as)": ?)"[0-9a-f]{12,64}"', r'\1K', s.plain(b.decode()))
+            out[os.path.relpath(p, s.root)] = b
+    return out
+def same_files(what):
+    a, b = files_of(sides[0]), files_of(sides[1])
+    if not LATER[0]: alike(f"{what}: which files", sorted(a), sorted(b))           # what is not in C yet makes no files
+    both_ = [k for k in a if k in b]
+    if not both_: raise SystemExit(f"{what}: no file was made by both")
+    for k in sorted(a):
+        if k in b: alike(f"{what}: {k}", a[k], b[k])
+    print(f"{what}: {len(both_)} files of both, {sum(len(a[k]) for k in both_) >> 10} KB of them")
+def each(all):
+    for i, w in enumerate(all): both(" ".join(w), lambda s: s.run((["--local"] if LOCAL else []) + w))
+LOCAL = os.environ.get("DAEMON") is None
+def things():
+    for s in sides:
+        for n, t in (("things.star", THINGS), ("empty.star", 'a = Asset("SM_X")\na.box((1, 1, 1), (0, 0, 0), "Oak")\n'), ("text.png", "no picture")): open(f"{s.root}/{n}", "w").write(t)
+    def built(s):
+        r = s.run(["--local", "build", "things.star"])
+        return (r[0], re.sub(r'"cached":(true|false),', "", r[1]), r[2])         # said otherwise of what is on the shelf already (PLAN.md)
+    a, _ = both("the things to draw", built)
+    if a[2] or '"failed":0' not in a[1]: raise SystemExit(f"the recipe that all is drawn of makes nothing: {a}")
+def drawn():
+    things()
+    t = "things.star"
+    each([["view", t, "SM_Jug"], ["view", t, "SM_Jug", "--size", "200", "--views", "front"], ["view", t, "SM_Jug_S01", "--size", "128"], ["view", t, "SM_Jug_S01", "--overlay", "parts", "--size", "128"], ["view", t, "SM_Lamp", "--size", "200"], ["view", t, "SM_Lamp", "--overlay", "uv"], ["view", t, "SM_Lamp", "--overlay", "textured", "--size", "128", "--zoom", "3", "--at", "0,0,.1"],
+        *[["view", t, "SM_Jug", "--overlay", o, "--size", "160"] for o in ("materials", "wear", "dirt", "parts", "textured", "clay", "checker", "uv", "maps", "color", "normal", "orm", "ao", "rough", "metal", "height", "edge", "glow", "odd")],
+        ["view", t, "SM_Sign", "--size", "160"], ["view", t, "SM_Sign", "--turn", "200", "--tilt", "-10", "--views", "solid"], ["view", t, "SM_Jug", "--views", "back"], ["view", t, "T_Weave", "--size", "160"], ["view", t, "T_Weave", "--size", "160", "--turn", "20"], ["view", t, "T_Weave", "--overlay", "normal", "--size", "160"], ["view", t, "Fire", "--size", "128"],
+        ["view", t, "SM_Jag"], ["view", t, "SM_Never"], ["view", t], ["view", "none.star", "SM_Jug"], ["view", "bad.star", "SM_X"], ["view", "../x.star", "SM_X"], ["view", "crate.glb", "SM_Crate"], ["view", "empty.star", "SM_X"],
+        ["render", t], ["render", t, "name=Still"], ["render", t, "name=Still"], ["render", t, "name=Still", "fresh=true"], ["render", t, "name=Both"], ["render", t, "name=Stil"], ["render", t, '{"of": ["SM_Lamp"], "size": 64, "samples": 2, "light": "night"}'], ["render", t, '{"of": ["SM_Jug_S01"], "size": 64, "samples": 2}'], ["render", t, '{"of": ["SM_Sign"], "size": 64, "samples": 2, "out": "pic/sign.png"}'],
+        ["render", t, '{"of": ["SM_Jug"], "size": 64, "draft": true, "name": "quick"}'], ["render", t, '{"of": ["SM_Jug"], "size": 64, "samples": 2, "mats": {"Clay": {"tile": "T_Weave"}}, "floor": {"tile": "T_Weave"}}'], ["render", t, '{"of": ["SM_Jag"]}'], ["render", t, '{"of": ["SM_Jug"], "size": 9, "odd": 1}'], ["render", t, '{"of": ["SM_Jug"], "size": 64, "samples": 2, "out": "../x.png"}'], ["render", t, '{"of": ["SM_Jug"], "mats": {"Wood": {"rough": 1}}}'],
+        ["render", t, '{"of": ["SM_Jug"], "size": 64, "samples": 2, "mats": {"Clay": {"tile": "T_Weave"}}}'], ["render", t, '{"of": ["SM_Jug"], "size": 48, "samples": 1, "sheet": {"turns": 4}}'],
+        ["render", "crate.glb", "size=64", "samples=2"], ["render", "none.star"], ["render", "bad.star"], ["render", "text.png"], ["render"], ["render", t, '{"of": [{"of": "SM_Jug", "turns": 1}], "size": 48, "samples": 1, "sheet": {"frames": 3}}'], ["render", t, '{"effects": ["Fire"], "size": 64, "samples": 2, "of": []}'], ["render", t, '{"of": ["SM_Lamp"], "size": 48, "samples": 1, "video": {"seconds": 0.5}, "camera": {"spin": 90}}'],
+        ["film", t, "figure=Fire", "size=64", "frames=3"], ["film", t, "figure=Fire", "size=64", "video=true"], ["film", t], ["film", "none.star"], ["film"],
+        ["effect", "smoke", "out=fx/smoke.png", "frames=4", "size=256"], ["effect", "fire", "out=fx/fire.png", "frames=4", "size=256", "seed=3"], ["effect", "blast", "frames=4", "size=256"], ["effect", "smoke", "out=fx/six.png", "frames=4", "size=256", "sixway=true", "vectors=true"], ["effect", "smoke", "out=fx/film.png", "frames=4", "size=256", "video=true"], ["effect", "smok"], ["effect"], ["effect", "smoke", "out=../x.png"], ["effect", "smoke", "frames=x"], ["effect", "smoke", "odd=1"],
+        ["grain", "grains"], ["grain", "grains/more//", "--pictures"], ["grain", "../out"], ["grain", ""],
+        ["diff", t, "art/crate.star", "--picture"], ["diff", t, "changed.star"]])
+    for s in sides: open(s.root + "/changed.star", "w").write(THINGS.replace("(.03, .2), (0, .2)]", "(.04, .24), (0, .24)]").replace("(.1, .1, .2)", "(.1, .1, .25)"))
+    each([["diff", t, "changed.star"], ["diff", t, "changed.star", "--picture"], ["diff", "changed.star", t, "--picture"]])
+    same_files("drawn")
+
+def judged():
+    things()
+    t = "things.star"
+    each([["review", t], ["review", t, "asset=SM_Jug"], ["review", t, '{"assets": ["SM_Lamp", "SM_Sign"], "platform": "switch"}'], ["review", t, "platform=toaster"], ["review", t, "platform=mobile"], ["review", "fails.star"], ["review", "fails.star", '{"accept": [{"check": "inside_out", "of": "Lamp", "why": "one looks at it from within, as a well"}]}'], ["review", "fails.star", '{"accept": [{"check": 3}]}'],
+        ["review", "empty.star"], ["review", "bad.star"], ["review", "none.star"], ["review"], ["review", t, "asset=SM_Jag"], ["review", t, "asset=SM_Never"], ["review", t, "inline=true", "asset=SM_Lamp"], ["review", "art/crate.star"], ["review", "none.glb"],
+        ["query", t, '{"parts": "SM_Lamp"}'], ["query", t, '{"parts": true, "asset": "SM_Lamp"}'], ["query", t, '{"parts": "Oak"}'], ["query", "art/crate.star", '{"parts": "all"}'], ["query", "art/crate.star", '{"parts": "Oak"}'], ["query", t, '{"fit": ["Pane_box", "Oak_box"], "asset": "SM_Lamp"}'], ["query", t, '{"fit": ["Pane", "Oak"], "asset": "SM_Lamp"}'], ["query", t, '{"fit": ["Pane"], "asset": "SM_Lamp"}'], ["query", t, '{"fit": ["Pane", "Pine"], "asset": "SM_Lamp"}'],
+        ["query", t, '{"sym": "SM_Jug"}'], ["query", t, '{"see": "Oak", "asset": "SM_Lamp"}'], ["query", t, '{"see": "Oak", "asset": "SM_Lamp", "camera": {"turn": 40}}'], ["query", t, '{"sizes": "SM_Jug"}'], ["query", t, '{"sweep": ["Oak", "Pane"], "asset": "SM_Lamp"}'], ["query", t, '{"sizes": true}'], ["query", t, '{"parts": "SM_Jag"}'], ["query", "empty.star", '{"parts": "all"}'], ["query", t, '{"sym": 3, "asset": "SM_Jug"}'],
+        ["render", t, '{"of": ["SM_Jug"], "size": [200, 260], "samples": 6, "light": "product", "background": "#c8c8c8", "camera": {"turn": 25, "tilt": 10, "lens": 60}, "out": "ref.png"}'], ["render", t, '{"of": ["SM_Lamp"], "size": [200, 260], "samples": 6, "background": "#c8c8c8", "out": "other.png"}'],
+        ["match", t, '{"reference": "ref.png", "asset": "SM_Jug"}'], ["match", t, '{"reference": "ref.png", "asset": "SM_Jug"}'], ["match", t, '{"reference": "other.png", "asset": "SM_Jug"}'], ["match", t, '{"reference": "ref.png", "asset": "SM_Jug", "box": [0.1, 0.1, 0.9, 0.9], "inline": true}'], ["match", t, '{"reference": "ref.png"}'], ["match", t, "reference=none.png", "asset=SM_Jug"], ["match", t, "reference=text.png", "asset=SM_Jug"], ["match", t, "asset=SM_Jug"], ["match", t, "reference=ref.png", "asset=SM_Jag"], ["match", "none.star", "reference=ref.png"], ["match", "bad.star", "reference=ref.png"],
+        ["brief", t], ["brief", t, '{"asset": "SM_Jug", "set": {"must": ["a handle at the side", "a round belly"], "size": [0.2, 0.14, 0.2], "tris": 9000, "reference": "ref.png", "score": {"all": 20}}}'], ["brief", t], ["export", t, "out"], ["review", t, "asset=SM_Jug"], ["brief", t, '{"asset": "SM_Jug", "set": {"odd": 1}}'], ["brief", t, '{"asset": "SM_Jug", "set": {"score": 200}}'], ["brief", t, '{"asset": "SM_Jug", "set": {"reference": "none.png"}}'], ["brief", t, '{"asset": "SM_Jug", "set": 3}'],
+        ["brief", t, '{"asset": "SM_Jug", "met": {"a handle at the side": {"part": "Clay"}}}'], ["brief", t, '{"asset": "SM_Jug", "met": {"a handle at the side": {"part": "Gold"}}}'], ["brief", t, '{"asset": "SM_Jug", "met": {"wings": {"part": "Clay"}}}'], ["brief", t, '{"asset": "SM_Jug", "drop": {"a round belly": "ok"}}'], ["brief", t, '{"asset": "SM_Jug", "drop": {"a round belly": "the customer asked for a slim one on Tuesday"}}'], ["match", t, '{"reference": "ref.png", "asset": "SM_Jug"}'], ["brief", t], ["export", t, "out"], ["export", t, "out", "SM_Lamp"], ["export", t, "out", "SM_Jug"], ["review", t],
+        ["brief", "none.star"], ["brief", "../x.star"], ["brief", t, '{"set": {"must": ["a thing"]}}'], ["brief"],
+        ["snap", t], ["snap", t], ["snap", t, "label=first"], ["snap", t, "against=nothing"], ["snap", t, "against=HEAD"], ["snap", "none.star"], ["snap", "bad.star"], ["snap", "empty.star"], ["snap", "crate.glb"], ["snap"], ["diff", t, "snap"], ["diff", "HEAD", t], ["diff", "art/crate.star", "snap"]])
+    same_files("judged")
+    for s in sides:
+        for g in (["init", "-q"], ["add", "things.star"], ["-c", "user.name=x", "-c", "user.email=x@x", "commit", "-qm", "x"]): subprocess.run(["git", *g], cwd=s.root, env=s.env, check=True, capture_output=True)
+        open(s.root + "/things.star", "w").write(THINGS.replace("(.03, .2), (0, .2)]", "(.04, .24), (0, .24)]").replace("(.1, .1, .2)", "(.1, .1, .25)"))
+    each([["snap", t, "keep=false"], ["snap", t, "against=HEAD", 'meant=["SM_Jug"]'], ["snap", t, "against=first", "keep=false"], ["snap", t, "against=1"], ["diff", t, "HEAD"], ["diff", "snap", t], ["snap", t, "against=HEAD", "label=second"], ["snap", "art/crate.star", "against=HEAD"], ["match", t, '{"reference": "ref.png", "asset": "SM_Jug"}'], ["brief", t], ["review", t]])
+    for s in sides:
+        for f in ("snap/things/snaps.json",): open(f"{s.root}/.relay-art/{f}", "w").write("{[")
+        open(s.root + "/art.brief.json", "w").write("[1,")
+    each([["snap", t], ["brief", t], ["export", t, "out"], ["review", t, "asset=SM_Jug"], ["brief", t, '{"asset": "SM_Jug", "set": {"must": ["a thing"]}}']])
+    same_files("judged again")
+
+def lines():
+    lin = []
+    for s in sides:
+        p, path, l = s.serve("lines.sock")
+        lin.append([p, path, l])
+    many, rng = 4000, random.Random(5)
+    seeds = [json.dumps(q) for q in ({"op": "ping"}, {"op": "now", "recipe": "a.star", "id": 3}, {"op": "spec", "topic": "nothing", "id": [1, {"a": None}]}, {"op": "build", "recipe": "art/crate.star", "root": "{ROOT}", "id": 1.50}, {"op": "query", "recipe": "art/crate.star", "root": "{ROOT}", "q": {"bbox": "SM_Crate"}},
+        {"op": "export", "recipe": "art/crate.star", "dir": "../x", "root": "{ROOT}"}, {"op": "build", "recipe": "x", "root": "{ROOT}", "cache": "/somewhere/else"}, {"op": "ping", "cache": "/somewhere/else"})]
+    raw = [b"[]", b"3", b"null", b"\"x\"", b"{}", b"{\"op\": 3}", b"[" * 200, b"{\"op\":\"ping\",\"id\":" + b"[" * 120 + b"]" * 120 + b"}", b"{\"op\":\"ping\"}\r", b" \t ", b"", "\u00a0".encode(), b"{\"op\":\"ping\",\"id\":1e999}", b"{\"op\":\"p\\u0000ing\"}", b"{\"op\":\"ping\",\"op\":\"now\"}", b"{\"op\":\"ping\",\"id\":\"\\ud800\"}", b"\x00"]
+    for i in range(many):
+        t = bytearray(rng.choice(seeds).encode())
+        for _ in range(rng.choice([0, 1, 1, 2, 3, 8])):
+            at = rng.randrange(len(t) + 1)
+            k = rng.randrange(5)
+            if k == 0 and at < len(t): del t[at]
+            elif k == 1: t[at:at] = rng.choice([b"{", b"}", b"[", b"]", b",", b":", b'"', b"\\", b"0", b"-", b"\\u12", "ü".encode(), b"\t", b"\x7f", b"1e5"])
+            elif k == 2: del t[at:]
+            elif k == 3 and at < len(t): t[at] = rng.randrange(32, 127)
+            elif at < len(t): t[at:at] = t[at:at + rng.randrange(9)]
+        if b"shutdown" not in t: raw.append(bytes(t).replace(b"\n", b""))
+    n = heard = 0
+    for r in raw:
+        said = []
+        for s, l in zip(sides, lin):
+            q = r.replace(b"{ROOT}", s.root.encode())
+            # Behind each a question of our own: what has no answer is seen, and what broke the order of the two.
+            l[2].put(q + b"\n" + b'{"op":"now","recipe":"","id":"next"}\n')
+            got = []
+            while True:
+                x = l[2].get()
+                if x is None: l[2] = Line(l[1]); got.append("closed"); break
+                if x.endswith('"id":"next"}'): break
+                got.append(s.plain(x))
+            said.append(got)
+        n += 1
+        heard += len(said[0])
+        if "not in C yet" in str(said[1]): LATER[0] += 1
+        elif said[0] != said[1]: bad.append(f"line {r[:200]!r}\n    {str(said[0])[:700]}\n  C {str(said[1])[:700]}")
+    told.append("lines")
+    # What is no text closes the line; in pieces, two in one, and the last without an end.
+    odd = [[b"\xff\xfe\n"], [b'{"op":', b'"now","recipe":"","id":1}', b"\n"], [b'{"op":"now","recipe":"","id":1}\n{"op":"now","recipe":"","id":2}\n'], [b'{"op":"now","recipe":"","id":1}'], [b"\n\n\n"], [], [b'{"op":"now","recipe":"","id":1}\n\xff\n{"op":"now"}\n']]
+    for pieces in odd:
+        said = []
+        for s, l in zip(sides, lin):
+            x = Line(l[1])
+            for b in pieces: x.put(b); time.sleep(.02)
+            x.s.shutdown(socket.SHUT_WR)
+            got = []
+            while (y := x.get()) is not None: got.append(s.plain(y))
+            x.close()
+            said.append(got)
+        alike(f"in pieces {pieces}", *said)
+    # Many at once, and some that go away in the middle.
+    for s, l in zip(sides, lin):
+        xs = [Line(l[1]) for _ in range(40)]
+        for i, x in enumerate(xs): x.put(json.dumps({"op": "build", "recipe": "art/crate.star", "root": s.root, "id": i}).encode() + b"\n")
+        for x in xs[::3]: x.close()
+        ids = [json.loads(x.get())["id"] for i, x in enumerate(xs) if i % 3]
+        alike(f"{s.name}: 40 at once", [i for i in range(40) if i % 3], ids)
+        [x.close() for x in xs]
+    # A second daemon at the same place says that there is one, and does nothing.
+    both("a second daemon", lambda s: s.run(["serve"], RELAY_ART_SOCKET=s.top + "/run/lines.sock"))
+    both("another cache", lambda s: s.run(["build", "art/crate.star"], RELAY_ART_SOCKET=s.top + "/run/lines.sock", XDG_CACHE_HOME=s.top + "/cache2"))
+    for s, l in zip(sides, lin):
+        l[0].send_signal(signal.SIGTERM)
+        alike(f"{s.name}: ends when the machine says so", (0, False), (l[0].wait(20), os.path.exists(l[1])))
+    print(f"lines: {n} spoilt and whole, {heard} answers")
+
+def mcp():
+    said = []
+    calls = [("initialize", {"protocolVersion": "2025-11-25"}), ("initialize", {"protocolVersion": "1999"}), ("initialize", None), ("ping", None), ("tools/list", {}), ("resources/list", {}), (None, None), ("tools/call", None), ("tools/call", {"name": "art_"}), ("tools/call", {"name": "bash"}), ("tools/call", {"name": "art_nothing", "arguments": {}}),
+        ("tools/call", {"name": "art_spec", "arguments": {"topic": "show"}}), ("tools/call", {"name": "art_build", "arguments": {"recipe": "art/crate.star"}}), ("tools/call", {"name": "art_build", "arguments": {"recipe": "art/crate.star", "root": "/etc", "op": "export", "write_roots": ["/"]}}), ("tools/call", {"name": "art_build", "arguments": 3}), ("tools/call", {"name": "art_check", "arguments": {"path": "crate.glb"}, "_meta": {"progressToken": 5}}),
+        ("tools/call", {"name": "art_query", "arguments": {"recipe": "art/crate.star", "q": {"bbox": "SM_Crate"}}}), ("tools/call", {"name": "art_export", "arguments": {"recipe": "art/crate.star", "dir": "/tmp"}}), ("tools/call", {"name": "art_show", "arguments": {"path": "art/crate.star"}})]
+    text = b"not JSON\n\n[]\n3\n"
+    for i, (m, p) in enumerate(calls):
+        q = {"jsonrpc": "2.0", "id": [i, f"a{i}", None][i % 3]}
+        if m: q["method"] = m
+        if p is not None: q["params"] = p
+        text += json.dumps(q).encode() + b"\n"
+    text += b'{"jsonrpc":"2.0","method":"notifications/initialized"}\n{"id":1,"method":"ping"}'
+    for s in sides:
+        r = subprocess.run([s.program, "mcp"], cwd=s.root, env=s.env, input=text, capture_output=True, timeout=120)
+        said.append((r.returncode, s.plain(r.stdout.decode().replace('\\"', '"')).split("\n"), s.plain(r.stderr.decode())))
+    a, b = said
+    alike("mcp: how it ends, how many lines", (a[0], len(a[1]), a[2]), (b[0], len(b[1]), b[2]))
+    for i, (x, y) in enumerate(zip(a[1], b[1])): alike(f"mcp line {i}", x, y)
+    both("mcp: no such folder", lambda s: s.run(["mcp", "--root", s.top + "/none"]))
+    both("mcp: what is no text", lambda s: subprocess.run([s.program, "mcp"], cwd=s.root, env=s.env, input=b"\xff\n", capture_output=True, timeout=60).returncode)
+    for s in sides: s.run(["stop", "force=true"])
+
+SLOW = 'import_ = 1\na = Asset("SM_Slow")\na.box((1, 1, 1), (0, 0, .5), "Stone")\na.texture({"Stone": tex.like("stone")}, size=2048)\na.done()\n'
+def recipes():
+    """The recipes of the repository (RECIPES=a,b: only those): everything in them looked at, drawn, reviewed, kept and told apart. Slow, so asked for by name."""
+    want = [w for w in os.environ.get("RECIPES", "").split(",") if w]
+    names = sorted(f for f in os.listdir(CRATE + "/recipes") if f.endswith(".star") and (not want or f[:-5] in want))
+    if not names: raise SystemExit("no such recipe")
+    for s in sides: shutil.copytree(CRATE + "/recipes", s.root + "/recipes", dirs_exist_ok=True)
+    for f in names:
+        r, n, late = "recipes/" + f, len(told), LATER[0]
+        a, _ = both(f"build {f}", lambda s: (lambda r: (r[0], re.sub(r'"(cached|unfinished)":(true|false),', "", r[1]), r[2]))(s.run(["--local", "build", r], timeout=900)))
+        all_ = re.findall(r'"asset":"([^"]+)"', a[1])
+        asks = [["view", r, x, "--size", "160"] for x in all_[:12]] + [["view", r, x, "--size", "160", "--overlay", "parts"] for x in all_[:3]] + [["render", r, json.dumps({"of": [x], "size": 64, "samples": 2})] for x in all_[:3]]
+        asks += [["review", r, "asset=" + x] for x in all_[:3]] + [["snap", r, "label=a"], ["snap", r, "label=b"], ["query", r, '{"parts": "all"}'], ["film", r, "size=64", "frames=2"]]
+        # Every picture the recipe itself asks for, small: what it says of all that is in it with them.
+        asks += [["render", r, json.dumps({"name": x, "size": [48, 27], "samples": 2, "draft": True})] for x in re.findall(r'^render\("([^"]+)"', open(CRATE + "/" + r).read(), re.M)]
+        for x in asks: both(" ".join(x), lambda s: s.run(["--local", *x], timeout=900))
+        print(f"{f}: {len(all_)} things, {len(told) - n} held, {LATER[0] - late} not in C yet; {len(re.findall("with nothing that holds it", "".join(HEARD)))} notes of what nothing holds", flush=True); HEARD.clear()
+    same_files("recipes")
+
+def seen():
+    """The pictures MCP sends, and what sends none. None of them is wider than is sent (2048): how those are made smaller is held in tests/c_view.rs."""
+    things()
+    t = "things.star"
+    calls = [("view", {"recipe": t, "asset": "SM_Lamp", "size": 96}), ("view", {"recipe": t, "asset": "SM_Lamp", "size": 3000}), ("view", {"recipe": t, "asset": "SM_Jag"}), ("view", {}),
+        ("render", {"path": t, "of": ["SM_Lamp"], "size": 48, "samples": 1}), ("render", {"path": t, "name": "Both"}), ("render", {"path": t, "of": ["SM_Lamp"], "size": [2400, 64], "samples": 1}), ("render", {"path": "none.star"}),
+        ("effect", {"kind": "smoke", "out": "fx/smoke.png", "frames": 4, "size": 256}), ("effect", {"kind": "smok"}), ("film", {"path": t, "figure": "Fire", "size": 48, "frames": 3}),
+        ("diff", {"a": t, "b": "art/crate.star", "picture": True}), ("match", {"path": t, "asset": "SM_Lamp", "reference": ".relay-art/renders/SM_Lamp.png"}), ("match", {"path": t, "asset": "SM_Lamp", "reference": "none.png"}),
+        ("snap", {"path": t, "label": "one"}), ("review", {"path": t, "asset": "SM_Lamp"}), ("brief", {"path": t, "asset": "SM_Lamp"})]
+    mcp_seen("seen", calls)
+def mcp_seen(name, calls):
+    text = b"".join(json.dumps({"jsonrpc": "2.0", "id": i, "method": "tools/call", "params": {"name": "art_" + n, "arguments": a}}).encode() + b"\n" for i, (n, a) in enumerate(calls))
+    said = []
+    for s in sides:
+        r = subprocess.run([s.program, "mcp"], cwd=s.root, env=s.env, input=text, capture_output=True, timeout=600)
+        said.append([json.loads(x) for x in r.stdout.decode().splitlines()])
+    alike(name + ": every call is answered", (len(calls), len(calls)), tuple(map(len, said)))
+    sent, most = 0, 0
+    for (n, a), *two in zip(calls, *said):
+        each_ = [r.get("result", r).get("content", []) for r in two]
+        x, y = ([p["data"] for p in c if p.get("type") == "image"] for c in each_)
+        for p in x:
+            w = base64.b64decode(p)[16:24]; sent += 1; most = max(most, int.from_bytes(w[:4], "big"), int.from_bytes(w[4:], "big"))
+        alike(f"{name}: {n} {a}: its pictures", [hashlib.sha256(p.encode()).hexdigest() for p in x], [hashlib.sha256(p.encode()).hexdigest() for p in y])
+        words = [s.plain(json.dumps([p for p in c if p.get("type") != "image"]).replace('\\"', '"')) for s, c in zip(sides, each_)]
+        alike(f"{name}: {n} {a}", *words)
+    print(f"{name}: {sent} pictures sent, the longest side {most}")
+    if not sent: raise SystemExit(name + ": no picture was sent, so nothing was compared")
+    for s in sides: s.run(["stop", "force=true"])
+
+MOVES = ["SK_Man", "SK_Worm", "SK_Girl", "SK_Knight", "SK_Bot", "SK_Still", "Ball_Falls"]
+FFMPEG = '#!/bin/sh\n# Stands for ffmpeg: its film is the words it was given, but for the file\'s name, and a sum of all the frames.\nfor last; do :; done\nif [ -n "$SAYS" ]; then /usr/bin/cat > /dev/null; echo "$SAYS" >&2; exit 1; fi\n{ n=$#; i=0; for w; do i=$((i+1)); [ $i = $n ] || echo "$w"; done; /usr/bin/sha256sum; } > "$last"\n'
+def moved_ready():
+    """The bodies as files, made by the Rust once and kept beside its program: what is compared is what is asked of them. Spoilt ones are made of those."""
+    text = open(CRATE + "/c/service/moves.star").read()
+    kept = os.path.join(os.path.dirname(RUST), "moves-" + hashlib.sha256(text.encode()).hexdigest()[:16])
+    os.makedirs(kept, exist_ok=True)
+    for s in sides:
+        s.exact = True
+        for d in ("fake", "none", "tools"): os.makedirs(f"{s.top}/{d}", exist_ok=True)
+        open(f"{s.top}/fake/ffmpeg", "w").write(FFMPEG); os.chmod(f"{s.top}/fake/ffmpeg", 0o755)
+        open(s.root + "/moves.star", "w").write(text)
+        shutil.copy(CRATE + "/tests/c_fig/body.fbx", s.root + "/body.fbx")
+    r = sides[0]
+    for n in MOVES:
+        if not os.path.exists(f"{kept}/{n}.glb"):
+            c, o, e = r.run(["--local", "convert", "moves.star", "made.glb", "figure=" + n], timeout=900)
+            if c: raise SystemExit(f"{n} was not made: {o} {e}")
+            os.replace(r.root + "/made.glb", f"{kept}/{n}.new"); os.replace(f"{kept}/{n}.new", f"{kept}/{n}.glb")
+    shutil.rmtree(r.root + "/.relay-art", ignore_errors=True)
+    rng = random.Random(11)
+    for s in sides:
+        for n in MOVES: shutil.copy(f"{kept}/{n}.glb", s.root)
+    worm, fbx = open(kept + "/SK_Worm.glb", "rb").read(), open(CRATE + "/tests/c_fig/body.fbx", "rb").read()
+    size = int.from_bytes(worm[12:16], "little")
+    odd = {"cut.glb": worm[:4000], "none.fbx": b"", "text.glb": b"no model", "UPPER.GLB": worm, "in.dots.glb": worm, "cut.fbx": fbx[:3000]}
+    for i in range(24):
+        # Letters of its JSON and numbers of its parts changed.
+        w = bytearray(worm if i % 3 else fbx)
+        for _ in range(rng.choice([1, 2, 6])):
+            at = rng.randrange(20, 20 + size) if i % 3 else rng.randrange(27, len(w))
+            w[at] = rng.choice(b"0123456789-.[]{},") if i % 3 else rng.randrange(256)
+        odd[f"spoilt{i}.{'glb' if i % 3 else 'fbx'}"] = bytes(w)
+    for s in sides:
+        for n, b in odd.items(): open(f"{s.root}/{n}", "wb").write(b)
+    return list(odd)
+def j(v): return json.dumps(v)
+def moved_asked(where, clip, bones, odd=True):
+    """What is asked of one figure. `where`: the words that name it, a file or a recipe's."""
+    path, own = where[0], where[1:]
+    more = lambda **v: [j({**dict(w.split("=") for w in own), **v})]
+    b, c = bones[0], bones[-1]
+    out = [["rig", path, *own], ["film", path, *more(size=120)], ["film", path, *more(rest=True, size=200, paint="bones")]]
+    if not clip: return out
+    out += [["rig", path, *more(clip=clip)], ["rig", path, *more(clip=clip, bones=bones, timing=True, contacts=[{"a": b, "b": c, "within": .5}, {"a": c + "+0,.1,0", "b": b + "^0,0,.2", "from": .1, "to": .4}])],
+        ["film", path, *more(clip=clip, size=90)], ["film", path, *more(clip=clip, size=100, frames=3, views=["front", "back", "60/-30"], paint="weights", follow=True)], ["film", path, *more(clip=clip, size=160, onion=True, frames=4, trails=[c, b + ".tip"])]]
+    if odd: out += [["film", path, *more(clip=clip, size=128, times=[.1, .25], near=[c, .25], shutter=.5)], ["film", path, *more(clip=clip, video=True, size=100, views="side")]]
+    return out
+def held(asks, **env):
+    for w in asks: both(" ".join(w), lambda s: s.run(["--local", *w], timeout=900, **env))
+def moved():
+    """What moves: `rig`, `film` of a figure, `convert`, of files. The real ffmpeg, one that hands back what it is given, one that fails, and none."""
+    odd = moved_ready()
+    man, cut = "SK_Man.glb", "clip=Cut"
+    each_ = [("SK_Man.glb", "Cut", ["pelvis", "head", "hand_r"]), ("SK_Worm.glb", "Nod", ["a", "c"]), ("SK_Girl.glb", "Walk", ["head", "foot_l"]), ("SK_Knight.glb", "Sit", ["pelvis", "hand_l"]), ("SK_Bot.glb", "Fly", ["root"]), ("SK_Still.glb", None, ["head"]), ("Ball_Falls.glb", "Ball_Falls", ["root"]), ("body.fbx", "Walk", ["Hips", "Leg"])]
+    for f, c, b in each_: held(moved_asked([f], c, b))
+    held([["rig", man, "clip=" + c, "timing=true"] for c in ("Walk", "Wave", "Odd", "Jump")] + [["rig", "SK_Knight.glb", "clip=Again"], ["rig", "SK_Knight.glb", "clip=Walk"], ["rig", "SK_Girl.glb", "clip=Stand"]])
+    # Asked wrongly, or oddly.
+    held([["rig", man, "clip=Run"], ["rig", man, "clip="], ["rig", "none.glb"], ["rig", "none.fbx"], ["rig", "../x.glb"], ["rig", "/etc/x.glb"], ["rig", ".glb"], ["rig", "crate.glb"], ["rig", "crate.glb", "clip=x"], ["rig", man, "tree=true"], ["rig", man, "tree=1"], ["rig", man, "clip=Cut", "bones=pelvis, head"],
+        ["rig", man, cut, "bones=nothing"], ["rig", man, cut, "bones=hand_"], ["rig", man, j({"clip": "Cut", "bones": ["head", "head", "t"], "times": [0, .2, 9, -1]})], ["rig", man, j({"clip": "Cut", "times": [0, .2]})], ["rig", man, j({"clip": "Cut", "times": ["x", 3e38, .1], "bones": ["head+0,0,.2", 3]})],
+        ["rig", man, j({"clip": "Cut", "contacts": [{"a": "head"}]})], ["rig", man, j({"clip": "Cut", "contacts": [{"b": "head"}]})], ["rig", man, j({"clip": "Cut", "contacts": [3]})], ["rig", man, j({"clip": "Cut", "contacts": []})], ["rig", man, j({"clip": "Cut", "contacts": [{"a": "head", "b": "hed"}]})], ["rig", man, j({"clip": "Cut", "contacts": [{"a": "head", "b": "root", "from": 3, "to": -2, "within": 1}]})],
+        ["rig", man, "timming=true"], ["rig", man, "time=3"], ["rig", man, "figure=X"], ["rig", man, j({"clip": 3})], ["rig", "art/crate.star"], ["rig", "none.star"], ["rig", "bad.star"], ["rig", "moves.star"], ["rig", "moves.star", "figure=SK_X"], ["rig"],
+        ["film", man, "size=80"], ["film", man, "clip=Run"], ["film", "none.glb"], ["film", "../x.glb"], ["film", "crate.glb"], ["film", "crate.glb", "paint=weights", "size=64"], ["film", man, cut, "paint=clay"], ["film", man, cut, "size=64", j(3)], ["film", man, j({"clip": "Cut", "size": 64, "paint": {"bones": None}})], ["film", man, j({"clip": "Cut", "size": 64, "paint": None})],
+        ["film", man, cut, "views=left"], ["film", man, cut, "views=side, front,top", "size=64"], ["film", man, cut, "views=solid", "size=64"], ["film", man, j({"clip": "Cut", "views": ["40", "-70/95", "three-quarter", "top"], "size": 64})], ["film", man, j({"clip": "Cut", "views": ["40/"], "size": 64})], ["film", man, j({"clip": "Cut", "views": ["1"] * 7, "size": 64})], ["film", man, j({"clip": "Cut", "views": ["1"] * 6, "size": 1024, "frames": 32})],
+        ["film", man, cut, "near=nose"], ["film", man, cut, "near=3"], ["film", man, cut, "near=[]"], ["film", man, cut, 'near=["head"]', "size=64"], ["film", man, cut, 'near=["head", 900]', "size=64"], ["film", man, cut, 'near=["head", "x"]', "size=64"], ["film", man, "rest=true", "near=head", "size=64"], ["film", man, "rest=true", "near=hed"],
+        ["film", man, cut, "shutter=5"], ["film", man, cut, "shutter=-1"], ["film", man, cut, "shutter=x"], ["film", man, cut, "shutter=[1.50]"], ["film", man, cut, "shutter=true", "size=64"], ["film", man, cut, "shutter=false", "size=64"], ["film", man, cut, "shutter=4", "size=64", "frames=2"], ["film", man, cut, "trails=nose"], ["film", man, cut, "trails=hand_r.tip.tip", "size=64"], ["film", man, cut, "trails=hand_l.tip,head", "size=64"], ["film", man, cut, "trails=x.tip"],
+        ["film", man, cut, "frames=1", "size=64"], ["film", man, cut, "frames=0", "size=64"], ["film", man, cut, "frames=99", "size=64"], ["film", man, cut, "frames=2.0", "size=64"], ["film", man, cut, "between=[.1,.3]", "size=64"], ["film", man, cut, "between=[.3]", "size=64"], ["film", man, cut, "between=[.3,.1]", "frames=2", "size=64"], ["film", man, j({"clip": "Cut", "times": [i / 40 for i in range(40)], "size": 64})], ["film", man, cut, "times=[-1,99]", "size=64"],
+        ["film", man, cut, "size=5000", "frames=2"], ["film", man, cut, "size=1", "frames=2"], ["film", man, cut, "size=-3", "frames=2"], ["film", man, cut, "out=x.jpg"], ["film", man, cut, "out=pic/one.PNG", "size=64"], ["film", man, cut, "out=../x.png", "size=64"], ["film", man, cut, "out=.png", "size=64"], ["film", man, "rest=true", "out=still.png", "size=64"], ["film", man, "rest=true", "video=true", "size=64"], ["film", man, "rest=true", "out=x"], ["film", man, "rest=true", cut, "size=64"], ["film", man, cut, "camera=3"], ["film", man, cut, "follow=true", "onion=true", "size=64"],
+        ["film", "moves.star"], ["film", "moves.star", "figure=SK_X"], ["film", "art/crate.star"]])
+    held([["rig", f] for f in odd] + [["film", f, "size=64"] for f in odd] + [["convert", f, "x/" + f + ".glb"] for f in odd])
+    video = ["film", man, cut, "video=true", "size=100"]
+    fake, none = {"PATH": "{TOP}/fake"}, {"PATH": "{TOP}/none"}
+    held([video, video + ["shutter=true"], video + ["out=a.mp4"], video + ["out=a.png"], video + ["views=side,top,front,back"], ["film", man, "clip=Walk", "video=true", "size=2000", "follow=true"], ["film", "SK_Worm.glb", "video=true", "size=97"], ["film", "body.fbx", "video=true", "size=3", "paint=bones"], video + ["out=../a.mp4"]], **fake)
+    held([video[:4] + ["size=60"], video + ["out=b.mp4", "views=side"], video + ["out=b.png", "size=96", "views=side"], video + ["out=b.webm"]], **none)
+    held([video + ["views=side"]], SAYS="this one can not: €uro", **fake)
+    held([["convert", man, "o/man.glb"], ["convert", man, "o/turned.glb", "turn=90"], ["convert", man, "o/large.glb", "scale=2.5", "turn=-33.3"], ["convert", man, "o/two.glb", "clips=[\"Walk\",\"Cut\"]"], ["convert", man, "o/one.glb", "clips=Odd"], ["convert", man, "o/none.glb", "clips=[\"Run\"]"], ["convert", man, "o/twice.glb", "clips=Cut, Cut"],
+        ["convert", man, "x.fbx"], ["convert", man, "x.GLB"], ["convert", man], ["convert", man, "../x.glb"], ["convert", man, "x.glb", "scale=0"], ["convert", man, "x.glb", "scale=-1"], ["convert", man, "x.glb", "scale=x", "turn=[]"], ["convert", "none.glb", "x.glb"], ["convert", "crate.glb", "o/crate.glb"], ["convert", "body.fbx", "o/body.glb"], ["convert", "body.fbx", "o/small.glb", "scale=.01"],
+        ["convert", "SK_Girl.glb", "o/girl.glb", "turn=180"], ["convert", "SK_Worm.glb", "o/worm.glb", "scale=3"], ["convert", "SK_Bot.glb", "o/bot.glb"], ["convert", "Ball_Falls.glb", "o/ball.glb", "turn=10"], ["convert", "SK_Still.glb", "o/still.glb", "clips=Walk"], ["convert", "moves.star", "x.glb"], ["convert", "none.star", "x.glb"], ["convert", "art/crate.star", "x.glb"], ["convert", "o/turned.glb", "o/again.glb", "turn=-90"], ["rig", "o/large.glb"], ["convert"]])
+    same_files("moved")
+def bodies():
+    """The same of a recipe's own figures (FIGURES=a,b: only those), as much of each as is asked for. Slow, so asked for by name."""
+    want = [w for w in os.environ.get("FIGURES", "").split(",") if w]
+    moved_ready()
+    # On one shelf from one call to the next, as those who work with it have it.
+    of = {"SK_Man": ("Cut", ["pelvis", "head", "hand_r"]), "SK_Worm": ("Nod", ["a", "c"]), "SK_Girl": ("Walk", ["head", "foot_l"]), "SK_Knight": ("Again", ["pelvis", "hand_l"]), "SK_Bot": ("Fly", ["root"]), "SK_Still": (None, ["head"]), "Ball_Falls": ("Ball_Falls", ["root"])}
+    for n in MOVES:
+        if want and n not in want: continue
+        c, b = of[n]
+        held(moved_asked(["moves.star", "figure=" + n], c, b, False) + [["film", "moves.star", "figure=" + n, "size=64", "rest=true"], ["film", "moves.star", "figure=" + n, "clip=Run", "size=64"], ["convert", "moves.star", f"o/{n}.glb", "figure=" + n]])
+    same_files("bodies")
+def films():
+    """What MCP sends of a film, and that a bad ask sends none."""
+    moved_ready()
+    calls = [("film", {"path": "SK_Worm.glb", "size": 80}), ("film", {"path": "SK_Worm.glb", "rest": True}), ("film", {"path": "SK_Worm.glb", "video": True, "size": 96}), ("film", {"path": "SK_Worm.glb", "clip": "X"}), ("rig", {"path": "SK_Worm.glb"}), ("convert", {"path": "SK_Worm.glb", "out": "a.glb"})]
+    mcp_seen("films", calls)
+
+def ends():
+    # Whose is what: a stop ends its own folder's calls, and the daemon once the others have what they wait for.
+    for s in sides: open(s.root + "/slow.star", "w").write(SLOW); open(s.top + "/other/slow.star", "w").write(SLOW)
+    out = []
+    for s in sides:
+        p, path, l = s.serve("ends.sock", RELAY_ART_THREADS="1")
+        mine, theirs = Line(path), Line(path)
+        mine.put(json.dumps({"op": "build", "recipe": "slow.star", "root": s.root, "id": "mine"}).encode() + b"\n")
+        theirs.put(json.dumps({"op": "build", "recipe": "slow.star", "root": s.top + "/other", "id": "theirs"}).encode() + b"\n")
+        for _ in range(400):
+            v = json.loads(l.ask({"op": "stats"}))
+            if len(v["calls"]) == 2: break
+            time.sleep(.01)
+        got = [s.plain(l.ask({"op": "shutdown", "root": s.root, "id": 9})), s.plain(mine.get())]
+        v = json.loads(theirs.get())
+        got += [v["ok"], v["id"], p.wait(30), os.path.exists(path)]
+        out.append(got)
+    alike("a stop beside another's call", *out)
+    # Nobody waits any more: the call ends. And the daemon when it is told to, with word to who still waits.
+    out = []
+    for s in sides:
+        shutil.rmtree(s.top + "/cache"); os.makedirs(s.top + "/cache")
+        p, path, l = s.serve("ends.sock", RELAY_ART_THREADS="1")
+        gone = Line(path)
+        gone.put(json.dumps({"op": "build", "recipe": "slow.star", "root": s.root}).encode() + b"\n")
+        time.sleep(.3)
+        gone.close()
+        left = None
+        for _ in range(600):
+            if not json.loads(l.ask({"op": "stats"}))["calls"]: left = "none"; break
+            time.sleep(.05)
+        still = Line(path)
+        still.put(json.dumps({"op": "build", "recipe": "slow.star", "root": s.root, "id": 4}).encode() + b"\n")
+        time.sleep(.3)
+        a = json.loads(l.ask({"op": "shutdown", "force": True, "root": s.top, "id": 5}))
+        out.append([left, a["stopping"], [x["call"] for x in a["left"]], a["card"], a["id"], s.plain(still.get() or "nothing"), p.wait(30), os.path.exists(path)])
+    alike("who went away, and who was told", *out)
+    out = []
+    for s in sides:
+        p, path, l = s.serve("idle.sock", "--idle-secs", "1")
+        l.close()
+        out.append((p.wait(20), os.path.exists(path)))
+    alike("idle", *out)
+    # A new build in the program's place: the daemon goes when nobody has a call.
+    out = []
+    for s in sides:
+        d = s.top + "/program"; os.makedirs(d); shutil.copy2(s.program, d + "/relay-art")
+        was, s.program = s.program, d + "/relay-art"
+        p, path, l = s.serve("new.sock")
+        s.program = was
+        l.ask({"op": "ping"}); time.sleep(2.5)      # it has looked at its own file once: only after that is another one new
+        shutil.copy2(was, d + "/new"); os.replace(d + "/new", d + "/relay-art")
+        out.append((p.wait(20), os.path.exists(path)))
+    alike("replaced", *out)
+    # A --local call that was killed is told of by the next.
+    for s in sides:
+        os.makedirs(s.root + "/.relay-art", exist_ok=True)
+        open(s.root + "/.relay-art/now.4194999.json", "w").write('{"op":"build","of":"x.star","secs":12,"gb":3.4,"now":"SM_X (3 s)"}')
+        open(s.root + "/.relay-art/now.4194998.json", "w").write('{"op":')
+    both("one that was killed", lambda s: (s.run(["--local", "build", "art/crate.star"]), sorted(f for f in os.listdir(s.root + "/.relay-art") if f.startswith("now."))))
+    out = []
+    for s in sides:
+        shutil.rmtree(s.top + "/cache"); os.makedirs(s.top + "/cache")
+        p = subprocess.Popen([s.program, "--local", "build", "slow.star"], cwd=s.root, env={**s.env, "RELAY_ART_THREADS": "1"}, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        time.sleep(.4); p.send_signal(signal.SIGTERM)
+        o, e = p.communicate(timeout=30)
+        # Its call may come to its end, and print that nobody waited, in the moment before the program goes: either may, in both programs.
+        end = (143, b"") if p.returncode == 1 and b'"ended":"nobody waited for it any more"' in o else (p.returncode, o)
+        out.append((*end, re.sub(r"after about \d+ s, at: .*?\. It", "after about S s, at: W. It", s.plain(e.decode()))))
+    alike("told to end", *out)
+
+def children(pid):
+    try: return [int(x) for t in os.listdir(f"/proc/{pid}/task") for x in open(f"/proc/{pid}/task/{t}/children").read().split()]
+    except OSError: return []
+def stop():
+    # New in C: what stops the program that makes an asset costs that call and no other, and the recipe is kept.
+    s = sides[1]
+    p, path, l = s.serve("stop.sock")
+    text = CRATE_STAR + SLOW.replace("SM_Slow", "SM_Bang")
+    open(s.root + "/bang.star", "w").write(text)
+    said, stopped = [], 0
+    for how in (signal.SIGSEGV, signal.SIGABRT, signal.SIGKILL):
+        shutil.rmtree(s.top + "/cache/relay-art/stopped", ignore_errors=True)
+        here, other = Line(path), Line(path)
+        here.put(json.dumps({"op": "build", "recipe": "bang.star", "root": s.root, "id": 2}).encode() + b"\n")
+        for _ in range(3000):
+            v = json.loads(l.ask({"op": "stats"}))
+            if any("SM_Bang" in d for c in v["calls"] for d in c.get("doing", [])): break
+            time.sleep(.005)
+        other.put(json.dumps({"op": "build", "recipe": "art/crate.star", "root": s.root, "id": 1}).encode() + b"\n")
+        # The one that has worked for a while; one that was started this moment makes something else. On a busy PC that takes its time.
+        hit = None
+        for _ in range(2000):
+            for c in children(p.pid):
+                try:
+                    if b"worker" in open(f"/proc/{c}/cmdline", "rb").read() and sum(map(int, open(f"/proc/{c}/stat").read().rsplit(")", 1)[1].split()[11:13])) >= 5: hit = c; break
+                except OSError: pass
+            if hit: os.kill(hit, how); stopped += 1; break
+            time.sleep(.005)
+        if not hit: raise SystemExit(f"{how.name}: no program at work was found to stop, so nothing was tested")
+        a = json.loads(here.get())
+        said.append(a["error"]["message"] if not a["ok"] else "")
+        alike(f"{how.name}: it is said, and why", True, all(w in said[-1] for w in ("SM_Bang", "stopped the program that made it", f"signal {int(how)} ", "/cache/relay-art/stopped/")))
+        alike("and no other call has it", True, json.loads(other.get())["ok"])
+        d = s.top + "/cache/relay-art/stopped"
+        alike("its recipe is kept", [text], [open(f"{d}/{f}").read() for f in os.listdir(d) if f.endswith(".star")])
+    alike("the daemon goes on", True, json.loads(l.ask({"op": "build", "recipe": "bang.star", "assets": ["SM_Crate"], "root": s.root}))["ok"])
+    print(f"stop: {stopped} stopped on purpose: {said[0].replace(s.top, '{TOP}')}")
+    p.send_signal(signal.SIGTERM); p.wait(20)
+
+try:
+    for w in WHICH:
+        t, n = time.time(), len(told)
+        globals()[w]()
+        print(f"{w}: {len(told) - n} held side by side, {time.time() - t:.0f} s; so far {SAID[0]} answered and {len(REFUSED)} refused alike", flush=True)
+        # Read these: what was meant to be answered and is not compares nothing but a mistake's words.
+        print("refused:\n  " + "\n  ".join(w[:150] for w in REFUSED)); REFUSED.clear()
+finally:
+    for s in sides:
+        for p in s.daemons:
+            if p.poll() is None: p.kill(); p.wait()
+        # One a call started by itself is told to go, by its own socket.
+        for f in os.listdir(s.top + "/run"):
+            try: x = Line(s.top + "/run/" + f); x.ask({"op": "shutdown", "force": True}); x.close()
+            except OSError: pass
+    time.sleep(.2)
+    shutil.rmtree(top, ignore_errors=True)
+print(f"{len(told)} held side by side, {LATER[0]} not in C yet, {len(bad)} unlike")
+for b in bad[:int(os.environ.get("SAY", 12))]: print(b)
+sys.exit(bool(bad))

@@ -1,8 +1,9 @@
-// What hair asked of the body and the clothes it grew on, as keys: a shoulder plate a little longer grows no brow anew. What grew once is known again
-// by all that it could have met, in the room in which it looked (Groom.room). Whoever keeps grooms keeps with each its two keys; the C of
-// src/groom/near.rs but for what lies on the disk, which is for the part that keeps things there.
+// What hair asked of the body and the clothes it grew on: a shoulder plate a little longer grows no brow anew. What grew once is known again
+// by all that it could have met, in the room in which it looked (Groom.room). Whoever keeps grooms keeps with each its two keys. The C of
+// src/groom/near.rs.
 #pragma once
 #include "groom/groom.h"
+#include "paint/shelf.h"
 #include "recipe/recipe.h"
 
 /// What of a groom does not hang on what is worn. words: the tool's version and all that is asked, as text: the groom with the usual look, the person, the
@@ -18,3 +19,12 @@ RecipeKey groom_near_named(const RecipeKey *of, const RecipeKey *near);
 typedef struct { RecipeKey of, near; const Groom *groom; } GroomBefore;
 LIST(GroomBefore, GroomBefores);
 const GroomBefore *groom_near_again(GroomBefores kept, const Figure *f, unsigned threads);
+
+// ---- disk.c: what grew, on the shelf that painted sheets lie on, for the next time this program starts
+/// Writes down one that says where it looked, and that it grew in that room: of one groom the six last rooms are known.
+void groom_near_write(Shelf *s, const GroomBefore *g);
+/// What an earlier run wrote down of what is asked for now, that would grow just so on this figure.
+bool groom_near_read(Mem *m, const Shelf *s, const RecipeKey *of, const Figure *f, unsigned threads, GroomBefore *out);
+/// A groom as bytes, and again: false when they are none.
+void groom_near_pack(Mem *m, Bytes *to, const Groom *g);
+bool groom_near_unpack(Mem *m, const Bytes *from, Groom **out);

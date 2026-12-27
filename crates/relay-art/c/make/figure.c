@@ -31,7 +31,11 @@ static void kitted(Ask *a, bool person) {
     if (person && !a->ground) { a->kit.ground = fig_ground(lore(a)); a->ground = true; }
 }
 static void taken(Mem *m, const Maps *x, FigMaps *out, unsigned threads) {
-    FigMap k = {.material = x->material, .within = x->out == OUT_GLB || x->out == OUT_BOTH, .grained = x->grained, .metres = x->metres, .strength = x->strength};
+    size_t cap = 0;
+    Maps *made = mem_grow(m, NULL, &cap, 1, sizeof *made);
+    *made = *x;
+    made->others = (MapsList){0};
+    FigMap k = {.material = x->material, .size = x->size, .within = x->out == OUT_GLB || x->out == OUT_BOTH, .grained = x->grained, .metres = x->metres, .strength = x->strength, .made = made};
     static const PicIs is[FIG_KINDS] = {PIC_COLOR, PIC_NORMAL, PIC_ORM, PIC_GLOW, PIC_GRAIN};
     for (int i = 0; i < FIG_KINDS; i++) { const Bytes *b = sheet_pic(x, is[i]); if (b) k.file[i] = *b; }
     if (x->out != OUT_GLB) { const SheetFiles l = sheet_beside(m, x, false, grain_file, threads); for (size_t i = 0; i < l.n; i++) PUSH(m, k.beside, ((FigBeside){l.p[i].end, l.p[i].b})); }
@@ -50,6 +54,24 @@ static bool paint(void *of, Mem *m, const char *name, Mesh *mesh, FigNotes *mats
     taken(m, &maps, out, tool->threads);
     for (size_t i = 0; i < maps.others.n; i++) taken(m, &maps.others.p[i], out, tool->threads);
     return true;
+}
+static void sized(void *of, Mem *m, RTexture *t, const Mesh *mesh, const FigNotes *mats) {
+    const Ask *a = of; const Sheet s = make_sheet(m, t, &a->kit); Sheet less; Words names = {0};
+    for (size_t i = 0; i < mats->n; i++) PUSH(m, names, mats->p[i]);
+    const bool is = sheet_small(m, &s, &less) || sheet_enough(m, &s, mesh, names, &less);
+    // Seen whole on a small picture half of a draft's usual pixels are as many as can be told apart.
+    const uint32_t px = t->rough && t->shown.is && t->shown.v <= 640 ? 512 : UINT32_MAX;
+    if (!is && !t->rough) return;
+    RTexSets sets = {0};
+    for (size_t i = 0; i < t->sets.n; i++) {
+        PUSH(m, sets, t->sets.p[i]);
+        if (is) { sets.p[i].size = less.sets.p[i].size; sets.p[i].margin = less.sets.p[i].margin; }
+        if (sets.p[i].size > px) sets.p[i].size = px;
+    }
+    t->sets = sets;
+    if (is) { t->size = less.size; t->margin = less.margin; t->auto_ = false; }
+    if (t->size > px) t->size = px;
+    t->quick.is = t->shown.is = false;
 }
 static bool tones(void *of, Mem *m, const RMat *mat, const Mesh *mesh, V3s at, V3s up, V3s *out) {
     Ask *a = of; Coats coats = stuff_coats(m, &mat->layers, &a->kit);
@@ -149,7 +171,7 @@ void make_cloths(MakeNeeds *needs, const CallStore *said) {
     a->kit.pelt = beast_pelt;
     a->kit.strew = beast_strew;
     a->stuffs = stuff_ways(&a->kit);
-    c->painting = (FigPaint){a, paint, tones, tone, regions, svg, text, high};
+    c->painting = (FigPaint){a, sized, paint, tones, tone, regions, svg, text, high};
     c->shop = (FigShop){a, built, linked};
     c->with = (FigAsk){.of = a, .threads = needs->tool->threads, .run = said->run, .lore = lore, .part = part, .shape = shape, .bytes = bytes, .hollows = needs->tool->hollows, .stuffs = &make_stuffs, .paint = &c->painting, .shop = &c->shop};
     c->with.cloths = fig_cloths(&c->with);
@@ -174,13 +196,23 @@ Why make_hat(MakeNeeds *n, Mem *m, const RHat *h, unsigned threads, Mesh *out) {
     why = shape_mesh(m, &of, &n->by, &with);
     return why ? why : make_hatted(m, h, pts, neck, &with, threads, out);
 }
+bool make_figure_of(MakeNeeds *needs, Mem *m, const RFigureRecipe *r, const FigWant *want, struct Figure *out, FigMaps *maps, FigNotes *unmade, MakeWrong *wrong) {
+    RSpan at = {0}; const char *why = NULL;
+    if (fig_whole(m, r, &needs->cloth->with, want, out, maps, unmade, &at, &why)) return true;
+    *wrong = (MakeWrong){at.line, at.col, make_say(m, "%s", why), NULL};
+    return false;
+}
+void make_figure_maps(Mem *m, const Maps *of, FigMaps *out, unsigned threads) { for (size_t i = 0; i <= of->others.n; i++) taken(m, i ? &of->others.p[i - 1] : of, out, threads); }
+bool make_figure_all(MakeNeeds *needs, Mem *m, const RFigureRecipe *r, const FigWant *want, FigAll *out, FigNotes *unmade, MakeWrong *wrong) {
+    RSpan at = {0}; const char *why = NULL;
+    if (fig_complete(m, r, &needs->cloth->with, want, out, unmade, &at, &why)) return true;
+    *wrong = (MakeWrong){at.line, at.col, make_say(m, "%s", why), NULL};
+    return false;
+}
 bool make_figure(MakeNeeds *needs, Mem *m, const CallStore *said, const char *name, const FigWant *want, struct Figure *out, FigMaps *maps, FigNotes *unmade, MakeWrong *wrong) {
     for (size_t i = 0; i < said->recipe.figures.n; i++) {
-        const RFigureRecipe *r = &said->recipe.figures.p[i]; RSpan at = {0}; const char *why = NULL;
-        if (!recipe_is(r->name, name)) continue;
-        if (fig_whole(m, r, &needs->cloth->with, want, out, maps, unmade, &at, &why)) return true;
-        *wrong = (MakeWrong){at.line, at.col, make_say(m, "%s", why), NULL};
-        return false;
+        const RFigureRecipe *r = &said->recipe.figures.p[i];
+        if (recipe_is(r->name, name)) return make_figure_of(needs, m, r, want, out, maps, unmade, wrong);
     }
     *wrong = (MakeWrong){0, 0, make_say(m, "the recipe has no figure named %s", name), NULL};
     return false;

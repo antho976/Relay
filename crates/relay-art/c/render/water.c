@@ -74,3 +74,10 @@ Water *laid_water(Mem *mem, const RWater *of, const Tile *ripples, const Tile *w
     }
     return w;
 }
+
+bool laid_water_told(Mem *mem, const Water *w, GpuWater *out) {
+    if (w->top != top) return false;
+    const Rippled *s = w->of;
+    *out = (GpuWater){.falls = s->falls, .ripples = laid_tile_told(mem, s->ripples), .white = laid_tile_told(mem, s->white), .ripple = s->ripple, .foam = s->foam, .metres = {s->metres[0], s->metres[1]}, .murk = w->murk, .per = w->per};
+    return true;
+}

@@ -48,7 +48,9 @@ static Laying ground_through(const Ground *g, V3 o, V3 d) {
     Hit h;
     while (bvh_ray(b, add(o, mul(d, from)), d, met.is ? LAYERS - (from - met.far) : g->far, &h)) {
         V3 n = faced(b, h.tri);
-        from += h.t + 1e-5f;
+        // Hundreds of metres out so little more is no more: then to the next number there is, or it meets the same face for ever.
+        float on = from + (h.t + 1e-5f);
+        from = on > from ? on : nextafterf(from, FLT_MAX);
         // Going out of it, not into the next thing.
         if (dot(n, d) > 0.f) met = (Laying){true, {{0.f, 0.f, 0.f}}, n, from};
     }

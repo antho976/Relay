@@ -248,11 +248,9 @@ bool groom_written(Mem *m, const Figure *f, unsigned threads, Bytes *file, Json 
     mem_open(&own);
     Bunch all = {0};
     Ids group = {0}, guide = {0};
-    JsonOut o = json_out(m, false);                              // what is read of it goes on pointing into it
+    JsonOut o = json_out(&own, false);
 #define WHOLE(k, x) do { json_key(&o, k); json_whole(&o, x); } while (0)
 #define REAL(k, x) do { json_key(&o, k); json_real32(&o, x); } while (0)
-    json_open(&o, '{');
-    json_key(&o, "groups");
     json_open(&o, '[');
     uint32_t some = 0;
     size_t guides = 0;
@@ -294,11 +292,17 @@ bool groom_written(Mem *m, const Figure *f, unsigned threads, Bytes *file, Json 
     }
     json_close(&o, ']');
     if (!some) { mem_close(&own); return false; }
+    bytes_put(&own, &o.to, "", 1);
+    const char *each = (const char *)o.to.p;
+    o = json_out(m, false);
+    json_open(&o, '{');
     *file = groom_curves(m, all.counts, all.at, all.wide, all.color, group, guide);
     WHOLE("strands", all.counts.n - guides);
     WHOLE("points", all.at.n);
     json_key(&o, "mb");
     json_real(&o, round((double)file->n / 1e4) / 100.);
+    json_key(&o, "groups");
+    json_word(&o, each);
     json_close(&o, '}');
     JsonWrong w;
     if (!json_read(m, o.to.p, o.to.n, said, &w)) give_up(w.why);

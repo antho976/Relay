@@ -231,7 +231,7 @@ static Val do_vec(Star *s, Val self, const Val *v, const Native *of) {
         case DOT: return star_num(a[0] * b[0] + a[1] * b[1] + a[2] * b[2]);
         case CROSS: return three(s, a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]);
         case LENGTH: return star_num(sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]));
-        case NORM: { double l = fmax(sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]), 1e-300); return three(s, a[0] / l, a[1] / l, a[2] / l); }
+        case NORM: { double l = sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]); if (!(l > 1e-300)) l = 1e-300; return three(s, a[0] / l, a[1] / l, a[2] / l); }
         case LERP: return three(s, a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t);
     }
     return WRONG;

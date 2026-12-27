@@ -163,10 +163,7 @@ static bool making(Making *k, size_t nth, const char **why) {
         Clip made;
         if (!used(m, f, &a->use, r, k->done, k->help, &made, why)) return false;
         // Its frames are its own from here: what is done to them after is not done to the clip they are from, nor to another that is held alike.
-        made.frames = member_copies(m, made.frames);
-        FloatsList faces = {0};
-        for (size_t i = 0; i < made.morphs.n; i++) PUSH(m, faces, face_copy(m, AT(made.morphs, i)));
-        made.morphs = faces;
+        made = member_clip(m, &made);
         // What a move of that clip goes on comes with it.
         const Stage *there = stage_of(&made);
         bool any = false;

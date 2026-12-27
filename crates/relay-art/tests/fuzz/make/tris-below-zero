@@ -1,0 +1,1 @@
+s.blend(s, [s, s], r=.1, fine=.01, tris=-1)

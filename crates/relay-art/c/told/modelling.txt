@@ -1,0 +1,41 @@
+What a solid can do beyond cuts and bevels (art_spec("solids")). Each call gives a new solid; every one is good with no options.
+
+Copies. s.array(n, step, rot, scale)   n a number, or (nx, ny, nz) with step=(dx, dy, dz) for a grid
+  s.around(n, axis="z", r=0, turn=360, rise=0)   r moves each out first; rise= climbs, as a spiral stair does
+  s.along(path, n | every, twist, scale)   x goes along it, z is up; scale and twist: numbers or lambda t: (t 0 to 1)
+  s.mirror("x", weld=True)   with its other half, one body      s.scatter(on, n | density, scale=(.8, 1.2), seed)
+  solid.scatter([a, b], on=ground, n=200)   several kinds, none in another. by= a tex field
+  says where (tex.noise("fbm", .5).step(.4, .6)); slope=(0, 30) how steep; align=0 upright; sink= how deep; gap= how far apart
+  s.rivets(every=.05, r=.006, inset, side="top", how="dome", head=solid)   along the rims of its flat faces: only the rivets
+Paths (lists of points, for tube, sweep, rope, along ..): path.spline(pts) .arc(r, a0, a1) .circle(r) .helix(r, h, turns)
+  .hang(a, b, slack=.1) .even(pts, n | every) .round(pts, r) .length(pts) .svg(d, size)
+  What shines wants path.spline(pts, 48, fair=True) and seg=128: a glass, a bottle, a bell. Else its highlights have a corner at each point
+Along a path. solid.sweep(section, path, size, scale, twist, closed)   section: points (x right, y up), or a name: round square
+  diamond hexagon half_round blade strap angle channel tee i_beam rail gutter ogee cove ovolo bead crown skirting architrave step; scale and twist: numbers or lambda t:, so a horn is scale=lambda t: 1 - t
+  solid.rope(path, r, strands=3, bound=False)   solid.braid(path, r, strands=3)   solid.chain(path, wire, how="oval"|"round"|"square"|"stud")
+  Strands and links have as many sides as their length allows; seg= says otherwise.
+Parts. solid.bolt(r, l, head="hex"|"square"|"round"|"socket"|"eye") .nut(r) .thread(r, h) .spring(r, h, turns, wire) .rivet(r, how)
+  solid.gear(teeth, module, t, hole, spokes, helix)   two of one module run together, (teeth1 + teeth2) * module / 2 apart
+  solid.grille(w, h, cell, wall, t, how="hex"|"square"|"round"|"diamond"|"slots")
+  solid.text("Inn", size=.1, t=.01, font="serif"|"sans"|"runes")   raised if added, carved if cut; mid=True: its middle at `at`, as one letter's is, for a key; tube=.012: a neon tube along its outlines   solid.svg(d, size, t)
+Faces. s.inset(by, deep, side="top")  s.extrude(by, side, inset)   side: top bottom front back left right sides all, or a direction
+  s.grooves(every | at=[..], axis="z", w, deep)   s.greeble(size, side, share, seed)   machine parts: only the parts
+Form. a.blend(b, c, r=.05)   melted together, edges kept elsewhere      s.offset(by)   s.follow(path)   bent along it
+  s.lattice(lambda x, y, z: (dx, dy, dz), n=4)   x y z 0 to 1 across it, dx dy dz metres   s.wrap(on, offset=.002, way=(0, 0, -1))   laid on another's skin
+Mesh. s.remesh(edge)   even triangles, sharp edges kept    s.remesh(voxel=.01)   one closed skin over anything
+  s.mend(loose=.01)   a file's holes, turned faces and loose bits put right
+  s.fit(height=1.8, pivot="base", up="y")   its size, pivot and up      s.trim(v0, v1)   UVs in a band of a trim sheet
+  s.bounds()   ((x, y, z), (x, y, z)), to place others by
+a.done(lods="auto")   as many as it needs, each for its size on the screen
+a.done(collide="convex", hulls=8)   in convex pieces; also "box" "ball" "capsule", which cost a game least. Nanite: Unreal's import turns it on
+from 10,000 triangles by itself.
+```
+a = Asset("SM_WellHead")
+a.add(solid.cyl(.5, .7, at=(0, 0, .35), seg=48).cut(solid.cyl(.38, 2, seg=48)).grooves(every=.14, w=.01), "Stone")
+a.add(solid.box((.09, .09, 1.5), at=(.5, 0, .75), bev=.008).around(2), "Wood")
+a.add(solid.cyl(.05, 1.1, at=(0, 0, 1.35), rot=(0, 90, 0)), "Wood")
+a.add(solid.rope([(0, -.05, 1.35), (0, -.05, .5)], r=.012), "Rope")
+a.add(solid.bolt(.012, .05).move(at=(.56, 0, 1.35), rot=(0, -90, 0)).around(2), "Iron")
+a.done(collide="convex", lods="auto")
+```
+Bridge, hatch, gears, lamp, horn, rune stone: crates/relay-art/recipes/modelling.star.

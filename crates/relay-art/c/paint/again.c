@@ -131,16 +131,14 @@ void *again_memory(size_t size, size_t at) {
     char *p = mem_grow(&m, NULL, &cap, 1, size);
     Mem *in = (Mem *)(void *)(p + at);
     mem_open(in);
-    in->all = m.all;                          // it goes over, and nothing is left to be closed but the lock
-    m.all = NULL;
+    mem_over(in, &m);                         // nothing is left to be closed but the lock
     mem_close(&m);
     return p;
 }
 void again_gone(Mem *in) {
     Mem m;
     mem_open(&m);
-    m.all = in->all;
-    in->all = NULL;
+    mem_over(&m, in);
     mem_close(in);
     mem_close(&m);
 }
@@ -246,7 +244,7 @@ static bool unpack(Painted *p, ShelfRead *r, Ids faces, unsigned threads) {
     Bytes png;
     Png grey;
     Wrong w;
-    if (!SHELF_THAT(r, head) || !SHELF_THAT(r, p->grain) || head[0] > 32768 || head[0] * head[0] != faces.n) return false;
+    if (!SHELF_THAT(r, head) || !SHELF_THAT(r, p->grain) || head[0] > 32768 || head[1] > 1024 || head[0] * head[0] != faces.n) return false;
     p->side = (size_t)head[0]; p->margin = (size_t)head[1]; p->deep = head[2] != 0; p->grained = head[3] != 0;
     if (!next_all(m, r, &p->all) || !next_all(m, r, &p->how) || p->all.n != p->how.n || !SHELF_NEXT(m, r, p->over) || !SHELF_NEXT(m, r, p->shade) || !SHELF_NEXT(m, r, png)) return false;
     if (!png_read(m, png.p, png.n, false, &grey, &w) || grey.kind != PNG_GREY || grey.bits != 8 || grey.px.n != faces.n) return false;

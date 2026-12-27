@@ -1,0 +1,528 @@
+// See figure.h.
+#include "service/figure.h"
+#include "act/act.h"
+#include "dress/swing.h"
+#include "fig/fallen.h"
+#include "fig/fig.h"
+#include "judge/judge.h"
+#include "over/over.h"
+#include "reel/reel.h"
+#include <strings.h>
+
+// service/service.h and view/folder.h, whose words do not stand beside those of a figure.
+Tree *service_fail(Mem *m, const char *how, ...) __attribute__((format(printf, 2, 3)));
+const char *service_inside(Mem *m, const char *root, Text rel, Tree **wrong);
+const char *service_read(Mem *m, const char *path, bool text, Bytes *out);
+const char *service_folder(Mem *m, const char *path);
+const char *service_write(Mem *m, const char *path, const void *p, size_t n);
+NearAsk call_near(Star *s);                                  // call/figure.h
+Figure groom_in_strands(Mem *m, const Figure *f);            // groom/cards.h
+bool is_alpha(uint32_t c);
+bool is_numeric(uint32_t c);                                 // star/text.c
+
+#define WRONG(k, ...) ((k)->wrong = service_fail((k)->m, __VA_ARGS__), NULL)
+/// The most pixels a strip from `film` holds: frames times views times a cell squared.
+static const double FILM_PIXELS = 8000000.;
+
+static const Tree *get(const FigureCall *k, const char *key) { return jot_get(k->req, key); }
+static const char *said(const FigureCall *k, const char *key) { Text t; return jot_word(get(k, key), &t) ? jot_word_of(k->m, t) : NULL; }
+static bool yes(const FigureCall *k, const char *key) { return jot_yes(get(k, key)); }
+/// Texts in a list, or one with commas in it.
+static Words names(const FigureCall *k, const char *key) {
+    const Tree *v = get(k, key);
+    Words o = {0};
+    Text t;
+    if (jot_word(v, &t)) for (size_t i = 0, at = 0; i <= t.n; i++) {
+        if (i < t.n && t.p[i] != ',') continue;
+        PUSH(k->m, o, jot_word_of(k->m, jot_trim((Text){t.p + at, i - at})));
+        at = i + 1;
+    }
+    else if (v->kind == JSON_LIST) for (size_t i = 0; i < v->n; i++) if (jot_word(v->p[i].is, &t)) PUSH(k->m, o, jot_word_of(k->m, t));
+    return o;
+}
+static Floats numbers(const FigureCall *k, const char *key) {
+    const Tree *v = get(k, key);
+    Floats o = {0};
+    double x;
+    if (v->kind == JSON_LIST) for (size_t i = 0; i < v->n; i++) if (jot_f64(v->p[i].is, &x)) PUSH(k->m, o, (float)x);
+    return o;
+}
+static uint64_t count(const FigureCall *k, const char *key, uint64_t or_, uint64_t least_, uint64_t most_) {
+    uint64_t x;
+    if (!jot_u64(get(k, key), &x)) x = or_;
+    return x < least_ ? least_ : x > most_ ? most_ : x;
+}
+
+// ---- where it comes from
+static bool is_file(const char *p) {
+    const size_t n = strlen(p);
+    return n >= 4 && (!strcasecmp(p + n - 4, ".glb") || !strcasecmp(p + n - 4, ".fbx"));
+}
+/// `Path::file_stem`.
+static const char *stem(Mem *m, const char *path) {
+    const char *name = strrchr(path, '/'), *dot;
+    name = name ? name + 1 : path;
+    dot = strrchr(name, '.');
+    return jot_word_of(m, (Text){name, dot && dot != name ? (size_t)(dot - name) : strlen(name)});
+}
+bool service_figure(FigureCall *k, const char *rel, const char *name, const FigWant *want, Figure *out, FigMaps *maps, FigNotes *unmade) {
+    *maps = (FigMaps){0};
+    *unmade = (FigNotes){0};
+    if (!is_file(rel)) return k->made(k->of, rel, name, want, out, maps, unmade, &k->wrong);
+    Bytes b;
+    const char *p = service_inside(k->m, k->root, jot_t(rel), &k->wrong), *why;
+    if (!p) return false;
+    if ((why = service_read(k->own, p, false, &b)) || !fig_read(k->own, b.p, b.n, stem(k->own, p), k->threads, out, &why)) return WRONG(k, "%s: %s", rel, why);
+    return true;
+}
+
+// ---- what is told of it
+static Tree *words(Mem *m, const char *const *p, size_t n) { Tree *l = jot_list(m); for (size_t i = 0; i < n; i++) jot_push(m, l, jot_words(m, jot_t(p[i]))); return l; }
+static Tree *found(Mem *m, const RigFindings *l) {
+    Tree *all = jot_list(m);
+    for (size_t i = 0; i < l->n; i++) {
+        const RigFinding *f = &l->p[i];
+        Tree *o = jot_object(m);
+        jot_set(m, o, "check", jot_words(m, jot_t(f->check)));
+        jot_set(m, o, "severity", jot_words(m, jot_t(f->error ? "error" : "warning")));
+        jot_set(m, o, "message", jot_words(m, jot_t(f->message)));
+        jot_set(m, o, "fix", jot_words(m, jot_t(f->fix)));
+        if (f->of.n) jot_set(m, o, "of", words(m, f->of.p, f->of.n));
+        jot_push(m, all, o);
+    }
+    return all;
+}
+static bool clean(const RigFindings *l) { for (size_t i = 0; i < l->n; i++) if (l->p[i].error) return false; return true; }
+/// All that is wrong in one clip: as it moves, what a viewer sees broken, hair that stands out. `own`: the body without its hair.
+static JudgeMotion judged(Mem *m, const Figure *f, const Figure *own, size_t clip, RigFindings broken, NearAsk near, unsigned threads) {
+    JudgeMotion o = judge_clip(m, own, &AT(f->clips, clip), near, threads);
+    broken_with(m, &o.findings, broken);
+    const RigFindings wild = swing_wild(m, f, clip);
+    for (size_t i = 0; i < wild.n; i++) PUSH(m, o.findings, wild.p[i]);
+    o.ok = clean(&o.findings);
+    return o;
+}
+/// The body and what it wears, for what asks where that is (`Figure::unhaired`).
+static Figure unhaired(Mem *m, const Figure *f) { return f->hairy.n ? groom_in_strands(m, f) : *f; }
+Tree *service_figure_said(FigureCall *k, const Figure *f, bool tree) {
+    Mem *m = k->m, *own = k->own;
+    const NearAsk near = call_near(star_open(own, NULL));
+    RigFindings cloth = {0};
+    RigFindingsList moving = {0};
+    for (size_t i = 0; i < f->cloth.n; i++) {
+        const ClothFindings *l = &f->cloth.p[i].said.findings;
+        for (size_t j = 0; j < l->n; j++) PUSH(own, cloth, ((RigFinding){.check = "cloth", .error = l->p[j].bad, .message = l->p[j].message, .fix = l->p[j].fix}));
+    }
+    RigFindings all = judge_figure(own, f, cloth, k->threads), still = broken_all(own, f, &moving, k->threads);
+    broken_with(own, &all, still);
+    const Figure bare = unhaired(own, f);
+    Tree *clips = jot_list(m), *v = jot_object(m);
+    for (size_t i = 0; i < f->clips.n; i++) {
+        Mem one;
+        mem_open(&one);
+        const JudgeMotion c = judged(&one, f, &bare, i, AT(moving, i), near, k->threads);
+        Tree *o = jot_object(m);
+        jot_set(m, o, "clip", jot_words(m, jot_t(c.clip)));
+        jot_set(m, o, "seconds", jot_real32(m, c.seconds));
+        jot_set(m, o, "fps", jot_real32(m, c.fps));
+        jot_set(m, o, "ok", jot_bool(m, c.ok));
+        if (c.looped) jot_set(m, o, "looped", jot_bool(m, true));
+        if (c.has_speed) jot_set(m, o, "ground_speed", jot_real32(m, c.ground_speed));
+        if (c.has_goes) jot_set(m, o, "goes", jot_reals32(m, c.goes.c, 3));
+        if (c.has_rate) jot_set(m, o, "turn_rate", jot_real32(m, c.turn_rate));
+        if (c.findings.n) jot_set(m, o, "findings", found(m, &c.findings));
+        jot_push(m, clips, o);
+        mem_close(&one);
+    }
+    jot_set(m, v, "figure", jot_words(m, jot_t(f->name)));
+    jot_set(m, v, "bones", jot_whole(m, (int64_t)f->joints.n));
+    jot_set(m, v, "tris", jot_whole(m, (int64_t)faces_of(&f->mesh)));
+    jot_set(m, v, "materials", words(m, f->mats.p, f->mats.n));
+    jot_set(m, v, "rig_ok", jot_bool(m, clean(&all)));
+    jot_set(m, v, "findings", found(m, &all));
+    jot_set(m, v, "clips", clips);
+    Box3 box;
+    if (mesh_box(&f->mesh, &box)) {
+        V3 lo = box.lo, hi = box.hi;
+        for (int i = 0; i < 3; i++) { lo.c[i] = roundf(lo.c[i] * 1e3f) / 1e3f; hi.c[i] = roundf(hi.c[i] * 1e3f) / 1e3f; }
+        jot_set(m, v, "min", jot_reals32(m, lo.c, 3));
+        jot_set(m, v, "max", jot_reals32(m, hi.c, 3));
+    }
+    if (f->morphs.n) {
+        Tree *l = jot_list(m);
+        for (size_t i = 0; i < f->morphs.n; i++) jot_push(m, l, jot_words(m, jot_t(f->morphs.p[i].name)));
+        jot_set(m, v, "face_shapes", l);
+    }
+    const Words owed = taken_owed(own, f), holds = hold_said(own, f);
+    if (owed.n) jot_set(m, v, "credits", words(m, owed.p, owed.n));
+    if (holds.n) jot_set(m, v, "holds", words(m, holds.p, holds.n));
+    if (tree || f->joints.n <= 90) {
+        // Each bone with what it hangs on said once: `spine_01 (pelvis)`.
+        const Pose g = rig_stands(own, f);
+        Tree *l = jot_list(m);
+        for (size_t i = 0; i < f->joints.n; i++) {
+            const Joint *j = &f->joints.p[i];
+            const V3 at = AT(g, i).t;
+            jot_push(m, l, jot_say(m, "%s < %s [%s %s %s]", j->name, j->parent == NO_BONE ? "-" : AT(f->joints, j->parent).name, jot_fix(m, (double)at.c[0], 2), jot_fix(m, (double)at.c[1], 2), jot_fix(m, (double)at.c[2], 2)));
+        }
+        jot_set(m, v, "tree", l);
+    }
+    return v;
+}
+static Tree *motion_said(Mem *m, const JudgeMotion *c) {
+    Tree *v = jot_object(m), *feet = jot_list(m), *busy = jot_list(m), *did = jot_list(m);
+    jot_set(m, v, "clip", jot_words(m, jot_t(c->clip)));
+    jot_set(m, v, "seconds", jot_real32(m, c->seconds));
+    jot_set(m, v, "fps", jot_real32(m, c->fps));
+    jot_set(m, v, "looped", jot_bool(m, c->looped));
+    for (size_t i = 0; i < c->feet.n; i++) {
+        const JudgeFoot *f = &c->feet.p[i];
+        Tree *o = jot_object(m), *l = jot_list(m);
+        for (size_t j = 0; j < f->planted.n; j++) jot_push(m, l, jot_reals32(m, f->planted.p[j].c, 2));
+        jot_set(m, o, "bone", jot_words(m, jot_t(f->bone)));
+        jot_set(m, o, "planted", l);
+        jot_set(m, o, "slide_cm", jot_real32(m, f->slide_cm));
+        jot_push(m, feet, o);
+    }
+    jot_set(m, v, "feet", feet);
+    jot_set(m, v, "travel", jot_reals32(m, c->travel.c, 3));
+    if (c->has_speed) jot_set(m, v, "ground_speed", jot_real32(m, c->ground_speed));
+    if (c->has_goes) jot_set(m, v, "goes", jot_reals32(m, c->goes.c, 3));
+    if (c->has_rate) jot_set(m, v, "turn_rate", jot_real32(m, c->turn_rate));
+    if (c->has_turns) jot_set(m, v, "root_turns", jot_real32(m, c->root_turns));
+    if (c->has_went) jot_set(m, v, "root_goes", jot_real32(m, c->root_went));
+    for (size_t i = 0; i < c->did.n; i++) jot_push(m, did, jot_of(m, &c->did.p[i]));
+    if (did->n) jot_set(m, v, "did", did);
+    for (size_t i = 0; i < c->busiest.n; i++) {
+        Tree *l = jot_list(m);
+        jot_push(m, l, jot_words(m, jot_t(c->busiest.p[i].name)));
+        jot_push(m, l, jot_real32(m, c->busiest.p[i].much));
+        jot_push(m, busy, l);
+    }
+    jot_set(m, v, "busiest", busy);
+    jot_set(m, v, "still", words(m, c->still.p, c->still.n));
+    jot_set(m, v, "ok", jot_bool(m, true));                  // the answer came: this is not the clip's, which is `clip_ok`
+    jot_set(m, v, "findings", found(m, &c->findings));
+    return v;
+}
+Tree *service_events(Mem *m, const Figure *f, size_t clip) {
+    const Events told = watch_events(m, f, &AT(f->clips, clip));
+    Tree *l = jot_list(m);
+    for (size_t i = 0; i < told.n; i++) {
+        const Event *e = &told.p[i];
+        Tree *x = jot_object(m);
+        jot_set(m, x, "name", jot_words(m, jot_t(e->name)));
+        jot_set(m, x, "t", jot_real32(m, e->t));
+        if (e->long_ >= 0.f) jot_set(m, x, "long", jot_real32(m, e->long_));
+        if (e->bone) jot_set(m, x, "bone", jot_words(m, jot_t(e->bone)));
+        jot_push(m, l, x);
+    }
+    return told.n ? l : NULL;
+}
+static Tree *rig(FigureCall *k, const FigWant *want, FigNotes *unmade, bool *folds);
+
+// ---- as much of it as an answer needs (src/want.rs)
+/// What was left out of what an answer was made from is told in it; what is wrong is said by all of it, for some of what is not there may only
+/// not have been made.
+static Tree *enough(FigureCall *k, FigWant want, Tree *(*make)(FigureCall *k, const FigWant *want, FigNotes *unmade, bool *folds)) {
+    FigNotes left = {0};
+    bool folds = false;
+    Tree *v = make(k, &want, &left, &folds);
+    if (!left.n) return v;
+    if (!v) { const FigWant all = {0}; k->wrong = NULL; return make(k, &all, &left, &folds); }
+    const char *l = "";
+    for (size_t i = 0; i < left.n; i++) l = jot_fmt(k->m, "%s%s%s", l, i ? ", " : "", left.p[i]);
+    jot_set(k->m, v, "not_looked_at", jot_say(k->m, "clips %s: not made for this, so not judged; build makes them all%s", l, folds ? ", and may put right what comes through cloth here" : ""));
+    return v;
+}
+/// Clothes are given shapes for deep poses, chosen among all the clips: those of the clip it is in may lack some.
+static bool folded(const Figure *f, const FigNotes *unmade) {
+    const Ids *worn = member_layer(&f->mesh, "worn");
+    if (!unmade->n || !f->clips.n || !worn) return false;
+    for (size_t i = 0; i < worn->n; i++) if (worn->p[i]) return true;
+    return false;
+}
+
+// ---- rig
+static Tree *rig(FigureCall *k, const FigWant *want, FigNotes *unmade, bool *folds) {
+    Mem *m = k->m, *own = k->own;
+    const char *rel = said(k, "path"), *clip = said(k, "clip"), *why;
+    if (!rel) return WRONG(k, "rig needs path: a .glb, an .fbx or a recipe");
+    Figure f;
+    FigMaps maps;
+    if (!service_figure(k, rel, said(k, "figure"), want, &f, &maps, unmade)) return NULL;
+    *folds = folded(&f, unmade);
+    if (!clip) return service_figure_said(k, &f, yes(k, "tree"));
+    const Clip *c;
+    if (!judge_need(own, &f, clip, &c, &why)) return WRONG(k, "%s", why);
+    const NearAsk near = call_near(star_open(own, NULL));
+    const Figure bare = unhaired(own, &f);
+    const JudgeMotion o = judged(own, &f, &bare, (size_t)(c - f.clips.p), broken_one(own, &f, c, k->threads), near, k->threads);
+    Tree *v = motion_said(m, &o);
+    const Words bones = names(k, "bones");
+    const Tree *gaps = get(k, "contacts");
+    if (bones.n || (gaps->kind == JSON_LIST && gaps->n)) {
+        Floats times = numbers(k, "times");
+        if (!times.n && bones.n) for (int i = 0; i < 9; i++) PUSH(own, times, clip_length(c) * (float)i / 8.f);
+        const Text t = jot_text(own, gaps, false);
+        Json asked, track;
+        JsonWrong w;
+        if (!json_read(own, t.p, t.n, &asked, &w)) give_up("what was just written is no JSON");
+        if (!judge_track(own, &f, c, bones, times, &asked, near, &track, &why)) return WRONG(k, "%s", why);
+        jot_set(m, v, "track", jot_of(m, &track));
+    }
+    Tree *told = service_events(m, &f, (size_t)(c - f.clips.p));
+    if (told) jot_set(m, v, "events", told);
+    if (yes(k, "timing")) { const Words t = watch_timing(own, &f, c); jot_set(m, v, "timing", words(m, t.p, t.n)); }
+    jot_set(m, v, "clip_ok", jot_bool(m, o.ok));
+    return v;
+}
+Tree *service_rig(FigureCall *k) {
+    const char *clip = said(k, "clip");
+    return enough(k, (FigWant){.clips = &clip, .many = clip != NULL}, rig);
+}
+
+// ---- film
+/// A name as one of a file.
+static const char *plain(Mem *m, const char *s) {
+    Bytes o = {0};
+    const Text t = jot_t(s);
+    for (size_t at = 0, n; at < t.n; at += n) {
+        const uint32_t c = jot_letter(t, at, &n);
+        if (is_alpha(c) || is_numeric(c) || c == '_' || c == '-') bytes_put(m, &o, t.p + at, n); else PUSH(m, o, (uint8_t)'_');
+    }
+    return jot_word_of(m, (Text){(const char *)o.p, o.n});
+}
+static bool written(FigureCall *k, const char *rel, const Bytes *b) {
+    const char *to = service_inside(k->m, k->root, jot_t(rel), &k->wrong), *why;
+    if (!to) return false;
+    if ((why = service_write(k->m, to, b->p, b->n))) return WRONG(k, "%s: %s", rel, why);
+    return true;
+}
+static Tree *shown(FigureCall *k, const char *name, const char *what, const ViewSheet *sheet) {
+    Mem *m = k->m;
+    const char *out = said(k, "out");
+    const size_t n = out ? strlen(out) : 0;
+    if (out && (n < 4 || strcasecmp(out + n - 4, ".png"))) return WRONG(k, "out is a .png inside the worktree, not %s; an .mp4 with video=true", out);
+    if (!out) out = jot_fmt(m, ".relay-art/views/%s.%s.png", plain(m, name), plain(m, what));
+    const Bytes png = view_png(k->own, sheet, k->threads);
+    if (!written(k, out, &png)) return NULL;
+    Tree *v = jot_object(m);
+    jot_set(m, v, "figure", jot_words(m, jot_t(name)));
+    jot_set(m, v, "clip", jot_words(m, jot_t(what)));
+    jot_set(m, v, "path", jot_words(m, jot_t(out)));
+    jot_set(m, v, "width", jot_whole(m, sheet->wide));
+    jot_set(m, v, "height", jot_whole(m, sheet->high));
+    jot_set(m, v, "tokens", jot_whole(m, view_tokens(sheet->wide, sheet->high)));
+    return v;
+}
+LIST(const uint8_t *, Frames);
+/// The clip whole, at the pace it is played at, as a film; and what is shown of it to an agent.
+static Tree *moving(FigureCall *k, const Figure *f, const Clip *c, ReelAsk ask, float shutter) {
+    Mem *m = k->m, *own = k->own;
+    const float end = clip_length(c);
+    if (ask.views.n > 3) ask.views.n = 3;
+    // No more than what a sheet of them all leaves room for in memory.
+    float fps = end > 8.f ? 15.f : 30.f;
+    size_t n = place((double)roundf(end * fps));
+    n = n < 2 ? 2 : n > 300 ? 300 : n;
+    if (end > 0.f) fps = (float)n / end;
+    ask.times = (Floats){0};
+    for (size_t i = 0; i < n; i++) PUSH(own, ask.times, end * (float)i / (float)n);
+    const uint32_t most_ = (uint32_t)within(floor(sqrt(48e6 / (double)(n * ask.views.n))), 96., 720.), cell = (uint32_t)count(k, "size", 420, 96, 720);
+    ask.cell = cell < most_ ? cell : most_;
+    ask.open = shutter / fps;
+    const ViewSheet sheet = reel_strip(own, f, c, &ask, k->threads);
+    const size_t w = AT(sheet.panes, 0).area[2], h = sheet.panes.p[0].area[3];
+    Frames frames = {0};
+    for (size_t i = 0; i < sheet.panes.n; i++) {
+        const uint32_t *a = sheet.panes.p[i].area;
+        Bytes b = {0};
+        SIZED(own, b, w * h * 3);
+        for (size_t r = 0; r < h; r++) {
+            const uint8_t *row = SPAN(sheet.rgba, ((a[1] + r) * sheet.wide + a[0]) * 4, w * 4);
+            for (size_t x = 0; x < w; x++) for (size_t j = 0; j < 3; j++) b.p[(r * w + x) * 3 + j] = row[x * 4 + j];
+        }
+        PUSH(own, frames, b.p);
+    }
+    const FilmOf film = {.frames = frames.p, .n = frames.n, .size = {w, h}, .fps = fps};
+    const char *room = service_inside(m, k->root, jot_t(".relay-art/views"), &k->wrong), *why, *name = jot_fmt(m, ".relay-art/views/%s.%s", plain(m, f->name), plain(m, c->name)), *out = said(k, "out");
+    if (!room) return NULL;
+    if ((why = service_folder(m, room))) return WRONG(k, "%s: %s", room, why);
+    FilmBy by = k->film;
+    by.of = (void *)(uintptr_t)room;
+    const FilmMade made = film_encode(own, &film, false, &by, k->threads);
+    size_t size[2];
+    const Bytes strip = film_strip(own, &film, 8, 1024, size), png = film_png(own, strip.p, size);
+    const char *path = jot_fmt(m, "%s%s", name, strcmp(made.end, ".png") ? made.end : ".film.png"), *see = jot_fmt(m, "%s.png", name), *tail = path + strlen(path) - 4;
+    if (!written(k, path, &made.bytes) || !written(k, see, &png)) return NULL;
+    if (out) {
+        if (!jot_ends(jot_t(out), tail)) return WRONG(k, "out is a %s file here, not %s%s%s", tail, out, made.note ? ": " : "", made.note ? made.note : "");
+        if (!written(k, out, &made.bytes)) return NULL;
+        path = out;
+    }
+    Tree *v = jot_object(m);
+    jot_set(m, v, "figure", jot_words(m, jot_t(f->name)));
+    jot_set(m, v, "clip", jot_words(m, jot_t(c->name)));
+    jot_set(m, v, "video", jot_words(m, jot_t(path)));
+    jot_set(m, v, "path", jot_words(m, jot_t(see)));
+    jot_set(m, v, "frames", jot_whole(m, (int64_t)n));
+    jot_set(m, v, "fps", jot_real32(m, roundf(fps * 100.f) / 100.f));
+    jot_set(m, v, "seconds", jot_real32(m, end));
+    jot_set(m, v, "width", jot_whole(m, (int64_t)size[0]));
+    jot_set(m, v, "height", jot_whole(m, (int64_t)size[1]));
+    jot_set(m, v, "tokens", jot_whole(m, (int64_t)((size[0] * size[1] + 749) / 750)));
+    if (made.note) jot_set(m, v, "note", jot_words(m, jot_t(made.note)));
+    return v;
+}
+static bool painted(const Tree *v, ReelPaint *out) {
+    static const char *const WAYS[] = {[REEL_MATERIALS] = "materials", [REEL_WEIGHTS] = "weights", [REEL_BONES] = "bones"};
+    Text t;
+    // A name alone, or as serde has it too, one with nothing behind it.
+    if (v->kind == JSON_OBJECT && v->n == 1 && jot_none(v->p[0].is)) t = v->p[0].key;
+    else if (!jot_word(v, &t)) return false;
+    for (int i = 0; i < 3; i++) if (jot_alike(t, jot_t(WAYS[i]))) { *out = (ReelPaint)i; return true; }
+    return false;
+}
+static bool has(const FigureCall *k, const char *key) { for (size_t i = 0; i < k->req->n; i++) if (jot_alike(k->req->p[i].key, jot_t(key))) return true; return false; }
+static bool bone(FigureCall *k, const Figure *f, const char *name, size_t *out) {
+    *out = rig_joint(f, name);
+    return *out != NO_BONE || WRONG(k, "no bone named %s", name);
+}
+static Tree *film(FigureCall *k, const FigWant *want, FigNotes *unmade, bool *folds) {
+    Mem *m = k->m, *own = k->own;
+    const char *rel = said(k, "path"), *clip = said(k, "clip"), *why;
+    if (!rel) return WRONG(k, "film needs path: a .glb, an .fbx or a recipe");
+    Figure f;
+    FigMaps maps;
+    if (!service_figure(k, rel, said(k, "figure"), want, &f, &maps, unmade)) return NULL;
+    *folds = folded(&f, unmade);
+    const bool still = !clip && (!f.clips.n || yes(k, "rest"));
+    const Clip *c = NULL;
+    if (!still && !judge_need(own, &f, clip, &c, &why)) return WRONG(k, "%s", why);
+    ReelAsk ask = {.paint = REEL_MATERIALS, .follow = yes(k, "follow")};
+    if (has(k, "paint") && !painted(get(k, "paint"), &ask.paint)) return WRONG(k, "paint is materials, weights or bones");
+    Words views = names(k, "views");
+    if (!views.n) {
+        static const char *const STILL_[] = {"front", "side", "35"}, *const MOVES[] = {"side", "front"};
+        for (size_t i = 0; i < (still ? 3 : 2); i++) PUSH(own, views, still ? STILL_[i] : MOVES[i]);
+    }
+    for (size_t i = 0; i < views.n; i++) {
+        ReelSight s;
+        if (!reel_sight(views.p[i], &s)) return WRONG(k, "%s: a view is front, side, top, back, solid, or degrees to turn it", views.p[i]);
+        PUSH(own, ask.views, s);
+    }
+    // A bone, or a bone and how much of what is round it.
+    const Tree *near = get(k, "near");
+    if (!jot_none(near)) {
+        const Tree *n = near->kind == JSON_LIST ? jot_at(near, 0) : near;
+        Text t;
+        double r;
+        if (!jot_word(n, &t)) return WRONG(k, "near is a bone, or [bone, metres]: \"hand_r\", [\"head\", 0.25]");
+        if (!bone(k, &f, jot_word_of(m, t), &ask.near)) return NULL;
+        ask.close = true;
+        if (near->kind == JSON_LIST && jot_f64(jot_at(near, 1), &r)) ask.reach = (float)within(r, 0.01, 100.);
+    }
+    Floats times = numbers(k, "times");
+    if (!c) {
+        ask.cell = (uint32_t)count(k, "size", 480, 64, 1400);
+        ask.follow = false;
+        PUSH(own, ask.times, 0.f);
+        const ViewSheet sheet = reel_strip(own, &f, NULL, &ask, k->threads);
+        return shown(k, f.name, "rest", &sheet);
+    }
+    const float end = clip_length(c);
+    // How much of a picture's time the lens is open.
+    const Tree *open = get(k, "shutter");
+    float shutter = 0.f;
+    if (jot_yes(open)) shutter = 0.5f;
+    else if (!jot_none(open) && !jot_no(open)) {
+        double x;
+        if (!jot_f64(open, &x) || !(x >= 0. && x <= 4.)) { const Text t = jot_text(m, open, false); return WRONG(k, "shutter is how much of a frame the lens is open, 0 to 4 (.5 as a film has it), not %.*s", TREE_T(t)); }
+        shutter = (float)x;
+    }
+    if (yes(k, "video")) return moving(k, &f, c, ask, shutter);
+    if (!times.n) {
+        const size_t n = (size_t)count(k, "frames", 8, 1, 32);
+        const Floats part = numbers(k, "between");
+        const float a = part.n == 2 ? part.p[0] : 0.f, b = part.n == 2 ? part.p[1] : end;
+        for (size_t i = 0; i < n; i++) PUSH(own, times, n == 1 ? a : a + (b - a) * (float)i / (float)(n - 1));
+    }
+    if (times.n > 32) times.n = 32;
+    // "hand_r.tip" is the hand and the far end of what it holds.
+    const Words trails = names(k, "trails");
+    for (size_t i = 0; i < trails.n; i++) {
+        size_t n = strlen(trails.p[i]), j;
+        const bool tip = jot_ends(jot_t(trails.p[i]), ".tip");
+        while (jot_ends((Text){trails.p[i], n}, ".tip")) n -= 4;
+        if (!bone(k, &f, jot_word_of(m, (Text){trails.p[i], n}), &j)) return NULL;
+        ReelTip t = {0};
+        if (tip) t.is = watch_tip(own, &f, j, &t.bone, &t.at);
+        PUSH(own, ask.trails, j);
+        PUSH(own, ask.tips, t);
+    }
+    ask.onion = yes(k, "onion");
+    const uint32_t asked = (uint32_t)count(k, "size", 260, 64, 1024);
+    if (ask.views.n > 6) return WRONG(k, "%zu views; a strip shows at most 6", ask.views.n);
+    // At most about 8 million pixels in all, so a strip stays a picture a model can read.
+    const size_t many = (ask.onion ? 1 : times.n) * ask.views.n;
+    const uint32_t side = (uint32_t)sqrt(FILM_PIXELS / (double)(many ? many : 1)), fits = side > 66 ? side - 2 : 64;
+    ask.cell = asked < fits ? asked : fits;
+    ask.times = times;
+    ask.open = shutter / 30.f;
+    const ViewSheet sheet = reel_strip(own, &f, c, &ask, k->threads);
+    Tree *v = shown(k, f.name, c->name, &sheet);
+    if (v && ask.cell < asked) {
+        jot_set(m, v, "size", jot_whole(m, ask.cell));
+        jot_set(m, v, "note", jot_say(m, "each picture is %u px, not %u: so many frames and views at that size would be too large a strip", ask.cell, asked));
+    }
+    return v;
+}
+Tree *service_film(FigureCall *k) {
+    const char *clip = said(k, "clip");
+    return enough(k, (FigWant){.still = !clip && yes(k, "rest"), .clips = &clip, .many = clip != NULL}, film);
+}
+
+// ---- convert
+Tree *service_convert(FigureCall *k) {
+    Mem *m = k->m, *own = k->own;
+    const char *rel = said(k, "path"), *out = said(k, "out"), *why;
+    if (!rel) return WRONG(k, "convert needs path");
+    if (!out || !jot_ends(jot_t(out), ".glb")) return WRONG(k, "convert needs out, a .glb inside the worktree");
+    Figure f;
+    FigMaps maps;
+    FigNotes unmade;
+    const FigWant all = {0};
+    if (!service_figure(k, rel, said(k, "figure"), &all, &f, &maps, &unmade)) return NULL;
+    double x;
+    const float turn = jot_f64(get(k, "turn"), &x) ? (float)x : 0.f, scale = jot_f64(get(k, "scale"), &x) ? (float)x : 1.f;
+    if (scale <= 0.f) return WRONG(k, "scale is more than 0");
+    if (turn != 0.f || scale != 1.f) f = judge_turned(own, &f, turn, scale);
+    const Words keep = names(k, "clips");
+    const Clip *c;
+    for (size_t i = 0; i < keep.n; i++) if (!judge_need(own, &f, keep.p[i], &c, &why)) return WRONG(k, "%s", why);
+    if (keep.n) {
+        Clips some = {0};
+        for (size_t i = 0; i < f.clips.n; i++) for (size_t j = 0; j < keep.n; j++) if (!strcmp(f.clips.p[i].name, keep.p[j])) { PUSH(own, some, f.clips.p[i]); break; }
+        f.clips = some;
+    }
+    const Bytes b = fig_write(own, &f, &maps, true);
+    if (!written(k, out, &b)) return NULL;
+    Tree *v = service_figure_said(k, &f, false);
+    jot_drop(v, "tree");
+    jot_set(m, v, "written", jot_words(m, jot_t(out)));
+    jot_set(m, v, "bytes", jot_whole(m, (int64_t)b.n));
+    return v;
+}
+
+// ---- trace
+static Tree *trace(FigureCall *k, const FigWant *want, FigNotes *unmade, bool *folds) {
+    const Figure *f = NULL;
+    Tree *v = service_traced(k, want, unmade, &f);
+    if (f) *folds = folded(f, unmade);
+    return v;
+}
+Tree *service_trace(FigureCall *k) {
+    const char *clip = said(k, "clip");
+    return enough(k, (FigWant){.still = !clip, .clips = &clip, .many = clip != NULL}, trace);
+}

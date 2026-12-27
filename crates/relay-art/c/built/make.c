@@ -1,0 +1,115 @@
+// A recipe's assets made, each with all that is said of it (built.h): `Engine::make` and `recipe` of src/engine.rs.
+#include "built/built.h"
+
+static bool told(Mem *m, MakeWrong *w, RSpan at, const char *message) { *w = (MakeWrong){at.line, at.col, jot_word_of(m, jot_t(message)), NULL}; return false; }
+bool built_read(MakeTool *t, Mem *m, const char *file, const char *text, size_t n, BuiltRecipe *out, MakeWrong *wrong) {
+    CallWrong w = {0};
+    StarRules rules = star_rules();
+    rules.file = file;
+    *out = (BuiltRecipe){.file = file, .text = {text, n}};
+    if (!call_eval(m, &rules, text, n, &t->help, &out->said, &w)) {
+        told(m, wrong, w.at, jot_word_of(m, w.message));
+        if (w.fix.is) wrong->fix = jot_word_of(m, w.fix.v);
+        return false;
+    }
+    out->recipe = &out->said.recipe;
+    return true;
+}
+bool built_is_piece(const char *name, const char *of) {
+    size_t n = strlen(of), k = 0;
+    if (strncmp(name, of, n) || strncmp(name + n, "_S", 2)) return false;
+    for (name += n + 2; *name; name++, k++) if (*name < '0' || *name > '9') return false;
+    return k >= 2;
+}
+
+typedef struct { const RAssetRecipe *a; size_t index; const Built *b; bool cached; double ms; Why why; RSpan at; } One;
+LIST(One, Ones);
+typedef struct { MakeTool *t; Mem *m; const BuiltRecipe *r; const char *root; MakeNeeds *needs; const BuiltHow *how; Ones *all; const Ids *which; unsigned each; } Job1;
+static void make_some(void *of, size_t from, size_t to) {
+    Job1 *w = of;
+    for (size_t k = from; k < to; k++) {
+        One *o = &AT(*w->all, AT(*w->which, k));
+        if (w->how && w->how->go_on && !w->how->go_on(w->how->of)) { o->why = "it was stopped"; o->at = o->a->span; continue; }
+        double begun = make_now();
+        ShelfKey key = {{0}};
+        Mem own;
+        mem_open(&own);
+        // What is kept is looked for first, in memory and on the shelf: nothing need be made, in whatever process.
+        const BuiltHow *how = w->how;
+        if (w->t->shelf.dir || (how && how->had)) {
+            Bytes there;
+            Built *b = NEW(w->m, Built, {0});
+            RStuffs stuffs = stuff_worn(w->m, o->a->name, o->a->texture, &o->a->stuffs);
+            built_key(&own, o->a, &w->needs->files, key.b);
+            key = shelf_key_with(&key, stuffs.n ? "stuffs" : "", stuffs.n ? 6 : 0);
+            for (size_t i = 0; i < stuffs.n; i++) { JsonOut j = json_out(&own, false); recipe_json(&j, recipe_way_RStuff(), &stuffs.p[i]); key = shelf_key_with(&key, j.to.p, j.to.n); }
+            bool had = how && how->had && how->had(how->of, &own, key.b, &there);
+            if ((had || (w->t->shelf.dir && shelf_get(&own, &w->t->shelf, "whole", &key, &there))) && built_back(w->m, there.p, there.n, &stuffs, w->t->threads, b)) {
+                o->b = b;
+                o->cached = true;
+                if (!had && how && how->keep) how->keep(how->of, key.b, &there);
+            }
+        }
+        if (!o->b) {
+            uint64_t said = how && how->begins ? how->begins(how->of, jot_word_of(w->m, o->a->name)) : 0;
+            o->b = w->how && w->how->worker ? built_apart(w->t, w->m, w->r, w->root, o->a, o->index, w->each, w->how, &o->at, &o->why) : built_asset(w->t, w->m, o->a, w->needs, &o->at, &o->why);
+            if (how && how->ends) how->ends(how->of, said);
+            bool worth = w->t->shelf.dir && (make_now() - begun) * 1e3 >= w->t->shelf.worth;
+            if (o->b && (worth || (how && how->keep))) {
+                Bytes b = {0};
+                built_write(&own, &b, o->b);
+                if (worth && b.n <= SHELF_MOST) shelf_put(&w->t->shelf, "whole", &key, &b);
+                if (how && how->keep) how->keep(how->of, key.b, &b);
+            }
+        }
+        mem_close(&own);
+        o->ms = (make_now() - begun) * 1e3;
+    }
+}
+static const One *bad(const Ones *l) { for (size_t i = 0; i < l->n; i++) if (l->p[i].why) return &l->p[i]; return NULL; }
+
+bool built_make(MakeTool *t, Mem *m, const BuiltRecipe *r, const char *root, const char *const *only, size_t many, const BuiltHow *how, BuiltOnes *out, MakeWrong *wrong) {
+    MakeNeeds needs;
+    Ones all = {0};
+    Ids plain = {0}, painted = {0};
+    RSpan at = {0};
+    *out = (BuiltOnes){0};
+    *wrong = (MakeWrong){0};
+    for (size_t i = 0; i < r->recipe->assets.n; i++) {
+        const RAssetRecipe *a = &r->recipe->assets.p[i];
+        const char *name = jot_word_of(m, a->name);
+        bool is = !many;
+        for (size_t k = 0; k < many; k++) is |= !strcmp(only[k], name) || built_is_piece(only[k], name);
+        if (!a->done || !is) continue;
+        if (a->texture) PUSH(m, painted, (uint32_t)all.n); else PUSH(m, plain, (uint32_t)all.n);
+        PUSH(m, all, (One){.a = a, .index = i});
+    }
+    make_needs(&needs, t, t->threads);
+    Why unread = make_files(m, root, &r->recipe->files, &needs.files, &at);
+    if (unread) { make_needs_done(&needs); return told(m, wrong, at, unread); }
+    make_cloths(&needs, &r->said);
+    Job1 job = {t, m, r, root, &needs, how, &all, &plain, t->threads};
+    // Side by side where there are more of them than threads; a few are made one after another, each on all threads.
+    if (plain.n > t->threads) { job.each = 1; share(plain.n, 1, t->threads, make_some, &job); job.each = t->threads; }
+    else for (size_t i = 0; i < plain.n && !bad(&all); i++) make_some(&job, i, i + 1);
+    // Painted ones take a lot of memory: one by one.
+    job.which = &painted;
+    for (size_t i = 0; i < painted.n && !bad(&all); i++) make_some(&job, i, i + 1);
+    make_needs_done(&needs);
+    const One *no = bad(&all);
+    if (no) return told(m, wrong, no->at, no->why);
+    for (size_t i = 0; i < all.n; i++) {
+        const One *o = &all.p[i];
+        size_t parts = o->a->parts.n;
+        for (size_t k = 0; k <= o->b->pieces.n; k++) {
+            BuiltOne one = {.name = o->b->name, .built = o->b, .recipe = o->a, .cached = o->cached, .made = o->cached ? 0 : parts, .kept = o->cached ? parts : 0, .ms = o->ms};
+            if (k) one = (BuiltOne){.name = o->b->pieces.p[k - 1].is->name, .built = o->b->pieces.p[k - 1].is, .cached = o->cached, .is_piece = true, .at = o->b->pieces.p[k - 1].at};
+            bool is = !many;
+            for (size_t w = 0; w < many; w++) is |= !strcmp(only[w], one.name) || built_is_piece(one.name, only[w]);
+            if (is) PUSH(m, *out, one);
+        }
+    }
+    return true;
+}
+const BuiltFar *built_far(const Built *b, size_t *n) { *n = b->far.n; return b->far.p; }
+size_t built_size(void) { return sizeof(BuiltRecipe); }

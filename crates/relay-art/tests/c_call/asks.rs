@@ -128,8 +128,9 @@ pub fn views(f: Call) {
     t.done("view");
 }
 /// The repository's own recipes: every `render(..)` of each, small, and a few of its assets on their own. What the C cannot make yet says so.
+/// RECIPE=wood.star: only that one, as all of them in one process take more than 8 GB.
 pub fn recipes(f: Call) {
-    let all: Vec<(String, String)> = std::fs::read_dir("recipes").unwrap().filter_map(|x| { let p = x.unwrap().path(); let n = p.file_name()?.to_str()?.to_string(); n.ends_with(".star").then(|| (n, std::fs::read_to_string(&p).unwrap())) }).collect();
+    let all: Vec<(String, String)> = std::fs::read_dir("recipes").unwrap().filter_map(|x| { let p = x.unwrap().path(); let n = p.file_name()?.to_str()?.to_string(); (n.ends_with(".star") && std::env::var("RECIPE").map_or(true, |r| r == n)).then(|| (n, std::fs::read_to_string(&p).unwrap())) }).collect();
     let mut t = Two::new("recipes", &all.iter().map(|x| (x.0.as_str(), x.1.as_str())).collect::<Vec<_>>());
     let (e, mut not) = (relay_art::engine::Engine::default(), Vec::new());
     for (name, text) in &all {

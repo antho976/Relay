@@ -244,14 +244,36 @@ static void spoil(const char *path, uint32_t *r) {
 static void gone(const char *path, uint32_t *r) { (void)r; if (unlink(path)) SAY("not gone\n"); }
 static const char *folder(char to[64]) { strcpy(to, "/tmp/relay-art-paint-XXXXXX"); if (!mkdtemp(to)) SAY("no folder\n"); return to; }
 static void folder_gone(const char *dir) {
-    static const char *const KIND[4] = {"baked", "probes", "painted", "maps"};
+    static const char *const KIND[5] = {"baked", "probes", "painted", "maps", "own"};
     char path[128];
     each_file(dir, gone, NULL);
-    for (int i = 0; i < 4; i++) { snprintf(path, sizeof path, "%s/%s", dir, KIND[i]); (void)!rmdir(path); }
+    for (int i = 0; i < 5; i++) { snprintf(path, sizeof path, "%s/%s", dir, KIND[i]); (void)!rmdir(path); }
     if (rmdir(dir)) SAY("the folder is not empty\n");
 }
 
+/// A line put on a thing hundreds of metres large: so far out a hair more is no more, and a ray met the same face for ever.
+static void far_out(void) {
+    static const uint8_t SIDE[12][3] = {{0, 2, 1}, {1, 2, 3}, {4, 5, 6}, {5, 7, 6}, {0, 1, 4}, {1, 5, 4}, {2, 6, 3}, {3, 6, 7}, {0, 4, 2}, {2, 4, 6}, {1, 3, 5}, {3, 7, 5}};
+    Mem m;
+    mem_open(&m);
+    Tri3s tris = {0};
+    for (int i = 0; i < 12; i++) { Tri3 t; for (int k = 0; k < 3; k++) { int c = SIDE[i][k]; t.p[k] = v3(c & 1 ? .3f : -1000.7f, c & 2 ? .7f : -1000.9f, c & 4 ? .1f : -1000.3f); } PUSH(&m, tris, t); }
+    Bvh b = bvh_new(&m, tris, 1);
+    uint32_t r = 3;
+    alarm(60);
+    for (int i = 0; i < 40; i++) {
+        Strand of = {0};
+        for (int k = 0; k < 2; k++) { On o = {.out = true}; for (int c = 0; c < 3; c++) { o.at.c[c] = (double)(next(&r) % 100) * 0.1 - 1000.; o.dir.c[c] = (double)(next(&r) % 100 + 50) * 0.01; } PUSH(&m, of, o); }
+        PaintWay way = {0};
+        PUSH(&m, way.of, of);
+        if (!way_laid(&m, &way, &b, NULL).segs.n) SAY("no line on what is large\n");
+    }
+    alarm(0);
+    mem_close(&m);
+}
+
 static void all(void) {
+    far_out();
     uint64_t sum = 0;
     char dir[64];
     folder(dir);
@@ -294,9 +316,27 @@ static void all(void) {
         sum = hashed(hashed(hashed(sum, &one, 8), &two, 8), &(uint64_t){hash_maps(1, &a)}, 8);
         mem_close(&m);
     }
+    {
+        // More fields that ask for rays than any recipe of ours: a coat each, all of another width.
+        Mem m;
+        mem_open(&m);
+        Mesh low = model(&m, 2, 6, 0.f);
+        Lot l = {&m, 5, false};
+        Sheet t = sheet(&l, 64);
+        for (int i = 0; i < 70; i++) { Fields f = {0}; PUSH(&m, f, ((Field){.is = F_EDGE, .a = 0.002 + i * 1e-4})); PUSH(&m, t.mats.p[0].coats, ((Coat){.color = {.is = PAINT_ONE, .one = d3(0.1, i / 70., 0.3)}, .mask = f.p})); }
+        if (painted(&low, NULL, 0, &t, NULL, 1, NULL) != painted(&low, NULL, 0, &t, NULL, 8, NULL)) SAY("seventy edges: another picture on eight threads\n");
+        mem_close(&m);
+    }
+    // A folder with somebody's own files in it: `--kept` takes any.
+    static const char *const OWN[5] = {"holiday.jpg", "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef.glb", "maps/mine.png", "own/model.blend", "own/0123456789abcdef-short"};
+    char path[200];
+    snprintf(path, sizeof path, "%s/own", dir);
+    mkdir(path, 0777);
+    for (int i = 0; i < 5; i++) { Wrong w; snprintf(path, sizeof path, "%s/%s", dir, OWN[i]); if (!file_save(path, "mine", 4, &w)) SAY("%s\n", w.why); }
     uint64_t freed;
     size_t n = shelf_trim(dir, 0, &freed);
     if (!n || !freed || shelf_trim(dir, 0, &freed)) SAY("the folder was not trimmed\n");
+    for (int i = 0; i < 5; i++) { snprintf(path, sizeof path, "%s/%s", dir, OWN[i]); if (access(path, F_OK)) SAY("somebody's own %s was deleted\n", OWN[i]); }
     folder_gone(dir);
     printf("all the same: %016llx\n", (unsigned long long)sum);
 }

@@ -5,6 +5,7 @@
 //   Tile *t = laid_tile(&mem, &color, &normal, &orm, false);
 //   material.cover = laid_cover(&mem, &said, tiles, n);     material.water = laid_water(&mem, &said, ripples, white);
 #pragma once
+#include "gpu/lists.h"
 #include "recipe/recipe.h"
 #include "render/material.h"
 
@@ -15,6 +16,10 @@ LIST(TileDot, TileDots);
 enum { TILE_LEVELS = 34 };
 typedef struct { size_t levels, side[TILE_LEVELS]; TileDots px[TILE_LEVELS]; } Tile;
 typedef struct { float c[7]; } TileAt;
+/// What the graphics card is told of a cover and of water (gpu/gpu.h); it looks into them. False: they are none of those made here.
+bool laid_cover_told(Mem *mem, const Cover *c, GpuCover *out);
+bool laid_water_told(Mem *mem, const Water *w, GpuWater *out);
+GpuTile laid_tile_told(Mem *mem, const Tile *t);
 /// `color` is square. `normal` and `orm` may be null, and are left out where they are not as large. `holes`: how open it lies is how much
 /// of it there is, its picture's alpha.
 Tile *laid_tile(Mem *mem, const Picture *color, const Picture *normal, const Picture *orm, bool holes);

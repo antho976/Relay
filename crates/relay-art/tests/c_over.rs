@@ -125,6 +125,9 @@ fn crossings() {
 fn hangs() {
     let (mut r, mut said, mut n) = (Rng(48), Default::default(), 0);
     for (what, f) in dressed() { n += both::hangs(what, f, &mut r, times(2), &mut said) }
+    let on: Vec<_> = dressed().iter().filter_map(|(what, f)| Some((format!("one on another: {what}"), both::hung_on(f)?))).collect();
+    for (what, f) in &on { n += both::hangs(what, f, &mut r, times(3), &mut said) }
+    assert!(!on.is_empty(), "nothing hangs on another");
     println!("hangs: {n} the same, {said:?}");
     assert!(n > 100);
 }

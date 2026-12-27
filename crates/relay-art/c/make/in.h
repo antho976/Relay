@@ -37,6 +37,7 @@ struct MakeTool {
     Fonts fonts;
     MakeTurns turns;
     WorldKept grown;                     // the lands and castles asked for last, whose parts are asked for one by one
+    void *levels;                        // the last levels (level/made.h)
     // Shown each asset as it is finished, before its files are written; NULL for nobody. By several threads at once, one asset each; the mesh
     // is there only for the call. With it nothing is taken from the shelf, as only files lie there.
     void (*seen)(void *of, const Mesh *finished, const RAssetRecipe *a);
@@ -56,6 +57,7 @@ typedef struct { MakeTool *tool; Mem mem; struct MakeCrafts *crafts; struct Make
 /// `n` stays where it is as long as anything is made by it.
 void make_needs(MakeNeeds *n, MakeTool *t, unsigned threads);
 void make_needs_done(MakeNeeds *n);
+WorldNeeds make_world(MakeNeeds *n, unsigned threads);           // what a world grown for it asks
 /// Cloth, and bodies it falls on, for `said`'s assets and figures (figure.c); not before `n` has its files.
 void make_cloths(MakeNeeds *n, const CallStore *said);
 void make_cloths_done(MakeNeeds *n);
@@ -80,6 +82,8 @@ void make_vehicles(Star *s);
 void make_water(Star *s, const RWater *told, Text name, bool falls, RSpan span);
 bool make_made(Star *s, RSpan *at, Text *why);
 StuffGuess make_guess(void *of, Text name);                      // src/render/material.rs, `by_name`
+float make_guess_soft(Text name);                               // how far light goes in it, metres: skin
+bool make_guess_water(Text name);                               // whether the glass of that name bends light as water does
 
 // ---- sheet.c: a.texture(..) as what paints has it
 Sheet make_sheet(Mem *m, const RTexture *t, const StuffKit *kit);

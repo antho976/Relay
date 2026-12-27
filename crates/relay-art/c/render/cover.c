@@ -304,3 +304,27 @@ Cover *laid_cover(Mem *mem, const RCover *of, const Tile *const *tiles, size_t n
     *c = (Cover){l, of->along, lies};
     return c;
 }
+
+GpuTile laid_tile_told(Mem *mem, const Tile *t) {
+    LIST(const uint8_t *, Sides);
+    Sides px = {0};
+    for (size_t i = 0; i < t->levels; i++) PUSH(mem, px, SPOT(t->px, i).p[0].c);
+    return (GpuTile){t->levels, t->side, px.p};
+}
+bool laid_cover_told(Mem *mem, const Cover *c, GpuCover *out) {
+    if (c->lies != lies) return false;
+    const Laying *l = c->of;
+    const RCover *r = l->of;
+    LIST(GpuCoat, Coats);
+    Coats coats = {0};
+    for (size_t i = 0; i < l->open.n; i++) {
+        const RCoat *k = &AT(r->coats, i);
+        GpuCoat a = {.tile = laid_tile_told(mem, l->tiles[i]), .high = k->height.is, .metres = k->metres, .up = {k->up.c[0], k->up.c[1]}, .share = k->share, .patch = k->patch, .ragged = k->ragged, .low = k->low, .bed = k->bed, .path = k->path, .dry = k->dry, .far = k->far, .open = AT(l->open, i)};
+        if (a.high) memcpy(a.height, k->height.v.c, sizeof a.height);
+        memcpy(a.mean, k->mean.c, sizeof a.mean);
+        PUSH(mem, coats, a);
+    }
+    *out = (GpuCover){.seed = r->seed, .along = r->along, .is_wet = r->wet.is, .wide = l->wide, .bands = r->bands, .band = r->band, .streaks = r->streaks, .uneven = r->uneven, .wear = r->wear, .dirt = r->dirt,
+        .wet = r->wet.is ? r->wet.v : 0., .stain = {r->stain.c[0], r->stain.c[1], r->stain.c[2]}, .rain = r->rain.is ? r->rain.v : 0., .coats = coats.p, .n = coats.n};
+    return true;
+}

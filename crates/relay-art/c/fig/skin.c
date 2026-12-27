@@ -244,8 +244,10 @@ static RHideMarks *ready(Mem *m, const HideMarks *is, const uint8_t key[32]) {
 }
 
 bool fig_painted(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, FigMaps *maps, RSpan *at, const char **why) {
-    const RTexture *t = r->texture; High high = {0}; uint32_t own = 1, px = t->quick.is && t->quick.v < t->size ? t->quick.v : t->size; double shade = r->done && r->done->ao > 0. ? r->done->ao : 0.1;
-    bool is_person = !t->light && !t->plain && r->human && px >= 2048;
+    RTexture small = *r->texture; const RTexture *t = &small; High high = {0}; uint32_t own = 1;
+    if ((t->quick.is || t->shown.is) && n->paint) { FigNotes had = {0}; for (size_t i = 0; i < f->mats.n; i++) PUSH(m, had, f->mats.p[i]); n->paint->sized(n->paint->of, m, &small, &f->mesh, &had); }
+    double shade = r->done && r->done->ao > 0. ? r->done->ao : 0.1;
+    bool is_person = !t->light && !t->plain && r->human && t->size >= 2048;
     *at = t->span;
     if (!n->paint) { *why = FIG_LATER "texture() on a figure"; return false; }
     bool sculpted = false;

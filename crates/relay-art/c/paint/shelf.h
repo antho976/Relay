@@ -24,8 +24,8 @@ uint64_t shelf_build(void);
 bool shelf_get(Mem *m, const Shelf *s, const char *kind, const ShelfKey *key, Bytes *out);
 /// Writes it down, or does not: that is no matter but of time. Every so often the folder is trimmed after.
 void shelf_put(Shelf *s, const char *kind, const ShelfKey *key, const Bytes *b);
-/// Holds a folder within `cap` bytes, what was used longest ago gone first, and the `.glb` files earlier versions left at its top. How many
-/// files went, and how many bytes.
+/// Holds what `shelf_put` wrote in a folder within `cap` bytes, what was used longest ago gone first; what else lies there is not counted
+/// and stays. How many files went, and how many bytes.
 size_t shelf_trim(const char *dir, uint64_t cap, uint64_t *freed);
 
 // ---- lists as bytes, each with its length before it
