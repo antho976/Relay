@@ -2,8 +2,8 @@
 // `eval` of src/lib.rs, which runs a recipe into what it said (recipe/recipe.h). No geometry is made here: a call reads what it is
 // given, says in words what is wrong with it, and writes down the rest.
 //
-//   RRecipe said; CallWrong wrong;
-//   if (!call_eval(&mem, "room.star", text, n, NULL, &said, &wrong)) .. wrong.at.line, wrong.message ..
+//   CallStore said; CallWrong wrong;                                    // the file's name is in `rules`
+//   if (!call_eval(&mem, &rules, text, n, &help, &said, &wrong)) .. wrong.at.line, wrong.message ..; else said.recipe
 //
 // What is not here yet: a call whose C is still to come ends the recipe with CALL_LATER and its name. What a call asks of parts whose
 // C is made elsewhere is handed in (`CallHelp`); one that is NULL ends the recipe the same way.
@@ -69,15 +69,17 @@ typedef struct {
     void (*coated)(Star *s, const RVehicleSpec *of, CallCoated *out);               // vehicle/coat.rs
 } CallHelp;
 
-/// What a recipe has said by the time its last line ran; `call_eval` settles it (src/lib.rs, after the run).
+/// What a recipe has said by the time its last line ran.
 typedef struct { Mem *m; Text file; RRecipe recipe; RStuffs stuffs; const CallHelp *help; Star *run; } CallStore;
 
 /// Runs a recipe's text and keeps what it said, not settled yet. False: `wrong` says why, and `said` holds what came before.
 bool call_run(Mem *m, const StarRules *rules, const char *text, size_t n, const CallHelp *help, CallStore *said, CallWrong *wrong);
 
 /// What the whole of it settles (src/lib.rs `eval`, after the run): what every material is of that nobody said, and what is odd. Once, on what
-/// call_run gave, while its `Mem` is open. What needs a figure or a place, which no call makes yet, is not in it.
+/// call_run gave, while its `Mem` is open. What needs a figure that wears something, or a place, which no call makes yet, is not in it.
 bool call_settle(CallStore *said, CallWrong *wrong);
+/// Both: `eval` of src/lib.rs.
+bool call_eval(Mem *m, const StarRules *rules, const char *text, size_t n, const CallHelp *help, CallStore *said, CallWrong *wrong);
 
 /// For who answers a call of CallHelp in the words of `{:?}`.
 bool call_read(Star *s, const Way *w, Text from, void *out);

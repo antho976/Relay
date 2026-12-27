@@ -97,5 +97,9 @@ bool call_settle(CallStore *said, CallWrong *wrong) {
     return ok;
 }
 
+bool call_eval(Mem *m, const StarRules *rules, const char *text, size_t n, const CallHelp *help, CallStore *said, CallWrong *wrong) {
+    return call_run(m, rules, text, n, help, said, wrong) && call_settle(said, wrong);
+}
+
 /// Any thing of a recipe as JSON, for who holds two against each other.
 Text call_json_text(Mem *m, const Way *w, const void *of) { JsonOut o = json_out(m, false); recipe_json(&o, w, of); return (Text){(const char *)o.to.p, o.to.n}; }

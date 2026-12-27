@@ -253,3 +253,10 @@ for i, w in enumerate(["bar", "inn", "cafe", "motel"]):
     a.add(world.sign(word=w), mats={m: own if m in ("Letters", "Glow", "Neon", "Tubes") else m for m in world.sign(word=w).mats()})
     print(world.sign(word=w).mats())
 a.done()
+=====
+# What moves is no figure that wears something.
+m = physics.sim("AN_Fall")
+d = Asset("SM_Drum"); d.add(solid.cyl(.3, .9), "Steel"); d.done()
+material("Steel", coat=.4)
+material("AN_Fall", rough=.4)
+v = Asset("SM_Car"); v.add(forge.vehicle("car")); v.done()
