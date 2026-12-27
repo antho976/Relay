@@ -566,7 +566,9 @@ fn what_a_game_gets() {
     let mut sum = 0;
     let mut kept = Kept::new();
     let kinds = ["orb", "beam", "lightning", "stream", "ring", "trail", "aura", "shield", "flame", "leaves", "petals", "feathers", "ash", "snow", "rain", "dust", "splash", "water"];
-    for (i, k) in kinds.iter().enumerate() {
+    let only = std::env::var("ONLY").unwrap_or_default();
+    for (i, k) in kinds.iter().enumerate().filter(|(_, k)| only.is_empty() || only.split(',').any(|o| o == **k)) {
+        let now = std::time::Instant::now();
         sum += written(json!({"kind": k}), "SM_It", (i % 2 == 0).then_some(&mut kept), if i % 3 == 0 { 1 } else { 8 });
         let mut v = json!({"kind": k, "seed": 40 + i, "mood": "wild", "color": "arcane"});
         for (o, x) in match *k {
@@ -581,7 +583,10 @@ fn what_a_game_gets() {
             "splash" => vec![("size", json!(2)), ("rings", json!(0))],
             _ => vec![("at", json!([0, 0, 1])), ("wide", json!(2.5)), ("many", json!(4)), ("wind", json!([1, 2, 0]))],
         } { v[o] = x }
+        // What the wind carries has colours of its own, and some kinds have no mood.
+        for o in ["color", "mood"] { if FxAsk::read(&v, "It").is_err() { v.as_object_mut().unwrap().remove(o); } }
         sum += written(v, "It's \"é\"", None, 8);
+        println!("{k}: {:.0?}", now.elapsed());
     }
     println!("{} million bytes of files alike", sum / 1_000_000);
 }
@@ -660,3 +665,137 @@ fn where_a_fire_sits() {
     println!("{n} seats and {tops} tops alike");
 }
 fn all_(a: &[f32], b: &[f32], what: &str) { all(a, b, &|| what.into()) }
+
+/// Each effect of the repository's recipes, as a picture has it.
+#[test]
+fn effects_of_recipes() {
+    let (mut n, mut all) = (Count::default(), 0);
+    let mut files: Vec<_> = std::fs::read_dir("recipes").unwrap().flatten().map(|f| f.path()).filter(|p| p.extension().is_some_and(|e| e == "star")).collect();
+    files.sort();
+    for f in files {
+        let file = f.file_name().unwrap().to_string_lossy().to_string();
+        let Ok(r) = relay_art::eval(&file, &std::fs::read_to_string(&f).unwrap()) else { continue };
+        for (i, e) in r.effects.iter().enumerate() {
+            let v = Value::Object(e.ask.clone());
+            if !asks(&v.to_string(), &e.name) { continue }
+            for (j, time) in [0.4f32, 1.37].into_iter().enumerate() {
+                let a = FxAsk::read(&v, &e.name).unwrap();
+                let two = matches!(a.kind, relay_art::fx::Kind::Beam | relay_art::fx::Kind::Lightning | relay_art::fx::Kind::Stream | relay_art::fx::Kind::Trail | relay_art::fx::Kind::Water);
+                let places = if two { vec![[-0.9, 0.1, 1.6], [0.8, -0.2, 0.6]] } else { vec![[0.1, -0.05, 1.]] };
+                let trail = matches!(a.kind, relay_art::fx::Kind::Trail);
+                case(&Case { time, open: 0., here: heres(&places, 1, [0.; 3], if trail { 9 } else { 0 }, false), body: vec![], eye: eye([0.4, -4., 1.9], [0., 0., 0.9], false, 0.), across: 480, exposure: 1., film: j == 1, ask: a }, &format!("{file} {i} {}", e.name), &mut n);
+            }
+            all += 1;
+        }
+    }
+    println!("{all} effects of recipes, {} numbers and {} rays alike", n.numbers, n.rays);
+    assert!(all > 0);
+}
+
+#[repr(C)] #[derive(Clone, Copy)] struct CMade { color: V3, rough: f32, metal: f32, glow: V3, n: V3, dull: f32 }
+#[repr(C)] #[derive(Clone, Copy)] struct MayF { is: bool, x: f32 }
+#[repr(C)] #[derive(Clone, Copy)] struct MayV { is: bool, at: V3 }
+#[repr(C)] #[derive(Clone, Copy)]
+struct CSmokeAsk { from: CSpot, kind: *const c_char, size: MayF, much: f32, color: MayV, burns: bool, fire: [V3; 2], glow: f32, wind: [f32; 2], time: MayF, seed: u32, solid: bool, round: MayF, pace: f32, comes: f32 }
+extern "C" {
+    fn fx_char_on(c: *const CChar, at: V3f, n: V3f, of: u32, color: V3f, rough: f32, metal: f32, whole: bool, out: *mut CMade) -> bool;
+    fn fx_of_name(name: Text) -> u32;
+    fn fx_tiles(out: *mut [u64; 4]);
+    fn fx_of_tile(t: *const [u64; 4], n: u8) -> u32;
+    fn fx_blast_cloud(a: *const CAsk, under: V3f) -> CSmokeAsk;
+}
+#[test]
+fn what_a_fire_does_to_things() {
+    use relay_art::fx::char::{self, Char, Stuff};
+    let mut t = [0u64; 4];
+    unsafe { fx_tiles(&mut t) };
+    assert_eq!(t, char::tiles());
+    for n in 0..=255u8 { assert_eq!(char::of_tile(n) as u32, unsafe { fx_of_tile(&t, n) }, "tile {n}") }
+    let names = ["Iron", "WROUGHT IRON", "steel_dark", "Golden Oak", "oak", "Bark^", "Log", "linen rag", "Silver", "silverware", "Wolle", "Stein", "", "É", "Straw", "wool", "canvas", "rope", "Timber", "Plank", "Wood_7c2a24", "Leather", "paper", "İron", "ſilver", "brasS", "bronze age", "SM_Twig", "cloth", "Fabric"];
+    for n in names { assert_eq!(char::of_name(n) as u32, unsafe { fx_of_name(Text { p: n.as_ptr().cast(), n: n.len() }) }, "{n}") }
+    let (mut n, mut met) = (0, 0);
+    for i in 0..400u32 {
+        let u = |k: u32| luck(61, i, k);
+        let c = Char { foot: [u(0) - 0.5, u(1) - 0.5, u(2) * 0.4], round: 0.05 + u(3), high: 0.1 + 2. * u(4), block: 0.01 + 0.1 * u(5), seed: if i % 5 == 0 { u32::MAX - i } else { i * 77 }, breath: u(6), ramp: [0, 1, 2].map(|k| [u(10 + k), u(13 + k), u(16 + k)]), by: 3. * u(7) };
+        let q = CChar { foot: c.foot, round: c.round, high: c.high, block: c.block, seed: c.seed, breath: c.breath, ramp: c.ramp, by: c.by };
+        for j in 0..2500u32 {
+            let v = |k: u32| luck(i ^ 0x5151, j, k);
+            let at = [c.foot[0] + (v(0) - 0.5) * 5. * c.round, c.foot[1] + (v(1) - 0.5) * 5. * c.round, c.foot[2] + (v(2) * 2.6 - 1.2) * if j % 2 == 0 { c.high } else { c.round }];
+            let (w, of, whole) = (if j % 7 == 0 { [0., 0., 1.] } else { way(i, j, 3) }, j as usize % 4, j % 5 == 0);
+            let (color, rough, metal) = ([v(4), v(5), v(6)], v(7), if j % 3 == 0 { 0. } else { v(8) });
+            let r = c.on(at, w, [Stuff::Other, Stuff::Wood, Stuff::Cloth, Stuff::Metal][of], color, rough, metal, whole);
+            let mut m = CMade { color: [0.; 3], rough: 0., metal: 0., glow: [0.; 3], n: [0.; 3], dull: 0. };
+            let is = unsafe { fx_char_on(&q, V3f(at), V3f(w), of as u32, V3f(color), rough, metal, whole, &mut m) };
+            assert_eq!(r.is_some(), is, "{c:?} at {at:?}");
+            n += 1;
+            let Some(r) = r else { continue };
+            met += 1;
+            let b = |c: V3, r: f32, m: f32, g: V3, n: V3, d: f32| [c, [r, m, d], g, n].concat().iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+            assert_eq!(b(r.color, r.rough, r.metal, r.glow, r.n, r.dull), b(m.color, m.rough, m.metal, m.glow, m.n, m.dull), "{c:?} at {at:?} facing {w:?}, {of} {color:?} {rough} {metal} {whole}");
+        }
+    }
+    println!("{n} places at a fire, {met} of them charred by it, alike");
+}
+#[test]
+fn an_explosions_cloud() {
+    for i in 0..500u32 {
+        let u = |k: u32| luck(62, i, k);
+        let mut v = json!({"kind": "explosion", "size": 0.2 + 5. * u(0), "seed": i, "smoke": 2. * u(1), "wind": [3. * u(2) - 1., 2. * u(3) - 1., 0], "time": 4. * u(4), "glow": 3. * u(5)});
+        if i % 3 == 0 { v["at"] = json!([u(6), u(7), u(8)]) }
+        if i % 3 == 1 { v["at"] = json!("SM_Drum^0,0,.1") }
+        if i % 4 == 0 { v["dust"] = json!(0) }
+        if i % 5 == 0 { v["color"] = json!("arcane") }
+        let a = ask(v);
+        let (r, c, under) = (relay_art::fx::blast::cloud(&a, [0.1, 0.2, u(9)]), asked(&a), [0.1, 0.2, u(9)]);
+        let q = unsafe { fx_blast_cloud(&c.c, V3f(under)) };
+        let (of, at) = match &r.from { Spot::At(p) => (None, *p), Spot::Of(n, p) => (Some(n.as_str()), *p) };
+        assert_eq!((of, zero(q.from.of), r.kind.as_str()), (zero(q.from.of), of, zero(q.kind).unwrap()), "{a:?}");
+        let b = |x: &[f32]| x.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+        let o = |x: Option<f32>| [x.is_some() as u32 as f32, x.unwrap_or(0.)];
+        let m = |x: MayF| o(x.is.then_some(x.x));
+        assert_eq!(b(&[&at[..], &o(r.size), &[r.much, r.glow, r.pace, r.comes], &r.wind, &o(r.time), &o(r.round), &r.fire.unwrap().concat()].concat()), b(&[&q.from.at[..], &m(q.size), &[q.much, q.glow, q.pace, q.comes], &q.wind, &m(q.time), &m(q.round), &q.fire.concat()].concat()), "{a:?}");
+        assert_eq!((r.seed, r.solid, r.color.is_some(), r.fire.is_some()), (q.seed, q.solid, q.color.is, q.burns));
+    }
+}
+
+#[repr(C)] #[derive(Clone, Copy)]
+struct CSheet { kind: Text, size: u32, frames: u32, cols: u32, fps: f32, looped: bool, color: V3, fire: [V3; 2], glow: f32, thick: f32, wind: f32, seed: u32, pace: f32, sixway: bool, vectors: bool, normal: bool, video: bool }
+extern "C" { fn effect_read(s: *mut Star, v: *const CJson, ask: *mut CSheet, out: *mut Text) -> bool; }
+#[test]
+fn how_sheets_are_asked_for() {
+    use relay_art::effect::Ask;
+    let (mut good, mut bad) = (0, 0);
+    let mut one = |t: String| {
+        let v: Value = serde_json::from_str(&t).unwrap();
+        let mut m = Mem::new();
+        unsafe {
+            let s = star_open(&mut *m, std::ptr::null());
+            let (mut j, mut w, mut b, mut to): (CJson, JsonWrong, CSheet, Text) = std::mem::zeroed();
+            assert!(json_read(&mut *m, t.as_ptr(), t.len(), &mut j, &mut w), "{t}");
+            let is = effect_read(s, &j, &mut b, &mut to);
+            match Ask::read(&v) {
+                Err(e) => { assert!(!is, "{t}: only the Rust says {e}"); assert_eq!(e, words((*star_wrong(s)).why), "{t}"); bad += 1 }
+                Ok(a) => {
+                    assert!(is, "{t}: only the C says {}", words((*star_wrong(s)).why));
+                    let f = |c: V3, f: [V3; 2], x: [f32; 5]| [&c[..], &f.concat(), &x].concat().iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+                    assert_eq!((a.kind.as_str(), a.out.as_str(), a.size, a.frames, a.cols.unwrap_or(0), a.looped, a.seed), (words(b.kind), words(to), b.size, b.frames, b.cols, b.looped, b.seed), "{t}");
+                    assert_eq!((a.sixway, a.vectors, a.normal, a.video), (b.sixway, b.vectors, b.normal, b.video), "{t}");
+                    assert_eq!(f(a.color, a.fire, [a.fps, a.glow, a.thick, a.wind, a.pace]), f(b.color, b.fire, [b.fps, b.glow, b.thick, b.wind, b.pace]), "{t}");
+                    good += 1
+                }
+            }
+        }
+    };
+    let kinds = ["smoke", "fire", "torch", "explosion", "blast", "magic", "dust", "steam", "incense", "chimney", "Smoke", "smok", "", "x\"y", "é"];
+    let keys = ["size", "frames", "cols", "fps", "loop", "color", "fire", "glow", "thick", "wind", "seed", "speed", "sixway", "vectors", "normal", "out", "video", "colour", "kind"];
+    let values = ["1", "0", "-1", "8", "7", "64", "0.5", "128", "2048", "2000", "3000", "9000", "1e9", "1e-9", "true", "false", "null", "\"red\"", "\"#ff8800\"", "\"#f80\"", "\"blod\"", "[1, 0.5, 0.2]", "[1, 2]", "[[1, 0.5, 0], [0.4, 0, 0]]", "[\"#ffffff\", \"#ff0000\"]", "[\"white\", 3]", "[]", "{}", "\"a.png\"", "\".png\"", "\"png\"", "\"\"", "\"a/b.jpg\"", "\"é.png\"", "\"fire\""];
+    for t in ["{}", "[]", "null", "3", "\"smoke\"", "{\"kind\": 3}", "{\"kind\": null}"] { one(t.into()) }
+    for k in kinds { one(format!("{{\"kind\": {k:?}}}")); for key in keys { if key == "kind" { continue } for v in values { one(format!("{{\"kind\": {k:?}, {key:?}: {v}}}")) } } }
+    for i in 0..30_000u32 {
+        let u = |k: u32, n: usize| (luck(6, i, k) * n as f32) as usize;
+        let (mut t, mut had) = (format!("{{\"kind\": {:?}", kinds[u(0, 10)]), vec!["kind"]);
+        for j in 0..1 + u(1, 6) as u32 { let k = keys[u(10 + j, 17)]; if had.contains(&k) { continue } had.push(k); t += &format!(", {k:?}: {}", values[u(20 + j, values.len())]) }
+        one(t + "}")
+    }
+    println!("{good} sheets read alike, {bad} refused in the same words");
+}
