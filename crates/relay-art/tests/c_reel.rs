@@ -48,3 +48,6 @@ fn strips() {
     println!("strips: {n} pixels the same, {said:?}; seconds, Rust and C: {:.1?}", both::TOOK.lock().unwrap());
     assert!(n > 100_000);
 }
+/// The picture alone, of triangles made up.
+#[test]
+fn slivers() { let n = both::slivers(&mut Rng(73), times(40)); println!("slivers: {n} pixels the same"); assert!(n > 100_000) }

@@ -1,6 +1,6 @@
 use super::motion::*;
 use relay_art::rig::film::{self, Ask, Paint};
-use relay_solid::Sight;
+use relay_solid::{Camera, Sight};
 
 pub type Said = std::collections::BTreeMap<String, usize>;
 #[repr(C)] #[derive(Clone, Copy)] struct CSight { is: u32, turn: f32, tilt: f32 }
@@ -69,6 +69,50 @@ pub fn strips(what: &str, f: &Figure, r: &mut Rng, times: usize, said: &mut Said
         if a.rgba != px { let all: Vec<usize> = (0..px.len() / 4).filter(|k| a.rgba[k * 4..k * 4 + 4] != px[k * 4..k * 4 + 4]).collect(); let k = all[0]; panic!("{label}: {} of {} pixels, first {} {} of {} {}: {:?} {:?}", all.len(), px.len() / 4, k % a.width as usize, k / a.width as usize, a.width, a.height, &a.rgba[k * 4..k * 4 + 4], &px[k * 4..k * 4 + 4]) }
         n += px.len() / 4;
         for (k, is) in [("no clip", clip.is_none()), ("onion", ask.onion && ask.times.len() > 1), ("near", ask.near.is_some()), ("open", ask.open > 0.), ("bones", ask.paint == Paint::Bones), ("weights", ask.paint == Paint::Weights), ("trails", !ask.trails.is_empty()), ("no mesh", f.mesh.faces() == 0), ("a scene", clip.as_ref().is_some_and(|c| !c.stage.things.is_empty())), ("no times", ask.times.is_empty())] { if is { *said.entry(k.into()).or_default() += 1 } }
+    }
+    n
+}
+
+#[repr(C)] struct CSolid { at: List<V3>, facing: List<[i16; 3]>, color: List<[u8; 4]>, tris: List<[u32; 3]>, piece: List<u32>, open: List<u8>, low: V3, high: V3, middle: V3, reach: f32, round: f32 }
+#[repr(C)] struct CShade { near: List<u16>, across: V3, up: V3, middle: V3, reach: f32, dark: [f32; 4], floor: List<u8> }
+extern "C" {
+    fn view_draw(m: M, s: *const CSolid, d: *const CShade, sight: u32, turn: f32, tilt: f32, wide: u32, high: u32, threads: u32, across: *mut f32, up: *mut f32) -> List<u8>;
+    fn view_shadows(m: M, s: *const CSolid, threads: u32, out: *mut CShade);
+    fn view_pack(n: V3) -> [i16; 3];
+}
+/// Many small and thin triangles, large pictures: where an edge falls just on a sample shows in one of millions, and only so.
+pub fn slivers(r: &mut Rng, times: usize) -> usize {
+    let mut n = 0;
+    for i in 0..times {
+        let (mut at, mut tris) = (Vec::new(), Vec::new());
+        let room = [0.2 + r.f() * 2., 0.2 + r.f() * 2., 0.2 + r.f() * 2.];
+        for t in 0..20_000u32 {
+            let p: V3 = std::array::from_fn(|k| (r.f() - 0.5) * room[k]);
+            let (long, thin) = (mul(r.v(), 0.03), mul(r.v(), 0.002));
+            at.extend([p, add(p, long), add(p, add(mul(long, r.f()), thin))]);
+            tris.push([t * 3, t * 3 + 1, t * 3 + 2]);
+        }
+        let facing: Vec<V3> = at.iter().map(|_| unit(r.v())).collect();
+        let color: Vec<[u8; 4]> = at.iter().map(|_| [r.below(256) as u8, r.below(256) as u8, 90, 255]).collect();
+        let (lo, hi) = (mul(room, -0.55), mul(room, 0.55));
+        let (w, h) = (100 + r.below(900) as u32, 100 + r.below(900) as u32);
+        let sight = [Sight::Front, Sight::Side, Sight::Top, Sight::Solid(Camera { turn: r.f() * 360., tilt: r.f() * 160. - 80. })][i % 4];
+        let mesh = relay_solid::Mesh::new(&Default::default(), Some(relay_solid::File::plain(at.clone(), &facing, color.clone(), tris.clone()))).framed(lo, hi);
+        let a = relay_solid::draw(&mesh, &relay_solid::Shot { size: [w as f32, h as f32], part: [0, 0, w, h], sight, lit: None, bgra: false });
+        let (mut k, mut mem) = (Keep::default(), Mem::new());
+        let m = &mut *mem as M;
+        let size = sub(hi, lo);
+        let reach = (relay_mesh::math::dot(size, size).sqrt() / 2.).max(1e-6);
+        let c = CSolid {
+            facing: k.list(facing.iter().map(|n| unsafe { view_pack(*n) }).collect()), color: k.list(color), piece: k.list(vec![0; tris.len()]), tris: k.list(tris), at: k.list(at), open: k.list(vec![1]),
+            low: lo, high: hi, middle: mul(add(lo, hi), 0.5), reach, round: (size[0].hypot(size[2]) / 2.).max(reach * 1e-3),
+        };
+        let s = c_sight(sight);
+        let (mut shade, mut x, mut y) = (unsafe { std::mem::zeroed::<CShade>() }, 0., 0.);
+        let b = unsafe { view_shadows(m, &c, 2, &mut shade); view_draw(m, &c, &shade, s.is, s.turn, s.tilt, w, h, 2, &mut x, &mut y) };
+        let all: Vec<usize> = (0..a.pixels.len() / 4).filter(|i| a.pixels[i * 4..i * 4 + 4] != b.get()[i * 4..i * 4 + 4]).collect();
+        assert!(all.is_empty(), "picture {i}, {w} by {h}, {:?}: {} pixels apart, first {} {}", s.is, all.len(), all[0] % w as usize, all[0] / w as usize);
+        n += (0..a.pixels.len() / 4).filter(|i| a.pixels[i * 4 + 3] > 0).count();
     }
     n
 }
