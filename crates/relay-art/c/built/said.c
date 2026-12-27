@@ -54,10 +54,10 @@ static void mesh_io(Io *o, Mesh *m) {
         if (!o->to && o->ok) PUSH(o->m, m->layers, l);
     }
     if (!o->to && o->ok && mesh_wrong(m)) o->ok = false;
-    // A part's or a slot's number says how much room its reader asks for: past sixteen million no recipe goes, only a file that was spoilt.
+    // A part's or a slot's number says how much room its reader asks for: past a million no recipe goes, only a file that was spoilt (sixteen million took gigabytes).
     if (!o->to) for (size_t i = 0; o->ok && i < m->layers.n; i++) {
         const Layer *l = &m->layers.p[i];
-        if (l->data.kind == OF_U32 && (!strcmp(l->name, "part") || !strcmp(l->name, "mat"))) for (size_t k = 0; k < l->data.u32.n; k++) if (l->data.u32.p[k] >> 24) { o->ok = false; break; }
+        if (l->data.kind == OF_U32 && (!strcmp(l->name, "part") || !strcmp(l->name, "mat"))) for (size_t k = 0; k < l->data.u32.n; k++) if (l->data.u32.p[k] >> 20) { o->ok = false; break; }
     }
 }
 static void said_io(Io *o, Said *s) {
