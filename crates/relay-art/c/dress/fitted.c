@@ -1,4 +1,4 @@
-// What shoes and gloves share: src/rig/fitted/mod.rs in C. The figure's own two, `lies_as` and `raised`, are in raise.c.
+// What shoes and gloves share: src/rig/fitted/mod.rs in C. The figure's own two: `raised` is c/fig's, `lies_as` only shares memory, so there is none.
 #include "dress/in.h"
 #include "dress/fitted.h"
 

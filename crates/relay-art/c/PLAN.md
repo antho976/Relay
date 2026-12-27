@@ -71,6 +71,8 @@ What planted bugs showed (27 Dec): reading a freed list and reading leftovers in
 |---|---|---|---|---|---|
 | cloth: the fall, layers, contact | 1,240 | cloth/ | 213 real falls, bit for bit | clean | 79 to 86 % of the Rust's time |
 | clothes: patterns, fits, how they are laid, hung, worn, sewn, trimmed, let out, and how they sway | 9,800 | cloth/ | 31 garments let fall on a body and laid on four, 36 sewn in folds on four, 25 cloths on things, 17 garments with some 110 trims each and rows, straps, ribbons (17.6 million faces), sway (1.7 million places): bit for bit | clean | on a busy PC, whole garments: 74 to 109 % of the Rust's time at one thread, 87 to 126 % at eight; sewn 52 %, sway 84 % |
+| dress: what is worn and moves with a body: weights, clothes cut from the skin and their creases, pressed under one another, belts, what swings, plates that fit, their lames and straps, what shoes and gloves share, hands in a lap, shapes and faces that go, tears, linings, thinner ones | 6,900 | dress/ | 24 outfits on 4 bodies pressed (21 million values), 20 garments from the skin, 7 sets of things that swing, 3 suits put on and moved, 66 plates with straps bare and over clothes, 3 bodies mended: bit for bit | CHECKS | whole garments 90 %, creases 36 %, swing 46 to 57 %, armour 68 %, on a busy PC |
+| what a recipe says of clothes: `cloth.*`, rows, ribbons, frills, `tex.suit`, straps, shoes, gloves | 1,130 | call/ | 26,368 wrong uses of 64 calls twice over, 12,648 garments, 96 recipes, 4,257 quoted: the same recipe, or the same words and place | CHECKS | not measured |
 | tex-base: noise, fields, block compression, tone | 2,625 | tex/ | 144 million numbers, 85 files, 212,000 blocks, bit for bit | clean | noise 16 to 95 %, blocks 20 to 30 % |
 | file: JSON, PNG, .glb, saving | 950, and what is used of serde_json, png and fdeflate | file/, other/miniz | 160,000 texts, 120,000 pictures, 81,000 .glb files (made up and spoilt) and the repository's own, bit for bit; small PNGs the same pixels, not always the same bytes | clean; ten minutes of libFuzzer a reader (`file/fuzz.sh`) | JSON read 27 %, .glb 65 to 75 %, PNG 95 to 103 % of the Rust's time |
 | mesh: points and faces, weld, triangles, edges, report, winding, the four trees | 2,870, and 1,080 of earcutr | mesh/, base/vec, base/sort | 862 meshes of the recipes (14.5 million faces), and made up ones: 24 million answers, bit for bit | clean | weld 53 to 88 %, trees 63 to 107 %, nearest 92 to 106 %, rays 80 to 89 %, wide rays 97 to 111 % |
@@ -122,6 +124,13 @@ Rust's bytecode); of several names equally near a misspelt one, "did you mean" t
 from a hash table's). A call that is not in C yet ends the recipe with "not in C yet: " and its name. What a call asks of paints, rooms,
 fonts and the like is handed in (`CallHelp` in call/call.h). When stuff/ is here, `stuff_like` answers one of those, and
 `water_settle` and `stuff_settle` take the place of `water` and `made_of` in call/settle.c, which are the same rules written twice.
+
+Where dress is not the Rust, on purpose: a sheet with nothing free to swing, a clip without a frame, a plate without `along` and a place with degrees where nobody
+reads such are told in words; an empty sheet is creased to an empty one (the Rust goes on for ever); a point past the layer `worn` is no cloth and a loop of one
+frame is not divided by nothing (girth.c); lap_calm on fewer than two frames does nothing. What a call kept for the next (`Kept`, the keys, the disk) is left out, and how
+long a thing took (`ms`); plates are made one after another. A cloth laid by a function that is of more points than there is room for is refused in words, where the
+Rust takes all the memory there is. Handed in: `NearAsk` (starlib::nearest), `PlaceAsk` (a place with degrees), `TearLook` (which faces show), `LevelAsk` (the ground of
+a clip), `MendAsk` (rig/flex.rs `flexed`, rig/hide.rs `never`). `raised` of fitted/mod.rs is c/fig's `fig_raised`; `lies_as` only shares memory, so there is none. `hoop_` is how far round (girth.rs), as girth_ is c/forge's.
 
 Where cloth is not the Rust, on purpose: a piece of more than four million points, or longer than 10 km, lengths of sewn cloth over 20 m, no points,
 tiers or size, are refused with a reason (the Rust runs out of memory or stops); a waist whose places are no numbers ends (the Rust may turn for
