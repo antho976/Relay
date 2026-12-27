@@ -1,0 +1,189 @@
+// Effects with a shape: an orb, a beam, lightning, a stream, a ring, a trail, an aura, a shield, a flame, an explosion; and what is no
+// light but is lit: leaves, snow and rain in the wind, a splash and a ribbon of water. The C of src/fx. All go by one clock: the same
+// second is the same picture, and after `round` seconds it is as it was. The same numbers on any number of threads.
+//
+//   FxAsk ask;  fx_read(&mem, json, name, &ask, &why)     what one is asked for with (ask.c)
+//   FxGlow g = fx_made(&mem, &now)                        what it is made of in one picture: lines, balls and mist of light
+//   FxGlows *all = fx_glows(&mem, glows, n, ..)           all of them in a picture, as a ray finds them: fx_along, fx_share
+//   fx_solid(&mem, &now, ..)                              what of it is a thing with faces
+//   fx_written(&mem, &ask, ..)                            what it takes to a game: numbers and small pictures
+//
+// Not here: `Service::effect_named` and `effect_look` (look.rs), which are the service's, and what the graphics card is told.
+#pragma once
+#include "file/bytes.h"
+#include "file/json.h"
+#include "fluid/fluid.h"
+#include "mesh/mesh.h"
+#include "render/flame.h"
+#include "render/mood.h"
+
+// ---- ask.c, flame.c: what is asked for
+typedef enum { FX_ORB, FX_BEAM, FX_LIGHTNING, FX_STREAM, FX_RING, FX_TRAIL, FX_AURA, FX_SHIELD, FX_FLAME, FX_LEAVES, FX_PETALS, FX_FEATHERS, FX_ASH, FX_SNOW, FX_RAIN, FX_DUST,
+    FX_SPLASH, FX_WATER, FX_EXPLOSION, FX_KINDS } FxKind;
+extern const char *const fx_kinds[FX_KINDS];
+bool fx_flies(FxKind k);         // what the wind carries, all through the picture
+bool fx_small(FxKind k);         // of that what is made of flecks, and not of things with a face
+/// What a flame of one make is like, in its own height.
+typedef struct {
+    const char *name;
+    float size;                  // metres high when it is not said
+    float base, slim;            // half as wide as this is what it stands on, and each tongue of it
+    uint32_t tongues;
+    float churn, blue;           // how much the air tears it; one that is not torn at all is worked out as it is
+    float flicker, embers;       // how much its light goes up and down
+    float sunk;                  // how much of its height is below the top of what it burns on: a wick stands in it, and it licks round a rag
+    float casts;                 // how much more it lights than it is drawn: one that stands before a wall would else be drawn on white
+    float gives;                 // how bright it is drawn, all through its middle: more, and it is no yellow any more but pale
+} FxLike;
+LIST(Spot, Spots);
+typedef struct {
+    Text name;
+    uint32_t kind;
+    bool has_at, has_to, has_draws;
+    Spot at, to, draws;          // `draws`: where an orb draws something up to itself from: the bowl under it
+    Spots path;                  // places it goes by, from the first to the last
+    const char *on, *bursts;     // what it is on, of an aura; the asset that goes off, of an explosion; or NULL
+    float size;
+    V3 ramp[3];                  // of the core, of most of it, and of its edge and what is faint
+    float wild, off;             // how wild it is, and how much comes off it: its mood
+    float glow, light, speed;
+    float round;                 // seconds until it is as it was
+    uint32_t seed;
+    float time, many, sparks, wisps;
+    uint32_t rings;
+    float twist, bend;
+    bool strike, source;
+    float rate;
+    bool to_eye;                 // it faces the eye; else `facing`
+    V3 facing;
+    float runes;
+    uint32_t points;
+    float seconds, rise, cells;
+    FxLike like;
+    float wide, smoke;
+    float coals;                 // whether a fire of wood lies on coals and chars what stands in it: not at 0
+    float dust;                  // how much it blows off the ground, of an explosion
+    V3 wind;                     // the air it is in, metres a second; `told` when it was said and is not the usual
+    bool told, fiery;            // its colours are those of fire, whose foot is blue
+} FxAsk;
+LIST(FxAsk, FxAsks);
+
+// ---- where it is at one moment of a picture
+typedef struct {
+    V3s at;                      // its places: one, or two or more it goes by
+    V3s *past;                   // the same some time before, `pasts` times, evenly from now back, of what leaves a trail
+    size_t pasts;
+    bool bare;                   // a flame with nothing it burns on: in a hand, in the air. Its foot is seen
+} FxHere;
+/// What a kind has to go by to be made for one picture.
+typedef struct {
+    const FxAsk *ask;
+    float time, open;            // the second it is, of the picture's middle; how long the lens is open
+    const FxHere *here;          // where it is at each of `moments`, an odd number
+    size_t moments;
+    V3s body;                    // points all over what it is on, half way through: of an aura
+    const Eye *eye;
+    uint32_t across;
+    float exposure;              // what light is made larger by before it is shown: a glow of 1 looks the same in any light
+    bool film;                   // shown as film shows it, which makes bright colours pale: what is to be orange has to be redder
+    unsigned threads;
+} FxNow;
+
+// ---- noise.c
+enum { FX_SLOPES = 256, FX_WRAP = 16 };
+/// Noise that moves and comes round again: each corner of its lattice turns its own slope a whole number of times while a loop lasts. It
+/// repeats in space too, every FX_WRAP cells.
+typedef struct { uint32_t seed; V3 slopes[FX_SLOPES], points[FX_SLOPES]; } FxNoise;
+/// Something worked out once for every way out from a middle, on a square folded round a ball, and read off after.
+typedef struct { size_t n; Cell4s v; } FxSkin;
+
+// ---- glow.c: light that hangs in the air by itself
+/// A stroke of light, or a spark, which is one that may have no length: `c` is how bright its middle is to look at.
+typedef struct {
+    V3 at[2];
+    float r[2];
+    V3 c[2];
+    bool dot;
+    /// How much of what is behind it its middle hides. One that hides something is no light but a thing in it: its `c` is how much of the
+    /// light there it gives back (`fx_lit`).
+    float hides;
+} FxLine;
+LIST(FxLine, FxLines);
+/// How a ray goes by a ball, measured from its middle in its own radius: where on it is nearest the middle, how near that is, and how far it
+/// goes before something solid is in its way.
+typedef struct { V3 o, d; float near, off, far; } FxPass;
+typedef struct FxBall FxBall;
+/// What a ray finds of a ball: light, and how much of what is behind it it hides. `of` is what the kind of ball goes by, `by` what all its
+/// light is times.
+typedef void (*FxPaint)(const void *of, const FxPass *p, float out[4]);
+struct FxBall {
+    V3 at, speed;                // how far it goes in a second
+    float r, reach;              // how far out of it there is anything to see, in its radius
+    V3s glows;                   // where in it its light comes from, when that is not all over it
+    FxPaint paint;
+    const void *of;
+    float by;
+    bool smoke;                  // smoke and dust show light and give none
+};
+LIST(FxBall, FxBalls);
+/// Glowing mist: how hot each place of a box is, what heat looks like, and how bright a metre of it is at its hottest.
+typedef struct { V3 lo; float step; size_t n[3]; Floats heat; V3 ramp[3]; float glow; } FxMist;
+LIST(FxMist, FxMists);
+typedef struct { V3 at, c; } FxGive;
+LIST(FxGive, FxGives);
+
+// ---- char.c: what a fire does to what stands in it and round it
+typedef enum { FX_OTHER, FX_WOOD, FX_CLOTH, FX_METAL } FxStuff;
+typedef struct {
+    V3 foot;
+    float round, high;           // how wide the fire is on its foot, half of it, and how high, in metres
+    float block;                 // how large a block of char is
+    uint32_t seed;
+    float breath;                // how far through its loop it is times how often the embers in it breathe
+    V3 ramp[3];
+    float by;
+} FxChar;
+LIST(FxChar, FxChars);
+typedef struct { V3 color; float rough, metal; V3 glow, n; float dull; } FxCharred;       // dull: what is left of its shine
+/// What it makes of a place `at` that faces `n`; false where it does nothing. `whole`: only its colour on the whole matters.
+bool fx_char_on(const FxChar *c, V3 at, V3 n, FxStuff of, V3 color, float rough, float metal, bool whole, FxCharred *out);
+FxStuff fx_of_name(Text name);                                            // by what a material is called, for one that has no tiles
+/// Of the fine tiles those of wood, of cloth and of metal, and those that are a coat on something: a bit for each by its number. Asked once.
+void fx_tiles(uint64_t out[4]);
+FxStuff fx_of_tile(const uint64_t tiles[4], uint8_t n);                   // by the number of the fine tile that lies there
+
+/// One effect as it is in one picture: its lines at each of an odd number of moments.
+LIST(FxLines, FxMoments);
+typedef struct {
+    FxMoments lines;
+    FxBalls balls;
+    FxMists mists;
+    FxGives fires;               // places that light what is near and are seen by other means, as a cloud's fire is
+    FxChars chars;
+    float cast;                  // how much of what it gives falls on what is round it
+    float white, soft;           // how much whiter that is than what is seen of it, and how near it grows no brighter any more
+    float open;                  // seconds from its first moment to its last
+} FxGlow;
+FxGlow fx_made(Mem *mem, const FxNow *n);
+V3 fx_heat(const V3 ramp[3], float h);                                    // what heat looks like
+V3 fx_lights(const FxGlow *g);                                            // all it lights what is near with, every way
+
+typedef struct FxGlows FxGlows;
+/// How much of the light the air lets through, by how far it is; none asked when NULL.
+typedef float (*FxDim)(void *of, float far);
+/// How far off a ray's own way is for lines: from the middle of the lens, whatever part of it the ray came through.
+typedef struct { V3 o, d; } FxPin;
+typedef struct { const Flame **p; size_t n, cap; } FxFlames;
+/// `across`: how many pixels wide the picture is. What they give is to be put among the lights as Fire, all to be aimed for, in the order
+/// of `flames`; the first of them is light number `first`, and no more than `most` of them.
+FxGlows *fx_glows(Mem *mem, const FxGlow *all, size_t n, const Eye *eye, uint32_t across, size_t first, size_t most, unsigned threads, FxFlames *flames);
+bool fx_glows_none(const FxGlows *g);
+bool fx_glows_move(const FxGlows *g);
+size_t fx_glows_bytes(const FxGlows *g);
+FxChars fx_glows_chars(const FxGlows *g);
+/// Lights what is a thing and no light, each by what gets to it half way through the picture. `light` is asked from many threads.
+void fx_lit(FxGlows *g, V3 (*light)(void *of, V3 p), void *of, unsigned threads);
+/// The light a ray finds on its way; `lets`: how much of what is behind gets through. `when` is its moment, 0 to 1.
+V3 fx_along(const FxGlows *g, V3 o, V3 d, float far, float when, const FxPin *pin, FxDim dim, void *of, float *lets);
+/// What a path that aimed for the lights where it came from counts of it: `odds` of each of the picture's lights there.
+V3 fx_share(const FxGlows *g, V3 o, V3 d, float far, const float *odds, float pdf, FxDim dim, void *of);
