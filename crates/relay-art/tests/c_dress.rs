@@ -17,6 +17,10 @@ mod pressed;
 mod cut;
 #[path = "c_dress/moves.rs"]
 mod moves;
+#[path = "c_dress/swings.rs"]
+mod swings;
+#[path = "c_dress/armour.rs"]
+mod armour;
 
 use relay_art::engine::Engine;
 use relay_art::rig::Figure;
@@ -172,6 +176,102 @@ fn as_they_move() {
         let k = moves::dressed(of, &f, &mut r);
         println!("{i}: {k} the same");
         n += k;
+    }
+    println!("{n} the same");
+    assert!(n > 10_000);
+}
+
+/// What swings on a body, each on the one before it, gone through a few clips: a garment, with `!` one that swings, `bone!` one that is hung
+/// from that bone, `rope` a tail of hair. SWINGS=2 for one of them.
+const SWINGS: &[(&str, &[&str], &[&str], bool)] = &[
+    (BODIES[2], &["!skirt(on=f)"], &["Walk"], true),
+    (BODIES[0], &["wear('trousers', on=f, step=.03)", "!wear('coat', on=f, step=.034, open=.12)", "rope"], &["Idle", "Walk"], true),
+    (BODIES[2], &["!wear('dress', on=f, step=.034)"], &["Sit"], true),
+    (BODIES[0], &["spine_05!cape(1.1, on=f, step=.04)", "rope"], &["Slash", "Walk"], false),
+    ("f.human(masc=.9, height=3.1, tris=6000)", &["!wear('kilt', on=f, step=.05)", "spine_05!cape(1.6, on=f, step=.07)"], &["Walk", "Jump"], true),
+    (BODIES[2], &["!skirt(on=f, folds='box')"], &["Sit", "Walk"], false),
+    (BODIES[1], &["!wear('skirt', on=f, step=.035)", "!wear('coat', on=f, step=.04)"], &["Walk"], true),
+];
+fn on_clips(e: &Engine, of: &str, clips: &[&str]) -> Figure {
+    let r = e.recipe("t.star", &format!("f = Figure('SK_One')\n{of}\nf.done()\nf.clip('Idle', loop=True).idle(1)\nf.clip('Walk', loop=True).walk(1.4)\nf.clip('Slash').strike('slash')\nf.clip('Jump').jump(high=.5)")).unwrap_or_else(|x| panic!("{of}: {x}"));
+    let mut r = (*r).clone();
+    r.figures[0].texture = None;
+    let mut f = (*e.figures(None, &r, &[]).unwrap_or_else(|x| panic!("{of}: {x}")).remove(0).figure).clone();
+    let all = std::mem::take(&mut f.clips);
+    let find = |n: &str| all.iter().find(|c| c.name == n).unwrap().clone();
+    f.clips = clips.iter().map(|n| if *n == "Sit" { swings::sits(&f, &find("Idle"), clips.len() == 1) } else { find(n) }).collect();
+    f
+}
+fn swung(some: std::ops::Range<usize>) {
+    let (e, files) = (Engine::default(), Default::default());
+    let (mut n, mut r, mut times) = (0, Rng(11), [0.; 2]);
+    for (i, (of, worn, clips, quick)) in SWINGS.iter().enumerate() {
+        if !some.contains(&i) || only("SWINGS").is_some_and(|x| x != i.to_string()) { continue }
+        let f = on_clips(&e, of, clips);
+        let mut on = swings::On::new(&f);
+        let mut k = 0;
+        for (j, g) in worn.iter().enumerate() {
+            let sw = relay_art::recipe::Swing { amount: [1., 0.6, 1.4][j % 3], bones: [0, 24, 0][(i + j) % 3] };
+            if *g == "rope" {
+                let h = f.joints.iter().position(|j| j.name == "head").unwrap();
+                let at = relay_art::rig::globals(&f.joints, &f.rest())[h].t;
+                let line: Vec<_> = (0..9).map(|k| [at[0], at[1] + 0.11 + 0.012 * k as f32, at[2] + 0.1 - 0.045 * k as f32]).collect();
+                let tube = format!("f = Figure('SK_One')\n{of}\nf.add(solid.tube({line:?}, .022), 'Hair', bone='head')\nf.done()");
+                let recipe = e.recipe("t.star", &tube).unwrap_or_else(|x| panic!("{tube}: {x}"));
+                let mesh = relay_art::shapes::shape_mesh(&recipe.figures[0].parts[0].part.shape, &files).unwrap();
+                k += on.rope("hair", &mesh, sw, h as u16, at);
+                continue;
+            }
+            let (how, g) = g.split_once('!').map_or((None, *g), |(b, g)| (Some(b), g));
+            let recipe = e.recipe("t.star", &format!("f = Figure('SK_One')\n{of}\nf.add(cloth.{g}, 'Cotton')\nf.done()")).unwrap_or_else(|x| panic!("{g}: {x}"));
+            let s = &recipe.figures[0].parts[0].part.shape;
+            let bone = how.filter(|b| !b.is_empty()).map(|b| f.joints.iter().position(|j| j.name == b).unwrap() as u16);
+            k += on.wear(g, &relay_art::shapes::shape_mesh(s, &files).unwrap(), &relay_art::cloth::sewn(s, &files), how.map(|_| sw), bone);
+        }
+        println!("{i}: {k} the same before it moves");
+        k += swings::odds(&mut r, &on, 200);
+        let whole = on.whole();
+        let (a, put, ..) = on.swing(&format!("{i}"), &whole, *quick, &mut times);
+        println!("{i}: {a} the same as it swings, Rust {:.1} s, C {:.1} s so far", times[0], times[1]);
+        let t = put.mesh.faces();
+        let b = swings::fewer(&format!("{i}"), &put, &[t / 2, t / 12, t * 2]);
+        println!("{i}: {b} the same with fewer faces");
+        n += k + a + b;
+    }
+    println!("{n} the same, Rust {:.1} s, C {:.1} s", times[0], times[1]);
+    assert!(n > 10_000);
+}
+#[test]
+fn swung_a() { swung(0..3) }
+#[test]
+fn swung_b() { swung(3..5) }
+#[test]
+fn swung_c() { swung(5..7) }
+/// Bones and weights fitted to made-up cloth.
+#[test]
+fn followed() { let n = swings::fits(&mut Rng(12), 400); println!("{n} shares the same"); assert!(n > 100_000) }
+const ARMED: &[&str] = &[
+    "f.human(masc=.9, tris=6000)\nf.armor(['pauldron', 'poleyn', 'gauntlet', 'breastplate', 'faulds', 'tasset', 'sabaton', 'cuisse', 'greave'], 'Steel')",
+    "f.human(masc=.2, height=1.6, tris=6000)\nf.armor(['backplate', 'breastplate', 'gorget', 'rerebrace', 'vambrace', 'couter', 'tasset', 'faulds', 'helm'], 'Steel')",
+    "f.human(masc=.6, tris=6000)\nf.shoes('boot', 'Leather')\nf.plate('sabaton', 'Steel', lames=6)\nf.plate('pauldron', 'Steel', lames=4)\nf.plate('belt', 'Leather')\nf.plate('tasset', 'Steel', lames=3)",
+];
+/// Armour's own bones, as they are put in and as a body moves.
+#[test]
+fn armed() {
+    let (e, mut r, mut n, mut times) = (Engine::default(), Rng(13), 0, [0.; 2]);
+    for (i, of) in ARMED.iter().enumerate() {
+        if only("BODY").is_some_and(|x| x != i.to_string()) { continue }
+        let text = format!("f = Figure('SK_One')\n{of}\nf.done()\nf.clip('Walk', loop=True).walk(1.4)\nf.clip('Cut').strike('slash')\nf.clip('Jump').jump(high=.5)");
+        let recipe = e.recipe("t.star", &text).unwrap_or_else(|x| panic!("{of}: {x}"));
+        let mut recipe = (*recipe).clone();
+        recipe.figures[0].texture = None;
+        let k = armour::put_on(&format!("{i}"), &recipe.figures[0], &body(&e, of.lines().next().unwrap()), &mut r);
+        println!("{i}: {k} the same as they are put on");
+        let f = e.figures(None, &recipe, &[]).unwrap_or_else(|x| panic!("{of}: {x}")).remove(0).figure;
+        assert!(!f.slides.is_empty() && !f.hung.is_empty());
+        let j = armour::moved(&format!("{i}"), &f, &mut r, &mut times);
+        println!("{i}: {j} the same as they move, {} lames, {} that hang, Rust {:.1} s, C {:.1} s so far", f.slides.len(), f.hung.len(), times[0], times[1]);
+        n += k + j;
     }
     println!("{n} the same");
     assert!(n > 10_000);
