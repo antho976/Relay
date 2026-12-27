@@ -20,6 +20,8 @@ mod convert;
 mod held;
 #[path = "c_draw/asked.rs"]
 mod asked;
+#[path = "c_draw/things.rs"]
+mod things;
 #[allow(unused_imports)]
 use relay_art::*;
 #[path = "../src/render"]
@@ -41,3 +43,5 @@ mod service {
 #[test] fn pictures_under_every_sky() { asked::skies() }
 #[test] fn pictures_with_every_effect() { asked::effects() }
 #[test] fn pictures_of_the_recipes() { asked::recipes() }
+#[test] fn things_out_of_their_files() { things::files() }
+#[test] fn things_out_of_made_up_files() { things::made_up() }
