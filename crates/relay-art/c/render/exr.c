@@ -104,7 +104,7 @@ static const char *text(Rest *r) {
     if (!end) return NULL;
     size_t n = (size_t)(end - r->p);
     const uint8_t *t = some(r, n + 1);
-    return utf8(t, n) ? (const char *)t : NULL;
+    return t && utf8(t, n) ? (const char *)t : NULL;
 }
 
 /// How a picture is cut up, and into what. `rgb`: which of the channels are red, green and blue; `cut`: across and down, of a tile; of a
@@ -201,7 +201,7 @@ static bool runs(Mem *m, const uint8_t *data, size_t n_, size_t most_, Bytes *ou
         size_t k = (size_t)(n < 0 ? -n : n + 1);
         const uint8_t *p = some(&r, n < 0 ? k : 1);
         if (!p) return false;
-        if (n < 0) bytes_put(m, out, p, k); else memset(bytes_more(m, out, k), *p, k);
+        if (n < 0) bytes_put(m, out, p, k); else { uint8_t *to = bytes_more(m, out, k); if (!to) return false; memset(to, *p, k); }
         if (out->n > most_) return false;
     }
     return true;
@@ -209,6 +209,7 @@ static bool runs(Mem *m, const uint8_t *data, size_t n_, size_t most_, Bytes *ou
 /// Bytes kept as how far each is from the one before, the even ones first and the odd ones after.
 static Bytes spread(Mem *m, Bytes v) {
     Bytes o = {0};
+    if (!v.p || !v.n) return o;
     SIZED(m, o, v.n);
     for (size_t i = 1; i < v.n; i++) v.p[i] = (uint8_t)(v.p[i] + v.p[i - 1] - 128);
     size_t h = (v.n + 1) / 2;

@@ -200,6 +200,7 @@ extern "C" {
     pub fn light_group_chance(l: *const Lights, o: *const Odds, p: V3_, g: u32, far: f32, cos: f32) -> f32;
     pub fn light_world_chance(l: *const Lights, o: *const Odds, way: V3_) -> f32;
     pub fn light_met(l: *const Lights, p: V3_, way: V3_, far: f32, camera: bool, o: *const Odds, i: *mut usize, glow: *mut V3, chance: *mut f32) -> bool;
+    pub fn lamp_worth(n: *const Node, p: V3_, faces: *const V3) -> f32;
     pub fn lamp_flames(m: M, l: List<Lit>) -> List<LampAt>;
     pub fn lamp_apart(m: M, l: List<Lit>, most: usize) -> List<List<Lit>>;
     pub fn exr_read(m: M, p: *const u8, n: usize, w: *mut usize, h: *mut usize, px: *mut List<V3>, e: *mut [u8; 240]) -> bool;

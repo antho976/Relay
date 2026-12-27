@@ -51,3 +51,11 @@ fn asked_for(what: &str, f: fn()) { f(); println!("{what}: {} numbers held again
 #[path = "c_render/moods.rs"]
 mod moods;
 #[test] fn the_air_and_the_last_touch() { run("moods", moods::moods) }
+#[path = "c_render/skies.rs"]
+mod skies;
+#[test] fn weather_of_every_kind() { run("weather", skies::skies) }
+#[test] #[ignore] fn speed() { scenes::speed(); skies::speed(); hairs::speed() }
+#[test] fn the_air_of_a_wide_view() { run("wide views", skies::wide) }
+#[path = "c_render/hairs.rs"]
+mod hairs;
+#[test] fn hair_by_the_strand() { run("hair", hairs::hairs) }
