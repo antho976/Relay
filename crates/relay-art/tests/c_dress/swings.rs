@@ -83,6 +83,13 @@ pub fn skins(what: &str, a: &Figure, m: &CMesh, s: &List<CHang>) {
     assert_eq!(a.skin.len(), s.n, "{what}");
     for (i, (a, c)) in a.skin.iter().zip(s.get()).enumerate() { assert_eq!(hang_bits(&hang(a)), hang_bits(c), "{what}: point {i}") }
 }
+/// What was handed to the C is still what it was: a struct copied there shares its lists, and who writes into one changes both.
+pub fn stays(what: &str, f: &Figure, c: &CFigure) {
+    skins(&format!("{what}: after it was made from"), f, &c.mesh, &c.skin);
+    assert_eq!((f.joints.len(), f.clips.len()), (c.joints.n, c.clips.n), "{what}: after it was made from");
+    for (a, c) in f.joints.iter().zip(c.joints.get()) { assert_eq!((a.parent.unwrap_or(usize::MAX), tb(&trs(&a.rest))), (c.parent, tb(&c.rest)), "{what}: {} after it was made from", a.name) }
+    for (a, c) in f.clips.iter().zip(c.clips.get()) { assert!(poses(&a.frames, &c.frames), "{what}: {} after it was made from: {}", a.name, off(&a.frames, &c.frames)) }
+}
 /// One thing before it swings.
 pub fn same_sway(what: &str, a: &swing::Sway, c: &CSway) -> usize {
     assert_eq!((a.name.as_str(), a.swing.amount.to_bits(), a.swing.bones), (text(c.name).as_str(), c.swing.amount.to_bits(), c.swing.bones), "{what}");
@@ -193,6 +200,8 @@ impl<'a> On<'a> {
         let why = unsafe { swing_all(m, &cf, sways, cf.clips, null(), quick, threads(), &mut c) };
         times[1] += t.elapsed().as_secs_f64();
         assert!(why.is_null(), "{what}: {}", text(why));
+        stays(what, f, &cf);
+        for (a, c) in self.sways.iter().zip(sways.get()) { same_sway(&format!("{what}: after it swung"), a, c); }
         let mut n = 0;
         for (i, (a, c)) in a.sims.iter().zip(c.sims.get()).enumerate() {
             assert_eq!(a.is_some(), c.is);
@@ -323,6 +332,16 @@ pub fn sits(f: &Figure, c: &Clip, stool: bool) -> Clip {
         p[hips].t = relay_mesh::math::add(p[hips].t, relay_art::rig::math::turn(relay_art::rig::math::inv(relay_art::rig::globals(&f.joints, p)[f.joints[hips].parent.unwrap_or(0)].r), [0., 0.1 * x, -0.42 * x]));
     }
     if stool { c.stage.put("stool".into(), relay_art::shapes::shape_mesh(&relay_art::recipe::Shape::Box { size: [0.4, 0.4, 0.4], bev: 0.02, seg: 2 }, &Default::default()).unwrap()) }
+    c
+}
+/// Four frames of a clip with both legs lifted in front by so much: what is hung from the hips is thrown up by them.
+pub fn lifted(f: &Figure, c: &Clip, by: f32) -> Clip {
+    let mut c = Clip { name: format!("Up{:.0}", by * 1000.), looped: false, frames: c.frames[..4].to_vec(), ..c.clone() };
+    for p in &mut c.frames { for j in ["thigh_l", "thigh_r"] {
+        let (j, g) = (f.joints.iter().position(|x| x.name == j).unwrap(), relay_art::rig::globals(&f.joints, p));
+        let (q, up) = (relay_art::rig::math::axis([1., 0., 0.], -by), f.joints[j].parent.map_or([0., 0., 0., 1.], |u| g[u].r));
+        p[j].r = relay_art::rig::math::norm(relay_art::rig::math::qmul(relay_art::rig::math::inv(up), relay_art::rig::math::qmul(q, g[j].r)));
+    } }
     c
 }
 #[allow(dead_code)] fn unused(_: Xf) {}
