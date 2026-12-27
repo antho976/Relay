@@ -112,6 +112,7 @@ typedef struct { CallParts parts; RTextOpt plumb; } CallKit;           // `plumb
 extern const HostType call_KIT;
 Val call_kit(Star *s, CallKit k);
 Text call_kit_names(Star *s, const CallKit *k);               // of what it is, for a mistake
+const Text *call_kit_named(Star *s, const CallKit *k, Val mats);      // what each part is of, `mats` asked. NULL: told
 int call_piece_added(Star *s, Val self, Val first, const Val *a);   // star_room `added`
 Val call_mat(Star *s, RLayers l);                              // a material of these coats
 /// One more solid of a material: beside what is of that one already. `call_joined` makes one solid of each lot.

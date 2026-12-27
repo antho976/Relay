@@ -16,3 +16,4 @@ void call_hold(Bound *b, CallFigure figure), call_rig(Bound *b, CallFigure figur
 RTextOpt call_twin(Star *s, Text name);
 /// A number written in a text, as the Rust's `x.trim().parse::<f64>()` has it.
 bool call_real_in(Text t, double *out);
+double call_size_of(const RFigureRecipe *f);                                // star_plate `size`: how tall it is against the usual
