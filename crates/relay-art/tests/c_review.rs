@@ -914,7 +914,9 @@ fn matched() {
         for q in [l("clear.png", json!({})), l("ground.png", json!({"against": 1})), l("ground.png", json!({"against": 99})), l("ground.png", json!({"against": "a"})), l("clear.png", json!({"against": false})), l("clear.png", json!({"against": null})), l("clear.png", json!({"landmarks": pins}))] { ask(q) }
     }
     let was = std::fs::read_to_string(rooms[0].join(".relay-art/match/SM_Lamp.json")).unwrap();
-    for (i, text) in ["{".to_string(), "{\"looks\": 3}".into(), "{\"a\": 1.50, \"looks\": []}".into(), was.replace("\"aim\":[", "\"aim\":[null,"), was.replace("\"id\":", "\"id\":-"), was.replace("\"zones\"", "\"z\"").replace("\"score\":{", "\"score\":{\"all\":-7,\"x\":")].iter().enumerate() {
+    // More than are kept.
+    let twice = |most: usize| { let mut v: Value = serde_json::from_str(&was).unwrap(); let l = v["looks"].as_array_mut().unwrap(); let more = l.clone(); l.extend(more); l.truncate(most); assert!(l.len() > 12); v.to_string() };
+    for (i, text) in ["{".to_string(), "{\"looks\": 3}".into(), "{\"a\": 1.50, \"looks\": []}".into(), was.replace("\"aim\":[", "\"aim\":[null,"), was.replace("\"id\":", "\"id\":-"), was.replace("\"zones\"", "\"z\"").replace("\"score\":{", "\"score\":{\"all\":-7,\"x\":"), twice(99), "{}".into(), twice(13)].iter().enumerate() {
         rooms.iter().for_each(|r| std::fs::write(r.join(".relay-art/match/SM_Lamp.json"), text).unwrap());
         ask(l("clear.png", if i % 2 == 0 { json!({}) } else { json!({"against": 2}) }));
     }
