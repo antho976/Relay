@@ -210,7 +210,7 @@ static V2s narrowed(Mem *m, D2s at) { V2s o = {0}; for (size_t i = 0; i < at.n; 
 /// The way water goes from a place on, over the land as it lies.
 static size_t cell_of(const Ground *g, float half, double x) { return lower_n(place((double)mostf(roundf(((float)x + half) / g->step), 1.f)), g->n - 2); }
 static Why own_way(Mem *m, const Ground *g, D2 from, float width, unsigned threads, V2s *out) {
-    size_t n = g->n, hop = place((double)mostf(ceilf(width * 2.2f / g->step), 2.f)); float half = g->step * (float)(n - 1) / 2.f, l = -0.f; Ids to = ground_drains(m, g, threads);
+    size_t n = g->n, hop = place((double)mostf(ceilf(width * 2.2f / g->step), 2.f)); float half = g->step * (float)(n - 1) / 2.f, l = -0.f; Ids to = terra_drains(m, g, threads);
     size_t i = cell_of(g, half, from.c[1]) * n + cell_of(g, half, from.c[0]);
     PUSH(m, *out, uv2((float)from.c[0], (float)from.c[1]));
     for (size_t k = 1;; k++) {
@@ -232,7 +232,7 @@ static void pool_lay(Mem *m, Ground *g, const RPool *p, uint32_t s, float half) 
     float r = (float)p->r, x0 = (float)p->at.c[0], y0 = (float)p->at.c[1], round_[96], far = r * 2.2f; Still w = {.at = v3(x0, y0, 0.f)};
     for (int j = 0; j < 96; j++) { float a = TAUF * (float)j / 96.f, y = sinf(a), x = cosf(a); PUSH(m, w.rim, r * (1.f + 0.16f * noise2(x * 1.1f, y * 1.1f, 0.3f, s) + 0.07f * noise2(x * 3.1f, y * 3.1f, 0.7f, s))); }
     for (int j = 0; j < 96; j++) {
-        float a = TAUF * (float)j / 96.f, q = still_out(&w, a) * 1.1f, z = ground_at(g, (double)(x0 + cosf(a) * q), (double)(y0 + sinf(a) * q)); int k = j;
+        float a = TAUF * (float)j / 96.f, q = still_out(&w, a) * 1.1f, z = terra_at(g, (double)(x0 + cosf(a) * q), (double)(y0 + sinf(a) * q)); int k = j;
         for (; k > 0 && rank(round_[k - 1]) > rank(z); k--) round_[k] = round_[k - 1];
         round_[k] = z;
     }
@@ -260,7 +260,7 @@ static Why stream_lay(Mem *m, Ground *g, const RStream *w, uint32_t s, float hal
     // How high the ground is about it: the lowest of three places across.
     for (size_t i = 0; i < p.n; i++) {
         V2 a = p.p[i ? i - 1 : 0], b = p.p[lower_n(i + 1, p.n - 1)]; float x = b.c[0] - a.c[0], y = b.c[1] - a.c[1], l = mostf(hypotf(x, y), 1e-6f), sx = -y / l * width * 0.45f, sy = x / l * width * 0.45f, low = 3.40282347e38f;
-        for (int k = -1; k < 2; k++) low = leastf(low, ground_at(g, (double)(p.p[i].c[0] + sx * (float)k), (double)(p.p[i].c[1] + sy * (float)k)));
+        for (int k = -1; k < 2; k++) low = leastf(low, terra_at(g, (double)(p.p[i].c[0] + sx * (float)k), (double)(p.p[i].c[1] + sy * (float)k)));
         PUSH(m, raw, low);
     }
     smoothed(m, raw, place((double)(width * 0.8f / step)));
@@ -301,7 +301,7 @@ static Why stream_lay(Mem *m, Ground *g, const RStream *w, uint32_t s, float hal
 static void path_lay(Mem *m, Ground *g, const RLandPath *w, uint32_t s, float half) {
     float width = (float)w->width, step = mostf(width / 6.f, g->step * 0.5f); Course c = {.p = drawn(m, narrowed(m, w->at), step), .step = step, .seed = s, .width = width}; Besides beside;
     for (size_t i = 0; i < c.p.n; i++) { float d = (float)i * step; for (int k = 0; k < 2; k++) c.p.p[i].c[k] = withinf(c.p.p[i].c[k] + width * 0.45f * noise2(d / (width * 5.f), (float)k * 7.4f, 0.2f, s), -half, half); }
-    for (size_t i = 0; i < c.p.n; i++) { PUSH(m, c.z, ground_at(g, (double)c.p.p[i].c[0], (double)c.p.p[i].c[1])); PUSH(m, c.half, width / 2.f); }
+    for (size_t i = 0; i < c.p.n; i++) { PUSH(m, c.z, terra_at(g, (double)c.p.p[i].c[0], (double)c.p.p[i].c[1])); PUSH(m, c.half, width / 2.f); }
     smoothed(m, c.z, place((double)(width * 1.2f / step)));
     beside = nearest(m, g, &c, width * 2.f);
     for (size_t j = 0; j < beside.n; j++) {

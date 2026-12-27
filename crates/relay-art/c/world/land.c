@@ -26,7 +26,7 @@ static float cubic(Floats h, size_t n, float x, float y) {
     }
     return sum;
 }
-float ground_at(const Ground *g, double x, double y) { float half = g->step * (float)(g->n - 1) / 2.f; return cubic(g->h, g->n, ((float)x + half) / g->step, ((float)y + half) / g->step); }
+float terra_at(const Ground *g, double x, double y) { float half = g->step * (float)(g->n - 1) / 2.f; return cubic(g->h, g->n, ((float)x + half) / g->step, ((float)y + half) / g->step); }
 
 typedef struct { Floats from, to; size_t n, many; float k; } Grown_;
 static void grow_job(void *of, size_t a, size_t b) { Grown_ *g = of; for (size_t o = a; o < b; o++) AT(g->to, o) = cubic(g->from, g->n, (float)(o % g->many) * g->k, (float)(o / g->many) * g->k); }
@@ -149,7 +149,7 @@ static Run runs(Mem *m, Floats h, size_t n, float step, Flags out, unsigned thre
 }
 static bool on_rim(size_t i, size_t n) { size_t x = i % n, y = i / n; return !x || !y || x == n - 1 || y == n - 1; }
 static Flags rims(Mem *m, size_t n) { Flags o = {0}; SIZED(m, o, n * n); for (size_t i = 0; i < n * n; i++) o.p[i] = on_rim(i, n); return o; }
-Ids ground_drains(Mem *m, const Ground *g, unsigned threads) { return runs(m, g->h, g->n, g->step, rims(m, g->n), threads).to; }
+Ids terra_drains(Mem *m, const Ground *g, unsigned threads) { return runs(m, g->h, g->n, g->step, rims(m, g->n), threads).to; }
 /// How much land drains through each place, in square metres.
 static Floats drained(Mem *m, const Run *r, float step) {
     Floats a = {0};
@@ -536,7 +536,7 @@ static Why raise_land(Mem *m, const RLand *l, unsigned threads, Ground *g) {
 }
 
 // ---- the last ones, kept: a thing's parts are asked for one by one
-Why ground_of(Mem *m, const RLand *l, const WorldNeeds *needs, const Ground **out, int *held) {
+Why terra_of(Mem *m, const RLand *l, const WorldNeeds *needs, const Ground **out, int *held) {
     WorldKept *k = needs->kept; Ground *g = NULL; size_t cap = 0; RLand key = *l; int at = -1; Why why;
     *held = -1;
     key.tris = 0;
@@ -567,7 +567,7 @@ Why ground_of(Mem *m, const RLand *l, const WorldNeeds *needs, const Ground **ou
     pthread_mutex_unlock(&k->lock);
     return NULL;
 }
-void ground_done(const WorldNeeds *needs, int held) {
+void terra_done(const WorldNeeds *needs, int held) {
     if (held < 0) return;
     pthread_mutex_lock(&needs->kept->lock);
     needs->kept->had[held].held--;

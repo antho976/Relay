@@ -220,7 +220,7 @@ static Floats has(Mem *m, const Model *q, int k, float by) { Floats o = {0}; SIZ
 
 /// As a model about its middle: many triangles where it is broken and few where it is even.
 Why land_mesh(Mem *m, const RLand *l, uint8_t level, const WorldNeeds *needs, Mesh *out) {
-    const Ground *whole_; int held; Why why = ground_of(m, l, needs, &whole_, &held); size_t n = 1, count = upper_n(level > 15 ? 0 : (size_t)l->tris >> (2 * level), 200); Ground less;
+    const Ground *whole_; int held; Why why = terra_of(m, l, needs, &whole_, &held); size_t n = 1, count = upper_n(level > 15 ? 0 : (size_t)l->tris >> (2 * level), 200); Ground less;
     if (why) return why;
     while (n < whole_->n - 1) n *= 2;
     n = lower_n(n, 1024) + 1;
@@ -269,7 +269,7 @@ Why land_mesh(Mem *m, const RLand *l, uint8_t level, const WorldNeeds *needs, Me
     // Said in the colour of its points: B how wet, A how much of a path, halved so that a full A still says there is neither.
     if (q.g->wet.n) { set_f32(m, out, "mark:own_b", BY_POINT, has(m, &q, 3, 1.f)); set_f32(m, out, WIND_LAYER, BY_POINT, has(m, &q, 4, 0.5f)); }
     set_f32(m, out, MARK "high", BY_POINT, has(m, &q, 5, 1.f));
-    ground_done(needs, held);
+    terra_done(needs, held);
     return NULL;
 }
 
@@ -286,7 +286,7 @@ static float shown_at(const Ground *g, int what, size_t i, float high) {
 }
 static double to_four(double x) { return round(x * 1e4) / 1e4; }
 Why land_written(Mem *m, Text name, const RLand *l, const WorldNeeds *needs, LandFiles *out, JsonOut *o) {
-    static const char *const WHAT[] = {"Height", "Rock", "Soil", "Flow", "Grass"}; const Ground *g; int held; Why why = ground_of(m, l, needs, &g, &held);
+    static const char *const WHAT[] = {"Height", "Rock", "Soil", "Flow", "Grass"}; const Ground *g; int held; Why why = terra_of(m, l, needs, &g, &held);
     if (why) return why;
     size_t n = g->n;
     for (int k = 0; k < 5 && !why; k++) {
@@ -300,7 +300,7 @@ Why land_written(Mem *m, Text name, const RLand *l, const WorldNeeds *needs, Lan
         if (!png_write(m, &ask, px.p, px.n, &f.data, &wrong)) why = "a land's picture could not be written";
         PUSH(m, *out, f);
     }
-    ground_done(needs, held);
+    terra_done(needs, held);
     if (why) return why;
     json_open(o, '{');
     json_key(o, "landscape"); json_say_n(o, name.p, name.n);

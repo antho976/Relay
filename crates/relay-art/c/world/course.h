@@ -55,11 +55,11 @@ Why brook_lay(Mem *m, Ground *g, const RLandMarks *all, uint32_t seed, unsigned 
 Floats brook_off(Mem *m, Floats mark, size_t n, float step);    // how far each place of the map is from where a mark is, in metres
 
 // ---- land.c
-float ground_at(const Ground *g, double x, double y);            // how high it is at a place, x and y from its middle in metres
-Ids ground_drains(Mem *m, const Ground *g, unsigned threads);    // where water goes from each place
-/// The land, raised or as it is kept; `held`: hand it back to `ground_done` when `out` is not looked at any more.
-Why ground_of(Mem *m, const RLand *l, const WorldNeeds *needs, const Ground **out, int *held);
-void ground_done(const WorldNeeds *needs, int held);
+float terra_at(const Ground *g, double x, double y);            // how high it is at a place, x and y from its middle in metres
+Ids terra_drains(Mem *m, const Ground *g, unsigned threads);    // where water goes from each place
+/// The land, raised or as it is kept; `held`: hand it back to `terra_done` when `out` is not looked at any more.
+Why terra_of(Mem *m, const RLand *l, const WorldNeeds *needs, const Ground **out, int *held);
+void terra_done(const WorldNeeds *needs, int held);
 Why land_mesh(Mem *m, const RLand *l, uint8_t level, const WorldNeeds *needs, Mesh *out);
 
 // ---- water.c

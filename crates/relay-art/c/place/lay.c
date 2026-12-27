@@ -174,10 +174,10 @@ static Why thrown(Laying *l, Text asset, const Xf *put) {
             if (why) return why;
             for (size_t j = 0; j < feet.n; j++) PUSH(m, some, (PlaceSpray){feet.p[j].at, feet.p[j].high, feet.p[j].half});
         } else if (w->is == GROWN_WATER_OF) {
-            const Ground *g; int held; Why why = ground_of(m, &w->of, l->needs->world, &g, &held);
+            const Ground *g; int held; Why why = terra_of(m, &w->of, l->needs->world, &g, &held);
             if (why) return why;
             for (size_t j = 0; j < g->feet.n; j++) { Splash f = g->feet.p[j]; PUSH(m, some, (PlaceSpray){f.at, f.half * 1.1f + f.high * 0.55f, leastf(f.high * f.high * 0.06f, 0.8f)}); }
-            ground_done(l->needs->world, held);
+            terra_done(l->needs->world, held);
         } else if (w->is == GROWN_WATER_DOWN) {
             const RDown *d = &w->down; float z = (float)(d->pool.is ? d->pool.v : -d->low);
             PUSH(m, some, (PlaceSpray){v3((float)d->at, -0.25f, z + 0.12f), (float)d->wide * 0.42f, (float)least(d->size.c[2] / (double)(d->n ? d->n : 1) * 0.55 + d->low * 0.1, 0.35)});
@@ -328,10 +328,10 @@ static void waters_of(Laying *l) {
     const RAssetRecipe *a = place_asset(l->recipe, l->place->land);
     for (size_t i = 0; a && i < a->parts.n && !l->waters.is; i++) {
         const RGrownKind *k = place_kind(&a->parts.p[i], GROWN_KIND_LAND); const Ground *g; int held;
-        if (!k || brook_none(&k->land.marks) || ground_of(l->m, &k->land, l->needs->world, &g, &held)) continue;
+        if (!k || brook_none(&k->land.marks) || terra_of(l->m, &k->land, l->needs->world, &g, &held)) continue;
         V3 at = xf_point(&a->parts.p[i].xf, v3(0.f, 0.f, 0.f));
         l->waters = (Waters){true, g->n, g->step, {at.c[0], at.c[1]}, brook_off(l->m, g->wet, g->n, g->step), brook_off(l->m, g->way, g->n, g->step)};
-        ground_done(l->needs->world, held);
+        terra_done(l->needs->world, held);
     }
 }
 /// How far from the eye what is strewn is kept, in metres.

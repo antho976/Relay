@@ -41,7 +41,7 @@ static void staves(Works *w, size_t n, double z0, double z1, double t, const Hul
 
 typedef struct { D3 at, x, y, way; } Set;
 static D3 set_at(const void *of, D3 p) { const Set *s = of; D3 o; for (int k = 0; k < 3; k++) o.c[k] = s->at.c[k] + s->x.c[k] * p.c[0] + s->y.c[k] * p.c[1] + s->way.c[k] * p.c[2]; return o; }
-void prop_nail(Works *w, size_t part, D3 at, D3 way, double r) {
+void wares_nail(Works *w, size_t part, D3 at, D3 way, double r) {
     Mem *m = w->m; D3 y = frame_upright(way); Set s = {at, dcross(y, way), y, way};
     if (w->level > 0) return;
     mason_turned(w, part, D2S(d2(r, -r * 0.1), d2(r * 0.85, r * 0.3), d2(r * 0.4, r * 0.55), d2(0., r * 0.62)), 8, (Swell){0}, (Map){set_at, &s});
@@ -55,7 +55,7 @@ static void hoop(Works *w, double z, double high, double t, const Hull *q, doubl
     if (w->level) return;
     // Where its ends are riveted.
     double at = FROM(w->cut, 0., TAU64);
-    for (int d = -1; d < 2; d += 2) { double x = at + d * high * 0.35 / OUT(z), r = OUT(z) + t; prop_nail(w, 1, d3(r * cos(x), r * sin(x), z), d3(cos(x), sin(x), 0.), high * 0.13); }
+    for (int d = -1; d < 2; d += 2) { double x = at + d * high * 0.35 / OUT(z), r = OUT(z) + t; wares_nail(w, 1, d3(r * cos(x), r * sin(x), z), d3(cos(x), sin(x), 0.), high * 0.13); }
 }
 static D3 head_at(const void *of, D3 p) { return d3(p.c[2], p.c[0], p.c[1] + *(const double *)of); }
 /// Boards that fill a round, side by side.
@@ -87,7 +87,7 @@ static void barrel(Works *w, const RProp *s) {
     mason_turned(w, 0, D2S(d2(r, -r * 0.2), d2(r * 0.95, r * 0.35), d2(r * 0.8, r * 0.45), d2(0., r * 0.45)), 16, (Swell){0}, MAP(bung_at, (double[]){hull_at(&q, h / 2.), h}));
 }
 
-void prop_cord(Works *w, size_t part, D3s p, double (*r)(const void *of, double t), const void *of, size_t seg, bool run) {
+void wares_cord(Works *w, size_t part, D3s p, double (*r)(const void *of, double t), const void *of, size_t seg, bool run) {
     Mem *m = w->m; Frames f = curve_frames(m, p, false, NULL); Bars own = {0}; Reals rs = {0}; Floats us = {0};
     if (f.n < 2) return;
     for (size_t i = 0; i < f.n; i++) {
@@ -111,8 +111,8 @@ static void bucket(Works *w, const RProp *s) {
     // Its handle, swung to one side.
     double tilt = FROM(w->d, 0.2, 0.9), z = body * 0.92, rr = r * 1.02, thick = d * 0.012; D3s p = {0};
     for (int i = 0; i <= 18; i++) { double a = PI64 * i / 18., up = sin(a) * rr * 0.98; PUSH(m, p, d3(rr * cos(a), up * sin(tilt), z + up * cos(tilt))); }
-    prop_cord(w, 1, p, same_r, &thick, 8, false);
-    for (int x = -1; x < 2; x += 2) prop_nail(w, 1, d3(x * (rr + 0.002), 0., z), d3(x, 0., 0.), d * 0.03);
+    wares_cord(w, 1, p, same_r, &thick, 8, false);
+    for (int x = -1; x < 2; x += 2) wares_nail(w, 1, d3(x * (rr + 0.002), 0., z), d3(x, 0., 0.), d * 0.03);
 }
 
 /// Side by side along `across`.
@@ -168,7 +168,7 @@ static void crate(Works *w, const RProp *s) {
         for (int sx = -1; sx < 2; sx += 2) { double p = sx < 0 ? -x + t + 0.001 : x - f, r = sx < 0 ? -x + f : x - t - 0.001; crate_put(&q, d3(p, -y + t + 0.001, a), d3(r, y - t - 0.001, b), 1); }
     }
     static const double D[4][2] = {{0.3, 0.3}, {0.7, 0.3}, {0.3, 0.7}, {0.7, 0.7}};
-    for (int k = 0; k < 32; k++) { double sy = k & 16 ? 1. : -1., sx = k & 8 ? 1. : -1., sz = k & 4 ? 1. : -1.; const double *e = D[k & 3]; prop_nail(w, 1, d3(sx * (x - f * e[0]), sy * y, sz * (z - f * e[1]) + z), d3(0., sy, 0.), most(t * 0.22, 0.0022)); }
+    for (int k = 0; k < 32; k++) { double sy = k & 16 ? 1. : -1., sx = k & 8 ? 1. : -1., sz = k & 4 ? 1. : -1.; const double *e = D[k & 3]; wares_nail(w, 1, d3(sx * (x - f * e[0]), sy * y, sz * (z - f * e[1]) + z), d3(0., sy, 0.), most(t * 0.22, 0.0022)); }
 }
 
 /// The arc a chest's lid follows.
@@ -211,13 +211,13 @@ static void chest(Works *w, const RProp *s) {
             PUSH(m, us, (y + rise) / 2. * PI64 * (double)i / (double)k);
         }
         mason_strap(w, 1, at, us);
-        for (int i = 0; i < 3; i++) for (int sy = -1; sy < 2; sy += 2) prop_nail(w, 1, d3(cx, sy * (y + e), body * Z[i]), d3(0., sy, 0.), wide_ * 0.17);
+        for (int i = 0; i < 3; i++) for (int sy = -1; sy < 2; sy += 2) wares_nail(w, 1, d3(cx, sy * (y + e), body * Z[i]), d3(0., sy, 0.), wide_ * 0.17);
     }
     double lw = x * 0.13, lh = body * 0.17;
     iron = CUT(e, 0., 0., 0, 0.);
     mason_block(w, 1, d3(-lw, -y - e * 2.2, body - lh * 2.), d3(lw, -y, body - gap), &iron, FLAT_);
     mason_block(w, 1, d3(-lw * 0.45, -y - e * 5., body - lh * 1.25), d3(lw * 0.45, -y - e * 1.2, body + rise * 0.16), &iron, FLAT_);
-    for (int i = 0; i < 4; i++) prop_nail(w, 1, d3((i & 1 ? 1. : -1.) * lw * 0.75, -y - e * 2.2, body - gap - lh + (i & 2 ? 1. : -1.) * lh * 0.72), d3(0., -1., 0.), lw * 0.10);
+    for (int i = 0; i < 4; i++) wares_nail(w, 1, d3((i & 1 ? 1. : -1.) * lw * 0.75, -y - e * 2.2, body - gap - lh + (i & 2 ? 1. : -1.) * lh * 0.72), d3(0., -1., 0.), lw * 0.10);
 }
 
 typedef struct { double x, r; } Leafed;
@@ -266,7 +266,7 @@ static D2s round_of(Mem *m, D2s v, size_t each) {
 /// Neighbours that are one but for a millionth.
 static D2s joined(D2s l) { size_t n = 0; for (size_t i = 0; i < l.n; i++) if (!n || !(fabs(l.p[i].c[0] - l.p[n - 1].c[0]) + fabs(l.p[i].c[1] - l.p[n - 1].c[1]) < 1e-6)) l.p[n++] = l.p[i]; l.n = n; return l; }
 static double handle_r(const void *of, double t) { return *(const double *)of * (1. + 0.35 * raised(2. * t - 1., 4)); }
-static void handle(Works *w, D3s p, double r) { prop_cord(w, 0, curve_spline(w->m, p, false, 6), handle_r, &r, w->level == 0 ? 10 : 5, false); }
+static void handle(Works *w, D3s p, double r) { wares_cord(w, 0, curve_spline(w->m, p, false, 6), handle_r, &r, w->level == 0 ? 10 : 5, false); }
 
 static void bottle(Works *w, const RProp *s) {
     Mem *m = w->m; double r = s->size.c[0] / 2., h = s->size.c[2], lip = 0.36, v = FROM(w->d, 0.94, 1.06); D2s pts; bool jug = IS(s->kind, "jug");
@@ -370,9 +370,9 @@ static void lamp(Works *w, const RProp *s) {
 
 static const struct { const char *what; size_t parts; void (*make)(Works *w, const RProp *s); } ALL[] = {{"barrel", 2, barrel}, {"bucket", 2, bucket}, {"crate", 2, crate}, {"chest", 2, chest}, {"book", 2, book}, {"bottle", 2, bottle}, {"pot", 1, pot}, {"sack", 2, yard_sack}, {"cart", 2, yard_cart}, {"tent", 3, tent_pitch}, {"lamp", 3, lamp}, {"sign", 3, sign_hang}, {"ladder", 1, ladder}};
 static size_t which(Text what) { for (size_t i = 0; i < COUNT(ALL); i++) if (IS(what, ALL[i].what)) return i; return COUNT(ALL); }
-size_t prop_parts(Text what) { size_t i = which(what); return i < COUNT(ALL) ? ALL[i].parts : 2; }
-Mesh prop_mesh(Mem *m, const RProp *s, uint8_t part, uint8_t level) {
-    Works w = mason_new(m, s->seed, 0x920B, level, prop_parts(s->what)); size_t i = which(s->what);
+size_t wares_parts(Text what) { size_t i = which(what); return i < COUNT(ALL) ? ALL[i].parts : 2; }
+Mesh wares_mesh(Mem *m, const RProp *s, uint8_t part, uint8_t level) {
+    Works w = mason_new(m, s->seed, 0x920B, level, wares_parts(s->what)); size_t i = which(s->what);
     if (i < COUNT(ALL)) ALL[i].make(&w, s);
     else ladder(&w, s);
     return mason_lent(&w, part);
