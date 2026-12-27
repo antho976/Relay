@@ -33,6 +33,6 @@ fn roams() { let (mut r, mut said) = (Rng(28), Default::default()); for (what, f
 #[test]
 fn clips() { let (mut r, mut said) = (Rng(29), Default::default()); for (what, f) in bodies() { if std::env::var("ONLY").is_ok_and(|o| !what.contains(&o)) { continue } let n = both::clips(what, f, &mut r, times(40), &mut said); println!("{what}: {n}") } println!("{said:?}\nthe Rust {:?} us, the C {:?}", both::TOOK.0, both::TOOK.1) }
 #[test]
-fn asked() { let (mut said, mut n) = (Default::default(), 0); for f in ["acting.star", "robots.star", "flesh.star", "physics.star", "saint.star"] { let x = both::asked(f, &mut said); println!("{f}: {} made, {} not", x.0, x.1); n += x.0 } println!("{said:?}\nthe Rust {:?} us, the C {:?}", both::TOOK.0, both::TOOK.1); assert!(n > 10) }
+fn asked() { let (mut said, mut n) = (Default::default(), 0); for f in std::env::var("ASKED").unwrap_or("acting.star,robots.star,flesh.star,physics.star,saint.star".into()).split(',') { let x = both::asked(f, &mut said); println!("{f}: {} made, {} not", x.0, x.1); n += x.0 } println!("{said:?}\nthe Rust {:?} us, the C {:?}", both::TOOK.0, both::TOOK.1); assert!(n > 10) }
 #[test]
 fn sets() { let n = both::sets(&mut Rng(30), times(400)); println!("{n} clips of sets"); assert!(n > 100) }
