@@ -15,7 +15,7 @@ static float slit(const Set *s, V3 l) {
 }
 static float open_at(void *of, const Point *p) {
     const Set *s = of;
-    V3 l = frame_of(&s->f, p->at);
+    V3 l = site_of(&s->f, p->at);
     return dot(p->up, s->f.z) < -0.2f || fabsf(l.c[2]) > s->r * 3.f ? -s->r : slit(s, l);
 }
 static float crease(float s, float at, float wide) { return sq(mostf(1.f - sq((-s - at) / wide), 0.f)); }
@@ -30,17 +30,17 @@ bool eye_set(Site *w, const RGraftEye *e, RTexts *made, const char **why) {
         const Point *p = &s->p.p[i];
         if (len(sub(p->at, w->frame.at)) < r * 2.2f && dot(p->up, w->frame.z) > 0.f) up = add(up, p->up);
     }
-    Here f = frame_new(w->frame.at, unit(up), (float)e->turn);
+    Here f = site_new(w->frame.at, unit(up), (float)e->turn);
     float sunk = (float)e->sunk, open = (float)e->open, lid = r * 1.16f;
     V3 ball = add(f.at, mul(f.z, -r * (0.42f + 0.75f * sunk)));
     Set set = {f, r, r * (w->fine ? 0.075f : 0.24f), r * 0.98f, r * (0.10f + 0.62f * open), r * (0.06f + 0.40f * open)};
     soup_finer(s, (SizeAsk){&set, size_at});
     soup_flip(s, (NearAt){&set, near_it});
-    float mid = frame_of(&f, ball).c[2];
+    float mid = site_of(&f, ball).c[2];
     // ---- the skin over the ball, in a hollow or on a rise, creased over the upper lid
     for (size_t v = 0; v < s->p.n; v++) {
         Point *p = &AT(s->p, v);
-        V3 l = frame_of(&f, p->at);
+        V3 l = site_of(&f, p->at);
         float q = hypotf(l.c[0], l.c[1] * 1.05f);
         if (q > r * 3.4f || fabsf(l.c[2]) > r * 4.f || dot(p->up, f.z) < 0.f) continue;
         float bowl = l.c[2] - r * 0.75f * sunk * (1.f - ease((q - r * 1.1f) / (r * 1.9f)));
@@ -54,7 +54,7 @@ bool eye_set(Site *w, const RGraftEye *e, RTexts *made, const char **why) {
             : 0.09f * crease(at, r * 0.42f, r * 0.12f) - 0.08f * crease(at, r * 0.72f, r * 0.3f));
         z += r * 0.05f * crease(at, r * 0.08f, r * 0.12f);
         if (!(fabsf(z - l.c[2]) > 1e-7f)) continue;
-        p->at = frame_point(&f, v3(l.c[0], l.c[1], z));
+        p->at = site_point(&f, v3(l.c[0], l.c[1], z));
         AT(s->touched, v) = 1;
     }
     IdsList loops = soup_carve(s, (InsideAsk){&set, open_at});
@@ -72,8 +72,8 @@ bool eye_set(Site *w, const RGraftEye *e, RTexts *made, const char **why) {
         Ids ids = {0};
         for (size_t i = 0; i < own.n; i++) {
             Point p = AT(own, i);
-            V3 d = sub(p.at, ball), l = frame_of(&f, p.at);
-            V3 c = mul(frame_way(&f, v3(l.c[0], l.c[1], 0.f)), -1.f / mostf(hypotf(l.c[0], l.c[1]), 1e-6f));
+            V3 d = sub(p.at, ball), l = site_of(&f, p.at);
+            V3 c = mul(site_way(&f, v3(l.c[0], l.c[1], 0.f)), -1.f / mostf(hypotf(l.c[0], l.c[1]), 1e-6f));
             V3 way = unit(add(d, mul(c, into * r)));
             p.at = add(ball, mul(way, r * far));
             p.up = v3(0.f, 0.f, 0.f);
@@ -98,7 +98,7 @@ bool eye_set(Site *w, const RGraftEye *e, RTexts *made, const char **why) {
             // Where from its front, a quarter of the way round being the edge of what is told.
             float by = leastf(a / 3.2f, 0.5f);
             tip = AT(own, 0);
-            tip.at = add(ball, frame_way(&f, v3(si * cs * r1, si * sn * r1, c * r1)));
+            tip.at = add(ball, site_way(&f, v3(si * cs * r1, si * sn * r1, c * r1)));
             tip.up = v3(0.f, 0.f, 0.f);
             tip.mark[0] = 0.5f + by * cs;
             tip.mark[1] = 0.5f + by * sn;

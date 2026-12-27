@@ -381,7 +381,7 @@ bool crust_lay(Site *w, const RCrust *c, const HideGround *g, HideWheres of, siz
         if (long_ < 0.12f * (float)c->long_) continue;
         RGraftHorn h = {.kind = recipe_words("spur"), .long_ = (double)long_, .thick = (double)(0.36f * long_ + 0.34f * wide_), .bend = 18. + 22. * (double)a->rand[2], .lean = 24.,
             .many = 1, .uneven = 0.35, .mat = c->mat};
-        w->frame = frame_new(add(a->at, mul(a->up, bed_at(m, &bed, a->at, a->up, &near).out * 0.8f)), unit(a->up), 0.f);
+        w->frame = site_new(add(a->at, mul(a->up, bed_at(m, &bed, a->at, a->up, &near).out * 0.8f)), unit(a->up), 0.f);
         w->seed = was.seed + 1 + (uint32_t)i * 131;
         RTexts none = {0};
         if (!horn_grow(w, &h, a->up.c[0] < 0.f, &none, why)) return false;

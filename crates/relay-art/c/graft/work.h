@@ -49,10 +49,10 @@ void soup_onto(Soup *s, Figure *f, bool box);
 // ---- site.c
 /// A place on the skin with its ways: right, up and out.
 typedef struct { V3 at, x, y, z; } Here;
-Here frame_new(V3 at, V3 z, float turn);                           // `turn`: degrees its up is turned from the body's, clockwise as one looks at it
-static inline V3 frame_of(const Here *f, V3 p) { V3 d = sub(p, f->at); return v3(dot(d, f->x), dot(d, f->y), dot(d, f->z)); }
-static inline V3 frame_way(const Here *f, V3 p) { return add(add(mul(f->x, p.c[0]), mul(f->y, p.c[1])), mul(f->z, p.c[2])); }
-static inline V3 frame_point(const Here *f, V3 p) { return add(f->at, frame_way(f, p)); }
+Here site_new(V3 at, V3 z, float turn);                           // `turn`: degrees its up is turned from the body's, clockwise as one looks at it
+static inline V3 site_of(const Here *f, V3 p) { V3 d = sub(p, f->at); return v3(dot(d, f->x), dot(d, f->y), dot(d, f->z)); }
+static inline V3 site_way(const Here *f, V3 p) { return add(add(mul(f->x, p.c[0]), mul(f->y, p.c[1])), mul(f->z, p.c[2])); }
+static inline V3 site_point(const Here *f, V3 p) { return add(f->at, site_way(f, p)); }
 
 /// The names of a figure's materials, one more put to them when it is asked for.
 typedef struct { Mem *m; Words *names; Jsons *look; } Slots;

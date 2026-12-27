@@ -12,7 +12,7 @@ static float edge_at(const Hole *h, float t) { return 1.f + 0.030f * ring_noise(
 /// How far off its edge, in metres; inside, less than 0.
 static float off(const Hole *h, V3 l) { return (hypotf(l.c[0] / h->a, l.c[1] / h->b) - edge_at(h, turn_of(h, l))) * h->small; }
 static float near(const Hole *h, V3 p) {
-    V3 l = frame_of(&h->f, p);
+    V3 l = site_of(&h->f, p);
     return l.c[2] < -1.2f * mostf(h->a, h->b) ? FLT_MAX : fabsf(off(h, l));
 }
 static float size_at(void *of, V3 p) {
@@ -23,7 +23,7 @@ static float size_at(void *of, V3 p) {
 static bool near_it(void *of, V3 p) { const Hole *h = of; return near(h, p) < h->band * 1.5f; }
 static float inside(void *of, const Point *p) {
     const Hole *h = of;
-    V3 l = frame_of(&h->f, p->at);
+    V3 l = site_of(&h->f, p->at);
     return leastf(leastf(-off(h, l), (dot(p->up, h->f.z) - 0.02f) * h->small * 2.f), l.c[2] + 1.3f * mostf(h->a, h->b));
 }
 static float wave_at(const Hole *h, float t, uint32_t k, float n) { return cosf((t * n + 0.35f * ring_noise(h->seed, 20 + k, 7.f, t)) * TAU_F); }
@@ -301,7 +301,7 @@ bool maw_cut(Site *w, const RMaw *q, RTexts *made, const char **why) {
         const Point *p = &s->p.p[i];
         if (len(sub(p->at, f0.at)) < reach && dot(p->up, f0.z) > 0.2f) all_ways = add(all_ways, p->up);
     }
-    Here f = frame_new(f0.at, len(all_ways) > 0.f ? unit(add(unit(all_ways), f0.z)) : f0.z, (float)q->turn);
+    Here f = site_new(f0.at, len(all_ways) > 0.f ? unit(add(unit(all_ways), f0.z)) : f0.z, (float)q->turn);
     Hit hit;
     // As large as it can be, its middle is the middle of the room there is.
     for (int k = 0; k < 2; k++) {
@@ -345,7 +345,7 @@ bool maw_cut(Site *w, const RMaw *q, RTexts *made, const char **why) {
     // ---- the lip swells and the skin behind it is drawn toward it in folds
     for (size_t v = 0; v < s->p.n; v++) {
         Point *p = &AT(s->p, v);
-        V3 l = frame_of(&f, p->at);
+        V3 l = site_of(&f, p->at);
         if (l.c[2] < -1.2f * mostf(a, b) || dot(p->up, f.z) < -0.1f) continue;
         float h = swell(&hole, l) * ease(0.3f + 2.f * dot(p->up, f.z));
         if (h == 0.f) continue;
@@ -371,7 +371,7 @@ bool maw_cut(Site *w, const RMaw *q, RTexts *made, const char **why) {
         smooth = was;
     }
     Floats turns = {0};
-    for (size_t i = 0; i < n; i++) PUSH(m, turns, turn_of(&hole, frame_of(&f, ON(i).at)));
+    for (size_t i = 0; i < n; i++) PUSH(m, turns, turn_of(&hole, site_of(&f, ON(i).at)));
     // ---- where teeth stand
     float long_ = q->long_ > 0. ? (float)q->long_ : small * 0.42f;
     uint32_t teeth = q->teeth ? q->teeth : 1;
