@@ -49,5 +49,6 @@ and the recipe language runs every recipe of the repository as the Rust's does. 
 | Part | Rust lines | C | Compared | Checks | Speed |
 |---|---|---|---|---|---|
 | cloth: the fall, layers, contact | 1,240 | cloth/ | 213 real falls, bit for bit | clean | 79 to 86 % of the Rust's time |
+| file: JSON, PNG, .glb, saving | 950, and what is used of serde_json, png and fdeflate | file/, other/miniz | 160,000 texts, 120,000 pictures, 81,000 .glb files (made up and spoilt) and the repository's own, bit for bit; small PNGs the same pixels, not always the same bytes | clean; ten minutes of libFuzzer a reader (`file/fuzz.sh`) | JSON read 27 %, .glb 65 to 75 %, PNG 95 to 103 % of the Rust's time |
 
 ## Later (ideas, not now)

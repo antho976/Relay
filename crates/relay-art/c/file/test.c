@@ -71,9 +71,9 @@ static bool try_glb(const uint8_t *p, size_t n) {
         Wrong w = {{0}};
         if (glb_read(&m, p, n, bare, DECODE_PNG, &g, &w)) {
             good = true;
-            CHECK(g.at.n == g.facing.n && g.at.n == g.color.n && (!g.uv.n || g.uv.n == g.at.n) && g.pieces.n);
+            CHECK(g.at.n == g.facing.n && g.at.n == g.color.n && (!g.uv.n || g.uv.n == g.at.n) && (bare || g.pieces.n));
             for (size_t i = 0; i < g.faces.n; i++) for (int k = 0; k < 3; k++) CHECK(g.faces.p[i].v[k] < g.at.n);
-            CHECK(AT(g.pieces, g.pieces.n - 1).until == g.faces.n);
+            if (g.pieces.n) CHECK(AT(g.pieces, g.pieces.n - 1).until == g.faces.n);
             for (size_t i = 0; i < g.pieces.n; i++) CHECK(g.pieces.p[i].texture == NONE16 || g.pieces.p[i].texture < g.textures.n);
         } else CHECK(w.why[0]);
         mem_close(&m);

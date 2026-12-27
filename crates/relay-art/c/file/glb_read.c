@@ -694,7 +694,8 @@ static bool read_in(In *in, const uint8_t *p, size_t n) {
         SIZED(in->m, out->uv, out->at.n);
         memset(out->uv.p + had, 0, (out->at.n - had) * sizeof(Uv));
     }
-    return out->faces.n || wrong(in->w, "the file has no triangles");
+    // One read bare may be of clips alone.
+    return out->faces.n || in->bare || wrong(in->w, "the file has no triangles");
 }
 
 bool glb_read(Mem *m, const void *file, size_t n, bool bare, Decode decode, Glb *out, Wrong *w) {

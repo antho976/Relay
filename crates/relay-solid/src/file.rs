@@ -187,7 +187,7 @@ fn smoothed(at: &[V3]) -> Vec<[i16; 3]> {
 
 // --- .glb -----------------------------------------------------------------------------------
 
-pub(crate) struct Glb<'a> {
+pub struct Glb<'a> {
     pub json: Value,
     bin: &'a [u8],
     decode: Decode<'a>,
@@ -240,7 +240,7 @@ fn glb(bytes: &[u8], decode: Decode) -> Result<File, String> {
 
 /// A `.glb` with its triangles and bones read and none of its pictures: its JSON and numbers for
 /// whoever reads the rest, what was read, and the bone of each of its nodes.
-pub(crate) fn bare(bytes: &[u8]) -> Result<(Glb<'_>, File, HashMap<usize, u16>), String> {
+pub fn bare(bytes: &[u8]) -> Result<(Glb<'_>, File, HashMap<usize, u16>), String> {
     let mut file = open(bytes, &|_| None)?;
     file.bare = true;
     if file.json["skins"].as_array().is_some_and(|skins| !skins.is_empty()) {

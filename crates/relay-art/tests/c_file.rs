@@ -279,7 +279,8 @@ fn numbers_are_written_as_serde_json_does() {
     let small = |x: f32| { let mut t = [0u8; 64]; let n = unsafe { real32_text(x, t.as_mut_ptr()) }; let theirs = serde_json::to_string(&x).unwrap(); assert_eq!(std::str::from_utf8(&t[..n]).unwrap(), theirs, "{:x}", x.to_bits()); };
     for e in 0..2047u64 { for m in [0u64, 1, 2, (1 << 52) - 1, 1 << 51, 0x5_5555_5555_5555] { for s in [0, 1u64 << 63] { wide(f64::from_bits(s | e << 52 | m)); } } }
     for e in 0..255u32 { for m in 0..2000u32 { small(f32::from_bits(e << 23 | m)); small(f32::from_bits(1 << 31 | e << 23 | ((1 << 23) - 1 - m))); } }
-    for e in -330..310 { for k in 1..100 { let x: f64 = format!("{k}e{e}").parse().unwrap(); if x.is_finite() { wide(x); wide(-x); } if (x as f32).is_finite() { small(x as f32) } } }
+    for e in -330..310 { for k in 1..100 { let x: f64 = format!("{k}e{e}").parse().unwrap(); if x.is_finite() { wide(x); wide(-x); }
+        if (x as f32).is_finite() { small(x as f32) } } }
     for _ in 0..4_000_000 {
         let b = d.next();
         for x in [f64::from_bits(b), (b >> 20) as f64 / 1000., (b >> 50) as f64 / 100.] { if x.is_finite() { wide(x) } }
@@ -311,8 +312,9 @@ fn png_ours(b: &[u8], as8: bool) -> Result<Picture, String> {
     Ok((p.wide, p.high, p.kind, p.bits, p.px.all().to_vec()))
 }
 
-/// The same file with its stream packed anew from what of it can be unpacked: one that breaks after its last pixel is whole again.
-fn mended(b: &[u8]) -> Vec<u8> {
+/// The same file with its stream packed anew from what of it can be unpacked, or with some zeros after it: one that breaks after its
+/// last pixel is whole again.
+fn mended(b: &[u8], anew: bool) -> Vec<u8> {
     let (mut out, mut z, mut at) = (b[..8].to_vec(), Vec::new(), 8);
     while at + 12 <= b.len() {
         let n = u32::from_be_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]]) as usize;
@@ -321,8 +323,11 @@ fn mended(b: &[u8]) -> Vec<u8> {
         if name == b"IDAT" { z.extend(&b[at + 8..at + 8 + n]) } else { out.extend(&b[at..at + 12 + n]) }
         at += 12 + n;
     }
-    let raw = miniz_oxide::inflate::decompress_to_vec_zlib(&z).unwrap_or_else(|e| e.output);
-    chunk(&mut out, b"IDAT", &miniz_oxide::deflate::compress_to_vec_zlib(&raw, 6));
+    if anew {
+        let raw = miniz_oxide::inflate::decompress_to_vec_zlib(&z).unwrap_or_else(|e| e.output);
+        z = miniz_oxide::deflate::compress_to_vec_zlib(&raw, 6);
+    } else { z.extend([0; 40]) }
+    chunk(&mut out, b"IDAT", &z);
     chunk(&mut out, b"IEND", b"");
     out
 }
@@ -339,7 +344,7 @@ fn png_both(b: &[u8], what: &str) -> bool {
             (Err(_), Err(_)) => {}
             // Named: the crate refuses some streams that break after their last pixel, by how much it had unpacked of them when they
             // ended. The C reads them all, so what it says is held against the same pixels in a whole stream.
-            (Ok(a), Err(t)) if t.contains("deflate stream") && png_theirs(&mended(b), as8).is_ok_and(|b| a == b) => { AFTER_THE_LAST.fetch_add(1, std::sync::atomic::Ordering::Relaxed); }
+            (Ok(a), Err(t)) if t.contains("deflate stream") && [true, false].iter().any(|anew| png_theirs(&mended(b, *anew), as8).is_ok_and(|b| a == b)) => { AFTER_THE_LAST.fetch_add(1, std::sync::atomic::Ordering::Relaxed); }
             (a, t) => {
                 std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/target/c_file-differs.png"), b).ok();
                 panic!("{what}, as8 {as8}: ours {:?}, theirs {:?}", a.map(|_| "read"), t.map(|_| "read"));
@@ -371,6 +376,47 @@ fn sums_right(b: &mut [u8]) {
     }
 }
 
+/// A stream no packer makes: codes that are not whole, ends said by words that mean nothing, distances of one word or none.
+fn strange(d: &mut Dice, raw: &[u8]) -> Vec<u8> {
+    struct Bits(Vec<u8>, u32);
+    impl Bits {
+        fn put(&mut self, v: usize, n: u32) { for i in 0..n { if self.1.is_multiple_of(8) { self.0.push(0) } *self.0.last_mut().unwrap() |= ((v >> i & 1) as u8) << (self.1 % 8); self.1 += 1; } }
+        /// A code's word: its high bit first.
+        fn word(&mut self, v: usize, n: u32) { for i in (0..n).rev() { self.put(v >> i & 1, 1) } }
+    }
+    let mut b = Bits(vec![0x78, 1], 16);
+    let cut = d.of(raw.len());
+    for (part, last) in [(&raw[..cut], 0), (&raw[cut..], 1)] {
+        b.put(last, 1);
+        if d.one_in(2) {
+            b.put(1, 2);
+            for x in part { let x = *x as usize; if x < 144 { b.word(0x30 + x, 8) } else { b.word(0x190 + x - 144, 9) } }
+            if d.one_in(12) { b.word(1, 7); b.word(d.of(32), 5); }
+            match d.of(8) { 0 => b.word(0xC6, 8), 1 => b.word(0xC7, 8), _ => b.word(0, 7) }
+            continue;
+        }
+        b.put(2, 2);
+        // Words of 9 bits, or 8 and 9: 512 places, all taken or not.
+        let (lits, dists) = (257 + d.of(30), 1 + d.of(32));
+        let mut long = vec![9usize; lits];
+        let mut free = 512 - lits as isize;
+        for l in long.iter_mut() { if free > 0 { *l = 8; free -= 1 } }
+        if d.one_in(6) { let i = d.of(lits); long[i] = *d.pick(&[0, 7, 9, 10]) }
+        let mut far = vec![0usize; dists];
+        match d.of(6) { 0 => {} 1 => { let i = d.of(dists); far[i] = 1 } 2 => { let i = d.of(dists); far[i] = 2 } 3 => for i in 0..dists.min(2) { far[i] = 1 }, 4 => for i in 0..dists.min(4) { far[i] = 2 }, _ => far.fill(5) }
+        b.put(lits - 257, 5);
+        b.put(dists - 1, 5);
+        b.put(15, 4);
+        for s in [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15usize] { b.put(if s < 16 { 4 } else { 0 }, 3) }
+        for l in long.iter().chain(&far) { b.word(*l, 4) }
+        let (mut code, mut next) = (vec![0usize; lits], 0);
+        for n in 1..=10 { for s in 0..lits { if long[s] == n { code[s] = next; next += 1 } } next <<= 1; }
+        for x in part.iter().map(|x| *x as usize).chain([256]) { b.word(code[x], long[x] as u32) }
+    }
+    b.0.extend([0; 4]);
+    b.0
+}
+
 /// A picture of any kind there is, filtered at random and packed by miniz_oxide.
 fn some_png(d: &mut Dice) -> Vec<u8> {
     let kind = *d.pick(&[0u8, 2, 3, 4, 6]);
@@ -384,7 +430,7 @@ fn some_png(d: &mut Dice) -> Vec<u8> {
         if w == 0 { continue }
         for _ in 0..h { raw.push(d.of(5) as u8); let v = d.next() as u8; raw.extend((0..(w * each).div_ceil(8)).map(|_| if plain { v } else { d.next() as u8 })); }
     }
-    let mut z = miniz_oxide::deflate::compress_to_vec_zlib(&raw, d.of(10) as u8);
+    let mut z = if d.one_in(6) { strange(d, &raw) } else { miniz_oxide::deflate::compress_to_vec_zlib(&raw, d.of(10) as u8) };
     if d.one_in(12) { let n = d.of(z.len()); z.truncate(n) }
     let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
     let mut head = Vec::new();
@@ -438,7 +484,7 @@ fn pngs_are_read_as_the_crate_does() {
     println!("{all} made up pictures, {read} of them good; {} files; {AFTER_THE_LAST:?} answers of the C alone, of streams that break after the last pixel", files.len());
 }
 
-fn written(px: &[u8], wide: u32, high: u32, kind: u8, bits: u8, small: bool, srgb: bool, said: Option<&str>) -> (Vec<u8>, Vec<u8>) {
+fn written(px: &[u8], [wide, high]: [u32; 2], kind: u8, bits: u8, small: bool, srgb: bool, said: Option<&str>) -> (Vec<u8>, Vec<u8>) {
     let theirs = {
         let mut out = Vec::new();
         let mut e = png::Encoder::new(&mut out, wide, high);
@@ -462,7 +508,7 @@ fn pngs_are_written_as_the_crate_does() {
     let mut d = Dice(9);
     let (mut same, mut small) = (0, 0);
     let mut one = |d: &mut Dice, px: &[u8], wide: u32, high: u32, kind: u8, bits: u8| for how in [false, true] {
-        let (a, b) = written(px, wide, high, kind, bits, how, d.one_in(3), d.one_in(3).then_some("{\"metres\":1.5}"));
+        let (a, b) = written(px, [wide, high], kind, bits, how, d.one_in(3), d.one_in(3).then_some("{\"metres\":1.5}"));
         // Packed by the fast way each byte is the same; by miniz the pixels and what is beside them are.
         if how { same += (a == b) as usize; small += 1 } else { if a != b { std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/target/c_file-ours.png"), &a).ok(); std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/target/c_file-theirs.png"), &b).ok(); } assert!(a == b, "{wide} x {high} of kind {kind}, {bits} bits: {} bytes, {} theirs, first at {:?}", a.len(), b.len(), a.iter().zip(&b).position(|(a, b)| a != b)) }
         let (a, b) = (png_theirs(&a, false).unwrap(), png_theirs(&b, false).unwrap());
@@ -533,12 +579,12 @@ fn some_model(d: &mut Dice, n: usize) -> Finished {
     mesh.face_offsets = Arc::new((0..=n as u32).map(|i| i * 3).collect());
     let c = n * 3;
     let v3 = |d: &mut Dice| [step(d), if d.one_in(9) { -0. } else { 0. }, step(d)];
-    if !d.one_in(8) { let v = (0..c).map(|_| v3(d)).collect(); mesh.set_layer("normal", Domain::Corner, Data::V3(Arc::new(v))) }
+    if !d.one_in(8) { let v = (0..c).map(|_| if d.one_in(9) { [0.9, 0., 0.4] } else { v3(d) }).collect(); mesh.set_layer("normal", Domain::Corner, Data::V3(Arc::new(v))) }
     if !d.one_in(8) { let v = (0..c).map(|_| [step(d), step(d)]).collect(); mesh.set_layer("uv", Domain::Corner, Data::V2(Arc::new(v))) }
     if d.one_in(3) { let v = (0..c).map(|_| [step(d), 0.5]).collect(); mesh.set_layer("uv2", Domain::Corner, Data::V2(Arc::new(v))) }
     if !d.one_in(4) { let v = (0..c).map(|_| [d.of(3) as u8 * 100, d.of(2) as u8 * 77, 9, 255]).collect(); mesh.set_layer("color", Domain::Corner, Data::Rgba8(Arc::new(v))) }
     if !d.one_in(2) {
-        let v = (0..c).map(|_| match d.of(5) { 0 => [0.; 3], 1 => [1., 0., 0.], 2 => [1e-7, 0., 0.], 3 => [0., 1.0004, 0.], _ => v3(d) }).collect();
+        let v = (0..c).map(|_| match d.of(7) { 0 => [0.; 3], 1 => [1., 0., 0.], 2 => [1e-7, 0., 0.], 3 => [0., 1.0004, 0.], 4 => [0., 5e-7, 0.], 5 => [0., 0., 1e-6], _ => v3(d) }).collect();
         mesh.set_layer("tangent", Domain::Corner, Data::V3(Arc::new(v)));
         if !d.one_in(5) { let v = (0..c).map(|_| step(d)).collect(); mesh.set_layer("tangent_w", Domain::Corner, Data::F32(Arc::new(v))) }
     }
@@ -548,7 +594,7 @@ fn some_model(d: &mut Dice, n: usize) -> Finished {
     let file = |d: &mut Dice| Arc::new((0..20 + d.of(20)).map(|i| if i == 25 { *d.pick(&[2, 6u8]) } else { d.next() as u8 }).collect::<Vec<u8>>());
     let set = |d: &mut Dice, others| Arc::new(Maps {
         size: 4, material: mats.get(d.of(mats.len())).cloned().unwrap_or("Default".into()), green: Green::Unreal, out: *d.pick(&[Out::Glb, Out::Both, Out::Png, Out::Glb]),
-        files: [Kind::Color, Kind::Normal, Kind::Orm, Kind::Glow, Kind::Grain, Kind::Height].into_iter().filter_map(|k| (!d.one_in(4)).then(|| (k, file(d)))).collect(),
+        files: [Kind::Color, Kind::Normal, Kind::Orm, Kind::Glow, Kind::Grain, Kind::Height].into_iter().filter(|_| !d.one_in(4)).collect::<Vec<_>>().into_iter().map(|k| (k, file(d))).collect(),
         said: Default::default(), grain: (!d.one_in(3)).then(|| [d.unit() + 1., d.unit()]), others,
     });
     let maps = (!d.one_in(3)).then(|| { let others = (0..d.of(3)).map(|_| set(d, vec![])).collect(); set(d, others) });
@@ -565,19 +611,24 @@ fn name(n: &Name) -> &str { if n.n == 0 { "" } else { std::str::from_utf8(unsafe
 
 static GAVE_UP: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-/// Whether it was read.
+/// Whether it was read, for its pictures; read bare, for whoever reads the rest, it is compared as well.
 fn read_both(b: &[u8], what: &str) -> bool {
+    if b.starts_with(b"glTF") { read_as(b, what, true); }
+    read_as(b, what, false)
+}
+
+fn read_as(b: &[u8], what: &str, bare: bool) -> bool {
     let decode = |b: &[u8]| {
         // The same pictures to both: how they are read is compared elsewhere.
         let (w, h, kind, _, px) = png_ours(b, true).ok()?;
         Some((w, h, match kind { 6 => px, 2 => px.as_chunks::<3>().0.iter().flat_map(|p| [p[0], p[1], p[2], 255]).collect(), 4 => px.as_chunks::<2>().0.iter().flat_map(|p| [p[0], p[0], p[0], p[1]]).collect(), _ => px.iter().flat_map(|p| [*p, *p, *p, 255]).collect() }))
     };
-    let theirs = std::panic::catch_unwind(|| solid::read(b, &decode)).unwrap_or(Err("it gave up".into()));
+    let theirs = std::panic::catch_unwind(|| if bare { solid::bare(b).map(|(_, f, bones)| (f, bones)) } else { solid::read(b, &decode).map(|f| (f, Default::default())) }).unwrap_or(Err("it gave up".into()));
     let mut own = Own::new();
     let (mut g, mut w) = (Box::new(std::mem::MaybeUninit::<Glb>::zeroed()), Wrong([0; 240]));
-    let good = unsafe { glb_read(own.m(), b.as_ptr(), b.len(), false, DECODE_PNG, g.as_mut_ptr(), &mut w) };
+    let good = unsafe { glb_read(own.m(), b.as_ptr(), b.len(), bare, DECODE_PNG, g.as_mut_ptr(), &mut w) };
     let g = unsafe { g.assume_init_ref() };
-    let r = match theirs {
+    let (r, bones) = match theirs {
         Err(e) => {
             // Sums the Rust stops at where they are checked, as here: "mesh 18446744073709551616".
             if e == "it gave up" { GAVE_UP.fetch_add(1, std::sync::atomic::Ordering::Relaxed); return false }
@@ -591,6 +642,7 @@ fn read_both(b: &[u8], what: &str) -> bool {
     };
     if !good { std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/target/c_file-differs.glb"), b).ok(); }
     assert!(good, "{what}: {}", why(&w.0));
+    for (node, bone) in &bones { assert_eq!(unsafe { *g.bone_of.add(*node) }, *bone as u32, "{what}: the bone of node {node}") }
     assert!(bits(g.at.all()) == bits(&r.at), "{what}: corners");
     assert!(g.facing.all() == r.facing, "{what}: directions");
     assert!(g.color.all() == r.color, "{what}: colours");
@@ -634,7 +686,7 @@ fn read_both(b: &[u8], what: &str) -> bool {
 
 fn pack(doc: &Value, bin: &[u8]) -> Vec<u8> {
     let mut text = doc.to_string().into_bytes();
-    while text.len() % 4 > 0 { text.push(b' ') }
+    while !text.len().is_multiple_of(4) { text.push(b' ') }
     let mut out = b"glTF".to_vec();
     for n in [2, (28 + text.len() + bin.len()) as u32, text.len() as u32, 0x4E4F_534A] { out.extend(n.to_le_bytes()) }
     out.extend(text);
@@ -650,7 +702,7 @@ fn some_glb(d: &mut Dice) -> Vec<u8> {
         let has = match kind { "SCALAR" => 1, "VEC2" => 2, "VEC3" => 3, "VEC4" => 4, _ => 16 };
         // Whole numbers below `whole`, or shares of one, in any of the kinds they may be of.
         let of = match whole { Some(_) => *d.pick(&[5121, 5123, 5125, 5126, 5122, 5120]), None => 5126 };
-        while bin.len() % 4 > 0 { bin.push(0) }
+        while !bin.len().is_multiple_of(4) { bin.push(0) }
         let (from, apart) = (bin.len(), match of { 5120 | 5121 => 1, 5122 | 5123 => 2, _ => 4 } * has + if d.one_in(4) { 4 } else { 0 });
         let skip = d.of(2) * 4;
         bin.resize(from + skip + apart * count, 7);
@@ -678,7 +730,7 @@ fn some_glb(d: &mut Dice) -> Vec<u8> {
             let mut with = json!({"POSITION": put(d, "VEC3", n, None, &mut |d| d.unit() * 2.)});
             if !d.one_in(3) { with["NORMAL"] = json!(put(d, "VEC3", n, None, &mut |d| d.unit())) }
             if !d.one_in(3) { let whole = d.one_in(2).then_some(0); with[format!("TEXCOORD_{}", d.of(2))] = json!(put(d, "VEC2", n, whole, &mut |d| if whole.is_some() { d.of(256) as f32 } else { d.unit() * 3. })) }
-            if d.one_in(2) { let whole = d.one_in(2).then_some(0); with["COLOR_0"] = json!(put(d, ["VEC3", "VEC4"][m % 2], n, whole, &mut |d| if whole.is_some() { d.of(256) as f32 } else { d.unit() })) }
+            if d.one_in(2) { let whole = d.one_in(2).then_some(0); with["COLOR_0"] = json!(put(d, ["VEC3", "VEC4"][m % 2], n, whole, &mut |d| if whole.is_some() { d.of(256) as f32 } else { *d.pick(&[0.003, 0.003_05, 0.003_130_8, 0.003_131, 0.0032, 0.5, 1., 1.5, -0.1, 0.02]) })) }
             if skinned && !d.one_in(4) { for set in 0..1 + d.of(2) {
                 with[format!("JOINTS_{set}")] = json!(put(d, "VEC4", n, Some(nodes), &mut |d| d.of(nodes) as f32));
                 with[format!("WEIGHTS_{set}")] = json!(put(d, "VEC4", n, None, &mut |d| *d.pick(&[0., 0.25, 0.25, 0.5, 1., -0., -0.5, 0.3])));
@@ -726,11 +778,11 @@ fn some_glb(d: &mut Dice) -> Vec<u8> {
         doc["animations"] = json!(clips);
     }
     let mut picture = Vec::new();
-    for _ in 0..2 { let p = some_png(d); while bin.len() % 4 > 0 { bin.push(0) } views.push(json!({"buffer": 0, "byteOffset": bin.len(), "byteLength": p.len()})); bin.extend(&p); picture.push(views.len() - 1); }
+    for _ in 0..2 { let p = some_png(d); while !bin.len().is_multiple_of(4) { bin.push(0) } views.push(json!({"buffer": 0, "byteOffset": bin.len(), "byteLength": p.len()})); bin.extend(&p); picture.push(views.len() - 1); }
     doc["images"] = json!(picture.iter().map(|v| json!({"bufferView": v})).collect::<Vec<_>>());
     doc["textures"] = json!([{"source": 0}, {"source": 1}, {"extensions": {"EXT_texture_webp": {"source": 0}}}, {}]);
     doc["materials"] = json!([
-        {"doubleSided": true, "pbrMetallicRoughness": {"baseColorFactor": [0.5, 0.2, 1, 1], "baseColorTexture": {"index": d.of(5), "extensions": {"KHR_texture_transform": {"scale": [2, 0.5], "offset": [0.1, 1e6 * d.of(2) as f64], "texCoord": d.of(2)}}}}},
+        {"doubleSided": true, "pbrMetallicRoughness": {"baseColorFactor": [0.5, 0.2, 1, 1], "baseColorTexture": {"index": d.of(5), "extensions": {"KHR_texture_transform": {"scale": [2, 0.5], "offset": [*d.pick(&[0.1, 9.5e5]), *d.pick(&[0., 9.5e5, 999_999.5, 1e6])], "texCoord": d.of(2)}}}}},
         {"extensions": {"KHR_materials_pbrSpecularGlossiness": {"diffuseFactor": [0.003, 0.9, 0.1, 1], "diffuseTexture": {"index": 1, "texCoord": 1}}}},
         {"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}}]);
     (doc["accessors"], doc["bufferViews"]) = (json!(says), json!(views));
@@ -848,7 +900,7 @@ fn speed() {
     let px: Vec<u8> = (0..2048 * 2048 * 3).map(|i| { let (x, y) = (i / 3 % 2048, i / 3 / 2048); ((x + y * i % 3) / 9 + if x > 1024 { d.of(7) } else { 0 }) as u8 }).collect();
     for small in [false, true] {
         let ask = PngAsk { wide: 2048, high: 2048, kind: 2, bits: 8, how: small as u32, srgb: false, key: std::ptr::null(), text: std::ptr::null() };
-        let (a, b) = written(&px, 2048, 2048, 2, 8, small, false, None);
+        let (a, b) = written(&px, [2048, 2048], 2, 8, small, false, None);
         println!("({} bytes, {} theirs)", a.len(), b.len());
         best(if small { "PNG of 2048 x 2048, written small" } else { "PNG of 2048 x 2048, written fast" }, || { let (mut own, mut out, mut w) = (Own::new(), Bytes::NONE, Wrong([0; 240])); assert!(unsafe { png_write(own.m(), &ask, px.as_ptr(), px.len(), &mut out, &mut w) }); }, || {
             let mut out = Vec::new();
