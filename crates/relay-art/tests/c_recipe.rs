@@ -179,11 +179,74 @@ static HELP: Help = Help { render: help_render, text: help_text, svg: help_svg, 
 
 fn text<'a>(t: Text) -> &'a str { if t.n == 0 { "" } else { std::str::from_utf8(unsafe { std::slice::from_raw_parts(t.p.cast(), t.n) }).expect("good UTF-8 from C") } }
 
-/// What each says of a recipe: {:?}, JSON, {:?} of its stuffs and their JSON; or what is wrong.
-type Told = Result<[String; 4], (u32, u32, String, String, Option<String>)>;
+static READ: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+type Key = [u8; 32];
+#[repr(C)] struct WayPart { name: *const c_char, at: usize, of: unsafe extern "C" fn() -> *const Way, how: u32 }
+#[repr(C)] struct File { path: Text, key: Key }
+extern "C" {
+    fn recipe_read(m: *mut Mem, way: *const Way, from: Text, out: *mut c_void) -> bool;
+    fn recipe_part_key(m: *mut Mem, asset: Text, index: u32, slot: u32, slots: u32, part: *const c_void, files: *const File, n: usize) -> Key;
+    fn recipe_texture_text(m: *mut Mem, t: *const c_void) -> Text;
+    fn recipe_asset_key(m: *mut Mem, a: *const c_void, parts: *const Key, n: usize) -> Key;
+    fn recipe_way_RAssetRecipe() -> *const Way;
+    fn recipe_way_RPart() -> *const Way;
+    fn recipe_files(m: *mut Mem, shape: *const c_void, out: *mut List<Text>);
+}
+/// Every other file has been read.
+fn file_key(path: &str) -> Option<Key> { let k = *blake3::hash(path.as_bytes()).as_bytes(); (k[0] % 2 == 0).then_some(k) }
+unsafe fn field(way: *const Way, of: *const c_void, name: &str) -> *const c_void {
+    let parts = std::slice::from_raw_parts((*way).parts.cast::<WayPart>(), (*way).n);
+    of.byte_add(parts.iter().find(|p| std::ffi::CStr::from_ptr(p.name).to_str() == Ok(name)).unwrap().at)
+}
+fn slot(i: usize) -> [u32; 2] { [i as u32, (i + i % 2) as u32] }
+fn rust_keys(r: &art::Recipe, stuffs: &[art::tex::stuff::Stuff]) -> String {
+    let mut out = String::new();
+    for a in &r.assets {
+        let a = art::recipe::AssetRecipe { stuffs: if a.stuffs.is_empty() && a.parts.len() % 2 == 1 { stuffs.to_vec() } else { a.stuffs.clone() }, ..a.clone() };
+        let mut keys = Vec::new();
+        for (i, p) in a.parts.iter().enumerate() {
+            let mut read = Vec::new();
+            art::solid::files_of(&p.shape, &mut read);
+            let files = read.iter().filter_map(|f| Some((f.to_string(), (file_key(f)?, std::sync::Arc::new(art::rig::Figure::default()))))).collect();
+            keys.push(art::cache::part_key(&a.name, i as u32, slot(i), p, &files));
+            out += &format!("{read:?} {} ", art::cache::hex(&keys[i]));
+        }
+        out += &format!("{} {}\n", a.texture.as_ref().map_or(String::new(), art::cache::texture_text), art::cache::hex(&art::cache::asset_key(&a, &keys)));
+    }
+    out
+}
+unsafe fn c_keys(m: *mut Mem, r: *const c_void) -> String {
+    let (all, asset, part) = (recipe_way_RRecipe(), recipe_way_RAssetRecipe(), recipe_way_RPart());
+    let (list, mut out) = (&*field(all, r, "assets").cast::<List<u8>>(), String::new());
+    for a in 0..list.n {
+        let a: *const c_void = list.p.add(a * (*asset).size).cast();
+        let (name, parts) = (*field(asset, a, "name").cast::<Text>(), &*field(asset, a, "parts").cast::<List<u8>>());
+        let mut own = vec![0u128; (*asset).size / 16 + 1];
+        std::ptr::copy_nonoverlapping(a.cast::<u8>(), own.as_mut_ptr().cast(), (*asset).size);
+        // The run's stuffs lie behind its recipe.
+        let own_stuffs = field(asset, own.as_ptr().cast(), "stuffs").cast_mut().cast::<[usize; 3]>();
+        if (*own_stuffs)[1] == 0 && parts.n % 2 == 1 { *own_stuffs = *r.byte_add((*all).size).cast() }
+        let mut keys = Vec::new();
+        for i in 0..parts.n {
+            let p: *const c_void = parts.p.add(i * (*part).size).cast();
+            let mut read = List { p: std::ptr::null_mut(), n: 0, cap: 0 };
+            recipe_files(m, field(part, p, "shape"), &mut read);
+            let read: Vec<Text> = if read.n == 0 { Vec::new() } else { std::slice::from_raw_parts(read.p, read.n).to_vec() };
+            let files: Vec<File> = read.iter().filter_map(|f| Some(File { path: *f, key: file_key(text(*f))? })).collect();
+            let s = slot(i);
+            keys.push(recipe_part_key(m, name, i as u32, s[0], s[1], p, files.as_ptr(), files.len()));
+            out += &format!("{:?} {} ", read.iter().map(|t| text(*t)).collect::<Vec<_>>(), art::cache::hex(&keys[i]));
+        }
+        let t = *field(asset, a, "texture").cast::<*const c_void>();
+        out += &format!("{} {}\n", if t.is_null() { "" } else { text(recipe_texture_text(m, t)) }, art::cache::hex(&recipe_asset_key(m, own.as_ptr().cast(), keys.as_ptr(), keys.len())));
+    }
+    out
+}
+/// What each says of a recipe: {:?}, JSON, {:?} of its stuffs, their JSON, and the keys of all of it; or what is wrong.
+type Told = Result<[String; 5], (u32, u32, String, String, Option<String>)>;
 fn rust(source: &str) -> Told {
     match in_rust(source) {
-        Ok((r, s)) => Ok([format!("{r:?}"), serde_json::to_string(&r).unwrap(), format!("{s:?}"), serde_json::to_string(&s).unwrap()]),
+        Ok((r, s)) => Ok([format!("{r:?}"), serde_json::to_string(&r).unwrap(), format!("{s:?}"), serde_json::to_string(&s).unwrap(), rust_keys(&r, &s)]),
         Err(e) => Err((e.at.line, e.at.col, e.at.file, e.message, e.fix)),
     }
 }
@@ -199,7 +262,15 @@ fn c(source: &str) -> Told {
         let ok = call_run(&mut mem, &rules, source.as_ptr().cast(), source.len(), std::ptr::from_ref(&HELP).cast(), at.cast(), &mut wrong);
         let out = if ok {
             let (r, s) = (at.add(24).cast(), at.add(24 + (*all).size).cast());
-            Ok([recipe_debug(&mut mem, all, r), call_json_text(&mut mem, all, r), recipe_debug(&mut mem, stuffs, s), call_json_text(&mut mem, stuffs, s)].map(|t| text(t).to_string()))
+            let keys = c_keys(&mut mem, r);
+            let [a, b, c, d] = [recipe_debug(&mut mem, all, r), call_json_text(&mut mem, all, r), recipe_debug(&mut mem, stuffs, s), call_json_text(&mut mem, stuffs, s)].map(|t| text(t).to_string());
+            // Read back from its own words it is the same.
+            for (way, t) in [(all, &a), (stuffs, &c)] {
+                let (z, mut again) = (std::ffi::CString::new(t.as_str()), vec![0u128; 1 + (*way).size / 16]);
+                let Ok(z) = z else { continue };
+                if recipe_read(&mut mem, way, Text { p: z.as_ptr(), n: t.len() }, again.as_mut_ptr().cast()) { READ.fetch_add(1, std::sync::atomic::Ordering::Relaxed); assert!(text(recipe_debug(&mut mem, way, again.as_ptr().cast())) == t, "read back apart: {source}") }
+            }
+            Ok([a, b, c, d, keys])
         } else {
             Err((wrong.at.line, wrong.at.col, text(wrong.at.file).to_string(), text(wrong.message).to_string(), wrong.fixed.then(|| text(wrong.fix).to_string())))
         };
@@ -215,7 +286,7 @@ fn apart(source: &str) -> Option<String> {
     let rust = rust(source);
     if c == rust { return None }
     Some(match (&rust, &c) {
-        (Ok(a), Ok(b)) => { let k = (0..4).find(|k| a[*k] != b[*k]).unwrap(); part(["said", "said, as JSON", "stuffs", "stuffs, as JSON"][k], &a[k], &b[k]) }
+        (Ok(a), Ok(b)) => { let k = (0..5).find(|k| a[*k] != b[*k]).unwrap(); part(["said", "said, as JSON", "stuffs", "stuffs, as JSON", "keys"][k], &a[k], &b[k]) }
         (Err(a), Err(b)) => {
             // Where a loop that never ends is caught the Rust tells by its bytecode, not by the statement: a difference of c/star's, on purpose.
             if a.3.contains("statements without finishing") && a.3 == b.3 { return None }
@@ -251,7 +322,7 @@ fn hold(all: Vec<(String, String)>, what: &str) {
     }).unwrap() }).collect();
     for h in hands { let (l, b) = h.join().unwrap(); for l in l { *later.entry(l).or_default() += 1 } bad.extend(b) }
     let left: usize = later.values().sum();
-    println!("{what}: {many}, the same {}, not in C yet {left}, apart {}", many - left - bad.len(), bad.len());
+    println!("{what}: {many}, the same {}, not in C yet {left}, apart {}; read back from their words so far {}", many - left - bad.len(), bad.len(), READ.load(std::sync::atomic::Ordering::Relaxed));
     if std::env::var("RECIPE_WANTS").is_ok() { let mut l: Vec<_> = later.into_iter().collect(); l.sort_by_key(|x| std::cmp::Reverse(x.1)); println!("  wanted: {}", l.iter().map(|x| format!("{} {}", x.0, x.1)).collect::<Vec<_>>().join(", ")) }
     bad.sort();
     assert!(bad.is_empty(), "{} apart, such as\n{}", bad.len(), bad.iter().take(std::env::var("RECIPE_SHOW").ok().and_then(|n| n.parse().ok()).unwrap_or(12)).cloned().collect::<Vec<_>>().join("\n"));

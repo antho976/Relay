@@ -133,6 +133,8 @@ Text recipe_debug(Mem *m, const Way *w, const void *of);
 bool recipe_read(Mem *m, const Way *w, Text from, void *out);
 /// As serde writes it, which is what the keys of the cache are made from.
 void recipe_json(JsonOut *to, const Way *w, const void *of);
+/// The same of a part, or a texture with its `high` parts, without the lines they were written on.
+void recipe_json_unplaced(JsonOut *to, const Way *w, const void *of);
 /// Whether two are the same (`==` of the Rust: a NaN is not itself, -0 is 0).
 bool recipe_same(const Way *w, const void *a, const void *b);
 /// None, empty, 0, false: what `ANY` leaves out.
@@ -153,3 +155,13 @@ bool recipe_said(const RShape *s);                              // sculpt::said
 bool recipe_fine(const RShape *s, RU32Opt *tris);               // sculpt::fine, whether there is one and its triangles
 RShape recipe_shared(Mem *m, const RShape *s, uint32_t by);     // sculpt::shared, as a new shape
 const char *recipe_shape_name(const RShape *s);                 // Shape::name
+
+// ---- the keys of what is kept (key.c)
+typedef struct { uint8_t c[32]; } RecipeKey;
+typedef struct { Text path; RecipeKey key; } RecipeFile;        // a file that was read, and the hash of what was in it
+/// Every file a shape is made from, each once, in the Rust's order.
+void recipe_files(Mem *m, const RShape *s, RTexts *out);
+/// cache::part_key: everything the part's mesh hangs on, not its line. `slot`, `slots`: the two numbers of its slot.
+RecipeKey recipe_part_key(Mem *m, Text asset, uint32_t index, uint32_t slot, uint32_t slots, const RPart *part, const RecipeFile *files, size_t n);
+Text recipe_texture_text(Mem *m, const RTexture *t);             // cache::texture_text
+RecipeKey recipe_asset_key(Mem *m, const RAssetRecipe *a, const RecipeKey *parts, size_t n);
