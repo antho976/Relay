@@ -4,13 +4,13 @@
 
 int grain_number(const char *name);         // of stuff/grain.h
 
-/// A word, the ready material that is painted for it, its kind (cloth: its weave), its colour and roughness when none is said.
+/// A word, the ready material that is painted for it (none: a metal of its own, `mats_sound`), its kind (cloth: its weave), its colour and roughness when none is said.
 static const struct { const char *name, *of, *kind, *color; double rough; } PAINTS[] = {
     {"linen", "cloth", "plain", "#b9ab8c", 0.90}, {"cotton", "cloth", "cotton", "#cdc5b4", 0.90}, {"wool", "cloth", "wool", "#6b6255", 0.95}, {"felt", "cloth", "felt", "#5d594f", 0.97},
     {"velvet", "cloth", "velvet", "#561d2a", 0.92}, {"denim", "cloth", "denim", "#3b4d69", 0.89}, {"canvas", "cloth", "canvas", "#a3967a", 0.92}, {"twill", "cloth", "twill", "#5d6147", 0.89},
     {"knit", "cloth", "knit", "#7b6b58", 0.95}, {"fabric", "cloth", "plain", "#8a8478", 0.90}, {"suede", "leather", "", "#7b5b41", 0.93}, {"hide", "leather", "", "#5b3a26", 0.62},
-    {"chrome", "steel", "polished", "#dde0e3", 0.07}, {"silver", "steel", "polished", "#e4e0d6", 0.22}, {"aluminium", "steel", "brushed", "#cdd0d3", 0.33}, {"aluminum", "steel", "brushed", "#cdd0d3", 0.33},
-    {"titanium", "steel", "brushed", "#9b958d", 0.36}, {"tin", "steel", "plate", "#a9aaa8", 0.42}, {"lead", "steel", "plate", "#5c6064", 0.58}, {"gunmetal", "steel", "black", "#3a3d42", 0.36}, {"metal", "steel", "plate", "", -1.},
+    {"chrome", "", "", "#c8cacc", 0.07}, {"silver", "", "", "#efebe1", 0.20}, {"aluminium", "", "", "#dcdee0", 0.34}, {"aluminum", "", "", "#dcdee0", 0.34},
+    {"titanium", "", "", "#bab3a9", 0.36}, {"tin", "", "", "#cfccc5", 0.40}, {"lead", "", "", "#8b8f93", 0.56}, {"gunmetal", "steel", "black", "#3a3d42", 0.36}, {"metal", "steel", "plate", "", -1.},
     {"brushed", "steel", "brushed", "", -1.}, {"machined", "steel", "brushed", "", -1.}, {"polished", "steel", "polished", "", -1.}, {"forged", "iron", "", "", -1.}, {"cast", "iron", "", "", -1.}, {"tarnish", "steel", "polished", "#a39c8c", 0.45}, {"verdigris", "copper", "", "", -1.},
     {"finewood", "wood", "walnut", "", -1.}, {"weathered", "wood", "weathered", "", -1.}, {"endgrain", "wood", "oak", "", -1.}, {"shingle", "wood", "weathered", "", -1.}, {"planks", "wood", "oak", "", -1.},
     {"terracotta", "clay", "", "#a85a38", -1.}, {"glaze", "ceramic", "", "", -1.}, {"tile", "ceramic", "", "", -1.},
@@ -50,7 +50,7 @@ bool mats_paint(Mem *m, Text name, const MatsLook *l, RLayers *out) {
     if (!own.color.is && PAINTS[i].color[0]) own.color = (RD3Opt){true, made_hex(PAINTS[i].color)};
     if (!own.rough.is && PAINTS[i].rough >= 0.) own.rough = (RRealOpt){true, PAINTS[i].rough};
     if (!own.rust.is && recipe_is(low, "verdigris")) own.rust = (RRealOpt){true, 1.};
-    if (!mats_made(m, of, &own, out)) return false;
+    if (!of.n ? !mats_sound(m, &own, low, out) : !mats_made(m, of, &own, out)) return false;
     if (recipe_is(low, "suede") || recipe_is(low, "cast")) for (size_t k = from; k < out->n; k++) if (AT(*out, k).grain.is) { AT(*out, k).grain.v.a = (uint8_t)grain_number(low.p); break; }
     if (recipe_is(low, "velvet") && out->n > from) AT(*out, from).like = (RTextOpt){true, low};
     return true;
