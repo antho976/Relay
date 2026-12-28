@@ -376,6 +376,45 @@ Where it went: a figure kept all that its steps made on the way till it was done
 unpacked pictures it was done with. Now a step has a `Mem` of its own and hands out what its result reaches (`MEM_KEEP`, `MEM_SIFT`). c/fig/test.c `held` makes a figure in plates under a
 limit: 199 MB of ours, 348 when only the body's own steps (c/human `mould_stand`, `rind_even`, the cuts of `whole_make`) keep what they worked with, the limit 270.
 
+## Speed, before and after (28 Dec, art-c-fast)
+Every recipe of the repository and an agent's small prop, each call a process of its own, four threads, new caches for each recipe: thousand million instructions, and for the building
+seconds of processor time too; the last column is the most MB any of its calls held. Read with `scripts/perf/art-table.py` (6bcd6cfda, for any x86-64, against this branch, for AVX-512), on
+a busy PC, one reading each: instructions are sure to a hundredth or so, seconds are a hint. All together 34,006 to 22,195, which is 65 %, and 3,340 to 2,426 s.
+
+| | build | built again | a picture | export | build, s | most MB |
+|---|---|---|---|---|---|---|
+| small | 137 to 80 | 0.06 to 0.04 | 32 to 27 |  | 12 to 8.6 | 1,138 to 1,389 |
+| acting | 745 to 387 | 2.0 to 0.08 |  | 63 to 52 | 72 to 37 | 247 to 457 |
+| brook | 526 to 350 | 97 to 7.9 | 380 to 231 | 303 to 168 | 47 to 36 | 2,025 to 2,069 |
+| dawn | 1,061 to 746 | 107 to 31 | 339 to 207 | 276 to 162 | 102 to 81 | 4,615 to 4,761 |
+| dusk | 1,020 to 702 | 103 to 22 | 330 to 203 | 402 to 254 | 96 to 72 | 3,583 to 2,774 |
+| flesh | 1,677 to 1,103 | 1.8 to 1.7 |  | 20 to 17 | 159 to 120 | 1,664 to 1,717 |
+| home | 3.3 to 2.6 | 3.3 to 0.7 |  | 3.3 to 0.5 | 0.3 to 0.3 | 72 to 94 |
+| modelling | 185 to 136 | 1.3 to 0.4 |  | 1.3 to 0.4 | 16 to 12 | 573 to 772 |
+| physics | 217 to 113 | 58 to 39 |  | 63 to 45 | 20 to 12 | 252 to 482 |
+| robots | 3,757 to 2,141 | 15 to 13 |  | 67 to 59 | 331 to 212 | 2,958 to 2,849 |
+| rooms | 5,342 to 3,190 | 152 to 176 | 24 to 18 | 4.6 to 2.9 | 459 to 305 | 2,753 to 2,588 |
+| saint | 5,170 to 3,790 | 19 to 18 | 196 to 172 | 168 to 135 | 503 to 395 | 3,843 to 2,748 |
+| sculpt | 4,091 to 2,869 | 3.0 to 1.8 |  | 3.0 to 1.8 | 402 to 297 | 3,742 to 2,871 |
+| street | 343 to 218 | 41 to 7.8 | 453 to 364 | 556 to 402 | 35 to 22 | 3,976 to 3,864 |
+| textures | 549 to 351 | 0.2 to 0.1 |  | 1.1 to 0.9 | 47 to 32 | 1,250 to 1,396 |
+| validate | 139 to 56 | 1.5 to 2.6 |  | 2.0 to 3.0 | 14 to 6.2 | 220 to 349 |
+| valley | 1,261 to 905 | 258 to 118 | 569 to 363 | 404 to 224 | 129 to 97 | 4,842 to 4,736 |
+| wood | 556 to 390 | 125 to 37 | 618 to 455 | 206 to 102 | 62 to 48 | 5,094 to 5,097 |
+| world | 684 to 500 | 10 to 3.9 |  | 50 to 4.8 | 64 to 48 | 2,079 to 1,452 |
+
+- What is on the disk hangs on how long it took to make (`SHELF_WORTH`), so on how busy the PC was: "built again" and "export" are partly chance. validate's 2.6 for 1.5: by turns on one
+  PC it is 2.9 for 3.9. rooms' 176 for 152: read again 93, and by turns 2.9 for 7.5. Why a first build of rooms at times leaves so much to do again is not proven; its things come near
+  the folder's 4 GB, past which the oldest go.
+- Small calls hold up to 230 MB more: large blocks wait for a next use (base/safe.c, 256 MB at most). A daemon gives them back once it has nothing to do.
+- The small prop's build by what it is built for: any x86-64 97, `FOR=v3` (AVX2) 84, `FOR=v4` (AVX-512) 80. art/build.sh takes what the processor it runs on has; all three give the same 544 answers.
+  A program for a newer processor than it is started on says so and ends (126). One that is to go to other PCs is built with FOR=any.
+
+Where it went: a lattice's places (mesh/close.c), rays that go together (mesh/bunch.c) and noise (tex/layers.h, tex/broad.c) are worked out eight or sixteen at a time; the scattered points of a
+cell are kept from one place to the next; a cover's tile is by table and on all threads; blur goes down strips; a bite looks only where it can reach; a finished asset's report lies on the shelf with it
+(kind "whole"), a raised land and a cover's mean colours by themselves ("land", "mean"). Each of these gives the bits of the one by one: the tests of mesh/, tex/ and base/ ask both ways.
+Under the checkers no block waits for a next user, so that they see what is used after it was given back; `MEM_WAITS` (base/test.c) puts that part itself under them.
+
 ## Slower than the Rust, for later
 - Places, whole programs: were 1.7 to 3.7 times the Rust's time when first read; 28 Dec, by turns on four threads, they take 55 to 67 % (building)
   and 40 to 80 % (exporting) of its instructions (the key, built without the last link step: the tool in use may be somewhat faster; not read, the one installed is older than places). What it was: a piece's own `share` ran on
