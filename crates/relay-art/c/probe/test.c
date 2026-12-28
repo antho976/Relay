@@ -1,9 +1,11 @@
 // What is told of a model's file by itself, with no program round it (check.sh): models with one fault each, which has to be found where it was put, and
 // nothing else; pictures of normals the right way round and not; two models a known way apart; a .gltf in pieces; and files with some bytes wrong.
 //   test planted        each fault, and the sound one
+//   test again          what a second reader found
 //   test spoilt <n>     n files with bytes wrong: refused with a reason, or told of
 //   test race <n>       the same on n threads
 // run: planted
+// run: again
 // run: spoilt 60
 // threads: race 4
 #include <stdio.h>
@@ -244,6 +246,21 @@ static void planted(unsigned threads) {
       hold(!probe_pack(m, (const uint8_t *)in, strlen(in), (ProbeFrom){NULL, NULL}, &twice) && twice.n && twice.p[twice.n - 2] == 2, "data: is not read"); }
     mem_close(m);
 }
+/// What the second reader found (28 Dec 2026).
+static void again(unsigned threads) {
+    Mem own, *m = &own;
+    mem_open(m);
+    // A ring that stands on the ground, open above and below: its upper rim is a hole whichever of the two comes first in the file.
+    for (int up = 0; up < 2; up++) {
+        Parts l = {0};
+        Part p = {.name = "ring"};
+        for (int k = 0; k < 2; k++) for (int i = 0; i < 32; i++) { const float a = 6.2831853f * (float)i / 32.f; point(m, &p, v3(.2f * cosf(a), .2f * sinf(a), k == up ? 0.f : .1f), (float)i / 32.f, (float)k * .1f); }
+        for (uint32_t i = 0; i < 32; i++) { const uint32_t j = (i + 1) % 32, a = up ? 32 + i : i, b = up ? 32 + j : j, c = up ? i : 32 + i, d = up ? j : 32 + j; face(m, &p, a, b, d); face(m, &p, a, d, c); }
+        PUSH(m, l, p);
+        put(m, up ? "a ring, its upper rim first" : "a ring, its lower rim first", &l, NULL, "hole", v3(0.f, 0.f, .1f), .01f, threads);
+    }
+    mem_close(m);
+}
 static void spoilt(uint32_t many, unsigned threads) {
     uint32_t s = 7, read_ = 0;
     for (uint32_t i = 0; i < many; i++) {
@@ -271,6 +288,7 @@ int main(int argc, char **argv) {
     const char *how = argc > 1 ? argv[1] : "planted";
     const uint32_t n = argc > 2 ? (uint32_t)atoi(argv[2]) : 0;
     if (!strcmp(how, "planted")) planted(4);
+    else if (!strcmp(how, "again")) again(4);
     else if (!strcmp(how, "spoilt")) spoilt(n, 2);
     else if (!strcmp(how, "race")) planted(n);
     else return 2;

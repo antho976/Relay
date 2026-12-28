@@ -151,11 +151,12 @@ static void edges(Work *w) {
         p->sheet = p->open && r * r > 8. * p->area && p->lo.c[2] > w->floor - 1.f;
     }
     const float ground = w->floor + mostf(0.002f * o->big, 0.001f);
+    // What lies on the ground is open below, however flat it is: known of all rims before any is told of.
+    for (size_t i = 0; i < rims.n; i++) if (high.p[i] <= ground) AT(o->pieces, rims.p[i].part).sheet = false;
     for (size_t i = 0; i < rims.n; i++) {
         ProbeSpot x = rims.p[i];
         ProbePiece *p = &AT(o->pieces, x.part);
         const bool under = high.p[i] <= ground;
-        if (under) p->sheet = false;                    // what lies on the ground is open below, however flat it is
         x.at = mul(x.at, 1.f / x.much);
         x.part = p->part;
         if (under) { o->under += (double)x.much; continue; }
