@@ -332,7 +332,7 @@ be made at once. Of a figure whose cloth fails the first garment in the recipe's
 
 ## Memory, before and after (27 Dec)
 Most held at once, in MB: what lies in memory and what the PC had put on its disk (swap) together, looked at all the time; memory alone says too little on a full PC. Pictures:
-`--local render`, 2 samples, by the processor, one reading each. Every picture and file is the same before and after.
+`--local render`, 2 samples, by the processor, one reading each. Where the C could make it before, the picture or file is the same as before.
 
 | | C before | C now | the Rust | |
 |---|---|---|---|---|
