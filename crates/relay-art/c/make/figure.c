@@ -356,20 +356,34 @@ static bool lies(Mem *m, const Shelf *shelf, const ShelfKey *key, FigAll *out, F
     mem_close(&own);
     return is;
 }
-bool make_figure_all(MakeNeeds *needs, Mem *m, const RFigureRecipe *r, const FigWant *want, FigAll *out, FigNotes *unmade, MakeWrong *wrong) {
-    RSpan at = {0}; const char *why = NULL; const FigWant every = {0};
-    Shelf *shelf = &needs->tool->shelf; Mem own; Bytes said;
-    mem_open(&own);
+/// Whether so much of it as is wanted lies there; `key`: under which name it does or would, `whole`: under which all of it does.
+static bool found(MakeNeeds *needs, Mem *own, Mem *m, const RFigureRecipe *r, const FigWant *want, FigAll *out, FigNotes *unmade, ShelfKey *key, ShelfKey *whole) {
+    const FigWant every = {0}; const Shelf *shelf = &needs->tool->shelf; Bytes said;
     if (fig_wants_all(r, want)) want = &every;
     const bool part = want->still || want->many;
-    const ShelfKey made = made_of(&own, &needs->cloth->a, r), whole = wanted_key(&made, &every);
-    ShelfKey key = wanted_key(&made, want);
-    if (shelf->dir) {
-        // Where any clip, or none, comes to the same as all of them, that is said beside the whole one.
-        const uint8_t like = want->still ? FIG_STILL : FIG_ANY_CLIP;
-        if (part && shelf_get(&own, shelf, "alike", &whole, &said) && said.n == 1 && said.p[0] & like) key = whole;
-        if (lies(m, shelf, &key, out, unmade)) { mem_close(&own); return true; }
-    }
+    const ShelfKey made = made_of(own, &needs->cloth->a, r);
+    *whole = wanted_key(&made, &every);
+    *key = wanted_key(&made, want);
+    if (!shelf->dir) return false;
+    // Where any clip, or none, comes to the same as all of them, that is said beside the whole one.
+    const uint8_t like = want->still ? FIG_STILL : FIG_ANY_CLIP;
+    if (part && shelf_get(own, shelf, "alike", whole, &said) && said.n == 1 && said.p[0] & like) *key = *whole;
+    return lies(m, shelf, key, out, unmade);
+}
+bool make_figure_lies(MakeNeeds *needs, Mem *m, const RFigureRecipe *r, const FigWant *want, struct Figure *out, FigMaps *maps, FigNotes *unmade) {
+    Mem own; FigAll all; ShelfKey key, whole;
+    mem_open(&own);
+    const bool is = found(needs, &own, m, r, want, &all, unmade, &key, &whole);
+    mem_close(&own);
+    if (is) { fig_put(out, &all); *maps = all.maps; }
+    return is;
+}
+bool make_figure_all(MakeNeeds *needs, Mem *m, const RFigureRecipe *r, const FigWant *want, FigAll *out, FigNotes *unmade, MakeWrong *wrong) {
+    RSpan at = {0}; const char *why = NULL; const FigWant every = {0};
+    Shelf *shelf = &needs->tool->shelf; Mem own; ShelfKey key, whole;
+    mem_open(&own);
+    if (fig_wants_all(r, want)) want = &every;
+    if (found(needs, &own, m, r, want, out, unmade, &key, &whole)) { mem_close(&own); return true; }
     const double begun = make_now(); FigNotes left = {0};
     const bool ok = fig_complete(m, r, &needs->cloth->with, want, out, &left, &at, &why);
     if (!ok) *wrong = (MakeWrong){at.line, at.col, make_say(m, "%s", why), NULL};
@@ -384,6 +398,15 @@ bool make_figure_all(MakeNeeds *needs, Mem *m, const RFigureRecipe *r, const Fig
     for (size_t i = 0; ok && i < left.n; i++) PUSH(m, *unmade, left.p[i]);
     mem_close(&own);
     return ok;
+}
+bool make_figure_begun(MakeNeeds *needs, const RFigureRecipe *r) {
+    const Shelf *shelf = &needs->tool->shelf; Mem own; Bytes there;
+    if (!shelf->dir) return false;
+    mem_open(&own);
+    const ShelfKey key = body_key(&own, &needs->cloth->a, r);
+    const bool is = shelf_get(&own, shelf, "body", &key, &there);
+    mem_close(&own);
+    return is;
 }
 bool make_figure_body(MakeNeeds *needs, Mem *m, const RFigureRecipe *r, struct Figure *out, const char **why) { return fig_body_alone(m, r, &needs->cloth->with, out, why); }
 bool make_figure_of(MakeNeeds *needs, Mem *m, const RFigureRecipe *r, const FigWant *want, struct Figure *out, FigMaps *maps, FigNotes *unmade, MakeWrong *wrong) {

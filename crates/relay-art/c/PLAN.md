@@ -254,7 +254,7 @@ written is taken away by its number: when it ends, when the daemon ends, and whe
 
 Where the service is not the Rust, on purpose: the above, and an id of more than 64 KB is refused. Nothing the Rust answers is refused as
 not in C yet: the words that are still there are said only where a part is tested without what is handed in to it (each place says why). Figures and a level are made
-one after another, and let go of when the call is over (service/body.c). A draft's cloth that fell before is not known to fall as it did, so all of it falls coarser. view, render, effect, grain,
+one after another, and let go of when the call is over (service/body.c). A draft of a figure takes what lies whole on the shelf, or else its body, and is then none, as the Rust's (but the Rust also mends it by whatever clips it was mended for last; here a body taken so is not mended). Where neither lies there all its cloth falls coarser. view, render, effect, grain,
 match, review, brief, snap and a diff's picture are joined in service/join.c, pictures.c and judge.c: a render's `scene_mb` and key are the C's own. A finished asset is kept whole, not its parts (`stats`: `parts` are zeros), and `cached` is said of
 one from the disk too when it is painted or breaks. A request is one line of at most 256 MB, a file 2 GB (the Rust has no end); a `root` or a path with a zero in it is refused. A kept asset whose part numbers go past a million is taken for spoilt and made anew. A date in an
 art.toml that is no date is told of in fewer words. A daemon that is started is always this very program (the Rust looks for `relay-art` beside it first). `now`'s file, the socket's place and rights, `stop`, idling and a

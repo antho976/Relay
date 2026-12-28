@@ -252,13 +252,14 @@ static Bytes wanted_of(MakeTool *t, Mem *m, const char *of, size_t f, const FigW
     if (!fig_keep(m, &is, &bald, &unmade)) SAY("a figure that cannot be kept\n");
     for (size_t i = 0; i < all.maps.n; i++) for (size_t j = 0; j < all.maps.p[i].beside.n; j++) bytes_put(m, &is, all.maps.p[i].beside.p[j].b.p, all.maps.p[i].beside.p[j].b.n);
     for (size_t i = 0; i < all.many; i++) { const Bytes x = fig_write(&k.m, fig_far(&all, i), all.lent ? &all.lent[i] : &(FigMaps){0}, true); bytes_put(m, &is, x.p, x.n); }
+    const Bytes a = fig_write(&k.m, all.is, &all.maps, true);
+    bytes_put(m, &is, a.p, a.n);
     if (!both) { ran(&k); return is; }
     // As pictures and films ask for it.
     own = fig_room(&k.m);
     if (!make_figure_of(&k.needs, &k.m, &k.said.recipe.figures.p[f], want, own, &maps, &again, &wrong)) SAY("%s\n", wrong.message);
-    const Bytes a = fig_write(&k.m, all.is, &all.maps, true), b = fig_write(&k.m, own, &maps, true);
+    const Bytes b = fig_write(&k.m, own, &maps, true);
     if (a.n != b.n || memcmp(a.p, b.p, a.n) || again.n != unmade.n) SAY("two askers get two figures\nof%s\n", of);
-    bytes_put(m, &is, a.p, a.n);
     ran(&k);
     return is;
 }
@@ -336,6 +337,14 @@ static void parts(size_t times) {
             }
             if (!other) SAY("%s for %s: no other figure, so no test\nof%s\n", b, a, text[i]);
             others++;
+            if (b[0] != '#') continue;
+            // The other way round too: what is painted is made with more than what is not.
+            lying(true);
+            for (int turn = 0; turn < 2; turn++) {
+                Mem one; mem_open(&one); const Bytes now_ = wanted_of(t, &one, turn ? text[i] : room, f, &want[0], false);
+                if (turn && !alike(&now_, &is[0])) SAY("%s after %s: something of the old one was taken from the shelf\nof%s\n", a, b, text[i]);
+                mem_close(&one);
+            }
         }
         lying(true);
         ran(&k);
