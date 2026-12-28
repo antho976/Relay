@@ -134,7 +134,8 @@ static bool view(const In *in, const Json *at, View *out) {
     if (!json_u64(at, &i)) return false;
     const Json *v = json_at(json_get(&in->out->json, "bufferViews"), i);
     uint64_t from = json_u64_or(json_get(v, "byteOffset"), 0);
-    if (!json_u64(json_get(v, "byteLength"), &n) || from > in->n_bin || n > in->n_bin - from) return false;
+    // Any but the first buffer is in another file.
+    if (json_u64_or(json_get(v, "buffer"), 0) || !json_u64(json_get(v, "byteLength"), &n) || from > in->n_bin || n > in->n_bin - from) return false;
     *out = (View){in->bin + from, n, json_u64_or(json_get(v, "byteStride"), 0)};
     return true;
 }
@@ -142,6 +143,39 @@ static bool view(const In *in, const Json *at, View *out) {
 /// An accessor's numbers in a row; `is` false when nothing names one. `each`: how many one of its things is, 0 for as many as it
 /// says. They live in `m`.
 typedef struct { float *p; size_t n; bool is; } Numbers;
+static size_t wide_of(uint64_t kind) { return kind == 5120 || kind == 5121 ? 1 : kind == 5122 || kind == 5123 ? 2 : kind == 5125 || kind == 5126 ? 4 : 0; }
+static float number(const uint8_t *q, uint64_t kind, float by) {
+    int16_t s;
+    uint16_t u;
+    uint32_t x;
+    float f;
+    switch (kind) {
+        case 5120: return (float)(int8_t)*q / by;
+        case 5121: return (float)*q / by;
+        case 5122: memcpy(&s, q, 2); return (float)s / by;
+        case 5123: memcpy(&u, q, 2); return (float)u / by;
+        case 5125: memcpy(&x, q, 4); return (float)x;
+        default: memcpy(&f, q, 4); return f;
+    }
+}
+/// Those an accessor says otherwise than its view, or than nothing (sparse).
+static bool changed(In *in, const Json *few, uint64_t kind, float by, size_t count, size_t has, float *to) {
+    const Json *at = json_get(few, "indices"), *is = json_get(few, "values");
+    const uint64_t n = json_u64_or(json_get(few, "count"), 0), how = json_u64_or(json_get(at, "componentType"), 0), a = json_u64_or(json_get(at, "byteOffset"), 0), b = json_u64_or(json_get(is, "byteOffset"), 0);
+    const size_t w = wide_of(how), wide = wide_of(kind);
+    View where, what;
+    if (!w || how == 5126 || n > count) return file_wrong(in->w, "the .glb changes corners in a way it should not");
+    if (!view(in, json_get(at, "bufferView"), &where) || !view(in, json_get(is, "bufferView"), &what) || a > where.n || n > (where.n - a) / w || b > what.n || n > (what.n - b) / (wide * has)) return file_wrong(in->w, "the .glb is cut short");
+    for (size_t i = 0; i < n; i++) {
+        const uint8_t *q = where.p + a + i * w;
+        size_t k = q[0];
+        if (w > 1) k |= (size_t)q[1] << 8;
+        if (w > 2) k |= (size_t)q[2] << 16 | (size_t)q[3] << 24;
+        if (k >= count) return file_wrong(in->w, "the .glb changes corners it does not have");
+        for (size_t j = 0; j < has; j++) to[k * has + j] = number(what.p + b + (i * has + j) * wide, kind, by);
+    }
+    return true;
+}
 static bool numbers(In *in, Mem *m, const Json *at, size_t each, Numbers *out) {
     *out = (Numbers){0};
     uint64_t a;
@@ -159,15 +193,18 @@ static bool numbers(In *in, Mem *m, const Json *at, size_t each, Numbers *out) {
     List l = {0};
     out->is = true;
     out->n = n;
+    const Json *few = json_get(j, "sparse");
+    size_t wide = wide_of(kind);
+    bool whole = json_get(j, "normalized")->kind == JSON_TRUE;
+    const float by = !whole ? 1.f : kind == 5120 ? 127.f : kind == 5121 ? 255.f : kind == 5122 ? 32767.f : kind == 5123 ? 65535.f : 1.f;
     if (!json_u64(held, &v)) {
-        if (json_get(j, "sparse")->kind == JSON_OBJECT) return file_wrong(in->w, "the .glb says its corners as changes to none (sparse), which is not read");
         SIZED(m, l, n);
         out->p = l.p;
-        return true;
+        if (few->kind != JSON_OBJECT) return true;
+        if (n) memset(l.p, 0, n * sizeof *l.p);
+        return wide ? changed(in, few, kind, by, count, has, l.p) : file_wrong(in->w, "the .glb has numbers of an unknown kind");
     }
-    size_t wide = kind == 5120 || kind == 5121 ? 1 : kind == 5122 || kind == 5123 ? 2 : kind == 5125 || kind == 5126 ? 4 : 0;
     if (!wide) return file_wrong(in->w, "the .glb has numbers of an unknown kind");
-    bool whole = json_get(j, "normalized")->kind == JSON_TRUE;
     View b;
     uint64_t skip = json_u64_or(json_get(j, "byteOffset"), 0), last;
     if (!view(in, held, &b) || skip > b.n) return file_wrong(in->w, "the .glb is cut short");
@@ -177,23 +214,9 @@ static bool numbers(In *in, Mem *m, const Json *at, size_t each, Numbers *out) {
     SIZED(m, l, n);
     float *o = l.p;
     out->p = o;
-    if (kind == 5126 && apart == 4 * has) { if (n) memcpy(o, p, n * 4); return true; }
-    const float by = !whole ? 1.f : kind == 5120 ? 127.f : kind == 5121 ? 255.f : kind == 5122 ? 32767.f : kind == 5123 ? 65535.f : 1.f;
-    for (size_t i = 0; i < count; i++) for (size_t k = 0; k < has; k++) {
-        const uint8_t *q = p + i * apart + k * wide;
-        int16_t s;
-        uint16_t u;
-        uint32_t x;
-        switch (kind) {
-            case 5120: *o++ = (float)(int8_t)*q / by; break;
-            case 5121: *o++ = (float)*q / by; break;
-            case 5122: memcpy(&s, q, 2); *o++ = (float)s / by; break;
-            case 5123: memcpy(&u, q, 2); *o++ = (float)u / by; break;
-            case 5125: memcpy(&x, q, 4); *o++ = (float)x; break;
-            default: memcpy(o++, q, 4);
-        }
-    }
-    return true;
+    if (kind == 5126 && apart == 4 * has) { if (n) memcpy(o, p, n * 4); }
+    else for (size_t i = 0; i < count; i++) for (size_t k = 0; k < has; k++) *o++ = number(p + i * apart + k * wide, kind, by);
+    return few->kind != JSON_OBJECT || changed(in, few, kind, by, count, has, out->p);
 }
 
 // ---- pictures

@@ -173,7 +173,7 @@ Tangents finish_tangents(Mem *mem, const Mesh *m, V2s uv);
 // ---- import.c: meshes made elsewhere
 typedef struct { const char *p; size_t n; } Named;                                  // a name in a file: it may hold any byte
 LIST(Named, Names);
-/// A .glb's first mesh that is no collision (Z up, its layers "normal", "uv", "color" and "mat"), those that are (`UCX_`), the
+/// All that a .glb's scene shows, each mesh where its node puts it; of one this tool wrote, and one without nodes, its first mesh that is no collision (Z up, its layers "normal", "uv", "color" and "mat"), those that are (`UCX_`), the
 /// materials in the order of "mat", and those of them that have a picture or a look of their own. Names live as long as `file` and `mem`.
 typedef struct { Mesh mesh; Meshes collision; Names mats, worn; Named name; } Imported;
 Why import_glb(Mem *mem, const void *file, size_t n, Named name, Imported *out);

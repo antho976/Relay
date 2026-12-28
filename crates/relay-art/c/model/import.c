@@ -3,6 +3,8 @@
 #include <stdlib.h>
 #include "file/json.h"
 #include "model/in.h"
+#include "probe/pack.h"
+#include "probe/probe.h"
 
 static uint32_t u32_at(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
 static float f32_at(const uint8_t *p) { uint32_t b = u32_at(p); float x; memcpy(&x, &b, sizeof x); return x; }
@@ -92,6 +94,53 @@ static Why surface(const Doc *d, const Json *prim, const Json *materials, Names 
     }
     return NULL;
 }
+/// A file some other program wrote: all of its scene, each mesh where its node puts it. (One of this tool's own has its model as its first mesh, and behind it what
+/// is only for a game: `import_glb` reads that by itself.)
+static Why from_elsewhere(Mem *mem, const void *file, size_t n, Named name, Imported *out) {
+    Mem step;
+    mem_open(&step);
+    Bytes b = {(uint8_t *)(uintptr_t)file, n, n};
+    ProbeFile f;
+    Why why = probe_plain(&step, &b, true);
+    if (!why) why = probe_read(&step, b.p, b.n, &f);
+    if (!why) {
+        bool has_n = true, has_uv = true, has_c = true;
+        Ids slot = {0}, mats = {0};
+        SIZED(&step, slot, f.parts.n);
+        for (size_t i = 0; i < f.parts.n; i++) {
+            const ProbePart *p = &f.parts.p[i];
+            const char *called = p->mat < f.mats.n ? f.mats.p[p->mat].name : "";
+            has_n &= p->has_way; has_uv &= p->has_uv; has_c &= p->has_color;
+            size_t s = 0;
+            while (s < out->mats.n && (strlen(called) != out->mats.p[s].n || memcmp(called, out->mats.p[s].p, out->mats.p[s].n))) s++;
+            if (s == out->mats.n) PUSH(&step, out->mats, ((Named){called, strlen(called)}));
+            slot.p[i] = (uint32_t)s;
+        }
+        SIZED(&step, mats, f.tris.n);
+        for (size_t t = 0; t < f.tris.n; t++) mats.p[t] = AT(slot, AT(f.part, t));
+        Mesh all = mesh_of_tris(&step, f.at, f.tris);
+        Data normal = {.kind = OF_V3, .v3 = {0}}, uv = {.kind = OF_V2, .v2 = {0}}, color = {.kind = OF_RGBA8, .rgba = {0}}, mat = {.kind = OF_U32, .u32 = mats};
+        SIZED(&step, normal.v3, has_n ? f.tris.n * 3 : 0);
+        SIZED(&step, uv.v2, has_uv ? f.tris.n * 3 : 0);
+        SIZED(&step, color.rgba, has_c ? f.tris.n * 3 : 0);
+        for (size_t t = 0; t < f.tris.n; t++) for (size_t k = 0; k < 3; k++) {
+            const uint32_t v = f.tris.p[t].v[k];
+            if (has_n) normal.v3.p[t * 3 + k] = AT(f.way, v);
+            if (has_uv) { const V2 q = AT(f.uv, v); uv.v2.p[t * 3 + k] = (V2){{q.c[0], 1.f - q.c[1]}}; }
+            if (has_c) color.rgba.p[t * 3 + k] = AT(f.color, v);
+        }
+        if (has_n) (void)mesh_set(&step, &all, "normal", BY_CORNER, &normal);
+        if (has_uv) (void)mesh_set(&step, &all, "uv", BY_CORNER, &uv);
+        if (has_c) (void)mesh_set(&step, &all, "color", BY_CORNER, &color);
+        if (!mesh_set(&step, &all, "mat", BY_FACE, &mat)) give_up("a material for each face that is not");
+        out->mesh = all;
+        for (size_t i = 0; i < f.hulls.n; i++) PUSH(&step, out->collision, mesh_weld(&step, &f.hulls.p[i], 0.f, 1));
+        for (size_t i = 0; i < f.mats.n; i++) if (f.mats.p[i].tex[PROBE_COLOR].image != PROBE_NONE) PUSH(&step, out->worn, ((Named){f.mats.p[i].name, strlen(f.mats.p[i].name)}));
+        out->name = f.name ? (Named){f.name, strlen(f.name)} : name;
+    }
+    MEM_KEEP(mem, &step, MEM_ROOT(*out), MEM_ROOT(why));
+    return why;
+}
 Why import_glb(Mem *mem, const void *file, size_t n, Named name, Imported *out) {
     const uint8_t *p = file;
     Json doc;
@@ -101,6 +150,8 @@ Why import_glb(Mem *mem, const void *file, size_t n, Named name, Imported *out) 
     size_t long_ = u32_at(p + 12);
     if (long_ > n - 20) return "cut short";
     if (!json_read(mem, p + 20, long_, &doc, &wrong)) return wrong.line ? solid_why(mem, "%s at line %zu column %zu", wrong.why, wrong.line, wrong.column) : solid_why(mem, "%s", wrong.why);
+    const Json *by = in(in(&doc, "asset"), "generator"), *nodes = in(&doc, "nodes");
+    if (nodes && nodes->kind == JSON_LIST && nodes->n && !begins(text_of(by), "relay-art")) return from_elsewhere(mem, file, n, name, out);
     size_t left = n + SHARED;
     Doc d = {.mem = mem, .left = &left, .views = in(&doc, "bufferViews"), .accessors = in(&doc, "accessors")};
     if (n - 20 - long_ >= 8) { d.bin = p + 20 + long_ + 8; d.n = n - 28 - long_; }
