@@ -68,6 +68,8 @@ VkRoom gpu_room(GpuCard *c, GpuWhat name, uint64_t bytes) {
     bytes = ((bytes > 256 ? bytes : 256) + 15) / 16 * 16;
     // Far too large a one is a large picture's, long done.
     if (r->size < bytes || r->size > bytes * 8 + (1 << 24)) {
+        // Too much for this card's programs is no fault of the card, which would be let go of and, the second time, left alone.
+        if (name < ROOM_READ && bytes > c->vk.most_bound) { gpu_no(c, "a list of %llu MB is more than a program of it reads", (unsigned long long)(bytes >> 20)); return (VkRoom){0}; }
         vk_let(&c->vk, r);
         if (gpu_well(c)) *r = vk_room(&c->vk, bytes, name >= ROOM_READ ? VK_BACK : VK_LISTS);
     }
@@ -92,7 +94,7 @@ const void *gpu_read(GpuCard *c, GpuWhat name, const GpuPart *parts, size_t n) {
 /// whole card, the desktop's part of it too.
 static pthread_mutex_t door = PTHREAD_MUTEX_INITIALIZER;
 static bool shut;
-static Vk *open_;                  // under `door`
+static Vk *_Atomic open_;          // written under `door`; `gpu_open` looks without it, where a program falls too
 /// Who holds this has the card, `all` what there is of it.
 static pthread_mutex_t slot = PTHREAD_MUTEX_INITIALIZER;
 static struct { enum { NEW, NONE, OPEN } is; Wrong why; GpuCard *card; double used; int lost; bool quiet; PFN_vkGetInstanceProcAddr start; } all;

@@ -64,7 +64,8 @@ static void learn(GpuRun *r, Pipe pipe, double work, double at, size_t pieces) {
     double now = shoot_now(), ms = (now - most(at, r->last)) * 1e3;
     Wrong w;
     r->last = now;
-    if (!gpu_took(&c->held, ms / (double)(pieces ? pieces : 1), &w)) { gpu_no(c, "%s", w.why); return; }
+    // (One that is all processor holds up nobody's desktop.)
+    if (!c->vk.soft && !gpu_took(&c->held, ms / (double)(pieces ? pieces : 1), &w)) { gpu_no(c, "%s", w.why); return; }
     if (work > 0.) {
         // Down at once and up by little: a piece of sky is done sooner than one of hair, and says nothing of it.
         double *pace = &c->pace[pipe];

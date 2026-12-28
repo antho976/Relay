@@ -8,6 +8,8 @@
 //   test shares <n>     n programs that share the card: one has it at a time, one that is killed with it leaves it to the next, and what was lost
 //                       twice, by whichever of them, is left alone by all
 //   test card           two pictures by the graphics card of this machine, if it has one that follows rays: which it says on stderr
+//   test checked <n> <i>  n made-up scenes from the i-th on, with all there is in one, by a driver that is all processor (Mesa's lavapipe):
+//                       RELAY_ART_GPU=any RELAY_ART_GPU_CHECK=1, and Vulkan's own checker is to find nothing. c/gpu/checked.sh runs it
 // run: spoilt 60
 // run: fails 7
 // run: words
@@ -319,6 +321,42 @@ static void fails(uint32_t every) {
 }
 static bool never(void *of) { (void)of; return true; }
 static void said(const char *what, const char *part_, bool is, const Wrong *w) { printf("%s: %s\n", what, is ? "drawn" : w->why); must(!is && strstr(w->why, part_), what); }
+/// A tree over the last points and corners of a list: nothing past them is the card's to read.
+static void last_point(void) {
+    static const float at[9] = {0.f, 0.f, 0.f, 1.f, 0.f, 0.f, 0.f, 1.f, 0.f};
+    static const uint32_t corners[3] = {0, 1, 2};
+    Vk v;
+    Wrong w;
+    open_fake(NOTHING, -1, VK_SUCCESS);
+    must(vk_open(&v, true, f_GetInstanceProcAddr, &w), w.why);
+    VkRoom p = vk_room(&v, sizeof at, VK_LISTS), c = vk_room(&v, sizeof corners, VK_LISTS);
+    vk_write(&v, &p, 0, at, sizeof at);
+    vk_write(&v, &c, 0, corners, sizeof corners);
+    VkGrow g = {.parts = {{.at = p.at, .corners = c.at, .points = 3, .faces = 1, .solid = true}}, .n = 1};
+    VkTree t = vk_tree(&v, g.parts, 1, 0);
+    g.tree = &t;
+    vk_grow(&v, &g, 1);
+    must(vk_wait(&v, vk_send(&v), 1.) && fake.builds == 1, "a tree over three points");
+    vk_fell(&v, &t); vk_let(&v, &p); vk_let(&v, &c);
+    vk_close(&v);
+}
+static void crowd(void) {
+    Mem m;
+    Set o;
+    GpuDone d;
+    Wrong w;
+    uint32_t s = 3;
+    mem_open(&m);
+    set(&m, &o, &s, false);
+    Thing *t = &o.job.moments.p[o.job.moments.n / 2].p[0];
+    t->mats.n = 0;
+    Twin one_ = {0};
+    for (int k = 0; k < 3; k++) one_.xf.m[k][k] = 1.f;
+    for (int i = 0; i < 120000; i++) PUSH(&m, t->many, one_);
+    open_fake(FEW_THINGS, -1, VK_SUCCESS);
+    for (int k = 0; k < 4; k++) must(!gpu_film(&m, &o.job, &d, &w) && strstr(w.why, "a list of 9 MB is more than"), w.why);
+    mem_close(&m);
+}
 static void words(void) {
     Wrong w;
     uint64_t sum = 0;
@@ -329,6 +367,10 @@ static void words(void) {
     open_fake(SMALL_LISTS, -1, VK_SUCCESS); said("small lists", "MB", draw(3, false, &sum, &w), &w);
     open_fake(ENDLESS, -1, VK_SUCCESS); fake.want = 50; said("samples without end", "no end", draw(3, false, &sum, &w), &w);
     open_fake(TOO_MANY, -1, VK_SUCCESS); fake.want = 0; said("more than asked", "more samples came", draw(3, false, &sum, &w), &w);
+    open_fake(SMALL_GROUPS, -1, VK_SUCCESS); said("small groups", "follows no rays", draw(3, false, &sum, &w), &w);
+    // What is too large for its programs is no fault of the card: it is not taken for lost, however often.
+    crowd();
+    last_point();
     open_fake(NOTHING, -1, VK_SUCCESS);
     Mem mem, *m = &mem;
     mem_open(m);
@@ -373,7 +415,10 @@ static void many(uint32_t n) {
     fake.want = 50;
     if (n > 16) n = 16;
     for (uint32_t i = 0; i < n; i++) must(!pthread_create(&t[i], NULL, one, (void *)(uintptr_t)(i + 1)), "a thread");
-    usleep(400000);
+    // Whether it is open is asked in the midst of it all, with no lock.
+    uint32_t open_too = 0;
+    for (int k = 0; k < 4000; k++) { open_too += gpu_open(); usleep(100); }
+    must(open_too > 0, "it was open");
     const char *was = gpu_rest();
     must(!strcmp(was, "let go of") || !strcmp(was, "not in use") || !strcmp(was, "at rest"), was);
     for (uint32_t i = 0; i < n; i++) pthread_join(t[i], NULL);
@@ -443,10 +488,28 @@ static void card(void) {
     plain = true;
     for (int k = 0; k < 2; k++) for (uint32_t i = 0; i < 2; i++) must(draw(40 + i, false, &sum[k], &w), w.why);
     must(sum[0] == sum[1], "the same picture is the same the second time");
+    must(!vk_checked(), "Vulkan's checker finds nothing");
     fprintf(stderr, "2 pictures, twice: %016llx\n", (unsigned long long)sum[0]);
     if (lock >= 0) close(lock);
 #endif
     printf("the card, if there is one: see what was said of it\n");
+}
+static void checked(uint32_t n, uint32_t from) {
+    char name[256];
+    Wrong w;
+    uint64_t sum = 0;
+    uint32_t well = 0;
+    must(gpu_name(name, &w), w.why);
+    for (uint32_t i = from; i < from + n; i++) {
+        double at = shoot_now();
+        w.why[0] = 0;
+        bool is = draw(i * 7 + 1, false, &sum, &w);
+        well += is;
+        fprintf(stderr, "%u: %.1f s %s\n", i, shoot_now() - at, is ? "drawn" : w.why);
+    }
+    gpu_through(NULL);
+    must(!vk_checked(), "Vulkan's checker finds nothing");
+    printf("%u of %u drawn on %s: %016llx\n", well, n, name, (unsigned long long)sum);
 }
 int main(int argc, char **argv) {
     const char *what = argc > 1 ? argv[1] : "spoilt";
@@ -458,6 +521,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(what, "many")) many(n);
     else if (!strcmp(what, "shares")) shares(n);
     else if (!strcmp(what, "card")) card();
+    else if (!strcmp(what, "checked")) checked(n, argc > 3 ? (uint32_t)atoi(argv[3]) : 0);
     else return 2;
     return 0;
 }

@@ -20,7 +20,7 @@ typedef struct { char entry[32]; } Program;
 typedef struct { enum { BARRIER, COPY, FILL, RUN, GROW } is; Buffer *from, *to; VkBufferCopy copy; const Sets *sets[2]; char entry[32]; uint32_t say[4], groups[3]; Tree *tree; uint64_t scratch, reads[4], reads_n[4]; } Step;
 typedef struct { Step *p; size_t n, cap; uint64_t piece; bool open; Program *program; Sets *sets[2]; uint32_t say[4]; } Steps;
 typedef struct { Steps *it; } Pool;
-enum { NOTHING, NO_CARD, OLD, NO_CALL, SMALL_LISTS, ENDLESS, TOO_MANY };
+enum { NOTHING, NO_CARD, OLD, NO_CALL, SMALL_LISTS, ENDLESS, TOO_MANY, SMALL_GROUPS, FEW_THINGS };
 static struct {
     pthread_mutex_t lock;
     int alive[KINDS], how;
@@ -106,7 +106,8 @@ F(void, GetPhysicalDeviceProperties2, VkPhysicalDevice d, VkPhysicalDeviceProper
     (void)d;
     p->properties = (VkPhysicalDeviceProperties){.apiVersion = VK_API_VERSION_1_4, .vendorID = 0x10de, .deviceID = 1, .deviceType = VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU, .deviceName = "none"};
     p->properties.limits.maxPerStageDescriptorStorageBuffers = 64;
-    p->properties.limits.maxStorageBufferRange = fake.how == SMALL_LISTS ? 1 << 18 : UINT32_MAX;
+    p->properties.limits.maxComputeWorkGroupInvocations = fake.how == SMALL_GROUPS ? 128 : 1024;
+    p->properties.limits.maxStorageBufferRange = fake.how == SMALL_LISTS ? 1 << 18 : fake.how == FEW_THINGS ? 8 << 20 : UINT32_MAX;
     for (VkBaseOutStructure *q = p->pNext; q; q = q->pNext) {
         if (q->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_PROPERTIES) ((VkPhysicalDeviceVulkan11Properties *)(void *)q)->maxMemoryAllocationSize = (uint64_t)4 << 30;
         if (q->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_PROPERTIES) ((VkPhysicalDeviceVulkan13Properties *)(void *)q)->maxBufferSize = (uint64_t)1 << 40;
@@ -265,7 +266,7 @@ F(void, CmdBuildAccelerationStructuresKHR, VkCommandBuffer c, uint32_t n, const 
             const VkAccelerationStructureGeometryKHR *g = &a[i].pGeometries[k];
             uint64_t many = r[i][k].primitiveCount;
             all += many;
-            if (g->geometryType == VK_GEOMETRY_TYPE_TRIANGLES_KHR) { s.reads[k * 2] = g->geometry.triangles.vertexData.deviceAddress; s.reads_n[k * 2] = (uint64_t)g->geometry.triangles.maxVertex * 12; s.reads[k * 2 + 1] = g->geometry.triangles.indexData.deviceAddress; s.reads_n[k * 2 + 1] = many * 12; }
+            if (g->geometryType == VK_GEOMETRY_TYPE_TRIANGLES_KHR) { s.reads[k * 2] = g->geometry.triangles.vertexData.deviceAddress; s.reads_n[k * 2] = ((uint64_t)g->geometry.triangles.maxVertex + 1) * 12; s.reads[k * 2 + 1] = g->geometry.triangles.indexData.deviceAddress; s.reads_n[k * 2 + 1] = many * 12; }
             else if (g->geometryType == VK_GEOMETRY_TYPE_AABBS_KHR) { s.reads[k * 2] = g->geometry.aabbs.data.deviceAddress; s.reads_n[k * 2] = many * 32; }
             else { s.reads[0] = g->geometry.instances.data.deviceAddress; s.reads_n[0] = many * sizeof(VkAccelerationStructureInstanceKHR); }
         }

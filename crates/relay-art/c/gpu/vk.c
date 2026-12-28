@@ -12,6 +12,8 @@ enum { PIECE = 64 << 20, SMALL = 8 << 20, UNIT = 256, POST = 1 << 20 };
 #define GROWN ((uint64_t)256 << 20)
 /// How long one short piece of work may take before the card is thought to be lost, and how long is waited for it at the end.
 #define STUCK 20.
+/// So many times as long for a driver that is all processor: it makes a program's own code when that first runs, a minute for the largest.
+#define SOFT 30.
 #define REST 5.
 
 const char *vk_words(VkResult r) {
@@ -190,6 +192,7 @@ bool vk_wait(Vk *v, uint64_t piece, double seconds) {
     if (v->bad) return false;
     if (piece > v->sent) give_up("work that was never sent");
     if (piece > v->done) {
+        if (v->soft) seconds *= SOFT;
         VkSemaphoreWaitInfo ask = {.sType = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO, .semaphoreCount = 1, .pSemaphores = &v->line, .pValues = &piece};
         VkResult r = v->WaitSemaphores(v->own, &ask, (uint64_t)(seconds * 1e9));
         // Not to be waited for again, nor to be given more: it is as good as lost.
@@ -353,7 +356,7 @@ static VkAccelerationStructureGeometryKHR faces_as(const VkFaces *f) {
     } else {
         g.geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
         g.geometry.triangles = (VkAccelerationStructureGeometryTrianglesDataKHR){.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR, .vertexFormat = VK_FORMAT_R32G32B32_SFLOAT,
-            .vertexData.deviceAddress = f->at, .vertexStride = 12, .maxVertex = f->points, .indexType = VK_INDEX_TYPE_UINT32, .indexData.deviceAddress = f->corners};
+            .vertexData.deviceAddress = f->at, .vertexStride = 12, .maxVertex = f->points ? f->points - 1 : 0, .indexType = VK_INDEX_TYPE_UINT32, .indexData.deviceAddress = f->corners};
     }
     return g;
 }
@@ -469,6 +472,15 @@ VkPipeline vk_program(const Vk *v, VkPipelineCache cache, VkPipelineLayout as, c
 }
 
 // ------------------------------------------------------------------ opening and closing
+/// What Vulkan's own checker has to say, where it is on (RELAY_ART_GPU_CHECK=1): each on stderr, for stdout is the answer's, and counted.
+static _Atomic uint32_t faults_;
+uint32_t vk_checked(void) { return faults_; }
+static VKAPI_ATTR VkBool32 VKAPI_CALL checker_says(VkDebugUtilsMessageSeverityFlagBitsEXT how, VkDebugUtilsMessageTypeFlagsEXT kind, const VkDebugUtilsMessengerCallbackDataEXT *it, void *none) {
+    (void)how; (void)kind; (void)none;
+    // Of the same again and again the first few tell enough.
+    if (faults_++ < 40) fprintf(stderr, "Vulkan's checker: %s\n", it->pMessage);
+    return VK_FALSE;
+}
 static const char *const NEEDS[] = {"VK_KHR_acceleration_structure", "VK_KHR_ray_query", "VK_KHR_deferred_host_operations"};
 enum { NEED = 3, MOST_CARDS = 32 };
 /// What a card can do and is asked to.
@@ -505,7 +517,10 @@ static bool fits(Vk *v, VkPhysicalDevice card, Mem *m, Can *out, bool *budgets, 
     can(&c, *firm);
     v->GetPhysicalDeviceFeatures2(card, &c.all);
     *firm = *firm && c.firm.robustBufferAccess2 && c.all.features.robustBufferAccess;
-    if (!c.v12.bufferDeviceAddress || !c.v12.timelineSemaphore || !c.v12.shaderInt8 || !c.trees.accelerationStructure || !c.rays.rayQuery || p.properties.limits.maxPerStageDescriptorStorageBuffers < 17) return false;
+    if (!c.v12.bufferDeviceAddress || !c.v12.timelineSemaphore || !c.v12.shaderInt8 || !c.trees.accelerationStructure || !c.rays.rayQuery) return false;
+    // What the programs need of its limits past what every card has: 17 lists, and groups of 16 x 16.
+    const VkPhysicalDeviceLimits *l = &p.properties.limits;
+    if (l->maxPerStageDescriptorStorageBuffers < 17 || l->maxComputeWorkGroupInvocations < 256) return false;
     can(out, *firm);
     out->all.features.robustBufferAccess = c.all.features.robustBufferAccess;
     out->v12.bufferDeviceAddress = out->v12.timelineSemaphore = out->v12.shaderInt8 = out->trees.accelerationStructure = out->rays.rayQuery = VK_TRUE;
@@ -584,14 +599,25 @@ bool vk_open(Vk *v, bool any, PFN_vkGetInstanceProcAddr start, Wrong *w) {
     uint32_t version = 0;
     if (!v->CreateInstance || !v->EnumerateInstanceVersion || v->EnumerateInstanceVersion(&version) != VK_SUCCESS || version < VK_API_VERSION_1_3) { file_wrong(w, "there is no graphics card"); goto no; }
     VkApplicationInfo app = {.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO, .pApplicationName = "relay-art", .apiVersion = VK_API_VERSION_1_3};
-    // The checker of what is asked of the card, where the tests want it and it is installed.
-    const char *check = getenv("RELAY_ART_GPU_CHECK"), *layer = "VK_LAYER_KHRONOS_validation";
-    VkInstanceCreateInfo make = {.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, .pApplicationInfo = &app, .enabledLayerCount = check && *check == '1', .ppEnabledLayerNames = &layer};
+    // The checker of what is asked of the card, where the tests want it and it is installed: of each call, and of what one step wrote and the
+    // next one uses.
+    const char *check = getenv("RELAY_ART_GPU_CHECK"), *layer = "VK_LAYER_KHRONOS_validation", *const said[] = {"VK_EXT_debug_utils", "VK_EXT_validation_features"};
+    const bool checks = check && *check == '1';
+    const VkValidationFeatureEnableEXT order = VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT;
+    VkValidationFeaturesEXT more = {.sType = VK_STRUCTURE_TYPE_VALIDATION_FEATURES_EXT, .enabledValidationFeatureCount = 1, .pEnabledValidationFeatures = &order};
+    VkDebugUtilsMessengerCreateInfoEXT tells = {.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT, .pNext = &more, .messageSeverity = VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT,
+        .messageType = VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT, .pfnUserCallback = checker_says};
+    VkInstanceCreateInfo make = {.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, .pNext = checks ? &tells : NULL, .pApplicationInfo = &app, .enabledLayerCount = checks, .ppEnabledLayerNames = &layer, .enabledExtensionCount = checks ? 2 : 0, .ppEnabledExtensionNames = said};
     VkResult r = v->CreateInstance(&make, NULL, &v->all);
     if (r != VK_SUCCESS) { v->all = VK_NULL_HANDLE; file_wrong(w, r == VK_ERROR_LAYER_NOT_PRESENT ? "the layer that checks what is asked of the card is not installed" : "there is no graphics card"); goto no; }
 #define X(f) if (!(v->f = (PFN_vk##f)v->GetInstanceProcAddr(v->all, "vk" #f))) { file_wrong(w, "the graphics card did not open: its driver has no vk%s", #f); goto no; }
     VK_ALL(X)
 #undef X
+    if (checks) {
+        PFN_vkCreateDebugUtilsMessengerEXT listen = (PFN_vkCreateDebugUtilsMessengerEXT)v->GetInstanceProcAddr(v->all, "vkCreateDebugUtilsMessengerEXT");
+        tells.pNext = NULL;
+        if (!listen || listen(v->all, &tells, NULL, &v->checker) != VK_SUCCESS) { file_wrong(w, "the layer that checks what is asked of the card says nothing"); goto no; }
+    }
     Can ask;
     bool firm = false;
     if (!find(v, any, &ask, &firm, &own, w)) goto no;
@@ -601,6 +627,7 @@ bool vk_open(Vk *v, bool any, PFN_vkGetInstanceProcAddr start, Wrong *w) {
     VkPhysicalDeviceProperties2 p = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &p11};
     v->GetPhysicalDeviceProperties2(v->card, &p);
     memcpy(v->name, p.properties.deviceName, sizeof v->name);
+    v->soft = p.properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU;
     v->vendor = p.properties.vendorID;
     v->model = p.properties.deviceID;
     v->most_room = p13.maxBufferSize < p11.maxMemoryAllocationSize ? p13.maxBufferSize : p11.maxMemoryAllocationSize;
@@ -656,6 +683,8 @@ void vk_close(Vk *v) {
         for (size_t i = 0; i < v->pieces.n; i++) if (AT(v->pieces, i).it) v->FreeMemory(v->own, AT(v->pieces, i).it, NULL);
         v->DestroyDevice(v->own, NULL);
     }
+    PFN_vkDestroyDebugUtilsMessengerEXT deaf = v->checker ? (PFN_vkDestroyDebugUtilsMessengerEXT)v->GetInstanceProcAddr(v->all, "vkDestroyDebugUtilsMessengerEXT") : NULL;
+    if (deaf) deaf(v->all, v->checker, NULL);
     if (v->all && v->DestroyInstance) v->DestroyInstance(v->all, NULL);
     if (v->lib) dlclose(v->lib);
     mem_close(&v->mem);
