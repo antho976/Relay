@@ -239,7 +239,7 @@ one that falls gives what the card is at .4 s, for a program taken from under it
 **The same under the checkers**: `art/build.sh --checked <program>`, then `RELAY_ART_CHECKED=1` before any call of that program: a daemon of its own whose calls are answered by `<program>-checked`, with the address and
 undefined checkers; what they say comes in the answer and the .txt. `art/build.sh --trials` is one that stops where it is told to (service/trial.h), for `beside.sh falls`.
 **Files**: whole or not there. What is written lies beside its place under a name with the process's number, and is moved in; an export's old files go only once the new manifest is there; what a dead process left half
-written is taken away by its number.
+written is taken away by its number: when it ends, when the daemon ends, and when the next one begins, should that have been killed too.
 
 Where the service is not the Rust, on purpose: the above, and an id of more than 64 KB is refused. What is not in C yet says so in the words "not in C yet: ..": a figure, or a model's file,
 as a body for review, match, brief, snap and what `query` measures of parts (service/judge.c, `bones`: c/review has no body with bones). Figures and a level are made
