@@ -19,7 +19,7 @@ static uint64_t hashed(uint64_t h, const void *p, size_t n) { const uint8_t *b =
 enum { ROUND = 48, HIGH = 24, WIDE = 128 };
 static const float TURN = 6.2831853f;
 static float seen(float x) { return x <= .0031308f ? 12.92f * x : 1.055f * powf(x, 1.f / 2.4f) - .055f; }          // as a screen has it
-typedef enum { PLAIN, LIT, SPOTTED } Skin;
+typedef enum { PLAIN, LIT, SPOTTED, DARK } Skin;
 static void putf(Mem *m, Bytes *b, float x) { bytes_put(m, b, &x, 4); }
 /// Where a ball's place is in the file's ways (y up), and there one long.
 static V3 on_ball(int i, int j) { const float a = (float)(i % ROUND) * TURN / (float)ROUND, b = (float)j * TURN / 2.f / (float)HIGH; return v3(sinf(b) * cosf(a), cosf(b), sinf(b) * sinf(a)); }
@@ -28,11 +28,15 @@ static Bytes picture(Mem *m, Skin skin) {
     for (int y = 0; y < WIDE; y++) for (int x = 0; x < WIDE; x++) {
         const float a = ((float)x + .5f) / (float)WIDE * TURN, b = ((float)y + .5f) / (float)WIDE * TURN / 2.f, up = cosf(b), side = sinf(b) * cosf(a);
         float by = .3f;
-        if (skin == LIT) by = .3f * expf(.8f * up + .5f * side);
+        if (skin == LIT || skin == DARK) by = .3f * expf(.8f * up + .5f * side);
         // As light and dark, but by no way it looks: small squares.
         if (skin == SPOTTED) by = ((x / 8 + y / 8) & 1) ? .5f : .1f;
         const float c[3] = {by, by * .8f, by * .5f};
-        for (int k = 0; k < 3; k++) { const uint8_t v = (uint8_t)lroundf(255.f * withinf(seen(c[k]), 0.f, 1.f)); bytes_put(m, &px, &v, 1); }
+        for (int k = 0; k < 3; k++) { uint8_t v = (uint8_t)lroundf(255.f * withinf(seen(c[k]), 0.f, 1.f));
+            // Here and there as good as black, and red by one step of the picture's noise.
+            if (skin == DARK && (x / 4 * 7 + y / 4 * 13) % 11 == 0) v = k == 0;
+            bytes_put(m, &px, &v, 1);
+        }
     }
     Wrong w;
     if (!png_write(m, &(PngAsk){.wide = WIDE, .high = WIDE, .kind = PNG_RGB, .bits = 8, .how = PNG_QUICK}, px.p, px.n, &out, &w)) SAY("no picture: %s\n", w.why);
@@ -172,6 +176,26 @@ static void light(void) {
         mem_close(&m);
     }
 }
+/// Taking light out makes nothing more than five times as bright, so that noise in the black stays unseen.
+static void dark(void) {
+    Mem m;
+    mem_open(&m);
+    const Bytes b = model(&m, DARK, true);
+    Why why = NULL;
+    const AdoptFile *f = adopt_read(&m, b.p, b.n, "ball", 4, &why);
+    if (!f) SAY("not read: %s\n", why);
+    const float share_ = adopt_lit(f, 4);
+    float worst = 0.f;
+    size_t black = 0;
+    for (size_t t = 0; t < faces_of(&f->mesh); t++) {
+        const AdoptSpot at = {(uint32_t)t, {1.f / 3.f, 1.f / 3.f, 1.f / 3.f}, 1.f};
+        const V3 was = adopt_color(f, &at, 0.f, 0.f), is = adopt_color(f, &at, 0.f, 1.f);
+        if (was.c[0] > 0.f && was.c[0] < 1e-3f) { black++; worst = mostf(worst, is.c[0] / was.c[0]); }
+    }
+    printf("dark: %.0f%% found, %zu places as good as black, at most %.1f times as bright\n", (double)share_ * 100., black, (double)worst);
+    if (!(share_ > 0.f) || black < 20 || worst > 5.01f) SAY("noise in the black is made a colour\n");
+    mem_close(&m);
+}
 static void spoilt(int n) {
     Mem all;
     mem_open(&all);
@@ -219,7 +243,7 @@ int main(int argc, char **argv) {
     const int n = argc > 2 ? atoi(argv[2]) : 1;
     if (argc < 2) SAY("test body|light|spoilt <n>|race <n>\n");
     if (!strcmp(argv[1], "body")) { const uint64_t a = body(1), b = body(8); if (a != b) SAY("eight threads make another\n"); printf("%016llx\n", (unsigned long long)a); }
-    else if (!strcmp(argv[1], "light")) light();
+    else if (!strcmp(argv[1], "light")) { light(); dark(); }
     else if (!strcmp(argv[1], "spoilt")) spoilt(n);
     else {
         Mem m;

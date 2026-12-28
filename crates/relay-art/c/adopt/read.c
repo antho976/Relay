@@ -195,7 +195,7 @@ V3 adopt_color(const AdoptFile *f, const AdoptSpot *s, float foot, float flat) {
     if (flat > 0.f && f->light && f->light->share > 0.f) {
         // Brighter or darker, its hue as it is; nothing under a fifth nor over five times what it was.
         const float was = .2126f * c.c[0] + .7152f * c.c[1] + .0722f * c.c[2], by = expf(-withinf(adopt_shade(f, s, adopt_out(f, s)) * flat, -1.6f, 1.6f));
-        const float now = mostf((was + .02f) * by - .02f, was * .2f);
+        const float now = withinf((was + .02f) * by - .02f, was * .2f, was * 5.f);   // near black, one step of a picture's noise would be a red or a blue speck
         if (was > 1e-6f) c = mul(c, now / was);
     }
     for (int k = 0; k < 3; k++) c.c[k] = withinf(c.c[k], 0.f, 1.f);
