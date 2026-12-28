@@ -158,7 +158,7 @@ pub const SYNCED_SETTINGS: &[&str] = &[
     // Rest and effort.
     "rest_compound_seconds", "rest_isolation_seconds", "effort_prompt",
     // The schedule.
-    "schedule_weekly", "schedule_mode", "first_day_monday", "plan_since",
+    "schedule_weekly", "schedule_mode", "first_day_monday", "plan_since", "written_plan",
     // A body part left out for one week (skip.rs): what it replaced and when it ends.
     "skip_week_parts", "skip_week_until", "skip_from_program", "skip_from_schedule",
     // Cardio.

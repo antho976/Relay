@@ -94,6 +94,8 @@ pub struct SlotView {
     /// The range today's reps are drawn from, widened at a fixed weight ("12-15"); `None` when the
     /// rep text is not a range.
     pub target_range: Option<String>,
+    /// The last planned set is for as many clean reps as there are ([`crate::coach::LiftPlan::all_out`]).
+    pub all_out: bool,
     /// Today's logged exercise, when one exists (sets, its note, skipped, effort).
     pub logged: Option<LoggedExercise>,
     pub skipped: bool,
@@ -397,6 +399,25 @@ impl Avex {
         })
     }
 
+    /// The bout a lift is planned from: the last one, except that one trained in a lighter week
+    /// (`deload`, its span) or on an off day ([`crate::coach::off_day`]) is passed over for the one
+    /// before it, which is then matched, and why.
+    fn base_bout(&self, exercise_id: &str, last: &LiftSession, deload: Option<(i64, i64)>) -> Result<(Option<crate::progression::Bout>, Option<&'static str>)> {
+        let bout = self.bout_of(exercise_id, last)?;
+        let light = |at: i64| deload.is_some_and(|(from, to)| (from..to).contains(&at));
+        let mut before = self.last_session_of(exercise_id, Some(last.session))?;
+        if light(last.started_at) {
+            while let Some(b) = before.take_if(|b| light(b.started_at)) { before = self.last_session_of(exercise_id, Some(b.session))?; }
+            return Ok(match before {
+                Some(b) => (Some(self.bout_of(exercise_id, &b)?), Some(crate::coach::AFTER_DELOAD)),
+                None => (Some(bout), None),
+            });
+        }
+        let Some(before) = before else { return Ok((Some(bout), None)) };
+        let before = self.bout_of(exercise_id, &before)?;
+        Ok(if crate::coach::off_day(&before, &bout) { (Some(before), Some(crate::coach::OFF_DAY)) } else { (Some(bout), None) })
+    }
+
     /// Whether the day has warm-up items of its own (`warmup_item`, an import's), which
     /// [`DayView::warmup`] then holds; otherwise it holds the rule's drills ([`rule_warmup`]).
     pub fn has_own_warmup(&self, day_key: &str) -> Result<bool> {
@@ -452,6 +473,7 @@ impl Avex {
             }
             None => (None, self.block()?.map(|b| b.phase)),
         };
+        let deload = self.last_deload()?;
         let mut slots = Vec::new();
         let card = |slot_key: Option<String>, position: i64, planned: &str, exercise_id: &str, sets: u32, reps: &str,
                         cue: &str, source: &str, locked: bool, original: Option<String>, logged: Option<LoggedExercise>| -> Result<SlotView> {
@@ -459,9 +481,9 @@ impl Avex {
             let last = self.last_session_of(exercise_id, session)?;
             let working: Vec<LoggedSet> = last.as_ref().map(|l| l.sets.iter().filter(|s| !s.is_warmup()).cloned().collect()).unwrap_or_default();
             let n = sets as usize;
-            let bout = match &last {
-                Some(l) => Some(self.bout_of(exercise_id, l)?),
-                None => None,
+            let (bout, repeat) = match &last {
+                Some(l) => self.base_bout(exercise_id, l, deload)?,
+                None => (None, None),
             };
             let (life_scale, life_note) = match now {
                 Some(now) => crate::progression::life_scale(layoff.as_ref(), last.as_ref().map(|l| l.started_at), now),
@@ -469,7 +491,7 @@ impl Avex {
             };
             let day = crate::coach::Day { intensity, readiness: readiness.clone(), phase, life_scale, life_note };
             let compound = !crate::library::pattern_of(exercise_id).is_isolation();
-            let plan = crate::coach::plan_lift(&crate::coach::LiftInput { unit, reps_text: reps, last: bout.as_ref(), sets: n, compound }, &day, &gear, &thresholds, &gear_thresholds);
+            let plan = crate::coach::plan_lift(&crate::coach::LiftInput { unit, reps_text: reps, last: bout.as_ref(), sets: n, compound, repeat }, &day, &gear, &thresholds, &gear_thresholds);
             Ok(SlotView {
                 slot_key, position, planned_exercise_id: planned.into(), exercise_id: exercise_id.into(), swapped_today: planned != exercise_id,
                 name, unit, muscle, library_note, form_cue, timed, sets, reps: reps.into(), cue: cue.into(), source: source.into(), locked, original,
@@ -477,6 +499,7 @@ impl Avex {
                 beat: (0..n).map(|i| working.get(i).cloned()).collect(),
                 targets: (0..n).map(|i| set_target(plan.sets.get(i).unwrap_or(&plan.sets[0]), unit, reps, i, &working)).collect(),
                 target_reason: plan.reason.clone(), target_cue: plan.cue.clone(),
+                all_out: plan.all_out && !timed,
                 target_range: plan.range.map(|r| if r.min == r.max { r.min.to_string() } else { format!("{}-{}", r.min, r.max) }),
                 skipped: logged.as_ref().is_some_and(|l| l.skipped), finished_early: early.iter().any(|e| e == exercise_id),
                 fit_skipped: fit_skipped.iter().any(|e| e == exercise_id), logged,
@@ -550,7 +573,7 @@ mod tests {
     /// The coach's plan for `last` (one earlier bout, no rating), as the store turns it into set `i`.
     fn target(unit: ExerciseUnit, reps: &str, i: usize, last: &[LoggedSet], gear: &Gear) -> SetTarget {
         let bout = (!last.is_empty()).then(|| crate::progression::Bout::new(0, None, last.iter().map(LoggedSet::prog).collect()));
-        let plan = crate::coach::plan_lift(&crate::coach::LiftInput { unit, reps_text: reps, last: bout.as_ref(), sets: i + 1, compound: true },
+        let plan = crate::coach::plan_lift(&crate::coach::LiftInput { unit, reps_text: reps, last: bout.as_ref(), sets: i + 1, compound: true, repeat: None },
             &crate::coach::Day::default(), gear, &Default::default(), &Default::default());
         set_target(&plan.sets[i], unit, reps, i, last)
     }

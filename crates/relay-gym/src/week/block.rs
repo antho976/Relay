@@ -12,8 +12,11 @@ use super::{days_between_dates, plus_days, week_start};
 use crate::progression::{AdaptThresholds, BlockPhase, LAYOFF_MIN_DAYS};
 use jiff::civil::Date;
 
-/// Kotlin `DEFAULT_WEEKS`, `MIN_WEEKS`.
-pub const DEFAULT_WEEKS: i32 = 5;
+/// How long a block runs, its lighter week last. Chosen, 2026-12-28: 8 (Kotlin 5). A planned week
+/// off did nothing for growth and cost some strength in the one trial of it (Coleman 2024), and
+/// real fatigue still brings one early ([`advance`]); a beginner's joints get this one.
+pub const DEFAULT_WEEKS: i32 = 8;
+/// Kotlin `MIN_WEEKS`.
 pub const MIN_WEEKS: i32 = 3;
 /// Kotlin `LAYOFF_WEEKS`: empty weeks in a row that make a layoff.
 pub const LAYOFF_WEEKS: i32 = (LAYOFF_MIN_DAYS / 7) as i32;

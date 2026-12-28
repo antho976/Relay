@@ -451,10 +451,47 @@ mod tests {
     const MWF: [bool; 7] = [true, false, true, false, true, false, false];
     const FOUR: [bool; 7] = [true, true, false, true, true, false, false];
 
-    fn store(days: [bool; 7]) -> Avex {
+    fn store(days: [bool; 7]) -> Avex { drawn(days, "build_muscle", "intermediate", 7) }
+
+    /// A store on a plan the generator drew, as every store was before the written plans: what
+    /// these tests' lifts and counts are. The written plans' own is the last test here.
+    fn drawn(days: [bool; 7], goal: &str, experience: &str, seed: i64) -> Avex {
         let mut a = Avex::open_in_memory().unwrap();
-        a.rebuild_program(days, "build_muscle", "intermediate", None, 7, MON).unwrap();
+        a.rebuild_program(days, goal, experience, None, seed, MON).unwrap();
+        let p = a.program().unwrap().unwrap();
+        let params = GenerationParams { premade: false, ..p.params };
+        let made = crate::generator::generate(&params, &a.gear().unwrap(), &p.prefs, seed);
+        a.save_program(&params, &p.prefs, seed, &made, MON).unwrap();
+        let mut week: [String; 7] = Default::default();
+        for (wd, d) in (0..7).filter(|i| days[*i]).zip(&made) { week[wd] = d.key.clone(); }
+        a.set_schedule(&week, MON).unwrap();
         a
+    }
+
+    /// The written week with each part left out for some days and for good: four days still, no
+    /// lift of the part, none twice in a day, and the plan whole again after.
+    #[test]
+    fn a_written_plan_takes_a_part_out_and_gives_it_back() {
+        let tz = TimeZone::UTC;
+        for part in SkipPart::ALL {
+            for how in [SkipFor::Week, SkipFor::Always] {
+                let mut a = Avex::open_in_memory().unwrap();
+                a.rebuild_program(FOUR, "build_muscle", "beginner", None, 7, MON).unwrap();
+                let lifts = |a: &Avex| a.program().unwrap().unwrap().days.iter().map(|d| d.slots.iter().map(|s| (s.exercise_id.clone(), s.sets)).collect::<Vec<_>>()).collect::<Vec<_>>();
+                let was = lifts(&a);
+                a.set_skip(part, how, MON, &tz).unwrap();
+                let p = a.program().unwrap().unwrap();
+                println!("{part:?} {how:?}: {:?}", lifts(&a));
+                assert_eq!(trains(&a), FOUR);
+                for d in &p.days {
+                    assert!((4..=6).contains(&d.slots.len()), "{part:?} {how:?}: {} holds {}", d.name, d.slots.len());
+                    assert_eq!(d.slots.iter().map(|s| &s.exercise_id).collect::<BTreeSet<_>>().len(), d.slots.len(), "{part:?}: a lift twice on {}", d.name);
+                    assert!(d.slots.iter().all(|s| !p.params.leaves_out(by_id(&s.exercise_id).unwrap())), "{part:?} is out");
+                }
+                a.set_skip(part, SkipFor::No, MON + DAY, &tz).unwrap();
+                assert_eq!(lifts(&a), was, "{part:?} {how:?}");
+            }
+        }
     }
 
     fn muscles(a: &Avex) -> Vec<MuscleGroup> {
@@ -700,9 +737,7 @@ mod tests {
     // days a week, a beginner, six lifts a day at most, as the first run builds it.
 
     fn owner(goal: &str, seed: i64) -> Avex {
-        let mut a = Avex::open_in_memory().unwrap();
-        a.rebuild_program(FOUR, goal, "beginner", None, seed, MON).unwrap();
-        a
+        drawn(FOUR, goal, "beginner", seed)
     }
 
     /// (group, sets a week) as Profile's "Sets per muscle" counts them, with the core.

@@ -90,6 +90,7 @@ fn six_weeks_of_passes_on_the_owners_gear() {
     for w in 2..8 {
         let now = monday(w) + 8 * HOUR;
         let out = a.run_weekly_pass(now, &tz).unwrap();
+        block_of_five(&a);
         assert!(!out.already_ran);
         let r = &out.report;
         let b = a.block().unwrap().unwrap();
@@ -226,6 +227,9 @@ fn a_change_skipped_twice_is_put_back_and_one_that_lands_is_judged_at_day_14() {
     }
 }
 
+/// The running block made Kotlin's five weeks, so these stories stay short.
+pub(in crate::avex) fn block_of_five(a: &Avex) { a.conn.execute("UPDATE training_block SET planned_weeks = 5 WHERE planned_weeks <> 5", []).unwrap(); }
+
 #[test]
 fn the_blocks_deload_week_regenerates_at_the_stored_seed_and_restores() {
     let mut a = owner();
@@ -235,6 +239,7 @@ fn the_blocks_deload_week_regenerates_at_the_stored_seed_and_restores() {
     // Five Mondays: weeks 1 to 4 of the block, then its deload week.
     for w in 0..4 {
         a.run_weekly_pass(monday(w) + 8 * HOUR, &tz).unwrap();
+        block_of_five(&a);
         week_of_training(&mut a, w, &[]);
     }
     let pre_deload = slots(&a);
@@ -308,6 +313,7 @@ fn a_locked_slot_is_never_touched() {
     assert_eq!(before.len(), 2);
     for w in 0..8 {
         a.run_weekly_pass(monday(w) + 8 * HOUR, &tz).unwrap();
+        block_of_five(&a);
         week_of_training(&mut a, w, &[]);
         assert_eq!(keep(&a), before, "week {w}");
     }
@@ -457,6 +463,7 @@ fn a_deload_undone_is_put_back_inside_its_week_only() {
     let tz = utc();
     for w in 0..4 {
         a.run_weekly_pass(monday(w) + 8 * HOUR, &tz).unwrap();
+        block_of_five(&a);
         week_of_training(&mut a, w, &[]);
     }
     let out = a.run_weekly_pass(monday(4) + 8 * HOUR, &tz).unwrap();
@@ -517,6 +524,7 @@ fn every_change_the_pass_writes_carries_its_lesson() {
     for w in 0..2 { week_of_training(&mut a, w, &[]); }
     for w in 2..6 {
         a.run_weekly_pass(monday(w) + 8 * HOUR, &tz).unwrap();
+        block_of_five(&a);
         week_of_training(&mut a, w, &[]);
     }
     let all = a.changes().unwrap();

@@ -129,6 +129,9 @@ pub struct LiftPlan {
     pub reason: String,
     /// The card's accent cue: "try 20 lb", "try 11 reps"; `None` when today repeats last time.
     pub cue: Option<String>,
+    /// The last set is taken as far as clean reps go: how the coach measures a lift without asking
+    /// anything (Fitbod's max-effort sets do the same). Not on an eased day.
+    pub all_out: bool,
 }
 
 /// One lift as the per-set rule reads it.
@@ -142,6 +145,47 @@ pub struct LiftInput<'a> {
     pub sets: usize,
     /// A compound lift ([`library::MovementPattern::is_isolation`] says not): where a first time starts.
     pub compound: bool,
+    /// Match `last`, neither up nor down, and say why: it is the bout before an off day
+    /// ([`OFF_DAY`]) or before a lighter week ([`AFTER_DELOAD`]).
+    pub repeat: Option<&'static str>,
+}
+
+/// The last set went well past the others (four reps or more): they were too easy.
+pub fn too_easy(reps: &[i32]) -> bool {
+    reps.split_last().is_some_and(|(last, others)| others.iter().min().is_some_and(|least| last - 3 > *least))
+}
+
+/// What each set at the top load stands for once the last was taken as far as it went. Well past
+/// the others (four reps or more), it says they were too easy, and every set is read as three under
+/// it, so the next target leaves about two in hand; otherwise it counts no more than the set before.
+pub fn read_all_out(mut reps: Vec<i32>) -> Vec<i32> {
+    let Some((&last, others)) = reps.split_last() else { return reps };
+    if others.is_empty() { return reps; }
+    if too_easy(&reps) { return vec![last - 3; reps.len()]; }
+    let n = reps.len();
+    reps[n - 1] = last.min(reps[n - 2]);
+    reps
+}
+
+/// Why a lift is planned from the time before last.
+pub const OFF_DAY: &str = "last time was an off day, so the same as the time before";
+pub const AFTER_DELOAD: &str = "the lighter week is over, so back to where you were";
+
+/// How far a lift's best estimated max may drop from one bout to the next before the last reads as
+/// an off day. Chosen: 7%, about two reps on every set. A day like that is not planned from; a
+/// second one in a row is (it is no drop from the first), as StrongLifts repeats a missed weight
+/// before it takes any off.
+pub const OFF_DAY_DROP: f64 = 0.07;
+/// Bouts further apart than this are not compared: a break has its own easing.
+pub const OFF_DAY_MAX_GAP_DAYS: i64 = 21;
+
+/// Whether `last` was an off day against the bout `before` it: well under its strength, at a load
+/// no heavier (a new, heavier load is its own reason for fewer reps).
+pub fn off_day(before: &Bout, last: &Bout) -> bool {
+    let top = |b: &Bout| b.sets.iter().filter(|s| s.is_working_strength_set()).filter_map(|s| s.weight_lb).fold(0.0, f64::max);
+    let near = last.session_started_at - before.session_started_at <= OFF_DAY_MAX_GAP_DAYS * p::DAY_MS;
+    let (Some(was), Some(is)) = (p::best_working_e1rm(&before.sets), p::best_working_e1rm(&last.sets)) else { return false };
+    near && is < was * (1.0 - OFF_DAY_DROP) && top(last) <= top(before) + LOAD_EPS_LB
 }
 
 /// The bands a lift with base range `r0` climbs: `r0`, then every band that reaches past the one
@@ -223,20 +267,31 @@ pub fn plan_lift(lift: &LiftInput, day: &Day, gear: &Gear, t: &AdaptThresholds, 
     let last_sets: Vec<ProgSet> = lift.last.map(|b| b.sets.iter().filter(|s| s.set_type.as_deref() != Some(p::SET_TYPE_WARMUP)).cloned().collect()).unwrap_or_default();
     let effort = lift.last.map(|b| p::read_effort(&b.sets, b.effort, t));
     let low = range.map(|r| r.min);
+    let all_out = ease == 0 && n >= 2 && range.is_some();
     let fresh = |load: Option<TargetLoad>, why: &str| LiftPlan {
+        all_out,
         sets: vec![SetPlan { load, reps: low.map(|l| (l - ease).max(range.map_or(l, |r| r.min))) }; n], range, reason: why.into(), cue: None,
     };
     match lift.unit {
         ExerciseUnit::Bodyweight => {
-            let reps = lift.last.and_then(|b| p::suggest_next_reps("", "", &b.sets, b.effort, lift.reps_text, t));
+            let reps = lift.last.filter(|_| lift.repeat.is_none()).and_then(|b| p::suggest_next_reps("", "", &b.sets, b.effort, lift.reps_text, t));
+            // Under the top of the range a set gains a rep like any other lift's (new: Kotlin's
+            // waited for every set to reach the top, and named no target that got it there).
+            let grows = lift.repeat.is_none() && effort.as_ref().is_some_and(|e| e.room_to_progress);
+            let did = read_all_out(last_sets.iter().map(|s| s.reps).collect());
             if last_sets.is_empty() { return fresh(Some(TargetLoad::Bodyweight), "first time: set your baseline"); }
             let sets = (0..n).map(|i| {
-                let last = last_sets.get(i).or(last_sets.last()).map(|s| s.reps);
+                let last = did.get(i).or(did.last()).map(|d| match range { Some(r) if grows && *d < r.max => d + 1, _ => *d });
                 let r = reps.as_ref().map(|r| r.target_reps).or(last).map(|r| (r - ease).max(1));
                 SetPlan { load: Some(TargetLoad::Bodyweight), reps: r }
-            }).collect();
-            let reason = reps.as_ref().map_or_else(|| "match last time".to_string(), |r| r.reason.clone());
-            return LiftPlan { cue: reps.map(|r| format!("try {} reps", r.target_reps)), sets, range, reason };
+            }).collect::<Vec<_>>();
+            let up = sets[0].reps.filter(|r| did.first().is_some_and(|d| r > d));
+            let reason = reps.as_ref().map(|r| r.reason.clone()).unwrap_or_else(|| match (lift.repeat, up, range) {
+                (Some(why), ..) => why.into(),
+                (_, Some(_), Some(r)) => format!("a rep more on every set, up to {}", r.max),
+                _ => "match last time".into(),
+            });
+            return LiftPlan { cue: up.map(|r| format!("try {r} reps")), sets, range, reason, all_out };
         }
         ExerciseUnit::Weight => {
             let a = p::SuggestArgs { intensity: day.intensity, readiness: day.readiness.clone(), phase: day.phase, life_scale: life,
@@ -247,7 +302,7 @@ pub fn plan_lift(lift: &LiftInput, day: &Day, gear: &Gear, t: &AdaptThresholds, 
                 reps: last_sets.get(i).or(last_sets.last()).map(|x| x.reps).or(low),
             }).collect();
             return LiftPlan { cue: s.as_ref().filter(|w| w.delta_lb != 0.0).map(|w| format!("try {} lb", w.input_text)),
-                reason: s.map_or_else(String::new, |w| w.reason), sets, range };
+                reason: s.map_or_else(String::new, |w| w.reason), sets, range, all_out: false };
         }
         _ => {}
     }
@@ -273,15 +328,16 @@ pub fn plan_lift(lift: &LiftInput, day: &Day, gear: &Gear, t: &AdaptThresholds, 
     let at = |lb: f64| -> Vec<&ProgSet> { working.iter().copied().filter(|s| s.weight_lb.is_some_and(|w| same(w, lb))).collect() };
     let say = |lb: f64| say_load(unit, lb, gear);
     let top = at(prev_max);
-    let min_top = top.iter().map(|s| s.reps).min().unwrap_or(0);
+    let did = read_all_out(top.iter().map(|s| s.reps).collect());
+    let min_top = did.iter().copied().min().unwrap_or(0);
     let best = working.iter().map(|s| epley(s.weight_lb.unwrap_or_default(), s.reps)).fold(0.0, f64::max);
     // The next load is judged on what the sets had in them: a set at RPE 8 had two more reps.
     let best_cap = working.iter().map(|s| epley(s.weight_lb.unwrap_or_default(), capacity(s))).fold(0.0, f64::max);
-    let last_reps = |i: usize| top.get(i).or(top.last()).map_or(min_top, |s| s.reps);
+    let last_reps = |i: usize| did.get(i).or(did.last()).copied().unwrap_or(min_top);
     let Some(r0) = range else {
         // AMRAP or a timed text: the load holds, the reps are last time's.
         let sets = (0..n).map(|i| SetPlan { load: Some(load_of(unit, load0, gear)), reps: Some(last_reps(i)) }).collect();
-        return LiftPlan { sets, range, reason: "match last time".into(), cue: None };
+        return LiftPlan { sets, range, reason: "match last time".into(), cue: None, all_out };
     };
     let (up, down) = (gear.next_up(unit, load0), gear.next_down(unit, load0));
     let seq = band_seq(r0, gt);
@@ -296,7 +352,7 @@ pub fn plan_lift(lift: &LiftInput, day: &Day, gear: &Gear, t: &AdaptThresholds, 
         let sets: Vec<SetPlan> = (0..n).map(|i| set(load, fit(reps(i), band))).collect();
         let cue = if !same(load, prev_max) { Some(format!("try {}", say(load))) }
             else { sets[0].reps.filter(|r| *r > last_reps(0)).map(|r| format!("try {r} reps")) };
-        LiftPlan { sets, range: Some(band), reason: with_note(reason), cue }
+        LiftPlan { sets, range: Some(band), reason: with_note(reason), cue, all_out }
     };
     if !same(load0, prev_max) {
         // Last time's weight is not one the owner has (old history, a pair since gone): plan from
@@ -322,7 +378,7 @@ pub fn plan_lift(lift: &LiftInput, day: &Day, gear: &Gear, t: &AdaptThresholds, 
             } else {
                 (format!("{} × {min_top} held, so {heavy} sets at {} today and the rest at {}", say(load0), say(load0), say(d)), format!("try {} on {heavy} sets", say(load0)))
             };
-            return LiftPlan { sets, range: Some(band), reason: with_note(reason), cue: Some(cue) };
+            return LiftPlan { sets, range: Some(band), reason: with_note(reason), cue: Some(cue), all_out };
         }
         if min_top < gt.too_heavy_reps.min(r0.min) {
             let pred = predicted_reps(best, d);
@@ -331,6 +387,7 @@ pub fn plan_lift(lift: &LiftInput, day: &Day, gear: &Gear, t: &AdaptThresholds, 
     }
     let effort = effort.unwrap_or(p::EffortReading { back_off: false, back_off_reason: String::new(), room_to_progress: true, high_effort: false });
     let band = current_band(&seq, min_top);
+    if let Some(why) = lift.repeat { return plan(load0, band, &last_reps, why.into()); }
     if effort.back_off {
         // The load stays (a step down is for a load that is too heavy, above). A set inside the
         // range gives a rep back; one at its bottom or still under it, where an all-out set is
@@ -339,6 +396,17 @@ pub fn plan_lift(lift: &LiftInput, day: &Day, gear: &Gear, t: &AdaptThresholds, 
         let why = if (0..n).any(|i| keep(i) < last_reps(i)) { format!("{}, so one rep less at the same weight", effort.back_off_reason) }
             else { format!("{}: match these reps until they come easier", effort.back_off_reason) };
         return plan(load0, band, &keep, why);
+    }
+    if ease == 0 && too_easy(&top.iter().map(|s| s.reps).collect::<Vec<_>>()) {
+        // Too light, and the last set says by how much: straight to the heaviest load that leaves
+        // the range's bottom, no waiting for the top of the range. How a starting guess is put right.
+        let fits = |lb: f64| predicted_reps(best, lb) >= r0.min;
+        let mut to = load0;
+        while let Some(u) = gear.next_up(unit, to).filter(|u| fits(*u)) { to = u; }
+        if !same(to, load0) {
+            let pred = predicted_reps(best, to);
+            return plan(to, r0, &|_| pred, format!("{} was too light: the last set says {pred} reps at {}", say(load0), say(to)));
+        }
     }
     let hit_top = min_top >= band.max;
     if hit_top && effort.room_to_progress && ease > 0 {
@@ -363,7 +431,7 @@ pub fn plan_lift(lift: &LiftInput, day: &Day, gear: &Gear, t: &AdaptThresholds, 
                 let rest = next.unwrap_or(band);
                 let sets = (0..n).map(|i| if i == 0 { set(u, gt.min_jump_reps) } else { set(load0, fit(last_reps(i) + 1, rest)) }).collect();
                 let reason = format!("{} × {min_top}, and {} is a big step: try it on set 1 for as many clean reps as you can, then {}", say(load0), say(u), say(load0));
-                return LiftPlan { sets, range: Some(rest), reason: with_note(reason), cue: Some(format!("try {} on set 1", say(u))) };
+                return LiftPlan { sets, range: Some(rest), reason: with_note(reason), cue: Some(format!("try {} on set 1", say(u))), all_out };
             }
         }
         let why = match (up, pred) {

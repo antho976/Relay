@@ -14,7 +14,7 @@ fn sr(w: f64, reps: i32, rpe: f64) -> ProgSet { ProgSet { rpe: Some(rpe), ..s(w,
 fn bout(at: i64, effort: Option<EffortRating>, sets: Vec<ProgSet>) -> Bout { Bout::new(at, effort, sets) }
 
 fn plan(unit: ExerciseUnit, reps: &str, last: Option<&Bout>, day: &Day, gear: &Gear) -> LiftPlan {
-    plan_lift(&LiftInput { unit, reps_text: reps, last, sets: 3, compound: true }, day, gear, &t(), &gt())
+    plan_lift(&LiftInput { unit, reps_text: reps, last, sets: 3, compound: true, repeat: None }, day, gear, &t(), &gt())
 }
 fn loads(p: &LiftPlan) -> Vec<Option<TargetLoad>> { p.sets.iter().map(|x| x.load).collect() }
 fn reps(p: &LiftPlan) -> Vec<i32> { p.sets.iter().map(|x| x.reps.unwrap()).collect() }
@@ -295,7 +295,7 @@ fn an_honest_lifter_never_yo_yos() {
         let mut last: Option<Bout> = None;
         let mut tops = Vec::new();
         for i in 0..40 {
-            let p = plan_lift(&LiftInput { unit, reps_text: text, last: last.as_ref(), sets: 3, compound }, &Day::default(), g, &t(), &gt());
+            let p = plan_lift(&LiftInput { unit, reps_text: text, last: last.as_ref(), sets: 3, compound, repeat: None }, &Day::default(), g, &t(), &gt());
             let sets: Vec<ProgSet> = p.sets.iter().filter_map(|x| {
                 let lb = match x.load? { TargetLoad::Lb(lb) => lb, TargetLoad::Plates(n) => n as f64 * g.plate_lb, TargetLoad::Bodyweight => return None };
                 let can = predicted_reps(e1rm, lb);
@@ -332,7 +332,7 @@ fn a_load_the_owner_no_longer_has_plans_from_the_pair_under_it() {
 #[test]
 fn first_time_and_bodyweight() {
     let g = Gear::default();
-    let first = |unit, reps: &str, compound, g: &Gear| plan_lift(&LiftInput { unit, reps_text: reps, last: None, sets: 3, compound }, &Day::default(), g, &t(), &gt());
+    let first = |unit, reps: &str, compound, g: &Gear| plan_lift(&LiftInput { unit, reps_text: reps, last: None, sets: 3, compound, repeat: None }, &Day::default(), g, &t(), &gt());
     // A guess near what a beginner uses, not the lightest thing owned: 20 lb and 3 plates for a
     // compound lift, 10 lb and 2 plates for an isolation one.
     let p = first(Dumbbell, "8-12", true, &g);
@@ -427,7 +427,7 @@ fn nothing_the_coach_names_is_a_load_the_owner_does_not_have() {
             phase: [None, Some(BlockPhase::Deload), Some(BlockPhase::Peak)][r.n(3)],
             life_scale: [1.0, 0.9][r.n(2)], life_note: None,
         };
-        let input = LiftInput { unit, reps_text: text, last: hist.last(), sets: 1 + r.n(5), compound: r.n(2) == 0 };
+        let input = LiftInput { unit, reps_text: text, last: hist.last(), sets: 1 + r.n(5), compound: r.n(2) == 0, repeat: None };
         let a = plan_lift(&input, &day, g, &t, &gt());
         assert_eq!(a, plan_lift(&input, &day, g, &t, &gt()), "deterministic");
         plans += 1;

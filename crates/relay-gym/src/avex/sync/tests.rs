@@ -400,6 +400,7 @@ fn a_deloads_undo_works_on_the_other_copy_after_syncing() {
     let tz = utc();
     for w in 0..4 {
         phone.a.run_weekly_pass(monday(w) + 8 * HOUR, &tz).unwrap();
+        phone.a.conn.execute("UPDATE training_block SET planned_weeks = 5 WHERE planned_weeks <> 5", []).unwrap();
         week_of_training(&mut phone.a, w, &[]);
     }
     let out = phone.a.run_weekly_pass(monday(4) + 8 * HOUR, &tz).unwrap();

@@ -155,38 +155,17 @@ fn the_coach_plans_cardio_around_the_lifting_days_and_a_session_logged_against_o
     assert_eq!(a.cardio_week(now, &utc()).unwrap().planned[1].state, PlannedState::Today);
 }
 
+/// Cardio is out of the app (2026-12-28): sessions stay stored, and neither the day's answer nor
+/// the week's report says a word of them.
 #[test]
-fn todays_answer_is_the_planned_cardio_on_a_free_day_and_a_finisher_after_upper() {
+fn stored_cardio_says_nothing_to_the_coach() {
     let mut a = trained();
+    a.log_cardio(&run(at(1, 18), 90, 4.0), 1).unwrap();
     let d = a.today(at(2, 12), &utc()).unwrap().directive;
-    assert_eq!((d.kind, d.headline.as_str(), d.secondary.as_deref()), (Kind::Cardio, "44 min easy", Some("A pace you could hold a conversation at")));
-    assert_eq!(d.cardio.as_ref().map(|p| p.minutes), Some(44));
-    // Once it is logged, the day is a rest day again.
-    a.log_cardio(&run(at(2, 11), 44, 4.0), 1).unwrap();
-    assert_eq!(a.today(at(2, 12), &utc()).unwrap().directive.kind, Kind::Rest);
+    assert_eq!((d.kind, d.cardio), (Kind::Rest, None));
     let d = a.today(at(3, 7), &utc()).unwrap().directive;
-    assert_eq!((d.kind, d.headline.as_str(), d.secondary.as_deref()), (Kind::Train, "Upper", Some("Then 15 min easy cardio.")));
-    // Friday is legs: no finisher after it.
-    let d = a.today(at(4, 7), &utc()).unwrap().directive;
-    assert_eq!((d.kind, d.secondary), (Kind::Train, None));
-    // Cardio out of the plan: Wednesday rests.
-    a.set_setting(CARDIO_IN_PLAN_KEY, "false", 2).unwrap();
-    assert_eq!(a.today(at(9, 12), &utc()).unwrap().directive.kind, Kind::Rest);
-}
-
-#[test]
-fn the_weeks_report_carries_cardio_minutes_and_the_plan() {
-    let mut a = trained();
-    a.log_cardio(&run(at(5, 7), 40, 4.0), 1).unwrap();
-    let out = a.run_weekly_pass(at(7, 7), &utc()).unwrap();
-    let c = &out.report.report["cardio"];
-    assert_eq!(c["minutes_last_week"], 40);
-    assert_eq!((c["goal"].as_i64(), c["target"].as_i64()), (Some(150), Some(150)));
-    let plan: Vec<(i64, String, i64)> = c["plan"].as_array().unwrap().iter()
-        .map(|p| (p["weekday"].as_i64().unwrap(), p["kind"].as_str().unwrap().to_string(), p["minutes"].as_i64().unwrap())).collect();
-    assert_eq!(plan, [(0, "finisher".to_string(), 15), (2, "steady".into(), 37), (3, "finisher".into(), 15), (6, "steady".into(), 37)]);
-    assert_eq!(c["load"], "40 minutes this week, load 52.");
-    assert_eq!(c["base"]["trend"], "unknown");
+    assert_eq!((d.kind, d.headline.as_str(), d.secondary, d.cardio), (Kind::Train, "Upper", None, None));
+    assert!(a.run_weekly_pass(at(7, 7), &utc()).unwrap().report.report.get("cardio").is_none());
 }
 
 #[test]

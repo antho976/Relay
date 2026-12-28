@@ -37,7 +37,7 @@ pub const GEAR_QUIET_UNTIL: &str = "gear_advice_quiet_until";
 pub const TIME_ZONE: &str = "time_zone";
 
 /// The kinds that edit a program slot (their `undo_data` holds the slots before).
-const SLOT_KINDS: [&str; 7] = ["swap", "rep_shift", "volume_up", "volume_down", "band_up", "harder_variant", "tempo"];
+pub(super) const SLOT_KINDS: [&str; 7] = ["swap", "rep_shift", "volume_up", "volume_down", "band_up", "harder_variant", "tempo"];
 
 /// One `coach_change` row.
 #[derive(Debug, Clone, PartialEq)]
@@ -66,7 +66,7 @@ pub struct CoachChange {
 }
 
 impl CoachChange {
-    fn watch(&self) -> Change {
+    pub(super) fn watch(&self) -> Change {
         Change { id: self.id, kind: self.kind.clone(), target_key: self.target_key.clone(), target_name: self.target_name.clone(),
             summary: self.summary.clone(), day_key: self.day_key.clone(), payload: self.payload.clone(), status: self.status.clone(),
             applied_at: self.applied_at, outcome: self.outcome.clone(), undo_data: self.undo_data.clone() }
@@ -182,10 +182,10 @@ fn change_row(r: &rusqlite::Row) -> rusqlite::Result<CoachChange> {
 const CHANGE_COLS: &str = "id, week_id, type, target_key, target_name, day_key, summary, reason, payload, evidence, status, applied_at, watch_until, outcome, outcome_at, undo_data, lesson_id";
 
 /// [`Avex::setting`] inside a transaction: an empty value reads as unset.
-fn setting_in(c: &Connection, key: &str) -> Result<Option<String>> {
+pub(super) fn setting_in(c: &Connection, key: &str) -> Result<Option<String>> {
     Ok(c.prepare_cached("SELECT value FROM settings WHERE key = ?1 AND value <> ''")?.query_row([key], |r| r.get(0)).optional()?)
 }
-fn set_in(c: &Connection, key: &str, value: &str, now: i64) -> Result<()> {
+pub(super) fn set_in(c: &Connection, key: &str, value: &str, now: i64) -> Result<()> {
     c.prepare_cached(
         "INSERT INTO settings (key, value, updated_at) VALUES (?1, ?2, ?3)
          ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = MAX(excluded.updated_at, MIN(settings.updated_at, 4000000000000000) + 1)",
@@ -201,7 +201,7 @@ impl Avex {
     }
 
     /// Every coach change, oldest first.
-    fn changes(&self) -> Result<Vec<CoachChange>> {
+    pub(super) fn changes(&self) -> Result<Vec<CoachChange>> {
         Ok(self.conn.prepare_cached(&format!("SELECT {CHANGE_COLS} FROM coach_change WHERE deleted = 0 ORDER BY id"))?
             .query_map([], change_row)?.collect::<rusqlite::Result<_>>()?)
     }
@@ -210,6 +210,15 @@ impl Avex {
     pub fn deload_running(&self, now: i64, tz: &TimeZone) -> Result<Option<i64>> {
         let from = setting_in(&self.conn, DELOAD_FROM_PROGRAM)?.filter(|v| !v.is_empty());
         Ok(ms_setting(&self.conn, DELOAD_APPLIED_AT)?.filter(|at| from.is_some() && now < wk::deload_week_end_ms(*at, tz)))
+    }
+
+    /// The last deload's week, running or over: from when it was applied to its end.
+    pub(super) fn last_deload(&self) -> Result<Option<(i64, i64)>> {
+        let Some(at) = ms_setting(&self.conn, DELOAD_APPLIED_AT)? else { return Ok(None) };
+        let undone: bool = self.conn.prepare_cached("SELECT EXISTS (SELECT 1 FROM coach_change WHERE type = 'deload' AND status = 'reverted' AND applied_at = ?1 AND deleted = 0)")?
+            .query_row([at], |r| r.get(0))?;
+        if undone { return Ok(None); }
+        Ok(Some((at, wk::deload_week_end_ms(at, &self.time_zone()?))))
     }
 
     /// Everything the rules read at `now`: the snapshot (finished, tracked sessions up to now), the
@@ -273,7 +282,8 @@ impl Avex {
             });
         }
         snap.cardio = self.conn.prepare_cached(
-            "SELECT date, type, duration_min, effort, rest_reason, hr_zone FROM cardio WHERE deleted = 0 AND date <= ?1 ORDER BY date DESC, id DESC",
+            // Cardio itself is out of the app (2026-12-28): old sessions stay stored and say nothing.
+            "SELECT date, type, duration_min, effort, rest_reason, hr_zone FROM cardio WHERE deleted = 0 AND type = 'rest' AND date <= ?1 ORDER BY date DESC, id DESC",
         )?.query_map([now], |r| Ok(CardioSnap { date: r.get(0)?, kind: r.get(1)?, duration_min: r.get(2)?, effort: r.get(3)?, rest_reason: r.get(4)?, hr_zone: r.get(5)? }))?
             .collect::<rusqlite::Result<_>>()?;
         // Avex RS's rest-day flags: a sick or sore rest day is a rest entry with that reason (new: Kotlin's
@@ -361,7 +371,7 @@ impl Avex {
                 let up = (1..7).map(|d| (d, &w[(idx + d) % 7])).find(|(_, k)| !k.is_empty());
                 (next.map(str::to_string), up.map(|(_, k)| k.clone()), up.map_or(0, |(d, _)| d as i64))
             }
-            None => (self.next_day_in_turn(c.program.as_ref())?, None, 0),
+            None => (match &c.program { Some(p) => p.days.get(self.next_in_order(p)?).map(|d| d.day_key.clone()), None => None }, None, 0),
         };
         let names: BTreeMap<String, String> = c.program.as_ref().map(|p| p.days.iter().map(|d| (d.day_key.clone(), d.name.clone())).collect()).unwrap_or_default();
         let name = |k: &str| names.get(k).cloned().unwrap_or_else(|| k.to_string());
@@ -371,37 +381,11 @@ impl Avex {
             weekday_mode: schedule.is_some(), sessions_this_week: directive::sessions_since(&c.snap, wk::monday_start_ms(now, tz)), weekly_target: target,
             upcoming_day_key: upcoming.as_deref(), upcoming_in_days: up_in,
         }, &t);
-        // Stage 5: the week's cardio laid over the answer (Kotlin `DirectiveRepository`): a weekday
-        // schedule reads its layout; sequence mode answers day by day.
-        let week = self.conditioning_week_in(&c, &life, now, tz)?;
-        let weekday_mode = schedule.is_some();
-        let day_by_day = (!weekday_mode && week.target_minutes > 0).then(|| {
-            let yesterday = wk::plus_days(today, -1);
-            let lifted_yesterday = c.snap.sessions.iter().any(|x| x.finished_at.is_some() && !x.is_untracked && wk::date_of(x.started_at, tz) == yesterday);
-            let lifts_left = target.unwrap_or(0) as i64 - directive::sessions_since(&c.snap, wk::monday_start_ms(now, tz)) as i64;
-            let resting = life.sick || life.layoff.as_ref().is_some_and(|l| l.away);
-            let owed = week.owed_minutes();
-            directive::DayByDay {
-                lifted_yesterday,
-                week_has_room: (7 - idx as i64) > lifts_left.max(0),
-                cardio: (!(resting || week.done_today || owed < crate::cardio::plan::MIN_SESSION))
-                    .then(|| crate::cardio::plan::steady(&week.profile, owed.min(crate::cardio::plan::TYPICAL_SESSION), week.phase)),
-                next_day_name: d.day_key.as_deref().map(name),
-            }
-        });
-        let d = directive::with_week(d, week.today.as_ref(), week.today_is_cardio_day, day_by_day.as_ref());
+        // A low day is a day off, and no more is asked of it (Kotlin sent him on a walk).
+        let d = if d.kind == directive::Kind::Cardio { Directive { kind: directive::Kind::Rest, secondary: None, rest_from_lifting: true, ..d } } else { d };
         let deload_note = (self.deload_running(now, tz)?.is_some() && d.kind == directive::Kind::Train)
             .then(|| "Deload week: the same lifts with fewer sets, each a rep or two short of last time.".to_string());
         Ok(Today { directive: d, readiness: scale, life, deload_note })
-    }
-
-    /// The program day after the one last trained, in the program's order (sequence mode).
-    fn next_day_in_turn(&self, p: Option<&Program>) -> Result<Option<String>> {
-        let Some(p) = p else { return Ok(None) };
-        let last: Option<String> = self.conn.prepare_cached("SELECT day_key FROM session WHERE deleted = 0 AND finished_at IS NOT NULL ORDER BY started_at DESC LIMIT 1")?
-            .query_row([], |r| r.get(0)).optional()?;
-        let i = last.and_then(|l| p.days.iter().position(|d| d.day_key == l)).map_or(0, |i| (i + 1) % p.days.len().max(1));
-        Ok(p.days.get(i).map(|d| d.day_key.clone()))
     }
 
     /// The calls the rules make at `now`, written nowhere (the real-backup comparison): Kotlin's
@@ -587,6 +571,8 @@ impl Avex {
         let program = c.program.as_ref();
         let mut locked: BTreeSet<String> = program.map(|p| p.days.iter().flat_map(|d| &d.slots).filter(|s| s.locked).map(|s| s.exercise_id.clone()).collect()).unwrap_or_default();
         locked.extend(reverts.iter().map(|r| r.target_key.clone()));
+        // A lift with a change still in its two weeks is left to show what that did (new, 2026-12-28).
+        locked.extend(pending.iter().filter(|d| !verdicts.iter().any(|v| v.change_id == d.id)).flat_map(|d| [Some(d.target_key.clone()), d.payload.clone()]).flatten());
         let inputs = PassInputs {
             experience: program.map_or("intermediate".into(), |p| p.params.experience.clone()),
             sessions_target: program.map_or(0, |p| p.params.days_per_week.max(0) as usize),
@@ -644,8 +630,6 @@ impl Avex {
             "block": {"phase": block::phase_code(after.phase), "week_index": after.week_index, "planned_weeks": after.planned_weeks,
                       "describe": block::describe(&after)},
             "verdicts": verdicts.iter().map(|v| json!({"change": v.change_id, "outcome": v.outcome, "reason": v.reason})).collect::<Vec<_>>(),
-            "cardio": cardio_report(self.conditioning_week_in(&c, &readiness_of(&c, now, tz).1, now, tz)?, rv.cardio_minutes_last_week,
-                &self.cardio_between(now - 120 * DAY_MS, now + 1)?, &c, now),
         });
         tx.prepare_cached("INSERT INTO coach_pass (uid, week_id, ran_at, status, hold_reason, report, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?3)
                            ON CONFLICT(uid) DO UPDATE SET ran_at = excluded.ran_at, status = excluded.status, hold_reason = excluded.hold_reason,
@@ -739,7 +723,7 @@ impl Avex {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn insert_change(&self, c: &Connection, week_id: &str, d: &Decision, evidence: &Value, status: &str, undo: Option<&str>, now: i64) -> Result<i64> {
+    pub(super) fn insert_change(&self, c: &Connection, week_id: &str, d: &Decision, evidence: &Value, status: &str, undo: Option<&str>, now: i64) -> Result<i64> {
         let applied = (status == "applied").then_some(now);
         let watched = d.kind != "gear_advice" && d.kind != "revert";
         let uid = change_uid(c, week_id, d)?;
@@ -755,7 +739,7 @@ impl Avex {
     /// Applies one surviving call; `None` when there was nothing to change (the slot is gone or
     /// already holds the value, Kotlin's "retire unperformed").
     #[allow(clippy::too_many_arguments)]
-    fn apply_decision(&self, c: &Connection, week_id: &str, d: &Decision, r: &CoachRead, f: Option<&fatigue::FatigueAssessment>, now: i64, tz: &TimeZone) -> Result<Option<i64>> {
+    pub(super) fn apply_decision(&self, c: &Connection, week_id: &str, d: &Decision, r: &CoachRead, f: Option<&fatigue::FatigueAssessment>, now: i64, tz: &TimeZone) -> Result<Option<i64>> {
         let ev = evidence_for(d, r, f);
         match d.kind.as_str() {
             "deload" => {
@@ -829,7 +813,14 @@ impl Avex {
         let mut undo: Value = d.undo_data.as_deref().and_then(|u| serde_json::from_str(u).ok()).unwrap_or(Value::Null);
         // What the change put in place, kept for a redo (`redo_coach_change`).
         let redo: Value;
-        if d.kind == "deload" {
+        if d.kind == "plan" {
+            // Back to the plan it replaced, on the week that plan had.
+            if self.active_workout()?.is_some() || setting_in(c, DELOAD_FROM_PROGRAM)?.is_some() || setting_in(c, super::SKIP_FROM_PROGRAM)?.is_some() { return Ok(false); }
+            let (Some(from), Some(now_on)) = (program_in(c, &undo)?, self.program()?) else { return Ok(false) };
+            redo = json!({"program_uid": now_on.uid, "schedule": self.schedule()?.map(|w| super::encode_schedule(&w))});
+            self.reactivate(c, from, now)?;
+            put_week(c, &undo, now)?;
+        } else if d.kind == "deload" {
             let Some(from) = program_in(c, &undo)? else { return Ok(false) };
             let running: Option<String> = c.prepare_cached("SELECT uid FROM program WHERE active = 1 AND deleted = 0 ORDER BY updated_at DESC, uid DESC LIMIT 1")?
                 .query_row([], |r| r.get(0)).optional()?;
@@ -904,7 +895,12 @@ impl Avex {
         let put_back: i64 = c.prepare_cached("SELECT COUNT(*) FROM coach_change WHERE type = 'revert' AND payload IN (?1, (SELECT uid FROM coach_change WHERE id = ?2)) AND deleted = 0")?
             .query_row(params![id.to_string(), id], |r| r.get(0))?;
         if put_back > 0 { return Ok(false); }
-        if d.kind == "deload" {
+        if d.kind == "plan" {
+            let Some(program) = program_in(c, &redo["put"])? else { return Ok(false) };
+            if self.active_workout()?.is_some() { return Ok(false); }
+            self.reactivate(c, program, now)?;
+            put_week(c, &redo["put"], now)?;
+        } else if d.kind == "deload" {
             let Some(program) = program_in(c, &redo["put"])? else { return Ok(false) };
             let Some(at) = ms_setting(c, DELOAD_APPLIED_AT)? else { return Ok(false) };
             if now >= wk::deload_week_end_ms(at, tz) { return Ok(false); }
@@ -955,7 +951,10 @@ impl Avex {
         let failed: Vec<Change> = all.into_iter().filter(|d| d.status == "applied" && d.outcome == watch::FAILED).collect();
         let reason = |d: &Change| verdicts.iter().find(|v| v.change_id == d.id).and_then(|v| v.reason.clone()).unwrap_or_else(|| watch::default_revert_reason(d));
         let week_id = wk::week_id_at(now, tz);
-        for d in watch::revert_proposals(&failed, &reason) {
+        // The slots a change edited are the plan's, which a lighter week has put aside: it is put
+        // back once the plan is (new, 2026-12-28: each opening in that week wrote another refusal).
+        let aside = self.deload_running(now, tz)?.is_some();
+        for d in watch::revert_proposals(&failed, &reason).into_iter().filter(|_| !aside) {
             self.apply_decision(&tx, &week_id, &d, &c, None, now, tz)?;
         }
         tx.commit()?;
@@ -1000,25 +999,6 @@ impl Avex {
 /// A JSON text as a value (an `evidence` or `undo_data` read by a page that takes no JSON crate).
 pub fn parse_json(s: &str) -> Option<Value> { serde_json::from_str(s).ok() }
 
-/// The week's report's cardio (stage 5): last week's minutes, this week's goal and plan, the
-/// load line and the aerobic base (RS_STORE.md, "As built: stage 5").
-fn cardio_report(w: super::cardio::ConditioningWeek, last_week: i32, recent: &[crate::cardio::CardioEntry], c: &CoachRead, now: i64) -> Value {
-    let snaps: Vec<CardioSnap> = recent.iter().map(crate::cardio::CardioEntry::snap).collect();
-    let b = crate::cardio::base::assess(recent, &c.snap.health.resting_hr, now);
-    json!({
-        "minutes_last_week": last_week,
-        "goal": w.goal,
-        "target": w.target_minutes,
-        "plan": w.days.iter().filter(|d| d.cardio_minutes > 0).map(|d| json!({
-            "uid": super::cardio::planned_uid(&w.week_id, d.weekday), "weekday": d.weekday,
-            "kind": match d.kind { crate::cardio::plan::DayKind::Lift => "finisher", _ if d.hard => "intervals", _ => "steady" },
-            "minutes": d.cardio_minutes,
-        })).collect::<Vec<_>>(),
-        "load": crate::cardio::plan::describe_week(&snaps, now),
-        "base": {"trend": b.trend.code(), "reading": b.reading, "confident": b.confident},
-    })
-}
-
 /// The program a deload's `undo_data` (or its redo's `put`) names: `program_uid`, or `program`, the
 /// local id written before migration 8 (RS_SYNC.md: readers take both shapes).
 fn program_in(c: &Connection, v: &Value) -> Result<Option<i64>> {
@@ -1030,6 +1010,12 @@ fn program_in(c: &Connection, v: &Value) -> Result<Option<i64>> {
 
 /// The program `deload_from_program` names: a uid, or a local id as written before migration 8;
 /// unset or empty is none.
+/// The week kept beside a program in a `plan` change's undo or redo.
+fn put_week(c: &Connection, v: &Value, now: i64) -> Result<()> {
+    if let Some(w) = v.get("schedule").and_then(Value::as_str) { Avex::put_schedule_in(c, &super::parse_schedule(w), now, true)?; }
+    Ok(())
+}
+
 fn program_from_setting(c: &Connection, v: Option<&str>) -> Result<Option<i64>> {
     let Some(v) = v.filter(|v| !v.is_empty()) else { return Ok(None) };
     if let Ok(id) = v.parse::<i64>() { return Ok(Some(id)); }
