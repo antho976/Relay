@@ -377,8 +377,8 @@ limit: 199 MB of ours, 348 when only the body's own steps (c/human `mould_stand`
 - recipe and call on eight threads, 81 to 243 % on a busy PC: read again; look first whether the test has the Rust answer for a part.
 - view: 21 views 3.5 s for 2.7 s (130 %); not looked into.
 - service, an export after its build in another process (`--local`): figures now lie on the disk as the Rust's do (fig/kept.h, `make_figure_all`), and what the clips are measured to be too
-  (kind "said"): saint.star's export 309 s before, 2.3 s now (the Rust 10.7), acting.star 23.4 s before, 0.3 s now (1.2). `make_figure_of` (what a picture asks) does not ask the shelf,
-  `duty_tile` keeps its tiles in memory only.
+  (kind "said"): saint.star's export 309 s before, 2.3 s now (the Rust 10.7), acting.star 23.4 s before, 0.3 s now (1.2). `make_figure_of`, `make_figure` and `make_figure_file`
+  (pictures, `film`, `rig`, `convert`) do not ask the shelf yet: of a gown just built, `convert` takes 65 s (the Rust 3.9) and `film` 61 s (1.1). `duty_tile` keeps its tiles in memory only.
 
 ## Later (ideas, not now)
 - over/panel.c has its own of what dress/crease.c does too (`finer`, what lies over what); reel/strip.c its own colours for bones. One of each is enough.
