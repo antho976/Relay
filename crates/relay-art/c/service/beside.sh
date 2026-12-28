@@ -3,6 +3,8 @@
 # command line, the socket's lines, MCP. The Rust is linked against the same prebuilt parts as against.sh's (no cargo). No other daemon on this machine
 # is spoken to: every socket, cache and home lies in a folder made for the run. `card` alone asks the graphics card for pictures; it is not among
 # what is run when nothing is named, for the card belongs to who works at this PC. RUST=<program>: that one in place of the one made here.
+# ANSWERS=hold holds the C against the Rust's written answers; they were written in this order and hold only so, all of them, as a group finds the files of those before it:
+#   words drawn haired judged seen films moved lines mcp ends bodies stop
 cd "$(dirname "$0")/.." || exit 1
 key=${KEY:-$(realpath -m ../target/key)}; here=$PWD; o=$here/../target/against/beside
 mkdir -p "$o/rust" "$o/in_c"
