@@ -322,6 +322,7 @@ static bool read(File *f, const uint8_t *b, size_t n, ProbeFile *o) {
         if (!name) name = word(f, json_get(mesh, "name"));
         if (!name) name = jot_fmt(m, "node %u", all.p[k].node);
         const bool hull = begins(name, "UCX_") || begins(name, "UBX_") || begins(name, "USP_") || begins(name, "UCP_");
+        if (!hull && !o->name) o->name = word(f, json_get(mesh, "name"));
         Xfs bones = {0};
         if (json_u64(json_get(node, "skin"), &skin) && !skin_of(f, skin, &all, &where, &bones)) return false;
         for (size_t i = 0; i < many(l); i++) {

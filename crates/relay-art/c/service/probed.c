@@ -53,8 +53,10 @@ static bool ruled(Duty *a, Probed *g) {
     CheckConfig cfg;
     const ProbeSpots none = {0};
     if (!duty_config(a, &cfg)) return false;
-    const CheckRules *rules = check_rules(&cfg, g->name);
-    Built *b = built(a, g, g->name, NULL);
+    // As it is called inside, whatever the file is.
+    const char *name = g->file.name ? g->file.name : g->name;
+    const CheckRules *rules = check_rules(&cfg, name);
+    Built *b = built(a, g, name, NULL);
     Mesh welded = mesh_weld(m, &b->mesh, 1e-6f, a->tool->threads);
     b->report = mesh_report(&welded, a->tool->threads);
     CheckFindings l = check_asset(m, b, NULL, rules, a->tool->threads).findings, more = check_file(m, g->bytes.p, g->bytes.n, rules);

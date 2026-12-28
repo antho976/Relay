@@ -36,6 +36,7 @@ typedef struct {
     ProbeImages images;
     ProbeHulls hulls;            // what is named UCX_ and the like: for a game to bump into, not seen
     size_t nodes, clips, bones, lines;       // lines: how many surfaces of points or lines there are, which are not looked at
+    const char *name;            // of its first mesh that is seen; NULL: it has none
     bool ours;                   // this tool wrote it
 } ProbeFile;
 /// NULL, or why it cannot be read. It points into `file`.
