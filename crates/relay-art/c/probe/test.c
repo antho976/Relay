@@ -107,9 +107,11 @@ static Bytes written(Mem *m, const Parts *l, const Bytes *picture, bool split, B
 }
 typedef struct { ProbeFile f; ProbeForm s; ProbeSkins skins; ProbeFinds l; } Told;
 static const char *told(Mem *m, const Bytes *b, unsigned threads, Told *o) {
+    const bool marked = o->f.marked;
     *o = (Told){0};
     const char *why = probe_read(m, b->p, b->n, &o->f);
     if (why) return why;
+    o->f.marked = marked;
     o->s = probe_form(m, &o->f, threads, &o->l);
     o->skins = probe_skin(m, &o->f, &o->s, threads, &o->l);
     return NULL;
@@ -118,13 +120,26 @@ static const ProbeFind *found(const Told *o, const char *check) { for (size_t i 
 /// That it was found, and within `near` of where it was put; and what else was.
 static void put(Mem *m, const char *name, const Parts *l, const Bytes *picture, const char *check, V3 at, float near, unsigned threads) {
     const Bytes b = written(m, l, picture, false, NULL);
-    Told o;
+    Told o = {0}, with = {.f.marked = true};
     const char *why = told(m, &b, threads, &o), *others = "";
     if (why) { hold(false, F("%s: %s", name, why)); return; }
     const ProbeFind *f = check ? found(&o, check) : NULL;
     if (check) {
         hold(f != NULL, F("%s: no %s", name, check));
         if (f && near > 0.f) { float d = 1e9f; for (size_t i = 0; i < f->at.n; i++) d = leastf(d, len(sub(f->at.p[i].at, at))); hold(d <= near, F("%s: %s is %g m from where it was put", name, check, (double)d)); }
+    }
+    // Which faces, only for who asks for them, near the place; and all else the same.
+    if (f && !told(m, &b, threads, &with)) {
+        const ProbeFind *g = found(&with, check);
+        hold(!f->marks.faces.n && !f->marks.lines.n, F("%s: faces gathered that nobody asked for", name));
+        hold(g && !strcmp(g->message, f->message) && with.l.n == o.l.n, F("%s: with its faces it is told otherwise", name));
+        float d = 1e9f;
+        for (size_t i = 0; g && i < g->marks.faces.n; i++) d = leastf(d, len(sub(nearest_on(at, &g->marks.faces.p[i]), at)));
+        for (size_t i = 0; g && i < g->marks.lines.n; i++) d = leastf(d, len(sub(g->marks.lines.p[i], at)));
+        const bool any = g && (g->marks.faces.n || g->marks.lines.n);
+        if (any && near > 0.f) hold(d <= near + .1f, F("%s: its faces are %g m from where it was put", name, (double)d));
+        static const char *const NAMED[] = {"hole", "crowded", "turned", "in_air", "thin", "slot", "spike", "uv_overlap", "uv_stretch", "uv_lost"};
+        for (size_t i = 0; i < sizeof NAMED / sizeof *NAMED; i++) if (!strcmp(NAMED[i], check)) hold(any, F("%s: which faces is not known", name));
     }
     for (size_t i = 0; i < o.l.n; i++) if (!o.l.p[i].quiet && &o.l.p[i] != f && strcmp(o.l.p[i].check, "bare")) others = F("%s %s", others, o.l.p[i].check);
     printf("%s: %s%s%s\n", name, f ? f->message : "nothing", *others ? "; and" : "", others);
