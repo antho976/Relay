@@ -209,7 +209,7 @@ static void adopts(void) {
     // A picture, and a program that makes a model of one: seed 2 fails, seed 4 never ends.
     put(fmt3(&m, root, "a b.png"), "x", 1);
     adopting(v, &m, root, "\"op\":\"adopt\",\"path\":\"a b.png\"", "[generate]");
-    const char *gen = jot_fmt(&m, "[ $3 = 2 ] && { echo no more room; exit 1; }\n[ $3 = 4 ] && { sleep 50 & sleep 50; }\ncp '%s/crate.glb' \"$2\"\n", root);
+    const char *gen = jot_fmt(&m, "[ $3 = 2 ] && { echo no more room; exit 1; }\n[ $3 = 4 ] && { echo half > \"$2\"; sleep 50 & sleep 50; }\n[ $3 = 6 ] && { echo half > \"$2\"; exit 1; }\ncp '%s/crate.glb' \"$2\"\n", root);
     put(fmt3(&m, root, "gen.sh"), gen, strlen(gen));
     const char *toml = jot_fmt(&m, "[generate]\ncommand = \"/bin/sh '%s/gen.sh' {picture} {out} {seed}\"\nname = \"cp\"\nlicence = \"MIT\"\nseconds = 1\n", root);
     put(fmt3(&m, root, "art.toml"), toml, strlen(toml));
@@ -220,6 +220,10 @@ static void adopts(void) {
     const double begun = service_clock();
     adopting(v, &m, root, "\"op\":\"adopt\",\"path\":\"a b.png\",\"seed\":4", "stopped after 1 s");
     if (service_clock() - begun > 20.) SAY("a generator that never ends was waited for\n");
+    // What it had written of it by then is no model: it is not taken for one that is there already.
+    adopting(v, &m, root, "\"op\":\"adopt\",\"path\":\"a b.png\",\"seed\":6", "made no model");
+    static const char *const HALF[] = {"a b_4.glb", "a b_6.glb", "a b_4.part.glb", "a b_6.part.glb"};
+    for (int i = 0; i < 4; i++) if (!access(fmt3(&m, root, HALF[i]), F_OK)) SAY("%s is left, half written\n", HALF[i]);
     static const char NONE_[] = "[generate]\ncommand = \"cp {picture}\"\n";
     put(fmt3(&m, root, "art.toml"), NONE_, sizeof NONE_ - 1);
     adopting(v, &m, root, "\"op\":\"adopt\",\"path\":\"a b.png\",\"seed\":5", "{out}");
