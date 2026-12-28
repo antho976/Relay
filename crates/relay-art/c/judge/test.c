@@ -1,9 +1,12 @@
 // What is wrong with rigs and clips, by itself for the checkers, on bodies of over/dressed.h:
 //   test bodies <n>   n bodies and a clip of each, sound and spoilt        test shared   the same from many threads at once
+//   test small        figures' files of a few hundred bytes that ask for gigabytes, minutes, or a place that is not there (fig/read.c)
 // run: bodies 10
+// run: small
 // threads: shared
 #include "over/dressed.h"
 #include "judge/judge.h"
+#include "fig/fig.h"
 
 static void told(Trial *t, RigFindings l) { for (size_t i = 0; i < l.n; i++) { words(t, l.p[i].check); words(t, l.p[i].message); words(t, l.p[i].fix); for (size_t k = 0; k < l.p[i].of.n; k++) words(t, l.p[i].of.p[k]); } }
 static const Figure *theirs(void *of, Text path) { return path.n == 1 ? of : NULL; }
@@ -98,7 +101,48 @@ static uint64_t body(uint32_t seed, size_t *found, unsigned threads) {
 }
 typedef struct { uint64_t sum[8]; size_t found[8]; } Shared;
 static void some(void *of, size_t from, size_t to) { Shared *s = of; for (size_t i = from; i < to; i++) s->sum[i] = body((uint32_t)i, &s->found[i], 1); }
+#define SAY_(...) do { printf(__VA_ARGS__); return 1; } while (0)
+/// A .glb of this text and these numbers, read: the reason, or NULL.
+static const char *asked(Mem *m, const char *head, const char *each, size_t times, const char *tail, const float *f, size_t n, Figure *out) {
+    Bytes t = {0}, b = {0};
+    bytes_put(m, &t, head, strlen(head));
+    for (size_t i = 0; i < times; i++) { if (i) PUSH(m, t, ','); bytes_put(m, &t, each, strlen(each)); }
+    bytes_put(m, &t, tail, strlen(tail));
+    while (t.n % 4) PUSH(m, t, ' ');
+    bytes_put(m, &b, "glTF", 4); bytes_u32(m, &b, 2); bytes_u32(m, &b, (uint32_t)(28 + t.n + n * 4)); bytes_u32(m, &b, (uint32_t)t.n); bytes_put(m, &b, "JSON", 4);
+    bytes_put(m, &b, t.p, t.n);
+    bytes_u32(m, &b, (uint32_t)n * 4); bytes_put(m, &b, "BIN", 4); bytes_put(m, &b, f, n * 4);
+    const char *why = NULL;
+    *out = (Figure){0};
+    return fig_read(m, b.p, b.n, "SK_X", 1, out, &why) ? NULL : why;
+}
+/// Small files that ask for much: a few thousand bytes once took gigabytes, or minutes.
+static int small_ones(void) {
+    static const float LONG[8] = {0.f, 1e6f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f}, SHORT[8] = {0.f, 1.f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f};
+#define NUMBERS "\"accessors\":[{\"bufferView\":0,\"componentType\":5126,\"count\":2,\"type\":\"SCALAR\"},{\"bufferView\":1,\"componentType\":5126,\"count\":2,\"type\":\"VEC3\"},{\"componentType\":5126,\"count\":16000000,\"type\":\"VEC3\"}]," \
+    "\"bufferViews\":[{\"buffer\":0,\"byteLength\":8},{\"buffer\":0,\"byteOffset\":8,\"byteLength\":24}],\"buffers\":[{\"byteLength\":32}]"
+#define MOVES "\"animations\":[{\"name\":\"W\",\"samplers\":[{\"input\":0,\"output\":1}],\"channels\":[{\"sampler\":0,\"target\":{\"node\":0,\"path\":\"translation\"}}]}]"
+    Mem m; mem_open(&m);
+    Figure f;
+    // Its one node hangs on itself, and a clip moves it: a place in a list of none.
+    const char *why = asked(&m, "{" MOVES "," NUMBERS ",\"nodes\":[", "{\"children\":[0]}", 1, "]}", SHORT, 8, &f);
+    if (!why || !strstr(why, "in a ring")) SAY_("a node that hangs on itself: %s\n", why ? why : "read");
+    why = asked(&m, "{" MOVES "," NUMBERS ",\"nodes\":[", "{}", 3000, "]}", LONG, 8, &f);
+    if (!why || !strstr(why, "longer than is read")) SAY_("a clip of days for 3000 nodes: %s\n", why ? why : "read");
+    why = asked(&m, "{" NUMBERS ",\"nodes\":[{\"mesh\":0}],\"meshes\":[{\"primitives\":[", "{\"attributes\":{\"POSITION\":2}}", 9, "]}]}", SHORT, 8, &f);
+    if (!why || !strstr(why, "more numbers than a file")) SAY_("millions of points in a few bytes: %s\n", why ? why : "read");
+    // Each bone of the same name gets one of its own, and that is told once: not each number that was tried.
+    why = asked(&m, "{" MOVES "," NUMBERS ",\"skins\":[{\"joints\":[0,1,2,3,4,5]}],\"nodes\":[", "{\"name\":\"a\"}", 6, "]}", SHORT, 8, &f);
+    if (why || f.joints.n != 6 || strcmp(AT(f.joints, 5).name, "a_6")) SAY_("six bones of one name: %s\n", why ? why : "not a_6");
+    size_t told_ = 0;
+    for (size_t i = 0; i < f.notes.n; i++) told_ += !strncmp(AT(f.notes, i), "two bones", 9);
+    if (told_ != 5) SAY_("five bones have new names, and it is told %zu times\n", told_);
+    mem_close(&m);
+    printf("four small files that ask for much\n");
+    return 0;
+}
 int main(int argc, char **argv) {
+    if (argc > 1 && !strcmp(argv[1], "small")) return small_ones();
     if (argc > 1 && !strcmp(argv[1], "shared")) {
         Shared a = {0};
         share(8, 1, 3, some, &a);

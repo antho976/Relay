@@ -28,16 +28,20 @@ static Ats in_order(Mem *m, const RawNodes *nodes) {
 }
 static uint64_t name_hash(const char *s) { uint64_t h = 0xcbf29ce484222325u; for (; *s; s++) h = (h ^ (uint8_t)*s) * 0x100000001b3u; return h ^ h >> 29; }
 /// Names that are taken, a table of 2^k places for at most half as many.
-typedef struct { Words at; size_t n; } Taken;
-static bool take(Taken *t, const char *name) {
+typedef struct { const char *name; size_t next; } Name;          // next: the number the next bone of that name tries first; those before it are taken
+LIST(Name, Names);
+typedef struct { Names at; size_t n; } Taken;
+/// The place of a name; `*is`: it was there already.
+static Name *take(Taken *t, const char *name, bool *is) {
     size_t mask = t->at.n - 1;
     for (size_t i = name_hash(name) & mask;; i = (i + 1) & mask) {
-        const char **p = &AT(t->at, i);
-        if (*p && !strcmp(*p, name)) return false;
-        if (*p) continue;
+        Name *p = &AT(t->at, i);
+        *is = p->name && !strcmp(p->name, name);
+        if (*is) return p;
+        if (p->name) continue;
         if (++t->n * 2 > t->at.n) give_up("more names than there is room for");
-        *p = name;
-        return true;
+        *p = (Name){name, 2};
+        return p;
     }
 }
 typedef struct { Mem *m; Raw *raw; Ats order, place; Joints joints; size_t roots; } Bones;
@@ -48,15 +52,17 @@ static void named(Bones *b) {
     size_t room = 16;
     while (room < b->order.n * 2) room *= 2;
     SIZED(m, used.at, room);
-    FILL(used.at, NULL);
+    FILL(used.at, ((Name){NULL, 0}));
     SIZED(m, b->place, nodes->n);
     FILL(b->place, NO_BONE);
     for (size_t k = 0; k < b->order.n; k++) {
         const RawNode *x = &AT(*nodes, AT(b->order, k));
         AT(b->place, AT(b->order, k)) = k;
         const char *name = x->name;
-        for (size_t n = 2; !take(&used, name); n++) {
-            name = rig_words(m, "%s_%zu", x->name, n);
+        bool is;
+        Name *first = take(&used, name, &is);
+        if (is) {
+            for (; is; first->next++) { name = rig_words(m, "%s_%zu", x->name, first->next); (void)take(&used, name, &is); }
             PUSH(m, b->raw->notes, rig_words(m, "two bones are named %s; one is now %s", x->name, name));
         }
         size_t up = x->parent;

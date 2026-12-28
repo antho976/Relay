@@ -2,7 +2,8 @@
 // of what a file holds (`Raw`). glTF is Y up; a figure is Z up.
 //
 // What is read may be anything: a file cut short or full of nonsense is refused in words, or read as the Rust reads it. What a file of
-// some thousand bytes can ask for is bounded: 50 million numbers in one place, 18000 pictures of a clip.
+// some thousand bytes can ask for is bounded: 50 million numbers in one place and 250 in all, those that no byte of it holds by how long it
+// is, 18000 pictures of a clip and FIG_STANDS places of nodes in all of them.
 #pragma once
 #include "file/bytes.h"
 #include "rig/rig.h"
@@ -38,6 +39,9 @@ LIST(RawMorph, RawMorphs);
 typedef struct { const char *name; float fps; RawWorlds worlds; RawMorphs morphs; } RawClip;     // worlds: every node, a frame
 LIST(RawClip, RawClips);
 typedef struct { RawNodes nodes; RawMeshes meshes; Words mats; RawClips clips; FileLook look; Words notes; } Raw;
+/// Where every node is in every picture of all clips: a hundred bytes each. Two hundred clips of ten seconds with ninety bones are five million.
+enum { FIG_STANDS = 10000000 };
+#define FIG_LONG "its clips are longer than is read: %zu nodes over %zu frames; export fewer, or shorter ones"
 /// Each node comes after its parent. `raw` is used up.
 void fig_of_raw(Mem *m, Raw *raw, const char *name, unsigned threads, Figure *out);
 bool fig_glb(Mem *m, const uint8_t *bytes, size_t n, const char *name, unsigned threads, Figure *out, const char **why);

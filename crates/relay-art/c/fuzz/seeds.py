@@ -99,6 +99,51 @@ def glbs():
         "animations": [{"name": "Walk", "samplers": [{"input": times, "output": turns}, {"input": times, "output": moves, "interpolation": "STEP"}], "channels": [{"sampler": 0, "target": {"node": 1, "path": "rotation"}}, {"sampler": 1, "target": {"node": 2, "path": "translation"}}]}]}, data)
 
 
+def glbs_more():
+    """What the first two do not have: numbers said as changes to others, morphs and their clip, matrices, curves, short numbers, marks, events, older words for a look, pictures beside the file."""
+    data, views, acc = b"", [], []
+    def view(b, **more):
+        nonlocal data
+        views.append({"buffer": 0, "byteOffset": len(data), "byteLength": len(b), **more})
+        data += b + b"\0" * (-len(b) % 4)
+        return len(views) - 1
+    def add(fmt, values, kind, comp, count, **more):
+        acc.append({"bufferView": view(struct.pack("<" + fmt * len(values), *values)), "componentType": comp, "count": count, "type": kind, **more})
+        return len(acc) - 1
+    at = add("f", [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 1, 1], "VEC3", 5126, 5)
+    nor = add("b", [0, 0, 127, 0] * 5, "VEC3", 5120, 5, normalized=True)
+    views[-1]["byteStride"] = 4
+    uv = add("H", [0, 0, 65535, 0, 0, 65535, 65535, 65535, 9, 9], "VEC2", 5123, 5, normalized=True)
+    col = add("H", [65535, 0, 9, 65535] * 5, "VEC4", 5123, 5, normalized=True)
+    idx = add("I", [0, 1, 2, 0, 2, 3, 3, 4, 1], "SCALAR", 5125, 9)
+    joints, more = add("H", [0, 1, 2, 0] * 5, "VEC4", 5123, 5), add("B", [2, 1, 0, 0] * 5, "VEC4", 5121, 5)
+    weights = add("B", [128, 64, 63, 0] * 5, "VEC4", 5121, 5, normalized=True)
+    few = {"count": 2, "indices": {"bufferView": view(struct.pack("<2H", 1, 3)), "componentType": 5123}, "values": {"bufferView": view(struct.pack("<6f", 0, 0, 1, 0, .5, 0))}}
+    acc.append({"componentType": 5126, "count": 5, "type": "VEC3", "sparse": few})
+    morph = len(acc) - 1
+    acc.append({**acc[at], "sparse": few})
+    times = add("f", [0, .5, 1, 1.5], "SCALAR", 5126, 4)
+    faces = add("f", [0, 0, 1, 0, 0, 1, 1, 1], "SCALAR", 5126, 8)
+    curve = add("f", [0, 0, 0, 1] * 12, "VEC4", 5126, 12)
+    sizes = add("f", [1, 1, 1, 2, 2, 2, 1, 1, 1, .01, 1, 1], "VEC3", 5126, 4)
+    pic = view(png(2, 8, 0))
+    base = {"asset": {"version": "2.0", "extras": {"heels": {"degrees": 40, "lift": .05}}}, "accessors": acc, "bufferViews": views, "buffers": [{"byteLength": len(data)}], "scene": 0}
+    prim = {"attributes": {"POSITION": morph + 1, "NORMAL": nor, "TEXCOORD_0": uv, "TEXCOORD_1": uv, "TEXCOORD_2": uv, "JOINTS_0": joints, "WEIGHTS_0": weights, "JOINTS_1": more, "WEIGHTS_1": weights}, "indices": idx, "material": 0,
+        "targets": [{"POSITION": morph, "NORMAL": morph}, {"POSITION": at}, {}]}
+    turned = [0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 1, 2, 3, 1]
+    mats = [{"name": "Skin", "extras": {"relay": {"marks": True, "hair": {"open": True}}}, "normalTexture": {"index": 0}}, {"name": "Fur", "doubleSided": True, "extras": {"relay": {"fur": {}}},
+        "extensions": {"KHR_materials_pbrSpecularGlossiness": {"diffuseFactor": [1, .5, 0, 1], "diffuseTexture": {"index": 1, "texCoord": 1, "extensions": {"KHR_texture_transform": {"scale": [2, 2], "offset": [.5, 0], "texCoord": 0}}}}}}]
+    clip = {"name": "Walk", "extras": {"fps": 24, "events": [{"name": "step", "t": .5, "bone": "foot"}, ["hit", 1, .25, "hand"]]}, "samplers": [{"input": times, "output": faces}, {"input": times, "output": curve, "interpolation": "CUBICSPLINE"}, {"input": times, "output": sizes, "interpolation": "STEP"}],
+        "channels": [{"sampler": 0, "target": {"node": 0, "path": "weights"}}, {"sampler": 1, "target": {"node": 1, "path": "rotation"}}, {"sampler": 2, "target": {"node": 3, "path": "scale"}}]}
+    nodes = [{"name": "Body", "mesh": 0, "skin": 0}, {"name": "Hips", "children": [2, 3], "matrix": turned}, {"name": "a", "children": [4], "translation": [0, 0, 1]}, {"name": "a", "scale": [1, -1, 1]}, {"name": "a", "mesh": 1}]
+    mesh = {"name": "Body", "primitives": [prim, {**prim, "material": 1, "mode": 4}], "extras": {"targetNames": ["smile", "blink", "open"]}, "weights": [0, 0, 0]}
+    strip = {"primitives": [{"attributes": {"POSITION": at, "COLOR_0": col, "TEXCOORD_0": uv}, "material": 1, "mode": mode} for mode in (5, 6, 1, 4)]}
+    looks = {"materials": mats, "textures": [{"source": 0, "sampler": 0}, {"extensions": {"EXT_texture_webp": {"source": 0}}}], "samplers": [{}], "images": [{"bufferView": pic, "name": "skin"}]}
+    whole = {**base, **looks, "meshes": [mesh, strip], "skins": [{"joints": [1, 2, 3], "skeleton": 1}], "nodes": nodes, "scenes": [{"nodes": [0, 1]}], "animations": [clip, {**clip, "name": "Walk"}]}
+    yield glb(whole, data)
+    yield glb({**whole, "asset": {"version": "2.0", "generator": "relay-art"}, "images": [{"uri": "T%20x.png"}], "skins": [], "nodes": [{"mesh": 0, "children": [1]}, {"mesh": 1}, {}, {}, {}], "scenes": [{"nodes": [0]}]}, data)
+
+
 def by_pil(kinds):
     try:
         from PIL import Image
@@ -140,7 +185,7 @@ elif of == "picture":
     by_pil([("WEBP", {"quality": 60}), ("WEBP", {"lossless": True}), ("JPEG", {"quality": 60}), ("JPEG", {"progressive": True}), ("JPEG", {"subsampling": 2, "restart_marker_blocks": 2})])
     dict_of(["RIFF", "WEBP", "VP8 ", "VP8L", "VP8X", "ALPH", "ANIM", "ANMF", "IHDR", "IDAT", "\\xff\\xda"])
 elif of in ("glb", "model"):
-    for b in glbs():
+    for b in list(glbs()) + (list(glbs_more()) if of == "glb" else []):
         put(b)
     if of == "model":
         tri = struct.pack("<12fH", 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0)
@@ -257,7 +302,7 @@ elif of == "left":
     words = re.findall(r'"([A-Za-z_][A-Za-z_0-9]{1,20})"', "".join(read(p).decode() for d in ("service", "review", "check", "godot") for p in files(f"c/{d}/*.c", 200000)))
     dict_of([f'"{w}":' for w in words] + ["SM_Pole", "SM_Crate", "Steel", "crate.star", "[]", "{}", "null", "1", "-1", "1e300", "[[1]]", "[1]", '"bufferViews":[1]'])
 elif of == "figure":
-    for b in glbs():
+    for b in list(glbs()) + list(glbs_more()):
         put(b)
     put(read(os.path.join(top, "tests/c_fig/body.fbx")))
     names = re.findall(rb"[A-Z][A-Za-z]{3,24}", read(os.path.join(top, "tests/c_fig/body.fbx")))

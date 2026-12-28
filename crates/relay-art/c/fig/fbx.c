@@ -24,7 +24,7 @@ static V3 small(ufbx_vec3 v) { return v3((float)v.x, (float)v.y, (float)v.z); }
 static const char *named(Mem *m, ufbx_string s) { size_t cap = 0; char *t = mem_grow(m, NULL, &cap, s.length + 1, 1); copy(t, s.data, s.length); return t; }
 static uint8_t byte_of(double x) { double b = within(x, 0., 1.) * 255. + 0.5; return b >= 255. ? 255 : b > 0. ? (uint8_t)b : 0; }
 
-typedef struct { Mem *m; const ufbx_scene *scene; Raw raw; Ats index; bool odd; } In;       // index: where each node is in `raw`; odd: it moves a point it has not
+typedef struct { Mem *m; const ufbx_scene *scene; Raw raw; Ats index; bool odd; const char *why; } In;       // index: where each node is in `raw`; odd: it moves a point it has not
 static size_t of_node(const In *in, const ufbx_node *n) { return AT(in->index, n->typed_id); }
 
 static void nodes_of(In *in) {
@@ -172,6 +172,7 @@ static void clips_of(In *in, unsigned threads) {
     const ufbx_scene *scene = in->scene;
     double rate = scene->settings.frames_per_second > 1. ? scene->settings.frames_per_second : 30.;
     double fps = fabs(rate - round(rate)) < 0.05 ? least(round(rate), 60.) : 30.;
+    size_t stands = 0;
     for (size_t i = 0; i < scene->anim_stacks.count; i++) {
         const ufbx_anim_stack *s = scene->anim_stacks.data[i];
         double long_ = s->time_end - s->time_begin, r = round(long_ * fps);
@@ -184,6 +185,8 @@ static void clips_of(In *in, unsigned threads) {
             PUSH(m, in->raw.notes, rig_words(m, "clip %s is %.0f s long and was cut at %s s", name, long_, shown(m, (double)MOST_FRAMES / fps)));
             count = MOST_FRAMES;
         }
+        stands += count * (scene->nodes.count + scene->blend_channels.count / 16);
+        if (stands > FIG_STANDS) { in->why = rig_words(m, FIG_LONG, scene->nodes.count, count); return; }
         // Blender writes `Armature|Walk`.
         const char *bar = strrchr(name, '|');
         RawClip c = {.name = bar ? bar + 1 : name, .fps = (float)fps};
@@ -224,6 +227,7 @@ bool fig_fbx(Mem *m, const uint8_t *bytes, size_t n, const char *name, unsigned 
     if (in.odd) { *why = "a morph of a point it has not"; return false; }
     if (!in.raw.mats.n) { in.raw.look = (FileLook){0}; PUSH(m, in.raw.mats, "Default"); }
     clips_of(&in, threads);
+    if (in.why) { *why = in.why; return false; }
     // A clip on its own names the bones it moves and nothing else.
     fig_of_raw(m, &in.raw, name, threads, out);
     return true;
