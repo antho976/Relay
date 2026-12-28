@@ -168,7 +168,6 @@ static bool nodes_of(In *in) {
     SIZED(m, in->up, n);
     FILL(in->up, NO_BONE);
     SIZED(m, in->place, n);
-    FILL(in->place, 0);
     for (size_t i = 0; i < n; i++) {
         const Json *kids = json_get(json_at(in->nodes, i), "children");
         for (size_t k = 0; k < many(kids); k++) {
@@ -184,7 +183,10 @@ static bool nodes_of(In *in) {
         for (size_t j = 0; j < many(kids); j++) { uint64_t c; if (json_u64(json_at(kids, j), &c)) PUSH(m, in->order, c); }
         if (in->order.n > n) return no(f, "its nodes hang in a ring");
     }
+    // A ring that hangs from nothing is never come to: its nodes have no place, and a skin may still name them.
+    FILL(in->place, NO_BONE);
     for (size_t k = 0; k < in->order.n; k++) AT(in->place, AT(in->order, k)) = k;
+    for (size_t i = 0; i < n; i++) if (AT(in->place, i) == NO_BONE) return no(f, "its nodes hang in a ring");
     // One that two hang comes twice, and may come before what it hangs on.
     for (size_t k = 0; k < in->order.n; k++) { size_t p = AT(in->up, AT(in->order, k)); if (p != NO_BONE && AT(in->place, p) >= k) return no(f, "its nodes hang in a ring"); }
     for (size_t k = 0; k < in->order.n; k++) {

@@ -319,24 +319,25 @@ static int read_(int n) {
     pictured(dir, OF("other.glb"), "other", NULL);
     pictured(dir, OF("ring.glb"), "ring", "its nodes hang in a ring");
     pictured(dir, OF("none.glb"), "none", "nothing in the picture is seen");
-    // As many nodes, all of one name; and as many, each on the one before. Either took half a minute.
+    // As many nodes, all of one name; and as many, each on the one before. Either took half a minute to read. Few of a chain have a mesh:
+    // what is looked at in each part that moves takes its time, and is not what is asked here.
     Mem m;
     mem_open(&m);
     Bytes same = {0}, chain = {0}, top = {0};
     for (int i = 0; i < n; i++) {
         const char *a = ask_say(&m, "%s{\"name\":\"A\",\"mesh\":0}", i ? "," : ""), *t = ask_say(&m, "%s%d", i ? "," : "", i);
-        const char *b = i < n - 1 ? ask_say(&m, "%s{\"mesh\":0,\"children\":[%d]}", i ? "," : "", i + 1) : ",{\"mesh\":0}";
+        const char *b = i < n - 1 ? ask_say(&m, "%s{%s\"children\":[%d]}", i ? "," : "", i % 1000 ? "" : "\"mesh\":0,", i + 1) : ",{\"mesh\":0}";
         bytes_put(&m, &same, a, strlen(a)); bytes_put(&m, &chain, b, strlen(b)); bytes_put(&m, &top, t, strlen(t));
     }
     bytes_put(&m, &same, "", 1); bytes_put(&m, &chain, "", 1); bytes_put(&m, &top, "", 1);
     model(dir, "same.glb", (const char *)same.p, (const char *)top.p, 1.f, 0);
     model(dir, "chain.glb", (const char *)chain.p, "0", 1.f, 0);
-    double from = shoot_now();
+    const clock_t from = clock();                                // the work done and not the time gone by: others may be at work beside it
     pictured(dir, OF("same.glb"), "same", NULL);
     pictured(dir, OF("chain.glb"), "chain", NULL);
-    double took = shoot_now() - from;
+    const double took = (double)(clock() - from) / CLOCKS_PER_SEC;
     mem_close(&m);
-    if (took > 60.) SAY("%.0f s for two pictures of %d nodes\n", took, n);
+    if (took > 15.) SAY("%.0f s of work for two pictures of %d nodes\n", took, n);
     // A recipe that is as it was, of a model that is not.
     static const char FILED[] = "a = Asset(\"SM_Read\")\na.add(solid.file(\"m.glb\"), \"Clay\")\na.done()\n";
     static const char READ[] = "{\"path\":\"f.star\",\"of\":\"SM_Read\",\"size\":16,\"samples\":1,\"camera\":{\"from\":[2,-2,2],\"to\":[0,0,0]}}";
