@@ -535,7 +535,7 @@ def ends():
         time.sleep(.4); p.send_signal(signal.SIGTERM)
         o, e = p.communicate(timeout=30)
         # Its call may come to its end, and print that nobody waited, in the moment before the program goes: either may, in both programs.
-        end = (143, b"") if p.returncode == 1 and b'"ended":"nobody waited for it any more"' in o else (p.returncode, o)
+        end = (143, b"") if p.returncode in (1, 143) and b'"ended":"nobody waited for it any more"' in o else (p.returncode, o)
         out.append((*end, re.sub(r"after about \d+ s, at: .*?\. It", "after about S s, at: W. It", s.plain(e.decode()))))
     alike("told to end", *out)
 
