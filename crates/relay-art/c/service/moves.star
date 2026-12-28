@@ -55,6 +55,13 @@ g.done(ao=0)
 g.clip("Walk", loop=True).walk(1.2)
 g.clip("Sit").go("sit", hold=.4)
 
+t = Figure("SK_Slacks")
+t.human(tris=4000)
+t.add(cloth.wear("trousers", on=t, step=.035), "Cotton")
+t.done(ao=0)
+t.clip("Walk", loop=True).walk(1.2)
+t.clip("Sit").go("sit", hold=.4)
+
 a = Asset("SM_Ball")
 a.add(solid.ball(.1, seg=12), "Iron")
 ball = a.done()
