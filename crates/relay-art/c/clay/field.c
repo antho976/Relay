@@ -94,34 +94,64 @@ HOT F8 limb8(const ClayField *f, const ClayPiece *q, const ClayTold *t, const Cl
     }
     return best - cord * q->deep;
 }
-/// How far the clay is moved by a stroke: rounded across, one height along. It is felt up and down from the skin it was laid on, as other strokes
-/// have moved that; `k` past its width, no farther, or a thin ear would have it on both sides.
+/// How much of a stroke is left at `r` from its line, `up` of it along its normal: rounded across, one height along. It is felt up and down from the
+/// skin it was laid on, as other strokes have moved that; `far`, no farther, or a thin ear would have it on both sides.
+HOT F8 rounded8(F8 off, F8 up, F8 w, F8 far) {
+    F8 in = max8(1.f - off / (w * w), ALL8(0.f)), fade = up * up / (far * far);
+    in *= max8(1.f - fade * fade, ALL8(0.f));
+    return in * in;
+}
+/// A place's distance from a line has a least at each arm it lies beside, and a most between two such. All count, the mosts taken away: so one of each
+/// comes or goes without a step, and there is always one more of the leasts. Beside a straight line there is only the one.
+typedef struct { F8 much, tall; } Lined;
+HOT void lined8(Lined *l, const ClaySeg *g, const F8 *d, V3 e, F8 u, F8 sign, float k) {
+    F8 r[3], n[3];
+    for (int i = 0; i < 3; i++) { r[i] = d[i] - u * e.c[i]; n[i] = g->x[0].c[i] + (g->x[1].c[i] - g->x[0].c[i]) * u; }
+    // Its width and height go over from piece to piece in a bend, or each would be a facet of its own.
+    F8 up = dot8(r, n), w = bend8(g->rx[0], g->sx[0], g->rx[1], g->sx[1], u);
+    F8 in = rounded8(max8(dot8(r, r) - up * up, ALL8(0.f)), up, w, w + k), much = in * in * sign;
+    l->much += much;
+    l->tall += much * bend8(g->ry[0], g->sy[0], g->ry[1], g->sy[1], u);
+}
+HOT bool any8(U8 m) { uint32_t o = 0; for (int i = 0; i < LANES; i++) o |= m[i]; return o; }
+/// A line drawn. Its pieces part where the planes across it lie, halfway between one's way and the next's: a place in between belongs to one of them,
+/// within a tight bend to several. By the nearest piece alone there was a ridge along the middle of each bend, and a step where a line crosses itself.
+HOT F8 line8(const ClayField *f, const ClayPiece *q, const ClayTold *t, const Clay8 *p, F8 *on) {
+    Lined l = {ALL8(0.f), ALL8(0.f)};
+    const F8 none = ALL8(0.f), one = ALL8(1.f);
+    for (uint32_t s = t->from; s < t->to; s++) {
+        const ClaySeg *g = &f->segs.p[s];
+        const V3 e = sub(g->b, g->a), turn = sub(g->pb, g->pa);
+        const F8 d[3] = {p->c[0] - g->a.c[0], p->c[1] - g->a.c[1], p->c[2] - g->a.c[2]}, z[3] = {p->c[0] - g->b.c[0], p->c[1] - g->b.c[1], p->c[2] - g->b.c[2]};
+        const F8 past_a = along8(d, g->pa), past_b = along8(z, g->pb);      // to the bit what the piece beside it has for the plane they share
+        const U8 a = (U8)(past_a > 0.f), b = (U8)(past_b > 0.f);
+        if (any8(a ^ b)) {
+            // Where the plane that turns from one end's to the other's goes through the place.
+            F8 half = along8(d, turn) - dot(e, g->pa), root = root8(max8(half * half + 4.f * dot(e, turn) * past_a, none)), by = PICK(a, root - half, -root - half);
+            F8 u = min8(max8(2.f * past_a / PICK(ABS8(by) > 1e-30f, by, one), none), one);
+            lined8(&l, g, d, e, u, PICK(a ^ b, PICK(a, one, -one), none), q->k);
+        }
+        if (g->end[0] && any8(~a)) lined8(&l, g, d, e, none, PICK(a, none, one), q->k);
+        if (g->end[1] && any8(b)) lined8(&l, g, d, e, one, PICK(b, one, none), q->k);
+    }
+    *on = root8(max8(l.much, none));
+    return PICK(l.much > 1e-12f, *on * l.tall / max8(l.much, ALL8(1e-12f)), none);
+}
+/// How far the clay is moved by strokes.
 HOT F8 dab8(const ClayField *f, const ClayPiece *q, const ClayTold *t, const Clay8 *p, F8 *on) {
+    if (f->segs.p[t->from].bent) return line8(f, q, t, p, on);
     F8 best = ALL8(0.f), high = best, near = ALL8(WIDE_OUT);
     for (uint32_t s = t->from; s < t->to; s++) {
         const ClaySeg *g = &f->segs.p[s];
         const V3 e = sub(g->b, g->a);
         const F8 d[3] = {p->c[0] - g->a.c[0], p->c[1] - g->a.c[1], p->c[2] - g->a.c[2]};
-        F8 u = min8(max8(along8(d, e) * g->over, ALL8(0.f)), ALL8(1.f)), r[3], n[3], up, past = ALL8(0.f);
-        for (int go = 0;; go++) {
-            for (int k = 0; k < 3; k++) { r[k] = d[k] - u * e.c[k]; n[k] = g->x[0].c[k] + (g->x[1].c[k] - g->x[0].c[k]) * u; }
-            up = dot8(r, n);
-            if (!g->bent) break;
-            // A line's pieces part where the planes across it lie, halfway between one's way and the next's: a place in between belongs to one of them,
-            // and goes over into the other. By the nearest place alone they lay over one another within a bend and left a gap outside it, a ridge at each.
-            F8 way[3];
-            for (int k = 0; k < 3; k++) way[k] = g->pa.c[k] + (g->pb.c[k] - g->pa.c[k]) * u;
-            if (go == 3) { past = dot8(r, way); break; }
-            u = min8(max8(dot8(d, way) / max8(along8(way, e), ALL8(1e-20f)), ALL8(0.f)), ALL8(1.f));
-        }
-        // Along a line drawn it grows in a bend, or each of its pieces would be a facet of its own.
-        F8 w = g->bent ? bend8(g->rx[0], g->sx[0], g->rx[1], g->sx[1], u) : g->rx[0] + (g->rx[1] - g->rx[0]) * u, tall = g->bent ? bend8(g->ry[0], g->sy[0], g->ry[1], g->sy[1], u) : g->ry[0] + (g->ry[1] - g->ry[0]) * u, far = w + q->k;
+        F8 u = min8(max8(along8(d, e) * g->over, ALL8(0.f)), ALL8(1.f)), r[3], n[3];
+        for (int k = 0; k < 3; k++) { r[k] = d[k] - u * e.c[k]; n[k] = g->x[0].c[k] + (g->x[1].c[k] - g->x[0].c[k]) * u; }
+        F8 up = dot8(r, n), w = g->rx[0] + (g->rx[1] - g->rx[0]) * u, tall = g->ry[0] + (g->ry[1] - g->ry[0]) * u, far = w + q->k;
         // The nearest piece counts, by plain distance: one picked by how much it raises, or by how far in its own width it is, changes over in a step.
-        F8 off = max8(dot8(r, r) - up * up, ALL8(0.f)), in = max8(1.f - off / (w * w), ALL8(0.f)), fade = up * up / (far * far);
-        in *= max8(1.f - fade * fade, ALL8(0.f));
-        in *= in;
-        // One on the far side of a thin ear is not near, nor one whose end it lies beyond.
-        off += max8(up * up - far * far, ALL8(0.f)) + 8.f * past * past;
+        F8 off = max8(dot8(r, r) - up * up, ALL8(0.f)), in = rounded8(off, up, w, far);
+        // One on the far side of a thin ear is not near.
+        off += max8(up * up - far * far, ALL8(0.f));
         U8 m = (U8)(off < near);
         near = PICK(m, off, near);
         best = PICK(m, in, best);

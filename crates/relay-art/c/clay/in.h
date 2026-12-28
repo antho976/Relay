@@ -6,7 +6,7 @@
 
 /// A piece of a limb between two rounds of it: where, how far on a point is, its two ways across, and how far out it goes along each. A limb's
 /// goes from `a` to `b` in a bend, as `pa` and `pb` point at its ends, and so do its radii; `off` at most beside the straight way. A stroke's is straight.
-typedef struct { V3 a, b, x[2], y[2]; float rx[2], ry[2], over, run[2]; V3 pa, pb; float sx[2], sy[2], off; bool bent; } ClaySeg;      // bent: a line's, its width and height go by `sx` and `sy`; over: 1 over its length squared
+typedef struct { V3 a, b, x[2], y[2]; float rx[2], ry[2], over, run[2]; V3 pa, pb; float sx[2], sy[2], off; bool bent, end[2]; } ClaySeg;      // bent: a line's, its width and height go by `sx` and `sy`; end: it is broken off there; over: 1 over its length squared
 LIST(ClaySeg, ClaySegs);
 /// A body that was read or frozen: its trees, which of its triangles each of theirs is `from`, and its points' marks.
 typedef struct { Bvh tree; Wide wide; V3s p; Tris tris; Ids from; V3 lo, hi; const Floats *marks[CLAY_MARKS]; } ClayBody;

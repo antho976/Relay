@@ -145,6 +145,20 @@ static void level(Mem *mem) {
     PUSH(mem, c.steps, line);
     m = sure(mem, &c);
     if (turns(mem, &m) > 6.f) stop("a line drawn is not smooth", (int)turns(mem, &m));
+    // One that turns back within its own width, and one that crosses itself: a slit between the arms, a step where they met.
+    static const float BACK[2][5][2] = {{{-0.05f, 0.03f}, {0.04f, 0.015f}, {-0.04f, 0.f}, {0.04f, -0.015f}, {-0.05f, -0.03f}}, {{-0.05f, 0.05f}, {0.05f, -0.05f}, {0.06f, 0.f}, {0.05f, 0.05f}, {-0.05f, -0.05f}}};
+    for (int k = 0; k < 2; k++) {
+        Clay g = {.fine = 0.0008f};
+        ClayStep on = line;
+        on.at = (V3s){0};
+        on.wide = (ClaySpan){0.014f, 0.014f};
+        on.high = k ? (ClaySpan){-0.003f, -0.003f} : (ClaySpan){0.004f, 0.004f};
+        for (int i = 0; i < 5; i++) PUSH(mem, on.at, v3(BACK[k][i][0], BACK[k][i][1], 0.f));
+        PUSH(mem, g.steps, round_(mem, v3(0.f, 0.f, 0.f), v3(0.1f, 0.1f, 0.04f)));
+        PUSH(mem, g.steps, on);
+        m = sure(mem, &g);
+        if (turns(mem, &m) > 20.f) stop("a line that comes near itself is not smooth", (int)turns(mem, &m));
+    }
     // A bar of twelve sides, long and cut in needles.
     V3s p = {0};
     Tris t = {0};

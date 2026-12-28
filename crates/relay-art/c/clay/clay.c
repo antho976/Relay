@@ -220,20 +220,34 @@ static Why line(Works *w, Mem *own, const ClayStep *s, uint32_t first) {
     if (bad) return bad;
     V3s flat = {0};
     for (size_t i = 0; i < s->at.n; i++) PUSH(own, flat, v3(1.f, 1.f, 0.f));
-    Rounds l = rounds(own, &s->at, &flat, s->at.n < 3 ? 1 : PER_SPAN * 4);
-    float long_ = 0.f, size = len(sub(bvh_box(&w->rough.tree).hi, bvh_box(&w->rough.tree).lo)), thin = leastf(s->wide.lo, s->wide.hi);
-    for (size_t i = 1; i < l.n; i++) long_ += len(sub(l.p[i].p, l.p[i - 1].p));
-    size_t n = l.n < 2 ? 1 : (size_t)withinf(ceilf(long_ / mostf(thin * 0.25f, size * 0.002f)), 2.f, 2000.f), at = 0;
+    Rounds l = rounds(own, &s->at, &flat, s->at.n < 3 ? 1 : PER_SPAN * 20);
+    // Its pieces are short beside its width, and shorter where it bends: `far`, how long it is up to each place; `go`, with what it has turned.
+    float size = len(sub(bvh_box(&w->rough.tree).hi, bvh_box(&w->rough.tree).lo)), thin = leastf(s->wide.lo, s->wide.hi);
+    Floats far = {0}, go = {0};
+    SIZED(own, far, l.n);
+    SIZED(own, go, l.n);
+    far.p[0] = go.p[0] = 0.f;
+    for (size_t i = 1; i < l.n; i++) {
+        V3 e = sub(l.p[i].p, l.p[i - 1].p), a = i > 1 ? sub(l.p[i - 1].p, l.p[i - 2].p) : e, b = i + 1 < l.n ? sub(l.p[i + 1].p, l.p[i].p) : e;
+        float turn = acosf(withinf(dot(unit(a), unit(e)), -1.f, 1.f)) + acosf(withinf(dot(unit(e), unit(b)), -1.f, 1.f));
+        far.p[i] = far.p[i - 1] + len(e);
+        go.p[i] = go.p[i - 1] + len(e) + thin * 0.75f * turn;
+    }
+    float long_ = far.p[l.n - 1], all = go.p[l.n - 1];
+    size_t n = l.n < 2 ? 1 : (size_t)withinf(ceilf(all / mostf(thin * 0.25f, size * 0.002f)), 2.f, 2000.f), at = 0;
     ClayPiece q = {.is = PIECE_DAB, .k = (w->f.raised + mostf(fabsf(s->high.lo), fabsf(s->high.hi))) * 2.f, .mark = marked(w, s->mark), .from = (uint32_t)w->f.segs.n, .box = none_yet()};
     ClayTolds room = {0};
     ClaySeg g = {0};
-    float before = 0.f;
     bool have = false;
     for (size_t i = 0; i <= n; i++) {
-        float t = (float)i / (float)n, want = t * long_;
-        while (at + 2 < l.n && before + len(sub(l.p[at + 1].p, l.p[at].p)) < want) { before += len(sub(l.p[at + 1].p, l.p[at].p)); at++; }
+        float want = (float)i / (float)n * all, t = (float)i / (float)n;
+        while (at + 2 < l.n && go.p[at + 1] < want) at++;
         V3 p = l.p[at].p;
-        if (l.n > 1) p = lerp(p, l.p[at + 1].p, withinf((want - before) / mostf(len(sub(l.p[at + 1].p, p)), 1e-12f), 0.f, 1.f));
+        if (l.n > 1) {
+            float on = withinf((want - go.p[at]) / mostf(go.p[at + 1] - go.p[at], 1e-12f), 0.f, 1.f);
+            p = lerp(p, l.p[at + 1].p, on);
+            t = (far.p[at] + (far.p[at + 1] - far.p[at]) * on) / mostf(long_, 1e-12f);
+        }
         Hit hit;
         Near near;
         if (s->cast) {
@@ -246,7 +260,7 @@ static Why line(Works *w, Mem *own, const ClayStep *s, uint32_t first) {
         float in = s->taper > 0.f ? withinf(leastf(t, 1.f - t) / s->taper, 0.f, 1.f) : 1.f, by = sqrtf(in * (2.f - in));
         float wide_ = (s->wide.lo + (s->wide.hi - s->wide.lo) * t) * (0.4f + 0.6f * by), high = (s->high.lo + (s->high.hi - s->high.lo) * t) * in * in * (3.f - 2.f * in);
         // Two sides of a fold are not one line: where it jumps in depth it is broken off.
-        if (have && len(sub(p, g.a)) > mostf(long_ / (float)n * 5.f, thin * 3.f)) have = false;
+        if (have && len(sub(p, g.a)) > mostf(all / (float)n * 5.f, thin * 3.f)) have = false;
         g.b = p; g.x[1] = up; g.rx[1] = wide_; g.ry[1] = high;
         if (have || n == 1) { if (!have) { g.a = p; g.x[0] = up; g.rx[0] = wide_; g.ry[0] = high; } V3 e = sub(g.b, g.a); g.over = 1.f / mostf(dot(e, e), 1e-16f); PUSH(w->mem, w->f.segs, g); }
         over(&q.box, p, wide_ * 1.42f);
@@ -261,7 +275,7 @@ static Why line(Works *w, Mem *own, const ClayStep *s, uint32_t first) {
         ClaySeg *o = &w->f.segs.p[i];
         const ClaySeg *p = i > q.from && len(sub(o[-1].b, o->a)) == 0.f ? o - 1 : NULL, *z = i + 1 < q.to && len(sub(o[1].a, o->b)) == 0.f ? o + 1 : NULL;
         const V3 e = unit(sub(o->b, o->a)), a = p ? add(e, unit(sub(p->b, p->a))) : e, b = z ? add(e, unit(sub(z->b, z->a))) : e;
-        o->bent = true;
+        o->bent = true; o->end[0] = !p; o->end[1] = !z;
         o->pa = unit(sub(a, mul(o->x[0], dot(a, o->x[0])))); o->pb = unit(sub(b, mul(o->x[1], dot(b, o->x[1]))));
         o->sx[0] = p ? 0.5f * (o->rx[1] - p->rx[0]) : o->rx[1] - o->rx[0]; o->sx[1] = z ? 0.5f * (z->rx[1] - o->rx[0]) : o->rx[1] - o->rx[0];
         o->sy[0] = p ? 0.5f * (o->ry[1] - p->ry[0]) : 0.f; o->sy[1] = z ? 0.5f * (z->ry[1] - o->ry[0]) : 0.f;
