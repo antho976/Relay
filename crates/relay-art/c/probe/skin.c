@@ -498,7 +498,13 @@ ProbeSkins probe_skin(Mem *m, const ProbeFile *f, const ProbeForm *s, unsigned t
             o.seams = pieces(&l, &mine);
             o.charts = l.charts;
             spread(&l, of, &o, out);
-            if (l.tiles) { l.charts = 0; l.chart.n = 0; }
+            // What is laid again and again is judged as the picture it is: no piece of it is a mirrored one, unless the file's tangents turn all of it over.
+            if (l.tiles) {
+                bool back = l.turned.n > 0;
+                for (size_t i = 0; i < l.turned.n; i++) back = back && l.turned.p[i] < 0.;
+                l.charts = 0; l.chart.n = 0; l.mirrored.n = 0;
+                if (!back) l.turned.n = 0;
+            }
             Grid g = {.l = &l};
             SIZED(m, g.bands, (l.h + BAND - 1) / BAND);
             for (size_t i = 0; i < g.bands.n; i++) g.bands.p[i] = (Band){0};

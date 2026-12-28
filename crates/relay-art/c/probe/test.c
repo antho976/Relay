@@ -249,6 +249,7 @@ static void planted(unsigned threads) {
 /// What the second reader found (28 Dec 2026).
 static void again(unsigned threads) {
     Mem own, *m = &own;
+    const V3 none = v3(0.f, 0.f, 0.f);
     Told o;
     mem_open(m);
     // A ring that stands on the ground, open above and below: its upper rim is a hole whichever of the two comes first in the file.
@@ -282,6 +283,11 @@ static void again(unsigned threads) {
       const ProbeFind *f = found(&o, "in_air");
       printf("the largest in the air: %s\n", f ? f->message : "nothing");
       hold(f && fabsf(AT(f->at, 0).much - .01f) < 1e-4f, "how far the largest piece hangs from the others is not so"); }
+    // Laid again and again there are no pieces to be mirrored: green down is all that is wrong.
+    { Parts l = sound(m);
+      const Bytes green = bumps(m, 512, true, false);
+      for (size_t i = 0; i < l.p[0].uv.n; i++) { V2 *u = &l.p[0].uv.p[i]; *u = (V2){{-3.f * u->c[0], 3.f * u->c[1]}}; }
+      put(m, "green down, tiled, mirrored", &l, &green, "normal_green", none, 0.f, threads); }
     mem_close(m);
 }
 static void spoilt(uint32_t many, unsigned threads) {
