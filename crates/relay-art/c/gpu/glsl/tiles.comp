@@ -1,0 +1,8 @@
+#version 460
+// What each pixel still wants.
+// One program of it at a time: -DIS_<NAME> says which (build.sh).
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_null_initializer : require
+#extension GL_KHR_memory_scope_semantics : require
+#include "base.glsl"
+#include "tiles.glsl"
