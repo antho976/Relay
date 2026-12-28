@@ -350,6 +350,16 @@ void fig_cloth_said(FigCloths *c, Mem *m, const RShape *of, FallSaids *out) {
     else if (s->is == SOLID_SMOOTH) fig_cloth_said(c, m, &s->smooth.of, out);
     else if (s->is == SOLID_FEWER) fig_cloth_said(c, m, &s->fewer.of, out);
 }
+void fig_cloth_told(FigCloths *c, Mem *m, const RShape *of, size_t part, ClothTolds *out) {
+    FallSaids all = {0};
+    fig_cloth_said(c, m, of, &all);
+    for (size_t k = 0; k < all.n; k++) {
+        const ClothSaid *s = &all.p[k].said;
+        ClothTold one = {.part = part, .points = s->points, .crossings = s->crossings, .seconds = s->seconds, .speed_mm = s->speed_mm, .stretch = s->stretch, .inside_mm = s->inside_mm, .settled = s->settled};
+        for (size_t j = 0; j < s->findings.n; j++) PUSH(m, one.wrong, ((ClothWrong){s->findings.p[j].message, s->findings.p[j].fix, s->findings.p[j].bad}));
+        PUSH(m, *out, one);
+    }
+}
 const RHang *fig_cloth_hung(const RShape *of) {
     while (of->is == SHAPE_SOLID) {
         const RSolid *o = of->solid;

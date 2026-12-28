@@ -38,6 +38,8 @@ Tree *service_file_said(FigureCall *k, const char *rel);
 Tree *service_events(Mem *m, const struct Figure *f, size_t clip);
 
 // ---- whole.c: a recipe's figure with all of it, as a build and an export have it
+/// How a cloth fell, in numbers: what is wrong with it is among the findings.
+Tree *service_cloth_said(Mem *m, size_t points, double seconds, bool settled, double speed_mm, double stretch, double inside_mm, size_t crossings);
 /// What a build says of it: its lines, how many triangles its sparser versions have, its cloth, what swings, its hair (which takes `hair_mb`).
 Tree *service_measured(FigureCall *k, const FigAll *b, float hair_mb);
 /// Its entry in a manifest, but for its name, file and key: `materials`, `strands`, `wears` and `accepted` are put in where they belong, NULL where

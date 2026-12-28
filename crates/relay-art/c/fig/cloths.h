@@ -3,6 +3,7 @@
 // as the recipe is, found again by what it was made from. What figures ask of them besides is in fallen.h.
 #pragma once
 #include "fig/ask.h"
+#include "cloth/told.h"
 
 typedef struct FigCloths FigCloths;
 /// `ask` stays where it is as long as this is asked. By several threads at once: they take turns.
@@ -13,3 +14,5 @@ const char *fig_cloth_mesh(FigCloths *c, Mem *m, const RCloth *of, Mesh *out);
 /// The skin of a head and what hangs from it, and where that bone is, for what is made to it.
 const char *fig_cloth_head(FigCloths *c, Mem *m, const RShape *on, V3s *pts, V3 *neck);
 const char *fig_body_mesh(FigCloths *c, Mem *m, const RFigureRecipe *of, Mesh *out);
+/// How each cloth in a shape fell, which is part `part` of what is asked about. The words last as long as `c`.
+void fig_cloth_told(FigCloths *c, Mem *m, const RShape *of, size_t part, ClothTolds *out);
