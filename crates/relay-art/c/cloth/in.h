@@ -11,6 +11,7 @@ double solid_random(const char *asset, uint32_t index, uint32_t which);
 #define HALF_PI 1.57079632679489661923132169163975144
 #define MOST 1.7976931348623157e308
 #define NOT_ONE UINT32_MAX
+#define TOO_DEEP 0.002                                // cloth further than this inside what it lies on is a fault, metres
 /// Why something cannot be, as printf writes it.
 #define cloth_why(m, ...) rig_words(m, __VA_ARGS__)
 

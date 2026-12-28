@@ -500,13 +500,25 @@ static int folded(Mem *m) {
     PUSH(m, at, v3(-0.01f, -0.01f, 0.1015f)); PUSH(m, at, v3(0.f, 0.012f, 0.1015f)); PUSH(m, at, v3(0.01f, -0.01f, 0.1015f));
     PUSH(m, tris, ((Tri){{a, a + 1, a + 2}}));
     const Mesh block = mesh_of_tris(m, at, tris);
-    const ClothWall *w = cloth_wall(m, &block, 1);
+    ClothWall *w = cloth_wall(m, &block, 1);
     int bad = !cloth_wall_closed(w);
     static const double UP[] = {0.007, 0.012, 0.018, -0.006, -0.012, -0.03};
     for (size_t i = 0; i < sizeof UP / sizeof *UP; i++) {
         double d = 0.; D3 on_, way;
         if (!cloth_wall_look(w, d3(0., 0., 0.1 + UP[i]), 0.06f, &d, &on_, &way) || (d < 0.) != (UP[i] < 0.) || !(way.c[2] > 0.)) { printf("%.0f mm over a block is told to be %.1f mm off it\n", UP[i] * 1e3, d * 1e3); bad = 1; }
     }
+    // Cloth that lay well over it and that the last touches moved in goes back there, and only there.
+    size_t n[2];
+    const ClothPattern p = cloth_rect(m, 0.16, 0.16, 0.01, n);
+    ClothSewn b = cloth_body(m, &p, &COTTON, 0.01, 1.);
+    ClothWall *walls[] = {w};
+    const ClothOn on_block = {.walls = {walls, 1}, .gap = 0.004, .least = 0.0015, .threads = 1};
+    for (size_t i = 0; i < b.at.n; i++) b.at.p[i] = d3(b.at.p[i].c[0] - 0.08, b.at.p[i].c[1] - 0.08, 0.108);
+    const D3s fell = COPY_OF(m, b.at);
+    for (size_t i = 0; i < b.at.n; i++) b.at.p[i].c[2] = hypot(b.at.p[i].c[0], b.at.p[i].c[1]) < 0.012 ? 0.095 : 0.106;
+    D3 deep;
+    const double was = cloth_inside(&b, b.at, &on_block, &deep, 0., NULL), now = cloth_put_back(&b, fell, &on_block, NULL, was, &deep);
+    if (!(was > 0.004) || now > 0.001 || fabs(b.at.p[0].c[2] - 0.106) > 1e-9) { printf("cloth %.1f mm in a block is left %.1f mm in it\n", was * 1e3, now * 1e3); bad = 1; }
     return bad;
 }
 /// A body made with few triangles has whichever faces its thinning left it. By one that chanced to look down, well above the lowest of the body, the

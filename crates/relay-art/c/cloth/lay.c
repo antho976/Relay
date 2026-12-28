@@ -606,6 +606,7 @@ static Why land(Mem *mem, const ClothFalls *o, const Mesh *on, const D3 *within_
     // ---- a last touch: creases too narrow for its grid faired out, then clear of everything, and never through itself on the way
     size_t n = b.at.n;
     Apart *self = r.on.apart > 0. ? apart_new(m, n, b.tris, b.seams, r.on.apart, f->step, threads) : NULL;
+    const D3s laid = COPY_OF(m, b.at);
     D3s was = {0}, to = {0};
     SIZED(m, was, n);
     SIZED(m, to, n);
@@ -637,7 +638,7 @@ static Why land(Mem *mem, const ClothFalls *o, const Mesh *on, const D3 *within_
         }
     }
     D3 deep;
-    double inside = cloth_inside(&b, b.at, &r.on, &deep);
+    double inside = cloth_put_back(&b, laid, &r.on, self, cloth_inside(&b, b.at, &r.on, &deep, 0., NULL), &deep);
     size_t crossings = apart_through(m, apart_new(m, n, b.tris, b.seams, 1e-3, f->step, threads), b.at).n;
     p.at = b.at;
     if (w && w->vee) cloth_vee(m, &p);
@@ -646,7 +647,7 @@ static Why land(Mem *mem, const ClothFalls *o, const Mesh *on, const D3 *within_
         find(mem, &said, false, cloth_why(mem, "the cloth still moves at %.0f mm a second after %.1f s", fell.speed[1] * 1e3, fell.seconds), cloth_why(mem, "give it more time: time=%s", solid_real(m, f->time * 2.)));
     // What is blown up is meant to be tight.
     if (stretch > (p.aired ? 14. : 6.)) find(mem, &said, false, cloth_why(mem, "the cloth is stretched %.0f%%", stretch), "it is held too far apart, or pulled over something larger than it: cut it larger");
-    if (inside > 0.002) find(mem, &said, true, cloth_why(mem, "the cloth goes %.1f mm inside what it lies on, at (%.2f, %.2f, %.2f)", inside * 1e3, deep.c[0], deep.c[1], deep.c[2]), cloth_why(mem, "%s, or bevel the sharp edge under it", by_step(m, f)));
+    if (inside > TOO_DEEP) find(mem, &said, true, cloth_why(mem, "the cloth goes %.1f mm inside what it lies on, at (%.2f, %.2f, %.2f)", inside * 1e3, deep.c[0], deep.c[1], deep.c[2]), cloth_why(mem, "%s, or bevel the sharp edge under it", by_step(m, f)));
     if (crossings > p.tris.n / 100) {
         const RScarf *s = f->cut.is == CUT_SCARF ? f->cut.scarf : NULL;
         uint32_t folds = s ? high_of(high_of(s->folds, 2) - 1, 1) : 0;

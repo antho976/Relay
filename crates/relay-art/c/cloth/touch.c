@@ -323,16 +323,48 @@ static void deepest(void *of, size_t from, size_t to) {
         AT(o->of, t) = a;
     }
 }
-/// How far any of it is inside what it lies on, and where.
-double cloth_inside(const ClothSewn *b, D3s x, const ClothOn *r, D3 *where) {
+/// How far any of it is inside what it lies on, and where. `more`: each point of what is further in than that, 0 to 1 (NULL: not asked).
+double cloth_inside(const ClothSewn *b, D3s x, const ClothOn *r, D3 *where, double more, Reals *in) {
     Mem own;
     mem_open(&own);
     Inside o = {.b = b, .x = x, .r = r};
     SIZED(&own, o.of, b->tris.n);
     share(b->tris.n, GRAIN, r->threads, deepest, &o);
     Deep a = {0., {{0., 0., 0.}}};
-    for (size_t t = 0; t < o.of.n; t++) if (AT(o.of, t).deep > a.deep) a = AT(o.of, t);
+    for (size_t t = 0; t < o.of.n; t++) {
+        if (AT(o.of, t).deep > a.deep) a = AT(o.of, t);
+        if (in && AT(o.of, t).deep > more) for (int k = 0; k < 3; k++) AT(*in, AT(b->tris, t).v[k]) = 1.;
+    }
     mem_close(&own);
     *where = a.at;
     return a.deep;
+}
+/// Where two layers between two limbs have no room to be moved clear of both and of each other, the last touches end with one of them in the skin.
+/// It lay there well enough as it `fell`: that much of it goes back, and what is round it comes along. Where that does not clear it, it stays as it
+/// was. How far any is inside then.
+double cloth_put_back(ClothSewn *b, D3s fell, const ClothOn *r, Apart *self, double inside, D3 *where) {
+    if (!(inside > TOO_DEEP)) return inside;
+    Mem own;
+    mem_open(&own);
+    Reals back = {0}, had = {0};
+    D3s first = COPY_OF(&own, b->at), was = COPY_OF(&own, b->at);
+    D3 at = *where;
+    double now = inside;
+    SIZED(&own, had, b->at.n);
+    for (int turn = 0; turn < 3 && now > TOO_DEEP; turn++) {
+        const int wide_ = 4 + 2 * turn;
+        ZEROED(&own, back, b->at.n);
+        (void)cloth_inside(b, b->at, r, &at, TOO_DEEP / 4., &back);
+        for (int i = 0; i < wide_; i++) {
+            copy(had.p, back.p, had.n * sizeof *had.p);
+            for (size_t e = 0; e < b->ties.n; e++) for (int k = 0; k < 2; k++) { const uint32_t *v = AT(b->ties, e).v; AT(back, v[k]) = most(AT(back, v[k]), AT(had, v[1 - k]) - 1. / wide_); }
+        }
+        copy(was.p, b->at.p, was.n * sizeof *was.p);
+        for (size_t i = 0; i < b->at.n; i++) if (!AT(b->held, i)) AT(b->at, i) = dadd(AT(b->at, i), dmul(dsub(AT(fell, i), AT(b->at, i)), AT(back, i)));
+        cloth_gone(b->at, was, self, 40);
+        now = cloth_inside(b, b->at, r, &at, 0., NULL);
+    }
+    if (now > TOO_DEEP) copy(b->at.p, first.p, first.n * sizeof *first.p); else { inside = now; *where = at; }
+    mem_close(&own);
+    return inside;
 }

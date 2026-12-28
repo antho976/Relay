@@ -209,7 +209,8 @@ void cloth_out_of(ClothSewn *b, const ClothOn *r, double gap, double least_);
 void cloth_fair(D3s at, const ClothPattern *p, Flags held, size_t times, Apart *own);
 void cloth_folded(ClothSewn *b, const ClothSlack *s, Ids arms, double bend);
 D3s cloth_even(Mem *m, const ClothSewn *b, double by, Flags free_);
-double cloth_inside(const ClothSewn *b, D3s x, const ClothOn *r, D3 *where);
+double cloth_inside(const ClothSewn *b, D3s x, const ClothOn *r, D3 *where, double more, Reals *in);
+double cloth_put_back(ClothSewn *b, D3s fell, const ClothOn *r, Apart *self, double inside, D3 *where);
 
 // ---- tuck.c: a garment that goes in under another
 /// `at`: the points of the fallen garment pressed under what is over it, `under`: which of them that is over. Where all are then; none of a
