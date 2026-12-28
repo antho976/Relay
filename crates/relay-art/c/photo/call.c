@@ -14,6 +14,7 @@ static MaybeF number(const Json *o, const char *k) { double x; return json_f64(j
 typedef struct {
     const char *path, *hash, *name;
     const Json *says;
+    AimHint hint;
     Bytes file;
     PlateOf plate;
     CutOf cut;
@@ -21,7 +22,7 @@ typedef struct {
     PhotoPairs pairs;
     PhotoFound found;
     Eye eye;
-    PhotoStage stage;
+    PhotoStage stage, across;                    // `across`: by the other camera, where nobody can tell which of the two it is
     PhotoOffs offs;
     PhotoToned toned;
     MatchInside inside;
@@ -63,8 +64,21 @@ static bool pairs_of(Mem *m, Photo *s, const Json *l, const char **why) {
     }
     return true;
 }
+/// Which way it was taken, about, as the agent says it: a number of degrees, or for the turn a word.
+static bool said_rightly(Mem *m, const Photo *s, AimHint *out, const char **why) {
+    static const char *const KEYS[3] = {"turn", "tilt", "lens"}, *const SIDES[4] = {"front", "left", "back", "right"};
+    MaybeF *const to[3] = {&out->turn, &out->tilt, &out->lens};
+    for (int k = 0; k < 3; k++) {
+        const Json *j = json_get(s->says, KEYS[k]);
+        *to[k] = number(s->says, KEYS[k]);
+        for (int i = 0; !k && i < 4; i++) if (json_is(j, SIDES[i])) *to[k] = (MaybeF){true, i == 3 ? -90.f : 90.f * (float)i};
+        if (j->kind != JSON_NULL && (!to[k]->is || !isfinite(to[k]->x) || fabsf(to[k]->x) > 1e4f)) { *why = SAY("%s: %s", s->path, k == 2 ? "lens is millimetres on a 36 mm picture, such as 50" : k ? "tilt is degrees: 0 level, 20 a little from above" : "turn is the side it shows, about, in degrees: 0 the front, 90 its left, 180 the back, -90 its right"); return false; }
+    }
+    if (out->lens.is && !(out->lens.x > 1.f)) { *why = SAY("%s: lens is millimetres on a 36 mm picture, such as 50", s->path); return false; }
+    return true;
+}
 static bool shots_of(Mem *m, const char *root, const Json *req, unsigned threads, Photos *out, const char **why) {
-    static const char *const KEYS[] = {"photo", "camera", "points", "box", "polygon", "mask", "turn", "tilt", "lens"};
+    static const char *const KEYS[] = {"photo", "path", "camera", "points", "box", "polygon", "mask", "turn", "tilt", "lens"};
     const Json *r = json_get(req, "reference");
     const size_t n = r->kind == JSON_LIST ? r->n : 1;
     if (!n) { *why = "reference is a photograph in the worktree, or a list of them"; return false; }
@@ -72,14 +86,15 @@ static bool shots_of(Mem *m, const char *root, const Json *req, unsigned threads
     for (size_t i = 0; i < n; i++) {
         const Json *j = r->kind == JSON_LIST ? json_at(r, i) : r;
         Photo s = {.says = n == 1 && j->kind == JSON_TEXT ? req : j};
-        for (size_t k = 2; k < sizeof KEYS / sizeof *KEYS && s.says != req; k++) if (json_get(req, KEYS[k])->kind != JSON_NULL) { *why = SAY("%s beside `reference` is of one photograph said by its path alone: put it in that one's {\"photo\": .., \"%s\": ..}", KEYS[k], KEYS[k]); return false; }
-        s.path = j->kind == JSON_TEXT ? SAY("%.*s", (int)j->n, j->text) : text_at(m, j, "photo");
-        if (!s.path) { *why = "one of `reference` is a path, or {\"photo\": \"refs/front.jpg\", \"points\": [..], \"camera\": \"front\", \"box\": [..], \"mask\": ..}"; return false; }
+        for (size_t k = 3; k < sizeof KEYS / sizeof *KEYS && s.says != req; k++) if (json_get(req, KEYS[k])->kind != JSON_NULL) { *why = SAY("%s beside `reference` is of one photograph said by its path alone: put it in that one's {\"photo\": .., \"%s\": ..}", KEYS[k], KEYS[k]); return false; }
+        s.path = j->kind == JSON_TEXT ? SAY("%.*s", (int)j->n, j->text) : text_at(m, j, json_get(j, "photo")->kind != JSON_NULL ? "photo" : "path");
+        if (!s.path) { *why = "one of `reference` is a path, or {\"path\": \"refs/a.jpg\", \"turn\": 90}: turn is the side it shows, about: 0 the front, 90 its left, 180 the back, -90 its right; also tilt, lens, points, box, polygon, mask, camera"; return false; }
         for (size_t k = 0; j->kind == JSON_OBJECT && k < j->n; k++) {
             bool is = false;
             for (size_t q = 0; q < sizeof KEYS / sizeof *KEYS; q++) is |= j->pairs[k].len == strlen(KEYS[q]) && !memcmp(j->pairs[k].key, KEYS[q], j->pairs[k].len);
-            if (!is) { *why = SAY("%s: a photograph takes no `%.*s`; it takes photo, camera, points, box, polygon, mask, turn, tilt, lens", s.path, (int)j->pairs[k].len, j->pairs[k].key); return false; }
+            if (!is) { *why = SAY("%s: a photograph takes no `%.*s`; it takes path, turn (the side it shows: 0 the front, 90 its left, 180 the back), tilt, lens, points, box, polygon, mask, camera", s.path, (int)j->pairs[k].len, j->pairs[k].key); return false; }
         }
+        if (!said_rightly(m, &s, &s.hint, why)) return false;
         Bytes mask = {0};
         const char *masked = text_at(m, s.says, "mask");
         if (!folder_read(m, root, s.path, &s.file, why) || (masked && !folder_read(m, root, masked, &mask, why))) return false;
@@ -119,23 +134,26 @@ static bool aimed(Mem *m, const char *root, const BodyOf *b, const Mesh *mesh, c
     PhotoKept was;
     bool is;
     if (!(s->name = name_of(m, root, all, i, anew ? NULL : said, &was, &is, why))) return false;
-    const PhotoAsk ask = {&s->pairs, {number(s->says, "turn"), number(s->says, "tilt"), number(s->says, "lens")}, 0.f};
+    const PhotoAsk ask = {&s->pairs, s->hint, 0.f};
     const char *tag = all->n > 1 ? SAY("%s: ", s->name) : "";
-    if (ask.hint.lens.is && !(ask.hint.lens.x > 1.f)) { *why = "lens is millimetres on a 36 mm picture, such as 50"; return false; }
     if (is && !anew && !s->pairs.n && !ask.hint.turn.is && !ask.hint.tilt.is && !ask.hint.lens.is) {
         s->found = photo_fits(mesh, &s->cut, &was.cam, threads);
         const PhotoFound now = photo_near(mesh, &s->cut, &ask, &was.cam, threads);
-        s->kept = s->found.meets > 0.6f;
+        const bool behind = s->found.meets > 0.6f && !was.said && photo_behind(b, mesh, &s->cut, &s->plate.px, &was.cam, threads);
+        s->kept = s->found.meets > 0.6f && !behind;
         if (s->kept && now.off < s->found.off * 0.75f && s->found.off - now.off > 0.0015f)
             PUSH(m, *unsure, SAY("%sthe kept camera is off by %.1f%% of the height where one found for this model would be by %.1f%%: camera=\"new\" finds it, unless the model has moved", tag, (double)(s->found.off * 100.f), (double)(now.off * 100.f)));
-        if (!s->kept) PUSH(m, *unsure, SAY("%sthe kept camera did not show the model where the photograph has it: a new one was found", tag));
+        if (!s->kept) PUSH(m, *unsure, SAY("%sthe kept camera %s: a new one was found", tag, behind ? "showed the model from its other side" : "did not show the model where the photograph has it"));
     }
     if (!s->kept && !photo_find(b, mesh, &s->cut, &s->plate.px, &ask, threads, &s->found)) { *why = SAY("%s: no camera was found that shows the model where the photograph has its subject: give points, four or more", s->path); return false; }
     const AimShape shape = photo_shape(&s->found.cam);
     const float wide_ = (float)s->plate.w / (float)s->plate.h;
     s->eye = aim_eye(&s->found.cam.aim, &shape, wide_);
     for (size_t k = 0; k < s->cut.notes.n; k++) PUSH(m, *unsure, SAY("%s%s", tag, s->cut.notes.p[k]));
-    if (s->found.is) PUSH(m, *unsure, SAY("%sa camera at turn %.0f, tilt %.0f fits the outline nearly as well: say turn=%.0f if the photograph is from there, or give points", tag, (double)aim_wrap(s->found.other.turn), (double)s->found.other.tilt, (double)aim_wrap(s->found.other.turn)));
+    const float turns = aim_wrap(s->found.other.aim.turn);
+    if (s->found.open) return true;
+    if (s->found.is && s->found.same) PUSH(m, *unsure, SAY("%sthe model looks the same from turn %.0f: the photograph is taken for one from turn %.0f; if it is the other say turn=%.0f", tag, near_(turns, 1.), near_(aim_wrap(s->found.cam.aim.turn), 1.), near_(turns, 1.)));
+    else if (s->found.is && s->found.clear < 2.f * PHOTO_CLEAR) PUSH(m, *unsure, SAY("%sif the picture shows the wrong side of the model say turn=%.0f: from there it fits a little less well", tag, near_(turns, 1.)));
     // A pair that the others do not bear out was read wrong, or is where the model is wrong.
     Floats off = {0};
     for (size_t k = 0; k < s->pairs.n; k++) { const V2 q = photo_at(&s->eye, s->pairs.p[k].at, s->plate.w, s->plate.h); PUSH(m, off, hypotf(q.c[0] - s->pairs.p[k].seen.c[0], q.c[1] - s->pairs.p[k].seen.c[1])); }
@@ -144,9 +162,10 @@ static bool aimed(Mem *m, const char *root, const BodyOf *b, const Mesh *mesh, c
         for (size_t q = 0; q < off.n; q++) if (q != k) rest += off.p[q] / (float)(off.n - 1);
         if (off.p[k] > 3.f * rest + 0.008f * (float)s->plate.h) PUSH(m, *unsure, SAY("%spoint %zu%s%s is %.0f pixels from where the camera of the others has it: read wrong, or the model is wrong there", tag, k + 1, s->pairs.p[k].name ? " " : "", s->pairs.p[k].name ? s->pairs.p[k].name : "", (double)(off.p[k] * s->plate.by)));
     }
+    if (s->found.weak && s->found.meets >= 0.8f) PUSH(m, *unsure, SAY("%sno camera fits this one well: look at the picture before counting on its numbers", tag));
     if (s->found.meets < 0.8f) PUSH(m, *unsure, SAY("%sthe outlines share only %.0f%%: a wrong camera or cut makes every number wrong; look at the picture, and give points or box", tag, (double)(s->found.meets * 100.f)));
     if (s->kept) return true;
-    return photo_put(m, root, &(PhotoKept){.name = s->name, .photo = s->path, .hash = s->hash, .cam = s->found.cam, .eye = s->eye, .wide = wide_}, s->high, why);
+    return photo_put(m, root, &(PhotoKept){.name = s->name, .photo = s->path, .hash = s->hash, .cam = s->found.cam, .eye = s->eye, .wide = wide_, .said = ask.hint.turn.is || s->pairs.n >= 4}, s->high, why);
 }
 
 // ---- in words
@@ -299,6 +318,7 @@ Doc *photo_call(Mem *m, Star *star, const char *root, const Json *req, const Mat
         const char *said = text_at(m, s->says, "camera");
         if (!said && cam->kind == JSON_TEXT && (all.n == 1 || json_is(cam, "new"))) said = SAY("%.*s", (int)cam->n, cam->text);
         if (!aimed(m, root, b, st.mesh, &all, i, said, threads, &unsure, &why)) return folder_fail(m, why);
+        const bool open = s->found.open;
         // The part of the picture both are in.
         size_t c[4];
         float lo[2] = {FLT_MAX, FLT_MAX}, hi[2] = {-FLT_MAX, -FLT_MAX};
@@ -306,11 +326,20 @@ Doc *photo_call(Mem *m, Star *star, const char *root, const Json *req, const Mat
         subject_bounds(&s->cut, c);
         for (size_t q = 0; q < st.mesh->at.n; q++) { const V2 at = photo_at(&s->eye, st.mesh->at.p[q], s->plate.w, s->plate.h); if (isfinite(at.c[0]) && isfinite(at.c[1])) for (int d = 0; d < 2; d++) { lo[d] = leastf(lo[d], at.c[d]); hi[d] = mostf(hi[d], at.c[d]); } }
         const float edge = 0.03f * (float)(c[3] - c[1] > c[2] - c[0] ? c[3] - c[1] : c[2] - c[0]);
-        const float box[4] = {floorf(mostf(leastf(lo[0], (float)c[0]) - edge, 0.f)), floorf(mostf(leastf(lo[1], (float)c[1]) - edge, 0.f)), ceilf(leastf(mostf(hi[0], (float)c[2]) + edge, w)), ceilf(leastf(mostf(hi[1], (float)c[3]) + edge, h))};
+        float box[4] = {floorf(mostf(leastf(lo[0], (float)c[0]) - edge, 0.f)), floorf(mostf(leastf(lo[1], (float)c[1]) - edge, 0.f)), ceilf(leastf(mostf(hi[0], (float)c[2]) + edge, w)), ceilf(leastf(mostf(hi[1], (float)c[3]) + edge, h))};
+        // What was taken for the subject may be the least of it.
+        if (open && s->found.weak) { box[0] = box[1] = 0.f; box[2] = w; box[3] = h; }
         if (!(box[2] > box[0] + 8.f && box[3] > box[1] + 8.f)) return folder_fail(m, SAY("%s: the camera shows the model beside the picture: give points, four or more", s->path));
         size_t to[2];
         sized(box, MEASURED, false, to);
         s->stage = photo_stage(m, b, st.mesh, &s->plate, &s->cut, &s->eye, box, to, !strcmp(s->cut.how, "colour") || !strcmp(s->cut.how, "box and colour"), &s->light, false, threads);
+        if (open && s->found.weak) continue;
+        if (open) {
+            const AimShape shape = photo_shape(&s->found.other);
+            const Eye eye = aim_eye(&s->found.other.aim, &shape, w / h);
+            s->across = photo_stage(m, b, st.mesh, &s->plate, &s->cut, &eye, box, to, false, &s->light, true, threads);
+            continue;
+        }
         const PhotoRim rim = photo_rim_of(m, s->stage.rim.seen, &s->stage.cam, threads);
         s->stage.rim = rim;
         s->offs = photo_offs(m, &s->stage.g, &s->stage.rim, &s->stage.cam, 6, threads);
@@ -325,16 +354,27 @@ Doc *photo_call(Mem *m, Star *star, const char *root, const Json *req, const Mat
     // ---- the answer: the worst of all photographs first
     for (size_t i = 1; i < worst.n; i++) { const Worst x = worst.p[i]; size_t j = i; for (; j && x.is->far > worst.p[j - 1].is->far; j--) worst.p[j] = worst.p[j - 1]; worst.p[j] = x; }
     if (worst.n > 5) worst.n = 5;
-    const Unit u = unit_of(AT(all, 0).offs.side);
+    size_t sure = 0;
+    float side = 0.f;
+    for (size_t i = 0; i < all.n; i++) if (!all.p[i].found.open) { side = sure ? side : all.p[i].offs.side; sure++; }
+    const Unit u = unit_of(side);
     const bool tagged = all.n > 1;
     Doc *said = stuff_doc_object(m), *photos = stuff_doc_list(m);
-    BodyNames lines = {0}, colour = {0}, detail = {0};
+    BodyNames open = {0}, lines = {0}, colour = {0}, detail = {0};
     struct { MatchLook *p; size_t n, cap; } looks = {0};
     float of[4] = {0.f};
     for (size_t i = 0; i < worst.n; i++) PUSH(m, lines, SAY("%zu. %s", i + 1, place_line(m, &all.p[worst.p[i].shot], b, worst.p[i].is, u, tagged)));
     for (size_t i = 0; i < all.n; i++) {
         const Photo *s = &all.p[i];
         const char *tag = tagged ? SAY("%s: ", s->name) : "";
+        if (s->found.open) {
+            const AimCam *a = &s->found.cam.aim, *b_ = &s->found.other.aim;
+            const char *again = SAY("{\"path\": \"%s\", \"turn\": %.0f}", s->path, near_(aim_wrap(a->turn), 1.));
+            if (s->found.weak) PUSH(m, open, SAY("%sno camera fits well, the best (turn %.0f, tilt %.0f) neither: nothing is said of it and no camera is kept. Is the yellow line in the picture round the thing? If not, give box, polygon or mask; if so, say about which side it shows: %s in `reference` (0 front, 90 its left, 180 back)", tag, near_(aim_wrap(a->turn), 1.), near_(a->tilt, 1.), again));
+            else PUSH(m, open, SAY("%staken from turn %.0f, tilt %.0f (A) or from turn %.0f, tilt %.0f (B)? Both fit, so nothing is said of it and no camera is kept. See A and B in the picture beside the photo, then ask again with %s or %.0f in `reference`", tag,
+                near_(aim_wrap(a->turn), 1.), near_(a->tilt, 1.), near_(aim_wrap(b_->turn), 1.), near_(b_->tilt, 1.), again, near_(aim_wrap(b_->turn), 1.)));
+            continue;
+        }
         const size_t some = tagged ? 1 : 3;
         const float more = s->toned.lighter;
         if (s->toned.grey) PUSH(m, unsure, SAY("%sthe photograph has no colour: only light and dark are told apart, and score.colour says little", tag));
@@ -346,7 +386,7 @@ Doc *photo_call(Mem *m, Star *star, const char *root, const Json *req, const Mat
             PUSH(m, colour, SAY("%s%s%sphoto [%.0f, %.0f], model %s: beside the rest yours is %s (photo %s, yours made as light %s)", tag, part ? part : "", part ? ", " : "", (double)px.c[0], (double)px.c[1], place_said(m, t->at, s->offs.side), beside(m, t->mine, t->theirs), hex(m, t->theirs), hex(m, t->mine)));
         }
         for (size_t q = 0; q < s->inside.detail.n && q < some; q++) PUSH(m, detail, SAY("%s%s", tag, s->inside.detail.p[q]));
-        for (int q = 0; q < 4; q++) of[q] += withinf(s->inside.of[q], 0.f, 1.f) / (float)all.n;
+        for (int q = 0; q < 4; q++) of[q] += withinf(s->inside.of[q], 0.f, 1.f) / (float)sure;
         Doc *kept = stuff_doc_object(m), *look = stuff_doc_object(m), *faults = stuff_doc_list(m);
         stuff_doc_set(m, look, "score", match_scores(m, s->inside.of));
         stuff_doc_set(m, kept, "zones", s->inside.zones);
@@ -355,13 +395,14 @@ Doc *photo_call(Mem *m, Star *star, const char *root, const Json *req, const Mat
         stuff_doc_set(m, look, "kept", kept);
         PUSH(m, looks, ((MatchLook){.said = look, .reference = s->hash, .path = s->path}));
     }
-    if (!match_keep(m, root, req, b->name, SAY("%.12s", made.key), looks.p, looks.n, &bad)) return bad;
-    for (size_t i = 0; i < all.n; i++) {
+    if (looks.n && !match_keep(m, root, req, b->name, SAY("%.12s", made.key), looks.p, looks.n, &bad)) return bad;
+    for (size_t i = 0, k_ = 0; i < all.n; i++) {
         const Photo *s = &all.p[i];
+        if (s->found.open) continue;
         const AimShape shape = photo_shape(&s->found.cam);
         const AimCam *a = &s->found.cam.aim;
         Doc *o = stuff_doc_object(m);
-        const Doc *then = looks.p[i].then;
+        const Doc *then = AT(looks, k_++).then;
         double x;
         stuff_doc_set(m, o, "camera", stuff_doc_text(m, s->name));
         stuff_doc_set(m, o, "turn", stuff_doc_real(m, near_(aim_wrap(a->turn), 10.)));
@@ -373,16 +414,18 @@ Doc *photo_call(Mem *m, Star *star, const char *root, const Json *req, const Mat
         stuff_doc_add(m, photos, o);
     }
     stuff_doc_set(m, said, "asset", stuff_doc_text(m, b->name));
-    stuff_doc_set(m, said, "score", match_scores(m, of));
-    stuff_doc_set(m, said, "photos", photos);
+    set_all(m, said, "undecided", &open);
+    if (sure) { stuff_doc_set(m, said, "score", match_scores(m, of)); stuff_doc_set(m, said, "photos", photos); }
     if (lines.n) set_all(m, said, "outline", &lines);
     set_all(m, said, "colour", &colour);
     set_all(m, said, "detail", &detail);
     set_all(m, said, "unsure", &unsure);
     PhotoRows rows = {0};
-    if (json_get(req, "near")->kind != JSON_NULL) { if (!close_rows(m, root, b, st.mesh, req, &all, &worst, threads, &rows, &why)) return folder_fail(m, why); }
+    if (json_get(req, "near")->kind != JSON_NULL && !all.p[0].found.open) { if (!close_rows(m, root, b, st.mesh, req, &all, &worst, threads, &rows, &why)) return folder_fail(m, why); }
     else for (size_t i = 0; i < all.n; i++) {
         PhotoRow r = {.head = tagged ? SAY("PHOTO %s", all.p[i].name) : "PHOTO", .stage = &all.p[i].stage};
+        if (all.p[i].found.open && !all.p[i].found.weak) r.across = &all.p[i].across;
+        for (int q = 0; q < 2; q++) r.turn[q] = (float)near_(aim_wrap(q ? all.p[i].found.other.aim.turn : all.p[i].found.cam.aim.turn), 1.);
         sized(all.p[i].stage.box, all.n < 2 ? 440 : all.n < 4 ? 360 : 280, false, r.to);
         for (size_t q = 0; q < worst.n; q++) if (worst.p[q].shot == i) { PUSH(m, r.marks, worst.p[q].is->seen); PUSH(m, r.numbers, (uint32_t)q + 1); }
         PUSH(m, rows, r);
