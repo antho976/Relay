@@ -1,11 +1,11 @@
-# beside.py <the Rust's program> <the C's> <relay-art's folder> [words|drawn|judged|seen|moved|films|bodies|recipes|lines|mcp|ends|stop ..]: beside.sh says what this is.
+# beside.py <the Rust's program> <the C's> <relay-art's folder> [words|drawn|haired|judged|seen|moved|films|bodies|recipes|lines|mcp|ends|stop ..]: beside.sh says what this is.
 # moved: rig, film and convert of files (20 minutes). bodies: of moves.star's own figures (an hour; FIGURES=a,b for some), only when asked for by name.
 # Every program that is
 # started here gets a home, a cache and a socket in a folder made with mkdtemp, and is ended by its own number.
 import base64, hashlib, json, os, random, re, shutil, signal, socket, stat, struct, subprocess, sys, tempfile, time, zlib
 
 RUST, C, CRATE = sys.argv[1:4]
-WHICH = sys.argv[4:] or ["words", "drawn", "judged", "seen", "films", "moved", "lines", "mcp", "ends", "stop"]
+WHICH = sys.argv[4:] or ["words", "drawn", "haired", "judged", "seen", "films", "moved", "lines", "mcp", "ends", "stop"]
 top = os.path.realpath(tempfile.mkdtemp(prefix="art-beside-"))
 CRATE_STAR = '''a = Asset("SM_Crate")
 a.box((0.6, 0.4, 0.04), (0, 0, 0.02), "Oak")
@@ -184,6 +184,22 @@ def drawn():
     for s in sides: open(s.root + "/changed.star", "w").write(THINGS.replace("(.03, .2), (0, .2)]", "(.04, .24), (0, .24)]").replace("(.1, .1, .2)", "(.1, .1, .25)"))
     each([["diff", t, "changed.star"], ["diff", t, "changed.star", "--picture"], ["diff", "changed.star", t, "--picture"]])
     same_files("drawn")
+
+HAIRED = '''f = Figure("SK_Horse")
+f.beast("horse", tris=6000)
+f.texture({"Head": tex.like("leather")}, size=256)
+f.done()
+g = Figure("SK_Wolf")
+g.beast("wolf", tris=6000)
+g.texture(tex.body(g, coat="grey"), size=256)
+g.groom("fur", thick=.1, tris=8000)
+g.done()
+'''
+def haired():
+    """Painted beasts by the strand and by its strips: the skin under them is the same in both."""
+    for s in sides: open(s.root + "/haired.star", "w").write(HAIRED)
+    each([["render", "haired.star", json.dumps({"of": [{"of": n, **c}], "size": 480, "samples": 2, "light": "studio", "name": f"{n}{i}"})] for n in ("SK_Horse", "SK_Wolf") for i, c in enumerate(({}, {"cards": True}))])
+    same_files("haired")
 
 def judged():
     things()
