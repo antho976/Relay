@@ -154,6 +154,8 @@ static bool one_here(Mem *m, const DrawSet *all, const FxAsk *a, const DrawCell 
     }
     if (a->kind != FX_TRAIL || !a->on) return true;
     // Of the two ends of a thing, the one that goes farther is the far one: a sword is held by the other.
+    // (With less than two places it has no ends; the Rust stops there.)
+    for (size_t k = 0; k < many; k++) for (size_t i = 0; i < out[k].pasts; i++) if (out[k].past[i].n < 2) return true;
     float gone[2] = {-0.f, -0.f};
     for (int e = 0; e < 2; e++) for (size_t k = 0; k < many; k++) for (size_t i = 0; i + 1 < out[k].pasts; i++) gone[e] += len(sub(AT(out[k].past[i + 1], e), AT(out[k].past[i], e)));
     if (!(gone[0] > gone[1])) return true;

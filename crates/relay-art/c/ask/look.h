@@ -33,6 +33,8 @@ typedef struct {
     bool (*picture)(void *of, const char *path, const Picture **out, const char **why);        // one of the worktree
     bool (*tile)(void *of, const char *name, LookTile *out, const char **why);
 } LookFrom;
+/// The fine tiles over a picture, from the picture that says which lies where; `metres`: how far that goes. False: it is no such picture.
+bool look_grain(const LookKit *k, const void *png, size_t n, float metres, float strength, GrainAt *out);
 /// What an ask says of a material, laid over what it is. False: a picture that could not be had.
 bool look_onto(Mem *m, const MatAsk *ask, const LookMat *was, const LookFrom *from, LookMat *out, const char **why);
 

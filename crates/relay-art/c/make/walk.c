@@ -113,8 +113,8 @@ static Shape solid(const Walk *w, const RSolid *s) {
             return (Shape){.is = SHAPE_SCULPT, .of = kept(w, &s->sculpt->of), .sculpt = NEW(w->m, Sculpt, o)};
         }
         case SOLID_FILE: return (Shape){.is = SHAPE_FILE, .file = {make_word(w->m, s->file.path), s->file.only.is ? make_word(w->m, s->file.only.v) : NULL}};
-        case SOLID_CLOTH: return (Shape){.is = SHAPE_CLOTH};
-        case SOLID_BODY: return (Shape){.is = SHAPE_BODY};
+        case SOLID_CLOTH: return (Shape){.is = SHAPE_CLOTH, .other = s->cloth};
+        case SOLID_BODY: return (Shape){.is = SHAPE_BODY, .other = s->body};
         case SOLID_OPENWORK: return (Shape){.is = SHAPE_OPENWORK, .other = s->openwork};
         case SOLID_MODEL: return model(w, s->model);
         default: give_up("a solid of a kind there is not");

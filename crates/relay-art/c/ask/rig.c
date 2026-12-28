@@ -40,7 +40,7 @@ static void sky(Set *s, V3 top, V3 horizon, V3 ground, float fall) {
     *s->world = ask_world(s->m, &e);
 }
 
-void ask_lights(Mem *m, const Rig *rig, V3 mid, float r, V3 back, Lamps *lamps, World *world) {
+void ask_lights(Mem *m, const RigAsk *rig, V3 mid, float r, V3 back, Lamps *lamps, World *world) {
     float own = to_radians(rig->turn), turn = hypotf(back.c[0], back.c[1]) < 1e-3f ? own : atan2f(back.c[0], -back.c[1]) + own;
     Set s = {.m = m, .mid = mid, .r = r, .s = sinf(turn), .c = cosf(turn), .k = rig->power, .lamps = lamps, .world = world};
     const char *p = rig->preset;

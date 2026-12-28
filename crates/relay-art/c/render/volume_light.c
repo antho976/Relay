@@ -268,8 +268,14 @@ static double more_in(const Cell4s *x, const Cell4s *y) {
     return sum;
 }
 static void cells_like(Mem *mem, Cell4s *to, const Cell4s *from) { SIZED(mem, *to, from->n); copy(to->p, from->p, from->n * sizeof(Cell4)); }
-void volume_light(Air *a, const RenderScene *s, const Eye *eye, const uint32_t size[2], const Rules *rules, uint32_t seed) {
+size_t haze_rounds(const Air *a) {
     enum { MOST = 28 };
+    float deep = 0.f;
+    if (a->hazy) deep = -logf(mostf(haze_lets(&a->haze, sub(a->haze.mid, v3(a->haze.reach, 0.f, 0.f)), v3(1.f, 0.f, 0.f), FLT_MAX), 1e-9f));
+    for (size_t i = 0; i < a->hung.n; i++) { const Puff *p = &a->hung.p[i].puff; deep = mostf(deep, p->thick * p->cloud->step * p->size * 40.f); }
+    return whole_of(leastf(3.f + 2.f * deep, (float)MOST));
+}
+void volume_light(Air *a, const RenderScene *s, const Eye *eye, const uint32_t size[2], const Rules *rules, uint32_t seed) {
     float fine = a->fine;
     // What the lamps give, all ways alike, and what each place sees all round it.
     uint32_t many = (uint32_t)whole_of(40.f * fine), some = (uint32_t)whole_of(10.f * fine);
@@ -298,10 +304,7 @@ void volume_light(Air *a, const RenderScene *s, const Eye *eye, const uint32_t s
         share(room->v.n, 16, a->threads, solve_some, &(Solve){a, s, rules, room, k ? HUNG(k) : NULL, o, seed, (uint32_t)k + 1, many, rays});
     }
     // Round and round: each place gets what the others threw on in the round before.
-    float deep = 0.f;
-    if (a->hazy) deep = -logf(mostf(haze_lets(&a->haze, sub(a->haze.mid, v3(a->haze.reach, 0.f, 0.f)), v3(1.f, 0.f, 0.f), FLT_MAX), 1e-9f));
-    for (size_t i = 0; i < a->hung.n; i++) { const Puff *p = &a->hung.p[i].puff; deep = mostf(deep, p->thick * p->cloud->step * p->size * 40.f); }
-    size_t rounds = whole_of(leastf(3.f + 2.f * deep, (float)MOST));
+    size_t rounds = haze_rounds(a);
     for (size_t k = !a->hazy; k < rooms; k++) {
         AirRoom *room = LAMPS(k);
         copy(room->v.p, AT(all, k).v.p, room->v.n * sizeof(Cell4));

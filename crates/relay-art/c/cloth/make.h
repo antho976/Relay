@@ -1,6 +1,7 @@
 // What is made of a cloth that lies: its two sides and its rim, cords, and what a tailor puts on a garment. What this part's files share.
 #pragma once
 #include "cloth/in.h"
+#include "cloth/rows.h"
 static const float PIF = 3.14159265358979323846264338327950288f, TAUF = 6.28318530717958647692528676655900577f;
 
 // ---- form.c: shapes of solid.h, whose names clash with recipe.h's
@@ -100,8 +101,6 @@ Why cloth_tied(Mem *m, const RWear *w, const ClothPattern *p, const Figure *f, d
 // ---- row.c: what is sewn on along an edge
 typedef struct { const ClothPattern *pattern; const Mesh *sheet; Floats half; float t; } RowOn;
 Why cloth_row(Mem *m, const ClothMake *a, const RowOn *on, Mesh *out);
-bool cloth_shape(Mem *m, Text name, D2s *out);             // an outline by name, from -1 to 1
-extern const char *const cloth_SHAPES[5];
 
 /// The band an apron is tied round the waist by, as a strip, for what is under it to be drawn in by. False: there is none.
 bool cloth_girt(Mem *m, const ClothPattern *p, const Figure *f, double t, V3s *at, Tris *tris);

@@ -589,7 +589,7 @@ static bool where_grows(Mem *m, Mem *own, Growing *a, const GroomWith *with, con
     const RGroomRecipe *r = a->r;
     const Figure *f = a->f, *bare = a->bare;
     int is = groom_coat_of(own, r, with->hide, f, coat, why);
-    if (is < 0) return false;
+    if (is < 0) { *why = rig_words(m, "%s", *why); return false; }        // out of what goes with this call
     if (is) a->coat = coat;
     const Words *names = f->named.n ? &f->named : &f->mats;
     a->slots = mesh_layer(&f->mesh, "named");
@@ -601,7 +601,7 @@ static bool where_grows(Mem *m, Mem *own, Growing *a, const GroomWith *with, con
     if (none && !a->coat && !r->on.is && !r->lines.n) { *why = rig_words(m, "%s grows on a head, and this body is made without one", a->kind); return false; }
     if (a->coat) a->head = groom_head_none(v3(0.f, 0.f, 0.f), coat_cm(a->coat));
     else if (none || !groom_head_of(own, f, bare, human, with, &a->head, why)) {
-        if (!r->on.is && !r->lines.n) return false;
+        if (!r->on.is && !r->lines.n) { if (!none) *why = rig_words(m, "%s", *why); return false; }
         Box3 b;
         if (!mesh_box(&f->mesh, &b)) b = (Box3){{{0.f, 0.f, 0.f}}, {{1.f, 1.f, 1.f}}};
         a->head = groom_head_none(v3((b.lo.c[0] + b.hi.c[0]) / 2.f, (b.lo.c[1] + b.hi.c[1]) / 2.f, b.hi.c[2]), withinf((b.hi.c[2] - b.lo.c[2]) / 170.f, 1e-3f, 0.05f));

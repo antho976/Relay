@@ -33,11 +33,68 @@ extern "C" {
     fn groom_tress(l: *const Lines) -> Tress;
     fn groom_places(m: M, g: *const CGroom, at: *mut List<V3>, up: *mut List<V3>);
     fn groom_painted(g: *mut CGroom, tones: List<V3>);
+    fn groom_near_write(s: *mut CShelf, g: *const Before);
+    fn groom_near_read(m: M, s: *const CShelf, of: *const Key, f: *const CFigure, threads: u32, out: *mut Before) -> bool;
+    fn groom_near_unpack(m: M, from: *const List<u8>, out: *mut *mut CGroom) -> bool;
+    fn groom_near_pack(m: M, to: *mut List<u8>, g: *const CGroom);
+    fn mkdtemp(t: *mut u8) -> *mut u8;
     fn groom_maps_with(m: M, had: *const CMaps, more: *const CMaps) -> *const CMaps;
     fn groom_maps_bare(m: M, all: *const CMaps, hairy: List<Text>) -> *const CMaps;
     fn groom_maps_mb(all: *const CMaps, hairy: List<Text>) -> f32;
 }
 fn some(a: Option<V3>, c: Some3) { assert_eq!(a.map(|v| v.map(b)), c.0.then(|| c.1.map(b))) }
+
+#[repr(C)] struct CShelf { dir: *const u8, worth: f64, cap: u64, since: u64 }
+/// Hair on the disk: what each program finds again of what it wrote down itself, on that body and on the other, and how many rooms back.
+fn shelved(kept: &[Arc<near::Grown>], ckept: &[Before], bodies: [(&Figure, &CFigure); 2], r: &mut Rng) -> usize {
+    let mut n = 0;
+    let mut at = format!("{}/target/grooms-XXXXXX\0", env!("CARGO_MANIFEST_DIR")).into_bytes();
+    assert!(!unsafe { mkdtemp(at.as_mut_ptr()) }.is_null());
+    let dir = std::path::PathBuf::from(std::str::from_utf8(&at[..at.len() - 1]).unwrap());
+    let (own, his) = (format!("{}/c\0", dir.display()), dir.join("rust"));
+    let mut s = CShelf { dir: own.as_ptr(), worth: 0., cap: 4 << 30, since: 0 };
+    let mut found = [0; 2];
+    let mut held = |s: &CShelf| for g in kept {
+        for (f, c) in bodies {
+            let (mut mem, mut b) = (Mem::new(), Before { of: [0; 32], near: [0; 32], groom: null() });
+            let m: M = &mut *mem;
+            let is = unsafe { groom_near_read(m, s, &g.of, c, 3, &mut b) };
+            let a = near::read(&his, g.of, f);
+            assert_eq!(a.is_some(), is, "{}: on the disk", g.groom.kind);
+            found[is as usize] += 1;
+            let Some(a) = a else { continue };
+            assert_eq!((a.of, a.near), (b.of, b.near));
+            n += super::grown::alike("off the disk", m, &a.groom, unsafe { &*b.groom });
+        }
+    };
+    held(&s);
+    for (g, c) in kept.iter().zip(ckept) { g.write(&his); unsafe { groom_near_write(&mut s, c) } }
+    held(&s);
+    // Other rooms it grew in since: five more, and it is known still; one more yet, and it is not.
+    for k in 0..6u8 {
+        for (g, c) in kept.iter().zip(ckept) {
+            near::Grown { of: g.of, near: [k; 32], groom: g.groom.clone() }.write(&his);
+            unsafe { groom_near_write(&mut s, &Before { near: [k; 32], ..*c }) }
+        }
+        if k > 3 { held(&s) }
+    }
+    // Bytes that are cut short or changed are no groom, or another; they are never read past their end.
+    let mut mem = Mem::new();
+    let (m, mut b, mut out): (M, _, _) = (&mut *mem, none::<u8>(), std::ptr::null_mut());
+    if let Some(c) = ckept.first() {
+        unsafe { groom_near_pack(m, &mut b, c.groom) };
+        for i in 0..60 {
+            let mut v = b.get().to_vec().into_boxed_slice().into_vec();
+            if i % 2 == 0 { v.truncate(r.below(v.len())); v.shrink_to_fit() } else { let k = if i % 4 == 1 { r.below(900.min(v.len() - 1)) } else { r.below(v.len() - 1) }; v[k] ^= 1 << r.below(8) }
+            let is = unsafe { groom_near_unpack(m, &List::of(&v), &mut out) };
+            assert!(i % 2 == 1 || !is, "one cut short");
+        }
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+    println!("on the disk: {} grooms, found {} times and {} times not", kept.len(), found[1], found[0]);
+    assert!(kept.is_empty() || found[0] > 0 && found[1] > 0);
+    n
+}
 
 /// A body's hair, known again on `other`, the same person in other clothes.
 pub fn known(body: &Body, other: &Body, all: &[GroomRecipe]) -> usize {
@@ -69,6 +126,7 @@ pub fn known(body: &Body, other: &Body, all: &[GroomRecipe]) -> usize {
         kept.push(Arc::new(grown));
         n += 5;
     }
+    n += shelved(&kept, &ckept, [(&body.f, &cf), (&other.f, &co)], &mut Rng(77));
     // Whichever is first of those that would grow so.
     for i in 0..kept.len() {
         for (f, c) in [(&body.f, &cf), (&other.f, &co)] {

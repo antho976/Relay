@@ -62,6 +62,7 @@ typedef struct {
     const PlumeKeep *keep;       // of smoke that was made before; or NULL
     unsigned threads;
     Stop stop;
+    void *shelf;                 // the GrainShelf that fine tiles are of, for the graphics card; or NULL
 } DrawKit;
 LIST(Print, Prints);
 typedef struct {
@@ -73,9 +74,9 @@ typedef struct {
     Prints film;                 // a film's pictures, when one was asked for; `print` is then its first
     Doc *report;
     Took took;
-} Drawn;
+} DrawOut;
 /// `world`: what the ask's own surroundings are, read, or NULL; `floor`: what a solid floor is made of, or NULL. `out->took` is closed by who asked.
-bool draw_ask(Mem *m, const DrawKit *kit, const Given *given, size_t n, const FxAsk *fx, size_t fxs, const Ask *ask, const World *world, const Material *floor, Drawn *out, const char **why);
+bool draw_ask(Mem *m, const DrawKit *kit, const Given *given, size_t n, const FxAsk *fx, size_t fxs, const Ask *ask, const World *world, const Material *floor, DrawOut *out, const char **why);
 double draw_round(float x, float by);
 bool draw_clip(Mem *m, const DrawKit *kit, const Given *g, const Ask *ask, int *clip, const char **why);
 

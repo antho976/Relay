@@ -1,0 +1,85 @@
+// The calls the daemon answers: one JSON object in, one out. src/service.rs with accept.rs, asked.rs, jobs.rs, now.rs, threads.rs, show.rs.
+// Every request names a worktree `root`; every path in it is resolved inside that root, and one that leads out is refused. Nothing is written
+// outside the root and the cache.
+//
+//   Service *s = service_open(&(ServiceSet){.shelf = dir});
+//   Tree *answer = service_handle(s, &mem, request, -1);
+//   service_close(s);
+//
+// Any number of calls at once, each from a thread of its own. What is not in C yet is one table (later.c), and its call says so.
+#pragma once
+#include "check/check.h"
+#include "query/query.h"
+
+typedef struct {
+    unsigned threads;                       // 0: what the machine, its cgroup and RELAY_ART_THREADS let a call have
+    const char *shelf;                      // where what took long is kept; NULL for nowhere
+    const char *const *worker;              // the program and its words that makes one asset (built/work.c); NULL: made here
+    size_t keep;                            // how many bytes of finished assets stay in memory between calls; 0: 256 MB
+    size_t (*left)(void);                   // how many bytes may still be taken (make_left); NULL: what the machine and its cgroups say
+} ServiceSet;
+typedef struct Service Service;
+Service *service_open(const ServiceSet *set);
+void service_close(Service *s);             // no call is at work any more
+/// `line`: the connection it came over, whose end ends it; -1 for none. The answer is of `m`, and so may be the request.
+Tree *service_handle(Service *s, Mem *m, const Tree *req, int line);
+Tree *service_fail(Mem *m, const char *how, ...) __attribute__((format(printf, 2, 3)));
+
+// ---- jobs.c: the calls that are being answered, and what is being made
+typedef struct ServiceJob ServiceJob;
+struct ServiceJob {
+    const char *of, *file, *root;           // `build a.star`; the recipe it is of; the folder it was asked from
+    double begun, gone;                     // gone: since when nobody waits for it; 0: somebody does
+    const char *why;                        // why it is to end though somebody waits
+    int line;
+    bool in;                                // it has its turn (service_room)
+    Mem *m;
+    ServiceJob *before, *after;
+};
+void service_begin(Service *s, ServiceJob *j, Mem *m, const Tree *req, int line);
+void service_end(Service *s, ServiceJob *j);
+/// Whether anybody waits for what `j` is at: to be asked wherever much is done bit by bit. NULL: it is no call of anyone's.
+bool service_goes_on(Service *s, const ServiceJob *j);
+/// Waits until there is memory for one more whole call beside those at work. False: nobody waits for it any more.
+bool service_room(Service *s, ServiceJob *j);
+bool service_is_work(const Tree *req);      // and not only a question to the daemon
+/// `what` is being made for the recipe `file`, until service_done.
+uint64_t service_doing(Service *s, const ServiceJob *j, const char *file, const char *what);
+void service_done(Service *s, uint64_t id);
+const char *service_now(Service *s, Mem *m, const char *file);          // of all when NULL; NULL: nothing is
+Tree *service_calls(Service *s, Mem *m);                                // all that are being answered, the oldest first
+Tree *service_others(Service *s, Mem *m, const char *root);             // those for other folders
+Tree *service_end_of(Service *s, Mem *m, const char *root, const char *why);
+void service_watch(Service *s);             // which connections are closed: to be asked every half second
+bool service_stuck(Service *s);             // there are calls, nobody waits for any, and they had ten seconds to end
+/// Why the program ends, the first heard; and that it does: every call ends where it next asks.
+void service_because(Service *s, const char *why);
+/// The first thing of that end: no call goes on, the graphics card gets no more work, what it is at is waited for and it is let go of. How it was
+/// left. Whoever comes second waits for the first.
+const char *service_rest(Service *s);
+void service_over(Service *s, void (*tell)(void *of, int line, const Tree *answer), void *of);
+void service_leave_soon(Service *s);
+bool service_leaving(Service *s);
+void service_stale(Service *s, bool is);    // the program was replaced on the disk
+bool service_is_stale(Service *s);
+/// What a call that was ended is answered. `why` NULL: nobody waited for it any more.
+Tree *service_ended(Mem *m, const char *why);
+const char *service_file_of(const Tree *req);                           // which recipe a request is of; NULL
+unsigned service_threads(Service *s);       // how many a call may have now
+uint64_t service_resident(void);            // what this program has in the machine's memory, in bytes
+double service_clock(void);                 // seconds, from some time on
+
+// ---- paths.c
+/// `rel` inside `root`, whatever leads out of it refused (`..`, a link). NULL, and `*wrong` is the answer.
+const char *service_inside(Mem *m, const char *root, Text rel, Tree **wrong);
+/// The folders a Relay session may write in, RELAY_ART_WRITE_ROOTS, for each request to carry; NULL for none said.
+Tree *service_write_roots(Mem *m);
+/// A whole file. Why not, or NULL; `text`: it has to be one.
+const char *service_read(Mem *m, const char *path, bool text, Bytes *out);
+const char *service_folder(Mem *m, const char *path);                   // it and all it lies in; why not, or NULL
+/// Written whole, then moved into place, its folder made first. Why not, or NULL.
+const char *service_write(Mem *m, const char *path, const void *p, size_t n);
+const char *service_unlike(Mem *m);         // no two are alike, of whatever program
+Text service_base64(Mem *m, const uint8_t *p, size_t n);
+const char *service_os(Mem *m, int e);      // `No such file or directory (os error 2)`
+const char *service_nearest(Mem *m, Text name, const char *const *names, size_t n);

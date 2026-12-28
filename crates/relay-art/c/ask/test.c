@@ -1,0 +1,345 @@
+// Asks for pictures by themselves, with no Rust round them, for the tools that find memory errors and threads that clash (check.sh).
+//   test words <n>    n asks of a picture, spoilt at random in their words, numbers and brackets: read, or refused with a reason
+//   test files <n>    n .glb files spoilt at random: read, or refused with a reason
+//   test jpegs <n>    n JPEG files, most of them spoilt: read, or refused with a reason
+//   test calls <n>    n whole asks of a small recipe, some spoilt, with one thread and with three: the same files, the same words
+//   test card <n>     the asks above that are a picture, each n times by a graphics card that is not there (gpu/fake.h): drawn, going wrong at
+//                     one of its calls and then drawn by the processor as if there were none, stopped in the middle, kept, and two at once
+// The real card is asked for nothing here.
+// run: words 6000
+// run: files 1500
+// run: jpegs 6000
+// run: calls 14
+// run: card 6
+// threads: calls 8
+// threads: card 1
+#include <dirent.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include "ask/call.h"
+#include "ask/thing.h"
+#include "gpu/fake.h"
+#include "view/folder.h"
+
+#define SAY(...) do { printf(__VA_ARGS__); exit(1); } while (0)
+static uint32_t next(uint32_t *s) { *s = *s * 1664525u + 1013904223u; return *s >> 8; }
+static uint64_t hashed(uint64_t h, const void *p, size_t n) { const uint8_t *b = p; for (size_t i = 0; i < n; i++) h = (h ^ b[i]) * 1099511628211u; return h; }
+
+static const char RECIPE[] =
+    "stone = tex.tile(\"T_Slab\", tex.like(\"stone\"), metres = 1, size = 64)\n"
+    "effect(\"Orb\", \"orb\", at=[0, 0, .3], size=.2)\neffect(\"Fire\", \"flame\", like=\"candle\", at=\"Wick\", size=.1)\n"
+    "a = Asset(\"SM_Block\")\na.add(solid.box((.3, .3, .3), at=(0, 0, .15)), \"Gold\")\na.add(solid.box((.05, .05, .1), at=(0, 0, .35)), \"Wick\")\na.done()\n"
+    "p = Asset(\"SM_Cup\")\np.add(solid.box((.1, .1, .12), at=(0, 0, .06)), \"Tin\")\np.texture({\"Tin\": tex.like(\"steel\")}, size = 64)\np.done()\n"
+    "render(\"near\", of=\"SM_Block\", size=[24, 16], samples=1, camera={\"on\": \"Wick\", \"near\": .2})\n";
+static const char *const ASKS[] = {
+    "{\"path\":\"a.star\",\"of\":\"SM_Block\",\"size\":20,\"samples\":1}",
+    "{\"path\":\"a.star\",\"of\":[\"SM_Block\",{\"of\":\"SM_Cup\",\"at\":[0.4,0,0],\"rot\":[0,20,0],\"mats\":{\"*\":{\"rough\":0.9,\"color\":\"#ff2200\"}}}],\"size\":[24,16],\"samples\":2,\"camera\":{\"turn\":40,\"tilt\":20,\"lens\":35},\"light\":\"night\"}",
+    "{\"path\":\"a.star\",\"name\":\"near\"}",
+    "{\"path\":\"a.star\",\"of\":\"SM_Cup\",\"size\":20,\"samples\":1,\"camera\":{\"on\":\"Tin\",\"near\":0.1},\"floor\":\"T_Slab\",\"bits\":16,\"out\":\"cup.png\"}",
+    "{\"path\":\"a.star\",\"of\":\"SM_Block\",\"effects\":[\"Fire\",{\"kind\":\"dust\",\"at\":[0,0,0.4],\"size\":0.2}],\"size\":20,\"samples\":1,\"glow\":true}",
+    "{\"path\":\"a.star\",\"of\":\"SM_Block\",\"size\":16,\"samples\":1,\"camera\":[{\"name\":\"a\",\"turn\":10},{\"name\":\"b\",\"from\":[1,1,1],\"to\":[0,0,0]}],\"background\":\"#203040\"}",
+    "{\"path\":\"a.star\",\"of\":\"SM_Block\",\"size\":16,\"samples\":1,\"light\":{\"preset\":\"night\",\"power\":2},\"lights\":[{\"ball\":[1,1,1],\"power\":20,\"color\":\"#ffeeaa\"}],\"mood\":\"crypt\",\"fog\":0.1}",
+    "{\"path\":\"a.star\",\"of\":\"SM_Block\",\"sheet\":{\"turns\":[0,90],\"cols\":2},\"size\":16,\"samples\":1}",
+    "{\"path\":\"a.star\",\"of\":\"SM_Cup\",\"size\":16,\"sizes\":[8,32],\"samples\":1}",
+    "{\"recipe\":\"a.star\",\"asset\":\"SM_Block\",\"size\":64,\"overlay\":\"parts\"}",
+    "{\"recipe\":\"a.star\",\"asset\":\"T_Slab\",\"size\":64}",
+    "{\"kind\":\"torch\",\"size\":128,\"frames\":2}",
+};
+enum { MANY = sizeof ASKS / sizeof *ASKS };
+/// An ask with one of its words, numbers or brackets put for another, or a byte that is anything.
+static Bytes spoilt(Mem *m, const char *a, uint32_t *s, uint32_t times) {
+    static const char *const ODD[] = {"null", "-1", "0", "1e300", "-1e-9", "\"x\"", "[]", "{}", "[0,0]", "true", "false", "99999999999", "0.5", "\"Gold\"", "[1,2,3]", "\"#12\"", "\"a.star\"", "[[1,2],3]", "{\"at\":4}", "\"\\u00e9\"", "\"\""};
+    Bytes b = {0};
+    bytes_put(m, &b, a, strlen(a));
+    for (; times; times--) {
+        size_t at = next(s) % b.n, to = at;
+        if (next(s) % 8 == 0) { b.p[at] = (uint8_t)next(s); continue; }
+        while (at && !strchr(":,[", b.p[at - 1])) at--;
+        while (to < b.n && !strchr(",]}", b.p[to])) to++;
+        const char *odd = SPOT(ODD, next(s) % (sizeof ODD / sizeof *ODD));
+        Bytes c = {0};
+        bytes_put(m, &c, b.p, at);
+        bytes_put(m, &c, odd, strlen(odd));
+        if (to > at) bytes_put(m, &c, b.p + to, b.n - to);
+        b = c;
+    }
+    return b;
+}
+static int words(int n) {
+    uint32_t s = 3;
+    int good = 0, bad = 0, none = 0;
+    uint64_t h = 1;
+    for (int i = 0; i < n; i++) {
+        Mem m;
+        mem_open(&m);
+        Star *star = star_open(&m, NULL);
+        // What a call says beside the picture is not of the ask.
+        const char *a_ = SPOT(ASKS, next(&s) % (MANY - 3)), *path = "{\"path\":\"a.star\",";
+        char own[1024];
+        snprintf(own, sizeof own, "{%s", a_ + strlen(path));
+        Bytes b = spoilt(&m, own, &s, (uint32_t)i % 4);
+        Json j;
+        JsonWrong w;
+        Ask a;
+        if (!json_read(&m, b.p, b.n, &j, &w)) none++;
+        else if (ask_read(star, &j, &a)) good++;
+        else {
+            const StarWrong *why = star_wrong(star);
+            if (!why || !why->why.n) SAY("refused without a reason: %.*s\n", (int)b.n, (const char *)b.p);
+            h = hashed(h, why->why.p, why->why.n);
+            bad++;
+        }
+        mem_close(&m);
+    }
+    printf("%d read, %d refused, %d no JSON, %016llx\n", good, bad, none, (unsigned long long)h);
+    return 0;
+}
+
+// Three small JPEG files of ImageMagick: 40x24 in one go at half size, 30x20 progressive with marks to begin again at, 20x20 of four inks.
+static const char *const JPEGS[] = {
+    "\xff\xd8\xff\xe0\x00\x10\x4a\x46\x49\x46\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00\xff\xdb\x00\x43\x00\x0d\x09\x0a\x0b\x0a\x08\x0d\x0b\x0a\x0b\x0e\x0e\x0d\x0f\x13\x20\x15\x13\x12\x12\x13\x27\x1c\x1e\x17\x20\x2e\x29\x31\x30\x2e\x29\x2d\x2c\x33\x3a\x4a\x3e\x33\x36\x46\x37\x2c\x2d\x40\x57\x41\x46\x4c\x4e\x52\x53\x52\x32\x3e\x5a\x61\x5a\x50\x60\x4a\x51\x52\x4f\xff\xdb\x00\x43\x01\x0e\x0e\x0e\x13\x11\x13\x26\x15\x15\x26\x4f\x35\x2d\x35\x4f\x4f\x4f\x4f\x4f\x4f\x4f\x4f\x4f\x4f\x4f\x4f\x4f\x4f\x4f\x4f\x4f\x4f\x4f\x4f\x4f\x4f\x4f\x4f\x4f\x4f\x4f\x4f\x4f\x4f\x4f\x4f\x4f\x4f\x4f\x4f\x4f\x4f\x4f\x4f\x4f\x4f\x4f\x4f\x4f\x4f\x4f\x4f\x4f\x4f\xff\xc0\x00\x11\x08\x00\x18\x00\x28\x03\x01\x22\x00\x02\x11\x01\x03\x11\x01\xff\xc4\x00\x19\x00\x01\x00\x03\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x04\x05\x01\x03\xff\xc4\x00\x21\x10\x00\x02\x02\x01\x04\x02\x03\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01\x02\x00\x11\x03\x04\x12\x21\x41\x51\x61\x22\x31\xa1\xff\xc4\x00\x18\x01\x00\x03\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x03\x06\x02\x04\xff\xc4\x00\x1f\x11\x00\x01\x03\x04\x03\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01\x00\x02\x11\x04\x05\x21\x31\x03\x13\x41\x51\xff\xda\x00\x0c\x03\x01\x00\x02\x11\x03\x11\x00\x3f\x00\xc7\xc3\x98\xe2\x04\xad\x38\x3f\x93\xb9\x35\xa8\xca\x55\x51\x77\x79\x99\x2b\xad\xd8\x4e\xdb\xa9\x16\xd6\x2e\x46\xe1\x4d\xfb\x9d\x06\xdd\x27\x22\x55\x23\x6e\x4c\x76\x27\x2a\xf2\x6a\x00\xaf\x8c\xbc\x72\xe2\xcb\x8a\x85\xa9\xeb\xc1\x98\x43\x3d\xf1\xb6\x7a\xae\x7b\x20\x59\x8d\x16\xc2\x04\x80\x9a\xca\xf6\xea\x55\xe7\x2a\xa4\x82\x36\xc4\xa2\xf9\x99\x9a\xae\x20\xea\x10\x76\x13\x1b\x70\x2a\x96\xe0\x72\x13\xd1\x91\x6a\x04\x92\x39\xeb\xd4\x44\xb6\xea\x67\xc5\x15\xe4\xa5\xb3\xfd\x55\x89\x24\x66\x26\x8d\x44\x40\x31\xb0\x70\xb3\xda\xf9\x99\x52\x0f\xc9\xb2\x38\x88\x89\x93\x4f\xc6\x76\x13\x9b\x53\xc8\x02\xff\xd9",
+    "\xff\xd8\xff\xe0\x00\x10\x4a\x46\x49\x46\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00\xff\xdb\x00\x43\x00\x14\x0e\x0f\x12\x0f\x0d\x14\x12\x10\x12\x17\x15\x14\x18\x1e\x32\x21\x1e\x1c\x1c\x1e\x3d\x2c\x2e\x24\x32\x49\x40\x4c\x4b\x47\x40\x46\x45\x50\x5a\x73\x62\x50\x55\x6d\x56\x45\x46\x64\x88\x65\x6d\x77\x7b\x81\x82\x81\x4e\x60\x8d\x97\x8c\x7d\x96\x73\x7e\x81\x7c\xff\xdb\x00\x43\x01\x15\x17\x17\x1e\x1a\x1e\x3b\x21\x21\x3b\x7c\x53\x46\x53\x7c\x7c\x7c\x7c\x7c\x7c\x7c\x7c\x7c\x7c\x7c\x7c\x7c\x7c\x7c\x7c\x7c\x7c\x7c\x7c\x7c\x7c\x7c\x7c\x7c\x7c\x7c\x7c\x7c\x7c\x7c\x7c\x7c\x7c\x7c\x7c\x7c\x7c\x7c\x7c\x7c\x7c\x7c\x7c\x7c\x7c\x7c\x7c\x7c\x7c\xff\xc2\x00\x11\x08\x00\x14\x00\x1e\x03\x01\x21\x00\x02\x11\x01\x03\x11\x01\xff\xc4\x00\x19\x00\x00\x02\x03\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x03\x01\x02\x04\x05\xff\xc4\x00\x17\x01\x01\x01\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01\x03\x02\x00\xff\xdd\x00\x04\x00\x02\xff\xda\x00\x0c\x03\x01\x00\x02\x10\x03\x10\x00\x00\x01\x49\x18\xd9\x86\x3f\xff\xd0\xd8\x62\x6e\xce\xbf\xff\xd1\xec\x1c\x4c\x0f\xff\xc4\x00\x1b\x10\x00\x01\x05\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01\x02\x10\x11\x12\x03\x13\xff\xda\x00\x08\x01\x01\x00\x01\x05\x02\xa3\x2a\x7f\xff\xd0\xc2\x99\x3f\xff\xd1\xf2\x13\x9d\x1f\xff\xd2\xc0\xe6\x1f\xff\xd3\x8f\xff\xd4\x8f\xff\xc4\x00\x19\x11\x00\x02\x03\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01\x02\x10\x11\x12\xff\xda\x00\x08\x01\x03\x01\x01\x3f\x01\xe5\x18\x7f\xff\xd0\x62\x89\xff\xd1\xaf\xff\xc4\x00\x17\x11\x00\x03\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x10\x11\x12\xff\xda\x00\x08\x01\x02\x01\x01\x3f\x01\x86\x4f\xff\xd0\x8b\xff\xd1\x5f\xff\xc4\x00\x17\x10\x01\x01\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x10\x00\x21\x31\xff\xda\x00\x08\x01\x01\x00\x06\x3f\x02\x3f\xff\xd0\xb6\xff\xd1\xe1\xff\xd2\x3f\xff\xd3\x3f\xff\xd4\x3f\xff\xc4\x00\x1b\x10\x01\x01\x00\x02\x03\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01\x00\x11\x31\x10\x21\x71\x81\xff\xda\x00\x08\x01\x01\x00\x01\x3f\x21\xea\x5f\x4b\xff\xd0\x80\x4f\xff\xd1\x43\xb9\x93\xab\xff\xd2\xf1\x30\xea\xff\xd3\xe3\xff\xd4\x93\x37\xff\xda\x00\x0c\x03\x01\x00\x02\x00\x03\x00\x00\x00\x10\xe9\xff\xd0\xe2\xff\xd1\x87\xff\xc4\x00\x19\x11\x00\x03\x01\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01\x11\x31\x41\x21\xff\xda\x00\x08\x01\x03\x01\x01\x3f\x10\x68\x74\x87\x9a\x7f\xff\xd0\xb4\xe1\xeb\x4f\xff\xd1\xe9\xd3\xff\xc4\x00\x18\x11\x00\x03\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01\x11\x21\x31\xff\xda\x00\x08\x01\x02\x01\x01\x3f\x10\xd2\x83\x87\x4f\xff\xd0\x55\xa3\x9d\x87\xff\xd1\x11\xff\xc4\x00\x1d\x10\x01\x00\x03\x00\x03\x00\x03\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01\x00\x11\x21\x31\x41\x61\x71\x81\xb1\xff\xda\x00\x08\x01\x01\x00\x01\x3f\x10\x6f\x23\xbf\x91\x57\x13\xe0\x4f\xff\xd0\x01\xeb\x76\x24\xaa\x59\xe4\xff\xd1\xe9\x9f\x46\x0e\x17\x27\xff\xd2\xaa\x61\xfb\x9d\x19\x73\xff\xd3\x70\x89\x7c\xcf\xff\xd4\x38\xa8\x38\x67\xff\xd9",
+    "\xff\xd8\xff\xee\x00\x0e\x41\x64\x6f\x62\x65\x00\x64\x00\x00\x00\x00\x02\xff\xdb\x00\x43\x00\x1b\x12\x14\x17\x14\x11\x1b\x17\x16\x17\x1e\x1c\x1b\x20\x28\x42\x2b\x28\x25\x25\x28\x51\x3a\x3d\x30\x42\x60\x55\x65\x64\x5f\x55\x5d\x5b\x6a\x78\x99\x81\x6a\x71\x90\x73\x5b\x5d\x85\xb5\x86\x90\x9e\xa3\xab\xad\xab\x67\x80\xbc\xc9\xba\xa6\xc7\x99\xa8\xab\xa4\xff\xdb\x00\x43\x01\x1c\x1e\x1e\x28\x23\x28\x4e\x2b\x2b\x4e\xa4\x6e\x5d\x6e\xa4\xa4\xa4\xa4\xa4\xa4\xa4\xa4\xa4\xa4\xa4\xa4\xa4\xa4\xa4\xa4\xa4\xa4\xa4\xa4\xa4\xa4\xa4\xa4\xa4\xa4\xa4\xa4\xa4\xa4\xa4\xa4\xa4\xa4\xa4\xa4\xa4\xa4\xa4\xa4\xa4\xa4\xa4\xa4\xa4\xa4\xa4\xa4\xa4\xa4\xff\xc0\x00\x14\x08\x00\x14\x00\x14\x04\x01\x12\x00\x02\x11\x01\x03\x11\x01\x04\x11\x00\xff\xc4\x00\x19\x00\x00\x03\x01\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x03\x04\x05\x01\x02\xff\xc4\x00\x23\x10\x00\x02\x02\x00\x04\x07\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01\x02\x11\x03\x21\x31\x41\x04\x05\x12\x14\x22\x51\x61\x91\xff\xc4\x00\x17\x01\x01\x01\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x03\x04\x02\x00\xff\xc4\x00\x1d\x11\x00\x03\x00\x02\x02\x03\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01\x02\x11\x31\x03\x04\x12\x13\x32\xff\xda\x00\x0e\x04\x01\x00\x02\x11\x03\x11\x04\x00\x00\x3f\x00\xc7\xee\x31\x26\xaa\x2e\x98\x8b\xfb\x9f\xc2\xa7\x4f\x19\x29\x5c\x97\xa6\xcb\xe7\xcb\x5e\x1c\x15\xb9\x49\x69\x49\xe8\x39\xe3\xcb\x49\xd3\x92\xdc\x52\x4a\xbc\x9e\x7e\xc2\xf7\xd2\xf9\x6f\x07\x79\x36\x23\xb1\xb7\x93\x92\x57\xb9\x5e\x1f\x12\xdc\x6c\x8f\xa9\xed\x27\xfa\x6d\x76\x28\x49\xe6\xa4\x8a\x17\x06\xd2\xf2\x87\x53\xf6\x81\x45\x55\xdb\xd0\x09\xb2\xc9\x11\xab\xb9\xcc\x3d\x00\x69\xd0\x90\x14\x78\x94\x9a\x93\x40\x16\x8c\x02\x3f\xff\xd9",
+};
+static int jpegs(int n) {
+    static const size_t LONG[] = {463, 746, 423};
+    uint32_t s = 13;
+    int good = 0;
+    uint64_t h = 1;
+    for (int i = 0; i < n; i++) {
+        Mem m;
+        mem_open(&m);
+        size_t which = (size_t)i % 3, len_ = LONG[which];
+        // Of just its length, so that a read past its end is seen.
+        Bytes b = {0};
+        Picture p;
+        const char *why = NULL;
+        SIZED(&m, b, len_);
+        copy(b.p, JPEGS[which], len_);
+        for (int t = i / 3 % 4; t; t--) { size_t at = next(&s) % len_; b.p[at] = (uint8_t)next(&s); }
+        if (i % 7 == 6) len_ = next(&s) % len_;
+        uint8_t *own = malloc(len_ ? len_ : 1);
+        if (!own) SAY("no memory\n");
+        copy(own, b.p, len_);
+        if (look_picture(&m, own, len_, &p, &why)) { good++; h = hashed(h, p.px, p.wide * p.high * 4); }
+        else if (i < 3 || !why || !*why) SAY("%d: %s\n", i, why ? why : "refused without a reason");
+        else h = hashed(h, why, strlen(why));
+        free(own);
+        mem_close(&m);
+    }
+    printf("%d of %d read, %016llx\n", good, n, (unsigned long long)h);
+    return 0;
+}
+typedef struct { MakeTool *t; AskMaker maker; } Maker;
+static Maker maker(unsigned threads) { MakeTool *t = make_open(&(MakeSet){.threads = threads}); return (Maker){t, ask_maker(t)}; }
+static int files(int n) {
+    Mem m;
+    mem_open(&m);
+    Maker k = maker(2);
+    const RRecipe *r;
+    AskWrong w;
+    Bytes glb[2];
+    uint32_t s = 5;
+    int good = 0;
+    uint64_t h = 1;
+    if (!k.maker.recipe(k.maker.of, &m, "a.star", RECIPE, sizeof RECIPE - 1, &r, &w)) SAY("%s\n", w.message);
+    for (size_t i = 0; i < 2; i++) if (!k.maker.asset(k.maker.of, &m, &r->assets.p[i], i ? "SM_Cup" : "SM_Block", 0, &glb[i], NULL, &w)) SAY("%s\n", w.message);
+    for (int i = 0; i < n; i++) {
+        Mem o;
+        mem_open(&o);
+        const Bytes *was = &glb[i % 2];
+        Bytes b = {0};
+        DrawModel a;
+        Look look;
+        Notes notes = {0};
+        const char *why = NULL;
+        bytes_put(&o, &b, was->p, was->n);
+        // Most often in its words, which are at its beginning.
+        for (uint32_t t = (uint32_t)i % 5; t; t--) AT(b, next(&s) % (next(&s) % 4 ? 1500 : b.n)) = (uint8_t)(next(&s) % 3 ? '0' + next(&s) % 10 : next(&s));
+        if (i % 7 == 6) b.n = next(&s) % b.n;
+        if (viewed_read(&o, b.p, b.n, "x", &a, &look, &notes, &why)) { good++; h = hashed(h, a.mesh.at.p, a.mesh.at.n * 12); }
+        else if (!why || !*why) SAY("refused without a reason\n");
+        else h = hashed(h, why, strlen(why));
+        mem_close(&o);
+    }
+    make_close(k.t);
+    mem_close(&m);
+    printf("%d of %d read, %016llx\n", good, n, (unsigned long long)h);
+    return 0;
+}
+
+/// Every file of a folder of ours, as one number; or gone, and the folder with them.
+static uint64_t folder(const char *path, bool gone) {
+    uint64_t h = 0;
+    DIR *d = opendir(path);
+    if (!d) return 0;
+    for (struct dirent *e; (e = readdir(d));) {
+        char at[4096];
+        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..") || snprintf(at, sizeof at, "%s/%s", path, e->d_name) >= (int)sizeof at) continue;
+        if (e->d_type == DT_DIR) { h += folder(at, gone); continue; }
+        if (gone) { unlink(at); continue; }
+        // How long it took is said in what is kept of an ask.
+        FILE *f = strstr(at, ".last.json") ? NULL : fopen(at, "rb");
+        if (!f) continue;
+        uint64_t one = hashed(7, e->d_name, strlen(e->d_name));
+        uint8_t b[4096];
+        for (size_t n; (n = fread(b, 1, sizeof b, f)) > 0;) one = hashed(one, b, n);
+        fclose(f);
+        h += one;
+    }
+    closedir(d);
+    if (gone) rmdir(path);
+    return h;
+}
+static uint64_t asked_(const char *root, unsigned threads, const Bytes *ask, size_t which, bool *good) {
+    Mem m;
+    mem_open(&m);
+    Maker k = maker(threads);
+    AskTool t = {.root = root, .maker = &k.maker, .threads = threads};
+    Json j;
+    JsonWrong w;
+    uint64_t h = 1;
+    *good = false;
+    if (json_read(&m, ask->p, ask->n, &j, &w) && j.kind == JSON_OBJECT) {
+        Doc *d = which == MANY - 1 ? ask_smoke(&m, &t, &j) : which >= MANY - 3 ? ask_viewing(&m, &t, &j) : ask_render(&m, &t, &j);
+        *good = !stuff_doc_is(stuff_doc_get(d, "ok"), JSON_FALSE);
+        if (!*good) { const Doc *why = stuff_doc_get(stuff_doc_get(d, "error"), "message"); if (!why || !why->n) SAY("refused without a reason\n"); h = hashed(h, why->text, why->n); if (getenv("SAID")) printf("%.*s\n", (int)why->n, why->text); }
+    }
+    make_close(k.t);
+    mem_close(&m);
+    return h;
+}
+static int calls(int n) {
+    char dir[2][32] = {"/tmp/art-ask-XXXXXX", "/tmp/art-ask-XXXXXX"};
+    uint32_t s = 11;
+    int good = 0;
+    uint64_t h = 1;
+    for (int i = 0; i < 2; i++) {
+        char at[64];
+        if (!mkdtemp(dir[i]) || snprintf(at, sizeof at, "%s/a.star", dir[i]) >= (int)sizeof at) SAY("no folder to be had\n");
+        FILE *f = fopen(at, "wb");
+        if (!f || fwrite(RECIPE, 1, sizeof RECIPE - 1, f) != sizeof RECIPE - 1 || fclose(f)) SAY("no file to be had\n");
+    }
+    for (int i = 0; i < n; i++) {
+        Mem m;
+        mem_open(&m);
+        size_t which = (size_t)i % MANY;
+        Bytes b = spoilt(&m, ASKS[which], &s, (uint32_t)i / MANY % 3);
+        // One that is spoilt may ask for a picture that takes an hour.
+        const char *big = "99999999999";
+        bool one, two;
+        if (i >= MANY && (memmem(b.p, b.n, big, strlen(big)) || memmem(b.p, b.n, "1e300", 5))) { mem_close(&m); continue; }
+        uint64_t x = asked_(dir[0], 1, &b, which, &one), y = asked_(dir[1], 3, &b, which, &two);
+        if (x != y || one != two) SAY("three threads say another thing of %.*s\n", (int)b.n, (const char *)b.p);
+        good += one;
+        h = (h ^ x) * 1099511628211u;
+        mem_close(&m);
+    }
+    uint64_t a = folder(dir[0], false), b = folder(dir[1], false);
+    folder(dir[0], true);
+    folder(dir[1], true);
+    if (a != b) SAY("three threads make other files\n");
+    printf("%d of %d asks answered, %016llx %016llx\n", good, n, (unsigned long long)h, (unsigned long long)a);
+    return 0;
+}
+
+// ---- with a card
+/// So many times it is asked whether to stop until it is.
+typedef struct { pthread_mutex_t lock; long left; } Patience;
+static bool ends(void *of) { Patience *p = of; pthread_mutex_lock(&p->lock); bool is = p->left-- <= 0; pthread_mutex_unlock(&p->lock); return is; }
+typedef struct { const char *root; const char *ask; bool fresh, by_hand; Patience *stop; char who[300]; bool good, cached; uint64_t h; } Shown;
+static void *shown(void *of) {
+    Shown *o = of;
+    Mem m;
+    mem_open(&m);
+    Maker k = maker(2);
+    AskTool t = {.root = o->root, .maker = &k.maker, .threads = 2};
+    if (o->stop) t.stop = (Stop){ends, o->stop};
+    const char *ask = ask_say(&m, "{%s%.*s%s}", o->by_hand ? "\"gpu\":false," : "", (int)strlen(o->ask) - 2, o->ask + 1, o->fresh ? ",\"fresh\":true" : "");
+    Json j;
+    JsonWrong w;
+    if (!json_read(&m, ask, strlen(ask), &j, &w)) SAY("%s: %s\n", ask, w.why);
+    Doc *d = ask_render(&m, &t, &j);
+    o->good = !stuff_doc_is(stuff_doc_get(d, "ok"), JSON_FALSE);
+    const Doc *all = stuff_doc_get(d, "pictures"), *one = all ? all->of.p[0].is : d, *who = stuff_doc_get(one, "drawn_by");
+    // Of several the one that the card drew, if there is any.
+    for (size_t i = 0; all && i < all->of.n && who; i++) { const Doc *x = stuff_doc_get(all->of.p[i].is, "drawn_by"); if (x && x->n && x->text[0] == 'g') who = x; }
+    o->cached = stuff_doc_is(stuff_doc_get(one, "cached"), JSON_TRUE);
+    snprintf(o->who, sizeof o->who, "%.*s", who ? (int)who->n : 0, who ? who->text : "");
+    make_close(k.t);
+    mem_close(&m);
+    return NULL;
+}
+static bool begins(const char *a, const char *b) { return !strncmp(a, b, strlen(b)); }
+static void with_card(int n) {
+    enum { PICTURES = 9 };
+    static const VkResult how[3] = {VK_ERROR_OUT_OF_DEVICE_MEMORY, VK_ERROR_DEVICE_LOST, VK_TIMEOUT};
+    char dir[] = "/tmp/art-ask-XXXXXX", at[64];
+    uint32_t s = 21;
+    int wrong = 0, stopped = 0;
+    if (!mkdtemp(dir)) SAY("no folder to be had\n");
+    for (int i = 0; i < PICTURES; i++) {
+        snprintf(at, sizeof at, "%s/%d", dir, i);
+        char star[80];
+        if (mkdir(at, 0777) || snprintf(star, sizeof star, "%s/a.star", at) < 0) SAY("no folder to be had\n");
+        FILE *f = fopen(star, "wb");
+        if (!f || fwrite(RECIPE, 1, sizeof RECIPE - 1, f) != sizeof RECIPE - 1 || fclose(f)) SAY("no file to be had\n");
+        Shown a = {.root = at, .ask = ASKS[i], .fresh = true, .by_hand = true}, b = {.root = at, .ask = ASKS[i], .fresh = true};
+        open_fake(NOTHING, -1, VK_SUCCESS);
+        shown(&a);
+        const uint64_t plain = folder(at, false);
+        if (!a.good || strcmp(a.who, "processor") || fake.calls) SAY("%s: gpu=false is drawn by %s\n", ASKS[i], a.who);
+        // What the processor drew is good for one who did not ask for it, and the card's not for one who wants none.
+        a.fresh = a.by_hand = false; shown(&a);
+        if (!a.cached || strcmp(a.who, "processor")) SAY("%s: the processor's is not taken\n", ASKS[i]);
+        fake.want = 50;
+        shown(&b);
+        const long calls = fake.calls;
+        if (!b.good || strcmp(b.who, "graphics card")) SAY("%s: with a card it is drawn by %s\n", ASKS[i], b.who);
+        a.by_hand = false; shown(&a);
+        if (!a.cached || strcmp(a.who, "graphics card")) SAY("%s: the card's is not taken\n", ASKS[i]);
+        a.by_hand = true; shown(&a);
+        if (a.cached || strcmp(a.who, "processor") || folder(at, false) != plain) SAY("%s: the processor does not draw it anew\n", ASKS[i]);
+        nothing_left();
+        open_fake(NO_CARD, -1, VK_SUCCESS);
+        shown(&b);
+        if (!b.good || !begins(b.who, "processor: there is no graphics card") || folder(at, false) != plain) SAY("%s: with no card it is drawn by %s\n", ASKS[i], b.who);
+        nothing_left();
+        for (int k = 0; k < n; k++) {
+            open_fake(NOTHING, next(&s) % calls, how[k % 3]);
+            fake.want = 50;
+            shown(&b);
+            if (!b.good || (!begins(b.who, "graphics card") && !begins(b.who, "processor: "))) SAY("%s: a card that goes wrong: %s\n", ASKS[i], b.who);
+            if (begins(b.who, "processor: ") && ++wrong && folder(at, false) != plain) SAY("%s: the processor draws it otherwise after a card that went wrong\n", ASKS[i]);
+            nothing_left();
+            open_fake(NOTHING, -1, VK_SUCCESS);
+            fake.want = 50;
+            Patience p = {PTHREAD_MUTEX_INITIALIZER, next(&s) % 40};
+            Shown c = {.root = at, .ask = ASKS[i], .fresh = true, .stop = &p};
+            shown(&c);
+            stopped += !c.good;
+            nothing_left();
+        }
+        // Side by side, over one card.
+        open_fake(NOTHING, -1, VK_SUCCESS);
+        fake.want = 50;
+        pthread_t t[2];
+        Shown two[2] = {b, b};
+        for (int k = 0; k < 2; k++) { two[k].ask = ASKS[(i + k) % PICTURES]; if (pthread_create(&t[k], NULL, shown, &two[k])) SAY("no thread\n"); }
+        for (int k = 0; k < 2; k++) { pthread_join(t[k], NULL); if (!two[k].good || strcmp(two[k].who, "graphics card")) SAY("%s: beside another it is drawn by %s\n", two[k].ask, two[k].who); }
+        nothing_left();
+    }
+    folder(dir, true);
+    if (n > 3 && (!wrong || !stopped)) SAY("%d went wrong, %d were stopped\n", wrong, stopped);
+    if (getenv("SAY")) fprintf(stderr, "%d of %d went to the processor, %d were stopped\n", wrong, n * PICTURES, stopped);        // by how fast it went
+    printf("%d pictures: the card, one that goes wrong, none, and two at once\n", PICTURES);
+}
+int main(int argc, char **argv) {
+    if (argc < 3) return 2;
+    int n = atoi(argv[2]);
+    if (!strcmp(argv[1], "card")) { unsetenv("RELAY_ART_GPU"); with_card(n); return 0; }
+    setenv("RELAY_ART_GPU", "0", 1);
+    return !strcmp(argv[1], "words") ? words(n) : !strcmp(argv[1], "jpegs") ? jpegs(n) : !strcmp(argv[1], "files") ? files(n) : !strcmp(argv[1], "calls") ? calls(n) : 2;
+}

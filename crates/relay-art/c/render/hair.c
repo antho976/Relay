@@ -23,6 +23,7 @@
 #define LOST .045f
 #define BACK .9f
 enum { DARKS = 40, SLANTS = 12 };
+_Static_assert(DARKS * SLANTS == HAIR_SPREADS, "as many as are told of");
 
 /// A whole power as the Rust's `powi` comes by it.
 static inline float power(float x, int n) { float o = 1.f; for (;; x *= x) { if (n & 1) o *= x; n >>= 1; if (!n) return o; } }

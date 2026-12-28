@@ -37,6 +37,7 @@ struct MakeTool {
     Fonts fonts;
     MakeTurns turns;
     WorldKept grown;                     // the lands and castles asked for last, whose parts are asked for one by one
+    void *levels;                        // the last levels (level/made.h)
     // Shown each asset as it is finished, before its files are written; NULL for nobody. By several threads at once, one asset each; the mesh
     // is there only for the call. With it nothing is taken from the shelf, as only files lie there.
     void (*seen)(void *of, const Mesh *finished, const RAssetRecipe *a);
@@ -49,13 +50,24 @@ Shape make_shape(Mem *m, const RShape *s, const StuffKit *kit);
 
 // ---- needs.c: what those ask of the parts above them
 /// A model that was read, by the name a recipe has for it.
-typedef struct { Text path; RecipeKey key; Mesh mesh; const char *const *mats; size_t n; } MakeRead;
+typedef struct { Text path; RecipeKey key; Mesh mesh; const char *const *mats; size_t n; Bytes bytes; const char *name; } MakeRead;       // name: the file's own, for a body in it
 LIST(MakeRead, MakeReads);
-struct MakeCrafts;
-typedef struct { MakeTool *tool; Mem mem; struct MakeCrafts *crafts; ModelNeeds model; struct SculptNeeds sculpt; MakeReads files; Makers by; } MakeNeeds;
+struct MakeCrafts; struct FigCloths; struct MakeCloth;
+typedef struct { MakeTool *tool; Mem mem; struct MakeCrafts *crafts; struct MakeCloth *cloth; ModelNeeds model; struct SculptNeeds sculpt; MakeReads files; Makers by; } MakeNeeds;
 /// `n` stays where it is as long as anything is made by it.
 void make_needs(MakeNeeds *n, MakeTool *t, unsigned threads);
 void make_needs_done(MakeNeeds *n);
+WorldNeeds make_world(MakeNeeds *n, unsigned threads);           // what a world grown for it asks
+/// Cloth, and bodies it falls on, for `said`'s assets and figures (figure.c); not before `n` has its files.
+void make_cloths(MakeNeeds *n, const CallStore *said);
+void make_cloths_done(MakeNeeds *n);
+/// What `texture(high=)` lays over a figure, one mesh of all of it (asset.c). `names`: the slots, those of `mats` first.
+Why make_high(MakeTool *t, Mem *m, MakeNeeds *needs, const char *name, const RTexture *tex, const Words *mats, double sharp, Mesh *out, Words *names, RSpan *at);
+/// A hat, made to the head of the body it is for.
+Why make_hat(MakeNeeds *n, Mem *m, const RHat *h, unsigned threads, Mesh *out);
+/// One more file; false with what is wrong where another of that name is another.
+bool make_put(Mem *m, MakeFiles *out, const MakeFile *f, MakeWrong *wrong);
+Why make_cloth(MakeNeeds *n, Mem *m, const Shape *s, Mesh *out);
 
 // ---- files.c: the models a recipe reads, from under `root` alone
 Why make_files(Mem *m, const char *root, const RTextSpans *files, MakeReads *out, RSpan *at);
@@ -70,6 +82,8 @@ void make_vehicles(Star *s);
 void make_water(Star *s, const RWater *told, Text name, bool falls, RSpan span);
 bool make_made(Star *s, RSpan *at, Text *why);
 StuffGuess make_guess(void *of, Text name);                      // src/render/material.rs, `by_name`
+float make_guess_soft(Text name);                               // how far light goes in it, metres: skin
+bool make_guess_water(Text name);                               // whether the glass of that name bends light as water does
 
 // ---- sheet.c: a.texture(..) as what paints has it
 Sheet make_sheet(Mem *m, const RTexture *t, const StuffKit *kit);
@@ -85,4 +99,9 @@ void make_keep(Mem *m, Shelf *s, const ShelfKey *key, const MakeFiles *files);
 double make_now(void);                   // seconds since something (room.c)
 
 // ---- asset.c
+/// One as it was built, for what hangs on a figure or is let go. All of `m`.
+typedef struct { Mesh mesh; Words mats; V3 at; } MakePiece;
+LIST(MakePiece, MakePieces);
+typedef struct { Mesh mesh; Words mats; MakePieces pieces; bool painted; Maps maps; RStuffs worn; } MakeBuilt;
+Why make_built(MakeTool *t, Mem *m, const RAssetRecipe *a, MakeNeeds *needs, MakeBuilt *out, RSpan *at);
 Why make_asset(MakeTool *t, Mem *m, const RAssetRecipe *a, MakeNeeds *needs, MakeFiles *out, RSpan *at);

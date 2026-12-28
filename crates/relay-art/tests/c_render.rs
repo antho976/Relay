@@ -4,6 +4,8 @@
 #[path = "c_render/c.rs"]
 #[macro_use]
 mod c;
+#[path = "c_gpu/lists.rs"]
+mod lists;
 #[path = "c_render/parts.rs"]
 mod parts;
 

@@ -553,3 +553,36 @@ V3 fx_share(const FxGlows *g, V3 o, V3 d, float far, const float *odds, float pd
     }
     return out;
 }
+
+GpuGlows *fx_told(Mem *mem, const FxGlows *g) {
+    GpuGlows *o = one_of(mem, sizeof *o);
+    LIST(GpuLine, Lines); LIST(GpuNode, Knots); LIST(GpuBall, Balls); LIST(GpuMist, Mists); LIST(GpuCast, Lit); LIST(GpuChar, Chars);
+    Lines lines = {0}; Knots nodes = {0}; Balls balls = {0}; Mists mists = {0}; Lit casts = {0}; Chars chars = {0};
+    SIZED(mem, lines, g->lines.n);
+    for (size_t i = 0; i < lines.n; i++) { const FxLine *l = &AT(g->lines, i); lines.p[i] = (GpuLine){{l->at[0], l->at[1]}, {l->r[0], l->r[1]}, {l->c[0], l->c[1]}, l->dot, l->hides}; }
+    SIZED(mem, nodes, g->tree.nodes.n);
+    for (size_t i = 0; i < nodes.n; i++) { const Node *n = &AT(g->tree.nodes, i); nodes.p[i] = (GpuNode){n->lo, n->hi, n->from, n->many}; }
+    for (size_t i = 0; i < g->balls.n; i++) {
+        const FxBall *b = &AT(g->balls, i);
+        GpuBall a = {.at = b->at, .goes = AT(g->by, i), .r = b->r, .reach = b->reach, .by = b->by};
+        if (!fx_orb_told(b, &a) && !fx_ring_told(mem, b, &a) && !fx_bed_told(b, &a) && !fx_flame_told(b, &a)) return NULL;
+        PUSH(mem, balls, a);
+    }
+    for (size_t i = 0; i < g->mists.n; i++) {
+        const FxMist *m = &AT(g->mists, i);
+        PUSH(mem, mists, (GpuMist){m->lo, m->step, {m->n[0], m->n[1], m->n[2]}, m->heat.p, m->heat.n, {m->ramp[0], m->ramp[1], m->ramp[2]}, m->glow});
+    }
+    for (size_t i = 0; i < g->casts.n; i++) {
+        const Cast *c = &AT(g->casts, i);
+        Ids words = flame_words(mem, c->flame);
+        PUSH(mem, casts, (GpuCast){c->light, words.p, words.n, c->lo, c->wide, {c->n[0], c->n[1], c->n[2]}, c->burns.p, c->burns.n});
+    }
+    for (size_t i = 0; i < g->chars.n; i++) {
+        const FxChar *c = &AT(g->chars, i);
+        PUSH(mem, chars, (GpuChar){c->foot, c->round, c->high, c->block, c->seed, c->breath, {c->ramp[0], c->ramp[1], c->ramp[2]}, c->by});
+    }
+    *o = (GpuGlows){.lines = lines.p, .many = g->many, .moments = g->moments, .nodes = nodes.p, .n_nodes = nodes.n, .order = g->tree.order.p, .n_order = g->tree.order.n, .balls = balls.p, .n_balls = balls.n,
+        .mists = mists.p, .n_mists = mists.n, .casts = casts.p, .n_casts = casts.n, .chars = chars.p, .n_chars = chars.n, .lo = g->lo, .hi = g->hi};
+    fx_tiles(o->tiles);
+    return o;
+}

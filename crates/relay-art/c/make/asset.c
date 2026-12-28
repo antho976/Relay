@@ -12,6 +12,7 @@ typedef struct {
     const char *name;
     Shapes shapes;                          // of its parts, as they are made
     unsigned threads;
+    MakeBuilt *built;                       // where it goes when it is no files that are wanted
 } Making;
 /// What went wrong with each of several things done side by side: the first by its place is told.
 typedef struct { Why why; RSpan at; } Fault;
@@ -189,6 +190,13 @@ static const Fault *detailed(const Making *w, const MeshRefs *parts, const RText
     return NULL;
 }
 
+Why make_high(MakeTool *t, Mem *m, MakeNeeds *needs, const char *name, const RTexture *tex, const Words *mats, double sharp, Mesh *out, Words *names, RSpan *at) {
+    const Making w = {.t = t, .m = m, .by = &needs->by, .threads = needs->by.threads, .name = name, .mats = *mats}; const MeshRefs none = {0};
+    const Fault *bad = detailed(&w, &none, tex, sharp, out, names);
+    if (bad) *at = bad->at;
+    return bad ? bad->why : NULL;
+}
+
 // ---- files
 static void file(Mem *m, MakeFiles *out, const char *name, Bytes b) { MakeFile f = {name, b}; PUSH(m, *out, f); }
 /// Pictures beside a model go by the name of its material; two models may share them, if they are the same.
@@ -274,13 +282,14 @@ static Why lods(const Making *w, Mem *m, const MeshRefs *parts, const Finish *do
 }
 
 // ---- broken
-typedef struct { const Making *w; Mem *m; const Meshes *pieces; const Words *mats; Done done; bool painted; const RStuffs *worn; MakeFile *out; Faults *wrong; } Pieces;
+typedef struct { const Making *w; Mem *m; const Meshes *pieces; const V3s *middles; const Words *mats; Done done; bool painted; const RStuffs *worn; MakeFile *out; Faults *wrong; } Pieces;
 static void piece_some(void *of, size_t from, size_t to) {
     Pieces *p = of;
     for (size_t i = from; i < to; i++) {
         const char *name = make_say(p->m, "%s_S%02zu", p->w->name, i);
         Finished f = finish_asset(p->w->m, name, &AT(*p->pieces, i), &p->done, NULL, 0, p->w->t->hollows, p->w->threads);
         if (p->painted) untinted(p->w->m, &f.mesh);
+        if (p->w->built) { AT(p->w->built->pieces, i) = (MakePiece){f.mesh, *p->mats, AT(*p->middles, i)}; continue; }
         Why why = NULL;
         p->out[i] = (MakeFile){make_say(p->m, "%s.glb", name), {0}};
         p->out[i].b = make_glb(p->m, name, &f.mesh, *p->mats, &f.collision, NULL, p->worn, &why);
@@ -314,12 +323,14 @@ static Why shattered(const Making *w, Mem *m, const MeshRefs *was, const Finish 
     Faults wrong = {0};
     SIZED(m, all, pieces.n);
     SIZED(w->m, wrong, pieces.n);
+    FILL(wrong, ((Fault){0}));
     Done d = done->as;
     d.collide = COLLIDE_HULL;
-    Pieces job = {w, m, &pieces, &mats, d, painted, worn, all.p, &wrong};
+    if (w->built) SIZED(w->m, w->built->pieces, pieces.n);
+    Pieces job = {w, m, &pieces, &middles, &mats, d, painted, worn, all.p, &wrong};
     share(pieces.n, 1, w->threads, piece_some, &job);
     if (first(&wrong)) return first(&wrong)->why;
-    for (size_t i = 0; i < all.n; i++) PUSH(m, *out, all.p[i]);
+    for (size_t i = 0; i < all.n && !w->built; i++) PUSH(m, *out, all.p[i]);
     return NULL;
 }
 
@@ -413,24 +424,43 @@ static Fault made(const Making *w, Mem *m, MakeFiles *out) {
     else { Mesh one = join(w->m, &parts); f = finish_asset(w->m, w->name, &one, &done.as, hulls.p, hulls.n, w->t->hollows, w->threads); }
     if (w->t->seen) w->t->seen(w->t->seen_of, &f.mesh, a);
     Why why = NULL;
+    if (w->built) {
+        *w->built = (MakeBuilt){.mesh = f.mesh, .mats = mats, .painted = a->texture != NULL, .maps = maps, .worn = worn};
+        if (done.shatter) why = shattered(w, m, &parts, &done, &f, &mats, a->texture != NULL, &worn, out);
+        return (Fault){why, a->span};
+    }
     Bytes b = make_glb(m, w->name, &f.mesh, mats, &f.collision, a->texture ? &maps : NULL, &worn, &why);
     if (!why) { file(m, out, make_say(m, "%s.glb", w->name), b); why = lods(w, m, &parts, &done, &f, &mats, a->texture != NULL, &worn, out); }
     if (!why && a->texture) why = pictures(w, m, &maps, out);
     if (!why && done.shatter) why = shattered(w, m, &parts, &done, &f, &mats, a->texture != NULL, &worn, out);
     return (Fault){why, a->span};
 }
+static Making making(MakeTool *t, Mem *own, const RAssetRecipe *a, MakeNeeds *needs) {
+    Making w = {.t = t, .m = own, .a = a, .by = &needs->by, .threads = needs->by.threads};
+    w.name = make_word(own, a->name);
+    for (size_t i = 0; i < a->parts.n; i++) {
+        slot_for(own, &w.mats, a->parts.p[i].mat);
+        if (a->parts.p[i].inside.is) slot_for(own, &w.mats, a->parts.p[i].inside.v);
+        PUSH(own, w.shapes, make_shape(own, &a->parts.p[i].shape, &t->kit));
+    }
+    return w;
+}
 Why make_asset(MakeTool *t, Mem *m, const RAssetRecipe *a, MakeNeeds *needs, MakeFiles *out, RSpan *at) {
     Mem own;
     mem_open(&own);
-    Making w = {.t = t, .m = &own, .a = a, .by = &needs->by, .threads = needs->by.threads};
+    Making w = making(t, &own, a, needs);
     w.name = make_word(m, a->name);
-    for (size_t i = 0; i < a->parts.n; i++) {
-        slot_for(&own, &w.mats, a->parts.p[i].mat);
-        if (a->parts.p[i].inside.is) slot_for(&own, &w.mats, a->parts.p[i].inside.v);
-        PUSH(&own, w.shapes, make_shape(&own, &a->parts.p[i].shape, &t->kit));
-    }
     Fault f = made(&w, m, out);
     if (f.why) { f.why = make_say(m, "%s", f.why); *at = f.at; }
     mem_close(&own);
+    return f.why;
+}
+Why make_built(MakeTool *t, Mem *m, const RAssetRecipe *a, MakeNeeds *needs, MakeBuilt *out, RSpan *at) {
+    Making w = making(t, m, a, needs);
+    MakeFiles none = {0};
+    *out = (MakeBuilt){0};
+    w.built = out;
+    Fault f = made(&w, m, &none);
+    if (f.why) *at = f.at;
     return f.why;
 }

@@ -1,9 +1,10 @@
 // What `eval` of src/lib.rs settles once a recipe has run: what each material is of that nobody said. The `settle` of src/vehicle/coat.rs,
-// src/tex/water.rs and src/tex/stuff.rs are handed in (CallHelp). Its steps are the Rust's, in its order, but for those that only a figure
-// (star_figure.rs) sets going: they come with those calls. What a place has by itself (place/near.rs) is handed in too.
+// src/tex/water.rs and src/tex/stuff.rs are handed in (CallHelp), and what a place has by itself (place/near.rs). Its steps are the Rust's, in its order.
 #include <math.h>
-#include "call/in.h"
-#include "forge/forge.h"
+#include "call/figure.h"
+#include "call/robot.h"
+#include "stuff/stuff.h"
+#include "vehicle/vehicle.h"
 
 static const CallHelp *help(Star *s) { return store(s)->help; }
 static RRecipe *recipe(Star *s) { return &store(s)->recipe; }
@@ -167,18 +168,76 @@ static void windows(Star *s) {
     }
 }
 
+/// One more paint on a thing. Its list may be another's too.
+static void also_painted(Star *s, RTexture **on, RTextMat one) {
+    RTexture *t = NEW(RTexture, **on); RTextMats mats = {0};
+    for (size_t i = 0; i < t->mats.n; i++) ADD(mats, t->mats.p[i]);
+    ADD(mats, one);
+    t->mats = mats; *on = t;
+}
 /// A strap on a painted thing is woven, or a hide, and its thread and rivets are painted too: left bare it is a stiff ribbon of one colour.
 static void strapped(Star *s) {
     EVERY_PART(a, p) {
         if (!a->texture || !forge_strapped(&p->shape) || painted(a->texture, p->mat) || stuff_of(s, p->mat)) continue;
-        const char *like = forge_like(store(s)->m, &p->shape, NULL); CallLook l = call_LOOK; RLayers of = {0};
+        const char *like = call_robot_like(s, p); CallLook l = call_LOOK; RLayers of = {0};
         l.wear = l.dirt = 0.35;
         if (!like || !store(s)->help->paint(s, recipe_words(like), &l, &of)) continue;
-        // Its list may be another asset's too.
-        RTexture *t = NEW(RTexture, *a->texture); RTextMats mats = {0};
-        for (size_t i = 0; i < t->mats.n; i++) ADD(mats, t->mats.p[i]);
-        ADD(mats, (RTextMat){p->mat, {of}});
-        t->mats = mats; a->texture = t;
+        also_painted(s, &a->texture, (RTextMat){p->mat, {of}});
+    }
+}
+
+// ---- figures
+/// What a scabbard or the straps of armour are of.
+static void carried(Star *s, const RFigureRecipe *f, Text mat, const char *like, RSpan at) {
+    RStuff o = {0};
+    if (!like || painted(f->texture, mat) || stuff_of(s, mat) || tiled(s, mat) || !ready(s, like, &o)) return;
+    o.name = mat; o.span = at;
+    say(s, o);
+}
+/// The paint of what a garment brings: by its own name, or brass where it has buttons of that.
+static bool by_name(Star *s, const RFigureRecipe *f, Text name, RMat *out) {
+    static const RTextMats none = {0}; CallLook usual = call_LOOK;
+    if (mats_named(store(s)->m, name, f->texture ? &f->texture->mats : &none, &out->layers)) return true;
+    if (!recipe_is(name, "Brass")) return false;
+    for (size_t i = 0; i < f->parts.n; i++) {
+        RTextShapes all = {0};
+        call_garb_outfit(s, &f->parts.p[i].part.shape, &all);
+        for (size_t k = 0; k < all.n; k++) if (recipe_is(all.p[k].a, "Brass")) return help(s)->paint(s, recipe_words("brass"), &usual, &out->layers);
+    }
+    return false;
+}
+static void dressed(Star *s) {
+    RFigureRecipes *all = &recipe(s)->figures;
+    for (size_t i = 0; i < all->n; i++) {
+        const RFigureRecipe *f = &all->p[i];
+        for (size_t k = 0; k < f->parts.n; k++) carried(s, f, f->parts.p[k].part.mat, call_robot_like(s, &f->parts.p[k].part), f->parts.p[k].part.span);
+        for (size_t k = 0; k < f->plates.n; k++) if (f->plates.p[k].straps) carried(s, f, f->plates.p[k].straps->mat, "leather", f->plates.p[k].span);
+    }
+    // Shoes and gloves bring thread, rubber and buckles that nobody named: painted with the rest, not left as draws of their own.
+    for (size_t i = 0; i < all->n; i++) {
+        RFigureRecipe *f = &all->p[i]; RTextMats stock = {0};
+        if ((!f->shoes.n && !f->gloves.n) || !f->texture) continue;
+        stock = mats_stock(store(s)->m);
+        for (size_t k = 0; k < stock.n; k++) if (!painted(f->texture, stock.p[k].a) && !stuff_of(s, stock.p[k].a)) also_painted(s, &f->texture, stock.p[k]);
+    }
+    // So does a garment with facings, lace or a sash: each painted by its own name, and in the order of those.
+    for (size_t i = 0; i < all->n; i++) {
+        RFigureRecipe *f = &all->p[i]; RTexts brought = {0};
+        for (size_t k = 0; k < f->parts.n; k++) {
+            Text mat = f->parts.p[k].part.mat; size_t j = 0;
+            if (!call_garb_fall(&f->parts.p[k].part.shape)) continue;
+            while (j < brought.n && order(brought.p[j], mat) < 0) j++;
+            if (j < brought.n && recipe_alike(brought.p[j], mat)) continue;
+            ADD(brought, mat);
+            memmove(brought.p + j + 1, brought.p + j, (brought.n - 1 - j) * sizeof *brought.p);
+            brought.p[j] = mat;
+        }
+        for (size_t k = 0; k < brought.n; k++) {
+            Text name = brought.p[k]; RTextMat one = {.a = name}; RStuff plain_ = {0};
+            if (stuff_of(s, name) || painted(f->texture, name) || !by_name(s, f, name, &one.b)) continue;
+            if (f->texture) also_painted(s, &f->texture, one);
+            else if (stuff_plainly(name, &one.b, &plain_)) { plain_.name = name; say(s, plain_); }
+        }
     }
 }
 
@@ -192,18 +251,20 @@ static RD3Opt tone(Star *s, const RLayers *l) {
     return (RD3Opt){true, c->is == PAINT_ONE ? c->one : AT(c->ramp.b, c->ramp.b.n / 2)};
 }
 static void by_paint(Star *s) {
-    const RAssetRecipes *all = &recipe(s)->assets; uint8_t skin = 0;
+    const RRecipe *all = recipe(s); const RTexture **of = star_room(s, (all->assets.n + all->figures.n + 1) * sizeof *of); size_t n = 0; uint8_t skin = 0;
     for (size_t i = 0; i < call_GRAINS.n; i++) if (!strcmp(call_GRAINS.of[i], "skin")) skin = (uint8_t)(i + 1);
-    for (size_t i = 0; i < all->n; i++) for (size_t k = 0; all->p[i].texture && k < all->p[i].texture->mats.n; k++) {
-        const RTexture *t = all->p[i].texture; const RTextMat *m = &t->mats.p[k]; const RTextOpt *like = NULL; RStuff o = {0};
+    for (size_t i = 0; i < all->assets.n; i++) if (all->assets.p[i].texture) of[n++] = all->assets.p[i].texture;
+    for (size_t i = 0; i < all->figures.n; i++) if (all->figures.p[i].texture) of[n++] = all->figures.p[i].texture;
+    for (size_t i = 0; i < n; i++) for (size_t k = 0; k < of[i]->mats.n; k++) {
+        const RTexture *t = of[i]; const RTextMat *m = &t->mats.p[k]; const RTextOpt *like = NULL; RStuff o = {0};
         for (size_t j = 0; j < m->b.layers.n && !like; j++) if (m->b.layers.p[j].like.is) like = &m->b.layers.p[j].like;
         if (!like || stuff_of(s, m->a) || !ready(s, call_say(s, "%.*s", (int)like->v.n, like->v.p), &o)) continue;
         o.name = m->a; o.span = t->span; o.color = (RD3Opt){0}; o.rough = o.metal = (RRealOpt){0};
         say(s, o);
     }
     // Light goes under skin wherever it is painted.
-    for (size_t i = 0; i < all->n; i++) for (size_t k = 0; all->p[i].texture && all->p[i].texture->grain > 0. && k < all->p[i].texture->mats.n; k++) {
-        const RTexture *t = all->p[i].texture; const RTextMat *m = &t->mats.p[k]; bool is = false;
+    for (size_t i = 0; i < n; i++) for (size_t k = 0; of[i]->grain > 0. && k < of[i]->mats.n; k++) {
+        const RTexture *t = of[i]; const RTextMat *m = &t->mats.p[k]; bool is = false;
         for (size_t j = 0; j < m->b.layers.n; j++) is |= m->b.layers.p[j].grain.is && m->b.layers.p[j].grain.v.a == skin;
         if (is && !stuff_of(s, m->a)) say(s, (RStuff){.name = m->a, .span = t->span, .color = tone(s, &m->b.layers), .soft = 0.0025, .soft_on = {true, skin}});
     }
@@ -301,18 +362,12 @@ static void rained(Star *s) {
 
 /// Whether anything in it is part of a vehicle.
 static bool drives(const RRecipe *r) {
-    for (size_t i = 0; i < r->assets.n; i++) for (size_t k = 0; k < r->assets.p[i].parts.n; k++) for (const RShape *p = &r->assets.p[i].parts.p[k].shape; p->is == SHAPE_SOLID; p = &p->solid->moved.of) {
-        if (p->solid->is == SOLID_MODEL && p->solid->model->is == OP_VEHICLE) return true;
-        if (p->solid->is != SOLID_MOVED) break;
-    }
+    for (size_t i = 0; i < r->assets.n; i++) for (size_t k = 0; k < r->assets.p[i].parts.n; k++) if (vehicle_of(&r->assets.p[i].parts.p[k].shape)) return true;
+    for (size_t i = 0; i < r->figures.n; i++) for (size_t k = 0; k < r->figures.p[i].parts.n; k++) if (vehicle_of(&r->figures.p[i].parts.p[k].part.shape)) return true;
     return false;
 }
-/// A figure physics.sim() began: it moves what others are, and wears nothing.
-static bool only_moves(const RFigureRecipe *f) { return f->sim && !f->parts.n && !f->plates.n && !f->shoes.n && !f->gloves.n && !f->hung.n && !f->beast && !f->texture; }
 bool call_settled(Star *s, CallWrong *wrong) {
-    RRecipe *r = recipe(s); Parts bared = {0}, wet = {0}; RTexts own = {0}; bool falls = false, figures = false;
-    for (size_t i = 0; i < r->figures.n; i++) figures |= !only_moves(&r->figures.p[i]);
-    if (figures) { call_later(s, "a figure"); return true; }
+    RRecipe *r = recipe(s); Parts bared = {0}, wet = {0}; RTexts own = {0}; bool falls = false;
     asked(s);
     if (r->place && !help(s)->grow) { call_later(s, "place::near"); return true; }
     if (r->place) help(s)->grow(s);
@@ -352,7 +407,7 @@ bool call_settled(Star *s, CallWrong *wrong) {
     // Leaves nothing is said of are leaves all the same.
     EVERY_PART(a, p) {
         const char *like = recipe_leafy(&p->shape); RStuff o = {0};
-        if (!like) like = forge_like(store(s)->m, &p->shape, NULL);
+        if (!like) like = call_robot_like(s, p);
         if (!like || painted(a->texture, p->mat) || stuff_of(s, p->mat) || tiled(s, p->mat) || !ready(s, like, &o)) continue;
         o.name = p->mat; o.span = p->span;
         say(s, o);
@@ -361,6 +416,7 @@ bool call_settled(Star *s, CallWrong *wrong) {
     lit(s);
     signs(s);
     windows(s);
+    dressed(s);
     strapped(s);
     by_paint(s);
     for (size_t i = 0; i < r->assets.n; i++) {

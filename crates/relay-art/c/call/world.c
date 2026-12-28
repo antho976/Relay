@@ -80,6 +80,24 @@ static const Param MAT[] = {{"mat", P_TEXT | P_POS}};
 static const Native ON_KIT[] = {{"solid", kit_solid, PARAMS(MAT), NULL, NULL}, TAKES("move", kit_move), {"mats", kit_mats, NULL, 0, NULL, NULL}};
 const HostType call_KIT = {.name = "kit", .methods = ON_KIT, .n = COUNT(ON_KIT), .show = show_kit};
 
+/// `named`: what each part of it is of once `mats` has been asked. NULL: told.
+const Text *call_kit_named(Star *s, const CallKit *k, Val v) {
+    Text *to = star_room(s, (k->parts.n + 1) * sizeof *to); const Val *p; size_t n = 0;
+    if (BAD) return NULL;
+    for (size_t i = 0; i < k->parts.n; i++) to[i] = k->parts.p[i].name;
+    if (is_text(v) && k->parts.n) to[0] = said(v);        // one name alone is of what most of it is
+    else if (given(v)) {
+        if (v.kind != V_DICT) { star_fail(s, "add() `mats` of a kit should be a dict from its own names (%t) to yours, not %v", call_kit_names(s, k), v); return NULL; }
+        if (!star_items(s, v, &p, &n)) return NULL;
+        for (size_t i = 0; i < n; i++) {
+            Val now = star_get(s, v, p[i]); const CallPart *is = part_named(k, said(p[i]));
+            if (!is_text(now)) { star_fail(s, "add() `mats`: a material's name is text"); return NULL; }
+            if (!is) { star_fail(s, "add() `mats`: it has no %q; it is of %t", said(p[i]), call_kit_names(s, k)); return NULL; }
+            to[is - k->parts.p] = said(now);
+        }
+    }
+    return to;
+}
 /// `a.add(kit, at=, rot=, mats={"Bark": "OakBark"})`: each part of it in its material.
 int call_added(Star *s, Val self, const Val *a) {
     const Val *p; size_t n = 0;
@@ -90,20 +108,8 @@ int call_added(Star *s, Val self, const Val *a) {
     static const char *const N[] = {"shape", "mats", "at", "rot", "m", "wear_all", "offset", "uvscale"};
     BOUND(b);
     if (!star_bind(s, &b, "add", N, COUNT(N), 1, a[0], a[1])) return -1;
-    Xf xf = call_place(&b); Val v = got(&b, "mats"); Text *to = star_room(s, (k->parts.n + 1) * sizeof *to);
-    if (BAD) return -1;
-    for (size_t i = 0; i < k->parts.n; i++) to[i] = k->parts.p[i].name;
-    if (is_text(v) && k->parts.n) to[0] = said(v);        // one name alone is of what most of it is
-    else if (given(v)) {
-        if (v.kind != V_DICT) { star_fail(s, "add() `mats` of a kit should be a dict from its own names (%t) to yours, not %v", call_kit_names(s, k), v); return -1; }
-        if (!star_items(s, v, &p, &n)) return -1;
-        for (size_t i = 0; i < n; i++) {
-            Val now = star_get(s, v, p[i]); const CallPart *is = part_named(k, said(p[i]));
-            if (!is_text(now)) { star_fail(s, "add() `mats`: a material's name is text"); return -1; }
-            if (!is) { star_fail(s, "add() `mats`: it has no %q; it is of %t", said(p[i]), call_kit_names(s, k)); return -1; }
-            to[is - k->parts.p] = said(now);
-        }
-    }
+    Xf xf = call_place(&b); const Text *to = call_kit_named(s, k, got(&b, "mats"));
+    if (!to) return -1;
     for (size_t i = 0; i < k->parts.n; i++) if (!call_add_part(s, self, &b, k->parts.p[i].shape, to[i], xf, recipe_uv(&k->parts.p[i].shape))) return -1;
     return 1;
 }

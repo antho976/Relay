@@ -1,0 +1,110 @@
+// What lies over a body, by itself for the checkers, on bodies of dressed.h:
+//   test bodies <n>   n bodies with garments, a plate and hair, sound and spoilt        test shared   the same from many threads at once
+// run: bodies 12
+// threads: shared
+#include "over/dressed.h"
+#include "over/over.h"
+
+static void mesh_sum(Trial *t, const Mesh *m) { for (size_t v = 0; v < m->at.n; v++) for (int k = 0; k < 3; k++) num(t, m->at.p[v].c[k]); put(t, m->corners.p, m->corners.n * 4); }
+static uint64_t body(uint32_t seed, size_t *found, unsigned threads) {
+    Mem m;
+    mem_open(&m);
+    Trial own = {.s = mixed(seed, 7), .bad = seed % 3 == 2, .m = &m, .sum = 14695981039346656037u}, *t = &own;
+    Figure f = trial_dressed(t);
+    turn(t);
+    Clip c = trial_moved(t, &f, 1 + any(t, 12));
+    PUSH(&m, f.clips, c);
+    const char *why = "";
+    Pose g = rig_stands(&m, &f);
+    const size_t points = f.mesh.at.n;
+
+    // A panel drawn on it, and a cord.
+    turn(t);
+    RReal6Bools line = {0};
+    const V3 mid = g.p[any(t, (uint32_t)g.n)].t;
+    for (int k = 0; k < 5; k++) {
+        const double a = k * TAUd / 5.;
+        RReal6Bool b = {.b = any(t, 2)};
+        const double n[6] = {(double)mid.c[0] + .04 * cos(a), (double)mid.c[1] - .03, (double)mid.c[2] + .05 * sin(a), 0., odd(t, -1.), 0.};
+        memcpy(&b.a, n, sizeof n);
+        PUSH(&m, line, b);
+    }
+    RPanelRecipe p = {.name = said("Band"), .mat = said("White"), .out = odd(t, .002), .thick = odd(t, .003), .rim = odd(t, .004), .stiff = odd(t, .5), .fine = odd(t, .01), .inset = 0.};
+    PUSH(&m, p.outline, line);
+    if (any(t, 2)) p.along = (RRealOpt){true, .006};
+    const Mesh *worn[1] = {&f.mesh};
+    Mesh made;
+    // (Calls keep a recipe's step from being so small that a panel is of millions of faces.)
+    if (!(p.fine >= .004)) p.fine = .004;
+    if (over_panel(&m, &p, &f.mesh, worn, any(t, 2), 1, 2, threads, &made, &why)) { mesh_sum(t, &made); ++*found; } else words(t, why);
+
+    // What covers what, and the rings of its hems.
+    turn(t);
+    if (points) {
+        OverFaced on = over_faced(&m, &f.mesh);
+        Tri3s outer = {0};
+        for (size_t i = f.mesh.corners.n / 6; i < f.mesh.corners.n / 3; i++) { Tri3 q; for (int k = 0; k < 3; k++) q.p[k] = AT(f.mesh.at, on.tris.p[i].v[k]); PUSH(&m, outer, q); }
+        Bvh cloth = bvh_new(&m, outer, threads);
+        V3s edges = {0};
+        for (size_t v = 0; v < points; v += 17) PUSH(&m, edges, f.mesh.at.p[v]);
+        Flags of = {0};
+        Floats side = {0}, came = {0};
+        for (size_t i = 0; i < f.mesh.corners.n / 3; i++) { PUSH(&m, of, i % 3 > 0); PUSH(&m, side, (float)(i % 3) - 1.f); PUSH(&m, came, .001f); }
+        Ids a = over_out(&m, &f.mesh, &cloth, edges, of, threads), b = over_under(&m, &on, &cloth, edges, came, side, threads);
+        put(t, a.p, a.n * 4);
+        put(t, b.p, b.n * 4);
+        OverStraps straps = {0};
+        PUSH(&m, straps, over_strap(&m, 1, 0, outer, edges, threads));
+        Ats before = {0};
+        for (size_t v = 0; v < points; v++) PUSH(&m, before, v % 5 ? 0 : NO_BONE);
+        Flags hid = over_strapped(&m, f.mesh.at, before, f.skin, &f, 1.f, straps, threads);
+        put(t, hid.p, hid.n);
+        for (size_t v = 0; v < points; v += 31) { const uint32_t w = over_free(&cloth, f.mesh.at.p[v], v3(0.f, -1.f, 0.f), 1.f); put(t, &w, 4); }
+        Mesh rings;
+        if (over_rings(&m, &f.mesh, .004f, &rings)) { over_lit(&m, &rings); mesh_sum(t, &rings); ++*found; }
+    }
+    // What is seen of it, what comes through, what is broken.
+    LookWorn w;
+    if (seem_worn(&m, &f, &w, threads)) for (size_t s = 0; s < LOOK_SIDES; s += 3) {
+        const LookSide side = seem_side(s);
+        LookSight l = seem_from(&m, &w, f.mesh.at, &side, s % 2);
+        for (size_t i = 0; i < l.through.n; i++) { num(t, l.through.p[i].deep); num(t, l.through.p[i].area); }
+        *found += l.shown.n > 0;
+    }
+    Pokes pokes = poke_all(&m, &f, &c, threads);
+    for (size_t i = 0; i < pokes.n; i++) { words(t, pokes.p[i].garment); num(t, pokes.p[i].mm); num(t, pokes.p[i].cm2); }
+    Ids deep = poke_buried(&m, &f, f.clips.p, f.clips.n, threads);
+    put(t, deep.p, deep.n * 4);
+    PendOfs hung = {0};
+    if (f.joints.n > 3) { PendOf o = {.joint = f.joints.n - 1, .base = 1, .along = v3(0.f, 0.f, -1.f)}; for (int k = 0; k < 4; k++) PUSH(&m, o.inner, add(g.p[1].t, v3(.1f, .02f * (float)k, -.1f))); PUSH(&m, hung, o); }
+    PendSwung swung = pend_swung(&m, &f, hung, threads);
+    pend_onto(&swung, f.clips);
+    for (size_t i = 0; i < c.frames.n; i++) for (size_t j = 0; j < c.frames.p[i].n; j++) for (int k = 0; k < 4; k++) num(t, c.frames.p[i].p[j].r.c[k]);
+    RigFindingsList moving = {0};
+    RigFindings all = broken_all(&m, &f, &moving, threads);
+    for (size_t i = 0; i < moving.n; i++) broken_with(&m, &all, moving.p[i]);
+    broken_sort(&m, &all);
+    for (size_t i = 0; i < all.n; i++) { words(t, all.p[i].check); words(t, all.p[i].message); words(t, all.p[i].fix); }
+    *found += all.n;
+    Words posed = broken_posed(&m, &f, &c, .1f, threads);
+    for (size_t i = 0; i < posed.n; i++) words(t, posed.p[i]);
+    uint64_t sum = own.sum;
+    mem_close(&m);
+    return sum;
+}
+typedef struct { uint64_t sum[6]; size_t found[6]; } Shared;
+static void some(void *of, size_t from, size_t to) { Shared *s = of; for (size_t i = from; i < to; i++) s->sum[i] = body((uint32_t)i, &s->found[i], 1); }
+int main(int argc, char **argv) {
+    if (argc > 1 && !strcmp(argv[1], "shared")) {
+        Shared a = {0};
+        share(6, 1, 3, some, &a);
+        for (uint32_t i = 0; i < 6; i++) { size_t w = 0; if (body(i, &w, 3) != a.sum[i]) { printf("%u is not the same from many threads\n", i); return 1; } }
+        printf("6 the same\n");
+        return 0;
+    }
+    uint64_t sum = 0;
+    size_t found = 0, n = argc > 2 ? strtoul(argv[2], NULL, 10) : 10;
+    for (uint32_t i = 0; i < n; i++) sum = sum * 31 + body(i, &found, 1);
+    printf("%zu bodies, %zu things found, %016lx\n", n, found, sum);
+    return found ? 0 : 1;
+}
