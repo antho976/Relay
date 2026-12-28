@@ -144,6 +144,51 @@ def glbs_more():
     yield glb({**whole, "asset": {"version": "2.0", "generator": "relay-art"}, "images": [{"uri": "T%20x.png"}], "skins": [], "nodes": [{"mesh": 0, "children": [1]}, {"mesh": 1}, {}, {}, {}], "scenes": [{"nodes": [0]}]}, data)
 
 
+def small_font(far):
+    """Eight letters of a few points each: a real font is so long that hardly a change falls on what draws a letter."""
+    def plain(lines, marks):
+        out = struct.pack(">h4h", len(lines), 0, 0, 500, 700)
+        ends, at = [], -1
+        for l in lines:
+            at += len(l)
+            ends.append(at)
+        points = [q for l in lines for q in l]
+        out += b"".join(struct.pack(">H", e) for e in ends) + struct.pack(">H", 2) + b"\0\0"
+        if marks == "words":
+            x = y = 0
+            xs = ys = b""
+            for px, py, on in points:
+                xs += struct.pack(">h", px - x)
+                ys += struct.pack(">h", py - y)
+                x, y = px, py
+            return out + bytes(on for _, _, on in points) + xs + ys
+        # Each a byte further, the marks as one that is said again.
+        return out + bytes([1 | 2 | 4 | 8 | 16 | 32, len(points) - 1]) + bytes(range(1, len(points) + 1)) + bytes(range(len(points), 0, -1))
+    box = [(0, 0, 1), (0, 700, 1), (500, 700, 1), (500, 0, 1)]
+    ring = [(100, 100, 0), (400, 100, 0), (400, 600, 0), (100, 600, 0)]
+    mixed = [(0, 0, 0), (0, 700, 1), (250, 900, 0), (500, 700, 0), (500, 0, 1)]
+    of = lambda *parts: struct.pack(">h4h", -1, 0, 0, 500, 700) + b"".join(parts)
+    glyphs = [plain([box], "words"), b"", plain([box, ring], "words"), plain([mixed], "words"), plain([box], "bytes"),
+        of(struct.pack(">HHhh", 0x23, 2, 30, -40), struct.pack(">HHbbh", 0x0A, 3, 5, -5, 0x2000)),
+        of(struct.pack(">HHhhhh", 0x63, 5, 0, 10, 0x4000, -0x2000), struct.pack(">HHbbhhhh", 0x82, 4, 1, 1, 0x3000, 0x1000, -0x1000, 0x3000)), of(struct.pack(">HHbb", 2, 6, 0, 0))]
+    glyf, loca = b"", [0]
+    for g in glyphs:
+        glyf += g + b"\0" * (-len(g) % 4)
+        loca.append(len(glyf))
+    runs = [(38, 38, 2 - 38, 0), (65, 66, 0, 4), (103, 103, 5 - 103, 0), (196, 196, 6 - 196, 0), (0xFFFF, 0xFFFF, 1, 0)]
+    n = len(runs)
+    four = struct.pack(">4H", n * 2, 8, 2, n * 2 - 8) + b"".join(struct.pack(">H", r[1]) for r in runs) + b"\0\0" + b"".join(struct.pack(">H", r[0]) for r in runs) + b"".join(struct.pack(">H", r[2] & 0xFFFF) for r in runs)
+    four += b"".join(struct.pack(">H", (n - 1) * 2 if r[3] else 0) for r in runs) + struct.pack(">2H", 3, 4)
+    four = struct.pack(">3H", 4, len(four) + 6, 0) + four
+    tables = {b"OS/2": struct.pack(">H", 2) + bytes(86) + struct.pack(">h", 700) + bytes(10), b"cmap": struct.pack(">2H2HI2HI", 0, 2, 0, 3, 20, 3, 1, 20) + four, b"glyf": glyf, b"head": struct.pack(">I", 0x10000) + bytes(14) + struct.pack(">H", 1000) + bytes(30) + struct.pack(">hh", far, 0),
+        b"hhea": struct.pack(">I", 0x10000) + bytes(30) + struct.pack(">H", 3), b"hmtx": struct.pack(">6H", 600, 0, 300, 0, 550, 0) + bytes(10), b"loca": b"".join(struct.pack(">I", x) if far else struct.pack(">H", x // 2) for x in loca), b"maxp": struct.pack(">IH", 0x10000, len(glyphs)) + bytes(26)}
+    out, body = struct.pack(">I4H", 0x10000, len(tables), 0, 0, 0), b""
+    for tag, t in tables.items():
+        out += tag + struct.pack(">3I", 0, 12 + 16 * len(tables) + len(body), len(t))
+        body += t + b"\0" * (-len(t) % 4)
+    return out + body
+
+
 def by_pil(kinds):
     try:
         from PIL import Image
@@ -214,6 +259,8 @@ elif of == "exr":
 elif of == "font":
     for p in files("assets/fonts/*.ttf"):
         put(read(p))
+    for far in (0, 1):
+        put(small_font(far))
     dict_of(["cmap", "glyf", "head", "hhea", "hmtx", "loca", "maxp", "OS/2", "\xff"])
 elif of == "svg":
     for d in ("M0 0 L10 0 10 10 0 10Z", "m1,1h5v5h-5z M2 2 h1 v1 h-1 z", "M0 0C1 1 2 1 3 0S5-1 6 0Q7 1 8 0T10 0A5 5 0 0 1 20 0a3 4 30 1 0 2 2z", "M10-20.5.5e1.5", "M0 0A1e-9 1 0 11 5 5"):
