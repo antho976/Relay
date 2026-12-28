@@ -331,8 +331,9 @@ static Moment moment(Mem *m, const Strip *s, float t, float off) {
     Mem own;
     mem_open(&own);
     const Clip *c = s->c;
-    Pose p = s->rest;
-    if (c) { if (off == 0.f) clip_at(&own, c, t, &p); else t = clip_near(&own, c, t, off, &p); }
+    Pose p = {0};
+    if (!c) p = s->rest;                                     // to be read: a clip's pose is written, and in a list of its own
+    else { if (off == 0.f) clip_at(&own, c, t, &p); else t = clip_near(&own, c, t, off, &p); }
     Floats amounts = {0};
     if (c && c->morphs.n) { size_t i = place((double)roundf(t * c->fps)); amounts = c->morphs.p[i < c->morphs.n ? i : c->morphs.n - 1]; }
     Mesh mesh = rig_posed_mesh(&own, s->f, p, amounts, s->threads);
@@ -450,8 +451,8 @@ ViewSheet reel_strip(Mem *out_m, const Figure *f, const Clip *c, const ReelAsk *
     // Where the body is, from the bone that carries it.
     while (s.body < f->joints.n && !carries(f->joints.p[s.body].name)) s.body++;
     if (s.body == f->joints.n) s.body = 0;
-    Pose first = s.rest;
-    if (c) clip_at(m, c, 0.f, &first);
+    Pose first = {0};
+    if (c) clip_at(m, c, 0.f, &first); else first = s.rest;
     if (ask->follow) { Pose g = rig_where(m, f, first); s.start = AT(g, s.body).t; }
     float r = 0.f;
     if (ask->close) { s.middle = room(m, f, ask->near, &r); if (ask->reach > 0.f) r = ask->reach; }

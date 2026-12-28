@@ -2,6 +2,7 @@
 # check.sh [folder ..]: strict warnings from two compilers, gcc's analyzer, then each folder's test.c by itself (no Rust round it) under the
 # tools that find a read or write outside a list, memory used after it is freed or never freed, memory read before it was written, undefined arithmetic, and
 # threads that clash. `fuzz` is a part too: what c/fuzz/run.sh ever found (tests/fuzz), played again under the first two. A test.c says its own runs in lines `// run: <words>` (memory and both compilers), `// threads: <words>`.
+# `mem` also looks at every list that grows whether it is in its own memory (base/safe.h, MEM_STRICT).
 # (Where unwritten memory came from: build it once by hand with -fsanitize-memory-track-origins, three times as slow.)
 # Every file of c/ is built for each of the five every time, but what has not changed is taken as it was (kept.sh).
 cd "$(dirname "$0")" || exit 1
@@ -12,7 +13,7 @@ base="-std=gnu11 -Wall -Wextra -Wconversion -Wno-sign-conversion -Werror -ffp-co
 declare -A how=(
   [gcc]="gcc $base -O2 -fanalyzer"
   [clang]="clang $base -O2"
-  [mem]="clang $base -O1 -g -fsanitize=address,undefined,float-cast-overflow -fno-sanitize-recover=all"
+  [mem]="clang $base -O1 -g -DMEM_STRICT -fsanitize=address,undefined,float-cast-overflow -fno-sanitize-recover=all"
   [new]="clang $base -O1 -g -fsanitize=memory -fno-sanitize-recover=all"
   [thr]="clang $base -O1 -g -fsanitize=thread")
 # The C++ others wrote, if there is any (other/build.sh), under the checkers too, so that what we hand it is seen.

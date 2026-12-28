@@ -129,3 +129,11 @@ void share(size_t n, size_t grain, unsigned threads, Job job, void *of) {
     pthread_mutex_unlock(&lock);
     pthread_mutex_unlock(&turn);
 }
+
+#ifdef MEM_STRICT
+void mem_whose(const Mem *m, const void *p, const char *file, int line) {
+    if (((const Block *)((const unsigned char *)p - offsetof(Block, room)))->of == m) return;
+    fprintf(stderr, "%s:%d: ", file, line);
+    give_up("a list of another memory than the one it is grown in");
+}
+#endif
