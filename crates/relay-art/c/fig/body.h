@@ -31,6 +31,7 @@ typedef struct {
     uint8_t key[32];                     // of all the figure is made from
     struct FigCloths *cloths;
 } FigNeeds;
+/// Said where what a figure needs was not handed in, as in a test of c/fig by itself. make/figure.c hands in all of it.
 #define FIG_LATER "not in C yet: "
 
 // ---- body.c
@@ -41,8 +42,8 @@ void fig_plumb(Mem *m, Figure *f, size_t joint, size_t up, V3 at, V3 side, V3s p
 struct FigAsk;
 bool fig_needs(Mem *m, const RFigureRecipe *r, const struct FigAsk *ask, FigNeeds *out, const char **why);
 // ---- made.c: src/engine.rs, `figure_of`
-/// A figure with its clips, its sparser versions and what its materials are of, as it goes into files. What paints it is not in C yet.
-typedef struct { Figure figure; Figure *lods; size_t many; RStuffs worn; FigMaps maps, *lent;     Words unmade;                        // clips left out, for none asked for them
+/// A figure with its clips, its sparser versions and what its materials are of, as it goes into files.
+typedef struct { Figure figure; Figure *lods; size_t many; RStuffs worn; FigMaps maps, *lent; Words unmade;     // clips left out, for none asked for them
 } FigMade;         // maps: the model's own, of its hair; lent: what a sparser one has, of what hangs on it; NULL: nothing
 /// `want`: which clips.
 bool fig_made(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const FigWant *want, FigMade *out, RSpan *at, const char **why);

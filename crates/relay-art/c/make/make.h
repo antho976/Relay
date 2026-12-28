@@ -1,6 +1,5 @@
 // A recipe made into its files: the .glb of each asset, its sparser versions and its pieces, and the pictures beside them. The C of
-// src/engine.rs (`make`, `files`, `asset`), build.rs, and of src/service.rs what an export writes, for props: figures, worlds and what is
-// forged end a recipe in words, "not in C yet: " and the name.
+// src/engine.rs (`make`, `files`, `asset`), build.rs, and of src/service.rs what an export writes, for props, figures and worlds.
 //
 //   MakeTool *t = make_open(&(MakeSet){.threads = 8});
 //   if (!make_recipe(t, &mem, &ask, &files, &wrong)) .. wrong.line, wrong.message ..

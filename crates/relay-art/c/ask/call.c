@@ -101,7 +101,7 @@ static bool level_in(Reader *r, const char *rel, const RRecipe *of, LevelAll *ou
     if (!r->t->maker->level) return fail(r, "not in C yet: a picture of a place, or of things that were let fall");
     return r->t->maker->level(r->t->maker->of, r->m, r->t->root, keep_of(r, rel), of, out, &w) || wrongly(r, rel, &w);
 }
-/// The mesh of an asset of the recipe that is looked at, as it is finished; NULL where it makes none of that name.
+/// (The two "not in C yet" are a test's maker again: service/join.c hands in both.) The mesh of an asset of the recipe that is looked at, as it is finished; NULL where it makes none of that name.
 static bool mesh_in(Reader *r, Text name, const Mesh **out) {
     AskWrong w = {0};
     if (!r->t->maker->mesh) return fail(r, "not in C yet: a picture of a place, or of things that were let fall");
@@ -320,7 +320,7 @@ static bool a_figure(Reader *r, const ThingAsk *t, const RRecipe *of, const char
     AskWrong w = {0};
     ShownFigure f;
     const char *why;
-    if (!r->t->maker->figure) return fail(r, "not in C yet: a figure in a picture");
+    if (!r->t->maker->figure) return fail(r, "not in C yet: a figure in a picture");           // a test's maker: ask_maker and service/join.c have all of it
     if (!r->t->maker->figure(r->t->maker->of, m, r->t->root, bodies_of(r, rel), of, &ask, &made, &w)) return wrongly(r, rel, &w);
     for (size_t i = 0; i < made.unmade.n; i++) {
         bool had = false;

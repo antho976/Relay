@@ -112,7 +112,7 @@ static Why made(Mem *m, const RForged *f, const ForgeNeeds *by, Mesh *out) {
     case FORGED_THING_CLUSTER: n = 2; thorn_cluster(&t->cluster, o); break;      // its stone is asked for even when it has none
     case FORGED_THING_CHARM: charm_parts(&t->charm, o); break;
     case FORGED_THING_CARVING: carve_skin(&t->carving, by->threads, o); break;
-    default: return "not in C yet";
+    default: return "not in C yet";                            // a robot, which make/forged.c makes before it asks here
     }
     if (part >= n) return "no such part";
     if (loft_none(&o[part])) return "there is nothing of it in that stuff";

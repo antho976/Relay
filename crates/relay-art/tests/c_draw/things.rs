@@ -42,10 +42,10 @@ fn both(what: &str, glb: &[u8]) -> Option<usize> {
     let a = match r {
         // Where the Rust stops altogether the C has to say no.
         Err(_) => { assert!(!good, "{what}: the Rust stops at it"); return None }
-        Ok(Err(e)) => { assert!(!good, "{what}: only the Rust says {e}"); let w = said(why); assert!(w == e || w.starts_with("not in C yet") , "{what}: {e} / {w}"); return None }
+        Ok(Err(e)) => { assert!(!good, "{what}: only the Rust says {e}"); let w = said(why); assert!(w == e || w.contains("so it is a body"), "{what}: {e} / {w}"); return None }
         Ok(Ok(a)) => a,
     };
-    if !good && said(why).starts_with("not in C yet") { return None }
+    if !good && said(why).contains("so it is a body") { return None }
     assert!(good, "{what}: only the C says {}", said(why));
     assert_eq!(a.mats, says(&out.mats), "{what}");
     assert_eq!(a.joints.iter().map(|j| j.name.as_str()).collect::<Vec<_>>(), says(&out.joints), "{what}");

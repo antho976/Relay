@@ -4,7 +4,7 @@
 //
 //   if (!graft_add(m, &figure, &ask, &span, &why)) ..     // `span`: where the call at fault stands in the recipe
 //
-// Handed in: the face of a head (`HideFace`, not in C yet) and places on bones (`PlaceAsk`, src/star_lines.rs).
+// Handed in: the face of a head (`HideFace`, src/rig/human/head.rs) and places on bones (`PlaceAsk`, src/star_lines.rs).
 #pragma once
 #include "hide/hide.h"
 #include "mats/mats.h"

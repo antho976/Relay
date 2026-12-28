@@ -8,6 +8,7 @@ typedef struct { const RVehicleSpec *of; const Craft *craft; } Kept1;
 LIST(Kept1, Kepts1);
 struct MakeCrafts { Mem mem; pthread_mutex_t lock; Kepts1 all; MakeRobots robots; };
 
+/// Of a step the recipe's words have no name for: none of ROp's is left out below that c/model does not make itself.
 static Why not_yet(Mem *m, const char *what) { return make_say(m, "%s%s", CALL_LATER, what); }
 
 // ---- vehicles
