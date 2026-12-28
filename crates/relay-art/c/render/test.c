@@ -439,7 +439,7 @@ static uint64_t covers(uint32_t many) {
                 p[j] = (Picture){side, side, px.p};
             }
             uint32_t x = next(&s);
-            tiles[k] = laid_tile(m, &p[0], x % 4 ? &p[1] : NULL, x % 8 < 4 ? &p[2] : NULL, i % 5 == 4);
+            tiles[k] = laid_tile(m, &p[0], x % 4 ? &p[1] : NULL, x % 8 < 4 ? &p[2] : NULL, i % 5 == 4, 1 + i % 3);
         }
         const Cover *made = laid_cover(m, &of, tiles, n);
         Set o;

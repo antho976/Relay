@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 
 /// `of`: whose it is. A list grown by another `Mem` than its own, or one that begins within somebody else's memory, would spoil the chain
 /// of both and be freed twice: it stops the program here, before anything is written.
@@ -20,10 +21,81 @@ static inline void counted(long long bytes) {
 }
 size_t mem_most(void) { const long long n = atomic_exchange(&most_ever, atomic_load(&in_all)); return n > 0 ? (size_t)n : 0; }
 
+// ---- large ones
+// Every page of memory new from the machine costs a trap and is cleared by it, a third of a call's time where lists are long. So a large block that is
+// done with waits here for the next as large, up to KEEP bytes of them, and those of two megabytes and more ask for pages of that size: one trap for 512,
+// and far fewer places for the processor to look up. `mem_rest` gives back what waits. The checkers see every block by itself.
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__) || defined(MEM_STRICT) || !defined(__linux__)
+#define EACH_ALONE
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer) || __has_feature(memory_sanitizer) || __has_feature(thread_sanitizer)
+#define EACH_ALONE
+#endif
+#endif
+#ifdef EACH_ALONE
+static void *block_new(size_t bytes, bool *clear) { *clear = true; return calloc(1, bytes); }
+static void block_free(Block *b) { free(b); }
+void mem_rest(void) {}
+#else
+static const size_t LARGE = (size_t)1 << 20, HUGE = (size_t)1 << 21, KEEP = (size_t)256 << 20;
+typedef struct Waiting Waiting;
+struct Waiting { Waiting *after; size_t size; };
+static pthread_mutex_t waits = PTHREAD_MUTEX_INITIALIZER;
+static Waiting *waiting_ones;
+static size_t waiting_bytes;
+
+/// What a block of so many bytes takes: an eighth of the power of two below it is the step, so that another soon fits.
+static size_t room_of(size_t bytes) { const size_t step = ((size_t)1 << (63 - __builtin_clzll(bytes))) / 8; return (bytes + step - 1) / step * step; }
+static void *mapped(size_t size) {
+    const size_t more = size >= HUGE ? HUGE : 0;
+    unsigned char *p = mmap(NULL, size + more, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (p == MAP_FAILED) return NULL;
+    if (!more) return p;
+    // From a place where a page of two megabytes begins.
+    const size_t before = (HUGE - (uintptr_t)p % HUGE) % HUGE;
+    if (before) munmap(p, before);
+    if (more - before) munmap(p + before + size, more - before);
+    return p + before;
+}
+/// `clear`: it holds nothing but zeroes.
+static void *block_new(size_t bytes, bool *clear) {
+    *clear = true;
+    if (bytes < LARGE) return calloc(1, bytes);
+    const size_t size = room_of(bytes);
+    pthread_mutex_lock(&waits);
+    Waiting **at = &waiting_ones;
+    while (*at && (*at)->size != size) at = &(*at)->after;
+    Waiting *w = *at;
+    if (w) { *at = w->after; waiting_bytes -= size; }
+    pthread_mutex_unlock(&waits);
+    if (w) { *clear = false; return w; }
+    return mapped(size);
+}
+static void block_free(Block *b) {
+    const size_t bytes = sizeof(Block) + b->bytes;
+    if (bytes < LARGE) { free(b); return; }
+    const size_t size = room_of(bytes);
+    Waiting *w = (Waiting *)b;
+    pthread_mutex_lock(&waits);
+    const bool stays = size <= KEEP / 2 && waiting_bytes + size <= KEEP;
+    if (stays) { *w = (Waiting){waiting_ones, size}; waiting_ones = w; waiting_bytes += size; }
+    pthread_mutex_unlock(&waits);
+    if (!stays) munmap(b, size);
+}
+void mem_rest(void) {
+    pthread_mutex_lock(&waits);
+    Waiting *all = waiting_ones;
+    waiting_ones = NULL;
+    waiting_bytes = 0;
+    pthread_mutex_unlock(&waits);
+    while (all) { Waiting *next = all->after; munmap(all, all->size); all = next; }
+}
+#endif
+
 void mem_open(Mem *m) { m->all = NULL; if (pthread_mutex_init(&m->lock, NULL)) give_up("no lock to be had"); }
 
 void mem_close(Mem *m) {
-    for (Block *b = m->all; b;) { Block *next = b->after; counted(-(long long)b->bytes); free(b); b = next; }
+    for (Block *b = m->all; b;) { Block *next = b->after; counted(-(long long)b->bytes); block_free(b); b = next; }
     m->all = NULL;
     pthread_mutex_destroy(&m->lock);
 }
@@ -99,7 +171,7 @@ void mem_sift(Mem *m, const MemRoot *roots, size_t n) {
     Block *all = NULL;
     for (i = 0; i < s.n; i++) {
         Block *b = s.p[i];
-        if (!(s.seen[i / 64] >> i % 64 & 1)) { counted(-(long long)b->bytes); free(b); continue; }
+        if (!(s.seen[i / 64] >> i % 64 & 1)) { counted(-(long long)b->bytes); block_free(b); continue; }
         b->before = NULL;
         b->after = all;
         if (all) all->before = b;
@@ -123,13 +195,14 @@ void *mem_grow(Mem *m, void *old, size_t *cap, size_t want, size_t size) {
     if (was && was->of != m) give_up("a list grown in another memory than its own");
     // The new one is made and known before the old one goes, so a list is never without its memory.
     // With nothing to carry over the zeroes come from the system, which for a long list has them ready.
-    Block *b = was ? malloc(sizeof(Block) + bytes) : calloc(1, sizeof(Block) + bytes);
+    bool clear = false;
+    Block *b = was && bytes < 1 << 19 ? malloc(sizeof(Block) + bytes) : block_new(sizeof(Block) + bytes, &clear);
     if (!b) give_up("out of memory");
     if (was) {
         size_t had = *cap * size;
         memcpy(b->room, was->room, had);
-        memset(b->room + had, 0, bytes - had);
-    }
+        if (!clear) memset(b->room + had, 0, bytes - had);
+    } else if (!clear) memset(b->room, 0, bytes);
     pthread_mutex_lock(&m->lock);
     if (was) {
         if (was->before) was->before->after = was->after; else m->all = was->after;
@@ -143,7 +216,7 @@ void *mem_grow(Mem *m, void *old, size_t *cap, size_t want, size_t size) {
     m->all = b;
     pthread_mutex_unlock(&m->lock);
     counted((long long)bytes - (was ? (long long)was->bytes : 0));
-    free(was);
+    if (was) block_free(was);
     *cap = more;
     return b->room;
 }

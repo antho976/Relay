@@ -156,7 +156,7 @@ static int next_of(Post *in, GuardHead *h) {
         until.tv_sec += PAUSES[i];
         int e = 0;
         while (!in->has && e != ETIMEDOUT) e = pthread_cond_timedwait(&in->more, &in->lock, &until);
-        if (!in->has) malloc_trim(0);
+        if (!in->has) { mem_rest(); malloc_trim(0); }
     }
     in->has = false;
     *h = in->h;

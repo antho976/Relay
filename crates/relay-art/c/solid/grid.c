@@ -1,4 +1,5 @@
 // A body as numbers on a grid: src/sculpt/grid.rs in C.
+#include "base/eight.h"
 #include "mesh/close.h"
 #include "solid/in.h"
 #include "tex/noise.h"
@@ -364,12 +365,44 @@ static float bite_bumps(const Bite *b, V3 p) {
     float size = b->rough * 6.5f, bend = smooth(mul(q, 0.32f / size), b->seed + 5);
     return b->rough * (1.1f * bend + 0.95f * scoop(q, size, b->seed) + 0.38f * scoop(q, size * 0.37f, b->seed + 1) + 0.16f * smooth(mul(q, 7.f / size), b->seed + 2));
 }
+/// Which of the `n` places in a row from `x0` on, `cell` apart, a bite may change: those where no less than what `bite_flat` says, a hair over, reaches what is
+/// there. Without its powers, for they are above their tangents.
+HOT void grid_near_body(const Bite *b, V3 first, float x0, size_t i0, float cell, const float *d, size_t n, float least_, float bumps, uint8_t *out) {
+    const float y = first.c[1] - b->at.c[1], z = first.c[2] - b->at.c[2];
+    size_t i = 0;
+    for (; i + LANES <= n; i += LANES) {
+        F8 step, had;
+        for (int l = 0; l < LANES; l++) step[l] = (float)(i0 + i + (size_t)l);
+        memcpy(&had, d + i, sizeof had);
+        const F8 x = x0 + step * cell - b->at.c[0], h = x * b->n.c[0] + y * b->n.c[1] + z * b->n.c[2], high = ABS8(h);
+        F8 top = h + high * 1e-4f;
+        if (b->wide[0] > 0.f) {
+            const F8 u = x * b->along.c[0] + y * b->along.c[1] + z * b->along.c[2], far = u / b->wide[0];
+            const F8 p = x - b->n.c[0] * h - b->along.c[0] * u, q = y - b->n.c[1] * h - b->along.c[1] * u, r = z - b->n.c[2] * h - b->along.c[2] * u;
+            const F8 off2 = far * far + (p * p + q * q + r * r) / (b->wide[1] * b->wide[1]);
+            F8 off;
+            for (int l = 0; l < LANES; l++) off[l] = sqrtf(off2[l]);
+            off = off * 0.999f - 0.45f;
+            const F8 power = MOST8(MOST8(1.6f * off - 0.6f, 0.5f * off - 0.06f), ALL8(0.f));
+            top = h + b->deep - 1.5f * b->deep * power * 0.999f + (high + b->deep) * 1e-4f;
+        }
+        const U8 no = (U8)(had > cell * 2.f) | (U8)(top < MOST8(ALL8(least_), had - bumps));
+        for (int l = 0; l < LANES; l++) out[i + (size_t)l] = !no[l];
+    }
+    for (; i < n; i++) out[i] = 1;
+}
+TWICE(grid_near, (const Bite *b, V3 first, float x0, size_t i0, float cell, const float *d, size_t n, float least_, float bumps, uint8_t *out), (b, first, x0, i0, cell, d, n, least_, bumps, out))
+/// Nor less than `bite_bumps`: its noises go a hair beyond 1, and what is taken from them never below nothing.
+static float bite_bumps_most(const Bite *b) { return b->rough * (b->splinter > 0.f ? 0.85f : 1.2f + 0.42f * (0.95f + 0.38f) + 0.2f); }
 typedef struct { Grid *g; Flags mark; const Bites *bites; } Biting;
 static void biting(void *of, size_t from, size_t to) {
     Biting *w = of;
     Grid *g = w->g;
     size_t nx = g->n[0], layer = layer_of(g);
     float cell = g->cell;
+    Mem own;
+    mem_open(&own);
+    Flags near = flags(&own, nx);
     for (size_t k = from; k < to; k++) {
         float *d = SPAN(g->d, k * layer, layer), z = g->lo.c[2] + (float)k * cell;
         uint8_t *broken = SPAN(w->mark, k * layer, layer);
@@ -377,30 +410,36 @@ static void biting(void *of, size_t from, size_t to) {
             const Bite *b = &w->bites->p[c];
             float h = z - b->at.c[2];
             if (fabsf(h) > b->far) continue;
-            float wide_ = sqrtf(b->far * b->far - h * h) / cell;
+            const float wide_ = sqrtf(b->far * b->far - h * h) / cell, least_ = -b->rough * 2.6f - cell * 4.f, bumps = bite_bumps_most(b);
             size_t a[2], e[2];
             for (int i = 0; i < 2; i++) {
                 float mid = (b->at.c[i] - g->lo.c[i]) / cell;
                 a[i] = place((double)mostf(ceilf(mid - wide_), 0.f));
                 e[i] = place((double)withinf(floorf(mid + wide_) + 1.f, 0.f, (float)g->n[i]));
             }
-            for (size_t j = a[1]; j < e[1]; j++) for (size_t i = a[0]; i < e[0]; i++) {
-                size_t o = j * nx + i;
-                if (o >= layer) break;
-                if (d[o] > cell * 2.f) continue;
+            if (a[0] >= e[0]) continue;
+            for (size_t j = a[1]; j < e[1]; j++) {
+              const size_t row = j * nx, wide = e[0] - a[0];
+              grid_near(b, v3(0.f, g->lo.c[1] + (float)j * cell, z), g->lo.c[0], a[0], cell, SPAN(g->d, k * layer + row + a[0], wide), wide, least_, bumps, SPAN(near, 0, wide));
+              for (size_t i = a[0]; i < e[0]; i++) {
+                size_t o = row + i;
+                // Most of what lies near is not reached at all.
+                if (!near.p[i - a[0]] || d[o] > cell * 2.f) continue;
                 V3 p = v3(g->lo.c[0] + (float)i * cell, g->lo.c[1] + (float)j * cell, z);
                 // Rough only near where it breaks: the rest is known without.
                 float cut = bite_flat(b, p);
-                if (cut < -b->rough * 2.6f - cell * 4.f) continue;
+                if (cut < mostf(least_, d[o] - bumps)) continue;
                 cut = cut + bite_bumps(b, p);
                 if (cut > d[o]) {
                     uint8_t m = u8_of(grid_smoothstep(0.f, cell * 1.2f, cut - d[o]) * 255.f);
                     if (m > broken[o]) broken[o] = m;
                     d[o] = cut;
                 }
+              }
             }
         }
     }
+    mem_close(&own);
 }
 void grid_broken(Mem *mem, Grid *g, Bites bites, unsigned threads) {
     Biting w = {g, taken(mem, g, "broken"), &bites};

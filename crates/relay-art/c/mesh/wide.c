@@ -214,7 +214,9 @@ static inline size_t into_boxes(const Node4 *x, V3 o, V3 per, float far, Way out
 typedef const Node4 *(*NodeAt)(const void *tree, uint32_t i, Node4 *room);
 typedef const Leaf4 *(*LeafAt)(const void *tree, uint32_t i, Leaf4 *room);
 typedef float (*Told)(void *to, const Met *m);
-static inline __attribute__((always_inline)) void walk(const void *tree, NodeAt node, LeafAt leaf, uint32_t from, V3 o, V3 d, float far, Told met, void *to) {
+/// Has what a child is looked at by brought near, while others are still at work: in a large tree half of a ray's time is waiting for memory.
+typedef void (*Soon)(const void *tree, uint32_t child);
+static inline __attribute__((always_inline)) void walk(const void *tree, NodeAt node, LeafAt leaf, Soon soon, uint32_t from, V3 o, V3 d, float far, Told met, void *to) {
     V3 per = v3(turned(d.c[0], 1e-20f, 1e20f), turned(d.c[1], 1e-20f, 1e20f), turned(d.c[2], 1e-20f, 1e20f));
     Way stack[STACK];
     stack[0] = (Way){from, 0.f};
@@ -225,6 +227,7 @@ static inline __attribute__((always_inline)) void walk(const void *tree, NodeAt 
         Node4 room;
         Way hits[4];
         size_t n = into_boxes(node(tree, at.child, &room), o, per, far, hits);
+        for (size_t h = 0; h < n; h++) soon(tree, hits[h].child);
         // Leaves first, the nearest first, so the limit is lower before the rest is put by.
         bool leaves = false;
         for (size_t h = n; h--;) {
@@ -259,14 +262,22 @@ static inline float passes_met(void *to, const Met *m) { Free *f = to; f->free =
 static inline const Node4 *wide_node(const void *tree, uint32_t i, Node4 *room) { (void)room; return &AT(((const Wide *)tree)->nodes, i); }
 static inline const Leaf4 *wide_leaf(const void *tree, uint32_t i, Leaf4 *room) { (void)room; return &AT(((const Wide *)tree)->leaves, i); }
 
+static inline void wide_soon(const void *tree, uint32_t child) {
+    const Wide *w = tree;
+    const char *at = child & LEAF_BIT ? (const char *)(w->leaves.p + (child & WHICH_LEAF)) : (const char *)(w->nodes.p + child);
+    _mm_prefetch(at, _MM_HINT_T0);
+    _mm_prefetch(at + 64, _MM_HINT_T0);
+    if (child & LEAF_BIT) _mm_prefetch(at + 128, _MM_HINT_T0);
+}
+
 bool wide_first(const Wide *w, uint32_t under, V3 o, V3 d, float far, Sees sees, void *of, Met *out) {
     First f = {sees, of, out, false};
-    if (w->leaves.n) walk(w, wide_node, wide_leaf, under, o, d, far, first_met, &f);
+    if (w->leaves.n) walk(w, wide_node, wide_leaf, wide_soon, under, o, d, far, first_met, &f);
     return f.any;
 }
 bool wide_passes(const Wide *w, uint32_t under, V3 o, V3 d, float far, Sees lets, void *of) {
     Free f = {lets, of, true};
-    if (w->leaves.n) walk(w, wide_node, wide_leaf, under, o, d, far, passes_met, &f);
+    if (w->leaves.n) walk(w, wide_node, wide_leaf, wide_soon, under, o, d, far, passes_met, &f);
     return f.free;
 }
 
@@ -542,12 +553,13 @@ static inline const Leaf4 *moving_leaf(const void *tree, uint32_t i, Leaf4 *room
     return room;
 }
 
+static inline void moving_soon(const void *tree, uint32_t child) { (void)tree; (void)child; }
 bool moving_first(const Moving *m, V3 o, V3 d, float far, float when, Sees sees, void *of_, Met *out) {
     First f = {sees, of_, out, false};
     if (!m->leaves.n) return false;
     Moment w = {.m = m};
     w.k = moment(m, when, &w.t);
-    walk(&w, moving_node, moving_leaf, 0, o, d, far, first_met, &f);
+    walk(&w, moving_node, moving_leaf, moving_soon, 0, o, d, far, first_met, &f);
     return f.any;
 }
 bool moving_passes(const Moving *m, V3 o, V3 d, float far, float when, Sees lets, void *of_) {
@@ -555,7 +567,7 @@ bool moving_passes(const Moving *m, V3 o, V3 d, float far, float when, Sees lets
     if (!m->leaves.n) return true;
     Moment w = {.m = m};
     w.k = moment(m, when, &w.t);
-    walk(&w, moving_node, moving_leaf, 0, o, d, far, passes_met, &f);
+    walk(&w, moving_node, moving_leaf, moving_soon, 0, o, d, far, passes_met, &f);
     return f.free;
 }
 

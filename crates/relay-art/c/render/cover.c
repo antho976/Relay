@@ -1,43 +1,69 @@
 // What lies on a surface by how it faces. The C of src/render/cover.rs.
 #include "render/cover.h"
+#include "base/eight.h"
 #include "render/sample.h"
 #include "tex/noise.h"
 
 // ---- tiles
 static uint8_t eighth(float x) { return (uint8_t)roundf((withinf(x, 0.f, 1.f) * 255.f)); }
-Tile *laid_tile(Mem *mem, const Picture *color, const Picture *normal, const Picture *orm, bool holes) {
+typedef struct { const Picture *color, *normal, *orm; bool holes; uint8_t own[256]; const TileDot *from; TileDot *to; size_t n, half; } Paving;
+static void pave(void *of, size_t from, size_t to) {
+    const Paving *w = of;
+    const Rgba *c = w->color->px, *normal = w->normal ? w->normal->px : NULL, *orm = w->orm ? w->orm->px : NULL;
+    for (size_t i = from * w->n; i < to * w->n; i++) {
+        TileDot *o = &w->to[i];
+        for (int j = 0; j < 3; j++) o->c[j] = w->own[c[i].c[j]];
+        o->c[3] = normal ? normal[i].c[0] : 128;
+        o->c[4] = normal ? normal[i].c[1] : 128;
+        o->c[5] = orm ? orm[i].c[1] : 220;
+        o->c[6] = w->holes ? c[i].c[3] : orm ? orm[i].c[0] : 255;
+    }
+}
+/// One dot of four, `a` and `b` two in a row each. Light is added up as light.
+HOT void laid_fewer_body(const TileDot *a, const TileDot *b, TileDot *to, size_t many) {
+    for (size_t i = 0; i < many; i++) {
+        uint8_t four[4][8], plain[8], light[8];
+        memcpy(four, a + i * 2, 16);
+        memcpy(four + 2, b + i * 2, 16);
+        for (int c = 0; c < 8; c++) {
+            float sum = -0.f;
+            for (int j = 0; j < 4; j++) { float p = (float)four[j][c] / 255.f; sum += p * p; }
+            // Rounded as roundf does: what is halfway goes up.
+            const float x = sqrtf(sum / 4.f), y = (x > 1.f ? 1.f : x) * 255.f, down = (float)(int32_t)y;
+            light[c] = (uint8_t)((int32_t)y + (y - down >= 0.5f));
+            plain[c] = (uint8_t)((four[0][c] + four[1][c] + four[2][c] + four[3][c] + 2) >> 2);
+        }
+        memcpy(to[i].c, plain, 8);
+        for (int c = 0; c < 3; c++) to[i].c[c] = light[c];
+    }
+}
+TWICE(laid_fewer, (const TileDot *a, const TileDot *b, TileDot *to, size_t many), (a, b, to, many))
+static void fewer_rows(void *of, size_t from, size_t to) {
+    const Paving *w = of;
+    const size_t n = w->n, half = w->half, whole_ = n / 2;
+    for (size_t y = from; y < to; y++) {
+        const TileDot *a = w->from + y * 2 % n * n, *b = w->from + (y * 2 + 1) % n * n;
+        laid_fewer(a, b, w->to + y * half, whole_);
+        // An odd one's last begins again on the other side.
+        if (whole_ < half) { const TileDot l[2] = {a[n - 1], a[0]}, m[2] = {b[n - 1], b[0]}; laid_fewer(l, m, w->to + y * half + whole_, 1); }
+    }
+}
+Tile *laid_tile(Mem *mem, const Picture *color, const Picture *normal, const Picture *orm, bool holes, unsigned threads) {
     size_t cap = 0, n = color->wide;
     Tile *t = mem_grow(mem, NULL, &cap, 1, sizeof *t);
     if (normal && (normal->wide != n || normal->high != n)) normal = NULL;
     if (orm && (orm->wide != n || orm->high != n)) orm = NULL;
     t->side[0] = n;
     SIZED(mem, t->px[0], n * n);
-    for (size_t i = 0; i < n * n; i++) {
-        TileDot *o = &t->px[0].p[i];
-        const uint8_t *c = color->px[i].c;
-        for (int j = 0; j < 3; j++) o->c[j] = eighth(sqrtf(material_to_linear((float)c[j] / 255.f)));
-        o->c[3] = normal ? normal->px[i].c[0] : 128;
-        o->c[4] = normal ? normal->px[i].c[1] : 128;
-        o->c[5] = orm ? orm->px[i].c[1] : 220;
-        o->c[6] = holes ? c[3] : orm ? orm->px[i].c[0] : 255;
-    }
+    Paving w = {.color = color, .normal = normal, .orm = orm, .holes = holes, .to = t->px[0].p, .n = n};
+    for (int i = 0; i < 256; i++) w.own[i] = eighth(sqrtf(material_to_linear((float)i / 255.f)));
+    share(n, 64, threads, pave, &w);
     for (t->levels = 1; t->side[t->levels - 1] > 1; t->levels++) {
         size_t k = t->levels, half = (n + 1) / 2;
-        const TileDots *from = &t->px[k - 1];
         t->side[k] = half;
         SIZED(mem, t->px[k], half * half);
-        for (size_t i = 0; i < half * half; i++) {
-            size_t x = i % half * 2, y = i / half * 2;
-            const TileDot *of[4];
-            for (size_t j = 0; j < 4; j++) of[j] = &AT(*from, (y + j / 2) % n * n + (x + j % 2) % n);
-            for (int c = 0; c < 8; c++) {
-                // Light is added up as light.
-                float light = -0.f;
-                uint32_t sum = 0;
-                for (int j = 0; j < 4; j++) { float p = (float)of[j]->c[c] / 255.f; light += p * p; sum += of[j]->c[c]; }
-                t->px[k].p[i].c[c] = c < 3 ? eighth(sqrtf(light / 4.f)) : (uint8_t)roundf((float)sum / 4.f);
-            }
-        }
+        w.from = t->px[k - 1].p; w.to = t->px[k].p; w.n = n; w.half = half;
+        share(half, 64, threads, fewer_rows, &w);
         n = half;
     }
     return t;

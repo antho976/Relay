@@ -158,6 +158,32 @@ static int plain(void) {
         noise_strokes(at, n, layers, 7, W[w], x); noise_strokes_plain(at, n, layers, 7, W[w], y);
         if (!numbers_agree("strokes", a, b, N)) return 1;
     }
+    // Those that keep what a cell holds from one place to the next, asked in order and each by itself; and a picture looked up by the many.
+    static float c[N];
+    static V3 row[N];
+    static V2 flat[N];
+    static uint32_t own[N];
+    for (int i = 0; i < N; i++) { row[i] = i % 97 ? v3((float)i * 0.013f, (float)(i / 50) * 0.3f, 0.2f) : p[i]; flat[i] = (V2){{row[i].c[0], row[i].c[1]}}; }
+    for (int w = 0; w < 2; w++) for (int kind = 0; kind < 5; kind++) {
+        for (int one = 0; one < 2; one++) for (size_t i = 0; i < N; i += one ? 1 : N) {
+            const size_t many = one ? 1 : N;
+            const V3s q = {row + i, many, many};
+            const Floats to = {(one ? b : a) + i, many, many}, next_ = {c + i, many, many};
+            if (kind == 0) noise_cells(q, 7, W[w], to, next_, (Numbers){own + i, many, many});
+            else if (kind == 1) noise_crystals(q, 0.02f, 7, W[w], to);
+            else if (kind == 2) noise_facets(q, 7, W[w], to);
+            else if (kind == 3) noise_spots(q, 0.5f, 7, W[w], to);
+            else noise_scratches((V2s){flat + i, many, many}, 0.03f, 0.001f, 0.6f, 7, W[w], to);
+        }
+        if (!numbers_agree("a cell at a time", a, b, N)) return 1;
+    }
+    Small small = {.side = 13};
+    static float in[169];
+    for (int i = 0; i < 169; i++) in[i] = real(&s);
+    small.v = (Floats){in, 169, 169};
+    for (int i = 0; i < N; i++) { flat[i] = (V2){{real(&s) * 1.4f - 0.2f, i % 31 ? real(&s) : NAN}}; b[i] = small_at(&small, flat[i].c[0], flat[i].c[1]); }
+    small_row(&small, (V2s){flat, N, N}, x);
+    if (!numbers_agree("a picture looked up", a, b, N)) return 1;
     for (int i = 0; i < 4000; i++) {
         Block4 px;
         for (int k = 0; k < 3; k++) for (int j = 0; j < 16; j++) px.c[k][j] = i % 3 ? real(&s) * 255.f : (j + i) % 5 < 2 ? 30.f * (float)k : 200.f + real(&s) * 9.f;

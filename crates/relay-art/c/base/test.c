@@ -93,6 +93,23 @@ int main(int many, char **words) {
     MEM_KEEP(&m, &own, MEM_ROOT(c));
     for (uint32_t i = 100; i < 1000; i++) PUSH(&m, c, i);
     for (uint32_t i = 0; i < 1000; i++) want(AT(c, i) == i, "a list goes on");
+    // Large blocks are used again: a list that is new to one holds nothing but zeroes, and one that grows into it what it had and then zeroes.
+    for (size_t round = 0; round < 24; round++) {
+        Mem large; mem_open(&large);
+        Counts new_ = {0}, grows = {0};
+        const size_t n = (200000 + dice(900000)) * (round % 3 + 1);
+        SIZED(&large, new_, n);
+        for (size_t i = 0; i < n; i++) want(new_.p[i] == 0, "a large list begins with nothing in it");
+        FILL(new_, UINT32_MAX);
+        for (uint32_t i = 0; i < 300000; i++) PUSH(&large, grows, ~i);
+        for (uint32_t i = 0; i < 300000; i++) want(AT(grows, i) == ~i, "a large list keeps what it had");
+        const size_t had_ = grows.n;
+        SIZED(&large, grows, had_ + n);
+        for (size_t i = had_; i < grows.n; i++) want(grows.p[i] == 0, "and has nothing beyond it");
+        FILL(grows, UINT32_MAX);
+        mem_close(&large);
+        if (round % 8 == 7) mem_rest();
+    }
     // In the midst of work: what is there still grows, by the one it began in.
     mem_open(&own);
     Counts d = {0};

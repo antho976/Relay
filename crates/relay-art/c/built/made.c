@@ -87,12 +87,15 @@ void built_key(Mem *m, const RAssetRecipe *a, const MakeReads *read, uint8_t out
 }
 
 void built_whole(Mem *m, Built *b, unsigned threads) {
-    Mem own;
-    mem_open(&own);
-    Mesh w = mesh_weld(&own, &b->mesh, 1e-6f, threads);
-    b->report = mesh_report(&w, threads);
-    mem_close(&own);
-    b->looks = built_looks(m, &b->mesh);
+    if (!b->told) {
+        Mem own;
+        mem_open(&own);
+        Mesh w = mesh_weld(&own, &b->mesh, 1e-6f, threads);
+        b->report = mesh_report(&w, threads);
+        mem_close(&own);
+        b->looks = built_looks(m, &b->mesh);
+        b->told = true;
+    }
     b->worn = (Words){0};
     if (b->painted) for (size_t i = 0; i < 1 + b->maps.others.n; i++) PUSH(m, b->worn, i ? b->maps.others.p[i - 1].material : b->maps.material);
 }

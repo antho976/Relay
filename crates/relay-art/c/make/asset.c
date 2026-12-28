@@ -105,11 +105,16 @@ static const Fault *make_parts(const Making *w, const RParts *parts, const Shape
 static double at_wide(const size_t n[6], double wide) { size_t k = place(wide) < 4 ? place(wide) : 4; return (double)n[k] + ((double)n[k + 1] - (double)n[k]) * (wide - (double)k); }
 static float size_of(const Mesh *m) { Box3 b; return mesh_box(m, &b) ? len(sub(b.hi, b.lo)) : 0.f; }
 typedef struct { size_t n[6]; } Needs;
+LIST(Needs, NeedsList);
+typedef struct { const Making *w; const MeshRefs *parts; const Fines *fine; float whole; NeedsList out; } Needing;
+static void need_some(void *of, size_t from, size_t to) {
+    Needing *q = of;
+    for (size_t i = from; i < to; i++) if (AT(*q->fine, i).is) net_needs(q->w->m, q->parts->p[i], sqrtf(q->whole * size_of(q->parts->p[i])) * 1.5e-4f, q->w->threads, AT(q->out, i).n);
+}
 static Ids shares(const Making *w, const MeshRefs *parts, const Fines *fine, bool has_most, uint32_t most_) {
     Mem own;
     mem_open(&own);
     Reals areas = {0};
-    LIST(Needs, NeedsList);
     NeedsList needs = {0};
     double all = 0., sum = 0., need = 0.;
     float whole = 0.f;
@@ -124,11 +129,10 @@ static Ids shares(const Making *w, const MeshRefs *parts, const Fines *fine, boo
     sum = most(sum, 1e-12);
     // Forty thousand hold a prop's outline close up; what is larger than a man gets more.
     double much = has_most ? (double)most_ : 40000. * within(pow(all / 2.2, 0.4), 1., 3.);
-    for (size_t i = 0; i < parts->n; i++) {
-        Needs n = {{0}};
-        if (AT(*fine, i).is && parts->n > 1) net_needs(&own, parts->p[i], sqrtf(whole * size_of(parts->p[i])) * 1.5e-4f, w->threads, n.n);
-        PUSH(&own, needs, n);
-    }
+    SIZED(&own, needs, parts->n);
+    FILL(needs, (Needs){{0}});
+    // One mesh is thinned by one thread: some side by side.
+    if (parts->n > 1) { Needing q = {w, parts, fine, whole, needs}; share(parts->n, 1, w->threads, need_some, &q); }
     double lo = 0., hi = 5.;
     for (int k = 0; k < 12; k++) {
         double mid = (lo + hi) / 2., of = 0.;
@@ -383,6 +387,26 @@ static bool painted_mesh(const Making *w, Mem *m, const MeshRefs *parts, const M
     return true;
 }
 
+/// Sculpted parts thinned for the game, and as they were made; a thread each.
+typedef struct { const Making *w; const Fines *fine; Ids counts; bool has_tris; MeshRefs parts, whole; } Thinning;
+static void thin_some(void *of, size_t from, size_t to) {
+    static const char *const INNER[] = {"inner"}, *const LAID[] = {"uv", "wear", "rand"};
+    Thinning *q = of;
+    const Making *w = q->w;
+    for (size_t i = from; i < to; i++) {
+        if (!AT(*q->fine, i).is) continue;
+        const RPart *p = &AT(w->a->parts, i);
+        Mesh own = mesh_copy(w->m, AT(q->parts, i));
+        // Which faces a cut made matters only where they are of another stuff.
+        if (!p->inside.is) bare_of(&own, INNER, 1);
+        Mesh low = net_thin(w->m, &own, AT(q->counts, i), AT(*q->fine, i).asked || q->has_tris, w->threads);
+        placed(w, &low, p, i, &w->mats);
+        placed(w, &own, p, i, &w->mats);
+        bare_of(&own, LAID, 3);
+        AT(q->parts, i) = NEW(w->m, Mesh, low);
+        AT(q->whole, i) = NEW(w->m, Mesh, own);
+    }
+}
 static Fault made(const Making *w, Mem *m, MakeFiles *out) {
     const RAssetRecipe *a = w->a;
     Finish done = finish_of(a->done);
@@ -403,21 +427,8 @@ static Fault made(const Making *w, Mem *m, MakeFiles *out) {
     for (size_t i = 0; i < parts.n; i++) PUSH(w->m, whole, NULL);
     // Sculpted parts as they were made, and thinned: the one is painted from, the other the game gets.
     if (sculpted) {
-        static const char *const INNER[] = {"inner"}, *const LAID[] = {"uv", "wear", "rand"};
-        Ids counts = shares(w, &parts, &fine, done.has_tris, done.tris);
-        for (size_t i = 0; i < parts.n; i++) {
-            if (!fine.p[i].is) continue;
-            const RPart *p = &a->parts.p[i];
-            Mesh own = mesh_copy(w->m, parts.p[i]);
-            // Which faces a cut made matters only where they are of another stuff.
-            if (!p->inside.is) bare_of(&own, INNER, 1);
-            Mesh low = net_thin(w->m, &own, AT(counts, i), fine.p[i].asked || done.has_tris, w->threads);
-            placed(w, &low, p, i, &w->mats);
-            placed(w, &own, p, i, &w->mats);
-            bare_of(&own, LAID, 3);
-            parts.p[i] = NEW(w->m, Mesh, low);
-            whole.p[i] = NEW(w->m, Mesh, own);
-        }
+        Thinning q = {w, &fine, shares(w, &parts, &fine, done.has_tris, done.tris), done.has_tris, parts, whole};
+        share(parts.n, 1, w->threads, thin_some, &q);
     }
     LIST(HullBox, HullBoxes);
     HullBoxes hulls = {0};
