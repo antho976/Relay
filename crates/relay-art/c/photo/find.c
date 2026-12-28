@@ -1,5 +1,6 @@
 // See find.h.
 #include "photo/find.h"
+#include "photo/within.h"
 #include "review/apart.h"
 
 static float sq(float x) { return x * x; }
@@ -277,84 +278,129 @@ static Mesh light_mesh(Mem *m, const AimShape *s) {
     for (size_t i = 0; i < o.corners.n; i++) o.corners.p[i] = s->tris.p[i / 3].v[i % 3];
     return o;
 }
-/// How alike what lies within both outlines is: fine light and dark (creases, holes, marks, never the lamps) at the same places. -1 to 1.
-static float marks_meet(const BodyOf *b, const Mesh *s, const AimShape *shape, const AimCam *a, const CutOf *cut, const Rgbas *px, unsigned threads) {
-    Mem own;
-    mem_open(&own);
-    const size_t h = 280, w = place((double)roundf((float)cut->w * 280.f / (float)cut->h)), n = w * h;
-    const SeeCam cam = {aim_eye(a, shape, (float)w / (float)h), {0.f, 0.f}};
-    const SeePhoto mine = see_photo(&own, b, s, &cam, (size_t[2]){w, h}, 1, (SeeLight){0.f, 50.f, 1.f, false}, threads);
-    const Rgbas theirs = snap_shrink(&own, cut->w, cut->h, &AT(*px, 0), (size_t[2]){w, h}, threads);
-    Flags on = {0};
-    Floats of[2] = {{0}, {0}};
-    SIZED(&own, on, n);
-    for (size_t i = 0; i < n; i++) on.p[i] = mine.px.p[i].c[3] >= 128 && AT(cut->mask, (i / w) * cut->h / h * cut->w + (i % w) * cut->w / w);
-    double k[5] = {0.};
-    for (int q = 0; q < 2; q++) {
-        SIZED(&own, of[q], n);
-        for (size_t i = 0; i < n; i++) of[q].p[i] = on.p[i] ? subject_lab(q ? theirs.p[i] : mine.px.p[i]).c[0] : 0.f;
-        const Floats few = sides_blur(&own, &of[q], &on, w, h, 1.5f, threads), many = sides_blur(&own, &of[q], &on, w, h, 9.f, threads);
-        for (size_t i = 0; i < n; i++) of[q].p[i] = on.p[i] ? few.p[i] - many.p[i] : 0.f;
-    }
-    for (size_t i = 0; i < n; i++) if (on.p[i]) { const double x = (double)of[0].p[i], y = (double)of[1].p[i]; k[0] += x * x; k[1] += y * y; k[2] += x * y; }
-    mem_close(&own);
-    return k[0] > 0. && k[1] > 0. ? (float)(k[2] / sqrt(k[0] * k[1])) : 0.f;
+/// What every camera of one photograph is judged with. `light`: the model for its outline alone; `large`: how large the subject is, in shares of the picture's height;
+/// `least`: how far off the outline of the best is: what the model itself has wrong. Where that is next to nothing, a camera from which it is much is none.
+typedef struct { const BodyOf *b; const Mesh *whole, *light; const CutOf *cut; const Rgbas *px; const PhotoAsk *ask; const AimShape *shape; const PhotoWithin *within; float large, least; } Case;
+/// `alike`: the lines within; `worth`: all that speaks for this camera, in one number. Two of which one is right are most often .2 and more apart.
+typedef struct { Down at; float alike, worth; } Seen;
+LIST(Seen, Seens);
+/// What photographs seldom are, in the same measure: from far above or from below, by a lens that hardly anybody has. Little, so that what is seen overrules it.
+static float odd_(const AimCam *a, const PhotoAsk *ask, float lens) {
+    float o = 0.f;
+    if (!ask->hint.tilt.is) o += 0.003f * mostf(fabsf(a->tilt) - 20.f, 0.f) + 0.004f * mostf(-a->tilt - 6.f, 0.f);
+    if (!ask->hint.lens.is) o += 0.03f * mostf(mostf(log2f(lens / 200.f), log2f(35.f / lens)), 0.f);
+    return o;
 }
-typedef struct { const Mesh *s; const PhotoEdge *goal; const CutOf *cut; const PhotoAsk *ask; const AimShape *shape; const AimFounds *from; Down *out; float *inner; const BodyOf *b; const Mesh *whole; const Rgbas *px; float loose; int steps; } Many;
+static float large_of(const CutOf *cut) {
+    size_t b[4];
+    subject_bounds(cut, b);
+    return b[3] > b[1] && b[2] > b[0] ? withinf((float)(b[3] - b[1] > b[2] - b[0] ? b[3] - b[1] : b[2] - b[0]) / (float)cut->h, 0.02f, 10.f) : 1.f;
+}
+static Seen seen_from(const Case *c, Down d) {
+    const float wide = (float)c->cut->w / (float)c->cut->h;
+    const Eye eye = aim_eye(&d.a, c->shape, wide);
+    Seen o = {.at = d, .worth = -9.f};
+    if (d.cost > 1e8) return o;
+    o.alike = photo_alike(c->within, c->b, c->whole, &eye, 1);
+    o.worth = c->within->tells * o.alike + 0.15f * aim_inner(c->b, c->whole, c->shape, &d.a, c->cut, c->px, 1) - 9.f * d.off / c->large - 0.06f * mostf(log2f(mostf(d.off, 1e-6f) / mostf(c->least, 5e-4f)), 0.f) - odd_(&d.a, c->ask, aim_lens(&d.a, c->shape, wide));
+    return o;
+}
+/// Several cameras at once: each downhill from where it is, and looked at if `in` is asked for.
+typedef struct { const Case *c; const PhotoEdge *goal; float loose; int steps; const AimFounds *from; Down *out; Seen *in; } Many;
 static void many_some(void *of, size_t from, size_t to) {
     const Many *x = of;
     for (size_t i = from; i < to; i++) {
-        x->out[i] = downhill(x->s, x->goal, x->cut, x->ask, x->from->p[i].a, x->shape->mid, x->shape->reach, x->loose, x->steps, 1);
-        if (x->inner) x->inner[i] = aim_inner(x->b, x->whole, x->shape, &x->out[i].a, x->cut, x->px, 1);
+        const Down d = x->steps ? downhill(x->c->light, x->goal, x->c->cut, x->c->ask, x->from->p[i].a, x->c->shape->mid, x->c->shape->reach, x->loose, x->steps, 1) : x->out[i];
+        if (x->steps) x->out[i] = d;
+        if (x->in) x->in[i] = seen_from(x->c, d);
     }
 }
 LIST(Down, Downs);
 static bool apart(const AimCam *a, const AimCam *b) { return fabsf(aim_wrap(a->turn - b->turn)) > 12.f || fabsf(a->tilt - b->tilt) > 12.f; }
+static V3 way_to(const AimCam *a) { const float t = a->turn / 57.29578f, i = a->tilt / 57.29578f; return v3(sinf(t) * cosf(i), cosf(t) * cosf(i), sinf(i)); }
+/// Another side of the thing, not the same one a little aslant.
+static bool side(const AimCam *a, const AimCam *b) { return dot(way_to(a), way_to(b)) < 0.82f; }
 static PhotoFound told(const Down *d, const PhotoCam *c) { return (PhotoFound){.cam = {d->a, c->mid, c->reach}, .meets = d->meets, .off = d->off}; }
 static const size_t FINE = 700;
-/// An outline hardly tells how far up or down a thing is seen from, and its lens makes up for the rest: a flat valley. Along that, what lies within is
-/// what tells: the tilt at which its marks are where the photograph has them. `marks`: how well they are, there.
-typedef struct { Down at; float marks, worth; } Slid;
-enum { SLIDES = 7 };
-static const float STEP = 4.f;
-typedef struct { const Many *x; Slid all[2 * SLIDES + 1]; int end[2]; } Valley;
-static Slid there(const Many *x, Down d) {
-    Slid o = {.at = d, .marks = marks_meet(x->b, x->whole, x->shape, &d.a, x->cut, x->px, 1)};
-    o.worth = o.marks - 60.f * d.off;
-    return o;
+/// Those that are not one, the best by their outline first, at most so many.
+static void distinct(Mem *m, const Downs *all, size_t most_, AimFounds *out) {
+    while (out->n < most_) {
+        size_t k = SIZE_MAX;
+        for (size_t i = 0; i < all->n; i++) {
+            bool new_ = all->p[i].cost < 1e8;
+            for (size_t j = 0; j < out->n; j++) new_ = new_ && apart(&out->p[j].a, &all->p[i].a);
+            if (new_ && (k == SIZE_MAX || all->p[i].cost < all->p[k].cost)) k = i;
+        }
+        if (k == SIZE_MAX) return;
+        PUSH(m, *out, ((AimFound){(float)k, all->p[k].a}));
+    }
 }
+/// An outline hardly tells how far up or down a thing is seen from, or how far round, and its lens makes up for the rest: flat valleys. Along those, what lies
+/// within is what tells.
+enum { SLIDES = 6 };
+typedef struct { const Case *c; const PhotoEdge *goal; Seen all[2 * SLIDES + 1]; int end[2]; bool turns; } Valley;
 /// Each of two valleys' two ways, from where the outline had it on until it gets worse.
 static void valley_some(void *of, size_t from, size_t to) {
     for (size_t q = from; q < to; q++) {
         Valley *v = (Valley *)of + q / 2;
-        const Many *x = v->x;
+        const Case *c = v->c;
         const int way = q % 2 ? 1 : -1;
+        const float step = v->turns ? 5.f : 4.f;
         const AimCam start = v->all[SLIDES].at.a;
-        Slid best = v->all[SLIDES];
+        float best = v->all[SLIDES].worth;
         int k = SLIDES;
         v->end[q % 2] = SLIDES;
         for (int i = SLIDES + way; i >= 0 && i <= 2 * SLIDES; i += way) {
             AimCam a = v->all[i - way].at.a;
-            a.tilt = start.tilt + STEP * (float)(i - SLIDES);
+            if (v->turns) a.turn = start.turn + step * (float)(i - SLIDES); else a.tilt = start.tilt + step * (float)(i - SLIDES);
             if (fabsf(a.tilt) > 88.f) break;
-            v->all[i] = there(x, downhill(x->s, x->goal, x->cut, &(PhotoAsk){x->ask->pairs, {x->ask->hint.turn, {true, a.tilt}, x->ask->hint.lens}, 1.f}, a, x->shape->mid, x->shape->reach, 5.f, 6, 1));
+            const PhotoAsk ask = {c->ask->pairs, {{v->turns || c->ask->hint.turn.is, a.turn}, {true, a.tilt}, c->ask->hint.lens}, 1.f};
+            v->all[i] = seen_from(c, downhill(c->light, v->goal, c->cut, &ask, a, c->shape->mid, c->shape->reach, 5.f, 4, 1));
             v->end[q % 2] = i;
-            if (v->all[i].worth > best.worth) { best = v->all[i]; k = i; }
-            else if (v->all[i].worth < best.worth - 0.02f || way * (i - k) > 1) break;
+            if (v->all[i].worth > best) { best = v->all[i].worth; k = i; }
+            else if (v->all[i].worth < best - 0.03f || way * (i - k) > 1) break;
         }
     }
 }
-static Slid deepest(const Valley *v) {
+static Seen deepest(const Valley *v) {
     int k = SLIDES;
     for (int i = v->end[0]; i <= v->end[1]; i++) if (v->all[i].worth > v->all[k].worth) k = i;
     // Nothing within that it could go by.
-    if (v->all[k].marks < 0.12f || v->all[k].marks < v->all[SLIDES].marks + 0.02f) return v->all[SLIDES];
-    Slid best = v->all[k];
+    if (v->all[k].alike < 0.15f || v->all[k].worth < v->all[SLIDES].worth + 0.01f) k = SLIDES;
+    Seen best = v->all[k];
     if (k > v->end[0] && k < v->end[1]) {
-        const float l = v->all[k - 1].worth, r = v->all[k + 1].worth, bend = l + r - 2.f * best.worth;
-        if (bend < -1e-6f) best.at.a.tilt += STEP * withinf(0.5f * (l - r) / bend, -0.5f, 0.5f);
+        const float l = v->all[k - 1].worth, r = v->all[k + 1].worth, bend = l + r - 2.f * best.worth, by = bend < -1e-6f ? withinf(0.5f * (l - r) / bend, -0.5f, 0.5f) : 0.f;
+        if (v->turns) best.at.a.turn += 5.f * by; else best.at.a.tilt += 4.f * by;
     }
     return best;
+}
+/// From behind the outline is the mirrored one: a thing whose left is like its right has, from the other side of itself, the same. Both ways up, as the first look
+/// often has only the wrong one of the two.
+static void twins(Mem *m, const AimFounds *of, size_t many, MaybeF tilt, AimFounds *out) {
+    for (size_t i = 0; i < of->n && i < many; i++) for (int k = 0; k < 2; k++) {
+        AimCam a = of->p[i].a;
+        a.turn = aim_wrap(180.f - a.turn);
+        a.roll = -a.roll;
+        if (k) a.tilt = -a.tilt;
+        if (!tilt.is || fabsf(a.tilt - tilt.x) < 25.f) PUSH(m, *out, ((AimFound){0.f, a}));
+    }
+}
+/// The model is the same from both, as far as one sees: a crate, a jug.
+static bool same(Mem *m, const Case *c, const AimCam *a, const AimCam *b, unsigned threads) {
+    const size_t h = 300, w = place((double)mostf(roundf((float)c->cut->w * 300.f / (float)c->cut->h), 8.f));
+    const Eye eye[2] = {aim_eye(a, c->shape, (float)w / (float)h), aim_eye(b, c->shape, (float)w / (float)h)};
+    SeePhoto p[2];
+    for (int k = 0; k < 2; k++) p[k] = see_photo(m, c->b, c->whole, &(SeeCam){eye[k], {0.f, 0.f}}, (size_t[2]){w, h}, 1, (SeeLight){0.f, 50.f, 1.f, false}, threads);
+    CutOf cut = {.w = w, .h = h};
+    SIZED(m, cut.mask, w * h);
+    double off = 0., n = 0.;
+    for (size_t i = 0; i < w * h; i++) {
+        cut.mask.p[i] = AT(p[0].px, i).c[3] >= 128;
+        if (cut.mask.p[i] && AT(p[1].px, i).c[3] >= 128) { off += (double)len(sub(subject_lab(p[0].px.p[i]), subject_lab(p[1].px.p[i]))); n += 1.; }
+    }
+    if (!(n > 0. && off / n < 0.05)) return false;
+    const PhotoWithin in = photo_within(m, &cut, &p[0].px, threads);
+    return photo_alike(&in, c->b, c->whole, &eye[1], threads) > 0.8f;
 }
 bool photo_find(const BodyOf *b, const Mesh *s, const CutOf *cut, const Rgbas *px, const PhotoAsk *ask, unsigned threads, PhotoFound *out) {
     Mem own;
@@ -366,69 +412,130 @@ bool photo_find(const BodyOf *b, const Mesh *s, const CutOf *cut, const Rgbas *p
     AimFounds few = {0}, two = {0};
     AimCam own_ = {0};
     // With places enough of its own no way of looking is guessed at.
-    if (by_pairs(ask, cut, shape.mid, shape.reach, &own_)) PUSH(&own, few, ((AimFound){0.f, own_}));
+    const bool pinned = by_pairs(ask, cut, shape.mid, shape.reach, &own_);
+    if (pinned) PUSH(&own, few, ((AimFound){0.f, own_}));
     else few = aim_ways(&own, &shape, cut, &NONE, ask->hint, threads);
     const PhotoEdge small = edge_at(&own, cut, 180, threads), fine = edge_at(&own, cut, FINE, threads);
+    const PhotoWithin within = photo_within(&own, cut, px, threads);
+    Case c = {b, s, &light, cut, px, ask, &shape, &within, large_of(cut), 1.f};
     Downs a = {0}, z = {0};
-    Floats in = {0};
+    Seens in = {0};
     SIZED(&own, a, few.n);
-    share(few.n, 1, threads, many_some, &(Many){.s = &light, .goal = &small, .cut = cut, .ask = ask, .shape = &shape, .from = &few, .out = a.p, .loose = 5.f, .steps = 14});
-    // The best four that are not one.
-    while (two.n < 4) {
-        size_t k = SIZE_MAX;
-        for (size_t i = 0; i < a.n; i++) {
-            bool new_ = a.p[i].cost < 1e8;
-            for (size_t j = 0; j < two.n; j++) new_ &= apart(&two.p[j].a, &a.p[i].a);
-            if (new_ && (k == SIZE_MAX || a.p[i].cost < a.p[k].cost)) k = i;
-        }
-        if (k == SIZE_MAX) break;
-        PUSH(&own, two, ((AimFound){0.f, a.p[k].a}));
+    share(few.n, 1, threads, many_some, &(Many){&c, &small, 5.f, 14, &few, a.p, NULL});
+    if (!pinned && !ask->hint.turn.is) {
+        AimFounds best = {0}, more = {0};
+        Downs t = {0};
+        distinct(&own, &a, 4, &best);
+        twins(&own, &best, 4, ask->hint.tilt, &more);
+        SIZED(&own, t, more.n);
+        share(more.n, 1, threads, many_some, &(Many){&c, &small, 5.f, 10, &more, t.p, NULL});
+        for (size_t i = 0; i < t.n; i++) PUSH(&own, a, t.p[i]);
     }
+    distinct(&own, &a, 9, &two);
     const bool is = two.n > 0;
     if (is) {
         const PhotoEdge mid = edge_at(&own, cut, 300, threads);
+        const PhotoAsk *then = ask;
+        Seen go;
+        bool two_ = false;
+        Seen other = {0};
+        // All looked at within, the best four closer; one of them from another side, if there is one, so that what was not chosen is known too.
         SIZED(&own, z, two.n);
         SIZED(&own, in, two.n);
-        share(two.n, 1, threads, many_some, &(Many){&light, &mid, cut, ask, &shape, &two, z.p, in.p, b, s, px, 4.f, 10});
-        // A camera fits by its outline first; what is within tells a front from a back.
-        size_t best = 0;
-#define WORTH(i) (z.p[i].off * 6.f - z.p[i].meets - 0.25f * in.p[i])
-        for (size_t i = 1; i < z.n; i++) if (WORTH(i) < WORTH(best)) best = i;
-        size_t other = SIZE_MAX;
-        for (size_t i = 0; i < z.n; i++) if (i != best && apart(&z.p[i].a, &z.p[best].a) && (other == SIZE_MAX || z.p[i].off < z.p[other].off)) other = i;
-        bool two_ = other != SIZE_MAX && !ask->hint.turn.is && ask->pairs->n < 4 && z.p[other].off < z.p[best].off * 1.35f + 0.0007f;
-        PhotoAsk then = *ask;
-        Down go = z.p[best];
-        if (ask->pairs->n < 4 && !ask->hint.tilt.is) {
-            const Many x = {&light, &mid, cut, ask, &shape, NULL, NULL, NULL, b, s, px, 5.f, 6};
-            Valley v[2] = {{.x = &x}, {.x = &x}};
-            for (int q = 0; q < (two_ ? 2 : 1); q++) v[q].all[SLIDES] = there(&x, q ? z.p[other] : go);
-            share(two_ ? 4 : 2, 1, threads, valley_some, v);
-            const Slid s_[2] = {deepest(&v[0]), deepest(&v[two_ ? 1 : 0])};
-            // Two sides whose outlines are alike differ within.
-            const bool swap = two_ && s_[1].marks > s_[0].marks + 0.1f;
-            if (swap) { const size_t t = best; best = other; other = t; }
-            two_ = two_ && fabsf(s_[1].marks - s_[0].marks) < 0.1f;
-            if (fabsf(s_[swap].at.a.tilt - z.p[best].a.tilt) > 0.01f) { then.hint.tilt = (MaybeF){true, s_[swap].at.a.tilt}; then.stiff = 1.f; }
-            go = s_[swap].at;
+        for (size_t i = 0; i < two.n; i++) { z.p[i] = a.p[place((double)two.p[i].c)]; c.least = leastf(c.least, z.p[i].off); }
+        share(two.n, 1, threads, many_some, &(Many){&c, &small, 5.f, 0, &two, z.p, in.p});
+        for (size_t i = 1; i < in.n; i++) { const Seen x = in.p[i]; size_t j = i; for (; j && x.worth > in.p[j - 1].worth; j--) in.p[j] = in.p[j - 1]; in.p[j] = x; }
+        AimFounds four = {0};
+        bool another = false;
+        for (size_t i = 0; i < in.n && four.n < 4; i++) {
+            const bool is_ = i && side(&in.p[i].at.a, &in.p[0].at.a);
+            if (four.n == 3 && !another && !is_) continue;
+            another |= is_;
+            PUSH(&own, four, ((AimFound){0.f, in.p[i].at.a}));
         }
-        const Down d = downhill(s, &fine, cut, &then, go.a, shape.mid, shape.reach, 5.f, 14, threads);
+        z.n = in.n = four.n;
+        share(four.n, 1, threads, many_some, &(Many){&c, &mid, 4.f, 10, &four, z.p, in.p});
+        size_t best = 0;
+        for (size_t i = 1; i < in.n; i++) if (in.p[i].worth > in.p[best].worth) best = i;
+        go = in.p[best];
+        for (size_t i = 0; i < in.n; i++) if (i != best && in.p[i].worth > -8.f && side(&in.p[i].at.a, &go.at.a) && (!two_ || in.p[i].worth > other.worth)) { other = in.p[i]; two_ = true; }
+        PhotoAsk held = *ask;
+        two_ = two_ && ask->pairs->n < 4 && !ask->hint.turn.is && other.worth > go.worth - 0.2f;
+        if (ask->pairs->n < 4) for (int turns = 0; turns < 2; turns++) {
+            if (!turns && ask->hint.tilt.is) continue;
+            Valley v[2] = {{.c = &c, .goal = &mid, .turns = turns}, {.c = &c, .goal = &mid, .turns = turns}};
+            v[0].all[SLIDES] = go;
+            v[1].all[SLIDES] = other;
+            share(two_ ? 4 : 2, 1, threads, valley_some, v);
+            const Seen s_ = deepest(&v[0]);
+            const float was = turns ? go.at.a.turn : go.at.a.tilt, now = turns ? s_.at.a.turn : s_.at.a.tilt;
+            if (fabsf(was - now) > 0.01f) { *(turns ? &held.hint.turn : &held.hint.tilt) = (MaybeF){true, now}; held.stiff = 1.f; then = &held; }
+            go = s_;
+            if (two_) other = deepest(&v[1]);
+        }
+        if (two_ && other.worth > go.worth) { const Seen t = go; go = other; other = t; then = ask; }
+        two_ = two_ && side(&other.at.a, &go.at.a);
+        Down d = downhill(s, &fine, cut, then, go.at.a, shape.mid, shape.reach, 5.f, 14, threads);
+        // A model that is right to the hair is held by its outline alone, closer than lines tell.
+        if (then == &held && d.off < 0.005f * c.large) {
+            const Down f = downhill(s, &fine, cut, ask, d.a, shape.mid, shape.reach, 5.f, 14, threads);
+            if (f.off < 0.0015f * c.large && f.off < d.off && !apart(&f.a, &d.a)) d = f;
+        }
         *out = told(&d, &at);
-        if (two_) { out->is = true; out->other = z.p[other].a; out->other_off = z.p[other].off; }
+        out->alike = go.alike;
+        out->clear = two_ ? go.worth - other.worth : 1.f;
+        if (two_) { out->is = true; out->other = (PhotoCam){other.at.a, shape.mid, shape.reach}; out->other.aim.turn = aim_wrap(other.at.a.turn); }
         // Turned on a lathe it is the same from every side: then it is seen from the front.
         bool round_ = z.n > 2 && !ask->hint.turn.is && !ask->pairs->n;
-        for (size_t i = 0; i < z.n; i++) round_ &= z.p[i].off < z.p[best].off * 1.2f + 0.0005f;
+        for (size_t i = 0; i < z.n; i++) round_ = round_ && z.p[i].off < d.off * 1.35f + 0.0007f && fabsf(in.p[i].alike - in.p[best].alike) < 0.12f;
         if (round_) {
             AimCam front = out->cam.aim;
             front.turn = 0.f;
             const Down f = downhill(s, &fine, cut, &(PhotoAsk){ask->pairs, {{true, 0.f}, ask->hint.tilt, ask->hint.lens}, 0.f}, front, shape.mid, shape.reach, 5.f, 8, threads);
-            if (f.off < out->off * 1.05f + 0.0002f) { *out = told(&f, &at); out->is = false; }
+            if (f.off < out->off * 1.05f + 0.0002f) { *out = told(&f, &at); out->alike = go.alike; out->clear = 1.f; }
         }
         out->cam.aim.turn = aim_wrap(out->cam.aim.turn);
-        // Going on downhill it may have come to where the other one is.
-        out->is = out->is && apart(&out->cam.aim, &out->other);
-#undef WORTH
+        out->weak = go.worth < 0.1f;
+        // Close, but one cannot tell the two apart on the model either: then the one nearer the front is as good, and what is said of it holds for both.
+        if (out->is && out->clear < PHOTO_CLEAR && same(&own, &c, &out->cam.aim, &out->other.aim, threads)) {
+            out->same = true;
+            if (fabsf(out->other.aim.turn) < fabsf(out->cam.aim.turn) - 1.f) {
+                const Down f = downhill(s, &fine, cut, ask, out->other.aim, shape.mid, shape.reach, 5.f, 14, threads);
+                const PhotoFound was = *out;
+                *out = told(&f, &at);
+                out->alike = other.alike; out->clear = was.clear; out->is = out->same = true; out->weak = was.weak; out->other = was.cam;
+                out->cam.aim.turn = aim_wrap(out->cam.aim.turn);
+            }
+        }
     }
+    if (is) out->open = !ask->hint.turn.is && ask->pairs->n < 4 && (out->weak || (out->is && !out->same && out->clear < PHOTO_CLEAR));
+    mem_close(&own);
+    return is;
+}
+bool photo_behind(const BodyOf *b, const Mesh *s, const CutOf *cut, const Rgbas *px, const PhotoCam *cam, unsigned threads) {
+    static const PhotoPairs NONE = {0};
+    Mem own;
+    mem_open(&own);
+    AimShape shape = aim_shape(&own, b, s);
+    // The camera stands by the shape it was found with, not by this one.
+    shape.mid = cam->mid;
+    shape.reach = cam->reach;
+    const Mesh light = light_mesh(&own, &shape);
+    const PhotoEdge small = edge_at(&own, cut, 180, threads);
+    const PhotoWithin within = photo_within(&own, cut, px, threads);
+    const PhotoAsk ask = {&NONE, {{0}, {0}, {0}}, 0.f};
+    const Case c = {b, s, &light, cut, px, &ask, &shape, &within, large_of(cut), 1.f};
+    AimFounds all = {0}, more = {0};
+    Downs z = {0};
+    Seens in = {0};
+    PUSH(&own, all, ((AimFound){0.f, cam->aim}));
+    twins(&own, &all, 1, (MaybeF){0}, &more);
+    for (size_t i = 0; i < more.n; i++) PUSH(&own, all, more.p[i]);
+    SIZED(&own, z, all.n);
+    SIZED(&own, in, all.n);
+    share(all.n, 1, threads, many_some, &(Many){&c, &small, 5.f, 10, &all, z.p, in.p});
+    bool is = false;
+    for (size_t i = 1; i < in.n; i++) is |= in.p[i].worth > in.p[0].worth + 2.f * PHOTO_CLEAR && side(&in.p[i].at.a, &in.p[0].at.a);
     mem_close(&own);
     return is;
 }

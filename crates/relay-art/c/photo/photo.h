@@ -5,8 +5,8 @@
 #include "photo/find.h"
 #include "review/match.h"
 
-/// A camera kept by its name: `eye` as it is on a picture `wide` times as wide as high; `photo`: the picture it is of.
-typedef struct { const char *name, *photo, *hash; PhotoCam cam; Eye eye; float wide; } PhotoKept;
+/// A camera kept by its name: `eye` as it is on a picture `wide` times as wide as high; `photo`: the picture it is of; `said`: the agent said which side that shows.
+typedef struct { const char *name, *photo, *hash; PhotoCam cam; Eye eye; float wide; bool said; } PhotoKept;
 /// Where they are kept, in the worktree.
 #define PHOTO_CAMERAS ".relay-art/cameras.json"
 /// The camera of a name. False: `why`, with the names there are.

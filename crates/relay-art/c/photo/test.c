@@ -2,11 +2,16 @@
 //   test cameras <n>  n pictures of a made-up thing from known places: is the camera found, is nothing found wrong where nothing is, and is what is
 //                     wrong found where it is
 //   test calls <n>    n matches of a picture or several, asked and kept with odd things in them
+//   test sides <n>    a board that is as high and as wide from behind, with other lines there: seen from the front, from behind and aslant, its model right and a
+//                     little wrong, by another light: never the wrong side; one with the same on both is taken for its front; one with nothing on it that
+//                     tells is told as undecided, with nothing said of its outline and no camera kept, until the agent says which side it is
 //   test gap <n>      a handle whose hole the cut has shut, beside a model without the handle: the hole is ground again, the handle is not
 // run: cameras 5
 // run: gap 1
+// run: sides 3
 // run: calls 40
 // threads: cameras 1
+// threads: sides 1
 // threads: calls 6
 #include <dirent.h>
 #include <stdio.h>
@@ -57,6 +62,48 @@ static BodyOf *body(Mem *m, const char *name, float ear) {
     PUSH(m, b->looks, x);
     return b;
 }
+/// A thing with a round top on a foot, whose left is like its right. `kind`: 'F' bars across its front and one upright behind, 'S' the same on both sides, 'N' plain, with
+/// only its nose to tell the front by; `wide`: how wide its head is.
+static BodyOf *board(Mem *m, const char *name, char kind, float wide) {
+    static const char *const MATS[] = {"Clay", "Dark"};
+    V3s at = {0}, way = {0};
+    Tris t = {0};
+    Ids mat = {0}, none = {0};
+    const V3 o = v3(0.f, 0.f, 0.f);
+    block(m, &at, &t, v3(-.08f, -.04f, 0.f), v3(.08f, .04f, .03f), o);
+    block(m, &at, &t, v3(-.03f, -.03f, .03f), v3(.03f, .03f, .1f), o);
+    block(m, &at, &t, v3(-wide, -.03f, .1f), v3(wide, .03f, .26f), o);
+    block(m, &at, &t, v3(-.6f * wide, -.03f, .26f), v3(.6f * wide, .03f, .29f), o);
+    const size_t plain = t.n;
+    if (kind != 'N') for (int side = 0; side < (kind == 'S' ? 2 : 1); side++) for (int i = 0; i < 3; i++) {
+        const float z = .13f + .04f * (float)i, y = side ? .0285f : -.0315f;
+        block(m, &at, &t, v3(-.8f * wide, y, z), v3(-.1f * wide, y + .003f, z + .014f), o);
+        block(m, &at, &t, v3(.1f * wide, y, z), v3(.8f * wide, y + .003f, z + .014f), o);
+    }
+    if (kind == 'F') { block(m, &at, &t, v3(-.012f, .0285f, .11f), v3(.012f, .0315f, .25f), o); block(m, &at, &t, v3(-.7f * wide, .0285f, .235f), v3(.7f * wide, .0315f, .245f), o); }
+    for (size_t i = 0; i < t.n; i++) {
+        const Tri x = t.p[i];
+        const V3 n = unit(cross(sub(at.p[x.v[1]], at.p[x.v[0]]), sub(at.p[x.v[2]], at.p[x.v[0]])));
+        for (int k = 0; k < 3; k++) PUSH(m, way, n);
+        PUSH(m, mat, i >= plain);
+        PUSH(m, none, 0u);
+    }
+    Mesh *a = mem_grow(m, NULL, &(size_t){0}, 1, sizeof *a);
+    BodyOf *b = mem_grow(m, NULL, &(size_t){0}, 1, sizeof *b);
+    *a = mesh_of_tris(m, at, t);
+    mesh_set(m, a, "normal", BY_CORNER, &(Data){.kind = OF_V3, .v3 = way});
+    mesh_set(m, a, "mat", BY_FACE, &(Data){.kind = OF_U32, .u32 = mat});
+    mesh_set(m, a, "part", BY_FACE, &(Data){.kind = OF_U32, .u32 = none});
+    *b = review_asset(m, name, a, MATS, 2, NULL, (Text){"", 0});
+    for (int i = 0; i < 2; i++) {
+        Material x = material_plain();
+        x.color = i ? v3(.03f, .03f, .035f) : v3(.4f, .3f, .2f);
+        x.rough = .6f;
+        material_ready(m, &x, 1);
+        PUSH(m, b->looks, x);
+    }
+    return b;
+}
 /// The photograph's pixels are the ground's and the thing's by what lies there; its cut has the hole in it, as cuts do that shut small ones.
 static int gap(void) {
     enum { W = 200, H = 260 };
@@ -95,7 +142,8 @@ static int gap(void) {
 static bool thing(const void *of, Mem *m, const char *rel, const char *name, BriefBody *out, Doc **bad) {
     (void)of;
     if (!name || strncmp(name, "SM_", 3)) { *bad = folder_fail(m, rel); return false; }
-    *out = (BriefBody){body(m, name, name[3] == 'L' ? .1f : .07f), "0123456789abcdef"};
+    // SM_BF: a board with its marks, SM_BFw: the same made a little wrong.
+    *out = (BriefBody){name[3] == 'B' && name[4] ? board(m, name, name[4], name[5] ? .1f : .09f) : body(m, name, name[3] == 'L' ? .1f : .07f), "0123456789abcdef"};
     return true;
 }
 static void gone(const char *path) {
@@ -109,12 +157,11 @@ static void gone(const char *path) {
     closedir(d);
     rmdir(path);
 }
-static Eye picture(Mem *m, const char *top, const char *name, float turn, float tilt, float roll, float lens, const size_t size[2]) {
-    const BodyOf *b = body(m, "SM_K", .07f);
+static Eye picture_of(Mem *m, const BodyOf *b, SeeLight light, const char *top, const char *name, float turn, float tilt, float roll, float lens, const size_t size[2]) {
     View v = eye_view();
     v.turn = turn; v.tilt = tilt; v.roll = roll; v.lens = lens; v.fill = .8f;
     const SeeCam cam = see_around(m, b->mesh->at.p, b->mesh->at.n, &v, size);
-    const SeePhoto p = see_photo(m, b, b->mesh, &cam, size, 2, SEE_LIGHT, 2);
+    const SeePhoto p = see_photo(m, b, b->mesh, &cam, size, 2, light, 2);
     Rgbas px = {0};
     Bytes file;
     Wrong bad;
@@ -129,6 +176,7 @@ static Eye picture(Mem *m, const char *top, const char *name, float turn, float 
     if (!folder_write(m, top, name, file.p, file.n, &why)) SAY("%s\n", why);
     return cam.eye;
 }
+static Eye picture(Mem *m, const char *top, const char *name, float turn, float tilt, float roll, float lens, const size_t size[2]) { return picture_of(m, body(m, "SM_K", .07f), SEE_LIGHT, top, name, turn, tilt, roll, lens, size); }
 static Doc *asked(Mem *m, const char *top, const char *ask, unsigned threads) {
     Json j;
     JsonWrong w;
@@ -192,6 +240,50 @@ static int cameras(int n) {
     return 0;
 }
 
+static int sides(int n) {
+    static const float FROM[6][3] = {{3.f, 6.f, 85.f}, {177.f, 8.f, 70.f}, {28.f, 12.f, 60.f}, {-155.f, 10.f, 85.f}, {-20.f, 0.f, 100.f}, {160.f, 20.f, 50.f}};
+    char top[] = "/tmp/art-photo-XXXXXX";
+    if (!mkdtemp(top)) SAY("no folder to be had\n");
+    for (int i = 0; i < n; i++) {
+        Mem m;
+        mem_open(&m);
+        const float *f = SPOT(FROM, (size_t)i % 6);
+        const char *why;
+        PhotoKept k;
+        const Eye eye = picture_of(&m, board(&m, "SM_BF", 'F', .09f), (SeeLight){45.f, 25.f, 1.f, false}, top, "a.png", f[0], f[1], 0.f, f[2], (size_t[2]){300, 340});
+        for (int wrong = 0; wrong < 2; wrong++) {
+            const Doc *d = asked(&m, top, ask_say(&m, "{\"path\":\"a.star\",\"asset\":\"SM_BF%s\",\"reference\":\"a.png\",\"camera\":\"new\"}", wrong ? "w" : ""), 2);
+            if (!photo_named(&m, top, "a", &k, &why)) SAY("side %d, %d: %s, %s\n", i, wrong, why, text(&m, d));
+            const float off = 57.29578f * acosf(withinf(dot(k.eye.back, eye.back), -1.f, 1.f));
+            if (off > (wrong ? 15.f : 6.f)) SAY("side %d, %d is %.1f degrees off: %s\n", i, wrong, (double)off, text(&m, d));
+        }
+        if (i) { mem_close(&m); continue; }
+        // A camera of the other side that was kept is not believed.
+        k.cam.aim.turn += 180.f; k.name = "a"; k.said = false;
+        if (!photo_put(&m, top, &k, 340, &why)) SAY("%s\n", why);
+        const Doc *d = asked(&m, top, "{\"path\":\"a.star\",\"asset\":\"SM_BF\",\"reference\":\"a.png\"}", 2);
+        if (!photo_named(&m, top, "a", &k, &why) || dot(k.eye.back, eye.back) < .98f || !strstr(text(&m, d), "from its other side")) SAY("a kept camera of the wrong side is believed: %s\n", text(&m, d));
+        // The same on both sides.
+        picture_of(&m, board(&m, "SM_BS", 'S', .09f), SEE_LIGHT, top, "s.png", 180.f, 5.f, 0.f, 85.f, (size_t[2]){300, 340});
+        d = asked(&m, top, "{\"path\":\"a.star\",\"asset\":\"SM_BS\",\"reference\":\"s.png\"}", 2);
+        if (stuff_doc_get(d, "undecided") || !photo_named(&m, top, "s", &k, &why) || fabsf(k.cam.aim.turn) > 90.f) SAY("the same on both sides is not taken for its front: %s\n", text(&m, d));
+        // Of a photograph with nothing within, against a model with bars on one side: either may be right.
+        picture_of(&m, board(&m, "SM_BN", 'N', .09f), (SeeLight){0.f, 10.f, .2f, false}, top, "n.png", 0.f, 0.f, 0.f, 85.f, (size_t[2]){300, 340});
+        d = asked(&m, top, "{\"path\":\"a.star\",\"asset\":\"SM_BFw\",\"reference\":[\"n.png\"]}", 2);
+        if (!stuff_doc_get(d, "undecided") || stuff_doc_get(d, "outline") || stuff_doc_get(d, "photos") || photo_named(&m, top, "n", &k, &why)) SAY("nobody can tell, and it is not said so: %s\n", text(&m, d));
+        d = asked(&m, top, "{\"path\":\"a.star\",\"asset\":\"SM_BFw\",\"reference\":[{\"path\":\"n.png\",\"turn\":\"back\"},{\"photo\":\"a.png\",\"turn\":0}]}", 2);
+        if (stuff_doc_get(d, "undecided") || !photo_named(&m, top, "n", &k, &why) || fabsf(k.cam.aim.turn) < 150.f || !k.said) SAY("the side that is said is not taken: %s\n", text(&m, d));
+        d = asked(&m, top, "{\"path\":\"a.star\",\"asset\":\"SM_BF\",\"reference\":[{\"path\":\"n.png\",\"side\":0}]}", 1);
+        if (!strstr(text(&m, d), "turn (the side")) SAY("a wrong word does not say the right one: %s\n", text(&m, d));
+        d = asked(&m, top, "{\"path\":\"a.star\",\"asset\":\"SM_BF\",\"reference\":[{\"path\":\"n.png\",\"turn\":\"behind\"}]}", 1);
+        if (!strstr(text(&m, d), "180 the back")) SAY("a turn that is none is passed over: %s\n", text(&m, d));
+        mem_close(&m);
+    }
+    gone(top);
+    printf("%d sides told apart\n", n);
+    return 0;
+}
+
 /// Puts something odd in the place of a value or more of a text of JSON.
 static void spoil(Mem *m, uint32_t *s, Bytes *b, int many) {
     static const char *const ODD[] = {"null", "-1", "0", "1e300", "\"x\"", "[]", "{}", "true", "[1,2,3]", "\"\"", "1e-30", "\"new\""};
@@ -209,7 +301,7 @@ static void spoil(Mem *m, uint32_t *s, Bytes *b, int many) {
 }
 static int calls(int n) {
 #define ONE "\"path\":\"a.star\",\"asset\":\"SM_K\""
-    static const char *const ASKS[] = {"{" ONE ",\"reference\":\"a.png\",\"camera\":\"new\"}", "{" ONE ",\"reference\":[\"a.png\",{\"photo\":\"b.png\",\"camera\":\"side\",\"turn\":-60}]}", "{" ONE ",\"reference\":\"a.png\",\"near\":[1,[20,30]],\"across\":20}",
+    static const char *const ASKS[] = {"{" ONE ",\"reference\":\"a.png\",\"camera\":\"new\"}", "{" ONE ",\"reference\":[\"a.png\",{\"path\":\"b.png\",\"camera\":\"side\",\"turn\":-60}]}", "{" ONE ",\"reference\":\"a.png\",\"near\":[1,[20,30]],\"across\":20}",
         "{" ONE ",\"reference\":\"b.png\",\"camera\":\"pts\",\"points\":[{\"photo\":[0.3,0.2],\"model\":[0,0,0.2],\"name\":\"head\"},{\"photo\":[0.5,0.9],\"model\":[0,0,0]},{\"photo\":[0.4,0.5],\"model\":[0.05,0,0.1]},{\"photo\":[0.7,0.6],\"model\":[0,0.1,0.1]}]}",
         "{" ONE ",\"reference\":{\"photo\":\"a.png\",\"box\":[0.1,0.1,0.9,0.95],\"lens\":60},\"inline\":true}", "{" ONE ",\"reference\":[],\"points\":3,\"mine\":\"b.png\"}"};
     char top[] = "/tmp/art-photo-XXXXXX";
@@ -240,5 +332,5 @@ static int calls(int n) {
 int main(int argc, char **argv) {
     if (argc < 3) return 2;
     int n = atoi(argv[2]);
-    return !strcmp(argv[1], "gap") ? gap() : !strcmp(argv[1], "cameras") ? cameras(n) : !strcmp(argv[1], "calls") ? calls(n) : 2;
+    return !strcmp(argv[1], "gap") ? gap() : !strcmp(argv[1], "sides") ? sides(n) : !strcmp(argv[1], "cameras") ? cameras(n) : !strcmp(argv[1], "calls") ? calls(n) : 2;
 }

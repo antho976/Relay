@@ -12,7 +12,7 @@ bool photo_put(Mem *m, const char *root, const PhotoKept *k, size_t high, const 
 typedef struct { float box[4]; ApartGround g; SeeCam cam; PhotoRim rim; SeePhoto shot; } PhotoStage;
 /// Lit as the photograph is, as far as that can be told, or by `lit` if there is one; what it was lit by goes there.
 PhotoStage photo_stage(Mem *m, const BodyOf *b, const Mesh *s, const PlateOf *plate, const CutOf *cut, const Eye *eye, const float box[4], const size_t to[2], bool mend, SeeLight *lit, bool lit_is, unsigned threads);
-/// A row of a sheet: the photograph, the model, both over each other. `marks`: the places, by their numbers, in the stage's pixels.
-typedef struct { const char *head; const PhotoStage *stage; V2s marks; Ids numbers; size_t to[2]; } PhotoRow;
+/// A row of a sheet: the photograph, the model, both over each other; with `across` the photograph, the model by one camera and by another, whose turns are `turn`. `marks`: the places, by their numbers, in the stage's pixels.
+typedef struct { const char *head; const PhotoStage *stage, *across; float turn[2]; V2s marks; Ids numbers; size_t to[2]; } PhotoRow;
 LIST(PhotoRow, PhotoRows);
 SeePaper photo_paper(Mem *m, const PhotoRows *rows, unsigned threads);
