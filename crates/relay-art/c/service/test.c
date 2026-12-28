@@ -20,10 +20,12 @@
 // run: ends 6
 // run: sweep 60
 // run: spoilt 1
+// run: tiles 4
 // threads: side 8
 // threads: falls 8
 // threads: daemon 25
 // threads: turns 5
+// threads: tiles 4
 #define _GNU_SOURCE
 #include "service/daemon.h"
 #include "service/in.h"
@@ -202,6 +204,37 @@ static void side(int many) {
     walk(dir, true);
     mem_close(&m);
     printf("%d at once\n", many);
+}
+
+// ---- tiles, painted side by side and kept on the disk
+/// Exported three times, each by a service of its own: painted, taken from the disk where the first took long, and painted on one thread with no disk.
+static void tiles(unsigned threads) {
+    static const char RECIPE[] = "tex.tile(\"T_Weave\", tex.like(\"cloth\", weave=\"plain\"), size=128, metres=.2)\n"
+        "tex.tile(\"T_Steel\", tex.like(\"steel\"), size=1024, metres=1.)\ntex.tile(\"T_Wood\", tex.like(\"oak\"), size=256, metres=1.)\n"
+        "tex.tile(\"T_Clay\", tex.like(\"terracotta\"), size=128, metres=1.)\ntex.tile(\"T_Brass\", tex.like(\"brass\"), size=128, metres=1.)\n"
+        "a = Asset(\"SM_Lamp\")\na.box((.6, .4, .04), (0, 0, .02), \"Oak\")\na.done()\nb = Asset(\"SM_Crate\")\nb.box((.3, .4, .3), (0, 0, .15), \"Oak\")\nb.done()\n";
+    static const char *const FILES[] = {"T_Weave_BC.png", "T_Weave_N.png", "T_Steel_BC.png", "T_Steel_N.png", "T_Steel_ORM.png", "T_Wood_BC.png", "T_Clay_ORM.png", "T_Brass_N.png", "SM_Crate.glb", "SM_Lamp.glb"};
+    char dir[] = "/tmp/art-service-XXXXXX";
+    Mem m;
+    JsonWrong w;
+    Wrong bad;
+    mem_open(&m);
+    const char *root = work_in(&m, dir), *shelf = fmt3(&m, dir, "shelf");
+    put(fmt3(&m, root, "tiles.star"), RECIPE, sizeof RECIPE - 1);
+    for (int k = 0; k < 3; k++) {
+        Service *v = service_open(&(ServiceSet){.threads = k < 2 ? threads : 1, .shelf = k < 2 ? shelf : NULL, .keep = 64 << 20});
+        const Tree *a = service_handle(v, &m, jot_read(&m, jot_t(jot_fmt(&m, "{\"op\":\"export\",\"recipe\":\"tiles.star\",\"dir\":\"out%d\",\"root\":\"%s\"}", k, root)), &w), -1);
+        if (!jot_yes(jot_get(a, "ok"))) SAY("tiles are not exported: %s\n", jot_text(&m, a, false).p);
+        service_close(v);
+        for (size_t i = 0; k && i < sizeof FILES / sizeof *FILES; i++) {
+            Bytes one = {0}, other = {0};
+            if (!file_load(&m, jot_fmt(&m, "%s/out0/%s", root, FILES[i]), 1 << 28, &one, &bad) || !file_load(&m, jot_fmt(&m, "%s/out%d/%s", root, k, FILES[i]), 1 << 28, &other, &bad)) SAY("%s: %s\n", FILES[i], bad.why);
+            if (one.n != other.n || memcmp(one.p, other.p, one.n)) SAY("%s is another %s\n", FILES[i], k == 1 ? "from the disk" : "on one thread");
+        }
+    }
+    walk(dir, true);
+    mem_close(&m);
+    printf("tiles: the same painted side by side, from the disk and one by one\n");
 }
 
 // ---- turns
@@ -561,6 +594,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "ends")) falls(atoi(argv[2]), true);
     else if (!strcmp(argv[1], "spoilt")) spoilt();
     else if (!strcmp(argv[1], "sweep")) sweep(atoi(argv[2]));
+    else if (!strcmp(argv[1], "tiles")) tiles((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "turns")) turns(atoi(argv[2]));
     else if (!strcmp(argv[1], "trim")) trim(atoi(argv[2]));
     else return 2;
