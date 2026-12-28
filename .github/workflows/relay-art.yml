@@ -115,7 +115,11 @@ jobs:
         run: |
           c/art/build.sh $PWD/target/relay-art
           same=0; c/answers/libm.sh || same=$?
-          MINUTES=30 c/answers/answers.py hold target/relay-art textures.star validate.star home.star sculpt.star modelling.star && exit
+          held=0; MINUTES=30 python3 -I c/answers/answers.py hold $PWD/target/relay-art | tee target/held || held=$?
+          # Nothing asked, or a program that stopped, is a fault with any maths.
+          grep -qE '^[1-9][0-9]* of [0-9]+ recipes' target/held
+          if grep '^BAD' target/held; then exit 1; fi
+          [ $held = 0 ] && exit
           [ $same = 1 ] && echo "::warning::files differ from the written answers, and so does this machine's maths: hold it on the machine of c/answers/libm.txt"
 
   # The parts are shared out over the machines by turns, so that a new folder of c/ is in one of them by itself; the last one plays what the fuzzer found.
