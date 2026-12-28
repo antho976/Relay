@@ -119,7 +119,7 @@ float flame_worth(const Flame *f, V3 p, const V3 *n) {
 }
 FlamePicks flame_picks(const Flame *f, V3 p) {
     FlamePicks o = {{0}};
-    for (size_t k = 0; k < f->parts; k++) { V3 to = sub(f->part[k].at, p); o.c[k] = f->part[k].gives / (dot(to, to) + f->part[k].r2); }
+    for (size_t k = 0; k < f->parts && k < FLAME_PARTS; k++) { V3 to = sub(f->part[k].at, p); o.c[k] = f->part[k].gives / (dot(to, to) + f->part[k].r2); }
     float all = 0.f;
     for (int k = 0; k < FLAME_PARTS; k++) all += o.c[k];
     all = mostf(all, 1e-30f);
@@ -141,10 +141,10 @@ bool flame_aim(const Flame *f, V3 p, const float u[2], Aim *out) {
     FlamePicks picks = flame_picks(f, p);
     float x = u[0];
     size_t k = 0;
-    while (k + 1 < f->parts && x >= picks.c[k]) x -= picks.c[k++];
+    while (k + 1 < f->parts && x >= SPOT(picks.c, k)) x -= picks.c[k++];
     const FlamePart *part = &SPOT(f->part, k);
     // The part, the place in it and one way across that from the first number, by what is left of it each time.
-    x = withinf(x / mostf(picks.c[k], 1e-30f), 0.f, 0.999999f);
+    x = withinf(x / mostf(SPOT(picks.c, k), 1e-30f), 0.f, 0.999999f);
     const FlamePlace *some = SPAN(f->places, part->from, part->to - part->from);
     size_t n = part->to - part->from, lo = 0, hi = n;
     while (lo < hi) { size_t mid = lo + (hi - lo) / 2; if (some[mid].sum <= x) lo = mid + 1; else hi = mid; }

@@ -211,7 +211,8 @@ impl Both {
             on.install(|| relay_art::render::pool::fill(&mut self.rust, eye, shot, mid, reach));
             took[0] = t.elapsed().as_secs_f64();
             let t = std::time::Instant::now();
-            unsafe { pool_fill(mm, &mut self.c, &ce, &cs, V3_(mid), reach, threads) };
+            // In the scene's own memory: `paths` and `relief` read it when this picture's is closed.
+            unsafe { pool_fill(&mut *self.mem as M, &mut self.c, &ce, &cs, V3_(mid), reach, threads) };
             took[3] = t.elapsed().as_secs_f64();
             let (a, b) = (self.rust.pool.as_ref().unwrap(), unsafe { &*self.c.pool });
             same!((a.patches, a.mask, a.table.iter().map(|p| (p.key, p.light)).collect::<Vec<_>>()), (b.patches, b.mask, b.table.get().iter().map(|p| (p.key, p.light)).collect::<Vec<_>>()), "{what}: the pool");
