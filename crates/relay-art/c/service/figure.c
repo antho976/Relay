@@ -117,9 +117,11 @@ Tree *service_figure_said(FigureCall *k, const Figure *f, bool tree) {
         const ClothFindings *l = &f->cloth.p[i].said.findings;
         for (size_t j = 0; j < l->n; j++) PUSH(own, cloth, ((RigFinding){.check = "cloth", .error = l->p[j].bad, .message = l->p[j].message, .fix = l->p[j].fix}));
     }
-    RigFindings all = judge_figure(own, f, cloth, k->threads), still = broken_all(own, f, &moving, k->threads);
-    broken_with(own, &all, still);
+    RigFindings all = judge_figure(own, f, cloth, k->threads), still;
+    // Strips of hair are open sheets in the air, and are looked at as hair: what is seen broken is seen without them.
     const Figure bare = unhaired(own, f);
+    still = broken_all(own, &bare, &moving, k->threads);
+    broken_with(own, &all, still);
     Tree *clips = jot_list(m), *v = jot_object(m);
     for (size_t i = 0; i < f->clips.n; i++) {
         Mem one;
@@ -261,7 +263,7 @@ static Tree *rig(FigureCall *k, const FigWant *want, FigNotes *unmade, bool *fol
     if (!judge_need(own, &f, clip, &c, &why)) return WRONG(k, "%s", why);
     const NearAsk near = call_near(star_open(own, NULL));
     const Figure bare = unhaired(own, &f);
-    const JudgeMotion o = judged(own, &f, &bare, (size_t)(c - f.clips.p), broken_one(own, &f, c, k->threads), near, k->threads);
+    const JudgeMotion o = judged(own, &f, &bare, (size_t)(c - f.clips.p), broken_one(own, &bare, c, k->threads), near, k->threads);
     Tree *v = motion_said(m, &o);
     const Words bones = names(k, "bones");
     const Tree *gaps = get(k, "contacts");

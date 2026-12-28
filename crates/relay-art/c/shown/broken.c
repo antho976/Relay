@@ -37,7 +37,7 @@ Notes shown_faults(Mem *m, const Figure *f, const char *clip, unsigned threads) 
     if (!c) return o;
     const Figure bare = unhaired(m, f);
     RigFindings all = judge_clip(m, &bare, c, call_near(star_open(m, NULL)), threads).findings;
-    broken_with(m, &all, broken_one(m, f, c, threads));
+    broken_with(m, &all, broken_one(m, &bare, c, threads));
     for (size_t i = 0; i < all.n; i++) if (all.p[i].error) PUSH(m, o, rig_words(m, "%s %s: %s: %s: %s (build fails on it)", f->name, clip, all.p[i].check, all.p[i].message, all.p[i].fix));
     return o;
 }
