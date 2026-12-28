@@ -56,6 +56,30 @@ static size_t unhide(Mem *m, Mesh *mesh, bool closed, unsigned threads) {
     mem_close(&own);
     return went;
 }
+
+size_t adopt_hollows(Mem *m, Mesh *mesh, unsigned threads) {
+    const Report r = mesh_report(mesh, threads);
+    if (!r.inside_out || r.inside_out >= r.shells) return 0;
+    Mem own;
+    mem_open(&own);
+    Ids up = {0};
+    for (uint32_t i = 0; i < mesh->at.n; i++) PUSH(&own, up, i);
+    const size_t faces = faces_of(mesh);
+    for (size_t f = 0; f < faces; f++) for (uint32_t c = AT(mesh->from, f) + 1; c < AT(mesh->from, f + 1); c++) {
+        const uint32_t a = root(&up, AT(mesh->corners, c - 1)), b = root(&up, AT(mesh->corners, c));
+        if (a != b) AT(up, a > b ? a : b) = a < b ? a : b;
+    }
+    Floats holds = zeroes(&own, mesh->at.n);
+    const V3 mid = AT(mesh->at, 0);
+#define PIECE(f) root(&up, AT(mesh->corners, AT(mesh->from, f)))
+    for (size_t f = 0; f < faces; f++) AT(holds, PIECE(f)) += dot(sub(AT(mesh->at, AT(mesh->corners, AT(mesh->from, f))), mid), face_way(mesh, f));
+    Flags keep = flags(&own, faces);
+    for (size_t f = 0; f < faces; f++) AT(keep, f) = AT(holds, PIECE(f)) >= 0.f;
+#undef PIECE
+    *mesh = mesh_keep(m, mesh, keep);
+    mem_close(&own);
+    return r.inside_out;
+}
 static size_t pieces_of(Mem *m, const Mesh *mesh) { const Net n = net_bare(m, mesh); return net_pieces(&n); }
 static Why bodied(Mem *m, Mem *own, const AdoptFile *f, const AdoptAsk *a, unsigned threads, Mesh *out, AdoptTold *told) {
     const Mesh *all = adopt_mesh(f);

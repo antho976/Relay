@@ -38,6 +38,8 @@ typedef struct {
     V3 was, now;                         // how large
 } AdoptTold;
 Why adopt_body(Mem *m, const AdoptFile *f, const AdoptAsk *a, unsigned threads, Mesh *out, AdoptTold *told);
+/// Takes the hollows shut in a closed body away: thinned, one that had a narrow way out has none. How many.
+size_t adopt_hollows(Mem *m, Mesh *mesh, unsigned threads);
 
 /// Where in the file a place is. `is`: how much it is the file's own skin, 0 to 1.
 typedef struct { uint32_t tri; float w[3], is; } AdoptSpot;

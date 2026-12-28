@@ -118,6 +118,17 @@ static uint64_t body(unsigned threads) {
         if (fabsf(p.c[2] - 1.5f) > .1f && (fabsf(o.c[0] - (p.c[2] > 1.5f ? .4f : .2f)) > .01f || fabsf(o.c[1] - (p.c[2] > 1.5f ? 0.f : 1.f)) > .01f)) SAY("at %g m rough %g metal %g\n", (double)p.c[2], (double)o.c[0], (double)o.c[1]);
         h = hashed(hashed(h, &s, sizeof s), &c, sizeof c);
     }
+    // A hollow shut in it goes, and only that; a body with none stays as it is.
+    Mesh two = mesh_copy(&m, &mesh);
+    const uint32_t n = (uint32_t)mesh.at.n, corners = (uint32_t)mesh.corners.n;
+    two.layers.n = 0;
+    for (size_t i = 0; i < n; i++) PUSH(&m, two.at, add(mul(mesh.at.p[i], .5f), v3(0.f, 0.f, .75f)));
+    for (size_t i = 0; i < faces_of(&mesh); i++) {
+        for (uint32_t k = mesh.from.p[i + 1]; k-- > mesh.from.p[i];) PUSH(&m, two.corners, mesh.corners.p[k] + n);
+        PUSH(&m, two.from, corners + mesh.from.p[i + 1]);
+    }
+    if (adopt_hollows(&m, &two, threads) != 1 || faces_of(&two) != faces_of(&mesh) || mesh_report(&two, threads).inside_out) SAY("the hollow in it is still there: %zu faces of %zu\n", faces_of(&two), faces_of(&mesh));
+    if (adopt_hollows(&m, &two, threads)) SAY("a body without a hollow has one\n");
     // What is not of the skin says so, and new skin finds a colour all the same.
     AdoptSpot in;
     adopt_spot(f, v3(.7f, .5f, .5f), 1.f, v3(0.f, 0.f, 0.f), &in);

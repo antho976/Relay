@@ -432,6 +432,7 @@ static Fault made(const Making *w, Mem *m, MakeFiles *out) {
             // Which faces a cut made matters only where they are of another stuff.
             if (!p->inside.is) bare_of(&own, INNER, 1);
             Mesh low = few ? mesh_copy(w->m, &own) : faces_of(&flat) ? flat : net_thin(w->m, &own, AT(counts, i), fine.p[i].asked || done.has_tris, w->threads);
+            if (files.n && !few) (void)adopt_hollows(w->m, &low, w->threads);
             placed(w, &low, p, i, &w->mats);
             placed(w, &own, p, i, &w->mats);
             bare_of(&own, LAID, 3);
