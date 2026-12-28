@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # kept.sh <compiler> <flags ..> < names of files: builds each into an object and says where it is. An object is kept under the hash of all that
-# went into it (compiler, flags, the text with every header in it), so it is built again exactly when it would come out otherwise; all
-# worktrees share them. A file with a warning or a mistake keeps nothing: it is told again each time. KEPT= where, JOBS= how many at once.
-kept=${KEPT:-/home/anthony/dev/Relay/.claude/worktrees/agent-ad9447a23642557c6/crates/relay-art/target/kept}; mkdir -p "$kept"
+# went into it (compiler, flags, the text with every header in it), so it is built again exactly when it would come out otherwise. A file with a
+# warning or a mistake keeps nothing: it is told again each time. KEPT= where (target/kept; several worktrees may share one), JOBS= how many at once.
+kept=${KEPT:-$(realpath -m "$(dirname "$0")/../target/kept")}; mkdir -p "$kept"; kept=$(cd "$kept" && pwd)
 export kept; export ver=$("$1" --version | head -1)
 one() { f=$1; shift
   h=$( { echo "$ver $*"; "$@" -E "$f" 2>&1; } | sha256sum | cut -c1-40); at=$kept/${f//\//@}.$h.o
