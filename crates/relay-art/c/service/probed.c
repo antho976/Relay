@@ -61,7 +61,7 @@ static bool ruled(Duty *a, Probed *g) {
     for (size_t i = 0; i < more.n; i++) PUSH(m, l, more.p[i]);
     for (size_t i = 0; i < l.n; i++) {
         const CheckFinding *f = &l.p[i];
-        bool told = !strcmp(f->check, "name") && !g->file.ours;
+        bool told = !strcmp(f->check, "name") && (!g->file.ours || g->file.bones || g->file.clips);
         for (size_t k = 0; OTHERS[k]; k++) told |= !strcmp(f->check, OTHERS[k]);
         if (!told) PUSH(m, g->finds, ((ProbeFind){f->check, f->error, f->message, !strcmp(f->check, "budget") ? "fewer triangles, or a larger budget for its class in art.toml: Nanite takes 200,000 as easily" : !strcmp(f->check, "size") ? "scale it (a .glb is in metres)" : f->fix, none, NULL, false}));
     }
