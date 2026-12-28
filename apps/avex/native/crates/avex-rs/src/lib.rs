@@ -16,11 +16,7 @@ pub mod appearance;
 pub mod app;
 pub mod backup;
 pub mod body;
-pub mod cardio;
-pub mod cardio_log;
-pub mod cardio_page;
 pub mod chart;
-pub mod checkin;
 pub mod coach;
 pub mod clock;
 pub mod day;
@@ -71,8 +67,6 @@ mod flows_history;
 mod flows_import;
 #[cfg(test)]
 mod flows_coach;
-#[cfg(test)]
-mod flows_cardio;
 #[cfg(test)]
 mod flows_academy;
 #[cfg(test)]

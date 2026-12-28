@@ -34,9 +34,6 @@ pub struct ProfileData {
     pub counts: Vec<(relay_gym::avex::ClearKind, u32)>,
     /// The gear owned (the Settings index's Gear row).
     pub gear: relay_gym::gear::Gear,
-    /// Days with a cardio session (rest days left out), oldest first, each with its first
-    /// session: Consistency lights them as Kotlin's `buildActivityByDay` does, and a tap opens it.
-    pub cardio_days: Vec<(Date, i64)>,
     /// The holidays not over yet, earliest first (Settings ▸ Training ▸ Holidays).
     pub holidays: Vec<relay_gym::avex::Holiday>,
     /// Every holiday set, past ones included: Consistency's days away and the streak's breaks.
@@ -63,7 +60,6 @@ pub enum Prog {
     #[default]
     Strength,
     Volume,
-    Effort,
 }
 
 /// What Undo puts back.
@@ -86,8 +82,6 @@ pub enum Act {
     Gear,
     Settings,
     Session(i64),
-    /// A cardio session's sheet (a cardio day on Consistency).
-    Cardio(i64),
     Lift(String),
     /// The Log sheet.
     Log,
@@ -382,17 +376,15 @@ fn overview(cx: &mut Ctx, col: &mut Col, d: &ProfileData, l: &mut Local, today: 
     // The month against the plan.
     // On a month's first days, before any planned day has come, the grid is last month's: an empty
     // grid under "no planned day has come yet" says nothing.
-    // Cardio days count as trained (Kotlin's activityByDay): each one with no workout goes in as a
-    // workout of its own whose id is the session's, negated, so a tap knows which page to open.
-    let ws = with_cardio(&r.workouts, &d.cardio_days);
+    let ws = &r.workouts;
     let off = |day: Date| crate::today::away(&d.breaks, day);
     let mut of = today;
-    let mut m = stats::consistency_off(today, r.plan, &ws, today, r.plan_since, &off);
+    let mut m = stats::consistency_off(today, r.plan, ws, today, r.plan_since, &off);
     if m.planned == 0
         && r.plan.iter().any(|p| *p)
         && let Ok(last) = today.first_of_month().yesterday()
     {
-        let before = stats::consistency_off(last, r.plan, &ws, today, r.plan_since, &off);
+        let before = stats::consistency_off(last, r.plan, ws, today, r.plan_since, &off);
         // Only a month that was trained in: someone a day into the app has no last month to read.
         if before.hit > 0 {
             m = before;
@@ -400,10 +392,10 @@ fn overview(cx: &mut Ctx, col: &mut Col, d: &ProfileData, l: &mut Local, today: 
         }
     }
     // A month stepped to with ‹ › wins over the rule, kept within what can be shown.
-    let (first, newest) = (first_month(&ws), today.first_of_month());
+    let (first, newest) = (first_month(ws), today.first_of_month());
     if let Some(mo) = l.month.map(|mo| mo.max(first.unwrap_or(newest)).min(newest)) {
         of = mo;
-        m = stats::consistency_off(mo, r.plan, &ws, today, r.plan_since, &off);
+        m = stats::consistency_off(mo, r.plan, ws, today, r.plan_since, &off);
     }
     let shown = of.first_of_month();
     let can_back = first.is_some_and(|f| shown > f);
@@ -452,7 +444,7 @@ fn overview(cx: &mut Ctx, col: &mut Col, d: &ProfileData, l: &mut Local, today: 
             let day = i + 1 - (m.cells.len() - days_in(of));
             cx.mark(format!("day:{day}"), x, y - 2.0, cw, ch + 4.0);
             if cx.tap(x, y - 2.0, cw, ch + 4.0) {
-                act = Some(if *id < 0 { Act::Cardio(-*id) } else { Act::Session(*id) });
+                act = Some(Act::Session(*id));
             }
         }
     }
@@ -475,21 +467,7 @@ fn overview(cx: &mut Ctx, col: &mut Col, d: &ProfileData, l: &mut Local, today: 
     act
 }
 
-/// The workouts with each cardio day that has none as a workout of its own, its id the session's
-/// negated (Consistency's grid lights both; `stats::consistency` reads workouts only).
-/// The days already taken are a set: a scan of every workout per cardio day was workouts × days.
-pub fn with_cardio(ws: &[stats::Workout], cardio: &[(Date, i64)]) -> Vec<stats::Workout> {
-    let mut out = ws.to_vec();
-    let mut taken: std::collections::HashSet<Date> = ws.iter().map(|w| w.date).collect();
-    for (date, id) in cardio {
-        if taken.insert(*date) {
-            out.push(stats::Workout { id: -*id, date: *date, volume_lb: 0.0, sets: 0, records: 0, deload: false });
-        }
-    }
-    out
-}
-
-/// The month of the first thing logged (a workout or a cardio session), its first day.
+/// The month of the first workout logged, its first day.
 pub fn first_month(ws: &[stats::Workout]) -> Option<Date> {
     ws.iter().map(|w| w.date).min().map(|d| d.first_of_month())
 }
@@ -700,13 +678,13 @@ fn week_ticks(c: &mut Canvas, y: f32, x0: f32, w: f32, weeks: &[Date]) {
 }
 
 fn progress(cx: &mut Ctx, col: &mut Col, d: &ProfileData, l: &mut Local, today: Date) -> Option<Act> {
-    // The three lens keys: outlined, the chosen one lifted with an ink edge (the selected chip of
+    // The two lens keys: outlined, the chosen one lifted with an ink edge (the selected chip of
     // the log sheet and Settings' sheets); the page's red stays with its data.
     let ks = ty::t_s().size_to(14.0);
     let mut kx = X;
     let ky = col.y;
     let kh = 37.0;
-    for (i, word) in ["Strength", "Volume", "Effort"].iter().enumerate() {
+    for (i, word) in ["Strength", "Volume"].iter().enumerate() {
         let kw = cx.c.measure(word, ks) + 28.0;
         let on = l.prog as usize == i;
         if on {
@@ -718,7 +696,7 @@ fn progress(cx: &mut Ctx, col: &mut Col, d: &ProfileData, l: &mut Local, today: 
         cx.c.text(word, kx + kw / 2.0, ky + (kh - ks.lh()) / 2.0, ks.center().color(if on { t::INK } else { t::MUTED }));
         cx.mark(format!("prog:{}", word.to_lowercase()), kx, ky - 4.0, kw, kh + 8.0);
         if cx.tap(kx, ky - 4.0, kw, kh + 8.0) {
-            l.prog = [Prog::Strength, Prog::Volume, Prog::Effort][i];
+            l.prog = [Prog::Strength, Prog::Volume][i];
             l.lifts_open = false;
         }
         kx += kw + 6.0;
@@ -735,7 +713,6 @@ fn progress(cx: &mut Ctx, col: &mut Col, d: &ProfileData, l: &mut Local, today: 
     match l.prog {
         Prog::Strength => strength(cx, col, d, l, &weeks),
         Prog::Volume => volume(cx, col, d, l.window, &weeks, today),
-        Prog::Effort => effort(cx, col, d, l.window, &weeks),
     }
 }
 
@@ -1006,80 +983,6 @@ pub fn bands_sentence(b: &[stats::MuscleBand]) -> String {
         return format!("{} is {} over its range of {} to {}.", m.name, n(m.over()), m.low, m.high);
     }
     "Every group is inside its range this week.".into()
-}
-
-fn effort(cx: &mut Ctx, col: &mut Col, d: &ProfileData, window: Window, weeks: &[Date]) -> Option<Act> {
-    col.text(cx.c, &upper("Average effort"), ty::lab_l().color(t::INK));
-    col.gap(14.0);
-    let start = weeks.first().copied().unwrap_or_default();
-    let sets: Vec<&relay_gym::avex::SetRow> = d.rows.sets.iter().filter(|s| s.date >= start).collect();
-    let all = stats::effort(sets.iter().map(|s| &s.set));
-    let weekly: Vec<Option<f64>> = weeks
-        .iter()
-        .map(|m| {
-            let end = m.checked_add(jiff::Span::new().days(7)).unwrap_or(*m);
-            stats::effort(sets.iter().filter(|s| s.date >= *m && s.date < end).map(|s| &s.set)).avg_rpe
-        })
-        .collect();
-    match all.avg_rpe {
-        Some(a) => {
-            lead(cx, col, &format!("{a:.1}"), &format!("RPE · {} rep{} left", (10.0 - a).round() as i64, if (10.0 - a).round() as i64 == 1 { "" } else { "s" }));
-            col.gap(10.0);
-            let steady = stats::steady_weeks(&weekly);
-            let s = ty::lab_m();
-            col.text(cx.c, &upper(&if steady >= 2 { format!("Steady for {steady} weeks") } else { "Moved from the week before".into() }), s);
-            col.gap(26.0);
-            let ch = 60.0;
-            let cy = col.take(ch);
-            let pts = line_points(&weekly, 1.0);
-            let key = format!("eff:{}:{}", window.label(), weekly.iter().flatten().map(|v| (*v * 10.0) as i64).sum::<i64>());
-            red_area(cx, &key, &pts, CX, cy, CW, ch);
-            cx.c.stroke_path(&key, &pts, CX, cy, CW, ch, 2.0, t::accent());
-            for (px, py) in &pts {
-                cx.c.circle(CX + CW * px, cy + ch * py, 3.5, t::accent());
-            }
-            col.gap(14.0);
-            let ty0 = col.take(ty::mono_s().lh());
-            week_ticks(cx.c, ty0, CX, CW, weeks);
-        }
-        None => {
-            col.text(cx.c, "None logged", ty::display().size_to(LEAD).color(t::DIM));
-            col.gap(8.0);
-            col.para(cx.c, &format!("No set {} carries an effort. Answer \u{201c}How many more could you have done?\u{201d} after a lift and it reads here.", window.words()), ty::b_m().size_to(15.0).color(t::MUTED), 3);
-        }
-    }
-    col.gap(34.0);
-    heading(cx.c, col, "Reps left, by set", match window { Window::W4 => "4 weeks", Window::W12 => "12 weeks", Window::M6 => "6 months", Window::All => "All time" });
-    col.gap(12.0);
-    let shares = all.shares();
-    let top = shares.iter().copied().max().unwrap_or(0);
-    for (k, label) in ["0", "1", "2", "3", "4+"].iter().enumerate() {
-        let y = col.y;
-        let rh = 30.0;
-        let fs = ty::h_s().size_to(20.0);
-        cx.c.text(label, X, y + (rh - fs.lh()) / 2.0, fs);
-        let bw = (W - 110.0) * shares[k] as f32 / 100.0;
-        let lead_bar = shares[k] == top && top > 0;
-        if all.rated() > 0 {
-            cx.c.rect(X + 34.0, y + rh / 2.0 - 5.0, bw.max(2.0), 10.0, 2.0, if lead_bar { t::accent() } else { red_quiet() });
-        } else {
-            cx.c.rect(X + 34.0, y + rh / 2.0 - 1.0, W - 110.0, 2.0, 1.0, t::track());
-        }
-        cx.c.text(&format!("{}%", shares[k]), X + W, y + (rh - ty::mono_s().lh()) / 2.0, ty::mono_s().color(t::INK).right());
-        col.take(rh);
-    }
-    col.gap(26.0);
-    heading(cx.c, col, "Not logged", &format!("{} of {} sets", all.unrated, all.total));
-    col.gap(10.0);
-    let words = if all.total == 0 {
-        "No working sets in the window.".to_string()
-    } else if all.unrated == 0 {
-        "Every set carries its effort.".to_string()
-    } else {
-        "A set with no effort tells the coach nothing about how close to failure you went, so it leans on your reps alone.".to_string()
-    };
-    col.para(cx.c, &words, ty::b_m().size_to(15.0).color(t::MUTED), 3);
-    None
 }
 
 // ── Body ──────────────────────────────────────────────────────────────────────────────────────

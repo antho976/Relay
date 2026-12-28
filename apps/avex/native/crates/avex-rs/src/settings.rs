@@ -6,7 +6,7 @@
 //! Kotlin app's settings (RS_SPEC 9 leaves the rest out): the name; the week, session length, goal
 //! and experience (a change of these rebuilds the program and asks first, naming what it replaces;
 //! weekdays alone can move with the program kept); effort, rest, the rest alert, the warm-up; the
-//! cardio goal, age and max heart rate; the phone's notification and exact-alarm state (Android);
+//! the phone's notification and exact-alarm state (Android);
 //! the store's file, the export, and "Import from Avex", the later way in to the first run's
 //! import, behind a confirm. Every value is checked by the store (`Avex::set_profile`); a refusal
 //! comes back in its words.
@@ -19,7 +19,7 @@ use crate::store::Cmd;
 use crate::theme::{self as t, ty, upper};
 use crate::today::{LETTERS, MONTHS, SHORT};
 use crate::store::ExportKind;
-use relay_gym::avex::{ClearKind, SettingEdit, SettingsGroup, SkipFor, SkipPart, Skips, EXPERIENCE, GOALS};
+use relay_gym::avex::{ClearKind, SettingEdit, SettingsGroup, SkipFor, SkipPart, Skips};
 
 const X: f32 = t::PAD;
 const W: f32 = WIDTH - 2.0 * t::PAD;
@@ -39,11 +39,7 @@ pub enum Sheet {
     Name,
     Week([bool; 7]),
     Length(Option<i32>),
-    Goal(String, String),
-    Cardio,
-    Body,
     Rest(u32, u32),
-    Effort,
     /// The training reminder as it is being set (saved whole).
     Reminder(relay_gym::reminder::Prefs),
     /// A holiday as it is being set: its first day and how many days.
@@ -62,7 +58,7 @@ pub enum Sheet {
 impl Sheet {
     /// A list whose rows act at once: no Save key under it.
     fn is_list(&self) -> bool {
-        matches!(self, Sheet::Effort | Sheet::Hidden | Sheet::Export | Sheet::Delete)
+        matches!(self, Sheet::Hidden | Sheet::Export | Sheet::Delete)
     }
 }
 
@@ -71,7 +67,6 @@ impl Sheet {
 pub enum Cat {
     Training,
     Workout,
-    Cardio,
     Phone,
     Server,
     Data,
@@ -82,7 +77,6 @@ impl Cat {
         match self {
             Cat::Training => "Training",
             Cat::Workout => "In a workout",
-            Cat::Cardio => "Cardio",
             Cat::Phone => "Phone",
             Cat::Server => "Your server",
             Cat::Data => "Your data",
@@ -99,7 +93,6 @@ impl Cat {
         match self {
             Cat::Training => "cat:training",
             Cat::Workout => "cat:workout",
-            Cat::Cardio => "cat:cardio",
             Cat::Phone => "cat:phone",
             Cat::Server => "cat:server",
             Cat::Data => "cat:data",
@@ -110,7 +103,6 @@ impl Cat {
         match self {
             Cat::Training => "dumbbell",
             Cat::Workout => "timer",
-            Cat::Cardio => "pulse",
             Cat::Phone => "phone",
             Cat::Server => "swap",
             Cat::Data => "note",
@@ -261,16 +253,6 @@ pub fn leave_out_body(cx: &mut Ctx, x: f32, mut y: f32, w: f32, picked: &mut [Sk
 }
 
 pub const NAME_FIELD: &str = "set-name";
-pub const CARDIO_FIELD: &str = "set-cardio";
-pub const AGE_FIELD: &str = "set-age";
-pub const HR_FIELD: &str = "set-hr";
-
-fn goal_word(code: &str) -> &'static str {
-    GOALS.iter().find(|g| g.0 == code).map_or("Build muscle", |g| g.1)
-}
-fn exp_word(code: &str) -> &'static str {
-    EXPERIENCE.iter().find(|g| g.0 == code).map_or("Intermediate", |g| g.1)
-}
 
 /// "2:00".
 pub fn clock(s: u32) -> String {
@@ -338,17 +320,6 @@ pub fn rows(d: &ProfileData, phone: Option<Phone>, health: Option<&relay_gym::he
         "No weekdays set".into()
     };
     let length = s.session_minutes.map_or("Any length".to_string(), |m| format!("About {m} min"));
-    let effort = match s.effort_prompt.as_str() {
-        "every" => "Asked after every set",
-        "off" => "Never asked",
-        _ => "Asked after the last set",
-    };
-    let cardio = format!("{} min a week{}", s.cardio_goal.0, if s.cardio_goal.1 { "" } else { " · the default" });
-    let body = match (s.age, s.max_hr) {
-        (_, Some(h)) => format!("Max {h} bpm, set by hand"),
-        (Some(a), None) => format!("Age {a} · max {} bpm", 208 - (7 * a) / 10),
-        (None, None) => "Not set · zones read in words".to_string(),
-    };
     let (notes, alarms) = match phone {
         Some(p) => (
             if p.notifications { "Allowed".to_string() } else { "Off · open the phone's settings".to_string() },
@@ -375,18 +346,15 @@ pub fn rows(d: &ProfileData, phone: Option<Phone>, health: Option<&relay_gym::he
             ("Name", if s.name.trim().is_empty() { "Not set".into() } else { s.name.clone() }),
             ("Week", week),
             ("Session length", length),
-            ("Goal and experience", format!("{} · {}", goal_word(&s.goal), exp_word(&s.experience))),
             ("Leave out", leave_out_words(&s.skips, d.skip_back)),
             ("Hidden lifts", hidden_words(&d.hidden)),
             ("Holidays", holidays_words(&d.holidays, d.today)),
         ]),
         ("In a workout", vec![
-            ("Effort", effort.into()),
             ("Rest", format!("{} compound · {} isolation", clock(s.rest_compound), clock(s.rest_isolation))),
             ("Rest alert", if s.rest_alert { "On · a buzz at zero".into() } else { "Off · the countdown only".into() }),
             ("Warm-up", if s.warmup_on { "Shown before each workout".into() } else { "Off".into() }),
         ]),
-        ("Cardio", vec![("Weekly goal", cardio), ("Heart rate", body)]),
         ("Phone", vec![
             ("Reminder", reminder_words(&s.reminder)),
             ("Health Connect", health_words(health)),
@@ -416,16 +384,12 @@ fn row_icon(name: &str) -> &'static str {
         "Name" => "person",
         "Week" => "calendar",
         "Session length" => "clock",
-        "Goal and experience" => "target",
         "Leave out" => "minus-circle",
         "Hidden lifts" => "eye-off",
         "Holidays" => "sun",
-        "Effort" => "gauge",
         "Rest" => "timer",
         "Rest alert" => "bell",
         "Warm-up" => "flame",
-        "Weekly goal" => "flag",
-        "Heart rate" => "heart",
         "Reminder" => "bell",
         "Health Connect" => "pulse",
         "Notifications" => "phone",
@@ -571,10 +535,9 @@ fn reset_row(cx: &mut Ctx, y: f32, words: &str, what: &str, mark: &str) -> (f32,
 /// The category whose page holds a row's mark (`set:rest`, `sync:take`, `export:…`).
 pub fn cat_of(mark: &str) -> Option<Cat> {
     Some(match mark {
-        "set:name" | "set:week" | "set:session-length" | "set:goal-and-experience" | "set:leave-out" | "set:hidden-lifts" | "set:holidays" => Cat::Training,
+        "set:name" | "set:week" | "set:session-length" | "set:leave-out" | "set:hidden-lifts" | "set:holidays" => Cat::Training,
         m if m.starts_with("show:") => Cat::Training,
-        "set:effort" | "set:rest" | "set:rest-alert" | "set:warm-up" => Cat::Workout,
-        "set:weekly-goal" | "set:heart-rate" => Cat::Cardio,
+        "set:rest" | "set:rest-alert" | "set:warm-up" => Cat::Workout,
         "set:reminder" | "set:health-connect" | "set:notifications" | "set:alarms" => Cat::Phone,
         "set:old-avex-backup" | "set:store" | "erase" | "data:export" | "data:delete" => Cat::Data,
         m if m.starts_with("export:") || m.starts_with("clear:") => Cat::Data,
@@ -591,7 +554,7 @@ pub fn summary(c: Cat, d: &ProfileData, phone: Option<Phone>, server: Option<&cr
             let days = days_of(&s.schedule);
             let n = days.iter().filter(|d| **d).count();
             let len = s.session_minutes.map_or(String::new(), |m| format!(" · {m} min"));
-            format!("{} · {}{len}", plural(n as u32, "day"), goal_word(&s.goal))
+            format!("{}{len}", plural(n as u32, "day a week").replace("day a weeks", "days a week"))
         }
         Cat::Workout => format!(
             "Rest {} / {} · {}",
@@ -599,14 +562,6 @@ pub fn summary(c: Cat, d: &ProfileData, phone: Option<Phone>, server: Option<&cr
             clock(s.rest_isolation),
             if s.warmup_on { "warm-up on" } else { "warm-up off" }
         ),
-        Cat::Cardio => {
-            let hr = match (s.age, s.max_hr) {
-                (_, Some(h)) => format!(" · max {h} bpm"),
-                (Some(a), None) => format!(" · max {} bpm", 208 - (7 * a) / 10),
-                (None, None) => String::new(),
-            };
-            format!("{} min a week{hr}", s.cardio_goal.0)
-        }
         Cat::Phone => {
             let r = if s.reminder.enabled { format!("Reminder {}", hour_words(s.reminder.hour)) } else { "Reminder off".into() };
             match phone {
@@ -619,9 +574,7 @@ pub fn summary(c: Cat, d: &ProfileData, phone: Option<Phone>, server: Option<&cr
             _ => v.status.clone(),
         }),
         Cat::Data => {
-            let w = count(d, ClearKind::Workouts);
-            let c = count(d, ClearKind::Cardio);
-            format!("{} · {c} cardio", plural(w, "workout"))
+            plural(count(d, ClearKind::Workouts), "workout")
         }
     }
 }
@@ -695,7 +648,7 @@ pub fn page(cx: &mut Ctx, d: Option<&ProfileData>, l: &mut Local, phone: Option<
 
 /// The index: one row a category, then the version.
 fn index(cx: &mut Ctx, d: &ProfileData, l: &mut Local, phone: Option<Phone>, server: Option<&crate::sync::View>, mut y: f32, out: &mut Out) -> f32 {
-    let mut cats = vec![Cat::Training, Cat::Workout, Cat::Cardio];
+    let mut cats = vec![Cat::Training, Cat::Workout];
     let gear_at = cats.len();
     cats.push(Cat::Phone);
     if server.is_some() {
@@ -735,7 +688,6 @@ fn category(cx: &mut Ctx, c: Cat, d: &ProfileData, l: &mut Local, phone: Option<
     let group = match c {
         Cat::Training => "Training",
         Cat::Workout => "In a workout",
-        Cat::Cardio => "Cardio",
         _ => "Phone",
     };
     let all = rows(d, phone, health);
@@ -767,9 +719,8 @@ fn category(cx: &mut Ctx, c: Cat, d: &ProfileData, l: &mut Local, phone: Option<
     y += 30.0;
     let s = &d.settings;
     let (words, what) = match c {
-        Cat::Training => ("Reset training", "A new program on your days with the starting goal, experience and length. Asks first; your workouts stay."),
-        Cat::Workout => ("Reset in a workout", "Effort, rest times, the rest alert and the warm-up go back to how Avex RS starts."),
-        Cat::Cardio => ("Reset cardio", "The weekly goal goes back to the default, and age and max heart rate are cleared."),
+        Cat::Training => ("Reset training", "A new program on your days, at any length. Asks first; your workouts stay."),
+        Cat::Workout => ("Reset in a workout", "Rest times, the rest alert and the warm-up go back to how Avex RS starts."),
         _ => ("Reset the reminder", "The training reminder, its hour and quiet hours go back to how Avex RS starts."),
     };
     let (h, tap) = reset_row(cx, y, words, what, "reset");
@@ -779,7 +730,7 @@ fn category(cx: &mut Ctx, c: Cat, d: &ProfileData, l: &mut Local, phone: Option<
             Cat::Training => {
                 let days = days_of(&s.schedule);
                 if days.iter().any(|d| *d) {
-                    l.confirm = Some(Confirm::Rebuild(days, GOALS[0].0.to_string(), "intermediate".into(), None));
+                    l.confirm = Some(Confirm::Rebuild(days, s.goal.clone(), s.experience.clone(), None));
                 } else {
                     l.error = Some("Set your weekdays first: a program needs at least one.".into());
                 }
@@ -788,20 +739,10 @@ fn category(cx: &mut Ctx, c: Cat, d: &ProfileData, l: &mut Local, phone: Option<
                 SettingsGroup::Workout,
                 vec![
                     SettingEdit::RestAlert(s.rest_alert),
-                    SettingEdit::EffortPrompt(s.effort_prompt.clone()),
                     SettingEdit::Warmup(s.warmup_on),
                     SettingEdit::Rest { compound: s.rest_compound, isolation: s.rest_isolation },
                 ],
                 "In a workout is back to the defaults".into(),
-            )),
-            Cat::Cardio => out.reset = Some((
-                SettingsGroup::Cardio,
-                vec![
-                    SettingEdit::CardioGoal(s.cardio_goal.1.then_some(s.cardio_goal.0)),
-                    SettingEdit::Age(s.age),
-                    SettingEdit::MaxHr(s.max_hr),
-                ],
-                "Cardio is back to the defaults".into(),
             )),
             _ => out.reset = Some((
                 SettingsGroup::Phone,
@@ -827,6 +768,10 @@ fn plural(n: u32, one: &str) -> String {
     if n == 1 { format!("1 {one}") } else { format!("{n} {one}s") }
 }
 
+/// The kinds the Delete list offers: every one but cardio, which left the app on
+/// 2026-12-28 (old sessions go with "Erase everything").
+const SHOWN_KINDS: [ClearKind; 5] = [ClearKind::Workouts, ClearKind::Body, ClearKind::Photos, ClearKind::Coach, ClearKind::Lessons];
+
 /// A delete's confirm title, naming what goes.
 pub fn clear_title(k: ClearKind) -> &'static str {
     match k {
@@ -844,7 +789,6 @@ pub fn export_rows(k: ExportKind, d: &ProfileData) -> u32 {
     match k {
         ExportKind::Backup => 1,
         ExportKind::Workouts => count(d, ClearKind::Workouts),
-        ExportKind::Cardio => count(d, ClearKind::Cardio),
         ExportKind::Body => count(d, ClearKind::Body),
         ExportKind::Relay => count(d, ClearKind::Workouts) + count(d, ClearKind::Cardio),
     }
@@ -855,7 +799,6 @@ fn export_words(k: ExportKind, d: &ProfileData) -> (&'static str, String) {
     match k {
         ExportKind::Backup => ("Full backup", "Everything in one file · SQLite".into()),
         ExportKind::Workouts => ("Workouts", format!("{}, one row a set · CSV", plural(count(d, ClearKind::Workouts), "workout"))),
-        ExportKind::Cardio => ("Cardio", format!("{} · CSV", plural(count(d, ClearKind::Cardio), "session"))),
         // Its count also holds check-ins, which the CSV leaves out: no figure here.
         ExportKind::Body => ("Body", "Weigh-ins and measurements · CSV".into()),
         ExportKind::Relay => ("Training history", "The file Relay reads · JSON".into()),
@@ -868,7 +811,7 @@ fn clear_words(k: ClearKind, n: u32) -> (&'static str, String) {
     match k {
         ClearKind::Workouts => ("Workouts", w("workout", "workouts") + " · their sets and records"),
         ClearKind::Cardio => ("Cardio", w("session", "sessions")),
-        ClearKind::Body => ("Body", w("reading", "readings") + " · weigh-ins and check-ins"),
+        ClearKind::Body => ("Body", w("reading", "readings") + " · weigh-ins and measurements"),
         ClearKind::Photos => ("Progress photos", w("photo", "photos")),
         ClearKind::Coach => ("Coach history", w("entry", "entries") + " · changes and weekly passes"),
         ClearKind::Lessons => ("Lessons read", if n == 0 { "None".into() } else { "Which lessons you opened and finished".into() }),
@@ -881,7 +824,7 @@ fn data_page(cx: &mut Ctx, d: &ProfileData, l: &mut Local, mut y: f32, out: &mut
     let all = rows(d, None, None);
     let mine = all.into_iter().find(|(g, _)| *g == "Your data").map(|(_, r)| r).unwrap_or_default();
     let of = |n: &str| mine.iter().find(|(k, _)| *k == n).map(|(_, v)| v.clone()).unwrap_or_default();
-    let (w, c) = (count(d, ClearKind::Workouts), count(d, ClearKind::Cardio));
+    let w = count(d, ClearKind::Workouts);
     let (h, tap) = value_row(cx, y, "export", "Export", "A backup or a spreadsheet", Trail::Open, "data:export");
     y += h;
     if tap {
@@ -893,7 +836,7 @@ fn data_page(cx: &mut Ctx, d: &ProfileData, l: &mut Local, mut y: f32, out: &mut
     if tap {
         open_row("Old Avex backup", d, l, out);
     }
-    let (h, tap) = value_row(cx, y, "trash", "Delete", &format!("{} · {c} cardio", plural(w, "workout")), Trail::Open, "data:delete");
+    let (h, tap) = value_row(cx, y, "trash", "Delete", &plural(w, "workout"), Trail::Open, "data:delete");
     y += h;
     if tap {
         l.sheet = Some(Sheet::Delete);
@@ -933,14 +876,14 @@ fn sheet_row_h() -> f32 {
     ty::t_m().size_to(16.0).lh() + 4.0 + ty::lab_s().lh() + 20.0
 }
 
-/// "This phone: 412 workouts · 30 cardio · last 28 Nov".
+/// "This phone: 412 workouts · last 28 Nov".
 pub fn holds_words(who: &str, h: &relay_gym::sync_wire::Holds) -> String {
     let w = |n: u32, one: &str, many: &str| if n == 1 { format!("1 {one}") } else { format!("{n} {many}") };
     let last = h.last_at.and_then(|ms| jiff::Timestamp::from_millisecond(ms).ok()).map(|t| {
         let d = t.to_zoned(jiff::tz::TimeZone::UTC).date();
         format!(" · last {} {} {}", d.day(), MONTHS[d.month() as usize - 1], d.year())
     });
-    format!("{who}: {} · {}{}", w(h.sessions, "workout", "workouts"), w(h.cardio, "cardio session", "cardio sessions"), last.unwrap_or_default())
+    format!("{who}: {}{}", w(h.sessions, "workout", "workouts"), last.unwrap_or_default())
 }
 
 /// The question's title.
@@ -1034,23 +977,19 @@ fn open_row(name: &str, d: &ProfileData, l: &mut Local, out: &mut Out) {
         "Name" => l.sheet = Some(Sheet::Name),
         "Week" => l.sheet = Some(Sheet::Week(days_of(&s.schedule))),
         "Session length" => l.sheet = Some(Sheet::Length(s.session_minutes)),
-        "Goal and experience" => l.sheet = Some(Sheet::Goal(s.goal.clone(), s.experience.clone())),
         "Leave out" => {
             let (picked, days) = leave_out_start(&s.skips, d.skip_back, d.today);
             l.sheet = Some(Sheet::LeaveOut(picked, days));
         }
         "Hidden lifts" => l.sheet = Some(Sheet::Hidden),
-        "Effort" => l.sheet = Some(Sheet::Effort),
         "Rest" => l.sheet = Some(Sheet::Rest(s.rest_compound, s.rest_isolation)),
         "Rest alert" => out.cmds.push(Cmd::Setting(SettingEdit::RestAlert(!s.rest_alert))),
         "Warm-up" => out.cmds.push(Cmd::Setting(SettingEdit::Warmup(!s.warmup_on))),
-        "Weekly goal" => l.sheet = Some(Sheet::Cardio),
         "Holidays" => {
             // The next free day after the last one set, from tomorrow.
             let from = d.holidays.iter().map(|h| h.end.tomorrow().unwrap_or(h.end)).max().unwrap_or(d.today).max(d.today.tomorrow().unwrap_or(d.today));
             l.sheet = Some(Sheet::Holidays(from, 7));
         }
-        "Heart rate" => l.sheet = Some(Sheet::Body),
         "Notifications" => out.system = Some("notifications"),
         "Alarms" => out.system = Some("alarms"),
         "Old Avex backup" => l.confirm = Some(Confirm::Import),
@@ -1139,17 +1078,13 @@ pub fn sheet(cx: &mut Ctx, d: &ProfileData, l: &mut Local, typed: &mut std::coll
         Sheet::Name => ("Your name", 70.0),
         Sheet::Week(_) => ("Week", 190.0),
         Sheet::Length(_) => ("Session length", 150.0),
-        Sheet::Goal(..) => ("Goal and experience", 210.0),
-        Sheet::Cardio => ("Cardio goal", 100.0),
-        Sheet::Body => ("Heart rate", 170.0),
         Sheet::Rest(..) => ("Rest", 150.0),
-        Sheet::Effort => ("When to ask for effort", 170.0),
         Sheet::Reminder(_) => ("Reminder", 230.0),
         Sheet::Holidays(..) => ("Holidays", 186.0 + 52.0 * d.holidays.len() as f32),
         Sheet::LeaveOut(..) => ("Leave out", leave_out_h()),
         Sheet::Hidden => ("Hidden lifts", 52.0 * d.hidden.len().max(1) as f32 + 44.0),
         Sheet::Export => ("Export", ExportKind::ALL.len() as f32 * sheet_row_h() + 44.0),
-        Sheet::Delete => ("Delete", (ClearKind::ALL.len() + 1) as f32 * sheet_row_h() + 62.0),
+        Sheet::Delete => ("Delete", (SHOWN_KINDS.len() + 1) as f32 * sheet_row_h() + 62.0),
     };
     let err_h = if l.error.is_some() { 44.0 } else { 0.0 };
     let key_h = if sh.is_list() { 0.0 } else { 70.0 };
@@ -1231,49 +1166,6 @@ pub fn sheet(cx: &mut Ctx, d: &ProfileData, l: &mut Local, typed: &mut std::coll
             rebuild = (m != s.session_minutes).then(|| (days_of(&s.schedule), s.goal.clone(), s.experience.clone(), m));
             y = top + 22.0 + hs.lh() + 16.0 + 150.0;
         }
-        Sheet::Goal(g, e) => {
-            let mut cx_ = x;
-            let mut cy = y;
-            for (code, word) in GOALS {
-                let (cw, hit) = chip(cx, cx_, cy, word, g == code, format!("goal:{code}"));
-                if hit {
-                    l.sheet = Some(Sheet::Goal(code.into(), e.clone()));
-                }
-                cx_ += cw + 8.0;
-                if cx_ > x + w - 120.0 {
-                    cx_ = x;
-                    cy += 46.0;
-                }
-            }
-            cy += 56.0;
-            cx_ = x;
-            for (code, word) in EXPERIENCE {
-                let (cw, hit) = chip(cx, cx_, cy, word, e == code, format!("experience:{code}"));
-                if hit {
-                    l.sheet = Some(Sheet::Goal(g.clone(), code.into()));
-                }
-                cx_ += cw + 8.0;
-            }
-            save_words = "Rebuild the program";
-            rebuild = (g != s.goal || e != s.experience).then(|| (days_of(&s.schedule), g.clone(), e.clone(), s.session_minutes));
-            y = top + 22.0 + hs.lh() + 16.0 + 210.0;
-        }
-        Sheet::Cardio => {
-            let v = held(cx, CARDIO_FIELD, typed, if s.cardio_goal.1 { s.cardio_goal.0.to_string() } else { String::new() });
-            field_row(cx, CARDIO_FIELD, "Minutes a week", &v, "min", x, y, w);
-            y += 66.0;
-            cx.c.text("Empty is the default, 150.", x + 8.0, y, cap);
-            y += 34.0;
-        }
-        Sheet::Body => {
-            let a = held(cx, AGE_FIELD, typed, s.age.map(|a| a.to_string()).unwrap_or_default());
-            field_row(cx, AGE_FIELD, "Age", &a, "years", x, y, w);
-            y += 68.0;
-            let hr = held(cx, HR_FIELD, typed, s.max_hr.map(|a| a.to_string()).unwrap_or_default());
-            field_row(cx, HR_FIELD, "Max heart rate", &hr, "bpm", x, y, w);
-            y += 66.0;
-            y += cx.c.para("The cardio zones read these. A max set by hand wins over the one from your age; empty clears it.", x + 8.0, y, w - 16.0, cap, 3);
-        }
         Sheet::Rest(c, i) => {
             for (k, (label, v)) in [("Compound", c), ("Isolation", i)].iter().enumerate() {
                 let fs = ty::h_s().size_to(24.0);
@@ -1292,26 +1184,6 @@ pub fn sheet(cx: &mut Ctx, d: &ProfileData, l: &mut Local, typed: &mut std::coll
             }
             y += cx.c.para("The rest before a lift's next set when it has none of its own. The coach still bends it by your pace.", x + 8.0, y, w - 16.0, cap, 3);
             save = Some(Cmd::Setting(SettingEdit::Rest { compound: c, isolation: i }));
-        }
-        Sheet::Effort => {
-            let rh = 50.0;
-            for (k, (code, word)) in [("last", "After the last set"), ("every", "After every set"), ("off", "Never")].iter().enumerate() {
-                crate::workout::member(cx, x, y, w, rh, k == 0, k == 2);
-                let on = s.effort_prompt == *code;
-                cx.c.text(word, x + 18.0, y + (rh - ty::t_m().lh()) / 2.0, ty::t_m().semi().color(if on { t::accent() } else { t::INK }));
-                if on {
-                    cx.c.icon("check", x + w - 24.0, y + rh / 2.0, 18.0, t::accent());
-                }
-                cx.mark(format!("effort:{code}"), x, y, w, rh);
-                if cx.tap(x, y, w, rh) {
-                    out.cmds.push(Cmd::Setting(SettingEdit::EffortPrompt(code.to_string())));
-                    l.sheet = None;
-                }
-                y += rh + 2.0;
-            }
-            y += 12.0;
-            cx.c.para("\u{201c}How many more could you have done?\u{201d} under a lift.", x + 8.0, y, w - 16.0, cap, 2);
-            y = top + 22.0 + hs.lh() + 16.0 + 170.0;
         }
         Sheet::Reminder(p) => {
             let mut p = p;
@@ -1406,7 +1278,7 @@ pub fn sheet(cx: &mut Ctx, d: &ProfileData, l: &mut Local, typed: &mut std::coll
             y += 44.0;
         }
         Sheet::Delete => {
-            for k in ClearKind::ALL {
+            for k in SHOWN_KINDS {
                 let n = count(d, k);
                 let (name, what) = clear_words(k, n);
                 let key = format!("clear:{}", name.to_lowercase().replace(' ', "-"));
@@ -1528,7 +1400,7 @@ pub fn sheet(cx: &mut Ctx, d: &ProfileData, l: &mut Local, typed: &mut std::coll
                     out.cmds.push(Cmd::MoveDays(days));
                     l.sheet = None;
                 }
-                Some(Sheet::Week(_)) | Some(Sheet::Length(_)) | Some(Sheet::Goal(..)) => match rebuild {
+                Some(Sheet::Week(_)) | Some(Sheet::Length(_)) => match rebuild {
                     Some(r) if r.0.iter().any(|d| *d) => {
                         l.confirm = Some(Confirm::Rebuild(r.0, r.1, r.2, r.3));
                         l.sheet = None;
@@ -1536,28 +1408,6 @@ pub fn sheet(cx: &mut Ctx, d: &ProfileData, l: &mut Local, typed: &mut std::coll
                     Some(_) => l.error = Some("Pick at least one day.".into()),
                     None => l.sheet = None,
                 },
-                Some(Sheet::Cardio) => {
-                    let v = typed.get(CARDIO_FIELD).cloned().unwrap_or_else(|| if s.cardio_goal.1 { s.cardio_goal.0.to_string() } else { String::new() });
-                    match read_opt(&v, "A weekly goal", 10, 1500) {
-                        Ok(m) => {
-                            out.cmds.push(Cmd::Setting(SettingEdit::CardioGoal(m)));
-                            l.sheet = None;
-                        }
-                        Err(e) => l.error = Some(e),
-                    }
-                }
-                Some(Sheet::Body) => {
-                    let a = typed.get(AGE_FIELD).cloned().unwrap_or_else(|| s.age.map(|a| a.to_string()).unwrap_or_default());
-                    let h = typed.get(HR_FIELD).cloned().unwrap_or_else(|| s.max_hr.map(|a| a.to_string()).unwrap_or_default());
-                    match (read_opt(&a, "An age", 13, 100), read_opt(&h, "A max heart rate", 120, 230)) {
-                        (Ok(a), Ok(h)) => {
-                            out.cmds.push(Cmd::Setting(SettingEdit::Age(a)));
-                            out.cmds.push(Cmd::Setting(SettingEdit::MaxHr(h)));
-                            l.sheet = None;
-                        }
-                        (Err(e), _) | (_, Err(e)) => l.error = Some(e),
-                    }
-                }
                 Some(Sheet::LeaveOut(picked, days)) => {
                     out.cmds.extend(leave_out_cmds(&s.skips, d.skip_back, d.today, picked, days));
                     l.sheet = None;
@@ -1593,15 +1443,13 @@ pub fn sheet(cx: &mut Ctx, d: &ProfileData, l: &mut Local, typed: &mut std::coll
 pub fn confirm(cx: &mut Ctx, d: &ProfileData, l: &mut Local, bottom: f32, out: &mut Out) {
     let Some(c) = l.confirm.clone() else { return };
     let (title, body, key) = match &c {
-        Confirm::Rebuild(days, g, e, m) => {
+        Confirm::Rebuild(days, _, _, m) => {
             let n = days.iter().filter(|d| **d).count();
             let what = and_list(&d.settings.day_names);
             (
                 "Build a new program?".to_string(),
                 format!(
-                    "A {n}-day program for {}, {}, {}, replaces {}. Your workouts, records and photos stay.",
-                    goal_word(g).to_lowercase(),
-                    exp_word(e).to_lowercase(),
+                    "A {n}-day program, {}, replaces {}. Your workouts, records and photos stay.",
                     m.map_or("any length".to_string(), |m| format!("about {m} minutes")),
                     if what.is_empty() { "the program".into() } else { what },
                 ),
@@ -1623,7 +1471,7 @@ pub fn confirm(cx: &mut Ctx, d: &ProfileData, l: &mut Local, bottom: f32, out: &
             let what = match k {
                 ClearKind::Workouts => format!("Every workout ({n}) goes, with its sets, rests and records."),
                 ClearKind::Cardio => format!("Every cardio session ({n}) goes."),
-                ClearKind::Body => "Every weigh-in, body measurement and check-in goes.".to_string(),
+                ClearKind::Body => "Every weigh-in and body measurement goes.".to_string(),
                 ClearKind::Photos => format!("Every progress photo ({n}) goes; the files are removed a day later."),
                 ClearKind::Coach => "The coach's record goes: every change it made and every weekly pass. Your program stays as it is now.".to_string(),
                 ClearKind::Lessons => "Which lessons you opened and finished is forgotten; they read as new.".to_string(),
@@ -1634,7 +1482,7 @@ pub fn confirm(cx: &mut Ctx, d: &ProfileData, l: &mut Local, bottom: f32, out: &
         Confirm::Erase => (
             "Erase everything?".to_string(),
             format!(
-                "Every workout, cardio session, weigh-in, setting and the program go, and Avex RS starts again from its first page. A copy of the store is kept on this phone first; photo files stay in the app's folder.{}",
+                "Every workout, weigh-in, setting and the program go, and Avex RS starts again from its first page. A copy of the store is kept on this phone first; photo files stay in the app's folder.{}",
                 if l.connected { " This phone disconnects from your server, whose copy stays as it is." } else { "" }
             ),
             "Erase everything",

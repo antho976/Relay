@@ -135,7 +135,6 @@ impl Hub {
 
 impl<'a> Data<'a> {
     /// New for you (Kotlin `isNew`): the coach's changes point to it and it has not been opened.
-    /// The tab's badge counts these.
     pub fn fresh(&self) -> Vec<&'static Lesson> {
         let events = self.events();
         self.for_you().into_iter().map(|f| f.lesson).filter(|l| !ac::state_of(l.id, events).opened).collect()
@@ -147,7 +146,7 @@ impl<'a> Data<'a> {
         let events = self.events();
         let states = ac::states(events);
         let mut out: Vec<&'static Lesson> = self.for_you().into_iter().map(|f| f.lesson).collect();
-        for (i, l) in ac::LESSONS.iter().enumerate() {
+        for (i, l) in ac::LESSONS.iter().enumerate().filter(|(_, l)| Track::SHOWN.contains(&l.track)) {
             if out.len() >= FEATURE_CAP {
                 break;
             }
@@ -156,23 +155,18 @@ impl<'a> Data<'a> {
             }
         }
         if out.is_empty() {
-            out.extend(Track::ALL.iter().filter_map(|t| ac::by_track(*t).next()));
+            out.extend(Track::SHOWN.iter().filter_map(|t| ac::by_track(*t).next()));
         }
         out.truncate(FEATURE_CAP);
         out
     }
 }
 
-/// The badge on the Academy tab: lessons new for you.
-pub fn badge(d: Data) -> usize {
-    d.fresh().len()
-}
-
 /// A track's one line under its name (Kotlin `chapterLine`; Your gear is new).
 pub fn track_line(t: Track) -> &'static str {
     match t {
         Track::Training => "How lifting works. Best read in order.",
-        Track::Coach => "What the coach decides, and how to overrule it.",
+        Track::Coach => "What the coach decides for you, and why.",
         Track::Cardio => "Conditioning that helps your lifting.",
         Track::Gear => "Training with the weights you own.",
     }
@@ -206,8 +200,8 @@ pub fn tab(cx: &mut Ctx, d: Data, hub: &mut Hub, now: u64) -> (f32, Option<Act>,
     let mut col = Col::page(crate::train::TOP);
     col.text(cx.c, "Academy", ty::display().size_to(42.0));
     col.gap(8.0);
-    let minutes: u32 = ac::LESSONS.iter().map(|l| l.minutes()).sum();
-    let mut line = format!("{} lessons · {minutes} min of reading", ac::LESSONS.len());
+    let minutes: u32 = ac::shown().map(|l| l.minutes()).sum();
+    let mut line = format!("{} lessons · {minutes} min of reading", ac::shown().count());
     if !fresh.is_empty() {
         line += &format!(" · {} new for you", fresh.len());
     }
@@ -264,7 +258,7 @@ pub fn tab(cx: &mut Ctx, d: Data, hub: &mut Hub, now: u64) -> (f32, Option<Act>,
 
     // Each track: its name, its line, then its lessons in page order (Training's is its reading
     // order). A lesson opened steps back to muted, the visited-link convention.
-    for tr in Track::ALL {
+    for tr in Track::SHOWN {
         col.gap(40.0);
         col.text(cx.c, &upper(tr.name()), ty::lab_l().size_to(16.0).color(t::NAME_QUIET));
         col.gap(2.0);
@@ -321,7 +315,6 @@ fn row(cx: &mut Ctx, col: &mut Col, l: &'static Lesson, rules: &Rules, opened: b
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum From {
     Academy,
-    Coach,
     Gear,
 }
 
@@ -364,8 +357,7 @@ pub struct Numbers {
 }
 
 /// Which lessons carry "Your numbers" (the readiness lesson has its own Example block).
-pub const WITH_NUMBERS: [&str; 7] = [
-    "training.effort",
+pub const WITH_NUMBERS: [&str; 6] = [
     "training.volume",
     "training.plateaus",
     "coach.blocks",
@@ -418,7 +410,7 @@ pub fn numbers(id: &str, d: Data, rules: &Rules) -> Option<Numbers> {
             let line = match work.last() {
                 None => "No working sets on it yet.".to_string(),
                 Some(s) => match reps_left(s) {
-                    None => "No effort logged on the last set, so the coach counts it as taken to failure.".to_string(),
+                    None => "The last set is your all-out one, so its reps are read as all you had.".to_string(),
                     Some(left) if s.reps + left >= rules.gear.outgrown_reps => format!(
                         "The last set could have gone to {}: past {}, so this weight has run out of range for it.",
                         s.reps + left,
@@ -445,7 +437,7 @@ pub fn numbers(id: &str, d: Data, rules: &Rules) -> Option<Numbers> {
             }
             let rows: Vec<(String, String)> = ch.iter().take(3).map(|c| (c.target_name.clone(), crate::coach::figure(c))).collect();
             let more = ch.len().saturating_sub(3);
-            let line = if more > 0 { format!("And {more} more on the Coach page's record.") } else { "Each is watched for two weeks, like any change.".into() };
+            let line = if more > 0 { format!("And {more} more before these.") } else { "Each is watched for two weeks, like any change.".into() };
             n("What the coach changed", rows, line)
         }
         ac::GEAR_BUY => match coach.and_then(|c| c.advice.as_ref()) {
@@ -463,27 +455,6 @@ pub fn numbers(id: &str, d: Data, rules: &Rules) -> Option<Numbers> {
                 ),
             ),
         },
-        "training.effort" => {
-            let Some(w) = reads.and_then(|r| r.last_workout.as_ref()) else {
-                return n("Last workout", vec![], "No workout logged yet. Your last one shows here, set by set.".into());
-            };
-            let sets: Vec<&relay_gym::avex::LoggedSet> =
-                w.exercises.iter().filter(|e| !e.logged.skipped).flat_map(|e| e.logged.sets.iter()).filter(|s| !s.is_warmup()).collect();
-            let mut b = [0usize; 4];
-            for s in &sets {
-                match reps_left(s) {
-                    None => b[3] += 1,
-                    Some(0) => b[2] += 1,
-                    Some(1..=3) => b[1] += 1,
-                    Some(_) => b[0] += 1,
-                }
-            }
-            let names = ["4 or more left", "1 to 3 left", "To failure", "No effort logged"];
-            let rows: Vec<(String, String)> =
-                (0..4).filter(|i| b[*i] > 0).map(|i| (names[i].to_string(), format!("{} set{}", b[i], if b[i] == 1 { "" } else { "s" }))).collect();
-            let line = format!("{} of {} working sets ended 1 to 3 reps from failure, where most of them belong.", b[1], sets.len());
-            n("Last workout", rows, line)
-        }
         "training.volume" => {
             let ws = reads.map(|r| r.week_sets.as_slice()).unwrap_or_default();
             if ws.is_empty() {
@@ -502,7 +473,7 @@ pub fn numbers(id: &str, d: Data, rules: &Rules) -> Option<Numbers> {
             let rv = coach.and_then(|c| c.week.as_ref()).and_then(|w| w.report.get("review"));
             let num = |k: &str| rv.and_then(|r| r.get(k)).and_then(|v| v.as_i64());
             let (Some(tracked), Some(stalled)) = (num("tracked_lifts"), num("stalled_lifts")) else {
-                return n("Monday's pass", vec![], "The coach has not run a week yet. Monday's pass counts your stalled lifts here.".into());
+                return n("This week", vec![], "Once a week of workouts is in, your stalled lifts are counted here.".into());
             };
             let rows = vec![("Lifts tracked".to_string(), tracked.to_string()), ("Stalled".to_string(), stalled.to_string())];
             let mut ch: Vec<&CoachChange> =
@@ -512,7 +483,7 @@ pub fn numbers(id: &str, d: Data, rules: &Rules) -> Option<Numbers> {
                 Some(c) => format!("The latest step on the ladder: {}, {}.", c.target_name, crate::coach::figure(c)),
                 None => "No lift has needed a step on the ladder yet.".to_string(),
             };
-            n("Monday's pass", rows, line)
+            n("This week", rows, line)
         }
         "coach.blocks" => {
             let c = coach?;

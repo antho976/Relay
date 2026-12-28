@@ -62,8 +62,6 @@ pub struct Snapshot {
     pub names: std::collections::HashMap<String, String>,
     /// The coach's reads (`store::coach_data`); `None` where only the narrow reads were taken.
     pub coach: Option<Box<CoachData>>,
-    /// Cardio's reads (`store::cardio_data`, stage 5).
-    pub cardio: Option<Box<CardioData>>,
     /// The Academy's reads (stage 6): the lesson ledger, the last workouts, the week's sets.
     pub academy: Option<Box<relay_gym::avex::AcademyReads>>,
     /// Weigh-ins of the last 120 days, oldest first (Train's body-weight reading).
@@ -92,7 +90,6 @@ pub enum Shown {
     LastWorkout,
     Week,
     BodyWeight,
-    Cardio,
     Sleep,
     RestingHr,
     Hrv,
@@ -100,7 +97,7 @@ pub enum Shown {
 }
 
 impl Shown {
-    pub const ALL: [Shown; 8] = [Shown::LastWorkout, Shown::Week, Shown::BodyWeight, Shown::Cardio, Shown::Sleep, Shown::RestingHr, Shown::Hrv, Shown::Steps];
+    pub const ALL: [Shown; 7] = [Shown::LastWorkout, Shown::Week, Shown::BodyWeight, Shown::Sleep, Shown::RestingHr, Shown::Hrv, Shown::Steps];
     pub const DEFAULT: [Shown; 2] = [Shown::LastWorkout, Shown::BodyWeight];
 
     pub fn code(self) -> &'static str {
@@ -108,7 +105,6 @@ impl Shown {
             Shown::LastWorkout => "last",
             Shown::Week => "week",
             Shown::BodyWeight => "weight",
-            Shown::Cardio => "cardio",
             Shown::Sleep => "sleep",
             Shown::RestingHr => "resting",
             Shown::Hrv => "hrv",
@@ -122,7 +118,6 @@ impl Shown {
             Shown::LastWorkout => "Last workout",
             Shown::Week => "This week",
             Shown::BodyWeight => "Body weight",
-            Shown::Cardio => "Cardio",
             Shown::Sleep => "Sleep",
             Shown::RestingHr => "Resting heart rate",
             Shown::Hrv => "HRV",
@@ -136,7 +131,6 @@ impl Shown {
             Shown::LastWorkout => "Pounds lifted, against the one before",
             Shown::Week => "Pounds lifted this week, by week",
             Shown::BodyWeight => "Seven-day average and its trend",
-            Shown::Cardio => "Minutes this week, against your goal",
             Shown::Sleep => "A night, the last seven",
             Shown::RestingHr => "The last seven days",
             Shown::Hrv => "The last seven nights",
@@ -174,23 +168,6 @@ impl Shown {
     }
 }
 
-/// What the Cardio tab and Train's cardio read (stage 5), as the worker took it from the store at
-/// `now`. Worded by `cardio.rs`.
-#[derive(Clone, Debug, PartialEq)]
-pub struct CardioData {
-    pub now: i64,
-    pub today: Date,
-    pub week: relay_gym::avex::CardioWeek,
-    /// The Progress lens, one per type with a paced session, most-logged first.
-    pub progress: Vec<relay_gym::avex::CardioProgress>,
-    /// The latest sessions, newest first, rest days left out (Train's Recent).
-    pub recent: Vec<relay_gym::cardio::CardioEntry>,
-    /// The types logged lately, newest first (the log sheet's first chips).
-    pub recent_types: Vec<String>,
-    /// Minutes a week, every type, the last 12 weeks, the newest (this one) last.
-    pub weekly_minutes: Vec<i32>,
-}
-
 /// What the coach's pages read, as the worker took it from the store at `now` (RS_STORE.md, "As
 /// built: stage 3 pass"). Worded by `coach.rs`.
 #[derive(Clone, Debug, PartialEq)]
@@ -210,10 +187,6 @@ pub struct CoachData {
     pub advice_change: Option<i64>,
     /// Until when "Not now" keeps the advice quiet.
     pub quiet_until: Option<i64>,
-    /// Today's check-in, when one was logged.
-    pub checkin: Option<relay_gym::avex::CheckinInput>,
-    /// Today's weigh-in.
-    pub weight: Option<f64>,
     /// The gear the Gear page lists.
     pub gear: Gear,
     /// The lifts hidden from swaps, each id with its name, by name: Gear's "Hidden" list.
@@ -266,11 +239,6 @@ pub enum Mark {
     Rest,
     /// Today, a rest day: the moon in ink.
     RestToday,
-    /// Cardio done that day (no lifting): the pulse in the accent.
-    Cardio,
-    /// A cardio day the coach planned, still to come (or today's): the pulse, quiet (in ink today).
-    CardioPlanned,
-    CardioToday,
 }
 
 /// What the page's one key does.
@@ -282,8 +250,6 @@ pub enum Key {
     Anyway(String),
     /// Back into the open workout (filled key).
     Resume,
-    /// Today's answer is the planned cardio: the log sheet, filled in from the plan (filled key).
-    Cardio,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -313,15 +279,11 @@ pub struct Recent {
     pub name: String,
     pub note: String,
     pub pr: bool,
-    /// The workout's id (a tap opens its page), or the cardio session's (a tap opens its sheet).
+    /// The workout's id (a tap opens its page).
     pub session: i64,
-    /// The row is a cardio session.
-    pub cardio: bool,
-    /// When it was done (ms): Recent is newest first across both.
-    pub at: i64,
     /// The day as the row's second line leads with it: "Today", "Yesterday", "Fri 4 Dec".
     pub when: String,
-    /// The working sets per muscle, busiest first (empty on a cardio row): the row's figure.
+    /// The working sets per muscle, busiest first: the row's figure.
     pub muscles: Vec<(relay_gym::library::MuscleGroup, u32)>,
 }
 
@@ -338,8 +300,8 @@ pub struct Train {
     pub plan: String,
     pub key: Key,
     pub key_words: &'static str,
-    /// The plan day the title opens (`plan.rs`): the one the key names, the open workout's, or
-    /// on a cardio day the next lifting day. Empty with none.
+    /// The plan day the title opens (`plan.rs`): the one the key names, or the open
+    /// workout's. Empty with none.
     pub plan_day: String,
     /// "2 of 4".
     pub week_count: String,
@@ -358,34 +320,11 @@ pub struct Train {
     pub shown: [Shown; 2],
     /// Newest first, at most three.
     pub recent: Vec<Recent>,
-    /// Cardio's reads, for the Cardio tab and the log sheet.
-    pub cardio: Option<Box<CardioData>>,
     /// The Academy's reads.
     pub academy: Option<Box<relay_gym::avex::AcademyReads>>,
     /// What the watch's idle screen, tiles and complications are sent (`/glance/today`): this
     /// page's answer, the day it names, the week's count and volume, the readiness adjustment.
     pub glance: relay_gym::watch::GlanceInputs,
-}
-
-/// When the card asks "How many more could you have done?" (the Kotlin `effort_prompt` setting).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Prompt {
-    /// After a lift's last planned set (the default, "last").
-    LastSet,
-    /// After every working set ("every").
-    EverySet,
-    /// Never ("off").
-    Off,
-}
-
-impl Prompt {
-    pub fn from_code(c: Option<&str>) -> Prompt {
-        match c {
-            Some("every") => Prompt::EverySet,
-            Some("off") => Prompt::Off,
-            _ => Prompt::LastSet,
-        }
-    }
 }
 
 /// The open workout, as the store holds it, for the workout page (`workout.rs`).
@@ -408,7 +347,6 @@ pub struct Workout {
     /// included (`Avex::pr_frontier`), for "PR at 9 reps" under the weight. A lift never logged
     /// before today has no entry.
     pub pr_bests: Box<std::collections::HashMap<String, Vec<(i32, f64)>>>,
-    pub prompt: Prompt,
     pub gear: Gear,
     /// The warm-up page shows: warm-up not turned off, "Start lifting" not pressed, nothing logged.
     pub warmup_open: bool,
@@ -420,8 +358,6 @@ pub struct Workout {
     /// Each lift's finished sessions for its chart sheet (`lift_history`, newest first, eight at
     /// most), each with its date as the sheet prints it ("Nov 28"), by library id.
     pub history: Box<std::collections::HashMap<String, Vec<(relay_gym::avex::LiftPoint, String)>>>,
-    /// Kotlin's `swapDislikePromptEnabled` (the `swap_dislike_prompt` setting, on unless "0").
-    pub dislike_prompt: bool,
     /// Kotlin's `restTimerAlertEnabled` (`rest_timer_alert_enabled`, on unless "false"): the buzz
     /// and the "Rest done" notification at the rest's end.
     pub rest_alert: bool,
@@ -726,13 +662,10 @@ fn train(s: &Snapshot, p: &Program, today: Date, tz: &TimeZone) -> Train {
         key_words = "Resume";
     } else if let Some(c) = s.coach.as_deref() {
         // The coach's answer (`Avex::today`): its headline and reason, the deload's line after it.
-        use relay_gym::week::directive::Kind;
-        let d = &c.today.directive;
+            let d = &c.today.directive;
         title = d.headline.clone();
         let mut why = d.reason.clone();
-        // A cardio day's second line is how hard (a zone, or the talk test): it goes on the plan's
-        // line under the reason, not into it.
-        if let Some(sec) = d.secondary.as_ref().filter(|_| d.kind != relay_gym::week::directive::Kind::Cardio || d.cardio.is_none()) {
+        if let Some(sec) = &d.secondary {
             why = format!("{why} {sec}");
         }
         if let Some(n) = &c.today.deload_note {
@@ -741,17 +674,7 @@ fn train(s: &Snapshot, p: &Program, today: Date, tz: &TimeZone) -> Train {
         reason = why;
         said = said_of(d, c.today.deload_note.as_deref());
         match (&d.kind, &d.day_key) {
-            (Kind::Cardio, _) if d.cardio.is_some() => {
-                // The planned cardio (stage 5): logged from the sheet, filled in from the plan.
-                let p = d.cardio.as_ref().map(|p| p.total_minutes()).unwrap_or_default();
-                plan = match &d.secondary {
-                    Some(sec) => format!("{sec} · about {p} min"),
-                    None => format!("About {p} min"),
-                };
-                key = Key::Cardio;
-                key_words = "Log cardio";
-            }
-            (Kind::Train, Some(k)) => {
+            (relay_gym::week::directive::Kind::Train, Some(k)) => {
                 plan = day_named(Some(p), k).map(plan_line).unwrap_or_default();
                 key = Key::Start(k.to_string());
                 key_words = "Start workout";
@@ -836,17 +759,6 @@ fn train(s: &Snapshot, p: &Program, today: Date, tz: &TimeZone) -> Train {
         .unwrap_or(today);
     let mut trained = 0;
     let mut planned = 0;
-    // Cardio's days: done (active, no lifting that day), and the coach's cardio days still owed.
-    let cardio_on = |d: Date| {
-        s.cardio.as_deref().is_some_and(|c| c.week.entries.iter().any(|e| e.kind != "rest" && date_of(e.date, tz) == d))
-    };
-    let cardio_planned = |i: usize| {
-        s.cardio.as_deref().is_some_and(|c| {
-            c.week.planned.iter().any(|p| {
-                p.weekday == i && !p.finisher && p.state != relay_gym::avex::PlannedState::Done
-            })
-        })
-    };
     let week = std::array::from_fn(|i| {
         let d = monday
             .checked_add(jiff::Span::new().days(i as i64))
@@ -861,24 +773,16 @@ fn train(s: &Snapshot, p: &Program, today: Date, tz: &TimeZone) -> Train {
         let mark = if trained_on(d) {
             trained += 1;
             Mark::Trained
-        } else if off && !cardio_on(d) {
+        } else if off {
             Mark::Holiday
         } else if i == wd {
             if matches!(key, Key::Start(_) | Key::Resume) {
                 Mark::Today
-            } else if cardio_on(d) {
-                Mark::Cardio
-            } else if key == Key::Cardio || cardio_planned(i) {
-                Mark::CardioToday
             } else if s.schedule.is_none() {
                 Mark::Unset
             } else {
                 Mark::RestToday
             }
-        } else if cardio_on(d) {
-            Mark::Cardio
-        } else if !lifting && i > wd && cardio_planned(i) {
-            Mark::CardioPlanned
         } else if s.schedule.is_none() {
             Mark::Unset
         } else if !lifting {
@@ -902,7 +806,6 @@ fn train(s: &Snapshot, p: &Program, today: Date, tz: &TimeZone) -> Train {
         next_day: match &key {
             Key::Start(k) | Key::Anyway(k) => (!k.is_empty()).then(|| name_of(Some(p), &s.names, k)),
             Key::Resume => Some(title.clone()),
-            Key::Cardio => None,
         },
         adjustment: s.coach.as_deref().and_then(|c| c.today.readiness.as_ref()).map(|r| r.percent),
         done: trained as u32,
@@ -912,7 +815,6 @@ fn train(s: &Snapshot, p: &Program, today: Date, tz: &TimeZone) -> Train {
     let plan_day = match &key {
         Key::Start(k) | Key::Anyway(k) => k.clone(),
         Key::Resume => s.active.as_ref().map(|a| a.session.day_key.clone()).unwrap_or_default(),
-        Key::Cardio => rest_next(s, p, wd).0,
     };
     Train {
         glance,
@@ -933,20 +835,18 @@ fn train(s: &Snapshot, p: &Program, today: Date, tz: &TimeZone) -> Train {
         // A snapshot made by default holds the same one twice: the default pair then.
         readings: Shown::settled(s.shown).map(|k| reading_of(s, k)),
         shown: Shown::settled(s.shown),
-        cardio: s.cardio.clone(),
         academy: s.academy.clone(),
         recent: recent_rows(s, p, today, tz),
     }
 }
 
 /// What the page says of the coach's reason under the title. An ordinary day says nothing: "It's
-/// what today's schedule calls for", a rest day in the schedule, the baseline line and a planned
-/// cardio's pitch repeat the title or the plan line. Kept: unwell, easing back after time off, low
+/// what today's schedule calls for", a rest day in the schedule and the baseline line
+/// repeat the title or the plan line. Kept: unwell, easing back after time off, low
 /// readiness, a sore muscle coming in lighter, and the deload's note, each of which changes the day.
 fn said_of(d: &relay_gym::week::directive::Directive, deload: Option<&str>) -> String {
-    use relay_gym::week::directive::Kind;
     let baseline = d.lesson_id.as_deref() == Some(relay_gym::week::directive::LESSON_HOW_THE_COACH_WORKS);
-    let kept = if baseline || d.rest_from_lifting || d.lifting_done || (d.kind == Kind::Cardio && d.cardio.is_some()) {
+    let kept = if baseline || (d.rest_from_lifting && d.headline == "Rest today") || d.lifting_done {
         ""
     } else if d.routine {
         // Only the sore muscles' sentence, when there is one.
@@ -960,7 +860,7 @@ fn said_of(d: &relay_gym::week::directive::Directive, deload: Option<&str>) -> S
     [kept, deload.unwrap_or_default()].iter().filter(|x| !x.is_empty()).copied().collect::<Vec<_>>().join(" ")
 }
 
-/// Recent (RS_SPEC 3.1, item 7): the last three workouts and cardio sessions, newest first.
+/// Recent (RS_SPEC 3.1, item 7): the last three workouts, newest first.
 fn recent_rows(s: &Snapshot, p: &Program, today: Date, tz: &TimeZone) -> Vec<Recent> {
     // "Today", "Yesterday", then the day itself: the row's second line leads with it.
     let when = |d: Date| match (today - d).get_days() {
@@ -968,7 +868,7 @@ fn recent_rows(s: &Snapshot, p: &Program, today: Date, tz: &TimeZone) -> Vec<Rec
         1 => "Yesterday".to_string(),
         _ => format!("{} {} {}", SHORT[weekday(d)], d.day(), MONTHS[d.month() as usize - 1]),
     };
-    let mut rows: Vec<Recent> = s
+    let rows: Vec<Recent> = s
             .recent
             .iter()
             .take(3)
@@ -992,30 +892,11 @@ fn recent_rows(s: &Snapshot, p: &Program, today: Date, tz: &TimeZone) -> Vec<Rec
                     ),
                     pr: r.has_record,
                     session: x.id,
-                    cardio: false,
-                    at: x.started_at,
                     when: when(d),
                     muscles: s.recent_muscles.get(&x.id).cloned().unwrap_or_default(),
                 }
             })
             .collect();
-    for e in s.cardio.iter().flat_map(|c| c.recent.iter()).take(3) {
-        let d = date_of(e.date, tz);
-        rows.push(Recent {
-            weekday: SHORT[weekday(d)].to_uppercase(),
-            day: d.day().to_string(),
-            name: crate::cardio::type_name(&e.kind),
-            note: crate::cardio::session_line(e),
-            pr: false,
-            session: e.id,
-            cardio: true,
-            at: e.date,
-            when: when(d),
-            muscles: Vec::new(),
-        });
-    }
-    rows.sort_by_key(|r| std::cmp::Reverse(r.at));
-    rows.truncate(3);
     rows
 }
 
@@ -1032,7 +913,6 @@ pub fn reading_of(s: &Snapshot, k: Shown) -> Reading {
         Shown::LastWorkout => last_workout(s.same_day.as_ref(), &s.trend, last_set_a_record(s)),
         Shown::BodyWeight => body_weight(&s.weights),
         Shown::Week => week_volume(&s.week_volumes, s.week.len()),
-        Shown::Cardio => cardio_minutes(s.cardio.as_deref()),
         Shown::Sleep => watch_reading(k, w.sleep.map(|(m, c)| (hours(m), c.map(|c| (c, format!("{} min", c.abs().round() as i64))))), "h"),
         Shown::RestingHr => watch_reading(k, w.resting_hr.map(|(b, c)| (format!("{}", b.round() as i64), c.map(|c| (c, format!("{} bpm", c.abs().round() as i64))))), "bpm"),
         Shown::Hrv => watch_reading(k, w.hrv.map(|(v, c)| (format!("{}", v.round() as i64), c.map(|c| (c, format!("{}%", c.abs().round() as i64))))), "ms"),
@@ -1063,25 +943,6 @@ pub fn week_volume(weeks: &[f64], workouts: usize) -> Reading {
         value: any.then(|| thousands(now)),
         unit: "lb",
         note,
-        trend: if any && trend.len() >= 2 { trend } else { Vec::new() },
-        span: 1.0,
-        bars: true,
-        pr: false,
-    }
-}
-
-/// This week's cardio minutes against the goal, with the last seven weeks as bars.
-pub fn cardio_minutes(c: Option<&CardioData>) -> Reading {
-    let Some(c) = c else {
-        return Reading { label: Shown::Cardio.name(), value: None, unit: "min", note: "No cardio logged yet".into(), trend: Vec::new(), span: 1.0, bars: true, pr: false };
-    };
-    let any = c.weekly_minutes.iter().any(|m| *m > 0);
-    let trend: Vec<f32> = c.weekly_minutes.iter().rev().take(7).rev().map(|m| *m as f32).collect();
-    Reading {
-        label: Shown::Cardio.name(),
-        value: Some(c.week.aggregate.minutes.to_string()),
-        unit: "min",
-        note: format!("Of {} min this week", c.week.target),
         trend: if any && trend.len() >= 2 { trend } else { Vec::new() },
         span: 1.0,
         bars: true,
@@ -1237,11 +1098,11 @@ mod shown_tests {
         assert_eq!(Shown::pair(Some("week,week")), Shown::DEFAULT, "the same one twice");
         assert_eq!(Shown::pair(Some("week,nothing")), Shown::DEFAULT, "a code not known");
         for k in Shown::ALL {
-            assert_eq!(Shown::pair(Some(&Shown::encode([k, Shown::ALL[(Shown::ALL.iter().position(|x| *x == k).unwrap() + 1) % 8]])))[0], k);
+            assert_eq!(Shown::pair(Some(&Shown::encode([k, Shown::ALL[(Shown::ALL.iter().position(|x| *x == k).unwrap() + 1) % Shown::ALL.len()]])))[0], k);
         }
         // Picking what the other side shows swaps the two.
         assert_eq!(Shown::picked(Shown::DEFAULT, 0, Shown::BodyWeight), [Shown::BodyWeight, Shown::LastWorkout]);
-        assert_eq!(Shown::picked(Shown::DEFAULT, 1, Shown::Cardio), [Shown::LastWorkout, Shown::Cardio]);
+        assert_eq!(Shown::picked(Shown::DEFAULT, 1, Shown::Week), [Shown::LastWorkout, Shown::Week]);
         assert_eq!(Shown::picked(Shown::DEFAULT, 0, Shown::LastWorkout), Shown::DEFAULT);
     }
 

@@ -69,7 +69,8 @@ fn row_title(c: Rgba) -> Text {
 /// The table's columns (`SetTable`).
 const SET_W: f32 = 36.0;
 const REPS_W: f32 = 48.0;
-const RPE_W: f32 = 44.0;
+/// Room between the reps and the last column (the RPE cell's, until 2026-12-28).
+const GAP_W: f32 = 44.0;
 const DELTA_W: f32 = 72.0;
 /// The card's side margin and width.
 const X: f32 = 24.0;
@@ -100,8 +101,6 @@ pub enum Dialog {
     Ramp(String),
     /// The session note (`SessionNoteDialog`).
     SessionNote,
-    /// After a swap for every week (`DislikeSwapPromptDialog`): hide the lift swapped out?
-    Dislike { id: String, name: String },
 }
 
 /// A sheet over the screen.
@@ -137,9 +136,8 @@ pub struct Snack {
     pub until_ms: i64,
 }
 
-/// The swap refused once the lift has sets, in Kotlin's words (`SWAP_AFTER_SETS_MESSAGE`).
-pub const SWAP_AFTER_SETS: &str =
-    "Can't swap after logging sets. Delete this exercise's sets first.";
+/// Over the last planned set's box ([`SlotView::all_out`]).
+pub const LAST_SET: &str = "Last set: as many clean reps as you can";
 /// How long a sheet or dialog takes to come in (ms).
 pub const EASE_MS: i64 = 200;
 
@@ -179,8 +177,6 @@ pub struct Local {
     pub bonus: HashMap<String, usize>,
     pub input: Option<Input>,
     pub editing: Option<Edit>,
-    /// The set whose RPE picker is open.
-    pub rpe_for: Option<i64>,
     pub up_next: bool,
     pub dialog: Option<Dialog>,
     pub snack: Option<Snack>,
@@ -228,8 +224,6 @@ pub struct Local {
     pub open_dirty: bool,
     /// The add-exercise sheet's list scroll.
     pub add_scroll: crate::ui::Scroll,
-    /// "Not this workout" on the dislike prompt (Kotlin `dislikePromptSuppressedThisSession`).
-    pub dislike_muted: bool,
     /// A link a row asked for this frame (VIDEO), passed to [`Out::link`].
     pub link: Option<String>,
 }
@@ -397,8 +391,6 @@ pub fn back(w: &Workout, l: &mut Local) {
         l.sheet = None;
     } else if l.dialog.is_some() {
         l.dialog = None;
-    } else if l.rpe_for.is_some() {
-        l.rpe_for = None;
     } else if l.editing.is_some() {
         l.editing = None;
     } else {
@@ -586,7 +578,7 @@ pub fn page(
 
     // Up next.
     y += 14.0;
-    y = up_next(cx, w, l, &cards, &up, plate, now_ms, y);
+    y = up_next(cx, l, &cards, &up, plate, now_ms, y);
     if let Some(k) = l.link.take() {
         out.link = Some(k);
     }
@@ -616,7 +608,7 @@ pub fn page(
                 k + 1 == done.len(),
             );
             match collapsed(cx, &cards[*j], *j, false, plate, y) {
-                Some(Fold::Swap) => ask_swap(w, l, &cards[*j], now_ms),
+                Some(Fold::Swap) => ask_swap(l, &cards[*j], now_ms),
                 Some(Fold::Video) => {
                     out.link = Some(day::video_link(&cards[*j].slot.name, cards[*j].slot.unit))
                 }
@@ -722,7 +714,7 @@ fn card(
         l.held = true;
         open_dialog(l, Dialog::Hold(ex.clone()), now_ms);
     } else if cx.tap(name_r[0], name_r[1], name_r[2], name_r[3]) {
-        ask_swap(w, l, c, now_ms);
+        ask_swap(l, c, now_ms);
     }
     if slot.skipped {
         let nw = cx.c.measure(&slot.name, hs).min(W);
@@ -823,9 +815,8 @@ fn card(
     let hs = lab(9.0, t::MUTED);
     cx.c.text("SET", X, y, hs);
     cx.c.text(day::weight_header(unit), X + SET_W, y, hs);
-    let rx = X + W - DELTA_W - RPE_W - REPS_W;
+    let rx = X + W - DELTA_W - GAP_W - REPS_W;
     cx.c.text(if slot.timed { "HOLD" } else { "REPS" }, rx, y, hs);
-    cx.c.text("RPE", rx + REPS_W + RPE_W / 2.0, y, hs.center());
     cx.c.text("LAST", X + W, y, hs.right());
     y += hs.lh() + 4.0;
     cx.c.rect(X, y, W, t::HAIR, 0.0, t::outline().a(0.3));
@@ -860,36 +851,13 @@ fn card(
         y += 48.0 + 4.0;
     }
 
-    // The effort row.
-    if !slot.skipped
-        && let Some(ask) = day::set_to_ask(&c.sets, c.target, w.prompt)
-    {
+    // The last set, when it is the one that measures the lift.
+    if !slot.skipped && slot.all_out && c.sets.len() + 1 == c.target {
         y += 10.0;
-        let bs = sans(13.0, 19.0, t::MUTED);
-        cx.c.text("How many more could you have done?", X, y, bs);
-        y += bs.lh() + 8.0;
-        let n = 5.0;
-        let cw = (W - SEAM * (n - 1.0)) / n;
-        for k in 0..5 {
-            let bx = X + k as f32 * (cw + SEAM);
-            let r = if k == 0 || k == 4 { t::TILE_R } else { 0.0 };
-            cx.c.rect(bx, y, cw, 48.0, r, t::tile());
-            let words = if k == 4 {
-                "4+".to_string()
-            } else {
-                k.to_string()
-            };
-            let ts = Text::new(16.0, t::MUTED)
-                .medium()
-                .line(22.0 / 16.0)
-                .center();
-            cx.c.text(&words, bx + cw / 2.0, y + (48.0 - ts.lh()) / 2.0, ts);
-            cx.mark(format!("effort:{k}"), bx, y, cw, 48.0);
-            if cx.tap(bx, y, cw, 48.0) && ask.id > 0 {
-                out.cmds.push(Cmd::Rpe(ask.id, Some(10.0 - k as f64)));
-            }
-        }
-        y += 48.0;
+        let bs = sans(13.0, 19.0, t::accent());
+        cx.c.text(LAST_SET, X, y, bs);
+        cx.mark("all-out", X, y, W, bs.lh());
+        y += bs.lh();
     }
 
     // The next set.
@@ -926,7 +894,7 @@ fn card(
                     l.notes_open.push(ex.clone());
                 }
             }
-            "swap" => ask_swap(w, l, c, now_ms),
+            "swap" => ask_swap(l, c, now_ms),
             "video" => out.link = Some(day::video_link(&slot.name, slot.unit)),
             _ => {
                 let on = !slot.skipped;
@@ -953,18 +921,10 @@ fn card(
     y + 8.0
 }
 
-/// SWAP and a tap on the name: the picker, or Kotlin's refusal once the lift has sets.
-fn ask_swap(w: &Workout, l: &mut Local, c: &Card, now: i64) {
-    if !c.sets.is_empty() {
-        l.snack = Some(Snack {
-            text: SWAP_AFTER_SETS.into(),
-            undo: None,
-            until_ms: now + 4000,
-        });
-        return;
-    }
+/// SWAP and a tap on the name: the sheet.
+fn ask_swap(l: &mut Local, c: &Card, now: i64) {
     let ex = c.slot.exercise_id.clone();
-    let picked = options(w, c.slot).first().map(|d| d.id.to_string());
+    let picked = None;
     open_sheet(
         l,
         Sheet::Swap {
@@ -1124,7 +1084,7 @@ fn note_well(
     y
 }
 
-/// One logged set (`SetRow`), or its edit row, and its RPE picker.
+/// One logged set (`SetRow`), or its edit row.
 #[allow(clippy::too_many_arguments)]
 fn set_row(
     cx: &mut Ctx,
@@ -1217,7 +1177,7 @@ fn set_row(
         figure_w = cx.c.text(&words, wx, cy, ws);
         cy += ws.lh();
     }
-    let rx = x0 + W - DELTA_W - RPE_W - REPS_W;
+    let rx = x0 + W - DELTA_W - GAP_W - REPS_W;
     if s.is_pr {
         let (tw, th) = kit::tag_size(cx.c, "PR");
         let tx = (wx + figure_w + 8.0).min(rx - 8.0 - tw);
@@ -1243,31 +1203,6 @@ fn set_row(
         s.reps.to_string()
     };
     cx.c.text(&reps, rx, mid - rs.lh() / 2.0, rs);
-    // The RPE chip.
-    let chip = lab(
-        11.0,
-        if s.rpe.is_some() {
-            t::INK
-        } else {
-            t::MUTED.a(0.35)
-        },
-    )
-    .center();
-    let words = s.rpe.map_or("—".to_string(), day::rpe_label);
-    let cw = cx.c.measure(&words, chip) + 20.0;
-    let ch = chip.lh() + 8.0;
-    let ccx = rx + REPS_W + RPE_W / 2.0;
-    cx.c.rect(ccx - cw / 2.0, mid - ch / 2.0, cw, ch, 4.0, t::tile());
-    cx.c.text(&words, ccx, mid - chip.lh() / 2.0, chip);
-    cx.mark(format!("rpe:{k}"), ccx - 24.0, mid - 24.0, 48.0, 48.0);
-    let chip_tap = cx.tap(ccx - 24.0, mid - 24.0, 48.0, 48.0);
-    if chip_tap && s.id > 0 {
-        l.rpe_for = if l.rpe_for == Some(s.id) {
-            None
-        } else {
-            Some(s.id)
-        };
-    }
     // LAST.
     if !c.slot.timed
         && let Some((words, dir)) = day::delta(s, prior.or(c.prior.last()), unit, plate)
@@ -1292,14 +1227,10 @@ fn set_row(
     }
     // A tap on the row edits it in place (a hold's row is not edited, as in Kotlin).
     cx.mark(format!("row:{k}"), X, top, W, h);
-    if !chip_tap && cx.tap(X, top, W, h) && s.id > 0 && !c.slot.timed {
+    if cx.tap(X, top, W, h) && s.id > 0 && !c.slot.timed {
         l.editing = Some(edit_of(s, unit, plate));
-        l.rpe_for = None;
     }
     y += h;
-    if l.rpe_for == Some(s.id) {
-        y = rpe_picker(cx, l, s, y, out);
-    }
     y
 }
 
@@ -1506,69 +1437,6 @@ fn edit_row(
     }
     l.editing = Some(e);
     y + h + 8.0
-}
-
-/// The RPE picker under a row (`InlineEffortPicker`): 6 to 10 in halves.
-fn rpe_picker(cx: &mut Ctx, l: &mut Local, s: &LoggedSet, mut y: f32, out: &mut Out) -> f32 {
-    y += 6.0;
-    let hs = lab(9.0, t::MUTED);
-    let row = 48.0;
-    cx.c.text(
-        "EFFORT · RPE / REPS IN RESERVE",
-        X,
-        y + (row - hs.lh()) / 2.0,
-        hs,
-    );
-    let word = if s.rpe.is_some() { "clear" } else { "close" };
-    let ws = lab(10.0, t::MUTED).right();
-    let cw = cx.c.measure(word, ws) + 24.0;
-    cx.c.rect(X + W - cw, y + 6.0, cw, row - 12.0, 4.0, t::tile());
-    cx.c.text(word, X + W - 12.0, y + (row - ws.lh()) / 2.0, ws);
-    if cx.tap(X + W - cw, y, cw, row) {
-        if s.rpe.is_some() {
-            out.cmds.push(Cmd::Rpe(s.id, None));
-        }
-        l.rpe_for = None;
-    }
-    y += row;
-    let mut x = X;
-    let big = sans(16.0, 24.0, t::MUTED).center();
-    let small = lab(8.0, t::MUTED.a(0.6)).center();
-    let th = 6.0 + big.lh() + small.lh() + 6.0;
-    for k in 0..9 {
-        let v = 6.0 + k as f64 * 0.5;
-        let words = day::rpe_label(v);
-        let tw = (cx.c.measure(&words, big) + 20.0).max(44.0);
-        if x + tw > X + W {
-            x = X;
-            y += th + 6.0;
-        }
-        let on = s.rpe.is_some_and(|r| (r - v).abs() < 0.01);
-        cx.c.rect(x, y, tw, th, 4.0, t::tile());
-        if on {
-            cx.c.rect(x, y, tw, th, 4.0, t::accent().a(0.15));
-            cx.c.outline(x, y, tw, th, 4.0, 1.5, t::accent());
-        }
-        cx.c.text(
-            &words,
-            x + tw / 2.0,
-            y + 6.0,
-            big.color(if on { t::INK } else { t::MUTED }),
-        );
-        cx.c.text(
-            &format!("{} RIR", day::rir_label(v)),
-            x + tw / 2.0,
-            y + 6.0 + big.lh(),
-            small,
-        );
-        cx.mark(format!("rpe={words}"), x, y, tw, th);
-        if cx.tap(x, y, tw, th) {
-            out.cmds.push(Cmd::Rpe(s.id, Some(v)));
-            l.rpe_for = None;
-        }
-        x += tw + 6.0;
-    }
-    y + th + 6.0
 }
 
 /// "rested 1:45" under a row (`RestBetweenSets`), the last one included once its rest ended.
@@ -1785,7 +1653,7 @@ fn next_set(
             } else {
                 cx.c.text(day::weight_header(unit), wx, ty, ls);
                 let fy = ty + ls.lh() + 2.0;
-                let rx = ix + iw - DELTA_W - RPE_W - REPS_W + 4.0;
+                let rx = ix + iw - DELTA_W - GAP_W - REPS_W + 4.0;
                 let fw = rx - wx - 8.0;
                 if inp.wtext.is_empty() {
                     cx.c.text("0", wx, fy, big.color(t::MUTED.a(0.4)));
@@ -1802,7 +1670,7 @@ fn next_set(
                 cx.mark("field:w", wx, y, fw, bh);
                 kit::field(cx, "w", [wx, y, fw, bh], &inp.wtext, Kb::Text);
             }
-            let rx = ix + iw - DELTA_W - RPE_W - REPS_W + 4.0;
+            let rx = ix + iw - DELTA_W - GAP_W - REPS_W + 4.0;
             cx.c.text("REPS", rx, ty, ls);
             let fy = ty + ls.lh() + 2.0;
             if inp.rtext.is_empty() {
@@ -1820,13 +1688,6 @@ fn next_set(
                 [rx - 4.0, y, REPS_W + 4.0, bh],
                 &inp.rtext,
                 Kb::Number,
-            );
-            let dash = lab(11.0, muted.a(0.3)).center();
-            cx.c.text(
-                "—",
-                ix + iw - DELTA_W - RPE_W / 2.0,
-                bottom - dash.lh(),
-                dash,
             );
             if let Some(p) = prior {
                 let gs = lab(9.0, muted).right();
@@ -2188,7 +2049,6 @@ fn log(
 #[allow(clippy::too_many_arguments)]
 fn up_next(
     cx: &mut Ctx,
-    w: &Workout,
     l: &mut Local,
     cards: &[Card],
     up: &[usize],
@@ -2235,7 +2095,7 @@ fn up_next(
             let rh = collapsed_h(cx, &cards[*j]);
             member(cx, x, y, gw, rh, false, false);
             match collapsed(cx, &cards[*j], *j, false, plate, y) {
-                Some(Fold::Swap) => ask_swap(w, l, &cards[*j], now),
+                Some(Fold::Swap) => ask_swap(l, &cards[*j], now),
                 Some(Fold::Video) => {
                     l.link = Some(day::video_link(&cards[*j].slot.name, cards[*j].slot.unit))
                 }
@@ -2690,13 +2550,12 @@ pub fn overlay(
     }
     let e = eased(l, now_ms);
     if l.sheet.is_some() {
-        sheet(cx, w, l, &cards, now_ms, bottom, e, out);
+        sheet(cx, w, l, &cards, bottom, e, out);
     }
     match l.dialog.clone() {
         Some(Dialog::Hold(ex)) => hold_menu(cx, w, l, &cards, &ex, now_ms, bottom, e, out),
         Some(Dialog::Ramp(ex)) => ramp_dialog(cx, w, l, &cards, &ex, bottom, e),
         Some(Dialog::SessionNote) => session_note(cx, w, l, bottom, e, out),
-        Some(Dialog::Dislike { id, name }) => dislike(cx, l, &id, &name, now_ms, bottom, e, out),
         Some(Dialog::Rest) => match l.timer {
             Some(tm) => {
                 let rn = rest_now(l, now_ms);
@@ -3213,7 +3072,7 @@ fn hold_menu(
         }
         Some("Swap exercise") => {
             l.dialog = None;
-            ask_swap(w, l, c, now);
+            ask_swap(l, c, now);
         }
         Some(_) => {
             l.dialog = None;
@@ -3592,14 +3451,13 @@ fn sheet(
     w: &Workout,
     l: &mut Local,
     cards: &[Card],
-    now: i64,
     bottom: f32,
     e: f32,
     out: &mut Out,
 ) {
     match l.sheet.clone() {
         Some(Sheet::Swap { ex, every, picked }) => {
-            swap_sheet(cx, w, l, cards, &ex, every, picked, now, bottom, e, out)
+            swap_sheet(cx, w, l, cards, &ex, every, picked, bottom, e, out)
         }
         Some(Sheet::Add) => add_sheet(cx, w, l, cards, bottom, e, out),
         Some(Sheet::Chart(ex)) => chart_sheet(cx, w, l, cards, &ex, bottom, e),
@@ -3607,7 +3465,14 @@ fn sheet(
     }
 }
 
-/// The swap picker (`SwapPickerSheet`): "SWAP · NAME", the one caption, Today / Every week, the
+/// The two rows over the swap list: why the lift goes, and the app does the rest.
+const WHY: [(relay_gym::avex::Why, &str, &str, &str); 2] = [
+    (relay_gym::avex::Why::Hurts, "swap-hurts", "It hurts", "Takes it out of your plan and puts in a lift that is easier on those joints. If it still hurts without it, get it looked at."),
+    (relay_gym::avex::Why::Dislike, "swap-dislike", "I don't like it", "Puts another lift for the same muscle in your plan, and never brings this one back."),
+];
+
+/// The swap sheet: "SWAP · NAME", the two reasons ([`WHY`]), then Kotlin's picker for choosing it
+/// himself (`SwapPickerSheet`): Today / Every week, the
 /// candidates (each with what it trains; the first with its guidance), the pick lit, and one accent
 /// key naming the swap and its scope.
 #[allow(clippy::too_many_arguments)]
@@ -3619,7 +3484,6 @@ fn swap_sheet(
     ex: &str,
     every: bool,
     picked: Option<String>,
-    now: i64,
     bottom: f32,
     e: f32,
     out: &mut Out,
@@ -3640,7 +3504,8 @@ fn swap_sheet(
         .line(19.0 / 13.0);
     let text_w = gw - 2.0 * ROW_H - 34.0 - 14.0;
     let header = format!("SWAP · {}", upper(&c.slot.name));
-    let caption = "Today swaps this session. Every week replaces it in your plan.";
+    let logged = !c.sets.is_empty();
+    let caption = if logged { "Its sets today stay logged." } else { "Or pick one yourself, for today or for every week." };
     let cap_h = cx.c.para_h(caption, gw - 16.0, cap, 3);
     let mut rows_h = Vec::new();
     for (k, d) in cands.iter().enumerate() {
@@ -3678,13 +3543,17 @@ fn swap_sheet(
         .original
         .as_deref()
         .map(|id| (id.to_string(), library::by_id(id).map_or_else(|| id.to_string(), |d| d.name.to_string())));
+    let why_h: Vec<f32> = WHY.iter().map(|r| 14.0 + name_s.lh() + 2.0 + cx.c.para_h(r.3, gw - 2.0 * ROW_H, tgt, 4) + 14.0).collect();
+    // A lift with sets logged can still leave the plan; picking another by hand is for one with none.
+    let list_h = if logged { 0.0 } else { 44.0 + 16.0 + list_h };
     let h = 22.0
         + hs.lh()
-        + 10.0
+        + 12.0
+        + why_h.iter().sum::<f32>()
+        + SEAM
+        + 16.0
         + cap_h
         + 14.0
-        + 44.0
-        + 16.0
         + list_h
         + if pick.is_some() { 16.0 + key_h } else { 0.0 }
         + if back_to.is_some() { (if pick.is_some() { 8.0 } else { 16.0 }) + key_h } else { 0.0 }
@@ -3692,8 +3561,35 @@ fn swap_sheet(
     let top = sheet_frame(cx, h, bottom, e);
     let mut y = top + 22.0;
     cx.c.text_fit(&header, gx + 8.0, y, gw - 16.0, hs);
-    y += hs.lh() + 10.0;
+    y += hs.lh() + 12.0;
+    let mut why = None;
+    for (k, (w, mark, title, line)) in WHY.iter().enumerate() {
+        if k > 0 {
+            y += SEAM;
+        }
+        member(cx, gx, y, gw, why_h[k], k == 0, k + 1 == WHY.len());
+        cx.c.text(title, gx + ROW_H, y + 14.0, name_s);
+        cx.c.para(line, gx + ROW_H, y + 14.0 + name_s.lh() + 2.0, gw - 2.0 * ROW_H, tgt, 4);
+        cx.mark(*mark, gx, y, gw, why_h[k]);
+        if cx.tap(gx, y, gw, why_h[k]) {
+            why = Some(*w);
+        }
+        y += why_h[k];
+    }
+    y += 16.0;
     y += cx.c.para(caption, gx + 8.0, y, gw - 16.0, cap, 3) + 14.0;
+    if let (Some(why), Some(slot)) = (why, c.slot.slot_key.clone()) {
+        let _ = sheet_out(cx, top);
+        out.cmds.push(Cmd::Replace(w.session, slot, why));
+        l.sheet = None;
+        return;
+    }
+    if logged {
+        if sheet_out(cx, top) {
+            l.sheet = None;
+        }
+        return;
+    }
     // Today / Every week (`ForgeSlidingSegments`).
     cx.c.rect(gx, y, gw, 44.0, 4.0, t::ground());
     let half = gw / 2.0;
@@ -3843,23 +3739,6 @@ fn swap_sheet(
             .push(Cmd::Swap(w.session, slot, p.id.to_string(), every));
         show(l, p.id);
         l.sheet = None;
-        // Kotlin `maybeShowDislikePrompt`, after a swap for every week only.
-        let from = &c.slot.exercise_id;
-        if every
-            && w.dislike_prompt
-            && !l.dislike_muted
-            && from != p.id
-            && c.slot.pref.liking != Some(relay_gym::avex::Liking::Disliked)
-        {
-            open_dialog(
-                l,
-                Dialog::Dislike {
-                    id: from.clone(),
-                    name: c.slot.name.clone(),
-                },
-                now,
-            );
-        }
         return;
     }
     if gone {
@@ -4022,92 +3901,6 @@ fn chart_sheet(
     }
 }
 
-/// `DislikeSwapPromptDialog`: "Hide <lift>?", why, "Not this workout" and "Never ask" (they mute
-/// the prompt), then Keep it and Hide. A tap outside keeps it.
-#[allow(clippy::too_many_arguments)]
-fn dislike(
-    cx: &mut Ctx,
-    l: &mut Local,
-    id: &str,
-    name: &str,
-    now: i64,
-    bottom: f32,
-    e: f32,
-    out: &mut Out,
-) {
-    let x = 24.0;
-    let dw = WIDTH - 48.0;
-    let iw = dw - 48.0;
-    let ts = serif(22.0, 28.0);
-    let bs = sans(14.0, 20.0, t::MUTED);
-    let title = format!("Hide {name}?");
-    let body = "You swapped it out. Dislike it and it won't come up in swaps or new programs.";
-    let th = cx.c.para_h(&title, iw, ts, 3);
-    let bh = cx.c.para_h(body, iw, bs, 6);
-    let h = 24.0 + th + 16.0 + bh + 12.0 + 40.0 + 24.0 + 40.0 + 24.0;
-    let y0 = dialog_frame(cx, h, bottom, e);
-    let mut y = y0 + 24.0;
-    y += cx.c.para(&title, x + 24.0, y, iw, ts, 3) + 16.0;
-    y += cx.c.para(body, x + 24.0, y, iw, bs, 6) + 12.0;
-    let mut hit = None;
-    let small = lab(10.0, t::accent()).center();
-    let half = (iw - 8.0) / 2.0;
-    for (k, words) in ["Not this workout", "Never ask"].into_iter().enumerate() {
-        let kx = x + 24.0 + k as f32 * (half + 8.0);
-        cx.c.text(words, kx + half / 2.0, y + (40.0 - small.lh()) / 2.0, small);
-        cx.mark(words, kx, y, half, 40.0);
-        if cx.tap(kx, y, half, 40.0) {
-            hit = Some(words);
-        }
-    }
-    y += 40.0 + 24.0;
-    let mut right = x + dw - 24.0;
-    for (k, words) in ["Keep it", "Hide"].into_iter().enumerate().rev() {
-        let primary = k == 1;
-        let ks = Text::new(14.0, if primary { t::on_accent() } else { t::INK })
-            .medium()
-            .line(20.0 / 14.0);
-        let kw = cx.c.measure(words, ks) + if primary { 48.0 } else { 24.0 };
-        let kx = right - kw;
-        if primary {
-            cx.c.rect(kx, y, kw, 40.0, 4.0, t::accent());
-        }
-        cx.c.text(words, kx + kw / 2.0, y + 10.0, ks.center());
-        cx.mark(words, kx, y, kw, 40.0);
-        if cx.tap(kx, y, kw, 40.0) {
-            hit = Some(words);
-        }
-        right = kx - 8.0;
-    }
-    let _inside = cx.tap(x, y0, dw, h);
-    if hit.is_none() && cx.tap(-1000.0, -1000.0, 3000.0, 3000.0) {
-        hit = Some("Keep it");
-    }
-    cx.ui.layer = layer::CONTENT;
-    let say = |l: &mut Local, text: String| {
-        l.snack = Some(Snack {
-            text,
-            undo: None,
-            until_ms: now + 4000,
-        })
-    };
-    match hit {
-        Some("Hide") => {
-            out.cmds.push(Cmd::Dislike(id.to_string()));
-            say(l, format!("Won't suggest {name} again."));
-        }
-        Some("Never ask") => {
-            out.cmds.push(Cmd::NeverAskDislike);
-            say(l, "Turned off.".into());
-        }
-        Some("Not this workout") => l.dislike_muted = true,
-        _ => {}
-    }
-    if hit.is_some() {
-        l.dialog = None;
-    }
-}
-
 /// Shots (`--then`): a named step done as the matching tap does it, on the lift shown. Returns
 /// false for a step this screen does not know.
 pub fn script(w: &Workout, l: &mut Local, step: &str, now_ms: i64, out: &mut Out) -> bool {
@@ -4164,7 +3957,6 @@ pub fn script(w: &Workout, l: &mut Local, step: &str, now_ms: i64, out: &mut Out
                 l.editing = Some(edit_of(s, c.slot.unit, plate));
             }
         }
-        "rpe" => l.rpe_for = c.sets.first().map(|s| s.id),
         "note" => {
             if !l.notes_open.contains(&c.slot.exercise_id) {
                 l.notes_open.push(c.slot.exercise_id.clone());
@@ -4174,7 +3966,7 @@ pub fn script(w: &Workout, l: &mut Local, step: &str, now_ms: i64, out: &mut Out
             l.session_note = w.journal.clone();
             open_dialog(l, Dialog::SessionNote, now_ms);
         }
-        "swap" => ask_swap(w, l, c, now_ms),
+        "swap" => ask_swap(l, c, now_ms),
         "chart" => open_sheet(l, Sheet::Chart(c.slot.exercise_id.clone()), now_ms),
         "video" => out.link = Some(day::video_link(&c.slot.name, c.slot.unit)),
         // The lift shown swapped for every week to its first candidate, straight to the store.
@@ -4226,13 +4018,6 @@ pub fn script(w: &Workout, l: &mut Local, step: &str, now_ms: i64, out: &mut Out
         "endrest" => {
             if let Some(tm) = l.timer.take() {
                 out.cmds.push(Cmd::EndRest(w.session, tm));
-            }
-        }
-        s if s.starts_with("effort:") => {
-            let k: u32 = s[7..].parse().unwrap_or(1);
-            if let Some(ask) = day::set_to_ask(&c.sets, c.target, w.prompt) {
-                out.cmds
-                    .push(Cmd::Rpe(ask.id, Some(10.0 - k.min(4) as f64)));
             }
         }
         _ => return false,

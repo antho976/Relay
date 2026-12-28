@@ -366,9 +366,7 @@ fn stack(cx: &mut Ctx, d: &CoachData, l: &mut Local, mut y: f32, out: &mut Out) 
 /// the page's height.
 fn advice(cx: &mut Ctx, d: &CoachData, mut y: f32, tz: &jiff::tz::TimeZone, out: &mut Out) -> f32 {
     let lab = ty::lab_m();
-    let from_pass = d.advice_change.is_some();
-    let right = match (&d.advice, from_pass) { (None, _) => "", (_, true) => "From Monday's pass", _ => "Read today" };
-    y += heading(cx, y, "Coach advice", right, if from_pass { t::accent() } else { t::CAP }) + 16.0;
+    y += heading(cx, y, "Coach advice", "", t::CAP) + 16.0;
     let Some(a) = &d.advice else {
         let (head, why) = no_advice(d.quiet_until, tz);
         y += cx.c.para(&head, X, y, W, ty::h_m().color(t::CAP), 1) + 8.0;

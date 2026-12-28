@@ -1,12 +1,12 @@
 //! History (RS_SPEC 3.2), ported from the Kotlin `SessionHistoryScreen` (2026-10-21 "Open panel"
 //! design) and mixed with the RS look in Relay design 52 (page 3, frame "History · mixed"): the back
-//! and search glyphs, the title and its count line, the lens row (All, Gym, Cardio, PRs), this
-//! month as a strip of cells, one a day with a dot under today's (red: lifted, half red: cardio only,
+//! and search glyphs, the title and its count line, the lens row (All, PRs), this
+//! month as a strip of cells, one a day with a dot under today's (red: lifted,
 //! lighter: a lifting day today or to come, an empty frame: one missed, dark: nothing planned) with
-//! "3 of 16 planned", then every workout and cardio entry,
+//! "3 of 16 planned", then every workout,
 //! newest first, under This week, Last week and then each month. A row is the weekday over the
 //! day, the name with its PR tag, "52 min · Squat 275×5", and each lift against its own last time
-//! as small bars (a pulse glyph on a cardio row). A tap opens the workout's page.
+//! as small bars . A tap opens the workout's page.
 //!
 //! The store pages ([`PAGE`] rows a page): the first page brings the month headers and the count
 //! line for the whole query, and the next page is asked for while the list is scrolled, the rows
@@ -14,7 +14,7 @@
 
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
-use relay_gym::avex::{CardioRow, HistoryCounts, HistoryKind, HistoryRow, MonthCount, TopSet, WorkoutRow};
+use relay_gym::avex::{HistoryCounts, HistoryKind, HistoryRow, MonthCount, TopSet, WorkoutRow};
 use relay_gym::library::ExerciseUnit;
 
 use crate::kit::{self, Ctx};
@@ -29,10 +29,8 @@ pub const PAGE: usize = 30;
 /// The next page is asked for when this little of the list is left under the screen.
 pub const AHEAD: f32 = 900.0;
 /// The lenses, in the row's order.
-pub const LENSES: [(HistoryKind, &str); 4] = [
-    (HistoryKind::All, "All"),
-    (HistoryKind::Gym, "Gym"),
-    (HistoryKind::Cardio, "Cardio"),
+pub const LENSES: [(HistoryKind, &str); 2] = [
+    (HistoryKind::Gym, "All"),
     (HistoryKind::Records, "PRs"),
 ];
 /// The search field's id.
@@ -64,7 +62,7 @@ pub struct Local {
 impl Default for Local {
     fn default() -> Self {
         Local {
-            kind: HistoryKind::All,
+            kind: HistoryKind::Gym,
             query: String::new(),
             search_open: false,
             rows: Vec::new(),
@@ -135,7 +133,7 @@ impl Local {
 
     /// Something is narrowing the list (Kotlin `anyFilterActive`).
     pub fn narrowed(&self) -> bool {
-        !self.query.trim().is_empty() || self.kind != HistoryKind::All
+        !self.query.trim().is_empty() || self.kind != HistoryKind::Gym
     }
 }
 
@@ -144,8 +142,6 @@ impl Local {
 pub struct Out {
     pub cmds: Vec<Cmd>,
     pub open: Option<i64>,
-    /// A cardio row: its sheet (stage 5).
-    pub open_cardio: Option<i64>,
     pub back: bool,
 }
 
@@ -156,8 +152,6 @@ pub struct Out {
 pub enum Heat {
     /// A workout was finished that day.
     Lifted,
-    /// Cardio and no workout.
-    Cardio,
     /// A lifting day on the schedule, gone by with nothing done: an empty frame.
     Missed,
     /// A lifting day on the schedule, today or still to come: a lighter cell.
@@ -186,7 +180,7 @@ pub fn month_span(d: Date) -> (Date, Date) {
 /// no lifting): the month is read against it, the only schedule the store keeps. A lifting day is
 /// planned from today on, and before today from `first` (the first thing ever logged) on: a month
 /// the app was not in use for owes nothing. A holiday's days are not planned.
-pub fn heat(today: Date, lifted: &[Date], cardio: &[Date], schedule: Option<&[String; 7]>, first: Option<Date>, breaks: &[(Date, Date)]) -> Vec<Day> {
+pub fn heat(today: Date, lifted: &[Date], schedule: Option<&[String; 7]>, first: Option<Date>, breaks: &[(Date, Date)]) -> Vec<Day> {
     let (from, to) = month_span(today);
     from.series(jiff::Span::new().days(1))
         .take_while(|d| *d < to)
@@ -195,8 +189,6 @@ pub fn heat(today: Date, lifted: &[Date], cardio: &[Date], schedule: Option<&[St
             let planned = schedule.is_some_and(|s| !s[today::weekday(d)].is_empty()) && !off && (d >= today || first.is_some_and(|f| d >= f));
             let heat = if lifted.contains(&d) {
                 Heat::Lifted
-            } else if cardio.contains(&d) {
-                Heat::Cardio
             } else if off {
                 Heat::Holiday
             } else if planned && d < today {
@@ -234,7 +226,6 @@ pub fn heat_words(days: &[Day]) -> String {
 fn heat_colour(h: Heat) -> crate::draw::Rgba {
     match h {
         Heat::Lifted => t::accent(),
-        Heat::Cardio => t::accent().mix(t::ground(), 0.5),
         Heat::Planned | Heat::Missed | Heat::Rest | Heat::Holiday => t::track(),
     }
 }
@@ -269,16 +260,14 @@ pub fn group_meta(sessions: i64, prs: i64) -> String {
 
 // Words
 
-/// The line under the title (Kotlin `historyMeta`): "6 workouts and 1 cardio session since Sep
-/// 2026"; zero reads as zero.
+/// The line under the title (Kotlin `historyMeta`): "6 workouts since Sep 2026"; zero reads as zero.
 pub fn count_line(c: &HistoryCounts, tz: &TimeZone) -> String {
     let w = format!("{} {}", c.workouts, if c.workouts == 1 { "workout" } else { "workouts" });
-    let k = format!("{} cardio {}", c.cardio, if c.cardio == 1 { "session" } else { "sessions" });
     let since = c.first_at.map_or(String::new(), |f| {
         let d = today::date_of(f, tz);
         format!(" since {} {}", today::MONTHS[d.month() as usize - 1], d.year())
     });
-    format!("{w} and {k}{since}")
+    format!("{w}{since}")
 }
 
 const MONTH_NAMES: [&str; 12] = [
@@ -366,24 +355,6 @@ pub fn workout_sub(w: &WorkoutRow, plate_lb: f64) -> String {
     parts.join(" · ")
 }
 
-/// A cardio entry's name: its type with a capital ("walk" reads "Walk").
-pub fn cardio_name(c: &CardioRow) -> String {
-    let words: Vec<String> = c
-        .kind
-        .split(['_', ' '])
-        .filter(|w| !w.is_empty())
-        .enumerate()
-        .map(|(i, w)| if i == 0 { w[..1].to_uppercase() + &w[1..] } else { w.to_string() })
-        .collect();
-    words.join(" ")
-}
-
-/// "40 min · 4.2 mi · 9:31 /mi": the Cardio tab's own line (stage 5: miles shown, kilometres stored).
-pub fn cardio_sub(c: &CardioRow) -> String {
-    let e = relay_gym::cardio::CardioEntry { kind: c.kind.clone(), duration_min: c.duration_min as i32, distance_km: c.distance_km, ..Default::default() };
-    crate::cardio::session_line(&e)
-}
-
 // Drawing
 
 /// The page's top under the status bar (Kotlin: content padding 4).
@@ -468,7 +439,7 @@ pub fn page(cx: &mut Ctx, l: &mut Local, today: Date, tz: &TimeZone, out: &mut O
         let words = if l.narrowed() {
             "No sessions match. Clear a filter or the search."
         } else {
-            "Finish a workout or log cardio and it shows up here."
+            "Finish a workout and it shows up here."
         };
         // A sentence in the body's voice, as Train's empty answer reads.
         y += cx.c.para(words, x, y, w, crate::theme::ty::b_l().size_to(15.0).color(t::MUTED), 3);
@@ -585,7 +556,7 @@ const TEXT_W: f32 = crate::draw::WIDTH - 2.0 * t::PAD - 34.0 - 14.0 - 14.0 - 64.
 fn sub_lines(c: &mut crate::draw::Canvas, r: &HistoryRow, plate_lb: f64) -> Vec<String> {
     let sub = match r {
         HistoryRow::Workout(w) => workout_sub(w, plate_lb),
-        HistoryRow::Cardio(c) => cardio_sub(c),
+        HistoryRow::Cardio(_) => String::new(),
     };
     // One line, fitted where it is drawn: a long top lift never wraps, so same-kind rows keep
     // even gaps.
@@ -593,20 +564,18 @@ fn sub_lines(c: &mut crate::draw::Canvas, r: &HistoryRow, plate_lb: f64) -> Vec<
     vec![sub]
 }
 
-/// A row's height: the text column (the name, its second line, a cardio note) or the date
+/// A row's height: the text column (the name and its second line) or the date
 /// column, padded 11 above and below, 48 at least.
 fn row_h(c: &mut crate::draw::Canvas, r: &HistoryRow, plate_lb: f64) -> f32 {
-    let text = ty::row_title().lh() + 2.0 + ty::body_s().lh() * sub_lines(c, r, plate_lb).len().max(1) as f32
-        + match r {
-            HistoryRow::Cardio(c) if c.note.as_deref().is_some_and(|n| !n.trim().is_empty()) => 2.0 + ty::mono_xs().lh(),
-            _ => 0.0,
-        };
+    let text = ty::row_title().lh() + 2.0 + ty::body_s().lh() * sub_lines(c, r, plate_lb).len().max(1) as f32;
     let date = ty::mono_xs().lh() + ty::figure_s().lh();
     text.max(date).max(28.0).max(48.0 - 22.0) + 22.0
 }
 
 #[allow(clippy::too_many_arguments)]
 fn row(cx: &mut Ctx, r: &HistoryRow, d: Date, x: f32, y: f32, w: f32, h: f32, plate_lb: f64, out: &mut Out) {
+    // The list asks for workouts only: old cardio rows stay in the store, unlisted.
+    let HistoryRow::Workout(wr) = r else { return };
     let inner = h - 22.0;
     let top = y + 11.0;
     let pressed = cx.pressed(x - t::PAD, y, w + 2.0 * t::PAD, h);
@@ -623,21 +592,15 @@ fn row(cx: &mut Ctx, r: &HistoryRow, d: Date, x: f32, y: f32, w: f32, h: f32, pl
     let bars_w = 64.0;
     // A workout with nothing to hold its lifts against (the first of each) draws no bars, and no
     // bare baseline either: its words take the room.
-    let compared = match r {
-        HistoryRow::Workout(wr) => wr.lifts.iter().any(|l| l.pct.is_some()),
-        HistoryRow::Cardio(_) => true,
-    };
+    let compared = wr.lifts.iter().any(|l| l.pct.is_some());
     let tw = if compared { TEXT_W.min(w - 34.0 - 14.0 - 14.0 - bars_w) } else { w - 34.0 - 14.0 };
     let (ns, ss) = (ty::row_title(), ty::body_s());
-    let (name, note, pr) = match r {
-        HistoryRow::Workout(wr) => (wr.name.clone(), None, wr.has_record),
-        HistoryRow::Cardio(c) => (cardio_name(c), c.note.clone().filter(|n| !n.trim().is_empty()), false),
-    };
+    let (name, pr) = (&wr.name, wr.has_record);
     let sub = sub_lines(cx.c, r, plate_lb);
-    let th = ns.lh() + 2.0 + ss.lh() * sub.len().max(1) as f32 + note.as_ref().map_or(0.0, |_| 2.0 + ws.lh());
+    let th = ns.lh() + 2.0 + ss.lh() * sub.len().max(1) as f32;
     let mut ty0 = top + (inner - th) / 2.0;
     let tag_w = if pr { kit::tag_size(cx.c, "PR").0 + 8.0 } else { 0.0 };
-    let nw = cx.c.text_fit(&name, tx, ty0, tw - tag_w, ns);
+    let nw = cx.c.text_fit(name, tx, ty0, tw - tag_w, ns);
     if pr {
         kit::tag(cx.c, tx + nw + 8.0, ty0 + (ns.lh() - kit::tag_h()) / 2.0, "PR");
     }
@@ -646,29 +609,15 @@ fn row(cx: &mut Ctx, r: &HistoryRow, d: Date, x: f32, y: f32, w: f32, h: f32, pl
         cx.c.text_fit(line, tx, ty0, tw, ss);
         ty0 += ss.lh();
     }
-    if let Some(n) = note {
-        cx.c.text_fit(&n.trim().to_uppercase(), tx, ty0 + 2.0, tw, ws);
-    }
     let bx = x + w - bars_w;
     let by = top + (inner - 28.0) / 2.0;
-    match r {
-        HistoryRow::Workout(wr) => {
-            if compared {
-                let deltas: Vec<Option<f64>> = wr.lifts.iter().map(|l| l.pct).collect();
-                open::delta_bars(cx.c, bx, by, bars_w, 28.0, &deltas);
-            }
-            cx.mark(format!("row:{}", wr.session.id), x, y, w, h);
-            if cx.tap(x - t::PAD, y, w + 2.0 * t::PAD, h) {
-                out.open = Some(wr.session.id);
-            }
-        }
-        HistoryRow::Cardio(c) => {
-            cx.c.icon("pulse", bx + bars_w - 9.0, by + 14.0, 18.0, t::MUTED);
-            cx.mark(format!("cardio:{}", c.id), x, y, w, h);
-            if cx.tap(x - t::PAD, y, w + 2.0 * t::PAD, h) {
-                out.open_cardio = Some(c.id);
-            }
-        }
+    if compared {
+        let deltas: Vec<Option<f64>> = wr.lifts.iter().map(|l| l.pct).collect();
+        open::delta_bars(cx.c, bx, by, bars_w, 28.0, &deltas);
+    }
+    cx.mark(format!("row:{}", wr.session.id), x, y, w, h);
+    if cx.tap(x - t::PAD, y, w + 2.0 * t::PAD, h) {
+        out.open = Some(wr.session.id);
     }
 }
 
@@ -681,8 +630,8 @@ mod tests {
         let tz = TimeZone::UTC;
         let sep = crate::seed::at(jiff::civil::date(2026, 9, 29), jiff::civil::Time::midnight(), &tz);
         let c = HistoryCounts { workouts: 6, cardio: 1, first_at: Some(sep) };
-        assert_eq!(count_line(&c, &tz), "6 workouts and 1 cardio session since Sep 2026");
-        assert_eq!(count_line(&HistoryCounts::default(), &tz), "0 workouts and 0 cardio sessions");
+        assert_eq!(count_line(&c, &tz), "6 workouts since Sep 2026");
+        assert_eq!(count_line(&HistoryCounts::default(), &tz), "0 workouts");
         let oct = MonthCount { year: 2026, month: 10, sessions: 5, prs: 1 };
         assert_eq!((month_label(&oct, 2026).as_str(), month_meta(&oct).as_str()), ("October", "5 sessions · 1 PR"));
         let old = MonthCount { year: 2025, month: 3, sessions: 1, prs: 0 };
@@ -695,7 +644,7 @@ mod tests {
         let today = date(2026, 12, 4); // a Friday
         let sched: [String; 7] = ["a", "", "b", "", "a", "", "b"].map(String::from); // Mon Wed Fri Sun
         // The owner's month: one workout, today, the first thing on record.
-        let h = heat(today, &[today], &[], Some(&sched), Some(today), &[]);
+        let h = heat(today, &[today], Some(&sched), Some(today), &[]);
         assert_eq!(h.len(), 31, "every day of December");
         let at = |h: &[Day], n: i8| h[n as usize - 1];
         assert_eq!(at(&h, 4), Day { heat: Heat::Lifted, planned: true }, "today is the fourth cell");
@@ -704,26 +653,24 @@ mod tests {
         assert_eq!(at(&h, 5), Day { heat: Heat::Rest, planned: false });
         // Fri 4, 11, 18, 25; Sun 6, 13, 20, 27; Mon 7, 14, 21, 28; Wed 9, 16, 23, 30.
         assert_eq!(heat_words(&h), "1 of 16 planned");
-        // Later in the month: a planned day gone by is missed, cardio shows, a workout on a rest day counts.
+        // Later in the month: a planned day gone by is missed, a workout on a rest day counts.
         let today = date(2026, 12, 15);
         let lifted = [date(2026, 12, 4), date(2026, 12, 7), date(2026, 12, 8), date(2026, 12, 11)];
-        let cardio = [date(2026, 12, 9), date(2026, 12, 11), date(2026, 12, 12)];
-        let h = heat(today, &lifted, &cardio, Some(&sched), Some(date(2026, 12, 4)), &[]);
+        let h = heat(today, &lifted, Some(&sched), Some(date(2026, 12, 4)), &[]);
         assert_eq!(at(&h, 6), Day { heat: Heat::Missed, planned: true }, "a planned Sunday with nothing done");
         assert_eq!(at(&h, 8), Day { heat: Heat::Lifted, planned: false }, "a workout on a rest day is red");
-        assert_eq!(at(&h, 9), Day { heat: Heat::Cardio, planned: true }, "cardio on a missed lifting day shows the cardio");
-        assert_eq!(at(&h, 11), Day { heat: Heat::Lifted, planned: true }, "lifting wins over cardio the same day");
-        assert_eq!(at(&h, 12), Day { heat: Heat::Cardio, planned: false });
+        assert_eq!(at(&h, 9), Day { heat: Heat::Missed, planned: true });
+        assert_eq!(at(&h, 11), Day { heat: Heat::Lifted, planned: true });
         assert_eq!(at(&h, 15), Day { heat: Heat::Rest, planned: false }, "today, a Tuesday");
         assert_eq!(at(&h, 16), Day { heat: Heat::Planned, planned: true });
         assert_eq!(heat_words(&h), "4 of 16 planned");
         // No schedule to hold it against: the workouts are counted.
-        assert_eq!(heat_words(&heat(today, &lifted, &cardio, None, Some(today), &[])), "4 workouts");
-        assert_eq!(heat_words(&heat(today, &[], &[], None, None, &[])), "No workouts");
+        assert_eq!(heat_words(&heat(today, &lifted, None, Some(today), &[])), "4 workouts");
+        assert_eq!(heat_words(&heat(today, &[], None, None, &[])), "No workouts");
         // Nothing logged yet: the days to come are planned, the ones gone by are not owed.
-        let h = heat(date(2026, 12, 4), &[], &[], Some(&sched), None, &[]);
+        let h = heat(date(2026, 12, 4), &[], Some(&sched), None, &[]);
         assert_eq!((at(&h, 2).heat, at(&h, 4).heat, heat_words(&h)), (Heat::Rest, Heat::Planned, "0 of 16 planned".to_string()));
-        assert_eq!(heat(date(2027, 2, 10), &[], &[], None, None, &[]).len(), 28);
+        assert_eq!(heat(date(2027, 2, 10), &[], None, None, &[]).len(), 28);
     }
 
     #[test]
@@ -733,8 +680,8 @@ mod tests {
         let sched: [String; 7] = std::array::from_fn(|i| if [0, 1, 3, 4].contains(&i) { "x".into() } else { String::new() });
         let first = date(2026, 10, 1);
         let lifted = [date(2026, 12, 1), date(2026, 12, 17)];
-        let plain = heat(today, &lifted, &[], Some(&sched), Some(first), &[]);
-        let away = heat(today, &lifted, &[], Some(&sched), Some(first), &[(date(2026, 12, 2), date(2026, 12, 15))]);
+        let plain = heat(today, &lifted, Some(&sched), Some(first), &[]);
+        let away = heat(today, &lifted, Some(&sched), Some(first), &[(date(2026, 12, 2), date(2026, 12, 15))]);
         let at = |h: &[Day], n: i8| h[n as usize - 1];
         assert_eq!(at(&plain, 3), Day { heat: Heat::Missed, planned: true });
         assert_eq!(at(&away, 3), Day { heat: Heat::Holiday, planned: false }, "a planned day away is not missed");
@@ -768,11 +715,5 @@ mod tests {
         };
         assert_eq!(lead(&top("Wide lat pulldown", 75.0, "plates"), 15.0), "Wide lat pulldown 5 plates×12");
         assert_eq!(lead(&top("DB row", 20.0, "db"), 15.0), "Row 20 lb×12");
-    }
-
-    #[test]
-    fn a_cardio_row_says_time_distance_and_pace() {
-        let c = CardioRow { id: 1, date: 0, kind: "run".into(), duration_min: 40, distance_km: Some(6.76), note: None };
-        assert_eq!((cardio_name(&c).as_str(), cardio_sub(&c).as_str()), ("Run", "40 min · 4.2 mi · 9:31 /mi"));
     }
 }

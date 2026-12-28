@@ -392,9 +392,7 @@ fn the_glance_on_a_training_day_a_rest_day_with_a_workout_open_and_after_it() {
     let g = glance_of(&rest, WED, 0);
     let State::Ready { train, .. } = &rest else { panic!() };
     assert_eq!(g.directive_headline.as_deref(), Some(train.title.as_str()));
-    // Off the bar, the coach's planned cardio is today's answer (stage 5): no lifting day to name.
-    assert_eq!(train.key, Key::Cardio);
-    assert!(train.title.ends_with("min easy"), "{}", train.title);
-    assert_eq!(g.next_day_title, None);
+    assert!(matches!(train.key, Key::Anyway(_)), "{:?}", train.key);
+    assert_eq!(g.next_day_title.as_deref(), Some("Upper B"), "the next day of the plan");
     assert_eq!(g.week_sessions_planned, Some(4));
 }

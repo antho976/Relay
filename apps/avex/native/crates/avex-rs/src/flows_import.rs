@@ -378,7 +378,7 @@ fn a_backup_with_no_weekdays_gets_its_week_from_when_it_was_trained() {
     use crate::today::Mark;
     let marks: Vec<Mark> = train.week.iter().map(|w| w.1).collect();
     assert!(!matches!(marks[2], Mark::Rest | Mark::RestToday) && !matches!(marks[4], Mark::Rest | Mark::RestToday), "Wednesday and Friday are training days: {marks:?}");
-    assert!(matches!(marks[1], Mark::Rest | Mark::Cardio | Mark::CardioPlanned), "Tuesday is not: {marks:?}");
+    assert!(matches!(marks[1], Mark::Rest), "Tuesday is not: {marks:?}");
 }
 
 #[test]

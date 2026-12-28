@@ -245,11 +245,11 @@ fn the_first_run_builds_a_program_and_lands_on_train() {
         [
             Mark::Missed,
             Mark::Today,
-            Mark::CardioPlanned,
+            Mark::Rest,
             Mark::Planned,
             Mark::Rest,
             Mark::Planned,
-            Mark::CardioPlanned
+            Mark::Rest
         ]
     );
     assert_eq!(t.week_count, "0 of 4");
@@ -463,26 +463,25 @@ fn start_then_back_then_resume() {
 // The shell
 
 #[test]
-fn the_bar_is_76_units_at_the_bottom_with_four_tabs() {
+fn the_bar_is_76_units_at_the_bottom_with_three_tabs() {
     let (a, _) = demo(TUE);
     assert_eq!(a.canvas.h, 868.0);
     let [_, y, _, h] = kit::tabs_area(&a.canvas);
     assert_eq!((y, h), (792.0, 76.0));
     assert_eq!(
         kit::TABS.map(|t| t.0),
-        ["Train", "Cardio", "Academy", "Profile"]
+        ["Train", "Academy", "Profile"]
     );
 }
 
 #[test]
-fn tabs_are_hit_by_quarters_of_the_width() {
+fn tabs_are_hit_by_thirds_of_the_width() {
     let (a, _) = demo(TUE);
     let c = &a.canvas;
     assert_eq!(kit::tab_at(c, 10.0, 800.0), Some(0));
-    assert_eq!(kit::tab_at(c, 97.0, 860.0), Some(0));
-    assert_eq!(kit::tab_at(c, 98.0, 830.0), Some(1));
-    assert_eq!(kit::tab_at(c, 200.0, 830.0), Some(2));
-    assert_eq!(kit::tab_at(c, 389.0, 830.0), Some(3));
+    assert_eq!(kit::tab_at(c, 129.0, 860.0), Some(0));
+    assert_eq!(kit::tab_at(c, 131.0, 830.0), Some(1));
+    assert_eq!(kit::tab_at(c, 389.0, 830.0), Some(2));
     assert_eq!(kit::tab_at(c, 200.0, 791.0), None, "above the bar");
 }
 
@@ -490,8 +489,7 @@ fn tabs_are_hit_by_quarters_of_the_width() {
 fn tapping_a_tab_switches_page_and_back_returns_to_train() {
     let (mut a, mut now) = demo(TUE);
     for (x, tab) in [
-        (150.0, Tab::Cardio),
-        (240.0, Tab::Academy),
+        (195.0, Tab::Academy),
         (333.0, Tab::Profile),
         (56.0, Tab::Train),
     ] {

@@ -677,6 +677,13 @@ fn disconnect_forgets_where_sync_stood_and_leaves_both_copies() {
     t.tap("Disconnect");
     t.run();
     let p = t.phone();
+    // The worker forgets after its answer is no longer waited for: give it its turn.
+    for _ in 0..500 {
+        if p.setting(pref::SERVER_GENERATION).unwrap().is_none() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(4));
+    }
     for k in [pref::SERVER_GENERATION, pref::SERVER_CURSOR, pref::PUSHED, pref::LOCAL_GENERATION] {
         assert_eq!(p.setting(k).unwrap(), None, "{k}");
     }

@@ -7,7 +7,6 @@ use relay_gym::gear::Gear;
 use relay_gym::library::ExerciseUnit;
 use relay_gym::units::{format_plate_count, trim_decimal};
 
-use crate::today::Prompt;
 
 /// Kotlin `clockText`: "4:05", "1:02:03".
 pub fn clock_text(seconds: i64) -> String {
@@ -333,21 +332,6 @@ pub fn rested_after(sets: &[LoggedSet], k: usize, others: &[i64]) -> Option<i64>
         .or_else(|| sets.get(k + 1).and_then(|nx| rested(s, nx, others)))
 }
 
-/// Kotlin `EffortPrompt.setToAsk`: the set the reps-left row asks about, if any.
-pub fn set_to_ask(sets: &[LoggedSet], target: usize, prompt: Prompt) -> Option<&LoggedSet> {
-    if prompt == Prompt::Off {
-        return None;
-    }
-    let last = sets.last()?;
-    if last.is_warmup() || last.rpe.is_some() || last.to_failure {
-        return None;
-    }
-    if prompt == Prompt::LastSet && sets.len() < target {
-        return None;
-    }
-    Some(last)
-}
-
 /// Kotlin `upcomingExercises`: what remains after `current`, then what remains before it.
 pub fn upcoming(done: &[bool], current: usize) -> Vec<usize> {
     let after = (current + 1..done.len()).filter(|i| !done[*i]);
@@ -384,16 +368,6 @@ pub fn delta(
         0
     };
     Some((label, dir))
-}
-
-/// The RPE chip's words: "8", "8.5".
-pub fn rpe_label(r: f64) -> String {
-    trim_decimal(r)
-}
-
-/// Reps in reserve for an RPE: "2", "1.5".
-pub fn rir_label(r: f64) -> String {
-    trim_decimal(10.0 - r)
 }
 
 /// "Fit this workout": the summary line once a fit is in force (`timeFitSummary`).

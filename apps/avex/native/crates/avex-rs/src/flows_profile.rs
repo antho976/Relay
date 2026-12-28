@@ -196,8 +196,6 @@ fn the_lenses_and_windows_read_what_the_store_holds() {
     assert_eq!(t.a.profile.window, Window::W12);
     t.tap("prog:volume");
     assert_eq!(t.a.profile.prog, Prog::Volume);
-    t.tap("prog:effort");
-    assert_eq!(t.a.profile.prog, Prog::Effort);
     t.top();
     t.tap("lens:body");
     assert_eq!(t.a.profile.lens, Lens::Body);
@@ -513,22 +511,6 @@ fn every_setting_is_changed_read_back_and_a_refusal_said() {
     t.frame();
     assert_eq!(t.a.notice.as_deref(), Some("A name is 1 to 40 letters."));
     assert_eq!(t.settings().name, "Anthony");
-    // The cardio goal: a refusal in the sheet, then a value.
-    t.tap("set:weekly-goal");
-    t.type_in(crate::settings::CARDIO_FIELD, "5");
-    t.tap("sheet-save");
-    assert_eq!(t.a.settings.as_ref().and_then(|l| l.error.clone()).as_deref(), Some("A weekly goal is a whole number from 10 to 1500, or empty."));
-    t.type_in(crate::settings::CARDIO_FIELD, "200");
-    t.tap("sheet-save");
-    t.frame();
-    assert_eq!(t.settings().cardio_goal, (200, true));
-    // Age and max heart rate.
-    t.tap("set:heart-rate");
-    t.type_in(crate::settings::AGE_FIELD, "31");
-    t.type_in(crate::settings::HR_FIELD, "188");
-    t.tap("sheet-save");
-    t.frame();
-    assert_eq!((t.settings().age, t.settings().max_hr), (Some(31), Some(188)));
     // Rest: compound up 15 s, isolation down 15 s.
     let (c0, i0) = (t.settings().rest_compound, t.settings().rest_isolation);
     t.tap("set:rest");
@@ -537,11 +519,7 @@ fn every_setting_is_changed_read_back_and_a_refusal_said() {
     t.tap("sheet-save");
     t.frame();
     assert_eq!((t.settings().rest_compound, t.settings().rest_isolation), (c0 + 15, i0 - 15));
-    // The effort prompt, the rest alert and the warm-up.
-    t.tap("set:effort");
-    t.tap("effort:every");
-    t.frame();
-    assert_eq!(t.settings().effort_prompt, "every");
+    // The rest alert and the warm-up.
     assert!(t.settings().rest_alert);
     t.tap("set:rest-alert");
     t.frame();
@@ -825,11 +803,7 @@ fn each_reset_reads_as_a_new_store_and_undo_puts_it_back() {
         for e in [
             E::Rest { compound: 240, isolation: 120 },
             E::Warmup(false),
-            E::EffortPrompt("every".into()),
             E::RestAlert(false),
-            E::CardioGoal(Some(200)),
-            E::Age(Some(40)),
-            E::MaxHr(Some(190)),
             E::Reminder(true),
             E::ReminderHour(6),
         ] {
@@ -841,7 +815,7 @@ fn each_reset_reads_as_a_new_store_and_undo_puts_it_back() {
     let changed = t.settings();
     t.tap("settings");
     t.frame();
-    for cat in ["cat:workout", "cat:cardio", "cat:phone"] {
+    for cat in ["cat:workout", "cat:phone"] {
         t.tap(cat);
         t.tap("reset");
         t.frame();
@@ -849,9 +823,8 @@ fn each_reset_reads_as_a_new_store_and_undo_puts_it_back() {
         match cat {
             "cat:workout" => {
                 assert_eq!((s.rest_compound, s.rest_isolation, s.warmup_on), (fresh.rest_compound, fresh.rest_isolation, fresh.warmup_on));
-                assert_eq!((s.effort_prompt.as_str(), s.rest_alert), (fresh.effort_prompt.as_str(), fresh.rest_alert));
+                assert_eq!(s.rest_alert, fresh.rest_alert);
             }
-            "cat:cardio" => assert_eq!((s.cardio_goal, s.age, s.max_hr), (fresh.cardio_goal, fresh.age, fresh.max_hr)),
             _ => assert_eq!(s.reminder, fresh.reminder),
         }
         t.tap("undo");
@@ -860,9 +833,8 @@ fn each_reset_reads_as_a_new_store_and_undo_puts_it_back() {
         match cat {
             "cat:workout" => {
                 assert_eq!((s.rest_compound, s.rest_isolation, s.warmup_on), (changed.rest_compound, changed.rest_isolation, changed.warmup_on));
-                assert_eq!((s.effort_prompt.as_str(), s.rest_alert), (changed.effort_prompt.as_str(), changed.rest_alert));
+                assert_eq!(s.rest_alert, changed.rest_alert);
             }
-            "cat:cardio" => assert_eq!((s.cardio_goal, s.age, s.max_hr), (changed.cardio_goal, changed.age, changed.max_hr)),
             _ => assert_eq!(s.reminder, changed.reminder),
         }
         assert!(t.a.back(), "Back leaves the category");
@@ -879,10 +851,10 @@ fn the_index_counts_one_in_the_singular() {
     let d = Disk::new("singular", 7);
     let t = T::on(&d);
     let mut p = t.a.pdata.clone().unwrap();
-    p.counts = vec![(K::Workouts, 1), (K::Cardio, 0)];
-    assert_eq!(summary(Cat::Data, &p, None, None), "1 workout · 0 cardio");
-    p.counts = vec![(K::Workouts, 2), (K::Cardio, 1)];
-    assert_eq!(summary(Cat::Data, &p, None, None), "2 workouts · 1 cardio");
+    p.counts = vec![(K::Workouts, 1)];
+    assert_eq!(summary(Cat::Data, &p, None, None), "1 workout");
+    p.counts = vec![(K::Workouts, 2)];
+    assert_eq!(summary(Cat::Data, &p, None, None), "2 workouts");
 }
 
 /// Each export lands in `<data>/exports`, alone, with the rows the store holds.
@@ -896,7 +868,6 @@ fn each_export_is_written_into_the_data_folder_with_the_stores_rows() {
     for (mark, prefix) in [
         ("export:full-backup", "avex-backup-"),
         ("export:workouts", "avex-workouts-"),
-        ("export:cardio", "avex-cardio-"),
         ("export:body", "avex-body-"),
         ("export:training-history", "avex-history-"),
     ] {
@@ -936,7 +907,6 @@ fn each_delete_asks_first_then_the_kind_is_gone_everywhere() {
     t.frame();
     let count = |t: &T, k: K| t.a.pdata.as_ref().unwrap().counts.iter().find(|c| c.0 == k).map(|c| c.1).unwrap();
     for (k, mark, title) in [
-        (K::Cardio, "clear:cardio", "Delete every cardio session?"),
         (K::Workouts, "clear:workouts", "Delete every workout?"),
         (K::Body, "clear:body", "Delete body readings?"),
         (K::Photos, "clear:progress-photos", "Delete every progress photo?"),
@@ -956,7 +926,7 @@ fn each_delete_asks_first_then_the_kind_is_gone_everywhere() {
         assert_eq!(t.a.snack.as_ref().map(|s| s.text.clone()), Some(crate::settings::Cat::cleared(k, n)), "said on the store's answer");
         assert_eq!(count(&t, k), 0, "{k:?}: the row's count follows");
     }
-    // What Train draws follows: no last workout, no cardio this week.
+    // What Train draws follows: no last workout.
     match &t.a.state {
         Some(State::Ready { train, .. }) => {
             assert!(train.recent.is_empty(), "Recent is empty: {:?}", train.recent.len());
@@ -999,12 +969,12 @@ fn erase_everything_asks_then_lands_on_the_first_run_with_a_copy_kept() {
 }
 
 #[test]
-fn consistency_steps_back_to_the_first_month_logged_and_a_cardio_day_opens_its_session() {
+fn consistency_steps_back_to_the_first_month_logged() {
     let d = Disk::new("months", 7);
     let mut t = T::on(&d);
     let pd = t.a.pdata.clone().unwrap();
-    let ws = crate::profile::with_cardio(&pd.rows.workouts, &pd.cardio_days);
-    let first = crate::profile::first_month(&ws).unwrap();
+    let ws = &pd.rows.workouts;
+    let first = crate::profile::first_month(ws).unwrap();
     assert!(first < SAT.first_of_month(), "the demo goes back months: {first}");
     // Not forward past this month.
     t.tap("month-next");
@@ -1029,20 +999,11 @@ fn consistency_steps_back_to_the_first_month_logged_and_a_cardio_day_opens_its_s
     assert_eq!(t.a.page, Page::Session, "a lifting day opens its workout");
     assert!(t.a.back());
     t.frame();
-    // Forward again to November, where a cardio-only day opens the cardio sheet.
+    // Forward again to this month.
     for _ in 0..span {
         t.tap("month-next");
     }
     assert_eq!(t.a.profile.month, Some(SAT.first_of_month()));
-    let (day, id) = *pd
-        .cardio_days
-        .iter()
-        .rev()
-        .find(|(day, _)| day.first_of_month() == SAT.first_of_month() && !pd.rows.workouts.iter().any(|w| w.date == *day))
-        .expect("a cardio-only day in November");
-    t.tap(&format!("day:{}", day.day()));
-    assert_eq!(t.a.page, Page::CardioSession, "the cardio session's page opened");
-    assert_eq!(t.a.cpage.as_ref().map(|l| l.id), Some(id));
 }
 
 /// A delete the store refuses (no copy could be kept) says so, and no snackbar says it went.
@@ -1054,11 +1015,11 @@ fn a_refused_delete_is_a_notice_not_a_deleted_snackbar() {
     let mut t = T::on(&d);
     t.tap("settings");
     t.frame();
-    let n = d.store().clear_count(relay_gym::avex::ClearKind::Cardio).unwrap();
-    t.tap("clear:cardio");
+    let n = d.store().clear_count(relay_gym::avex::ClearKind::Workouts).unwrap();
+    t.tap("clear:workouts");
     t.tap("Delete");
     t.frame();
-    assert_eq!(d.store().clear_count(relay_gym::avex::ClearKind::Cardio).unwrap(), n, "nothing went");
+    assert_eq!(d.store().clear_count(relay_gym::avex::ClearKind::Workouts).unwrap(), n, "nothing went");
     assert!(t.a.notice.as_deref().is_some_and(|w| w.starts_with("Nothing was deleted")), "{:?}", t.a.notice);
     assert!(t.a.snack.is_none(), "{:?}", t.a.snack);
 }
@@ -1075,7 +1036,7 @@ fn an_empty_kind_offers_no_export() {
     t.a.reveal("export:full-backup");
     t.frame();
     assert!(t.has("export:full-backup"), "the backup is always offered");
-    for k in ["export:workouts", "export:cardio", "export:training-history"] {
+    for k in ["export:workouts", "export:training-history"] {
         assert!(!t.has(k), "{k} is not offered on an empty store");
     }
 }
@@ -1112,8 +1073,8 @@ fn a_single_weigh_in_is_a_dot_and_two_are_a_line() {
 }
 
 /// Not a check: the Profile tab's frame on a store with three years more than the demo (about 470
-/// workouts and 470 cardio days in front of the demo's sixteen weeks), and the part Consistency
-/// spends on its own (`with_cardio`, then up to three months read). Run in release:
+/// workouts in front of the demo's eighteen weeks), and the part Consistency
+/// spends on its own (up to three months read). Run in release:
 /// `cargo test --release --locked profile_frame_on_a_big_store -- --ignored --nocapture`.
 #[test]
 #[ignore]
@@ -1124,7 +1085,7 @@ fn profile_frame_on_a_big_store() {
     {
         let pd = t.a.pdata.as_mut().unwrap();
         let first = pd.rows.workouts.iter().map(|w| w.date).min().unwrap();
-        let (mut ws, mut cd) = (Vec::new(), Vec::new());
+        let mut ws = Vec::new();
         let mut day = first.checked_sub(jiff::ToSpan::days(3 * 365)).unwrap();
         let mut id = 1_000_000;
         while day < first {
@@ -1132,18 +1093,12 @@ fn profile_frame_on_a_big_store() {
             if matches!(wd, 0 | 2 | 4) {
                 ws.push(stats::Workout { id, date: day, volume_lb: 9_000.0, sets: 17, records: 0, deload: false });
             }
-            // Cardio on the days between, and a walk after one lifting day a week.
-            if matches!(wd, 1 | 3 | 6 | 4) {
-                cd.push((day, id + 500_000));
-            }
             id += 1;
             day = day.tomorrow().unwrap();
         }
         ws.append(&mut pd.rows.workouts);
         pd.rows.workouts = ws;
-        cd.append(&mut pd.cardio_days);
-        pd.cardio_days = cd;
-        eprintln!("workouts {}, cardio days {}", pd.rows.workouts.len(), pd.cardio_days.len());
+        eprintln!("workouts {}", pd.rows.workouts.len());
     }
     let time = |t: &mut T, month: Option<Date>, label: &str| {
         t.a.profile.month = month;
@@ -1164,22 +1119,21 @@ fn profile_frame_on_a_big_store() {
     };
     time(&mut t, None, "this month");
     time(&mut t, Some(date(2025, 3, 1)), "stepped to March 2025");
-    // Consistency's part alone, as the page runs it with a month stepped to: the merge, then
+    // Consistency's part alone, as the page runs it with a month stepped to:
     // this month, last month (the first days' rule) and the month shown.
     let pd = t.a.pdata.clone().unwrap();
     let off = |day: Date| crate::today::away(&pd.breaks, day);
     let mut v: Vec<f64> = (0..500)
         .map(|_| {
             let at = Instant::now();
-            let ws = crate::profile::with_cardio(&pd.rows.workouts, &pd.cardio_days);
             for m in [SAT, date(2026, 10, 1), date(2025, 3, 1)] {
-                std::hint::black_box(stats::consistency_off(m, pd.rows.plan, &ws, SAT, pd.rows.plan_since, &off));
+                std::hint::black_box(stats::consistency_off(m, pd.rows.plan, &pd.rows.workouts, SAT, pd.rows.plan_since, &off));
             }
             at.elapsed().as_secs_f64() * 1e3
         })
         .collect();
     v.sort_by(f64::total_cmp);
-    eprintln!("with_cardio + 3 months: p50 {:.3} ms, p95 {:.3} ms, max {:.3} ms", v[250], v[475], v[499]);
+    eprintln!("3 months: p50 {:.3} ms, p95 {:.3} ms, max {:.3} ms", v[250], v[475], v[499]);
 }
 
 // A sheet is pulled down by its bar (the owner's note 8, 2026-12-04), and only a flick closes it

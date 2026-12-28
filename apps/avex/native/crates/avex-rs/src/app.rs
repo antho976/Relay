@@ -106,13 +106,12 @@ pub const MAX_TYPED: usize = 2000;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tab {
     Train = 0,
-    Cardio = 1,
-    Academy = 2,
-    Profile = 3,
+    Academy = 1,
+    Profile = 2,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 4] = [Tab::Train, Tab::Cardio, Tab::Academy, Tab::Profile];
+    pub const ALL: [Tab; 3] = [Tab::Train, Tab::Academy, Tab::Profile];
 
     pub fn parse(s: &str) -> Option<Tab> {
         Tab::ALL
@@ -195,8 +194,6 @@ pub enum Page {
     History,
     /// One finished workout's page (`session.rs`), over Train or History.
     Session,
-    /// One cardio session's page (`cardio_page.rs`), over the tabs, History or the feed.
-    CardioSession,
     /// The notifications feed (`notify.rs`), over Train.
     Feed,
     /// The Coach page (`coach.rs`), over the feed.
@@ -224,8 +221,6 @@ pub enum Page {
 pub struct Snack {
     pub text: String,
     pub redo: Option<i64>,
-    /// A cardio session just deleted: Undo brings it back.
-    pub undo_cardio: Option<i64>,
     /// A weigh-in or a photo just deleted: Undo brings it back.
     pub undo_profile: Option<crate::profile::Undo>,
     pub until_ms: i64,
@@ -293,16 +288,12 @@ pub struct App {
     pub hist: Option<crate::history::Local>,
     /// The workout's page's state while it is open.
     pub sess: Option<crate::session::Local>,
-    /// The cardio session's page while it shows.
-    pub cpage: Option<crate::cardio_page::Local>,
     /// The first run's import is done: its summary, drawn until Continue.
     pub imported: Option<crate::backup::Summary>,
     /// What the shell was last handed ([`App::update_shell`]).
     pub last_shell: Option<crate::shell::Shell>,
     /// The workout's buzzes, fed after every frame ([`crate::haptic`]).
     cues: crate::haptic::Cues,
-    /// The Coach page's state while it is open.
-    pub coach: Option<crate::coach::Local>,
     /// The Gear page's state while it is open.
     pub gear: Option<crate::gear::Local>,
     /// The day page (`plan.rs`), over Train, and what it last read.
@@ -310,20 +301,10 @@ pub struct App {
     pub plan_data: Option<crate::plan::PlanData>,
     /// The open lesson.
     pub lesson: Option<crate::academy::Reader>,
-    /// The check-in sheet, while it is open.
-    pub checkin: Option<crate::checkin::Sheet>,
-    /// "Later" on the check-in: not offered again on this date.
-    pub checkin_later: Option<jiff::civil::Date>,
     /// The coach's snackbar (Undo's answer).
     pub snack: Option<Snack>,
-    /// The Cardio tab's state.
-    pub cardio: crate::cardio::Local,
     /// The Academy's opening slot, turning through its featured lessons.
     pub hub: crate::academy::Hub,
-    /// The cardio log sheet, while it is open (over the tabs or History).
-    pub clog: Option<crate::cardio_log::Sheet>,
-    /// A cardio session asked of the worker for its sheet.
-    want_cardio: Option<i64>,
     /// Profile's state, and what the worker last read for it and for Settings.
     pub profile: crate::profile::Local,
     pub pdata: Option<crate::profile::ProfileData>,
@@ -437,22 +418,15 @@ impl App {
             feed: None,
             hist: None,
             sess: None,
-            cpage: None,
             imported: None,
             last_shell: None,
             cues: Default::default(),
-            coach: None,
             gear: None,
             plan: None,
             plan_data: None,
             lesson: None,
-            checkin: None,
-            checkin_later: None,
             snack: None,
-            cardio: crate::cardio::Local::default(),
             hub: crate::academy::Hub::default(),
-            clog: None,
-            want_cardio: None,
             profile: crate::profile::Local::default(),
             pdata: None,
             profile_stale: true,
@@ -563,18 +537,10 @@ impl App {
         self.send(Cmd::FeedSeen);
     }
 
-    /// The page under the Coach page, the Gear page and the check-in: the feed while it is open,
+    /// The page under the Gear page: the feed while it is open,
     /// else the tabs.
     fn under(&self) -> Page {
         if self.feed.is_some() { Page::Feed } else { Page::Tabs }
-    }
-
-    /// Open the Coach page on This week.
-    pub fn open_coach(&mut self) {
-        self.coach = Some(crate::coach::Local::default());
-        self.page = Page::Coach;
-        self.focus.blur();
-        self.ui.reset();
     }
 
     /// The day page on the plan day `key`, from Train's title. What it read last shows until the
@@ -689,43 +655,12 @@ impl App {
         self.send(Cmd::Lesson(id.to_string(), relay_gym::academy::EventKind::Opened));
     }
 
-    /// Open the check-in sheet over Train, with today's answers if there are any.
-    pub fn open_checkin(&mut self) {
-        let today = self.coach_data().and_then(|c| c.checkin.clone());
-        let mut s = crate::checkin::Sheet::new(today.as_ref());
-        let ask = s.changed();
-        self.checkin = Some(s);
-        self.send(ask);
-    }
-
-    /// The check-in is offered on Train: once a day, until it is saved or put off with Later.
-    pub fn offer_checkin(&self) -> bool {
-        let today = self.clock.when(self.last_ns).today;
-        self.coach_data().is_some_and(|c| c.checkin.is_none()) && self.checkin_later != Some(today)
-    }
-
-    /// Arrow keys: on the check-in, up and down pick a slider and left and right move it.
-    pub fn arrow(&mut self, dx: i32, dy: i32) {
-        if let Some(s) = &mut self.checkin
-            && let Some(c) = s.key(dx, dy)
-        {
-            self.send(c);
-        }
-    }
-
     pub fn send(&mut self, cmd: Cmd) {
         let when = self.clock.when(self.last_ns);
         if cmd.writes() && self.workout().is_none() {
             self.sync.edited(when.now);
         }
-        // A cardio session logged, edited, deleted or put back (from its page over History, the
-        // sheet, or Undo): History, if open, reads its rows again after it, in order.
-        let again = matches!(cmd, Cmd::LogCardio(_) | Cmd::EditCardio(..) | Cmd::DeleteCardio(_) | Cmd::RestoreCardio(_));
-        self.store.send(cmd, when.clone());
-        if again && let Some(h) = &mut self.hist {
-            let c = h.fresh();
-            self.store.send(c, when);
-        }
+        self.store.send(cmd, when);
     }
 
     /// The time now (epoch ms) on the app's clock ([`Clock::when`]).
@@ -772,7 +707,7 @@ impl App {
     pub fn saved(&mut self, words: String) {
         if !words.is_empty() {
             let now = self.now_ms();
-            self.snack = Some(Snack { text: words, redo: None, undo_cardio: None, undo_profile: None, until_ms: now + SNACK_MS });
+            self.snack = Some(Snack { text: words, redo: None, undo_profile: None, until_ms: now + SNACK_MS });
         }
     }
 
@@ -882,79 +817,6 @@ impl App {
         self.send(Cmd::Session(id));
     }
 
-    /// Cardio's reads, once the worker has answered.
-    pub fn cardio_data(&self) -> Option<&today::CardioData> {
-        match &self.state {
-            Some(State::Ready { train, .. }) => train.cardio.as_deref(),
-            _ => None,
-        }
-    }
-
-    /// The log sheet: against today's planned session (`planned`, when there is one), else blank.
-    pub fn open_log(&mut self, planned: bool) {
-        let w = self.clock.when(self.last_ns);
-        let data = self.cardio_data().cloned();
-        let p = data.as_ref().filter(|_| planned).and_then(|d| {
-            d.week.planned.iter().find(|p| p.state == relay_gym::avex::PlannedState::Today).cloned()
-        });
-        self.clog = Some(crate::cardio_log::Sheet::new(data.as_ref(), p.as_ref(), w.now, &w.tz));
-        self.focus.blur();
-    }
-
-    /// A logged cardio session's page (Edit on it opens the sheet); read by the worker.
-    pub fn open_cardio(&mut self, id: i64) {
-        let from = if self.page == Page::CardioSession { self.cpage.as_ref().map_or(Page::Tabs, |l| l.from) } else { self.page };
-        self.cpage = Some(crate::cardio_page::Local::new(id, from));
-        self.page = Page::CardioSession;
-        self.clog = None;
-        self.focus.blur();
-        self.ui.reset();
-        self.send(Cmd::CardioPage(id));
-    }
-
-    /// A logged cardio session's sheet: asked of the worker, opened when it answers.
-    pub fn open_cardio_sheet(&mut self, id: i64) {
-        self.want_cardio = Some(id);
-        self.send(Cmd::OpenCardio(id));
-    }
-
-    /// The sheet's commit: the session to the worker, the sheet closed; a session it cannot send
-    /// says why on the sheet.
-    fn save_log(&mut self) {
-        let w = self.clock.when(self.last_ns);
-        let Some(s) = &mut self.clog else { return };
-        match s.input(w.today, &w.tz) {
-            Ok(input) => {
-                let cmd = match s.edit {
-                    Some(id) => Cmd::EditCardio(id, Box::new(input)),
-                    None => Cmd::LogCardio(Box::new(input)),
-                };
-                self.clog = None;
-                self.focus.blur();
-                self.send(cmd);
-                // Edited over its page: the page reads it again (after the edit, in order).
-                if let Some(l) = &mut self.cpage {
-                    let id = l.id;
-                    self.send(Cmd::CardioPage(id));
-                }
-            }
-            Err(e) => s.error = Some(e),
-        }
-    }
-
-    /// Delete from the sheet: gone at once, with Undo on the snackbar.
-    fn delete_log(&mut self, id: i64) {
-        let what = self.clog.as_ref().map(|s| s.kind.name().to_string()).unwrap_or_default();
-        self.clog = None;
-        self.focus.blur();
-        self.send(Cmd::DeleteCardio(id));
-        self.snack = Some(Snack { text: format!("Deleted: {what}"), redo: None, undo_cardio: Some(id), undo_profile: None, until_ms: self.now_ms() + SNACK_MS });
-        // Deleted from the sheet over its page: the page goes too.
-        if self.page == Page::CardioSession {
-            self.back();
-        }
-    }
-
     /// Take the worker's answers that have arrived. Never waits.
     pub fn take_replies(&mut self) -> bool {
         let replies = self.store.poll();
@@ -998,8 +860,6 @@ impl App {
                 let at = self.clock.today.is_none().then(|| self.now_ms());
                 self.summary = Some(crate::summary::Open {
                     s: *sum,
-                    picks: Default::default(),
-                    asking: false,
                     at,
                 });
                 self.page = Page::Summary;
@@ -1010,45 +870,33 @@ impl App {
             Reply::Said(said, s) => {
                 self.answer(Reply::State(s));
                 let until_ms = self.now_ms() + SNACK_MS;
-                self.snack = Some(match said {
+                let replaced = matches!(said, crate::store::Said::Replaced(..));
+                let snack = match said {
                     crate::store::Said::Undone { id, what, redo } => Snack {
                         text: format!("Undone: {what}"),
                         redo: redo.then_some(id),
-                        undo_cardio: None,
+                       
                         undo_profile: None,
                         until_ms,
                     },
-                    crate::store::Said::Redone(what) => Snack { text: format!("Put back: {what}"), redo: None, undo_cardio: None, undo_profile: None, until_ms },
-                    crate::store::Said::Refused(words) => Snack { text: words, redo: None, undo_cardio: None, undo_profile: None, until_ms },
-                    crate::store::Said::Cleared(k, n) => Snack { text: crate::settings::Cat::cleared(k, n), redo: None, undo_cardio: None, undo_profile: None, until_ms },
-                });
-            }
-            Reply::Preview(n, line) => {
-                if let Some(s) = &mut self.checkin
-                    && s.n == n
-                {
-                    s.line = line;
-                }
-            }
-            Reply::Cardio(id, e) => {
-                if self.want_cardio == Some(id) {
-                    self.want_cardio = None;
-                    match e {
-                        Some(e) => {
-                            let w = self.clock.when(self.last_ns);
-                            let data = self.cardio_data().cloned();
-                            self.clog = Some(crate::cardio_log::Sheet::from_entry(&e, data.as_ref(), w.now, &w.tz));
-                            self.focus.blur();
-                        }
-                        None => self.notice = Some("That session was deleted.".into()),
-                    }
-                }
-            }
-            Reply::CardioPage(id, p) => {
-                if let Some(l) = &mut self.cpage
-                    && l.id == id
-                {
-                    l.page = Some(p);
+                    crate::store::Said::Replaced(from, to) => Snack {
+                        text: match to {
+                            Some(to) => format!("{from} is out of your plan. {to} takes its place."),
+                            None => format!("{from} is out of your plan. Nothing else here trains it without the same strain."),
+                        },
+                        redo: None,
+                        undo_profile: None,
+                        until_ms,
+                    },
+                    crate::store::Said::Redone(what) => Snack { text: format!("Put back: {what}"), redo: None, undo_profile: None, until_ms },
+                    crate::store::Said::Refused(words) => Snack { text: words, redo: None, undo_profile: None, until_ms },
+                    crate::store::Said::Cleared(k, n) => Snack { text: crate::settings::Cat::cleared(k, n), redo: None, undo_profile: None, until_ms },
+                };
+                // A lift is replaced on the workout's page, which has a snackbar of its own.
+                if replaced && self.page == Page::Workout {
+                    self.wk.snack = Some(crate::workout::Snack { text: snack.text, undo: None, until_ms });
+                } else {
+                    self.snack = Some(snack);
                 }
             }
             Reply::Look(l) => {
@@ -1070,11 +918,6 @@ impl App {
                     && l.id == id
                 {
                     l.page = Some(p);
-                }
-            }
-            Reply::Record(from, weeks) => {
-                if let Some(l) = &mut self.coach {
-                    l.take(from, weeks);
                 }
             }
             Reply::Unopened(why) => {
@@ -1116,7 +959,7 @@ impl App {
                 // in the data folder and the snackbar says where.
                 if !self.host.save_file(&path, &name, mime) {
                     let now = self.now_ms();
-                    self.snack = Some(Snack { text: format!("Saved to exports/{name}"), redo: None, undo_cardio: None, undo_profile: None, until_ms: now + SNACK_MS });
+                    self.snack = Some(Snack { text: format!("Saved to exports/{name}"), redo: None, undo_profile: None, until_ms: now + SNACK_MS });
                 }
             }
             Reply::Erased(s) => {
@@ -1221,11 +1064,7 @@ impl App {
         self.again = true;
         let s = if let (Page::History, Some(h)) = (self.page, &mut self.hist) {
             &mut h.scroll
-        } else if let (Page::CardioSession, Some(l)) = (self.page, &mut self.cpage) {
-            &mut l.scroll
         } else if let (Page::Session, Some(l)) = (self.page, &mut self.sess) {
-            &mut l.scroll
-        } else if let (Page::Coach, Some(l)) = (self.page, &mut self.coach) {
             &mut l.scroll
         } else if let (Page::Feed, Some(l)) = (self.page, &mut self.feed) {
             &mut l.scroll
@@ -1272,19 +1111,9 @@ impl App {
             self.ui.reset();
             return true;
         }
-        if self.clog.is_some() {
-            self.clog = None;
-            return true;
-        }
-        if self.checkin.is_some() {
-            self.checkin = None;
-            self.checkin_later = Some(self.clock.when(self.last_ns).today);
-            return true;
-        }
         if self.page == Page::Lesson {
             let from = self.lesson.take().map(|r| r.from);
             self.page = match from {
-                Some(crate::academy::From::Coach) if self.coach.is_some() => Page::Coach,
                 Some(crate::academy::From::Gear) if self.gear.is_some() => Page::Gear,
                 _ => Page::Tabs,
             };
@@ -1307,16 +1136,6 @@ impl App {
             self.name_sheet = None;
             self.typed.clear();
             self.focus.blur();
-            return true;
-        }
-        if self.page == Page::CardioSession {
-            let from = self.cpage.take().map_or(Page::Tabs, |l| l.from);
-            self.page = match from {
-                Page::History if self.hist.is_some() => Page::History,
-                Page::Feed if self.feed.is_some() => Page::Feed,
-                _ => Page::Tabs,
-            };
-            self.ui.reset();
             return true;
         }
         if self.page == Page::Appearance {
@@ -1385,16 +1204,9 @@ impl App {
         if self.page == Page::Gear {
             // Back where it was opened from, while that page is still open.
             self.page = match self.gear.take().and_then(|g| g.from) {
-                Some(Page::Coach) if self.coach.is_some() => Page::Coach,
                 Some(Page::Settings) if self.settings.is_some() => Page::Settings,
                 _ => self.under(),
             };
-            self.ui.reset();
-            return true;
-        }
-        if self.page == Page::Coach {
-            self.coach = None;
-            self.page = self.under();
             self.ui.reset();
             return true;
         }
@@ -1508,7 +1320,6 @@ impl App {
     pub fn key(&mut self, k: today::Key) {
         match k {
             today::Key::Resume => self.open_workout(),
-            today::Key::Cardio => self.open_log(true),
             today::Key::Start(day) | today::Key::Anyway(day) => {
                 self.want_workout = true;
                 self.send(Cmd::Start(day));
@@ -1527,17 +1338,6 @@ impl App {
             return Ok(());
         }
         match step {
-            "coach" => {
-                self.open_coach();
-                return Ok(());
-            }
-            "record" | "readings" => {
-                self.open_coach();
-                if let Some(l) = &mut self.coach {
-                    l.lens = if step == "record" { crate::coach::Lens::Record } else { crate::coach::Lens::Readings };
-                }
-                return Ok(());
-            }
             "gear" => {
                 self.open_gear();
                 return Ok(());
@@ -1548,32 +1348,11 @@ impl App {
                 self.ui.reset();
                 return Ok(());
             }
-            "checkin" => {
-                self.open_checkin();
-                return Ok(());
-            }
-            "cardio-log" => {
-                self.tab = Tab::Cardio;
-                self.open_log(true);
-                return Ok(());
-            }
             "nosnack" if self.page != Page::Workout => {
                 self.snack = None;
                 return Ok(());
             }
             _ => {}
-        }
-        if let Some(rest) = step.strip_prefix("slider:") {
-            // `slider:I=V`: the check-in's slider I set to V by keys.
-            let (i, v) = rest.split_once('=').ok_or(format!("--then {step}: slider:I=V"))?;
-            let i: usize = i.parse().map_err(|_| format!("--then {step}: a slider"))?;
-            let v: i32 = v.parse().map_err(|_| format!("--then {step}: a value"))?;
-            let s = self.checkin.as_mut().ok_or(format!("--then {step}: no check-in open"))?;
-            s.focus = i.min(3);
-            s.answers[s.focus] = Some(v.clamp(1, 5));
-            let c = s.changed();
-            self.send(c);
-            return Ok(());
         }
         if let Some(id) = step.strip_prefix("lesson:") {
             if relay_gym::academy::lesson(id).is_none() {
@@ -1594,23 +1373,11 @@ impl App {
             self.ui.reset();
             return Ok(());
         }
-        if let Some(n) = step.strip_prefix("cardio-open:") {
-            // The nth session logged this week, newest first.
-            let n: usize = n.parse().map_err(|_| format!("--then {step}: a number"))?;
-            let id = self.cardio_data().and_then(|d| d.week.entries.iter().rev().nth(n)).map(|e| e.id).ok_or(format!("--then {step}: no such session"))?;
-            self.open_cardio(id);
-            return Ok(());
-        }
         if let Some(rest) = step.strip_prefix("holiday:") {
             // `holiday:FIRST:LAST` (YYYY-MM-DD): a holiday set, for shots of days away.
             let (a, b) = rest.split_once(':').ok_or(format!("--then {step}: holiday:FIRST:LAST"))?;
             let (a, b) = (a.parse().map_err(|_| format!("--then {step}: a date"))?, b.parse().map_err(|_| format!("--then {step}: a date"))?);
             self.send(Cmd::AddHoliday(a, b));
-            return Ok(());
-        }
-        if let Some(id) = step.strip_prefix("hide:") {
-            // A lift hidden as "Hide" on the swap prompt hides it: Settings' Hidden lifts in a shot.
-            self.send(Cmd::Dislike(id.to_string()));
             return Ok(());
         }
         // `press:NAME`: a finger down on the control and resting there (for a shot of it pressed).
@@ -1754,9 +1521,6 @@ impl App {
         if self.page == Page::History && self.hist.is_some() {
             return Showing::History;
         }
-        if self.page == Page::CardioSession && self.cpage.is_some() {
-            return Showing::CardioSession;
-        }
         if self.page == Page::Session && self.sess.is_some() {
             return Showing::Session;
         }
@@ -1774,13 +1538,8 @@ impl App {
                 _ => {}
             }
         }
-        if self.coach_data().is_some() {
-            if self.page == Page::Gear && self.gear.is_some() {
-                return Showing::Gear;
-            }
-            if self.page == Page::Coach && self.coach.is_some() {
-                return Showing::Coach;
-            }
+        if self.page == Page::Gear && self.gear.is_some() && self.coach_data().is_some() {
+            return Showing::Gear;
         }
         if self.page == Page::Feed && self.feed.is_some() && matches!(self.state, Some(State::Ready { .. })) {
             return Showing::Feed;
@@ -1916,8 +1675,6 @@ impl App {
         let on_summary = showing == Showing::Summary;
         let on_history = showing == Showing::History;
         let on_session = showing == Showing::Session;
-        let on_cpage = showing == Showing::CardioSession;
-        let on_coach = showing == Showing::Coach;
         let on_feed = showing == Showing::Feed;
         let on_gear = showing == Showing::Gear;
         let on_lesson = showing == Showing::Lesson;
@@ -1938,11 +1695,7 @@ impl App {
             &mut self.pscroll
         } else if let (true, Some(h)) = (on_history, &mut self.hist) {
             &mut h.scroll
-        } else if let (true, Some(l)) = (on_cpage, &mut self.cpage) {
-            &mut l.scroll
         } else if let (true, Some(l)) = (on_session, &mut self.sess) {
-            &mut l.scroll
-        } else if let (true, Some(l)) = (on_coach, &mut self.coach) {
             &mut l.scroll
         } else if let (true, Some(l)) = (on_feed, &mut self.feed) {
             &mut l.scroll
@@ -1965,8 +1718,6 @@ impl App {
         let mut wout = crate::workout::Out::default();
         self.wk.animate = self.motion.on();
         let held = if (on_workout && (self.wk.dialog.is_some() || self.wk.sheet.is_some()))
-            || ((tabs || on_feed) && self.checkin.is_some())
-            || ((tabs || on_history || on_feed || on_cpage) && self.clog.is_some())
             || (on_session && self.sess.as_ref().is_some_and(|l| l.sheet.is_some()))
             || (tabs && (self.log_sheet.is_some() || self.pose_sheet.is_some() || self.name_sheet.is_some() || self.shown_sheet.is_some()))
             || (on_settings && self.settings.as_ref().is_some_and(|l| l.sheet.is_some() || l.confirm.is_some()))
@@ -1987,8 +1738,6 @@ impl App {
         let mut sum_out = crate::summary::Out::default();
         let mut hist_out = crate::history::Out::default();
         let mut sess_out = crate::session::Out::default();
-        let mut cpage_out = crate::cardio_page::Out::default();
-        let mut coach_out = crate::coach::Out::default();
         let mut feed_out = crate::notify::Out::default();
         let mut gear_out = crate::gear::Out::default();
         let mut lesson_out = crate::academy::Out::default();
@@ -2007,11 +1756,9 @@ impl App {
         let mut academy_act = None;
         let mut academy_wake = None;
         let coach_data = self.coach_data().cloned();
-        let offer = self.offer_checkin();
         let when = self.clock.when(self.last_ns);
         let mut pick = false;
         let mut leave_import = false;
-        let mut cardio_act: Option<crate::cardio::Act> = None;
         // What is showing, for the way it comes in ([`Self::enter`]).
         let here = (showing as usize, if showing == Showing::Tabs { tab + 1 } else { 0 }, self.settings.as_ref().and_then(|l| l.sub).map_or(0, |c| c as usize + 1));
         let page_mark = self.canvas.mark();
@@ -2062,21 +1809,12 @@ impl App {
                     Some(h) => crate::history::page(&mut cx, h, when.today, &when.tz, &mut hist_out),
                     None => 0.0,
                 },
-                (Showing::CardioSession, _) => match self.cpage.as_mut() {
-                    Some(l) => crate::cardio_page::page(&mut cx, l, when.today, &when.tz, &mut cpage_out),
-                    None => 0.0,
-                },
                 (Showing::Session, _) => match self.sess.as_mut() {
                     Some(l) => crate::session::page(&mut cx, l, when.today, &when.tz, &mut sess_out),
                     None => 0.0,
                 },
-                (Showing::Coach, _) => match (self.coach.as_mut(), &coach_data) {
-                    (Some(l), Some(d)) => crate::coach::page(&mut cx, d, l, &when.tz, &mut coach_out),
-                    _ => 0.0,
-                },
                 (Showing::Feed, Some(State::Ready { train, .. })) => {
-                    let groups = crate::notify::groups(train.coach.as_deref(), train.cardio.as_deref(), offer);
-                    crate::notify::page(&mut cx, &groups, &mut feed_out)
+                    crate::notify::page(&mut cx, &crate::notify::feed(train.coach.as_deref()), &mut feed_out)
                 }
                 (Showing::Plan, _) => match self.plan.as_mut() {
                     Some(l) => crate::plan::page(&mut cx, plan_data.as_ref(), l, &mut plan_out),
@@ -2159,19 +1897,13 @@ impl App {
                 ),
                 (Showing::Tabs, Some(State::Ready { train, .. })) => match self.tab {
                     Tab::Train => {
-                        let waiting = crate::notify::waiting(train.coach.as_deref(), train.feed_seen, offer);
-                        let (h, act) = crate::train::page(&mut cx, train, notice.as_deref(), waiting);
+                        let waiting = crate::notify::waiting(train.coach.as_deref());
+                        let status = crate::notify::status(train.coach.as_deref(), train.feed_seen);
+                        let (h, act) = crate::train::page(&mut cx, train, notice.as_deref(), waiting, &status);
                         if let Some(crate::train::Act::Key(k)) = &act {
                             pressed = Some(k.clone());
                         }
                         self.last_act = act;
-                        h
-                    }
-                    Tab::Cardio => {
-                        let (h, act) = crate::cardio::page(&mut cx, train.cardio.as_deref(), &mut self.cardio, &when.tz);
-                        if let Some(a) = act {
-                            cardio_act = Some(a);
-                        }
                         h
                     }
                     Tab::Academy => {
@@ -2200,11 +1932,7 @@ impl App {
         }
         if let (true, Some(h)) = (on_history, &mut self.hist) {
             h.scroll.max = height - view[3];
-        } else if let (true, Some(l)) = (on_cpage, &mut self.cpage) {
-            l.scroll.max = height - view[3];
         } else if let (true, Some(l)) = (on_session, &mut self.sess) {
-            l.scroll.max = height - view[3];
-        } else if let (true, Some(l)) = (on_coach, &mut self.coach) {
             l.scroll.max = height - view[3];
         } else if let (true, Some(l)) = (on_feed, &mut self.feed) {
             l.scroll.max = height - view[3];
@@ -2265,23 +1993,7 @@ impl App {
             }
             if let Some(id) = hist_out.open {
                 self.open_session(id);
-            } else if let Some(id) = hist_out.open_cardio {
-                self.open_cardio(id);
             } else if hist_out.back {
-                self.back();
-            }
-        }
-        if on_cpage {
-            if let Some(e) = cpage_out.edit.take() {
-                let w = self.clock.when(self.last_ns);
-                let data = self.cardio_data().cloned();
-                self.clog = Some(crate::cardio_log::Sheet::from_entry(&e, data.as_ref(), w.now, &w.tz));
-                self.focus.blur();
-            } else if let Some((id, what)) = cpage_out.delete.take() {
-                self.send(Cmd::DeleteCardio(id));
-                self.snack = Some(Snack { text: format!("Deleted: {what}"), redo: None, undo_cardio: Some(id), undo_profile: None, until_ms: self.now_ms() + SNACK_MS });
-                self.back();
-            } else if cpage_out.back {
                 self.back();
             }
         }
@@ -2309,14 +2021,6 @@ impl App {
                     self.last_act = None;
                     self.open_feed();
                 }
-                Some(crate::train::Act::LogCardio) => {
-                    self.last_act = None;
-                    self.open_log(true);
-                }
-                Some(crate::train::Act::OpenCardio(id)) => {
-                    self.last_act = None;
-                    self.open_cardio(id);
-                }
                 Some(crate::train::Act::Plan(key)) => {
                     self.last_act = None;
                     self.open_plan(&key);
@@ -2328,50 +2032,6 @@ impl App {
                 _ => {}
             }
         }
-        match cardio_act.take() {
-            Some(crate::cardio::Act::Log(p)) => {
-                let w = self.clock.when(self.last_ns);
-                let data = self.cardio_data().cloned();
-                self.clog = Some(crate::cardio_log::Sheet::new(data.as_ref(), p.as_deref(), w.now, &w.tz));
-                self.focus.blur();
-            }
-            Some(crate::cardio::Act::Open(id)) => self.open_cardio(id),
-            Some(crate::cardio::Act::Idea(kind, min)) => {
-                let w = self.clock.when(self.last_ns);
-                let data = self.cardio_data().cloned();
-                self.clog = Some(crate::cardio_log::Sheet::idea(data.as_ref(), kind, min, w.now, &w.tz));
-                self.focus.blur();
-            }
-            Some(crate::cardio::Act::History) => {
-                self.open_history();
-                if let Some(h) = &mut self.hist {
-                    h.kind = relay_gym::avex::HistoryKind::Cardio;
-                    let c = h.fresh();
-                    self.send(c);
-                }
-            }
-            None => {}
-        }
-        // The cardio log sheet, over the tabs or History, to the screen's foot.
-        if (tabs || on_history || on_feed || on_cpage) && self.clog.is_some() {
-            let mut cx = crate::cx!(self);
-            if let Some(held) = held {
-                kit::release(&mut cx, held);
-            }
-            let foot = cx.c.h - cx.c.inset_bottom;
-            let mut s = self.clog.take().unwrap_or_else(|| unreachable!());
-            let act = crate::cardio_log::sheet(&mut cx, &mut s, when.today, foot);
-            self.clog = Some(s);
-            match act {
-                Some(crate::cardio_log::Act::Save) => self.save_log(),
-                Some(crate::cardio_log::Act::Delete(id)) => self.delete_log(id),
-                Some(crate::cardio_log::Act::Close) => {
-                    self.clog = None;
-                    self.focus.blur();
-                }
-                None => {}
-            }
-        }
         let mut next_at: Option<u64> = academy_wake;
         // A sync due later (a quiet five seconds after an edit, a finish, a retry): a frame then.
         if let Some(at) = self.sync.wake_at() {
@@ -2380,39 +2040,12 @@ impl App {
         }
         if on_feed {
             match feed_out.act.take() {
-                Some(crate::notify::Act::Checkin) => self.open_checkin(),
-                Some(crate::notify::Act::Coach) => self.open_coach(),
                 Some(crate::notify::Act::Gear) => self.open_gear(),
                 Some(crate::notify::Act::Undo(id)) => self.send(Cmd::UndoChange(id)),
-                Some(crate::notify::Act::Cardio) => {
-                    self.feed = None;
-                    self.page = Page::Tabs;
-                    self.tab = Tab::Cardio;
-                    self.ui.reset();
-                }
-                // The log sheet over the feed, against the planned session the row is.
-                Some(crate::notify::Act::LogPlanned(uid)) => {
-                    let w = self.clock.when(self.last_ns);
-                    let data = self.cardio_data().cloned();
-                    let plan = data.as_ref().and_then(|d| d.week.planned.iter().find(|p| p.uid == uid));
-                    self.clog = Some(crate::cardio_log::Sheet::new(data.as_ref(), plan, w.now, &w.tz));
-                    self.focus.blur();
-                }
-                Some(crate::notify::Act::OpenCardio(id)) => self.open_cardio(id),
                 None if feed_out.back => {
                     self.back();
                 }
                 None => {}
-            }
-        }
-        if on_coach {
-            for c in coach_out.cmds.drain(..) {
-                self.send(c);
-            }
-            if let Some(id) = coach_out.lesson.take() {
-                self.open_lesson(&id, crate::academy::From::Coach);
-            } else if coach_out.back {
-                self.back();
             }
         }
         if on_gear {
@@ -2423,7 +2056,7 @@ impl App {
             if let Some(lb) = gear_out.removed.take() {
                 self.send(Cmd::RemovePair(lb));
                 let text = format!("Removed the {} lb pair", relay_gym::units::trim_decimal(lb));
-                self.snack = Some(Snack { text, redo: None, undo_cardio: None, undo_profile: Some(crate::profile::Undo::Pair(lb)), until_ms: now_ms + SNACK_MS });
+                self.snack = Some(Snack { text, redo: None, undo_profile: Some(crate::profile::Undo::Pair(lb)), until_ms: now_ms + SNACK_MS });
             }
             if let Some(id) = gear_out.lesson.take() {
                 self.open_lesson(&id, crate::academy::From::Gear);
@@ -2462,7 +2095,7 @@ impl App {
             // A lift taken out of its day: said, with Undo.
             if let Some((slot, text)) = plan_out.removed.take() {
                 self.send(Cmd::PlanRemove(slot.clone()));
-                self.snack = Some(Snack { text, redo: None, undo_cardio: None, undo_profile: Some(crate::profile::Undo::Slot(slot)), until_ms: now_ms + SNACK_MS });
+                self.snack = Some(Snack { text, redo: None, undo_profile: Some(crate::profile::Undo::Slot(slot)), until_ms: now_ms + SNACK_MS });
             }
             if plan_out.back {
                 self.back();
@@ -2528,11 +2161,11 @@ impl App {
             if let Some((id, a, b)) = set_out.holiday_removed.take() {
                 self.send(Cmd::RemoveHoliday(id));
                 let words = format!("Holiday removed: {}", crate::settings::range_words(a, b, self.clock.when(self.last_ns).today));
-                self.snack = Some(Snack { text: words, redo: None, undo_cardio: None, undo_profile: Some(crate::profile::Undo::Holiday(a, b)), until_ms: now_ms + SNACK_MS });
+                self.snack = Some(Snack { text: words, redo: None, undo_profile: Some(crate::profile::Undo::Holiday(a, b)), until_ms: now_ms + SNACK_MS });
             }
             if let Some((g, undo, words)) = set_out.reset.take() {
                 self.send(Cmd::ResetSettings(g));
-                self.snack = Some(Snack { text: words, redo: None, undo_cardio: None, undo_profile: Some(crate::profile::Undo::Settings(undo)), until_ms: now_ms + SNACK_MS });
+                self.snack = Some(Snack { text: words, redo: None, undo_profile: Some(crate::profile::Undo::Settings(undo)), until_ms: now_ms + SNACK_MS });
             }
             if let Some(k) = set_out.export.take() {
                 self.send(Cmd::Export(k));
@@ -2564,7 +2197,7 @@ impl App {
                 self.snack = Some(Snack {
                     text: "Photo deleted".into(),
                     redo: None,
-                    undo_cardio: None,
+                   
                     undo_profile: Some(crate::profile::Undo::Photo(id)),
                     until_ms: now_ms + SNACK_MS,
                 });
@@ -2577,7 +2210,6 @@ impl App {
             Some(crate::profile::Act::Gear) => self.open_gear(),
             Some(crate::profile::Act::Settings) => self.open_settings(),
             Some(crate::profile::Act::Session(id)) => self.open_session(id),
-            Some(crate::profile::Act::Cardio(id)) => self.open_cardio(id),
             Some(crate::profile::Act::Lift(id)) => self.open_lift(&id),
             Some(crate::profile::Act::Log) => {
                 self.log_sheet = Some(crate::profile::LogSheet::default());
@@ -2588,7 +2220,7 @@ impl App {
                 self.snack = Some(Snack {
                     text: format!("Deleted: {} lb on {} {}", relay_gym::units::trim_decimal(lb), d.day(), today::MONTHS[d.month() as usize - 1]),
                     redo: None,
-                    undo_cardio: None,
+                   
                     undo_profile: Some(crate::profile::Undo::Weight(d, lb)),
                     until_ms: now_ms + SNACK_MS,
                 });
@@ -2601,7 +2233,7 @@ impl App {
             Some(crate::profile::Act::Cover) => {
                 self.cover_pick = self.host.pick_photo();
                 if !self.cover_pick {
-                    self.snack = Some(Snack { text: "There is no photo picker here.".into(), redo: None, undo_cardio: None, undo_profile: None, until_ms: now_ms + SNACK_MS });
+                    self.snack = Some(Snack { text: "There is no photo picker here.".into(), redo: None, undo_profile: None, until_ms: now_ms + SNACK_MS });
                 }
             }
             Some(crate::profile::Act::OpenPhoto(id)) => {
@@ -2668,7 +2300,7 @@ impl App {
                         self.snack = Some(Snack {
                             text: if take { "There is no camera here.".into() } else { "There is no photo picker here.".into() },
                             redo: None,
-                            undo_cardio: None,
+                           
                             undo_profile: None,
                             until_ms: now_ms + SNACK_MS,
                         });
@@ -2722,7 +2354,7 @@ impl App {
                 if let Cmd::Setting(relay_gym::avex::SettingEdit::Name(n)) = &c
                     && !(1..=40).contains(&n.trim().chars().count())
                 {
-                    self.snack = Some(Snack { text: "A name is 1 to 40 letters.".into(), redo: None, undo_cardio: None, undo_profile: None, until_ms: now_ms + SNACK_MS });
+                    self.snack = Some(Snack { text: "A name is 1 to 40 letters.".into(), redo: None, undo_profile: None, until_ms: now_ms + SNACK_MS });
                     continue;
                 }
                 self.send(c);
@@ -2742,47 +2374,13 @@ impl App {
                 self.back();
             }
         }
-        // The check-in sheet, over the feed (and over Train, where a test or a script opens it).
-        if (tabs || on_feed) && self.checkin.is_some() {
-            let mut cx = crate::cx!(self);
-            if let Some(held) = held {
-                kit::release(&mut cx, held);
-            }
-            let mut s = self.checkin.take().unwrap_or_default();
-            // Over the tab bar too, to the screen's foot.
-            let foot = cx.c.h - cx.c.inset_bottom;
-            let act = crate::checkin::sheet(&mut cx, &mut s, foot);
-            self.checkin = Some(s);
-            match act {
-                Some(crate::checkin::Act::Ask(c)) => self.send(c),
-                Some(crate::checkin::Act::Later) => {
-                    self.checkin = None;
-                    self.checkin_later = Some(when.today);
-                    self.focus.blur();
-                }
-                Some(crate::checkin::Act::Save) => {
-                    if let Some(s) = &mut self.checkin {
-                        match s.weight_lb() {
-                            Ok(w) => {
-                                let input = s.input();
-                                self.checkin = None;
-                                self.focus.blur();
-                                self.send(Cmd::Checkin(input, w));
-                            }
-                            Err(e) => s.error = Some(e),
-                        }
-                    }
-                }
-                None => {}
-            }
-        }
         // A sheet or dialog the page drew last frame and not this one leaves with its own motion,
         // whatever closed it (its pages only stop drawing it).
         if self.canvas.exits(|name, ms| self.motion.since(crate::motion::id("exit", name), ms)) {
             self.again = true;
         }
-        // The coach's snackbar, over Train, the feed and the Coach page.
-        if (tabs || on_feed || on_coach || on_history || on_gear || (on_plan && self.plan.as_ref().is_some_and(|l| l.sheet.is_none())) || (on_settings && self.settings.as_ref().is_some_and(|l| l.confirm.is_none() && l.sheet.is_none()))) && self.clog.is_none() && self.log_sheet.is_none() && self.pose_sheet.is_none() && self.name_sheet.is_none() && self.shown_sheet.is_none() && let Some(sn) = self.snack.clone() {
+        // The coach's snackbar, over Train and the feed.
+        if (tabs || on_feed || on_history || on_gear || (on_plan && self.plan.as_ref().is_some_and(|l| l.sheet.is_none())) || (on_settings && self.settings.as_ref().is_some_and(|l| l.confirm.is_none() && l.sheet.is_none()))) && self.log_sheet.is_none() && self.pose_sheet.is_none() && self.name_sheet.is_none() && self.shown_sheet.is_none() && let Some(sn) = self.snack.clone() {
             if now_ms >= sn.until_ms {
                 self.snack = None;
             } else {
@@ -2804,9 +2402,6 @@ impl App {
             }
         }
         if on_summary {
-            for c in sum_out.cmds.drain(..) {
-                self.send(c);
-            }
             if sum_out.done {
                 self.summary = None;
                 self.page = Page::Tabs;
@@ -2884,7 +2479,7 @@ impl App {
         // shown or hidden as the frame asked.
         if (tapped && !self.focus.hit)
             || self.focus.enter
-            || (self.focus.id.is_some() && !on_workout && !on_history && !on_gear && self.checkin.is_none() && self.clog.is_none() && self.log_sheet.is_none() && self.name_sheet.is_none() && !on_settings && !on_appearance)
+            || (self.focus.id.is_some() && !on_workout && !on_history && !on_gear && self.log_sheet.is_none() && self.name_sheet.is_none() && !on_settings && !on_appearance)
         {
             self.focus.blur();
         }
@@ -2908,14 +2503,9 @@ impl App {
         }
         let pending_reveal = on_workout && self.focus.reveal && self.focus.id.is_some();
         let mut switched = self.showing() != showing;
-        if tabs && self.checkin.is_none() && self.clog.is_none() && self.log_sheet.is_none() && self.pose_sheet.is_none() && self.name_sheet.is_none() && self.shown_sheet.is_none() {
-            let fresh = match &self.state {
-                Some(State::Ready { train, .. }) => crate::academy::badge(crate::academy::Data { reads: train.academy.as_deref(), coach: train.coach.as_deref() }),
-                _ => 0,
-            };
+        if tabs && self.log_sheet.is_none() && self.pose_sheet.is_none() && self.name_sheet.is_none() && self.shown_sheet.is_none() {
             let mut cx = crate::cx!(self);
             let hit = kit::tabs(&mut cx, tab);
-            kit::tab_badge(&mut cx, Tab::Academy as usize, fresh);
             if let Some(i) = hit {
                 self.tab = Tab::ALL[i];
                 self.ui.reset();
@@ -2964,9 +2554,9 @@ pub fn reveal(r: [f32; 4], off: f32, top: f32, foot: f32) -> f32 {
 fn snackbar(cx: &mut kit::Ctx, s: &Snack, bottom: f32) -> Option<Cmd> {
     use crate::draw::WIDTH;
     let ts = t::ty::b_m().size_to(14.0);
-    let key = if s.undo_cardio.is_some() || s.undo_profile.is_some() { "Undo" } else { "Put back" };
+    let key = if s.undo_profile.is_some() { "Undo" } else { "Put back" };
     let ks = t::ty::lab_l().color(t::accent()).right();
-    let kw = if s.redo.is_some() || s.undo_cardio.is_some() || s.undo_profile.is_some() { cx.c.measure(&key.to_uppercase(), ks) + 32.0 } else { 0.0 };
+    let kw = if s.redo.is_some() || s.undo_profile.is_some() { cx.c.measure(&key.to_uppercase(), ks) + 32.0 } else { 0.0 };
     let tw = WIDTH - 56.0 - kw;
     let lines = cx.c.wrap(&s.text, tw, ts, 2).len().max(1) as f32;
     let h = 24.0 + lines * ts.lh();
@@ -2987,13 +2577,6 @@ fn snackbar(cx: &mut kit::Ctx, s: &Snack, bottom: f32) -> Option<Cmd> {
                 crate::profile::Undo::Pair(lb) => Cmd::AddPair(*lb),
                 crate::profile::Undo::Slot(slot) => Cmd::PlanPutBack(slot.clone()),
             });
-        }
-    }
-    if let Some(id) = s.undo_cardio {
-        cx.c.text(&key.to_uppercase(), WIDTH - 28.0, y + (h - ks.lh()) / 2.0, ks);
-        cx.mark("undo-cardio", WIDTH - 12.0 - kw, y, kw, h);
-        if cx.tap(WIDTH - 12.0 - kw, y, kw, h) {
-            out = Some(Cmd::RestoreCardio(id));
         }
     }
     if let Some(id) = s.redo {
@@ -3020,14 +2603,12 @@ enum Enter {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Showing {
-    CardioSession,
     Lift,
     Settings,
     Appearance,
     Photo,
     Compare,
     Lesson,
-    Coach,
     Feed,
     Gear,
     Plan,

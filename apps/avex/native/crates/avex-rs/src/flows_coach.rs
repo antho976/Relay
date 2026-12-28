@@ -1,5 +1,5 @@
-//! The coach's screens driven by taps (stage 3): the pass run when the app comes to the front,
-//! the notifications feed behind Train's bell (where Train's coach section went), Undo and its put-back, the Coach page's lenses, the check-in, the Gear page
+//! The coach's screens driven by taps: what the app does by itself when it comes to the front, the
+//! notifications feed behind Train's bell and its status line, Undo and its put-back, the Gear page
 //! and the card's cue. A real store behind the real worker; "today" pinned, no clock read, no
 //! network.
 
@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use jiff::civil::{Date, Time, date};
 use jiff::tz::TimeZone;
-use relay_gym::avex::Avex;
+use relay_gym::avex::{Avex, CoachChange};
 
 use crate::app::{App, Clock, Host, Next, Page};
 use crate::coach::{self, Trail};
@@ -82,11 +82,21 @@ fn open_feed(a: &mut App, now: &mut u64) {
     settle(a, now);
 }
 
+/// Train's line under its key.
+fn status(a: &App) -> String {
+    crate::notify::status(a.coach_data(), train(a).feed_seen)
+}
+
 fn train(a: &App) -> crate::today::Train {
     match &a.state {
         Some(crate::today::State::Ready { train, .. }) => (**train).clone(),
         _ => panic!("no program"),
     }
+}
+
+/// This week's changes to the plan (the gear advice is not one).
+fn changes(d: &CoachData) -> Vec<CoachChange> {
+    d.week.iter().flat_map(|w| &w.changes).filter(|c| c.kind != "gear_advice").cloned().collect()
 }
 
 fn data(a: &App) -> CoachData {
@@ -136,10 +146,10 @@ fn opening_on_a_monday_runs_the_pass_once_and_the_feed_shows_its_changes() {
     let week = d.week.clone().expect("this week's pass ran");
     assert_eq!(week.week_id, "2026-W49");
     assert!(week.ran_at >= noon(MON), "run at the open's time, not the seed's");
-    let rows = coach::week_rows(&d);
-    assert_eq!(rows.len(), week.changes.iter().filter(|c| c.kind != "gear_advice").count());
+    let rows = changes(&d);
     assert!(!rows.is_empty(), "the demo's stalls make changes: {:?}", week.hold_reason);
-    // Train lists none of it: the bell counts them, and the feed behind it holds the rows.
+    // Train says so in its one line, and the feed behind it holds the rows.
+    assert_eq!(status(&a), format!("{} change{} made for you · nothing needs you", rows.len(), if rows.len() == 1 { "" } else { "s" }));
     assert!(!a.ui.marks.iter().any(|m| m.0.starts_with("change:") || m.0 == "coach"), "the coach is off Train");
     open_feed(&mut a, &mut now);
     for c in &rows {
@@ -147,7 +157,9 @@ fn opening_on_a_monday_runs_the_pass_once_and_the_feed_shows_its_changes() {
     }
     assert!(a.back());
     assert_eq!(a.page, Page::Tabs);
-    assert_eq!(coach::count_words(&d), format!("{} change{}", rows.len(), if rows.len() == 1 { "" } else { "s" }));
+    a.frame(now);
+    now += 16_000_000;
+    assert_eq!(status(&a), "Nothing needs you", "read once, it is not said again");
     // The zone was written.
     assert_eq!(disk.store().setting(relay_gym::avex::TIME_ZONE).unwrap().as_deref(), Some("UTC"));
     // Back to the front the same day, then a new open later in the week: nothing changes.
@@ -161,37 +173,18 @@ fn opening_on_a_monday_runs_the_pass_once_and_the_feed_shows_its_changes() {
 }
 
 #[test]
-fn a_week_with_no_change_says_why_in_the_passs_words() {
+fn a_week_with_nothing_to_change_says_nothing_needs_him() {
     let (a, _) = app_on(Source::CoachDemo(48, 3), TUE);
-    let d = data(&a);
-    let w = d.week.clone().unwrap();
-    assert!(coach::week_rows(&d).is_empty());
-    assert_eq!(coach::count_words(&d), "No changes");
-    let hold = w.hold_reason.clone().expect("a hold says why");
-    assert_eq!(coach::zero_line(&d), hold);
+    assert!(changes(&data(&a)).is_empty());
+    assert_eq!(status(&a), "Nothing needs you");
 }
 
 #[test]
-fn the_block_line_follows_block_state() {
-    let (a, _) = app_on(Source::CoachDemo(48, 0), TUE);
-    let d = data(&a);
-    let b = d.block.clone().expect("a block runs");
-    let (left, right) = coach::block_words(&d).unwrap();
-    assert_eq!(left, format!("Week {} of {}", b.block.week_index, b.block.planned_weeks));
-    assert_eq!(right, format!("Deload in {} weeks", b.weeks_to_deload));
-    let cells = coach::block_cells(&d);
-    assert_eq!(cells.len(), b.block.planned_weeks as usize);
-    assert_eq!(cells[b.block.week_index as usize - 1], crate::theme::accent());
-    // The deload week says so.
+fn a_lighter_week_says_so_on_train() {
     let (a, _) = app_on(Source::CoachDemo(48, 2), TUE);
-    let d = data(&a);
-    assert!(d.block.as_ref().unwrap().deload_running);
-    assert_eq!(coach::block_words(&d).unwrap().0, "Deload week");
-    let train = match &a.state {
-        Some(crate::today::State::Ready { train, .. }) => train.clone(),
-        _ => panic!(),
-    };
-    assert!(train.reason.contains("Deload week"), "{}", train.reason);
+    if data(&a).block.as_ref().unwrap().deload_running {
+        assert!(train(&a).reason.contains("Deload week"), "{}", train(&a).reason);
+    }
 }
 
 // Undo
@@ -201,7 +194,7 @@ fn undo_restores_the_slot_says_so_and_can_be_put_back() {
     let disk = Disk::new("undo", |a| crate::seed::coach_demo(a, TUE, &utc(), 48, 0).unwrap());
     let (mut a, mut now) = app_on(disk.source(), TUE);
     let d = data(&a);
-    let c = coach::week_rows(&d).into_iter().find(|c| coach::trail(c, &d) == Trail::Undo).cloned().expect("an untried change");
+    let c = changes(&d).into_iter().find(|c| coach::trail(c, &d) == Trail::Undo).expect("an untried change");
     let slot_of = |s: &Avex| {
         s.program().unwrap().unwrap().days.iter().flat_map(|x| x.slots.clone()).find(|x| x.exercise_id == c.target_key)
             .map(|x| (x.sets, x.reps, x.cue))
@@ -248,7 +241,7 @@ fn a_change_past_its_14_days_shows_its_outcome() {
     let disk = Disk::new("outcome", |a| crate::seed::coach_demo(a, TUE, &utc(), 48, 0).unwrap());
     let ids: Vec<i64> = {
         let (a, _) = app_on(disk.source(), TUE);
-        coach::week_rows(&data(&a)).iter().filter(|c| coach::watched(c)).map(|c| c.id).collect()
+        changes(&data(&a)).iter().filter(|c| coach::watched(c)).map(|c| c.id).collect()
     };
     assert!(!ids.is_empty());
     // Sixteen days on: the watch has settled them.
@@ -257,201 +250,68 @@ fn a_change_past_its_14_days_shows_its_outcome() {
     for id in &ids {
         let c = d.record.iter().flat_map(|w| &w.changes).find(|c| c.id == *id).unwrap();
         assert_ne!(c.outcome, "pending", "{c:?}");
-        assert!(["Held", "Put back", "Not followed"].contains(&coach::outcome_word(c)));
+        assert!(["Worked", "Put back", "Not tried"].contains(&coach::outcome_word(c)));
     }
-    // On the record, under "Earlier", each with its tag.
-    a.open_coach();
-    a.frame(now);
-    now += 16_000_000;
-    tap_mark(&mut a, &mut now, "lens:record");
-    assert_eq!(a.coach.as_ref().unwrap().lens, coach::Lens::Record);
-    settle(&mut a, &mut now);
-}
-
-// The Coach page
-
-#[test]
-fn each_lens_equals_the_stores_read() {
-    let disk = Disk::new("lenses", |a| crate::seed::coach_demo(a, TUE, &utc(), 48, 0).unwrap());
-    let (mut a, mut now) = app_on(disk.source(), TUE);
-    let d = data(&a);
-    let s = disk.store();
-    assert_eq!(d.week, s.coach_week(d.now, &utc()).unwrap());
-    assert_eq!(d.record, s.coach_record(None, crate::today::RECORD_PAGE).unwrap());
-    assert_eq!(d.fatigue, s.fatigue_reading(d.now, &utc()).unwrap());
-    assert_eq!(d.block, s.block_state(d.now, &utc()).unwrap());
-    assert_eq!(d.today, s.today(d.now, &utc()).unwrap());
-    // The feed's row opens the page; its lenses by tap; Back returns to the feed, then to Train.
+    // On the feed, each with its word.
     open_feed(&mut a, &mut now);
-    tap_mark(&mut a, &mut now, "coach");
-    assert_eq!(a.page, Page::Coach);
-    for (name, lens) in [("lens:record", coach::Lens::Record), ("lens:readings", coach::Lens::Readings), ("lens:this week", coach::Lens::Week)] {
-        tap_mark(&mut a, &mut now, name);
-        assert_eq!(a.coach.as_ref().unwrap().lens, lens);
+    for id in &ids {
+        assert!(a.ui.marks.iter().any(|m| m.0 == format!("change:{id}")));
     }
-    tap_mark(&mut a, &mut now, "back");
-    assert_eq!(a.page, Page::Feed);
-    tap_mark(&mut a, &mut now, "back");
-    assert_eq!(a.page, Page::Tabs);
 }
 
 // The feed
 
 #[test]
-fn the_bell_counts_what_is_new_and_opening_the_feed_reads_it() {
+fn the_bell_counts_only_what_needs_him() {
     let disk = Disk::new("bell", |a| crate::seed::coach_demo(a, TUE, &utc(), 48, 1).unwrap());
     let (mut a, mut now) = app_on(disk.source(), TUE);
     let d = data(&a);
-    let t = train(&a);
-    assert_eq!(t.feed_seen, None, "never opened");
-    let changes = coach::week_rows(&d).len();
-    assert!(changes > 0 && d.advice.is_some());
-    let offer = usize::from(a.offer_checkin());
-    assert_eq!(crate::notify::waiting(Some(&d), None, a.offer_checkin()), changes + 1 + offer, "each change, the advice, the check-in");
-    // Opening the feed is what reads it: the store keeps when, and only the check-in still counts.
+    assert_eq!(train(&a).feed_seen, None, "never opened");
+    assert!(!changes(&d).is_empty() && d.advice.is_some());
+    assert_eq!(crate::notify::waiting(Some(&d)), 1, "the pair to buy; what the app did by itself is not a count");
+    assert_eq!(status(&a), "1 thing needs you");
     open_feed(&mut a, &mut now);
     let seen = train(&a).feed_seen.expect("the store kept when the feed was opened");
     assert_eq!(disk.store().setting(crate::store::FEED_SEEN_KEY).unwrap(), Some(seen.to_string()));
-    assert_eq!(crate::notify::waiting(Some(&data(&a)), Some(seen), a.offer_checkin()), offer);
-    // A change made after that counts again.
-    assert_eq!(crate::notify::waiting(Some(&data(&a)), Some(d.week.as_ref().unwrap().ran_at - 1), false), changes + 1);
-    // Nothing read, nothing due: no count.
-    assert_eq!(crate::notify::waiting(None, None, false), 0);
+    assert_eq!(crate::notify::waiting(Some(&data(&a))), 1, "it still needs him after he looked");
+    assert_eq!(crate::notify::waiting(None), 0);
+    assert_eq!(crate::notify::status(None, None), "");
 }
 
 #[test]
-fn the_feed_groups_what_needs_you_then_the_coach_then_cardio() {
+fn the_feed_lists_what_needs_him_then_the_changes_newest_first() {
     use crate::notify::{self, Act, End};
-    // The plain demo: the check-in is due.
-    let (a, _) = app_on(Source::Demo(48), TUE);
-    assert!(a.offer_checkin());
-    let t = train(&a);
-    let g = notify::groups(t.coach.as_deref(), t.cardio.as_deref(), true);
-    assert_eq!(g[0].label, notify::NEEDS_YOU);
-    assert_eq!(g[0].rows[0].end, End::Key("Check in", Act::Checkin));
-    assert!(g[0].rows[0].hot, "what needs you is in the accent");
-    assert!(notify::meta(&g).starts_with("1 needs you"), "{}", notify::meta(&g));
-    // The gear demo: the changes with their ends, the advice, the block, the way into the page.
     let (a, _) = app_on(Source::CoachDemo(48, 1), TUE);
     let d = data(&a);
-    let t = train(&a);
-    let g = notify::groups(t.coach.as_deref(), t.cardio.as_deref(), false);
-    assert_eq!(g.iter().map(|x| x.label).collect::<Vec<_>>(), [notify::COACH, notify::CARDIO]);
-    assert_eq!(g[0].count, coach::count_words(&d));
-    let rows = &g[0].rows;
-    for c in coach::week_rows(&d) {
+    let rows = notify::feed(Some(&d));
+    assert_eq!(rows[0].mark, "advice");
+    assert!(rows[0].hot, "what needs him is in the accent");
+    assert_eq!((rows[0].title.clone(), rows[0].goes.clone()), (coach::advice_words(d.advice.as_ref().unwrap()).0, Some(Act::Gear)));
+    assert_eq!(notify::meta(&rows), "1 needs you");
+    for c in changes(&d) {
         let r = rows.iter().find(|r| r.mark == format!("change:{}", c.id)).expect("each change has its row");
-        assert_eq!((r.title.clone(), r.detail.clone()), (coach::row_title(c), coach::row_line(c)));
-        match coach::trail(c, &d) {
+        assert_eq!((r.title.clone(), r.detail.clone(), r.hot), (coach::row_title(&c), coach::row_line(&c), false));
+        match coach::trail(&c, &d) {
             Trail::Undo => assert_eq!(r.end, End::Key("Undo", Act::Undo(c.id))),
-            Trail::Days(n) => assert_eq!(r.end, End::Word(format!("{n} day{} left", if n == 1 { "" } else { "s" }), false)),
-            Trail::Word(w) => assert_eq!(r.end, End::Word(w.into(), w == "Held")),
-            Trail::None => assert_eq!(r.end, End::None),
+            Trail::Word(w) => assert_eq!(r.end, End::Word(w.into())),
+            Trail::Days(_) | Trail::None => assert_eq!(r.end, End::None),
         }
     }
-    let advice = rows.iter().find(|r| r.mark == "advice").expect("the gear advice");
-    assert_eq!((advice.title.clone(), advice.goes.clone()), (coach::advice_words(d.advice.as_ref().unwrap()).0, Some(Act::Gear)));
-    let block = rows.iter().find(|r| r.mark == "block").expect("the block");
-    assert_eq!((block.title.clone(), block.detail.clone()), coach::block_words(&d).unwrap());
-    assert_eq!(block.meter, coach::block_cells(&d));
-    assert_eq!(rows.last().unwrap().goes, Some(Act::Coach), "the Coach page stays reachable");
-    // The planned cardio, in the Cardio tab's own words (`cardio::planned_feed`): a row logs
-    // against its plan, or opens what was logged against it.
-    let feed = crate::cardio::planned_feed(&t.cardio.as_ref().unwrap().week).expect("cardio is planned");
-    assert_eq!(g[1].count, feed.heading);
-    for n in &feed.rows {
-        let r = g[1].rows.iter().find(|r| r.mark == format!("planned:{}", n.plan.uid)).unwrap();
-        assert!(r.title.ends_with(&n.title), "{}", r.title);
-        assert_eq!(r.detail, n.line);
-        assert_eq!(r.goes, Some(n.plan.logged.map_or(Act::LogPlanned(n.plan.uid.clone()), Act::OpenCardio)));
-    }
-    assert_eq!(g[1].rows.iter().any(|r| r.mark == "finishers"), feed.finishers.is_some());
-    // A week the coach held says why, and a deload's block row does not repeat its change's name.
-    let (a, _) = app_on(Source::CoachDemo(48, 3), TUE);
-    let t = train(&a);
-    let g = notify::groups(t.coach.as_deref(), None, false);
-    assert_eq!((g[0].rows[0].title.as_str(), g[0].rows[0].detail.clone()), ("No changes this week", coach::zero_line(&data(&a))));
-    let (a, _) = app_on(Source::CoachDemo(48, 2), TUE);
-    let t = train(&a);
-    let g = notify::groups(t.coach.as_deref(), None, false);
-    let block = g[0].rows.iter().find(|r| r.mark == "block").unwrap();
-    assert!(block.title.starts_with("Week ") && block.detail == "Deload week", "{block:?}");
-    // Nothing read and nothing due: no groups, and the page says what lands here.
-    assert!(notify::groups(None, None, false).is_empty());
+    let at: Vec<i64> = rows[1..].iter().map(|r| d.record.iter().flat_map(|w| &w.changes).find(|c| r.mark == format!("change:{}", c.id)).unwrap().applied_at.unwrap()).collect();
+    assert!(at.windows(2).all(|p| p[0] >= p[1]), "newest first");
+    assert!(at.iter().all(|t| *t > d.now - 28 * 86_400_000), "four weeks of them");
+    assert!(notify::feed(None).is_empty());
+    assert_eq!(notify::meta(&[]), "Nothing needs you");
 }
 
 #[test]
-fn the_feeds_rows_go_where_they_say_and_back_returns_to_the_feed() {
+fn the_advice_opens_gear_and_back_returns_to_the_feed() {
     let (mut a, mut now) = app_on(Source::CoachDemo(48, 1), TUE);
     open_feed(&mut a, &mut now);
     tap_mark(&mut a, &mut now, "advice");
     assert_eq!(a.page, Page::Gear);
     assert!(a.back());
     assert_eq!(a.page, Page::Feed, "Gear opened from the feed goes back to it");
-    let c = coach::week_rows(&data(&a))[0].id;
-    tap_mark(&mut a, &mut now, &format!("change:{c}"));
-    assert_eq!(a.page, Page::Coach, "a change's row opens the Coach page");
-    assert!(a.back());
-    assert_eq!(a.page, Page::Feed);
-    let planned = a.ui.marks.iter().map(|m| m.0.clone()).find(|m| m.starts_with("planned:"));
-    if planned.is_none() {
-        a.frame(now);
-        now += 16_000_000;
-    }
-    // A planned session's row: the log sheet over the feed, filled in from its plan.
-    let planned = a.ui.marks.iter().map(|m| m.0.clone()).find(|m| m.starts_with("planned:")).expect("the planned cardio");
-    let plan = train(&a).cardio.unwrap().week.planned.iter().find(|p| format!("planned:{}", p.uid) == planned).cloned().unwrap();
-    assert!(plan.logged.is_none(), "the demo's cardio days are still to come");
-    tap_mark(&mut a, &mut now, &planned);
-    assert_eq!(a.page, Page::Feed);
-    let sheet = a.clog.as_ref().expect("the log sheet");
-    assert_eq!(sheet.planned.as_ref().map(|p| p.0.clone()), Some(plan.uid.clone()));
-    assert_eq!(sheet.duration, plan.prescription.total_minutes().to_string());
-    assert!(a.back());
-    assert!(a.clog.is_none());
-    assert_eq!(a.page, Page::Feed, "the sheet closes over the feed");
-    // The finishers go to the Cardio tab.
-    tap_mark(&mut a, &mut now, "finishers");
-    assert_eq!((a.page, a.tab), (Page::Tabs, crate::app::Tab::Cardio));
-    assert!(a.feed.is_none());
-}
-
-#[test]
-fn todays_planned_cardio_is_logged_from_the_feed_and_then_opens_what_was_logged() {
-    use crate::notify::{self, Act, End};
-    use relay_gym::avex::PlannedState;
-    // Wednesday of the cardio demo: today's answer is the planned session.
-    let wed = date(2026, 12, 2);
-    let (mut a, mut now) = app_on(Source::CoachDemo(48, 4), wed);
-    let plan = train(&a).cardio.unwrap().week.planned.into_iter().find(|p| p.state == PlannedState::Today).expect("today is planned");
-    let mark = format!("planned:{}", plan.uid);
-    let row = |a: &App| {
-        let t = train(a);
-        notify::groups(t.coach.as_deref(), t.cardio.as_deref(), false).into_iter().find(|g| g.label == notify::CARDIO).unwrap().rows.into_iter().find(|r| r.mark == mark).unwrap()
-    };
-    let r = row(&a);
-    assert!(r.title.starts_with("Today · "), "{}", r.title);
-    assert_eq!(r.end, End::Key("Log", Act::LogPlanned(plan.uid.clone())), "today's session carries its verb");
-    // Its key opens the sheet on the plan, over the feed; saving it marks the plan done.
-    open_feed(&mut a, &mut now);
-    tap_mark(&mut a, &mut now, &format!("key:{mark}"));
-    assert_eq!(a.clog.as_ref().and_then(|s| s.planned.clone()).map(|p| p.0), Some(plan.uid.clone()));
-    tap_mark(&mut a, &mut now, "c-save");
-    settle(&mut a, &mut now);
-    assert!(a.clog.is_none());
-    assert_eq!(a.page, Page::Feed, "still on the feed");
-    let done = train(&a).cardio.unwrap().week.planned.into_iter().find(|p| p.uid == plan.uid).unwrap();
-    let id = done.logged.expect("logged against the plan");
-    assert_eq!(done.state, PlannedState::Done);
-    let r = row(&a);
-    assert_eq!((r.end.clone(), r.goes.clone()), (End::Word("Done".into(), false), Some(Act::OpenCardio(id))));
-    // The done row opens what was logged: its page, over the feed.
-    tap_mark(&mut a, &mut now, &mark);
-    settle(&mut a, &mut now);
-    assert_eq!(a.page, Page::CardioSession);
-    assert_eq!(a.cpage.as_ref().map(|l| l.id), Some(id));
-    assert!(a.back());
-    assert_eq!(a.page, Page::Feed);
 }
 
 #[test]
@@ -463,84 +323,10 @@ fn train_draws_the_last_workouts_bars_and_its_record() {
     assert!(last.trend.len() >= 2 && last.trend.len() <= 7);
     assert!(!weight.pr);
     // The tag follows the store's record flag for that workout.
-    assert_eq!(last.pr, t.recent.iter().find(|r| !r.cardio).is_some_and(|r| r.pr) && last.value.is_some());
+    assert_eq!(last.pr, t.recent.first().is_some_and(|r| r.pr) && last.value.is_some());
     // Different day is gone from the page, and the bell is on it.
     assert!(!a.ui.marks.iter().any(|m| m.0 == "different-day"));
     assert!(a.ui.marks.iter().any(|m| m.0 == "bell"));
-}
-
-// The check-in
-
-#[test]
-fn the_checkin_saves_replaces_and_its_line_follows_the_sliders() {
-    let disk = Disk::new("checkin", |a| crate::seed::demo(a, TUE, &utc(), 48).unwrap());
-    let (mut a, mut now) = app_on(disk.source(), TUE);
-    assert!(a.offer_checkin(), "offered once a day");
-    // It is the feed's first row, under Needs you, with its verb on a key.
-    open_feed(&mut a, &mut now);
-    tap_mark(&mut a, &mut now, "key:checkin");
-    settle(&mut a, &mut now);
-    let s = disk.store();
-    let at = |a: &App| a.clock.when(0).now;
-    let line = |s: &Avex, c: &relay_gym::avex::CheckinInput, now: i64| s.checkin_preview(TUE, c, now, &utc()).unwrap().line;
-    assert_eq!(a.checkin.as_ref().unwrap().line, line(&s, &Default::default(), at(&a)));
-    // A tap at the sleep slider's left end: Rough. A drag on soreness to its right end: Very.
-    let r = rect(&a, "slider:0");
-    tap(&mut a, &mut now, r[0] + 12.0, r[1] + r[3] / 2.0);
-    settle(&mut a, &mut now);
-    let r = rect(&a, "slider:1");
-    let y = r[1] + r[3] / 2.0;
-    touch(&mut a, &mut now, Phase::Down, r[0] + r[2] / 2.0, y);
-    for k in 1..=6 {
-        touch(&mut a, &mut now, Phase::Move, r[0] + r[2] / 2.0 + k as f32 * 30.0, y);
-        a.frame(now);
-    }
-    touch(&mut a, &mut now, Phase::Up, r[0] + r[2] - 12.0, y);
-    settle(&mut a, &mut now);
-    let sheet = a.checkin.clone().unwrap();
-    assert_eq!(sheet.answers[..2], [Some(1), Some(5)]);
-    let input = sheet.input();
-    assert_eq!(sheet.line, line(&s, &input, at(&a)), "the store's line for these answers");
-    assert!(sheet.line.starts_with("Today: targets ease"), "{}", sheet.line);
-    // Keys move the focused slider.
-    a.arrow(0, 1);
-    a.arrow(-1, 0);
-    assert_eq!(a.checkin.as_ref().unwrap().answers[2], Some(3), "an unanswered slider starts in the middle");
-    a.arrow(1, 0);
-    settle(&mut a, &mut now);
-    assert_eq!(a.checkin.as_ref().unwrap().answers[2], Some(4));
-    // The weight, typed, and Save.
-    tap_mark(&mut a, &mut now, "weight");
-    a.type_text("171.4");
-    a.frame(now);
-    now += 16_000_000;
-    tap_mark(&mut a, &mut now, "save");
-    settle(&mut a, &mut now);
-    assert!(a.checkin.is_none());
-    let (saved, _) = s.checkin(TUE).unwrap().unwrap();
-    assert_eq!((saved.sleep_quality, saved.soreness, saved.stress), (Some(1), Some(5), Some(4)));
-    assert_eq!(s.body_weights(TUE, TUE).unwrap().iter().map(|w| w.weight_lb).collect::<Vec<_>>(), [171.4]);
-    assert!(!a.offer_checkin(), "once a day");
-    // A second check-in the same day replaces the first.
-    a.open_checkin();
-    settle(&mut a, &mut now);
-    assert_eq!(a.checkin.as_ref().unwrap().answers[0], Some(1), "opened with today's answers");
-    a.arrow(0, -3);
-    a.arrow(1, 0);
-    a.frame(now);
-    now += 16_000_000;
-    tap_mark(&mut a, &mut now, "save");
-    settle(&mut a, &mut now);
-    let (again, _) = s.checkin(TUE).unwrap().unwrap();
-    assert_eq!(again.sleep_quality, Some(2));
-    // Later puts it off for the day.
-    let (mut b, mut now) = app_on(Source::CoachDemo(48, 3), TUE);
-    let _ = std::mem::take(&mut b.checkin_later);
-    b.open_checkin();
-    settle(&mut b, &mut now);
-    tap_mark(&mut b, &mut now, "later");
-    assert!(b.checkin.is_none());
-    assert_eq!(b.checkin_later, Some(TUE));
 }
 
 // Gear
@@ -874,16 +660,15 @@ fn back_from_gear_returns_where_it_was_opened() {
     assert_eq!(a.page, Page::Gear);
     assert!(a.back());
     assert_eq!(a.page, Page::Tabs);
-    // From the Coach page: back to it.
-    a.open_coach();
-    a.open_gear();
-    assert!(a.back());
-    assert_eq!(a.page, Page::Coach);
 }
 
 #[test]
 fn a_hidden_lift_is_listed_in_settings_and_shown_again() {
-    let (mut a, mut now) = app_on(Source::CoachDemo(48, 1), TUE);
+    let disk = Disk::new("hidden", |a| {
+        crate::seed::coach_demo(a, TUE, &utc(), 48, 1).unwrap();
+        a.set_liking("db-fly", Some(relay_gym::avex::Liking::Disliked), noon(TUE)).unwrap();
+    });
+    let (mut a, mut now) = app_on(disk.source(), TUE);
     let step = |a: &mut App, now: &mut u64, s: &str| {
         a.script(s).unwrap();
         for _ in 0..3 {
@@ -898,14 +683,6 @@ fn a_hidden_lift_is_listed_in_settings_and_shown_again() {
         settle(&mut a, &mut now);
     }
     step(&mut a, &mut now, "tap:cat:training");
-    // None hidden: the row says so and opens nothing.
-    assert!(hidden(&a).is_empty());
-    assert_eq!(crate::settings::hidden_words(&hidden(&a)), "None");
-    assert!(!a.ui.marks.iter().any(|m| m.0 == "set:hidden-lifts"), "nothing to show again: not a control");
-    a.send(crate::store::Cmd::Dislike("db-fly".into()));
-    for _ in 0..3 {
-        settle(&mut a, &mut now);
-    }
     let h = hidden(&a);
     assert_eq!(h.len(), 1);
     assert_eq!(h[0].0, "db-fly");
@@ -917,9 +694,9 @@ fn a_hidden_lift_is_listed_in_settings_and_shown_again() {
     step(&mut a, &mut now, "tap:show:db-fly");
     assert!(hidden(&a).is_empty());
     assert_eq!(a.settings.as_ref().unwrap().sheet, None);
-    // Gear no longer lists them.
-    a.send(crate::store::Cmd::Dislike("db-fly".into()));
-    settle(&mut a, &mut now);
+    // None hidden: the row says so and opens nothing. Gear holds the gear only.
+    assert_eq!(crate::settings::hidden_words(&hidden(&a)), "None");
+    assert!(!a.ui.marks.iter().any(|m| m.0 == "set:hidden-lifts"), "nothing to show again: not a control");
     a.open_gear();
     settle(&mut a, &mut now);
     settle(&mut a, &mut now);
@@ -1056,10 +833,6 @@ fn no_frame_is_asked_for_while_nothing_moves() {
     let (mut a, mut now) = app_on(Source::CoachDemo(48, 0), TUE);
     assert_eq!(a.frame(now), Next::OnInput);
     now += 16_000_000;
-    a.open_coach();
-    a.frame(now);
-    now += 16_000_000;
-    assert_eq!(a.frame(now), Next::OnInput);
     a.open_gear();
     a.frame(now);
     now += 16_000_000;

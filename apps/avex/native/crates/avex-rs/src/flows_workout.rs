@@ -233,8 +233,8 @@ fn the_weight_stepper_never_leaves_the_weights_owned() {
         .day
         .slots
         .iter()
-        .position(|s| s.exercise_id == "db-bench-press")
-        .expect("DB Bench Press is on Upper A");
+        .position(|s| s.exercise_id == DB)
+        .expect("DB Overhead Press is on Upper A");
     t.a.wk.snack = None;
     t.frame();
     t.press("upnext");
@@ -289,31 +289,6 @@ fn a_row_is_edited_in_place_and_swiped_away_with_undo() {
     assert_eq!(t.a.notice, None);
     let s = t.sets(0);
     assert_eq!((s.len(), s[0].reps), (1, 9));
-}
-
-#[test]
-fn the_reps_left_row_asks_after_the_last_set_and_lands_as_rpe() {
-    let mut t = T::lifting();
-    t.log();
-    t.log();
-    assert!(!t.has("effort:0"), "not before the lift's last set");
-    t.log();
-    assert!(t.has("effort:2"));
-    t.press("effort:2");
-    t.settle();
-    assert_eq!(t.sets(0)[2].rpe, Some(8.0));
-    assert!(!t.has("effort:2"), "gone once answered");
-}
-
-#[test]
-fn the_rpe_picker_sets_a_rows_chip() {
-    let mut t = T::lifting();
-    t.log();
-    t.press("rpe:0");
-    assert!(t.has("rpe=7.5"));
-    t.press("rpe=7.5");
-    t.settle();
-    assert_eq!(t.sets(0)[0].rpe, Some(7.5));
 }
 
 #[test]
@@ -505,7 +480,7 @@ fn the_screen_is_let_go_after_a_discard_and_after_a_finish() {
     t.settle();
     assert!(!ongoing(&t), "a discard lets it go");
     let mut t = T::lifting();
-    t.log_all(true);
+    t.log_all();
     t.press("FINISH WORKOUT →");
     t.settle();
     assert_eq!(t.a.page, Page::Summary);
@@ -632,7 +607,7 @@ impl T {
     }
 }
 
-const DB: &str = "db-bench-press";
+const DB: &str = "db-overhead-press";
 
 #[test]
 fn a_typed_weight_and_reps_are_logged() {
@@ -739,19 +714,9 @@ fn swap_for_today_then_every_week_and_the_refusal_after_a_set() {
     let mut t = T::lifting();
     let planned = t.w().day.slots[0].exercise_id.clone();
     t.press("swap");
-    let Some(crate::workout::Sheet::Swap {
-        picked: Some(pick),
-        every: false,
-        ..
-    }) = t.a.wk.sheet.clone()
-    else {
-        panic!("{:?}", t.a.wk.sheet)
-    };
-    assert_eq!(
-        pick,
-        t.w().swap_options[t.w().day.slots[0].slot_key.as_ref().unwrap()][0].id,
-        "the lead candidate is picked"
-    );
+    assert!(!t.has("swap-go"), "nothing is picked for him");
+    let pick = t.w().swap_options[t.w().day.slots[0].slot_key.as_ref().unwrap()][0].id;
+    t.press(&format!("cand:{pick}"));
     t.press("swap-go");
     t.settle();
     let s = &t.w().day.slots[0];
@@ -761,13 +726,14 @@ fn swap_for_today_then_every_week_and_the_refusal_after_a_set() {
             s.planned_exercise_id.as_str(),
             s.swapped_today
         ),
-        (pick.as_str(), planned.as_str(), true)
+        (pick, planned.as_str(), true)
     );
     // Every week: the name opens the picker too.
     t.press("name");
     assert!(t.a.wk.sheet.is_some());
     let other = t.w().swap_options[t.w().day.slots[0].slot_key.as_ref().unwrap()][0].id;
     t.press("Every week");
+    t.press(&format!("cand:{other}"));
     t.press("swap-go");
     t.settle();
     let s = &t.w().day.slots[0];
@@ -780,20 +746,10 @@ fn swap_for_today_then_every_week_and_the_refusal_after_a_set() {
         (other, other, false),
         "the program changed"
     );
-    // Kotlin's prompt after a swap for every week; Keep it changes nothing.
-    assert!(matches!(t.a.wk.dialog, Some(Dialog::Dislike { .. })));
-    t.press("Keep it");
-    assert_eq!(t.a.wk.dialog, None);
-    // Once the lift has a set, Kotlin's words and no sheet.
+    // Once the lift has a set, the picker is gone (the sets are that lift's); the two reasons stay.
     t.log();
-    t.a.wk.snack = None;
-    t.frame();
     t.press("swap");
-    assert!(t.a.wk.sheet.is_none());
-    assert_eq!(
-        t.a.wk.snack.as_ref().map(|s| s.text.as_str()),
-        Some(crate::workout::SWAP_AFTER_SETS)
-    );
+    assert!(t.has("swap-hurts") && t.has("swap-dislike") && !t.has("swap-go"));
 }
 
 #[test]
@@ -936,16 +892,11 @@ fn a_tap_outside_a_sheet_closes_it_and_reaches_nothing_under_it() {
 // the keyboard over a field.
 
 impl T {
-    /// Log every set of every lift (the effort row answered "2" on every lift but the first), and
-    /// stop at FINISH WORKOUT.
-    fn log_all(&mut self, rate: bool) {
+    /// Log every set of every lift, and stop at FINISH WORKOUT.
+    fn log_all(&mut self) {
         for _ in 0..60 {
             if self.has("FINISH WORKOUT →") {
                 break;
-            }
-            if rate && self.has("effort:2") && self.a.wk.shown != self.w().day.slots.first().map(|s| s.exercise_id.clone()) {
-                self.press("effort:2");
-                self.settle();
             }
             if self.has("MOVE TO NEXT →") {
                 self.press("MOVE TO NEXT →");
@@ -955,10 +906,6 @@ impl T {
             self.wait(150);
         }
         assert!(self.has("FINISH WORKOUT →"));
-        if rate && self.has("effort:2") {
-            self.press("effort:2");
-            self.settle();
-        }
     }
 
     fn summary(&self) -> &crate::summary::Summary {
@@ -1026,7 +973,7 @@ fn a_lift_never_done_charts_nothing_in_kotlins_words() {
 #[test]
 fn finishing_opens_the_summary_with_the_stores_totals_and_complete_lands_on_train() {
     let mut t = T::lifting();
-    t.log_all(true);
+    t.log_all();
     // What the day holds before the finish: the sets, their volume, and each muscle's sets.
     let slots = t.w().day.slots.clone();
     let all: Vec<LoggedSet> = slots.iter().flat_map(|s| s.logged.iter().flat_map(|l| l.sets.clone())).collect();
@@ -1079,40 +1026,9 @@ fn finishing_opens_the_summary_with_the_stores_totals_and_complete_lands_on_trai
 }
 
 #[test]
-fn the_effort_question_asks_only_for_the_unrated_lift_and_lands_as_rpe() {
-    let dir = scratch("effort");
-    let mut t = T::with(Link::spawn_with_export(Source::Demo(48), Some(dir.clone())), FRAME);
-    let k = t.a.train_key().unwrap();
-    t.a.key(k);
-    t.settle();
-    t.press("lift");
-    t.settle();
-    t.log_all(true);
-    let first = t.w().day.slots[0].name.clone();
-    t.press("FINISH WORKOUT →");
-    t.settle();
-    let s = t.summary().clone();
-    assert_eq!(s.unrated.iter().map(|u| u.0.clone()).collect::<Vec<_>>(), vec![first]);
-    // The question is one row until it is opened: its keys took the sheet's whole height.
-    assert!(t.has("sum-effort") && !t.has("sum-effort:1"));
-    t.press("sum-effort");
-    assert!(t.has("sum-effort:1"));
-    t.press("sum-effort:1");
-    t.settle();
-    assert_eq!(t.a.summary.as_ref().unwrap().picks.get(&s.unrated[0].1), Some(&1));
-    // The export was written again after the answer: the set carries RPE 9.
-    let text = std::fs::read_to_string(dir.join(crate::store::EXPORT_FILE)).unwrap();
-    let h = relay_gym::export::read(&text, crate::store::EXPORT_FILE, "2026-11-30T12:00:00Z").unwrap();
-    let last = h.sessions.last().unwrap();
-    let rated: Vec<Option<f64>> = last.exercises[0].sets.iter().map(|x| x.rpe).collect();
-    assert_eq!(rated.last().copied().flatten(), Some(9.0), "{rated:?}");
-    std::fs::remove_dir_all(dir).unwrap();
-}
-
-#[test]
 fn the_summary_does_not_close_on_a_swipe_a_tap_outside_or_back() {
     let mut t = T::lifting();
-    t.log_all(false);
+    t.log_all();
     t.press("FINISH WORKOUT →");
     t.settle();
     assert_eq!(t.a.page, Page::Summary);
@@ -1155,7 +1071,7 @@ fn video_hands_over_kotlins_search_for_a_stack_and_a_dumbbell_lift() {
                 "https://www.youtube.com/results?search_query={}%20cable%20machine%20exercise%20how%20to",
                 s0.name.replace(' ', "%20")
             ),
-            "https://www.youtube.com/results?search_query=DB%20Bench%20Press%20exercise%20how%20to".to_string(),
+            "https://www.youtube.com/results?search_query=DB%20Overhead%20Press%20exercise%20how%20to".to_string(),
         ]
     );
     // A folded row's key too.
@@ -1172,10 +1088,10 @@ fn back_to_restores_a_slot_swapped_for_every_week() {
     t.press("swap");
     assert!(!t.has("swap-back"), "nothing to go back to yet");
     t.press("Every week");
+    let pick = t.w().swap_options[t.w().day.slots[0].slot_key.as_ref().unwrap()][0].id;
+    t.press(&format!("cand:{pick}"));
     t.press("swap-go");
     t.settle();
-    assert!(matches!(t.a.wk.dialog, Some(Dialog::Dislike { .. })));
-    t.press("Keep it");
     assert_eq!(t.w().day.slots[0].original.as_deref(), Some(planned.as_str()));
     t.press("swap");
     assert!(t.has("swap-back"));
@@ -1186,18 +1102,49 @@ fn back_to_restores_a_slot_swapped_for_every_week() {
 }
 
 #[test]
-fn hide_on_the_dislike_prompt_dislikes_the_lift_swapped_out() {
+fn only_the_last_set_asks_for_every_clean_rep() {
     let mut t = T::lifting();
-    let planned = t.w().day.slots[0].exercise_id.clone();
-    let slot = t.w().day.slots[0].slot_key.clone().unwrap();
+    let sets = t.w().day.slots[0].sets;
+    for _ in 1..sets {
+        assert!(!t.has("all-out"), "not before the lift's last set");
+        t.log();
+        t.wait(150);
+    }
+    assert!(t.has("all-out"), "{:?}", t.names());
+    assert!(!t.names().iter().any(|n| n.starts_with("rpe") || n.starts_with("effort")), "no effort is asked for");
+}
+
+#[test]
+fn a_lift_that_hurts_is_replaced_in_the_plan_and_said() {
+    let mut t = T::lifting();
+    let (was, name) = (t.w().day.slots[0].exercise_id.clone(), t.w().day.slots[0].name.clone());
     t.press("swap");
-    t.press("Every week");
-    t.press("swap-go");
+    t.press("swap-hurts");
     t.settle();
-    t.press("Hide");
+    assert!(t.a.wk.sheet.is_none());
+    let s = t.w().day.slots[0].clone();
+    assert_ne!(s.exercise_id, was);
+    assert!(!s.locked, "the app's pick: its own to work on");
+    let said = t.a.wk.snack.as_ref().map(|s| s.text.clone()).unwrap_or_default();
+    assert!(said.contains(&format!("{name} is out of your plan. {} takes its place.", s.name)), "{said}");
+    // Asked back, it is his plan's lift again and no longer hidden from swaps.
+    t.press("swap");
+    t.press("swap-back");
     t.settle();
-    assert_eq!(t.a.wk.dialog, None);
-    assert!(!t.w().swap_options[&slot].iter().any(|d| d.id == planned), "a disliked lift is no swap");
+    assert_eq!(t.w().day.slots[0].exercise_id, was);
+}
+
+#[test]
+fn the_summary_says_what_comes_next_and_that_nothing_needs_him() {
+    let mut t = T::lifting();
+    t.log_all();
+    t.press("FINISH WORKOUT →");
+    t.settle();
+    let s = t.summary().clone();
+    assert_eq!(s.next.len(), 6, "each lift's target for next time: {:?}", s.next);
+    assert!(s.next.iter().all(|n| !n.1.is_empty()));
+    assert!(s.upcoming.as_deref().is_some_and(|u| u.starts_with("Lower A")), "{:?}", s.upcoming);
+    assert!(!s.again, "a full workout is not repeated");
 }
 
 #[test]
@@ -1215,7 +1162,7 @@ fn the_export_is_written_after_finishing_and_reads_back() {
     t.settle();
     t.press("lift");
     t.settle();
-    t.log_all(false);
+    t.log_all();
     t.press("FINISH WORKOUT →");
     t.settle();
     let path = dir.join(crate::store::EXPORT_FILE);

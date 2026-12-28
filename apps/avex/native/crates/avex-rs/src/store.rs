@@ -21,7 +21,6 @@ use relay_gym::avex::{
     NewRest, NoteTarget, RestEnd, SessionDetail, SetEdit, SwapScope, WarmupOff,
 };
 use relay_gym::library::MuscleGroup;
-use relay_gym::generator::{self, GenerationParams, Preferences};
 use relay_gym::rest::RestTimer;
 
 use crate::today::{self, Snapshot, State};
@@ -64,8 +63,6 @@ pub enum Cmd {
     Restore(i64),
     /// A set's RPE (6 to 10 in halves), or none.
     Rpe(i64, Option<f64>),
-    /// "How many more could you have done?" on a logged exercise.
-    RepsLeft(i64, u32),
     /// Skip or un-skip a lift: session, lift, slot.
     Skip(i64, String, Option<String>, bool),
     /// "Done with this exercise", or back.
@@ -106,10 +103,9 @@ pub enum Cmd {
     Finish(i64),
     /// "Back to <lift>": the slot swapped for every week takes back the plan's lift (session, slot).
     RestoreSlot(i64, String),
-    /// "Hide" on the post-swap prompt: the lift swapped out is disliked.
-    Dislike(String),
-    /// "Never ask" on the post-swap prompt.
-    NeverAskDislike,
+    /// "It hurts" / "I don't like it" on the swap sheet: the lift leaves the plan and the app picks
+    /// what takes its place (the open workout, slot, why). Answered with [`Reply::Said`].
+    Replace(i64, String, relay_gym::avex::Why),
     /// "Show again" on Settings' Hidden lifts: the lift is neither liked nor disliked.
     ShowAgain(String),
     /// Settings ▸ Training ▸ Holidays: set one, first and last day.
@@ -136,10 +132,6 @@ pub enum Cmd {
     UndoChange(i64),
     /// Put back a change just undone (the snackbar's key).
     RedoChange(i64),
-    /// Today's check-in, and a weigh-in with it.
-    Checkin(relay_gym::avex::CheckinInput, Option<f64>),
-    /// What these answers would do to today (answered with [`Reply::Preview`], the state untouched).
-    Preview(u64, relay_gym::avex::CheckinInput),
     /// "Bought them": the open advice change, or (none open) the pair of this size added.
     GearBought(Option<i64>, Option<f64>),
     /// "Not now" on the gear advice.
@@ -164,19 +156,6 @@ pub enum Cmd {
     PlanRestore(String),
     /// Gear: the pair at this weight is no longer owned.
     RemovePair(f64),
-    /// A page of the coach's record from this week back (answered with [`Reply::Record`]).
-    Record(Option<String>),
-    /// Log a cardio session (stage 5).
-    LogCardio(Box<relay_gym::avex::CardioInput>),
-    /// Change a logged cardio session.
-    EditCardio(i64, Box<relay_gym::avex::CardioInput>),
-    /// Delete a cardio session (softly; Undo is [`Cmd::RestoreCardio`]).
-    DeleteCardio(i64),
-    RestoreCardio(i64),
-    /// One cardio session for its sheet (answered with [`Reply::Cardio`], the state untouched).
-    OpenCardio(i64),
-    /// One cardio session's page with its type's other sessions ([`Reply::CardioPage`]).
-    CardioPage(i64),
     /// Profile's rows and the settings (answered with [`Reply::Profile`], the state untouched).
     Profile,
     /// One lift's page (answered with [`Reply::Lift`]).
@@ -231,9 +210,9 @@ impl Cmd {
     pub fn writes(&self) -> bool {
         !matches!(
             self,
-            Cmd::Load | Cmd::Export(_) | Cmd::EraseAll | Cmd::History(_) | Cmd::Session(_) | Cmd::Preview(..) | Cmd::Record(_) | Cmd::OpenCardio(_) | Cmd::Profile
+            Cmd::Load | Cmd::Export(_) | Cmd::EraseAll | Cmd::History(_) | Cmd::Session(_) | Cmd::Profile
                 | Cmd::Lift(_) | Cmd::HealthFront(_) | Cmd::Import(_) | Cmd::Stall(_) | Cmd::OpenLift(..) | Cmd::Timer(..)
-                | Cmd::Look(_) | Cmd::CardioPage(_) | Cmd::Shown(_) | Cmd::Plan
+                | Cmd::Look(_) | Cmd::Shown(_) | Cmd::Plan
         )
     }
 }
@@ -312,12 +291,6 @@ pub enum Reply {
     Imported(Box<ImportDone>, State),
     /// A coach command's words for the snackbar, and the state after it.
     Said(Said, State),
-    /// The check-in sheet's last line for the answers numbered `n`.
-    Preview(u64, String),
-    /// A page of the record, newest first, from the week asked for.
-    Record(Option<String>, Vec<relay_gym::avex::WeekReport>),
-    /// A cardio session for its sheet (`None`: gone).
-    Cardio(i64, Option<Box<relay_gym::cardio::CardioEntry>>),
     /// Profile's rows and settings.
     Profile(Box<crate::profile::ProfileData>),
     /// One lift's page (`None`: no such lift).
@@ -333,8 +306,6 @@ pub enum Reply {
     HealthAsk(String),
     /// The look as the store keeps it.
     Look(crate::appearance::Look),
-    /// A cardio session's page (`None`: gone).
-    CardioPage(i64, Option<Box<CardioPage>>),
     /// An export written: the file, the name to offer, its type.
     Exported(PathBuf, String, &'static str),
     /// Everything was erased (a copy kept first): the state after it.
@@ -347,21 +318,19 @@ pub enum ExportKind {
     /// A whole copy of the store, one SQLite file.
     Backup,
     Workouts,
-    Cardio,
     Body,
     /// `avex_export.json`, the training history Relay reads.
     Relay,
 }
 
 impl ExportKind {
-    pub const ALL: [ExportKind; 5] = [ExportKind::Backup, ExportKind::Workouts, ExportKind::Cardio, ExportKind::Body, ExportKind::Relay];
+    pub const ALL: [ExportKind; 4] = [ExportKind::Backup, ExportKind::Workouts, ExportKind::Body, ExportKind::Relay];
 
     /// The file's name on a day (`2026-12-04`) and its type.
     pub fn file(self, day: &str) -> (String, &'static str) {
         match self {
             ExportKind::Backup => (format!("avex-backup-{day}.db"), "application/vnd.sqlite3"),
             ExportKind::Workouts => (format!("avex-workouts-{day}.csv"), "text/csv"),
-            ExportKind::Cardio => (format!("avex-cardio-{day}.csv"), "text/csv"),
             ExportKind::Body => (format!("avex-body-{day}.csv"), "text/csv"),
             ExportKind::Relay => (format!("avex-history-{day}.json"), "application/json"),
         }
@@ -383,6 +352,8 @@ impl Reply {
 pub enum Said {
     /// Undone: the change's id, what it was, and whether it can be put back now.
     Undone { id: i64, what: String, redo: bool },
+    /// A lift was replaced: it, and what took its place (`None`: the day goes on without it).
+    Replaced(String, Option<String>),
     /// Put back after an undo.
     Redone(String),
     /// The store refused, in these words.
@@ -632,8 +603,6 @@ pub(crate) struct Worker {
 
 /// The export Relay's Avex pages read, in the data folder.
 pub const EXPORT_FILE: &str = "avex_export.json";
-/// Kotlin's `swapDislikePromptEnabled`.
-pub const DISLIKE_PROMPT_KEY: &str = "swap_dislike_prompt";
 /// Kotlin's `rest_timer_alert_enabled` (carried by the import): "false" silences the buzz and the
 /// "Rest done" notification at the rest's end; anything else, or nothing, leaves them on.
 pub const REST_ALERT_KEY: &str = "rest_timer_alert_enabled";
@@ -649,8 +618,8 @@ fn touches_history(a: &Avex, cmd: &Cmd) -> bool {
             .is_some_and(|w| w.exercises.iter().any(|e| e.sets.iter().any(|s| s.id == id)))
     };
     match cmd {
-        Cmd::Finish(_) | Cmd::LogCardio(_) | Cmd::EditCardio(..) | Cmd::DeleteCardio(_) | Cmd::RestoreCardio(_) | Cmd::HealthIn(_)
-            | Cmd::ClearData(relay_gym::avex::ClearKind::Workouts | relay_gym::avex::ClearKind::Cardio) => true,
+        Cmd::Finish(_) | Cmd::HealthIn(_)
+            | Cmd::ClearData(relay_gym::avex::ClearKind::Workouts) => true,
         Cmd::Rpe(id, _) | Cmd::Edit(id, _) | Cmd::Delete(id) | Cmd::Restore(id) => !live(*id),
         _ => false,
     }
@@ -689,7 +658,6 @@ fn write_one(a: &Avex, data: Option<&std::path::Path>, k: ExportKind, when: &Whe
     match k {
         ExportKind::Backup => a.copy_to(&to).map_err(e)?,
         ExportKind::Workouts => std::fs::write(&to, a.csv_workouts(&when.tz).map_err(e)?).map_err(fail)?,
-        ExportKind::Cardio => std::fs::write(&to, a.csv_cardio(&when.tz).map_err(e)?).map_err(fail)?,
         ExportKind::Body => std::fs::write(&to, a.csv_body().map_err(e)?).map_err(fail)?,
         ExportKind::Relay => {
             let at = jiff::Timestamp::from_millisecond(when.now).map(|t| t.to_string()).unwrap_or_default();
@@ -801,19 +769,6 @@ fn work(source: Source, export: Option<PathBuf>, rx: Receiver<Job>, ui: UiSlot, 
                     Ok(p) => Reply::Session(Box::new(p)),
                     Err(e) => Reply::Failed(e),
                 },
-                Cmd::Preview(k, input) => match a.checkin_preview(when.today, input, when.now, &when.tz) {
-                    Ok(p) => Reply::Preview(*k, p.line),
-                    Err(e) => Reply::Failed(e.to_string()),
-                },
-                Cmd::CardioPage(id) => match cardio_page(a, *id) {
-                    Ok(p) => Reply::CardioPage(*id, p.map(Box::new)),
-                    Err(e) => Reply::Failed(e),
-                },
-                Cmd::OpenCardio(id) => match a.cardio_entry(*id) {
-                    Ok(e) => Reply::Cardio(*id, Some(Box::new(e))),
-                    Err(relay_gym::avex::AvexError::NotFound(_)) => Reply::Cardio(*id, None),
-                    Err(e) => Reply::Failed(e.to_string()),
-                },
                 Cmd::Plan => match plan_data(a, &when) {
                     Ok(p) => Reply::Plan(Box::new(p)),
                     Err(e) => Reply::Failed(e),
@@ -841,10 +796,6 @@ fn work(source: Source, export: Option<PathBuf>, rx: Receiver<Job>, ui: UiSlot, 
                 Cmd::Look(set) => match look(a, set.as_ref(), when.now) {
                     Ok(l) => Reply::Look(l),
                     Err(e) => Reply::Failed(e),
-                },
-                Cmd::Record(from) => match a.coach_record(from.as_deref(), today::RECORD_PAGE) {
-                    Ok(r) => Reply::Record(from.clone(), r),
-                    Err(e) => Reply::Failed(e.to_string()),
                 },
                 Cmd::Export(k) => match write_one(a, export.as_deref(), *k, &when) {
                     Ok((path, name, mime)) => Reply::Exported(path, name, mime),
@@ -961,24 +912,6 @@ fn sync_job(a: &mut Avex, job: SyncJob, when: &When, export: Option<&std::path::
     }
 }
 
-/// One cardio session and every other of its type, for its page (`cardio_page.rs`).
-#[derive(Clone, Debug, PartialEq)]
-pub struct CardioPage {
-    pub entry: relay_gym::cardio::CardioEntry,
-    /// The type's other sessions, oldest first.
-    pub same: Vec<relay_gym::cardio::CardioEntry>,
-}
-
-fn cardio_page(a: &Avex, id: i64) -> Result<Option<CardioPage>, String> {
-    let entry = match a.cardio_entry(id) {
-        Ok(e) => e,
-        Err(relay_gym::avex::AvexError::NotFound(_)) => return Ok(None),
-        Err(e) => return Err(e.to_string()),
-    };
-    let same = a.cardio_between(i64::MIN, i64::MAX).map_err(|e| e.to_string())?.into_iter().filter(|x| x.kind == entry.kind && x.id != id).collect();
-    Ok(Some(CardioPage { entry, same }))
-}
-
 /// Keeps `set` (when given) in the settings under the Kotlin app's keys, then reads the look back.
 fn look(a: &mut Avex, set: Option<&crate::appearance::Look>, now: i64) -> Result<crate::appearance::Look, String> {
     if let Some(l) = set {
@@ -993,8 +926,8 @@ fn look(a: &mut Avex, set: Option<&crate::appearance::Look>, now: i64) -> Result
 
 fn apply(a: &mut Avex, wk: &mut Worker, cmd: &Cmd, when: &When) -> Result<(), String> {
     match cmd {
-        Cmd::Load | Cmd::History(_) | Cmd::Session(_) | Cmd::Import(_) | Cmd::Preview(..) | Cmd::Record(_) | Cmd::OpenCardio(_)
-        | Cmd::Profile | Cmd::Plan | Cmd::Lift(_) | Cmd::AddPhoto(..) | Cmd::HealthFront(_) | Cmd::Look(_) | Cmd::Export(_) | Cmd::EraseAll | Cmd::CardioPage(_) => Ok(()),
+        Cmd::Load | Cmd::History(_) | Cmd::Session(_) | Cmd::Import(_)
+        | Cmd::Profile | Cmd::Plan | Cmd::Lift(_) | Cmd::AddPhoto(..) | Cmd::HealthFront(_) | Cmd::Look(_) | Cmd::Export(_) | Cmd::EraseAll => Ok(()),
         Cmd::HealthIn(text) => {
             let rows = relay_gym::health::rows(&relay_gym::health::parse(text), &when.tz);
             a.apply_health(&rows, when.now).map(|_| ()).map_err(|e| format!("Health Connect's readings were not saved: {e}"))
@@ -1026,10 +959,6 @@ fn apply(a: &mut Avex, wk: &mut Worker, cmd: &Cmd, when: &When) -> Result<(), St
             .rebuild_program(*days, goal, exp, *minutes, *seed, when.now)
             .map(|_| ())
             .map_err(|e| format!("The program was not rebuilt: {}.", words(e))),
-        Cmd::LogCardio(c) => a.log_cardio(c, when.now).map(|_| ()).map_err(|e| format!("The session was not logged: {}", words(e))),
-        Cmd::EditCardio(id, c) => a.edit_cardio(*id, c, when.now).map_err(|e| format!("The session was not changed: {}", words(e))),
-        Cmd::DeleteCardio(id) => a.delete_cardio(*id, when.now).map_err(|e| format!("The session was not deleted: {}", words(e))),
-        Cmd::RestoreCardio(id) => a.restore_cardio(*id, when.now).map_err(|e| format!("The session did not come back: {}", words(e))),
         Cmd::Front if wk.no_coach => Ok(()),
         Cmd::Front => front(a, when),
         Cmd::UndoChange(id) => {
@@ -1047,13 +976,6 @@ fn apply(a: &mut Avex, wk: &mut Worker, cmd: &Cmd, when: &When) -> Result<(), St
             let what = a.coach_change(*id).map_err(|e| e.to_string())?.map(|c| crate::coach::row_title(&c)).unwrap_or_default();
             let done = a.redo_coach_change(*id, when.now, &when.tz).map_err(|e| format!("The change was not put back: {e}"))?;
             wk.said = Some(if done { Said::Redone(what) } else { Said::Refused(crate::coach::NOT_REDONE.replace("{}", &what)) });
-            Ok(())
-        }
-        Cmd::Checkin(input, weight) => {
-            a.log_checkin(when.today, input, when.now).map_err(|e| format!("The check-in was not saved: {e}"))?;
-            if let Some(lb) = weight {
-                a.log_body_weight(when.today, *lb, when.now).map_err(|e| format!("The weight was not saved: {e}"))?;
-            }
             Ok(())
         }
         Cmd::GearBought(change, size) => match (change, size) {
@@ -1149,10 +1071,6 @@ fn apply(a: &mut Avex, wk: &mut Worker, cmd: &Cmd, when: &When) -> Result<(), St
             .delete_set(*id, when.now)
             .map_err(|e| format!("The set was not deleted: {e}")),
         Cmd::Rpe(id, r) => a.set_rpe(*id, *r, when.now).map_err(|e| e.to_string()),
-        Cmd::RepsLeft(le, n) => a
-            .answer_reps_left(*le, *n, when.now)
-            .map(|_| ())
-            .map_err(|e| e.to_string()),
         Cmd::Skip(s, ex, slot, on) => a
             .skip_exercise(*s, ex, slot.as_deref(), *on, when.now)
             .map(|_| ())
@@ -1188,13 +1106,14 @@ fn apply(a: &mut Avex, wk: &mut Worker, cmd: &Cmd, when: &When) -> Result<(), St
         Cmd::RestoreSlot(s, slot) => a
             .restore_slot(Some(*s), slot, when.now)
             .map_err(|e| format!("The slot was not put back: {e}")),
-        Cmd::Dislike(ex) => a
-            .set_liking(ex, Some(relay_gym::avex::Liking::Disliked), when.now)
-            .map_err(|e| e.to_string()),
+        Cmd::Replace(s, slot, why) => {
+            let day = a.active_workout().map_err(words)?.filter(|w| w.session.id == *s).map(|w| w.session.day_key).unwrap_or_default();
+            let from = a.day_with_targets(&day).map_err(words)?.and_then(|d| d.slots.into_iter().find(|x| x.slot_key.as_deref() == Some(slot))).map(|x| x.name).unwrap_or_default();
+            let to = a.replace_lift(Some(*s), slot, *why, when.now).map_err(words)?;
+            wk.said = Some(Said::Replaced(from, to));
+            Ok(())
+        }
         Cmd::ShowAgain(ex) => a.set_liking(ex, None, when.now).map_err(|e| e.to_string()),
-        Cmd::NeverAskDislike => a
-            .set_setting(DISLIKE_PROMPT_KEY, "0", when.now)
-            .map_err(|e| e.to_string()),
         Cmd::Lesson(id, kind) => a.record_lesson(id, *kind, when.now).map(|_| ()).map_err(|e| e.to_string()),
         Cmd::FeedSeen => a
             .set_setting(FEED_SEEN_KEY, &when.now.to_string(), when.now)
@@ -1228,7 +1147,6 @@ pub fn profile_data(a: &Avex, data: Option<&std::path::Path>, when: &When) -> Re
         export_at,
         data_dir: data.map(|d| d.to_path_buf()),
         watch: a.watch_week(when.today, &when.tz).map_err(e)?,
-        cardio_days: cardio_days(a, when)?,
         holidays: a.holidays(when.today).map_err(e)?,
         breaks: a.holidays(jiff::civil::Date::MIN).map_err(e)?.iter().map(|h| (h.start, h.end)).collect(),
         hidden: hidden_named(a)?,
@@ -1254,22 +1172,6 @@ fn hidden_named(a: &Avex) -> Result<Vec<(String, String)>, String> {
     Ok(h)
 }
 
-/// Days with a cardio session (rest days left out), oldest first, each with its first session.
-fn cardio_days(a: &Avex, when: &When) -> Result<Vec<(jiff::civil::Date, i64)>, String> {
-    let mut out: Vec<(jiff::civil::Date, i64)> = Vec::new();
-    for c in a.cardio_between(i64::MIN, when.now.saturating_add(86_400_000)).map_err(|e| e.to_string())? {
-        if c.rest_reason.is_some() {
-            continue;
-        }
-        let Ok(t) = jiff::Timestamp::from_millisecond(c.date) else { continue };
-        let d = t.to_zoned(when.tz.clone()).date();
-        if out.last().is_none_or(|l| l.0 != d) {
-            out.push((d, c.id));
-        }
-    }
-    Ok(out)
-}
-
 /// A photo picked or taken: copied into the photos folder (`photos::bring_in`, which refuses a
 /// file that is not a JPEG or PNG), then its row with today's weigh-in when there is one.
 fn add_photo(a: &mut Avex, data: Option<&std::path::Path>, from: &std::path::Path, pose: &str, when: &When) -> Result<(), String> {
@@ -1287,32 +1189,8 @@ fn words(e: relay_gym::avex::AvexError) -> String {
     }
 }
 
-/// What the Cardio tab and Train's cardio read at `when` (stage 5).
-pub fn cardio_data(a: &Avex, when: &When) -> Result<today::CardioData, String> {
-    let e = |e: relay_gym::avex::AvexError| e.to_string();
-    let (now, tz) = (when.now, &when.tz);
-    let week = a.cardio_week(now, tz).map_err(e)?;
-    let mut progress = Vec::new();
-    for k in a.cardio_progress_kinds().map_err(e)? {
-        progress.push(a.cardio_progress(&k, now, tz).map_err(e)?);
-    }
-    let all = a.cardio_between(now - 120 * 86_400_000, now + 1).map_err(e)?;
-    let mut recent: Vec<relay_gym::cardio::CardioEntry> = all.iter().filter(|x| x.kind != "rest").cloned().collect();
-    recent.reverse();
-    recent.truncate(3);
-    Ok(today::CardioData {
-        now,
-        today: when.today,
-        week,
-        progress,
-        recent,
-        recent_types: relay_gym::cardio::recent_types(&all, 3),
-        weekly_minutes: relay_gym::cardio::weekly_minutes(&all, tz, when.today, 12),
-    })
-}
-
-/// The app came to the front: the zone, the watch, the week's pass, the deload's restore, in that
-/// order, each at the time passed in. Nothing runs without a program.
+/// The app came to the front: the zone, then everything the app does by itself
+/// (`Avex::catch_up`), at the time passed in. Nothing runs without a program.
 pub fn front(a: &mut Avex, when: &When) -> Result<(), String> {
     let e = |e: relay_gym::avex::AvexError| format!("The coach did not run: {e}");
     if a.program().map_err(e)?.is_none() {
@@ -1323,12 +1201,7 @@ pub fn front(a: &mut Avex, when: &When) -> Result<(), String> {
     {
         a.set_setting(relay_gym::avex::TIME_ZONE, name, when.now).map_err(e)?;
     }
-    a.watch_outcomes(when.now, &when.tz).map_err(e)?;
-    a.run_weekly_pass(when.now, &when.tz).map_err(e)?;
-    a.restore_deload(when.now, &when.tz).map_err(e)?;
-    // After the deload: one may have replaced the week's variant (relay-gym's skip.rs).
-    a.restore_week_skip(when.now, &when.tz).map_err(e)?;
-    Ok(())
+    a.catch_up(when.now, &when.tz).map_err(e)
 }
 
 /// What the coach's pages read at `when`.
@@ -1366,12 +1239,6 @@ pub fn coach_data(a: &Avex, when: &When) -> Result<today::CoachData, String> {
         advice: advice.filter(|_| quiet_until.is_none()),
         advice_change,
         quiet_until,
-        checkin: a.checkin(when.today).map_err(e)?.map(|c| c.0),
-        weight: a
-            .body_weights(when.today, when.today)
-            .map_err(e)?
-            .last()
-            .map(|w| w.weight_lb),
         tried,
         gear: a.gear().map_err(e)?,
         hidden: hidden_named(a)?,
@@ -1404,7 +1271,7 @@ fn import(
     };
     let done = crate::backup::run(a, from, &work, data, &opts, step)?;
     // A backup with no weekdays (the Kotlin app trained "next day up"): the week is read from when
-    // each day was trained, so the week strip, the calendar and the cardio plan have days to stand
+    // each day was trained, so the week strip, the calendar and the plan have days to stand
     // on from the first screen. Settings ▸ Training changes it.
     let week = crate::backup::week_from_history(a, &when.tz, when.now)?;
     let look = crate::appearance::KEYS.iter().any(|k| a.setting(k).ok().flatten().is_some_and(|v| !v.is_empty()));
@@ -1451,16 +1318,15 @@ pub fn history_page(a: &Avex, ask: &HistoryAsk, when: &When) -> Result<HistoryPa
     } else {
         None
     };
-    // The strip: every workout and cardio session of this month, whatever the lens.
+    // The strip: every workout of this month, whatever the lens.
     let heat = if ask.offset == 0 {
         let ms = |d: Date| crate::seed::at(d, jiff::civil::Time::midnight(), &when.tz);
         let (from, to) = crate::history::month_span(when.today);
         let span = a.week(ms(from), ms(to)).map_err(e)?;
         let lifted: Vec<Date> = span.sessions.iter().filter(|s| !s.is_untracked).map(|s| today::date_of(s.started_at, &when.tz)).collect();
-        let cardio: Vec<Date> = span.cardio.iter().filter(|c| c.kind != "rest").map(|c| today::date_of(c.date, &when.tz)).collect();
         let first = a.history_counts(&HistoryQuery::default()).map_err(e)?.first_at.map(|f| today::date_of(f, &when.tz));
         let breaks: Vec<(Date, Date)> = a.holidays(Date::MIN).map_err(e)?.iter().map(|h| (h.start, h.end)).collect();
-        Some(crate::history::heat(when.today, &lifted, &cardio, a.schedule().map_err(e)?.as_ref(), first, &breaks))
+        Some(crate::history::heat(when.today, &lifted, a.schedule().map_err(e)?.as_ref(), first, &breaks))
     } else {
         None
     };
@@ -1558,7 +1424,15 @@ fn finish(a: &mut Avex, wk: &mut Worker, s: i64, when: &When) -> Result<(), Stri
             previous_lb: earlier.first().copied(),
             best_lb: earlier.iter().copied().reduce(f64::max),
         };
-        wk.finished = Some(crate::summary::build(&day.day.name, &day, &fin, before));
+        let after = a.after_workout(s, when.now, &when.tz).map_err(|e| format!("The workout is saved, and the coach did not run: {e}"))?;
+        let mut sum = crate::summary::build(&day.day.name, &day, &fin, before);
+        sum.next = crate::summary::next_lines(&after, a.gear().map_err(e)?.plate_lb);
+        sum.did = after.changes.iter().map(crate::coach::row_title).collect();
+        sum.again = after.again;
+        sum.upcoming = next_day(a, when)?;
+        let (advice, quiet) = a.standing_gear_advice(when.now, &when.tz).map_err(e)?;
+        sum.needs = advice.filter(|_| quiet.is_none()).map(|a| crate::coach::advice_words(&a).0);
+        wk.finished = Some(sum);
     }
     Ok(())
 }
@@ -1657,32 +1531,24 @@ pub(crate) fn log(a: &mut Avex, wk: &mut Worker, set: &LogSet, when: &When) -> R
     Ok(logged)
 }
 
-/// The first run's program: the generator at its default goal, for a beginner, for as many days
-/// as weekdays chosen, with the store's gear; saved, then the weekdays as `schedule_weekly`.
-/// A beginner, because the first run asks nothing about experience and someone on a first plan
-/// most likely is one: less volume, no advanced lift, one change a week from the coach. Settings ›
-/// Training › Goal and experience changes it.
+/// The first run's program: the written week (`relay_gym::plans`) for as many days as weekdays
+/// chosen, for a beginner, with the weekdays as `schedule_weekly`.
 pub fn build(a: &mut Avex, days: &[bool; 7], seed: i64, now: i64) -> Result<(), String> {
-    let n = days.iter().filter(|d| **d).count();
-    if n == 0 {
-        return Err("Pick at least one day.".into());
-    }
-    let mut params = GenerationParams::new(n as i32);
-    params.experience = "beginner".into();
-    params.max_lifts = Some(relay_gym::avex::MAX_LIFTS_PER_DAY);
-    params.adapt = true;
-    let prefs = Preferences::default();
-    let gear = a.gear().map_err(|e| e.to_string())?;
-    let made = generator::generate(&params, &gear, &prefs, seed);
-    a.save_program(&params, &prefs, seed, &made, now)
-        .map_err(|e| format!("The plan was not saved: {e}"))?;
-    let keys: Vec<String> = made.iter().map(|d| d.key.clone()).collect();
-    let sched = today::schedule_from(days, &keys);
-    a.set_setting(today::SCHEDULE_KEY, &today::encode_schedule(&sched), now)
-        .map_err(|e| e.to_string())?;
-    a.set_setting(today::MODE_KEY, "weekday", now)
-        .map_err(|e| e.to_string())?;
-    Ok(())
+    a.rebuild_program(*days, "build_muscle", "beginner", None, seed, now).map_err(|e| format!("The plan was not saved: {}", words(e)))?;
+    a.set_setting(today::MODE_KEY, "weekday", now).map_err(|e| e.to_string())
+}
+
+/// The next training day after today and its name: "Lower A · tomorrow".
+fn next_day(a: &Avex, when: &When) -> Result<Option<String>, String> {
+    let e = |e: relay_gym::avex::AvexError| e.to_string();
+    let (Some(p), Some(week)) = (a.program().map_err(e)?, a.schedule().map_err(e)?) else { return Ok(None) };
+    let wd = today::weekday(when.today);
+    Ok((1..=7).find_map(|i| {
+        let k = &week[(wd + i) % 7];
+        let d = p.days.iter().find(|d| d.day_key == *k)?;
+        let on = when.today.checked_add(jiff::Span::new().days(i as i64)).ok();
+        Some(format!("{} · {}", d.name, crate::plan::when_words(on, when.today).to_lowercase()))
+    }))
 }
 
 /// Everything the pages read: Train's narrow reads (`week`, `recent_sessions`,
@@ -1776,7 +1642,6 @@ pub fn snapshot(
             a.day_names_of(&keys).map_err(e)?
         },
         coach: None,
-        cardio: None,
         academy: None,
         program,
         schedule,
@@ -1936,7 +1801,6 @@ fn workout(
                 .unwrap_or(relay_gym::rest::DEFAULT_REST_SECONDS)
         })
         .collect();
-    let prompt = today::Prompt::from_code(a.setting("effort_prompt").map_err(e)?.as_deref());
     let lifting = day.lifting;
     let mut swap_options = std::collections::HashMap::new();
     for sl in &day.slots {
@@ -1967,7 +1831,6 @@ fn workout(
             pr_bests.insert(sl.exercise_id.clone(), f);
         }
     }
-    let dislike_prompt = a.setting(DISLIKE_PROMPT_KEY).map_err(e)?.as_deref() != Some("0");
     let any_set = w.exercises.iter().any(|x| !x.sets.is_empty());
     let off = a.warmup_off(w.session.started_at).map_err(e)?;
     let easing = easing(a, w.session.started_at, tz).map_err(e)?;
@@ -1981,13 +1844,11 @@ fn workout(
         rest_exercise: last,
         next_rest,
         pr_bests: Box::new(pr_bests),
-        prompt,
         gear: gear.clone(),
         warmup_open: !lifting && !any_set && !off,
         journal: w.session.journal.clone(),
         swap_options: Box::new(swap_options),
         history: Box::new(history),
-        dislike_prompt,
         rest_alert: a.setting(REST_ALERT_KEY).map_err(e)?.as_deref() != Some("false"),
         easing,
         handoff: crate::shell::Handoff::default(),
@@ -2008,7 +1869,6 @@ fn read(a: &Avex, when: &When) -> Result<State, String> {
     let mut snap = snapshot(a, when.today, &when.tz, when.clocks())?;
     if snap.program.is_some() {
         snap.coach = Some(Box::new(coach_data(a, when)?));
-        snap.cardio = Some(Box::new(cardio_data(a, when)?));
         snap.academy = Some(Box::new(a.academy_reads(when.now, &when.tz).map_err(|e| e.to_string())?));
     }
     Ok(today::state(

@@ -96,6 +96,8 @@ impl Avex {
         let (id, _, day, _) = slot_of(&tx, slot_key, true)?;
         not_open(&tx, &day)?;
         tx.prepare_cached(&format!("UPDATE program_slot SET deleted = 0, {} WHERE id = ?1", stamp("?2")))?.execute(params![id, now])?;
+        let ex: String = tx.prepare_cached("SELECT exercise_id FROM program_slot WHERE id = ?1")?.query_row([id], |r| r.get(0))?;
+        super::workout::unhide(&tx, &ex, now)?;
         tx.commit()?;
         Ok(())
     }

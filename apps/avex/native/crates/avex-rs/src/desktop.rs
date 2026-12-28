@@ -1,16 +1,15 @@
 //! The desktop build: a phone-shaped window for working on Avex RS with the mouse, and a
 //! screenshot mode that needs no window (Relay Code's `desktop.rs`, trimmed).
 //!
-//! - `--shot out.png` draws one tab to a file, offscreen: `--tab train|cardio|academy|profile`
+//! - `--shot out.png` draws one tab to a file, offscreen: `--tab train|academy|profile`
 //!   (default train), `--scale N` pixels per unit (default 2), on a 390 × 868 unit phone. A shot
 //!   reads an empty store in memory (the first-run page) unless `--demo` or `--data` says otherwise,
 //!   and `--then` runs named steps before it is taken: `start` (Train's key), `back-app`, `wait:N`
 //!   (the clock moves N seconds), `all` (log every set of every lift), and the workout page's own
 //!   (`workout::script`): `lift`, `tick`, `fit`, `log`, `edit`, `rpe`, `upnext`, `restctl`, `skip`,
-//!   `next`, `top`, `back`, `finish`, `nosnack`, `endrest`, `effort:N`, `note`, `sessnote`, `swap`,
+//!   `next`, `top`, `back`, `finish`, `nosnack`, `endrest`, `note`, `sessnote`, `swap`,
 //!   `swap-week`, `hold`, `ramp`, `add`, `chart` (the strip's sheet), `video` (the link is printed,
-//!   never opened), `swap-week-first` (the lift swapped for every week, for "Back to"); `all-rated`
-//!   (as `all`, the effort row answered on every lift but the first), `build` (the first run's key),
+//!   never opened), `swap-week-first` (the lift swapped for every week, for "Back to"), `build` (the first run's key),
 //!   `feed` (the notifications feed behind Train's bell), `pick:PATH` (the file picker answered
 //!   with the backup ZIP at PATH: the first run's import, or Settings' after its confirm); typing: `field:ID` (`w`, `r`, `edit:w`, `edit:r`, `note`,
 //!   `session-note`, `search`, `ramp`) gives a field the keyboard, empty, `keys:TEXT` types into it
@@ -20,18 +19,13 @@
 //! - `--demo [SEED]`: a throwaway store in memory, seeded by `seed::demo` (default seed 48);
 //!   `--demo coach` and `--demo gear` seed `seed::coach_demo` (the coach's weekly passes run, its
 //!   changes on watch, held and put back; `gear` adds a standing gear advice). The coach's steps:
-//!   `coach`, `record`, `readings` (its page and lenses), `gear`, `checkin`, `slider:I=V`,
-//!   `tap:NAME` for any named control (`undo:ID`, `put-back`, `bought`, `not-now`, `unwell`, ...).
-//!   `--demo coach` does cardio too (stage 5); `--demo cardio-zero` is the same with none. Cardio's
-//!   steps: `tab:NAME` (a tab), `cardio-log` (the sheet, against today's plan when there is one),
-//!   `cardio-open:N` (the Nth session logged this week, newest first, on its page), and `tap:` on
-//!   its controls (`cardio-lens:progress`, `log-cardio`, `plan:WEEKDAY`, `c-type:more`,
-//!   `c-type:swim`, `c-min:45`, `c-details`, `c-save`, `c-delete`, `cardio-kind`, `kind:CODE`).
+//!   `gear`,
+//!   `tap:NAME` for any named control (`undo:ID`, `put-back`, `bought`, `not-now`, ...).
 //!   `--demo academy` is the coach's demo with the Academy part read (nine lessons, the course at
 //!   three of seven) and `--demo academy-zero` a fresh one (a week of history, no lesson read, no
 //!   coach change yet). The Academy's steps: `academy` (the tab), `lesson:ID` (a lesson open, a
 //!   retired id too), `tap:NAME` on its controls (`featured`, a row's `lesson:ID`,
-//!   `next`, `previous`, `figure-slider:N`, `lesson:ID` on the Coach page, `lesson:buy-heavier` on
+//!   `next`, `previous`, `figure-slider:N`, `lesson:buy-heavier` on
 //!   the Gear page), and `scroll:N`.
 //! - `--demo watch` (stage 9): `--demo profile` with five weeks of Health Connect readings brought
 //!   in through the same path the phone's are. `--sync STATE` (shots only) draws Settings' "Your server"
@@ -143,7 +137,6 @@ fn source(args: &[String], shot: bool) -> Result<Source, String> {
             Some("gear") => return Ok(Source::CoachDemo(48, 1)),
             Some("deload") => return Ok(Source::CoachDemo(48, 2)),
             Some("new") => return Ok(Source::CoachDemo(48, 3)),
-            Some("cardio-zero") => return Ok(Source::CoachDemo(48, 4)),
             Some("academy") => return Ok(Source::CoachDemo(48, 5)),
             Some("academy-zero") => return Ok(Source::CoachDemo(48, 6)),
             Some("profile") => return Ok(Source::CoachDemo(48, 7)),
@@ -207,7 +200,7 @@ fn import(args: &[String], dir: &Path, clock: &Clock) -> Result<(), String> {
 }
 
 const USAGE: &str = "avex-rs [--data <dir>] [--demo [seed]] [--today YYYY-MM-DD] [--import <backup.zip or its folder>]
-        [--shot <out.png> [--tab train|cardio|academy|profile] [--scale n] [--then start,lift,log,wait:36,...]]
+        [--shot <out.png> [--tab train|academy|profile] [--scale n] [--then start,lift,log,wait:36,...]]
 
 With no --shot it opens the window. --help prints this.";
 
@@ -245,7 +238,7 @@ fn check_args(args: &[String]) -> Result<bool, String> {
                 return Err(format!("{a} needs a value\n\n{USAGE}"));
             }
             i += 1;
-        } else if a == "--demo" && args.get(i + 1).is_some_and(|v| v.parse::<i64>().is_ok() || matches!(v.as_str(), "coach" | "gear" | "deload" | "new" | "cardio-zero" | "academy" | "academy-zero" | "profile" | "profile-zero" | "watch")) {
+        } else if a == "--demo" && args.get(i + 1).is_some_and(|v| v.parse::<i64>().is_ok() || matches!(v.as_str(), "coach" | "gear" | "deload" | "new" | "academy" | "academy-zero" | "profile" | "profile-zero" | "watch")) {
             i += 1;
         }
         i += 1;
@@ -366,7 +359,7 @@ fn shot(args: &[String], out: &str, clock: Clock, source: Source) -> Result<(), 
     }
     let name = arg(args, "--tab").unwrap_or_else(|| "train".into());
     let tab = Tab::parse(&name)
-        .ok_or_else(|| format!("unknown tab: {name} (train, cardio, academy, profile)"))?;
+        .ok_or_else(|| format!("unknown tab: {name} (train, academy, profile)"))?;
     let (w, h) = (
         (SHOT_W * scale).round() as u32,
         (SHOT_H * scale).round() as u32,
@@ -737,10 +730,6 @@ impl ApplicationHandler<()> for Windowed {
                     Key::Named(NamedKey::Enter) => app.enter(),
                     Key::Named(NamedKey::Backspace) => app.backspace(),
                     Key::Named(NamedKey::Space) => app.type_text(" "),
-                    Key::Named(NamedKey::ArrowLeft) => app.arrow(-1, 0),
-                    Key::Named(NamedKey::ArrowRight) => app.arrow(1, 0),
-                    Key::Named(NamedKey::ArrowUp) => app.arrow(0, -1),
-                    Key::Named(NamedKey::ArrowDown) => app.arrow(0, 1),
                     _ => {
                         if let Some(text) = &event.text {
                             app.type_text(text);

@@ -103,6 +103,7 @@ impl Avex {
         tx.prepare_cached(&format!(
             "UPDATE program_slot SET exercise_id = ?1, original_exercise_id = NULL, source = 'coach', locked = 0, {} WHERE id = ?2", stamp("?3")))?
             .execute(params![original, slot_id, now])?;
+        super::workout::unhide(&tx, &original, now)?;
         tx.commit()?;
         Ok(())
     }

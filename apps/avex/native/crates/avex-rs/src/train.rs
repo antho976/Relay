@@ -62,22 +62,18 @@ pub enum Act {
     History,
     /// The bell: the notifications feed.
     Feed,
-    /// "Log cardio" under a rest day's key: the log sheet.
-    LogCardio,
-    /// A cardio row of Recent: its sheet.
-    OpenCardio(i64),
     /// One of the two readings (0 the left): the list of what it can show.
     Reading(usize),
     /// The title: the day page, on this plan day.
     Plan(String),
 }
 
-/// "Log cardio"'s tap box under a rest day's key (the words centred in it).
-const OTHER_H: f32 = 42.0;
+/// The line under the key saying whether anything waits on him: its tap box.
+const STATUS_H: f32 = 42.0;
 
 /// Draw the page; returns the content's height and what was tapped. `waiting` is the count on the
-/// bell (`notify::waiting`).
-pub fn page(cx: &mut Ctx, d: &today::Train, notice: Option<&str>, waiting: usize) -> (f32, Option<Act>) {
+/// bell (`notify::waiting`), `status` the line under the key (`notify::status`).
+pub fn page(cx: &mut Ctx, d: &today::Train, notice: Option<&str>, waiting: usize, status: &str) -> (f32, Option<Act>) {
     let mut act = None;
     let mut col = Col::page(TOP);
 
@@ -126,14 +122,14 @@ pub fn page(cx: &mut Ctx, d: &today::Train, notice: Option<&str>, waiting: usize
     if tapped {
         act = Some(Act::Key(d.key.clone()));
     }
-    // A rest day offers cardio under its key (RS_SPEC 3.1).
-    if matches!(d.key, today::Key::Anyway(_)) && d.cardio.is_some() {
-        let y = col.take(OTHER_H);
-        let ws = ty::t_m().color(t::MUTED).center();
-        cx.c.text("Log cardio", col.x + col.w / 2.0, y + (OTHER_H - ws.lh()) / 2.0, ws);
-        cx.mark("train-log-cardio", col.x, y, col.w, OTHER_H);
-        if cx.tap(col.x, y, col.w, OTHER_H) {
-            act = Some(Act::LogCardio);
+    // Whether anything needs him, said once; a tap opens what it speaks of.
+    if !status.is_empty() {
+        let y = col.take(STATUS_H);
+        let ws = ty::b_m().color(if waiting > 0 { t::accent() } else { t::MUTED }).center();
+        cx.c.text(status, col.x + col.w / 2.0, y + (STATUS_H - ws.lh()) / 2.0, ws);
+        cx.mark("train-status", col.x, y, col.w, STATUS_H);
+        if cx.tap(col.x, y, col.w, STATUS_H) {
+            act = Some(Act::Feed);
         }
     }
     if let Some(n) = notice {
@@ -225,11 +221,11 @@ pub fn page(cx: &mut Ctx, d: &today::Train, notice: Option<&str>, waiting: usize
         let y0 = col.y;
         recent(cx, &mut col, r);
         let h = col.y - y0;
-        let name = if r.cardio { format!("recent-cardio:{}", r.session) } else { format!("recent:{}", r.session) };
+        let name = format!("recent:{}", r.session);
         kit::row_wash(cx, col.x, y0 - 8.0, col.w, h + 16.0);
         cx.mark(name, col.x, y0 - 8.0, col.w, h + 16.0);
         if cx.tap(col.x - t::PAD, y0 - 8.0, col.w + 2.0 * t::PAD, h + 16.0) {
-            act = Some(if r.cardio { Act::OpenCardio(r.session) } else { Act::Open(r.session) });
+            act = Some(Act::Open(r.session));
         }
     }
     (col.y + 24.0, act)
@@ -283,9 +279,6 @@ pub fn day_mark(c: &mut Canvas, x: f32, y: f32, mark: Mark) {
         Mark::Rest => c.icon("moon", x, y, 16.0, t::CAP),
         Mark::Holiday => c.icon("sun", x, y, 16.0, t::CAP),
         Mark::RestToday => c.icon("moon", x, y, 16.0, t::INK),
-        Mark::Cardio => c.icon_stroked("pulse", x, y, 18.0, t::accent(), 2.0),
-        Mark::CardioPlanned => c.icon("pulse", x, y, 18.0, t::CAP),
-        Mark::CardioToday => c.icon_stroked("pulse", x, y, 18.0, t::INK, 2.0),
     }
 }
 
@@ -373,20 +366,15 @@ fn bell(cx: &mut Ctx, x: f32, y: f32, waiting: usize) -> bool {
     cx.tap(x - 24.0, y - 24.0, 48.0, 48.0)
 }
 
-/// One recent workout: its figure (the half of the body it trained most, lit by its sets; the
-/// pulse on a cardio row), then its name (and PR) over the day and its note.
+/// One recent workout: its figure (the half of the body it trained most, lit by its
+/// sets), then its name (and PR) over the day and its note.
 fn recent(cx: &mut Ctx, col: &mut Col, r: &today::Recent) {
     let (name, note) = (ty::t_m(), ty::b_m().size_to(13.0).color(t::MUTED));
     let th = name.lh() + gap::RECENT_LINES + note.lh();
     let h = th.max(BADGE);
     let top = col.take(h);
     let by = top + (h - BADGE) / 2.0;
-    if r.cardio {
-        cx.c.rect(col.x, by, BADGE, BADGE, t::KEY_R, t::tile());
-        cx.c.icon("pulse", col.x + BADGE / 2.0, by + BADGE / 2.0, 22.0, t::MUTED);
-    } else {
-        crate::body::badge(cx, col.x, by, BADGE, &r.muscles);
-    }
+    crate::body::badge(cx, col.x, by, BADGE, &r.muscles);
     let x = col.x + BADGE + BADGE_GAP;
     let w = col.w - BADGE - BADGE_GAP;
     let ty0 = top + (h - th) / 2.0;

@@ -108,6 +108,13 @@ pub(crate) fn pref_of(conn: &Connection, exercise_id: &str) -> Result<Option<Exe
         })).optional()?)
 }
 
+/// A lift asked back into the plan is no longer one he hides ("It hurts", "I don't like it").
+pub(super) fn unhide(conn: &Connection, exercise_id: &str, now: i64) -> Result<()> {
+    conn.prepare_cached(&format!("UPDATE exercise_pref SET liking = NULL, {} WHERE exercise_id = ?1 AND liking = ?2", stamp("?3")))?
+        .execute(params![exercise_id, Liking::Disliked.code(), now])?;
+    Ok(())
+}
+
 /// Sets one column of a lift's `exercise_pref` row (uid `ex:<id>`), making the row if needed.
 fn set_pref(conn: &Connection, exercise_id: &str, col: &str, value: &dyn ToSql, now: i64) -> Result<()> {
     assert!(["rest_seconds", "liking", "pinned_note", "note"].contains(&col));

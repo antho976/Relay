@@ -215,7 +215,7 @@ fn allowed_the_readings_arrive_and_show_on_body_readings_and_settings() {
     let walks: i64 = rusqlite::Connection::open(d.0.join("avex.db")).unwrap()
         .query_row("SELECT COUNT(*) FROM cardio WHERE source = 'health_connect'", [], |r| r.get(0)).unwrap();
     assert_eq!(walks, 1);
-    // The coach's Readings lens: the four Health Connect readings live (no "no data").
+    // The four Health Connect readings reach the coach (no "no data").
     let c = t.a.coach_data().unwrap();
     for n in ["Sleep debt", "Resting heart rate", "Heart-rate variability", "Daily movement"] {
         let check = c.fatigue.checks.iter().find(|x| x.name.starts_with(n)).unwrap_or_else(|| panic!("{n}"));
@@ -223,11 +223,7 @@ fn allowed_the_readings_arrive_and_show_on_body_readings_and_settings() {
     }
     t.a.page = Page::Tabs;
     t.a.tab = Tab::Train;
-    t.a.open_coach();
     t.frame();
-    t.tap("lens:readings");
-    assert_eq!(t.a.coach.as_ref().unwrap().lens, crate::coach::Lens::Readings);
-    t.a.page = Page::Tabs;
     t.body();
     // The app to the front again within three hours: no second read.
     t.a.front();

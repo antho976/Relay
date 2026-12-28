@@ -115,7 +115,7 @@ pub(super) const BUY: Lesson = Lesson {
     blocks: &[
         P("The coach does not tell you to buy dumbbells because a number went up once. It waits until the ones you have stop being enough for several lifts, and then it names one size."),
         H("Effort decides, not the rep count"),
-        P("{Outgrown_words} reps taken to failure is not {outgrown_words} reps with three left. So every set is read as the reps it could have gone to: the reps you did plus the reps you had left. RPE 8 is two left, and a set to failure has none. A set with no effort logged counts as taken to failure, so the advice is never made from a guess."),
+        P("{Outgrown_words} reps taken to failure is not {outgrown_words} reps with three left. Your last set of each lift runs until the clean reps are gone, so its count is what you had, and the advice is never made from a guess."),
         H("When a lift has run out"),
         Bullets(&[
             "It is at your heaviest pair, or the last plate on the stack.",

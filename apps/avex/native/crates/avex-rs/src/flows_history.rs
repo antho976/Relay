@@ -168,18 +168,20 @@ fn history_counts_its_months_and_each_lens_narrows_it() {
     let mut t = T::demo();
     t.history();
     let h = t.h();
-    let all = q(HistoryKind::All, "");
+    let all = q(HistoryKind::Gym, "");
     assert_eq!(h.counts, store.history_counts(&all).unwrap());
     assert_eq!(h.months, store.history_months(&all, &TimeZone::UTC).unwrap());
     assert_eq!(
         crate::history::count_line(&h.counts, &TimeZone::UTC),
-        format!("{} workouts and 0 cardio sessions since Oct 2026", h.counts.workouts)
+        format!("{} workouts since Oct 2026", h.counts.workouts)
     );
     assert!(h.months.len() >= 2, "October and November: {:?}", h.months);
     assert_eq!(t.ids(), ids_of(&store.history_rows(&HistoryQuery { limit: 30, ..all.clone() }).unwrap()));
 
-    for (lens, kind) in [("lens:prs", HistoryKind::Records), ("lens:gym", HistoryKind::Gym), ("lens:cardio", HistoryKind::Cardio)] {
-        t.press(lens);
+    for (lens, kind) in [("lens:all", HistoryKind::Gym), ("lens:prs", HistoryKind::Records)] {
+        if t.h().kind != kind {
+            t.press(lens);
+        }
         assert_eq!(t.h().kind, kind);
         t.settle();
         let want = q(kind, "");
@@ -187,14 +189,11 @@ fn history_counts_its_months_and_each_lens_narrows_it() {
         assert_eq!(t.h().counts, store.history_counts(&want).unwrap(), "{lens}");
         assert_eq!(t.h().months, store.history_months(&want, &TimeZone::UTC).unwrap(), "{lens}");
     }
-    // Cardio is honest at zero: no rows, the count line at zero, the narrowed empty state.
-    assert!(t.h().rows.is_empty());
-    assert_eq!(crate::history::count_line(&t.h().counts, &TimeZone::UTC), "0 workouts and 0 cardio sessions");
     assert!(t.h().narrowed());
     assert!(t.h().rows.iter().all(|r| matches!(r, HistoryRow::Workout(w) if w.has_record)));
     t.press("lens:all");
     t.settle();
-    assert_eq!(t.h().kind, HistoryKind::All);
+    assert_eq!(t.h().kind, HistoryKind::Gym);
     assert_eq!(t.h().counts, store.history_counts(&all).unwrap());
 }
 
@@ -217,7 +216,7 @@ fn the_strip_is_the_stores_month_and_leaves_with_a_lens() {
     }
     assert_ne!(h[TUE.day() as usize - 1].heat, Heat::Missed, "today, not trained yet, is never a missed day");
     // A lens is about its rows: the strip goes, and comes back with All.
-    t.press("lens:gym");
+    t.press("lens:prs");
     t.settle();
     assert!(t.mark("heat").is_none());
     t.press("lens:all");
@@ -364,12 +363,12 @@ fn the_lenses_change_the_lift_rows_and_a_lift_opens_and_closes() {
     let plate = t.s().page.as_ref().unwrap().plate_lb;
     let x = &d.exercises[0];
     let mut seen = Vec::new();
-    for (tab, m) in [("metric:volume", Metric::Volume), ("metric:reps", Metric::Reps), ("metric:effort", Metric::Effort), ("metric:weight", Metric::Weight)] {
+    for (tab, m) in [("metric:volume", Metric::Volume), ("metric:reps", Metric::Reps), ("metric:weight", Metric::Weight)] {
         t.press(tab);
         assert_eq!(t.s().metric, m);
         seen.push(crate::session::lift_value(x, m, plate));
     }
-    assert_eq!(seen[3], crate::history::load_words(x.top_weight_lb.unwrap(), &x.logged.unit, plate));
+    assert_eq!(seen[2], crate::history::load_words(x.top_weight_lb.unwrap(), &x.logged.unit, plate));
     assert_eq!(seen[1], x.logged.sets.iter().map(|s| s.reps as i64).sum::<i64>().to_string());
     assert_eq!(seen[0], crate::session::grouped(x.volume_lb as i64));
     assert!(seen.iter().collect::<std::collections::HashSet<_>>().len() >= 3, "{seen:?}");
@@ -399,30 +398,6 @@ fn the_lenses_change_the_lift_rows_and_a_lift_opens_and_closes() {
     assert_eq!(p.exercise_id, x.logged.exercise_id);
     assert!(t.a.back());
     assert_eq!(t.a.page, Page::Session);
-}
-
-#[test]
-fn an_effort_set_from_the_page_lands_in_the_store_and_the_export() {
-    let dir = scratch("effort");
-    let mut t = T::with(Link::spawn_with_export(Source::Demo(48), Some(dir.clone())), TUE);
-    t.history();
-    let id = t.ids()[0];
-    t.press(&format!("row:{id}"));
-    t.settle();
-    let x = t.s().detail().unwrap().exercises[0].clone();
-    let set = crate::session::effort_set(&x).unwrap().clone();
-    t.press("effort-link:0");
-    assert!(t.s().effort_open.contains(&set.id));
-    t.press("effort:0");
-    t.settle();
-    let after = t.s().detail().unwrap().exercises[0].logged.sets.iter().find(|s| s.id == set.id).unwrap().rpe;
-    assert_eq!(after, Some(10.0), "the page read again");
-    let text = std::fs::read_to_string(dir.join(crate::store::EXPORT_FILE)).unwrap();
-    let h = relay_gym::export::read(&text, crate::store::EXPORT_FILE, "2026-12-01T12:00:00Z").unwrap();
-    let s = h.sessions.iter().max_by_key(|s| s.started_at).unwrap();
-    let rated: Vec<Option<f64>> = s.exercises[0].sets.iter().map(|x| x.rpe).collect();
-    assert_eq!(rated.last().copied().flatten(), Some(10.0), "{rated:?}");
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]

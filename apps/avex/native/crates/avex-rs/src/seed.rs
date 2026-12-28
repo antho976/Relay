@@ -5,7 +5,7 @@
 
 use jiff::civil::{Date, Time};
 use jiff::tz::TimeZone;
-use relay_gym::avex::{Avex, Load, LogSet, NoteTarget, SwapScope};
+use relay_gym::avex::{Avex, Load, LogSet, NoteTarget};
 use relay_gym::library::{self, ExerciseTag, ExerciseUnit};
 use relay_gym::rng::KotlinRandom;
 
@@ -32,7 +32,7 @@ pub fn demo(a: &mut Avex, today: Date, tz: &TimeZone, seed: u64) -> Result<(), S
 }
 
 /// How many weeks of workouts the coach's demo holds.
-pub const COACH_WEEKS: i64 = 8;
+pub const COACH_WEEKS: i64 = 5;
 
 /// The demo with the coach lived in: [`COACH_WEEKS`] weeks, the coach's own weekly pass run at
 /// 07:00 every Monday through the store's `run_weekly_pass` (this week's too), the first lift the
@@ -40,10 +40,11 @@ pub const COACH_WEEKS: i64 = 8;
 /// check-in this morning. Variant 1 has every dumbbell lift past 20 reps at 10 lb, so the gear
 /// advice stands as well; variant 2 is five weeks long, so today is in the block's deload week.
 pub fn coach_demo(a: &mut Avex, today: Date, tz: &TimeZone, seed: u64, variant: u8) -> Result<(), String> {
-    // Variant 2 starts the history five weeks back, so this week is the block's deload week.
+    // Variant 2 starts the history eight weeks back, so this week is the block's deload week.
     // Variant 3 has one week: under the baseline, the pass holds and says why.
     let weeks = match variant {
-        2 => 5,
+        2 => 8,
+        5 => 7,
         3 | 6 => 1,
         7 | 9 => PROFILE_WEEKS,
         _ => COACH_WEEKS,
@@ -108,7 +109,7 @@ pub fn watch_answer(today: Date, tz: &TimeZone, seed: u64) -> String {
 }
 
 /// Variant 7's history: long enough for every Progress window but "All".
-pub const PROFILE_WEEKS: i64 = 16;
+pub const PROFILE_WEEKS: i64 = 18;
 
 /// Variant 7: the owner's name, weigh-ins over 90 days drifting from 174.5 to 171.4, body fat,
 /// waist and muscle every ten days, and eighteen placeholder photos (generated plain images, never
@@ -147,7 +148,7 @@ fn body_and_photos(a: &mut Avex, today: Date, tz: &TimeZone, seed: u64) -> Resul
 
 /// Variant 5: the Academy part read (design 48's `academy--academy`): the course three of seven,
 /// nine lessons in all, the fourth opened.
-pub const ACADEMY_READ: [&str; 9] = [
+pub const ACADEMY_READ: [&str; 8] = [
     "training.getting_stronger",
     "training.effort",
     "training.volume",
@@ -156,7 +157,6 @@ pub const ACADEMY_READ: [&str; 9] = [
     "training.coming_back",
     "coach.how_it_decides",
     "coach.readiness",
-    "cardio.zone2",
 ];
 
 fn academy_progress(a: &mut Avex, at: i64) -> Result<(), String> {
@@ -177,7 +177,6 @@ fn lived_in(a: &mut Avex, today: Date, tz: &TimeZone, seed: u64, weeks: i64, coa
     a.set_setting("stack_plates", "16", made)
         .map_err(|e| e.to_string())?;
     crate::store::build(a, &DAYS, seed as i64, made)?;
-    owners_lifts(a, made)?;
     let program = a
         .program()
         .map_err(|e| e.to_string())?
@@ -334,45 +333,8 @@ fn lived_in(a: &mut Avex, today: Date, tz: &TimeZone, seed: u64, weeks: i64, coa
                     .map_err(|e| e.to_string())?;
             }
         }
-        // Stage 5: the coach's demo does cardio too (variant 4 is the zero: none at all).
-        if coach.is_some_and(|v| v != 4) {
-            cardio_day(a, d, today, first, tz)?;
-        }
         d = days(d, 1);
     }
-    Ok(())
-}
-
-/// A day's cardio in the coach's demo: a treadmill finisher after Monday's workout, a treadmill
-/// half hour on Wednesday that gets a little faster each week, a ride every other Saturday and a
-/// Sunday walk. A session this week on a day the coach planned cardio is logged against the plan.
-fn cardio_day(a: &mut Avex, d: Date, today: Date, first: Date, tz: &TimeZone) -> Result<(), String> {
-    use relay_gym::avex::CardioInput;
-    use relay_gym::cardio::mi_to_km;
-    let wd = crate::today::weekday(d);
-    let week = (d - first).get_days() as i64 / 7;
-    let input = |kind: &str, time: Time, min: i32, mi: f64, effort: &str| CardioInput {
-        date: at(d, time, tz), kind: kind.into(), duration_min: min, distance_km: Some(mi_to_km(mi)), effort: Some(effort.into()), ..Default::default()
-    };
-    let mut c = match wd {
-        0 => CardioInput { incline_pct: Some(2.0), ..input("treadmill", Time::constant(19, 40, 0, 0), 15, 15.0 * 60.0 / (643.0 - 5.0 * week as f64), "easy") },
-        2 => CardioInput { incline_pct: Some(1.0), ..input("treadmill", Time::constant(12, 30, 0, 0), 30, 30.0 * 60.0 / (640.0 - 5.0 * week as f64), "easy") },
-        5 if week % 2 == 1 => CardioInput { elevation_m: Some(120.0), ..input("cycle", Time::constant(10, 0, 0, 0), 45, 11.5 + 0.2 * week as f64, "moderate") },
-        6 => CardioInput {
-            note: (week % 3 == 0).then(|| "Park loop with the hill twice.".into()),
-            conditions: (week % 4 == 1).then(|| "cold,wind".into()),
-            ..input("walk", Time::constant(11, 0, 0, 0), 40, 2.1, "easy")
-        },
-        _ => return Ok(()),
-    };
-    let monday = days(today, -(crate::today::weekday(today) as i64));
-    if d >= monday {
-        let w = a.conditioning_week(c.date, tz).map_err(|e| e.to_string())?;
-        if w.days.get(wd).is_some_and(|p| p.cardio_minutes > 0) {
-            c.planned_uid = Some(relay_gym::avex::planned_uid(&w.week_id, wd));
-        }
-    }
-    a.log_cardio(&c, c.date).map_err(|e| format!("cardio on {d}: {e}"))?;
     Ok(())
 }
 
@@ -390,52 +352,18 @@ fn effort(r: &mut KotlinRandom) -> Option<f64> {
     (r.next_bits(3) != 0).then_some(RPE[pick])
 }
 
-/// The owner's Upper A (the references in `docs/rs-workout-ref`), with the load and reps of each
-/// set he logs there: every demo workout of the day logs these, so "last time" reads as his.
-pub const OWNER: [(&str, Load, &[i32]); 6] = [
-    ("mwm-seated-bench-press", Load::Plates(4.0), &[8, 8, 8]),
+/// Lifts he does (the references in `docs/rs-workout-ref`), with the load and reps of each set he
+/// logs: every demo workout with one of them logs these, so "last time" reads as his.
+pub const OWNER: [(&str, Load, &[i32]); 7] = [
+    ("mwm-seated-bench-press", Load::Plates(4.0), &[8, 8, 8, 8]),
+    (library::LOW_ROW, Load::Plates(4.0), &[10, 10, 9, 9]),
     (
         "mwm-wide-lat-pulldown",
         Load::Plates(5.0),
         &[10, 10, 10, 10],
     ),
-    ("db-bench-press", Load::Lb(20.0), &[13, 13, 13]),
-    ("db-row", Load::Lb(20.0), &[13, 13, 13]),
+    ("db-bench-press", Load::Lb(20.0), &[13, 13, 13, 12]),
+    ("db-row", Load::Lb(20.0), &[13, 13, 13, 12]),
     ("db-lateral-raise", Load::Lb(10.0), &[16, 16]),
     ("mwm-tricep-pushdown", Load::Plates(3.0), &[13, 13]),
 ];
-
-/// Put the owner's lifts on the program's first upper day, slot by slot, where a slot's muscle
-/// allows the swap (the store swaps only within a muscle). The day keeps the generator's sets and
-/// reps: the store has no write for those.
-fn owners_lifts(a: &mut Avex, now: i64) -> Result<(), String> {
-    let p = a
-        .program()
-        .map_err(|e| e.to_string())?
-        .ok_or("no program")?;
-    let Some(day) = p
-        .days
-        .iter()
-        .find(|d| d.name.starts_with("Upper"))
-        .or(p.days.first())
-    else {
-        return Ok(());
-    };
-    let mut taken: Vec<usize> = Vec::new();
-    for (id, _, _) in OWNER {
-        let Some(m) = library::by_id(id).map(|d| d.muscle) else {
-            continue;
-        };
-        let at = day.slots.iter().enumerate().position(|(k, sl)| {
-            !taken.contains(&k) && library::by_id(&sl.exercise_id).is_some_and(|d| d.muscle == m)
-        });
-        let Some(k) = at else { continue };
-        taken.push(k);
-        let sl = &day.slots[k];
-        if sl.exercise_id != id {
-            // Not every lift is a swap for every slot of its muscle; one refused stays as made.
-            let _ = a.swap(None, &sl.slot_key, id, SwapScope::EveryWeek, now);
-        }
-    }
-    Ok(())
-}

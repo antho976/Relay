@@ -28,6 +28,9 @@ pub enum Track {
 
 impl Track {
     pub const ALL: [Track; 4] = [Track::Training, Track::Coach, Track::Cardio, Track::Gear];
+    /// The tracks the app lists: cardio left it on 2026-12-28 (its lessons stay readable by id, so
+    /// what an old store or backup says was read still counts).
+    pub const SHOWN: [Track; 3] = [Track::Training, Track::Coach, Track::Gear];
     pub fn name(self) -> &'static str {
         match self {
             Track::Training => "Training",
@@ -254,6 +257,11 @@ pub struct Event {
 pub struct State {
     pub opened: bool,
     pub finished: bool,
+}
+
+/// The lessons the app lists ([`Track::SHOWN`]), in page order.
+pub fn shown() -> impl Iterator<Item = &'static Lesson> {
+    LESSONS.iter().filter(|l| Track::SHOWN.contains(&l.track))
 }
 
 /// Every lesson's state, in [`LESSONS`] order. Unknown ids are ignored; retired ones count toward

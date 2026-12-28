@@ -326,7 +326,7 @@ pub fn page(cx: &mut Ctx, l: &mut Local, today: jiff::civil::Date, tz: &jiff::tz
         let (ts, ls) = (ty::t_m().size_to(15.5), ty::b_m().size_to(13.0).color(t::MUTED));
         for c in calls.iter().take(4) {
             let word = crate::coach::outcome_word(c);
-            let ws = lab.right().color(if word == "Held" { t::accent() } else { t::CAP });
+            let ws = lab.right().color(if word == "Worked" { t::accent() } else { t::CAP });
             let ww = cx.c.text(&upper(word), X + W, y + (ts.lh() - lab.lh()) / 2.0, ws);
             let tw = W - ww - 12.0;
             // The lift's own page does not repeat its name: "Slower reps", not "DB Curl, slower reps".

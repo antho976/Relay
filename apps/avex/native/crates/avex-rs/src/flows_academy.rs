@@ -102,7 +102,7 @@ fn row_on_screen(a: &App) -> String {
 fn the_tab_opens_on_for_you_then_lists_every_track_with_its_lessons() {
     let (mut a, mut now) = on_academy(Source::CoachDemo(48, 5));
     let r = reads(&a);
-    assert_eq!(r.events.iter().filter(|e| e.kind == "completed").count(), 9);
+    assert_eq!(r.events.iter().filter(|e| e.kind == "completed").count(), 8);
     let d = Data { reads: Some(&r), coach: a.coach_data() };
     let fy = d.for_you();
     assert!(!fy.is_empty(), "the demo coach changed something this fortnight");
@@ -115,17 +115,17 @@ fn the_tab_opens_on_for_you_then_lists_every_track_with_its_lessons() {
     let feat = d.featured();
     assert_eq!(feat[0].id, fy[0].lesson.id);
     assert!(feat.len() <= academy::FEATURE_CAP && feat.len() > 1);
-    // New: pointed to and never opened. The badge counts them.
+    // New: pointed to and never opened.
     let fresh = d.fresh();
     assert!(!fresh.is_empty());
     for l in &fresh {
         assert!(fy.iter().any(|f| f.lesson.id == l.id) && !ac::state_of(l.id, &r.events).opened, "{}", l.id);
     }
-    assert_eq!(academy::badge(d), fresh.len());
-    // Every lesson has its row, under its track.
+    // Every lesson has its row, under its track, and cardio's are off the page.
+    assert!(!marks(&a).iter().any(|m| m.contains("cardio.")));
     let m = marks(&a);
     assert!(m.contains(&"featured".to_string()), "{m:?}");
-    for l in &ac::LESSONS {
+    for l in ac::shown() {
         assert!(m.contains(&format!("lesson:{}", l.id)), "{}", l.id);
     }
     // The opening block opens its lesson, marked opened through the store, and it is new no
@@ -139,7 +139,7 @@ fn the_tab_opens_on_for_you_then_lists_every_track_with_its_lessons() {
     let r = reads(&a);
     assert!(ac::state_of(first, &r.events).opened);
     let d = Data { reads: Some(&r), coach: a.coach_data() };
-    assert_eq!(academy::badge(d), fresh.len() - usize::from(was_fresh));
+    assert_eq!(d.fresh().len(), fresh.len() - usize::from(was_fresh));
     assert!(a.back());
     assert_eq!((a.page, a.tab), (Page::Tabs, Tab::Academy));
     // A row opens its own lesson.
@@ -156,13 +156,12 @@ fn a_fresh_academy_opens_on_the_first_lessons_and_has_nothing_new() {
     assert!(r.events.is_empty());
     let d = Data { reads: Some(&r), coach: a.coach_data() };
     assert!(d.fresh().is_empty());
-    assert_eq!(academy::badge(d), 0);
     let ids: Vec<&str> = d.featured().iter().map(|l| l.id).collect();
     let first4: Vec<&str> = ac::LESSONS.iter().take(4).map(|l| l.id).collect();
     assert_eq!(ids, first4, "unopened, in page order");
     let m = marks(&a);
     assert!(m.contains(&"featured".to_string()));
-    assert_eq!(m.iter().filter(|k| k.starts_with("lesson:")).count(), ac::LESSONS.len());
+    assert_eq!(m.iter().filter(|k| k.starts_with("lesson:")).count(), ac::shown().count());
 }
 
 #[test]
@@ -214,21 +213,6 @@ fn a_lesson_is_finished_when_its_end_is_on_screen_and_only_once() {
 }
 
 #[test]
-fn the_coach_pages_change_rows_link_their_lessons_and_back_returns_there() {
-    let (mut a, mut now) = app_on(Source::CoachDemo(48, 5));
-    a.open_coach();
-    frame(&mut a, &mut now);
-    let rows = crate::coach::week_rows(a.coach_data().unwrap()).into_iter().cloned().collect::<Vec<_>>();
-    let c = rows.first().expect("the demo's week has a change");
-    let want = crate::coach::lesson_of(c).expect("its lesson").id;
-    tap_mark(&mut a, &mut now, &format!("lesson:{}", c.id));
-    assert_eq!(a.page, Page::Lesson);
-    assert_eq!(a.lesson.as_ref().map(|r| (r.id, r.from)), Some((want, From::Coach)));
-    assert!(a.back());
-    assert_eq!(a.page, Page::Coach);
-}
-
-#[test]
 fn the_gear_pages_advice_links_when_to_buy_heavier() {
     let (mut a, mut now) = app_on(Source::CoachDemo(48, 1));
     a.open_gear();
@@ -266,7 +250,6 @@ fn your_numbers_at_zero_say_so_and_with_history_show_the_owners_sets() {
     let light = academy::numbers(ac::GEAR_LIGHT, d, &rules).unwrap();
     assert_eq!(light.rows.len(), 1, "{light:?}");
     assert!(light.rows[0].1.contains(" lb × "), "{light:?}");
-    assert!(!academy::numbers("training.effort", d, &rules).unwrap().rows.is_empty());
     assert!(!academy::numbers("training.volume", d, &rules).unwrap().rows.is_empty());
     assert!(!academy::numbers("coach.blocks", d, &rules).unwrap().rows.is_empty());
     let fixed = academy::numbers(ac::GEAR_FIXED, d, &rules).unwrap();

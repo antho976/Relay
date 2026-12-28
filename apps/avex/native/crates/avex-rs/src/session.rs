@@ -1,12 +1,11 @@
 //! One finished workout's page (RS_SPEC 3.2), ported from the Kotlin `SessionDetailScreen`
 //! (2026-10-21 "Open panel" design): the markers, the name with its PR tag and the body map, the
 //! date and duration, the note, the figures with their arrows against the last workout of the same
-//! day, heart rate (or the line that says the watch fills it), the four lenses with Bars / Line,
-//! and each lift as a row that opens in place: its readings, note, per-set chart, sets, the late
-//! effort keys and ALL-TIME TREND (the lift's page, `lift.rs`).
+//! day, heart rate (or the line that says the watch fills it), the three lenses with Bars / Line,
+//! and each lift as a row that opens in place: its readings, note, per-set chart, sets
+//! and ALL-TIME TREND (the lift's page, `lift.rs`).
 //!
-//! Read-only apart from effort, as Kotlin: an opened lift's last working set takes or changes its
-//! RPE ("Add effort" / "Change effort", the five reps-left keys), and the page is read again. The
+//! Read-only. The
 //! share key is left out (share cards are out, RS_SPEC 9). Every read goes through the worker.
 
 use std::collections::HashMap;
@@ -24,24 +23,22 @@ use crate::theme as t;
 use crate::today;
 use crate::ui::Scroll;
 
-/// The four lenses (Kotlin `SessionMetric`; RPE reads "Effort").
+/// The lenses (Kotlin `SessionMetric`, without its Effort: nothing asks for it since 2026-12-28).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Metric {
     #[default]
     Weight,
     Volume,
     Reps,
-    Effort,
 }
 
 impl Metric {
-    pub const ALL: [Metric; 4] = [Metric::Weight, Metric::Volume, Metric::Reps, Metric::Effort];
+    pub const ALL: [Metric; 3] = [Metric::Weight, Metric::Volume, Metric::Reps];
     pub fn word(self) -> &'static str {
         match self {
             Metric::Weight => "Weight",
             Metric::Volume => "Volume",
             Metric::Reps => "Reps",
-            Metric::Effort => "Effort",
         }
     }
     /// Kotlin `metricHeading`.
@@ -50,7 +47,6 @@ impl Metric {
             Metric::Weight => "Top weight per exercise",
             Metric::Volume => "Volume per exercise · lb",
             Metric::Reps => "Reps per exercise",
-            Metric::Effort => "Effort per exercise · avg RPE",
         }
     }
 }
@@ -71,11 +67,9 @@ pub struct Local {
     pub page: Option<SessionPage>,
     pub metric: Metric,
     /// Line (true) or Bars, per lens.
-    pub line: [bool; 4],
+    pub line: [bool; 3],
     /// Lifts opened or closed by a tap, by name (the first is open until it is closed).
     pub open: HashMap<String, bool>,
-    /// The late effort keys shown, by set id.
-    pub effort_open: Vec<i64>,
     /// The chart sheet of this lift (library id) is open.
     pub sheet: Option<String>,
     pub scroll: Scroll,
@@ -88,9 +82,8 @@ impl Local {
             from,
             page: None,
             metric: Metric::Weight,
-            line: [false; 4],
+            line: [false; 3],
             open: HashMap::new(),
-            effort_open: Vec::new(),
             sheet: None,
             scroll: Scroll::default(),
         }
@@ -235,7 +228,6 @@ pub fn lift_value(x: &ExerciseDetail, m: Metric, plate_lb: f64) -> String {
         },
         Metric::Volume => grouped(x.volume_lb as i64),
         Metric::Reps => total_reps(x).to_string(),
-        Metric::Effort => avg_rpe(x).map_or("0".into(), |r| format!("{r:.1}")),
     }
 }
 
@@ -245,7 +237,6 @@ pub fn lift_metric(x: &ExerciseDetail, m: Metric) -> f64 {
         Metric::Weight => x.top_weight_lb.unwrap_or(0.0),
         Metric::Volume => x.volume_lb,
         Metric::Reps => total_reps(x) as f64,
-        Metric::Effort => avg_rpe(x).unwrap_or(0.0),
     }
 }
 
@@ -299,7 +290,7 @@ pub fn top_set_change(x: &ExerciseDetail, plate_lb: f64) -> Option<(String, bool
 }
 
 /// The opened lift's readings, each with whether it is in ink (else muted) or the accent.
-pub fn readings(x: &ExerciseDetail, m: Metric, plate_lb: f64) -> Vec<(String, crate::draw::Rgba)> {
+pub fn readings(x: &ExerciseDetail, plate_lb: f64) -> Vec<(String, crate::draw::Rgba)> {
     let mut v = Vec::new();
     if let Some(e) = x.e1rm_lb {
         v.push((
@@ -314,7 +305,7 @@ pub fn readings(x: &ExerciseDetail, m: Metric, plate_lb: f64) -> Vec<(String, cr
         v.push((s, if moved { t::INK } else { t::MUTED }));
     }
     if let Some(r) = avg_rpe(x) {
-        v.push((format!("Effort {}", rpe_label((r * 10.0).round() / 10.0)), if m == Metric::Effort { t::INK } else { t::MUTED }));
+        v.push((format!("Effort {}", rpe_label((r * 10.0).round() / 10.0)), t::MUTED));
     }
     if let Some(d) = &x.logged.difficulty {
         v.push((format!("Felt {}", d.to_lowercase().replace('_', " ")), t::MUTED));
@@ -329,22 +320,16 @@ pub fn set_values(x: &ExerciseDetail, m: Metric, plate_lb: f64) -> Vec<(usize, f
         .sets
         .iter()
         .enumerate()
-        .filter_map(|(i, s)| {
+        .map(|(i, s)| {
             let v = match m {
-                Metric::Effort => s.rpe?,
                 Metric::Weight if stack(x) => s.weight_lb.unwrap_or(0.0) / plate_lb,
                 Metric::Weight => s.weight_lb.unwrap_or(0.0),
                 Metric::Volume => relay_gym::units::set_volume_lb(s.weight_lb, s.reps, s.duration_seconds),
                 Metric::Reps => s.reps as f64,
             };
-            Some((i + 1, v))
+            (i + 1, v)
         })
         .collect()
-}
-
-/// The set a late effort goes on: the last working set (Kotlin `lastOrNull { isWorking }`).
-pub fn effort_set(x: &ExerciseDetail) -> Option<&LoggedSet> {
-    x.logged.sets.iter().rev().find(|s| s.set_type.as_deref() != Some("warmup") && s.id > 0)
 }
 
 /// Kotlin `minuteTicks`: every 10 minutes (15, 30 on a long workout), ending on the last.
@@ -618,7 +603,7 @@ fn body(cx: &mut Ctx, l: &mut Local, p: &SessionPage, x: &ExerciseDetail, i: usi
     // The readings, wrapping as a flow row (18 across, 6 down).
     let mut rx = X;
     let mut first = true;
-    for (words, col) in readings(x, l.metric, p.plate_lb) {
+    for (words, col) in readings(x, p.plate_lb) {
         let words = words.to_uppercase();
         let ww = cx.c.measure(&words, xs);
         if !first && rx + ww > X + W {
@@ -680,54 +665,6 @@ fn body(cx: &mut Ctx, l: &mut Local, p: &SessionPage, x: &ExerciseDetail, i: usi
         y += fs.lh();
     }
     y += 10.0;
-    // Effort, added after the fact, on the last working set.
-    if let Some(s) = effort_set(x) {
-        let shown = l.effort_open.contains(&s.id);
-        let ls = ty::mono_s();
-        let words = if s.rpe.is_some() { "CHANGE EFFORT" } else { "ADD EFFORT" };
-        let ww = cx.c.measure(words, ls);
-        let ry = y + 12.0;
-        cx.c.text(words, X, ry, ls);
-        cx.c.icon(if shown { "chevron-up" } else { "chevron-down" }, X + ww + 2.0 + 7.0, ry + ls.lh() / 2.0, 14.0, t::MUTED);
-        cx.mark(format!("effort-link:{i}"), X, y, ww + 24.0, ls.lh() + 24.0);
-        if cx.tap(X, y, ww + 24.0, ls.lh() + 24.0) {
-            if shown {
-                l.effort_open.retain(|e| *e != s.id);
-            } else {
-                l.effort_open.push(s.id);
-            }
-        }
-        y += ls.lh().max(24.0) + 24.0;
-        if let Some(rv) = crate::kit::reveal(cx, &format!("effort-open:{}", s.id), shown, y) {
-            y += 8.0;
-            let n = x.logged.sets.iter().position(|z| z.id == s.id).map_or(0, |k| k + 1);
-            let bs = ty::body_s();
-            y += cx.c.para(&format!("Set {n}: how many more could you have done?"), X, y, W, bs, 2) + 8.0;
-            let picked = s.rpe.map(|r| ((10.0 - r).round() as i64).clamp(0, 4));
-            let cw = (W - 2.0 * 4.0) / 5.0;
-            for k in 0..5i64 {
-                let bx = X + k as f32 * (cw + 2.0);
-                let on = picked == Some(k);
-                let r = if k == 0 || k == 4 { t::TILE_R } else { 0.0 };
-                if on {
-                    cx.c.rect(bx, y, cw, 48.0, t::TILE_R, t::accent().mix(t::tile(), 0.82));
-                    cx.c.outline(bx, y, cw, 48.0, t::TILE_R, 1.0, t::accent());
-                } else {
-                    cx.c.rect(bx, y, cw, 48.0, r, t::tile());
-                }
-                let words = if k == 4 { "4+".to_string() } else { k.to_string() };
-                let ts = crate::draw::Text::new(16.0, if on { t::INK } else { t::MUTED }).medium().line(22.0 / 16.0).center();
-                cx.c.text(&words, bx + cw / 2.0, y + (48.0 - ts.lh()) / 2.0, ts);
-                cx.mark(format!("effort:{k}"), bx, y, cw, 48.0);
-                if cx.tap(bx, y, cw, 48.0) {
-                    out.cmds.push(Cmd::Rpe(s.id, Some((10 - k) as f64)));
-                    out.cmds.push(Cmd::Session(l.id));
-                }
-            }
-            y += 48.0 + 10.0;
-            y = crate::kit::reveal_end(cx, rv, y);
-        }
-    }
     // ALL-TIME TREND ›: the lift's page (stage 7; the chart sheet before it).
     y += 2.0;
     let ls = ty::mono_s();

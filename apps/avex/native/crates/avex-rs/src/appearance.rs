@@ -208,8 +208,8 @@ fn preview(cx: &mut Ctx, pv: &Preview, y0: f32) -> f32 {
         ("T", Mark::Today),
         ("W", Mark::Rest),
         ("T", Mark::Planned),
-        ("F", Mark::Cardio),
-        ("S", Mark::Planned),
+        ("F", Mark::Planned),
+        ("S", Mark::Rest),
         ("S", Mark::Rest),
     ];
     let week = pv.week.unwrap_or(&SAMPLE);
@@ -217,7 +217,7 @@ fn preview(cx: &mut Ctx, pv: &Preview, y0: f32) -> f32 {
     let step = (w - crate::train::DAY_W) / 6.0;
     for (i, (l, mark)) in week.iter().enumerate() {
         let mx = x + crate::train::DAY_W / 2.0 + i as f32 * step;
-        let today = matches!(mark, Mark::Today | Mark::RestToday | Mark::CardioToday);
+        let today = matches!(mark, Mark::Today | Mark::RestToday);
         cx.c.text(l, mx, y, letter.color(if today { t::INK } else { t::CAP }).center());
         crate::train::day_mark(cx.c, mx, my + crate::train::MARK_BOX / 2.0, *mark);
     }
