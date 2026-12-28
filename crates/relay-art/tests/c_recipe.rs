@@ -399,6 +399,18 @@ g = Figure("SK_G")
 g.bone("pelvis", at=(0, 0, 1)).bone("head", "pelvis", at=(0, 0, 1.2)).bone("hand_l", "pelvis", at=(.5, 0, 1)).bone("foot_l", "pelvis", at=(.1, 0, .1)).plate("backplate", "Bronze")
 w = Figure("SK_W").gun("revolver").socket("grip_z", "gun").armor(["vambrace", "gauntlet"], "Steel")
 "#;
+/// What a call needs before it: all of it before each took most of the time.
+fn before(line: &str) -> String {
+    let on = |all: &[&str]| all.iter().any(|x| line.starts_with(x));
+    let mut out = if on(&["f.", "g.", "w.", "Figure", "forge.hold", "forge.rig", "tex.suit(g"]) { FIGURES.to_string() } else { String::new() };
+    if on(&["h.", "c.", "tex.body(h", "tex.body(on=h"]) || line.contains("=h") || line.contains("(h,") || line.contains(", h") { out += "h = Figure(\"SK_H\").human()\n" }
+    if on(&["b.", "tex.body(b"]) { out += "b = Figure(\"SK_B\").beast(\"wolf\")\n" }
+    if on(&["c."]) { out += "c = h.clip(\"Own\")\n" }
+    if on(&["r."]) { out += "r = Figure(\"SK_R\")\n" }
+    if on(&["m.robot("]) { out += "m = Figure(\"SK_M\").robot(\"drone\", tris=13000, number=\"\").clip(\"Own\", fps=10)\n" }
+    if line.contains("(kit") { out += "kit = forge.chest((.6, .4, .4))\n" }
+    out
+}
 /// What is put in place of an argument: too little, too much, of every wrong kind, and words nobody knows.
 const INSTEAD: &[&str] = &["None", "True", "0", "-1", "1", "2", "7", "100000", "0.5", "-0.25", "1e9", "1e300", "float(\"nan\")", "float(\"inf\")", "99999999999999999999", "\"\"", "\"x\"", "\"zz\"", "\"stel\"", "\"a/b\"", "()", "[]", "(1, 2)", "(1, 2, 3)", "(0, 0, 0)",
     "[(0, 0), (1, 1)]", "[(0, 0, 0), (1, 1, 1)]", "[(0, 0), (1, 0), (1, 1), (0, 1)]", "[(0, 0, 0), (1, 0, 0), (1, 1, 0), (1, 1, 1)]", "(1, \"x\")", "{}", "{\"a\": 1}", "lambda x: x", "lambda x, y: \"w\"", "lambda: 1", "a", "s", "xf()", "rng", "len", "solid", "[1, [2, 3]]", "\"\\u00e9\\n\"", "s.push(.01)"];
@@ -432,7 +444,7 @@ fn wrong_uses(calls: &str, seed: u32) -> Vec<(String, String)> {
     for (l, line) in calls.lines().enumerate().filter(|x| !x.1.trim().is_empty() && !x.1.starts_with('#')) {
         let (of, args) = pieces(line);
         let split = |a: &String| a.split_once('=').filter(|x| !x.0.contains(['(', '"', '[', ' '])).map(|x| (x.0.to_string(), x.1.to_string()));
-        let mut put = |args: &[String]| { let k = out.len(); out.push((format!("call {}.{k}", l + 1), format!("{BEFORE}{}keep({of}({}))\nkeep(1)\n", if ["f.", "g.", "w.", "Figure", "forge.hold", "forge.rig"].iter().any(|x| of.starts_with(x)) { FIGURES } else { "" }, args.join(", ")))) };
+        let mut put = |args: &[String]| { let k = out.len(); out.push((format!("call {}.{k}", l + 1), format!("{BEFORE}{}keep({of}({}))\nkeep(1)\n", before(line), args.join(", ")))) };
         put(&args);
         let with = |i: usize, v: String| { let mut a = args.clone(); a[i] = v; a };
         for i in 0..args.len() {
@@ -458,7 +470,7 @@ fn wrong_uses(calls: &str, seed: u32) -> Vec<(String, String)> {
 #[test]
 fn the_calls_themselves_are_right() {
     let whole = |t: String| t.lines().take_while(|l| *l != "# wrong as they stand").map(str::to_string).collect::<Vec<_>>();
-    let bad: Vec<_> = [whole(calls()), whole(forged()), whole(worn())].concat().iter().filter(|l| !l.trim().is_empty() && !l.starts_with('#')).filter_map(|l| in_rust(&format!("{BEFORE}{FIGURES}keep({l})\n")).err().map(|e| format!("{l}: {}", e.message))).collect();
+    let bad: Vec<_> = [whole(calls()), whole(forged()), whole(worn()), whole(bodies()), whole(clips()), whole(cloths())].concat().iter().filter(|l| !l.trim().is_empty() && !l.starts_with('#')).filter_map(|l| in_rust(&format!("{BEFORE}{}keep({l})\n", before(l))).err().map(|e| format!("{l}: {}", e.message))).collect();
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 /// Weapons, guns and fittings (c/call/forge.c, arms.c, guns.c).
@@ -469,6 +481,73 @@ fn wrong_uses_of_the_forge() { hold(wrong_uses(&forged(), std::env::var("RECIPE_
 fn worn() -> String { include_str!("c_recipe/worn.txt").to_string() }
 #[test]
 fn wrong_uses_on_a_figure() { hold(wrong_uses(&worn(), std::env::var("RECIPE_SEED").ok().and_then(|s| s.parse().ok()).unwrap_or(7)), "wrong uses on a figure") }
+/// The rest of a figure's own calls (figure.c, person.c, panel.c, seams.c, garb.c), and what is done to a clip (clip.c, acts.c, roams.c).
+fn bodies() -> String { include_str!("c_recipe/figure.txt").to_string() }
+fn clips() -> String { include_str!("c_recipe/clip.txt").to_string() }
+#[test]
+fn wrong_uses_of_a_figure() { hold(wrong_uses(&bodies(), std::env::var("RECIPE_SEED").ok().and_then(|s| s.parse().ok()).unwrap_or(7)), "wrong uses of a figure") }
+#[test]
+fn wrong_uses_of_a_clip() { hold(wrong_uses(&clips(), std::env::var("RECIPE_SEED").ok().and_then(|s| s.parse().ok()).unwrap_or(7)), "wrong uses of a clip") }
+/// Cloth, garments and what is sewn on them, a suit, straps, shoes and gloves (cloth.c, sew.c, suit.c, fitted.c). `PART` of `PARTS` of them.
+fn cloths() -> String { include_str!("c_recipe/cloth.txt").to_string() }
+fn share(all: Vec<(String, String)>) -> Vec<(String, String)> {
+    let is = |n: &str, or: usize| std::env::var(n).ok().and_then(|s| s.parse().ok()).unwrap_or(or);
+    all.into_iter().enumerate().filter(|x| x.0 % is("PARTS", 1) == is("PART", 0)).map(|x| x.1).collect()
+}
+#[test]
+fn wrong_uses_of_cloth() {
+    // A cloth laid out point by point that is a thousand kilometres wide the Rust has no room for; the C says so in words.
+    let huge = |t: &str| t.contains("lay=") && ["1e9", "1e300", "9999", "100000", "\"inf\""].iter().any(|x| t[BEFORE.len()..].contains(x));
+    let all = share(wrong_uses(&cloths(), std::env::var("RECIPE_SEED").ok().and_then(|s| s.parse().ok()).unwrap_or(7)));
+    let (large, all): (Vec<_>, Vec<_>) = all.into_iter().partition(|x| huge(&x.1));
+    for (n, t) in &large { assert!(c(t).is_err(), "{n} runs in C") }
+    println!("{} ask for more cloth than there is room for, told in C", large.len());
+    // A hole ten kilometres away makes the ground so wide, whatever the sheet is: the Rust lays the sheet, the C says it is too much.
+    for (far, large) in [(9990, false), (10010, true)] {
+        let t = format!("{BEFORE}keep(cloth.sheet([(0, 0), (.6, 0), (.6, .4), (0, .4)], holes=[[({far}, 0), ({far}.1, 0), ({far}, .1)]], lay=lambda u, v: (u, v, 1), pin=\"corners\", step=.2))\n");
+        match c(&t) { Ok(_) => assert!(!large, "a hole {far} m away runs in C"), Err(e) => assert!(large && e.3.contains("is more points"), "a hole {far} m away: {}", e.3) }
+        if !large { assert!(apart(&t).is_none(), "a hole {far} m away: {:?}", apart(&t)) }
+    }
+    // What another is made from stays as it was, whichever of the two is kept first.
+    let mut all = all;
+    for on in ["cloth.wear(\"shirt\", on=h)", "cloth.wear(\"dress\", on=h, torn=.3)", "cloth.skirt(on=h, tiers=2)", "cloth.frill(\"cuff\", on=h)"] {
+        for more in ["frill(\"hem\", tiers=2)", "row(\"star4\", n=5)", "row(solid.ball(.01), \"waist\")", "ribbon(along=\"hem\", w=.02)", "at((0, 0, 1))", "scale(2)"] {
+            for keep in ["keep(x)\nkeep(y)", "keep(y)\nkeep(x)", "keep(y)\nkeep(z)\nkeep(x)"] { all.push((format!("{on} and its {more}, {keep:?}"), format!("{BEFORE}h = Figure(\"SK_H\").human()\nx = {on}\ny = x.{more}\nz = x.{more}\n{keep}\nkeep(1)\n"))) }
+        }
+    }
+    hold(all, "wrong uses of cloth")
+}
+/// Every garment by every word for it, of every rank, with each thing a tailor may put on it said to be there, not to be there, or in a colour.
+#[test]
+fn every_garment() {
+    let mut out = Vec::new();
+    let mut put = |t: String| { let k = out.len(); let l = format!("{t}, on=h"); out.push((format!("garment {k}"), format!("{BEFORE}{}keep({t}))\nkeep(1)\n", before(&l)))) };
+    let kinds = "shirt tshirt jacket coat vest trousers shorts dress shawl apron neckcloth neckerchief waistcoat breeches pants jeans blouse gown greatcoat overcoat tee wrap cravat stock jabot kerchief bodice doublet tailcoat pinafore robe tunic hose skirt".split(' ');
+    let words = "sleeve leg neck ease wide long skirt open collar hood cuffs band placket torn pockets flaps lapels fly yoke loops fit folds plain trim epaulettes sash belted braces laced underskirt patched fabric t".split(' ');
+    for kind in kinds {
+        for word in words.clone() { for v in ["True", "False", "0", ".05", ".9", "\"red\"", "\"down\"", "\"hip\"", "\"loose\"", "\"leather\""] { put(format!("cloth.wear({kind:?}, on=h, {word}={v}")) } }
+        for who in ["officer's ", "naval ", "old_soldier's-", "The Admiral's ", "infantry ", "dress coat ", "plain "] { for more in ["", ", trim=False", ", trim=True", ", trim=\"silver\"", ", trim=\"#112233\", sash=False", ", belted=\"white\", epaulettes=False, plain=True"] { put(format!("cloth.wear(\"{who}{kind}\", on=h{more}")) } }
+    }
+    hold(share(out), "garments");
+}
+/// Robots, on a figure, in a clip and by themselves (robot.c).
+fn robots() -> String { include_str!("c_recipe/robots.txt").to_string() }
+#[test]
+fn wrong_uses_of_robots() { hold(wrong_uses(&robots(), std::env::var("RECIPE_SEED").ok().and_then(|s| s.parse().ok()).unwrap_or(7)), "wrong uses of robots") }
+/// Every kind by each of its names, in each paint and light, and all that each does.
+#[test]
+fn every_robot() {
+    let mut out = Vec::new();
+    let mut put = |t: String| { let k = out.len(); out.push((format!("robot {k}"), format!("{BEFORE}{t}\nkeep(1)\n"))) };
+    for kind in "drone quad flier spider crawler humanoid android soldier mech walker Drone robot".split(' ') { put(format!("r = Figure(\"SK_R\").robot({kind:?}, tris=31000)\nkeep(forge.robot({kind:?}, tris=31000))")) }
+    for paint in "olive sand white grey navy red yellow orange black teal #123456 pink".split(' ') { for glow in "cyan amber red green white violet #0f0".split(' ').take(if paint == "olive" { 9 } else { 1 }) { put(format!("r = Figure(\"SK_R\").robot(\"quad\", tris=13000, paint={paint:?}, glow={glow:?})\nq = Figure(\"SK_Q\").robot(\"drone\", tris=13000, trim={paint:?}, mark={paint:?}, glow=\"amber\")")) } }
+    for kind in ["drone", "spider", "humanoid", "mech"] { for act in "idle hover stand walk fly run attack fire strike shut_down shutdown power_down off".split(' ') {
+        put(format!("r = Figure(\"SK_R\").robot({kind:?}, tris=31000)\nc = r.clip(\"A\", fps=8).robot({act:?})\nd = r.clip(\"B\", seconds=1.3, loop=True, fps=8).key(\"root\", 0, rot=(0, 0, 1)).robot({act:?}, much=.4).robot(\"walk\", travel=True, seconds=1)"));
+    } }
+    put("r = Figure(\"SK_R\")\nr.bone(\"a\")\nr.robot(\"mech\")".into());
+    put("r = Figure(\"SK_R\")\nc = r.clip(\"A\").robot(\"idle\")".into());
+    hold(out, "robots");
+}
 /// Every ready piece, alone and with others, on a tall and a small one; every helmet and hat; every weapon in each hand and on bones of its own.
 #[test]
 fn everything_on_a_figure() {

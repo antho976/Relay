@@ -3,6 +3,7 @@
 //   test files <n>    n .glb files spoilt at random: read, or refused with a reason
 //   test jpegs <n>    n JPEG files, most of them spoilt: read, or refused with a reason
 //   test calls <n>    n whole asks of a small recipe, some spoilt, with one thread and with three: the same files, the same words
+//   test read <n>    .glb files made by hand, some with n nodes, and pictures of recipes whose models and tiles are put for others
 //   test card <n>     the asks above that are a picture, each n times by a graphics card that is not there (gpu/fake.h): drawn, going wrong at
 //                     one of its calls and then drawn by the processor as if there were none, stopped in the middle, kept, and two at once
 // The real card is asked for nothing here.
@@ -11,6 +12,7 @@
 // run: jpegs 6000
 // run: calls 14
 // run: card 6
+// run: read 3000
 // threads: calls 8
 // threads: card 1
 #include <dirent.h>
@@ -159,7 +161,7 @@ static int files(int n) {
         // Most often in its words, which are at its beginning.
         for (uint32_t t = (uint32_t)i % 5; t; t--) AT(b, next(&s) % (next(&s) % 4 ? 1500 : b.n)) = (uint8_t)(next(&s) % 3 ? '0' + next(&s) % 10 : next(&s));
         if (i % 7 == 6) b.n = next(&s) % b.n;
-        if (thing_read(&o, b.p, b.n, "x", &a, &look, &notes, &why)) { good++; h = hashed(h, a.mesh.at.p, a.mesh.at.n * 12); }
+        if (viewed_read(&o, b.p, b.n, "x", &a, &look, &notes, &why)) { good++; h = hashed(h, a.mesh.at.p, a.mesh.at.n * 12); }
         else if (!why || !*why) SAY("refused without a reason\n");
         else h = hashed(h, why, strlen(why));
         mem_close(&o);
@@ -242,6 +244,123 @@ static int calls(int n) {
     folder(dir[1], true);
     if (a != b) SAY("three threads make other files\n");
     printf("%d of %d asks answered, %016llx %016llx\n", good, n, (unsigned long long)h, (unsigned long long)a);
+    return 0;
+}
+
+// ---- files that are read, and pictures of what they had in them
+static void filed(const char *dir, const char *name, const void *p, size_t n) {
+    char at[64];
+    if (snprintf(at, sizeof at, "%s/%s", dir, name) >= (int)sizeof at) SAY("no room for a name\n");
+    FILE *f = fopen(at, "wb");
+    if (!f || fwrite(p, 1, n, f) != n || fclose(f)) SAY("no file to be had\n");
+}
+/// One triangle `size` large, of material `mat` of one, on whichever `nodes` have mesh 0.
+static void model(const char *dir, const char *name, const char *nodes, const char *top, float size, int mat) {
+    Mem m;
+    mem_open(&m);
+    const float at[9] = {0, 0, 0, size, 0, 0, 0, size, 0};
+    const char *j = ask_say(&m, "{\"asset\":{\"version\":\"2.0\"},\"scene\":0,\"scenes\":[{\"nodes\":[%s]}],\"nodes\":[%s],\"materials\":[{\"name\":\"One\"}],"
+        "\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0},\"material\":%d}]}],\"accessors\":[{\"bufferView\":0,\"componentType\":5126,\"count\":3,\"type\":\"VEC3\"}],"
+        "\"bufferViews\":[{\"buffer\":0,\"byteLength\":36}],\"buffers\":[{\"byteLength\":36}]}", top, nodes, mat);
+    while (strlen(j) % 4) j = ask_say(&m, "%s ", j);
+    const uint32_t n = (uint32_t)strlen(j), head[5] = {0x46546c67, 2, 28 + n + 36, n, 0x4e4f534a}, bin[2] = {36, 0x004e4942};
+    Bytes b = {0};
+    bytes_put(&m, &b, head, sizeof head);
+    bytes_put(&m, &b, j, n);
+    bytes_put(&m, &b, bin, sizeof bin);
+    bytes_put(&m, &b, at, sizeof at);
+    filed(dir, name, b.p, b.n);
+    mem_close(&m);
+}
+/// The plain maker knows no folder to read a model from: what is of a file is here the file itself.
+static const char *read_from;
+static AskMaker plain;
+static bool as_filed(void *of, Mem *m, const RAssetRecipe *a, const char *name, uint32_t quick, Bytes *glb, Mesh *own, AskWrong *wrong) {
+    const char *why;
+    if (strcmp(name, "SM_Read")) return plain.asset(of, m, a, name, quick, glb, own, wrong);
+    if (!folder_read(m, read_from, "m.glb", glb, &why)) SAY("%s\n", why);
+    return true;
+}
+/// Whether it was drawn, and what: `why` is what it has to say when it is not. The picture as a number; 0 for none.
+static uint64_t pictured(const char *dir, const char *ask, const char *out, const char *why) {
+    Mem m;
+    mem_open(&m);
+    Maker k = maker(2);
+    plain = k.maker;
+    read_from = dir;
+    k.maker.asset = as_filed;
+    AskTool t = {.root = dir, .maker = &k.maker, .threads = 2};
+    Json j;
+    JsonWrong w;
+    uint64_t h = 0;
+    if (!json_read(&m, (const uint8_t *)ask, strlen(ask), &j, &w)) SAY("%s: no JSON\n", ask);
+    Doc *d = ask_render(&m, &t, &j);
+    const Doc *said = stuff_doc_get(stuff_doc_get(d, "error"), "message");
+    if (said ? !why || !memmem(said->text, said->n, why, strlen(why)) : why != NULL) SAY("%s: %.*s\n", ask, said ? (int)said->n : 5, said ? said->text : "drawn");
+    if (!said) {
+        Bytes b;
+        const char *no;
+        if (!folder_read(&m, dir, ask_say(&m, ".relay-art/renders/%s.png", out), &b, &no)) SAY("%s: %s\n", ask, no);
+        h = hashed(1, b.p, b.n);
+    }
+    make_close(k.t);
+    mem_close(&m);
+    return h;
+}
+static int read_(int n) {
+    char dir[] = "/tmp/art-ask-XXXXXX";
+    if (!mkdtemp(dir)) SAY("no folder to be had\n");
+    model(dir, "good.glb", "{\"mesh\":0}", "0", 1.f, 0);
+    model(dir, "other.glb", "{\"mesh\":0}", "0", 1.f, 7);
+    model(dir, "ring.glb", "{\"children\":[1,2]},{\"mesh\":0},{\"children\":[1]},{\"children\":[4]},{\"children\":[3]}", "0", 1.f, 0);
+    model(dir, "none.glb", "{}", "0", 1.f, 0);
+#define OF(F) "{\"path\":\"" F "\",\"size\":16,\"samples\":1}"
+    pictured(dir, OF("good.glb"), "good", NULL);
+    pictured(dir, OF("other.glb"), "other", NULL);
+    pictured(dir, OF("ring.glb"), "ring", "its nodes hang in a ring");
+    pictured(dir, OF("none.glb"), "none", "nothing in the picture is seen");
+    // As many nodes, all of one name; and as many, each on the one before. Either took half a minute to read. Few of a chain have a mesh:
+    // what is looked at in each part that moves takes its time, and is not what is asked here.
+    Mem m;
+    mem_open(&m);
+    Bytes same = {0}, chain = {0}, top = {0};
+    for (int i = 0; i < n; i++) {
+        const char *a = ask_say(&m, "%s{\"name\":\"A\",\"mesh\":0}", i ? "," : ""), *t = ask_say(&m, "%s%d", i ? "," : "", i);
+        const char *b = i < n - 1 ? ask_say(&m, "%s{%s\"children\":[%d]}", i ? "," : "", i % 1000 ? "" : "\"mesh\":0,", i + 1) : ",{\"mesh\":0}";
+        bytes_put(&m, &same, a, strlen(a)); bytes_put(&m, &chain, b, strlen(b)); bytes_put(&m, &top, t, strlen(t));
+    }
+    bytes_put(&m, &same, "", 1); bytes_put(&m, &chain, "", 1); bytes_put(&m, &top, "", 1);
+    model(dir, "same.glb", (const char *)same.p, (const char *)top.p, 1.f, 0);
+    model(dir, "chain.glb", (const char *)chain.p, "0", 1.f, 0);
+    const clock_t from = clock();                                // the work done and not the time gone by: others may be at work beside it
+    pictured(dir, OF("same.glb"), "same", NULL);
+    pictured(dir, OF("chain.glb"), "chain", NULL);
+    const double took = (double)(clock() - from) / CLOCKS_PER_SEC;
+    mem_close(&m);
+    if (took > 15.) SAY("%.0f s of work for two pictures of %d nodes\n", took, n);
+    // A recipe that is as it was, of a model that is not.
+    static const char FILED[] = "a = Asset(\"SM_Read\")\na.add(solid.file(\"m.glb\"), \"Clay\")\na.done()\n";
+    static const char READ[] = "{\"path\":\"f.star\",\"of\":\"SM_Read\",\"size\":16,\"samples\":1,\"camera\":{\"from\":[2,-2,2],\"to\":[0,0,0]}}";
+    filed(dir, "f.star", FILED, sizeof FILED - 1);
+    model(dir, "m.glb", "{\"mesh\":0}", "0", 1.f, 0);
+    const uint64_t small = pictured(dir, READ, "SM_Read", NULL);
+    model(dir, "m.glb", "{\"mesh\":0}", "0", 2.f, 0);
+    if (small == pictured(dir, READ, "SM_Read", NULL)) SAY("a model was put for another, and the picture is of the one before\n");
+    // Two recipes of one picture, each with a tile of one name.
+    static const char TILED[] = "tex.tile(\"T_Slab\", tex.like(\"%s\"), metres = 1, size = 64)\na = Asset(\"SM_Slab\")\na.add(solid.box((.3, .3, .3), at=(0, 0, .15)), \"Slab\")\na.done()\n";
+    static const char BOTH[] = "{\"path\":\"one.star\",\"of\":[{\"of\":\"one.star\",\"figure\":\"SM_Slab\"},{\"of\":\"two.star\",\"figure\":\"SM_Slab\",\"at\":[0.4,0,0]}],\"name\":\"both\",\"size\":24,\"samples\":1}";
+    uint64_t both[2];
+    for (int i = 0; i < 2; i++) {
+        char r[256];
+        snprintf(r, sizeof r, TILED, "stone");
+        filed(dir, "one.star", r, strlen(r));
+        snprintf(r, sizeof r, TILED, i ? "gold" : "stone");
+        filed(dir, "two.star", r, strlen(r));
+        both[i] = pictured(dir, BOTH, "both", NULL);
+    }
+    if (both[0] == both[1]) SAY("the second recipe's tile is drawn as the first's\n");
+    folder(dir, true);
+    printf("%d nodes, and models and tiles that were put for others\n", n);
     return 0;
 }
 
@@ -341,5 +460,5 @@ int main(int argc, char **argv) {
     int n = atoi(argv[2]);
     if (!strcmp(argv[1], "card")) { unsetenv("RELAY_ART_GPU"); with_card(n); return 0; }
     setenv("RELAY_ART_GPU", "0", 1);
-    return !strcmp(argv[1], "words") ? words(n) : !strcmp(argv[1], "jpegs") ? jpegs(n) : !strcmp(argv[1], "files") ? files(n) : !strcmp(argv[1], "calls") ? calls(n) : 2;
+    return !strcmp(argv[1], "words") ? words(n) : !strcmp(argv[1], "jpegs") ? jpegs(n) : !strcmp(argv[1], "files") ? files(n) : !strcmp(argv[1], "calls") ? calls(n) : !strcmp(argv[1], "read") ? read_(n) : 2;
 }

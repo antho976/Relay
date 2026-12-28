@@ -1,7 +1,8 @@
 // `export`: a recipe's files into a folder of the worktree, all or none, with a manifest that says what each is. src/service.rs, `duty_do_export`.
-#include "service/in.h"
+#include "service/body.h"
 #include "godot/godot.h"
 #include "service/effect.h"
+#include "service/guard.h"
 #include <errno.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -26,6 +27,7 @@ static bool stage(Staged *s, const char *name, const void *p, size_t n) {
     PUSH(m, s->l, (Staging){tmp, to});
     return true;
 }
+static bool staged(const Staged *s, const char *name) { for (size_t i = 0; i < s->l.n; i++) if (!strcmp(strrchr(s->l.p[i].to, '/') + 1, name)) return true; return false; }
 static void clear(Staged *s) { for (size_t i = 0; i < s->l.n; i++) unlink(s->l.p[i].from); }
 
 static const Tree *list_of(const Tree *m, const char *key) { static const Tree NONE_ = {.kind = JSON_LIST}; const Tree *l = jot_get(m, key); return l->kind == JSON_LIST ? l : &NONE_; }
@@ -85,35 +87,13 @@ static Tree *said_by(Mem *m, const Way *way, const void *x) {
     Tree *t = jot_read(m, (Text){(const char *)j.to.p, j.to.n}, &w);
     return t ? t : jot_null(m);
 }
-static double near6(double x) { double y = round(x * 1e6) / 1e6; return y == 0. ? 0. : y; }
-/// Where a thing that is put stands, as Unreal has it: centimetres, and a quaternion x y z w. src/place/out.rs, `there`.
-static Tree *stands(Mem *m, D3 at, D3 rot) {
-    Xf f = xf_at(at, rot);
-    D3 col[2], turn[3];
-    for (int k = 0; k < 2; k++) col[k] = d3(f.m[0][k], f.m[1][k], f.m[2][k]);
-#define CROSS(a, b) d3((a).c[1] * (b).c[2] - (a).c[2] * (b).c[1], (a).c[2] * (b).c[0] - (a).c[0] * (b).c[2], (a).c[0] * (b).c[1] - (a).c[1] * (b).c[0])
-#define ONE_LONG(v) ({ D3 v_ = (v); double l_ = fmax(sqrt(v_.c[0] * v_.c[0] + v_.c[1] * v_.c[1] + v_.c[2] * v_.c[2]), 1e-12); d3(v_.c[0] / l_, v_.c[1] / l_, v_.c[2] / l_); })
-    turn[0] = ONE_LONG(col[0]);
-    turn[2] = ONE_LONG(CROSS(turn[0], col[1]));
-    turn[1] = CROSS(turn[2], turn[0]);
-#define R(i, k) turn[k].c[i]
-    // From the largest of its four, so that nothing is divided by next to nothing.
-    double four[4] = {1. + R(0, 0) - R(1, 1) - R(2, 2), 1. - R(0, 0) + R(1, 1) - R(2, 2), 1. - R(0, 0) - R(1, 1) + R(2, 2), 1. + R(0, 0) + R(1, 1) + R(2, 2)};
-    int most_ = 0;
-    for (int b = 0; b < 4; b++) if (four[b] > four[most_]) most_ = b;
-    double q[4][4] = {{four[0], R(0, 1) + R(1, 0), R(0, 2) + R(2, 0), R(2, 1) - R(1, 2)}, {R(0, 1) + R(1, 0), four[1], R(1, 2) + R(2, 1), R(0, 2) - R(2, 0)},
-        {R(0, 2) + R(2, 0), R(1, 2) + R(2, 1), four[2], R(1, 0) - R(0, 1)}, {R(2, 1) - R(1, 2), R(0, 2) - R(2, 0), R(1, 0) - R(0, 1), four[3]}};
-    double k = 0.5 / sqrt(fmax(four[most_], 1e-12));
-    // In a mirror that turns Y round, a turn about Y stays and the other two go the other way.
-    double where[3] = {f.m[0][3] * 100., -f.m[1][3] * 100., f.m[2][3] * 100.}, quat[4] = {-q[most_][0] * k, q[most_][1] * k, -q[most_][2] * k, q[most_][3] * k};
-    Tree *v = jot_object(m), *a = jot_list(m), *b = jot_list(m);
-    for (int i = 0; i < 3; i++) jot_push(m, a, jot_real(m, near6(where[i])));
-    for (int i = 0; i < 4; i++) jot_push(m, b, jot_real(m, near6(quat[i])));
-    jot_set(m, v, "location", a);
-    jot_set(m, v, "quat", b);
-    return v;
+/// What was written as JSON, to be put into more of it.
+static Tree *back(Mem *m, const JsonOut *o) {
+    JsonWrong w;
+    Tree *t = jot_read(m, (Text){(const char *)o->to.p, o->to.n}, &w);
+    if (!t) give_up("what was just written is no JSON");
+    return t;
 }
-
 /// Whose an entry is, where it does not say so itself: `whose`.
 static bool own(const Tree *e, const char *whose, const char *rel) { Text t; return jot_word(jot_get(e, "recipe"), &t) ? recipe_is(t, rel) : !strcmp(whose, rel); }
 static void sign(Mem *m, Tree *e, const char *rel) { if (jot_none(jot_get(e, "recipe"))) jot_set(m, e, "recipe", jot_words(m, jot_t(rel))); }
@@ -136,6 +116,7 @@ static void merge(Mem *m, const char *target, const char *rel, bool whole, Tree 
         for (size_t i = 0; shared && i < fresh->n; i++) sign(m, fresh->p[i].is, rel);
         for (size_t i = 0; i < was->n; i++) {
             const Tree *e = was->p[i].is;
+            if (e->kind != JSON_OBJECT) continue;                    // of a manifest somebody spoilt: it is nobody's
             bool stays = !own(e, whose, rel) || (*key && !whole);
             for (size_t n = 0; *key && stays && n < fresh->n; n++) stays = !jot_same(jot_get(fresh->p[n].is, key), jot_get(e, key));
             if (!stays) continue;
@@ -153,7 +134,7 @@ static void merge(Mem *m, const char *target, const char *rel, bool whole, Tree 
         const Tree *e = was->p[i].is;
         bool there_ = false;
         for (size_t n = 0; n < fresh->n; n++) there_ |= jot_alike(fresh->p[n].key, was->p[i].key);
-        if ((own(e, whose, rel) && whole) || there_) continue;
+        if (e->kind != JSON_OBJECT || (own(e, whose, rel) && whole) || there_) continue;
         Tree *c = jot_copy(m, e);
         if (strcmp(whose, rel)) sign(m, c, whose);
         jot_set_text(m, fresh, was->p[i].key, c);
@@ -168,7 +149,7 @@ static void merge(Mem *m, const char *target, const char *rel, bool whole, Tree 
         l->n = to;
     }
     Words now = made_files(m, manifest), then = made_files(m, before);
-    for (size_t i = 0; i < then.n; i++) if (!duty_among(&now, then.p[i]) && plain_file(then.p[i]) && !unlink(jot_fmt(m, "%s/%s", target, then.p[i]))) PUSH(m, *removed, then.p[i]);
+    for (size_t i = 0; i < then.n; i++) if (!duty_among(&now, then.p[i]) && !duty_among(removed, then.p[i]) && plain_file(then.p[i]) && !access(jot_fmt(m, "%s/%s", target, then.p[i]), F_OK)) PUSH(m, *removed, then.p[i]);
 }
 
 static const Data *layer_of(const Mesh *m, const char *name, uint32_t kind) { const Layer *l = mesh_layer(m, name); return l && l->data.kind == kind ? &l->data : NULL; }
@@ -186,7 +167,7 @@ static bool same_files(const Maps *a, const Maps *b) {
     return same;
 }
 
-typedef struct { Made made; Words only; const char *rel, *dir, *target; bool godot, force; Sifted sifted; GodotKit *kit; } Export;
+typedef struct { Made made; DutyBodies bodies; Words only; const char *rel, *dir, *target; bool godot, force; Sifted sifted; GodotKit *kit; } Export;
 static bool written(Duty *a, Export *x, Staged *s, Tree **answer);
 Tree *duty_do_export(Duty *a) {
     Mem *m = a->m;
@@ -212,13 +193,16 @@ Tree *duty_do_export(Duty *a) {
         CheckSaid c = check_asset(m, o->built, duty_asset(r, o->name), check_rules(&cfg, o->name), a->tool->threads);
         flaw_in(m, o->name, NULL, check_findings(m, &c.findings), &faults);
     }
-    if (duty_later_in(a, &x.made, &x.only, true)) return NULL;
-    for (size_t i = 0; i < r->lands.n; i++) if (!x.only.n || duty_among(&x.only, jot_word_of(m, r->lands.p[i].a))) return duty_do_not_yet(a, "the files of lands");
+    if (!duty_bodies(a, x.rel, &x.made, &x.only, false, &x.bodies)) return NULL;
+    for (size_t i = 0; i < x.bodies.n; i++) duty_figure_faults(a, duty_measured(a, &x.bodies.p[i]), &faults);
     if (!duty_brief(a, x.rel, &x.only, &faults)) return NULL;
     x.sifted = flaw_sift(m, faults, &accepted);
     if (x.sifted.left.n) { a->wrong = flaw_refusal(m, &x.sifted, x.force); return NULL; }
     if (!(x.target = service_inside(m, a->root, jot_t(x.dir), &a->wrong))) return NULL;
     const char *why = service_folder(m, x.target);
+    // What a program left that was ended in the middle of writing.
+    service_swept(m, x.target, 0, 0);
+    service_swept(m, jot_fmt(m, "%s/.relay-art", a->root), 4, 0);
     if (why) return WRONG(a, "%s: %s", x.dir, why);
     Staged s = {a, x.target, {0}};
     Tree *v = NULL;
@@ -269,6 +253,37 @@ static bool effects(Duty *a, const Export *x, Staged *s, Tree *out) {
     }
     return true;
 }
+/// The place itself: where each copy stands, its lights, and its sky. That is left as it was where the same one was written before.
+static bool scene(Duty *a, const Export *x, const LevelAll *level, LevelFiles *files, Tree *manifest) {
+    Mem *m = a->m;
+    const RRecipe *r = x->made.r.recipe;
+    const char *name = level_scene_name(m, x->rel);
+    float low = 0.f;
+    PlaceShines shines = {0};
+    for (size_t i = 0; i < x->made.ones.n; i++) {
+        const BuiltOne *o = &x->made.ones.p[i];
+        const PlaceGlows g = level_glows(m, &o->built->glb);
+        bool lit = false;
+        for (size_t k = 0; k < g.n; k++) for (int c = 0; c < 3; c++) lit |= g.p[k].light.c[c] != 0.f;
+        if (lit) PUSH(m, shines, ((PlaceShine){jot_t(o->name), stead_lamps(m, &o->built->mesh, &g, a->tool->threads)}));
+        if (recipe_is(r->place->land, o->name)) low = level_low(&o->built->mesh);
+    }
+    Bytes b;
+    Json before;
+    JsonWrong w;
+    const Json *had = NULL, *l;
+    if (!service_read(m, jot_fmt(m, "%s/manifest.json", x->target), false, &b) && json_read(m, b.p, b.n, &before, &w) && (l = json_get(&before, "scenes")) && l->kind == JSON_LIST) for (size_t i = 0; i < l->n && !had; i++) {
+        const Json *e = &l->list[i], *is = json_get(e, "scene"), *sky = json_get(e, "sky"), *file = sky ? json_get(sky, "file") : NULL;
+        struct stat st;
+        if (is && json_is(is, name) && file && file->kind == JSON_TEXT && !stat(jot_fmt(m, "%s/%.*s", x->target, (int)file->n, file->text), &st) && S_ISREG(st.st_mode)) had = e;
+    }
+    JsonOut o = json_out(m, false);
+    level_scene(m, x->rel, r, level, low, &shines, had, a->tool->threads, files, &o);
+    Tree *all = jot_list(m);
+    jot_push(m, all, back(m, &o));
+    jot_set(m, manifest, "scenes", all);
+    return true;
+}
 static bool written(Duty *a, Export *x, Staged *s, Tree **answer) {
     Mem *m = a->m;
     const RRecipe *r = x->made.r.recipe;
@@ -306,9 +321,29 @@ static bool written(Duty *a, Export *x, Staged *s, Tree **answer) {
         }
         for (size_t k = 0; k < files.n; k++) if (!stage(s, files.p[k].name, files.p[k].b.p, files.p[k].b.n)) return false;
     }
+    Tree *strands = jot_object(m);
+    for (size_t i = 0; i < x->bodies.n; i++) {
+        const DutyBody *b = &x->bodies.p[i];
+        FigFiles files = service_glbs(m, &b->all);
+        if (kit) {
+            GodotFiles far = {0}, out_ = {0};
+            FigNotes sockets = {0};
+            for (size_t k = 1; k < files.n; k++) PUSH(m, far, ((GodotFile){files.p[k].name, files.p[k].b}));
+            for (size_t k = 0; k < r->figures.n; k++) for (size_t q = 0; recipe_is(r->figures.p[k].name, b->name) && q < r->figures.p[k].bones.n; q++) if (r->figures.p[k].bones.p[q].socket) PUSH(m, sockets, jot_word_of(m, r->figures.p[k].bones.p[q].name));
+            sockets = service_there(m, b->all.is, &sockets);
+            const GodotBody body = godot_body(m, b->all.is, &sockets);
+            jot_set(m, wears, b->name, godot_model(kit, &(GodotModel){.name = b->name, .glb = &files.p[0].b, .far = far, .maps = b->maps, .body = &body}, &out_));
+            for (size_t k = 0; k < out_.n; k++) if (!stage(s, out_.p[k].name, out_.p[k].b.p, out_.p[k].b.n)) return false;
+            continue;
+        }
+        Tree *hair = service_strands(m, b->all.is, a->tool->threads, &files);
+        if (hair) jot_set(m, strands, b->name, hair);
+        for (size_t k = 0; k < files.n; k++) if (!stage(s, files.p[k].name, files.p[k].b.p, files.p[k].b.n)) return false;
+    }
     // Pictures that go beside their models, and those that repeat. In Godot a model's sparser versions and its pieces wear them too, so there they
     // are all files.
     for (size_t i = 0; i < out->n; i++) if (out->p[i].built->painted) pictures_of(m, &out->p[i].built->maps, x->godot, &pictures);
+    for (size_t i = 0; i < x->bodies.n; i++) if (x->bodies.p[i].maps) pictures_of(m, x->bodies.p[i].maps, x->godot, &pictures);
     for (size_t i = 0; i < tiles.n; i++) PUSH(m, pictures, tiles.p[i]);
     for (size_t i = 0; i < pictures.n; i++) {
         const Pictured *p = &pictures.p[i];
@@ -332,6 +367,20 @@ static bool written(Duty *a, Export *x, Staged *s, Tree **answer) {
         jot_set(m, v, "material", jot_words(m, jot_t(p->of->material)));
         jot_set(m, v, "green", jot_words(m, jot_t(x->godot || p->of->green == GREEN_GODOT ? "godot" : "unreal")));
         jot_set(m, pictured, p->stem, v);
+    }
+    LevelFiles ground = {0};
+    Tree *lands = NULL;
+    for (size_t i = 0; i < r->lands.n; i++) {
+        const RTextLand *l = &r->lands.p[i];
+        const LevelAll *none;
+        LevelMade *by;
+        if (!whole && !duty_among(&x->only, jot_word_of(m, l->a))) continue;
+        if (!duty_level(a, rel, &x->made, &none, &by)) return false;
+        JsonOut o = json_out(m, false);
+        const char *no = level_land(m, l, level_made_world(by), &ground, &o);
+        if (no) return WRONG(a, "%.*s: %s", TREE_T(l->a), no);
+        if (!lands) lands = jot_list(m);
+        jot_push(m, lands, back(m, &o));
     }
     // Effects: the pictures they are made of, and in numbers what the game's particles are to be.
     if (!x->godot && !effects(a, x, s, fx)) return false;
@@ -370,26 +419,36 @@ static bool written(Duty *a, Export *x, Staged *s, Tree **answer) {
         jot_push(m, assets, v);
     }
     jot_set(m, manifest, "assets", assets);
+    Tree *figures = jot_list(m);
+    for (size_t i = 0; i < x->bodies.n; i++) {
+        const DutyBody *b = &x->bodies.p[i];
+        const FigureMesh is = service_mesh(b->all.is);
+        Tree *v = jot_object(m), *holds = jot_object(m), *hair = jot_there(strands, b->name);
+        Words mats = {0};
+        jot_set(m, v, "figure", jot_words(m, jot_t(b->name)));
+        jot_set(m, v, "file", jot_say(m, "%s.glb", b->name));
+        jot_set(m, v, "key", jot_words(m, jot_t(hex(m, b->all.key))));
+        for (size_t k = 0; k < is.many; k++) PUSH(m, mats, is.mats[k]);
+        needed(m, holds, &b->all.worn, &mats);
+        service_entry(duty_figures(a), &b->all, &(FigureWith){jot_there(holds, "materials"), hair, kit ? jot_copy(m, jot_get(wears, b->name)) : NULL, flaw_accepted(m, &x->sifted, b->name)}, v);
+        jot_push(m, figures, v);
+    }
+    if (figures->n) jot_set(m, manifest, "figures", figures);
     if (pictured->n) jot_set(m, manifest, "textures", pictured);
+    if (lands) jot_set(m, manifest, "landscapes", jot_copy(m, lands));
     if (fx->n) jot_set(m, manifest, "effects", jot_copy(m, fx));
-    if (r->placed.n) {
-        Tree *l = jot_list(m);
-        for (size_t i = 0; i < r->placed.n; i++) {
-            const RPlaced *p = &r->placed.p[i];
-            const Tree *all = said_by(m, recipe_way_RPlaced(), p);
-            static const char *const KEYS[] = {"at", "rot", "kind", "props"};
-            Tree *v = jot_object(m);
-            jot_set(m, v, "asset", jot_words(m, p->mesh));
-            for (int k = 0; k < 4; k++) jot_set(m, v, KEYS[k], jot_copy(m, jot_get(all, KEYS[k])));
-            jot_set(m, v, "unreal", stands(m, d3(p->at.c[0], p->at.c[1], p->at.c[2]), d3(p->rot.c[0], p->rot.c[1], p->rot.c[2])));
-            jot_push(m, l, v);
-        }
-        jot_set(m, manifest, "placed", l);
+    const LevelAll *level;
+    if (!duty_level(a, rel, &x->made, &level, NULL)) return false;
+    if (level->placed.n) {
+        JsonOut o = json_out(m, false);
+        level_placed(&o, &level->placed);
+        jot_set(m, manifest, "placed", back(m, &o));
     }
     // Materials that are laid on by rule, and water: a file has only their plain colour, the engine's own material is made from this.
     Tree *covers = jot_list(m), *waters = jot_list(m);
     Words worn = {0};
     for (size_t i = 0; i < out->n; i++) for (size_t k = 0; k < out->p[i].built->mats.n; k++) PUSH(m, worn, out->p[i].built->mats.p[k]);
+    for (size_t i = 0; i < x->bodies.n; i++) { const FigureMesh is = service_mesh(x->bodies.p[i].all.is); for (size_t k = 0; k < is.many; k++) PUSH(m, worn, is.mats[k]); }
     for (size_t i = 0; i < r->covers.n; i++) {
         const RCover *c = &r->covers.p[i];
         if (!duty_among(&worn, jot_word_of(m, c->name))) continue;
@@ -404,7 +463,9 @@ static bool written(Duty *a, Export *x, Staged *s, Tree **answer) {
     for (size_t i = 0; i < r->waters.n; i++) if (duty_among(&worn, jot_word_of(m, r->waters.p[i].name))) jot_push(m, waters, said_by(m, recipe_way_RWater(), &r->waters.p[i]));
     if (covers->n) jot_set(m, manifest, "covers", covers);
     if (waters->n) jot_set(m, manifest, "waters", waters);
-    Words removed = {0};
+    if (r->place && whole && !x->godot && !scene(a, x, level, &ground, manifest)) return false;
+    for (size_t i = 0; i < ground.n; i++) if (!stage(s, ground.p[i].name, ground.p[i].b.p, ground.p[i].b.n)) return false;
+    Words removed = {0}, beside = {0};
     merge(m, x->target, rel, whole, manifest, &removed);
     if (kit) {
         GodotFiles write = {0};
@@ -412,8 +473,8 @@ static bool written(Duty *a, Export *x, Staged *s, Tree **answer) {
         Tree *list = godot_done(kit, whole, &write, &gone);
         for (size_t i = 0; i < write.n; i++) if (!stage(s, write.p[i].name, write.p[i].b.p, write.p[i].b.n)) return false;
         // What Godot was told of a file goes with it.
-        for (size_t i = 0; i < removed.n; i++) unlink(jot_fmt(m, "%s/%s.import", x->target, removed.p[i]));
-        for (size_t i = 0; i < gone.n; i++) if (plain_file(gone.p[i]) && !unlink(jot_fmt(m, "%s/%s", x->target, gone.p[i]))) PUSH(m, removed, gone.p[i]);
+        for (size_t i = 0; i < removed.n; i++) PUSH(m, beside, jot_fmt(m, "%s.import", removed.p[i]));
+        for (size_t i = 0; i < gone.n; i++) if (plain_file(gone.p[i]) && !duty_among(&removed, gone.p[i]) && !duty_among(&beside, gone.p[i]) && !staged(s, gone.p[i]) && !access(jot_fmt(m, "%s/%s", x->target, gone.p[i]), F_OK)) PUSH(m, removed, gone.p[i]);
         jot_set(m, manifest, "beside", list);
     }
     while (s->l.n) {
@@ -423,17 +484,35 @@ static bool written(Duty *a, Export *x, Staged *s, Tree **answer) {
         s->l.p++;
         s->l.n--;
     }
+    if (guard_trial) guard_trial("export", NULL);
     Text t = jot_text(m, manifest, true);
     if ((why = service_write(m, jot_fmt(m, "%s/manifest.json", x->target), t.p, t.n))) return WRONG(a, "%s", why);
+    // What nobody makes any more goes last: whatever ends this before, each file that a manifest names is there.
+    for (size_t i = 0; i < removed.n; i++) unlink(jot_fmt(m, "%s/%s", x->target, removed.p[i]));
+    for (size_t i = 0; i < beside.n; i++) unlink(jot_fmt(m, "%s/%s", x->target, beside.p[i]));
 
     Tree *v = jot_object(m), *names = jot_list(m), *pics = jot_list(m);
     Words made = {0};
     for (size_t i = 0; i < out->n; i++) { jot_push(m, names, jot_words(m, jot_t(out->p[i].name))); PUSH(m, made, out->p[i].name); }
+    for (size_t i = 0; i < x->bodies.n; i++) { jot_push(m, names, jot_words(m, jot_t(x->bodies.p[i].name))); PUSH(m, made, x->bodies.p[i].name); }
     for (size_t i = 0; i < pictured->n; i++) { const Tree *f = jot_get(pictured->p[i].is, "files"); for (size_t k = 0; k < f->n; k++) jot_push(m, pics, jot_copy(m, f->p[k].is)); }
     jot_set(m, v, "dir", jot_words(m, jot_t(x->dir)));
-    jot_set(m, v, "written", jot_whole(m, (int64_t)out->n));
+    jot_set(m, v, "written", jot_whole(m, (int64_t)(out->n + x->bodies.n)));
     jot_set(m, v, "pictures", pictured->n ? pics : jot_null(m));
     jot_set(m, v, "assets", names);
+    if (lands) jot_set(m, v, "landscapes", lands);
+    const Tree *scenes = list_of(manifest, "scenes"), *own_ = NULL;
+    for (size_t i = 0; i < scenes->n && !own_; i++) { const Tree *q = jot_get(scenes->p[i].is, "recipe"); if (jot_none(q) || jot_is(q, rel)) own_ = scenes->p[i].is; }
+    if (own_) {
+        Tree *o = jot_object(m), *many = jot_object(m);
+        const Tree *c = list_of(own_, "copies");
+        for (size_t i = 0; i < c->n; i++) { Text n = {"", 0}; jot_word(jot_get(c->p[i].is, "asset"), &n); jot_set(m, many, jot_word_of(m, n), jot_copy(m, jot_get(c->p[i].is, "n"))); }
+        jot_set(m, o, "name", jot_copy(m, jot_get(own_, "scene")));
+        jot_set(m, o, "puts", jot_whole(m, (int64_t)level->placed.n));
+        jot_set(m, o, "copies", many);
+        jot_set(m, o, "sky", jot_copy(m, jot_get(jot_get(own_, "sky"), "file")));
+        jot_set(m, v, "scene", o);
+    }
     if (fx->n) {
         Tree *l = jot_list(m), *slow = jot_list(m);
         for (size_t i = 0; i < fx->n; i++) {
@@ -459,6 +538,7 @@ static bool written(Duty *a, Export *x, Staged *s, Tree **answer) {
         Words kept = godot_kept(kit), notes = godot_notes(kit);
         if (kept.n) { jot_set(m, v, "kept", words(m, &kept)); jot_set(m, v, "kept_why", jot_words(m, jot_t("changed since they were exported, so left as they are; delete one to have the recipe's again"))); }
         // Said rather than left out in silence.
+        if (r->place) PUSH(m, notes, "the place itself (its copies, sky, fog and where things stand) goes to Unreal only; Godot gets its models");
         if (r->covers.n || r->waters.n) PUSH(m, notes, "covers and water are Unreal materials; in Godot they are their plain colour");
         if (notes.n) jot_set(m, v, "notes", words(m, &notes));
     }
@@ -476,6 +556,8 @@ static bool written(Duty *a, Export *x, Staged *s, Tree **answer) {
     } else if (passes->n) jot_set(m, v, "accepted_before_passes_now", passes);
     if (x->sifted.unused.n) jot_set(m, v, "accept_met_nothing", words(m, &x->sifted.unused));
     if (x->force) jot_set(m, v, "force", jot_words(m, jot_t("does nothing any more: no check failed that accept did not name")));
+    const char *hint = x->godot ? NULL : duty_body_hint(a, rel, &x->bodies);
+    if (hint) jot_set(m, v, "skill", jot_words(m, jot_t(hint)));
     *answer = v;
     return true;
 }

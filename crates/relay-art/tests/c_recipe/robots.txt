@@ -1,0 +1,7 @@
+# Robots (c/call/robot.c): r has nothing yet, m is a clip of a small drone.
+r.robot(kind="drone", height=.5, paint="navy", trim="#ff8800", mark="white", glow="violet", wear=.6, dirt=.2, number="A7", tris=13000, size=1024, seed=5)
+r.robot("spider", legs=4, number=12, tris=31000)
+m.robot(act="walk", speed=3, seconds=1, much=.7, travel=True)
+m.robot("fire", seconds=1.5, much=1.2)
+forge.robot(kind="drone", height=.4, number="XY-1", tris=13000)
+forge.robot("crawler", 1.2, "3", 6, 31000)

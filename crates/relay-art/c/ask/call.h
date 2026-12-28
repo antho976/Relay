@@ -5,8 +5,7 @@
 //   AskTool t = {.root = ".", .maker = &maker, .threads = 8};
 //   Doc *answer = ask_render(&m, &t, request);                    // {"ok": false, "error": ..} when it is refused
 //
-// Refused in words, "not in C yet: .." and the name: figures and clips, an .fbx, a place, things that were let fall. What a painted asset's
-// faces were made of is not told by whoever makes it, so `at="Wick"` finds nothing on one.
+// What a figure is in it is c/shown's.
 #pragma once
 #include "ask/draw.h"
 #include "ask/made.h"

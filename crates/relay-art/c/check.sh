@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # check.sh [folder ..]: strict warnings from two compilers, gcc's analyzer, then each folder's test.c by itself (no Rust round it) under the
 # tools that find a read or write outside a list, memory used after it is freed or never freed, memory read before it was written, undefined arithmetic, and
-# threads that clash. A test.c says its own runs in lines `// run: <words>` (memory and both compilers), `// threads: <words>`.
+# threads that clash. `fuzz` is a part too: what c/fuzz/run.sh ever found (tests/fuzz), played again under the first two. A test.c says its own runs in lines `// run: <words>` (memory and both compilers), `// threads: <words>`.
 # (Where unwritten memory came from: build it once by hand with -fsanitize-memory-track-origins, three times as slow.)
 # Every file of c/ is built for each of the five every time, but what has not changed is taken as it was (kept.sh).
 cd "$(dirname "$0")" || exit 1
-[ $# = 0 ] && set -- $(for t in */test.c; do dirname "$t"; done)
+[ $# = 0 ] && set -- $(for t in */test.c; do dirname "$t"; done) fuzz
+fuzz=; [[ " $* " = *" fuzz "* ]] && { fuzz=$(cd fuzz && ls fuzz_*.c | sed 's/^fuzz_//;s/\.c$//' | grep -v '^play$'); set -- $(printf '%s\n' "$@" | grep -vx fuzz); }
 o=$(mktemp -d); trap 'rm -rf "$o"' EXIT; bad=0
 base="-std=gnu11 -Wall -Wextra -Wconversion -Wno-sign-conversion -Werror -ffp-contract=off -fno-math-errno -pthread -I. -isystem other/webp"
 declare -A how=(
@@ -24,6 +25,8 @@ for k in gcc clang mem new thr; do
   ./kept.sh ${how[$k]} < "$o/all" > "$o/$k.list" 2> "$o/$k.err" && x=$(cpp $k 2>> "$o/$k.err") || { echo "BAD  $k does not build"; grep -m5 -A3 -E 'error|warning' "$o/$k.err"; echo "NOT CLEAN"; exit 1; }
   ar rcsT "$o/$k.a" $(cat "$o/$k.list") $x
   for d in "$@"; do ${how[$k]/-fanalyzer/} "$d/test.c" "$o/$k.a" -o "$o/$d.$k" -lm || { echo "BAD  $d/test.c, $k"; echo "NOT CLEAN"; exit 1; }; done
+  # A target may stand in for a function of the library: the first of two is taken.
+  [ $k = mem ] || [ $k = new ] && for t in $fuzz; do ${how[$k]} "fuzz/fuzz_$t.c" fuzz/fuzz_play.c "$o/$k.a" -Wl,--allow-multiple-definition -o "$o/fuzz_$t.$k" -lm || { echo "BAD  fuzz/fuzz_$t.c, $k"; echo "NOT CLEAN"; exit 1; }; done
 done
 one() { # one <name> <program> <words>: its last line, or its head if it fails, and its seconds if they are many
   local t=$SECONDS end; timeout 300 "$2" $3 > "$o/$1" 2>&1; end=$?; t=$((SECONDS-t)); [ $t -lt 60 ] && t= || t=" ($t s: make it less)"
@@ -35,4 +38,5 @@ for d in "$@"; do (
   done < <(sed -n 's|^// run: ||p' "$d/test.c")
   while read -r w; do n=$((n+1)); TSAN_OPTIONS=halt_on_error=1 one "$d.$n.thr" "$o/$d.thr" "$w"; done < <(sed -n 's|^// threads: ||p' "$d/test.c")
 ) & done; wait
+for t in $fuzz; do for k in mem new; do ( ulimit -s 65536; one "fuzz.$t.$k" "$o/fuzz_$t.$k" "../tests/fuzz/$t" ) & done; wait; done
 [ -e "$o/bad" ] && bad=1; [ $bad = 0 ] && echo "all clean" || echo "NOT CLEAN"; exit $bad

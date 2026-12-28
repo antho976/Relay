@@ -1,6 +1,6 @@
 // One asset made, and kept as the model it is and not only as its files (built.h): `Engine::asset` of src/engine.rs.
 //
-// c/make/asset.c makes it, the very same text: it is read into this file with another name for its three doors, `make_glb`, which is handed each
+// c/make/asset.c makes it, the very same text: it is read into this file with another name for its doors, `make_glb`, which is handed each
 // finished model on its way to a file, `solid_shatter`, which knows where the pieces stood, and `make_asset`, whose place built_asset takes. So
 // there is one way an asset is made, and what is checked and measured is what is written.
 #include "built/built.h"
@@ -13,12 +13,20 @@ static Why caught_shatter(Mem *mem, const Mesh *const *parts, size_t many, size_
 #define make_glb caught_glb
 #define solid_shatter caught_shatter
 #define make_asset asset_in_files
+#define make_built asset_as_built
+#define make_high asset_high
 // Of this file alone, and never called.
+static Why asset_high(MakeTool *t, Mem *m, MakeNeeds *needs, const char *name, const RTexture *tex, const Words *mats, double sharp, Mesh *out, Words *names, RSpan *at) __attribute__((unused));
+static Why asset_as_built(MakeTool *t, Mem *m, const RAssetRecipe *a, MakeNeeds *needs, MakeBuilt *out, RSpan *at) __attribute__((unused));
 static Why asset_in_files(MakeTool *t, Mem *m, const RAssetRecipe *a, MakeNeeds *needs, MakeFiles *out, RSpan *at) __attribute__((unused));
+static Why asset_as_built(MakeTool *t, Mem *m, const RAssetRecipe *a, MakeNeeds *needs, MakeBuilt *out, RSpan *at) __attribute__((unused));
+static Why asset_high(MakeTool *t, Mem *m, MakeNeeds *needs, const char *name, const RTexture *tex, const Words *mats, double sharp, Mesh *out, Words *names, RSpan *at) __attribute__((unused));
 #include "make/asset.c"
 #undef make_glb
 #undef solid_shatter
 #undef make_asset
+#undef make_built
+#undef make_high
 
 static const char *word(Mem *m, const char *w) { return w ? jot_word_of(m, jot_t(w)) : NULL; }
 static Words words_kept(Mem *m, const Words *of) { Words o = {0}; for (size_t i = 0; i < of->n; i++) PUSH(m, o, word(m, of->p[i])); return o; }

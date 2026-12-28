@@ -15,7 +15,7 @@ double call_above(Bound *b, const char *n, double usual) {
     return v;
 }
 RRealOpt call_maybe(Bound *b, const char *n) { return has(b, n) ? (RRealOpt){true, call_above(b, n, 1.)} : (RRealOpt){0}; }
-static RU32Opt maybe_many(Bound *b, const char *n) { RRealOpt t = call_maybe(b, n); return t.is ? (RU32Opt){true, t.v >= 4294967295. ? UINT32_MAX : (uint32_t)t.v} : (RU32Opt){0}; }
+static RU32Opt maybe_many(Bound *b, const char *n) { RRealOpt t = call_maybe(b, n); return t.is ? (RU32Opt){true, t.v >= 4294967295. ? UINT32_MAX : t.v > 0. ? (uint32_t)t.v : 0} : (RU32Opt){0}; }
 Text call_one_of(Bound *b, const char *name, const char *or, const char *const *all, size_t n) {
     Star *s = b->s; Text v = text(b, name, or);
     if (BAD) return v;

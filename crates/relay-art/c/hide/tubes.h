@@ -68,7 +68,7 @@ static Figure tubes(Mem *m, bool bad, bool hangs) {
         const char *name = AT(f.joints, j).name;
         if (up == NO_BONE || !(strstr(name, "spine") || strstr(name, "head") || strstr(name, "neck") || strstr(name, "index") || strstr(name, "hand_l") || strstr(name, "foot_l") || strstr(name, "calf_l"))) continue;
         V3 a = AT(g, up).t, e = AT(g, j).t, way = unit(sub(e, a)), side = unit(cross(way, fabsf(way.c[2]) < .8f ? v3(0.f, 0.f, 1.f) : v3(1.f, 0.f, 0.f))), over = cross(way, side);
-        float far = len(sub(e, a)), thick = fminf(.05f, .006f + far * .2f);
+        float far = len(sub(e, a)), thick = leastf(.05f, .006f + far * .2f);
         uint32_t from = (uint32_t)at.n, rings = 2 + (uint32_t)(far / .03f);
         if (!(far > 1e-4f)) continue;
         for (uint32_t r = 0; r < rings; r++) for (uint32_t k = 0; k < 14; k++) {

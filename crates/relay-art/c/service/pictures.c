@@ -1,17 +1,18 @@
 // `view`, `render`, `effect`, `grain`, `film` of an effect, and the picture of a `diff`: src/service.rs (`op_view`, `op_diff`),
 // src/render/calls.rs, src/effect/mod.rs, src/tex/grain.rs. They are drawn by c/ask and c/view; here is where what they draw comes from.
 #include "service/join.h"
+#include "service/body.h"
 #include "ask/thing.h"
 #include "stuff/grain.h"
 #include "view/asset.h"
 #include "view/folder.h"
 
 /// What a model's materials are beyond their pictures, one for each.
-static ShotStuffs stuffs_of(Mem *m, const Built *b) {
+static ShotStuffs stuffs_of(Mem *m, const RStuffs *of, const Words *mats) {
     ShotStuffs o = {0};
-    for (size_t i = 0; b->stuffs.n && i < b->mats.n; i++) {
+    for (size_t i = 0; of->n && i < mats->n; i++) {
         const RStuff *s = NULL;
-        for (size_t k = 0; k < b->stuffs.n && !s; k++) if (recipe_is(b->stuffs.p[k].name, b->mats.p[i])) s = &b->stuffs.p[k];
+        for (size_t k = 0; k < of->n && !s; k++) if (recipe_is(of->p[k].name, mats->p[i])) s = &of->p[k];
         if (!s) { PUSH(m, o, (ShotStuff){0}); continue; }
         StuffPlain g = stuff_guess(s, &make_stuffs);
         PUSH(m, o, ((ShotStuff){.is = true, .color = g.color, .glow = s->glow.is ? s->glow.v : (D3){{0., 0., 0.}}, .rough = g.rough, .metal = g.metal, .power = s->power.is ? s->power.v : 1., .sheer = s->sheer, .glass = s->glass, .cut = s->cut.is ? s->cut.v : 0.5}));
@@ -44,10 +45,25 @@ Tree *duty_do_view(Duty *a) {
         if (!recipe_is(r->tiles.p[i].name, name)) continue;
         return duty_tile(a, &r->tiles.p[i], &maps, &cached) ? duty_answer(a, view_tile(m, a->root, threads, &ask, name, r->tiles.p[i].metres, &maps)) : NULL;
     }
-    if (duty_later_in(a, &made, &only, false)) return NULL;
+    for (size_t i = 0; i < r->figures.n; i++) {
+        DutyBodies l;
+        if (!recipe_is(r->figures.p[i].name, name)) continue;
+        if (!duty_bodies(a, rel, &made, &only, true, &l)) return NULL;
+        const DutyBody *b = &l.p[0];
+        const FigureMesh is = service_mesh(b->all.is);
+        Words mats = {0};
+        for (size_t k = 0; k < is.many; k++) PUSH(m, mats, is.mats[k]);
+        if (!b->maps || (ask.said && ask.show == SHOT_KINDS)) return WRONG(a, "%s has bones: film shows it (path=%s, figure=%s)", name, jot_quoted(m, jot_t(rel)), jot_quoted(m, jot_t(name)));
+        const ShotOf of = {.mesh = is.mesh, .mats = mats, .maps = b->maps, .stuffs = stuffs_of(m, &b->all.worn, &mats)};
+        Tree *v = duty_answer(a, view_model(m, a->root, threads, &ask, name, &of, 0));
+        const char *left = "";
+        for (size_t k = 0; k < b->unmade.n; k++) left = jot_fmt(m, "%s%s%s", left, k ? ", " : "", b->unmade.p[k]);
+        if (v && *left) jot_set(m, v, "not_looked_at", jot_say(m, "clips %s: not made for this, so not judged; build makes them all", left));
+        return v;
+    }
     if (!made.ones.n) return WRONG(a, "%s is not an asset of %s", name, rel);
     const Built *b = made.ones.p[0].built;
-    ShotOf of = {.mesh = &b->mesh, .mats = b->mats, .maps = b->painted ? &b->maps : NULL, .stuffs = stuffs_of(m, b)};
+    ShotOf of = {.mesh = &b->mesh, .mats = b->mats, .maps = b->painted ? &b->maps : NULL, .stuffs = stuffs_of(m, &b->stuffs, &b->mats)};
     return duty_answer(a, view_model(m, a->root, threads, &ask, name, &of, b->report.tris));
 }
 Tree *duty_beside(Duty *a, const Built *x, const Built *y, uint32_t size) {
@@ -82,7 +98,7 @@ Tree *duty_do_film(Duty *a) {
     bool is;
     if (!rel) return WRONG(a, "film needs path: a .glb, an .fbx or a recipe");
     if (!ask_named(m, &k->tool, star_open(m, NULL), rel, duty_said(a, a->req, "figure"), &is, &fx, &no)) return duty_answer(a, no);
-    if (!is) return duty_do_later(a);
+    if (!is) return duty_film_figure(a);
     uint64_t id = draws(a);
     Tree *v = duty_answer(a, ask_look(m, &k->tool, rel, &fx, duty_json(m, a->req), true));
     service_done(a->s, id);

@@ -2,6 +2,8 @@
 // whoever has another way hands in that.
 #pragma once
 #include "file/bytes.h"
+#include "fig/ask.h"
+#include "level/level.h"
 #include "make/make.h"
 #include "recipe/recipe.h"
 #include "stuff/doc.h"
@@ -10,6 +12,11 @@
 typedef struct { uint32_t line, col; const char *message, *fix; } AskWrong;
 /// A tile's pictures as files: colour, normal, roughness, light; empty where it has none. `grain`: the picture of its fine tiles.
 typedef struct { Bytes maps[4], grain; float strength; } AskTile;
+/// A figure of a recipe for a picture. `small`: for a quick look; `shown`: 0, or all of it is seen so many pixels large.
+typedef struct { const char *name; bool small; uint32_t shown; FigWant want; } AskBody;
+/// As it was made (its words are c/rig's), what it is painted with, the clips left out of it, and whether its cloth fell as a coarser sheet.
+/// `asked`: the size its paint is said to have; 0: it has none.
+typedef struct { struct Figure *is; FigMaps maps; FigNotes unmade; bool draft; uint32_t asked; } AskFigure;
 typedef struct {
     void *of;
     void *shelf;                                 // a GrainShelf
@@ -18,7 +25,16 @@ typedef struct {
     /// `own`: NULL, or where its finished mesh goes, whose layer "part" has the recipe's own number of each face's part.
     bool (*asset)(void *of, Mem *m, const RAssetRecipe *a, const char *name, uint32_t quick, Bytes *glb, Mesh *own, AskWrong *wrong);
     bool (*tile)(void *of, Mem *m, const RTile *t, uint32_t most, AskTile *out);             // `most`: 0, or how large at most
+    /// The level of a recipe that has a place or lets things fall, and the finished mesh of an asset of one (`out` NULL: it finishes none of that
+    /// name). `root`: where the files it reads are. `keep`: NULL at first; what was built for one is at hand for the next, until `over`.
+    bool (*level)(void *of, Mem *m, const char *root, void **keep, const RRecipe *r, LevelAll *out, AskWrong *wrong);
+    bool (*mesh)(void *of, Mem *m, const char *root, void **keep, const RRecipe *r, Text name, const Mesh **out, AskWrong *wrong);
+    void (*over)(void *keep);
+    /// `keep`: NULL at first; what a recipe's figures are made with, of which they have parts, until `dressed`.
+    bool (*figure)(void *of, Mem *m, const char *root, void **keep, const RRecipe *r, const AskBody *ask, AskFigure *out, AskWrong *wrong);
+    void (*dressed)(void *keep);
 } AskMaker;
+_Static_assert(sizeof(AskMaker) == 10 * sizeof(void *), "tests/c_level.rs, c_call.rs and c_review.rs have a copy of AskMaker: `struct Maker`, as many pointers");
 AskMaker ask_maker(MakeTool *t);
 
 // The `view` call's own part (c/view/asset.h), whose names of c/paint others here have too: what is asked for, read (NULL, or why not); and a

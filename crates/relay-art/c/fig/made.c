@@ -1,0 +1,446 @@
+// A body with all its recipe asks of it done: sparser versions, its clips, what its materials are, and the files of it. src/engine.rs `figure_of`,
+// with `take` of src/rig/act.rs.
+#include "fig/ask.h"
+#include "fig/body.h"
+#include "fig/fig.h"
+#include "fig/hair.h"
+#include "fig/say.h"
+#include "judge/judge.h"
+#include "dress/moves.h"
+#include "roam/roam.h"
+#include "talk/talk.h"
+#include "dress/lap.h"
+#include "flex/flex.h"
+#include "dress/swing.h"
+#include "dress/harness.h"
+#include "over/over.h"
+#include "fig/fallen.h"
+#include "fig/copy.h"
+#include "other/blake3/blake3.h"
+
+bool groom_swings(const struct Groom *g);                                // groom/abc.h, the same
+NearAsk call_near(Star *s);                                       // call/figure.h, which has other words for what a body moves by
+void mech_rams(Mem *m, const Figure *f, Clip *c);                        // mech/mech.h, the same
+typedef struct { const FigNeeds *n; } Clipping;
+
+// ---- what a clip asks for
+static bool stands(void *of, Mem *m, const Figure *f, const char *stance, Pose *out, const char **why) {
+    Clipping *k = of; Clip c = {.fps = 30.f, .frames = member_still(m, f, 1)};
+    const RPlay p = {.what = PLAY_WHAT_STANCE, .kind = recipe_words(stance), .seconds = {true, .1}, .power = 1., .seed = 1, .count = 1}; const PlayHelp h = {k->n->near, 1, NULL, NULL};
+    if (!show_play(m, f, &c, &p, 1, true, false, (Pose){0}, &h, why)) return false;
+    *out = c.frames.p[0];
+    return true;
+}
+static void lives(void *of, Mem *m, const Figure *f, Clip *c, const RPlay *plays, size_t n, Jsons did, double begin) {
+    NearAsk near = ((const Clipping *)of)->n->near;
+    talk_lives(&near, m, f, c, plays, n, did, begin);
+}
+static bool face(void *of, Mem *m, const Figure *f, Clip *c, const RFaceAct *how, const char **why) {
+    NearAsk near = ((const Clipping *)of)->n->near;
+    return talk_act(&near, m, f, c, how, why);
+}
+static size_t arms_of(const size_t (*arms)[3], size_t many, LapArm out[2]) {
+    many = many < 2 ? many : 2;
+    for (size_t a = 0; a < many; a++) for (int k = 0; k < 3; k++) out[a].c[k] = arms[a][k];
+    return many;
+}
+static void on_thighs(void *of, Mem *m, const Figure *f, Pose rest, Poses p, const size_t (*arms)[3], size_t many, const Floats much[2], bool fell, float fps) {
+    LapArm a[2] = {0}; const size_t n = arms_of(arms, many, a);
+    lap_on_thighs(m, f, rest, p, a, n, much, fell, fps, ((const Clipping *)of)->n->threads);
+}
+static void lies_flat(void *of, Mem *m, const Figure *f, Pose rest, Poses p, const size_t (*arms)[3], size_t many, const Floats much[2]) {
+    LapArm a[2] = {0}; const size_t n = arms_of(arms, many, a);
+    (void)of; lap_flat(m, f, rest, p, a, n, much);
+}
+static void calm(void *of, Mem *m, Poses p, const size_t (*arms)[3], size_t many, const Floats held[2], float most_) {
+    LapArm a[2] = {0}; const size_t n = arms_of(arms, many, a);
+    (void)of; lap_calm(m, p, a, n, held, most_);
+}
+static bool falls(void *of, Mem *m, const Figure *f, Clip *c, const RRagdoll *want, const char **why) {
+    const Clipping *k = of; const Clips one = {c, 1, 1};
+    return fig_fallen(m, f, c, want, k->n->near, fig_levels(m, one), k->n->threads, why);
+}
+static bool taken(void *of, Mem *m, const Figure *f, const RActUse *use, const RClipRecipe *r, Clip *out, const char **why) {
+    const FigNeeds *n = ((const Clipping *)of)->n;
+    JudgeFiles files = {n->near, n->of, n->file};
+    return judge_take(&files, m, f, use, r, out, why);
+}
+static void girth(void *of, Mem *m, const Figure *f, Clip *c) { (void)of; hoop_clear(m, f, c); }
+static void armoured(void *of, Mem *m, const Figure *f, Clip *c) { harness_drive(m, f, c, ((const Clipping *)of)->n->threads); }
+
+/// The clips an act needs that come before it.
+static void needs(const RAct *a, RTexts *out, Mem *m) {
+#define MORE(t) do { Text t_ = (t); if (t_.n) PUSH(m, *out, t_); } while (0)
+    switch (a->is) {
+        case ACT_USE: if (!a->use.path.is && a->use.clip.is) PUSH(m, *out, a->use.clip.v); break;
+        case ACT_LAYER: PUSH(m, *out, a->layer.clip); break;
+        case ACT_WALK: if (a->walk->start.is) MORE(a->walk->start.v); if (a->walk->stop.is) MORE(a->walk->stop.v); break;
+        case ACT_TURN: MORE(a->turn.stand); break;
+        case ACT_GO: MORE(a->go.start); break;
+        case ACT_PLAY: MORE(a->play->start); break;
+        case ACT_POLISH: if (a->polish->how != POLISH_HOW_CUE) for (size_t i = 0; i < a->polish->names.n; i++) PUSH(m, *out, a->polish->names.p[i]); break;
+        case ACT_ROAM: MORE(a->roam->start); MORE(a->roam->stop); break;
+        default: break;
+    }
+#undef MORE
+}
+static bool staged(Mem *m, const RClipRecipe *r, const FigNeeds *n, Stage *out, RSpan *at, const char **why) {
+    *out = (Stage){.floored = true};
+    for (size_t i = 0; i < r->acts.n; i++) {
+        const RActNoSpan *a = &r->acts.p[i];
+        if (a->a.is != ACT_SCENE) continue;
+        out->floored = a->a.scene.floor.is;
+        out->floor = (float)a->a.scene.floor.v;
+        for (size_t k = 0; k < a->a.scene.things.n; k++) {
+            const RTextShape *t = &a->a.scene.things.p[k]; Mesh mesh; const char *bad = NULL, *name = fig_word(m, t->a);
+            if (!n->shape(n->of, m, &t->b, &mesh, &bad)) { *at = a->b.a; *why = strstr(bad, FIG_LATER) ? bad : rig_words(m, "scene(): %s: %s", name, bad); return false; }
+            stage_put(m, out, name, &mesh, false);
+        }
+    }
+    return true;
+}
+static bool clipped(Mem *m, const Figure *f, const RClipRecipe *r, Clips done, const FigNeeds *n, Clip *out, RSpan *at, const char **why) {
+    Clipping k = {n}; Stage stage; size_t which = 0; const StandAsk stand = {&k, stands};
+    const MadeHelp help = {.act = {.near = n->near, .threads = n->threads, .stand = stand, .of = &k, .fall = falls, .face = face}, .roam = {n->near, stand, {&k, on_thighs, lies_flat, calm}, n->threads}, .of = &k, .take = taken, .lives = lives, .girth = girth, .harness = armoured};
+    *at = r->span;
+    if (!staged(m, r, n, &stage, at, why)) return false;
+    bool ok = made_clip(m, f, r, &stage, done, &help, out, &which, why);
+    if (!ok && which < r->acts.n) *at = r->acts.p[which].b.a;
+    if (ok) mech_rams(m, f, out);
+    return ok;
+}
+/// Those that need no other first, then the rest as soon as what they start from is there; every one knows only those before it.
+/// Which of a recipe's clips are asked for, each with those it starts from. One the recipe has not is looked for among all.
+static Flags wanted(Mem *m, const RClipRecipes *all, const FigWant *want) {
+    Flags on = {0}; Ats todo = {0}; bool every = !want->still && !want->many;
+    for (size_t k = 0; !want->still && k < want->many; k++) {
+        size_t i = 0;
+        while (i < all->n && !recipe_is(all->p[i].name, want->clips[k])) i++;
+        if (i == all->n) every = true; else PUSH(m, todo, i);
+    }
+    SIZED(m, on, all->n);
+    FILL(on, every);
+    if (every || want->still) return on;
+    while (todo.n) {
+        const size_t i = todo.p[--todo.n]; RTexts of = {0};
+        if (on.p[i]) continue;
+        on.p[i] = 1;
+        for (size_t a = 0; a < all->p[i].acts.n; a++) needs(&all->p[i].acts.p[a].a, &of, m);
+        for (size_t k = 0; k < of.n; k++) for (size_t j = 0; j < i; j++) if (recipe_alike(all->p[j].name, of.p[k])) { PUSH(m, todo, j); break; }
+    }
+    return on;
+}
+static bool clips(Mem *m, const Figure *f, const RClipRecipes *all, Flags on, const FigNeeds *n, Clips *out, RSpan *at, const char **why) {
+    Clips made = {0}; Flags is = {0}; size_t left = 0; bool first = true;
+    for (size_t i = 0; i < all->n; i++) left += AT(on, i);
+    SIZED(m, made, all->n);
+    SIZED(m, is, all->n);
+    FILL(is, 0);
+    while (left) {
+        Flags now = {0};
+        for (size_t i = 0; i < all->n; i++) {
+            RTexts of = {0}; bool there = on.p[i] && !is.p[i];
+            for (size_t a = 0; a < all->p[i].acts.n; a++) needs(&all->p[i].acts.p[a].a, &of, m);
+            if (first && of.n) there = false;
+            for (size_t k = 0; k < of.n && !first; k++) for (size_t j = 0; j < i; j++) if (recipe_alike(all->p[j].name, of.p[k])) { there &= is.p[j]; break; }
+            PUSH(m, now, there);
+        }
+        Clips before = {0}; Ats from = {0};
+        for (size_t i = 0; i < all->n; i++) { PUSH(m, from, before.n); if (is.p[i]) PUSH(m, before, made.p[i]); }
+        for (size_t i = 0; i < all->n; i++) {
+            if (!now.p[i]) continue;
+            // The very list, as far as those that come before it.
+            Clips done = {before.p, first ? 0 : from.p[i], first ? 0 : from.p[i]};
+            if (!clipped(m, f, &all->p[i], done, n, &made.p[i], at, why)) return false;
+            left--;
+        }
+        for (size_t i = 0; i < all->n; i++) is.p[i] |= now.p[i];
+        first = false;
+    }
+    for (size_t i = 0; i < all->n; i++) if (on.p[i]) PUSH(m, *out, made.p[i]);
+    return true;
+}
+/// Whether the moves of clips with a length of their own fit in it, tried on the body alone: known before all it wears is made.
+static bool soon(Mem *m, const RFigureRecipe *r, const FigNeeds *n, RSpan *at, const char **why) {
+    RFigureRecipe bare; Ats some; Figure f; RSpan where; const char *bad; bool ok = true; Mem own;
+    if (!judge_bare(m, r, &bare, &some)) return true;
+    mem_open(&own);
+    if (fig_body(&own, &bare, n, &f, &where, &bad)) for (size_t i = 0; ok && i < some.n; i++) {
+        Clip c;
+        if (clipped(&own, &f, &AT(r->clips, some.p[i]), (Clips){0}, n, &c, &where, &bad) || !judge_soon(bad)) continue;
+        *at = where; *why = rig_words(m, "%s", bad); ok = false;
+    }
+    mem_close(&own);
+    return ok;
+}
+const LevelAsk *fig_levels(Mem *m, Clips clips) {
+    size_t cap = 0, room = 0; Height *h = mem_grow(m, NULL, &cap, clips.n + 1, sizeof *h); LevelAsk *o = mem_grow(m, NULL, &room, clips.n + 1, sizeof *o);
+    for (size_t i = 0; i < clips.n; i++) { h[i] = ground_height(m, &clips.p[i].roam, clips.p[i].stage); o[i] = (LevelAsk){&h[i], ground_flatten}; }
+    return o;
+}
+#define OWN(m, l) do { typeof(l) o_ = {0}; for (size_t i_ = 0; i_ < (l).n; i_++) PUSH(m, o_, (l).p[i_]); (l) = o_; } while (0)
+void fig_owned(Mem *m, Figure *f) {
+    OWN(m, f->joints);
+    OWN(m, f->chains);
+    OWN(m, f->clips);
+    for (size_t c = 0; c < f->clips.n; c++) { OWN(m, f->clips.p[c].frames); for (size_t i = 0; i < f->clips.p[c].frames.n; i++) OWN(m, f->clips.p[c].frames.p[i]); }
+}
+/// The body as it is before anything is made of what it is of.
+/// What of a figure would only ever come through in these clips, as cloth swung in them.
+static Ids through(Mem *m, const Figure *f, const Swings *s, Clips clips, unsigned threads) {
+    Figure x = *f; Clips with = {0};
+    for (size_t i = 0; i < clips.n && i < s->clips.n; i++) {
+        Clip c = clips.p[i]; Poses frames = {0};
+        for (size_t t = 0; t < c.frames.n && t < s->clips.p[i].n; t++) { Pose p = {0}; const Pose *a = &c.frames.p[t], *b = &s->clips.p[i].p[t]; for (size_t j = 0; j < a->n; j++) PUSH(m, p, a->p[j]); for (size_t j = 0; j < b->n; j++) PUSH(m, p, b->p[j]); PUSH(m, frames, p); }
+        c.frames = frames;
+        PUSH(m, with, c);
+    }
+    x.clips = (Clips){0};
+    fig_owned(m, &x);
+    x.skin = COPY_OF(m, f->skin);
+    swing_onto(m, s, &x, threads);
+    return poke_buried(m, &x, with.p, with.n, threads);
+}
+static bool swung(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, Figure *lods, size_t many, FollowSims *sims, RSpan *at, const char **why) {
+    Swings s; IdsList gone = {0}; const Figure bare = {.mesh = f->mesh, .skin = f->skin, .joints = f->joints};
+    *at = r->span;
+    if ((*why = swing_all(m, &bare, f->sways, f->clips, fig_levels(m, f->clips), r->draft == DRAFT_IS, n->threads, &s))) return false;
+    *sims = s.sims;
+    for (size_t i = 0; i <= many; i++) { const Ids x = through(m, i ? &lods[i - 1] : f, &s, f->clips, n->threads); PUSH(m, gone, x); }
+    for (size_t i = 0; i <= many; i++) {
+        Figure *x = i ? &lods[i - 1] : f; Flags keep = {0}; Clips own = {0};
+        fig_owned(m, x);
+        x->skin = COPY_OF(m, x->skin);
+        for (size_t c = 0; c < x->clips.n; c++) { Clip k = x->clips.p[c]; Poses frames = {0}; for (size_t t = 0; t < k.frames.n; t++) { Pose p = COPY_OF(m, k.frames.p[t]); PUSH(m, frames, p); } k.frames = frames; PUSH(m, own, k); }
+        x->clips = own;
+        swing_onto(m, &s, x, n->threads);
+        if (!gone.p[i].n) continue;
+        SIZED(m, keep, faces_of(&x->mesh));
+        FILL(keep, 1);
+        for (size_t t = 0; t < gone.p[i].n; t++) AT(keep, gone.p[i].p[t]) = 0;
+        *x = fig_with(m, x, keep);
+    }
+    return true;
+}
+/// What hangs from its belt swings outside of all that, however the cloth flies.
+static void pends(Mem *m, Figure *f, unsigned threads) {
+    PendOfs of = {0};
+    for (size_t i = 0; i < f->hung.n; i++) { const struct Hung *h = &f->hung.p[i]; if (h->over && h->leaves.n) PUSH(m, of, ((PendOf){h->leaves.p[0].joint, h->base, h->leaves.p[0].axis, h->leaves.p[0].inner})); }
+    if (!of.n || !f->clips.n) return;
+    const PendSwung s = pend_swung(m, f, of, threads);
+    pend_onto(&s, f->clips);
+}
+/// What was hung on it and not put on: whether an arm comes through it, by all its clips.
+static void crossed(Mem *m, const RFigureRecipe *r, Figure *f, unsigned threads) {
+    LIST(CrossHung, Hangs_); Hangs_ all = {0}; const size_t first = f->parts.n > r->parts.n ? f->parts.n - r->parts.n : 0;
+    for (size_t i = 0; i < r->parts.n; i++) { const RHang *h = fig_cloth_hung(&r->parts.p[i].part.shape); if (h) PUSH(m, all, ((CrossHung){first + i, h})); }
+    if (!all.n || !faces_of(&f->mesh)) return;
+    ClothSaid said;
+    if (cross_hung(m, f, all.p, all.n, &said, threads)) PUSH(m, f->cloth, ((struct FallSaid){said}));
+}
+
+bool fig_made(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const FigWant *want, FigMade *out, RSpan *at, const char **why) {
+    const bool still = want->still; Figure f; size_t shares = r->done ? r->done->lods.n : 0, cap = 0; Clips made = {0}, all = {0}; Flags on;
+    *out = (FigMade){0};
+    if (!soon(m, r, n, at, why) || !fig_body(m, r, n, &f, at, why)) return false;
+    if (r->texture && !fig_painted(m, r, n, &f, &out->maps, at, why)) return false;
+    out->many = shares;
+    out->lods = mem_grow(m, NULL, &cap, shares + 1, sizeof *out->lods);
+    *at = r->texture ? r->texture->span : r->span;
+    for (size_t i = 0; i < shares; i++) {
+        size_t tris = place((double)faces_of(&f.mesh) * r->done->lods.p[i]);
+        if (!fig_fewer(m, &f, f.clips, tris > 4 ? tris : 4, n->threads, &out->lods[i], why)) return false;
+        out->lods[i].clips = (Clips){0};
+        if (r->texture) { out->lods[i].mesh = fig_lent(m, &out->lods[i].mesh); fig_untinted(m, &out->lods[i].mesh); }
+    }
+    if (!r->texture && (r->hides.n || r->stains.n || r->inks.n)) PUSH(m, f.notes, "skin(), stain() and ink() are painted by texture(), and it has none: nothing of them is there");
+    // In its shoes it stands higher: only now, for all that was fitted was so barefoot.
+    if (f.lift != 0.f) { fig_raised(m, &f); for (size_t i = 0; i < shares; i++) fig_raised(m, &out->lods[i]); }
+    // Where cloth swings, how it does in one is worked out with all the others.
+    on = wanted(m, &r->clips, want);
+    if (want->many && !still && ((r->draft != DRAFT_IS && f.sways.n) || f.clips.n)) FILL(on, 1);
+    if (!clips(m, &f, &r->clips, on, n, &made, at, why)) return false;
+    f.blend = (Blends){0};
+    for (size_t i = 0; i < r->blend.n; i++) {
+        Blend b = {fig_word(m, r->blend.p[i].a), {0}};
+        for (size_t k = 0; k < r->blend.p[i].b.n; k++) { const RBlendSample *s = &r->blend.p[i].b.p[k]; PUSH(m, b.of, ((Sample){fig_word(m, s->clip), s->speed, s->direction})); }
+        PUSH(m, f.blend, b);
+    }
+    for (size_t i = 0; i < f.clips.n; i++) PUSH(m, all, f.clips.p[i]);
+    for (size_t i = 0; i < made.n; i++) {
+        // One named as the body's own takes its place.
+        size_t k = 0;
+        for (size_t j = 0; j < all.n; j++) if (strcmp(all.p[j].name, made.p[i].name)) all.p[k++] = all.p[j];
+        all.n = k;
+        PUSH(m, all, made.p[i]);
+    }
+    f.clips = all;
+    // Of one that stands, not the body's own either.
+    if (still) { for (size_t i = 0; i < f.clips.n; i++) PUSH(m, out->unmade, f.clips.p[i].name); f.clips = (Clips){0}; }
+    const size_t own = out->unmade.n;
+    for (size_t i = 0; i < r->clips.n; i++) {
+        const char *is = fig_word(m, r->clips.p[i].name); bool had = on.p[i];
+        for (size_t k = 0; k < own; k++) had |= !strcmp(out->unmade.p[k], is);
+        if (!had) PUSH(m, out->unmade, is);
+    }
+    const bool none = still && out->unmade.n;
+    FollowSims sims = {0};
+    if (f.sways.n && !none && !swung(m, r, n, &f, out->lods, shares, &sims, at, why)) return false;
+    // Hands on a lap lie on the coat as it fell, not as it would hang.
+    if (!none && lap_lies(&f)) { const LapLaids laid = lap_swung(m, &f, n->threads); lap_onto(&laid, &f); }
+    pends(m, &f, n->threads);
+    if (r->hung.n) {
+        if (!fig_hung(m, r, n, &f, out, at, why)) return false;
+    }
+    // Clothes in deep poses, by all that the clips made of them. What comes through in some pose is not mended for a quick look: it takes as long
+    // as all else of it.
+    if (r->draft == DRAFT_NO) {
+        FlexWith by = {.sims = sims, .threads = n->threads}; const MendAsk ask = flex_ask(&by); const Mended d = mend_of(m, &f, out->lods, shares, &ask);
+        mend_onto(m, &d, &f, out->lods, shares);
+    }
+    if (!none) crossed(m, r, &f, n->threads);
+    // Hair last of all: it grows on what is there, and nothing there asks after it. No more triangles than were asked for, its strips counted.
+    struct FigHair *hair = NULL; size_t strips = 0;
+    if (fig_hairy(r) && !fig_hair(m, r, n, &f, out->lods, shares, &hair, &strips, at, why)) return false;
+    // So is hair, and whether it swings is known now that it has grown.
+    if (out->unmade.n && f.clips.n && r->draft != DRAFT_IS) for (size_t i = 0; i < f.grooms.n; i++) if (groom_swings(f.grooms.p[i])) return fig_made(m, r, n, &(FigWant){0}, out, at, why);
+    if (r->done && r->done->tris.is) {
+        size_t many = r->done->tris.v > strips + 100 ? r->done->tris.v - strips : 100;
+        *at = r->span;
+        if (faces_of(&f.mesh) > many) {
+            Figure low; Clips by = f.clips;
+            if (!fig_fewer(m, &f, by, many > 4 ? many : 4, n->threads, &low, why)) return false;
+            f = low;
+            for (size_t i = 0; i < shares; i++) { size_t tris = place((double)many * r->done->lods.p[i]); if (!fig_fewer(m, &out->lods[i], by, tris > 4 ? tris : 4, n->threads, &low, why)) return false; out->lods[i] = low; }
+        }
+    }
+    if (hair) fig_hair_onto(m, hair, &f, out->lods, shares, &out->maps);
+    out->figure = f;
+    out->worn = stuff_worn(m, r->name, r->texture, &r->stuffs);
+    for (size_t i = 0; i < out->worn.n; i++) { RStuff *s = &out->worn.p[i]; if (s->two_sided.is && s->two_sided.v && lining_all(&f, fig_word(m, s->name))) s->two_sided.v = false; }
+    return true;
+}
+
+// ---- its files
+void fig_stuff(Mem *m, const RStuff *s, const StuffHelp *help, Json *is) {
+    Doc *d = stuff_doc(m, is); JsonOut o = json_out(m, false); JsonWrong w;
+    stuff_onto(m, s, help, d);
+    stuff_doc_put(&o, d);
+    if (!json_read(m, o.to.p, o.to.n, is, &w)) give_up("what was written cannot be read");
+}
+static void looked(Mem *m, Figure *f, const RStuffs *worn, const StuffHelp *help) {
+    Jsons all = {0};
+    if (!worn->n) return;
+    for (size_t i = 0; i < f->mats.n; i++) {
+        Json is = f->look.materials.n == f->mats.n ? f->look.materials.p[i] : fig_plain(m, f->mats.p[i]); const RStuff *s = NULL;
+        for (size_t k = 0; k < worn->n && !s; k++) if (recipe_is(worn->p[k].name, f->mats.p[i])) s = &worn->p[k];
+        if (s) fig_stuff(m, s, help, &is);
+        PUSH(m, all, is);
+    }
+    f->look.materials = all;
+}
+typedef struct { Text path; Figure f; } Read;
+LIST(Read, Reads);
+typedef struct { const FigAsk *ask; Reads read; uint8_t sum[32]; } Asking;
+static const struct HeadLore *lore(void *of) { const FigAsk *a = ((Asking *)of)->ask; return a->lore(a->of); }
+static bool part(void *of, Mem *m, const RPart *p, const char *asset, uint32_t index, uint32_t slot, uint32_t inner, Mesh *out, const char **why) { const FigAsk *a = ((Asking *)of)->ask; return a->part(a->of, m, p, asset, index, slot, inner, out, why); }
+static bool shape(void *of, Mem *m, const RShape *s, Mesh *out, const char **why) { const FigAsk *a = ((Asking *)of)->ask; return a->shape(a->of, m, s, out, why); }
+static const Figure *file(void *of, Text path) { const Reads *l = &((Asking *)of)->read; for (size_t i = 0; i < l->n; i++) if (recipe_alike(l->p[i].path, path)) return &l->p[i].f; return NULL; }
+static bool read_in(Mem *m, Asking *a, Text path, const char **why) {
+    Read r = {path, {0}}; Bytes b = {0}; const char *stem = NULL, *bad = NULL;
+    if (file(a, path) || !a->ask->bytes || !a->ask->bytes(a->ask->of, path, &b, &stem)) return true;
+    if (!fig_read(m, b.p, b.n, stem, a->ask->threads, &r.f, &bad)) { *why = rig_words(m, "%s: %s", fig_word(m, path), bad); return false; }
+    blake3_hasher h;
+    blake3_hasher_init(&h);
+    blake3_hasher_update(&h, a->sum, 32);
+    blake3_hasher_update(&h, b.p, b.n);
+    blake3_hasher_finalize(&h, a->sum, 32);
+    PUSH(m, a->read, r);
+    return true;
+}
+/// `a` and what is asked by it, with the bodies that the figure is made on read.
+static bool asking(Mem *m, Asking *a, const RFigureRecipe *r, const FigAsk *ask, FigNeeds *out, const char **why) {
+    *a = (Asking){.ask = ask};
+    *out = (FigNeeds){.of = a, .cloths = ask->cloths, .threads = ask->threads, .near = ask->run ? call_near(ask->run) : (NearAsk){0}, .lore = lore, .part = part, .shape = shape, .file = file, .hollows = ask->hollows, .paint = ask->paint, .shop = ask->shop, .stuffs = ask->stuffs};
+    return (!r->base || read_in(m, a, r->base->path, why)) && (!r->weights.is || read_in(m, a, r->weights.v, why));
+}
+bool fig_needs(Mem *m, const RFigureRecipe *r, const FigAsk *ask, FigNeeds *out, const char **why) {
+    size_t cap = 0; Asking *a = mem_grow(m, NULL, &cap, 1, sizeof *a);
+    return asking(m, a, r, ask, out, why);
+}
+/// A material's name without what says what it is of (paint/sheet.h, `sheet_bare`).
+static const char *bare_of(const char *name) { static const char *const OF[] = {"SM_", "SK_", "S_", "M_"}; for (size_t i = 0; i < 4; i++) if (!strncmp(name, OF[i], strlen(OF[i]))) return name + strlen(OF[i]); return name; }
+/// All that is asked for of a figure, made.
+static bool all_of(Mem *m, const RFigureRecipe *r, const FigAsk *ask, const FigWant *want, FigMade *made, uint8_t key[32], RSpan *at, const char **why) {
+    size_t cap = 0; Asking *a = mem_grow(m, NULL, &cap, 1, sizeof *a); FigNeeds n;
+    *at = r->base ? r->base->span : r->span;
+    if (!asking(m, a, r, ask, &n, why)) return false;
+    for (size_t i = 0; i < r->clips.n; i++) for (size_t k = 0; k < r->clips.p[i].acts.n; k++) {
+        const RAct *x = &r->clips.p[i].acts.p[k].a;
+        *at = r->clips.p[i].acts.p[k].b.a;
+        if (x->is == ACT_USE && x->use.path.is && !read_in(m, a, x->use.path.v, why)) return false;
+    }
+    // All it is made from: no two figures one tool paints may have marks of one key.
+    blake3_hasher h; JsonOut o = json_out(m, false);
+    recipe_json(&o, recipe_way_RFigureRecipe(), r);
+    blake3_hasher_init(&h);
+    blake3_hasher_update(&h, a->sum, 32);
+    blake3_hasher_update(&h, o.to.p, o.to.n);
+    blake3_hasher_finalize(&h, n.key, 32);
+    if (key) memcpy(key, n.key, 32);
+    if (r->sim) {
+        *made = (FigMade){.worn = r->stuffs};
+        if (!fig_let_go(m, r, &n, &made->figure, &made->maps, at, why)) return false;
+    } else if (!fig_made(m, r, &n, want, made, at, why)) return false;
+    return true;
+}
+struct Figure *fig_room(Mem *m) { size_t cap = 0; return mem_grow(m, NULL, &cap, 1, sizeof(Figure)); }
+bool fig_whole(Mem *m, const RFigureRecipe *r, const FigAsk *ask, const FigWant *want, Figure *out, FigMaps *maps, FigNotes *unmade, RSpan *at, const char **why) {
+    FigMade made;
+    if (!all_of(m, r, ask, want, &made, NULL, at, why)) return false;
+    looked(m, &made.figure, &made.worn, ask->stuffs);
+    *out = made.figure;
+    if (maps) *maps = made.maps;
+    for (size_t i = 0; unmade && i < made.unmade.n; i++) PUSH(m, *unmade, made.unmade.p[i]);
+    return true;
+}
+bool fig_complete(Mem *m, const RFigureRecipe *r, const FigAsk *ask, const FigWant *want, FigAll *out, FigNotes *unmade, RSpan *at, const char **why) {
+    FigMade made; size_t cap = 0; Figure *is;
+    if (!all_of(m, r, ask, want, &made, out->key, at, why)) return false;
+    is = mem_grow(m, NULL, &cap, 1, sizeof *is);
+    *is = made.figure;
+    looked(m, is, &made.worn, ask->stuffs);
+    for (size_t i = 0; i < made.many; i++) looked(m, &made.lods[i], &made.worn, ask->stuffs);
+    out->is = is; out->lods = made.lods; out->many = made.many; out->maps = made.maps; out->lent = made.lent; out->worn = made.worn;
+    for (size_t i = 0; unmade && i < made.unmade.n; i++) PUSH(m, *unmade, made.unmade.p[i]);
+    return true;
+}
+bool fig_whole_file(Mem *m, const RFigureRecipe *r, const FigAsk *ask, const FigWant *want, Bytes *glb, FigNotes *unmade, RSpan *at, const char **why) {
+    Figure f; FigMaps maps;
+    if (!fig_whole(m, r, ask, want, &f, &maps, unmade, at, why)) return false;
+    *glb = fig_write(m, &f, &maps, true);
+    return true;
+}
+bool fig_files(Mem *m, const RFigureRecipe *r, const FigAsk *ask, FigFiles *out, FigNotes *notes, RSpan *at, const char **why) {
+    const FigMaps none = {0}; const FigWant want = {0}; FigMade made; const char *name = fig_word(m, r->name);
+    if (!all_of(m, r, ask, &want, &made, NULL, at, why)) return false;
+    for (size_t i = 0; i <= made.many; i++) {
+        Figure *f = i ? &made.lods[i - 1] : &made.figure; const FigMaps *own = !i ? &made.maps : made.lent ? &made.lent[i - 1] : &none;
+        looked(m, f, &made.worn, ask->stuffs);
+        PUSH(m, *out, ((FigFile){i ? rig_words(m, "%s_LOD%zu.glb", name, i) : rig_words(m, "%s.glb", name), fig_write(m, f, own, true)}));
+    }
+    // Pictures beside it go by the name of their material; a lamp hung on a body has those of the lamp by itself.
+    for (size_t i = 0; i < made.maps.n; i++) for (size_t k = 0; k < made.maps.p[i].beside.n; k++) {
+        const FigMap *x = &made.maps.p[i]; const char *bare = bare_of(x->material);
+        PUSH(m, *out, ((FigFile){rig_words(m, "T_%s_%s", bare, x->beside.p[k].end), x->beside.p[k].b}));
+    }
+    for (size_t i = 0; i < made.figure.notes.n; i++) PUSH(m, *notes, made.figure.notes.p[i]);
+    return true;
+}
+bool fig_mesh_in(Mem *m, const uint8_t *p, size_t n, const char *name, Mesh *out, FigNotes *mats, const char **why) {
+    Figure f;
+    if (!fig_read(m, p, n, name, 1, &f, why)) return false;
+    *out = f.mesh;
+    for (size_t i = 0; i < f.mats.n; i++) PUSH(m, *mats, f.mats.p[i]);
+    return true;
+}

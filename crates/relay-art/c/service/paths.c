@@ -1,10 +1,13 @@
 // Where a call may read and write, and files read and written: `inside`, the write roots, `write_atomic` of src/service.rs.
 #define _GNU_SOURCE
+#include "service/guard.h"
 #include "service/in.h"
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdarg.h>
 #include <stdatomic.h>
+#include <stdlib.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -138,8 +141,11 @@ const char *duty_write_new(Mem *m, const char *path, const void *p, size_t n) {
     int f = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0666);
     if (f < 0) return service_os(m, errno);
     const uint8_t *b = p;
+    const size_t all = n;
+    bool tried = !guard_trial;
     while (n) {
-        ssize_t k = write(f, b, n);
+        if (!tried && n < all) { tried = true; guard_trial("write", NULL); }
+        ssize_t k = write(f, b, tried ? n : n / 2 + 1);
         if (k < 0 && errno == EINTR) continue;
         if (k <= 0) { int e = errno; close(f); unlink(path); return service_os(m, e); }
         b += k;
@@ -154,8 +160,37 @@ const char *service_write(Mem *m, const char *path, const void *p, size_t n) {
     const char *tmp = jot_fmt(m, "%s.tmp%s", path, service_unlike(m));
     why = duty_write_new(m, tmp, p, n);
     if (why) return why;
+    if (guard_trial) guard_trial("move", NULL);
     if (rename(tmp, path)) { int e = errno; unlink(tmp); return service_os(m, e); }
     return NULL;
+}
+/// The program that was writing a file of this name; 0: it is no such name. `X.tmp<pid>-<n>` and `.X.<pid>-<n>.tmp` are of here, `X.part-<pid>-<n>` of file/save.c.
+static long writer_of(const char *name) {
+    const char *at = NULL, *end = name + strlen(name);
+    for (const char *p = name; (p = strstr(p, ".tmp")); p++) if (p[4]) at = p + 4;
+    if (!at) for (const char *p = name; (p = strstr(p, ".part-")); p++) at = p + 6;
+    if (!at && name[0] == '.' && end - name > 5 && !strcmp(end - 4, ".tmp")) { end -= 4; at = end; while (at > name && at[-1] != '.') at--; }
+    if (!at) return 0;
+    const size_t pid = strspn(at, "0123456789");
+    if (!pid || pid > 9 || at[pid] != '-') return 0;
+    const char *n = at + pid + 1;
+    const size_t k = strspn(n, "0123456789");
+    return k && n + k == end ? strtol(at, NULL, 10) : 0;
+}
+size_t service_swept(Mem *m, const char *dir, int deep, long pid) {
+    size_t gone = 0;
+    DIR *d = opendir(dir);
+    for (const struct dirent *e; d && (e = readdir(d));) {
+        struct stat s;
+        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+        const char *at = joined(m, dir, e->d_name);
+        if (lstat(at, &s)) continue;
+        if (S_ISDIR(s.st_mode) && deep) { gone += service_swept(m, at, deep - 1, pid); continue; }
+        const long of = S_ISREG(s.st_mode) ? writer_of(e->d_name) : 0;
+        if (of && (pid ? of == pid : access(jot_fmt(m, "/proc/%ld", of), F_OK) != 0) && !unlink(at)) gone++;
+    }
+    if (d) closedir(d);
+    return gone;
 }
 Text service_base64(Mem *m, const uint8_t *p, size_t n) {
     static const char T[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";

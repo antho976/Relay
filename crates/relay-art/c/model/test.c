@@ -230,7 +230,24 @@ static uint8_t *spoil(Mem *mem, const Flags *b, uint32_t *s, size_t *n) {
     if (*n) memcpy(exact, o.p, *n);
     return exact;
 }
+/// Three million places, all of them one, named by sixty surfaces: more numbers than so small a file may ask for.
+static void shared(void) {
+    Mem mem; mem_open(&mem);
+    Flags j = {0}, b = {0};
+    Imported im;
+    text(&mem, &j, "{\"meshes\":[{\"primitives\":[");
+    for (int i = 0; i < 60; i++) text(&mem, &j, i ? ",{\"attributes\":{\"POSITION\":0,\"NORMAL\":1}}" : "{\"attributes\":{\"POSITION\":0,\"NORMAL\":1}}");
+    text(&mem, &j, "]}],\"accessors\":[{\"bufferView\":0,\"componentType\":5126,\"count\":0,\"type\":\"VEC3\"},{\"bufferView\":0,\"componentType\":5121,\"count\":3000000,\"type\":\"VEC3\"}],\"bufferViews\":[{\"byteStride\":0}]}");
+    text(&mem, &b, "glTF"); u32(&mem, &b, 2); u32(&mem, &b, 0); u32(&mem, &b, (uint32_t)j.n); text(&mem, &b, "JSON");
+    for (size_t i = 0; i < j.n; i++) PUSH(&mem, b, j.p[i]);
+    u32(&mem, &b, 3000008); text(&mem, &b, "BIN"); PUSH(&mem, b, 0);
+    SIZED(&mem, b, b.n + 3000008);
+    Why why = import_glb(&mem, b.p, b.n, (Named){"given", 5}, &im);
+    if (!why || strcmp(why, "too many points")) give_up("one list of points in sixty surfaces was read sixty times");
+    mem_close(&mem);
+}
 static void files(uint32_t n) {
+    shared();
     Mem fonts; mem_open(&fonts);
     Flags serif = whole_file(&fonts, "../assets/fonts/serif.ttf"), sans = whole_file(&fonts, "../assets/fonts/sans.ttf");
     size_t read_ = 0, refused = 0;

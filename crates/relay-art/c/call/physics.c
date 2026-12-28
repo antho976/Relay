@@ -1,5 +1,5 @@
 // src/star_physics.rs: things let go of in a level, and things simulated into a clip.
-#include "call/in.h"
+#include "call/figure.h"
 
 /// The stuffs of src/physics/stuff.rs, in its order.
 static const char *const STUFFS[] = {
@@ -228,3 +228,56 @@ static const Native ON_SIM[] = {TAKES("add", do_body), TAKES("ground", do_ground
 const HostType call_SIM = {.name = "Sim", .methods = ON_SIM, .n = COUNT(ON_SIM), .attr = attr_sim, .show = show_sim};
 const Native call_PHYSICS[] = {TAKES("drop", do_drop), TAKES("pile", do_pile), TAKES("scatter", do_scatter), TAKES("settle", do_settle), TAKES("sim", do_sim)};
 const size_t call_N_PHYSICS = COUNT(call_PHYSICS);
+
+// ---- what hangs on a figure, and a clip let go to weight
+void call_said_hung(Star *s, RFigureRecipe *f, bool worn, const Val *a) {
+    NAMES(CHAIN, "at", "holds", "to", "long", "link", "rope", "mat", "strands", "spread", "holds_at", "bones", "mass", "made_of", "name", "swing")
+    NAMES(WORN, "holds", "long", "link", "rope", "mat", "holds_at", "bones", "mass", "made_of", "at", "name", "swing")
+    const char *fname = worn ? "necklace" : "chain"; RHung h = {.worn = worn, .span = here(s)};
+    #define ITS(n) call_say(s, "%s() `" n "`", fname)
+    #define SIZE(o, n, what) RRealOpt o = maybe(&b, n); if (!BAD && o.is && !(o.v > 1e-4 && o.v < 1e3)) star_fail(s, "%s() `" n "` is " what ", in metres", fname)
+    BOUND(b);
+    if (!star_bind(s, &b, fname, worn ? WORN : CHAIN, worn ? COUNT(WORN) : COUNT(CHAIN), !worn, a[0], a[1])) return;
+    Val link = got(&b, "link"); SIZE(rope, "rope", "how thick the rope is, its radius");
+    if (BAD) return;
+    if (given(link) && rope.is) star_fail(s, "%s() is of links or a rope, not both", fname);
+    else if (rope.is) h.of = (RLinks){.is = LINKS_ROPE, .rope = rope.v};
+    else if (given(link) && !numeric(link)) h.of = (RLinks){.is = LINKS_ASSET, .asset = call_named(s, link, call_say(s, "%s() `link`, a length or an asset,", fname))};
+    else { SIZE(ring, "link", "how long a link is"); h.of = (RLinks){.is = LINKS_RING, .ring = ring.is ? ring.v : worn ? 0.009 : 0.026}; }
+    h.strands = worn ? 1 : count(&b, "strands", 1, 1);
+    if (h.strands > 8) star_fail(s, "%s() takes 8 strands at most", fname);
+    if (h.strands > 1 && (!has(&b, "holds") || has(&b, "to"))) star_fail(s, "%s() `strands` hold something between them: holds=an asset", fname);
+    h.name = text(&b, "name", fname);
+    h.at = has(&b, "at") && !BAD ? call_spot(s, got(&b, "at"), ITS("at")) : (RSpot){.is = SPOT_ON, .on = T("neck_01")};
+    if (!worn && has(&b, "to") && !BAD) h.to = NEW(RSpot, call_spot(s, got(&b, "to"), ITS("to")));
+    SIZE(long_, "long", "how long it is"); h.long_ = long_;
+    h.mat = text(&b, "mat", h.of.is == LINKS_ROPE ? "Rope" : worn ? "Gold" : "Steel");
+    if (!worn) { SIZE(spread, "spread", "how far from its middle the strands hold the load"); h.spread = spread; }
+    if (has(&b, "holds") && !BAD) h.load = (RTextOpt){true, call_named(s, got(&b, "holds"), ITS("holds"))};
+    h.load_at = maybe3(&b, "holds_at"); h.made = made(&b);
+    if (has(&b, "bones")) { uint32_t n = count(&b, "bones", 1, 1); h.bones = (RU32Opt){true, n < 128 ? n : 128}; }
+    h.swing = within(real(&b, "swing", 1.), 0.05, 3.);
+    bool plain = h.name.n > 0;
+    for (size_t i = 0; i < h.name.n; i++) { char c = h.name.p[i]; plain &= (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; }
+    if (!plain && !BAD) star_fail(s, "chain() `name` is letters, digits and _: its bones are called after it");
+    if (BAD) return;
+    Text base = h.name; bool there = true;
+    for (int n = 2; there; n++) {
+        there = false;
+        for (size_t i = 0; i < f->hung.n; i++) there |= recipe_alike(f->hung.p[i].name, h.name);
+        if (there) h.name = SAY("%.*s%d", TX(base), n);
+    }
+    ADD(f->hung, h);
+}
+RRagdoll call_said_ragdoll(Star *s, const Val *a) {
+    NAMES(NAMED, "start", "push", "at", "fade", "only", "back", "seconds", "strong")
+    RRagdoll r = {0};
+    BOUND(b);
+    if (!star_bind(s, &b, "ragdoll", NAMED, COUNT(NAMED), 0, a[0], a[1])) return r;
+    r.back = maybe(&b, "back");
+    if (!BAD && r.back.is && !among(r.back.v, 0.1, 10.)) star_fail(s, "ragdoll() `back` is how many seconds it takes to be in the clip again: .5 for a hit");
+    r.start = most(real(&b, "start", 0.), 0.); r.push = spot3(&b, "push", NOWHERE); r.at = maybe_text(&b, "at"); r.fade = within(real(&b, "fade", 0.45), 0., 60.); r.only = maybe_text(&b, "only");
+    r.seconds = maybe(&b, "seconds"); r.strong = within(real(&b, "strong", 1.), 0., 20.);
+    if (!BAD && sqrt(ddot(r.push, r.push)) > 40.) star_fail(s, "ragdoll() `push` is how fast the body then goes, in metres a second: 2 a shove, 5 a horse's kick");
+    return r;
+}

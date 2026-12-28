@@ -103,7 +103,9 @@ static const char *near_name(void *of, Text name, const Text *names, size_t n, s
     *long_ = found ? strlen(found) : 0;
     return found;
 }
-const StuffHelp make_stuffs = {.guess = make_guess};
+bool beast_winged(const RBeastRecipe *r);                       // beast/beast.h, whose names and all.h's do not go together
+static bool winged(void *of, const RBeastRecipe *b) { (void)of; return beast_winged(b); }
+const StuffHelp make_stuffs = {.guess = make_guess, .winged = winged};
 
 // ---- calls
 static bool render(Star *s, Text ask) { return ask_good(s, STORE(s)->m, ask); }
@@ -150,6 +152,7 @@ static bool bounds(Star *s, const RShape *of, D3 corners[2]) {
     Mem own;
     mem_open(&own);
     make_needs(&n, t, t->threads);
+    make_cloths(&n, STORE(s));
     Shape shape = make_shape(&own, of, &t->kit);
     Mesh m;
     Why why = shape_mesh(&own, &shape, &n.by, &m);

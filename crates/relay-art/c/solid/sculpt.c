@@ -614,6 +614,12 @@ static Why worked(Work *w, Mem *plan, Mem *mem, const Sculpt *s, const Mesh *of,
     if (any) {
         cell = grid_cell_for(start.lo, start.hi, w->pad, cell);
         if (s->fine.has && cell > (float)s->fine.x * 1.02f) return solid_why(mem, "fine=%s makes too many points for a body this large; %.4f fits", solid_real(plan, s->fine.x), (double)cell);
+    } else {
+        // Its sides are halved until none is longer than asked, and a side of steel a kilometre long would be so until no memory is left. No
+        // skin whose sides are so long at most has fewer faces than this: what may still fit is not refused.
+        const double MOST = 5e7, side = (double)cell * 1.9, fits = sqrt((double)area / (0.4331 * MOST)) / 1.9;
+        if (!((double)area / (0.4331 * side * side) <= MOST)) return s->fine.has ? solid_why(mem, "fine=%s makes too many points for a body this large; %.4f fits", solid_real(plan, s->fine.x), fits)
+            : solid_why(mem, "a body this large and this thin has too many points to be sculpted; fine=%.4f fits", fits);
     }
     w->cell = cell;
     w->band = band + cell * 3.f;

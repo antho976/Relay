@@ -3,6 +3,7 @@
 // run: all 1
 // run: bad 8
 // threads: all 8
+#include <unistd.h>
 #include "roam/trial.h"
 
 static void makes(Trial *t, const Figure *f, Clips done, bool beast, RClipRecipe *r, double long_) {
@@ -13,4 +14,94 @@ static void makes(Trial *t, const Figure *f, Clips done, bool beast, RClipRecipe
     else for (uint32_t i = 0, n = 1 + any(t, 2); i < n; i++) act_on(t, r, (RAct){.is = ACT_ROAM, .roam = roam_of(t, done, beast)});
     if (any(t, 6) == 0) act_on(t, r, (RAct){.is = ACT_PLAY, .play = play_of(t, f, done, beast)});
 }
-int main(int argc, char **argv) { return trial_main(argc, argv, makes, 8); }
+/// Steps of next to nothing: how many are taken at a time was counted without end.
+static void tiny(Trial *t, const Figure *f, Clips done, bool beast, RClipRecipe *r, double long_) {
+    (void)f; (void)done; (void)beast; (void)long_;
+    RRoam *o = one_of(t, sizeof *o);
+    *o = (RRoam){.how = ROAM_HOW_STAIRS, .count = 6, .high = {true, 1e-30}, .deep = {true, 1e-30}};
+    act_on(t, r, (RAct){.is = ACT_ROAM, .roam = o});
+}
+/// All there is in a clip's lists.
+static uint64_t in_it(const Clip *c) {
+    Trial t = {.sum = 1};
+    for (size_t k = 0; k < c->frames.n; k++) put(&t, c->frames.p[k].p, c->frames.p[k].n * sizeof(Trs));
+    for (size_t k = 0; k < c->morphs.n; k++) put(&t, c->morphs.p[k].p, c->morphs.p[k].n * sizeof(float));
+    for (size_t k = 0; k < c->free.n; k++) put(&t, c->free.p[k].by.p, c->free.p[k].by.n * sizeof(float));
+    for (size_t k = 0; k < c->props.n; k++) { const Prop *p = &c->props.p[k]; put(&t, p->at.p, p->at.n * sizeof(Trs)); put(&t, &p->led.n, sizeof p->led.n); put(&t, &p->by.n, sizeof p->by.n); }
+    for (size_t k = 0; k < c->events.n; k++) { words(&t, c->events.p[k].name); num(&t, c->events.p[k].t); }
+    for (size_t k = 0; k < c->tossed.n; k++) put(&t, &c->tossed.p[k], sizeof(V2));
+    for (size_t k = 0; k < c->notes.n; k++) words(&t, c->notes.p[k]);
+    put(&t, c->before.p, c->before.n * sizeof(Trs));
+    return t.sum;
+}
+static RAct smiles(Mem *m, double from, double to) {
+    RRealReals k = {0};
+    PUSH(m, k, ((RRealReal){0., from})); PUSH(m, k, ((RRealReal){1., to}));
+    return (RAct){.is = ACT_FACE, .face = {said("smile"), k}};
+}
+/// A clip made from an earlier one leaves that as it was, and no two frames are one list: what is done to one was once done to both.
+static void apart(void) {
+    Mem own;
+    mem_open(&own);
+    size_t made = 0, held = 0;
+    for (int kind = 0; kind < 4; kind++) {
+        Trial t = {.m = &own, .s = 11u + (uint32_t)kind};
+        Figure f = trial_body(&t, kind);
+        // On four legs with wings; people fall.
+        for (int k = 0; kind == 3 && k < 4; k++) {
+            Joint j = {.name = (const char *const[]){"wing_01_l", "wing_02_l", "wing_01_r", "wing_02_r"}[k], .parent = k % 2 ? f.joints.n - 1 : 1, .rest = TRS_HERE};
+            j.rest.t = v3(k < 2 ? .3f : -.3f, 0.f, .1f);
+            PUSH(&own, f.joints, j);
+        }
+        const StandAsk stand = {NULL, stands};
+        const NearAsk near = {NULL, near_any};
+        const MadeHelp help = {.act = {.near = near, .threads = 1, .stand = stand}, .roam = {near, stand, {NULL, lap_thighs, lap_flat, lap_calm}, 1}};
+        Clips done = {0};
+        for (size_t i = 0; i < 40; i++) {
+            RClipRecipe r = {.name = said(rig_words(&own, "c%zu", i)), .fps = 30., .looped = i % 3 == 2};
+            if (i % 2 == 0) r.seconds = (RRealOpt){true, i % 4 ? 1.3 : 0.4};
+            // Of those that hold something rather, when it is to hold one itself.
+            size_t of = done.n ? i % done.n : 0;
+            for (size_t k = 0; i % 2 && k < done.n; k++) if (done.p[k].props.n) of = k;
+            if (i && i % 5 == 4) {
+                RRoam *o = one_of(&t, sizeof *o);
+                *o = (RRoam){.how = ROAM_HOW_FLY, .part = said(kind == 3 ? r.looped ? "flap" : "take_off" : "fall")};
+                r.seconds.is = false;
+                act_on(&t, &r, (RAct){.is = ACT_ROAM, .roam = o});
+                RPolish *p = one_of(&t, sizeof *p);
+                *p = (RPolish){.how = POLISH_HOW_THEN, .fade = .1};
+                PUSH(&own, p->names, said("c0"));
+                if (kind != 3) act_on(&t, &r, (RAct){.is = ACT_POLISH, .polish = p});
+            } else if (i) act_on(&t, &r, (RAct){.is = ACT_USE, .use = {.clip = {true, said(done.n ? done.p[of].name : "c0")}}});
+            act_on(&t, &r, smiles(&own, 0., 0.1 + 0.02 * (double)i));
+            for (int k = 0; i && k < 2; k++) act_on(&t, &r, step_of(&t, &f, done, 0.4));
+            const Stage stage = trial_stage(&t);
+            if (i > 20 && i % 2) { act_on(&t, &r, (RAct){.is = ACT_GRAB, .grab = grab_of(&t, 0.4)}); }
+            if (i % 7 == 6) act_on(&t, &r, smiles(&own, 1., 0.));
+            uint64_t was[40];
+            for (size_t k = 0; k < done.n; k++) was[k] = in_it(&done.p[k]);
+            Clip c = {0};
+            size_t at;
+            const char *why = "";
+            const bool is = made_clip(&own, &f, &r, &stage, done, &help, &c, &at, &why);
+            for (size_t k = 0; k < done.n; k++) if (in_it(&done.p[k]) != was[k]) { printf("body %d: clip %zu changed clip %s\n", kind, i, done.p[k].name); exit(1); }
+            if (!is) continue;
+            for (size_t a = 0; a < c.frames.n; a++) for (size_t b = 0; b < a; b++) if (c.frames.p[a].p == c.frames.p[b].p) { printf("body %d, clip %zu: frames %zu and %zu are one\n", kind, i, b, a); exit(1); }
+            for (size_t a = 0; a < c.morphs.n; a++) for (size_t b = 0; b < a; b++) if (c.morphs.p[a].p == c.morphs.p[b].p) { printf("body %d, clip %zu: the faces of %zu and %zu are one\n", kind, i, b, a); exit(1); }
+            PUSH(&own, done, c);
+            made++;
+            held += c.props.n;
+        }
+    }
+    mem_close(&own);
+    if (made < 60 || !held) { printf("only %zu clips to look at, %zu things held\n", made, held); exit(1); }
+}
+int main(int argc, char **argv) {
+    Trial t = {.s = 5};
+    alarm(60);
+    trial_clips(&t, tiny, 0, 2, 1);
+    alarm(0);
+    if (t.refused != 2) { printf("stairs no foot stands on\n"); return 1; }
+    apart();
+    return trial_main(argc, argv, makes, 8);
+}

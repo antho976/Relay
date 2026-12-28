@@ -1,0 +1,114 @@
+// What grows on a figure: src/engine.rs, `hair` and what figure_of does with it. By itself, as the words of c/groom go with nothing that moves.
+#include "groom/cards.h"
+#include "groom/sway.h"
+#include "groom/abc.h"
+#include "dress/swing.h"
+#include "dress/moves.h"
+#include "fig/hair.h"
+#include "beast/beast.h"
+#include "fig/people.h"
+
+struct FigHair { GroomCardsList of; };
+bool fig_hairy(const RFigureRecipe *r) { return r->grooms.n || r->hairs.is || (r->human && r->human->brows && (r->human->bare_brow || r->human->bare_lid)); }
+
+/// The paint its kind has for such a part when nobody says any: tex::hide::body.
+bool fig_hide(Mem *m, const RBeastRecipe *r, const char *mat, RMat *out);
+
+// ---- the hide it grows from
+static HideHair hair(const void *of, V3 p, V3 n) { BeastHair h = beast_hair(of, p, n); return (HideHair){h.way, h.long_, h.thick}; }
+static bool hangs(const void *of, V3 p, HideLong *out) {
+    LongHair l;
+    if (!beast_hangs(of, p, &l)) return false;
+    *out = (HideLong){l.much, l.long_, l.first, l.stiff, l.gap, l.fall, l.tail};
+    return true;
+}
+static V3 falls(const void *of, V3 p, const HideLong *l) { LongHair own = {l->much, l->long_, l->first, l->stiff, l->gap, l->fall, l->tail}; return beast_falls(of, p, &own); }
+static V3 way(const void *of, V3 q, V3 n) { return beast_way(of, q, n); }
+static float tuft(const void *of, V3 q) { return beast_tuft(of, q); }
+static float close_(const void *of, V3 q) { return beast_close(of, q); }
+static float bare(const void *of, V3 p) { return beast_bare(of, p); }
+static float long_of(const void *of, V3 p) { return beast_long(of, p); }
+static bool fewer(const void *of, Mem *m, const Figure *f, size_t tris, Figure *out) { const char *why; return fig_fewer(m, f, f->clips, tris, ((const FigNeeds *)of)->threads, out, &why); }
+
+// ---- as it falls
+static bool fall(const void *of, Mem *m, const Figure *f, const Figure *under, GroomFrees all, GroomRows rows, GroomSwayed *out, const char **why) {
+    const FigNeeds *n = of; V3s cloth = {0}; Floats free_ = {0}; Sways sways = {0}; Swings s; const Figure bare_ = {.mesh = f->mesh, .skin = f->skin, .joints = f->joints};
+    for (size_t i = 0; i < all.n; i++) { PUSH(m, cloth, all.p[i].at); PUSH(m, free_, all.p[i].free_); }
+    Figure wall = veil_guarded(m, swing_wall(m, under, f, false, cloth, free_, (Tris){0}, n->threads), f);
+    for (size_t i = 0; i < rows.n; i++) PUSH(m, sways, swing_line_of(rows.p[i].kind, rows.p[i].swing, rows.p[i].nodes, rows.p[i].thick, rows.p[i].holder, wall));
+    const char *bad = swing_all(m, &bare_, sways, f->clips, fig_levels(m, f->clips), false, n->threads, &s);
+    if (bad) { *why = bad; return false; }
+    out->joints = s.joints; out->clips = (PosesList){s.clips.p, s.clips.n, s.clips.cap}; out->chains = s.chains; out->swung = s.said;
+    return true;
+}
+
+static const RMat *mat_of(const RFigureRecipe *r, const char *name) { for (size_t i = 0; r->texture && i < r->texture->mats.n; i++) if (recipe_is(r->texture->mats.p[i].a, name)) return &r->texture->mats.p[i].b; return NULL; }
+typedef struct { const RFigureRecipe *r; const FigPaint *paint; } Toned;
+static bool tone(const void *of, const char *mat, D3 *out) { const Toned *t = of; const RMat *is = mat_of(t->r, mat); return is && t->paint && t->paint->tone(t->paint->of, is, out); }
+
+bool fig_hair(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, Figure *lods, size_t many, struct FigHair **out, size_t *tris, RSpan *at, const char **why) {
+    size_t cap = 0; struct FigHair *h = mem_grow(m, NULL, &cap, 1, sizeof *h); HumanRecipe who; BeastHide hide; GroomHide skin = {0}; GroomWith with = {.threads = n->threads}; Grooms grown = {0}; const Toned toned = {r, n->paint};
+    if (r->human) who = fig_told(m, r->human);
+    RGroomRecipes all = groom_all_of(m, r, r->human ? &who : NULL, (GroomPaint){&toned, tone});
+    if (r->beast && all.n) {
+        *at = r->span;
+        if (!beast_hide(m, r->beast, &hide, why)) return false;
+        float coat = 0.f;
+        for (size_t i = 0; i < hide.plan.coat.n; i++) coat = mostf(coat, hide.plan.coat.p[i].thick);
+        skin = (GroomHide){&hide, hair, hangs, falls, way, tuft, close_, bare, long_of, fig_word(m, r->beast->kind), hide.size, hide.plan.skull.ear_size[0], hide.plan.mane, coat, hide.plan.brush.n != 0, beast_ear_axes(&hide.head).c[2]};
+        with.hide = &skin;
+    }
+    if (r->human && all.n) { with.lore = n->lore(n->of); with.ground = with.lore->ground; }
+    for (size_t i = 0; i < all.n; i++) {
+        const RGroomRecipe *g = &all.p[i]; Groom *one = NULL; const char *bad = NULL;
+        *at = g->span;
+        // On a beast it is of the colour its paint has where it grows, unless the call says another.
+        const RMat *paint = NULL; RMat own;
+        if (r->beast && !g->look.said && !g->on.is) {
+            const char *of = recipe_is(g->kind, "mane") ? "Hair" : "Head";
+            paint = mat_of(r, of);
+            if (!paint && fig_hide(m, r->beast, of, &own)) paint = &own;
+        }
+        if (!f->bare) { *why = "groom() needs a body to grow on: human(), grown muscles or a base()"; return false; }
+        if (!groom_grow(m, g, f, f->bare, r->human ? &who : NULL, &with, &one, &bad)) { *why = rig_words(m, "groom(): %s", bad); return false; }
+        one->look.banded = paint && recipe_is(g->kind, "fur") ? groom_banded(fig_word(m, r->beast->kind)) : 0.f;
+        if (paint) {
+            V3s from, up, tones = {0};
+            groom_places(m, one, &from, &up);
+            if (!n->paint || !n->paint->tones(n->paint->of, m, paint, &f->mesh, from, up, &tones)) { *why = FIG_LATER "hair in the colours of a beast's paint"; return false; }
+            groom_painted(one, tones);
+        }
+        PUSH(m, grown, one);
+    }
+    for (size_t i = 0; i < grown.n; i++) PUSH(m, f->grooms, grown.p[i]);
+    bool swings = false;
+    for (size_t i = 0; i < f->grooms.n; i++) swings |= groom_swings(f->grooms.p[i]);
+    // In a draft it hangs still, and there are no strips of it: its strands are drawn.
+    const bool draft = r->draft == DRAFT_IS;
+    if (swings && f->clips.n && !draft) {
+        // What hangs of it goes by bones of its own in every clip.
+        GroomFall by = {n, fall}; GroomSwayed s;
+        *at = r->span;
+        if (!groom_swayed(m, f, &by, n->threads, &s, why)) return false;
+        fig_owned(m, f);
+        groom_swayed_onto(m, &s, f);
+        for (size_t i = 0; i < many; i++) { fig_owned(m, &lods[i]); groom_swayed_onto(m, &s, &lods[i]); }
+    }
+    *h = (struct FigHair){0};
+    *tris = 0;
+    if (f->grooms.n && !draft) {
+        GroomCardsWith by = {n, fewer, n->threads}; Reals none = {0};
+        h->of = groom_cards_all(m, fig_word(m, r->name), f, f->grooms, r->done ? r->done->lods : none, r->done ? r->done->tris : (RU32Opt){0}, &by);
+        for (size_t i = 0; i < h->of.n; i++) if (h->of.p[i].lods.n) *tris += h->of.p[i].lods.p[0].tris.n;
+    }
+    *out = h;
+    return true;
+}
+void fig_hair_onto(Mem *m, const struct FigHair *h, Figure *f, Figure *lods, size_t many, FigMaps *maps) {
+    for (size_t i = 0; i < h->of.n; i++) {
+        const GroomCards *c = &h->of.p[i]; FigMap k = {.material = c->mat, .size = c->size, .within = true, .drawings = c->drawings};
+        groom_cards_onto(m, c, f, lods, many);
+        for (size_t j = 0; j < c->files.n; j++) SPOT(k.file, c->files.p[j].is) = c->files.p[j].png;
+        PUSH(m, *maps, k);
+    }
+}

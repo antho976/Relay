@@ -224,7 +224,20 @@ impl Keep {
     pub fn texts<S: AsRef<str>>(&mut self, s: &[S]) -> List<Text> { let v = s.iter().map(|s| self.text(s.as_ref())).collect(); self.list(v) }
     pub fn one<T: 'static>(&mut self, x: T) -> *const T { let b = Box::new(x); let p: *const T = &*b; self.0.push(b); p }
     pub fn pose(&mut self, p: &[Trs]) -> P { self.list(p.iter().map(trs).collect()) }
-    pub fn mesh(&mut self, m: &relay_mesh::Mesh) -> CMesh { let m = Box::leak(Box::new(m.clone())); let g = super::mesh::give(m); let c = g.m; self.0.push(Box::new(g)); c }
+    /// With lists of its own: a clone of a mesh shares them, and what the C wrote into them would be written into the Rust's as well, unseen.
+    pub fn mesh(&mut self, m: &relay_mesh::Mesh) -> CMesh {
+        use relay_mesh::Data;
+        use std::sync::Arc;
+        let mut m = m.clone();
+        (m.positions, m.face_offsets, m.corner_verts) = (Arc::new(m.positions.to_vec()), Arc::new(m.face_offsets.to_vec()), Arc::new(m.corner_verts.to_vec()));
+        for l in &mut m.layers { l.data = match &l.data { Data::F32(v) => Data::F32(Arc::new(v.to_vec())), Data::V2(v) => Data::V2(Arc::new(v.to_vec())), Data::V3(v) => Data::V3(Arc::new(v.to_vec())), Data::Rgba8(v) => Data::Rgba8(Arc::new(v.to_vec())), Data::U32(v) => Data::U32(Arc::new(v.to_vec())) } }
+        let m = Box::new(m);
+        let g = super::mesh::give(&m);
+        let c = g.m;
+        self.0.push(Box::new(g));
+        self.0.push(m);
+        c
+    }
     pub fn joints(&mut self, j: &[Joint]) -> List<CJoint> { let v = j.iter().map(|j| CJoint { name: self.text(&j.name), parent: j.parent.unwrap_or(usize::MAX), rest: trs(&j.rest) }).collect(); self.list(v) }
     pub fn morphs(&mut self, m: &[Morph]) -> List<CMorph> { let v = m.iter().map(|m| CMorph { name: self.text(&m.name), moves: self.list(m.moves.iter().map(|(v, by)| Move { v: *v, by: *by }).collect()) }).collect(); self.list(v) }
     pub fn clip(&mut self, c: &Clip) -> CClip {

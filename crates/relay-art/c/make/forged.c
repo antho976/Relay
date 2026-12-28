@@ -1,0 +1,29 @@
+// What is forged made: src/model/mod.rs, `work`, where it asks forge::make and mech.
+#include "forge/in.h"
+#include "forge/helm.h"
+#include "make/forged.h"
+#include "forge/forge.h"
+#include "mech/mech.h"
+const char *forge_written(void *of, Mem *m, const char *text, double size, const char *font, double spacing, double align, double wide, void *out);     // forge/write.h
+
+const char *make_forged(void *writer, Mem *m, const RForged *f, MakeRobots *kept, Mem *long_, pthread_mutex_t *lock, unsigned threads, Mesh *out) {
+    const ForgeNeeds needs = {.threads = threads, .of = writer, .written = forge_written};
+    if (f->what.is != FORGED_THING_ROBOT) return forge_make(m, f, &needs, out);
+    const RRobotPiece *p = f->what.robot; const MechBuilt *b = NULL; const char *why = NULL;
+    pthread_mutex_lock(lock);
+    for (size_t i = 0; i < kept->n && !b; i++) if (recipe_same(recipe_way_RRobot(), &kept->p[i].of, &p->robot)) b = kept->p[i].built;
+    if (!b) { b = mech_built(long_, &p->robot, &needs); PUSH(long_, *kept, (MakeRobot){p->robot, b}); }
+    pthread_mutex_unlock(lock);
+    return mech_make(m, p->piece, b, threads, out, &why) ? NULL : why;
+}
+const char *make_hatted(Mem *m, const RHat *h, V3s pts, V3 neck, const Mesh *with, unsigned threads, Mesh *out) {
+    Skull s;
+    if (helm_skull(m, pts, neck, &s)) return "a hat needs a head: skin that hangs on the bone `head`";
+    return !out ? NULL : hat_make(m, h, &s, pts, with, threads, out);
+}
+const char *make_tied(void *writer, Mem *m, const RTie *t, const Mesh *on, unsigned threads, Mesh *out) {
+    return forge_tied(m, t, on, &(ForgeNeeds){.threads = threads, .of = writer, .written = forge_written}, out);
+}
+const char *make_fastened(void *writer, Mem *m, const RFasten *f, const Mesh *a, const Mesh *b, unsigned threads, Mesh *out) {
+    return forge_fastened(m, f, a, b, &(ForgeNeeds){.threads = threads, .of = writer, .written = forge_written}, out);
+}

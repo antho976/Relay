@@ -2,16 +2,15 @@
 // root. The picture of a call that makes one goes with its answer, a smaller copy where it is larger than a model takes.
 #define _GNU_SOURCE
 #include "service/daemon.h"
+#include "service/guard.h"
 #include "service/in.h"
 #include "view/view.h"
-#include <errno.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
 
 static const char *const PROTOCOLS[] = {"2026-07-28", "2025-11-25", "2025-06-18"};
-#define MOST_ASKED ((size_t)256 << 20)
 
 static Tree *with(Mem *m, Tree *o, const char *key, const char *word) { jot_set(m, o, key, jot_words(m, jot_t(word))); return o; }
 /// Whether all of it went.
@@ -41,7 +40,8 @@ static void progress(void *of, const char *now, uint64_t secs) {
     put(&m, v);
     mem_close(&m);
 }
-typedef struct { Client c; Mem m; bool is; } Held;
+struct McpLine { Client c; Mem m; bool is; };
+typedef McpLine Held;
 static bool held(Held *h) {
     if (h->is) return true;
     mem_open(&h->m);
@@ -110,69 +110,80 @@ static Tree *hello(Mem *m, const Tree *msg) {
     jot_set(m, o, "serverInfo", with(m, with(m, with(m, me, "name", "relay-art"), "title", "Relay art"), "version", TOLD_VERSION));
     return with(m, o, "instructions", "Read art_spec once (topics solids, figures and clips before that work), then build, query and check before you look.");
 }
-/// One line of input. False: nobody reads what is answered.
-static bool line_in(Held *h, Text line, const char *root) {
-    Mem m;
+const Tree *mcp_read(Mem *m, Text line, Text *of, Text *id) {
     JsonWrong w;
-    bool good = true;
-    mem_open(&m);
-    const Tree *msg = jot_read(&m, line, &w);
-    const Tree *id = NULL;
-    for (size_t i = 0; msg && msg->kind == JSON_OBJECT && i < msg->n; i++) if (jot_alike(msg->p[i].key, jot_t("id"))) id = msg->p[i].is;
-    if (msg) {
-        const Tree *method = jot_get(msg, "method");
-        Tree *result = NULL;
-        if (jot_is(method, "initialize")) result = hello(&m, msg);
-        else if (jot_is(method, "tools/list")) { result = jot_object(&m); jot_set(&m, result, "tools", jot_read(&m, told_tools(), &w)); }
-        else if (jot_is(method, "ping")) result = jot_object(&m);
-        else if (jot_is(method, "tools/call")) result = call(h, &m, msg, root);
-        if (id) {
-            Tree *v = with(&m, jot_object(&m), "jsonrpc", "2.0");
-            jot_set(&m, v, "id", jot_copy(&m, id));
-            if (result) jot_set(&m, v, "result", result);
-            else { Tree *e = jot_object(&m); jot_set(&m, e, "code", jot_whole(&m, -32601)); jot_set(&m, v, "error", with(&m, e, "message", "Method not found")); }
-            good = put(&m, v);
-        }
-    }
-    mem_close(&m);
-    return good;
+    const Tree *msg = jot_read(m, line, &w), *name = jot_get(jot_get(msg ? msg : jot_null(m), "params"), "name");
+    Text t = {"", 0};
+    *id = t;
+    if (!msg) return NULL;
+    for (size_t i = 0; msg->kind == JSON_OBJECT && i < msg->n; i++) if (jot_alike(msg->p[i].key, jot_t("id"))) *id = jot_text(m, msg->p[i].is, false);
+    // What it is called by whoever tells that it was never answered.
+    jot_word(jot_is(jot_get(msg, "method"), "tools/call") ? name : jot_get(msg, "method"), &t);
+    const char *file = service_file_of(jot_get(jot_get(msg, "params"), "arguments"));
+    *of = jot_t(jot_fmt(m, "%.*s%s%s", TREE_T(t), file ? " " : "", file ? file : ""));
+    if (id->n > GUARD_ID_LONG) *id = jot_t("null");
+    return msg;
 }
+const Tree *mcp_answer(Mem *all, McpLine **held_, Mem *m, const Tree *msg, const char *root) {
+    if (!*held_) *held_ = NEW(all, McpLine, {.is = false});
+    JsonWrong w;
+    const Tree *id = NULL, *method = jot_get(msg, "method");
+    for (size_t i = 0; msg->kind == JSON_OBJECT && i < msg->n; i++) if (jot_alike(msg->p[i].key, jot_t("id"))) id = msg->p[i].is;
+    Tree *result = NULL;
+    if (jot_is(method, "initialize")) result = hello(m, msg);
+    else if (jot_is(method, "tools/list")) { result = jot_object(m); jot_set(m, result, "tools", jot_read(m, told_tools(), &w)); }
+    else if (jot_is(method, "ping")) result = jot_object(m);
+    else if (jot_is(method, "tools/call")) result = call(*held_, m, msg, root);
+    if (!id) return NULL;
+    Tree *v = with(m, jot_object(m), "jsonrpc", "2.0");
+    jot_set(m, v, "id", jot_copy(m, id));
+    if (result) jot_set(m, v, "result", result);
+    else { Tree *e = jot_object(m); jot_set(m, e, "code", jot_whole(m, -32601)); jot_set(m, v, "error", with(m, e, "message", "Method not found")); }
+    return v;
+}
+Text mcp_failed(Mem *m, const Tree *answer, const char *of, Text id) {
+    if (!id.n) return (Text){"", 0};        // nobody asked for an answer
+    Tree *v = with(m, jot_object(m), "jsonrpc", "2.0"), *o = jot_object(m);
+    if (jot_starts(jot_t(of), "art_")) {
+        Tree *content = jot_list(m), *line = with(m, jot_object(m), "type", "text");
+        jot_set(m, line, "text", jot_words(m, jot_text(m, answer, false)));
+        jot_push(m, content, line);
+        jot_set(m, o, "content", content);
+        jot_set(m, o, "isError", jot_bool(m, true));
+        jot_set(m, v, "result", o);
+    } else {
+        jot_set(m, o, "code", jot_whole(m, -32603));
+        jot_set(m, o, "message", jot_copy(m, jot_get(jot_get(answer, "error"), "message")));
+        jot_set(m, v, "error", o);
+    }
+    return guard_text(m, v, id);
+}
+/// This side only hands on: each line is read, asked and answered by a process of its own (guard.h).
 int mcp_serve(const char *root) {
-    Mem m;
-    Bytes in = {0};
-    Held h = {.is = false};
-    size_t looked = 0;
-    int out = 0;
-    // Whoever does not read any more is seen when it is written to.
-    signal(SIGPIPE, SIG_IGN);
     char *top = realpath(root, NULL);
     if (!top) return 1;
+    // Whoever does not read any more is seen when it is written to.
+    signal(SIGPIPE, SIG_IGN);
+    Mem m;
     mem_open(&m);
     const char *at = jot_word_of(&m, jot_t(top));
     free(top);
-    for (bool open = true; open && !out;) {
-        enum { MORE = 1 << 16 };
-        ssize_t k = read(0, bytes_more(&m, &in, MORE), MORE);
-        int e = errno;
-        in.n -= MORE - (size_t)(k > 0 ? k : 0);
-        if (k < 0 && e == EINTR) continue;
-        if (k < 0) out = 1;
-        if (k <= 0) open = false;
-        size_t from = 0;
-        while (from < in.n && !out) {
-            const uint8_t *end = memchr(in.p + looked, '\n', in.n - looked);
-            if (!end && open) break;
-            size_t to = end ? (size_t)(end - in.p) : in.n;
-            looked = end ? to + 1 : to;
-            Text t = {(const char *)in.p + from, to - from};
-            from = looked;
-            if (utf8_good((const uint8_t *)t.p, t.n) != t.n || !line_in(&h, t, at)) out = 1;
-        }
-        if (from) { memmove(in.p, in.p + from, in.n - from); in.n -= from; }
-        looked = in.n;
-        if (in.n > MOST_ASKED) out = 1;
+    Guard *g = guard_open(&(GuardSet){.shelf = serve_shelf(&m), .most = 1, .mcp = at});
+    GuardLines *in = NEW(&m, GuardLines, {.fd = 0});
+    int line, more, out = 0;
+    bool whole;
+    while (!out && (more = guard_line(in, &line, &whole))) {
+        if (more < 0) { out = 1; break; }
+        Mem own;
+        GuardSaid said;
+        mem_open(&own);
+        guard_ask(g, &own, line, whole, -1, &said);
+        if (said.close || !guard_say(1, &said)) out = 1;
+        if (said.fd >= 0) close(said.fd);
+        close(line);
+        mem_close(&own);
     }
-    let_go(&h);
+    guard_close(g);
     mem_close(&m);
     return out;
 }

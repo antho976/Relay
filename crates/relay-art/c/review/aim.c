@@ -129,7 +129,7 @@ static Goal goal_of(Mem *m, const CutOf *c, size_t high, unsigned threads) {
     Goal g = {.h = high < c->h ? high : c->h};
     if (g.h < 8) g.h = 8;
     g.w = across(c, g.h);
-    Rgbas px = as_picture(m, &c->mask), small = plate_shrink(m, c->w, c->h, px.p, (size_t[2]){g.w, g.h}, threads);
+    Rgbas px = as_picture(m, &c->mask), small = snap_shrink(m, c->w, c->h, px.p, (size_t[2]){g.w, g.h}, threads);
     Flags not = {0};
     Ids at;
     SIZED(m, g.mask, small.n);
@@ -325,8 +325,8 @@ static float inner(const BodyOf *b, const AimShape *shape, const AimCam *a, cons
     size_t size[2] = {across(cut, 112), 112}, w = size[0], h = size[1];
     SeeCam cam = {aim_eye(a, shape, (float)w / (float)h), {0.f, 0.f}};
     SeePhoto mine = see_photo(&own, b, b->mesh, &cam, size, 1, (SeeLight){SEE_LIGHT.turn, SEE_LIGHT.tilt, 0.6f}, threads);
-    Rgbas mask = as_picture(&own, &cut->mask), theirs = plate_shrink(&own, cut->w, cut->h, &AT(*px, 0), size, threads);
-    mask = plate_shrink(&own, cut->w, cut->h, &AT(mask, 0), size, threads);
+    Rgbas mask = as_picture(&own, &cut->mask), theirs = snap_shrink(&own, cut->w, cut->h, &AT(*px, 0), size, threads);
+    mask = snap_shrink(&own, cut->w, cut->h, &AT(mask, 0), size, threads);
     Ids on = {0};
     Flags set = {0};
     V3s of[2] = {{0}, {0}};

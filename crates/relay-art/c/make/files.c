@@ -1,6 +1,9 @@
 // The models a recipe reads: src/engine.rs, `files`, with `inside` of src/service.rs, by which nothing outside the worktree is read.
 #include "make/in.h"
+#include "fig/ask.h"
 #include <errno.h>
+#include <fcntl.h>
+#include <unistd.h>
 
 static const char *os(Mem *m, int e) { return make_say(m, "%s (os error %d)", strerror(e), e); }
 /// Where `rel` really is, once every link is followed: the nearest part of it that exists decides. NULL with why.
@@ -40,19 +43,29 @@ Why make_files(Mem *m, const char *root, const RTextSpans *files, MakeReads *out
         Why why = NULL;
         const char *p = inside(m, root, path, &why);
         if (!p) return why;
-        FILE *there = fopen(p, "rb");
-        if (!there) return make_say(m, "%s: %s", path, os(m, errno));
-        fclose(there);
+        int there = open(p, O_RDONLY | O_CLOEXEC | O_NONBLOCK);
+        if (there < 0) return make_say(m, "%s: %s", path, os(m, errno));
+        close(there);
         Bytes b = {0};
         Wrong w;
         if (!file_load(m, p, (size_t)1 << 30, &b, &w)) return make_say(m, "%s: %s", path, w.why);
-        if (b.n < 4 || memcmp(b.p, "glTF", 4)) return CALL_LATER "a model that is no .glb";
-        const char *stem = strrchr(p, '/') + 1, *dot = strrchr(stem, '.');
+        const char *stem = strrchr(p, '/') + 1, *dot = strrchr(stem, '.'), *name = make_word(m, (Text){stem, dot && dot != stem ? (size_t)(dot - stem) : strlen(stem)});
+        if (b.n < 4 || memcmp(b.p, "glTF", 4)) {
+            FigNotes of = {0};
+            Mesh mesh;
+            const char *bad = NULL;
+            if (!fig_mesh_in(m, b.p, b.n, name, &mesh, &of, &bad)) return make_say(m, "%s: %s", path, bad);
+            ShelfKey sum = shelf_key(b.p, b.n);
+            MakeRead r = {.path = files->p[i].a, .mesh = mesh, .mats = of.p, .n = of.n, .bytes = b, .name = name};
+            memcpy(r.key.c, sum.b, sizeof r.key.c);
+            PUSH(m, *out, r);
+            continue;
+        }
         Imported im;
         why = import_glb(m, b.p, b.n, (Named){stem, dot && dot != stem ? (size_t)(dot - stem) : strlen(stem)}, &im);
         if (why) return make_say(m, "%s: %s", path, why);
         ShelfKey key = shelf_key(b.p, b.n);
-        MakeRead r = {.path = files->p[i].a, .mesh = im.mesh, .n = im.mats.n};
+        MakeRead r = {.path = files->p[i].a, .mesh = im.mesh, .n = im.mats.n, .bytes = b, .name = name};
         memcpy(r.key.c, key.b, sizeof r.key.c);
         Words mats = {0};
         for (size_t k = 0; k < im.mats.n; k++) PUSH(m, mats, make_word(m, (Text){im.mats.p[k].p, im.mats.p[k].n}));

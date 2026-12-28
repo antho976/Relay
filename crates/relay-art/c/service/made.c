@@ -3,6 +3,7 @@
 #include <errno.h>
 #include <malloc.h>
 #include <stdlib.h>
+#include <unistd.h>
 
 const char *duty_said(Duty *a, const Tree *of, const char *key) { Text t; return jot_word(jot_get(of, key), &t) ? jot_word_of(a->m, t) : NULL; }
 bool duty_number(const Tree *of, const char *key, double *out) { return jot_f64(jot_get(of, key), out); }
@@ -110,20 +111,7 @@ static bool had(void *of, Mem *m, const uint8_t key[32], Bytes *out) { return ke
 static void keep(void *of, const uint8_t key[32], const Bytes *b) { kept_put(((Duty *)of)->s, key, b); }
 static uint64_t begins(void *of, const char *asset) { Duty *a = of; return service_doing(a->s, a->job, a->job ? a->job->file : "", asset); }
 static void ends(void *of, uint64_t id) { service_done(((Duty *)of)->s, id); }
-/// One that stopped the program that makes it is a fault of this tool: what did it is kept, to become a test, and the answer says where.
-static const char *stopped(void *of, Mem *m, const BuiltRecipe *r, const char *asset, const char *how) {
-    Duty *a = of;
-    ShelfKey key = shelf_key(r->text.p, r->text.n);
-    char name[17];
-    for (int i = 0; i < 8; i++) snprintf(name + 2 * i, 3, "%02x", key.b[i]);
-    const char *dir = a->s->shelf ? jot_fmt(m, "%s/stopped", a->s->shelf) : jot_fmt(m, "%s/.relay-art/stopped", a->root), *at = jot_fmt(m, "%s/%s.star", dir, name);
-    const char *why = service_write(m, at, r->text.p, r->text.n);
-    const char *told = jot_fmt(m, "%s\n%s\n%s\n%s\n", r->file, asset ? asset : "the recipe itself, as it was run", how, TOLD_ENGINE);
-    if (!why) why = service_write(m, jot_fmt(m, "%s/%s.txt", dir, name), told, strlen(told));
-    return jot_fmt(m, "%s %s stopped the program that %s it (%s). This is a fault in relay-art, not in the recipe, and cost nothing but this call. %s. Change what that part of the recipe asks for, and report this line",
-        asset ? "making" : "running", asset ? asset : r->file, asset ? "made" : "ran", how, why ? jot_fmt(m, "The recipe could not be kept: %s", why) : jot_fmt(m, "The recipe that did it is kept as %s", at));
-}
-static Tree *told(Mem *m, const char *file, const MakeWrong *w) {
+Tree *duty_told(Mem *m, const char *file, const MakeWrong *w) {
     Tree *v = jot_object(m), *e = jot_object(m);
     RSpan at = {.file = jot_t(w->line ? file : ""), .line = w->line, .col = w->col};
     jot_set(m, v, "ok", jot_bool(m, false));
@@ -145,21 +133,10 @@ bool duty_run(Duty *a, const char *rel, Made *out) {
     out->text.n--;
     Text text = {(const char *)out->text.p, out->text.n};
     double begun = service_clock();
-    if (a->s->worker) {
-        // One that was run already did not stop the program, and so will not.
-        ShelfKey key = shelf_key("run before", 10);
-        Bytes none = {0};
-        key = shelf_key_with(&key, rel, strlen(rel) + 1);
-        key = shelf_key_with(&key, text.p, text.n);
-        if (!kept_get(a->s, a->m, key.b, &none)) {
-            BuiltHow how = {.worker = a->s->worker, .stopped = stopped, .of = a, .go_on = duty_goes_on};
-            const char *why = built_tried(a->tool, a->m, rel, text, &how);
-            if (why) return WRONG(a, "%s", why);
-            kept_put(a->s, key.b, &none);
-        }
-    }
+    // Should this stop the program, its text is at hand for whoever tells of it (guard.h).
+    if (a->s->note && !ftruncate(a->s->note, 0)) (void)!pwrite(a->s->note, text.p, text.n, 0);
     MakeWrong w = {0};
-    if (!built_read(a->tool, a->m, rel, text.p, text.n, &out->r, &w)) { a->wrong = told(a->m, rel, &w); return false; }
+    if (!built_read(a->tool, a->m, rel, text.p, text.n, &out->r, &w)) { a->wrong = duty_told(a->m, rel, &w); return false; }
     out->eval_ms = (service_clock() - begun) * 1e3;
     return true;
 }
@@ -204,18 +181,12 @@ static bool unknown(Duty *a, const RRecipe *r, const Words *only) {
 }
 bool duty_made(Duty *a, const char *rel, const Words *only, Made *out) { return duty_recipe(a, rel, out) && duty_make(a, rel, only, out); }
 bool duty_make(Duty *a, const char *rel, const Words *only, Made *out) {
-    BuiltHow how = {.worker = a->s->worker, .stopped = stopped, .of = a, .go_on = duty_goes_on, .had = had, .keep = keep, .begins = begins, .ends = ends};
+    BuiltHow how = {.of = a, .go_on = duty_goes_on, .had = had, .keep = keep, .begins = begins, .ends = ends};
     MakeWrong w;
     static const Words ALL;
     if (!only) only = &ALL;
-    if (!built_make(a->tool, a->m, &out->r, a->root, only->p, only->n, &how, &out->ones, &w)) { a->wrong = told(a->m, rel, &w); return false; }
+    if (!built_make(a->tool, a->m, &out->r, a->root, only->p, only->n, &how, &out->ones, &w)) { a->wrong = duty_told(a->m, rel, &w); return false; }
     return !unknown(a, out->r.recipe, only);
-}
-bool duty_later_in(Duty *a, const Made *of, const Words *only, bool level) {
-    const RRecipe *r = of->r.recipe;
-    for (size_t i = 0; i < r->figures.n; i++) if (!only || !only->n || duty_among(only, jot_word_of(a->m, r->figures.p[i].name))) { duty_do_not_yet(a, "figures"); return true; }
-    if (level && (r->falls.n || r->place)) { duty_do_not_yet(a, r->falls.n ? "physics" : "places"); return true; }
-    return false;
 }
 
 // ---- pictures

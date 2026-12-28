@@ -5,19 +5,25 @@
 //                       Always an answer in words, and nothing left behind
 //   test words          no card, too old a driver, a call it does not have, too large a picture, a list too long, samples without end
 //   test many <n>       n threads that ask for pictures at once, and the end of the program in the midst of it
+//   test shares <n>     n programs that share the card: one has it at a time, one that is killed with it leaves it to the next, and what was lost
+//                       twice, by whichever of them, is left alone by all
 //   test card           two pictures by the graphics card of this machine, if it has one that follows rays: which it says on stderr
 // run: spoilt 60
 // run: fails 7
 // run: words
+// run: shares 4
 // run: card
 // threads: many 4
 // threads: spoilt 6
+#define _GNU_SOURCE
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <dirent.h>
 #include <fcntl.h>
 #include <sys/file.h>
+#include <sys/mman.h>
+#include <sys/wait.h>
 #include <unistd.h>
 #include "gpu/fake.h"
 #if defined(__has_feature)
@@ -377,6 +383,51 @@ static void many(uint32_t n) {
     for (int k = 0; k < KINDS; k++) must(!fake.alive[k], "all of it let go of");
     printf("%u threads, and an end\n", n);
 }
+static void shares(uint32_t n) {
+    const int file = memfd_create("shared", 0);
+    _Atomic int *in = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+    must(file >= 0 && in != MAP_FAILED, "a file");
+    pid_t all[16];
+    if (n > 16) n = 16;
+    fflush(stdout);
+    for (uint32_t i = 0; i < n; i++) if (!(all[i] = fork())) {
+        open_fake(NOTHING, -1, VK_SUCCESS);
+        gpu_shared(file);
+        for (int k = 0; k < 30; k++) {
+            Wrong w;
+            GpuCard *c = gpu_hold(NULL, &w);
+            must(c != NULL, "it has the card");
+            if (in[0]++) _exit(7);
+            usleep(500);
+            // The first dies with it: nobody waits for ever.
+            if (!i && k == 9) { in[0] = 0; in[1] = 1; _exit(9); }
+            in[0]--;
+            gpu_let(c);
+        }
+        _exit(0);
+    }
+    for (uint32_t i = 0; i < n; i++) { int is; must(waitpid(all[i], &is, 0) == all[i] && WIFEXITED(is) && WEXITSTATUS(is) == (i ? 0 : 9), "one at a time"); }
+    must(in[1] == 1, "one died");
+    for (int i = 0; i < 3; i++) {
+        const pid_t p = fork();
+        if (!p) {
+            Wrong w = {{0}};
+            open_fake(NOTHING, -1, VK_SUCCESS);
+            gpu_shared(file);
+            GpuCard *c = gpu_hold(NULL, &w);
+            if (i == 2) _exit(!c && strstr(w.why, "lost twice") ? 0 : 1);
+            if (!c) _exit(2);
+            c->vk.bad = c->vk.lost = true;
+            gpu_let(c);
+            _exit(0);
+        }
+        int is;
+        must(waitpid(p, &is, 0) == p && WIFEXITED(is) && !WEXITSTATUS(is), "lost twice, and left alone");
+    }
+    close(file);
+    munmap((void *)in, 4096);
+    printf("%u programs, one card: one at a time, one died with it, and lost twice it is left alone\n", n);
+}
 static void card(void) {
 #ifdef WATCHED
     fprintf(stderr, "the driver is not built for this checker, so the real card is not asked here: c/against.sh gpu does, with CHECK=1 for memory\n");
@@ -405,6 +456,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(what, "fails")) fails(n ? n : 1);
     else if (!strcmp(what, "words")) words();
     else if (!strcmp(what, "many")) many(n);
+    else if (!strcmp(what, "shares")) shares(n);
     else if (!strcmp(what, "card")) card();
     else return 2;
     return 0;

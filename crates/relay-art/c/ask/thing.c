@@ -2,6 +2,7 @@
 // C of `read` of src/rig/glb.rs and `Raw::figure` of src/rig/mod.rs for what does not move by itself; one with a skin, clips or shapes is a
 // body, which is rig's, and is answered so.
 #include "ask/thing.h"
+#include "base/sort.h"
 #include "file/json.h"
 
 typedef struct { float c[4]; } Q;
@@ -233,7 +234,6 @@ static bool surface(File *f, const Json *prim, size_t node, const Xf *put, Piece
 // ---- its nodes
 typedef struct { const char *name; size_t up; Xf world; bool joint; } Node;       // up: SIZE_MAX for none
 LIST(Node, Nodes);
-static size_t deep(const Nodes *l, size_t i) { size_t d = 0; while (l->p[i].up != SIZE_MAX) { d++; i = l->p[i].up; } return d; }
 /// The file has its nodes in any order; here each comes after what it hangs on.
 static bool nodes(File *f, Nodes *out, Spots *order) {
     const Json *l = list_of(f, "nodes");
@@ -254,6 +254,8 @@ static bool nodes(File *f, Nodes *out, Spots *order) {
         if (order->n > n) return no(f, "its nodes hang in a ring");
     }
     for (size_t k = 0; k < order->n; k++) at.p[order->p[k]] = k;
+    // One that two hang comes twice, and may come before what it hangs on.
+    for (size_t k = 0; k < order->n; k++) { size_t p = up.p[order->p[k]]; if (p != SIZE_MAX && at.p[p] >= k) return no(f, "its nodes hang in a ring"); }
     for (size_t k = 0; k < order->n; k++) {
         size_t i = order->p[k];
         const Json *x = json_at(l, i), *name = json_get(x, "name"), *whole_ = json_get(x, "matrix");
@@ -334,6 +336,7 @@ static const DrawBody STILL = {.joint = still_joint, .bone = still_bone, .mount 
 typedef struct { uint32_t c[4], at; } Seen;
 LIST(Seen, Seens);
 static uint64_t mixed(const uint32_t c[4]) { uint64_t h = 0; for (int k = 0; k < 4; k++) { h = (h ^ c[k]) * 0x9e3779b97f4a7c15ull; h ^= h >> 29; } return h; }
+static uint64_t worded(const char *s) { uint64_t h = 0xcbf29ce484222325u; for (; *s; s++) h = (h ^ (uint8_t)*s) * 0x100000001b3u; return h ^ h >> 29; }
 static bool one(File *f, const char *name, Nodes *all, const Pieces *pieces, Look *look, DrawModel *out) {
     Mem *own = f->own;
     Spots order = {0}, place_ = {0};
@@ -349,18 +352,36 @@ static bool one(File *f, const char *name, Nodes *all, const Pieces *pieces, Loo
         while (up != SIZE_MAX && !all->p[up].joint) up = all->p[up].up;
         if (up != SIZE_MAX) for (size_t k = all->p[i].up; k != up; k = all->p[k].up) all->p[k].joint = true;
     }
-    size_t most_ = 0;
-    for (size_t i = 0; i < all->n; i++) if (all->p[i].joint && deep(all, i) > most_) most_ = deep(all, i);
-    for (size_t d = 0; d <= most_; d++) for (size_t i = 0; i < all->n; i++) if (all->p[i].joint && deep(all, i) == d) PUSH(own, order, i);
+    // Those with fewer above them first; each comes after what it hangs on already.
+    Spots deep = {0};
+    Keyeds by = {0}, spare = {0};
+    for (size_t i = 0; i < all->n; i++) {
+        size_t up = all->p[i].up;
+        PUSH(own, deep, up == SIZE_MAX ? 0 : AT(deep, up) + 1);
+        if (all->p[i].joint) PUSH(own, by, ((Keyed){AT(deep, i), (uint32_t)i}));
+    }
+    sort_keyed(own, &by, &spare, 1);
+    for (size_t i = 0; i < by.n; i++) PUSH(own, order, by.p[i].v);
     SIZED(own, place_, all->n);
     FILL(place_, SIZE_MAX);
     Poses rest = {0}, still = {0}, stood = {0};
+    DrawNames used = {0};                                        // the names that are taken, a table at most half full
+    size_t names = 16;
+    while (names < order.n * 2) names *= 2;
+    SIZED(own, used, names);
+    FILL(used, NULL);
     Spots parent = {0};
     for (size_t k = 0; k < order.n; k++) {
         const Node *n = &all->p[order.p[k]];
         AT(place_, order.p[k]) = k;
         const char *said = n->name;
-        for (size_t j = 1, i = 0; i < s->names.n; i++) if (!strcmp(s->names.p[i], said)) { said = ask_say(f->m, "%s_%zu", n->name, ++j); i = SIZE_MAX; }
+        for (size_t j = 1;; said = ask_say(own, "%s_%zu", n->name, ++j)) {
+            size_t h = worded(said) & (names - 1);
+            while (used.p[h] && strcmp(used.p[h], said)) h = (h + 1) & (names - 1);
+            if (used.p[h]) continue;
+            used.p[h] = said = j > 1 ? ask_say(f->m, "%s", said) : said;
+            break;
+        }
         PUSH(f->m, s->names, said);
         size_t up = n->up;
         while (up != SIZE_MAX && !all->p[up].joint) up = all->p[up].up;
@@ -468,7 +489,7 @@ static bool read_in(File *f, const char *name, DrawModel *out, Look *look, Notes
     }
     return one(f, name, &all, &pieces, look, out);
 }
-bool thing_read(Mem *m, const void *file, size_t n, const char *name, DrawModel *out, Look *look, Notes *notes, const char **why) {
+bool viewed_read(Mem *m, const void *file, size_t n, const char *name, DrawModel *out, Look *look, Notes *notes, const char **why) {
     const uint8_t *b = file;
     Mem own;
     mem_open(&own);
@@ -500,7 +521,7 @@ static void mid(const Mesh *m, size_t t, int64_t c[3]) {
     for (int k = 0; k < 3; k++) { double s = 0.; for (size_t j = 0; j < 3; j++) s += (double)AT(m->at, AT(m->corners, t * 3 + j)).c[k]; c[k] = whole(round(s * 3e4)); }
 }
 static uint64_t by_mid(const int64_t c[3]) { uint64_t h = 0; for (int k = 0; k < 3; k++) { h = (h ^ (uint64_t)c[k]) * 0x9e3779b97f4a7c15ull; h ^= h >> 31; } return h; }
-void thing_named(Mem *m, DrawModel *a, const Mesh *own, Ids of, DrawNames names) {
+void viewed_named(Mem *m, DrawModel *a, const Mesh *own, Ids of, DrawNames names) {
     size_t n = faces_of(own), room = 16;
     if (own->corners.n != n * 3 || !names.n) return;
     Mem mine;

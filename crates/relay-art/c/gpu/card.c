@@ -1,9 +1,12 @@
 // The graphics card: found and opened when a picture first needs it, once for as long as the program runs, and its memory given back when
 // nothing was drawn for a while. The C of src/render/gpu/card.rs.
+#include <errno.h>
+#include <fcntl.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
+#include <unistd.h>
 #include "gpu/in.h"
 
 /// After so many seconds without a picture all that is on the card is let go of.
@@ -155,17 +158,43 @@ static void *quiet(void *none) {
         if (!more) return NULL;
     }
 }
+// ---- with other programs
+/// In the file they share: whose turn it is, and how often the card was lost. The first bytes of it are others' (service_lock).
+enum { TURN = 4096, LOSSES = 4104 };
+static _Atomic int ours;
+void gpu_shared(int file) { ours = file; }
+bool gpu_open(void) { return open_ != NULL; }
+static bool turn(bool take) {
+    if (ours <= 0) return true;
+    struct flock l = {.l_type = take ? F_WRLCK : F_UNLCK, .l_whence = SEEK_SET, .l_start = TURN, .l_len = 1};
+    return !fcntl(ours, F_SETLK, &l) || (errno != EAGAIN && errno != EACCES && errno != EINTR);
+}
+static int losses(int more) {
+    int n = 0;
+    if (ours <= 0) return all.lost += more;
+    if (pread(ours, &n, sizeof n, LOSSES) != sizeof n) n = 0;
+    n += more;
+    if (more) (void)!pwrite(ours, &n, sizeof n, LOSSES);
+    return n;
+}
+static const char LOST[] = "the graphics card was lost twice: it is left alone until the program is started again";
+/// Lets the next one have it.
+static void leave(void) { turn(false); pthread_mutex_unlock(&slot); }
 GpuCard *gpu_hold(const Stop *stop, Wrong *w) {
     // Asked for again and again, so that a call that waits here for nobody ends.
     while (pthread_mutex_trylock(&slot)) {
         if (stop && stop->stop && stop->stop(stop->of)) { file_wrong(w, "nobody waits for it any more"); return NULL; }
         nap(3);
     }
+    while (!turn(true)) {
+        if (stop && stop->stop && stop->stop(stop->of)) { pthread_mutex_unlock(&slot); file_wrong(w, "nobody waits for it any more"); return NULL; }
+        nap(3);
+    }
     if (all.is == NEW) {
-        all.card = card_open(&all.why);
+        if (losses(0) > 1) file_wrong(&all.why, LOST); else all.card = card_open(&all.why);
         all.is = all.card ? OPEN : NONE;
     }
-    if (all.is == NONE) { *w = all.why; pthread_mutex_unlock(&slot); return NULL; }
+    if (all.is == NONE) { *w = all.why; leave(); return NULL; }
     all.card->bad = false;
     all.card->stop = stop;
     return all.card;
@@ -178,14 +207,14 @@ void gpu_let(GpuCard *c) {
         // any more, and each time the desktop feels it.
         card_close(c);
         all.card = NULL;
-        all.is = all.lost++ ? NONE : NEW;
-        if (all.is == NONE) file_wrong(&all.why, "the graphics card was lost twice: it is left alone until the program is started again");
+        all.is = losses(1) > 1 ? NONE : NEW;
+        if (all.is == NONE) file_wrong(&all.why, LOST);
     } else if (!all.quiet) {
         pthread_t t;
         all.quiet = !pthread_create(&t, NULL, quiet, NULL);
         if (all.quiet) pthread_detach(t);
     }
-    pthread_mutex_unlock(&slot);
+    leave();
 }
 void gpu_through(void (*start)(void)) {
     pthread_mutex_lock(&slot);

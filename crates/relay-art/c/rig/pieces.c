@@ -77,7 +77,10 @@ static float apart(const Piece *a, const Piece *b, float enough) {
         while (bvh_ray(&o->tree, from, v3(0.0131f, 0.0071f, 1.f), 1e4f, &h)) {
             in_it = !in_it;
             float on = h.t + 1e-4f;
-            from = v3(from.c[0] + 0.0131f * on, from.c[1] + 0.0071f * on, from.c[2] + on);
+            V3 next = v3(from.c[0] + 0.0131f * on, from.c[1] + 0.0071f * on, from.c[2] + on);
+            // Kilometres out so little more is no more: to the next number there is, or it meets the same face for ever.
+            if (!memcmp(&next, &from, sizeof from)) next.c[2] = nextafterf(from.c[2], FLT_MAX);
+            from = next;
         }
         if (in_it) return 0.f;
     }

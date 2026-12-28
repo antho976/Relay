@@ -5,8 +5,8 @@
 #include <unistd.h>
 
 static const struct { const char *op; Tree *(*by)(Duty *a); } CALLS[] = {
-    {"build", duty_do_build}, {"check", duty_do_check}, {"query", duty_do_query}, {"where", duty_do_where}, {"view", duty_do_view}, {"export", duty_do_export}, {"diff", duty_do_diff}, {"rig", duty_do_later}, {"film", duty_do_film}, {"convert", duty_do_later}, {"render", duty_do_render},
-    {"effect", duty_do_effect}, {"grain", duty_do_grain}, {"match", duty_do_match}, {"trace", duty_do_later}, {"review", duty_do_review}, {"brief", duty_do_brief}, {"snap", duty_do_snap}, {"show", duty_do_show},
+    {"build", duty_do_build}, {"check", duty_do_check}, {"query", duty_do_query}, {"where", duty_do_where}, {"view", duty_do_view}, {"export", duty_do_export}, {"diff", duty_do_diff}, {"rig", duty_do_rig}, {"film", duty_do_film}, {"convert", duty_do_convert}, {"render", duty_do_render},
+    {"effect", duty_do_effect}, {"grain", duty_do_grain}, {"match", duty_do_match}, {"trace", duty_do_trace}, {"review", duty_do_review}, {"brief", duty_do_brief}, {"snap", duty_do_snap}, {"show", duty_do_show},
 };
 
 Service *service_open(const ServiceSet *set) {
@@ -14,10 +14,12 @@ Service *service_open(const ServiceSet *set) {
     Mem said;
     mem_open(&said);
     Service *s = mem_grow(&said, NULL, &cap, 1, sizeof *s);
-    *s = (Service){.threads = set->threads, .worker = set->worker, .keep = set->keep ? set->keep : (size_t)256 << 20, .started = service_clock(), .left = set->left ? set->left : make_left};
+    *s = (Service){.threads = set->threads, .told = set->told, .down = set->down, .rest = set->rest, .of = set->of, .most = set->most, .locks_in = set->locks, .note = set->note, .keep = set->keep ? set->keep : (size_t)256 << 20, .started = service_clock(), .left = set->left ? set->left : make_left};
     if (set->shelf) s->shelf = jot_word_of(&said, jot_t(set->shelf));
-    if (pthread_mutex_init(&s->lock, NULL) || pthread_cond_init(&s->ended, NULL) || pthread_mutex_init(&s->kept_lock, NULL) || pthread_mutex_init(&s->rests, NULL) || pthread_mutex_init(&s->records, NULL) || pthread_mutex_init(&s->shows, NULL)) give_up("no lock to be had");
+    if (pthread_mutex_init(&s->lock, NULL) || pthread_cond_init(&s->ended, NULL) || pthread_mutex_init(&s->kept_lock, NULL) || pthread_mutex_init(&s->rests, NULL)) give_up("no lock to be had");
+    for (int i = 0; i < SERVICE_LOCKS; i++) if (pthread_mutex_init(&s->locks[i], NULL)) give_up("no lock to be had");
     if (s->shelf) gpu_keep_in(jot_fmt(&said, "%s/gpu", s->shelf));
+    if (s->locks_in) gpu_shared(s->locks_in);
     s->said = said;
     return s;
 }
@@ -27,9 +29,8 @@ void service_close(Service *s) {
     pthread_mutex_destroy(&s->lock);
     pthread_cond_destroy(&s->ended);
     pthread_mutex_destroy(&s->kept_lock);
+    for (int i = 0; i < SERVICE_LOCKS; i++) pthread_mutex_destroy(&s->locks[i]);
     pthread_mutex_destroy(&s->rests);
-    pthread_mutex_destroy(&s->records);
-    pthread_mutex_destroy(&s->shows);
     Mem said = s->said;                     // it stands in that itself
     mem_close(&said);
 }
@@ -62,7 +63,7 @@ static Tree *stats(Service *s, Mem *m) {
     jot_set(m, v, "memory_mb", jot_whole(m, (int64_t)(service_resident() >> 20)));
     struct mallinfo2 i = mallinfo2();
     jot_set(m, kept, "things", jot_whole(m, (int64_t)n[0]));
-    jot_set(m, kept, "in_use_mb", jot_whole(m, (int64_t)((i.hblkhd + i.uordblks) >> 20)));
+    jot_set(m, kept, "in_use_mb", jot_whole(m, (int64_t)((i.hblkhd + i.uordblks + s->beside) >> 20)));
     jot_set(m, v, "kept", kept);
     jot_set(m, v, "calls", service_calls(s, m));
     // Parts are not kept by themselves here: an asset is kept whole.
@@ -111,7 +112,8 @@ static Tree *work(Duty *a, const char *op) {
     unsigned threads = service_threads(a->s);
     a->tool = take(a->s, threads);
     Tree *v = CALLS[i].by(a);
-    if (v && (!strcmp(op, "build") || !strcmp(op, "export"))) duty_do_shown_again(a, v);
+    if (v && (!strcmp(op, "build") || !strcmp(op, "export") || !strcmp(op, "convert"))) duty_do_shown_again(a, v);
+    duty_over(a);
     give(a->s, a->tool, threads);
     a->tool = NULL;
     return v;
@@ -132,10 +134,7 @@ Tree *service_handle(Service *s, Mem *m, const Tree *req, int line) {
         if (!v) v = service_fail(m, "nothing was answered");
         // Whatever became of it on its way here: a call that was to end did not fail. It is told so and no more, as the Rust has it.
         if (!done && !service_goes_on(s, &job)) {
-            pthread_mutex_lock(&s->lock);
-            const char *why = job.why ? job.why : s->over && s->why ? jot_word_of(m, jot_t(s->why)) : NULL;
-            pthread_mutex_unlock(&s->lock);
-            v = service_ended(m, why);
+            v = service_ended(m, service_why(s, m, &job));
             service_end(s, &job);
             return v;
         }
