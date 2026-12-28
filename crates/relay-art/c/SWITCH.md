@@ -4,9 +4,9 @@ Nothing below happens without the user's yes. All of it lies ready on the branch
 
 ## Before anybody asks for the yes
 These are open while this is written (28 Dec); the first three are musts.
-1. **The answers of the Rust are written down whole** (`c/answers/answers.py write <the Rust>`: 18 recipes, 551 quoted ones; `ANSWERS=write c/service/beside.sh`). So far 2 recipes and
+1. **The answers of the Rust are written down whole** (`c/answers/answers.py write <the Rust>`: 18 recipes, 544 quoted ones; `ANSWERS=write c/service/beside.sh`). So far 2 recipes and
    3 quoted ones are. After the switch the Rust can still be asked (its tag), but nobody will.
-2. **`c/check.sh` has gone through whole**, once on this PC and once in CI, on the very commit that is switched to.
+2. **`c/check.sh` has gone through whole**, once on this PC and once in CI, on the very commit that is switched to. CI has (run 52255460104, commit 96c1cf7ee), this PC has not.
 3. **The helpers' branches are joined** (art-c-figure, art-c-tool, art-c-rest, the readers') and merged into this one. On 28 Dec they still found mistakes: a long gown stopped the program.
 4. A night of `c/fuzz/run.sh all 600`.
 
@@ -104,7 +104,8 @@ answers anew by it, with `libm.sh -w`, in one commit.
 
 The machines (4 threads, 16 GB; ubuntu-latest, 28 Dec): the objects of each of the five builds 1 to 7 minutes with nothing kept, under one after; the parts over ten machines 7 to 25 minutes each; the fuzzer's
 finds 4; gcc's analyzer 11, in Arch's container, as gcc 15 takes sound code for wrong; the program by both compilers 8. Its first whole run found the mistake in `cloth/shell.c` (a list grown in another
-memory than its own) that a helper had mended an hour before on another branch, so the checks do on GitHub what they do here.
+memory than its own) that a helper had mended an hour before on another branch. Later ones found two faults of tests alone: a limit of time too short for a slow machine, and a division by the size of
+an emptied file that shows only in some orders of a folder. In Arch's container the 5 recipes written down (137 files) came out as the Rust gave them, though `exp2` and `hypot` differ there.
 
 ## Why one might not switch, or not yet
 - The first three points at the top. A tool that others still find mistakes in every few hours is not done, however alike its files are.
