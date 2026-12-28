@@ -99,6 +99,99 @@ def glbs():
         "animations": [{"name": "Walk", "samplers": [{"input": times, "output": turns}, {"input": times, "output": moves, "interpolation": "STEP"}], "channels": [{"sampler": 0, "target": {"node": 1, "path": "rotation"}}, {"sampler": 1, "target": {"node": 2, "path": "translation"}}]}]}, data)
 
 
+def picture(fill, side=12):
+    raw = b"".join(b"\0" + b"".join(bytes(max(0, min(255, int(c))) for c in fill(x / side, y / side)) for x in range(side)) for y in range(side))
+    def chunk(t, d):
+        return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", side, side, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b"")
+
+
+def models():
+    """Whole models as a check looks at them: pieces that stand in, on and beside each other, an open sheet, a pane, a spike, one turned inside
+    out, with all five pictures on them, and their numbers written in every way glTF has."""
+    from math import sin, cos
+    pics = [picture(f) for f in (lambda x, y: (120 + 90 * sin(9 * x), 100 * y + 60, 40), lambda x, y: (255, 255 * x, 128 + 60 * sin(20 * y)), lambda x, y: (128 + 40 * cos(12 * x), 128 + 40 * cos(12 * y), 245),
+                                 lambda x, y: (255 * (.4 + .6 * abs(sin(5 * x))), 0, 0), lambda x, y: (0, 200 * y, 0))]
+    def box(at, size, turned=False, spike=0.):
+        p, n, uv, tri = [], [], [], []
+        for a in range(3):
+            for s in (-1, 1):
+                k = len(p)
+                for u, v in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+                    q = [0, 0, 0]
+                    q[a], q[(a + 1) % 3], q[(a + 2) % 3] = s, u, v
+                    p.append([at[i] + q[i] * size[i] / 2 for i in range(3)])
+                    n.append([s * (i == a) for i in range(3)])
+                    uv.append([(a + .5 + u * .45) / 3, ((s + 1) / 2 + .5 + v * .45) / 2])
+                f = [(0, 1, 2), (0, 2, 3)] if (s > 0) != turned else [(0, 2, 1), (0, 3, 2)]
+                tri += [k + i for t in f for i in t]
+        if spike:
+            k = max(range(len(p)), key=lambda i: p[i])
+            for i in range(len(p)):
+                if p[i] == p[k] and i != k:
+                    p[i] = [p[k][0] + spike, p[k][1], p[k][2]]
+            p[k] = [p[k][0] + spike, p[k][1], p[k][2]]
+        return p, n, uv, tri
+    def sheet(at, w):
+        return [[at[0], at[1], at[2]], [at[0] + w, at[1], at[2]], [at[0] + w, at[1] + w, at[2]], [at[0], at[1] + w, at[2]]], [[0, 0, 1]] * 4, [[0, 0], [1, 0], [1, 1], [0, 1]], [0, 1, 2, 0, 2, 3]
+    B, S = box, sheet
+    scenes = [
+        [(B((0, 0, 0), (1, 1, 1)), 0), (B((0, .9, 0), (.3, 1, .3)), 0), (B((3, 2, 0), (.2, .2, .2)), 1)],
+        [(B((0, 0, 0), (1, .1, 1)), 0), (S((-.4, -.4, .3), .8), 2), (B((0, 0, .3), (.1, .1, .6)), 1)],
+        [(B((0, 0, 0), (1, 1, 1)), 0), (B((0, 0, 0), (.6, .6, .6), True), 0), (B((2, 0, 0), (1, 1, 1), True), 1)],
+        [(B((0, 0, 0), (1, 1, 1), spike=9.), 0), (S((0, 0, 2), 1), 1), (B((0, 3, 0), (2, .0004, 2)), 0)],
+        [(B((x * 1.0004, 0, 0), (1, 1, 1)), x % 2) for x in range(4)],
+        [(B((sin(x) * .5, .2 * x, cos(x) * .5), (.4, .4, .4)), 2 if x % 3 == 0 else 1) for x in range(6)]]
+    for at, things in enumerate(scenes):
+        for way in range(4):
+            data, views, acc = b"", [], []
+            def add(fmt, values, kind, comp, stride=0, **more):
+                nonlocal data
+                wide = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}[kind]
+                rows = [struct.pack("<" + fmt * wide, *values[i:i + wide]) for i in range(0, len(values), wide)]
+                if stride:
+                    rows = [r + bytes(stride - len(r)) for r in rows]
+                b = b"".join(rows)
+                views.append({"buffer": 0, "byteOffset": len(data), "byteLength": len(b), **({"byteStride": stride} if stride else {})})
+                data += b + b"\0" * (-len(b) % 4)
+                acc.append({"bufferView": len(views) - 1, "componentType": comp, "count": len(rows), "type": kind, **more})
+                return len(acc) - 1
+            flat = lambda l: [x for r in l for x in r]
+            prims = []
+            for (p, n, uv, tri), mat in things:
+                q = {"attributes": {"POSITION": add("f", flat(p), "VEC3", 5126, 16 if way == 1 else 0), "NORMAL": add("f", flat(n), "VEC3", 5126)}, "material": mat}
+                a = q["attributes"]
+                if way == 1:
+                    a["TEXCOORD_1"] = add("H", [int(x * 65535) for x in flat(uv)], "VEC2", 5123, normalized=True)
+                    a["TEXCOORD_0"] = add("B", [int(x * 255) for x in flat(uv)], "VEC2", 5121, 4, normalized=True)
+                else:
+                    a["TEXCOORD_0"] = add("f", [x * (4 if way == 3 else 1) for x in flat(uv)], "VEC2", 5126)
+                if way != 2:
+                    a["TANGENT"] = add("f", [1, 0, 0, 1 if way else -1] * len(p), "VEC4", 5126)
+                if way == 2:
+                    q["indices"] = add("B", tri, "SCALAR", 5121)
+                elif way == 3:
+                    strip = [x for i in range(0, len(tri), 6) for x in (tri[i], tri[i], tri[i + 1], tri[i + 5], tri[i + 2], tri[i + 2])]
+                    q["indices"], q["mode"] = add("I", strip, "SCALAR", 5125), 5
+                else:
+                    q["indices"] = add("H", tri, "SCALAR", 5123)
+                prims.append(q)
+            if way == 2:
+                i, v = add("H", [0, 5], "SCALAR", 5123), add("f", [0, 0, 0, .1, .2, .3], "VEC3", 5126)
+                acc[prims[0]["attributes"]["POSITION"]]["sparse"] = {"count": 2, "indices": {"bufferView": acc[i]["bufferView"], "componentType": 5123}, "values": {"bufferView": acc[v]["bufferView"]}}
+            images = []
+            for b in pics:
+                images.append({"bufferView": len(views), "mimeType": "image/png"})
+                views.append({"buffer": 0, "byteOffset": len(data), "byteLength": len(b)})
+                data += b + b"\0" * (-len(b) % 4)
+            tex = lambda i: {"index": i, **({"texCoord": 1} if way == 1 else {}), **({"extensions": {"KHR_texture_transform": {"offset": [.1, .2], "scale": [2, -1], "rotation": .7}}} if way == 3 else {})}
+            full = {"name": "Oak", "pbrMetallicRoughness": {"baseColorTexture": tex(0), "metallicRoughnessTexture": tex(1), "metallicFactor": 1}, "normalTexture": tex(2), "occlusionTexture": tex(3), "emissiveTexture": tex(4)}
+            mats = [full, {"name": "Steel", "doubleSided": at % 2 == 0, "pbrMetallicRoughness": {"baseColorFactor": [.5, .5, .5, 1], "roughnessFactor": .3}}, {"name": "Glass", "alphaMode": "BLEND"} if at % 2 else {"name": "Pane", "extensions": {"KHR_materials_transmission": {"transmissionFactor": 1}}}]
+            node = [{"mesh": 0, "name": "Thing"}, {"mesh": 0, "scale": [-1, 1, 1], "translation": [0, 0, 4], "rotation": [0, .7071, 0, .7071]}, {"mesh": 1}, {"children": [0, 1, 2], "matrix": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, .5, 0, 0, 1]}]
+            yield glb({"asset": {"version": "2.0", **({"generator": "relay-art"} if at == 1 else {})}, "accessors": acc, "bufferViews": views, "buffers": [{"byteLength": len(data)}], "materials": mats, "textures": [{"source": i} for i in range(5)], "images": images,
+                "meshes": [{"name": "SM_Thing", "primitives": prims}, {"name": "UCX_Thing", "primitives": prims[:1]}], "nodes": node, "scenes": [{"nodes": [3] if way % 2 else [0]}], "scene": 0}, data)
+
+
 def by_pil(kinds):
     try:
         from PIL import Image
@@ -157,6 +250,8 @@ elif of == "probe":
         j = json.loads(b[20:20 + long])
         j["buffers"] = [{"byteLength": len(b) - 28 - long, "uri": "data:application/octet-stream;base64," + base64.b64encode(b[28 + long:]).decode()}]
         put(json.dumps(j).encode())
+    for b in models():
+        put(b)
     dict_of(re.findall(r'"([A-Za-z_0-9]{2,30})"', "".join(read(os.path.join(top, f"c/probe/{p}.c")).decode() for p in ("read", "pack"))) + ["18446744073709551615", "4294967295", "65536", "1e300", "-1"])
 elif of == "exr":
     for p in files("tests/exr/*.exr"):
@@ -184,9 +279,8 @@ elif of == "flat":
 elif of == "star":
     for x in read(os.path.join(top, "tests/c_recipe/written.txt")).decode().split("\n=====\n"):
         put(x)
-    for p in files("tests/c_star/**/*", 4000):
-        if os.path.isfile(p):
-            put(read(p))
+    for x in read(os.path.join(top, "tests/c_star/programs.txt")).decode().split("\n=====\n"):
+        put(x)
     for p in files("recipes/*.star"):
         t = read(p).decode()
         for i in range(0, min(len(t), 12000), 3000):
@@ -196,10 +290,17 @@ elif of in ("recipe", "make"):
     for name in ("calls.txt", "places.txt", "forged.txt", "worn.txt"):
         for x in lines(name):
             put(x)
+    if of == "recipe":
+        for name in ("figure.txt", "clip.txt", "cloth.txt", "clay.txt", "refused.txt", "robots.txt"):
+            for x in lines(name):
+                put(x.split(" # ")[0])
+        for x in re.split(r"(?m)^#### .*\n", read(os.path.join(top, "c/answers/quoted.txt")).decode()):
+            if 20 < len(x) < 2000 and ".done(" in x:
+                put(x)
     for x in read(os.path.join(top, "tests/whole/small.star")).decode().splitlines():
         if len(x) < 590 and "Asset(" in x:
             put(x)
-    words = " ".join(lines("calls.txt") + lines("forged.txt") + lines("worn.txt") + lines("places.txt"))
+    words = " ".join(lines("calls.txt") + lines("forged.txt") + lines("worn.txt") + lines("places.txt") + (sum((lines(x) for x in ("figure.txt", "clip.txt", "cloth.txt", "clay.txt", "robots.txt")), []) if of == "recipe" else []))
     dict_of(re.findall(r"[A-Za-z_]\w*\.\w+\(|\w+=|\"[^\"]{1,20}\"|\b\w{2,20}\b", words))
 elif of == "ask":
     src = "".join(read(p).decode() for p in files("c/ask/*.c", 200000))
@@ -231,6 +332,17 @@ elif of == "service":
         put(a.replace('\\"', '"').replace("@", "."))
     words = re.findall(r'"([A-Za-z_][A-Za-z_0-9]{1,20})"', "".join(read(p).decode() for d in ("service", "ask", "review", "query") for p in files(f"c/{d}/*.c", 200000)))
     dict_of([f'"{w}":' for w in words] + [f'"{w}"' for w in words] + ["$serde_json::private::Number", "crate.star", "crate.glb", "body.fbx", "ref.png", "SM_Pole", "SM_Crate", "Hips", "Leg", "Walk", "null", "true", "[1, 2, 3]", "-1", "1e300"])
+elif of == "text":
+    for p in files("**/art.toml", 4000):
+        put(b"\0" + read(p))
+    put(b"\0[rules]\ntexel = 5_12\nwhen = 1979-05-27T07:32:00Z\n[classes.pole]\nmatch = [\"SM_P*\", 'x', \"\"\"a\\\n  b\"\"\"]\nsize_max = -3.0e+2\nhex = 0xFF\n[[many]]\na.b.\"c\" = {x = 1, y = [inf, nan, true]}\n[[many]]\n")
+    for a in ({"method": "initialize", "params": {"protocolVersion": "2025-06-18"}}, {"method": "ping"}, {"method": "tools/list"}, {"method": "tools/call", "params": {"name": "art_build", "arguments": {"recipe": "a.star"}, "_meta": {"progressToken": 1}}}, {"method": "none"}):
+        put(b"\1" + json.dumps({"jsonrpc": "2.0", "id": 1, **a}).encode())
+        put(b"\1" + json.dumps({"jsonrpc": "2.0", "id": {"a": ["x\n"]}, **a}).encode())
+    for t in ('{"a":[1,-0.0,1e5,1.5e-300,null,true,false],"b":{"c":"\\u00e9\\ud83d\\ude00\\n"},"a":2}', "[[[[]]]]", " \u3000x\u00a0", '{"$serde_json::private::Number":"1.50"}', "{" + ",".join(f'"k{i}":{i}' for i in range(40)) + "}"):
+        put(b"\2" + t.encode())
+    put(b"\3" + struct.pack("<12d", 0., -0., 1., 1e23, 5e-324, 1.7976931348623157e308, 9007199254740993., .1, 1e16, 1e-5, float("nan"), float("inf")) + struct.pack("<8f", 1e-45, 3.4028235e38, .1, 16777216., 1e-6, 1e12, 8.5e9, 0.))
+    dict_of(re.findall(r'"([A-Za-z_/]{2,30})"', read(os.path.join(top, "c/service/mcp.c")).decode()) + ["true", "false", "inf", "nan", "0x", "0o", "0b", "1979-05-27", "07:32:00", "[[", "]]", "\"\"\"", "'''", "\\u", "\\U0010ffff", "\\x", " = ", "\r\n", "1e300", "$serde_json::private::Number", "\"id\":", "\"params\":", "\ufeff"])
 elif of == "left":
     thing = {"name": "SM_Pole", "key": "00", "tris": 60, "lo": [0, 0, 0], "hi": [.04, .04, .3], "parts": [["Steel", "Steel", 60, [0, 0, .15], [.04, .04, .3]]], "clips": [["Walk", 1.5, []]]}
     snaps = [{"id": 1, "label": "one", "things": [thing]}, {"id": 2, "label": None, "things": [{**thing, "name": "SM_Old"}]}]
