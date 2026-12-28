@@ -1081,6 +1081,7 @@ try:
         t, n = time.time(), len(told)
         NOW.clear(); GROUP[0] = w
         globals()[w]()
+        for x in sides: x.exact = False          # films and moved are held to the stopwatch words too; the next group is not
         if KEEPS == "write":
             KEPT[w] = list(NOW)
             with open(KEPT_AT + ".new", "w") as f: f.write("{\n" + ",\n".join(f"{json.dumps(k)}: [\n" + ",\n".join(json.dumps(x, ensure_ascii=False) for x in v) + "\n]" for k, v in sorted(KEPT.items())) + "\n}\n")
