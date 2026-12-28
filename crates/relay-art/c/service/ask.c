@@ -7,11 +7,13 @@
 static bool scene(Duty *a, const char *rel, Made *made, QueryItems *out) {
     Mem *m = a->m;
     *out = (QueryItems){0};
-    if (!duty_made(a, rel, NULL, made)) return false;
+    if (!(duty_figure_file(rel) ? duty_probe_made(a, rel, NULL, made) : duty_made(a, rel, NULL, made))) return false;
     const RRecipe *r = made->r.recipe;
     const LevelAll *level;
-    if (!duty_level(a, rel, made, &level, NULL)) return false;
-    const RPlaceds *placed = &level->placed;
+    static const RPlaceds UNPLACED;
+    const bool file = duty_figure_file(rel);
+    if (!file && !duty_level(a, rel, made, &level, NULL)) return false;
+    const RPlaceds *placed = file ? &UNPLACED : &level->placed;
     static const Xf STILL = {{{1.f, 0.f, 0.f, 0.f}, {0.f, 1.f, 0.f, 0.f}, {0.f, 0.f, 1.f, 0.f}}};
     unsigned threads = a->tool->threads;
     if (!placed->n) for (size_t i = 0; i < made->ones.n; i++) { const BuiltOne *o = &made->ones.p[i]; PUSH(m, *out, query_item(m, o->name, o->built, duty_asset(r, o->name), &STILL, NULL, threads)); }
@@ -27,7 +29,7 @@ static bool scene(Duty *a, const char *rel, Made *made, QueryItems *out) {
 static const BuiltOne *one(Duty *a, const char *rel, const char *name, Made *made) {
     Words only = {0};
     PUSH(a->m, only, name);
-    if (!duty_made(a, rel, &only, made)) return NULL;
+    if (!(duty_figure_file(rel) ? duty_probe_made(a, rel, &only, made) : duty_made(a, rel, &only, made))) return NULL;
     return made->ones.n ? &made->ones.p[0] : WRONG(a, "%s is not an asset of %s (or has no done())", name, rel);
 }
 static Tree *under(Mem *m, const char *key, Tree *is) { Tree *v = jot_object(m); jot_set(m, v, key, is); return v; }
@@ -179,7 +181,7 @@ Tree *duty_do_query(Duty *a) {
         jot_set(m, o, "findings", found);
         return o;
     }
-    if (there(q, "physics")) return physics(a, rel, q);
+    if (there(q, "physics")) return duty_figure_file(rel) ? WRONG(a, "physics is asked of a recipe") : physics(a, rel, q);
     static const char *const PARTS[] = {"fit", "sweep", "parts", "sizes", "sym", "see"};
     for (size_t k = 0; k < sizeof PARTS / sizeof *PARTS; k++) if (there(q, PARTS[k])) return duty_measure(a, rel, q);
     return WRONG(a, "q is one of bbox, clearance, section, ray, at, layout, physics, and of parts: fit, sweep, parts, sizes, sym, see");

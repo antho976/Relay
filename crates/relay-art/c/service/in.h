@@ -79,6 +79,9 @@ bool duty_tiles(Duty *a, const RRecipe *r, const Words *only, TileOnes *out);   
 LIST(CheckSaid, CheckSaids);
 CheckSaids duty_checked(Duty *a, const Made *of, const CheckConfig *cfg);       // what check_asset says of each of its `ones`; side by side
 bool duty_figure_file(const char *path);
+Tree *duty_probed(Duty *a, const char *rel);                              // probed.c: `check` of a model's file
+bool duty_probe_found(Duty *a, const char *rel, Tree **out);              // its findings as `check` has them of a recipe
+bool duty_probe_made(Duty *a, const char *rel, const Words *only, Made *out);  // its parts as what a recipe makes; `all`: as one
 Tree *duty_maps_told(Mem *m, const Maps *maps);
 const RAssetRecipe *duty_asset(const RRecipe *r, const char *name);       // the first of that name; NULL
 bool kept_get(Service *s, Mem *m, const uint8_t key[32], Bytes *out);

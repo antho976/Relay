@@ -1,0 +1,274 @@
+// `check` of a model's file, whoever made it, what `review` hears of it, and its parts as `query` asks of them: c/probe, as answers.
+#include "service/body.h"
+#include "probe/probe.h"
+#include <string.h>
+
+typedef struct { const char *name; ProbeFile file; ProbeForm form; ProbeSkins skins; ProbeFinds finds; Bytes bytes; } Probed;
+
+static bool opened(Duty *a, const char *rel, Probed *o) {
+    Mem *m = a->m;
+    const char *p = service_inside(m, a->root, jot_t(rel), &a->wrong), *why;
+    if (!p) return false;
+    if ((why = service_read(m, p, false, &o->bytes)) || (why = probe_read(m, o->bytes.p, o->bytes.n, &o->file))) return WRONG(a, "%s: %s", rel, why);
+    const char *stem = strrchr(p, '/') + 1, *dot = strrchr(stem, '.');
+    o->name = jot_word_of(m, (Text){stem, dot && dot != stem ? (size_t)(dot - stem) : strlen(stem)});
+    return true;
+}
+/// Its triangles from one part to before another, as one of the tool's own models.
+static Built *built(Duty *a, const Probed *g, const char *name, const Flags *parts) {
+    Mem *m = a->m;
+    const ProbeFile *f = &g->file;
+    Built *o = NEW(m, Built, {.name = name});
+    Tris tris = {0};
+    V3s at = {0};
+    Ids to = {0};
+    Data mat = {.kind = OF_U32, .u32 = {0}}, part = {.kind = OF_U32, .u32 = {0}};
+    SIZED(m, to, f->at.n);
+    FILL(to, PROBE_NONE);
+    for (size_t i = 0; i < f->parts.n; i++) {
+        if (parts && !AT(*parts, i)) continue;
+        for (size_t t = f->parts.p[i].from; t < f->parts.p[i].to; t++) {
+            Tri x;
+            for (size_t k = 0; k < 3; k++) {
+                const uint32_t v = AT(f->tris, t).v[k];
+                if (AT(to, v) == PROBE_NONE) { to.p[v] = (uint32_t)at.n; PUSH(m, at, AT(f->at, v)); }
+                x.v[k] = to.p[v];
+            }
+            PUSH(m, tris, x);
+            PUSH(m, mat.u32, f->parts.p[i].mat < f->mats.n ? f->parts.p[i].mat : (uint32_t)f->mats.n);
+            PUSH(m, part.u32, (uint32_t)i);
+        }
+    }
+    o->mesh = mesh_of_tris(m, at, tris);
+    if (!mesh_set(m, &o->mesh, "mat", BY_FACE, &mat) || !mesh_set(m, &o->mesh, "part", BY_FACE, &part)) give_up("a triangle without its stuff");
+    // Only those that are worn: a file may hold more, which cost nothing.
+    for (size_t i = 0; i < f->mats.n; i++) { bool worn = false; for (size_t k = 0; k < f->parts.n; k++) worn |= f->parts.p[k].mat == i; if (worn) PUSH(m, o->mats, f->mats.p[i].name); }
+    for (size_t i = 0; i < f->hulls.n; i++) PUSH(m, o->collision, f->hulls.p[i]);
+    return o;
+}
+/// What a project's art.toml asks of a file of this name; of the tool's own rules only what holds for any model.
+static bool ruled(Duty *a, Probed *g) {
+    static const char *const OTHERS[] = {"uv", "texel", "color", "degenerate", "flipped", "inside_out", "non_manifold", NULL};
+    Mem *m = a->m;
+    CheckConfig cfg;
+    const ProbeSpots none = {0};
+    if (!duty_config(a, &cfg)) return false;
+    // As it is called inside, whatever the file is.
+    const char *name = g->file.name ? g->file.name : g->name;
+    const CheckRules *rules = check_rules(&cfg, name);
+    Built *b = built(a, g, name, NULL);
+    Mesh welded = mesh_weld(m, &b->mesh, 1e-6f, a->tool->threads);
+    b->report = mesh_report(&welded, a->tool->threads);
+    CheckFindings l = check_asset(m, b, NULL, rules, a->tool->threads).findings, more = check_file(m, g->bytes.p, g->bytes.n, rules);
+    for (size_t i = 0; i < more.n; i++) PUSH(m, l, more.p[i]);
+    for (size_t i = 0; i < l.n; i++) {
+        const CheckFinding *f = &l.p[i];
+        bool told = !strcmp(f->check, "name") && (!g->file.ours || g->file.bones || g->file.clips);
+        for (size_t k = 0; OTHERS[k]; k++) told |= !strcmp(f->check, OTHERS[k]);
+        if (!told) PUSH(m, g->finds, ((ProbeFind){f->check, f->error, f->message, !strcmp(f->check, "budget") ? "fewer triangles, or a larger budget for its class in art.toml: Nanite takes 200,000 as easily" : !strcmp(f->check, "size") ? "scale it (a .glb is in metres)" : f->fix, none, NULL, false}));
+    }
+    return true;
+}
+static bool looked(Duty *a, const char *rel, Probed *g) {
+    Mem *m = a->m;
+    if (!opened(a, rel, g)) return false;
+    if (!g->file.tris.n) return WRONG(a, "%s holds no triangles%s", rel, g->file.lines ? ", only points or lines" : "");
+    g->form = probe_form(m, &g->file, a->tool->threads, &g->finds);
+    if (!duty_goes_on(a)) return WRONG(a, "it was stopped");
+    g->skins = probe_skin(m, &g->file, &g->form, a->tool->threads, &g->finds);
+    return ruled(a, g);
+}
+
+static const char *number(Mem *m, double x) { return x >= 100. ? jot_fmt(m, "%.0f", x) : jot_fmt(m, "%.3g", x); }
+static const char *box_of(Mem *m, V3 lo, V3 hi) { const V3 s = sub(hi, lo); return jot_fmt(m, "%.3f x %.3f x %.3f m", (double)s.c[0], (double)s.c[1], (double)s.c[2]); }
+static const char *many(Mem *m, size_t n, const char *one) { return jot_fmt(m, "%zu %s%s", n, one, n == 1 ? "" : "s"); }
+static const char *skin_said(Mem *m, const ProbeSkin *s) {
+    const char *t = jot_fmt(m, "%s: %zu tris", s->name, s->tris);
+    if (*s->maps) t = jot_fmt(m, "%s; %s", t, s->maps);
+    if (!s->uv) return jot_fmt(m, "%s; no UVs", t);
+    if (!*s->maps) return jot_fmt(m, "%s; no pictures; %s", t, many(m, s->charts, "UV piece"));
+    t = jot_fmt(m, "%s; %s px/m (%s to %s)", t, number(m, s->texel[1]), number(m, s->texel[0]), number(m, s->texel[2]));
+    if (!s->tiles) t = jot_fmt(m, "%s; %.0f %% used", t, s->used * 100.);
+    return jot_fmt(m, "%s; %s, %s of seams%s", t, many(m, s->charts, "UV piece"), probe_mm(m, s->seams), s->tiles ? "; tiled" : "");
+}
+static Tree *line(Mem *m, const char *t) { return jot_words(m, jot_t(t)); }
+static Tree *finding(Mem *m, const ProbeFind *f) { return line(m, jot_fmt(m, "%s%s: %s%s%s", f->error ? "ERROR " : "", f->check, f->message, *f->fix ? ". Fix: " : "", f->fix)); }
+static bool asks(const Words *l, const char *w) { return duty_among(l, w) || duty_among(l, "all"); }
+
+static Tree *beside(Duty *a, const Probed *g, const char *rel) {
+    Mem *m = a->m;
+    Probed o = {0};
+    if (!duty_figure_file(rel)) return WRONG(a, "beside is a model's file (.glb, .gltf): export the recipe first, or art_diff for two recipes");
+    if (!opened(a, rel, &o)) return NULL;
+    if (!o.file.tris.n) return WRONG(a, "%s holds no triangles", rel);
+    o.form = probe_shape(m, &o.file, a->tool->threads);
+    const ProbeBeside b = probe_beside(m, &g->form, &o.form, a->tool->threads);
+    Tree *l = jot_list(m);
+    jot_push(m, l, line(m, jot_fmt(m, "%.2f mm apart on average, %.2f %% of its longest side; it is %s, yours %s", b.both * 1e3, b.both / (double)o.form.big * 100., box_of(m, b.lo, b.hi), box_of(m, g->form.lo, g->form.hi))));
+    for (int k = 0; k < 2; k++) {
+        const ProbeApart *x = k ? &b.other : &b.mine;
+        const char *t = jot_fmt(m, "%s: mean %.2f, middle %.2f, 95 in 100 under %.2f, most %.2f mm", k ? "it to yours" : "yours to it", x->mean * 1e3, x->middle * 1e3, x->most95 * 1e3, x->worst * 1e3);
+        for (size_t i = 0; i < x->at.n; i++) t = jot_fmt(m, "%s%s%s %s %s", t, i ? "; " : ". Worst: ", probe_at(m, x->at.p[i].at), probe_mm(m, (double)x->at.p[i].much), x->at.p[i].also);
+        jot_push(m, l, line(m, t));
+    }
+    // Two that stand in different places are far apart whatever their shape.
+    const V3 off = sub(mul(add(b.lo, b.hi), .5f), mul(add(g->form.lo, g->form.hi), .5f));
+    if (len(off) > 0.05f * o.form.big) jot_push(m, l, line(m, jot_fmt(m, "their middles are %s apart, by %s: both are measured as they stand", probe_mm(m, (double)len(off)), probe_at(m, off))));
+    return l;
+}
+static bool sized(Duty *a, Probed *g, const Tree *v) {
+    Mem *m = a->m;
+    const ProbeSpots none = {0};
+    V3 want;
+    if (!duty_place(v, &want) || !(want.c[0] >= 0.f && want.c[1] >= 0.f && want.c[2] >= 0.f)) return WRONG(a, "size is [wide, deep, high] in metres, 0 for one that does not matter");
+    const V3 is = sub(g->form.hi, g->form.lo);
+    const char *t = "";
+    for (int k = 0; k < 3; k++) if (want.c[k] > 0.f && fabsf(is.c[k] / want.c[k] - 1.f) > 0.02f) t = jot_fmt(m, "%s%s%.3f m on %c, asked %.3f (%+.0f %%)", t, *t ? "; " : "", (double)is.c[k], "xyz"[k], (double)want.c[k], (double)(is.c[k] / want.c[k] - 1.f) * 100.);
+    if (*t) PUSH(m, g->finds, ((ProbeFind){"size", true, t, "scale it", none, NULL, false}));
+    return true;
+}
+/// What is wrong comes first, then what has places, in the order it was found.
+static void ordered(Mem *m, ProbeFinds *l) {
+    ProbeFinds o = {0};
+    for (int k = 0; k < 2; k++) for (size_t i = 0; i < l->n; i++) if (l->p[i].error == !k) PUSH(m, o, l->p[i]);
+    *l = o;
+}
+
+Tree *duty_probed(Duty *a, const char *rel) {
+    Mem *m = a->m;
+    Probed g = {0};
+    const Words more = duty_names(a, "more");
+    const char *with = duty_said(a, a->req, "beside");
+    const Tree *size = jot_get(a->req, "size");
+    Tree *moves = NULL;
+    const size_t n = strlen(rel);
+    if (n < 4 || strcasecmp(rel + n - 4, ".fbx")) {
+        if (!looked(a, rel, &g) || (size->kind != JSON_NULL && !sized(a, &g, size))) return NULL;
+    } else if (with || size->kind != JSON_NULL || more.n) return WRONG(a, "beside, size and more are for a .glb or .gltf");
+    // What has bones or moves is told of as `rig` tells it, and its shape after that.
+    if (!(g.form.big > 0.f) || g.file.bones || g.file.clips) {
+        FigureCall *k = duty_figures(a);
+        moves = service_file_said(k, rel);
+        if (!moves) { if (k->wrong) a->wrong = k->wrong; else if (!(g.form.big > 0.f)) return WRONG(a, "%s: nothing in it to look at", rel); if (k->wrong) return NULL; }
+        if (!(g.form.big > 0.f)) return moves;
+    }
+    const ProbeFile *f = &g.file;
+    const ProbeForm *s = &g.form;
+    ordered(m, &g.finds);
+    Tree *v = moves ? moves : jot_object(m), *l = jot_list(m), *of = moves ? jot_object(m) : v, *skins = jot_list(m);
+    if (!moves) jot_set(m, v, "path", jot_words(m, jot_t(rel)));
+    size_t failed = 0, quiet = 0;
+    const char *t = jot_fmt(m, "%zu tris, %s, %s, %s; %s, %.3g m2, low at z %.3f; %s", f->tris.n, many(m, f->parts.n, "part"), many(m, s->pieces.n, "loose piece"), many(m, g.skins.n, "material"), box_of(m, s->lo, s->hi), s->area, fabsf(s->lo.c[2]) < 5e-4f ? 0. : (double)s->lo.c[2],
+        !s->open ? "closed" : s->under > 0. ? jot_fmt(m, "%zu open edges, %s of them on the ground", s->open, probe_mm(m, s->under)) : jot_fmt(m, "%zu open edges", s->open));
+    if (f->hulls.n) t = jot_fmt(m, "%s; %s to bump into", t, many(m, f->hulls.n, "hull"));
+    if (f->lines) t = jot_fmt(m, "%s; %s of points or lines not looked at", t, many(m, f->lines, "surface"));
+    jot_set(m, of, "is", line(m, t));
+    for (size_t i = 0; i < g.skins.n && (i < 6 || asks(&more, "skins")); i++) jot_push(m, skins, line(m, skin_said(m, &g.skins.p[i])));
+    if (g.skins.n > skins->n) jot_push(m, skins, line(m, jot_fmt(m, "%zu more: more=[\"skins\"]", g.skins.n - skins->n)));
+    jot_set(m, of, "skins", skins);
+    const char *hushed = "";
+    for (size_t i = 0; i < g.finds.n; i++) {
+        const ProbeFind *x = &g.finds.p[i];
+        failed += x->error;
+        if (x->quiet && !asks(&more, x->check)) { hushed = jot_fmt(m, "%s%s%s", hushed, quiet++ ? ", " : "", x->check); continue; }
+        jot_push(m, l, finding(m, x));
+    }
+    jot_set(m, of, "findings", l);
+    if (*hushed) jot_set(m, of, "maybe", line(m, jot_fmt(m, "%s: more=[one of these] tells it", hushed)));
+    if (with) { Tree *b = beside(a, &g, with); if (!b) return NULL; jot_set(m, of, "beside", b); }
+    // For who asks: every place, of what is named.
+    Tree *places = NULL;
+    for (size_t i = 0; i < g.finds.n; i++) {
+        const ProbeFind *x = &g.finds.p[i];
+        if (!x->at.n || !asks(&more, x->check)) continue;
+        Tree *all = jot_list(m);
+        for (size_t k = 0; k < x->at.n && k < 60; k++) {
+            const ProbeSpot *p = &x->at.p[k];
+            jot_push(m, all, line(m, jot_fmt(m, "%s %s %s x%u%s%s", probe_at(m, p->at), p->part < f->parts.n ? f->parts.p[p->part].name : "", number(m, (double)p->much), p->many, p->also ? " " : "", p->also ? p->also : "")));
+        }
+        if (!places) places = jot_object(m);
+        jot_set(m, places, jot_fmt(m, "%s%s%s", x->check, x->unit ? ", " : "", x->unit ? x->unit : ""), all);
+    }
+    if (places) jot_set(m, of, "places", places);
+    if (asks(&more, "parts")) {
+        Tree *all = jot_list(m);
+        LIST(Box3, Boxes);
+        Boxes boxes = {0};
+        SIZED(m, boxes, f->parts.n);
+        for (size_t i = 0; i < f->parts.n && i < 200; i++) {
+            const ProbePart *p = &f->parts.p[i];
+            if (p->from == p->to) continue;
+            Box3 b = {AT(f->at, AT(f->tris, p->from).v[0]), AT(f->at, AT(f->tris, p->from).v[0])};
+            for (size_t k = p->from; k < p->to; k++) for (size_t c = 0; c < 3; c++) { b.lo = lower(b.lo, AT(f->at, AT(f->tris, k).v[c])); b.hi = upper(b.hi, AT(f->at, AT(f->tris, k).v[c])); }
+            size_t pieces = 0;
+            for (size_t k = 0; k < s->pieces.n; k++) pieces += s->pieces.p[k].part == i;
+            jot_push(m, all, line(m, jot_fmt(m, "%s: %zu tris, %s, %s to %s, %s", p->name, p->to - p->from, p->mat < f->mats.n ? f->mats.p[p->mat].name : "no material", probe_at(m, b.lo), probe_at(m, b.hi), many(m, pieces, "piece"))));
+        }
+        jot_set(m, of, "parts", all);
+    }
+    for (size_t i = 0; i < more.n; i++) {
+        bool is = !strcmp(more.p[i], "all") || !strcmp(more.p[i], "parts") || !strcmp(more.p[i], "skins");
+        // What there is none of is said so, and is no wrong call.
+        static const char *const CHECKS[] = {"hole", "one_sided", "crowded", "turned", "inside_out", "flat", "against", "normals", "thin", "slot", "spike", "in_air", "glass", "glass_rim", "into", "foot",
+            "uv", "uv_lost", "uv_outside", "uv_stretch", "uv_overlap", "uv_pieces", "uv_waste", "texels_uneven", "normal_mirrored"};
+        const char *names = "all, parts, skins";
+        bool found = is;
+        for (size_t k = 0; k < g.finds.n; k++) found |= !strcmp(more.p[i], g.finds.p[k].check);
+        is = found;
+        for (size_t k = 0; k < sizeof CHECKS / sizeof *CHECKS; k++) { is |= !strcmp(more.p[i], CHECKS[k]); names = jot_fmt(m, "%s, %s", names, CHECKS[k]); }
+        if (is && !found) {
+            if (!places) jot_set(m, of, "places", places = jot_object(m));
+            jot_set(m, places, more.p[i], line(m, "none"));
+        }
+        if (!is) return WRONG(a, "more has no `%s`; it takes %s", more.p[i], names);
+    }
+    if (failed) jot_set(m, of, "failed", jot_whole(m, (int64_t)failed));
+    if (moves) jot_set(m, v, "shape", of);
+    return v;
+}
+bool duty_probe_found(Duty *a, const char *rel, Tree **out) {
+    Mem *m = a->m;
+    Probed g = {0};
+    const size_t n = strlen(rel);
+    *out = jot_list(m);
+    if (n >= 4 && !strcasecmp(rel + n - 4, ".fbx")) return true;
+    if (!looked(a, rel, &g)) return false;
+    for (size_t i = 0; i < g.finds.n; i++) {
+        const ProbeFind *f = &g.finds.p[i];
+        if (f->quiet) continue;
+        Tree *o = jot_object(m);
+        jot_set(m, o, "check", jot_words(m, jot_t(f->check)));
+        jot_set(m, o, "severity", jot_words(m, jot_t(f->error || !strcmp(f->check, "bare") ? "error" : "warning")));
+        jot_set(m, o, "message", jot_words(m, jot_t(f->message)));
+        jot_set(m, o, "fix", jot_words(m, jot_t(f->fix)));
+        jot_push(m, *out, o);
+    }
+    return true;
+}
+bool duty_probe_made(Duty *a, const char *rel, const Words *only, Made *out) {
+    Mem *m = a->m;
+    Probed g = {0};
+    if (!opened(a, rel, &g)) return false;
+    const ProbeFile *f = &g.file;
+    *out = (Made){0};
+    out->r.recipe = NEW(m, RRecipe, {0});
+    Words names = {0};
+    for (size_t i = 0; i < f->parts.n; i++) if (!duty_among(&names, f->parts.p[i].name)) PUSH(m, names, f->parts.p[i].name);
+    Words want = only ? *only : names;
+    for (size_t i = 0; i < want.n; i++) {
+        const char *name = want.p[i];
+        const bool all = only && (!strcmp(name, "all") || (!strcmp(name, g.name) && !duty_among(&names, name)));
+        Flags parts = {0};
+        SIZED(m, parts, f->parts.n);
+        for (size_t k = 0; k < f->parts.n; k++) parts.p[k] = all || !strcmp(f->parts.p[k].name, name);
+        if (!all && !duty_among(&names, name)) {
+            const char *l = "all";
+            for (size_t k = 0; k < names.n && k < 30; k++) l = jot_fmt(m, "%s, %s", l, names.p[k]);
+            return WRONG(a, "%s has no part %s; it has %s%s", rel, name, l, names.n > 30 ? " .." : "");
+        }
+        Built *b = built(a, &g, name, &parts);
+        b->report = mesh_report(&b->mesh, a->tool->threads);
+        PUSH(m, out->ones, ((BuiltOne){.name = name, .built = b}));
+    }
+    return true;
+}

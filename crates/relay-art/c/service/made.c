@@ -1,5 +1,6 @@
 // Recipes run and built for a call: `build` and `config` of src/service.rs, and what stays in memory between calls (src/cache.rs, `Lru`).
 #include "service/in.h"
+#include "probe/pack.h"
 #include <errno.h>
 #include <malloc.h>
 #include <stdlib.h>
@@ -29,6 +30,7 @@ const char *duty_key(Duty *a, const Built *b) {
 }
 bool duty_figure_file(const char *p) {
     size_t n = strlen(p);
+    if (probe_gltf(p)) return true;
     if (n < 4 || p[n - 4] != '.') return false;
     return !strcasecmp(p + n - 4, ".glb") || !strcasecmp(p + n - 4, ".fbx");
 }
