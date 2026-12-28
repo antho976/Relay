@@ -129,6 +129,11 @@ fn texts(what: &str, mut a: Value, mut b: Value) {
 }
 pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floor: Option<Material>) -> Result<Drawn, String> {
     let what = NOW.lock().unwrap().clone();
+    // Fine tiles, covers and water are the Rust's own here, which the C asks by a call and cannot open for the card: by it both draw without
+    // them. Never leave this out: the C would read them as its own, and nonsense would go to a real card. (c/service/beside.sh card has them.)
+    let bare = |m: &Material| { let mut m = m.clone(); if by_card() { (m.grain, m.cover, m.water) = (None, None, None) } m };
+    let given: Vec<Given> = given.iter().map(|g| Given { mats: g.mats.iter().map(bare).collect(), ..g.clone() }).collect();
+    let (given, floor) = (&given[..], floor.as_ref().map(bare));
     let (mut mem, mut k) = (Mem::new(), Keep::default());
     let mm: S = &mut *mem;
     let g: Vec<CGiven> = given.iter().map(|g| {
@@ -151,8 +156,17 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
     TOOK.lock().unwrap()[1] += t.elapsed().as_secs_f64();
     HELD.lock().unwrap().clear();
     let t = std::time::Instant::now();
+    let (lit, floor2) = (world.is_some(), floor.clone());
     let r = draw::draw(given, fx, ask, world, floor);
     TOOK.lock().unwrap()[0] += t.elapsed().as_secs_f64();
+    // OFTEN=<n>: the Rust so many times more, to see whether it is steady itself.
+    if let (Ok(r), Ok(n), false) = (&r, std::env::var("OFTEN"), lit) {
+        for _ in 0..n.parse::<usize>().unwrap() {
+            let q = draw::draw(given, fx, ask, None, floor2.clone()).unwrap();
+            let d = |b: &[[f32; 4]]| { let v: Vec<f32> = r.print.px.iter().zip(b).flat_map(|(a, b)| (0..4).map(move |i| (a[i] - b[i]).abs())).filter(|d| *d != 0.).collect(); (v.len(), v.iter().fold(0f32, |a, b| a.max(*b))) };
+            println!("{what}: the Rust once more: {:?} apart; from the C it is {:?}", d(&q.print.px), { let v: Vec<f32> = q.print.px.iter().zip(out.print.px.get()).flat_map(|(a, b)| (0..4).map(move |i| (a[i] - b[i]).abs())).filter(|d| *d != 0.).collect(); (v.len(), v.iter().fold(0f32, |a, b| a.max(*b))) });
+        }
+    }
     match &r {
         Err(e) => { assert!(!good, "{what}: only the Rust says {e}"); assert_eq!(e, unsafe { CStr::from_ptr(why) }.to_str().unwrap(), "{what}"); SAME.fetch_add(4, Relaxed); }
         Ok(r) => {

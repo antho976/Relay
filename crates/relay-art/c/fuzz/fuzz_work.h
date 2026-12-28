@@ -1,0 +1,66 @@
+// A folder of a target's own with a recipe and what an agent has beside it, and the calls the daemon answers (service/service.h) over it: for
+// what the calls are told and for the files they find. One folder and one service for all the runs of a target, as a daemon has them.
+#pragma once
+#include "fuzz/fuzz.h"
+#include "service/service.h"
+#include "tree/tree.h"
+#include "file/bytes.h"
+#include <dirent.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+static char work_dir[] = "/tmp/art-fuzz-XXXXXX";
+static const char *work_root;
+static Mem work_mem;
+static void work_gone(const char *dir) {
+    DIR *d = opendir(dir);
+    char at[4096];
+    if (!d) return;
+    for (struct dirent *e; (e = readdir(d));) {
+        struct stat s;
+        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..") || snprintf(at, sizeof at, "%s/%s", dir, e->d_name) >= (int)sizeof at || lstat(at, &s)) continue;
+        if (S_ISDIR(s.st_mode)) work_gone(at); else unlink(at);
+    }
+    closedir(d);
+    rmdir(dir);
+}
+static void work_end(void) { work_gone(work_dir); }
+static void work_put(const char *rel, const void *p, size_t n) {
+    Mem m;
+    mem_open(&m);
+    const char *why = service_write(&m, jot_fmt(&m, "%s/%s", work_root, rel), p, n);
+    if (why) give_up(why);
+    mem_close(&m);
+}
+static Service *work(void) {
+    static Service *s;
+    static const char RECIPE[] = "a = Asset(\"SM_Crate\")\na.box((.6, .4, .04), (0, 0, .02), \"Oak\")\na.done()\nb = Asset(\"SM_Pole\")\nb.lathe([(0, 0), (.02, 0), (.02, .3), (0, .3)], \"Steel\")\nb.done()\nput(\"SM_Crate\", (1, 0, 0))\nput(\"SM_Pole\", (1, 0, .04), 30)\n";
+    if (s) return s;
+    Bytes b = {0};
+    Wrong w;
+    setenv("RELAY_ART_GPU", "0", 1);
+    if (!mkdtemp(work_dir)) give_up("no folder");
+    mem_open(&work_mem);
+    work_root = jot_fmt(&work_mem, "%s/work", work_dir);
+    if (mkdir(work_root, 0777)) give_up("no folder");
+    // The one who made it lets it go, not a program it starts.
+    atexit(work_end);
+    work_put("crate.star", RECIPE, sizeof RECIPE - 1);
+    if (!file_load(&work_mem, "../tests/whole/crate.glb", 1 << 24, &b, &w)) give_up(w.why);
+    work_put("crate.glb", b.p, b.n);
+    if (!file_load(&work_mem, "../tests/c_fig/body.fbx", 1 << 24, &b, &w)) give_up(w.why);
+    work_put("body.fbx", b.p, b.n);
+    s = service_open(&(ServiceSet){.threads = 2, .shelf = jot_fmt(&work_mem, "%s/shelf", work_dir), .keep = 1 << 24});
+    const char *ref = jot_fmt(&work_mem, "{\"op\":\"render\",\"path\":\"crate.star\",\"of\":[\"SM_Pole\"],\"size\":32,\"samples\":1,\"out\":\"ref.png\",\"root\":\"%s\"}", work_root);
+    JsonWrong bad;
+    if (!jot_yes(jot_get(service_handle(s, &work_mem, jot_read(&work_mem, (Text){ref, strlen(ref)}, &bad), -1), "ok"))) give_up("no picture to begin with");
+    return s;
+}
+/// An answer, whatever it is; `ask` is of `m`.
+static void work_ask(Mem *m, const Tree *ask) {
+    const Tree *a = service_handle(work(), m, ask, -1);
+    if (a->kind != JSON_OBJECT || !(jot_yes(jot_get(a, "ok")) || jot_get(jot_get(a, "error"), "message")->kind == JSON_TEXT)) give_up("no answer");
+    Text t = jot_text(m, a, false);
+    fuzz_look(t.p, t.n);
+}

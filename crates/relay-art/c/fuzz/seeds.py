@@ -213,6 +213,43 @@ elif of == "kept":
     put(b"\0" + struct.pack("<Q", 2) + lst(b"SM_A.glb\0") + lst(b"glTFabc") + lst(b"B.png\0") + lst(b""))
     put(b"\1" + struct.pack("<6Q4fQ", 2, 2, 2, 1, 1, 1, 0, 0, 0, .1, 0) + lst(bytes(32), 4) + lst(bytes(32), 4) + lst(bytes(4), 4))
     put(b"\2" + struct.pack("<4Qf", 8, 4, 0, 0, 1) + struct.pack("<Q", 1) + lst(b"ab") + struct.pack("<Q", 1) + lst(b"cd") + lst(b"") + lst(b"x") + lst(png(0, 8, 0, 8, 8)) + struct.pack("<Q", 1) + bytes(10) + lst(bytes(32), 32) + b"\0\xff" + struct.pack("<Q", 1) + lst(b"PNG") + struct.pack("<Q", 1) + lst(b"note\0"))
+elif of == "service":
+    asks = re.findall(r'"(\{\\"op.*?\})"[,\s]', read(os.path.join(top, "c/service/test.c")).decode()) + re.findall(r'"(\{\\"op.*?\})"\}', read(os.path.join(top, "c/fuzz/fuzz_left.c")).decode())
+    for a in asks:
+        put(a.replace('\\"', '"').replace("@", "."))
+    words = re.findall(r'"([A-Za-z_][A-Za-z_0-9]{1,20})"', "".join(read(p).decode() for d in ("service", "ask", "review", "query") for p in files(f"c/{d}/*.c", 200000)))
+    dict_of([f'"{w}":' for w in words] + [f'"{w}"' for w in words] + ["$serde_json::private::Number", "crate.star", "crate.glb", "body.fbx", "ref.png", "SM_Pole", "SM_Crate", "Hips", "Leg", "Walk", "null", "true", "[1, 2, 3]", "-1", "1e300"])
+elif of == "left":
+    thing = {"name": "SM_Pole", "key": "00", "tris": 60, "lo": [0, 0, 0], "hi": [.04, .04, .3], "parts": [["Steel", "Steel", 60, [0, 0, .15], [.04, .04, .3]]], "clips": [["Walk", 1.5, []]]}
+    snaps = [{"id": 1, "label": "one", "things": [thing]}, {"id": 2, "label": None, "things": [{**thing, "name": "SM_Old"}]}]
+    look = {"of": "0" * 12, "reference": "0" * 12, "id": 1, "with": "ref.png", "score": {"all": 70, "shape": 60, "colour": 50, "detail": 40, "light": 30}, "kept": {"faults": [["top height", "top is 3 cm too tall"]], "zones": {"top": [50, 60]}, "aim": [1, 2, 0, 3, 1, 0, 0], "other": [[1, 2, 0, 3, 1, 0, 0], .5], "asked": [None] * 9 + ["relay-art 305"]}}
+    brief = lambda must: {"crate.star": {"SM_Pole": {"must": must, "size": [.04, .04, .3], "tris": 400, "reference": "ref.png", "score": {"all": 10}, "clips": ["Walk"]}, "SM_New": {"must": []}}}
+    must = [{"what": "a round top", "proof": {"part": "Steel"}}, {"what": "a foot", "dropped": "not wanted"}, {"what": "a ring", "proof": {"region": "top"}}]
+    manifest = {"assets": {"SM_Pole": {"file": "SM_Pole.glb", "recipe": "crate.star", "textures": {"T_x": {"file": "T_x.png"}}}, "SM_Old": {"file": "SM_Old.glb", "recipe": "crate.star"}, "SM_Other": {"file": "SM_Other.glb", "recipe": "other.star"}}, "textures": {"T_x": {"file": "T_x.png", "of": "SM_Pole"}}, "materials": {"Steel": {}}, "scenes": [{"name": "crate", "recipe": "crate.star"}], "accepted": [], "recipe": "crate.star", "format": 1}
+    as_lists = {**manifest, "assets": [{"name": k, **v} for k, v in manifest["assets"].items()], "textures": [{"name": "T_x", "file": "T_x.png", "recipe": "crate.star"}]}
+    state = {"id": 3, "at": 1, "items": [{"id": 1, "title": "A crate", "file": "1.glb", "path": "crate.star"}], "list": [{"id": 2, "file": "2.glb", "pins": [{"at": [0, 0, 1], "text": "x", "part": 1}]}], "title": "A crate", "file": "1.glb"}
+    first = [brief(must)] * 5 + [snaps] * 3 + [{"looks": [look, {**look, "id": 2}]}] * 2 + [state] * 2 + [manifest] * 2 + [{"accepted": [{"check": "poke", "of": "SM_Pole", "why": "w", "file": "out/SM_Pole.glb"}]}]
+    for i, d in enumerate(first):
+        put(bytes([i]) + json.dumps(d).encode())
+    for i in range(5):
+        put(bytes([i]) + json.dumps(brief(["a round top", 1])).encode())
+    for i in (12, 13):
+        put(bytes([i]) + json.dumps(as_lists).encode())
+    for p in files("**/art.toml", 4000):
+        put(b"\x0f" + read(p))
+    put(b"\x0f[rules]\ntexel = 512\n[classes.pole]\nmatch = [\"SM_P*\"]\nbudget = 100\nsize_max = 3.0\n[palette]\nsteel = \"#ff8800\"\n")
+    put(b"\x10" + json.dumps({"time": 1, "of": ["SM_Pole"], "size": 16}).encode())
+    for b in list(glbs()):
+        for i in range(17, 22):
+            put(bytes([i]) + b)
+    words = re.findall(r'"([A-Za-z_][A-Za-z_0-9]{1,20})"', "".join(read(p).decode() for d in ("service", "review", "check", "godot") for p in files(f"c/{d}/*.c", 200000)))
+    dict_of([f'"{w}":' for w in words] + ["SM_Pole", "SM_Crate", "Steel", "crate.star", "[]", "{}", "null", "1", "-1", "1e300", "[[1]]", "[1]", '"bufferViews":[1]'])
+elif of == "figure":
+    for b in glbs():
+        put(b)
+    put(read(os.path.join(top, "tests/c_fig/body.fbx")))
+    names = re.findall(rb"[A-Z][A-Za-z]{3,24}", read(os.path.join(top, "tests/c_fig/body.fbx")))
+    dict_of([x.decode() for x in names] + re.findall(r'"([A-Za-z_0-9]{2,30})"', read(os.path.join(top, "c/fig/read.c")).decode()) + ["18446744073709551615", "4294967295", "65536", "1e300", "-1"])
 else:
     sys.exit(f"no seeds for {of}")
 print(f"{of}: {n} seeds")
