@@ -231,7 +231,8 @@ Of what else the C alone takes from glibc all is exact (floor, round, fma, fmod 
 hands on. Others, started by it (this program again, `art asks ..`), each answer *one call at a time* and stay for the next with all they kept; the one that had this recipe last is asked first. Why this and not one
 process with many calls in it: whatever ends one is then surely the fault of the call it had, so nobody else's has to be started again, and nothing has to be guessed. What it costs: the same recipe asked twice at the
 same moment is made twice, unless the shelf has it. Whoever asked is told which call it was, at what, by what it ended; `<cache>/stopped/<when>-<process>.txt` has the ask, the build, the signal and where it was as
-`addr2line` reads it, with the recipe beside it, the last twenty. A client that goes away, a `stop`, the end of the daemon: the process is told, and ended if it is not done in 2 s. `--local` and `mcp` are the same with one
+`addr2line` reads it, with the recipe beside it, the last twenty. What is written is flushed to the drive before it
+gets its name, and the names before a manifest speaks of them: a power cut leaves the old file or the new one, whole (`service/flushed.py <program> <recipe>` sees to it with strace). A client that goes away, a `stop`, the end of the daemon: the process is told, and ended if it is not done in 2 s. `--local` and `mcp` are the same with one
 process. When memory is short those that wait go first. The other shapes that were thought of: a process per asset (as it was: what a call does besides, a view, a figure, a check, still ended the daemon), and a process per
 call that ends with it (nothing kept, so the same view twice takes as long twice).
 **The graphics card** is one process's at a time (a lock on a file they share, gpu/card.c), and which had it last is asked first for the next picture. One that is to end lets go of it first and has 12 s for that;

@@ -718,6 +718,7 @@ def falls():
     alike("mcp ends", 0, m.wait(20)); m.stdout.close(); m.stderr.close()
     time.sleep(.2)
     alike("with its process", [], [c for c in were if os.path.exists(f"/proc/{c}")])
+    s.run(["stop"])       # the one its first asks began: whatever is tried after this finds none
     print(f"falls: {hits} killed while they wrote, {spoilt} kept files spoilt")
     # What the other parts look at is as it was.
     for d in ("falls", "painted", "fewer"): shutil.rmtree(f"{s.root}/{d}")

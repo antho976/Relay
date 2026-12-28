@@ -57,6 +57,7 @@ double duty_round2(double x);
 Tree *duty_span(Mem *m, const RSpan *at);
 bool duty_may_use(Mem *m, const char *root, const Tree *req);                // whether a session may write there
 const char *duty_write_new(Mem *m, const char *path, const void *p, size_t n);
+void duty_names_kept(const char *dir);                                // the names that files have in a folder now are on the drive too
 
 // ---- made.c: recipes run and built for a call
 typedef struct { BuiltRecipe r; BuiltOnes ones; double eval_ms; Bytes text; } Made;
