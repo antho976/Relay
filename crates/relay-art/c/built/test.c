@@ -1,6 +1,8 @@
 // Finished assets as bytes and back, for the tools that find memory errors and threads that clash (check.sh).
 //   test back <recipe> <n>    each asset written and read again, the same; and n times spoilt: refused, or a mesh whose places are all there
+//   test within               a ball in a ball, hundreds of metres and kilometres out: it is in it, and that is found in the end
 // run: back ../tests/whole/small.star 150
+// run: within
 // threads: back ../tests/whole/small.star 5
 #define _GNU_SOURCE
 #include "built/built.h"
@@ -70,9 +72,44 @@ static void back(const char *path, int many) {
     done(&a);
     printf("%zu assets come back, %zu of %zu spoilt ones are taken\n", assets, good, assets * (size_t)many);
 }
+static void within_(void) {
+    size_t n = 0;
+    for (int out = 0; out < 6; out++) for (int turn = 0; turn < 40; turn++) {
+        static const float FAR[6] = {0.f, 600.f, 1500.f, 3000.f, 5000.f, 9000.f};
+        enum { ROUND = 9, HIGH = 6 };
+        Mem m;
+        Mesh o = {0};
+        Ids part = {0};
+        mem_open(&m);
+        PUSH(&m, o.from, 0);
+        for (uint32_t b = 0; b < 2; b++) {
+            const float r = b ? 1.f : 3.f, by = (float)turn * .037f;
+            const uint32_t first = (uint32_t)o.at.n;
+            for (int j = 0; j <= HIGH; j++) for (int i = 0; i < ROUND; i++) {
+                const float a = ((float)i + by) / (float)ROUND * 6.2831853f, e = (float)j / (float)HIGH * 3.14159265f;
+                PUSH(&m, o.at, v3(r * sinf(e) * cosf(a) + FAR[out], r * sinf(e) * sinf(a) - FAR[out] * .3f, r * cosf(e) + by + FAR[out]));
+            }
+            for (uint32_t j = 0; j < HIGH; j++) for (uint32_t i = 0; i < ROUND; i++) {
+                const uint32_t a = first + j * ROUND + i, c = first + j * ROUND + (i + 1) % ROUND;
+                PUSH(&m, o.corners, a); PUSH(&m, o.corners, a + ROUND); PUSH(&m, o.corners, c + ROUND); PUSH(&m, o.corners, c);
+                PUSH(&m, o.from, (uint32_t)o.corners.n);
+                PUSH(&m, part, b);
+            }
+        }
+        BuiltParts p = built_parts(&m, &o, &part, 2);
+        alarm(20);
+        const float gap = built_gap(&m, &p, 0, 1, 0.f);
+        alarm(0);
+        if (gap != 0.f) SAY("a ball in a ball, %g m out, turn %d, is %g m off it\n", (double)FAR[out], turn, (double)gap);
+        n++;
+        mem_close(&m);
+    }
+    printf("%zu balls are in their balls\n", n);
+}
 /// Its bytes, without how long its pictures took.
 int main(int argc, char **argv) {
     if (argc == 4 && !strcmp(argv[1], "back")) back(argv[2], atoi(argv[3]));
+    else if (argc == 2 && !strcmp(argv[1], "within")) within_();
     else return 2;
     return 0;
 }

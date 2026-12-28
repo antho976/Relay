@@ -454,8 +454,6 @@ test.c, but for the garment's thickness (fig/garb.c), seen in a figure only.
   puts checks round each list and each loop that GLSL leaves out (the card's robustBufferAccess2 stays on).
 - VK_LAYER_KHRONOS_validation is not installed here. With it, `RELAY_ART_GPU_CHECK=1 c/against.sh gpu` has all that is asked of Vulkan looked at; until
   then gpu/test.c's own card, which is not there, looks at barriers, ends of lists and what is let go of.
-- `Bvh::ray` and `meets` given `f32::MAX` as the limit go through the whole tree where nothing is met: a box that is missed is
-  "at" f32::MAX, which is not past the limit. 340 us a ray in place of under one, at 30,000 triangles. The same in both; the Rust could have it mended too.
 - A land of few points (`res` of 50 and less) with crags stops the Rust: `clamp(step * 6, (n - 1) * step * 0.12)` has its least over its most
   there. The C answers. And both lay stones without end for a size of 0.
 - `whole_body`, `whole_finish` and `whole_morphs` do for beasts too, and `facial_hairline` for groom: one of each is enough.
@@ -463,8 +461,9 @@ test.c, but for the garment's thickness (fig/garb.c), seen in a figure only.
 - `file()` of a .glb whose surfaces share one list of points reads it again for each: a small file asks for any amount of memory. The C stops after its own
   size and 128 million numbers more ("too many points"); the Rust does not.
 - The Rust's `trim_disk` counts and deletes any file in the folder it is given, whoever's it is. The C's touches only its own names.
-- A ray that goes on from each face it met by a hair (`way.rs`, `ground::through`; the pieces' `apart`) stands still for good hundreds of metres out, where
-  a hair more is no more; and `stairs()` with a `rise` and `tread` of next to nothing counts how many are taken at a time without end. The C ends; the Rust does not.
+- `stairs()` with a `rise` and `tread` of next to nothing counts how many are taken at a time without end. The C ends; the Rust does not.
+- A ray that goes through face after face goes by `bvh_next`, from its own beginning each time: one that begins anew a hair behind each face stands
+  still for good hundreds of metres out, where a hair more is no more, or meets that face twice. paint/way.c and rig/mount.c still begin anew; they end.
 - `.push()` and `mark` halve a skin's sides until none is longer than `fine`, whatever the body's size: a box 10^9 metres long takes all memory. The C refuses, with
   the size that fits, what has 5*10^7 faces at the very least; the Rust goes on. A box a kilometre long at 1.2 mm is let through by both, and wants more than 6 GB.
 - Hair tied at a place (`knot`) whose tie has but two points may be read past them; the C would stop there, as the Rust would. Read, not seen.

@@ -310,7 +310,9 @@ static inline Ray ray_of(V3 o, V3 d) {
     r.from = lanes3(o); r.by = lanes3(r.per);
     return r;
 }
-/// How far along a ray it comes into a node's box, FLT_MAX where it does not.
+#define MISSED FLT_MAX
+#define ENDLESS 0x1.fffffcp127f                              // the number before it
+/// How far along a ray it comes into a node's box, MISSED where it does not.
 static inline float slab(const BvhNode *n, const Ray *r) {
     float in = 0.f, out = FLT_MAX;
     if (r->plain) {
@@ -325,7 +327,7 @@ static inline float slab(const BvhNode *n, const Ray *r) {
         in = mostf(in, leastf(a, b));
         out = leastf(out, mostf(a, b));
     }
-    return in <= out ? in : FLT_MAX;
+    return in <= out ? in : MISSED;
 }
 /// Moeller and Trumbore's, from both sides; below 0 where it is missed.
 static inline float tri_ray(const Tri3 *t, V3 o, V3 d) {
@@ -346,9 +348,11 @@ static inline float tri_ray(const Tri3 *t, V3 o, V3 d) {
 /// A node still to look at, and how near it is.
 typedef struct { uint32_t node; float at; } Look;
 
-/// Down the tree, the nearer half first, for the nearest triangle or (`any`) for whichever comes first.
-static inline __attribute__((always_inline)) bool down(const Bvh *b, V3 o, V3 d, float far, bool any, Hit *out) {
+/// Down the tree, the nearer half first, for the nearest triangle past `past` or (`any`) for whichever comes first.
+static inline __attribute__((always_inline)) bool down(const Bvh *b, V3 o, V3 d, float past, float far, bool any, Hit *out) {
     if (!b->tris.n) return false;
+    // A box that is missed is at MISSED, which is past every end but none at all: a ray without an end went through the whole tree.
+    if (far >= MISSED) far = ENDLESS;
     Ray r = ray_of(o, d);
     bool met = false;
     Look stack[64];
@@ -362,7 +366,7 @@ static inline __attribute__((always_inline)) bool down(const Bvh *b, V3 o, V3 d,
             for (uint32_t k = x->first; k < x->first + x->count; k++) {
                 uint32_t t = AT(b->order, k);
                 float h = tri_ray(&AT(b->tris, t), o, d);
-                if (!(h > 0.f && h < far)) continue;
+                if (!(h > past && h < far)) continue;
                 if (any) return true;
                 far = h; *out = (Hit){h, t}; met = true;
             }
@@ -376,8 +380,9 @@ static inline __attribute__((always_inline)) bool down(const Bvh *b, V3 o, V3 d,
     }
     return met;
 }
-bool bvh_ray(const Bvh *b, V3 o, V3 d, float far, Hit *out) { return down(b, o, d, far, false, out); }
-bool bvh_meets(const Bvh *b, V3 o, V3 d, float far) { return down(b, o, d, far, true, NULL); }
+bool bvh_ray(const Bvh *b, V3 o, V3 d, float far, Hit *out) { return down(b, o, d, 0.f, far, false, out); }
+bool bvh_meets(const Bvh *b, V3 o, V3 d, float far) { return down(b, o, d, 0.f, far, true, NULL); }
+bool bvh_next(const Bvh *b, V3 o, V3 d, float past, float far, Hit *out) { return down(b, o, d, mostf(past, 0.f), far, false, out); }
 bool bvh_between(const Bvh *b, V3 from, V3 to, Hit *out) { return bvh_ray(b, from, sub(to, from), 1.f, out); }
 
 V3 nearest_on(V3 p, const Tri3 *t) {

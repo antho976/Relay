@@ -72,16 +72,10 @@ static float apart(const Piece *a, const Piece *b, float enough) {
         size_t step = step_of(p);
         Hit h;
         for (size_t t = 0; t < p->tris.n; t += step) for (int k = 0; k < 3; k++) if (bvh_between(&o->tree, p->tris.p[t].p[k], p->tris.p[t].p[(k + 1) % 3], &h)) return 0.f;
-        V3 from = AT(p->tris, 0).p[0];
+        const V3 from = AT(p->tris, 0).p[0], way = v3(0.0131f, 0.0071f, 1.f);
         bool in_it = false;
-        while (bvh_ray(&o->tree, from, v3(0.0131f, 0.0071f, 1.f), 1e4f, &h)) {
-            in_it = !in_it;
-            float on = h.t + 1e-4f;
-            V3 next = v3(from.c[0] + 0.0131f * on, from.c[1] + 0.0071f * on, from.c[2] + on);
-            // Kilometres out so little more is no more: to the next number there is, or it meets the same face for ever.
-            if (!memcmp(&next, &from, sizeof from)) next.c[2] = nextafterf(from.c[2], FLT_MAX);
-            from = next;
-        }
+        // Two faces within a tenth of a millimetre are one, met where they join.
+        for (float past = 0.f; bvh_next(&o->tree, from, way, past, past + 1e4f, &h); past = h.t + 1e-4f) in_it = !in_it;
         if (in_it) return 0.f;
     }
     return near;

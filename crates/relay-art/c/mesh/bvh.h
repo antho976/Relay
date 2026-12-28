@@ -26,6 +26,9 @@ Box3 bvh_box(const Bvh *b);
 bool bvh_ray(const Bvh *b, V3 o, V3 d, float far, Hit *out);
 bool bvh_meets(const Bvh *b, V3 o, V3 d, float far);
 bool bvh_between(const Bvh *b, V3 from, V3 to, Hit *out);      // anything on the way from one to the other
+/// The nearest triangle past `past`, for one that goes through one face after another: always from the ray's own beginning. One that begins anew a
+/// hair behind each face stands still where the numbers are coarser than the hair, hundreds of metres from the middle, or meets that face again.
+bool bvh_next(const Bvh *b, V3 o, V3 d, float past, float far, Hit *out);
 bool bvh_nearest(const Bvh *b, V3 p, float far, Near *out);
 V3 nearest_on(V3 p, const Tri3 *t);
 size_t bvh_bytes(const Bvh *b);
