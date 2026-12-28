@@ -31,7 +31,7 @@ done
 one() { # one <name> <program> <words>: its last line, or its head if it fails, and its seconds if they are many
   local t=$SECONDS end; timeout 300 "$2" $3 > "$o/$1" 2>&1; end=$?; t=$((SECONDS-t)); [ $t -lt 60 ] && t= || t=" ($t s: make it less)"
   if [ $end = 0 ]; then echo "ok   $1 $3: $(tail -1 "$o/$1" | cut -c1-140)$t"; return; fi
-  touch "$o/bad"; if [ $end = 124 ]; then echo "BAD  $1 $3: not done in 300 s, so not known"; else echo "BAD  $1 $3"; head -30 "$o/$1"; fi; }
+  touch "$o/bad"; if [ $end = 124 ]; then echo "BAD  $1 $3: not done in 300 s, so not known"; else echo "BAD  $1 $3"; head -24 "$o/$1"; [ "$(wc -l < "$o/$1")" -le 24 ] || { echo "..."; tail -n +25 "$o/$1" | tail -6; }; fi; }
 for d in "$@"; do (
   n=0; while read -r w; do n=$((n+1)); for c in gcc clang mem new; do one "$d.$n.$c" "$o/$d.$c" "$w" & done; wait
     cmp -s "$o/$d.$n.gcc" "$o/$d.$n.clang" || { echo "BAD  $d $w: gcc and clang do not say the same"; touch "$o/bad"; }

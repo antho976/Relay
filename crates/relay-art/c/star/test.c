@@ -254,12 +254,13 @@ static void one(const char *name, Text t, bool show) {
     if (!own) exit(1);
     memcpy(own, t.p, t.n);
     Star *s = open(&m, &r, NAMES);
-    double from = now();
+    clock_t from = clock();                             // the work, not the time: a busy PC may keep it waiting
     answer(s, (Text){own, t.n});
     const StarWrong *w = star_wrong(s);
     if (w->wrong) stopped++; else ran++;
     if (show) printf("%s: %.*s\n", name, (int)(w->wrong ? w->why.n < 120 ? w->why.n : 120 : 2), w->wrong ? w->why.p : "ok");
-    if (now() - from > 15.) { printf("%s took %.1f s\n", name, now() - from); exit(1); }
+    const double took = (double)(clock() - from) / CLOCKS_PER_SEC;
+    if (took > 15.) { printf("%s took %.1f s\n", name, took); exit(1); }
     mem_close(&m); free(own);
 }
 static void deep(void) {
