@@ -47,6 +47,9 @@ static Service *work(void) {
     // The one who made it lets it go, not a program it starts.
     atexit(work_end);
     work_put("crate.star", RECIPE, sizeof RECIPE - 1);
+    // Clay through a photograph's camera, which it finds in art.photos.json if that is there.
+    static const char SEEN[] = "a = Asset(\"SM_Seen\")\nc = solid.clay(seen=\"photo:ref\", fine=.02)\na.add(c.ball((16, 20, \"mid\"), 6).limb([(16, 28, 4), (\"top\", 2)]).ball((14, 16, \"top\"), 3, both=True), \"Clay\")\na.done()\n";
+    work_put("photo.star", SEEN, sizeof SEEN - 1);
     if (!file_load(&work_mem, "../tests/whole/crate.glb", 1 << 24, &b, &w)) give_up(w.why);
     work_put("crate.glb", b.p, b.n);
     if (!file_load(&work_mem, "../tests/c_fig/body.fbx", 1 << 24, &b, &w)) give_up(w.why);

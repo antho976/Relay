@@ -119,6 +119,9 @@ static const char effects_[] = {
 static const char perf_[] = {
 #embed "perf.txt"
 };
+static const char photo_[] = {
+#embed "photo.txt"
+};
 static const char topics_[] = {
 #embed "topics.txt"
 };
@@ -137,6 +140,7 @@ static const struct { const char *name; Text text; } ALL[] = {
     {"modelling", {modelling_, sizeof modelling_}}, {"modeling", {modelling_, sizeof modelling_}}, {"model", {modelling_, sizeof modelling_}},
     {"generators", {generators_, sizeof generators_}}, {"generator", {generators_, sizeof generators_}}, {"world", {generators_, sizeof generators_}},
     {"sculpt", {sculpt_, sizeof sculpt_}}, {"sculpting", {sculpt_, sizeof sculpt_}},
+    {"photo", {photo_, sizeof photo_}}, {"photos", {photo_, sizeof photo_}}, {"photograph", {photo_, sizeof photo_}}, {"photographs", {photo_, sizeof photo_}},
     {"clay", {clay_, sizeof clay_}}, {"statue", {clay_, sizeof clay_}}, {"carving", {clay_, sizeof clay_}},
     {"figures", {figures_, sizeof figures_}}, {"figure", {figures_, sizeof figures_}},
     {"hair", {hair_, sizeof hair_}}, {"fur", {hair_, sizeof hair_}}, {"beard", {hair_, sizeof hair_}}, {"groom", {hair_, sizeof hair_}},

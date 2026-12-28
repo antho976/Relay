@@ -26,6 +26,7 @@ static void lain(const Xf *x, ClayStep *s) {
     if (ways || s->is == CLAY_PULL) for (size_t i = 0; i < s->by.n; i++) s->by.p[i] = ways ? turned3(x, s->by.p[i]) : xf_point(x, s->by.p[i]);
     if (s->is == CLAY_LIMB && xf_size(x) < 0.) for (size_t i = 0; i < s->by.n; i++) s->by.p[i].c[2] = -s->by.p[i].c[2];
     for (int k = 0; k < 3; k++) s->ways[k] = turned3(x, s->ways[k]);
+    if (s->near) s->eye = xf_point(x, s->eye);
 }
 static Why laid(MakeNeeds *n, Mem *m, const RClay *c, const Makers *by, const Xf *lies, int deep, ClaySteps *out) {
     static const ClayIs IS[] = {[CLAY_IS_BALL] = CLAY_BALL, [CLAY_IS_LIMB] = CLAY_LIMB, [CLAY_IS_FLAP] = CLAY_FLAP, [CLAY_IS_MELD] = CLAY_BODY, [CLAY_IS_DRAW] = CLAY_LINE, [CLAY_IS_STROKES] = CLAY_STROKES,
@@ -36,6 +37,7 @@ static Why laid(MakeNeeds *n, Mem *m, const RClay *c, const Makers *by, const Xf
             .n = s->n, .seed = s->seed, .strands = s->strands, .deep = (float)s->deep, .patchy = (float)s->patchy, .spread = (float)s->spread, .lift = (float)s->lift, .curl = (float)s->curl, .taper = (float)s->taper};
         o.wide = span(&s->wide); o.high = span(&s->high); o.length = span(&s->long_);
         for (size_t k = 0; k < 3; k++) o.ways[k] = k < s->ways.n ? of3(s->ways.p[k]) : v3(k == 0 ? 1.f : 0.f, k == 1 ? 1.f : 0.f, k == 2 ? 1.f : 0.f);
+        if (s->ways.n == 4) { o.near = true; o.eye = of3(s->ways.p[3]); }
         for (size_t k = 0; k < s->at.n; k++) PUSH(m, o.at, of3(s->at.p[k]));
         for (size_t k = 0; k < s->by.n; k++) PUSH(m, o.by, of3(s->by.p[k]));
         for (size_t k = 0; k < s->more.n; k++) PUSH(m, o.more, of3(s->more.p[k]));

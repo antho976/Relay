@@ -1,6 +1,8 @@
 // One request answered: src/service.rs, `handle` and `answer`. Who may ask, what is asked, and which part answers.
 #include "service/in.h"
 #include "gpu/gpu.h"
+#include "photo/photo.h"
+#include "view/folder.h"
 #include <malloc.h>
 #include <unistd.h>
 
@@ -111,9 +113,14 @@ static Tree *work(Duty *a, const char *op) {
     if (cut) return WRONG(a, "root %s: file name contained an unexpected NUL byte", a->root);
     unsigned threads = service_threads(a->s);
     a->tool = take(a->s, threads);
+    // What match found of the photographs, for the recipes of this worktree.
+    Bytes photos = {0};
+    const char *none;
+    a->tool->help.photos = folder_read(a->m, a->root, PHOTO_POINTS, &photos, &none) ? (Text){(const char *)photos.p, photos.n} : (Text){0};
     Tree *v = CALLS[i].by(a);
     if (v && (!strcmp(op, "build") || !strcmp(op, "export") || !strcmp(op, "convert") || !strcmp(op, "adopt"))) duty_do_shown_again(a, v);
     duty_over(a);
+    a->tool->help.photos = (Text){0};
     give(a->s, a->tool, threads);
     a->tool = NULL;
     return v;

@@ -5,10 +5,12 @@
 #include "photo/find.h"
 #include "review/match.h"
 
-/// A camera kept by its name: `eye` as it is on a picture `wide` times as wide as high; `photo`: the picture it is of; `said`: the agent said which side that shows.
-typedef struct { const char *name, *photo, *hash; PhotoCam cam; Eye eye; float wide; bool said; } PhotoKept;
+/// A camera kept by its name: `eye` as it is on a picture `wide` times as wide as high; `photo`: the picture it is of; `said`: the agent said which side that shows; `held`: found by points without a model, so no model moves it.
+typedef struct { const char *name, *photo, *hash; PhotoCam cam; Eye eye; float wide; bool said, held; } PhotoKept;
 /// Where they are kept, in the worktree.
 #define PHOTO_CAMERAS ".relay-art/cameras.json"
+/// Where a recipe finds the photographs whose cameras were found by points, and the points: in the worktree's top folder, for git (call/clay.c reads it).
+#define PHOTO_POINTS "art.photos.json"
 /// The camera of a name. False: `why`, with the names there are.
 bool photo_named(Mem *m, const char *root, const char *name, PhotoKept *out, const char **why);
 /// A request in which a camera is `"photo:<name>"`, with that camera as a picture takes one, and the photograph's shape where no `size` is said; `req`

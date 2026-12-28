@@ -30,6 +30,7 @@ typedef struct {
     V3s at, by, more;
     V3 ways[3];                             // right, up, and towards who looks at it, each one long
     bool cast;                              // a line: its places are seen along ways[2], and lie on the first skin there; else on the nearest. A pull: those pairs whose `more` begins above 0
+    bool near; V3 eye;                      // with `cast`: seen from a lens at `eye`, not from far off
     float thick, reach;                     // `reach`, a pull: nothing farther off than this moves (0: all does)
     uint32_t n, seed, strands;              // `n` 0: as many as cover it; `strands`: cords a limb or a tuft is laid of, `deep` between them
     float deep, patchy, spread, lift, curl; // strokes: how much of it is left bare 0 to 1, degrees they stray; tufts: how far up their ends stand, S-bends

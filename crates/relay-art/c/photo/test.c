@@ -6,19 +6,25 @@
 //                     little wrong, by another light: never the wrong side; one with the same on both is taken for its front; one with nothing on it that
 //                     tells is told as undecided, with nothing said of its outline and no camera kept, until the agent says which side it is
 //   test gap <n>      a handle whose hole the cut has shut, beside a model without the handle: the hole is ground again, the handle is not
+//   test points <n>   cameras from points named in pictures, without a model: n made-up things with pairs and a middle in two, three pictures or one, read 3 pixels wrong,
+//                     one point far wrong, a side said the wrong way round, left and right exchanged: how far off the cameras and the places are; then whole calls,
+//                     good, wrong and spoilt
 // run: cameras 5
+// run: points 40
 // run: gap 1
 // run: sides 3
 // run: calls 40
 // threads: cameras 1
 // threads: sides 1
 // threads: calls 6
+// threads: points 4
 #include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
 #include "file/png.h"
 #include "photo/in.h"
+#include "photo/solve.h"
 
 #define SAY(...) do { printf(__VA_ARGS__); exit(1); } while (0)
 static uint32_t next(uint32_t *s) { *s = *s * 1664525u + 1013904223u; return *s >> 8; }
@@ -329,8 +335,116 @@ static int calls(int n) {
     printf("%d of %d answered, %016llx\n", good, n, (unsigned long long)h);
     return 0;
 }
+// ---- cameras without a model
+static double bell(uint32_t *s) { double x = -6.; for (int i = 0; i < 12; i++) x += (double)real(s); return x; }
+/// How far the solved cameras' directions are from the true ones, and the places from where they are, against each other, in shares of its height.
+static void solved(Mem *m, uint32_t *s, int i) {
+    static const double FROM[4][3] = {{0., -90., -45.}, {0., 90., 35.}, {0., 95., 0.}, {35., 0., 0.}};
+    const int kind = i % 4, shots = kind < 2 ? 3 : kind == 2 ? 2 : 1, wrong = shots < 3 ? 0 : i / 4 % 4;      // 1: a point read far off; 2: a side the wrong way; 3: left and right
+    const double high = i % 3 ? .3 : 2.;
+    SolvePoints points = {0};
+    SolveShots how = {0};
+    SolveSeens seen = {0};
+    D3s at = {0};
+    SolveCam cam[3];
+    for (int k = 0; k < 3; k++) {
+        const D3 p = d3((.1 + .25 * (double)real(s)) * high, (.7 * (double)real(s) - .35) * high, (.1 + .8 * (double)real(s)) * high);
+        PUSH(m, at, p);
+        PUSH(m, at, d3(-p.c[0], p.c[1], p.c[2]));
+        PUSH(m, points, ((SolvePoint){.pair = 2 * k + 1, .ring = -1}));
+        PUSH(m, points, ((SolvePoint){.pair = 2 * k, .ring = -1}));
+    }
+    for (int k = 0; k < 4; k++) { PUSH(m, at, d3(0., (.6 * (double)real(s) - .3) * high, k == 0 ? 0. : k == 1 ? high : (.2 + .6 * (double)real(s)) * high)); PUSH(m, points, ((SolvePoint){.pair = -1, .ring = -1, .has = {true, false, k == 0}})); }
+    for (int c = 0; c < shots; c++) {
+        SolveShot shot = {.wide = 1280., .high = 1500., .sharp = 3.7, .turned = true, .turn = FROM[kind][c]};
+        cam[c] = (SolveCam){.turn = shot.turn + 14. * (double)real(s) - 7., .tilt = 18. * (double)real(s), .roll = bell(s), .f = 1.5 + (double)real(s), .at = {0., .5 * high}};
+        cam[c].away = high * cam[c].f / .7;
+        if (wrong == 2 && c == 1) shot.turn = -shot.turn;
+        PUSH(m, how, shot);
+        for (size_t p = 0; p < at.n; p++) {
+            SolveSeen q = {.shot = (size_t)c, .point = wrong == 3 && c == 2 && p < 6 ? p ^ 1 : p};
+            solve_on(&cam[c], &shot, at.p[p], q.at);
+            for (int k = 0; k < 2; k++) q.at[k] += 3. * bell(s);
+            if (wrong == 1 && c == 2 && p == 8) q.at[0] += 90.;
+            PUSH(m, seen, q);
+        }
+    }
+    const SolveAsk ask = {.points = &points, .shots = &how, .seen = seen.p, .n = seen.n, .size = {0., 0., high}};
+    Solved o;
+    const char *why;
+    if (!solve_shots(m, &ask, &o, &why)) SAY("things %d: %s\n", i, why);
+    if (o.cams.n != (size_t)shots || o.places.n != at.n || o.off.n != seen.n) SAY("things %d: not all are answered\n", i);
+    double far = 0., off = 0.;
+    for (int c = 0; c < shots; c++) {
+        const double D = .017453292519943295, *a = (const double[]){cam[c].turn * D, cam[c].tilt * D}, *b = (const double[]){o.cams.p[c].turn * D, o.cams.p[c].tilt * D};
+        far = most(far, acos(within(cos(a[1]) * cos(b[1]) * cos(a[0] - b[0]) + sin(a[1]) * sin(b[1]), -1., 1.)) / D);
+    }
+    D3 mean = d3(0., 0., 0.);
+    for (size_t p = 0; p < at.n; p++) mean = dadd(mean, dmul(dsub(o.places.p[p].at, at.p[p]), 1. / (double)at.n));
+    for (size_t p = 0; p < at.n; p++) off = most(off, dlen(dsub(dsub(o.places.p[p].at, at.p[p]), mean)) / high);
+    if (far > (shots == 1 ? 25. : 7.) || off > (shots == 1 ? .35 : .06)) SAY("things %d of %d pictures, wrong %d: a camera is %.1f degrees off, a place %.1f%%\n", i, shots, wrong, far, off * 100.);
+    if ((o.turned == 1) != (wrong == 2) || (o.swapped == 2) != (wrong == 3)) SAY("things %d: wrong %d is not told: turned %zu, swapped %zu\n", i, wrong, o.turned, o.swapped);
+    if (wrong == 1 && !(o.odd.n && seen.p[o.odd.p[0].seen].shot == 2 && seen.p[o.odd.p[0].seen].point == 8)) SAY("things %d: the point read wrong is not found\n", i);
+    if (wrong != 1 && o.odd.n > 1) SAY("things %d: %zu points are said to be wrong and are not\n", i, o.odd.n);
+}
+static int points(int n) {
+    static const float FROM[3][3] = {{4.f, 9.f, 60.f}, {-83.f, 5.f, 60.f}, {-38.f, 14.f, 60.f}}, AT_[9][3] = {{-.06f, -.05f, 0.f}, {.07f, .06f, .03f}, {.07f, -.05f, .03f}, {-.03f, -.13f, .19f}, {.04f, -.12f, .24f}, {.035f, -.01f, .3f}, {-.06f, .06f, 0.f}, {-.06f, -.05f, .03f}, {.04f, -.13f, .19f}};
+    static const char *const NAMES[] = {"sole", "heel", "toe", "chin", "brow", "ear tip", "back foot", "right toe", "jaw"};
+    static const char *const WRONG[][2] = {{"{\"reference\":\"a.png\"}", "points={"}, {"{\"reference\":\"a.png\",\"points\":{}}", "a name you give"}, {"{\"reference\":\"a.png\",\"points\":{\"x\":{\"b\":[1,2]}}}", "there are a"},
+        {"{\"reference\":\"a.png\",\"points\":{\"x\":[10,20]}}", "1 of the points"}, {"{\"reference\":\"a.png\",\"points\":{\"x\":[10,2000]}}", "is not on a.png"}, {"{\"reference\":\"a.png\",\"size\":{\"tall\":1},\"points\":{\"p\":[10,20],\"q\":[30,20],\"r\":[10,90],\"s\":[90,80]}}", "front to back"},
+        {"{\"path\":\"a.star\",\"reference\":\"a.png\",\"points\":{\"x\":[10,20]}}", "leave path out"}, {"{\"reference\":{\"path\":\"a.png\",\"box\":[0,0,1,1]},\"points\":{\"x\":[10,20]}}", "takes no `box`"}, {"{\"reference\":\"a.png\",\"near\":1,\"points\":{\"x\":[10,20]}}", "no model yet"}};
+    char top[] = "/tmp/art-photo-XXXXXX";
+    uint32_t s = 11;
+    uint64_t h = 1;
+    for (int i = 0; i < n; i++) { Mem m; mem_open(&m); solved(&m, &s, i); mem_close(&m); }
+    if (!mkdtemp(top)) SAY("no folder to be had\n");
+    Mem m;
+    mem_open(&m);
+    Eye eye[3];
+    const char *list = "", *why;
+    for (int i = 0; i < 3; i++) eye[i] = picture(&m, top, (const char *const[]){"a.png", "b.png", "c.png"}[i], FROM[i][0], FROM[i][1], 0.f, FROM[i][2], (size_t[2]){360, 420});
+    for (int p = 0; p < 9; p++) {
+        list = ask_say(&m, "%s%s\"%s\":{", list, p ? "," : "", NAMES[p]);
+        for (int i = 0; i < 3; i++) { const V2 at = photo_at(&eye[i], v3(AT_[p][0], AT_[p][1], AT_[p][2]), 360, 420); list = ask_say(&m, "%s%s\"%c\":[%.0f,%.0f]", list, i ? "," : "", 'a' + i, (double)at.c[0] + (p == 4 && i == 2 ? 45. : 0.), (double)at.c[1]); }
+        list = ask_say(&m, "%s}", list);
+    }
+    const char *ask = ask_say(&m, "{\"reference\":[{\"path\":\"a.png\",\"turn\":0},{\"path\":\"b.png\",\"turn\":-90},{\"path\":\"c.png\",\"turn\":-45}],\"size\":0.3,\"points\":{%s}}", list);
+    const Doc *d = asked(&m, top, ask, 2);
+    PhotoKept k;
+    for (int i = 0; i < 3; i++) {
+        if (!photo_named(&m, top, (const char *const[]){"a", "b", "c"}[i], &k, &why)) SAY("%s: %s\n", why, text(&m, d));
+        const float off = 57.29578f * acosf(withinf(dot(k.eye.back, eye[i].back), -1.f, 1.f));
+        // Without a pair and a middle all of it may stand turned, by as much as the turns said are off.
+        if (off > 9.f || !k.held) SAY("picture %d by points is %.1f degrees off: %s\n", i, (double)off, text(&m, d));
+        const V2 at = photo_at(&k.eye, sub(v3(0.f, 0.f, .15f), v3(0.f, 0.f, 0.f)), 360, 420);
+        if (!isfinite(at.c[0])) SAY("a kept camera sees nothing\n");
+    }
+    if (!strstr(text(&m, d), "brow in c: read at")) SAY("the point read wrong is not told: %s\n", text(&m, d));
+    h = said(&m, h, top, d);
+    // A rough model does not move a camera that points gave; what is in git has the points.
+    const Eye was = k.eye;
+    d = asked(&m, top, "{\"path\":\"a.star\",\"asset\":\"SM_BF\",\"reference\":[{\"path\":\"c.png\",\"turn\":-45}]}", 2);
+    if (!photo_named(&m, top, "c", &k, &why) || memcmp(&was, &k.eye, sizeof was)) SAY("a model that is still rough moved the camera: %s\n", text(&m, d));
+    Bytes kept;
+    if (!folder_read(&m, top, PHOTO_POINTS, &kept, &why) || !memmem(kept.p, kept.n, "ear tip", 7)) SAY("the points are not kept for a recipe\n");
+    for (size_t i = 0; i < sizeof WRONG / sizeof *WRONG; i++) { d = asked(&m, top, SPOT(WRONG, i)[0], 1); if (!d || !strstr(text(&m, d), WRONG[i][1])) SAY("ask %zu does not say what is right: %s\n", i, d ? text(&m, d) : "nothing"); }
+    for (int i = 0; i < 4 * n; i++) {
+        Mem own;
+        mem_open(&own);
+        Bytes b = {0};
+        bytes_put(&own, &b, ask, strlen(ask));
+        spoil(&own, &s, &b, 1 + (int)(next(&s) % 4));
+        const Doc *o = asked(&own, top, ask_say(&own, "%.*s", (int)b.n, b.p), 1 + (unsigned)i % 3);
+        if (o) h = said(&own, h, top, o);
+        mem_close(&own);
+    }
+    mem_close(&m);
+    gone(top);
+    printf("%d things and their cameras, %016llx\n", n, (unsigned long long)h);
+    return 0;
+}
 int main(int argc, char **argv) {
     if (argc < 3) return 2;
     int n = atoi(argv[2]);
-    return !strcmp(argv[1], "gap") ? gap() : !strcmp(argv[1], "sides") ? sides(n) : !strcmp(argv[1], "cameras") ? cameras(n) : !strcmp(argv[1], "calls") ? calls(n) : 2;
+    return !strcmp(argv[1], "points") ? points(n) : !strcmp(argv[1], "gap") ? gap() : !strcmp(argv[1], "sides") ? sides(n) : !strcmp(argv[1], "cameras") ? cameras(n) : !strcmp(argv[1], "calls") ? calls(n) : 2;
 }

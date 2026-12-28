@@ -251,6 +251,9 @@ elif of == "left":
         put(b"\x0f" + read(p))
     put(b"\x0f[rules]\ntexel = 512\n[classes.pole]\nmatch = [\"SM_P*\"]\nbudget = 100\nsize_max = 3.0\n[palette]\nsteel = \"#ff8800\"\n")
     put(b"\x10" + json.dumps({"time": 1, "of": ["SM_Pole"], "size": 16}).encode())
+    seen = {"ref": {"photo": "ref.png", "from": [.75, -.75, .15], "right": [.70710678, .70710678, 0], "up": [0, 0, 1], "back": [.70710678, -.70710678, 0], "f": 90, "c": [16, 16], "away": 1.06, "mid": "x", "points": {"top": [0, 0, .3], "foot": [0, 0, 0]}}}
+    for i in (26, 27):
+        put(bytes([i]) + json.dumps(seen).encode())
     for b in list(glbs()):
         for i in range(17, 22):
             put(bytes([i]) + b)

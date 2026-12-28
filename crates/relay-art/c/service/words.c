@@ -189,12 +189,13 @@ static int run(Mem *m, Args a) {
         }
     } else if (among(cmd, BY_PATH) && n) {
         // What more a call takes is the tool's own arguments, as one object. A word alone is a picture's own name.
-        size_t at = !strcmp(cmd, "convert") ? 2 : 1;
+        // Match has no model yet where photographs and points are all there is.
+        size_t at = !strcmp(cmd, "convert") ? 2 : !strcmp(cmd, "match") && (rest[0][0] == '{' || strchr(rest[0], '=')) ? 0 : 1;
         if (!strcmp(cmd, "render") && n > at && rest[at][0] && !strpbrk(rest[at], "={")) rest[at] = jot_fmt(m, "name=%s", rest[at]);
         req = more(m, n > at ? rest + at : rest, n > at ? n - at : 0);
         if (!req) { fputs("what follows is words such as clip=Walk size=400 times=[0,.5], or one JSON object, such as '{\"clip\": \"Walk\"}'\n", stderr); return 2; }
         say(m, req, "op", cmd);
-        say(m, req, !strcmp(cmd, "effect") ? "kind" : "path", rest[0]);
+        if (at) say(m, req, !strcmp(cmd, "effect") ? "kind" : "path", rest[0]);
         if (at == 2 && n > 1) say(m, req, "out", rest[1]);
     } else if (!strcmp(cmd, "grain") && n == 1) { req = op(m, cmd); say(m, req, "dir", rest[0]); jot_set(m, req, "pictures", jot_bool(m, pictures)); }
     else if (!strcmp(cmd, "diff") && n == 2) { req = op(m, cmd); say(m, req, "a", rest[0]); say(m, req, "b", rest[1]); jot_set(m, req, "picture", jot_bool(m, picture)); }

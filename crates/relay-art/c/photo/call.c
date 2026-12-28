@@ -65,16 +65,16 @@ static bool pairs_of(Mem *m, Photo *s, const Json *l, const char **why) {
     return true;
 }
 /// Which way it was taken, about, as the agent says it: a number of degrees, or for the turn a word.
-static bool said_rightly(Mem *m, const Photo *s, AimHint *out, const char **why) {
+bool photo_hinted(Mem *m, const char *path, const Json *says, AimHint *out, const char **why) {
     static const char *const KEYS[3] = {"turn", "tilt", "lens"}, *const SIDES[4] = {"front", "left", "back", "right"};
     MaybeF *const to[3] = {&out->turn, &out->tilt, &out->lens};
     for (int k = 0; k < 3; k++) {
-        const Json *j = json_get(s->says, KEYS[k]);
-        *to[k] = number(s->says, KEYS[k]);
+        const Json *j = json_get(says, KEYS[k]);
+        *to[k] = number(says, KEYS[k]);
         for (int i = 0; !k && i < 4; i++) if (json_is(j, SIDES[i])) *to[k] = (MaybeF){true, i == 3 ? -90.f : 90.f * (float)i};
-        if (j->kind != JSON_NULL && (!to[k]->is || !isfinite(to[k]->x) || fabsf(to[k]->x) > 1e4f)) { *why = SAY("%s: %s", s->path, k == 2 ? "lens is millimetres on a 36 mm picture, such as 50" : k ? "tilt is degrees: 0 level, 20 a little from above" : "turn is the side it shows, about, in degrees: 0 the front, 90 its left, 180 the back, -90 its right"); return false; }
+        if (j->kind != JSON_NULL && (!to[k]->is || !isfinite(to[k]->x) || fabsf(to[k]->x) > 1e4f)) { *why = SAY("%s: %s", path, k == 2 ? "lens is millimetres on a 36 mm picture, such as 50" : k ? "tilt is degrees: 0 level, 20 a little from above" : "turn is the side it shows, about, in degrees: 0 the front, 90 its left, 180 the back, -90 its right"); return false; }
     }
-    if (out->lens.is && !(out->lens.x > 1.f)) { *why = SAY("%s: lens is millimetres on a 36 mm picture, such as 50", s->path); return false; }
+    if (out->lens.is && !(out->lens.x > 1.f)) { *why = SAY("%s: lens is millimetres on a 36 mm picture, such as 50", path); return false; }
     return true;
 }
 static bool shots_of(Mem *m, const char *root, const Json *req, unsigned threads, Photos *out, const char **why) {
@@ -94,7 +94,7 @@ static bool shots_of(Mem *m, const char *root, const Json *req, unsigned threads
             for (size_t q = 0; q < sizeof KEYS / sizeof *KEYS; q++) is |= j->pairs[k].len == strlen(KEYS[q]) && !memcmp(j->pairs[k].key, KEYS[q], j->pairs[k].len);
             if (!is) { *why = SAY("%s: a photograph takes no `%.*s`; it takes path, turn (the side it shows: 0 the front, 90 its left, 180 the back), tilt, lens, points, box, polygon, mask, camera", s.path, (int)j->pairs[k].len, j->pairs[k].key); return false; }
         }
-        if (!said_rightly(m, &s, &s.hint, why)) return false;
+        if (!photo_hinted(m, s.path, s.says, &s.hint, why)) return false;
         Bytes mask = {0};
         const char *masked = text_at(m, s.says, "mask");
         if (!folder_read(m, root, s.path, &s.file, why) || (masked && !folder_read(m, root, masked, &mask, why))) return false;
@@ -106,9 +106,8 @@ static bool shots_of(Mem *m, const char *root, const Json *req, unsigned threads
     }
     return true;
 }
-/// The name a camera is kept by: the one that is said, or the photograph's own; with its folder where another's of that name is kept.
-static const char *name_of(Mem *m, const char *root, const Photos *all, size_t i, const char *said, PhotoKept *was, bool *is, const char **why) {
-    const Photo *s = &all->p[i];
+const char *photo_name(Mem *m, const char *root, const PhotoNamed *all, size_t i, const char *said, PhotoKept *was, bool *is, const char **why) {
+    const PhotoNamed *s = &all[i];
     const char *name = said ? said : match_stem(m, s->path);
     Json j;
     *is = false;
@@ -118,7 +117,7 @@ static const char *name_of(Mem *m, const char *root, const Photos *all, size_t i
         *is = any && photo_kept_read(m, name, json_get(&j, name), was);
         if (*is && strcmp(was->hash, s->hash)) *is = false; else if (*is) return name;
         bool taken = any && json_get(&j, name)->kind == JSON_OBJECT;
-        for (size_t k = 0; k < i; k++) taken |= !strcmp(all->p[k].name, name) && strcmp(all->p[k].path, s->path);
+        for (size_t k = 0; k < i; k++) taken |= !strcmp(all[k].name, name) && strcmp(all[k].path, s->path);
         // The same file with another picture in it now is asked anew under its old name.
         if (said || !taken || turn || (any && json_is(json_get(json_get(&j, name), "photo"), s->path))) return name;
         const char *end = strrchr(s->path, '/'), *from = end;
@@ -133,10 +132,14 @@ static bool aimed(Mem *m, const char *root, const BodyOf *b, const Mesh *mesh, c
     const bool anew = said && !strcmp(said, "new");
     PhotoKept was;
     bool is;
-    if (!(s->name = name_of(m, root, all, i, anew ? NULL : said, &was, &is, why))) return false;
+    PhotoNamed names[MANY];
+    for (size_t k = 0; k <= i; k++) SPOT(names, k) = (PhotoNamed){all->p[k].path, all->p[k].hash, all->p[k].name};
+    if (!(s->name = photo_name(m, root, names, i, anew ? NULL : said, &was, &is, why))) return false;
     const PhotoAsk ask = {&s->pairs, s->hint, 0.f};
     const char *tag = all->n > 1 ? SAY("%s: ", s->name) : "";
-    if (is && !anew && !s->pairs.n && !ask.hint.turn.is && !ask.hint.tilt.is && !ask.hint.lens.is) {
+    // One that was found by points before there was a model holds, however rough the model still is.
+    if (is && was.held && !anew && !s->pairs.n) { s->found = photo_fits(mesh, &s->cut, &was.cam, threads); s->kept = true; }
+    else if (is && !anew && !s->pairs.n && !ask.hint.turn.is && !ask.hint.tilt.is && !ask.hint.lens.is) {
         s->found = photo_fits(mesh, &s->cut, &was.cam, threads);
         const PhotoFound now = photo_near(mesh, &s->cut, &ask, &was.cam, threads);
         const bool behind = s->found.meets > 0.6f && !was.said && photo_behind(b, mesh, &s->cut, &s->plate.px, &was.cam, threads);
@@ -163,7 +166,8 @@ static bool aimed(Mem *m, const char *root, const BodyOf *b, const Mesh *mesh, c
         if (off.p[k] > 3.f * rest + 0.008f * (float)s->plate.h) PUSH(m, *unsure, SAY("%spoint %zu%s%s is %.0f pixels from where the camera of the others has it: read wrong, or the model is wrong there", tag, k + 1, s->pairs.p[k].name ? " " : "", s->pairs.p[k].name ? s->pairs.p[k].name : "", (double)(off.p[k] * s->plate.by)));
     }
     if (s->found.weak && s->found.meets >= 0.8f) PUSH(m, *unsure, SAY("%sno camera fits this one well: look at the picture before counting on its numbers", tag));
-    if (s->found.meets < 0.8f) PUSH(m, *unsure, SAY("%sthe outlines share only %.0f%%: a wrong camera or cut makes every number wrong; look at the picture, and give points or box", tag, (double)(s->found.meets * 100.f)));
+    if (s->found.meets < 0.8f && s->kept && was.held) PUSH(m, *unsure, SAY("%sby the camera your points gave, the outlines share %.0f%%", tag, (double)(s->found.meets * 100.f)));
+    else if (s->found.meets < 0.8f) PUSH(m, *unsure, SAY("%sthe outlines share only %.0f%%: a wrong camera or cut makes every number wrong; look at the picture, and give points or box", tag, (double)(s->found.meets * 100.f)));
     if (s->kept) return true;
     return photo_put(m, root, &(PhotoKept){.name = s->name, .photo = s->path, .hash = s->hash, .cam = s->found.cam, .eye = s->eye, .wide = wide_, .said = ask.hint.turn.is || s->pairs.n >= 4}, s->high, why);
 }
@@ -298,9 +302,11 @@ Doc *photo_call(Mem *m, Star *star, const char *root, const Json *req, const Mat
     const bool own = ref->kind == JSON_LIST || ref->kind == JSON_OBJECT || cam->kind != JSON_NULL || json_get(req, "points")->kind != JSON_NULL || json_get(req, "near")->kind != JSON_NULL;
     if (ref->kind == JSON_NULL) return NULL;
     for (size_t i = 0; i < sizeof THEIRS / sizeof *THEIRS; i++) if (json_get(req, THEIRS[i])->kind != JSON_NULL) return own ? folder_fail(m, SAY("%s goes with one reference and without camera, points and near", THEIRS[i])) : NULL;
+    if (json_get(req, "size")->kind != JSON_NULL && (path || text_at(m, req, "recipe"))) return folder_fail(m, "size goes with points by name, for photographs without a model: a model has its own");
     if (cam->kind != JSON_NULL && (cam->kind != JSON_TEXT || !cam->n)) return folder_fail(m, "camera is the name to keep the photograph's camera under, or \"new\" to find it again");
     if (!path) path = text_at(m, req, "recipe");
-    if (!path) return NULL;
+    if (json_get(req, "points")->kind == JSON_OBJECT) return path ? folder_fail(m, "points by name are for photographs without a model: leave path out. With one a point is {\"photo\": [x, y], \"model\": [x, y, z]}, in a list") : photo_points(m, root, req, threads);
+    if (!path && ref->kind != JSON_NULL) return folder_fail(m, "match needs path, the model. Before there is one, points={\"beak\": {\"1\": [812, 455], \"3\": [640, 470]}, ..} finds the photographs' cameras and where those points are: art_spec topic photo");
     if (!thing) thing = text_at(m, req, "figure");
     BriefBody made;
     Doc *bad = NULL;
