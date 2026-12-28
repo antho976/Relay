@@ -225,15 +225,15 @@ static void planted(unsigned threads) {
 
     l = sound(m);
     for (int i = 0; i < 3; i++) box(m, &l.p[0], v3(i ? -.5f : .5f, i == 2 ? .4f : -.4f, i ? 0.f : .005f), v3(i ? -.45f : .55f, i == 2 ? .45f : -.35f, .1f), 1, false, .3f + .17f * (float)i);
-    { Told o; const Bytes b = written(m, &l, NULL, false, NULL); told(m, &b, threads, &o); const ProbeFind *f = found(&o, "foot"); hold(f && fabsf(AT(f->at, 0).much - .005f) < 1e-4f, "a short leg is not told of"); }
+    { Told o = {0}; const Bytes b = written(m, &l, NULL, false, NULL); told(m, &b, threads, &o); const ProbeFind *f = found(&o, "foot"); hold(f && fabsf(AT(f->at, 0).much - .005f) < 1e-4f, "a short leg is not told of"); }
 
     const Bytes right = bumps(m, 512, false, false), green = bumps(m, 512, true, false), both = bumps(m, 512, false, true);
     l = sound(m);
-    { Told o; const Bytes b = written(m, &l, &right, false, NULL); hold(!told(m, &b, threads, &o) && AT(o.skins, 0).bends[0] < -.5, "normals the right way round are not seen as such"); printf("normals: %.2f\n", o.skins.p[0].bends[0]); }
+    { Told o = {0}; const Bytes b = written(m, &l, &right, false, NULL); hold(!told(m, &b, threads, &o) && AT(o.skins, 0).bends[0] < -.5, "normals the right way round are not seen as such"); printf("normals: %.2f\n", o.skins.p[0].bends[0]); }
     put(m, "normals with green down", &l, &green, "normal_green", none, 0.f, threads);
     { Part *p = &l.p[0]; for (size_t i = 3 * 169; i < p->uv.n; i++) p->uv.p[i].c[0] = 1.5f - p->uv.p[i].c[0]; }
     put(m, "normals wrong on mirrored pieces", &l, &both, "normal_mirrored", v3(0.f, .15f, .15f), .3f, threads);
-    { const Bytes b = written(m, &l, &right, false, NULL); Told o; told(m, &b, threads, &o); hold(!found(&o, "normal_mirrored") && !found(&o, "normal_green"), "sound normals on mirrored pieces are told of"); }
+    { const Bytes b = written(m, &l, &right, false, NULL); Told o = {0}; told(m, &b, threads, &o); hold(!found(&o, "normal_mirrored") && !found(&o, "normal_green"), "sound normals on mirrored pieces are told of"); }
     l = sound(m);
     for (size_t i = 0; i < 169; i++) { l.p[0].uv.p[i].c[0] = l.p[0].uv.p[i].c[0] * .3f; l.p[0].uv.p[i + 169].c[0] -= 1.f / 6.f; }
     put(m, "a side pressed together", &l, &right, "uv_stretch", v3(-.2f, 0.f, .15f), .2f, threads);
@@ -242,7 +242,7 @@ static void planted(unsigned threads) {
     // Two balls, the one a centimetre larger all round.
     { Parts x = {0}, y = {0}; Part p = {.name = "a"}, q = {.name = "b"}; ball(m, &p, v3(0.f, 0.f, .5f), .3f); ball(m, &q, v3(0.f, 0.f, .5f), .31f); PUSH(m, x, p); PUSH(m, y, q);
       const Bytes a = written(m, &x, NULL, false, NULL), b = written(m, &y, NULL, false, NULL);
-      Told o, u; hold(!told(m, &a, threads, &o) && !told(m, &b, threads, &u), "a ball is not read");
+      Told o = {0}, u = {0}; hold(!told(m, &a, threads, &o) && !told(m, &b, threads, &u), "a ball is not read");
       const ProbeBeside g = probe_beside(m, &o.s, &u.s, threads), self = probe_beside(m, &o.s, &o.s, threads);
       printf("beside: %.3f mm, itself %.4f mm\n", g.both * 1e3, self.both * 1e3);
       hold(fabs(g.both - .01) < 2e-4 && fabs(g.mine.worst - .01) < 3e-4, "two balls 10 mm apart are not 10 mm apart"); hold(self.both < 1e-6, "a ball is apart from itself");
@@ -252,7 +252,7 @@ static void planted(unsigned threads) {
 
     // The same in pieces, as a .gltf.
     l = sound(m);
-    { Bytes bin = {0}, all = {0}, twice = {0}; const Bytes t = written(m, &l, NULL, true, &bin); Told o;
+    { Bytes bin = {0}, all = {0}, twice = {0}; const Bytes t = written(m, &l, NULL, true, &bin); Told o = {0};
       const char *why = probe_pack(m, t.p, t.n, (ProbeFrom){&bin, beside_}, &all); hold(!why, why ? why : ""); hold(!why && !told(m, &all, threads, &o) && o.f.tris.n == 1728, "a .gltf is not what it was");
       const char *up = "{\"buffers\":[{\"uri\":\"../a%20b.bin\"}]}", *at = "{\"buffers\":[{\"uri\":\"%2e%2e/a\"}]}", *in = "{\"buffers\":[{\"uri\":\"data:x;base64,AAEC\"}]}";
       hold(probe_pack(m, (const uint8_t *)up, strlen(up), (ProbeFrom){&bin, beside_}, &twice) && probe_pack(m, (const uint8_t *)at, strlen(at), (ProbeFrom){&bin, beside_}, &twice), "a file outside its folder is read");
@@ -274,7 +274,7 @@ static void spoilt(uint32_t many, unsigned threads) {
         const size_t head = i % 2 ? b.n : 1400;
         for (uint32_t k = 0; k <= i % 5; k++) AT(b, next(&s) % (head < b.n ? head : b.n)) = i % 7 ? (uint8_t)next(&s) : (uint8_t)"0919-e.,\"]}"[next(&s) % 11];
         if (i % 11 == 0) b.n = next(&s) % b.n;
-        Told o;
+        Told o = {0};
         const char *why = told(m, &b, threads, &o);
         if (!why) { read_++; probe_beside(m, &o.s, &o.s, threads); } else hold(*why, "refused without a reason");
         if (b.n > 20) (void)probe_pack(m, b.p + 20, b.n - 20, (ProbeFrom){NULL, NULL}, &out);

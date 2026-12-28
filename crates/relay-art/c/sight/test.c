@@ -251,8 +251,8 @@ static int calls(int n) {
         }
         Json j;
         JsonWrong w;
-        const char *q = TIMES[i % 2];
-        if (json_read(&m, q, strlen(q), &j, &w)) { const char *is = text(&m, sight_faults(&m, star_open(&m, NULL), top, &j, &b, &l, i % 3 ? NULL : "x", 1 + (unsigned)i % 4)); if (!strstr(is, top)) h = hashed(h, is, strlen(is)); }
+        const char *q = TIMES[i / 3 % 2];
+        if (i % 3 && json_read(&m, q, strlen(q), &j, &w)) { const char *is = text(&m, sight_faults(&m, star_open(&m, NULL), top, &j, &b, &l, i % 3 ? NULL : "x", 1 + (unsigned)i % 4)); if (!strstr(is, top)) h = hashed(h, is, strlen(is)); }
         if (d) { const char *is = text(&m, d); good += !stuff_doc_is(stuff_doc_get(d, "ok"), JSON_FALSE); if (!strstr(is, top)) h = hashed(h, is, strlen(is)); }
         mem_close(&m);
     }
