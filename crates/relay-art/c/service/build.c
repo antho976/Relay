@@ -174,43 +174,12 @@ static Tree *build(Duty *a, const char *rel) {
 }
 Tree *duty_do_build(Duty *a) { const char *rel = duty_said(a, a->req, "recipe"); return rel ? build(a, rel) : WRONG(a, "build needs recipe"); }
 
-/// A .glb from elsewhere, by the rules of its name.
-static Tree *glb(Duty *a, const char *rel) {
-    Mem *m = a->m;
-    Bytes b;
-    CheckConfig cfg;
-    Imported f;
-    const char *p = service_inside(m, a->root, jot_t(rel), &a->wrong), *why;
-    if (!p) return NULL;
-    if ((why = service_read(m, p, false, &b))) return WRONG(a, "%s: %s", rel, why);
-    // Read as a figure first, as the Rust does: that says what is wrong with the file, and whether it has bones or moves.
-    FigureCall *k = duty_figures(a);
-    Tree *moves = service_file_said(k, rel);
-    if (moves) return moves;
-    if (k->wrong) { a->wrong = k->wrong; return NULL; }
-    const char *stem = strrchr(p, '/') + 1, *dot = strrchr(stem, '.');
-    why = import_glb(m, b.p, b.n, (Named){stem, dot && dot != stem ? (size_t)(dot - stem) : strlen(stem)}, &f);
-    if (why) return WRONG(a, "%s", why);
-    Built *o = NEW(m, Built, {.name = jot_word_of(m, (Text){f.name.p, f.name.n}), .mesh = f.mesh, .collision = f.collision});
-    for (size_t i = 0; i < f.mats.n; i++) PUSH(m, o->mats, jot_word_of(m, (Text){f.mats.p[i].p, f.mats.p[i].n}));
-    Mesh welded = mesh_weld(m, &f.mesh, 1e-6f, a->tool->threads);
-    o->report = mesh_report(&welded, a->tool->threads);
-    if (!duty_config(a, &cfg)) return NULL;
-    const CheckRules *rules = check_rules(&cfg, o->name);
-    CheckSaid c = check_asset(m, o, NULL, rules, a->tool->threads);
-    CheckFindings more = check_file(m, b.p, b.n, rules);
-    for (size_t i = 0; i < more.n; i++) PUSH(m, c.findings, more.p[i]);
-    c.ok = true;
-    for (size_t i = 0; i < c.findings.n; i++) c.ok &= !c.findings.p[i].error;
-    Tree *v = jot_object(m), *l = jot_list(m);
-    jot_push(m, l, check_tree(m, &c));
-    jot_set(m, v, "path", jot_words(m, jot_t(rel)));
-    jot_set(m, v, "assets", l);
-    return v;
-}
 Tree *duty_do_check(Duty *a) {
     const char *rel = duty_said(a, a->req, "path");
     if (!rel) rel = duty_said(a, a->req, "recipe");
     if (!rel) return WRONG(a, "check needs path");
-    return duty_figure_file(rel) ? glb(a, rel) : build(a, rel);
+    if (duty_figure_file(rel)) return duty_gauged(a, rel);
+    static const char *const FILES[] = {"beside", "size", "more"};
+    for (int i = 0; i < 3; i++) if (jot_get(a->req, FILES[i])->kind != JSON_NULL) return WRONG(a, "%s is asked of a model's file (.glb, .gltf); export the recipe and check what it wrote", FILES[i]);
+    return build(a, rel);
 }

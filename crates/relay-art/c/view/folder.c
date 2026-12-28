@@ -1,4 +1,5 @@
 // See folder.h.
+#include "gauge/pack.h"
 #include "view/folder.h"
 #include "ask/look.h"
 #include <errno.h>
@@ -71,6 +72,7 @@ bool folder_read(Mem *m, const char *root, const char *rel, Bytes *out, const ch
     }
     if (f >= 0) close(f);
     if (e) { *why = ask_say(m, "%s: %s", rel, error(m, e)); return false; }
+    if ((*why = gauge_whole(m, path, out))) { *why = ask_say(m, "%s: %s", rel, *why); return false; }
     return true;
 }
 bool folder_make(Mem *m, const char *root, const char *rel, const char **dir, const char **why) {
@@ -157,7 +159,7 @@ Doc *folder_wrong(Mem *m, const char *file, uint32_t line, uint32_t col, const c
     return d;
 }
 Bytes folder_text(Mem *m, const Doc *d) { JsonOut o = json_out(m, false); stuff_doc_put(&o, d); return o.to; }
-bool folder_figure(const char *path) { size_t n = strlen(path); return n >= 4 && (!strcasecmp(path + n - 4, ".glb") || !strcasecmp(path + n - 4, ".fbx")); }
+bool folder_figure(const char *path) { size_t n = strlen(path); return gauge_gltf(path) || (n >= 4 && (!strcasecmp(path + n - 4, ".glb") || !strcasecmp(path + n - 4, ".fbx"))); }
 const char *folder_beside(Mem *m, const char *out, const char *what) {
     size_t n = strlen(out);
     if (n >= 4 && !strcmp(out + n - 4, ".png")) n -= 4;

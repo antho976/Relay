@@ -1,4 +1,4 @@
-relay-art build <recipe> [asset ...]        relay-art check <recipe|file.glb>
+relay-art build <recipe> [asset ...]        relay-art check <recipe|file.glb|file.gltf> [beside=file.glb size=[w,d,h] more=[all]]
 relay-art query <recipe> '<q as JSON>'      relay-art where <recipe> <x> <y> <z>
 relay-art view <recipe> <asset> [--overlay materials|wear|dirt|parts|textured|uv|maps|...] [--views sheet|front|side|top|solid] [--size N]
 [--turn DEG --tilt DEG] [--zoom N] [--at X,Y,Z]

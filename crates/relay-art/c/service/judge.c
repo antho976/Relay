@@ -151,7 +151,10 @@ Tree *duty_do_review(Duty *a) {
         Doc *cost;
         if (!file_of(a, rel, &f, &one, &b)) return NULL;
         Faults found = fault_look(m, &b, NULL, 0, on, threads, &cost);
+        Tree *gauged;
+        if (!duty_gauge_found(a, rel, &gauged)) return NULL;
         known(m, service_figure_said(duty_figures(a), f, false), &found);
+        verdict_known(m, duty_json(m, gauged), NULL, &found);
         return duty_answer(a, verdict_of(m, a->root, rel, true, &(VerdictOf){&b, found, cost}, 1, &leaves, NULL, jot_yes(jot_get(a->req, "inline")), threads));
     }
     if (!duty_config(a, &cfg) || !duty_made(a, rel, &only, &made)) return NULL;

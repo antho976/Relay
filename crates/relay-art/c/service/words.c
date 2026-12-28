@@ -150,7 +150,7 @@ static int run(Mem *m, Args a) {
         if (force) jot_set(m, req, "force", jot_bool(m, true));
         say(m, req, "op", "shutdown");
     } else if (!strcmp(cmd, "build") && n) { req = op(m, cmd); say(m, req, "recipe", rest[0]); jot_set(m, req, "assets", said(m, rest + 1, n - 1)); }
-    else if (!strcmp(cmd, "check") && n) { req = op(m, cmd); say(m, req, "path", rest[0]); }
+    else if (!strcmp(cmd, "check") && n) { if (!(req = more(m, rest + 1, n - 1))) return usage(); jot_set(m, req, "op", jot_words(m, jot_t(cmd))); say(m, req, "path", rest[0]); }
     else if (!strcmp(cmd, "query") && n == 2) {
         Tree *q = jot_read(m, jot_t(rest[1]), &w);
         if (!q) { fprintf(stderr, "the query is JSON, such as '{\"bbox\": \"SM_Knob\"}': %s at line %zu column %zu\n", w.why, w.line, w.column); return 2; }

@@ -1,0 +1,518 @@
+// What lies on a shape: where its UVs are stretched, doubled or outside, and whether its pictures are what they are taken for.
+#include <float.h>
+#include "ask/look.h"
+#include "base/sort.h"
+#include "gauge/gauge.h"
+
+#define F(...) jot_fmt(m, __VA_ARGS__)
+enum { BAND = 64, MOST_SIDE = 2048 };
+typedef struct { V2 p[3]; } Flat3;
+LIST(Flat3, Flat3s);
+LIST(Picture, Pictures);
+LIST(const char *, Whys);
+
+/// A material as it is looked at: its triangles in the picture, the UV pieces they are in, and the pictures themselves.
+typedef struct {
+    Mem *m;
+    const GaugeFile *f;
+    const GaugeForm *s;
+    const GaugeMat *mat;
+    uint32_t is;
+    Ids tris, chart;             // the file's triangles of this stuff; the UV piece of each
+    Flat3s uv;                   // of each, in shares of the picture
+    V3s way;                     // of each, one long
+    size_t charts;
+    Flags mirrored;              // of each chart
+    Reals turned;                // of each chart: below 0 where the file's own tangents lie the other way round than its UVs
+    size_t w, h;                 // of the grid it is all looked at on
+    bool tiles;
+    const Picture *maps[GAUGE_KINDS];
+} Laid;
+static double cross2(V2 a, V2 b, V2 c) { return ((double)b.c[0] - (double)a.c[0]) * ((double)c.c[1] - (double)a.c[1]) - ((double)b.c[1] - (double)a.c[1]) * ((double)c.c[0] - (double)a.c[0]); }
+static Tri3 tri_at(const GaugeFile *f, uint32_t t) { Tri3 o; for (size_t k = 0; k < 3; k++) o.p[k] = AT(f->at, AT(f->tris, t).v[k]); return o; }
+static V3 middle(const Tri3 *t) { return mul(add(add(t->p[0], t->p[1]), t->p[2]), 1.f / 3.f); }
+static uint32_t top(Ids up, uint32_t v) { while (AT(up, v) != v) { AT(up, v) = AT(up, AT(up, v)); v = AT(up, v); } return v; }
+
+// ---- the grid: whose each pixel is, and all sums over it, band by band
+typedef struct { uint32_t tri; uint32_t many; } Twice;
+LIST(Twice, Twices);
+typedef struct { double aa, bb, ab; } Bent;
+LIST(Bent, Bents);
+typedef struct {
+    Mem mem;
+    size_t used, twice, seen, tilted, odd;
+    uint32_t counts[4][256];     // of the light of the colour, of roughness, metal and what lies in the dark
+    double flat, lit[5][5], dark[6];
+    Bents bent;                  // of each chart
+    Twices twos;
+} Band;
+LIST(Band, Bands);
+typedef struct { const Laid *l; Bands bands; } Grid;
+static Rgba pixel(const Picture *p, const Laid *l, size_t x, size_t y) { return p->px[(y * p->high / l->h) * p->wide + x * p->wide / l->w]; }
+static float light(Rgba c) { return (0.2126f * (float)c.c[0] + 0.7152f * (float)c.c[1] + 0.0722f * (float)c.c[2]) / 255.f; }
+/// How a normal picture leans at a pixel of its own; false where it looks along the surface or behind it.
+static bool lean(const Picture *p, size_t x, size_t y, float out[2]) {
+    const Rgba c = p->px[y * p->wide + x];
+    const float z = (float)c.c[2] / 127.5f - 1.f;
+    if (z < 0.15f) return false;
+    out[0] = ((float)c.c[0] / 127.5f - 1.f) / z;
+    out[1] = ((float)c.c[1] / 127.5f - 1.f) / z;
+    return true;
+}
+static void band(void *of, size_t from, size_t to) {
+    const Grid *g = of;
+    const Laid *l = g->l;
+    Band *o = &AT(g->bands, from / BAND);
+    const size_t w = l->w, rows = to - from;
+    Ids owner = {0};
+    mem_open(&o->mem);
+    SIZED(&o->mem, owner, w * rows);
+    FILL(owner, l->tiles ? 0 : GAUGE_NONE);
+    SIZED(&o->mem, o->bent, l->charts ? l->charts : 1);
+    for (size_t t = 0; t < l->uv.n && !l->tiles; t++) {
+        const Flat3 *u = &l->uv.p[t];
+        double x[3], y[3];
+        for (int k = 0; k < 3; k++) { x[k] = (double)u->p[k].c[0] * (double)w; y[k] = (double)u->p[k].c[1] * (double)l->h; }
+        const double ylo = least(y[0], least(y[1], y[2])), yhi = most(y[0], most(y[1], y[2]));
+        if (!(yhi > (double)from - 1.) || !(ylo < (double)to + 1.)) continue;
+        double all = (x[1] - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (y[1] - y[0]);
+        if (!(fabs(all) > 1e-12)) continue;
+        if (all < 0.) { double a = x[1]; x[1] = x[2]; x[2] = a; a = y[1]; y[1] = y[2]; y[2] = a; all = -all; }
+        const size_t x0 = place(floor(least(x[0], least(x[1], x[2])))), x1 = place(least(ceil(most(x[0], most(x[1], x[2]))), (double)w));
+        const size_t y0 = place(most(floor(ylo), (double)from)), y1 = place(least(ceil(yhi), (double)to));
+        const double none = 1e-7 * all;
+        for (size_t j = y0; j < y1; j++) {
+            const double Y = (double)j + .5000071;
+            uint32_t *row = SPAN(owner, (j - from) * w, w), two = 0;
+            for (size_t i = x0; i < x1; i++) {
+                const double X = (double)i + .5000131;
+                if (!((x[1] - x[0]) * (Y - y[0]) - (X - x[0]) * (y[1] - y[0]) > none) || !((x[2] - x[1]) * (Y - y[1]) - (X - x[1]) * (y[2] - y[1]) > none) || !((x[0] - x[2]) * (Y - y[2]) - (X - x[2]) * (y[0] - y[2]) > none)) continue;
+                if (row[i] == GAUGE_NONE) row[i] = (uint32_t)t; else two++;
+            }
+            if (!two) continue;
+            o->twice += two;
+            if (o->twos.n && o->twos.p[o->twos.n - 1].tri == t) o->twos.p[o->twos.n - 1].many += two;
+            else if (o->twos.n < 20000) PUSH(&o->mem, o->twos, ((Twice){(uint32_t)t, two}));
+        }
+    }
+    const Picture *color = l->maps[GAUGE_COLOR], *rough = l->maps[GAUGE_ROUGH], *dark = l->maps[GAUGE_DARK], *bump = l->maps[GAUGE_NORMAL];
+    for (size_t j = 0; j < rows; j++) for (size_t i = 0; i < w; i++) {
+        const uint32_t t = owner.p[j * w + i];
+        if (t == GAUGE_NONE) continue;
+        o->used++;
+        const size_t y = from + j;
+        if (color && !((i ^ y) & 1)) {
+            const Rgba c = pixel(color, l, i, y);
+            const float a = light(c);
+            o->counts[0][(size_t)(a * 255.f)]++;
+            if (!l->tiles) {
+                const V3 n = l->way.p[t];
+                const double v[5] = {1., (double)n.c[0], (double)n.c[1], (double)n.c[2], (double)a};
+                for (int r = 0; r < 5; r++) for (int k = r; k < 5; k++) o->lit[r][k] += v[r] * v[k];
+            }
+            if (dark) {
+                const double d = (double)pixel(dark, l, i, y).c[0] / 255., b = (double)a;
+                o->dark[0] += 1.; o->dark[1] += d; o->dark[2] += b; o->dark[3] += d * d; o->dark[4] += b * b; o->dark[5] += b * d;
+            }
+        }
+        if (rough) { const Rgba c = pixel(rough, l, i, y); o->counts[1][c.c[1]]++; o->counts[2][c.c[2]]++; }
+        if (dark) o->counts[3][pixel(dark, l, i, y).c[0]]++;
+        if (!bump) continue;
+        const Rgba c = pixel(bump, l, i, y);
+        const float nx = (float)c.c[0] / 127.5f - 1.f, ny = (float)c.c[1] / 127.5f - 1.f, nz = (float)c.c[2] / 127.5f - 1.f, long_ = sqrtf(nx * nx + ny * ny + nz * nz);
+        o->seen++;
+        o->tilted += nz < 0.1f * long_;
+        o->odd += fabsf(long_ - 1.f) > 0.25f;
+        o->flat += (double)(nx * nx + ny * ny);
+        // A true normal picture is the slope of some height. How its slope across changes downward is then how its slope down changes across, but for the
+        // sign that says which way green points; and that in every piece of the UVs by itself, however it is turned or mirrored.
+        const uint32_t own = l->chart.n ? l->chart.p[t] : 0;
+        if (!j || j + 1 >= rows || !i || i + 1 >= w) continue;
+        bool same = true;
+        for (int k = 0; k < 4 && same && !l->tiles; k++) {
+            const uint32_t n = owner.p[k == 0 ? (j - 1) * w + i : k == 1 ? (j + 1) * w + i : k == 2 ? j * w + i - 1 : j * w + i + 1];
+            same = n != GAUGE_NONE && l->chart.p[n] == own;
+        }
+        const size_t px = i * bump->wide / w, py = y * bump->high / l->h;
+        float up[2], down[2], left[2], right[2];
+        if (!same || !px || !py || px + 1 >= bump->wide || py + 1 >= bump->high) continue;
+        if (!lean(bump, px, py - 1, up) || !lean(bump, px, py + 1, down) || !lean(bump, px - 1, py, left) || !lean(bump, px + 1, py, right)) continue;
+        const double a = (double)(down[0] - up[0]), b = (double)(right[1] - left[1]);
+        Bent *x = &AT(o->bent, own);
+        x->aa += a * a; x->bb += b * b; x->ab += a * b;
+    }
+}
+
+// ---- its triangles in the picture, and which hang together there
+static V2 laid(const GaugeTex *t, V2 u) {
+    const double c = cos(t->turn), s = sin(t->turn), x = (double)u.c[0] * t->size[0], y = (double)u.c[1] * t->size[1];
+    return (V2){{(float)(c * x + s * y + t->by[0]), (float)(c * y - s * x + t->by[1])}};
+}
+static const GaugeTex *first_of(const GaugeMat *mat) { for (int k = 0; mat && k < GAUGE_KINDS; k++) if (mat->tex[k].image != GAUGE_NONE) return &mat->tex[k]; return NULL; }
+static bool alike(V2 a, V2 b) { return fabsf(a.c[0] - b.c[0]) < 2e-5f && fabsf(a.c[1] - b.c[1]) < 2e-5f; }
+static double pieces(Laid *l, const Ids *mine) {
+    Mem *m = l->m;
+    const EdgeMap *e = &l->s->edges;
+    const Mesh *s = &l->s->mesh;
+    Ids up = {0}, of = {0};
+    double seams = 0.;
+    SIZED(m, up, l->tris.n);
+    for (size_t i = 0; i < up.n; i++) up.p[i] = (uint32_t)i;
+    for (size_t i = 0; i < e->ends.n; i++) {
+        const uint32_t from = AT(e->start, i), n = AT(e->start, i + 1) - from;
+        uint32_t was = GAUGE_NONE;
+        V2 a[2] = {0};
+        bool torn = false;
+        for (uint32_t k = 0; n > 1 && k < n; k++) {
+            const uint32_t c = AT(e->corners, from + k), face = c / 3, own = AT(*mine, AT(l->s->tri, face));
+            if (own == GAUGE_NONE) continue;
+            const uint32_t x = c % 3, y = (x + 1) % 3;
+            const bool ahead = AT(s->corners, c) == e->ends.p[i].v[0];
+            const V2 p = AT(l->uv, own).p[ahead ? x : y], q = AT(l->uv, own).p[ahead ? y : x];
+            if (was != GAUGE_NONE) {
+                if (alike(a[0], p) && alike(a[1], q)) { const uint32_t r = top(up, was), t = top(up, own); if (r != t) AT(up, r < t ? t : r) = r < t ? r : t; }
+                else torn = true;
+            }
+            was = own;
+            a[0] = p; a[1] = q;
+        }
+        if (torn) seams += (double)len(sub(AT(s->at, e->ends.p[i].v[0]), AT(s->at, e->ends.p[i].v[1])));
+    }
+    SIZED(m, of, l->tris.n);
+    SIZED(m, l->chart, l->tris.n);
+    FILL(of, GAUGE_NONE);
+    Reals way = {0};
+    for (size_t i = 0; i < l->tris.n; i++) {
+        const uint32_t r = top(up, (uint32_t)i);
+        if (AT(of, r) == GAUGE_NONE) { of.p[r] = (uint32_t)l->charts++; PUSH(m, way, 0.); PUSH(m, l->turned, 0.); }
+        const uint32_t c = l->chart.p[i] = of.p[r];
+        const Flat3 *u = &l->uv.p[i];
+        way.p[c] += cross2(u->p[0], u->p[1], u->p[2]);
+        // The file's own tangents, where it has any, are what a game goes by.
+        const uint32_t t = l->tris.p[i];
+        if (!AT(l->f->parts, AT(l->f->part, t)).has_tan) continue;
+        const Tri3 p = tri_at(l->f, t);
+        const V3 b = sub(p.p[1], p.p[0]), d = sub(p.p[2], p.p[0]);
+        const float du1 = u->p[1].c[0] - u->p[0].c[0], dv1 = u->p[1].c[1] - u->p[0].c[1], du2 = u->p[2].c[0] - u->p[0].c[0], dv2 = u->p[2].c[1] - u->p[0].c[1], det = du1 * dv2 - du2 * dv1;
+        if (det == 0.f) continue;
+        const V3 along = mul(sub(mul(b, dv2), mul(d, dv1)), 1.f / det), down = mul(sub(mul(d, du1), mul(b, du2)), 1.f / det);
+        for (int k = 0; k < 3; k++) {
+            const uint32_t v = AT(l->f->tris, t).v[k];
+            const V3 g = AT(l->f->tan, v), third = mul(cross(AT(l->f->way, v), g), len(g) > 1.5f ? -1.f : 1.f);
+            const float much = dot(g, along) * -dot(third, down);
+            l->turned.p[c] += much > 0.f ? fabs((double)det) : much < 0.f ? -fabs((double)det) : 0.;
+        }
+    }
+    for (size_t c = 0; c < l->charts; c++) PUSH(m, l->mirrored, way.p[c] > 0.);
+    return seams;
+}
+
+static void tell(Mem *m, GaugeFinds *out, const char *check, bool error, const char *message, const char *fix, GaugeSpots at, const char *unit) { PUSH(m, *out, ((GaugeFind){check, error, message, fix, at, unit, false})); }
+static const char *per_cent(Mem *m, double x) { x *= 100.; return x >= 10. ? F("%.0f %%", x) : F("%.2g %%", x); }
+
+/// How finely and how evenly the picture lies on the surface.
+static void spread(Laid *l, const char *of, GaugeSkin *o, GaugeFinds *out) {
+    Mem *m = l->m;
+    const GaugeFile *f = l->f;
+    LIST(double, Much);
+    Much area = {0};
+    Floats ratio = {0};
+    Ids across = {0};
+    Keyeds keyed = {0}, spare = {0};
+    GaugeSpots lost = {0}, coarse = {0}, pulled = {0}, outside = {0};
+    double all = 0., beyond = 0., low = 0., far = 0., by[3] = {0., 0., 0.};
+    const double px = (double)o->wide * (double)o->high;
+    for (size_t i = 0; i < l->tris.n; i++) {
+        const uint32_t t = l->tris.p[i];
+        const Tri3 p = tri_at(f, t);
+        const Flat3 *u = &l->uv.p[i];
+        const V3 b = sub(p.p[1], p.p[0]), d = sub(p.p[2], p.p[0]);
+        const double a = dlen(dcross(wide(b), wide(d))) / 2., det = cross2(u->p[0], u->p[1], u->p[2]);
+        GaugeSpot at = {middle(&p), (float)a, 1, f->part.p[t], NULL};
+        PUSH(m, area, a);
+        PUSH(m, ratio, 1.f);
+        PUSH(m, across, 3);
+        if (!(a > 1e-12)) continue;
+        all += a;
+        if (!l->tiles) {
+            bool past = false;
+            for (int k = 0; k < 3; k++) for (int c = 0; c < 2; c++) past |= u->p[k].c[c] < -1e-4f || u->p[k].c[c] > 1.f + 1e-4f;
+            if (past) { beyond += a; PUSH(m, outside, at); }
+        }
+        if (fabs(det) / 2. < 1e-14) { PUSH(m, lost, at); continue; }
+        PUSH(m, keyed, ((Keyed){(uint64_t)(uint32_t)rank((float)sqrt(fabs(det) / 2. * px / a)), (uint32_t)i}));
+        // How far a pixel goes on the surface to its right and down, and so the longest and shortest way across it.
+        const double du1 = (double)(u->p[1].c[0] - u->p[0].c[0]), dv1 = (double)(u->p[1].c[1] - u->p[0].c[1]), du2 = (double)(u->p[2].c[0] - u->p[0].c[0]), dv2 = (double)(u->p[2].c[1] - u->p[0].c[1]);
+        const D3 right = dmul(dsub(dmul(wide(b), dv2), dmul(wide(d), dv1)), 1. / det / (double)o->wide), down = dmul(dsub(dmul(wide(d), du1), dmul(wide(b), du2)), 1. / det / (double)o->high);
+        const double E = ddot(right, right), M = ddot(right, down), G = ddot(down, down), h = sqrt((E - G) * (E - G) + 4. * M * M);
+        ratio.p[i] = (float)sqrt((E + G + h) / most(E + G - h, 1e-30));
+        if (!(ratio.p[i] > 1.35f)) continue;
+        const double turn = .5 * atan2(2. * M, E - G);
+        const D3 way = dadd(dmul(right, cos(turn)), dmul(down, sin(turn)));
+        across.p[i] = 0;
+        for (uint32_t k = 1; k < 3; k++) if (fabs(way.c[k]) > fabs(way.c[across.p[i]])) across.p[i] = k;
+        by[across.p[i]] += a;
+        far += a;
+        at.much = (float)a * ratio.p[i];
+        PUSH(m, pulled, at);
+    }
+    if (keyed.n) sort_keyed(m, &keyed, &spare, 1);
+    double sum = 0., whole_ = 0.;
+    for (size_t i = 0; i < keyed.n; i++) whole_ += area.p[keyed.p[i].v];
+    static const double AT_[3] = {.05, .5, .95};
+    for (size_t i = 0, k = 0; i < keyed.n; i++) {
+        sum += area.p[keyed.p[i].v];
+        float x;
+        const uint32_t bits = (uint32_t)keyed.p[i].key;
+        memcpy(&x, &bits, 4);
+        while (k < 3 && sum >= AT_[k] * whole_) o->texel[k++] = (double)x;
+    }
+    // Ratios by the share of the surface, so that one sliver says nothing.
+    Keyeds r = {0};
+    for (size_t i = 0; i < ratio.n; i++) if (ratio.p[i] > 1.35f) PUSH(m, r, ((Keyed){(uint64_t)(uint32_t)rank(ratio.p[i]), (uint32_t)i}));
+    if (r.n) sort_keyed(m, &r, &spare, 1);
+    sum = 0.;
+    o->worst = 1.f;
+    for (size_t i = r.n; i-- > 0;) { sum += area.p[r.p[i].v]; o->worst = ratio.p[r.p[i].v]; if (sum > .002 * all) break; }
+    if (sum <= .002 * all) o->worst = 1.f;
+    o->area = all;
+    o->stretched = all > 0. ? far / all : 0.;
+    for (size_t i = 0; i < keyed.n; i++) {
+        float x;
+        const uint32_t bits = (uint32_t)keyed.p[i].key;
+        memcpy(&x, &bits, 4);
+        if ((double)x >= o->texel[1] * .5) break;
+        const uint32_t t = keyed.p[i].v;
+        const Tri3 p = tri_at(f, l->tris.p[t]);
+        low += area.p[t];
+        PUSH(m, coarse, ((GaugeSpot){middle(&p), (float)area.p[t], 1, f->part.p[l->tris.p[t]], NULL}));
+    }
+    const float reach = l->s->big * 0.08f;
+    if (lost.n) { const GaugeSpots g = gauge_grouped(m, &lost, reach); tell(m, out, "uv_lost", false, F("%s%zu triangles have no place in the picture: %s", of, lost.n, gauge_where(m, f, &g, 3, NULL)), "give them UVs with an area: they show one pixel's colour", g, "m2"); }
+    if (beyond > 0. && all > 0.) { const GaugeSpots g = gauge_grouped(m, &outside, reach); tell(m, out, "uv_outside", false, F("%sthe UVs of %s of the surface lie outside 0..1: %s", of, per_cent(m, beyond / all), gauge_where(m, f, &g, 3, NULL)), "move them inside: past the edge the picture begins again, on what was painted for something else", g, "m2"); }
+    if (all > 0. && low > .02 * all) { const GaugeSpots g = gauge_grouped(m, &coarse, reach); tell(m, out, "texels_uneven", false, F("%s%s of the surface has less than half the usual %.0f pixels a metre: %s", of, per_cent(m, low / all), o->texel[1], gauge_where(m, f, &g, 3, NULL)), "larger UV pieces there", g, "m2"); }
+    if (o->stretched > .05 || (o->worst > 3.f && o->stretched > .005)) {
+        const GaugeSpots g = gauge_grouped(m, &pulled, reach);
+        const int k = by[0] >= by[1] && by[0] >= by[2] ? 0 : by[1] >= by[2] ? 1 : 2;
+        tell(m, out, "uv_stretch", false, F("%sstretched more than 1.35 to 1 on %s of the surface, up to %.2g to 1, mostly along %c: %s", of, per_cent(m, o->stretched), (double)o->worst, "xyz"[k], gauge_where(m, f, &g, 3, NULL)), F("cut its UVs so that %c has as many pixels a metre as the rest", "xyz"[k]), g, "m2 x stretch");
+    }
+}
+
+// ---- what the sums say
+static double part_at(const uint32_t *l, double share) {
+    double all = 0., sum = 0.;
+    for (int i = 0; i < 256; i++) all += (double)l[i];
+    for (int i = 0; i < 256; i++) { sum += (double)l[i]; if (sum >= share * all && sum > 0.) return (double)i / 255.; }
+    return 0.;
+}
+static double between(const uint32_t *l, int from, int to) { double all = 0., in = 0.; for (int i = 0; i < 256; i++) { all += (double)l[i]; if (i >= from && i <= to) in += (double)l[i]; } return all > 0. ? in / all : 0.; }
+/// The best of `light = a + b . way`: how much of the light and dark of the colour it explains, and `b`.
+static double leaning(double s[5][5], V3 *b) {
+    double a[4][5], n = s[0][0], mean = s[0][4] / most(n, 1.), all = s[4][4] - n * mean * mean, left;
+    for (int r = 0; r < 4; r++) for (int k = 0; k < 5; k++) a[r][k] = r <= k ? s[r][k] : s[k][r];
+    for (int r = 1; r < 4; r++) a[r][r] += 1e-3 * n;
+    for (int r = 0; r < 4; r++) {
+        int best = r;
+        for (int k = r + 1; k < 4; k++) if (fabs(a[k][r]) > fabs(a[best][r])) best = k;
+        if (fabs(a[best][r]) < 1e-12) return 0.;
+        for (int k = 0; k < 5; k++) { const double t = a[r][k]; a[r][k] = a[best][k]; a[best][k] = t; }
+        for (int q = 0; q < 4; q++) { if (q == r) continue; const double by = a[q][r] / a[r][r]; for (int k = r; k < 5; k++) a[q][k] -= by * a[r][k]; }
+    }
+    double x[4];
+    for (int r = 0; r < 4; r++) x[r] = a[r][4] / a[r][r];
+    left = s[4][4];
+    for (int r = 0; r < 4; r++) left -= x[r] * s[r][4];
+    *b = v3((float)x[1], (float)x[2], (float)x[3]);
+    return all > 1e-9 * most(n, 1.) ? 1. - left / all : 0.;
+}
+static void pictures(Laid *l, const char *of, Grid *g, GaugeSkin *o, GaugeFinds *out) {
+    Mem *m = l->m;
+    Band *all = &AT(g->bands, 0);
+    GaugeSpots twos = {0};
+    for (size_t i = 0; i < g->bands.n; i++) {
+        Band *b = &g->bands.p[i];
+        for (size_t k = 0; k < b->twos.n; k++) { const Tri3 p = tri_at(l->f, AT(l->tris, b->twos.p[k].tri)); PUSH(m, twos, ((GaugeSpot){middle(&p), (float)b->twos.p[k].many, 1, AT(l->f->part, l->tris.p[b->twos.p[k].tri]), NULL})); }
+        if (!i) continue;
+        all->used += b->used; all->twice += b->twice; all->seen += b->seen; all->tilted += b->tilted; all->odd += b->odd; all->flat += b->flat;
+        for (int k = 0; k < 4; k++) for (int v = 0; v < 256; v++) all->counts[k][v] += b->counts[k][v];
+        for (int r = 0; r < 5; r++) for (int k = 0; k < 5; k++) all->lit[r][k] += b->lit[r][k];
+        for (int k = 0; k < 6; k++) all->dark[k] += b->dark[k];
+        for (size_t c = 0; c < all->bent.n; c++) { Bent *x = &all->bent.p[c]; const Bent *y = &AT(b->bent, c); x->aa += y->aa; x->bb += y->bb; x->ab += y->ab; }
+    }
+    if (!l->tiles) {
+        o->used = (double)all->used / (double)(l->w * l->h);
+        o->twice = all->used ? (double)all->twice / (double)all->used : 0.;
+        if ((double)all->twice > most((double)all->used * 1e-3, 16.)) {
+            const GaugeSpots at = gauge_grouped(m, &twos, l->s->big * 0.08f);
+            tell(m, out, "uv_overlap", false, F("%s%s of the pixels in use lie under two faces: %s", of, per_cent(m, least(o->twice, 1.)), gauge_where(m, l->f, &at, 3, NULL)), "fine for copies meant to look alike; else paint on one shows on both: lay each face by itself", at, "pixels");
+        }
+    }
+    const GaugeSpots none = {0};
+    if (!l->tiles && *o->maps && o->used < .35) tell(m, out, "uv_waste", false, F("%sonly %.0f %% of its picture is used, for %.0f pixels a metre", of, o->used * 100., o->texel[1]), F("lay its UVs larger and closer: well laid they fill 60 %% or more, here %.0f pixels a metre", o->texel[1] * sqrt(.65 / most(o->used, 1e-3))), none, NULL);
+    if (l->maps[GAUGE_NORMAL] && all->seen) {
+        const double seen = (double)all->seen;
+        if (all->flat / seen < 2e-4) tell(m, out, "normal_flat", false, F("%sits normal picture is flat: it does nothing", of), "bake the detail into it, or leave it out", none, NULL);
+        else if ((double)all->tilted > .01 * seen || (double)all->odd > .05 * seen) tell(m, out, "normal_broken", false, F("%s%s of its normal picture leans along the surface or behind it, %s is no direction (not one long)", of, per_cent(m, (double)all->tilted / seen), per_cent(m, (double)all->odd / seen)), "bake it as data and not as sRGB, with the rays' cage around the shape", none, NULL);
+        // Which way it bends, of the pieces that lie as they are and of those that lie mirrored: -1 as glTF has it, 1 the other way.
+        Bent sum[2] = {{0., 0., 0.}, {0., 0., 0.}};
+        double px[2] = {0., 0.}, wrong[2] = {0., 0.};
+        size_t many[2] = {0, 0};
+        GaugeSpots at = {0};
+        for (size_t c = 0; c < all->bent.n; c++) {
+            const Bent *x = &all->bent.p[c];
+            const bool mirrored = c < l->mirrored.n && l->mirrored.p[c], back = c < l->turned.n && l->turned.p[c] < 0.;
+            sum[mirrored].aa += x->aa; sum[mirrored].bb += x->bb; sum[mirrored].ab += back ? -x->ab : x->ab;
+            many[mirrored]++;
+            const double much = x->aa + x->bb;
+            px[mirrored] += much;
+            if ((back ? -x->ab : x->ab) > 0.) wrong[mirrored] += much;
+        }
+        double way[2];
+        for (int k = 0; k < 2; k++) way[k] = sum[k].aa > 0. && sum[k].bb > 0. ? sum[k].ab / sqrt(sum[k].aa * sum[k].bb) : 0.;
+        const bool two = px[1] > .01 * px[0] && px[0] > .01 * px[1], turned = !two && px[1] > px[0];
+        enum { PLAIN, MIRRORED };
+        const double sure = .15;
+        if (way[PLAIN] > sure && !turned && (!two || way[MIRRORED] > sure)) tell(m, out, "normal_green", false, F("%sits normal picture has green pointing down (DirectX): bumps are lit from below", of), "turn green over (255 - green): glTF and this tool want it up; Unreal turns it over itself on import of a .glb", none, NULL);
+        else if ((turned && way[MIRRORED] > sure) || (two && way[PLAIN] < -sure && way[MIRRORED] > sure) || (two && way[PLAIN] > sure && way[MIRRORED] < -sure)) {
+            const int bad = way[MIRRORED] > 0. ? MIRRORED : PLAIN;
+            double area = 0.;
+            for (size_t i = 0; i < l->tris.n; i++) {
+                if (l->mirrored.p[l->chart.p[i]] != bad) continue;
+                const Tri3 p = tri_at(l->f, l->tris.p[i]);
+                const float a = len(cross(sub(p.p[1], p.p[0]), sub(p.p[2], p.p[0]))) / 2.f;
+                area += (double)a;
+                PUSH(m, at, ((GaugeSpot){middle(&p), a, 1, l->f->part.p[l->tris.p[i]], NULL}));
+            }
+            const GaugeSpots at_ = gauge_grouped(m, &at, l->s->big * 0.08f);
+            tell(m, out, "normal_mirrored", false, F("%sits normal picture is wrong on the %s UV pieces (%zu of %zu, %s of the surface): there dents read as bumps. %s", of, bad ? "mirrored" : "unmirrored", many[bad], many[0] + many[1], per_cent(m, o->area > 0. ? area / o->area : 0.), gauge_where(m, l->f, &at_, 3, NULL)),
+                "bake with the third axis turned over where a UV piece is mirrored, or turn green over on those pieces", at_, "m2");
+        } else if (px[0] + px[1] > 0. && wrong[0] + wrong[1] > .3 * (px[0] + px[1]) && (fabs(way[0]) > .05 || fabs(way[1]) > .05)) tell(m, out, "normal_odd", false, F("%sits normal picture is no relief on %s of it: it bends as no height does", of, per_cent(m, (wrong[0] + wrong[1]) / (px[0] + px[1]))), "look at it by itself: pieces baked with other tangents, or two pictures laid over each other", none, NULL);
+        o->bends[0] = way[0];
+        o->bends[1] = way[1];
+    }
+    if (l->maps[GAUGE_ROUGH] && all->used) {
+        const double lo = part_at(all->counts[1], .02), hi = part_at(all->counts[1], .98), half = between(all->counts[2], 50, 205);
+        if (hi - lo < .025) tell(m, out, "rough_flat", false, F("%sits roughness is %.2g all over: all of it shines alike", of, (lo + hi) / 2. * (double)l->mat->rough), "rubbed edges and touched places smoother, dust and hollows rougher", none, NULL);
+        if (half > .15 && l->mat->metal > .5f) tell(m, out, "metal_half", false, F("%s%s of its metal picture lies between 0.2 and 0.8: neither metal nor not", of, per_cent(m, half)), "0 or 1 for each stuff; only a thin border or dust lies between", none, NULL);
+    }
+    if (l->maps[GAUGE_COLOR] && all->used) {
+        if (part_at(all->counts[0], .99) - part_at(all->counts[0], .01) < .012) tell(m, out, "color_flat", false, F("%sits colour picture is one colour", of), "paint it, or say it with baseColorFactor and leave the picture out", none, NULL);
+        V3 b;
+        const double told = l->tiles ? 0. : leaning(all->lit, &b), mean = all->lit[0][4] / most(all->lit[0][0], 1.);
+        if (told > .25 && (double)len(b) > .3 * mean) {
+            tell(m, out, "light_painted", false, F("%slight seems painted into its colour: %s of its light and dark goes by which way the surface looks, brighter towards %s", of, per_cent(m, told), gauge_at(m, unit(b))), "take it out: the game lights it again (moss, dust or snow that lies on top reads so too)", none, NULL);
+        }
+        const double *d = all->dark, n = most(d[0], 1.), va = d[3] / n - d[1] / n * d[1] / n, vb = d[4] / n - d[2] / n * d[2] / n, c = va > 1e-4 && vb > 1e-4 ? (d[5] / n - d[1] / n * d[2] / n) / sqrt(va * vb) : 0.;
+        o->shade[0] = told; o->shade[1] = c;
+        if (c > .7) tell(m, out, "dark_painted", false, F("%sits colour is dark where its occlusion picture is (they go together to %.2g of 1): the hollows are darkened twice", of, c), "leave the shade to the occlusion picture; only dirt belongs in the colour", none, NULL);
+    }
+}
+
+// ---- pictures are unpacked side by side
+typedef struct { const GaugeFile *f; Pictures out; Whys why; Flags want; struct { Mem *p; size_t n, cap; } own; } Unpack;
+static void unpack(void *of, size_t from, size_t to) {
+    Unpack *u = of;
+    for (size_t i = from; i < to; i++) {
+        const GaugeImage *x = &AT(u->f->images, i);
+        const char *why = x->why;
+        if (!AT(u->want, i)) continue;
+        if (x->p && !look_picture(&u->own.p[i], x->p, x->n, &AT(u->out, i), &why)) AT(u->out, i) = (Picture){0};
+        AT(u->why, i) = why;
+    }
+}
+GaugeSkins gauge_skin(Mem *m, const GaugeFile *f, const GaugeForm *s, unsigned threads, GaugeFinds *out) {
+    static const char *const CALLED[GAUGE_KINDS] = {"colour", "roughness and metal", "normal", "occlusion", "glow"};
+    GaugeSkins all = {0};
+    Unpack u = {.f = f};
+    const GaugeSpots none = {0};
+    SIZED(m, u.out, f->images.n);
+    SIZED(m, u.why, f->images.n);
+    SIZED(m, u.want, f->images.n);
+    SIZED(m, u.own, f->images.n);
+    FILL(u.want, 0);
+    Flags worn = {0};
+    SIZED(m, worn, f->mats.n + 1);
+    FILL(worn, 0);
+    for (size_t i = 0; i < f->parts.n; i++) AT(worn, f->parts.p[i].mat == GAUGE_NONE ? f->mats.n : f->parts.p[i].mat) = 1;
+    for (size_t i = 0; i < f->images.n; i++) { mem_open(&u.own.p[i]); u.out.p[i] = (Picture){0}; u.why.p[i] = NULL; }
+    for (size_t i = 0; i < f->mats.n; i++) for (int k = 0; worn.p[i] && k < GAUGE_KINDS; k++) if (f->mats.p[i].tex[k].image != GAUGE_NONE) AT(u.want, f->mats.p[i].tex[k].image) = 1;
+    share(f->images.n, 1, threads, unpack, &u);
+    size_t used = 0, bare = 0;
+    for (size_t i = 0; i < worn.n; i++) used += worn.p[i];
+    for (size_t is = 0; is < worn.n; is++) {
+        if (!worn.p[is]) continue;
+        const GaugeMat *mat = is < f->mats.n ? &f->mats.p[is] : NULL;
+        GaugeSkin o = {.name = mat ? mat->name : "no material", .maps = ""};
+        Laid l = {.m = m, .f = f, .s = s, .mat = mat, .is = (uint32_t)is};
+        const char *of = used > 1 ? F("%s: ", o.name) : "";
+        const GaugeTex *first = first_of(mat);
+        const size_t told = out->n;
+        for (int k = 0; mat && k < GAUGE_KINDS; k++) {
+            const uint32_t at = mat->tex[k].image;
+            if (at == GAUGE_NONE) continue;
+            const Picture *p = &AT(u.out, at);
+            if (!p->px) { tell(m, out, "picture", true, F("%sits %s picture cannot be read: %s", of, CALLED[k], AT(u.why, at) ? u.why.p[at] : "it is not in the file"), "write it into the .glb as PNG, JPEG or WebP", none, NULL); continue; }
+            l.maps[k] = p;
+            o.maps = F("%s%s%s %zux%zu", o.maps, *o.maps ? ", " : "", CALLED[k], p->wide, p->high);
+            if (!o.wide) { o.wide = p->wide; o.high = p->high; }
+        }
+        // Which of its triangles lie in the picture.
+        Ids mine = {0};
+        GaugeSpots without = {0};
+        bool colored = false;
+        float lo[2] = {FLT_MAX, FLT_MAX}, hi[2] = {-FLT_MAX, -FLT_MAX};
+        SIZED(m, mine, f->tris.n);
+        FILL(mine, GAUGE_NONE);
+        for (size_t i = 0; i < f->parts.n; i++) {
+            const GaugePart *p = &f->parts.p[i];
+            if ((p->mat == GAUGE_NONE ? f->mats.n : p->mat) != is) continue;
+            o.tris += p->to - p->from;
+            colored |= p->has_color;
+            if (!p->has_uv) { const Tri3 x = tri_at(f, (uint32_t)p->from); PUSH(m, without, ((GaugeSpot){middle(&x), 1.f, 1, (uint32_t)i, NULL})); continue; }
+            for (size_t t = p->from; t < p->to; t++) {
+                Flat3 x;
+                bool sound = true;
+                for (size_t k = 0; k < 3; k++) {
+                    x.p[k] = AT(f->uv, AT(f->tris, t).v[k]);
+                    if (first) x.p[k] = laid(first, x.p[k]);
+                    for (int c = 0; c < 2; c++) { sound = sound && fabsf(x.p[k].c[c]) < 1e6f; if (sound) { lo[c] = leastf(lo[c], x.p[k].c[c]); hi[c] = mostf(hi[c], x.p[k].c[c]); } }
+                }
+                if (!sound) x = (Flat3){0};
+                AT(mine, t) = (uint32_t)l.tris.n;
+                PUSH(m, l.tris, (uint32_t)t);
+                PUSH(m, l.uv, x);
+                const Tri3 p_ = tri_at(f, (uint32_t)t);
+                PUSH(m, l.way, unit(cross(sub(p_.p[1], p_.p[0]), sub(p_.p[2], p_.p[0]))));
+            }
+        }
+        if (without.n && first) tell(m, out, "uv", true, F("%s%zu part%s no UVs, so no picture lies on %s: %s", of, without.n, without.n == 1 ? " has" : "s have", without.n == 1 ? "it" : "them", gauge_where(m, f, &without, 3, NULL)), "unwrap it", without, NULL);
+        if (!first && !colored && !(mat && mat->clear)) bare++;
+        if (l.tris.n) {
+            // Far past one picture on purpose: a stuff that is laid again and again.
+            o.uv = true;
+            o.tiles = l.tiles = hi[0] - lo[0] > 1.5f || hi[1] - lo[1] > 1.5f;
+            const Picture *grid = l.maps[GAUGE_NORMAL] ? l.maps[GAUGE_NORMAL] : l.maps[GAUGE_COLOR] ? l.maps[GAUGE_COLOR] : l.maps[GAUGE_ROUGH];
+            l.w = l.h = 1024;
+            if (grid) { l.w = grid->wide; l.h = grid->high; while (l.w > MOST_SIDE || l.h > MOST_SIDE) { l.w = l.w > 1 ? l.w / 2 : 1; l.h = l.h > 1 ? l.h / 2 : 1; } }
+            if (!o.wide) o.wide = o.high = 1024;
+            o.seams = pieces(&l, &mine);
+            o.charts = l.charts;
+            spread(&l, of, &o, out);
+            if (l.tiles) { l.charts = 0; l.chart.n = 0; }
+            Grid g = {.l = &l};
+            SIZED(m, g.bands, (l.h + BAND - 1) / BAND);
+            for (size_t i = 0; i < g.bands.n; i++) g.bands.p[i] = (Band){0};
+            share(l.h, BAND, threads, band, &g);
+            pictures(&l, of, &g, &o, out);
+            for (size_t i = 0; i < g.bands.n; i++) mem_close(&g.bands.p[i].mem);
+            if (first && !l.tiles && o.charts > 500 && l.tris.n / o.charts < 40) tell(m, out, "uv_pieces", false, F("%s%zu UV pieces for %zu triangles, %s of seams: each shows in the light and bleeds from far away", of, o.charts, l.tris.n, gauge_mm(m, o.seams)), "fewer and larger pieces, cut where nobody looks or where an edge is hard anyway", none, NULL);
+            if (l.maps[GAUGE_COLOR] && !l.maps[GAUGE_ROUGH] && !mat->clear) tell(m, out, "rough_none", false, F("%sno roughness picture: %.2g all over", of, (double)mat->rough), "one that has rubbed places smoother and hollows rougher", none, NULL);
+        }
+        // What is wrong with a stuff that is hardly there is told to who asks.
+        if (o.area < .02 * s->area) for (size_t i = told; i < out->n; i++) if (!out->p[i].error) out->p[i].quiet = true;
+        PUSH(m, all, o);
+    }
+    if (bare && bare == used) tell(m, out, "bare", false, "nothing is painted on it: no pictures and no colour at its points", "unwrap it and paint it, if it is to be more than a raw shape", none, NULL);
+    for (size_t i = 0; i < f->images.n; i++) mem_close(&u.own.p[i]);
+    return all;
+}
