@@ -1,5 +1,6 @@
 // Words of what is wrong, and small things body.c asks for that stand by themselves.
 #pragma once
+#include "rig/mount.h"
 #include "fig/body.h"
 #include "human/grow.h"
 /// Whether a name has a word in it, large letters or small.
@@ -13,4 +14,5 @@ Json fig_plain(Mem *m, const char *name);                                    // 
 void fig_girth(Mem *m, Figure *f, bool wide);
 bool fig_holds_on(Mem *m, Figure *f, const RFigureRecipe *r, const FigNeeds *n, RSpan *at, const char **why);       // holds::add_to
 /// A place of a recipe on a figure at rest, its bones where `g` says.
+PlaceAsk fig_places(Mem *m, const Figure *f, NearAsk near);                 // for who asks for places on its bones as they stand
 bool fig_spot(Mem *m, const Figure *f, Pose g, NearAsk near, const RSpot *s, V3 *out, const char **why);

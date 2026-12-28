@@ -264,7 +264,12 @@ pub fn places(f: &Figure, r: &mut Rng, times: usize) -> usize {
         let x = plate::place(f, &g, &s);
         let (mut out, mut why) = ([0f32; 3], null());
         let ok = unsafe { plate_place(m, &cf, cg, k.text(&s), &ask, 1, &mut out, &mut why) };
-        match x { Ok(p) => { assert!(ok, "{s}: {}", text(why)); assert_eq!(b3(p), b3(out), "{s}"); right += 1 } Err(e) => { assert!(!ok, "{s}: only the Rust says {e}"); assert_eq!(e.split("; did you mean").next().unwrap(), text(why), "{s}") } }
+        match x { Ok(p) => { assert!(ok, "{s}: {}", text(why)); assert_eq!(b3(p), b3(out), "{s}"); right += 1 } Err(e) => {
+            assert!(!ok, "{s}: only the Rust says {e}");
+            // Round a bone it is `look` that answers, here the Rust's, with the name that is nearest; the C's own words are without it.
+            let e = if s.contains('@') { &e[..] } else { e.split("; did you mean").next().unwrap() };
+            assert_eq!(e, text(why), "{s}")
+        } }
     }
     println!("{right} of {times} places are right");
     times
@@ -374,6 +379,7 @@ pub fn laps(what: &str, f: &Figure, r: &mut Rng, times: &mut [f64; 2]) -> usize 
     lap::swung(f).onto(&mut a);
     for l in unsafe { lap_swung(m, &cf, threads()) }.get() { n += poses(&format!("{what}: laid"), &a.clips[l.clip].frames, &l.frames); a.clips[l.clip].frames = f.clips[l.clip].frames.clone() }
     for (a, b) in a.clips.iter().zip(&f.clips) { assert!(a.frames.iter().flatten().zip(b.frames.iter().flatten()).all(|(a, b)| bits(&trs(a)) == bits(&trs(b))), "{what}: only the Rust lays {}", a.name) }
+    super::swings::stays(what, f, &cf);
     n
 }
 extern "C" fn flexed(of: *mut c_void, _: M, _: F, shapes: *mut List<CMorph>, amounts: *mut List<List<List<f32>>>) {

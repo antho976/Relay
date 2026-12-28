@@ -28,7 +28,7 @@ pub struct Body {
 }
 #[repr(C)] pub struct CModel { name: Name, pub mesh: c::CMesh, pub mats: List<Name>, pub named: List<Name>, parts: List<Name>, pub joints: List<Name>, clips: List<CClip>, pub thing: bool, poses: bool, pub of: P, pub body: *const Body }
 #[repr(C)] struct CGiven { model: *const CModel, combed: *const CModel, mats: List<c::Material>, ask: CThing, put: [[f64; 4]; 3], beside: bool, carried: P, place: Option<extern "C" fn(P, f32) -> [[f64; 4]; 3]>, many: List<c::Twin> }
-#[repr(C)] struct Kit { star: *mut c_void, tables: P, keep: P, threads: u32, stop: P, stop_of: P }
+#[repr(C)] struct Kit { star: *mut c_void, tables: P, keep: P, threads: u32, stop: P, stop_of: P, shelf: P }
 #[repr(C)] #[derive(Clone, Copy)] pub struct CTook { m: S, rest: [u64; 40] }
 #[repr(C)] struct CDrawn { print: c::Print, has_glow: bool, has_relief: bool, glow: c::Print, relief: c::Relief, sheet: P, film: List<c::Print>, report: P, took: CTook }
 #[repr(C)] struct JsonOut { m: S, to: List<u8>, pretty: bool, first: bool, keyed: bool, deep: u32 }
@@ -102,21 +102,38 @@ fn model(g: &Given, f: &std::sync::Arc<relay_art::rig::Figure>, k: &mut Keep) ->
 pub static SAME: AtomicUsize = AtomicUsize::new(0);
 pub static NOW: Mutex<String> = Mutex::new(String::new());
 pub static TOOK: Mutex<[f64; 2]> = Mutex::new([0.; 2]);
+/// Asked for of the graphics card, by both: `CARD=1 c/against.sh draw`.
+pub fn by_card() -> bool { std::env::var("CARD").is_ok() }
+pub static ODD: AtomicUsize = AtomicUsize::new(0);
+/// Pictures of the card's, and of the processor's.
+pub static WHO: [AtomicUsize; 2] = [AtomicUsize::new(0), AtomicUsize::new(0)];
 fn told(m: S, d: P) -> Value { unsafe { let mut o: JsonOut = std::mem::zeroed(); (o.m, o.first) = (m, true); stuff_doc_put(&mut o, d); serde_json::from_slice(o.to.get()).unwrap() } }
 fn print(what: &str, a: &relay_art::render::shoot::Print, b: &c::Print) {
     assert_eq!(a.size, b.size, "{what}: its size");
     let off = a.px.iter().zip(b.px.get()).filter(|(a, b)| a.map(f32::to_bits) != b.map(f32::to_bits)).count();
+    // By the card a shadow's share and a relief have other last bits now and then, as the Rust's own have (PLAN.md, gpu).
+    if off > 0 && by_card() {
+        let most = a.px.iter().zip(b.px.get()).flat_map(|(a, b)| (0..4).map(move |i| (a[i] - b[i]).abs())).fold(0., f32::max);
+        if most <= 1e-5 { ODD.fetch_add(1, Relaxed); println!("{what}: {off} of {} pixels apart by at most {most:e}", a.px.len()); return }
+    }
     if off > 0 { let i = a.px.iter().zip(b.px.get()).position(|(a, b)| a.map(f32::to_bits) != b.map(f32::to_bits)).unwrap(); panic!("{what}: {off} of {} pixels, the first {}, {}: {:?} and {:?}", a.px.len(), i % a.size[0], i / a.size[0], a.px[i], b.px.get()[i]) }
     SAME.fetch_add(a.px.len() * 4, Relaxed);
 }
 fn texts(what: &str, mut a: Value, mut b: Value) {
     // A clock's, and the memory each has.
-    for k in ["render_ms", "scene_mb", "drawn_by"] { for v in [&mut a, &mut b] { if let Some(x) = v.get_mut(k) { *x = Value::Null } } }
+    let who = a["drawn_by"].as_str().unwrap_or("").to_string();
+    if by_card() && !who.is_empty() { WHO[usize::from(who.starts_with("processor"))].fetch_add(1, Relaxed); if who != "graphics card" { println!("{what}: {who}") } }
+    for k in ["render_ms", "scene_mb", if by_card() { "" } else { "drawn_by" }] { for v in [&mut a, &mut b] { if let Some(x) = v.get_mut(k) { *x = Value::Null } } }
     let (a, b) = (a.to_string(), b.to_string());
     if a != b { let i = a.bytes().zip(b.bytes()).position(|p| p.0 != p.1).unwrap_or(a.len().min(b.len())); let mut i = i.saturating_sub(80); while !a.is_char_boundary(i) || !b.is_char_boundary(i) { i -= 1 } panic!("{what}: told otherwise\n  Rust ..{}\n  C    ..{}", a[i..].chars().take(300).collect::<String>(), b[i..].chars().take(300).collect::<String>()) }
 }
 pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floor: Option<Material>) -> Result<Drawn, String> {
     let what = NOW.lock().unwrap().clone();
+    // Fine tiles, covers and water are the Rust's own here, which the C asks by a call and cannot open for the card: by it both draw without
+    // them. Never leave this out: the C would read them as its own, and nonsense would go to a real card. (c/service/beside.sh card has them.)
+    let bare = |m: &Material| { let mut m = m.clone(); if by_card() { (m.grain, m.cover, m.water) = (None, None, None) } m };
+    let given: Vec<Given> = given.iter().map(|g| Given { mats: g.mats.iter().map(bare).collect(), ..g.clone() }).collect();
+    let (given, floor) = (&given[..], floor.as_ref().map(bare));
     let (mut mem, mut k) = (Mem::new(), Keep::default());
     let mm: S = &mut *mem;
     let g: Vec<CGiven> = given.iter().map(|g| {
@@ -133,14 +150,23 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
     let mut why: *const c_char = std::ptr::null();
     let t = std::time::Instant::now();
     let good = unsafe {
-        let kit = Kit { star: star_open(mm, std::ptr::null()), tables: (tables() as *const c::Tables).cast(), keep: std::ptr::null(), threads, stop: std::ptr::null(), stop_of: std::ptr::null() };
+        let kit = Kit { star: star_open(mm, std::ptr::null()), tables: (tables() as *const c::Tables).cast(), keep: std::ptr::null(), threads, stop: std::ptr::null(), stop_of: std::ptr::null(), shelf: std::ptr::null() };
         draw_ask(mm, &kit, g.as_ptr(), g.len(), f.as_ptr(), f.len(), &a, w.as_ref().map_or(std::ptr::null(), |w| w), fl.as_ref().map_or(std::ptr::null(), |w| w), &mut out, &mut why)
     };
     TOOK.lock().unwrap()[1] += t.elapsed().as_secs_f64();
     HELD.lock().unwrap().clear();
     let t = std::time::Instant::now();
+    let (lit, floor2) = (world.is_some(), floor.clone());
     let r = draw::draw(given, fx, ask, world, floor);
     TOOK.lock().unwrap()[0] += t.elapsed().as_secs_f64();
+    // OFTEN=<n>: the Rust so many times more, to see whether it is steady itself.
+    if let (Ok(r), Ok(n), false) = (&r, std::env::var("OFTEN"), lit) {
+        for _ in 0..n.parse::<usize>().unwrap() {
+            let q = draw::draw(given, fx, ask, None, floor2.clone()).unwrap();
+            let d = |b: &[[f32; 4]]| { let v: Vec<f32> = r.print.px.iter().zip(b).flat_map(|(a, b)| (0..4).map(move |i| (a[i] - b[i]).abs())).filter(|d| *d != 0.).collect(); (v.len(), v.iter().fold(0f32, |a, b| a.max(*b))) };
+            println!("{what}: the Rust once more: {:?} apart; from the C it is {:?}", d(&q.print.px), { let v: Vec<f32> = q.print.px.iter().zip(out.print.px.get()).flat_map(|(a, b)| (0..4).map(move |i| (a[i] - b[i]).abs())).filter(|d| *d != 0.).collect(); (v.len(), v.iter().fold(0f32, |a, b| a.max(*b))) });
+        }
+    }
     match &r {
         Err(e) => { assert!(!good, "{what}: only the Rust says {e}"); assert_eq!(e, unsafe { CStr::from_ptr(why) }.to_str().unwrap(), "{what}"); SAME.fetch_add(4, Relaxed); }
         Ok(r) => {

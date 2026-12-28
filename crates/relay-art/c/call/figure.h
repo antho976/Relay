@@ -50,6 +50,8 @@ typedef struct { CallLooked *p; size_t n, cap; } CallLookeds;
 typedef struct { Mem *m; NearAsk near; const char *why; } CallRead;
 bool call_line_place(CallRead *r, const RBoneRecipes *bones, Text said, uint32_t deep, CallLine *out);
 bool call_line_look(CallRead *r, const RBoneRecipes *bones, Text said, RReal6 *out);
+/// `says`: a place on the skin as a recipe says it, `spine_04:.42@21.5`. False: there is no telling.
+bool call_line_says(CallRead *r, const RBoneRecipes *bones, const char *name, D3 p, const char **out);
 PlaceAsk call_line_ask(CallRead *r, const RBoneRecipes *bones);             // for who asks for places on these bones
 bool call_line_at(Star *s, const RBoneRecipes *bones, Text said, CallLine *out);           // the same, a mistake told. False: told
 void call_line_through(Mem *m, const CallCorner *p, size_t n, CallLooked *out);

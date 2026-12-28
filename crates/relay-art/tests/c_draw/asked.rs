@@ -17,7 +17,7 @@ impl Room {
         Room(d, crate::service::Service(relay_art::service::Service::new(Default::default())))
     }
     pub fn ask(&self, more: Value) -> Result<Value, Value> {
-        let mut v = json!({"path": "a.star", "size": 40, "samples": 4, "seconds": 600, "fresh": true, "gpu": false});
+        let mut v = json!({"path": "a.star", "size": 40, "samples": 4, "seconds": 600, "fresh": true, "gpu": crate::held::by_card()});
         v.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
         *NOW.lock().unwrap() = more.to_string();
         // By its own name: the Service this one stands before has a `render` too, whose pictures nobody here sees.
@@ -39,7 +39,15 @@ fn all(name: &str, asks: Vec<Value>) {
         if t.elapsed().as_secs() > 8 { println!("{what}: {:.0?}", t.elapsed()) }
     }
     println!("{name}: {drawn} asks drawn alike, {refused} refused, {} numbers; seconds, the Rust and the C {:.1?}", SAME.load(Relaxed) - from, std::mem::take(&mut *TOOK.lock().unwrap()));
+    if crate::held::by_card() { let [a, b] = &crate::held::WHO; println!("{name}: so far {} by the card, {} by the processor, {} with other last bits", a.load(Relaxed), b.load(Relaxed), crate::held::ODD.load(Relaxed)) }
     assert!(drawn > 0);
+}
+/// Hair and fur on what has it, still and as it moves; each hair for itself, which no card draws.
+pub fn hairs() {
+    let of = |r: &str, f: &str| json!({"path": format!("{r}.star"), "of": f, "size": [48, 64], "samples": 3, "draft": true});
+    let with = |mut a: Value, more: Value| { a.as_object_mut().unwrap().extend(more.as_object().unwrap().clone()); a };
+    all("hairs", vec![of("saint", "SK_Saint"), with(of("saint", "SK_Saint"), json!({"of": {"of": "SK_Saint", "clip": "Stand", "time": 1.6}, "shutter": 0.5, "light": "hero"})), with(of("saint", "SK_Saint"), json!({"exact": true})),
+        with(of("saint", "SK_Saint"), json!({"camera": {"on": "head", "near": 0.4}, "floor": "shadow", "meter": 0.5}))]);
 }
 
 pub const THINGS: &str = r##"

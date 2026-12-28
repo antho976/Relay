@@ -24,7 +24,7 @@ typedef struct { int clip; float time, off; } DrawPose;
 typedef struct { bool varied; float cm, wide; size_t roots; } DrawGroom;
 /// Asked from many threads. Places are the figure's own, before it is put anywhere.
 typedef struct {
-    bool (*mesh)(const void *of, Mem *m, DrawPose at, Mesh *out);
+    bool (*mesh)(const void *of, Mem *m, DrawPose at, Mesh *out);                                        // NULL: it only stands, and is none of c/shown's
     bool (*joint)(const void *of, Text name, uint32_t *which);                                           // whether it has that bone
     V3 (*bone)(const void *of, DrawPose at, uint32_t which);
     bool (*mount)(const void *of, DrawPose at, Text name, uint32_t which, V3 *out, Mem *m, const char **why);   // a place on it as a recipe says one: `head+0,.1,.12`
@@ -62,6 +62,7 @@ typedef struct {
     const PlumeKeep *keep;       // of smoke that was made before; or NULL
     unsigned threads;
     Stop stop;
+    void *shelf;                 // the GrainShelf that fine tiles are of, for the graphics card; or NULL
 } DrawKit;
 LIST(Print, Prints);
 typedef struct {

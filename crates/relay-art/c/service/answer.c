@@ -1,11 +1,12 @@
 // One request answered: src/service.rs, `handle` and `answer`. Who may ask, what is asked, and which part answers.
 #include "service/in.h"
+#include "gpu/gpu.h"
 #include <malloc.h>
 #include <unistd.h>
 
 static const struct { const char *op; Tree *(*by)(Duty *a); } CALLS[] = {
     {"build", duty_do_build}, {"check", duty_do_check}, {"query", duty_do_query}, {"where", duty_do_where}, {"view", duty_do_view}, {"export", duty_do_export}, {"diff", duty_do_diff}, {"rig", duty_do_rig}, {"film", duty_do_film}, {"convert", duty_do_convert}, {"render", duty_do_render},
-    {"effect", duty_do_effect}, {"grain", duty_do_grain}, {"match", duty_do_match}, {"trace", duty_do_later}, {"review", duty_do_review}, {"brief", duty_do_brief}, {"snap", duty_do_snap}, {"show", duty_do_show},
+    {"effect", duty_do_effect}, {"grain", duty_do_grain}, {"match", duty_do_match}, {"trace", duty_do_trace}, {"review", duty_do_review}, {"brief", duty_do_brief}, {"snap", duty_do_snap}, {"show", duty_do_show},
 };
 
 Service *service_open(const ServiceSet *set) {
@@ -15,7 +16,8 @@ Service *service_open(const ServiceSet *set) {
     Service *s = mem_grow(&said, NULL, &cap, 1, sizeof *s);
     *s = (Service){.threads = set->threads, .worker = set->worker, .keep = set->keep ? set->keep : (size_t)256 << 20, .started = service_clock(), .left = set->left ? set->left : make_left};
     if (set->shelf) s->shelf = jot_word_of(&said, jot_t(set->shelf));
-    if (pthread_mutex_init(&s->lock, NULL) || pthread_cond_init(&s->ended, NULL) || pthread_mutex_init(&s->kept_lock, NULL) || pthread_mutex_init(&s->records, NULL) || pthread_mutex_init(&s->shows, NULL)) give_up("no lock to be had");
+    if (pthread_mutex_init(&s->lock, NULL) || pthread_cond_init(&s->ended, NULL) || pthread_mutex_init(&s->kept_lock, NULL) || pthread_mutex_init(&s->rests, NULL) || pthread_mutex_init(&s->records, NULL) || pthread_mutex_init(&s->shows, NULL)) give_up("no lock to be had");
+    if (s->shelf) gpu_keep_in(jot_fmt(&said, "%s/gpu", s->shelf));
     s->said = said;
     return s;
 }
@@ -25,6 +27,7 @@ void service_close(Service *s) {
     pthread_mutex_destroy(&s->lock);
     pthread_cond_destroy(&s->ended);
     pthread_mutex_destroy(&s->kept_lock);
+    pthread_mutex_destroy(&s->rests);
     pthread_mutex_destroy(&s->records);
     pthread_mutex_destroy(&s->shows);
     Mem said = s->said;                     // it stands in that itself
@@ -108,7 +111,8 @@ static Tree *work(Duty *a, const char *op) {
     unsigned threads = service_threads(a->s);
     a->tool = take(a->s, threads);
     Tree *v = CALLS[i].by(a);
-    if (v && (!strcmp(op, "build") || !strcmp(op, "export"))) duty_do_shown_again(a, v);
+    if (v && (!strcmp(op, "build") || !strcmp(op, "export") || !strcmp(op, "convert"))) duty_do_shown_again(a, v);
+    duty_over(a);
     give(a->s, a->tool, threads);
     a->tool = NULL;
     return v;

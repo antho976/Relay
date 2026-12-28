@@ -74,7 +74,7 @@ static bool based(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, 
     if (!is) return told(at, b->span, why, rig_words(m, "%s was not read", fig_word(m, b->path)));
     *f = *is;
     f->mesh = fig_lent(m, &is->mesh);
-    if (b->turn != 0. || b->scale != 1.) *f = fig_turned(m, is, (float)b->turn, (float)b->scale);
+    if (b->turn != 0. || b->scale != 1.) *f = judge_turned(m, is, (float)b->turn, (float)b->scale);
     if (!b->clips) f->clips = (Clips){0};
     for (size_t i = 0; i < b->drop.n; i++) {
         size_t s = 0; const char *all = "";

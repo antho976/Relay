@@ -211,12 +211,6 @@ bool duty_make(Duty *a, const char *rel, const Words *only, Made *out) {
     if (!built_make(a->tool, a->m, &out->r, a->root, only->p, only->n, &how, &out->ones, &w)) { a->wrong = duty_told(a->m, rel, &w); return false; }
     return !unknown(a, out->r.recipe, only);
 }
-bool duty_later_in(Duty *a, const Made *of, const Words *only, bool level) {
-    const RRecipe *r = of->r.recipe;
-    for (size_t i = 0; i < r->figures.n; i++) if (!only || !only->n || duty_among(only, jot_word_of(a->m, r->figures.p[i].name))) { duty_do_not_yet(a, "figures"); return true; }
-    if (level && (r->falls.n || r->place)) { duty_do_not_yet(a, r->falls.n ? "physics" : "places"); return true; }
-    return false;
-}
 
 // ---- pictures
 bool duty_tile(Duty *a, const RTile *t, Maps *out, bool *cached) {

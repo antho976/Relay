@@ -51,4 +51,5 @@ static Tree *moved(Duty *a, Tree *(*by)(FigureCall *k)) {
 }
 Tree *duty_do_rig(Duty *a) { return moved(a, service_rig); }
 Tree *duty_film_figure(Duty *a) { return moved(a, service_film); }
+Tree *duty_do_trace(Duty *a) { return moved(a, service_trace); }
 Tree *duty_do_convert(Duty *a) { return moved(a, service_convert); }

@@ -83,7 +83,9 @@ bool fig_hair(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, Figu
     for (size_t i = 0; i < grown.n; i++) PUSH(m, f->grooms, grown.p[i]);
     bool swings = false;
     for (size_t i = 0; i < f->grooms.n; i++) swings |= groom_swings(f->grooms.p[i]);
-    if (swings && f->clips.n) {
+    // In a draft it hangs still, and there are no strips of it: its strands are drawn.
+    const bool draft = r->draft == DRAFT_IS;
+    if (swings && f->clips.n && !draft) {
         // What hangs of it goes by bones of its own in every clip.
         GroomFall by = {n, fall}; GroomSwayed s;
         *at = r->span;
@@ -94,7 +96,7 @@ bool fig_hair(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, Figu
     }
     *h = (struct FigHair){0};
     *tris = 0;
-    if (f->grooms.n) {
+    if (f->grooms.n && !draft) {
         GroomCardsWith by = {n, fewer, n->threads}; Reals none = {0};
         h->of = groom_cards_all(m, fig_word(m, r->name), f, f->grooms, r->done ? r->done->lods : none, r->done ? r->done->tris : (RU32Opt){0}, &by);
         for (size_t i = 0; i < h->of.n; i++) if (h->of.p[i].lods.n) *tris += h->of.p[i].lods.p[0].tris.n;
@@ -104,7 +106,7 @@ bool fig_hair(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, Figu
 }
 void fig_hair_onto(Mem *m, const struct FigHair *h, Figure *f, Figure *lods, size_t many, FigMaps *maps) {
     for (size_t i = 0; i < h->of.n; i++) {
-        const GroomCards *c = &h->of.p[i]; FigMap k = {.material = c->mat, .within = true};
+        const GroomCards *c = &h->of.p[i]; FigMap k = {.material = c->mat, .size = c->size, .within = true, .drawings = c->drawings};
         groom_cards_onto(m, c, f, lods, many);
         for (size_t j = 0; j < c->files.n; j++) SPOT(k.file, c->files.p[j].is) = c->files.p[j].png;
         PUSH(m, *maps, k);

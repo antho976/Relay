@@ -36,6 +36,7 @@ void jot_set(Mem *m, Tree *to, const char *key, Tree *is);
 void jot_set_text(Mem *m, Tree *to, Text key, Tree *is);
 void jot_push(Mem *m, Tree *to, Tree *is);
 void jot_drop(Tree *of, const char *key);      // what follows moves up
+void jot_out(Tree *of, const char *key);       // the last comes into its place, as serde_json's `remove` has it
 /// What is under a key, or at a place; a null where there is nothing. Never NULL.
 const Tree *jot_get(const Tree *of, const char *key);
 const Tree *jot_get_text(const Tree *of, Text key);

@@ -41,3 +41,6 @@ bool fig_grafts(Mem *m, Figure *f, const RFigureRecipe *r, const FigNeeds *n, RS
     if (graft_faces(&r->grafts)) a.face = fig_seen(m, r, n, f);
     return graft_add(m, f, &a, at, why);
 }
+PlaceAsk fig_places(Mem *m, const Figure *f, NearAsk near) {
+    return call_line_ask(KEPT(m, CallRead, ((CallRead){m, near, NULL})), KEPT(m, RBoneRecipes, fig_bones(m, f, rig_stands(m, f))));
+}

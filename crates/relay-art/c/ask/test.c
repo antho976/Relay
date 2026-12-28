@@ -3,17 +3,26 @@
 //   test files <n>    n .glb files spoilt at random: read, or refused with a reason
 //   test jpegs <n>    n JPEG files, most of them spoilt: read, or refused with a reason
 //   test calls <n>    n whole asks of a small recipe, some spoilt, with one thread and with three: the same files, the same words
+//   test read <n>    .glb files made by hand, some with n nodes, and pictures of recipes whose models and tiles are put for others
+//   test card <n>     the asks above that are a picture, each n times by a graphics card that is not there (gpu/fake.h): drawn, going wrong at
+//                     one of its calls and then drawn by the processor as if there were none, stopped in the middle, kept, and two at once
+// The real card is asked for nothing here.
 // run: words 6000
 // run: files 1500
 // run: jpegs 6000
 // run: calls 14
+// run: card 6
+// run: read 3000
 // threads: calls 8
+// threads: card 1
 #include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include "ask/call.h"
 #include "ask/thing.h"
+#include "gpu/fake.h"
 #include "view/folder.h"
 
 #define SAY(...) do { printf(__VA_ARGS__); exit(1); } while (0)
@@ -186,7 +195,7 @@ static uint64_t folder(const char *path, bool gone) {
     if (gone) rmdir(path);
     return h;
 }
-static uint64_t call(const char *root, unsigned threads, const Bytes *ask, size_t which, bool *good) {
+static uint64_t asked_(const char *root, unsigned threads, const Bytes *ask, size_t which, bool *good) {
     Mem m;
     mem_open(&m);
     Maker k = maker(threads);
@@ -224,7 +233,7 @@ static int calls(int n) {
         const char *big = "99999999999";
         bool one, two;
         if (i >= MANY && (memmem(b.p, b.n, big, strlen(big)) || memmem(b.p, b.n, "1e300", 5))) { mem_close(&m); continue; }
-        uint64_t x = call(dir[0], 1, &b, which, &one), y = call(dir[1], 3, &b, which, &two);
+        uint64_t x = asked_(dir[0], 1, &b, which, &one), y = asked_(dir[1], 3, &b, which, &two);
         if (x != y || one != two) SAY("three threads say another thing of %.*s\n", (int)b.n, (const char *)b.p);
         good += one;
         h = (h ^ x) * 1099511628211u;
@@ -237,8 +246,218 @@ static int calls(int n) {
     printf("%d of %d asks answered, %016llx %016llx\n", good, n, (unsigned long long)h, (unsigned long long)a);
     return 0;
 }
+
+// ---- files that are read, and pictures of what they had in them
+static void filed(const char *dir, const char *name, const void *p, size_t n) {
+    char at[64];
+    if (snprintf(at, sizeof at, "%s/%s", dir, name) >= (int)sizeof at) SAY("no room for a name\n");
+    FILE *f = fopen(at, "wb");
+    if (!f || fwrite(p, 1, n, f) != n || fclose(f)) SAY("no file to be had\n");
+}
+/// One triangle `size` large, of material `mat` of one, on whichever `nodes` have mesh 0.
+static void model(const char *dir, const char *name, const char *nodes, const char *top, float size, int mat) {
+    Mem m;
+    mem_open(&m);
+    const float at[9] = {0, 0, 0, size, 0, 0, 0, size, 0};
+    const char *j = ask_say(&m, "{\"asset\":{\"version\":\"2.0\"},\"scene\":0,\"scenes\":[{\"nodes\":[%s]}],\"nodes\":[%s],\"materials\":[{\"name\":\"One\"}],"
+        "\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0},\"material\":%d}]}],\"accessors\":[{\"bufferView\":0,\"componentType\":5126,\"count\":3,\"type\":\"VEC3\"}],"
+        "\"bufferViews\":[{\"buffer\":0,\"byteLength\":36}],\"buffers\":[{\"byteLength\":36}]}", top, nodes, mat);
+    while (strlen(j) % 4) j = ask_say(&m, "%s ", j);
+    const uint32_t n = (uint32_t)strlen(j), head[5] = {0x46546c67, 2, 28 + n + 36, n, 0x4e4f534a}, bin[2] = {36, 0x004e4942};
+    Bytes b = {0};
+    bytes_put(&m, &b, head, sizeof head);
+    bytes_put(&m, &b, j, n);
+    bytes_put(&m, &b, bin, sizeof bin);
+    bytes_put(&m, &b, at, sizeof at);
+    filed(dir, name, b.p, b.n);
+    mem_close(&m);
+}
+/// The plain maker knows no folder to read a model from: what is of a file is here the file itself.
+static const char *read_from;
+static AskMaker plain;
+static bool as_filed(void *of, Mem *m, const RAssetRecipe *a, const char *name, uint32_t quick, Bytes *glb, Mesh *own, AskWrong *wrong) {
+    const char *why;
+    if (strcmp(name, "SM_Read")) return plain.asset(of, m, a, name, quick, glb, own, wrong);
+    if (!folder_read(m, read_from, "m.glb", glb, &why)) SAY("%s\n", why);
+    return true;
+}
+/// Whether it was drawn, and what: `why` is what it has to say when it is not. The picture as a number; 0 for none.
+static uint64_t pictured(const char *dir, const char *ask, const char *out, const char *why) {
+    Mem m;
+    mem_open(&m);
+    Maker k = maker(2);
+    plain = k.maker;
+    read_from = dir;
+    k.maker.asset = as_filed;
+    AskTool t = {.root = dir, .maker = &k.maker, .threads = 2};
+    Json j;
+    JsonWrong w;
+    uint64_t h = 0;
+    if (!json_read(&m, (const uint8_t *)ask, strlen(ask), &j, &w)) SAY("%s: no JSON\n", ask);
+    Doc *d = ask_render(&m, &t, &j);
+    const Doc *said = stuff_doc_get(stuff_doc_get(d, "error"), "message");
+    if (said ? !why || !memmem(said->text, said->n, why, strlen(why)) : why != NULL) SAY("%s: %.*s\n", ask, said ? (int)said->n : 5, said ? said->text : "drawn");
+    if (!said) {
+        Bytes b;
+        const char *no;
+        if (!folder_read(&m, dir, ask_say(&m, ".relay-art/renders/%s.png", out), &b, &no)) SAY("%s: %s\n", ask, no);
+        h = hashed(1, b.p, b.n);
+    }
+    make_close(k.t);
+    mem_close(&m);
+    return h;
+}
+static int read_(int n) {
+    char dir[] = "/tmp/art-ask-XXXXXX";
+    if (!mkdtemp(dir)) SAY("no folder to be had\n");
+    model(dir, "good.glb", "{\"mesh\":0}", "0", 1.f, 0);
+    model(dir, "other.glb", "{\"mesh\":0}", "0", 1.f, 7);
+    model(dir, "ring.glb", "{\"children\":[1,2]},{\"mesh\":0},{\"children\":[1]},{\"children\":[4]},{\"children\":[3]}", "0", 1.f, 0);
+    model(dir, "none.glb", "{}", "0", 1.f, 0);
+#define OF(F) "{\"path\":\"" F "\",\"size\":16,\"samples\":1}"
+    pictured(dir, OF("good.glb"), "good", NULL);
+    pictured(dir, OF("other.glb"), "other", NULL);
+    pictured(dir, OF("ring.glb"), "ring", "its nodes hang in a ring");
+    pictured(dir, OF("none.glb"), "none", "nothing in the picture is seen");
+    // As many nodes, all of one name; and as many, each on the one before. Either took half a minute.
+    Mem m;
+    mem_open(&m);
+    Bytes same = {0}, chain = {0}, top = {0};
+    for (int i = 0; i < n; i++) {
+        const char *a = ask_say(&m, "%s{\"name\":\"A\",\"mesh\":0}", i ? "," : ""), *t = ask_say(&m, "%s%d", i ? "," : "", i);
+        const char *b = i < n - 1 ? ask_say(&m, "%s{\"mesh\":0,\"children\":[%d]}", i ? "," : "", i + 1) : ",{\"mesh\":0}";
+        bytes_put(&m, &same, a, strlen(a)); bytes_put(&m, &chain, b, strlen(b)); bytes_put(&m, &top, t, strlen(t));
+    }
+    bytes_put(&m, &same, "", 1); bytes_put(&m, &chain, "", 1); bytes_put(&m, &top, "", 1);
+    model(dir, "same.glb", (const char *)same.p, (const char *)top.p, 1.f, 0);
+    model(dir, "chain.glb", (const char *)chain.p, "0", 1.f, 0);
+    double from = shoot_now();
+    pictured(dir, OF("same.glb"), "same", NULL);
+    pictured(dir, OF("chain.glb"), "chain", NULL);
+    double took = shoot_now() - from;
+    mem_close(&m);
+    if (took > 60.) SAY("%.0f s for two pictures of %d nodes\n", took, n);
+    // A recipe that is as it was, of a model that is not.
+    static const char FILED[] = "a = Asset(\"SM_Read\")\na.add(solid.file(\"m.glb\"), \"Clay\")\na.done()\n";
+    static const char READ[] = "{\"path\":\"f.star\",\"of\":\"SM_Read\",\"size\":16,\"samples\":1,\"camera\":{\"from\":[2,-2,2],\"to\":[0,0,0]}}";
+    filed(dir, "f.star", FILED, sizeof FILED - 1);
+    model(dir, "m.glb", "{\"mesh\":0}", "0", 1.f, 0);
+    const uint64_t small = pictured(dir, READ, "SM_Read", NULL);
+    model(dir, "m.glb", "{\"mesh\":0}", "0", 2.f, 0);
+    if (small == pictured(dir, READ, "SM_Read", NULL)) SAY("a model was put for another, and the picture is of the one before\n");
+    // Two recipes of one picture, each with a tile of one name.
+    static const char TILED[] = "tex.tile(\"T_Slab\", tex.like(\"%s\"), metres = 1, size = 64)\na = Asset(\"SM_Slab\")\na.add(solid.box((.3, .3, .3), at=(0, 0, .15)), \"Slab\")\na.done()\n";
+    static const char BOTH[] = "{\"path\":\"one.star\",\"of\":[{\"of\":\"one.star\",\"figure\":\"SM_Slab\"},{\"of\":\"two.star\",\"figure\":\"SM_Slab\",\"at\":[0.4,0,0]}],\"name\":\"both\",\"size\":24,\"samples\":1}";
+    uint64_t both[2];
+    for (int i = 0; i < 2; i++) {
+        char r[256];
+        snprintf(r, sizeof r, TILED, "stone");
+        filed(dir, "one.star", r, strlen(r));
+        snprintf(r, sizeof r, TILED, i ? "gold" : "stone");
+        filed(dir, "two.star", r, strlen(r));
+        both[i] = pictured(dir, BOTH, "both", NULL);
+    }
+    if (both[0] == both[1]) SAY("the second recipe's tile is drawn as the first's\n");
+    folder(dir, true);
+    printf("%d nodes, and models and tiles that were put for others\n", n);
+    return 0;
+}
+
+// ---- with a card
+/// So many times it is asked whether to stop until it is.
+typedef struct { pthread_mutex_t lock; long left; } Patience;
+static bool ends(void *of) { Patience *p = of; pthread_mutex_lock(&p->lock); bool is = p->left-- <= 0; pthread_mutex_unlock(&p->lock); return is; }
+typedef struct { const char *root; const char *ask; bool fresh, by_hand; Patience *stop; char who[300]; bool good, cached; uint64_t h; } Shown;
+static void *shown(void *of) {
+    Shown *o = of;
+    Mem m;
+    mem_open(&m);
+    Maker k = maker(2);
+    AskTool t = {.root = o->root, .maker = &k.maker, .threads = 2};
+    if (o->stop) t.stop = (Stop){ends, o->stop};
+    const char *ask = ask_say(&m, "{%s%.*s%s}", o->by_hand ? "\"gpu\":false," : "", (int)strlen(o->ask) - 2, o->ask + 1, o->fresh ? ",\"fresh\":true" : "");
+    Json j;
+    JsonWrong w;
+    if (!json_read(&m, ask, strlen(ask), &j, &w)) SAY("%s: %s\n", ask, w.why);
+    Doc *d = ask_render(&m, &t, &j);
+    o->good = !stuff_doc_is(stuff_doc_get(d, "ok"), JSON_FALSE);
+    const Doc *all = stuff_doc_get(d, "pictures"), *one = all ? all->of.p[0].is : d, *who = stuff_doc_get(one, "drawn_by");
+    // Of several the one that the card drew, if there is any.
+    for (size_t i = 0; all && i < all->of.n && who; i++) { const Doc *x = stuff_doc_get(all->of.p[i].is, "drawn_by"); if (x && x->n && x->text[0] == 'g') who = x; }
+    o->cached = stuff_doc_is(stuff_doc_get(one, "cached"), JSON_TRUE);
+    snprintf(o->who, sizeof o->who, "%.*s", who ? (int)who->n : 0, who ? who->text : "");
+    make_close(k.t);
+    mem_close(&m);
+    return NULL;
+}
+static bool begins(const char *a, const char *b) { return !strncmp(a, b, strlen(b)); }
+static void with_card(int n) {
+    enum { PICTURES = 9 };
+    static const VkResult how[3] = {VK_ERROR_OUT_OF_DEVICE_MEMORY, VK_ERROR_DEVICE_LOST, VK_TIMEOUT};
+    char dir[] = "/tmp/art-ask-XXXXXX", at[64];
+    uint32_t s = 21;
+    int wrong = 0, stopped = 0;
+    if (!mkdtemp(dir)) SAY("no folder to be had\n");
+    for (int i = 0; i < PICTURES; i++) {
+        snprintf(at, sizeof at, "%s/%d", dir, i);
+        char star[80];
+        if (mkdir(at, 0777) || snprintf(star, sizeof star, "%s/a.star", at) < 0) SAY("no folder to be had\n");
+        FILE *f = fopen(star, "wb");
+        if (!f || fwrite(RECIPE, 1, sizeof RECIPE - 1, f) != sizeof RECIPE - 1 || fclose(f)) SAY("no file to be had\n");
+        Shown a = {.root = at, .ask = ASKS[i], .fresh = true, .by_hand = true}, b = {.root = at, .ask = ASKS[i], .fresh = true};
+        open_fake(NOTHING, -1, VK_SUCCESS);
+        shown(&a);
+        const uint64_t plain = folder(at, false);
+        if (!a.good || strcmp(a.who, "processor") || fake.calls) SAY("%s: gpu=false is drawn by %s\n", ASKS[i], a.who);
+        // What the processor drew is good for one who did not ask for it, and the card's not for one who wants none.
+        a.fresh = a.by_hand = false; shown(&a);
+        if (!a.cached || strcmp(a.who, "processor")) SAY("%s: the processor's is not taken\n", ASKS[i]);
+        fake.want = 50;
+        shown(&b);
+        const long calls = fake.calls;
+        if (!b.good || strcmp(b.who, "graphics card")) SAY("%s: with a card it is drawn by %s\n", ASKS[i], b.who);
+        a.by_hand = false; shown(&a);
+        if (!a.cached || strcmp(a.who, "graphics card")) SAY("%s: the card's is not taken\n", ASKS[i]);
+        a.by_hand = true; shown(&a);
+        if (a.cached || strcmp(a.who, "processor") || folder(at, false) != plain) SAY("%s: the processor does not draw it anew\n", ASKS[i]);
+        nothing_left();
+        open_fake(NO_CARD, -1, VK_SUCCESS);
+        shown(&b);
+        if (!b.good || !begins(b.who, "processor: there is no graphics card") || folder(at, false) != plain) SAY("%s: with no card it is drawn by %s\n", ASKS[i], b.who);
+        nothing_left();
+        for (int k = 0; k < n; k++) {
+            open_fake(NOTHING, next(&s) % calls, how[k % 3]);
+            fake.want = 50;
+            shown(&b);
+            if (!b.good || (!begins(b.who, "graphics card") && !begins(b.who, "processor: "))) SAY("%s: a card that goes wrong: %s\n", ASKS[i], b.who);
+            if (begins(b.who, "processor: ") && ++wrong && folder(at, false) != plain) SAY("%s: the processor draws it otherwise after a card that went wrong\n", ASKS[i]);
+            nothing_left();
+            open_fake(NOTHING, -1, VK_SUCCESS);
+            fake.want = 50;
+            Patience p = {PTHREAD_MUTEX_INITIALIZER, next(&s) % 40};
+            Shown c = {.root = at, .ask = ASKS[i], .fresh = true, .stop = &p};
+            shown(&c);
+            stopped += !c.good;
+            nothing_left();
+        }
+        // Side by side, over one card.
+        open_fake(NOTHING, -1, VK_SUCCESS);
+        fake.want = 50;
+        pthread_t t[2];
+        Shown two[2] = {b, b};
+        for (int k = 0; k < 2; k++) { two[k].ask = ASKS[(i + k) % PICTURES]; if (pthread_create(&t[k], NULL, shown, &two[k])) SAY("no thread\n"); }
+        for (int k = 0; k < 2; k++) { pthread_join(t[k], NULL); if (!two[k].good || strcmp(two[k].who, "graphics card")) SAY("%s: beside another it is drawn by %s\n", two[k].ask, two[k].who); }
+        nothing_left();
+    }
+    folder(dir, true);
+    if (n > 3 && (!wrong || !stopped)) SAY("%d went wrong, %d were stopped\n", wrong, stopped);
+    if (getenv("SAY")) fprintf(stderr, "%d of %d went to the processor, %d were stopped\n", wrong, n * PICTURES, stopped);        // by how fast it went
+    printf("%d pictures: the card, one that goes wrong, none, and two at once\n", PICTURES);
+}
 int main(int argc, char **argv) {
     if (argc < 3) return 2;
     int n = atoi(argv[2]);
-    return !strcmp(argv[1], "words") ? words(n) : !strcmp(argv[1], "jpegs") ? jpegs(n) : !strcmp(argv[1], "files") ? files(n) : !strcmp(argv[1], "calls") ? calls(n) : 2;
+    if (!strcmp(argv[1], "card")) { unsetenv("RELAY_ART_GPU"); with_card(n); return 0; }
+    setenv("RELAY_ART_GPU", "0", 1);
+    return !strcmp(argv[1], "words") ? words(n) : !strcmp(argv[1], "jpegs") ? jpegs(n) : !strcmp(argv[1], "files") ? files(n) : !strcmp(argv[1], "calls") ? calls(n) : !strcmp(argv[1], "read") ? read_(n) : 2;
 }

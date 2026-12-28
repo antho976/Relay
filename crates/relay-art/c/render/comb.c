@@ -434,6 +434,7 @@ static bool combed(Mem *m, const SceneTables *tables, const Tress *tresses, size
 }
 bool hair_new(Mem *m, const SceneTables *tables, const Tress *tresses, size_t n, const Sheaf *sheaves, size_t many, bool exact, unsigned threads, Hair *h) { return combed(m, tables, tresses, n, sheaves, many, exact, threads, h, NULL); }
 bool hair_combs(Mem *m, const SceneTables *tables, const Tress *tresses, size_t n, const Sheaf *sheaves, size_t many, unsigned threads, Hair *h, HairParts *parts) { *parts = (HairParts){0}; return combed(m, tables, tresses, n, sheaves, many, false, threads, h, parts); }
+void hair_grown(Mem *m, Hair *h, HairParts parts, bool exact, unsigned threads) { h->exact = exact; tree(m, parts, threads, h); }
 void hair_named(const Strips *named, size_t many, size_t kinds, Material *mats, size_t n) {
     for (size_t i = 0; i < n; i++) if (mats[i].hair) {
         mats[i].strips.kind = HAIR_NONE;

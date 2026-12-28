@@ -9,7 +9,8 @@ o=$PWD/target/against/$part-$cc${CHECK:+-check}; mkdir -p "$o"
 f="-std=gnu11 -Wall -Wextra -Wconversion -Wno-sign-conversion -Werror ${O:--O3} -ffp-contract=off -fno-math-errno -fPIC -pthread -I. -isystem other/webp"
 [ -n "$CHECK" ] && { cc=clang; f="$f -O1 -g -fsanitize=address,undefined,float-cast-overflow -fno-sanitize-recover=all"; link="-Clinker=clang -Clink-arg=-fsanitize=address,undefined"; }
 cxx=clang++; [ "$cc" = gcc ] && cxx=g++          # the C++ others wrote, if there is any
-objs=$(cd c; ls */*.c | grep -vE '/(test|fuzz)' | ./kept.sh $cc $f | sort)
+# (pipefail: a file that does not build was once left out in silence.)
+objs=$(set -o pipefail; cd c; ls */*.c | grep -vE '/(test|fuzz)' | ./kept.sh $cc $f | sort)
 new=$(echo "$objs" | sha256sum); [ -e "$o/libart_c.a" ] && [ "$new" = "$(cat "$o/of" 2>/dev/null)" ] || {
   rm -f "$o/libart_c.a"; ar rcs "$o/libart_c.a" $objs $([ -x c/other/build.sh ] && c/other/build.sh $cxx ${O:--O3}); echo "$new" > "$o/of"; }
 # The words cargo itself used for a test beside the key, with this test and this C in place of its own.
@@ -21,6 +22,10 @@ new="$o/run"; if [ ! -e "$new" ] || [ -n "$(find "$here/tests/c_$part.rs" "$here
   export CARGO_MANIFEST_DIR=$here
   eval "$line -o $new --cap-lints allow -C debuginfo=0 -L native=$o -l static:+whole-archive=art_c -C link-arg=-lm $link" || exit 1
 fi
+# The card belongs to who works at this PC: only the part that is it asks for it.
+# `CARD=1 against.sh draw` has all its whole pictures drawn by it, one test at a time.
+[ $part = gpu ] || [ -n "$CARD" ] || export RELAY_ART_GPU=${RELAY_ART_GPU:-0}
+[ -n "$CARD" ] && export RUST_TEST_THREADS=1
 # Two tests at a time: each has its own threads, and all at once took more than 12 GB.
 export RUST_TEST_THREADS=${RUST_TEST_THREADS:-2}
 cd "$here"; export CARGO_MANIFEST_DIR=$here; exec "$new" "$@"

@@ -256,6 +256,8 @@ static void older_gone(Mem *m, const char *file) {
         if (newer >= 3) unlink(all.p[i].path);
     }
 }
+/// The folders a file lies in, made where they are not there.
+static void in_folder(char *path) { for (char *c = path + 1; *c; c++) if (*c == '/') { *c = 0; (void)mkdir(path, 0777); *c = '/'; } }
 void gpu_keep(const Vk *v, GpuPipes *p) {
     if (!p->new || !p->cache || !p->file.n || !vk_well(v)) return;
     p->new = false;
@@ -270,6 +272,7 @@ void gpu_keep(const Vk *v, GpuPipes *p) {
             GpuKey sum = gpu_key(b.p + 32, n, NULL, 0);
             memcpy(b.p, &sum, 32);
             older_gone(&own, (const char *)p->file.p);
+            in_folder((char *)p->file.p);
             // That it cannot be written costs the next run its seconds and no more.
             (void)file_save((const char *)p->file.p, b.p, n + 32, &w);
         }

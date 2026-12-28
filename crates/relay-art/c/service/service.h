@@ -54,6 +54,9 @@ void service_watch(Service *s);             // which connections are closed: to 
 bool service_stuck(Service *s);             // there are calls, nobody waits for any, and they had ten seconds to end
 /// Why the program ends, the first heard; and that it does: every call ends where it next asks.
 void service_because(Service *s, const char *why);
+/// The first thing of that end: no call goes on, the graphics card gets no more work, what it is at is waited for and it is let go of. How it was
+/// left. Whoever comes second waits for the first.
+const char *service_rest(Service *s);
 void service_over(Service *s, void (*tell)(void *of, int line, const Tree *answer), void *of);
 void service_leave_soon(Service *s);
 bool service_leaving(Service *s);

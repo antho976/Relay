@@ -26,7 +26,7 @@ static const char *opened(Mem *m, const Bytes *b, Tree **doc, const uint8_t **bi
     size_t long_ = word_at(b->p + 12), left;
     if (long_ > b->n - 20) return BAD "cut short";
     *doc = jot_read(m, (Text){(const char *)b->p + 20, long_}, &w);
-    if (!*doc) return jot_fmt(m, BAD "%s", w.why);
+    if (!*doc) return w.line ? jot_fmt(m, BAD "%s at line %zu column %zu", w.why, w.line, w.column) : jot_fmt(m, BAD "%s", w.why);
     if (b->n < 28 + long_) return NULL;
     left = b->n - 28 - long_;
     *n = word_at(b->p + 20 + long_);
@@ -93,6 +93,7 @@ const char *packed_add(Packed *to, const PackedPiece *p) {
     for (int i = 0; i < LISTS_; i++) first[i] = to->all[i]->n;
     bytes_put(m, &to->bin, bin, n);
     l = under(doc, "bufferViews");
+    for (size_t i = 0; i < many_of(l); i++) if (l->p[i].is->kind != JSON_OBJECT) return BAD "a part of its numbers is not said as one";
     for (size_t i = 0; i < many_of(l); i++) { Tree *v = l->p[i].is; jot_set(m, v, "byteOffset", number_(m, whole_of(jot_get(v, "byteOffset"), 0) + bytes)); jot_push(m, to->views, v); }
     l = under(doc, "accessors");
     for (size_t i = 0; i < many_of(l); i++) {

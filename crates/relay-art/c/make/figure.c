@@ -31,7 +31,11 @@ static void kitted(Ask *a, bool person) {
     if (person && !a->ground) { a->kit.ground = fig_ground(lore(a)); a->ground = true; }
 }
 static void taken(Mem *m, const Maps *x, FigMaps *out, unsigned threads) {
-    FigMap k = {.material = x->material, .size = x->size, .within = x->out == OUT_GLB || x->out == OUT_BOTH, .grained = x->grained, .metres = x->metres, .strength = x->strength};
+    size_t cap = 0;
+    Maps *made = mem_grow(m, NULL, &cap, 1, sizeof *made);
+    *made = *x;
+    made->others = (MapsList){0};
+    FigMap k = {.material = x->material, .size = x->size, .within = x->out == OUT_GLB || x->out == OUT_BOTH, .grained = x->grained, .metres = x->metres, .strength = x->strength, .made = made};
     static const PicIs is[FIG_KINDS] = {PIC_COLOR, PIC_NORMAL, PIC_ORM, PIC_GLOW, PIC_GRAIN};
     for (int i = 0; i < FIG_KINDS; i++) { const Bytes *b = sheet_pic(x, is[i]); if (b) k.file[i] = *b; }
     if (x->out != OUT_GLB) { const SheetFiles l = sheet_beside(m, x, false, grain_file, threads); for (size_t i = 0; i < l.n; i++) PUSH(m, k.beside, ((FigBeside){l.p[i].end, l.p[i].b})); }
@@ -195,6 +199,13 @@ Why make_hat(MakeNeeds *n, Mem *m, const RHat *h, unsigned threads, Mesh *out) {
 bool make_figure_of(MakeNeeds *needs, Mem *m, const RFigureRecipe *r, const FigWant *want, struct Figure *out, FigMaps *maps, FigNotes *unmade, MakeWrong *wrong) {
     RSpan at = {0}; const char *why = NULL;
     if (fig_whole(m, r, &needs->cloth->with, want, out, maps, unmade, &at, &why)) return true;
+    *wrong = (MakeWrong){at.line, at.col, make_say(m, "%s", why), NULL};
+    return false;
+}
+void make_figure_maps(Mem *m, const Maps *of, FigMaps *out, unsigned threads) { for (size_t i = 0; i <= of->others.n; i++) taken(m, i ? &of->others.p[i - 1] : of, out, threads); }
+bool make_figure_all(MakeNeeds *needs, Mem *m, const RFigureRecipe *r, const FigWant *want, FigAll *out, FigNotes *unmade, MakeWrong *wrong) {
+    RSpan at = {0}; const char *why = NULL;
+    if (fig_complete(m, r, &needs->cloth->with, want, out, unmade, &at, &why)) return true;
     *wrong = (MakeWrong){at.line, at.col, make_say(m, "%s", why), NULL};
     return false;
 }

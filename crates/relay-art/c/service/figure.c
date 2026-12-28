@@ -66,6 +66,10 @@ static const char *stem(Mem *m, const char *path) {
     return jot_word_of(m, (Text){name, dot && dot != name ? (size_t)(dot - name) : strlen(name)});
 }
 bool service_figure(FigureCall *k, const char *rel, const char *name, const FigWant *want, Figure *out, FigMaps *maps, FigNotes *unmade) {
+    FigMaps no_maps;
+    FigNotes none;
+    if (!maps) maps = &no_maps;
+    if (!unmade) unmade = &none;
     *maps = (FigMaps){0};
     *unmade = (FigNotes){0};
     if (!is_file(rel)) return k->made(k->of, rel, name, want, out, maps, unmade, &k->wrong);
@@ -205,6 +209,20 @@ static Tree *motion_said(Mem *m, const JudgeMotion *c) {
     jot_set(m, v, "findings", found(m, &c->findings));
     return v;
 }
+Tree *service_events(Mem *m, const Figure *f, size_t clip) {
+    const Events told = watch_events(m, f, &AT(f->clips, clip));
+    Tree *l = jot_list(m);
+    for (size_t i = 0; i < told.n; i++) {
+        const Event *e = &told.p[i];
+        Tree *x = jot_object(m);
+        jot_set(m, x, "name", jot_words(m, jot_t(e->name)));
+        jot_set(m, x, "t", jot_real32(m, e->t));
+        if (e->long_ >= 0.f) jot_set(m, x, "long", jot_real32(m, e->long_));
+        if (e->bone) jot_set(m, x, "bone", jot_words(m, jot_t(e->bone)));
+        jot_push(m, l, x);
+    }
+    return told.n ? l : NULL;
+}
 static Tree *rig(FigureCall *k, const FigWant *want, FigNotes *unmade, bool *folds);
 
 // ---- as much of it as an answer needs (src/want.rs)
@@ -257,20 +275,8 @@ static Tree *rig(FigureCall *k, const FigWant *want, FigNotes *unmade, bool *fol
         if (!judge_track(own, &f, c, bones, times, &asked, near, &track, &why)) return WRONG(k, "%s", why);
         jot_set(m, v, "track", jot_of(m, &track));
     }
-    const Events told = watch_events(own, &f, c);
-    if (told.n) {
-        Tree *l = jot_list(m);
-        for (size_t i = 0; i < told.n; i++) {
-            const Event *e = &told.p[i];
-            Tree *x = jot_object(m);
-            jot_set(m, x, "name", jot_words(m, jot_t(e->name)));
-            jot_set(m, x, "t", jot_real32(m, e->t));
-            if (e->long_ >= 0.f) jot_set(m, x, "long", jot_real32(m, e->long_));
-            if (e->bone) jot_set(m, x, "bone", jot_words(m, jot_t(e->bone)));
-            jot_push(m, l, x);
-        }
-        jot_set(m, v, "events", l);
-    }
+    Tree *told = service_events(m, &f, (size_t)(c - f.clips.p));
+    if (told) jot_set(m, v, "events", told);
     if (yes(k, "timing")) { const Words t = watch_timing(own, &f, c); jot_set(m, v, "timing", words(m, t.p, t.n)); }
     jot_set(m, v, "clip_ok", jot_bool(m, o.ok));
     return v;
@@ -507,8 +513,20 @@ Tree *service_convert(FigureCall *k) {
     const Bytes b = fig_write(own, &f, &maps, true);
     if (!written(k, out, &b)) return NULL;
     Tree *v = service_figure_said(k, &f, false);
-    jot_drop(v, "tree");
+    jot_out(v, "tree");
     jot_set(m, v, "written", jot_words(m, jot_t(out)));
     jot_set(m, v, "bytes", jot_whole(m, (int64_t)b.n));
     return v;
+}
+
+// ---- trace
+static Tree *trace(FigureCall *k, const FigWant *want, FigNotes *unmade, bool *folds) {
+    const Figure *f = NULL;
+    Tree *v = service_traced(k, want, unmade, &f);
+    if (f) *folds = folded(f, unmade);
+    return v;
+}
+Tree *service_trace(FigureCall *k) {
+    const char *clip = said(k, "clip");
+    return enough(k, (FigWant){.still = !clip, .clips = &clip, .many = clip != NULL}, trace);
 }

@@ -295,3 +295,12 @@ f.armor(["breastplate", "backplate", "belt", "greave"], "Steel", trim="Brass")
 f.add(solid.ball(.02), "Jewel", at="spine_03@0", bone="spine_03")
 f.texture({"Skin": tex.like("skin"), "Steel": tex.like("steel"), "Linen": tex.like("linen")}, size=512)
 f.done(lods=[.4])
+
+# --- a chain hung on a sleeve and one from there to a place on the chest
+f = Figure("SK_Chained")
+f.human(tris=5000)
+f.add(cloth.wear("shirt", on=f), "Linen")
+f.chain(at="upperarm_r:.27@76", long=.17, link=.020, mat="Gold", name="Arm")
+f.chain(at="spine_03:.5@30", to="spine_03:.5@-30", long=.3, link=.02, mat="Gold", name="Chest")
+f.done(lods=[.5])
+f.clip("Walk", loop=True).walk(speed=1.2)

@@ -16,7 +16,7 @@ impl<T> List<T> { fn get(&self) -> &[T] { if self.n == 0 { &[] } else { unsafe {
 #[repr(C)] struct File { name: *const c_char, b: List<u8> }
 #[repr(C)] struct Wrong { line: u32, col: u32, message: *const c_char, fix: *const c_char }
 #[repr(C)] struct Ask { file: *const c_char, text: *const c_char, n: usize, root: *const c_char, only: *const *const c_char, many: usize }
-#[repr(C)] struct Want { still: bool, clip: *const c_char }
+#[repr(C)] struct Want { still: bool, clips: *const *const c_char, many: usize }
 extern "C" {
     fn mem_open(m: *mut Mem);
     fn mem_close(m: *mut Mem);
@@ -229,7 +229,8 @@ fn only_what_is_asked_for_is_made() {
                 mem_open(&mut m);
                 let (file, root, name, clip_) = (CString::new(FILE).unwrap(), CString::new("").unwrap(), CString::new("A").unwrap(), clip.map(|c| CString::new(c).unwrap()));
                 let ask = Ask { file: file.as_ptr(), text: text.as_ptr().cast(), n: text.len(), root: root.as_ptr(), only: std::ptr::null(), many: 0 };
-                let want = Want { still: clip.is_none(), clip: clip_.as_ref().map_or(std::ptr::null(), |c| c.as_ptr()) };
+                let one = clip_.as_ref().map(|c| [c.as_ptr()]);
+                let want = Want { still: clip.is_none(), clips: one.as_ref().map_or(std::ptr::null(), |c| c.as_ptr()), many: one.iter().len() };
                 let (mut glb, mut unmade, mut wrong) = (List::none(), List::none(), std::mem::zeroed::<Wrong>());
                 assert!(make_looked(tool.0, &mut m, &ask, name.as_ptr(), &want, &mut glb, &mut unmade, &mut wrong), "{clip:?}: {}", CStr::from_ptr(wrong.message).to_string_lossy());
                 assert_eq!(unmade.get().iter().map(|n| CStr::from_ptr(*n).to_string_lossy().to_string()).collect::<Vec<_>>(), r.unmade, "{clip:?} of {text}");

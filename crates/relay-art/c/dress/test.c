@@ -7,7 +7,8 @@
 // run: odd 40 0/4
 // run: odd 40 1/4
 // run: odd 40 2/4
-// run: odd 40 3/4
+// run: odd 40 3/8
+// run: odd 40 7/8
 // threads: worn 4
 // Two of the body's names are the motion's too, which plates know; each keeps its own here.
 #define Flesh PersonFlesh
@@ -185,6 +186,19 @@ static void armour(Mem *m, Figure *f, RPlateRecipes all, unsigned threads, bool 
         for (size_t k = 0; k < on.n; k++) for (size_t j = 0; j < AT(on, k).n; j++) if (AT(AT(on, k), j).bone >= f->joints.n) bad("a lame on no bone");
         made++;
     }
+    // Their own skin for plates, in bands across bones: what is on two goes with one, and who it was made from is not touched.
+    Figure g = *f;
+    Ids plate = {0}, part = {0};
+    for (size_t t = 0; t * 3 < g.mesh.corners.n; t++) { const uint32_t z = (uint32_t)((AT(g.mesh.at, AT(g.mesh.corners, t * 3)).c[2] + 1.f) * 12.f); PUSH(m, plate, z % 3 > 0); PUSH(m, part, z / 3); }
+    Layers own = {0};
+    for (size_t i = 0; i < g.mesh.layers.n; i++) PUSH(m, own, g.mesh.layers.p[i]);
+    g.mesh.layers = own;
+    layer(m, &g.mesh, "plate", plate); layer(m, &g.mesh, "part", part);
+    const Figure banded = g;
+    const uint64_t bands = body_sum(&banded);
+    harness_stiffen(m, &g);
+    as_it_was(bands, body_sum(&banded), "who is stiffened");
+    if (body_sum(&g) == bands) bad("nothing was stiffened");
     Clip c = walk(m, f, 6, 0.4f);
     const uint64_t armed = body_sum(f);
     harness_drive(m, f, &c, threads);
@@ -266,8 +280,14 @@ static void mended(Mem *m, const Figure *body) {
     Figure f = *body, less;
     f.mesh = mesh_copy(m, &body->mesh);
     layer(m, &f.mesh, "worn", all_of(m, faces_of(&f.mesh), 1));
+    // With shapes of its own, as many as a list first has room for: one more pushed on to a list that is not a copy takes the old one away.
+    Morphs few_ = {0};
+    for (uint32_t i = 0; i < 16; i++) { Morph s = {.name = "own"}; PUSH(m, s.moves, ((Move){i, v3(0.001f, 0.f, 0.f)})); PUSH(m, few_, s); }
+    f.morphs = few_;
     Clips c = {0};
     PUSH(m, c, walk(m, &f, 4, 0.5f));
+    c.p[0].morphs = (FloatsList){0};
+    for (size_t t = 0; t < c.p[0].frames.n; t++) { Floats much = {0}; for (int i = 0; i < 16; i++) PUSH(m, much, 0.f); PUSH(m, c.p[0].morphs, much); }
     f.clips = c;
     Flags keep = {0};
     for (size_t t = 0; t < faces_of(&f.mesh); t++) PUSH(m, keep, t % 2 == 0);
@@ -282,7 +302,7 @@ static void mended(Mem *m, const Figure *body) {
     as_it_was(was, body_sum(&before), "who was mended");
     as_it_was(few, body_sum(&sparse), "the sparser one of who was mended");
     as_it_was(of, body_sum(body), "the body of who was mended");
-    if (f.skin.n != f.mesh.at.n || f.morphs.n != body->morphs.n + 1) bad("mended to what does not fit");
+    if (f.skin.n != f.mesh.at.n || f.morphs.n != before.morphs.n + 1) bad("mended to what does not fit");
     told_mesh(&f.mesh); told_mesh(&less.mesh);
     for (size_t i = 0; i < f.morphs.n; i++) for (size_t k = 0; k < AT(f.morphs, i).moves.n; k++) if (AT(AT(f.morphs, i).moves, k).v >= f.mesh.at.n) bad("a shape of a point that is gone");
     made++;

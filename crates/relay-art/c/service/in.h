@@ -4,7 +4,8 @@
 #include "told/told.h"
 
 /// One call: what it is asked, and what it is answered with where something is wrong.
-typedef struct { Service *s; Mem *m; const Tree *req; const char *root; ServiceJob *job; MakeTool *tool; Tree *wrong; } Duty;
+typedef struct { Service *s; Mem *m; const Tree *req; const char *root; ServiceJob *job; MakeTool *tool; Tree *wrong; struct DutyMore *more; } Duty;
+void duty_over(Duty *a);                      // body.c: lets go of the figures and the level it made
 
 /// A finished asset, or a tile's pictures, kept as bytes (built/said.c) from one call to the next.
 typedef struct KeptThing KeptThing;
@@ -23,6 +24,7 @@ struct Service {
     Mem said;                               // what `doings` and `why` hold
     Doings doings;
     uint64_t next;
+    Words hinted;                           // of which recipes it was said how a body moves
     bool over, leaving, stale;
     const char *why;
     double looked;                          // when it was last read how many threads there are, and how many
@@ -31,6 +33,8 @@ struct Service {
     pthread_mutex_t kept_lock;
     KeptThing *kept, *oldest;                    // the last used first
     size_t held, keep, entries, hits, misses;
+    pthread_mutex_t rests;                  // of `card`: how the graphics card was left, once the end has begun
+    const char *card;
     pthread_mutex_t records, shows;         // one export writes what was accepted at a time, one call what is shown
 };
 
@@ -61,8 +65,6 @@ const char *duty_key(Duty *a, const Built *b);                            // wha
 const BuiltOne *duty_one(const BuiltOnes *l, const char *name);           // NULL
 Tree *duty_told(Mem *m, const char *file, const MakeWrong *w);           // what is wrong with a recipe, as an answer
 bool duty_tile(Duty *a, const RTile *t, Maps *out, bool *cached);
-/// Refuses what a recipe has that only C still to come could answer for: figures of these names, things that fall, a place.
-bool duty_later_in(Duty *a, const Made *of, const Words *only, bool level);
 bool duty_figure_file(const char *path);
 Tree *duty_maps_told(Mem *m, const Maps *maps);
 const RAssetRecipe *duty_asset(const RRecipe *r, const char *name);       // the first of that name; NULL
@@ -107,6 +109,7 @@ Tree *duty_do_grain(Duty *a);
 Tree *duty_beside(Duty *a, const Built *x, const Built *y, uint32_t size);
 // moves.c: what moves (figure.h)
 Tree *duty_do_rig(Duty *a);
+Tree *duty_do_trace(Duty *a);
 Tree *duty_film_figure(Duty *a);
 Tree *duty_do_convert(Duty *a);
 // judge.c
@@ -118,6 +121,5 @@ Tree *duty_since(Duty *a, const char *rel, const char *with);              // a 
 Tree *duty_measure(Duty *a, const char *rel, const Tree *q);
 /// What a brief asks for and is not there, as faults that hold an export back. False with `wrong`.
 bool duty_brief(Duty *a, const char *rel, const Words *only, Flaws *out);
-Tree *duty_do_later(Duty *a);                     // later.c
 Tree *duty_do_not_yet(Duty *a, const char *what);      // "not in C yet: .."
 void duty_do_shown_again(Duty *a, Tree *answer);

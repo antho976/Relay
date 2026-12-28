@@ -116,35 +116,6 @@ bool fig_fewer(Mem *m, const Figure *f, Clips clips, size_t tris, unsigned threa
     return true;
 }
 
-// ---- elsewhere
-static void turn_one(Trs *t, bool root, Quat q, float scale) { t->t = mul(t->t, scale); if (root) { t->t = quat_turn(q, t->t); t->r = quat_mul(q, t->r); } }
-Figure fig_turned(Mem *m, const Figure *f, float degrees, float scale) {
-    Quat q = quat_axis(v3(0.f, 0.f, 1.f), to_radians(degrees)); Figure o = *f; const Layer *n = mesh_layer(&f->mesh, "normal");
-    o.joints = (Joints){0}; o.clips = (Clips){0}; o.morphs = (Morphs){0}; o.mesh = fig_lent(m, &f->mesh); o.mesh.at = (V3s){0};
-    for (size_t j = 0; j < f->joints.n; j++) { Joint x = f->joints.p[j]; turn_one(&x.rest, x.parent == NO_BONE, q, scale); PUSH(m, o.joints, x); }
-    for (size_t i = 0; i < f->clips.n; i++) {
-        Clip c = f->clips.p[i]; c.frames = (Poses){0};
-        for (size_t k = 0; k < f->clips.p[i].frames.n; k++) {
-            Pose was = f->clips.p[i].frames.p[k], p = {0};
-            for (size_t j = 0; j < was.n; j++) { Trs t = was.p[j]; if (j < f->joints.n) turn_one(&t, f->joints.p[j].parent == NO_BONE, q, scale); PUSH(m, p, t); }
-            PUSH(m, c.frames, p);
-        }
-        PUSH(m, o.clips, c);
-    }
-    for (size_t v = 0; v < f->mesh.at.n; v++) PUSH(m, o.mesh.at, quat_turn(q, mul(f->mesh.at.p[v], scale)));
-    if (n && n->data.kind == OF_V3) {
-        Data d = {.kind = OF_V3}; d.v3 = (V3s){0};
-        for (size_t c = 0; c < n->data.v3.n; c++) PUSH(m, d.v3, quat_turn(q, n->data.v3.p[c]));
-        mesh_set(m, &o.mesh, "normal", BY_CORNER, &d);
-    }
-    for (size_t i = 0; i < f->morphs.n; i++) {
-        Morph x = {f->morphs.p[i].name, {0}};
-        for (size_t k = 0; k < f->morphs.p[i].moves.n; k++) { Move v = f->morphs.p[i].moves.p[k]; v.by = quat_turn(q, mul(v.by, scale)); PUSH(m, x.moves, v); }
-        PUSH(m, o.morphs, x);
-    }
-    return o;
-}
-
 // ---- in its shoes
 static const struct Arch *arch_at(const Arches *l, V3 p) { for (size_t i = 0; i < l->n; i++) if (shoe_arch_own(&l->p[i], p)) return &l->p[i]; return NULL; }
 /// Bends a mesh as the feet in it are: `held` is how surely each point goes with its foot.

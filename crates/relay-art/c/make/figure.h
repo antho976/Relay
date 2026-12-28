@@ -8,6 +8,10 @@ bool make_looked(MakeTool *t, Mem *m, const MakeAsk *ask, const char *name, cons
 bool make_figure(MakeNeeds *needs, Mem *m, const CallStore *said, const char *name, const FigWant *want, struct Figure *out, FigMaps *maps, FigNotes *unmade, MakeWrong *wrong);
 /// The same of a recipe of it that is told otherwise than the run has it: a draft (c/shown/draft.c).
 bool make_figure_of(MakeNeeds *needs, Mem *m, const RFigureRecipe *r, const FigWant *want, struct Figure *out, FigMaps *maps, FigNotes *unmade, MakeWrong *wrong);
+/// One figure with all that an export has of it.
+bool make_figure_all(MakeNeeds *needs, Mem *m, const RFigureRecipe *r, const FigWant *want, FigAll *out, FigNotes *unmade, MakeWrong *wrong);
+/// Pictures as a figure's file takes them.
+void make_figure_maps(Mem *m, const Maps *of, FigMaps *out, unsigned threads);
 bool make_figure_file(MakeNeeds *needs, Mem *m, const CallStore *said, const char *name, const FigWant *want, Bytes *glb, FigNotes *unmade, MakeWrong *wrong);
 /// The files of the figures of a recipe that are asked for; false with what is wrong, "not in C yet: " and what among it.
 bool make_figures(MakeNeeds *needs, Mem *m, const CallStore *said, const MakeAsk *ask, MakeFiles *out, MakeNotes *notes, MakeWrong *wrong);

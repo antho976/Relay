@@ -15,6 +15,8 @@ void level_made_done(LevelMade *b);
 const WorldNeeds *level_made_world(const LevelMade *b);
 /// The asset of that name; NULL with no message in `wrong`: the recipe finishes none.
 const LevelBuilt *level_asset(LevelMade *b, Text name, LevelWrong *wrong);
+/// One that was built elsewhere, so that it is not built here; what it points to stays as long.
+void level_has(LevelMade *b, const RAssetRecipe *a, const LevelBuilt *is);
 /// `level_of` with these. `r`: the recipe or one with the same assets. What the tool was asked for last is at hand.
 bool level_make(Mem *m, LevelMade *b, const RRecipe *r, LevelAll *out, LevelWrong *wrong);
 

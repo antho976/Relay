@@ -38,6 +38,7 @@ static const LevelBuilt *built(void *of, const RAssetRecipe *a, LevelWrong *wron
     if (o) PUSH(b->m, b->had, (Had){a, o});
     return o;
 }
+void level_has(LevelMade *b, const RAssetRecipe *a, const LevelBuilt *is) { PUSH(b->m, b->had, ((Had){a, NEW(b->m, LevelBuilt, *is)})); }
 const LevelBuilt *level_asset(LevelMade *b, Text name, LevelWrong *wrong) {
     *wrong = (LevelWrong){0};
     for (size_t i = 0; i < b->r->assets.n; i++) if (b->r->assets.p[i].done && recipe_alike(b->r->assets.p[i].name, name)) return built(b, &b->r->assets.p[i], wrong);
