@@ -154,36 +154,57 @@ void out_of_list(const char *file, int line, size_t at, size_t n) {
 }
 void give_up(const char *why) { fprintf(stderr, "relay-art, C: %s\n", why); abort(); }
 
-// ---- threads: one set for the program. Who finds it at work does their own alone, so calls side by side never wait.
+// ---- threads: one set for the program. Whoever shares work out opens it here; a thread without work takes from what was opened last. So what one
+// piece shares out within another's is helped with too as soon as somebody is free, and the last large thing of many is not one thread's alone.
 enum { MOST = 64, SPIN = 3000 };
-static pthread_mutex_t turn = PTHREAD_MUTEX_INITIALIZER, lock = PTHREAD_MUTEX_INITIALIZER;
+typedef struct Open Open;
+/// `in`: the work whose piece shared this out. `busy`: helpers at it. It lies on the stack of who shares it out, who waits till no helper is at it.
+struct Open { Job job; void *of; size_t n, grain, pieces; atomic_size_t next; unsigned free, busy; const Open *in; Open *before, *after; };
+static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t wake = PTHREAD_COND_INITIALIZER, done = PTHREAD_COND_INITIALIZER;
+static Open *opens;                         // with `workers` and `waiting`, only looked at under the lock
+static unsigned workers, waiting;
 static atomic_ulong count;
-static unsigned workers;
-static struct { Job job; void *of; size_t n, grain, pieces; unsigned free, busy; bool open; } now;
-static atomic_size_t next;
+static _Thread_local const Open *at_work;
 
-static void pieces(Job job, void *of, size_t n, size_t grain, size_t all) {
-    for (size_t i; (i = atomic_fetch_add(&next, 1)) < all;) { size_t to = (i + 1) * grain; job(of, i * grain, to < n ? to : n); }
+static void pieces(Open *o) {
+    const Open *was = at_work;
+    at_work = o;
+    for (size_t i; (i = atomic_fetch_add(&o->next, 1)) < o->pieces;) { const size_t from = i * o->grain; o->job(o->of, from, o->n - from < o->grain ? o->n : from + o->grain); }
+    at_work = was;
+}
+/// Under the lock: a place at the newest work with pieces left. `under`: only at what that one's own pieces shared out.
+static Open *take(const Open *under) {
+    for (Open *o = opens; o; o = o->after) {
+        if (!o->free || atomic_load(&o->next) >= o->pieces) continue;
+        const Open *in = under ? o->in : NULL;
+        while (in != under) { if (!in) break; in = in->in; }
+        if (in != under) continue;
+        o->free--;
+        o->busy++;
+        return o;
+    }
+    return NULL;
+}
+/// Under the lock, which is let go of meanwhile.
+static void help(Open *o) {
+    pthread_mutex_unlock(&lock);
+    pieces(o);
+    pthread_mutex_lock(&lock);
+    if (!--o->busy) pthread_cond_broadcast(&done);
 }
 
 static void *work(void *none) {
     (void)none;
-    unsigned long seen = 0;
+    pthread_mutex_lock(&lock);
     for (;;) {
+        Open *o = take(NULL);
+        if (o) { help(o); continue; }
+        const unsigned long seen = atomic_load(&count);
+        pthread_mutex_unlock(&lock);
         for (int i = 0; i < SPIN && atomic_load(&count) == seen; i++) __builtin_ia32_pause();
         pthread_mutex_lock(&lock);
         while (atomic_load(&count) == seen) pthread_cond_wait(&wake, &lock);
-        seen = atomic_load(&count);
-        bool mine = now.open && now.free;
-        __typeof__(now) w = now;
-        if (mine) { now.free--; now.busy++; }
-        pthread_mutex_unlock(&lock);
-        if (!mine) continue;
-        pieces(w.job, w.of, w.n, w.grain, w.pieces);
-        pthread_mutex_lock(&lock);
-        if (!--now.busy) pthread_cond_signal(&done);
-        pthread_mutex_unlock(&lock);
     }
     return NULL;
 }
@@ -191,12 +212,13 @@ static void *work(void *none) {
 void share(size_t n, size_t grain, unsigned threads, Job job, void *of) {
     if (!n) return;
     if (!grain) grain = 1;
-    size_t all = (n - 1) / grain + 1;
+    const size_t all = (n - 1) / grain + 1;
     if (threads > MOST) threads = MOST;
-    if (all < 2 || threads < 2 || pthread_mutex_trylock(&turn)) {
+    if (all < 2 || threads < 2) {
         for (size_t i = 0; i < n; i += grain) job(of, i, n - i < grain ? n : i + grain);
         return;
     }
+    Open o = {.job = job, .of = of, .n = n, .grain = grain, .pieces = all, .free = threads - 1 < all - 1 ? threads - 1 : (unsigned)(all - 1), .in = at_work};
     pthread_mutex_lock(&lock);
     while (workers < threads - 1) {
         pthread_t t;
@@ -204,19 +226,23 @@ void share(size_t n, size_t grain, unsigned threads, Job job, void *of) {
         pthread_detach(t);
         workers++;
     }
-    now.job = job; now.of = of; now.n = n; now.grain = grain; now.pieces = all;
-    now.free = threads - 1 < all - 1 ? threads - 1 : (unsigned)(all - 1);
-    now.busy = 0; now.open = true;
-    atomic_store(&next, 0);
+    o.after = opens;
+    if (opens) opens->before = &o;
+    opens = &o;
     atomic_fetch_add(&count, 1);
     pthread_cond_broadcast(&wake);
+    if (waiting) pthread_cond_broadcast(&done);
     pthread_mutex_unlock(&lock);
-    pieces(job, of, n, grain, all);
+    pieces(&o);
     pthread_mutex_lock(&lock);
-    now.open = false;
-    while (now.busy) pthread_cond_wait(&done, &lock);
+    if (o.before) o.before->after = o.after; else opens = o.after;
+    if (o.after) o.after->before = o.before;
+    // Whoever waits for the last pieces helps with what they share out, and with nothing else: other work could take far longer than they do.
+    while (o.busy) {
+        Open *part = take(&o);
+        if (part) help(part); else { waiting++; pthread_cond_wait(&done, &lock); waiting--; }
+    }
     pthread_mutex_unlock(&lock);
-    pthread_mutex_unlock(&turn);
 }
 
 #ifdef MEM_STRICT

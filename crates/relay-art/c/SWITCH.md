@@ -48,7 +48,7 @@ reason, not because of the C, and `--back` goes back to 22 Dec's. Whoever wants 
 
   | What | Of the Rust's time |
   |---|---|
-  | places, whole programs | 170 to 370 %; exports of dusk and wood 220 % |
+  | places, whole programs | were 170 to 370 %, exports of dusk and wood 220 %; since 28 Dec 55 to 67 % of its instructions building, 40 to 80 % exporting (PLAN.md) |
   | an export after its build in another process (`--local`): figures were made anew | rooms 308 s for 8.7, acting 50 for 1.2, robots 50 for 2.6. art-c-figure keeps a figure on the disk since 28 Dec: read again when joined |
   | figures with clothes that swing, or many garments | 120 to 150 % |
   | views, 21 of them | 130 % |

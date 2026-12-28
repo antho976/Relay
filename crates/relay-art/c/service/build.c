@@ -65,10 +65,11 @@ static Tree *build(Duty *a, const char *rel) {
     Tree *lines = jot_list(m);
     Flaws faults = {0};
     int64_t failed = 0;
+    const CheckSaids said = duty_checked(a, &made, &cfg);
     for (size_t i = 0; i < made.ones.n; i++) {
         const BuiltOne *o = &made.ones.p[i];
         const CheckRules *rules = check_rules(&cfg, o->name);
-        CheckSaid c = check_asset(m, o->built, duty_asset(r, o->name), rules, a->tool->threads);
+        const CheckSaid c = AT(said, i);
         Tree *v = line(m, o, &c);
         jot_push(m, lines, v);
         failed += !c.ok;
@@ -108,13 +109,13 @@ static Tree *build(Duty *a, const char *rel) {
     jot_set(m, v, "assets", lines);
     if (figures->n) jot_set(m, v, "figures", figures);
     Tree *tiles = jot_list(m), *effects = jot_list(m);
-    for (size_t i = 0; i < r->tiles.n; i++) {
-        const RTile *t = &r->tiles.p[i];
-        const char *name = jot_word_of(m, t->name);
-        if (only.n && !duty_among(&only, name)) continue;
-        Maps x;
-        bool cached;
-        if (!duty_tile(a, t, &x, &cached)) return NULL;
+    TileOnes painted_ = {0};
+    if (!duty_tiles(a, r, &only, &painted_)) return NULL;
+    for (size_t i = 0; i < painted_.n; i++) {
+        const RTile *t = painted_.p[i].t;
+        const char *name = painted_.p[i].name;
+        const Maps x = *painted_.p[i].maps;
+        const bool cached = painted_.p[i].cached;
         Tree *o = jot_object(m);
         jot_set(m, o, "tile", jot_words(m, t->name));
         jot_set(m, o, "metres", jot_real(m, t->metres));

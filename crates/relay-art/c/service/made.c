@@ -190,7 +190,7 @@ bool duty_make(Duty *a, const char *rel, const Words *only, Made *out) {
 }
 
 // ---- pictures
-bool duty_tile(Duty *a, const RTile *t, Maps *out, bool *cached) {
+static bool tile(Duty *a, const RTile *t, Maps *out, bool *cached) {
     Mem own;
     MakeTool *tool = a->tool;
     mem_open(&own);
@@ -200,19 +200,61 @@ bool duty_tile(Duty *a, const RTile *t, Maps *out, bool *cached) {
     key = shelf_key_with(&key, j.to.p, j.to.n);
     Bytes there;
     *cached = kept_get(a->s, &own, key.b, &there) && built_maps_back(a->m, there.p, there.n, out);
+    // From the disk it is not "cached": the Rust says so of what this process has in memory only.
+    Shelf *shelf = &tool->shelf;
     bool ok = true;
-    if (!*cached) {
+    if (!*cached && shelf->dir && shelf_get(&own, shelf, "tile", &key, &there) && built_maps_back(a->m, there.p, there.n, out)) kept_put(a->s, key.b, &there);
+    else if (!*cached) {
+        const double begun = service_clock();
         const char *name = jot_word_of(a->m, t->name);
         uint64_t id = service_doing(a->s, a->job, a->job ? a->job->file : "", name);
         TileAsk ask = {.name = name, .size = t->size, .metres = t->metres, .coats = stuff_coats(&own, &t->layers, &tool->kit), .green = t->green == RGREEN_GODOT ? GREEN_GODOT : GREEN_UNREAL, .out = (OutTo)t->out};
         SheetWith with = {.stuffs = &tool->stuffs, .kept = tool->kept, .threads = tool->threads};
         ok = sheet_tile(a->m, &ask, &with, out);
         service_done(a->s, id);
-        if (ok) { Bytes b = {0}; built_maps_write(&own, &b, out); kept_put(a->s, key.b, &b); }
-        else a->wrong = service_fail(a->m, "it was stopped");
+        if (ok) {
+            Bytes b = {0};
+            built_maps_write(&own, &b, out);
+            kept_put(a->s, key.b, &b);
+            if (shelf->dir && (service_clock() - begun) * 1e3 >= shelf->worth) shelf_put(shelf, "tile", &key, &b);
+        }
     }
     mem_close(&own);
     return ok;
+}
+bool duty_tile(Duty *a, const RTile *t, Maps *out, bool *cached) { return tile(a, t, out, cached) || WRONG(a, "it was stopped"); }
+typedef struct { Duty *a; TileOnes *l; Flags ok; } Tiling;
+static void tiles_some(void *of, size_t from, size_t to) {
+    Tiling *q = of;
+    for (size_t i = from; i < to; i++) { TileOne *o = &AT(*q->l, i); AT(q->ok, i) = tile(q->a, o->t, o->maps, &o->cached); }
+}
+bool duty_tiles(Duty *a, const RRecipe *r, const Words *only, TileOnes *out) {
+    // Of 2048 px each takes some hundreds of MB while it is made.
+    enum { AT_ONCE = 4 };
+    *out = (TileOnes){0};
+    for (size_t i = 0; i < r->tiles.n; i++) {
+        const char *name = jot_word_of(a->m, r->tiles.p[i].name);
+        if (!only->n || duty_among(only, name)) PUSH(a->m, *out, ((TileOne){&r->tiles.p[i], name, NEW(a->m, Maps, {0}), false}));
+    }
+    Tiling q = {.a = a, .l = out};
+    SIZED(a->m, q.ok, out->n);
+    share(out->n, 1, a->tool->threads < AT_ONCE ? a->tool->threads : AT_ONCE, tiles_some, &q);
+    for (size_t i = 0; i < out->n; i++) if (!q.ok.p[i]) return WRONG(a, "it was stopped");
+    return true;
+}
+typedef struct { Duty *a; const Made *of; const CheckConfig *cfg; CheckSaids out; } Checking;
+static void checks_some(void *of, size_t from, size_t to) {
+    Checking *q = of;
+    for (size_t i = from; i < to; i++) {
+        const BuiltOne *o = &AT(q->of->ones, i);
+        AT(q->out, i) = check_asset(q->a->m, o->built, duty_asset(q->of->r.recipe, o->name), check_rules(q->cfg, o->name), q->a->tool->threads);
+    }
+}
+CheckSaids duty_checked(Duty *a, const Made *of, const CheckConfig *cfg) {
+    Checking q = {.a = a, .of = of, .cfg = cfg};
+    SIZED(a->m, q.out, of->ones.n);
+    share(of->ones.n, 1, a->tool->threads, checks_some, &q);
+    return q.out;
 }
 static Tree *words(Mem *m, const Words *w) { Tree *l = jot_list(m); for (size_t i = 0; i < w->n; i++) jot_push(m, l, jot_words(m, jot_t(w->p[i]))); return l; }
 static Tree *brief(Mem *m, const Said *s) {
