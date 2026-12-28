@@ -2,10 +2,10 @@
 #include "rig/rig.h"
 
 typedef struct { size_t bone; Quat by; } Turn;
-typedef struct { Turn c[96]; size_t n; } Turns;
+LIST(Turn, Turns);
 typedef struct { Mem *m; const Figure *f; Words names; Pose rest; size_t arm[2][2], leg[2][2]; bool feet; Turns now; Poses out; } Ranging;
 
-static void turn_by(Ranging *r, size_t bone, Quat by) { SPOT(r->now.c, r->now.n) = (Turn){bone, by}; r->now.n++; }
+static void turn_by(Ranging *r, size_t bone, Quat by) { PUSH(r->m, r->now, (Turn){bone, by}); }
 /// Each bone turned about the model's axes, what hangs on it along.
 static void made(Ranging *r) {
     const Joints *j = &r->f->joints;
@@ -14,10 +14,10 @@ static void made(Ranging *r) {
     for (size_t i = 0; i < j->n; i++) {
         size_t up = j->p[i].parent;
         Trs own = up == NO_BONE ? j->p[i].rest : trs_then(&AT(g, up), &j->p[i].rest);
-        for (size_t t = 0; t < r->now.n; t++) if (r->now.c[t].bone == i) {
+        for (size_t t = 0; t < r->now.n; t++) if (r->now.p[t].bone == i) {
             // What the bones above it turned it by comes after its own.
             Quat by = up == NO_BONE ? STILL : quat_mul(g.p[up].r, quat_inv(AT(r->rest, up).r));
-            own.r = quat_norm(quat_mul(by, quat_mul(r->now.c[t].by, AT(r->rest, i).r)));
+            own.r = quat_norm(quat_mul(by, quat_mul(r->now.p[t].by, AT(r->rest, i).r)));
         }
         g.p[i] = own;
     }

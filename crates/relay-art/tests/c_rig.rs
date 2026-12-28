@@ -60,6 +60,22 @@ fn just_beside_the_limits() {
     assert!(n > 100_000, "{n}");
 }
 
+/// A person with a tail of a hundred bones, each named as one of the back.
+#[test]
+fn a_back_of_many_bones() {
+    let e = Engine::default();
+    let mut f = (*figures(&e, "physics.star").into_iter().find(|f| f.name == "SK_Acolyte").expect("the acolyte")).clone();
+    let mut up = f.joint("pelvis").expect("hips");
+    let mut rest = f.joints[up].rest;
+    rest.t = [0., 0.01, 0.];
+    for i in 10..110 {
+        f.joints.push(relay_art::rig::Joint { name: format!("spine_{i}"), parent: Some(up), rest: rest });
+        up = f.joints.len() - 1;
+    }
+    f.clips.clear();
+    assert!(both::bends("a long back", &f) > 0);
+}
+
 /// The figures of a recipe, unpainted.
 fn figures(e: &Engine, file: &str) -> Vec<std::sync::Arc<Figure>> {
     let text = std::fs::read_to_string(format!("recipes/{file}")).expect("a recipe");
