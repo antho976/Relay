@@ -303,10 +303,8 @@ fn spoilt_fonts() {
     extern "C" fn start(s: *mut Seen, p: [f32; 2]) { unsafe { (*s).0.push((0, [p[0].to_bits(), p[1].to_bits(), 0, 0])) } }
     extern "C" fn line(s: *mut Seen, p: [f32; 2]) { unsafe { (*s).0.push((1, [p[0].to_bits(), p[1].to_bits(), 0, 0])) } }
     extern "C" fn bend(s: *mut Seen, a: [f32; 2], p: [f32; 2]) { unsafe { (*s).0.push((2, [a[0].to_bits(), a[1].to_bits(), p[0].to_bits(), p[1].to_bits()])) } }
-    #[repr(C)] struct P2([f32; 2]);
     #[repr(C)] struct Pen { of: *mut c_void, start: *const c_void, line: *const c_void, bend: *const c_void }
     extern "C" { fn font_open(p: *const u8, n: usize, out: *mut [u64; 16]) -> solids::Why; fn font_letter(f: *const [u64; 16], c: u32, out: *mut u16) -> bool; fn font_wide(f: *const [u64; 16], id: u16) -> u16; fn font_draw(f: *const [u64; 16], id: u16, pen: *const Pen); }
-    let _ = P2([0.; 2]);
     let whole = [std::fs::read("assets/fonts/serif.ttf").unwrap(), std::fs::read("assets/fonts/sans.ttf").unwrap()];
     let (mut same, mut letters, mut points, mut others) = (0, 0, 0, 0);
     for i in 0..6000u32 {

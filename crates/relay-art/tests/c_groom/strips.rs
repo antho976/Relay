@@ -155,7 +155,7 @@ fn piece(what: &str, a: &Piece, c: &CPiece) -> usize {
     n + a.tris.len() * 3 + a.hang.len() * 8 + a.stir.len() * 3
 }
 fn json(m: M, j: *const Json) -> serde_json::Value {
-    #[repr(C)] struct Out { m: M, to: List<u8>, pretty: bool, first: bool, rest: [u64; 16] }
+    #[repr(C)] struct Out { m: M, to: List<u8>, pretty: bool, first: bool, rest: [u64; 16] }      // c: JsonOut, and more
     let mut o: Out = unsafe { std::mem::zeroed() };
     (o.m, o.first) = (m, true);
     unsafe { json_put(std::ptr::from_mut(&mut o).cast(), j) }

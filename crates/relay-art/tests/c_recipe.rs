@@ -57,22 +57,21 @@ extern "C" {
 }
 // What a call asks of parts whose C is made elsewhere (CallHelp): answered by c/make, and by the Rust where there is no C yet.
 #[repr(C)] struct List<T> { p: *mut T, n: usize, cap: usize }
-#[repr(C)] struct RealOpt { is: bool, v: f64 }
-#[repr(C)] struct Region { outer: List<[f64; 2]>, holes: List<List<[f64; 2]>> }
-#[repr(C)] struct RoomPiece { what: Text, kind: Text, style: Text, size: [f64; 3], n: u32, open: f64, fill: f64, age: f64, seed: u64, with: List<Text>, only: [u32; 2], detail: u8 }
-#[repr(C)] struct Looks { style: Text, color: ColorOpt, cloth: ColorOpt, glow: ColorOpt, age: f64, seed: u32, half: [f64; 2], kind: Text }
-#[repr(C)] struct RoomPart { part: u8, stuff: Text, mover: i32 }
-#[repr(C)] struct RoomMover { name: Text, at: [f64; 3], axis: [f64; 3], slides: bool, most: f64, lo: [f64; 3], hi: [f64; 3] }
-#[repr(C)] struct Cover { name: Text, shape: [u64; 11] }
-#[repr(C)] struct Room { parts: List<RoomPart>, mats: List<RoomPart>, movers: List<RoomMover>, covers: List<Cover>, lo: [f64; 3], hi: [f64; 3] }
-#[repr(C)] struct RoomItem { name: Text, piece: RoomPiece, looks: Looks, at: List<[f64; 4]>, size: u32 }
-#[repr(C)] struct WholeRoom { items: List<RoomItem>, renders: List<[Text; 2]> }
-#[repr(C)] struct VehicleSpec { kind: Text, wrecked: bool, seed: u64, tris: u32, look: VehicleLook }
-#[repr(C)] struct Coated { of: List<Text>, names: List<Text>, paint: [f64; 3], second: [f64; 3], texture: [u8; 0] }
-#[repr(C)] struct VehicleLook { state: u32, paint: ColorOpt, second: ColorOpt, pixels: u32 }
-#[repr(C)] struct TextOpt { is: bool, v: Text }
-#[repr(C)] struct ColorOpt { is: bool, v: [f64; 3] }
-#[repr(C)] struct Look { kind: TextOpt, color: ColorOpt, wear: f64, dirt: f64, age: f64, moss: RealOpt, damp: f64, rough: RealOpt, scale: f64, seed: u32, rust: RealOpt, heat: f64, boards: RealOpt, weave: Text, under: Text }
+#[repr(C)] struct RealOpt { is: bool, v: f64 }      // c: RRealOpt
+#[repr(C)] struct Region { outer: List<[f64; 2]>, holes: List<List<[f64; 2]>> }      // c: CallRegion
+#[repr(C)] struct RoomPiece { what: Text, kind: Text, style: Text, size: [f64; 3], n: u32, open: f64, fill: f64, age: f64, seed: u64, with: List<Text>, only: [u32; 2], detail: u8 }      // c: RRoomPiece
+#[repr(C)] struct Looks { style: Text, color: ColorOpt, cloth: ColorOpt, glow: ColorOpt, age: f64, seed: u32, half: [f64; 2], kind: Text }      // c: CallLooks
+#[repr(C)] struct RoomPart { part: u8, stuff: Text, mover: i32 }      // c: CallRoomPart
+#[repr(C)] struct RoomMover { name: Text, at: [f64; 3], axis: [f64; 3], slides: bool, most: f64, lo: [f64; 3], hi: [f64; 3] }      // c: CallMover
+#[repr(C)] struct Cover { name: Text, shape: [u64; 11] }      // c: CallPart
+#[repr(C)] struct Room { parts: List<RoomPart>, mats: List<RoomPart>, movers: List<RoomMover>, covers: List<Cover>, lo: [f64; 3], hi: [f64; 3] }      // c: CallRoom
+#[repr(C)] struct RoomItem { name: Text, piece: RoomPiece, looks: Looks, at: List<[f64; 4]>, size: u32 }      // c: CallItem
+#[repr(C)] struct WholeRoom { items: List<RoomItem>, renders: List<[Text; 2]> }      // c: CallWhole
+#[repr(C)] struct VehicleSpec { kind: Text, wrecked: bool, seed: u64, tris: u32, look: VehicleLook }      // c: RVehicleSpec
+#[repr(C)] struct VehicleLook { state: u32, paint: ColorOpt, second: ColorOpt, pixels: u32 }      // c: RVehicleSpec.look
+#[repr(C)] struct TextOpt { is: bool, v: Text }      // c: RTextOpt
+#[repr(C)] struct ColorOpt { is: bool, v: [f64; 3] }      // c: RD3Opt
+#[repr(C)] struct Look { kind: TextOpt, color: ColorOpt, wear: f64, dirt: f64, age: f64, moss: RealOpt, damp: f64, rough: RealOpt, scale: f64, seed: u32, rust: RealOpt, heat: f64, boards: RealOpt, weave: Text, under: Text }      // c: CallLook
 extern "C" { fn call_read(s: *mut c_void, way: *const Way, from: Text, out: *mut c_void) -> bool; fn recipe_way_RLayers() -> *const Way; fn recipe_way_RStuff() -> *const Way; }
 /// Told to the C in the words of {:?}.
 unsafe fn answer<T: std::fmt::Debug>(s: *mut c_void, way: *const Way, v: &T, out: *mut c_void) {
@@ -160,7 +159,7 @@ fn text<'a>(t: Text) -> &'a str { if t.n == 0 { "" } else { std::str::from_utf8(
 
 static READ: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 type Key = [u8; 32];
-#[repr(C)] struct WayPart { name: *const c_char, at: usize, of: unsafe extern "C" fn() -> *const Way, how: u32 }
+#[repr(C)] struct WayPart { name: *const c_char, at: usize, of: unsafe extern "C" fn() -> *const Way, how: u32 }      // c: WayPart
 #[repr(C)] struct File { path: Text, key: Key }
 extern "C" {
     fn recipe_read(m: *mut Mem, way: *const Way, from: Text, out: *mut c_void) -> bool;

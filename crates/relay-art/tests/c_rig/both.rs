@@ -40,7 +40,7 @@ pub type CHang = [Share; 8];
     pub fine: List<FinePart>, pub keeps: List<u32>, pub grooms: List<u8>, pub hairy: List<Text>, pub bald: *const c_void, pub bare: *const CFigure, pub dress: u32, pub cut: u32, pub sewn: u32,
     pub girth: *const c_void, pub stoop: f32,
 }
-#[repr(C)] #[derive(Clone, Copy, Debug, PartialEq)] pub struct Lean { pub was: V3, pub now: V3 }
+#[repr(C)] #[derive(Clone, Copy, Debug, PartialEq)] pub struct Lean { pub was: V3, pub now: V3 }      // c: Lean
 #[repr(C)] #[derive(Clone, Copy)] pub struct Build { pub height: f64, pub legs: f64, pub arms: f64, pub width: f64, pub head: f64, pub neck: f64, pub length: f64, pub fingers: bool, pub tail: u32 }
 #[repr(C)] #[derive(Clone, Copy)] pub struct SkelBone { pub name: Text, pub on: Text, pub at: V3 }
 #[repr(C)] #[derive(Clone, Copy)] pub struct NearAsk { pub of: *mut c_void, pub near: Option<extern "C" fn(*mut c_void, Text, *const Text, usize) -> Text> }

@@ -25,7 +25,7 @@ fn said(call: &str) -> Option<ShoesRecipe> { Engine::default().recipe("t.star", 
 fn many(n: usize) -> usize { std::env::var("MANY").ok().and_then(|x| x.parse().ok()).unwrap_or(n) }
 fn seed(n: u32) -> Rng { Rng(std::env::var("SEED").ok().and_then(|x| x.parse().ok()).unwrap_or(n)) }
 
-#[repr(C)] struct CKind { name: rigs::Text, also: [rigs::Text; 3], high: f32, sole: f32, heel: f32, toe: rigs::Text, room: [f32; 2], loose: f32, slouch: f32, welt: f32, laces: bool, straps: u32, cap: bool, lugs: bool, cut: u32, shape: u32, platform: f32, slim: f32, of: [rigs::Text; 3] }
+#[repr(C)] struct CKind { name: rigs::Text, also: [rigs::Text; 3], high: f32, sole: f32, heel: f32, toe: rigs::Text, room: [f32; 2], loose: f32, slouch: f32, welt: f32, laces: bool, straps: u32, cap: bool, lugs: bool, cut: u32, shape: u32, platform: f32, slim: f32, of: [rigs::Text; 3] }      // c: ShoeKind
 extern "C" { static shoe_KINDS: [CKind; 12]; static shoe_SHAPES: [rigs::Text; 5]; static shoe_TOES: [rigs::Text; 4]; }
 #[test]
 fn the_kinds_and_their_measures() {

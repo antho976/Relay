@@ -167,6 +167,8 @@ pub fn recipes(f: Call) {
         let Ok(r) = e.recipe(name, text) else { continue };
         for x in &r.renders { t.ask("render", f, &json!({"path": name, "name": x.name, "size": [48, 27], "samples": 2, "seconds": 600, "gpu": false, "draft": true})) }
         for a in r.assets.iter().filter(|a| a.done.is_some()).step_by(3).take(4) { t.ask("render", f, &json!({"path": name, "of": a.name, "size": 40, "samples": 2, "seconds": 600, "gpu": false, "draft": true})) }
+        // One of figures alone: the first two of them.
+        if r.renders.is_empty() && !r.assets.iter().any(|a| a.done.is_some()) { for x in r.figures.iter().take(2) { t.ask("render", f, &json!({"path": name, "of": x.name, "size": 40, "samples": 2, "seconds": 600, "gpu": false, "draft": true})) } }
     }
     println!("not yet: {not:#?}");
     t.done("recipes");

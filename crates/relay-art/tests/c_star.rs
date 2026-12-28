@@ -159,7 +159,7 @@ fn through_rust(globals: &Globals, text: &str, most: usize) -> String {
 
 #[repr(C)] #[derive(Clone, Copy)] struct Text { p: *const c_char, n: usize }
 #[repr(C)] #[derive(Clone, Copy)] struct Val { kind: u32, x: u64 }
-#[repr(C)] struct Host { of_type: *const HostType, of: *mut c_void }
+#[repr(C)] struct Host { of_type: *const HostType, of: *mut c_void }      // c: Host
 #[repr(C)] struct StarRules { steps: usize, seconds: f64, bytes: usize, calls: u32, deep: u32, nest: u32, stack: usize, file: *const c_char }
 #[repr(C)] struct StarWrong { wrong: bool, at: bool, from: u32, to: u32, line: u32, col: u32, why: Text }
 #[repr(C)] struct Param { name: *const c_char, how: u32 }
@@ -260,8 +260,8 @@ extern "C" fn call(s: *mut c_void, me: Val, a: *const Val, n: usize, words: Val)
 }
 /// A dict's pairs (`Dict` and `Pair` of in.h).
 fn pairs(v: Val) -> Vec<(Val, Val)> {
-    #[repr(C)] struct Pair { key: Val, value: Val, hash: u32 }
-    #[repr(C)] struct Dict { p: *const Pair, n: usize }
+    #[repr(C)] struct Pair { key: Val, value: Val, hash: u32 }      // c: Pair
+    #[repr(C)] struct Dict { p: *const Pair, n: usize }      // c: Dict, its head
     let d = unsafe { &*(v.x as *const Dict) };
     if d.n == 0 { return Vec::new() }
     unsafe { std::slice::from_raw_parts(d.p, d.n) }.iter().map(|p| (p.key, p.value)).collect()

@@ -18,28 +18,28 @@ type D3 = [f64; 3];
 pub type Flats = List<List<D2>>;
 #[repr(C)] #[derive(Clone, Copy, Debug)] pub struct Maybe { pub has: bool, pub x: f64 }
 impl From<Option<f64>> for Maybe { fn from(x: Option<f64>) -> Maybe { Maybe { has: x.is_some(), x: x.unwrap_or(0.) } } }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CSweep { path: List<D3>, sections: Flats, scale: List<D2>, twist: List<f64>, closed: bool, cap: [bool; 2], has_up: bool, up: D3 }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CRope { path: List<D3>, r: f64, strands: u32, how: u32, pitch: f64, closed: bool, seg: u32, bound: bool }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CChain { path: List<D3>, wire: f64, link: D2, how: u32, turn: f64, closed: bool, seg: u32 }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CThread { r: f64, h: f64, pitch: f64, deep: f64, seg: u32, inside: bool }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CPut { which: u32, xf: [[f64; 4]; 3] }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CSide { is: u32, way: V3 }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CIn { is: bool, lo: D3, hi: D3 }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CScatter { density: Maybe, gap: Maybe, has_n: bool, n: u32, by: *const c_void, seed: u64, align: f64, turn: f64, lean: f64, scale: D2, sink: f64, slope: D2, overlap: bool }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CStuds { side: CSide, every: f64, inset: f64, fill: bool, corners: bool, within: CIn }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CLattice { n: [u32; 3], push: List<V3> }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CFollow { path: List<D3>, axis: u32, closed: bool, has_up: bool, fit: bool, up: D3 }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CWrap { has_way: bool, way: V3, off: f64 }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CSetIn { side: CSide, inset: f64, deep: f64, bev: f64, within: CIn }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CGrooves { axis: u32, at: List<f64>, every: Maybe, w: f64, deep: f64 }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CGreeble { side: CSide, size: f64, high: f64, inset: f64, share: f64, seed: u64, within: CIn }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CFuse { r: f64, grow: f64, cell: Maybe, has_tris: bool, tris: u32 }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CMend { pub weld: f64, pub loose: f64, pub close: bool }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CFit { size: Maybe, height: Maybe, pivot: *const c_char, up: *const c_char }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CTrim { band: D2, along: u32 }
-#[repr(C)] #[derive(Clone, Copy)] pub struct COther { what: *const c_void, on: List<CShape>, keeps_uv: bool, levels: bool, fine: bool, level: u8, usual: u32 }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CHalves { axis: u32, above: bool }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CRemesh { edge: f64, sharp: f64 }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CSweep { path: List<D3>, sections: Flats, scale: List<D2>, twist: List<f64>, closed: bool, cap: [bool; 2], has_up: bool, up: D3 }      // c: Sweep
+#[repr(C)] #[derive(Clone, Copy)] pub struct CRope { path: List<D3>, r: f64, strands: u32, how: u32, pitch: f64, closed: bool, seg: u32, bound: bool }      // c: Rope
+#[repr(C)] #[derive(Clone, Copy)] pub struct CChain { path: List<D3>, wire: f64, link: D2, how: u32, turn: f64, closed: bool, seg: u32 }      // c: Chain
+#[repr(C)] #[derive(Clone, Copy)] pub struct CThread { r: f64, h: f64, pitch: f64, deep: f64, seg: u32, inside: bool }      // c: Thread
+#[repr(C)] #[derive(Clone, Copy)] pub struct CPut { which: u32, xf: [[f64; 4]; 3] }      // c: Put
+#[repr(C)] #[derive(Clone, Copy)] pub struct CSide { is: u32, way: V3 }      // c: FaceSide
+#[repr(C)] #[derive(Clone, Copy)] pub struct CIn { is: bool, lo: D3, hi: D3 }      // c: In
+#[repr(C)] #[derive(Clone, Copy)] pub struct CScatter { density: Maybe, gap: Maybe, has_n: bool, n: u32, by: *const c_void, seed: u64, align: f64, turn: f64, lean: f64, scale: D2, sink: f64, slope: D2, overlap: bool }      // c: Scatter
+#[repr(C)] #[derive(Clone, Copy)] pub struct CStuds { side: CSide, every: f64, inset: f64, fill: bool, corners: bool, within: CIn }      // c: Studs
+#[repr(C)] #[derive(Clone, Copy)] pub struct CLattice { n: [u32; 3], push: List<V3> }      // c: Lattice
+#[repr(C)] #[derive(Clone, Copy)] pub struct CFollow { path: List<D3>, axis: u32, closed: bool, has_up: bool, fit: bool, up: D3 }      // c: Follow
+#[repr(C)] #[derive(Clone, Copy)] pub struct CWrap { has_way: bool, way: V3, off: f64 }      // c: Wrap
+#[repr(C)] #[derive(Clone, Copy)] pub struct CSetIn { side: CSide, inset: f64, deep: f64, bev: f64, within: CIn }      // c: SetIn
+#[repr(C)] #[derive(Clone, Copy)] pub struct CGrooves { axis: u32, at: List<f64>, every: Maybe, w: f64, deep: f64 }      // c: Grooves
+#[repr(C)] #[derive(Clone, Copy)] pub struct CGreeble { side: CSide, size: f64, high: f64, inset: f64, share: f64, seed: u64, within: CIn }      // c: Greeble
+#[repr(C)] #[derive(Clone, Copy)] pub struct CFuse { r: f64, grow: f64, cell: Maybe, has_tris: bool, tris: u32 }      // c: Fuse
+#[repr(C)] #[derive(Clone, Copy)] pub struct CMend { pub weld: f64, pub loose: f64, pub close: bool }      // c: Mend
+#[repr(C)] #[derive(Clone, Copy)] pub struct CFit { size: Maybe, height: Maybe, pivot: *const c_char, up: *const c_char }      // c: Fit
+#[repr(C)] #[derive(Clone, Copy)] pub struct CTrim { band: D2, along: u32 }      // c: Trim
+#[repr(C)] #[derive(Clone, Copy)] pub struct COther { what: *const c_void, on: List<CShape>, keeps_uv: bool, levels: bool, fine: bool, level: u8, usual: u32 }      // c: OpOther
+#[repr(C)] #[derive(Clone, Copy)] pub struct CHalves { axis: u32, above: bool }      // c: Op.halves
+#[repr(C)] #[derive(Clone, Copy)] pub struct CRemesh { edge: f64, sharp: f64 }      // c: Op.remesh
 #[repr(C)] #[derive(Clone, Copy)]
 pub union How { copies: List<CPut>, scatter: CScatter, studs: CStuds, sweep: CSweep, rope: CRope, chain: CChain, thread: CThread, lattice: CLattice, follow: CFollow, wrap: CWrap, panel: CSetIn, grooves: CGrooves, greeble: CGreeble, fuse: CFuse, mend: CMend, fit: CFit, trim: CTrim, other: COther, halves: CHalves, remesh: CRemesh, none: u64 }
 #[repr(C)] #[derive(Clone, Copy)] pub struct COp { is: u32, of: *const CShape, on: *const CShape, many: List<CShape>, how: How }
@@ -54,9 +54,9 @@ pub union How { copies: List<CPut>, scatter: CScatter, studs: CStuds, sweep: CSw
     pub slices: extern "C" fn(*const c_void, *mut Mem, *const CMesh, *const f64, usize, *mut Flats) -> Why,
 }
 #[repr(C)] pub struct Needs { flat: *const Flatwork, of: *const c_void, other: extern "C" fn(*const Files, *mut Mem, *const COp, *const Makers, *mut CMesh) -> Why }
-#[repr(C)] struct SculptNeeds { of: *const c_void, numbers: extern "C" fn(*const c_void, *mut Mem, *const CNet, List<V3>, *const *const relay_art::tex::field::Field, usize, f32, u32, *mut List<f32>) -> Why }
-#[repr(C)] #[derive(Clone, Copy)] struct CMark { name: *const c_char, v: List<f32> }
-#[repr(C)] struct CNet { p: List<V3>, tris: List<[u32; 3]>, marks: List<CMark> }
+#[repr(C)] struct SculptNeeds { of: *const c_void, numbers: extern "C" fn(*const c_void, *mut Mem, *const CNet, List<V3>, *const *const relay_art::tex::field::Field, usize, f32, u32, *mut List<f32>) -> Why }      // c: SculptNeeds
+#[repr(C)] #[derive(Clone, Copy)] struct CMark { name: *const c_char, v: List<f32> }      // c: NetMark
+#[repr(C)] struct CNet { p: List<V3>, tris: List<[u32; 3]>, marks: List<CMark> }      // c: Net
 
 extern "C" {
     fn model_work(mem: *mut Mem, op: *const COp, needs: *const Needs, by: *const Makers, out: *mut CMesh) -> Why;
@@ -206,7 +206,7 @@ type Make = extern "C" fn(*const Files, *mut Mem, *const CShape, *const Makers, 
 pub fn deep_makers(files: &Files, threads: u32) -> Deep { Deep { of: files, threads, go_on: 0, make, fine, usual, file: 0, sculpt: (&raw const SCULPT).cast() } }
 extern "C" { pub fn shape_mesh(mem: *mut Mem, s: *const CShape, by: *const Deep, out: *mut CMesh) -> Why; }
 
-#[repr(C)] #[derive(Clone, Copy)] pub struct CLetter { pub outer: List<D2>, pub holes: Flats }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CLetter { pub outer: List<D2>, pub holes: Flats }      // c: Letter
 #[repr(C)] pub struct Fonts { serif: (*const u8, usize), sans: (*const u8, usize) }
 unsafe impl Sync for Fonts {}
 impl Fonts { pub fn new(serif: Vec<u8>, sans: Vec<u8>) -> Fonts { let (a, b) = (keep(serif), keep(sans)); Fonts { serif: (a.as_ptr(), a.len()), sans: (b.as_ptr(), b.len()) } } }

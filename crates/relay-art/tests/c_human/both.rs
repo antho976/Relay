@@ -25,7 +25,7 @@ type M = *mut Mem;
 #[repr(C)] #[derive(Clone, Copy, Debug, PartialEq)] pub struct CPart { is: u32, n: u16 }
 #[repr(C)] #[derive(Clone, Copy)] pub struct Flesh { shape: CShape, what: CWhat, part: CPart, lo: V3, hi: V3 }
 #[repr(C)] #[derive(Clone, Copy)] pub struct FleshField { pub pieces: List<Flesh>, lo: V3, n: [usize; 3], start: List<usize>, near: List<u16>, block: f32 }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CMold { pub lo: V3, pub cell: f32, pub n: [usize; 3], pub far: List<f32> }
+#[repr(C)] #[derive(Clone, Copy)] pub struct CMold { pub lo: V3, pub cell: f32, pub n: [usize; 3], pub far: List<f32> }      // c: Mold
 #[repr(C)] #[derive(Clone, Copy)] pub struct CNode { at: V3, r: [f32; 4], square: f32 }
 #[repr(C)] #[derive(Clone, Copy)] pub struct StrandAt { at: V3, out: V3, wide: f32, high: f32, deep: f32 }
 #[repr(C)] #[derive(Clone, Copy)] pub struct CNail { at: V3, way: V3, up: V3, wide: f32, long: f32 }

@@ -108,8 +108,8 @@ fn compare(what: &str, a: &Figure, c: &CFigure) -> usize {
         assert!(p == q, "{what}: shape {}, {} and {} moves", x.name, p.len(), q.len());
         n += p.len() * 3;
     }
-    #[repr(C)] #[derive(Clone)] struct CJson { kind: u8, log: u8, n: usize, of: *const CPair }
-    #[repr(C)] #[derive(Clone)] struct CPair { key: Text, len: usize, is: CJson }
+    #[repr(C)] #[derive(Clone)] struct CJson { kind: u8, log: u8, n: usize, of: *const CPair }      // c: Json
+    #[repr(C)] #[derive(Clone)] struct CPair { key: Text, len: usize, is: CJson }      // c: JsonPair
     let look = List::<CJson> { p: c.look[0].p.cast(), n: c.look[0].n, cap: 0 };
     assert_eq!(a.look.materials.len(), look.n, "{what}");
     for (x, y) in a.look.materials.iter().zip(look.get()) {

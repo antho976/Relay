@@ -28,7 +28,7 @@ pub type U3 = [usize; 3];
 #[repr(C)] pub struct Opens {
     pub of: P, pub cover: extern "C" fn(P, M, *const P, *mut Cover) -> bool, pub water: extern "C" fn(P, M, *const P, *mut Water) -> bool,
     pub grain: extern "C" fn(P, *const P, *mut Grain) -> bool, pub tile: extern "C" fn(P, u32, *mut Fine) -> bool,
-}
+}      // c: GpuOpens
 #[repr(C)] #[derive(Clone, Copy)] pub struct Places { pub n: U3, pub lo: V3, pub per: V3 }
 #[repr(C)] pub struct Cloud { pub n: U3, pub lo: V3, pub step: f32, pub thick: List<f32>, pub heat: List<f32>, pub blocks: List<f32>, pub wide: U3, pub lost: bool }
 #[repr(C)] pub struct Puff { pub cloud: *const Cloud, pub at: V3, pub size: f32, pub thick: f32, pub color: V3, pub ahead: f32, pub fire: [V3; 2], pub glow: f32 }

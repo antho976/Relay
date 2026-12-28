@@ -19,6 +19,7 @@ line=$(sed -E "s#tests/key\.rs#$PWD/tests/c_$part.rs#; s#--crate-name key#--crat
 for c in $(sed -n "s#^// extern: ##p" "tests/c_$part.rs"); do link="$link --extern $c=$(ls "$key"/out/release/build/*/*/out/lib$c-*.rlib | head -1)"; done
 here=$PWD; cd "$key/src/crates/relay-art"
 new="$o/run"; if [ ! -e "$new" ] || [ -n "$(find "$here/tests/c_$part.rs" "$here/tests/c_$part" "$o/libart_c.a" "$key/line" -newer "$new" 2>/dev/null)" ]; then
+  "$here/c/sizes.sh" $part || exit 1          # the test's copies of C's structs are what the C has
   export CARGO_MANIFEST_DIR=$here
   eval "$line -o $new --cap-lints allow -C debuginfo=0 -L native=$o -l static:+whole-archive=art_c -C link-arg=-lm $link" || exit 1
 fi

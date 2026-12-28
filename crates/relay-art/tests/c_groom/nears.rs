@@ -16,11 +16,10 @@ type Key = [u8; 32];
 #[repr(C)] #[derive(Clone, Copy)] struct Before { of: Key, near: Key, groom: *const CGroom }
 #[repr(C)] #[derive(Clone, Copy)] struct Lines { n: usize, at: List<V3>, wide: List<f32>, which: List<u32>, lock: List<u32>, look: *const CLook, tones: List<V3>, seed: u32, thin: f32 }
 #[repr(C)] #[derive(Clone, Copy)] struct Some3(bool, V3);
-#[repr(C)] #[derive(Clone, Copy)] struct Some3f(bool, V3, f32);
 #[repr(C)] #[derive(Clone, Copy)] struct PicLook { color: V3, root: Some3, tip: Some3, streak: Some3, streaks: f32, gray: f32, glow: Some3, glows: f32, wet: f32, shine: f32, vary: f32, banded: f32 }
 #[repr(C)] #[derive(Clone, Copy)] struct Tress { points: usize, at: List<V3>, wide: List<f32>, which: List<u32>, lock: List<u32>, look: PicLook, tones: List<V3>, seed: u32, thin: f32 }
 #[repr(C)] #[derive(Clone, Copy)] struct CSaid { size: u32, pieces: usize, overlaps: usize, outside: usize, coverage: [f32; 4], high: bool, missed: f32, cage: f32, unpainted: List<Text>, mean: f32, dark: f32, light: f32, mb: f32, took: [f32; 3], notes: List<Text> }
-#[repr(C)] #[derive(Clone, Copy)] struct CMaps { size: u32, material: Text, green: u32, out: u32, files: List<u64>, said: CSaid, grained: bool, metres: f32, strength: f32, others: List<CMaps> }
+#[repr(C)] #[derive(Clone, Copy)] struct CMaps { size: u32, material: Text, green: u32, out: u32, files: List<u8>, said: CSaid, grained: bool, metres: f32, strength: f32, others: List<CMaps> }
 extern "C" {
     fn groom_near_key(words: (*const u8, usize), f: *const CFigure, bare: *const CFigure) -> Key;
     fn groom_near_within(f: *const CFigure, room: [V3; 2], threads: u32) -> Key;

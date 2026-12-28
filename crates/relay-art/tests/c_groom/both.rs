@@ -20,7 +20,6 @@ impl Said { pub fn of(s: &str) -> Said { Said { p: s.as_ptr(), n: s.len() } } pu
 #[repr(C)] #[derive(Clone, Copy)] pub struct May<T> { pub is: bool, pub v: T }
 pub fn may<T: Copy + Default>(x: Option<T>) -> May<T> { May { is: x.is_some(), v: x.unwrap_or_default() } }
 #[repr(C)] #[derive(Clone, Copy)] pub struct CLook { pub color: V3, said: bool, root: May<V3>, tip: May<V3>, streak: May<(V3, f32)>, gray: f32, glow: May<(V3, f32)>, wet: f32, shine: f32, vary: f32, banded: f32 }
-#[repr(C)] #[derive(Clone, Copy)] pub struct CStyle(pub [f32; 48]);
 #[repr(C)] #[derive(Clone, Copy)] pub struct CRoot { pub at: V3, pub by: [u16; 3], pub loose: bool, pub w: [f32; 3], pub lock: [u32; 2], pub long: f32, pub wide: f32 }
 #[repr(C)] #[derive(Clone, Copy)] pub struct CShape { pub shape: u32, pub by: List<[V3; 2]> }
 #[repr(C)] #[derive(Clone, Copy)] pub struct CCap { pub at: List<V3>, pub up: List<V3>, pub much: List<f32>, pub hang: List<CHang>, pub tris: List<[u32; 3]>, pub mid: V3 }

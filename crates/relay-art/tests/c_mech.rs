@@ -46,9 +46,9 @@ type M = *mut Mem;
 #[repr(C)] struct CMoved { seconds: f64, looped: bool, keys: List<CTrack>, cues: List<CCue> }
 #[repr(C)] struct CCoat { of: [[f64; 3]; 4], wear: f64, dirt: f64, seed: u32, has_size: bool, size: u32 }
 #[repr(C)] struct CSpan { file: Text, line: u32, col: u32 }
-#[repr(C)] #[derive(Clone, Copy)] struct CPaint { of: [P; 4] }
-#[repr(C)] struct Way { name: P, is: u32, how: u32, size: usize }
-#[repr(C)] struct Writer { fonts: *const Fonts, flat: *const c_void }
+#[repr(C)] #[derive(Clone, Copy)] struct CPaint { of: [P; 4] }      // c: MechPaint
+#[repr(C)] struct Way { name: P, is: u32, how: u32, size: usize, rest: [usize; 4] }
+#[repr(C)] struct Writer { fonts: *const Fonts, flat: *const c_void }      // c: ForgeWriter
 unsafe impl Sync for Writer {}
 unsafe impl Send for Writer {}
 #[repr(C)] struct Needs { threads: u32, of: *const c_void, written: unsafe extern "C" fn() }

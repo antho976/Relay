@@ -12,8 +12,8 @@ use std::ffi::c_void;
 use std::ptr::null;
 
 #[repr(C)] #[derive(Clone, Copy)] pub struct CLap { up: usize, low: usize, over: List<V3>, pts: List<V3>, give: [f32; 2], has_from: bool, from: V3 }
-#[repr(C)] #[derive(Clone, Copy)] struct CSoft { at: V3, out: V3, room: f32, on: Shares }
-#[repr(C)] #[derive(Clone, Copy)] struct CMore { laps: List<CLap>, soft: List<CSoft> }
+#[repr(C)] #[derive(Clone, Copy)] struct CSoft { at: V3, out: V3, room: f32, on: Shares }      // c: Soft
+#[repr(C)] #[derive(Clone, Copy)] struct CMore { laps: List<CLap>, soft: List<CSoft> }      // c: SlideMore
 #[repr(C)] #[derive(Clone, Copy)] struct CLeaf { joint: usize, axis: V3, low: V3, inner: List<V3>, most: f32, lap: V3 }
 #[repr(C)] #[derive(Clone, Copy)] struct CLeafLap { lap: CLap, at: V3 }
 #[repr(C)] #[derive(Clone, Copy)] struct CHung { base: usize, leaves: List<CLeaf>, over: bool, laps: List<CLeafLap> }
@@ -129,7 +129,7 @@ pub fn frames(k: &mut Keep, f: &[Frame]) -> List<CFrame> {
     k.list(v)
 }
 #[repr(C)] #[derive(Clone, Copy)] struct Said { p: *const u8, n: usize }
-#[repr(C)] pub struct Way { name: *const u8, is: u32, how: u32, size: usize }
+#[repr(C)] pub struct Way { name: *const u8, is: u32, how: u32, size: usize, rest: [usize; 4] }
 #[repr(C)] #[derive(Clone, Copy)] pub struct CMade { mesh: CMesh, light: CMesh, has_light: bool, lames: List<Shares>, rim: List<V3>, outer: List<[V3; 3]>, through: f32, through_at: V3, frames: List<CFrame> }
 #[repr(C)] #[derive(Clone, Copy)] struct CStraps { mesh: CMesh, other: List<[usize; 2]> }
 #[repr(C)] #[derive(Clone, Copy)] struct Skins { p: *const F, n: usize }
