@@ -240,12 +240,22 @@ void make_laid(Star *s, Text name, Text like, RSpan span) {
     CoverHelp h = helped(s);
     cover_settle(store(s)->m, &store(s)->recipe, &c, stuffs, ready->n + 1, 1024, &h);
 }
-/// How high the land is that wears it; no place stands it anywhere yet. False: none.
-static bool line(const RRecipe *r, Text mat, double *high) {
+/// How high the land is that wears it, and where the place stands it: the lowest, where it stands more than once. False: none.
+static bool line(const RRecipe *r, Text mat, double *at, double *high) {
     for (size_t i = 0; i < r->assets.n; i++) for (size_t k = 0; k < r->assets.p[i].parts.n; k++) {
         const RPart *p = &r->assets.p[i].parts.p[k];
         const RGrown *g = recipe_alike(p->mat, mat) ? recipe_grown(&p->shape) : NULL;
-        if (g && g->what.is == GROWN_KIND_LAND && g->what.land.high > 150.) { *high = g->what.land.high; return true; }
+        if (g && g->what.is == GROWN_KIND_LAND && g->what.land.high > 150.) {
+            bool any = false;
+            *at = 0.; *high = g->what.land.high;
+            for (size_t j = 0; r->place && j < r->place->items.n; j++) {
+                const RPlaceItem *put = &r->place->items.p[j];
+                if (put->is != PLACE_ITEM_PUT || !recipe_alike(put->put.mesh, r->assets.p[i].name)) continue;
+                double z = put->put.high.is == PLACE_HIGH_AT ? put->put.high.at : 0.;
+                *at = any ? least(*at, z) : z; any = true;
+            }
+            return true;
+        }
     }
     return false;
 }
@@ -256,14 +266,14 @@ void make_covered(Star *s) {
     CoverHelp h = helped(s);
     cover_unlaid(store(s)->m, r, &h);
     for (size_t i = 0; i < r->covers.n; i++) {
-        double high = 0.;
-        bool is = line(r, r->covers.p[i].name, &high);
+        double at = 0., high = 0.;
+        bool is = line(r, r->covers.p[i].name, &at, &high);
         RCoats kept = {0};
         for (size_t k = 0; k < r->covers.p[i].coats.n; k++) {
             RCoat c = r->covers.p[i].coats.p[k];
             if (both(c.height, 1.) && !is) continue;
-            if (is && both(c.height, 1.)) c.height.v = (D2){{0. + high * 0.34, 0. + high * 0.62}};
-            else if (is && both(c.height, 0.)) c.height.v = (D2){{0. + high * 0.14, 0. + high * 0.50}};
+            if (is && both(c.height, 1.)) c.height.v = (D2){{at + high * 0.34, at + high * 0.62}};
+            else if (is && both(c.height, 0.)) c.height.v = (D2){{at + high * 0.14, at + high * 0.50}};
             if (both(c.height, 0.)) c.height = (RD2Opt){0};
             ADD(kept, c);
         }

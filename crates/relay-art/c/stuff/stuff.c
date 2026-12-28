@@ -77,7 +77,7 @@ static double usual(const RField *f) {
         default: return 0.;
     }
 }
-static D3 tint_plain(const RPaintScan *s) {
+D3 stuff_tint(const RPaintScan *s) {
     if (s->tint.to.is && s->tint.earth.is) { D3 a = s->tint.to.v, b = s->tint.earth.v; return d3(a.c[0] * 0.85 + b.c[0] * 0.15, a.c[1] * 0.85 + b.c[1] * 0.15, a.c[2] * 0.85 + b.c[2] * 0.15); }
     if (s->tint.to.is) return s->tint.to.v;
     char word[32] = "";
@@ -95,7 +95,7 @@ bool stuff_plainly(Text name, const RMat *mat, RStuff *out) {
         if (l->color) {
             D3 c;
             if (l->color->is == PAINT_ONE) c = l->color->one;
-            else if (l->color->is == PAINT_SCAN) c = tint_plain(&l->color->scan);
+            else if (l->color->is == PAINT_SCAN) c = stuff_tint(&l->color->scan);
             else {
                 const D3s *of = &l->color->ramp.b;
                 if (!of->n) give_up("a ramp of no colours");
@@ -225,7 +225,7 @@ static bool give(Mem *m, const JsonOut *text, RTexture *t, const RStuffs *all, b
         for (size_t k = 0; x && k < x->b.layers.n; k++) {
             const RPaint *c = AT(x->b.layers, k).color;
             if (!c) continue;
-            D3 of = c->is == PAINT_ONE ? c->one : c->is == PAINT_RAMP ? AT(c->ramp.b, c->ramp.b.n / 2) : tint_plain(&c->scan);
+            D3 of = c->is == PAINT_ONE ? c->one : c->is == PAINT_RAMP ? AT(c->ramp.b, c->ramp.b.n / 2) : stuff_tint(&c->scan);
             s->sheen_color = (RD3Opt){true, d3(stuff_nap(of.c[0]), stuff_nap(of.c[1]), stuff_nap(of.c[2]))};
             break;
         }
