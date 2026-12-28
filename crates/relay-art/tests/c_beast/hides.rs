@@ -22,7 +22,7 @@ use std::ffi::c_void;
 #[repr(C)] #[derive(Clone, Copy)] struct NapLike { way: V3, long: f32 }
 #[repr(C)] #[derive(Clone, Copy)] struct Ask<T> { at: extern "C" fn(*const c_void, V3f, V3f) -> T, of: *const c_void }
 #[repr(C)] #[derive(Clone, Copy)] struct NapHair { at: V3, n: V3, to: V3, side: V3, wide: f32, bow: f32, own: f32, clear: f32 }
-#[repr(C)] #[derive(Clone, Copy)] struct CNap { hairs: List<NapHair>, from: List<u32>, of: List<u32>, cell: f32 }
+#[repr(C)] #[derive(Clone, Copy)] struct CNap { hairs: List<NapHair>, from: List<u32>, of: List<u32>, cell: f32, eights: List<[f32; 88]> }
 type C = *const CHide;
 extern "C" {
     fn beast_hide(m: M, r: *const CRecipe, out: *mut CHide, why: *mut Text) -> bool;

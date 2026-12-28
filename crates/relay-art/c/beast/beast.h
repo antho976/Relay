@@ -217,7 +217,10 @@ Row4 strewn_scale(const Strewn *s, V3 p, V3 n);
 // ---- nap.c: short hair in a skin's own picture
 typedef struct { V3 at, n, to, side; float wide, bow, own, clear; } NapHair;
 LIST(NapHair, NapHairs);
-typedef struct { NapHairs hairs; Ids from, of; float cell; } Nap;
+/// Eight of the hairs of `of`, in its order: what tells which of them may lie at a place at all.
+typedef struct { float at[3][8], to[3][8], side[3][8], far[8], reach[8]; } NapEight;
+LIST(NapEight, NapEights);
+typedef struct { NapHairs hairs; Ids from, of; float cell; NapEights eights; } Nap;
 typedef struct { V3 way; float long_; } NapLike;
 typedef struct { NapLike (*at)(const void *of, V3 p, V3 n); const void *of; } NapAsk;
 Nap nap_over(Mem *m, V3s at, Tris tris, NapAsk like, Floats px, float fine, uint32_t seed, unsigned threads);
