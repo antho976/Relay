@@ -109,6 +109,12 @@ bool make_as_painted(const RTexture *t, uint32_t px);
 bool make_sized(const Shelf *s, const RAssetRecipe *a, const MakeReads *read);
 void make_sized_put(Shelf *s, const RAssetRecipe *a, const MakeReads *read);
 
+/// One sculpted part as it was made, whole, and with `tris` triangles of it left: so that another colour asks for neither again. `key` is found
+/// first; false for one that hangs on more than its own shape (a cloth, a body), which is always made.
+bool make_fine_key(Mem *m, const RShape *s, const MakeReads *read, ShelfKey *key);
+bool make_fine_had(Mem *m, const Shelf *s, const ShelfKey *key, Mesh *out);
+void make_fine_keep(Shelf *s, const ShelfKey *key, const Mesh *of);
+
 double make_now(void);                   // seconds since something (room.c)
 
 // ---- asset.c

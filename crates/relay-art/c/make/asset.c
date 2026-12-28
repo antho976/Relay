@@ -65,7 +65,7 @@ static Finish finish_of(const RDone *d) {
 }
 
 // ---- the parts
-typedef struct { bool is, asked; uint32_t tris; Shape of; } Fine;
+typedef struct { bool is, asked, named; uint32_t tris; Shape of; ShelfKey key; } Fine;      // named: `key` is what it lies on the shelf by
 LIST(Fine, Fines);
 typedef struct { const Making *w; const Fines *fine; const Ids *which; const RParts *parts; const Shapes *shapes; const Words *mats; size_t from; Mesh **out; Faults *wrong; } Parts;
 static void make_some(void *of, size_t from, size_t to) {
@@ -76,8 +76,14 @@ static void make_some(void *of, size_t from, size_t to) {
         Why why = NULL;
         // A sculpted one is made whole here; what the game gets of it is thinned below.
         if (p->fine && AT(*p->fine, i).is) {
+            const Fine *f = &p->fine->p[i];
+            Shelf *shelf = &p->w->t->shelf;
             Mesh own;
-            why = shape_mesh(p->w->m, &p->fine->p[i].of, p->w->by, &own);
+            double from_ = make_now();
+            if (!f->named || !make_fine_had(p->w->m, shelf, &f->key, &own)) {
+                why = shape_mesh(p->w->m, &f->of, p->w->by, &own);
+                if (!why && f->named && (make_now() - from_) * 1e3 >= shelf->worth) make_fine_keep(shelf, &f->key, &own);
+            }
             if (why) why = make_say(p->w->m, "%s", why); else p->out[i] = NEW(p->w->m, Mesh, own);
         } else why = part_mesh(p->w, &AT(*p->shapes, i), part, p->from + i, p->mats, &p->out[i]);
         AT(*p->wrong, i) = (Fault){why, part->span};
@@ -394,6 +400,7 @@ static Fault made(const Making *w, Mem *m, MakeFiles *out) {
         one.is = sculpt_fine(w->m, &w->shapes.p[i], w->by, &one.of, &one.tris);
         // What a stone has by itself gives way to what done() says.
         one.asked = one.is && one.tris && (!done.has_tris || sculpt_said(&w->shapes.p[i]));
+        one.named = one.is && w->t->shelf.dir && make_fine_key(w->m, &a->parts.p[i].shape, w->reads, &one.key);
         sculpted |= one.is;
         PUSH(w->m, fine, one);
     }
@@ -411,7 +418,14 @@ static Fault made(const Making *w, Mem *m, MakeFiles *out) {
             Mesh own = mesh_copy(w->m, parts.p[i]);
             // Which faces a cut made matters only where they are of another stuff.
             if (!p->inside.is) bare_of(&own, INNER, 1);
-            Mesh low = net_thin(w->m, &own, AT(counts, i), fine.p[i].asked || done.has_tris, w->threads);
+            Mesh low;
+            const uint32_t want[3] = {AT(counts, i), fine.p[i].asked || done.has_tris, p->inside.is};
+            const ShelfKey key = shelf_key_with(&fine.p[i].key, want, sizeof want);
+            double from = make_now();
+            if (!fine.p[i].named || !make_fine_had(w->m, &w->t->shelf, &key, &low)) {
+                low = net_thin(w->m, &own, want[0], want[1], w->threads);
+                if (fine.p[i].named && (make_now() - from) * 1e3 >= w->t->shelf.worth) make_fine_keep(&w->t->shelf, &key, &low);
+            }
             placed(w, &low, p, i, &w->mats);
             placed(w, &own, p, i, &w->mats);
             bare_of(&own, LAID, 3);
