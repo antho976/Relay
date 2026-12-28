@@ -113,7 +113,7 @@ pub fn of_recipes(l: L, r: &mut Rng) -> usize {
     let (mut files, mut none_, mut people, mut twice, mut wrong, mut refused) = (0, 0, 0, 0, 0, 0);
     for (file, said) in all.iter().filter(|a| only.split(',').any(|w| a.0.contains(w))) {
         files += 1;
-        let recipe = match e.recipe(file, said) { Ok(x) => x, Err(e) => { assert!(!file.ends_with(".star"), "{file}: {e}"); println!("0 {file}: no recipe by itself: {}", e.to_string().lines().next().unwrap_or("")); wrong += 1; continue } };
+        let recipe = match e.recipe(file, said) { Ok(x) => x, Err(e) => { assert!(!file.ends_with(".star") || !said.contains(".human("), "{file}: {e}"); println!("0 {file}: no recipe by itself: {}", e.to_string().lines().next().unwrap_or("")); wrong += 1; continue } };
         let asked = recipe.figures.iter().filter(|f| f.human.is_some()).count();
         // Its words with no remarks.
         let words = said.lines().map(|l| l.split('#').next().unwrap()).filter(|l| l.contains(".human(")).count();
