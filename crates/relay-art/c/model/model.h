@@ -107,8 +107,10 @@ typedef struct { FontFile serif, sans; } Fonts;
 Letters letter_regions(Mem *mem, Flats loops, const Flatwork *flat);
 /// A text's outlines (UTF-8), capitals `size` high; `align` 0 starts at x = 0, 0.5 is about it, 1 ends there.
 Why letter_written(Mem *mem, const char *text, double size, const char *font, double spacing, double align, double wide, const Fonts *fonts, const Flatwork *flat, Letters *out);
+Why letter_written_n(Mem *mem, const char *text, size_t all, double size, const char *font, double spacing, double align, double wide, const Fonts *fonts, const Flatwork *flat, Letters *out);      // of `all` bytes, a 0 among them being one more letter
 void letter_middle(Letters *l, double size);
 Why letter_svg(Mem *mem, const char *d, const Maybe *size, Flats *out);
+Why letter_svg_n(Mem *mem, const char *d, size_t n, const Maybe *size, Flats *out);
 Shape letter_slab(Mem *mem, Letters l, double t, double bev);     // `t` thick from z = 0 up, one solid
 Shape letter_tubes(Mem *mem, Letters l, double r, double z);      // glass bent along the outlines
 

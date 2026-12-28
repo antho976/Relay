@@ -243,7 +243,7 @@ static double runes_line(Mem *mem, Ids c, double size, double spacing, double w,
     }
     return most(x - size * 0.3 * spacing, 0.);
 }
-Why letter_written(Mem *mem, const char *text, double size, const char *font, double spacing, double align, double wide_, const Fonts *fonts, const Flatwork *flat, Letters *out) {
+Why letter_written_n(Mem *mem, const char *text, size_t all, double size, const char *font, double spacing, double align, double wide_, const Fonts *fonts, const Flatwork *flat, Letters *out) {
     Page page = {.align = align};
     bool cut = !strcmp(font, "runes"), sans = !strcmp(font, "sans");
     Font face = {0};
@@ -255,7 +255,7 @@ Why letter_written(Mem *mem, const char *text, double size, const char *font, do
     }
     double cap = (double)(face.high > 1 ? face.high : 1), k = size / cap;
     size_t row = 0;
-    for (size_t at = 0, all = strlen(text); at < all; row++) {
+    for (size_t at = 0; at < all; row++) {
         // One line; what ends it is not of it.
         const char *end = memchr(text + at, '\n', all - at);
         size_t to = end ? (size_t)(end - text) : all, next = end ? to + 1 : to;
@@ -283,6 +283,7 @@ Why letter_written(Mem *mem, const char *text, double size, const char *font, do
     *out = letter_regions(mem, page.all, flat);
     return out->n ? NULL : "there is nothing to write";
 }
+Why letter_written(Mem *mem, const char *text, double size, const char *font, double spacing, double align, double wide, const Fonts *fonts, const Flatwork *flat, Letters *out) { return letter_written_n(mem, text, strlen(text), size, font, spacing, align, wide, fonts, flat, out); }
 void letter_middle(Letters *l, double size) {
     for (size_t i = 0; i < l->n; i++) {
         Letter *o = &AT(*l, i);
@@ -330,8 +331,9 @@ static Why wrong(const Path *p, size_t i, const char *what) {
     while (within_letter(p, b)) b++;
     return solid_why(p->mem, "the path goes wrong at character %zu (%s): %s", i, what, quoted(p->mem, p->d + a, b > a ? b - a : 0, '"'));
 }
-Why letter_svg(Mem *mem, const char *d, const Maybe *size, Flats *out) {
-    Path p = {mem, d, strlen(d), 0};
+Why letter_svg(Mem *mem, const char *d, const Maybe *size, Flats *out) { return letter_svg_n(mem, d, strlen(d), size, out); }
+Why letter_svg_n(Mem *mem, const char *d, size_t n, const Maybe *size, Flats *out) {
+    Path p = {mem, d, n, 0};
     double most_ = 1e-9;
     uint32_t one;
     for (size_t i = 0; i < p.n;) if (!next_letter(d, p.n, &i, &one)) return "the path is no UTF-8";

@@ -204,8 +204,8 @@ fn whole_shapes() {
 use both::{CLetter, Flats, Fonts};
 use solids::List;
 extern "C" {
-    fn letter_written(mem: *mut solids::Mem, t: *const std::ffi::c_char, size: f64, font: *const std::ffi::c_char, spacing: f64, align: f64, wide: f64, fonts: *const Fonts, flat: *const both::Flatwork, out: *mut List<CLetter>) -> solids::Why;
-    fn letter_svg(mem: *mut solids::Mem, d: *const std::ffi::c_char, size: *const both::Maybe, out: *mut Flats) -> solids::Why;
+    fn letter_written_n(mem: *mut solids::Mem, t: *const u8, all: usize, size: f64, font: *const std::ffi::c_char, spacing: f64, align: f64, wide: f64, fonts: *const Fonts, flat: *const both::Flatwork, out: *mut List<CLetter>) -> solids::Why;
+    fn letter_svg_n(mem: *mut solids::Mem, d: *const u8, n: usize, size: *const both::Maybe, out: *mut Flats) -> solids::Why;
     fn letter_slab(mem: *mut solids::Mem, l: List<CLetter>, t: f64, bev: f64) -> solids::CShape;
     fn letter_tubes(mem: *mut solids::Mem, l: List<CLetter>, r: f64, z: f64) -> solids::CShape;
 }
@@ -221,7 +221,7 @@ fn letters() {
     let mut asked: Vec<(String, f64, &str, f64, f64, f64)> = vec![];
     for f in ["serif", "sans", "runes"] {
         every.iter().for_each(|c| asked.push((c.to_string(), 0.1, f, 1., 0., 0.12)));
-        for t in ["The Prancing Pony", "Inn", "Öl & Wein\r\nseit 1423.", "\n\na\n", "", " ", "thing, nothing ÞÐ İK\u{212A}\u{212B}", "tab\tbed", "\"q\"", "a\rb", "é\u{0301}", "字", "Straße\nQ;"] {
+        for t in ["The Prancing Pony", "Inn", "Öl & Wein\r\nseit 1423.", "\n\na\n", "", " ", "thing, nothing ÞÐ İK\u{212A}\u{212B}", "tab\tbed", "\"q\"", "a\rb", "é\u{0301}", "字", "Straße\nQ;", "AB\0CD", "\0", "a\0h\nt\0h"] {
             let mut g = Rng(t.len() as u32 + 9);
             asked.push((t.into(), 0.2, f, 1., 0.5, 0.1));
             for _ in 0..6 { asked.push((t.into(), r(&mut g, 0.001, 9.), f, r(&mut g, 0.2, 3.), r(&mut g, 0., 1.), r(&mut g, 0.02, 0.3))) }
@@ -231,8 +231,8 @@ fn letters() {
         let x = text::text(t, *size, f, *sp, *al, *w);
         let mut mem = solids::Mem::new();
         let mut out: List<CLetter> = List { p: std::ptr::null_mut(), n: 0, cap: 0 };
-        let (ct, cf) = (std::ffi::CString::new(t.as_str()).unwrap(), std::ffi::CString::new(*f).unwrap());
-        let why = unsafe { letter_written(&mut *mem, ct.as_ptr(), *size, cf.as_ptr(), *sp, *al, *w, &fonts, &both::FLAT, &mut out) };
+        let cf = std::ffi::CString::new(*f).unwrap();
+        let why = unsafe { letter_written_n(&mut *mem, t.as_ptr(), t.len(), *size, cf.as_ptr(), *sp, *al, *w, &fonts, &both::FLAT, &mut out) };
         let r = match (&x, solids::said(why)) {
             // Letters that only go on another, and those nobody sees, are written as they are in the C's answer, by number in the Rust's.
             (Err(a), Some(b)) => if *a == b || (a.contains("'\\u{") && t.chars().count() < 3 && a.split('\'').next() == b.split('\'').next()) { Ok(1) } else { Err(format!("\"{a}\" and \"{b}\"")) },
@@ -272,13 +272,13 @@ fn drawn_paths() {
         }
         asked.push(d);
     }
+    asked.extend(["M0 0 L1 0 L1 1 Z\0M", "M0 0 L1 0 L1\0 1 Z", "\0"].map(String::from));
     let done = asked.iter().enumerate().map(|(i, d)| {
         let size = (i % 2 == 0).then_some(0.3);
         let x = svg(d, size);
         let mut mem = solids::Mem::new();
         let mut out: Flats = List { p: std::ptr::null_mut(), n: 0, cap: 0 };
-        let c = std::ffi::CString::new(d.as_str()).unwrap();
-        let why = unsafe { letter_svg(&mut *mem, c.as_ptr(), &size.into(), &mut out) };
+        let why = unsafe { letter_svg_n(&mut *mem, d.as_ptr(), d.len(), &size.into(), &mut out) };
         ("path".to_string(), format!("{d:?}"), match (x, solids::said(why)) {
             (Err(a), Some(b)) => if a == b { Ok(0) } else { Err(format!("\"{a}\" and \"{b}\"")) },
             (Ok(x), None) => if bits(&x) == bits(&flats(out)) { Ok(x.iter().map(|l| l.len() * 2).sum()) } else { Err("an outline".into()) },
