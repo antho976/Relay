@@ -177,6 +177,22 @@ static const Tree *adopting(Service *v, Mem *m, const char *root, const char *sa
     if (of && (well || !jot_word(jot_get(jot_get(a, "error"), "message"), &is) || jot_find(is, of) == SIZE_MAX)) SAY("%s: not refused for %s: %.*s\n", said, of, TREE_T(jot_text(m, a, false)));
     return a;
 }
+/// A file of single triangles strewn about, each by itself; `none`: each of them only a point.
+static void strewn_glb(Mem *m, const char *to, int many, bool none) {
+    Bytes data = {0}, out = {0};
+    uint32_t s = 11;
+    for (int i = 0; i < many; i++) {
+        float at[3];
+        for (int k = 0; k < 3; k++) at[k] = (float)(next(&s) % 1000) / 1000.f;
+        for (int c = 0; c < 3; c++) for (int k = 0; k < 3; k++) { const float x = at[k] + (none ? 0.f : (float)(next(&s) % 100) / 1000.f); bytes_put(m, &data, &x, 4); }
+    }
+    const char *js = jot_fmt(m, "{\"asset\":{\"version\":\"2.0\"},\"scene\":0,\"scenes\":[{\"nodes\":[0]}],\"nodes\":[{\"mesh\":0}],\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0}}]}],"
+        "\"accessors\":[{\"bufferView\":0,\"componentType\":5126,\"count\":%d,\"type\":\"VEC3\",\"min\":[0,0,0],\"max\":[2,2,2]}],\"bufferViews\":[{\"buffer\":0,\"byteLength\":%zu}],\"buffers\":[{\"byteLength\":%zu}]}", many * 3, data.n, data.n);
+    while (strlen(js) % 4) js = jot_fmt(m, "%s ", js);
+    const uint32_t n = (uint32_t)strlen(js), head[] = {0x46546C67, 2, (uint32_t)(28 + n + data.n), n, 0x4E4F534A}, bin[] = {(uint32_t)data.n, 0x004E4942};
+    bytes_put(m, &out, head, sizeof head); bytes_put(m, &out, js, n); bytes_put(m, &out, bin, sizeof bin); bytes_put(m, &out, data.p, data.n);
+    put(to, out.p, out.n);
+}
 static void adopts(void) {
     char dir[] = "/tmp/art-service-XXXXXX";
     Mem m;
@@ -224,6 +240,9 @@ static void adopts(void) {
     adopting(v, &m, root, "\"op\":\"adopt\",\"path\":\"a b.png\",\"seed\":6", "made no model");
     static const char *const HALF[] = {"a b_4.glb", "a b_6.glb", "a b_4.part.glb", "a b_6.part.glb"};
     for (int i = 0; i < 4; i++) if (!access(fmt3(&m, root, HALF[i]), F_OK)) SAY("%s is left, half written\n", HALF[i]);
+    // Beside one that has no surface nothing is told of how near it is.
+    strewn_glb(&m, fmt3(&m, root, "points.glb"), 4, true);
+    a = adopting(v, &m, root, "\"op\":\"check\",\"path\":\"crate.glb\",\"beside\":\"points.glb\"", "no surface");
     static const char NONE_[] = "[generate]\ncommand = \"cp {picture}\"\n";
     put(fmt3(&m, root, "art.toml"), NONE_, sizeof NONE_ - 1);
     adopting(v, &m, root, "\"op\":\"adopt\",\"path\":\"a b.png\",\"seed\":5", "{out}");
