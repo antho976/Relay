@@ -76,11 +76,11 @@ The Rust finds wrong results; memory bugs are found without it, and all of that 
 2. **Every night or before a release**: libFuzzer on all that reads from outside (recipes, .glb, PNG, JSON, .stl, .fbx, .exr, fonts, requests, kept files), its finds kept as tests for good:
    `c/fuzz/run.sh all 600`, one process, about three hours for all; tests/fuzz/<target>/ is played again by `check.sh fuzz`;
    every recipe of the repository, whole, under the address and the unwritten checker.
-3. **The tool in use is guarded too** (measured 27 Dec: 1 to 5 % slower, textures' inner loops 40 %, so those are built plain): `AT` always; `-ftrivial-auto-var-init=zero -D_FORTIFY_SOURCE=3
+3. **The tool in use is guarded too** (art/build.sh does it since 28 Dec; whole programs 0 to 8 % slower, the same bytes; ART_PLAIN=1 without): `AT` always; `-ftrivial-auto-var-init=zero -D_FORTIFY_SOURCE=3
    -fstack-protector-strong -fsanitize=bounds,null,integer-divide-by-zero,object-size -fsanitize-trap=all`. A place outside a list then stops the job, it does not write over something else.
 4. **A stop costs one call**: each runs in a process of its own (service/guard.h); the one that holds the sockets says what happened, keeps the recipe that did it as a test, and goes on. Files are only ever replaced whole (saving, file/save.c).
 5. **Every bug found becomes a test** that fails without its mending, and if it is a kind, a rule here or a line in check.sh.
-6. **Answers kept**: before the switch the Rust's answers for every recipe and test are written down (hashes, and the numbers for small ones), so later changes are still held against them. The last Rust stays in git under a tag and can always be built.
+6. **Answers kept** (c/answers/answers.py for whole recipes and files, ANSWERS=write|hold for beside.py's asks): before the switch the Rust's answers for every recipe and test are written down (hashes, and the numbers for small ones), so later changes are still held against them. The last Rust stays in git under a tag and can always be built.
 What planted bugs showed (27 Dec): reading a freed list and reading leftovers in a list used again are caught by the checkers only, not by the guards in use: hence 1 and 2 are never skipped, and all memory of a call goes at once.
 
 ## State

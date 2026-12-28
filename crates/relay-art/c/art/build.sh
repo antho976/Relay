@@ -8,7 +8,10 @@ set -e
 own=
 if [ "$1" = --checked ]; then to=$(realpath -m "$2")-checked; shift 2; set -- "$to" clang -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all "$@"
 elif [ "$1" = --trials ]; then shift; own=-DART_TRIALS; fi
-to=$(realpath -m "$1"); shift; [ $# = 0 ] && set -- clang -O3 -g1 -gdwarf-4
+# The program in use is guarded: a place outside a list, a null, a division by zero or a spoilt stack stops that one call (service/guard.h) and writes over
+# nothing. 0 to 8 % slower (28 Dec: validate 99, textures 106, modelling 108), the same bytes. ART_PLAIN=1 leaves the guards out.
+guards="-ftrivial-auto-var-init=zero -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=3 -fstack-protector-strong -fsanitize=bounds,null,integer-divide-by-zero,object-size -fsanitize-trap=all"
+to=$(realpath -m "$1"); shift; [ $# = 0 ] && set -- clang -O3 -g1 -gdwarf-4 $([ -n "$ART_PLAIN" ] || echo "$guards")
 cd "$(dirname "$0")/.."
 f="$* -std=gnu11 -Wall -Wextra -Wconversion -Wno-sign-conversion -Werror -ffp-contract=off -fno-math-errno -pthread -I. -isystem other/webp"
 cxx=clang++; [ "$1" = gcc ] && cxx=g++; cc=$1; shift
@@ -16,4 +19,4 @@ objs=$(ls */*.c | grep -vE '/(test|fuzz)|^art/' | ./kept.sh $f)
 more=$(other/build.sh $cxx "$@")
 $f -DART_PROGRAM $own art/main.c $objs $more -o "$to" -lm
 # The checkers bring much of their own along.
-[[ -n "$own" || " $* " = *" -fsanitize"* ]] || ./art/outside.sh "$to"
+[[ -n "$own" || " $* " = *" -fsanitize=address"* ]] || ./art/outside.sh "$to"
