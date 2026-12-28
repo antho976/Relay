@@ -334,6 +334,17 @@ static void all(void) {
     mkdir(path, 0777);
     for (int i = 0; i < 5; i++) { Wrong w; snprintf(path, sizeof path, "%s/%s", dir, OWN[i]); if (!file_save(path, "mine", 4, &w)) SAY("%s\n", w.why); }
     uint64_t freed;
+    {
+        // A note of a few bytes is older than all else, and stays while there is anything else to take away.
+        Mem m; mem_open(&m);
+        Shelf shelf = {.dir = dir, .worth = 0., .cap = SHELF_CAP};
+        const ShelfKey key = shelf_key("note", 4), large = shelf_key("large", 5); Bytes b = {0}, got;
+        for (int i = 0; i < 9000; i++) bytes_put(&m, &b, "x", 1);
+        shelf_put(&shelf, "size", &key, &(Bytes){(uint8_t *)"note", 4, 4});
+        shelf_put(&shelf, "asset", &large, &b);
+        if (!shelf_trim(dir, 4096, &freed) || shelf_get(&m, &shelf, "asset", &large, &got) || !shelf_get(&m, &shelf, "size", &key, &got)) SAY("a note went before what is large\n");
+        mem_close(&m);
+    }
     size_t n = shelf_trim(dir, 0, &freed);
     if (!n || !freed || shelf_trim(dir, 0, &freed)) SAY("the folder was not trimmed\n");
     for (int i = 0; i < 5; i++) { snprintf(path, sizeof path, "%s/%s", dir, OWN[i]); if (access(path, F_OK)) SAY("somebody's own %s was deleted\n", OWN[i]); }
