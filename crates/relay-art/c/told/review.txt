@@ -3,7 +3,7 @@ Judging work before it is called done. With a reference picture the loop is:
   (it says what got better or worse) -> art_review (all that a player would see wrong) -> art_brief met={..} -> art_export.
 Without one: art_brief, build, art_review. After any later edit: art_snap says what else moved.
 
-art_match(path, asset?, reference="refs/knight.png" or ["refs/front.jpg", {"photo": "refs/side.jpg", "points": [..]}])     PNG, JPEG or WebP
+art_match(path, asset?, reference="refs/knight.png" or ["refs/front.jpg", {"path": "refs/side.jpg", "turn": 90}])     PNG, JPEG or WebP
   Cuts the thing out, finds each picture's own camera (direction, distance, lens) and keeps it by the photo's name, so the next match stands
   where this one stood. The model may be a .glb of any origin. It answers
   outline   the five worst places of all photos, the worst first: where on the photo (px), where on the model (metres), what is wrong and
@@ -11,8 +11,8 @@ art_match(path, asset?, reference="refs/knight.png" or ["refs/front.jpg", {"phot
             or missing, too much, a gap to close. The numbers are on the picture: photo, yours, both (red missing, blue too much)
   photos    each one's camera, how far the outline is off on the whole, and what it `was` last time     score  of 100: all, shape, colour, detail, light
   colour    on the whole, then by place beside the rest     unsure  read it first: a wrong cut or camera makes every number wrong
-  points=[{"photo": [x, y], "model": [x, y, z], "name"?}, ..], four or more, hold the camera where the outline does not tell (a front that is
-  like its back) or the model is still far off; one read wrong is told. camera="new" finds it again, when much of the model has changed.
+  undecided  photos taken from one of two sides, A or B in the picture: nothing is said of those until you say `turn`, about (0 front, 90 its left, 180 back)
+  points=[{"photo": [x, y], "model": [x, y, z], "name"?}, ..], four or more, hold the camera where the model is still far off; one read wrong is told. camera="new" finds it again, when much of the model has changed.
   near=1 | [x, y] | [..]: that place close up, across= px. The subject: box=[x0,y0,x1,y1], polygon=[[x,y],..], mask="m.png"; the view: turn=, tilt=, lens=.
   The camera anywhere else: art_view(from="photo:side"), art_render(camera="photo:side"); its numbers in .relay-art/cameras.json.
   A body that stands otherwise than the picture has it: one reference, clip= time= and

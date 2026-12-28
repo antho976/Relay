@@ -1948,6 +1948,8 @@ calls; the loop is a brief, the build, the match, the review, the export. How th
   a solid to an outline. Trace on the body and its suit, before what hangs over them.
 - **Photographs.** `c/photo` answers `art_match` for what has no bones to pose: it finds each photograph's camera from the outline (or from
   point pairs), keeps it by name in `.relay-art/cameras.json`, and says the worst places of the outline with the move in metres that mends each.
+  From behind most things have the outline they have from the front, so every camera is judged by the lines within too (`c/photo/within.h`), and each good one is tried
+  against its mirrored twin. Where two sides fit alike, or none does, the answer says so under `undecided` and nothing else of that photograph, until `turn` is said.
   `art_view(from="photo:<name>")` and `art_render(camera="photo:<name>")` stand there again.
 - **Looks.** `c/sight` answers `art_view` for any file: lit, clay, each picture on the model and flat with the layout over it, stretch, texel
   density, faces turned wrong, close to a place or a part, by grazing light, or as large as a game shows it from so many metres.
