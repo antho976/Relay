@@ -18,6 +18,7 @@
 // run: hair 24
 // run: cover 40
 // run: rest 200
+// run: fires 300
 // threads: cover 6
 // threads: rest 20
 // threads: hair 6
@@ -32,6 +33,7 @@
 #include "render/cover.h"
 #include "render/exr.h"
 #include "render/far.h"
+#include "render/flame.h"
 #include "render/hair.h"
 #include "render/rest.h"
 #include "render/took.h"
@@ -501,6 +503,37 @@ static uint64_t rests(uint32_t many) {
     return sum.h;
 }
 
+/// Fires of few places, one of which may give more than all the rest: those have more parts than FLAME_PARTS.
+static uint64_t fires(uint32_t n) {
+    Sum sum = {0};
+    size_t most = 0;
+    for (uint32_t i = 0; i < n; i++) {
+        uint32_t s = i * 977 + 5;
+        Mem m = {0};
+        size_t wide[3] = {1 + next(&s) % 12, 1 + next(&s) % 5, 1 + next(&s) % 7}, all = wide[0] * wide[1] * wide[2];
+        V3s burns = {0};
+        for (size_t k = 0; k < all; k++) PUSH(&m, burns, real(&s) < .3f ? v3(0, 0, 0) : part(&s));
+        if (i % 2) AT(burns, i % 3 ? 0 : all - 1) = v3((float)all * 9.f, 1, 1);
+        Flame *f = flame_new(&m, some(&s, 2.f), .1f, wide, burns);
+        if (f) {
+            if (f->parts > most) most = f->parts;
+            take(&sum, f->parts);
+            for (int k = 0; k < 20; k++) {
+                V3 p = some(&s, 4.f);
+                float u[2] = {real(&s), real(&s)};
+                take_f(&sum, flame_worth(f, p, NULL));
+                Aim aim;
+                if (flame_aim(f, p, u, &aim)) { take_v(&sum, aim.way); take_f(&sum, aim.pdf); }
+            }
+            Ids words = flame_words(&m, f);
+            for (size_t k = 0; k < words.n; k++) take(&sum, AT(words, k));
+        }
+        mem_close(&m);
+    }
+    if (n >= 100 && most <= FLAME_PARTS) give_up("no fire of more parts than are aimed for");
+    return sum.h;
+}
+
 static void *racer(void *of) { uint64_t *h = of; *h = drawn((uint32_t)*h, false, 3); return NULL; }
 
 int main(int argc, char **argv) {
@@ -519,6 +552,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(what, "hair")) take(&sum, hairs(n));
     else if (!strcmp(what, "cover")) take(&sum, covers(n));
     else if (!strcmp(what, "rest")) take(&sum, rests(n));
+    else if (!strcmp(what, "fires")) take(&sum, fires(n));
     else if (!strcmp(what, "race") && n <= 16) {
         pthread_t t[16];
         uint64_t h[16];

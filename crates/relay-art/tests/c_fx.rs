@@ -113,6 +113,7 @@ extern "C" {
     fn fx_lit(g: *mut CGlows, light: extern "C" fn(*mut c_void, V3f) -> V3f, of: *mut c_void, threads: u32);
     fn fx_along(g: *const CGlows, o: V3f, d: V3f, far: f32, when: f32, pin: *const CPin, dim: Dims, of: *mut c_void, lets: *mut f32) -> V3f;
     fn fx_share(g: *const CGlows, o: V3f, d: V3f, far: f32, odds: *const f32, pdf: f32, dim: Dims, of: *mut c_void) -> V3f;
+    fn flame_new(m: *mut Mem, lo: V3f, wide: f32, n: *const usize, burns: List<V3>) -> *const CFlame;
     fn flame_worth(f: *const CFlame, p: V3f, n: *const V3) -> f32;
     fn flame_aim(f: *const CFlame, p: V3f, u: *const f32, out: *mut CAim) -> bool;
     fn flame_counts(f: *const CFlame, far: f32) -> f32;
@@ -426,6 +427,27 @@ fn balls_and_places_from_one_to_another() { kinds(&["orb", "beam", "lightning", 
 fn rings_shields_and_bodies() { kinds(&["ring", "trail", "shield", "aura"]) }
 #[test]
 fn flames() { kinds(&["flame"]) }
+/// Fires of few places, one of which may give more than all the rest: the part it is in is not halved each time, and there are more than eight in the end.
+#[test]
+fn fires_that_burn_in_one_place() {
+    let (mut n, mut some) = (Count::default(), 0);
+    for i in 0..400u32 {
+        let u = |k: u32| luck(71, i, k);
+        let size = [1 + (u(0) * 7.) as usize, 1 + (u(1) * 5.) as usize, 1 + (u(2) * 12.) as usize];
+        let all = size[0] * size[1] * size[2];
+        let steep = [0., 1., 3.][i as usize % 3];
+        let mut burns: Vec<V3> = (0..all as u32).map(|k| if u(10 + 3 * k) < 0.3 { [0.; 3] } else { let x = (steep * (u(11 + 3 * k) * 2. - 1.)).exp(); [x, x * 0.5, x * 0.1 * u(12 + 3 * k)] }).collect();
+        if i % 2 == 0 { let k = [0, all - 1, (u(3) * all as f32) as usize % all][i as usize / 2 % 3]; burns[k] = [all as f32 * 9.; 3] }
+        let (lo, wide) = ([u(4), u(5), u(6)], 0.02 + 0.1 * u(7));
+        let mut m = Mem::new();
+        let c = unsafe { flame_new(&mut *m, V3f(lo), wide, size.as_ptr(), List::of(&burns)) };
+        let Some(a) = Flame::new(lo, wide, size, &burns) else { assert!(c.is_null(), "{i}"); continue };
+        assert!(!c.is_null(), "{i}");
+        flame(&a, c, lo, 1., &format!("fire {i} of {size:?}"), &mut n);
+        some += 1;
+    }
+    println!("{some} fires, {} numbers", n.numbers);
+}
 #[test]
 fn what_blows_up() { kinds(&["explosion"]) }
 #[test]
