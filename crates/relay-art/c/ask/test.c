@@ -149,7 +149,7 @@ static int files(int n) {
     int good = 0;
     uint64_t h = 1;
     if (!k.maker.recipe(k.maker.of, &m, "a.star", RECIPE, sizeof RECIPE - 1, &r, &w)) SAY("%s\n", w.message);
-    for (size_t i = 0; i < 2; i++) if (!k.maker.asset(k.maker.of, &m, &r->assets.p[i], i ? "SM_Cup" : "SM_Block", 0, &glb[i], NULL, &w)) SAY("%s\n", w.message);
+    for (size_t i = 0; i < 2; i++) if (!k.maker.asset(k.maker.of, &m, NULL, &r->files, &r->assets.p[i], i ? "SM_Cup" : "SM_Block", 0, &glb[i], NULL, &w)) SAY("%s\n", w.message);
     for (int i = 0; i < n; i++) {
         Mem o;
         mem_open(&o);
@@ -198,7 +198,7 @@ static uint64_t folder(const char *path, bool gone) {
     return h;
 }
 /// `SM_Cup` as its file is. `quick`: how large it is painted at most, 0 for whole.
-static Bytes cup(Maker *k, Mem *m, const char *text, uint32_t quick) {
+static Bytes cup(Maker *k, Mem *m, const char *root, const char *text, uint32_t quick) {
     const RRecipe *r;
     AskWrong w;
     Bytes b;
@@ -208,7 +208,7 @@ static Bytes cup(Maker *k, Mem *m, const char *text, uint32_t quick) {
     RTexture t = *a.texture;
     t.auto_ = true;
     a.texture = &t;
-    if (!k->maker.asset(k->maker.of, m, &a, "SM_Cup", quick, &b, NULL, &w)) SAY("%s\n", w.message);
+    if (!k->maker.asset(k->maker.of, m, root, &r->files, &a, "SM_Cup", quick, &b, NULL, &w)) SAY("%s\n", w.message);
     return b;
 }
 static bool same_bytes(const Bytes *a, const Bytes *b) { return a->n == b->n && !memcmp(a->p, b->p, a->n); }
@@ -224,18 +224,25 @@ static int laid(int n) {
         mem_open(&m);
         MakeTool *t = make_open(&(MakeSet){.threads = 2, .shelf = at});
         Maker k = {t, ask_maker(t)};
-        const Bytes small = cup(&bare, &m, TEXT[0], 32), whole = cup(&bare, &m, TEXT[0], 0);
-        Bytes b = cup(&k, &m, TEXT[0], 32);
+        const Bytes small = cup(&bare, &m, at, TEXT[0], 32), whole = cup(&bare, &m, at, TEXT[0], 0);
+        Bytes b = cup(&k, &m, at, TEXT[0], 32);
         if (!same_bytes(&b, &small) || same_bytes(&b, &whole)) SAY("one never made is not painted small\n");
-        b = cup(&k, &m, TEXT[0], 0);
+        b = cup(&k, &m, at, TEXT[0], 0);
         if (!same_bytes(&b, &whole)) SAY("a whole one is another with a shelf\n");
-        b = cup(&k, &m, TEXT[0], 32);
+        b = cup(&k, &m, at, TEXT[0], 32);
         if (!same_bytes(&b, &whole)) SAY("one made whole is not painted over as it lies\n");
-        const Bytes other = cup(&bare, &m, TEXT[1], 0), longer = cup(&bare, &m, TEXT[2], 32);
-        b = cup(&k, &m, TEXT[1], 32);
+        const Bytes other = cup(&bare, &m, at, TEXT[1], 0), longer = cup(&bare, &m, at, TEXT[2], 32);
+        b = cup(&k, &m, at, TEXT[1], 32);
         if (!same_bytes(&b, &other)) SAY("in another stuff it is laid out again\n");
-        b = cup(&k, &m, TEXT[2], 32);
+        b = cup(&k, &m, at, TEXT[2], 32);
         if (!same_bytes(&b, &longer)) SAY("another shape is taken for one that lies there\n");
+        // One that is read from a file beside the recipe.
+        static const char READ[] = "p = Asset(\"SM_Cup\")\np.add(solid.file(\"in.glb\"), \"Tin\")\np.texture({\"Tin\": tex.like(\"steel\")}, size = 64)\np.done()\n";
+        const char *why;
+        if (!folder_write(&m, at, "in.glb", whole.p, whole.n, &why)) SAY("%s\n", why);
+        const Bytes little = cup(&k, &m, at, READ, 32), full = cup(&k, &m, at, READ, 0);
+        b = cup(&k, &m, at, READ, 32);
+        if (same_bytes(&little, &full) || !same_bytes(&b, &full)) SAY("one read from a file is not painted as another is\n");
         make_close(t);
         folder(at, true);
         mem_close(&m);
@@ -324,9 +331,9 @@ static void model(const char *dir, const char *name, const char *nodes, const ch
 /// The plain maker knows no folder to read a model from: what is of a file is here the file itself.
 static const char *read_from;
 static AskMaker plain;
-static bool as_filed(void *of, Mem *m, const RAssetRecipe *a, const char *name, uint32_t quick, Bytes *glb, Mesh *own, AskWrong *wrong) {
+static bool as_filed(void *of, Mem *m, const char *root, const RTextSpans *files, const RAssetRecipe *a, const char *name, uint32_t quick, Bytes *glb, Mesh *own, AskWrong *wrong) {
     const char *why;
-    if (strcmp(name, "SM_Read")) return plain.asset(of, m, a, name, quick, glb, own, wrong);
+    if (strcmp(name, "SM_Read")) return plain.asset(of, m, root, files, a, name, quick, glb, own, wrong);
     if (!folder_read(m, read_from, "m.glb", glb, &why)) SAY("%s\n", why);
     return true;
 }

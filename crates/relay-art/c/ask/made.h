@@ -21,9 +21,9 @@ typedef struct {
     void *of;
     void *shelf;                                 // a GrainShelf
     bool (*recipe)(void *of, Mem *m, const char *rel, const char *text, size_t n, const RRecipe **out, AskWrong *wrong);
-    /// `name`: it, or one of its pieces. `quick`: painted no larger than this; 0 for as it is asked. The pictures are in the file.
+    /// `files`: what its recipe reads, in `root`. `name`: it, or one of its pieces. `quick`: painted no larger than this; 0 for as it is asked. The pictures are in the file.
     /// `own`: NULL, or where its finished mesh goes, whose layer "part" has the recipe's own number of each face's part.
-    bool (*asset)(void *of, Mem *m, const RAssetRecipe *a, const char *name, uint32_t quick, Bytes *glb, Mesh *own, AskWrong *wrong);
+    bool (*asset)(void *of, Mem *m, const char *root, const RTextSpans *files, const RAssetRecipe *a, const char *name, uint32_t quick, Bytes *glb, Mesh *own, AskWrong *wrong);
     bool (*tile)(void *of, Mem *m, const RTile *t, uint32_t most, AskTile *out);             // `most`: 0, or how large at most
     /// The level of a recipe that has a place or lets things fall, and the finished mesh of an asset of one (`out` NULL: it finishes none of that
     /// name). `root`: where the files it reads are. `keep`: NULL at first; what was built for one is at hand for the next, until `over`.
