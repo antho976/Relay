@@ -17,7 +17,7 @@ use std::ptr::null;
 type M = *mut Mem;
 #[repr(C)] #[derive(Clone, Copy)] struct CJson { kind: u8, log: u8, n: usize, p: *const u8 }
 #[repr(C)] #[derive(Clone, Copy)] struct CImage { kind: Text, name: Text, bytes: List<u8> }
-#[repr(C)] #[derive(Clone, Copy)] struct CMap { material: Text, within: bool, file: [List<u8>; 5], grained: bool, metres: f32, strength: f32 }
+#[repr(C)] #[derive(Clone, Copy)] struct CMap { material: Text, size: u32, within: bool, file: [List<u8>; 5], grained: bool, metres: f32, strength: f32, beside: List<[usize; 4]>, made: *const u8, drawings: usize }
 extern "C" {
     fn json_read(m: M, text: *const u8, n: usize, out: *mut CJson, wrong: *mut [u8; 176]) -> bool;
     fn fig_write(m: M, f: *const CFigure, maps: *const List<CMap>, skinned: bool) -> List<u8>;
@@ -48,9 +48,9 @@ fn given(m: M, keep: &mut Keep, f: &Figure) -> CFigure {
 fn maps(keep: &mut Keep, f: &Figure) -> List<CMap> {
     use relay_art::tex::{Kind, Out};
     let all = f.maps.iter().flat_map(|x| x.all()).map(|x| CMap {
-        material: keep.text(&x.material), within: matches!(x.out, Out::Glb | Out::Both),
+        material: keep.text(&x.material), size: x.size, within: matches!(x.out, Out::Glb | Out::Both),
         file: [Kind::Color, Kind::Normal, Kind::Orm, Kind::Glow, Kind::Grain].map(|k| x.get(k).map_or(none(), |b| keep.list(b.to_vec()))),
-        grained: x.grain.is_some(), metres: x.grain.map_or(0., |g| g[0]), strength: x.grain.map_or(0., |g| g[1]),
+        grained: x.grain.is_some(), metres: x.grain.map_or(0., |g| g[0]), strength: x.grain.map_or(0., |g| g[1]), beside: none(), made: null(), drawings: 0,
     }).collect();
     keep.list(all)
 }
