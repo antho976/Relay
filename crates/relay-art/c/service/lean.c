@@ -1,6 +1,7 @@
 // What an agent reads of an answer: the same facts in as few words as they need. The daemon's lines stay whole for programs; at the door (the command
 // line, MCP) an agent gets this. What goes: what it said itself, how long parts took unless it was long, digits below a tenth of a millimetre, a
 // word for each thing that is well, what is said twice. A finding is one line: what is wrong, where, what to do. `--full` or RELAY_ART_FULL=1: all of it.
+#include "base/vec.h"
 #include "service/in.h"
 #include <math.h>
 #include <stdlib.h>
@@ -110,7 +111,7 @@ static const char *clip(const Lean *l, const Tree *c) {
     if (has(c, "turn_rate")) o = jot_fmt(m, "%s, turns %s deg/s", o, number(m, jot_get(c, "turn_rate")));
     return jot_no(jot_get(c, "ok")) ? jot_fmt(m, "%s, FAILS", o) : o;
 }
-static double took(const Tree *o) { double ms; return jot_f64(jot_get(o, "ms"), &ms) && ms >= (double)LEAN_LONG_MS ? ms / 1e3 : 0.; }
+static double took(const Tree *o) { double ms; return jot_f64(jot_get(o, "ms"), &ms) && ms >= (double)LEAN_LONG_MS ? least(ms, 1e12) / 1e3 : 0.; }
 /// `SM_Crate 216 tris, LODs 108 54`.
 static const char *asset(const Lean *l, const Tree *a) {
     Mem *m = l->m;
@@ -229,7 +230,7 @@ static Tree *object(Lean *l, const char *key, const Tree *t) {
         // `SM_Lid@0,0,.06` is of SM_Lid.
         if (jot_alike(k, jot_t("asset")) && jot_word(is, &w) && has(t, "item") && jot_starts(jot_t(text_at(m, t, "item") ? text_at(m, t, "item") : ""), jot_fmt(m, "%.*s@", TREE_T(w)))) continue;
         uint64_t line;
-        if (is_span(is) && jot_ends(k, "line") && l->file && jot_is(jot_get(is, "file"), l->file) && jot_u64(jot_get(is, "line"), &line)) { jot_set_text(m, o, k, jot_whole(m, (int64_t)line)); continue; }
+        if (is_span(is) && jot_ends(k, "line") && l->file && jot_is(jot_get(is, "file"), l->file) && jot_u64(jot_get(is, "line"), &line)) { jot_set_text(m, o, k, jot_copy(m, jot_get(is, "line"))); continue; }
         // What did not change in a comparison.
         if (changed && is->kind == JSON_LIST && is->n == 2 && jot_same(is->p[0].is, is->p[1].is)) continue;
         if (jot_alike(k, jot_t("recorded"))) { jot_set_text(m, o, k, whose(m, is)); continue; }
