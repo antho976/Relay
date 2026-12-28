@@ -452,6 +452,18 @@ fn fires_that_burn_in_one_place() {
 fn what_blows_up() { kinds(&["explosion"]) }
 #[test]
 fn what_the_wind_carries() { kinds(&["leaves", "petals", "feathers", "ash", "snow", "rain", "dust"]) }
+/// So far off that no number of cubes says where: the Rust looks at the last one there is a number for and is done. The C is to be done too.
+#[test]
+fn the_wind_at_the_end_of_the_numbers() {
+    let mut n = Count::default();
+    for (i, kind) in ["leaves", "petals", "feathers", "ash", "snow", "rain", "dust"].iter().enumerate() {
+        for far in [[1e13f32, 0., 1.], [0., -1e13, 1.], [1e14, 1e14, 1e14], [-1e13, 1e14, -1e13]] {
+            let a = ask(json!({"kind": kind, "seed": i, "at": far, "many": 0.2, "wide": 0.5}));
+            let c = Case { time: 0.4, open: 0., here: heres(&[far], 1, [0.; 3], 0, false), body: Vec::new(), eye: eye([0.4, -4., 1.3], [0., 0., 0.9], false, 0.), across: 96, exposure: 1., film: false, ask: a };
+            case(&c, &format!("{kind} at {far:?}"), &mut n);
+        }
+    }
+}
 #[test]
 fn water_in_the_air() { kinds(&["splash", "water"]) }
 

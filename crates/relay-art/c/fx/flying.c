@@ -163,7 +163,8 @@ static void layer(Mem *mem, const FxNow *n, const float *offs, size_t m, float f
             o->at = flight_at(&f, fx_phase(n) + offs[e] / round_, o->lies);
         }
         float reach = f.size * 1.2f, u21 = U(21);
-        for (int32_t z = from[2]; z <= to[2]; z++) for (int32_t y = from[1]; y <= to[1]; y++) for (int32_t x = from[0]; x <= to[0]; x++) {
+        // Counted in 64 bits: `to` may be the last number there is.
+        for (int64_t z = from[2]; z <= to[2]; z++) for (int64_t y = from[1]; y <= to[1]; y++) for (int64_t x = from[0]; x <= to[0]; x++) {
             V3 corner = net_at(&f.net, v3((float)x, (float)y, (float)z)), p = add(sub(mid, home), corner), q = sub(p, eye->at);
             float deep = -dot(q, eye->back), k = eye->flat ? 1.f : deep;
             // Not in the lens, nor so large in the picture that there is nothing else.

@@ -6,6 +6,7 @@
 //   test spoilt <n>    effects of numbers that are none, of no size, of no place
 //   test air <n>       haze, smoke and fire in a scene: lit, then rays through it
 //   test cover <n>     tiles, covers and water, some of numbers that are none
+//   test far           what flies, so far off that no number of cubes says where
 //   test keep          smoke that is kept: in memory with little room, and on the disk
 // run: made 3
 // run: asked 6000
@@ -13,6 +14,7 @@
 // run: spoilt 60
 // run: air 3
 // run: cover 40
+// run: far
 // run: keep
 // threads: made 1
 // threads: game
@@ -69,6 +71,7 @@ static void looked(Mem *m, const FxAsk *a, uint32_t *s, unsigned threads) {
     V3s before[5];
     for (int i = 0; i < 5; i++) before[i] = (V3s){past[i % 2], 2, 2};
     FxHere here = {.at = {at, 2, 2}, .past = a->kind == FX_TRAIL ? before : NULL, .pasts = a->kind == FX_TRAIL ? 5 : 0};
+    if (a->has_at && a->at.at.c[0] > 1e9f) at[0] = a->at.at;
     if (a->kind != FX_BEAM && a->kind != FX_LIGHTNING && a->kind != FX_STREAM && a->kind != FX_TRAIL && a->kind != FX_WATER) here.at.n = 1;
     FxNow n = {.ask = a, .time = 2.f * real(s), .here = &here, .moments = 1, .body = {body, 40, 40}, .eye = &eye, .across = 160, .exposure = 1.f, .film = next(s) % 2, .threads = threads};
     FxGlow g = fx_made(m, &n);
@@ -175,6 +178,19 @@ static void spoilt(uint32_t n) {
             a.sparks = a.sparks == a.sparks ? a.sparks : 1.f;
             looked(&m, &a, &s, 2);
         }
+        mem_close(&m);
+    }
+}
+static void far_off(void) {
+    static const char *const kinds[] = {"leaves", "petals", "feathers", "ash", "snow", "rain", "dust"};
+    for (size_t i = 0; i < sizeof kinds / sizeof *kinds; i++) {
+        char text[120];
+        snprintf(text, sizeof text, "{\"kind\": \"%s\", \"at\": [1e14, 1e14, 1e14], \"many\": 0.2, \"wide\": 0.5}", kinds[i]);
+        Mem m;
+        mem_open(&m);
+        FxAsk a;
+        uint32_t s = (uint32_t)i;
+        if (ask_of(&m, text, &a)) looked(&m, &a, &s, 2); else bad++;
         mem_close(&m);
     }
 }
@@ -338,6 +354,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(what, "spoilt")) spoilt(n);
     else if (!strcmp(what, "air")) air(n, 4);
     else if (!strcmp(what, "cover")) cover(n);
+    else if (!strcmp(what, "far")) far_off();
     else if (!strcmp(what, "keep")) kept();
     else return 2;
     printf("%zu numbers, %zu bad, %016llx\n", many, bad, (unsigned long long)sum);
