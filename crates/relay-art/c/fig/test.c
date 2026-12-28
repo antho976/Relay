@@ -10,7 +10,7 @@
 // run: all ../tests/c_fig/light.star
 // run: fuzz ../tests/c_fig/light.star 300
 // run: files ../tests/c_fig/light.star 3000
-// run: held ../tests/c_fig/worn.star 999
+// run: held ../tests/c_fig/worn.star 490
 // threads: all ../tests/c_fig/light.star
 // threads: race ../tests/c_fig/light.star 3
 #include "make/make.h"

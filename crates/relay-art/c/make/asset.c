@@ -449,10 +449,11 @@ Why make_asset(MakeTool *t, Mem *m, const RAssetRecipe *a, MakeNeeds *needs, Mak
     Mem own;
     mem_open(&own);
     Making w = making(t, &own, a, needs);
-    w.name = make_word(m, a->name);
-    Fault f = made(&w, m, out);
-    if (f.why) { f.why = make_say(m, "%s", f.why); *at = f.at; }
-    mem_close(&own);
+    MakeFiles files = {0};
+    Fault f = made(&w, &own, &files);
+    if (f.why) *at = f.at;
+    MEM_KEEP(m, &own, MEM_ROOT(files), MEM_ROOT(f.why));
+    for (size_t i = 0; i < files.n; i++) PUSH(m, *out, files.p[i]);
     return f.why;
 }
 Why make_built(MakeTool *t, Mem *m, const RAssetRecipe *a, MakeNeeds *needs, MakeBuilt *out, RSpan *at) {

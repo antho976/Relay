@@ -40,7 +40,18 @@ _Noreturn void give_up(const char *why);
 #define AT(list, i) (*({ __auto_type l_ = &(list); size_t i_ = (size_t)(i); if (__builtin_expect(i_ >= l_->n, 0)) out_of_list(__FILE__, __LINE__, i_, l_->n); &l_->p[i_]; }))
 /// The same for an array of a size told where it is made, such as a stack of places still to look at.
 #define SPOT(array, i) (*({ size_t s_ = (size_t)(i); if (__builtin_expect(s_ >= sizeof(array) / sizeof *(array), 0)) out_of_list(__FILE__, __LINE__, s_, sizeof(array) / sizeof *(array)); &(array)[s_]; }))
-#define PUSH(mem, list, ...) do { __auto_type q_ = &(list); if (q_->n == q_->cap) q_->p = mem_grow(mem, q_->p, &q_->cap, q_->n + 1, sizeof *q_->p); q_->p[q_->n++] = (__VA_ARGS__); } while (0)
+/// Under the address checker each PUSH asks whose the list is, and not only one that finds no room left: one by another `Mem` than its own would
+/// else wait for the day the list is longer.
+#if defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define MEM_OWNED(mem, p) mem_owned(mem, p)
+#endif
+#endif
+#ifndef MEM_OWNED
+#define MEM_OWNED(mem, p) ((void)0)
+#endif
+void mem_owned(const Mem *m, const void *list);
+#define PUSH(mem, list, ...) do { __auto_type q_ = &(list); MEM_OWNED(mem, q_->p); if (q_->n == q_->cap) q_->p = mem_grow(mem, q_->p, &q_->cap, q_->n + 1, sizeof *q_->p); q_->p[q_->n++] = (__VA_ARGS__); } while (0)
 /// Tells the checker of unwritten memory (check.sh) that a stretch of a list used before is to be written before it is read: it holds
 /// what was there last time. New memory is zeroes, and that may be counted on.
 #if defined(__has_feature)

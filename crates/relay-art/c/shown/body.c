@@ -123,9 +123,12 @@ static ShownFigure shown(Mem *m, const Figure *whole, const Figure *combed, cons
     return o;
 }
 bool shown_figure(Mem *m, const Figure *made, const FigMaps *maps, const char *name, unsigned threads, ShownFigure *out, const char **why) {
-    const Figure *whole = maps->n ? shown_filed(m, made, maps, name, threads, why) : shown_plain(m, made);
-    if (!whole) return false;
-    *out = shown(m, whole, shown_combed(m, whole, made), made, threads);
+    Mem own;                                 // the file it is read from is made on the way
+    mem_open(&own);
+    const Figure *whole = maps->n ? shown_filed(&own, made, maps, name, threads, why) : shown_plain(&own, made);
+    if (!whole) { MEM_KEEP(m, &own, MEM_ROOT(*why)); return false; }
+    *out = shown(&own, whole, shown_combed(&own, whole, made), made, threads);
+    MEM_KEEP(m, &own, MEM_ROOT(*out));
     return true;
 }
 bool shown_file(Mem *m, const uint8_t *bytes, size_t n, const char *name, unsigned threads, ShownFigure *out, const char **why) {

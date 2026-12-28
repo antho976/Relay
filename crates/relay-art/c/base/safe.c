@@ -114,6 +114,7 @@ void mem_keep(Mem *to, Mem *from, const MemRoot *roots, size_t n) {
     mem_close(from);
 }
 
+void mem_owned(const Mem *m, const void *list) { if (list && ((const Block *)((const unsigned char *)list - offsetof(Block, room)))->of != m) give_up("a list grown in another memory than its own"); }
 void *mem_grow(Mem *m, void *old, size_t *cap, size_t want, size_t size) {
     // Most lists are short and there are millions: a few to begin with, one of what is large.
     size_t more = *cap ? *cap * 2 : size <= 1024 ? 4 : 1, bytes;

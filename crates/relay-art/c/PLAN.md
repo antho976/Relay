@@ -20,6 +20,11 @@ a change is built in about a second, with the same models, pictures and files as
 - Lists know their length; `AT` checks each place, in the released build too. `place()` for a number that becomes a place.
 - A list is grown by the `Mem` it began in: by another, or when it begins inside somebody else's memory (`(List){p, n, n}`), the program stops there (`mem_grow`).
   What one `Mem` holds goes to another by `mem_over`, never by hand.
+  Under the address checker every `PUSH` asks that, not only one that finds no room left.
+- A step that makes much on its way to little works in a `Mem` of its own and ends with `MEM_KEEP(m, &own, MEM_ROOT(*out), MEM_ROOT(*why), ..)`: what the results reach
+  goes over to `m`, where it stays as it lies, all else is freed. `MEM_SIFT` does it in the midst of long work. **The roots are all that outlives the step**: every
+  thing handed back, reasons too, and in the midst every local that is still used. What an older list, not a root, points to in there is freed under it: hand such things back
+  first, then PUSH them. (Whatever looks like a place in it is taken for one, so what is reached never goes by mistake.) `mem_most()` says the most that was held at once.
 - `X b = *a` has a's lists, not lists of its own as the Rust's `clone()` has: what is written into b's is written into a's, and a `PUSH` onto both
   puts two things in one place. No checker sees it. What is going to be changed is copied whole first (`member_clip`, `mesh_copy`), or its list set
   to nothing and made anew; one more thing on a list that may be shared goes on with `ADDED`. One element put in a list twice is one list twice too.

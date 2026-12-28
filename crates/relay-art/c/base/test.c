@@ -82,6 +82,10 @@ int main(int many, char **words) {
     want(mem_held(&m) == had, "nothing kept");
     mem_open(&own); cap = 0; end = mem_grow(&own, NULL, &cap, 8, 4); end += cap; MEM_KEEP(&m, &own, MEM_ROOT(end));
     want(end[-1] == 0, "the end of a list");
+    // The most at once is told, whatever went since, and then counted anew.
+    mem_most(); mem_open(&own); cap = 0; mem_grow(&own, NULL, &cap, 40 << 20, 1); mem_close(&own);
+    want(mem_most() >= 40 << 20, "the most there was");
+    want(mem_most() < 40 << 20, "counted anew");
     Many o = {.m = &m};
     share(64, 1, 4, one, &o);
     for (int i = 0; i < 64; i++) look(o.made[i], 20);
