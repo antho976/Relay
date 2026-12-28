@@ -477,8 +477,42 @@ static int race(unsigned n) {
     return 0;
 }
 
+/// Three things painted by one list of coats and one of sets, as effect(bursts=) leaves them: each gets its own glow and its own set.
+static int torn(void) {
+    Mem m;
+    mem_open(&m);
+    RTexture whole = {.size = 512, .margin = 2};
+    static const char *const names[3] = {"Drum", "Glass", "Cap"};
+    for (int i = 0; i < 3; i++) {
+        RTextMat x = {.a = recipe_words(names[i])};
+        do PUSH(&m, x.b.layers, (RLayer){.level = 1.}); while (x.b.layers.n < x.b.layers.cap);
+        PUSH(&m, whole.mats, x);
+    }
+    do { RTexSet set = {.name = recipe_words("Own"), .size = 64}; PUSH(&m, whole.sets, set); } while (whole.sets.n < whole.sets.cap);
+    const size_t coats = whole.mats.p[0].b.layers.n, sets = whole.sets.n;
+    RTexture each[3] = {whole, whole, whole};
+    RRecipe r = {0};
+    for (int i = 0; i < 3; i++) {
+        RAssetRecipe a = {.name = recipe_words("SM_Drum"), .texture = &each[i]};
+        for (int k = 0; k < 3; k++) PUSH(&m, a.parts, (RPart){.mat = recipe_words(names[k])});
+        PUSH(&m, r.assets, a);
+    }
+    RStuffs of = {0};
+    PUSH(&m, of, (RStuff){.name = recipe_words("Drum"), .glow = {true, d3(1., 0.1, 0.)}});
+    PUSH(&m, of, (RStuff){.name = recipe_words("Glass"), .glass = 1.});
+    StuffHelp help = {.guess = guess, .winged = winged};
+    RSpan at;
+    Text why;
+    bool good = stuff_settle(&m, &r, &of, &help, &at, &why);
+    for (int i = 0; i < 3; i++) good = good && each[i].mats.p[0].b.layers.n == coats + 1 && each[i].mats.p[0].b.layers.p[coats].glow && each[i].sets.n == sets + 1 && each[i].sets.p[sets].mats.n == 1;
+    good = good && each[0].mats.p != each[1].mats.p && each[0].sets.p != each[1].sets.p && each[1].mats.p[0].b.layers.p != each[2].mats.p[0].b.layers.p;
+    mem_close(&m);
+    if (!good) printf("what was torn from one thing is not painted as each of its own\n");
+    return !good;
+}
+
 int main(int n, char **arg) {
-    if (n > 1 && !strcmp(arg[1], "all")) return all();
+    if (n > 1 && !strcmp(arg[1], "all")) return torn() || all();
     if (n > 2 && !strcmp(arg[1], "fields")) return fields((unsigned)atoi(arg[2]));
     if (n > 2 && !strcmp(arg[1], "spoilt")) return spoil((unsigned)atoi(arg[2]));
     if (n > 2 && !strcmp(arg[1], "race")) return race((unsigned)atoi(arg[2]));
