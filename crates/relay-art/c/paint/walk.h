@@ -22,7 +22,7 @@ static inline void word_io(Io *o, const char **w) {
     ONE_IO(o, there);
     if (!o->to && there > 1) o->ok = false;
     if (!there || !o->ok) { if (!o->to) *w = NULL; return; }
-    if (o->to) { shelf_list(o->m, o->to, *w, strlen(*w) + 1, 1); return; }
+    if (o->to) { if (*w) shelf_list(o->m, o->to, *w, strlen(*w) + 1, 1); return; }
     LIST_IO(o, b);
     if (!o->ok) return;
     if (!b.n || b.p[b.n - 1] || strlen((const char *)b.p) + 1 != b.n) { o->ok = false; return; }

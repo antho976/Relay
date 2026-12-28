@@ -3420,6 +3420,59 @@ STRUCT(RAdopt, "Adopt",
     F(double, skin, 0)
     F(double, cell, ANY))
 
+// A body put together and drawn on as a sculptor does: c/clay/clay.h, which says what each number is.
+WORDS(RClayIs, "ClayIs", LOWER,
+    U(CLAY_IS_BALL, "Ball")
+    U(CLAY_IS_LIMB, "Limb")
+    U(CLAY_IS_FLAP, "Flap")
+    // `of`, melted in.
+    U(CLAY_IS_MELD, "Meld")
+    U(CLAY_IS_DRAW, "Draw")
+    U(CLAY_IS_STROKES, "Strokes")
+    U(CLAY_IS_TUFTS, "Tufts")
+    U(CLAY_IS_SOFTEN, "Soften")
+    U(CLAY_IS_PULL, "Pull"))
+STRUCT(RClayStep, "ClayStep",
+    F(RClayIs, is, 0)
+    // 0 joined, 1 cut out, 2 only what is in both is kept.
+    F(uint8_t, how, ANY)
+    F(RRealOpt, join, ANY)
+    F(D3s, at, ANY)
+    F(D3s, by, ANY)
+    F(D3s, more, ANY)
+    F(D3s, ways, ANY)
+    F(RShapes, of, ANY)
+    F(bool, cast, ANY)
+    F(double, thick, ANY)
+    F(double, reach, ANY)
+    F(uint32_t, n, ANY)
+    F(uint32_t, seed, ANY)
+    F(uint32_t, strands, ANY)
+    F(double, deep, ANY)
+    F(double, patchy, ANY)
+    F(double, spread, ANY)
+    F(double, lift, ANY)
+    F(double, curl, ANY)
+    F(double, taper, ANY)
+    F(RD2Opt, wide, ANY)
+    F(RD2Opt, high, ANY)
+    F(RD2Opt, long_, ANY)
+    // Two corners of the box it stays in, or none.
+    F(D3s, within, ANY)
+    // One field, or none.
+    F(RFields, where, ANY)
+    F(Text, mark, ANY))
+MANY(RClaySteps, RClayStep)
+STRUCT(RClay, "Clay",
+    // Metres between points, 0 for what suits it.
+    F(double, fine, ANY)
+    // What a number and a place in its calls are: metres to one, where the picture's (0, 0, 0) is, and right, up and towards who looks.
+    F(double, unit, ANY)
+    F(bool, seen, ANY)
+    F(D3, at, ANY)
+    F(D3s, ways, ANY)
+    F(RClaySteps, steps, 0))
+
 // src/model.rs
 // One step of a solid that this module makes.
 ENUM(ROp, "Op", AS_IS,
@@ -3453,7 +3506,8 @@ ENUM(ROp, "Op", AS_IS,
     V(OP_FASTEN, "Fasten", RFasten, fasten)
     V(OP_HAT, "Hat", RHatBox, hat)
     V(OP_VEHICLE, "Vehicle", RVehiclePiece, vehicle)
-    V(OP_ADOPT, "Adopt", RAdopt, adopt))
+    V(OP_ADOPT, "Adopt", RAdopt, adopt)
+    V(OP_CLAY, "Clay", RClay, clay))
 TUPLE(RTextField, F(Text, a, 0) F(RField, b, 0))
 MANY(RTextFields, RTextField)
 FIELDS(RStepPush,

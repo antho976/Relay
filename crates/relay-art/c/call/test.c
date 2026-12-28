@@ -11,11 +11,13 @@
 // run: all ../tests/c_recipe/clip.txt
 // run: all ../tests/c_recipe/robots.txt
 // run: all ../tests/c_recipe/cloth.txt
+// run: all ../tests/c_recipe/clay.txt
 // run: spoil ../tests/c_recipe/calls.txt 6000
 // run: spoil ../tests/c_recipe/figure.txt 3000
 // run: spoil ../tests/c_recipe/clip.txt 3000
 // run: spoil ../tests/c_recipe/robots.txt 300
 // run: spoil ../tests/c_recipe/cloth.txt 3000
+// run: spoil ../tests/c_recipe/clay.txt 3000
 // run: spoil ../tests/c_recipe/written.txt 500
 // run: spoil ../tests/c_recipe/forged.txt 3000
 // run: spoil ../tests/c_recipe/worn.txt 3000

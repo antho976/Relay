@@ -23,6 +23,9 @@ static const char generators_[] = {
 static const char sculpt_[] = {
 #embed "sculpt.txt"
 };
+static const char clay_[] = {
+#embed "clay.txt"
+};
 static const char figures_[] = {
 #embed "figures.txt"
 };
@@ -134,6 +137,7 @@ static const struct { const char *name; Text text; } ALL[] = {
     {"modelling", {modelling_, sizeof modelling_}}, {"modeling", {modelling_, sizeof modelling_}}, {"model", {modelling_, sizeof modelling_}},
     {"generators", {generators_, sizeof generators_}}, {"generator", {generators_, sizeof generators_}}, {"world", {generators_, sizeof generators_}},
     {"sculpt", {sculpt_, sizeof sculpt_}}, {"sculpting", {sculpt_, sizeof sculpt_}},
+    {"clay", {clay_, sizeof clay_}}, {"statue", {clay_, sizeof clay_}}, {"carving", {clay_, sizeof clay_}},
     {"figures", {figures_, sizeof figures_}}, {"figure", {figures_, sizeof figures_}},
     {"hair", {hair_, sizeof hair_}}, {"fur", {hair_, sizeof hair_}}, {"beard", {hair_, sizeof hair_}}, {"groom", {hair_, sizeof hair_}},
     {"armour", {armour_, sizeof armour_}}, {"armor", {armour_, sizeof armour_}}, {"plates", {armour_, sizeof armour_}}, {"ornament", {armour_, sizeof armour_}},
