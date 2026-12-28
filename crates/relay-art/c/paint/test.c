@@ -244,10 +244,10 @@ static void spoil(const char *path, uint32_t *r) {
 static void gone(const char *path, uint32_t *r) { (void)r; if (unlink(path)) SAY("not gone\n"); }
 static const char *folder(char to[64]) { strcpy(to, "/tmp/relay-art-paint-XXXXXX"); if (!mkdtemp(to)) SAY("no folder\n"); return to; }
 static void folder_gone(const char *dir) {
-    static const char *const KIND[5] = {"baked", "probes", "painted", "maps", "own"};
+    static const char *const KIND[7] = {"baked", "probes", "painted", "maps", "own", "size", "asset"};
     char path[128];
     each_file(dir, gone, NULL);
-    for (int i = 0; i < 5; i++) { snprintf(path, sizeof path, "%s/%s", dir, KIND[i]); (void)!rmdir(path); }
+    for (int i = 0; i < 7; i++) { snprintf(path, sizeof path, "%s/%s", dir, KIND[i]); (void)!rmdir(path); }
     if (rmdir(dir)) SAY("the folder is not empty\n");
 }
 
