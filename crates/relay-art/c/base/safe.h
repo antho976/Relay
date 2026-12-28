@@ -29,6 +29,7 @@ void mem_sift(Mem *m, const MemRoot *roots, size_t n);
 size_t mem_held(Mem *m);
 /// The most that all of them of the program ever held at once, to a megabyte or so a thread; from here on it is counted anew.
 size_t mem_most(void);
+size_t mem_large(void);           // bytes of large blocks, in use or waiting, that malloc knows nothing of (0 under the checkers, where it has them all)
 void mem_rest(void);              // large blocks that wait for a next use go back to the machine: when nothing is being made
 #define MEM_ROOT(thing) ((MemRoot){&(thing), sizeof(thing)})
 #define MEM_SIFT(m, ...) do { const MemRoot r_[] = {__VA_ARGS__}; mem_sift(m, r_, sizeof r_ / sizeof *r_); } while (0)

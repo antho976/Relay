@@ -23,9 +23,11 @@ size_t mem_most(void) { const long long n = atomic_exchange(&most_ever, atomic_l
 
 // ---- large ones
 // Every page of memory new from the machine costs a trap and is cleared by it, a third of a call's time where lists are long. So a large block that is
-// done with waits here for the next as large, up to KEEP bytes of them, and those of two megabytes and more ask for pages of that size: one trap for 512,
-// and far fewer places for the processor to look up. `mem_rest` gives back what waits. The checkers see every block by itself.
-#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__) || defined(MEM_STRICT) || !defined(__linux__)
+// done with waits here for the next as large, up to KEEP bytes of them; those of two megabytes and more begin where a page of that size does, for a system
+// that gives such by itself. `mem_rest` gives back what waits. The checkers see every block by itself, so that they miss nothing: memory used after it was
+// given back would be somebody else's here. MEM_WAITS keeps them waiting under the checkers too, to look at this very part (by hand: base/test.c says how).
+#ifdef MEM_WAITS
+#elif defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__) || defined(MEM_STRICT) || !defined(__linux__)
 #define EACH_ALONE
 #elif defined(__has_feature)
 #if __has_feature(address_sanitizer) || __has_feature(memory_sanitizer) || __has_feature(thread_sanitizer)
@@ -36,6 +38,7 @@ size_t mem_most(void) { const long long n = atomic_exchange(&most_ever, atomic_l
 static void *block_new(size_t bytes, bool *clear) { *clear = true; return calloc(1, bytes); }
 static void block_free(Block *b) { free(b); }
 void mem_rest(void) {}
+size_t mem_large(void) { return 0; }
 #else
 static const size_t LARGE = (size_t)1 << 20, HUGE = (size_t)1 << 21, KEEP = (size_t)256 << 20;
 typedef struct Waiting Waiting;
@@ -43,6 +46,7 @@ struct Waiting { Waiting *after; size_t size; };
 static pthread_mutex_t waits = PTHREAD_MUTEX_INITIALIZER;
 static Waiting *waiting_ones;
 static size_t waiting_bytes;
+static atomic_size_t mapped_bytes;
 
 /// What a block of so many bytes takes: an eighth of the power of two below it is the step, so that another soon fits.
 static size_t room_of(size_t bytes) { const size_t step = ((size_t)1 << (63 - __builtin_clzll(bytes))) / 8; return (bytes + step - 1) / step * step; }
@@ -50,6 +54,7 @@ static void *mapped(size_t size) {
     const size_t more = size >= HUGE ? HUGE : 0;
     unsigned char *p = mmap(NULL, size + more, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (p == MAP_FAILED) return NULL;
+    atomic_fetch_add_explicit(&mapped_bytes, size, memory_order_relaxed);
     if (!more) return p;
     // From a place where a page of two megabytes begins.
     const size_t before = (HUGE - (uintptr_t)p % HUGE) % HUGE;
@@ -69,8 +74,13 @@ static void *block_new(size_t bytes, bool *clear) {
     if (w) { *at = w->after; waiting_bytes -= size; }
     pthread_mutex_unlock(&waits);
     if (w) { *clear = false; return w; }
-    return mapped(size);
+    void *p = mapped(size);
+    // What waits is worth less than a call that goes on.
+    if (!p) { mem_rest(); p = mapped(size); }
+    return p;
 }
+static void unmapped(void *p, size_t size) { atomic_fetch_sub_explicit(&mapped_bytes, size, memory_order_relaxed); munmap(p, size); }
+size_t mem_large(void) { return atomic_load_explicit(&mapped_bytes, memory_order_relaxed); }
 static void block_free(Block *b) {
     const size_t bytes = sizeof(Block) + b->bytes;
     if (bytes < LARGE) { free(b); return; }
@@ -80,7 +90,7 @@ static void block_free(Block *b) {
     const bool stays = size <= KEEP / 2 && waiting_bytes + size <= KEEP;
     if (stays) { *w = (Waiting){waiting_ones, size}; waiting_ones = w; waiting_bytes += size; }
     pthread_mutex_unlock(&waits);
-    if (!stays) munmap(b, size);
+    if (!stays) unmapped(b, size);
 }
 void mem_rest(void) {
     pthread_mutex_lock(&waits);
@@ -88,7 +98,7 @@ void mem_rest(void) {
     waiting_ones = NULL;
     waiting_bytes = 0;
     pthread_mutex_unlock(&waits);
-    while (all) { Waiting *next = all->after; munmap(all, all->size); all = next; }
+    while (all) { Waiting *next = all->after; unmapped(all, all->size); all = next; }
 }
 #endif
 

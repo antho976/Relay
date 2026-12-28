@@ -19,13 +19,13 @@ void make_mean(void *of, const RLayers *layers, double metres, double out[4]) {
     Maps maps;
     Png color = {0}, orm = {0};
     Wrong w;
-    sheet_tile(&own, &a, &with, &maps);
-    for (size_t i = 0; i < maps.files.n; i++) {
+    const bool is = sheet_tile(&own, &a, &with, &maps);
+    for (size_t i = 0; is && i < maps.files.n; i++) {
         const Pic *p = &maps.files.p[i];
         if (p->is == PIC_COLOR && !png_rgba(&own, p->png.p, p->png.n, &color, &w)) color.px.p = NULL;
         if (p->is == PIC_ORM && !png_rgba(&own, p->png.p, p->png.n, &orm, &w)) orm.px.p = NULL;
     }
     cover_mean(color.px.p, orm.px.p, 48 * 48, out);
-    shelf_put(&t->shelf, "mean", &key, &(Bytes){(uint8_t *)out, 4 * sizeof *out, 4 * sizeof *out});
+    if (is && color.px.p && orm.px.p) shelf_put(&t->shelf, "mean", &key, &(Bytes){(uint8_t *)out, 4 * sizeof *out, 4 * sizeof *out});
     mem_close(&own);
 }
