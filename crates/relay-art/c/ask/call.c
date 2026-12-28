@@ -367,7 +367,7 @@ static bool model_of(Reader *r, const ThingAsk *t, const FigWant *want, Dressed 
         // Of what it is made of only what is drawn stays: no file, no picture in its packed form.
         Mem made;
         mem_open(&made);
-        if (a && !r->t->maker->asset(r->t->maker->of, &made, a, name, r->small ? 1024 : 0, &b, again ? &own : NULL, &w)) {
+        if (a && !r->t->maker->asset(r->t->maker->of, &made, r->t->root, &of->files, a, name, r->small ? 1024 : 0, &b, again ? &own : NULL, &w)) {
             MEM_KEEP(r->m, &made, MEM_ROOT(w));
             r->no = w.line ? folder_wrong(r->m, rel, w.line, w.col, w.message, w.fix) : folder_fail(r->m, w.message);
             return false;

@@ -43,13 +43,18 @@ LIST(FigFile, FigFiles);
 /// when one is not there. Where cloth or hair swings all are made, for how it does in one hangs on the others.
 typedef struct { bool still; const char *const *clips; size_t many; } FigWant;
 enum { FIG_ANY_CLIP = 1, FIG_STILL = 2 };
+/// What else lies on a shelf by its body, for a draft (src/engine.rs `figure_of`, "mend for a look" and "size"): "mended", what its clothes were
+/// given for these clips; "mends", the last that they were given for any; "mark", 32 bytes that are others whenever one of those was written; and
+/// "size", how large it was painted last. These say `more` of the last three.
+void fig_mends_key(const RFigureRecipe *r, uint8_t key[32]);
+void fig_size_key(const RFigureRecipe *r, uint8_t key[32]);
 /// Whether these clips, with those they start from, are all it has.
 bool fig_wants_all(const RFigureRecipe *r, const FigWant *want);
 struct Figure *fig_room(Mem *m);                                        // where one can be put by who does not know what it is
 /// The figure `fig_files` writes as <name>.glb, with its look and all its lists, and its pictures for fig_write. It points into `m` and into what
 /// `ask` keeps; with its sparser versions, `many` of them in `lods`, `lent` what each has of the pictures of what hangs on it (NULL: nothing), and what its
-/// materials are beyond their pictures. `alike`: of one made with all its clips, which less than that comes to the very same. `key`: the same only for a figure made of the same, as who asks for it puts there (make/figure.c).
-typedef struct { struct Figure *is, *lods; size_t many; FigMaps maps, *lent; RStuffs worn; uint8_t key[32]; unsigned alike; } FigAll;
+/// materials are beyond their pictures. `alike`: of one made with all its clips, which less than that comes to the very same. `key`: the same only for a figure made of the same, as who asks for it puts there (make/figure.c). `px`: how large it was painted, 0 for not at all.
+typedef struct { struct Figure *is, *lods; size_t many; FigMaps maps, *lent; RStuffs worn; uint8_t key[32]; unsigned alike; uint32_t px; } FigAll;
 bool fig_complete(Mem *m, const RFigureRecipe *r, const FigAsk *ask, const FigWant *want, FigAll *out, FigNotes *unmade, RSpan *at, const char **why);
 /// It alone, where there is room for one (fig_room); one of its sparser versions; it as a .glb.
 void fig_put(struct Figure *out, const FigAll *all);

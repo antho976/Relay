@@ -6,6 +6,7 @@
 //   test read <n>    .glb files made by hand, some with n nodes, and pictures of recipes whose models and tiles are put for others
 //   test card <n>     the asks above that are a picture, each n times by a graphics card that is not there (gpu/fake.h): drawn, going wrong at
 //                     one of its calls and then drawn by the processor as if there were none, stopped in the middle, kept, and two at once
+//   test laid <n>    a model asked for quickly n times before and after it was made whole: painted small, and then over the pictures it has
 // The real card is asked for nothing here.
 // run: words 6000
 // run: files 1500
@@ -13,6 +14,7 @@
 // run: calls 14
 // run: card 6
 // run: read 3000
+// run: laid 2
 // threads: calls 8
 // threads: card 1
 #include <dirent.h>
@@ -147,7 +149,7 @@ static int files(int n) {
     int good = 0;
     uint64_t h = 1;
     if (!k.maker.recipe(k.maker.of, &m, "a.star", RECIPE, sizeof RECIPE - 1, &r, &w)) SAY("%s\n", w.message);
-    for (size_t i = 0; i < 2; i++) if (!k.maker.asset(k.maker.of, &m, &r->assets.p[i], i ? "SM_Cup" : "SM_Block", 0, &glb[i], NULL, &w)) SAY("%s\n", w.message);
+    for (size_t i = 0; i < 2; i++) if (!k.maker.asset(k.maker.of, &m, NULL, &r->files, &r->assets.p[i], i ? "SM_Cup" : "SM_Block", 0, &glb[i], NULL, &w)) SAY("%s\n", w.message);
     for (int i = 0; i < n; i++) {
         Mem o;
         mem_open(&o);
@@ -194,6 +196,60 @@ static uint64_t folder(const char *path, bool gone) {
     closedir(d);
     if (gone) rmdir(path);
     return h;
+}
+/// `SM_Cup` as its file is. `quick`: how large it is painted at most, 0 for whole.
+static Bytes cup(Maker *k, Mem *m, const char *root, const char *text, uint32_t quick) {
+    const RRecipe *r;
+    AskWrong w;
+    Bytes b;
+    if (!k->maker.recipe(k->maker.of, m, "a.star", text, strlen(text), &r, &w)) SAY("%s\n", w.message);
+    // As one is whose size was left to the tool: what is said of small ones is never written down.
+    RAssetRecipe a = r->assets.p[0];
+    RTexture t = *a.texture;
+    t.auto_ = true;
+    a.texture = &t;
+    if (!k->maker.asset(k->maker.of, m, root, &r->files, &a, "SM_Cup", quick, &b, NULL, &w)) SAY("%s\n", w.message);
+    return b;
+}
+static bool same_bytes(const Bytes *a, const Bytes *b) { return a->n == b->n && !memcmp(a->p, b->p, a->n); }
+static int laid(int n) {
+#define CUP(high, stuff) "p = Asset(\"SM_Cup\")\np.add(solid.box((.1, .1, " high ")), \"Tin\")\np.texture({\"Tin\": tex.like(\"" stuff "\")}, size = 64)\np.done()\n"
+    static const char *const TEXT[] = {CUP(".12", "steel"), CUP(".12", "oak"), CUP(".2", "steel")};
+#undef CUP
+    Maker bare = maker(2);
+    for (int i = 0; i < n; i++) {
+        char at[] = "/tmp/art-laid-XXXXXX";
+        if (!mkdtemp(at)) SAY("no folder\n");
+        Mem m;
+        mem_open(&m);
+        MakeTool *t = make_open(&(MakeSet){.threads = 2, .shelf = at});
+        Maker k = {t, ask_maker(t)};
+        const Bytes small = cup(&bare, &m, at, TEXT[0], 32), whole = cup(&bare, &m, at, TEXT[0], 0);
+        Bytes b = cup(&k, &m, at, TEXT[0], 32);
+        if (!same_bytes(&b, &small) || same_bytes(&b, &whole)) SAY("one never made is not painted small\n");
+        b = cup(&k, &m, at, TEXT[0], 0);
+        if (!same_bytes(&b, &whole)) SAY("a whole one is another with a shelf\n");
+        b = cup(&k, &m, at, TEXT[0], 32);
+        if (!same_bytes(&b, &whole)) SAY("one made whole is not painted over as it lies\n");
+        const Bytes other = cup(&bare, &m, at, TEXT[1], 0), longer = cup(&bare, &m, at, TEXT[2], 32);
+        b = cup(&k, &m, at, TEXT[1], 32);
+        if (!same_bytes(&b, &other)) SAY("in another stuff it is laid out again\n");
+        b = cup(&k, &m, at, TEXT[2], 32);
+        if (!same_bytes(&b, &longer)) SAY("another shape is taken for one that lies there\n");
+        // One that is read from a file beside the recipe.
+        static const char READ[] = "p = Asset(\"SM_Cup\")\np.add(solid.file(\"in.glb\"), \"Tin\")\np.texture({\"Tin\": tex.like(\"steel\")}, size = 64)\np.done()\n";
+        const char *why;
+        if (!folder_write(&m, at, "in.glb", whole.p, whole.n, &why)) SAY("%s\n", why);
+        const Bytes little = cup(&k, &m, at, READ, 32), full = cup(&k, &m, at, READ, 0);
+        b = cup(&k, &m, at, READ, 32);
+        if (same_bytes(&little, &full) || !same_bytes(&b, &full)) SAY("one read from a file is not painted as another is\n");
+        make_close(t);
+        folder(at, true);
+        mem_close(&m);
+    }
+    make_close(bare.t);
+    printf("%d times painted small, then as it lay\n", n);
+    return 0;
 }
 static uint64_t asked_(const char *root, unsigned threads, const Bytes *ask, size_t which, bool *good) {
     Mem m;
@@ -275,9 +331,9 @@ static void model(const char *dir, const char *name, const char *nodes, const ch
 /// The plain maker knows no folder to read a model from: what is of a file is here the file itself.
 static const char *read_from;
 static AskMaker plain;
-static bool as_filed(void *of, Mem *m, const RAssetRecipe *a, const char *name, uint32_t quick, Bytes *glb, Mesh *own, AskWrong *wrong) {
+static bool as_filed(void *of, Mem *m, const char *root, const RTextSpans *files, const RAssetRecipe *a, const char *name, uint32_t quick, Bytes *glb, Mesh *own, AskWrong *wrong) {
     const char *why;
-    if (strcmp(name, "SM_Read")) return plain.asset(of, m, a, name, quick, glb, own, wrong);
+    if (strcmp(name, "SM_Read")) return plain.asset(of, m, root, files, a, name, quick, glb, own, wrong);
     if (!folder_read(m, read_from, "m.glb", glb, &why)) SAY("%s\n", why);
     return true;
 }
@@ -460,5 +516,5 @@ int main(int argc, char **argv) {
     int n = atoi(argv[2]);
     if (!strcmp(argv[1], "card")) { unsetenv("RELAY_ART_GPU"); with_card(n); return 0; }
     setenv("RELAY_ART_GPU", "0", 1);
-    return !strcmp(argv[1], "words") ? words(n) : !strcmp(argv[1], "jpegs") ? jpegs(n) : !strcmp(argv[1], "files") ? files(n) : !strcmp(argv[1], "calls") ? calls(n) : !strcmp(argv[1], "read") ? read_(n) : 2;
+    return !strcmp(argv[1], "words") ? words(n) : !strcmp(argv[1], "laid") ? laid(n) : !strcmp(argv[1], "jpegs") ? jpegs(n) : !strcmp(argv[1], "files") ? files(n) : !strcmp(argv[1], "calls") ? calls(n) : !strcmp(argv[1], "read") ? read_(n) : 2;
 }

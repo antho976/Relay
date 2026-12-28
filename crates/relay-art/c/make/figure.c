@@ -319,6 +319,7 @@ static ShelfKey wanted_key(const ShelfKey *made, const FigWant *want) {
 static ShelfKey body_key(Mem *m, const Ask *a, const RFigureRecipe *r) {
     RFigureRecipe b = *r;
     b.clips = (RClipRecipes){0}; b.blend = (typeof(b.blend)){0}; b.stuffs = (RStuffs){0}; b.texture = NULL;
+    b.grooms = (typeof(b.grooms)){0}; b.hairs = (typeof(b.hairs)){0}; b.hides = (typeof(b.hides)){0}; b.stains = (typeof(b.stains)){0}; b.inks = (typeof(b.inks)){0}; b.hung = (typeof(b.hung)){0};
     if (r->done) { RFinish *d = NEW(m, RFinish, {0}); *d = *r->done; d->lods = (Reals){0}; d->tris = (RU32Opt){0}; b.done = d; }
     if (b.draft == DRAFT_MAY) b.draft = DRAFT_NO;                   // that is asked only of what comes after
     const uint8_t painted = r->texture != NULL;
@@ -357,11 +358,13 @@ static bool lies(Mem *m, const Shelf *shelf, const ShelfKey *key, FigAll *out, F
     return is;
 }
 /// Whether so much of it as is wanted lies there; `key`: under which name it does or would, `whole`: under which all of it does.
-static bool found(MakeNeeds *needs, Mem *own, Mem *m, const RFigureRecipe *r, const FigWant *want, FigAll *out, FigNotes *unmade, ShelfKey *key, ShelfKey *whole) {
+/// `mark`: what else a draft hangs on, NULL for none.
+static bool found(MakeNeeds *needs, Mem *own, Mem *m, const RFigureRecipe *r, const FigWant *want, const Bytes *mark, FigAll *out, FigNotes *unmade, ShelfKey *key, ShelfKey *whole) {
     const FigWant every = {0}; const Shelf *shelf = &needs->tool->shelf; Bytes said;
     if (fig_wants_all(r, want)) want = &every;
     const bool part = want->still || want->many;
-    const ShelfKey made = made_of(own, &needs->cloth->a, r);
+    ShelfKey made = made_of(own, &needs->cloth->a, r);
+    if (mark && mark->n) made = shelf_key_with(&made, mark->p, mark->n);
     *whole = wanted_key(&made, &every);
     *key = wanted_key(&made, want);
     if (!shelf->dir) return false;
@@ -370,10 +373,37 @@ static bool found(MakeNeeds *needs, Mem *own, Mem *m, const RFigureRecipe *r, co
     if (part && shelf_get(own, shelf, "alike", whole, &said) && said.n == 1 && said.p[0] & like) *key = *whole;
     return lies(m, shelf, key, out, unmade);
 }
-bool make_figure_lies(MakeNeeds *needs, Mem *m, const RFigureRecipe *r, const FigWant *want, struct Figure *out, FigMaps *maps, FigNotes *unmade) {
-    Mem own; FigAll all; ShelfKey key, whole;
+// ---- for a quick look
+static bool size_fill(Mem *m, Bytes *to, const void *of) { bytes_put(m, to, of, sizeof(uint32_t)); return true; }
+/// How large it was painted last; 0: never, or it is not known any more.
+static uint32_t size_of(Mem *m, const Ask *a, const RFigureRecipe *r) {
+    uint8_t key[32]; Bytes there; uint32_t px = 0;
+    if (!r->texture) return 0;
+    fig_size_key(r, key);
+    if (had((void *)a, m, r, "size", key, &there) && there.n == sizeof px) memcpy(&px, there.p, sizeof px);
+    return px;
+}
+static void size_put(const Ask *a, const RFigureRecipe *r, uint32_t px) {
+    Mem own; uint8_t key[32];
+    if (!px || r->draft != DRAFT_NO || !a->needs->tool->shelf.dir) return;
     mem_open(&own);
-    const bool is = found(needs, &own, m, r, want, &all, unmade, &key, &whole);
+    if (size_of(&own, a, r) != px) { fig_size_key(r, key); keep((void *)a, r, "size", key, -HUGE_VAL, size_fill, &px); }
+    mem_close(&own);
+}
+static bool mark_of(Mem *m, const Ask *a, const RFigureRecipe *r, Bytes *out) { uint8_t key[32]; fig_mends_key(r, key); return had((void *)a, m, r, "mark", key, out); }
+/// Whether it has no clip at all, so that nothing is left out of one that stands.
+static bool alike_still(MakeNeeds *needs, Mem *own, const RFigureRecipe *r) {
+    const FigWant still = {.still = true}, every = {0}; Bytes said;
+    if (fig_wants_all(r, &still)) return true;
+    const ShelfKey made = made_of(own, &needs->cloth->a, r), whole = wanted_key(&made, &every);
+    return shelf_get(own, &needs->tool->shelf, "alike", &whole, &said) && said.n == 1 && said.p[0] & FIG_STILL;
+}
+bool make_figure_lies(MakeNeeds *needs, Mem *m, const RFigureRecipe *r, const FigWant *want, struct Figure *out, FigMaps *maps, FigNotes *unmade) {
+    Mem own; FigAll all; ShelfKey key, whole; const Ask *a = &needs->cloth->a; Bytes mark;
+    mem_open(&own);
+    // One that stands was given nothing for its clothes; a draft of it has what the last one in its clips was given, and is made with that.
+    const bool other = needs->tool->shelf.dir && ((want->still && !alike_still(needs, &own, r) && mark_of(&own, a, r, &mark)) || !make_as_painted(r->texture, size_of(&own, a, r)));
+    const bool is = !other && found(needs, &own, m, r, want, NULL, &all, unmade, &key, &whole);
     mem_close(&own);
     if (is) { fig_put(out, &all); *maps = all.maps; }
     return is;
@@ -383,7 +413,14 @@ bool make_figure_all(MakeNeeds *needs, Mem *m, const RFigureRecipe *r, const Fig
     Shelf *shelf = &needs->tool->shelf; Mem own; ShelfKey key, whole;
     mem_open(&own);
     if (fig_wants_all(r, want)) want = &every;
-    if (found(needs, &own, m, r, want, out, unmade, &key, &whole)) { mem_close(&own); return true; }
+    RFigureRecipe quick = *r; RTexture t; Bytes mark = {0};
+    if (shelf->dir && r->draft == DRAFT_MAY) {
+        // The pictures it was painted with last are there to be painted over, however large.
+        const uint32_t px = size_of(&own, &needs->cloth->a, r);
+        if (px) { t = *r->texture; t.quick.is = true; t.quick.v = px; t.shown.is = false; quick.texture = &t; r = &quick; }
+        if (!mark_of(&own, &needs->cloth->a, r, &mark)) mark = (Bytes){0};
+    }
+    if (found(needs, &own, m, r, want, &mark, out, unmade, &key, &whole)) { size_put(&needs->cloth->a, r, out->px); mem_close(&own); return true; }
     const double begun = make_now(); FigNotes left = {0};
     const bool ok = fig_complete(m, r, &needs->cloth->with, want, out, &left, &at, &why);
     if (!ok) *wrong = (MakeWrong){at.line, at.col, make_say(m, "%s", why), NULL};
@@ -395,6 +432,7 @@ bool make_figure_all(MakeNeeds *needs, Mem *m, const RFigureRecipe *r, const Fig
         if (!left.n && alike) shelf_put(shelf, "alike", &whole, &(Bytes){&alike, 1, 1});
     }
     if (ok) memcpy(out->key, key.b, sizeof key.b);
+    if (ok) size_put(&needs->cloth->a, r, out->px);
     for (size_t i = 0; ok && i < left.n; i++) PUSH(m, *unmade, left.p[i]);
     mem_close(&own);
     return ok;

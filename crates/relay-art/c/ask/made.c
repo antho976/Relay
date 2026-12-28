@@ -39,29 +39,33 @@ static void shrunk(Mem *m, RTexture *t, uint32_t most_) {
 }
 typedef struct { Mem *m; Mesh *to; } Keeping;
 static void kept(void *of, const Mesh *finished, const RAssetRecipe *a) { const Keeping *k = of; (void)a; *k->to = mesh_copy(k->m, finished); }
-static bool asset(void *of, Mem *m, const RAssetRecipe *a, const char *name, uint32_t quick, Bytes *glb, Mesh *own, AskWrong *wrong) {
+static bool asset(void *of, Mem *m, const char *root, const RTextSpans *read, const RAssetRecipe *a, const char *name, uint32_t quick, Bytes *glb, Mesh *own, AskWrong *wrong) {
     MakeTool *t = of;
     RAssetRecipe one = *a;
     RTexture painted;
     RDone done;
     bool whole = recipe_is(a->name, name);
-    // Its pictures go in the file, whatever the game gets; and nothing is made that no picture is of.
-    if (a->texture) {
-        painted = *a->texture;
-        painted.out = TEX_OUT_GLB;
-        if (quick) shrunk(m, &painted, quick);
-        one.texture = &painted;
-    }
     if (a->done) { done = *a->done; done.lods = (Reals){0}; if (whole) done.shatter = NULL; one.done = &done; }
     MakeNeeds needs;
     MakeFiles files = {0};
     RSpan at = {0};
     make_needs(&needs, t, t->threads);
+    Why why = make_files(&needs.mem, root, read, &needs.files, &at);
+    if (why) { *wrong = (AskWrong){at.line, at.col, make_say(m, "%s", why), NULL}; make_needs_done(&needs); return false; }
+    // Its pictures go in the file, whatever the game gets; and nothing is made that no picture is of.
+    if (a->texture) {
+        painted = *a->texture;
+        painted.out = TEX_OUT_GLB;
+        // What was made whole is painted over as large as it is: laid out again on small pictures it would be another one.
+        if (quick && !make_sized(&t->shelf, a, &needs.files)) shrunk(m, &painted, quick);
+        one.texture = &painted;
+    }
     Keeping keep = {m, own};
     if (own) { *own = (Mesh){0}; t->seen = kept; t->seen_of = &keep; }
-    Why why = make_asset(t, m, &one, &needs, &files, &at);
+    why = make_asset(t, m, &one, &needs, &files, &at);
     t->seen = NULL;
     t->seen_of = NULL;
+    if (!why && !quick) make_sized_put(&t->shelf, a, &needs.files);
     make_needs_done(&needs);
     if (why) { *wrong = (AskWrong){at.line, at.col, why, NULL}; return false; }
     const char *file = make_say(m, "%s.glb", name);

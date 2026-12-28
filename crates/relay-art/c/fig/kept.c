@@ -8,6 +8,7 @@
 #include "dress/swung.h"
 #include "fig/fallen.h"
 #include "fig/kept.h"
+#include "fig/mends.h"
 #include "motion/move.h"
 #include "paint/walk.h"
 #include "physics/physics.h"
@@ -362,6 +363,7 @@ static void all_of(Keep *k, FigAll *a, FigNotes *unmade) {
         a->lent = l;
     }
     said(k, recipe_way_RStuffs(), &a->worn);
+    ONE(k, a->px);
     WORDS_IO(k, *unmade);
     a->is = is; a->lods = lods; a->many = many;
 }
@@ -396,6 +398,25 @@ bool fig_body_kept(Mem *m, const uint8_t *p, size_t n, Figure *out) {
     if (!k.io.ok || k.io.from.n) return false;
     *out = one;
     return true;
+}
+
+static void morphs(Keep *k, Morphs *l) { EACH(k, *l, x, { must(k, &x.name); NUMBERS(k, x.moves); }); }
+static void mended(Keep *k, FigMended *d) {
+    ONE(k, d->laid);
+    morphs(k, &d->is.shapes);
+    EACH(k, d->is.lods, l, { morphs(k, &l); });
+    EACH(k, d->is.amounts, c, { EACH(k, c, t, { NUMBERS(k, t); }); });
+    EACH(k, d->is.gone, g, { NUMBERS(k, g); });
+}
+void fig_mended_keep(Mem *m, Bytes *to, const FigMended *d) { Keep k = {.io = {.m = m, .to = to, .ok = true}}; FigMended one = *d; mended(&k, &one); }
+bool fig_mended_kept(Mem *m, const uint8_t *p, size_t n, size_t points, FigMended *out) {
+    Keep k = {.io = {.m = m, .from = {p, n}, .ok = true}}; FigMended one = {0};
+    mended(&k, &one);
+    bool ok = k.io.ok && !k.io.from.n;
+    for (size_t i = 0; ok && i < one.is.shapes.n; i++) for (size_t j = 0; ok && j < one.is.shapes.p[i].moves.n; j++) ok = one.is.shapes.p[i].moves.p[j].v < points;
+    for (size_t i = 0; ok && i < one.is.amounts.n; i++) for (size_t t = 0; ok && t < one.is.amounts.p[i].n; t++) ok = one.is.amounts.p[i].p[t].n == one.is.shapes.n;
+    if (ok) *out = one;
+    return ok;
 }
 
 /// Word by word: what was something is something, and what was nothing is nothing. A list with nothing in it may have room there and none here.

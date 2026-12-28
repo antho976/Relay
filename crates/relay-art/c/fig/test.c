@@ -11,6 +11,8 @@
 //   test parts <recipes> <n>    a figure of which only some clips are asked for, or none, with nothing kept, after all of it was put on a shelf, and before:
 //                               the same each time, and all of it the same after. Its body by itself put there and taken from there: nothing of it is
 //                               missing, and n times spoilt it is refused, or read whole. Then with a word of it changed
+//   test drafts <recipes> <n>   one that stands for a quick look: with nothing kept as it is by itself; once all of it was made with what its clothes were
+//                               given for its clips, the same whatever was made of it in between; and what lies there of that n times spoilt
 //   test speed <recipes> <n>    the least of n times, on one thread and on eight
 // run: all ../tests/c_fig/light.star
 // run: fuzz ../tests/c_fig/light.star 300
@@ -21,6 +23,7 @@
 // run: kept ../tests/c_fig/taken.star 20
 // run: parts ../tests/c_fig/light.star 40
 // run: parts ../tests/c_fig/swung.star 10
+// run: drafts ../tests/c_fig/drafts.star 6
 // threads: all ../tests/c_fig/light.star
 // threads: race ../tests/c_fig/light.star 3
 #include "make/figure.h"
@@ -355,6 +358,88 @@ static void parts(size_t times) {
     free(room);
     printf("%zu figures, asked for %zu times; %zu of %zu spoilt bodies read all the same; %zu told otherwise\n", figures, asked, good, figures * times, others);
 }
+/// Figure 0 of a recipe as its file is; `quick`: for a quick look.
+static Bytes looked_at(MakeTool *t, Mem *m, const char *of, const FigWant *want, bool quick) {
+    Run k; FigAll all; FigNotes unmade = {0}; MakeWrong wrong; Bytes is = {0};
+    run(&k, t, of);
+    RFigureRecipe r = k.said.recipe.figures.p[0];
+    if (quick) r.draft = DRAFT_MAY;
+    if (!make_figure_all(&k.needs, &k.m, &r, want, &all, &unmade, &wrong)) SAY("%s\n", wrong.message);
+    const Bytes b = fig_all_glb(&k.m, &all);
+    bytes_put(m, &is, b.p, b.n);
+    ran(&k);
+    return is;
+}
+/// Each file of a kind there: taken away, or with `s` some of its bytes changed and the sum at its end made right again; `was`: as the one there is was
+/// at first, in `keep`. How many.
+static size_t of_kind(const char *kind, Mem *keep, Bytes *was, uint32_t *s) {
+    char path[600]; size_t is = 0;
+    snprintf(path, sizeof path, "%s/shelf/%s", folder, kind);
+    DIR *d = opendir(path);
+    for (struct dirent *e; d && (e = readdir(d));) {
+        if (e->d_name[0] == '.') continue;
+        is++;
+        if (!s) { unlinkat(dirfd(d), e->d_name, 0); continue; }
+        char file[1200]; Mem m; mem_open(&m);
+        snprintf(file, sizeof file, "%s/%s", path, e->d_name);
+        if (!was->n) *was = got(keep, file);
+        Bytes b = {0}; bytes_put(&m, &b, was->p, was->n); size_t n = b.n - 32;
+        for (uint32_t i = 0, k = 1 + next(s) % 4; i < k; i++) b.p[8 + next(s) % (next(s) % 2 && n > 408 ? 400 : n - 8)] = (uint8_t)(next(s) % 3 ? next(s) % 4 : next(s));
+        if (next(s) % 8 == 0) n = 8 + next(s) % (n - 8);
+        const ShelfKey sum = shelf_key(b.p, n);
+        b.n = n;
+        bytes_put(&m, &b, sum.b, 32);
+        FILE *f = fopen(file, "wb");
+        if (!f || fwrite(b.p, 1, b.n, f) != b.n || fclose(f)) SAY("%s cannot be written\n", file);
+        mem_close(&m);
+    }
+    if (d) closedir(d);
+    return is;
+}
+static void drafts(size_t times) {
+    char path[64]; uint32_t s = 9; size_t good = 0; Mem m;
+    snprintf(path, sizeof path, "%s/shelf", folder);
+    MakeTool *t = make_open(&(MakeSet){.threads = 2, .shelf = path});
+    t->shelf.worth = 0.;
+    for (size_t i = 0; i < many; i++) {
+        const char *nod = "Nod"; const FigWant every_ = {0}, still = {.still = true}, one = {.clips = &nod, .many = 1};
+        mem_open(&m);
+        Bytes x = looked_at(t, &m, text[i], &still, true);
+        const Bytes alone = looked_at(t, &m, text[i], &still, false);
+        if (!alike(&x, &alone)) SAY("with nothing kept a draft is not what it is by itself\n");
+        const Bytes whole = looked_at(t, &m, text[i], &every_, false);
+        const Bytes given = looked_at(t, &m, text[i], &still, true), again = looked_at(t, &m, text[i], &still, true);
+        if (alike(&given, &alone)) SAY("a draft is not given what was found for its clips\n");
+        if (!alike(&given, &again)) SAY("two drafts\n");
+        // What was made of it standing says nothing of its clothes.
+        x = looked_at(t, &m, text[i], &still, false);
+        if (!alike(&x, &alone)) SAY("one that stands was given something\n");
+        x = looked_at(t, &m, text[i], &still, true);
+        if (!alike(&x, &given)) SAY("another draft after one that stands was made\n");
+        x = looked_at(t, &m, text[i], &every_, true);
+        if (!alike(&x, &whole)) SAY("a draft of all of it is not all of it\n");
+        // By one clip: that is the last then, and no draft from before it is taken.
+        looked_at(t, &m, text[i], &one, false);
+        of_kind("mended", NULL, NULL, NULL);
+        x = looked_at(t, &m, text[i], &still, true);
+        of_kind("figure", NULL, NULL, NULL);
+        const Bytes anew = looked_at(t, &m, text[i], &still, true);
+        if (!alike(&x, &anew)) SAY("a draft from before was taken\n");
+        Bytes was = {0};
+        for (size_t k = 0; k < times; k++) {
+            Mem own; mem_open(&own);
+            of_kind("figure", NULL, NULL, NULL);
+            if (of_kind("mends", &m, &was, &s) != 1) SAY("what its clothes were given does not lie there once\n");
+            x = looked_at(t, &own, text[i], &still, true);
+            good += !alike(&x, &alone);
+            mem_close(&own);
+        }
+        mem_close(&m);
+        lying(true);
+    }
+    make_close(t);
+    printf("%zu figures, %zu of %zu spoilt read all the same\n", many, good, many * times);
+}
 int main(int n, char **a) {
     if (n < 3 || !mkdtemp(folder)) return 1;
     Mem m; mem_open(&m);
@@ -396,6 +481,7 @@ int main(int n, char **a) {
         for (unsigned k = 1; k <= 8; k += 7) { double best = 1e9; for (size_t i = 0; i < times; i++) { double from = now(); every(k, &made, &bytes); double d = now() - from; if (d < best) best = d; } printf("%u threads: %.1f ms\n", k, best * 1e3); }
     } else if (!strcmp(a[1], "kept")) kept(times);
     else if (!strcmp(a[1], "parts")) parts(times);
+    else if (!strcmp(a[1], "drafts")) drafts(times);
     else if (!strcmp(a[1], "fuzz")) fuzz(times);
     else files(kinds, 2, times);
     snprintf(path, sizeof path, "%s/body.glb", folder); unlink(path);

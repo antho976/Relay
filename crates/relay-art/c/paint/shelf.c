@@ -148,7 +148,14 @@ size_t shelf_trim(const char *dir, uint64_t cap, uint64_t *freed) {
     walk(&m, dir, false, &left);
     for (size_t i = 0; i < left.n; i++) held += left.p[i].n;
     if (left.n) qsort(left.p, left.n, sizeof *left.p, older);
-    for (size_t i = 0; i < left.n && held > cap; i++) if (!unlink(left.p[i].path)) { held -= left.p[i].n; gone++; *freed += left.p[i].n; }
+    // Notes of a few bytes, of how large a thing was painted and the like, go only when all else is gone: they free nothing, and a draft hangs on them.
+    enum { NOTE = 256 };
+    for (int notes = 0; notes < 2; notes++) for (size_t i = 0; i < left.n && held > cap; i++) {
+        if ((left.p[i].n <= NOTE) != notes || unlink(left.p[i].path)) continue;
+        held -= left.p[i].n;
+        gone++;
+        *freed += left.p[i].n;
+    }
     mem_close(&m);
     return gone;
 }

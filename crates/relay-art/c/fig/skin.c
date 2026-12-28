@@ -264,10 +264,11 @@ static RHideMarks *ready(Mem *m, const HideMarks *is, const uint8_t key[32]) {
     return KEPT(m, RHideMarks, o);
 }
 
-bool fig_painted(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, FigMaps *maps, RSpan *at, const char **why) {
+bool fig_painted(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, FigMaps *maps, uint32_t *px, RSpan *at, const char **why) {
     RTexture small = *r->texture; const RTexture *t = &small; High high = {0}; uint32_t own = 1;
     if ((t->quick.is || t->shown.is) && n->paint) { FigNotes had = {0}; for (size_t i = 0; i < f->mats.n; i++) PUSH(m, had, f->mats.p[i]); n->paint->sized(n->paint->of, m, &small, r, &f->mesh, &had); }
     double shade = r->done && r->done->ao > 0. ? r->done->ao : 0.1;
+    *px = t->size;
     bool is_person = !t->light && !t->plain && r->human && t->size >= 2048;
     *at = t->span;
     if (!n->paint) { *why = FIG_LATER "texture() on a figure"; return false; }
