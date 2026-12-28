@@ -57,7 +57,7 @@ jobs:
         with:
           persist-credentials: false
       - name: The compilers
-        run: clang --version | head -1; gcc --version | head -1; ldd --version | head -1; grep -m1 'model name' /proc/cpuinfo; free -g | sed -n 2p; for c in gcc clang; do echo $c $($c -dM -E -x c /dev/null | grep -oE '__(SSE4_1|AVX|AVX2|FMA|AVX512F)__'); done
+        run: clang --version | sed -n 1p; gcc --version | sed -n 1p; ldd --version | sed -n 1p; grep -m1 'model name' /proc/cpuinfo; free -g | sed -n 2p; for c in gcc clang; do echo $c $($c -dM -E -x c /dev/null | grep -oE '__(SSE4_1|AVX|AVX2|FMA|AVX512F)__'); done
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: crates/relay-art/target/kept
@@ -79,7 +79,7 @@ jobs:
     container: archlinux:base-devel
     steps:
       - name: git
-        run: pacman -Syu --noconfirm --needed git gcc && gcc --version | head -1
+        run: pacman -Syu --noconfirm --needed git gcc && gcc --version | sed -n 1p
         working-directory: /
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -101,7 +101,7 @@ jobs:
     container: archlinux:base-devel
     steps:
       - name: git, clang and python
-        run: pacman -Syu --noconfirm --needed git clang python && clang --version | head -1 && ldd --version | head -1
+        run: pacman -Syu --noconfirm --needed git clang python && clang --version | sed -n 1p && ldd --version | sed -n 1p
         working-directory: /
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
