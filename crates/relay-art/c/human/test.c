@@ -2,12 +2,14 @@
 // figure, and then what nobody should say of a body: words that are none, sliders past their ends, bones that are not there.
 //
 // run: words
+// run: stand 1
 // run: toon 6
 // run: troll 6
 // run: goblin 6
 // run: odd 6 0
 // run: odd 6 1
 // run: odd 6 2
+// threads: stand 6
 // threads: toon 6
 // threads: troll 6
 #include <stdio.h>
@@ -152,10 +154,74 @@ static void odd(unsigned threads, int third) {
     }
     mem_close(m);
 }
+/// How far a place is from a triangle the plain way: from its plane where it is over it, else from the nearest of its sides.
+static float off_tri(V3 p, const V3 c[3]) {
+    const V3 n = unit(cross(sub(c[1], c[0]), sub(c[2], c[0])));
+    bool over = true;
+    float best = 1e9f;
+    for (int k = 0; k < 3; k++) {
+        const V3 a = c[k], e = sub(c[(k + 1) % 3], a), d = sub(p, a);
+        over = over && dot(cross(e, d), n) >= 0.f;
+        best = leastf(best, len(sub(d, mul(e, withinf(dot(d, e) / dot(e, e), 0.f, 1.f)))));
+    }
+    return over ? fabsf(dot(sub(p, c[0]), n)) : best;
+}
+/// A ball as a skin that a body stands in: every place of it is as far as the nearest triangle is, and on the right side; what is kept of one
+/// skin is given for that one alone.
+static void stand(unsigned threads) {
+    Mem own, *m = &own;
+    mem_open(m);
+    enum { ROUND_ = 20, UP = 10 };
+    V3s at = {0}, other = {0};
+    Tris tris = {0};
+    Flags fine = {0};
+    Sixes shares = {0};
+    for (int j = 0; j <= UP; j++) for (int i = 0; i < ROUND_; i++) {
+        const float a = (float)i / ROUND_ * 6.2831853f, b = ((float)j / UP - 0.5f) * 3.1415927f;
+        PUSH(m, at, v3(0.1f * cosf(b) * cosf(a), 0.1f * cosf(b) * sinf(a), 0.1f * sinf(b)));
+    }
+    for (uint32_t j = 0; j < UP; j++) for (uint32_t i = 0; i < ROUND_; i++) {
+        const uint32_t k = (i + 1) % ROUND_, v[4] = {j * ROUND_ + i, j * ROUND_ + k, (j + 1) * ROUND_ + k, (j + 1) * ROUND_ + i};
+        PUSH(m, tris, ((Tri){{v[0], v[1], v[2]}}));
+        PUSH(m, tris, ((Tri){{v[0], v[2], v[3]}}));
+    }
+    for (size_t i = 0; i < tris.n; i++) PUSH(m, fine, i < tris.n / 2);
+    const SkinStand *s = flesh_stand_new(m, at, tris, fine, 0.03f, threads);
+    size_t asked = 0;
+    for (size_t z = 0; z + 1 < s->n[2]; z++) for (size_t y = 0; y + 1 < s->n[1]; y++) for (size_t x = 0; x + 1 < s->n[0]; x++) {
+        const StandBlock b = AT(s->fine, (z * s->n[1] + y) * s->n[0] + x);
+        if (!b.steps) continue;
+        const size_t side = b.steps + 3;
+        for (size_t i = 0; i < side * side * side; i++) {
+            const float is = AT(s->far, b.at + i);
+            told(&is, sizeof is);
+            if (die(20)) continue;
+            const float step = s->block / (float)b.steps;
+            const V3 p = {{s->lo.c[0] + (float)x * s->block + ((float)(i % side) - 1.f) * step, s->lo.c[1] + (float)y * s->block + ((float)(i / side % side) - 1.f) * step, s->lo.c[2] + (float)z * s->block + ((float)(i / side / side) - 1.f) * step}};
+            float want = 1e9f;
+            for (size_t t = 0; t < tris.n; t++) { const V3 c[3] = {AT(at, AT(tris, t).v[0]), AT(at, AT(tris, t).v[1]), AT(at, AT(tris, t).v[2])}; if (len(sub(c[0], c[1])) > 1e-6f && len(sub(c[1], c[2])) > 1e-6f && len(sub(c[2], c[0])) > 1e-6f) want = leastf(want, off_tri(p, c)); }
+            if (fabsf(fabsf(is) - want) > 1e-5f || (want > 0.004f && (is < 0.f) != (len(p) < 0.1f))) { printf("%g from the skin where %g is right, at (%g, %g, %g)\n", (double)is, (double)want, (double)p.c[0], (double)p.c[1], (double)p.c[2]); exit(1); }
+            asked++;
+        }
+    }
+    StandKept kept;
+    flesh_stand_open(&kept);
+    for (size_t i = 0; i < at.n; i++) { PUSH(m, other, AT(at, i)); PUSH(m, shares, ((Six){{0}})); }
+    AT(other, 30).c[0] += 0.001f;
+    const SkinStand *one = flesh_stand_once(m, &kept, at, tris, fine, 0.03f, shares, threads), *two = flesh_stand_once(m, &kept, at, tris, fine, 0.03f, shares, threads), *off = flesh_stand_once(m, &kept, other, tris, fine, 0.03f, shares, threads);
+    if (one != two || off == one || one->far.n != s->far.n || memcmp(one->far.p, s->far.p, s->far.n * sizeof *s->far.p)) { puts("what is kept of a skin is not that skin's, or another's too"); exit(1); }
+    flesh_stand_drop(&kept);
+    if (kept.is) { puts("a skin let go of is still there"); exit(1); }
+    mem_close(&kept.mem);
+    mem_close(m);
+    if (!asked) { puts("nowhere was asked"); exit(1); }
+    printf("%zu places, %016llx\n", asked, (unsigned long long)sum);
+}
 int main(int n, char **a) {
     unsigned threads = n > 2 ? (unsigned)atoi(a[2]) : 1;
     if (n < 2) return 1;
     if (!strcmp(a[1], "words")) { words(); return 0; }
+    if (!strcmp(a[1], "stand")) { stand(threads); return 0; }
     if (!strcmp(a[1], "odd")) { odd(threads, n > 3 ? atoi(a[3]) : 0); return 0; }
     Mem own, *m = &own;
     mem_open(m);

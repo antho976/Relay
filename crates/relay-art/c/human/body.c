@@ -297,7 +297,8 @@ static Fleshes drawn(Mem *mem, const HumanRecipe *h, SkelBones b, unsigned threa
     muscle_lay(m, h, b, &k);
     return m->pieces;
 }
-Fleshes body_pieces(Mem *mem, const HumanRecipe *h, SkelBones b, unsigned threads) {
+Fleshes body_pieces(Mem *m, const HumanRecipe *h, SkelBones b, unsigned threads) { return body_pieces_of(m, h, b, NULL, threads); }
+Fleshes body_pieces_of(Mem *mem, const HumanRecipe *h, SkelBones b, StandKept *kept, unsigned threads) {
     const Brute *x = brute_of(h->kind);
     if (x) return sinew_pieces(mem, h, b, x, threads);
     if (!body_moulded(h)) return drawn(mem, h, b, threads, false);
@@ -305,7 +306,7 @@ Fleshes body_pieces(Mem *mem, const HumanRecipe *h, SkelBones b, unsigned thread
     BodyMake m = {.m = mem, .threads = threads, .part = part_of(PART_WHOLE)};
     m.pieces = drawn(mem, h, b, threads, true);
     for (size_t i = 0; i < m.pieces.n; i++) AT(m.pieces, i) = flesh_marking(AT(m.pieces, i));
-    PUSH(mem, m.pieces, flesh_new(as_stand(mould_stand(mem, h, b, threads)), flesh_join(0.f), part_of(PART_WHOLE)));
+    PUSH(mem, m.pieces, flesh_new(as_stand(mould_stand(mem, h, b, kept, threads)), flesh_join(0.f), part_of(PART_WHOLE)));
     shows(&m, h, b);
     return m.pieces;
 }

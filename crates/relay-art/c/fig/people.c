@@ -38,7 +38,7 @@ static bool person_in(Mem *m, const RFigureRecipe *r, const Figure *f, const voi
     if (r->human) {
         HumanRecipe h = fig_told(m, r->human);
         if (r->grow) h.tris = tris;
-        if (!whole_make(m, n->lore(n->of), &h, more, n->threads, &p->made, why)) return false;
+        if (!whole_make_of(m, n->lore(n->of), &h, more, n->kept, n->threads, &p->made, why)) return false;
     } else {
         RBeastRecipe b = *r->beast;
         if (r->grow) b.tris = tris;

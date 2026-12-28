@@ -1,6 +1,8 @@
 // What of src/groom/near.rs lies on the disk. The Rust writes a groom by its fields in postcard; here it is lists as they lie in memory, and
 // what a recipe says (its style, its look) as the words `recipe_debug` has for it, which `recipe_read` takes back to the last bit.
 #include "groom/near.h"
+#include "groom/cards.h"
+#include "file/json.h"
 
 enum { ROOMS = 6 };
 typedef struct { Box3 room; RecipeKey near; } Looked;
@@ -181,4 +183,61 @@ bool groom_near_read(Mem *m, const Shelf *s, const RecipeKey *of, const Figure *
     }
     mem_close(&own);
     return is;
+}
+
+// ---- strips and pictures
+static void put_piece(Mem *m, Bytes *to, const GroomPiece *p) {
+    SHELF_LIST(m, to, p->at); SHELF_LIST(m, to, p->up); SHELF_LIST(m, to, p->side); SHELF_LIST(m, to, p->uv);
+    put_hangs(m, to, &p->hang);
+    SHELF_LIST(m, to, p->tris); SHELF_LIST(m, to, p->stir); SHELF_LIST(m, to, p->open); SHELF_LIST(m, to, p->tone);
+}
+/// What is by point is there for each or for none, and nothing asks for a point that is not there.
+static bool get_piece(Mem *m, ShelfRead *r, GroomPiece *p) {
+    if (!SHELF_NEXT(m, r, p->at) || !SHELF_NEXT(m, r, p->up) || !SHELF_NEXT(m, r, p->side) || !SHELF_NEXT(m, r, p->uv) || !get_hangs(m, r, &p->hang)) return false;
+    if (!SHELF_NEXT(m, r, p->tris) || !SHELF_NEXT(m, r, p->stir) || !SHELF_NEXT(m, r, p->open) || !SHELF_NEXT(m, r, p->tone)) return false;
+    const size_t n = p->at.n;
+    if (p->up.n != n || p->side.n != n || p->uv.n != n || p->hang.n != n || (p->open.n && p->open.n != n) || (p->tone.n && p->tone.n != n)) return false;
+    for (size_t t = 0; t < p->tris.n; t++) for (int k = 0; k < 3; k++) if (p->tris.p[t].v[k] >= n) return false;
+    for (size_t i = 0; i < p->stir.n; i++) if (p->stir.p[i].v >= n) return false;
+    return true;
+}
+bool groom_cards_pack(Mem *m, Bytes *to, const void *of) {
+    const GroomCardsList *all = of;
+    const uint32_t n = (uint32_t)all->n;
+    SHELF_ONE(m, to, n);
+    for (size_t i = 0; i < all->n; i++) {
+        const GroomCards *c = &all->p[i];
+        const uint32_t lods = (uint32_t)c->lods.n, files = (uint32_t)c->files.n;
+        const uint64_t drawings = c->drawings;
+        JsonOut said_ = json_out(m, false);
+        put_words(m, to, c->mat);
+        SHELF_ONE(m, to, lods);
+        for (size_t k = 0; k < c->lods.n; k++) put_piece(m, to, &c->lods.p[k]);
+        SHELF_ONE(m, to, files);
+        for (size_t k = 0; k < c->files.n; k++) { SHELF_ONE(m, to, c->files.p[k].is); SHELF_LIST(m, to, c->files.p[k].png); }
+        SHELF_ONE(m, to, c->size); SHELF_ONE(m, to, drawings);
+        json_put(&said_, &c->said);
+        shelf_list(m, to, said_.to.p, said_.to.n, 1);
+    }
+    return true;
+}
+bool groom_cards_unpack(Mem *m, const Bytes *from, GroomCardsList *out) {
+    ShelfRead at = {from->p, from->n}, *r = &at;
+    uint32_t n, lods, files;
+    *out = (GroomCardsList){0};
+    if (!SHELF_THAT(r, n)) return false;
+    for (uint32_t i = 0; i < n; i++) {
+        GroomCards c = {0};
+        uint64_t drawings;
+        Bytes said_ = {0};
+        JsonWrong w;
+        if (!get_words(m, r, &c.mat) || !SHELF_THAT(r, lods) || !lods) return false;
+        for (uint32_t k = 0; k < lods; k++) { GroomPiece p = {0}; if (!get_piece(m, r, &p)) return false; PUSH(m, c.lods, p); }
+        if (!SHELF_THAT(r, files)) return false;
+        for (uint32_t k = 0; k < files; k++) { GroomPic p = {0}; if (!SHELF_THAT(r, p.is) || p.is > GROOM_GLOW || !SHELF_NEXT(m, r, p.png)) return false; PUSH(m, c.files, p); }
+        if (!SHELF_THAT(r, c.size) || !SHELF_THAT(r, drawings) || !SHELF_NEXT(m, r, said_) || !json_read(m, said_.p, said_.n, &c.said, &w)) return false;
+        c.drawings = (size_t)drawings;
+        PUSH(m, *out, c);
+    }
+    return !r->n;
 }
