@@ -402,8 +402,7 @@ static void spoilt(void) {
         put(fmt3(&m, root, OF[i].file), b.p, b.n);
         const Tree *a = service_handle(v, &m, jot_read(&m, jot_t(jot_fmt(&m, "%.*s%s%s", (int)(at - OF[i].ask), OF[i].ask, root, at + 1)), &w), -1);
         if (!good(a)) SAY("%s: no answer\n", OF[i].ask);
-        const Text t = jot_text(&m, a, false);
-        printf("%.*s\n", (int)(t.n < 160 ? t.n : 160), t.p);
+        printf("%zu: %s\n", i, jot_yes(jot_get(a, "ok")) ? "answered" : "refused");      // not what: in it stand its folder's name and how long it took
     }
     service_close(v);
     walk(dir, true);
