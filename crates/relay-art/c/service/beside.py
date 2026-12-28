@@ -66,8 +66,20 @@ class Line:
     def ask(self, q): self.put(json.dumps(q).encode() + b"\n"); return self.get()
     def close(self): self.s.close()
 sides = [Side("rust", RUST), Side("in_c", C)]
+# ANSWERS=write: what the Rust says is written down in c/answers/beside.json, group by group. ANSWERS=hold: both programs are the one in C, and what it says is
+# held against that: so it goes on when the Rust is gone. In the order they are told, as the same words may be asked twice.
+KEEPS, KEPT_AT, KEPT = os.environ.get("ANSWERS"), os.path.join(CRATE, "c/answers/beside.json"), {}
+if KEEPS: KEPT = json.load(open(KEPT_AT)) if os.path.exists(KEPT_AT) else {}
+NOW, GROUP = [], [""]
+def kept_as(a): a = repr(a); return a if len(a) < 400 else [len(a), hashlib.sha256(a.encode(errors="replace")).hexdigest()[:24], a[:200]]
 def alike(what, a, b):
     told.append(what)
+    if KEEPS == "write": NOW.append([what[:200], kept_as(a)])
+    if KEEPS == "hold":
+        w, n = KEPT.get(GROUP[0], []), len(NOW); NOW.append(None)
+        if n >= len(w) or w[n][0] != what[:200]: bad.append(f"{what}: was not asked then, or not here: {w[n][0] if n < len(w) else 'nothing more'}"); return
+        if kept_as(b) != w[n][1]: bad.append(f"{what}\n    then {str(w[n][1])[:900]}\n    now  {str(kept_as(b))[:900]}")
+        return
     if os.environ.get("ALL"): print(what, "\n   ", str(b)[:400])
     if a != b:
         # From a little before where they part.
@@ -938,7 +950,13 @@ def card():
 try:
     for w in WHICH:
         t, n = time.time(), len(told)
+        NOW.clear(); GROUP[0] = w
         globals()[w]()
+        if KEEPS == "write":
+            KEPT[w] = list(NOW)
+            with open(KEPT_AT + ".new", "w") as f: f.write("{\n" + ",\n".join(f"{json.dumps(k)}: [\n" + ",\n".join(json.dumps(x, ensure_ascii=False) for x in v) + "\n]" for k, v in sorted(KEPT.items())) + "\n}\n")
+            os.replace(KEPT_AT + ".new", KEPT_AT)
+        if KEEPS == "hold" and len(NOW) != len(KEPT.get(w, [])): bad.append(f"{w}: {len(NOW)} told now, {len(KEPT.get(w, []))} then")
         print(f"{w}: {len(told) - n} held side by side, {time.time() - t:.0f} s; so far {SAID[0]} answered and {len(REFUSED)} refused alike", flush=True)
         # Read these: what was meant to be answered and is not compares nothing but a mistake's words.
         print("refused:\n  " + "\n  ".join(w[:150] for w in REFUSED)); REFUSED.clear()

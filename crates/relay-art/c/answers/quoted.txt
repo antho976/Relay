@@ -1,0 +1,4241 @@
+#### acting-116.star
+
+f = Figure("SK_A")
+f.human(masc=.8, muscle=.6, tris=6000)
+f.socket("grip_r", "hand_r")
+f.add(solid.cyl(.015, .34).join(solid.box((.02, .05, 1.0), at=(0, 0, .68))), "Steel", at="grip_r")
+f.grip("hand_r")
+f.grip("hand_l", "grip_r")
+f.done()
+f.clip("Idle", loop=True).idle(2)
+f.clip("Cut").strike("slash")
+#### acting-12.star
+
+f = Figure("SK_A")
+f.human(masc=.8, muscle=.6, tris=6000)
+f.socket("grip_r", "hand_r")
+f.add(solid.cyl(.014, .2).join(solid.box((.03, .2, .03), at=(0, 0, .1))).join(solid.box((.02, .05, .85), at=(0, 0, .52))), "Steel", at="grip_r")
+f.grip("hand_r")
+f.done()
+#### acting-173.star
+f = Figure('SK_A')
+f.human(masc=.8, tris=7000)
+f.done()
+f.clip('WalkJab').walk(1.3, cycles=2, start=True, stop=True).strike('jab')
+f.clip('WalkWave').walk(1.3, cycles=2, start=True, stop=True).gesture('wave')
+#### acting-20.star
+f = Figure('SK_A')
+f.human(masc=.8, tris=6000)
+f.done()
+#### acting-258.star
+
+f = Figure("SK_Wolf")
+f.skeleton("quadruped", tail=4)
+f.cap("pelvis", "spine_02", .10, .12)
+f.cap("spine_02", "neck_01", .13, .09)
+f.cap("neck_01", "head", .075, .065)
+f.egg("head+0,-.06,0", (.06, .12, .06))
+f.cap("foreleg_upper_l", "foreleg_lower_l", .05, .035, both=True)
+f.cap("foreleg_lower_l", "forefoot_l", .035, .025, both=True)
+f.cap("forefoot_l", "foretoe_l", .028, .026, both=True)
+f.cap("thigh_l", "calf_l", .07, .04, both=True)
+f.cap("calf_l", "foot_l", .04, .025, both=True)
+f.cap("foot_l", "ball_l", .028, .026, both=True)
+f.grow(cell=.02, tris=3000)
+f.done()
+#### acting-290.star
+f = Figure('SK_A')
+f.human(tris=6000)
+f.grip('hand_r')
+f.done()
+#### acting-291.star
+f = Figure('SK_A')
+f.human(tris=6000)
+f.hand('hand_r', 'fits')
+f.done()
+#### acting-292.star
+f = Figure('SK_X')
+f.bone('root')
+f.clip('A').idle(2)
+#### acting-299.star
+f = Figure('SK_A')
+f.human(height={h}, tris=4000)
+f.done()
+f.clip('A').strike('punch', at=(0, -500, 1))
+f.clip('B').strike('slash', at=(0, 0, 0))
+f.clip('C').strike('kick', at=(0, -.01, 90))
+f.clip('D').idle(.05)
+f.clip('E').jump(high=.001)
+f.clip('F').dodge('roll', far=0)
+f.clip('G').hurt('left', power=9)
+#### acting-308.star
+f = Figure("SK_A")
+f.human(tris=6000)
+{more}f.done()
+f.clip("Stand", loop=True).idle(3)
+#### acting-322.star
+f = Figure('SK_A')
+f.human(tris=6000)
+f.armor(['gauntlet', 'fingers'], 'Steel')
+f.socket('grip_r', 'hand_r')
+f.add(solid.cyl(.014, .5), 'Hilt', at='grip_r')
+f.grip('hand_r'{at})
+f.done()
+#### acting-357.star
+f = Figure('SK_A')
+f.human(tris=6000)
+{worn}f.socket('grip_r', 'hand_r')
+f.add(forge.sword('{kind}'), at='grip_r')
+f.grip('hand_r')
+f.done()
+#### acting-379.star
+f = Figure('SK_A')
+f.human(tris=6000)
+f.socket('grip_r', 'hand_r')
+{plate}f.add(solid.cyl(.014, .5), 'Steel', at='grip_r')
+f.grip('hand_r')
+f.done()
+#### acting-490.star
+f = Figure('SK_A')
+f.human(tris=6000)
+{told}f.done()
+f.clip('Idle', loop=True).idle(1)
+#### armour-129.star
+f = Figure('SK')
+f.skeleton('biped')
+f.plate('greave_l', 'Steel')
+f.done()
+#### no line end
+#### armour-163.star
+a = Asset('T')
+a.add(cloth.rect(.6, .4, on=[solid.ball(.12, at=(0, 0, .3))], floor=0, time=1), 'M')
+a.texture({'M': tex.mat(tex.layer(color='#eeeeee')).add(tex.engrave(border=['line'], size=.08, line=.004))}, size=512)
+a.done()
+#### no line end
+#### armour-225.star
+f = Figure('SK_Man')
+f.human(height={tall}, masc=.05, tris=9000)
+f.plate('pauldron', 'Steel', lames=2, reach=(0, .55))
+f.add(cloth.cape(1.3, on=f, fabric='silk', flare=.5), 'Veil', bone='spine_05')
+f.add(cloth.cape(1.1, on=f), 'Wool', bone='spine_05')
+f.done()
+#### no line end
+#### armour-23.star
+f = Figure('SK_Man')
+f.human(tris=9000)
+#### armour-236.star
+f = Figure('SK_Man')
+f.human(height=1.78, masc=.05, tris=9000)
+f.plate('pauldron', 'Steel', lames=2, reach=(0, .55))
+f.add(cloth.cape(1.3, on=f, fabric='silk', flare=.5), 'Veil', bone='spine_05', swing=True)
+f.done()
+f.clip('Stand', loop=True).idle(2, stance='relaxed')
+f.clip('Walk', loop=True).walk(1.4)
+#### no line end
+#### armour-252.star
+f = Figure('SK_Man')
+f.human(height=1.78, masc=.8, tris=9000)
+{worn}f.add(cloth.scarf(on=f, {scarf}), 'Wool')
+f.done()
+#### no line end
+#### armour-260.star
+f = Figure('SK_Man')
+f.human(tris=9000)
+c = cloth.hang(.7, along=['pelvis+.15,-.15,0', 'pelvis+0,-.19,0', 'pelvis+-.15,-.15,0'], on=f, w=.36, fabric='silk')
+f.add(c.cord('bottom', .004), 'Gold')
+f.add(c, 'Silk', bone='pelvis', swing=True)
+f.done()
+w = f.clip('Walk', loop=True)
+w.walk(speed=1.6)
+#### no line end
+#### armour-65.star
+f = Figure('SK_Man')
+f.human(tris=6000)
+f.plate('pauldron', 'Steel', lames=2)
+f.done()
+#### no line end
+#### arms-14.star
+a = Asset('SM_X')
+a.add({text})
+a.done(ao=0, collide='none')
+#### arms-205.star
+f = Figure('SK_X')
+f.human(tris=9000)
+{bad}
+f.done()
+#### arms-22.star
+a = Asset('SM_X')
+{text}
+a.done(ao=0)
+#### arms-28.star
+f = Figure('SK_X')
+{text}
+f.done()
+#### atmosphere-15.star
+a = Asset("SM_Ball")
+a.lathe([(0, 0), (.3, .1), (.4, .4), (.3, .7), (0, .8)], "White", seg=24)
+a.done()
+#### atmosphere-197.star
+f = Figure("SK_W")
+f.human(tris=4000)
+f.clip("Walk", loop=True).walk(1.4)
+#### atmosphere-222.star
+a = Asset('SM_Ball')
+a.add(solid.ball(.2), 'Gold')
+a.texture({'Gold': tex.like('gold', wear=.3)}, size=2048)
+a.done()
+#### atmosphere-239.star
+b = Asset("SM_Cliff")
+b.add(solid.box((9, .2, 9)), "Black")
+b.done()
+#### atmosphere-86.star
+a = Asset("SM_Ball")
+a.lathe([(0, 0), (.3, .1), (.4, .4), (.3, .7), (0, .8)], "White", seg=24)
+a.done()
+b = Asset("SM_Slab")
+b.add(solid.box((3, 3, .05)), "White")
+b.done()
+#### beast-112.star
+f = Figure('SK_A')
+f.beast('raptor', tris=7000)
+f.clip('Walk', loop=True).walk(1.2)
+f.clip('Claw').strike('claw')
+f.clip('Pounce').strike('pounce', far=2.5)
+#### beast-124.star
+f = Figure('SK_A')
+f.human()
+#### beast-129.star
+f = Figure('SK_A')
+f.beast('wyvern', tris=7000)
+f.clip('Flap', loop=True).fly('flap')
+f.clip('Up').fly('take_off', high=4)
+f.clip('Down').fly('land', high=4)
+#### beast-132.star
+f = Figure('SK_A')
+f.beast('dragon', tris=7000)
+f.clip('Flap', loop=True).fly('flap')
+f.clip('Hover', loop=True).fly('hover')
+f.clip('Glide', loop=True).fly('glide', bank=20)
+f.clip('Up').fly('take_off', high=4)
+f.clip('Down').fly('land', high=4)
+#### beast-143.star
+f = Figure('SK_X')
+f.beast('wolf')
+f.clip('A', loop=True).fly('flap')
+#### beast-149.star
+f = Figure('SK_A')
+f.beast('{kind}', tris=7000{more})
+#### beast-173.star
+f = Figure('SK_A')
+f.beast('horse', tris=8000)
+f.texture(tex.body(f, coat='bay', eyes='#20c040'), size=512)
+#### beast-203.star
+f = Figure('SK_A')
+f.beast('wolf', tris=8000, hair='solid')
+f.texture(tex.body(f), size={size})
+#### beast-230.star
+f = Figure('SK_A')
+{what}
+f.done()
+#### beast-251.star
+f = Figure('SK_A')
+f.beast('dragon')
+f.groom('fur')
+f.done()
+#### beast-252.star
+f = Figure('SK_A')
+f.beast('bear')
+f.groom('mane')
+f.done()
+#### beast-259.star
+f = Figure('SK_A')
+f.beast('wolf', tris=9000)
+f.texture(tex.body(f), size=64)
+f.groom('fur', tris=24000)
+f.done()
+#### beast-283.star
+f = Figure('SK_A')
+f.beast('wolf', tris=6000)
+f.texture(tex.body(f), size=64)
+f.groom('fur', thick=.2, tris=600)
+f.done()
+#### beast-309.star
+f = Figure('SK_A')
+f.beast('wolf', tris=9000)
+f.face('ears_back')
+f.clip('Walk', loop=True).walk(1.1)
+f.texture(tex.body(f), size=256)
+f.groom('fur', thick=.1)
+f.done()
+#### beast-332.star
+f = Figure('SK_A')
+f.beast('bear', tris=9000)
+f.clip('Idle', 1).idle()
+f.texture(tex.body(f), size=64)
+f.done()
+#### beast-335.star
+f = Figure('SK_A')
+{x}
+f.done()
+#### beast-348.star
+f = Figure('SK_A')
+f.beast('{}', tris=12000)
+f.done()
+#### beast-364.star
+f = Figure('SK_A')
+f.beast('{kind}', {more})
+f.done()
+#### beast-380.star
+f = Figure('SK_A')
+f.beast('{kind}', tris=40000)
+f.done()
+#### beast-403.star
+f = Figure('SK_A')
+f.beast('wolf', tris=12000)
+f.done()
+#### beast-425.star
+f = Figure('SK_A')
+f.beast('wolf', tris=12000)
+f.texture(tex.body(f), size=256)
+f.done()
+#### beast-456.star
+f = Figure('SK_A')
+f.beast('{kind}', tris=12000)
+f.done()
+#### beast-464.star
+f = Figure('SK_A')
+f.beast('wolf', height=.82, bulk=.75, muscle=.55, tris=12000)
+f.groom('fur', length=.1, thick=.3)
+f.done()
+#### beast-471.star
+f = Figure('SK_X')
+f.beast('wolf')
+#### beast-473.star
+f = Figure('SK_X')
+f.beast('wolff')
+#### beast-474.star
+f = Figure('SK_X')
+f.beast('wolf', height=90)
+#### beast-475.star
+f = Figure('SK_X')
+f.beast('wolf', bulk=4)
+#### beast-476.star
+f = Figure('SK_X')
+f.beast('wolf', tris=100)
+#### beast-477.star
+f = Figure('SK_X')
+f.skeleton('quadruped')
+f.beast('wolf')
+#### beast-48.star
+f = Figure('SK_A')
+f.beast('{kind}', tris=16000)
+{shapes}
+#### no line end
+#### beast-482.star
+f = Figure('SK_X')
+f.human()
+f.texture(tex.body(f, coat='bay'))
+#### beast-496.star
+f = Figure('SK_A')
+f.beast('{kind}', seed=5)
+f.face('jaw_open')
+#### beast-528.star
+f = Figure('SK_A')
+f.beast('{kind}')
+{clips}
+#### no line end
+#### beast-88.star
+f = Figure('SK_A')
+f.beast('{kind}', tris=7000)
+f.clip('Walk', loop=True).walk({:.2})
+f.clip('Trot', loop=True).walk({:.2})
+f.clip('Gallop', loop=True).walk({:.2})
+f.clip('Idle', 3).idle()
+f.clip('Bite').strike('bite')
+f.clip('Roar').gesture('roar')
+f.clip('Die').fall()
+#### blows-12.star
+
+f = Figure("SK_A")
+f.human(masc=.8, muscle=.6, tris=6000)
+f.socket("grip_r", "hand_r")
+f.add(solid.cyl(.014, .2).join(solid.box((.03, .2, .03), at=(0, 0, .1))).join(solid.box((.02, .05, .85), at=(0, 0, .52))), "Steel", at="grip_r")
+f.grip("hand_r")
+f.done()
+f.clip("Guard", loop=True).stance("sword").idle(3)
+#### blows-120.star
+
+f = Figure("SK_A")
+f.human(masc=.8, tris=6000)
+f.socket("grip_r", "hand_r")
+f.add(solid.box((.02, .05, .7), at=(0, 0, .42)), "Steel", at="grip_r")
+f.add(solid.cyl(.0135, .13, seg=24).add(solid.rope(path.helix(.0135, .11, 14), r=.0012).move(at=(0, 0, -.055))), "Wire", at="grip_r")
+f.grip("hand_r")
+f.done()
+f.clip("Cut").strike("slash")
+#### broken-294.star
+f = Figure('SK_A')
+f.human(tris=12000)
+f.twist()
+f.done()
+f.clip('Walk', loop=True).walk(1.4)
+#### brute-126.star
+f = Figure('SK_A')
+f.human('{kind}', tris=14000)
+f.clip('Idle').idle()
+#### brute-169.star
+f = Figure('SK_A')
+f.human('{kind}', tris=14000)
+f.face('jaw_open')
+#### brute-208.star
+f = Figure('SK_A')
+f.human('{kind}', tris=14000)
+f.fat(['jowls', 'chins'])
+#### brute-218.star
+f = Figure('SK_A')
+f.human('{kind}', tris=9000)
+#### brute-24.star
+f = Figure('SK_A')
+f.human('{kind}', tris=14000)
+#### brute-244.star
+f = Figure('SK_A')
+f.human({x}, tris=9000)
+#### brute-247.star
+f = Figure('SK_A')
+f.human('ogre', height=2.6, hunch={k}, tris=9000)
+#### brute-250.star
+f = Figure('SK_A')
+f.human('human', hunch=.5)
+#### brute-257.star
+f = Figure('SK_Ogre')
+f.human('ogre', height=2.6, masc=1, muscle=.8, weight=.8, age=45, face={'words': 'heavy brow, broken nose, square jaw', 'mouth_out': .5}, seed=4, neck=.8)
+f.fat(['belly', 'neck'], much=.6)
+f.egg('spine_05+0,.16,.08', (.26, .16, .2), melt=.1)
+f.add(cloth.wear('kilt', on=f, fabric='leather', torn=.7, leg=.5), 'Hide')
+#### brute-269.star
+f = Figure('SK_A')
+f.human({x})
+{fat}
+#### no line end
+#### brute-65.star
+f = Figure('SK_A')
+f.human('ogre', tris=16000)
+f.face('jaw_open')
+#### brute-83.star
+f = Figure('SK_A')
+f.human('{kind}', tris=9000)
+f.clip('Idle').idle()
+f.clip('Walk', loop=True).walk(1.4)
+f.texture(tex.body(f), size=128)
+#### brute-94.star
+f = Figure('SK_A')
+f.human('ogre', tris=14000)
+f.texture(tex.body(f, skin='#6a7048'), size=1024)
+#### brute-96.star
+f = Figure('SK_A')
+f.human('ogre', tris=14000)
+#### cache-89.star
+l = Asset('SM_Lamp')
+l.box((.1, .1, {lamp}), at=(0, 0, .08), mat='Iron')
+l.done()
+f = Figure('SK_Man')
+f.human(tris=4000)
+f.done()
+f.chain('hand_l', holds=l, long={long}, name='lamp')
+c = f.clip('Turn', 1)
+c.keys('upperarm_r', [(0, (0, 0, 0)), (1, (0, {turn}, 0))])
+render('A', of='SK_Man', light='{light}')
+#### checks-139.star
+a = Asset('SM_Shelf')
+a.box((.6, .3, .02), mat = 'Oak')
+a.box((.1, .1, .1), mat = 'Oak', at = (0, 0, .06))
+a.done()
+#### no line end
+#### checks-141.star
+a = Asset('SM_Shelf')
+a.box((.6, .3, .02), mat = 'Oak')
+a.box((.1, .1, .1), mat = 'Oak', at = (0, 0, .2))
+a.done()
+#### no line end
+#### checks-151.star
+a = Asset('SM_Wall')
+a.box((4, .2, 2.6), at = (0, 2, 1.3), mat = 'Wall')
+a.sheet([(-2, 0), (2, 0), (2, 2.6), (-2, 2.6)], [{}], .2, 'Wall', at = (-2.1, 0, 0), rot = (90, 0, 90))
+a.done("mesh")
+#### no line end
+#### checks-171.star
+a = Asset('SM_Room')
+a.box((4, .2, 2.6), at = (0, -2, 1.3), mat = 'Wall')
+a.box((4, .2, 2.6), at = (0, 2, 1.3), mat = 'Wall')
+a.box((.2, 4, 2.6), at = (2, 0, 1.3), mat = 'Wall')
+a.sheet([(-2, 0), (-.45, 0), (-.45, 2.1), (.45, 2.1), (.45, 0), (2, 0), (2, 2.6), (-2, 2.6)], [], .2, 'Wall', at = (-2.1, 0, 0), rot = (90, 0, 90))
+a.done({done})
+#### no line end
+#### checks-20.star
+
+a = Asset("SM_Flipped")
+a.lathe([(0, 0), (.02, 0), (.02, .03), (0, .03)], "Steel", inside = True)
+a.done()
+b = Asset("SM_Heavy")
+for i in range(80):
+    b.lathe([(0, 0), (.02, 0), (.02, .03), (0, .03)], "Steel", at = (i * .05, 0, 0), seg = 64)
+b.done()
+c = Asset("SM_Open")
+c.tube([(0, 0, 0), (0, 0, .2)], .01, "Steel", cap = False)
+c.done()
+d = Asset("Lamp")
+d.box((10, .1, .1), mat = "Steel")
+d.done("boxes")
+f = Asset("SM_Floaty")
+f.box((.1, .1, .1), (0, 0, .3), "Steel")
+f.done()
+#### checks-71.star
+
+t = Asset("SM_Table")
+t.box((1.0, .6, .04), (0, 0, .73), "Walnut", bev = .002)
+for x in (-.45, .45):
+    for y in (-.25, .25):
+        t.box((.04, .04, .71), (x, y, .355), "Walnut")
+t.done()
+b = Asset("SM_Bottle")
+b.lathe([(0, 0), (.035, 0), (.035, .2), (.012, .24), (.012, .3), (0, .3)], "Glass", seg = 24)
+b.done()
+#### cloth-15.star
+a = Asset('SM_X')
+a.add({expr}, 'Wool')
+a.done('mesh', ao = 0)
+#### cloth-19.star
+f = Figure('SK_X')
+f.skeleton('biped', height = 1.8)
+a = Asset('SM_X')
+a.add({expr}, 'Wool')
+a.done('mesh')
+#### cloth-398.star
+f = Figure('SK_Man')
+f.base('body.glb')
+f.add({g}, 'Cotton')
+f.done()
+#### cloth-487.star
+f = Figure('SK_Doll')
+f.skeleton('biped', height = .45)
+f.cap('pelvis', 'spine_04', .035, .035, melt = .01)
+f.cap('neck_01', 'head', .016, .015, melt = .01)
+f.egg('head+0,0,.025', (.02, .025, .03), melt = .01)
+f.cap('spine_04+.02,0,.01', 'upperarm_l', .018, .018, both = True, melt = .01)
+f.cap('upperarm_l', 'lowerarm_l', .016, .013, both = True, melt = .01)
+f.cap('lowerarm_l', 'hand_l', .013, .01, both = True, melt = .005)
+f.cap('thigh_l', 'calf_l', .022, .016, both = True, melt = .01)
+f.cap('calf_l', 'foot_l', .016, .011, both = True, melt = .01)
+#### cloth-496.star
+f = Figure('SK_Man')
+f.human(tris = 9000)
+f.wear('Vest', ['spine', 'clavicle'], out = {chest})
+f.wear('Socks', ['calf', 'foot', 'ball'], out = {shin})
+f.add(cloth.scarf(on = f, h = .3, step = .014), 'Wool')
+f.done()
+#### cloth-510.star
+c = cloth.rect(.6, .6, on=[solid.box((.3, .3, .3), at=(0, 0, .15))], at=(0, 0, .5), step=.03)
+a = Asset('SM_X')
+a.add(c, 'Cloth')
+a.add(c.cord({line}, .004), 'Gold')
+a.done(ao=0, collide='none')
+#### cloth-548.star
+f = Figure('SK_A')
+f.human(tris=6000)
+f.add(cloth.cape(1.2, on=[f, solid.box({wall})]{more}), 'Wool', bone='auto')
+f.done()
+#### cloth-66.star
+p{i} = cloth.pillow(.4, .4, step = .035, seed = {i})
+a{i} = Asset('SM_P{i}')
+a{i}.add(p{i}, 'Linen')
+a{i}.add(p{i}.cord('seam', .004), 'Piping')
+a{i}.done(ao = 0)
+#### cloth-78.star
+a = Asset('SM_X')
+a.add(cloth.rect(.7, .7, step = .03, seed = 77, on = [solid.ball({r}, at = (0, 0, .2))], floor = 0), '{mat}')
+a.done('mesh', ao = 0)
+#### daemon-11.star
+a = Asset('SM_A')
+a.add(world.rock(1.2, 'crag', seed=SEED, fine=32), 'Rock')
+a.done()
+render('One', of=['SM_A'], size=[96, 72], samples=8)
+[render('P%d' % k, of=['SM_A'], size=[72, 90 + k], samples=8, light='day') for k in range(4)]
+#### daemon-166.star
+f = Figure('SK_B')
+f.human()
+f.add(cloth.wear('coat', on=f, fabric='wool', leg=.75), 'Coat')
+f.add(cloth.wear('trousers', on=f, fabric='twill'), 'Trousers')
+f.done()
+#### disk-10.star
+f = Figure('SK_A')
+f.human(tris=4000, masc=.6, muscle=.5)
+f.hair('crop', 'brown', beard=.4)
+f.twist()
+f.shoes('pump', 'Boot')
+f.add(cloth.wear('tshirt', on=f, fabric='cotton', step=.03), 'Top')
+f.add(cloth.wear('skirt', on=f, step=.03), 'Wool')
+f.socket('grip_r', 'hand_r')
+f.add(solid.cyl(.0145, .34, at=(0, 0, .04), seg=16), 'Ash', at='grip_r')
+f.grip('hand_r')
+f.armor(['pauldron'], 'Steel', trim='Brass')
+f.stain('blood', at='chest')
+f.texture(tex.body(f, skin='#c4906f') | {'Top': tex.like('cotton', color='#59626b'), 'Wool': tex.like('wool', wear=.3), 'Ash': tex.like('ash'), 'Steel': tex.like('steel'), 'Brass': tex.like('brass'), 'Boot': tex.like('leather')}, size=256)
+f.done(lods=[.5])
+f.clip('Walk', loop=True).walk(1.4)
+s = f.clip('Sit')
+s.scene({'bench': solid.box((1.1, .4, .45), at=(0, .42, .225), bev=.01)})
+s.go('sit', hold=.4)
+#### draft-12.star
+f = Figure('SK_A')
+f.human(tris=4000, masc=.6, muscle=.5)
+f.add(cloth.wear('tshirt', on=f, fabric='cotton', step=.02), 'Top')
+f.add(cloth.wear('skirt', on=f, step=.02, leg=.5), 'Wool')
+f.texture(tex.body(f, skin='#c4906f') | {'Top': tex.like('cotton'), 'Wool': tex.like('wool')}, size=256)
+f.done()
+f.clip('Walk', loop=True).walk(1.4)
+f.clip('Run', loop=True).walk(2.2)
+#### dressed-21.star
+f = Figure('SK_One')
+f.human(masc=.4, height={tall}, tris=6000)
+{more}
+f.done()
+#### no line end
+#### dressed-72.star
+a = Asset('SM_X')
+a.add(forge.{call})
+a.done(ao=0, collide='none')
+#### dressed-87.star
+a = Asset('SM_X')
+a.add(forge.{call})
+a.done()
+#### dressed-96.star
+f = Figure('SK_One')
+f.human(masc=0, height=1.7, tris=6000)
+f.wear('Suit', ['neck_01:.6', 'spine', 'pelvis', 'clavicle', 'upperarm', 'lowerarm', 'thigh', 'calf:.92'], out=.002)
+f.texture({'Suit': {suit}}, size=512)
+f.done()
+#### no line end
+#### effects-143.star
+a = Asset('SM_Glass')
+a.add(solid.box((2, .02, 2), at=(0, 0, 1)), 'Chrome')
+a.done()
+#### effects-15.star
+
+f = Figure("SK_Arm")
+f.bone("root")
+f.bone("arm", "root", at=(0, 0, .2))
+f.add(solid.box((.1, .1, .4), at=(0, 0, .2)), "Dark", bone="root")
+f.add(solid.box((.02, .01, .5), at=(0, 0, .25)), "Steel", at="arm")
+f.done()
+c = f.clip("Swing", 1)
+c.keys("arm", [(0, (0, -80, 0), "linear"), (1, (0, 80, 0), "linear")])
+effect("Orb", "orb", at=[0, 0, 1], size=.3)
+#### effects-200.star
+a = Asset('SM_Lamp')
+a.add(solid.box((.4, .4, .1), at=(0, 0, .05)), 'Brass')
+a.add(solid.box((.02, .02, .1), at=(-.3, 0, .15)), 'Wick')
+a.add(solid.box((.02, .02, .8), at=(.3, 0, .4)), 'Pole')
+a.texture({'Brass': tex.like('brass'), 'Wick': tex.like('cloth'), 'Pole': tex.like('steel')}, size=64)
+a.done()
+#### effects-282.star
+a = Asset('SM_Logs')
+a.add(solid.box((.05, .05, .5), at=(.45, 0, .25)), 'Log')
+a.done()
+#### effects-312.star
+a = Asset('SM_Drum')
+a.add(solid.cyl(.3, .9, at=(0, 0, .45)), 'Dark')
+a.done()
+#### figure-111.star
+
+for name, kind, k in [("SK_Human", "human", 1.0), ("SK_Giant", "giant", 2.6)]:
+    f = Figure(name)
+    f.skeleton(kind, fingers = False)
+    body(f, k)
+    f.clip("Walk", loop = True).walk(1.3)
+    f.clip("Run", loop = True).walk(4.5)
+d = Figure("SK_Dog")
+d.skeleton("quadruped")
+d.cap("pelvis", "spine_03", .09, .1)
+d.cap("spine_03", "head", .08, .06)
+for a, b, r in [("scapula_l", "foreleg_upper_l", .05), ("foreleg_upper_l", "foreleg_lower_l", .04), ("foreleg_lower_l", "forefoot_l", .03), ("forefoot_l", "foretoe_l", .024), ("thigh_l", "calf_l", .06), ("calf_l", "foot_l", .035), ("foot_l", "ball_l", .024)]:
+    d.cap(a, b, r, both = True)
+d.grow(cell = .012, tris = 5000)
+d.clip("Walk", loop = True).walk(.9)
+d.clip("Trot", loop = True).walk(2.4)
+#### figure-147.star
+f = Figure('SK_Tall')
+f.skeleton('biped', height = 2.1, legs = 1.15, fingers = False)
+body(f)
+f.clip('Walk', loop = True).walk(1.5)
+f.clip('Go').walk(1.5, travel = True)
+#### figure-155.star
+f = Figure('SK_Small')
+f.skeleton('biped', height = 1.1, legs = .7, arms = 1.3, head = 1.4, fingers = False)
+body(f, .7)
+f.clip('Walk', loop = True).use('tall.glb', 'Walk')
+f.clip('Go').use('tall.glb', 'Go')
+#### figure-173.star
+f = Figure('SK_X')
+f.bone('root')
+f.bone('lid', 'root', at = (0, 0, 1))
+f.clip('A').use('tall.glb', 'Walk')
+#### figure-180.star
+
+f = Figure("SK_One")
+f.skeleton("biped", fingers = False)
+body(f)
+i = f.clip("Idle", 2, loop = True)
+i.pose(0, {"upperarm_l": (0, 38, 0)}, both = True)
+i.keys("spine_03", [(0, (0, 0, 0)), (1, (4, 0, 0))])
+i.key(1, "pelvis", at = (0, 0, -.03)); i.key(0, "pelvis", at = (0, 0, -.01))
+i.plant(["foot_l", "foot_r"])
+w = f.clip("Wave", 1)
+w.keys("upperarm_r", [(0, (0, -38, 0)), (.4, (0, 70, 0)), (1, (0, -38, 0))])
+c = f.clip("WalkWave", loop = True)
+c.walk(1.3, cycles = 2)
+c.layer("Wave", ["upperarm_r"], start = .2)
+f.clip("Walk", loop = True).walk(1.3, cycles = 2)
+g = f.clip("Grab", 1.2)
+g.use(clip = "Idle")
+g.reach("hand_r", (-.2, -.35, 1.2), start = .2, end = 1, fade = .2)
+g.reach("hand_l", (.2, -2, 1.2), start = .2, end = 1, fade = .2)
+f.clip("Go").walk(1.3, cycles = 2, travel = True)
+r = f.clip("Root")
+r.use(clip = "Go")
+r.root_motion()
+s = f.clip("Spot")
+s.use(clip = "Root")
+s.in_place()
+f.clip("Other", loop = True).use(clip = "Walk").mirror()
+#### figure-241.star
+
+d = Figure("SK_Door")
+d.bone("root")
+d.bone("hinge", "root", at = (-.45, 0, 0))
+d.add(solid.box((.9, .04, 2), at = (0, 0, 1)), "Oak", bone = "hinge")
+o = d.clip("Open", 1)
+o.keys("hinge", [(0, (0, 0, 0), "stop"), (.8, (0, 0, 90)), (1, (0, 0, 90))])
+d.clip("Close").use(clip = "Open").reverse()
+f = Figure("SK_One")
+f.skeleton("biped", fingers = False)
+body(f)
+f.face("Smile", [("head+.03,-.1,.05", .05, (.01, 0, .01))], both = True)
+f.done(lods = [.4])
+c = f.clip("Walk", loop = True)
+c.walk(1.3)
+c.face("Smile", [(0, 0), (.4, 1)])
+#### figure-294.star
+f = Figure('SK_X')
+f.skeleton('biped')
+f.cap('pelvis', 'head', .1)
+#### figure-296.star
+f = Figure('SK_X')
+f.skeleton('bipd')
+#### figure-306.star
+f = Figure('SK_X')
+f.bone('root')
+f.wear('Shirt', ['root'])
+#### figure-307.star
+f = Figure('SK_X')
+f.bone('root')
+f.clip('A').walk(1)
+#### figure-72.star
+
+f = Figure("SK_One")
+f.skeleton("biped", fingers = False)
+f.socket("grip_r", "hand_r", at = (0, 0, -.08), rot = (90, 0, 0))
+body(f)
+f.wear("Shirt", ["spine_*", "clavicle", "upperarm:0.5"], out = .01)
+f.add(solid.ball(.02), "Eye", "head+.03,-.1,.12", both = True)
+f.add(solid.cyl(.01, .6), "Steel", at = "grip_r")
+f.add(solid.cyl(.2, .06, at = (0, 0, 1.0)).thicken(.01), "Belt")
+f.done(lods = [.5])
+#### finish-109.star
+a = Asset('SM_T')
+a.add(solid.sheet([(0, 0), (1, 0), (1, .8), (.8, 1), (0, 1)], [], 1).cut(solid.cyl(.1, 4, at=(.5, .5, .5), rot=(0, 90, 0), seg=24)), 'A')
+a.done()
+#### finish-125.star
+a = Asset('SM_T')
+a.add(solid.cyl(.0115, .012, seg=32).join(solid.cyl(.0145, .007, at=(0, 0, .008), seg=20)).bevel(.0012), 'A')
+a.done()
+#### finish-74.star
+a = Asset('SM_T')
+a.add({solid}, 'A')
+a.done()
+#### flesh-114.star
+f = Figure('SK_B')
+f.skeleton('biped', height=1.5)
+f.cap('spine_01', 'spine_05', .14, .16)
+f.cap('spine_05', 'head', .07, .06)
+f.egg('head+0,0,.1', (.09, .1, .12))
+for s in ['l', 'r']:
+    f.cap('thigh_' + s, 'calf_' + s, .08, .06)
+    f.cap('calf_' + s, 'foot_' + s, .055, .04)
+    f.cap('upperarm_' + s, 'lowerarm_' + s, .05, .04)
+f.grow(tris=5000)
+#### flesh-118.star
+f = Figure('SK_A')
+f.human(tris=6000)
+{t}
+f.texture(tex.body(f), size=256)
+#### no line end
+#### flesh-138.star
+f = Figure('SK_M')
+f.human(height=1.9, muscle=.6, weight=.35, age=70, tris=9000, without='trunk')
+f.egg('pelvis+0,-.02,.36', (.31, .26, .40), bone='spine_02', melt=.12)
+#### flesh-176.star
+f = Figure('SK_M')
+f.maw('spine_03:.35@0')
+#### no line end
+#### flesh-177.star
+f = Figure('SK_M')
+f.human(without=['hed'])
+#### no line end
+#### flesh-182.star
+f = Figure('SK_M')
+f.human(tris=9000, without=['head'])
+f.horn('hands', 'claw')
+f.horn('feet', 'claw')
+f.horn('spine_05:.2@0', long=.2, bend=300, both=False)
+f.done()
+#### no line end
+#### flesh-195.star
+f = Figure('SK_M')
+f.human(height={tall}, tris=9000)
+{more}f.done()
+#### no line end
+#### flesh-206.star
+f = Figure('SK_M')
+f.human(tris=6000)
+f.horn('ears')
+f.done()
+#### no line end
+#### flesh-211.star
+f = Figure('SK_A')
+f.human(tris=6000)
+#### flesh-245.star
+f = Figure('SK_A')
+f.human(height=2.2, tris=9000, without=['head'])
+#### flesh-272.star
+f = Figure('SK_A')
+f.human(tris=6000)
+f.crust({x})
+f.done()
+#### flesh-283.star
+f = Figure('SK_A')
+f.bone('root')
+f.bone('arm', 'root', at=(1, 0, .3))
+f.egg((0, 0, .3), .3, bone='root')
+{more}
+f.grow({cell})
+f.done()
+#### flesh-296.star
+f = Figure('SK_A')
+f.bone('root')
+f.egg((0, 0, .3), .3, bone='root', mat='Skin')
+f.egg((0, -.27, .3), .1, bone='root', mat='Eye', melt=.002)
+f.grow(.03, tris=0)
+f.done()
+#### flesh-310.star
+f = Figure('SK_A')
+f.human(tris=14000)
+{more}
+f.done()
+#### flesh-324.star
+f = Figure('SK_A')
+f.human({who}{tris})
+f.fat({fat})
+f.done()
+#### flesh-350.star
+f = Figure('SK_A')
+f.human(tris=6000)
+{x}f.done()
+f.texture(tex.body(f), size=512)
+#### flesh-360.star
+f = Figure('SK_A')
+f.human(tris=6000)
+{x}f.done()
+#### flesh-37.star
+f = Figure('SK_A')
+f.human(height=1.8, masc=1, tris=14000, face={'uneven': -1})
+f.fat('all', much=1, sag=.6)
+f.done()
+f.clip('Walk').walk(1)
+b = f.clip('Bend', 1)
+b.keys('spine_02', [(0, (0, 0, 0)), (1, (30, 0, 0))])
+b.keys('thigh_l', [(0, (0, 0, 0)), (1, (-60, 0, 0))])
+#### flesh-42.star
+f = Figure('SK_A')
+f.human(height=1.8, masc=1, tris=14000)
+#### flesh-67.star
+a = Figure('SK_A')
+a.human(tris=8000, weight=1)
+b = Figure('SK_B')
+b.human(tris=8000, weight=1.5)
+c = Figure('SK_C')
+c.human(tris=8000)
+c.fat(['belly', 'chins'], much=.6, folds=3)
+c.fat('spine_04:.5@150', wide=.12)
+c.fat('hump', much=1)
+#### flesh-69.star
+f = Figure('SK_A')
+{t}
+#### no line end
+#### flesh-97.star
+f = Figure('SK_A')
+f.human(tris=9000)
+{more}f.texture(tex.body(f, top=False), size=1024)
+#### forge-156.star
+f = Figure('SK_Knight')
+f.human(height=1.84, masc=.95, muscle=.7, age=38, seed=51)
+f.twist()
+f.wear('Mail', ['spine', 'pelvis', 'clavicle', 'upperarm', 'lowerarm', 'neck', 'thigh', 'calf'], out=.004)
+f.armor('full', 'Plate', trim='Brass', keel=.012)
+f.done(tris={tris})
+f.clip('Idle', loop=True).idle(5, stance='relaxed')
+f.clip('Walk', loop=True).walk(1.4)
+f.clip('Slash').strike('slash', power=1.2)
+#### no line end
+#### forge-23.star
+a = Asset('SM_X')
+{text}
+a.done(ao=0, collide='none')
+#### forge-547.star
+a = Asset('SM_X')
+a.add(forge.scabbard(forge.sword('longsword')))
+a.texture({m: tex.like('steel') for m in ['Steel', 'Brass', 'Blade', 'Scabbard', 'Strap', 'Grip', 'Wire', 'Thread']}, size=256)
+a.done({done})
+#### forge-605.star
+a = Asset('SM_X')
+a.add(forge.sword('longsword', wrap='wire'))
+a.done(ao=0, collide='none')
+#### forge-701.star
+a = Asset('SM_X')
+wood = solid.box((.6, .3, .4))
+band = solid.box((.05, .004, .4), at=(0, -.152, 0))
+a.add(wood, 'Oak')
+a.add(band, 'Iron')
+{more}a.done()
+#### forge-779.star
+a = Asset('SM_X')
+{can}a.tube({bow}, .0025, 'Wire')
+a.done(ao=0, collide='none')
+#### forge-876.star
+a = Asset('SM_Can')
+a.add(solid.cyl(.05, .1, at=(0, 0, .05)), 'Tin')
+a.tube(path.spline([(-.056, 0, .07), (-.075, 0, .14), (0, 0, .2), (.075, 0, .14), (.056, 0, .07)]), .0025, 'Tin')
+a.texture({'Tin': tex.like('steel')}, size=64)
+a.done()
+b = Asset('SM_Sword')
+b.add(forge.sword('arming'))
+b.done()
+#### forge-916.star
+a = Asset('P')
+a.add(forge.chimney('{kind}', r=.05))
+a.done('mesh')
+#### no line end
+#### forge-98.star
+f = Figure('SK_Knight')
+f.human(height=1.84, masc=.95, muscle=.7, age=38, seed=51)
+f.twist()
+f.wear('Mail', ['spine', 'pelvis', 'clavicle', 'upperarm', 'lowerarm', 'neck', 'thigh', 'calf'], out=.004)
+f.armor('full', 'Plate', trim='Brass', keel=.012)
+f.done(tris=120000)
+f.clip('Idle', loop=True).idle(5, stance='relaxed')
+f.clip('Walk', loop=True).walk(1.4)
+f.clip('Slash').strike('slash', power=1.2)
+#### no line end
+#### godot-11.star
+
+s = Asset("SM_Shrine")
+s.box((.5, .5, .06), (0, 0, .03), "Stone")
+s.lathe([(0, .06), (.05, .06), (.05, .24), (0, .25)], "Candle", seg=32)
+s.lathe([(0, .25), (.01, .27), (0, .3)], "Flame", seg=16)
+s.box((.4, .003, .4), (0, -.2, .28), "Net", bev=.0005)
+s.box((.1, .1, .1), (.15, .1, .11), "Cushion")
+s.texture({"Stone": tex.like("stone"), "Candle": tex.like("wax"), "Cushion": tex.like("cloth"),
+           "Net": tex.mat(tex.layer(color="#e8e2d2", rough=.8), tex.layer(alpha=tex.noise("cells", size=.03).step(.3, .34)))}, size=256)
+s.done(lods=[.5])
+material("Candle", like="wax")
+material("Flame", like="lamp", power=14)
+material("Net", like="lace")
+material("Cushion", like="velvet")
+c = Asset("SM_Crate")
+c.box((.6, .4, .3), (0, 0, .15), "Pine")
+c.texture({"Pine": tex.like("wood")}, size=256)
+c.done(lods=[.5], shatter=shatter(3))
+d = Asset("SM_Safe")
+d.box((.5, .5, .5), (0, 0, .25), "Iron")
+d.texture({"Iron": tex.like("iron")}, size=256, out="dds")
+d.done()
+p = Asset("SM_Wall")
+p.box((2, .2, 2), (0, 0, 1), "Brick")
+p.box((.5, .5, .5), (0, 1, .25), "BlackSteel")
+p.done("mesh")
+tex.tile("T_Brick", tex.like("brick"), size=256, metres=2.0)
+#### godot-130.star
+a = Asset('SM_A')
+a.box((1, 1, 1), (0, 0, .5), 'Flame')
+a.box((1, 1, 1), (0, 2, .5), '{wood}')
+a.done()
+material('Flame', like='lamp', power={power})
+material('Pane', like='glass')
+b = Asset('SM_B')
+b.box((1, 1, 1), (0, 0, .5), 'Pane')
+b.done()
+#### godot-153.star
+c = Asset('SM_C')
+c.box((1, 1, 1), (0, 0, .5), 'Flame')
+c.done()
+material('Flame', like='neon')
+#### godot-158.star
+b = Asset('SM_B')
+b.box((1, 1, 1), (0, 0, .5), 'Pane')
+b.done()
+#### godot-40.star
+
+f = Figure("SK_Man")
+f.human(masc=.8, tris=5000)
+f.socket("grip_r", "hand_r")
+f.add(solid.cyl(.014, .2), "Steel", at="grip_r")
+f.shoes("combat", "Boot")
+f.gloves("work", "Glove")
+f.add(cloth.wear("skirt", on=f), "Wool", swing=True)
+material("Wool", like="wool")
+f.done(lods=[.4])
+f.locomotion(run=3.6, root=True, starts=False, turns=False, jump=False)
+f.clip("Combo").strike("slash", start="Idle")
+#### godot-62.star
+a = Asset("SM_Kinds{n}")
+{boxes}a.done()
+#### grain-103.star
+a = Asset('SM_T')
+a.box(({wide}, .01, {wide}), mat='A', bev=0)
+a.box((.1, .1, .1), at=(0, .3, 0), mat='B', bev=0)
+a.texture(mats={'A': tex.like('cloth'), 'B': tex.like('leather')}, size={size}, dense={'A': {dense}}).done()
+#### no line end
+#### grain-122.star
+a = Asset('SM_T')
+for i in range(7):
+    a.box((.5 - i * .05, .06, .03), at=(0, i * .09, 0), rot=(0, i * 11, i * 24), mat='A', bev=.003)
+a.texture(mats={'A': tex.like('wood', kind='oak')}, size=512).done()
+#### no line end
+#### grain-177.star
+a = Asset('SM_T')
+a.add(solid.box((.3, .02, .02)).join(solid.box((.02, .02, .2), at=(.05, .2, 0)), solid.cyl(.005, .003, at=(0, .1, 0))), 'A')
+a.texture(mats={'A': tex.like('steel', kind='blued')}, size=1024).done()
+#### no line end
+#### grain-191.star
+a = Asset('SM_T')
+a.box((.3, .05, .2), at=(0, 0, .1), mat='A', bev=.004)
+a.texture(mats={'A': tex.like('wood', kind='oak')}, size=1024GRAIN).done()
+#### no line end
+#### grain-287.star
+a = Asset('SM_T')
+{shape}
+a.texture(mats={'A': [tex.layer(color='#777777', grain='{tile}')]}, size=512).done()
+#### no line end
+#### grain-64.star
+a = Asset('SM_T')
+a.box((.3, .2, .1), mat='A', bev=.004)
+a.texture(mats={'A': tex.like('iron', rust=.6)}, size=256).done()
+#### no line end
+#### grain-73.star
+a = Asset('SM_T')
+a.box((.3, .2, .1), mat='A', bev=.004)
+a.texture(mats={'A': {mat}}, size=512{more}).done()
+#### no line end
+#### grain-94.star
+a = Asset('SM_T')
+a.box((.3, .2, .1), mat='A')
+a.texture(mats={'A': [tex.layer(color='#444444', grain='okk')]}).done()
+#### no line end
+#### grain-96.star
+a = Asset('SM_T')
+a.box((.3, .2, .1), mat='A')
+a.texture(mats={'A': tex.like('wood', kind='oak')}, grain=9).done()
+#### no line end
+#### groom-117.star
+f = Figure("H")
+f.human(tris=9000)
+{x}
+f.done()
+#### groom-145.star
+f = Figure("H")
+f.human(tris=9000, brows=False)
+f.groom("long", "#6b4a2c", thick=.4, length=.35, tris=9000)
+f.done(lods=[.4])
+#### groom-178.star
+f = Figure("H")
+f.human(tris=9000, brows=False)
+f.groom("long", "#6b4a2c", thick=.4, length=.35, tris=9000)
+{more}f.done({done})
+#### groom-222.star
+f = Figure("H")
+f.human(tris=9000)
+{text}
+f.done()
+#### groom-243.star
+f = Figure("H")
+f.human(tris=9000)
+f.hair("short", "gingre")
+f.done()
+#### groom-245.star
+f = Figure("H")
+f.human(tris=9000)
+f.texture(tex.body(f))
+f.hair("short", "red", solid=True)
+f.done()
+#### groom-26.star
+f = Figure("H")
+f.human(tris=9000)
+{what}
+f.done()
+#### groom-321.star
+f = Figure("H")
+f.human(tris=9000, without="head")
+{x}
+f.done()
+#### groom-332.star
+f = Figure("H")
+f.human(tris=9000)
+f.hair("short", thick=.2)
+f.done()
+#### groom-351.star
+f = Figure("SK_H")
+f.human(tris=9000)
+f.hair("short", "black")
+f.done()
+g = Figure("SK_B")
+g.beast("horse", tris=8000)
+g.done()
+#### groom-370.star
+f = Figure("{name}")
+f.human(tris=9000)
+{hair}
+f.done()
+#### groom-400.star
+f = Figure("H")
+f.human()
+f.groom("bob", "mustard")
+f.done()
+#### groom-487.star
+f = Figure("B")
+f.beast("wolf", tris=8000)
+f.texture(tex.body(f), size=256)
+f.done()
+#### groom-521.star
+f = Figure("SK_H")
+f.human(tris=9000)
+f.hair("wavy")
+f.done()
+f.clip("Walk", loop=True).walk(1.4)
+#### ground-10.star
+f = Figure('SK_One')
+f.human(masc=.8, tris=7000)
+f.done()
+#### ground-171.star
+
+f = Figure("SK_Kid")
+f.human(height=1.15, age=7, tris=6000)
+f.done()
+f.clip("Idle", loop=True).idle(3)
+f.clip("Stairs").stairs(4, start="Idle", stop="Idle")
+f.clip("Ladder").climb("ladder", rungs=8, start="Idle", stop="Idle")
+f.clip("Mantle").climb("mantle", start="Idle", stop="Idle")
+f.clip("Vault").climb("vault")
+f.clip("Crawl", loop=True).swim("crawl")
+#### ground-188.star
+
+f = Figure("SK_Wing")
+f.human(tris=6000)
+for s, m in (("l", 1), ("r", -1)):
+    f.bone("wing_01_" + s, at=(.06 * m, .12, 1.38), parent="spine_04")
+    f.bone("wing_02_" + s, at=(.62 * m, .20, 1.62), parent="wing_01_" + s)
+    f.bone("wing_03_" + s, at=(1.15 * m, .22, 1.45), parent="wing_02_" + s)
+f.done()
+f.clip("Flap", loop=True).fly("flap")
+#### ground-255.star
+
+f = Figure("SK_Kid")
+f.human(height=1, age=5, tris=6000)
+f.done()
+f.clip("Idle", loop=True).idle(3)
+for k in (105, 120, 136):
+    f.clip("Up%d" % k).climb("mantle", high=k * .01, start="Idle", stop="Idle")
+#### ground-270.star
+f = Figure('SK_One')
+f.human({who}tris=7000)
+f.done()
+{}
+#### no line end
+#### ground-285.star
+f = Figure('SK_Giant')
+f.human(height={high}, tris=6000)
+f.done()
+{}
+#### no line end
+#### ground-299.star
+
+f = Figure("SK_Guard")
+f.human(tris=6000)
+f.socket("grip_r", "hand_r")
+f.add(solid.cyl(.014, .2).join(solid.box((.02, .05, .85), at=(0, 0, .52))), "Steel", at="grip_r")
+f.grip("hand_r")
+f.done()
+#### ground-416.star
+f = Figure('SK_Tall')
+f.human(height=1.9, masc=.9, tris=7000)
+f.done()
+f.clip('Up').climb('mantle', high=2.3)
+f.clip('Hang').climb('hang', high=2.3)
+#### guns-12.star
+a = Asset('SM_X')
+a.add(forge.gun({says}))
+a.done(ao=0, collide='none')
+#### guns-120.star
+f = Figure('SK_X')
+f.gun('smg', still='SM_X', size=256)
+#### guns-133.star
+f = Figure('SK_Rifle')
+f.gun('rifle', stock='skeleton', finish='tan', fit=['reddot', 'foregrip'], wear='worn', size=256, still='SM_Rifle')
+#### guns-142.star
+g = forge.gun('pistol', grip='rubber')
+a = Asset('SM_P')
+a.add(g)
+a.texture(forge.paint(g), size=256)
+a.done()
+#### guns-148.star
+f = Figure('SK_X')
+f.gun('pistol', size=256, {says})
+#### guns-170.star
+f = Figure('SK_X')
+f.gun('sniper', grip='polymer', finish='olive')
+#### guns-21.star
+f = Figure('SK_X')
+f.gun({says})
+#### guns-34.star
+a = Asset('SM_X')
+g = forge.gun('{k}')
+a.add(g)
+a.done(ao=0)
+#### guns-88.star
+f = Figure('SK_X')
+f.gun(forge.gun('rifle'), finish='tan')
+#### no line end
+#### guns-89.star
+f = Figure('SK_X')
+f.human()
+f.gun('rifle')
+#### no line end
+#### heads-192.star
+f = Figure('SK_A')
+f.human({who}, tris={tris}, brows=False)
+#### no line end
+#### heads-275.star
+f = Figure('SK_A')
+f.human(tris=9000, masc=.9, age=30, face={'mouth_wide': .8, 'eye_wide': .6})
+f.texture(tex.body(f, skin='#d8a88a', lips='#a01020', brows='#100804', stubble=0, scalp=0), size=1024)
+#### heads-304.star
+f = Figure('SK_A')
+f.human(tris=9000, age=61, face={'lips': .4})
+f.face('smile')
+f.texture(tex.body(f, stubble=.5), size=512)
+#### heads-315.star
+f = Figure('SK_A')
+f.human(tris=12000)
+{more}f.face('brow_up')
+#### heads-336.star
+f = Figure('SK_A')
+f.human(tris=8000{more})
+#### heads-342.star
+f = Figure('SK_A')
+f.human({t})
+#### heads-357.star
+f = Figure('SK_A')
+f.human('{kind}', tris={tris}, masc=1)
+f.done()
+#### heads-38.star
+f = Figure('SK_A')
+f.human('{kind}', tris=12000{more})
+{flesh}
+#### no line end
+#### heads-64.star
+f = Figure('SK_A')
+f.human(tris=16000, face={'eye_size': .5})
+f.face('blink')
+#### honest-109.star
+a = Asset('SM_A')
+a.add(solid.box((1, 1, 1)).cut(solid.lathe({prof})), 'Oak')
+a.done()
+#### honest-118.star
+a = Asset('SM_A')
+a.add(solid.box((.6, .1, .004)).grooves(axis='z', at=[.3], w=.01, deep=.002), 'Oak')
+a.done()
+#### honest-133.star
+f = Figure('SK_A')
+f.human(tris={tris})
+f.hair('short', solid=True, tris=4000)
+f.done()
+#### no line end
+#### honest-143.star
+f = Figure('SK_A')
+f.bone('root')
+f.bone('head', 'root', at=(0, 0, .5))
+f.egg('root+0,0,.3', (.2, .2, .3))
+f.egg('head+0,-.2,0', .03, mat='Eye', melt=.005)
+f.grow(tris=2000)
+f.done()
+#### no line end
+#### honest-152.star
+f = Figure('SK_A')
+f.human(tris=6000)
+f.add(solid.box((9, 9, 1)), 'Hair', bone='head')
+f.done()
+#### no line end
+#### honest-159.star
+f = Figure('SK_A')
+f.human(tris=9000, weight=1)
+f.plate('cuisse_r', 'Steel')
+f.done()
+#### no line end
+#### honest-160.star
+f = Figure('SK_A')
+f.human(tris=9000, weight=1)
+f.done()
+#### no line end
+#### honest-171.star
+f = Figure('SK_A')
+f.human(tris=9000)
+f.wear('Leather', ['hand'])
+f.done()
+#### no line end
+#### honest-182.star
+f = Figure('SK_A')
+f.human(age={age}, tris=6000)
+{wear}f.texture(tex.body(f{top}), size=256)
+f.done()
+#### honest-194.star
+f = Figure('SK_A')
+f.human(tris=9000)
+f.plate('mask', 'Steel', holes={holes})
+f.done()
+#### no line end
+#### honest-196.star
+f = Figure('SK_A')
+f.human(tris=9000)
+f.plate('mask', 'Steel')
+f.done()
+#### no line end
+#### honest-210.star
+f = Figure('SK_A')
+f.human(tris=6000)
+f.plate('mine', 'Steel', along=['lowerarm_l', 'hand_l'], over=['lowerarm_l'])
+#### honest-238.star
+a = Asset('SM_A')
+a.lathe([(0, 0), (.1, 0), (.12, .02), (.1, .04), (.04, .05)] + [(.2 * math.cos(t * math.pi / 40), .25 + .2 * math.sin(t * math.pi / 40)) for t in range(-19, 20)] + [(0, .45)], 'Gold', seg={seg})
+a.done()
+#### honest-247.star
+a = Asset('SM_A')
+a.box((1, 1, .1), mat='Oak')
+a.lathe([(0, 0)] + [(.3, .01 * i) for i in range(60)] + [(0, .6)], 'Gold', seg=128)
+a.done()
+#### honest-254.star
+a = Asset('SM_A')
+a.box((.2, .2, .2), mat='Oak')
+a.box((.1, .1, .1), mat='Glass', at=(0, 0, .2))
+a.box((.1, .1, .1), mat='CreamThread', at=(.2, 0, .05))
+a.texture({'Oak': tex.like('wood')}, size=256)
+a.done()
+#### honest-262.star
+f = Figure('SK_A')
+f.human(tris=20000)
+f.add(cloth.wear('shirt', on=f), 'Linen')
+f.add(cloth.wear('trousers', on=f), 'Linen')
+f.done()
+f.clip('Strike', .4).strike()
+#### honest-276.star
+f = Figure('SK_A')
+f.human(tris=8000)
+c = cloth.wear({line}
+f.done()
+#### honest-290.star
+f = Figure('SK_A')
+f.human(tris=8000)
+f.add(cloth.wear('trousers', on=f, step=.03), 'Denim')
+f.add(cloth.wear('coat', on=f, step=.03), 'Felt', swing=False)
+f.done()
+#### honest-298.star
+f = Figure('SK_A')
+f.human(tris=8000)
+f.wear('Mail', ['spine', 'upperarm'], out=.004)
+f.armor('breastplate', 'Plate')
+f.add(cloth.wear('shorts', on=f, step=.03), 'Linen')
+f.done()
+#### honest-30.star
+a = Asset('SM_A')
+{line}
+a.done()
+#### honest-301.star
+f = Figure('SK_A')
+f.human(tris=8000)
+f.add(cloth.wear('skirt', on=f, step=.03), 'Wool', swing=False)
+f.done()
+#### honest-313.star
+f = Figure('SK_A')
+f.human(tris=8000)
+f.armor(['gauntlet', 'fingers'], 'Plate')
+f.socket('grip_r', 'hand_r')
+f.add(solid.cyl(.014, .3), 'Wood', at='grip_r')
+f.grip('hand_r')
+f.done()
+#### honest-321.star
+a = Asset('SM_A')
+a.box((1, 1, 1), at=(0, 0, .5), mat='Wood')
+a.done()
+#### honest-324.star
+f = Figure('SK_W')
+f.beast('wolf')
+f.texture(tex.body(f) | {'Fur': tex.like('fur')})
+f.done()
+#### honest-349.star
+a = Asset('SM_A')
+a.box((1, 1, 1), at=(0, 0, .5), mat='Oak')
+a.done()
+#### honest-358.star
+f = Figure('SK_A')
+f.human(tris=8000)
+f.done()
+c = f.clip('Up', .5)
+c.keys('lowerarm_l', [(0, (0, 0, 80))])
+c.keys('hand_l', [(0, (90, 40, 0))])
+#### honest-364.star
+f = Figure('SK_A')
+f.human(tris=8000)
+f.add(solid.ball(.02), 'Gold', at='hand_l^0,0,.1')
+f.done()
+f.clip('A', 1).reach('hand_r', 'hand_l^0,.1')
+#### honest-372.star
+a = Asset('SM_Hill')
+a.add(solid.box((900, 900, 40), at=(0, 0, 20)), 'Rock')
+a.done()
+#### honest-373.star
+f = Figure('SK_B')
+f.human(tris=8000)
+f.done()
+#### honest-388.star
+f = Figure('SK_O')
+f.human('ogre', weight=.75, tris=20000)
+f.fat(['belly', 'chins', 'jowls'], much=.8)
+f.done()
+#### honest-396.star
+a = Asset('SM_Crate')
+a.box((1, 1, 1), at=(0, 0, .5), mat='Oak')
+a.done()
+b = Asset('SM_Post')
+b.box((.1, .1, 2), at=(0, 0, .6), mat='Oak')
+b.done()
+#### honest-409.star
+a = Asset('SM_A')
+a.add(forge.sword('arming').solid('Blade'), 'Blade')
+a.texture({'Blade': tex.like('steel').add(tex.engrave(along=[(-.004, {y}, .08), (-.003, {y}, .54)], border=['vine'], wide=.02))}, size=256)
+a.done()
+#### honest-424.star
+f = Figure('SK_A')
+f.human(tris=8000)
+f.done()
+c = f.clip('Up', .5)
+c.keys('lowerarm_l', [(0, (0, 30, 80))], both=True)
+#### honest-453.star
+f = Figure('SK_A')
+f.human(tris=8000)
+f.done()
+f.clip('Hold', 1).reach('hand_l', (.25, -.35, 1.3), {how})
+#### honest-472.star
+f = Figure('SK_A')
+f.human(tris=8000)
+f.add(solid.ball(.05, seg=48), 'Iron', at=(0, -.15, 1.2), bone='spine_03')
+f.texture({'Skin': tex.like('skin')}, size=256)
+f.done({done})
+#### honest-486.star
+f = Figure('SK_A')
+f.human()
+f.done(tris=3)
+#### honest-493.star
+f = Figure('SK_F')
+f.bone('root')
+f.egg((0, 0, .3), .3, bone='root')
+f.grow(.05)
+{parts}f.done()
+#### honest-72.star
+a = Asset('SM_A')
+a.box((1, 1, 1), 'Oak')
+a.done()
+#### honest-93.star
+a = Asset('SM_A')
+a.add(solid.box((.2, .2, .2)).lattice(lambda x, y, z: (0, 0, x)), 'Oak')
+a.done()
+#### human-101.star
+b = Figure('SK_B')
+b.base('a.glb', clips=False)
+b.twist()
+b.clip('Walk', loop=True).walk(1.3)
+c = Figure('SK_C')
+c.human('goblin', tris=6000)
+c.twist(count=2)
+c.clip('Walk', loop=True).use('a.glb', 'Walk')
+#### human-126.star
+f = Figure('SK_A')
+f.human('{kind}', tris=16000, face={face})
+{shapes}
+#### no line end
+#### human-151.star
+f = Figure('SK_A')
+f.human(tris=8000, masc=.2)
+f.hair('bob')
+f.texture(tex.body(f, skin='#c68a6b', eyes='#2050c0', lips='#c02030'), size=512)
+#### human-172.star
+f = Figure('SK_U')
+f.human('{kind}', tris=8000)
+f.texture(tex.body(f, under='#10e010', eyes='#502010'), size=512)
+#### human-202.star
+f = Figure('SK_X')
+f.human()
+#### human-204.star
+f = Figure('SK_X')
+f.human('gobln')
+#### human-205.star
+f = Figure('SK_X')
+f.human(face={'nose': 1})
+#### human-206.star
+f = Figure('SK_X')
+f.skeleton('biped')
+f.human()
+#### human-207.star
+f = Figure('SK_X')
+f.skeleton('biped')
+f.hair('bob')
+#### human-212.star
+f = Figure('SK_X')
+f.human('child')
+f.texture(tex.body(f, top=False))
+#### human-213.star
+f = Figure('SK_X')
+f.bone('root')
+f.add(solid.box((1, 1, 1)), 'A')
+f.twist()
+#### human-230.star
+f = Figure('SK_A')
+f.human(height=1.8, masc=.8, tris={tris})
+#### human-250.star
+f = Figure('SK_A')
+f.human(height=1.8, {x}tris={tris})
+f.done()
+#### human-69.star
+f = Figure('SK_A')
+f.human(tris=12000)
+{t}
+#### human-94.star
+f = Figure('SK_A')
+f.human(tris=6000)
+f.twist()
+f.clip('Walk', loop=True).walk(1.3)
+f.clip('Turn', .2).key(.1, 'hand_l', rot=(59.3, 35.9, -59.3))
+#### ink-80.star
+f = Figure('SK_A')
+f.human(tris=6000)
+f.done()
+{more}f.texture(tex.body(f), size=512)
+#### ink-9.star
+f = Figure('SK_A')
+f.human(height=1.8, masc=1, tris=14000)
+f.done()
+#### keep-11.star
+a = Asset('SM_B')
+a.box((.6, .4, .4), (0, 0, .2), 'Wood', bev=.01)
+a.texture({'Wood': tex.like('wood')}, size=256)
+a.done()
+#### keep-8.star
+f = Figure('SK_A')
+f.beast('horse', tris=7000)
+f.clip('Walk', loop=True).walk(1.3)
+f.texture(tex.body(f, coat='bay', eyes='{eyes}'), size=256)
+f.done()
+#### kept-10.star
+a = Asset('SM_A')
+a.box((.2, .2, .2), mat='Blade', bev=.01)
+a.box((.1, .1, .3), at=(0, 0, .25), mat='Grip')
+a.texture({'Blade': tex.like('steel', wear={blade}), 'Grip': tex.like('leather')}, size=256, sets={'Grip': ['Grip']})
+a.done()
+#### kept-43.star
+f = Figure('SK_A')
+f.human(tris=8000)
+f.add(cloth.wear('skirt', on=f, step=.03), 'Wool')
+f.done()
+f.clip('Walk', loop=True).walk(1.4)
+#### layers-12.star
+f = Figure('SK_One')
+f.human(masc=.2, height=1.72, tris=8000)
+#### layers-221.star
+f = Figure('SK_One')
+f.human(height=1.70, masc=.1, tris=9000)
+#### layers-250.star
+f = Figure('SK_One')
+f.human({body})
+f.add(cloth.wear('shirt', on=f, fabric='{fall}', sleeve=.7, cuffs=.05), 'Linen')
+f.add(cloth.wear('trousers', on=f, fabric='wool'), 'Wool')
+f.add(cloth.wear('vest', on=f, fabric='suede'), 'Suede')
+f.done()
+#### no line end
+#### limbs-119.star
+f = Figure('SK_A')
+f.human(tris=12000)
+f.done()
+c = f.clip('Up', 1)
+c.key(1, 'upperarm_l', rot=(0, -80, 0))
+c.key(1, 'upperarm_r', rot=(0, 80, 0))
+c = f.clip('Lap', 1)
+c.key(1, 'thigh_l', rot=(-75, 0, 0))
+c.key(1, 'thigh_r', rot=(-75, 0, 0))
+#### limbs-22.star
+f = Figure('SK_A')
+f.human(height=1.8)
+f.done()
+for n in ['fist', 'spread', 'point', 'flat']: f.clip('H_' + n, seconds=.2).hand('hand_l', n, start=0, end=.2, fade=.01)
+#### limbs-49.star
+f = Figure('SK_A')
+f.human(height=1.8)
+f.done()
+#### limbs-62.star
+f = Figure('SK_A')
+f.human(height=1.8)
+f.done()
+f.texture(tex.body(f), size=1024)
+#### limbs-95.star
+f = Figure('SK_A')
+f.human({who}tris=16000)
+f.done()
+#### lines-149.star
+f = Figure('SK_A')
+f.human(tris=12000)
+f.wear('Suit', ['spine', 'clavicle', 'upperarm'], out=.003)
+{cord}f.done()
+#### lines-178.star
+f = Figure('SK_A')
+f.human(tris=12000)
+f.wear('Suit', ['spine'], out=.003)
+f.cord('Gold', {line}, wide=.003)
+f.done()
+#### lines-202.star
+f = Figure('SK_A')
+f.human(tris=6000)
+f.cord('Gold', ['spine_04:.2@0', 'spine_04:.8@0'], fine='x')
+f.done()
+#### lines-45.star
+
+f = Figure("SK_T")
+f.human(brows=False)
+f.wear("Suit", ["spine", "pelvis", "clavicle", "upperarm", "lowerarm", "thigh", "calf", "neck"], out=.004)
+#### materials-106.star
+a = Asset("SM_Lamp")
+a.add(solid.ball(.03), "Pane")
+a.texture({"Pane": tex.like("porcelain")}, size=256, out="png")
+a.done(collide=None)
+f = Figure("SK_A")
+f.human(tris=4000)
+f.chain(at="spine_03+0,-.2,0", holds=a, long=.2, mat="Wire")
+f.done()
+material("Pane", like="glass")
+material("Wire", glow="#ffcc88", power=4)
+#### materials-123.star
+f = Figure("SK_A")
+f.human(tris=4000)
+f.add(solid.ball(.03), "Gold", at="spine_04:.5@0")
+f.chain(at="spine_03+0,-.2,0", long=.2, mat="Gold")
+f.texture({"Gold": tex.like("gold", color="#c08020")}, size=256)
+f.done()
+#### materials-142.star
+a = Asset("SM_A")
+a.box((1, 1, 1), mat="Pane")
+a.texture({"Pane": tex.like("glass")})
+a.done()
+#### materials-151.star
+a = Asset("SM_A")
+a.box((1, 1, 1), mat="Veil")
+a.done()
+material("Viel", like="veil")
+#### materials-155.star
+a = Asset("SM_A")
+a.box((1, 1, 1), mat="Veil")
+a.box((1, 1, 1), (2, 0, 0), "Oak")
+a.texture({"Veil": tex.like("cloth"), "Oak": tex.like("wood")}, size=256, sets={"All": ["Veil", "Oak"]})
+a.done()
+material("Veil", like="veil")
+#### materials-163.star
+a = Asset("SM_A")
+a.lathe([(0, 0), (.3, .1), (.4, .4), (.3, .7), (0, .8)], "Veil", seg=32)
+a.done()
+#### materials-174.star
+a = Asset("SM_A")
+a.box((1, .01, 1), (0, 0, .5), "Veil")
+a.done()
+b = Asset("SM_B")
+b.box((.4, .1, 2), (.3, .4, .5), "Black")
+b.done()
+material("Black", color="#000000", rough=1)
+#### materials-30.star
+a = Asset("SM_A")
+a.box((1, 1, 1), mat="Veil")
+a.done()
+{line}
+#### materials-88.star
+a = Asset("SM_A")
+a.box((1, 1, 1), mat="Veil")
+a.done()
+f = Figure("SK_B")
+f.human(tris=4000)
+f.wear("Gown", ["spine", "thigh"], out=.01)
+#### model-19.star
+a = Asset('SM_X')
+a.add({expr}, 'Wood')
+a.done()
+#### model-193.star
+s = solid.ball(.01, seg=6)
+for i in range(1500):
+    s = s.add(solid.ball(.01, at=(i * .03, 0, 0), seg=6))
+a = Asset('SM_X')
+a.add(s, 'Wood')
+a.done(ao=0, collide='none')
+#### model-194.star
+a = Asset('SM_X')
+a.add(solid.ball(.01, seg=6).add(*[solid.ball(.01, at=(i * .03, 0, 0), seg=6) for i in range(1500)]), 'Wood')
+a.done(ao=0, collide='none')
+#### model-8.star
+a = Asset('SM_X')
+a.add({expr}, 'Wood')
+a.done(ao = 0, {done})
+#### motion-13.star
+
+f = Figure("SK_One")
+f.skeleton("biped", fingers = False)
+f.cap("pelvis", "spine_03", .11, .12, melt = .04)
+f.cap("spine_03", "spine_05", .13, .11, melt = .04)
+f.cap("neck_01", "head", .055, .05)
+f.egg("head+0,-.01,.1", (.08, .1, .12))
+f.cap("clavicle_l", "upperarm_l", .05, .055, both = True)
+f.cap("upperarm_l", "lowerarm_l", .05, .04, both = True)
+f.cap("lowerarm_l", "hand_l", .04, .03, both = True)
+f.egg("hand_l+.04,0,-.04", .045, both = True)
+f.cap("thigh_l", "calf_l", .08, .055, both = True)
+f.cap("calf_l", "foot_l", .05, .035, both = True)
+f.cap("foot_l+0,.03,-.04", "ball_l+0,-.04,.01", .033, .03, both = True)
+f.grow(cell = .02, tris = 3000)
+#### moves-13.star
+f = Figure('SK_A')
+f.human({body}, tris=6000)
+f.done()
+{text}
+#### no line end
+#### moves-53.star
+f = Figure('SK_A')
+f.human(tris=4000)
+f.done()
+f.clip('A').climb('rope')
+#### no line end
+#### ornament-109.star
+a = Asset("P")
+a.add(solid.box((.3, .3, .3)), "M")
+a.texture({"M": tex.mat(tex.layer(color="#eeeeee")).add({of})})
+a.done("mesh")
+#### no line end
+#### ornament-114.star
+a = Asset("P")
+a.add(solid.openwork(2, .01, line=.0004), "M")
+a.done("mesh")
+#### no line end
+#### ornament-156.star
+a = Asset("P")
+a.add(solid.box((.3, .02, .4), at=(0, 0, .2), bev=.003), "Steel")
+a.texture({"Steel": tex.mat(tex.layer(color="#c9ccd0", rough=.3, metal=1)).add(tex.engrave(border=["line", "beads"], centre="sun", size=.05, line=.003, wide=.016, how="{how}"))}, size=1024)
+a.done("mesh")
+#### no line end
+#### ornament-168.star
+a = Asset("P")
+a.add(solid.box((.3, .02, .4), at=(0, 0, .2), bev=.003), "Paint")
+a.texture({"Paint": tex.like("paint", color="#5b6b4a", wear=.8)}, size=1024)
+a.done("mesh")
+#### no line end
+#### ornament-43.star
+
+a = Asset("P")
+a.add(solid.box((.3, .02, .4), at=(0, 0, .2), bev=.003), "White")
+a.texture({"White": tex.mat(tex.layer(color="#eeeeee", rough=.4)).add(tex.engrave(border=["line", "beads"], centre="sun", size=.05, line=.002, wide=.012))}, size=1024)
+a.done("mesh")
+#### ornament-71.star
+
+h = Asset("H")
+h.add(solid.openwork(.5, .006, hole=.36, border=["line"], size=.05, line=.003, rot=(90, 0, 0), at=(0, 0, .3), tris=20000), "Gold")
+h.texture({"Gold": tex.like("gold")}, size=1024)
+h.done("mesh")
+#### ornament-94.star
+
+a = Asset("P")
+a.add(solid.box((.4, .02, .4), at=(0, 0, .2)), "White")
+a.texture({"White": tex.mat(tex.layer(color="#eeeeee", rough=.4)).add(tex.engrave("plain", centre="star", at=(.1, -.01, .3), across=.08, line=.003)).add(tex.engrave(border=["line"], along=[(-.15, -.01, .1), (.15, -.01, .1)], wide=.02, line=.003))}, size=1024)
+a.done("mesh")
+#### physics-347.star
+c = Asset('SM_Crate')
+for z in (.02, .38):
+    for i in range(4):
+        c.box((.4, .096, .02), at=(0, -.15 + i * .1, z), mat='PinePlanks')
+for k in (-.19, .19):
+    c.box((.02, .4, .34), at=(k, 0, .2), mat='PinePlanks')
+    c.box((.36, .02, .34), at=(0, k, .2), mat='PinePlanks')
+c.done()
+#### physics-348.star
+f = Figure('SK_Man')
+f.human(tris=4000)
+f.done()
+w = f.clip('Walk', loop=True)
+w.walk(speed=1.3)
+#### physics-363.star
+{CRATE}t = Asset('SM_Table')
+t.box((1.2, .8, .05), at=(0, 0, .7), mat='Oak')
+for x in (-.5, .5):
+    for y in (-.3, .3):
+        t.box((.08, .08, .675), at=(x, y, .3375), mat='Oak')
+t.done()
+b = Asset('SM_Book')
+b.box((.16, .22, .04), at=(0, 0, .02), mat='Leather')
+b.done()
+put(t, (0, 0, 0))
+physics.scatter(b, n=6, on=t)
+physics.pile(c, n=8, at=(3, 0, 0))
+put(c, (0, 3, 0))
+put(c, (0.1, 3, .4))
+physics.settle(c)
+physics.drop(b, at=(0, 3, 1.5), rot=(40, 10, 0))
+#### physics-414.star
+l = Asset('SM_Lamp')
+l.box((.1, .1, .16), at=(0, 0, .08), mat='Iron')
+l.done()
+{MAN}f.chain('hand_l', holds=l, long=.3, name='lamp')
+f.necklace()
+#### physics-488.star
+a = Asset('SM_Cube')
+a.box((.1, .1, .1), at=(0, 0, .05), mat='Steel')
+a.done()
+#### physics-490.star
+a = Asset('SM_Post')
+a.box((.1, .1, 1), at=(0, 0, .5), mat='Oak')
+a.done()
+put(a, (0, 0, 0))
+put(a, (.099, 0, 1), rot=(0, 0, 0))
+#### physics-503.star
+a = Asset('SM_A')
+a.box((.2, .2, .2), mat='Oak')
+a.done()
+#### physics-529.star
+a = Asset('SM_A')
+a.box({size}, mat='Oak')
+a.done()
+s = physics.sim('S', seconds=1)
+s.add(a, at=(0, 0, 30))
+s.add(a, at=(500, 0, 30), rot=(10, 20, 30))
+#### physics-555.star
+f = Figure('SK_Man')
+f.human(tris=8000)
+f.done()
+w = f.clip('Walk', loop=True)
+w.walk(speed=1.3)
+#### physics-568.star
+a = Asset('SM_L')
+a.box((.1, .1, .15), mat='Iron')
+a.done()
+f.chain('hand_l', holds=a, long={})
+#### plain-11.star
+f = Figure('SK_One')
+{text}
+#### no line end
+#### props-156.star
+a = Asset('SM_X')
+a.add(solid.box((.8, .5, .5), at=(0, 0, .25), bev=.01).cut(solid.cyl(.15, .1, at=(0, 0, .5), seg=64)).weather('stone', age=.6, seed=3), 'Stone')
+a.spill('Blood', at=(0, 0, .6), runs=7, wide=.03, long=.9, seed=2)
+a.done(ao=0, collide='none', tris=6000)
+#### no line end
+#### props-16.star
+a = Asset('SM_X')
+{what}
+a.done(ao=0, collide='none')
+#### no line end
+#### props-25.star
+a = Asset('SM_X')
+a.add({shape}, 'A')
+a.texture({'A': {like}}, size={size})
+a.done(ao=0, collide='none')
+#### no line end
+#### props-87.star
+a = Asset('SM_X')
+a.add({SLAB}, 'A')
+a.texture({'A': tex.like('velvet', color='#6d0f1e', wear=0, dirt=0)}, size=1024)
+a.done(ao=0, collide='none')
+#### no line end
+#### recipe-3.star
+
+def shelf(name, w):
+    a = Asset(name)
+    a.sheet(rr(w, .235, .012, 5), [], .030, "Walnut", at=(0, .1205, 0), bev=.0035)
+    for x in (-1.0, 0, 1.0):
+        a.tube([(x, .004, -.12), (x, .004, .004), (x, .215, .004)], .0055, "BlackSteel", bend=.012, at=(0, 0, -.008))
+    a.box((w - .12, .016, .010), (0, .16, -.005), "Steel", bev=.001)
+    a.done("mesh", ao=.08)
+
+shelf("SM_KShelf", 2.4)
+put("SM_KShelf", (1.0, 2.0, 1.5), yaw=90, kind="Static", note="above the hob")
+#### recipe-64.star
+a = Asset('SM_T')
+r = Rng('SM_T')
+v = r.random()
+a.tube([(0,0,0),(0,0,1)], lambda t: .01 - .005 * t, 'Steel')
+a.done()
+print(v < 1.0, math.sqrt(4))
+#### render-373.star
+
+a = Asset("SM_Cup")
+a.box((.1, .1, .1), at=(0, 0, .05), mat="Gold", bev=.01)
+a.box((.04, .04, .12), at=(.08, 0, .06), mat="RedPlastic", bev=.004)
+a.done(ao=0)
+render("Hero", of="SM_Cup", light="icon", size=96, sizes=[32], samples=16, floor="shadow")
+render("Round", of="SM_Cup", light="soft", camera={"tilt": 90, "across": .4}, size=40, samples=8, glow=True, mats={"Gold": {"emit": "#ff8800", "power": 2}}, sheet={"turns": 4, "cols": 2, "gap": 2})
+#### render-384.star
+f = Figure('SK_A')
+f.human(tris=8000)
+f.done()
+f.clip('Ease', loop=True).idle(.3)
+f.clip('Nod', .3).key(.2, 'head', (20, 0, 0))
+#### render-406.star
+f = Figure('SK_A')
+f.human(tris=6000)
+f.eyes()
+f.done()
+#### render-426.star
+f = Figure('SK_A')
+f.human(tris=4000)
+f.texture(tex.body(f), size=2048)
+f.done()
+#### render-620.star
+f = Figure("SK_A")
+f.human(tris=4000)
+f.add(solid.ball(.03), "Gem", at="spine_04:.5@0")
+f.done()
+material("Gem", color="#ff0000")
+#### render-674.star
+a = Asset("SM_A")
+a.box((1, 1, 1))
+a.done()
+render("X", of="SM_A", camera={"trun": 3})
+#### render-686.star
+a = Asset('SM_A')
+a.add(solid.box((1, 1, 1)), 'Paper')
+a{}.done()
+b = Asset('SM_B')
+b.add(solid.box((1, 1, 1)), 'Paper')
+b{}.done()
+f = Figure('SK_F')
+f.bone('root')
+f.add(solid.box((1, 1, 1)), 'Paper', bone = 'root')
+f{}
+f.done()
+#### review-121.star
+a = Asset("SM_Cup")
+a.lathe([(0, 0), (.3, 0), (.32, .6), (.3, .6), (.28, .02), (0, .02)], "Clay", seg=48)
+a.done()
+b = Asset("SM_Panel")
+b.span((0, 0, 0), (1, .02, 1), "Pine", bev=0)
+b.span((.2, 0, .2), (.8, .02, .8), "Steel", bev=0)
+b.done()
+c = Asset("SM_Tray")
+c.loft([[(-.2, -.2, .1), (-.2, .2, .1), (.2, .2, .1), (.2, -.2, .1)], [(-.15, -.15, 0), (-.15, .15, 0), (.15, .15, 0), (.15, -.15, 0)]], "Steel", cap=(False, True))
+c.done()
+d = Asset("SM_Stone_Block")
+d.box((.4, .3, .2), (0, 0, .1), "Stone", bev=.01)
+d.done()
+#### review-158.star
+f = Figure("SK_Arm")
+f.bone("root")
+f.bone("a", "root", (0, 0, .2))
+f.bone("b", "a", (0, 0, .6))
+f.add(solid.box((.1, .1, .3), at=(0, 0, .35), bev=.01), "Steel", bone="a")
+f.add(solid.box((.1, .1, .3), at=(0, 0, .80), bev=.01), "Gold", bone="b")
+f.add(solid.box((.06, .06, .1), at={at}, bev=.01), "Clay", bone="a")
+f.done()
+c = f.clip("Bend", seconds=1)
+c.key(0, "b", (0, 0, 0))
+c.key(1, "b", (0, 95, 0))
+#### review-188.star
+f = Figure("SK_Guard")
+f.human(height=1.8, tris=8000)
+f.wear("Linen", ["pelvis", "spine_01", "spine_02", "spine_03", "spine_04", "spine_05", "clavicle"], out=.012)
+plate = solid.ball(({}, {}, .17), seg=32).thicken(-.006).cut(solid.box((1, 1, .3), at=(0, 0, .25)))
+f.add(plate, "Gold", at="spine_04+0,-.01,.02", bone="spine_04")
+f.done()
+#### review-241.star
+a = Asset('SM_Crate')
+a.box((.6, .4, .3), (0, 0, .15), 'Pine')
+a.done()
+b = Asset('SM_Lid')
+b.box((.6, .4, .02), (0, 0, .01), 'Pine')
+b.done()
+c = Asset('SM_Peg')
+c.box((.02, .02, .1), (0, 0, .05), 'Pine')
+c.done()
+#### review-273.star
+a = Asset('SM_Speck')
+a.box((.0002, .0002, .0002))
+a.done()
+#### review-274.star
+a = Asset('SM_Hill')
+a.box((9000, 9000, 400))
+a.done()
+#### review-32.star
+f = Figure("SK_Guard")
+f.human(height=1.8, tris=8000)
+plate = solid.ball((.085, .1, .075), seg=24).cut(solid.box((.4, .4, .2), at=(0, 0, -.115)))
+f.add(plate, "Gold", at="upperarm_l+.02,0,.03", bone="upperarm_l", both=True)
+halo = solid.cyl(.2, .012, rot=(90, 0, 0), seg=48).cut(solid.cyl(.17, .1, rot=(90, 0, 0), seg=48))
+f.add(halo, "Gold", at="head+0,.13,.12", bone="head")
+f.done()
+#### review-321.star
+l = Asset('SM_Lantern')
+l.box((.12, .12, .02), at=(0, 0, .01), mat='Iron')
+l.box((.1, .1, .16), at=(0, 0, .1), mat='{glass}')
+l.add(solid.ball(.03, at=(0, 0, .1)), 'Flame')
+l.done()
+#### robots-144.star
+f = Figure('SK_A')
+f.robot('{kind}', tris={}, size=256)
+f.done()
+f.clip('W').robot('walk', speed={speed}, travel=True)
+#### no line end
+#### robots-192.star
+f = Figure('SK_A')
+f.human(tris=8000)
+f.done()
+#### no line end
+#### robots-198.star
+a = Asset('SM_A')
+a.add(forge.robot('drone', tris=14000))
+a.done('hull')
+#### no line end
+#### robots-23.star
+f = Figure('SK_A')
+f.robot('{kind}', tris=32000, size=256)
+f.done()
+{}
+#### no line end
+#### robots-49.star
+f = Figure('SK_A')
+f.robot('{k}', tris=500)
+f.done()
+#### no line end
+#### robots-63.star
+f = Figure('SK_A')
+f.robot('drone', tris=14000, size=256)
+f.done()
+f.clip('Walk', loop=True).robot('walk')
+#### no line end
+#### robots-73.star
+f = Figure('SK_A')
+f.robot('tank')
+#### no line end
+#### robots-74.star
+f = Figure('SK_A')
+f.robot('mech', paint='olives')
+#### no line end
+#### robots-75.star
+f = Figure('SK_A')
+f.robot('mech', glow='pink')
+#### no line end
+#### robots-76.star
+f = Figure('SK_A')
+f.robot('mech')
+f.done()
+f.clip('A').robot('dance')
+#### no line end
+#### robots-77.star
+f = Figure('SK_A')
+f.robot('mech', legs=6)
+#### no line end
+#### robots-78.star
+f = Figure('SK_A')
+f.robot('spider', legs=5)
+#### no line end
+#### robots-79.star
+f = Figure('SK_A')
+f.robot('mech', number='12345')
+#### no line end
+#### robots-80.star
+f = Figure('SK_A')
+f.human()
+f.robot('mech')
+#### no line end
+#### robots-81.star
+f = Figure('SK_A')
+f.human(tris=8000)
+f.done()
+f.clip('A').robot('walk')
+#### no line end
+#### robots-82.star
+f = Figure('SK_A')
+f.robot('mech')
+f.done()
+f.clip('A').robot('idle', speed=2)
+#### no line end
+#### rooms-14.star
+a = Asset('SM_X')
+a.add({piece})
+a.done(ao=0, collide='none')
+#### scenery-117.star
+a = Asset('SM_X')
+a.add(world.rock({call}), 'Rock')
+a.done(ao = 0, collide = 'none')
+#### scenery-165.star
+a = Asset('SM_X')
+a.add(world.rock({call}), 'Rock')
+a.done()
+#### scenery-171.star
+a = Asset('SM_L')
+a.box((40, 40, 1), at = (0, 0, -.5), mat = 'Land')
+a.done()
+p = world.place(a, eye = (0, -9), look = (0, 0))
+{line}
+#### scenery-200.star
+tex.cover('Rock', 'mossy cliff'{cover}, size = 256)
+a = Asset('SM_B')
+a.box((6, 6, 6), at = (0, 0, 3), mat = 'Rock')
+a.done()
+#### scenery-214.star
+a = Asset('SM_L')
+a.box((90, 90, 1), at = (0, 0, -.5), mat = 'Land')
+a.done()
+b = Asset('SM_B')
+b.box((.4, .4, 1), at = (0, 0, .5), mat = 'Red')
+b.done()
+material('Red', color = '#ff2010')
+t = Asset('SM_T')
+t.box((8, 8, 9), at = (0, 0, 4.5), mat = 'Grey')
+t.done()
+p = world.place(a, eye = (0, -40), look = (0, 0), up = 6, lens = 24)
+p.put(t, at = (0, 0))
+p.strew(b, n = 400, off = {t: 6})
+p.sky('fair', sun = (120, 40), air = 'clear')
+#### scenery-233.star
+a = Asset('SM_L')
+a.box((60, 60, 1), at = (0, 0, -.5), mat = 'Grey')
+a.done()
+material('Grey', color = '#5a5a5a')
+p = world.place(a, eye = (0, -10), look = (0, 20))
+p.sky('clear', sun = (80, 35), air = False)
+{more}
+#### no line end
+#### scenery-235.star
+b = Asset('SM_R')
+b.box((40, 40, 1), at = (0, 0, 5), mat = 'Grey')
+b.box((1, 40, 5), at = (-15, 0, 2.5), mat = 'Grey')
+b.box((1, 40, 5), at = (15, 0, 2.5), mat = 'Grey')
+b.done()
+p.put(b, at = (0, 0), z = 0)
+#### scenery-236.star
+b = Asset('SM_R')
+b.box((2, 60, 13), at = (9, 0, 6.5), mat = 'Grey')
+b.box((2, 60, 5), at = (-14, 0, 2.5), mat = 'Grey')
+b.done()
+p.put(b, at = (0, 0), z = 0)
+#### scenery-268.star
+a = Asset('SM_T')
+a.add(world.tree({call}))
+a.done(ao = 0, collide = 'none')
+#### scenery-285.star
+a = Asset('SM_T')
+a.add(world.tree('spruce', twist = 1))
+a.done()
+#### no line end
+#### scenery-286.star
+a = Asset('SM_T')
+a.add(world.tree('oak', crown = 'umbrela'))
+a.done()
+#### no line end
+#### scenery-291.star
+a = Asset('SM_P')
+a.add(world.plant({call}))
+a.done(ao = 0, collide = 'none')
+#### scenery-305.star
+v = world.terrain(160, 30, 'valley', seed = 4, streams = [{'at': [(20, 66), (12, 40), (0, 0), (10, -70)], 'width': 5}], pools = [(-40, 20, 9)], paths = [[(-60, -60), (-20, -40), (-30, 60)]])
+a = Asset('SM_L')
+a.add(v, 'Land')
+a.done(ao = 0, collide = 'none')
+w = Asset('SM_W')
+w.add(world.water(v))
+w.done(ao = 0, collide = 'none')
+#### scenery-366.star
+r = world.rock(40, 'tower', seed = 3, fine = 60)
+a = Asset('SM_R')
+a.add(r, 'Rock')
+a.done(ao = 0, collide = 'none', tris = 20000)
+f = Asset('SM_F')
+f.add(world.falls(on = r, face = 20, width = 4))
+f.done(ao = 0, collide = 'none')
+t = Asset('SM_T')
+t.add(world.terraces(12, 3, 10, size = 3))
+t.done(ao = 0, collide = 'none')
+#### scenery-384.star
+a = Asset('SM_L')
+a.add(world.terrain(100, 20, 'valley', {more}), 'Land')
+a.done()
+#### scenery-387.star
+v = world.terrain(100, 20, 'valley')
+a = Asset('SM_W')
+a.add(world.water(v))
+a.done()
+#### scenery-394.star
+{VALE}b = Asset('SM_B')
+b.box((.4, .4, .4), at = (0, 0, .2), mat = 'Grey')
+b.done()
+p = world.place(a, eye = (0, -70), look = (0, 0))
+p.put(w)
+p.strew(b, n = 300, near = ('water', 3), off = ('water', .5))
+p.mist((-40, 20), r = 8)
+#### scenery-413.star
+a = Asset('SM_P')
+a.add(world.portal(30), mats = {'Light': 'Lamp'})
+a.done(ao = 0, collide = 'none')
+w = Asset('SM_W')
+w.add(world.window(6, lights = 6, wall = 1))
+w.done(ao = 0, collide = 'none')
+t = Asset('SM_T')
+t.add(world.temple(9, roof = True))
+t.done(ao = 0, collide = 'none')
+f = Asset('SM_F')
+f.add(world.paving(9, 7, kind = 'squares', drains = 2))
+f.done(ao = 0, collide = 'none')
+#### scenery-430.star
+a = Asset('SM_R')
+a.add(world.ruin(world.kit({'Stone': solid.box((10, 2, 12), at = (0, 0, 6)), 'Trim': solid.box((10.4, 2.4, .5), at = (0, 0, 11.8))}), gone = {gone}{more}))
+a.done(ao = 0, collide = 'none')
+#### scenery-451.star
+a = Asset('SM_A')
+a.add({x})
+a.done()
+#### scenery-460.star
+g = world.portal(12, open = True)
+r = world.rock(60, 'tower', seed = 3, fine = 70, hollow = g)
+a = Asset('SM_R')
+a.add(r, 'Rock')
+a.done(ao = 0, collide = 'none')
+b = Asset('SM_G')
+b.add(g)
+b.done(ao = 0, collide = 'none')
+l = Asset('SM_L')
+l.box((200, 200, 1), at = (0, 0, -.5), mat = 'Land')
+l.done()
+p = world.place(l, eye = (0, -80), look = (0, 0))
+p.put(a, at = (10, 5), yaw = 30)
+p.put(b, into = a)
+#### scenery-485.star
+a = Asset('SM_C')
+a.add(world.castle(60, towers = 9, seed = 2))
+a.done(ao = 0, collide = 'none')
+t = Asset('SM_T')
+t.add(world.tower(30, seed = 4))
+t.done(ao = 0, collide = 'none')
+q = Asset('SM_Q')
+q.add(world.aqueduct(90, seed = 1))
+q.done(ao = 0, collide = 'none')
+#### scenery-500.star
+k = world.rock(60, 'butte', seed = 6, fine = 60)
+a = Asset('SM_K')
+a.add(k, 'Rock')
+a.done(ao = 0, collide = 'none')
+c = Asset('SM_C')
+c.add(world.castle(40, towers = 9, on = k, seed = 2))
+c.done(ao = 0, collide = 'none')
+#### scenery-510.star
+l = Asset('SM_L')
+l.add(world.terrain(160, 40, 'hills', seed = 2), 'Land')
+l.done(ao = 0, collide = 'none')
+b = Asset('SM_B')
+b.box((.3, .3, .6), at = (0, 0, .3), mat = 'Red')
+b.done()
+material('Red', color = '#ff1008', rough = 1)
+c = Asset('SM_C')
+c.box((1, 1, 3), at = (0, 0, 1.5), mat = 'Grey')
+c.done()
+p = world.place(l, eye = (0, -75), look = (0, 75))
+p.put(c, at = (30, 60))
+p.strew(b, per_m2 = 3, thin = 6, far = (0, 40))
+p.sky('clear', sun = (150, 50))
+render('v', size = (96, 64), samples = 8)
+#### scenery-535.star
+tex.cover('Land', 'valley', size = 256)
+tex.water('Water', like = 'turquoise')
+{VALE}b = Asset('SM_B')
+b.add(world.plant('grass', seed = 1))
+b.done(ao = 0, collide = 'none')
+p = world.place(a, eye = (0, -70), look = (0, 0), lens = 18)
+p.put(w)
+p.put(b, at = (10, 40), yaw = 30, size = 1)
+p.sky('fair', sun = (120, 40), air = 'valley')
+{more}
+#### no line end
+#### scenery-589.star
+tex.cover('Land', 'valley')
+l = Asset('SM_L')
+l.add(world.terrain(120, 4, 'hills', seed = 2, tris = 40000), 'Land')
+l.done()
+w = Asset('SM_Wall')
+w.add(world.ruin(world.window(4), seed = 3))
+w.done()
+p = world.place(l, eye = (0, -20), look = (0, 20)WILD)
+p.put(w, at = (0, -6))
+#### scenery-611.star
+l = Asset('SM_L')
+l.add(solid.box((90, 90, 1), at = (0, 0, -.5)), 'Ground')
+l.done()
+h = Asset('SM_H')
+h.add(world.house('plaster', seed = 1))
+h.done()
+p = world.place(l, eye = (0, -4), look = (0, 30))
+p.row([h], [(0, -10), (0, 22)], wide = 7)
+#### scenery-625.star
+a = Asset('SM_R')
+a.add(world.rock(2, 'crag'), 'Rock')
+a.done({done})
+#### scenery-633.star
+{STREET}g = Asset('SM_Goods')
+g.add(world.goods(3, seed = 2))
+g.done()
+#### scenery-646.star
+tex.cover('Land', 'valley')
+l = Asset('SM_L')
+l.add(world.terrain(120, 4, 'hills', seed = 2, tris = 40000), 'Land')
+l.done()
+b = Asset('SM_Boulder')
+b.add(world.rock(2, 'boulder', seed = 4), 'Rock')
+b.done()
+p = world.place(l, eye = (0, -20), look = (0, 20))
+p.strew(b, n = 12, keep = 6, far = (4, 30))
+#### scenery-664.star
+s = world.stairs('stone', height = 1.6, width = 4, run = 3.6, steps = 8)
+a = Asset('SM_S')
+a.add(s)
+a.done()
+w = Asset('SM_W')
+w.add(world.water(s, width = 2.4).solid('Water'), 'Water')
+w.done(collide = 'none')
+#### scenery-675.star
+l = Asset('SM_L')
+l.add(world.terrain(80, 2, 'hills', seed = 3, streams = [{'at': [(6, 40), (6, -40)], 'width': 2}]), 'Land')
+l.done()
+s = Asset('SM_S')
+s.add(world.stairs('stone', height = 1, width = 5, run = 2.6, steps = 6))
+s.done()
+p = world.place(l, eye = (0, -12), look = (0, 0))
+p.put(s, at = ({x}, 0))
+#### scenery-689.star
+l = Asset('SM_L')
+l.add(world.terrain(400, 2, 'hills', seed = 3), 'Land')
+l.done()
+m = Asset('SM_M')
+m.add(world.terrain(500, 300, 'mountains', seed = 9), 'Peak')
+m.done()
+p = world.place(l, eye = (0, -150), look = (0, 0), wild = 0)
+p.put(m, at = (0, 420), z = -10)
+p.sky('dawn', {sky})
+#### scenery-707.star
+a = Asset('SM_F')
+a.add(world.tree('spruce', height = 9, seed = 2))
+a.done(collide = 'none', ao = 0)
+w = solid.box((4, .4, 3), at = (0, 0, 1.5))
+i = Asset('SM_I')
+i.add(world.ivy(on = w, height = 2.5, width = 2), mats = {'Leaves': 'Ivy'})
+i.done(collide = 'none', ao = 0)
+#### scenery-719.star
+a = Asset('SM_T')
+a.add(world.tree('spruce', height = 18, seed = {seed}))
+a.done(lods = 'auto', collide = 'none', ao = 0)
+#### scenery-733.star
+tex.cover('Stone', 'mossy masonry')
+tex.cover('Flat', 'mossy masonry')
+a = Asset('SM_A')
+a.add(world.wall('ashlar', length = 3, height = 2, seed = 3))
+a.add(world.column('doric', height = 3, width = .6).move(at = (5, 0, 0)))
+a.done()
+b = Asset('SM_B')
+b.box((3, 1, 2), at = (0, 0, 1), mat = 'Flat')
+b.done()
+#### scenery-741.star
+s = world.stairs('stone', height = 1.5, width = 4, run = 3.6, steps = 7)
+a = Asset('SM_S')
+a.add(s)
+a.done()
+#### scenery-742.star
+{steps}w = Asset('SM_W')
+w.add(world.falls(on = s{call}))
+w.done(collide = 'none')
+#### scenery-755.star
+tex.tile('T_Slab', tex.like('brick', color = '#a01808'), metres = 1, size = 256)
+a = Asset('SM_B')
+a.box((.2, .2, .2), at = (0, 0, .1), mat = 'Grey')
+a.done()
+#### scenery-767.star
+l = Asset('SM_L')
+l.add(world.terrain(900, 300, 'mountains', seed = 4, res = 257), 'Land')
+l.done(tris = 40000)
+t = Asset('SM_T')
+t.add(world.tree('spruce', height = 12))
+t.done(collide = 'none')
+p = world.place(l, eye = (0, -400), look = (0, 0), wild = 0)
+p.strew(t, n = 6000, slope = (0, 60), clump = .8, patch = 60, keep = 3, seed = 2)
+p.sky('dawn')
+#### scenery-786.star
+
+vale = world.terrain(140, 9, "hills", seed=5, pads=[(0, 2, 13)], streams=[{"at": [(0, -2.4), (.6, -8), (-3, -22), (-2, -60)], "width": 2.6, "depth": .35, "falls": 2, "stones": 1}])
+tex.cover("Land", "forest")
+land = Asset("SM_Land"); land.add(vale, "Land"); land.done()
+brook = Asset("SM_Brook"); brook.add(world.water(vale)); brook.done(collide="none")
+steps = Asset("SM_Steps"); steps.add(world.stairs("stone", height=1.5, width=3.4, run=3.6, steps=7)); steps.done()
+p = world.place(land, eye=(3, -14), look=(0, 0, 4.2))
+p.put(brook)
+p.put(steps, at=(-1.7, -2.6))
+#### scenery-805.star
+tex.cover('Land', 'valley')
+l = Asset('SM_L')
+l.add(world.terrain(120, 26, 'hills', seed = 2, tris = 40000), 'Land')
+l.done()
+s = Asset('SM_Slab')
+s.add(solid.box((1.2, 1.2, .08)), 'Clay')
+s.done()
+p = world.place(l, eye = (0, -10), look = (0, 20), wild = 0)
+p.strew(s, per_m2 = .2, far = (0, 28), slope = (22, 60), seed = 3, {more})
+#### sculpt-13.star
+a = Asset('SM_X')
+a.add({expr}, 'A')
+a.done()
+#### sculpt-154.star
+a = Asset('SM_X')
+g = tex.stamp((0, 0, .1), .1, 'square', soft=.004)
+a.add(solid.box((.4, .4, .2)).push(-.004 * g, low=g, fine={fine}), 'A')
+a.texture({'A': tex.layer(color=tex.ramp(tex.mark('low'), ['#808080', '#ff0000']), rough=.5)}, size=512).done(tris=300)
+#### sculpt-174.star
+a = Asset('SM_X')
+a.add(solid.box((1, .5, .5)).weather('stone', fine=.01){then}, 'A')
+a.done({done})
+#### sculpt-196.star
+f = Figure('SK_X')
+f.bone('root')
+f.bone('hinge', 'root', at=(-.4, 0, 0))
+f.add(solid.box((.8, .05, 1.2), at=(0, 0, .6)).weather('wood', fine=.004), 'Oak', bone='hinge')
+f.texture({'Oak': tex.layer(color=tex.ramp(tex.mark('low'), ['#c0c0c0', '#000000']))}, size=512).done()
+#### sculpt-210.star
+a = Asset('SM_X')
+a.add(solid.cyl(.15, .4, seg=128).weather('clay', age=.4, seed=6, fine=.004), 'A')
+a.texture({'A': tex.like('clay')}, size=256).done(tris=30000)
+#### service-152.star
+f = Figure('SK_A')
+f.human(tris=6000)
+f.clip('Walk', loop=True).walk(1.3)
+#### service-176.star
+a = Asset('Crate')
+a.box((.1, .1, .1))
+a.done()
+b = Asset('SM_Fine')
+b.box((.1, .1, .1))
+b.done()
+d = Figure('SK_D')
+d.bone('root')
+d.bone('lid', 'root', at=(0, 0, .5))
+d.add(solid.box((1, 1, .1)), 'Oak', at='lid')
+d.done()
+d.clip('Open', 1).keys('lid', [(0, (0, 0, 0)), (.5, (0, 0, 0)), (.53, (0, 0, 80)), (1, (0, 0, 80))])
+#### service-251.star
+a = Asset('{name}')
+a.box((.2, .2, .2), at=(0, 0, .1), mat='Wood')
+a.done()
+#### service-276.star
+t = Asset('SM_Table')
+t.box((1, .6, .05), at=(0, 0, .7), mat='Leather')
+t.done()
+put(t, (0, 0, 0))
+put(t, (2, 0, 0))
+#### service-277.star
+c = Asset('SM_Cup')
+c.add(solid.cyl(.04, .1, at=(0, 0, .05)), 'Gold')
+c.done()
+#### service-293.star
+f = Figure('SK_A')
+f.human(tris=6000)
+{line}
+#### service-322.star
+f = Figure('SK_M')
+f.human(tris=4000)
+f.done()
+#### service-65.star
+a = Asset('SM_Knob')
+for i in range(200):
+    a.lathe([(0, 0), (.02, 0), (.02, .03), (0, .03)], 'Steel', at = (i * .05, 0, 0), seg = 64)
+a.done()
+b = Asset('SM_Fine')
+b.box((.1, .1, .1))
+b.done()
+#### sewing-10.star
+f = Figure('SK_Man')
+f.human(masc=.1, height=1.75, tris=9000)
+#### sewing-151.star
+f = Figure('SK_A')
+f.human(tris=4000, masc=.6, muscle=.5)
+f.twist()
+f.add(cloth.wear('tshirt', on=f, sleeve=.5, step=.03), 'Top')
+f.add(cloth.wear('skirt', on=f, step=.03), 'Wool')
+f.done()
+#### sewing-62.star
+f = Figure('SK_Man')
+f.human({body}, tris=9000)
+f.add(cloth.frill('neck', h={h}, on=f, folds='gathered'), 'Red')
+f.done()
+#### no line end
+#### shoes-23.star
+f = Figure('SK_A')
+f.human({who}tris=8000)
+{on}
+f.done()
+{clips}
+#### no line end
+#### shoes-251.star
+f = Figure('SK_A')
+f.human(tris=6000)
+f.{call}
+f.done()
+#### shoes-277.star
+f = Figure('SK_A')
+f.bone('root', None, (0, 0, 0))
+f.add(solid.box((1, 1, 1)), 'Steel', bone='root')
+f.{call}
+f.done()
+#### shoes-359.star
+f = Figure('SK_A')
+f.human(tris=8000, height=1.66)
+{on}
+f.done()
+f.clip('Walk', loop=True).use('{from}.glb', 'Walk')
+f.clip('Kneel').use('{from}.glb', 'Kneel')
+#### shoes-368.star
+f = Figure('SK_A')
+f.base('heels.glb')
+f.shoes('ankle', 'Leather')
+f.done()
+#### shoes-376.star
+f = Figure('SK_A')
+f.skeleton('biped', height=1.8)
+f.cap('pelvis', 'spine_05', .12, .12, melt=.04)
+f.cap('neck_01', 'head', .055, .05)
+f.cap('clavicle_l', 'upperarm_l', .05, .055, both=True)
+f.cap('upperarm_l', 'lowerarm_l', .05, .04, both=True)
+f.cap('lowerarm_l', 'hand_l', .04, .03, both=True)
+f.cap('thigh_l', 'calf_l', .08, .055, both=True)
+f.cap('calf_l', 'foot_l', .05, .035, both=True)
+{foot}
+f.grow(cell=.012, tris=6000)
+{on}
+f.done()
+f.clip('Walk', loop=True).walk(1.2)
+f.clip('Low', loop=True).walk(.8, crouch=.25)
+#### shoes-516.star
+f = Figure('SK_A')
+f.bone('pelvis', at=(0,1.0,.3))
+f.bone('head', 'pelvis', at=(0,1.6,.3))
+{}{}f.cap('pelvis', 'head', .13, .1, melt=.04)
+f.grow(cell=.012, tris=20000)
+f.shoes('{kind}', 'Leather')
+f.done()
+#### shoes-533.star
+f = Figure('SK_A')
+f.base('base.glb')
+f.shoes('thigh_boot', 'Leather', hide=False)
+f.done()
+#### show-168.star
+
+def door(name, side):
+    d = Figure(name)
+    d.bone("root")
+    d.bone("hinge", "root", at=(side, 0, 0))
+    d.add(solid.box((.9, .04, 2), at=(0, 0, 1)), "Oak", bone="hinge")
+    d.add(solid.ball(.04, at=(-side * .9, -.04, 1)), "Gold", bone="hinge")
+    d.done()
+    d.clip("Open", 1).keys("hinge", [(0, (0, 0, 0)), (1, (0, 0, 90))])
+door("SK_Left", -.45)
+door("SK_Right", .45)
+#### show-8.star
+
+a = Asset("SM_Crate")
+a.box((0.6, 0.4, 0.04), (0, 0, 0.02), "Oak")
+for x in [-0.27, 0.27]:
+    a.box((0.04, 0.4, 0.3), (x, 0, 0.19), "Oak")
+a.box((0.1, 0.02, 0.1), (0, -0.21, 0.2), "Gold")
+a.done()
+
+b = Asset("SM_Pole")
+b.box((0.1, 0.1, 2.0), (0, 0, 1.0), "BlackSteel")
+b.done()
+#### shutter-114.star
+
+a = Asset("SM_Arm")
+a.box((.1, .1, .1), at=(.45, 0, 0), mat="White")
+a.done(ao=0)
+f = Figure("SK_Cart")
+f.bone("root")
+f.bone("cart", "root", at=(0, 0, 0))
+f.add(solid.box((.2, .2, .2), at=(0, 0, .1)), "White", bone="cart")
+f.done()
+f.clip("Once", 1).keys("cart", [(0, (0, 0, 0)), (1, (0, 0, 0))])
+c = f.clip("Go", 1, loop=True)
+for (t, x) in [(0, 0), (1, 2.4)]:
+    c.key(t, "root", (0, 0, 0), at=(x, 0, 0), ease="linear")
+d = f.clip("Stop", 1)
+for (t, x) in [(0, 0), (1, 2.4)]:
+    d.key(t, "root", (0, 0, 0), at=(x, 0, 0), ease="linear")
+#### shutter-234.star
+h = Figure("SK_H")
+h.human(tris=4000)
+h.eyes()
+h.done()
+h.clip("Blink", 1).face("blink", [(0, 0), (.45, 0), (.55, 1), (1, 1)])
+#### solid-100.star
+a = Asset('SM_Block')
+a.add(solid.box((1, .5, 1), at = (0, 0, .5)), 'Clay')
+a.done()
+#### solid-103.star
+a = Asset('SM_No')
+a.add(solid.file('../x.glb'), 'Clay')
+a.done()
+#### solid-113.star
+a = Asset('SM_B')
+a.add(solid.box((1, 1, 1)), 'Clay')
+a.done()
+d = Figure('SK_D')
+d.bone('root')
+d.bone('lid', 'root', at = (0, 0, .5))
+d.add(solid.box((1, 1, .1)), 'Oak', at = 'lid')
+d.done()
+for n, l in [('Spin', True), ('Open', False)]:
+    d.clip(n, 1, loop = l).keys('lid', [(0, (0, 0, 0)), (.5, (0, 0, 20)), (1, (0, 0, 0))])
+#### solid-13.star
+a = Asset('SM_X')
+a.add({expr}, 'Wood')
+a.done(collide = 'mesh', ao = 0)
+#### solid-86.star
+a = Asset('SM_Block')
+a.add(solid.box((1, 1, 1), at = (0, 0, .5)), 'Clay')
+a.done(shatter = shatter(6, seed = 2), lods = [.5])
+#### solid-96.star
+a = Asset('SM_Half')
+a.add(solid.file('out/SM_Block.glb').cut(solid.box((2, 2, 1))), 'Clay')
+a.done()
+#### src-again-155.star
+a = Asset('A')
+a.add(solid.box((.4, .3, .2), bev=.01), 'Wood')
+a.add(solid.box((.3, .3, .05), at=(0, 0, .13), bev=.01), 'Lid')
+a.add(solid.ball(.05, at=(0, 0, .2)), 'Lamp')
+a.texture({'Wood': tex.like('oak'), 'Lid': [tex.layer(color='{lid}', rough=.5, height=tex.noise('fbm', .05) * .003), tex.layer(color='#222222', mask=tex.edge(.01) * {wear}), tex.layer(color='#403020', mask=tex.sunk(.02, .001))],'Lamp': [tex.layer(color='#101010', glow='{glow}')]}, size=256).done()
+#### src-art-features-14.star
+
+f = Figure('SK_Man')
+f.skeleton('biped', height = 1.8)
+f.egg('pelvis+0,0.01,-0.02', (.165, .115, .12), melt = .05)
+f.cap('spine_01', 'spine_03', .115, .125, melt = .05)
+f.egg('spine_04+0.055,-0.01,0', (.12, .115, .16), both = True, melt = .06, bone = 'spine_04')
+f.cap('neck_01', 'head', .058, .055, melt = .03)
+f.egg('head+0,-0.03,0.09', (.075, .095, .12), melt = .02)
+f.cap('clavicle_l+0.03,0.01,0', 'upperarm_l', .05, .062, both = True, melt = .05)
+f.cap('upperarm_l', 'lowerarm_l', .054, .043, both = True, melt = .03)
+f.cap('lowerarm_l', 'hand_l', .044, .028, both = True, melt = .02)
+f.cap('thigh_l', 'calf_l', .088, .056, both = True, melt = .04)
+f.cap('calf_l', 'foot_l', .056, .036, both = True, melt = .03)
+#### src-art-features-29.star
+
+a = Asset('SM_Plate')
+a.add(solid.box((1, 1, .2)).cut(solid.cyl(.2, 1, seg = 48)).bevel(.03, seg = 3), 'Clay')
+a.done(shatter = shatter(12, seed = 2), lods = [.5, .25])
+#### src-art-features-35.star
+
+a = Asset('SM_Blanket')
+a.add(cloth.rect(1.2, 1.2, fabric = 'wool', step = .02, on = [solid.box((.6, .6, .4), at = (0, 0, .2), bev = .03, seg = 3)], floor = 0), 'Wool')
+a.done('mesh', ao = 0)
+#### src-art-features-47.star
+
+a = Asset("SM_Cup")
+a.box((.1, .1, .1), at=(0, 0, .05), mat="Gold", bev=.01)
+a.box((.04, .04, .12), at=(.08, 0, .06), mat="RedPlastic", bev=.004)
+a.done(ao=0)
+render("Hero", of="SM_Cup", light="icon", size=256, floor="shadow")
+#### src-body-454.star
+f = Figure('SK_X')
+f.add(plate_l, 'Gold')
+  f.add(solid.box((1, 1, 1)), 'Steel')
+a.lathe([(0, 0)], 'Clay')
+f.add(
+    shape = halo(3),
+    mat = 'Gold')
+f.add(helm.bend(3), 'X')
+#### src-doll-710.star
+f = Figure("A")
+f.human(tris=8000)
+f.done()
+#### src-fight-996.star
+
+def man(name, two):
+    f = Figure(name)
+    f.human(tris=8000)
+    f.socket("grip_r", "hand_r")
+    f.add(solid.box((.03, .006, .7), at=(0, 0, .5)).join(solid.cyl(.014, .3)), "Steel", at="grip_r")
+    f.grip("hand_r", at=(0, 0, .08))
+    if two: f.grip("hand_l", "grip_r")
+    f.done()
+man("One", False)
+man("Two", True)
+#### src-filed-96.star
+f = Figure('A')
+f.human(tris=8000)
+f.plate('pauldron', 'Gold')
+f.done()
+f.clip('Ease', loop=True).idle(.5)
+#### src-gothic-17.star
+Carved stone of any size, each a kit: a.add(it, mats={"Stone": "Wall"}). Fronts look to -y, middles are on x = 0, feet on z = 0.
+world.portal(height=12, width, depth, orders=5, petals=12, wall=0, gable=True, piers=True, ring=True, open=False, point=1)   Stone, Carved, Light
+  steps with shafts, capitals and leaves going in; a rose over two doors; gable, crockets, piers, pinnacles. orders: how many steps.
+  "Light" shines through the rose, warm; material("Light", glow="#8fdcff", power=5) says other. wall= metres of plain wall to each side: into a rock's hollow.
+world.window(height=5, width, lights=4, depth, wall=0, point=1)   tracery: Stone, Carved, Glass   ring=True, lights=1: a rose fills it
+world.tower(height=30, width, sides=8, roof="spire"|"crown"|"battlements"|"flat", storeys, lit=0)   Stone, Carved, Slate, Glass
+world.castle(height=110, width, length, towers=28, roof=, on=rock, lit=0)   a whole one, its gate to -y. on=: built down the flanks of that rock
+world.aqueduct(length=120, height, arches, tiers, point=.5)   along x; root= metres its piers go on under the ground (towers and castles too)
+  lit=.3: that share of the windows is "Light". Towers and castles are 20,000 to 400,000 triangles, for Nanite.
+world.house(kind="timber"|"stone"|"brick"|"plaster", width=5.6, depth=8, storeys=3, height=2.7, roof="slate"|"shingle"|"clay", front="gable"|"eaves", ridge, jetty,
+  lit=0, shop=False, age=.2 (.3 at most))   a town house, every seed another: Plaster Beams Stone Mortar Brick Slate Wood (doors, shutters) Glass Lamp Iron Clay
+world.pier("pier"|"pinnacle", height, width)   Carved (a pinnacle: Stone too)
+world.temple(height=8, width, length, columns=3, lights=4, roof=False)   steps, arches on piers, a back wall with a door of tracery
+world.paving(length=10, width, kind="rings"|"squares"|"flags", drains=1, slab=1.1, line, age=.35)   Stone, Inlay, Mortar, Drain; its top on z = 0
+  Lay it on a place's level ground a hand up: p.put(floor, at=(x, y), z=.05)
+world.kit({"Stone": solid, "Wood": solid}) or world.kit([kit, kit.move(at, rot, scale)])   many as one kit
+world.ruin(kit or solid, gone=.35, seed, bites, tilt=0, sunk=0, rubble=1, stone=.42)   any building broken: its top off in steps of whole stones,
+  bites out of its sides, fallen pieces and rubble at its foot. tilt= degrees (or (x, y)), sunk= metres in the ground. Same materials.
+  Glass goes first. Ivy on it: world.ivy(on=r.solid("Stone")).
+Covers: "masonry" (blocks in courses) for Stone, "carved" for Carved; "dark masonry" and "dark carved"; overgrown: "mossy masonry",
+"mossy ruin". Black lines: tex.cover("Inlay", tex.like("slate", color="#17181a")).
+```
+tex.cover("Stone", "mossy masonry"); tex.cover("Carved", "mossy ruin")
+gate = Asset("SM_Gate")
+gate.add(world.ruin(world.portal(20), gone=.45, tilt=5, sunk=1.5))
+gate.done(collide="mesh")
+```
+#### no line end
+#### src-gun_told-3.star
+Guns for games: how they look outside and how they visibly move. No brands, nothing inside.
+
+f = Figure("SK_Rifle")
+f.gun("rifle", stock="skeleton", finish="tan", fit=["reddot", "foregrip"], wear="worn", still="SM_Rifle")
+
+is a whole one: painted, every moving part on its own bone, clips Fire, Reload and Inspect, named points, levels of
+detail; still= adds the same gun at rest as an asset with box collision. All words may be left out.
+  kind     pistol revolver rifle shotgun smg sniper flintlock scifi western pump
+           a shotgun breaks open, two barrels side by side; a pump is the one with a tube under its barrel and a fore-end that slides
+           (f.gun("pump"), or f.gun("shotgun", action="pump"))
+           a revolver swings its cylinder out: barrel ribbed (as it comes: a vented rib, a lug below), heavy, or plain and slender;
+           a western is the old single-action one: round barrel, the ejector's housing beside it, a loading gate, a curved smooth grip
+  length   short usual long               barrel  plain heavy fluted ribbed octagon (pistol: plain ribbed; flintlock, western: plain octagon)
+  stock    none fixed skeleton wire classic (long ones and scifi)        grip  polymer rubber wood ivory
+  finish   black blued steel tan olive white gold    wear  new used worn old, or 0 to 1    seed  another wear, same gun
+  fit      pistol: reddot silencer torch longmag   revolver: scope reddot   shotgun: reddot sling   pump: reddot sling longmag   smg: rifle's but foregrip, bipod
+           rifle, sniper: scope reddot silencer foregrip torch sling longmag bipod   scifi: scope reddot foregrip torch sling longmag
+           a sniper has ["scope", "bipod"] when fit is left out, fit=[] is bare; one of scope and reddot, one of foregrip and bipod
+  detail   game (under 25,000 triangles) high (several times that, round close up) low
+  clips    ["fire", "reload", "inspect"]   size  pixels of its pictures, 1024 (those for one hand) or 2048   lods  [.5, .2]
+Bones (the root is "gun"): trigger on all; pistol slide barrel hammer magazine; revolver crane cylinder shells hammer; western gate cylinder rod hammer; rifle, smg, sniper
+  bolt magazine; shotgun barrel (it breaks open) lever shells; pump pump bolt shell round; flintlock hammer frizzen rod; scifi bolt vent magazine; a bipod is its own.
+Sockets: grip_main grip_off (the other hand) muzzle eject aim mount_sight mount_muzzle mount_under mount_side sling_front sling_back, those it has.
+More clips are keys on those bones: f.clip("Empty", .4).key("slide", 0).key("slide", .1, at=(0, .036, 0)); a part moves back along +Y.
+Its origin is where the right hand closes on the grip; muzzle to -Y, up +Z, its left to +X.
+
+g = forge.gun("revolver", grip="ivory")   the same as a kit that does not move: a.add(g); a.texture(forge.paint(g)); a.done()
+In a hand, on a figure with a body: f.socket("grip_r", "hand_r"); f.add(g, at="grip_r"); f.grip("hand_r", kind="pistol", axis=(0, .3, .95),
+roll=50); its texture() takes forge.paint(g)'s materials beside its own. In a game, hang SK_ at the hand by its origin.
+Materials: Steel Bright Polymer Wood Rubber Ivory Brass Glass Mark Dot Glow Dark Shell Strap Grip Barrel Gear Alloy, those it has. Glass, Dot and Glow stay
+materials of their own, so a game can see through the one and light the others.
+#### src-mod-13.star
+What a solid can do beyond cuts and bevels (art_spec("solids")). Each call gives a new solid; every one is good with no options.
+
+Copies. s.array(n, step, rot, scale)   n a number, or (nx, ny, nz) with step=(dx, dy, dz) for a grid
+  s.around(n, axis="z", r=0, turn=360, rise=0)   r moves each out first; rise= climbs, as a spiral stair does
+  s.along(path, n | every, twist, scale)   x goes along it, z is up; scale and twist: numbers or lambda t: (t 0 to 1)
+  s.mirror("x", weld=True)   with its other half, one body      s.scatter(on, n | density, scale=(.8, 1.2), seed)
+  solid.scatter([a, b], on=ground, n=200)   several kinds, none in another. by= a tex field
+  says where (tex.noise("fbm", .5).step(.4, .6)); slope=(0, 30) how steep; align=0 upright; sink= how deep; gap= how far apart
+  s.rivets(every=.05, r=.006, inset, side="top", how="dome", head=solid)   along the rims of its flat faces: only the rivets
+Paths (lists of points, for tube, sweep, rope, along ..): path.spline(pts) .arc(r, a0, a1) .circle(r) .helix(r, h, turns)
+  .hang(a, b, slack=.1) .even(pts, n | every) .round(pts, r) .length(pts) .svg(d, size)
+  What shines wants path.spline(pts, 48, fair=True) and seg=128: a glass, a bottle, a bell. Else its highlights have a corner at each point
+Along a path. solid.sweep(section, path, size, scale, twist, closed)   section: points (x right, y up), or a name: round square
+  diamond hexagon half_round blade strap angle channel tee i_beam rail gutter ogee cove ovolo bead crown skirting architrave step; scale and twist: numbers or lambda t:, so a horn is scale=lambda t: 1 - t
+  solid.rope(path, r, strands=3, bound=False)   solid.braid(path, r, strands=3)   solid.chain(path, wire, how="oval"|"round"|"square"|"stud")
+  Strands and links have as many sides as their length allows; seg= says otherwise.
+Parts. solid.bolt(r, l, head="hex"|"square"|"round"|"socket"|"eye") .nut(r) .thread(r, h) .spring(r, h, turns, wire) .rivet(r, how)
+  solid.gear(teeth, module, t, hole, spokes, helix)   two of one module run together, (teeth1 + teeth2) * module / 2 apart
+  solid.grille(w, h, cell, wall, t, how="hex"|"square"|"round"|"diamond"|"slots")
+  solid.text("Inn", size=.1, t=.01, font="serif"|"sans"|"runes")   raised if added, carved if cut; mid=True: its middle at `at`, as one letter's is, for a key; tube=.012: a neon tube along its outlines   solid.svg(d, size, t)
+Faces. s.inset(by, deep, side="top")  s.extrude(by, side, inset)   side: top bottom front back left right sides all, or a direction
+  s.grooves(every | at=[..], axis="z", w, deep)   s.greeble(size, side, share, seed)   machine parts: only the parts
+Form. a.blend(b, c, r=.05)   melted together, edges kept elsewhere      s.offset(by)   s.follow(path)   bent along it
+  s.lattice(lambda x, y, z: (dx, dy, dz), n=4)   x y z 0 to 1 across it, dx dy dz metres   s.wrap(on, offset=.002, way=(0, 0, -1))   laid on another's skin
+Mesh. s.remesh(edge)   even triangles, sharp edges kept    s.remesh(voxel=.01)   one closed skin over anything
+  s.mend(loose=.01)   a file's holes, turned faces and loose bits put right
+  s.fit(height=1.8, pivot="base", up="y")   its size, pivot and up      s.trim(v0, v1)   UVs in a band of a trim sheet
+  s.bounds()   ((x, y, z), (x, y, z)), to place others by
+a.done(lods="auto")   as many as it needs, each for its size on the screen
+a.done(collide="convex", hulls=8)   in convex pieces; also "box" "ball" "capsule", which cost a game least. Nanite: Unreal's import turns it on
+from 10,000 triangles by itself.
+```
+a = Asset("SM_WellHead")
+a.add(solid.cyl(.5, .7, at=(0, 0, .35), seg=48).cut(solid.cyl(.38, 2, seg=48)).grooves(every=.14, w=.01), "Stone")
+a.add(solid.box((.09, .09, 1.5), at=(.5, 0, .75), bev=.008).around(2), "Wood")
+a.add(solid.cyl(.05, 1.1, at=(0, 0, 1.35), rot=(0, 90, 0)), "Wood")
+a.add(solid.rope([(0, -.05, 1.35), (0, -.05, .5)], r=.012), "Rope")
+a.add(solid.bolt(.012, .05).move(at=(.56, 0, 1.35), rot=(0, -90, 0)).around(2), "Iron")
+a.done(collide="convex", lods="auto")
+```
+Bridge, hatch, gears, lamp, horn, rune stone: crates/relay-art/recipes/modelling.star.
+#### no line end
+#### src-mod-17.star
+Things that weigh what they are made of. Mass comes from volume and material name (steel, gold, oak, stone,
+brick, glass, wax, cloth, flesh, ..; WroughtIron and OakPlanks are understood); say made_of="oak" or mass=3.2 when it is not.
+Metres, kilograms, seconds, newtons; +Z up.
+
+PLACED BY WEIGHT, into the level beside put(); what comes out touches and does not float:
+  physics.drop(asset, at=(x,y,z), rot=, push=(m/s))        let go of there, left where it comes to rest
+  physics.pile(asset or [assets], n=24, at=, on=table, wide=)     a heap: skulls, coins, sacks
+  physics.scatter(assets, n=12, at= or on=table, wide=2 or (x,y), tumble=False)     strewn, standing as they do
+  physics.settle([assets], push={crate: (2,0,0)})          what put() placed let go of; push= knocks some over first
+  all: seed=, floor=0 (None: no floor), mass=, made_of=. The build's "physics" says how it went.
+
+MOVED, AND MADE A CLIP: a figure of its own with a bone a body, exported like any other
+  s = physics.sim("Crate_Falls", seconds=None, fps=30, floor=0, water=None, wind=(0,0,0))   no seconds: until all lies still
+  n = s.add(asset, at=, rot=, breaks=4, push=, spin=, start=0)     its name comes back. breaks: the m/s of a fall that breaks it,
+      into its shatter() pieces, or its own parts when it has none
+  s.ground(asset, at=)            does not move, met by its own triangles; in pictures, not in the file
+  s.push(n, (m/s), at=point, start=)   s.blast(at, speed=9, reach=3, start=.3)   s.thrust(n, (newtons), own=True, start=, end=)
+  s.hinge(n, at=, axis="z", limits=(0,100), to=other, motor=(deg/s, Nm), snaps=newtons, until=seconds)
+  s.slide  s.ball  s.weld (same words)      s.rope(n, at_on_it, to_place, on=other, long=, link=.05 or rope=.01, mat=)
+  The manifest's clip has "hits" [{t, at, bone, on, stuff, speed, push}] for sounds and dust, and "broke".
+
+HANGING FROM A FIGURE: bones put in, at rest as it hangs, swung in every clip, off the body, loops closed. Before the clips or after.
+  f.chain("hand_r", holds=censer, strands=3, long=.5)       a flail, a lantern, a censer; at= a bone or "hand_r+0,0,-.05"
+  f.chain("belt", to="thigh_l", long=.4, link=.02)          held at both ends; rope=.004 instead of links; link=an asset: beads
+  f.necklace(holds=pendant, long=.6)                        lies on the skin
+  holds_at=(x,y,z) where it is held (its top when left out), swing=.5 calmer, 2 wilder, spread=, bones=, mass=, mat=
+
+A BODY LET GO, in a clip, after what moves it; it goes on as it was going, and lies on the floor or on scene() things:
+  c.ragdoll(start=.5, push=(0, 2, .3), at="spine_03", fade=.45)   push: how fast the blow has the body going, 1 a shove, 5 a horse
+      fade: how long its muscles last (over 1: it throws its arms out). The clip grows until it lies still.
+  c.ragdoll(start=.1, push=(0, 1.2, 0), back=.7)                  staggers and is in the clip again .7 s later: a hit
+  c.ragdoll(.1, (0, 1.5, 0), only="spine_01", back=.6)            the upper body alone; the legs go on
+  The manifest's figure has "ragdoll": bodies, joint limits and what passes through what; ue_model {art} makes Unreal's own of it.
+
+ASKED: art_query {"physics": "SM_X"}: mass, what of, how many degrees tip it over, how hard a push. {"physics": true}: does the level hold.
+
+```
+crate = Asset("SM_Box")
+crate.box((.4, .4, .4), at=(0, 0, .2), mat="PinePlanks", bev=.004)
+crate.done(shatter=shatter(9))
+physics.pile(crate, n=3, at=(2, 0, 0))
+s = physics.sim("Box_Falls")
+s.add(crate, at=(0, 0, 2), rot=(20, 10, 0), breaks=4)
+f = Figure("SK_Guard")
+f.human(tris=4000)
+f.done()
+f.chain("hand_l", holds=crate, long=.4)
+f.clip("Walk", loop=True).walk(speed=1.4)
+f.clip("Death").use(clip="Walk").ragdoll(start=.5, push=(.4, 2, 0))
+```
+Look: art_film(recipe, "SK_Guard", "Death"). Weak: one body a bone, so no cloth or flesh gives; a chain does not wrap round a limb well.
+#### no line end
+#### src-mod-1767.star
+body = Figure('SK_B')
+body.human(tris = 6000)
+a = Asset('SM_X')
+a.add({expr}, 'Wool')
+a.done()
+#### src-mod-9.star
+One call each, seeded: the same seed is the same thing, the next seed its brother. All stand on z = 0. A thing of several
+materials is a kit: a.add(kit, at, rot, mats={"Bark": "OakBark"}) adds every part under its material's name; kit.solid("Wood") is one part.
+
+world.rock(size, kind="crag", seed, rough=.5)   boulder crag layered slab pebble cliff; size its longest side or (x, y, z). a.add(it, "Rock"), then
+  a.texture({"Rock": tex.like("limestone", moss=.3)}) bakes the fine stone into its 6,000 triangles
+world.rock(200, "tower")   as large as a hill, a number its height: tower pillar (karst) spire wall butte arch columns (basalt) splinters plateau
+  mount (buttresses and gullies in steps, ledges for trees: what a castle stands on)
+  rough, beds=1 how far its layers stand out, bed= metres each, scree=0..1 how high what fell lies, fine=260 places along its longest side (900 most)
+  hollow={"face": 0, "floor": 0, "width": 14, "height": 24, "depth": 12} a room to build in, face degrees round from -y; a list for several.
+  It goes on under z = 0, to stand on a slope. 160,000 triangles, for Nanite: done(tris=) says other. Paint it with tex.cover(): art_spec("covers")
+world.terrain(size, height, kind="mountains", seed, erode=1, plan, pads=[(x, y, r)], name)   mountains hills valley canyon island volcano
+  dunes, cut by its own rivers. A valley and a canyon run along x: an eye at (-300, 0) that looks to (300, 0) sees down them. streams= pools= lake= paths= falls and terraces: art_spec("water"). pads: level places to build on. plan: lambda u, v: 0 to 1, or rows, where it should be high.
+  name="Vale": export also writes Vale_Height.png (16 bits) and masks Rock Soil Flow Grass for Unreal's Landscape, whose scale and
+  place are in the answer; ue_model {art, landscape: true} makes it one. Paint the mesh with tex.like("land", kind="temperate"|"alpine"|"desert"|"coast"|"volcanic", snow=0)
+world.tree(kind="oak", height, width, seed, leaves=1, lean, tris)   oak birch maple poplar willow pine spruce palm dead bush: Bark, Leaves
+  tris= at most: 110000 by itself; as many as it grows (100,000 to 700,000, for Nanite) over 20 m or with a tex.cover() on it
+  umbrella (twisted trunk, one flat dome of needles) cloud (pads of needles) giant (bare forks, 300 m). Any of them otherwise:
+  crown= round umbrella cone layers column weeping spread   leaf= oval maple narrow needles none   clear=0..1 bare trunk, of its height
+  twist= turns it winds   roots=0..1.5 how far they run over the ground   gnarl= thick= times its own
+  heart=0..1: its trunk is split so wide, and in the split is "Heart", molten gold unless material("Heart", glow=..) says other.
+  Paint: tex.cover("Bark", "bark"); material("Leaves", like="foliage"|"needles", color="#a3180f"), and mats={"Leaves": "Red"} in a.add()
+world.plant(kind="grass", height, width, n, seed)   grass reed fern: Grass or Leaves; meadow (blades, leaves and dry stalks in seed grown together: Grass, Straw); roots stump: Bark; mushroom crystal
+  flowers (a bed: Leaves, Petals) moss (a cushion: Moss) litter (fallen leaves and twigs: Leaves, Bark) log (a fallen trunk, height= thick, width= long: Bark, Wood)
+  snag (what still stands of one, broken off at height=, width= thick: Bark, Wood); over an edge along x, down its face to -y: vines (Bark, Leaves) rootfall (dead roots: Bark)
+world.ivy(on, height, width, n, seed, at)   climbs a solid
+  How much the wind moves a point is in the vertex colour's alpha, 0 where it is rooted; 1 on what no wind moves in other assets.
+Kit pieces run from x = 0 to their length, so the next stands at x = length; age 0 new, .5 worn, .8 a ruin with its stones at its foot.
+world.wall(kind="ashlar", length=4, height=3, thick, door, window, arch=False, gable=0, age, seed)   ashlar rubble brick timber planks plaster
+  door=True or (x, width, height); window= the same and a sill height; a list for several. gable= a roof's height over it
+world.arch(width, height, thick)   world.column(kind="doric"|"tuscan"|"square"|"twisted", height, width)
+world.stairs(kind="stone"|"wood"|"spiral", height, width, run, steps)   up along +y
+world.roof(kind="slate"|"shingle"|"clay", length, span, height)   its ridge along x over y = 0
+world.floor(kind="flagstone"|"cobble"|"planks", length, width)   world.fence(kind="picket"|"rail"|"iron", length, height, end=True)
+world.portal .window .temple .paving, and world.ruin(any kit or solid): art_spec("buildings")
+world.goods(width=2.4, height=1.6, seed)   barrels, crates, sacks, jars put down before a wall that is y = 0: Wood, Iron, Sack, Rope, Clay
+world.prop(kind, size, style, age, seed)   barrel crate chest bucket book ladder sack cart tent (pitched, its door to -y: Canvas, Rope, Wood); bottle style wine potion flask jug;
+  pot style jar amphora bowl vase urn;  world.sign("BAR", width=1.3, height=.62) a word in glass tubes on both sides of a box, its middle the origin: Board Iron Neon;  lamp a cast-iron street lamp, 3.9 m, its flame lit behind six panes: Iron Glass Lamp
+
+Materials come named for what they are: Bark Leaves Grass Stone Mortar Brick Plaster Wood Beams Shingle Slate Clay Iron Glass Cork Leather Paper (a lit house: Lamp Room Curtain). Paint
+small things with a.texture; for walls, trees and grass make tiles once: tex.tile("T_Bark", tex.like("bark", kind="oak")).
+Leaves and grass lie along their picture, one leaf a metre: tex.tile("T_Leaves", tex.like("leaf"), size=256, metres=1).
+done(lods="auto") grows it again with less on it for far away: a tree keeps its shape. collide="hull" leaves leaves out.
+```
+tex.tile("T_Bark", tex.like("bark"), size=512)
+oak = Asset("SM_Oak")
+oak.add(world.tree("oak", height=9, seed=3))
+oak.done(collide="convex", lods="auto")
+gate = Asset("SM_Gate")
+gate.add(world.wall("rubble", length=3, height=2.4))
+gate.add(world.arch(2.4, 3), at=(3, 0, 0))
+gate.add(world.wall("rubble", length=3, height=2.4, age=.7, seed=2), at=(5.4, 0, 0))
+gate.done(collide="mesh")
+```
+A valley, trees, painted rocks, a cottage, a ruin: crates/relay-art/recipes/world.star.
+#### no line end
+#### src-mood-26.star
+Air and mood: options of render()/art_render that go with every other one. Orbs, beams, lightning, auras, trails: art_spec("effects").
+mood      a whole look in one word, and anything said besides goes over it: saint (warm backlight, gold halo, embers, cavern)
+          hero (warm rim) forge moonlit crypt battle. Each sets light, haze, motes, background, bloom, vignette, tone, grade.
+haze      .3: hides so much of what is far behind; lamps make shafts in it. {much, color, ahead 0..0.9 (glows towards a
+          lamp behind it), uneven, billows m, reach m, low m, far: True (blue) | colour it turns to far behind what is sharp}.
+          fog: the same lying low; {low: metres till half as thick}
+smoke     "SM_Censer" | "MaterialName" | "bone" | [x, y, z] | {from, off, kind, size, much, color, fire, glow, wind -1..1 or [x, y],
+          time s, seed, solid}, or a list of up to 8. From a name it leaves the top of that thing. size: metres it rises.
+          It goes round the picture's things and figures and spreads under a ceiling; solid=False: through them, a little sooner made.
+          kind: incense (a thread that sways, then folds) smoke steam chimney dust fire torch explosion magic. The last
+          five move by time; fire, torch, explosion and magic give light.
+rays      True | "window" "slats" "leaves" | {from, to, angle, gobo, color, power}: a beam from high behind, cut into shafts.
+          Any {"spot": ...} light takes gobo="window"|"slats"|"leaves"|"rays" too.
+motes     embers sparks dust ash snow | {kind, many, size, glow, blur: each times the usual, 1; color} | a list. Near ones are large and soft; embers and sparks fly up out of a fire in effects=
+halo      True | "double" "rays" | {at: place or bone, r: metres, width: times the usual, color, power, style}: a thin ring of light behind the head.
+background "glow" "clouds" "cavern" "hall" | {mood, color, dark, power, at:[across, down]}: what is far behind, drawn, not modelled.
+light     also hero forge moon crypt: strong light from behind, little from before.
+vignette  0..1.   grade: warm cold gold noir teal | {warm, contrast, colour, shadows, lights, local}  local 0..1: a dark foreground opened, a bright sky held, as an engine's local exposure (.42 under a sky)
+draft     True: 512 px in a second or so, painted at 1024 px where it is not painted yet: to place and colour things by. Then without it.
+A place is kept: smoke from a figure's hand follows it through a clip or a sheet.
+
+Effects for the game, one call, no recipe: art_effect(kind="fire")   # kinds as above
+  A flipbook: T_Fire.png (colour, straight alpha) and beside it _6P _6N (light from right top back; left bottom front:
+  Unreal's six way lighting), _MV (motion vectors), .json (cols, rows, fps, frame size, loop, what to set in Unreal and Godot).
+  frames=64 (always fills its grid) size=2048 (longer side) fps=30 loop speed color fire=[hot, cool] glow thick wind seed
+  sixway=False vectors=False normal=True video=True (a film to look at) out="fx/T_Fire.png".
+
+```
+f = Figure("SK_Saint")
+f.human(masc=.3)
+f.wear("GoldPlate", ["head", "hand"], out=.01)
+c = Asset("SM_Censer")
+c.lathe([(0, 0), (.05, 0), (.1, .09), (.11, .15), (0, .12)], "Gold")
+c.done()
+render("Saint", of=["SK_Saint", {"of": "SM_Censer", "at": [.5, -.3, .8]}], mood="saint", smoke="SM_Censer", size=[720, 1024])
+```
+#### src-near-117.star
+
+material("NearIron", like="iron", color="#2b2a29", rough=.62)
+material("NearRope", like="hemp")
+material("NearBlackPlastic", color="#0e0f10", rough=.34)
+material("NearPaper", color="#b9b3a2", rough=.9)
+material("NearCreamPaper", color="#c9b98f", rough=.7)
+material("NearBrownPaper", color="#8a6238", rough=.9)
+material("NearBlackPaint", color="#191c1b", rough=.72)
+material("NearCreamPaint", color="#d8cfb6", rough=.85)
+material("NearWood", like="wood", color="#5b3d25")
+material("NearRedPaint", color="#7d1712", rough=.42)
+material("NearClay", color="#8a4a30", rough=.8)
+material("NearDirt", color="#241c14", rough=.92)
+g = Asset("SM_NearGround")
+g.add(solid.box((1, 1, 1)), "G")
+luck = [.13, .71, .42, .93, .27, .58, .06, .84, .36, .65, .19, .77, .49, .02, .88, .31]
+def l(i, a, b): return a + (b - a) * luck[i % 16]
+def strip(k):
+    a = Asset("SM_NearKerb%d_NAME" % k)
+    cut = l(k, -.12, .12)
+    for i, (x, w) in enumerate([((cut - .5) / 2, .5 + cut), ((cut + .5) / 2, .5 - cut)]):
+        a.add(solid.box((w - .012, .165, .26), at=(x, .085 + l(k * 3 + i, -.006, .006), -.13 + l(k + i * 5, .083, .1)), bev=.022, seg=3), "NearKerb")
+    y = .18
+    for i in range(3):
+        d = [.36, .30, .34][i] * WALK
+        s = l(k * 5 + i, -.2, .2)
+        for j, (x, w) in enumerate([((s - .5) / 2, .5 + s), ((s + .5) / 2, .5 - s)]):
+            a.add(solid.box((w - .010, d - .010, .2), at=(x, y + d / 2, -.1 + l(k * 7 + i * 3 + j, .066, .078)), bev=.009, seg=2), "NearKerb")
+        y += d
+    for i in range(2):
+        s = l(k * 11 + i, -.15, .15)
+        for j, (x, w) in enumerate([((s - .5) / 2, .5 + s), ((s + .5) / 2, .5 - s)]):
+            a.add(solid.box((w - .014, .148, .2), at=(x, -.085 - i * .16, -.1 + l(k * 2 + i + j * 3, .012, .022) + i * .012), bev=.012, seg=2), "NearKerb")
+    # The joint of wall and pavement is no line: silt has washed into it, and what was dropped lies there.
+    y = .18 + WALK
+    silt = solid.box((1.04, .30, .12), at=(0, 0, 0)).dense(.045).rough(.030, .19, seed=k + 20).move(rot=(38, 0, 0)).move(at=(0, y + .045, -.028 + l(k, -.012, .012)))
+    a.add(silt, "NearDirt")
+    a.add(solid.box((1.0, .5, .1), at=(0, y + .24, -.05)), "NearKerb")
+    for i in range(7):
+        s = l(k * 3 + i, .018, .05)
+        a.add(solid.box((s, s * .7, s * .55), bev=s * .16).rough(s * .12, s * .8, seed=i).move(rot=(l(i, 0, 90), l(i + 3, 0, 60), 50 * i)).move(at=(l(k * 7 + i * 5, -.48, .48), y - l(k + i * 3, .02, .15), .078)), "NearKerb")
+    if k % 2: a.add(solid.box((.10, .07, .002)).move(rot=(6, 3, 33 * k)).move(at=(l(k * 9, -.35, .35), y - .13, .088)), "NearPaper")
+    if k == 1:
+        for i in range(6): a.add(solid.box((.026, .27, .03), at=(-.17 + i * .068, -.165, .028), bev=.004), "NearIron")
+        for y in (-.31, -.02): a.add(solid.box((.42, .03, .034), at=(0, y, .028), bev=.004), "NearIron")
+    a.done(collide="none")
+    return a
+kerbs = [strip(k) for k in range(1, 6)]
+def rope(k, high, sag):
+    a = Asset("SM_NearRope%d_NAME" % k)
+    a.add(solid.box((.16, .11, .1), at=(0, 0, -.035), bev=.012, seg=2), "NearKerb")
+    at = lambda t, s=1: (.25 * t * (k - 1.5), t * (WIDE / 2 + .15), high - sag * s * (1 - t * t))
+    a.add(solid.tube([at(i / 12. - 1) for i in range(25)], .011, seg=6), "NearRope")
+    if k == 1: a.add(solid.tube([at(i / 12. - 1, 1.7) for i in range(25)], .007, seg=6), "NearRope")
+    a.done(collide="none")
+    return a
+ropes = [rope(1, 5.4, .42), rope(2, 6.3, .30)]
+left = [Asset("SM_NearGoods%d_NAME" % k) for k in (1, 2)]
+for k in (0, 1):
+    left[k].add(world.goods([1.3, 1.9][k], seed=31 + k))
+    left[k].done(collide="none")
+def close(line, most):
+    out = [line[0]]
+    for i in range(1, len(line)):
+        (p, q), (r, s) = line[i - 1], line[i]
+        n = max(1, int(math.sqrt((r - p) * (r - p) + (s - q) * (s - q)) / most + .9))
+        out += [(p + (r - p) * j / n, q + (s - q) * j / n) for j in range(1, n + 1)]
+    return out
+def bin(a, x, y, turn, k):
+    r, h = l(k, .23, .27), l(k + 3, .60, .70)
+    ribs = []
+    for i in range(3):
+        z = h * (.26 + .24 * i)
+        ribs += [(r * (.90 + .04 * i), z - .028), (r * (.90 + .04 * i) + .011, z - .014), (r * (.90 + .04 * i) + .011, z + .014), (r * (.905 + .04 * i), z + .028)]
+    # Sheet that has been thrown about: knocked in here and there, and bent at its foot.
+    body = solid.lathe(close([(0, .02), (r * .84, .02), (r * .86, 0), (r * .89, .012), (r * .885, .05)] + ribs + [(r * 1.02, h - .012), (r * 1.06, h - .008), (r * 1.06, h + .008), (r * 1.0, h + .01), (0, h + .008)], .035), seg=56)
+    a.add(body.rough(.016, .21, seed=k).move(at=(x, y, 0), rot=(0, 0, turn)), "NearZinc")
+    lid = solid.lathe(close([(0, 0), (r * 1.11, 0), (r * 1.12, -.04), (r * 1.145, -.038), (r * 1.13, .010), (r * .98, .022), (r * .80, .052), (r * .74, .050), (r * .3, .074), (0, .076)], .04), seg=56).rough(.010, .17, seed=k + 9)
+    grip = solid.tube([(-.075, 0, .058), (-.066, 0, .098), (-.04, 0, .112), (.04, 0, .112), (.066, 0, .098), (.075, 0, .058)], .008, seg=8)
+    for o in (lid, grip): a.add(o.move(at=(x + l(k + 7, -.03, .03), y, h + .034), rot=(l(k + 5, -9, 9), l(k + 6, -9, 9), turn)), "NearZinc")
+    for s in (-1, 1):
+        a.add(solid.tube([(s * r * 1.02, -.07, h * .84), (s * (r * 1.02 + .035), -.066, h * .79), (s * (r * 1.02 + .045), 0, h * .775), (s * (r * 1.02 + .035), .066, h * .79), (s * r * 1.02, .07, h * .84)], .007, seg=8).move(at=(x, y, 0), rot=(0, 0, turn)), "NearIron")
+        for t in (-.07, .07): a.add(solid.box((.012, .036, .05), at=(s * r * 1.012, t, h * .85), bev=.003).move(at=(x, y, 0), rot=(0, 0, turn)), "NearZinc")
+def sack(a, x, y, k):
+    a.add(world.prop("sack", size=(l(k, .46, .56), l(k + 1, .42, .50), l(k + 2, .56, .70)), seed=40 + k), at=(x, y, 0), rot=(0, 0, 70 * k), mats={"Sack": "NearBlackPlastic", "Rope": "NearBlackPlastic"})
+def flat(a, x, y, w, d, turn, k, mat, z=.012):
+    a.add(solid.box((w, d, .003)).move(at=(x, y, z + .001 * k), rot=(l(k, -1.5, 1.5), l(k + 1, -1.5, 1.5), turn)), mat)
+stuff = []
+bins = Asset("SM_NearBins1_NAME")
+bin(bins, -.34, .05, 20, 1); bin(bins, .27, 0, 75, 6)
+sack(bins, .84, .06, 2); sack(bins, 1.22, -.10, 5)
+flat(bins, -.1, -.52, .30, .42, 28, 1, "NearPaper"); flat(bins, .7, -.45, .22, .31, -40, 2, "NearPaper")
+stuff.append(bins)
+box = Asset("SM_NearBins2_NAME")
+bin(box, .42, 0, 130, 9)
+box.add(solid.box((.52, .38, .34), at=(-.22, .04, .17), bev=.004).move(rot=(0, 0, 8)), "NearBrownPaper")
+box.add(solid.box((.40, .32, .22), at=(-.20, .06, .455), bev=.004).move(rot=(0, 0, -9)), "NearBrownPaper")
+box.add(solid.box((.05, .385, .345), at=(-.22, .04, .171)).move(rot=(0, 0, 8)), "NearCreamPaper")
+flat(box, -.3, -.42, .62, .44, 17, 0, "NearBrownPaper")
+stuff.append(box)
+for k, word in enumerate(["OPEN", "SOUP 4", "TODAY"]):
+    b = Asset("SM_NearBoard%d_NAME" % (k + 1))
+    for s in (-1, 1):
+        t = 11 * s
+        turn = 0 if s < 0 else 180
+        b.add(solid.box((.56, .022, .92), at=(0, 0, .46), bev=.003).move(at=(0, .21 * s, 0), rot=(t, 0, 0)), "NearBlackPaint")
+        for x in (-.285, .285): b.add(solid.box((.035, .036, 1.0), at=(x, 0, .5), bev=.004).move(at=(0, .21 * s, 0), rot=(t, 0, 0)), "NearWood")
+        for z in (.10, .93): b.add(solid.box((.56, .036, .04), at=(0, 0, z), bev=.004).move(at=(0, .21 * s, 0), rot=(t, 0, 0)), "NearWood")
+        b.add(solid.text(word, size=.45 / len(word), t=.002, font="serif").move(at=(0, -.0125, .62), rot=(90, 0, 0)).move(rot=(0, 0, turn)).move(at=(0, .21 * s, 0), rot=(t, 0, 0)), "NearCreamPaint")
+        for i in range(4): b.add(solid.box((l(k * 4 + i, .18, .38), .002, .012), at=(0, -.0125, .48 - .075 * i)).move(rot=(0, 0, turn)).move(at=(0, .21 * s, 0), rot=(t, 0, 0)), "NearCreamPaint")
+    stuff.append(b)
+tub = Asset("SM_NearTub1_NAME")
+tub.add(world.prop("bucket", size=(.62, .62, .46), seed=51), mats={"Wood": "NearWood", "Iron": "NearIron"})
+tub.add(solid.lathe([(0, .30), (.26, .30), (.27, .36), (.12, .40), (0, .405)], seg=24).dense(.05).rough(.02, .08, seed=3), "NearDirt")
+tub.add(world.plant("fern", height=.62, n=13, seed=52), at=(0, 0, .36), mats={"Leaves": "NearTubFern"})
+tub.add(world.prop("pot", style="jar", size=(.30, .30, .30), seed=53), at=(.52, -.06, 0), mats={"Clay": "NearClay"})
+tub.add(world.plant("flowers", height=.24, width=.46, n=30, seed=54), at=(.52, -.06, .22), mats={"Leaves": "NearHerbs", "Petals": "NearPetals"})
+stuff.append(tub)
+post = Asset("SM_NearPost1_NAME")
+post.add(solid.lathe([(0, 0), (.235, 0), (.235, .13), (.215, .15), (.205, .17), (.205, 1.19), (.225, 1.21), (.25, 1.23), (.25, 1.27), (.23, 1.29), (.19, 1.34), (.10, 1.385), (0, 1.395)], seg=56), "NearRedPaint")
+post.add(solid.box((.20, .03, .012), at=(0, -.212, 1.125), bev=.003), "NearIron")
+post.add(solid.box((.17, .02, .034), at=(0, -.206, 1.10), bev=.003), "NearBlackPaint")
+post.add(solid.box((.26, .016, .50), at=(0, -.200, .70), bev=.006), "NearRedPaint")
+post.add(solid.box((.12, .010, .17), at=(0, -.210, .82), bev=.002), "NearCreamPaint")
+for i in range(5): post.add(solid.box((l(i, .06, .095), .003, .009), at=(0, -.2165, .875 - i * .026)), "NearBlackPaint")
+for z in (.52, .88): post.add(solid.box((.02, .03, .07), at=(.135, -.196, z), bev=.004), "NearIron")
+post.add(solid.lathe([(0, 0), (.014, 0), (.014, .012), (0, .012)], seg=16).move(at=(-.09, -.207, .70), rot=(90, 0, 0)), "NearIron")
+stuff.append(post)
+seat = Asset("SM_NearSeat1_NAME")
+for i in range(4): seat.add(solid.box((1.5, .085, .028), at=(0, -.12 + i * .105 - .12, .45 - .008 * i), bev=.006, seg=2), "NearWood")
+for i in range(3): seat.add(solid.box((1.5, .024, .085), at=(0, .145 + .028 * i, .56 + i * .115), bev=.006, seg=2).move(), "NearWood")
+for x in (-.62, .62):
+    seat.add(solid.tube([(x, -.30, 0), (x, -.27, .22), (x, -.29, .40), (x, -.20, .425), (x, .06, .415), (x, .13, .46), (x, .215, .84)], .015, seg=8), "NearIron")
+    seat.add(solid.tube([(x, .24, 0), (x, .16, .16), (x, .06, .30), (x, .06, .415)], .015, seg=8), "NearIron")
+    seat.add(solid.tube([(x, -.27, .42), (x, -.31, .58), (x, -.24, .655), (x, .02, .65), (x, .165, .60)], .012, seg=8), "NearIron")
+flat(seat, .3, -.22, .30, .21, 12, 1, "NearPaper", z=.468)
+stuff.append(seat)
+for a in stuff: a.done(collide="none", lods="auto")
+p = world.place(g, eye=(0, 0), look=(0, 1))
+line = [(0, 0), (0, 10)]
+p.row(kerbs, line, every=1, wide=INNER, seed=5)
+p.row(ropes, line, every=11, wide=0, seed=6)
+p.row(left, line, every=13, wide=GOODS, seed=7)
+p.row(stuff, [(0, 5.5), (0, 10)], every=8.5, wide=GOODS, seed=11)
+#### src-near-12.star
+
+g = Asset("SM_NearGround")
+g.add(solid.box((1, 1, 1)), "G")
+def one(name, what, mat=None, mats=None):
+    a = Asset(name)
+    if mat: a.add(what, mat)
+    elif mats: a.add(what, mats=mats)
+    else: a.add(what)
+    a.done(collide="none", lods="auto")
+    return a
+p = world.place(g, eye=(0, 0), look=(0, 1))
+#### src-near-164.star
+f = Figure('A')
+f.human(tris=8000)
+f.groom('crop', thick=.1)
+{plates}f.done()
+#### src-near-311.star
+
+material("NearClock", glow="#ffdf9e", power=6)
+material("NearSlate", color="#2f343b", rough=.55)
+g = Asset("SM_NearTownGate_NAME")
+g.add(world.wall("ashlar", length=LONG, height=7.2, thick=2.6, door=(LONG / 2, 3.8, 5.4), arch=True, age=.28, seed=3), at=(-LONG / 2, 0, 0))
+g.add(world.wall("ashlar", length=5.6, height=5.2, thick=.7, age=.25, seed=4), at=(-2.8, -1.3, 7.1))
+for k in (-1, 1): g.add(world.wall("ashlar", length=4.8, height=5.2, thick=.7, age=.25, seed=6 + k), at=(2.45 * k, -.95 if k > 0 else 3.85, 7.1), rot=(0, 0, 90 * k))
+g.add(world.roof("slate", length=4.4, span=6.3, height=4.3, seed=5).move(rot=(0, 0, 90)), at=(0, -1.55, 12.2), mats={"Slate": "NearSlate"})
+g.add(world.wall("ashlar", length=5.2, height=.3, thick=.5, gable=3.75, seed=8), at=(-2.6, -1.3, 12.2))
+g.add(world.wall("plaster", length=5.2, height=.3, thick=.4, gable=3.75, seed=9), at=(-2.6, 3.0, 12.2))
+for z, o in ((7.05, .22), (12.0, .20)): g.add(solid.box((5.6 + 2 * o, 5.7 + 2 * o, .28), at=(0, 1.15, z), bev=.05), "Stone")
+for k in (-1, 1):
+    g.add(solid.box((LONG / 2 - 2.9, 3.0, .22), at=(k * (LONG / 4 + 1.45), 0, 7.24), bev=.04), "Stone")
+    for i in range(int((LONG / 2 - 2.9) / 1.25)): g.add(solid.box((.72, .5, .85), at=(k * (3.4 + 1.25 * i), -1.2, 7.7), bev=.05, seg=2), "Stone")
+g.add(solid.lathe([(0, 0), (1.05, 0), (1.05, .05), (0, .05)], seg=48).move(at=(0, -1.70, 10.4), rot=(90, 0, 0)), "NearClock")
+g.add(solid.lathe([(1.02, 0), (1.22, 0), (1.22, .12), (1.02, .12)], seg=48).move(at=(0, -1.66, 10.4), rot=(90, 0, 0)), "Iron")
+for a, l in ((62, .55), (-30, .82)): g.add(solid.box((.07, .03, l), at=(0, 0, l / 2 - .1)).move(rot=(0, a, 0)).move(at=(0, -1.79, 10.4)), "Iron")
+for k in range(12): g.add(solid.box((.05, .03, .16), at=(0, 0, .88)).move(rot=(0, 30 * k, 0)).move(at=(0, -1.78, 10.4)), "Iron")
+for k in (-1, 1): g.add(world.prop("lamp", seed=9), at=(k * 2.9, -2.2, 0))
+g.add(solid.ball(.10), "NearClock", at=(0, .2, 4.6))
+g.done(collide="box", lods="auto")
+p = world.place(g, eye=(0, 0), look=(0, 1))
+#### src-near-432.star
+a = Asset("SM_NearHorizon")
+a.add(world.terrain({wide}, {}, "hills", seed={}, res=257, tris=30000, pads=[(0, 0, {}, {})]), "{mat}")
+a.done(collide="none")
+#### src-near-456.star
+a = Asset("{name}")
+a.add(world.wall("rubble", length={}, height={deep}, thick={}, seed=7).solid("Stone").move(at=(0.03, {}, {})), "{mat}")
+a.done(lods="auto")
+#### src-near-478.star
+a = Asset("SM_NearRun")
+a.add(world.water(world.stairs("stone", height={z}, width={x}, run={y}, steps={n}), width={w}, at={at}, low={}, seed=5))
+a.done(collide="none")
+#### src-near-529.star
+a = Asset("SM_NearHorizon")
+a.add(world.terrain({wide}, {}, "mountains", seed={}, res=513, tris=90000, plan=[{}]), "{mat}")
+a.done(collide="none")
+#### src-near-537.star
+
+a = Asset("SM_NearBeyond_NAME")
+a.add(world.ruin(world.kit([world.wall("ashlar", length=5.4, height=5.2, thick=1.1, door=(2.7, 2.3, 4.0), arch=True, age=.7, seed=13).move(at=(-2.7, 0, 0))]
+    + [world.column("doric", height=h, width=.75).move(at=(x, y, 0)) for x, y, h in ((-4.6, -2.2, 4.4), (4.4, -2.6, 4.4), (-4.9, -5.6, 4.4), (4.8, -5.8, 4.4))]), gone=.22, seed=6, sunk=.25))
+a.done(collide="mesh", lods="auto")
+#### src-near-96.star
+
+g = Asset("SM_NearGround")
+g.add(solid.box((1, 1, 1)), "G")
+def one(name, what, mat=None):
+    a = Asset(name)
+    if mat: a.add(what, mat)
+    else: a.add(what)
+    a.done(collide="none", lods="auto")
+    return a
+blocks = [one("SM_NearBlock%d_NAME" % k, solid.box(s, bev=.035, seg=2).dense(.09).rough(.035, .22, seed=k), "STONE") for k, s in [(1, (.72, .44, .36)), (2, (.46, .40, .30))]]
+crumbs = [one("SM_NearCrumb%d_NAME" % k, world.rock(s, "slab" if k == 1 else "boulder", seed=60 + k), "STONE" if k == 1 else "NearPebble") for k, s in [(1, (.24, .19, .08)), (2, (.13, .09, .065))]]
+moss = one("SM_NearMoss", world.plant("moss", seed=61), "NearMoss")
+bank = one("SM_NearBank_NAME", solid.lathe([(1.0, -.22), (.93, -.05), (.80, .012), (.62, .05), (.42, .085), (.2, .11), (0, .118)], seg=36).dense(.07).rough(.03, .22, seed=8), "LAND")
+p = world.place(g, eye=(0, 0), look=(0, 1))
+p.strew({blocks[0]: 1, blocks[1]: 1.4}, per_m2=.32, slope=(0, 40), clump=.7, patch=3.5, keep=.5, scale=(.6, 1.5), tumble=True, sink=.11, tint=.12, seed=62)
+p.strew({crumbs[0]: 1, crumbs[1]: 2}, per_m2=6, slope=(0, 45), clump=.65, patch=1.8, scale=(.25, 1.2), sink=.032, tilt=1, tint=.2, seed=63)
+p.strew({moss: 1, bank: 1.6}, per_m2=2.8, slope=(0, 45), clump=.25, patch=1.5, scale=(.45, 1.15), tint=.05, tilt=1, seed=64)
+#### src-plates-94.star
+f = Figure('A')
+f.human(tris=8000)
+f.armor(['pauldron', 'poleyn'], 'Steel')
+f.done()
+#### src-shelf-336.star
+a = Asset('SM_A')
+a.add(world.rock(1.2, 'crag', seed=3), 'Rock')
+a.done()
+tex.cover('Rock', 'mossy cliff', size=256)
+#### src-spec-141.star
+A Figure is a mesh on bones with its clips. It faces -Y, +Z up, its left is +X, feet on z = 0.
+f = Figure("SK_Guard")
+f.skeleton("biped"|"giant"|"quadruped", height=1.8, legs=1, arms=1, width=1, head=1, neck=1, length=1, fingers=True, tail=0)
+  legs, arms, width ... are shares of the usual. Biped bones are Unreal's: root pelvis spine_01..05 neck_01 neck_02 head
+  clavicle_l upperarm_l lowerarm_l hand_l thumb|index|middle|ring|pinky_01..03_l thigh_l calf_l foot_l ball_l, and _r.
+  Quadruped: root pelvis spine_01..03 neck_01 neck_02 head jaw scapula_l foreleg_upper_l foreleg_lower_l forefoot_l
+  foretoe_l thigh_l calf_l foot_l ball_l tail_01... (art_rig with tree=true gives every bone's place)
+f.bone(name, parent, at, rot)      any bone: doors, levers, lids, ears; the first is the root, at the origin. at is from the origin too; "arm+0,0,.3" is from a bone
+f.socket("grip_r", "hand_r", at=(x, y, z) from the bone, rot)   where a game hangs things
+f.base("art/in/body.glb", drop=["Hat"], clips=True, turn=0, scale=1)   start from a .glb or .fbx instead of a skeleton
+A place is a point, a bone's name, or a bone and how far from it as the body stands: "head+0,-0.1,0.05" goes and turns with the bone.
+  In clips, pictures and effects "middle_01_l^0,0,.15" is that far off in the world's axes however the hand turns: over an open palm.
+
+A person ready made, skeleton and skin; then dress, paint and move it:
+f.human(kind="human", height, masc=.5, muscle=.5, weight=.5, age=30, legs, arms, shoulders, hips, head, neck, hands, feet,
+  face="", seed=0, tris=40000, brows=True)     kind: human child elf dwarf goblin orc ogre troll giant toon, each with its own usual
+  masc muscle weight 0 to 1 (0 a woman's frame, 1 a man's), age in years, legs to feet shares of the usual.
+  tris is all of it with eyes, teeth, brows and lashes, 4000 at least; the hair of its head has its own.
+  face: a few words, "old, very gaunt, broken nose": young middle-aged old, soft round gaunt broad narrow bony strong noble rugged delicate stern tired,
+  square jaw, weak chin, high cheekbones, heavy brow, big hooked snub flat nose, hooded deep-set wide-set eyes, full thin lips,
+  african east asian south asian middle eastern european polynesian native american. slightly, rather, very before any.
+  seed=1, 2, 3 ...: somebody else each time, words and sliders on top.
+  Or sliders -1 to 1, {"words": "old", "nose_long": .3}: skull forehead brow eye_size eye_open eye_wide eye_tilt eye_deep lids nose_long nose_wide nose_bridge
+  nose_tip cheekbones cheeks mouth_wide lips mouth_out jaw_wide jaw_long chin ears ears_out ears_point
+  eye_fold (no crease in the lid) nose_bend face_wide profile (1 comes forward in the middle, -1 at brow and chin) uneven (0 as people are, -1 both sides alike)
+  skull_long crown temples brow_high jaw_angle (1 low and square) chin_wide chin_long nose_root nose_ridge nose_ball nostrils lip_upper mouth_curve philtrum
+  Materials Skin (body) Head Eye Teeth Mouth Hair; tex.body(f) paints them all, art_spec("textures").
+  cap() and egg() melt more into it (both=True, or at x = 0): horns, a tail, a hump.
+  weight goes on past 1 to 2: flesh that hangs. f.fat(at="all", much=1, sag=.5, folds, wide, drop) lays it where you say, in rolls with
+  creases under them: belly waist chest back chins jowls neck hump shoulders arms forearms seat hips thighs knees ankles cheeks brow,
+  a list of them, or one lobe at "spine_04:.5@140" (wide and drop in metres). much 0 to 2, folds: how many rolls. Its arms keep off it in clips.
+f.skin(age=62)     what a skin has on it, painted by texture(): human() has pores, lines and veins of its age unasked; pores wrinkles
+  veins (1 is usual) turn them. More: f.skin("warts", at="back", much=.5), or a list of kinds (stain() too). Many over a place: freckles moles spots warts pits
+  boils sores bumps blotches pale bruises wrinkles veins sag stretchmarks cords pores. One at a place: scar cut stitches (long=.07,
+  turn=degrees from across), drawn (skin pulled tight round a hole size= wide). size, reach, long in metres. at: a word (hands knees brow
+  cheeks neck back belly ... all) or "bone:share@degrees" with reach=. Any body does: on a file's, on=["its skin material"].
+f.stain("blood", at=["face", "chest"], much=.6)     what lies on it, skin and clothes, one call over another: blood spatter runs smear soaked
+  wet sweat mud grime dust; dead: the skin itself grey, marbled and waxy. Places as skin()'s, reach= round one on a bone. dry=.35 from 0 fresh
+  to 1, turn: the way it flew or was wiped, degrees from up; size 1; color= is any other liquid; on=["Shirt"] these materials alone. At a
+  maw()'s place it is round its rim.
+f.ink("skull", at="spine_05:.4@25", size=.13)     a drawing laid on the skin at a place, going with it. sun moon star eye skull serpent blades
+  spiral wings flames tree cross; round the limb, size= its height: rings band zigzag wave thorns knot; an SVG path ("M0 0L..." filled), or
+  text="...", font="serif" sans runes; round=True takes any of them round. kind="tattoo", or "brand" (raised scar), "paint". Face paint, by
+  its features, no at=: half eyes stripes tears hand brow bone. turn= degrees as a clock's hand, color, much, worn=.25 (0 fresh 1 old),
+  glow=, both=True, on="Shirt" on that instead. Fine lines want size=4096
+Bodies that are no men (two whole ones: recipes/flesh.star): f.human(without=["head", "arms"]), or without="trunk": legs alone, spine_01 to 03 kept to hold what cap() and egg()
+  put on them. On any skin, sewn into it or rising from it, painted by themselves (or name the material in texture(): Flesh Fang Eyeball Horn Bone):
+  f.maw("spine_03:.35@0", teeth=26)   a mouth cut there with lip, gums, throat; as wide high deep as fits, or metres; a slit by high=,
+    turn=90 stands it up; long bend uneven missing rows=1 are its teeth, tongue=metres, drawn=.6 how creased the skin round it is
+  f.eye("spine_03:.9@70", size=.05, open=.75, sunk=.35, both=False)     with lids
+  f.horn("temples", "horn", long, thick, bend=75, turn=0, lean, both=True)     horn spike claw tusk thorn; at brow temples crown (a pair), hands or feet (one
+    on every finger or toe), or a place; bend 300 is a ring; turn: where it curves to, 0 up 180 down; to="spine_05:.5@180", many=9 a row
+  f.crust(["shoulders", "forearms", "brow"], much=.5, spikes=.3)     cracked bone growing out of the skin and running out into it, each plate stiff
+    as it bends; places as skin()'s, reach=.1 round one on a bone. "plates", "scutes" (small, close) or "knobs"; size across one, thick, long
+    (the longest spike), color. From size=2048 on it is seen as it should
+f.hair("short", "#4a3020", beard=.6)     thousands of strands, and light strips of them for a game: art_spec("hair") has 22 cuts,
+  curls, wind, brows, lashes, beards, stubble, fur. Every person has brows and lashes.
+f.beast(kind, height, bulk=.5, muscle=.5, age=.4, legs, neck, head, muzzle, ears, tail, claws, fur, horns, wings, hair="strands", tris=36000, seed=1)
+  an animal or a monster ready made, in place of skeleton() and muscles: wolf dog cat (a great one) lion horse deer boar bear rat dragon; on two legs raptor wyvern. height: at the withers, in metres.
+  bulk muscle age 0 to 1 (age 0 a young one); the rest shares of the kind's usual, 0 leaves out claws, fur, horns, wings.
+  Bones as the quadruped's, with ear_l; a dragon's wing_01_l wing_02_l and fingers wing_a1_l .. wing_d2_l. Every gait of walk() works
+  on it, and idle look strike("bite", "pounce", "claw") hurt fall gesture("roar", "howl", "sit", "lie", "sniff", "shake_off"); wings lie folded in them. Materials Skin Head Mouth Eye Teeth, and what it has of Claw Hoof Horn Membrane Whisker Fur (long coat) Hair
+  (mane, tail); tex.body(f) paints them all, and once painted its coat grows as strands coloured
+  as the paint, strips along them in a game where it is long (at most 50000 triangles, tris= says fewer), in the skin's own picture where it is short: f.groom("fur", length=, thick=, tris=) says how; f.groom("mane") the mane and tail alone. hair="solid" keeps locks of mesh. f.face("snarl"): blink jaw_open snarl ears_back sniff, blink_l. cap() and egg() melt more into it.
+f.face("smile")     ready on it, no pulls: blink smile frown jaw_open pucker brow_up brow_down squint sneer; blink_l smile_r ...
+f.twist(count=1, bend=True, fingers=False)     on any body with arms or legs: bones that keep them in shape, moved by the others in each clip.
+  count in every forearm, upper arm and thigh share out its roll (lowerarm_twist_01_l); bend adds one at each elbow, knee,
+  wrist, shoulder and hip (calf_half_l). 16 bones, or 22 with count=2. fingers=True: 24 more, at the knuckles (index_02_half_l), and a fist
+  seen near is round. Say it again on a base() that came with them.
+```
+p = Figure("SK_Ranger")
+p.human(masc=.2, muscle=.6, face={"nose_long": .3, "jaw_wide": -.2}, tris=16000)
+p.hair("ponytail")
+p.face("blink")
+p.twist()
+p.shoes("ankle", "Boot")
+p.done(lods=[.4])
+p.clip("Walk", loop=True).walk(1.4)
+```
+
+Skin grown over muscles that melt together; both=True adds the mirrored one, so make the left side only:
+f.cap(a, b, r, r2=r, bone, melt=.02, mat="Skin", hollow=False, both=False)    a bar from place to place
+f.egg(at, r or (x, y, z), rot, bone, melt, mat, hollow, both)     hollow=True melts it out of the body (eyes, a mouth)
+  melt: how far round they run into each other; small for fingers (.006), large for hips (.05). A muscle moves with
+  bone=, or the bone it starts from, so give a back several. Reach past a joint a little; thin gaps between parts melt shut.
+f.grow(cell, soft=1, tris=14000)
+Weights are automatic, sum to one, four bones at most a point.
+f.add(solid, mat, at, rot, bone, both)     worn or held. at="grip_r": it rides that bone, made at the origin and set
+  there, turned as the socket is, just as a game would hang it. At a point:
+  it moves as the skin under it does (bone="body"); bone="hand_r" fixes it to one; bone="auto" takes the nearest bones
+  Mounted on what is worn: at="spine_04:.5@0" (a bone, :how far along it, @degrees round it: 0 front, 90 outside, 180 behind)
+  puts it on the outermost there, its z out of the surface and its y up; bend=True bends it to the surface, sink= sets it in.
+  hide=True on a closed solid held by a bone (a helmet): the head and clothes inside it are left out.
+  A medallion, a gem, a buckle, a badge: no offsets to guess. f.chain(at="spine_04@0") hangs from there too.
+f.wear(mat, bones, out=.008, soft=2, hide=True)     clothes cut from the body's own skin with its weights. "upperarm" is
+  both sides, "spine" the whole back, "calf:0.75" the first three quarters. For bodies of one skin, not dressed imports.
+  Named Mail it ends in a row of rings (rings=False: not; under a whole suit of plates: only when rings=True).
+  Quick and close as skin; for folds and looser cut, and on any body: f.add(cloth.wear("shirt", on=f), mat), art_spec("cloth")
+f.hat(kind, mat, trim=, tall, brim, band, tilt, lean, swags=0, beads=, points, gems, gem=, front=, sides=, mats=)   made on this head: toque fez top brimmed
+  witch beret beanie cap boater, of metal crown circlet; kerchief, tied behind. trim: its band, cords and edges; swags=6: strings of beads round it; front= and sides= kits:
+  f.hat("toque", "Satin", trim="Red", beads="Gold", swags=6, front=forge.ornament("crest", size=.12), sides=forge.tassel(), mats={"Metal": "Bronze"})
+f.shoes(kind, mat, trim, high, sole, heel, shape, platform, toe, long, loose, slouch, cuff, laces, straps, cap, lugs, stitch, mats={}, tuck, lift, hide, fine)
+  a pair made on its own feet, sole and all: ankle riding combat shoe turnshoe sandal, and high-heeled pump bootie dress_boot
+  thigh_boot wedge heeled_sandal (narrow straps over the toes and round the ankle, the foot bare; straps=2: over the toes alone;
+  high=.7, straps=6: up the leg). Every word has its kind's usual. high: up the leg, 0 the ankle, 1 the knee, 1.5 half the thigh;
+  toe: round almond pointed square; slouch 0 to 1; sole, heel, platform, cuff, loose, long in metres; shape, of a high heel:
+  block stacked stiletto cone wedge; mats={"sole", "heel", "lining", "lace", "metal", "thread"}
+  A heel more than 3.4 cm over sole and platform stands the foot up in any closed kind, and every clip made here walks so.
+  The body is raised onto its soles; the floor stays z = 0. Give the height by heel=, never by turning foot bones.
+  Trousers go into what is high and over what is low, added before or after, or say tuck=. Never wear() for footwear: that is a foot with toes, painted.
+f.gloves(kind, mat, trim, cuff, flare, thick, fingers, straps, pads, stitch, mats={}, tuck, hide, fine)
+  a pair on its hands: fitted fingerless work gauntlet mitten. cuff: up the arm in metres; fingers: share of them it covers.
+  Say it before f.grip: hands close by the glove.
+f.weights("art/in/body.glb")     weights copied from another body for what is added with no bone
+f.face("blink", [(place, reach, (x, y, z)), ...], both)     a face shape: skin round a place pulled along
+f.done(ao=.1, sharp=60, lods=[.4], tris=120000)   tris= at most so many for all of it, what it wears too (120000 for a person in clothes, unless said). done() alone gives lods=[.5, .2]; lods=[] none.
+  With a texture(), armour and kits come out light and their fine shape is in the pictures; full=True keeps all of it
+```
+f = Figure("SK_Guard")
+f.skeleton("biped", height=1.8, fingers=False)
+f.socket("grip_r", "hand_r", at=(-.05, -.02, -.07), rot=(90, 0, 0))
+for a, b, r, r2 in [("pelvis", "spine_02", .13, .125), ("spine_02", "spine_04", .125, .14), ("spine_04", "spine_05", .14, .14), ("neck_01", "head", .06, .055)]:
+    f.cap(a, b, r, r2, melt=.05)
+f.egg("head+0,-.01,.1", (.08, .1, .12), melt=.03)
+for a, b, r, r2 in [("clavicle_l", "upperarm_l", .06, .06), ("upperarm_l", "lowerarm_l", .05, .04), ("lowerarm_l", "hand_l", .042, .03),
+                    ("thigh_l", "calf_l", .085, .055), ("calf_l", "foot_l", .055, .036), ("foot_l+0,.02,-.05", "ball_l+0,-.05,.01", .035, .028)]:
+    f.cap(a, b, r, r2, both=True, melt=.03)
+f.egg("hand_l+.04,0,-.04", (.025, .045, .06), rot=(0, -45, 0), both=True)
+f.grow(tris=9000)
+f.wear("Wool", ["spine_02", "spine_03", "spine_04", "spine_05", "clavicle", "upperarm"])
+f.wear("Denim", ["pelvis", "spine_01", "thigh", "calf:0.8"], out=.006)
+f.add(solid.box((.03, .006, .7), at=(0, 0, .37), bev=.002), "Steel", at="grip_r")
+f.done(lods=[.4])
+w = f.clip("Walk", loop=True)
+w.walk(1.4)
+```
+art_build checks it with its clips; art_film(rest=true) shows it standing, paint="weights" what moves with what.
+art_export writes SK_Guard.glb with bones, weights, clips and face shapes. art_convert turns an .fbx into a .glb.
+#### no line end
+#### src-spec-282.star
+Plates that fit the body they are made on, and ornament that fits what it is drawn on. Order matters: body, then
+what is worn under, then armour, then cloth over it (cloth.tabard(.8, on=f) falls on the plates).
+```
+f = Figure("SK_Knight")
+f.human(height=1.8)
+f.wear("Mail", ["spine", "pelvis", "clavicle", "upperarm", "lowerarm", "neck", "thigh", "calf"], out=.004)
+f.armor("full", "Plate", trim="Gold")
+f.helmet("armet", "Plate", trim="Gold")
+f.texture(tex.body(f) | {"Mail": tex.like("mail"), "Strap": tex.like("leather"), "Gold": tex.like("gold"),
+  "Plate": tex.like("steel").add(tex.engrave(border=["line", "beads"], size=.08, line=.0035))}, size=2048)
+f.done(tris=120000)
+```
+f.armor(pieces, mat, trim=mat, strap="Strap", without=, thick, rim, out, stiff, keel, flutes, flute, rivets, head, border, step, roped, cusp,
+  straps, under, fine, hide)   sets: full torso arms legs light. Pieces: gorget breastplate backplate plackart faulds belt tasset rerebrace
+  vambrace couter pauldron gauntlet fingers cuisse greave poleyn sabaton helm mask; _l or _r is one side. Trim: rolled edges, rivets, buckles.
+  Of a piece in lames the great one and the outermost have a trimmed edge, the rest a plain one; every=True: all.
+  Lames slide on bones of their own; faulds and tassets hang and lift off the thigh, in every clip, no further than it goes: a finding "plate"
+  names one that stands up by itself or bends, and when. Leather straps with buckles close
+  what is open (straps=False: none); a belt is one all round, its buckle in front. Bare hands and feet get leather gloves and shoes under gauntlets and sabatons (under=False: not).
+f.helmet(kind, mat, trim=, open=0, border, roped, rivets, thick, rim)   on this head: armet (bevor, visor) bascinet (pointed, snouted visor)
+  sallet (tail, half visor) barbute (one piece, open in a T) great. open=40: visor up; c.key(t, "visor", (-40, 0, 0)) turns it in a clip.
+f.plate("breastplate", mat, trim=, keel=.02, ...)   one piece with any word said again
+f.plate("Guard_l", mat, along=["lowerarm_l", "hand_l"], over="lowerarm_l", hold="lowerarm_l", both=True, ...)   one of your own:
+  along: places its line runs through, inside the limb, upper end first: "bone", "bone:0.4" (that far along it), "bone+x,y,z".
+    One place alone is the middle of a ball (a helm), up= its pole. over: bones whose skin it goes over. above: plates under it.
+  hold: a bone, {bone: share}, or (first lame's, last lame's). Lames never bend; each hangs by its own share.
+  face=(x, y, z) the way its middle looks   arc=180 degrees round (360 meets itself)   reach=(0, 1) shares of the line it covers,
+    past 0 or 1 too; on a ball degrees from the pole   out=.008 off the SKIN, not the cloth: over clothes add theirs (f.wear(out=) and thickness)   thick=.0022   rim=.003 rolled edge (0 for none)
+  border=.01 a band along its edges beaten down by step=.0012 (ornament keeps to it)   roped=.35 its rolled edge twisted
+  cusp=.005 a point in the middle of each lame's edge   wing=(taller, broader, out) its outer side fans, as at a knee
+  lames=4, lap=.25 of each under the one above   yoke=.5 the last of them so much of the whole: a collar's, that rests on the shoulders
+  cap=80 its upper end so many degrees of a ball about the first place of its line, under the plate before it (reach from below 0)
+  hang=True on straps from its upper edge: plumb, and up as far as the leg under it needs   straps=2 close its open side   head="rose" rivets
+  outline, middle to side: top=[..] metres higher, low=[..] lower; upper end to lower: wide=[..] shares of arc; round=.012 corners
+  stiff=.6 (0 follows the skin, 1 spans every hollow)   keel=.01 ridge   flutes=7, flute=.003   flare=(upper, lower)   bulge=.02, full=.7 a swell and where
+    down it that is fullest
+  lames=4, lap=.25   rivets=3   holes=[(across -1..1, down 0..1, half, half)]   fine=.018 triangles' sides   hide=True skin under it
+The clip check "poke" names the plate and what came through it. Several plates cross at a joint: more out= on the outer, or lames.
+
+Tailoring: what makes a suit look made.
+f.wear(name, bones, folds=1, fabric="cotton", seams=, crease=, fine=1)   folds: 0 to 3, creases where it bends and hangs, worked out from
+  how far each joint goes, into its normal map. fine=1 cuts its triangles in four once so the broad ones show in its outline too; 0
+  keeps the game's mesh as light as without. fabric as cloth.*: leather creases broad, silk fine.
+  crease=.02 their width, when the fabric's is not wanted. seams=f.seams("princess", "sleeve") hold it: it puckers beside them.
+  pulls=f.line([..], both=True): drawn tight along these, a crease down each from where it is held (an armpit, a clasp) to where it is lost.
+f.panel(name, mat, outline, trim=, layers=1, step=.012, thick=.0025, rim=.004, out=, inset=, both=, stiff=.5)   a raised piece inside a
+  closed line of places, "bone:along@degrees from the front", "!" after one for a sharp corner; layers lays smaller ones on it, step in.
+  Two rings, f.ring("lowerarm_l:.6") + f.ring("lowerarm_l:.9"), are a band all the way round. rim: a rolled edge of trim.
+f.cord(mat, lines, wide=.005, high=, both=)   raised piping: f.seams(..), f.line(..), f.ring(..) or places
+  f.panel("Bodice", "White", ["spine_04@0!", "spine_03:.5@50", "spine_01@52", "pelvis:-.9@0!", "spine_01@-52", "spine_03:.5@-50"],
+    trim="Gold", layers=2)
+Each lies on what was put on before it: after wear(), before what hangs over it. on="Helm": on that solid (held by a bone), not the body.
+
+tex.suit(f, light="#e4dccb", dark="#232327", light_on="usual", thorns=1, ribs=1, studs=1, fade=0, edge=.0012, trim=, like="rubber", wear=.3, seed)
+  a close suit of two tones: light pieces cut into the dark by flowing lines with thorns, the same on both sides, on any human(); painted and in relief.
+  f.wear("Suit", ["neck_01:.6", "spine", "pelvis", "clavicle", "upperarm", "lowerarm", "thigh", "calf:.92"], out=.0015); f.texture(tex.body(f) | {"Suit": tex.suit(f)}, size=4096)
+  light_on: "usual" (chest back forearms legs) "all", names of these, shoulders knees shins thighs hips, or closed lines f.line([..]) of your own
+  ribs= studs= beside the cut, 0 to 2   fade=.05: metres over which the light goes out before hand and foot   trim: a metal cord in the cut
+  like: rubber knit leather scales metal
+
+Ornament. It finds each panel by itself (a plate, a cloth's piece, a flat face), mirrors it left to right, borders it.
+tex.engrave(family="acanthus", how="etched", metal="gold")   layers for .add() on any material. In ranks: the greatest panels get a field with a
+  medallion and two bands, long ones a band down their ridge, small ones a border, and the metal between stays plain.
+  Of armour in lames the great plate and the outermost lame have a border, and one has the medallion; every=True: a border on all.
+  A blade, and all that is long and draws in to one end, has a field by its guard that runs out to a point.
+  family: acanthus sun lily rose knot star moon cross   metal: gold silver bronze brass copper steel iron "#hex"
+  how: etched (its ground sunk and matted, deep=.0003; the drawing stands level with the plate) raised cut (grooves in the metal itself, black in the bottom; metal= lines them)
+    inlaid (flush) pierced (through: the material is a mask)
+tex.engrave(fill="filigree", border=[], centre=None, size=.08, line=.002, wide=.014, gap, round, high=.5, seed, rise=.0006, rough, shade, glow)
+  the same on every panel: what is said here goes over all of it, but on a blade it keeps to the field by the guard, and of line + beads small plates have the line (every=True: all)
+  fill: filigree vine scales lattice rays knot damask flutes plain    centre: sun rose cross star lily eye moon knot
+  border, outside in: line beads rope key wave vine knot leaves chevron lozenge arches runes dots
+  at=(x, y, z), across=.1   one medallion there    along=[points], wide=   a band along a line
+tex.ornament(same, what="mask"|"crest"|"off"|"ground")   the same as a number, for your own layers, glow or sculpt()
+Lines on a body: a suit's seams in gold, a hood's edge, a tattoo. They lie on the material that asks, under what is over it.
+tex.inlay(lines, wide=.0035, metal="gold", rise, sunk=False, double=, rough, shade, glow)   a bead of metal; sunk: a groove
+  "Suit": tex.like("porcelain", dirt=.1, wear=0).add(tex.inlay(f.seams("suit"), wide=.003))
+f.seams(names...)   on both sides: suit bodice sleeves legs head, or centre_front centre_back princess princess_back side yoke
+  bust chevron basque waist belt hips neck collar armhole sleeve forearm elbow cuff wrist thigh stocking knee kneecap shin calf
+  ankle hood face crown ears cheeks brow
+f.line(["spine_05@50", "spine_02@34!", "pelvis+0,0,-.05@10"], both=True)   your own: bone, :how far along it, @degrees round it; "!" a corner
+  (0 front, 90 outside, 180 behind, less than 0 inside)    f.ring("calf_l:.3", tilt=.02, turn=0, both=True)   right round
+  All of them go wherever a line does: tex.line, tex.seam, tex.stitch, tex.engrave(along=). + joins them.
+solid.openwork(across or outline, t, hole=, border=["line"], size, line, tris=48000)   cut right through: a halo, a grille, a crown band
+  halo = solid.openwork(.5, .006, hole=.36, border=["line"], size=.05, line=.003, rot=(90, 0, 0)); f.add(halo, "Gold", at="head+0,.1,.12")
+A line needs two pixels: finer than line=.0035 on a whole body needs size=4096; the build's notes say when it is too fine.
+#### no line end
+#### src-spec-369.star
+c = f.clip(name, seconds, fps=30, loop=False)     with no seconds it is as long as the walk or clip it starts with.
+What is done to a clip is done in the order written, each on what is there so far.
+Turns are degrees from rest about the MODEL's axes (X its left, -Y ahead, +Z up), the same for every bone and rig:
+  +X  the back leans forward; a hanging arm or leg swings BACK (thigh forward -X, knee bends calf +X, elbow -X)
+  +Y  the left arm goes down, the right arm up (arms rest at 45 degrees: 38 hangs the left one, -38 the right)
+  +Z  turns to its own left
+c.key(t, bone, rot, at, ease="smooth", add=False, both=False)     both: mirrored on the other side; at: moved, metres
+c.keys(bone, [(t, rot), (t, rot, "stop")], add, both)     c.pose(t, {bone: rot, ...}, ease, add, both)
+  ease: smooth through, stop (settles), linear, hold, in, out. add=True puts it on top of what the clip does.
+c.face("blink", [(0, 0), (.1, 1), (.2, 0)])
+Blows, idles, jumps, falls, gestures, faces, hands that take things, polish are one line each: art_spec("acting"). Stairs, ladders,
+ledges, swimming, flying: art_spec("moving").
+c.walk(speed, cycles=1, stand, lift, bob, sway, twist, swing, lean, narrow, crouch=0, legs={foot: when}, travel=False)
+  walk or run on two or four legs at metres a second: the rest suits the body. Feet are planned first and never slide.
+  A person's hips drop and turn, the chest goes against them, hands hang half open; from a jog up it leans from the ankles, elbows bent square,
+  fists loose, and flies: more of it all the faster. Nothing has to be said. lift= bob= sway= (metres), twist= swing= lean= (degrees) say otherwise.
+  style="old": how it carries itself, and the same word in idle() and every act (art_spec("acting"), Styles). Two of them mix: .blend("Walk", "Drunk", .5)
+  On the spot for a game that moves the body at that speed; travel=True goes over the ground.
+  turn=60: round a curve, degrees to its left in the whole clip, leaning into it; the game turns it by turn_rate too.
+  path=[(0, -2), (2, -4)]: over the ground through these points. start="Idle", stop="Idle": from and to how that clip begins (True: just standing); a start ends where the plain walk begins.
+  slope=15: up a hill, (0, 15) along its side. over=True: over what scene() holds, feet on it.
+c.turn(90, stand="Idle")   turned on the spot in steps, degrees to its left; the root turns with it
+c.reach(bone, to, pole, start, end, fade=.15, rot | palm="up"|"down"|"in"|"front", fingers= (as the forearm comes), chain)   a hand or foot at a place, or along [(t, place), ...]; the elbow
+  or knee points at pole. A place may be a bone, so a hand can hold a prop. Out of reach is a finding, not a stretch.
+  body=True: where the arm is too short the rest helps (leans, crouches, turns), feet held
+c.aim("head", place, start, end, most=70)     its front turned at a place
+c.plant(["foot_l"], start, end)     held where they are; c.plant() with no bones puts every standing foot down for good
+c.go("kneel")  c.go("stand")     down and up again, one call after another one performance: "kneel" (knees=1: on one), "heels"
+  (back on them), "sit" (on what scene() has behind it, a step or two off at most, or on=.45 high; else the floor), "fours", "crawl" (speed=.5, cycles=2),
+  "belly" (flat along the floor on elbows and knees, speed=.3, cycles=2), "lie" (back=True: on its back), "stand". A clip with
+  loop=True that ends in "crawl" or "belly" is only the crawling, on its spot, as a looped walk is. The weight goes over
+  what carries it first, hands help (hands=False: they hang), a giant takes its time. seconds=, hold= (how long it then stays,
+  breathing), knee="r" (down first, up last), start="Idle". It goes on from a walk that stops: w.walk(1.2, path=[(0, -2)], stop=True); w.go("kneel")
+c.scene({"altar": solid.box(...), "bench": "art/bench.glb"}, floor=0)     what stands round it in this clip, where it stands in the
+  figure's space: reached over, touched, never passed through, seen in art_film and art_render, left out of files. Say it first
+c.touch()     every hand, knee, elbow, seat, back and foot that rests on the floor or the scene put ON it: its skin on the surface,
+  nothing sliding, fingers flat, the body making up the difference. For motion brought in, right after c.use(..., feet=False) and
+  c.clean(). c.touch(["hands"], start=1, end=3) names what rests when: feet knees hands elbows seat back head, or hand_l. After a
+  reach() to a table it lays the palm down
+c.expect("hand_r", near="grip_r", within=.03, start, end)   what the finished clip must keep, checked with its findings;
+  or still=True, above=z, below=z. Moves nothing: a miss is an `expect` finding with how far and when
+c.use("art/in/run.fbx", clip="Run", map={theirs: ours}, feet=True)     another body's clip moved onto this one: turns by
+  bone, its way over the ground by leg length, feet put down where they stood. c.use(clip="Open"): one of its own
+c.clean(jitter=1, pops=True, feet=True, loop, drift=False, thin)   motion capture put right: leaps mended, shaking smoothed but
+  blows kept, the floor found, feet that stand held on it. Clean the take on its own body, or right after c.use(..., feet=False).
+  loop=(.8, 1.4): the best loop so many seconds long cut out, on the spot; drift=True: a wander taken out of a clip that means to
+  stay; thin=.001: keys left out where nothing moves by more than that
+c.layer("Wave", ["clavicle_r"], weight=1, start=0, fade=.2, add=False)     an earlier clip on those bones and below
+c.spring("tail_01", stiff=150, damp=8, heavy=0)     it and what hangs on it follow late: tails, ears, straps
+c.loop(blend=.25)  c.speed(1.5)  c.trim(a, b)  c.reverse()  c.mirror()
+c.root_motion()   the way the pelvis goes is given to the root, for a game that moves by it.  c.in_place() takes it out.
+  turn=True on either: the way the body faces too
+```
+d = Figure("SK_Door")
+d.bone("root")
+d.bone("hinge", "root", at=(-.45, 0, 0))
+d.bone("handle", "hinge", at=(.38, 0, 1))
+d.add(solid.box((.9, .04, 2), at=(0, 0, 1), bev=.003), "Oak", bone="hinge")
+d.add(solid.box((.12, .02, .02), at=(-.05, -.05, 0)).join(solid.cyl(.012, .09, rot=(90, 0, 0))), "Brass", at="handle")
+d.done()
+o = d.clip("Open", 1.2)
+o.keys("handle", [(0, (0, 0, 0)), (.18, (0, 40, 0), "stop"), (.5, (0, 0, 0))])
+o.keys("hinge", [(.2, (0, 0, 0), "stop"), (1.2, (0, 0, 90), "stop")])
+d.clip("Close").use(clip="Open").reverse()
+
+p = Figure("SK_Pal")
+p.human(tris=6000)
+v = p.clip("Wave", 1.4)
+v.keys("upperarm_r", [(0, (0, -38, 0)), (.5, (0, 60, 0)), (.9, (0, 60, 0)), (1.4, (0, -38, 0))])
+v.keys("lowerarm_r", [(0, (0, 0, 0)), (.5, (0, 55, 0)), (.7, (0, 25, 0)), (.9, (0, 55, 0)), (1.4, (0, 0, 0))])
+w = p.clip("WalkWave", loop=True)
+w.walk(1.4, cycles=2)
+w.layer("Wave", ["clavicle_r"], start=.3)
+l = p.clip("Press", 1.2)
+l.pose(0, {"upperarm_l": (0, 38, 0)}, both=True)
+l.reach("hand_r", (-.15, -.4, 1.15), pole=(-.6, .3, .9), start=.2, end=1, fade=.3)
+l.aim("head", (-.15, -.4, 1.15), start=.2, end=1)
+l.plant(["foot_l", "foot_r"])
+s = p.clip("Rest")
+s.scene({"bench": solid.box((1, .4, .5), at=(0, .4, .25))})
+s.go("sit", hold=.5)
+s.go("stand")
+```
+Loop: art_build measures every clip: feet that slide, sink or never stand, joints that jump, stretch or bend backwards,
+hands in the body, hands, knees or a seat in, over or sliding on what they rest on (touch), a loop that does not meet, a reach that fell short. Fix those by their time and bone. Then one
+art_film(path, figure, clip) and look: numbers do not see a stiff or odd pose. It is a strip in clay: frames or times, between=[a, b],
+views=["front", "side"], trails=["hand_r"], follow for clips that travel, paint="weights", out="x.png". Painted and lit: art_render, sheet or video.
+art_rig(path, figure, clip, bones, times) says where bones are; contacts=[{"a": "hand_r", "b": "handle", "within": .02,
+"from": .4, "to": 1}] whether a hand stays on something, `did` what was done, in numbers; its `recorded`, and `credits` of the figure: whose recorded movement it is, to be named in the credits of the game (CC BY 4.0). ground_speed: how fast the game moves the body.
+#### no line end
+#### src-spec-4.star
+relay-art recipes: Starlark (Python syntax, no imports/files/clock). Metres, +Z up. kit.py's API.
+
+a = Asset("SM_Name")                     # one mesh in the game; name starts SM_
+a.box(size, at=(0,0,0), mat="BlackSteel", bev=.0015, seg=2, rot=(0,0,0), grain="x")
+a.span(corner_a, corner_b, mat, bev=.0015)          # a box between two corners
+a.sheet(outer, holes, t, mat, at, rot, bev=.0015, seg=2)  # 2D outline (+holes) in XY, t thick up from z=0
+a.lathe(prof, mat, at, rot, seg=40, rim=(), uv="box"|"wrap", inside=False, sharp=40)  # (r, z) points turned round Z
+  # points where it turns by less than sharp degrees are drawn as a curve, sharper ones stay corners; sharp=0 keeps every point
+a.tube(pts, r, mat, seg=12, bend=0, at, rot, cap=True, closed=False)  # bar through 3D points; r a number or lambda t: ...
+a.loft(loops, mat, cap=(True, True), wear=(), at, rot, m=xf(...))     # skin between equal-length 3D loops
+a.bolt(at, rot=(0,0,0), r=.004, mat="Steel")
+a.hull(size, at, rot)                     # a collision box, for done("boxes")
+a.done(collide="hull"|"boxes"|"mesh", ao=.10, sharp=50)   # finish: normals, AO, wear/dirt/part colour, UCX_
+  # with a texture() what forge makes comes out light, its fine shape in the pictures; full=True keeps every triangle
+  # "mesh": its own shape in convex pieces, doorways open; one "hull" round a room seals it (a check says so)
+Every shape also takes uv="box", uvscale=1.0, wear_all=0.0, offset=True; rot is degrees X then Y then Z.
+Bevelled faces are painted worn (R). Dirt (G) is AO. B is a per-part random value.
+
+Helpers: rr(w, h, r, seg=8, cx=0, cy=0) rounded rect; rect(x1, y1, x2, y2); arc(cx, cy, r, a0, a1, n=8);
+flat(outline, z); xf(at, rot) with .point(p); Rng("seed").random()/uniform/gauss/randint/choice;
+math.pow (there is no **) sin cos tan atan2 sqrt hypot radians degrees floor ceil copysign pi; vec.add sub mul dot cross length norm lerp;
+put(mesh, at, yaw=0, kind="Static", rot=None, **props) places a mesh in the level.
+
+Tools (MCP and `relay-art <cmd>` are the same calls; paths are inside your worktree):
+art_build(recipe, assets?)   builds through the cache; one line per asset: ok, tris, cached, ms, failures
+art_check(path)              the same checks on a recipe or any .glb
+art_query(recipe, q)         numbers instead of pictures, q one of:
+  {"bbox": "SM_X"} {"clearance": ["SM_A", "SM_B"]} {"section": ["SM_X", z]}
+  {"ray": {"from": [x,y,z], "dir": [x,y,z]}} {"at": [x,y,z]} {"height": [x,y]} {"layout": true} {"physics": asset}
+art_where(recipe, point)     which recipe line made the surface nearest a point
+art_view(recipe, asset, overlay="materials"|"wear"|"dirt"|"parts"|"textured", views="sheet"|"front"|"side"|"top"|"solid", size=768)
+art_diff(a, b)               two recipe files: what changed per asset, numbers first; picture=true adds a compare sheet
+art_export(recipe, dir, assets?, engine="unreal"|"godot", accept?)  .glb + manifest.json, all or nothing; godot: whole, nothing to set there
+art_render(path, ...)        a finished picture (icon, sprite sheet, promo) with real light and glass: art_spec("render")
+art_match(path, reference), art_review(path), art_brief, art_snap: is it like the picture, is it done: art_spec("review")
+
+Loop: write recipe -> art_build -> fix failures by their recipe line -> art_query for fit and contact ->
+one art_view to look -> art_export. Errors give file:line:col and the fix; unknown options are errors.
+Never written one? art_spec("start") first: a person and a prop, whole. Topics, each read before that kind of work, with its
+tokens: {topics}.
+#### src-spec-50.star
+A solid is a shape to work on before it joins an asset with a.add(solid, mat). Every call gives a new solid.
+Make: solid.box(size, at, rot, bev=0, seg=2)   solid.cyl(r, h, at, rot, r2=r, seg=32)  along z, centred
+  solid.ball(r or (x, y, z), at, rot, seg=24)   solid.sheet(outer, holes, t)   solid.lathe(prof)   solid.tube(pts, r)
+  solid.loft(loops)   (these as on an Asset, without mat)   solid.mesh(points, tris)
+  solid.surface(lambda u, v: (x, y, z), nu=16, nv=16, close_u=False)   open: give it .thicken(t) before cutting
+  solid.file("art/in/rock.glb", only="Stone")   a .glb or .fbx in the worktree, or the faces of one material of it
+Work: .cut(b, ...) .join(b, ...) .keep(b, ...)   out of it, one body with it, only what both hold
+  .add(b, ...)   beside it, as they are, no cut where they meet: beads, links, ornament; quick for dozens
+  .bevel(r, seg=2, sharp=35, within=[corner, corner])   outward edges, after any cut
+  .thicken(t)   a sheet gets thickness; a closed body gets walls t thick     .smooth(steps=1, sharp=180)
+  .fewer(tris=N) or .fewer(error=metres)     .dense(edge)   split, so that a bend or rough has points to move
+  .bend(90, axis="x", start, end)   along x, up in z     .twist(deg, axis="z")   .taper(k, axis="z")
+  .rough(amount, size, seed=1)   lumps, for what is seen from afar     .move(at, rot, scale)   .mirror("x")
+More: copies, sweeps, rope, chain, bolts, gears, text, panels, melting, wrapping, remeshing, mending: art_spec("modelling")
+  .weather("stone") .worn() .chips() .snap() .drips() .push(field) ...   sculpting: art_spec("sculpt")
+a.add(solid, mat, at, rot, inside="Pine")   inside: the material of the faces a cut made.
+a.ply(w, d, t, mat, bend=lambda x, y: z, k=.3)   pressed plywood with its plies at the edge.
+a.spill("Blood", at=(x, y, z), runs=5, wide=.025, long=1, pool=1, seed=1)   something wet let go there on what the asset has so far: fills the hollow, runs down, pools. "Blood": tex.like("blood")
+a.done(lods="auto")   sparser versions, written as SM_X_LOD1.glb ...; lods=[.5, .2] says how sparse
+a.done(shatter=shatter(8, seed=1, along=None, mat="Fracture"))   also broken into 8 pieces that fit together.
+```
+a = Asset("SM_Crate")
+body = solid.box((.6, .4, .3), at=(0, 0, .15)).cut(solid.box((.54, .34, .3), at=(0, 0, .19)))
+body = body.cut(solid.cyl(.05, 1, at=(0, 0, .2), rot=(0, 90, 0))).bevel(.004)
+a.add(body, "Pine", inside="PineCut")
+a.done(lods=[.5], shatter=shatter(6))
+```
+#### no line end
+#### src-spec-679.star
+Pleats, gathers, ruffles, tiers, puffed sleeves. Not dropped but folded as cut: a third of a second each, no fold through another.
+cloth.skirt(h=.45, on=f)              pleated, from the waist under a band; along="hips" "bust" "thigh:.3" ..: from there
+cloth.frill(along, h=.05, on=f)       a ruffle on a line of the body: "neck" "wrist" "waist" "thigh:.4" (one on each side), or places ["neck_01@0", "spine_01@0"]
+garment.frill("cuff", h=.05)          the same on an edge of a cloth.wear or cloth.skirt: neck cuff hem waist front
+cloth.puff(on=f, to="upperarm:.62")   a puffed sleeve from the armhole to there, gathered at both ends; bulge= how far it stands off, m
+cloth.drape(along, h=.8, on=f, tiers=3)   light cloth hung from a line, its hems cut in points, one tier over the next; to see
+    through it: material("Veil", like="veil", sheer=.55) and leave Veil out of texture()
+cloth.band(along, h=.03, on=f)        a flat strip: a waistband, a strap across the chest ["clavicle_l:.5@0", "spine_03@0", "spine_01@-80"]
+f.strap(along, mat, w=.028, metal="Metal", thread="Thread", buckle=True, turn=, thick=, sewn=True)   a strap drawn tight over all that is worn there, with its
+    buckle, holes, keeper, free end and stitches: "thigh:.3" (both legs) "upperarm_l:.5" "neck" "waist", or places it goes through. turn: degrees from
+    the front to its outer side the buckle is. buckle=False: a choker (along "throat"), a garter. On it: f.add(forge.pouch(), at="thigh_l:.3@90")
+All take:
+  folds   gathered knife box inverted accordion flounce (flat at its seam, wavy at its hem) draped flat
+  full=2  cloth to its line's length   wide=  one fold, m   sewn=  how far down pleats are stitched shut   uneven=0..1
+  flare=  wider by this a metre down   stand=  degrees it stands off its line at first (a ruffle 35, a ruff 90)   out=  m off the body   up=True  goes up
+  cut="straight"|"points"|"scallops", points=8 round, deep=.1   tiers=3, lap=.3   train=.5  longer behind   slant=.3  longer at its left
+  band=.03  a flat band over its seam   head=.01  a gathered edge standing past it   fabric= t= seed= as cloth.* (art_spec("cloth"))
+Put on with f.add(piece, mat); swing=1 for skirts and drapes. Each lies on what was put on before it.
+Sewn on, for any of these and cloth.wear; add each beside its cloth, in its own material:
+  c.row("star4", "hem", size=.03, up=.012)   flat shapes that go over the folds: one for each pleat, else n= or every=
+     star4 petal leaf scale drop disc star diamond heart cross shield chevron .., an outline [(x, y), ..] from -1 to 1,
+     or a solid (a stud, a bead, a tassel): its z out of the cloth, its y up it
+  c.ribbon("hem", w=.012, up=.006)   c.cord("hem", .003) piping   edges: hem band (a skirt's) neck cuff waist front
+```
+f = Figure("SK_Dancer")
+f.human(masc=.1, tris=30000)
+f.add(cloth.wear("shirt", on=f, sleeve=0), "White")
+s = cloth.skirt(.42, on=f)
+f.add(s, "Red", swing=1); f.add(s.row("star4", size=.04, up=.03), "White"); f.add(s.ribbon(w=.006), "White")
+f.add(cloth.puff(on=f), "Satin"); f.add(cloth.frill("upperarm:.62", h=.04, on=f, band=.02), "Red")
+f.done()
+```
+#### no line end
+#### src-spec-79.star
+A prop a player walks up to is a shape, sculpted, then painted. Three lines do it, and no Blender:
+```
+a = Asset("SM_Block")
+a.add(solid.box((1, .5, .5)).weather("stone", age=.6, seed=5), "Stone")
+a.texture({"Stone": tex.like("limestone")}).done()
+```
+The sculpted body has a million triangles. done() keeps it, thins a copy for the game and bakes all of it, colour, normals, shade
+and marks, into that copy's pictures (their size too is chosen: a block of 1 m gets 2048). A few seconds a prop; colours after that are quick.
+
+solid.weather("stone" | "wood" | "metal" | "clay", age=.6, seed=1, scale=1, grain=None)   all that years do, in the right order
+Or piece by piece; every size is metres and suits the body when left out:
+  .worn(r, uneven=.7)          outward edges worn round, here more and there less
+  .chips(n, size)              pieces broken off edges and corners; size: how deep the deepest is
+  .snap(at, way, rough, grain) all past a rough plane at `at` broken off; grain="x": in splinters along x (a plank, a beam)
+  .drips(n=14, r, long=.7, pool=0)   runs down from its top edges, and the puddle it stands in, `pool` wide: wax, slime, tar
+  .tooled(deep, wide)  .pits(size, deep, share=.4)  .cracks(size, deep, share=.4, grain)  .dents(size, deep, share=.35)  .burst(open=95, petals=7, start=.35) a drum blown open from within: lid gone, side torn into strips
+  .push(field, low=, edge=, broken=, run=)   the surface moved out by any tex field, metres; a second field marks where
+  .mark("low", field)          a mark alone. seed= and fine= (metres between points) go with all of them
+Order: cut and join first, worn, chips, snap, drips, then push and pits. A cut after sculpting leaves a sharp new edge.
+Marks: broken (fresh break) edge (rubbed) low (pit, crack, tool mark) run (melted), 0 to 1. Every ready material reads them;
+your own coats do with tex.mark("low").
+
+  cross = tex.stamp((0, 0, .5), .09, "cross", soft=.004)
+  slab.push(-.0045 * cross, low=cross)                                    # carved in, dirt lies in it
+  solid.box((1.7, .17, .045)).weather("wood", grain="x").snap((.6, 0, 0), (1, .2, 0), grain="x")
+  solid.lathe(candle, seg=96).worn(.0015).drips(n=16, r=.004, pool=.02)
+
+Triangles: done(tris=N) for all that is sculpted, .fewer(tris=N) on one solid. Left out: about 40,000, more for what is larger
+than a man, fewer when its shape needs no more. In the hand or in a close shot 40,000 to 60,000; in a room 10,000 to 20,000;
+from afar 2,000, or lods=[.4, .1]. With Unreal's Nanite do not save: tris=200000, no lods.
+Round things that are not sculpted: seg=48 to 96 in close view, 24 in a room. The build says `coarse` (its sides show at the size its pictures are made for), `untouched` and `unbaked`.
+Worked examples (block, altar, candles, sword, bench, iron door, pot): crates/relay-art/recipes/sculpt.star.
+#### no line end
+#### src-start-4.star
+From an empty file to a picture. Copy one, build it, then change a line at a time: what did not change is not built again.
+
+A person: body, hair, clothes from the skin out, paint, a clip, a picture. This order; each line is optional.
+```
+f = Figure("SK_Mara")                                    # figures are SK_, props SM_
+f.human(height=1.70, masc=.2, muscle=.55, age=30)         # skeleton and skin; art_spec("figures") has its sliders
+f.hair("bob", seed=2)
+f.twist()                                                 # limbs keep their shape when they bend
+f.shoes("ankle", "Boot")                                  # before trousers: these go in or over them
+f.add(cloth.wear("trousers", on=f, fabric="canvas"), "Canvas")
+f.add(cloth.wear("shirt", on=f, fabric="linen", sleeve=.6), "Linen")
+f.texture(tex.body(f, skin="#c98f6d", hair="#3a2a20") | {"Boot": tex.like("leather", color="#3b2618", wear=.4), "Canvas": tex.like("cloth", color="#4b5140", dirt=.2), "Linen": tex.like("cloth", color="#cfc4a8", dirt=.15)}, size=2048)
+f.done()                                                  # clips come after it
+f.clip("Idle", loop=True).idle(4, stance="relaxed")
+render("mara", of={"of": "SK_Mara", "clip": "Idle"}, light="soft", floor="#3b332c", background="#2a2622", size=[800, 1200],
+       camera=[{"name": "whole", "turn": -20, "tilt": 4}, {"name": "face", "on": "head", "near": .25, "turn": -25}])
+```
+A prop: solids joined and cut, sculpted a little, painted.
+```
+a = Asset("SM_Stool")
+seat = solid.cyl(.17, .04, at=(0, 0, .44), seg=64).weather("wood", age=.4)
+a.add(seat, "Oak")
+for i in range(3):
+    t = math.radians(i * 120)
+    a.add(solid.tube([(.10 * math.cos(t), .10 * math.sin(t), .425), (.17 * math.cos(t), .17 * math.sin(t), 0)], .016, seg=20), "Oak")
+a.texture({"Oak": tex.like("wood", kind="oak", wear=.4, dirt=.3)}, size=2048)
+a.done()
+render("stool", of="SM_Stool", light="product", floor="#7d7a75")
+```
+Then: relay-art build x.star    each line of the answer is an asset or a clip; an error says line, column and what to write
+      relay-art render x.star name=mara draft=true    small and quick; without draft the finished one
+      relay-art film x.star clip=Idle    the move in clay, before anything is painted
+A beast: f.beast("wolf") in place of human() and clothes; tex.body(f) paints its Fur too.
+What costs first-timers a round: metres everywhere (a lock of hair is .01, not 1); clothes in the order they are put on; a cape
+or a sash hangs with f.add(.., swing=True), a skirt does so by itself; f.gloves(..) before f.grip(..); a face or a hand is judged
+close, camera={"on": "head", "near": .2}; texture size 1024 while you work, 4096 at the end.
+check before export, which writes nothing while a check fails: each finding ends in the word to write.
+#### no line end
+#### src-stuff-78.star
+What a material is beyond colour and pictures. Said once, at the top of the recipe's file or anywhere in it; it holds in
+renders, views, the .glb and the engine. The name is the one parts have in mat=.
+material("Veil", like="veil")              # a ready one; anything said besides goes over it
+material("Rune", glow="#ff9a30", power=8)  # power: 1 is white paper in full light, 6 to 20 shines in a dark hall
+like      cloth: veil gauze (seen through) silk satin velvet wool (a sheen) lace leaf (cut by the picture's alpha)
+          clear: glass optic(a coated lens) frosted water ice gem   light in it: skin wax marble jade pearl   coat: lacquer varnish   light: ember neon lamp lava
+leaves: foliage ivy fern fallen needles petals straw cushion (moss) (light comes through them; each leaf its own shade)   through 0..1   other= the shade some of them have
+  a crown is deeper and redder than its one leaf, most of all against a low sun: gold is "#ffe27a", not "#ffcf3f"
+plain, for a part with no picture of its own: steel iron brass leather linen hemp bakelite enamel ink wood feather; wet: a dark shine over stone that water runs on
+sheer     0..1 seen through straight on, less from the side; light behind it shows in it. For cloth, never for glass.
+glass     1, with ior and depth (metres till it has its colour; 0: a pane, flat and thin)      soft   metres light wanders under it: skin .004, wax .014
+sheen     0..1 bright at its edge, sheen_color     coat 0..1, coat_rough     cut .5: gone where alpha is less
+color rough metal   for what texture() does not paint (else its pictures count)     two_sided   on for sheer and cut
+skin that is painted (tex.body, tex.like("skin")) has light in it by itself, in one set with the clothes; like="skin" gives it a set of its own.
+Any word of tex.like() works here too (material("Rug", like="wool")): its colour, roughness and metal.
+Painted too: keep it in texture(mats=). One that is sheer, glass, soft, coated, sheened or cut gets a set of its own by itself.
+Holes: tex.layer(alpha=field), 1 there and 0 gone; the colour picture then has an alpha.
+In the game: a .glb says all of it in glTF's own words, and manifest.json lists what each needs under "materials". ue_model {art}
+makes it so by itself: seen through and lit at each pixel with no dither (no speckles in stills), subsurface profile, clear coat,
+cloth, glow at its strength. A mesh with a sheer or glass part goes without Nanite: make that part an asset of its own.
+For Godot, art_export(engine="godot") writes each as a .tres, which its model has on after the import: nothing to set there.
+
+```
+s = Asset("SM_Shrine")
+s.box((.5, .5, .06), (0, 0, .03), "Stone")
+s.lathe([(0, .06), (.05, .06), (.05, .24), (0, .25)], "Candle", seg=32)
+s.lathe([(0, .25), (.01, .27), (0, .3)], "Flame", seg=16)
+s.box((.4, .003, .4), (0, -.2, .28), "Lace", bev=.0005)
+s.texture({"Stone": tex.like("stone"), "Candle": tex.like("wax"),
+           "Lace": tex.mat(tex.layer(color="#e8e2d2", rough=.8), tex.layer(alpha=tex.noise("cells", size=.03).step(.3, .34)))}, size=512)
+s.done()
+material("Candle", like="wax")
+material("Flame", like="lamp", power=14)
+material("Lace", like="lace")
+```
+#### src-told-3.star
+A vehicle whole in one call: body, glass, cabin, wheels, all that moves on a bone of its own, paint, clips, sparser versions.
+```
+f = Figure("SK_Car")
+f.vehicle("car", state="dirty", color="#23415f")
+```
+f.vehicle(kind, state="clean", color=None, second=None, seed=1, tris=None, texture=2048, clips=True)   first on a Figure: it makes the bones
+  kind: car, pickup, truck, motorbike, armoured, rowboat, ship, hovercraft, spaceship     state: clean, dirty, wrecked
+  color: its paint; second: stripes, box, underwater body. seed: how it was wrecked, where the dirt lies
+  tris: about how many triangles, 4000 to 400000 (46000 to 130000 unless said)
+  texture: its pictures' size, or False for plain colours. f.texture(...) or material(...) after it say something else
+  clips=False leaves the ready clips out; a wreck has none. f.done(lods=[.5, .2, .06]) is what it does by itself
+a.add(forge.vehicle("car", state="wrecked"))   the same standing still in an Asset, then a.done(collide="hull")
+It faces -y, stands on z = 0, its left is +x, in metres. All its names, bones and points: art_query(recipe, {"figure": "SK_Car"}).
+Bones, *_l and *_r for left and right:
+  car, pickup: chassis bonnet tailgate steering door_front_* door_rear_* hub_front_* wheel_front_* hub_rear_* wheel_rear_*
+  truck: chassis cab steering door_* cargo_door_* hub_* wheel_*     armoured: chassis turret gun ramp hatch_* hub_* wheel_*
+  motorbike: chassis fork slider wheel_front swingarm wheel_rear stand
+  rowboat: hull rowlock_* oar_* rudder     hovercraft: hull door_* steering throttle propeller_* vane_1_* .. vane_3_* radar searchlight
+  ship: hull helm rudder capstan yard_fore_lower .. yard_mizzen_topgallant jib_1 .. jib_3 spanker port_1_* .. port_7_* cabin_door_* anchor_*
+  spaceship: hull canopy stick throttle flap_* rudder_* nozzle_* gear_front gear_* gear_door_*
+  hub_* steers (turn z) and springs (move z); wheel_* on it rolls (turn x). Points: seat_*, hand_*, pilot, muzzle, waterline, ...
+Clips: drive, steer, open_doors, open_bonnet, open_tailgate, open_cargo, tip_cab, aim, open_hatches, lower_ramp, raise_stand,
+  row, sail, brace_yards, open_ports, open_canopy, raise_gear. More of your own: c = f.clip("turn", 1); c.key(1, "turret", rot=(0, 0, 90))
+A passenger: a human Figure whose clip sits on the point seat_1_l. Parked in a level: put(f, at, yaw).
+#### no line end
+#### src-topic-3.star
+Judging work before it is called done. With a reference picture the loop is:
+  art_brief (what it must be) -> build -> art_match (what is not like the picture) -> mend the first two or three -> art_match again
+  (it says what got better or worse) -> art_review (all that a player would see wrong) -> art_brief met={..} -> art_export.
+Without one: art_brief, build, art_review. After any later edit: art_snap says what else moved.
+
+art_match(path, asset?, reference="refs/knight.png")     PNG, JPEG or WebP; a sketch or painting on any ground
+  Finds the subject, the camera (turn, tilt, roll, lens, from, to: art_render's camera takes them) and answers
+  score     {all, shape, colour, detail, light} of 100. The same thing beside itself on a painted ground scores about 90.
+  shape     "2. plate_r: its right side is 2.3 cm too far in"; "the reference has something 40 x 42 cm, mostly gold, by head"
+  colour    by place: "chest: the reference 38% gold, yours 9%"     detail  "chest: the reference has 3.4 times the fine detail"
+  widths_cm down the figure   since: what got better or worse than the last match of another build (against=id picks one, false none)
+  unsure    read it first: a wrong cut or camera makes every number wrong. The picture's blue-green line is the cut.
+  Say more when it is unsure: box=[x0,y0,x1,y1], polygon=[[x,y],..] or mask="m.png" for the subject; turn=, tilt=, lens= for the view;
+  landmarks={"head_top":[x,y], "chin":.., "shoulder_l":.., "sole_r":..}: places in the reference (its pixels, or shares of 0 to 1).
+  In a painted scene give these first: the subject is grown from them, and they hold the camera when the pose differs. Five or six do
+  (head_top chin shoulder_l shoulder_r pelvis, and the wrists). They give proportions too ("neck 15% too long"). A body has head_top chin neck shoulder elbow
+  wrist pelvis hip knee ankle sole (_l is ITS left, on your right from the front); any bone or part name does too.
+  clip=, time=: the pose. mine="renders/x.png" instead of asset: two finished pictures.
+art_trace(path, figure?, reference="refs/knight.png", joints={"head": [x, y], "upperarm_l": .., "hand_r": .., "pelvis+0,0,.1": ..}, lines={"collar": [[x, y], [x, y, "!"], ..]})
+  Copies a design off the picture: lines you draw on it come back as places on the body, to give as they are to f.line, f.cord, f.panel,
+  f.wear(pulls=) and at=. "!" is a corner. clip= time= the pose the picture is in. joints: four or more, the camera is found from them (off_px: how well);
+  camera=(from an answer) keeps it for the next. on=["Suit"]: only what lies on that. from="upperarm_l": `points` too, metres from
+  that joint, to cut a solid's outline. Trace on the body with its suit and helmet, before what hangs over them.
+  Then one detail at a time beside the reference: art_render(name=.., crop=[left, top, wide, high], zoom=3, beside="refs/knight.png").
+art_review(path, asset?, platform?="mobile"|"switch"|"console"|"pc", accept?)
+  Every check there is, and: back_faces z_fight shading texel_uneven one_shine flat_paint never_seen buried (a plate half under its robe) real_size pivot_off lod_outline
+  through and comes_off (parts against each other over the clips) melts one_tone (at game size) mirrored platform. At most ten findings,
+  worst first: part, what is seen, the fix, `also` where else. stops: it is not done with that. One sheet: all sides, close where it is
+  worst (numbered as the findings), and as small as in the game. LOOK at it: no check knows what you meant.
+art_brief(path, asset, set={"reference": "refs/x.png", "must": ["halo ring behind the head", "gold trim on the robe"],
+          "size": [w, d, h], "tris": 60000, "clips": ["Walk"], "score": {"all": 70, "shape": 80}})   kept in art.brief.json, in git
+  met={"halo": {"part": "halo"}}     a proof that is there and can be seen: part, material, bone, clip, or region (of the match: colour 60, detail 50)
+  drop={"gold trim": "the owner wants plain cloth, said on Monday"}    stays listed. art_brief(path): how it stands.
+  art_export writes nothing while the brief is unmet, as with a failing check; accept=[{"check": "brief", "of": "SK_X", "why": ..}] is said in your report.
+art_snap(path, meant=["SM_Door"])     keeps what the recipe makes and says what changed since the last time; not_meant marks what you
+  did not name. against="HEAD" | a label | an id; keep=false only looks. art_diff(a="art/x.star", b="HEAD" | "snap") is the look alone.
+Measuring parts and bodies, art_query(path, q); parts by name (as added), material, "line 12", or "body":
+  {"parts": "SK_X"}   name, material, triangles, size, place of each       {"sizes": "SK_X"}   landmarks, limbs, girths, heads tall
+  {"fit": ["plate_l", "body"]}   min, median, max mm between them, the share sunk in, where     (clip, time: in that pose)
+  {"sweep": ["plate_l", "breast"], "clip": "Walk"}   the least room over a clip and when      {"sym": "SK_X"}   left against right
+  {"see": "belt", "turn": 30, "tilt": 10}   whether and how much of it is seen from there, and what is before it
+```
+f = Figure("SK_Guard")
+f.human(tris=8000)
+f.add(solid.ball(.08), "Gold", at="upperarm_l+.02,0,.03", bone="upperarm_l", both=True)
+halo = solid.cyl(.2, .012, rot=(90, 0, 0)).cut(solid.cyl(.17, .1, rot=(90, 0, 0)))
+f.add(halo, "Gold", at="head+0,.13,.12", bone="head")
+f.done()
+```
+then art_brief("art/guard.star", "SK_Guard", set={"must": ["halo behind the head"]}); art_review;
+art_brief("art/guard.star", met={"halo": {"part": "halo"}}); art_export.
+#### no line end
+#### src-want-106.star
+f = Figure('A')
+f.human(tris=8000)
+f.wear('Suit', ['spine'], out=.004)
+f.done()
+f.clip('Ease', loop=True).idle(.5)
+f.clip('Go').use(clip='Ease')
+f.clip('Kneel').go('kneel', knees=1)
+#### src-want-139.star
+f = Figure('A')
+f.human(tris=8000)
+f.add(cloth.cape(.9, on=f, fabric='silk'), 'Veil', bone='spine_05', swing=True)
+f.done()
+f.clip('A', loop=True).idle(.3)
+f.clip('B', loop=True).idle(.3)
+#### src-water-53.star
+Water: a land holds it, and it is laid so that the two meet.
+land = world.terrain(400, 60, "valley", streams=[(x, y)], pools=[(x, y, r)], lake=4, paths=[[(x, y), (x, y)]])
+  streams  each a place where one springs (it finds its own way down), or [(x, y), (x, y), ..] down its course, or
+           {"at": the same, "width": 5, "depth": .6, "falls": 4, "stones": 1}: cut into the land with its banks, down in
+           level stretches and falls between stones (stones= how many, 0 none)
+  pools    (x, y, r, depth) still water   lake= a height all lower land is under   paths  trodden level, {"at": [..], "width": 2.5}
+  The land's colour holds where it is wet (B) and trodden (A): tex.cover("Land", "valley") lays gravel and earth there
+world.water(land)          kit of Water, and for a stream Falls and Stone (river rock, wet and mossy, by itself): the top of all of it. An asset of its own, and p.put(water) lies where the land does
+world.falls(height=40, width=6, seed, out=1.2)   kit of Falls: from the origin's height down to 0, thrown to -y
+world.falls(on=rock, face=20, top=.85, width=6)  down a rock you made: thrown off its ledges. face degrees round from -y, top how high up it starts,
+  low= where it ends. An asset of its own, then p.put(falls, same=tower): where that stands, turned as it is, with its spray in the air
+world.falls(on=steps)      down world.stairs(), a sheet from step to step with foam at the foot of each and the stone wet beside it: kit of Water and Wet.
+  width= at= (how far along the steps) pool=.25 how deep it stands at their foot. p.put(falls, same=steps)
+world.terraces(width=24, drop=6, run=20, n=40, size=4, seed)   kit of Stone, Water, Falls: round pools with a brim, down to the origin from +y;
+  Stone is travertine by itself
+tex.water("Water", like="turquoise")   how it looks; nothing said, streams are clear and falls white. like: stream turquoise milky sea dark swamp; falls
+  color= what light is after clear= metres   murk=0..1 light it sends back itself   ripple= foam= times their own   speed= metres a second
+Near water in p.strew(): near={"water": 4}, off={"water": .3, "path": .5}
+```
+tex.cover("Land", "valley")
+vale = world.terrain(300, 40, "valley", seed=4, streams=[{"at": [(-120, 60), (-40, 10), (20, -30), (90, -120)], "width": 7}])
+land = Asset("SM_Vale"); land.add(vale, "Land"); land.done(tris=200000)
+brook = Asset("SM_Vale_Water"); brook.add(world.water(vale)); brook.done(collide="none")
+p = world.place(land, eye=(60, -140), look=(0, 0))
+p.put(brook)
+```
+#### no line end
+#### street-13.star
+a = Asset('SM_X')
+a.add({call})
+a.done(ao = 0, collide = 'none')
+#### street-142.star
+{LAND}h = Asset('SM_H')
+h.box((90, 90, 1), at = (0, 0, -.5), mat = 'Land')
+h.box((90, 4, 6), at = (0, 0, 3), mat = 'Land')
+h.done(collide = 'none')
+b = block('SM_B', 2, 2, 3)
+p = world.place(h, eye = (0, -20), look = (0, 0), up = 1.6)
+p.put(b, at = (0, {y}), z = 0)
+p.sky('fair')
+#### street-164.star
+a = Asset('SM_A')
+a.add(world.house('plaster', storeys=2, width=6, seed=4, lit=0))
+a.done()
+#### street-204.star
+g = Asset('SM_G')
+g.box((160, 160, 1), at = (0, 0, -.5), mat = 'Land')
+g.done(collide = 'none')
+tex.cover('Land', 'cobbles')
+h = Asset('SM_H')
+h.add(world.house('plaster', storeys = 2, width = 6, seed = 4))
+h.done()
+s = Asset('SM_S')
+s.box((1.3, .07, .6), mat = 'Board')
+s.done()
+p = world.place(g, eye = (1, -12), look = (0, 30, 2), up = 1.7)
+p.row([h], [(0, -14), (0, 30)], wide = 9)
+p.put(s, at = (-3.6, 1), z = 3.6)
+p.put(s, at = (3.6, 6), z = 3.6)
+#### street-215.star
+tex.cover('Land', 'cobbles')
+l = Asset('SM_L')
+l.add(world.terrain(260, 1, 'hills', plan = lambda u, v: 0), 'Land')
+l.done(tris = 20000)
+h = Asset('SM_H')
+h.add(world.house('brick', width = 6))
+h.done()
+m = Asset('SM_M')
+m.add(solid.box((.2, .2, 3)), 'Iron')
+m.done()
+p = world.place(l, eye = (1, -12), look = (0, 40, 2))
+p.row([h], [(0, -14), (0, 60)], wide = 9{bend})
+p.row([m], [(0, -4), (0, 56)], wide = 5.6, every = 13)
+#### street-236.star
+a = Asset('SM_X')
+a.add(world.sign('h#t'))
+a.done()
+#### street-34.star
+a = Asset('SM_X')
+a.add(world.house({more}))
+a.done()
+#### street-41.star
+a = Asset('SM_L')
+a.box((90, 90, 1), at = (0, 0, -.5), mat = 'Land')
+a.done(collide = 'none')
+def block(n, w, d, h):
+    b = Asset(n)
+    b.box((w, d, h), at = (0, 0, h / 2), mat = 'Red')
+    b.done(collide = 'none')
+    return b
+#### stuffs-127.star
+a = Asset('SM_T')
+a.add(solid.box((1, 1, 1), at=(0, 0, .5), bev=.01).weather('stone', age=.6), 'A')
+a.add(solid.cyl(.05, .02, seg=48).cut(solid.cyl(.03, .1, seg=48)).weather('metal', age=.2), 'B', at=(0, 0, 1.4))
+a.done(tris=4000)
+#### no line end
+#### stuffs-23.star
+a = Asset('SM_T')
+a.box((1, 1, .02), mat='A', bev=0)
+a.texture(mats={'A': {mat}}, size=512, grain=False).done()
+#### no line end
+#### stuffs-43.star
+a = Asset('SM_T')
+a.box((.3, .3, .02), mat='A', bev=0)
+a.box((.12, .12, .05), at=(0, 0, .03), mat='A', bev=0)
+a.texture(mats={'A': tex.like('steel', wear=.25, rust=.02)}, size=512, grain=False).done()
+#### no line end
+#### stuffs-50.star
+a = Asset('SM_T')
+a.box((1, 1, .02), mat='A', bev=0)
+{used}
+a.texture(mats={'A': {mat}}, size=512, grain=False).done()
+#### no line end
+#### stuffs-60.star
+a = Asset('SM_T')
+a.box((1, 1, .02), mat='A')
+{used}
+a.done()
+#### stuffs-99.star
+a = Asset('SM_T')
+a.add(solid.ball((.1, .1, .16), seg=48), 'A')
+a.texture(mats={'A': tex.like('cloth')}, size=512).done()
+#### no line end
+#### tailoring-196.star
+f = Figure('{name}')
+f.bone('pelvis', at=(0, 0, 1))
+f.bone('spine_01', 'pelvis', at=(0, 0, 1.4))
+#### takes-20.star
+a = Asset('SM_A')
+a.box((1, 1, 1), mat='Brass')
+a.done()
+f = Figure('SK_B')
+f.human(tris=60000)
+f.clip('Walk', loop=True).walk(1.2)
+f.done()
+#### takes-35.star
+a = Asset('SM_A')
+a.box((1, 1, 1), mat='Gold')
+a.done()
+#### takes-47.star
+f = Figure('SK_A')
+f.human(tris=6000)
+f.clip('Strike').strike(at=(0, -.6, 1.2), seconds=1.2)
+f.done()
+#### textures-123.star
+a = Asset('SM_T')
+a.box((.4, .4, .1), mat='A', bev=0)
+a.texture(mats={'A': tex.layer(color='#808080', height=tex.axis('x').curve([(-.2, 0), (0, .05), (.2, 0)]))}, size=256).done()
+#### no line end
+#### textures-137.star
+a = Asset('SM_T')
+a.box((.4, .4, .1), mat='A', bev=0)
+a.texture(mats={'A': tex.layer(color='#808080'), 'B': tex.layer(color='#ff0000')}, high=[(solid.box((.1, .1, .02)).move(at=(0, 0, .055)), 'B')], size=256{cage}).done()
+#### no line end
+#### textures-147.star
+a = Asset('SM_T')
+a.box((.4, .4, .4), mat='A', bev=.08, seg=4)
+a.texture(mats={'A': tex.layer(color='#808080')}, size=256, light=True, cage=.001).done()
+#### no line end
+#### textures-155.star
+a = Asset('SM_T')
+a.box((.4, .4, .4), mat='A', bev=0)
+a.texture(mats={'A': [tex.layer(color='#000000'), tex.layer(color='#ff0000', mask=tex.mark('broken'))]}, size=128).done()
+#### no line end
+#### textures-189.star
+a = Asset('SM_T')
+a.box((.4, .4, .4), mat='A', bev=0)
+a.texture(mats={'A': '{stuff}'}, size=256).done()
+#### no line end
+#### textures-214.star
+a = Asset('SM_T')
+a.box((.3, .3, .3), mat='A', bev=0)
+a.texture(mats={'A': {mat}}, size=512).done()
+#### no line end
+#### textures-229.star
+a = Asset('SM_T')
+a.add(solid.box((.4, .4, .03), at=(0, 0, .015)).add(solid.box((.4, .03, .2), at=(0, .185, .1))), 'A')
+a.texture(mats={'A': tex.like('steel', wear=0, dirt=0, age=0, rust=.12)}, size=512).done()
+#### no line end
+#### textures-257.star
+a = Asset('SM_T')
+a.box((.4, .4, .02), mat='A', bev=0)
+a.texture(mats={'A': tex.like('skin', dirt=0)}, size=1024).done()
+#### no line end
+#### textures-301.star
+a = Asset('SM_T')
+a.box((.4, .3, .2), mat='Wood', bev=.01)
+a.lathe([(.05, 0), (.05, .3), (0, .3)], 'Steel', at=(0, 0, .1))
+a.texture(mats={'Wood': tex.like('wood', color='COLOR'), 'Steel': 'steel'}, size=128, out='both', lightmap=True).done()
+#### no line end
+#### textures-367.star
+a = Asset('SM_T')
+a.box((.4, .3, .2), mat='A')
+a.box((.1, .1, .1), at=(1, 0, 0), mat='B')
+a.texture(mats={'A': tex.layer(color='#020202')}, size=64).done()
+#### no line end
+#### textures-370.star
+a = Asset('SM_T')
+for x in (0, 1):
+    a.lathe([(.1, 0), (.1, .3)], 'A', at=(x, 0, 0), uv='wrap', offset=False)
+a.texture(mats={'A': 'steel'}, uv='keep', size=64).done()
+#### no line end
+#### textures-372.star
+a = Asset('SM_T')
+a.box((3, 3, 3), mat='A')
+a.texture(mats={'A': 'steel'}, uv='keep').done()
+#### no line end
+#### textures-391.star
+a = Asset('SM_T')
+a.box((1, 1, 1), mat='Steel')
+a.texture(mats={'Stel': 'steel', 'Steel': 'steel'}).done()
+#### no line end
+#### textures-455.star
+f = Figure('SK_T')
+f.skeleton('biped')
+f.cap('pelvis', 'spine_03', .12, mat='Shirt')
+f.cap('neck_01', 'head', .07, mat='Skin')
+f.grow(tris=600)
+f.texture(mats={'Shirt': 'cloth', 'Skin': 'skin'}, size=128, light=True)
+f.done(lods=[.5])
+#### no line end
+#### textures-477.star
+{bell}
+a = Asset('SM_Y')
+a.lathe([(0, 0), (.1, 0), (.06, .12), (0, .14)], 'Bell')
+a.texture({'Bell': old_bell}, size=128).done()
+#### no line end
+#### textures-489.star
+a = Asset('SM_P')
+a.add(solid.box((.4, .3, .3), bev = .02).cut(solid.cyl(.05, 1, rot = (0, 90, 0))), 'Pine', inside = 'Cut')
+a.texture({'Pine': 'wood', 'Cut': tex.like('wood', color = '#d8b98a')}, size = 256).done(lods = [.5], shatter = shatter(4))
+#### textures-532.star
+a = Asset('SM_P')
+a.box((.4, .3, .3), mat='Pine')
+a.box((.1, .1, .2), at=(0, 0, .25), mat='Glass', uvscale=9)
+a.texture({'Pine': 'wood'}, size=128).done(shatter=shatter(3))
+#### textures-549.star
+a = Asset('SM_T')
+a.box((.4, .3, .2), mat='Wall', bev=.01)
+a.box((.1, .1, .3), at=(0, 0, .2), mat='Trim', bev=.01)
+a.box((.1, .1, .1), at=(0, .1, .2), mat='Glass')
+a.texture(mats={'Wall': tex.layer(color='#c02020'), 'Trim': tex.layer(color='#2020c0')}, sets={'Trim': {'mats': ['Trim'], 'size': 128}}, size=256, light=True, out='both').done(lods=[.5], shatter=shatter(3))
+#### no line end
+#### textures-603.star
+a = Asset('SM_T')
+a.box((1, 1, 1), mat='Wall')
+a.texture(mats={'Wall': 'steel', 'Trim': 'wood'}, size=64, sets={sets}).done()
+#### no line end
+#### textures-616.star
+a = Asset('SM_T')
+a.box((1, 1, 1), mat='Wall')
+a.texture(mats={'Wall': 'steel'}, size=64, sets={'Body': 'Wall'}).done()
+#### no line end
+#### textures-623.star
+a = Asset('SM_T')
+a.add(solid.grille(.098, .088, .0075, .0016, .002, how='round'), 'S')
+a.texture({'S': [tex.layer(color='#808080')]}, size=512)
+a.done()
+#### no line end
+#### textures-645.star
+a = Asset('SM_T')
+a.add(solid.grille(.098, .088, .0075, .0016, .002, how='round'), 'S')
+a.add(solid.box((.02, .02, .01), at=(.08, 0, .005), bev=.002).dents(.01, .0004), 'S')
+a.texture({'S': [tex.layer(color='#808080')]}, size=1024)
+a.done()
+#### no line end
+#### textures-75.star
+a = Asset('SM_T')
+{s}
+a.done()
+#### no line end
+#### textures-86.star
+a = Asset('SM_T')
+a.box((.4, .3, .2), mat='A', bev=0)
+a.texture(mats={'A': tex.layer(color='#808080', rough=.5)}, size=128).done()
+#### no line end
+#### textures-97.star
+a = Asset('SM_T')
+a.box((.4, .4, .4), mat='A', bev=.04, seg=4)
+a.texture(mats={'A': tex.layer(color='#808080')}, size=512, light=True).done()
+#### no line end
+#### touch-138.star
+g = Figure('SK_G')
+g.human(kind='human', height={tall}, tris=6000)
+c = g.clip('Kneel')
+c.go('kneel', hold=.4)
+c.go('stand')
+#### touch-204.star
+
+f = Figure('SK_D')
+f.human(kind='human', height=1.7, masc=0, tris=7000)
+f.add(cloth.wear('dress', on=f, fabric='wool', wide=1.25, leg=.75, sleeve=.5, tris=6000), 'Dress', swing=True)
+c = f.clip('Kneel')
+c.go('kneel', knees=1, hold=.4)
+#### touch-300.star
+f = Figure('SK_C')
+f.human(height=1.74, masc=0, tris=9000)
+t = cloth.wear('trousers', on=f, fabric='wool', fit='slim')
+f.add(t, 'Breeches')
+co = cloth.wear("naval officer's coat", on=f, leg=.62, fit='slim', belted=False, sash=False)
+f.add(co, 'Coat', swing=True)
+s = f.clip('Sit')
+s.scene({'bench': solid.box((1.3, .4, .46), at=(0, .42, .23))})
+s.go('sit', hold=1.2)
+s.go('stand')
+#### vehicles-117.star
+f = Figure('SK_A')
+f.vehicle('car', state='{state}', tris=8000)
+#### vehicles-126.star
+f = Figure('SK_A')
+f.vehicle('{kind}', tris=9000, texture=False)
+#### vehicles-137.star
+f = Figure('SK_A')
+f.vehicle({text})
+#### vehicles-146.star
+f = Figure('SK_A')
+f.vehicle('car')
+f.vehicle('ship')
+#### vehicles-153.star
+a = Asset('SM_Car')
+a.add(forge.vehicle('car', tris=12000, texture=False))
+a.done(ao=0, collide='hull')
+#### vehicles-61.star
+f = Figure('SK_A')
+f.vehicle('{kind}', tris={tris}, texture=False)
+#### vehicles-84.star
+f = Figure('SK_A')
+f.vehicle('rowboat', tris=12000, texture=256)
+#### vehicles-91.star
+f = Figure('SK_Car')
+f.vehicle('car', tris=30000, texture=False, clips=False)
+c = f.clip('go', 1)
+c.key(0, 'door_front_l', rot=(0, 0, 0))
+c.key(1, 'door_front_l', rot=(0, 0, -60))
+c.key(0, 'hub_front_l', rot=(0, 0, 0))
+c.key(1, 'hub_front_l', rot=(0, 0, 30))
+#### words-35.star
+a = Asset('SM_W')
+a.add(cloth.rect(.4, .4, fabric='{w}', step=.05, floor=0), 'A')
+a.box((.1, .1, .1), mat='B', bev=0)
+a.texture({'A': tex.like('{w}'), 'B': [tex.layer(color='brown', rough=.8, grain='{w}')]}, size=64).done()
+material('B', like='{w}')
+#### words-39.star
+a = Asset('SM_W')
+a.add(cloth.rect(.4, .4, fabric='steel'), 'A').done()
+#### words-41.star
+a = Asset('SM_W')
+a.box((1, 1, 1), mat='A').texture({'A': tex.like('velwet')}).done()
+#### words-47.star
+a = Asset('SM_W')
+a.add(solid.ball(.1), 'A').texture({'A': tex.like('glass', color='green')}, size=64).done()
+#### words-64.star
+f = Figure('SK_S')
+f.human(tris=8000)
+f.shoes('combat', 'Boot')
+f.texture(tex.body(f) | {'Boot': tex.like('leather')}, size=256)
+f.done()
+#### words-69.star
+f = Figure('SK_S')
+f.human(tris=8000)
+f.shoes('combat', 'Boot')
+f.texture(tex.body(f) | {'Boot': tex.like('leather')}, size=256)
+f.done()
+material('Steel', color='#ffffff', rough=.02, metal=1)
+#### words-75.star
+f = Figure('SK_S')
+f.human(tris=8000)
+f.add(cloth.wear('shorts', on=f, fabric='denim'), 'Shorts')
+f.texture(tex.body(f) | {'Shorts': tex.like('denim')}, size=256)
+f.done()
+#### works-54.star
+a = Asset('SM_X')
+a.add(forge.clock(time=(10, 75)))
+a.done()
+#### world-117.star
+a = Asset('SM_Vale')
+a.add(world.terrain(400, 80, 'mountains', res = 253, name = 'Vale', pads = [(50, 30, 25)]), 'Land')
+a.done(ao = 0, collide = 'none')
+#### world-20.star
+a = Asset('SM_X')
+a.add({thing}, **({'mat': 'Rock'} if type({thing}) == 'solid' else {}))
+a.done(ao = 0, {done})
+#### world-24.star
+a = Asset('SM_X')
+a.add({thing}, 'Rock')
+a.done()
+#### world-42.star
+def one(n, k):
+    a = Asset('SM_' + n)
+    a.add(k)
+    a.done(ao = 0, collide = 'none')
+#### worn-103.star
+f = Figure('SK_One')
+f.human(masc=1, height=1.84, tris=8000)
+f.wear('Mail', ['pelvis', 'spine'], out=.006)
+f.add(cloth.wear('trousers', on=f, fabric='canvas', step=.016), 'Canvas')
+f.armor(['poleyn_r'], 'Plate')
+f.done()
+#### no line end
+#### worn-87.star
+f = Figure('SK_One')
+f.human(masc=.7, height=1.78, tris=8000)
+f.add(cloth.wear({wear}), 'Denim')
+f.done()
+f.clip('Kneel').go('kneel')
+#### no line end
+#### worn-9.star
+f = Figure('SK_One')
+f.human(masc=.3, height=1.75, tris=8000)
+#### yard-12.star
+a = Asset('SM_X')
+a.add({call})
+a.done()
