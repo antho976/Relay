@@ -288,6 +288,16 @@ static void again(unsigned threads) {
       const Bytes green = bumps(m, 512, true, false);
       for (size_t i = 0; i < l.p[0].uv.n; i++) { V2 *u = &l.p[0].uv.p[i]; *u = (V2){{-3.f * u->c[0], 3.f * u->c[1]}}; }
       put(m, "green down, tiled, mirrored", &l, &green, "normal_green", none, 0.f, threads); }
+    // A picture begins again past its edge: all of it one further is the same.
+    { Parts l = sound(m);
+      const Bytes right = bumps(m, 512, false, false);
+      Bytes b = written(m, &l, &right, false, NULL);
+      told(m, &b, threads, &o);
+      const double used = AT(o.skins, 0).used;
+      for (size_t i = 0; i < l.p[0].uv.n; i++) { l.p[0].uv.p[i].c[0] += 1.f; l.p[0].uv.p[i].c[1] -= 2.f; }
+      b = written(m, &l, &right, false, NULL);
+      told(m, &b, threads, &o);
+      hold(!found(&o, "uv_outside") && fabs(AT(o.skins, 0).used - used) < .01, "UVs that all lie one picture further are told of as outside"); }
     mem_close(m);
 }
 static void spoilt(uint32_t many, unsigned threads) {

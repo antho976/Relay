@@ -491,6 +491,12 @@ ProbeSkins probe_skin(Mem *m, const ProbeFile *f, const ProbeForm *s, unsigned t
             // Far past one picture on purpose: a stuff that is laid again and again.
             o.uv = true;
             o.tiles = l.tiles = hi[0] - lo[0] > 1.5f || hi[1] - lo[1] > 1.5f;
+            // A picture begins again past its edge: UVs that all lie one or more of them further on are the same as in the first (some write v from -1 to 0).
+            for (int c = 0; c < 2 && !l.tiles; c++) {
+                const float by = floorf((lo[c] + hi[c]) / 2.f);
+                if (!isfinite(by) || by == 0.f || lo[c] < by - 1e-4f || hi[c] > by + 1.f + 1e-4f) continue;
+                for (size_t i = 0; i < l.uv.n; i++) for (int k = 0; k < 3; k++) l.uv.p[i].p[k].c[c] -= by;
+            }
             const Picture *grid = l.maps[PROBE_NORMAL] ? l.maps[PROBE_NORMAL] : l.maps[PROBE_COLOR] ? l.maps[PROBE_COLOR] : l.maps[PROBE_ROUGH];
             l.w = l.h = 1024;
             if (grid) { l.w = grid->wide; l.h = grid->high; while (l.w > MOST_SIDE || l.h > MOST_SIDE) { l.w = l.w > 1 ? l.w / 2 : 1; l.h = l.h > 1 ? l.h / 2 : 1; } }
