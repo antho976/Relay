@@ -479,7 +479,7 @@ static bool written(Duty *a, Export *x, Staged *s, Tree **answer) {
     while (s->l.n) {
         // Those that are left are cleared away by whoever began this.
         const Staging *v = &s->l.p[0];
-        if (guard_trial) guard_trial("move", NULL);
+        if (guard_trial) guard_trial("export", NULL);
         if (rename(v->from, v->to)) return WRONG(a, "%s: %s", v->to, service_os(m, errno));
         s->l.p++;
         s->l.n--;

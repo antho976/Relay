@@ -1,5 +1,6 @@
 // A mistake made on purpose, only in a program built to try it (test.c, art/build.sh --trials): an ask with "trial": "<how>@<where>" stops the process that
-// has it. Where: read (its line is looked at), start (its work begins), write (half of a file is written), move (it is whole and not in its place), line
+// has it. Where: read (its line is looked at), start (its work begins), write (half of a file is written), move (it is whole and not in its place), export (the
+// first file of an export goes in), line
 // (of an MCP server). How: crash, abort, place, deep, exit, kill, memory, forever.
 #pragma once
 #include "service/guard.h"

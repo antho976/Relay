@@ -603,17 +603,18 @@ def falls():
             alike(f"{how}@{where}: with nothing half", [], halves(s.root) + halves(s.top + "/cache"))
     alike("at most twenty are kept", True, len([f for f in os.listdir(s.top + "/cache/relay-art/stopped") if f.endswith(".txt")]) <= 20)
     # What holds the lines stays as it is over a thousand calls, some of clients that go before they are answered, one in fifty stopped.
-    fds = lambda: len(os.listdir(f"/proc/{p.pid}/fd"))
+    # Each process has three files there: how many processes wait is not always the same.
+    fds = lambda: len(os.listdir(f"/proc/{p.pid}/fd")) - 3 * len(children(p.pid))
     for i in range(1200):
-        if i == 200: before = held_by(p.pid), fds()
+        if i == 200: time.sleep(.5); before = held_by(p.pid), fds()
         q = Line(path)
         q.put(json.dumps({**query, "id": i, **({"trial": "crash@start"} if i % 50 == 7 else {})}).encode() + b"\n")
         if i % 7: alike(f"call {i}", i % 50 != 7, json.loads(q.get())["ok"])
         q.close()
     time.sleep(.5)
     after = held_by(p.pid), fds()
-    alike(f"memory and files after a thousand: {before}, {after}", True, after[0] < before[0] + 4096 and after[1] <= before[1] + 48)
-    print(f"falls: {told_} told; the daemon held {before[0]} KB and {before[1]} files, after 1000 more {after[0]} KB and {after[1]}")
+    alike(f"memory and files after a thousand: {before}, {after}", True, after[0] < before[0] + 4096 and after[1] <= before[1] + 2)
+    print(f"falls: {told_} told; the daemon held {before[0]} KB and {before[1]} files besides, after 1000 more {after[0]} KB and {after[1]}")
     # Killed at any moment while it writes, then the daemon itself: what is there is always whole, and no process stays.
     rnd = random.Random(3)
     hits = 0
@@ -639,7 +640,7 @@ def falls():
         time.sleep(.01)
     alike("a daemon that was killed leaves no process", (True, []), (len(were) > 0, [c for c in were if os.path.exists(f"/proc/{c}")]))
     # A kept file that is spoilt or cut is found out and made again, by the next daemon too. What is painted is kept.
-    open(s.root + "/painted.star", "w").write('p = Asset("SM_Painted")\np.box((.3, .3, .3), (0, 0, .15), "Stone")\np.texture({"Stone": tex.like("stone")}, size=256)\np.done()\n')
+    open(s.root + "/painted.star", "w").write('p = Asset("SM_Painted")\np.box((.3, .3, .3), (0, 0, .15), "Stone")\np.texture({"Stone": tex.like("stone")}, size=1024)\np.done()\n')
     export = {"op": "export", "recipe": "painted.star", "dir": "painted", "root": s.root}
     out = s.root + "/painted"
     p, path, l = s.serve("falls.sock")
@@ -668,10 +669,10 @@ def falls():
     assert json.loads(l.ask(fewer))["ok"]
     good = whole()
     open(s.root + "/fewer.star", "w").write(CRATE_STAR)
-    a = json.loads(l.ask({**fewer, "trial": "crash@move"}))
-    alike("stopped before its manifest, nothing is gone", (False, good), (a["ok"], whole()))
+    a = json.loads(l.ask({**fewer, "trial": "crash@export"}))
+    alike("stopped before its manifest, nothing is gone", (False, good), (a["ok"], {k: v for k, v in whole().items() if ".tmp" not in k}))
     a = json.loads(l.ask(fewer))
-    alike("then what is made no more goes", (["SM_Lid.glb"], False), (a.get("removed"), "SM_Lid.glb" in whole()))
+    alike("then what is made no more goes, and what was half written", (["SM_Lid.glb"], False, []), (a.get("removed"), "SM_Lid.glb" in whole(), halves(out)))
     p.send_signal(signal.SIGTERM); p.wait(20)
     # With no daemon, and by MCP: words, and the next line is answered.
     for how in ("crash", "kill", "memory"):
