@@ -54,7 +54,7 @@ Files: `file/`, `probe/`, `glb` parts of `model/`; what lies in `adopt/` goes in
 Files: `stuff/`, `mats/`, `tex/` as far as those need it.
 
 ## 7. Creatures looked at
-`human(brute=..)`, `beast(..)`: goblin, orc, troll, ogre, and each beast, from eight sides, bare and with fur, standing and in a clip. A known one: a jagged spike at the back of the goblin's neck. List what is wrong with a place and a picture, worst first, and mend it at the cause. Watch for: spikes, folds that cross, eyes, jaws and teeth, hands and feet, fur through the skin, joints in motion.
+`f.human(kind=..)` as goblin, orc, ogre, troll, giant, dwarf, elf, and each `f.beast(..)`, from eight sides, bare and with fur, standing and in a clip. A known one: a jagged spike at the back of the goblin's neck. List what is wrong with a place and a picture, worst first, and mend it at the cause. Watch for: spikes, folds that cross, eyes, jaws and teeth, hands and feet, fur through the skin, joints in motion.
 Begin on branch `art-c-bodies` instead (newer bodies). Files: `beast/`, `human/` (not `stand.c`), `hide/`, `groom/`.
 
 ## 8. Memory of big recipes
