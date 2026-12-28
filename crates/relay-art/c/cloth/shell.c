@@ -423,7 +423,7 @@ Why garb_past(Mem *mem, Shell *s, const CutRing *c, Ids *piece, Flags *past, Fla
             tail = s->tails * (r2 * r2 - 0.4);
         }
         if (low) { D3 d = dsub(p, mid); rags = s->torn * least(0.05 + 0.05 * round_, 0.16) * ragged(atan2(ddot(d, y), ddot(d, x)) / TAU, round_, s->seed); }
-        PUSH(m, of, ddot(dsub(p, c->at), c->way) + tail + rags);         // it grows with the points, in `divide`, which is told whose it is
+        PUSH(mem, of, ddot(dsub(p, c->at), c->way) + tail + rags);       // it grows with the points, in `divide`, which is given `mem`
     }
     Flags ring = {0};
     if (!ring_of(m, s, of, c->at, &e, &ring)) {
