@@ -30,7 +30,7 @@ type Json = [u64; 5];
 #[repr(C)] struct CPhoto { w: usize, h: usize, px: L<[u8; 4]> }
 #[repr(C)] #[derive(Clone, Copy)] struct CLight { turn: f32, tilt: f32, key: f32 }
 #[repr(C)] struct Text { p: *const u8, n: usize }
-#[repr(C)] struct Maker { of: *mut c_void, shelf: *mut c_void, recipe: unsafe extern "C" fn(*mut c_void, *mut Mem, *const c_char, *const u8, usize, *mut *const c_void, *mut [u64; 4]) -> bool, more: [*const c_void; 2] }
+#[repr(C)] struct Maker { of: *mut c_void, shelf: *mut c_void, recipe: unsafe extern "C" fn(*mut c_void, *mut Mem, *const c_char, *const u8, usize, *mut *const c_void, *mut [u64; 4]) -> bool, more: [*const c_void; 7] }
 #[repr(C)] struct COut { m: *mut Mem, to: L<u8>, pretty: bool, first: bool, keyed: bool, deep: u32 }
 #[repr(C)] #[derive(Clone, Copy)] struct CFault { check: *const c_char, worth: f32, stops: bool, part: *const c_char, text: *const c_char, fix: *const c_char, at_is: bool, at: [f32; 3], near: f32, sided: bool, way: [f32; 2] }
 #[repr(C)] struct CPrint { name: *const c_char, said: *const c_void, w: usize, h: usize, px: L<[u8; 4]> }

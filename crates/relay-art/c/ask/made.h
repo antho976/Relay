@@ -33,7 +33,8 @@ typedef struct {
     /// `keep`: NULL at first; what a recipe's figures are made with, of which they have parts, until `dressed`.
     bool (*figure)(void *of, Mem *m, const char *root, void **keep, const RRecipe *r, const AskBody *ask, AskFigure *out, AskWrong *wrong);
     void (*dressed)(void *keep);
-} AskMaker;                                    // tests/c_level.rs counts its pointers
+} AskMaker;
+_Static_assert(sizeof(AskMaker) == 10 * sizeof(void *), "tests/c_level.rs, c_call.rs and c_review.rs have a copy of AskMaker: `struct Maker`, as many pointers");
 AskMaker ask_maker(MakeTool *t);
 
 // The `view` call's own part (c/view/asset.h), whose names of c/paint others here have too: what is asked for, read (NULL, or why not); and a
