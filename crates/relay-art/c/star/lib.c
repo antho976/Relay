@@ -185,6 +185,7 @@ bool type_check(Star *s, const Type *t, Val v) {
 void put_type(Buf *b, const Type *t) {
     static const char *const NAME[] = {[TY_ANY] = "typing.Any", [TY_BOOL] = "bool", [TY_INT] = "int", [TY_FLOAT] = "float", [TY_STR] = "str", [TY_NONE] = "None", [TY_LIST] = "list", [TY_DICT] = "dict", [TY_TUPLE] = "(", [TY_TUPLE_OF] = "tuple",
         [TY_FN] = "typing.Callable", [TY_OTHER] = "", [TY_UNION] = "", [TY_STRUCT] = "struct(..)", [TY_TYPE] = "type"};
+    if (low(b->s)) return;
     if (t->what == TY_OTHER) { put_s(b, t->name); return; }
     put_s(b, NAME[t->what]);
     if (!t->n) { if (t->what == TY_TUPLE) put_c(b, ')'); return; }
@@ -196,38 +197,38 @@ void put_type(Buf *b, const Type *t) {
 }
 /// Where a type stands in `A | B`, which is always told in the same order.
 static int rank(const Type *t) { static const int AT[] = {[TY_ANY] = 0, [TY_NONE] = 1, [TY_BOOL] = 1, [TY_FLOAT] = 1, [TY_INT] = 1, [TY_STR] = 1, [TY_OTHER] = 1, [TY_FN] = 7, [TY_TYPE] = 8, [TY_LIST] = 9, [TY_TUPLE_OF] = 10, [TY_TUPLE] = 10, [TY_DICT] = 11, [TY_STRUCT] = 12, [TY_UNION] = 13}; return AT[t->what]; }
-static int in_order(const Type *a, const Type *b);
+static int in_order(Star *s, const Type *a, const Type *b);
 /// Lists of types, one beside the other: `cmp` of two slices.
-static int all_in_order(const Type *const *a, size_t n, const Type *const *b, size_t m) {
-    for (size_t i = 0; i < n && i < m; i++) { int is = in_order(a[i], b[i]); if (is) return is; }
+static int all_in_order(Star *s, const Type *const *a, size_t n, const Type *const *b, size_t m) {
+    for (size_t i = 0; i < n && i < m; i++) { int is = in_order(s, a[i], b[i]); if (is) return is; }
     return (n > m) - (n < m);
 }
 /// Within a list, a dict or a tuple of any length some come before all others.
 static int within(const Type *t) { static const int AT[] = {[TY_ANY] = 1, [TY_STR] = 2, [TY_INT] = 3, [TY_BOOL] = 4, [TY_NONE] = 5}; int at = (size_t)t->what < sizeof AT / sizeof *AT ? AT[t->what] : 0; return at ? at : 6; }
 /// Which of two types is told first; 0: they are the same.
-static int in_order(const Type *a, const Type *b) {
+static int in_order(Star *s, const Type *a, const Type *b) {
     static const char *const NAME[] = {[TY_NONE] = "NoneType", [TY_BOOL] = "bool", [TY_FLOAT] = "float", [TY_INT] = "int", [TY_STR] = "string", [TY_OTHER] = NULL};
-    if (a == b) return 0;
-    if (a->what == TY_UNION || b->what == TY_UNION) return all_in_order(a->what == TY_UNION ? a->of : &a, a->what == TY_UNION ? a->n : 1, b->what == TY_UNION ? b->of : &b, b->what == TY_UNION ? b->n : 1);
+    if (a == b || low(s)) return 0;
+    if (a->what == TY_UNION || b->what == TY_UNION) return all_in_order(s, a->what == TY_UNION ? a->of : &a, a->what == TY_UNION ? a->n : 1, b->what == TY_UNION ? b->of : &b, b->what == TY_UNION ? b->n : 1);
     if (rank(a) != rank(b)) return rank(a) - rank(b);
     if (rank(a) == 1) return strcmp(a->what == TY_OTHER ? a->name : NAME[a->what], b->what == TY_OTHER ? b->name : NAME[b->what]);
     if (a->what != b->what) return a->what == TY_TUPLE ? -1 : 1;
     for (size_t i = 0; a->what != TY_TUPLE && i < a->n; i++) {
         int is = within(a->of[i]) - within(b->of[i]);
-        if (is || (is = in_order(a->of[i], b->of[i]))) return is;
+        if (is || (is = in_order(s, a->of[i], b->of[i]))) return is;
     }
-    return a->what == TY_TUPLE ? all_in_order(a->of, a->n, b->of, b->n) : 0;
+    return a->what == TY_TUPLE ? all_in_order(s, a->of, a->n, b->of, b->n) : 0;
 }
 /// `A | B`: each kind once, in order; two lists, and two dicts, are one of what either holds.
 const Type *type_either(Star *s, const Type *x, const Type *y) {
     if (low(s) || !tick(s)) return &ANY;
     if (x->what == TY_ANY || y->what == TY_ANY) return &ANY;
-    if (!in_order(x, y)) return x;
+    if (!in_order(s, x, y)) return x;
     const Type *const by[] = {x, y}; size_t n = 0, k = 0;
     const Type **all = types(s, (x->what == TY_UNION ? x->n : 1) + (y->what == TY_UNION ? y->n : 1));
     for (size_t j = 0; j < 2; j++) for (size_t i = 0; i < (by[j]->what == TY_UNION ? by[j]->n : 1); i++) {
         const Type *t = by[j]->what == TY_UNION ? by[j]->of[i] : by[j]; size_t at = n; int is = 1;
-        while (at && (is = in_order(all[at - 1], t)) > 0) at--;
+        while (at && (is = in_order(s, all[at - 1], t)) > 0) at--;
         if (at && !is) continue;
         for (size_t m = n; m > at; m--) all[m] = all[m - 1];
         all[at] = t; n++;

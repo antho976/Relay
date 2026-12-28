@@ -239,6 +239,8 @@ static const Deep DEEP[] = {
     {"elifs", "if 0: pass\n", "elif 0: pass\n", "", 100000}, {"words", "x = \"", "a", "\"", 2000000}, {"digits", "x = 1", "0", "", 200000}, {"lines", "", "\n", "", 2000000}, {"fors", "x = [0 ", "for i in [1] ", "]", 50000}, {"commas", "x = (", "1,", ")", 300000}, {"targets", "", "(", "", 50000},
     {"blocks", "", "if 1:\n", "", 5000}, {"open text", "x = \"\"\"", "\n\"", "", 200000}, {"loops", "for i in range(100000):\n    x = [0]", "\n    x += x", "", 60}};
 static const char *const ENDLESS[] = {
+    "x = int\nfor i in range(30000): x = list[list[list[list[list[list[list[list[x]]]]]]]]\ndef f(a: x): pass\nf(1)", "x = int\nfor i in range(100000): x = (x,)\ndef f(a: x): pass\nf(1)", "x = int\ny = int\nfor i in range(100000):\n  x = list[x]\n  y = list[y]\nx | y",
+    "x = int\nfor i in range(100000): x = x | dict[x, x]",
     "def f(): return f()\nf()", "def f(n): return [f(n + 1)]\nf(0)", "f = lambda g: g(g)\nf(f)", "for a in range(1 << 30):\n  for b in range(1 << 30):\n    c = a", "[a for a in range(2000000000)]", "x = [a * b for a in range(100000) for b in range(100000)]",
     "x = \"a\" * (1 << 40)", "x = [1, 2] * (1 << 62)", "x = \"ab\"\nfor i in range(100): x += x", "x = [1]\nfor i in range(100): x += x", "x = 1 << 100000000000", "x = 1 << (1 << 70)", "x = 3\nfor i in range(100): x = x * x", "x = []\nfor i in range(100000): x = [x]\nprint(x)",
     "x = []\nfor i in range(100000): x = [x]\nprint(x == [x])", "x = []\nfor i in range(100000): x = (x,)\nhash(x)", "x = ()\nfor i in range(100000): x = (x,)\n{x: 1}", "x = []\nx.append(x)\nprint(x, str(x), x == x, len(repr(x)))", "x = {}\nx[1] = x\nprint(x)\njson.encode(x)", "x = [1]\ny = [x]\nx.append(y)\nprint(x == y)",
