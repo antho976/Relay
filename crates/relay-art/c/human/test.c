@@ -107,6 +107,15 @@ static void words(void) {
         SkelBones b;
         if (human_bones(m, &h, &b, &why)) for (size_t j = 0; j < b.n; j++) told(&AT(b, j).at, sizeof(V3)); else told(why, strlen(why));
     }
+    // Any blank there is parts two words, not only those of a keyboard.
+    static const char *const GAP[8] = {"\xc2\xa0", "\xc2\x85", "\xe1\x9a\x80", "\xe2\x80\x83", "\xe2\x80\xa8", "\xe2\x80\xaf", "\xe2\x81\x9f", "\xe3\x80\x80"};
+    for (size_t i = 0; i < 8; i++) {
+        HumanRecipe one = of_kind("human", 8000), two = one;
+        bool aged;
+        const char *why = "";
+        if (!human_say(m, &one, rig_words(m, "%svery%sold%sman%s,%s gaunt", GAP[i], GAP[i], GAP[i], GAP[i], GAP[i]), (NearAsk){0}, &aged, &why) || !aged
+            || !human_say(m, &two, "very old man, gaunt", (NearAsk){0}, &aged, &why) || one.age != two.age || memcmp(one.face, two.face, sizeof one.face)) { printf("blank %zu parts no words: %s\n", i, why); exit(1); }
+    }
     HumanRecipe h;
     if (human_of("nobody", &h)) { puts("there is no such kind"); exit(1); }
     mem_close(m);
