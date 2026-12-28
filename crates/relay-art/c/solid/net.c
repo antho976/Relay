@@ -725,10 +725,30 @@ bool net_unpinched(Mem *mem, const Mesh *was, Mesh *m, unsigned threads) {
         Tris before = {0};
         SIZED(&own, before, n.tris.n);
         copy(before.p, n.tris.p, n.tris.n * sizeof *before.p);
+        const Ids whole_ = tied(&own, &n);
+        Floats had_ = zeroes(&own, n.p.n), left = zeroes(&own, n.p.n);
         unfold(&n, threads);
-        Ids face = {0};
-        for (size_t f = 0; f < before.n && face.n < n.tris.n; f++) if (!memcmp(&before.p[f], &AT(n.tris, face.n), sizeof(Tri))) PUSH(&own, face, AT(from, f));
-        if (!n.tris.n || face.n != n.tris.n) break;
+        Flags stays = flags(&own, before.n);
+        size_t k_ = 0;
+        for (size_t f = 0; f < before.n; f++) {
+            const uint32_t r = root(whole_, before.p[f].v[0]);
+            const float area = len(raw(&n, before.p[f]));
+            AT(had_, r) += area;
+            if (k_ < n.tris.n && !memcmp(&before.p[f], &AT(n.tris, k_), sizeof(Tri))) { AT(stays, f) = 1; AT(left, r) += area; k_++; }
+        }
+        if (k_ != n.tris.n) give_up("faces that were not there");
+        // A thin plate that was folded onto itself is all back to back, and would be gone: such a piece stays as it is.
+        Ids face = {0}, plain = {0};
+        n.tris.n = 0;
+        for (size_t f = 0; f < before.n; f++) {
+            const uint32_t r = root(whole_, before.p[f].v[0]);
+            if (AT(left, r) < AT(had_, r) * .98f) PUSH(&own, plain, (uint32_t)f);
+            else if (AT(stays, f)) { PUSH(&own, n.tris, before.p[f]); PUSH(&own, face, AT(from, f)); }
+        }
+        if (!n.tris.n) break;
+        const Tris all_ = before;
+        before = (Tris){0};
+        SIZED(&own, before, n.tris.n);
         const size_t had = n.p.n;
         copy(before.p, n.tris.p, n.tris.n * sizeof *before.p);
         const Box3 box = net_box(&n);
@@ -761,6 +781,13 @@ bool net_unpinched(Mem *mem, const Mesh *was, Mesh *m, unsigned threads) {
                     PUSH(&own, cb, face.p[f] * 3 + b);
                 }
             }
+        }
+        if (n.p.n == had && face.n + plain.n == all_.n) break;
+        for (size_t i = 0; i < plain.n; i++) {
+            const uint32_t f = AT(from, plain.p[i]);
+            PUSH(&own, tris, AT(all_, plain.p[i]));
+            PUSH(&own, of, f);
+            for (uint32_t c = 0; c < 3; c++) { PUSH(&own, ca, f * 3 + c); PUSH(&own, cb, f * 3 + c); }
         }
         Mesh next = mesh_of_tris(&own, n.p, tris);
         for (size_t l = 0; l < m->layers.n; l++) {

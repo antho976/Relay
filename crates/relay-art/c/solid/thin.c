@@ -296,7 +296,13 @@ static Why thinned(Mem *mem, const Mesh *m, size_t tris, float error, bool loose
     size_t more = 0;
     Why bad = thinned_to(mem, m, tris, error, loose, poses, n, &more, out);
     // What parting two sheets added is taken away elsewhere: as many as were asked for is the most.
-    if (!bad && more && faces_of(out) > tris && tris > more * 4 && error <= 0.f) { size_t again = 0; bad = thinned_to(mem, m, tris - more * 2, error, loose, poses, n, &again, out); }
+    for (size_t aim = tris, turn = 0; !bad && more && faces_of(out) > tris && error <= 0.f && turn < 3; turn++) {
+        const size_t over = faces_of(out) - tris;
+        if (aim <= over * 4) break;
+        aim -= over + over / 8;
+        more = 0;
+        bad = thinned_to(mem, m, aim, error, loose, poses, n, &more, out);
+    }
     return bad;
 }
 
