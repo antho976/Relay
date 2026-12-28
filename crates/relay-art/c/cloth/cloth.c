@@ -1,4 +1,4 @@
-// The cloth solver: src/cloth/solve.rs in C, where it is told why each step is done so.
+// The cloth solver. The Rust it was before, src/cloth/solve.rs, tells why each thing is done so.
 #include <stdlib.h>
 #include <string.h>
 #include "cloth/cloth.h"
@@ -13,7 +13,6 @@ typedef struct { Hit at[3]; } Hits;
 LIST(Near, Nears);
 LIST(Hits, AllHits);
 LIST(Tie, Ties);
-LIST(Bend, Bends);
 LIST(Tether, Tethers);
 
 typedef struct {
@@ -28,7 +27,9 @@ typedef struct {
 
 static bool touch(const ClothRules *r, size_t wall, D3 p, Near *near, double gap, double *deep, D3 *way) {
     D3 m = dsub(p, near->at);
-    if (ddot(m, m) > near->good * near->good || near->good < 0.) {
+    // By a plane it may go up and down: only along the wall does it come to where the wall is another.
+    const double up = near->plane ? ddot(m, near->n) : 0.;
+    if (ddot(m, m) - up * up > near->good * near->good || fabs(up) > 4. * NEAR || near->good < 0.) {
         float far = FAR;
         if (!(near->good < 0.)) { far = near->far + (float)dlen(m) * 1.001f + 1e-5f; if (!(far < FAR)) far = FAR; }
         double d;
@@ -65,9 +66,17 @@ static void ties_on_walls(void *of, size_t from, size_t to) {
         const uint32_t *v = AT(f->ties, i).v;
         for (size_t j = 0; j < k; j++) {
             const Near *a = &AT(f->near, v[0] * k + j), *b = &AT(f->near, v[1] * k + j);
-            int many = a->plane && b->plane && ddot(a->n, b->n) < 0.8 ? 3 : 1;
+            const D3 p = AT(f->x, v[0]), q = AT(f->x, v[1]);
+            const double same = a->plane && b->plane ? ddot(a->n, b->n) : -1.;
+            // With both ends a gap off a wall that hardly turns between them the middle is off it too; and so it is with both further off than half of it is long.
+            if (same > 0.93) continue;
+            if (!a->plane && !b->plane && a->good >= 0. && b->good >= 0.) {
+                const double l = dlen(dsub(p, q)) * 0.5 + f->r->least;
+                if ((double)a->far - dlen(dsub(p, a->at)) > l || (double)b->far - dlen(dsub(q, b->at)) > l) continue;
+            }
+            const int many = same > -1. && same < 0.8 ? 3 : 1;
             for (int s = 0; s < many; s++) {
-                D3 m = dadd(dmul(AT(f->x, v[0]), 1. - SHARES[s]), dmul(AT(f->x, v[1]), SHARES[s])), way;
+                D3 m = dadd(dmul(p, 1. - SHARES[s]), dmul(q, SHARES[s])), way;
                 double deep;
                 if (touch(f->r, j, m, &AT(f->mid, (i * k + j) * 3 + (size_t)s), f->r->least, &deep, &way) && (!out->at[s].is || deep > out->at[s].deep)) out->at[s] = (Hit){deep, way, true};
             }
@@ -82,33 +91,6 @@ static void points_on_walls(void *of, size_t from, size_t to) {
         D3 way;
         if (touch(f->r, j, AT(f->x, i), &AT(f->near, i * k + j), f->r->gap, &deep, &way)) push(&AT(f->x, i), AT(f->was, i), deep, way, 1., f->r->friction);
     }
-}
-
-/// Puts things in groups of which no two touch one point, in the order they came: `v` of each is its first field.
-static void grouped(Mem *mem, void *all, size_t n, size_t size, size_t points, size_t cloth) {
-    LIST(uint64_t, Masks);
-    LIST(unsigned char, Bytes);
-    Masks used = {0};
-    Bytes copy = {0};
-    Flags group = {0};
-    SIZED(mem, used, cloth);
-    SIZED(mem, group, n);
-    size_t count[65] = {0};
-    for (size_t i = 0; i < n; i++) {
-        const uint32_t *v = (const uint32_t *)((unsigned char *)all + i * size);
-        uint64_t taken = 0;
-        for (size_t k = 0; k < points; k++) taken |= AT(used, v[k]);
-        int g = ~taken ? __builtin_ctzll(~taken) : 63;
-        if (g > 63) g = 63;
-        for (size_t k = 0; k < points; k++) AT(used, v[k]) |= (uint64_t)1 << g;
-        AT(group, i) = (uint8_t)g;
-        count[g + 1]++;
-    }
-    if (!n) return;
-    for (int g = 1; g < 65; g++) count[g] += count[g - 1];
-    SIZED(mem, copy, n * size);
-    memcpy(copy.p, all, n * size);
-    for (size_t i = 0; i < n; i++) memcpy((unsigned char *)all + count[AT(group, i)]++ * size, &AT(copy, i * size), size);
 }
 
 static double volume(D3s x, Tris tris) {
@@ -136,22 +118,98 @@ static bool sound(const ClothBody *b, const ClothRules *r) {
 // What was handed in, as a list that knows its length: never grown, so never taken for the call's own memory.
 #define GIVEN(T, ptr, count) ((T){.p = (void *)(ptr), .n = (count), .cap = (count)})
 
-ClothFell cloth_fall(const ClothBody *b, const ClothRules *r) {
+// ---- what is near each other on the cloth laid near each other in memory: a third of the time went on waiting for it
+typedef struct { uint64_t by; uint32_t i; } Sorted;
+LIST(Sorted, SortedList);
+static int by_place(const void *a, const void *b) { const Sorted *x = a, *y = b; return x->by != y->by ? (x->by > y->by) - (x->by < y->by) : (x->i > y->i) - (x->i < y->i); }
+static uint64_t spread(uint64_t x) {
+    x &= 0x1fffff;
+    x = (x | x << 32) & 0x1f00000000ffff; x = (x | x << 16) & 0x1f0000ff0000ff; x = (x | x << 8) & 0x100f00f00f00f00f;
+    x = (x | x << 4) & 0x10c30c30c30c30c3;
+    return (x | x << 2) & 0x1249249249249249;
+}
+/// `own` in the order of `keys`: things of `size` bytes, whose first `points` numbers are points and are told by their new ones.
+static void *resorted(Mem *m, const void *own, size_t n, size_t size, size_t points, Ids to) {
+    LIST(unsigned char, Bytes);
+    Bytes o = {0};
+    if (!n) return NULL;
+    Mem scratch;
+    mem_open(&scratch);
+    SortedList keys = {0};
+    SIZED(&scratch, keys, n);
+    for (size_t i = 0; i < n; i++) {
+        const uint32_t *v = (const uint32_t *)((const unsigned char *)own + i * size);
+        uint32_t least_ = UINT32_MAX;
+        for (size_t k = 0; k < points; k++) if (AT(to, v[k]) < least_) least_ = AT(to, v[k]);
+        AT(keys, i) = (Sorted){least_, (uint32_t)i};
+    }
+    qsort(keys.p, n, sizeof *keys.p, by_place);
+    SIZED(m, o, n * size);
+    for (size_t i = 0; i < n; i++) {
+        unsigned char *at = &AT(o, i * size);
+        memcpy(at, (const unsigned char *)own + AT(keys, i).i * size, size);
+        for (size_t k = 0; k < points; k++) ((uint32_t *)at)[k] = AT(to, ((uint32_t *)at)[k]);
+    }
+    mem_close(&scratch);
+    return o.p;
+}
+/// The cloth with its points in the order they lie in space; `was`: which one each was.
+static ClothBody sorted(Mem *m, const ClothBody *b, Ids *was) {
+    Ids to = {0};
+    SortedList keys = {0};
+    D3 lo = b->at[0];
+    for (size_t i = 0; i < b->n; i++) for (int k = 0; k < 3; k++) lo.c[k] = least(lo.c[k], b->at[i].c[k]);
+    SIZED(m, keys, b->n);
+    SIZED(m, to, b->n);
+    SIZED(m, *was, b->n);
+    const double cell = b->step > 1e-4 ? b->step : 1e-4;
+    for (size_t i = 0; i < b->n; i++) {
+        uint64_t by = 0;
+        for (int k = 0; k < 3; k++) by |= spread((uint64_t)within((b->at[i].c[k] - lo.c[k]) / cell, 0., 2097151.)) << k;
+        AT(keys, i) = (Sorted){by, (uint32_t)i};
+    }
+    qsort(keys.p, b->n, sizeof *keys.p, by_place);
+    ClothBody o = *b;
+    D3s at = {0}, pull = {0};
+    Reals mass = {0};
+    Flags held = {0};
+    SIZED(m, at, b->n);
+    SIZED(m, mass, b->n);
+    SIZED(m, held, b->n);
+    if (b->n_pull) SIZED(m, pull, b->n);
+    for (size_t i = 0; i < b->n; i++) {
+        const uint32_t v = AT(keys, i).i;
+        AT(*was, i) = v;
+        AT(to, v) = (uint32_t)i;
+        AT(at, i) = b->at[v]; AT(mass, i) = b->mass[v]; AT(held, i) = b->held[v];
+        if (b->n_pull) AT(pull, i) = v < b->n_pull ? b->pull[v] : d3(0., 0., -1.);
+    }
+    o.at = at.p; o.mass = mass.p; o.held = held.p; o.pull = pull.p; o.n_pull = pull.n;
+    o.tris = resorted(m, b->tris, b->n_tris, sizeof(Tri), 3, to);
+    o.ties = resorted(m, b->ties, b->n_ties, sizeof(Tie), 2, to);
+    o.bends = resorted(m, b->bends, b->n_bends, sizeof(Bend), 4, to);
+    o.seams = resorted(m, b->seams, b->n_seams, sizeof(Edge), 2, to);
+    o.tethers = resorted(m, b->tethers, b->n_tethers, sizeof(Tether), 2, to);
+    return o;
+}
+
+ClothFell cloth_fall(const ClothBody *given, const ClothRules *r) {
     ClothFell out = {0};
-    if (!sound(b, r)) { out.what = NOT_CLOTH; return out; }
+    if (!sound(given, r)) { out.what = NOT_CLOTH; return out; }
     Mem mem;
     mem_open(&mem);
+    Ids own_ = {0};
+    const ClothBody near_ = sorted(&mem, given, &own_), *b = &near_;
     size_t n = b->n, k = r->walls;
-    double dt = 1. / r->rate;
-    grouped(&mem, b->ties, b->n_ties, sizeof(Tie), 2, n);
-    grouped(&mem, b->bends, b->n_bends, sizeof(Bend), 4, n);
+    // What it touches is asked a thousand times a second, and of one that only settles half as often; its threads want more, and are eight times cheaper.
+    const size_t turns = (size_t)within(floor(r->rate / (r->from > 0. ? 500. : 1000.) + 0.5), 1., 8.);
+    const double rate = r->rate / (double)turns, dt = 1. / rate;
     Tris tris = GIVEN(Tris, b->tris, b->n_tris);
     Ties ties = GIVEN(Ties, b->ties, b->n_ties);
-    Bends bends = GIVEN(Bends, b->bends, b->n_bends);
     Edges seams = GIVEN(Edges, b->seams, b->n_seams);
     Tethers tethers = GIVEN(Tethers, b->tethers, b->n_tethers);
     D3s x = GIVEN(D3s, b->at, n), pull = GIVEN(D3s, b->pull, b->n_pull), v = {0}, was = {0}, marked = {0}, g = {0};
-    Reals w = {0}, tie_a = {0}, bend_a = {0}, bend_w = {0}, speeds = {0};
+    Reals w = {0}, speeds = {0};
     SIZED(&mem, w, n);
     for (size_t i = 0; i < n; i++) AT(w, i) = b->held[i] ? 0. : 1. / b->mass[i];
     SIZED(&mem, v, n);
@@ -159,17 +217,7 @@ ClothFell cloth_fall(const ClothBody *b, const ClothRules *r) {
     SIZED(&mem, marked, n);
     SIZED(&mem, speeds, n);
     memcpy(marked.p, x.p, n * sizeof(D3));
-    SIZED(&mem, tie_a, ties.n);
-    for (size_t i = 0; i < ties.n; i++) AT(tie_a, i) = 1. / (AT(ties, i).k * dt * dt);
-    SIZED(&mem, bend_a, bends.n);
-    SIZED(&mem, bend_w, bends.n);
-    for (size_t i = 0; i < bends.n; i++) {
-        Bend e = AT(bends, i);
-        AT(bend_a, i) = 1. / (e.k * dt * dt);
-        double s = 0.;
-        for (int j = 0; j < 4; j++) s += e.w[j] * e.w[j] * AT(w, e.v[j]);
-        AT(bend_w, i) = s;
-    }
+    ClothPull *held = cloth_pull_new(&mem, b, w, pull, r->gravity, dt / (double)turns, turns, 1.);
     Fall f = {.r = r, .x = x, .was = was, .w = w, .ties = ties};
     SIZED(&mem, f.near, n * k);
     SIZED(&mem, f.mid, ties.n * k * 3);
@@ -178,15 +226,16 @@ ClothFell cloth_fall(const ClothBody *b, const ClothRules *r) {
     if (k) SIZED(&mem, f.hits, ties.n);
     Apart *own = r->apart > 0. ? apart_new(&mem, n, tris, seams, r->apart, b->step, r->threads) : NULL;
     double fastest = 0.45 * least(r->gap, r->apart > 0. ? r->apart : r->gap) / dt;
-    size_t per = place(ceil(r->rate / 30.)), steps = place(ceil((r->time - r->from) * r->rate));
-    size_t still = r->from > 0. ? place(0.02 * r->rate) : 0;
+    size_t per = place(ceil(rate / 30.)), steps = place(ceil((r->time - r->from) * rate));
+    size_t still = r->from > 0. ? place(0.02 * rate) : 0;
     double air_from = b->blown ? volume(x, tris) : 0.;
+    const size_t rubbed = turns >= 3 ? 1 : 3 / turns;
     int calm = 0;
     for (size_t step = 0; step < steps; step++) {
         if (!r->go_on(r->of)) { out.what = STOPPED; break; }
         double t = r->from + (double)step * dt;
-        double late = within(r->from > 0. ? (t - r->from) / 0.6 : (t / r->time - 0.5) / 0.4, 0., 1.);
-        double slow = exp(-(r->air + 7. * late) * dt);
+        double late = within(r->from > 0. ? (t - r->from) / 0.4 : (t / r->time - 0.5) / 0.4, 0., 1.);
+        double slow = exp(-(r->air + 7. * late) * dt / (double)turns);
         // ---- on its way
         if ((r->wind.c[0] != 0. || r->wind.c[1] != 0. || r->wind.c[2] != 0.) && step % 4 == 0) {
             double gust = least(t, 1.) * (1. + 0.35 * sin(t * 2.3) + 0.2 * sin(t * 5.1 + 1.));
@@ -202,36 +251,9 @@ ClothFell cloth_fall(const ClothBody *b, const ClothRules *r) {
                 for (int j = 0; j < 3; j++) AT(v, q.v[j]) = dadd(AT(v, q.v[j]), dmul(by, AT(w, q.v[j])));
             }
         }
-        for (size_t i = 0; i < n; i++) {
-            AT(was, i) = AT(x, i);
-            if (AT(w, i) == 0.) continue;
-            if (i < pull.n) AT(v, i) = dadd(AT(v, i), dmul(AT(pull, i), r->gravity * dt)); else AT(v, i).c[2] -= r->gravity * dt;
-            D3 m = dmul(AT(v, i), slow);
-            double l = dlen(m);
-            if (l > fastest) m = dmul(m, fastest / l);
-            AT(x, i) = dadd(AT(x, i), dmul(m, dt));
-        }
         // ---- lengths and bends
-        for (size_t i = 0; i < ties.n; i++) {
-            const Tie *q = &AT(ties, i);
-            D3 *a = &AT(x, q->v[0]), *c = &AT(x, q->v[1]);
-            double wa = AT(w, q->v[0]), wc = AT(w, q->v[1]), s = wa + wc;
-            D3 d = dsub(*a, *c);
-            double l = dlen(d);
-            if (s == 0. || l < 1e-12) continue;
-            D3 by = dmul(d, (q->rest - l) / ((s + AT(tie_a, i)) * l));
-            *a = dadd(*a, dmul(by, wa));
-            *c = dsub(*c, dmul(by, wc));
-        }
-        for (size_t i = 0; i < bends.n; i++) {
-            const Bend *e = &AT(bends, i);
-            double s = AT(bend_w, i);
-            if (s == 0.) continue;
-            D3 c = d3(0., 0., 0.);
-            for (int j = 0; j < 4; j++) c = dadd(c, dmul(AT(x, e->v[j]), e->w[j]));
-            D3 by = dmul(c, -1. / (s + AT(bend_a, i)));
-            for (int j = 0; j < 4; j++) AT(x, e->v[j]) = dadd(AT(x, e->v[j]), dmul(by, e->w[j] * AT(w, e->v[j])));
-        }
+        memcpy(was.p, x.p, n * sizeof(D3));
+        cloth_pulled(held, x, v, slow, fastest);
         for (size_t i = 0; i < tethers.n; i++) {
             Tether q = AT(tethers, i);
             D3 d = dsub(AT(x, q.p), AT(x, q.held));
@@ -291,7 +313,7 @@ ClothFell cloth_fall(const ClothBody *b, const ClothRules *r) {
         // ---- how fast that was
         for (size_t i = 0; i < n; i++) AT(v, i) = step < still ? d3(0., 0., 0.) : dmul(dsub(AT(x, i), AT(was, i)), 1. / dt);
         // Small shivers die out: ends of a thread come to move alike.
-        if (step % 3 == 0) for (size_t i = 0; i < ties.n; i++) {
+        if (step % rubbed == 0) for (size_t i = 0; i < ties.n; i++) {
             const uint32_t *q = AT(ties, i).v;
             double wa = AT(w, q[0]), wc = AT(w, q[1]), s = wa + wc;
             if (!(s > 0.)) continue;
@@ -305,7 +327,10 @@ ClothFell cloth_fall(const ClothBody *b, const ClothRules *r) {
         bool whole = true;
         for (size_t i = 0; i < n; i++) { double s = dlen(dsub(AT(x, i), AT(marked, i))) / over; AT(speeds, i) = s; whole &= isfinite(s) != 0; }
         memcpy(marked.p, x.p, n * sizeof(D3));
-        if (r->every && (step + 1) % (per * r->every) == 0) r->mark(r->of, x.p, n);
+        if (r->every && (step + 1) % (per * r->every) == 0) {
+            for (size_t i = 0; i < n; i++) given->at[AT(own_, i)] = AT(x, i);
+            r->mark(r->of, given->at, n);
+        }
         if (!whole) { out.what = BURST; out.t = t; break; }
         double by = -1.;
         uint32_t torn = 0;
@@ -323,6 +348,7 @@ ClothFell cloth_fall(const ClothBody *b, const ClothRules *r) {
         calm = out.speed[0] < 0.004 * r->easy && out.speed[1] < 0.015 * r->easy ? calm + 1 : 0;
         if (calm >= (r->easy > 1. ? 3 : 6) && t > 0.7) break;
     }
+    for (size_t i = 0; i < n; i++) given->at[AT(own_, i)] = AT(x, i);
     mem_close(&mem);
     return out;
 }

@@ -31,15 +31,10 @@ LIST(ClothDrawn, ClothDrawns);
 // ---- slack.c: where a garment has more cloth than the body needs just now
 typedef struct { D3 at[3]; bool leg; } SlackLimb;
 LIST(SlackLimb, SlackLimbs);
-typedef struct { size_t on; double from[2], way[2], long_, bend, wide[2], high, lean; bool grows, fine; } Crease;
-LIST(Crease, Creases);
-typedef struct { SlackLimbs limbs; double ends[2]; bool has_trunk; double trunk[2], folds; uint32_t seed; bool apron; Creases creases; } ClothSlack;
-ClothSlack *cloth_slack(Mem *m, const SlackLimbs *limbs, const double ends[2], const double *trunk, double folds, uint32_t seed, bool apron);
-double cloth_heavy(double bend);
-static inline bool cloth_slack_short(const ClothSlack *s) { return s->ends[0] >= 0.25 && s->ends[0] < 0.8; }
+typedef struct { SlackLimbs limbs; double ends[2]; bool has_trunk; double trunk[2], folds; uint32_t seed; } ClothSlack;
+ClothSlack *cloth_slack(Mem *m, const SlackLimbs *limbs, const double ends[2], const double *trunk, double folds, uint32_t seed);
 static inline bool cloth_slack_cut(const ClothSlack *s) { return s->limbs.n > 0; }
 D3 cloth_slack_pull(const ClothSlack *s, D3 p, bool arm);
-double cloth_slack_stands(const ClothSlack *s, D3 p, double heavy, bool arm, bool fine);
 double cloth_slack_side(const ClothSlack *s, D3 a, D3 b, bool arm);
 
 // ---- pattern.c
@@ -207,7 +202,6 @@ bool cloth_freed(ClothSewn *b, const ClothOn *r);
 void cloth_gone(D3s at, D3s was, Apart *own, size_t times);
 void cloth_out_of(ClothSewn *b, const ClothOn *r, double gap, double least_);
 void cloth_fair(D3s at, const ClothPattern *p, Flags held, size_t times, Apart *own);
-void cloth_folded(ClothSewn *b, const ClothSlack *s, Ids arms, double bend);
 D3s cloth_even(Mem *m, const ClothSewn *b, double by, Flags free_);
 double cloth_inside(const ClothSewn *b, D3s x, const ClothOn *r, D3 *where);
 

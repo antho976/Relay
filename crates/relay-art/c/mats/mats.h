@@ -71,7 +71,7 @@ RTextOpt mats_dyed(Mem *m, Text s);
 RTextMats mats_stock(Mem *m);
 /// A cloth as it falls (src/cloth/mod.rs, `FABRICS`) and how thick it is, metres.
 typedef struct { const char *name; RFabric is; double thick; } MatsFabric;
-enum { MATS_FABRICS = 14 };
+enum { MATS_FABRICS = 20 };
 extern const MatsFabric mats_fabrics[MATS_FABRICS];
 /// How it falls, when the word is one for a cloth; NULL for none.
 const MatsFabric *mats_fabric(Mem *m, Text name);

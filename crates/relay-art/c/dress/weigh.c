@@ -358,7 +358,9 @@ static Skin skin_in(Mem *m, const Figure *f, Tris tris, Xfs by, unsigned threads
 /// How far outside of it a point is, below zero inside, and the way out.
 static bool skin_off(const Skin *s, V3 p, float reach, float *far, V3 *out) {
     Near h;
-    if (!bvh_nearest(&s->tree, p, reach, &h) || (h.tri < s->edge.n && s->edge.p[h.tri])) return false;
+    *far = reach;
+    if (!bvh_nearest(&s->tree, p, reach, &h)) return false;
+    if (h.tri < s->edge.n && s->edge.p[h.tri]) { *far = 0.f; return false; }
     const Tri3 *c = &AT(s->tree.tris, h.tri), *up = &AT(s->normal, h.tri);
     float all = mostf(len(side_out(c)), 1e-12f);
     V3 part = corner_parts(c, h.at), n = v3(0.f, 0.f, 0.f);
@@ -402,10 +404,14 @@ typedef struct { Xfs by; Skin wall, arm; } Tried;               // arm: its arms
 LIST(Tried, Trieds);
 typedef struct { bool is; size_t n; Share c[WISH_MOST]; } Better;
 LIST(Better, Betters);
+/// Where a point was when a wall was asked how far it is, and how far that was at the least: until it has gone that way it need not be asked again.
+typedef struct { V3 at; float clear; } Clear;
+LIST(Clear, Clears);
+static bool still_clear(const Clear *c, V3 at, float gap) { return c->clear > gap && len(sub(at, c->at)) < (c->clear - gap) * 0.999f; }
 typedef struct {
     const DressSewn *sewn; const SharesList *w; Trieds poses; Floats gap; IdsList on; Edges lines;
     Flags far_leg;                                              // of each point, bone by bone
-    size_t bones; Betters next; const Skin *rest; V3s at; size_t pose;
+    size_t bones; Betters next; Clears clear; const Skin *rest; V3s at; size_t pose;
 } Trying;
 static void gap_some(void *of, size_t from, size_t to) { Trying *t = of; for (size_t v = from; v < to; v++) { float d; V3 n; AT(t->gap, v) = skin_off(t->rest, AT(t->sewn->at, v), 0.05f, &d, &n) ? withinf(d, 0.0005f, CLEAR) : CLEAR; } }
 static void place_some(void *of, size_t from, size_t to) { Trying *t = of; for (size_t v = from; v < to; v++) AT(t->at, v) = placed(AT(t->poses, t->pose).by, &AT(*t->w, v), AT(t->sewn->at, v)); }
@@ -439,8 +445,13 @@ static void better_some(void *of, size_t from, size_t to) {
             const Tried *q = &t->poses.p[k];
             V3 at = placed(q->by, w, p), n;
             float d;
-            bool is = AT(t->sewn->arm, v) && skin_off(&q->arm, at, 0.03f, &d, &n) && d < gap;
-            if (!is) is = skin_off(&q->wall, at, 0.06f, &d, &n) && d < gap;
+            bool is = false;
+            for (int wall = AT(t->sewn->arm, v) ? 0 : 1; wall < 2 && !is; wall++) {
+                Clear *c = &AT(t->clear, (v * t->poses.n + k) * 2 + (size_t)wall);
+                if (still_clear(c, at, gap)) continue;
+                is = skin_off(wall ? &q->wall : &q->arm, at, wall ? 0.06f : 0.03f, &d, &n) && d < gap;
+                *c = (Clear){at, d};
+            }
             SPOT(goal, k) = is ? add(at, mul(n, gap - d)) : at;
             SPOT(moved, k) = is;
             any |= is;
@@ -542,6 +553,7 @@ static SharesList tried(Mem *m, const DressSewn *sewn, SharesList w, const Figur
     // and be a web between them.
     drawn_out(m, &t, &w, threads, &was);
     SIZED(m, t.next, n);
+    ZEROES(m, t.clear, n * t.poses.n * 2);
     for (int turn = 0; turn < (quick ? 2 : sleeved ? TURNS : 6); turn++) {
         for (size_t v = 0; v < n; v++) w.p[v] = dress_few(m, w.p[v], 4, back);
         t.w = &w;

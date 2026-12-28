@@ -468,7 +468,6 @@ static bool lines_ok(const ClothFallen *f) {
     for (size_t i = 0; ok && i < p->held.n; i++) ok = p->held.p[i] < n;
     for (size_t i = 0; ok && i < p->arms.n; i++) ok = p->arms.p[i] < n;
     for (size_t l = 0; ok && l < p->lines.n; l++) { ok = p->lines.p[l].v.n > 0; for (size_t i = 0; ok && i < p->lines.p[l].v.n; i++) ok = p->lines.p[l].v.p[i] < n; }
-    for (size_t i = 0; ok && p->slack && i < p->slack->creases.n; i++) ok = p->slack->creases.p[i].on == SIZE_MAX || p->slack->creases.p[i].on < p->slack->limbs.n;
     if (ok && p->ride) {
         const ClothRide *r = p->ride; const size_t many = r->at.n;
         ok = r->on.n == n && (many || !n);
@@ -491,8 +490,7 @@ static void fall(Keep *k, ClothFallen *f) {
         ClothSlack *o = ROOM(k, ClothSlack);
         if (k->io.to) *o = *p->slack;
         EACH(k, o->limbs, x, { ONE(k, x.at); flag(k, &x.leg); });
-        ONE(k, o->ends); flag(k, &o->has_trunk); ONE(k, o->trunk); ONE(k, o->folds); ONE(k, o->seed); flag(k, &o->apron);
-        EACH(k, o->creases, x, { size(k, &x.on); ONE(k, x.from); ONE(k, x.way); ONE(k, x.long_); ONE(k, x.bend); ONE(k, x.wide); ONE(k, x.high); ONE(k, x.lean); flag(k, &x.grows); flag(k, &x.fine); });
+        ONE(k, o->ends); flag(k, &o->has_trunk); ONE(k, o->trunk); ONE(k, o->folds); ONE(k, o->seed);
         p->slack = o;
     }
     if (ride && k->io.ok) {

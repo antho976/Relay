@@ -4,7 +4,7 @@
 #include "cloth/kinds.h"
 
 /// What every cloth takes after its own options.
-#define COMMON "fabric", "at", "rot", "on", "floor", "pin", "step", "t", "hem", "tris", "slack", "rumple", "seed", "stiff", "heavy", "friction", "gravity", "wind", "time", "layers", "m"
+#define COMMON "fabric", "at", "rot", "on", "floor", "pin", "step", "t", "hem", "tris", "slack", "rumple", "seed", "stiff", "heavy", "stretch", "wet", "friction", "gravity", "wind", "time", "layers", "m"
 #define PASS(b, n, usual, lo, hi) call_among(s, call_what(b, n), real(b, n, usual), lo, hi)
 static double over(Star *s, double v, const char *what) { return call_over_none(s, v, what); }
 /// A number that a value may be, no mistake where it is none.
@@ -56,6 +56,9 @@ static RPins pins(Bound *b) {
     return o;
 }
 
+/// A share from 0 to 1, or True for all of it.
+static double flag_or(Bound *b, const char *n) { Star *s = b->s; Val v = got(b, n); return !given(v) || is_no(v) ? 0. : is_yes(v) ? 1. : PASS(b, n, 0., 0., 1.); }
+
 /// The options every cloth takes, round its cut. False: told.
 static bool cloth(Bound *b, RCut cut, double step, const char *usual, double time, RCloth *out) {
     Star *s = b->s; Mem *m = store(s)->m; Text name = text(b, "fabric", usual); bool flat = (cut.is == CUT_RECT && !cut.rect.lay.is) || (cut.is == CUT_SHEET && !cut.sheet.lay.is);
@@ -64,9 +67,13 @@ static bool cloth(Bound *b, RCut cut, double step, const char *usual, double tim
     if (!of) { star_fail(s, "%t", mats_no_fabric(s, m, name, "")); return false; }
     RFabric fabric = of->is; double stiff = over(s, real(b, "stiff", 1.), call_what(b, "stiff"));
     // Wrinkles at the seams make a pillow, and those at the elbows a sleeve: what is blown up or worn is of the softer kinds.
-    fabric.bend *= stiff * (cut.is == CUT_PILLOW ? 0.1 : cut.is == CUT_CUSHION ? 0.25 : cut.is == CUT_WEAR ? 0.4 : cut.is == CUT_SCARF ? 0.12 : 1.);
+    fabric.bend *= stiff * (cut.is == CUT_PILLOW ? 0.1 : cut.is == CUT_CUSHION ? 0.25 : cut.is == CUT_WEAR ? 0.16 : cut.is == CUT_SCARF ? 0.12 : 1.);
     fabric.shear *= sqrt(stiff);
     fabric.weight *= over(s, real(b, "heavy", 1.), call_what(b, "heavy"));
+    fabric.stretch /= over(s, real(b, "stretch", 1.), call_what(b, "stretch"));
+    // Soaked, cloth weighs about twice as much, has lost its body and holds to what it is on: linen and wool drink more than what is dense.
+    double wet = flag_or(b, "wet");
+    fabric.weight *= 1. + 0.9 * wet * within(0.25 / most(of->is.weight, 0.05), 0.3, 1.); fabric.bend *= 1. - 0.65 * wet; fabric.shear *= 1. - 0.3 * wet; fabric.air *= 1. - 0.6 * wet;
     double t = PASS(b, "t", of->thick, 0., 0.05); step = PASS(b, "step", step, 0.002, 0.2);
     if (has(b, "rumple") && !flat) star_fail(s, "rumple= is for cloth laid flat: cloth.rect or cloth.sheet without lay");
     bool closed = cut.is == CUT_PILLOW || cut.is == CUT_CUSHION, placed = has(b, "at") || has(b, "rot") || has(b, "m"); RXfOpt at = {0};
@@ -100,7 +107,7 @@ static bool cloth(Bound *b, RCut cut, double step, const char *usual, double tim
     if (!on.n && !floor_.is && !pin.n && !closed && cut.is != CUT_CURTAIN && cut.is != CUT_WEAR) star_fail(s, "nothing holds this cloth: give it things to fall on (on=[..] or floor=0) or a pin");
     RClothFall f = {.cut = cut, .fabric = fabric, .step = step, .at = !at.is && !on.n ? (RXfOpt){true, xf_none()} : at, .on = on, .floor = floor_, .pin = pin, .wind = wind};
     f.slack = PASS(b, "slack", 0., -0.3, 1.); f.rumple = PASS(b, "rumple", 0., 0., 3.); f.seed = count(b, "seed", 1, 0);
-    f.friction = PASS(b, "friction", 0.5 + 1.2 * real(b, "rumple", 0.), 0., 5.); f.gravity = real(b, "gravity", floats ? 0. : 1.); f.time = PASS(b, "time", time, 0.1, 30.);
+    f.friction = PASS(b, "friction", 0.5 + 1.2 * real(b, "rumple", 0.) + 0.7 * wet, 0., 5.); f.gravity = real(b, "gravity", floats ? 0. : 1.); f.time = PASS(b, "time", time, 0.1, 30.);
     f.gap = t / 2. + 0.0012 + step * 0.05; f.least = t / 2. + 0.0008; f.layers = flag(b, "layers", true);
     *out = (RCloth){.fall = f, .t = closed ? 0. : t}; out->hem = most(real(b, "hem", 0.008), 0.); out->tris = call_as_count(real(b, "tris", cut.is == CUT_WEAR ? 14000. : 0.));
     return !BAD;
@@ -140,10 +147,10 @@ static double step_for(double area, double n) { return within(round(sqrt(area / 
 static Val hang(Bound *b, RTexts along, RD3Opt face, double w, double h, double flare, const char *fabric) {
     Star *s = b->s;
     if (!BAD && along.n < 2) star_fail(s, "%s is two places or more on the body, from one end of its top to the other: [\"upperarm_l+0,.05,.05\", \"neck_01+0,.1,0\", \"upperarm_r+0,.05,.05\"]", call_what(b, "along"));
-    h = over(s, real(b, "h", h), call_what(b, "h")); w = PASS(b, "w", w, 0., 20.); flare = PASS(b, "flare", flare, -0.9, 3.);
+    h = over(s, real(b, "h", h), call_what(b, "h")); w = PASS(b, "w", w, 0., 20.); flare = PASS(b, "flare", flare, -0.9, 6.);
     if (has(b, "face")) face = (RD3Opt){true, vec3(s, got(b, "face"), call_what(b, "face"))};
     if (BAD) return WRONG_;
-    return made(b, (RCut){.is = CUT_HANG, .hang = NEW(RHang, (RHang){.w = w, .h = h, .along = along, .face = face, .flare = flare})}, step_for((w > 0. ? w : 0.7) * h * (1. + flare / 2.), 4500.), fabric, 2.5);
+    return made(b, (RCut){.is = CUT_HANG, .hang = NEW(RHang, (RHang){.w = w, .h = h, .along = along, .face = face, .flare = flare})}, step_for((w > 0. ? w : flare >= 1. ? 0.4 : 0.7) * h * (1. + flare / 2.), flare >= 1. ? 6500. : 6000.), fabric, flare >= 1. ? 4.5 : 2.5);
 }
 /// A place by a bone, its offset times `k`.
 static Text by(Star *s, const char *bone, double x, double y, double z, double k) { return recipe_words(call_say(s, "%s+%.4f,%.4f,%.4f", bone, x * k, y * k, z * k)); }
@@ -171,7 +178,7 @@ CALL(do_rect) {
     OPTIONS(b, "cloth.rect", 2, "w", "h", "lay", COMMON);
     double w = over(s, real(&b, "w", 1.), "cloth.rect() `w`"), h = over(s, real(&b, "h", 1.), "cloth.rect() `h`");
     if (BAD) return WRONG_;
-    double usual = step_for(w * h, 4500.); RD3sOpt lay = laid(&b, usual, &(FlatOf){.w = w, .h = h});
+    double usual = step_for(w * h, 9000.); RD3sOpt lay = laid(&b, usual, &(FlatOf){.w = w, .h = h});
     return made(&b, (RCut){.is = CUT_RECT, .rect = {w, h, lay}}, usual, "cotton", 4.);
 }
 CALL(do_sheet) {
@@ -183,7 +190,7 @@ CALL(do_sheet) {
     if (has(&b, "holes") && star_a_list(s, got(&b, "holes"), "cloth.sheet() `holes`", &p, &n)) for (size_t i = 0; i < n && !BAD; i++) ADD(holes, call_points2(s, p[i], "cloth.sheet() hole"));
     if (BAD) return WRONG_;
     for (size_t i = 0; i < outer.n; i++) { const double *c = outer.p[i].c, *d = outer.p[(i + 1) % outer.n].c; area += c[0] * d[1] - d[0] * c[1]; }
-    double usual = step_for(fabs(area) / 2., 4500.); RD3sOpt lay = laid(&b, usual, &(FlatOf){.sheet = true, .outer = outer, .holes = holes});
+    double usual = step_for(fabs(area) / 2., 9000.); RD3sOpt lay = laid(&b, usual, &(FlatOf){.sheet = true, .outer = outer, .holes = holes});
     return made(&b, (RCut){.is = CUT_SHEET, .sheet = {outer, holes, lay}}, usual, "cotton", 4.);
 }
 CALL(do_curtain) {
@@ -192,7 +199,7 @@ CALL(do_curtain) {
     double w = over(s, real(&b, "w", 1.), "cloth.curtain() `w`"), h = over(s, real(&b, "h", 1.), "cloth.curtain() `h`"), span = over(s, real(&b, "span", w / 2.), "cloth.curtain() `span`");
     if (!BAD && span >= w * 0.98) star_fail(s, "cloth.curtain() `span` is the width it hangs in: %g leaves no cloth of %g for folds; make `w` 1.5 to 2.5 times as wide", span, w);
     uint32_t n = call_as_count(round(w / 0.18)), folds = count(&b, "folds", n < 2 ? 2 : n, 1);
-    return made(&b, (RCut){.is = CUT_CURTAIN, .curtain = {w, h, span, folds}}, step_for(w * h, 8000.), "cotton", 3.);
+    return made(&b, (RCut){.is = CUT_CURTAIN, .curtain = {w, h, span, folds}}, step_for(w * h, 14000.), "cotton", 3.);
 }
 static bool starts(Star *s, Text t, const char *const *all, size_t n) {
     Text low = star_lower(s, t);
@@ -236,9 +243,10 @@ CALL(do_cape) {
     OPTIONS(b, "cloth.cape", 1, "h", "w", "flare", "face", COMMON);
     double k = tall(&b); RTexts along = {0};
     if (BAD) return WRONG_;
-    ADD(along, by(s, "upperarm_l", 0.01, 0., 0.05, k)); ADD(along, by(s, "clavicle_l:0.5", 0., 0.03, 0.05, k)); ADD(along, by(s, "neck_01", 0., 0.08, 0.02, k)); ADD(along, by(s, "clavicle_r:0.5", 0., 0.03, 0.05, k));
-    ADD(along, by(s, "upperarm_r", -0.01, 0., 0.05, k));
-    return hang(&b, along, (RD3Opt){true, d3(0., 1., 0.)}, 0., 1.25 * k, 0.6, "wool");
+    // Its neckline goes from collarbone to collarbone behind the neck, and it falls over the shoulders and behind the arms.
+    ADD(along, by(s, "clavicle_l:0.35", 0., -0.075, 0.02, k)); ADD(along, by(s, "clavicle_l:0.25", 0., 0., 0.05, k)); ADD(along, by(s, "neck_01", 0., 0.07, 0.03, k)); ADD(along, by(s, "clavicle_r:0.25", 0., 0., 0.05, k));
+    ADD(along, by(s, "clavicle_r:0.35", 0., -0.075, 0.02, k));
+    return hang(&b, along, (RD3Opt){true, d3(0., 1., 0.)}, 0., 1.25 * k, 4., "wool");
 }
 CALL(do_tabard) {
     UNUSED_;
@@ -504,6 +512,8 @@ CALL(do_wear) {
     if (recipe_is(kind, "apron")) { Text f = text(&b, "fabric", ""); if (recipe_is(f, "leather") || recipe_is(f, "suede")) skirt = (RRealOpt){true, 0.10}; }
     w.skirt = some(&b, "skirt", skirt);
     if (fitted) w.fit = NEW(RClothFit, fit);
+    // Wet clothes stick to the skin.
+    if (!has(&b, "ease")) w.ease *= 1. - 0.6 * flag_or(&b, "wet");
     v = got(&b, "torn");
     w.torn = !given(v) || is_no(v) ? 0. : is_yes(v) ? 0.5 : BETWEEN("torn", 0.5, 0., 1.);
     bool folds = has(&b, "folds");
@@ -511,7 +521,7 @@ CALL(do_wear) {
     w.folds = fitted ? BETWEEN("folds", 1., 0., 3.) : 0.;
     if (BAD) return WRONG_;
     // A jacket's folds are larger than a shirt's, and a coat has twice the cloth.
-    double step = small * (w.skirt.is ? 0.016 : w.open.is ? 0.014 : 0.012); RCloth c; const RGarmentTrim none = {0};
+    double step = small * (w.skirt.is ? 0.012 : w.open.is ? 0.011 : 0.010); RCloth c; const RGarmentTrim none = {0};
     if (!cloth(&b, (RCut){.is = CUT_WEAR, .wear = NEW(RWear, w)}, step, k->fabric, 2., &c)) return WRONG_;
     if (!recipe_same(recipe_way_RGarmentTrim(), &trim, &none)) {
         if (c.t <= 0.) STOP("collars, cuffs, pockets and plackets are sewn on cloth with a thickness: t= is above 0");

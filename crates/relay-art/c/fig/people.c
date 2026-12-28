@@ -54,12 +54,12 @@ static void human_io(Io *o, Human *h) {
     for (size_t i = 0; i < names && o->ok; i++) { const char *w = in ? NULL : h->names.p[i]; word_io(o, &w); if (!w) o->ok = false; if (in && o->ok) PUSH(o->m, all, w); }
     if (in) { h->parts = groups; h->names = all; }
 }
-static bool human_filled(Mem *m, Bytes *to, const void *of) { Io o = {.m = m, .to = to, .ok = true}; Human h = *(const Human *)of; human_io(&o, &h); return o.ok; }
-static bool human_kept(Mem *m, Bytes from, Human *out) {
+bool fig_human_keep(Mem *m, Bytes *to, const void *of) { Io o = {.m = m, .to = to, .ok = true}; Human h = *(const Human *)of; human_io(&o, &h); return o.ok; }
+bool fig_human_kept(Mem *m, Bytes from, void *out) {
     Io o = {.m = m, .from = {from.p, from.n}, .ok = true}; Human h = {0};
     human_io(&o, &h);
     if (!o.ok || o.from.n) return false;
-    *out = h;
+    *(Human *)out = h;
     return true;
 }
 /// All that one is made from.
@@ -97,11 +97,11 @@ static bool made_once(Mem *m, const RFigureRecipe *r, HumanMores more, uint32_t 
     mem_open(&own);
     Human *made = mem_grow(&own, NULL, &cap, 1, sizeof *made);
     *made = (Human){0};
-    bool ok = l && l->had_said(n->ask->of, &own, "person", is, &there) && human_kept(&own, there, made);
+    bool ok = l && l->had_said(n->ask->of, &own, "person", is, &there) && fig_human_kept(&own, there, made);
     if (!ok) {
         const double begun = l ? l->now() : 0.;
         ok = make_one(&own, r, more, tris, n, made, why);
-        if (ok && l) l->keep_said(n->ask->of, "person", is, begun, human_filled, made);
+        if (ok && l) l->keep_said(n->ask->of, "person", is, begun, fig_human_keep, made);
     }
     *out = *made;
     if (ok && fig_cloths_hold(n->cloths, &own, key, made)) return true;

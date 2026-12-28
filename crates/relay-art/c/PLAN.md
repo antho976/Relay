@@ -404,6 +404,19 @@ test.c, but for the garment's thickness (fig/garb.c), seen in a figure only.
 - What had no end: a fire of more than 8 parts (it ended the program), a flat crown with `clear=0`, a cut of no end in a layout, a band of next to no width, a hole in a
   sheet of cloth of kilometres, a face near a crust that reaches 2^31 boxes away.
 
+## Cloth (28 Dec 2026, art-c-drape)
+- The solver is still small steps with hard threads (XPBD, one pass a step), not vertex block descent, projective dynamics or a multigrid: what clothes
+  need most is threads that do not stretch and contact that never lets go, the small steps give both, and no published test on clothes shows another way
+  ahead at that. What was slow was not the way but what was done in each step.
+- `cloth/pull.c`: threads and bends in eights, floats, groups that share no point; 3000 steps a second for what is worn. Contact and self contact at 1000 (500
+  once a coarse fall has shown where all lies). Points, triangles and threads lie in the order of space (`sorted`), so a look round is a look near in memory.
+- `cloth/apart.c` is where the time goes: boxes in floats, cells looked at once, and only points that may have come near are looked at anew.
+- Folds of worn clothes are no longer drawn on (`cloth_folded` is gone): the cloth is cut with real slack, bends as little as real stuff does, and buckles by
+  itself on a grid of 10 mm. What a game's mesh is too coarse for is baked in the normal picture, as before.
+- A cloak (`flare` 1 and up) is part of a round and cut so that its foot hangs level. What hangs from a line swings without being told.
+- A body and a fall lie on the shelf by all they are made from: a garment changed makes neither its wearer nor the others anew.
+- The vertex colour's alpha of what swings says how free it is, for an engine's own cloth.
+
 ## Later (ideas, not now)
 - over/panel.c has its own of what dress/crease.c does too (`finer`, what lies over what); reel/strip.c its own colours for bones. One of each is enough.
 - The card's programs without the Rust: today naga makes SPIR-V of src/render/gpu/wgsl for tests/c_spirv.rs, which keeps it in gpu/spirv/. Once there is
