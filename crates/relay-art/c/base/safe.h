@@ -53,7 +53,7 @@ void mem_whose(const Mem *m, const void *p, const char *file, int line);
 #else
 #define MEM_WHOSE(mem, p) ((void)0)
 #endif
-#define PUSH(mem, list, ...) do { __auto_type q_ = &(list); if (q_->n == q_->cap) q_->p = mem_grow(mem, q_->p, &q_->cap, q_->n + 1, sizeof *q_->p); else MEM_WHOSE(mem, q_->p); q_->p[q_->n++] = (__VA_ARGS__); } while (0)
+#define PUSH(mem, list, ...) do { __auto_type q_ = &(list); if (q_->n == q_->cap) q_->p = mem_grow(mem, q_->p, &q_->cap, q_->n + 1, sizeof *q_->p); else MEM_WHOSE(mem, q_->p); q_->p[q_->n] = (__VA_ARGS__); q_->n++; } while (0)
 /// Tells the checker of unwritten memory (check.sh) that a stretch of a list used before is to be written before it is read: it holds
 /// what was there last time. New memory is zeroes, and that may be counted on.
 #if defined(__has_feature)

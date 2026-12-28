@@ -206,7 +206,7 @@ static void law_at(const StrideLaw *l, double at, double through, DollSet *set, 
     // Told how far the hips turn, all of the trunk goes with it.
     double told = w->twist.is ? within(w->twist.v / most(own, 0.5), -3., 3.) : 1., much = told * less * (1. + 0.7 * heels);
     double twist = own * m->twist * much + l->hill[2];
-    double list = (run ? mix(5.5, 4.5, fast) : 5.6 * pow(slow, 0.5)) * m->list * (1. - 0.4 * side) * fabs(told) * (1. + 0.4 * heels);
+    double list = (run ? mix(5.5, 4.5, fast) : 5.6 * sqrt(slow)) * m->list * (1. - 0.4 * side) * fabs(told) * (1. + 0.4 * heels);
     double turned = (run ? mix(16., 21., fast) : 10. * pow(slow, 0.7)) * m->turn * told * less;
     double lean = (w->lean.is ? w->lean.v : (way.back ? 2.5 : run ? mix(11., 20., fast) : 2.4 + 2.2 * slow) + (side > 0.3 ? 1.5 * side : 0.) - 1.5 * heels) + m->lean + l->hill[0];
     // How it wanders: whole waves in the clip, so a loop meets.

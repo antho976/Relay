@@ -7,7 +7,7 @@ Haft arm_haft(const RArm *a, float low, float high, float thick) {
     return (Haft){.low = low, .high = high, .rx = thick * 0.56f, .ry = thick * 0.46f, .stuff = arm_w(a, "haft"), .wrap = arm_w(a, "wrap"), .head = high};
 }
 static V2 half_of(const void *of, float z) {
-    const Haft *h = of; float over = h->dome > 0.f ? withinf((z - h->high + h->dome) / h->dome, 0.f, 1.f) : 0.f, k = (h->swell ? h->swell(h->swell_of, z) : 1.f) * powf(mostf(1.f - powf(over, 2.4f), 0.f), 0.5f);
+    const Haft *h = of; float over = h->dome > 0.f ? withinf((z - h->high + h->dome) / h->dome, 0.f, 1.f) : 0.f, k = (h->swell ? h->swell(h->swell_of, z) : 1.f) * sqrtf(mostf(1.f - powf(over, 2.4f), 0.f));
     return v2(h->rx * k, h->ry * k);
 }
 Stem haft_stem(const Haft *h) { return (Stem){h->mid, {half_of, h}, 0.92f}; }
