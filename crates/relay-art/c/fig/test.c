@@ -4,10 +4,13 @@
 //   test fuzz <recipes> <n>     n times one of their lines, spoilt at random: made, or refused with a reason
 //   test files <recipes> <n>    a body written, in a .glb, and one in a .fbx, n times cut short or changed and read: a body, or a reason
 //   test race <recipes> <n>     n threads that make them at once, each with a tool of its own
+//   test held <recipes> <n>     each on four threads: never more than n megabytes of ours at once. Two thirds of what it took is free to grow; before a
+//                               step let go of what it made on the way (mem_keep) each took several times as much
 //   test speed <recipes> <n>    the least of n times, on one thread and on eight
 // run: all ../tests/c_fig/light.star
 // run: fuzz ../tests/c_fig/light.star 300
 // run: files ../tests/c_fig/light.star 3000
+// run: held ../tests/c_fig/worn.star 999
 // threads: all ../tests/c_fig/light.star
 // threads: race ../tests/c_fig/light.star 3
 #include "make/make.h"
@@ -127,6 +130,16 @@ int main(int n, char **a) {
         for (size_t i = 0; i < times; i++) pthread_join(on[i], NULL);
         for (size_t i = 0; i < times; i++) if (h[i] != h[0]) SAY("not the same side by side\n");
         printf("%zu threads, %zu recipes each\n", times, many);
+    } else if (!strcmp(a[1], "held")) {
+        for (size_t i = 0, all_ = many; i < all_; i++) {
+            text[0] = text[i]; many = 1;
+            mem_most();
+            every(4, &made, &bytes);
+            const size_t held = mem_most() >> 20;
+            if (getenv("SAID")) printf("%zu MB\n", held);
+            if (held > times) SAY("%zu megabytes at once, and no more than %zu are needed\nof%s\n", held, times, text[0]);
+        }
+        printf("%zu files, %zu bytes, within %zu megabytes\n", made, bytes, times);
     } else if (!strcmp(a[1], "speed")) {
         for (unsigned k = 1; k <= 8; k += 7) { double best = 1e9; for (size_t i = 0; i < times; i++) { double from = now(); every(k, &made, &bytes); double d = now() - from; if (d < best) best = d; } printf("%u threads: %.1f ms\n", k, best * 1e3); }
     } else if (!strcmp(a[1], "fuzz")) fuzz(times);

@@ -135,7 +135,7 @@ static GrownParts parts_of(Mem *m, const Figure *f, const RTexts *grown) {
     return o;
 }
 /// A person as fine as its muscles, with all that it wears as that is.
-static bool muscled(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const Figure *f, High *out, RSpan *at, const char **why) {
+static bool muscled_in(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const Figure *f, High *out, RSpan *at, const char **why) {
     RFigureRecipe b = *r; RHumanRecipe h = *r->human; Figure fine; Ids from = {0}, rest = {0};
     b.done = NULL; b.texture = NULL; b.sim = (typeof(b.sim)){0};
     b.stuffs.n = b.parts.n = b.clothes.n = b.panels.n = b.plates.n = b.gloves.n = b.faces.n = b.holds.n = 0;
@@ -159,6 +159,13 @@ static bool muscled(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const Fig
     slotted(m, &more, &f->mats, &f->mats);
     mesh_add(m, &out->mesh, &more);
     return true;
+}
+static bool muscled(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const Figure *f, High *out, RSpan *at, const char **why) {
+    Mem own;
+    mem_open(&own);
+    const bool ok = muscled_in(&own, r, n, f, out, at, why);
+    MEM_KEEP(m, &own, MEM_ROOT(*out), MEM_ROOT(*why));
+    return ok;
 }
 /// The fine body a shape is made of (sculpt::fine).
 static bool fine_of(Mem *m, const RShape *s, RShape *out) {
@@ -196,7 +203,7 @@ static void finer(Mem *m, const Figure *f, High *high) {
     high->hangs = held;
 }
 /// Bevels, lumps and the triangles a game would not have, in place of the light make of it.
-static bool wholly(Mem *m, const RFigureRecipe *r, const FigNeeds *n, High *out, RSpan *at, const char **why) {
+static bool wholly_in(Mem *m, const RFigureRecipe *r, const FigNeeds *n, High *out, RSpan *at, const char **why) {
     RFigureRecipe w = *r; RHumanRecipe h; RGrowRecipe g; Figure f;
     w.texture = NULL;
     if (r->grow && r->texture->light) { g = *r->grow; g.tris = 0; w.grow = &g; }
@@ -215,6 +222,13 @@ static bool wholly(Mem *m, const RFigureRecipe *r, const FigNeeds *n, High *out,
     if (!fig_body(m, &w, n, &f, at, why)) return false;
     *out = (High){f.mesh, f.skin, f.mats, true};
     return true;
+}
+static bool wholly(Mem *m, const RFigureRecipe *r, const FigNeeds *n, High *out, RSpan *at, const char **why) {
+    Mem own;
+    mem_open(&own);
+    const bool ok = wholly_in(&own, r, n, out, at, why);
+    MEM_KEEP(m, &own, MEM_ROOT(*out), MEM_ROOT(*why));
+    return ok;
 }
 
 // ---- outlines and letters

@@ -147,7 +147,7 @@ Doc *stuff_over(Mem *m, Doc *said, Doc *painted) {
         size_t cap = 0;
         char *key = mem_grow(m, NULL, &cap, p->len + 1, 1);
         copy(key, p->key, p->len);
-        if (!memcmp(key, "extras", 7) && object(p->is) && object(stuff_doc_get(out, "extras"))) {
+        if (!strcmp(key, "extras") && object(p->is) && object(stuff_doc_get(out, "extras"))) {
             // Each says its own: this one how light goes through it, that one its fine tiles.
             for (size_t k = 0; k < p->is->of.n; k++) {
                 const DocPart *q = &AT(p->is->of, k);

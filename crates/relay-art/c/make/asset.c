@@ -456,11 +456,14 @@ Why make_asset(MakeTool *t, Mem *m, const RAssetRecipe *a, MakeNeeds *needs, Mak
     return f.why;
 }
 Why make_built(MakeTool *t, Mem *m, const RAssetRecipe *a, MakeNeeds *needs, MakeBuilt *out, RSpan *at) {
-    Making w = making(t, m, a, needs);
+    Mem own;
+    mem_open(&own);
+    Making w = making(t, &own, a, needs);
     MakeFiles none = {0};
     *out = (MakeBuilt){0};
     w.built = out;
-    Fault f = made(&w, m, &none);
+    Fault f = made(&w, &own, &none);
     if (f.why) *at = f.at;
+    MEM_KEEP(m, &own, MEM_ROOT(*out), MEM_ROOT(f.why));
     return f.why;
 }

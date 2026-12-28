@@ -39,7 +39,12 @@ bool fig_panels(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, Po
         if (p->on.is && !solid_of(m, r, n, f, g, p->on.v, &solids, &is, &bad)) { *why = strstr(bad, FIG_LATER) ? bad : rig_words(m, "%s: %s", name, bad); return false; }
         below = mem_grow(m, NULL, &cap, on.n + 1, sizeof *below);
         for (size_t k = 0; k < on.n; k++) if (on.p[k] == is) below[many++] = &AT(*meshes, clothes + k);
-        if (!over_panel(m, p, is == NO_BONE ? &under->mesh : &AT(solids, is).mesh, below, many, own, trim, n->threads, &mesh, &bad)) { *why = rig_words(m, "%s: %s", name, bad); return false; }
+        Mem laid;
+        mem_open(&laid);
+        const bool ok = over_panel(&laid, p, is == NO_BONE ? &under->mesh : &AT(solids, is).mesh, below, many, own, trim, n->threads, &mesh, &bad);
+        if (!ok) mesh = (Mesh){0};
+        MEM_KEEP(m, &laid, MEM_ROOT(mesh), MEM_ROOT(bad));
+        if (!ok) { *why = rig_words(m, "%s: %s", name, bad); return false; }
         fig_box_uv(m, &mesh);
         fig_all(m, &mesh, "part", (uint32_t)meshes->n);
         PUSH(m, *meshes, mesh);

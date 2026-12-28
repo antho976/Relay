@@ -204,7 +204,7 @@ static Why sewn_on(FigCloths *c, Mem *m, const RClothFall *f, ClothFallen *out) 
         o.edge = &made->pattern;
     } else if ((why = along_of(c, m, &bones, &s->along, &o.along))) return why;
     if (s->to.is) { RTexts to = {0}; PUSH(m, to, s->to.v); if ((why = along_of(c, m, &bones, &to, &o.to))) return why; }
-    return cloth_sewn(&c->mem, &o, out);
+    return cloth_sewn(m, &o, out);
 }
 /// All a fall is told besides its recipe. False: `why`.
 static Why asked(FigCloths *c, Mem *m, const RClothFall *f, ClothFalls *o) {
@@ -234,9 +234,9 @@ static Why fell(FigCloths *c, const RClothFall *f, const ClothFallen **out) {
     is->key = key;
     mem_open(&own);
     if (f->cut.is == CUT_SEWN) why = sewn_on(c, &own, f, &is->fell);
-    else { why = asked(c, &own, f, &o); if (!why) why = cloth_fallen(&c->mem, &o, &is->fell); }
+    else { why = asked(c, &own, f, &o); if (!why) why = cloth_fallen(&own, &o, &is->fell); }
     if (why) is->why = rig_words(&c->mem, "%s", why);
-    mem_close(&own);
+    MEM_KEEP(&c->mem, &own, MEM_ROOT(is->fell));
     PUSH(&c->mem, c->fells, is);
     *out = &is->fell;
     return is->why;
