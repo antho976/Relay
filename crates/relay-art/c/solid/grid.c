@@ -371,7 +371,7 @@ HOT void grid_near_body(const Bite *b, V3 first, float x0, size_t i0, float cell
     const float y = first.c[1] - b->at.c[1], z = first.c[2] - b->at.c[2];
     size_t i = 0;
     for (; i + LANES <= n; i += LANES) {
-        F8 step, had;
+        F8 step = {0.f}, had;
         for (int l = 0; l < LANES; l++) step[l] = (float)(i0 + i + (size_t)l);
         memcpy(&had, d + i, sizeof had);
         const F8 x = x0 + step * cell - b->at.c[0], h = x * b->n.c[0] + y * b->n.c[1] + z * b->n.c[2], high = ABS8(h);
@@ -380,7 +380,7 @@ HOT void grid_near_body(const Bite *b, V3 first, float x0, size_t i0, float cell
             const F8 u = x * b->along.c[0] + y * b->along.c[1] + z * b->along.c[2], far = u / b->wide[0];
             const F8 p = x - b->n.c[0] * h - b->along.c[0] * u, q = y - b->n.c[1] * h - b->along.c[1] * u, r = z - b->n.c[2] * h - b->along.c[2] * u;
             const F8 off2 = far * far + (p * p + q * q + r * r) / (b->wide[1] * b->wide[1]);
-            F8 off;
+            F8 off = {0.f};
             for (int l = 0; l < LANES; l++) off[l] = sqrtf(off2[l]);
             off = off * 0.999f - 0.45f;
             const F8 power = MOST8(MOST8(1.6f * off - 0.6f, 0.5f * off - 0.06f), ALL8(0.f));
