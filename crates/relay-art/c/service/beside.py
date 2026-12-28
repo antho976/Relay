@@ -546,12 +546,15 @@ def reached():
     for s in sides:
         s.exact = False
         for n in ("odd.star", "even.star"): open(f"{s.root}/{n}", "w").write(ODD)
+        # How large a picture has it painted goes by the names of what it is of, and those of a body's things are put in late.
+        open(f"{s.root}/fly.star", "w").write('f = Figure("SK_Fly")\nf.robot("drone", number="24")\nf.done()\nf.clip("Walk", loop=True).robot("walk")\n')
     look = lambda of, on=None, **v: ["render", "odd.star", j({"of": of, "size": 64, "samples": 2, **({"camera": {"on": on, "near": .3}} if on else {}), "out": "x.png", **v})]
     spots = ("SM_A+0,0,.1", "SM_A:.5", "SM_A@90", "SM_Burst_S01+0,.1,.1", "SM_Burst_S01@30", "root+0,0,.1", "hand_r+0,0,.1", "c:.5@20", "c+0,.1,0", "Nod")
     held([["check", "odd.star"]] + [look([o, "crate.glb"], w) for o in ("SM_A", "SM_Burst_S01", "SM_Hat", "SK_W", {"of": "SK_W", "clip": "Nod", "time": .2}, {"of": "even.star", "figure": "SM_A"}, {"of": "even.star", "figure": "SK_W"}, "SK_Man.glb") for w in spots]
         + [look([{"of": "SK_Man.glb", "clip": "Walk", "time": .3}, "body.fbx"]), look(["SM_Hat"], light="night"), look(["SM_Belt"]), look([{"of": "SM_A", "rest": True}]), look([{"of": "SM_A", "clip": "Nod"}])]
         + [["view", "odd.star", n, "--size", "128"] for n in ("SM_A", "SM_Burst", "SM_Burst_S01", "SM_Hat", "SM_Belt", "SK_W")] + [["view", "odd.star", n, "--size", "128", "--overlay", o] for n in ("SK_W", "SM_Painted", "SM_Painted_S01") for o in ("textured", "clay", "checker", "uv", "maps", "color", "normal", "orm", "ao", "rough", "metal", "height", "edge", "glow", "parts", "materials", "wear")]
         + [["query", "odd.star", j({**q, "asset": n})] for n in ("SK_W", "SM_Burst_S01") for q in ({"bbox": True}, {"at": [0, 0, .5]}, {"section": .5}, {"ray": [[0, -3, .5], [0, 1, 0]]}, {"layout": True}, {"physics": True}, {"parts": True}, {"sizes": True}, {"sym": True})]
+        + [["render", "fly.star", j({"of": [{"of": "SK_Fly", "clip": "Walk"}], "size": n, "samples": 1})] for n in (260, 420)]
         + [["film", "odd.star", "figure=SM_A"], ["rig", "odd.star", "figure=SM_A"], ["rig", "odd.star", "figure=SK_W"], ["diff", "odd.star", "even.star", "--picture"], ["diff", "odd.star", "things.star"], ["match", "odd.star", "reference=x.png", "asset=SM_Burst_S01"], ["review", "odd.star"], ["review", "odd.star", "asset=SM_Burst_S01"], ["snap", "odd.star"], ["export", "odd.star", "out", "--force"], ["export", "odd.star", "god", "engine=godot"], ["export", "odd.star", "out"]])
     same_files("reached")
 ODD = '''

@@ -219,7 +219,9 @@ a review). A broken PNG, JPEG or WebP is refused in words of the C's
 own; of spoilt JPEGs the Rust mends about half (a stretch it cannot read is grey) where the C refuses them, and a progressive one spoilt within its
 numbers, yet readable, may differ in its pixels. Letters that are not ASCII stay in the names of files as they are, and in the capitals of a sheet. Where
 the Rust stops there is an answer: a trail on a thing with one place, a match so narrow that its numbers find no room, a match kept with an empty
-`other`. Handed in: whoever makes a recipe's bodies (`SnapMaker`, `BriefMaker`, `MatchMaker`), a review's findings of a check.
+`other`. A recipe's figure is made anew for each call (the Rust has it on its shelf: 0.3 s
+where the C needs the 7 s it takes to make). How large a body is painted for a small picture goes by names the Rust has stand-ins for at that
+moment, so `dense=` does not count there for most of what is put on it; the C does the same (`stood_for`, make/figure.c). Handed in: whoever makes a recipe's bodies (`SnapMaker`, `BriefMaker`, `MatchMaker`), a review's findings of a check.
 
 Where fx is not the Rust, on purpose: what is kept on the shelf goes by the C's own words for it, so neither reads the other's files, and it is
 kept picture by picture (the Rust keeps a whole effect's facts.json too). Not here: `Service::effect_named` and `effect_look` (the service's),
