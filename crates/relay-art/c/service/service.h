@@ -14,9 +14,15 @@
 typedef struct {
     unsigned threads;                       // 0: what the machine, its cgroup and RELAY_ART_THREADS let a call have
     const char *shelf;                      // where what took long is kept; NULL for nowhere
-    const char *const *worker;              // the program and its words that makes one asset (built/work.c); NULL: made here
     size_t keep;                            // how many bytes of finished assets stay in memory between calls; 0: 256 MB
     size_t (*left)(void);                   // how many bytes may still be taken (make_left); NULL: what the machine and its cgroups say
+    // For what answers in a process of its own (guard.h), each 0 for none:
+    void (*told)(void *of, uint64_t id, const char *what);     // what it begins to make; `what` NULL: that is over
+    size_t (*down)(void *of, size_t bytes, bool all);          // lets go of so much that others keep, as kept_down does; what went
+    const char *(*rest)(void *of);                             // others let go of the graphics card; how it was left
+    void *of;
+    unsigned most;                          // so many calls at work at once
+    int locks, note;                        // a file whose first bytes are locked where only one process may write; one that gets the recipe at work
 } ServiceSet;
 typedef struct Service Service;
 Service *service_open(const ServiceSet *set);
@@ -37,6 +43,8 @@ struct ServiceJob {
     ServiceJob *before, *after;
 };
 void service_begin(Service *s, ServiceJob *j, Mem *m, const Tree *req, int line);
+void service_begin_of(Service *s, ServiceJob *j, Mem *m, const char *of, const char *file, const char *root, int line);        // the same, already read
+const char *service_call_of(Mem *m, const Tree *req);                   // `build a.star`
 void service_end(Service *s, ServiceJob *j);
 /// Whether anybody waits for what `j` is at: to be asked wherever much is done bit by bit. NULL: it is no call of anyone's.
 bool service_goes_on(Service *s, const ServiceJob *j);
@@ -50,8 +58,10 @@ const char *service_now(Service *s, Mem *m, const char *file);          // of al
 Tree *service_calls(Service *s, Mem *m);                                // all that are being answered, the oldest first
 Tree *service_others(Service *s, Mem *m, const char *root);             // those for other folders
 Tree *service_end_of(Service *s, Mem *m, const char *root, const char *why);
-void service_watch(Service *s);             // which connections are closed: to be asked every half second
-bool service_stuck(Service *s);             // there are calls, nobody waits for any, and they had ten seconds to end
+void service_gone(Service *s, ServiceJob *j);                           // whoever waited for it went away
+void service_nobody(Service *s, bool is);   // nobody waits for anything this answers; or somebody does again
+const char *service_why(Service *s, Mem *m, const ServiceJob *j);       // why a call was ended, NULL when nobody waited for it
+const char *service_at(Service *s, Mem *m, const ServiceJob *j);        // what a call is making: the two begun last; NULL
 /// Why the program ends, the first heard; and that it does: every call ends where it next asks.
 void service_because(Service *s, const char *why);
 /// The first thing of that end: no call goes on, the graphics card gets no more work, what it is at is waited for and it is let go of. How it was
@@ -66,7 +76,12 @@ bool service_is_stale(Service *s);
 Tree *service_ended(Mem *m, const char *why);
 const char *service_file_of(const Tree *req);                           // which recipe a request is of; NULL
 unsigned service_threads(Service *s);       // how many a call may have now
-uint64_t service_resident(void);            // what this program has in the machine's memory, in bytes
+uint64_t service_resident(void);            // what this program has in the machine's memory and what those it started have, in bytes
+uint64_t service_resident_of(long pid);     // one process alone
+/// One at a time in this process and in those beside it, for what is read, changed and written again.
+enum { SERVICE_RECORDS, SERVICE_SHOWS, SERVICE_LOCKS };
+void service_lock(Service *s, int which);
+void service_unlock(Service *s, int which);
 double service_clock(void);                 // seconds, from some time on
 
 // ---- paths.c
@@ -80,6 +95,9 @@ const char *service_folder(Mem *m, const char *path);                   // it an
 /// Written whole, then moved into place, its folder made first. Why not, or NULL.
 const char *service_write(Mem *m, const char *path, const void *p, size_t n);
 const char *service_unlike(Mem *m);         // no two are alike, of whatever program
+/// Files that were being written when their program ended, by the names they get here and in file/save.c, are taken away: those of `pid`, or with 0
+/// of every program that is no more; `deep` folders down.
+size_t service_swept(Mem *m, const char *dir, int deep, long pid);
 Text service_base64(Mem *m, const uint8_t *p, size_t n);
 const char *service_os(Mem *m, int e);      // `No such file or directory (os error 2)`
 const char *service_nearest(Mem *m, Text name, const char *const *names, size_t n);

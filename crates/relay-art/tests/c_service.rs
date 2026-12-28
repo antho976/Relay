@@ -1,17 +1,18 @@
 //! The service in C (c/service) against the Rust's: the same requests to both, each in a worktree of its own with the same files, and the answers
 //! held letter by letter but for what is a time (`ms`, `eval_ms`, `paint_ms`); then every file of the two worktrees.
 //!
-//! `SERVICE=<word>` for the recipes with that in their names, `SERVICE_WORKER=<program>` to have the C make each asset in a process of its own.
+//! `SERVICE=<word>` for the recipes with that in their names.
 
 use relay_art::service::Service;
 use serde_json::{json, Value};
-use std::ffi::{c_char, c_void, CString};
+use std::ffi::{c_char, c_void};
 use std::path::{Path, PathBuf};
 
 #[path = "c_check/more.rs"] mod more;
 use more::{mem_close, mem_open, recipes, said, jot_text, Mem, Text};
 
-#[repr(C)] struct Set { threads: u32, shelf: *const c_char, worker: *const *const c_char, keep: usize, left: Option<extern "C" fn() -> usize> }
+/// ServiceSet (c/service/service.h).
+#[repr(C)] struct Set { threads: u32, shelf: *const c_char, keep: usize, left: Option<extern "C" fn() -> usize>, told: *const c_void, down: *const c_void, rest: *const c_void, of: *const c_void, most: u32, locks: i32, note: i32 }
 extern "C" {
     fn service_open(s: *const Set) -> *mut c_void;
     fn service_close(s: *mut c_void);
@@ -22,12 +23,8 @@ struct C(*mut c_void);
 unsafe impl Sync for C {}
 impl C {
     fn new() -> C {
-        let words: Vec<CString> = said("SERVICE_WORKER").into_iter().flat_map(|p| [CString::new(p).unwrap(), CString::new("worker").unwrap()]).collect();
-        let mut p: Vec<*const c_char> = words.iter().map(|w| w.as_ptr()).collect();
-        p.push(std::ptr::null());
-        let c = C(unsafe { service_open(&Set { threads: 2, shelf: std::ptr::null(), worker: if words.is_empty() { std::ptr::null() } else { p.as_ptr() }, keep: 0, left: None }) });
-        std::mem::forget((words, p));
-        c
+        let n = std::ptr::null();
+        C(unsafe { service_open(&Set { threads: 2, shelf: std::ptr::null(), keep: 0, left: None, told: n, down: n, rest: n, of: n, most: 0, locks: 0, note: 0 }) })
     }
     fn ask(&self, req: &str) -> String {
         unsafe {

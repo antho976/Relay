@@ -1,4 +1,4 @@
-//! Things out of their .glb: `thing_read` beside `Figure::read`.
+//! Things out of their .glb: `viewed_read` beside `Figure::read`.
 use crate::c::{List, Mem, V3_};
 use crate::convert::{Name, Text};
 use crate::held::{CModel, Pose, P, S};
@@ -9,8 +9,8 @@ use serde_json::{json, Value};
 use std::ffi::CStr;
 #[repr(C)] struct Look { materials: P, textures: P, images: List<(*const u8, usize)> }
 extern "C" {
-    fn thing_read(m: S, file: *const u8, n: usize, name: Name, out: *mut CModel, look: *mut Look, notes: *mut List<Name>, why: *mut Name) -> bool;
-    fn thing_named(m: S, a: *mut CModel, own: *const crate::c::CMesh, of: List<u32>, names: List<Name>);
+    fn viewed_read(m: S, file: *const u8, n: usize, name: Name, out: *mut CModel, look: *mut Look, notes: *mut List<Name>, why: *mut Name) -> bool;
+    fn viewed_named(m: S, a: *mut CModel, own: *const crate::c::CMesh, of: List<u32>, names: List<Name>);
 }
 fn said<'a>(n: Name) -> &'a str { unsafe { CStr::from_ptr(n) }.to_str().unwrap() }
 fn says(l: &List<Name>) -> Vec<&str> { l.get().iter().map(|n| said(*n)).collect() }
@@ -38,7 +38,7 @@ fn both(what: &str, glb: &[u8]) -> Option<usize> {
     let mut out: CModel = unsafe { std::mem::zeroed() };
     let mut look = Look { materials: std::ptr::null(), textures: std::ptr::null(), images: List::default() };
     let (mut notes, mut why) = (List::default(), std::ptr::null());
-    let good = unsafe { thing_read(mm, glb.as_ptr(), glb.len(), c"SM_It".as_ptr(), &mut out, &mut look, &mut notes, &mut why) };
+    let good = unsafe { viewed_read(mm, glb.as_ptr(), glb.len(), c"SM_It".as_ptr(), &mut out, &mut look, &mut notes, &mut why) };
     let a = match r {
         // Where the Rust stops altogether the C has to say no.
         Err(_) => { assert!(!good, "{what}: the Rust stops at it"); return None }
@@ -74,7 +74,7 @@ fn both(what: &str, glb: &[u8]) -> Option<usize> {
         let of: Vec<u32> = (0..own.faces() as u32).map(|t| t % 3).collect();
         relay_art::render::calls::named_as(&mut b, &own, &of, vec!["Wick".into(), "Wax".into(), "Tin".into()]);
         let mut k = Keep::default();
-        unsafe { thing_named(mm, &mut out, crate::scenes::mesh(&own, &mut k), List::of(&of), crate::convert::list(["Wick", "Wax", "Tin"].map(crate::convert::name).to_vec())) };
+        unsafe { viewed_named(mm, &mut out, crate::scenes::mesh(&own, &mut k), List::of(&of), crate::convert::list(["Wick", "Wax", "Tin"].map(crate::convert::name).to_vec())) };
         assert_eq!(b.named, says(&out.named));
         n += alike(what, &b.mesh, &out.mesh);
     }

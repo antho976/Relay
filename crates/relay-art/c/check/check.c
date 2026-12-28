@@ -391,6 +391,15 @@ CheckSaid check_asset(Mem *m, const Built *b, const RAssetRecipe *recipe, const 
         if (c->at.n > rules->max_hull_verts) tell(&t, "hull", true, F("UCX_%s_%02zu has %zu corners, most is %llu", b->name, i, c->at.n, (unsigned long long)rules->max_hull_verts), "use collide=\"boxes\" with a few hull() boxes", WHERE_NONE);
         if (!mesh_report(c, threads).closed) tell(&t, "hull", true, F("UCX_%s_%02zu is not closed", b->name, i), "give the hull box a size above zero on every axis", WHERE_NONE);
     }
+    for (size_t i = 0; i < b->cloth.n; i++) {
+        const ClothTold *c = &b->cloth.p[i];
+        for (size_t k = 0; k < c->wrong.n; k++) {
+            const ClothWrong *f = &c->wrong.p[k];
+            CheckFinding one = {.check = "cloth", .error = f->bad, .message = f->message, .fix = f->fix};
+            if (recipe && c->part < recipe->parts.n) { one.has_at = true; one.at = recipe->parts.p[c->part].span; }
+            PUSH(m, t.out, one);
+        }
+    }
     // What came by itself is not the recipe's to mend: only what an engine would refuse is said of it.
     bool itself = !strncmp(b->name, "SM_Near", 7), sculpted = net_marked(of), close = rules->has_close ? rules->close : !scenic && (sculpted || b->painted);
     for (size_t i = 0; i < b->looks.n && !itself; i++) tell(&t, b->looks.p[i].check, false, b->looks.p[i].message, b->looks.p[i].fix, b->looks.p[i].face);

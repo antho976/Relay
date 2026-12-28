@@ -14,15 +14,21 @@ typedef struct { MakeNeeds *needs; const RAssetRecipes *assets; const struct Hea
 
 static const struct HeadLore *lore(void *of) { Ask *a = of; if (!a->lore) a->lore = skull_lore(a->m, a->needs->tool->threads); return a->lore; }
 static bool shape(void *of, Mem *m, const RShape *s, Mesh *out, const char **why) {
-    const Ask *a = of; Shape is = make_shape(m, s, &a->needs->tool->kit); Why bad = shape_mesh(m, &is, &a->needs->by, out);
-    if (bad) *why = make_say(m, "%s", bad);
+    const Ask *a = of; Mem own;
+    mem_open(&own);
+    const Shape is = make_shape(&own, s, &a->needs->tool->kit); const Why bad = shape_mesh(&own, &is, &a->needs->by, out);
+    if (bad) *why = make_say(m, "%s", bad), *out = (Mesh){0};
+    MEM_KEEP(m, &own, MEM_ROOT(*out));
     return !bad;
 }
 static bool part(void *of, Mem *m, const RPart *p, const char *asset, uint32_t index, uint32_t slot, uint32_t inner, Mesh *out, const char **why) {
     Placing at = {.xf = p->xf, .grain = p->grain, .box_uv = p->uv == UV_BOX, .uvscale = p->uvscale, .wear_all = p->wear_all, .offset = p->offset};
-    if (!shape(of, m, &p->shape, out, why)) return false;
-    solid_placed(m, out, &at, asset, index, slot, inner);
-    return true;
+    Mem own;
+    mem_open(&own);
+    const bool ok = shape(of, &own, &p->shape, out, why);
+    if (ok) solid_placed(&own, out, &at, asset, index, slot, inner);
+    MEM_KEEP(m, &own, MEM_ROOT(*out), MEM_ROOT(*why));
+    return ok;
 }
 
 // ---- paint
@@ -158,7 +164,12 @@ static bool linked(void *of, Mem *m, const char *name, Text mat, D3s pts, double
 static bool high(void *of, Mem *m, const char *name, const RTexture *t, const FigNotes *mats, double sharp, Mesh *out, FigNotes *names, RSpan *at, const char **why) {
     Ask *a = of; Words had = {0}, all;
     for (size_t i = 0; i < mats->n; i++) PUSH(m, had, mats->p[i]);
-    if ((*why = make_high(a->needs->tool, m, a->needs, name, t, &had, sharp, out, &all, at))) return false;
+    Mem own;
+    mem_open(&own);
+    *why = make_high(a->needs->tool, &own, a->needs, name, t, &had, sharp, out, &all, at);
+    if (*why) *out = (Mesh){0}, all = (Words){0};
+    MEM_KEEP(m, &own, MEM_ROOT(*out), MEM_ROOT(all), MEM_ROOT(*why));
+    if (*why) return false;
     for (size_t i = 0; i < all.n; i++) PUSH(m, *names, all.p[i]);
     return true;
 }
@@ -177,6 +188,7 @@ void make_cloths(MakeNeeds *needs, const CallStore *said) {
     c->with.cloths = fig_cloths(&c->with);
     needs->cloth = c;
 }
+void make_cloths_said(MakeNeeds *n, Mem *m, const RAssetRecipe *a, ClothTolds *out) { for (size_t i = 0; n->cloth && i < a->parts.n; i++) fig_cloth_told(n->cloth->with.cloths, m, &a->parts.p[i].shape, i, out); }
 void make_cloths_done(MakeNeeds *n) { if (n->cloth) fig_cloths_done(n->cloth->with.cloths); n->cloth = NULL; }
 Why make_cloth(MakeNeeds *n, Mem *m, const Shape *s, Mesh *out) {
     if (!n->cloth) return CALL_LATER "cloth here";

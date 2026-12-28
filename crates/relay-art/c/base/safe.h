@@ -18,6 +18,20 @@ void mem_close(Mem *m);
 void *mem_grow(Mem *m, void *old, size_t *cap, size_t want, size_t size);
 /// All that is `from`'s goes over to `to`, where it stays as it lies; `from` is left open and empty. While nobody else is at `from`.
 void mem_over(Mem *to, Mem *from);
+/// The end of a step that worked in a `Mem` of its own: what the roots reach of it goes over to `to`, where it stays as it lies; all else of it is
+/// freed and it is closed. Whatever in there looks like a place in it is taken for one, so nothing that is reached can go. The roots are ALL that
+/// outlives the step: each thing it handed back, `why` too. A list that is older than the step and not a root may hold nothing of it.
+typedef struct { const void *p; size_t bytes; } MemRoot;
+void mem_keep(Mem *to, Mem *from, const MemRoot *roots, size_t n);
+/// The same in the midst of long work: what the roots do not reach of `m` is freed, all else stays its own. While nobody else is at `m`.
+void mem_sift(Mem *m, const MemRoot *roots, size_t n);
+/// How many bytes are its own now.
+size_t mem_held(Mem *m);
+/// The most that all of them of the program ever held at once, to a megabyte or so a thread; from here on it is counted anew.
+size_t mem_most(void);
+#define MEM_ROOT(thing) ((MemRoot){&(thing), sizeof(thing)})
+#define MEM_SIFT(m, ...) do { const MemRoot r_[] = {__VA_ARGS__}; mem_sift(m, r_, sizeof r_ / sizeof *r_); } while (0)
+#define MEM_KEEP(to, from, ...) do { const MemRoot r_[] = {__VA_ARGS__}; mem_keep(to, from, r_, sizeof r_ / sizeof *r_); } while (0)
 
 _Noreturn void out_of_list(const char *file, int line, size_t at, size_t n);
 _Noreturn void give_up(const char *why);
@@ -26,7 +40,20 @@ _Noreturn void give_up(const char *why);
 #define AT(list, i) (*({ __auto_type l_ = &(list); size_t i_ = (size_t)(i); if (__builtin_expect(i_ >= l_->n, 0)) out_of_list(__FILE__, __LINE__, i_, l_->n); &l_->p[i_]; }))
 /// The same for an array of a size told where it is made, such as a stack of places still to look at.
 #define SPOT(array, i) (*({ size_t s_ = (size_t)(i); if (__builtin_expect(s_ >= sizeof(array) / sizeof *(array), 0)) out_of_list(__FILE__, __LINE__, s_, sizeof(array) / sizeof *(array)); &(array)[s_]; }))
-#define PUSH(mem, list, ...) do { __auto_type q_ = &(list); if (q_->n == q_->cap) q_->p = mem_grow(mem, q_->p, &q_->cap, q_->n + 1, sizeof *q_->p); q_->p[q_->n++] = (__VA_ARGS__); } while (0)
+/// A list is grown in its own memory only. `mem_grow` sees to it, but there it shows only when the list happens to be full: with MEM_STRICT
+/// (check.sh's `mem`, and wherever the address checker is) every PUSH and SIZED looks.
+#if defined(__has_feature) && !defined(MEM_STRICT)
+#if __has_feature(address_sanitizer)
+#define MEM_STRICT
+#endif
+#endif
+#ifdef MEM_STRICT
+void mem_whose(const Mem *m, const void *p, const char *file, int line);
+#define MEM_WHOSE(mem, p) mem_whose(mem, p, __FILE__, __LINE__)
+#else
+#define MEM_WHOSE(mem, p) ((void)0)
+#endif
+#define PUSH(mem, list, ...) do { __auto_type q_ = &(list); if (q_->n == q_->cap) q_->p = mem_grow(mem, q_->p, &q_->cap, q_->n + 1, sizeof *q_->p); else MEM_WHOSE(mem, q_->p); q_->p[q_->n++] = (__VA_ARGS__); } while (0)
 /// Tells the checker of unwritten memory (check.sh) that a stretch of a list used before is to be written before it is read: it holds
 /// what was there last time. New memory is zeroes, and that may be counted on.
 #if defined(__has_feature)
@@ -40,7 +67,7 @@ _Noreturn void give_up(const char *why);
 #endif
 /// Makes a list `want` long, one of none included: it has a place, so a copy of nothing into it is one. What was in it stays, what
 /// is new is not to be read before it is written.
-#define SIZED(mem, list, want) do { __auto_type q_ = &(list); size_t w_ = (want); if (w_ > q_->cap || !q_->p) q_->p = mem_grow(mem, q_->p, &q_->cap, w_, sizeof *q_->p); else if (w_ > q_->n) UNWRITTEN(q_->p + q_->n, (w_ - q_->n) * sizeof *q_->p); q_->n = w_; } while (0)
+#define SIZED(mem, list, want) do { __auto_type q_ = &(list); size_t w_ = (want); if (w_ > q_->cap || !q_->p) q_->p = mem_grow(mem, q_->p, &q_->cap, w_, sizeof *q_->p); else if (MEM_WHOSE(mem, q_->p), w_ > q_->n) UNWRITTEN(q_->p + q_->n, (w_ - q_->n) * sizeof *q_->p); q_->n = w_; } while (0)
 /// `many` things of a list from `from` on, their range checked here once, for a loop that runs for every pixel: a check at each
 /// place keeps a compiler from working on several side by side. The loop goes from 0 to that same `many` and nowhere else.
 #define SPAN(list, from, many) ({ __auto_type s_ = &(list); size_t a_ = (from), m_ = (many); if (__builtin_expect(a_ > s_->n || m_ > s_->n - a_, 0)) out_of_list(__FILE__, __LINE__, a_ + m_, s_->n); a_ ? s_->p + a_ : s_->p; })

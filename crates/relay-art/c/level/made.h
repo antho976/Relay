@@ -17,6 +17,11 @@ const WorldNeeds *level_made_world(const LevelMade *b);
 const LevelBuilt *level_asset(LevelMade *b, Text name, LevelWrong *wrong);
 /// One that was built elsewhere, so that it is not built here; what it points to stays as long.
 void level_has(LevelMade *b, const RAssetRecipe *a, const LevelBuilt *is);
+/// Asked for each before it is built here, whether who builds the recipe's files has it: what it answers lies in `m`. False: it is built here.
+typedef bool (*LevelFrom)(void *of, Mem *m, const RAssetRecipe *a, LevelBuilt *out);
+void level_from(LevelMade *b, LevelFrom from, void *of);
+/// Lets go of the meshes once the level is laid, but for its land and those `level_asset` handed out: a place has hundreds of megabytes of them.
+void level_rest(LevelMade *b);
 /// `level_of` with these. `r`: the recipe or one with the same assets. What the tool was asked for last is at hand.
 bool level_make(Mem *m, LevelMade *b, const RRecipe *r, LevelAll *out, LevelWrong *wrong);
 

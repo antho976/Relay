@@ -48,8 +48,7 @@ const Own *stead_own(Laying *l, Text mesh, const PlaceBuilt *b) {
     for (size_t i = 0; i < of->at.n; i++) { lo = lower(lo, of->at.p[i]); hi = upper(hi, of->at.p[i]); }
     o.mid = mul(add(lo, hi), 0.5f);
     for (size_t i = 0; i < of->at.n; i++) o.far = mostf(o.far, len(sub(of->at.p[i], o.mid)));
-    Bvh tree = bvh_new(l->m, o.tris, l->needs->threads);
-    o.tree = bvh_wide(l->m, &tree, l->needs->threads);
+    o.tree = bvh_wide_over(l->m, o.tris, l->needs->threads);
     Owns box = {0};
     PUSH(l->m, box, o);
     PUSH(l->m, l->owns, (Stood){mesh, box.p, xf_none()});

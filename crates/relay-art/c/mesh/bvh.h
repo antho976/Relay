@@ -48,6 +48,7 @@ enum { FAN = 16 };
 typedef bool (*Sees)(void *of, const Met *m);
 
 Wide bvh_wide(Mem *mem, const Bvh *b, unsigned threads);
+Wide bvh_wide_over(Mem *mem, Tri3s tris, unsigned threads);    // and of the tree it is made of nothing stays
 bool wide_ray(const Wide *w, V3 o, V3 d, float far, Hit *out);
 /// The nearest that `sees` says yes to, in what hangs under node `under` (0: all).
 bool wide_first(const Wide *w, uint32_t under, V3 o, V3 d, float far, Sees sees, void *of, Met *out);

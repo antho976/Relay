@@ -1,7 +1,7 @@
 // A recipe's figure as its file would have it: src/render/filed.rs. A file of a whole knight takes long to write and to read, and all that comes
 // back changed is what its materials are. So one small face of each goes that way, and the rest stays as it lies.
 #include "fig/fig.h"
-const Figure *shown_filed(Mem *m, const Figure *f, const FigMaps *maps, const char *name, unsigned threads, const char **why);
+const Figure *shown_filed(Mem *m, const Figure *f, const Figure **bare, const FigMaps *maps, const char *name, unsigned threads, const char **why);
 
 static const Data *layer(const Mesh *a, const char *name, uint32_t kind) { const Layer *l = mesh_layer(a, name); return l && l->data.kind == kind ? &l->data : NULL; }
 static void set(Mem *m, Mesh *a, const char *name, uint32_t by, const Data *d) { if (!mesh_set(m, a, name, by, d)) give_up("a layer of another length"); }
@@ -49,7 +49,7 @@ static Mesh drawn(Mem *m, const Mesh *of, Flags keeps) {
     }
     return a;
 }
-const Figure *shown_filed(Mem *m, const Figure *f, const FigMaps *maps, const char *name, unsigned threads, const char **why) {
+const Figure *shown_filed(Mem *m, const Figure *f, const Figure **bare, const FigMaps *maps, const char *name, unsigned threads, const char **why) {
     const uint32_t slots = f->mats.n ? (uint32_t)f->mats.n : 1;
     V3s at = {0};
     Tris tris = {0};
@@ -87,6 +87,14 @@ const Figure *shown_filed(Mem *m, const Figure *f, const FigMaps *maps, const ch
     for (size_t i = 0; i < f->clips.n; i++) {
         const Clip *k = &f->clips.p[i];
         if (k->frames.n) PUSH(m, o->clips, ((Clip){.name = k->name, .fps = k->fps, .frames = k->frames, .morphs = k->morphs, .events = k->events, .stage = k->stage, .things = k->things, .props = k->props}));
+    }
+    // What lies under its strands is asked by itself whether its normals are one long: strips whose are not would change the skin's too.
+    if (*bare) {
+        size_t one_ = 0;
+        Figure *b = mem_grow(m, NULL, &one_, 1, sizeof *b);
+        *b = *o;
+        b->mesh = drawn(m, &(*bare)->mesh, keeps); b->skin = (*bare)->skin; b->morphs = (*bare)->morphs; b->grooms = (*bare)->grooms;
+        *bare = b;
     }
     return o;
 }

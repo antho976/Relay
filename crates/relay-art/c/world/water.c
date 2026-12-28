@@ -152,8 +152,7 @@ static Why falls_start(Mem *m, const RWaterFalls *f, const WorldNeeds *needs, Re
     if (why) return why;
     s = mesh_weld(m, &s, 1e-6f, needs->threads);
     q->of = mesh_triangulate(m, &s);
-    Bvh tree = bvh_new(m, mesh_tri3s(m, q->of.at, q->of.corners), needs->threads);
-    q->tree = bvh_wide(m, &tree, needs->threads);
+    q->tree = bvh_wide_over(m, mesh_tri3s(m, q->of.at, q->of.corners), needs->threads);
     if (!mesh_box(&q->of, &q->box)) return "world.falls(on=) is of nothing";
     const float *lo = q->box.lo.c, *hi = q->box.hi.c;
     q->far = (double)(hi[0] - lo[0]) + (double)(hi[1] - lo[1]) + f->wide;
@@ -384,10 +383,10 @@ static Why terraces_mesh(Mem *m, const RTerraces *t, uint8_t part, uint8_t level
 // ---- water over steps
 /// The stone about it, dark with wet: a skin over treads and risers, a hand to two feet wider than the water, its edge as uneven as where
 /// spray and seeping stop.
-static float wet_edge(const RDown *d, float side, float gone, float wider, float down, uint32_t seed) {
+static float wet_edge(const RDown *d, float side, float gone, float wider, float k, float rows, uint32_t seed) {
 #define W(x, o) noise2(gone * (x), side * 3.1f, 0.7f, seed ^ (o))
     // Wider the farther down, where more of it has been thrown about.
-    return withinf((float)d->at + side * ((float)d->wide * 0.5f + 0.08f * wider + wider * (0.10f + 0.14f * down) * mostf(0.8f + W(1.7f, 1) + 0.7f * W(5.3f, 2) + 0.55f * W(17.f, 3), 0.f)), 0.005f, (float)d->size.c[0] - 0.005f);
+    return withinf((float)d->at + side * ((float)d->wide * 0.5f + 0.08f * wider + wider * (0.10f + 0.14f * k / rows) * mostf(0.8f + W(1.7f, 1) + 0.7f * W(5.3f, 2) + 0.55f * W(17.f, 3), 0.f)), 0.005f, (float)d->size.c[0] - 0.005f);
 #undef W
 }
 static Mesh wet_mesh(Mem *m, const RDown *d, uint8_t level) {
@@ -401,9 +400,9 @@ static Mesh wet_mesh(Mem *m, const RDown *d, uint8_t level) {
         floats_to(m, &wider, line.n, 1.f);
     }
     for (size_t k = 0; k < line.n; k++) {
-        V2 p = line.p[k]; float down = (float)k / (float)line.n;
+        V2 p = line.p[k]; const float at = (float)k, rows = (float)line.n;
         if (k) gone += hypotf(p.c[0] - line.p[k - 1].c[0], p.c[1] - line.p[k - 1].c[1]);
-        float a = wet_edge(d, -1.f, gone, wider.p[k], down, seed), b = wet_edge(d, 1.f, gone, wider.p[k], down, seed);
+        float a = wet_edge(d, -1.f, gone, wider.p[k], at, rows, seed), b = wet_edge(d, 1.f, gone, wider.p[k], at, rows, seed);
         for (size_t j = 0; j < across; j++) { float x = a + (b - a) * (float)j / (float)(across - 1); pane_put(&s, v3(x, p.c[0], p.c[1]), uv2(x, gone), 0.f, 0.f); }
     }
     pane_rows(&s, 0, line.n, across);

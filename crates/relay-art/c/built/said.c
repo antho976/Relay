@@ -104,6 +104,21 @@ static void maps_io(Io *o, Maps *x, bool deeper) {
         if (!o->to && o->ok) PUSH(o->m, x->others, one);
     }
 }
+static void cloth_io(Io *o, ClothTold *s) {
+    size_io(o, &s->part); size_io(o, &s->points); size_io(o, &s->crossings);
+    double *f[] = {&s->seconds, &s->speed_mm, &s->stretch, &s->inside_mm};
+    for (size_t i = 0; i < sizeof f / sizeof *f; i++) ONE_IO(o, *f[i]);
+    flag_io(o, &s->settled);
+    size_t n = many_io(o, s->wrong.n);
+    if (!o->to) s->wrong = (ClothWrongs){0};
+    for (size_t i = 0; i < n && o->ok; i++) {
+        ClothWrong one = {0};
+        if (o->to) one = s->wrong.p[i];
+        word_io(o, &one.message); word_io(o, &one.fix); flag_io(o, &one.bad);
+        if (!one.message || !one.fix) o->ok = false;
+        if (!o->to && o->ok) PUSH(o->m, s->wrong, one);
+    }
+}
 static void built_io(Io *o, Built *b, bool deeper) {
     word_io(o, &b->name);
     if (!b->name) { o->ok = false; return; }
@@ -120,6 +135,9 @@ static void built_io(Io *o, Built *b, bool deeper) {
     n = many_io(o, b->far.n);
     if (!o->to) b->far = (BuiltFars){0};
     for (size_t i = 0; i < n && o->ok; i++) { BuiltFar one = {0}; if (o->to) one = b->far.p[i]; size_io(o, &one.tris); LIST_IO(o, one.glb); if (!o->to && o->ok) PUSH(o->m, b->far, one); }
+    n = many_io(o, b->cloth.n);
+    if (!o->to) b->cloth = (ClothTolds){0};
+    for (size_t i = 0; i < n && o->ok; i++) { ClothTold one = {0}; if (o->to) one = b->cloth.p[i]; cloth_io(o, &one); if (!o->to && o->ok) PUSH(o->m, b->cloth, one); }
     n = many_io(o, b->pieces.n);
     if (!o->to) b->pieces = (BuiltPieces){0};
     if (n && !deeper) { o->ok = false; return; }

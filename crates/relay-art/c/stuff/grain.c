@@ -131,10 +131,13 @@ static bool pixels(Mem *m, const void *png, size_t n, Png *out) {
 }
 bool grain_laid(Mem *m, GrainShelf *s, const void *png, size_t n, float metres, float strength, unsigned threads, GrainLaid *out) {
     Png p;
-    if (!pixels(m, png, n, &p)) return false;
+    Mem own;
+    mem_open(&own);
+    if (!pixels(&own, png, n, &p)) { mem_close(&own); return false; }
     *out = (GrainLaid){.side = p.wide, .metres = metres, .strength = strength};
     SIZED(m, out->px, p.px.n / 4);
     copy(out->px.p, p.px.p, out->px.n * 4);
+    mem_close(&own);
     uint64_t used = 0;
     for (size_t i = 0; i < out->px.n; i++) used |= 1ull << (out->px.p[i].c[0] & 63) | 1ull << (out->px.p[i].c[1] & 63);
     grain_ready(s, used & ~1ull, threads);

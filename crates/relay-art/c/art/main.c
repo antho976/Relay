@@ -1,7 +1,7 @@
 // relay-art without any Rust: a recipe (docs/ART.md) made into the files a game reads.
 //
 //   art build <recipe.star> [names ..] -o <folder> [-j <threads>] [--kept <folder>] [--root <folder>]
-//   art worker                       makes one asset for whoever started it (c/built/work.c)
+//   art asks ..                      answers calls for whoever started it (c/service/guard.h)
 //   art <anything else>              the calls, the daemon and MCP as relay-art has them (c/service/words.c, src/main.rs)
 //
 // --kept: where what took long is kept from one run to the next. --root: the folder that holds all a recipe may read; else this one.
@@ -9,9 +9,11 @@
 //
 // Built by c/art/build.sh, which says ART_PROGRAM; without it there is nothing here, so that what builds every .c of c/ gets no `main`.
 #include "make/make.h"
-#include "built/built.h"
 #include "service/daemon.h"
 #ifdef ART_PROGRAM
+#ifdef ART_TRIALS
+#include "service/trial.h"
+#endif
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -77,7 +79,7 @@ int main(int argc, char **argv) {
     // What is larger than this has a place of its own, which goes back to the machine the moment it is freed (src/mem.rs, `tidy`).
     mallopt(M_MMAP_THRESHOLD, 1 << 20);
 #endif
-    if (argc == 2 && !strcmp(argv[1], "worker")) return built_work(0, 1);
+    if (argc > 1 && !strcmp(argv[1], "asks")) return guard_work(argc - 2, argv + 2);
     bool folder_said = false;
     for (int i = 2; i < argc; i++) folder_said |= !strcmp(argv[i], "-o");
     if (argc < 2 || strcmp(argv[1], "build") || !folder_said) return serve_words(argc, argv);

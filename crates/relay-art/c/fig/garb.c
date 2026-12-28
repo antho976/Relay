@@ -229,10 +229,14 @@ void fig_garb_press(FigGarb *b, Mem *m, const Figure *f, Pose g, Mesh *mesh, Ids
     if (forked) { const V3 p = AT(g, a).t, q = AT(g, c).t; fork[0] = (p.c[0] + q.c[0]) / 2.f; fork[1] = leastf(p.c[2], q.c[2]) * 0.8f; }
     for (size_t x = 0; x < b->layers.n + b->sheets.n; x++) {
         const bool layer = x < b->layers.n; const PressLayer *l = layer ? &b->layers.p[x] : &b->sheets.p[x - b->layers.n]; const size_t i = layer ? AT(b->own, x) : AT(b->alone, x - b->layers.n); PressMoves by;
-        const Tri3s on = fig_plate_strapped(m, b->r, plates, i);
+        const Tri3s on = fig_plate_strapped(m, b->r, plates, i); Mem own;
         if (!on.n) continue;
-        const Bvh tree = bvh_new(m, on, b->n->threads);
-        if (!press_strapped(m, l, &tree, &b->skin, 0.0042f * plates->size + l->thick / 2.f, forked ? fork : NULL, b->n->threads, &by)) continue;
+        mem_open(&own);
+        const Bvh tree = bvh_new(&own, on, b->n->threads);
+        const bool any = press_strapped(&own, l, &tree, &b->skin, 0.0042f * plates->size + l->thick / 2.f, forked ? fork : NULL, b->n->threads, &by);
+        if (!any) by = (PressMoves){0};
+        MEM_KEEP(m, &own, MEM_ROOT(by));
+        if (!any) continue;
         pressed(b, m, mesh, part, i, l->thick, &by);
         PUSH(m, b->pressed, ((GarbMove){i, by}));
     }
@@ -295,7 +299,8 @@ static bool same_points(const DressSewn *a, const DressSewn *b) {
     return true;
 }
 static void swayed(FigGarb *b, Mem *m, size_t mesh, uint32_t is) { while (b->sway.n <= mesh) PUSH(m, b->sway, 0); b->sway.p[mesh] = is; }
-bool fig_garb_hang(FigGarb *b, Mem *m, const Figure *f, const Mesh *all, Hangs skin, Ids part, Ids side, Flags hung, size_t k, const Mesh *alone, SharesList *out, const char **why) {
+/// `m` goes when it is done: what lasts is what is in `made` and in `out`. `is`: which of what swings it is, NO_BONE for one more, 0 for none.
+static bool hangs(FigGarb *b, Mem *m, const Figure *f, const Mesh *all, Hangs skin, Ids part, Ids side, Flags hung, size_t k, const Mesh *alone, SharesList *out, struct Sway *made, size_t *is_, const char **why) {
     const DressSewn *sewn = worn_at(b, k); const RSwing *s = swings(b, k); Flags keep = {0}, calm = {0};
     if (!sewn) return false;
     for (size_t t = 0; t < part.n; t++) {
@@ -309,21 +314,29 @@ bool fig_garb_hang(FigGarb *b, Mem *m, const Figure *f, const Mesh *all, Hangs s
     const DressHangs w = dress_weights(m, alone, sewn, &on, f, b->quick, b->n->threads);
     *out = w.mesh;
     if (!s || !sewn->stuff) return true;
-    for (size_t i = 0; i < b->sheet.n; i++) if (same_points(b->sheet.p[i], sewn)) { swayed(b, m, k, b->sheet_of.p[i]); return true; }     // a cord along what swings
-    const Figure still = fig_garb_bare(b, m, f, all, skin, part, calm); const RPart *p = &b->r->parts.p[k - b->first].part; const Text what = kind(&p->shape); struct Sway made;
+    for (size_t i = 0; i < b->sheet.n; i++) if (same_points(b->sheet.p[i], sewn)) { *is_ = b->sheet_of.p[i]; return true; }     // a cord along what swings
+    const Figure still = fig_garb_bare(b, m, f, all, skin, part, calm); const RPart *p = &b->r->parts.p[k - b->first].part; const Text what = kind(&p->shape);
     const char *name = what.n ? fig_word(m, what) : small(m, p->mat);
-    Why bad = swing_falls(m, sewn, f) ? swing_garment(m, name, *s, &sewn->fabric, sewn, &w.sheet, &on, &still, f, b->n->threads, &made) : swing_hung(m, name, *s, &sewn->fabric, sewn, &w.sheet, faces_of(&still.mesh) ? &still : &on, f, b->n->threads, &made);
+    Why bad = swing_falls(m, sewn, f) ? swing_garment(m, name, *s, &sewn->fabric, sewn, &w.sheet, &on, &still, f, b->n->threads, made) : swing_hung(m, name, *s, &sewn->fabric, sewn, &w.sheet, faces_of(&still.mesh) ? &still : &on, f, b->n->threads, made);
     if (bad) { *why = bad; return false; }
+    *is_ = NO_BONE;
+    return true;
+}
+bool fig_garb_hang(FigGarb *b, Mem *m, const Figure *f, const Mesh *all, Hangs skin, Ids part, Ids side, Flags hung, size_t k, const Mesh *alone, SharesList *out, const char **why) {
+    Mem own; struct Sway made = {0}; size_t is = 0;
+    mem_open(&own);
+    const bool ok = hangs(b, &own, f, all, skin, part, side, hung, k, alone, out, &made, &is, why);
+    MEM_KEEP(m, &own, MEM_ROOT(*out), MEM_ROOT(made), MEM_ROOT(*why));
+    if (!ok || !is) return ok;
+    if (is != NO_BONE) { swayed(b, m, k, (uint32_t)is); return true; }
     PUSH(m, b->sways, made);
     swayed(b, m, k, (uint32_t)b->sways.n);
     PUSH(m, b->sheet_of, (uint32_t)b->sways.n);
-    PUSH(m, b->sheet, sewn);
+    PUSH(m, b->sheet, worn_at(b, k));
     return true;
 }
-bool fig_garb_sways(FigGarb *b, Mem *m, const Figure *f, Pose g, const Mesh *all, Hangs skin, Ids part, Ids side, Flags hung, size_t k, const Mesh *alone, GarbHolder by, const char **why) {
-    const size_t edge = fig_garb_edge(b, k); const RSwing *s = swings(b, k); Flags keep = {0}; struct Sway made; Why bad;
-    if (edge != NO_BONE) { swayed(b, m, k, edge < b->sway.n ? b->sway.p[edge] : 0); return true; }
-    if (!s || worn_at(b, k)) return true;
+static bool sways(FigGarb *b, Mem *m, const Figure *f, Pose g, const Mesh *all, Hangs skin, Ids part, Ids side, Flags hung, size_t k, const Mesh *alone, GarbHolder by, struct Sway *made, const char **why) {
+    const RSwing *s = swings(b, k); Flags keep = {0}; Why bad;
     const RPart *p = &b->r->parts.p[k - b->first].part; const char *name = small(m, p->mat);
     for (size_t t = 0; t < part.n; t++) PUSH(m, keep, !AT(side, t) && AT(hung, part.p[t]));
     const Figure on = fig_garb_bare(b, m, f, all, skin, part, keep);
@@ -334,7 +347,7 @@ bool fig_garb_sways(FigGarb *b, Mem *m, const Figure *f, Pose g, const Mesh *all
         for (size_t j = 0; j < f->joints.n; j++) PUSH(m, every, j);
         if (by.is == GARB_BONE) for (size_t i = 0; i < sewn.at.n; i++) { Shares one = {0}; PUSH(m, one, ((Share){(uint16_t)by.bone, 1.f})); PUSH(m, own, one); }
         else own = grow_copied(m, sewn.at, &on, every, (Flags){0}, b->n->threads);
-        bad = swing_hung(m, name, *s, &sewn.fabric, &sewn, &own, &on, f, b->n->threads, &made);
+        bad = swing_hung(m, name, *s, &sewn.fabric, &sewn, &own, &on, f, b->n->threads, made);
     } else {
         uint16_t j = (uint16_t)by.bone; V3 from;
         if (by.is == GARB_BONE) from = AT(g, by.bone).t;
@@ -347,9 +360,19 @@ bool fig_garb_sways(FigGarb *b, Mem *m, const Figure *f, Pose g, const Mesh *all
             j = 0; from = AT(g, 0).t;
             if (any) { from = best.at; j = AT(on.skin, AT(on.mesh.corners, on.mesh.from.p[best.tri])).c[0].bone; }
         }
-        bad = swing_rope(m, name, *s, alone, j, from, &on, f, b->n->threads, &made);
+        bad = swing_rope(m, name, *s, alone, j, from, &on, f, b->n->threads, made);
     }
-    if (bad) { *why = bad; return false; }
+    if (bad) *why = bad;
+    return !bad;
+}
+bool fig_garb_sways(FigGarb *b, Mem *m, const Figure *f, Pose g, const Mesh *all, Hangs skin, Ids part, Ids side, Flags hung, size_t k, const Mesh *alone, GarbHolder by, const char **why) {
+    const size_t edge = fig_garb_edge(b, k); struct Sway made = {0}; Mem own;
+    if (edge != NO_BONE) { swayed(b, m, k, edge < b->sway.n ? b->sway.p[edge] : 0); return true; }
+    if (!swings(b, k) || worn_at(b, k)) return true;
+    mem_open(&own);
+    const bool ok = sways(b, &own, f, g, all, skin, part, side, hung, k, alone, by, &made, why);
+    MEM_KEEP(m, &own, MEM_ROOT(made), MEM_ROOT(*why));
+    if (!ok) return false;
     PUSH(m, b->sways, made);
     swayed(b, m, k, (uint32_t)b->sways.n);
     return true;
@@ -449,6 +472,8 @@ void fig_garb_hides(FigGarb *b, Mem *m, const Figure *f, Pose g, const Mesh *all
     for (size_t i = 0; i < b->worn.n; i++) {
         const DressSewn *s = b->worn.p[i]; const RClothFall *fall = call_garb_fall(shape_of(b, i)); const size_t k = b->first + i; Tri3s of = {0}, outer = {0}; size_t count = 0; V3 middle;
         if (!s || !b->r->parts.p[i].hide) continue;
+        Mem own, *m = &own;
+        mem_open(&own);
         // What swings shows what is under it now and then, up to where it is held: from below one would look into the body there.
         const float from = AT(b->swing, i) ? swing_hips(m, s, f, &middle) + 0.03f : -MOST; float to = MOST;
         // And a hood shows the neck, down to where it stands on the shoulders, from below the chin.
@@ -477,6 +502,7 @@ void fig_garb_hides(FigGarb *b, Mem *m, const Figure *f, Pose g, const Mesh *all
         const Bvh seen = bvh_new(m, outer, b->n->threads);
         gone = over_out(m, all, &seen, s->edges, out, b->n->threads);
         for (size_t t = 0; t < gone.n; t++) if (!kept(all, gone.p[t], from, to)) AT(*covered, at + gone.p[t]) = 1;
+        mem_close(&own);
     }
 }
 static void ends(const PressLayer *l, float out[2]) { out[0] = MOST; out[1] = -MOST; for (size_t i = 0; i < l->at.n; i++) { out[0] = leastf(out[0], l->at.p[i].c[2]); out[1] = mostf(out[1], l->at.p[i].c[2]); } }

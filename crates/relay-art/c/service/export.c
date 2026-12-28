@@ -2,6 +2,7 @@
 #include "service/body.h"
 #include "godot/godot.h"
 #include "service/effect.h"
+#include "service/guard.h"
 #include <errno.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -26,6 +27,7 @@ static bool stage(Staged *s, const char *name, const void *p, size_t n) {
     PUSH(m, s->l, (Staging){tmp, to});
     return true;
 }
+static bool staged(const Staged *s, const char *name) { for (size_t i = 0; i < s->l.n; i++) if (!strcmp(strrchr(s->l.p[i].to, '/') + 1, name)) return true; return false; }
 static void clear(Staged *s) { for (size_t i = 0; i < s->l.n; i++) unlink(s->l.p[i].from); }
 
 static const Tree *list_of(const Tree *m, const char *key) { static const Tree NONE_ = {.kind = JSON_LIST}; const Tree *l = jot_get(m, key); return l->kind == JSON_LIST ? l : &NONE_; }
@@ -147,7 +149,7 @@ static void merge(Mem *m, const char *target, const char *rel, bool whole, Tree 
         l->n = to;
     }
     Words now = made_files(m, manifest), then = made_files(m, before);
-    for (size_t i = 0; i < then.n; i++) if (!duty_among(&now, then.p[i]) && plain_file(then.p[i]) && !unlink(jot_fmt(m, "%s/%s", target, then.p[i]))) PUSH(m, *removed, then.p[i]);
+    for (size_t i = 0; i < then.n; i++) if (!duty_among(&now, then.p[i]) && !duty_among(removed, then.p[i]) && plain_file(then.p[i]) && !access(jot_fmt(m, "%s/%s", target, then.p[i]), F_OK)) PUSH(m, *removed, then.p[i]);
 }
 
 static const Data *layer_of(const Mesh *m, const char *name, uint32_t kind) { const Layer *l = mesh_layer(m, name); return l && l->data.kind == kind ? &l->data : NULL; }
@@ -198,6 +200,9 @@ Tree *duty_do_export(Duty *a) {
     if (x.sifted.left.n) { a->wrong = flaw_refusal(m, &x.sifted, x.force); return NULL; }
     if (!(x.target = service_inside(m, a->root, jot_t(x.dir), &a->wrong))) return NULL;
     const char *why = service_folder(m, x.target);
+    // What a program left that was ended in the middle of writing.
+    service_swept(m, x.target, 0, 0);
+    service_swept(m, jot_fmt(m, "%s/.relay-art", a->root), 4, 0);
     if (why) return WRONG(a, "%s: %s", x.dir, why);
     Staged s = {a, x.target, {0}};
     Tree *v = NULL;
@@ -460,7 +465,7 @@ static bool written(Duty *a, Export *x, Staged *s, Tree **answer) {
     if (waters->n) jot_set(m, manifest, "waters", waters);
     if (r->place && whole && !x->godot && !scene(a, x, level, &ground, manifest)) return false;
     for (size_t i = 0; i < ground.n; i++) if (!stage(s, ground.p[i].name, ground.p[i].b.p, ground.p[i].b.n)) return false;
-    Words removed = {0};
+    Words removed = {0}, beside = {0};
     merge(m, x->target, rel, whole, manifest, &removed);
     if (kit) {
         GodotFiles write = {0};
@@ -468,8 +473,8 @@ static bool written(Duty *a, Export *x, Staged *s, Tree **answer) {
         Tree *list = godot_done(kit, whole, &write, &gone);
         for (size_t i = 0; i < write.n; i++) if (!stage(s, write.p[i].name, write.p[i].b.p, write.p[i].b.n)) return false;
         // What Godot was told of a file goes with it.
-        for (size_t i = 0; i < removed.n; i++) unlink(jot_fmt(m, "%s/%s.import", x->target, removed.p[i]));
-        for (size_t i = 0; i < gone.n; i++) if (plain_file(gone.p[i]) && !unlink(jot_fmt(m, "%s/%s", x->target, gone.p[i]))) PUSH(m, removed, gone.p[i]);
+        for (size_t i = 0; i < removed.n; i++) PUSH(m, beside, jot_fmt(m, "%s.import", removed.p[i]));
+        for (size_t i = 0; i < gone.n; i++) if (plain_file(gone.p[i]) && !duty_among(&removed, gone.p[i]) && !duty_among(&beside, gone.p[i]) && !staged(s, gone.p[i]) && !access(jot_fmt(m, "%s/%s", x->target, gone.p[i]), F_OK)) PUSH(m, removed, gone.p[i]);
         jot_set(m, manifest, "beside", list);
     }
     while (s->l.n) {
@@ -479,8 +484,13 @@ static bool written(Duty *a, Export *x, Staged *s, Tree **answer) {
         s->l.p++;
         s->l.n--;
     }
+    if (guard_trial) guard_trial("export", NULL);
+    duty_names_kept(x->target);                                          // before a manifest speaks of them
     Text t = jot_text(m, manifest, true);
     if ((why = service_write(m, jot_fmt(m, "%s/manifest.json", x->target), t.p, t.n))) return WRONG(a, "%s", why);
+    // What nobody makes any more goes last: whatever ends this before, each file that a manifest names is there.
+    for (size_t i = 0; i < removed.n; i++) unlink(jot_fmt(m, "%s/%s", x->target, removed.p[i]));
+    for (size_t i = 0; i < beside.n; i++) unlink(jot_fmt(m, "%s/%s", x->target, beside.p[i]));
 
     Tree *v = jot_object(m), *names = jot_list(m), *pics = jot_list(m);
     Words made = {0};

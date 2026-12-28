@@ -372,6 +372,10 @@ static bool painted_mesh(const Making *w, Mem *m, const MeshRefs *parts, const M
     enum { PIXEL = 80, LARGE = 1 << 30 };
     size_t takes = (is_high || all * PIXEL > LARGE ? one_ : all) * PIXEL;
     make_turn(&w->t->turns, w->by, takes, make_left, 90.);
+    // Paint puts layers of its own on, in its own memory: so the list of them is that memory's too.
+    Layers own = {0};
+    for (size_t i = 0; i < f->mesh.layers.n; i++) PUSH(m, own, f->mesh.layers.p[i]);
+    f->mesh.layers = own;
     const char *why = sheet_apply(m, w->name, &f->mesh, mats, is_high ? &high : NULL, (SheetPaint){.t = &s}, done->as.ao > 0. ? done->as.ao : 0.1, &with, maps);
     make_turn_over(&w->t->turns, w->by, takes);
     if (why) { *bad = (Fault){why, t->span}; return false; }
@@ -449,18 +453,22 @@ Why make_asset(MakeTool *t, Mem *m, const RAssetRecipe *a, MakeNeeds *needs, Mak
     Mem own;
     mem_open(&own);
     Making w = making(t, &own, a, needs);
-    w.name = make_word(m, a->name);
-    Fault f = made(&w, m, out);
-    if (f.why) { f.why = make_say(m, "%s", f.why); *at = f.at; }
-    mem_close(&own);
+    MakeFiles files = {0};
+    Fault f = made(&w, &own, &files);
+    if (f.why) *at = f.at;
+    MEM_KEEP(m, &own, MEM_ROOT(files), MEM_ROOT(f.why));
+    for (size_t i = 0; i < files.n; i++) PUSH(m, *out, files.p[i]);
     return f.why;
 }
 Why make_built(MakeTool *t, Mem *m, const RAssetRecipe *a, MakeNeeds *needs, MakeBuilt *out, RSpan *at) {
-    Making w = making(t, m, a, needs);
+    Mem own;
+    mem_open(&own);
+    Making w = making(t, &own, a, needs);
     MakeFiles none = {0};
     *out = (MakeBuilt){0};
     w.built = out;
-    Fault f = made(&w, m, &none);
+    Fault f = made(&w, &own, &none);
     if (f.why) *at = f.at;
+    MEM_KEEP(m, &own, MEM_ROOT(*out), MEM_ROOT(f.why));
     return f.why;
 }

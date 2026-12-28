@@ -17,6 +17,19 @@ static Tree *words(Mem *m, const char *const *p, size_t n) { Tree *l = jot_list(
 static Tree *reals(Mem *m, const double *p, size_t n) { Tree *l = jot_list(m); for (size_t i = 0; i < n; i++) jot_push(m, l, jot_real(m, p[i])); return l; }
 #define PUT(o, key, x) jot_set(m, o, key, x)
 
+Tree *service_cloth_said(Mem *m, size_t points, double seconds, bool settled, double speed_mm, double stretch, double inside_mm, size_t crossings) {
+    Tree *o = jot_object(m);
+    PUT(o, "points", jot_whole(m, (int64_t)points));
+    PUT(o, "seconds", jot_real(m, seconds));
+    PUT(o, "ms", jot_real(m, 0.));
+    PUT(o, "settled", jot_bool(m, settled));
+    PUT(o, "speed_mm", jot_real(m, speed_mm));
+    PUT(o, "stretch", jot_real(m, stretch));
+    PUT(o, "inside_mm", jot_real(m, inside_mm));
+    PUT(o, "crossings", jot_whole(m, (int64_t)crossings));
+    return o;
+}
+
 Tree *service_measured(FigureCall *k, const FigAll *b, float hair_mb) {
     Mem *m = k->m;
     const Figure *f = b->is;
@@ -24,19 +37,7 @@ Tree *service_measured(FigureCall *k, const FigAll *b, float hair_mb) {
     if (b->many) { l = jot_list(m); for (size_t i = 0; i < b->many; i++) jot_push(m, l, jot_whole(m, (int64_t)faces_of(&b->lods[i].mesh))); PUT(v, "lods", l); }
     if (f->cloth.n) {
         l = jot_list(m);
-        for (size_t i = 0; i < f->cloth.n; i++) {
-            const ClothSaid *c = &f->cloth.p[i].said;
-            Tree *o = jot_object(m);
-            PUT(o, "points", jot_whole(m, (int64_t)c->points));
-            PUT(o, "seconds", jot_real(m, c->seconds));
-            PUT(o, "ms", jot_real(m, 0.));
-            PUT(o, "settled", jot_bool(m, c->settled));
-            PUT(o, "speed_mm", jot_real(m, c->speed_mm));
-            PUT(o, "stretch", jot_real(m, c->stretch));
-            PUT(o, "inside_mm", jot_real(m, c->inside_mm));
-            PUT(o, "crossings", jot_whole(m, (int64_t)c->crossings));
-            jot_push(m, l, o);
-        }
+        for (size_t i = 0; i < f->cloth.n; i++) { const ClothSaid *c = &f->cloth.p[i].said; jot_push(m, l, service_cloth_said(m, c->points, c->seconds, c->settled, c->speed_mm, c->stretch, c->inside_mm, c->crossings)); }
         PUT(v, "cloth", l);
     }
     if (f->swung.n) {

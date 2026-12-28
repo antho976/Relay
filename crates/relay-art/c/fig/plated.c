@@ -186,6 +186,8 @@ void fig_plate_hides(Mem *m, const RFigureRecipe *r, const FigPlates *l, const F
     for (size_t i = 0; i < l->n; i++) {
         const PlateMade *x = plate_of(l, i); Tri3s tris = {0}; uint8_t of = 0; bool one = true, begun = false; Floats a = {0}, b = {0};
         if (!r->plates.p[i].hide || tips(x, clavicle, below)) continue;
+        Mem own_, *m = &own_;
+        mem_open(&own_);
         for (size_t t = 0; t < part.n; t++) if (!AT(side, t) && part.p[t] == l->first + i) PUSH(m, tris, corners(mesh, t));
         // One of the right leg has nothing under it on the left one, however near that stands.
         for (size_t k = 0; k < x->lames.n; k++) for (size_t c = 0; c < x->lames.p[k].n; c++) { const uint8_t s = AT(left, x->lames.p[k].p[c].bone); if (!begun) of = s; else one &= s == of; begun = true; }
@@ -198,6 +200,7 @@ void fig_plate_hides(Mem *m, const RFigureRecipe *r, const FigPlates *l, const F
         for (size_t t = 0; t < gone.n; t++) AT(*covered, gone.p[t]) = 1;
         gone = over_under(m, &worn, &tree, x->rim, (Floats){0}, b, threads);
         for (size_t t = 0; t < gone.n; t++) AT(*covered, was + gone.p[t]) = 1;
+        mem_close(&own_);
     }
 }
 void fig_plate_marks(Mem *m, const FigPlates *l, Mesh *mesh, Ids part) {

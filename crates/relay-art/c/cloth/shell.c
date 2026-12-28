@@ -321,7 +321,7 @@ static uint32_t between(Mem *m, Shell *s, Reals of, Book *new, uint32_t a, uint3
 
 /// Triangles split along where `of` is zero, those of `only`. Points near it go onto it first, so no slivers are left. `keep` follows the
 /// triangles; `of` grows with the points.
-static void divide(Mem *m, Shell *s, Reals *of, Flags only, Ids *keep) {
+static void divide(Mem *m, Mem *of_own, Shell *s, Reals *of, Flags only, Ids *keep) {
     Mem own;
     mem_open(&own);
     Reals near = {0};
@@ -395,7 +395,7 @@ static void divide(Mem *m, Shell *s, Reals *of, Flags only, Ids *keep) {
         }
         if (s->tris.n == many) break;
     }
-    while (of->n < s->at.n) PUSH(m, *of, 0.);
+    while (of->n < s->at.n) PUSH(of_own, *of, 0.);
     mem_close(&own);
 }
 
@@ -423,7 +423,7 @@ Why garb_past(Mem *mem, Shell *s, const CutRing *c, Ids *piece, Flags *past, Fla
             tail = s->tails * (r2 * r2 - 0.4);
         }
         if (low) { D3 d = dsub(p, mid); rags = s->torn * least(0.05 + 0.05 * round_, 0.16) * ragged(atan2(ddot(d, y), ddot(d, x)) / TAU, round_, s->seed); }
-        PUSH(m, of, ddot(dsub(p, c->at), c->way) + tail + rags);
+        PUSH(mem, of, ddot(dsub(p, c->at), c->way) + tail + rags);       // it grows with the points, in `divide`
     }
     Flags ring = {0};
     if (!ring_of(m, s, of, c->at, &e, &ring)) {
@@ -434,7 +434,7 @@ Why garb_past(Mem *mem, Shell *s, const CutRing *c, Ids *piece, Flags *past, Fla
     }
     Ids both = {0};
     for (size_t t = 0; t < s->tris.n; t++) PUSH(mem, both, AT(*piece, t) << 1 | AT(ring, t));
-    divide(mem, s, &of, ring, &both);
+    divide(mem, m, s, &of, ring, &both);
     // From the triangles past it, on over every edge but the ring's own. A point put on the ring takes triangles in that the plane did not pass.
     size_t n = s->tris.n;
     on->n = past->n = piece->n = 0;
@@ -709,7 +709,7 @@ void garb_compact(Mem *m, Shell *s) {
 void garb_split(Mem *m, Shell *s, Reals of, Ids *piece, int64_t only) {
     Flags on = {0};
     for (size_t t = 0; t < piece->n; t++) PUSH(m, on, only < 0 || (int64_t)AT(*piece, t) == only);
-    divide(m, s, &of, on, piece);
+    divide(m, m, s, &of, on, piece);
 }
 
 /// Where a neckline as wide as the shoulders is lowest, and halfway between its front and its back: above that there is a back and no front.

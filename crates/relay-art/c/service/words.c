@@ -88,13 +88,28 @@ static Tree *by_daemon(Mem *m, const Tree *req, const char **why) {
     }
     return a;
 }
-static Tree *here(Mem *m, const Tree *req, const char *root) {
+/// Answered with no daemon, by a process of this program's own: whatever ends that, this tells of it.
+static Tree *here(Mem *m, const Tree *req, const char *root, const char **why) {
     const char *shelf = serve_shelf(m);
-    Service *s = service_open(&(ServiceSet){.shelf = shelf, .keep = (size_t)1 << 30});
-    ClientLocal *l = client_local(m, s, root, req);
-    Tree *a = service_handle(s, m, req, -1);
+    Guard *g = guard_open(&(GuardSet){.shelf = shelf, .keep = (size_t)1 << 30, .most = 1});
+    ClientLocal *l = client_local(m, guard_calls(g), root, req);
+    const Text q = jot_text(m, req, false);
+    const int line = guard_file(q.p, q.n);
+    GuardSaid said;
+    Bytes b = {0};
+    JsonWrong w;
+    Tree *a = NULL;
+    if (line < 0) *why = service_os(m, errno);
+    else {
+        guard_ask(g, m, line, false, -1, &said);
+        close(line);
+        if (said.fd >= 0) { if ((*why = service_read(m, jot_fmt(m, "/proc/self/fd/%d", said.fd), false, &b))) b.n = 0; close(said.fd); }
+        else bytes_put(m, &b, said.text.p, said.text.n);
+        if (b.n && !(a = jot_read(m, jot_trim((Text){(const char *)b.p, b.n}), &w))) *why = jot_fmt(m, "%s at line %zu column %zu", w.why, w.line, w.column);
+        else if (!b.n && !*why) *why = "nothing was answered";
+    }
     client_local_done(l);
-    service_close(s);
+    guard_close(g);
     // A call with no daemon has no other time to.
     size_t gone;
     uint64_t freed;
@@ -121,7 +136,7 @@ static int run(Mem *m, Args a) {
     uint64_t u;
     double x;
     if (!strcmp(cmd, "serve")) {
-        const char *shelf = serve_shelf(m), *why = serve_start(m, &(ServeSet){.socket = serve_socket(m), .idle = count(idle, &u) ? (double)u : 600., .shelf = shelf, .worker = serve_worker, .keep = (size_t)1 << 30});
+        const char *shelf = serve_shelf(m), *why = serve_start(m, &(ServeSet){.socket = serve_socket(m), .idle = count(idle, &u) ? (double)u : 600., .shelf = shelf, .keep = (size_t)1 << 30});
         fprintf(stderr, "relay-art serve: %s\n", why);
         return 1;
     }
@@ -189,7 +204,11 @@ static int run(Mem *m, Args a) {
     if (roots) jot_set(m, req, "write_roots", roots);
     const bool stop = jot_is(jot_get(req, "op"), "shutdown");
     if (local && stop) { v = jot_object(m); jot_set(m, v, "ok", jot_bool(m, true)); }
-    else if (local) v = here(m, req, root);
+    else if (local) {
+        const char *why = NULL;
+        v = here(m, req, root, &why);
+        if (!v) { fprintf(stderr, "relay-art: %s\n", why); return 1; }
+    }
     else if (stop && !client_any(serve_socket(m))) {
         v = jot_object(m);
         jot_set(m, v, "ok", jot_bool(m, true));

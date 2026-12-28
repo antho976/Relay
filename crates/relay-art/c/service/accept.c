@@ -166,7 +166,7 @@ Tree *flaw_record(Duty *a, const char *recipe, const Words *made, bool whole, co
     Bytes b;
     JsonWrong w;
     // Two exports of one daemon at once: the second reads what the first wrote.
-    pthread_mutex_lock(&a->s->records);
+    service_lock(a->s, SERVICE_RECORDS);
     if (!service_read(m, path, false, &b)) { const Tree *v = jot_read(m, (Text){(const char *)b.p, b.n}, &w); if (v && jot_get(v, "accepted")->kind == JSON_LIST) before = jot_get(v, "accepted"); }
     for (size_t i = 0; i < now->taken.n; i++) { Tree *e = entry(m, &now->taken.p[i]); jot_set(m, e, "recipe", jot_words(m, jot_t(recipe))); jot_push(m, fresh, e); }
     for (size_t i = 0; i < before->n; i++) {
@@ -183,6 +183,6 @@ Tree *flaw_record(Duty *a, const char *recipe, const Words *made, bool whole, co
         if (!all->n) { if (unlink(path)) why = service_os(m, errno); }
         else { Tree *v = jot_object(m); jot_set(m, v, "accepted", all); Text t = jot_text(m, v, true); why = service_write(m, path, t.p, t.n); }
     }
-    pthread_mutex_unlock(&a->s->records);
+    service_unlock(a->s, SERVICE_RECORDS);
     return why ? WRONG(a, "%s: %s", RECORD, why) : passes;
 }

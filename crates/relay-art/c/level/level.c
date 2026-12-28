@@ -122,7 +122,7 @@ static bool fallen(Mem *m, const RRecipe *r, RPlaceds stood, const Have *h, unsi
     wrong->fix = fix ? recipe_words(fix) : (Text){0};
     return false;
 }
-static bool level_in(Mem *m, const RRecipe *r, const LevelNeeds *n, const Have *h, LevelAll *out, LevelWrong *wrong) {
+static bool laid(Mem *m, const RRecipe *r, const LevelNeeds *n, const Have *h, LevelAll *out, LevelWrong *wrong) {
     RPlaceds all = {0}; RTexts said = {0};
     if (r->place) {
         SkyAsk sky;
@@ -137,6 +137,14 @@ static bool level_in(Mem *m, const RRecipe *r, const LevelNeeds *n, const Have *
     if (!fallen(m, r, all, h, n->threads, &out->placed, &said, wrong)) return false;
     for (size_t i = 0; i < said.n; i++) PUSH(m, out->of.said, said.p[i]);
     return true;
+}
+/// What it is laid by, a tree of every thing that stands there above all, goes once it is.
+static bool level_in(Mem *m, const RRecipe *r, const LevelNeeds *n, const Have *h, LevelAll *out, LevelWrong *wrong) {
+    Mem own;
+    mem_open(&own);
+    const bool ok = laid(&own, r, n, h, out, wrong);
+    MEM_KEEP(m, &own, MEM_ROOT(*out), MEM_ROOT(*wrong));
+    return ok;
 }
 bool level_of(Mem *m, const RRecipe *r, const LevelNeeds *n, LevelAll *out, LevelWrong *wrong) {
     *out = (LevelAll){0};

@@ -1,25 +1,33 @@
 // The calls, the daemon and what speaks to it, by themselves, for the tools that find memory errors and threads that clash (check.sh). Every
 // folder and every socket is made with mkdtemp; no other daemon is spoken to.
 //   test calls <n>       the calls as they are meant, then n of them spoilt: an answer each, and nothing written outside the folder
-//   test side <n>        n calls at once, some that nobody waits for
-//   test daemon <n>      a daemon, n spoilt lines over several connections, then it is told to end; a program it starts for an asset is stopped
+//   test side <n>        n calls at once in one process
+//   test daemon <n>      a daemon, n spoilt lines over several connections, then it is told to end
+//   test falls <n>       a daemon whose processes are stopped on purpose, in n ways and places, each with five others waiting: they are told, the others are
+//                        answered, no file is half there, and nothing is left over; `ends` the same, and the daemon itself is ended in the middle
+//   test sweep <n>       of n files the halves of programs that are no more go, and no other
 //   test trim <n>        a folder of n files kept within a size
 //   test turns <n>       n calls at once with little memory go one by one, with much side by side
-//   test spoilt 1       files and asks that ended the whole daemon once: an answer each
-//   test worker | bang   what makes one asset for it; the same, but the second asset of a recipe stops it
+//   test spoilt 1        files and asks that ended the whole daemon once: an answer each
+//   test asks ..         what the daemon starts for each
 // run: calls 350
 // run: more 350
 // run: side 12
 // run: daemon 300
 // run: trim 60
 // run: turns 5
+// run: falls 22
+// run: ends 6
+// run: sweep 60
 // run: spoilt 1
 // threads: side 8
-// threads: daemon 60
+// threads: falls 8
+// threads: daemon 25
 // threads: turns 5
 #define _GNU_SOURCE
 #include "service/daemon.h"
 #include "service/in.h"
+#include "service/trial.h"
 #include <dirent.h>
 #include <errno.h>
 #include <signal.h>
@@ -152,21 +160,20 @@ static void calls(int many, uint32_t s) {
     mem_close(&m);
     printf("%zu answered, %zu refused, %zu no JSON or of another folder\n", told, refused, none);
 }
-typedef struct { Service *v; const char *root; int which, fd; bool ok; } One;
+typedef struct { Service *v; const char *root; int which; bool ok; } One;
 static void *one(void *of) {
     One *o = of;
     Mem m;
     JsonWrong w;
     uint32_t s = 1;
     mem_open(&m);
-    const Tree *a = service_handle(o->v, &m, jot_read(&m, asked(&m, &s, (size_t)o->which % WELL, o->root, 0), &w), o->fd);
-    o->ok = good(a) && (o->fd >= 0 || jot_yes(jot_get(a, "ok")));
+    const Tree *a = service_handle(o->v, &m, jot_read(&m, asked(&m, &s, (size_t)o->which % WELL, o->root, 0), &w), -1);
+    o->ok = good(a) && jot_yes(jot_get(a, "ok"));
     mem_close(&m);
     return NULL;
 }
 static void side(int many) {
     char dir[] = "/tmp/art-service-XXXXXX";
-    static const char *const WORKS[] = {"/proc/self/exe", "worker", NULL};
     Mem m;
     LIST(One, Some);
     LIST(pthread_t, Threads);
@@ -174,28 +181,23 @@ static void side(int many) {
     Threads t = {0};
     mem_open(&m);
     const char *root = work_in(&m, dir);
-    Service *v = service_open(&(ServiceSet){.threads = 2, .worker = many % 8 ? WORKS : NULL});
+    Service *v = service_open(&(ServiceSet){.threads = 2});
     SIZED(&m, all, (size_t)many);
     SIZED(&m, t, (size_t)many);
     for (int i = 0; i < many; i++) {
-        int two[2] = {-1, -1};
-        // Every third over a line whose other end is closed at once.
-        if (i % 3 == 2) { if (socketpair(AF_UNIX, SOCK_STREAM, 0, two)) SAY("no line\n"); close(two[1]); }
-        AT(all, i) = (One){v, root, i, two[0], false};
+        AT(all, i) = (One){v, root, i, false};
         if (pthread_create(&AT(t, i), NULL, one, &AT(all, i))) SAY("no thread\n");
     }
     for (int i = 0; i < 20; i++) {
         Mem own;
         mem_open(&own);
-        service_watch(v);
         jot_text(&own, service_calls(v, &own), false);
         service_now(v, &own, i % 2 ? NULL : "crate.star");
         service_others(v, &own, "/nowhere");
-        service_stuck(v);
         mem_close(&own);
         nanosleep(&(struct timespec){.tv_nsec = 3000000}, NULL);
     }
-    for (int i = 0; i < many; i++) { pthread_join(AT(t, i), NULL); if (!AT(all, i).ok) SAY("call %d has no answer\n", i); if (AT(all, i).fd >= 0) close(AT(all, i).fd); }
+    for (int i = 0; i < many; i++) { pthread_join(AT(t, i), NULL); if (!AT(all, i).ok) SAY("call %d has no answer\n", i); }
     service_close(v);
     walk(dir, true);
     mem_close(&m);
@@ -224,18 +226,18 @@ static void *turn(void *of) {
     return NULL;
 }
 /// `n` calls at once: at most how many were at work, and how many went away before their turn.
-static int turns_of(int n, size_t (*left)(void), bool gone, int *went) {
+static int turns_of(int n, size_t (*left)(void), unsigned at_once, bool gone, int *went) {
     enum { MANY = 16 };
     pthread_t t[MANY];
     atomic_int in = 0, most_ = 0, away = 0;
-    Service *v = service_open(&(ServiceSet){.threads = 1, .left = left});
+    Service *v = service_open(&(ServiceSet){.threads = 1, .left = left, .most = at_once});
     Mem m;
     bool waits = false;
     Turn1 of = {v, &in, &most_, &away};
     mem_open(&m);
     for (int i = 0; i < n; i++) if (pthread_create(&t[i], NULL, turn, &of)) SAY("no thread\n");
-    for (int i = 0; i < 200 && left == little && !waits; i++) { const char *now = service_now(v, &m, "a.star"); waits = now && strstr(now, "waits for its turn"); nanosleep(&(struct timespec){.tv_nsec = 1000000}, NULL); }
-    if (waits != (left == little)) SAY("who waits does not say so\n");
+    for (int i = 0; i < 200 && (left == little || at_once) && !waits; i++) { const char *now = service_now(v, &m, "a.star"); waits = now && strstr(now, "waits for its turn"); nanosleep(&(struct timespec){.tv_nsec = 1000000}, NULL); }
+    if (waits != (left == little || at_once)) SAY("who waits does not say so\n");
     if (gone) service_end_of(v, &m, "/r", "told to");
     for (int i = 0; i < n; i++) pthread_join(t[i], NULL);
     service_close(v);
@@ -245,9 +247,10 @@ static int turns_of(int n, size_t (*left)(void), bool gone, int *went) {
 }
 static void turns(int n) {
     int went;
-    if (turns_of(n, little, false, &went) != 1 || went) SAY("with little memory they do not go one by one\n");
-    if (turns_of(n, lots, false, &went) < 2 || went) SAY("with much memory they wait\n");
-    if (turns_of(n, little, true, &went) != 1 || !went) SAY("who was told to end waits on\n");
+    if (turns_of(n, little, 0, false, &went) != 1 || went) SAY("with little memory they do not go one by one\n");
+    if (turns_of(n, lots, 0, false, &went) < 2 || went) SAY("with much memory they wait\n");
+    if (turns_of(n, lots, 2, false, &went) != 2 || went) SAY("no more than two at once are more than two\n");
+    if (turns_of(n, little, 0, true, &went) != 1 || !went) SAY("who was told to end waits on\n");
     printf("%d calls, one by one with little memory and side by side with much\n", n);
 }
 
@@ -285,22 +288,23 @@ static int until(Mem *m, int fd, const char *id, Text *last) {
     }
 }
 static void tell(int fd, Text t) { while (t.n) { ssize_t k = send(fd, t.p, t.n, MSG_NOSIGNAL); if (k <= 0) break; t.p += k; t.n -= (size_t)k; } }
+static const char *const OURS[] = {"/proc/self/exe", NULL};
+static pid_t daemon_of(Mem *m, const char *path, const char *shelf) {
+    fflush(stdout);
+    const pid_t pid = fork();
+    if (pid) return pid;
+    prctl(PR_SET_PDEATHSIG, SIGKILL);
+    printf("it does not serve: %s\n", serve_start(m, &(ServeSet){.socket = path, .idle = 60., .shelf = shelf, .program = OURS}));
+    _exit(3);
+}
 static void daemon_(int many) {
     char dir[] = "/tmp/art-service-XXXXXX";
-    static const char *const BANGS[] = {"/proc/self/exe", "bang", NULL};
     Mem m;
     uint32_t s = 77;
     Text last;
     mem_open(&m);
     const char *root = work_in(&m, dir), *path = fmt3(&m, dir, "run/a.sock"), *shelf = fmt3(&m, dir, "shelf");
-    fflush(stdout);
-    const pid_t pid = fork();
-    if (!pid) {
-        prctl(PR_SET_PDEATHSIG, SIGKILL);
-        const char *why = serve_start(&m, &(ServeSet){.socket = path, .idle = 60., .shelf = shelf, .worker = BANGS});
-        printf("it does not serve: %s\n", why);
-        _exit(3);
-    }
+    const pid_t pid = daemon_of(&m, path, shelf);
     int fd = line_to(path), answers = 0, closed = 0;
     struct stat st;
     if (stat(path, &st) || (st.st_mode & 0777) != 0600) SAY("its socket is not its owner's alone\n");
@@ -322,15 +326,6 @@ static void daemon_(int many) {
         if (i % 9 == 4) { int more = line_to(path); tell(more, jot_t("{\"op\":\"ping\",\"id\":\"last\"}")); shutdown(more, SHUT_WR); if (until(&own, more, "\"last\"", &last) != 1) SAY("a line without its end has no answer\n"); close(more); }
         mem_close(&own);
     }
-    // The second asset of the recipe stops the program that makes it; the first is made, and the daemon goes on.
-    put(fmt3(&m, root, "stops.star"), jot_fmt(&m, "%s# another\n", CRATE_), sizeof CRATE_ - 1 + 10);
-    if (walk(fmt3(&m, shelf, "stopped"), true) == 0) SAY("what stopped a program was not kept\n");
-    tell(fd, jot_t(jot_fmt(&m, "{\"op\":\"build\",\"recipe\":\"stops.star\",\"root\":\"%s\",\"id\":\"stops\"}\n", root)));
-    if (until(&m, fd, "\"stops\"", &last) != 1 || jot_find(last, "making SM_Pole stopped the program that made it") == SIZE_MAX || jot_find(last, "a mistake made on purpose") == SIZE_MAX) SAY("one that stops is not told of: %.*s\n", TREE_T(last));
-    // Those who went away had it stopped too.
-    if (walk(fmt3(&m, shelf, "stopped"), false) < 2) SAY("its recipe is not kept\n");
-    tell(fd, jot_t(jot_fmt(&m, "{\"op\":\"build\",\"recipe\":\"stops.star\",\"assets\":[\"SM_Crate\"],\"root\":\"%s\",\"id\":\"on\"}\n", root)));
-    if (until(&m, fd, "\"on\"", &last) != 1 || jot_find(last, "\"ok\":true,\"ms\"") == SIZE_MAX) SAY("it does not go on: %.*s\n", TREE_T(last));
     tell(fd, jot_t("{\"op\":\"shutdown\",\"force\":true,\"id\":\"end\"}\n"));
     if (until(&m, fd, "\"end\"", &last) != 1) SAY("it does not say that it ends\n");
     int status = -1;
@@ -367,7 +362,151 @@ static void trim(int many) {
     mem_close(&m);
     printf("%d files, the ten newest left\n", many);
 }
-/// What makes assets, and stops at the second of a recipe as a mistake in it would.
+
+// ---- processes that are stopped
+LIST(pid_t, Pids);
+static Pids children(Mem *m, pid_t of) {
+    Pids o = {0};
+    DIR *d = opendir(jot_fmt(m, "/proc/%d/task", (int)of));
+    for (const struct dirent *e; d && (e = readdir(d));) {
+        FILE *f = e->d_name[0] == '.' ? NULL : fopen(jot_fmt(m, "/proc/%d/task/%s/children", (int)of, e->d_name), "rb");
+        for (int p; f && fscanf(f, "%d", &p) == 1;) PUSH(m, o, p);
+        if (f) fclose(f);
+    }
+    if (d) closedir(d);
+    return o;
+}
+static size_t files_open(Mem *m, pid_t of) {
+    size_t n = 0;
+    DIR *d = opendir(jot_fmt(m, "/proc/%d/fd", (int)of));
+    for (const struct dirent *e; d && (e = readdir(d));) n += e->d_name[0] != '.';
+    if (d) closedir(d);
+    return n;
+}
+/// How many files under it have a name of one being written.
+static size_t halves(const char *dir) {
+    size_t n = 0;
+    Mem m;
+    mem_open(&m);
+    DIR *d = opendir(dir);
+    for (const struct dirent *e; d && (e = readdir(d));) {
+        struct stat s;
+        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+        const char *p = fmt3(&m, dir, e->d_name);
+        if (lstat(p, &s)) continue;
+        if (S_ISDIR(s.st_mode)) n += halves(p); else n += strstr(e->d_name, ".tmp") || strstr(e->d_name, ".part-");
+    }
+    if (d) closedir(d);
+    mem_close(&m);
+    return n;
+}
+static const char *const HOWS[] = {"crash", "abort", "place", "exit", "kill", "forever"};
+static void falls(int many, bool ends) {
+    char dir[] = "/tmp/art-service-XXXXXX";
+    // Each writes a file: what is made of it once it was stopped is what there was before.
+    static const struct { const char *ask, *at; } WHAT[] = {
+        {"{\"op\":\"export\",\"recipe\":\"crate.star\",\"dir\":\"out\",\"assets\":[\"SM_Crate\"]", "write"}, {"{\"op\":\"export\",\"recipe\":\"more.star\",\"dir\":\"out\"", "move"},
+        {"{\"op\":\"build\",\"recipe\":\"crate.star\"", "start"}, {"{\"op\":\"query\",\"recipe\":\"crate.star\",\"q\":{\"bbox\":\"SM_Crate\"}", "read"},
+    };
+    enum { OTHERS = 5 };
+    Mem m;
+    Text last;
+    mem_open(&m);
+    const char *root = work_in(&m, dir), *path = fmt3(&m, dir, "run/a.sock"), *shelf = fmt3(&m, dir, "shelf"), *out = fmt3(&m, root, "out/manifest.json");
+    pid_t pid = daemon_of(&m, path, shelf);
+    int fd = line_to(path), others[OTHERS], fell = 0, left = 0;
+    for (int i = 0; i < OTHERS; i++) others[i] = line_to(path);
+    tell(fd, jot_t(jot_fmt(&m, "{\"op\":\"export\",\"recipe\":\"crate.star\",\"dir\":\"out\",\"root\":\"%s\",\"id\":\"first\"}\n", root)));
+    if (until(&m, fd, "\"first\"", &last) != 1 || jot_find(last, "\"ok\":true") == SIZE_MAX) SAY("the export is not made: %.*s\n", TREE_T(last));
+    Bytes before = {0}, after = {0};
+    Wrong w;
+    if (!file_load(&m, out, 1 << 24, &before, &w)) SAY("%s\n", w.why);
+    size_t open_ = 0;
+    for (int i = 0; i < many; i++) {
+        const char *how = HOWS[i % 6], *ask = WHAT[(i / 6 + i) % 4].ask, *at = WHAT[(i / 6 + i) % 4].at;
+        const bool forever = !strcmp(how, "forever");
+        const int bad = line_to(path);
+        for (int k = 0; k < OTHERS; k++) tell(others[k], jot_t(jot_fmt(&m, "{\"op\":\"query\",\"recipe\":\"crate.star\",\"q\":{\"bbox\":\"SM_Pole\"},\"root\":\"%s\",\"id\":\"o%d.\"}\n", root, k)));
+        tell(bad, jot_t(jot_fmt(&m, "%s,\"root\":\"%s\",\"id\":\"bad\",\"trial\":\"%s@%s\"}\n", ask, root, how, at)));
+        if (ends && i == many - 1) { nanosleep(&(struct timespec){.tv_nsec = 30000000}, NULL); close(bad); break; }
+        // One that goes on for ever ends when whoever asked goes away; the others' answers come all the same.
+        for (int k = 0; k < OTHERS; k++) if (until(&m, others[k], jot_fmt(&m, "\"o%d.\"", k), &last) != 1 || jot_find(last, "\"ok\":true") == SIZE_MAX) SAY("%s@%s: another call has it too: %.*s\n", how, at, TREE_T(last));
+        if (!forever) {
+            if (until(&m, bad, "\"ok\"", &last) != 1 || jot_find(last, "stopped the program that worked on it") == SIZE_MAX || jot_find(last, strcmp(at, "read") ? "\"id\":\"bad\"" : "a line that was to be read") == SIZE_MAX) SAY("%s@%s is not told: %.*s\n", how, at, TREE_T(last));
+            fell++;
+        }
+        // The very same without the mistake, as if nothing had been.
+        close(bad);
+        for (int k = 0; forever && k < 1000 && !left; k++) {
+            tell(fd, jot_t("{\"op\":\"stats\",\"id\":\"s\"}\n"));
+            if (until(&m, fd, "\"s\"", &last) != 1) SAY("no stats\n");
+            if (jot_find(last, "\"calls\":[]") != SIZE_MAX) { left = 1; break; }
+            nanosleep(&(struct timespec){.tv_nsec = 10000000}, NULL);
+        }
+        if (forever && !left) SAY("one that goes on for ever is never ended: %.*s\n", TREE_T(last));
+        left = 0;
+        if (!file_load(&m, out, 1 << 24, &after, &w) || after.n != before.n || memcmp(after.p, before.p, after.n)) SAY("%s@%s: the manifest is not what it was\n", how, at);
+        tell(fd, jot_t(jot_fmt(&m, "{\"op\":\"export\",\"recipe\":\"crate.star\",\"dir\":\"out\",\"root\":\"%s\",\"id\":\"again\"}\n", root)));
+        if (until(&m, fd, "\"again\"", &last) != 1 || jot_find(last, "\"ok\":true") == SIZE_MAX) SAY("%s@%s: it does not go on: %.*s\n", how, at, TREE_T(last));
+        if (halves(dir)) SAY("%s@%s: %zu half files are left\n", how, at, halves(dir));
+        const size_t now = files_open(&m, pid);
+        if (i == 5) open_ = now;
+        // Four for each process that waits for more to do, of which there may be more or less.
+        if (open_ && now > open_ + 4 * 12) SAY("%zu files open, %zu before\n", now, open_);
+    }
+    const Pids were = children(&m, pid);
+    if (!were.n || were.n > 16) SAY("%zu processes\n", were.n);
+    if (ends) kill(pid, SIGKILL);
+    else { tell(fd, jot_t("{\"op\":\"shutdown\",\"force\":true,\"id\":\"end\"}\n")); if (until(&m, fd, "\"end\"", &last) != 1) SAY("it does not say that it ends\n"); }
+    int status = -1;
+    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) { }
+    if (ends ? !WIFSIGNALED(status) : status != 0) SAY("it ended with %d\n", status);
+    // Those of one that was killed see that it is gone; those of one that ended are gone before it.
+    for (size_t i = 0; i < were.n; i++) for (int k = 0; !access(jot_fmt(&m, "/proc/%d", (int)were.p[i]), F_OK); k++) { if (k == 1000) SAY("a process is left over\n"); nanosleep(&(struct timespec){.tv_nsec = 5000000}, NULL); }
+    if (!ends && walk(fmt3(&m, shelf, "stopped"), false) < 3) SAY("nothing is kept of what stopped\n");
+    if (!ends && walk(fmt3(&m, shelf, "stopped"), false) > 40) SAY("too much is kept of what stopped\n");
+    close(fd);
+    for (int i = 0; i < OTHERS; i++) close(others[i]);
+    if (ends) {
+        // The next one is started in its place, over the socket it left.
+        pid = daemon_of(&m, path, shelf);
+        nanosleep(&(struct timespec){.tv_nsec = 200000000}, NULL);
+        fd = line_to(path);
+        tell(fd, jot_t(jot_fmt(&m, "{\"op\":\"export\",\"recipe\":\"crate.star\",\"dir\":\"out\",\"root\":\"%s\",\"id\":\"next\"}\n", root)));
+        if (until(&m, fd, "\"next\"", &last) != 1 || jot_find(last, "\"ok\":true") == SIZE_MAX) SAY("the next one does not go on: %.*s\n", TREE_T(last));
+        if (halves(root)) SAY("half files are left\n");
+        kill(pid, SIGTERM);
+        while (waitpid(pid, &status, 0) < 0 && errno == EINTR) { }
+        if (status) SAY("the next one ended with %d\n", status);
+        close(fd);
+    }
+    walk(dir, true);
+    mem_close(&m);
+    printf("%d stopped, each told of; nobody else had it, and nothing is left%s\n", fell, ends ? " of a daemon that was killed" : "");
+}
+static void sweep(int many) {
+    char dir[] = "/tmp/art-service-XXXXXX";
+    if (!mkdtemp(dir)) SAY("no folder\n");
+    Mem m;
+    size_t halves_ = 0;
+    mem_open(&m);
+    if (mkdir(fmt3(&m, dir, "a"), 0777)) SAY("no folder\n");
+    const pid_t gone = fork();
+    if (!gone) _exit(0);
+    if (waitpid(gone, NULL, 0) != gone) SAY("no process\n");
+    for (int i = 0; i < many; i++) {
+        // Ours of a program that is gone, ours of one that is there, and what looks a little like it.
+        const int k = i % 8, whose = i % 16 < 8 ? (int)gone : (int)getpid();
+        const char *p = fmt3(&m, i % 3 ? dir : fmt3(&m, dir, "a"), jot_fmt(&m, k == 0 ? "x%d.png.tmp%d-3" : k == 1 ? ".x%d.png.%d-3.tmp" : k == 2 ? "x%d.star.part-%d-0" : k == 3 ? "x%d.tmp%d" : k == 4 ? "x%d.%d-3.tmp" : k == 5 ? ".x%d.png.%d-.tmp" : k == 6 ? "x%d.tmp%d-3.star" : "x%d.part-%d", i, whose));
+        put(p, "x", 1);
+        halves_ += k < 3 && whose == (int)gone;
+    }
+    const size_t swept = service_swept(&m, dir, 1, 0);
+    if (swept != halves_ || walk(dir, false) != (size_t)many - halves_) SAY("%zu taken away of %zu, %zu left\n", swept, halves_, walk(dir, false));
+    walk(dir, true);
+    mem_close(&m);
+    printf("%d files, %zu halves taken away\n", many, halves_);
+}
 /// Each is (what lies where, an ask): an answer comes, good or not, and none of them ends the program.
 static void spoilt(void) {
     static const struct { const char *file, *is, *ask; } OF[] = {
@@ -407,35 +546,22 @@ static void spoilt(void) {
     service_close(v);
     walk(dir, true);
     mem_close(&m);
-}
-static int bang(void) {
-    int in = memfd_create("in", 0);
-    uint8_t last[12] = {0}, b[65536];
-    size_t held = 0;
-    for (ssize_t n; (n = read(0, b, sizeof b)) > 0;) {
-        // Which asset it is stands before the threads, at the end.
-        for (ssize_t i = n > 12 ? n - 12 : 0; i < n; i++) { memmove(last, last + 1, 11); last[11] = b[i]; }
-        held += (size_t)n;
-        if (write(in, b, (size_t)n) != n) return 3;
-    }
-    uint64_t which;
-    memcpy(&which, last, 8);
-    if (held >= 12 && which == 1) give_up("a mistake made on purpose");
-    lseek(in, 0, SEEK_SET);
-    return built_work(in, 1);
+    printf("%zu that ended it once, each answered\n", sizeof OF / sizeof *OF);
 }
 int main(int argc, char **argv) {
     // The real card belongs to who works at this machine: none of what is made up here goes to it.
     setenv("RELAY_ART_GPU", "0", 1);
-    if (argc == 2 && !strcmp(argv[1], "worker")) return built_work(0, 1);
-    if (argc == 2 && !strcmp(argv[1], "bang")) return bang();
+    if (argc > 1 && !strcmp(argv[1], "asks")) return guard_work(argc - 2, argv + 2);
     if (argc != 3) return 2;
     if (!strcmp(argv[1], "calls")) calls(atoi(argv[2]), 41);
     else if (!strcmp(argv[1], "more")) calls(atoi(argv[2]), 97);
     else if (!strcmp(argv[1], "side")) side(atoi(argv[2]));
     else if (!strcmp(argv[1], "daemon")) daemon_(atoi(argv[2]));
-    else if (!strcmp(argv[1], "turns")) turns(atoi(argv[2]));
+    else if (!strcmp(argv[1], "falls")) falls(atoi(argv[2]), false);
+    else if (!strcmp(argv[1], "ends")) falls(atoi(argv[2]), true);
     else if (!strcmp(argv[1], "spoilt")) spoilt();
+    else if (!strcmp(argv[1], "sweep")) sweep(atoi(argv[2]));
+    else if (!strcmp(argv[1], "turns")) turns(atoi(argv[2]));
     else if (!strcmp(argv[1], "trim")) trim(atoi(argv[2]));
     else return 2;
     return 0;

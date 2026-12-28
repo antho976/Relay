@@ -675,7 +675,7 @@ Tree *duty_do_show(Duty *a) {
     }
     if (!shown_write(a, &made) || (held && !shown_write(a, &against))) return NULL;
 
-    pthread_mutex_lock(&a->s->shows);
+    service_lock(a->s, SERVICE_SHOWS);
     Tree *steps = state_read(m, a->root), *whose = from_said(m, &from);
     const char *file = file_of(m, &made), *then = NULL;
     if (steps->n) was = steps->p[steps->n - 1].is;
@@ -709,7 +709,7 @@ Tree *duty_do_show(Duty *a) {
         jot_push(m, steps, step);
         if (!state_write(a, steps)) v = NULL;
     }
-    pthread_mutex_unlock(&a->s->shows);
+    service_unlock(a->s, SERVICE_SHOWS);
     return v;
 }
 
@@ -731,7 +731,7 @@ void duty_do_shown_again(Duty *a, Tree *answer) {
     for (int i = 0; i < 2; i++) if ((p = said(a, OF[i]))) mine |= !strcmp(plain(m, p), from.path);
     Shown made;
     if (mine && shown_file(a, &from, &made) && !jot_is(jot_get(last, "file"), file_of(m, &made)) && shown_write(a, &made)) {
-        pthread_mutex_lock(&a->s->shows);
+        service_lock(a->s, SERVICE_SHOWS);
         steps = state_read(m, a->root);
         // Another call may have shown something else while this one was made.
         Tree *now = steps->n ? steps->p[steps->n - 1].is : NULL;
@@ -742,7 +742,7 @@ void duty_do_shown_again(Duty *a, Tree *answer) {
             steps->p[steps->n - 1].is = step_of(m, now);
             if (steps->p[steps->n - 1].is && state_write(a, steps)) jot_set(m, answer, "viewport", jot_words(m, jot_t("updated")));
         }
-        pthread_mutex_unlock(&a->s->shows);
+        service_unlock(a->s, SERVICE_SHOWS);
     }
     a->wrong = kept;
 }

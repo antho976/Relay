@@ -22,9 +22,9 @@ bool built_is_piece(const char *name, const char *of) {
     return k >= 2;
 }
 
-typedef struct { const RAssetRecipe *a; size_t index; const Built *b; bool cached; double ms; Why why; RSpan at; } One;
+typedef struct { const RAssetRecipe *a; const Built *b; bool cached; double ms; Why why; RSpan at; } One;
 LIST(One, Ones);
-typedef struct { MakeTool *t; Mem *m; const BuiltRecipe *r; const char *root; MakeNeeds *needs; const BuiltHow *how; Ones *all; const Ids *which; unsigned each; } Job1;
+typedef struct { MakeTool *t; Mem *m; MakeNeeds *needs; const BuiltHow *how; Ones *all; const Ids *which; } Job1;
 static void make_some(void *of, size_t from, size_t to) {
     Job1 *w = of;
     for (size_t k = from; k < to; k++) {
@@ -52,7 +52,7 @@ static void make_some(void *of, size_t from, size_t to) {
         }
         if (!o->b) {
             uint64_t said = how && how->begins ? how->begins(how->of, jot_word_of(w->m, o->a->name)) : 0;
-            o->b = w->how && w->how->worker ? built_apart(w->t, w->m, w->r, w->root, o->a, o->index, w->each, w->how, &o->at, &o->why) : built_asset(w->t, w->m, o->a, w->needs, &o->at, &o->why);
+            o->b = built_asset(w->t, w->m, o->a, w->needs, &o->at, &o->why);
             if (how && how->ends) how->ends(how->of, said);
             bool worth = w->t->shelf.dir && (make_now() - begun) * 1e3 >= w->t->shelf.worth;
             if (o->b && (worth || (how && how->keep))) {
@@ -82,15 +82,15 @@ bool built_make(MakeTool *t, Mem *m, const BuiltRecipe *r, const char *root, con
         for (size_t k = 0; k < many; k++) is |= !strcmp(only[k], name) || built_is_piece(only[k], name);
         if (!a->done || !is) continue;
         if (a->texture) PUSH(m, painted, (uint32_t)all.n); else PUSH(m, plain, (uint32_t)all.n);
-        PUSH(m, all, (One){.a = a, .index = i});
+        PUSH(m, all, (One){.a = a});
     }
     make_needs(&needs, t, t->threads);
     Why unread = make_files(m, root, &r->recipe->files, &needs.files, &at);
     if (unread) { make_needs_done(&needs); return told(m, wrong, at, unread); }
     make_cloths(&needs, &r->said);
-    Job1 job = {t, m, r, root, &needs, how, &all, &plain, t->threads};
+    Job1 job = {t, m, &needs, how, &all, &plain};
     // Side by side where there are more of them than threads; a few are made one after another, each on all threads.
-    if (plain.n > t->threads) { job.each = 1; share(plain.n, 1, t->threads, make_some, &job); job.each = t->threads; }
+    if (plain.n > t->threads) share(plain.n, 1, t->threads, make_some, &job);
     else for (size_t i = 0; i < plain.n && !bad(&all); i++) make_some(&job, i, i + 1);
     // Painted ones take a lot of memory: one by one.
     job.which = &painted;

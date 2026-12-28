@@ -18,14 +18,21 @@ struct Service {
     pthread_cond_t ended;                   // a call is over
     size_t (*left)(void);
     unsigned threads;
-    const char *shelf, *const *worker;
+    const char *shelf;
+    void (*told)(void *of, uint64_t id, const char *what);
+    size_t (*down)(void *of, size_t bytes, bool all);
+    const char *(*rest)(void *of);
+    void *of;
+    unsigned most;
+    int locks_in, note;
+    size_t beside;                          // bytes others hold in its name
     double started;
     ServiceJob *jobs, *last;
     Mem said;                               // what `doings` and `why` hold
     Doings doings;
     uint64_t next;
     Words hinted;                           // of which recipes it was said how a body moves
-    bool over, leaving, stale;
+    bool over, leaving, stale, nobody;
     const char *why;
     double looked;                          // when it was last read how many threads there are, and how many
     unsigned many;
@@ -33,9 +40,9 @@ struct Service {
     pthread_mutex_t kept_lock;
     KeptThing *kept, *oldest;                    // the last used first
     size_t held, keep, entries, hits, misses;
+    pthread_mutex_t locks[SERVICE_LOCKS];   // one export writes what was accepted at a time, one call what is shown
     pthread_mutex_t rests;                  // of `card`: how the graphics card was left, once the end has begun
     const char *card;
-    pthread_mutex_t records, shows;         // one export writes what was accepted at a time, one call what is shown
 };
 
 /// NULL to give back where something is wrong.
@@ -50,6 +57,7 @@ double duty_round2(double x);
 Tree *duty_span(Mem *m, const RSpan *at);
 bool duty_may_use(Mem *m, const char *root, const Tree *req);                // whether a session may write there
 const char *duty_write_new(Mem *m, const char *path, const void *p, size_t n);
+void duty_names_kept(const char *dir);                                // the names that files have in a folder now are on the drive too
 
 // ---- made.c: recipes run and built for a call
 typedef struct { BuiltRecipe r; BuiltOnes ones; double eval_ms; Bytes text; } Made;

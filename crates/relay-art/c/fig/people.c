@@ -28,7 +28,7 @@ bool fig_moulded(const RHumanRecipe *h) { Mem own; mem_open(&own); HumanRecipe k
 bool fig_eyes(Mem *m, Figure *f, const char *mat, const char **why) { return whole_eyes(m, f, mat, why); }
 
 struct FigPerson { Human made; WholeBody body; };
-bool fig_person(Mem *m, const RFigureRecipe *r, const Figure *f, const void *lumps, FigSlot slot, const FigNeeds *n, struct FigPerson **out, float *fluff, const char **why) {
+static bool person_in(Mem *m, const RFigureRecipe *r, const Figure *f, const void *lumps, FigSlot slot, const FigNeeds *n, struct FigPerson **out, float *fluff, const char **why) {
     size_t cap = 0; struct FigPerson *p = mem_grow(m, NULL, &cap, 1, sizeof *p); *p = (struct FigPerson){0};
     Words mats = {0};
     for (size_t i = 0; i < r->lumps.n; i++) PUSH(m, mats, r->lumps.p[i].mat.is ? fig_word(m, r->lumps.p[i].mat.v) : NULL);
@@ -52,6 +52,14 @@ bool fig_person(Mem *m, const RFigureRecipe *r, const Figure *f, const void *lum
     }
     *out = p;
     return true;
+}
+bool fig_person(Mem *m, const RFigureRecipe *r, const Figure *f, const void *lumps, FigSlot slot, const FigNeeds *n, struct FigPerson **out, float *fluff, const char **why) {
+    Mem own;
+    mem_open(&own);
+    *out = NULL;
+    const bool ok = person_in(&own, r, f, lumps, slot, n, out, fluff, why);
+    MEM_KEEP(m, &own, MEM_ROOT(*out), MEM_ROOT(*why));
+    return ok;
 }
 size_t fig_person_meshes(const struct FigPerson *p) { return p->body.meshes.n; }
 Mesh fig_person_mesh(const struct FigPerson *p, size_t i) { return AT(p->body.meshes, i); }

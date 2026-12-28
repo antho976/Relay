@@ -30,7 +30,7 @@ type Json = [u64; 5];
 #[repr(C)] struct CPhoto { w: usize, h: usize, px: L<[u8; 4]> }
 #[repr(C)] #[derive(Clone, Copy)] struct CLight { turn: f32, tilt: f32, key: f32 }
 #[repr(C)] struct Text { p: *const u8, n: usize }
-#[repr(C)] struct Maker { of: *mut c_void, shelf: *mut c_void, recipe: unsafe extern "C" fn(*mut c_void, *mut Mem, *const c_char, *const u8, usize, *mut *const c_void, *mut [u64; 4]) -> bool, more: [*const c_void; 2] }
+#[repr(C)] struct Maker { of: *mut c_void, shelf: *mut c_void, recipe: unsafe extern "C" fn(*mut c_void, *mut Mem, *const c_char, *const u8, usize, *mut *const c_void, *mut [u64; 4]) -> bool, more: [*const c_void; 7] }
 #[repr(C)] struct COut { m: *mut Mem, to: L<u8>, pretty: bool, first: bool, keyed: bool, deep: u32 }
 #[repr(C)] #[derive(Clone, Copy)] struct CFault { check: *const c_char, worth: f32, stops: bool, part: *const c_char, text: *const c_char, fix: *const c_char, at_is: bool, at: [f32; 3], near: f32, sided: bool, way: [f32; 2] }
 #[repr(C)] struct CPrint { name: *const c_char, said: *const c_void, w: usize, h: usize, px: L<[u8; 4]> }
@@ -81,7 +81,7 @@ extern "C" {
     fn mem_open(m: *mut Mem);
     fn mem_close(m: *mut Mem);
     fn json_read(m: *mut Mem, text: *const u8, n: usize, out: *mut Json, w: *mut [u64; 22]) -> bool;
-    fn plate_read(m: *mut Mem, file: *const u8, n: usize, side: usize, threads: u32, out: *mut CPlate, why: *mut *const c_char) -> bool;
+    fn snap_read(m: *mut Mem, file: *const u8, n: usize, side: usize, threads: u32, out: *mut CPlate, why: *mut *const c_char) -> bool;
     fn subject_of(m: *mut Mem, p: *const CPlate, says: *const Json, mask: *const u8, n: usize, threads: u32, out: *mut CCut, why: *mut *const c_char) -> bool;
     fn subject_bounds(c: *const CCut, out: *mut [usize; 4]);
     fn subject_labs(px: *const [u8; 4], n: usize, threads: u32, out: *mut [f32; 3]);
@@ -166,7 +166,7 @@ fn subjects_cut_out() {
                 let (mut m, mut q, mut c, mut why): (Mem, CPlate, CCut, *const c_char) = (mem(), std::mem::zeroed(), std::mem::zeroed(), std::ptr::null());
                 let (mut js, mut w8) = ([0u64; 5], [0u64; 22]);
                 assert!(json_read(&mut m, text.as_ptr(), text.len(), &mut js, &mut w8));
-                assert!(plate_read(&mut m, file.as_ptr(), file.len(), side, 3, &mut q, &mut why));
+                assert!(snap_read(&mut m, file.as_ptr(), file.len(), side, 3, &mut q, &mut why));
                 assert_eq!((p.w, p.h, p.by.to_bits()), (q.w, q.h, q.by.to_bits()));
                 assert!(p.rgba == q.px.get());
                 let t0 = std::time::Instant::now();

@@ -121,12 +121,12 @@ static bool picture(void *of, const char *path, const Picture **out, const char 
     *out = p;
     return true;
 }
-static bool unpacked(Reader *r, const Bytes *b, const Picture **out, const char **why) {
+static bool unpacked(Mem *m, const Bytes *b, const Picture **out, const char **why) {
     size_t cap = 0;
     *out = NULL;
     if (!b->n) return true;
-    Picture *p = mem_grow(r->m, NULL, &cap, 1, sizeof *p);
-    if (!look_picture(r->m, b->p, b->n, p, why)) return false;
+    Picture *p = mem_grow(m, NULL, &cap, 1, sizeof *p);
+    if (!look_picture(m, b->p, b->n, p, why)) return false;
     *out = p;
     return true;
 }
@@ -134,10 +134,15 @@ static const RTile *tile_named(const RRecipe *r, const char *name) { for (size_t
 static bool tile_in(Reader *r, const RTile *t, LookTile *out, const char **why) {
     for (size_t i = 0; i < r->tiles.n; i++) if (r->tiles.p[i].of == t) { *out = r->tiles.p[i].is; return true; }
     AskTile a;
-    if (!r->t->maker->tile(r->t->maker->of, r->m, t, 0, &a)) { *why = "it was stopped"; return false; }
+    Mem own;                             // its files go once they are unpacked
+    mem_open(&own);
+    bool ok = r->t->maker->tile(r->t->maker->of, &own, t, 0, &a);
+    if (!ok) *why = "it was stopped";
     *out = (LookTile){.metres = (float)t->metres};
-    for (int k = 0; k < 4; k++) if (!unpacked(r, &a.maps[k], &out->maps[k], why)) return false;
-    if (a.grain.n) look_grain(&r->look, a.grain.p, a.grain.n, out->metres, a.strength, &out->grain);
+    for (int k = 0; k < 4 && ok; k++) ok = unpacked(r->m, &a.maps[k], &out->maps[k], why);
+    if (ok && a.grain.n) look_grain(&r->look, a.grain.p, a.grain.n, out->metres, a.strength, &out->grain);
+    mem_close(&own);
+    if (!ok) return false;
     PUSH(r->m, r->tiles, ((Had){t, *out}));
     return true;
 }
@@ -161,10 +166,16 @@ static bool wide_tile(Reader *r, const RRecipe *of, Text name, bool holes, const
     AskTile a;
     if (!t) { *why = "a cover without its tile"; return false; }
     for (size_t i = 0; i < r->laid.n; i++) if (r->laid.p[i].of == t && r->laid.p[i].holes == holes) { *out = r->laid.p[i].is; return true; }
-    if (!r->t->maker->tile(r->t->maker->of, r->m, t, r->small ? 256 : 0, &a)) { *why = "it was stopped"; return false; }
-    for (int k = 0; k < 3; k++) if (!unpacked(r, &a.maps[k], &p[k], why)) return false;
-    if (!p[0]) { *why = "a tile without colour"; return false; }
-    *out = laid_tile(r->m, p[0], p[1], p[2], holes);
+    Mem own;
+    mem_open(&own);
+    bool ok = r->t->maker->tile(r->t->maker->of, &own, t, r->small ? 256 : 0, &a);
+    if (!ok) *why = "it was stopped";
+    for (int k = 0; k < 3 && ok; k++) ok = unpacked(&own, &a.maps[k], &p[k], why);
+    if (ok && !p[0]) { *why = "a tile without colour"; ok = false; }
+    if (ok) *out = laid_tile(r->m, p[0], p[1], p[2], holes);
+    else *why = ask_say(r->m, "%s", *why);
+    mem_close(&own);
+    if (!ok) return false;
     PUSH(r->m, r->laid, ((Broad){t, holes, *out}));
     return true;
 }
@@ -353,19 +364,32 @@ static bool model_of(Reader *r, const ThingAsk *t, const FigWant *want, Dressed 
         to->model = out;
         bool again = a && a->texture && recipe_is(a->name, name);
         Mesh own = {0};
-        if (a && !r->t->maker->asset(r->t->maker->of, r->m, a, name, r->small ? 1024 : 0, &b, again ? &own : NULL, &w)) { r->no = w.line ? folder_wrong(r->m, rel, w.line, w.col, w.message, w.fix) : folder_fail(r->m, w.message); return false; }
+        // Of what it is made of only what is drawn stays: no file, no picture in its packed form.
+        Mem made;
+        mem_open(&made);
+        if (a && !r->t->maker->asset(r->t->maker->of, &made, a, name, r->small ? 1024 : 0, &b, again ? &own : NULL, &w)) {
+            MEM_KEEP(r->m, &made, MEM_ROOT(w));
+            r->no = w.line ? folder_wrong(r->m, rel, w.line, w.col, w.message, w.fix) : folder_fail(r->m, w.message);
+            return false;
+        }
         if (!b.n) {
+            mem_close(&made);
             DrawNames all = made_by(r, of);
             const char *near = nearest(r, name, &all);
             return fail(r, near ? ask_say(r->m, "%s makes no %s; did you mean %s?", rel, quoted(r, name), quoted(r, near)) : ask_say(r->m, "%s makes no %s; it makes %s", rel, quoted(r, name), listed(r, &all)));
         }
-        if (!viewed_read(r->m, b.p, b.n, name, out, &look, &unsaid, &why)) return fail(r, why);
-        if (again) named_again(r->m, out, &own, a);
-        *mats = look_of(&r->look, &look, out->mats.p, out->mats.n, notes);
+        LookKit kit = r->look;
+        kit.m = &made;
+        Notes said = {0};
+        if (!viewed_read(&made, b.p, b.n, name, out, &look, &unsaid, &why)) { MEM_KEEP(r->m, &made, MEM_ROOT(why)); return fail(r, why); }
+        if (again) named_again(&made, out, &own, a);
+        *mats = look_of(&kit, &look, out->mats.p, out->mats.n, &said);
         // What is laid on a painted thing with nothing to hold it is seen in no picture of it.
         ForgeLooks loose = {0};
-        if (again && !a->scenic && !strchr(t->of, '.')) loose = unheld_looks(r->m, &own, &a->parts, r->t->threads);
-        for (size_t i = 0; i < loose.n; i++) PUSH(r->m, *notes, ask_say(r->m, "%s: %s. %s", name, loose.p[i].message, loose.p[i].fix));
+        if (again && !a->scenic && !strchr(t->of, '.')) loose = unheld_looks(&made, &own, &a->parts, r->t->threads);
+        for (size_t i = 0; i < loose.n; i++) PUSH(&made, said, ask_say(&made, "%s: %s. %s", name, loose.p[i].message, loose.p[i].fix));
+        MEM_KEEP(r->m, &made, MEM_ROOT(*out), MEM_ROOT(*mats), MEM_ROOT(said));
+        for (size_t i = 0; i < said.n; i++) PUSH(r->m, *notes, said.p[i]);
         return true;
     }
 }
