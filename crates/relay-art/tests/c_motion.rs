@@ -31,6 +31,13 @@ fn walks() {
 }
 
 #[test]
+fn walks_on_guard() {
+    let (mut r, mut all) = (Rng(15), [0; 3]);
+    for (what, f) in bodies().iter().filter(|b| b.1.joint("forefoot_l").is_some()) { let n = both::on_guard(what, f, &mut r, 12); println!("{what}: walks, refused, frames {n:?}"); (0..3).for_each(|k| all[k] += n[k]) }
+    assert!(all[0] > 0, "none of them walked");
+}
+
+#[test]
 fn grounds() { println!("{}", both::grounds(&bodies()[0].1, &mut Rng(6), 150)) }
 #[test]
 fn feet() { let mut r = Rng(7); for (what, f) in bodies() { println!("{what}: {}", both::feet(what, f, &mut r, 6)) } }

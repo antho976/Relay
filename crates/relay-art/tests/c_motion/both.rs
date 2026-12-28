@@ -500,13 +500,20 @@ pub fn any_walk(f: &Figure, r: &mut Rng, long: f64) -> relay_art::recipe::Walk {
     if r.below(20) == 0 { w.legs = vec![("foot_l".into(), 0.), (if r.below(3) == 0 { "foot_x" } else { "foot_r" }.into(), 0.4)] }
     w
 }
-pub fn walks(what: &str, f: &Figure, r: &mut Rng, times: usize) -> [usize; 3] {
+pub fn walks(what: &str, f: &Figure, r: &mut Rng, times: usize) -> [usize; 3] { walks_of(what, f, r, times, &any_walk) }
+/// A beast on its hind legs alone, and those of other names than a person's: a stance is then laid on simple legs (`lay_stance` of c/motion/gaits.c).
+pub fn on_guard(what: &str, f: &Figure, r: &mut Rng, times: usize) -> [usize; 3] {
+    let mut f = f.clone();
+    for j in &mut f.joints { if j.name.starts_with("calf_") { j.name = j.name.replace("calf_", "strut_") } }
+    walks_of(what, &f, r, times, &|f, r, long| relay_art::recipe::Walk { legs: vec![("foot_l".into(), 0.), ("foot_r".into(), 0.5)], stance: Some("guard".into()), speed: (0.12 + 0.2 * r.f() as f64) * (9.81 * long).sqrt(), cycles: 2, ..any_walk(f, r, long) })
+}
+fn walks_of(what: &str, f: &Figure, r: &mut Rng, times: usize, some: &dyn Fn(&Figure, &mut Rng, f64) -> relay_art::recipe::Walk) -> [usize; 3] {
     let mut keep = Keep::default();
     let cf = body(&mut keep, f);
     let long = relay_art::rig::act::gait(f, &a_walk()).map_or(0.9, |g| g.2);
     let (mut fine, mut refused, mut frames) = (0, 0, 0);
     for i in 0..times {
-        let w = any_walk(f, r, long);
+        let w = some(f, r, long);
         let (mut keep, mut mem) = (Keep::default(), Mem::new());
         let m = &mut *mem as M;
         let mut helped = Helped { f, keep: Keep::default() };

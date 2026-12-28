@@ -110,7 +110,7 @@ static void lay_stance(const On *o, double beat) {
     Pose p = o->p;
     if (b->spine.n) {
         size_t n = b->spine.n, top = b->spine.p[n - 1];
-        Quat to = quat_mul(turn_by(ZWAY, (float)(1.5 * cos(beat))), quat_mul(turn_by(XWAY, (float)(1.2 * both(beat, 0.9))), AT(b->at, top).r));
+        Quat to = quat_mul(turn_by(ZWAY, 1.5f * (float)cos(beat)), quat_mul(turn_by(XWAY, 1.2f * (float)both(beat, 0.9)), AT(b->at, top).r));
         // Shared out along the back, so that the last of it is just there.
         for (size_t k = 0; k < n; k++) {
             Quat left = quat_norm(quat_mul(to, quat_inv(member_at(f, p, top).r)));
