@@ -135,6 +135,16 @@ static Text asked(Mem *m, uint32_t *s, size_t which, const char *root, uint32_t 
     return (Text){(const char *)b.p, b.n};
 }
 static bool good(const Tree *a) { return a->kind == JSON_OBJECT && (jot_yes(jot_get(a, "ok")) || jot_get(jot_get(a, "error"), "message")->kind == JSON_TEXT); }
+/// Asked of a folder that is always called the same, and then of this one: what mkdtemp calls it is chance, and one in sixty names made two asks other ones.
+static Text asked_here(Mem *m, uint32_t *s, size_t which, const char *dir, uint32_t k) {
+    static const char SAME[] = "/tmp/art-service-______";
+    const Text t = asked(m, s, which, jot_fmt(m, "%s/work", SAME), k);
+    const size_t n = sizeof SAME - 1;
+    Bytes o = {0};
+    for (size_t i = 0; i < t.n; i++) PUSH(m, o, (uint8_t)t.p[i]);
+    for (size_t i = 0; i + n <= o.n; i++) if (!memcmp(o.p + i, SAME, n)) memcpy(o.p + i, dir, n);
+    return (Text){(const char *)o.p, o.n};
+}
 static void calls(int many, uint32_t s) {
     char dir[] = "/tmp/art-service-XXXXXX";
     Mem m;
@@ -147,7 +157,7 @@ static void calls(int many, uint32_t s) {
         JsonWrong w;
         mem_open(&own);
         const size_t which = i < 0 ? (size_t)(i + ALL) : next(&s) % ALL;
-        const Text t = asked(&own, &s, which, root, i < 0 ? 0 : 1 + next(&s) % 3);
+        const Text t = asked_here(&own, &s, which, dir, i < 0 ? 0 : 1 + next(&s) % 3);
         const Tree *q = jot_read(&own, t, &w);
         // Roots of its own making are for the comparison (tests/c_service.rs); here nothing is to be touched but this folder.
         Text r;
