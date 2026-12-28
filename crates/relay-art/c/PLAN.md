@@ -144,7 +144,8 @@ Rust stops); an edge so long that its rim covers over 2^26 cells is no rim, nor 
 another, each with all threads. Not here: `Maps::put` (pictures inside a .glb), waiting
 for memory another call uses (src/mem.rs), and src/jobs.rs (the service's).
 
-Where recipe and call are not the Rust, on purpose: a loop that never ends is told at the statement the C is at (star's own count, not the
+Where recipe and call are not the Rust, on purpose: a name or word with a NUL in it (`"M\x00a"`) ends there, so two such materials are one;
+`solid.text` and `solid.svg` refuse it as the Rust does; a loop that never ends is told at the statement the C is at (star's own count, not the
 Rust's bytecode); of several names equally near a misspelt one, "did you mean" takes the first in the order of the table (the Rust's comes
 from a hash table's). What a call asks of paints, rooms,
 fonts and the like is handed in (`CallHelp` in call/call.h); where a test of call/ by itself leaves one out, the recipe ends with "not in C yet: " and the call's name. When stuff/ is here, `stuff_like` answers one of those, and

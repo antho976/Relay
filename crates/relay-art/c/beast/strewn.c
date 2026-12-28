@@ -123,12 +123,12 @@ static void lock_some(void *data, size_t a, size_t to) {
         }
         BoxAt lo = boxed(sub(mid, half), cell), hi = boxed(add(mid, half), cell);
         Ids out = {0};
-        for (int32_t z = lo.c[2]; z <= hi.c[2]; z++) for (int32_t y = lo.c[1]; y <= hi.c[1]; y++) for (int32_t x = lo.c[0]; x <= hi.c[0]; x++) {
+        for (int64_t z = lo.c[2]; z <= hi.c[2]; z++) for (int64_t y = lo.c[1]; y <= hi.c[1]; y++) for (int64_t x = lo.c[0]; x <= hi.c[0]; x++) {
             V3 d = sub(v3(((float)x + 0.5f) * cell, ((float)y + 0.5f) * cell, ((float)z + 0.5f) * cell), mid);
             // A box of space wholly to one side of it is not passed.
             bool in = true;
             for (int j = 0; j < 3; j++) in = in && fabsf(dot(d, ways[j])) <= (r[j] + 0.5f * cell * wide_of(ways[j])) * 1.001f;
-            if (in) PUSH(w->m, out, (uint32_t)bucket_of((BoxAt){{x, y, z}}, w->buckets));
+            if (in) PUSH(w->m, out, (uint32_t)bucket_of((BoxAt){{(int32_t)x, (int32_t)y, (int32_t)z}}, w->buckets));
         }
         if (out.n) qsort(out.p, out.n, sizeof *out.p, by_number);
         size_t kept = 0;
