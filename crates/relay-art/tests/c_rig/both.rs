@@ -315,6 +315,19 @@ impl Rng {
     pub fn trs(&mut self) -> Trs { let v = self.v(); Trs { t: self.v(), r: rig::math::norm([v[0], v[1], v[2], self.s()]), s: [1. + self.s() * 0.3; 3] } }
 }
 
+/// The poses past what most clips do.
+pub fn bends(what: &str, f: &Figure) -> usize {
+    let (mut keep, mut mem, mut n) = (Keep::default(), Mem::new(), 0);
+    let cf = keep.figure(f);
+    for feet in [false, true] {
+        let (a, k) = (rig::range::poses(f, feet), unsafe { rig_poses(&mut *mem as M, &cf, feet) });
+        assert_eq!(a.len(), k.n);
+        for (i, (a, k)) in a.iter().zip(k.get()).enumerate() { assert!(pose_bits(a) == c_bits(k), "{what}: bends {i}") }
+        n += k.n;
+    }
+    n
+}
+
 /// One figure, everything asked of it alone. How many answers were held against each other.
 pub fn figure(what: &str, f: &Figure, r: &mut Rng, few: bool) -> usize {
     let (mut keep, mut mem) = (Keep::default(), Mem::new());
@@ -389,12 +402,7 @@ pub fn figure(what: &str, f: &Figure, r: &mut Rng, few: bool) -> usize {
                 n += 1;
             }
         }
-        for feet in [false, true] {
-            let (a, k) = (rig::range::poses(f, feet), rig_poses(m, c, feet));
-            assert_eq!(a.len(), k.n);
-            for (i, (a, k)) in a.iter().zip(k.get()).enumerate() { assert!(pose_bits(a) == c_bits(k), "{what}: bends {i}") }
-            n += k.n;
-        }
+        n += bends(what, f);
         // Pieces.
         let say = |a: &[relay_art::check::Finding]| -> Vec<_> { a.iter().map(|a| (a.check.to_string(), a.message.clone(), a.fix.clone(), a.of.clone())).collect() };
         let its = |k: &[RigFinding]| -> Vec<_> { k.iter().map(|k| (text(k.check), text(k.message), text(k.fix), k.of.get().iter().map(|t| text(*t)).collect::<Vec<_>>())).collect() };
