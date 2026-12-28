@@ -310,6 +310,20 @@ static void again(unsigned threads) {
       const Bytes b = written(m, &l, NULL, false, NULL);
       told(m, &b, threads, &o);
       hold(AT(o.skins, 0).used > .95 && found(&o, "uv_overlap"), "bricks on one picture are not seen to be so"); }
+    // A small file whose nodes all hang on one skin of many bones.
+    { const char *joints = "0", *t;
+      Bytes nodes = {0}, all = {0}, out = {0};
+      for (int i = 1; i < 3000; i++) bytes_put(m, &nodes, ",0", 2);
+      joints = F("0%.*s", (int)nodes.n, (const char *)nodes.p);
+      for (int i = 0; i < 3000; i++) { const char *n = i ? ",{\"mesh\":0,\"skin\":0}" : "{\"mesh\":0,\"skin\":0}"; bytes_put(m, &all, n, strlen(n)); }
+      t = F("{\"asset\":{\"version\":\"2.0\"},\"nodes\":[%.*s],\"meshes\":[{\"primitives\":[]}],\"skins\":[{\"joints\":[%s]}]}", (int)all.n, (const char *)all.p, joints);
+      const uint32_t head[] = {0x46546C67, 2, (uint32_t)(20 + strlen(t)), (uint32_t)strlen(t), 0x4E4F534A};
+      bytes_put(m, &out, head, sizeof head); bytes_put(m, &out, t, strlen(t));
+      ProbeFile f;
+      const size_t before = mem_held(m);
+      const char *why = probe_read(m, out.p, out.n, &f);
+      printf("many bones: %s\n", why ? why : "read");
+      hold(why && mem_held(m) - before < (size_t)700 << 20, "a file of 100 KB takes a gigabyte"); }
     mem_close(m);
 }
 static void spoilt(uint32_t many, unsigned threads) {
