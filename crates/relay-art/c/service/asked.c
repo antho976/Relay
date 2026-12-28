@@ -15,7 +15,8 @@ static const char *const INSTEAD[][3] = {
     {"film", "strip", "film is a strip as it is: frames= how many, times= which"},
     {"film", "asset", "figure= is which of the recipe's figures"},
     {"rig", "time", "times=[..], with bones=[..]"},
-    {"view", "path", "recipe= is the file; a .glb or a figure is seen with film, or render"},
+    {"view", "camera", "from= is where it is seen from: \"front\", \"below\", [turn, tilt], \"photo:<name>\""},
+    {"view", "look", "overlay= is what is shown: lit, clay, color, normal, uv, stretch, .."},
     {"view", "clip", "view shows it at rest; a clip is seen with film, or render with of={\"of\", \"clip\", \"time\"}"},
 };
 Tree *duty_wrong(Duty *a, const char *op) {

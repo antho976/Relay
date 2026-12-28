@@ -72,6 +72,9 @@ Why make_hat(MakeNeeds *n, Mem *m, const RHat *h, unsigned threads, Mesh *out);
 bool make_put(Mem *m, MakeFiles *out, const MakeFile *f, MakeWrong *wrong);
 Why make_cloth(MakeNeeds *n, Mem *m, const Shape *s, Mesh *out);
 
+// ---- clayed.c
+Why make_clay(MakeNeeds *n, Mem *m, const RClay *c, const Makers *by, Mesh *out);
+
 // ---- files.c: the models a recipe reads, from under `root` alone
 Why make_files(Mem *m, const char *root, const RTextSpans *files, MakeReads *out, RSpan *at);
 
@@ -105,6 +108,12 @@ bool make_as_painted(const RTexture *t, uint32_t px);
 /// Whether it was laid out whole before, in whatever colours: a quick look then paints over the pictures there are, however large. And that it was.
 bool make_sized(const Shelf *s, const RAssetRecipe *a, const MakeReads *read);
 void make_sized_put(Shelf *s, const RAssetRecipe *a, const MakeReads *read);
+
+/// One sculpted part as it was made, whole, and with `tris` triangles of it left: so that another colour asks for neither again. `key` is found
+/// first; false for one that hangs on more than its own shape (a cloth, a body), which is always made.
+bool make_fine_key(Mem *m, const RShape *s, const MakeReads *read, ShelfKey *key);
+bool make_fine_had(Mem *m, const Shelf *s, const ShelfKey *key, Mesh *out);
+void make_fine_keep(Shelf *s, const ShelfKey *key, const Mesh *of);
 
 double make_now(void);                   // seconds since something (room.c)
 

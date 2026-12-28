@@ -22,9 +22,10 @@ SeeSeen see_seen(Mem *m, const Mesh *s, const SeeCam *cam, const size_t size[2],
 /// A camera on a whole body from a side: `turn` 0 is its front, 90 its left, 180 its back.
 SeeCam see_eye(Mem *m, const Mesh *s, float turn, float tilt, const size_t size[2], float fill);
 SeeCam see_around(Mem *m, const V3 *points, size_t n, const View *v, const size_t size[2]);
-/// Where the main light stands, from the camera: degrees to its right and up; and how bright.
-typedef struct { float turn, tilt, key; } SeeLight;
-#define SEE_LIGHT ((SeeLight){-38.f, 42.f, 1.f})
+/// Where the main light stands, from the camera: degrees to its right and up; and how bright. `clean`: no weave of
+/// its shadow's own dots over what it falls on aslant, for looking at a surface; its shadows begin a little farther from what throws them.
+typedef struct { float turn, tilt, key; bool clean; } SeeLight;
+#define SEE_LIGHT ((SeeLight){-38.f, 42.f, 1.f, false})
 /// A picture with what is behind it left clear: straight colours, eight bits.
 typedef struct { size_t w, h; Rgbas px; } SeePhoto;
 /// Draws a body with its materials, each pixel `fine` by `fine` times.

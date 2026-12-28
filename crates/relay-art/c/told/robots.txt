@@ -1,4 +1,4 @@
-Robots ready made: bones, armour, joints, rams, hoses, lights, worn paint and what they do. Front is -Y, up is +Z.
+Robots ready made, with bones, paint and what they do. Front is -Y, up is +Z.
 
 f = Figure("SK_Walker")
 f.robot("mech", paint="olive", number="07")

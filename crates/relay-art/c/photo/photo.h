@@ -1,0 +1,18 @@
+// `match` for a thing seen on photographs: each photograph's camera found and kept under a name, then in one answer where the model's outline is off
+// and how to move it, where its colour is, and one picture of photograph, model and both over each other. What has bones to pose, and two pictures
+// without a model, stay c/review's (match.h); its looks are kept beside those.
+#pragma once
+#include "photo/find.h"
+#include "review/match.h"
+
+/// A camera kept by its name: `eye` as it is on a picture `wide` times as wide as high; `photo`: the picture it is of.
+typedef struct { const char *name, *photo, *hash; PhotoCam cam; Eye eye; float wide; } PhotoKept;
+/// Where they are kept, in the worktree.
+#define PHOTO_CAMERAS ".relay-art/cameras.json"
+/// The camera of a name. False: `why`, with the names there are.
+bool photo_named(Mem *m, const char *root, const char *name, PhotoKept *out, const char **why);
+/// A request in which a camera is `"photo:<name>"`, with that camera as a picture takes one, and the photograph's shape where no `size` is said; `req`
+/// itself when it has none. NULL: `why`.
+const Json *photo_stood(Mem *m, const char *root, const Json *req, const char **why);
+/// The whole call. NULL: this is one for match_call, asked the same.
+Doc *photo_call(Mem *m, Star *s, const char *root, const Json *req, const MatchMaker *k, unsigned threads);

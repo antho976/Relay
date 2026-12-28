@@ -22,21 +22,22 @@ static inline void word_io(Io *o, const char **w) {
     ONE_IO(o, there);
     if (!o->to && there > 1) o->ok = false;
     if (!there || !o->ok) { if (!o->to) *w = NULL; return; }
-    if (o->to) { shelf_list(o->m, o->to, *w, strlen(*w) + 1, 1); return; }
+    if (o->to) { if (*w) shelf_list(o->m, o->to, *w, strlen(*w) + 1, 1); return; }
     LIST_IO(o, b);
     if (!o->ok) return;
     if (!b.n || b.p[b.n - 1] || strlen((const char *)b.p) + 1 != b.n) { o->ok = false; return; }
     *w = (const char *)b.p;
 }
 static inline void mesh_io(Io *o, Mesh *m) {
+    const bool writes = o->to != NULL;                                 // asked once: gcc's analyzer thinks it might change on the way
     LIST_IO(o, m->at);
     LIST_IO(o, m->from);
     LIST_IO(o, m->corners);
     size_t n = many_io(o, m->layers.n);
-    if (!o->to) m->layers = (Layers){0};
+    if (writes) n = m->layers.n; else m->layers = (Layers){0};
     for (size_t i = 0; i < n && o->ok; i++) {
         Layer l = {0};
-        if (o->to) l = m->layers.p[i];
+        if (writes) l = m->layers.p[i];
         word_io(o, &l.name);
         ONE_IO(o, l.by);
         ONE_IO(o, l.data.kind);

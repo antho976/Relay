@@ -1,4 +1,4 @@
-A vehicle whole in one call: body, glass, cabin, wheels, all that moves on a bone of its own, paint, clips, sparser versions.
+A vehicle whole in one call: all that moves on a bone of its own, painted, with clips and lods.
 ```
 f = Figure("SK_Car")
 f.vehicle("car", state="dirty", color="#23415f")

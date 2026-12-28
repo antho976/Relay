@@ -71,6 +71,7 @@ static Why other(void *of, Mem *mem, const Op *op, const Makers *by, Mesh *out) 
             why = adopt_body(mem, f, &ask, by->threads, out, NULL);
             return why ? make_say(mem, "%s: %s", ask.path, why) : NULL;
         }
+        case R_OP_CLAY: return make_clay(n, mem, &o->clay, by, out);
         case R_OP_HAT: return make_hat(n, mem, o->hat, by->threads, out);
         default: return not_yet(mem, "a step of a solid");
     }

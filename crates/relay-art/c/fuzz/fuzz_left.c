@@ -25,6 +25,10 @@ static const struct { const char *file, *ask; } LEFT[] = {
     {"some.glb", "{\"op\":\"rig\",\"path\":\"some.glb\"}"},
     {"some.glb", "{\"op\":\"render\",\"path\":\"some.glb\",\"of\":\"some.glb\",\"size\":16,\"samples\":1}"},
     {"some.glb", "{\"op\":\"convert\",\"path\":\"some.glb\",\"out\":\"other.glb\"}"},
+    {".relay-art/cameras.json", "{\"op\":\"match\",\"path\":\"crate.star\",\"asset\":\"SM_Pole\",\"reference\":\"ref.png\",\"camera\":\"ref\"}"},
+    {".relay-art/cameras.json", "{\"op\":\"render\",\"path\":\"crate.star\",\"of\":[\"SM_Pole\"],\"size\":16,\"samples\":1,\"camera\":\"photo:ref\"}"},
+    {"some.glb", "{\"op\":\"view\",\"path\":\"some.glb\",\"overlay\":\"all\",\"size\":24}"},
+    {"some.glb", "{\"op\":\"match\",\"path\":\"some.glb\",\"reference\":\"ref.png\"}"},
 };
 int LLVMFuzzerTestOneInput(const uint8_t *p, size_t n) {
     if (!n) return 0;

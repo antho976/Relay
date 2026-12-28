@@ -10,6 +10,7 @@
 #define COLLIDE_MESH R_COLLIDE_MESH
 #define COLLIDE_NO R_COLLIDE_NO
 #define OP_CHAIN R_OP_CHAIN
+#define OP_CLAY R_OP_CLAY
 #define OP_COPIES R_OP_COPIES
 #define OP_FASTEN R_OP_FASTEN
 #define OP_FIT R_OP_FIT
@@ -66,6 +67,7 @@
 #undef COLLIDE_MESH
 #undef COLLIDE_NO
 #undef OP_CHAIN
+#undef OP_CLAY
 #undef OP_COPIES
 #undef OP_FASTEN
 #undef OP_FIT

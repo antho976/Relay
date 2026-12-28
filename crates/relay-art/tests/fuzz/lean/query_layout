@@ -1,0 +1,1 @@
+[{"op":"query","recipe":"crate.star","q":{"layout":true}},{"placed":2,"ok":false,"findings":[{"kind":"floating","items":["SM_Lid@0,0,0.06"],"message":"SM_Lid@0,0,0.06 touches nothing: 18.6 mm from the nearest thing, bottom at z = 0.06","put":{"file":"crate.star","line":9,"col":1}}],"ms":0.78,"id":18}]

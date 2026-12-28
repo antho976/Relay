@@ -117,6 +117,7 @@ Tree *duty_do_diff(Duty *a);
 Tree *duty_do_show(Duty *a);
 // pictures.c
 Tree *duty_do_view(Duty *a);
+Tree *duty_do_sight(Duty *a);                     // the same of a file, or asked as c/sight has it
 Tree *duty_do_film(Duty *a);
 Tree *duty_do_render(Duty *a);
 Tree *duty_do_effect(Duty *a);

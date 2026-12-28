@@ -4,6 +4,8 @@
 #include "service/body.h"
 #include "ask/thing.h"
 #include "ask/viewed.h"
+#include "photo/photo.h"
+#include "sight/sight.h"
 #include "stuff/grain.h"
 #include "view/asset.h"
 #include "view/folder.h"
@@ -11,9 +13,10 @@
 Tree *duty_do_view(Duty *a) {
     Mem *m = a->m;
     const char *rel = duty_said(a, a->req, "recipe"), *name = duty_said(a, a->req, "asset"), *why;
-    if (!rel) return WRONG(a, "view needs recipe");
-    if (!name) return WRONG(a, "view needs asset");
     const Json *req = duty_json(m, a->req);
+    if (sight_is(req) || (rel && duty_figure_file(rel))) return duty_do_sight(a);
+    if (!rel) return WRONG(a, "view needs path (a .glb, an .fbx), or recipe and asset");
+    if (!name) return WRONG(a, "view needs asset");
     DutyAsk *k = duty_ask(a);
     FxAsk fx;
     Doc *no;
@@ -61,8 +64,11 @@ Tree *duty_beside(Duty *a, const Built *x, const Built *y, uint32_t size) {
 
 static uint64_t draws(Duty *a) { return service_doing(a->s, a->job, a->job ? a->job->file : "", "draws a picture"); }
 Tree *duty_do_render(Duty *a) {
+    const char *why;
+    const Json *req = photo_stood(a->m, a->root, duty_json(a->m, a->req), &why);
+    if (!req) return WRONG(a, "%s", why);
     uint64_t id = draws(a);
-    Tree *v = duty_answer(a, ask_render(a->m, &duty_ask(a)->tool, duty_json(a->m, a->req)));
+    Tree *v = duty_answer(a, ask_render(a->m, &duty_ask(a)->tool, req));
     service_done(a->s, id);
     return v;
 }

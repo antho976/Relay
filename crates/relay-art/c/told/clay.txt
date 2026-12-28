@@ -1,0 +1,34 @@
+Clay: what grows or is modelled by hand (a statue, a beast, a stump, a root, a carved figure), soft joins and drawn folds, no
+Blender and no field code of your own. Every call gives a new solid: write c = c.ball(..), not c.ball(..) alone.
+```
+c = solid.clay(unit=.001, seen="right", at=(300, 400))          # places are pixels of a side view; one is a millimetre
+c = c.limb([(120, 300, 0, 34), (190, 270, 0, 52, 44), (260, 235, 0, 38), (285, 200, 0, 24)])       # body into neck
+c = c.ball((300, 180), (34, 28, 26)).limb([(318, 186, 0, 12), (352, 194, 0, 5)], join=6)          # head, beak
+c = c.limb([(130, 300, 0, 26, 10), (40, 330, 0, 14, 5)])                                          # tail
+c = c.ball((308, 172, 24), 5, join=1, both=True)                                                 # both eyes
+c = c.draw([(9, -3, [(150, 262), (190, 290), (150, 318)]), (7, 3, [(210, 240), (240, 270)])], both=True)
+c = c.strokes((3, 6), (-1, .8), (12, 30), n=1500, along=(-1, .3, 0), spread=20)                  # tool marks, feathers
+a = Asset("SM_Bird"); a.add(c, "Bronze")
+a.texture({"Bronze": [tex.layer(color="#4d3520", metal=1, rough=.36), tex.layer(color="#1d130d", metal=.6, rough=.65,
+    mask=tex.cavity(.006)), tex.layer(color="#9a6c38", metal=1, rough=.24, mask=tex.proud(.008))]}).done()
+```
+solid.clay(unit=1, seen=None, at=(0, 0), tilt=0, fine)   seen="front" (its face to -Y) "back" "left" "right" "top": places are (x right,
+  y down, depth to who looks) in `unit` metres, `at` the pixel that is the origin (bottom middle), tilt: degrees the camera looked down.
+  Without seen: (x, y, z). Written along a photograph, a form's places are read off the photograph.
+Any solid is clay too: solid.file("raw.glb").pull(..), a box, a rock; to draw on one by a picture, solid.clay(seen=..).meld(it, join=0).
+  .ball(at, r or (rx, ry, rz), rot)
+  .limb([(x, y, z, r[, r2[, turn]]), ..], up, strands=0, deep)   a bent bar, r2 its other half width; strands=9: rope, root, muscle fibre
+  .flap(outline, t, bulge=[places])   a sheet t thick through 3D places round its rim: ear, wing, leaf, cloak
+  .meld(solid or list, at, rot, m, keep=False)   another body, a head made straight and turned here; keep: only what both have
+    these take join= (how wide they melt together; 0 hard; left out: as suits them), cut=True (taken away instead), mark="ear",
+    both=True (its mirror image too: near and far side in a picture, left and right without)
+  .draw([(wide, high, places), ..], taper=.5)   wide to each side, high above 0 a ridge, below 0 a groove; (x, y) places lie on the skin seen there
+  .strokes(wide, high, long, n, along, spread=20, curl, patchy, within=(corner, corner), where=field, seed)   (lo, hi) pairs; thousands take
+    a second; n left out covers it; along=(way) or [(place, way), ..]; long=0: pits
+  .tufts(.. as strokes, lift=.25, strands, deep, join)   locks that stand out: fur, moss, straw, bark fibre
+  .soften([(place.., r), ..], by)   evens out there   .pull([(from, to), ..], reach)   bends it so that each place comes to lie where the picture
+    has it: an AI-made .glb over its photograph by twenty pairs of outline and joints; a pair of one place holds still
+Order: big forms, limbs, flaps, then draw, strokes last. Form before detail: look at overlay="clay" from two sides before you paint.
+Paint: tex.mark("ear") is where a part with that mark is, 0 to 1; tex.cavity, proud, edge, facing, noise as on anything (topic textures).
+Litter: c.meld(solid.scatter([leaf, twig], on=ground, n=70, scale=(.8, 1.3)), join=.0004, mark="leaf"), baked in with the rest.
+It is thinned, unwrapped and baked by done(). About 15 s the first time; another colour a second.

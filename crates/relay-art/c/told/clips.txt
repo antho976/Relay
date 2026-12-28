@@ -11,9 +11,8 @@ c.face("blink", [(0, 0), (.1, 1), (.2, 0)])
 Blows, idles, jumps, falls, gestures, faces, hands that take things, polish are one line each: art_spec("acting"). Stairs, ladders,
 ledges, swimming, flying: art_spec("moving").
 c.walk(speed, cycles=1, stand, lift, bob, sway, twist, swing, lean, narrow, crouch=0, legs={foot: when}, travel=False)
-  walk or run on two or four legs at metres a second: the rest suits the body. Feet are planned first and never slide.
-  A person's hips drop and turn, the chest goes against them, hands hang half open; from a jog up it leans from the ankles, elbows bent square,
-  fists loose, and flies: more of it all the faster. Nothing has to be said. lift= bob= sway= (metres), twist= swing= lean= (degrees) say otherwise.
+  walk or run on two or four legs at metres a second; feet never slide. Hips, chest, arms, lean and flight suit the body and the speed
+  by themselves; lift= bob= sway= (metres), twist= swing= lean= (degrees) say otherwise.
   style="old": how it carries itself, and the same word in idle() and every act (art_spec("acting"), Styles). Two of them mix: .blend("Walk", "Drunk", .5)
   On the spot for a game that moves the body at that speed; travel=True goes over the ground.
   turn=60: round a curve, degrees to its left in the whole clip, leaning into it; the game turns it by turn_rate too.
@@ -81,9 +80,8 @@ s.scene({"bench": solid.box((1, .4, .5), at=(0, .4, .25))})
 s.go("sit", hold=.5)
 s.go("stand")
 ```
-Loop: art_build measures every clip: feet that slide, sink or never stand, joints that jump, stretch or bend backwards,
-hands in the body, hands, knees or a seat in, over or sliding on what they rest on (touch), a loop that does not meet, a reach that fell short. Fix those by their time and bone. Then one
+Loop: art_build measures every clip (feet, joints, hands, what rests on what, loops, reaches) and says what fails, when and at which bone. Fix those. Then one
 art_film(path, figure, clip) and look: numbers do not see a stiff or odd pose. It is a strip in clay: frames or times, between=[a, b],
 views=["front", "side"], trails=["hand_r"], follow for clips that travel, paint="weights", out="x.png". Painted and lit: art_render, sheet or video.
 art_rig(path, figure, clip, bones, times) says where bones are; contacts=[{"a": "hand_r", "b": "handle", "within": .02,
-"from": .4, "to": 1}] whether a hand stays on something, `did` what was done, in numbers; its `recorded`, and `credits` of the figure: whose recorded movement it is, to be named in the credits of the game (CC BY 4.0). ground_speed: how fast the game moves the body.
+"from": .4, "to": 1}] whether a hand stays on something, `did` what was done, in numbers; its `recorded`, and `credits` of the figure (whole without clip=, and in manifest.json): whose recorded movement it is, to be named in the credits of the game (CC BY 4.0). ground_speed: how fast the game moves the body.

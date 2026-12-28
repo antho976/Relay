@@ -21,3 +21,11 @@ MatchOf match_pictures(Mem *m, const PlateOf *mine, const CutOf *at, const Plate
 typedef BriefMaker MatchMaker;
 /// The whole call: matches, and keeps the match beside the others of its thing for the next to be compared with.
 Doc *match_call(Mem *m, Star *s, const char *root, const Json *req, const MatchMaker *k, unsigned threads);
+/// A look at a thing beside one picture, as another part had it (c/photo): `said` with the `score` and the `kept` that a brief reads, `reference` the picture's
+/// match_hash and `path` its file. `then`: the last look at it of another build, or the one `against` names; NULL for none.
+typedef struct { Doc *said; const char *reference, *path; const Doc *then; } MatchLook;
+/// Keeps looks where match_call does. `of`: the build. False: `bad`.
+bool match_keep(Mem *m, const char *root, const Json *req, const char *name, const char *of, MatchLook *l, size_t n, Doc **bad);
+const char *match_hash(Mem *m, const Bytes *b);
+const char *match_file(Mem *m, const char *name);         // a file name of its own for a thing
+const char *match_stem(Mem *m, const char *path);         // the name of a path without its folders and its ending
