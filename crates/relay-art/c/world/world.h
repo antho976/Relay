@@ -3,6 +3,7 @@
 // What is to be grown is `RGrown` of recipe/recipe.h; one that is thinner far away grows anew for each `level`.
 #pragma once
 #include "mesh/mesh.h"
+#include "paint/shelf.h"
 #include "recipe/recipe.h"
 
 typedef const char *Why;                    // NULL: nothing is wrong
@@ -15,6 +16,7 @@ typedef struct {
     uint64_t asked;
     struct { Mem mem; Text name; void *land; uint64_t when; int held; bool open; } had[2];
     struct { Mem mem; Text name; void *parts; uint64_t when; int held; bool open, making; } built[6];
+    Shelf *shelf;                           // where a land lies for the next call, or NULL
 } WorldKept;
 void wild_keep(WorldKept *k);
 void wild_forget(WorldKept *k);
