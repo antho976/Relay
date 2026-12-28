@@ -659,6 +659,20 @@ def falls():
     alike("spoilt kept files are not believed", (True, True, good), (spoilt > 0, a["ok"], {k: v for k, v in whole().items() if k in good}))
     alike("nor is a half left of the killed one", [], halves(s.root) if json.loads(l.ask({**export, "recipe": "art/crate.star", "dir": "out"}))["ok"] else None)
     p.send_signal(signal.SIGTERM); p.wait(20)
+    # What a recipe makes no more goes only when the new manifest is there: stopped before that, all that the old one names is there still.
+    p, path, l = s.serve("falls.sock")
+    lamp = CRATE_STAR + CRATE_STAR.replace("SM_Crate", "SM_Lid")
+    fewer = {"op": "export", "recipe": "fewer.star", "dir": "fewer", "root": s.root}
+    out = s.root + "/fewer"
+    open(s.root + "/fewer.star", "w").write(lamp)
+    assert json.loads(l.ask(fewer))["ok"]
+    good = whole()
+    open(s.root + "/fewer.star", "w").write(CRATE_STAR)
+    a = json.loads(l.ask({**fewer, "trial": "crash@move"}))
+    alike("stopped before its manifest, nothing is gone", (False, good), (a["ok"], whole()))
+    a = json.loads(l.ask(fewer))
+    alike("then what is made no more goes", (["SM_Lid.glb"], False), (a.get("removed"), "SM_Lid.glb" in whole()))
+    p.send_signal(signal.SIGTERM); p.wait(20)
     # With no daemon, and by MCP: words, and the next line is answered.
     for how in ("crash", "kill", "memory"):
         q = subprocess.run([s.program, "--local", "brief", "art/crate.star", f"trial={how}@start"], cwd=s.root, env=s.env, stdin=subprocess.DEVNULL, capture_output=True, timeout=60, preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_AS, (3 << 30, 3 << 30)))

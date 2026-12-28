@@ -234,6 +234,8 @@ same moment is made twice, unless the shelf has it. Whoever asked is told which 
 `addr2line` reads it, with the recipe beside it, the last twenty. A client that goes away, a `stop`, the end of the daemon: the process is told, and ended if it is not done in 2 s. `--local` and `mcp` are the same with one
 process. When memory is short those that wait go first. The other shapes that were thought of: a process per asset (as it was: what a call does besides, a view, a figure, a check, still ended the daemon), and a process per
 call that ends with it (nothing kept, so the same view twice takes as long twice).
+**The graphics card** is one process's at a time (a lock on a file they share, gpu/card.c), and which had it last is asked first for the next picture. One that is to end lets go of it first and has 12 s for that;
+one that falls gives what the card is at .4 s, for a program taken from under it is a fault of the desktop's too. How often it was lost all of them know: twice, and it is left alone.
 **The same under the checkers**: `art/build.sh --checked <program>`, then `RELAY_ART_CHECKED=1` before any call of that program: a daemon of its own whose calls are answered by `<program>-checked`, with the address and
 undefined checkers; what they say comes in the answer and the .txt. `art/build.sh --trials` is one that stops where it is told to (service/trial.h), for `beside.sh falls`.
 **Files**: whole or not there. What is written lies beside its place under a name with the process's number, and is moved in; an export's old files go only once the new manifest is there; what a dead process left half
