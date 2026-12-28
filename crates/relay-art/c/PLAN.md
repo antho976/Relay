@@ -161,9 +161,9 @@ a clip), `MendAsk` (rig/flex.rs `flexed`, rig/hide.rs `never`). `raised` of fitt
 Where cloth is not the Rust, on purpose: a piece of more than four million points, or longer than 10 km, lengths of sewn cloth over 20 m, no points,
 tiers or size, are refused with a reason (the Rust runs out of memory or stops); a waist whose places are no numbers ends (the Rust may turn for
 good); a row or a sheet that has nothing to go by says so. Nothing is kept in memory or on disk (the Rust's blake3 keys): what is handed back has
-what the Rust's has when it comes from there. Two faults of the Rust are kept, as the bits are the measure: a shirt's own placket buttons
-are read as triangles before they are cut into them and come out scrambled (`plainly` in trim.rs; stuff.c says where), and a garment's hem is
-never levelled, as `land` is not given the body (mod.rs). Handed in: where a name is on a body and a spot of a recipe (`ClothAsk`), the lines cloth is sewn along
+what the Rust's has when it comes from there. Two faults of the Rust are mended here alone: a shirt's own placket buttons
+were read as triangles before they were cut into them and came out scrambled (`plainly` in trim.rs), and a skirt's hem was never levelled, as `land`
+asked the wrong body for its height (mod.rs). Handed in: where a name is on a body and a spot of a recipe (`ClothAsk`), the lines cloth is sewn along
 and the frill's garment (`ClothSewing`: star_lines.rs, star_panel.rs), a row's solid as a mesh, a strap's leather with its buckle (`ClothMake.strap`: forge/join.rs).
 Not here: what the recipe calls (star_cloth, _sew, _suit, _fitted), which want a figure in call/, and src/rig's dress and harness.
 
@@ -226,7 +226,7 @@ numbers, yet readable, may differ in its pixels. Letters that are not ASCII stay
 the Rust stops there is an answer: a trail on a thing with one place, a match so narrow that its numbers find no room, a match kept with an empty
 `other`. A recipe's figure is made anew for each call (the Rust has it on its shelf: 0.3 s
 where the C needs the 7 s it takes to make). How large a body is painted for a small picture goes by names the Rust has stand-ins for at that
-moment, so `dense=` does not count there for most of what is put on it; the C does the same (`stood_for`, make/figure.c). Handed in: whoever makes a recipe's bodies (`SnapMaker`, `BriefMaker`, `MatchMaker`), a review's findings of a check.
+moment, so `dense=` does not count there for most of what is put on it; in the C it counts. Handed in: whoever makes a recipe's bodies (`SnapMaker`, `BriefMaker`, `MatchMaker`), a review's findings of a check.
 
 Where fx is not the Rust, on purpose: what is kept on the shelf goes by the C's own words for it, so neither reads the other's files, and it is
 kept picture by picture (the Rust keeps a whole effect's facts.json too). Not here: `Service::effect_named` and `effect_look` (the service's),
@@ -334,8 +334,8 @@ shapes than the body give 0 for the rest; an event of a file that lasts less tha
 clip is told first may differ (`act::soon`); what to write instead (`fix`) is not carried for a shape too thin and for physics; marks on a skin are known
 by the whole figure's recipe, so they are found again more often; what hangs on a figure is built for each figure anew. Not in C yet, and refused
 as such: hair in the colours of a beast's paint.
-A slip of the Rust kept as it is (src/rig/make.rs, where `pressed` is laid on what `cloth::detailed` makes): an inner `i` hides the outer one, so a painted
-garment's fine make is pressed by the thickness of the first part of the figure, not its own. To be put right in both at once.
+In the Rust (src/rig/make.rs, where `pressed` is laid on what `cloth::detailed` makes) an inner `i` hides the outer one, so a painted garment's fine make is
+pressed by the thickness of the first part of the figure; here by its own.
 Cloth and the bodies it falls on are made once a recipe and kept to its end (fig/cloths.h), one asker at a time: the Rust keeps six bodies and lets two
 be made at once. Of a figure whose cloth fails the first garment in the recipe's order is told.
 
@@ -345,7 +345,7 @@ be made at once. Of a figure whose cloth fails the first garment in the recipe's
   So a difference of whole programs is tried again with RELAY_ART_THREADS=1 (THREADS=1 for service/beside.sh; the Rust does not heed RAYON_NUM_THREADS) before a mistake
   is looked for in the C. The Rust's other sums cut among threads: rig/motion.rs `around`, rig/human/skin.rs `count`, two in sculpt/net.rs.
 - src/rig/glove.rs, `keep`: where an edge of the leather touches itself, which way its ring goes on is the last of a `HashSet`'s, so another from one run to the next (a fingerless
-  glove on a giant: 6,798 or 6,830 points, about half of the times each). The C always takes the last triangle's. tests/c_shoe/both.rs asks the Rust again, and says so.
+  glove on a giant: 6,798 or 6,830 points, about half of the times each). The C keeps every edge there, and each ring is closed and whole. tests/c_shoe/both.rs asks the Rust again, and says so.
   A comparison that fails one time and not the next: make it a dozen times on each side first, and look for a hash map gone through in its own order.
 
 ## Memory, before and after (27 Dec)
@@ -386,6 +386,17 @@ limit: 199 MB of ours, 348 when only the body's own steps (c/human `mould_stand`
   (kind "said"): saint.star's export 309 s before, 2.3 s now (the Rust 10.7), acting.star 23.4 s before, 0.3 s now (1.2). `make_figure_of`, `make_figure` and `make_figure_file`
   (pictures, `film`, `rig`, `convert`) do not ask the shelf yet: of a gown just built, `convert` takes 65 s (the Rust 3.9) and `film` 61 s (1.1). `duty_tile` keeps its tiles in memory only.
 
+## No more the same as the Rust (28 Dec 2026, art-c-mends)
+Mistakes the C had copied and has no more; the answers written from the Rust differ where a recipe meets one of them. Each has its test in the part's
+test.c, but for the garment's thickness (fig/garb.c), seen in a figure only.
+- Work kept in a file: a `snaps.json`, a match's `.json`, an `accepted.json` or an export's `manifest.json` that is there and cannot be read is told of and
+  left as it lies (view/folder.c, `folder_json`); it was taken for none and written over. Pictures of many frames do not write over a `.json` that is not theirs
+  (`folder_ours`). Who writes into a folder holds it (`folder_hold`, a lock on the folder itself): two exports into one lose nothing of each other.
+- What is seen: a shirt's buttons, a hem that hangs too low, a painted garment's thickness, `dense=` in small pictures, a second beast in one stuff, and a
+  glove's edge where it touches itself (glove/sheet.c: one of two edges at such a point was dropped).
+- What had no end: a fire of more than 8 parts (it ended the program), a flat crown with `clear=0`, a cut of no end in a layout, a band of next to no width, a hole in a
+  sheet of cloth of kilometres, a face near a crust that reaches 2^31 boxes away.
+
 ## Later (ideas, not now)
 - over/panel.c has its own of what dress/crease.c does too (`finer`, what lies over what); reel/strip.c its own colours for bones. One of each is enough.
 - The card's programs without the Rust: today naga makes SPIR-V of src/render/gpu/wgsl for tests/c_spirv.rs, which keeps it in gpu/spirv/. Once there is
@@ -395,13 +406,12 @@ limit: 199 MB of ours, 348 when only the body's own steps (c/human `mould_stand`
   puts checks round each list and each loop that GLSL leaves out (the card's robustBufferAccess2 stays on).
 - VK_LAYER_KHRONOS_validation is not installed here. With it, `RELAY_ART_GPU_CHECK=1 c/against.sh gpu` has all that is asked of Vulkan looked at; until
   then gpu/test.c's own card, which is not there, looks at barriers, ends of lists and what is let go of.
-- Of two beasts painted in one stuff the places keep what the first said (`Batch.hides` goes by the row alone). The same in both.
 - `Bvh::ray` and `meets` given `f32::MAX` as the limit go through the whole tree where nothing is met: a box that is missed is
   "at" f32::MAX, which is not past the limit. 340 us a ray in place of under one, at 30,000 triangles. The same in both; the Rust could have it mended too.
 - A land of few points (`res` of 50 and less) with crags stops the Rust: `clamp(step * 6, (n - 1) * step * 0.12)` has its least over its most
   there. The C answers. And both lay stones without end for a size of 0.
 - `whole_body`, `whole_finish` and `whole_morphs` do for beasts too, and `facial_hairline` for groom: one of each is enough.
-- A write that fails leaves the Rust's .tmp file behind. A kept match gets the last one's number and one, so two of them may have the same. (The C does the second too.)
+- A write that fails leaves the Rust's .tmp file behind. A kept match gets the last one's number and one, so two of them may have the same; in the C the highest number and one.
 - `file()` of a .glb whose surfaces share one list of points reads it again for each: a small file asks for any amount of memory. The C stops after its own
   size and 128 million numbers more ("too many points"); the Rust does not.
 - The Rust's `trim_disk` counts and deletes any file in the folder it is given, whoever's it is. The C's touches only its own names.
