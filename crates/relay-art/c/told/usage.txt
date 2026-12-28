@@ -2,6 +2,7 @@ relay-art build <recipe> [asset ...]        relay-art check <recipe|file.glb|fil
 relay-art query <recipe> '<q as JSON>'      relay-art where <recipe> <x> <y> <z>
 relay-art view <recipe> <asset> [--overlay materials|wear|dirt|parts|textured|uv|maps|...] [--views sheet|front|side|top|solid] [--size N]
 [--turn DEG --tilt DEG] [--zoom N] [--at X,Y,Z]
+relay-art view <file|recipe> [more ..]      any model: overlay=clay from=below, or '{"overlay": ["lit", "uv"], "near": [0, 0, 1]}'
 relay-art diff <a> <b> [--picture]          relay-art export <recipe> <dir> [asset ...] [--godot]
 [--accept '[{"check", "of", "why"}]']
 relay-art rig <file|recipe> [more ..]       relay-art film <file|recipe> [more ..]      more: clip=Walk size=400, or one JSON object

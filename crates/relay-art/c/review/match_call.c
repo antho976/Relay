@@ -214,41 +214,52 @@ Doc *match_call(Mem *m, Star *s, const char *root, const Json *req, const MatchM
     folder_let(held);
     return v;
 }
-static Doc *beside_last(Mem *m, const char *root, const Json *req, const char *rel, const char *name, const char *kept, MatchOf o, const Doc *own, const Doc *with) {
-    const char *why;
-    Doc *all, *looks = looks_of(m, root, kept, &all, &why);
-    if (!looks) return folder_fail(m, why);
-    const Doc *then = NULL, *against = NULL;
+/// Which look at a thing this one is told beside: the one `against` names, or the last of another build at the same reference. False: `bad`.
+static bool then_of(Mem *m, const Json *req, const char *name, const Doc *looks, const Doc *own, const Doc *with, const Doc **then, Doc **bad) {
+    const Doc *against = NULL;
+    const Json *asks = json_get(req, "against");
+    if (asks) against = stuff_doc(m, asks);
+    *then = NULL;
+    if (against && stuff_doc_u64(against, &(uint64_t){0})) {
+        for (size_t i = 0; i < looks->of.n && !*then; i++) if (alike(under(looks->of.p[i].is, "id"), against)) *then = looks->of.p[i].is;
+        if (!*then) {
+            const char *there = "";
+            for (size_t i = 0; i < looks->of.n; i++) { const Doc *x = under(looks->of.p[i].is, "id"); Bytes t = {0}; if (x) t = folder_text(m, x); there = ask_say(m, "%s%s%.*s", there, i ? ", " : "", x ? (int)t.n : 4, x ? (const char *)t.p : "null"); }
+            return *bad = folder_fail(m, ask_say(m, "no match %.*s of %s; there are %s", (int)against->n, against->text, name, there)), false;
+        }
+    } else if (against && against->kind != JSON_FALSE && against->kind != JSON_NULL) return *bad = folder_fail(m, "against is the id of an earlier match (its answer says it), or false"), false;
+    else if (!against || against->kind == JSON_NULL) for (size_t i = looks->of.n; i && !*then; i--) { const Doc *l = looks->of.p[i - 1].is; if (alike(under(l, "reference"), with) && !alike(under(l, "of"), own)) *then = l; }
+    return true;
+}
+/// Puts a look with the others of its thing, in the place of the same one if there is one, and gives it its number; the last twelve stay.
+static void put_look(Mem *m, Doc *looks, Doc *said, const char *rel, const Doc *own, const Doc *with) {
     uint64_t id = 0;
     // The highest there is, not the last one's: a look asked again goes to the end with its old number, and the next would get one that is taken.
     for (size_t i = 0; i < looks->of.n; i++) { uint64_t x; if (stuff_doc_u64(under(looks->of.p[i].is, "id"), &x) && x > id) id = x; }
-    const Json *asks = json_get(req, "against");
-    if (asks) against = stuff_doc(m, asks);
-    if (against && stuff_doc_u64(against, &(uint64_t){0})) {
-        for (size_t i = 0; i < looks->of.n && !then; i++) if (alike(under(looks->of.p[i].is, "id"), against)) then = looks->of.p[i].is;
-        if (!then) {
-            const char *there = "";
-            for (size_t i = 0; i < looks->of.n; i++) { const Doc *x = under(looks->of.p[i].is, "id"); Bytes t = {0}; if (x) t = folder_text(m, x); there = ask_say(m, "%s%s%.*s", there, i ? ", " : "", x ? (int)t.n : 4, x ? (const char *)t.p : "null"); }
-            return folder_fail(m, ask_say(m, "no match %.*s of %s; there are %s", (int)against->n, against->text, name, there));
-        }
-    } else if (against && against->kind != JSON_FALSE && against->kind != JSON_NULL) return folder_fail(m, "against is the id of an earlier match (its answer says it), or false");
-    else if (!against || against->kind == JSON_NULL) for (size_t i = looks->of.n; i && !then; i--) { const Doc *l = looks->of.p[i - 1].is; if (alike(under(l, "reference"), with) && !alike(under(l, "of"), own)) then = l; }
+    // The same thing against the same picture is the same look.
+    size_t same = 0;
+    while (same < looks->of.n && !(alike(under(looks->of.p[same].is, "reference"), with) && alike(under(looks->of.p[same].is, "of"), own))) same++;
+    const Doc *was = same < looks->of.n ? under(looks->of.p[same].is, "id") : NULL;
+    stuff_doc_set(m, said, "id", same == looks->of.n ? stuff_doc_whole(m, id + 1) : was ? stuff_doc_copy(m, was) : stuff_doc_none(m));
+    Doc *keep = stuff_doc_copy(m, said);
+    stuff_doc_set(m, keep, "with", stuff_doc_text(m, rel));
+    if (same < looks->of.n) { for (size_t i = same; i + 1 < looks->of.n; i++) looks->of.p[i] = looks->of.p[i + 1]; looks->of.n--; }
+    stuff_doc_add(m, looks, keep);
+    if (looks->of.n > 12) { size_t gone = looks->of.n - 12; for (size_t i = 0; i < 12; i++) looks->of.p[i] = looks->of.p[i + gone]; looks->of.n = 12; }
+}
+static Doc *beside_last(Mem *m, const char *root, const Json *req, const char *rel, const char *name, const char *kept, MatchOf o, const Doc *own, const Doc *with) {
+    const char *why;
+    Doc *all, *bad, *looks = looks_of(m, root, kept, &all, &why);
+    if (!looks) return folder_fail(m, why);
+    const Doc *then;
+    if (!then_of(m, req, name, looks, own, with, &then, &bad)) return bad;
     if (then) {
         Doc *d = since(m, o.said, then);
         const Doc *x = under(then, "id");
         stuff_doc_set(m, d, "against", x ? stuff_doc_copy(m, x) : stuff_doc_none(m));
         stuff_doc_set(m, o.said, "since", d);
     }
-    // The same thing against the same picture is the same look.
-    size_t same = 0;
-    while (same < looks->of.n && !(alike(under(looks->of.p[same].is, "reference"), with) && alike(under(looks->of.p[same].is, "of"), own))) same++;
-    const Doc *was = same < looks->of.n ? under(looks->of.p[same].is, "id") : NULL;
-    stuff_doc_set(m, o.said, "id", same == looks->of.n ? stuff_doc_whole(m, id + 1) : was ? stuff_doc_copy(m, was) : stuff_doc_none(m));
-    Doc *keep = stuff_doc_copy(m, o.said);
-    stuff_doc_set(m, keep, "with", stuff_doc_text(m, rel));
-    if (same < looks->of.n) { for (size_t i = same; i + 1 < looks->of.n; i++) looks->of.p[i] = looks->of.p[i + 1]; looks->of.n--; }
-    stuff_doc_add(m, looks, keep);
-    if (looks->of.n > 12) { size_t gone = looks->of.n - 12; for (size_t i = 0; i < 12; i++) looks->of.p[i] = looks->of.p[i + gone]; looks->of.n = 12; }
+    put_look(m, looks, o.said, rel, own, with);
     Bytes text = folder_text(m, all), png = see_png(m, &o.paper);
     if (!folder_write(m, root, kept, text.p, text.n, &why)) return folder_fail(m, why);
     stuff_doc_take(o.said, "kept");
@@ -262,3 +273,25 @@ static Doc *beside_last(Mem *m, const char *root, const Json *req, const char *r
     if (in && in->kind == JSON_TRUE) stuff_doc_set(m, o.said, "png_base64", view_base64(m, &png));
     return o.said;
 }
+bool match_keep(Mem *m, const char *root, const Json *req, const char *name, const char *of, MatchLook *l, size_t n, Doc **bad) {
+    const char *why, *kept = ask_say(m, ".relay-art/match/%s.json", for_file(m, name));
+    Doc *all, *looks, *own = stuff_doc_text(m, of);
+    int held;
+    if (!folder_hold(m, root, kept, &held, &why)) { *bad = folder_fail(m, why); return false; }
+    bool is = (looks = looks_of(m, root, kept, &all, &why));
+    if (!is) *bad = folder_fail(m, why);
+    for (size_t i = 0; i < n && is; i++) {
+        const Doc *with = stuff_doc_text(m, l[i].reference);
+        stuff_doc_set(m, l[i].said, "of", own);
+        stuff_doc_set(m, l[i].said, "reference", stuff_doc_copy(m, with));
+        is = then_of(m, req, name, looks, own, with, &l[i].then, bad);
+        if (is && l[i].then) l[i].then = stuff_doc_copy(m, l[i].then);
+        if (is) put_look(m, looks, l[i].said, l[i].path, own, with);
+    }
+    if (is) { const Bytes text = folder_text(m, all); is = folder_write(m, root, kept, text.p, text.n, &why); if (!is) *bad = folder_fail(m, why); }
+    folder_let(held);
+    return is;
+}
+const char *match_hash(Mem *m, const Bytes *b) { return hash12(m, b); }
+const char *match_file(Mem *m, const char *name) { return for_file(m, name); }
+const char *match_stem(Mem *m, const char *path) { return stem_of(m, path); }

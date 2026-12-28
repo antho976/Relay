@@ -13,5 +13,6 @@ MatchFaults match_only(Mem *m, const ApartGround *g, const ApartKnown *k, const 
 typedef struct { float of[4]; BodyNames colour, detail, light; Doc *zones; } MatchInside;
 /// Region by region: colours, fineness, and the light over all.
 MatchInside match_inside(Mem *m, const ApartGround *g, const Ids *region, const BodyNames *names);
+Doc *match_scores(Mem *m, const float of[4]);                 // as an answer says them, with the one of all
 /// The largest first; those that are alike stay as they are.
 #define MATCH_SORT(list, key) do { __auto_type l_ = &(list); for (size_t i_ = 1; i_ < l_->n; i_++) { __auto_type x_ = l_->p[i_]; size_t j_ = i_; for (; j_ && rank(x_.key) > rank(l_->p[j_ - 1].key); j_--) l_->p[j_] = l_->p[j_ - 1]; l_->p[j_] = x_; } } while (0)

@@ -163,6 +163,14 @@ static int run(Mem *m, Args a) {
         req = op(m, cmd);
         say(m, req, "recipe", rest[0]);
         jot_set(m, req, "point", l);
+    } else if (!strcmp(cmd, "view") && n && (n == 1 || strpbrk(rest[1], "={"))) {
+        // A file, or what more is asked as the tool has it.
+        req = more(m, rest + 1, n - 1);
+        if (!req) { fputs("what follows the file is words such as overlay=clay from=below, or one JSON object, such as '{\"near\": [0, 0, 1]}'\n", stderr); return 2; }
+        say(m, req, "op", cmd);
+        say(m, req, "path", rest[0]);
+        if (overlay) say(m, req, "overlay", overlay);
+        if (count(size, &u)) jot_set(m, req, "size", jot_whole(m, (int64_t)u));
     } else if (!strcmp(cmd, "view") && n >= 2) {
         req = op(m, cmd);
         say(m, req, "recipe", rest[0]);

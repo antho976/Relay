@@ -106,6 +106,9 @@ static const char *const ASKED[] = {
     "{\"op\":\"brief\",\"path\":\"crate.star\",\"asset\":\"SM_Pole\",\"met\":{\"a round top\":{\"part\":\"Steel\"}},\"root\":\"@\"}", "{\"op\":\"review\",\"path\":\"crate.star\",\"asset\":\"SM_Pole\",\"platform\":\"mobile\",\"root\":\"@\"}",
     "{\"op\":\"snap\",\"path\":\"crate.star\",\"label\":\"one\",\"root\":\"@\"}", "{\"op\":\"diff\",\"a\":\"crate.star\",\"b\":\"snap\",\"root\":\"@\"}", "{\"op\":\"diff\",\"a\":\"crate.star\",\"b\":\"more.star\",\"picture\":true,\"size\":64,\"root\":\"@\"}",
     "{\"op\":\"diff\",\"a\":\"crate.star\",\"b\":\"bad.star\",\"root\":\"@\"}", "{\"op\":\"spec\",\"topic\":\"show\"}", "{\"op\":\"stats\"}", "{\"op\":\"now\",\"recipe\":\"crate.star\"}", "{\"op\":\"ping\",\"id\":[1]}", "{\"op\":\"rig\",\"path\":\"crate.glb\",\"root\":\"@\"}", "{\"op\":\"match\",\"path\":\"crate.star\",\"asset\":\"SM_Pole\",\"reference\":\"ref.png\",\"root\":\"@\"}", "{\"op\":\"export\",\"recipe\":\"crate.star\",\"dir\":\"again\",\"root\":\"@\"}", "{\"op\":\"adopt\",\"path\":\"crate.glb\",\"recipe\":\"got.star\",\"tris\":200,\"front\":\"x\",\"origin\":{\"by\":\"a\"},\"root\":\"@\"}", "{\"op\":\"diff\",\"a\":\"crate.star\",\"b\":\"HEAD\",\"root\":\"@\"}",
+    // Any file looked at, and the photograph's camera by its name.
+    "{\"op\":\"view\",\"path\":\"crate.glb\",\"overlay\":\"all\",\"size\":40,\"root\":\"@\"}", "{\"op\":\"view\",\"recipe\":\"crate.star\",\"asset\":\"SM_Pole\",\"near\":[[0,0,0.2],\"Steel\"],\"light\":\"grazing\",\"size\":40,\"root\":\"@\"}", "{\"op\":\"view\",\"path\":\"crate.star\",\"asset\":\"SM_Pole\",\"from\":\"photo:ref\",\"size\":40,\"root\":\"@\"}",
+    "{\"op\":\"render\",\"path\":\"crate.star\",\"of\":[\"SM_Pole\"],\"camera\":\"photo:ref\",\"size\":32,\"samples\":1,\"root\":\"@\"}",
 };
 enum { ALL = sizeof ASKED / sizeof *ASKED, WELL = 27 };
 /// One of them with its folder in it, and spoilt `k` times.

@@ -1,0 +1,36 @@
+// What the files of c/sight share.
+#pragma once
+#include "review/body.h"
+#include "review/cut.h"
+#include "review/see.h"
+#include "sight/sight.h"
+
+typedef enum { LOOK_LIT, LOOK_CLAY, LOOK_COLOR, LOOK_NORMAL, LOOK_ROUGH, LOOK_METAL, LOOK_AO, LOOK_EMIT, LOOK_UV, LOOK_STRETCH, LOOK_TEXELS, LOOK_FACES, LOOK_PARTS, LOOKS } SightLook;
+extern const char *const sight_looks[LOOKS];
+
+/// Of each triangle: how much longer one way of its picture is drawn than the other, texels a metre, the piece of the layout it is in (0 on), and what is
+/// wrong with the way it faces: 1 it looks the other way than those beside it, 2 its whole closed shell is inside out.
+typedef struct {
+    Floats area, stretch, texels;
+    Ids piece;
+    Flags turned, slot, rim;                     // `slot`: its material, 255 for one that is none; `rim`: of each corner, whether a piece ends at the edge from it on
+    size_t pieces, size[256][2];                 // of the pictures of each material, 0 for none
+    float middle, low, high;                     // texels a metre: of the half, of 5 and 95 hundredths of its surface
+    bool laid;                                   // it has a layout at all
+} SightFacts;
+SightFacts sight_facts(Mem *m, const BodyOf *b, const Mesh *s);
+/// The worst places of a value by triangle, no two in one place: `bad` says how bad a triangle is, 0 for not at all.
+typedef struct { V3 at; float worst, area; uint32_t tri; } SightSpot;
+LIST(SightSpot, SightSpots);
+SightSpots sight_spots(Mem *m, const Mesh *s, const SightFacts *f, const Floats *bad, size_t most_);
+
+/// A body's pictures, each no larger than a look needs.
+typedef struct { Rgbas px; size_t w, h; float by[2][3]; } SightMap;
+typedef struct { const BodyOf *b; const Mesh *s; const SightFacts *f; SightMap (*maps)[LOOKS]; unsigned threads; } Sight;
+Sight sight_open(Mem *m, const BodyOf *b, const Mesh *s, const SightFacts *f, const bool looks[LOOKS], unsigned threads);
+/// One picture of a look; `seen` holds what is at each pixel of this camera from the first on (twice as fine), while its `w` is 0.
+SeePhoto sight_draw(Mem *m, const Sight *k, SightLook look, const SeeCam *cam, const size_t size[2], SeeLight light, SeeSeen *seen);
+/// A material's picture flat, with the edges of its layout's pieces over it; for LOOK_UV the pieces themselves, red where two lie on one place.
+/// `used`: the share of the picture that has any, `over`: that has two; below 0 where the layout goes on over the picture's sides many times.
+SeePhoto sight_flat(Mem *m, const Sight *k, SightLook look, size_t slot, const size_t size[2], float *used, float *over);
+Rgba sight_hue(uint32_t i);
