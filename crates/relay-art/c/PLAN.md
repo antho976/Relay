@@ -319,6 +319,8 @@ be made at once. Of a figure whose cloth fails the first garment in the recipe's
 ## Left to chance in the Rust
 - src/world/land.rs, `mesh`: how steep a land is is a sum of floats over threads, so how finely crags are cut may differ between two runs: dusk's land has 357,183 points or 357,185.
   The C has what one thread gives.
+  So a difference of whole programs is tried again with RELAY_ART_THREADS=1 (THREADS=1 for service/beside.sh; the Rust does not heed RAYON_NUM_THREADS) before a mistake
+  is looked for in the C. The Rust's other sums cut among threads: rig/motion.rs `around`, rig/human/skin.rs `count`, two in sculpt/net.rs.
 - src/rig/glove.rs, `keep`: where an edge of the leather touches itself, which way its ring goes on is the last of a `HashSet`'s, so another from one run to the next (a fingerless
   glove on a giant: 6,798 or 6,830 points, about half of the times each). The C always takes the last triangle's. tests/c_shoe/both.rs asks the Rust again, and says so.
   A comparison that fails one time and not the next: make it a dozen times on each side first, and look for a hash map gone through in its own order.

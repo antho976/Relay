@@ -24,7 +24,7 @@ class Side:
         for f, t in (("art/crate.star", CRATE_STAR), ("fails.star", FAILS), ("bad.star", 'a = Asset("SM_X")\na.box((1, 1), (0, 0, 0), "Oak")\n')): open(os.path.join(self.root, f), "w").write(t)
         shutil.copy(os.path.join(CRATE, "tests/whole/crate.glb"), self.root)
         shutil.copytree(os.path.join(self.root, "art"), os.path.join(self.top, "other/art"))
-        self.env = {"PATH": "/usr/bin:/bin", "HOME": self.top + "/home", "XDG_CACHE_HOME": self.top + "/cache", "XDG_RUNTIME_DIR": self.top + "/run", "TMPDIR": self.top + "/tmp", "RELAY_ART_THREADS": "2", "RELAY_ART_GPU": "0", "USER": "somebody"}
+        self.env = {"PATH": "/usr/bin:/bin", "HOME": self.top + "/home", "XDG_CACHE_HOME": self.top + "/cache", "XDG_RUNTIME_DIR": self.top + "/run", "TMPDIR": self.top + "/tmp", "RELAY_ART_THREADS": os.environ.get("THREADS", "2"), "RELAY_ART_GPU": "0", "USER": "somebody"}
         self.daemons = []
     def run(self, args, root=None, timeout=120, **env):
         env = {k: v.replace("{TOP}", self.top) for k, v in env.items()}
@@ -768,6 +768,7 @@ finally:
             except OSError: pass
     time.sleep(.2)
     shutil.rmtree(top, ignore_errors=True)
+if bad and os.environ.get("THREADS") != "1": print("Before a mistake is looked for in the C: once more with THREADS=1. The Rust has sums of floats cut among its threads (c/PLAN.md, Left to chance).")
 print(f"{len(told)} held side by side, {LATER[0]} not in C yet, {len(bad)} unlike")
 for b in bad[:int(os.environ.get("SAY", 12))]: print(b)
 sys.exit(bool(bad))
